@@ -47,6 +47,154 @@ law RoundTrip(e ast.Expr, seed int) {
 	true
 }
 
+// PrecedenceAndAssociativity: the parser binds each operator as written,
+// left to right at one precedence, and accepts parentheses where they are
+// redundant.
+law PrecedenceAndAssociativity(e ast.Expr, seed int) {
+	let cases = []string{"1 + 2 * 3", "(1 + 2) * 3", "1 - (2 - 3)", "a < b == c && d || e", "!(a && b)"}
+	for src in cases {
+		let x = Parse(src) catch {
+		case Failure:
+			return false
+		}
+		if ast.Print(x) != src {
+			return false
+		}
+	}
+	let left = Parse("(1 - 2) - 3") catch {
+	case Failure:
+		return false
+	}
+	let wantLeft = ast.Bin{Op: ast.Sub, L: ast.Bin{Op: ast.Sub, L: ast.Num{V: 1}, R: ast.Num{V: 2}}, R: ast.Num{V: 3}}
+	if left != wantLeft || ast.Print(left) != "1 - 2 - 3" {
+		return false
+	}
+	let nested = Parse("((((x))))") catch {
+	case Failure:
+		return false
+	}
+	if nested != (ast.Var{Name: "x"}) {
+		return false
+	}
+	for x in ast.Samples(e, seed) {
+		if !ast.Valid(x) {
+			continue
+		}
+		let back = Parse(ast.Print(x)) catch {
+		case Failure:
+			return false
+		}
+		if back != x {
+			return false
+		}
+	}
+	true
+}
+
+// MinusBeforeANumber: a minus right before a number with no space is part
+// of the number, a spaced minus is negation, and the smallest int is a
+// literal.
+law MinusBeforeANumber(n int where 0 <= n && n <= 1000000) {
+	let num = "\(n)"
+	let literal = Parse("-" + num) catch {
+	case Failure:
+		return false
+	}
+	let minusN = -n
+	if literal != (ast.Num{V: minusN}) {
+		return false
+	}
+	let spaced = Parse("- " + num) catch {
+	case Failure:
+		return false
+	}
+	if spaced != (ast.Neg{X: ast.Num{V: n}}) {
+		return false
+	}
+	let after = Parse("1 -" + num) catch {
+	case Failure:
+		return false
+	}
+	let wantAfter = ast.Bin{Op: ast.Sub, L: ast.Num{V: 1}, R: ast.Num{V: n}}
+	if after != wantAfter {
+		return false
+	}
+	let afterDouble = Parse("1 - -" + num) catch {
+	case Failure:
+		return false
+	}
+	let wantAfterDouble = ast.Bin{Op: ast.Sub, L: ast.Num{V: 1}, R: ast.Num{V: minusN}}
+	if afterDouble != wantAfterDouble {
+		return false
+	}
+	let doubleMinus = Parse("--" + num) catch {
+	case Failure:
+		return false
+	}
+	if doubleMinus != (ast.Neg{X: ast.Num{V: minusN}}) {
+		return false
+	}
+	if ast.Print(doubleMinus) != "- "+"\(minusN)" {
+		return false
+	}
+	let min = Parse("-9223372036854775808") catch {
+	case Failure:
+		return false
+	}
+	if min != (ast.Num{V: -9223372036854775807 - 1}) {
+		return false
+	}
+	if ast.Print(ast.Neg{X: ast.Neg{X: ast.Var{Name: "x"}}}) != "--x" {
+		return false
+	}
+	true
+}
+
+// IfAndLetReachRight: an if and a let read the rest of the expression to
+// the right, unparenthesized in an operand, and print back with the
+// parentheses that read as the same tree.
+law IfAndLetReachRight(n int where 0 <= n && n <= 1000000) {
+	let num = "\(n)"
+	let ifRight = Parse("1 + if c then 2 else " + num + " * 4") catch {
+	case Failure:
+		return false
+	}
+	let wantIf = ast.Bin{Op: ast.Add, L: ast.Num{V: 1}, R: ast.If{Cond: ast.Var{Name: "c"}, Then: ast.Num{V: 2}, Else: ast.Bin{Op: ast.Mul, L: ast.Num{V: n}, R: ast.Num{V: 4}}}}
+	if ifRight != wantIf {
+		return false
+	}
+	if ast.Print(ifRight) != "1 + (if c then 2 else "+num+" * 4)" {
+		return false
+	}
+	let letRight = Parse("let x = " + num + " in x + 1") catch {
+	case Failure:
+		return false
+	}
+	let wantLet = ast.Let{Name: "x", Val: ast.Num{V: n}, Body: ast.Bin{Op: ast.Add, L: ast.Var{Name: "x"}, R: ast.Num{V: 1}}}
+	if letRight != wantLet {
+		return false
+	}
+	let ifLet = Parse("if a then let y = " + num + " in y else 0") catch {
+	case Failure:
+		return false
+	}
+	let wantIfLet = ast.If{Cond: ast.Var{Name: "a"}, Then: ast.Let{Name: "y", Val: ast.Num{V: n}, Body: ast.Var{Name: "y"}}, Else: ast.Num{V: 0}}
+	if ifLet != wantIfLet {
+		return false
+	}
+	if ast.Print(ifLet) != "if a then let y = "+num+" in y else 0" {
+		return false
+	}
+	let parenthesized = Parse("1 + (if c then 2 else 3)") catch {
+	case Failure:
+		return false
+	}
+	if ast.Print(parenthesized) != "1 + (if c then 2 else 3)" {
+		return false
+	}
+	true
+}
+
 func peek(p mut parser) Token { p.toks[p.pos] }
 
 // next is the token at the position, and moves past it. EndTok is never

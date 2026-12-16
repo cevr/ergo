@@ -1,0 +1,214 @@
+{
+  "about": "calc mutants: each is judged by the tests and laws of the package its killer names (law or test), not by a compiler suite.",
+  "mutants": [
+    {
+      "name": "scope-lookup-skips-inner",
+      "origin": "TESTS-EXAMPLES-CALC-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/calc/ast/scope.ergo",
+      "from": "\t\t\t\treturn option.Some{Value: b.T}\n",
+      "to": "\t\t\t\tat = b.Outer\n",
+      "rule": "Lookup returns the innermost binding of a name, not an outer one (law ScopesShadow).",
+      "killers": [
+        "examples/calc/ast:law:ScopesShadow"
+      ]
+    },
+    {
+      "name": "expr-isname-allows-leading-digit",
+      "origin": "TESTS-EXAMPLES-CALC-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/calc/ast/expr.ergo",
+      "from": "\t\tlet ok = IsLetter(c) || (i > 0 && IsDigit(c))\n",
+      "to": "\t\tlet ok = IsLetter(c) || IsDigit(c)\n",
+      "rule": "IsName refuses a name whose first character is a digit (law NamesAreNotKeywords).",
+      "killers": [
+        "examples/calc/ast:law:NamesAreNotKeywords"
+      ]
+    },
+    {
+      "name": "print-right-operand-parens",
+      "origin": "TESTS-EXAMPLES-CALC-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/calc/ast/print.ergo",
+      "from": "\t\toperand(b.L, Prec(b.Op)) + \" \" + Symbol(b.Op) + \" \" + operand(b.R, Prec(b.Op)+1)\n",
+      "to": "\t\toperand(b.L, Prec(b.Op)) + \" \" + Symbol(b.Op) + \" \" + operand(b.R, Prec(b.Op))\n",
+      "rule": "Print parenthesizes a right operand of the same binding power, so x - (1 - 1) reads back as written (test PrintParenthesizesOnlyWhereNeeded).",
+      "killers": [
+        "examples/calc/ast:PrintParenthesizesOnlyWhereNeeded"
+      ]
+    },
+    {
+      "name": "eval-arithmetic-mod-is-div",
+      "origin": "TESTS-EXAMPLES-CALC-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/calc/eval/eval.ergo",
+      "from": "\t\t\tIntV{N: a.N % b.N}\n",
+      "to": "\t\t\tIntV{N: a.N / b.N}\n",
+      "rule": "Mod computes the remainder, not the quotient (law Arithmetic).",
+      "killers": [
+        "examples/calc/eval:law:Arithmetic"
+      ]
+    },
+    {
+      "name": "eval-neg-drops-sign",
+      "origin": "TESTS-EXAMPLES-CALC-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/calc/eval/eval.ergo",
+      "from": "\t\tIntV{N: -try intIn(n.X, env)}\n",
+      "to": "\t\tIntV{N: try intIn(n.X, env)}\n",
+      "rule": "Neg negates its operand (law IntWraps).",
+      "killers": [
+        "examples/calc/eval:law:IntWraps"
+      ]
+    },
+    {
+      "name": "eval-divzero-names-expression",
+      "origin": "TESTS-EXAMPLES-CALC-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/calc/eval/eval.ergo",
+      "from": "\t\t\t\treturn DivByZero{Where: ast.Print(e)}\n",
+      "to": "\t\t\t\treturn DivByZero{Where: \"\"}\n",
+      "rule": "A division by zero carries the printed expression where it happened (test DivisionByZeroNamesItsExpression).",
+      "killers": [
+        "examples/calc/eval:DivisionByZeroNamesItsExpression"
+      ]
+    },
+    {
+      "name": "eval-and-does-not-short-circuit",
+      "origin": "TESTS-EXAMPLES-CALC-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/calc/eval/eval.ergo",
+      "from": "\t\t\tif !try boolIn(b.L, env) {\n\t\t\t\treturn BoolV{B: false}\n\t\t\t}\n",
+      "to": "\t\t\tif !try boolIn(b.L, env) {\n\t\t\t\tlet _ = try boolIn(b.R, env)\n\t\t\t\treturn BoolV{B: false}\n\t\t\t}\n",
+      "rule": "&& evaluates its right operand only when the left is true (law ShortCircuits).",
+      "killers": [
+        "examples/calc/eval:law:ShortCircuits"
+      ]
+    },
+    {
+      "name": "eval-let-drops-outer-env",
+      "origin": "TESTS-EXAMPLES-CALC-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/calc/eval/eval.ergo",
+      "from": "\t\ttry In(l.Body, Def{Name: l.Name, V: v, Outer: env})\n",
+      "to": "\t\ttry In(l.Body, Def{Name: l.Name, V: v, Outer: Empty})\n",
+      "rule": "A let keeps the outer bindings visible in its body (law LetShadows).",
+      "killers": [
+        "examples/calc/eval:law:LetShadows"
+      ]
+    },
+    {
+      "name": "eval-wrong-type-reason",
+      "origin": "TESTS-EXAMPLES-CALC-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/calc/eval/eval.ergo",
+      "from": "\t\tStuck{Reason: \"a bool is needed, not an int\"}\n",
+      "to": "\t\tStuck{Reason: \"a bool is needed\"}\n",
+      "rule": "A value of the wrong type is Stuck with the reason naming both types (test WrongTypesAreStuck).",
+      "killers": [
+        "examples/calc/eval:WrongTypesAreStuck"
+      ]
+    },
+    {
+      "name": "fold-constants-keeps-double-negation",
+      "origin": "TESTS-EXAMPLES-CALC-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/calc/opt/fold.ergo",
+      "from": "\t\tcase ast.Neg as inner:\n\t\t\tinner.X\n",
+      "to": "\t\tcase ast.Neg as inner:\n\t\t\tast.Neg{X: inner.X}\n",
+      "rule": "Fold removes a double negation (law FoldsConstants).",
+      "killers": [
+        "examples/calc/opt:law:FoldsConstants"
+      ]
+    },
+    {
+      "name": "fold-identity-sub-zero-missing",
+      "origin": "TESTS-EXAMPLES-CALC-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/calc/opt/fold.ergo",
+      "from": "\tcase (ast.Add, _, ast.Num{V: 0}), (ast.Sub, _, ast.Num{V: 0}), (ast.Mul, _, ast.Num{V: 1}):\n",
+      "to": "\tcase (ast.Add, _, ast.Num{V: 0}), (ast.Mul, _, ast.Num{V: 1}):\n",
+      "rule": "x - 0 folds to x (law FoldsIdentities).",
+      "killers": [
+        "examples/calc/opt:law:FoldsIdentities"
+      ]
+    },
+    {
+      "name": "fold-keeps-failing-mul-zero",
+      "origin": "TESTS-EXAMPLES-CALC-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/calc/opt/fold.ergo",
+      "from": "\tcase (ast.Add, _, ast.Num{V: 0}), (ast.Sub, _, ast.Num{V: 0}), (ast.Mul, _, ast.Num{V: 1}):\n",
+      "to": "\tcase (ast.Add, _, ast.Num{V: 0}), (ast.Sub, _, ast.Num{V: 0}), (ast.Mul, _, ast.Num{V: 0}):\n",
+      "rule": "Fold keeps x * 0, whose operand x can fail (test KeepsWhatCanFail).",
+      "killers": [
+        "examples/calc/opt:KeepsWhatCanFail"
+      ]
+    },
+    {
+      "name": "fold-let-does-not-hide-outer-constant",
+      "origin": "TESTS-EXAMPLES-CALC-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/calc/opt/fold.ergo",
+      "from": "\t\tast.Let{Name: l.Name, Val: v, Body: fold(l.Body, Known{Name: l.Name, Lit: option.None, Outer: k})}\n",
+      "to": "\t\tast.Let{Name: l.Name, Val: v, Body: fold(l.Body, k)}\n",
+      "rule": "A let of a non-literal hides the outer constant of its name (law ShadowingHidesAConstant).",
+      "killers": [
+        "examples/calc/opt:law:ShadowingHidesAConstant"
+      ]
+    },
+    {
+      "name": "parse-right-associative",
+      "origin": "TESTS-EXAMPLES-CALC-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/calc/syntax/parse.ergo",
+      "from": "\t\t\tlet right = try parseBinary(p, prec+1)\n",
+      "to": "\t\t\tlet right = try parseBinary(p, prec)\n",
+      "rule": "A binary operator is left-associative (law PrecedenceAndAssociativity).",
+      "killers": [
+        "examples/calc/syntax:law:PrecedenceAndAssociativity"
+      ]
+    },
+    {
+      "name": "parse-minus-needs-space",
+      "origin": "TESTS-EXAMPLES-CALC-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/calc/syntax/parse.ergo",
+      "from": "\t\t\tif n.At == At(t)+1 {\n",
+      "to": "\t\t\tif n.At == At(t)+2 {\n",
+      "rule": "A minus with no space before a number is part of the literal (law MinusBeforeANumber).",
+      "killers": [
+        "examples/calc/syntax:law:MinusBeforeANumber"
+      ]
+    },
+    {
+      "name": "parse-let-body-atom-only",
+      "origin": "TESTS-EXAMPLES-CALC-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/calc/syntax/parse.ergo",
+      "from": "\t\t\tast.Let{Name: v, Val: val, Body: try parseExpr(p)}\n",
+      "to": "\t\t\tast.Let{Name: v, Val: val, Body: try parseAtom(p)}\n",
+      "rule": "A let body is the whole expression to the right (law IfAndLetReachRight).",
+      "killers": [
+        "examples/calc/syntax:law:IfAndLetReachRight"
+      ]
+    },
+    {
+      "name": "lex-badchar-column-zero-based",
+      "origin": "TESTS-EXAMPLES-CALC-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/calc/syntax/lex.ergo",
+      "from": "\t\t\treturn BadChar{At: start + 1, Char: strings.Slice(src, i, i+size)}\n",
+      "to": "\t\t\treturn BadChar{At: start, Char: strings.Slice(src, i, i+size)}\n",
+      "rule": "A bad character's column counts from 1 (test FailuresNameTheColumn).",
+      "killers": [
+        "examples/calc/syntax:FailuresNameTheColumn"
+      ]
+    },
+    {
+      "name": "gen-neg-bool-operand",
+      "origin": "TESTS-EXAMPLES-CALC-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/calc/ast/gen.ergo",
+      "from": "\t\t\tNeg{X: Gen(d, IntT, s)}\n",
+      "to": "\t\t\tNeg{X: Gen(d, BoolT, s)}\n",
+      "rule": "Gen builds a well-typed expression of the type asked for (law GenIsWellTyped).",
+      "killers": [
+        "examples/calc/typing:law:GenIsWellTyped"
+      ]
+    },
+    {
+      "name": "check-mismatch-swaps-want-got",
+      "origin": "TESTS-EXAMPLES-CALC-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/calc/typing/check.ergo",
+      "from": "\t\treturn Mismatch{In: ast.Print(e), Want: t, Got: got}\n",
+      "to": "\t\treturn Mismatch{In: ast.Print(e), Want: got, Got: t}\n",
+      "rule": "A type mismatch tells the type found and the type wanted, in that order (test MismatchesNameTheOperand).",
+      "killers": [
+        "examples/calc/typing:MismatchesNameTheOperand"
+      ]
+    }
+  ]
+}
