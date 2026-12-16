@@ -186,6 +186,10 @@ An entry defines a term and carries no status; a construct's status is in [docs/
 
 **Secure source**: The operation type std `rand.Secure`, whose `Bytes(n)` is random bytes no one can predict, for keys, tokens and ids. `rand.NewSecureHost()` reads Go's `crypto/rand` and needs `Ambient`; `rand.NewSeededSecure(seed)` replays a stream for tests. It is apart from `Random`, whose draws are fast and replayable and so predictable. `uuid.V4` and `uuid.V7` draw from it. See [stdlib](docs/spec/stdlib.md#keyed-digests).
 
+**Durable store**: The operation type std `fs.Durable` (`..fs.Files`, `..fs.Writes`), and under an open root `fs.RootDurable` (`..fs.Root`, `..fs.RootWrites`), whose operations create a file exclusively (`CreateNew`, `WriteNewFile`, failing `fs.Exists`) and flush file bytes and directory entries to permanent storage (`File.Sync`, `File.SyncData`, `SyncFile`, `SyncDir`, `WriteDurable`, `WriteDurableMode`). Code whose row says `needs fs.Durable` states in its signature that its writes must survive a crash. See [stdlib](docs/spec/stdlib.md#fs) 27 and 28.
+
+**Simulated crash**: `fstest.Crash(m, cut)` on an `fstest.Memory`, which closes open `fs.File` handles and rolls unsynced file bytes and unsynced directory entries back (all of them for `cut == 0`, a drawn subset and write prefix otherwise) while keeping everything `Sync`, `SyncData`, `SyncFile`, `SyncDir` or `WriteDurable` flushed. It makes durability checkable in process by a law. See [stdlib](docs/spec/stdlib.md#fs) 29.
+
 **Interruption**: A request that a task stop. It is cooperative and is not a typed error: no error row names it.
 
 **Interruption point**: A place where a task checks for interruption: a capability call, a channel operation, `Wait`, `Sleep` or a loop back-edge in a function with a footprint (I1).

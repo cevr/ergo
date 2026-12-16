@@ -12,6 +12,10 @@ func statfsUnit(st *syscall.Statfs_t) int64 {
 	return int64(st.Bsize)
 }
 
+// syncDataFile flushes f's data: f.Sync invokes fcntl(F_FULLFSYNC) with
+// Go's ENOTSUP -> fsync fallback.
+func syncDataFile(f *os.File) error { return f.Sync() }
+
 // physicalPath is the path macOS gives for f's descriptor (F_GETPATH),
 // else path resolved (absResolved).
 func physicalPath(f *os.File, path string) string {
