@@ -126,7 +126,7 @@ func intakeParseArgs(args []string) intakeCmd fails usageError {
 // intakeConfigOf is intake's config from the common paths and the trial
 // check's settings.
 func intakeConfigOf(repo string, trial string, checkTrial bool, baselineReds []string) intake.Config {
-	intake.Config{Repo: repo, Remote: "", Main: "main", Floor: "", OracleBase: "main", Trial: trial, Hold: []string{}, BaselineReds: baselineReds, CheckTrial: checkTrial}
+	intake.Config{Repo: repo, Remote: "", Main: "main", Floor: "", OracleBase: "main", Trial: trial, Hold: []string{}, BaselineReds: baselineReds, Derived: git.DerivedGlobs, Commands: []string{}, CheckTrial: checkTrial}
 }
 
 // intakeRecordOf is the record intake keeps of a head: its unit is its
@@ -335,7 +335,7 @@ func intakeWorldOf(listPick int, trialHeld bool, dirty bool, held bool, checkPic
 	} else if listPick == 4 {
 		heads = []intake.Head{intake.Head{Branch: "b", Commit: "h1", Paths: []string{}}}
 	}
-	let config = intake.Config{Repo: "/hub", Remote: "", Main: "b", Floor: "", OracleBase: "b", Trial: trialWs.Dir, Hold: if held { []string{"a"} } else { []string{} }, BaselineReds: baseline, CheckTrial: checkTrial}
+	let config = intake.Config{Repo: "/hub", Remote: "", Main: "b", Floor: "", OracleBase: "b", Trial: trialWs.Dir, Hold: if held { []string{"a"} } else { []string{} }, BaselineReds: baseline, Derived: []string{}, Commands: []string{}, CheckTrial: checkTrial}
 	option.Some[intakeLawWorld]{Value: intakeLawWorld{git: g, lanes: lanes, lock: lock, store: memory.NewStore(lock), check: check, remote: remote, runner: runner, trial: trialWs.Dir, config: config, heads: heads}}
 }
 
