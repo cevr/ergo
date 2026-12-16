@@ -530,7 +530,7 @@ func performHostFullOp(st mut hostState, op string, args []V, cores int, cwd str
 		}
 	}
 	if isHostFsOp(op) {
-		return performHostFsOp(op, args, at, cwd)
+		return performHostFsOp(op, args, at, cwd, h)
 	}
 	if isHostEntryOp(op) {
 		return performHostEntryOp(st, op, args, at, h)
@@ -556,7 +556,7 @@ func runHostFs(p mir.Program, args []V, steps int, cwd string) (Machine, Result)
 		case option.Some as req:
 			let (op, opArgs) = req.Value
 			let at = hostArgsText(op, opArgs)
-			resumeQueued(&m, if isHostFsOp(op) { performHostFsOp(op, opArgs, at, cwd) } else { HostOp{Op: op, Args: at, Ints: []int{0, 0, 0}, Str: "", Strs: []string{"", ""}} })
+			resumeQueued(&m, if isHostFsOp(op) { performHostFsOp(op, opArgs, at, cwd, option.None) } else { HostOp{Op: op, Args: at, Ints: []int{0, 0, 0}, Str: "", Strs: []string{"", ""}} })
 		case option.None:
 			more = false
 		}
@@ -614,11 +614,12 @@ func fsUnheldHost(op string, at string) HostOp {
 // once through std fs's capabilities and answers in the layout std fs's
 // raw externs read (hostExtraValueRC), each failure inverted to the errno
 // std fs's errnoFails maps back to it (fsErrno). cwd is the working
-// directory a relative root or path is made absolute against. What the
-// capabilities do not give is answered as a host without it answers:
+// directory a relative root or path is made absolute against. clone is
+// std fs.CloneFile of h, the host whose clone primitive the Go route runs
+// (cloneHost); where h is none no clone is made. What the capabilities do
+// not give is answered as a host without it answers:
 //   - link has no capability: ENOSYS (Failed "function not implemented");
 //   - exchange: ENOSYS, std fs's Failed "no atomic exchange on this host";
-//   - clone: EOPNOTSUPP at stage 3, std fs's Unsupported (it never copies);
 //   - a link on a path being confined is not followed (std fs gives no
 //     readlink): confine answers not ok (Denied), never a path a link
 //     could lead out of the root;
@@ -627,7 +628,7 @@ func fsUnheldHost(op string, at string) HostOp {
 //     absolute path, its links not resolved;
 //   - a mode a std fs Mode cannot write (a class of write without read,
 //     or bits above 0o777) is EINVAL, nothing done.
-func performHostFsOp(op string, args []V, at string, cwd string) HostOp needs fs.Files | fs.Writes | fs.Entries {
+func performHostFsOp(op string, args []V, at string, cwd string, h option.Option[fs.Host]) HostOp needs fs.Files | fs.Writes | fs.Entries {
 	let none = HostOp{Op: op, Args: at, Ints: []int{0}, Str: "", Strs: []string{}}
 	match op {
 	case "ergo_fs_stat":
@@ -650,12 +651,41 @@ func performHostFsOp(op string, args []V, at string, cwd string) HostOp needs fs
 	case "ergo_fs_link" | "ergo_fs_exchange":
 		HostOp{..none, Ints: []int{enosys}}
 	case "ergo_fs_clone":
-		HostOp{..none, Ints: []int{95, 3}}
+		match h {
+		case option.Some as host:
+			HostOp{..none, Ints: cloneHost(host.Value, args[0].S, args[1].S)}
+		case option.None:
+			fsUnheldHost(op, at)
+		}
 	case "ergo_fs_open_bounded":
 		openBoundedHost(args[0].S, args[1].N, at, cwd)
 	case _:
 		fsUnheldHost(op, at)
 	}
+}
+
+// cloneHost is ergo_fs_clone of from to as std fs.CloneFile(h, from, to)
+// answers it, in runtime/v1.FSHostCloneFile's errno and stage layout:
+// stage 0 the source, 2 the clone attempt on to, 3 no clone here (std
+// fs's Unsupported, its Reason the primitive's errno text), and Exists at
+// stage 1 (the destination open). std fs's Host has no clone capability;
+// CloneFile is the host's clone and never copies the bytes instead.
+func cloneHost(h fs.Host, from string, to string) []int {
+	fs.CloneFile(h, from, to) catch {
+	case fs.NotFound as n:
+		return []int{2, if n.Path == from { 0 } else { 2 }}
+	case fs.Denied as d:
+		return []int{13, if d.Path == from { 0 } else { 2 }}
+	case fs.Failed as f:
+		return []int{errnoOf(f.Reason), if f.Path == from { 0 } else { 2 }}
+	case fs.CrossDevice:
+		return []int{18, 2}
+	case fs.Exists:
+		return []int{17, 1}
+	case fs.Unsupported as u:
+		return []int{errnoOf(u.Reason), 3}
+	}
+	[]int{0, 0}
 }
 
 // rootArgs is args of host operation op with a HostRoot argument (its
@@ -1046,8 +1076,12 @@ func statInts(path string, follow bool) []int needs fs.Files | fs.Entries {
 // statFollowed is statInts of path followed, its device and inode those
 // of the file its links lead to: the stat of h's Resolve of path, which
 // passes no link (statInts alone gives none through a link); statInts of
-// path when it does not resolve.
+// path when it does not resolve. The empty path is not resolved: Go's
+// filepath.EvalSymlinks cleans "" to ".", while os.Stat("") fails ENOENT.
 func statFollowed(h fs.Host, path string) []int needs fs.Files | fs.Entries {
+	if path == "" {
+		return statInts(path, true)
+	}
 	let real = fs.Resolve(h, path) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return statInts(path, true)
@@ -1661,6 +1695,39 @@ law HostFsWritesStatAndOpenBoundedRecordOnce(nameIdx uint8, body string) {
 	let gr = Run(&given, []V{})
 	assert gr.Kind == RValue && gr.V.N == r.V.N && given.Out.String() == want
 	true
+}
+
+// hostFsCloneProbe is HostFsCloneAnswersTheHostPrimitive's verdict: what
+// ergo_fs_clone answers on a test's Host.
+type hostFsCloneProbe {
+	Answer() []int,
+	// HostFsCloneAnswersTheHostPrimitive: ergo_fs_clone's answer on the
+	// host tape is the host clone's errno and stage for its paths, not a
+	// fixed Unsupported: a source that is not there is the source open's
+	// ENOENT (stage 0), as runtime/v1.FSHostCloneFile answers it.
+	law HostFsCloneAnswersTheHostPrimitive() {
+		assert hostFsCloneProbe.Answer() == []int{2, 0}
+		true
+	},
+}
+
+type cloneProbeAnswer { answer []int } implements hostFsCloneProbe
+
+func Answer(a cloneProbeAnswer) []int { a.answer }
+
+let onCloneDisk = context needs TestAmbient { hostFsCloneProbe: newCloneProbeAnswer() }
+
+// newCloneProbeAnswer asks performHostFsOp for ergo_fs_clone of a source
+// that is not in the case folder, on the case's Host.
+func newCloneProbeAnswer() cloneProbeAnswer needs TestAmbient {
+	let h = fs.NewTestHost()
+	let from = TestFolder() + "/clone-from"
+	let to = TestFolder() + "/clone-to"
+	let mem = fstest.NewMemory()
+	let op = with context { fs.Files: mem, fs.Writes: mem, fs.Entries: mem } {
+		performHostFsOp("ergo_fs_clone", []V{V{..unit(), S: from}, V{..unit(), S: to}}, hostArgsFromStrings([]string{from, to}), "/", option.Some[fs.Host]{Value: h})
+	}
+	cloneProbeAnswer{answer: op.Ints}
 }
 
 // rootLifecycleProgram opens the root dir, reads path f through it,
