@@ -417,20 +417,20 @@ func extStep(m mut Machine, fb mut fiber, c frame, got Result) Result {
 		fb.siteSet = baseSiteSet
 		fb.defectSite = baseSite
 		let cell = t.c
-		let policy = tasksPlainSetPolicy(*m, cell)
+		let policy = tasksPlainSetPolicy(m, cell)
 		if got.Kind == RDefect {
 			if policy == tasksPolicyLogFailures {
 				m.Err.WriteString("tasks.Set: panic: " + got.Msg + "\n")
 				return valueOf(IntV(0))
 			}
-			if policy == tasksPolicyRestart && !tasksPlainSetClosed(*m, cell) {
+			if policy == tasksPolicyRestart && !tasksPlainSetClosed(m, cell) {
 				let mut restart = false
-				if tasksPlainSetHasDecide(*m, cell) {
-					let dec = tasksPlainSetDecide(*m, cell)
+				if tasksPlainSetHasDecide(m, cell) {
+					let dec = tasksPlainSetDecide(m, cell)
 					let dr = call(m, dec.N, xsOf(dec).Concat([]V{IntV(t.setMember)}))
 					restart = dr.Kind == RValue && dr.V.N >= 0
 				} else {
-					restart = tasksPlainSetRestarts(*m, cell) < tasksPlainSetLimit(*m, cell)
+					restart = tasksPlainSetRestarts(m, cell) < tasksPlainSetLimit(m, cell)
 				}
 				if restart {
 					tasksPlainSetIncrementRestarts(m, cell)
@@ -748,7 +748,7 @@ func fiberFinishEnd(m mut Machine, fb mut fiber) bool {
 	if fb.r.Kind == RDefect && fb.r.Msg == stopped {
 		return false
 	}
-	let policy = tasksPlainSetPolicy(*m, fb.cell)
+	let policy = tasksPlainSetPolicy(m, fb.cell)
 	if policy == tasksPolicyLogFailures {
 		if fb.r.Kind == RDefect {
 			m.Err.WriteString("tasks.Set: panic: " + fb.r.Msg + "\n")
@@ -759,14 +759,14 @@ func fiberFinishEnd(m mut Machine, fb mut fiber) bool {
 		}
 		return false
 	}
-	if policy == tasksPolicyRestart && fb.r.Kind == RDefect && !tasksPlainSetClosed(*m, fb.cell) {
+	if policy == tasksPolicyRestart && fb.r.Kind == RDefect && !tasksPlainSetClosed(m, fb.cell) {
 		let mut restart = false
-		if tasksPlainSetHasDecide(*m, fb.cell) {
-			let dec = tasksPlainSetDecide(*m, fb.cell)
+		if tasksPlainSetHasDecide(m, fb.cell) {
+			let dec = tasksPlainSetDecide(m, fb.cell)
 			let dr = call(m, dec.N, xsOf(dec).Concat([]V{IntV(fb.memberID)}))
 			restart = dr.Kind == RValue && dr.V.N >= 0
 		} else {
-			restart = tasksPlainSetRestarts(*m, fb.cell) < tasksPlainSetLimit(*m, fb.cell)
+			restart = tasksPlainSetRestarts(m, fb.cell) < tasksPlainSetLimit(m, fb.cell)
 		}
 		if restart {
 			tasksPlainSetIncrementRestarts(m, fb.cell)

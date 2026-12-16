@@ -26,12 +26,6 @@ func newCell(m mut Machine, ty int, v V) V {
 	IntV(m.cells.Len())
 }
 
-// refCell is handleRefCell for a caller that holds the Machine by value.
-func refCell(m Machine, h V, op string) int fails Defect {
-	let mut mm = m
-	try handleRefCell(&mm, h, op)
-}
-
 // handleRefCell is the index of Ref cell h for operation op, or its defect;
 // it borrows the Machine, so an operation never copies the interpreter.
 func handleRefCell(m mut Machine, h V, op string) int fails Defect {
