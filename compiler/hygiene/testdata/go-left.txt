@@ -102,7 +102,6 @@ scripts/checkfloor/ go-test GO-DELETE-SELFHOSTCHECK-AND-CLOSURE -- conformance/c
 scripts/conformance/ tool CONFORMANCE-CHECKS-RUN-IN-ERGO -- ergo verify conform
 scripts/corpuscells/ tool GO-DELETE-SCRIPTS-REST -- nothing (one-shot migrations, Go-build measurements) or a hygiene rule
 scripts/dodfloor/ go-test GO-DELETE-SELFHOSTCHECK-AND-CLOSURE -- conformance/check and check --want, OFF-GO-COMPILER laws, hygiene floors
-scripts/downstream/ tool DOWNSTREAM-CHECK-RUNS-WITHOUT-GO -- scripts/downstream.sh
 scripts/dupbodies/ tool GO-DELETE-SCRIPTS-REST -- nothing (one-shot migrations, Go-build measurements) or a hygiene rule
 scripts/duptests/ tool GO-DELETE-SCRIPTS-REST -- nothing (one-shot migrations, Go-build measurements) or a hygiene rule
 scripts/ergotests/ test-runner ERGOTESTS-STEPS-RUN-ERGO-TEST -- ergo test
@@ -113,7 +112,6 @@ scripts/gs25-move-std-api/ tool GO-DELETE-SCRIPTS-REST -- nothing (one-shot migr
 scripts/irport/ tool GO-DELETE-TOOLCHAIN-GOBIND-AND-BOOTSTRAP -- the native seed (toolchain/seed.lock, scripts/build-ergo.sh); Go interop leaves
 scripts/land/changed/ tool LAND-DROPS-THE-GO-DERIVED-STEPS -- nothing: it decided which Go regeneration a head triggers
 scripts/land/unreachable/ tool LAND-DROPS-THE-GO-DERIVED-STEPS -- nothing: it decided which Go regeneration a head triggers
-scripts/lanework/ go-test LANEWORK-WARMS-AND-TESTS-WITHOUT-GO -- lanework.sh --self-test
 scripts/langmigrate/ tool GO-DELETE-SCRIPTS-REST -- nothing (one-shot migrations, Go-build measurements) or a hygiene rule
 scripts/linked/ linked GO-DELETE-LINKED-CLOSURE-AND-ITS-GENERATOR -- the same Ergo packages compiled natively into bin/ergo
 scripts/mutants/ test-runner MUTANTS-GO-RUNNER-AND-COVERAGE-STORE-DELETED -- ergo verify mutants (compiler/mutants)
@@ -130,11 +128,9 @@ scripts/stdlaws/ generated STD-LAW-LEDGER-IS-WRITTEN-WITHOUT-GO -- the Ergo CLI 
 scripts/surface/ tool GO-DELETE-SCRIPTS-REST -- nothing (one-shot migrations, Go-build measurements) or a hygiene rule
 scripts/tn1record/ tool GO-DELETE-SCRIPTS-REST -- nothing (one-shot migrations, Go-build measurements) or a hygiene rule
 scripts/tzdata/ generated STD-TZ-ZONES-ARE-WRITTEN-FROM-A-ZIC-TREE-WITHOUT-GO -- std/tz/iana/cmd/zonesgen
-scripts/verify-runner/ go-test VERIFY-RUNNER-STEPS-AND-TESTS-RUN-WITHOUT-GO -- run.sh --self-test
 scripts/vetgoos/ tool GATE-GO-RUNNER-DELETED -- ergo.work task gate run by ergo task (compiler/task)
 scripts/workcost/ tool GO-DELETE-SCRIPTS-REST -- nothing (one-shot migrations, Go-build measurements) or a hygiene rule
 site/examples/checked/lookup/go/ control NONE: no retiring unit in planner K section 1; kept as a control, never infrastructure -- Go as the measured rival, not as infrastructure
-std/elementary_tables_test.go generated STD-MATH-ELEMENTARY-TABLES-ARE-HELD-WITHOUT-GO -- laws of std/math
 std/embed.go runtime STD-GO-FILES-DELETED -- the Ergo CLI own std (ERGO_STD); the seed carries std
 std/gostd/ runtime STD-GO-FILES-DELETED -- the Ergo CLI own std (ERGO_STD); the seed carries std
 std/main_test.go runtime STD-GO-FILES-DELETED -- the Ergo CLI own std (ERGO_STD); the seed carries std

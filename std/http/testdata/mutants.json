@@ -510,6 +510,18 @@
       "killers": [
         "std/http:law:FetchPolicyAgreesWithGoOnTheLocalNetwork"
       ]
+    },
+{
+      "name": "http-serve-has-stream-end-omits-the-last-chunk",
+      "origin": "wf10 STD-HTTP-SERVE-HAS-AN-ERGO-ROW",
+      "file": "std/http/servenative.ergo",
+      "decl": "End",
+      "from": "\tif x.state.Get() == 1 {\n",
+      "to": "\tif false && x.state.Get() == 1 {\n",
+      "rule": "End writes the last chunk of a stream once: omitting it leaves the chunked body unterminated, so a raw client cannot read the body whole.",
+      "killers": [
+        "std/http:law:ServeAnswersAsGoOverThePipeNetwork"
+      ]
     }
 ]
 }
