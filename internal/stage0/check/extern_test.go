@@ -1047,6 +1047,90 @@ func main() {
 	use(Mine)
 }
 `,
+	// std fs File (FS-EXCL-SYNC): open, as core.Closer is; Durable's
+	// operations return it.
+	"fs.File": `import fs
+
+type Mine {} implements fs.File
+
+func Close(_ Mine) {}
+func Write(_ Mine, text string) fails fs.Denied | fs.Failed {}
+func Sync(_ Mine) fails fs.Denied | fs.Failed {}
+func SyncData(_ Mine) fails fs.Denied | fs.Failed {}
+
+func use(_ fs.File) {}
+
+func main() {
+	use(Mine)
+}
+`,
+	// std fs Durable (FS-EXCL-SYNC): open, as fs.Files and fs.Writes are.
+	"fs.Durable": `import fs
+
+type Mine {} implements fs.Durable
+
+func ReadFile(_ Mine, path string) string fails fs.NotFound | fs.Denied | fs.Failed { "" }
+func ReadDir(_ Mine, path string) []string fails fs.NotFound | fs.Denied | fs.Failed { []string{} }
+func Stat(_ Mine, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
+	fs.Info{Name: path, Size: 0, Dir: false, Perm: 0}
+}
+
+func Lstat(_ Mine, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
+	fs.Info{Name: path, Size: 0, Dir: false, Perm: 0}
+}
+
+func WriteFile(_ Mine, path string, text string) fails fs.NotFound | fs.Denied | fs.Failed {}
+func MkdirAll(_ Mine, path string) fails fs.Denied | fs.Failed {}
+func WriteFileMode(_ Mine, path string, text string, mode fs.Mode) fails fs.NotFound | fs.Denied | fs.Failed {}
+func MkdirAllMode(_ Mine, path string, mode fs.Mode) fails fs.Denied | fs.Failed {}
+func AppendFile(_ Mine, path string, text string) fails fs.NotFound | fs.Denied | fs.Failed {}
+func Chmod(_ Mine, path string, mode fs.Mode) fails fs.NotFound | fs.Denied | fs.Failed {}
+func Rename(_ Mine, from string, to string) fails fs.NotFound | fs.Denied | fs.Failed {}
+func Remove(_ Mine, path string) fails fs.NotFound | fs.Denied | fs.Failed {}
+func Mkdir(_ Mine, path string, mode fs.Mode) fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists {}
+func CreateNew(_ Mine, path string, mode fs.Mode) fs.File fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists { return fs.Denied{Path: path} }
+func OpenExisting(_ Mine, path string) fs.File fails fs.NotFound | fs.Denied | fs.Failed { return fs.Denied{Path: path} }
+func OpenAppend(_ Mine, path string, mode fs.Mode) fs.File fails fs.NotFound | fs.Denied | fs.Failed { return fs.Denied{Path: path} }
+func WriteNewFile(_ Mine, path string, text string, mode fs.Mode) fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists {}
+func WriteDurable(_ Mine, path string, text string) fails fs.NotFound | fs.Denied | fs.Failed {}
+func WriteDurableMode(_ Mine, path string, text string, mode fs.Mode) fails fs.NotFound | fs.Denied | fs.Failed {}
+func SyncFile(_ Mine, path string) fails fs.NotFound | fs.Denied | fs.Failed {}
+func SyncDir(_ Mine, path string) fails fs.NotFound | fs.Denied | fs.Failed {}
+
+func use(_ fs.Durable) {}
+
+func main() {
+	use(Mine)
+}
+`,
+	// std fs RootDurable (FS-EXCL-SYNC): open, as fs.Root and fs.RootWrites are.
+	"fs.RootDurable": `import fs
+
+type Mine {} implements fs.RootDurable
+
+func ReadFile(_ Mine, path string) string fails fs.Escapes { fs.Escapes{Path: path} }
+func ReadDir(_ Mine, path string) []string fails fs.Escapes { fs.Escapes{Path: path} }
+func Stat(_ Mine, path string) fs.Info fails fs.Escapes { fs.Escapes{Path: path} }
+func Lstat(_ Mine, path string) fs.Info fails fs.Escapes { fs.Escapes{Path: path} }
+func Name(_ Mine) string { "mine" }
+func Remove(_ Mine, path string) fails fs.Escapes { fs.Escapes{Path: path} }
+func RemoveAll(_ Mine, path string) fails fs.Escapes { fs.Escapes{Path: path} }
+func Rename(_ Mine, from string, to string) fails fs.NotFound | fs.Denied | fs.Failed | fs.CrossDevice | fs.Escapes {}
+func CreateNew(_ Mine, path string, mode fs.Mode) fs.File fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.Escapes { return fs.Escapes{Path: path} }
+func OpenExisting(_ Mine, path string) fs.File fails fs.NotFound | fs.Denied | fs.Failed | fs.Escapes { return fs.Escapes{Path: path} }
+func OpenAppend(_ Mine, path string, mode fs.Mode) fs.File fails fs.NotFound | fs.Denied | fs.Failed | fs.Escapes { return fs.Escapes{Path: path} }
+func WriteNewFile(_ Mine, path string, text string, mode fs.Mode) fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.Escapes {}
+func WriteDurable(_ Mine, path string, text string) fails fs.NotFound | fs.Denied | fs.Failed | fs.Escapes {}
+func WriteDurableMode(_ Mine, path string, text string, mode fs.Mode) fails fs.NotFound | fs.Denied | fs.Failed | fs.Escapes {}
+func SyncFile(_ Mine, path string) fails fs.NotFound | fs.Denied | fs.Failed | fs.Escapes {}
+func SyncDir(_ Mine, path string) fails fs.NotFound | fs.Denied | fs.Failed | fs.Escapes {}
+
+func use(_ fs.RootDurable) {}
+
+func main() {
+	use(Mine)
+}
+`,
 	// std io (std-align S1b): open, as no std extern's result names them
 	// (stdlib.md, io 6).
 	"io.Stdout": `import io
@@ -2083,6 +2167,36 @@ func main() {
 }
 `,
 	// std sql: a database's provider is a module's (sqltest.Script is std's, for tests).
+	"sql.Engine": `import sql
+
+type Mine {} implements sql.Engine
+
+func Connect(_ Mine, dsn string) sql.Session fails sql.Fault { return sql.Fault{Error: sql.HostError{Code: "x", Constraint: "", Message: "x"}, Closed: true, Broken: true} }
+
+func use(_ sql.Engine) {}
+
+func main() {
+	use(Mine)
+}
+`,
+	"sql.Session": `import sql
+
+type Mine {} implements sql.Session
+
+func Exec(_ Mine, stmt string, args []sql.Value) sql.Result fails sql.Fault { sql.Result{Affected: 0} }
+func Query(_ Mine, stmt string, args []sql.Value) []sql.Row fails sql.Fault { []sql.Row{} }
+func Begin(_ Mine) fails sql.Fault {}
+func Commit(_ Mine) fails sql.Fault {}
+func Rollback(_ Mine) {}
+func Alive(_ Mine) bool { true }
+func Close(_ Mine) {}
+
+func use(_ sql.Session) {}
+
+func main() {
+	use(Mine)
+}
+`,
 	"sql.DB": `import sql
 
 type Mine {} implements sql.DB
@@ -2563,8 +2677,11 @@ var openStd = map[string]bool{
 	"fs.Pages":              true,
 	"fs.Files":              true,
 	"fs.Writes":             true,
+	"fs.File":               true,
+	"fs.Durable":            true,
 	"fs.RootWrites":         true,
 	"fs.Root":               true,
+	"fs.RootDurable":        true,
 	"net.Network":           true,
 	"net.UnixNetwork":       true,
 	"fstest.Confined":       true,
@@ -2613,6 +2730,8 @@ var openStd = map[string]bool{
 	"testing/allocs.Allocs": true,
 	"llm.Model":             true,
 	"mcp.Transport":         true, // open: std's own providers are other packages (mcp/memory, mcp/stdio), and a socket's is a module's
+	"sql.Engine":            true, // open: an engine is a database a module or a test provides; Pooled takes it as a value
+	"sql.Session":           true, // open: as sql.Engine's
 	"sql.DB":                true, // open: a database's provider is a module's; std has sqltest.Script for tests
 	"sql.Conn":              true, // open: as sql.DB's
 	"sql.Dialect":           true, // open: a database's failure codes are its module's (std has sql.Standard)

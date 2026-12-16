@@ -40,7 +40,16 @@ enum {
     H_RENAME_EXCHANGE = 2,
     H_AT_FDCWD = -100,
     H_O_RDONLY_CLOEXEC = 02000000,
+#if defined(__APPLE__)
+    /* ergo_sys_fs_darwin.c maps x86-64 Linux's bits (L_O_*) to Darwin's. */
     H_O_DIRECTORY = 0200000,
+#elif defined(__aarch64__)
+    H_O_DIRECTORY = 040000,
+#elif defined(__x86_64__)
+    H_O_DIRECTORY = 0200000,
+#else
+#error "ergo_fs: no O_DIRECTORY for this target"
+#endif
     H_AT_SYMLINK_NOFOLLOW = 0x100,
     H_S_IFMT = 0170000,
     H_S_IFDIR = 0040000,
@@ -2115,7 +2124,15 @@ enum {
 #endif
     H_EMLINK = 31,
     H_ENOTSUP = H_ENOTSUP_X,
+#if defined(__APPLE__)
     H_O_NOFOLLOW = 0400000
+#elif defined(__aarch64__)
+    H_O_NOFOLLOW = 0100000
+#elif defined(__x86_64__)
+    H_O_NOFOLLOW = 0400000
+#else
+#error "ergo_fs: no O_NOFOLLOW for this target"
+#endif
 };
 
 void ergo_root_drop_payload(void *h) {

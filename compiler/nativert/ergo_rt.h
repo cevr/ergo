@@ -384,6 +384,23 @@ ErgoStr ergo_mapped_clone(const uint8_t *p, int64_t n);
 void ergo_mapped_drop_payload(void *h);
 void *ergo_mapped_of(const uint8_t *p, int64_t n, int64_t dev, int64_t ino, const uint8_t *pp, int64_t pn);
 
+/* ergo_mapped.c: anonymous shared memory (memfd_create, ftruncate,
+   MAP_SHARED, read-write). The handle owns the descriptor and mapping;
+   Close unmaps and closes it once, and the cell's drop closes one Close
+   did not. Resize, Write and Read give 0 on success and a negated errno on
+   failure; Fd a close-on-exec descriptor; Create the handle or NULL.
+   WriteBGRA copies a cols x rows RGBA rectangle from src (rows src_stride
+   bytes apart) into the shared mapping at pixel (x, y) with rows
+   dst_stride bytes apart, swapping each pixel [R,G,B,A] to [B,G,R,A] in
+   place. */
+void *ergo_shm_create(int64_t size);
+int64_t ergo_shm_resize(void *h, int64_t size);
+int64_t ergo_shm_fd(void *h);
+int64_t ergo_shm_write(void *h, int64_t off, const uint8_t *p, int64_t n);
+int64_t ergo_shm_write_bgra(void *h, int64_t x, int64_t y, int64_t cols, int64_t rows, const uint8_t *src, int64_t src_stride, int64_t dst_stride);
+int64_t ergo_shm_read(void *h, int64_t off, uint8_t *p, int64_t n);
+void ergo_shm_close(void *h);
+
 /* ergo_tokens.c: the prelude's AlarmClock and TestDirectory (touched for
    CORE: handles from rows). */
 void ergo_alarms_drop_payload(void *h);
@@ -915,6 +932,11 @@ typedef struct {
     int64_t err;
 } ErgoTermPeek;
 ErgoTermPeek ergo_term_peek(int64_t have);
+typedef struct {
+    bool ready, resized, woke, stopped;
+} ErgoTermPoll;
+ErgoTermPoll ergo_term_poll(int64_t have, int64_t timeout_ns);
+void ergo_term_wake(void);
 
 /* The size at which held standard output reaches the host: runtime/v1's stdoutChunk. */
 #define ERGO_STDOUT_CHUNK 4096

@@ -376,6 +376,21 @@ test-host: $(HOST_SRCS) host_test.c ergo_rt.h
 	$(BOUND) ./host_sched_test_bin
 	rm -f host_sched_test_bin
 
+# ergo_fs.c's open flags (O_DIRECTORY, O_NOFOLLOW) on the build's own
+# target, and cross-compiled for linux/arm64, whose bits differ from
+# x86-64's, under qemu-user.
+.PHONY: test-fs-flags test-fs-flags-arm64
+
+test-fs-flags: $(HOST_SRCS) ergo_fs_flags_test.c ergo_rt.h
+	$(CC) $(CFLAGS) -pthread $(HOST_SRCS) ergo_fs_flags_test.c -o ergo_fs_flags_test_bin
+	$(BOUND) ./ergo_fs_flags_test_bin
+	rm -f ergo_fs_flags_test_bin
+
+test-fs-flags-arm64: $(HOST_SRCS) ergo_fs_flags_test.c ergo_rt.h
+	$(ARM64_CC) $(CFLAGS) -pthread -static -mno-outline-atomics $(HOST_SRCS) ergo_fs_flags_test.c -o ergo_fs_flags_test_a64_bin
+	$(BOUND) $(QEMU_ARM64) ./ergo_fs_flags_test_a64_bin
+	rm -f ergo_fs_flags_test_a64_bin
+
 .PHONY: test-exec-running
 
 # The Running primitives' driver (runtime/v1/exec

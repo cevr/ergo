@@ -88,7 +88,7 @@ func scriptedEnd(c ScriptedCheck, lane string, candidate string) []string {
 	case queue.GitFailed as f:
 		return []string{"the check cannot run: " + f.Reason}
 	}
-	if l.Head != candidate {
+	if l.Head != candidate && !(l.Pending == candidate && l.Clean) {
 		return []string{"the workspace " + lane + " is at " + l.Head + ", not " + candidate}
 	}
 	match c.failed.Get(candidate) {

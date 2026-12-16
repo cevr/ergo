@@ -427,6 +427,31 @@ func BuildExecutionPlan(targets []PackageInput, obligations []ObligationSpec, in
 	ExecutionPlan{TotalMutants: total, SkippedGap: skippedGap, Groups: groups}
 }
 
+// FilterTouchedPlan keeps only the hand ledger rows whose file is in changed:
+// --check-touched judges those rows by their named killers alone and never a
+// derived mutant.
+func FilterTouchedPlan(plan ExecutionPlan, changed Map[string, bool]) ExecutionPlan {
+	let mut groups = []PkgWorkGroup{}
+	let mut total = 0
+	for g in plan.Groups {
+		let mut items = []WorkItem{}
+		for it in g.Items {
+			if it.Origin != OriginHand {
+				continue
+			}
+			if changed.Get(it.File) != (option.Some[bool]{Value: true}) {
+				continue
+			}
+			items = items.Append(it)
+			total = total + 1
+		}
+		if items.Len() > 0 {
+			groups = groups.Append(PkgWorkGroup{Pkg: g.Pkg, Items: items})
+		}
+	}
+	ExecutionPlan{TotalMutants: total, SkippedGap: plan.SkippedGap, Groups: groups}
+}
+
 // PlanOrderTestsBeforeLaws checks that ReachingObligations places tests before laws
 // and same-package obligations before cross-package obligations regardless of input order.
 law PlanOrderTestsBeforeLaws(testName string, lawName string) {
