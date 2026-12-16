@@ -11,9 +11,10 @@ import strings
 // runVerifyCases executes `ergo verify cases [TARGET] --cases DIR [--record]`:
 // it builds TARGET (default ".") to a scratch binary through exec.Runner,
 // runs every golden case under DIR against it, and judges each by stdout,
-// stderr and status. It returns 0 when every case passes, 1 on any failed
-// case or layout problem, and 2 on a flag error.
-func runVerifyCases(args []string, workDir string, environ []string, exe string) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr {
+// stderr and status. A non-empty onlyCase selects that case alone. It
+// returns 0 when every selected case passes, 1 on any failed case or
+// layout problem, and 2 on a flag error.
+func runVerifyCases(args []string, workDir string, environ []string, exe string, onlyCase string) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr {
 	if isSingleHelpArg(args) {
 		io.Stdout.Print(WorkspaceSubHelp("verify cases", "verify cases [FILE|DIR] --cases CASES_DIR [--record]", "Run recorded golden I/O cases against the built program."))
 		return 0
@@ -88,6 +89,20 @@ func runVerifyCases(args []string, workDir string, environ []string, exe string)
 		io.Stderr.Eprint(probText)
 		return probCode
 	}
+	let mut selected = loaded
+	if onlyCase != "" {
+		let mut matching = []cases.Case{}
+		for c in loaded {
+			if c.Name == onlyCase {
+				matching = matching.Append(c)
+			}
+		}
+		if matching.Len() == 0 {
+			io.Stderr.Eprintln("ergo verify cases: no case " + onlyCase)
+			return 1
+		}
+		selected = matching
+	}
 	let builder = if exe == "" { "ergo" } else { exe }
 	let scratchBin = filepath.Join([]string{workDir, ".ergo-cases-bin"})
 	let buildCmd = exec.New(builder, []string{"build", "-o", scratchBin, target}).WithDir(workDir).WithEnvFrom(envListToMap(environ))
@@ -113,7 +128,7 @@ func runVerifyCases(args []string, workDir string, environ []string, exe string)
 		return 1
 	}
 	let mut allPassed = true
-	for c in loaded {
+	for c in selected {
 		let stdinText = if c.Stdin == "" {
 			""
 		} else {

@@ -77,7 +77,7 @@ func RunVerifyExec(args []string, workDir string, environ []string, exe string) 
 			return runVerifyHygiene(args[1:args.Len()], workDir)
 		}
 		if first == "cases" {
-			return runVerifyCases(args[1:args.Len()], workDir, environ, exe)
+			return runVerifyCases(args[1:args.Len()], workDir, environ, exe, "")
 		}
 		if first == "conform" {
 			let rest = args[1:args.Len()]

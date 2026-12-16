@@ -1369,6 +1369,36 @@
       "to": "\tlet killersToRun = if item.Killers.Len() > 0 {\n\t\titem.Killers\n\t} else if item.Killers.Len() > 0 {\n",
       "rule": "--check-touched judges a kept row by its named killers only: it never falls back to the package's '*' killer for a row with no named killer.",
       "killers": ["compiler/cmd/ergo:law:MutantsCheckTouchedJudgesOnlyRowsOfChangedFiles"]
+    },
+    {
+      "name": "cmd-ergo-mutants-examples-build-fail-not-killed",
+      "origin": "wf10 MUTANTS-ERGO-JUDGES-EXAMPLES-KILLERS-BY-RECORDED-CASES",
+      "file": "compiler/cmd/ergo/cases_cmd.ergo",
+      "decl": "runVerifyCases",
+      "from": "\t\tremoveQuietly(scratchBin)\n\t\treturn 1\n\t}\n\tlet mut allPassed = true\n",
+      "to": "\t\tremoveQuietly(scratchBin)\n\t\treturn 0\n\t}\n\tlet mut allPassed = true\n",
+      "rule": "a failed build of an example program kills the mutant row: ergo verify cases returns 1 when the build fails, never a passing 0.",
+      "killers": ["compiler/cmd/ergo:law:MutantExamplesKillerRunsTheRecordedCases"]
+    },
+    {
+      "name": "cmd-ergo-mutants-examples-case-ignored",
+      "origin": "wf10 MUTANTS-ERGO-JUDGES-EXAMPLES-KILLERS-BY-RECORDED-CASES",
+      "file": "compiler/cmd/ergo/cases_cmd.ergo",
+      "decl": "runVerifyCases",
+      "from": "\t\t\tif c.Name == onlyCase {\n\t\t\t\tmatching = matching.Append(c)\n",
+      "to": "\t\t\tif true {\n\t\t\t\tmatching = matching.Append(c)\n",
+      "rule": "an examples killer naming CASE runs only that recorded case; the other cases do not judge the mutant row.",
+      "killers": ["compiler/cmd/ergo:law:MutantExamplesKillerRunsTheRecordedCases"]
+    },
+    {
+      "name": "cmd-ergo-mutants-go-test-killer-runs-filter",
+      "origin": "wf10 MUTANTS-ERGO-JUDGES-EXAMPLES-KILLERS-BY-RECORDED-CASES",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "mutantParseKiller",
+      "from": "\tif !mutantKillerPackageIsErgo(workDir, parsed.Pkg) {\n\t\treturn other\n\t}\n",
+      "to": "\tif false {\n\t\treturn other\n\t}\n",
+      "rule": "a Go-test killer names another runner's test and leaves the row unjudged (the run exits 1); it is never run as an Ergo test -k filter.",
+      "killers": ["compiler/cmd/ergo:law:MutantExamplesKillerRunsTheRecordedCases"]
     }
   ]
 }
