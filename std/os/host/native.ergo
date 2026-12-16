@@ -141,7 +141,122 @@ func uintText(n uint64) string {
 	for i in 0..digits.Len() {
 		out = out.Append(digits[digits.Len()-1-i])
 	}
+
 	out.Text()
+}
+
+// MountStatsOfShapes: mountStatsOf shapes synthetic packed kernel words
+// as hostfs.Getfsstat shapes GetfsstatRaw, for the drawn words and the
+// fixed edges. Entry "/clamp" has free and available above the total
+// (9 and 7 blocks of 4096 over 2 blocks), every flag-table bit set plus
+// an unknown bit (542134303 = bits 0,1,2,3,4,12,14,20,22 and 29), and
+// file system id words 0 and the largest uint32: it shapes to total,
+// free and available all 8192, options exactly the table's words after
+// "ro", device id "0:4294967295". Entry "/big" has a block count whose
+// product passes the largest int64 (2^62 blocks of 4): its total
+// saturates there, free is 4, available 0, options ["rw"], device id
+// "16777235:26". The drawn entry's counts scale by refScaled, the
+// 128-bit reference, and clamp to its total (a block size of zero or
+// less gives zeroes, as statfsBytes does); its options and device id
+// are the flags words and strconv.FormatUint of the id words.
+law MountStatsOfShapes(blocks int64, free int64, avail int64, unit int64, flags int64, fsid0 int64, fsid1 int64, pick uint8) {
+	let texts = []string{"/clamp", "dev0", "apfs", "/big", "dev1", "apfs", "/drawn", "dev2", "apfs"}
+	let units = []int64{unit, int64(0), int64(-1), int64(1), int64(4096), int64(9223372036854775807)}
+	let u = units[int(pick)%units.Len()]
+	let counts = []int64{
+		int64(542134303), int64(4096), int64(2), int64(9), int64(7), int64(0), int64(4294967295),
+		int64(0), int64(4), int64(4611686018427387904), int64(1), int64(0), int64(16777235), int64(26),
+		flags, u, blocks, free, avail, fsid0, fsid1,
+	}
+	let got = mountStatsOf(texts, counts, 0) catch {
+	case Unavailable:
+		return false
+	}
+	if got.Len() != 3 {
+		return false
+	}
+	let clamped = got[0]
+	if clamped.MountPoint != "/clamp" || clamped.Source != "dev0" || clamped.FSType != "apfs" {
+		return false
+	}
+	if clamped.Total != int64(8192) || clamped.Free != int64(8192) || clamped.Available != int64(8192) {
+		return false
+	}
+	if clamped.DeviceID != "0:4294967295" {
+		return false
+	}
+	let wantOptions = []string{"ro", "sync", "noexec", "nosuid", "nodev", "local", "rootfs", "dontbrowse", "automounted"}
+	if clamped.Options.Len() != wantOptions.Len() {
+		return false
+	}
+	for o in 0..wantOptions.Len() {
+		if clamped.Options[o] != wantOptions[o] {
+			return false
+		}
+	}
+	let big = got[1]
+	if big.Total != int64(9223372036854775807) || big.Free != int64(4) || big.Available != int64(0) {
+		return false
+	}
+	if big.DeviceID != "16777235:26" || big.Options.Len() != 1 || big.Options[0] != "rw" {
+		return false
+	}
+	let drawn = got[2]
+	if drawn.MountPoint != "/drawn" || drawn.Source != "dev2" || drawn.FSType != "apfs" {
+		return false
+	}
+	if u <= int64(0) {
+		if drawn.Total != int64(0) || drawn.Free != int64(0) || drawn.Available != int64(0) {
+			return false
+		}
+	} else {
+		let total = refScaled(blocks, u)
+		let freeWide = refScaled(free, u)
+		let availWide = refScaled(avail, u)
+		let wantFree = if freeWide > total { total } else { freeWide }
+		let wantAvail = if availWide > total { total } else { availWide }
+		if drawn.Total != total || drawn.Free != wantFree || drawn.Available != wantAvail {
+			return false
+		}
+	}
+	if drawn.DeviceID != strconv.FormatUint(bits.Unsigned64(fsid0), 10)+":"+strconv.FormatUint(bits.Unsigned64(fsid1), 10) {
+		return false
+	}
+	let dflags = bits.Unsigned64(flags)
+	let mut wantDrawn = []string{if dflags&uint64(1) != 0 { "ro" } else { "rw" }}
+	if dflags&uint64(2) != 0 {
+		wantDrawn = wantDrawn.Append("sync")
+	}
+	if dflags&uint64(4) != 0 {
+		wantDrawn = wantDrawn.Append("noexec")
+	}
+	if dflags&uint64(8) != 0 {
+		wantDrawn = wantDrawn.Append("nosuid")
+	}
+	if dflags&uint64(16) != 0 {
+		wantDrawn = wantDrawn.Append("nodev")
+	}
+	if dflags&uint64(4096) != 0 {
+		wantDrawn = wantDrawn.Append("local")
+	}
+	if dflags&uint64(16384) != 0 {
+		wantDrawn = wantDrawn.Append("rootfs")
+	}
+	if dflags&uint64(1048576) != 0 {
+		wantDrawn = wantDrawn.Append("dontbrowse")
+	}
+	if dflags&uint64(4194304) != 0 {
+		wantDrawn = wantDrawn.Append("automounted")
+	}
+	if drawn.Options.Len() != wantDrawn.Len() {
+		return false
+	}
+	for o in 0..wantDrawn.Len() {
+		if drawn.Options[o] != wantDrawn[o] {
+			return false
+		}
+	}
+	true
 }
 
 // getfsstatFailure is getfsstatBody's failure: ENOSYS's text, Go's
