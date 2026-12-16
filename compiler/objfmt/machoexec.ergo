@@ -454,9 +454,6 @@ func machoExecReached(ins []machoExecIn, entry string) []machoExecIn {
 			if (ty&NListExt) == uint8(0) || kind != NListUndf {
 				continue
 			}
-			if (d.SymDescs[s] & uint16(MachoWeakRef)) != uint16(0) {
-				continue
-			}
 			let name = d.SymNames[s]
 			let mut at = -1
 			match defAt.Get(name) {
