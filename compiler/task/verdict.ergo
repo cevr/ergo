@@ -1,0 +1,191 @@
+// Package task: verdict.ergo is a step's verdict and the key it is kept
+// under: what the step reads as named parts, the stored pass a key holds,
+// the first part that moved since the last run (--why), --affected
+// selection and the prerequisite rule (internal/task/verdict.go).
+
+import compiler/lawcache
+import filepath
+import option
+import strings
+
+// VerdictStoreIdentity names task verdicts in the shared law store, as
+// internal/task's StoreIdentity does.
+let VerdictStoreIdentity = "ergo-task/1"
+
+// VerdictKeyPart is one named input of a step's key and its digest.
+type VerdictKeyPart {
+	Name   string,
+	Digest string,
+}
+
+// VerdictStep is one step of a task: its command, the host variables its
+// env lines name, the paths --affected selects it by, whether a failure
+// retries once (a flaky test), and the earlier step indexes it waits for.
+type VerdictStep {
+	Task     string,
+	Verb     string,
+	Member   string,
+	Class    string,
+	Argv     []string,
+	EnvNames []string,
+	Paths    []string,
+	Retry    bool,
+	After    []int,
+}
+
+// VerdictResult is one step's result of a run (--json's object per step).
+type VerdictResult {
+	Task         string,
+	Step         string,
+	Member       string,
+	Verdict      string,
+	Replay       string,
+	Why          string,
+	Class        string,
+	Ms           uint32,
+	Log          string,
+	Seed         string,
+	Contradicted bool,
+	BlockedBy    string,
+	First        string,
+}
+
+// VerdictMode is how a run of steps works: --fresh ignores kept verdicts,
+// and --affected selects steps whose paths hold a changed path.
+type VerdictMode {
+	Fresh    bool,
+	Affected bool,
+	Changed  []string,
+}
+
+// VerdictReport is what a run of steps did.
+type VerdictReport {
+	Steps []VerdictResult,
+}
+
+// VerdictStepID names a step in the store apart from the task it was
+// planned for: two tasks that run one step share its verdict.
+func VerdictStepID(verb string, member string) string {
+	verb + " @ " + member
+}
+
+// verdictUnder reports whether path c is dir or lies below it.
+func verdictUnder(c string, dir string) bool {
+	if dir == "." {
+		return true
+	}
+	c == dir || strings.HasPrefix(c, dir+"/")
+}
+
+// VerdictSelected reports whether a step with paths is affected by
+// changed: a path of the step is a changed path or a folder above one,
+// or, holding a '*', a pattern a changed path matches.
+func VerdictSelected(paths []string, changed []string) bool {
+	for p in paths {
+		for c in changed {
+			if p == "." || p == c || verdictUnder(c, p) {
+				return true
+			}
+			if strings.Contains(p, "*") {
+				let hit = filepath.Match(p, c) catch {
+				case filepath.BadPattern:
+					false
+				}
+				if hit {
+					return true
+				}
+			}
+		}
+	}
+	false
+}
+
+// VerdictKey is the store key of a step's pass: the step's ID and each
+// named part with its digest.
+func VerdictKey(stepID string, parts []VerdictKeyPart) string {
+	let mut items = []string{"task verdict/1", stepID}
+	for p in parts {
+		items = items.Append(p.Name)
+		items = items.Append(p.Digest)
+	}
+	lawcache.Key(items)
+}
+
+// VerdictLastKey is the key under which the parts of a step's last run
+// are kept, so a miss names the part that moved.
+func VerdictLastKey(root string, stepID string) string {
+	lawcache.Key([]string{"task verdict last", root, stepID})
+}
+
+// VerdictEncodeParts encodes the parts of a step's last run: one line per
+// part, its digest then its name.
+func VerdictEncodeParts(parts []VerdictKeyPart) string {
+	let mut b = "ergo-verdict-last/1\n"
+	for p in parts {
+		b = b + p.Digest + " " + p.Name + "\n"
+	}
+	b
+}
+
+// verdictCut splits a "digest name" line at its first space.
+func verdictCut(line string) (string, string) {
+	let mut i = 0
+	for i < line.Len() && line[i] != 32 {
+		i = i + 1
+	}
+	let digest = line[0:i]
+	let name = if i < line.Len() { line[i+1 : line.Len()] } else { "" }
+	(digest, name)
+}
+
+// VerdictWhy is a miss's reason: the first part whose digest moved since
+// the last run, a part the last run did not have, one it had and now does
+// not, or that the last run did not pass.
+func VerdictWhy(text string, ok bool, parts []VerdictKeyPart) string {
+	let header = "ergo-verdict-last/1\n"
+	if !ok || !strings.HasPrefix(text, header) {
+		return "no stored last run"
+	}
+	let body = strings.TrimSuffix(strings.TrimPrefix(text, header), "\n")
+	let mut last = Map[string, string]{}
+	let mut order = []string{}
+	if body != "" {
+		for line in strings.Split(body, "\n") {
+			let (digest, name) = verdictCut(line)
+			last = last.Put(name, digest)
+			order = order.Append(name)
+		}
+	}
+	let mut now = Map[string, bool]{}
+	for p in parts {
+		now = now.Put(p.Name, true)
+		match last.Get(p.Name) {
+		case option.Some{Value: digest}:
+			if digest != p.Digest {
+				return "input " + p.Name + " changed"
+			}
+		case option.None:
+			return "new input " + p.Name
+		}
+	}
+	for name in order {
+		if now.Get(name) != (option.Some[bool]{Value: true}) {
+			return "input " + name + " is gone"
+		}
+	}
+	"the last run did not pass"
+}
+
+// VerdictBlocked is why a step does not run because a prerequisite in
+// after did not pass, or "" when every prerequisite passed.
+func VerdictBlocked(after []int, results []VerdictResult, fresh bool) string {
+	for i in after {
+		if i >= 0 && i < results.Len() {
+			let r = results[i]
+			if r.Verdict == "fail" || r.Contradicted || (fresh && r.Verdict == "flaky") {
+				return "after " + r.Task + ": " + r.Step + " at " + r.Member + " did not pass"
+			}
+		}
+	}
+	""
+}

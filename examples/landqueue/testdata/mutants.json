@@ -601,6 +601,30 @@
       "killers": [
         "examples/landqueue/queue:law:ResultLineRoundTrips"
       ]
+    },
+    {
+      "name": "lq-intake-trialcheck-does-not-rollback",
+      "origin": "LANDQUEUE-INTAKE-CHECKS-TRIAL-MERGE-BEFORE-COMMIT",
+      "file": "examples/landqueue/intake/intake.ergo",
+      "decl": "Classify",
+      "from": "\tif newReds.Len() > 0 {",
+      "to": "\tif newReds.Len() > 1 {",
+      "rule": "A trial candidate whose check adds one new red line is dropped and the head held with the trial tip kept (IntakeRefusesHeadThatAddsATrialRedAndKeepsTrialTip).",
+      "killers": [
+        "examples/landqueue/intake:law:IntakeRefusesHeadThatAddsATrialRedAndKeepsTrialTip"
+      ]
+    },
+    {
+      "name": "lq-intake-command-records-refused-class-as-in",
+      "origin": "LANDQUEUE-CMD-INTAKE-TAKES-HEADS-AND-RUNS-NOTHING-ELSE",
+      "file": "examples/landqueue/cmd/landqueue/intake.ergo",
+      "decl": "intakeRunCommand",
+      "from": "\t\t\ttry intakeStore(queue.WriteIntake, queue.IntakeHead{Head: k.Head.Commit, Class: k.Class, Member: queue.MemberNo, Record: intakeRecordOf(k.Head)}, wait)",
+      "to": "\t\t\ttry intakeStore(queue.WriteIntake, queue.IntakeHead{Head: k.Head.Commit, Class: queue.IntakeIn, Member: queue.MemberNo, Record: intakeRecordOf(k.Head)}, wait)",
+      "rule": "The intake command records a classified head with its own class: a refused head is not stored as IN, where a pass would batch it (IntakeCommandTakesHeadsAndRunsNoBatchOrLanding).",
+      "killers": [
+        "examples/landqueue/cmd/landqueue:law:IntakeCommandTakesHeadsAndRunsNoBatchOrLanding"
+      ]
     }
   ]
 }

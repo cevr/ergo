@@ -1176,6 +1176,22 @@
       "killers": [
         "modules/board/board:law:ThreadIndexIsItsMessages"
       ]
+    },
+    {
+      "name": "board-serve-429-after-writer-commit",
+      "origin": "BOARD-REFUSAL-NEVER-AFTER-COMMIT",
+      "file": "modules/board/serve/server.ergo",
+      "from": "\t\tstate.serverExceededResponse(429, \"{\\\"_tag\\\":\\\"RateLimited\\\",\\\"reason\\\":\\\"step_budget_exceeded\\\"}\")",
+      "to": "\t\thttp.JSON(429, \"{\\\"_tag\\\":\\\"RateLimited\\\",\\\"reason\\\":\\\"step_budget_exceeded\\\"}\")",
+      "rule": "Once the serialized writer committed an over-budget request, HandleHTTP answers the committed response cell instead of 429: an over-budget write commits and answers its committed outcome, or commits nothing and answers 429.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:law:OverBudgetWriteIsAnsweredOrUnwritten"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:law:OverBudgetWriteIsAnsweredOrUnwritten"
+      ]
     }
   ]
 }

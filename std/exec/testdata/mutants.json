@@ -222,6 +222,35 @@
           "std/exec:law:PTYViaAgreesWithGo"
         ]
       }
+    },
+    {
+      "name": "exec-sessions-switch-drops-detach-fd",
+      "origin": "wf10 STD-EXEC-SESSIONS-TYPES-HAVE-ERGO-BODIES-AND-NATIVE-ROWS r1",
+      "file": "std/exec/sessionsnative.ergo",
+      "decl": "Detach",
+      "from": "\t\t\tlet errOpt = ref.mem.sessionsnativeTakeStderr(ref.pid)",
+      "to": "\t\t\tlet errOpt = option.None",
+      "rule": "Detach hands out the detached child's stderr pipe descriptor through TakeStderr, as Go's DetachedRun does, instead of dropping it.",
+      "killers": [
+        "std/exec:law:HostAndMemorySessionsRoundTripPipeAndPTY"
+      ]
+    },
+    {
+      "name": "exec-pipe-open-read-drops-last-byte",
+      "origin": "wf10 STD-EXEC-PIPE-OPEN-AND-REATTACH-HAVE-NATIVE-ROWS r1",
+      "file": "std/exec/ptynative.ergo",
+      "decl": "ptynativeReadText",
+      "from": "\tlet mut end = n",
+      "to": "\tlet mut end = if n > 0 { n - 1 } else { 0 }",
+      "rule": "A pipe read returns every byte read, as Go's Pipe.Read does, instead of dropping the last byte.",
+      "killers": [
+        "std/exec:law:PipeCarriesBytesAsGo"
+      ],
+      "anchor": {
+        "tests": [
+          "std/exec:law:PipeCarriesBytesAsGo"
+        ]
+      }
     }
   ]
 }

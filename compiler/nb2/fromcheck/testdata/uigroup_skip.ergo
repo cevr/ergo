@@ -1,0 +1,108 @@
+// package prog
+import ui
+
+// uigroup_skip: component skipping on a frame whose group protocol is
+// std ui's (stdlib.md UI 13, SP9; UI-GROUP-ARGS). The frame package is
+// imported, not declared here: compiler/check/groupplan plans only a
+// component whose body is outside the frame's own package
+// (groupplan.ergo, "callee-in-frame-package"). Each line is one view's
+// GroupRuns over its passes, 1 a pass that ran the component and 0 one
+// that wrote its last nodes again:
+//
+//   - scalar: a component of an int (UseGroup) runs on its first pass,
+//     skips an equal one and runs on a changed one.
+//   - unread: a component of a record holding a slice it never reads
+//     (NS2b, the read footprint) skips a pass that changes only the
+//     slice, and runs on one that changes a field it reads.
+//   - by: a component of a record holding a slice it reads (NS2c,
+//     groupBy) runs on its first pass, skips an equal one, runs on each
+//     pass whose cheap value (the int) changes, runs once more when the
+//     view settles, then skips.
+//
+// The Go route prints (measured at the spec unit):
+//
+//   scalar 1 0 1 0
+//   unread 1 0 0 1
+//   by 1 0 1 1 1 0
+//
+// The native route agrees with Go when GroupArgs is the slot table.
+
+// count is a scalar component.
+func count(f mut ui.Frame[int], n int) {
+	ui.Text(f, "count \(n)")
+}
+
+// Item is a row whose tags its component never reads.
+type Item { label string, n int, tags []string }
+
+// item reads label and n alone.
+func item(f mut ui.Frame[int], it Item) {
+	ui.Text(f, "\(it.label) \(it.n)")
+}
+
+// Clip is an animation frame: a time and the samples it reads.
+type Clip { t int, xs []int }
+
+// clip reads all of c, its slice included.
+func clip(f mut ui.Frame[int], c Clip) {
+	let mut sum = 0
+	for x in c.xs {
+		sum = sum + x
+	}
+	ui.Text(f, "t \(c.t) sum \(sum)")
+}
+
+func countView(f mut ui.Frame[int], n int) {
+	ui.Column(f, ui.Plain()) {
+		count(f, n)
+	}
+}
+
+func itemView(f mut ui.Frame[int], it Item) {
+	ui.Column(f, ui.Plain()) {
+		item(f, it)
+	}
+}
+
+func clipView(f mut ui.Frame[int], c Clip) {
+	ui.Column(f, ui.Plain()) {
+		clip(f, c)
+	}
+}
+
+func scalar() string {
+	let mut f = ui.NewFrame[int]()
+	let mut out = "scalar"
+	for n in []int{1, 1, 2, 2} {
+		let _ = ui.Render(&f, countView, n)
+		out = out + " \(ui.GroupRuns(&f))"
+	}
+	out
+}
+
+func unread() string {
+	let mut f = ui.NewFrame[int]()
+	let mut out = "unread"
+	let passes = []Item{Item{label: "a", n: 1, tags: []string{"x"}}, Item{label: "a", n: 1, tags: []string{"x", "y"}}, Item{label: "a", n: 1, tags: []string{}}, Item{label: "a", n: 2, tags: []string{}}}
+	for it in passes {
+		let _ = ui.Render(&f, itemView, it)
+		out = out + " \(ui.GroupRuns(&f))"
+	}
+	out
+}
+
+func by() string {
+	let mut f = ui.NewFrame[int]()
+	let mut out = "by"
+	let xs = []int{1, 2, 3}
+	for t in []int{0, 0, 1, 2, 2, 2} {
+		let _ = ui.Render(&f, clipView, Clip{t: t, xs: xs})
+		out = out + " \(ui.GroupRuns(&f))"
+	}
+	out
+}
+
+// Main writes each view's GroupRuns per pass.
+func Main(argc int) string {
+	"\(scalar())\n\(unread())\n\(by())\n"
+}

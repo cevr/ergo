@@ -238,7 +238,7 @@ type acceptedSource struct{ name, path, src, want string }
 func acceptedSources() ([]acceptedSource, error) {
 	var sources []acceptedSource
 	clean := regexp.MustCompile(`[^A-Za-z0-9]+`)
-	for _, root := range []string{"../check/testdata", "../testdata", "../../../examples", "testdata"} {
+	for _, root := range []string{"../../../conformance/check/accept/check", "../../../conformance/check/accept/stage0", "../../../conformance/check/probes", "../../../conformance/check/reject", "../../../examples", "../../../conformance/check/accept/lower"} {
 		err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
 			if err != nil || d.IsDir() || !strings.HasSuffix(p, ".ergo") {
 				return err

@@ -13,6 +13,7 @@
 import actor
 import arena
 import core
+import input
 import option
 import queue
 import strings
@@ -24,7 +25,7 @@ import ui/raster
 import ui/scene
 
 // Mods is the modifiers held with a key.
-type Mods { Shift bool, Ctrl bool, Alt bool, Meta bool }
+type Mods = input.Mods
 
 // Input is what a screen tells the driver: the window closed, a pointer
 // pressed, moved, released or scrolled at a point, a key pressed, a new

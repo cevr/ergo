@@ -1,15 +1,22 @@
+import compiler/check/load
 import compiler/cmd/ergo/stdroot
 import compiler/driver
 import compiler/eval
 import compiler/lawledger
+import compiler/nativert
+import compiler/nb2/backend
+import compiler/nb2/laws
+import compiler/obs/host
 import compiler/testexec
 import compiler/testplan
+import exec
 import filepath
 import fs
 import fstest
 import io
 import json
 import option
+import os
 import slices
 import strconv
 import strings
@@ -232,8 +239,8 @@ func envListToMap(environ []string) Map[string, string] {
 	out
 }
 
-// RunTestExec executes `ergo test`: driver discovery, selection, LPT sharding, the check, and each selected package's tests and laws run by the evaluator (bin/ergo's evaluated tier); a package the evaluator does not decide is refused (exit 2), never given a verdict.
-func RunTestExec(args []string, workDir string, environ []string, exe string) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr {
+// RunTestExec executes `ergo test`: driver discovery, selection, LPT sharding, the check, and each selected package's tests and laws run by the evaluator (bin/ergo's evaluated tier); the obligations the evaluator leaves undecided are asked of the nb2 runner, and the package is refused (exit 2) only when the runner refuses them too.
+func RunTestExec(args []string, workDir string, environ []string, exe string) int needs fs.Files | fs.Writes | exec.Runner | io.Stdout | io.Stderr {
 	let opts = ParseTestOptions(args) catch {
 	case FlagError as fe:
 		emitTestError(hasJSONFlag(args), fe.Code, fe.Message)
@@ -405,6 +412,11 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 		emitTestError(opts.Json, 2, compiledOnly+" needs the compiled test runner, which is not self-hosted yet (the evaluator answers a run without it)")
 		return 2
 	}
+	let imageCacheRoot = if opts.Emitted { testCmdCacheRoot(environ) } else { "" }
+	if opts.Emitted && imageCacheRoot == "" {
+		emitTestError(opts.Json, 2, "--emitted: no cache directory: set ERGO_CACHE, XDG_CACHE_HOME or HOME")
+		return 2
+	}
 
 	let effSeed = uint64(if opts.Seed <= 0 { 1 } else { opts.Seed })
 	let (evalProg0, compileErrs) = eval.CompileProgram(loaded)
@@ -439,6 +451,21 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 			continue
 		}
 		let source = if effTargets.Len() == 1 { effTargets[0] } else { label }
+		let pkgPats = testexec.EvalPatterns{
+			Filter:  evalPats.Filter,
+			Skip:    if sel.ResolvedSkipLaw != "" && opts.SkipLaw == "" { "" } else { evalPats.Skip },
+			SkipLaw: sel.ResolvedSkipLaw,
+		}
+		let want = declaredVerdictNames(obStore, targetTbl.PkgIndices[int(tid)], evalSel, pkgPats)
+		if opts.Emitted {
+			let emittedOutcome = testCmdEmittedPackage(opts, label, tKey, pkgPath, source, imageCacheRoot, loaded, stdDir, want, effSeed, checkRep.Revision, receiptPath) catch {
+			case testCmdEmitError as e:
+				emitTestError(opts.Json, 2, e.Message)
+				return 2
+			}
+			outcomes = outcomes.Append(emittedOutcome)
+			continue
+		}
 		if compileErrs.Len() > 0 {
 			outcomes = outcomes.Append(refusedOutcome(label, tKey, testexec.RefusalOf(pkgPath, "", "the evaluator cannot compile the program: "+compileErrs[0].Reason)))
 			continue
@@ -449,12 +476,6 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 				io.Stderr.Eprintln("ergo test: evaluator compiled " + pkgPath + ": " + eval.KindsCompiled(evalProg, uint32(at)))
 			}
 		}
-		let pkgPats = testexec.EvalPatterns{
-			Filter:  evalPats.Filter,
-			Skip:    if sel.ResolvedSkipLaw != "" && opts.SkipLaw == "" { "" } else { evalPats.Skip },
-			SkipLaw: sel.ResolvedSkipLaw,
-		}
-		let want = declaredVerdictNames(obStore, targetTbl.PkgIndices[int(tid)], evalSel, pkgPats)
 		let (stored, badStored) = storedCasesOf(casesPath, pkgPath, want)
 		if badStored != "" {
 			outcomes = outcomes.Append(refusedOutcome(label, tKey, testexec.RefusalOf(pkgPath, "", badStored)))
@@ -462,7 +483,34 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 		}
 		let a = testexec.EvaluatePackage(&evalProg, pkgPath, want, evalSel, pkgPats, effSeed, source, stored) catch {
 		case testexec.Undecided as u:
-			outcomes = outcomes.Append(refusedOutcome(label, tKey, u))
+			let names = secondTierNames(u)
+			if names.Len() == 0 {
+				outcomes = outcomes.Append(refusedOutcome(label, tKey, u))
+				continue
+			}
+			let ran = backend.Direct.Test(loaded, pkgPath, nativeExterns(stdDir), secondTierFilter(names), laws.NativeRunner) catch {
+			case backend.Refused as r:
+				outcomes = outcomes.Append(secondTierRefusedOutcome(label, tKey, u, r.Why))
+				continue
+			}
+			let body = secondTierMerge(u.Decided, ran.Output)
+			let (passed, failed, skipped) = secondTierCounts(body)
+			let stdout = body + secondTierSummary(passed, failed, skipped) + "\n"
+			let stderr = if failed > 0 {
+				"error: " + strconv.Itoa(failed) + " of " + strconv.Itoa(passed+failed) + " tests failed\n"
+			} else {
+				""
+			}
+			let exit = if failed > 0 { 1 } else { 0 }
+			if receiptPath != "" {
+				let text = testexec.FormatLawReceiptJSON(source, checkRep.Revision, effSeed, testReceiptTarget, receiptEntriesOf(stdout))
+				let writeFailed = writeReceipt(receiptPath, text)
+				if writeFailed != "" {
+					emitTestError(opts.Json, 2, writeFailed)
+					return 2
+				}
+			}
+			outcomes = outcomes.Append(testexec.ParseChildTestOutput(label, tKey, stdout, stderr, exit, int64(0)))
 			continue
 		}
 		if opts.Reach {
@@ -493,12 +541,166 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 	summary.ExitCode
 }
 
+// testCmdEmitError is a failure of the --emitted native test image run
+// before a package's verdict is available: no work folder, or a receipt
+// that cannot be written.
+type testCmdEmitError { Message string }
+
+// testCmdCasesOutput prints a package's judged cases as backend.Direct.Test
+// does: filter keeps names matching the -k pattern, each case prints its ok,
+// FAIL, REFUSED or DISAGREE line, and the PASS or FAIL summary follows. A
+// refused case with no failed case is itself a refusal. It mirrors the direct
+// backend's printer because its TestRunner interface carries a law over
+// implementer values, which a precomputed-case wrapper cannot satisfy, and
+// the native judge needs ambient fs and exec rows that the interface's Judge
+// signature has no row for.
+func testCmdCasesOutput(cases []backend.TestCase, filter string) backend.Tested fails backend.Refused {
+	let keep = testplan.CompileRegex("-k", filter) catch {
+	case testplan.PatternError as e:
+		return backend.Refused{"bad -k pattern \(e.Pattern): \(e.Reason)"}
+	}
+	let mut lines = []string{}
+	let mut total = 0
+	let mut passed = 0
+	let mut failed = 0
+	let mut refused = 0
+	for c in cases {
+		if filter != "" && !testplan.MatchRegex(keep, c.Name) && !testplan.MatchRegex(keep, c.Label) {
+			continue
+		}
+		total = total + 1
+		match c.Outcome {
+		case backend.CasePass as p:
+			passed = passed + 1
+			lines = lines.Append(if p.Note == "" { "ok \(c.Label)" } else { "ok \(c.Label) (\(p.Note))" })
+		case backend.CaseFail as f:
+			failed = failed + 1
+			lines = lines.Append(if f.At == "" { "FAIL \(c.Label): \(f.Why)" } else { "FAIL \(c.Label) \(f.At): \(f.Why)" })
+		case backend.CaseRefused as r:
+			refused = refused + 1
+			lines = lines.Append("REFUSED \(c.Label): \(r.Why)")
+		case backend.CaseDisagree as g:
+			failed = failed + 1
+			lines = lines.Append("DISAGREE \(c.Label): \(g.Why)")
+		}
+	}
+	if refused > 0 && failed == 0 {
+		lines = lines.Append("nb2 refused \(refused) of \(total) tests")
+		return backend.Refused{strings.Join(lines, "\n")}
+	}
+	let ok = failed == 0 && refused == 0
+	lines = lines.Append(if ok { "PASS (\(total) tests)" } else { "FAIL (\(total - passed) of \(total) tests)" })
+	backend.Tested{Output: strings.Join(lines, "\n") + "\n", Passed: ok}
+}
+
+// testCmdCacheRoot is the command's cache root from environ: ERGO_CACHE when
+// absolute, else XDG_CACHE_HOME/ergo, else the user's cache folder (the
+// host.Root rule).
+func testCmdCacheRoot(environ []string) string {
+	let env = envListToMap(environ)
+	host.Root(env.Get("ERGO_CACHE"), env.Get("XDG_CACHE_HOME"), env.Get("HOME"), os.Current().OS)
+}
+
+// testCmdRuntime is the prebuilt freestanding runtime of this platform's
+// native test images (linux/amd64's when none of the others).
+func testCmdRuntime() [][]byte {
+	let p = os.Current()
+	if p.OS == "darwin" && p.Arch == "arm64" {
+		return nativert.PrebuiltDarwinArm64()
+	}
+	if p.OS == "linux" && p.Arch == "arm64" {
+		return nativert.PrebuiltLinuxArm64()
+	}
+	nativert.PrebuiltLinuxAmd64()
+}
+
+// testCmdRemoveWork removes a package's image work folder unless -work
+// keeps it.
+func testCmdRemoveWork(dir string, keep bool) needs fs.Files | fs.Writes {
+	if keep {
+		return
+	}
+	fs.RemoveAll(dir) catch {
+	case fs.Denied:
+	case fs.Failed:
+	}
+}
+
+// testCmdImageRefused is a package the native test image path refused, as a
+// package outcome with the refusal on standard error.
+func testCmdImageRefused(label string, timingKey string, why string) testexec.PackageOutcome {
+	testexec.PackageOutcome{
+		Label:      label,
+		TimingKey:  timingKey,
+		Passed:     0,
+		Failed:     0,
+		Skipped:    0,
+		ExitCode:   2,
+		DurationMs: int64(0),
+		Replays:    []string{},
+		Stdout:     "",
+		Stderr:     "ergo test: " + label + ": refused: " + why + "\n",
+	}
+}
+
+// testCmdEmittedPackage runs one package's selected tests and laws on the
+// native test image route: image work folder under the cache root,
+// RunAssertsNative for tests and RunLoaded's native law path for laws, the
+// verdict lines backend.Direct.Test prints, -work printing and keeping
+// the folder.
+func testCmdEmittedPackage(opts TestOptions, label string, timingKey string, pkgPath string, source string, cacheRoot string, loaded load.Program, stdDir string, want []string, seed uint64, revision string, receiptPath string) testexec.PackageOutcome fails testCmdEmitError needs fs.Files | fs.Writes | exec.Runner | io.Stderr {
+	fs.Writes.MkdirAll(cacheRoot) catch {
+	case fs.Denied | fs.Failed:
+		fail testCmdEmitError{Message: "--emitted: cannot make cache directory " + cacheRoot}
+	}
+	let imageDir = fs.MkdirTemp(cacheRoot, "ergo-test-") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		fail testCmdEmitError{Message: "--emitted: cannot make work folder under " + cacheRoot}
+	}
+	if opts.Work {
+		io.Stderr.Eprintln("WORK=" + imageDir)
+	}
+	let externs = nativeExterns(stdDir)
+	let runner = laws.NativeImageRunner{NativeDir: imageDir, RuntimeObjs: testCmdRuntime(), Seed: seed}
+	let cases = laws.JudgeNative(runner, loaded, pkgPath, externs) catch {
+	case backend.Refused as r:
+		testCmdRemoveWork(imageDir, opts.Work)
+		return testCmdImageRefused(label, timingKey, r.Why)
+	}
+	let filter = if want.Len() == 0 { "" } else { secondTierFilter(want) }
+	let ran = testCmdCasesOutput(cases, filter) catch {
+	case backend.Refused as r:
+		testCmdRemoveWork(imageDir, opts.Work)
+		return testCmdImageRefused(label, timingKey, r.Why)
+	}
+	testCmdRemoveWork(imageDir, opts.Work)
+	let exit = if ran.Passed { 0 } else { 1 }
+	let parsed = testexec.ParseChildTestOutput(label, timingKey, ran.Output, "", exit, int64(0))
+	let stderr = if parsed.Failed > 0 {
+		"error: " + strconv.Itoa(parsed.Failed) + " of " + strconv.Itoa(parsed.Passed+parsed.Failed) + " tests failed\n"
+	} else {
+		""
+	}
+	if receiptPath != "" {
+		let text = testexec.FormatLawReceiptJSON(source, revision, seed, testCmdImageReceiptTarget, receiptEntriesOf(ran.Output))
+		let writeFailed = writeReceipt(receiptPath, text)
+		if writeFailed != "" {
+			fail testCmdEmitError{Message: writeFailed}
+		}
+	}
+	testexec.ParseChildTestOutput(label, timingKey, ran.Output, stderr, exit, int64(0))
+}
+
 // testReceiptTarget is the route a self-hosted run's receipt names as the
 // judge of its laws: the evaluator, spelled as its verdict lines mark it
 // (testexec.EvaluatedMark). Stage 0's compiled runner writes "go"; a second
 // self-hosted route (the native test image, ERGO-TEST-EMITTED-RUNS-ONE-NATIVE-TEST-IMAGE)
 // names itself here when it judges laws.
 let testReceiptTarget = "evaluated"
+
+// testCmdImageReceiptTarget is the route a --emitted run's receipt names as
+// the judge of its laws: the native test image.
+let testCmdImageReceiptTarget = "native"
 
 // receiptPathOf is where a run of n packages writes pkgPath's receipt, as
 // stage 0 places it: the --receipt path itself for one package, else
@@ -682,15 +884,6 @@ law TestReceiptRecordsTheRunsVerdicts(fail bool, held uint8) {
 // with its compiled test binary (cmd/ergo/evaluated.go evaluatedTestRun),
 // or "".
 func compiledTierFlag(opts TestOptions) string {
-	if opts.Emitted {
-		return "--emitted"
-	}
-	if opts.Debug {
-		return "--debug"
-	}
-	if opts.Work {
-		return "-work"
-	}
 	if opts.States > 0 {
 		return "--states"
 	}
@@ -850,6 +1043,115 @@ func storedCasesFor(m Map[string, []eval.StoredCase], w string) []eval.StoredCas
 	}
 }
 
+// secondTierNames is the verdict line names of the obligations u leaves
+// undecided: u.Name and the name before ": " in each of u.Others.
+func secondTierNames(u testexec.Undecided) []string {
+	let mut out = []string{}
+	if u.Name != "" {
+		out = out.Append(u.Name)
+	}
+	for o in u.Others {
+		match strings.Cut(o, ": ") {
+		case option.Some[strings.Halves] as h:
+			if h.Value.Before != "" {
+				out = out.Append(h.Value.Before)
+			}
+		case option.None:
+			out = out.Append(o)
+		}
+	}
+	out
+}
+
+// secondTierFilter is the -k pattern that selects exactly names.
+func secondTierFilter(names []string) string {
+	let mut parts = []string{}
+	for n in names {
+		parts = parts.Append(secondTierEscape(n))
+	}
+	"^(?:" + strings.Join(parts, "|") + ")$"
+}
+
+// secondTierEscape escapes the regular-expression metacharacters of s.
+func secondTierEscape(s string) string {
+	let special = "\\\\.+*?()|[]{}^$"
+	let mut b = strings.NewBuilder()
+	for i in 0..s.Len() {
+		let c = s[i : i+1]
+		if strings.Contains(special, c) {
+			b.WriteString("\\")
+		}
+		b.WriteString(c)
+	}
+	b.String()
+}
+
+// secondTierMerge is the evaluated decided lines followed by the runner's
+// verdict lines, without the runner's own summary line.
+func secondTierMerge(decided string, runnerOut string) string {
+	let trimmed = strings.TrimSuffix(runnerOut, "\n")
+	let lines = strings.Split(trimmed, "\n")
+	let last = if lines.Len() > 0 { lines[lines.Len()-1] } else { "" }
+	let hasSummary = strings.HasPrefix(last, "PASS (") || strings.HasPrefix(last, "FAIL (")
+	let n = if hasSummary { lines.Len() - 1 } else { lines.Len() }
+	let mut out = decided
+	for i in 0..n {
+		out = out + lines[i] + "\n"
+	}
+	out
+}
+
+// secondTierCounts counts the passed, failed (including refused or
+// disagreeing) and skipped verdict lines of body.
+func secondTierCounts(body string) (int, int, int) {
+	let mut passed = 0
+	let mut failed = 0
+	let mut skipped = 0
+	for line in strings.Split(body, "\n") {
+		if strings.HasPrefix(line, "ok ") {
+			passed = passed + 1
+		} else if strings.HasPrefix(line, "FAIL ") || strings.HasPrefix(line, "DISAGREE ") || strings.HasPrefix(line, "REFUSED ") {
+			failed = failed + 1
+		} else if strings.HasPrefix(line, "skip law ") {
+			skipped = skipped + 1
+		}
+	}
+	(passed, failed, skipped)
+}
+
+// secondTierSummary is the run's PASS or FAIL summary line.
+func secondTierSummary(passed int, failed int, skipped int) string {
+	let total = passed + failed
+	let skipSuffix = if skipped > 0 { ", " + strconv.Itoa(skipped) + " skipped" } else { "" }
+	if failed > 0 {
+		"FAIL (" + strconv.Itoa(failed) + " of " + strconv.Itoa(total) + " tests" + skipSuffix + ")"
+	} else {
+		"PASS (" + strconv.Itoa(total) + " tests" + skipSuffix + ")"
+	}
+}
+
+// secondTierRefusedOutcome is the refusal of a package the evaluator left
+// undecided and the nb2 runner refused too, with the runner's reason.
+func secondTierRefusedOutcome(label string, timingKey string, u testexec.Undecided, why string) testexec.PackageOutcome {
+	let what = if u.Name != "" { u.Name + ": " } else { "" }
+	let mut more = ""
+	for o in u.Others {
+		more = more + "ergo test: " + label + ": refused: " + o + "\n"
+	}
+	testexec.PackageOutcome{
+		Label:      label,
+		TimingKey:  timingKey,
+		Passed:     0,
+		Failed:     0,
+		Skipped:    0,
+		ExitCode:   2,
+		DurationMs: int64(0),
+		Replays:    []string{},
+		Stdout:     u.Decided,
+		Stderr:     "ergo test: " + label + ": refused: " + what + u.Reason + "; the nb2 runner also refused: " + why + "\n" + more,
+	}
+}
+
 func refusedOutcome(label string, timingKey string, u testexec.Undecided) testexec.PackageOutcome {
 	let what = if u.Name != "" { u.Name + ": " } else { "" }
 	let mut more = ""
@@ -904,10 +1206,11 @@ func runTestIn(mem fstest.Memory, args []string) (int, string, string) {
 	let out = io.NewRecorder()
 	let errs = io.NewRecorder()
 	let code = with context {
-		fs.Files:  mem,
-		fs.Writes: mem,
-		io.Stdout: out,
-		io.Stderr: errs,
+		fs.Files:    mem,
+		fs.Writes:   mem,
+		exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
+		io.Stdout:   out,
+		io.Stderr:   errs,
 	} {
 		RunTestExec(args, "/ws", []string{}, "")
 	}
@@ -987,15 +1290,103 @@ test TestCmdRunsBodiesAndRefusesTheCompiledTier {
 	assert strings.Contains(outStored, "FAIL law Small (case 0, stored case: x = 250)")
 	assert errStored == "error: 1 of 1 tests failed\n"
 
-	let (codeEmit, _, errEmit) = runTestIn(mem, []string{"./pkg", "--emitted"})
-	assert codeEmit == 2
-	assert strings.Contains(errEmit, "--emitted needs the compiled test runner")
+	let (codeStates, _, errStates) = runTestIn(mem, []string{"./pkg", "--states", "2"})
+	assert codeStates == 2
+	assert strings.Contains(errStates, "--states needs the compiled test runner")
 
 	let (codeBadFilter, _, _) = runTestIn(mem, []string{"./pkg", "-k", "[invalid"})
 	assert codeBadFilter == 2
 
 	let (codeUnmatched, _, _) = runTestIn(mem, []string{"./pkg", "--filter", "Nope"})
 	assert codeUnmatched == 1
+}
+
+let testCmdImageHost = context needs os.TestAmbient {
+	fs.Files:    fs.NewTestHost(),
+	fs.Writes:   fs.NewTestHost(),
+	exec.Runner: exec.NewTestHost(),
+	os.Self:     os.NewTestHost(),
+}
+
+// testCmdEmittedProbe writes a package of a passing test, a failing
+// assert and a holding law and runs the self-hosted `ergo test ./pkg
+// --emitted` over it in the test's folder: "" when it exits 1 with stage
+// 0's three verdict lines and its FAIL summary, else what differed.
+func testCmdEmittedProbe() string needs fs.Files | fs.Writes | exec.Runner | os.Self {
+	let dir = os.Self.HomeDir() catch {
+	case os.NoDir:
+		return "no home dir"
+	}
+	let ws = dir + "/ws"
+	fs.Writes.MkdirAll(ws + "/pkg") catch {
+	case fs.Denied | fs.Failed:
+		return "mkdir " + ws
+	}
+	fs.Writes.WriteFile(ws+"/ergo.mod", "module sample\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return "write ergo.mod"
+	}
+	let src = "func two() int {\n\t2\n}\n\ntest Passes {\n\tassert 1 == 1\n}\n\ntest Fails {\n\tassert two() == 1\n}\n\nlaw Holds(b bool) {\n\tb || !b\n}\n"
+	fs.Writes.WriteFile(ws+"/pkg/p.ergo", src) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return "write p.ergo"
+	}
+	let out = io.NewRecorder()
+	let errs = io.NewRecorder()
+	let environ = []string{"ERGO_CACHE=" + dir + "/cache", "HOME=" + dir, "PATH=/usr/bin:/bin"}
+	let code = with context { io.Stdout: out, io.Stderr: errs } {
+		RunTestExec([]string{"./pkg", "--emitted", "-work"}, ws, environ, "")
+	}
+	let stdout = out.Text()
+	let lines = strings.Split(strings.TrimSuffix(stdout, "\n"), "\n")
+	if code != 1 {
+		return "exit \(code), want 1; stdout \(strconv.Quote(stdout)) stderr \(strconv.Quote(errs.Text()))"
+	}
+	if lines.Len() != 4 || lines[0] != "ok Passes" || !strings.HasPrefix(lines[1], "FAIL Fails: assert failed at ") || lines[2] != "ok law Holds (proved: all 2 cases)" || lines[3] != "FAIL (1 of 3 tests)" {
+		return "stdout \(strconv.Quote(stdout)) stderr \(strconv.Quote(errs.Text()))"
+	}
+	let stderr = errs.Text()
+	if !strings.Contains(stderr, "error: 1 of 3 tests failed") {
+		return "stderr \(strconv.Quote(stderr))"
+	}
+	let work = testCmdWorkFolder(stderr)
+	if work == "" {
+		return "stderr has no WORK= line: \(strconv.Quote(stderr))"
+	}
+	let names = fs.Files.ReadDir(work) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return "cannot read work folder \(work)"
+	}
+	if names.Len() == 0 {
+		return "work folder \(work) holds no test image"
+	}
+	""
+}
+
+// testCmdWorkFolder is the folder -work prints on standard error, or "" when
+// no line names one.
+func testCmdWorkFolder(stderr string) string {
+	for raw in strings.Split(stderr, "\n") {
+		if strings.HasPrefix(raw, "WORK=") {
+			return strings.TrimPrefix(raw, "WORK=")
+		}
+	}
+	""
+}
+
+// EmittedRunsOneNativeTestImage: `ergo test ./pkg --emitted -work` links
+// the package's tests and laws into native test images under its cache
+// root, runs each through the command's exec.Runner, prints stage 0's
+// verdict lines for a passing test, a failing assert and a holding law
+// (the three lines unmarked and its FAIL summary) with exit 1, and keeps
+// the work folder, which holds the test images the link wrote. It builds
+// and runs a native image, so it is a full-tier test: the in-process
+// check cannot lower and run the image (the claim is the image's exit
+// status and first stderr line as the verdict), and every image runs
+// under RunAssertsNative's and RunNative's 256 MiB kernel prlimit bound.
+test EmittedRunsOneNativeTestImage {
+	let rep = with testCmdImageHost { testCmdEmittedProbe() }
+	assert rep == ""
 }
 
 // runTestDispatchIn runs one ergo command through Dispatch in memory workDir
@@ -1013,6 +1404,53 @@ func runTestDispatchIn(mem fstest.Memory, args []string) (int, string, string) {
 		Dispatch(args, "/ws", []string{})
 	}
 	(code, out.Text(), errs.Text())
+}
+
+// WhatTheEvaluatorRefusesTheNb2RunnerAnswers: ergo test answers through
+// the nb2 runner the obligations the evaluator leaves undecided - a member
+// law on an operation type and a law calling an effectful function - while
+// the evaluator's decided plain test is not run again; every obligation
+// gets exactly one verdict line and the run exits 0.
+law WhatTheEvaluatorRefusesTheNb2RunnerAnswers(shape uint8) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/pkg") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let k = strconv.Itoa(int(shape) % 8)
+	let src = "type Box {\n\tSize() int,\n\n\tlaw SizeIsPositive() { Size() > 0 },\n}\n\ntype One {} implements Box\n\nfunc Size(_ One) int { 1 }\n\nfunc Touch() int needs Box { Box.Size() }\n\nlaw TouchKeepsPositive() {\n\twith context { Box: One } {\n\t\tTouch() > 0\n\t}\n}\n\ntest Plain {\n\tassert " + k + " == " + k + "\n}\n"
+	mem.WriteFile("/ws/pkg/p.ergo", src) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let (code, out, _) = runTestDispatchIn(mem, []string{"test", "./pkg"})
+	if code != 0 {
+		return false
+	}
+	let lines = topVerdictLines(out)
+	if lines.Len() != 4 {
+		return false
+	}
+	let mut plain = 0
+	let mut member = 0
+	let mut eff = 0
+	let mut summary = ""
+	for line in lines {
+		if line == "ok Plain (evaluated)" {
+			plain = plain + 1
+		} else if strings.HasPrefix(line, "ok law Box.SizeIsPositive") && !strings.Contains(line, "(evaluated)") {
+			member = member + 1
+		} else if strings.HasPrefix(line, "ok law TouchKeepsPositive") && !strings.Contains(line, "(evaluated)") {
+			eff = eff + 1
+		} else if strings.HasPrefix(line, "PASS (") {
+			summary = line
+		}
+	}
+	plain == 1 && member == 1 && eff == 1 && summary == "PASS (3 tests)"
 }
 
 // ARefinementsLawIsAnsweredByName: a refinement `type Count int where P`

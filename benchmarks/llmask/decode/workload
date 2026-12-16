@@ -1,4 +1,4 @@
-# scripts/opcount: `askbench bench decode N` reads the strict reply of
+# ergo record of the native-route binary: `askbench bench decode N` reads the strict reply of
 # ../strict N times with json.Decode (wf10 L6): the strict decoder llm.Parse
 # is measured against. The control is hand Go: encoding/json.
 unit reply

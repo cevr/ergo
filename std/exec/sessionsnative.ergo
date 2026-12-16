@@ -1,0 +1,767 @@
+import option
+import queue
+import slices
+import sync
+
+// The raw host primitives for PTY, pipe and PTY-process operations, over
+// the OS syscalls of runtime/v1/exec/exec_pty.go. Each answers an errno
+// (0 for none) or the descriptor(s) it opened.
+extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYOpen func hostOpenPTY() (int, int, string, int)
+
+extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYReattach func hostReattachPTY(fd int) (int, int)
+
+extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYSize func hostPTYSize(fd int) (int, int, int, int, int)
+
+extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYResize func hostPTYResize(fd int, rows int, cols int, xpixels int, ypixels int) int
+
+extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYRead func hostPTYRead(fd int, max int) (string, int)
+
+extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYWrite func hostPTYWrite(fd int, data string) int
+
+extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostPipeOpen func hostOpenPipe() (int, int, int)
+
+extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostPipeReattach func hostReattachPipe(fd int) (int, int)
+
+extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostPipeRead func hostPipeRead(fd int, max int) (string, int)
+
+extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostPipeWrite func hostPipeWrite(fd int, data string) (int, int)
+
+extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostCloseFD func hostCloseFD(fd int) int
+
+extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYStart func hostStartWithPTY(ptyFD int, path string, grace duration, req string) (Running, int, int)
+
+extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYSpawn func hostSpawnWithPTY(ptyFD int, path string, req string) (Detached, int, int)
+
+extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningDetach func hostRunningDetach(r Running) (int, int64, string, string, string, int, int, int) fails Failed
+
+extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrier func sessionsnativeMemCarrier(memID int, pid int, start int64, name string) (Running, int)
+
+extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierToken func sessionsnativeMemCarrierToken(r Running) int
+
+extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierDetach func sessionsnativeMemCarrierDetach(r Running)
+
+extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierIsDetached func sessionsnativeMemCarrierIsDetached(r Running) bool
+
+extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierComplete func sessionsnativeMemCarrierComplete(memID int, pid int, start int64, status int, signal int)
+
+extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierState func sessionsnativeMemCarrierState(memID int, pid int, start int64) (bool, int, int)
+
+// sessionsnativePtyProc ties a simulated PTY process to the terminal it
+// was attached to, so its end sets the terminal's EOF as Go's
+// completeEntry does.
+type sessionsnativePtyProc { Start int64, Pty int }
+
+// sessionsnativeAux is the per-session state outside the two body stores.
+type sessionsnativeAux { PtyProcs Map[int, sessionsnativePtyProc] }
+
+// memSessions is the in-memory Sessions and Spawner provider: the
+// terminals and pipes of memBody, its memDetachedTable of detached
+// processes, and meminteractivenativeStore's interactive runs, sharing
+// the one descriptor and pid counters.
+type memSessions { id int, body memBody, inter meminteractivenativeStore, aux sync.Ref[sessionsnativeAux] }
+
+let sessionsnativeNextID = sync.NewRef[int](0)
+
+// sessionsnativeNew is an empty memory provider recognizing programs: a
+// fresh memBody (descriptors from 100, pids from 1000) with the programs
+// and an empty interactive store with the same programs.
+func sessionsnativeNew(programs []string) memSessions {
+	let id = sync.Modify(sessionsnativeNextID, func(n int) (int, int) { (n + 1, n + 1) })
+	memSessions{id: id, body: memNativeNewSessions(programs), inter: newMeminteractivenativeStore(programs), aux: sync.NewRef[sessionsnativeAux](sessionsnativeAux{PtyProcs: Map[int, sessionsnativePtyProc]{}})}
+}
+
+// sessionsnativeSyncToInter copies the body's descriptor and pid
+// counters into the interactive store before it allocates.
+func sessionsnativeSyncToInter(m memSessions) {
+	let bs = m.body.state.Get()
+	let ps = m.body.procs.state.Get()
+	let ist = m.inter.state.Get()
+	m.inter.state.Set(meminteractivenativeState{Programs: ist.Programs, NextFD: bs.NextFD, NextPid: ps.NextPid, Fds: ist.Fds, Pipes: ist.Pipes, Runs: ist.Runs})
+}
+
+// sessionsnativeSyncToBody copies the interactive store's descriptor and
+// pid counters into the body stores after it allocates.
+func sessionsnativeSyncToBody(m memSessions) {
+	let bs = m.body.state.Get()
+	let ps = m.body.procs.state.Get()
+	let ist = m.inter.state.Get()
+	m.body.state.Set(memBodyState{NextFD: ist.NextFD, Fds: bs.Fds, Ptys: bs.Ptys, Pipes: bs.Pipes})
+	m.body.procs.state.Set(memDetachedState{Programs: ps.Programs, NextPid: ist.NextPid, Procs: ps.Procs})
+}
+
+// sessionsnativeSyncFromBody copies the body stores' counters into the
+// interactive store after a body allocation.
+func sessionsnativeSyncFromBody(m memSessions) {
+	let bs = m.body.state.Get()
+	let ps = m.body.procs.state.Get()
+	let ist = m.inter.state.Get()
+	m.inter.state.Set(meminteractivenativeState{Programs: ist.Programs, NextFD: bs.NextFD, NextPid: ps.NextPid, Fds: ist.Fds, Pipes: ist.Pipes, Runs: ist.Runs})
+}
+
+// sessionsnativeShadowInteractive adds the detached-process shadow entry
+// for a started interactive run, so PollDetached, WaitDetached and Alive
+// see it in the one process table.
+func sessionsnativeShadowInteractive(m memSessions, pid int, start int64, name string) {
+	let ps = m.body.procs.state.Get()
+	let mut procs = ps.Procs
+	procs[pid] = memDetachedEntry{Start: start, Name: name, Alive: true, Exited: false, NotChild: false, Status: 0, Signal: 0, Done: queue.New[bool](1)}
+	m.body.procs.state.Set(memDetachedState{Programs: ps.Programs, NextPid: ps.NextPid, Procs: procs})
+}
+
+// sessionsnativeSyncInterCompletions ends every interactive run's shadow
+// entry that has exited, so a wait wakes and a poll answers as Go's.
+func sessionsnativeSyncInterCompletions(m memSessions) {
+	let ist = m.inter.state.Get()
+	for pid, r in ist.Runs {
+		if r.Exited {
+			memDetachedComplete(m.body.procs, pid, r.Start, r.Status, r.Signal)
+			sessionsnativeMemCarrierComplete(m.id, pid, r.Start, r.Status, r.Signal)
+		}
+	}
+}
+
+// sessionsnativeSyncCarrier copies a completion a Running's Stop, Close
+// or reap made on the Go carrier into the pure stores, so later polls,
+// waits and detaches see it.
+func sessionsnativeSyncCarrier(m memSessions, pid int, start int64) {
+	let (done, status, sig) = sessionsnativeMemCarrierState(m.id, pid, start)
+	if !done {
+		return
+	}
+	match m.inter.state.Get().Runs.Get(pid) {
+	case option.Some[meminteractivenativeRun] as hit:
+		let run = hit.Value
+		if !run.Exited && run.Start == start {
+			meminteractivenativeComplete(m.inter, pid, status, sig)
+			m.sessionsnativeSyncInterCompletions()
+		}
+	case option.None:
+	}
+	match m.body.procs.state.Get().Procs.Get(pid) {
+	case option.Some[memDetachedEntry] as hit:
+		let e = hit.Value
+		if e.Start == start && e.Alive && !e.Exited {
+			memDetachedComplete(m.body.procs, pid, start, status, sig)
+		}
+	case option.None:
+	}
+}
+
+// sessionsnativePtyEnd sets the terminal of pid's PTY process at EOF when
+// its start matches, as Go's completeEntry does.
+func sessionsnativePtyEnd(m memSessions, pid int, start int64) {
+	let ast = m.aux.Get()
+	match ast.PtyProcs.Get(pid) {
+	case option.None:
+	case option.Some[sessionsnativePtyProc] as hit:
+		let pp = hit.Value
+		if pp.Start != start || pp.Pty < 0 {
+			return
+		}
+		let bs = m.body.state.Get()
+		if pp.Pty >= bs.Ptys.Len() {
+			return
+		}
+		let mut ptys = bs.Ptys
+		let mut ps = ptys[pp.Pty]
+		ps.SlaveAttached = false
+		ps.Eof = true
+		ptys[pp.Pty] = ps
+		m.body.state.Set(memBodyState{NextFD: bs.NextFD, Fds: bs.Fds, Ptys: ptys, Pipes: bs.Pipes})
+		let next = ast.PtyProcs.Delete(pid)
+		m.aux.Set(sessionsnativeAux{PtyProcs: next})
+	}
+}
+
+// sessionsnativeAttachPTY validates c against the body store and pty fd
+// and starts its process attached to that terminal, enabling echo.
+func sessionsnativeAttachPTY(m memSessions, c Command, fd int) (int, int64) fails NotFound | Failed {
+	let ps = m.body.procs.state.Get()
+	if c.Name == "" || !slices.Contains(ps.Programs, c.Name) {
+		return NotFound{Name: c.Name}
+	}
+	if c.Stdin != "" {
+		return Failed{Name: c.Name, Reason: "PTY command cannot specify buffered Stdin; write to PTY directly"}
+	}
+	let bs = m.body.state.Get()
+	match bs.Fds.Get(fd) {
+	case option.None:
+		return Failed{Name: c.Name, Reason: "PTY does not belong to this provider or is closed"}
+	case option.Some[memFDEntry] as hit:
+		let e = hit.Value
+		if e.Closed || e.Kind != memKindPTY || e.Pty < 0 {
+			return Failed{Name: c.Name, Reason: "PTY does not belong to this provider or is closed"}
+		}
+		let pid = ps.NextPid
+		let start = int64(pid)
+		let mut ptys = bs.Ptys
+		let mut st = ptys[e.Pty]
+		st.Echo = true
+		st.SlaveAttached = true
+		ptys[e.Pty] = st
+		let mut procs = ps.Procs
+		procs[pid] = memDetachedEntry{Start: start, Name: c.Name, Alive: true, Exited: false, NotChild: false, Status: 0, Signal: 0, Done: queue.New[bool](1)}
+		m.body.state.Set(memBodyState{NextFD: bs.NextFD, Fds: bs.Fds, Ptys: ptys, Pipes: bs.Pipes})
+		m.body.procs.state.Set(memDetachedState{Programs: ps.Programs, NextPid: pid + 1, Procs: procs})
+		let ast = m.aux.Get()
+		let mut pm = ast.PtyProcs
+		pm[pid] = sessionsnativePtyProc{Start: start, Pty: e.Pty}
+		m.aux.Set(sessionsnativeAux{PtyProcs: pm})
+		(pid, start)
+	}
+}
+
+// sessionsnativeCarrier builds a Running carrier for a memory run and
+// records the token that ties it to this session and pid.
+type sessionsnativeRunRef { mem memSessions, pid int, name string }
+
+let sessionsnativeRuns = sync.NewRef[Map[int, sessionsnativeRunRef]](Map[int, sessionsnativeRunRef]{})
+
+func sessionsnativeCarrier(m memSessions, pid int, name string) Running {
+	let (r, token) = sessionsnativeMemCarrier(m.id, pid, int64(pid), name)
+	let mut next = sessionsnativeRuns.Get()
+	next[token] = sessionsnativeRunRef{mem: m, pid: pid, name: name}
+	sessionsnativeRuns.Set(next)
+	r
+}
+
+func sessionsnativeLookup(r Running) option.Option[sessionsnativeRunRef] {
+	let token = sessionsnativeMemCarrierToken(r)
+	if token == 0 {
+		return option.None
+	}
+	sessionsnativeRuns.Get().Get(token)
+}
+
+// sessionsnativeHostPTYOps is the host's ptyOps over the raw shims.
+func sessionsnativeHostPTYOps(_ Host) ptyOps {
+	ptyOps{
+		open: func() (int, int, string, int) {
+			hostOpenPTY()
+		},
+		reattach: func(fd int) (int, int) {
+			hostReattachPTY(fd)
+		},
+		dup: func(fd int) (int, int) {
+			hostReattachPTY(fd)
+		},
+		size: func(fd int) (int, int, int, int, int) {
+			hostPTYSize(fd)
+		},
+		resize: func(fd int, rows int, cols int, xpixels int, ypixels int) int {
+			hostPTYResize(fd, rows, cols, xpixels, ypixels)
+		},
+		read: func(fd int, _ int) (string, int) {
+			hostPTYRead(fd, 32768)
+		},
+		write: func(fd int, data string) (int, int) {
+			let e = hostPTYWrite(fd, data)
+			(if e == 0 { data.Len() } else { 0 }, e)
+		},
+		close: func(fd int) int {
+			hostCloseFD(fd)
+		},
+	}
+}
+
+// sessionsnativeHostPipeOps is the host's pipeOps over the raw shims,
+// taking the provider whose authority it acts under.
+func sessionsnativeHostPipeOps(_ Host) pipeOps {
+	sessionsnativeHostPipeOpsOf(
+		func() (int, int, int) {
+			hostOpenPipe()
+		},
+		func(fd int) (int, int) {
+			hostReattachPipe(fd)
+		},
+		func(fd int, max int) (string, int) {
+			hostPipeRead(fd, max)
+		},
+		func(fd int, data string) (int, int) {
+			hostPipeWrite(fd, data)
+		},
+		func(fd int) int {
+			hostCloseFD(fd)
+		},
+	)
+}
+
+// sessionsnativeHostPipeOpsOf builds pipeOps from the raw pipe primitives.
+func sessionsnativeHostPipeOpsOf(open own func() (int, int, int), reattach own func(int) (int, int), read own func(int, int) (string, int), write own func(int, string) (int, int), close own func(int) int) pipeOps {
+	pipeOps{
+		open:     open,
+		reattach: reattach,
+		dup:      reattach,
+		read:     func(fd int, _ int) (string, int) {
+			read(fd, 32768)
+		},
+		write: write,
+		close: close,
+	}
+}
+
+// sessionsnativeHostPipeOpsRun is the host's pipeOps over the raw shims,
+// under the authority of the Running being detached.
+func sessionsnativeHostPipeOpsRun(_ Running) pipeOps {
+	sessionsnativeHostPipeOpsOf(
+		func() (int, int, int) {
+			hostOpenPipe()
+		},
+		func(fd int) (int, int) {
+			hostReattachPipe(fd)
+		},
+		func(fd int, max int) (string, int) {
+			hostPipeRead(fd, max)
+		},
+		func(fd int, data string) (int, int) {
+			hostPipeWrite(fd, data)
+		},
+		func(fd int) int {
+			hostCloseFD(fd)
+		},
+	)
+}
+
+// sessionsnativeHostPipe is a host Pipe handle owning raw descriptor fd
+// returned by Running.Detach.
+func sessionsnativeHostPipe(r Running, fd int) Pipe {
+	Pipe{body: pipeBody{state: sync.NewRef[pipenativePipeState](pipenativePipeState{Fd: fd, Closed: false}), ops: sessionsnativeHostPipeOpsRun(r)}, mem: false}
+}
+
+func sessionsnativeHostPipeOpt(r Running, fd int) option.Option[Pipe] {
+	if fd < 0 {
+		option.None
+	} else {
+		option.Some[Pipe]{Value: sessionsnativeHostPipe(r, fd)}
+	}
+}
+
+// sessionsnativeInterKind is the interactive store's descriptor kind for
+// a dup/reattach: a read end duplicates read refs and a write end write
+// refs, as meminteractivenativePipeClose drops them.
+func sessionsnativeInterReattach(m memSessions, fd int) int fails Failed {
+	let st = m.inter.state.Get()
+	match st.Fds.Get(fd) {
+	case option.None:
+		fail Failed{Name: "pipe", Reason: "invalid or closed pipe descriptor"}
+	case option.Some[meminteractivenativeFD] as hit:
+		let e = hit.Value
+		if e.Closed || e.Pipe < 0 {
+			fail Failed{Name: "pipe", Reason: "invalid or closed pipe descriptor"}
+		}
+		let nfd = st.NextFD
+		let mut fds = st.Fds
+		fds[nfd] = meminteractivenativeFD{Kind: e.Kind, Closed: false, Pipe: e.Pipe}
+		let mut pipes = st.Pipes
+		let mut p = pipes[e.Pipe]
+		if e.Kind == meminteractivenativeFDRead {
+			p.ReadRefs = p.ReadRefs + 1
+		} else {
+			p.WriteRefs = p.WriteRefs + 1
+		}
+		pipes[e.Pipe] = p
+		m.inter.state.Set(meminteractivenativeState{Programs: st.Programs, NextFD: nfd + 1, NextPid: st.NextPid, Fds: fds, Pipes: pipes, Runs: st.Runs})
+		let bs = m.body.state.Get()
+		m.body.state.Set(memBodyState{NextFD: nfd + 1, Fds: bs.Fds, Ptys: bs.Ptys, Pipes: bs.Pipes})
+		nfd
+	}
+}
+
+// sessionsnativeInterPipeOps is the interactive store's pipeOps.
+func sessionsnativeInterPipeOps(m memSessions) pipeOps {
+	pipeOps{
+		open: func() (int, int, int) {
+			(-1, -1, 9)
+		},
+		reattach: func(fd int) (int, int) {
+			let nfd = m.sessionsnativeInterReattach(fd) catch {
+			case Failed as f:
+				return (-1, pipenativeMemErrno(f))
+			}
+			(nfd, 0)
+		},
+		dup: func(fd int) (int, int) {
+			let nfd = m.sessionsnativeInterReattach(fd) catch {
+			case Failed as f:
+				return (-1, pipenativeMemErrno(f))
+			}
+			(nfd, 0)
+		},
+		read: func(fd int, _ int) (string, int) {
+			let text = meminteractivenativePipeRead(m.inter, fd) catch {
+			case Failed as f:
+				return ("", pipenativeMemErrno(f))
+			}
+			(text, 0)
+		},
+		write: func(fd int, data string) (int, int) {
+			meminteractivenativePipeWrite(m.inter, fd, data) catch {
+			case Failed as f:
+				return (0, pipenativeMemErrno(f))
+			}
+			(data.Len(), 0)
+		},
+		close: func(fd int) int {
+			meminteractivenativePipeClose(m.inter, fd)
+			m.sessionsnativeSyncInterCompletions()
+			0
+		},
+	}
+}
+
+// sessionsnativeInterPipe is an Ergo Pipe handle owning interactive fd.
+func sessionsnativeInterPipe(m memSessions, fd int) Pipe {
+	Pipe{body: pipeBody{state: sync.NewRef[pipenativePipeState](pipenativePipeState{Fd: fd, Closed: false}), ops: m.sessionsnativeInterPipeOps()}, mem: true}
+}
+
+func sessionsnativeTakeStdin(m memSessions, pid int) option.Option[Pipe] {
+	match meminteractivenativeTakeStdin(m.inter, pid) {
+	case option.Some[int] as hit:
+		option.Some[Pipe]{Value: m.sessionsnativeInterPipe(hit.Value)}
+	case option.None:
+		option.None
+	}
+}
+
+func sessionsnativeTakeStdout(m memSessions, pid int) option.Option[Pipe] {
+	match meminteractivenativeTakeStdout(m.inter, pid) {
+	case option.Some[int] as hit:
+		option.Some[Pipe]{Value: m.sessionsnativeInterPipe(hit.Value)}
+	case option.None:
+		option.None
+	}
+}
+
+func sessionsnativeTakeStderr(m memSessions, pid int) option.Option[Pipe] {
+	match meminteractivenativeTakeStderr(m.inter, pid) {
+	case option.Some[int] as hit:
+		option.Some[Pipe]{Value: m.sessionsnativeInterPipe(hit.Value)}
+	case option.None:
+		option.None
+	}
+}
+
+// OpenPTY allocates a virtual PTY in m.
+func OpenPTY(m memSessions) PTY fails Failed | Unsupported {
+	let p = try openPTYVia(ptyBodyMemOps(m.body))
+	m.sessionsnativeSyncFromBody()
+	PTY{body: p, mem: true}
+}
+
+// StartWithPTY starts a simulated child attached to p in m.
+func StartWithPTY(m memSessions, c Command, p PTY) Running fails NotFound | Denied | Failed | Unsupported {
+	let (pid, _) = try m.sessionsnativeAttachPTY(c, p.Fd())
+	m.sessionsnativeSyncFromBody()
+	m.sessionsnativeCarrier(pid, c.Name)
+}
+
+// SpawnWithPTY starts a simulated detached child attached to p in m.
+func SpawnWithPTY(m memSessions, c Command, p PTY) Detached fails NotFound | Denied | Failed | Unsupported {
+	let (pid, start) = try m.sessionsnativeAttachPTY(c, p.Fd())
+	m.sessionsnativeSyncFromBody()
+	Detached{Pid: pid, Start: start, Name: c.Name}
+}
+
+// StartInteractive starts a simulated interactive child in m.
+func StartInteractive(m memSessions, c Command, s Streams) Running fails NotFound | Denied | Failed {
+	m.sessionsnativeSyncToInter()
+	let r = try meminteractivenativeStart(m.inter, c, s)
+	m.sessionsnativeSyncToBody()
+	m.sessionsnativeShadowInteractive(r.Pid, r.Start, r.Name)
+	m.sessionsnativeCarrier(r.Pid, r.Name)
+}
+
+// OpenPipe allocates a virtual pipe pair in m.
+func OpenPipe(m memSessions) (Pipe, Pipe) fails Failed | Denied | Unsupported {
+	let (r, w) = try openPipeVia(pipenativeMemOps(m.body))
+	m.sessionsnativeSyncFromBody()
+	(Pipe{body: r, mem: true}, Pipe{body: w, mem: true})
+}
+
+// ReattachPTY duplicates and adopts a virtual PTY descriptor in m.
+func ReattachPTY(m memSessions, fd int) PTY fails Failed | Denied | Unsupported {
+	let p = reattachPTYVia(ptyBodyMemOps(m.body), fd) catch {
+	case Failed as f:
+		fail ptyMapFailed(true, true, f)
+	case Unsupported as u:
+		fail u
+	}
+	m.sessionsnativeSyncFromBody()
+	PTY{body: p, mem: true}
+}
+
+// ReattachPipe duplicates and adopts a virtual pipe descriptor in m.
+func ReattachPipe(m memSessions, fd int) Pipe fails Failed | Denied | Unsupported {
+	let bs = m.body.state.Get()
+	match bs.Fds.Get(fd) {
+	case option.Some[memFDEntry] as hit:
+		let e = hit.Value
+		if !e.Closed && e.Kind != memKindPTY && e.Pipe >= 0 {
+			let p = reattachPipeVia(pipenativeMemOps(m.body), fd) catch {
+			case Failed as f:
+				fail ptyMapReattachPipeFailed(f)
+			case Unsupported as u:
+				fail u
+			}
+			m.sessionsnativeSyncFromBody()
+			return Pipe{body: p, mem: true}
+		}
+	case option.None:
+	}
+	let ist = m.inter.state.Get()
+	match ist.Fds.Get(fd) {
+	case option.Some[meminteractivenativeFD] as hit:
+		let e = hit.Value
+		if !e.Closed && e.Pipe >= 0 {
+			let nfd = try m.sessionsnativeInterReattach(fd)
+			return m.sessionsnativeInterPipe(nfd)
+		}
+	case option.None:
+	}
+	Failed{Name: "pipe", Reason: "invalid or closed pipe descriptor"}
+}
+
+// PollDetached inspects the state of d in m.
+func PollDetached(m memSessions, d Detached) ExitOutcome {
+	m.sessionsnativeSyncCarrier(d.Pid, d.Start)
+	let (kind, status, sig, notChild, reason) = memPollDetachedOn(m.body.procs, d.Pid, d.Start)
+	decodeOutcome(kind, status, sig, notChild, reason)
+}
+
+// WaitDetached waits until d exits or becomes unavailable in m.
+func WaitDetached(m memSessions, d Detached) ExitOutcome {
+	m.sessionsnativeSyncCarrier(d.Pid, d.Start)
+	let (kind, status, sig, notChild, reason) = memWaitDetachedOn(m.body.procs, d.Pid, d.Start)
+	decodeOutcome(kind, status, sig, notChild, reason)
+}
+
+// Spawn starts a simulated detached program in m.
+func sessionsnativeSpawnCommand(m memSessions, c Command, s Streams) Detached fails NotFound | Denied | Failed {
+	let d = try memDetachedSpawn(m.body.procs, c, s)
+	m.sessionsnativeSyncFromBody()
+	d
+}
+
+// Alive reports whether d is alive in m.
+func sessionsnativeRunAlive(m memSessions, d Detached) bool {
+	m.sessionsnativeSyncCarrier(d.Pid, d.Start)
+	memDetachedAlive(m.body.procs, d.Pid, d.Start)
+}
+
+// Kill ends d in m with status 137 and signal 9 when alive.
+func sessionsnativeKillRun(m memSessions, d Detached) {
+	let pid = d.Pid
+	let start = d.Start
+	match m.inter.state.Get().Runs.Get(pid) {
+	case option.Some[meminteractivenativeRun] as hit:
+		if hit.Value.Start == start && !hit.Value.Exited {
+			meminteractivenativeComplete(m.inter, pid, 137, 9)
+			m.sessionsnativeSyncInterCompletions()
+		}
+	case option.None:
+	}
+	memDetachedKill(m.body.procs, pid, start)
+	m.sessionsnativePtyEnd(pid, start)
+	sessionsnativeMemCarrierComplete(m.id, pid, start, 137, 9)
+}
+
+// Complete marks d exited with status and signal in m.
+func sessionsnativeCompleteRun(m memSessions, d Detached, status int, signal int) {
+	let pid = d.Pid
+	let start = d.Start
+	match m.inter.state.Get().Runs.Get(pid) {
+	case option.Some[meminteractivenativeRun] as hit:
+		if hit.Value.Start == start {
+			meminteractivenativeComplete(m.inter, pid, status, signal)
+			m.sessionsnativeSyncInterCompletions()
+		}
+	case option.None:
+	}
+	memDetachedComplete(m.body.procs, pid, start, status, signal)
+	m.sessionsnativePtyEnd(pid, start)
+	sessionsnativeMemCarrierComplete(m.id, pid, start, status, signal)
+}
+
+// MarkNotChild marks d as exited without a collectible status in m.
+func sessionsnativeMarkNotChildRun(m memSessions, d Detached) {
+	let pid = d.Pid
+	let start = d.Start
+	memDetachedMarkNotChild(m.body.procs, pid, start)
+	sessionsnativeMemCarrierComplete(m.id, pid, start, 0, 0)
+	let st = m.inter.state.Get()
+	match st.Runs.Get(pid) {
+	case option.Some[meminteractivenativeRun] as hit:
+		let mut r = hit.Value
+		if r.Start == start && !r.Exited {
+			r.Exited = true
+			let mut runs = st.Runs
+			runs[pid] = r
+			m.inter.state.Set(meminteractivenativeState{Programs: st.Programs, NextFD: st.NextFD, NextPid: st.NextPid, Fds: st.Fds, Pipes: st.Pipes, Runs: runs})
+		}
+	case option.None:
+	}
+}
+
+// WriteStdin writes data to an interactive child's stdin pipe, failing
+// Failed when the Running has no interactive stdin pipe or has closed.
+func WriteStdin(r Running, data string) fails Failed {
+	match sessionsnativeLookup(r) {
+	case option.None:
+		try writeStdinBody(r, data)
+	case option.Some[sessionsnativeRunRef] as hit:
+		let ref = hit.Value
+		ref.mem.sessionsnativeSyncCarrier(ref.pid, int64(ref.pid))
+		match ref.mem.inter.state.Get().Runs.Get(ref.pid) {
+		case option.Some[meminteractivenativeRun]:
+			try meminteractivenativeWriteStdin(ref.mem.inter, ref.pid, data)
+		case option.None:
+			fail Failed{Name: ref.name, Reason: "process has no writable stdin pipe"}
+		}
+	}
+}
+
+// CloseStdin closes an interactive child's stdin pipe to signal EOF.
+func CloseStdin(r Running) fails Failed {
+	match sessionsnativeLookup(r) {
+	case option.None:
+		try closeStdinBody(r)
+	case option.Some[sessionsnativeRunRef] as hit:
+		let ref = hit.Value
+		ref.mem.sessionsnativeSyncCarrier(ref.pid, int64(ref.pid))
+		match ref.mem.inter.state.Get().Runs.Get(ref.pid) {
+		case option.Some[meminteractivenativeRun]:
+			try meminteractivenativeCloseStdin(ref.mem.inter, ref.pid)
+			ref.mem.sessionsnativeSyncInterCompletions()
+		case option.None:
+			fail Failed{Name: ref.name, Reason: "process has no open stdin pipe"}
+		}
+	}
+}
+
+// Detach promotes a live supervised Running into a durable DetachedRun,
+// extracting live stdio pipe descriptors and buffered unread output
+// without terminating the child or closing transferred descriptors on
+// parent release.
+func Detach(r own Running) DetachedRun fails Failed {
+	match sessionsnativeLookup(r) {
+	case option.None:
+		let (pid, start, name, out, errText, inFD, outFD, errFD) = try hostRunningDetach(r)
+		let inOpt = sessionsnativeHostPipeOpt(r, inFD)
+		let outOpt = sessionsnativeHostPipeOpt(r, outFD)
+		let errOpt = sessionsnativeHostPipeOpt(r, errFD)
+		let body = newDetachedRunBody[Pipe](Detached{Pid: pid, Start: start, Name: name}, out, errText, inOpt, outOpt, errOpt, func(p own Pipe) { p.Close() })
+		DetachedRun{body: body}
+	case option.Some[sessionsnativeRunRef] as hit:
+		let ref = hit.Value
+		ref.mem.sessionsnativeSyncCarrier(ref.pid, int64(ref.pid))
+		match ref.mem.inter.state.Get().Runs.Get(ref.pid) {
+		case option.Some[meminteractivenativeRun]:
+			let info = try meminteractivenativeDetach(ref.mem.inter, ref.pid)
+			sessionsnativeMemCarrierDetach(r)
+			ref.mem.sessionsnativeSyncToBody()
+			let out = meminteractivenativeBufferedStdout(ref.mem.inter, ref.pid)
+			let errText = meminteractivenativeBufferedStderr(ref.mem.inter, ref.pid)
+			let inOpt = ref.mem.sessionsnativeTakeStdin(ref.pid)
+			let outOpt = ref.mem.sessionsnativeTakeStdout(ref.pid)
+			let errOpt = ref.mem.sessionsnativeTakeStderr(ref.pid)
+			let body = newDetachedRunBody[Pipe](Detached{Pid: info.Pid, Start: info.Start, Name: info.Name}, out, errText, inOpt, outOpt, errOpt, func(p own Pipe) { p.Close() })
+			DetachedRun{body: body}
+		case option.None:
+			if sessionsnativeMemCarrierIsDetached(r) {
+				fail Failed{Name: ref.name, Reason: "process has already finished or detached"}
+			}
+			match ref.mem.body.procs.state.Get().Procs.Get(ref.pid) {
+			case option.None:
+				fail Failed{Name: ref.name, Reason: "cannot detach an ended process"}
+			case option.Some[memDetachedEntry] as pe:
+				let e = pe.Value
+				if e.Start != int64(ref.pid) {
+					fail Failed{Name: ref.name, Reason: "process has already exited"}
+				}
+				if e.Exited {
+					fail Failed{Name: ref.name, Reason: "process has already exited"}
+				}
+				sessionsnativeMemCarrierDetach(r)
+				let body = newDetachedRunBody[Pipe](Detached{Pid: ref.pid, Start: e.Start, Name: e.Name}, "", "", option.None, option.None, option.None, func(p own Pipe) { p.Close() })
+				DetachedRun{body: body}
+			}
+		}
+	}
+}
+
+// sessionsnativeSinkOfKind is the Sink carrying the runtime's sink kind
+// (sinkKind's numbering), for the old memSessions.Spawn signature the
+// MemNativeSessionsAgreeWithGo law drives.
+func sessionsnativeSinkOfKind(k int) Sink {
+	if k == 0 {
+		return Inherit
+	}
+	if k == 1 {
+		return Discard
+	}
+	if k == 2 {
+		return ToFile{Path: "", Append: false}
+	}
+	if k == 3 {
+		return ToCaller
+	}
+	ToStdout
+}
+
+// memNewSessions is the memory Sessions constructor the MemNativeSessions
+// law builds beside the native body: a fresh pure provider.
+func memNewSessions(programs []string) memSessions {
+	sessionsnativeNew(programs)
+}
+
+// memPollDetached is the old low-level poll signature over m's process
+// table, for MemNativeSessionsAgreeWithGo.
+func memPollDetached(m memSessions, pid int, start int64) (int, int, int, bool, string) {
+	memPollDetachedOn(m.body.procs, pid, start)
+}
+
+// memWaitDetached is the old low-level wait signature over m's process
+// table, for MemNativeSessionsAgreeWithGo.
+func memWaitDetached(m memSessions, pid int, start int64) (int, int, int, bool, string) {
+	memWaitDetachedOn(m.body.procs, pid, start)
+}
+
+// Spawn is the old low-level detached spawn signature (program name and
+// sink kinds) over m's process table, for MemNativeSessionsAgreeWithGo.
+func Spawn(m memSessions, name string, outKind int, errKind int) Detached fails NotFound | Failed {
+	let c = Command{Name: name, Args: []string{}, Env: Map[string, string]{}, Dir: "", Stdin: "", Grace: 0s}
+	let s = Streams{Stdout: sessionsnativeSinkOfKind(outKind), Stderr: sessionsnativeSinkOfKind(errKind)}
+	let d = memDetachedSpawn(m.body.procs, c, s) catch {
+	case NotFound as f:
+		return f
+	case Failed as f:
+		return f
+	case Denied as f:
+		return Failed{Name: f.Name, Reason: "denied"}
+	}
+	d
+}
+
+// Alive is the old low-level detached aliveness signature over m's
+// process table, for MemNativeSessionsAgreeWithGo.
+func Alive(m memSessions, pid int, start int64) bool {
+	memDetachedAlive(m.body.procs, pid, start)
+}
+
+// Kill is the old low-level detached kill signature over m's process
+// table, for MemNativeSessionsAgreeWithGo.
+func Kill(m memSessions, pid int, start int64) {
+	memDetachedKill(m.body.procs, pid, start)
+}
+
+// Complete is the old low-level detached completion signature over m's
+// process table, for MemNativeSessionsAgreeWithGo.
+func Complete(m memSessions, pid int, start int64, status int, signal int) {
+	memDetachedComplete(m.body.procs, pid, start, status, signal)
+}
+
+// MarkNotChild is the old low-level mark-not-child signature over m's
+// process table, for MemNativeSessionsAgreeWithGo.
+func MarkNotChild(m memSessions, pid int, start int64) {
+	memDetachedMarkNotChild(m.body.procs, pid, start)
+}

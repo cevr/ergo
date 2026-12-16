@@ -1,0 +1,9 @@
+exit 0 |outside -
+outer a1
+shadow a2 req=a2;
+two a1 u1 req=a1;user=u1;
+after a1 -
+return r then a1
+fail 5 then a1
+caught 7 then a1
+task a1/u1 end -

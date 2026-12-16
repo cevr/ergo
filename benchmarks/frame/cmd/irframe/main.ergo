@@ -1,8 +1,8 @@
 // irframe is GP-FRAME's probe: a body that opens a frame scope to register
 // an exit action, called once per unit. Its hand Go twin in
 // ../../testdata/control writes the action as a deferred closure; a
-// workload per kind in ../../KIND (go run ./scripts/opcount -control
-// -rounds 5 benchmarks/frame/KIND).
+// workload per kind in ../../KIND (ergo record of the native-route binary on
+// benchmarks/frame/KIND).
 //
 //	irframe bench KIND N
 

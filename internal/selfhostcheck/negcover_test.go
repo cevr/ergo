@@ -238,7 +238,7 @@ func TestNegativeTemplatesReached(t *testing.T) {
 			msgs = append(msgs, [2]string{x.Code, x.Message})
 		}
 	}
-	err := filepath.WalkDir(filepath.Join(repoRoot(), "internal", "selfhostcheck", "testdata", "agree"), func(p string, d os.DirEntry, err error) error {
+	err := filepath.WalkDir(filepath.Join(repoRoot(), "conformance", "check", "agree"), func(p string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".neg.ergo") {
 			return err
 		}

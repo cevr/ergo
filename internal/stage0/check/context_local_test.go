@@ -194,7 +194,7 @@ func TestLocalContextRules(t *testing.T) {
 	}
 	for _, name := range []string{"E6-extern-contexts.pos", "E6-extern-contexts.neg", "Esub5-context-charge.pos", "Esub5-context-charge.neg"} {
 		t.Run(name, func(t *testing.T) {
-			data, err := os.ReadFile(filepath.Join("testdata", "v1", name+".ergo"))
+			data, err := os.ReadFile(filepath.Join("../../../conformance/check/accept/check", "v1", name+".ergo"))
 			if err != nil {
 				t.Fatal(err)
 			}

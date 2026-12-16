@@ -1,4 +1,4 @@
-# scripts/opcount (from the repository root, NAME ../benchmarks/apifirst/cli/ergo):
+# ergo record of the native-route binary (from the repository root, NAME ../benchmarks/apifirst/cli/ergo):
 # `clibench bench N` runs the generated command line of counter.Counter N
 # times over a cycle of seven command lines (values, --json, typed
 # failures, a positional argument, a usage error); the cost of one run is

@@ -19,7 +19,7 @@ func TestSelfRefusals(t *testing.T) {
 		{"self-include-claim-concrete", CodeProvider, "Bytes cannot claim Chainable[byte]: Chainable re-applies Self, and byte is not a type parameter of Bytes"},
 	} {
 		t.Run(tc.file, func(t *testing.T) {
-			src, err := os.ReadFile("testdata/fixtures/negative/" + tc.file + ".ergo")
+			src, err := os.ReadFile("../../../conformance/check/reject/negative/" + tc.file + ".ergo")
 			if err != nil {
 				t.Fatal(err)
 			}

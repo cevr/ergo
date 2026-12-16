@@ -17,7 +17,7 @@ import (
 	"github.com/cevr/ergo/runtime/rt"
 )
 
-// The router of internal/stage0/lower/testdata/work/children.ergo on the
+// The router of conformance/check/accept/lower/work/children.ergo on the
 // real runner, under explored schedules (X7). The router's first entry
 // starts two editor children and tells them to save; each save is an
 // output to the router. The test re-enters the router three times and

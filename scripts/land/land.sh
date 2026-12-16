@@ -979,21 +979,28 @@ lander_cheap() {
   vline "$(unreachable_line "$have" "$max")" [ "$have" -le "$max" ] || return 1
   if [ "$TOOLS" = skip ]; then
     echo "-- go run ./cmd/ergo test -k WrittenFormsRoundTrip ./compiler/format (skipped: LAND_TOOLS=skip)"
+    echo "-- bin/ergo-self fmt --check ./compiler/... ./examples/... ./std/... ./modules/... (skipped: LAND_TOOLS=skip)"
     if [ "$STD_CHECKS" = after ]; then
       echo "-- the std checks (skipped: LAND_STD_CHECKS=after)"
+      echo "-- the std Ergo check (skipped: LAND_STD_CHECKS=after)"
     else
       echo "-- the std checks (skipped: LAND_TOOLS=skip): go test -count=1 -short -run '$STD_RUN' ./internal/stage0/stdlib ./internal/stage0/stdlib/pkgs"
+      echo "-- the std Ergo check (skipped: LAND_TOOLS=skip): bin/ergo-self check ./std/..."
     fi
     echo "-- the sealing check (skipped: LAND_TOOLS=skip): go test -count=1 -short -run '^$SEAL_RUN$' ./internal/stage0/check"
     return 0
   fi
   vline "go run ./cmd/ergo test -k WrittenFormsRoundTrip ./compiler/format" \
     bounded timeout "$VERIFY_TIMEOUT" go run ./cmd/ergo test -k WrittenFormsRoundTrip ./compiler/format || return 1
+  vline "bin/ergo-self fmt --check ./compiler/... ./examples/... ./std/... ./modules/..." \
+    bounded timeout "$VERIFY_TIMEOUT" bin/ergo-self fmt --check ./compiler/... ./examples/... ./std/... ./modules/... || return 1
   if [ "$STD_CHECKS" = after ]; then
     echo "-- the std checks (LAND_STD_CHECKS=after: the after-landing run holds them)"
+    echo "-- the std Ergo check (LAND_STD_CHECKS=after: the after-landing run holds it)"
   else
     vline "the std checks" bounded timeout "$VERIFY_TIMEOUT" go test -count=1 -short \
       -run "$STD_RUN" ./internal/stage0/stdlib ./internal/stage0/stdlib/pkgs || return 1
+    vline "the std Ergo check" bounded timeout "$VERIFY_TIMEOUT" bin/ergo-self check ./std/... || return 1
   fi
   vline "the sealing check" bounded timeout "$VERIFY_TIMEOUT" go test -count=1 -short \
     -run "^$SEAL_RUN\$" ./internal/stage0/check
@@ -1333,12 +1340,12 @@ ratchet_make() {
   rm -f "$old"
 }
 
-# prebuilt_inputs prints, one per line, what scripts/nativert-prebuilt reads
+# prebuilt_inputs prints, one per line, what compiler/nativert/prebuilt.sh reads
 # at commit $1: its own source, compiler/nativert/nativert.ergo (whose
 # FreestandingFlags() are its flags) and the headers and units that
 # nativert.ergo's Headers() and Freestanding() name.
 prebuilt_inputs() {
-  echo scripts/nativert-prebuilt/main.go
+  echo compiler/nativert/prebuilt.sh
   echo compiler/nativert/nativert.ergo
   git show "$1:compiler/nativert/nativert.ergo" 2>/dev/null | awk '
     /^func (Headers|Freestanding)\(\) \[\]Source/ { on = 1; next }
@@ -1370,8 +1377,8 @@ prebuilt_make() {
     echo "PREBUILT FAILED: LAND_PREBUILT=check (this host does not make the prebuilt runtime) and its inputs changed: $ch"
     failed 1
   fi
-  tool go run ./scripts/nativert-prebuilt
-  tool go run ./scripts/nativert-prebuilt -check
+  tool sh compiler/nativert/prebuilt.sh
+  tool sh compiler/nativert/prebuilt.sh --check
 }
 
 # changed_for TARGET asks scripts/land/changed (go list -deps closure matching
