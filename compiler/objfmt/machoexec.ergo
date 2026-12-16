@@ -265,7 +265,7 @@ func machoExecApplyPageOff(w mut Buf, at int, target uint64, input int, r int, s
 	w.Put32(at, if patched != uint32(0) { patched } else { try machoExecPageOffWord(word, target, input, r, symName) })
 }
 
-func machoExecApplyRelocs(w mut Buf, ins []machoExecIn, textSecs []machoExecSec, dataSecs []machoExecSec, imps []string, gotAddrs []uint64, st mut LinkStats) fails NotLinked {
+func machoExecApplyRelocs(w mut Buf, ins []machoExecIn, textSecs []machoExecSec, dataSecs []machoExecSec, imps []string, gotAddrs []uint64, gotDefs []string, gotDefAddrs []uint64, st mut LinkStats) fails NotLinked {
 	for i in 0..ins.Len() {
 		let d = ins[i].d
 		let mut addend = uint64(0)
@@ -312,17 +312,20 @@ func machoExecApplyRelocs(w mut Buf, ins []machoExecIn, textSecs []machoExecSec,
 					}
 					let kind = if inst.Form == A64B { RelocJump } else { RelocCall }
 					try machoExecApplyA64(w, at, kind, t, place, i, r, symName)
-				} else if ty == Arm64RelocGotLoadPage21 {
-					if impK < 0 {
-						return linkRefuse("reloc", "input \(i): relocation \(r) GOT-loads \(symName), which is not an imported symbol")
+				} else if ty == Arm64RelocGotLoadPage21 || ty == Arm64RelocGotLoadPageOff12 {
+					let mut slot = uint64(0)
+					if impK >= 0 {
+						slot = gotAddrs[impK] + addend
+					} else if machoImpIndex(gotDefs, symName) >= 0 {
+						slot = gotDefAddrs[machoImpIndex(gotDefs, symName)] + addend
+					} else {
+						return linkRefuse("reloc", "input \(i): relocation \(r) GOT-loads \(symName), which is neither an imported symbol nor a defined one with a synthesized slot")
 					}
-					try machoExecApplyA64(w, at, RelocArm64Page21, gotAddrs[impK]+addend, place, i, r, symName)
-					st.GotSlots = st.GotSlots + 1
-				} else if ty == Arm64RelocGotLoadPageOff12 {
-					if impK < 0 {
-						return linkRefuse("reloc", "input \(i): relocation \(r) GOT-loads \(symName), which is not an imported symbol")
+					if ty == Arm64RelocGotLoadPage21 {
+						try machoExecApplyA64(w, at, RelocArm64Page21, slot, place, i, r, symName)
+					} else {
+						try machoExecApplyPageOff(w, at, slot, i, r, symName)
 					}
-					try machoExecApplyPageOff(w, at, gotAddrs[impK]+addend, i, r, symName)
 					st.GotSlots = st.GotSlots + 1
 				} else if ty == Arm64RelocPage21 || ty == uint32(8) {
 					// 8 is ARM64_RELOC_TLVP_LOAD_PAGE21: the TLV descriptor's
@@ -487,6 +490,38 @@ func linkMachOExecutable(objs [][]byte, entry string) Linked fails NotLinked {
 			}
 		}
 	}
+	// A GOT-load of a symbol this link defines (clang GOT-loads externs
+	// whether or not another input defines them) gets a slot in a
+	// synthesized __DATA,__gotdefs section holding the symbol's address;
+	// dyld binds only __got, so these stay plain data.
+	let mut gotDefs = []string{}
+	for i in 0..ins.Len() {
+		let d = ins[i].d
+		for r in 0..d.RelocTypes.Len() {
+			let ty = uint32(d.RelocTypes[r])
+			if (ty == Arm64RelocGotLoadPage21 || ty == Arm64RelocGotLoadPageOff12) && d.RelocExtern[r] {
+				let name = d.SymNames[int(d.RelocSymNums[r])]
+				let mut isDef = false
+				match definedNames.Get(name) {
+				case option.Some{Value: v}:
+					isDef = v
+				case option.None:
+				}
+				if isDef && machoImpIndex(imps, name) < 0 && machoImpIndex(gotDefs, name) < 0 {
+					gotDefs = gotDefs.Append(name)
+				}
+			}
+		}
+	}
+	for _ in 0..gotDefs.Len() {
+		for j in 0..gotDefs.Len() {
+			if j+1 < gotDefs.Len() && machoImpLess(gotDefs[j+1], gotDefs[j]) {
+				let tmp = gotDefs[j]
+				gotDefs[j] = gotDefs[j+1]
+				gotDefs[j+1] = tmp
+			}
+		}
+	}
 	if imps.Len() > 0 {
 		if machoExecFindSec(textSecs, "__TEXT", "__stubs") >= 0 || machoExecFindSec(dataSecs, "__DATA", "__got") >= 0 {
 			return linkRefuse("section", "an input already carries __stubs or __got, which the import binding also synthesizes")
@@ -494,6 +529,12 @@ func linkMachOExecutable(objs [][]byte, entry string) Linked fails NotLinked {
 		let nImp = imps.Len()
 		textSecs = textSecs.Append(machoExecSec{segName: "__TEXT", sectName: "__stubs", flags: uint32(0x80000408), align: uint64(4), isBss: false, fileSize: uint64(12 * nImp), vmSize: uint64(12 * nImp), fileOff: uint64(0), vmAddr: uint64(0), res1: uint32(0), res2: uint32(12)})
 		dataSecs = dataSecs.Append(machoExecSec{segName: "__DATA", sectName: "__got", flags: uint32(0x06), align: uint64(8), isBss: false, fileSize: uint64(8 * nImp), vmSize: uint64(8 * nImp), fileOff: uint64(0), vmAddr: uint64(0), res1: uint32(nImp), res2: uint32(0)})
+	}
+	if gotDefs.Len() > 0 {
+		if machoExecFindSec(dataSecs, "__DATA", "__gotdefs") >= 0 {
+			return linkRefuse("section", "an input already carries __gotdefs, which the defined-symbol GOT synthesis also writes")
+		}
+		dataSecs = dataSecs.Append(machoExecSec{segName: "__DATA", sectName: "__gotdefs", flags: MachoSecRegular, align: uint64(8), isBss: false, fileSize: uint64(8 * gotDefs.Len()), vmSize: uint64(8 * gotDefs.Len()), fileOff: uint64(0), vmAddr: uint64(0), res1: uint32(0), res2: uint32(0)})
 	}
 	let mut hasData = false
 	for sc in dataSecs {
@@ -571,6 +612,16 @@ func linkMachOExecutable(objs [][]byte, entry string) Linked fails NotLinked {
 		symoff64 = linkeditFileOff + uint64(bindSize)
 		stroff64 = symoff64 + uint64(16*imps.Len())
 		indirectOff64 = AlignUpUint64(stroff64+uint64(strSize), uint32(8))
+	}
+	let mut gotDefAddrs = []uint64{}
+	if gotDefs.Len() > 0 {
+		let (gotDefSc, okGotDef) = machoExecSecOf(textSecs, dataSecs, "__DATA", "__gotdefs")
+		if !okGotDef {
+			return linkRefuse("section", "the synthesized __gotdefs section was lost in layout")
+		}
+		for k in 0..gotDefs.Len() {
+			gotDefAddrs = gotDefAddrs.Append(gotDefSc.vmAddr + uint64(8*k))
+		}
 	}
 	let linkeditEnd = if imps.Len() > 0 { indirectOff64 + uint64(8*imps.Len()) } else { linkeditFileOff }
 	let codeLimit = int(AlignUpUint64(linkeditEnd, uint32(16)))
@@ -832,7 +883,32 @@ func linkMachOExecutable(objs [][]byte, entry string) Linked fails NotLinked {
 			w.Put32(stubAt+8, br)
 		}
 	}
-	try machoExecApplyRelocs(&w, ins, textSecs, dataSecs, imps, gotAddrs, &st)
+	if gotDefs.Len() > 0 {
+		let (fillSc, okFill) = machoExecSecOf(textSecs, dataSecs, "__DATA", "__gotdefs")
+		if !okFill {
+			return linkRefuse("section", "the synthesized __gotdefs section was lost in layout")
+		}
+		for k in 0..gotDefs.Len() {
+			let name = gotDefs[k]
+			let mut addr = uint64(0)
+			match defs.Get(name) {
+			case option.Some{Value: def}:
+				addr = ins[def.input].symAt[def.sym]
+			case option.None:
+				match defs.Get(machoSymAlias(name)) {
+				case option.Some{Value: def}:
+					addr = ins[def.input].symAt[def.sym]
+				case option.None:
+					return linkRefuse("symbol", "GOT slot for \(name), which no input defines")
+				}
+			}
+			let at = int(fillSc.fileOff) + 8*k
+			for b in 0..8 {
+				w.b[at+b] = byte((addr >> uint64(8*b)) & uint64(0xff))
+			}
+		}
+	}
+	try machoExecApplyRelocs(&w, ins, textSecs, dataSecs, imps, gotAddrs, gotDefs, gotDefAddrs, &st)
 	w.Put32(20, uint32(sizeofcmds))
 	let sig = AdHocSignature(w.b, codeLimit, "a.out", uint64(0), textFileSize, true)
 	w.RawBytes(sig)
