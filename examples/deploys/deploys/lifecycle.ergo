@@ -148,6 +148,12 @@ func EventNamed(name string) option.Option[Event] {
 	}
 }
 
+// EventNamesRoundTrip: the external name of every event names that
+// event back, so a path's last element reaches each event (RouteOf).
+law EventNamesRoundTrip(e Event) {
+	EventNamed(EventName(e)) == option.Some[Event]{Value: e}
+}
+
 // Final reports whether s takes no event.
 func Final(s Status) bool {
 	match s {
