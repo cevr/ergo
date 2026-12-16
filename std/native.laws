@@ -509,3 +509,9 @@ github.com/cevr/ergo/runtime/v1/sql.SQLCommit	sql.HostRowsAgreeWithGoOnAScripted
 github.com/cevr/ergo/runtime/v1/sql.SQLRollback	sql.HostRowsAgreeWithGoOnAScriptedEngine
 github.com/cevr/ergo/runtime/v1/rpc.RPCNextID	rpc.NextIDCountsSequentiallyWithoutDuplicates
 github.com/cevr/ergo/runtime/v1/rpc.RPCCall	rpc.CallAgreesWithGoOnAScriptedAnswer
+github.com/cevr/ergo/runtime/v1/exec.Pipe	exec.PipeCarriesBytesAsGo
+github.com/cevr/ergo/runtime/v1/exec.ExecOpenPipe	exec.PipeCarriesBytesAsGo
+github.com/cevr/ergo/runtime/v1/exec.ExecReattachPipe	exec.PipeCarriesBytesAsGo
+syscall.Open	exec.PipeCarriesBytesAsGo	ergo_exec_pipe_sys_open
+syscall.Read	exec.PipeCarriesBytesAsGo	ergo_exec_pipe_sys_read
+syscall.Write	exec.PipeCarriesBytesAsGo	ergo_exec_pipe_sys_write
