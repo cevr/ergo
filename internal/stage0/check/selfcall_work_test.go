@@ -609,14 +609,16 @@ func typeRefusals(diags []Diagnostic) int {
 func TestTypeBudgetHeadroom(t *testing.T) {
 	var files []string
 	for _, pattern := range []string{
-		"testdata/fixtures/*/*.ergo",
-		"testdata/classf/*.ergo",
-		"testdata/totality/*.ergo",
-		"../testdata/*.ergo",
-		"../testdata/*/*.ergo",
-		"../syntax/testdata/corpus/*/*.ergo",
-		"../syntax/testdata/corpus/*/*/*.ergo",
-		"../fixtures/testdata/migrated/*.ergo",
+		"../../../conformance/check/accept/check/fixtures/*/*.ergo",
+		"../../../conformance/check/reject/negative/*.ergo",
+		"../../../conformance/check/accept/check/classf/*.ergo",
+		"../../../conformance/check/accept/check/totality/*.ergo",
+		"../../../conformance/check/accept/stage0/*.ergo",
+		"../../../conformance/check/probes/*.ergo",
+		"../../../conformance/check/reject/*.ergo",
+		"../../../conformance/check/syntax/corpus/*/*.ergo",
+		"../../../conformance/check/syntax/corpus/*/*/*.ergo",
+		"../../../conformance/check/accept/fixtures/migrated/*.ergo",
 	} {
 		m, _ := filepath.Glob(pattern)
 		files = append(files, m...)

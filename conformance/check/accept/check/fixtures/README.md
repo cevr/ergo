@@ -12,7 +12,7 @@ Until the gate runs Ergo's own tests (ST-0), `cmd/ergo`'s
 rows these programs kill (`internal/stage0/check/testdata/mutants.json`) name
 it as their killer. Run one family by hand with
 
-    ergo check --want internal/stage0/check/testdata/fixtures/<family>
+    ergo check --want conformance/check/accept/check/fixtures/<family>
 
 A new family is a new folder with a README.md that says the rule it holds
 and the mutants it kills.

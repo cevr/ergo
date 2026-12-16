@@ -204,7 +204,7 @@ func main() needs Console {
 	}
 	for _, rule := range []string{"Esub4-extern-call-only.pos", "Esub4-extern-call-only.neg"} {
 		t.Run(rule, func(t *testing.T) {
-			data, err := os.ReadFile(filepath.Join("testdata", "v1", rule+".ergo"))
+			data, err := os.ReadFile(filepath.Join("../../../conformance/check/accept/check", "v1", rule+".ergo"))
 			if err != nil {
 				t.Fatal(err)
 			}
