@@ -358,8 +358,8 @@
       "decl": "A64Encode",
       "from": "\t\tif i.Imm%8 != 0 {\n",
       "to": "\t\tif false {\n",
-      "rule": "A pair offset that is not a multiple of 8 is refused, never truncated. Written unjudged in the backend crunch (2026-11-29).",
-      "killers": ["compiler/objfmt:law:A64RefusesOutOfRange"]
+      "rule": "A pair offset that is not a multiple of 8 is refused, never truncated. Written unjudged in the backend crunch (2026-11-29); A64RefusesOutOfRange spoils pair offsets only out of range, so A64PairRefusesAnUnscaledOffset (2026-12-16) is its killer.",
+      "killers": ["compiler/objfmt:A64PairRefusesAnUnscaledOffset"]
     },
     {
       "name": "objfmt-a64-branch-disp-unaligned",
