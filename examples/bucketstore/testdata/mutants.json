@@ -1,0 +1,17 @@
+{
+  "about": "bucketstore's application mutants; each names the test, law or program run (scripts/examples, whose explore leg searches the schedules of the tests in explored) that kills it.",
+  "mutants": [
+    {
+      "name": "bucketstore-bump-loses-updates",
+      "origin": "wf10/TESTS-SMALL-TREES-6-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/bucketstore/store/bucket.ergo",
+      "from": "\tsync.Modify(s.cell, func(all Map[string, Bucket]) (int, Map[string, Bucket]) {\n\t\tlet mut m = all\n\t\tlet mut k = fresh()\n\t\tmatch m.Get(b) {\n\t\tcase option.Some[Bucket] as v:\n\t\t\tk = v.Value\n\t\tcase option.None:\n\t\t}\n\t\tlet n = match k.counts.Get(c) {\n\t\tcase option.Some[int] as x:\n\t\t\tx.Value + 1\n\t\tcase option.None:\n\t\t\t1\n\t\t}\n\t\tk.counts[c] = n\n\t\tm[b] = k\n\t\t(n, m)\n\t})\n",
+      "to": "\tlet all = s.cell.Get()\n\tlet mut m = all\n\tlet mut k = fresh()\n\tmatch m.Get(b) {\n\tcase option.Some[Bucket] as v:\n\t\tk = v.Value\n\tcase option.None:\n\t}\n\tlet n = match k.counts.Get(c) {\n\tcase option.Some[int] as x:\n\t\tx.Value + 1\n\tcase option.None:\n\t\t1\n\t}\n\tk.counts[c] = n\n\tm[b] = k\n\ts.cell.Set(m)\n\tn\n",
+      "rule": "A bump is one atomic read-modify-write of the Ref: concurrent bumps lose no update and every history is linearizable against the model (test BucketStoreConcurrentLinearizable, whose schedules the explore leg searches).",
+      "killers": [
+        "examples/bucketstore/store:BucketStoreConcurrentLinearizable",
+        "examples:bucketstore"
+      ]
+    }
+  ]
+}

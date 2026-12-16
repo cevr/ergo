@@ -66,6 +66,17 @@
       "killers": [
         "examples/admit/semaphore:law:StoppedWaitTakesNothing"
       ]
+    },
+    {
+      "name": "admit-parse-takes-capacity-zero",
+      "origin": "wf10/TESTS-SMALL-TREES-6-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/admit/cmd/admit/main.ergo",
+      "from": "\tif capacity < 1 {\n",
+      "to": "\tif capacity < 0 {\n",
+      "rule": "A capacity below 1 is a usage failure, exit 2 (law ParseReadsEachForm).",
+      "killers": [
+        "examples/admit/cmd/admit:law:ParseReadsEachForm"
+      ]
     }
   ]
 }
