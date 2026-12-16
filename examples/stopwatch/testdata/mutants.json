@@ -272,6 +272,17 @@
       "killers": [
         "examples:stopwatch"
       ]
+    },
+    {
+      "name": "tests1216-start-forgets-the-shown-time",
+      "origin": "wf10/TESTS-EXAMPLES-STOPWATCH-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/stopwatch/watch/watch.ergo",
+      "from": "\tcase (Stopped as st, Start):\n\t\tmachines.Enter[Watch]{Next: Running{Before: st.Elapsed, Since: at, Elapsed: st.Elapsed}}\n",
+      "to": "\tcase (Stopped as st, Start):\n\t\tmachines.Enter[Watch]{Next: Running{Before: 0s, Since: at, Elapsed: st.Elapsed}}\n",
+      "rule": "A Start runs a stopped watch from the time it shows: the next tick shows that time plus the clock's time since the start (law ShownIsClockElapsed; the deleted test StartEntersRunningFromTheShownTime).",
+      "killers": [
+        "examples/stopwatch/watch:law:ShownIsClockElapsed"
+      ]
     }
   ]
 }
