@@ -262,18 +262,12 @@ github.com/cevr/ergo/runtime/v1/exec.ExecWaitDetached	exec.DetachedBodiesAgreeWi
 github.com/cevr/ergo/runtime/v1/exec.ExecReplace	exec.ReplaceBodyAgreesWithGo
 github.com/cevr/ergo/runtime/v1/exec.ExecConfine	exec.ConfineBodiesAgreeWithGo
 github.com/cevr/ergo/runtime/v1/exec.ExecConfineSink	exec.ConfineBodiesAgreeWithGo
-github.com/cevr/ergo/runtime/v1/exec.MemSessions	exec.MemNativeSessionsAgreeWithGo
-github.com/cevr/ergo/runtime/v1/exec.ExecNewMemSessions	exec.MemNativeSessionsAgreeWithGo
-github.com/cevr/ergo/runtime/v1/exec.ExecMemPollDetached	exec.MemNativeSessionsAgreeWithGo
-github.com/cevr/ergo/runtime/v1/exec.ExecMemWaitDetached	exec.MemNativeSessionsAgreeWithGo
 github.com/cevr/ergo/runtime/v1/exec.Running.Pid	go:runtime/v1/exec.TestNativeExecRunningAgreesWithGo	ergo_exec_running_pid
 github.com/cevr/ergo/runtime/v1/exec.Running.Wait	go:runtime/v1/exec.TestNativeExecRunningAgreesWithGo	ergo_exec_running_wait
 github.com/cevr/ergo/runtime/v1/exec.Running.Stop	go:runtime/v1/exec.TestNativeExecRunningAgreesWithGo	ergo_exec_running_stop
 github.com/cevr/ergo/runtime/v1/exec.Running.Close	go:runtime/v1/exec.TestNativeExecRunningAgreesWithGo	ergo_exec_running_close
 github.com/cevr/ergo/runtime/v1/exec.Running.Lines	exec.RunningBodiesAgreeWithGo
 github.com/cevr/ergo/runtime/v1/exec.Running.Chunks	exec.RunningBodiesAgreeWithGo
-github.com/cevr/ergo/runtime/v1/exec.Running.WriteStdin	exec.RunningBodiesAgreeWithGo
-github.com/cevr/ergo/runtime/v1/exec.Running.CloseStdin	exec.RunningBodiesAgreeWithGo
 github.com/cevr/ergo/runtime/v1/exec.ExecStart	exec.StartBodiesAgreeWithGo
 github.com/cevr/ergo/runtime/v1/exec.ExecStartIn	exec.StartBodiesAgreeWithGo
 github.com/cevr/ergo/runtime/v1/exec.ExecStartInteractive	exec.StartBodiesAgreeWithGo

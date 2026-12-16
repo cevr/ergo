@@ -141,11 +141,11 @@ func ExampleTargets(root string) (mains, tests []string, err error) {
 // CorpusDirs are the lowering corpus: the checker's and lowerer's program
 // fixtures and probes, and the benchmarks.
 var CorpusDirs = []string{
-	"internal/stage0/lower/testdata",
-	"internal/stage0/check/testdata/v1",
-	"internal/stage0/check/testdata/fixtures/positive",
-	"internal/stage0/check/testdata/fixtures/spec",
-	"internal/stage0/testdata/probes",
+	"conformance/check/accept/lower",
+	"conformance/check/accept/check/v1",
+	"conformance/check/accept/check/fixtures/positive",
+	"conformance/check/accept/check/fixtures/spec",
+	"conformance/check/probes",
 	"benchmarks",
 }
 

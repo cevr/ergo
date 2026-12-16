@@ -31,6 +31,16 @@ func expected(src string) []string {
 	return out
 }
 
+// wantAtLine reports whether src carries per-line markers (outside line 1).
+func wantAtLine(src string) bool {
+	for i, line := range strings.Split(src, "\n") {
+		if i > 0 && wantMarker.MatchString(line) {
+			return true
+		}
+	}
+	return false
+}
+
 func got(diags []check.Diagnostic) []string {
 	var out []string
 	for _, d := range diags {
@@ -51,9 +61,9 @@ func describe(diags []check.Diagnostic) string {
 // TestParity checks the prototype's fixtures: each keeps its `// want` code
 // (or stays clean), except the overrides the designed rules change (spec
 // D11, mirrored in testdata/parity.overrides). It reads their decided
-// translations in the shared corpus ../testdata (the v1 language).
+// translations in the shared corpus conformance/check (the v1 language).
 func TestParity(t *testing.T) {
-	base := filepath.Join("..", "testdata")
+	base := filepath.Join("..", "..", "..", "conformance", "check")
 	overrides := map[string]string{}
 	data, err := os.ReadFile(filepath.Join("testdata", "parity.overrides"))
 	if err != nil {
@@ -64,7 +74,7 @@ func TestParity(t *testing.T) {
 		overrides[rel] = code
 	}
 	var files []string
-	for _, pattern := range []string{"*.ergo", "probes/*.ergo", "reject/*.ergo"} {
+	for _, pattern := range []string{"accept/stage0/*.ergo", "probes/*.ergo", "reject/*.ergo"} {
 		m, _ := filepath.Glob(filepath.Join(base, pattern))
 		files = append(files, m...)
 	}
@@ -80,8 +90,9 @@ func TestParity(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			src := string(data)
 			expect := "clean"
-			if m := want.FindStringSubmatch(strings.SplitN(string(data), "\n", 2)[0]); m != nil {
+			if m := want.FindStringSubmatch(strings.SplitN(src, "\n", 2)[0]); m != nil {
 				expect = m[1]
 			}
 			if o, ok := overrides[rel]; ok {
@@ -90,7 +101,13 @@ func TestParity(t *testing.T) {
 			if expect == "skip" {
 				t.Skip("restated as a fixture")
 			}
-			_, diags := check.CheckSource(string(data))
+			_, diags := check.CheckSource(src)
+			if expect == "clean" && wantAtLine(src) {
+				if w, h := expected(src), got(diags); strings.Join(w, " ") != strings.Join(h, " ") {
+					t.Errorf("want %v, got %v\n\t%s", w, h, describe(diags))
+				}
+				return
+			}
 			if expect == "clean" {
 				if len(diags) > 0 {
 					t.Errorf("want no diagnostics, got\n\t%s", describe(diags))

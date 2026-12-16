@@ -1,6 +1,6 @@
 // rawbench holds std json's Raw counted probe (wf10 JSON-RAW), with a
 // hand Go twin in ../../testdata/control; the workload is ../../request
-// (go run ./scripts/opcount -control -rounds 5 benchmarks/jsonraw/request).
+// (ergo record of the native-route binary on benchmarks/jsonraw/request).
 //
 //	rawbench bench N
 //

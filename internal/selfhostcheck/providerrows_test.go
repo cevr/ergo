@@ -9,7 +9,7 @@ import (
 )
 
 func TestEmptyProviderRow(t *testing.T) {
-	dir := filepath.Join(repoRoot(), "internal/selfhostcheck/testdata/agree/provider-empty-row")
+	dir := filepath.Join(repoRoot(), "conformance/check/agree/provider-empty-row")
 	a, err := stage0front.CheckDir(dir)
 	if err != nil {
 		t.Fatal(err)

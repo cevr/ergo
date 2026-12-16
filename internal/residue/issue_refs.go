@@ -118,7 +118,7 @@ func issueFactsOf(name, text string) issueFacts {
 			}
 		}
 	}
-	if strings.Contains("/"+name, "/testdata/") {
+	if docExempt(name) {
 		return f
 	}
 	if strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, "_test.go") && strings.Contains(text, "196") {
@@ -162,7 +162,7 @@ func judgeIssueFacts(files map[string]issueFacts, links map[string]string, tags 
 				problems = append(problems, f.Links...)
 			}
 		}
-		if strings.Contains("/"+name, "/testdata/") {
+		if docExempt(name) {
 			continue
 		}
 		if !mirrored[name] {

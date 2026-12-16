@@ -19,7 +19,7 @@ import (
 func TestInterpolationRules(t *testing.T) {
 	t.Run("accept", func(t *testing.T) {
 		for _, name := range []string{"E7-interpolation.pos", "E7-interpolation.neg"} {
-			data, err := os.ReadFile(filepath.Join("testdata", "v1", name+".ergo"))
+			data, err := os.ReadFile(filepath.Join("../../../conformance/check/accept/check", "v1", name+".ergo"))
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -40,7 +40,7 @@ func TestCheckAgreesOnAMappedAsset(t *testing.T) {
 	}
 	var targets []string
 	for _, f := range mappedAssetFixtures {
-		targets = append(targets, filepath.ToSlash(filepath.Join("internal", "selfhostcheck", "testdata", "mapped_asset", f))+"/...")
+		targets = append(targets, filepath.ToSlash(filepath.Join("conformance", "check", "accept", "selfhostcheck", "mapped_asset", f))+"/...")
 	}
 	got := programLines(t, runDump(t, ctx, bin, append([]string{"-std", stdDir(), "-threads", "1", "-program", repoRoot()}, targets...)...))
 	for i, tg := range targets {

@@ -33,7 +33,7 @@ type e3bProgram struct {
 
 func e3bPrograms(t *testing.T) []e3bProgram {
 	t.Helper()
-	paths, err := filepath.Glob(filepath.Join("testdata", "e3b", "*.ergo"))
+	paths, err := filepath.Glob(filepath.Join("../../../conformance/check/accept/lower", "e3b", "*.ergo"))
 	if err != nil || len(paths) < 12 {
 		t.Fatalf("testdata/e3b holds %d programs (%v); the sweep needs 12 or more", len(paths), err)
 	}
@@ -70,7 +70,7 @@ func e3bPrograms(t *testing.T) []e3bProgram {
 
 // lawFixture is the spec fixture with laws (C21); it lowers, so the
 // erasure property covers it too.
-const lawFixture = "../check/testdata/fixtures/spec/types-laws.ergo"
+const lawFixture = "../../../conformance/check/accept/check/fixtures/spec/types-laws.ergo"
 
 // TestBuildsOmitLaws proves that the run build (Lower) of every sweep
 // program and of the laws fixture omits its laws: no //line directive maps

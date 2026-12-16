@@ -1,4 +1,4 @@
-# scripts/opcount: `irforms bench segpath N` builds N paths of std's ui.Seg
+# ergo record of the native-route binary: `irforms bench segpath N` builds N paths of std's ui.Seg
 # (dash-gui's chart stroke: 8 MoveTo and 8 LineTo appended to a path with
 # room for them) and reads each segment; the cost of one path is the slope
 # between the two sizes (FLAT-STD). The control is hand Go with a segment
