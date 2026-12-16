@@ -24,6 +24,7 @@ func handle[R](tag string, payload string, answer func(r Request) apiapi.Outcome
 		case rpc.Unrepresentable as u:
 			return rpc.Refuse[string](u)
 		}
+	case ThreadGetRequest:
 	case ThreadListRequest as r:
 		exactThreadListRequest(r) catch {
 		case rpc.Unrepresentable as u:
@@ -84,6 +85,7 @@ func handle[R](tag string, payload string, answer func(r Request) apiapi.Outcome
 		case rpc.Unrepresentable as u:
 			return rpc.Refuse[string](u)
 		}
+	case SubagentTreeGetRequest:
 	case HandleOpenRequest as r:
 		exactHandleOpenRequest(r) catch {
 		case rpc.Unrepresentable as u:
@@ -119,6 +121,7 @@ func handle[R](tag string, payload string, answer func(r Request) apiapi.Outcome
 		case rpc.Unrepresentable as u:
 			return rpc.Refuse[string](u)
 		}
+	case QuestionListRequest:
 	case PoolAccountUpsertRequest as r:
 		exactPoolAccountUpsertRequest(r) catch {
 		case rpc.Unrepresentable as u:
@@ -134,6 +137,18 @@ func handle[R](tag string, payload string, answer func(r Request) apiapi.Outcome
 		case rpc.Unrepresentable as u:
 			return rpc.Refuse[string](u)
 		}
+	case StartSteerRequest:
+	case UnitSteerRequest:
+	case UnitNextRequest:
+	case NoticeTakeRequest:
+	case NoticeAckRequest:
+	case UnitRunRequest:
+	case PlanRunRequest:
+	case PlanStatusRequest:
+	case LoginRequest:
+	case HoldDownRequest:
+	case HoldReleaseRequest:
+	case ContextMeterRequest:
 	case PoolViewRequest as r:
 		exactPoolViewRequest(r) catch {
 		case rpc.Unrepresentable as u:
@@ -149,6 +164,7 @@ func handle[R](tag string, payload string, answer func(r Request) apiapi.Outcome
 		case rpc.Unrepresentable as u:
 			return rpc.Refuse[string](u)
 		}
+	case KernelViewRequest:
 	case LeaseAcquireRequest as r:
 		exactLeaseAcquireRequest(r) catch {
 		case rpc.Unrepresentable as u:
@@ -164,6 +180,7 @@ func handle[R](tag string, payload string, answer func(r Request) apiapi.Outcome
 		case rpc.Unrepresentable as u:
 			return rpc.Refuse[string](u)
 		}
+	case HostCapacityGetRequest:
 	case WellnessReportGetRequest as r:
 		exactWellnessReportGetRequest(r) catch {
 		case rpc.Unrepresentable as u:
@@ -174,7 +191,8 @@ func handle[R](tag string, payload string, answer func(r Request) apiapi.Outcome
 		case rpc.Unrepresentable as u:
 			return rpc.Refuse[string](u)
 		}
-	case _:
+	case McpTokenRevokeRequest:
+	case McpTokenListRequest:
 	}
 	match answer(req) {
 	case apiapi.Done as done:

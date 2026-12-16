@@ -24,12 +24,14 @@ func handle[R](tag string, payload string, answer func(r Request) pipelineapi.Ou
 		case rpc.Unrepresentable as u:
 			return rpc.Refuse[string](u)
 		}
+	case CancelRequest:
 	case RetryRequest as r:
 		exactRetryRequest(r) catch {
 		case rpc.Unrepresentable as u:
 			return rpc.Refuse[string](u)
 		}
-	case _:
+	case BoardRequest:
+	case RunOfRequest:
 	}
 	match answer(req) {
 	case pipelineapi.Done as done:
