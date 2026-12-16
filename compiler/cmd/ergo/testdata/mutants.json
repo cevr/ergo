@@ -156,16 +156,6 @@
       "killers": ["compiler/cmd/ergo:TestCmdRunsBodiesAndRefusesTheCompiledTier"]
     },
     {
-      "name": "testexec-runs-bodies-cmd-emitted-answers",
-      "origin": "wf10 TESTEXEC-RUNS-BODIES",
-      "file": "compiler/cmd/ergo/test_cmd.ergo",
-      "decl": "compiledTierFlag",
-      "from": "\tif opts.Emitted {\n\t\treturn \"--emitted\"\n\t}\n",
-      "to": "\tif false && opts.Emitted {\n\t\treturn \"--emitted\"\n\t}\n",
-      "rule": "A flag bin/ergo answers only with its compiled test binary is refused (exit 2), never answered by the evaluator as if the flag were absent.",
-      "killers": ["compiler/cmd/ergo:TestCmdRunsBodiesAndRefusesTheCompiledTier"]
-    },
-    {
       "name": "testexec-runs-bodies-cmd-no-std-checks-as-is",
       "origin": "wf10 TESTEXEC-RUNS-BODIES",
       "file": "compiler/cmd/ergo/test_cmd.ergo",
@@ -1434,6 +1424,16 @@
       "to": "\tlet killersToRun = if item.Killers.Len() > 0 {\n\t\titem.Killers\n\t} else if item.Killers.Len() > 0 {\n",
       "rule": "--check-touched judges a kept row by its named killers only: it never falls back to the package's '*' killer for a row with no named killer.",
       "killers": ["compiler/cmd/ergo:law:MutantsCheckTouchedJudgesOnlyRowsOfChangedFiles"]
+    },
+    {
+      "name": "cmd-ergo-test-emitted-reads-the-interpreter",
+      "origin": "wf10 ERGO-TEST-EMITTED-RUNS-ONE-NATIVE-TEST-IMAGE",
+      "file": "compiler/cmd/ergo/test_cmd.ergo",
+      "decl": "testCmdEmittedPackage",
+      "from": "\tlet runner = laws.NativeImageRunner{NativeDir: imageDir, RuntimeObjs: testCmdRuntime(), Seed: seed}\n",
+      "to": "\tlet runner = laws.NativeImageRunner{NativeDir: \"\", RuntimeObjs: [][]byte{}, Seed: seed}\n",
+      "rule": "--emitted hands the native judge a work folder and the prebuilt runtime so the package's tests and laws link and run native images, never reading the interpreter's verdict without running an image.",
+      "killers": ["compiler/cmd/ergo:EmittedRunsOneNativeTestImage"]
     },
     {
       "name": "cmd-ergo-lib-ts-drops-last-symbol",
