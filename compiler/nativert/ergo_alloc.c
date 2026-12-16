@@ -1,5 +1,9 @@
 #include "ergo_rt.h"
 #include "ergo_os.h"
+#if defined(__APPLE__)
+extern void dbg_puts(const char *s);
+extern void dbg_hex(uint64_t v);
+#endif
 
 #if defined(__SANITIZE_ADDRESS__)
 #include <sanitizer/asan_interface.h>
@@ -238,6 +242,9 @@ static __attribute__((noinline)) Chunk *refill(uint32_t cls) {
 }
 
 void *ergo_alloc(size_t size) {
+#if defined(__APPLE__)
+    { static int da = 0; if (da < 40) { da++; dbg_puts("[dbg alloc] sz="); dbg_hex(size); dbg_puts("\n"); } }
+#endif
     if (size > SMALL_MAX) {
         return alloc_large(size);
     }

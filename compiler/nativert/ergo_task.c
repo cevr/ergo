@@ -27,6 +27,10 @@
 #include "ergo_rt.h"
 #include "ergo_os.h"
 #include "fiber.h"
+#if defined(__APPLE__)
+extern void dbg_puts(const char *s);
+extern void dbg_hex(uint64_t v);
+#endif
 
 #if !defined(ERGO_FREESTANDING) && !defined(__APPLE__)
 /* The scheduler's fiber and TLS and the actor context are optional in a
@@ -291,6 +295,9 @@ void ergo_task_drop_payload(void *h) {
 static uint64_t task_span(const ErgoTask *k) { return k->t->size > k->e->size ? k->t->size : k->e->size; }
 
 void *ergo_task_cell(const ErgoTypeDesc *t, const ErgoTypeDesc *e) {
+#if defined(__APPLE__)
+    dbg_puts("[dbg cell] t="); dbg_hex((uint64_t)(uintptr_t)t); dbg_puts(" e="); dbg_hex((uint64_t)(uintptr_t)e); dbg_puts("\n");
+#endif
     uint64_t n = t->size > e->size ? t->size : e->size;
     ErgoTask *k = (ErgoTask *)ergo_rc_alloc((uint64_t)TASK_BUF + n + 16u, 0u, ERGO_RC_FLAG_SHARED);
     k->drop = ergo_task_drop_payload;
@@ -300,6 +307,9 @@ void *ergo_task_cell(const ErgoTypeDesc *t, const ErgoTypeDesc *e) {
     k->taken = 0u;
     k->fiber = NULL;
     k->ctx_head = ergo_rc_dup(ergo_task_ctx_get());
+#if defined(__APPLE__)
+    dbg_puts("[dbg cell done] k="); dbg_hex((uint64_t)(uintptr_t)k); dbg_puts("\n");
+#endif
     return k;
 }
 
@@ -310,6 +320,9 @@ static ErgoExits *exits_now(void);
    head it ends with is dropped and the record's earlier head given
    back. */
 void ergo_task_run(void *h, void *body, uint64_t tags, int64_t poff) {
+#if defined(__APPLE__)
+    dbg_puts("[dbg task_run] body="); dbg_hex((uint64_t)(uintptr_t)body); dbg_puts("\n");
+#endif
     ErgoTask *k = (ErgoTask *)h;
     ErgoExits *x = exits_now();
     void *saved = x->ctx_head;
@@ -332,6 +345,9 @@ void ergo_task_run(void *h, void *body, uint64_t tags, int64_t poff) {
 void **ergo_task_fiber_word(void *h) { return &((ErgoTask *)h)->fiber; }
 
 void *ergo_task_go(void *body, const ErgoTypeDesc *t, const ErgoTypeDesc *e, uint64_t tags, int64_t poff) {
+#if defined(__APPLE__)
+    dbg_puts("[dbg task_go] body="); dbg_hex((uint64_t)(uintptr_t)body); dbg_puts("\n");
+#endif
     void *k = ergo_task_cell(t, e);
     ergo_task_run(k, body, tags, poff);
     return k;
