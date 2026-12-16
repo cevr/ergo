@@ -889,7 +889,8 @@ func evidenceWhyOf(tab mir.Table, resTy int, v interp.V) string {
 	if status.Xs.Len() == 0 {
 		return ""
 	}
-	let reason = status.Xs[0].S
+	let payload = status.Xs[0]
+	let reason = if payload.Xs.Len() > 0 { payload.Xs[0].S } else { "" }
 	let vname = evidenceVariantName(tab, resTy, status.N)
 	if strings.Contains(vname, "Refuted") || (vname == "" && status.N == 1) {
 		let why = if reason != "" { reason } else { "bounded campaign refuted" }
