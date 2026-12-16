@@ -12,6 +12,30 @@
       "killers": [
         "examples/lookup/hosts:law:AddressMapsResolvedNotFoundAndExpiredOnVirtualClock"
       ]
+    },
+    {
+      "name": "lookup-memory-binds-empty",
+      "origin": "wf10 TESTS-SMALL-TREES-1-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/lookup/cmd/lookup/main.ergo",
+      "decl": "Memory",
+      "from": "let Memory = context { time.Scheduler: time.NewManual(0), hosts.Resolver: memory.Static }",
+      "to": "let Memory = context { time.Scheduler: time.NewManual(0), hosts.Resolver: memory.Empty }",
+      "rule": "A context binds an operation type to a provider of another package: Memory's Resolver is memory.Static, so Lookup answers under it.",
+      "killers": [
+        "examples/lookup/cmd/lookup:ResolveAnswers"
+      ]
+    },
+    {
+      "name": "lookup-missing-keeps-static",
+      "origin": "wf10 TESTS-SMALL-TREES-1-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/lookup/cmd/lookup/main.ergo",
+      "decl": "Missing",
+      "from": "let Missing = context { Memory, replace hosts.Resolver: memory.Empty }",
+      "to": "let Missing = context { Memory, replace hosts.Resolver: memory.Static }",
+      "rule": "A context that embeds another and replaces one binding answers with the replacement: under Missing, Address finds nothing and says unknown.",
+      "killers": [
+        "examples/lookup/cmd/lookup:NotFoundIsHandled"
+      ]
     }
   ]
 }

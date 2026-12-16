@@ -208,6 +208,66 @@
       "killers": [
         "examples:scoped-engine"
       ]
+    },
+    {
+      "name": "se-start-stays",
+      "origin": "wf10 TESTS-SMALL-TREES-1-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/scoped-engine/engine/panel.ergo",
+      "decl": "Step",
+      "from": "\tcase (Off, Start), (Failed, Start):\n\t\tmachines.Enter[Mode]{Next: Booting}\n",
+      "to": "\tcase (Off, Start), (Failed, Start):\n\t\tmachines.Stay[Mode]{Next: Booting}\n",
+      "rule": "Start requests the engine by entering Booting: an Enter, which starts the entry whose work boots the engine (upstream story ClickedStartEngine).",
+      "killers": [
+        "examples/scoped-engine/engine:StartEntersBooting"
+      ]
+    },
+    {
+      "name": "se-started-counts-one",
+      "origin": "wf10 TESTS-SMALL-TREES-1-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/scoped-engine/engine/panel.ergo",
+      "decl": "Step",
+      "from": "Ready{Engine: st.Engine, Computed: 0,",
+      "to": "Ready{Engine: st.Engine, Computed: 1,",
+      "rule": "A started engine is ready with its id and no computes yet (upstream story StartedEngine).",
+      "killers": [
+        "examples/scoped-engine/engine:StartedIsReadyWithItsId"
+      ]
+    },
+    {
+      "name": "se-stop-reboots",
+      "origin": "wf10 TESTS-SMALL-TREES-1-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/scoped-engine/engine/panel.ergo",
+      "decl": "Step",
+      "from": "\tcase (Booting, Stop), (Ready, Stop):\n\t\tmachines.Enter[Mode]{Next: Off}\n",
+      "to": "\tcase (Booting, Stop), (Ready, Stop):\n\t\tmachines.Enter[Mode]{Next: Booting}\n",
+      "rule": "Stop turns a ready engine off (upstream story ClickedStopEngine).",
+      "killers": [
+        "examples/scoped-engine/engine:StopEntersOff"
+      ]
+    },
+    {
+      "name": "se-refused-forgets-why",
+      "origin": "wf10 TESTS-SMALL-TREES-1-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/scoped-engine/engine/panel.ergo",
+      "decl": "Step",
+      "from": "machines.Enter[Mode]{Next: Failed{Why: r.Why}}",
+      "to": "machines.Enter[Mode]{Next: Failed{Why: \"refused\"}}",
+      "rule": "A refused boot records the failure's reason (upstream story FailedStartEngine).",
+      "killers": [
+        "examples/scoped-engine/engine:RefusedRecordsWhy"
+      ]
+    },
+    {
+      "name": "se-square-doubles",
+      "origin": "wf10 TESTS-SMALL-TREES-1-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/scoped-engine/engine/engine.ergo",
+      "decl": "Square",
+      "from": "func Square(e Engine, n int) int { n * n }",
+      "to": "func Square(e Engine, n int) int { n + n }",
+      "rule": "Compute shows the next count squared: the third compute is 9 (upstream story ClickedCompute).",
+      "killers": [
+        "examples/scoped-engine/engine:ComputeCountsAndSquares"
+      ]
     }
   ]
 }
