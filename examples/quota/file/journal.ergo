@@ -1,4 +1,5 @@
 import fs
+import fstest
 import quota/quota
 
 // Journal is a quota.Store over the journal file at path. It reads the
@@ -63,6 +64,24 @@ func Post(j Journal, t quota.Move) quota.Record fails quota.KeyReused | quota.Ba
 		try add(j, PostLine(t))
 	}
 	r
+}
+
+// WritesOneLineEach: a move posted twice on a day's journal adds its
+// line once when the Table takes it, and a refused move adds none, so
+// the file is the journal of the moves made and nothing else.
+law WritesOneLineEach(ns []int, m int) {
+	let text, b = written(quota.Day(ns))
+	let t = quota.Day([]int{m})[0]
+	let d = try fstest.MemoryWith(Map[string, string]{"quota.journal": text})
+	let j = NewJournal(d, d)
+	for _ in []int{1, 2} {
+		let _ = j.Post(t) catch {
+		case quota.KeyReused, quota.BadSize, quota.SameVolume, quota.UnknownVolume, quota.NoSpace, quota.Unavailable:
+			continue
+		}
+	}
+	let want = if quota.Count(quota.Posted(b, []quota.Move{t})) != quota.Count(b) { text + PostLine(t) } else { text }
+	try d.ReadFile("quota.journal") == want
 }
 
 // SizeOf is the size of id.
