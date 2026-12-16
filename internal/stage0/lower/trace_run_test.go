@@ -24,7 +24,7 @@ import (
 // program holds.
 func TestErgoRunTracesMachineArms(t *testing.T) {
 	needsBuild(t)
-	src, err := os.ReadFile(filepath.Join("testdata", "work", "listen.ergo"))
+	src, err := os.ReadFile(filepath.Join("../../../conformance/check/accept/lower", "work", "listen.ergo"))
 	if err != nil {
 		t.Fatal(err)
 	}

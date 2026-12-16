@@ -3,6 +3,7 @@ package lower
 import (
 	"flag"
 	"fmt"
+	"go/token"
 	"math"
 	"math/rand/v2"
 	"regexp"
@@ -815,6 +816,73 @@ func TestBoundsFactsAgree(t *testing.T) {
 		}
 		if !ok {
 			t.Errorf("seed %d, %s: the program and the model differ\nReplay: %s\n%s\n--- program (exit %d)\n%s%s\n--- model (stops at a bounds failure: %v)\n%s", r.seed, r.name, boundsReplay(r.seed), r.src, code, out, firstLines(stderr, 5), r.defect, r.want)
+		}
+	}
+}
+
+// TestSlicePastLenDefects is the runtime law of the slice-high defect
+// (docs/spec/types.md, Bindings: Slice bounds): a two-index cut
+// s[lo:hi] of a slice with hi one past the length, still within Go's
+// spare capacity, defects, with a zero low bound and with a non-zero one.
+// The subject is an Append onto a literal, so Go's slice has spare
+// capacity, and hi is len(s)+1, which no bounds proof folds.
+// It builds Go because the question is the built program's run-time
+// bounds failure, which no in-process check observes; it catches the
+// ledger's mutants lower-slice-high-past-len-cap and
+// lower-slice-high-past-len-low-dropped.
+func TestSlicePastLenDefects(t *testing.T) {
+	needsBuild(t)
+	program := func(cut string) string {
+		return "func main() {\n" +
+			"\tlet s = []int{1, 2, 3}.Append(4)\n" +
+			"\tlet hi = s.Len() + 1\n" +
+			"\tlet u = " + cut + "\n" +
+			"\tlet _ = u.Len()\n" +
+			"}\n"
+	}
+	type tc struct {
+		name, cut string
+		defect    bool
+	}
+	cases := []tc{
+		{"zero-low", "s[0:hi]", true},
+		{"nonzero-low", "s[1:hi]", true},
+		{"in-range", "s[1:hi-1]", false},
+	}
+	imp, err := goExportImporter(t, token.NewFileSet(), []string{runtimeImport, taskImport})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var programs []*lowered
+	for _, c := range cases {
+		src := program(c.cut)
+		programs = append(programs, mustLower(t, "slicepastlen-"+c.name, src))
+		u := factsUnit(t, src)
+		u.NoFallback = true
+		files, report, err := LowerIR(u)
+		if err != nil {
+			t.Fatalf("%s: LowerIR: %v", c.name, err)
+		}
+		if len(report.Fallback) != 0 {
+			t.Fatalf("%s: IR fallback %v", c.name, report.Fallback)
+		}
+		printed, err := IRGoText(files, imp)
+		if err != nil {
+			t.Fatalf("%s: IRGoText: %v", c.name, err)
+		}
+		programs = append(programs, &lowered{name: "slicepastlen-ir-" + c.name, src: src, files: printed})
+	}
+	exes := buildAll(t, programs, true)
+	for _, c := range cases {
+		for _, name := range []string{"slicepastlen-" + c.name, "slicepastlen-ir-" + c.name} {
+			_, stderr, code := runExe(t, exes[name])
+			if c.defect {
+				if code == 0 || !strings.Contains(stderr, "out of range") {
+					t.Errorf("%s: %s: exit %d, stderr %q; want a slice bounds defect", name, c.cut, code, firstLines(stderr, 1))
+				}
+			} else if code != 0 {
+				t.Errorf("%s: %s: exit %d, stderr %q; want a value", name, c.cut, code, firstLines(stderr, 1))
+			}
 		}
 	}
 }

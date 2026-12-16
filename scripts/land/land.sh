@@ -478,7 +478,7 @@ source_counts() {
   return 1
 }
 
-# reach_checks asks scripts/land/reach for the checks the trial diff ($1 to
+# reach_checks asks bin/landreach for the checks the trial diff ($1 to
 # $2) reaches: the guard rows of scripts/land/reach.tsv and a bin/ergo check
 # of every touched Ergo package and its importers. reach reads the trial
 # tree, a scratch checkout of $2, so a package a head deletes (or leaves
@@ -614,7 +614,7 @@ reach_checks() {
     rc_own=1
   fi
   [ "$TOOLS" = skip ] || rc_build=1
-  rc_cmd=${LAND_REACH:-go run ./scripts/land/reach}
+  rc_cmd=${LAND_REACH:-bin/landreach}
   REACH_ROOT=$rc_tree REACH_DIFF=$rc_diff REACH_TSV=$HERE/reach.tsv REACH_ERGO=$rc_ergo
   export REACH_ROOT REACH_DIFF REACH_TSV REACH_ERGO
   rc_out=$(cd "$HUB" && sh -c "$rc_cmd" 2>&1)
@@ -979,21 +979,28 @@ lander_cheap() {
   vline "$(unreachable_line "$have" "$max")" [ "$have" -le "$max" ] || return 1
   if [ "$TOOLS" = skip ]; then
     echo "-- go run ./cmd/ergo test -k WrittenFormsRoundTrip ./compiler/format (skipped: LAND_TOOLS=skip)"
+    echo "-- bin/ergo-self fmt --check ./compiler/... ./examples/... ./std/... ./modules/... (skipped: LAND_TOOLS=skip)"
     if [ "$STD_CHECKS" = after ]; then
       echo "-- the std checks (skipped: LAND_STD_CHECKS=after)"
+      echo "-- the std Ergo check (skipped: LAND_STD_CHECKS=after)"
     else
       echo "-- the std checks (skipped: LAND_TOOLS=skip): go test -count=1 -short -run '$STD_RUN' ./internal/stage0/stdlib ./internal/stage0/stdlib/pkgs"
+      echo "-- the std Ergo check (skipped: LAND_TOOLS=skip): bin/ergo-self check ./std/..."
     fi
     echo "-- the sealing check (skipped: LAND_TOOLS=skip): go test -count=1 -short -run '^$SEAL_RUN$' ./internal/stage0/check"
     return 0
   fi
   vline "go run ./cmd/ergo test -k WrittenFormsRoundTrip ./compiler/format" \
     bounded timeout "$VERIFY_TIMEOUT" go run ./cmd/ergo test -k WrittenFormsRoundTrip ./compiler/format || return 1
+  vline "bin/ergo-self fmt --check ./compiler/... ./examples/... ./std/... ./modules/..." \
+    bounded timeout "$VERIFY_TIMEOUT" bin/ergo-self fmt --check ./compiler/... ./examples/... ./std/... ./modules/... || return 1
   if [ "$STD_CHECKS" = after ]; then
     echo "-- the std checks (LAND_STD_CHECKS=after: the after-landing run holds them)"
+    echo "-- the std Ergo check (LAND_STD_CHECKS=after: the after-landing run holds it)"
   else
     vline "the std checks" bounded timeout "$VERIFY_TIMEOUT" go test -count=1 -short \
       -run "$STD_RUN" ./internal/stage0/stdlib ./internal/stage0/stdlib/pkgs || return 1
+    vline "the std Ergo check" bounded timeout "$VERIFY_TIMEOUT" bin/ergo-self check ./std/... || return 1
   fi
   vline "the sealing check" bounded timeout "$VERIFY_TIMEOUT" go test -count=1 -short \
     -run "^$SEAL_RUN\$" ./internal/stage0/check

@@ -596,7 +596,7 @@ func fieldsOf(s mut store.Store, env types.Env, p syntax.Parsed, l dense.ID[synt
 			case syntax.Field as fd:
 				match dense.Unpack(fd.Type) {
 				case option.Some{Value: t}:
-					let ty = types.Resolve(s, env, t)
+					let ty = types.Resolve(s, types.WithOwnParams(env), t)
 					if fd.Dots >= 0 {
 						// An included record (..R): its fields, at this
 						// position, once the package's records are known

@@ -937,6 +937,12 @@ func external(m mut Machine, name string, args []V) V fails Defect {
 	if strings.HasPrefix(name, "ergo_mapped_") {
 		return try mappedExtern(m, name, args)
 	}
+	if strings.HasPrefix(name, "ergo_slots_") || strings.HasPrefix(name, "ergo_ui_") {
+		return try slotsExtern(m, name, args)
+	}
+	if strings.HasPrefix(name, "ergo_root_") {
+		return try rootExtern(m, name, args)
+	}
 	if strings.HasPrefix(name, "ergo_alarms_") || strings.HasPrefix(name, "ergo_testdir_") {
 		return try tokenExtern(m, name, args)
 	}

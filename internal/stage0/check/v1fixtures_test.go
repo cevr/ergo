@@ -19,7 +19,7 @@ import (
 // a registered code and a span: a non-empty byte range inside the source
 // that starts on the line and column it reports.
 func TestV1Fixtures(t *testing.T) {
-	files, _ := filepath.Glob(filepath.Join("testdata", "v1", "*.ergo"))
+	files, _ := filepath.Glob(filepath.Join("../../../conformance/check/accept/check", "v1", "*.ergo"))
 	if len(files) == 0 {
 		t.Fatal("no fixtures in testdata/v1")
 	}
@@ -66,7 +66,7 @@ func TestV1Fixtures(t *testing.T) {
 // copied from, which the repository cannot read: `sha256sum -c` run there
 // detects a rule that changed after its copy (E2 round 2 m1).
 func TestV1Manifest(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("testdata", "v1", "accept-rules.sha256"))
+	data, err := os.ReadFile(filepath.Join("../../../conformance/check/accept/check", "v1", "accept-rules.sha256"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestV1Manifest(t *testing.T) {
 		}
 		listed[name] = hash
 	}
-	files, _ := filepath.Glob(filepath.Join("testdata", "v1", "*.ergo"))
+	files, _ := filepath.Glob(filepath.Join("../../../conformance/check/accept/check", "v1", "*.ergo"))
 	for _, file := range files {
 		src, err := os.ReadFile(file)
 		if err != nil {

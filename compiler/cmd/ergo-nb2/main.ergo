@@ -24,15 +24,12 @@ import compiler/check/modcheck
 import compiler/cmd/ergo/stdroot
 import compiler/driver
 import compiler/nb2
-import compiler/nativert
 import compiler/nb2/backend
 import compiler/nb2/emit
-import compiler/nb2/fromcheck
 import compiler/nb2/laws
 import core
 import filepath
 import fs
-import fstest
 import hex
 import io
 import maps
@@ -607,7 +604,7 @@ func runTest(args []string, workDir string, home Home) int needs fs.Files | io.S
 		reported(c)
 		return 1
 	}
-	let run = backend.Backend.Test(testProgram(c, targets, workDir), c.Root, readExterns(c.StdDir), filter, NativeRunner) catch {
+	let run = backend.Backend.Test(testProgram(c, targets, workDir), c.Root, readExterns(c.StdDir), filter, laws.NativeRunner) catch {
 	case backend.Refused as r:
 		io.Stderr.Eprintln("ergo-nb2 test: " + r.Why)
 		return 1
@@ -630,67 +627,6 @@ func testProgram(c checked, targets []string, workDir string) load.Program needs
 		return c.Program
 	}
 	loaded.Program
-}
-
-// NativeRunner is the TestRunner ergo-nb2 binds: it judges a package's
-// top-level tests (laws.RunAsserts) and its top-level and member laws
-// (laws.RunLoadedInterp) on mir-interp, with a scratch in-memory folder
-// as each test's ambient folder.
-type NativeRunner {} implements backend.TestRunner
-
-// Judge is every test, then every law, of root in prog.
-func Judge(n NativeRunner, prog load.Program, root string, externs string) []backend.TestCase fails backend.Refused {
-	let rows = if externs != "" {
-		fromcheck.Rows(externs) catch {
-		case fromcheck.Refused as r:
-			return backend.Refused{"native.externs: " + r.Why}
-		}
-	} else {
-		[]nativert.Row{}
-	}
-	let loaded = laws.Loaded{Program: prog, Targets: []string{root}, Rows: rows, StdDir: ""}
-	let opts = laws.Options{..laws.DefaultOptions(""), RunNative: false}
-	let scratch = fstest.NewMemory()
-	let asserts = with context { fs.Files: scratch, fs.Writes: scratch } {
-		laws.RunAsserts(loaded, opts)
-	}
-	let mut out = []backend.TestCase{}
-	for r in asserts.Results {
-		let outcome = match r.Status {
-		case laws.AssertPass:
-			backend.CasePass{""}
-		case laws.AssertFail:
-			backend.CaseFail{Why: r.Msg, At: ""}
-		case laws.AssertRefused:
-			backend.CaseRefused{r.Msg}
-		case laws.AssertDisagree:
-			backend.CaseDisagree{r.Msg}
-		}
-		out = out.Append(backend.TestCase{Name: r.Name, Label: r.Name, Outcome: outcome})
-	}
-	for r in laws.RunLoadedInterp(loaded, opts).Results {
-		out = out.Append(backend.TestCase{Name: r.Name, Label: r.Label, Outcome: lawOutcome(r)})
-	}
-	out
-}
-
-// lawOutcome is a law's interp verdict as the report prints it: the cases
-// a held law ran, or the smallest input a refuted one fails at.
-func lawOutcome(r laws.LawResult) backend.CaseOutcome {
-	if r.InterpStatus == laws.VHolds {
-		if !r.Exhaustive {
-			return backend.CasePass{"\(r.CasesRun) cases"}
-		}
-		return backend.CasePass{if r.CasesRun == 1 { "proved: 1 case" } else { "proved: all \(r.CasesRun) cases" }}
-	}
-	if r.InterpStatus == laws.VRefused {
-		return backend.CaseRefused{r.InterpWhy}
-	}
-	if strings.HasPrefix(r.InterpWhy, "ssa ") {
-		return backend.CaseDisagree{r.InterpWhy}
-	}
-	let why = if r.InterpWhy == "interp returned false" { "the law is false" } else { r.InterpWhy }
-	backend.CaseFail{Why: why, At: r.Input}
 }
 
 func runSelf(args []string, workDir string, home Home) int needs fs.Files | io.Stdout | io.Stderr | modcheck.Expander {

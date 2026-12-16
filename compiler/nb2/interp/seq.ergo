@@ -593,7 +593,7 @@ func dropCell(h mut rcHeap, id int, ctx string) {
 				dropVal(h, c.valTy, e.v, ctx)
 			}
 		}
-	} else if c.kind == rcKindClosure || c.kind == rcKindIface || c.kind == rcKindSet || c.kind == rcKindTask {
+	} else if c.kind == rcKindClosure || c.kind == rcKindIface || c.kind == rcKindSet || c.kind == rcKindTask || c.kind == rcKindSlots {
 		for i, e in c.elems {
 			dropVal(h, c.capTys[i], e, ctx)
 		}
@@ -678,7 +678,7 @@ func shareCell(h mut rcHeap, id int, ctx string) {
 				shareVal(h, c.valTy, e.v, ctx)
 			}
 		}
-	} else if c.kind == rcKindClosure || c.kind == rcKindIface || c.kind == rcKindSet || c.kind == rcKindTask {
+	} else if c.kind == rcKindClosure || c.kind == rcKindIface || c.kind == rcKindSet || c.kind == rcKindTask || c.kind == rcKindSlots {
 		for i, e in c.elems {
 			shareVal(h, c.capTys[i], e, ctx)
 		}
@@ -1281,6 +1281,12 @@ func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) r
 	}
 	if strings.HasPrefix(name, "ergo_mapped_") {
 		return try mappedExternRC(h, name, args)
+	}
+	if strings.HasPrefix(name, "ergo_slots_") || strings.HasPrefix(name, "ergo_ui_") {
+		return try slotsExternRC(h, name, args)
+	}
+	if strings.HasPrefix(name, "ergo_root_") {
+		return try rootExternRC(h, name, args)
 	}
 	if strings.HasPrefix(name, "ergo_alarms_") || strings.HasPrefix(name, "ergo_testdir_") {
 		return try tokenExternRC(h, name, args)
@@ -3126,18 +3132,18 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, 
 
 // hostArgsTextRC encodes the arguments of host operation name in counted rv form.
 func hostArgsTextRC(h mut rcHeap, name string, args []rv) string {
-	match name {
-	case "ergo_fs_read_file" | "ergo_fs_read_dir" | "ergo_io_eprint" | "ergo_os_has_env" | "ergo_os_getenv":
-		hostArgsFromStrings([]string{strOfRC(h, args[0], "ext:"+name)})
-	case "ergo_rand_bytes":
-		hostArgsFromStrings([]string{"\(args[0].n)"})
-	case "ergo_exec_run":
-		hostArgsFromStrings([]string{strOfRC(h, args[0], "ext:"+name)})
-	case "ergo_exec_run_in":
-		hostArgsFromStrings([]string{strOfRC(h, args[0], "ext:"+name), strOfRC(h, args[1], "ext:"+name)})
-	case _:
-		""
+	let shape = hostArgShape(name)
+	let mut xs = []string{}
+	for i in 0..shape.Len() {
+		if shape[i] == byte('n') {
+			xs = xs.Append("\(args[i].n)")
+		} else if shape[i] == byte('r') {
+			xs = xs.Append(rootKeyRC(h, args[i]))
+		} else {
+			xs = xs.Append(strOfRC(h, args[i], "ext:"+name))
+		}
 	}
+	hostArgsFromStrings(xs)
 }
 
 // hostTakeRC replays and verifies the next tape entry of h.tape for (name, args).

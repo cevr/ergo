@@ -73,6 +73,9 @@ func cutProgram(seed uint64) (src string, names, shapes []string) {
 	var fns, main strings.Builder
 	fns.WriteString("extern go cap func room[T](xs []T) int\nextern go copy func copyInto[T](dst *[]T, src []T) int\n\n")
 	fns.WriteString("type Box { V int, S []int }\n\n")
+	fns.WriteString("func spareInts(n int) []int {\n\tlet mut ys = MakeSlice[int](2*n + 1)\n\tfor _ in 0..n + 1 {\n\t\tys = ys.Append(0)\n\t}\n\tys\n}\n\n")
+	fns.WriteString("func spareBoxes(n int) []Box {\n\tlet mut ys = MakeSlice[Box](2*n + 1)\n\tfor _ in 0..n + 1 {\n\t\tys = ys.Append(Box{V: 0, S: []int{}})\n\t}\n\tys\n}\n\n")
+	fns.WriteString("func fillInts(m int) []int {\n\tlet mut ys = MakeSlice[int](m)\n\tfor _ in 0..m {\n\t\tys = ys.Append(0)\n\t}\n\tys\n}\n\n")
 	fns.WriteString("func dig(xs []int) int {\n\tlet mut s = 0\n\tfor i in 0..len(xs) {\n\t\ts = s + (i + 1) * xs[i]\n\t}\n\ts\n}\n\n")
 	fns.WriteString("func digB(bs []Box) int {\n\tlet mut s = 0\n\tfor i in 0..len(bs) {\n\t\ts = s + (i + 1) * (bs[i].V + dig(bs[i].S))\n\t}\n\ts\n}\n\n")
 	shapes = append([]string(nil), cutShapes...)
@@ -84,13 +87,13 @@ func cutProgram(seed uint64) (src string, names, shapes []string) {
 		n := 3 + r.IntN(4) // 3 pushes from empty reach the room branch under the rule
 		switch shape {
 		case "own":
-			fmt.Fprintf(&fns, "func %s(xs []int, x int) []int {\n\tlet n = len(xs)\n\tif n < room(xs) {\n\t\tlet mut ys = xs[0:n + 1]\n\t\tys[n] = x\n\t\tys\n\t} else {\n\t\tlet mut ys = MakeSlice[int](2 * n + 1)[0:n + 1]\n\t\tlet _ = copyInto(&ys, xs)\n\t\tys[n] = x\n\t\tys\n\t}\n}\n\n", name)
+			fmt.Fprintf(&fns, "func %s(xs []int, x int) []int {\n\tlet n = len(xs)\n\tif n < room(xs) {\n\t\tlet mut ys = xs[0:n]\n\t\tys = ys.Append(x)\n\t\tys\n\t} else {\n\t\tlet mut ys = spareInts(n)[0:n + 1]\n\t\tlet _ = copyInto(&ys, xs)\n\t\tys[n] = x\n\t\tys\n\t}\n}\n\n", name)
 			fmt.Fprintf(&main, "\tlet mut src%d = []int{%d, %d}\n\tsrc%d = src%d.Append(%d)\n\tlet keep%d = src%d\n", k, a, b, k, k, c, k, k)
 			fmt.Fprintf(&main, "\tlet mut r%d = %s(src%d, %d)\n\tr%d[0] = r%d[0] + 1000\n\tlet r%db = %s(keep%d, %d)\n", k, name, k, c+1, k, k, k, name, k, c+2)
 			fmt.Fprintf(&main, "\tlet mut acc%d = []int{}\n\tfor i in 0..%d {\n\t\tacc%d = %s(acc%d, i + %d)\n\t}\n", k, n, k, name, k, a)
 			fmt.Fprintf(&main, "\tConsole.Println(\"%s own \\(len(r%d)) \\(dig(r%d)) \\(dig(r%db)) \\(dig(src%d)) \\(dig(keep%d)) \\(dig(acc%d))\")\n", name, k, k, k, k, k, k)
 		case "ownbox":
-			fmt.Fprintf(&fns, "func %s(xs []Box, x Box) []Box {\n\tlet n = len(xs)\n\tif n < room(xs) {\n\t\tlet mut ys = xs[0:n + 1]\n\t\tys[n] = x\n\t\tys\n\t} else {\n\t\tlet mut ys = MakeSlice[Box](2 * n + 1)[0:n + 1]\n\t\tlet _ = copyInto(&ys, xs)\n\t\tys[n] = x\n\t\tys\n\t}\n}\n\n", name)
+			fmt.Fprintf(&fns, "func %s(xs []Box, x Box) []Box {\n\tlet n = len(xs)\n\tif n < room(xs) {\n\t\tlet mut ys = xs[0:n]\n\t\tys = ys.Append(x)\n\t\tys\n\t} else {\n\t\tlet mut ys = spareBoxes(n)[0:n + 1]\n\t\tlet _ = copyInto(&ys, xs)\n\t\tys[n] = x\n\t\tys\n\t}\n}\n\n", name)
 			fmt.Fprintf(&main, "\tlet mut src%d = []Box{Box{V: %d, S: []int{%d}}}\n\tsrc%d = src%d.Append(Box{V: %d, S: []int{%d, %d}})\n", k, a, b, k, k, b, c, a)
 			fmt.Fprintf(&main, "\tlet mut r%d = %s(src%d, Box{V: %d, S: []int{}})\n\tr%d[0].S[0] = r%d[0].S[0] + 1000\n\tr%d[0].V = 7\n", k, name, k, c, k, k, k)
 			fmt.Fprintf(&main, "\tlet mut acc%d = []Box{}\n\tfor i in 0..%d {\n\t\tacc%d = %s(acc%d, Box{V: i, S: []int{i}})\n\t}\n\tif len(acc%d) > 0 {\n\t\tacc%d[0].S[0] = 99\n\t}\n", k, n, k, name, k, k, k)
@@ -102,7 +105,7 @@ func cutProgram(seed uint64) (src string, names, shapes []string) {
 			fmt.Fprintf(&fns, "func %s(xs []int, k int) int {\n\tlet mut ys = xs[0:k]\n\tys[0] = ys[0] + 100\n\tdig(ys) + xs[0]\n}\n\n", name)
 			fmt.Fprintf(&main, "\tlet src%d = []int{%d, %d, %d}\n\tConsole.Println(\"%s ownlive \\(%s(src%d, 2)) \\(dig(src%d))\")\n", k, a, b, c, name, name, k, k)
 		case "fresh":
-			fmt.Fprintf(&fns, "func %s(m int, x int) []int {\n\tlet mut ys = MakeSlice[int](m)[0:m - 1]\n\tys[0] = x\n\tys\n}\n\n", name)
+			fmt.Fprintf(&fns, "func %s(m int, x int) []int {\n\tlet mut ys = fillInts(m)[0:m - 1]\n\tys[0] = x\n\tys\n}\n\n", name)
 			fmt.Fprintf(&main, "\tlet mut r%d = %s(%d, %d)\n\tr%d[1] = %d\n\tConsole.Println(\"%s fresh \\(len(r%d)) \\(dig(r%d)) \\(dig(%s(%d, %d)))\")\n", k, name, n+1, a, k, b, name, k, k, name, n+1, c)
 		case "root":
 			fmt.Fprintf(&fns, "func %s(x int) []int {\n\tlet mut a = []int{%d, %d, %d}\n\ta[2] = x\n\tlet mut b = a[0:2]\n\tb[0] = b[0] + x\n\tb\n}\n\n", name, a, b, c)
