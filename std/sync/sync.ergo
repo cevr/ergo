@@ -5,6 +5,9 @@
 // changes the others make, and two tasks may change it at once. The Go
 // bodies are runtime/v1's NewRef, RefModify and the methods of its Ref.
 
+import queue
+import scope
+import strings
 import task
 
 // Ref is one value of T that tasks share. Each operation is atomic: no
@@ -58,6 +61,60 @@ law UpdateComposes(a int) {
 	r.Update(func(v int) int { v + 1 })
 	r.Update(func(v int) int { v * 3 })
 	r.Get() == (a+1)*3
+}
+
+// DefectInMaskNeverCutsCleanupAndUnlocksRef: a defect inside a Ref's
+// Update (a masked region holding the Ref's lock) ends its task with the
+// task's outer exit action run once, and leaves the Ref unlocked and
+// poisoned: a later Get in another task does not wait for good, and ends
+// that task with the poison defect. A stop that reaches a task while its
+// Update waits, masked, does not cut the Update: the Ref holds the whole
+// new value and is not poisoned. The native mutant it is written for is
+// nativert-ref-update-defect-leaves-lock-held (design FIBER-DEFECT 1.d.2).
+law DefectInMaskNeverCutsCleanupAndUnlocksRef(initVal int, delta int) {
+	let cleaned = queue.New[int](2)
+	let ref = NewRef[int](initVal)
+	let t = task.Go() {
+		scope.OnExit() {
+			cleaned.Push(1) catch {
+			case queue.Closed:
+			}
+		}
+		ref.Update(func(v int) int {
+			let xs = []int{v}
+			xs[v-initVal+8]
+		})
+		0
+	}
+	let first = match task.ExitOf(t) {
+	case task.Defected as x:
+		strings.Contains(x.Reason, "index out of range") && cleaned.Len() == 1
+	case _:
+		false
+	}
+	let reader = task.Go() { ref.Get() }
+	let poisoned = match task.ExitOf(reader) {
+	case task.Defected as x:
+		strings.Contains(x.Reason, "sync.Ref is poisoned")
+	case _:
+		false
+	}
+	let whole = NewRef[int](initVal)
+	let entered = NewLatch()
+	let release = NewLatch()
+	let u = task.Go() {
+		whole.Update(func(v int) int {
+			entered.Open()
+			release.Await()
+			v + delta
+		})
+		0
+	}
+	entered.Await()
+	let opener = task.Go() { release.Open() }
+	u.Stop()
+	opener.Wait()
+	first && poisoned && whole.Get() == initVal+delta
 }
 
 // ModifyReturnsAndStores: Modify returns the first element of its
