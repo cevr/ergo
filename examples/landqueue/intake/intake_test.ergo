@@ -97,7 +97,7 @@ func classOf(o Outcome) string {
 test IntakeHoldsOracleRowLossAndEmptyDiff {
 	with onHub {
 		let ids = strings.Fields(try setup(hubScript()))
-		let c = Config{Repo: "r", Remote: "", Main: "main", Floor: "", OracleBase: "main", Trial: "t", Hold: []string{"held"}, BaselineReds: []string{}, CheckTrial: false}
+		let c = Config{Repo: "r", Remote: "", Main: "main", Floor: "", OracleBase: "main", Trial: "t", Hold: []string{"held"}, BaselineReds: []string{}, Derived: []string{}, Commands: []string{}, CheckTrial: false}
 		let heads = []Head{
 			Head{Branch: "lost", Commit: ids[0], Paths: []string{}},
 			Head{Branch: "gone", Commit: ids[1], Paths: []string{}},
@@ -151,7 +151,7 @@ func rebuildScript() string {
 test TrialRebuildDropsHeldAndItsDescendants {
 	with onHub {
 		let ids = strings.Fields(try setup(rebuildScript()))
-		let c = Config{Repo: "r", Remote: "", Main: "main", Floor: "", OracleBase: "main", Trial: "lanes/t1", Hold: []string{}, BaselineReds: []string{}, CheckTrial: false}
+		let c = Config{Repo: "r", Remote: "", Main: "main", Floor: "", OracleBase: "main", Trial: "lanes/t1", Hold: []string{}, BaselineReds: []string{}, Derived: []string{}, Commands: []string{}, CheckTrial: false}
 		let heads = []Head{
 			Head{Branch: "a", Commit: ids[1], Paths: []string{}},
 			Head{Branch: "b", Commit: ids[2], Paths: []string{}},

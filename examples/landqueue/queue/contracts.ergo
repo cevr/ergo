@@ -1,4 +1,39 @@
 import option
+import strings
+
+// MatchesDerived is whether path matches one of globs: a sh case pattern
+// where '*' is any run of bytes (across folders), '?' one byte, any other
+// byte itself.
+func MatchesDerived(globs []string, path string) bool {
+	for g in globs {
+		if derivedGlobMatches(g, path) {
+			return true
+		}
+	}
+	false
+}
+
+func derivedGlobMatches(p string, s string) bool {
+	if p == "" {
+		return s == ""
+	}
+	let c = strings.Slice(p, 0, 1)
+	let rest = strings.Slice(p, 1, p.Len())
+	if c == "*" {
+		let mut i = 0
+		for i <= s.Len() {
+			if derivedGlobMatches(rest, strings.Slice(s, i, s.Len())) {
+				return true
+			}
+			i = i + 1
+		}
+		return false
+	}
+	if s == "" {
+		return false
+	}
+	(c == "?" || c == strings.Slice(s, 0, 1)) && derivedGlobMatches(rest, strings.Slice(s, 1, s.Len()))
+}
 
 // LockToken is a held lock, given back to Release.
 type LockToken { Key string, Holder string }
@@ -64,8 +99,12 @@ type Git {
 	// MergeHead merges commit into the workspace with work merge-file's drivers.
 	MergeHead(lane string, commit string) string fails GitFailed | DirtyWorkspace | WrongBase,
 	// MergeCandidate stages the merge of commit and the workspace's HEAD as
-	// the candidate commit without moving HEAD, and is its hash.
-	MergeCandidate(lane string, commit string) string fails GitFailed | DirtyWorkspace | WrongBase,
+	// the candidate commit without moving HEAD, and is its hash. Between
+	// the merge and its commit it runs commands to rewrite the files matching
+	// derived paths (sh case patterns), stages their output, and refuses
+	// GitFailed naming every tracked file left unstaged; a conflict in a path
+	// outside derived is refused and aborted as before.
+	MergeCandidate(lane string, commit string, derived []string, commands []string) string fails GitFailed | DirtyWorkspace | WrongBase,
 	// DropCandidate discards a staged candidate, leaving the workspace
 	// clean at its HEAD.
 	DropCandidate(lane string) fails GitFailed,
@@ -90,7 +129,7 @@ type Git {
 		case GitFailed:
 			return true
 		}
-		let c = MergeCandidate(lane, commit) catch {
+		let c = MergeCandidate(lane, commit, []string{}, []string{}) catch {
 		case GitFailed | DirtyWorkspace | WrongBase:
 			return true
 		}
@@ -113,7 +152,7 @@ type Git {
 		case GitFailed:
 			return true
 		}
-		let c = MergeCandidate(lane, commit) catch {
+		let c = MergeCandidate(lane, commit, []string{}, []string{}) catch {
 		case GitFailed | DirtyWorkspace | WrongBase:
 			return true
 		}
@@ -140,7 +179,7 @@ type Git {
 		case GitFailed:
 			return true
 		}
-		let c = MergeCandidate(lane, commit) catch {
+		let c = MergeCandidate(lane, commit, []string{}, []string{}) catch {
 		case GitFailed | DirtyWorkspace | WrongBase:
 			return true
 		}
