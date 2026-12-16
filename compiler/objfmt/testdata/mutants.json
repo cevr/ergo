@@ -1195,6 +1195,16 @@
       "to": "",
       "rule": "DecodeMachO64 accepts ARM64_RELOC_TLVP_LOAD_PAGEOFF12 relocations on arm64 objects, as Apple clang emits for thread-local accesses.",
       "killers": ["compiler/objfmt:PrebuiltDarwinArm64ObjectsDecodeAsMachO64"]
+    },
+    {
+      "name": "objfmt-macho-runtime-link-skips-reach-gc",
+      "origin": "wf10 OBJFMT-MACHO-LINKS-NATIVERT-LIBSYSTEM-AND-TLV-IMPORTS r1",
+      "file": "compiler/objfmt/machoexec.ergo",
+      "decl": "linkMachOExecutable",
+      "from": "\tlet kept = machoExecReached(ins, entry)\n",
+      "to": "\tlet kept = ins\n",
+      "rule": "The Mach-O linker keeps only the archive inputs reachable from the entry, so unreached darwin runtime units (whose duplicate _ergo_host_* definitions would be refused) add no byte to the image and cannot fail the link.",
+      "killers": ["compiler/objfmt:law:MachOPrebuiltRuntimeLinksWellFormedImage"]
     }
   ]
 }
