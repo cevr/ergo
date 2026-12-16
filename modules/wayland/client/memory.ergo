@@ -39,10 +39,24 @@ let shmByFd = sync.NewRef(Map[int, shmParts]{})
 // shmSeq counts buffers made, naming each one's pipe address.
 let shmSeq = sync.NewRef(0)
 
-// shmNet is the in-memory network that mints a real net.FD per buffer: a
-// duplicated pipe connection, whose number names the buffer, exactly as a
-// memfd's number names shared memory on a live display.
-let shmNet = nettest.NewPipe()
+// shmNetRef holds the in-memory network that mints a real net.FD per
+// buffer, made at the first buffer: check-time evaluation of the package's
+// laws does not run the network's Go provider.
+let shmNetRef = sync.NewRef[option.Option[nettest.Pipe]](option.None)
+
+// shmNet is the in-memory network, made once on first use: a duplicated
+// pipe connection, whose number names the buffer, exactly as a memfd's
+// number names shared memory on a live display.
+func shmNet() nettest.Pipe {
+	match shmNetRef.Get() {
+	case option.Some[nettest.Pipe]{Value: p}:
+		return p
+	case option.None:
+	}
+	let p = nettest.NewPipe()
+	shmNetRef.Set(option.Some[nettest.Pipe]{Value: p})
+	p
+}
 
 // regShm records a buffer's parts under its descriptor number.
 func regShm(fd int, mem sync.Ref[[]byte], closed sync.Ref[bool]) {
@@ -110,11 +124,12 @@ func NewMemoryShmBuffer(size int) MemoryShmBuffer fails ShmFailed {
 	}
 	let n = sync.Modify(shmSeq, func(v int) (int, int) { (v + 1, v + 1) })
 	let addr = "wayland-memshm-" + strconv.Itoa(n)
-	let ln = shmNet.ListenUnix(addr) catch {
+	let network = shmNet()
+	let ln = network.ListenUnix(addr) catch {
 	case net.ListenFailed:
 		return ShmFailed{Reason: "listen failed"}
 	}
-	let conn = shmNet.DialUnix(addr) catch {
+	let conn = network.DialUnix(addr) catch {
 	case net.DialFailed:
 		ln.Close()
 		return ShmFailed{Reason: "dial failed"}
