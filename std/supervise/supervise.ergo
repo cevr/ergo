@@ -941,9 +941,14 @@ law SetRestartUsesDecide(k int) {
 	}
 }
 
-test SetSupervisedFollowsDecide {
+// SetSupervisedFollowsDecide: a Set made by NewSupervisedSet restarts a
+// member's body after each defect for which the policy's Decide gives a
+// RestartAfter verdict, sleeping the decided wait on the Scheduler before
+// the next run, and ends as FailFast when Decide gives GiveUp; the member's
+// runs happen at the times the verdicts give.
+law SetSupervisedFollowsDecide(k int) {
 	let policy = Supervision{Strategy: OneForOne, Intensity: Intensity{Max: 2, Period: 10s}, Backoff: schedule.Exponential(1s, 2.0, 10s)}
-	let c1 = testing.NewVirtualClock(0)
+	let c1 = testing.NewVirtualClock(int64(k))
 	let times = sync.NewRef[[]duration]([]duration{})
 	let runs = sync.NewRef[int](0)
 	let slid = with context { time.Scheduler: c1, time.Clock: c1 } {
@@ -966,7 +971,7 @@ test SetSupervisedFollowsDecide {
 		set.Wait()
 		times.Get() == []duration{0s, 1s, 3s, 14s} && time.Clock.Now().Sub(start) == 14s
 	}
-	let c2 = testing.NewVirtualClock(0)
+	let c2 = testing.NewVirtualClock(int64(k))
 	let burstRuns = sync.NewRef[int](0)
 	let siblingCleaned = sync.NewRef[int](0)
 	let gaveUp = with context { time.Scheduler: c2, time.Clock: c2 } {
@@ -995,7 +1000,7 @@ test SetSupervisedFollowsDecide {
 			false
 		}
 	}
-	assert slid && gaveUp
+	slid && gaveUp
 }
 
 // NewSupervisedSet is an empty Set whose members restart after a defect
@@ -1013,3 +1018,23 @@ func NewSupervisedSet[E](s Supervision) tasks.Set[E] needs time.Scheduler | time
 }
 
 extern go github.com/cevr/ergo/runtime/v1.TasksNewSupervisedSet func newSupervisedSet[E, R](decide own func(id int) duration needs R) tasks.Set[E] needs R | time.Scheduler
+
+// supervisedSetPolicy is tasks.NewSet's policy constructor here for the
+// supervised body: the native row below names the restart policy kind with
+// the decide function, and the Go binding is runtime/v1.TasksNewSetPolicy
+// with the same parameters.
+extern go github.com/cevr/ergo/runtime/v1.TasksNewSetPolicy func supervisedSetPolicy[E, R](kind int, limit int, decide own func(id int) duration needs R) tasks.Set[E] needs R
+
+// supervisedBody is the native body of newSupervisedSet: a restart Set whose
+// decide is called on each defect, sleeping its positive wait on the
+// Scheduler before the member runs again and giving up on a negative one.
+func supervisedBody[E, R](decide own func(id int) duration needs R) tasks.Set[E] needs R | time.Scheduler {
+	supervisedSetPolicy(2, 1, func(id int) duration needs R | time.Scheduler {
+		let wait = decide(id)
+		if wait > 0ns {
+			time.Scheduler.Sleep(wait)
+			return 0ns
+		}
+		wait
+	})
+}
