@@ -128,6 +128,22 @@
       "killers": [
         "modules/wayland/fake:ToplevelLimitsKept"
       ]
+    },
+    {
+      "name": "wayland-xdg-set-fullscreen-unhandled",
+      "origin": "WAYLAND-FAKE-COMPOSITOR-AND-MEMORY-TRANSPORT",
+      "file": "modules/wayland/fake/compositor.ergo",
+      "from": "\tif m.Opcode == opToplevelSetFullscreen {",
+      "to": "\tif m.Opcode == uint16(99) {",
+      "rule": "set_fullscreen (11) is a declared xdg_toplevel request with one nullable output object; a fake that drops its branch answers a correct client with the unknown-request violation.",
+      "anchor": {
+        "tests": [
+          "modules/wayland/fake:AllDeclaredRequestsAccepted"
+        ]
+      },
+      "killers": [
+        "modules/wayland/fake:AllDeclaredRequestsAccepted"
+      ]
     }
   ]
 }
