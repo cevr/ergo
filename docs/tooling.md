@@ -98,24 +98,24 @@ A module's `ergo.mod` may hold one line `ergo VERSION` ([grammar](spec/grammar.m
 
 Ergo builds pinned commits of the repositories it must not break, as Rust's `cargotest` builds pinned crates in rustc's CI. `downstream/pins` holds one line per repository, `NAME URL COMMIT`. COMMIT is a full commit hash, never a branch or a tag (`models/downstream`, `FloatingPin.NeverArrives`: with a floating pin no breaking change can land safely).
 
-- `go run ./scripts/downstream fetch [NAME...]` is the only command that reads the network.
+- `bin/ergo run ./compiler/cmd/downstream fetch [NAME...]` is the only command that reads the network.
   - It brings each pinned commit into the cache, `downstream/NAME@COMMIT` under the user's ergo cache (`$XDG_CACHE_HOME/ergo`, else the user's cache directory; `ERGO_DOWNSTREAM_CACHE` moves it, `-cache DIR` too).
   - Each entry is a clone with no blobs until checkout (`--filter=blob:none`), checked out detached at the commit, with its `.git` removed. It is renamed into place, so an entry is whole or absent.
   - A pin already in the cache costs no Git work.
   - The integrator runs it before a batch gate.
-- `go run ./scripts/downstream [NAME...]` reads no network. For each pin it copies the cached tree to scratch and runs these legs with the checkout's `bin/ergo` (`-ergo`), never an ergo found on `PATH`:
+- `bin/ergo run ./compiler/cmd/downstream [NAME...]` reads no network. For each pin it copies the cached tree to scratch and runs these legs with the checkout's `bin/ergo` (`-ergo`), never an ergo found on `PATH`:
   - `ergo check ./...`;
   - `ergo test ./...`, whose `skip ` lines must equal the tree's `expected-skips`;
   - `ergo build` of each `cmd/NAME`;
   - `ergo test ./cmd/NAME --cases cmd/NAME/cases` ([recorded cases](#recorded-cases-ergo-test---cases)) where that folder exists.
 
-  It prints `ok NAME COMMIT` or one `FAIL NAME COMMIT: LEG: WHY` line per failed leg with the leg's output. A pin that is not in the cache fails with `run go run ./scripts/downstream fetch`; it is never skipped.
+  It prints `ok NAME COMMIT` or one `FAIL NAME COMMIT: LEG: WHY` line per failed leg with the leg's output. A pin that is not in the cache fails and names the fetch command; it is never skipped.
 - A pin's own `ergo` line is not enforced: the checkout's ergo is newer by design.
 - Exit codes: 0 when every pin passes, 1 when one fails, 2 for a usage error or a malformed pins file.
 - With no pin it prints `downstream: 0 pins` and passes, but only while `downstream/moved` holds no path. Once a path has moved, zero pins is red.
-- The gate's full tier runs it as the step `downstream`, after `build bin/ergo`. Its key holds `downstream/`, the runner's closure and `bin/ergo`'s bytes. The cache is not keyed: each entry is the pinned commit's tree.
+- The gate's full tier runs it as the step `downstream`, after `build bin/ergo`. Its key holds `downstream/`, the runner's Ergo packages (`compiler/cmd/downstream`, the entry, over `compiler/downstream`'s `Run`, whose law `DownstreamRunnerHoldsCacheAndLegsLaw` holds the rules above) and `bin/ergo`'s bytes. It runs no Go program. The cache is not keyed: each entry is the pinned commit's tree.
   - It does not run in the fast tier, which cannot promise the cache and stays offline.
-  - A lane that changes the language runs `go run ./scripts/downstream NAME` by name.
+  - A lane that changes the language runs `bin/ergo run ./compiler/cmd/downstream NAME` by name.
 - A breaking change follows the protocol `models/downstream/pins.ergo` checks:
   - The unit that breaks a downstream repository ports it on that repository's `ergo-next` branch, and moves its pin to that commit in the same ergo commit.
   - Once ergo's main is pushed, the downstream's main takes `ergo-next` and raises its `ergo` line.
