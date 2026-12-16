@@ -2083,6 +2083,36 @@ func main() {
 }
 `,
 	// std sql: a database's provider is a module's (sqltest.Script is std's, for tests).
+	"sql.Engine": `import sql
+
+type Mine {} implements sql.Engine
+
+func Connect(_ Mine, dsn string) sql.Session fails sql.Fault { return sql.Fault{Error: sql.HostError{Code: "x", Constraint: "", Message: "x"}, Closed: true, Broken: true} }
+
+func use(_ sql.Engine) {}
+
+func main() {
+	use(Mine)
+}
+`,
+	"sql.Session": `import sql
+
+type Mine {} implements sql.Session
+
+func Exec(_ Mine, stmt string, args []sql.Value) sql.Result fails sql.Fault { sql.Result{Affected: 0} }
+func Query(_ Mine, stmt string, args []sql.Value) []sql.Row fails sql.Fault { []sql.Row{} }
+func Begin(_ Mine) fails sql.Fault {}
+func Commit(_ Mine) fails sql.Fault {}
+func Rollback(_ Mine) {}
+func Alive(_ Mine) bool { true }
+func Close(_ Mine) {}
+
+func use(_ sql.Session) {}
+
+func main() {
+	use(Mine)
+}
+`,
 	"sql.DB": `import sql
 
 type Mine {} implements sql.DB
@@ -2613,6 +2643,8 @@ var openStd = map[string]bool{
 	"testing/allocs.Allocs": true,
 	"llm.Model":             true,
 	"mcp.Transport":         true, // open: std's own providers are other packages (mcp/memory, mcp/stdio), and a socket's is a module's
+	"sql.Engine":            true, // open: an engine is a database a module or a test provides; Pooled takes it as a value
+	"sql.Session":           true, // open: as sql.Engine's
 	"sql.DB":                true, // open: a database's provider is a module's; std has sqltest.Script for tests
 	"sql.Conn":              true, // open: as sql.DB's
 	"sql.Dialect":           true, // open: a database's failure codes are its module's (std has sql.Standard)
