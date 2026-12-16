@@ -274,7 +274,7 @@ func ptyBodyGoReason(reason string) string {
 }
 
 func ptyBodySizeCode(p ptyBody) string {
-	let ws = Size(p) catch {
+	let ws = p.Size() catch {
 	case Failed as f:
 		return "fail|" + f.Name + "|" + f.Reason
 	case Unsupported:
@@ -294,7 +294,7 @@ func ptyBodyGoSizeCode(p PTY) string {
 }
 
 func ptyBodyResizeCode(p ptyBody, ws Winsize) string {
-	Resize(p, ws) catch {
+	p.Resize(ws) catch {
 	case Failed as f:
 		return "fail|" + f.Name + "|" + f.Reason
 	case Unsupported:
@@ -380,7 +380,7 @@ func ptyBodyReattachCode(ops ptyOps, fd int) string {
 	case Unsupported:
 		return "unsupported"
 	}
-	let code = "ok|\(p.Fd())|\(SlavePath(p))"
+	let code = "ok|\(p.Fd())|\(p.SlavePath())"
 	p.Close()
 	code
 }
@@ -425,7 +425,7 @@ law PTYViaAgreesWithGo(rows uint8, cols uint8, ops []uint8) {
 	}
 	let pfd = p.Fd()
 	let gfd = g.Fd()
-	if pfd != gfd || SlavePath(p) != g.SlavePath() {
+	if pfd != gfd || p.SlavePath() != g.SlavePath() {
 		return false
 	}
 	if ptyBodySizeCode(p) != ptyBodyGoSizeCode(g) {
@@ -458,11 +458,11 @@ law PTYViaAgreesWithGo(rows uint8, cols uint8, ops []uint8) {
 		return false
 	}
 	// CloseSlave is idempotent and leaves the master open.
-	CloseSlave(p)
+	p.CloseSlave()
 	g.CloseSlave()
-	CloseSlave(p)
+	p.CloseSlave()
 	g.CloseSlave()
-	if p.Fd() != g.Fd() || SlavePath(p) != g.SlavePath() {
+	if p.Fd() != g.Fd() || p.SlavePath() != g.SlavePath() {
 		return false
 	}
 	if ptyBodySizeCode(p) != ptyBodyGoSizeCode(g) {
@@ -487,7 +487,7 @@ law PTYViaAgreesWithGo(rows uint8, cols uint8, ops []uint8) {
 	if p.Fd() != -1 {
 		return false
 	}
-	if SlavePath(p) != "" {
+	if p.SlavePath() != "" {
 		return false
 	}
 	p.Close()
@@ -523,7 +523,7 @@ law PTYViaAgreesWithGo(rows uint8, cols uint8, ops []uint8) {
 	case Failed, Denied, Unsupported:
 		return false
 	}
-	if pr.Fd() != gr.Fd() || SlavePath(pr) != gr.SlavePath() {
+	if pr.Fd() != gr.Fd() || pr.SlavePath() != gr.SlavePath() {
 		pr.Close()
 		gr.Close()
 		return false
@@ -575,7 +575,7 @@ law PTYViaAgreesWithGo(rows uint8, cols uint8, ops []uint8) {
 		case Failed, Denied, Unsupported:
 			return false
 		}
-		if pb.Fd() != gb.Fd() || SlavePath(pb) != gb.SlavePath() {
+		if pb.Fd() != gb.Fd() || pb.SlavePath() != gb.SlavePath() {
 			pb.Close()
 			gb.Close()
 			return false
@@ -584,7 +584,7 @@ law PTYViaAgreesWithGo(rows uint8, cols uint8, ops []uint8) {
 			pb.Close()
 			gb.Close()
 			let w = Winsize{Rows: r, Cols: c, XPixels: 0, YPixels: 0}
-			if pb.Fd() != -1 || SlavePath(pb) != "" ||
+			if pb.Fd() != -1 || pb.SlavePath() != "" ||
 				ptyBodySizeCode(pb) != "fail|pty|pty is closed" ||
 				ptyBodyResizeCode(pb, w) != "fail|pty|pty is closed" ||
 				ptyBodyDupCode(pb) != "fail|pty|pty is closed" ||
@@ -625,9 +625,9 @@ law PTYViaAgreesWithGo(rows uint8, cols uint8, ops []uint8) {
 				}
 			}
 			if kind == 2 {
-				CloseSlave(pb)
+				pb.CloseSlave()
 				gb.CloseSlave()
-				CloseSlave(pb)
+				pb.CloseSlave()
 				gb.CloseSlave()
 				if ptyBodySizeCode(pb) != ptyBodyGoSizeCode(gb) {
 					pb.Close()

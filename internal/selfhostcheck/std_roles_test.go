@@ -21,7 +21,7 @@ import (
 // stock text build, and native IR (ERGO_FALLBACK=off) with zero IR fallbacks.
 func TestStdRoles(t *testing.T) {
 	needsBuild(t)
-	dir := filepath.Join(repoRoot(), "internal", "selfhostcheck", "testdata", "agree", "std-roles")
+	dir := filepath.Join(repoRoot(), "conformance", "check", "agree", "std-roles")
 	ctx, cancel := testwait.Context(t, context.Background())
 	defer cancel()
 	a, err := stage0front.CheckDir(dir)
@@ -112,7 +112,7 @@ func TestStdRolesE(t *testing.T) {
 		{path: "collections", dir: filepath.Join(stdDir(), "collections")},
 		{path: "option", dir: filepath.Join(stdDir(), "option")},
 		{path: "core", dir: filepath.Join(stdDir(), "core")},
-		{path: "stdroles", dir: filepath.Join(repoRoot(), "internal", "selfhostcheck", "testdata", "agree", "std-roles")},
+		{path: "stdroles", dir: filepath.Join(repoRoot(), "conformance", "check", "agree", "std-roles")},
 	}
 	tmp := t.TempDir()
 	var manifest []string

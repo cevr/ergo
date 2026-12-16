@@ -1,4 +1,4 @@
-# scripts/opcount: `collectbench bench reslicegap N` is the reslice
+# ergo record of the native-route binary: `collectbench bench reslicegap N` is the reslice
 # workload with a statement between the empty let and the collect
 # (GP-RESLICE-EMPTY). The control copies the part into a slice made to
 # size, as reslice's does.

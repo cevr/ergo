@@ -1,4 +1,4 @@
-# scripts/opcount: `sessionbench bench verify N` checks N tokens against a
+# ergo record of the native-route binary: `sessionbench bench verify N` checks N tokens against a
 # std session/memory store of 1024 sessions, each one SHA-256 of the token
 # and one Verify (AU2); the cost of one check is the slope between the two
 # sizes. The control is hand Go with a map of digests under a mutex and

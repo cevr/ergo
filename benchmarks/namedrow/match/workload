@@ -1,4 +1,4 @@
-# scripts/opcount: NR1's receipt (NAMED-ROWS): `namedrowbench bench match N`
+# ergo record of the native-route binary: NR1's receipt (NAMED-ROWS): `namedrowbench bench match N`
 # catches each failure whole as the named row (case Lost as l) and matches
 # it in a function typed by the name, the form only a name allows; the
 # control is the hand Go type switch.

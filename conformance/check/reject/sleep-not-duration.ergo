@@ -1,9 +1,9 @@
-// want S108
+// The first-line marker moved to the diagnostic lines.
 
 // Scheduler.Sleep takes a duration (a literal such as 2s), not an integer.
 
 func wait() needs Scheduler {
-	Scheduler.Sleep(2)
+	Scheduler.Sleep(2) // want S108
 }
 
 func main() needs Console {

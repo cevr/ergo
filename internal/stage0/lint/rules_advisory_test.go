@@ -148,7 +148,7 @@ func TestNarrationCommentAgreesWithModel(t *testing.T) {
 // Mutant: lh1-narr-short-words (words of two letters count).
 func TestNarrationCommentOnReadCorpora(t *testing.T) {
 	for _, corpus := range []string{"suite", "holdout"} {
-		dir := filepath.Join("testdata", "narration", corpus)
+		dir := filepath.Join("../../../conformance/check/accept/lint/narration", corpus)
 		want := map[string]bool{}
 		for _, row := range readTSV(t, filepath.Join(dir, "expected.tsv")) {
 			want[row[0]+":"+row[1]] = true
@@ -180,7 +180,7 @@ func TestNarrationCommentOnReadCorpora(t *testing.T) {
 		}
 	}
 	root := filepath.Join("..", "..", "..")
-	for _, row := range readTSV(t, filepath.Join("testdata", "narration", "members.tsv")) {
+	for _, row := range readTSV(t, filepath.Join("../../../conformance/check/accept/lint/narration", "members.tsv")) {
 		file := row[0][:strings.LastIndexByte(row[0], ':')]
 		src, err := os.ReadFile(filepath.Join(root, file))
 		if err != nil {
@@ -194,7 +194,7 @@ func TestNarrationCommentOnReadCorpora(t *testing.T) {
 			}
 		}
 		if at == 0 {
-			t.Fatalf("%s no longer holds %q: update testdata/narration/members.tsv", file, row[1])
+			t.Fatalf("%s no longer holds %q: update conformance/check/accept/lint/narration/members.tsv", file, row[1])
 		}
 		if slices.Contains(linesOf(t, "narration-comment", syntaxInput(t, file, string(src))), at) {
 			t.Errorf("%s:%d: narration-comment fired on a member's doc comment %q", file, at, row[1])

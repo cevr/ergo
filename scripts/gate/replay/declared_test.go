@@ -15,9 +15,9 @@ var declared = map[string][]allowance{
 		{".", subtree, "reads every file"},
 	},
 	"internal/stage0/check": declare(
-		glob("internal/stage0/testdata/*/*.ergo", "the corpus" + " one level down"),
+		glob("conformance/check/accept/stage0/*/*.ergo", "the corpus" + " one level down"),
 		[]allowance{{"docs/spec/diagnostics.md", file, "the registry"}},
-		glob("internal/stage0/testdata/*/*.ergo", "a repeat"),
+		glob("conformance/check/accept/stage0/*/*.ergo", "a repeat"),
 	),
 	"internal/testinputs": declare(
 		exactly("no identity", "internal/testinputs/a.go", "internal/testinputs/b.go"),
@@ -44,9 +44,9 @@ func TestParseDeclared(t *testing.T) {
 	want := map[string][]Allowance{
 		"internal/residue": {{".", GrantSubtree}},
 		"internal/stage0/check": {
-			{"internal/stage0/testdata", GrantListing},
-			{"internal/stage0/testdata/*", GrantListing},
-			{"internal/stage0/testdata/*/*.ergo", GrantFiles},
+			{"conformance/check/accept/stage0", GrantListing},
+			{"conformance/check/accept/stage0/*", GrantListing},
+			{"conformance/check/accept/stage0/*/*.ergo", GrantFiles},
 			{"docs/spec/diagnostics.md", GrantFile},
 		},
 		"internal/testinputs":   {{"internal/testinputs/a.go", GrantFile}, {"internal/testinputs/b.go", GrantFile}},

@@ -107,7 +107,7 @@ func TestFixMigratesModel(t *testing.T) {
 
 // TestFixIncludeTakesTheModeWord is the smallest repro of the I22 finding
 // at RESPELL-SYNTAX's merged head: `ergo fix` over
-// internal/stage0/syntax/testdata/edge/modes.ergo wrote `..Closer` for the
+// conformance/check/syntax/edge/modes.ergo wrote `..Closer` for the
 // operation `own Close()` and deleted the operation from its name on,
 // leaving `own` alone, so the fixed text did not parse. The fixed file
 // parses and keeps no mode word without its operation. Mutant (fix

@@ -1172,6 +1172,18 @@
       "killers": [
         "compiler/hygiene:law:Nb2LeanDriftLaw"
       ]
+    },
+    {
+      "name": "hygiene-doc-list-conformance-check-not-exempt",
+      "origin": "wf10 CHECKER-FIXTURES-MOVE-OUT-OF-STAGE0-WITH-WANT-MARKERS r2",
+      "file": "compiler/hygiene/doc_list.ergo",
+      "decl": "docListExempt",
+      "from": "\tstrings.HasPrefix(path, \"conformance/upstream/\") || strings.HasPrefix(path, \"conformance/check/\") || strings.Contains(path, \"/testdata/\")",
+      "to": "\tstrings.HasPrefix(path, \"conformance/upstream/\") || strings.Contains(path, \"/testdata/\")",
+      "rule": "The shared checker corpus under conformance/check/ is input data, not a listed document: dropping its exemption reports every fixture README.",
+      "killers": [
+        "compiler/hygiene:law:DocsListNamesEveryDocOnce"
+      ]
     }
   ]
 }

@@ -1,4 +1,4 @@
-# scripts/opcount: `tailbench bench slotfield N` makes N reads of a generic
+# ergo record of the native-route binary: `tailbench bench slotfield N` makes N reads of a generic
 # Box[int, Gone] at one type, its failure read from a field (FAILJUMP-TYPED),
 # caught in the loop. The control is hand Go: a tagged struct read by a
 # switch, the failure returned as an error and type-switched.
