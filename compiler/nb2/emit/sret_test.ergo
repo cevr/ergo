@@ -1,0 +1,46 @@
+import compiler/nb2/mir
+import compiler/objfmt
+
+// sretCallMatches emits a C call on one word whose result is over 16
+// bytes, for arch through got, and answers whether it encodes as want
+// hand-built: the hidden result pointer in X8 on arm64 (AAPCS64 and Apple
+// arm64) and in the first argument register on x86-64, the word in the
+// next argument register by that arch's rule (x0 on arm64, the second on
+// x86-64), then the call.
+func sretCallMatches[E objfmt.Emitter](arch objfmt.Arch, got mut E, want mut E) bool {
+	let mut c = newCtx(mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}})
+	c.arch = arch
+	c.regs = archRegs(arch)
+	c.homes = []Home{Stack{Off: 16}}
+	callC(&c, got, uint32(0), []CArg{ArgK{K: 7}}, ThroughSret{D: 0}) catch {
+	case NotEmitted:
+		return false
+	}
+	let (pointer, word) = match arch {
+	case objfmt.ArchX86_64:
+		(c.regs.args[0], c.regs.args[1])
+	case objfmt.ArchARM64:
+		(objfmt.A64X8, c.regs.args[0])
+	}
+	want.AddrOf(pointer, c.regs.frame, -16)
+	want.MoveImm(word, uint64(7))
+	want.Call(uint32(0))
+	let (g, _) = got.Finish() catch {
+	case objfmt.UndefinedLabel | objfmt.Unencodable:
+		return false
+	}
+	let (w, _) = want.Finish() catch {
+	case objfmt.UndefinedLabel | objfmt.Unencodable:
+		return false
+	}
+	g.Len() > 0 && g == w
+}
+
+test SretCallPassesTheResultPointerByArch {
+	let mut a = objfmt.NewArm64Asm()
+	let mut aw = objfmt.NewArm64Asm()
+	assert sretCallMatches(objfmt.ArchARM64, &a, &aw)
+	let mut x = objfmt.NewAmd64Asm()
+	let mut xw = objfmt.NewAmd64Asm()
+	assert sretCallMatches(objfmt.ArchX86_64, &x, &xw)
+}
