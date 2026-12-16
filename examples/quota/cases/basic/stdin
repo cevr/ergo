@@ -16,3 +16,4 @@ reclaim r2 media 190.50
 size logs
 size cache
 volumes
+open home            # open already: refused
