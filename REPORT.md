@@ -100,3 +100,30 @@ Round 1 lines re-run at head c9b3e1ac77f53901388af0d23d4cd769fc31a965:
 Commits: ae11b1ec79 feat(wayland): accept every proto-declared xdg request; c9b3e1ac77 test(wayland): add wayland-xdg-set-fullscreen-unhandled mutant row. Branch pushed after each green commit.
 
 HANDED BACK wayland-fake-compositor-and-memory-transport c9b3e1ac77f53901388af0d23d4cd769fc31a965 report at refs/ember-report/wayland-fake-compositor-and-memory-transport
+
+## Round 4
+
+Merge of old head c9b3e1ac77 with trial tip d72ca8a5224c2c7346da1e2179fb58e3ce20f543: merge commit 273d7a7a4a (no conflicts). internal/linked and prebuilt files carry the trial's content from the merge; nothing under internal/linked or prebuilt_darwin_arm64_live.ergo was committed from this Mac; linked is stale. Fix commit 1ac4fec3d02b066af6d6a56eb46ba9ee863d55d9 pushed to ember/wayland-fake-compositor-and-memory-transport (fast-forward, no force).
+
+S108 refusal reproduced at the merge of the old head (273d7a7a4a):
+- `cd modules/wayland && ../../bin/ergo check ./...`: exit 1; last output line "github.com/cevr/ergo/modules/wayland/client: check failed"; diagnostic: `client/memory.ergo: S108: law Transport.ClosedTransportFailsClosed, declared at contracts.ergo:64:6, cannot run at FakeTransport: its values have no generator: queue.Queue[[]uint8] is an operation type with no builder: neither queue nor queuetest, as this package sees them, declares a New<X> with no row whose X provides it; bind one in a named context of a test file, let Name = context { Transport: … }, and the law runs under it; no named context of a package of module github.com/cevr/ergo/modules/wayland builds one (types.md, Laws 10)`.
+- The same from the repo root: `./bin/ergo check ./modules/wayland/...`: exit 1, same S108 and "check failed" line.
+- Also at the merge: `ergo check --strict ./client` exited 1 with "check --strict: not decided: law Transport.ClosedTransportFailsClosed (skipped: the package initializer at memory.ergo:45:5 cannot run at check time: check-time evaluation does not run a Go function (newPipeNet), even a pure one)" (non-strict check exited 0 with that obligation skipped).
+
+Fix at its cause (writable: modules/wayland/client/**):
+- New `modules/wayland/client/memory_test.ergo`: named context `let onMemoryTransport = context { Transport: freshEnd() }`; `freshEnd()` builds a fresh `FakeTransport` from `NewPair()` and closes its unused peer (`b.Close()`), so each law case gets a fresh open memory transport and releases the peer. The module judgment now sees a named context of a package of module wayland feeding Transport on FakeTransport: no S108, and the law runs under onMemoryTransport.
+- `modules/wayland/client/memory.ergo`: the package initializer's `let shmNet = nettest.NewPipe()` became `let shmNetRef = sync.NewRef[option.Option[nettest.Pipe]](option.None)` plus `func shmNet() nettest.Pipe`, which makes the pipe once on first use (`NewMemoryShmBuffer` calls `shmNet()` for `ListenUnix`/`DialUnix`). The package initializer no longer calls the Go extern `nettest.NewPipe`, so check-time evaluation decides the law instead of skipping it.
+
+At new head 1ac4fec3d02b066af6d6a56eb46ba9ee863d55d9:
+- S108 gone: `cd modules/wayland && ../../bin/ergo check ./...`: exit 0; client JSON "checked":true, "diagnostics":[], obligation "name":"law Transport.ClosedTransportFailsClosed under onMemoryTransport","status":"passed","cases":100,"evidence":"tested"; final lines "ergo check: github.com/cevr/ergo/modules/wayland/client: no proof of it is kept" ... "ergo check: 1 of 4 packages proved and skipped, 3 checked" (last line before the appended exit record).
+- Check-time decision: `ergo check --strict ./client`: exit 0 (law Transport.ClosedTransportFailsClosed under onMemoryTransport passed, 100 cases).
+- Client law in test build: `ergo test ./client --fresh`: exit 0; "ok law Transport.ClosedTransportFailsClosed under onMemoryTransport (100 cases) (evaluated)" / "PASS (1 tests)".
+- BRIEF Done line at new head: exit 0 (BUILDTEST_RC=0, DONE_RC=0), last line "PASS (7 tests)" (HandshakeAdvertisesGlobalsAndConfigures, PingPongAlwaysReplies, CommitWritesPixelsAndReleasesOldBuffer, PointerAndKeyEventsMapToInput, ProtocolViolationFailsTyped, ToplevelLimitsKept, AllDeclaredRequestsAccepted).
+- Also-green 1 (build; lint client and fake; fmt --check client and fake): exit 0, no diagnostics, client/contracts, client/memory, client/memory_test, fake/compositor, fake/compositor_test all formatted.
+- Also-green 2 (`go run ./scripts/mutants -check-apply modules/wayland`): exit 0, "check-apply: 0 rows do not apply".
+- Also-green 3 (fresh `-run '^wayland-xdg-pong-' modules/wayland`): exit 0, "mutants: 1 judged: 1 killed" (wayland-xdg-pong-wrong-serial killed by modules/wayland/fake:PingPongAlwaysReplies).
+- Both earlier mutants still killed at new head: fresh `^wayland-xdg-size-`: exit 0, "mutants: 1 judged: 1 killed" (ToplevelLimitsKept); fresh `^wayland-xdg-set-fullscreen-`: exit 0, "mutants: 1 judged: 1 killed" (AllDeclaredRequestsAccepted).
+- `go run ./scripts/residue`: exit 0, silent.
+- Round 1's Left item (Transport.ClosedTransportFailsClosed not executed by ergo test ./client; check-time skip from the nettest initializer) is resolved: the law now runs under onMemoryTransport and passes at both test time and check time.
+
+HANDED BACK wayland-fake-compositor-and-memory-transport 1ac4fec3d02b066af6d6a56eb46ba9ee863d55d9 report at refs/ember-report/wayland-fake-compositor-and-memory-transport
