@@ -46,7 +46,7 @@ Base: 473b5373179ee454d391d348b44fdd7e3ff809ec
 
 ## Left
 - Transport.ClosedTransportFailsClosed (client contracts law) is not executed by ergo test ./client in this layout (PASS 0 tests; check-time skip due to the nettest initializer). Exit 0 both ways; the five fake tests exercise the transport end to end, including closed-peer handling. Follow-up for the client package owner if the law must run here.
-- Flag, not fixed (outside Writable): modules/wayland/proto/xdg.ergo lines 28-29 set OpToplevelSetMaxSize=7 and OpToplevelSetMinSize=8, which disagree with xdg-shell.xml (7/8 there are the maximized toggles; set_min_size/set_max_size are later requests carrying two size words). The fake accepts opcodes 7/8 with either zero or two int arguments and 11/12 with two ints, so no law depends on the numbering.
+- Round 1 flag RETRACTED in round 2: proto/xdg.ergo OpToplevelSetMaxSize=7 / OpToplevelSetMinSize=8 agree with xdg-shell.xml (see Round 2); the disagreement was in this report's table, and the fake's either-numbering acceptance it described is removed in round 2.
 - Same at the base (recorded during planning, not re-run here, outside Also-green): TestCompilerCheckAgrees, the examples/lookup layout check, TestSelfHostedLintHoldsCeilings, and 19 scripts/gate tests are red at the base and are not this unit's.
 
 ## Prior art
@@ -54,4 +54,25 @@ Base: 473b5373179ee454d391d348b44fdd7e3ff809ec
 - ReScript: ReScript Test with hand-rolled stub objects; module implementations are swapped at build time — fakes are plain values, which matches FakeTransport being a plain struct of queues here.
 - Elixir: Bypass is the wire-level analogue, a real HTTP server on a port driven by the test; Mox injects behaviour mocks instead. This fake is Bypass-shaped but socket-free and synchronous (Step), so laws never wait.
 
-HANDED BACK wayland-fake-compositor-and-memory-transport 064b96e01509cdab237d91a4704b5cc1f4f4b311 report at refs/ember-report/wayland-fake-compositor-and-memory-transport
+## Round 2
+
+Correction, measured by the root from xdg-shell.xml (stable): xdg_toplevel requests in order are 0 destroy, 1 set_parent, 2 set_title, 3 set_app_id, 4 show_window_menu, 5 move, 6 resize, 7 set_max_size, 8 set_min_size, 9 set_maximized, 10 unset_maximized, 11 set_fullscreen, 12 unset_fullscreen, 13 set_minimized. proto/xdg.ergo (OpToplevelSetMaxSize=7, OpToplevelSetMinSize=8) agrees with the XML; round 1's Left flag above was wrong and is retracted.
+
+Change (writable: modules/wayland/fake, modules/wayland/testdata/mutants.json): the fake decodes xdg_toplevel size requests by proto's constants only — opcode 7 set_max_size, opcode 8 set_min_size — recording each request's two size words as the toplevel's max/min limits (new minW/minH/maxW/maxH fields on the toplevel object). Removed: the zero-argument acceptance at 7/8 and the two-size-words acceptance at 11/12; the requests share an arity, so the branches are told apart by opcode alone and a swapped client now lands in the wrong limit (or, for 11/12, an unknown-request violation).
+
+Law: ToplevelLimitsKept (modules/wayland/fake/compositor_test.ergo) sends proto.SetMinSize(topId, 320, 240) then proto.SetMaxSize(topId, 1920, 1080), steps, and asserts no violation and limits [320, 240, 1920, 1080].
+- RED against the round-1 decode at 064b96e015 (law compiled with only the new limit fields added; decode untouched): exit 1, last line "error: 1 of 6 tests failed"; failure line "FAIL ToplevelLimitsKept: assert failed at compositor_test.ergo:735:2: limitsOf(r.f) == []int{320, 240, 1920, 1080}: left []int{0, 0, 0, 0}, right []int{320, 240, 1920, 1080}".
+- GREEN at head b1e6ee5d: PASS (6 tests), exit 0.
+
+Ledger row (appended at END of the array): wayland-xdg-size-opcodes-swapped — from "\tif m.Opcode == opToplevelSetMaxSize {" to "\tif m.Opcode == opToplevelSetMinSize {" in modules/wayland/fake/compositor.ergo, killer modules/wayland/fake:ToplevelLimitsKept. Fresh run ^wayland-xdg-size-: exit 0, "mutants: 1 judged: 1 killed" (killed by ToplevelLimitsKept).
+
+Round 1 lines re-run at head b1e6ee5d2c16b6ccb30c67410e150da4ba69e561:
+- Done line: exit 0, last lines "ok ToplevelLimitsKept" / "PASS (6 tests)".
+- Also-green 1 (build, lint client+fake, fmt --check): exit 0, no diagnostics.
+- Also-green 2 (mutants -check-apply): exit 0, "check-apply: 0 rows do not apply".
+- Also-green 3 (fresh ^wayland-xdg-pong-): exit 0, "mutants: 1 judged: 1 killed".
+- go run ./scripts/residue: exit 0, silent.
+
+Commits: a4c60b761f feat(wayland): decode toplevel size limits by opcode only; b1e6ee5d2c test(wayland): add wayland-xdg-size-opcodes-swapped mutant row. Branch pushed after each green commit.
+
+HANDED BACK wayland-fake-compositor-and-memory-transport b1e6ee5d2c16b6ccb30c67410e150da4ba69e561 report at refs/ember-report/wayland-fake-compositor-and-memory-transport
