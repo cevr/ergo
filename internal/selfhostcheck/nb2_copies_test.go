@@ -58,7 +58,11 @@ func TestNb2FbSharesItsPackage(t *testing.T) {
 // nb2StoreWriters are the fromcheck functions whose Ergo body writes the
 // package's store (interning a type): they copy it there, once per write;
 // typedAt keeps the package's typing once.
-var nb2StoreWriters = map[string]bool{"typedAt": true, "variantsIn": true, "newtypeIn": true, "ownVariants": true, "declaredUnder": true, "optionOfElem": true, "inferInst": true, "parseCall": true, "compiler_snb2_sfromcheck__sigOfFlat": true, "genericOps": true, "namedUnion": true, "internNamed": true}
+// resolveTypeArg writes the package's store only to intern the explicit
+// type arguments of a bare operation call: the store must grow, so the
+// copy of the package's typing on growth cannot be avoided (Map entry has
+// no borrow, S108).
+var nb2StoreWriters = map[string]bool{"typedAt": true, "variantsIn": true, "newtypeIn": true, "ownVariants": true, "declaredUnder": true, "optionOfElem": true, "inferInst": true, "parseCall": true, "compiler_snb2_sfromcheck__sigOfFlat": true, "genericOps": true, "namedUnion": true, "internNamed": true, "resolveTypeArg": true}
 
 // nb2CopiesOnce are the fromcheck functions known to copy the typing of
 // every package of the program, by the chains of clone calls that do it.
