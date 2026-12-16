@@ -476,7 +476,9 @@ func decodeMachoSegmentCmd(raw []byte, cmdOff int, cmdSize uint32, d mut Decoded
 			return machoFail("Mach-O section alignment log2 exceeds 20", uint32(sOff+52))
 		}
 		let secKind = flags & uint32(0xff)
-		if secKind != MachoSecZerofill && sz > uint64(0) {
+		// S_THREAD_LOCAL_ZEROFILL (0x12, __thread_bss) has no file bytes,
+		// like S_ZEROFILL: clang writes its offset as 0.
+		if secKind != MachoSecZerofill && secKind != uint32(0x12) && sz > uint64(0) {
 			if !spanFitsFile(uint64(offset), sz, fileLen) {
 				return machoFail("Mach-O section bytes exceed file bounds", offset)
 			}
@@ -1094,5 +1096,13 @@ test MachOSectionAlignmentReadsAddressNotOffset {
 	let mut badBytes = raw0.Clone()
 	machoPutU32(&badBytes, at+52, uint32(4))
 	machoPutU64(&badBytes, at+32, (addr & ^uint64(15))+uint64(8))
-	assert !machoCorruptRejected(okBytes) && machoCorruptRejected(badBytes)
+	// __thread_bss shape: S_THREAD_LOCAL_ZEROFILL (flags 0x12) at offset
+	// 0 needs no file bytes and decodes; the same section as regular at
+	// offset 0 is outside its segment span and is refused.
+	let mut threadBytes = raw0.Clone()
+	machoPutU32(&threadBytes, at+64, uint32(0x12))
+	machoPutU32(&threadBytes, at+48, uint32(0))
+	let mut regularBytes = raw0.Clone()
+	machoPutU32(&regularBytes, at+48, uint32(0))
+	assert !machoCorruptRejected(okBytes) && machoCorruptRejected(badBytes) && !machoCorruptRejected(threadBytes) && machoCorruptRejected(regularBytes)
 }
