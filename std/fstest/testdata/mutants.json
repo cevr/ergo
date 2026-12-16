@@ -148,6 +148,54 @@
       "killers": [
         "std/fstest:law:rootModel.RootRemoveAgreesWithHost"
       ]
+    },
+    {
+      "name": "fstest-writedurable-drops-dir-sync",
+      "origin": "wf10 STD-FSTEST-MEMORY-MODELS-CRASH-AND-DURABLE r1",
+      "file": "std/fstest/memory.ergo",
+      "decl": "writeDurableTo",
+      "from": "\t\tlet withDir = syncParentDurable(withFile, c)\n",
+      "to": "\t\tlet withDir = withFile\n",
+      "rule": "WriteDurable syncs the parent directory after replacing the file, so its directory entry survives Crash(m, 0).",
+      "killers": [
+        "std/fstest:law:CrashKeepsSyncedAndDropsUnsynced"
+      ]
+    },
+    {
+      "name": "fstest-writedurable-drops-file-sync",
+      "origin": "wf10 STD-FSTEST-MEMORY-MODELS-CRASH-AND-DURABLE r1",
+      "file": "std/fstest/memory.ergo",
+      "decl": "writeDurableTo",
+      "from": "\t\tlet withFile = syncFileAt(st, c)\n",
+      "to": "\t\tlet withFile = st\n",
+      "rule": "WriteDurable syncs the new file inode before publishing it, so its text survives Crash(m, 0) and is never empty.",
+      "killers": [
+        "std/fstest:law:CrashKeepsSyncedAndDropsUnsynced"
+      ]
+    },
+    {
+      "name": "fstest-syncdata-noop",
+      "origin": "wf10 STD-FSTEST-MEMORY-MODELS-CRASH-AND-DURABLE r1",
+      "file": "std/fstest/memory.ergo",
+      "decl": "SyncData",
+      "from": "func SyncData(f memFile) fails fs.Denied | fs.Failed { try syncOpenFile(f) }",
+      "to": "func SyncData(_ memFile) fails fs.Denied | fs.Failed {}",
+      "rule": "File.SyncData syncs the open file's inode data, so an OpenAppend + Write + SyncData keeps its appended text across Crash(m, 0).",
+      "killers": [
+        "std/fstest:law:CrashKeepsSyncedAndDropsUnsynced"
+      ]
+    },
+    {
+      "name": "fstest-createnew-allows-overwrite",
+      "origin": "wf10 STD-FSTEST-MEMORY-MODELS-CRASH-AND-DURABLE r1",
+      "file": "std/fstest/memory.ergo",
+      "decl": "creatingNew",
+      "from": "\tcase Taken:\n\t\treturn (OpenExists{Path: path}, s)\n\tcase Free:\n",
+      "to": "\tcase Taken, Free:\n",
+      "rule": "CreateNew admits only one winner for an existing path: a second CreateNew of the same path is Exists, not an overwrite.",
+      "killers": [
+        "std/fstest:law:ConcurrentCreateNewAdmitsExactlyOne"
+      ]
     }
   ]
 }

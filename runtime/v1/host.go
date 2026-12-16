@@ -559,18 +559,26 @@ func writeFile(path string, text string, perm fs.FileMode, exact bool) error {
 // followed path is EISDIR (fsErr's Failed "is a directory"), so
 // FSHostWriteFile answers its errno.
 func writeFileErr(path string, text string, perm fs.FileMode, exact bool) error {
+	_, err := writeFileErrDest(path, text, perm, exact)
+	return err
+}
+
+// writeFileErrDest is writeFileErr, also answering the path of the file
+// it replaced (the link at path followed) for a durable write's parent
+// directory sync.
+func writeFileErrDest(path string, text string, perm fs.FileMode, exact bool) (string, error) {
 	dest, err := followLink(path)
 	if err != nil {
-		return err
+		return "", err
 	}
 	mode, keep := perm, exact
 	switch fi, err := os.Stat(dest); {
 	case err == nil && fi.IsDir():
-		return syscall.EISDIR
+		return "", syscall.EISDIR
 	case err == nil && !exact:
 		mode, keep = fi.Mode().Perm(), true
 	case err != nil && !errors.Is(err, fs.ErrNotExist):
-		return err
+		return "", err
 	}
 	create := fs.FileMode(0o666)
 	if exact {
@@ -578,7 +586,7 @@ func writeFileErr(path string, text string, perm fs.FileMode, exact bool) error 
 	}
 	f, err := createSibling(dest, create)
 	if err != nil {
-		return err
+		return "", err
 	}
 	tmp := f.Name()
 	if afterCreate != nil {
@@ -601,9 +609,84 @@ func writeFileErr(path string, text string, perm fs.FileMode, exact bool) error 
 	}
 	if err != nil {
 		_ = os.Remove(tmp)
+		return "", err
+	}
+	return dest, nil
+}
+
+// syncParentDir syncs the directory that holds dest, so a rename over dest
+// is durable.
+func syncParentDir(dest string) error {
+	d, err := os.OpenFile(filepath.Dir(dest), os.O_RDONLY|syscall.O_DIRECTORY, 0)
+	if err != nil {
 		return err
 	}
-	return nil
+	err = d.Sync()
+	if cerr := d.Close(); err == nil {
+		err = cerr
+	}
+	return err
+}
+
+// writeNewFileErr is WriteNewFile's host error, unwrapped: an exclusive
+// create with exact perm, then the text, file sync, close and parent
+// directory sync. A failure before the parent sync removes the file.
+func writeNewFileErr(path string, text string, perm fs.FileMode) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
+	if err != nil {
+		return err
+	}
+	if err = f.Chmod(perm); err == nil {
+		_, err = f.WriteString(text)
+	}
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		_ = os.Remove(path)
+		return err
+	}
+	return syncParentDir(path)
+}
+
+// syncFileErr is SyncFile's host error, unwrapped: a directory at path is
+// EISDIR.
+func syncFileErr(path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	fi, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
+		return err
+	}
+	if fi.IsDir() {
+		_ = f.Close()
+		return syscall.EISDIR
+	}
+	err = f.Sync()
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	return err
+}
+
+// syncDirErr is SyncDir's host error, unwrapped: a path that is not a
+// directory is ENOTDIR.
+func syncDirErr(path string) error {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_DIRECTORY, 0)
+	if err != nil {
+		return err
+	}
+	err = f.Sync()
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	return err
 }
 
 // maxLinks is the most symbolic links followLink follows; one more is
@@ -1693,15 +1776,205 @@ func FSHostExchange(a string, b string) int {
 }
 
 // FSHostWriteFile is the errno of FSWriteFile's write (how 0),
-// FSWriteFileMode's with perm (how 1) or FSAppendFile's (how 2).
+// FSWriteFileMode's with perm (how 1), FSAppendFile's (how 2),
+// WriteDurable's (how 3), WriteDurableMode's (how 4), WriteNewFile's
+// (how 5), SyncFile's (how 6) or SyncDir's (how 7).
 //
 //ergo:host
 //ergo:wait none
 func FSHostWriteFile(path string, text string, perm int, how int) int {
-	if how == 2 {
+	mode := fs.FileMode(perm) & fs.ModePerm
+	switch how {
+	case 2:
 		return hostErrno(appendFile(path, text))
+	case 3:
+		dest, err := writeFileErrDest(path, text, 0, false)
+		if err == nil {
+			err = syncParentDir(dest)
+		}
+		return hostErrno(err)
+	case 4:
+		dest, err := writeFileErrDest(path, text, mode, true)
+		if err == nil {
+			err = syncParentDir(dest)
+		}
+		return hostErrno(err)
+	case 5:
+		return hostErrno(writeNewFileErr(path, text, mode))
+	case 6:
+		return hostErrno(syncFileErr(path))
+	case 7:
+		return hostErrno(syncDirErr(path))
 	}
-	return hostErrno(writeFileErr(path, text, fs.FileMode(perm)&fs.ModePerm, how == 1))
+	return hostErrno(writeFileErr(path, text, mode, how == 1))
+}
+
+// fileHandles are the open files FSHostFileOp and FSHostRootWrite hold,
+// by a slot number the runtime gives each file and never gives again: a
+// stale slot names no descriptor, and Close closes a slot's descriptor at
+// most once.
+var fileHandles = struct {
+	sync.Mutex
+	next int
+	held map[int]*os.File
+}{held: map[int]*os.File{}}
+
+// holdFile stores f in a new slot of the file table and answers its slot.
+func holdFile(f *os.File) int {
+	fileHandles.Lock()
+	fileHandles.next++
+	slot := fileHandles.next
+	fileHandles.held[slot] = f
+	fileHandles.Unlock()
+	return slot
+}
+
+// fileHandle is the open file in slot, or nil.
+func fileHandle(slot int) *os.File {
+	fileHandles.Lock()
+	f := fileHandles.held[slot]
+	fileHandles.Unlock()
+	return f
+}
+
+// takeFile removes and answers the open file in slot, or nil.
+func takeFile(slot int) *os.File {
+	fileHandles.Lock()
+	f := fileHandles.held[slot]
+	delete(fileHandles.held, slot)
+	fileHandles.Unlock()
+	return f
+}
+
+// fileOpErrno is err's errno: a closed descriptor is EBADF.
+func fileOpErrno(err error) int {
+	if err == nil {
+		return 0
+	}
+	if errors.Is(err, fs.ErrClosed) {
+		return int(syscall.EBADF)
+	}
+	return hostErrno(err)
+}
+
+// openNewFile is CreateNew: a new file at path with exactly perm, opened
+// exclusively and never following a link at its last element.
+func openNewFile(path string, perm fs.FileMode) (*os.File, error) {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
+	if err != nil {
+		return nil, err
+	}
+	if err := f.Chmod(perm); err != nil {
+		_ = f.Close()
+		_ = os.Remove(path)
+		return nil, err
+	}
+	return f, nil
+}
+
+// openExistingFile is OpenExisting: the file at path, emptied, never
+// following a link at its last element and creating nothing.
+func openExistingFile(path string) (*os.File, error) {
+	return os.OpenFile(path, os.O_WRONLY|os.O_TRUNC|syscall.O_NOFOLLOW, 0)
+}
+
+// openAppendFile is OpenAppend: the file at path for appending, following
+// links at path; an existing file keeps its mode, and a new one is made
+// exclusively with exactly perm, retrying a creation race.
+func openAppendFile(path string, perm fs.FileMode) (*os.File, error) {
+	dest, err := followLink(path)
+	if err != nil {
+		return nil, err
+	}
+	for i := 0; ; i++ {
+		f, err := os.OpenFile(dest, os.O_WRONLY|os.O_APPEND, 0)
+		if err == nil {
+			return f, nil
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			return nil, err
+		}
+		f, err = os.OpenFile(dest, os.O_WRONLY|os.O_APPEND|os.O_CREATE|os.O_EXCL, perm)
+		if err == nil {
+			if err := f.Chmod(perm); err != nil {
+				_ = f.Close()
+				_ = os.Remove(dest)
+				return nil, err
+			}
+			return f, nil
+		}
+		if !errors.Is(err, fs.ErrExist) || i >= 100 {
+			return nil, err
+		}
+	}
+}
+
+// FSHostFileOp is the body of fs.Durable's File operations over an open
+// file slot: how 0 CreateNew(path, perm), how 1 OpenExisting(path) and how
+// 2 OpenAppend(path, perm) open a file and answer its slot; how 3
+// Write(text), how 4 Sync, how 5 SyncData and how 6 Close act on slot and
+// answer 0 for the slot. A failure is its errno; a stale slot is EBADF on
+// Write, Sync or SyncData, and Close of a stale slot is 0.
+//
+//ergo:host
+//ergo:wait none
+func FSHostFileOp(slot int, text string, perm int, how int) (int, int) {
+	mode := fs.FileMode(perm) & fs.ModePerm
+	switch how {
+	case 0:
+		f, err := openNewFile(text, mode)
+		if err != nil {
+			return 0, hostErrno(err)
+		}
+		return holdFile(f), 0
+	case 1:
+		f, err := openExistingFile(text)
+		if err != nil {
+			return 0, hostErrno(err)
+		}
+		return holdFile(f), 0
+	case 2:
+		f, err := openAppendFile(text, mode)
+		if err != nil {
+			return 0, hostErrno(err)
+		}
+		return holdFile(f), 0
+	case 3:
+		f := fileHandle(slot)
+		if f == nil {
+			return 0, int(syscall.EBADF)
+		}
+		for len(text) > 0 {
+			n, err := f.WriteString(text)
+			if err != nil {
+				return 0, fileOpErrno(err)
+			}
+			if n == 0 {
+				return 0, int(syscall.EIO)
+			}
+			text = text[n:]
+		}
+		return 0, 0
+	case 4:
+		f := fileHandle(slot)
+		if f == nil {
+			return 0, int(syscall.EBADF)
+		}
+		return 0, fileOpErrno(f.Sync())
+	case 5:
+		f := fileHandle(slot)
+		if f == nil {
+			return 0, int(syscall.EBADF)
+		}
+		return 0, fileOpErrno(syncDataFile(f))
+	case 6:
+		f := takeFile(slot)
+		if f == nil {
+			return 0, 0
+		}
+		return 0, fileOpErrno(f.Close())
+	}
+	return 0, int(syscall.EINVAL)
 }
 
 // OSHostStatfs is the statfs system call's raw answer for path: its

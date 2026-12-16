@@ -78,7 +78,7 @@
 #      hashes unmoved and the group not burnt; with --mode left out it lands as
 #      a bump; a docs-only head lands ordinary with --mode left out, and a bump
 #      when stated, the log saying so
-#  21  land.sh's pre-check runs scripts/land/reach on the trial diff: a head
+#  21  land.sh's pre-check runs bin/landreach on the trial diff: a head
 #      under compiler/nb2/emit emits and runs the emit guard row and the emit
 #      package's importer check (logged under LAND_TOOLS=skip), while a
 #      docs-only head reaches no guard
@@ -1041,7 +1041,7 @@ case20() {
 case21() {
   before=$(main_of)
   h=$(mkhead dry-21 "$before" compiler/nb2/emit/dry21.ergo 'func dry21() {}') || { report 21 fail 'mkhead'; return; }
-  out=$(LAND_REACH='go run ./scripts/land/reach' LAND_ERGO=/bin/true sh "$LAND" precheck --head "dry-21=$h" 2>&1)
+  out=$(LAND_REACH="$ROOT/bin/landreach" LAND_ERGO=/bin/true sh "$LAND" precheck --head "dry-21=$h" 2>&1)
   [ $? = 0 ] || { report 21 fail "the pre-check failed: $out"; return; }
   printf '%s\n' "$out" | grep -qF -- "== reach $before.." ||
     { report 21 fail "the pre-check does not show the reach range: $out"; return; }
@@ -1066,7 +1066,7 @@ case21() {
   [ "$n" -ge 2 ] ||
     { report 21 fail "the check line names $n compiler package(s), not the reached importers as one batch: $clines"; return; }
   d=$(mkhead dry-21-docs "$before" docs/dry-21.md 'dry 21') || { report 21 fail 'mkhead docs'; return; }
-  out=$(LAND_REACH='go run ./scripts/land/reach' sh "$LAND" precheck --head "dry-21-docs=$d" 2>&1)
+  out=$(LAND_REACH="$ROOT/bin/landreach" sh "$LAND" precheck --head "dry-21-docs=$d" 2>&1)
   [ $? = 0 ] || { report 21 fail "the docs pre-check failed: $out"; return; }
   printf '%s\n' "$out" | grep -qF -- '-- reach: no check' ||
     { report 21 fail "a docs-only head reached no-check is not said: $out"; return; }
@@ -1169,7 +1169,7 @@ case25() {
     'test -f dry-25-head-only.txt || exit 1' \
     'printf "%s\n" "$PWD" >"$LAND_DRY_ROOT/reach-25"' >"$T/reach-25.ergo" ||
     { report 25 fail 'writing the trial checker'; return; }
-  out=$(LAND_TOOLS=run LAND_DERIVED_REGEN=true LAND_REACH='go run ./scripts/land/reach' LAND_ERGO= \
+  out=$(LAND_TOOLS=run LAND_DERIVED_REGEN=true LAND_REACH="$ROOT/bin/landreach" LAND_ERGO= \
     LAND_ERGO_BUILD='mkdir -p bin && cp "$LAND_DRY_ROOT/reach-25.ergo" bin/ergo && chmod +x bin/ergo' \
     sh "$LAND" precheck --head "dry-25=$h" 2>&1)
   [ $? = 0 ] || { report 25 fail "the pre-check refused the trial's checker: $out"; return; }
@@ -1187,7 +1187,7 @@ case25() {
 case26() {
   before=$(main_of)
   h=$(mkhead_rm dry-26 "$before" compiler/ergoversion/version.ergo) || { report 26 fail 'mkhead_rm'; return; }
-  out=$(LAND_REACH='go run ./scripts/land/reach' LAND_ERGO=/bin/true sh "$LAND" precheck --head "dry-26=$h" 2>&1)
+  out=$(LAND_REACH="$ROOT/bin/landreach" LAND_ERGO=/bin/true sh "$LAND" precheck --head "dry-26=$h" 2>&1)
   [ $? = 0 ] || { report 26 fail "the pre-check refused a deleted package: $out"; return; }
   importer=$(printf '%s\n' "$out" | grep -F -- 'CI=1 /bin/true check ' | grep -F -- 'compiler/cmd/testinputsdump')
   [ -n "$importer" ] ||
@@ -1215,7 +1215,7 @@ case27() {
   } >"$T/reach-27.ergo" || { report 27 fail 'writing the red checker'; return; }
   # The same failure in both arms: $a fails in the trial and at the base.
   h=$(mkhead_edit dry-27 "$before" "$a/main.ergo" "$p/main.ergo") || { report 27 fail 'mkhead'; return; }
-  out=$(LAND_TOOLS=run LAND_DERIVED_REGEN=true LAND_REACH='go run ./scripts/land/reach' LAND_ERGO= \
+  out=$(LAND_TOOLS=run LAND_DERIVED_REGEN=true LAND_REACH="$ROOT/bin/landreach" LAND_ERGO= \
     LAND_ERGO_BUILD='mkdir -p bin && cp "$LAND_DRY_ROOT/reach-27.ergo" bin/ergo && chmod +x bin/ergo' \
     sh "$LAND" precheck --head "dry-27=$h" 2>&1)
   [ $? = 0 ] || { report 27 fail "a red at the base held the landing: $out"; return; }
@@ -1231,7 +1231,7 @@ case27() {
     { report 27 fail "a red at the base is still refused: $out"; return; }
   # A new failure under the same exit status: $p fails in the trial alone.
   h=$(mkhead_edit dry-27-new "$before" "$a/main.ergo" "$p/main.ergo") || { report 27 fail 'mkhead new'; return; }
-  out=$(LAND_TOOLS=run LAND_DERIVED_REGEN=true LAND_REACH='go run ./scripts/land/reach' LAND_ERGO= \
+  out=$(LAND_TOOLS=run LAND_DERIVED_REGEN=true LAND_REACH="$ROOT/bin/landreach" LAND_ERGO= \
     LAND_ERGO_BUILD='mkdir -p bin && cp "$LAND_DRY_ROOT/reach-27.ergo" bin/ergo && chmod +x bin/ergo' \
     sh "$LAND" precheck --head "dry-27-new=$h" 2>&1)
   [ $? != 0 ] || { report 27 fail "a package failed in the trial alone passed as known: $out"; return; }
@@ -1684,7 +1684,7 @@ case40() {
   # The checker is killed in both arms, as the kernel's memory kill ends a
   # check: exit 137 there too proves nothing.
   printf '%s\n' '#!/bin/sh' 'exit 137' >"$T/reach-40.ergo" || { report 40 fail 'writing the killed checker'; return; }
-  out=$(LAND_TOOLS=run LAND_DERIVED_REGEN=true LAND_REACH='go run ./scripts/land/reach' LAND_ERGO= \
+  out=$(LAND_TOOLS=run LAND_DERIVED_REGEN=true LAND_REACH="$ROOT/bin/landreach" LAND_ERGO= \
     LAND_ERGO_BUILD='mkdir -p bin && cp "$LAND_DRY_ROOT/reach-40.ergo" bin/ergo && chmod +x bin/ergo' \
     sh "$LAND" precheck --head "dry-40=$h" 2>&1)
   [ $? != 0 ] || { report 40 fail "a killed reach line passed the pre-check: $out"; return; }
@@ -1750,7 +1750,7 @@ case42() {
     { report 42 fail "the pre-check did not run the std law ledger check once: $out"; return; }
 
   # The reach rows name the same command when reach runs.
-  out=$(LAND_REACH='go run ./scripts/land/reach' LAND_ERGO=/bin/true \
+  out=$(LAND_REACH="$ROOT/bin/landreach" LAND_ERGO=/bin/true \
     sh "$LAND" precheck --head "dry-42=$h" 2>&1)
   [ $? = 0 ] || { report 42 fail "the reach pre-check failed: $out"; return; }
   printf '%s

@@ -10,10 +10,9 @@ import strings
 // licence run instantiates it) on mir-interp, the native route and the
 // counted native route, with the generic helper its side calls
 // instantiated through it. A law over function parameters whose sides
-// call a generic with them is a candidate too; it stays refused by the
-// checker's cause until the checker types a generic law's calls (its
-// argument and result types and its instance): the checker unit owed
-// turns its assertion.
+// call a generic with them runs and holds the same way: the checker types
+// a generic law's calls (their argument and result types and their
+// instance), so its sides lower at int with nothing refused.
 test GenericTopLevelLawsLowerAndRun {
 	let mem = fstest.NewMemory()
 	mem.MkdirAll("/ws/demo") catch {
@@ -62,15 +61,15 @@ test GenericTopLevelLawsLowerAndRun {
 	}
 	assert sum.Total == 2
 	let mut ran = false
-	let mut held = false
+	let mut fused = false
 	for r in sum.Results {
 		if r.Label == "law IdOfKeeps" {
 			ran = r.InterpStatus == VHolds && r.NativeStatus == VHolds && r.RCStatus == VHolds && r.CasesRun > 0
 		}
 		if r.Label == "law MapFuses" {
-			held = r.InterpStatus == VRefused && strings.HasPrefix(r.InterpWhy, "untyped: the checker left a generic call untyped")
+			fused = r.InterpStatus == VHolds && r.NativeStatus == VHolds && r.RCStatus == VHolds && r.CasesRun > 0
 		}
 	}
 	assert ran
-	assert held
+	assert fused
 }

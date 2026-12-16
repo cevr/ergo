@@ -180,6 +180,30 @@
       "killers": [
         "compiler/nb2/judge:law:TiersWithNoOracleMustAgreeWithEachOther"
       ]
+    },
+    {
+      "name": "nb2-judge-record-disagree-ignored",
+      "origin": "AGREE-AUTHORED-PROGRAMS-RECORD-THEIR-OBSERVATION-P1",
+      "file": "compiler/nb2/judge/judge.ergo",
+      "decl": "Judge",
+      "from": "\tif recDisagree > 0 {\n",
+      "to": "\tif false {\n",
+      "rule": "A record disagreement fails the run even when no other failure counts.",
+      "killers": [
+        "compiler/nb2/judge:law:RecordTierSummaryCountsAndFailsOnDisagree"
+      ]
+    },
+    {
+      "name": "nb2-judge-record-oracle-any-kind",
+      "origin": "AGREE-AUTHORED-PROGRAMS-RECORD-THEIR-OBSERVATION-P1",
+      "file": "compiler/nb2/judge/judge.ergo",
+      "decl": "judgeRecordOracleAt",
+      "from": "\t\tout = o.Value.Kind == \"oracle\"\n",
+      "to": "\t\tout = o.Value.Kind != \"\"\n",
+      "rule": "A record row is the oracle only when its kind is oracle; a record agree or disagree row neither becomes the oracle nor switches off the no-oracle pairwise judgement.",
+      "killers": [
+        "compiler/nb2/judge:law:RecordTierSummaryCountsAndFailsOnDisagree"
+      ]
     }
   ]
 }

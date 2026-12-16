@@ -12,6 +12,18 @@
       "killers": [
         "std/nettest:law:PipeNetBodyAgreesWithGo"
       ]
+    },
+    {
+      "name": "nettest-pipe-has-accept-takes-the-newest-dial",
+      "origin": "wf10 STD-NETTEST-PIPE-HAS-AN-ERGO-ROW r1",
+      "file": "std/nettest/native.ergo",
+      "decl": "pipeAccept",
+      "from": "\tlet endId = st.Backlog[0]",
+      "to": "\tlet endId = st.Backlog[st.Backlog.Len()-1]",
+      "rule": "Accept on a memory listener takes the oldest connection dialed and not accepted, as Go's PipeNet acceptOn takes backlog[0].",
+      "killers": [
+        "std/nettest:law:PipeNetAgreesWithGo"
+      ]
     }
   ]
 }

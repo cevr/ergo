@@ -1,0 +1,20 @@
+import os
+import strings
+
+// DefaultPlatform answers each known host itself and refuses one the
+// driver does not build for.
+test DefaultPlatformIsTheHostsForEveryKnownHost {
+	for p in KnownPlatforms() {
+		let parts = strings.Split(p, "/")
+		let got = DefaultPlatform(os.Platform{OS: parts[0], Arch: parts[1]}) catch {
+		case PlanError as e:
+			e.Message
+		}
+		assert got == p
+	}
+	let refused = DefaultPlatform(os.Platform{OS: "plan9", Arch: "386"}) catch {
+	case PlanError as e:
+		e.Code
+	}
+	assert refused == "E_PLATFORM"
+}

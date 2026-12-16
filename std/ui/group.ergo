@@ -1,5 +1,6 @@
 import arena
 import core
+import math
 import option
 
 // Groups (P-ui, skipping; stdlib.md, UI 13). A component is a view
@@ -16,9 +17,11 @@ import option
 // composable whose arguments are stable and equal, inferred by its
 // compiler; Elm's Html.Lazy and React's memo leave it to the author.
 
-// GroupArgs is the frame's memo of each kept group's arguments, held by
-// the runtime: Ergo has no type for a value of any comparable type.
-// law-exempt: runtime-only, with no operation a program calls; TestUISkipAgrees holds its rules (a slot compares equal to what was put or set in it; a freed slot is held no more).
+// GroupArgs is the frame's memo of each kept group's arguments, a slot
+// table (stdlib.md, UI 13): one slot per kept call, of any plain-data
+// type per call, freed when the call stops returning. A slot compares
+// equal to what was put or set in it by == (NaN never equal); a freed
+// slot is held no more, and the next put takes the last one freed.
 extern go github.com/cevr/ergo/runtime/v1.GroupArgs type GroupArgs {
 	runtimeOnly(),
 }
@@ -296,3 +299,211 @@ func Compared[E](f mut Frame[E]) int { f.compared }
 // GroupsKept is how many groups f keeps for its next pass, and so how many
 // argument slots it holds: the memo's size.
 func GroupsKept[E](f mut Frame[E]) int { argsHeld(f.args) }
+
+// argsModel is GroupArgsAgreeWithGo's reference for GroupArgs: per slot
+// its kind (0 free or never put, 1 int, 2 string, 3 a heldArgs of a
+// slice), its value, and a LIFO list of the freed slots.
+type argsModel { kind []int, ints []int, strs []string, lists [][]int, deep []bool, free []int, nfree int, held int }
+
+// modelPut is the slot a put of kind k takes in m: the last freed one,
+// else a new one.
+func modelPut(m mut argsModel, k int, n int, s string, l []int, deep bool) int {
+	let mut at = m.kind.Len()
+	if m.nfree > 0 {
+		m.nfree = m.nfree - 1
+		at = m.free[m.nfree]
+	} else {
+		m.kind = m.kind.Append(0)
+		m.ints = m.ints.Append(0)
+		m.strs = m.strs.Append("")
+		m.lists = m.lists.Append([]int{})
+		m.deep = m.deep.Append(false)
+	}
+	m.held = m.held + 1
+	modelSet(m, at, k, n, s, l, deep)
+	at
+}
+
+// modelSet makes slot at of m hold a value of kind k.
+func modelSet(m mut argsModel, at int, k int, n int, s string, l []int, deep bool) {
+	m.kind[at] = k
+	m.ints[at] = n
+	m.strs[at] = s
+	m.lists[at] = l
+	m.deep[at] = deep
+}
+
+// modelFree gives slot at of m back.
+func modelFree(m mut argsModel, at int) {
+	modelSet(m, at, 0, 0, "", []int{}, false)
+	if m.nfree < m.free.Len() {
+		m.free[m.nfree] = at
+	} else {
+		m.free = m.free.Append(at)
+	}
+	m.nfree = m.nfree + 1
+	m.held = m.held - 1
+}
+
+// heldSlot is a slot m holds, searched from v, or -1 when it holds none.
+func heldSlot(m mut argsModel, v int) int {
+	let n = m.kind.Len()
+	for d in 0..n {
+		let at = wrapped(v+d, n)
+		if m.kind[at] != 0 {
+			return at
+		}
+	}
+	-1
+}
+
+// wrapped is v in [0, n), for n > 0.
+func wrapped(v int, n int) int {
+	let r = v % n
+	if r < 0 {
+		return r + n
+	}
+	r
+}
+
+// sameInts is whether a and b hold the same ints in order.
+func sameInts(a []int, b []int) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i in 0..a.Len() {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	true
+}
+
+// intsOf is a drawn slice of v's: none, one or two of them.
+func intsOf(v int) []int {
+	let mut l = []int{}
+	for j in 0..wrapped(v, 3) {
+		l = l.Append(v + j)
+	}
+	l
+}
+
+// argsAgree is whether slot at of a answers every question as m's does:
+// Has, At and Same for each kind, Same also against other, and argsHeld.
+func argsAgree(a GroupArgs, m mut argsModel, at int, other int) bool {
+	let k = m.kind[at]
+	let h = argsAt[heldArgs[[]int]](a, at)
+	let hk = k == 3 && sameInts(h.args, m.lists[at]) && h.deep == m.deep[at]
+	let hz = k != 3 && h.args.Len() == 0 && !h.deep
+	argsHeld(a) == m.held && argsHas[int](a, at) == (k == 1) && argsHas[string](a, at) == (k == 2) && argsHas[heldArgs[[]int]](a, at) == (k == 3) && argsAt[int](a, at) == m.ints[at] && argsAt[string](a, at) == m.strs[at] && (hk || hz) && argsSame(a, at, m.ints[at]) == (k == 1) && argsSame(a, at, m.strs[at]) == (k == 2) && argsSame(a, at, other) == (k == 1 && m.ints[at] == other) && argsSame(a, at, "s\(other)") == (k == 2 && m.strs[at] == "s\(other)")
+}
+
+// GroupArgsAgreeWithGo: over any drawn sequence of puts, sets, frees and
+// questions mixing int, string and slice-bearing heldArgs values, a
+// GroupArgs answers as a model of 0-based slots with a LIFO free list:
+// the slot each put takes, Has, At, Same and argsHeld. A frame keeps a
+// group's slot while the group is kept (GroupsKept), and frees it when a
+// fresh group read state or a pass no longer writes it.
+law GroupArgsAgreeWithGo(ops []uint8, vals []int) {
+	let a = newArgs()
+	let mut m = argsModel{kind: []int{}, ints: []int{}, strs: []string{}, lists: [][]int{}, deep: []bool{}, free: []int{}, nfree: 0, held: 0}
+	for i in 0..ops.Len() {
+		let mut v = i
+		if vals.Len() > 0 {
+			v = vals[i%vals.Len()]
+		}
+		let op = int(ops[i]) % 9
+		let at = heldSlot(&m, v)
+		if op == 0 {
+			if argsPut(a, v) != modelPut(&m, 1, v, "", []int{}, false) {
+				return false
+			}
+		} else if op == 1 {
+			if argsPut(a, "s\(v)") != modelPut(&m, 2, 0, "s\(v)", []int{}, false) {
+				return false
+			}
+		} else if op == 2 {
+			let deep = v%2 == 0
+			if argsPutBy(a, heldArgs[[]int]{args: intsOf(v), deep: deep}) != modelPut(&m, 3, 0, "", intsOf(v), deep) {
+				return false
+			}
+		} else if op == 3 && at >= 0 {
+			argsSet(a, at, v)
+			modelSet(&m, at, 1, v, "", []int{}, false)
+		} else if op == 4 && at >= 0 {
+			argsSet(a, at, "s\(v)")
+			modelSet(&m, at, 2, 0, "s\(v)", []int{}, false)
+		} else if op == 5 && at >= 0 {
+			argsSetBy(a, at, heldArgs[[]int]{args: intsOf(v), deep: true})
+			modelSet(&m, at, 3, 0, "", intsOf(v), true)
+		} else if (op == 6 || op == 7) && at >= 0 {
+			argsFree(a, at)
+			modelFree(&m, at)
+		}
+		let n = m.kind.Len()
+		if n > 0 && !argsAgree(a, &m, wrapped(v, n), v) {
+			return false
+		}
+		if argsHeld(a) != m.held {
+			return false
+		}
+	}
+	framesHoldKeptGroups(ops.Len())
+}
+
+// framesHoldKeptGroups is whether a frame holds a slot for each kept
+// group of its pass (n of them) and none for a fresh group that read
+// state or a group the pass no longer writes.
+func framesHoldKeptGroups(drawn int) bool {
+	let n = 1 + drawn%3
+	let pure = func(fr mut Frame[int], s int) {
+		Column(fr, Plain()) {
+			for j in 0..n {
+				writeGroup(fr, j, func() {
+					Text(fr, "n \(j) \(s)")
+				})
+			}
+		}
+	}
+	let impure = func(fr mut Frame[int], s int) {
+		Column(fr, Plain()) {
+			writeGroup(fr, s, func() {
+				let _ = NewFlag(fr, false)
+				Text(fr, "s \(s)")
+			})
+		}
+	}
+	let bare = func(fr mut Frame[int], s int) {
+		Column(fr, Plain()) {
+			Text(fr, "s \(s)")
+		}
+	}
+	let mut f = NewFrame[int]()
+	let _ = Render(&f, pure, 0)
+	let kept = GroupsKept(&f)
+	let _ = Render(&f, bare, 1)
+	let swept = GroupsKept(&f)
+	let mut g = NewFrame[int]()
+	let _ = Render(&g, impure, 0)
+	kept == n && swept == 0 && GroupsKept(&g) == 0
+}
+
+// nanArgs is a group's arguments that hold a float.
+type nanArgs { x float64, n int }
+
+// GroupArgsNaNAndCrossTypeHold: a slot holding NaN, bare or in a record,
+// is held and never the same as NaN, so its group always runs; -0.0 is
+// the same as 0.0; and setting an int slot to a string makes it a string
+// slot, the int gone.
+law GroupArgsNaNAndCrossTypeHold(n int, s string) {
+	let a = newArgs()
+	let bare = argsPut(a, math.NaN())
+	let rec = argsPut(a, nanArgs{x: math.NaN(), n: n})
+	let zero = argsPut(a, 0.0)
+	let negZero = math.Float64frombits(uint64(1) << 63)
+	let nan = argsHas[float64](a, bare) && !argsSame(a, bare, math.NaN()) && argsHas[nanArgs](a, rec) && !argsSame(a, rec, nanArgs{x: math.NaN(), n: n}) && argsSame(a, zero, negZero)
+	let c = newArgs()
+	let k = argsPut(c, n)
+	argsSet(c, k, s)
+	nan && !argsHas[int](c, k) && argsHas[string](c, k) && argsAt[int](c, k) == 0 && argsAt[string](c, k) == s && argsHeld(c) == 1
+}

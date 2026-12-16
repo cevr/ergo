@@ -17,7 +17,7 @@
       "name": "landreach-guards-scope-wraps-twice",
       "origin": "LAND-REACH-GUARD-TABLE-AND-GLOB-MATCHER-ERGO-TWIN",
       "file": "compiler/landreach/guards.ergo",
-      "decl": "ScopeLine",
+      "decl": "ScopeIn",
       "from": "\tif strings.Contains(line, \"MemoryMax=\") {\n",
       "to": "\tif strings.Contains(line, \"MemoryMax=never\") {\n",
       "rule": "An already-scoped line naming MemoryMax= is returned unchanged instead of being wrapped a second time.",
@@ -143,6 +143,30 @@
       "rule": "A disjoint recheck prints exactly CLEAN, the word land.sh greps for, not a lowercase variant.",
       "killers": [
         "compiler/landreach:law:ReachRunTrialAndRecheckMatchGo"
+      ]
+    },
+    {
+      "name": "landgraph-big-check-in-check-memory",
+      "origin": "LAND-REACH-RUNS-THE-ERGO-BINARY r1",
+      "file": "compiler/landreach/graph.ergo",
+      "decl": "PackageChecks",
+      "from": "\t\t\t\tif pkgs.Len() > graphBigCheck {\n",
+      "to": "\t\t\t\tif false {\n",
+      "rule": "A batched package check of more than 64 packages runs in the 24G scope: one ergo check holds every package it checks, and the compiler's 123 peak at 13.06 GB cold.",
+      "killers": [
+        "compiler/landreach:law:ImporterClosureAndRecheckMatchReach"
+      ]
+    },
+    {
+      "name": "landgraph-closure-names-testdata",
+      "origin": "LAND-REACH-RUNS-THE-ERGO-BINARY r1",
+      "file": "compiler/landreach/graph.ergo",
+      "decl": "ImporterClosure",
+      "from": "\t\t\tif e.Pkg == p && !containsStr(seen, e.Importer) && !lgInTestdata(e.Importer) {\n",
+      "to": "\t\t\tif e.Pkg == p && !containsStr(seen, e.Importer) {\n",
+      "rule": "A fixture folder under testdata that imports a touched package is no importer: the closure never adds it, so no reach check line names a testdata folder.",
+      "killers": [
+        "compiler/landreach:law:ImporterClosureAndRecheckMatchReach"
       ]
     }
   ]

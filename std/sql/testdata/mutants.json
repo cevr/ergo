@@ -198,6 +198,22 @@
       "killers": [
         "std/sqltest:law:RowsReadEachRow"
       ]
+    },
+    {
+      "name": "sql-host-has-rollback-keeps-the-transaction-id",
+      "origin": "wf10 STD-SQL-HOST-HAS-NATIVE-ROWS",
+      "file": "std/sql/hostnative.ergo",
+      "from": "\tlet s = p.held(id, true) catch {",
+      "to": "\tlet s = p.held(id, false) catch {",
+      "rule": "sql-native.md, Transactions 2: Rollback removes the id, so a statement on it after is Closed, as SQLRollback's p.tx(id, true) (law HostRowsAgreeWithGoOnAScriptedEngine).",
+      "anchor": {
+        "tests": [
+          "std/sql:law:HostRowsAgreeWithGoOnAScriptedEngine"
+        ]
+      },
+      "killers": [
+        "std/sql:law:HostRowsAgreeWithGoOnAScriptedEngine"
+      ]
     }
   ]
 }
