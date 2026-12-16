@@ -1434,6 +1434,16 @@
       "to": "\tlet killersToRun = if item.Killers.Len() > 0 {\n\t\titem.Killers\n\t} else if item.Killers.Len() > 0 {\n",
       "rule": "--check-touched judges a kept row by its named killers only: it never falls back to the package's '*' killer for a row with no named killer.",
       "killers": ["compiler/cmd/ergo:law:MutantsCheckTouchedJudgesOnlyRowsOfChangedFiles"]
+    },
+    {
+      "name": "cmd-ergo-code-queries-still-a-stub",
+      "origin": "wf10 SELFHOST-CODE-QUERIES-CHECKED-SOURCE",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "DispatchExec",
+      "from": "\tif first == \"code\" {\n\t\treturn RunCode(args[1:args.Len()], workDir, environ, tooling)\n\t}\n",
+      "to": "",
+      "rule": "ergo code queries route through Dispatch to RunCode: over a memory module with a function, a call and a type, code answers describe, symbols, symbol, references, calls, api, reach and machine-of with the declaration's file and line, --json parses, and an unknown name exits 1 with stage 0's NoSymbol message instead of reporting pending backend cutover.",
+      "killers": ["compiler/cmd/ergo:CodeAnswersItsQueries"]
     }
   ]
 }
