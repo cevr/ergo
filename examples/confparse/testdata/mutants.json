@@ -1,0 +1,71 @@
+{
+  "about": "confparse's application mutants: each names the law, the test or the recorded case that kills it; judged by the example's laws and tests (scripts/mutants).",
+  "mutants": [
+    {
+      "name": "confparse-toml-trailing-underscore-accepted",
+      "origin": "wf10 TESTS-EXAMPLES-CONFPARSE-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/confparse/toml/parse.ergo",
+      "from": "\tif digits.Len() == 0 || last == '_' {\n",
+      "to": "\tif digits.Len() == 0 {\n",
+      "rule": "An underscore stands only between two digits: 10_ is refused at the end of the line (toml FailuresNameTheirPlace, the diagnostic's text and column).",
+      "killers": [
+        "examples/confparse/toml:FailuresNameTheirPlace"
+      ]
+    },
+    {
+      "name": "confparse-toml-crlf-kept",
+      "origin": "wf10 TESTS-EXAMPLES-CONFPARSE-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/confparse/toml/parse.ergo",
+      "from": "cursor{text: strings.TrimSuffix(raw, \"\\r\"), line: i + 1, pos: 0}",
+      "to": "cursor{text: raw, line: i + 1, pos: 0}",
+      "rule": "A line may end in CRLF: the reader drops the CR (ReadsEachForm, whose file ends in \\r\\n; no law feeds a CR outside a string).",
+      "killers": [
+        "examples/confparse/toml:ReadsEachForm"
+      ]
+    },
+    {
+      "name": "confparse-toml-sample-duplicate-key",
+      "origin": "wf10 TESTS-EXAMPLES-CONFPARSE-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/confparse/toml/gen.ergo",
+      "from": "let keys = []string{\"a\", \"b\",",
+      "to": "let keys = []string{\"a\", \"a\",",
+      "rule": "Sample builds only Printable documents, so PrintParses never skips a sample (law SamplesArePrintable).",
+      "killers": [
+        "examples/confparse/toml:law:SamplesArePrintable"
+      ]
+    },
+    {
+      "name": "confparse-config-clash-names-its-own-line",
+      "origin": "wf10 TESTS-EXAMPLES-CONFPARSE-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/confparse/config/problem.ergo",
+      "from": "is already defined at line \\(c.First.Line)",
+      "to": "is already defined at line \\(c.At.Line)",
+      "rule": "A clash names the line of the first upstream of the name, not its own (config FailuresNameTheirPlace; FailuresPointIntoTheText reads only Where, which is At).",
+      "killers": [
+        "examples/confparse/config:FailuresNameTheirPlace"
+      ]
+    },
+    {
+      "name": "confparse-config-sample-duplicate-upstream",
+      "origin": "wf10 TESTS-EXAMPLES-CONFPARSE-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/confparse/config/gen.ergo",
+      "from": "let names = []string{\"a\", \"b\",",
+      "to": "let names = []string{\"a\", \"a\",",
+      "rule": "Sample builds only Valid configurations, so the laws that skip an invalid one check every sample (law SamplesAreValid).",
+      "killers": [
+        "examples/confparse/config:law:SamplesAreValid"
+      ]
+    },
+    {
+      "name": "confparse-config-root-variable-misnamed",
+      "origin": "wf10 TESTS-EXAMPLES-CONFPARSE-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/confparse/config/decode.ergo",
+      "from": "if table == \"\" { Prefix + strings.ToUpper(key) }",
+      "to": "if table == \"\" { Prefix + \"ROOT_\" + strings.ToUpper(key) }",
+      "rule": "CONFPARSE_NAME overrides the root's name (law VariablesWin; EnvWins sets only the port and no case sets CONFPARSE_NAME).",
+      "killers": [
+        "examples/confparse/config:law:VariablesWin"
+      ]
+    }
+  ]
+}
