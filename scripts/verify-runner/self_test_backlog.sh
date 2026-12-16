@@ -1,7 +1,7 @@
 #!/bin/sh
 # self_test_backlog.sh: the self-tests of backlog.sh's scope stop, bound.sh's
-# scope collection and run.sh's per-step scope cleanup, run by TestSelfTests
-# (main_test.go) and by "sh run.sh --self-test" on a box without Go. They port
+# scope collection and run.sh's per-step scope cleanup, run by "sh run.sh
+# --self-test" on a box without Go. They port
 # TestBacklogRunsTheItemAfterAScopeThatDidNotEnd and
 # TestRunStepScopeDoesNotCollideOnLingeringChild. On a box where
 # systemd-run --user is unavailable they print a skip and exit 0.
@@ -55,16 +55,18 @@ fail() {
 }
 
 # make_repo SRC makes SRC a git repository with one commit: an executable
-# bin/ergo and a README, so backlog.sh's checkout takes it as the built tree
-# without a clone or a Go build.
+# bin/ergo, bin/ergo-self and a README, so backlog.sh's checkout takes it as
+# the built tree without a clone or a build.
 make_repo() {
 	src=$1
 	mkdir -p "$src/bin"
-	printf '#!/bin/sh\nexit 0\n' > "$src/bin/ergo"
-	chmod 755 "$src/bin/ergo"
+	for b in ergo ergo-self; do
+		printf '#!/bin/sh\nexit 0\n' > "$src/bin/$b"
+		chmod 755 "$src/bin/$b"
+	done
 	printf 'backlog test\n' > "$src/README"
 	git --no-optional-locks -C "$src" init -q
-	git --no-optional-locks -C "$src" add bin/ergo README
+	git --no-optional-locks -C "$src" add bin/ergo bin/ergo-self README
 	git --no-optional-locks -C "$src" -c user.name=verify-runner -c user.email=verify-runner@example.com \
 		-c commit.gpgsign=false commit -q --no-verify -m one
 	git --no-optional-locks -C "$src" rev-parse HEAD

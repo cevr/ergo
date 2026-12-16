@@ -223,11 +223,13 @@ func callC[E objfmt.Emitter](c mut Ctx, e mut E, sym uint32, args []CArg, res CR
 
 // intText sets ins.D to the decimal text of the integer ins.Xs[0],
 // signed or not: its digits built backwards in 48 bytes of stack, then
-// copied into a fresh cell (ergo_rc_alloc).
+// copied into a fresh cell (ergo_rc_alloc). The value and the cell are in
+// RetReg(0), which on arm64 is also the first argument register, so the
+// digit pointer and the copy's cursor are registers apart from it.
 func intText[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, signed bool) {
 	let a = c.regs.args
 	let x = c.regs.rets[0]
-	let p = a[0]
+	let p = c.regs.tmps[1]
 	let ten = a[1]
 	let digit = a[3]
 	let neg = a[4]
@@ -276,14 +278,15 @@ func intText[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, signed bool) {
 	e.MoveImm(a[1], uint64(0))
 	e.MoveImm(a[2], uint64(0))
 	e.Call(rtSym(c, "ergo_rc_alloc"))
-	e.Move(a[0], x)
+	let dst = a[3]
+	e.Move(dst, x)
 	e.Load(a[1], sp, 0, 8, false)
 	e.Load(a[2], sp, 8, 8, false)
 	let copy = e.Label()
 	e.Place(copy)
 	e.Load(t, a[1], 0, 1, false)
-	e.Store(t, a[0], 0, 1)
-	e.ArithImm(objfmt.ArithAdd, a[0], 1)
+	e.Store(t, dst, 0, 1)
+	e.ArithImm(objfmt.ArithAdd, dst, 1)
 	e.ArithImm(objfmt.ArithAdd, a[1], 1)
 	e.ArithImm(objfmt.ArithSub, a[2], 1)
 	e.CompareImm(a[2], 0)
@@ -678,9 +681,71 @@ func refCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, s string) fails 
 		try callC(c, e, sym, []CArg{ArgAddr{V: ins.D}, w(x[0]), w(x[1]), ArgK{K: c.P.Types.Types[rt].Size}, ArgK{K: pair.Fields[1].Off}, ArgK{K: pair.Size}}, NoResult)
 	}
 }
+// slotsCall calls the ui slot-table rows (ergo_slots.c): the handle and
+// the descriptor go as words, an index as a signed word, and a value
+// crosses by the address of its local (const void*) or, for same/set/at's
+// out slot, by the address it is written at (void*).
+func slotsCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let x = ins.Xs
+	let s = ins.S
+	let w = func(v int) CArg { ArgWord{V: v, Off: 0, Width: 8, Signed: false} }
+	let iw = func(v int) CArg { ArgWord{V: v, Off: 0, Width: 8, Signed: true} }
+	let sym = rtSym(c, s)
+	if s == "ergo_slots_new" && x.Len() == 0 {
+		if ins.D < 0 {
+			return refuse(*c, "ext", "\(s) with no destination")
+		}
+		try callC(c, e, sym, []CArg{}, InRegs{D: ins.D})
+		return
+	}
+	if s == "ergo_slots_put" && x.Len() == 3 {
+		if ins.D < 0 {
+			return refuse(*c, "ext", "\(s) with no destination")
+		}
+		try callC(c, e, sym, []CArg{w(x[0]), w(x[1]), ArgAddr{V: x[2]}}, InRegs{D: ins.D})
+		return
+	}
+	if s == "ergo_slots_same" && x.Len() == 4 {
+		if ins.D < 0 {
+			return refuse(*c, "ext", "\(s) with no destination")
+		}
+		try callC(c, e, sym, []CArg{w(x[0]), w(x[1]), iw(x[2]), ArgAddr{V: x[3]}}, InRegs{D: ins.D})
+		return
+	}
+	if s == "ergo_slots_set" && x.Len() == 4 {
+		try callC(c, e, sym, []CArg{w(x[0]), w(x[1]), iw(x[2]), ArgAddr{V: x[3]}}, NoResult)
+		return
+	}
+	if s == "ergo_slots_has" && x.Len() == 3 {
+		if ins.D < 0 {
+			return refuse(*c, "ext", "\(s) with no destination")
+		}
+		try callC(c, e, sym, []CArg{w(x[0]), w(x[1]), iw(x[2])}, InRegs{D: ins.D})
+		return
+	}
+	if s == "ergo_slots_at" && x.Len() == 3 {
+		if ins.D < 0 {
+			return refuse(*c, "ext", "\(s) with no destination")
+		}
+		try callC(c, e, sym, []CArg{ArgAddr{V: ins.D}, w(x[0]), w(x[1]), iw(x[2])}, NoResult)
+		return
+	}
+	if s == "ergo_slots_free" && x.Len() == 2 {
+		try callC(c, e, sym, []CArg{w(x[0]), iw(x[1])}, NoResult)
+		return
+	}
+	if s == "ergo_slots_held" && x.Len() == 1 {
+		if ins.D < 0 {
+			return refuse(*c, "ext", "\(s) with no destination")
+		}
+		try callC(c, e, sym, []CArg{w(x[0])}, InRegs{D: ins.D})
+		return
+	}
+	return refuse(*c, "ext", "\(s) with \(x.Len()) arguments")
+}
 // byAddress is whether extern row s is a handle's (a cell, a queue,
 // a secret), whose T values cross by address (handleCall).
-func byAddress(s string) bool { strings.HasPrefix(s, "ergo_ref_") || strings.HasPrefix(s, "ergo_queue_") || strings.HasPrefix(s, "ergo_redacted_") || strings.HasPrefix(s, "ergo_set_") || strings.HasPrefix(s, "ergo_task_") || s == "ergo_tasks_transform" || strings.HasPrefix(s, "ergo_timeline_") }
+func byAddress(s string) bool { strings.HasPrefix(s, "ergo_ref_") || strings.HasPrefix(s, "ergo_queue_") || strings.HasPrefix(s, "ergo_redacted_") || strings.HasPrefix(s, "ergo_set_") || strings.HasPrefix(s, "ergo_task_") || s == "ergo_tasks_transform" || strings.HasPrefix(s, "ergo_timeline_") || strings.HasPrefix(s, "ergo_slots_") }
 
 // handleCall calls a handle's row. Redacted is a Ref nothing writes: new
 // and reveal are the Ref's new and get.
@@ -694,6 +759,8 @@ func handleCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmit
 		try refCall(c, e, ins, s)
 	} else if strings.HasPrefix(s, "ergo_set_") || strings.HasPrefix(s, "ergo_task_") || s == "ergo_tasks_transform" {
 		try taskCall(c, e, ins)
+	} else if strings.HasPrefix(s, "ergo_slots_") {
+		try slotsCall(c, e, ins)
 	} else if strings.HasPrefix(s, "ergo_timeline_") {
 		try timelineCall(c, e, ins)
 	} else {
