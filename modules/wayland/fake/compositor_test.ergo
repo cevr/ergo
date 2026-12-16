@@ -708,3 +708,29 @@ test ProtocolViolationFailsTyped {
 	Step(stale.f)
 	assert violationIs(stale.f, xdgId, uint32(1))
 }
+
+// limitsOf is the toplevel's recorded size limits as [minW, minH,
+// maxW, maxH], the same package's view of the compositor state.
+func limitsOf(f FakeCompositor) []int {
+	for o in f.st.Get().objs {
+		if o.kind == kToplevel {
+			return []int{o.minW, o.minH, o.maxW, o.maxH}
+		}
+	}
+	[]int{0, 0, 0, 0}
+}
+
+// ToplevelLimitsKept kills mutant wayland-xdg-size-opcodes-swapped:
+// a client that sends set_min_size(w,h) then set_max_size(W,H) —
+// proto opcodes 8 then 7, same arity — leaves the toplevel with
+// exactly that minimum and maximum.
+test ToplevelLimitsKept {
+	let r = newRig()
+	let hs = handshake(r)
+	assert hs.Ok
+	assert sendMsg(r.c, proto.SetMinSize(topId, int32(320), int32(240)))
+	assert sendMsg(r.c, proto.SetMaxSize(topId, int32(1920), int32(1080)))
+	Step(r.f)
+	assert noViolation(r.f)
+	assert limitsOf(r.f) == []int{320, 240, 1920, 1080}
+}

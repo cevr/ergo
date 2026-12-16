@@ -92,6 +92,8 @@ let opXdgSurfaceSetWindowGeometry = uint16(3)
 let opXdgSurfaceAckConfigure = uint16(4)
 let evXdgSurfaceConfigure = uint16(0)
 let opToplevelDestroy = uint16(0)
+let opToplevelSetMaxSize = uint16(7)
+let opToplevelSetMinSize = uint16(8)
 let evToplevelConfigure = uint16(0)
 let evToplevelClose = uint16(1)
 let opSeatGetPointer = uint16(0)
@@ -163,12 +165,16 @@ type fakeObject {
 	xdg           uint32,
 	attachBuf     uint32,
 	presentedBuf  uint32,
+	minW          int,
+	minH          int,
+	maxW          int,
+	maxH          int,
 	damage        []scene.Rect,
 }
 
 // obj is a fresh bound object with no kind state yet.
 func obj(id uint32, kind int) fakeObject {
-	fakeObject{id: id, kind: kind, poolSize: 0, fd: 0, pool: uint32(0), offset: 0, w: 0, h: 0, stride: 0, format: uint32(0), surf: uint32(0), pendingSerial: uint32(0), hasPending: false, acked: false, xdg: uint32(0), attachBuf: uint32(0), presentedBuf: uint32(0), damage: []scene.Rect{}}
+	fakeObject{id: id, kind: kind, poolSize: 0, fd: 0, pool: uint32(0), offset: 0, w: 0, h: 0, stride: 0, format: uint32(0), surf: uint32(0), pendingSerial: uint32(0), hasPending: false, acked: false, xdg: uint32(0), attachBuf: uint32(0), presentedBuf: uint32(0), minW: 0, minH: 0, maxW: 0, maxH: 0, damage: []scene.Rect{}}
 }
 
 // fdCell carries one received descriptor through a queue: a plain
@@ -459,7 +465,7 @@ func onKind(s fakeState, o fakeObject, m wire.Message, fdCount int, firstFd int)
 		return onXdgSurface(s, o, m)
 	}
 	if o.kind == kToplevel {
-		return onToplevel(s, m)
+		return onToplevel(s, o, m)
 	}
 	if o.kind == kSeat {
 		return onSeat(s, m)
@@ -979,11 +985,11 @@ func onXdgSurface(s fakeState, o fakeObject, m wire.Message) (fakeState, []wire.
 	(s2, replies, 0)
 }
 
-// onToplevel accepts the toplevel requests a window sends. Opcodes 7
-// and 8 carry zero arguments as the maximized toggles of xdg-shell.xml
-// and two size words as modules/wayland/proto spells set_max_size and
-// set_min_size there; 11 and 12 are those two in the XML's own order.
-func onToplevel(s fakeState, m wire.Message) (fakeState, []wire.Message, int) {
+// onToplevel accepts the toplevel requests a window sends, decoded
+// by modules/wayland/proto's constants only: 7 is set_max_size and 8
+// is set_min_size, each two size words recorded as the toplevel's
+// limits. The two share an arity, so no other numbering is accepted.
+func onToplevel(s fakeState, o fakeObject, m wire.Message) (fakeState, []wire.Message, int) {
 	if m.Opcode == opToplevelDestroy {
 		let d = decMsg(m, []wire.ArgKind{}, 0)
 		if d.Err != "" {
@@ -1026,15 +1032,19 @@ func onToplevel(s fakeState, m wire.Message) (fakeState, []wire.Message, int) {
 		}
 		return (s, []wire.Message{}, 0)
 	}
-	if m.Opcode == uint16(7) || m.Opcode == uint16(8) {
-		if m.Payload.Len() == 0 {
-			return (s, []wire.Message{}, 0)
-		}
+	if m.Opcode == opToplevelSetMaxSize {
 		let d = decMsg(m, []wire.ArgKind{wire.IntKind, wire.IntKind}, 0)
 		if d.Err != "" {
 			return badArgs(s, m, d.Err)
 		}
-		return (s, []wire.Message{}, 0)
+		return (setObj(s, fakeObject{..o, maxW: int(intAt(d.Args, 0)), maxH: int(intAt(d.Args, 1))}), []wire.Message{}, 0)
+	}
+	if m.Opcode == opToplevelSetMinSize {
+		let d = decMsg(m, []wire.ArgKind{wire.IntKind, wire.IntKind}, 0)
+		if d.Err != "" {
+			return badArgs(s, m, d.Err)
+		}
+		return (setObj(s, fakeObject{..o, minW: int(intAt(d.Args, 0)), minH: int(intAt(d.Args, 1))}), []wire.Message{}, 0)
 	}
 	if m.Opcode == uint16(9) {
 		let d = decMsg(m, []wire.ArgKind{wire.ObjectKind, wire.IntKind, wire.IntKind}, 0)
@@ -1045,13 +1055,6 @@ func onToplevel(s fakeState, m wire.Message) (fakeState, []wire.Message, int) {
 	}
 	if m.Opcode == uint16(10) || m.Opcode == uint16(13) {
 		let d = decMsg(m, []wire.ArgKind{}, 0)
-		if d.Err != "" {
-			return badArgs(s, m, d.Err)
-		}
-		return (s, []wire.Message{}, 0)
-	}
-	if m.Opcode == uint16(11) || m.Opcode == uint16(12) {
-		let d = decMsg(m, []wire.ArgKind{wire.IntKind, wire.IntKind}, 0)
 		if d.Err != "" {
 			return badArgs(s, m, d.Err)
 		}
