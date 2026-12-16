@@ -7,6 +7,7 @@ import compiler/check/load
 import compiler/nativert
 import compiler/nb2/backend
 import compiler/nb2/fromcheck
+import exec
 import fs
 import fstest
 import strings
@@ -68,4 +69,72 @@ func runnerLawOutcome(r LawResult) backend.CaseOutcome {
 	}
 	let why = if r.InterpWhy == "interp returned false" { "the law is false" } else { r.InterpWhy }
 	backend.CaseFail{Why: why, At: r.Input}
+}
+
+// NativeImageRunner is where and over what a package is judged natively:
+// its image folder, the prebuilt runtime objects its tests and laws link,
+// and the seed its laws draw from.
+type NativeImageRunner {
+	NativeDir   string,
+	RuntimeObjs [][]byte,
+	Seed        uint64,
+}
+
+// JudgeNative is Judge on the native route: tests through
+// RunAssertsNative and laws through RunLoaded (the path nb2 laws runs, its
+// native and counted tiers). A verdict the native path refuses keeps the
+// interpreter's verdict, as RunAssertsNative documents.
+func JudgeNative(n NativeImageRunner, prog load.Program, root string, externs string) []backend.TestCase fails backend.Refused needs fs.Files | fs.Writes | exec.Runner {
+	let rows = if externs != "" {
+		fromcheck.Rows(externs) catch {
+		case fromcheck.Refused as r:
+			return backend.Refused{"native.externs: " + r.Why}
+		}
+	} else {
+		[]nativert.Row{}
+	}
+	let loaded = Loaded{Program: prog, Targets: []string{root}, Rows: rows, StdDir: ""}
+	let seed = if n.Seed == 0 { uint64(1) } else { n.Seed }
+	let opts = Options{..DefaultOptions(n.NativeDir), Seed: seed, RuntimeObjs: n.RuntimeObjs}
+	let mut out = []backend.TestCase{}
+	for r in RunAssertsNative(loaded, opts).Results {
+		let outcome = match r.Status {
+		case AssertPass:
+			backend.CasePass{""}
+		case AssertFail:
+			backend.CaseFail{Why: r.Msg, At: ""}
+		case AssertRefused:
+			backend.CaseRefused{r.Msg}
+		case AssertDisagree:
+			backend.CaseDisagree{r.Msg}
+		}
+		out = out.Append(backend.TestCase{Name: r.Name, Label: r.Name, Outcome: outcome})
+	}
+	for r in RunLoaded(loaded, opts).Results {
+		out = out.Append(backend.TestCase{Name: r.Name, Label: r.Label, Outcome: runnerLawNativeOutcome(r)})
+	}
+	out
+}
+
+// runnerLawNativeOutcome is a law's native verdict as the report prints
+// it: a tier the native path refused falls back to the interpreter's
+// verdict, a difference between the tiers is reported as that difference,
+// and both native tiers holding is the law's held verdict.
+func runnerLawNativeOutcome(r LawResult) backend.CaseOutcome {
+	if r.NativeStatus == VRefused || r.RCStatus == VRefused {
+		return runnerLawOutcome(r)
+	}
+	if r.NativeStatus != VHolds {
+		if r.NativeStatus == VDisagree {
+			return backend.CaseDisagree{r.NativeWhy}
+		}
+		return backend.CaseFail{Why: r.NativeWhy, At: r.NativeInput}
+	}
+	if r.RCStatus != VHolds {
+		if r.RCStatus == VDisagree {
+			return backend.CaseDisagree{r.RCWhy}
+		}
+		return backend.CaseFail{Why: r.RCWhy, At: r.RCInput}
+	}
+	runnerLawOutcome(r)
 }

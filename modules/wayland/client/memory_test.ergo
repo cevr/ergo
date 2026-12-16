@@ -1,0 +1,11 @@
+// Named contexts bind the memory transport to the Transport contract's
+// laws.
+let onMemoryTransport = context { Transport: freshEnd() }
+
+// freshEnd is one open end of a fresh in-memory pair: the Transport
+// provider the contract's laws run under, one per case.
+func freshEnd() FakeTransport {
+	let (a, b) = NewPair()
+	b.Close()
+	a
+}

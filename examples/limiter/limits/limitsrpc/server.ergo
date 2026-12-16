@@ -29,12 +29,13 @@ func handle[R](tag string, payload string, answer func(r Request) limitsapi.Outc
 		case rpc.Unrepresentable as u:
 			return rpc.Refuse[string](u)
 		}
+	case PeekRequest:
 	case AdvanceRequest as r:
 		exactAdvanceRequest(r) catch {
 		case rpc.Unrepresentable as u:
 			return rpc.Refuse[string](u)
 		}
-	case _:
+	case BucketsRequest:
 	}
 	match answer(req) {
 	case limitsapi.Done as done:

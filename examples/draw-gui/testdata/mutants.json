@@ -1,5 +1,5 @@
 {
-  "about": "draw-gui's application mutants (wf10 corpus wave GP3a): edits of the example, each with the law or the test that kills it. A killer examples/draw-gui/PKG:law L is `ergo test examples/draw-gui/PKG --law L`; cmd/ergo:TestDrawGuiAgreesWithControl is the seeded agreement property against the plain reference model and the hand Go control, which kills the mutants no law sees.",
+  "about": "draw-gui's application mutants (wf10 corpus wave GP3a): edits of the example, each with the law or the test that kills it. A killer examples/draw-gui/PKG:law L is `ergo test examples/draw-gui/PKG --law L`.",
   "mutants": [
     {
       "name": "draw-line-indexes-its-box",

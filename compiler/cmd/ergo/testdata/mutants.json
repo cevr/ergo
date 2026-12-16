@@ -156,16 +156,6 @@
       "killers": ["compiler/cmd/ergo:TestCmdRunsBodiesAndRefusesTheCompiledTier"]
     },
     {
-      "name": "testexec-runs-bodies-cmd-emitted-answers",
-      "origin": "wf10 TESTEXEC-RUNS-BODIES",
-      "file": "compiler/cmd/ergo/test_cmd.ergo",
-      "decl": "compiledTierFlag",
-      "from": "\tif opts.Emitted {\n\t\treturn \"--emitted\"\n\t}\n",
-      "to": "\tif false && opts.Emitted {\n\t\treturn \"--emitted\"\n\t}\n",
-      "rule": "A flag bin/ergo answers only with its compiled test binary is refused (exit 2), never answered by the evaluator as if the flag were absent.",
-      "killers": ["compiler/cmd/ergo:TestCmdRunsBodiesAndRefusesTheCompiledTier"]
-    },
-    {
       "name": "testexec-runs-bodies-cmd-no-std-checks-as-is",
       "origin": "wf10 TESTEXEC-RUNS-BODIES",
       "file": "compiler/cmd/ergo/test_cmd.ergo",
@@ -1434,6 +1424,56 @@
       "to": "\tlet killersToRun = if item.Killers.Len() > 0 {\n\t\titem.Killers\n\t} else if item.Killers.Len() > 0 {\n",
       "rule": "--check-touched judges a kept row by its named killers only: it never falls back to the package's '*' killer for a row with no named killer.",
       "killers": ["compiler/cmd/ergo:law:MutantsCheckTouchedJudgesOnlyRowsOfChangedFiles"]
+    },
+    {
+      "name": "cmd-ergo-code-queries-still-a-stub",
+      "origin": "wf10 SELFHOST-CODE-QUERIES-CHECKED-SOURCE",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "DispatchExec",
+      "from": "\tif first == \"code\" {\n\t\treturn RunCode(args[1:args.Len()], workDir, environ, tooling)\n\t}\n",
+      "to": "",
+      "rule": "ergo code queries route through Dispatch to RunCode: over a memory module with a function, a call and a type, code answers describe, symbols, symbol, references, calls, api, reach and machine-of with the declaration's file and line, --json parses, and an unknown name exits 1 with stage 0's NoSymbol message instead of reporting pending backend cutover.",
+      "killers": ["compiler/cmd/ergo:CodeAnswersItsQueries"]
+    },
+    {
+      "name": "cmd-ergo-test-emitted-reads-the-interpreter",
+      "origin": "wf10 ERGO-TEST-EMITTED-RUNS-ONE-NATIVE-TEST-IMAGE",
+      "file": "compiler/cmd/ergo/test_cmd.ergo",
+      "decl": "testCmdEmittedPackage",
+      "from": "\tlet runner = laws.NativeImageRunner{NativeDir: imageDir, RuntimeObjs: testCmdRuntime(), Seed: seed}\n",
+      "to": "\tlet runner = laws.NativeImageRunner{NativeDir: \"\", RuntimeObjs: [][]byte{}, Seed: seed}\n",
+      "rule": "--emitted hands the native judge a work folder and the prebuilt runtime so the package's tests and laws link and run native images, never reading the interpreter's verdict without running an image.",
+      "killers": ["compiler/cmd/ergo:EmittedRunsOneNativeTestImage"]
+    },
+    {
+      "name": "cmd-ergo-lib-ts-drops-last-symbol",
+      "origin": "wf10 TSFFI-BINDS-THE-NATIVE-SHARED-OBJECT",
+      "file": "compiler/tsffi/contract.ergo",
+      "decl": "EmitBunFFI",
+      "from": "\tfor fn in 0..int(FuncCount(c)) {\n",
+      "to": "\tfor fn in 0..(int(FuncCount(c)) - 1) {\n",
+      "rule": "the bun:ffi loader declares every exported function of the contract, so dropping the last symbol leaves an exported header function without its FFI binding and the law catches it.",
+      "killers": ["compiler/cmd/ergo:law:TheTsBindingNamesEachExportedSymbol"]
+    },
+    {
+      "name": "cmd-ergo-task-gen-still-a-stub",
+      "origin": "wf10 SELFHOST-TASK-GEN-RUNS-THE-GENERATORS",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "DispatchExec",
+      "from": "\tif first == \"task\" {\n\t\treturn RunTask(args[1:args.Len()], workDir, environ, tooling)\n\t}\n",
+      "to": "",
+      "rule": "DispatchExec routes ergo task to RunTask before LookupCommand reaches the stub hook, so task gen runs the module's generators instead of printing pending backend cutover with exit 2.",
+      "killers": ["compiler/cmd/ergo:law:TaskGenCheckSeesAStaleOutput"]
+    },
+    {
+      "name": "cmd-ergo-task-gen-check-never-stale",
+      "origin": "wf10 SELFHOST-TASK-GEN-RUNS-THE-GENERATORS",
+      "file": "compiler/task/gen.ergo",
+      "decl": "genExecute",
+      "from": "\t\t\tif freshDigest != have {\n",
+      "to": "\t\t\tif false && freshDigest != have {\n",
+      "rule": "task gen --check compares each freshly written output's digest with the tree's and names a differing file with exit 1, so disabling the comparison would let a stale output pass check.",
+      "killers": ["compiler/cmd/ergo:law:TaskGenCheckSeesAStaleOutput"]
     }
   ]
 }

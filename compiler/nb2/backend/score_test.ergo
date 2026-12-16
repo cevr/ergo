@@ -283,3 +283,79 @@ law NativeBodiesIncludesExternTypeMethods(seed int) {
 	assert !Unsound(s)
 	true
 }
+
+// MemberLawsInstantiateBuiltinGenericAndEmbeddedClaims proves that the
+// scoreboard instantiates a member law at every provider class a loaded
+// program claims it with: a function claim on a built-in slice receiver
+// ([]int) and on a built-in map receiver (Map[int, int]), a generic
+// container Box[T] claiming the parameterized role Functor[T] whose
+// operation has its own type parameter U (Self and the role's T at int),
+// and a type that claims a role two embeddings away from the law's owner
+// (the private node claims Leaf, Leaf embeds Mid, Mid embeds Root). No
+// member law stays uninstantiated and no instance is refused.
+law MemberLawsInstantiateBuiltinGenericAndEmbeddedClaims(seed int) {
+	let k = (seed%7 + 7) % 7
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m/ops") catch { case fs.Denied | fs.Failed: return false }
+	mem.MkdirAll("/m/impl") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	let opsSrc = []string{
+		"type Counted {",
+		"	Count() int,",
+		"	law CountNonNeg(x Self) { x.Count() >= 0 },",
+		"}",
+		"func Count(xs []int) int implements Counted {",
+		"	let mut n = 0",
+		"	for _ in xs {",
+		"		n = n + 1",
+		"	}",
+		"	n",
+		"}",
+		"func Count(m Map[int, int]) int implements Counted {",
+		"	let mut n = 0",
+		"	for _, _ in m {",
+		"		n = n + 1",
+		"	}",
+		"	n",
+		"}",
+		"type Functor[T own] {",
+		"	Map[U](f func(x T) U) Self[U],",
+		"	law MapIdentity(x Self) { x.Map(func(v T) T { v }) == x },",
+		"}",
+		"type Root {",
+		"	Depth() int,",
+		"	law DepthNonNeg(x Self) { x.Depth() >= 0 },",
+		"}",
+		"type Mid {",
+		"	..Root,",
+		"}",
+		"type Leaf {",
+		"	..Mid,",
+		"	Tag() int,",
+		"}",
+	}
+	let implSrc = []string{
+		"import m/ops",
+		"type Box[T] { Value T } implements ops.Functor[T]",
+		"func Map[T, U](b Box[T], f func(x T) U) Box[U] {",
+		"	Box[U]{Value: f(b.Value)}",
+		"}",
+		"type node { D int } implements ops.Leaf",
+		"func Depth(n node) int { if n.D < 0 { -n.D } else { n.D + \(k) } }",
+		"func Tag(n node) int { n.D }",
+	}
+	mem.WriteFile("/m/ops/ops.ergo", strings.Join(opsSrc, "\n")+"\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/impl/impl.ergo", strings.Join(implSrc, "\n")+"\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"./ops", "./impl"}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		let (r, prog) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		assert r.Checked
+		let s = SelfScore(prog, "")
+		let mut why = s.Uninstantiated
+		for rf in s.Refusals {
+			why = why.Append(rf.Func + ": " + rf.Why)
+		}
+		assert strings.Join(why, "; ") == ""
+		s.Uninstantiated.Len() == 0 && s.Refusals.Len() == 0 && s.InstLowered == s.InstTotal
+	}
+}
