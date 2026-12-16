@@ -59,6 +59,19 @@ func PriorityNamed(name string) option.Option[Priority] {
 	}
 }
 
+// PriorityNamesRoundTrip: the name of a priority reads back as it, and a
+// name reads as a priority only when it is that priority's name, so an
+// unknown name is None.
+law PriorityNamesRoundTrip(p Priority, name string) {
+	let read = match PriorityNamed(name) {
+	case option.Some[Priority] as q:
+		PriorityName(q.Value) == name
+	case option.None:
+		true
+	}
+	read && PriorityNamed(PriorityName(p)) == option.Some[Priority]{Value: p}
+}
+
 // Priorities is every priority, least urgent first.
 let Priorities = []Priority{Low, Medium, High, Urgent}
 

@@ -1,0 +1,82 @@
+{
+  "about": "tasks-cli's application mutants; each names the law or the test of the example that kills it.",
+  "mutants": [
+    {
+      "name": "tasks-cli-priority-unknown-name-is-low",
+      "origin": "wf10/TESTS-EXAMPLES-TASKS-CLI-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/tasks-cli/tasks/task.ergo",
+      "from": "\tcase _:\n\t\toption.None",
+      "to": "\tcase _:\n\t\toption.Some[Priority]{Value: Low}",
+      "rule": "A name that is no priority's name reads as None, not as a priority (law PriorityNamesRoundTrip).",
+      "killers": [
+        "examples/tasks-cli/tasks:law:PriorityNamesRoundTrip"
+      ]
+    },
+    {
+      "name": "tasks-cli-empty-listing-prints-nothing",
+      "origin": "wf10/TESTS-EXAMPLES-TASKS-CLI-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/tasks-cli/cli/render.ergo",
+      "from": "\t\treturn \"no tasks\\n\"",
+      "to": "\t\treturn \"\"",
+      "rule": "A listing of no task says \"no tasks\" (test ASession; no recorded case lists an empty board).",
+      "killers": [
+        "examples/tasks-cli/cli:ASession"
+      ]
+    },
+    {
+      "name": "tasks-cli-confirm-takes-the-raw-line",
+      "origin": "wf10/TESTS-EXAMPLES-TASKS-CLI-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/tasks-cli/cli/confirm.ergo",
+      "from": "\t\tlet answer = strings.ToLower(strings.TrimSpace(line))",
+      "to": "\t\tlet answer = strings.ToLower(line)",
+      "rule": "The [y/N] prompt reads \"y\" or \"yes\" with spaces around it as yes (test CloseAsksFirst: \" Yes \" closes).",
+      "killers": [
+        "examples/tasks-cli/cli:CloseAsksFirst"
+      ]
+    },
+    {
+      "name": "tasks-cli-already-closed-told-as-not-found",
+      "origin": "wf10/TESTS-EXAMPLES-TASKS-CLI-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/tasks-cli/cli/run.ergo",
+      "from": "\t\treturn os.Exit{Code: 1, Message: \"tasks-cli: task \\(a.ID) is closed already\"}",
+      "to": "\t\treturn os.Exit{Code: 1, Message: \"tasks-cli: no task \\(a.ID)\"}",
+      "rule": "Run tells each failure by its own message: a second close says the task is closed already, not that there is no task (test EachFailureHasItsExit).",
+      "killers": [
+        "examples/tasks-cli/cli:EachFailureHasItsExit"
+      ]
+    },
+    {
+      "name": "tasks-cli-fish-flag-line-drops-its-command",
+      "origin": "wf10/TESTS-EXAMPLES-TASKS-CLI-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/tasks-cli/cli/completion.ergo",
+      "from": "\t\t\tout = out + \"complete -c tasks-cli -n '__fish_seen_subcommand_from \" + s.Name + \"' -l \" + f + \"\\n\"",
+      "to": "\t\t\tout = out + \"complete -c tasks-cli -l \" + f + \"\\n\"",
+      "rule": "The fish script offers a command's flag only after that command (test CompletionScripts; CompletionsMatchTheParser holds the table, not the script).",
+      "killers": [
+        "examples/tasks-cli/cli:CompletionScripts"
+      ]
+    },
+    {
+      "name": "tasks-cli-file-line-feed-leads",
+      "origin": "wf10/TESTS-EXAMPLES-TASKS-CLI-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/tasks-cli/file/line.ergo",
+      "from": "\t\tout = out + Encode(t) + \"\\n\"",
+      "to": "\t\tout = out + \"\\n\" + Encode(t)",
+      "rule": "The file holds one item per line, each ending in a line feed (test TheFileForm; DecodeAll skips a leading empty line, so the Board laws and RoundTrip read the mutant's file back).",
+      "killers": [
+        "examples/tasks-cli/file:TheFileForm"
+      ]
+    },
+    {
+      "name": "tasks-cli-corrupt-line-loses-its-number",
+      "origin": "wf10/TESTS-EXAMPLES-TASKS-CLI-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/tasks-cli/file/board.ergo",
+      "from": "\t\treturn tasks.Broken{Reason: \"\\(b.path):\\(c.Line): not a task: \\(c.Text)\"}",
+      "to": "\t\treturn tasks.Broken{Reason: \"\\(b.path): not a task: \\(c.Text)\"}",
+      "rule": "A corrupt line is told with its file and line number (test ACorruptLineIsBroken).",
+      "killers": [
+        "examples/tasks-cli/file:ACorruptLineIsBroken"
+      ]
+    }
+  ]
+}
