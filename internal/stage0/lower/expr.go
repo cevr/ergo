@@ -1328,6 +1328,11 @@ func (fc *funcCtx) sliceExpr(x *syntax.SliceExpr) string {
 			// place) and a cut into spare capacity a Go bounds defect.
 			if low == "" {
 				low = "0"
+			} else if !isInt(fc.typeOf(x.Low)) {
+				low = "int(" + low + ")" // SliceCut takes int bounds
+			}
+			if !isInt(fc.typeOf(x.High)) {
+				high = "int(" + high + ")"
 			}
 			return fc.l.taskPkg() + ".SliceCut(" + parts[0] + ", " + low + ", " + high + ")"
 		}

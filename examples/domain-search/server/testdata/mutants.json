@@ -1,0 +1,16 @@
+{
+  "about": "domain-search server package mutants: each names the recorded-wire check that kills it.",
+  "mutants": [
+    {
+      "name": "ds-wire-not-json-type-400",
+      "origin": "wf10/TESTS-EXAMPLES-DOMAIN-SEARCH-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/domain-search/server/server.ergo",
+      "from": "\t\treturn refused(415)\n",
+      "to": "\t\treturn refused(400)\n",
+      "rule": "A content type that is not JSON is 415, as the recorded origin answers (WireAgreesWithOrigin, 15-not-json-type).",
+      "killers": [
+        "examples/domain-search/server:WireAgreesWithOrigin"
+      ]
+    }
+  ]
+}

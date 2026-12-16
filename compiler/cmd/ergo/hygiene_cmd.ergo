@@ -543,7 +543,8 @@ func hygienePlanted(path string, text string) (fstest.Memory, bool) {
 // that rule's finding and exit 1; a bad flag and a folder that is no
 // repository root exit 2; and without --root it finds the root by walking
 // up from the work directory. Each rule family has its planted violation.
-law VerifyHygieneMatchesRulesAndPassesRepo(seed int) {
+// The fixture is fixed, so the law takes no parameter and runs one case.
+law VerifyHygieneMatchesRulesAndPassesRepo() {
 	let mut ok = true
 	let clean = hygieneFixture(&ok)
 	assert ok
@@ -583,7 +584,7 @@ law VerifyHygieneMatchesRulesAndPassesRepo(seed int) {
 	assert strings.Contains(retiredOut, "docs/spec/one.md: a retired name (1)")
 
 	// An assumption is decided in docs/decisions.md.
-	let token = "q" + strconv.Itoa(900+seed%90)
+	let token = "q900"
 	let (assumMem, assumOK) = hygienePlanted("/repo/docs/spec/one.md", "# One\n\nThe "+token+" assumption holds.\n")
 	assert assumOK
 	let mut assumFixed = true
