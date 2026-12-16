@@ -196,7 +196,7 @@ func statfsText(path string) string needs TestAmbient {
 	"ok \(i.Total)" + if within { " within" } else { " outside" }
 }
 
-// mountCheck is DarwinMountsAgreeWithGo's verdict: getfsstatBody's
+// mountCheck is DarwinMountsAgreeWithReference's verdict: getfsstatBody's
 // shaped list and the Go binding's shaped list, each as text —
 // "mountpoint|type|deviceid|options|total|free|available" per entry,
 // ";" between, or the failure's "Unavailable " text. Its work
@@ -204,13 +204,13 @@ func statfsText(path string) string needs TestAmbient {
 // verdict.
 type mountCheck {
 	MountTexts() (string, string),
-	// DarwinMountsAgreeWithGo: on Darwin the native body's shaped mount
+	// DarwinMountsAgreeWithReference: on Darwin the native body's shaped mount
 	// list is the Go binding's, "/" is among its mount points, and the
 	// pick-drawn entry is a whole shaped entry. Off Darwin both answers
 	// are the typed ENOSYS failure, which the law asserts there
 	// ("Unavailable function not implemented") rather than passing
 	// vacuously; Linux reads /proc/self/mountinfo instead of getfsstat.
-	law DarwinMountsAgreeWithGo(pick uint8) {
+	law DarwinMountsAgreeWithReference(pick uint8) {
 		let (native, gos) = mountCheck.MountTexts()
 		assert native == gos
 		if os.Current().OS != "darwin" {
