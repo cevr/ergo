@@ -105,6 +105,17 @@ func machoImpLess(a string, b string) bool {
 	a.Len() < b.Len()
 }
 
+// machoSymAlias is name with C's leading underscore toggled: the
+// emitted program and start objects name runtime symbols bare
+// (ergo_rt_init) while clang's Mach-O objects spell them _ergo_rt_init,
+// and the link treats the two spellings as one symbol.
+func machoSymAlias(name string) string {
+	if strings.HasPrefix(name, "_") {
+		return name[1:name.Len()]
+	}
+	"_" + name
+}
+
 func machoImpIndex(imps []string, name string) int {
 	for k in 0..imps.Len() {
 		if imps[k] == name {
@@ -447,13 +458,20 @@ func machoExecReached(ins []machoExecIn, entry string) []machoExecIn {
 				continue
 			}
 			let name = d.SymNames[s]
+			let mut at = -1
 			match defAt.Get(name) {
-			case option.Some{Value: at}:
-				if !kept[at] {
-					kept[at] = true
-					work = work.Append(at)
-				}
+			case option.Some{Value: v}:
+				at = v
 			case option.None:
+				match defAt.Get(machoSymAlias(name)) {
+				case option.Some{Value: v2}:
+					at = v2
+				case option.None:
+				}
+			}
+			if at >= 0 && !kept[at] {
+				kept[at] = true
+				work = work.Append(at)
 			}
 		}
 	}
@@ -577,6 +595,13 @@ func linkMachOExecutable(objs [][]byte, entry string) Linked fails NotLinked {
 			case option.Some{Value: v}:
 				isDef = v
 			case option.None:
+			}
+			if !isDef {
+				match definedNames.Get(machoSymAlias(name)) {
+				case option.Some{Value: v2}:
+					isDef = v2
+				case option.None:
+				}
 			}
 			if isDef {
 				continue
@@ -768,7 +793,12 @@ func linkMachOExecutable(objs [][]byte, entry string) Linked fails NotLinked {
 						if impK2 >= 0 {
 							ins[i].symAt[s] = stubAddrs[impK2]
 						} else {
-							return linkRefuse("undefined", "input \(i): undefined symbol \(name)")
+							match defs.Get(machoSymAlias(name)) {
+							case option.Some{Value: def2}:
+								ins[i].symAt[s] = ins[def2.input].symAt[def2.sym]
+							case option.None:
+								return linkRefuse("undefined", "input \(i): undefined symbol \(name)")
+							}
 						}
 					}
 				}
