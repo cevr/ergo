@@ -1434,6 +1434,26 @@
       "to": "\tlet killersToRun = if item.Killers.Len() > 0 {\n\t\titem.Killers\n\t} else if item.Killers.Len() > 0 {\n",
       "rule": "--check-touched judges a kept row by its named killers only: it never falls back to the package's '*' killer for a row with no named killer.",
       "killers": ["compiler/cmd/ergo:law:MutantsCheckTouchedJudgesOnlyRowsOfChangedFiles"]
+    },
+    {
+      "name": "cmd-ergo-task-gen-still-a-stub",
+      "origin": "wf10 SELFHOST-TASK-GEN-RUNS-THE-GENERATORS",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "DispatchExec",
+      "from": "\tif first == \"task\" {\n\t\treturn RunTask(args[1:args.Len()], workDir, environ, tooling)\n\t}\n",
+      "to": "",
+      "rule": "DispatchExec routes ergo task to RunTask before LookupCommand reaches the stub hook, so task gen runs the module's generators instead of printing pending backend cutover with exit 2.",
+      "killers": ["compiler/cmd/ergo:law:TaskGenCheckSeesAStaleOutput"]
+    },
+    {
+      "name": "cmd-ergo-task-gen-check-never-stale",
+      "origin": "wf10 SELFHOST-TASK-GEN-RUNS-THE-GENERATORS",
+      "file": "compiler/task/gen.ergo",
+      "decl": "genExecute",
+      "from": "\t\t\tif freshDigest != have {\n",
+      "to": "\t\t\tif false && freshDigest != have {\n",
+      "rule": "task gen --check compares each freshly written output's digest with the tree's and names a differing file with exit 1, so disabling the comparison would let a stale output pass check.",
+      "killers": ["compiler/cmd/ergo:law:TaskGenCheckSeesAStaleOutput"]
     }
   ]
 }
