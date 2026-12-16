@@ -1454,6 +1454,26 @@
       "to": "\t\t\tif false && freshDigest != have {\n",
       "rule": "task gen --check compares each freshly written output's digest with the tree's and names a differing file with exit 1, so disabling the comparison would let a stale output pass check.",
       "killers": ["compiler/cmd/ergo:law:TaskGenCheckSeesAStaleOutput"]
+    },
+    {
+      "name": "cmd-ergo-task-runs-failed-step-dependents-run",
+      "origin": "wf10 ERGO-CLI-TASK-RUNS-GEN-AND-NAMED-TASKS",
+      "file": "compiler/task/run.ergo",
+      "decl": "RunVerdicts",
+      "from": "\t\tlet blocked = VerdictBlocked(s.After, rep.Steps, mode.Fresh)\n",
+      "to": "\t\tlet blocked = \"\"\n",
+      "rule": "a step whose prerequisite failed or was blocked does not run: clearing VerdictBlocked lets every dependent step run after a failed one.",
+      "killers": ["compiler/cmd/ergo:law:TaskRunsStepsInOrderAndNamesEachFailure"]
+    },
+    {
+      "name": "cmd-ergo-task-runs-fresh-replays-stored-pass",
+      "origin": "wf10 ERGO-CLI-TASK-RUNS-GEN-AND-NAMED-TASKS",
+      "file": "compiler/task/run.ergo",
+      "decl": "RunVerdicts",
+      "from": "\t\tif kept && !mode.Fresh {\n",
+      "to": "\t\tif kept {\n",
+      "rule": "a stored pass is replayed only without --fresh: dropping the fresh check serves a kept pass under --fresh instead of running the step again.",
+      "killers": ["compiler/cmd/ergo:law:ATaskRunsOnceForUnchangedInputs"]
     }
   ]
 }
