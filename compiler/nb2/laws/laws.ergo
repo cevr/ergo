@@ -840,7 +840,7 @@ func caseProbeProg(prog mir.Program) mir.Program {
 // report stands until its call is taken; the runner stops here, so no
 // later case reads a stale name.
 func scriptUnanswered(m mut interp.Machine, steps int) string {
-	let fi = progFuncIndex(m.P, "nb2laws.caseUnanswered")
+	let fi = programFuncIndex(m.P, "nb2laws.caseUnanswered")
 	if fi < 0 {
 		return ""
 	}
@@ -858,7 +858,7 @@ func scriptUnanswered(m mut interp.Machine, steps int) string {
 // submission fails its case in stage 0's words and the cell resets for
 // the next case. A complete submission, or none at all, owes nothing.
 func caseEvidenceWhy(m mut interp.Machine, steps int) string {
-	let fi = progFuncIndex(m.P, "testing.TakeCaseEvidence")
+	let fi = programFuncIndex(m.P, "testing.TakeCaseEvidence")
 	if fi < 0 {
 		return ""
 	}
@@ -2282,4 +2282,3 @@ law LawRunnerFailsOnUnansweredScriptAndIncompleteEvidence(which uint8) {
 	}
 	r.InterpWhy == "refuted bounded campaign: mismatch"
 }
-
