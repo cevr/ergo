@@ -877,7 +877,7 @@ typedef struct ErgoHostStatfs {
 } ErgoHostStatfs;
 
 /* getfsstat's packed answer for std os/host's rawGetfsstat (runtime/v1's
-   OSHostGetfsstat): five strings and three byte counts per mounted
+   OSHostGetfsstat): three strings and seven kernel words per mounted
    filesystem, flat, and the errno. The Darwin body is
    ergo_os_darwin.c's; this file's is the stub below. */
 typedef struct ErgoHostMounts {
