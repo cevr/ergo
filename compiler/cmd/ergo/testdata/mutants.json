@@ -1349,6 +1349,26 @@
       "to": "\tfs.Writes.WriteFile(scratchFile, \"\")",
       "rule": "after a mutant row — a kill, a survivor, a refused killer run or an outside-module killer — the staged file holds the original FileSrcs source again before the next row writes its mutation or the run removes the scratch module root",
       "killers": ["compiler/cmd/ergo:law:MutantKillerRunsInTheKillersPackage"]
+    },
+    {
+      "name": "cmd-ergo-mutants-check-touched-no-killer-passes",
+      "origin": "wf10 MUTANTS-ERGO-CHECK-TOUCHED-JUDGES-ROWS-OF-CHANGED-FILES",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "evaluateOneMutation",
+      "from": "\t\t\tInvalidReason: \"no killer\",\n\t\t\tSkippedReason: \"\",\n",
+      "to": "\t\t\tInvalidReason: \"\",\n\t\t\tSkippedReason: \"no killer\",\n",
+      "rule": "a kept row with no named killer fails --check-touched (prints no killer and exits 1), never a skipped row that passes.",
+      "killers": ["compiler/cmd/ergo:law:MutantsCheckTouchedJudgesOnlyRowsOfChangedFiles"]
+    },
+    {
+      "name": "cmd-ergo-mutants-check-touched-star-fallback",
+      "origin": "wf10 MUTANTS-ERGO-CHECK-TOUCHED-JUDGES-ROWS-OF-CHANGED-FILES",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "evaluateOneMutation",
+      "from": "\tlet killersToRun = if namedOnly {\n\t\titem.Killers\n\t} else if item.Killers.Len() > 0 {\n",
+      "to": "\tlet killersToRun = if item.Killers.Len() > 0 {\n\t\titem.Killers\n\t} else if item.Killers.Len() > 0 {\n",
+      "rule": "--check-touched judges a kept row by its named killers only: it never falls back to the package's '*' killer for a row with no named killer.",
+      "killers": ["compiler/cmd/ergo:law:MutantsCheckTouchedJudgesOnlyRowsOfChangedFiles"]
     }
   ]
 }

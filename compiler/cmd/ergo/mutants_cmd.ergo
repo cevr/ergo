@@ -24,21 +24,22 @@ import strings
 
 // MutantsOptions captures parsed flags and targets for ergo mutants.
 type MutantsOptions {
-	Paths      []string,
-	Filter     string,
-	Skip       string,
-	List       bool,
-	Derived    bool,
-	CheckApply bool,
-	Strict     bool,
-	Fresh      bool,
-	Json       bool,
-	Jobs       int,
-	Seed       int,
-	States     int,
-	StdDir     string,
-	Help       bool,
-	HelpAll    bool,
+	Paths        []string,
+	Filter       string,
+	Skip         string,
+	List         bool,
+	Derived      bool,
+	CheckApply   bool,
+	CheckTouched string,
+	Strict       bool,
+	Fresh        bool,
+	Json         bool,
+	Jobs         int,
+	Seed         int,
+	States       int,
+	StdDir       string,
+	Help         bool,
+	HelpAll      bool,
 }
 
 type mutantsFail {
@@ -82,21 +83,22 @@ func ParseMutantsOptions(args []string) MutantsOptions fails FlagError {
 		}
 	}
 	MutantsOptions{
-		Paths:      u.Paths,
-		Filter:     u.Filter,
-		Skip:       u.Skip,
-		List:       u.List,
-		Derived:    u.Derived,
-		CheckApply: u.CheckApply,
-		Strict:     u.Strict,
-		Fresh:      u.Fresh,
-		Json:       u.Json,
-		Jobs:       u.Jobs,
-		Seed:       u.Seed,
-		States:     u.States,
-		StdDir:     u.StdDir,
-		Help:       u.Help,
-		HelpAll:    u.HelpAll,
+		Paths:        u.Paths,
+		Filter:       u.Filter,
+		Skip:         u.Skip,
+		List:         u.List,
+		Derived:      u.Derived,
+		CheckApply:   u.CheckApply,
+		CheckTouched: u.CheckTouched,
+		Strict:       u.Strict,
+		Fresh:        u.Fresh,
+		Json:         u.Json,
+		Jobs:         u.Jobs,
+		Seed:         u.Seed,
+		States:       u.States,
+		StdDir:       u.StdDir,
+		Help:         u.Help,
+		HelpAll:      u.HelpAll,
 	}
 }
 
@@ -128,6 +130,41 @@ func MutantExecCommand(exe string, scratchModuleDir string, pkgArg string, filte
 	exec.New(program, []string{"test", "--fresh", "-k", filterPat, pkgArg}).WithDir(scratchModuleDir)
 }
 
+// mutantsCheckTouchedChanges lists the production files changed from base
+// to HEAD through exec.Runner's git diff, as --check-touched selects rows:
+// test files and testdata are not production files.
+func mutantsCheckTouchedChanges(root string, base string) Map[string, bool] fails mutantsFail needs exec.Runner {
+	let cmd = exec.New("git", []string{"--no-optional-locks", "diff", "--name-only", base, "HEAD"}).WithDir(root)
+	let res = exec.Runner.Run(cmd) catch {
+	case exec.NotFound as nf:
+		return mutantsFail{Code: 2, Message: "mutants: --check-touched: git: " + nf.Name + ": not found"}
+	case exec.Denied as dn:
+		return mutantsFail{Code: 2, Message: "mutants: --check-touched: git: " + dn.Name + ": permission denied"}
+	case exec.Failed as ff:
+		return mutantsFail{Code: 2, Message: "mutants: --check-touched: git: " + ff.Name + ": " + ff.Reason}
+	}
+	if res.Status != 0 {
+		let tail = if strings.TrimSpace(res.Stderr) != "" { ": " + strings.TrimSpace(res.Stderr) } else { "" }
+		return mutantsFail{Code: 2, Message: "mutants: --check-touched: git diff " + base + " HEAD: exit status " + strconv.Itoa(res.Status) + tail}
+	}
+	let mut changed = Map[string, bool]{}
+	for raw in strings.Split(res.Stdout, "\n") {
+		let line = strings.TrimSuffix(raw, "\r")
+		if line == "" {
+			continue
+		}
+		let rel = toSlashPath(line)
+		if strings.HasSuffix(rel, "_test.go") || strings.HasSuffix(rel, "_test.ergo") {
+			continue
+		}
+		if strings.Contains("/"+rel+"/", "/testdata/") {
+			continue
+		}
+		changed = changed.Put(rel, true)
+	}
+	changed
+}
+
 // RunMutants executes `ergo mutants` with an empty scripted runner context.
 func RunMutants(args []string, workDir string, environ []string) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr {
 	with context { exec.Runner: exec.Script{Results: Map[string, exec.Result]{}} } {
@@ -143,7 +180,7 @@ func RunMutantsExec(args []string, workDir string, environ []string, exe string)
 		return fe.Code
 	}
 	if opts.Help || opts.HelpAll {
-		io.Stdout.Print(WorkspaceSubHelp("mutants", "mutants [PATH...] [--list] [--derived] [--strict] [--json] [-k PATTERN] [--skip PATTERN]", "Verify mutant ledgers and derived mutations against tests and laws."))
+		io.Stdout.Print(WorkspaceSubHelp("mutants", "mutants [PATH...] [--list] [--derived] [--strict] [--json] [-k PATTERN] [--skip PATTERN] [--check-touched REV]", "Verify mutant ledgers and derived mutations against tests and laws."))
 		return 0
 	}
 	let effTargets = if opts.Paths.Len() == 0 {
@@ -184,7 +221,7 @@ func RunMutantsExec(args []string, workDir string, environ []string, exe string)
 	}
 
 	let stdDir = stdroot.Find(opts.StdDir, envListToMap(environ), exe, store.Root, workDir)
-	let (pkgInputs, loadedPkgs, oblSpecs) = prepareMutantInputs(store, obStore, workDir, stdDir, opts.Derived) catch {
+	let (pkgInputs, loadedPkgs, oblSpecs) = prepareMutantInputs(store, obStore, workDir, stdDir, opts.Derived && opts.CheckTouched == "") catch {
 	case mutantsFail as mf:
 		emitMutantsError(opts.Json, mf.Message)
 		return mf.Code
@@ -201,11 +238,25 @@ func RunMutantsExec(args []string, workDir string, environ []string, exe string)
 		}
 		return 0
 	}
-	let rawPlan = mutants.BuildExecutionPlan(pkgInputs, oblSpecs, false)
-	let plan = filterExecutionPlan(rawPlan, opts.Filter, opts.Skip) catch {
+	let mut namedOnly = false
+	let mut selectedPlan = mutants.BuildExecutionPlan(pkgInputs, if opts.CheckTouched != "" { []mutants.ObligationSpec{} } else { oblSpecs }, false)
+	if opts.CheckTouched != "" {
+		namedOnly = true
+		let changed = mutantsCheckTouchedChanges(store.Root, opts.CheckTouched) catch {
+		case mutantsFail as mf:
+			emitMutantsError(opts.Json, mf.Message)
+			return mf.Code
+		}
+		selectedPlan = mutants.FilterTouchedPlan(selectedPlan, changed)
+	}
+	let plan = filterExecutionPlan(selectedPlan, opts.Filter, opts.Skip) catch {
 	case testplan.PatternError as pe:
 		emitMutantsError(opts.Json, "invalid regex for "+pe.Flag+": "+pe.Reason)
 		return 2
+	}
+	if namedOnly && plan.TotalMutants == 0 {
+		io.Stdout.Println("no row touched since " + opts.CheckTouched)
+		return 0
 	}
 	if opts.List {
 		emitMutantsPlan(plan, opts.Json)
@@ -261,7 +312,7 @@ func RunMutantsExec(args []string, workDir string, environ []string, exe string)
 		return 1
 	}
 
-	let evals = executeMutantPlan(plan, loadedPkgs, store.Root, workDir, environ, exe) catch {
+	let evals = executeMutantPlan(plan, loadedPkgs, store.Root, workDir, environ, exe, namedOnly) catch {
 	case mutantsFail as mf:
 		emitMutantsError(opts.Json, mf.Message)
 		return mf.Code
@@ -808,6 +859,7 @@ func executeMutantPlan(
 	workDir string,
 	environ []string,
 	exe string,
+	namedOnly bool,
 ) []mutants.MutantEvaluation fails mutantsFail needs exec.Runner | fs.Files | fs.Writes {
 	let _ = environ
 	let mut pkgByRel = Map[string, int]{}
@@ -875,6 +927,7 @@ func executeMutantPlan(
 						scratchModuleDir,
 						moduleDirRel,
 						exe,
+						namedOnly,
 					) catch {
 					case mutantsFail as mf:
 						for sd in stagedDirs {
@@ -901,6 +954,7 @@ func executeMutantPlan(
 						scratchModuleDir,
 						moduleDirRel,
 						exe,
+						namedOnly,
 					) catch {
 					case mutantsFail as mf:
 						for sd in stagedDirs {
@@ -938,7 +992,31 @@ func evaluateOneMutation(
 	scratchModuleDir string,
 	moduleDirRel string,
 	exe string,
+	namedOnly bool,
 ) mutants.MutantEvaluation fails mutantsFail needs exec.Runner | fs.Files | fs.Writes {
+	let killersToRun = if namedOnly {
+		item.Killers
+	} else if item.Killers.Len() > 0 {
+		item.Killers
+	} else {
+		[]string{lp.PkgRel + ":*"}
+	}
+	if namedOnly && killersToRun.Len() == 0 {
+		return mutants.MutantEvaluation{
+			Name:          item.ID,
+			Origin:        origin,
+			File:          relFile,
+			Decl:          decl,
+			Op:            item.Op,
+			Rule:          item.Rule,
+			Gap:           gap,
+			NamedKillers:  item.Killers,
+			Cached:        false,
+			InvalidReason: "no killer",
+			SkippedReason: "",
+			Attempts:      []mutants.AttemptOutcome{},
+		}
+	}
 	let fileIdxOpt = findMutantFileIndex(lp.FileRels, relFile)
 	let fileIdx = match fileIdxOpt {
 	case option.Some{Value: idx}:
@@ -1017,11 +1095,6 @@ func evaluateOneMutation(
 		return mutantsFail{Code: 2, Message: scratchFile + ": cannot write mutant source"}
 	}
 
-	let killersToRun = if item.Killers.Len() > 0 {
-		item.Killers
-	} else {
-		[]string{lp.PkgRel + ":*"}
-	}
 	let mut attempts = []mutants.AttemptOutcome{}
 	for killer in killersToRun {
 		let (pkgArg, filterPat, inModule) = mutants.ResolveKillerInModule(moduleDirRel, killer)
@@ -1565,7 +1638,7 @@ func mutantKillerRun(mem fstest.Memory, runner mutantRecordingRunner, item mutan
 		fs.Files:    mem,
 		fs.Writes:   mem,
 	} {
-		let ev = evaluateOneMutation(item, "hand", item.File, item.Decl, "n > 0", "n >= 0", "", false, lp, scratchDir, moduleDirRel, "") catch {
+		let ev = evaluateOneMutation(item, "hand", item.File, item.Decl, "n > 0", "n >= 0", "", false, lp, scratchDir, moduleDirRel, "", false) catch {
 		case mutantsFail:
 			return (mutants.MutantEvaluation{Name: "", Origin: "", File: "", Decl: "", Op: "", Rule: "", Gap: "", NamedKillers: []string{}, Cached: false, InvalidReason: "", SkippedReason: "", Attempts: []mutants.AttemptOutcome{}}, false)
 		}
@@ -1926,4 +1999,110 @@ law MutantsCheckApplyNamesEachRowThatDoesNotApply(seed int) {
 	}
 	let printed = checkApplySorted(checkApplyPrinted(rec.Text()))
 	code == 1 && checkApplySameNames(expected, printed) && strings.Contains(rec.Text(), "check-apply: "+strconv.Itoa(expected.Len())+" rows do not apply")
+}
+
+// mutantsCheckTouchedRow is one law row: its name, its target and its named
+// killers.
+func mutantsCheckTouchedRow(name string, file string, decl string, from string, to string, killers []string) mutants.MutantRow {
+	mutants.MutantRow{Name: name, Origin: "", File: file, Decl: decl, From: from, To: to, Rule: "law row", Killers: killers, Gap: "", Hangs: "", Anchor: mutants.AnchorSpec{File: "", Text: "", Tests: []string{}}, Refused: "", Regenerate: option.None}
+}
+
+// mutantsCheckTouchedFixture is a three-file package at /ws whose ledger is
+// ledgerText.
+func mutantsCheckTouchedFixture(ledgerText string) fstest.Memory {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/pkg/testdata") catch {
+	case fs.Denied | fs.Failed:
+	}
+	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+	}
+	mem.WriteFile("/ws/pkg/a.ergo", "func A(n int) bool {\n\tn > 0\n}\n\ntest CheckA {\n\tassert A(1)\n\tassert !A(0)\n}\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+	}
+	mem.WriteFile("/ws/pkg/b.ergo", "func B(n int) bool {\n\tn > 0\n}\n\ntest CheckB {\n\tassert B(1)\n\tassert !B(0)\n}\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+	}
+	mem.WriteFile("/ws/pkg/c.ergo", "func C(n int) bool {\n\tn > 0\n}\n\ntest CheckC {\n\tassert C(1)\n\tassert !C(0)\n}\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+	}
+	mem.WriteFile("/ws/pkg/testdata/mutants.json", ledgerText) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+	}
+	mem
+}
+
+// MutantsCheckTouchedJudgesOnlyRowsOfChangedFiles: --check-touched BASE asks
+// git through the exec.Runner for the changed files, keeps only the hand
+// rows whose file is in that list, and judges exactly those rows by their
+// named killers: a kept row with no killer prints "no killer" and fails the
+// run, no other row's killer command is recorded, and no row kept prints "no
+// row touched since BASE" and exits 0.
+law MutantsCheckTouchedJudgesOnlyRowsOfChangedFiles(seed int) {
+	let m = ((seed % 5) + 5) % 5
+	let rows = []mutants.MutantRow{
+		mutantsCheckTouchedRow("alpha", "pkg/a.ergo", "A", "n > 0", "n >= 0", []string{"pkg:CheckA"}),
+		mutantsCheckTouchedRow("beta", "pkg/b.ergo", "B", "n > 0", "n >= 0", []string{"pkg:CheckB"}),
+		mutantsCheckTouchedRow("gamma", "pkg/c.ergo", "C", "n > 0", "n >= 0", []string{}),
+	}
+	let ledgerText = mutants.EncodeLedger(mutants.LedgerData{About: "pkg", Env: []string{}, Commands: []mutants.NamedCommand{}, Rows: rows})
+	let mem = mutantsCheckTouchedFixture(ledgerText)
+	let base = "BASE"
+	let changed = if m == 0 {
+		"pkg/a.ergo\n"
+	} else if m == 1 || m == 2 {
+		"pkg/a.ergo\npkg/b.ergo\n"
+	} else if m == 3 {
+		"pkg/c.ergo\n"
+	} else {
+		"pkg/other.ergo\n"
+	}
+	let wantCode = if m == 2 || m == 3 {
+		1
+	} else {
+		0
+	}
+	let scratch = MutantScratchModuleDir("/ws", "")
+	let gitCmd = exec.New("git", []string{"--no-optional-locks", "diff", "--name-only", base, "HEAD"}).WithDir("/ws")
+	let cmdA = MutantExecCommand("", scratch, "./pkg", "^CheckA$")
+	let cmdB = MutantExecCommand("", scratch, "./pkg", "^CheckB$")
+	let cmdStar = MutantExecCommand("", scratch, "./pkg", "^*$")
+	let mut results = Map[string, exec.Result]{}
+	results = results.Put(exec.Key(gitCmd), exec.Result{Status: 0, Stdout: changed, Stderr: ""})
+	results = results.Put(exec.Key(cmdA), exec.Result{Status: if m == 2 { 0 } else { 1 }, Stdout: "PASS CheckA\n", Stderr: ""})
+	results = results.Put(exec.Key(cmdB), exec.Result{Status: 1, Stdout: "FAIL CheckB\n", Stderr: ""})
+	results = results.Put(exec.Key(cmdStar), exec.Result{Status: 1, Stdout: "FAIL\n", Stderr: ""})
+	let runner = mutantRecordingRunner{Mem: mem, Results: results, ProbePath: scratch + "/pkg/a.ergo", LogPath: "/ws/runner-log.txt"}
+	let rec = io.NewRecorder()
+	let code = with context {
+		exec.Runner: runner,
+		fs.Files:    mem,
+		fs.Writes:   mem,
+		io.Stdout:   rec,
+		io.Stderr:   rec,
+	} {
+		RunMutantsExec([]string{"--check-touched", base, "--json", "./pkg"}, "/ws", []string{}, "")
+	}
+	let logText = mem.ReadFile("/ws/runner-log.txt") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		""
+	}
+	let text = rec.Text()
+	let wantAlpha = m == 0 || m == 1 || m == 2
+	let wantBeta = m == 1 || m == 2
+	let wantGamma = m == 3
+	let logA = strings.Contains(logText, "\x00-k\x00^CheckA$\x00")
+	let logB = strings.Contains(logText, "\x00-k\x00^CheckB$\x00")
+	let logStar = strings.Contains(logText, "\x00-k\x00^*$\x00")
+	let rowsOk = strings.Contains(text, "\"name\":\"alpha\"") == wantAlpha && strings.Contains(text, "\"name\":\"beta\"") == wantBeta && strings.Contains(text, "\"name\":\"gamma\"") == wantGamma
+	let bodiesOk = if m == 3 {
+		strings.Contains(text, "no killer")
+	} else if m == 4 {
+		strings.Contains(text, "no row touched since "+base)
+	} else if m == 2 {
+		strings.Contains(text, "\"survived\":1")
+	} else {
+		strings.Contains(text, "\"killed\":"+strconv.Itoa(if m == 0 { 1 } else { 2 }))
+	}
+	code == wantCode && rowsOk && bodiesOk && logA == wantAlpha && logB == wantBeta && !logStar
 }
