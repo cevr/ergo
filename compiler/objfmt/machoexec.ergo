@@ -103,6 +103,17 @@ func machoImpLess(a string, b string) bool {
 	a.Len() < b.Len()
 }
 
+// machoSymAlias is name with C's leading underscore toggled: the
+// emitted program and start objects name runtime symbols bare
+// (ergo_rt_init) while clang's Mach-O objects spell them _ergo_rt_init,
+// and the link treats the two spellings as one symbol.
+func machoSymAlias(name string) string {
+	if strings.HasPrefix(name, "_") {
+		return name[1:name.Len()]
+	}
+	"_" + name
+}
+
 func machoImpIndex(imps []string, name string) int {
 	for k in 0..imps.Len() {
 		if imps[k] == name {
@@ -390,6 +401,7 @@ func linkMachOExecutable(objs [][]byte, entry string) Linked fails NotLinked {
 			let kind = ty & NListTypeMask
 			if (ty&NListExt) != uint8(0) && (kind == NListSect || kind == NListAbs) {
 				definedNames[d.SymNames[s]] = true
+				definedNames[machoSymAlias(d.SymNames[s])] = true
 			}
 		}
 	}
@@ -551,6 +563,13 @@ func linkMachOExecutable(objs [][]byte, entry string) Linked fails NotLinked {
 					}
 				case option.None:
 					defs[name] = machoExecDef{input: i, sym: s, weak: weak}
+				}
+				match defs.Get(name) {
+				case option.Some{Value: cur}:
+					if cur.input == i && cur.sym == s {
+						defs[machoSymAlias(name)] = machoExecDef{input: i, sym: s, weak: weak}
+					}
+				case option.None:
 				}
 			}
 		}
