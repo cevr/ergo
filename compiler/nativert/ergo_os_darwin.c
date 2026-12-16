@@ -1115,4 +1115,34 @@ __asm__(
     ".text\n");
 #endif /* __aarch64__ */
 
+/* ergo_darwin_call_on_thread runs a lowered closure body on a fresh
+   ErgoThread and joins it before returning. The thread's entry
+   (ergo_thread.c thread_entry) takes the thread block eagerly, before
+   this entry runs, so the body's first lowered prologue reads its
+   block through the published TSD slot on a thread that has never run
+   lowered code: the shape the thread-block tests exercise. The result
+   buffer is task_buf's shape (zeroed, fail-sized): this helper's
+   bodies fail with the two-word Busy record the tests spawn, so 256
+   zeroed bytes cover it. */
+int64_t ergo_call_closure(void *clo, const void *arg, void *out);
+void *ergo_alloc(size_t size);
+
+static void darwin_closure_entry(void *p) {
+    uint8_t *buf = (uint8_t *)ergo_alloc(256);
+    for (int i = 0; i < 256; i++) {
+        buf[i] = 0;
+    }
+    (void)ergo_call_closure(p, NULL, buf);
+}
+
+void ergo_darwin_call_on_thread(void *body) {
+    ErgoThread t;
+    if (ergo_thread_start(&t, darwin_closure_entry, body) != 0) {
+        static const char msg[] = "fatal error: nb2: darwin: cannot start a thread\n";
+        (void)ergo_write(2, (const uint8_t *)msg, (int64_t)(sizeof(msg) - 1));
+        ergo_sys_exit(2);
+    }
+    ergo_thread_join(&t);
+}
+
 #endif /* __APPLE__ */
