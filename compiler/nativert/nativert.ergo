@@ -67,7 +67,8 @@ type Source { Name string, Bytes []byte }
 // (compiler/nativeabi/thread.ergo); ergo_sysno.h the system-call numbers;
 // ergo_rc_check.h the block layout ergo_rc.c and ergo_rc_alloc.c share;
 // sched.h and fiber.h the fiber scheduler's (Freestanding's fiber.c and
-// sched.c, and FreeScheduler's layers over them).
+// sched.c, and FreeScheduler's layers over them); actor.h the actors'
+// (Freestanding's actor.c and sup.c).
 func Headers() []Source {
 	[]Source{
 		Source{Name: "ergo_rt.h", Bytes: Header},
@@ -76,6 +77,7 @@ func Headers() []Source {
 		Source{Name: "ergo_rc_check.h", Bytes: rcCheckH},
 		Source{Name: "sched.h", Bytes: schedH},
 		Source{Name: "fiber.h", Bytes: fiberH},
+		Source{Name: "actor.h", Bytes: actorH},
 	}
 }
 
@@ -99,8 +101,10 @@ func Headers() []Source {
 // counting through the thread block's %fs:8 and the stack limit at
 // %fs:16 (fiber.c, sched.c), the io_uring reactor and the deterministic
 // mode's fake (io_linux_uring.c, io_fake.c), and a std/task Task on a
-// fiber of its own over them (ergo_task_fiber.c); a program that spawns no
-// fiber links none of them either. Its entry needs
+// fiber of its own over them (ergo_task_fiber.c), and std actor's actors
+// and their supervisors (actor.c, sup.c; the handle std/native.externs's
+// actor rows name); a program that spawns no fiber links none of them
+// either. Its entry needs
 // ergo_rt_init(argc, argv, envp) before main: objfmt's start calls it.
 func Freestanding() []Source {
 	[]Source{
@@ -137,6 +141,8 @@ func Freestanding() []Source {
 		Source{Name: "io_linux_uring.c", Bytes: uringC},
 		Source{Name: "io_fake.c", Bytes: fakeC},
 		Source{Name: "ergo_task_fiber.c", Bytes: taskFiberC},
+		Source{Name: "actor.c", Bytes: actorRtC},
+		Source{Name: "sup.c", Bytes: supC},
 	}
 }
 
@@ -199,8 +205,8 @@ func Scheduler() []Source {
 }
 
 // FreeScheduler is Scheduler's layers with no libc (NB-5A r7): the frame
-// scopes and actors over the scheduler, their headers and C files,
-// compiled with FreestandingFlags and linked with Freestanding (which
+// scopes over the scheduler, their header and C file (the actors are
+// Freestanding's), compiled with FreestandingFlags and linked with Freestanding (which
 // holds the scheduler itself, fiber.c, sched.c and the Linux reactors, and
 // ergo_thread.c, the threads, futex locks and thread block they run on)
 // by nativelower.LinkProgram, so no symbol is defined twice. Linux only,
@@ -208,10 +214,7 @@ func Scheduler() []Source {
 func FreeScheduler() []Source {
 	[]Source{
 		Source{Name: "scope.h", Bytes: scopeH},
-		Source{Name: "actor.h", Bytes: actorH},
 		Source{Name: "scope.c", Bytes: scopeC},
-		Source{Name: "actor.c", Bytes: actorRtC},
-		Source{Name: "sup.c", Bytes: supC},
 	}
 }
 
