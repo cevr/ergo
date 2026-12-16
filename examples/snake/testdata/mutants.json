@@ -1,5 +1,5 @@
 {
-  "about": "Snake mutants: the game's ends a seeded game seldom reaches (killed by examples/snake/game tests) and the drivers' end of input (killed by examples/snake's recorded cases, examples:snake).",
+  "about": "Snake mutants: the game's ends a seeded game seldom reaches (killed by examples/snake/game tests) and the drivers' end of input (killed by examples/snake/play tests).",
   "mutants": [
     {
       "name": "snake-bite-before-the-tail-moves",
@@ -31,7 +31,7 @@
       "to": "\t\t}\n\t}\n\tm\n}\n",
       "rule": "Script returns the mode it reached when the input ends, so the final score is the game's.",
       "killers": [
-        "examples:snake"
+        "examples/snake/play:EndOfInputLeavesTheGame"
       ]
     }
   ]

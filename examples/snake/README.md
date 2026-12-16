@@ -36,7 +36,7 @@ go run ./scripts/examples snake
 
 ## Cases
 
-`game` (a scripted game that eats once, pauses for two ticks and ends at the wall), `quit` (q in the middle of a game), `live` (`-live` with no keys: the snake runs into the wall), `eof` (the input ends mid-game: the final score is the game's) and `badsize` (a board too small: status 2).
+`game` (a scripted game that eats once, pauses for two ticks and ends at the wall), `quit` (q in the middle of a game), `live` (`-live` with no keys: the snake runs into the wall) and `badsize` (a board too small: status 2).
 
 ## Limits found
 
