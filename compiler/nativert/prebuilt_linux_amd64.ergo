@@ -7,7 +7,7 @@
 //	go run ./scripts/nativert-prebuilt
 
 // PrebuiltSourcesSHA256 is the SHA-256 of Headers() and Freestanding() C sources.
-let PrebuiltSourcesSHA256 = "4d75ee51a15cd04e672d9ca929490dfdf17185822d9d3ed0ad4d19fed4cbbff8"
+let PrebuiltSourcesSHA256 = "b270a5f51495e4fb72dee09ea304d3b070ade943db12999293106cc178bbf9c1"
 
 // PrebuiltFlags is the pinned compiler flag line used to build each unit.
 let PrebuiltFlags = "-std=gnu11 -Wall -Wextra -Werror -O2 -ffreestanding -fno-stack-protector -fno-pie -fno-common -DERGO_FREESTANDING -frandom-seed=nativert:<name> -ffile-prefix-map=<dir>=."
