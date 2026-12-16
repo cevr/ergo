@@ -3,8 +3,8 @@
 // input, one per line: put KEY VALUE, get KEY, del KEY, keys, dump and
 // compact. -store chooses the store: file (the default) keeps the entries
 // in DIR/kv.log, and memory keeps them for one run. -pace chooses when
-// Go's collector runs: default (Go's own pace), percent (GOGC=400) or
-// edges (between requests). This binary is the only place that chooses
+// Go's collector runs: default (Go's own pace) or edges (between
+// requests). This binary is the only place that chooses
 // the providers: the store, the pacing, the host's file system and its
 // standard streams.
 
@@ -20,13 +20,13 @@ import pace
 
 let storeFlag = flag.Choice("store", "file", []string{"file", "memory"}, "where the entries live")
 let dirFlag = flag.String("dir", "data", "the `directory` of the file store")
-let paceFlag = flag.Choice("pace", "default", []string{"default", "percent", "edges"}, "when the collector runs: at Go's own pace, at GOGC=400, or between requests")
+let paceFlag = flag.Choice("pace", "default", []string{"default", "edges"}, "when the collector runs: at Go's own pace or between requests")
 let commandArgs = flag.Remaining("command", "one command; none reads commands from standard input")
 
 let set = flag.Set{Name: "kvstore", Usage: "", Flags: []flag.Flag{storeFlag, dirFlag, paceFlag}, Args: []flag.ArgSpec{commandArgs}}
 
 // Usage is the text of a usage failure.
-let Usage = "usage: kvstore [-store file|memory] [-dir DIR] [-pace default|percent|edges] [COMMAND...]"
+let Usage = "usage: kvstore [-store file|memory] [-dir DIR] [-pace default|edges] [COMMAND...]"
 
 // PaceLimit is the memory limit of the edges pacing. A session's live heap
 // is its entries; an edge collects once the heap has grown by a quarter of
@@ -43,8 +43,6 @@ func pacing(args []string) pace.Pacing needs go.Foreign {
 		return pace.Default
 	}
 	match paceFlag.Get(v) {
-	case "percent":
-		pace.NewPercent(400)
 	case "edges":
 		pace.NewAtEdges(PaceLimit)
 	case _:
@@ -173,5 +171,5 @@ test AFullDiskEndsTheRun {
 test AnUnknownStoreIsAUsageError {
 	let out = io.NewRecorder()
 	ran(out, fstest.NewMemory(), "", []string{"-store", "s3"})
-	assert out.Text() == "exit 2: invalid value \"s3\" for flag -store: not one of file, memory\nusage: kvstore [-store file|memory] [-dir DIR] [-pace default|percent|edges] [COMMAND...]\n"
+	assert out.Text() == "exit 2: invalid value \"s3\" for flag -store: not one of file, memory\nusage: kvstore [-store file|memory] [-dir DIR] [-pace default|edges] [COMMAND...]\n"
 }

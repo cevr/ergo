@@ -14,8 +14,6 @@
 // docs/spec/stdlib.md, Pacing 10.
 
 import atomic
-import option
-import sync
 
 // Every passes one edge in n to the provider it refines: the nth, the
 // 2nth, and so on; a hold and a release pass through. A loop whose units
@@ -58,61 +56,6 @@ func Hold[P Pacing](q Quiet[P]) { q.inner.Hold() }
 
 // Release passes the release on.
 func Release[P Pacing](q Quiet[P]) { q.inner.Release() }
-
-// Raises is the combine of the percents that raised stretches ask of Go's
-// collector, shared by every copy: Go has one GC percent for the
-// process, so raises on several tasks at once combine. While any is open
-// the percent in force is the largest open one; the lower that closes the
-// last one gives the base back, and only it.
-type Raises { open sync.Ref[[]int] }
-
-// NewRaises is a Raises with none open.
-func NewRaises() Raises { Raises{open: sync.NewRef([]int{})} }
-
-// Raise opens a raise to percent and is the percent now in force.
-func Raise(r Raises, percent int) int {
-	sync.Modify(r.open, func(open []int) (int, []int) {
-		let more = open.Append(percent)
-		(highest(more), more)
-	})
-}
-
-// Lower closes one open raise to percent: the percent now in force, or
-// None when it closed the last one and the base is back.
-func Lower(r Raises, percent int) option.Option[int] {
-	sync.Modify(r.open, func(open []int) (option.Option[int], []int) {
-		let rest = without(open, percent)
-		if rest.Len() == 0 {
-			return (option.None, rest)
-		}
-		(option.Some[int]{Value: highest(rest)}, rest)
-	})
-}
-
-// Open is how many raises are open.
-func Open(r Raises) int { sync.Modify(r.open, func(open []int) (int, []int) { (open.Len(), open) }) }
-
-// highest is the largest of xs, which is not empty.
-func highest(xs []int) int {
-	let mut m = xs[0]
-	for x in xs {
-		if x > m {
-			m = x
-		}
-	}
-	m
-}
-
-// without is xs less one x, or xs when x is not in it.
-func without(xs []int, x int) []int {
-	for i, y in xs {
-		if y == x {
-			let (_, rest) = xs.TakeAt(i)
-			return rest
-		}
-	}
-	xs
-}
 
 // EveryOneIsParent: Every of 1 passes every edge and every hold to the
 // provider it refines, as if the code called it directly.
@@ -191,42 +134,4 @@ law QuietForwardsHolds(n int, k int) {
 	c.Edge()
 	let held = if holds > 0 { int64(1) } else { int64(0) }
 	c.Edges() == 2 && c.HeldEdges() == held && c.Deferred() == held
-}
-
-// RaisesFollowModel: against a model (a multiset of open percents), a
-// run of raises and lowers on a Raises answers the same at every step:
-// while any raise is open the percent in force is the largest open, and
-// the lower that closes the last one gives the base back, once.
-law RaisesFollowModel(ops []int) {
-	let r = NewRaises()
-	let mut open = []int{}
-	let mut same = true
-	for op in ops {
-		let percent = 100 * within(op/2, 1, 8)
-		if within(op, 0, 1) == 0 {
-			let got = r.Raise(percent)
-			open = open.Append(percent)
-			same = same && got == largest(open)
-		} else if open.Len() > 0 {
-			let i = within(op/16, 0, open.Len()-1)
-			let gone = open[i]
-			let (_, rest) = open.TakeAt(i)
-			open = rest
-			let got = r.Lower(gone)
-			same = same && got == (if open.Len() == 0 { option.None } else { option.Some[int]{Value: largest(open)} })
-		}
-		same = same && r.Open() == open.Len()
-	}
-	same
-}
-
-// largest is the largest of xs, which is not empty.
-func largest(xs []int) int {
-	let mut m = xs[0]
-	for x in xs {
-		if x > m {
-			m = x
-		}
-	}
-	m
 }
