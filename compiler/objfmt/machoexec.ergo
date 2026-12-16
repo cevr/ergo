@@ -279,7 +279,24 @@ func machoExecApplyTLVPageOff(w mut Buf, at int, target uint64, input int, r int
 	w.Put32(at, uint32(0x91000000)|(uint32(target&uint64(0xfff))<<uint32(10))|(word&uint32(0x3FF)))
 }
 
-func machoExecApplyRelocs(w mut Buf, ins []machoExecIn, textSecs []machoExecSec, dataSecs []machoExecSec, imps []string, gotAddrs []uint64, gotDefs []string, gotDefAddrs []uint64, st mut LinkStats) fails NotLinked {
+// machoExecPutUleb writes v as ULEB128 into b at at, returning the
+// next free index.
+func machoExecPutUleb(b mut []byte, at int, v uint64) int {
+	let mut p = at
+	let mut x = v
+	for {
+		let low = byte(x & uint64(0x7f))
+		x = x >> uint64(7)
+		if x == uint64(0) {
+			(*b)[p] = low
+			return p + 1
+		}
+		(*b)[p] = low | byte(0x80)
+		p = p + 1
+	}
+}
+
+func machoExecApplyRelocs(w mut Buf, ins []machoExecIn, textSecs []machoExecSec, dataSecs []machoExecSec, imps []string, gotAddrs []uint64, gotDefs []string, gotDefAddrs []uint64, st mut LinkStats, rebases mut []uint64) fails NotLinked {
 	for i in 0..ins.Len() {
 		let d = ins[i].d
 		let mut addend = uint64(0)
@@ -351,6 +368,15 @@ func machoExecApplyRelocs(w mut Buf, ins []machoExecIn, textSecs []machoExecSec,
 					try machoExecApplyPageOff(w, at, t, i, r, symName)
 				} else if ty == Arm64RelocUnsigned {
 					let width = int(uint64(1) << uint64(d.RelocLens[r]))
+					// An 8-byte absolute address of this image (a defined
+					// symbol's, or a GOT slot's) is a preferred address
+					// in the file: dyld must slide it at load, so the
+					// place joins the rebase stream (the LC_DYLD_INFO_ONLY
+					// rebase opcodes the caller encodes). __thread_vars
+					// words are dyld's own (its TLV init writes them).
+					if width == 8 && sectName != "__thread_vars" {
+						*rebases = (*rebases).Append(uint64(at))
+					}
 					if impK >= 0 {
 						if width != 8 {
 							return linkRefuse("reloc", "input \(i): relocation \(r) writes \(symName) at width \(width), not as an 8-byte GOT pointer")
@@ -462,7 +488,15 @@ func linkMachOExecutable(objs [][]byte, entry string) Linked fails NotLinked {
 			let kind = ty & NListTypeMask
 			if (ty&NListExt) != uint8(0) && (kind == NListSect || kind == NListAbs) {
 				definedNames[d.SymNames[s]] = true
-				definedNames[machoSymAlias(d.SymNames[s])] = true
+				// The alias counts as defined too, unless it names a
+				// libSystem symbol: the start object's bare `write`
+				// stub calls _write, and marking _write defined
+				// would make that stub call itself instead of
+				// binding libSystem's _write.
+				let alias = machoSymAlias(d.SymNames[s])
+				if machoImpIndex(libSystemSymbols, alias) < 0 {
+					definedNames[alias] = true
+				}
 			}
 		}
 	}
@@ -610,6 +644,27 @@ func linkMachOExecutable(objs [][]byte, entry string) Linked fails NotLinked {
 	let dataVmSize = vmRel
 	let prevFileEnd = if hasData { dataFileOff + dataFileSize } else { textFileSize }
 	let prevVmEnd = if hasData { dataVmAddr + dataVmSize } else { textBase + textFileSize }
+	// The rebase stream (dyld slide fixups for every 8-byte absolute
+	// address of this image written into __TEXT/__DATA) sits at the
+	// head of __LINKEDIT, before the bind stream: reserve room for
+	// the worst-case encoding (12 bytes a rebase, plus slack). The
+	// count mirrors machoExecApplyRelocs' registration: width-8
+	// unsigned relocations in file-backed sections outside
+	// __thread_vars, plus one per synthesized __gotdefs slot.
+	let mut rebaseCount = gotDefs.Len()
+	for inI in 0..ins.Len() {
+		let dd = ins[inI].d
+		for rr in 0..dd.RelocTypes.Len() {
+			if dd.RelocTypes[rr] == byte(Arm64RelocUnsigned) && dd.RelocLens[rr] == byte(3) {
+				let secI = int(dd.RelocSecIdx[rr])
+				let fl = dd.SecFlags[secI] & uint32(0xff)
+				if fl != MachoSecZerofill && fl != uint32(0x12) && dd.SecNames[secI] != "__thread_vars" {
+					rebaseCount = rebaseCount + 1
+				}
+			}
+		}
+	}
+	let rebaseReserve = if rebaseCount > 0 { uint64(16*rebaseCount + 32) } else { uint64(0) }
 	let linkeditFileOff = AlignUpUint64(prevFileEnd, uint32(page))
 	let linkeditVmAddr = AlignUpUint64(prevVmEnd, uint32(page))
 	let mut stubAddrs = []uint64{}
@@ -628,7 +683,7 @@ func linkMachOExecutable(objs [][]byte, entry string) Linked fails NotLinked {
 			return linkRefuse("section", "the synthesized __stubs or __got section was lost in layout")
 		}
 		stubsFileOff = stubsSc.fileOff
-		bindOff64 = linkeditFileOff
+		bindOff64 = linkeditFileOff + rebaseReserve
 		for k in 0..imps.Len() {
 			stubAddrs = stubAddrs.Append(stubsSc.vmAddr + uint64(12*k))
 			gotAddrs = gotAddrs.Append(gotSc.vmAddr + uint64(8*k))
@@ -639,7 +694,7 @@ func linkMachOExecutable(objs [][]byte, entry string) Linked fails NotLinked {
 		for n in imps {
 			strSize = strSize + n.Len() + 1
 		}
-		symoff64 = linkeditFileOff + uint64(bindSize)
+		symoff64 = AlignUpUint64(linkeditFileOff+rebaseReserve+uint64(bindSize), uint32(8))
 		stroff64 = symoff64 + uint64(16*imps.Len())
 		indirectOff64 = AlignUpUint64(stroff64+uint64(strSize), uint32(8))
 	}
@@ -653,7 +708,7 @@ func linkMachOExecutable(objs [][]byte, entry string) Linked fails NotLinked {
 			gotDefAddrs = gotDefAddrs.Append(gotDefSc.vmAddr + uint64(8*k))
 		}
 	}
-	let linkeditEnd = if imps.Len() > 0 { indirectOff64 + uint64(8*imps.Len()) } else { linkeditFileOff }
+	let linkeditEnd = if imps.Len() > 0 { indirectOff64 + uint64(8*imps.Len()) } else { linkeditFileOff + rebaseReserve }
 	let codeLimit = int(AlignUpUint64(linkeditEnd, uint32(16)))
 	let sigSize = AdHocSignatureSize(codeLimit, "a.out")
 	let linkeditFileSize = uint64(codeLimit) + uint64(sigSize) - linkeditFileOff
@@ -703,19 +758,23 @@ func linkMachOExecutable(objs [][]byte, entry string) Linked fails NotLinked {
 				case option.Some{Value: def}:
 					ins[i].symAt[s] = ins[def.input].symAt[def.sym]
 				case option.None:
-					// A bare name resolves to the underscored definition and
-					// vice versa (defs itself stays exact: _main and main
-					// are two different functions here).
-					match defs.Get(machoSymAlias(name)) {
-					case option.Some{Value: def}:
-						ins[i].symAt[s] = ins[def.input].symAt[def.sym]
-					case option.None:
-						if (d.SymDescs[s] & uint16(MachoWeakRef)) != uint16(0) {
-							ins[i].symAt[s] = uint64(0)
-						} else {
-							let impK2 = machoImpIndex(imps, name)
-							if impK2 >= 0 {
-								ins[i].symAt[s] = stubAddrs[impK2]
+					// A name libSystem provides binds there even when
+					// a bare-namesake is defined (see the imps pass):
+					// _write must not resolve to the `write` stub
+					// that itself calls _write.
+					let impK2 = machoImpIndex(imps, name)
+					if impK2 >= 0 {
+						ins[i].symAt[s] = stubAddrs[impK2]
+					} else {
+						// A bare name resolves to the underscored definition and
+						// vice versa (defs itself stays exact: _main and main
+						// are two different functions here).
+						match defs.Get(machoSymAlias(name)) {
+						case option.Some{Value: def}:
+							ins[i].symAt[s] = ins[def.input].symAt[def.sym]
+						case option.None:
+							if (d.SymDescs[s] & uint16(MachoWeakRef)) != uint16(0) {
+								ins[i].symAt[s] = uint64(0)
 							} else {
 								return linkRefuse("undefined", "input \(i): undefined symbol \(name)")
 							}
@@ -834,6 +893,7 @@ func linkMachOExecutable(objs [][]byte, entry string) Linked fails NotLinked {
 	w.U32(uint32(0))
 	w.RawText(dylibName)
 	w.Zeros(dylibStart + int(dylibCmdSize) - w.Size())
+	let dyldInfoAt = w.Size()
 	w.U32(lcDyldInfoOnly)
 	w.U32(uint32(48))
 	w.U32(uint32(0))
@@ -858,7 +918,7 @@ func linkMachOExecutable(objs [][]byte, entry string) Linked fails NotLinked {
 	machoExecWriteSecs(&w, ins, textSecs, &st)
 	machoExecWriteSecs(&w, ins, dataSecs, &st)
 	if imps.Len() > 0 {
-		w.Zeros(int(linkeditFileOff) - w.Size())
+		w.Zeros(int(linkeditFileOff+rebaseReserve) - w.Size())
 		for k in 0..imps.Len() {
 			w.U8(uint32(0x11))
 			w.U8(uint32(0x51))
@@ -870,6 +930,7 @@ func linkMachOExecutable(objs [][]byte, entry string) Linked fails NotLinked {
 			w.U8(uint32(0x90))
 		}
 		w.U8(uint32(0))
+		w.Zeros(int(symoff64) - w.Size())
 		let mut strx = uint32(1)
 		for k in 0..imps.Len() {
 			w.U32(strx)
@@ -913,6 +974,7 @@ func linkMachOExecutable(objs [][]byte, entry string) Linked fails NotLinked {
 			w.Put32(stubAt+8, br)
 		}
 	}
+	let mut rebases = []uint64{}
 	if gotDefs.Len() > 0 {
 		let (fillSc, okFill) = machoExecSecOf(textSecs, dataSecs, "__DATA", "__gotdefs")
 		if !okFill {
@@ -933,12 +995,71 @@ func linkMachOExecutable(objs [][]byte, entry string) Linked fails NotLinked {
 				}
 			}
 			let at = int(fillSc.fileOff) + 8*k
+			rebases = rebases.Append(uint64(at))
 			for b in 0..8 {
 				w.b[at+b] = byte((addr >> uint64(8*b)) & uint64(0xff))
 			}
 		}
 	}
-	try machoExecApplyRelocs(&w, ins, textSecs, dataSecs, imps, gotAddrs, gotDefs, gotDefAddrs, &st)
+	try machoExecApplyRelocs(&w, ins, textSecs, dataSecs, imps, gotAddrs, gotDefs, gotDefAddrs, &st, &rebases)
+	// Encode the rebase stream into the reserved LINKEDIT head and
+	// patch LC_DYLD_INFO_ONLY: SET_TYPE_IMM(pointer), then per place
+	// a segment set or ADD_ADDR gap and one DO_REBASE_IMM_TIMES over
+	// the places sorted by (segment, offset), DONE.
+	if rebases.Len() > 0 {
+		for a in 0..rebases.Len() {
+			for b in a+1..rebases.Len() {
+				if rebases[b] < rebases[a] {
+					let tmp = rebases[a]
+					rebases[a] = rebases[b]
+					rebases[b] = tmp
+				}
+			}
+		}
+		let mut dedup = []uint64{}
+		for a in 0..rebases.Len() {
+			if dedup.Len() == 0 || rebases[a] != dedup[dedup.Len()-1] {
+				dedup = dedup.Append(rebases[a])
+			}
+		}
+		rebases = dedup
+		if imps.Len() == 0 {
+			w.Zeros(int(linkeditFileOff+rebaseReserve) - w.Size())
+		}
+		let mut rp = int(linkeditFileOff)
+		w.b[rp] = byte(0x11)
+		rp = rp + 1
+		let mut curSeg = -1
+		let mut curOff = uint64(0)
+		for idx in 0..rebases.Len() {
+			let seg = if rebases[idx] < dataFileOff { 1 } else { 2 }
+			let segFileOff = if seg == 1 { uint64(0) } else { dataFileOff }
+			let offInSeg = rebases[idx] - segFileOff
+			if seg != curSeg {
+				w.b[rp] = byte(0x20 | seg)
+				rp = rp + 1
+				rp = machoExecPutUleb(&w.b, rp, offInSeg)
+				curSeg = seg
+				curOff = offInSeg
+			} else if offInSeg != curOff {
+				w.b[rp] = byte(0x30)
+				rp = rp + 1
+				rp = machoExecPutUleb(&w.b, rp, offInSeg-curOff)
+				curOff = offInSeg
+			}
+			// DO_REBASE_IMM_TIMES: the imm is the rebase count
+			// (Apple ld writes 0x53 for three rebases), so one
+			// rebase at the current pointer is imm 1; it then
+			// advances by the pointer size.
+			w.b[rp] = byte(0x51)
+			rp = rp + 1
+			curOff = curOff + uint64(8)
+		}
+		w.b[rp] = byte(0)
+		rp = rp + 1
+		w.Put32(dyldInfoAt+8, uint32(linkeditFileOff))
+		w.Put32(dyldInfoAt+12, uint32(rp-int(linkeditFileOff)))
+	}
 	// Dyld initializes TLV descriptors at load (thunk and key) only
 	// when MH_HAS_TLV_DESCRIPTORS is set and the section is
 	// S_THREAD_LOCAL_VARIABLES; like ld, key/offset words start zero.
