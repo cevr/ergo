@@ -483,9 +483,11 @@ func decodeMachoSegmentCmd(raw []byte, cmdOff int, cmdSize uint32, d mut Decoded
 			if uint64(offset) < d.SegFileOff || uint64(offset)+sz > d.SegFileOff+d.SegFileSize {
 				return machoFail("Mach-O section bytes fall outside segment file span", offset)
 			}
+			// A relocatable's section alignment binds its address, not its
+			// file offset: clang lays __literal16 at offsets 8 mod 16.
 			let alignBytes = uint64(1) << uint64(alignLog2)
-			if alignBytes > uint64(1) && (uint64(offset)%alignBytes) != uint64(0) {
-				return machoFail("Mach-O section offset violates section alignment", offset)
+			if alignBytes > uint64(1) && (addr%alignBytes) != uint64(0) {
+				return machoFail("Mach-O section address violates section alignment", uint32(addr))
 			}
 			if secKind == MachoSecCStringLiterals && raw[int(offset)+int(sz)-1] != byte(0) {
 				return machoFail("Mach-O S_CSTRING_LITERALS section must end with NUL", offset)
@@ -1041,4 +1043,56 @@ law DecodersRejectCorruptedImages(seed uint32) {
 		machoCorruptRejected(badMachoMagic) &&
 		machoCorruptRejected(badMachoStr) &&
 		machoCorruptRejected(badMachoRel)
+}
+
+// machoTextSectionHeader is the offset of __text's section_64 in raw, or -1.
+func machoTextSectionHeader(raw []byte) int {
+	for i in 0..raw.Len()-16 {
+		if raw[i] == byte('_') && raw[i+1] == byte('_') && raw[i+2] == byte('t') && raw[i+3] == byte('e') && raw[i+4] == byte('x') && raw[i+5] == byte('t') && raw[i+6] == byte(0) {
+			return i
+		}
+	}
+	-1
+}
+
+func machoU32At(raw []byte, at int) uint32 {
+	uint32(raw[at]) | uint32(raw[at+1])<<8 | uint32(raw[at+2])<<16 | uint32(raw[at+3])<<uint32(24)
+}
+
+func machoU64At(raw []byte, at int) uint64 {
+	let lo = uint64(machoU32At(raw, at))
+	let hi = uint64(machoU32At(raw, at+4))
+	lo | hi<<uint32(32)
+}
+
+func machoPutU32(b mut []byte, at int, v uint32) {
+	for i in 0..4 {
+		b[at+i] = byte((v >> uint32(8*i)) & uint32(0xff))
+	}
+}
+
+func machoPutU64(b mut []byte, at int, v uint64) {
+	for i in 0..8 {
+		b[at+i] = byte((v >> uint64(8*i)) & uint64(0xff))
+	}
+}
+
+// MachOSectionAlignmentReadsAddressNotOffset: a relocatable shaped like
+// clang's (a section 16-aligned in address at a file offset 8 mod 16,
+// as __literal16 is laid out) decodes; the same section with a
+// misaligned address is refused.
+test MachOSectionAlignmentReadsAddressNotOffset {
+	let raw0 = try WriteMachO64(sampleBuilder(true, 3))
+	let at = machoTextSectionHeader(raw0)
+	assert at >= 0
+	let addr = machoU64At(raw0, at+32)
+	let off = machoU32At(raw0, at+48)
+	let mut okBytes = raw0.Clone()
+	machoPutU32(&okBytes, at+52, uint32(4))
+	machoPutU64(&okBytes, at+32, addr & ^uint64(15))
+	machoPutU32(&okBytes, at+48, off-off%uint32(16)+uint32(8))
+	let mut badBytes = raw0.Clone()
+	machoPutU32(&badBytes, at+52, uint32(4))
+	machoPutU64(&badBytes, at+32, (addr & ^uint64(15))+uint64(8))
+	assert !machoCorruptRejected(okBytes) && machoCorruptRejected(badBytes)
 }
