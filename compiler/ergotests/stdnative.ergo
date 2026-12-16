@@ -1,0 +1,542 @@
+// Package ergotests is the self-hosted test runner's pure verdict
+// accounting and native-law fallback planner. stdnative.ergo is the Ergo
+// twin of scripts/ergotests/stdnative.go and the killer-fallback part of
+// scripts/ergotests/main.go, which stay the reference until the runner
+// swaps to Ergo.
+
+import exec
+import filepath
+import fs
+import io
+import option
+import rand
+import slices
+import strconv
+import strings
+
+// NativeRoot is a package the native tier runs on its own source with
+// ergo test std:PKG. Required roots have no in-place leg: their failure
+// fails the run.
+type NativeRoot {
+	Path     string,
+	Required bool,
+}
+
+// NativeVerdict is one law verdict line of a native run.
+type NativeVerdict {
+	Status string,
+	Law    string,
+	Passed bool,
+}
+
+// NativeRunState is what the evaluator saw for the bare laws that need a
+// native fallback: their in-place verdicts, failure classes and binding
+// provider packages, keyed "pkg Law".
+type NativeRunState {
+	Verdicts Map[string, []VerdictStatus],
+	Failed   Map[string, string],
+	Bindings Map[string, []string],
+}
+
+// stdnativeIsLawStart says whether b may begin a law name, as the native
+// line pattern's [A-Za-z_] does.
+func stdnativeIsLawStart(b byte) bool {
+	(b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') || b == '_'
+}
+
+// stdnativeIsLawCont says whether b may continue a law name, as
+// [A-Za-z0-9_.] does.
+func stdnativeIsLawCont(b byte) bool {
+	stdnativeIsLawStart(b) || (b >= '0' && b <= '9') || b == '.'
+}
+
+// stdnativeLawIdent is the law identifier prefix of s, or "" when s does
+// not begin with one.
+func stdnativeLawIdent(s string) string {
+	if s.Len() == 0 || !stdnativeIsLawStart(s[0]) {
+		return ""
+	}
+	let mut i = 1
+	for i < s.Len() && stdnativeIsLawCont(s[i]) {
+		i = i + 1
+	}
+	s.Slice(0, i)
+}
+
+// ParseNativeVerdictLines parses a native run's output for its
+// `ok|skip|FAIL law <L>` verdict lines: L is a law or a member law T.L.
+// Any other line is ignored.
+func ParseNativeVerdictLines(out string) []NativeVerdict {
+	let mut verdicts = []NativeVerdict{}
+	for line in strings.Split(out, "\n") {
+		let mut status = ""
+		let mut rest = ""
+		if strings.HasPrefix(line, "ok law ") {
+			status = "ok"
+			rest = line.Slice(7, line.Len())
+		} else if strings.HasPrefix(line, "skip law ") {
+			status = "skip"
+			rest = line.Slice(9, line.Len())
+		} else if strings.HasPrefix(line, "FAIL law ") {
+			status = "FAIL"
+			rest = line.Slice(9, line.Len())
+		}
+		if status == "" {
+			continue
+		}
+		let title = stdnativeLawIdent(rest)
+		if title == "" {
+			continue
+		}
+		verdicts = verdicts.Append(NativeVerdict{Status: status, Law: title, Passed: status == "ok"})
+	}
+	verdicts
+}
+
+// stdnativeRanInPlace reports whether a law's in-place verdicts say it
+// ran: some verdict, and every one passed.
+func stdnativeRanInPlace(statuses []VerdictStatus) bool {
+	if statuses.Len() == 0 {
+		return false
+	}
+	for s in statuses {
+		if s != VPassed {
+			return false
+		}
+	}
+	true
+}
+
+// stdnativeDeclPkg is the declaration package of a "pkg Law" key: its
+// first space-separated field.
+func stdnativeDeclPkg(key string) string {
+	let i = strings.Index(key, " ")
+	if i < 0 {
+		return key
+	}
+	key.Slice(0, i)
+}
+
+// stdnativeHasRoot says whether pkgs already names path.
+func stdnativeHasRoot(pkgs []NativeRoot, path string) bool {
+	for root in pkgs {
+		if root.Path == path {
+			return true
+		}
+	}
+	false
+}
+
+// NativePackages selects where to rerun undecided laws. A member law runs
+// where a provider binds it, which need not be its own package; a law
+// with no known binding falls back to its declaration package. Native-only
+// roots are always kept.
+func NativePackages(nativeOnly []NativeRoot, bare []string, run NativeRunState) []NativeRoot {
+	let mut pkgs = slices.Clone(nativeOnly)
+	for key in bare {
+		let mut decided = false
+		match run.Verdicts.Get(key) {
+		case option.Some[[]VerdictStatus] as got:
+			if stdnativeRanInPlace(got.Value) {
+				decided = true
+			}
+		case option.None:
+		}
+		match run.Failed.Get(key) {
+		case option.Some[string] as why:
+			if why.Value != "" {
+				decided = true
+			}
+		case option.None:
+		}
+		if decided {
+			continue
+		}
+		let mut bindings = []string{}
+		match run.Bindings.Get(key) {
+		case option.Some[[]string] as bound:
+			bindings = bound.Value
+		case option.None:
+		}
+		if bindings.Len() == 0 {
+			bindings = []string{stdnativeDeclPkg(key)}
+		}
+		for pkg in bindings {
+			let mut pkgFailed = false
+			match run.Failed.Get(pkg + " *") {
+			case option.Some[string] as why:
+				if why.Value != "" {
+					pkgFailed = true
+				}
+			case option.None:
+			}
+			if !pkgFailed && !stdnativeHasRoot(pkgs, pkg) {
+				pkgs = pkgs.Append(NativeRoot{Path: pkg, Required: false})
+			}
+		}
+	}
+	pkgs
+}
+
+// JudgeNativeRootExit accounts for the verdicts and the exit of one
+// planned native root, returning the line to print and the exit code:
+// a required root's failure fails the run; an optional root's failure is
+// red when no verdict line was read, else a native note; success reports
+// the law verdict count.
+func JudgeNativeRootExit(root NativeRoot, errText string, out string, seen int) (string, int) {
+	let pkg = root.Path
+	if errText != "" && root.Required {
+		return ("FAIL ergo test std:" + pkg + ": " + errText + "\n" + out, 1)
+	}
+	if errText != "" && seen == 0 {
+		return ("red " + pkg + ": ergo test std:" + pkg + ": " + errText + "\n" + out, 0)
+	}
+	if errText != "" {
+		return ("native " + pkg + ": ergo test std:" + pkg + ": " + errText + "\n", 0)
+	}
+	("native " + pkg + ": " + strconv.Itoa(seen) + " law verdicts\n", 0)
+}
+
+// ResolveErgoBinaryPath resolves ergoFlag against workDir when it names a
+// path relative to where ergotests starts (./bin/ergo), so ergo test run
+// in a package directory names the same binary. A bare name on PATH and an
+// absolute path are returned unchanged.
+func ResolveErgoBinaryPath(workDir string, ergoFlag string) string {
+	if ergoFlag == "" {
+		return ""
+	}
+	if strings.Contains(ergoFlag, "/") && !filepath.IsAbs(ergoFlag) {
+		return filepath.AbsFrom(workDir, ergoFlag)
+	}
+	ergoFlag
+}
+
+// stdnativeQuoteRegexMeta quotes s as Go's regexp.QuoteMeta does, escaping
+// the characters that have a special meaning in a regular expression.
+func stdnativeQuoteRegexMeta(s string) string {
+	let mut out = ""
+	let meta = "\\.+*?()|[]{}^$"
+	let mut i = 0
+	for i < s.Len() {
+		let one = s.Slice(i, i+1)
+		if strings.Contains(meta, one) {
+			out = out + "\\" + one
+		} else {
+			out = out + one
+		}
+		i = i + 1
+	}
+	out
+}
+
+// KillerFallbackArgv is the ergo test argv for a killer name check time
+// left undecided: a test NAME alone runs as -k ^NAME$ (regex metacharacters
+// escaped), and a law as --law L.
+func KillerFallbackArgv(name string, isLaw bool) []string {
+	if isLaw {
+		[]string{"test", ".", "--law", name}
+	} else {
+		[]string{"test", ".", "-k", "^" + stdnativeQuoteRegexMeta(name) + "$"}
+	}
+}
+
+// stdnativeUsage is the command usage line.
+let stdnativeUsage = "usage: ergotests [-run REGEXP | -killer NAME [-ergo FILE]] DIR|DIR/...\n       ergotests -std\n"
+
+// stdnativeArgs is one parsed command line.
+type stdnativeArgs {
+	Run    string,
+	Killer string,
+	Ergo   string,
+	Std    bool,
+	Dirs   []string,
+	Ok     bool,
+}
+
+// stdnativeParseArgs parses the command's flags in the shape Go's flag
+// package accepts: -name value, -name=value, one or two leading dashes,
+// boolean -std, and positionals anywhere; -- ends flag parsing.
+func stdnativeParseArgs(args []string) stdnativeArgs {
+	let mut parsed = stdnativeArgs{Run: "", Killer: "", Ergo: "", Std: false, Dirs: []string{}, Ok: true}
+	let mut i = 0
+	let mut onlyArgs = false
+	for i < args.Len() {
+		let a = args[i]
+		if onlyArgs || !strings.HasPrefix(a, "-") || a == "-" {
+			parsed.Dirs = parsed.Dirs.Append(a)
+			i = i + 1
+			continue
+		}
+		if a == "--" {
+			onlyArgs = true
+			i = i + 1
+			continue
+		}
+		let mut name = a
+		for strings.HasPrefix(name, "-") {
+			name = name.Slice(1, name.Len())
+		}
+		let eq = strings.Index(name, "=")
+		let key = if eq >= 0 { name.Slice(0, eq) } else { name }
+		let given = if eq >= 0 { name.Slice(eq+1, name.Len()) } else { "" }
+		if key == "std" {
+			if eq >= 0 {
+				if given == "true" || given == "1" {
+					parsed.Std = true
+				} else if given == "false" || given == "0" {
+					parsed.Std = false
+				} else {
+					parsed.Ok = false
+				}
+			} else {
+				parsed.Std = true
+			}
+			i = i + 1
+			continue
+		}
+		if key != "run" && key != "killer" && key != "ergo" {
+			parsed.Ok = false
+			i = i + 1
+			continue
+		}
+		let mut value = given
+		if eq < 0 {
+			if i+1 >= args.Len() {
+				parsed.Ok = false
+				i = i + 1
+				continue
+			}
+			value = args[i+1]
+			i = i + 2
+		} else {
+			i = i + 1
+		}
+		if key == "run" {
+			parsed.Run = value
+		} else if key == "killer" {
+			parsed.Killer = value
+		} else {
+			parsed.Ergo = value
+		}
+	}
+	parsed
+}
+
+// stdnativeJoin joins parts with sep.
+func stdnativeJoin(parts []string, sep string) string {
+	let mut out = ""
+	let mut i = 0
+	for p in parts {
+		if i > 0 {
+			out = out + sep
+		}
+		out = out + p
+		i = i + 1
+	}
+	out
+}
+
+// stdnativeOutputSkips reports whether out has a line starting with skip
+// after white space, as ergo test reports a skipped killer.
+func stdnativeOutputSkips(out string) bool {
+	for line in strings.Split(out, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "skip") {
+			return true
+		}
+	}
+	false
+}
+
+// stdnativePackageDirs lists the package directories among guesses: those
+// whose entries include a .ergo file.
+func stdnativePackageDirs(guesses []string) []string needs fs.Files {
+	let mut dirs = []string{}
+	for dir in guesses {
+		let entries = fs.Files.ReadDir(dir) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			continue
+		}
+		let mut hasErgo = false
+		for e in entries {
+			if strings.HasSuffix(e, ".ergo") {
+				hasErgo = true
+			}
+		}
+		if hasErgo {
+			dirs = dirs.Append(dir)
+		}
+	}
+	dirs
+}
+
+// stdnativeWalkPackageDirs lists dir and its subdirectories (skipping
+// testdata) that hold .ergo files, as DIR/... asks.
+func stdnativeWalkPackageDirs(dir string) []string needs fs.Files {
+	let mut out = []string{}
+	if stdnativePackageDirs([]string{dir}).Len() > 0 {
+		out = out.Append(dir)
+	}
+	let entries = fs.Files.ReadDir(dir) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return out
+	}
+	for e in entries {
+		if e == "testdata" || strings.HasPrefix(e, ".") {
+			continue
+		}
+		let sub = filepath.Join([]string{dir, e})
+		let info = fs.Files.Stat(sub) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			continue
+		}
+		if info.Dir {
+			for d in stdnativeWalkPackageDirs(sub) {
+				out = out.Append(d)
+			}
+		}
+	}
+	out
+}
+
+// stdnativeExpandDirs resolves positional patterns to package directories
+// under workDir.
+func stdnativeExpandDirs(patterns []string, workDir string) []string needs fs.Files {
+	let mut dirs = []string{}
+	for p in patterns {
+		if strings.HasSuffix(p, "/...") {
+			let base = filepath.AbsFrom(workDir, p.Slice(0, p.Len()-4))
+			for d in stdnativeWalkPackageDirs(base) {
+				dirs = dirs.Append(d)
+			}
+		} else {
+			let full = filepath.AbsFrom(workDir, p)
+			for d in stdnativePackageDirs([]string{full}) {
+				dirs = dirs.Append(d)
+			}
+		}
+	}
+	dirs
+}
+
+// stdnativeRunKiller runs ergoTestKiller's fallback for name in dir:
+// ergo test . --law L for law:L, else ergo test . -k ^NAME$, printing its
+// output and failing when it exits nonzero or skips the killer.
+func stdnativeRunKiller(ergo string, dir string, name string) bool needs exec.Runner | io.Stdout {
+	let isLaw = strings.HasPrefix(name, "law:")
+	let target = if isLaw { strings.TrimPrefix(name, "law:") } else { name }
+	let argv = KillerFallbackArgv(target, isLaw)
+	let cmd = exec.New(ergo, argv).WithDir(dir)
+	let r = exec.Runner.Run(cmd) catch {
+	case exec.NotFound as n:
+		io.Stdout.Println("FAIL " + dir + ": " + n.Name + ": not found")
+		return false
+	case exec.Denied as n:
+		io.Stdout.Println("FAIL " + dir + ": " + n.Name + ": permission denied")
+		return false
+	case exec.Failed as f:
+		io.Stdout.Println("FAIL " + dir + ": " + f.Name + ": " + f.Reason)
+		return false
+	}
+	io.Stdout.Print(r.Stdout)
+	io.Stdout.Print(r.Stderr)
+	let shown = stdnativeJoin(argv, " ")
+	if r.Status != 0 {
+		io.Stdout.Println("FAIL " + dir + ": ergo " + shown + ": exit status " + strconv.Itoa(r.Status))
+		return false
+	}
+	if stdnativeOutputSkips(r.Stdout + r.Stderr) {
+		io.Stdout.Println("FAIL " + dir + ": ergo " + shown + " skipped it: a skip kills nothing")
+		return false
+	}
+	true
+}
+
+// Run is the ergotests command entry. P2 ports the killer fallback path
+// with -ergo; check-time evaluation and -std follow in later units and
+// are refused with exit 2 rather than passed silently.
+func Run(args []string, workDir string) int needs exec.Runner | fs.Files | io.Stdout | io.Stderr {
+	let parsed = stdnativeParseArgs(args)
+	if !parsed.Ok {
+		io.Stderr.Eprint(stdnativeUsage)
+		return 2
+	}
+	if parsed.Std {
+		if parsed.Dirs.Len() != 0 || parsed.Run != "" || parsed.Killer != "" {
+			io.Stderr.Eprintln("usage: ergotests -std (from the module root; no other argument)")
+			return 2
+		}
+		io.Stderr.Eprintln("ergotests: -std needs the std test plan, which is not ported yet")
+		return 2
+	}
+	if parsed.Run != "" && parsed.Killer != "" {
+		io.Stderr.Eprintln("usage: ergotests [-run REGEXP | -killer NAME] DIR|DIR/...")
+		return 2
+	}
+	if parsed.Dirs.Len() == 0 {
+		io.Stderr.Eprintln("usage: ergotests [-run REGEXP | -killer NAME] DIR|DIR/...")
+		return 2
+	}
+	if parsed.Killer == "" || parsed.Ergo == "" {
+		io.Stderr.Eprintln("ergotests: check-time evaluation is not ported yet")
+		return 2
+	}
+	let ergo = ResolveErgoBinaryPath(workDir, parsed.Ergo)
+	let dirs = stdnativeExpandDirs(parsed.Dirs, workDir)
+	let mut code = 0
+	for dir in dirs {
+		if !stdnativeRunKiller(ergo, dir, parsed.Killer) {
+			code = 1
+		}
+	}
+	code
+}
+
+// ErgotestsNativeAndKillerFallbackLaw: NativePackages targets the
+// binding provider of a member law (not its declaration package) and
+// skips decided or failed keys; ParseNativeVerdictLines reads ok, skip and
+// FAIL law lines; JudgeNativeRootExit fails only a required root; relative
+// -ergo paths resolve against the starting directory; KillerFallbackArgv
+// runs a test as -k ^escaped$ and a law as --law.
+law ErgotestsNativeAndKillerFallbackLaw(seed uint64) {
+	let mut m = rand.SplitMix(seed)
+	let suffix = strconv.Itoa(m.IntN(1000))
+	let key = "contract" + suffix + " Store.ReadsOne"
+	let mut verdicts = Map[string, []VerdictStatus]{}
+	verdicts[key] = []VerdictStatus{VSkipped}
+	let failed = Map[string, string]{}
+	let mut bindings = Map[string, []string]{}
+	bindings[key] = []string{"memory" + suffix, "viewer" + suffix}
+	let state = NativeRunState{Verdicts: verdicts, Failed: failed, Bindings: bindings}
+	let nativeOnly = []NativeRoot{NativeRoot{Path: "prelude", Required: true}}
+	let targets = NativePackages(nativeOnly, []string{key}, state)
+	let targetsExact = nativeOnly.Len() == 1 && targets.Len() == 3 && targets[0].Path == "prelude" && targets[0].Required && targets[1].Path == "memory"+suffix && !targets[1].Required && targets[2].Path == "viewer"+suffix && !targets[2].Required
+	let mut passedVerdicts = Map[string, []VerdictStatus]{}
+	passedVerdicts["a Passed"] = []VerdictStatus{VPassed}
+	let mut failedMap = Map[string, string]{}
+	failedMap["a Failed"] = "refuted"
+	failedMap["b *"] = "panic"
+	let mut fallbackBindings = Map[string, []string]{}
+	fallbackBindings["a Passed"] = []string{"provider"}
+	fallbackBindings["a Failed"] = []string{"provider"}
+	fallbackBindings["c Bound"] = []string{"provider"}
+	fallbackBindings["b HasLaw"] = []string{"b"}
+	let skipState = NativeRunState{Verdicts: passedVerdicts, Failed: failedMap, Bindings: fallbackBindings}
+	let picked = NativePackages([]NativeRoot{}, []string{"a Passed", "a Failed", "missing Law", "c Bound", "b HasLaw"}, skipState)
+	let pickedExact = picked.Len() == 2 && picked[0].Path == "missing" && picked[1].Path == "provider"
+	let out = "ok law Ran" + suffix + " (100 cases)\nskip law Skips" + suffix + ": needs a host\nFAIL law Fails" + suffix + ": refuted at seed 3\nnoise\nok law w.Store.Kept for Store (100 cases)\nok law 9Bad\n"
+	let lines = ParseNativeVerdictLines(out)
+	let parsedExact = lines.Len() == 4 && lines[0].Status == "ok" && lines[0].Law == "Ran"+suffix && lines[0].Passed && lines[1].Status == "skip" && lines[1].Law == "Skips"+suffix && !lines[1].Passed && lines[2].Status == "FAIL" && lines[2].Law == "Fails"+suffix && !lines[2].Passed && lines[3].Status == "ok" && lines[3].Law == "w.Store.Kept" && lines[3].Passed
+	let note = "law Contract.Law runs where Contract has a provider\n"
+	let (reqOut, reqCode) = JudgeNativeRootExit(NativeRoot{Path: "fixture/contracts", Required: true}, "cannot invoke", note, 0)
+	let (optOut, optCode) = JudgeNativeRootExit(NativeRoot{Path: "fixture/contracts", Required: false}, "cannot invoke", note, 0)
+	let (seenOut, seenCode) = JudgeNativeRootExit(NativeRoot{Path: "w/memory", Required: false}, "exit status 1", "noise\n", 1)
+	let (okOut, okCode) = JudgeNativeRootExit(NativeRoot{Path: "a", Required: false}, "", "", 3)
+	let judgeExact = reqCode == 1 && reqOut == "FAIL ergo test std:fixture/contracts: cannot invoke\n"+note && optCode == 0 && optOut == "red fixture/contracts: ergo test std:fixture/contracts: cannot invoke\n"+note && seenCode == 0 && seenOut == "native w/memory: ergo test std:w/memory: exit status 1\n" && okCode == 0 && okOut == "native a: 3 law verdicts\n"
+	let resolved = ResolveErgoBinaryPath("/repo"+suffix, "./bin/ergo")
+	let pathExact = resolved == "/repo"+suffix+"/bin/ergo" && ResolveErgoBinaryPath("/repo", "bin/ergo") == "/repo/bin/ergo" && ResolveErgoBinaryPath("/repo", "ergo") == "ergo" && ResolveErgoBinaryPath("/repo", "/usr/bin/ergo") == "/usr/bin/ergo" && ResolveErgoBinaryPath("/repo", "") == ""
+	let testName = "SubSlices.Cost[0]+" + suffix
+	let testArgs = KillerFallbackArgv(testName, false)
+	let lawArgs = KillerFallbackArgv("Cost"+suffix, true)
+	let argvExact = testArgs.Len() == 4 && testArgs[0] == "test" && testArgs[1] == "." && testArgs[2] == "-k" && testArgs[3] == "^SubSlices\\.Cost\\[0\\]\\+"+suffix+"$" && lawArgs.Len() == 4 && lawArgs[0] == "test" && lawArgs[1] == "." && lawArgs[2] == "--law" && lawArgs[3] == "Cost"+suffix
+	targetsExact && pickedExact && parsedExact && judgeExact && pathExact && argvExact
+}
