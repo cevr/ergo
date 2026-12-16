@@ -6,7 +6,7 @@
 //	go run ./scripts/nativert-prebuilt
 
 // prebuiltDarwinArm64LiveSourcesSHA256 is the SHA-256 of the headers and the declared darwin/arm64 C sources on disk.
-let prebuiltDarwinArm64LiveSourcesSHA256 = "b9f2190e685cd5a45f55f83a6d5c7c7db75b6cd7631aec6bc1a09f3e52ac1010"
+let prebuiltDarwinArm64LiveSourcesSHA256 = "1a76cb601765cbf2db1c9f7b86e1a12c5cf8f486b5cfb92ebff6ea00cd59e57f"
 
 // PrebuiltDarwinArm64IsFresh reports whether the darwin/arm64 table was built from the sources on disk (its recorded digest equals the live one); a darwin/arm64 build refuses a stale table.
 func PrebuiltDarwinArm64IsFresh() bool { prebuiltDarwinArm64SourcesSHA256 == prebuiltDarwinArm64LiveSourcesSHA256 }
