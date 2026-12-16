@@ -1253,6 +1253,16 @@ func (fc *funcCtx) writesNothing(x syntax.Expr) bool {
 	return ok
 }
 
+// sliceCutLen reports whether x, a two-index cut s[lo:hi] of a slice,
+// checks its high bound against len(s), never against Go's spare capacity
+// (docs/spec/types.md, Bindings: Slice bounds). An array cut already has
+// cap == len; a string cut has no spare capacity; a three-index cut keeps
+// Go's rule; and a missing high bound (s[lo:]) is len(s) already.
+func (fc *funcCtx) sliceCutLen(x *syntax.SliceExpr) bool {
+	_, slice := underEqual(fc.typeOf(x.X)).(*check.Slice)
+	return slice && !x.Slice3 && x.High != nil
+}
+
 // sliceExpr lowers xs[a:b] and xs[a:b:c].
 func (fc *funcCtx) sliceExpr(x *syntax.SliceExpr) string {
 	proved := fc.provedSlice(x) // bounds.go
@@ -1302,11 +1312,25 @@ func (fc *funcCtx) sliceExpr(x *syntax.SliceExpr) string {
 		return s
 	}
 	low, high := part(x.Low), part(x.High)
-	if _, isArray := underEqual(fc.typeOf(x.X)).(*check.Array); isArray && !fc.isPlace(x.X) {
-		// Go slices only an addressable array (types.md, Arrays 4). The
-		// value rule copies the slice where a write could be seen through
-		// another binding, as it copies a slice of a slice.
-		parts[0] = fc.spill(parts[0])
+	switch underEqual(fc.typeOf(x.X)).(type) {
+	case *check.Array:
+		if !fc.isPlace(x.X) {
+			// Go slices only an addressable array (types.md, Arrays 4). The
+			// value rule copies the slice where a write could be seen through
+			// another binding, as it copies a slice of a slice.
+			parts[0] = fc.spill(parts[0])
+		}
+	case *check.Slice:
+		if fc.sliceCutLen(x) {
+			// Go's cut checks hi against cap, but Ergo's against len
+			// (types.md, Bindings: Slice bounds): the runtime helper makes
+			// a valid cut keep Go's capacity (reslices still append in
+			// place) and a cut into spare capacity a Go bounds defect.
+			if low == "" {
+				low = "0"
+			}
+			return fc.l.taskPkg() + ".SliceCut(" + parts[0] + ", " + low + ", " + high + ")"
+		}
 	}
 	if x.Slice3 {
 		return parts[0] + "[" + low + ":" + high + ":" + part(x.Max) + "]"

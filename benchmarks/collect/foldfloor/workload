@@ -1,4 +1,4 @@
-# scripts/opcount: GP-FOLD's program against the floor: the control folds
+# ergo record of the native-route binary: GP-FOLD's program against the floor: the control folds
 # each part in place, with no slice, which the fused fold also does.
 unit element
 sizes 409600 2457600

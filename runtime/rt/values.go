@@ -63,3 +63,22 @@ func (t *Task) Value(key any) any {
 	}
 	return nil
 }
+
+// SliceCut is a two-index cut s[low:high] of a slice with Ergo's bound:
+// high is checked against len(s), never against spare capacity
+// (docs/spec/types.md, Bindings: Slice bounds). Go's own cut checks the
+// high bound against cap(s), which would let a cut reach into capacity
+// past the value's length. A high bound past len(s) takes Go's own
+// full-slice form with len(s) as the max, so it shears at the same Go
+// bounds defect; a valid cut keeps Go's capacity, so reslicing a buffer
+// (b = b[0:n-1]) and the owned storeback paths still append in place.
+//
+// The lowering calls this at an unproved two-index cut of a slice with a
+// written high bound (expr.go, sliceExpr; ir_slice.go, sliceOf). The body
+// is small enough for gc to inline, so a valid cut costs no call.
+func SliceCut[S ~[]E, E any](s S, low, high int) S {
+	if high <= len(s) {
+		return s[low:high]
+	}
+	return s[low:high:len(s)]
+}

@@ -11,7 +11,7 @@ let TrialLock = "trial"
 // Admit classifies heads in order under the trial's lock, waiting at most
 // wait for it: each IN merges into the trial before the next head is
 // judged. A lock it cannot take leaves every head for later.
-func Admit(c Config, heads []Head, wait duration) []Outcome needs queue.Git | queue.Lock | queue.Ancestry {
+func Admit(c Config, heads []Head, wait duration) []Outcome needs queue.Git | queue.Lock | queue.Ancestry | queue.MergeCheck {
 	let got = queue.Lock.Acquire(TrialLock, wait) catch {
 	case queue.GitFailed as f:
 		return allLater(heads, f.Reason)

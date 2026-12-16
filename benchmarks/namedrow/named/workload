@@ -1,4 +1,4 @@
-# scripts/opcount: NR1's receipt (NAMED-ROWS): `namedrowbench bench named N`
+# ergo record of the native-route binary: NR1's receipt (NAMED-ROWS): `namedrowbench bench named N`
 # makes N calls that fail a named row of six (sql's Lost) six times in
 # seven, catches it with an arm per member, as the spelled kind does (the
 # two differ only in how the row is written); the cost of one call is the slope between the two

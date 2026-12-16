@@ -10,6 +10,11 @@
       "sh",
       "-c",
       "set -eu\ntmp=$(mktemp -d /tmp/obs-query-mutant-XXXXXX)\nexport ERGO_CACHE=\"$tmp/cache\"\ncd {root}/compiler\n{bin:ergo} build -o \"$tmp/self\" ./cmd/ergo\ncd {root}/examples/native-hello\nexport ERGO_STD={root}/std\nset +e\n\"$tmp/self\" query host >\"$tmp/out\" 2>\"$tmp/err\"\nrc=$?\nset -e\ntest \"$rc\" -eq 0\n! grep -q 'removed in v1' \"$tmp/err\"\n"
+    ],
+    "dev-route": [
+      "sh",
+      "-c",
+      "set -eu\ntmp=$(mktemp -d)\nexport ERGO_CACHE=\"$tmp/cache\"\ncd {root}/compiler\n{bin:ergo} build -o \"$tmp/self\" ./cmd/ergo\ncd {root}\nset +e\n\"$tmp/self\" dev --idle 0s >\"$tmp/out\" 2>&1\nst=$?\nset -e\ntest \"$st\" -eq 2\ngrep -q 'usage: ergo dev' \"$tmp/out\"\n! grep -q 'pending backend cutover' \"$tmp/out\"\n"
     ]
   },
   "mutants": [
@@ -1359,6 +1364,86 @@
       "to": "\t\tnativert.PrebuiltLinuxArm64()\n",
       "rule": "a darwin/arm64 build links the darwin/arm64 runtime table: the Mach-O linker refuses ELF runtime objects, so the written image is never a Mach-O the Mac can run",
       "killers": ["compiler/cmd/ergo:law:BuildPlatformPicksItsRuntimeAndMachine"]
+    },
+    {
+      "name": "cmd-ergo-test-second-tier-never-asked",
+      "origin": "wf10 ERGO-TEST-ASKS-NB2-WHAT-THE-EVALUATOR-REFUSES",
+      "file": "compiler/cmd/ergo/test_cmd.ergo",
+      "decl": "RunTestExec",
+      "from": "\t\t\tif names.Len() == 0 {\n",
+      "to": "\t\t\tif names.Len() >= 0 {\n",
+      "rule": "ergo test asks the nb2 runner for the obligations the evaluator leaves undecided and answers them instead of refusing every undecided package, so a member law and a law calling an effectful function hold with exit 0.",
+      "killers": ["compiler/cmd/ergo:law:WhatTheEvaluatorRefusesTheNb2RunnerAnswers"]
+    },
+    {
+      "name": "cmd-ergo-test-second-tier-reruns-decided",
+      "origin": "wf10 ERGO-TEST-ASKS-NB2-WHAT-THE-EVALUATOR-REFUSES",
+      "file": "compiler/cmd/ergo/test_cmd.ergo",
+      "decl": "RunTestExec",
+      "from": "\t\t\tlet ran = backend.Direct.Test(loaded, pkgPath, nativeExterns(stdDir), secondTierFilter(names), laws.NativeRunner) catch {\n",
+      "to": "\t\t\tlet ran = backend.Direct.Test(loaded, pkgPath, nativeExterns(stdDir), \"\", laws.NativeRunner) catch {\n",
+      "rule": "the nb2 runner is asked only for the obligations the evaluator left undecided, so an obligation the evaluator decided is printed once, not again by the runner.",
+      "killers": ["compiler/cmd/ergo:law:WhatTheEvaluatorRefusesTheNb2RunnerAnswers"]
+    },
+    {
+      "name": "cmd-ergo-task-runs-still-a-stub",
+      "origin": "wf10 SELFHOST-TASK-RUNS-A-TASK-AND-ITS-VERDICT",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "DispatchExec",
+      "from": "\tif first == \"task\" {\n\t\treturn RunTask(args[1:args.Len()], workDir, environ, tooling)\n\t}\n",
+      "to": "",
+      "rule": "DispatchExec routes ergo task TASK to RunTask before LookupCommand can fall to the stub hook, so a task runs its command and prints its verdict report instead of the pending backend cutover line with exit 2.",
+      "killers": ["compiler/cmd/ergo:law:ATaskRunsOnceForUnchangedInputs"]
+    },
+    {
+      "name": "cmd-ergo-task-runs-verdict-key-ignores-inputs",
+      "origin": "wf10 SELFHOST-TASK-RUNS-A-TASK-AND-ITS-VERDICT",
+      "file": "compiler/task/run.ergo",
+      "decl": "SnapshotParts",
+      "from": "\t\t\tparts = parts.Append(VerdictKeyPart{Name: \"file \" + rel, Digest: hex.Encode(sha256.Sum(text))})\n",
+      "to": "\t\t\tparts = parts.Append(VerdictKeyPart{Name: \"file \" + rel, Digest: hex.Encode(sha256.Sum(text[0:0]))})\n",
+      "rule": "a step's verdict key carries every file's content digest in the tree, so editing a file under the task changes the key and the task runs again instead of replaying the stored pass.",
+      "killers": ["compiler/cmd/ergo:law:ATaskRunsOnceForUnchangedInputs"]
+    },
+    {
+      "name": "cmd-ergo-task-list-still-a-stub",
+      "origin": "wf10 SELFHOST-DEV-WATCHES-AND-RERUNS-P2",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "DispatchExec",
+      "from": "\tif first == \"task\" {\n\t\treturn RunTask(args[1:args.Len()], workDir, environ, tooling)\n\t}\n",
+      "to": "",
+      "rule": "ergo task is routed to the self-hosted RunTask before LookupCommand reaches runStubHook, so task --list --json answers the graph instead of printing pending backend cutover.",
+      "killers": ["compiler/cmd/ergo:DispatchRoutesFmtCheckHelpAndStubs"]
+    },
+    {
+      "name": "cmd-ergo-dev-still-a-stub",
+      "origin": "wf10 SELFHOST-DEV-WATCHES-AND-RERUNS-P2",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "DispatchHost",
+      "from": "\tlet first = if args.Len() > 0 { args[0] } else { \"\" }\n\tif first == \"dev\" {\n\t\treturn RunDev(args[1:args.Len()], workDir, environ, tooling)\n\t}\n",
+      "to": "",
+      "rule": "ergo dev is routed to the self-hosted RunDev in DispatchHost, the entry chain holding Ambient (a test never holds Ambient, so no test can call it), before DispatchExec's LookupCommand reaches runStubHook, so a built ergo dev --idle 0s is RunDev's usage refusal instead of printing pending backend cutover.",
+      "killers": ["command:dev-route"]
+    },
+    {
+      "name": "cmd-ergo-mutants-check-touched-no-killer-passes",
+      "origin": "wf10 MUTANTS-ERGO-CHECK-TOUCHED-JUDGES-ROWS-OF-CHANGED-FILES",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "evaluateOneMutation",
+      "from": "\t\t\tInvalidReason: \"no killer\",\n\t\t\tSkippedReason: \"\",\n",
+      "to": "\t\t\tInvalidReason: \"\",\n\t\t\tSkippedReason: \"no killer\",\n",
+      "rule": "a kept row with no named killer fails --check-touched (prints no killer and exits 1), never a skipped row that passes.",
+      "killers": ["compiler/cmd/ergo:law:MutantsCheckTouchedJudgesOnlyRowsOfChangedFiles"]
+    },
+    {
+      "name": "cmd-ergo-mutants-check-touched-star-fallback",
+      "origin": "wf10 MUTANTS-ERGO-CHECK-TOUCHED-JUDGES-ROWS-OF-CHANGED-FILES",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "evaluateOneMutation",
+      "from": "\tlet killersToRun = if namedOnly {\n\t\titem.Killers\n\t} else if item.Killers.Len() > 0 {\n",
+      "to": "\tlet killersToRun = if item.Killers.Len() > 0 {\n\t\titem.Killers\n\t} else if item.Killers.Len() > 0 {\n",
+      "rule": "--check-touched judges a kept row by its named killers only: it never falls back to the package's '*' killer for a row with no named killer.",
+      "killers": ["compiler/cmd/ergo:law:MutantsCheckTouchedJudgesOnlyRowsOfChangedFiles"]
     }
   ]
 }

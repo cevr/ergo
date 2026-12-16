@@ -19,6 +19,7 @@ type BuildOptions {
 	Path     string,
 	Output   string,
 	Lib      bool,
+	Shared   bool,
 	Locked   bool,
 	Debug    bool,
 	Release  bool,
@@ -51,6 +52,7 @@ func ParseBuildOptions(args []string) BuildOptions fails FlagError {
 		Path:     "",
 		Output:   "",
 		Lib:      false,
+		Shared:   false,
 		Locked:   false,
 		Debug:    false,
 		Release:  false,
@@ -85,6 +87,11 @@ func ParseBuildOptions(args []string) BuildOptions fails FlagError {
 			}
 			if arg == "--lib" {
 				opts.Lib = true
+				i = i + 1
+				continue
+			}
+			if arg == "--shared" {
+				opts.Shared = true
 				i = i + 1
 				continue
 			}
@@ -145,6 +152,9 @@ func ParseBuildOptions(args []string) BuildOptions fails FlagError {
 		}
 		opts.Path = arg
 		i = i + 1
+	}
+	if opts.Shared && !opts.Lib {
+		return FlagError{Code: 2, Message: "ergo build: --shared requires --lib"}
 	}
 	opts
 }
@@ -380,6 +390,34 @@ func runBuildCore(opts BuildOptions, workDir string, environ []string, cmdName s
 			plan.OutputPath
 		} else {
 			filepath.Join([]string{workDir, plan.OutputPath})
+		}
+		if opts.Shared {
+			let lib = backend.BuildSharedLibrary(loaded, pkgPath, nativeExterns(stdDir), plan.TargetName) catch {
+			case backend.Refused as r:
+				emitBuildError(cmdName, opts.Json, 1, "native route refused: "+r.Why)
+				return 1
+			}
+			let files = []testexec.EmittedFile{
+				testexec.EmittedFile{Path: "lib" + plan.TargetName + ".so", Content: lib.Shared.Text()},
+				testexec.EmittedFile{Path: "include/" + plan.TargetName + ".h", Content: lib.Header},
+			}
+			writeEmittedFiles(outDir, files) catch {
+			case fs.NotFound as nf:
+				emitBuildError(cmdName, opts.Json, 1, nf.Path+": write failed")
+				return 1
+			case fs.Denied as dn:
+				emitBuildError(cmdName, opts.Json, 1, dn.Path+": permission denied")
+				return 1
+			case fs.Failed as ff:
+				emitBuildError(cmdName, opts.Json, 1, ff.Path+": "+ff.Reason)
+				return 1
+			}
+			if opts.Json {
+				io.Stdout.Println("{\"ok\":true,\"mode\":\"lib\",\"shared\":true,\"output\":" + jsonQuote(plan.OutputPath) + ",\"package\":" + jsonQuote(plan.TargetName) + ",\"action_key\":" + jsonQuote(plan.ActionKey) + "}")
+			} else {
+				io.Stdout.Println(plan.OutputPath)
+			}
+			return 0
 		}
 		writeEmittedFiles(outDir, plan.Files) catch {
 		case fs.NotFound as nf:

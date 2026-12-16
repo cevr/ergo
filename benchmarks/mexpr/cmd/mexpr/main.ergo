@@ -1,6 +1,6 @@
 // mexpr is MACHINE-EXPR's speed receipt: one product machine over a
 // record state, run three ways over the same signals, each with a
-// workload in ../../KIND (go run ./scripts/opcount -control -rounds 5
+// workload in ../../KIND (ergo record of the native-route binary on
 // benchmarks/mexpr/KIND):
 //   - computed: the machine's step is computed, step: Both(left, right),
 //     a generic builder whose body is one literal (its entry copy,
