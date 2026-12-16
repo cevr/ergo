@@ -238,7 +238,7 @@ func a64TsdHead(a mut Arm64Asm, op string, sym uint32) {
 	a.a64Put(a64Imm(A64Adrp, A64X17, uint8(0), 0, 0))
 	a.Relocs = a.Relocs.Append(AsmReloc{Off: uint32(a.Code.Size()), Kind: RelocArm64PageOff12, Sym: sym, Addend: uint64(0)})
 	a.a64Put(a64Imm(A64AddImm, A64X17, A64X17, 0, 0))
-	a.a64Mem(op, A64X17, A64X17, 0, 8, false, false)
+	a.a64Put(a64Imm(A64LdrOff, A64X17, A64X17, 0, 3))
 	a.a64Put(a64I(A64AddReg, A64X16, A64X16, A64X17))
 }
 
@@ -248,8 +248,12 @@ func LoadThreadTSD(a mut Arm64Asm, dst uint8, off int, sym uint32) {
 	if !a.a64Ok("LoadThreadTSD", "dst", dst, false) {
 		return
 	}
+	if off < 0 || off%8 != 0 || off/8 >= 4096 {
+		a.a64RefuseIn("LoadThreadTSD", "off", off)
+		return
+	}
 	a.a64TsdHead("LoadThreadTSD", sym)
-	a.a64Mem("LoadThreadTSD", dst, A64X16, off, 8, false, false)
+	a.a64Put(a64Imm(A64LdrOff, dst, A64X16, off, 3))
 }
 
 // CountStepTSD is the darwin/arm64 CountStep: a64TsdHead, then the
