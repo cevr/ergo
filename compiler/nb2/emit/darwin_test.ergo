@@ -4,6 +4,7 @@ import compiler/objfmt
 import exec
 import fs
 import os
+import strings
 // darwinGuardProgram is Main(argc) calling f(argc, 6, 7) = argc*6+7: a
 // multi-argument non-leaf program whose every prologue takes the stack
 // guard (and, when it spawns, the step count) through the thread block.
@@ -66,6 +67,112 @@ func darwinRunNative(name string, p mir.Program) (int, string) fails NotEmitted 
 	let dir = try os.Self.HomeDir()
 	let r = try exec.Runner.Run(exec.New(dir+"/"+name, []string{}).WithEnv("PATH", "/usr/bin:/bin"))
 	(r.Status, r.Stdout)
+}
+
+// darwinStepProgram is darwinGuardProgram with one OExt spawn marker:
+// spawns() then turns on the reduction count, so every non-leaf
+// prologue emits CountStepTSD beside its guard.
+func darwinStepProgram() mir.Program {
+	let mut t = mir.NewTable()
+	let setT = mir.Handle(&t, "tasks.Set", mir.TInt)
+	let clo = mir.FuncFails(&t, []int{}, mir.TUnit, []int{})
+	let f = mir.Func{..mir.NewFunc("f", 3, []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		targetIns(mir.OBin, 3, 0, 1, mir.BMul),
+		targetIns(mir.OBin, 3, 3, 2, mir.BAdd),
+		targetIns(mir.ORet, -1, 3, -1, -1),
+	}, 0), MutArgs: []bool{false, false, false}}
+	let mainF = mir.Func{..mir.NewFunc("Main", 1, []int{mir.TInt, setT, clo, mir.TInt, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		mir.Ins{..targetIns(mir.OExt, 3, -1, -1, -1), Xs: []int{1, 2}, S: "ergo_set_spawn"},
+		mir.Ins{..targetIns(mir.OConst, 4, -1, -1, -1), K: 6},
+		mir.Ins{..targetIns(mir.OConst, 5, -1, -1, -1), K: 7},
+		mir.Ins{..targetIns(mir.OCall, 6, 1, -1, -1), Xs: []int{0, 4, 5}},
+		targetIns(mir.ORet, -1, 6, -1, -1),
+	}, 0), MutArgs: []bool{false}}
+	mir.Program{Types: t, Funcs: []mir.Func{mainF, f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// darwinBigFrameProgram is Main calling a routine with a 1 GiB + 1 MiB
+// local frame; the unused function's ergo_set_spawn ext marks the program
+// as spawning so the guard's slow path is the aligned ergo_stack_grow_trap
+// (ergo_stack_grow_slow calls ergo_stack_overflow) rather than the
+// arm64 non-spawning path's pre-call sp adjustment. The guard compares
+// sp - use with the running thread block's stack_limit, which on the real
+// darwin thread sits behind the TSD slot pointer (not at the slot
+// address): with the block read through the slot the guard trips and the
+// run exits 2 with ergo_stack_overflow's message; reading the slot array
+// instead sees 0, passes the guard, and the frame write faults below the
+// mapped stack.
+func darwinBigFrameProgram() mir.Program {
+	let mut t = mir.NewTable()
+	let setT = mir.Handle(&t, "tasks.Set", mir.TInt)
+	let clo = mir.FuncFails(&t, []int{}, mir.TUnit, []int{})
+	let big = t.Types.Len()
+	t.Types = t.Types.Append(mir.Type{Kind: mir.KRecord, Name: "Big", Size: 1074790400, Align: 8, Width: 0, Fields: []mir.Field{}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "t.Big"})
+	let deep = mir.NewFunc("deep", 0, []int{big, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		mir.Ins{..targetIns(mir.OConst, 1, -1, -1, -1), K: 3},
+		targetIns(mir.ORet, -1, 1, -1, -1),
+	}, 0)
+	let unused = mir.NewFunc("unused", 1, []int{setT, clo, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		mir.Ins{..targetIns(mir.OExt, 2, -1, -1, -1), Xs: []int{0, 1}, S: "ergo_set_spawn"},
+		mir.Ins{..targetIns(mir.OConst, 2, -1, -1, -1), K: 0},
+		targetIns(mir.ORet, -1, 2, -1, -1),
+	}, 0)
+	let mainF = mir.Func{..mir.NewFunc("Main", 1, []int{mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		mir.Ins{..targetIns(mir.OCall, 1, 0, -1, -1), Xs: []int{}},
+		targetIns(mir.ORet, -1, 1, -1, -1),
+	}, 0), MutArgs: []bool{false}}
+	mir.Program{Types: t, Funcs: []mir.Func{deep, unused, mainF}, Strs: []string{}, Entry: 2, Globals: []int{}, Inits: []int{}}
+}
+
+// darwinRunNativeStatus is darwinRunNative without reading stdout: the
+// guard law only needs the status.
+func darwinRunNativeStatus(name string, p mir.Program) (int, string) fails NotEmitted | fs.NotFound | fs.Denied | fs.Failed | exec.NotFound | exec.Denied | exec.Failed | os.NoDir needs fs.Writes | exec.Runner | os.Self {
+	let img = try NativeFor(DarwinArm64, p, nativert.PrebuiltDarwinArm64())
+	try fs.Writes.WriteFileMode(name, img.Text(), testExeMode)
+	let dir = try os.Self.HomeDir()
+	let r = try exec.Runner.Run(exec.New(dir+"/"+name, []string{}).WithEnv("PATH", "/usr/bin:/bin"))
+	(r.Status, r.Stderr)
+}
+
+// DarwinArm64GuardReadsStackLimitThroughSlot: on a darwin/arm64 Mac the
+// emitted prologue of a 1 GiB + 1 MiB frame routine reads the running
+// thread's ErgoThreadBlock.stack_limit through the pthread TSD slot
+// (whose stored pointer differs from the slot's own address): the guard
+// trips before the frame is written and the run exits 2 with
+// ergo_stack_overflow's message. Without the slot load the guard reads a
+// zero neighbouring slot word, passes, and the frame faults below the
+// mapped stack.
+test DarwinArm64GuardReadsStackLimitThroughSlot {
+	let plat = os.Current()
+	if plat.OS != "darwin" || plat.Arch != "arm64" {
+		return
+	}
+	with onEmitHost {
+		let (st, err) = try darwinRunNativeStatus("darwslot", darwinBigFrameProgram())
+		assert st == 2
+		assert strings.Contains(err, "fatal error: stack overflow\n")
+	}
+}
+
+// DarwinArm64CountStepLoadsThreadBlockFromSlot: a spawning darwin/arm64
+// program's CountStepTSD loads the ErgoThreadBlock pointer from the TSD
+// slot before touching steps_remaining: ldr x16, [x16] (0xF9400210)
+// immediately before ldr x17, [x16, #8] (0xF9400611). Without the load
+// the count decrements a neighbouring slot word instead of the block's
+// sched.steps_remaining.
+test DarwinArm64CountStepLoadsThreadBlockFromSlot {
+	let obj = objectWithUnique(DarwinArm64, darwinStepProgram(), objfmt.NewArm64Asm, true, false, false, false) catch {
+	case NotEmitted:
+		[]byte{}
+	}
+	let mut loadsBlock = false
+	let n = obj.Len() / 4
+	for i in 0..n {
+		if i+1 < n && elfLE(obj, i*4, 4) == uint64(0xF9400210) && elfLE(obj, (i+1)*4, 4) == uint64(0xF9400611) {
+			loadsBlock = true
+		}
+	}
+	assert obj.Len() > 0 && loadsBlock
 }
 
 // DarwinArm64PrologueReadsTPIDRROInBytes: a darwin/arm64 object's
