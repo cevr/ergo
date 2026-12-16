@@ -1,5 +1,6 @@
 import bits
 import os
+import strconv
 import strings
 import go github.com/cevr/ergo/runtime/v1/hostfs
 
@@ -9,10 +10,9 @@ import go github.com/cevr/ergo/runtime/v1/hostfs
 // below. statfsBody is the one statfs on both routes: live.ergo calls it,
 // over rawStatfs, the kernel's raw answer, and does Go's byte math itself.
 // getfsstatBody is the one getfsstat on both routes: over rawGetfsstat's
-// packed answer, which both twins pack as hostfs.Getfsstat packs its list
-// (the Go twin calls hostfs.Getfsstat, so its byte counts are already
-// scaled and clamped there; the C twin scales and clamps likewise, and
-// the body only unpacks).
+// packed kernel words, which both twins return unshaped as rawStatfs
+// returns statfs's, and shapes itself below (scaling shared with
+// statfsBody), as hostfs.Getfsstat shapes GetfsstatRaw in Go.
 
 // rawStatfs is the statfs system call's raw answer for path: its blocks,
 // free and available blocks (the kernel's unsigned words), the byte size
@@ -56,53 +56,92 @@ func scaled(n int64, unit int64) int64 {
 	int64(9223372036854775807)
 }
 
-// rawGetfsstat is the getfsstat call's packed answer: per mounted
-// filesystem five strings (mount point, source device, fs type, device
-// id, comma-joined options) and three byte counts (total, free,
-// available bytes), both flat so entry i's strings are texts[5*i..] and
-// its counts are counts[3*i..], and the errno, 0 on success (ENOSYS off
-// Darwin).
+// rawGetfsstat is the getfsstat call's packed kernel words: per
+// mounted filesystem three strings (mount point, source device, fs
+// type) and seven int64 words (flags, block size, blocks, free blocks,
+// available blocks, file system id words), both flat so entry i's
+// strings are texts[3*i..] and its words are counts[7*i..], and the
+// errno, 0 on success (ENOSYS off Darwin).
 extern go github.com/cevr/ergo/runtime/v1.OSHostGetfsstat func rawGetfsstat() ([]string, []int64, int)
 
 // getfsstatBody is hostfs.Getfsstat: the mounted filesystems the
-// getfsstat call reports, or the errno's text as the failure (ENOSYS
-// off Darwin, as Go's body there; Linux reads /proc/self/mountinfo
-// instead).
+// getfsstat call reports, shaped from its kernel words, or the errno's
+// text as the failure (ENOSYS off Darwin, as Go's body there; Linux
+// reads /proc/self/mountinfo instead).
 func getfsstatBody() []hostfs.MountStat fails Unavailable needs Ambient {
 	let (texts, counts, e) = rawGetfsstat()
 	try mountStatsOf(texts, counts, e)
 }
 
-// mountStatsOf is the MountStat list rawGetfsstat's packed answer
-// describes: entry i's MountPoint, Source, FSType, DeviceID and
-// comma-split Options from its five strings, its Total, Free and
-// Available from its three counts. A packed answer that is not whole
-// entries fails ENOSYS, getfsstatFailure's text.
+// mountFlagBits and mountFlagWords are the mount flags' options as
+// data, in hostfs.Getfsstat's order (Darwin <sys/mount.h>: MNT_SYNCHRONOUS
+// 0x00000002, MNT_NOEXEC 0x00000004, MNT_NOSUID 0x00000008, MNT_NODEV
+// 0x00000010, MNT_LOCAL 0x00001000, MNT_ROOTFS 0x00004000, MNT_DONTBROWSE
+// 0x00100000, MNT_AUTOMOUNTED 0x00400000; bit 0, MNT_RDONLY, alone
+// decides "ro" over "rw").
+let mountFlagBits = []uint64{2, 4, 8, 16, 4096, 16384, 1048576, 4194304}
+let mountFlagWords = []string{"sync", "noexec", "nosuid", "nodev", "local", "rootfs", "dontbrowse", "automounted"}
+
+// mountStatsOf is the MountStat list rawGetfsstat's packed kernel words
+// describe, shaped as hostfs.Getfsstat shapes GetfsstatRaw: entry i's
+// names from its three strings; its Total, Free and Available from
+// statfsBytes, the statfs body's scaling shared, with Free and
+// Available clamped to the total; its Options from the flags word by
+// the table above; its DeviceID from the two file system id words in
+// decimal. A packed answer that is not whole entries fails ENOSYS,
+// getfsstatFailure's text.
 func mountStatsOf(texts []string, counts []int64, e int) []hostfs.MountStat fails Unavailable {
 	if e != 0 {
 		return Unavailable{Target: "getfsstat", Reason: os.ErrnoText(e)}
 	}
-	if texts.Len()%5 != 0 || counts.Len()%3 != 0 || texts.Len()/5 != counts.Len()/3 {
+	if texts.Len()%3 != 0 || counts.Len()%7 != 0 || texts.Len()/3 != counts.Len()/7 {
 		return getfsstatFailure()
 	}
 	let mut out = []hostfs.MountStat{}
-	for i in 0..texts.Len()/5 {
-		let j = i * 5
-		let k = i * 3
-		let optText = texts[j+4]
-		let options = if optText == "" { []string{} } else { strings.Split(optText, ",") }
+	for i in 0..texts.Len()/3 {
+		let j = i * 3
+		let k = i * 7
+		let info = statfsBytes(counts[k+2], counts[k+3], counts[k+4], counts[k+1])
+		let flags = bits.Unsigned64(counts[k])
+		let mut options = []string{if flags&uint64(1) != 0 { "ro" } else { "rw" }}
+		for o in 0..mountFlagBits.Len() {
+			if flags&mountFlagBits[o] != 0 {
+				options = options.Append(mountFlagWords[o])
+			}
+		}
+		let free = if info.Free > info.Total { info.Total } else { info.Free }
+		let avail = if info.Available > info.Total { info.Total } else { info.Available }
+		let deviceID = uintText(bits.Unsigned64(counts[k+5])) + ":" + uintText(bits.Unsigned64(counts[k+6]))
 		out = out.Append(hostfs.MountStat{
 			MountPoint: texts[j],
 			Source:     texts[j+1],
 			FSType:     texts[j+2],
-			DeviceID:   texts[j+3],
+			DeviceID:   deviceID,
 			Options:    options,
-			Total:      counts[k],
-			Free:       counts[k+1],
-			Available:  counts[k+2],
+			Total:      info.Total,
+			Free:       free,
+			Available:  avail,
 		})
 	}
 	out
+}
+
+// uintText is n in decimal, as strconv.FormatUint(n, 10) gives it.
+func uintText(n uint64) string {
+	if n == uint64(0) {
+		return "0"
+	}
+	let mut digits = []byte{}
+	let mut v = n
+	for v > uint64(0) {
+		digits = digits.Append(byte(48 + int(v%uint64(10))))
+		v = v / uint64(10)
+	}
+	let mut out = []byte{}
+	for i in 0..digits.Len() {
+		out = out.Append(digits[digits.Len()-1-i])
+	}
+	out.Text()
 }
 
 // getfsstatFailure is getfsstatBody's failure: ENOSYS's text, Go's
@@ -157,17 +196,17 @@ func statfsText(path string) string needs TestAmbient {
 	"ok \(i.Total)" + if within { " within" } else { " outside" }
 }
 
-// mountCheck is DarwinMountsAgreeWithGo's verdict: the native body's
-// unpacking of the packed answer and the Go binding's packed list, each
-// as text — one
-// "mountpoint|type" per entry, ";" between, or the failure's
-// "Unavailable " text. Its work (checkDarwinMounts) needs the test's
-// ambient; the law reads the verdict.
+// mountCheck is DarwinMountsAgreeWithGo's verdict: getfsstatBody's
+// shaped list and the Go binding's shaped list, each as text —
+// "mountpoint|type|deviceid|options|total|free|available" per entry,
+// ";" between, or the failure's "Unavailable " text. Its work
+// (checkDarwinMounts) needs the test's ambient; the law reads the
+// verdict.
 type mountCheck {
 	MountTexts() (string, string),
-	// DarwinMountsAgreeWithGo: on Darwin the native body's mount points
-	// and types are the Go binding's list, "/" is among them, and the
-	// pick-drawn entry is a mountpoint|type. Off Darwin both answers
+	// DarwinMountsAgreeWithGo: on Darwin the native body's shaped mount
+	// list is the Go binding's, "/" is among its mount points, and the
+	// pick-drawn entry is a whole shaped entry. Off Darwin both answers
 	// are the typed ENOSYS failure, which the law asserts there
 	// ("Unavailable function not implemented") rather than passing
 	// vacuously; Linux reads /proc/self/mountinfo instead of getfsstat.
@@ -193,20 +232,26 @@ let onDarwinMounts = context needs TestAmbient {
 	mountCheck: checkDarwinMounts(),
 }
 
-// checkDarwinMounts reads the mount list getfsstatBody and the Go
-// binding give.
+// checkDarwinMounts reads the packed kernel words once and shapes that
+// one snapshot both ways: free space moves between two getfsstat calls
+// (measured in round 2: the Data volume's free bytes differed), so two
+// calls would compare different moments, not two shapings.
 func checkDarwinMounts() mountVerdict needs TestAmbient {
-	mountVerdict{native: darwinMountsText(), gos: goMountsText()}
+	let (texts, counts, e) = rawGetfsstat()
+	mountVerdict{native: darwinMountsText(texts, counts, e), gos: goMountsText(texts, counts, e)}
 }
 
 // darwinMountsText is getfsstatBody's answer as text, over the raw
 // extern and mountStatsOf as statfsText reads rawStatfs: a test holds
 // TestAmbient, never Ambient, so it cannot call the needs-Ambient body
-// or the Go binding directly (S102). The Go twin packs hostfs.Getfsstat's
-// list, so goMountsText reads that same packed answer straight and the
-// law holds mountStatsOf's unpacking to it.
-func darwinMountsText() string needs TestAmbient {
-	let (texts, counts, e) = rawGetfsstat()
+// (S102), and a context needing Ambient is skipped by a law case
+// ("context onDarwinMounts needs {Ambient} ... a law case does not
+// provide" — measured in round 2's first check). Both sides therefore
+// shape the packed words the Go twin packs from hostfs.GetfsstatRaw;
+// the Go side shapes them by referenceMounts, written independently
+// of mountStatsOf, so the law holds the body's shaping to a second
+// shaping of the same kernel words on both routes.
+func darwinMountsText(texts []string, counts []int64, e int) string {
 	let mounts = mountStatsOf(texts, counts, e) catch {
 	case Unavailable as u:
 		return "Unavailable " + u.Reason
@@ -214,32 +259,91 @@ func darwinMountsText() string needs TestAmbient {
 	mountsText(mounts)
 }
 
-func goMountsText() string needs TestAmbient {
-	let (texts, _, e) = rawGetfsstat()
+func goMountsText(texts []string, counts []int64, e int) string {
 	if e != 0 {
 		return "Unavailable " + os.ErrnoText(e)
 	}
-	if texts.Len()%5 != 0 {
+	if texts.Len()%3 != 0 || counts.Len()%7 != 0 || texts.Len()/3 != counts.Len()/7 {
 		return "Unavailable " + getfsstatFailure().Reason
 	}
-	let mut out = ""
-	for i in 0..texts.Len()/5 {
-		if out != "" {
-			out = out + ";"
+	mountsText(referenceMounts(texts, counts))
+}
+
+// referenceMounts is hostfs.Getfsstat's shaping of the packed kernel
+// words written a second way, as refScaled writes statfsBytes a second
+// way: counts by bits.Mul64 (saturating at the largest int64, 0 for a
+// zero factor), free and available clamped to the total, options by
+// the flags with each bit named inline, device id by
+// strconv.FormatUint. It shares no helper with mountStatsOf beyond
+// reading the same packed words, so a shaping error in either shows.
+func referenceMounts(texts []string, counts []int64) []hostfs.MountStat {
+	let mut out = []hostfs.MountStat{}
+	for i in 0..texts.Len()/3 {
+		let j = i * 3
+		let k = i * 7
+		let total = refScaled(counts[k+2], counts[k+1])
+		let freeWide = refScaled(counts[k+3], counts[k+1])
+		let availWide = refScaled(counts[k+4], counts[k+1])
+		let free = if freeWide > total { total } else { freeWide }
+		let avail = if availWide > total { total } else { availWide }
+		let flags = bits.Unsigned64(counts[k])
+		let mut options = []string{if flags&uint64(1) != 0 { "ro" } else { "rw" }}
+		if flags&uint64(2) != 0 {
+			options = options.Append("sync")
 		}
-		out = out + texts[i*5] + "|" + texts[i*5+2]
+		if flags&uint64(4) != 0 {
+			options = options.Append("noexec")
+		}
+		if flags&uint64(8) != 0 {
+			options = options.Append("nosuid")
+		}
+		if flags&uint64(16) != 0 {
+			options = options.Append("nodev")
+		}
+		if flags&uint64(4096) != 0 {
+			options = options.Append("local")
+		}
+		if flags&uint64(16384) != 0 {
+			options = options.Append("rootfs")
+		}
+		if flags&uint64(1048576) != 0 {
+			options = options.Append("dontbrowse")
+		}
+		if flags&uint64(4194304) != 0 {
+			options = options.Append("automounted")
+		}
+		let deviceID = strconv.FormatUint(bits.Unsigned64(counts[k+5]), 10) + ":" + strconv.FormatUint(bits.Unsigned64(counts[k+6]), 10)
+		out = out.Append(hostfs.MountStat{
+			MountPoint: texts[j],
+			Source:     texts[j+1],
+			FSType:     texts[j+2],
+			DeviceID:   deviceID,
+			Options:    options,
+			Total:      total,
+			Free:       free,
+			Available:  avail,
+		})
 	}
 	out
 }
 
-// mountsText is one "mountpoint|type" per mount, ";" between.
+// mountsText is one shaped entry per mount, ";" between: mount point,
+// fs type, device id, comma-joined options, total, free and available
+// bytes, "|" between the fields.
 func mountsText(mounts []hostfs.MountStat) string {
 	let mut out = ""
 	for m in mounts {
 		if out != "" {
 			out = out + ";"
 		}
-		out = out + m.MountPoint + "|" + m.FSType
+		let mut opts = ""
+		for o in m.Options {
+			if opts != "" {
+				opts = opts + ","
+			}
+			opts = opts + o
+		}
+		out = out + m.MountPoint + "|" + m.FSType + "|" + m.DeviceID + "|" + opts + "|" + uintText(bits.Unsigned64(m.Total)) + "|" + uintText(bits.Unsigned64(m.Free)) + "|" + uintText(bits.Unsigned64(m.Available))
 	}
 	out
 }
