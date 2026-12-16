@@ -1,3 +1,4 @@
+import core
 import go syscall
 import os
 import sync
@@ -685,6 +686,27 @@ law PTYViaAgreesWithGo(rows uint8, cols uint8, ops []uint8) {
 // mode 1 pipe open, 2 reattach, 3 dup, 4 close; perm carries the
 // descriptor for modes 2 to 4. A mode never reaches the kernel as a path.
 
+// The native rows for the trial's host pipe bridge still bind Go's
+// ExecOpenPipe, ExecReattachPipe and Pipe symbols: the Go-route twins of
+// the native bodies below, kept for the row tables while std/exec's
+// Pipe is an Ergo body.
+extern go github.com/cevr/ergo/runtime/v1/exec.Pipe type ptynativeGoPipe {
+	runtimeOnly(),
+	..core.Closer,
+	// Fd returns the underlying descriptor number, or -1 if closed.
+	Fd() int,
+	// DupFD duplicates the descriptor with close-on-exec set.
+	DupFD() int fails Failed | Unsupported,
+	// Read reads available bytes from the descriptor, returning "" on EOF.
+	Read() string fails Failed | Unsupported,
+	// Write writes data completely to the descriptor.
+	Write(data string) fails Failed | Unsupported,
+}
+
+extern go github.com/cevr/ergo/runtime/v1/exec.ExecOpenPipe func ptynativeGoOpenPipe() (ptynativeGoPipe, ptynativeGoPipe) fails Failed | Unsupported
+
+extern go github.com/cevr/ergo/runtime/v1/exec.ExecReattachPipe func ptynativeGoReattachPipe(fd int) ptynativeGoPipe fails Failed | Unsupported
+
 // ptynativePipeState is one Pipe handle's descriptor and whether it is
 // closed.
 type ptynativePipeState { fd int, closed bool }
@@ -860,14 +882,14 @@ func ptynativeReattachPipe(fd int) ptynativePipeBody fails Failed | Unsupported 
 }
 
 // ptynativeOpenPipe is ExecOpenPipe's native body: a pipe pair from pipe2
-// with close-on-exec, each end adopted as a Pipe through ExecReattachPipe's
-// row and the original descriptors closed.
-func ptynativeOpenPipe() (Pipe, Pipe) fails Failed | Unsupported needs Ambient | go.Foreign {
+// with close-on-exec, each end adopted as a ptynativePipeBody and the
+// original descriptors closed.
+func ptynativeOpenPipe() (ptynativePipeBody, ptynativePipeBody) fails Failed | Unsupported needs Ambient | go.Foreign {
 	let (rfd, wfd, e) = ptynativeRawOpen()
 	if e != 0 {
 		fail Failed{Name: "pipe", Reason: os.ErrnoText(e)}
 	}
-	let r = hostReattachPipe(rfd) catch {
+	let r = ptynativeReattachPipe(rfd) catch {
 	case Failed as f:
 		let _ = ptynativeRawClose(wfd)
 		let _ = ptynativeRawClose(rfd)
@@ -877,7 +899,7 @@ func ptynativeOpenPipe() (Pipe, Pipe) fails Failed | Unsupported needs Ambient |
 		let _ = ptynativeRawClose(rfd)
 		fail Unsupported{Reason: "pipe is unsupported"}
 	}
-	let w = hostReattachPipe(wfd) catch {
+	let w = ptynativeReattachPipe(wfd) catch {
 	case Failed as f:
 		r.Close()
 		let _ = ptynativeRawClose(wfd)
@@ -901,7 +923,7 @@ func ptynativeOpenPipe() (Pipe, Pipe) fails Failed | Unsupported needs Ambient |
 // syscall for a raw pipe.
 law PipeCarriesBytesAsGo(text string) {
 	let data = if text == "" { "x" } else { text }
-	let (gr, gw) = hostOpenPipe() catch {
+	let (gr, gw) = ptynativeGoOpenPipe() catch {
 	case Failed, Unsupported:
 		return false
 	}
@@ -923,7 +945,7 @@ law PipeCarriesBytesAsGo(text string) {
 		gr.Close()
 		return false
 	}
-	let (br0, bw0) = hostOpenPipe() catch {
+	let (br0, bw0) = ptynativeGoOpenPipe() catch {
 	case Failed, Unsupported:
 		gw.Close()
 		gr.Close()
@@ -934,7 +956,7 @@ law PipeCarriesBytesAsGo(text string) {
 	let ops = pipeOps{
 		open:     func() (int, int, int) { (rfd, wfd, 0) },
 		reattach: func(fd int) (int, int) {
-			let p = hostReattachPipe(fd) catch {
+			let p = ptynativeGoReattachPipe(fd) catch {
 			case Failed:
 				return (-1, 9)
 			case Unsupported:
@@ -945,7 +967,7 @@ law PipeCarriesBytesAsGo(text string) {
 			(nfd, 0)
 		},
 		dup: func(fd int) (int, int) {
-			let p = hostReattachPipe(fd) catch {
+			let p = ptynativeGoReattachPipe(fd) catch {
 			case Failed:
 				return (-1, 9)
 			case Unsupported:
@@ -956,7 +978,7 @@ law PipeCarriesBytesAsGo(text string) {
 			(nfd, 0)
 		},
 		read: func(fd int, _ int) (string, int) {
-			let p = hostReattachPipe(fd) catch {
+			let p = ptynativeGoReattachPipe(fd) catch {
 			case Failed:
 				return ("", 9)
 			case Unsupported:
@@ -972,7 +994,7 @@ law PipeCarriesBytesAsGo(text string) {
 			(ptynativeReadText(bs, bs.Len()), 0)
 		},
 		write: func(fd int, more string) (int, int) {
-			let p = hostReattachPipe(fd) catch {
+			let p = ptynativeGoReattachPipe(fd) catch {
 			case Failed:
 				return (0, 9)
 			case Unsupported:
@@ -1048,7 +1070,7 @@ law PipeCarriesBytesAsGo(text string) {
 	br.Close()
 	bw.Close()
 	let goRefused = func(fd int) bool {
-		let p = hostReattachPipe(fd) catch {
+		let p = ptynativeGoReattachPipe(fd) catch {
 		case Failed:
 			return true
 		case Unsupported:
