@@ -1,14 +1,14 @@
-// Package driver is the platform-independent desktop driver's contracts
-// (NATIVE-HOSTS; stdlib.md, UI window host 3): the window it paints
-// through, Screen, which modules/wayland, modules/appkit and an in-memory
-// screen implement, and DesktopLayout, the driver's kept layout, damaged
-// scenes and text lines. The driver keeps its layout tree across passes
-// and paints only what changed; the laws hold both to starting over: a
-// fresh layout of the same tree, and a whole scene painted by ui/raster,
-// the one pixel reference (stdlib.md, UI window host 1).
+// Package driver is the platform-independent desktop driver and its
+// contracts: the window it paints through, Screen, which modules/wayland,
+// modules/appkit and an in-memory screen implement, and DesktopLayout, the
+// driver's kept layout, damaged scenes and text lines. The driver keeps
+// its layout tree across passes and paints only what changed; the laws
+// hold both to starting over: a fresh layout of the same tree, and a whole
+// scene painted by ui/raster, the one pixel reference.
 //
-// This file is the contract alone; the driver and its screens live in
-// sibling files and packages, and each binds its type's laws.
+// The contracts are declared with the provider here; the driver and its
+// screens live in sibling files and packages, and each binds its type's
+// laws.
 
 import actor
 import arena
