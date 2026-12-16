@@ -32,8 +32,9 @@ type EvalSelection { Law string, Run string }
 // EvalPatterns is the -k/--filter, --skip and --skip-law regular expressions
 // of one run: Filter keeps a name its pattern matches (any match in the
 // qualified title or the "test Name"/"law Title" selection string), Skip
-// drops one it matches, and SkipLaw drops the law of that title; an empty
-// pattern constrains nothing.
+// drops one it matches, and SkipLaw skips the law of that title with its
+// "skip law Title: --skip-law" line and skipped count; an empty pattern
+// constrains nothing.
 type EvalPatterns { Filter string, Skip string, SkipLaw string }
 
 // NoEvalPatterns is the patterns of a run with no -k, --skip or --skip-law.
@@ -137,11 +138,21 @@ func EvaluatePackage(prog mut eval.Program, pkgPath string, want []string, sel E
 		return RefusalOf(pkgPath, "", "the evaluator did not load the package")
 	}
 	let pkgIdx = uint32(at)
+	let noSkip = EvalPatterns{Filter: pats.Filter, Skip: pats.Skip, SkipLaw: ""}
 	let mut ordered = []uint32{}
+	let mut skipAt = []int{}
+	let mut skipLines = []string{}
 	for kind in []uint8{eval.FnKindTest, eval.FnKindLaw} {
 		for i, fm in (*prog).Fns {
-			if fm.Pkg == pkgIdx && fm.Kind == kind && SelectsLine(sel, pats, verdictName(*prog, uint32(i))) {
+			if fm.Pkg != pkgIdx || fm.Kind != kind {
+				continue
+			}
+			let vName = verdictName(*prog, uint32(i))
+			if SelectsLine(sel, pats, vName) {
 				ordered = ordered.Append(uint32(i))
+			} else if kind == eval.FnKindLaw && pats.SkipLaw != "" && SelectsLine(sel, noSkip, vName) {
+				skipAt = skipAt.Append(ordered.Len())
+				skipLines = skipLines.Append("skip law " + pats.SkipLaw + ": --skip-law")
 			}
 		}
 	}
@@ -161,7 +172,13 @@ func EvaluatePackage(prog mut eval.Program, pkgPath string, want []string, sel E
 	let mut undecided = []string{}
 	let mut firstName = ""
 	let mut firstWhy = ""
-	for fnIdx in ordered {
+	let mut skipResAt = []int{}
+	let mut nextSkip = 0
+	for ordIdx, fnIdx in ordered {
+		for nextSkip < skipAt.Len() && skipAt[nextSkip] <= ordIdx {
+			skipResAt = skipResAt.Append(results.Len())
+			nextSkip = nextSkip + 1
+		}
 		cfg.Budget = eval.Budget{Steps: if budget.Steps > used { budget.Steps - used } else { uint64(1) }, Depth: budget.Depth, Bytes: budget.Bytes, CaseLimit: budget.CaseLimit}
 		let lv = eval.RunPropertyTarget(prog, (*prog).Witnesses, (*prog).RefSpecs, fnIdx, cfg)
 		used = used + lv.Steps
@@ -169,7 +186,7 @@ func EvaluatePackage(prog mut eval.Program, pkgPath string, want []string, sel E
 			ran = ran + 1
 		}
 		let mut why = ""
-		if lv.Status != eval.StatusPassed && lv.Status != eval.StatusRefuted && (lv.Status != eval.StatusDefect || eval.DefectStopsRun(lv)) {
+		if lv.Status != eval.StatusPassed && lv.Status != eval.StatusRefuted && (lv.Status != eval.StatusDefect || eval.DefectStopsRun(lv) || eval.OwnGap(lv)) {
 			why = eval.StatusName(lv.Status) + ": " + (if lv.Reason != "" { lv.Reason } else { lv.Message })
 			if lv.Site.File != "" {
 				why = why + " at " + lv.Site.File + ":" + strconv.Itoa(int(lv.Site.Line)) + ":" + strconv.Itoa(int(lv.Site.Col))
@@ -193,6 +210,10 @@ func EvaluatePackage(prog mut eval.Program, pkgPath string, want []string, sel E
 		seen[lv.Name] = true
 		results = results.Append(lv)
 	}
+	for nextSkip < skipAt.Len() {
+		skipResAt = skipResAt.Append(results.Len())
+		nextSkip = nextSkip + 1
+	}
 	for w in want {
 		if seen.Get(w) == option.None && !undecidedNamed(undecided, w) {
 			if undecided.Len() == 0 {
@@ -205,15 +226,31 @@ func EvaluatePackage(prog mut eval.Program, pkgPath string, want []string, sel E
 	if results.Len() == 0 && undecided.Len() > 0 {
 		return Undecided{Package: pkgPath, Name: firstName, Reason: firstWhy, Others: undecided[1:undecided.Len()], Decided: ""}
 	}
-	let (lines, stderr, exit, ok) = eval.FormatSummary(results, source)
+	let (lines, stderr, exit, ok) = if results.Len() == 0 && skipLines.Len() > 0 {
+		([]string{"PASS (0 tests)"}, "", 0, true)
+	} else {
+		eval.FormatSummary(results, source)
+	}
 	if !ok {
 		return RefusalOf(pkgPath, "", "the evaluator has no verdict line for an obligation")
 	}
 	let mut b = strings.NewBuilder()
+	let mut sIdx = 0
 	for i, line in lines {
+		if i < lines.Len()-1 || undecided.Len() == 0 {
+			for sIdx < skipResAt.Len() && skipResAt[sIdx] <= i {
+				b.WriteString(skipLines[sIdx] + "\n")
+				sIdx = sIdx + 1
+			}
+		}
 		if i == lines.Len()-1 {
 			if undecided.Len() == 0 {
-				b.WriteString(line + "\n")
+				let sumLine = if skipLines.Len() > 0 && strings.HasSuffix(line, ")") {
+					line[0:line.Len()-1] + ", " + strconv.Itoa(skipLines.Len()) + " skipped)"
+				} else {
+					line
+				}
+				b.WriteString(sumLine + "\n")
 			}
 			break
 		}
@@ -366,4 +403,34 @@ func evaluateOverPrelude(preludeSrc string, src string, want []string) EvalAnswe
 	}
 	let mut prog = prog0
 	try EvaluatePackage(&prog, "main", want, EvalSelection{Law: "", Run: ""}, NoEvalPatterns(), uint64(1), "", Map[string, []eval.StoredCase]{})
+}
+
+// AnEvaluatorGapIsUndecided: evaluator own-gaps (calling an operation on a
+// provider bound via `with context`, calling an unimplemented extern) report
+// Undecided without halting later tests, while genuine user defects (an
+// out-of-bounds slice index) still FAIL. Mutant: testexec-own-gap-is-a-fail.
+law AnEvaluatorGapIsUndecided(which uint8) {
+	let kind = which % uint8(3)
+	if kind == uint8(0) {
+		let src = "type Counter {\n\tNext(n int) int,\n}\n\ntype Adder { Step int } implements Counter\n\nfunc Next(a Adder, n int) int {\n\tn + a.Step\n}\n\nfunc use(x int) int needs Counter {\n\tCounter.Next(x)\n}\n\ntest WithCtx {\n\twith context { Counter: Adder{Step: 1} } {\n\t\tassert use(2) == 3\n\t}\n}\n\ntest After {\n\tassert 1 == 1\n}\n"
+		let _ = evaluateSource(src, []string{"WithCtx", "After"}, EvalSelection{Law: "", Run: ""}) catch {
+		case Undecided as u:
+			return u.Name == "WithCtx" && strings.Contains(u.Reason, "with context") && u.Others.Len() == 0 && u.Decided == "ok After (evaluated)\n"
+		}
+		return false
+	}
+	if kind == uint8(1) {
+		let src = "extern go strings.ToUpper func up(s string) string\n\ntest UnimplExtern {\n\tassert up(\"a\") == \"A\"\n}\n\ntest After {\n\tassert 1 == 1\n}\n"
+		let _ = evaluateSource(src, []string{"UnimplExtern", "After"}, EvalSelection{Law: "", Run: ""}) catch {
+		case Undecided as u:
+			return u.Name == "UnimplExtern" && strings.Contains(u.Reason, "the evaluator has no native for extern main.up") && u.Others.Len() == 0 && u.Decided == "ok After (evaluated)\n"
+		}
+		return false
+	}
+	let src = "test BadSlice {\n\tlet xs = []int{}\n\tassert xs[1] == 0\n}\n\ntest After {\n\tassert 1 == 1\n}\n"
+	let a = evaluateSource(src, []string{"BadSlice", "After"}, EvalSelection{Law: "", Run: ""}) catch {
+	case Undecided:
+		return false
+	}
+	a.Exit == 2 && a.Reported == 2 && a.Ran == 2 && strings.Contains(a.Stdout, "FAIL BadSlice: defect: ") && strings.Contains(a.Stdout, "ok After (evaluated)\n") && strings.Contains(a.Stdout, "FAIL (1 of 2 tests)")
 }

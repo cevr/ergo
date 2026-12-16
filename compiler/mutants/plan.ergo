@@ -178,6 +178,89 @@ func ResolveKillers(killers []string, known []ObligationSpec) []string fails Pla
 	resolved
 }
 
+// ResolveKillerInModule maps a named killer (PKG:law:NAME or PKG:NAME) to the
+// package argument `ergo test` runs it with, relative to the mutated module
+// rooted at moduleDirRel ("" or "." is the repository root). It returns
+// (".", filter, true) when PKG is the module package itself, ("./rel",
+// filter, true) when PKG is a subpackage under moduleDirRel, and ("",
+// filter, false) when PKG is outside the module; a make: killer or a
+// malformed killer returns ("", "", false), as no package run judges it.
+func ResolveKillerInModule(moduleDirRel string, killer string) (string, string, bool) {
+	let parsed = ParseKillerSpec(killer) catch {
+	case KillerFormatError:
+		return ("", "", false)
+	}
+	if parsed.Kind == OblKindMake {
+		return ("", "", false)
+	}
+	let filterRegex = "^" + parsed.Name + "$"
+	let mut root = moduleDirRel
+	if root == "." {
+		root = ""
+	}
+	let mut pkg = parsed.Pkg
+	if pkg == "." {
+		pkg = ""
+	}
+	if pkg == root {
+		return (".", filterRegex, true)
+	}
+	if root == "" {
+		return ("./" + pkg, filterRegex, true)
+	}
+	if strings.HasPrefix(pkg, root+"/") {
+		return ("./" + pkg[root.Len()+1:pkg.Len()], filterRegex, true)
+	}
+	("", filterRegex, false)
+}
+
+// ResolveKillerInModuleMapsSameSiblingAndOutsidePackages: a killer in the
+// module package itself runs as ".", a killer in a subpackage runs as
+// "./rel" under the module root (the repository-root module holds every
+// package), and a killer outside the module root -- including a sibling
+// sharing its name as a prefix, compilerx for compiler -- is refused, as
+// is a make: killer.
+law ResolveKillerInModuleMapsSameSiblingAndOutsidePackages(modIdx uint8, subIdx uint8, isLaw bool) {
+	let roots = []string{"", ".", "compiler", "std", "modules/work"}
+	let root = roots[int(modIdx%5)]
+	let atRoot = root == "" || root == "."
+	let name = if isLaw { "LawOne" } else { "TestOne" }
+	let infix = if isLaw { ":law:" } else { ":" }
+	let filter = "^" + name + "$"
+	let samePkg = if atRoot { "." } else { root }
+	let childPkg = if atRoot { "compiler/mutants" } else { root + "/sub" }
+	let childArg = if atRoot { "./compiler/mutants" } else { "./sub" }
+	let nestPkg = if atRoot { "a/b/c" } else { root + "/a/b" }
+	let nestArg = if atRoot { "./a/b/c" } else { "./a/b" }
+	let clashPkg = if atRoot { "compilerx" } else { root + "x" }
+	let clashArg = if atRoot { "./compilerx" } else { "" }
+	let outArg = if atRoot { "./internal/selfhostcheck" } else { "" }
+	let mut pkg = samePkg
+	let mut wantArg = "."
+	let mut wantIn = true
+	let pick = int(subIdx % 6)
+	if pick == 1 {
+		pkg = childPkg
+		wantArg = childArg
+	} else if pick == 2 {
+		pkg = nestPkg
+		wantArg = nestArg
+	} else if pick == 3 {
+		pkg = clashPkg
+		wantArg = clashArg
+		wantIn = atRoot
+	} else if pick == 4 {
+		pkg = "internal/selfhostcheck"
+		wantArg = outArg
+		wantIn = atRoot
+	} else if pick == 5 {
+		let (mArg, mFilter, mIn) = ResolveKillerInModule(root, "make:"+samePkg+":target")
+		return mArg == "" && mFilter == "" && !mIn
+	}
+	let (arg, filt, inMod) = ResolveKillerInModule(root, pkg+infix+name)
+	arg == wantArg && filt == filter && inMod == wantIn
+}
+
 type oblEntry {
 	fullID  string,
 	kind    uint8,
@@ -342,6 +425,31 @@ func BuildExecutionPlan(targets []PackageInput, obligations []ObligationSpec, in
 		groups = groups.Append(PkgWorkGroup{Pkg: t.Pkg, Items: items})
 	}
 	ExecutionPlan{TotalMutants: total, SkippedGap: skippedGap, Groups: groups}
+}
+
+// FilterTouchedPlan keeps only the hand ledger rows whose file is in changed:
+// --check-touched judges those rows by their named killers alone and never a
+// derived mutant.
+func FilterTouchedPlan(plan ExecutionPlan, changed Map[string, bool]) ExecutionPlan {
+	let mut groups = []PkgWorkGroup{}
+	let mut total = 0
+	for g in plan.Groups {
+		let mut items = []WorkItem{}
+		for it in g.Items {
+			if it.Origin != OriginHand {
+				continue
+			}
+			if changed.Get(it.File) != (option.Some[bool]{Value: true}) {
+				continue
+			}
+			items = items.Append(it)
+			total = total + 1
+		}
+		if items.Len() > 0 {
+			groups = groups.Append(PkgWorkGroup{Pkg: g.Pkg, Items: items})
+		}
+	}
+	ExecutionPlan{TotalMutants: total, SkippedGap: plan.SkippedGap, Groups: groups}
 }
 
 // PlanOrderTestsBeforeLaws checks that ReachingObligations places tests before laws

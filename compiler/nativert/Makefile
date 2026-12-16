@@ -309,7 +309,7 @@ DARWIN_FREE_SRCS = $(filter-out ergo_mem.c,$(FREE_SRCS))
 DARWIN_SCHED_SRCS = $(DARWIN_FREE_SRCS) fiber.c sched.c io_darwin_kqueue.c io_fake.c
 DARWIN_TEST = $(CC) $(CFLAGS) $(DARWIN_FREE_FLAGS) -pthread
 
-test-free-darwin: $(DARWIN_SCHED_SRCS) scope.c sched_test.c io_test.c scope_test.c heap_test.c ergo_sys_darwin_test.c ergo_sys_darwin.c $(SCHED_HDRS) $(SCOPE_HDRS)
+test-free-darwin: $(DARWIN_SCHED_SRCS) scope.c sched_test.c io_test.c scope_test.c heap_test.c ergo_sys_darwin_test.c ergo_sys_darwin.c $(SCHED_HDRS) $(SCOPE_HDRS) test-darwin-os test-darwin-fs test-darwin-exec test-darwin-net
 	$(DARWIN_TEST) -DERGO_FUTEX_TEST_HOOK ergo_sys_darwin_test.c ergo_sys_darwin.c -o ergo_sys_darwin_test_bin
 	./ergo_sys_darwin_test_bin
 	rm -f ergo_sys_darwin_test_bin
@@ -325,6 +325,37 @@ test-free-darwin: $(DARWIN_SCHED_SRCS) scope.c sched_test.c io_test.c scope_test
 	$(DARWIN_TEST) $(DARWIN_SCHED_SRCS) scope.c heap_test.c -o heap_test_darwin_bin
 	./heap_test_darwin_bin
 	rm -f heap_test_darwin_bin
+
+# The host units' Darwin arms over libSystem (each in the darwin/arm64
+# prebuilt table in its Linux file's place), one target each so a mutant
+# row's killer runs only its own: ergo_os_darwin.c, ergo_fs.c over
+# ergo_sys_fs_darwin.c, ergo_exec_darwin.c and ergo_net_darwin.c. Every
+# link holds sched.c and its reactor, as a darwin product link does (the
+# table always holds them): Mach-O's ld refuses an undefined weak
+# reference, which ELF resolves to 0, so ergo_queue.c, ergo_std.c,
+# ergo_task.c and ergo_os_darwin.c's weak scheduler calls must find
+# sched.c's (-Wl,-U,_sym would hide a missing symbol until a call).
+.PHONY: test-darwin-os test-darwin-fs test-darwin-exec test-darwin-net
+
+test-darwin-os: $(DARWIN_SCHED_SRCS) ergo_queue.c ergo_desc.c ergo_task.c ergo_ref.c ergo_map.c ergo_std.c ergo_os_darwin.c ergo_os_darwin_test.c $(SCHED_HDRS)
+	$(DARWIN_TEST) $(DARWIN_SCHED_SRCS) ergo_queue.c ergo_desc.c ergo_task.c ergo_ref.c ergo_map.c ergo_std.c ergo_os_darwin.c ergo_os_darwin_test.c -o ergo_os_darwin_test_bin
+	./ergo_os_darwin_test_bin
+	rm -f ergo_os_darwin_test_bin
+
+test-darwin-fs: $(DARWIN_SCHED_SRCS) ergo_sys_fs_darwin.c ergo_fs.c ergo_fs_darwin_test.c $(SCHED_HDRS)
+	$(DARWIN_TEST) $(DARWIN_SCHED_SRCS) ergo_sys_fs_darwin.c ergo_fs.c ergo_fs_darwin_test.c -o ergo_fs_darwin_test_bin
+	./ergo_fs_darwin_test_bin
+	rm -f ergo_fs_darwin_test_bin
+
+test-darwin-exec: $(DARWIN_SCHED_SRCS) ergo_exec_darwin.c ergo_exec_darwin_test.c $(SCHED_HDRS)
+	$(DARWIN_TEST) $(DARWIN_SCHED_SRCS) ergo_exec_darwin.c ergo_exec_darwin_test.c -o ergo_exec_darwin_test_bin
+	./ergo_exec_darwin_test_bin
+	rm -f ergo_exec_darwin_test_bin
+
+test-darwin-net: $(DARWIN_SCHED_SRCS) ergo_net_darwin.c ergo_net_darwin_test.c $(SCHED_HDRS)
+	$(DARWIN_TEST) $(DARWIN_SCHED_SRCS) ergo_net_darwin.c ergo_net_darwin_test.c -o ergo_net_darwin_test_bin
+	./ergo_net_darwin_test_bin
+	rm -f ergo_net_darwin_test_bin
 
 # The host primitives (HOST-EXTERNS-NATIVE): std os's, io's, fs's and net's host
 # bodies' C half, over direct system calls; host_test.c gives the
@@ -344,6 +375,21 @@ test-host: $(HOST_SRCS) host_test.c ergo_rt.h
 	$(CC) $(CFLAGS) $(ASAN_FLAGS) -pthread $(sort $(HOST_SRCS) $(SCHED_SRCS)) host_sched_test.c -o host_sched_test_bin
 	$(BOUND) ./host_sched_test_bin
 	rm -f host_sched_test_bin
+
+# ergo_fs.c's open flags (O_DIRECTORY, O_NOFOLLOW) on the build's own
+# target, and cross-compiled for linux/arm64, whose bits differ from
+# x86-64's, under qemu-user.
+.PHONY: test-fs-flags test-fs-flags-arm64
+
+test-fs-flags: $(HOST_SRCS) ergo_fs_flags_test.c ergo_rt.h
+	$(CC) $(CFLAGS) -pthread $(HOST_SRCS) ergo_fs_flags_test.c -o ergo_fs_flags_test_bin
+	$(BOUND) ./ergo_fs_flags_test_bin
+	rm -f ergo_fs_flags_test_bin
+
+test-fs-flags-arm64: $(HOST_SRCS) ergo_fs_flags_test.c ergo_rt.h
+	$(ARM64_CC) $(CFLAGS) -pthread -static -mno-outline-atomics $(HOST_SRCS) ergo_fs_flags_test.c -o ergo_fs_flags_test_a64_bin
+	$(BOUND) $(QEMU_ARM64) ./ergo_fs_flags_test_a64_bin
+	rm -f ergo_fs_flags_test_a64_bin
 
 .PHONY: test-exec-running
 

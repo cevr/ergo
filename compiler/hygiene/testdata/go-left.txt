@@ -11,8 +11,8 @@ cmd/wayfinder/ tool WAYFINDER-SNAPSHOT-CHECK-RUNS-WITHOUT-GO -- an Ergo port of 
 compiler/nativert/testdata/gobench/ control NONE: no retiring unit in planner K section 1; kept as a control, never infrastructure -- Go as the measured rival, not as infrastructure
 compiler/nativert/testdata/gonet/ control NONE: no retiring unit in planner K section 1; kept as a control, never infrastructure -- Go as the measured rival, not as infrastructure
 conformance/size/controls/go/ control NONE: no retiring unit in planner K section 1; kept as a control, never infrastructure -- Go as the measured rival, not as infrastructure
-docs/receipts/ research GO-RESEARCH-AND-RECEIPT-PROGRAMS-ARE-DELETED-OR-NAMED -- deleted unless a document cites it
-docs/research/ research GO-RESEARCH-AND-RECEIPT-PROGRAMS-ARE-DELETED-OR-NAMED -- deleted unless a document cites it
+docs/research/overflow-bench/kernels.go research GO-RESEARCH-AND-RECEIPT-PROGRAMS-ARE-DELETED-OR-NAMED -- cited by docs/research/numeric-arithmetic.md:241
+docs/research/union-repr-bench/doc.go research GO-RESEARCH-AND-RECEIPT-PROGRAMS-ARE-DELETED-OR-NAMED -- cited by docs/research/union-repr.md:28
 examples/canvas-scenes/testdata/control/ control NONE: no retiring unit in planner K section 1; kept as a control, never infrastructure -- Go as the measured rival, not as infrastructure
 examples/domain-search/testdata/control/ control NONE: no retiring unit in planner K section 1; kept as a control, never infrastructure -- Go as the measured rival, not as infrastructure
 examples/events/testdata/control/ control NONE: no retiring unit in planner K section 1; kept as a control, never infrastructure -- Go as the measured rival, not as infrastructure
@@ -112,7 +112,6 @@ scripts/gate/ tool GATE-GO-RUNNER-DELETED -- ergo.work task gate run by ergo tas
 scripts/gs25-move-std-api/ tool GO-DELETE-SCRIPTS-REST -- nothing (one-shot migrations, Go-build measurements) or a hygiene rule
 scripts/irport/ tool GO-DELETE-TOOLCHAIN-GOBIND-AND-BOOTSTRAP -- the native seed (toolchain/seed.lock, scripts/build-ergo.sh); Go interop leaves
 scripts/land/changed/ tool LAND-DROPS-THE-GO-DERIVED-STEPS -- nothing: it decided which Go regeneration a head triggers
-scripts/land/reach/ tool LAND-REACH-RUNS-THE-ERGO-BINARY -- compiler/cmd/landreach
 scripts/land/unreachable/ tool LAND-DROPS-THE-GO-DERIVED-STEPS -- nothing: it decided which Go regeneration a head triggers
 scripts/lanework/ go-test LANEWORK-WARMS-AND-TESTS-WITHOUT-GO -- lanework.sh --self-test
 scripts/langmigrate/ tool GO-DELETE-SCRIPTS-REST -- nothing (one-shot migrations, Go-build measurements) or a hygiene rule
@@ -132,7 +131,6 @@ scripts/stdlaws/ generated STD-LAW-LEDGER-IS-WRITTEN-WITHOUT-GO -- the Ergo CLI 
 scripts/surface/ tool GO-DELETE-SCRIPTS-REST -- nothing (one-shot migrations, Go-build measurements) or a hygiene rule
 scripts/tn1record/ tool GO-DELETE-SCRIPTS-REST -- nothing (one-shot migrations, Go-build measurements) or a hygiene rule
 scripts/tzdata/ generated STD-TZ-ZONES-ARE-WRITTEN-FROM-A-ZIC-TREE-WITHOUT-GO -- std/tz/iana/cmd/zonesgen
-scripts/unitcheck/ tool UNITCHECK-GO-DELETED -- compiler/cmd/unitjudge
 scripts/verify-runner/ go-test VERIFY-RUNNER-STEPS-AND-TESTS-RUN-WITHOUT-GO -- run.sh --self-test
 scripts/vetgoos/ tool GATE-GO-RUNNER-DELETED -- ergo.work task gate run by ergo task (compiler/task)
 scripts/workcost/ tool GO-DELETE-SCRIPTS-REST -- nothing (one-shot migrations, Go-build measurements) or a hygiene rule

@@ -2,6 +2,7 @@ import compiler/driver
 import filepath
 import fs
 import fstest
+import os
 import slices
 import strconv
 import strings
@@ -55,10 +56,26 @@ func IsPhonePlatform(platform string) bool {
 	platform == "ios/arm64" || platform == "android/arm64"
 }
 
-// ValidatePlatform validates raw OS/ARCH[/LEVEL] target syntax against supported targets.
+// DefaultPlatform is the platform a build targets when --platform is
+// not given: host's, as Go's GOOS/GOARCH default to the toolchain's, so
+// ergo build on a Mac builds for darwin/arm64. A host the driver does not
+// build for has no default and asks for --platform.
+func DefaultPlatform(host os.Platform) string fails PlanError {
+	let p = host.OS + "/" + host.Arch
+	for k in KnownPlatforms() {
+		if p == k {
+			return p
+		}
+	}
+	PlanError{Code: "E_PLATFORM", Message: "no default platform for host " + strconv.Quote(p) + ": pass --platform, such as linux/amd64"}
+}
+
+// ValidatePlatform validates raw OS/ARCH[/LEVEL] target syntax against
+// supported targets; "" is the DefaultPlatform of the platform this
+// program was built for.
 func ValidatePlatform(raw string) string fails PlanError {
 	if raw == "" {
-		return "linux/amd64"
+		return try DefaultPlatform(os.Current())
 	}
 	let parts = strings.Split(raw, "/")
 	if parts.Len() < 2 || parts.Len() > 3 || parts[0] == "" || parts[1] == "" {
@@ -242,6 +259,7 @@ func ExecuteEmptyTestTarget(pkgLabel string, timingKey string, revision string, 
 			Stderr:     sel.ErrorMessage + "\n",
 		}
 	}
+	let skipCount = if !sel.HasError && !sel.FilterUnmatched && sel.ResolvedSkipLaw != "" && sel.SkippedIDs.Len() > 0 { 1 } else { 0 }
 	if receiptPath != "" {
 		let dir = filepath.Dir(receiptPath)
 		if dir != "" && dir != "." {
@@ -250,7 +268,12 @@ func ExecuteEmptyTestTarget(pkgLabel string, timingKey string, revision string, 
 				return fs.Failed{Path: dir, Reason: "cannot create receipt directory"}
 			}
 		}
-		try fs.Writes.WriteFile(receiptPath, FormatLawReceiptJSON(pkgLabel, revision, effectiveSeed, target, []LawReceiptEntry{}))
+		let entries = if skipCount > 0 {
+			[]LawReceiptEntry{LawReceiptEntry{Run: "law " + sel.ResolvedSkipLaw, Status: "skipped", Cases: -1, Why: "--skip-law", Counterexample: ""}}
+		} else {
+			[]LawReceiptEntry{}
+		}
+		try fs.Writes.WriteFile(receiptPath, FormatLawReceiptJSON(pkgLabel, revision, effectiveSeed, target, entries))
 	}
 	if sel.HasError {
 		return PackageOutcome{
@@ -277,6 +300,20 @@ func ExecuteEmptyTestTarget(pkgLabel string, timingKey string, revision string, 
 			DurationMs: int64(0),
 			Replays:    []string{},
 			Stdout:     "FAIL no test or law matches filter\n",
+			Stderr:     "",
+		}
+	}
+	if skipCount > 0 {
+		return PackageOutcome{
+			Label:      pkgLabel,
+			TimingKey:  timingKey,
+			Passed:     0,
+			Failed:     0,
+			Skipped:    skipCount,
+			ExitCode:   0,
+			DurationMs: int64(0),
+			Replays:    []string{},
+			Stdout:     "skip law " + sel.ResolvedSkipLaw + ": --skip-law\nPASS (0 tests, 1 skipped)\n",
 			Stderr:     "",
 		}
 	}

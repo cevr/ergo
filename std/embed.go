@@ -15,7 +15,7 @@ import "embed"
 //go:embed prelude.ergo builtin.ergo collections/*.ergo option/*.ergo core/*.ergo timeout/*.ergo task/*.ergo scope/*.ergo slices/*.ergo queue/*.ergo log/*.ergo trace/*.ergo strings/*.ergo strconv/*.ergo
 //go:embed os/*.ergo os/host/*.ergo signal/*.ergo
 //go:embed fs/*.ergo fs/mapped/*.ergo fstest/*.ergo
-//go:embed io/*.ergo term/*.ergo prompt/*.ergo
+//go:embed io/*.ergo input/*.ergo term/*.ergo prompt/*.ergo
 //go:embed utf8/*.ergo url/*.ergo
 //go:embed flag/*.ergo api/*.ergo
 //go:embed maps/*.ergo cmp/*.ergo set/*.ergo
@@ -52,7 +52,7 @@ import "embed"
 //go:embed llm/*.ergo llm/memory/*.ergo
 //go:embed lint/*.ergo
 //go:embed bench/*.ergo
-//go:embed ui/layout/*.ergo ui/scene/*.ergo ui/raster/*.ergo
+//go:embed ui/layout/*.ergo ui/scene/*.ergo ui/raster/*.ergo ui/font/*.ergo
 //go:embed semver/*.ergo
 //go:embed code/*.ergo
 //go:embed graph/*.ergo codegraph/*.ergo

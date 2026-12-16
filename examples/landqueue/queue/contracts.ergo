@@ -51,6 +51,8 @@ type Git {
 	IsAncestor(repo string, ancestor string, tip string) Membership,
 	// Fetch fetches remote into repo.
 	Fetch(repo string, remote string) fails GitFailed,
+	// FetchCommit fetches commit and its ancestry from fromRepo into repo.
+	FetchCommit(repo string, fromRepo string, commit string) fails GitFailed,
 	// DiffNames is the files a head changes against base.
 	DiffNames(repo string, base string, head string) []string fails GitFailed,
 	// ShowFile is a file at a commit.
@@ -61,6 +63,12 @@ type Git {
 	Head(lane string) string fails GitFailed,
 	// MergeHead merges commit into the workspace with work merge-file's drivers.
 	MergeHead(lane string, commit string) string fails GitFailed | DirtyWorkspace | WrongBase,
+	// MergeCandidate stages the merge of commit and the workspace's HEAD as
+	// the candidate commit without moving HEAD, and is its hash.
+	MergeCandidate(lane string, commit string) string fails GitFailed | DirtyWorkspace | WrongBase,
+	// DropCandidate discards a staged candidate, leaving the workspace
+	// clean at its HEAD.
+	DropCandidate(lane string) fails GitFailed,
 	// UpdateRef moves a ref from old to new.
 	UpdateRef(repo string, ref string, old string, new string) fails GitFailed,
 
@@ -73,6 +81,82 @@ type Git {
 		case MemberNo:
 			false
 		}
+	},
+
+	// MergeCandidateLeavesHead: a candidate merge leaves the workspace's
+	// HEAD where it was, and dropping it leaves the workspace clean there.
+	law MergeCandidateLeavesHead(lane string, commit string) {
+		let before = Head(lane) catch {
+		case GitFailed:
+			return true
+		}
+		let c = MergeCandidate(lane, commit) catch {
+		case GitFailed | DirtyWorkspace | WrongBase:
+			return true
+		}
+		let kept = Head(lane) catch {
+		case GitFailed:
+			return false
+		}
+		DropCandidate(lane) catch {
+		case GitFailed:
+			return false
+		}
+		let _ = c
+		kept == before
+	},
+
+	// DropCandidateLeavesCleanTip: dropping a candidate leaves the
+	// workspace clean at the HEAD it had before the candidate.
+	law DropCandidateLeavesCleanTip(lane string, commit string) {
+		let before = Head(lane) catch {
+		case GitFailed:
+			return true
+		}
+		let c = MergeCandidate(lane, commit) catch {
+		case GitFailed | DirtyWorkspace | WrongBase:
+			return true
+		}
+		DropCandidate(lane) catch {
+		case GitFailed:
+			return false
+		}
+		let after = Head(lane) catch {
+		case GitFailed:
+			return false
+		}
+		let clean = IsClean(lane) catch {
+		case GitFailed:
+			return false
+		}
+		let _ = c
+		after == before && clean
+	},
+
+	// UpdateRefPublishesCandidate: moving a workspace's HEAD to its
+	// candidate from old to new publishes it clean at the candidate.
+	law UpdateRefPublishesCandidate(lane string, commit string) {
+		let before = Head(lane) catch {
+		case GitFailed:
+			return true
+		}
+		let c = MergeCandidate(lane, commit) catch {
+		case GitFailed | DirtyWorkspace | WrongBase:
+			return true
+		}
+		UpdateRef(lane, "HEAD", before, c) catch {
+		case GitFailed:
+			return false
+		}
+		let after = Head(lane) catch {
+		case GitFailed:
+			return false
+		}
+		let clean = IsClean(lane) catch {
+		case GitFailed:
+			return false
+		}
+		after == c && clean
 	},
 }
 
@@ -240,9 +324,14 @@ type MergeCheck {
 	},
 }
 
-// Snapshot is the store's persisted queue: every head's state, the hold,
-// the next group and the watchers' cursors.
-type Snapshot { Heads Map[string, HeadState], Hold HoldFlag, NextGroup int, LastTabledMain string, Agreed []int }
+// HeadRecord is what intake knew of a head when it admitted it: its unit,
+// its branch and the paths it may touch. A later pass batches a stored
+// head by it, though no pass lists the head again.
+type HeadRecord { Unit string, Branch string, Paths []string }
+
+// Snapshot is the store's persisted queue: every head's state and record,
+// the hold, the next group and the watchers' cursors.
+type Snapshot { Heads Map[string, HeadState], Records Map[string, HeadRecord], Hold HoldFlag, NextGroup int, LastTabledMain string, Agreed []int }
 
 // StoreFailed is a store whose journal, snapshot or results.txt could not
 // be read, parsed or written: Reason names the path and the cause.

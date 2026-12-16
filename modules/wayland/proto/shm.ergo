@@ -1,0 +1,148 @@
+import bits
+import sync
+import github.com/cevr/ergo/modules/wayland/wire
+
+// wl_shm requests and events (wayland.xml).
+let OpShmCreatePool = uint16(0)
+let OpShmRelease = uint16(1)
+let EvShmFormat = uint16(0)
+
+// wl_shm_pool requests.
+let OpPoolCreateBuffer = uint16(0)
+let OpPoolDestroy = uint16(1)
+let OpPoolResize = uint16(2)
+
+// wl_buffer requests and events.
+let OpBufferDestroy = uint16(0)
+let EvBufferRelease = uint16(0)
+
+// wl_shm formats: ARGB8888 and XRGB8888 are the two every compositor
+// supports; the rest are fourcc codes.
+let FormatArgb8888 = uint32(0)
+let FormatXrgb8888 = uint32(1)
+
+// ShmFormat is wl_shm.format: a pixel format the compositor takes.
+type ShmFormat { Format uint32 }
+
+// BufferRelease is wl_buffer.release: the compositor is done reading.
+type BufferRelease {}
+
+// CreatePool is wl_shm.create_pool into id pool of size bytes; the pool's
+// memory fd travels beside the message (one SCM_RIGHTS descriptor).
+func CreatePool(shm uint32, pool uint32, size int32) wire.Message {
+	words(shm, OpShmCreatePool, []uint32{pool, bits.Unsigned32(size)})
+}
+
+// ShmRelease is wl_shm.release (version 2).
+func ShmRelease(shm uint32) wire.Message { words(shm, OpShmRelease, []uint32{}) }
+
+// CreateBuffer is wl_shm_pool.create_buffer into id buffer: width by
+// height pixels of format, stride bytes a row, from offset in the pool.
+func CreateBuffer(pool uint32, buffer uint32, offset int32, width int32, height int32, stride int32, format uint32) wire.Message {
+	words(pool, OpPoolCreateBuffer, []uint32{buffer, bits.Unsigned32(offset), bits.Unsigned32(width), bits.Unsigned32(height), bits.Unsigned32(stride), format})
+}
+
+// PoolDestroy is wl_shm_pool.destroy.
+func PoolDestroy(pool uint32) wire.Message { words(pool, OpPoolDestroy, []uint32{}) }
+
+// PoolResize is wl_shm_pool.resize to size bytes; a pool only grows.
+func PoolResize(pool uint32, size int32) wire.Message {
+	words(pool, OpPoolResize, []uint32{bits.Unsigned32(size)})
+}
+
+// BufferDestroy is wl_buffer.destroy.
+func BufferDestroy(buffer uint32) wire.Message { words(buffer, OpBufferDestroy, []uint32{}) }
+
+// ParseShmEvent reads wl_shm.format.
+func ParseShmEvent(m wire.Message) ShmFormat fails UnknownEvent | wire.Truncated | wire.BadString | wire.MissingFD | wire.TrailingBytes {
+	if m.Opcode != EvShmFormat {
+		return UnknownEvent{Object: m.Object, Opcode: m.Opcode}
+	}
+	let a = try decode(m, []wire.ArgKind{wire.UintKind}, 0)
+	ShmFormat{Format: uintAt(a, 0)}
+}
+
+// ParseBufferEvent reads wl_buffer.release.
+func ParseBufferEvent(m wire.Message) BufferRelease fails UnknownEvent | wire.Truncated | wire.BadString | wire.MissingFD | wire.TrailingBytes {
+	if m.Opcode != EvBufferRelease {
+		return UnknownEvent{Object: m.Object, Opcode: m.Opcode}
+	}
+	let _ = try decode(m, []wire.ArgKind{}, 0)
+	BufferRelease
+}
+
+// ShmPoolTracker implements ShmPoolProtocol over a window's two wl_buffers
+// in one pool: a buffer is held by the compositor from its commit to its
+// wl_buffer.release, and never drawn into while held.
+type ShmPoolTracker {
+	slots []uint32,
+	busy  sync.Ref[[]uint32],
+} implements ShmPoolProtocol
+
+// NewShmPoolTracker tracks buffers first and second, both free; two ids
+// are two buffers, so a second equal to the first is taken as first + 1.
+func NewShmPoolTracker(first uint32, second uint32) ShmPoolTracker {
+	let other = if second == first { first + uint32(1) } else { second }
+	ShmPoolTracker{slots: []uint32{first, other}, busy: sync.NewRef([]uint32{})}
+}
+
+// Acquire implements ShmPoolProtocol.Acquire: the first slot the
+// compositor does not hold.
+func Acquire(t ShmPoolTracker) uint32 fails NoFreeBuffer {
+	let busy = t.busy.Get()
+	for id in t.slots {
+		if !holds(busy, id) {
+			return id
+		}
+	}
+	NoFreeBuffer
+}
+
+// Commit implements ShmPoolProtocol.Commit.
+func Commit(t ShmPoolTracker, buffer uint32) fails BufferBusy | UnknownBuffer {
+	if !holds(t.slots, buffer) {
+		return UnknownBuffer{Buffer: buffer}
+	}
+	let ok = sync.Modify(t.busy, func(busy []uint32) (bool, []uint32) {
+		if holds(busy, buffer) {
+			(false, busy)
+		} else {
+			(true, busy.Append(buffer))
+		}
+	})
+	if !ok {
+		return BufferBusy{Buffer: buffer}
+	}
+}
+
+// Release implements ShmPoolProtocol.Release.
+func Release(t ShmPoolTracker, buffer uint32) fails NotCommitted | UnknownBuffer {
+	if !holds(t.slots, buffer) {
+		return UnknownBuffer{Buffer: buffer}
+	}
+	let ok = sync.Modify(t.busy, func(busy []uint32) (bool, []uint32) {
+		let mut rest = []uint32{}
+		for b in busy {
+			if b != buffer {
+				rest = rest.Append(b)
+			}
+		}
+		(rest.Len() != busy.Len(), rest)
+	})
+	if !ok {
+		return NotCommitted{Buffer: buffer}
+	}
+}
+
+// Busy implements ShmPoolProtocol.Busy.
+func Busy(t ShmPoolTracker) []uint32 { t.busy.Get() }
+
+// holds reports whether id is in ids.
+func holds(ids []uint32, id uint32) bool {
+	for x in ids {
+		if x == id {
+			return true
+		}
+	}
+	false
+}

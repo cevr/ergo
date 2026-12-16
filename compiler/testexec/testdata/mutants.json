@@ -2,11 +2,23 @@
   "about": "compiler/testexec: data-oriented test/law discovery, regex selection, deterministic harness/lib emission, build/run planning, and verdict aggregation (SELFHOST-TEST-RUNNER).",
   "mutants": [
     {
+      "name": "testexec-default-platform-fixed",
+      "origin": "TESTEXEC-DEFAULT-PLATFORM-IS-THE-HOST r1",
+      "file": "compiler/testexec/plan.ergo",
+      "decl": "DefaultPlatform",
+      "from": "\t\t\treturn p\n",
+      "to": "\t\t\treturn \"linux/amd64\"\n",
+      "rule": "With no --platform a build targets the host ergo runs on (darwin/arm64 on a Mac), as Go's GOOS/GOARCH default: a default fixed to linux/amd64 builds a Linux image on every host.",
+      "killers": [
+        "compiler/testexec:DefaultPlatformIsTheHostsForEveryKnownHost"
+      ]
+    },
+    {
       "name": "selfhost-testexec-defect-refused",
       "origin": "wf10 V-SELFHOST-TESTEXEC-DEFECT-ISOLATE",
       "file": "compiler/testexec/evaluate.ergo",
       "decl": "EvaluatePackage",
-      "from": " && (lv.Status != eval.StatusDefect || eval.DefectStopsRun(lv)) {",
+      "from": " && (lv.Status != eval.StatusDefect || eval.DefectStopsRun(lv) || eval.OwnGap(lv)) {",
       "to": " {",
       "rule": "EvaluatePackage reports a test's or law's body defect as a decided FAIL verdict with its site, never as an undecided obligation.",
       "killers": ["compiler/testexec:BodyDefectIsolatesAndReportsSite"]
@@ -160,6 +172,16 @@
       "to": "",
       "rule": "the schema-1 test receipt names its target, the route that judged its laws, as stage 0's writes it",
       "killers": ["compiler/cmd/ergo:law:TestReceiptRecordsTheRunsVerdicts"]
+    },
+    {
+      "name": "testexec-own-gap-is-a-fail",
+      "origin": "wf10 EVAL-OWN-GAP-IS-UNDECIDED-NOT-A-FAILED-TEST",
+      "file": "compiler/testexec/evaluate.ergo",
+      "decl": "EvaluatePackage",
+      "from": "eval.DefectStopsRun(lv) || eval.OwnGap(lv)",
+      "to": "eval.DefectStopsRun(lv)",
+      "rule": "Evaluator own-gaps (context-bound operation call, missing extern native) classify as Undecided, never user test FAIL.",
+      "killers": ["compiler/testexec:law:AnEvaluatorGapIsUndecided"]
     }
   ]
 }

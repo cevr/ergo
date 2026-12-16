@@ -1,0 +1,17 @@
+{
+  "about": "search example mutants across the search machine; each is judged by the example's laws and cases (examples:search).",
+  "mutants": [
+    {
+      "name": "search-machine-key-while-searching-stays",
+      "origin": "wf10 EXAMPLES-SEARCH-MACHINE-EXHAUSTIVE-STATE-AND-PREEMPT-LAW",
+      "file": "examples/search/search/machine.ergo",
+      "decl": "typed",
+      "from": "func typed(s Search, k Key) machines.Decision[Search, Output] {\n\tenter(Typing{Query: QueryOf(s) + k.Text, Pins: PinsOf(s)})\n}",
+      "to": "func typed(s Search, k Key) machines.Decision[Search, Output] {\n\tlet next = Typing{Query: QueryOf(s) + k.Text, Pins: PinsOf(s)}\n\tmatch s {\n\tcase Searching:\n\t\tmachines.Stay[Search]{Next: next}\n\tcase Idle, Typing, Showing, Problem:\n\t\tenter(next)\n\t}\n}",
+      "rule": "A key while Searching returns Enter to Typing with the longer query and the same pins, so the runner stops the in-flight search (KeyWhileSearchingEntersTypingPreservingPins).",
+      "killers": [
+        "examples/search/search:law:KeyWhileSearchingEntersTypingPreservingPins"
+      ]
+    }
+  ]
+}

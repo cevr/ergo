@@ -5,9 +5,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"time"
 
+	"github.com/cevr/ergo/internal/opcount"
 	"github.com/cevr/ergo/internal/proclimit"
 )
 
@@ -43,6 +45,12 @@ type Outcome struct {
 	// it waited for (the kernel's wait4 count): the work the case did,
 	// which the host's load does not stretch as it stretches elapsed.
 	CPU time.Duration
+	// Instructions are the user-space instructions retired by the command's
+	// process tree when measured via perf_event_open (opcount.OpenTree);
+	// InstructionsMeasured is false when the host exposes no counter or the
+	// count was refused (for example multiplexed).
+	Instructions         uint64
+	InstructionsMeasured bool
 	// limited is a command that failed under a memory limit and whose stderr
 	// holds a memory cause read by proclimit.CauseOf.
 	Limited bool
@@ -133,14 +141,23 @@ func (l *Live) ExecuteArmed(argv []string, dir string, env []string, stdin strin
 	command.Env = env
 	command.Stdin, command.Stdout, command.Stderr = input, outWrite, errWrite
 	ownGroup(command)
+	runtime.LockOSThread()
+	tree, treeErr := opcount.OpenTree(opcount.Instructions)
 	started := time.Now()
 	err = l.start(command, memory)
+	runtime.UnlockOSThread()
 	// The command holds its own copies of the write ends. The runner's go
 	// now, or no reader would ever see the end of a stream.
 	outWrite.Close()
 	errWrite.Close()
 	if err != nil {
+		if treeErr == nil {
+			tree.Close()
+		}
 		return Outcome{}, err
+	}
+	if treeErr == nil {
+		defer tree.Close()
 	}
 	// From here a panic on this goroutine stops the group as it unwinds; a
 	// command that fails also has the descendants it left in another group
@@ -227,6 +244,12 @@ wait:
 	o.Stderr, o.StderrOver = stderr.data, stderr.over
 	o.Status = command.ProcessState.ExitCode()
 	o.CPU = command.ProcessState.UserTime() + command.ProcessState.SystemTime()
+	if treeErr == nil {
+		if counts, err := tree.Read(); err == nil && len(counts) == 1 {
+			o.Instructions = counts[0]
+			o.InstructionsMeasured = true
+		}
+	}
 	if o.Status < 0 {
 		o.Signal = signalName(command.ProcessState)
 	}

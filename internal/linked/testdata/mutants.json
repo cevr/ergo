@@ -78,6 +78,16 @@
       "to": "",
       "rule": "The generator digest hashes the one target's closure (linux/amd64) on every host, so a stamp written on linux vouches on darwin.",
       "killers": ["internal/linked:TestGeneratorInputsIgnoreTheHost"]
+    },
+    {
+      "name": "linked-cli-not-written",
+      "origin": "wf10 SM SEM1",
+      "file": "internal/linked/linked.go",
+      "from": "\t\t\t\tout[path.Join(p.ModuleDir(), gen.dir, name)] = []byte(text)",
+      "to": "\t\t\t\t_, _ = path.Join(p.ModuleDir(), gen.dir, name), text",
+      "rule": "The checked-in files of a linked package are exactly what its generation writes: the generated command lines too, byte for byte.",
+      "killers": ["internal/linked:TestGenerationIncludesEveryDeclaredFile"],
+      "anchor": {"tests": ["internal/linked:TestGenerationIncludesEveryDeclaredFile"]}
     }
   ]
 }

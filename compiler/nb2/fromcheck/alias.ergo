@@ -1,11 +1,15 @@
+import compiler/check/store
 import compiler/syntax
 import option
+import strings
 
 // preludeAliasFn is the index in the prelude's functions of the function
 // the function fi of the package at pkg re-exports by an
 // `// ergo:alias NAME` directive (os.TestFolder is the prelude's
 // TestFolder), -1 when it re-exports none or the prelude declares no one
-// function of that name. Stage 0 declares such a function as the
+// function of that name: a builtin.ergo operation, or a declaration of
+// that name with another parameter count, is not it and makes it no
+// less unique. Stage 0 declares such a function as the
 // prelude's (decl.go: the alias's name binds the parent scope's Func) and
 // never checks its body, so the checker records nothing in it: a call of
 // it is a call of the prelude's function, and its body is never lowered.
@@ -25,8 +29,12 @@ func preludeAliasFn(pb mut Pb, pkg int, fi int) int fails Refused {
 		return -1
 	}
 	let pd = try typedAt(pb, at)
+	let wantOps = store.OperandsOf(d.S, d.K.Fns[fi].Sig).Len()
 	let mut found = -1
 	for j, f in pd.K.Fns {
+		if (f.File >= 0 && f.File < pd.K.Files.Len() && strings.HasSuffix(pd.K.Files[f.File].Name, "builtin.ergo")) || store.OperandsOf(pd.S, f.Sig).Len() != wantOps {
+			continue
+		}
 		let p = pd.K.Parsed[f.File]
 		if syntax.KindOf(p.Tree, f.Decl) == syntax.KFuncDecl && syntax.NameText(p, f.Name) == target {
 			if found >= 0 {

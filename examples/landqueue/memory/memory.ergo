@@ -81,11 +81,15 @@ func Results(s Store) []string { s.results.Get() }
 // Commit is a commit of the DAG: its parents and its files.
 type Commit { Parents []string, Files Map[string, string] }
 
-// Lane is a workspace: its HEAD and whether its tree is clean.
-type Lane { Head string, Clean bool }
+// Lane is a workspace: its HEAD, whether its tree is clean, and a
+// candidate merge staged in it (a commit hash, "" none).
+type Lane { Head string, Clean bool, Pending string }
 
 // world's lanes are keyed by a workspace's Dir, as git reads them.
-type world { commits Map[string, Commit], refs Map[string, string], lanes Map[string, Lane] }
+// Every repository has the commits the world was seeded with; copies are
+// the commits a repository has beyond that seed, from a merge it made or
+// a fetch from another repository.
+type world { commits Map[string, Commit], refs Map[string, string], lanes Map[string, Lane], seed Map[string, bool], copies Map[string, Map[string, bool]] }
 
 // Git is queue.Git over a DAG of commits; ancestry of a commit the DAG
 // does not have is MemberUnknown, as git's exit 128 is.
@@ -96,7 +100,11 @@ type Lanes { w sync.Ref[world] } implements queue.Lanes
 
 // NewGit is a DAG of commits with refs.
 func NewGit(commits Map[string, Commit], refs Map[string, string]) Git {
-	Git{w: sync.NewRef(world{commits: commits, refs: refs, lanes: Map[string, Lane]{}})}
+	let mut seed = Map[string, bool]{}
+	for c, _ in commits {
+		seed[c] = true
+	}
+	Git{w: sync.NewRef(world{commits: commits, refs: refs, lanes: Map[string, Lane]{}, seed: seed, copies: Map[string, Map[string, bool]]{}})}
 }
 
 // overChain is the workspaces of a chain of commits, for queue.Lanes's laws.
@@ -122,8 +130,8 @@ func Edit(l Lanes, name string) {
 	match w.lanes.Get(dir) {
 	case option.Some[Lane] as ln:
 		let mut lanes = w.lanes
-		lanes[dir] = Lane{Head: ln.Value.Head, Clean: false}
-		l.w.Set(world{commits: w.commits, refs: w.refs, lanes: lanes})
+		lanes[dir] = Lane{Head: ln.Value.Head, Clean: false, Pending: ""}
+		l.w.Set(world{commits: w.commits, refs: w.refs, lanes: lanes, seed: w.seed, copies: w.copies})
 	case option.None:
 	}
 }
@@ -162,6 +170,69 @@ func IsAncestor(g Git, repo string, ancestor string, tip string) queue.Membershi
 
 // Fetch has nothing to fetch: the DAG is every remote's.
 func Fetch(g Git, repo string, remote string) fails queue.GitFailed {}
+
+// hasCommit is whether repo has commit c: a seed commit, or one copied
+// into repo by a merge or a fetch.
+func hasCommit(w world, repo string, c string) bool {
+	if commitOf(w, c) == option.None {
+		return false
+	}
+	if w.seed.Get(c) != option.None {
+		return true
+	}
+	match w.copies.Get(repo) {
+	case option.Some[Map[string, bool]] as m:
+		m.Value.Get(c) != option.None
+	case option.None:
+		false
+	}
+}
+
+// keep copies commit c into repo.
+func keep(w world, repo string, c string) world {
+	let mut copies = w.copies
+	let mut have = match copies.Get(repo) {
+	case option.Some[Map[string, bool]] as m:
+		m.Value
+	case option.None:
+		Map[string, bool]{}
+	}
+	have[c] = true
+	copies[repo] = have
+	world{commits: w.commits, refs: w.refs, lanes: w.lanes, seed: w.seed, copies: copies}
+}
+
+// FetchCommit copies commit and its ancestry from fromRepo into repo.
+func FetchCommit(g Git, repo string, fromRepo string, commit string) fails queue.GitFailed {
+	let w = g.w.Get()
+	if !hasCommit(w, fromRepo, commit) {
+		return queue.GitFailed{Reason: "fatal: bad revision " + commit}
+	}
+	let mut next = w
+	let mut todo = []string{commit}
+	let mut seen = Map[string, bool]{}
+	for todo.Len() > 0 {
+		let c = todo[todo.Len()-1]
+		todo = todo.Slice(0, todo.Len()-1)
+		if seen.Get(c) != option.None {
+			continue
+		}
+		seen[c] = true
+		next = keep(next, repo, c)
+		match commitOf(next, c) {
+		case option.Some[Commit] as k:
+			for p in k.Value.Parents {
+				if !hasCommit(w, fromRepo, p) {
+					return queue.GitFailed{Reason: "fatal: missing parent " + p}
+				}
+				todo = todo.Append(p)
+			}
+		case option.None:
+			return queue.GitFailed{Reason: "fatal: bad revision " + c}
+		}
+	}
+	g.w.Set(next)
+}
 
 func filesOf(g Git, c string) Map[string, string] fails queue.GitFailed {
 	match commitOf(g.w.Get(), c) {
@@ -207,7 +278,10 @@ func laneOf(w world, lane string) Lane fails queue.GitFailed {
 	}
 }
 
-func IsClean(g Git, lane string) bool fails queue.GitFailed { try laneOf(g.w.Get(), lane).Clean }
+func IsClean(g Git, lane string) bool fails queue.GitFailed {
+	let l = try laneOf(g.w.Get(), lane)
+	l.Clean && l.Pending == ""
+}
 
 func Head(g Git, lane string) string fails queue.GitFailed { try laneOf(g.w.Get(), lane).Head }
 
@@ -220,6 +294,9 @@ func MergeHead(g Git, lane string, commit string) string fails queue.GitFailed |
 	if !l.Clean {
 		return queue.DirtyWorkspace{Lane: lane}
 	}
+	if l.Pending != "" {
+		return queue.DirtyWorkspace{Lane: lane}
+	}
 	let mut files = try filesOf(g, l.Head)
 	for p, t in try filesOf(g, commit) {
 		files[p] = t
@@ -228,23 +305,72 @@ func MergeHead(g Git, lane string, commit string) string fails queue.GitFailed |
 	let mut commits = w.commits
 	commits[m] = Commit{Parents: []string{l.Head, commit}, Files: files}
 	let mut lanes = w.lanes
-	lanes[lane] = Lane{Head: m, Clean: true}
-	g.w.Set(world{commits: commits, refs: w.refs, lanes: lanes})
+	lanes[lane] = Lane{Head: m, Clean: true, Pending: ""}
+	g.w.Set(keep(world{commits: commits, refs: w.refs, lanes: lanes, seed: w.seed, copies: w.copies}, lane, m))
 	m
 }
 
-// UpdateRef moves ref from old to new, and fails when ref is not at old.
+// MergeCandidate stages the merge of commit into a clean workspace as the
+// candidate commit without moving its HEAD: its parents are the HEAD and
+// commit, its files the HEAD's with commit's over them.
+func MergeCandidate(g Git, lane string, commit string) string fails queue.GitFailed | queue.DirtyWorkspace | queue.WrongBase {
+	let w = g.w.Get()
+	let l = try laneOf(w, lane)
+	if !l.Clean || l.Pending != "" {
+		return queue.DirtyWorkspace{Lane: lane}
+	}
+	let mut files = try filesOf(g, l.Head)
+	for p, t in try filesOf(g, commit) {
+		files[p] = t
+	}
+	let m = "merge(" + l.Head + "," + commit + ")"
+	let mut commits = w.commits
+	commits[m] = Commit{Parents: []string{l.Head, commit}, Files: files}
+	let mut lanes = w.lanes
+	lanes[lane] = Lane{Head: l.Head, Clean: true, Pending: m}
+	g.w.Set(keep(world{commits: commits, refs: w.refs, lanes: lanes, seed: w.seed, copies: w.copies}, lane, m))
+	m
+}
+
+// DropCandidate discards a staged candidate and leaves the workspace
+// clean at its HEAD.
+func DropCandidate(g Git, lane string) fails queue.GitFailed {
+	let w = g.w.Get()
+	let l = try laneOf(w, lane)
+	let mut lanes = w.lanes
+	lanes[lane] = Lane{Head: l.Head, Clean: true, Pending: ""}
+	g.w.Set(world{commits: w.commits, refs: w.refs, lanes: lanes, seed: w.seed, copies: w.copies})
+}
+
+// UpdateRef moves ref from old to new, and fails when ref is not at old:
+// HEAD of a workspace moves the workspace's HEAD.
 func UpdateRef(g Git, repo string, ref string, old string, new string) fails queue.GitFailed {
 	let w = g.w.Get()
+	if ref == "HEAD" {
+		match w.lanes.Get(repo) {
+		case option.Some[Lane] as l:
+			if l.Value.Head != old {
+				return queue.GitFailed{Reason: "cannot lock ref " + ref + ": is at " + l.Value.Head + " but expected " + old}
+			}
+			if !hasCommit(w, repo, new) {
+				return queue.GitFailed{Reason: "fatal: bad revision " + new}
+			}
+			let mut lanes = w.lanes
+			lanes[repo] = Lane{Head: new, Clean: true, Pending: ""}
+			g.w.Set(world{commits: w.commits, refs: w.refs, lanes: lanes, seed: w.seed, copies: w.copies})
+			return
+		case option.None:
+		}
+	}
 	if Ref(g, ref) != old {
 		return queue.GitFailed{Reason: "cannot lock ref " + ref + ": is at " + Ref(g, ref) + " but expected " + old}
 	}
-	if commitOf(w, new) == option.None {
+	if !hasCommit(w, repo, new) {
 		return queue.GitFailed{Reason: "fatal: bad revision " + new}
 	}
 	let mut refs = w.refs
 	refs[ref] = new
-	g.w.Set(world{commits: w.commits, refs: refs, lanes: w.lanes})
+	g.w.Set(world{commits: w.commits, refs: refs, lanes: w.lanes, seed: w.seed, copies: w.copies})
 }
 
 // dirOf is the directory of the workspace name: never name itself, so a
@@ -262,8 +388,8 @@ func Create(l Lanes, name string, base string) queue.Workspace fails queue.GitFa
 		return queue.GitFailed{Reason: "workspace " + name + " exists"}
 	}
 	let mut lanes = w.lanes
-	lanes[dir] = Lane{Head: base, Clean: true}
-	l.w.Set(world{commits: w.commits, refs: w.refs, lanes: lanes})
+	lanes[dir] = Lane{Head: base, Clean: true, Pending: ""}
+	l.w.Set(world{commits: w.commits, refs: w.refs, lanes: lanes, seed: w.seed, copies: w.copies})
 	queue.Workspace{Name: name, Dir: dir}
 }
 
@@ -272,10 +398,10 @@ func RemoveIfClean(l Lanes, name string) bool fails queue.GitFailed {
 	let w = l.w.Get()
 	let dir = dirOf(name)
 	let ln = try laneOf(w, dir)
-	if !ln.Clean {
+	if !ln.Clean || ln.Pending != "" {
 		return false
 	}
-	l.w.Set(world{commits: w.commits, refs: w.refs, lanes: w.lanes.Delete(dir)})
+	l.w.Set(world{commits: w.commits, refs: w.refs, lanes: w.lanes.Delete(dir), seed: w.seed, copies: w.copies})
 	true
 }
 

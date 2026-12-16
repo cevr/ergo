@@ -1,8 +1,12 @@
 package lawledger
 
 import (
+	"flag"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -214,5 +218,130 @@ func TestSame(t *testing.T) {
 		if got := Same(c.a, c.b); got != c.same {
 			t.Errorf("Same(%q, %q) = %v, want %v", c.a, c.b, got, c.same)
 		}
+	}
+}
+
+var fixRunners = flag.Bool("fix", false, "rewrite drifted runner statement literals from std source")
+
+// writeSyntheticRepo writes a minimal module root with one runner file and
+// its runners.txt row, returning the root and the law key.
+func writeSyntheticRepo(t *testing.T, body string) (string, string) {
+	t.Helper()
+	root := t.TempDir()
+	rowsData, err := os.ReadFile(filepath.Join("testdata", "runners.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := Parse(string(rowsData))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var key string
+	for _, r := range rows {
+		if _, ok := StdStatement(r.Key()); ok {
+			key = r.Key()
+			break
+		}
+	}
+	if key == "" {
+		t.Fatal("no row with a std source statement")
+	}
+	if err := os.MkdirAll(filepath.Join(root, "internal", "lawledger", "testdata"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(File)), []byte(key+"\tTestSyntheticRunner\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "internal", "stage0", "lower"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	src := "package lower\n\nimport (\n\t\"testing\"\n\n\t\"github.com/cevr/ergo/internal/lawledger\"\n)\n\n" + body
+	if err := os.WriteFile(filepath.Join(root, "internal", "stage0", "lower", "runner_test.go"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return root, key
+}
+
+func writeSyntheticRunner(t *testing.T, root, key, statement string) {
+	t.Helper()
+	body := "func TestSyntheticRunner(t *testing.T) {\n\tlawledger.Run(t, map[string]lawledger.Law{\n\t\t" + strconv.Quote(key) + ": {Statement: " + strconv.Quote(statement) + ", Check: func(t *testing.T) {}},\n\t})\n}\n"
+	src := "package lower\n\nimport (\n\t\"testing\"\n\n\t\"github.com/cevr/ergo/internal/lawledger\"\n)\n\n" + body
+	if err := os.WriteFile(filepath.Join(root, "internal", "stage0", "lower", "runner_test.go"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestRepoRunnersRestateCurrentStdSources holds every Go runner's
+// restated Statement to its std source in process, without building Go,
+// so the fast tier catches runner drift. Mutant it kills:
+// lawledger-repo-runners-skips-statement-mismatch.
+func TestRepoRunnersRestateCurrentStdSources(t *testing.T) {
+	root, err := moduleRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if *fixRunners {
+		n, err := FixRunnerFiles(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("rewrote %d runner statement literals", n)
+	}
+	if problems := CheckRepoRunners(root); len(problems) > 0 {
+		t.Errorf("the runner restatements drifted:\n%s", strings.Join(problems, "\n"))
+	}
+	checkRepoSyntheticFixtures(t)
+}
+
+// checkRepoSyntheticFixtures: CheckRepoRunners reads a runner's map
+// literal, constant statements and helper maps; it reports a changed
+// statement, a missing runner, and a dynamic map, and FixRunnerFiles
+// rewrites a drifted literal from std source.
+func checkRepoSyntheticFixtures(t *testing.T) {
+	root, key := writeSyntheticRepo(t, "")
+	std, ok := StdStatement(key)
+	if !ok {
+		t.Fatal("fixture row has no source statement")
+	}
+	writeSyntheticRunner(t, root, key, std)
+	if problems := CheckRepoRunners(root); len(problems) != 0 {
+		t.Errorf("the agreeing synthetic runner: %q", problems)
+	}
+	writeSyntheticRunner(t, root, key, std+" && true")
+	problems := CheckRepoRunners(root)
+	if !slices.ContainsFunc(problems, func(p string) bool { return strings.Contains(p, "restates "+key+" as") }) {
+		t.Errorf("a changed statement: %q, want a restatement problem", problems)
+	}
+	n, err := FixRunnerFiles(root)
+	if err != nil || n != 1 {
+		t.Fatalf("FixRunnerFiles: %d, %v, want 1, nil", n, err)
+	}
+	if problems := CheckRepoRunners(root); len(problems) != 0 {
+		t.Errorf("after FixRunnerFiles: %q", problems)
+	}
+	// A helper map of string statements, read through lawProbe, is
+	// resolved like a literal map, including a package-level const.
+	writeSyntheticRunner(t, root, key, std)
+	helper := "package lower\n\nimport (\n\t\"testing\"\n\n\t\"github.com/cevr/ergo/internal/lawledger\"\n)\n\nconst syntheticStatement = " + strconv.Quote(std) + "\n\nvar syntheticStatements = map[string]string{" + strconv.Quote(key) + ": syntheticStatement}\n\nfunc TestSyntheticRunner(t *testing.T) {\n\tlawledger.Run(t, lawsPassed(t, syntheticStatements))\n}\n"
+	if err := os.WriteFile(filepath.Join(root, "internal", "stage0", "lower", "runner_test.go"), []byte(helper), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if problems := CheckRepoRunners(root); len(problems) != 0 {
+		t.Errorf("a helper map: %q", problems)
+	}
+	// A dynamic map fails closed.
+	dynamic := "package lower\n\nimport (\n\t\"testing\"\n\n\t\"github.com/cevr/ergo/internal/lawledger\"\n)\n\nfunc TestSyntheticRunner(t *testing.T) {\n\tlawledger.Run(t, dynamicLaws())\n}\n"
+	if err := os.WriteFile(filepath.Join(root, "internal", "stage0", "lower", "runner_test.go"), []byte(dynamic), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if problems := CheckRepoRunners(root); !slices.ContainsFunc(problems, func(p string) bool { return strings.Contains(p, "unresolvable dynamic map") }) {
+		t.Errorf("a dynamic map: %q, want an unresolvable-map problem", problems)
+	}
+	// A listed runner that does not exist is an error, not skipped.
+	if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(File)), []byte(key+"\tTestMissingRunner\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if problems := CheckRepoRunners(root); !slices.ContainsFunc(problems, func(p string) bool { return strings.Contains(p, "TestMissingRunner") && strings.Contains(p, "missing") }) {
+		t.Errorf("a missing runner: %q, want a missing-runner problem", problems)
 	}
 }

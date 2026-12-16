@@ -1,0 +1,17 @@
+{
+  "about": "thumbnail's application mutants; each is judged by the example's laws and CLI cases (examples:thumbnail).",
+  "mutants": [
+    {
+      "name": "thumbnail-plan-filter-bilinear-returns-nearest",
+      "origin": "wf10 EXAMPLES-THUMBNAIL-PLAN-FILL-AND-NAMES-LAW",
+      "file": "examples/thumbnail/thumb/plan.ergo",
+      "decl": "FilterNamed",
+      "from": "\tcase \"bilinear\":\n\t\tresize.Bilinear",
+      "to": "\tcase \"bilinear\":\n\t\tresize.Nearest",
+      "rule": "FilterNamed maps \"bilinear\" to resize.Bilinear; law FillTakesExactBoxAndNamesRejectUnknowns checks each filter name reads back to its own, pairwise distinct filter.",
+      "killers": [
+        "examples/thumbnail/thumb:law:FillTakesExactBoxAndNamesRejectUnknowns"
+      ]
+    }
+  ]
+}

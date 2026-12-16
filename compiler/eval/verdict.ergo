@@ -70,6 +70,14 @@ func DefectStopsRun(r LawVerdict) bool {
 	r.Status == StatusIncomplete || (r.Status == StatusDefect && r.InitFault)
 }
 
+// ownGapExternPrefix is the VM fault reason prefix for an extern function the
+// evaluator has no native for.
+let ownGapExternPrefix = "the evaluator has no native for extern "
+
+// ownGapContextPrefix is the VM fault reason prefix for a `with context`
+// provider call the evaluator does not implement yet.
+let ownGapContextPrefix = "the evaluator does not support with context: "
+
 // OutcomeStopsRun is DefectStopsRun for a plain run's Outcome: a run out of
 // budget, or a defect raised while the package initialized (initFault, from
 // before an obligation's body ran) stops the package's run. A defect in a
@@ -85,6 +93,100 @@ func OutcomeStopsRun(out Outcome, initFault bool) bool {
 // that lets the run go on, and that makes the run exit 2.
 func isBodyDefect(r LawVerdict) bool {
 	r.Status == StatusDefect && !DefectStopsRun(r)
+}
+
+// NonFuncCallDefectReason is the defect message for a call on a value that is
+// not a function, such as an operation of a provider bound via with context:
+// a limit of the evaluator, not a failure of the tested body.
+func NonFuncCallDefectReason() string {
+	"runtime error: attempt to call non-function value"
+}
+
+// NoNativeExternDefectPrefix begins the defect message for an extern the
+// evaluator has no native for: a limit of the evaluator, not a failure of the
+// tested body.
+func NoNativeExternDefectPrefix() string {
+	ownGapExternPrefix
+}
+
+// OwnGap reports whether r is a defect of the evaluator itself (a call on a
+// non-function context value, including the prefixed `with context` form, or
+// a call to an extern the evaluator has no native for) in a body that ran,
+// rather than a defect in the tested body.
+func OwnGap(r LawVerdict) bool {
+	let text = if r.Reason != "" { r.Reason } else { r.Message }
+	r.Status == StatusDefect && !DefectStopsRun(r) && (text == NonFuncCallDefectReason() || strings.HasPrefix(text, NoNativeExternDefectPrefix()) || strings.HasPrefix(text, ownGapContextPrefix))
+}
+
+// OwnGap holds exclusively for non-init body defects carrying one of the two
+// evaluator-gap reasons, never for user body defects, init faults, or
+// non-defect statuses.
+law OwnGapSeparatesEvaluatorLimitsFromBodyDefects(which uint8, initFault bool) {
+	let k = int(which % 10)
+	let mut status = StatusDefect
+	let mut reason = ""
+	let mut message = ""
+	let mut expect = false
+	if k == 0 {
+		reason = NonFuncCallDefectReason()
+		expect = true
+	} else if k == 1 {
+		message = NonFuncCallDefectReason()
+		expect = true
+	} else if k == 2 {
+		reason = NoNativeExternDefectPrefix() + "pkg.Fn"
+		expect = true
+	} else if k == 3 {
+		message = NoNativeExternDefectPrefix() + "pkg.Fn"
+		expect = true
+	} else if k == 4 {
+		reason = "runtime error: index out of range"
+	} else if k == 5 {
+		reason = "runtime error: integer divide by zero"
+	} else if k == 6 {
+		status = StatusPassed
+	} else if k == 7 {
+		status = StatusRefuted
+		reason = "assertion failed"
+	} else if k == 8 {
+		status = StatusIncomplete
+		reason = "run out of budget"
+	} else if k == 9 {
+		reason = ownGapContextPrefix + NonFuncCallDefectReason()
+		expect = true
+	}
+	let r = LawVerdict{
+		Name:            "law OwnGapCase",
+		Title:           "OwnGapCase",
+		Kind:            "law",
+		Status:          status,
+		Reason:          reason,
+		Message:         message,
+		Evidence:        "",
+		Form:            CaseFormSingle,
+		CaseIdx:         uint32(0),
+		TotalCases:      uint32(1),
+		CasesRun:        uint32(1),
+		CasesReached:    uint32(1),
+		Seed:            uint64(1),
+		Arguments:       []LawArg{},
+		Drawn:           []LawArg{},
+		HasDrawn:        false,
+		ShrunkTape:      []uint64{},
+		StoredCaseHit:   false,
+		StoredStale:     false,
+		ExtraStaleCases: uint32(0),
+		Site:            Site{File: "pkg/a.ergo", Line: uint32(1), Col: uint32(1)},
+		DeclSite:        Site{File: "pkg/a.ergo", Line: uint32(1), Col: uint32(1)},
+		Steps:           uint64(1),
+		VerdictLine:     "",
+		Escaped:         false,
+		BodyFalse:       false,
+		InitFault:       initFault,
+		Bound:           uint32(0),
+	}
+	assert OwnGap(r) == (!initFault && expect)
+	true
 }
 
 // SometimesState tracks per-statement hit counts for `sometimes` assertions in one law body.

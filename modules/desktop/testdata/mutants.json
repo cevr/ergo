@@ -1,0 +1,53 @@
+{
+  "about": "modules/desktop driver and memory mutants: an incremental kept layout that skips a dirty ancestor, a damage paint that reuses a moved node, and scripted Play that drops the typed text the TestHost agreement test compares.",
+  "mutants": [
+    {
+      "name": "desktop-keep-skips-dirty-ancestor",
+      "origin": "DESKTOP-DRIVER-PURE-ERGO-OVER-SCREEN",
+      "file": "modules/desktop/driver/keep.ergo",
+      "from": "\t\tst.touched[at] = true\n\t\tat = match st.nodes.Get(at) {\n\t\tcase option.Some[layoutNode] as h:\n\t\t\th.Value.parent\n\t\tcase option.None:\n\t\t\t-1\n\t\t}",
+      "to": "\t\tst.touched[at] = true\n\t\tat = -1",
+      "rule": "A change at a node marks its ancestors dirty too, so their children are restyled: the kept layout equals the fresh one (KeptLayoutEqualsFresh).",
+      "anchor": {
+        "tests": [
+          "modules/desktop/memory:law:driver.DesktopLayout.KeptLayoutEqualsFresh"
+        ]
+      },
+      "killers": [
+        "modules/desktop/memory:law:driver.DesktopLayout.KeptLayoutEqualsFresh"
+      ]
+    },
+    {
+      "name": "desktop-damage-reuses-moved-node",
+      "origin": "DESKTOP-DRIVER-PURE-ERGO-OVER-SCREEN",
+      "file": "modules/desktop/driver/paint.ergo",
+      "from": "\t\t\tif st.soiled.Get(id) == option.None && was.box == b && was.kind == n.kind && was.text == n.text && was.color == n.color && was.op1 <= st.prev.Len() {",
+      "to": "\t\t\tif st.soiled.Get(id) == option.None && was.kind == n.kind && was.text == n.text && was.color == n.color && was.op1 <= st.prev.Len() {",
+      "rule": "A node whose box moved is drawn again, not reused at its old position: the damaged scene painted over the last frame equals the whole scene painted fresh (LayoutDamageAfterMoveMatchesWholeScene).",
+      "anchor": {
+        "tests": [
+          "modules/desktop/memory:LayoutDamageAfterMoveMatchesWholeScene"
+        ]
+      },
+      "killers": [
+        "modules/desktop/memory:LayoutDamageAfterMoveMatchesWholeScene"
+      ]
+    },
+    {
+      "name": "desktop-play-drops-typed-text",
+      "origin": "DESKTOP-DRIVER-PURE-ERGO-OVER-SCREEN",
+      "file": "modules/desktop/driver/input.ergo",
+      "from": "\t\t\ttry scriptFeed(d, Key{Name: \"\", Text: x.Text, Mods: Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}})\n\t\tcase ui.KeyIn as x:",
+      "to": "\t\t\ttry scriptFeed(d, Key{Name: \"\", Text: \"\", Mods: Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}})\n\t\tcase ui.KeyIn as x:",
+      "rule": "Play's TypeInto feeds the typed text as a key input, so the driver's state, tree and focus agree with ui.TestHost after the same script.",
+      "anchor": {
+        "tests": [
+          "modules/desktop/memory:DriverAgreesWithTestHostOnMemoryScreen"
+        ]
+      },
+      "killers": [
+        "modules/desktop/memory:DriverAgreesWithTestHostOnMemoryScreen"
+      ]
+    }
+  ]
+}

@@ -7,6 +7,7 @@ import option
 import os/host
 import queue
 import slices
+import codec
 import strconv
 import strings
 import sync
@@ -105,7 +106,7 @@ func withCwd(service orchestrate.Service, toolsOf own func(s orchestrate.Service
 				match r.Value {
 				case json.Str as s:
 					option.Some[string]{s.Value}
-				case _:
+				case json.Null, json.Boolean, json.Num, json.Array, json.Object:
 					option.None
 				}
 			case option.None:
@@ -168,7 +169,7 @@ func withCwdProperty(schema json.Value) json.Value {
 				match m.Value {
 				case json.Object as p:
 					members = members.Append(json.Member{Key: "properties", Value: json.Object{Members: p.Members.Append(cwdProperty).Append(allProjectsProperty)}})
-				case _:
+				case json.Null, json.Boolean, json.Num, json.Str, json.Array:
 					members = members.Append(m)
 				}
 			} else {
@@ -179,7 +180,7 @@ func withCwdProperty(schema json.Value) json.Value {
 			members = members.Append(json.Member{Key: "properties", Value: json.Object{Members: []json.Member{cwdProperty, allProjectsProperty}}})
 		}
 		json.Object{Members: members}
-	case _:
+	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
 		schema
 	}
 }
@@ -191,19 +192,55 @@ func takeCwd(arguments json.Value) (option.Option[string], bool, json.Value) {
 		let mut all = false
 		let mut rest = []json.Member{}
 		for m in o.Members {
-			match (m.Key, m.Value) {
-			case ("cwd", json.Str as s):
-				cwd = option.Some[string]{s.Value}
-			case ("allProjects", json.Boolean as b):
-				all = b.Value
-			case _:
+			if m.Key == "cwd" {
+				match m.Value {
+				case json.Str as s:
+					cwd = option.Some[string]{s.Value}
+				case json.Null, json.Boolean, json.Num, json.Array, json.Object:
+					rest = rest.Append(m)
+				}
+			} else if m.Key == "allProjects" {
+				match m.Value {
+				case json.Boolean as b:
+					all = b.Value
+				case json.Null, json.Num, json.Str, json.Array, json.Object:
+					rest = rest.Append(m)
+				}
+			} else {
 				rest = rest.Append(m)
 			}
 		}
 		(cwd, all, json.Object{Members: rest})
-	case _:
+	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
 		(option.None, false, arguments)
 	}
+}
+
+// WithCwdPropertyAndTakeCwdStripControlFields: takeCwd takes cwd and allProjects out of an object's arguments and keeps every other member, and withCwdProperty adds both to a schema's properties.
+law WithCwdPropertyAndTakeCwdStripControlFields(dir string, all bool, keep string) {
+	let arguments = json.Object{Members: []json.Member{
+		json.Member{Key: "cwd", Value: json.Str{dir}},
+		json.Member{Key: "allProjects", Value: json.Boolean{all}},
+		json.Member{Key: "unit", Value: json.Str{keep}},
+	}}
+	let (cwd, gotAll, rest) = takeCwd(arguments)
+	let schema = withCwdProperty(json.Object{Members: []json.Member{
+		json.Member{Key: "type", Value: json.Str{"object"}},
+	}})
+	let props = match mcp.Field(schema, "properties") {
+	case option.Some[json.Value] as p:
+		p.Value
+	case option.None:
+		json.Null
+	}
+	assert cwd == option.Some[string]{dir}
+	assert gotAll == all
+	assert mcp.Field(rest, "cwd") == option.None
+	assert mcp.Field(rest, "allProjects") == option.None
+	assert mcp.Field(rest, "unit") == option.Some[json.Value]{json.Str{keep}}
+	assert mcp.Field(props, "cwd") == option.Some[json.Value]{cwdProperty.Value}
+	assert mcp.Field(props, "allProjects") == option.Some[json.Value]{allProjectsProperty.Value}
+	true
 }
 
 // WithProjectMeta is answer with the project the tool call it answers resolved as its result's _meta {"project": key}; an answer to no tool call, or to one whose project could not be told, is unchanged.
@@ -236,7 +273,7 @@ func withTableDDL(store orchestrate.Store, tools []mcp.Tool) []mcp.Tool {
 		match row[0] {
 		case orchestrate.CellText as t:
 			ddl = ddl + "\n" + t.Value + ";"
-		case _:
+		case orchestrate.CellNull, orchestrate.CellInt, orchestrate.CellReal, orchestrate.CellBlob:
 		}
 	}
 	let mut out = []mcp.Tool{}
@@ -328,14 +365,14 @@ func pushSSE(hub ControlHub, push StreamPush) {
 
 func encodeLedgerLogData(entry orchestrate.EventStreamEntry) json.Value {
 	json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, json.Encode(json.Codec[orchestrate.EventStreamEntry]{MaxBytes: 0, MaxDepth: 0}, entry)) catch {
-	case _:
+	case json.Malformed, codec.WireMissingField, codec.WireUnknownTag, codec.WireWrongKind:
 		json.Str{Value: entry.Summary}
 	}
 }
 
 func encodeReadinessEdgeData(edge orchestrate.ReadinessChanged) json.Value {
 	json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, json.Encode(json.Codec[orchestrate.ReadinessChanged]{MaxBytes: 0, MaxDepth: 0}, edge)) catch {
-	case _:
+	case json.Malformed, codec.WireMissingField, codec.WireUnknownTag, codec.WireWrongKind:
 		json.Str{Value: edge.Reason}
 	}
 }

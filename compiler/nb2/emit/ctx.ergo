@@ -27,7 +27,9 @@ type NotEmitted { Func string, Op string, Why string }
 // emitted: its index, its locals' homes, its frame and its labels.
 // GlobalSyms[i] is the .bss symbol of mir global slot i (Program.Globals,
 // filled by Program.Inits before the entry); it is empty when the slots
-// could not be placed, and an op on a global then refuses.
+// could not be placed, and an op on a global then refuses. arch is the
+// target: a helper emitted as an object function of its own takes the
+// assembler of arch.
 type Ctx {
 	P           mir.Program,
 	Obj         objfmt.Object,
@@ -49,6 +51,7 @@ type Ctx {
 	guard       bool,   // NB2-MAIN-STACK: routines compare their stack use against the runtime's limit
 	steps       bool,   // q12: back-edges and non-leaf prologues count reductions (the program spawns)
 	placed      []bool, // the function's labels placed so far: a jump to one is a back-edge
+	arch        objfmt.Arch,
 }
 
 func newCtx(p mir.Program) Ctx {
@@ -66,7 +69,7 @@ func newCtx(p mir.Program) Ctx {
 	case NotEmitted:
 		[]uint32{}
 	}
-	Ctx{P: p, Obj: obj, GlobalSyms: gs, fnSyms: []uint32{}, strSyms: strs, rtSyms: Map[string, uint32]{}, tdSyms: Map[string, int]{}, probing: false, rcMode: false, checkUnique: false, defectAt: uint32(0), fn: 0, homes: []Home{}, shape: objfmt.FrameShape{Bytes: uint32(0), Calls: true}, labels: []uint32{}, regs: regsOf(objfmt.NewAmd64Asm()), pinned: []int{}, guard: false, steps: false, placed: []bool{}}
+	Ctx{P: p, Obj: obj, GlobalSyms: gs, fnSyms: []uint32{}, strSyms: strs, rtSyms: Map[string, uint32]{}, tdSyms: Map[string, int]{}, probing: false, rcMode: false, checkUnique: false, defectAt: uint32(0), fn: 0, homes: []Home{}, shape: objfmt.FrameShape{Bytes: uint32(0), Calls: true}, labels: []uint32{}, regs: archRegs(objfmt.ArchX86_64), pinned: []int{}, guard: false, steps: false, placed: []bool{}, arch: objfmt.ArchX86_64}
 }
 
 func tdLookup(c Ctx, name string) int {
@@ -101,7 +104,24 @@ test GlobalSlotsHaveBssSymbols {
 // Emitter's ABI operations: the frame register, the shift count register,
 // the argument, result and scratch registers, and the registers a local
 // may live in (homes, see homeRegs).
-type Regs { frame uint8, shift uint8, args []uint8, rets []uint8, tmps []uint8, homes []uint8 }
+type Regs { frame uint8, shift uint8, args []uint8, rets []uint8, tmps []uint8, homes HomeRegs }
+
+// HomeRegs is the registers a local may live in: inBlock between two
+// calls, and saved, the emitter's callee-saved registers, across calls.
+type HomeRegs { inBlock []uint8, saved []uint8 }
+
+// archRegs is the Regs of arch's assembler.
+func archRegs(arch objfmt.Arch) Regs {
+	match arch {
+	case objfmt.ArchX86_64:
+		regsOf(objfmt.NewAmd64Asm())
+	case objfmt.ArchARM64:
+		regsOf(objfmt.NewArm64Asm())
+	}
+}
+
+// archOf is the architecture e encodes for: Ctx's arch while e emits.
+func archOf[E objfmt.Emitter](e E) objfmt.Arch { e.TargetArch() }
 
 func regsOf[E objfmt.Emitter](e E) Regs {
 	let mut args = []uint8{}
@@ -115,13 +135,21 @@ func regsOf[E objfmt.Emitter](e E) Regs {
 	Regs{frame: e.FrameReg(), shift: e.ShiftCountReg(), args: args, rets: []uint8{e.RetReg(0), e.RetReg(1)}, tmps: tmps, homes: homeRegs(e)}
 }
 
-// homeRegs is the table of registers a local may live in: the fifth and
-// sixth argument registers (r8 and r9 on amd64). They are caller-saved,
+// homeRegs is the table of registers a local may live in: across calls
+// the emitter's callee-saved registers (SavedReg), in its order; between
+// two calls the fifth and sixth argument registers (r8 and r9 on amd64).
+// Those are caller-saved,
 // and the emitter writes them only to pass a call's fifth and sixth words
 // or on a path that never returns (a fault's report), so between two
 // calls the code of the ops regHomes admits leaves them be. The scratch,
 // result, shift and first four argument registers are the emitter's own.
-func homeRegs[E objfmt.Emitter](e E) []uint8 { []uint8{e.ArgReg(4), e.ArgReg(5)} }
+func homeRegs[E objfmt.Emitter](e E) HomeRegs {
+	let mut saved = []uint8{}
+	for i in 0..e.SavedCount() {
+		saved = saved.Append(e.SavedReg(i))
+	}
+	HomeRegs{inBlock: []uint8{e.ArgReg(4), e.ArgReg(5)}, saved: saved}
+}
 
 // HomeOf is local v's home in the function being emitted.
 func HomeOf(c Ctx, v int) Home { c.homes[v] }

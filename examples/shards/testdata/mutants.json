@@ -1,0 +1,17 @@
+{
+  "about": "shards' runner mutants; each is killed by shards' package laws (examples/shards/shards).",
+  "mutants": [
+    {
+      "name": "shards-runner-somelost-drops-later-taken-refs",
+      "origin": "wf10 EXAMPLES-SHARDS-RUNNER-EXHAUSTIVE-DECISION-AND-REFS-LAW",
+      "file": "examples/shards/shards/runner.ergo",
+      "decl": "OutcomeOf",
+      "from": "\tfor i in 0..answers.Len() {\n\t\tfor a in answers {",
+      "to": "\tfor i in 0..answers.Len() {\n\t\tif why != \"\" {\n\t\t\tbreak\n\t\t}\n\t\tfor a in answers {",
+      "rule": "When some share is lost, OutcomeOf still returns every taken share's ref in ascending share order so rollback erases all of them (PartialLossKeepsEveryTakenRefInShareOrder).",
+      "killers": [
+        "examples/shards/shards:law:PartialLossKeepsEveryTakenRefInShareOrder"
+      ]
+    }
+  ]
+}

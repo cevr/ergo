@@ -449,7 +449,15 @@ func packRow(pb mut Pb, fb mut Fb, t dense.ID[store.TKey], inst []dense.ID[store
 			xs = xs.Append(l.Value)
 			ts = ts.Append(ct)
 		case option.None:
-			return refuse("capability: \(c.key) is not in scope")
+			// The checker's row solution does not require c from the caller:
+			// fromcheck's inferred block row can name a capability only a
+			// nested literal needs, which that literal's callee supplies
+			// beside its own row variable. Keep the instance's bundle slot
+			// with a zero capability value; the block never reads it.
+			let z = newLocal(fb, ct)
+			emit(fb, ins(mir.OZero, z, -1, -1, -1))
+			xs = xs.Append(z)
+			ts = ts.Append(ct)
 		}
 	}
 	let d = newLocal(fb, rowArg(pb, ts))
@@ -1074,6 +1082,9 @@ func provide(pb mut Pb, fb mut Fb, c capRef, prov int) int fails Refused {
 	if pb.tab.Types[pt].Kind == mir.KCap {
 		return try narrowIface(pb, fb, prov, c)
 	}
+	if pb.tab.Types[pt].Kind == mir.KHandle {
+		return try capHandleSlotProvide(pb, fb, c, prov, ct)
+	}
 	let ops = try capOps(pb, c)
 	let pkgs = try providerPkgs(pb, fb, c, pt)
 	let mut fs = []int{}
@@ -1087,6 +1098,176 @@ func provide(pb mut Pb, fb mut Fb, c capRef, prov int) int fails Refused {
 	let d = newLocal(fb, ct)
 	emit(fb, mir.Ins{..ins(mir.OIfaceMake, d, prov, -1, -1), Xs: fs})
 	d
+}
+
+// capHandleSlotProvide is provide for a provider of a mir handle type: a
+// handle has no functions of its own named after the capability's
+// operations (fs.HostRoot's ReadFile is its row's rootReadFile, a c row's
+// is a runtime symbol), so each operation is the handle row's function or a
+// wrapper over its runtime symbol.
+func capHandleSlotProvide(pb mut Pb, fb mut Fb, c capRef, prov int, ct int) int fails Refused {
+	let pt = fb.locals[prov]
+	let ops = try capOps(pb, c)
+	let mut fs = []int{}
+	for k, op in ops {
+		let r = try capHandleSlotOp(pb, fb, pt, c, op, ct, k)
+		let f = newLocal(fb, pb.tab.Types[ct].Fields[k].T)
+		emit(fb, ins(mir.OFuncRef, f, r, -1, -1))
+		fs = fs.Append(f)
+	}
+	let d = newLocal(fb, ct)
+	emit(fb, mir.Ins{..ins(mir.OIfaceMake, d, prov, -1, -1), Xs: fs})
+	d
+}
+
+// capHandleSlotOp is the function value for operation op of capability c
+// on the handle type pt: its Ergo row's function (boxGet of fs.s rootReadFile),
+// or the wrapper over its runtime symbol.
+func capHandleSlotOp(pb mut Pb, fb mut Fb, pt int, c capRef, op capOp, ct int, k int) int fails Refused {
+	let (hd, row) = try handleRow(pb, pt, op.Name)
+	let ft = pb.tab.Types[ct].Fields[k].T
+	if row.Package != "" {
+		let (at, fname) = try rowOf(pb, row)
+		let fi = try fnNamed(pb, at, fname)
+		let targs = try capHandleSlotTypeArgs(pb, pt, at, fi)
+		let (ps, result, _) = try signatureOf(pb, at, fi, targs)
+		let fty = pb.tab.Types[ft]
+		if ps.Len() != 1+fty.Params.Len() || !sameLayout(pb, ps[0], pt) {
+			return refuse("capability: handle operation \(op.Name) of \(pb.tab.Types[pt].Name) does not match \(pb.paths[at]).\(fname)")
+		}
+		for i in 0..fty.Params.Len() {
+			if !sameLayout(pb, ps[i+1], fty.Params[i]) {
+				return refuse("capability: handle operation \(op.Name) of \(pb.tab.Types[pt].Name) argument \(i) does not match \(pb.paths[at]).\(fname)")
+			}
+		}
+		if !sameLayout(pb, result, fty.Elem) {
+			return refuse("capability: handle operation \(op.Name) of \(pb.tab.Types[pt].Name) result does not match \(pb.paths[at]).\(fname)")
+		}
+		if targs.Len() > 0 {
+			return try funcRef(pb, at, fi, targs)
+		}
+		return try slotRef(pb, "cap:"+c.key+"\t"+op.Name, at, fi)
+	}
+	try capHandleSlotNative(pb, fb, hd, pt, row, ft)
+}
+
+// capHandleSlotTypeArgs is the type arguments a handle type pt passes to an
+// Ergo row function with type parameters: the handle's element, or its two
+// elements.
+func capHandleSlotTypeArgs(pb mut Pb, pt int, at int, fi int) []int fails Refused {
+	let d = try typedAt(pb, at)
+	let n = typeParamCount(d, d.K.Fns[fi])
+	if n == 0 {
+		return []int{}
+	}
+	let ht = pb.tab.Types[pt]
+	if n == 1 {
+		return []int{ht.Elem}
+	}
+	if n == 2 && ht.Value >= 0 {
+		return []int{ht.Elem, ht.Value}
+	}
+	refuse("capability: handle \(ht.Name) provides a \(n) parameter function")
+}
+
+// capHandleSlotNative is a function of the handle type pt's c row (its
+// runtime symbol) for the capability operation of type ft: it takes the
+// handle and the operation's arguments, calls the symbol as the row names
+// its parameters and results, and converts its status into the
+// operation's result and failures.
+func capHandleSlotNative(pb mut Pb, fb mut Fb, hd handleDecl, pt int, row nativert.Row, ft int) int fails Refused {
+	let key = "nb2.caphandle." + row.Extern.Symbol + "[" + pb.tab.Types[pt].Key + "|" + pb.tab.Types[ft].Key + "]"
+	match pb.byKey.Get(key) {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	let e = pb.tab.Types[pt].Elem
+	let f = pb.tab.Types[pt].Value
+	let fty = pb.tab.Types[ft]
+	let np = 1 + fty.Params.Len()
+	let pos = fb.pos
+	let mut af = try newFb(pb, hd.at, 0, []int{}, np)
+	af.pos = pos
+	af.result = fty.Elem
+	af.failset = fty.Variants
+	let h = newLocal(&af, pt)
+	let mut args = []int{}
+	for p in fty.Params {
+		args = args.Append(newLocal(&af, p))
+	}
+	let mut xs = []int{}
+	let mut next = 0
+	for p in row.Extern.Params {
+		if p == "h" {
+			xs = xs.Append(h)
+		} else if p == "desc" {
+			let dl = newLocal(&af, mir.TInt)
+			emit(&af, mir.Ins{..ins(mir.OTypeDesc, dl, -1, -1, -1), K: e})
+			xs = xs.Append(dl)
+		} else {
+			if next >= args.Len() {
+				return refuse("capability: handle \(pb.tab.Types[pt].Name).\(row.Extern.Name) names more arguments than the capability operation takes")
+			}
+			let st = try spelled(pb, p, e, f)
+			if !sameLayout(pb, st, fty.Params[next]) {
+				return refuse("capability: handle \(pb.tab.Types[pt].Name).\(row.Extern.Name) argument \(next) does not match the capability operation")
+			}
+			xs = xs.Append(args[next])
+			next = next + 1
+		}
+	}
+	if next != args.Len() {
+		return refuse("capability: handle \(pb.tab.Types[pt].Name).\(row.Extern.Name) takes \(next) arguments, the capability operation \(args.Len())")
+	}
+	let rs = row.Extern.Results
+	if rs.Len() == 0 {
+		if fty.Elem != mir.TUnit {
+			return refuse("capability: handle \(pb.tab.Types[pt].Name).\(row.Extern.Name) returns nothing, the capability operation returns \(pb.tab.Types[fty.Elem].Name)")
+		}
+		emit(&af, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: xs, S: row.Extern.Symbol})
+		emit(&af, ins(mir.ORet, -1, -1, -1, -1))
+	} else if strings.HasPrefix(rs[0], "status:") {
+		let (rres, _) = try rowResult(pb, hd, row, e, f)
+		if !sameLayout(pb, rres, fty.Elem) {
+			return refuse("capability: handle \(pb.tab.Types[pt].Name).\(row.Extern.Name) result does not match the capability operation")
+		}
+		let st = newLocal(&af, mir.TInt)
+		let mut v = -1
+		if rs.Len() == 2 {
+			let r = newLocal(&af, mir.TupleOf(&pb.tab, []int{mir.TInt, e}))
+			emit(&af, mir.Ins{..ins(mir.OExt, r, -1, -1, -1), Xs: xs, S: row.Extern.Symbol})
+			emit(&af, ins(mir.OField, st, r, 0, -1))
+			v = newLocal(&af, e)
+			emit(&af, ins(mir.OField, v, r, 1, -1))
+		} else {
+			emit(&af, mir.Ins{..ins(mir.OExt, st, -1, -1, -1), Xs: xs, S: row.Extern.Symbol})
+		}
+		try statusBranches(pb, &af, row, st, v, fty.Elem, fty.Variants)
+	} else {
+		if rs.Len() == 1 && rs[0] == "h" {
+			if pb.tab.Types[fty.Elem].Kind != mir.KHandle {
+				return refuse("capability: handle \(pb.tab.Types[pt].Name).\(row.Extern.Name) returns a handle, the capability operation \(pb.tab.Types[fty.Elem].Name)")
+			}
+		} else {
+			let (rres, rfails) = try rowResult(pb, hd, row, e, f)
+			if rfails.Len() != 0 || !sameLayout(pb, rres, fty.Elem) {
+				return refuse("capability: handle \(pb.tab.Types[pt].Name).\(row.Extern.Name) result does not match the capability operation")
+			}
+		}
+		let d = newLocal(&af, fty.Elem)
+		emit(&af, mir.Ins{..ins(mir.OExt, d, -1, -1, -1), Xs: xs, S: row.Extern.Symbol})
+		emit(&af, ins(mir.ORet, -1, d, -1, -1))
+	}
+	let mut muts = []bool{}
+	for _ in 0..np {
+		muts = muts.Append(false)
+	}
+	let fi = pb.funcs.Len()
+	pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, np, af.locals, fty.Elem, fty.Variants, af.code, af.labels), MutArgs: muts, Pos: pos})
+	pb.keys = pb.keys.Append(key)
+	pb.byKey = pb.byKey.Put(key, fi)
+	fi
 }
 
 // providerPkgs is where a provider's functions may be: the package
@@ -1704,10 +1885,11 @@ func mixedRowRun(src string, k int, prefix string) (string, string) {
 // and no failure (scriptOperations). Any other (a Script) is refused.
 
 // derivedPlan is a derived provider's plan: the package of its field
-// type F, F's name and record fields, the type of no arguments N, and the
+// type F, F's name and record fields, the type of no arguments N, the
 // indices in fpkg of NewF, Wrap and Draw (a wrapping one; callFn -1), or
-// of NewF and Call (a function cell one; wrapFn and drawFn -1).
-type derivedPlan { fpkg int, field string, fields []expr.Field, none int, newFn int, wrapFn int, drawFn int, callFn int }
+// of NewF and Call (a function cell one; wrapFn and drawFn -1), and
+// scriptOp when F is a scriptop handle (testing.Op[A, F], newOp).
+type derivedPlan { fpkg int, field string, fields []expr.Field, none int, newFn int, wrapFn int, drawFn int, callFn int, scriptOp bool }
 
 // derivedProviderType is the mir type of the instance key of the derived
 // provider name of package dep at the arguments args (typeIn's).
@@ -1734,13 +1916,27 @@ func derivedProviderFields(pb mut Pb, dep int, name string, args []int) []mir.Fi
 		return refuse("derived provider: \(name) of no capability")
 	}
 	let plan = try derivedPlanOf(pb, dep, name)
-	let mut fs = if plan.callFn >= 0 { []mir.Field{} } else { []mir.Field{mir.Field{Name: "inner", T: args[0], Off: 0}} }
+	let mut fs = if plan.callFn >= 0 || plan.scriptOp { []mir.Field{} } else { []mir.Field{mir.Field{Name: "inner", T: args[0], Off: 0}} }
 	for f in pb.tab.Types[args[0]].Fields {
 		let (a, g) = derivedArgs(pb, plan, f.T)
-		let fkey = pb.paths[plan.fpkg] + "." + plan.field + argKey(pb, []int{a, g})
-		fs = fs.Append(mir.Field{Name: f.Name, T: try recordOf(pb, plan.fpkg, fkey, plan.field, plan.fields, []int{a, g}), Off: 0})
+		fs = fs.Append(mir.Field{Name: f.Name, T: try derivedFieldType(pb, plan, a, g), Off: 0})
 	}
 	fs
+}
+
+// derivedFieldType is the mir type of the field F[a, g] of plan: a
+// scriptop handle when plan.scriptOp, else the record F[a, g].
+func derivedFieldType(pb mut Pb, plan derivedPlan, a int, g int) int fails Refused {
+	if plan.scriptOp {
+		return match try handleTypeOf(pb, plan.fpkg, plan.field, []int{a, g}) {
+		case option.Some as h:
+			h.Value
+		case option.None:
+			return refuse("derived provider: \(plan.field) is no scriptop handle of two type arguments")
+		}
+	}
+	let fkey = pb.paths[plan.fpkg] + "." + plan.field + argKey(pb, []int{a, g})
+	try recordOf(pb, plan.fpkg, fkey, plan.field, plan.fields, []int{a, g})
 }
 
 // derivedArgs is F's arguments for an operation of function type ft: A,
@@ -1820,6 +2016,19 @@ func derivedPlanAt(pb mut Pb, dep int, name string, field string, none string) d
 			noneT = try recordOf(pb, dep, pb.paths[dep]+"."+none+argKey(pb, []int{}), none, r.Fields, []int{})
 		}
 	}
+	let (rkind, _) = try typeRowKind(pb, dep, field)
+	if rkind == "scriptop" {
+		if noneT < 0 {
+			return refuse("derived provider: the type of no arguments \(none) of \(name) is no record of no fields of \(pb.paths[dep])")
+		}
+		let nf0 = derivedFnIndex(d, "new"+field)
+		let nf1 = derivedFnIndex(d, "New"+field)
+		let nf = if nf0 >= 0 { nf0 } else { nf1 }
+		if nf < 0 || derivedArity(d, nf) != 2 {
+			return refuse("derived provider: \(name) declares no new\(field) or New\(field) of two parameters")
+		}
+		return derivedPlan{fpkg: dep, field: field, fields: []expr.Field{}, none: noneT, newFn: nf, wrapFn: -1, drawFn: -1, callFn: -1, scriptOp: true}
+	}
 	let fs = match fields {
 	case option.Some as x:
 		x.Value
@@ -1832,14 +2041,14 @@ func derivedPlanAt(pb mut Pb, dep int, name string, field string, none string) d
 	let nf = derivedFnIndex(d, "New"+field)
 	let cf = derivedFnIndex(d, "Call")
 	if nf >= 0 && cf >= 0 && derivedArity(d, nf) == 0 && derivedArity(d, cf) == 2 {
-		return derivedPlan{fpkg: dep, field: field, fields: fs, none: noneT, newFn: nf, wrapFn: -1, drawFn: -1, callFn: cf}
+		return derivedPlan{fpkg: dep, field: field, fields: fs, none: noneT, newFn: nf, wrapFn: -1, drawFn: -1, callFn: cf, scriptOp: false}
 	}
 	let wf = derivedFnIndex(d, "Wrap")
 	let df = derivedFnIndex(d, "Draw")
 	if nf < 0 || wf < 0 || df < 0 {
 		return refuse("derived provider: \(name) is no wrapping provider (\(pb.paths[dep]) declares no New\(field), Wrap and Draw): a Script is not lowered")
 	}
-	derivedPlan{fpkg: dep, field: field, fields: fs, none: noneT, newFn: nf, wrapFn: wf, drawFn: df, callFn: -1}
+	derivedPlan{fpkg: dep, field: field, fields: fs, none: noneT, newFn: nf, wrapFn: wf, drawFn: df, callFn: -1, scriptOp: false}
 }
 
 // derivedArity is the number of parameters of the function fi of d.
@@ -1937,11 +2146,12 @@ func derivedWritten(pb mut Pb, st int, k int) []int fails Refused {
 func derivedProvide(pb mut Pb, fb mut Fb, c capRef, prov int) int fails Refused {
 	let pt = fb.locals[prov]
 	let plan = try derivedPlanFor(pb, pt)
-	if plan.callFn < 0 && pb.tab.Types[pt].Fields.Len() == 0 {
+	let cellBased = plan.callFn >= 0 || plan.scriptOp
+	if !cellBased && pb.tab.Types[pt].Fields.Len() == 0 {
 		return refuse("derived provider: \(pb.tab.Types[pt].Name) has no fields")
 	}
-	let st = if plan.callFn >= 0 { try capType(pb, c) } else { pb.tab.Types[pt].Fields[0].T }
-	if pb.tab.Types[st].Key != "cap:"+c.key || plan.callFn >= 0 && !(try derivedCellsOf(pb, plan, pt, st)) {
+	let st = if cellBased { try capType(pb, c) } else { pb.tab.Types[pt].Fields[0].T }
+	if pb.tab.Types[st].Key != "cap:"+c.key || cellBased && !(try derivedCellsOf(pb, plan, pt, st)) {
 		return refuse("derived provider: a \(pb.tab.Types[pt].Name) of \(pb.tab.Types[st].Name) provides no \(c.key)")
 	}
 	let mut fs = []int{}
@@ -1979,19 +2189,25 @@ func derivedCellsOf(pb mut Pb, plan derivedPlan, pt int, st int) bool fails Refu
 	}
 	for k, f in ops {
 		let (a, g) = derivedArgs(pb, plan, f.T)
-		let fkey = pb.paths[plan.fpkg] + "." + plan.field + argKey(pb, []int{a, g})
-		if fs[k].Name != f.Name || fs[k].T != (try recordOf(pb, plan.fpkg, fkey, plan.field, plan.fields, []int{a, g})) {
+		if fs[k].Name != f.Name || fs[k].T != (try derivedFieldType(pb, plan, a, g)) {
 			return false
 		}
 	}
 	true
 }
 
+// derivedScriptName is the Script's type text for defects and Unanswered
+// reports (Go's n.String(), e.g. testing.Script[m.probe]).
+func derivedScriptName(pb Pb, t int) string {
+	strings.ReplaceAll(pb.tab.Types[t].Key, "[cap:", "[")
+}
+
 // derivedFuncLit is the literal cl (node n) of the type t when t is a
-// function cell provider's instance (testing.FuncProvider[S]{}): each
-// operation's field made by NewF[A, G](), as Go's scriptLit makes it;
-// none for any other t. A literal that sets a field is refused (the
-// checker refuses it: script.go, scriptLit).
+// function cell or scriptop provider's instance (FuncProvider[S]{} or
+// Script[S]{}): each operation's field made by NewF[A, G]() or
+// newOp[A, G](script, op), as Go's scriptLit makes it; none for any
+// other t. A literal that sets a field is refused (the checker refuses
+// it: script.go, scriptLit).
 func derivedFuncLit(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], t int, cl syntax.CompositeLit) option.Option[int] fails Refused {
 	let (dep, name) = match try derivedProviderRec(pb, t) {
 	case option.Some as dp:
@@ -2000,7 +2216,7 @@ func derivedFuncLit(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], t int, cl syn
 		return option.None
 	}
 	let plan = try derivedPlanOf(pb, dep, name)
-	if plan.callFn < 0 {
+	if plan.callFn < 0 && !plan.scriptOp {
 		return option.None
 	}
 	match dense.Unpack(cl.Base) {
@@ -2030,7 +2246,13 @@ func derivedFuncLit(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], t int, cl syn
 		let (a, g) = derivedArgs(pb, plan, f.T)
 		let r = try funcRef(pb, plan.fpkg, plan.newFn, []int{a, g})
 		let v = newLocal(fb, pb.tab.Types[t].Fields[k].T)
-		emit(fb, mir.Ins{..ins(mir.OCall, v, r, -1, -1), Xs: try derivedCaps(pb, fb, plan.fpkg, plan.newFn)})
+		let mut callArgs = if plan.scriptOp {
+			[]int{constStr(pb, fb, derivedScriptName(*pb, t)), constStr(pb, fb, f.Name)}
+		} else {
+			[]int{}
+		}
+		callArgs = callArgs.Concat(try derivedCaps(pb, fb, plan.fpkg, plan.newFn))
+		emit(fb, mir.Ins{..ins(mir.OCall, v, r, -1, -1), Xs: callArgs})
 		xs = xs.Append(v)
 	}
 	let out = newLocal(fb, t)
@@ -2077,7 +2299,7 @@ func derivedAdapter(pb mut Pb, fb mut Fb, plan derivedPlan, pt int, st int, k in
 	}
 	af.result = fty.Elem
 	af.failset = fty.Variants
-	if plan.callFn >= 0 {
+	if plan.callFn >= 0 || plan.scriptOp {
 		try derivedCall(pb, &af, plan, pt, k, ft, self, xs)
 		return derivedFunc(pb, af, key, np, fty.Elem, fty.Variants)
 	}
@@ -2123,6 +2345,47 @@ func derivedCall(pb mut Pb, af mut Fb, plan derivedPlan, pt int, k int, ft int, 
 	let arg = if xs.Len() == 1 { xs[0] } else { newLocal(af, a) }
 	if xs.Len() != 1 {
 		emit(af, mir.Ins{..ins(mir.ORec, arg, -1, -1, -1), Xs: xs})
+	}
+	if plan.scriptOp {
+		let c = newLocal(af, mir.TBool)
+		let f = newLocal(af, g)
+		let ft2 = pb.tab.Types[pt].Fields[k].T
+		let sym = match pb.handles.Get(pb.tab.Types[ft2].Name) {
+		case option.Some as hd:
+			match pb.rows.Get(hd.Value.target + ".Call") {
+			case option.Some as r:
+				if r.Value.Extern.Symbol != "" { r.Value.Extern.Symbol } else { "ergo_script_call" }
+			case option.None:
+				"ergo_script_call"
+			}
+		case option.None:
+			"ergo_script_call"
+		}
+		let pairT = mir.TupleOf(&pb.tab, []int{mir.TBool, g})
+		let res = newLocal(af, pairT)
+		emit(af, mir.Ins{..ins(mir.OExt, res, -1, -1, -1), Xs: []int{field, arg}, S: sym})
+		emit(af, ins(mir.OField, c, res, 0, -1))
+		let has = newLabel(af)
+		let noneL = newLabel(af)
+		emit(af, ins(mir.OBranch, -1, c, has, noneL))
+		label(af, noneL)
+		if fty.Elem == mir.TUnit && fty.Variants.Len() == 0 {
+			emit(af, ins(mir.ORet, -1, -1, -1, -1))
+		} else {
+			emit(af, ins(mir.ODefect, -1, strIndex(pb, derivedScriptName(*pb, pt)+": "+pb.tab.Types[pt].Fields[k].Name+" has no answer"), -1, -1))
+		}
+		label(af, has)
+		emit(af, ins(mir.OField, f, res, 1, -1))
+		let v = newLocal(af, fty.Elem)
+		if fty.Variants.Len() == 0 {
+			emit(af, mir.Ins{..ins(mir.OCallClo, v, f, -1, -1), Xs: xs})
+		} else {
+			let h = handler{node: -1, label: newLabel(af), local: newLocal(af, failUnion(pb, fty.Variants)), failset: fty.Variants, viaWith: false}
+			emit(af, mir.Ins{..ins(mir.OCallClo, v, f, -1, -1), Xs: xs, B: h.label, C: h.local})
+			try passOn(pb, af, h, option.None)
+		}
+		emit(af, ins(mir.ORet, -1, if fty.Elem == mir.TUnit { -1 } else { v }, -1, -1))
+		return
 	}
 	let cd = try typedAt(pb, plan.fpkg)
 	let cops = store.OperandsOf(cd.S, cd.K.Fns[plan.callFn].Sig)
@@ -2261,6 +2524,93 @@ law DerivedFuncProviderRunsOperations(neg bool) {
 func derivedProviderRun3(prog mir.Program, k int, x int, y int) interp.Result {
 	let mut m = interp.New(prog, 1000000)
 	interp.Call(&m, prog.Entry, []interp.V{interp.IntV(k), interp.IntV(x), interp.IntV(y)})
+}
+
+// derivedScriptStd is std testing's Script and Op cut to their shape
+// (std/testing/script.ergo: Op, newOp, Unanswered, NoArgs, Script).
+let derivedScriptStd = "extern go github.com/cevr/ergo/runtime/v1.Op type Op[A, F] {\n\truntimeOnly(),\n\tAnswer(f F),\n\tCalls() []A,\n\tHold(),\n\tRelease(f F),\n\tHeld() []A,\n\tUnread() []A,\n\tWaitCall(),\n}\n\nextern go github.com/cevr/ergo/runtime/v1.ScriptUnanswered func Unanswered() string\n\ntype Of[T] {}\n\ntype NoArgs {}\n\ntype Script[S] derive Provider(Of[S](), Of[Op](), Of[NoArgs]())\n\nextern go github.com/cevr/ergo/runtime/v1.NewOp func newOp[A, F](script string, op string) Op[A, F]\n"
+
+// derivedScriptRows are the scriptop t row and c rows for Op, newOp,
+// and Unanswered.
+let derivedScriptRows = "github.com/cevr/ergo/runtime/v1.Op\tt\tscriptop\ngithub.com/cevr/ergo/runtime/v1.NewOp\tc\tergo_script_new_op\tdesc,string,string\th\ngithub.com/cevr/ergo/runtime/v1.Op.Answer\tc\tergo_script_answer\th,F\t\ngithub.com/cevr/ergo/runtime/v1.Op.Calls\tc\tergo_script_calls\th\t[]A\ngithub.com/cevr/ergo/runtime/v1.Op.Hold\tc\tergo_script_hold\th\t\ngithub.com/cevr/ergo/runtime/v1.Op.Release\tc\tergo_script_release\th,F\t\ngithub.com/cevr/ergo/runtime/v1.Op.Held\tc\tergo_script_held\th\t[]A\ngithub.com/cevr/ergo/runtime/v1.Op.Unread\tc\tergo_script_unread\th\t[]A\ngithub.com/cevr/ergo/runtime/v1.Op.WaitCall\tc\tergo_script_wait_call\th\t\ngithub.com/cevr/ergo/runtime/v1.ScriptUnanswered\tc\tergo_script_unanswered\t\tstring\n"
+
+// derivedScriptSrc tests testing.Script[S]{} lowering: Answer, Calls,
+// Unread, Hold, Release (oldest-first order), Held, Unanswered, and
+// NoAnswer defect.
+let derivedScriptSrc = "import strings\nimport task\nimport testing\n\ntype Absent { Key string }\n\ntype store {\n\tSize() int,\n\tPut(k string, v int),\n\tGet(k string) int fails Absent,\n}\n\nfunc Main(k int, a int, b int) int {\n\tlet s = testing.Script[store]{}\n\tif k == 2 {\n\t\treturn with context { store: s } {\n\t\t\tstore.Get(\"unset\") catch { case Absent: -1 }\n\t\t}\n\t}\n\tif k == 3 {\n\t\ts.Get.Hold()\n\t\twith context { store: s } {\n\t\t\tlet t1 = task.Go() { store.Get(\"first\") }\n\t\t\tlet t2 = task.Go() { store.Get(\"second\") }\n\t\t\ts.Get.WaitCall()\n\t\t\tlet hs = s.Get.Held()\n\t\t\tlet heldRep = testing.Unanswered()\n\t\t\ts.Get.Release(func(key string) int fails Absent { a + 10 })\n\t\t\ts.Get.Release(func(key string) int fails Absent { a + 20 })\n\t\t\tlet r1 = t1.Wait() catch { case Absent: -1 }\n\t\t\tlet r2 = t2.Wait() catch { case Absent: -2 }\n\t\t\tif len(hs) != 2 || hs[0] != \"first\" || hs[1] != \"second\" || !strings.Contains(heldRep, \"has 2 held calls that no Release answered\") {\n\t\t\t\treturn -50\n\t\t\t}\n\t\t\tif len(s.Get.Held()) != 0 || testing.Unanswered() != \"\" {\n\t\t\t\treturn -60\n\t\t\t}\n\t\t\treturn r1*1000 + r2\n\t\t}\n\t}\n\tif k == 1 {\n\t\ts.Get.Hold()\n\t\ts.Get.Release(func(key string) int fails Absent { a + 1 })\n\t\ts.Get.Release(func(key string) int fails Absent { a + 2 })\n\t\tlet earlyReport = testing.Unanswered()\n\t\tif !strings.Contains(earlyReport, \"Script[\") || !strings.Contains(earlyReport, \"was released 2 times with no held call\") {\n\t\t\treturn -10\n\t\t}\n\t\twith context { store: s } {\n\t\t\tlet r1 = store.Get(\"first\") catch { case Absent: -1 }\n\t\t\tlet r2 = store.Get(\"second\") catch { case Absent: -2 }\n\t\t\tif len(s.Get.Held()) != 0 || testing.Unanswered() != \"\" {\n\t\t\t\treturn -20\n\t\t\t}\n\t\t\treturn r1*1000 + r2\n\t\t}\n\t}\n\ts.Size.Answer(func() int { a })\n\ts.Get.Answer(func(key string) int fails Absent {\n\t\tif key == \"\" { fail Absent{Key: key} }\n\t\ta + b\n\t})\n\twith context { store: s } {\n\t\tstore.Put(\"x\", a)\n\t\tlet sz = store.Size()\n\t\tlet got = store.Get(\"ok\") catch { case Absent: -1 }\n\t\tif len(s.Get.Unread()) != 1 || len(s.Get.Calls()) != 1 || len(s.Get.Unread()) != 0 {\n\t\t\treturn -30\n\t\t}\n\t\tif len(s.Put.Calls()) != 1 || len(s.Size.Calls()) != 1 {\n\t\t\treturn -40\n\t\t}\n\t\tsz*1000 + got\n\t}\n}\n"
+
+// derivedScriptProg is derivedScriptSrc lowered from Main with
+// scriptop rows, verified; or why not.
+func derivedScriptProg() (option.Option[mir.Program], string) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir") }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "mod") }
+	mem.WriteFile("/m/p.ergo", derivedScriptSrc) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "src") }
+	for d in []string{"/std/strings", "/std/task", "/std/testing"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return (option.None, "mkdir " + d) }
+	}
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write builtin") }
+	mem.WriteFile("/std/prelude.ergo", wideLawPrelude) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write prelude") }
+	mem.WriteFile("/std/strings/strings.ergo", "extern go strings.Index func Index(s string, sub string) int\nfunc Contains(s string, sub string) bool { Index(s, sub) >= 0 }\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write strings") }
+	mem.WriteFile("/std/task/task.ergo", "extern go github.com/cevr/ergo/runtime/v1.Go func Go[T own, E, R](body own func() T fails E needs R defects) Task[T, E] needs R\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write task") }
+	mem.WriteFile("/std/testing/testing.ergo", derivedScriptStd) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write testing") }
+	let rows = Rows(derivedScriptRows + "strings.Index\tc\tergo_std_find_substring\tstring,string\tint\n") catch {
+	case Refused as rf:
+		return (option.None, "rows: " + rf.Why)
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "check") }
+		if !r.Checked {
+			return (option.None, "diag: " + r.Diagnostics[0].Message)
+		}
+		let prog = Program(p, "m", "Main", rows) catch {
+		case Refused as rf:
+			return (option.None, "refused: " + rf.Why)
+		}
+		let ssa = mir.ProgramToSSA(prog)
+		for fi in 0..ssa.Funcs.Len() {
+			let errs = mir.Verify(ssa, fi)
+			if errs.Len() > 0 {
+				return (option.None, "verify: " + errs[0])
+			}
+		}
+		(option.Some{prog}, "")
+	}
+}
+
+// derivedScriptRun runs Main(k, a, b) of prog on the scheduled run queue.
+func derivedScriptRun(prog mir.Program, k int, a int, b int) interp.Result {
+	let mut m = interp.New(prog, 1000000)
+	interp.Run(&m, []interp.V{interp.IntV(k), interp.IntV(a), interp.IntV(b)})
+}
+
+// DerivedScriptProviderHoldsAndReleases: a testing.Script[S]{} literal
+// with scriptop rows lowers NewOp, Call, Answer, Calls, Unread, Hold,
+// Release, Held, WaitCall and Unanswered to ergo_script_* externs,
+// verifies MIR, and runs on interp (oldest-first Release, Answer,
+// Unanswered report, concurrent Hold/WaitCall/Release, and NoAnswer defect).
+law DerivedScriptProviderHoldsAndReleases(neg bool) {
+	let a = if neg { 12 } else { 37 }
+	let b = if neg { -4 } else { 5 }
+	let (mp, err) = derivedScriptProg()
+	assert err == ""
+	let prog = match mp {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let answered = derivedScriptRun(prog, 0, a, b)
+	assert answered.Kind == interp.RValue
+	assert answered.V.N == a*1000+(a+b)
+	let released = derivedScriptRun(prog, 1, a, b)
+	assert released.Kind == interp.RValue
+	assert released.V.N == (a+1)*1000+(a+2)
+	let held = derivedScriptRun(prog, 3, a, b)
+	assert held.Kind == interp.RValue
+	assert held.V.N == (a+10)*1000+(a+20)
+	derivedScriptRun(prog, 2, a, b).Kind == interp.RDefect
 }
 
 // derivedInner is the closure body calling operation k of inner (its
@@ -2604,4 +2954,83 @@ func harnessFn(pb mut Pb, c capRef) (load.Typed, int) fails Refused {
 		}
 	}
 	refuse("test: no harness function \(h) of \(c.key)")
+}
+
+// capHandleProviderSrc is a capability QueueCap provided by the handle
+// type Box (runtime/v1.Queue): its Len operation has an Ergo row (boxLen)
+// and its Cap operation a c row (ergo_queue_cap). Main makes a Box with
+// capacity n and calls both through QueueCap.
+let capHandleProviderSrc = "type QueueCap {\n\tLen() int,\n\tCap() int,\n}\n\nextern go github.com/cevr/ergo/runtime/v1.Queue type Box[T own] {\n\truntimeOnly(),\n\t..QueueCap,\n}\n\nextern go github.com/cevr/ergo/runtime/v1.New func New[T own](capacity int) Box[T]\n\nfunc boxLen(b Box[int]) int { 77 }\n\nfunc use(c QueueCap) int { c.Len() * 1000 + c.Cap() }\n\nfunc Main(n int) int {\n\tuse(New[int](n))\n}\n"
+
+// capHandleProviderRows are the handle rows for capHandleProviderSrc:
+// Queue's t row, New's constructor c row, Len's Ergo row boxLen and Cap's
+// c row ergo_queue_cap.
+let capHandleProviderRows = "github.com/cevr/ergo/runtime/v1.Queue\tt\tqueue\ngithub.com/cevr/ergo/runtime/v1.New\tc\tergo_queue_new\tdesc,int\th\ngithub.com/cevr/ergo/runtime/v1.Queue.Len\tm\tboxLen\ngithub.com/cevr/ergo/runtime/v1.Queue.Cap\tc\tergo_queue_cap\th\tint\n"
+
+// capHandleClosureSrc is the Serve shape rpc.callAgrees lowers: Serve[R]
+// has row R | Tick and binds Streaming inside, its handler parameter has
+// row R | Streaming, and the handler literal is written needs Streaming
+// while an outer with provides Tick. The packRow instance row names
+// Streaming, which Serve supplies beside R, so the caller's caps lack it.
+let capHandleClosureSrc = "type Streaming {\n\tReply() int,\n}\n\ntype Tick {\n\tNow() int,\n}\n\ntype Started { Msg int }\n\ntype S { n int } implements Streaming\ntype T { n int } implements Tick\n\nfunc Reply(s S) int { s.n }\nfunc Now(t T) int { t.n }\n\nfunc callAnswer() int fails Started needs Streaming { Streaming.Reply() }\n\nfunc runner[T, E, R](body own func() T fails E needs R) T fails E needs R { body() }\n\nfunc Serve[R](h own func() int fails Started needs R | Streaming) int fails Started needs R | Tick {\n\twith context { Streaming: S{n: 7} } {\n\t\th() catch {\n\t\tcase Started as e: e.Msg\n\t\t}\n\t}\n}\n\nfunc Main() int {\n\twith context { Tick: T{n: 1} } {\n\t\trunner() {\n\t\t\tServe(func() int fails Started needs Streaming {\n\t\t\t\ttry callAnswer()\n\t\t\t}) catch {\n\t\t\tcase Started as e: e.Msg\n\t\t\t}\n\t\t}\n\t}\n}\n"
+
+// capHandleRun lowers src (one-file package m, with rows) to Main(n) and
+// runs it on the interpreter, verifying every lowered function, or gives
+// why not.
+func capHandleRun(src string, rows []nativert.Row, n int) (int, string) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (-1, "mkdir") }
+	mem.WriteFile("/m/ergo.mod", "module m\ntrust go m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (-1, "mod") }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return (-1, "src") }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (-1, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (-1, "check") }
+		if !r.Checked {
+			return (-1, "diag: " + r.Diagnostics[0].Message)
+		}
+		let prog = Program(p, "m", "Main", rows) catch {
+		case Refused as rf:
+			return (-1, "refused: " + rf.Why)
+		}
+		let ssa = mir.ProgramToSSA(prog)
+		for fi in 0..ssa.Funcs.Len() {
+			let errs = mir.Verify(ssa, fi)
+			if errs.Len() > 0 {
+				return (-1, "verify: " + errs[0])
+			}
+		}
+		let mut m = interp.New(prog, 1000000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(n)})
+		if res.Kind != interp.RValue {
+			return (-1, "run \(res.Kind): " + res.Msg)
+		}
+		(res.V.N, "")
+	}
+}
+
+// HandleCapabilityProviderAndSuppliedClosureCapLower: a capability
+// provided by a mir.KHandle type lowers each operation through handleRow:
+// its Ergo row's function (Box.Len -> boxLen) or a wrapper over its
+// runtime symbol (Box.Cap -> ergo_queue_cap), and runs with the handle's
+// value; and a generic callee whose signature row is R | Tick with a
+// handler literal explicitly needs Streaming inside lowers when Serve
+// supplies Streaming beside R, packing a zero for the capability the
+// caller's caps do not hold (the checker's row solution).
+//
+// Kills mutant 'fromcheck-cap-handle-provider-skips-row' (a handle
+// operation with an Ergo row is treated as a c row with no symbol, refused
+// because its result row is empty).
+law HandleCapabilityProviderAndSuppliedClosureCapLower(n int) {
+	let cap1 = 1 + (n%7+7)%7
+	let rows = Rows(capHandleProviderRows) catch {
+	case Refused:
+		return false
+	}
+	let (got, err) = capHandleRun(capHandleProviderSrc, rows, cap1)
+	assert err == ""
+	assert got == 77*1000+cap1
+	let (g2, e2) = capHandleRun(capHandleClosureSrc, []nativert.Row{}, 0)
+	assert e2 == ""
+	assert g2 == 7
+	true
 }

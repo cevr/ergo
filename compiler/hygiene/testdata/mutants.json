@@ -658,6 +658,66 @@
       ]
     },
     {
+      "name": "hygiene-ledger-rules-duplicate-match-accepted",
+      "origin": "wf10 HYGIENE-LEDGER-RULES-HAVE-ERGO-TWINS-P2",
+      "file": "compiler/hygiene/ledger_rules.ergo",
+      "decl": "ledgerLocateError",
+      "from": "\t\tif c != 1 {\n\t\t\treturn \"its from occurs \\(c) times in \\(file)\"\n\t\t}",
+      "to": "\t\tif c == 0 {\n\t\t\treturn \"its from occurs \\(c) times in \\(file)\"\n\t\t}",
+      "rule": "A mutant row's from must occur exactly once in its target file: accepting >= 2 occurrences breaks unique edit anchoring.",
+      "killers": [
+        "compiler/hygiene:law:LedgerEditsApplyOnceLaw"
+      ]
+    },
+    {
+      "name": "hygiene-go-left-shards-judged-apart",
+      "origin": "wf10 GO-LEFT-SHARD-READER-P1",
+      "file": "compiler/hygiene/go_left_shards.ergo",
+      "decl": "GoLeftShardFindings",
+      "from": "\t\tlet key = r.row.Glob",
+      "to": "\t\tlet key = r.shard + r.row.Glob",
+      "rule": "A glob carried by two shards is one glob twice and must be named: judging shards apart, keyed by shard, lets it pass.",
+      "killers": [
+        "compiler/hygiene:law:GoLeftShardFindingsLaw"
+      ]
+    },
+    {
+      "name": "hygiene-go-left-shard-key-dropped",
+      "origin": "wf10 GO-LEFT-SHARD-READER-P1",
+      "file": "compiler/hygiene/go_left_shards.ergo",
+      "decl": "GoLeftShardFindings",
+      "from": "\t\tif r.shard != \"compiler/hygiene/testdata/go-left.txt\" && !strings.HasSuffix(r.shard, want) {",
+      "to": "\t\tif false && r.shard != \"compiler/hygiene/testdata/go-left.txt\" && !strings.HasSuffix(r.shard, want) {",
+      "rule": "Every row must sit in the shard its key names: dropping the check lets a misplaced row pass.",
+      "killers": [
+        "compiler/hygiene:law:GoLeftShardFindingsLaw"
+      ]
+    },
+    {
+      "name": "hygiene-go-frozen-dir-key-dropped",
+      "origin": "wf10 GO-LEFT-SHARD-READER-P1",
+      "file": "compiler/hygiene/go_left_shards.ergo",
+      "decl": "GoLeftShardFindings",
+      "from": "\t\tif e.shard != \"compiler/hygiene/testdata/go-frozen.txt\" && !strings.HasSuffix(e.shard, want) {",
+      "to": "\t\tif false && e.shard != \"compiler/hygiene/testdata/go-frozen.txt\" && !strings.HasSuffix(e.shard, want) {",
+      "rule": "Every frozen line must sit in the shard its parent folder names: dropping the check lets a misplaced line pass.",
+      "killers": [
+        "compiler/hygiene:law:GoLeftShardFindingsLaw"
+      ]
+    },
+    {
+      "name": "hygiene-dodfloor-scratch-alloc-in-loop-missed",
+      "origin": "wf10 HYGIENE-COMPILER-SOURCE-RULES-HAVE-ERGO-TWINS-P2",
+      "file": "compiler/hygiene/dodfloor.ergo",
+      "decl": "dodFloorCheckBlock",
+      "from": "\t\tdodFloorCheckBlock(p, path, fnName, callsSelfOrChildren, lines, rs.Body, true, kids, out)",
+      "to": "\t\tdodFloorCheckBlock(p, path, fnName, callsSelfOrChildren, lines, rs.Body, inLoop, kids, out)",
+      "rule": "A range loop body sets inLoop=true so empty slice literals passed inside a loop in a floor-owned package are reported; keeping inLoop unchanged misses scratch allocations inside loops.",
+      "killers": [
+        "compiler/hygiene:law:DodFloorStaticLaw"
+      ]
+    },
+    {
       "name": "hygiene-row-residue-param-list-not-skipped",
       "origin": "wf10 HYGIENE-TEXT-SCAN-RULES-HAVE-ERGO-TWINS-P1",
       "file": "compiler/hygiene/row_residue.ergo",
@@ -727,6 +787,390 @@
       "rule": "An unlisted \"ceiling N\" or bare-number line in a ratchet is refused: accepting it lets a new bare-number ceremony ratchet stand outside the 4 retiring ones.",
       "killers": [
         "compiler/hygiene:law:RatchetAndCountNamedTestLaw"
+      ]
+    },
+    {
+      "name": "hygiene-spec-status-missing-witness-ignored",
+      "origin": "ember HYGIENE-SPEC-CITATION-RULES-HAVE-ERGO-TWINS-P2",
+      "file": "compiler/hygiene/spec_status.ergo",
+      "decl": "specStatusWitnessProblems",
+      "from": "\t\t\tif !witnessExists(h.Before, h.After) {",
+      "to": "\t\t\tif false && !witnessExists(h.Before, h.After) {",
+      "rule": "A witness that is no test must be named: ignoring the lookup lets an implemented entry stand on a test that does not exist.",
+      "killers": [
+        "compiler/hygiene:law:SpecStatusIsGeneratedLaw"
+      ]
+    },
+    {
+      "name": "hygiene-fast-examples-unkilled-program-ignored",
+      "origin": "wf10 HYGIENE-LEDGER-RULES-HAVE-ERGO-TWINS-P1",
+      "file": "compiler/hygiene/fast_examples.ergo",
+      "decl": "FastTierExampleFindings",
+      "from": "\t\t} else if fastTierNamedRows(named, program).Len() == 0 {",
+      "to": "\t\t} else if false && fastTierNamedRows(named, program).Len() == 0 {",
+      "rule": "A fast-tier program no ledger row names as a killer must be reported: ignoring it lets a program that kills no mutant stand in the fast tier.",
+      "killers": [
+        "compiler/hygiene:law:FastTierExamplesAreLedgerKillersLaw"
+      ]
+    },
+    {
+      "name": "hygiene-spec-items-cited-uncited-item-dropped",
+      "origin": "wf10 HYGIENE-SPEC-CITATION-RULES-HAVE-ERGO-TWINS-P3",
+      "file": "compiler/hygiene/spec_items_cited.ergo",
+      "decl": "SpecItemsCitedFindings",
+      "from": "\t\tif listed.Get(row) == option.None {",
+      "to": "\t\tif false && listed.Get(row) == option.None {",
+      "rule": "An uncited spec item that no row of spec-uncited.txt names must be named: dropping the check lets a new prose-only rule item pass uncited.",
+      "killers": [
+        "compiler/hygiene:law:SpecItemsCitedLaw"
+      ]
+    },
+    {
+      "name": "hygiene-dupbodies-same-dir-counted-as-distinct",
+      "origin": "wf10 HYGIENE-DUPBODIES-HAS-ERGO-TWIN",
+      "file": "compiler/hygiene/dupbodies.ergo",
+      "decl": "DupBodyGroups",
+      "from": "\t\t\tif seen.Get(c.Dir) == option.None {",
+      "to": "\t\t\tif true || seen.Get(c.Dir) == option.None {",
+      "rule": "Copies in the same directory must count once toward the three-directory threshold: dropping the seen check lets three copies in two directories qualify as a duplicated body.",
+      "killers": [
+        "compiler/hygiene:law:DupBodiesMatchesRefLaw"
+      ]
+    },
+    {
+      "name": "hygiene-nb2closure-exported-type-method-skipped",
+      "origin": "wf10 HYGIENE-NB2-CLOSURE-HAS-ERGO-TWIN-P1 r1",
+      "file": "compiler/hygiene/nb2_closure.ergo",
+      "decl": "nb2ReadPkg",
+      "from": "\t\t\tif ok && types.Get(typ) != option.None && !nb2Exported(typ) {",
+      "to": "\t\t\tif ok && types.Get(typ) != option.None && nb2Exported(typ) {",
+      "rule": "Only a func whose first parameter type is an unexported declared type is that type's method: it is seeded by no name and reached through its type (or a plain mention), while a typed func on an exported type stands or falls by its own name. Inverting the test seeds a dead unexported type's exported method and lets an unmentioned exported-type func be reached through the type.",
+      "killers": [
+        "compiler/hygiene:law:Nb2ClosureReachabilityLaw"
+      ]
+    },
+    {
+      "name": "hygiene-nb2closure-dotted-method-reached",
+      "origin": "wf10 HYGIENE-NB2-CLOSURE-HAS-ERGO-TWIN-P1 r1",
+      "file": "compiler/hygiene/nb2_closure.ergo",
+      "decl": "nb2ReadPkg",
+      "from": "\t\t\t\t\tif !nb2IsTest(decls[j]) && !(dot == \".\" && method) {",
+      "to": "\t\t\t\t\tif !nb2IsTest(decls[j]) && !(false && dot == \".\" && method) {",
+      "rule": "A dotted mention x.meth does not reach a method of its own package: the method is reached through its type or a plain mention, so a dead unexported type's method and its helpers stay out. Dropping the dotted exclusion pulls the method and its helper in.",
+      "killers": [
+        "compiler/hygiene:law:Nb2ClosureReachabilityLaw"
+      ]
+    },
+    {
+      "name": "hygiene-nb2closure-ofkind-inverted",
+      "origin": "wf10 HYGIENE-NB2-CLOSURE-HAS-ERGO-TWIN-P1 r1",
+      "file": "compiler/hygiene/nb2_closure.ergo",
+      "decl": "Nb2OfKind",
+      "from": "\t\tif p.Kind == kind {",
+      "to": "\t\tif p.Kind != kind {",
+      "rule": "Nb2OfKind returns exactly the closure's package paths of that kind, sorted: inverting the kind test drops the asked kind's packages and returns the other kinds' instead.",
+      "killers": [
+        "compiler/hygiene:law:Nb2ClosureReachabilityLaw"
+      ]
+    },
+    {
+      "name": "hygiene-verify-partial-gotest-counted",
+      "origin": "wf10 HYGIENE-VERIFY-STEPS-AND-EXCLUSIONS-HAVE-ERGO-TWIN",
+      "file": "compiler/hygiene/verify_steps.ergo",
+      "decl": "verifyStepTargets",
+      "from": "\tif fields.Len() >= 3 && fields[0] == \"go\" && fields[1] == \"test\" && !verifyPartialGoTest(slices.Slice(fields, 2, fields.Len())) {",
+      "to": "\tif fields.Len() >= 3 && fields[0] == \"go\" && fields[1] == \"test\" {",
+      "rule": "A partial go test (-short/-run/-skip) claims no whole-package targets: counting it as coverage lets a single-test run stand in for the package.",
+      "killers": [
+        "compiler/hygiene:law:VerifyStepsAndExclusionsLaw"
+      ]
+    },
+    {
+      "name": "hygiene-verify-red-nativert-exclusion-accepted",
+      "origin": "wf10 HYGIENE-VERIFY-STEPS-AND-EXCLUSIONS-HAVE-ERGO-TWIN",
+      "file": "compiler/hygiene/verify_steps.ergo",
+      "decl": "NativertTargetFindings",
+      "from": "\t\t\tif verifyRedOrFrozenReason(e.Reason) {",
+      "to": "\t\t\tif false && verifyRedOrFrozenReason(e.Reason) {",
+      "rule": "A red or frozen compiler/nativert exclusion is a finding, not a skip: accepting it lets a red nativert target go unwired outside a step's red.",
+      "killers": [
+        "compiler/hygiene:law:VerifyStepsAndExclusionsLaw"
+      ]
+    },
+    {
+      "name": "hygiene-answer-stores-unlisted-accepted",
+      "origin": "wf10 HYGIENE-ANSWER-STORES-HAS-ERGO-TWIN",
+      "file": "compiler/hygiene/answer_stores.ergo",
+      "decl": "AnswerStoreFindings",
+      "from": "\t\tif !strings.Contains(tableText, \"`\"+name+\"`\") {",
+      "to": "\t\tif false && !strings.Contains(tableText, \"`\"+name+\"`\") {",
+      "rule": "A file opening a kept-answer store that no row of answer-stores.txt names must be reported: accepting it lets a new store answer a request with its store, key and what --fresh does recorded nowhere.",
+      "killers": [
+        "compiler/hygiene:law:AnswerStoresHaveARowLaw"
+      ]
+    },
+    {
+      "name": "hygiene-answer-stores-zero-guard-dropped",
+      "origin": "wf10 HYGIENE-ANSWER-STORES-HAS-ERGO-TWIN",
+      "file": "compiler/hygiene/answer_stores.ergo",
+      "decl": "AnswerStoreFindings",
+      "from": "\tif stores.Len() == 0 {",
+      "to": "\tif false && stores.Len() == 0 {",
+      "rule": "A scan matching no store call must report the zero-match guard finding: dropping it lets a broken guard pattern pass silently.",
+      "killers": [
+        "compiler/hygiene:law:AnswerStoresHaveARowLaw"
+      ]
+    },
+    {
+      "name": "hygiene-tempdir-uncleaned-accepted",
+      "origin": "wf10 HYGIENE-TESTS-TEMPDIR-HAS-ERGO-TWIN r1",
+      "file": "compiler/hygiene/tempdir.ergo",
+      "decl": "TempDirFindings",
+      "from": "\t\t\t\tif leakPos < 0 || removed {",
+      "to": "\t\t\t\tif true || leakPos < 0 || removed {",
+      "rule": "A test or law that makes a temporary file or directory in the system temporary directory and removes it nowhere must be reported: accepting it lets .ergo suites leave /tmp behind.",
+      "killers": [
+        "compiler/hygiene:law:TestsRemoveTheirTemporaryFilesLaw"
+      ]
+    },
+    {
+      "name": "hygiene-tempdir-nonempty-parent-flagged",
+      "origin": "wf10 HYGIENE-TESTS-TEMPDIR-HAS-ERGO-TWIN r1",
+      "file": "compiler/hygiene/tempdir.ergo",
+      "decl": "tempDirIsSystemTemp",
+      "from": "\tif syntax.NodeText(p, arg) == \"\\\"\\\"\" {",
+      "to": "\tif true {",
+      "rule": "A call whose parent directory is non-empty and not TempDir() is not in the system temporary directory: flagging it refuses a directory inside a managed scratch root.",
+      "killers": [
+        "compiler/hygiene:law:TestsRemoveTheirTemporaryFilesLaw"
+      ]
+    },
+    {
+      "name": "hygiene-wallclock-sub10s-accepted",
+      "origin": "wf10 HYGIENE-TESTS-WALLCLOCK-HAS-ERGO-TWIN",
+      "file": "compiler/hygiene/wallclock.ergo",
+      "decl": "wallClockDeclComparisons",
+      "from": "\t\t\tif ok && d != 0 && (floor == 0 || d < floor) {",
+      "to": "\t\t\tif ok && d != 0 && floor == 0 {",
+      "rule": "A measured duration compared with a constant under 10s outside compiler/ must be reported: dropping the floor test lets a sub-10s wall-clock bound pass.",
+      "killers": [
+        "compiler/hygiene:law:TestsCompareNoWallClockLaw"
+      ]
+    },
+    {
+      "name": "hygiene-wallclock-compiler-bound-accepted",
+      "origin": "wf10 HYGIENE-TESTS-WALLCLOCK-HAS-ERGO-TWIN",
+      "file": "compiler/hygiene/wallclock.ergo",
+      "decl": "wallClockDeclComparisons",
+      "from": "\t\t\tif ok && d != 0 && (floor == 0 || d < floor) {",
+      "to": "\t\t\tif ok && d != 0 && floor > 0 && d < floor {",
+      "rule": "A measured duration compared with any nonzero constant under compiler/ must be reported: treating compiler/ as having the 10s floor lets a 15s bound pass.",
+      "killers": [
+        "compiler/hygiene:law:TestsCompareNoWallClockLaw"
+      ]
+    },
+    {
+      "name": "hygiene-fixedwait-const-sleep-accepted",
+      "origin": "wf10 HYGIENE-TESTS-FIXEDWAIT-HAS-ERGO-TWIN",
+      "file": "compiler/hygiene/fixedwait.ergo",
+      "decl": "fixedWaitCall",
+      "from": "\tif ok && d > 0 {",
+      "to": "\tif false && ok && d > 0 {",
+      "rule": "A constant duration passed to Sleep, time.Sleep, After, time.After or StopAfter is a fixed wait and must be reported: accepting it lets a load-dependent test sleep through.",
+      "killers": [
+        "compiler/hygiene:law:TestsWaitNoFixedTimeLaw"
+      ]
+    },
+    {
+      "name": "hygiene-fixedwait-stale-allow-kept",
+      "origin": "wf10 HYGIENE-TESTS-FIXEDWAIT-HAS-ERGO-TWIN",
+      "file": "compiler/hygiene/fixedwait.ergo",
+      "decl": "FixedWaitFindings",
+      "from": "\t\tif used.Get(key) == option.None {",
+      "to": "\t\tif false && used.Get(key) == option.None {",
+      "rule": "An allowlist row that admits no fixed wait is stale and must be reported: keeping it hides a dead exception and lets the list drift.",
+      "killers": [
+        "compiler/hygiene:law:TestsWaitNoFixedTimeLaw"
+      ]
+    },
+    {
+      "name": "hygiene-surface-probation-note-dropped",
+      "origin": "wf10 HYGIENE-SURFACE-BLOCK-HAS-ERGO-TWIN",
+      "file": "compiler/hygiene/surface_readme.ergo",
+      "decl": "RenderSurfaceBlock",
+      "from": "\t\t\t\tnote = \"for the owner: delete or teach\"",
+      "to": "\t\t\t\tnote = \"\"",
+      "rule": "A built form under the probation use count at two counts in a row is for the owner: delete or teach: dropping its note lets it pass for a normal form.",
+      "killers": [
+        "compiler/hygiene:law:SurfaceBlockLaw"
+      ]
+    },
+    {
+      "name": "hygiene-surface-loose-measure-compared",
+      "origin": "wf10 HYGIENE-SURFACE-BLOCK-HAS-ERGO-TWIN",
+      "file": "compiler/hygiene/surface_readme.ergo",
+      "decl": "CompareSurface",
+      "from": "\t\t} else if !m.Loose {",
+      "to": "\t\t} else if true {",
+      "rule": "A loose measure is not compared: reporting its moved count or members makes -check fail on every edit.",
+      "killers": [
+        "compiler/hygiene:law:SurfaceBlockLaw"
+      ]
+    },
+    {
+      "name": "hygiene-mutant-names-wildcard-prefix-ignored",
+      "origin": "wf10 HYGIENE-MUTANT-NAMES-HAS-ERGO-TWIN",
+      "file": "compiler/hygiene/mutant_names.ergo",
+      "decl": "mutantNameIsLedgerRow",
+      "from": "\tif strings.HasSuffix(name, \"*\") {",
+      "to": "\tif false && strings.HasSuffix(name, \"*\") {",
+      "rule": "A trailing * names every ledger row with that prefix: ignoring the suffix check flags a wildcard that names a row.",
+      "killers": [
+        "compiler/hygiene:law:TestCommentsNameLedgerRowsLaw"
+      ]
+    },
+    {
+      "name": "hygiene-mutant-names-stale-allow-kept",
+      "origin": "wf10 HYGIENE-MUTANT-NAMES-HAS-ERGO-TWIN",
+      "file": "compiler/hygiene/mutant_names.ergo",
+      "decl": "MutantNameFindings",
+      "from": "\t\tif used.Get(row) == option.None {",
+      "to": "\t\tif false && used.Get(row) == option.None {",
+      "rule": "An allowlist row that names no unknown mutant is stale: keeping it hides a list that never shrinks.",
+      "killers": [
+        "compiler/hygiene:law:TestCommentsNameLedgerRowsLaw"
+      ]
+    },
+    {
+      "name": "hygiene-specrefs-lines-unjoined",
+      "origin": "wf10 HYGIENE-SPECREFS-HAS-ERGO-TWIN",
+      "file": "compiler/hygiene/specrefs.ergo",
+      "decl": "FindSpecRefs",
+      "from": "\t\tif joined.Len() > 0 {\n\t\t\tjoined = joined.Append(byte(' '))\n\t\t\toffsets = offsets.Append(from)\n\t\t}",
+      "to": "\t\tif joined.Len() > 0 {\n\t\t\trefs = specRefsFlush(refs, joined, offsets, text, doc, section)\n\t\t\tjoined = []byte{}\n\t\t\toffsets = []int{}\n\t\t}",
+      "rule": "Joining a comment or Markdown continuation line to the joined block is what lets a wrapped reference be found whole: flushing before joining splits it, so a reference wrapped across lines is missed.",
+      "killers": [
+        "compiler/hygiene:law:SpecRefsWrappedLaw"
+      ]
+    },
+    {
+      "name": "hygiene-specrefs-move-first-only",
+      "origin": "wf10 HYGIENE-SPECREFS-HAS-ERGO-TWIN",
+      "file": "compiler/hygiene/specrefs.ergo",
+      "decl": "RewriteSpecRefs",
+      "from": "\t\tfor sp in r.Numbers {\n\t\t\tlet number = text[sp.Start:sp.End]",
+      "to": "\t\tfor i, sp in r.Numbers {\n\t\t\tif i > 0 {\n\t\t\t\tbreak\n\t\t\t}\n\t\t\tlet number = text[sp.Start:sp.End]",
+      "rule": "Breaking after rewriting the first number span of a reference leaves later numbers of a list like 9 and 2 unmoved; the move must rewrite every number span of every reference at once.",
+      "killers": [
+        "compiler/hygiene:law:SpecRefsWrappedLaw"
+      ]
+    },
+    {
+      "name": "hygiene-sketch-unexplained-build-accepted",
+      "origin": "wf10 HYGIENE-SKETCH-TESTS-HAVE-ERGO-TWIN",
+      "file": "compiler/hygiene/sketch_tests.ergo",
+      "decl": "sketchUnexplainedBuild",
+      "from": "\t!strings.Contains(sketchDocText(p, doc), sketchBuildsBecause)",
+      "to": "\tfalse && !strings.Contains(sketchDocText(p, doc), sketchBuildsBecause)",
+      "rule": "A test or law that runs exec.New(\"go\", ...) with no builds-Go-because line in its doc comment must be reported: accepting an unexplained build lets a test build Go without saying why.",
+      "killers": [
+        "compiler/hygiene:law:SketchTestsHygieneLaw"
+      ]
+    },
+    {
+      "name": "hygiene-sketch-domain-pin-accepted",
+      "origin": "wf10 HYGIENE-SKETCH-TESTS-HAVE-ERGO-TWIN",
+      "file": "compiler/hygiene/sketch_tests.ergo",
+      "decl": "sketchSplitPinsInNode",
+      "from": "\t\t\t\t\t\tif sketchPinField(key) && !sketchIsZero(p, kv.Value) {",
+      "to": "\t\t\t\t\t\tif false && sketchPinField(key) && !sketchIsZero(p, kv.Value) {",
+      "rule": "A Split record literal setting a nonzero domain-pin field must be reported: accepting a pin lets a split restate its generated domain's count or digest.",
+      "killers": [
+        "compiler/hygiene:law:SketchTestsHygieneLaw"
+      ]
+    },
+    {
+      "name": "hygiene-toolchain-newer-go-line-accepted",
+      "origin": "wf10 HYGIENE-TOOLCHAIN-VERSIONS-HAS-ERGO-TWIN",
+      "file": "compiler/hygiene/toolchain_versions.ergo",
+      "decl": "ToolchainVersionFindings",
+      "from": "\t\tif hasGo && toolchainVersionCompare(goVersion, pinned) > 0 {",
+      "to": "\t\tif false && hasGo && toolchainVersionCompare(goVersion, pinned) > 0 {",
+      "rule": "A go.mod whose go line is newer than the pinned toolchain must be reported: accepting it lets a module require a Go release the IR compiler patch is not ported to.",
+      "killers": [
+        "compiler/hygiene:law:ToolchainModulesAgreeLaw"
+      ]
+    },
+    {
+      "name": "hygiene-toolchain-missing-lock-port-ignored",
+      "origin": "wf10 HYGIENE-TOOLCHAIN-VERSIONS-HAS-ERGO-TWIN",
+      "file": "compiler/hygiene/toolchain_versions.ergo",
+      "decl": "ToolchainVersionFindings",
+      "from": "\tif !toolchainLockHasPort(lockText, pinned) {",
+      "to": "\tif false && !toolchainLockHasPort(lockText, pinned) {",
+      "rule": "A toolchain/ir/lock without a port line for the pinned release must be reported: ignoring it lets ergo build against a release with no port of the IR patch.",
+      "killers": [
+        "compiler/hygiene:law:ToolchainModulesAgreeLaw"
+      ]
+    },
+    {
+      "name": "hygiene-ergo-builds-missing-cgo-accepted",
+      "origin": "wf10 HYGIENE-ERGO-BUILDS-SETTING-HAS-ERGO-TWIN",
+      "file": "compiler/hygiene/ergo_builds.ergo",
+      "decl": "ergoBuildSiteFindings",
+      "from": "\tif !hasCgo {",
+      "to": "\tif false && !hasCgo {",
+      "rule": "A build of cmd/ergo without CGO_ENABLED=0 must be reported: accepting it lets a cgo build of the tool stand instead of the cgo-free build everywhere else.",
+      "killers": [
+        "compiler/hygiene:law:ErgoBuildsReadOneSettingLaw"
+      ]
+    },
+    {
+      "name": "hygiene-ergo-builds-missing-trimpath-accepted",
+      "origin": "wf10 HYGIENE-ERGO-BUILDS-SETTING-HAS-ERGO-TWIN",
+      "file": "compiler/hygiene/ergo_builds.ergo",
+      "decl": "ergoBuildSiteFindings",
+      "from": "\tif !hasTrimpath {",
+      "to": "\tif false && !hasTrimpath {",
+      "rule": "A build of cmd/ergo without -trimpath must be reported: accepting it lets a build whose bytes vary by checkout path stand.",
+      "killers": [
+        "compiler/hygiene:law:ErgoBuildsReadOneSettingLaw"
+      ]
+    },
+    {
+      "name": "hygiene-git-locks-missing-switch-accepted",
+      "origin": "wf10 HYGIENE-GIT-LOCKS-HAS-ERGO-TWIN",
+      "file": "compiler/hygiene/git_locks.ergo",
+      "decl": "GitLockFindings",
+      "from": "\t\t\tif syntax.Len(call.Args) >= 2 && gitLockStartsWithSwitch(p, syntax.Item(p.Tree, call.Args, 1)) {",
+      "to": "\t\t\tif syntax.Len(call.Args) >= 2 {",
+      "rule": "A git call whose first argument is \"git\" must start with --no-optional-locks: accepting any second argument lets exec.New(\"git\", []string{\"status\"}) pass.",
+      "killers": [
+        "compiler/hygiene:law:GitCallsTakeNoOptionalLocksLaw"
+      ]
+    },
+    {
+      "name": "hygiene-nb2closure-lean-deny-ignored",
+      "origin": "wf10 HYGIENE-NB2-CLOSURE-HAS-ERGO-TWIN-P2",
+      "file": "compiler/hygiene/nb2_lean.ergo",
+      "decl": "Nb2LeanDrift",
+      "from": "\t\t\tif p.Path == d || strings.HasPrefix(p.Path, d+\"/\") || (d == \"modules\" && p.Kind == \"module\") {",
+      "to": "\t\t\tif false && (p.Path == d || strings.HasPrefix(p.Path, d+\"/\") || (d == \"modules\" && p.Kind == \"module\")) {",
+      "rule": "A package a lean.allow \"deny\" line names (compiler/eval, compiler/testexec, ..., and every module package for \"deny modules\") fails the lean guard when the closure reaches it.",
+      "killers": [
+        "compiler/hygiene:law:Nb2LeanDriftLaw"
+      ]
+    },
+    {
+      "name": "hygiene-nb2closure-lean-deny-prefix-collision",
+      "origin": "wf10 HYGIENE-NB2-CLOSURE-HAS-ERGO-TWIN-P2",
+      "file": "compiler/hygiene/nb2_lean.ergo",
+      "decl": "Nb2LeanDrift",
+      "from": "\t\t\tif p.Path == d || strings.HasPrefix(p.Path, d+\"/\") || (d == \"modules\" && p.Kind == \"module\") {",
+      "to": "\t\t\tif p.Path == d || strings.HasPrefix(p.Path, d) || (d == \"modules\" && p.Kind == \"module\") {",
+      "rule": "A deny line names a package and the packages below it, never another package whose path merely starts with the same letters (deny compiler/ev does not deny compiler/eval, deny compiler/eval does not deny compiler/evalx).",
+      "killers": [
+        "compiler/hygiene:law:Nb2LeanDriftLaw"
       ]
     }
   ]

@@ -297,6 +297,32 @@
       "anchor": {
         "tests": ["compiler/mutants:law:LedgerSchemaMatchesGoAnchorRegenAndRefused"]
       }
+    },
+    {
+      "name": "mutants-plan-killer-outside-module-accepted",
+      "origin": "mutants-ergo-runs-a-killer-in-the-killers-package-p1",
+      "file": "compiler/mutants/plan.ergo",
+      "decl": "ResolveKillerInModule",
+      "from": "\tif strings.HasPrefix(pkg, root+\"/\") {\n",
+      "to": "\tif strings.HasPrefix(pkg, root) {\n",
+      "rule": "ResolveKillerInModule refuses a killer whose package only shares the module root as a name prefix (compilerx for compiler): the subpackage test needs the slash",
+      "killers": ["compiler/mutants:law:ResolveKillerInModuleMapsSameSiblingAndOutsidePackages"],
+      "anchor": {
+        "tests": ["compiler/mutants:law:ResolveKillerInModuleMapsSameSiblingAndOutsidePackages"]
+      }
+    },
+    {
+      "name": "mutants-check-touched-filter-keeps-all",
+      "origin": "wf10 MUTANTS-ERGO-CHECK-TOUCHED-JUDGES-ROWS-OF-CHANGED-FILES",
+      "file": "compiler/mutants/plan.ergo",
+      "decl": "FilterTouchedPlan",
+      "from": "\t\t\tif changed.Get(it.File) != (option.Some[bool]{Value: true}) {\n\t\t\t\tcontinue\n\t\t\t}\n",
+      "to": "\t\t\tif false {\n\t\t\t\tcontinue\n\t\t\t}\n",
+      "rule": "--check-touched keeps only the rows whose file changed since BASE, so an untouched row's killer is never run and a kept row without a killer fails the run.",
+      "killers": ["compiler/cmd/ergo:law:MutantsCheckTouchedJudgesOnlyRowsOfChangedFiles"],
+      "anchor": {
+        "tests": ["compiler/cmd/ergo:law:MutantsCheckTouchedJudgesOnlyRowsOfChangedFiles"]
+      }
     }
   ]
 }

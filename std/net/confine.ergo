@@ -1,0 +1,241 @@
+// The native body of confineUnix, runtime/v1/net's NetConfineUnix
+// (stdlib: net): the Unix socket path resolved inside root, rejecting the
+// abstract namespace, NUL bytes and paths that leave root, with the last
+// element not followed as Go's FSConfineLast does.
+
+import filepath
+import fs
+import os
+import strings
+
+// confineUnixBody is NetConfineUnix's native body over the host's file
+// system: reject abstracts and NUL, keep the empty path, and resolve path
+// inside root with filepath and fs.
+func confineUnixBody(root string, path string) string fails Denied needs os.Ambient {
+	let files = fs.NewHost()
+	let r = confineUnixAbsRoot(root, files, os.NewHost())
+	try confineUnixVia(r, path, files, "")
+}
+
+// confineUnixVia is confineUnixBody over files: the host's Files, or a
+// test's host under base, the absolute folder its Resolve gives paths
+// relative to ("" for the host's own Host).
+func confineUnixVia(root string, path string, files fs.Host, base string) string fails Denied {
+	if strings.HasPrefix(path, "@") || strings.IndexByte(path, 0) >= 0 {
+		fail Denied{Addr: path}
+	}
+	if path == "" {
+		return ""
+	}
+	let mut p = path
+	if !filepath.IsAbs(p) {
+		p = filepath.Join([]string{root, p})
+	}
+	p = filepath.Clean(p)
+	let inside = confineUnixInFolder(root, p)
+	if p == root || !inside {
+		let (resolved, ok) = confineUnixConfine(root, p, files, base)
+		if !ok {
+			fail Denied{Addr: path}
+		}
+		return resolved
+	}
+	let dir = filepath.Dir(p)
+	let (resolved, ok) = confineUnixConfine(root, dir, files, base)
+	if !ok {
+		fail Denied{Addr: path}
+	}
+	filepath.Join([]string{resolved, filepath.Base(p)})
+}
+
+// confineUnixAbsRoot is the root as Go's absRoot reads it: "" or an
+// absolute path unchanged, a relative one made absolute against the
+// working directory and its links resolved when it exists.
+func confineUnixAbsRoot(root string, files fs.Host, proc os.Host) string {
+	if root == "" || filepath.IsAbs(root) {
+		return root
+	}
+	let wd = os.Getwd(proc) catch {
+	case os.NoWorkdir:
+		return root
+	}
+	let a = filepath.AbsFrom(wd, root)
+	let real = fs.Resolve(files, a) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return a
+	}
+	real
+}
+
+// confineUnixConfine is Go's Confine(root, root, p) for p a clean path:
+// the longest existing prefix with its links resolved, the rest appended
+// lexically, and whether the result lies in root. Denied from a test
+// host's Resolve means a link leads outside the host's folder, which is
+// outside root too.
+func confineUnixConfine(root string, p string, files fs.Host, base string) (string, bool) {
+	let mut rest = ""
+	let mut head = p
+	let mut resolved = p
+	for {
+		let (real, status) = confineUnixResolve(files, head, base)
+		if status == 1 {
+			resolved = filepath.Join([]string{real, rest})
+			break
+		}
+		if status == 2 {
+			return ("", false)
+		}
+		let parent = filepath.Dir(head)
+		if parent == head {
+			break
+		}
+		rest = filepath.Join([]string{filepath.Base(head), rest})
+		head = parent
+	}
+	(resolved, confineUnixInFolder(root, resolved))
+}
+
+// confineUnixResolve is filepath.EvalSymlinks(head) over files: the
+// resolved path (1), an unresolvable head to climb from (0), or a path
+// outside the test host's folder (2).
+func confineUnixResolve(files fs.Host, head string, base string) (string, int) {
+	let real = fs.Resolve(files, head) catch {
+	case fs.Denied:
+		return ("", 2)
+	case fs.NotFound, fs.Failed:
+		return ("", 0)
+	}
+	if base != "" {
+		return (filepath.Join([]string{base, real}), 1)
+	}
+	(real, 1)
+}
+
+// confineUnixInFolder is Go's inFolder(root, p): p is root or below it.
+func confineUnixInFolder(root string, p string) bool {
+	if p == root {
+		return true
+	}
+	strings.HasPrefix(p, strings.TrimSuffix(root, "/")+"/")
+}
+
+// confineUnixCase is the folder and test host ConfineUnixAgreesWithGo
+// runs over: only the test's ambient makes its provider.
+type confineUnixCase {
+	confineUnixFolder() string,
+	confineUnixFiles() fs.Host,
+
+	// ConfineUnixAgreesWithGo: confineUnixVia answers what Go's
+	// confineUnix answers, path and Denied included, over a real tree of
+	// directories and symbolic links below the case folder, for the fixed
+	// paths and the seed's kind and leaf: empty, NUL, abstract, "..",
+	// absolute outside, link escape, dangling and loop links, internal
+	// links, valid leaf sockets, and root itself.
+	law ConfineUnixAgreesWithGo(kind uint8, leaf string) {
+		let folder = confineUnixCase.confineUnixFolder()
+		let files = confineUnixCase.confineUnixFiles()
+		let root = folder + "/r"
+		let outside = folder + "/out"
+		if !confineUnixTree(files, root, outside) {
+			return false
+		}
+		let paths = []string{
+			"",
+			"@abstract",
+			"bad\x00.sock",
+			"../out.sock",
+			folder + "/out/s.sock",
+			"escape/s.sock",
+			"abs-escape/s.sock",
+			"far/s.sock",
+			"in/s.sock",
+			"in/new.sock",
+			"chain/s.sock",
+			"dang/s.sock",
+			"loop/s.sock",
+			"leaf-link",
+			"leaf-link/",
+			"escape",
+			"a@b.sock",
+			".",
+			"/",
+			"s.sock",
+			"sub/s.sock",
+			"sub/",
+			"sub/new.sock",
+			"missing/dir/s.sock",
+			"sub/../../out/s.sock",
+			"sub/../s.sock",
+			"r-x/s.sock",
+			root,
+			root + "/abs.sock",
+			root + "/..",
+		}
+		for path in paths {
+			assert confineUnixOutcome(func() string fails Denied { try confineUnix(root, path) }) == confineUnixOutcome(func() string fails Denied { try confineUnixVia(root, path, files, folder) })
+		}
+		let picked = paths[int(kind)%paths.Len()]
+		for path in []string{picked, "sub/" + leaf, root + "/" + leaf, leaf} {
+			assert confineUnixOutcome(func() string fails Denied { try confineUnix(root, path) }) == confineUnixOutcome(func() string fails Denied { try confineUnixVia(root, path, files, folder) })
+		}
+		true
+	},
+}
+
+type confineUnixHost { folder string, files fs.Host } implements confineUnixCase
+
+func confineUnixFolder(c confineUnixHost) string { c.folder }
+
+func confineUnixFiles(c confineUnixHost) fs.Host { c.files }
+
+// confineUnixOnCase is the context ConfineUnixAgreesWithGo runs under,
+// under the test runner's ambient.
+let confineUnixOnCase = context needs os.TestAmbient { confineUnixCase: confineUnixHost{folder: os.TestFolder(), files: fs.NewTestHost()} }
+
+// confineUnixTree builds below the case folder the tree the law checks:
+// root r and outside out, the folder sub, internal, escaping, absolute,
+// out-of-folder, dangling and looping links.
+func confineUnixTree(files fs.Host, root string, outside string) bool {
+	for dir in []string{root + "/sub", outside} {
+		fs.MkdirAll(files, dir) catch {
+		case fs.Denied, fs.Failed:
+			return false
+		}
+	}
+	let links = [][]string{
+		[]string{"../out", "escape"},
+		[]string{outside, "abs-escape"},
+		[]string{"../..", "far"},
+		[]string{"sub", "in"},
+		[]string{"b", "a"},
+		[]string{"a", "chain"},
+		[]string{"sub", "b"},
+		[]string{"../out", "leaf-link"},
+		[]string{"nope", "dang"},
+		[]string{"loop", "loop"},
+	}
+	for link in links {
+		let p = root + "/" + link[1]
+		fs.Remove(files, p) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+		}
+	}
+	for link in links {
+		let p = root + "/" + link[1]
+		fs.Symlink(files, link[0], p) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return false
+		}
+	}
+	true
+}
+
+// confineUnixOutcome is f's answer as text: the resolved path or Denied
+// naming the path as written.
+func confineUnixOutcome(f func() string fails Denied) string {
+	let p = f() catch {
+	case Denied as d:
+		return "Denied \(d.Addr)"
+	}
+	"ok \(p)"
+}

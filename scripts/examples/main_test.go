@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/cevr/ergo/internal/cases"
+	"github.com/cevr/ergo/internal/opcount"
 	"github.com/cevr/ergo/internal/testinputs"
 	"github.com/cevr/ergo/internal/testwait"
 )
@@ -367,45 +368,68 @@ func TestCaseProcessGroupIsStopped(t *testing.T) {
 	}
 }
 
-// A case of a default program whose CPU time passes -budget fails naming
-// the budget; one that only waits as long passes, since the budget charges
-// work and never wall time, which the host's load stretches. A slow
-// program runs only when selected by tag or by name.
+// A case of a default program whose retired user instructions pass
+// -max-instructions fails naming the budget; one that only sleeps passes,
+// since the budget charges retired user instructions and never CPU seconds
+// or wall time, which the host's load stretches. When instruction counters
+// are unavailable (InstructionsMeasured is false), it never falls back to
+// CPU seconds. A slow program runs only when selected by tag or by name.
 //
-// Mutant: the budget compares the case's wall time (runCase).
+// Why a Go test: scripts/examples is the Go examples runner itself; an Ergo
+// test cannot drive its CLI flags, case runner, or internal/cases.Outcome.
+//
+// Mutants: examples-budget-instructions-ignored,
+// examples-budget-instructions-no-cpu-fallback, ert-budget-wall-time,
+// gtcb-budget-ignored (scripts/examples/testdata/mutants.json).
 func TestBudgetAndSelection(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	slow := map[string]map[string]string{"basic": {"expected.out": "done\n"}}
-	// slowpoke burns CPU (a shell loop of 200,000 steps); dozer sleeps a
-	// second and does almost nothing. No bound sits near what a case uses:
-	// a budget of 1ns fails any case that ran on a CPU, and dozer's few
-	// milliseconds of CPU stay far under 500ms while its second of wall
-	// time is over it (ert-budget-wall-time); 1h selects without judging.
-	// Each run names only the programs whose verdict it reads, so no
-	// verdict rests on how long the loop takes. A 10ms budget failed dozer
-	// once at load 80+, where sh and sleep alone took more (GT-CPUBUDGET).
+	// slowpoke burns ~2.2B user instructions (a shell loop of 200,000 steps);
+	// dozer sleeps a second (~2.2M user instructions). No bound sits near
+	// what a case uses: 100M instructions fails slowpoke cleanly, while
+	// dozer's ~2.2M stays far under 50M (whose nanosecond count, 50ms, is far
+	// below dozer's 1s wall time, catching ert-budget-wall-time); 0 disables
+	// the instruction budget.
 	f.program("slowpoke", "#!/bin/sh\ni=0\nwhile [ $i -lt 200000 ]; do i=$((i+1)); done\necho done\n", "default\n", slow, nil)
 	f.program("dozer", "#!/bin/sh\nsleep 1\necho done\n", "default\n", slow, nil)
 	f.program("lazy", "#!/bin/sh\nsleep 1\necho done\n", "slow net\n", slow, nil)
-	code, out := f.run("-budget", "1ns", "slowpoke")
-	if _, fails := verdicts(out); code != 1 || !strings.Contains(fails["slowpoke/basic"], "budget") {
-		t.Fatalf("a budget of 1ns: want FAIL slowpoke/basic budget; exit %d\n%s", code, out)
+	if opcount.Available() == nil {
+		code, out := f.run("-max-instructions", "100000000", "slowpoke")
+		if _, fails := verdicts(out); code != 1 || !strings.Contains(fails["slowpoke/basic"], "budget") || !strings.Contains(fails["slowpoke/basic"], "user instructions") {
+			t.Fatalf("a budget of 100000000 instructions: want FAIL slowpoke/basic user-instructions budget; exit %d\n%s", code, out)
+		}
+		code, out = f.run("-max-instructions", "50000000", "dozer")
+		if oks, _ := verdicts(out); code != 0 || !oks["dozer/basic"] {
+			t.Fatalf("a budget of 50000000 instructions: want ok dozer/basic; exit %d\n%s", code, out)
+		}
 	}
-	code, out = f.run("-budget", "500ms", "dozer")
-	if oks, _ := verdicts(out); code != 0 || !oks["dozer/basic"] {
-		t.Fatalf("a budget of 500ms: want ok dozer/basic; exit %d\n%s", code, out)
+	defaultProg := &program{name: "p", tags: []string{"default"}}
+	if msg := overWorkBudget(defaultProg, outcome{InstructionsMeasured: true, Instructions: 200}, true, 100); !strings.Contains(msg, "user instructions") {
+		t.Fatalf("measured over budget: want user-instructions message, got %q", msg)
 	}
-	code, out = f.run("-budget", "1h")
+	if msg := overWorkBudget(defaultProg, outcome{InstructionsMeasured: true, Instructions: 100, CPU: 100 * time.Second, Elapsed: 100 * time.Second}, true, 100); msg != "" {
+		t.Fatalf("measured within budget with large CPU/elapsed: want empty, got %q", msg)
+	}
+	if msg := overWorkBudget(defaultProg, outcome{InstructionsMeasured: false, CPU: 100 * time.Second, Elapsed: 100 * time.Second}, true, 100); msg != "" {
+		t.Fatalf("unmeasured instruction counter must not fall back to CPU/elapsed: got %q", msg)
+	}
+	code, out := f.run("-max-instructions", "0")
 	oks, _ := verdicts(out)
 	if code != 0 || !oks["slowpoke/basic"] || !oks["dozer/basic"] || strings.Contains(out, "lazy") {
 		t.Fatalf("default selection: want ok slowpoke/basic and dozer/basic and no lazy; exit %d\n%s", code, out)
 	}
-	for _, args := range [][]string{{"-tags", "slow", "-budget", "1ns"}, {"-tags", "cc,net"}, {"lazy"}} {
+	for _, args := range [][]string{{"-tags", "slow", "-max-instructions", "1"}, {"-tags", "cc,net"}, {"lazy"}, {"-budget", "1h", "dozer"}} {
 		code, out = f.run(args...)
 		oks, _ := verdicts(out)
-		if code != 0 || !oks["lazy/basic"] || strings.Contains(out, "slowpoke") || strings.Contains(out, "dozer") {
-			t.Fatalf("%q: want only ok lazy/basic; exit %d\n%s", args, code, out)
+		want := "lazy/basic"
+		notA := "slowpoke"
+		notB := "dozer"
+		if args[0] == "-budget" {
+			want, notA, notB = "dozer/basic", "slowpoke", "lazy"
+		}
+		if code != 0 || !oks[want] || strings.Contains(out, notA) || strings.Contains(out, notB) {
+			t.Fatalf("%q: want only ok %s; exit %d\n%s", args, want, code, out)
 		}
 	}
 	for _, args := range [][]string{{"nosuch"}, {"-tags", "fast"}, {"-check"}} {

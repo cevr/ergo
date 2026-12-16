@@ -86,6 +86,14 @@ func Describe(s State) string {
 	}
 }
 
+// DescribeOfAMovingCarNamesItsDirection: a moving car says where it moves
+// and at which floor it stands.
+law DescribeOfAMovingCarNamesItsDirection(at uint8, up bool) {
+	let s = Moving{At: int(at), Up: up, Calls: floors.New(), Served: 0}
+	let said = if up { "moving up at \(at) " } else { "moving down at \(at) " }
+	strings.HasPrefix(Describe(s), said)
+}
+
 // StopText is how a run ended.
 func StopText(s Stopped) string { "stopped at \(s.At); calls served: \(s.Served)" }
 

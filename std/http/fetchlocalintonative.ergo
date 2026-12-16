@@ -1,0 +1,645 @@
+// The native body of the streamed local fetch: runtime/v1/http's
+// HTTPFetchLocalInto (Go's policy loop over its client and server joined
+// by a pipe) in Ergo, calling the in-memory handle directly. Held to the
+// Go binding, through InMemoryNetwork's SendURLInto, by
+// FetchLocalIntoStreamsFinalAcceptedBodyAsGo.
+
+import option
+import strconv
+import strings
+import sync
+import url
+import utf8
+
+// intoPathSet and intoQuerySet are the ASCII printable bytes the WHATWG
+// URL Standard's path and special-query percent-encode sets add to the
+// C0 control set, as Go's webPathSet and webQuerySet state them.
+let intoPathSet = " \"#<>?^`{}"
+let intoQuerySet = " \"#<>'"
+
+// intoURL is an absolute http(s) URL as HTTPFetchLocalInto's policy loop
+// reads one: the origin's scheme and host as written, the host's parts
+// for its canonical origin, the path as segments percent-encoded as the
+// standard serializes them, and the encoded query when the URL has a
+// "?".
+type intoURL { scheme string, host string, hostname string, port string, user bool, path []string, query option.Option[string] }
+
+// intoMalformed is a SendFailed of kind Malformed (3), as Go's
+// httpFailed(httpMalformed, reason) answers a URL it refuses.
+func intoMalformed(reason string) SendFailed {
+	SendFailed{Kind: 3, Reason: reason, Limit: 0}
+}
+
+// intoClean is the standard's input cleanup, as Go's webClean does it:
+// invalid UTF-8 bytes read as U+FFFD each, every tab and newline is
+// removed, and leading and trailing C0 controls and spaces are removed.
+func intoClean(s string) string {
+	let mut b = strings.NewBuilder()
+	let mut i = 0
+	for i < s.Len() {
+		let d = utf8.DecodeRuneInString(s[i:s.Len()])
+		if d.Rune != rune(9) && d.Rune != rune(10) && d.Rune != rune(13) {
+			b.WriteString(utf8.RuneText(d.Rune))
+		}
+		i = i + d.Size
+	}
+	let t = b.String()
+	let mut lo = 0
+	for lo < t.Len() && t[lo] <= byte(' ') {
+		lo = lo + 1
+	}
+	let mut hi = t.Len()
+	for hi > lo && t[hi-1] <= byte(' ') {
+		hi = hi - 1
+	}
+	t[lo:hi]
+}
+
+// intoUpperHex is v's low four bits as an upper-case hex digit.
+func intoUpperHex(v int) string {
+	"0123456789ABCDEF"[(v & 15) : (v&15)+1]
+}
+
+// intoEncode percent-encodes s: a C0 control, DEL, a byte of a
+// non-ASCII character and a byte of set become %XX in upper-case hex;
+// every other byte, "%" included, stays as it is, so an escape the URL
+// holds (valid or not) is kept, as Go's webEncode does.
+func intoEncode(s string, set string) string {
+	let mut b = strings.NewBuilder()
+	for i in 0..s.Len() {
+		let c = s[i]
+		if c < byte(0x20) || c >= byte(0x7f) || strings.IndexByte(set, c) >= 0 {
+			let v = int(c)
+			b.WriteString("%" + intoUpperHex(v/16) + intoUpperHex(v%16))
+		} else {
+			b.WriteByte(c)
+		}
+	}
+	b.String()
+}
+
+// intoSingleDot is "." or "%2e" in either case, as Go's webSingleDot.
+func intoSingleDot(seg string) bool {
+	seg == "." || strings.EqualFold(seg, "%2e")
+}
+
+// intoDoubleDot is ".." in any spelling with %2e, as Go's webDoubleDot.
+func intoDoubleDot(seg string) bool {
+	let l = strings.ToLower(seg)
+	l == ".." || l == ".%2e" || l == "%2e." || l == "%2e%2e"
+}
+
+// intoWebPath is the standard's path state for a special URL: path
+// (after its first slash) is split at "/" and "\\", each segment is
+// encoded, "." and ".." (in any spelling with %2e) are removed with the
+// segment before them, and a dot segment at the end leaves an empty
+// last segment. It is Go's webPath over base.
+func intoWebPath(base []string, path string) []string {
+	let mut segs = []string{}
+	for s in base {
+		segs = segs.Append(s)
+	}
+	let mut start = 0
+	for i in 0..path.Len()+1 {
+		let isSep = i < path.Len() && (path[i] == byte('/') || path[i] == byte('\\'))
+		if isSep || i == path.Len() {
+			let seg = path[start:i]
+			if intoDoubleDot(seg) {
+				if segs.Len() > 0 {
+					segs = segs[0 : segs.Len()-1]
+				}
+				if !isSep {
+					segs = segs.Append("")
+				}
+			} else if intoSingleDot(seg) {
+				if !isSep {
+					segs = segs.Append("")
+				}
+			} else {
+				segs = segs.Append(intoEncode(seg, intoPathSet))
+			}
+			start = i + 1
+		}
+	}
+	segs
+}
+
+// intoCutRest is rest with its fragment dropped, split at its first
+// "?": the path text, and the encoded query when rest has a "?". It is
+// Go's webRest head.
+func intoCutRest(rest string) (string, option.Option[string]) {
+	let noFrag = match strings.Cut(rest, "#") {
+	case option.Some as h:
+		h.Value.Before
+	case option.None:
+		rest
+	}
+	match strings.Cut(noFrag, "?") {
+	case option.Some as h:
+		(h.Value.Before, option.Some{intoEncode(h.Value.After, intoQuerySet)})
+	case option.None:
+		(noFrag, option.None)
+	}
+}
+
+// intoRest reads the path and query of rest, the part of a URL after
+// its authority, onto o: with a base of None (an absolute path) one
+// leading slash is dropped first, with a base path an empty path keeps
+// the base. A fragment is dropped. It is Go's webRest.
+func intoRest(o intoURL, base option.Option[[]string], rest string) intoURL {
+	let (pathText, query) = intoCutRest(rest)
+	match base {
+	case option.Some as b:
+		if pathText == "" {
+			return intoURL{..o, path: intoCloneSegs(b.Value), query: query}
+		}
+		return intoURL{..o, path: intoWebPath(b.Value[0:b.Value.Len()-1], pathText), query: query}
+	case option.None:
+		let mut p = pathText
+		if strings.HasPrefix(p, "/") || strings.HasPrefix(p, "\\") {
+			p = p[1:p.Len()]
+		}
+		return intoURL{..o, path: intoWebPath([]string{}, p), query: query}
+	}
+}
+
+// intoCloneSegs is xs copied.
+func intoCloneSegs(xs []string) []string {
+	let mut out = []string{}
+	for x in xs {
+		out = out.Append(x)
+	}
+	out
+}
+
+// intoSlashAt is whether s has a "/" or "\\" at i, as Go's slash does
+// in its resolve.
+func intoSlashAt(s string, i int) bool {
+	i < s.Len() && (s[i] == byte('/') || s[i] == byte('\\'))
+}
+
+// intoFirstOf is the index of the first byte of s that set holds, or -1.
+func intoFirstOf(s string, set string) int {
+	let mut found = -1
+	for i in 0..s.Len() {
+		if found < 0 && strings.IndexByte(set, s[i]) >= 0 {
+			found = i
+		}
+	}
+	found
+}
+
+// intoParse parses raw, an absolute http(s) URL whose scheme is
+// followed by two slashes ("/" or "\\"). The authority, up to the
+// next "/", "\\", "?" or "#", is parsed by url.Parse as Go parses it;
+// the canonical origin is checked per hop, as Go's networkOrigin
+// checks it. It is Go's webParse.
+func intoParse(raw string) intoURL fails SendFailed {
+	let cleaned = intoClean(raw)
+	let cut = match strings.Cut(cleaned, ":") {
+	case option.Some as h:
+		h.Value
+	case option.None:
+		return intoMalformed("the URL must have an http(s) origin without user information")
+	}
+	let scheme = strings.ToLower(cut.Before)
+	let after = cut.After
+	if (scheme != "http" && scheme != "https") || after.Len() < 2 || !intoSlashAt(after, 0) || !intoSlashAt(after, 1) {
+		return intoMalformed("the URL must have an http(s) origin without user information")
+	}
+	let tail = after[2:after.Len()]
+	let mut end = tail.Len()
+	for i in 0..tail.Len() {
+		let c = tail[i]
+		if end == tail.Len() && (c == byte('/') || c == byte('\\') || c == byte('?') || c == byte('#')) {
+			end = i
+		}
+	}
+	let parsed = url.Parse(scheme + "://" + tail[0:end]) catch {
+	case url.Malformed:
+		return intoMalformed("invalid request URL")
+	}
+	let user = match parsed.User {
+	case option.Some:
+		true
+	case option.None:
+		false
+	}
+	intoRest(intoURL{scheme: scheme, host: parsed.Host, hostname: url.Hostname(parsed), port: url.Port(parsed), user: user, path: []string{}, query: option.None}, option.None, tail[end:tail.Len()])
+}
+
+// intoSchemeOk reports whether s is a URL scheme: a letter, then
+// letters, digits, "+", "-" and ".", as Go's webScheme does.
+func intoSchemeOk(s string) bool {
+	if s == "" {
+		return false
+	}
+	let mut ok = true
+	for i in 0..s.Len() {
+		let c = s[i]
+		let letter = (c >= byte('a') && c <= byte('z')) || (c >= byte('A') && c <= byte('Z'))
+		if !letter && !(i > 0 && ((c >= byte('0') && c <= byte('9')) || c == byte('+') || c == byte('-') || c == byte('.'))) {
+			ok = false
+		}
+	}
+	ok
+}
+
+// intoResolve is the standard's parse of location against w, for a
+// special URL: a scheme makes it absolute; two slashes keep only the
+// scheme; one slash keeps the origin; "?" keeps the path; "#" keeps
+// path and query; any other text replaces the last segment of the
+// path. It is Go's webURL.resolve.
+func intoResolve(w intoURL, location string) intoURL fails SendFailed {
+	let mut loc = intoClean(location)
+	let i = intoFirstOf(loc, ":/\\?#")
+	if i > 0 && loc[i] == byte(':') && intoSchemeOk(loc[0:i]) {
+		let rest = loc[i+1 : loc.Len()]
+		if !strings.EqualFold(loc[0:i], w.scheme) || strings.HasPrefix(rest, "//") || strings.HasPrefix(rest, "\\\\") || strings.HasPrefix(rest, "/\\") || strings.HasPrefix(rest, "\\/") {
+			return try intoParse(loc)
+		}
+		loc = rest
+	}
+	if intoSlashAt(loc, 0) && intoSlashAt(loc, 1) {
+		return try intoParse(w.scheme + ":" + loc)
+	}
+	if intoSlashAt(loc, 0) {
+		return intoRest(w, option.None, loc)
+	}
+	if strings.HasPrefix(loc, "?") {
+		return intoRest(w, option.Some{w.path}, loc)
+	}
+	if loc == "" || strings.HasPrefix(loc, "#") {
+		return w
+	}
+	return intoRest(w, option.Some{w.path[0 : w.path.Len()-1]}, loc)
+}
+
+// intoJoin is xs joined at "/".
+func intoJoin(xs []string) string {
+	let mut out = ""
+	for i, x in xs {
+		if i > 0 {
+			out = out + "/"
+		}
+		out = out + x
+	}
+	out
+}
+
+// intoRawPath is w's request path: "/" and its segments joined.
+func intoRawPath(w intoURL) string {
+	"/" + intoJoin(w.path)
+}
+
+// intoTarget is w's request target: its path and, when it has one, its
+// query after a "?".
+func intoTarget(w intoURL) string {
+	let base = intoRawPath(w)
+	match w.query {
+	case option.Some as q:
+		base + "?" + q.Value
+	case option.None:
+		base
+	}
+}
+
+// intoText is w whole, as Go's webURL.String writes it: its origin and
+// its target.
+func intoText(w intoURL) string {
+	w.scheme + "://" + w.host + intoTarget(w)
+}
+
+// intoPortBad is whether port is not a number a port can hold, as
+// Go's networkOrigin's ParseUint of 16 bits refuses it.
+func intoPortBad(port string) bool {
+	if port == "" {
+		return false
+	}
+	let mut n = uint64(0)
+	let mut bad = false
+	for i in 0..port.Len() {
+		let c = port[i]
+		if c < byte('0') || c > byte('9') {
+			bad = true
+		} else {
+			n = n*uint64(10) + uint64(c-byte('0'))
+			if n > uint64(65535) {
+				bad = true
+			}
+		}
+	}
+	bad
+}
+
+// intoCanonicalParts is an origin identity, not a hostname suffix:
+// scheme, case-insensitive host and effective port must all agree, and
+// a URL with user information is refused. It is Go's networkOrigin
+// over the parts, with canonicalOrigin's text.
+func intoCanonicalParts(scheme string, hostname string, port string, user bool, opaque bool) string fails SendFailed {
+	if (scheme != "http" && scheme != "https") || hostname == "" || user || opaque {
+		return intoMalformed("the URL must have an http(s) origin without user information")
+	}
+	match canonicalOrigin(scheme, hostname, port, user, "") {
+	case option.Some as c:
+		c.Value
+	case option.None:
+		if intoPortBad(port) {
+			return intoMalformed("invalid URL port")
+		}
+		if strings.Contains(hostname, ":") {
+			return intoMalformed("invalid IPv6 host")
+		}
+		return intoMalformed("the URL must have an http(s) origin without user information")
+	}
+}
+
+// intoBoundOwner is owner canonicalized as a credential's bound origin,
+// or the Malformed SendFailed Go's loop answers for an owner it cannot
+// read.
+func intoBoundOwner(owner string) string fails SendFailed {
+	let parsed = url.Parse(owner) catch {
+	case url.Malformed:
+		return intoMalformed("invalid credential origin")
+	}
+	let user = match parsed.User {
+	case option.Some:
+		true
+	case option.None:
+		false
+	}
+	try intoCanonicalParts(parsed.Scheme, url.Hostname(parsed), url.Port(parsed), user, parsed.Opaque != "")
+}
+
+// intoAllowed is whether origin passes the policy: any origin, or one
+// the policy lists.
+func intoAllowed(origin string, origins []string, anyOrigin bool) bool {
+	if anyOrigin {
+		return true
+	}
+	for o in origins {
+		if o == origin {
+			return true
+		}
+	}
+	false
+}
+
+// intoBadFieldValue is whether a field value holds a CR, LF or NUL, as
+// Go's loop refuses such a header.
+func intoBadFieldValue(v string) bool {
+	strings.IndexByte(v, byte('\r')) >= 0 || strings.IndexByte(v, byte('\n')) >= 0 || strings.IndexByte(v, byte(0)) >= 0
+}
+
+// intoLocation is the Location of a redirect response, or "" when resp
+// is not one or has none: its status is 301, 302, 303, 307 or 308 and
+// the first field named Location, ignoring ASCII case, gives it. It is
+// Go's httpLocation.
+func intoLocation(resp Response) string {
+	if resp.Status != 301 && resp.Status != 302 && resp.Status != 303 && resp.Status != 307 && resp.Status != 308 {
+		return ""
+	}
+	match Header(resp.Header, "Location") {
+	case option.Some as h:
+		h.Value
+	case option.None:
+		""
+	}
+}
+
+// intoDecodedPath is rawPath decoded as Serve decodes a path, or
+// rawPath itself when it holds a bad escape.
+func intoDecodedPath(rawPath string) string {
+	let out = decodePathBody(rawPath) catch {
+	case BadEscape:
+		return rawPath
+	}
+	out
+}
+
+// intoFinal is the final hop of the streamed fetch. No body is read
+// for HEAD, 204 or 304, as Go's client reads none there, so the body
+// those answers carry is suppressed whole. A status accepts refuses
+// fails StatusRefused with the body's first 1024 bytes and put gets
+// nothing; a body over MaxBodyBytes fails SendFailed TooLarge before
+// any part; any other non-empty body goes to put in one part. The
+// returned response's body is empty, as the binding's is.
+func intoFinal(resp Response, method string, limits Limits, accepts func(status int) bool, put func(part string) fails SinkFailed) Response fails SendFailed | StatusRefused | SinkFailed {
+	let mut body = resp.Body
+	if method == "HEAD" || resp.Status == 204 || resp.Status == 304 {
+		body = ""
+	}
+	if !accepts(resp.Status) {
+		return StatusRefused{Status: resp.Status, Prefix: refusedPrefix(body)}
+	}
+	if body.Len() > limits.MaxBodyBytes {
+		return SendFailed{Kind: 2, Reason: "the response is over its MaxBodyBytes budget", Limit: limits.MaxBodyBytes}
+	}
+	if body != "" {
+		try put(body)
+	}
+	Response{Status: resp.Status, Header: resp.Header, Body: ""}
+}
+
+// fetchLocalIntoBody is HTTPFetchLocalInto in Ergo: the initial and
+// every resolved redirect origin is checked against the policy before
+// an exchange, a credential is selected anew from its owner on each
+// hop and sent only to that origin, and redirects are followed up to
+// hops (NoRedirects is -1, Follow(0) refuses the first hop) without
+// delivering any redirect hop's body to put. The final response is
+// intoFinal's, held to Go's by FetchLocalIntoStreamsFinalAcceptedBodyAsGo.
+func fetchLocalIntoBody[R](origins []string, anyOrigin bool, limits Limits, hops int, method string, rawURL string, header []Field, owners []string, credentials []Field, body string, accepts func(status int) bool, put func(part string) fails SinkFailed, handle func(origin string, method string, path string, rawPath string, query []Field, header []Field, body string) Response needs R) Response fails SendFailed | OriginRefused | RedirectLimit | StatusRefused | SinkFailed needs R {
+	if !validToken(method) || owners.Len() != credentials.Len() || hops < -1 {
+		return SendFailed{Kind: 3, Reason: "invalid network request", Limit: 0}
+	}
+	for f in header {
+		if !validToken(f.Name) || intoBadFieldValue(f.Value) {
+			return SendFailed{Kind: 3, Reason: "invalid network header: " + f.Name, Limit: 0}
+		}
+	}
+	for f in credentials {
+		if !validToken(f.Name) || intoBadFieldValue(f.Value) {
+			return SendFailed{Kind: 3, Reason: "invalid network header: " + f.Name, Limit: 0}
+		}
+	}
+	let mut bound = []string{}
+	for owner in owners {
+		bound = bound.Append(try intoBoundOwner(owner))
+	}
+	let mut u = try intoParse(rawURL)
+	let mut curMethod = method
+	let mut curBody = body
+	let mut followed = 0
+	for {
+		let origin = try intoCanonicalParts(u.scheme, u.hostname, u.port, u.user, false)
+		if !intoAllowed(origin, origins, anyOrigin) {
+			return OriginRefused{Origin: origin}
+		}
+		let mut fields = []Field{}
+		for f in header {
+			fields = fields.Append(f)
+		}
+		for i, f in credentials {
+			if bound[i] == origin {
+				fields = fields.Append(f)
+			}
+		}
+		let query = match u.query {
+		case option.Some as q:
+			ParseQuery(q.Value)
+		case option.None:
+			[]Field{}
+		}
+		let rawPath = intoRawPath(u)
+		let resp = handle(origin, curMethod, intoDecodedPath(rawPath), rawPath, query, fields, curBody)
+		let location = intoLocation(resp)
+		if location == "" || hops == -1 {
+			return try intoFinal(resp, curMethod, limits, accepts, put)
+		}
+		if followed >= hops {
+			return RedirectLimit{URL: intoText(u), Limit: hops}
+		}
+		followed = followed + 1
+		let next = try intoResolve(u, location)
+		if (resp.Status == 303 && curMethod != "HEAD") || ((resp.Status == 301 || resp.Status == 302) && curMethod != "GET" && curMethod != "HEAD") {
+			curMethod = "GET"
+			curBody = ""
+		}
+		u = next
+	}
+}
+
+// intoCauseText is a RequestFailed's cause as text, as SendURLInto's
+// conversion of a SendFailed names it: the law's two sides read alike.
+func intoCauseText(c Cause) string {
+	match c {
+	case Refused as r:
+		"refused:" + r.Reason
+	case Transport as r:
+		"transport:" + r.Reason
+	case TooLarge as t:
+		"toolarge:" + strconv.Itoa(t.Limit)
+	case Malformed as m:
+		"malformed:" + m.Reason
+	}
+}
+
+// intoSendText is a SendFailed as intoCauseText reads the cause
+// causeOf makes of it.
+func intoSendText(f SendFailed) string {
+	if f.Kind == 0 {
+		"refused:" + f.Reason
+	} else if f.Kind == 1 {
+		"transport:" + f.Reason
+	} else if f.Kind == 2 {
+		"toolarge:" + strconv.Itoa(f.Limit)
+	} else {
+		"malformed:" + f.Reason
+	}
+}
+
+// intoRunGo is one streamed exchange through Go's InMemoryNetwork: its
+// handler answers path "/first" with a redirect to "/second" when
+// redirect holds, "/big" and "/sink" with 200, and "/first" and
+// "/second" otherwise with status, all with finalBody. Its answer as
+// text is its status or failure, and the sink it filled.
+func intoRunGo(urlPath string, status int, finalBody string, redirect bool, limits Limits, sinkFails bool) string {
+	let sink = sync.NewRef[string]("")
+	let put = func(part string) fails SinkFailed {
+		if sinkFails {
+			return SinkFailed{Reason: "into-sink"}
+		}
+		sink.Update(func(s string) string { s + part })
+	}
+	let n = InMemoryNetwork(AnyOrigin, limits, Follow{MaxHops: 5}, func(origin string, r Request) Response fails Started needs Streaming {
+		if r.Path == "/first" && redirect {
+			Response{Status: 302, Header: []Field{Field{Name: "Location", Value: "/second"}}, Body: "into-redirect-body"}
+		} else if r.Path == "/second" || r.Path == "/first" {
+			Response{Status: status, Header: []Field{}, Body: finalBody}
+		} else {
+			Response{Status: 200, Header: []Field{}, Body: finalBody}
+		}
+	}) catch {
+	case InvalidClient, InvalidLimits:
+		return "badnetwork:" + sink.Get()
+	}
+	let r = URLRequest{URL: "http://a.test" + urlPath, Method: "GET", Header: []Field{}, Credentials: []Credential{}, Body: ""}
+	let resp = n.SendURLInto(r, AnySuccess, put) catch {
+	case StatusRefused as s:
+		return "refusedstatus:" + strconv.Itoa(s.Status) + ":" + s.Prefix + ":" + sink.Get()
+	case SinkFailed as s:
+		return "sink:" + s.Reason + ":" + sink.Get()
+	case RequestFailed as f:
+		return "requestfailed:" + intoCauseText(f.Cause) + ":" + sink.Get()
+	case OriginRefused as o:
+		return "origin:" + o.Origin + ":" + sink.Get()
+	case RedirectLimit as l:
+		return "redirect:" + l.URL + ":" + strconv.Itoa(l.Limit) + ":" + sink.Get()
+	}
+	"ok:" + strconv.Itoa(resp.Status) + ":" + resp.Body + ":" + sink.Get()
+}
+
+// intoRunNative is intoRunGo's exchange through fetchLocalIntoBody,
+// with the same handler by path and the same answers.
+func intoRunNative(urlPath string, status int, finalBody string, redirect bool, limits Limits, sinkFails bool) string {
+	let sink = sync.NewRef[string]("")
+	let put = func(part string) fails SinkFailed {
+		if sinkFails {
+			return SinkFailed{Reason: "into-sink"}
+		}
+		sink.Update(func(s string) string { s + part })
+	}
+	let resp = fetchLocalIntoBody([]string{}, true, limits, 5, "GET", "http://a.test"+urlPath, []Field{}, []string{}, []Field{}, "", func(st int) bool { Accepts(AnySuccess, st) }, put, func(origin string, method string, path string, rawPath string, query []Field, header []Field, body string) Response {
+		if path == "/first" && redirect {
+			Response{Status: 302, Header: []Field{Field{Name: "Location", Value: "/second"}}, Body: "into-redirect-body"}
+		} else if path == "/second" || path == "/first" {
+			Response{Status: status, Header: []Field{}, Body: finalBody}
+		} else {
+			Response{Status: 200, Header: []Field{}, Body: finalBody}
+		}
+	}) catch {
+	case StatusRefused as s:
+		return "refusedstatus:" + strconv.Itoa(s.Status) + ":" + s.Prefix + ":" + sink.Get()
+	case SinkFailed as s:
+		return "sink:" + s.Reason + ":" + sink.Get()
+	case SendFailed as f:
+		return "requestfailed:" + intoSendText(f) + ":" + sink.Get()
+	case OriginRefused as o:
+		return "origin:" + o.Origin + ":" + sink.Get()
+	case RedirectLimit as l:
+		return "redirect:" + l.URL + ":" + strconv.Itoa(l.Limit) + ":" + sink.Get()
+	}
+	"ok:" + strconv.Itoa(resp.Status) + ":" + resp.Body + ":" + sink.Get()
+}
+
+// FetchLocalIntoStreamsFinalAcceptedBodyAsGo: the native streamed
+// fetch and Go's in-memory streamed fetch give the sink and the caller
+// the same answer. The final status is statusPick's pick of 200, 201,
+// 204, 301 with no Location, 304, 404 and 500, its body is body (kept
+// short), and redirect draws whether "/first" redirects to "/second"
+// with a body of its own or answers at once; a forced redirect to 200
+// streams no redirect body, a final body past a 16-byte budget fails
+// TooLarge with the sink empty, a refused 404's prefix rides with
+// StatusRefused, and a sink that refuses fails SinkFailed.
+law FetchLocalIntoStreamsFinalAcceptedBodyAsGo(statusPick uint8, body string, redirect bool) {
+	let statuses = []int{200, 201, 204, 301, 304, 404, 500}
+	let status = statuses[int(statusPick)%statuses.Len()]
+	let trimmed = if body.Len() > 200 { body[0:200] } else { body }
+	let finalBody = "into:" + trimmed + ":end"
+	let generous = Limits{MaxBodyBytes: 1 << 16, MaxHeaderBytes: 1 << 16, IdleTimeout: 30s, ReadHeaderTimeout: 10s, ReadBodyTimeout: 10s}
+	let mut ok = true
+	if intoRunGo("/first", status, finalBody, redirect, generous, false) != intoRunNative("/first", status, finalBody, redirect, generous, false) {
+		ok = false
+	}
+	if intoRunGo("/first", 200, finalBody, true, generous, false) != intoRunNative("/first", 200, finalBody, true, generous, false) {
+		ok = false
+	}
+	let tight = Limits{MaxBodyBytes: 16, MaxHeaderBytes: 1 << 16, IdleTimeout: 30s, ReadHeaderTimeout: 10s, ReadBodyTimeout: 10s}
+	if intoRunGo("/big", 200, finalBody+"-0123456789-0123456789", false, tight, false) != intoRunNative("/big", 200, finalBody+"-0123456789-0123456789", false, tight, false) {
+		ok = false
+	}
+	if intoRunGo("/sink", 200, "into-sink-body", false, generous, true) != intoRunNative("/sink", 200, "into-sink-body", false, generous, true) {
+		ok = false
+	}
+	ok
+}

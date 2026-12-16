@@ -49,6 +49,9 @@ func rawSockname(int) (string, int)                       { return "", rawNoSys 
 func rawPeername(int) (string, int)                       { return "", rawNoSys }
 func rawSendFDs(int, string, string) (int, int)           { return 0, rawNoSys }
 func rawRecvFDs(int, int, int) (string, string, int, int) { return "", "", 0, rawNoSys }
+func rawDup(int) (int, int)                               { return -1, rawNoSys }
+func rawKind(int) (int, int)                              { return 0, rawNoSys }
+func rawOpenFile(string) (int, int, int)                  { return -1, rawNoSys, 0 }
 
 func osAdoptFD(int) (*FD, error) {
 	return nil, errUnixUnsupported

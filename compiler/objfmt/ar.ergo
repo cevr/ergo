@@ -1,0 +1,401 @@
+import strconv
+
+// ArMember is one member of a System V `ar` static archive: its name and
+// its raw bytes (for example, one ELF64 relocatable object).
+type ArMember {
+	Name  string,
+	Bytes []byte,
+}
+
+// ArSymbol is one entry of an archive's symbol directory: the symbol name and
+// the zero-based index of the member that defines it.
+type ArSymbol {
+	Name   string,
+	Member int,
+}
+
+// CorruptArchive reports a malformed System V `ar` archive: what is wrong and
+// the byte offset where the problem was found.
+type CorruptArchive {
+	Reason string,
+	Offset uint32,
+}
+
+// WriteArchive encodes members and their symbol directory as a deterministic
+// System V `ar` archive: the 8-byte !<arch>\n magic, a `/` symbol table
+// holding big-endian member header offsets when symbols is non-empty, a `//`
+// extended-filename table when a member name exceeds 15 bytes (or is empty),
+// 60-byte ASCII headers with zeroed mtime, uid and gid and mode 0644, and a
+// newline pad byte after each odd-length payload.
+func WriteArchive(members []ArMember, symbols []ArSymbol) []byte {
+	let mut longTable = NewBuf()
+	let mut longOff = []int{}
+	for i in 0..members.Len() {
+		let name = members[i].Name
+		if name.Len() > 15 || name == "" {
+			longOff = longOff.Append(longTable.Size())
+			longTable.RawText(name)
+			longTable.RawText("/\n")
+		} else {
+			longOff = longOff.Append(-1)
+		}
+	}
+	let longBytes = longTable.Bytes()
+	let mut symPayload = NewBuf()
+	let hasSym = symbols.Len() > 0
+	let mut symSize = 0
+	if hasSym {
+		symSize = 4 + 4*symbols.Len()
+		for s in symbols {
+			symSize = symSize + s.Name.Len() + 1
+		}
+	}
+	let mut pos = 8
+	if hasSym {
+		pos = pos + 60 + arAligned(symSize)
+	}
+	if longBytes.Len() > 0 {
+		pos = pos + 60 + arAligned(longBytes.Len())
+	}
+	let mut memberOffs = []uint32{}
+	for m in members {
+		memberOffs = memberOffs.Append(uint32(pos))
+		pos = pos + 60 + arAligned(m.Bytes.Len())
+	}
+	if hasSym {
+		arU32BE(&symPayload, uint32(symbols.Len()))
+		for s in symbols {
+			let mut off = 0
+			if s.Member >= 0 && s.Member < members.Len() {
+				off = int(memberOffs[s.Member])
+			}
+			arU32BE(&symPayload, uint32(off))
+		}
+		for s in symbols {
+			symPayload.RawText(s.Name)
+			symPayload.U8(uint32(0))
+		}
+	}
+	let mut out = NewBufCap(pos)
+	out.RawText("!<arch>\n")
+	if hasSym {
+		arWriteEntry(&out, "/", "0", symPayload.Bytes())
+	}
+	if longBytes.Len() > 0 {
+		arWriteEntry(&out, "//", "0", longBytes)
+	}
+	for i in 0..members.Len() {
+		let nameField = if longOff[i] >= 0 {
+			"/" + strconv.Itoa(longOff[i])
+		} else {
+			members[i].Name + "/"
+		}
+		arWriteEntry(&out, nameField, "100644", members[i].Bytes)
+	}
+	out.Bytes()
+}
+
+func arAligned(n int) int {
+	if n%2 != 0 {
+		n + 1
+	} else {
+		n
+	}
+}
+
+func arU32BE(w mut Buf, x uint32) {
+	w.U8((x >> uint32(24)) & uint32(0xff))
+	w.U8((x >> uint32(16)) & uint32(0xff))
+	w.U8((x >> uint32(8)) & uint32(0xff))
+	w.U8(x & uint32(0xff))
+}
+
+func arBE32At(bs []byte, at int) uint32 {
+	(uint32(bs[at]) << uint32(24)) | (uint32(bs[at+1]) << uint32(16)) | (uint32(bs[at+2]) << uint32(8)) | uint32(bs[at+3])
+}
+
+func arPadField(w mut Buf, s string, width int) {
+	let n = if s.Len() < width { s.Len() } else { width }
+	if n > 0 {
+		w.RawText(s[0:n])
+	}
+	for _ in 0..width-n {
+		w.U8(uint32(32))
+	}
+}
+
+func arHeader(w mut Buf, nameField string, mode string, size int) {
+	arPadField(&w, nameField, 16)
+	arPadField(&w, "0", 12)
+	arPadField(&w, "0", 6)
+	arPadField(&w, "0", 6)
+	arPadField(&w, mode, 8)
+	arPadField(&w, strconv.Itoa(size), 10)
+	w.RawText("`\n")
+}
+
+// arWriteEntry writes one archive entry: its 60-byte header, its payload, and
+// the newline alignment byte after an odd-length payload.
+func arWriteEntry(w mut Buf, nameField string, mode string, payload []byte) {
+	arHeader(&w, nameField, mode, payload.Len())
+	w.RawBytes(payload)
+	if payload.Len()%2 != 0 {
+		w.U8(uint32(10))
+	}
+}
+
+func arTrimRightSpaces(s string) string {
+	let mut n = s.Len()
+	for n > 0 {
+		if s[n-1] != byte(32) {
+			break
+		}
+		n = n - 1
+	}
+	s[0:n]
+}
+
+func arParseDec(s string) (int, bool) {
+	if s.Len() == 0 {
+		return (0, false)
+	}
+	let mut v = 0
+	for i in 0..s.Len() {
+		let c = s[i]
+		if c < byte(48) || c > byte(57) {
+			return (0, false)
+		}
+		v = v*10 + int(c-byte(48))
+	}
+	(v, true)
+}
+
+// ReadArchive decodes a System V `ar` archive into its members and the names
+// in its symbol directory. It rejects bad magic, truncated headers or
+// payloads, headers not ending in `\x60\n, odd-aligned headers or payloads
+// without their newline pad, malformed long-name or symbol tables, and symbol
+// entries whose offsets do not name a member header.
+func ReadArchive(data []byte) ([]ArMember, []string) fails CorruptArchive {
+	if data.Len() < 8 {
+		return CorruptArchive{Reason: "archive is shorter than its magic", Offset: uint32(0)}
+	}
+	if data[0:8].Text() != "!<arch>\n" {
+		return CorruptArchive{Reason: "archive magic is not !<arch>", Offset: uint32(0)}
+	}
+	let mut members = []ArMember{}
+	let mut symbols = []string{}
+	let mut longNames = []byte{}
+	let mut haveLong = false
+	let mut haveSym = false
+	let mut symOffsets = []uint32{}
+	let mut symNames = []string{}
+	let mut memberOffs = []int{}
+	let mut pos = 8
+	for pos < data.Len() {
+		if pos%2 != 0 {
+			return CorruptArchive{Reason: "member header is not even-aligned", Offset: uint32(pos)}
+		}
+		if pos+60 > data.Len() {
+			return CorruptArchive{Reason: "truncated member header", Offset: uint32(pos)}
+		}
+		let hdr = data[pos : pos+60]
+		if hdr[58] != byte(0x60) || hdr[59] != byte(0x0a) {
+			return CorruptArchive{Reason: "member header terminator is not 0x60 0x0a", Offset: uint32(pos + 58)}
+		}
+		let sizeText = arTrimRightSpaces(hdr[48:58].Text())
+		let (size, sizeOk) = arParseDec(sizeText)
+		if !sizeOk {
+			return CorruptArchive{Reason: "member size field is not decimal", Offset: uint32(pos + 48)}
+		}
+		let dataStart = pos + 60
+		if size > data.Len()-dataStart {
+			return CorruptArchive{Reason: "member payload exceeds archive", Offset: uint32(dataStart)}
+		}
+		let payload = data[dataStart : dataStart+size]
+		let mut next = dataStart + size
+		if size%2 != 0 {
+			if next >= data.Len() {
+				return CorruptArchive{Reason: "missing pad byte after odd-length member", Offset: uint32(next)}
+			}
+			if data[next] != byte(10) {
+				return CorruptArchive{Reason: "odd-length member pad byte is not newline", Offset: uint32(next)}
+			}
+			next = next + 1
+		}
+		let nameTrim = arTrimRightSpaces(hdr[0:16].Text())
+		if nameTrim == "/" {
+			if haveSym {
+				return CorruptArchive{Reason: "duplicate symbol table", Offset: uint32(pos)}
+			}
+			haveSym = true
+			if payload.Len() < 4 {
+				return CorruptArchive{Reason: "symbol table shorter than its count", Offset: uint32(dataStart)}
+			}
+			let count = int(arBE32At(payload, 0))
+			if count > (payload.Len()-4)/4 {
+				return CorruptArchive{Reason: "symbol table count exceeds its offsets", Offset: uint32(dataStart)}
+			}
+			let mut at = 4 + 4*count
+			for i in 0..count {
+				symOffsets = symOffsets.Append(arBE32At(payload, 4+4*i))
+				let start = at
+				for at < payload.Len() && payload[at] != byte(0) {
+					at = at + 1
+				}
+				if at >= payload.Len() {
+					return CorruptArchive{Reason: "unterminated symbol name", Offset: uint32(dataStart + at)}
+				}
+				symNames = symNames.Append(payload[start:at].Text())
+				at = at + 1
+			}
+			if at != payload.Len() {
+				return CorruptArchive{Reason: "trailing bytes in symbol table", Offset: uint32(dataStart + at)}
+			}
+		} else {
+			if nameTrim == "//" {
+				if haveLong {
+					return CorruptArchive{Reason: "duplicate extended-filename table", Offset: uint32(pos)}
+				}
+				haveLong = true
+				longNames = payload.Clone()
+			} else {
+				let mut name = ""
+				if nameTrim.Len() > 0 && nameTrim[0] == byte('/') {
+					let (off, offOk) = arParseDec(nameTrim[1:])
+					if !offOk {
+						return CorruptArchive{Reason: "long-name offset is not decimal", Offset: uint32(pos)}
+					}
+					if !haveLong {
+						return CorruptArchive{Reason: "long-name reference before extended-filename table", Offset: uint32(pos)}
+					}
+					if off >= longNames.Len() {
+						return CorruptArchive{Reason: "long-name offset exceeds extended-filename table", Offset: uint32(pos)}
+					}
+					let mut end = -1
+					let mut k = off
+					for k+1 < longNames.Len() {
+						if longNames[k] == byte('/') && longNames[k+1] == byte(10) {
+							end = k
+							break
+						}
+						k = k + 1
+					}
+					if end < 0 {
+						return CorruptArchive{Reason: "unterminated long name in extended-filename table", Offset: uint32(pos)}
+					}
+					name = longNames[off:end].Text()
+				} else {
+					if nameTrim.Len() == 0 || nameTrim[nameTrim.Len()-1] != byte('/') {
+						return CorruptArchive{Reason: "short member name lacks trailing slash", Offset: uint32(pos)}
+					}
+					name = nameTrim[0 : nameTrim.Len()-1]
+				}
+				memberOffs = memberOffs.Append(pos)
+				members = members.Append(ArMember{Name: name, Bytes: payload.Clone()})
+			}
+		}
+		pos = next
+	}
+	for i in 0..symOffsets.Len() {
+		if !arHasMemberOffset(memberOffs, int(symOffsets[i])) {
+			return CorruptArchive{Reason: "symbol table offset does not name a member header", Offset: symOffsets[i]}
+		}
+		symbols = symbols.Append(symNames[i])
+	}
+	(members, symbols)
+}
+
+func arHasMemberOffset(offs []int, want int) bool {
+	for i in 0..offs.Len() {
+		if offs[i] == want {
+			return true
+		}
+	}
+	false
+}
+
+func arAllHeadersEven(raw []byte) bool {
+	let mut pos = 8
+	for pos < raw.Len() {
+		if pos%2 != 0 || pos+60 > raw.Len() {
+			return false
+		}
+		let (size, ok) = arParseDec(arTrimRightSpaces(raw[pos+48 : pos+58].Text()))
+		if !ok {
+			return false
+		}
+		let next = pos + 60 + size
+		if next > raw.Len() {
+			return false
+		}
+		if size%2 != 0 {
+			if next >= raw.Len() || raw[next] != byte(10) {
+				return false
+			}
+			pos = next + 1
+		} else {
+			pos = next
+		}
+	}
+	pos == raw.Len()
+}
+
+// ArchiveRoundTripsOddEvenAndLongNames verifies that an archive of odd,
+// even, empty and long-named members with a symbol directory encodes with
+// every member header at an even offset and decodes back to the same members
+// and symbols: names, bytes and symbol entries round-trip identically.
+law ArchiveRoundTripsOddEvenAndLongNames(sizes []uint8) {
+	let mut members = []ArMember{}
+	members = members.Append(ArMember{Name: "odd.o", Bytes: []byte{byte(1), byte(2), byte(3)}})
+	members = members.Append(ArMember{Name: "even.o", Bytes: []byte{byte(4), byte(5), byte(6), byte(7)}})
+	members = members.Append(ArMember{Name: "empty.o", Bytes: []byte{}})
+	members = members.Append(ArMember{Name: "a_very_long_member_name_12345.o", Bytes: []byte{byte(9), byte(8), byte(7), byte(6), byte(5)}})
+	let mut symbols = []ArSymbol{}
+	symbols = symbols.Append(ArSymbol{Name: "odd_symbol", Member: 0})
+	symbols = symbols.Append(ArSymbol{Name: "long_symbol_name_for_member_index_three", Member: 3})
+	let mut derived = []ArSymbol{}
+	for i in 0..sizes.Len() {
+		let n = int(sizes[i] % uint8(13))
+		let mut bs = []byte{}
+		for j in 0..n {
+			bs = bs.Append(byte((j*7 + i*13) % 251))
+		}
+		let name = if i%3 == 0 {
+			"member_with_a_long_name_" + strconv.Itoa(i) + ".o"
+		} else {
+			"m" + strconv.Itoa(i) + ".o"
+		}
+		let idx = members.Len()
+		members = members.Append(ArMember{Name: name, Bytes: bs})
+		derived = derived.Append(ArSymbol{Name: "sym_" + strconv.Itoa(i), Member: idx})
+	}
+	for s in derived {
+		symbols = symbols.Append(s)
+	}
+	let raw = WriteArchive(members, symbols)
+	let (gotMembers, gotSymbols) = ReadArchive(raw) catch {
+	case CorruptArchive:
+		return false
+	}
+	let mut ok = raw.Len() >= 8 && raw[0:8].Text() == "!<arch>\n" && arAllHeadersEven(raw)
+	if gotMembers.Len() != members.Len() || gotSymbols.Len() != symbols.Len() {
+		ok = false
+	}
+	for i in 0..members.Len() {
+		if i >= gotMembers.Len() {
+			return false
+		}
+		if gotMembers[i].Name != members[i].Name || gotMembers[i].Bytes.Text() != members[i].Bytes.Text() {
+			ok = false
+		}
+	}
+	for i in 0..symbols.Len() {
+		if i >= gotSymbols.Len() {
+			return false
+		}
+		if gotSymbols[i] != symbols[i].Name {
+			ok = false
+		}
+	}
+	ok
+}

@@ -2,6 +2,18 @@
   "about": "Mutants of std tasks, each killed by a law beside the code it changes.",
   "mutants": [
     {
+      "name": "tasks-race-body-losers-not-stopped",
+      "origin": "wf10 STD-TASKS-RACE-IS-ERGO-OVER-A-SET-P1",
+      "file": "std/tasks/racenative.ergo",
+      "decl": "raceChain",
+      "from": "\t\tlet _ = signals.Pop() catch {\n\t\tcase queue.Closed:\n\t\t\traceSignal\n\t\t}",
+      "to": "\t\tfor _ in 0..blocks.Len() {\n\t\t\tlet _ = signals.Pop() catch {\n\t\t\tcase queue.Closed:\n\t\t\t\traceSignal\n\t\t\t}\n\t\t}",
+      "rule": "Race stops every other block as soon as the first ends and returns at its instant; waiting for every block lets the losers run to completion (Tasks Race, runtime/rt/tasks.go RaceSpan).",
+      "killers": [
+        "std/tasks:law:RaceBodyAgreesWithGo"
+      ]
+    },
+    {
       "name": "tasks-newset-logfailures-as-failfast",
       "origin": "wf10 SPEC-NATIVE-FIBER-DEFECT-CONTAINMENT",
       "file": "std/tasks/tasks.ergo",

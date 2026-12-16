@@ -1,3 +1,6 @@
+import option
+import slices
+
 // BoardID identifies a board with the stated encoding "brd_<n>".
 type BoardID = string
 
@@ -411,11 +414,18 @@ type Command =
 	| ExpireTask{Board string, ID MessageID}
 
 // State is the pure projected state folded from the event log.
+// ChannelThreads, ThreadReplies and ThreadLastAt are an index of Messages
+// (IndexThreads builds it from them alone; Apply keeps it as messages are
+// posted), so a request lists a channel's threads or a thread's replies
+// without visiting every message the log holds.
 type State {
 	Boards         Map[string, BoardRecord],
 	Channels       Map[string, Channel],
 	Messages       Map[MessageID, Message],
 	ThreadLast     Map[MessageID, MessageID],
+	ChannelThreads Map[string, []MessageID],
+	ThreadReplies  Map[MessageID, []MessageID],
+	ThreadLastAt   Map[MessageID, Timestamp],
 	Principals     Map[PrincipalID, Principal],
 	Profiles       Map[ActorID, Profile],
 	Grants         Map[string, []Grant],
@@ -476,6 +486,9 @@ func InitialState(admins []Principal, now Timestamp) State {
 		Channels:       Map[string, Channel]{},
 		Messages:       Map[MessageID, Message]{},
 		ThreadLast:     Map[MessageID, MessageID]{},
+		ChannelThreads: Map[string, []MessageID]{},
+		ThreadReplies:  Map[MessageID, []MessageID]{},
+		ThreadLastAt:   Map[MessageID, Timestamp]{},
 		Principals:     principals,
 		Profiles:       Map[ActorID, Profile]{},
 		Grants:         Map[string, []Grant]{}.Put(DefaultBoard, initGrants),
@@ -489,4 +502,100 @@ func InitialState(admins []Principal, now Timestamp) State {
 		Head:           Map[string, Cursor]{}.Put(DefaultBoard, 0),
 		Version:        0,
 	}
+}
+
+// IndexThreads is s with its thread index (ChannelThreads, ThreadReplies,
+// ThreadLastAt) built from s.Messages alone, as Apply keeps it: a store
+// that reads its projection back (SQLite on open) rebuilds the index here.
+// Each channel's roots (key ChannelKey of the root's board and channel)
+// run newest last activity first, then by ID descending; each root's
+// replies run by ID ascending; a root's last activity is the latest
+// CreatedAt of it and its replies.
+func IndexThreads(s State) State {
+	let mut last = Map[MessageID, Timestamp]{}
+	let mut replies = Map[MessageID, []MessageID]{}
+	for id, m in s.Messages {
+		if m.Re == "" {
+			last = last.Put(id, m.CreatedAt)
+		} else {
+			replies = replies.Put(m.Re, repliesOf(replies, m.Re).Append(id))
+		}
+	}
+	let mut sortedReplies = Map[MessageID, []MessageID]{}
+	for root, ids in replies {
+		let sorted = slices.Sort(ids)
+		sortedReplies = sortedReplies.Put(root, sorted)
+		match last.Get(root) {
+		case option.Some[Timestamp] as at:
+			let mut latest = at.Value
+			for rid in sorted {
+				match s.Messages.Get(rid) {
+				case option.Some[Message] as r:
+					if r.Value.CreatedAt > latest {
+						latest = r.Value.CreatedAt
+					}
+				case option.None:
+				}
+			}
+			last = last.Put(root, latest)
+		case option.None:
+		}
+	}
+	let mut channels = Map[string, []MessageID]{}
+	for id, m in s.Messages {
+		if m.Re == "" {
+			let key = ChannelKey(m.Board, m.Channel)
+			channels = channels.Put(key, threadsOf(channels, key).Append(id))
+		}
+	}
+	let mut sortedChannels = Map[string, []MessageID]{}
+	for key, ids in channels {
+		sortedChannels = sortedChannels.Put(key, slices.SortFunc(ids, func(a MessageID, b MessageID) int {
+			if threadBefore(last, a, b) {
+				-1
+			} else if threadBefore(last, b, a) {
+				1
+			} else {
+				0
+			}
+		}))
+	}
+	State{..s, ChannelThreads: sortedChannels, ThreadReplies: sortedReplies, ThreadLastAt: last}
+}
+
+// ThreadIndexIsItsMessages: after any run of posts, replies, edits and
+// deletes, the thread index Apply kept equals the one IndexThreads builds
+// from the messages alone.
+law ThreadIndexIsItsMessages(steps []int) {
+	let s0 = InitialState(SamplePrincipals(), 0)
+	let mut s = s0
+	let mut posted = []MessageID{}
+	for i, k in steps {
+		let pick = ((k % 1000) + 1000) % 1000
+		let at = Timestamp(if pick%7 == 0 { 500 - i } else { 10 + i })
+		let caller = SampleAdminCaller()
+		let target = if posted.Len() == 0 { "" } else { posted[pick%posted.Len()] }
+		let cmd = if target != "" && pick%3 == 1 {
+			ReplyMessage{Caller: caller, Board: DefaultBoard, Re: target, Text: "reply \(i)", After: "", Labels: Map[string, string]{}, NoSync: false, From: "", IdempotencyKey: ""}
+		} else if target != "" && pick%11 == 2 {
+			EditMessage{Caller: caller, Board: DefaultBoard, ID: target, Text: "edit \(i)", IfRevision: 0}
+		} else if target != "" && pick%13 == 3 {
+			DeleteMessage{Caller: caller, Board: DefaultBoard, ID: target, IfRevision: 0}
+		} else {
+			PostMessage{Caller: caller, Board: DefaultBoard, Channel: if pick%2 == 0 { "dev" } else { "dev/ops" }, Text: "post \(i)", Labels: Map[string, string]{}, NoSync: false, From: "", IdempotencyKey: ""}
+		}
+		let evts = Decide(s, cmd, at) catch {
+		case Refusal:
+			[]Event{}
+		}
+		s = Fold(s, Stamp(s, evts))
+		for e in evts {
+			match e.Payload {
+			case MessagePosted as p:
+				posted = posted.Append(p.Message.ID)
+			case _:
+			}
+		}
+	}
+	s == IndexThreads(s)
 }

@@ -83,7 +83,7 @@ func writeUndefinedTable(out mut strings.Builder, title string, link LinkSummary
 // collects every strong undefined ELF64 symbol across the closure + runtime
 // start + reached nativert units, and reports all undefined symbols by owner lane.
 func linkClosure(p load.Program, root string, externsText string, snap mut mir.Program, emittedBuild []mir.Func, emittedByName Map[string, mir.Func], entryEmitted bool, allEmitted bool, reach ReachSummary) LinkSummary {
-	let startObj = objfmt.WriteELF64(objfmt.RuntimeStartX64("main", "ergo_rt_init")) catch {
+	let startObj = runtimeStartObject(linkArch) catch {
 	case objfmt.ObjError as o:
 		return LinkSummary{Checked: true, Links: false, Undefined: []UndefSymbol{}, LinkError: "start object: " + o.Reason, Missing: []UndefSymbol{}}
 	}

@@ -12,7 +12,9 @@
    reference-counted block (ergo_rc_alloc) the caller owns; a []string's
    elements each own one.
 
-   Freestanding: no libc; direct system calls (ergo_sys_fs.c). */
+   Freestanding: no libc; direct system calls (ergo_sys_fs.c), or on
+   macOS libSystem's (ergo_sys_fs_darwin.c), which takes and gives the
+   Linux words and records this file reads. */
 
 #include "ergo_rt.h"
 #include "ergo_sysno.h"
@@ -23,12 +25,31 @@ enum {
     H_EINTR = 4,
     H_ENOTDIR = 20,
     H_EINVAL = 22,
+#if defined(__APPLE__)
+    /* Darwin's numbers where they differ from Linux's (<sys/errno.h>):
+       the errno a body here makes itself is the host's, as std's
+       darwinErrnoText reads it. */
+    H_ENOSYS = 78,
+    H_ENAMETOOLONG = 63,
+    H_ENOTSUP_X = 45,
+#else
     H_ENOSYS = 38,
     H_ENAMETOOLONG = 36,
+    H_ENOTSUP_X = 95,
+#endif
     H_RENAME_EXCHANGE = 2,
     H_AT_FDCWD = -100,
     H_O_RDONLY_CLOEXEC = 02000000,
+#if defined(__APPLE__)
+    /* ergo_sys_fs_darwin.c maps x86-64 Linux's bits (L_O_*) to Darwin's. */
     H_O_DIRECTORY = 0200000,
+#elif defined(__aarch64__)
+    H_O_DIRECTORY = 040000,
+#elif defined(__x86_64__)
+    H_O_DIRECTORY = 0200000,
+#else
+#error "ergo_fs: no O_DIRECTORY for this target"
+#endif
     H_AT_SYMLINK_NOFOLLOW = 0x100,
     H_S_IFMT = 0170000,
     H_S_IFDIR = 0040000,
@@ -1025,7 +1046,11 @@ enum {
     W_ENOENT = 2,
     W_ENOTDIR = 20,
     W_EISDIR = 21,
+#if defined(__APPLE__)
+    W_ELOOP = 62,
+#else
     W_ELOOP = 40,
+#endif
     W_O_WRONLY = 01,
     W_O_CREAT = 0100,
     W_O_EXCL = 0200,
@@ -1159,6 +1184,12 @@ int64_t ergo_fs_exchange(const uint8_t *p, int64_t n, const uint8_t *q, int64_t 
     do {
         e = ergo_sys_renameat2(H_AT_FDCWD, a, H_AT_FDCWD, b, H_RENAME_EXCHANGE);
     } while (e == -H_EINTR);
+#if defined(__APPLE__)
+    /* exchange_darwin.go: RENAME_SWAP unsupported is ENOTSUP too. */
+    if (e == -H_ENOTSUP_X) {
+        return H_ENOSYS;
+    }
+#endif
     if (e == -H_ENOSYS || e == -H_EINVAL) {
         return H_ENOSYS;
     }
@@ -1229,11 +1260,19 @@ typedef struct ErgoHostClone {
 } ErgoHostClone;
 
 enum {
+#if defined(__APPLE__)
+    W_EOPNOTSUPP = 102,
+#else
     W_FICLONE = 0x40049409, /* _IOW(0x94, 9, int), linux/fs.h */
     W_ENOTTY = 25,
-    W_ENOSYS = 38,
-    W_EOPNOTSUPP = 95
+    W_EOPNOTSUPP = 95,
+#endif
+    W_ENOSYS = H_ENOSYS
 };
+
+#if defined(__APPLE__)
+int64_t ergo_sys_clonefile(int32_t src_fd, const char *dst_path);
+#endif
 
 static ErgoHostClone clone_answer(int64_t err, int64_t stage) {
     ErgoHostClone r;
@@ -1246,7 +1285,10 @@ static ErgoHostClone clone_answer(int64_t err, int64_t stage) {
    (O_EXCL, mode 0600 less the umask) and FICLONE it from from. The errno
    and its stage: 0 from, 1 to (nothing made), 2 the clone with to made, 3
    no clone on this file system (EOPNOTSUPP, ENOTTY, ENOSYS, EINVAL) with
-   to made. The Ergo body gives to its mode or removes it. */
+   to made. The Ergo body gives to its mode or removes it.
+   On macOS (fs_clone_darwin.go) one fclonefileat makes to as a clone of
+   the open from: 0 from, 1 to, 4 no clone on this file system (ENOTSUP,
+   EOPNOTSUPP, ENOSYS, EINVAL) with nothing made. */
 ErgoHostClone ergo_fs_clone(const uint8_t *p, int64_t n, const uint8_t *q, int64_t m) {
     char from[HOST_PATH_MAX], to[HOST_PATH_MAX];
     int64_t e = ergo_host_cpath(p, n, from);
@@ -1261,6 +1303,19 @@ ErgoHostClone ergo_fs_clone(const uint8_t *p, int64_t n, const uint8_t *q, int64
     if (src < 0) {
         return clone_answer(-src, 0);
     }
+#if defined(__APPLE__)
+    do {
+        e = ergo_sys_clonefile((int32_t)src, to);
+    } while (e == -H_EINTR);
+    (void)ergo_sys_close((int32_t)src);
+    if (e == 0) {
+        return clone_answer(0, 0);
+    }
+    if (e == -H_ENOTSUP_X || e == -W_EOPNOTSUPP || e == -W_ENOSYS || e == -H_EINVAL) {
+        return clone_answer(-e, 4);
+    }
+    return clone_answer(-e, 1);
+#else
     int64_t dst = w_open(to, W_O_WRONLY | W_O_CREAT | W_O_EXCL, 0600);
     if (dst < 0) {
         (void)ergo_sys_close((int32_t)src);
@@ -1278,6 +1333,7 @@ ErgoHostClone ergo_fs_clone(const uint8_t *p, int64_t n, const uint8_t *q, int64
         return clone_answer(-e, 3);
     }
     return clone_answer(-e, 2);
+#endif
 }
 
 static int64_t w_write_all(int32_t fd, const uint8_t *t, int64_t tn) {
@@ -1497,7 +1553,7 @@ enum {
     OWN_FIEMAP_LAST = 0x00000001u,
     OWN_FIEMAP_SHARED = 0x00002000u,
     OWN_FIEMAP_BATCH = 64,
-#if defined(__aarch64__)
+#if defined(__aarch64__) && !defined(__APPLE__)
     OWN_O_NOFOLLOW = 0100000
 #else
     OWN_O_NOFOLLOW = 0400000
@@ -1833,7 +1889,11 @@ enum {
     H_LOCK_EX = 2,
     H_LOCK_NB = 4,
     H_LOCK_UN = 8,
+#if defined(__APPLE__)
+    H_EWOULDBLOCK = 35,
+#else
     H_EWOULDBLOCK = 11,
+#endif
     H_EISDIR = 21,
     H_O_RDWR = 02,
     H_O_CREAT = 0100,
@@ -2057,10 +2117,22 @@ enum {
     ROOT_MAX_LINKS = 8,
     ROOT_MAX_STEPS = 255,
     ROOT_MAX_RESTARTS = 8,
+#if defined(__APPLE__)
+    H_ELOOP = 62,
+#else
     H_ELOOP = 40,
+#endif
     H_EMLINK = 31,
-    H_ENOTSUP = 95,
+    H_ENOTSUP = H_ENOTSUP_X,
+#if defined(__APPLE__)
     H_O_NOFOLLOW = 0400000
+#elif defined(__aarch64__)
+    H_O_NOFOLLOW = 0100000
+#elif defined(__x86_64__)
+    H_O_NOFOLLOW = 0400000
+#else
+#error "ergo_fs: no O_NOFOLLOW for this target"
+#endif
 };
 
 void ergo_root_drop_payload(void *h) {

@@ -180,6 +180,20 @@ func EscapeModPath(path string) string {
 	out.String()
 }
 
+// HashModuleFiles is the h1: dirhash of the module zip that holds files
+// (each a path relative to the module root, and its bytes) under mv's
+// path@version/ prefix: what HashZipBytes gives for that zip, with no zip
+// built (golang.org/x/mod/sumdb/dirhash Hash1).
+func HashModuleFiles(mv ModVer, files Map[string, string]) string {
+	let prefix = mv.Path + "@" + mv.Version + "/"
+	let mut summary = strings.NewBuilder()
+	for e in maps.Entries(files) {
+		let (rel, text) = e
+		strings.WriteString(&summary, hex.Encode(sha256.Sum(text))+"  "+prefix+rel+"\n")
+	}
+	"h1:" + base64.Encode(base64.StdEncoding, sha256.Sum(strings.String(summary)))
+}
+
 // H1Hex is the hexadecimal text of the 32 digest bytes a verified h1: names.
 func H1Hex(h1 string) string {
 	let raw = base64.Decode(base64.StdEncoding, strings.TrimPrefix(h1, "h1:")) catch {

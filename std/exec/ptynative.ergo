@@ -1,0 +1,675 @@
+import os
+import sync
+
+// The native bodies of PTY and of ExecOpenPTY and ExecReattachPTY live
+// over the PTY and raw-descriptor system calls: ptyOps are the raw
+// primitives (open, reattach, dup, size, resize, read, write, close),
+// each answering an errno as its integer (0 for none), so the body maps
+// a failure's reason with os.ErrnoText as Go's exec does. The body is
+// the one native body on both routes: PTYViaAgreesWithGo gives it an
+// in-memory store backed by newMemBody and holds every step equal to
+// Go's NewMemorySessions PTY.
+
+// ptyOps are the PTY primitives a ptyBody runs over: open allocates a
+// master descriptor, an optional parent-held slave descriptor (-1 if
+// none) and the slave path; reattach duplicates and adopts descriptor
+// fd; dup duplicates one with close-on-exec set; size reads the window
+// size; resize sets it; read gives the bytes ready on fd (at most max,
+// 0 bytes with errno 0 at EOF); write gives the bytes written from
+// data; close closes fd. Each error is the syscall's errno.
+type ptyOps {
+	open     func() (int, int, string, int),
+	reattach func(int) (int, int),
+	dup      func(int) (int, int),
+	size     func(int) (int, int, int, int, int),
+	resize   func(int, int, int, int, int) int,
+	read     func(int, int) (string, int),
+	write    func(int, string) (int, int),
+	close    func(int) int,
+}
+
+// ptyState is one PTY handle: its master descriptor, parent-held slave
+// descriptor (-1 if none), slave path, and whether it is closed.
+type ptyState { fd int, slaveFd int, slavePath string, closed bool }
+
+// ptyBody is one owned pseudo-terminal over ptyOps, behind one
+// sync.Ref as handles of one PTY share its state. Its operations give
+// what Go's PTY gives: Fd is -1 once closed, Close is idempotent, and
+// DupFD, Size, Resize, Read and Write fail "pty is closed" once closed.
+type ptyBody { state sync.Ref[ptyState], ops ptyOps }
+
+// openPTYVia is ExecOpenPTY's native body over ops: a master descriptor
+// and its slave path, failing with the errno's text when the system
+// call fails.
+func openPTYVia(ops ptyOps) ptyBody fails Failed | Unsupported {
+	let (fd, slaveFd, slavePath, e) = ops.open()
+	if e != 0 {
+		fail Failed{Name: "pty", Reason: os.ErrnoText(e)}
+	}
+	ptyBody{state: sync.NewRef[ptyState](ptyState{fd: fd, slaveFd: slaveFd, slavePath: slavePath, closed: false}), ops: ops}
+}
+
+// reattachPTYVia is ExecReattachPTY's native body over ops: duplicates
+// descriptor fd with close-on-exec set and wraps the copy in a PTY,
+// failing with the errno's text when the system call refuses fd.
+func reattachPTYVia(ops ptyOps, fd int) ptyBody fails Failed | Unsupported {
+	let (nfd, e) = ops.reattach(fd)
+	if e != 0 {
+		fail Failed{Name: "pty", Reason: os.ErrnoText(e)}
+	}
+	ptyBody{state: sync.NewRef[ptyState](ptyState{fd: nfd, slaveFd: -1, slavePath: "", closed: false}), ops: ops}
+}
+
+// Close releases p and any open slave handle. A second Close does nothing.
+func Close(p ptyBody) {
+	let s = p.state.Get()
+	if s.closed {
+		return
+	}
+	p.state.Set(ptyState{fd: s.fd, slaveFd: -1, slavePath: "", closed: true})
+	if s.slaveFd >= 0 {
+		let _ = p.ops.close(s.slaveFd)
+	}
+	let _ = p.ops.close(s.fd)
+}
+
+// Fd returns p's master file descriptor number, or -1 if closed.
+func Fd(p ptyBody) int {
+	let s = p.state.Get()
+	if s.closed {
+		return -1
+	}
+	s.fd
+}
+
+// DupFD duplicates the master descriptor with close-on-exec set and
+// returns the raw integer descriptor for handoff across processes.
+func DupFD(p ptyBody) int fails Failed | Unsupported {
+	let s = p.state.Get()
+	if s.closed {
+		fail Failed{Name: "pty", Reason: "pty is closed"}
+	}
+	let (nfd, e) = p.ops.dup(s.fd)
+	if e != 0 {
+		fail Failed{Name: "pty", Reason: os.ErrnoText(e)}
+	}
+	nfd
+}
+
+// SlavePath returns the slave terminal device path if known, or "".
+func SlavePath(p ptyBody) string {
+	let s = p.state.Get()
+	if s.closed {
+		return ""
+	}
+	s.slavePath
+}
+
+// CloseSlave closes any parent-held slave terminal handle without
+// closing the master descriptor. A second CloseSlave does nothing.
+func CloseSlave(p ptyBody) {
+	let s = p.state.Get()
+	if s.slaveFd < 0 {
+		return
+	}
+	p.state.Set(ptyState{fd: s.fd, slaveFd: -1, slavePath: s.slavePath, closed: s.closed})
+	let _ = p.ops.close(s.slaveFd)
+}
+
+// Size reads the current terminal window size.
+func Size(p ptyBody) Winsize fails Failed | Unsupported {
+	let s = p.state.Get()
+	if s.closed {
+		fail Failed{Name: "pty", Reason: "pty is closed"}
+	}
+	let (rows, cols, xpixels, ypixels, e) = p.ops.size(s.fd)
+	if e != 0 {
+		fail Failed{Name: "pty", Reason: os.ErrnoText(e)}
+	}
+	Winsize{Rows: rows, Cols: cols, XPixels: xpixels, YPixels: ypixels}
+}
+
+// Resize updates the terminal window size after checking its bounds.
+func Resize(p ptyBody, ws Winsize) fails Failed | Unsupported {
+	if !ValidWinsize(ws) {
+		fail Failed{Name: "pty", Reason: "invalid terminal window size"}
+	}
+	let s = p.state.Get()
+	if s.closed {
+		fail Failed{Name: "pty", Reason: "pty is closed"}
+	}
+	let e = p.ops.resize(s.fd, ws.Rows, ws.Cols, ws.XPixels, ws.YPixels)
+	if e != 0 {
+		fail Failed{Name: "pty", Reason: os.ErrnoText(e)}
+	}
+}
+
+// Read reads available bytes from the master descriptor, returning ""
+// on EOF when the slave closes.
+func Read(p ptyBody) string fails Failed | Unsupported {
+	let s = p.state.Get()
+	if s.closed {
+		fail Failed{Name: "pty", Reason: "pty is closed"}
+	}
+	let (text, e) = p.ops.read(s.fd, 32768)
+	if e != 0 {
+		fail Failed{Name: "pty", Reason: os.ErrnoText(e)}
+	}
+	text
+}
+
+// Write writes data completely to the master descriptor.
+func Write(p ptyBody, data string) fails Failed | Unsupported {
+	let s = p.state.Get()
+	if s.closed {
+		fail Failed{Name: "pty", Reason: "pty is closed"}
+	}
+	let mut remaining = data
+	for {
+		let (n, e) = p.ops.write(s.fd, remaining)
+		if e != 0 {
+			fail Failed{Name: "pty", Reason: os.ErrnoText(e)}
+		}
+		if n == 0 && remaining.Len() > 0 {
+			fail Failed{Name: "pty", Reason: "short write"}
+		}
+		if n >= remaining.Len() {
+			return
+		}
+		remaining = remaining[n:remaining.Len()]
+	}
+}
+
+// ptyBodyMemErrno is the errno an in-memory PTY failure stands for: an
+// invalid window size's EINVAL, a closed slave's EIO, otherwise EBADF (a
+// closed or wrong descriptor).
+func ptyBodyMemErrno(f Failed) int {
+	match f.Reason {
+	case "invalid terminal window size":
+		22
+	case "PTY slave has closed":
+		5
+	case _:
+		9
+	}
+}
+
+// ptyBodyMemOps is ptyOps over the in-memory store b: memOpenPTY for
+// open (with Go's /dev/mempty path), memReattachPTY for both reattach
+// and dup (it increments the terminal's reference count and allocates a
+// new descriptor as Go's dupPTYFD does), memPTYSize, memPTYResize,
+// memPTYRead, memPTYWrite and memCloseFD. A failure becomes its errno
+// as ptyBodyMemErrno spells it.
+func ptyBodyMemOps(b memBody) ptyOps {
+	ptyOps{
+		open: func() (int, int, string, int) {
+			let fd = memOpenPTY(b)
+			(fd, -1, "/dev/mempty/\(fd)", 0)
+		},
+		reattach: func(fd int) (int, int) {
+			let nfd = memReattachPTY(b, fd) catch {
+			case Failed as f:
+				return (-1, ptyBodyMemErrno(f))
+			}
+			(nfd, 0)
+		},
+		dup: func(fd int) (int, int) {
+			let nfd = memReattachPTY(b, fd) catch {
+			case Failed as f:
+				return (-1, ptyBodyMemErrno(f))
+			}
+			(nfd, 0)
+		},
+		size: func(fd int) (int, int, int, int, int) {
+			let ws = memPTYSize(b, fd) catch {
+			case Failed as f:
+				return (0, 0, 0, 0, ptyBodyMemErrno(f))
+			}
+			(ws.Rows, ws.Cols, ws.XPixels, ws.YPixels, 0)
+		},
+		resize: func(fd int, rows int, cols int, xpixels int, ypixels int) int {
+			memPTYResize(b, fd, Winsize{Rows: rows, Cols: cols, XPixels: xpixels, YPixels: ypixels}) catch {
+			case Failed as f:
+				return ptyBodyMemErrno(f)
+			}
+			0
+		},
+		read: func(fd int, _ int) (string, int) {
+			let text = memPTYRead(b, fd) catch {
+			case Failed as f:
+				return ("", ptyBodyMemErrno(f))
+			}
+			(text, 0)
+		},
+		write: func(fd int, data string) (int, int) {
+			memPTYWrite(b, fd, data) catch {
+			case Failed as f:
+				return (0, ptyBodyMemErrno(f))
+			}
+			(data.Len(), 0)
+		},
+		close: func(fd int) int {
+			memCloseFD(b, fd)
+			0
+		},
+	}
+}
+
+// ptyBodyGoReason maps Go's memory-session wording to the body's
+// wording: the body names its closed flag "pty is closed", and an
+// invalid or closed descriptor is EBADF's text. Go's own "invalid
+// terminal window size" stays exact.
+func ptyBodyGoReason(reason string) string {
+	match reason {
+	case "PTY is closed":
+		"pty is closed"
+	case "invalid or closed PTY descriptor":
+		os.ErrnoText(9)
+	case "PTY slave has closed":
+		os.ErrnoText(5)
+	case _:
+		reason
+	}
+}
+
+func ptyBodySizeCode(p ptyBody) string {
+	let ws = Size(p) catch {
+	case Failed as f:
+		return "fail|" + f.Name + "|" + f.Reason
+	case Unsupported:
+		return "unsupported"
+	}
+	"ok|\(ws.Rows)|\(ws.Cols)|\(ws.XPixels)|\(ws.YPixels)"
+}
+
+func ptyBodyGoSizeCode(p PTY) string {
+	let ws = p.Size() catch {
+	case Failed as f:
+		return "fail|" + f.Name + "|" + ptyBodyGoReason(f.Reason)
+	case Unsupported:
+		return "unsupported"
+	}
+	"ok|\(ws.Rows)|\(ws.Cols)|\(ws.XPixels)|\(ws.YPixels)"
+}
+
+func ptyBodyResizeCode(p ptyBody, ws Winsize) string {
+	Resize(p, ws) catch {
+	case Failed as f:
+		return "fail|" + f.Name + "|" + f.Reason
+	case Unsupported:
+		return "unsupported"
+	}
+	"ok"
+}
+
+func ptyBodyGoResizeCode(p PTY, ws Winsize) string {
+	p.Resize(ws) catch {
+	case Failed as f:
+		return "fail|" + f.Name + "|" + ptyBodyGoReason(f.Reason)
+	case Unsupported:
+		return "unsupported"
+	}
+	"ok"
+}
+
+func ptyBodyReadCode(p ptyBody) string {
+	let text = p.Read() catch {
+	case Failed as f:
+		return "fail|" + f.Name + "|" + f.Reason
+	case Unsupported:
+		return "unsupported"
+	}
+	"ok|" + text
+}
+
+func ptyBodyGoReadCode(p PTY) string {
+	let text = p.Read() catch {
+	case Failed as f:
+		return "fail|" + f.Name + "|" + ptyBodyGoReason(f.Reason)
+	case Unsupported:
+		return "unsupported"
+	}
+	"ok|" + text
+}
+
+func ptyBodyWriteCode(p ptyBody, data string) string {
+	p.Write(data) catch {
+	case Failed as f:
+		return "fail|" + f.Name + "|" + f.Reason
+	case Unsupported:
+		return "unsupported"
+	}
+	"ok"
+}
+
+func ptyBodyGoWriteCode(p PTY, data string) string {
+	p.Write(data) catch {
+	case Failed as f:
+		return "fail|" + f.Name + "|" + ptyBodyGoReason(f.Reason)
+	case Unsupported:
+		return "unsupported"
+	}
+	"ok"
+}
+
+func ptyBodyDupCode(p ptyBody) string {
+	let nfd = p.DupFD() catch {
+	case Failed as f:
+		return "fail|" + f.Name + "|" + f.Reason
+	case Unsupported:
+		return "unsupported"
+	}
+	"ok|\(nfd)"
+}
+
+func ptyBodyGoDupCode(p PTY) string {
+	let nfd = p.DupFD() catch {
+	case Failed as f:
+		return "fail|" + f.Name + "|" + ptyBodyGoReason(f.Reason)
+	case Unsupported:
+		return "unsupported"
+	}
+	"ok|\(nfd)"
+}
+
+func ptyBodyReattachCode(ops ptyOps, fd int) string {
+	let p = reattachPTYVia(ops, fd) catch {
+	case Failed as f:
+		return "fail|" + f.Name + "|" + f.Reason
+	case Unsupported:
+		return "unsupported"
+	}
+	let code = "ok|\(p.Fd())|\(SlavePath(p))"
+	p.Close()
+	code
+}
+
+func ptyBodyGoReattachCode(m MemorySessions, fd int) string {
+	let p = m.ReattachPTY(fd) catch {
+	case Failed as f:
+		return "fail|" + f.Name + "|" + ptyBodyGoReason(f.Reason)
+	case Denied, Unsupported:
+		return "other"
+	}
+	let code = "ok|\(p.Fd())|\(p.SlavePath())"
+	p.Close()
+	code
+}
+
+// PTYViaAgreesWithGo: each step of the PTY bodies (open, resize and
+// size, invalid resize bounds, echo write and read, CloseSlave,
+// DupFD, reattach and reattach of closed, negative and non-PTY
+// descriptors, Fd, double Close and the operations refused after
+// Close) run over a ptyOps backed by newMemBody and over Go's
+// NewMemorySessions gives the same descriptor, path, window size,
+// bytes and failure. A fixed preamble draws every required step, with
+// distinct rows and columns so a swapped resize cannot match, then
+// each byte of ops draws a fresh pair and one of resize, echo,
+// CloseSlave, DupFD with reattach, Close refusals and reattach refusal.
+// Go is asked to read only when the in-memory store says bytes or EOF
+// are ready, since Go's read would otherwise block.
+law PTYViaAgreesWithGo(rows uint8, cols uint8, ops []uint8) {
+	let pure = newMemBody()
+	let po = ptyBodyMemOps(pure)
+	let goM = NewMemorySessions([]string{})
+
+	// Open: same descriptor, slave path and initial window size.
+	let p = openPTYVia(po) catch {
+	case Failed, Unsupported:
+		return false
+	}
+	let g = goM.OpenPTY() catch {
+	case Failed, Denied, Unsupported:
+		return false
+	}
+	let pfd = p.Fd()
+	let gfd = g.Fd()
+	if pfd != gfd || SlavePath(p) != g.SlavePath() {
+		return false
+	}
+	if ptyBodySizeCode(p) != ptyBodyGoSizeCode(g) {
+		return false
+	}
+	// Resize with distinct rows and columns agrees with Go, and Size
+	// reads back the same window size.
+	let r = 1 + int(rows%250)
+	let mut c = 1 + int(cols%250)
+	if c == r {
+		c = if c < 250 { c + 1 } else { c - 1 }
+	}
+	let ws = Winsize{Rows: r, Cols: c, XPixels: int(rows % 7), YPixels: int(cols % 7)}
+	if ptyBodyResizeCode(p, ws) != ptyBodyGoResizeCode(g, ws) {
+		return false
+	}
+	if ptyBodySizeCode(p) != ptyBodyGoSizeCode(g) {
+		return false
+	}
+	// Invalid bounds fail alike.
+	let bad = Winsize{Rows: 0, Cols: 80, XPixels: 0, YPixels: 0}
+	if ptyBodyResizeCode(p, bad) != ptyBodyGoResizeCode(g, bad) {
+		return false
+	}
+	// Echo: a write to the master is read back alike.
+	if ptyBodyWriteCode(p, "hello") != ptyBodyGoWriteCode(g, "hello") {
+		return false
+	}
+	if ptyBodyReadCode(p) != ptyBodyGoReadCode(g) {
+		return false
+	}
+	// CloseSlave is idempotent and leaves the master open.
+	CloseSlave(p)
+	g.CloseSlave()
+	CloseSlave(p)
+	g.CloseSlave()
+	if p.Fd() != g.Fd() || SlavePath(p) != g.SlavePath() {
+		return false
+	}
+	if ptyBodySizeCode(p) != ptyBodyGoSizeCode(g) {
+		return false
+	}
+	// DupFD allocates the same descriptor on both sides.
+	let pdup = p.DupFD() catch {
+	case Failed, Unsupported:
+		return false
+	}
+	let gdup = g.DupFD() catch {
+	case Failed, Unsupported:
+		return false
+	}
+	if pdup != gdup {
+		return false
+	}
+	// Close makes Fd -1, empties SlavePath, is idempotent, and makes
+	// Size, Resize, DupFD, Write and Read refuse alike with Go's text.
+	p.Close()
+	g.Close()
+	if p.Fd() != -1 {
+		return false
+	}
+	if SlavePath(p) != "" {
+		return false
+	}
+	p.Close()
+	if p.Fd() != -1 {
+		return false
+	}
+	if ptyBodySizeCode(p) != "fail|pty|pty is closed" {
+		return false
+	}
+	if ptyBodyResizeCode(p, ws) != "fail|pty|pty is closed" {
+		return false
+	}
+	if ptyBodyDupCode(p) != "fail|pty|pty is closed" {
+		return false
+	}
+	if ptyBodyWriteCode(p, "z") != "fail|pty|pty is closed" {
+		return false
+	}
+	if ptyBodyReadCode(p) != "fail|pty|pty is closed" {
+		return false
+	}
+	// Reattaching the closed descriptor fails alike.
+	if ptyBodyReattachCode(po, pfd) != ptyBodyGoReattachCode(goM, pfd) {
+		return false
+	}
+	// Reattaching an open descriptor gives the same new descriptor and
+	// empty slave path, and preserves the window size.
+	let pr = reattachPTYVia(po, pdup) catch {
+	case Failed, Unsupported:
+		return false
+	}
+	let gr = goM.ReattachPTY(gdup) catch {
+	case Failed, Denied, Unsupported:
+		return false
+	}
+	if pr.Fd() != gr.Fd() || SlavePath(pr) != gr.SlavePath() {
+		pr.Close()
+		gr.Close()
+		return false
+	}
+	if ptyBodySizeCode(pr) != ptyBodyGoSizeCode(gr) {
+		pr.Close()
+		gr.Close()
+		return false
+	}
+	pr.Close()
+	gr.Close()
+	// Negative and non-PTY descriptors fail alike.
+	if ptyBodyReattachCode(po, -1) != ptyBodyGoReattachCode(goM, -1) {
+		return false
+	}
+	let (ppiper, ppipew) = memNewPipe(pure)
+	let (gpr, gpw) = goM.OpenPipe() catch {
+	case Failed, Denied, Unsupported:
+		return false
+	}
+	if gpr.Fd() != ppiper || gpw.Fd() != ppipew {
+		gpr.Close()
+		gpw.Close()
+		memCloseFD(pure, ppiper)
+		memCloseFD(pure, ppipew)
+		return false
+	}
+	if ptyBodyReattachCode(po, ppiper) != ptyBodyGoReattachCode(goM, gpr.Fd()) {
+		gpr.Close()
+		gpw.Close()
+		memCloseFD(pure, ppiper)
+		memCloseFD(pure, ppipew)
+		return false
+	}
+	gpr.Close()
+	gpw.Close()
+	memCloseFD(pure, ppiper)
+	memCloseFD(pure, ppipew)
+	// Each byte of ops draws a fresh pair and one operation on it.
+	for b in ops {
+		let n = int(b)
+		let kind = n % 6
+		let pick = n / 6
+		let pb = openPTYVia(po) catch {
+		case Failed, Unsupported:
+			return false
+		}
+		let gb = goM.OpenPTY() catch {
+		case Failed, Denied, Unsupported:
+			return false
+		}
+		if pb.Fd() != gb.Fd() || SlavePath(pb) != gb.SlavePath() {
+			pb.Close()
+			gb.Close()
+			return false
+		}
+		if kind == 4 {
+			pb.Close()
+			gb.Close()
+			let w = Winsize{Rows: r, Cols: c, XPixels: 0, YPixels: 0}
+			if pb.Fd() != -1 || SlavePath(pb) != "" ||
+				ptyBodySizeCode(pb) != "fail|pty|pty is closed" ||
+				ptyBodyResizeCode(pb, w) != "fail|pty|pty is closed" ||
+				ptyBodyDupCode(pb) != "fail|pty|pty is closed" ||
+				ptyBodyWriteCode(pb, "z") != "fail|pty|pty is closed" ||
+				ptyBodyReadCode(pb) != "fail|pty|pty is closed" {
+				return false
+			}
+		} else {
+			if kind == 0 {
+				let wr = 1 + ((pick + int(rows)) % 250)
+				let mut wc = 1 + ((pick + int(cols)) % 250)
+				if wc == wr {
+					wc = if wc < 250 { wc + 1 } else { wc - 1 }
+				}
+				let w = Winsize{Rows: wr, Cols: wc, XPixels: pick % 5, YPixels: int(cols % 5)}
+				if ptyBodyResizeCode(pb, w) != ptyBodyGoResizeCode(gb, w) {
+					pb.Close()
+					gb.Close()
+					return false
+				}
+				if ptyBodySizeCode(pb) != ptyBodyGoSizeCode(gb) {
+					pb.Close()
+					gb.Close()
+					return false
+				}
+			}
+			if kind == 1 {
+				let data = "d\(pick % 10)"
+				if ptyBodyWriteCode(pb, data) != ptyBodyGoWriteCode(gb, data) {
+					pb.Close()
+					gb.Close()
+					return false
+				}
+				if memPTYCanRead(pure, pb.Fd()) && ptyBodyReadCode(pb) != ptyBodyGoReadCode(gb) {
+					pb.Close()
+					gb.Close()
+					return false
+				}
+			}
+			if kind == 2 {
+				CloseSlave(pb)
+				gb.CloseSlave()
+				CloseSlave(pb)
+				gb.CloseSlave()
+				if ptyBodySizeCode(pb) != ptyBodyGoSizeCode(gb) {
+					pb.Close()
+					gb.Close()
+					return false
+				}
+			}
+			if kind == 3 {
+				let pd = pb.DupFD() catch {
+				case Failed, Unsupported:
+					pb.Close()
+					gb.Close()
+					return false
+				}
+				let gd = gb.DupFD() catch {
+				case Failed, Unsupported:
+					pb.Close()
+					gb.Close()
+					return false
+				}
+				if pd != gd {
+					pb.Close()
+					gb.Close()
+					return false
+				}
+				if ptyBodyReattachCode(po, pd) != ptyBodyGoReattachCode(goM, gd) {
+					pb.Close()
+					gb.Close()
+					return false
+				}
+			}
+			if kind == 5 {
+				let closedFd = pb.Fd()
+				pb.Close()
+				gb.Close()
+				if ptyBodyReattachCode(po, closedFd) != ptyBodyGoReattachCode(goM, closedFd) {
+					return false
+				}
+			} else {
+				pb.Close()
+				gb.Close()
+			}
+		}
+	}
+	true
+}

@@ -1,0 +1,17 @@
+{
+  "about": "work's application mutants; each is killed by work's package laws or the example's cases (examples:work).",
+  "mutants": [
+    {
+      "name": "work-main-baseof-ignores-dot-work-layout",
+      "origin": "wf10 EXAMPLES-WORK-MAIN-BASEOF-LAW-AND-LEDGER",
+      "file": "examples/work/cmd/work/main.ergo",
+      "decl": "baseOf",
+      "from": "\t\tif filepath.Base(filepath.Dir(home)) == \".work\" {",
+      "to": "\t\tif filepath.Base(home) == \".work\" {",
+      "rule": "baseOf recognizes the .work parent of a lane's repository folder, not a folder named .work itself (law BaseOfResolvesWorktreeLaneAndGitRoot).",
+      "killers": [
+        "examples/work/cmd/work:law:BaseOfResolvesWorktreeLaneAndGitRoot"
+      ]
+    }
+  ]
+}

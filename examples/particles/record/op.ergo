@@ -43,17 +43,46 @@ func Call[A, G](o Op[A, G], a A) option.Option[G] {
 	o.answer.Get()
 }
 
-// AnswerIsKept: the answer a test sets is the one each later call gets.
-test AnswerIsKept {
-	let o = NewOp[int, func() int]()
-	assert Calls(o).Len() == 0
-	Answer(o, func() int { 7 })
-	let got = match Call(o, 1) {
-	case option.Some{f}:
-		f()
+// CallsRecordOldestFirstAndCopiesShareLatestAnswer: every call is recorded
+// oldest first even before an answer is set, copies of an Op share its
+// calls and answer, and each answered call gets the answer set at that
+// step.
+law CallsRecordOldestFirstAndCopiesShareLatestAnswer(args []int, first int, second int) {
+	let o = NewOp[int, func(int) int]()
+	let alias = o
+	match Call(o, first) {
 	case option.None:
-		0
+	case option.Some[func(int) int]:
+		return false
 	}
-	assert got == 7
-	assert Calls(o).Len() == 1
+	assert Calls(alias) == []int{first}
+	Answer(alias, func(x int) int { x + first })
+	let mut answered = true
+	for a in args {
+		match Call(o, a) {
+		case option.Some[func(int) int] as f:
+			if f.Value(a) != a+first {
+				answered = false
+			}
+		case option.None:
+			answered = false
+		}
+	}
+	Answer(o, func(x int) int { x + second })
+	match Call(o, second) {
+	case option.Some[func(int) int] as f:
+		if f.Value(second) != second+second {
+			answered = false
+		}
+	case option.None:
+		answered = false
+	}
+	let mut want = []int{first}
+	for a in args {
+		want = want.Append(a)
+	}
+	want = want.Append(second)
+	assert answered
+	assert Calls(alias) == want
+	true
 }

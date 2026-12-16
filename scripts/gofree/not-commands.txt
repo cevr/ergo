@@ -1,0 +1,12 @@
+# Commands intentionally outside Go-free execution (env -i, coreutils-only
+# PATH, no go/cc/gcc/clang). One per line: COMMAND -- REASON.
+# scripts/gofree/rows.sh --coverage reconciles this list against
+# `ergo help`: every help command must be either covered by a row in
+# rows.tsv or named here. A command named here is not run under rows.sh.
+go -- invokes the Go toolchain itself, which a Go-free PATH refuses
+bind go -- needs a Go toolchain: reads the Go package graph to generate bindings
+replay -- dispatched to the Go-host bridge (host.Run), not the Go-free path
+ps -- dispatched to the Go-host bridge (host.Run), not the Go-free path
+bench -- dispatched to the Go-host bridge (host.Run), not the Go-free path
+lsp -- dark command (FateDark in the CLI command table): no implementation to run
+mcp -- dark command (FateDark in the CLI command table): no implementation to run

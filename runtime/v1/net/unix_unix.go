@@ -60,6 +60,53 @@ func rawWrite(fd int, data string) (int, int) {
 
 func rawClose(fd int) int { return errnoOf(syscall.Close(fd)) }
 
+// rawDup is fcntl(fd, F_DUPFD_CLOEXEC, 0) as dupCloseOnExec makes it:
+// the duplicate's descriptor and the errno.
+func rawDup(fd int) (int, int) {
+	syscall.ForkLock.RLock()
+	n, err := syscall.Dup(fd)
+	if err == nil {
+		syscall.CloseOnExec(n)
+	}
+	syscall.ForkLock.RUnlock()
+	if err != nil {
+		return -1, errnoOf(err)
+	}
+	return n, 0
+}
+
+// rawKind is getsockopt(fd, SOL_SOCKET, SO_TYPE): the socket's type and
+// the errno.
+func rawKind(fd int) (int, int) {
+	t, err := syscall.GetsockoptInt(fd, syscall.SOL_SOCKET, syscall.SO_TYPE)
+	return t, errnoOf(err)
+}
+
+// rawOpenFile opens path read-only and close-on-exec as os.Open does,
+// then fstat: the descriptor (-1 when the open failed), the errno of the
+// open or else of the fstat, and 1 when the file is a regular one.
+func rawOpenFile(path string) (int, int, int) {
+	var fd int
+	var err error
+	for {
+		fd, err = syscall.Open(path, syscall.O_RDONLY|syscall.O_CLOEXEC, 0)
+		if err != syscall.EINTR {
+			break
+		}
+	}
+	if err != nil {
+		return -1, errnoOf(err), 0
+	}
+	var st syscall.Stat_t
+	if err := syscall.Fstat(fd, &st); err != nil {
+		return fd, errnoOf(err), 0
+	}
+	if st.Mode&syscall.S_IFMT == syscall.S_IFREG {
+		return fd, 0, 1
+	}
+	return fd, 0, 0
+}
+
 // rawName is getsockname or getpeername (nr) of fd as the kernel's bytes.
 func rawName(nr uintptr, fd int) (string, int) {
 	var b [128]byte

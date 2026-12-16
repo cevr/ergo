@@ -168,6 +168,42 @@
       "killers": [
         "std/rpc:law:RpcDecodeAndLostRoundTrip"
       ]
+    },
+    {
+      "name": "rpc-next-id-starts-at-one",
+      "origin": "wf10 STD-RPC-NEXT-ID-HAS-AN-ERGO-ROW",
+      "file": "std/rpc/nextidnative.ergo",
+      "decl": "nextIDFrom",
+      "from": "\tlet prev = sync.Modify(seq, func(v int64) (int64, int64) { (v, v + int64(1)) })\n",
+      "to": "\tlet prev = sync.Modify(seq, func(v int64) (int64, int64) { (v + int64(1), v + int64(1)) })\n",
+      "rule": "nextIDFrom is 0-based, as RPCNextID counts: the id is the value before the increment.",
+      "killers": [
+        "std/rpc:law:NextIDCountsSequentiallyWithoutDuplicates"
+      ]
+    },
+    {
+      "name": "rpc-call-drops-caller-headers",
+      "origin": "wf10 STD-RPC-CALL-HAS-AN-ERGO-ROW",
+      "file": "std/rpc/callnative.ergo",
+      "decl": "headerLines",
+      "from": "\tfor f in header {\n",
+      "to": "\tfor f in []http.Field{} {\n",
+      "rule": "The request carries every caller header field after the protocol's Content-Type.",
+      "killers": [
+        "std/rpc:law:callCheck.CallAgreesWithGoOverLoopback"
+      ]
+    },
+    {
+      "name": "rpc-call-and-status-500-reads-as-success",
+      "origin": "wf10 STD-RPC-CALL-AND-NEXT-ID-HAVE-ERGO-ROWS",
+      "file": "std/rpc/callnative.ergo",
+      "decl": "callVia",
+      "from": "\tif response.status != 200 {\n\t\tfail Transport{Reason: \"status \" + response.statusText + \": \" + strings.TrimSpace(response.body)}\n\t}\n\ttry readExitBody(id, response.status, response.contentType, response.body)\n",
+      "to": "\ttry readExitBody(id, 200, response.contentType, response.body)\n",
+      "rule": "A non-200 status, such as 500, is a Transport, not a body read as an Exit.",
+      "killers": [
+        "std/rpc:law:callCheck.CallAgreesWithGoOnAScriptedAnswer"
+      ]
     }
   ]
 }

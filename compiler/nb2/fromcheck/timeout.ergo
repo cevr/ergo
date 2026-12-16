@@ -1,7 +1,12 @@
+import compiler/check/modcheck
 import compiler/check/store
+import compiler/driver
+import compiler/nb2/interp
 import compiler/nb2/mir
 import compiler/syntax
 import dense
+import fs
+import fstest
 import option
 import strings
 
@@ -19,10 +24,16 @@ import strings
 // and otherwise Pop, whose park is that same defect. A Deadline is a
 // runtime handle (the deadline t row); NewDeadline reads the bound
 // Scheduler's AlarmClock and its cell does the rest in C
-// (ergo_timeline.c). Scope's OnExit needs no row here: taskFunc puts
-// its action on the caller's exit stack already.
+// (ergo_timeline.c). std/task's StopAfter lowers here too: it reads the
+// bound Scheduler's AlarmClock (std/task's alarmsOf) and arms its Alarm
+// cell on it (ergo_task_alarm_arm, ergo_tokens.c), whose Cancel is a c
+// row. Scope's OnExit needs no row here: taskFunc puts its action on the
+// caller's exit stack already.
 
 func isTimeoutFunc(target string) bool {
+	if target == taskV1+"TaskStopAfter" {
+		return true
+	}
 	target == taskV1+"After" || target == taskV1+"PopWithin" || target == taskV1+"PopBefore" || target == taskV1+"NewDeadline"
 }
 
@@ -98,25 +109,17 @@ func timeoutFunc(pb mut Pb, pkg int, file int, decl dense.ID[syntax.Node], name 
 		try fallibleCall(pb, &fb, decl, mir.Ins{..ins(mir.OCallClo, d, b, -1, -1), Xs: []int{}}, pb.tab.Types[fb.locals[1]].Variants, 0)
 		emit(&fb, ins(mir.ORet, -1, if result == mir.TUnit { -1 } else { d }, -1, -1))
 	} else if target == taskV1+"NewDeadline" {
-		let s = (try typedAt(pb, pkg)).S
-		let mut sched = -1
-		for t in rowMembers(pb, pkg, s, capsRow) {
-			let c = try capOf(pb, pkg, t)
-			if c.name == "Scheduler" {
-				sched = try capLocalOf(pb, &fb, t)
-			}
-		}
-		if sched < 0 {
-			fail refuse("timeout: NewDeadline binds no Scheduler")
-		}
-		let tokT = try alarmClockType(pb)
-		let tok = newLocal(&fb, tokT)
-		let afi = try fnNamed(pb, pkg, "alarmsOf")
-		let ar = try funcRef(pb, pkg, afi, []int{})
-		emit(&fb, mir.Ins{..ins(mir.OCall, tok, ar, -1, -1), Xs: []int{sched}})
+		let tok = try schedAlarms(pb, &fb, pkg, capsRow, "NewDeadline")
 		let d = newLocal(&fb, result)
 		emit(&fb, mir.Ins{..ins(mir.OExt, d, -1, -1, -1), Xs: []int{tok}, S: "ergo_deadline_new"})
 		emit(&fb, ins(mir.ORet, -1, d, -1, -1))
+	} else if target == taskV1+"TaskStopAfter" {
+		// StopAfter(t, d): the Alarm cell armed on the Scheduler's
+		// AlarmClock, holding t (param 0) for d (param 1).
+		let tok = try schedAlarms(pb, &fb, pkg, capsRow, "StopAfter")
+		let a = newLocal(&fb, result)
+		emit(&fb, mir.Ins{..ins(mir.OExt, a, -1, -1, -1), Xs: []int{tok, 0, 1}, S: "ergo_task_alarm_arm"})
+		emit(&fb, ins(mir.ORet, -1, a, -1, -1))
 	} else if target == taskV1+"PopWithin" || target == taskV1+"PopBefore" {
 		try timeoutPop(pb, &fb, decl, target == taskV1+"PopWithin", ps, result, failset)
 	} else {
@@ -127,6 +130,27 @@ func timeoutFunc(pb mut Pb, pkg int, file int, decl dense.ID[syntax.Node], name 
 		muts = muts.Append(false)
 	}
 	mir.Func{..mir.NewFunc(name, fb.params, fb.locals, result, failset, fb.code, fb.labels), MutArgs: muts, Pos: fb.pos}
+}
+
+// schedAlarms is a local of fb holding the AlarmClock of the Scheduler
+// the needs row capsRow binds, read by the extern's package's alarmsOf.
+func schedAlarms(pb mut Pb, fb mut Fb, pkg int, capsRow dense.ID[store.TKey], what string) int fails Refused {
+	let s = (try typedAt(pb, pkg)).S
+	let mut sched = -1
+	for t in rowMembers(pb, pkg, s, capsRow) {
+		let c = try capOf(pb, pkg, t)
+		if c.name == "Scheduler" {
+			sched = try capLocalOf(pb, fb, t)
+		}
+	}
+	if sched < 0 {
+		fail refuse("timeout: \(what) binds no Scheduler")
+	}
+	let tok = newLocal(fb, try alarmClockType(pb))
+	let afi = try fnNamed(pb, pkg, "alarmsOf")
+	let ar = try funcRef(pb, pkg, afi, []int{})
+	emit(fb, mir.Ins{..ins(mir.OCall, tok, ar, -1, -1), Xs: []int{sched}})
+	tok
 }
 
 // timeoutPop emits PopWithin (within) or PopBefore in fb (params: q, d
@@ -198,4 +222,96 @@ func timeoutPop(pb mut Pb, fb mut Fb, decl dense.ID[syntax.Node], within bool, p
 	try fallibleCall(pb, fb, decl, mir.Ins{..ins(mir.OCall, pv, popFi, -1, -1), Xs: []int{q}}, []int{closedT}, 0)
 	emit(fb, ins(mir.ORet, -1, pv, -1, -1))
 	true
+}
+
+// alarmLawStd is the std of a StopAfter program, a path then its text: the
+// prelude's AlarmClock, Scheduler and Task, a time.Manual over a timeline,
+// a queue, std/task's Go, Alarm and StopAfter with alarmsOf, and their
+// native.externs rows, as std has them.
+let alarmLawStd = []string{
+	"/std/builtin.ergo", "",
+	"/std/prelude.ergo", "extern go github.com/cevr/ergo/runtime/v1.AlarmClock type AlarmClock {\n\truntimeOnly(),\n}\n\ntype Scheduler {\n\tSleep(d duration),\n\tAlarms() AlarmClock,\n}\n\nextern go github.com/cevr/ergo/runtime/v1.Task type Task[T own, E] {\n\truntimeOnly(),\n\town Wait() T fails E,\n}\n",
+	"/std/time/time.ergo", "// ergo:alias Scheduler\ntype Scheduler {}\n\n// ergo:alias AlarmClock\ntype AlarmClock {}\n\nextern go github.com/cevr/ergo/runtime/v1.Timeline type timeline {\n\truntimeOnly(),\n\tAlarms() AlarmClock,\n\tWait(d duration),\n\tAdvance(d duration),\n}\n\nextern go github.com/cevr/ergo/runtime/v1.NewTimeline func newTimeline(sec int64, nsec int64) timeline\n\ntype Manual { tl timeline } implements Scheduler\n\nfunc NewManual(sec int64) Manual { Manual{tl: newTimeline(sec, int64(0))} }\n\nfunc Sleep(m Manual, d duration) { m.tl.Wait(d) }\n\nfunc Alarms(m Manual) AlarmClock { m.tl.Alarms() }\n\nfunc Advance(m Manual, d duration) { m.tl.Advance(d) }\n",
+	"/std/queue/queue.ergo", "extern go github.com/cevr/ergo/runtime/v1.Closed type Closed {}\n\nextern go github.com/cevr/ergo/runtime/v1.Queue type Queue[T own] {\n\truntimeOnly(),\n\tPush(v own T) fails Closed,\n\tPop() T fails Closed,\n}\n\nextern go github.com/cevr/ergo/runtime/v1.New func New[T own](cap int) Queue[T]\n",
+	"/std/task/task.ergo", "import time\n\nextern go github.com/cevr/ergo/runtime/v1.Go func Go[T own, E, R](body own func() T fails E needs R) Task[T, E] needs R\n\nextern go github.com/cevr/ergo/runtime/v1.TaskAlarm type Alarm {\n\truntimeOnly(),\n\tCancel() bool,\n}\n\nextern go github.com/cevr/ergo/runtime/v1.TaskStopAfter func StopAfter[T own, E](t Task[T, E], d duration) Alarm needs time.Scheduler\n\nfunc alarmsOf(s time.Scheduler) AlarmClock { s.Alarms() }\n",
+	"/m/ergo.mod", "module m\n",
+}
+
+let alarmLawRows = "github.com/cevr/ergo/runtime/v1.Queue\tt\tqueue\ngithub.com/cevr/ergo/runtime/v1.Timeline\tt\ttimeline\ngithub.com/cevr/ergo/runtime/v1.AlarmClock\tt\talarms\ngithub.com/cevr/ergo/runtime/v1.TaskAlarm\tt\ttaskalarm\ngithub.com/cevr/ergo/runtime/v1.New\tc\tergo_queue_new\tdesc,int\th\ngithub.com/cevr/ergo/runtime/v1.Queue.Push\tc\tergo_queue_push\th,T\tstatus:ok/Closed\ngithub.com/cevr/ergo/runtime/v1.Queue.Pop\tc\tergo_queue_pop\th\tstatus:ok/Closed,T\ngithub.com/cevr/ergo/runtime/v1.NewTimeline\tc\tergo_timeline_new\tint64,int64\th\ngithub.com/cevr/ergo/runtime/v1.Timeline.Alarms\tc\tergo_timeline_alarms\th\th\ngithub.com/cevr/ergo/runtime/v1.Timeline.Wait\tc\tergo_timeline_wait\th,int64\t\ngithub.com/cevr/ergo/runtime/v1.Timeline.Advance\tc\tergo_timeline_advance\th,int64\t\ngithub.com/cevr/ergo/runtime/v1.TaskAlarm.Cancel\tc\tergo_task_alarm_cancel\th\tbool\n"
+
+// alarmLawMain is Main(k, d) over a time.Manual: case k of StopAfter(t,
+// d ns) (k 0 a d of zero or less), its Cancel answers as digits and t's
+// value; t gives 7 at once, or (k 3, 4) parks on a queue Pop until 5 is
+// pushed.
+let alarmLawMain = "import queue\nimport task\nimport time\n\nfunc parked(q queue.Queue[int]) int {\n\tlet v = q.Pop() catch {\n\tcase queue.Closed:\n\t\t-1\n\t}\n\tv\n}\n\nfunc digit(b bool) int { if b { 1 } else { 0 } }\n\nfunc Main(k int, d int) int {\n\tlet m = time.NewManual(0)\n\twith context { time.Scheduler: m } {\n\t\tlet q = queue.New[int](1)\n\t\tlet t = if k >= 3 { task.Go() { parked(q) } } else { task.Go() { 7 } }\n\t\tlet a = task.StopAfter(t, duration(int64(if k == 0 { 1 - d } else { d })))\n\t\tif k == 1 || k == 3 {\n\t\t\tm.Advance(duration(int64(d - 1)))\n\t\t} else if k == 2 || k == 4 {\n\t\t\tm.Advance(duration(int64(d)))\n\t\t}\n\t\tlet first = a.Cancel()\n\t\tlet second = a.Cancel()\n\t\tq.Push(5) catch {\n\t\tcase queue.Closed:\n\t\t}\n\t\tdigit(first)*1000 + digit(second)*100 + t.Wait()\n\t}\n}\n"
+
+// alarmLawProg is alarmLawMain lowered over alarmLawStd, or the reason it
+// is not.
+func alarmLawProg() (option.Option[mir.Program], string) {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/time", "/std/queue", "/std/task", "/m"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return (option.None, "mkdir") }
+	}
+	for i in 0..alarmLawStd.Len()/2 {
+		mem.WriteFile(alarmLawStd[2*i], alarmLawStd[2*i+1]) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write") }
+	}
+	mem.WriteFile("/m/p.ergo", alarmLawMain) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write") }
+	let rows = Rows(alarmLawRows) catch {
+	case Refused as rf:
+		return (option.None, rf.Why)
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "check") }
+		if !r.Checked {
+			return (option.None, r.Diagnostics[0].Message)
+		}
+		let prog = Program(p, "m", "Main", rows) catch {
+		case Refused as rf:
+			return (option.None, rf.Why)
+		}
+		(option.Some{prog}, "")
+	}
+}
+
+// alarmLawRun is Main(k, d) of prog on the run queue.
+func alarmLawRun(prog mir.Program, k int, d int) interp.Result {
+	let mut m = interp.New(prog, 1000000)
+	interp.Run(&m, []interp.V{interp.IntV(k), interp.IntV(d)})
+}
+
+// TaskAlarmCancelsAndFiresAfterSettled: task.StopAfter(t, d) on a
+// time.Manual arms one alarm that comes due once the time reached d.
+// Cancel is true only while it is armed and not yet due, and false after
+// a Cancel, once it fired and for a d of zero or less; t's value is
+// untouched by each. A fire on a task that ended (one whose block
+// returned before the alarm's instant) stops nothing (the alarm acts
+// after every other event of its instant), and t gives its value; a fire
+// on a task still parked is the interim-limit defect, never a value
+// where Go gives Stopped. Over a bool (a d of 2ns or about an hour),
+// so the program is lowered twice, not once per drawn case.
+law TaskAlarmCancelsAndFiresAfterSettled(long bool) {
+	let d = if long { 3600000000007 } else { 2 }
+	let (mp, err) = alarmLawProg()
+	assert err == ""
+	let prog = match mp {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let unarmed = alarmLawRun(prog, 0, d)
+	assert unarmed.Kind == interp.RValue
+	assert unarmed.V.N == 7
+	let early = alarmLawRun(prog, 1, d)
+	assert early.Kind == interp.RValue
+	assert early.V.N == 1007
+	let fired = alarmLawRun(prog, 2, d)
+	assert fired.Kind == interp.RValue
+	assert fired.V.N == 7
+	let parkedEarly = alarmLawRun(prog, 3, d)
+	assert parkedEarly.Kind == interp.RValue
+	assert parkedEarly.V.N == 1005
+	let parkedFired = alarmLawRun(prog, 4, d)
+	parkedFired.Kind == interp.RDefect && strings.Contains(parkedFired.Msg, "StopAfter alarm fired on a running task")
 }

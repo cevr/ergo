@@ -9,6 +9,7 @@
 #   sh run.sh run <hash> [STEPS] [NAME]    run one hash now, in the foreground: results in out/NAME (default the hash)
 #   sh run.sh trim                         bound what the runner keeps (every run's end does it too): empty tmp/,
 #                                          and clean the Go build cache when it is over ERGO_VERIFY_GOCACHE_MAX_KB
+#   sh run.sh --self-test                  run every self_test_*.sh beside it (shell tests, no Go needed)
 #
 # Everything stays under ~/.cache/ergo-verify: a mirror of origin (mirror.git, fetched from GitHub), a fresh
 # shared clone of it at the hash per run (src/), Go caches, scratch. A run executes every step of STEPS (default:
@@ -304,5 +305,13 @@ enqueue) ishash "${2:-}" || { echo "usage: sh run.sh enqueue <40-hex hash>" >&2;
 loop) loop ;;
 run) ishash "${2:-}" || { echo "usage: sh run.sh run <40-hex hash> [STEPS] [NAME]" >&2; exit 2; }; run_hash "$2" "${3:-}" "${4:-}"; cat "$O/summary.txt" ;;
 trim) trim ;;
-*) echo "usage: sh run.sh enqueue <hash> | loop | run <hash> [STEPS] [NAME] | trim" >&2; exit 2 ;;
+--self-test)
+	rc=0
+	for s in "$BD"/self_test_*.sh; do
+		[ -f "$s" ] || continue
+		sh "$s" || { echo "run.sh: self-test failed: ${s##*/}" >&2; rc=1; }
+	done
+	exit "$rc"
+	;;
+*) echo "usage: sh run.sh enqueue <hash> | loop | run <hash> [STEPS] [NAME] | trim | --self-test" >&2; exit 2 ;;
 esac

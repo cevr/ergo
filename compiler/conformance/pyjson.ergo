@@ -1,0 +1,774 @@
+// Python-compatible JSON codecs, digests and path helpers, the Ergo twin of
+// scripts/conformance/pyjson.go and shared.go's relative-path helpers. The
+// committed conformance manifest and its sha256 identities were produced by
+// Python, so canonical and pretty encodings match Python's json.dumps byte for
+// byte, numbers keep Python's int/float distinction, and repr spells values as
+// Python's repr does.
+
+import hex
+import json
+import math
+import option
+import rand
+import sha256
+import slices
+import strconv
+import strings
+import utf8
+
+// ConfError is the failure of decoding JSON text or rejecting an unsafe path.
+type ConfError { Message string }
+
+// ConfField is one member of a ConfObject; Fields are unique and sorted by Key.
+type ConfField { Key string, Value ConfValue }
+
+// ConfValue is a JSON value as Python's json.loads reads it: ConfInt keeps an
+// integer's decimal digits and ConfFloat keeps a float's source spelling, so
+// arbitrary-size integers and Python's float repr survive the round trip.
+type ConfValue =
+	| ConfNull{}
+	| ConfBool{Value bool}
+	| ConfInt{Text string}
+	| ConfFloat{Text string}
+	| ConfString{Value string}
+	| ConfList{Items []ConfValue}
+	| ConfObject{Fields []ConfField}
+
+// DecodeConfJSON reads one JSON text as Python's json.loads reads it, keeping
+// last-wins object keys and Python's int/float distinction.
+func DecodeConfJSON(text string) ConfValue fails ConfError {
+	let value = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, text) catch {
+	case json.Malformed as m:
+		return ConfError{"invalid JSON at byte \(m.Offset): \(m.Reason)"}
+	case _:
+		return ConfError{"invalid JSON"}
+	}
+	confFromJSON(value)
+}
+
+func confFromJSON(value json.Value) ConfValue {
+	match value {
+	case json.Null:
+		ConfNull
+	case json.Boolean as b:
+		ConfBool{b.Value}
+	case json.Num as n:
+		confNumber(n.Wire())
+	case json.Str as s:
+		ConfString{s.Value}
+	case json.Array as a:
+		let mut items = []ConfValue{}
+		for item in a.Items {
+			items = items.Append(confFromJSON(item))
+		}
+		ConfList{items}
+	case json.Object as o:
+		let mut fields = []ConfField{}
+		for member in o.Members {
+			let memberValue = confFromJSON(member.Value)
+			let mut replaced = false
+			for j in 0..fields.Len() {
+				if fields[j].Key == member.Key {
+					fields[j] = ConfField{Key: member.Key, Value: memberValue}
+					replaced = true
+				}
+			}
+			if !replaced {
+				fields = fields.Append(ConfField{Key: member.Key, Value: memberValue})
+			}
+		}
+		ConfObject{sortedFields(fields)}
+	}
+}
+
+func confNumber(text string) ConfValue {
+	if strings.IndexAny(text, ".eE") < 0 {
+		ConfInt{normalizeInt(text)}
+	} else {
+		ConfFloat{text}
+	}
+}
+
+func normalizeInt(text string) string {
+	let negative = strings.HasPrefix(text, "-")
+	let raw = if negative { text[1:text.Len()] } else { text }
+	let mut at = 0
+	for at+1 < raw.Len() && raw[at] == '0' {
+		at = at + 1
+	}
+	let digits = raw[at:raw.Len()]
+	if digits == "0" {
+		return "0"
+	}
+	if negative {
+		return "-" + digits
+	}
+	digits
+}
+
+func confFloatValue(text string) float64 {
+	let value = strconv.ParseFloat(text) catch {
+	case strconv.OutOfRange:
+		if strings.HasPrefix(text, "-") {
+			return math.Inf(-1)
+		}
+		return math.Inf(1)
+	case _:
+		return math.NaN()
+	}
+	value
+}
+
+func sortedFields(fields []ConfField) []ConfField {
+	slices.SortFunc(slices.Clone(fields), func(a ConfField, b ConfField) int { strings.Compare(a.Key, b.Key) })
+}
+
+// CanonicalJSON is json.dumps(value, ensure_ascii=False, sort_keys=True,
+// separators=(",", ":")) encoded as UTF-8.
+func CanonicalJSON(value ConfValue) string {
+	let mut b = strings.NewBuilder()
+	encodePy(&b, value, false, -1, 0)
+	b.String()
+}
+
+// PrettyJSON is json.dumps(value, ensure_ascii=False, sort_keys=True, indent=2).
+func PrettyJSON(value ConfValue) string {
+	let mut b = strings.NewBuilder()
+	encodePy(&b, value, false, 2, 0)
+	b.String()
+}
+
+// IndentedJSON is json.dumps(value, indent=2, sort_keys=True): its default
+// ensure_ascii=true escapes every non-ASCII character.
+func IndentedJSON(value ConfValue) string {
+	let mut b = strings.NewBuilder()
+	encodePy(&b, value, true, 2, 0)
+	b.String()
+}
+
+// CanonicalSHA256 is the lower-case hex SHA-256 of CanonicalJSON(value).
+func CanonicalSHA256(value ConfValue) string {
+	hex.Encode(sha256.Sum(CanonicalJSON(value)))
+}
+
+func encodePy(b mut strings.Builder, value ConfValue, ensureASCII bool, indent int, depth int) {
+	let itemSeparator = ","
+	let keySeparator = if indent >= 0 { ": " } else { ":" }
+	match value {
+	case ConfNull:
+		b.WriteString("null")
+	case ConfBool as v:
+		if v.Value {
+			b.WriteString("true")
+		} else {
+			b.WriteString("false")
+		}
+	case ConfString as v:
+		encodePyString(&b, v.Value, ensureASCII)
+	case ConfInt as v:
+		b.WriteString(normalizeInt(v.Text))
+	case ConfFloat as v:
+		b.WriteString(pyFloatRepr(confFloatValue(v.Text)))
+	case ConfList as v:
+		if v.Items.Len() == 0 {
+			b.WriteString("[]")
+			return
+		}
+		b.WriteByte('[')
+		for i, item in v.Items {
+			if i > 0 {
+				b.WriteString(itemSeparator)
+			}
+			encodePyNewline(&b, indent, depth+1)
+			encodePy(&b, item, ensureASCII, indent, depth+1)
+		}
+		encodePyNewline(&b, indent, depth)
+		b.WriteByte(']')
+	case ConfObject as v:
+		let fields = sortedFields(v.Fields)
+		if fields.Len() == 0 {
+			b.WriteString("{}")
+			return
+		}
+		b.WriteByte('{')
+		for i, field in fields {
+			if i > 0 {
+				b.WriteString(itemSeparator)
+			}
+			encodePyNewline(&b, indent, depth+1)
+			encodePyString(&b, field.Key, ensureASCII)
+			b.WriteString(keySeparator)
+			encodePy(&b, field.Value, ensureASCII, indent, depth+1)
+		}
+		encodePyNewline(&b, indent, depth)
+		b.WriteByte('}')
+	}
+}
+
+func encodePyNewline(b mut strings.Builder, indent int, depth int) {
+	if indent < 0 {
+		return
+	}
+	b.WriteByte('\n')
+	b.WriteString(strings.Repeat(" ", indent*depth))
+}
+
+func encodePyString(b mut strings.Builder, value string, ensureASCII bool) {
+	b.WriteByte('"')
+	let mut i = 0
+	for i < value.Len() {
+		let decoded = utf8.DecodeRuneInString(value[i:value.Len()])
+		let r = decoded.Rune
+		let size = decoded.Size
+		if r == '"' {
+			b.WriteString("\\\"")
+		} else if r == '\\' {
+			b.WriteString("\\\\")
+		} else if r == '\n' {
+			b.WriteString("\\n")
+		} else if r == '\r' {
+			b.WriteString("\\r")
+		} else if r == '\t' {
+			b.WriteString("\\t")
+		} else if r == '\b' {
+			b.WriteString("\\b")
+		} else if r == '\f' {
+			b.WriteString("\\f")
+		} else if int(r) < 0x20 || ensureASCII && int(r) > 0x7e {
+			if int(r) > 0xffff {
+				let r2 = int(r) - 0x10000
+				let high = 0xd800 + ((r2 >> 10) & 0x3ff)
+				let low = 0xdc00 + (r2 & 0x3ff)
+				b.WriteString("\\u" + hexPad(high, 4) + "\\u" + hexPad(low, 4))
+			} else {
+				b.WriteString("\\u" + hexPad(int(r), 4))
+			}
+		} else {
+			b.WriteString(utf8.RuneText(r))
+		}
+		i = i + size
+	}
+	b.WriteByte('"')
+}
+
+func hexPad(value int, width int) string {
+	let digits = "0123456789abcdef"
+	let mut out = ""
+	let mut k = width - 1
+	for k >= 0 {
+		let digit = (value >> (k * 4)) & 0xf
+		out = out + digits[digit:digit+1]
+		k = k - 1
+	}
+	out
+}
+
+func pyFloatRepr(value float64) string {
+	if math.IsNaN(value) {
+		return "NaN"
+	}
+	if math.IsInf(value, 1) {
+		return "Infinity"
+	}
+	if math.IsInf(value, -1) {
+		return "-Infinity"
+	}
+	let scientific = strconv.FormatFloat(value, 'e', -1)
+	let at = strings.Index(scientific, "e")
+	let mantissa = scientific[0:at]
+	let exponent = strconv.Atoi(scientific[at+1 : scientific.Len()]) catch {
+	case _:
+		0
+	}
+	if exponent < -4 || exponent >= 16 {
+		let negative = exponent < 0
+		let mag = if negative { -exponent } else { exponent }
+		let sign = if negative { "-" } else { "+" }
+		let digits = strconv.Itoa(mag)
+		let padded = if digits.Len() < 2 { "0" + digits } else { digits }
+		return mantissa + "e" + sign + padded
+	}
+	let fixed = strconv.FormatFloat(value, 'f', -1)
+	if strings.Contains(fixed, ".") {
+		return fixed
+	}
+	fixed + ".0"
+}
+
+// PyType is the Python type name of a decoded JSON value.
+func PyType(value ConfValue) string {
+	match value {
+	case ConfNull:
+		"NoneType"
+	case ConfBool:
+		"bool"
+	case ConfInt:
+		"int"
+	case ConfFloat:
+		"float"
+	case ConfString:
+		"str"
+	case ConfList:
+		"list"
+	case ConfObject:
+		"dict"
+	}
+}
+
+// PyEqual is Python's == on decoded JSON values: bool is an int, and int and
+// float compare by exact value.
+func PyEqual(left ConfValue, right ConfValue) bool {
+	match left {
+	case ConfBool as l:
+		match right {
+		case ConfBool as r:
+			l.Value == r.Value
+		case ConfInt as r:
+			boolIntText(l.Value) == normalizeInt(r.Text)
+		case ConfFloat as r:
+			intEqualsFloat(boolIntText(l.Value), confFloatValue(r.Text))
+		case _:
+			false
+		}
+	case ConfInt as l:
+		match right {
+		case ConfBool as r:
+			normalizeInt(l.Text) == boolIntText(r.Value)
+		case ConfInt as r:
+			normalizeInt(l.Text) == normalizeInt(r.Text)
+		case ConfFloat as r:
+			intEqualsFloat(normalizeInt(l.Text), confFloatValue(r.Text))
+		case _:
+			false
+		}
+	case ConfFloat as l:
+		match right {
+		case ConfBool as r:
+			intEqualsFloat(boolIntText(r.Value), confFloatValue(l.Text))
+		case ConfInt as r:
+			intEqualsFloat(normalizeInt(r.Text), confFloatValue(l.Text))
+		case ConfFloat as r:
+			confFloatValue(l.Text) == confFloatValue(r.Text)
+		case _:
+			false
+		}
+	case ConfNull:
+		match right {
+		case ConfNull:
+			true
+		case _:
+			false
+		}
+	case ConfString as l:
+		match right {
+		case ConfString as r:
+			l.Value == r.Value
+		case _:
+			false
+		}
+	case ConfList as l:
+		match right {
+		case ConfList as r:
+			l.Items.Len() == r.Items.Len() && listsEqual(l.Items, r.Items)
+		case _:
+			false
+		}
+	case ConfObject as l:
+		match right {
+		case ConfObject as r:
+			objectsEqual(l.Fields, r.Fields)
+		case _:
+			false
+		}
+	}
+}
+
+func boolIntText(value bool) string {
+	if value {
+		"1"
+	} else {
+		"0"
+	}
+}
+
+func intEqualsFloat(intText string, value float64) bool {
+	if math.IsNaN(value) || math.IsInf(value, 0) {
+		return false
+	}
+	if math.Trunc(value) != value {
+		return false
+	}
+	normalizeInt(intText) == normalizeInt(strconv.FormatFloat(value, 'f', 0))
+}
+
+func listsEqual(left []ConfValue, right []ConfValue) bool {
+	for i, item in left {
+		if !PyEqual(item, right[i]) {
+			return false
+		}
+	}
+	true
+}
+
+func objectsEqual(left []ConfField, right []ConfField) bool {
+	if left.Len() != right.Len() {
+		return false
+	}
+	for field in left {
+		let mut found = false
+		for other in right {
+			if other.Key == field.Key {
+				found = true
+				if !PyEqual(field.Value, other.Value) {
+					return false
+				}
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	true
+}
+
+// PyRepr is Python's repr() of a decoded JSON value.
+func PyRepr(value ConfValue) string {
+	let mut b = strings.NewBuilder()
+	writePyRepr(&b, value)
+	b.String()
+}
+
+func writePyRepr(b mut strings.Builder, value ConfValue) {
+	match value {
+	case ConfNull:
+		b.WriteString("None")
+	case ConfBool as v:
+		if v.Value {
+			b.WriteString("True")
+		} else {
+			b.WriteString("False")
+		}
+	case ConfString as v:
+		b.WriteString(pyStringRepr(v.Value))
+	case ConfInt as v:
+		b.WriteString(normalizeInt(v.Text))
+	case ConfFloat as v:
+		let f = confFloatValue(v.Text)
+		if math.IsInf(f, 1) {
+			b.WriteString("inf")
+		} else if math.IsInf(f, -1) {
+			b.WriteString("-inf")
+		} else if math.IsNaN(f) {
+			b.WriteString("nan")
+		} else {
+			b.WriteString(pyFloatRepr(f))
+		}
+	case ConfList as v:
+		b.WriteByte('[')
+		for i, item in v.Items {
+			if i > 0 {
+				b.WriteString(", ")
+			}
+			writePyRepr(&b, item)
+		}
+		b.WriteByte(']')
+	case ConfObject as v:
+		let fields = sortedFields(v.Fields)
+		b.WriteByte('{')
+		for i, field in fields {
+			if i > 0 {
+				b.WriteString(", ")
+			}
+			b.WriteString(pyStringRepr(field.Key))
+			b.WriteString(": ")
+			writePyRepr(&b, field.Value)
+		}
+		b.WriteByte('}')
+	}
+}
+
+func pyStringRepr(value string) string {
+	let quote = if strings.Contains(value, "'") && !strings.Contains(value, "\"") { '"' } else { '\'' }
+	let mut b = strings.NewBuilder()
+	b.WriteString(utf8.RuneText(quote))
+	let mut i = 0
+	for i < value.Len() {
+		let decoded = utf8.DecodeRuneInString(value[i:value.Len()])
+		let r = decoded.Rune
+		let size = decoded.Size
+		if r == quote || r == '\\' {
+			b.WriteByte('\\')
+			b.WriteString(utf8.RuneText(r))
+		} else if r == '\t' {
+			b.WriteString("\\t")
+		} else if r == '\n' {
+			b.WriteString("\\n")
+		} else if r == '\r' {
+			b.WriteString("\\r")
+		} else if int(r) < 0x20 || int(r) == 0x7f {
+			b.WriteString("\\x" + hexPad(int(r), 2))
+		} else if pyPrintable(r) {
+			b.WriteString(utf8.RuneText(r))
+		} else if int(r) <= 0xff {
+			b.WriteString("\\x" + hexPad(int(r), 2))
+		} else if int(r) <= 0xffff {
+			b.WriteString("\\u" + hexPad(int(r), 4))
+		} else {
+			b.WriteString("\\U" + hexPad(int(r), 8))
+		}
+		i = i + size
+	}
+	b.WriteString(utf8.RuneText(quote))
+	b.String()
+}
+
+func pyPrintable(r rune) bool {
+	if int(r) >= 0x20 && int(r) < 0x7f {
+		return true
+	}
+	if utf8.IsLetter(r) || utf8.IsDigit(r) || utf8.IsPunct(r) || utf8.IsSymbol(r) {
+		return true
+	}
+	int(r) >= 0x300 && int(r) <= 0x36f
+}
+
+// HasExactKeys is Python's set(value) == set(keys) for a decoded object.
+func HasExactKeys(value ConfValue, keys []string) bool {
+	match value {
+	case ConfObject as object:
+		if object.Fields.Len() != keys.Len() {
+			return false
+		}
+		for key in keys {
+			let mut found = false
+			for field in object.Fields {
+				if field.Key == key {
+					found = true
+				}
+			}
+			if !found {
+				return false
+			}
+		}
+		true
+	case _:
+		false
+	}
+}
+
+// PathParts is pathlib's PurePosixPath(value).parts for a relative path:
+// empty and "." segments collapse away.
+func PathParts(value string) []string {
+	let mut parts = []string{}
+	for part in strings.Split(value, "/") {
+		if part != "" && part != "." {
+			parts = parts.Append(part)
+		}
+	}
+	parts
+}
+
+func hasParentPath(value string) bool {
+	slices.Contains(PathParts(value), "..")
+}
+
+// SafeRelativePath accepts a nonempty relative path with no parent segment.
+// Like the pathlib original, "." segments collapse and are accepted.
+func SafeRelativePath(value ConfValue) string fails ConfError {
+	match value {
+	case ConfString as s:
+		let text = s.Value
+		if text == "" || strings.IndexAny(text, "\\\x00\n") >= 0 || strings.HasPrefix(text, "/") || hasParentPath(text) {
+			return ConfError{"unsafe upstream path: " + PyRepr(value)}
+		}
+		text
+	case _:
+		return ConfError{"unsafe upstream path: " + PyRepr(value)}
+	}
+}
+
+func pathRejected(value ConfValue) bool {
+	let _ = SafeRelativePath(value) catch {
+	case ConfError:
+		return true
+	}
+	false
+}
+
+func pathAccepted(value string) bool {
+	let got = SafeRelativePath(ConfString{value}) catch {
+	case ConfError:
+		return false
+	}
+	got == value
+}
+
+func pathLawOk() bool {
+	if !pathAccepted("a/./b") || !pathAccepted("dir/file.txt") {
+		return false
+	}
+	let parts = PathParts("a/./b")
+	if parts.Len() != 2 || parts[0] != "a" || parts[1] != "b" {
+		return false
+	}
+	let unsafe = []ConfValue{
+		ConfString{"a/../b"},
+		ConfString{"../x"},
+		ConfString{"/abs"},
+		ConfString{"a\\b"},
+		ConfString{""},
+		ConfString{"a\nb"},
+		ConfInt{"3"},
+		ConfNull,
+	}
+	for value in unsafe {
+		if !pathRejected(value) {
+			return false
+		}
+	}
+	true
+}
+
+let confStrings = []string{"", "a", "k", "tab\there", "\x7f\u00a0é😀'", "a\"b'c", "line\nbreak", "\\", "\u2028", "x y"}
+
+let confInts = []string{"0", "1", "-7", "42", "9007199254740993"}
+
+let confFloats = []string{"1.5", "1e2", "-0.0", "1e-5", "1e16", "0.01"}
+
+func drawConfValue(r mut rand.SplitMix64, depth int) ConfValue {
+	let shapes = if depth >= 2 { 5 } else { 7 }
+	match r.IntN(shapes) {
+	case 0:
+		ConfNull
+	case 1:
+		ConfBool{r.IntN(2) == 0}
+	case 2:
+		ConfInt{confInts[r.IntN(confInts.Len())]}
+	case 3:
+		ConfFloat{confFloats[r.IntN(confFloats.Len())]}
+	case 4:
+		ConfString{confStrings[r.IntN(confStrings.Len())]}
+	case 5:
+		let mut items = []ConfValue{}
+		let n = r.IntN(4)
+		for _ in 0..n {
+			items = items.Append(drawConfValue(&r, depth+1))
+		}
+		ConfList{items}
+	case _:
+		let pools = []string{"a", "b", "k", "z", "é", "x/y"}
+		let mut fields = []ConfField{}
+		let n = r.IntN(4)
+		for _ in 0..n {
+			let key = pools[r.IntN(pools.Len())]
+			let mut present = false
+			for field in fields {
+				if field.Key == key {
+					present = true
+				}
+			}
+			if !present {
+				fields = fields.Append(ConfField{Key: key, Value: drawConfValue(&r, depth+1)})
+			}
+		}
+		ConfObject{fields}
+	}
+}
+
+func encodingLawOk() bool {
+	if CanonicalJSON(ConfInt{"-0"}) != "0" {
+		return false
+	}
+	if CanonicalJSON(ConfList{[]ConfValue{}}) != "[]" || CanonicalJSON(ConfObject{[]ConfField{}}) != "{}" {
+		return false
+	}
+	let text = PyRepr(ConfString{"tab\there\x7f\u00a0é😀'"})
+	if text != "\"tab\\there\\x7f\\xa0é😀'\"" {
+		return false
+	}
+	if !PyEqual(ConfInt{"1"}, ConfFloat{"1.0"}) || !PyEqual(ConfBool{true}, ConfInt{"1"}) {
+		return false
+	}
+	if !PyEqual(ConfFloat{"0.0"}, ConfFloat{"-0.0"}) || PyEqual(ConfInt{"1"}, ConfInt{"2"}) {
+		return false
+	}
+	if PyEqual(ConfInt{"9007199254740993"}, ConfFloat{"9007199254740992.0"}) {
+		return false
+	}
+	if PyType(ConfNull) != "NoneType" || PyType(ConfBool{true}) != "bool" || PyType(ConfInt{"1"}) != "int" {
+		return false
+	}
+	if PyType(ConfFloat{"1.5"}) != "float" || PyType(ConfString{"x"}) != "str" {
+		return false
+	}
+	if PyType(ConfList{[]ConfValue{}}) != "list" || PyType(ConfObject{[]ConfField{}}) != "dict" {
+		return false
+	}
+	if !HasExactKeys(ConfObject{[]ConfField{ConfField{Key: "a", Value: ConfNull}, ConfField{Key: "b", Value: ConfNull}}}, []string{"b", "a"}) {
+		return false
+	}
+	if HasExactKeys(ConfObject{[]ConfField{ConfField{Key: "a", Value: ConfNull}}}, []string{"a", "b"}) {
+		return false
+	}
+	let decoded = DecodeConfJSON("{\"b\":1,\"a\":2,\"b\":3}") catch {
+	case ConfError:
+		return false
+	}
+	CanonicalJSON(decoded) == "{\"a\":2,\"b\":3}" && PyEqual(decoded, ConfObject{[]ConfField{ConfField{Key: "a", Value: ConfInt{"2"}}, ConfField{Key: "b", Value: ConfInt{"3"}}}})
+}
+
+func conformancePyJsonOk(seed uint64) bool {
+	if !pathLawOk() || !encodingLawOk() {
+		return false
+	}
+	let mut r = rand.SplitMix(seed)
+	let mut seen = Map[string, string]{}
+	for _ in 0..24 {
+		let value = drawConfValue(&r, 0)
+		let canonical = CanonicalJSON(value)
+		let decoded = DecodeConfJSON(canonical) catch {
+		case ConfError:
+			return false
+		}
+		if !PyEqual(value, decoded) || CanonicalJSON(decoded) != canonical {
+			return false
+		}
+		let pretty = PrettyJSON(value)
+		let prettyBack = DecodeConfJSON(pretty) catch {
+		case ConfError:
+			return false
+		}
+		if !PyEqual(value, prettyBack) {
+			return false
+		}
+		let indented = IndentedJSON(value)
+		let indentedBack = DecodeConfJSON(indented) catch {
+		case ConfError:
+			return false
+		}
+		if !PyEqual(value, indentedBack) {
+			return false
+		}
+		let digest = CanonicalSHA256(value)
+		if digest != hex.Encode(sha256.Sum(canonical)) {
+			return false
+		}
+		match seen.Get(digest) {
+		case option.Some[string] as previous:
+			if previous.Value != canonical {
+				return false
+			}
+		case option.None:
+			seen = seen.Put(digest, canonical)
+		}
+	}
+	true
+}
+
+// ConformancePyJsonLaw: Python-compatible JSON encoding, decoding, digests,
+// equality, repr and safe relative paths hold over drawn values and paths;
+// distinct canonical values have distinct digests and parent segments are
+// refused.
+law ConformancePyJsonLaw(seed uint64) {
+	conformancePyJsonOk(seed)
+}

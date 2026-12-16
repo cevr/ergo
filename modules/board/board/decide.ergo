@@ -1282,13 +1282,13 @@ func Apply(s State, e Event) State {
 				RecordedAt:      e.At,
 			})
 		}
-		State{
+		indexPosted(State{
 			..next,
 			Messages:       next.Messages.Put(m.ID, m),
 			ThreadLast:     next.ThreadLast.Put(root, m.ID),
 			Idempotency:    idem,
 			NextMessageNum: next.NextMessageNum + 1,
-		}
+		}, m)
 	case MessageEdited as p:
 		match next.Messages.Get(p.ID) {
 		case option.Some[Message] as m:
@@ -1414,6 +1414,112 @@ func Apply(s State, e Event) State {
 		State{..next, Trusts: next.Trusts.Put(p.Trust.Subject, p.Trust)}
 	case TaskCreated | TaskReadied | TaskClaimedEvent | TaskRenewed | TaskReleased | TaskExpired | TaskCompletedEvent | TaskFailedEvent | TaskBlockedEvent | TaskUnblocked | TaskReopened | TaskAssignedEvent | TaskNeedsChanged | TaskCanceledEvent:
 		applyTask(next, e)
+	}
+}
+
+func repliesOf(replies Map[MessageID, []MessageID], root MessageID) []MessageID {
+	match replies.Get(root) {
+	case option.Some[[]MessageID] as xs:
+		xs.Value
+	case option.None:
+		[]MessageID{}
+	}
+}
+
+func threadsOf(channels Map[string, []MessageID], key string) []MessageID {
+	match channels.Get(key) {
+	case option.Some[[]MessageID] as xs:
+		xs.Value
+	case option.None:
+		[]MessageID{}
+	}
+}
+
+func lastAtOf(last Map[MessageID, Timestamp], root MessageID) Timestamp {
+	match last.Get(root) {
+	case option.Some[Timestamp] as at:
+		at.Value
+	case option.None:
+		0
+	}
+}
+
+// threadBefore reports whether root a lists before root b in a channel's
+// threads: later last activity, or the same and a greater ID.
+func threadBefore(last Map[MessageID, Timestamp], a MessageID, b MessageID) bool {
+	let la = lastAtOf(last, a)
+	let lb = lastAtOf(last, b)
+	la > lb || (la == lb && a > b)
+}
+
+// threadSlot is the first index of xs (a channel's roots in threadBefore
+// order) whose root does not list before root id at last activity at.
+func threadSlot(last Map[MessageID, Timestamp], xs []MessageID, id MessageID, at Timestamp) int {
+	let mut lo = 0
+	let mut hi = xs.Len()
+	for lo < hi {
+		let mid = (lo + hi) / 2
+		let lm = lastAtOf(last, xs[mid])
+		if lm > at || (lm == at && xs[mid] > id) {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	lo
+}
+
+// replySlot is the first index of xs (ascending) whose ID is not below id.
+func replySlot(xs []MessageID, id MessageID) int {
+	let mut lo = 0
+	let mut hi = xs.Len()
+	for lo < hi {
+		let mid = (lo + hi) / 2
+		if xs[mid] < id {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	lo
+}
+
+// indexPosted is s, which already holds the posted message m, with m in
+// its thread index: a root joins its channel's threads, a reply joins its
+// root's replies and moves the root up when it is the root's latest
+// activity. The work is a search in one channel and one thread, never a
+// pass over the messages.
+func indexPosted(s State, m Message) State {
+	if m.Re == "" {
+		let key = ChannelKey(m.Board, m.Channel)
+		let last = s.ThreadLastAt.Put(m.ID, m.CreatedAt)
+		let xs = threadsOf(s.ChannelThreads, key)
+		let at = threadSlot(last, xs, m.ID, m.CreatedAt)
+		return State{..s, ThreadLastAt: last, ChannelThreads: s.ChannelThreads.Put(key, slices.Insert(xs, at, []MessageID{m.ID}))}
+	}
+	let rs = repliesOf(s.ThreadReplies, m.Re)
+	let replies = s.ThreadReplies.Put(m.Re, slices.Insert(rs, replySlot(rs, m.ID), []MessageID{m.ID}))
+	let root = match s.Messages.Get(m.Re) {
+	case option.Some[Message] as r:
+		r.Value
+	case option.None:
+		return State{..s, ThreadReplies: replies}
+	}
+	let old = lastAtOf(s.ThreadLastAt, root.ID)
+	if m.CreatedAt <= old {
+		return State{..s, ThreadReplies: replies}
+	}
+	let key = ChannelKey(root.Board, root.Channel)
+	let xs = threadsOf(s.ChannelThreads, key)
+	let from = threadSlot(s.ThreadLastAt, xs, root.ID, old)
+	let without = if from < xs.Len() && xs[from] == root.ID { slices.Delete(xs, from, from+1) } else { xs }
+	let last = s.ThreadLastAt.Put(root.ID, m.CreatedAt)
+	let to = threadSlot(last, without, root.ID, m.CreatedAt)
+	State{
+		..s,
+		ThreadReplies:  replies,
+		ThreadLastAt:   last,
+		ChannelThreads: s.ChannelThreads.Put(key, slices.Insert(without, to, []MessageID{root.ID})),
 	}
 }
 

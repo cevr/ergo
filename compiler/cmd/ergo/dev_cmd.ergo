@@ -1,0 +1,417 @@
+import filepath
+import fs
+import fstest
+import hex
+import io
+import json
+import net
+import option
+import queue
+import os
+import sha256
+import signal
+import slices
+import strings
+import task
+import time
+
+// devHelp is the usage page of ergo dev, as stage 0 dev.go prints it.
+let devHelp = "usage: ergo dev [DIR] [--idle DURATION]\n\n" +
+	"Serves the workspace DIR (default: the working directory) until it has\n" +
+	"had no request for DURATION (default 10m), or until SIGINT or SIGTERM.\n" +
+	"One daemon serves a workspace for each Ergo release: a second ergo dev\n" +
+	"of the same workspace and release prints \"already running\" and exits 0.\n\n" +
+	"A client sends a request on the daemon Unix socket and gets the same\n" +
+	"answer as the command: today, a check in the daemon own release and\n" +
+	"environment. Any other request is answered \"not served\", and the client\n" +
+	"answers it in process. Exit status: 0, 1 when the socket cannot be\n" +
+	"served or DIR is not a folder, or 2 on an invalid invocation.\n"
+
+// devRequest is one request on the daemon socket: the client release,
+// working directory, environment, and command words.
+type devRequest {
+	Release string,
+	Dir     string,
+	Env     []string,
+	Args    []string,
+}
+
+// devAnswer answers a devRequest. Served false is not served: the client
+// answers in process; Reason says why.
+type devAnswer {
+	Served bool,
+	Stdout string,
+	Reason string,
+}
+
+// devSession is one daemon serving state: the release and filtered
+// environment it answers for, the idle span after which it stops, the
+// moment of its last handled request, the environment a served check runs
+// in, and the tooling its checks keep their store in.
+type devSession {
+	Release string,
+	Env     []string,
+	Environ []string,
+	Idle    duration,
+	Last    time.Time,
+	Tooling Tooling,
+}
+
+// devEnvironment is env without the variables a shell sets for itself and
+// ERGO_STAGE_REPORT, sorted, a name given twice keeping its last value:
+// the environment a request answer depends on.
+func devEnvironment(env []string) []string {
+	let mut last = Map[string, string]{}
+	for kv in env {
+		let cut = strings.Index(kv, "=")
+		let name = if cut < 0 { kv } else { kv[0:cut] }
+		if name == "PWD" || name == "OLDPWD" || name == "SHLVL" || name == "_" || name == "ERGO_STAGE_REPORT" {
+			continue
+		}
+		last[name] = kv
+	}
+	let mut out = []string{}
+	for _, kv in last {
+		out = out.Append(kv)
+	}
+	slices.Sort(out)
+}
+
+// devPaths is the socket and lock of the daemon serving workspace for
+// release: under root/dev, named by the first 16 hex characters (8 bytes)
+// of the sha256 of release, a NUL, and workspace.
+func devPaths(root string, release string, workspace string) (string, string) {
+	let name = hex.Encode(sha256.Sum(release + "\x00" + workspace))[0:16]
+	let base = filepath.Join([]string{root, "dev", name})
+	(base + ".sock", base + ".lock")
+}
+
+// devIdleExpired is whether now is at least the session idle span past
+// its last handled request.
+func devIdleExpired(s devSession, now time.Time) bool {
+	now.Sub(s.Last) >= s.Idle
+}
+
+// devAnswerOf answers req at now over session s, and the session with its
+// idle clock reset to now: a handled request is activity, served or not.
+// A request is served only from the session own release and filtered
+// environment, for a check with no --fresh and no recursive ... path;
+// a served check runs RunCheckWith into a recorder and answers its text.
+func devAnswerOf(s devSession, req devRequest, now time.Time) (devAnswer, devSession) needs fs.Files | fs.Writes {
+	let updated = devSession{..s, Last: now}
+	if req.Release != s.Release {
+		return (devAnswer{Served: false, Stdout: "", Reason: "another release"}, updated)
+	}
+	if !slices.Equal(devEnvironment(req.Env), s.Env) {
+		return (devAnswer{Served: false, Stdout: "", Reason: "another environment"}, updated)
+	}
+	if req.Args.Len() == 0 || req.Args[0] != "check" || !filepath.IsAbs(req.Dir) {
+		return (devAnswer{Served: false, Stdout: "", Reason: "not served"}, updated)
+	}
+	for arg in req.Args[1:req.Args.Len()] {
+		if arg == "--fresh" || strings.Contains(arg, "...") {
+			return (devAnswer{Served: false, Stdout: "", Reason: "not served"}, updated)
+		}
+	}
+	let rec = io.NewRecorder()
+	let errRec = io.NewRecorder()
+	with context {
+		io.Stdout: rec,
+		io.Stderr: errRec,
+	} {
+		RunCheckWith(req.Args[1:req.Args.Len()], req.Dir, s.Environ, s.Tooling)
+	}
+	(devAnswer{Served: true, Stdout: rec.Text(), Reason: ""}, updated)
+}
+// RunDev runs ergo dev [DIR] [--idle DURATION]: the warm-check daemon of
+// stage 0 dev.go. It takes the workspace non-blocking lock (printing
+// already running and returning 0 when another daemon holds it), binds
+// the workspace Unix socket, and answers requests until the idle span
+// passes with no request or a stop arrives; exit 2 on an invalid
+// invocation, 1 when DIR is not a folder or the socket cannot be served.
+func RunDev(args []string, workDir string, environ []string, tooling Tooling) int needs os.Ambient | fs.Files | fs.Writes | io.Stdout | io.Stderr {
+	let mut positional = []string{}
+	let mut idle = 10m
+	let mut endFlags = false
+	let mut bad = false
+	let mut i = 0
+	for i < args.Len() {
+		let arg = args[i]
+		if !endFlags && arg == "--" {
+			endFlags = true
+			i = i + 1
+			continue
+		}
+		if !endFlags && (arg == "--help" || arg == "-h") {
+			io.Stdout.Print(devHelp)
+			return 0
+		}
+		if !endFlags && arg == "--idle" {
+			if i+1 >= args.Len() {
+				bad = true
+				break
+			}
+			let parsed = time.ParseDuration(args[i+1]) catch {
+			case time.ParseError:
+				bad = true
+				idle
+			}
+			idle = parsed
+			i = i + 2
+			continue
+		}
+		if !endFlags && strings.HasPrefix(arg, "--idle=") {
+			let parsed = time.ParseDuration(arg[7:arg.Len()]) catch {
+			case time.ParseError:
+				bad = true
+				idle
+			}
+			idle = parsed
+			i = i + 1
+			continue
+		}
+		if !endFlags && strings.HasPrefix(arg, "-") && arg != "-" {
+			bad = true
+			break
+		}
+		positional = positional.Append(arg)
+		i = i + 1
+	}
+	if bad || positional.Len() > 1 || idle <= 0s {
+		io.Stderr.Eprint(devHelp)
+		return 2
+	}
+	let dir = if positional.Len() == 1 { positional[0] } else { workDir }
+	let workspace = if filepath.IsAbs(dir) { filepath.Clean(dir) } else { filepath.Join([]string{workDir, dir}) }
+	let info = fs.Files.Stat(workspace) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		io.Stderr.Eprintln("ergo dev: " + dir + " is not a folder")
+		return 1
+	}
+	if !info.Dir {
+		io.Stderr.Eprintln("ergo dev: " + dir + " is not a folder")
+		return 1
+	}
+	let release = tooling.Identity
+	if release == "" {
+		io.Stderr.Eprintln("ergo dev: this ergo has no shared identity, so nothing can be served")
+		return 1
+	}
+	let (socket, lockPath) = devPaths(tooling.Cache, release, workspace)
+	let folder = filepath.Dir(socket)
+	fs.Writes.MkdirAll(folder) catch {
+	case fs.Denied | fs.Failed:
+		io.Stderr.Eprintln("ergo dev: cannot make " + folder)
+		return 1
+	}
+	let hostFs = fs.NewHost()
+	let locked = fs.LockFile(hostFs, lockPath, 0s) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		io.Stderr.Eprintln("ergo dev: cannot lock " + lockPath)
+		return 1
+	}
+	match locked {
+	case option.None:
+		io.Stdout.Println("ergo dev: already running " + workspace + " at " + socket)
+		return 0
+	case option.Some[fs.FileLock] as held:
+		let lock = held.Value
+		fs.Writes.Remove(socket) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+		}
+		let unixHost = net.NewHost()
+		let listener = net.ListenUnix(unixHost, socket) catch {
+		case net.ListenFailed as lf:
+			io.Stderr.Eprintln("ergo dev: " + lf.Addr)
+			fs.UnlockFile(hostFs, lock)
+			return 1
+		case net.Denied as dn:
+			io.Stderr.Eprintln("ergo dev: " + dn.Addr)
+			fs.UnlockFile(hostFs, lock)
+			return 1
+		case net.Unsupported:
+			io.Stderr.Eprintln("ergo dev: unix sockets are not supported here")
+			fs.UnlockFile(hostFs, lock)
+			return 1
+		}
+		listener.SetUnlinkOnClose(false)
+		io.Stdout.Println("ergo dev: serving " + workspace + " at " + socket + " release " + release)
+		let stops = signal.Watch([]signal.Stop{signal.Interrupt, signal.Terminate})
+		let clockHost = time.NewHost()
+		let session = devSession{
+			Release: release,
+			Env:     devEnvironment(environ),
+			Environ: environ,
+			Idle:    idle,
+			Last:    clockHost.Now(),
+			Tooling: tooling,
+		}
+		with context {
+			time.Clock:     clockHost,
+			time.Scheduler: time.NewLiveScheduler(),
+		} {
+			serveDev(listener, stops, session)
+		}
+		signal.Unwatch(stops)
+		fs.Writes.Remove(socket) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+		}
+		fs.UnlockFile(hostFs, lock)
+		0
+	}
+}
+
+// serveDev is RunDev request/idle loop: an acceptor task answers each
+// connection and pushes a tick of its moment; the body below sleeps the
+// idle span still remaining and is ended by a stop or by the span passing
+// with no tick. It returns 0 when the daemon stops.
+func serveDev(listener own net.UnixListener, stops signal.Watched, first devSession) int needs fs.Files | fs.Writes | time.Clock | time.Scheduler {
+	let keep = listener
+	let ticks = queue.New[time.Time](16)
+	let server = task.Go() {
+		devAcceptLoop(keep, first, ticks)
+	}
+	let outcome = signal.UntilStop(stops, func() int needs time.Clock | time.Scheduler {
+		let mut session = first
+		let mut serving = true
+		for serving {
+			match ticks.Poll() {
+			case option.Some[time.Time] as tick:
+				session = devSession{..session, Last: tick.Value}
+			case option.None:
+			}
+			let remaining = session.Idle - time.Clock.Elapsed(session.Last)
+			if remaining <= 0s {
+				serving = false
+				continue
+			}
+			time.Scheduler.Sleep(remaining)
+		}
+		0
+	}) catch {
+	case signal.Stopped:
+		1
+	}
+	let _ = outcome
+	ticks.End()
+	server.Stop()
+	keep.Close()
+	0
+}
+
+// devAcceptLoop accepts connections until the listener closes, answers
+// each from sess, and pushes the moment it was answered on ticks.
+func devAcceptLoop(listener net.UnixListener, sess devSession, ticks queue.Queue[time.Time]) int needs fs.Files | fs.Writes | time.Clock {
+	let mut accepting = true
+	for accepting {
+		let conn = listener.Accept() catch {
+		case net.Failed | net.Unsupported:
+			accepting = false
+			continue
+		}
+		let text = conn.Read() catch {
+		case net.Failed | net.Unsupported:
+			conn.Close()
+			continue
+		}
+		let req = json.Decode(json.Codec[devRequest]{MaxBytes: 0, MaxDepth: 0}, text) catch {
+		case _:
+			conn.Close()
+			continue
+		}
+		let now = time.Clock.Now()
+		let (ans, _) = devAnswerOf(sess, req, now)
+		conn.Write(json.Encode(json.Codec[devAnswer]{MaxBytes: 0, MaxDepth: 0}, ans) + "\n") catch {
+		case net.Failed | net.Unsupported:
+		}
+		conn.Close()
+		ticks.Push(now) catch {
+		case queue.Closed:
+			accepting = false
+		}
+	}
+	0
+}
+// DevAnswersMatchingCheckAndIdlesAfterInactivity: over a Manual clock and
+// a Memory file system holding one good package, a matching check request
+// is served, a mismatched release, environment, and verb are not, and the
+// idle span expires only after its span with no request: activity at 9s of
+// a 10s span keeps the daemon alive at 18s, and it expires at 19s.
+law DevAnswersMatchingCheckAndIdlesAfterInactivity(events []uint8) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/app") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/app/a.ergo", "func Double(n int) int {\n\tn * 2\n}\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let clock = time.NewManual(0)
+	let repeats = if events.Len() > 0 { 1 + int(events[0]%2) } else { 1 }
+	let start = devSession{
+		Release: "release-1",
+		Env:     devEnvironment([]string{"A=1", "PWD=/elsewhere"}),
+		Environ: []string{"A=1"},
+		Idle:    10s,
+		Last:    clock.Now(),
+		Tooling: MemoryTooling("process:dev"),
+	}
+	let rec = io.NewRecorder()
+	with context {
+		fs.Files:   mem,
+		fs.Writes:  mem,
+		io.Stdout:  rec,
+		io.Stderr:  rec,
+		time.Clock: clock,
+	} {
+		devLawSteps(start, clock, repeats)
+	}
+}
+
+// devLawSteps is the rounds of DevAnswersMatchingCheckAndIdlesAfterInactivity
+// over the bound Memory and Manual: a served check, the three refusals,
+// and the idle clock reset by activity.
+func devLawSteps(start devSession, clock time.Manual, repeats int) bool needs fs.Files | fs.Writes {
+	let good = devRequest{Release: "release-1", Dir: "/ws", Env: []string{"PWD=/x", "A=1"}, Args: []string{"check", "./app"}}
+	let (served, s1) = devAnswerOf(start, good, clock.Now())
+	if !served.Served || served.Reason != "" {
+		return false
+	}
+	let (byRelease, _) = devAnswerOf(s1, devRequest{Release: "another release", Dir: "/ws", Env: []string{"A=1"}, Args: []string{"check", "./app"}}, clock.Now())
+	if byRelease.Served || byRelease.Reason != "another release" {
+		return false
+	}
+	let (byEnv, _) = devAnswerOf(s1, devRequest{Release: "release-1", Dir: "/ws", Env: []string{"A=2"}, Args: []string{"check", "./app"}}, clock.Now())
+	if byEnv.Served || byEnv.Reason != "another environment" {
+		return false
+	}
+	let (byVerb, _) = devAnswerOf(s1, devRequest{Release: "release-1", Dir: "/ws", Env: []string{"A=1"}, Args: []string{"build", "./app"}}, clock.Now())
+	if byVerb.Served || byVerb.Reason != "not served" {
+		return false
+	}
+	clock.Advance(9s)
+	if devIdleExpired(s1, clock.Now()) {
+		return false
+	}
+	let mut s = s1
+	let mut round = 0
+	for round < repeats {
+		let (again, next) = devAnswerOf(s, good, clock.Now())
+		if !again.Served {
+			return false
+		}
+		s = next
+		round = round + 1
+	}
+	clock.Advance(9s)
+	if devIdleExpired(s, clock.Now()) {
+		return false
+	}
+	clock.Advance(1s)
+	devIdleExpired(s, clock.Now())
+}

@@ -1,0 +1,62 @@
+// MemoryHooksLockAndUnmodelledFakesLaws: the memory Hooks, Lock, Runner and
+// Driver keep their promises to work: "exit N" fails with status N, a held
+// lock key is not held again by another holder, and a fake that does not
+// model a script answers NotFound rather than a made-up status.
+
+import exec
+import fstest
+import github.com/cevr/ergo/modules/work/work
+import strconv
+
+// runnerNotModeled: an unconfigured Runner answers NotFound for a shell
+// script it does not model.
+func runnerNotModeled(r Runner) bool {
+	let _ = r.Run(exec.New("sh", []string{"-c", "exit 0"})) catch {
+	case exec.NotFound:
+		return true
+	case exec.Denied | exec.Failed:
+		return false
+	}
+	false
+}
+
+// driverNotModeled: a Driver answers NotFound for a shell script it does
+// not model.
+func driverNotModeled(d Driver) bool {
+	let _ = d.Run(exec.New("sh", []string{"-c", "exit 0"})) catch {
+	case exec.NotFound:
+		return true
+	case exec.Denied | exec.Failed:
+		return false
+	}
+	false
+}
+
+// MemoryHooksLockAndUnmodelledFakesLaws: NewHooks fails "exit N" with
+// status N; a key held by one holder cannot be held by another holder until
+// it is released; an unconfigured Runner and Driver both answer NotFound for
+// a script they do not model.
+law MemoryHooksLockAndUnmodelledFakesLaws(code int where 1 <= code && code <= 125) {
+	let h = NewHooks()
+	let mut failed = false
+	h.Run("precreate", "exit "+strconv.Itoa(code), "", []work.Setting{}) catch {
+	case work.HookFailed as f:
+		failed = f.Status == code
+	}
+	let l1 = NewLock()
+	let held = l1.Hold("k") catch {
+	case work.Unkept:
+		false
+	}
+	let l2 = Sharing(l1, 2)
+	let blocked = l2.Hold("k") catch {
+	case work.Unkept:
+		true
+	}
+	l1.Release("k")
+	let retaken = l2.Hold("k") catch {
+	case work.Unkept:
+		false
+	}
+	failed && held && !blocked && retaken && runnerNotModeled(NewRunner()) && driverNotModeled(NewDriver(fstest.NewMemory(), "", 0, ""))
+}

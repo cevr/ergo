@@ -1,5 +1,12 @@
 #include "ergo_rt.h"
 
+#ifdef ERGO_RT_TEST_FULL
+#include "sched.h"
+#endif
+
+/* Declared locally until ergo_rt.h carries it (NB2-DERIVED ... -P4). */
+void ergo_task_limit_steps(int64_t n);
+
 static int g_failures = 0;
 
 #define OUT_LIT(fd, s) ((void)ergo_write((fd), (const uint8_t *)(s), (int64_t)(sizeof(s) - 1u)))
@@ -1523,6 +1530,70 @@ static void test_fs_and_root(void) {
 
     CHECK(ergo_alloc_stats().live_blocks == before.live_blocks);
 }
+
+typedef struct LimitStepsCase {
+    int64_t first;
+    uint64_t pre;
+    int64_t second;
+    int64_t third;
+    bool has_second;
+    bool has_third;
+    uint64_t ticks;
+    uint32_t status;
+    uint64_t limit;
+} LimitStepsCase;
+
+/* Runs on its own fiber: sets a step budget, takes pre steps, then
+   optionally second and third budgets, and counts steps up to a bound
+   (the bound only ends a broken no-budget run; a real budget ends the
+   fiber with OverSteps before it). */
+static void limit_steps_case_run(void *arg) {
+    LimitStepsCase *c = (LimitStepsCase *)arg;
+    ergo_task_limit_steps(c->first);
+    for (uint64_t i = 0; i < c->pre; i++) {
+        ergo_step();
+        c->ticks++;
+    }
+    if (c->has_second) {
+        ergo_task_limit_steps(c->second);
+    }
+    if (c->has_third) {
+        ergo_task_limit_steps(c->third);
+    }
+    while (c->ticks < 1000u) {
+        ergo_step();
+        c->ticks++;
+    }
+}
+
+static void limit_steps_cases_main(void *arg) {
+    LimitStepsCase *cases = (LimitStepsCase *)arg;
+    for (int i = 0; i < 3; i++) {
+        ErgoFiber *f = ergo_spawn(limit_steps_case_run, &cases[i]);
+        ErgoFiberResult res = ergo_join(f);
+        cases[i].status = res.status;
+        cases[i].limit = res.limit;
+    }
+}
+
+static void test_task_limit_steps(void) {
+    /* 1: a fresh budget of 10 lets 10 steps run and trips on the next.
+       2: 100, 3 steps, then a tighter 5 leaves 5 more (total 8), and a
+          looser 100 after it must not loosen the cap.
+       3: nonpositive budgets (0, -7) leave the 5-step budget alone. */
+    LimitStepsCase cases[3] = {
+        { 10, 0u, 0, 0, false, false, 0u, 0u, 0u },
+        { 100, 3u, 5, 100, true, true, 0u, 0u, 0u },
+        { 5, 2u, 0, -7, true, true, 0u, 0u, 0u },
+    };
+    ErgoSchedConfig cfg;
+    __builtin_memset(&cfg, 0, sizeof cfg);
+    cfg.workers = 1u;
+    CHECK(ergo_sched_run(&cfg, limit_steps_cases_main, cases, NULL) == 0);
+    CHECK(cases[0].status == ERGO_FIBER_OVER_STEPS && cases[0].ticks == 10u && cases[0].limit == 10u);
+    CHECK(cases[1].status == ERGO_FIBER_OVER_STEPS && cases[1].ticks == 8u && cases[1].limit == 8u);
+    CHECK(cases[2].status == ERGO_FIBER_OVER_STEPS && cases[2].ticks == 5u && cases[2].limit == 5u);
+}
 #endif /* ERGO_RT_TEST_FULL */
 
 int main(int argc, char **argv) {
@@ -1550,6 +1621,7 @@ int main(int argc, char **argv) {
     test_profile();
 #ifdef ERGO_RT_TEST_FULL
     test_task_and_exit();
+    test_task_limit_steps();
     test_fs_and_root();
 #endif
 #ifndef ERGO_FREESTANDING

@@ -160,6 +160,28 @@ func nonnegHi(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], or
 	let be = syntax.BinaryExprOf(p.Tree, u)
 	let op = syntax.TokKind(p, be.Op)
 	let a = nonnegHi(s, k, t, be.X, ord)
+	if op == syntax.AndNot {
+		return minHi(a, byType)
+	}
+	if op == syntax.Shl {
+		match a {
+		case option.Some as h:
+			match constNonneg(s, k, t, unparenExpr(p.Tree, be.Y)) {
+			case option.Some as n:
+				if isIntOrd(ord) {
+					if h.Value == uint64(0) {
+						return option.Some[uint64]{Value: uint64(0)}
+					}
+					if n.Value < uint64(intWidth(ord)) && h.Value <= maxOf(ord)>>n.Value {
+						return option.Some[uint64]{Value: h.Value << n.Value}
+					}
+				}
+			case option.None:
+			}
+		case option.None:
+		}
+		return byType
+	}
 	if op == syntax.And {
 		return minHi(minHi(a, nonnegHi(s, k, t, be.Y, ord)), byType)
 	}
@@ -298,6 +320,34 @@ func remHiIs(n uint64) bool {
 // conversion.
 func remProof(n uint64) int {
 	let src = "func f(x uint64) uint8 {\n\tuint8(x % \(n))\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	if t.Diags.Len() != 0 || t.LookupDiags.Len() != 0 || t.ExactDiags.Len() != 0 || t.Narrows.Len() != 1 {
+		return -1
+	}
+	int(t.Narrows[0].Proof)
+}
+
+// NonnegHiProvesBitClearAndNonWrappingLeftShift: clearing bits of a
+// non-negative x (x &^ y) stays in 0..hi(x), and a left shift x << K of
+// one whose hi(x) << K fits the type without wrapping or setting the sign
+// bit stays in 0..hi(x) << K. Both make a narrowing conversion of the
+// packed result a ProofExpression, while a shift whose bound exceeds the
+// target's largest value (16 << 4 = 256, 8 << 4 = 128) does not.
+law NonnegHiProvesBitClearAndNonWrappingLeftShift(raw int) {
+	let k = uint64(1 + (raw%4+4)%4)
+	let m = uint64(255) >> k
+	narrowProof("func f(hi int, lo int) uint8 {\n\tuint8(((hi & 15) << 4) | (lo & 15))\n}\n") == int(ProofExpression) && narrowProof("func f(x int, mask int) uint8 {\n\tuint8((x & 255) &^ mask)\n}\n") == int(ProofExpression) && narrowProof("func f(hi int) uint8 {\n\tuint8((hi & 16) << 4)\n}\n") != int(ProofExpression) && narrowProof("func f(hi int) int8 {\n\tint8((hi & 8) << 4)\n}\n") != int(ProofExpression) && narrowProof("func f(x int) uint8 {\n\tuint8((x & \(m)) << \(k))\n}\n") == int(ProofExpression)
+}
+
+// narrowProof is the proof of the one conversion in the program src: -1
+// when the checker refuses the program or records no conversion (or more
+// than one).
+func narrowProof(src string) int {
 	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
 	let ps = bind.BuildParents(files)
 	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)

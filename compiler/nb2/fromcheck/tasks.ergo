@@ -1,6 +1,12 @@
+import compiler/check/modcheck
+import compiler/driver
+import compiler/nativert
+import compiler/nb2/interp
 import compiler/nb2/mir
 import compiler/syntax
 import dense
+import fs
+import fstest
 import option
 import strings
 
@@ -121,11 +127,14 @@ func taskFunc(pb mut Pb, pkg int, file int, decl dense.ID[syntax.Node], name str
 		let ef = try failOf(pb, pb.tab.Types[ps[0]].Value)
 		joinOf(&fb, false, 0)
 		let (st, r) = statusPair(pb, &fb, ef, "ergo_task_exit", []int{0})
-		let failed = newLabel(&fb)
-		statusIs(&fb, st, 0, failed)
-		emit(&fb, ins(mir.ORet, -1, constInt(&fb, mir.TInt, 0), -1, -1))
-		label(&fb, failed)
+		// Status 1 is the task's lone typed failure (failOrDefect);
+		// every other status (0 done, 2 defected, 3 stopped, 4 over
+		// steps) is a value ExitOf and OutcomeOf read.
+		let ok = newLabel(&fb)
+		statusIs(&fb, st, 1, ok)
 		failOrDefect(pb, &fb, payloadOf(&fb, r, ef), "task exit")
+		label(&fb, ok)
+		emit(&fb, ins(mir.ORet, -1, st, -1, -1))
 	} else if target == taskV1+"TaskReason" {
 		// The text of the defect exitOf gave as 2, else "": exitOf never
 		// gives 2 here (noDefect), and it took the task's value already.
@@ -388,4 +397,144 @@ func exitFrames(fs []mir.Func) []mir.Func {
 		out = out.Append(mir.Func{..f, Code: code})
 	}
 	out
+}
+
+// TaskExitPreservesOverStepsAndStoppedStatus: TaskExit (std/task's
+// exitOf) returns every non-failure status as a value (0 done, 3
+// stopped, 4 over steps), so OutcomeOf and ExitOf can read it, and
+// only status 1 raises the task's typed failure. The interpreter's
+// task cell gives only 0 or 1, so the law lowers a cut-down program
+// calling a concrete TaskExit extern, replaces the wrapper's
+// ergo_task_exit call in its MIR with the pair (status, Odd) and
+// runs the wrapper itself for each status. The drawn code rides in
+// the failure payload, so the failure edge is checked by value at
+// every seed, not only that it fails.
+//
+// Kills 'fromcheck-task-exit-clobbers-oversteps' (TaskExit returns
+// 0 only on status 0 and fails every other status, turning a stop
+// or an exhausted step budget into a zeroed typed failure).
+law TaskExitPreservesOverStepsAndStoppedStatus(code int8) {
+	let errN = 100 + int(code)
+	let (prog, fi, why) = taskExitProg()
+	assert why == ""
+	if fi < 0 {
+		return false
+	}
+	let mut ok = true
+	for st in []int{0, 3, 4} {
+		let (kind, v, _) = taskExitRun(prog, fi, st, errN)
+		if kind != interp.RValue || v != st {
+			ok = false
+		}
+	}
+	let (kind, _, fn) = taskExitRun(prog, fi, 1, errN)
+	ok && kind == interp.RFail && fn == errN
+}
+
+func taskExitNoProg() mir.Program {
+	mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{}, Strs: []string{}, Entry: -1, Globals: []int{}, Inits: []int{}}
+}
+
+// taskExitProg lowers a cut-down program (a prelude Task stub and one
+// concrete TaskExit extern Probe calls) over a memory std, and finds
+// the lowered TaskExit wrapper: its program, its index, or why not.
+func taskExitProg() (mir.Program, int, string) {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std", "/m"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return (taskExitNoProg(), -1, "mkdir") }
+	}
+	let paths = []string{"/std/prelude.ergo", "/std/builtin.ergo", "/m/ergo.mod", "/m/p.ergo"}
+	let texts = []string{
+		"type Closer {\n\town Close(),\n}\n\nextern go github.com/cevr/ergo/runtime/v1.Task type Task[T own, E] {\n\truntimeOnly(),\n\town Wait() T fails E,\n\tStop(),\n\t..Closer,\n}\n",
+		"",
+		"module m\n",
+		"type Odd { N int }\n\nextern go github.com/cevr/ergo/runtime/v1.TaskExit func exitOf(t Task[int, Odd]) int fails Odd\n\nfunc Probe(t own Task[int, Odd]) int fails Odd { exitOf(t) }\n\nfunc Main(argc int) int { argc }\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return (taskExitNoProg(), -1, "write") }
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (taskExitNoProg(), -1, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (taskExitNoProg(), -1, "check") }
+		if !r.Checked {
+			return (taskExitNoProg(), -1, "check: " + r.Diagnostics[0].Message)
+		}
+		let prog = Program(p, "m", "Probe", []nativert.Row{}) catch { case Refused as rf: return (taskExitNoProg(), -1, "refused: " + rf.Why) }
+		let ssa = mir.ProgramToSSA(prog)
+		for vi in 0..ssa.Funcs.Len() {
+			let errs = mir.Verify(ssa, vi)
+			if errs.Len() > 0 {
+				return (taskExitNoProg(), -1, "verify: " + errs[0])
+			}
+		}
+		let wi = taskExitWrapper(prog)
+		if wi < 0 {
+			return (taskExitNoProg(), -1, "wrapper")
+		}
+		(prog, wi, "")
+	}
+}
+
+// taskExitWrapper is the index of prog's lowered TaskExit extern
+// function, the one whose name spells exitOf.
+func taskExitWrapper(prog mir.Program) int {
+	for i, f in prog.Funcs {
+		if strings.Contains(f.Name, "exitOf") {
+			return i
+		}
+	}
+	-1
+}
+
+// taskExitRun runs prog's TaskExit wrapper at fi with ergo_task_exit
+// stubbed to the pair (status, Odd{N: errN}): the wrapper's result
+// kind, its returned int (or -1) and its failure's N (or -1).
+func taskExitRun(prog mir.Program, fi int, status int, errN int) (int, int, int) {
+	let f = prog.Funcs[fi]
+	let mut r = -1
+	for x in f.Code {
+		if x.Op == mir.OExt && x.S == "ergo_task_exit" {
+			r = x.D
+		}
+	}
+	if r < 0 || r >= f.Locals.Len() {
+		return (-1, -1, -1)
+	}
+	let mut ef = mir.TUnit
+	let rt = f.Locals[r]
+	if rt >= 0 && rt < prog.Types.Types.Len() && prog.Types.Types[rt].Fields.Len() > 1 {
+		ef = prog.Types.Types[rt].Fields[1].T
+	}
+	let base = f.Locals.Len()
+	let locals = f.Locals.Concat([]int{mir.TInt, mir.TInt, ef})
+	let codeLocal = base
+	let nLocal = base + 1
+	let errLocal = base + 2
+	let mut code = []mir.Ins{}
+	for x in f.Code {
+		if x.Op == mir.OExt && x.S == "ergo_task_join" {
+			continue
+		}
+		if x.Op == mir.OExt && x.S == "ergo_task_exit" {
+			code = code.Append(mir.Ins{..ins(mir.OConst, codeLocal, -1, -1, -1), K: status})
+			code = code.Append(mir.Ins{..ins(mir.OConst, nLocal, -1, -1, -1), K: errN})
+			code = code.Append(mir.Ins{..ins(mir.ORec, errLocal, -1, -1, -1), Xs: []int{nLocal}})
+			code = code.Append(mir.Ins{..ins(mir.ORec, r, -1, -1, -1), Xs: []int{codeLocal, errLocal}})
+		} else {
+			code = code.Append(x)
+		}
+	}
+	let mut funcs = []mir.Func{}
+	for g in prog.Funcs {
+		funcs = funcs.Append(g)
+	}
+	funcs[fi] = mir.Func{..f, Locals: locals, Code: code}
+	let prog2 = mir.Program{..prog, Funcs: funcs}
+	let mut m = interp.New(prog2, 1000000)
+	let res = interp.Call(&m, fi, []interp.V{interp.IntV(0)})
+	let mut fn = -1
+	if res.V.Xs.Len() > 0 {
+		fn = res.V.Xs[0].N
+	}
+	(res.Kind, res.V.N, fn)
 }

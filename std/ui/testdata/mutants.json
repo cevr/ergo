@@ -122,6 +122,40 @@
       "killers": [
         "std/ui:law:BoxStyleAndRunesAgree"
       ]
+    },
+    {
+      "name": "ui-block-committed-specs",
+      "origin": "wf10 corpus NS2c fix 5",
+      "file": "std/ui/stats.ergo",
+      "from": "\t\tc = c + nodesOf(f, f.specs[i])\n",
+      "to": "\t\tlet _ = i\n\t\tc = c + 1\n",
+      "rule": "Committed counts each node a block spec stands for.",
+      "killers": [
+        "std/ui:law:CommittedCountsSkippedComponentSubtreeNodes"
+      ]
+    },
+    {
+      "name": "ui-group-args-kept-returns-zero",
+      "origin": "W1214D UI-GROUP-ARGS-SPEC",
+      "file": "std/ui/group.ergo",
+      "from": "func GroupsKept[E](f mut Frame[E]) int { argsHeld(f.args) }\n",
+      "to": "func GroupsKept[E](f mut Frame[E]) int { 0 }\n",
+      "rule": "GroupsKept is how many argument slots the frame's GroupArgs holds, one per kept group (GroupArgsAgreeWithGo).",
+      "killers": [
+        "std/ui:law:GroupArgsAgreeWithGo"
+      ]
+    },
+    {
+      "name": "ui-group-args-free-leaks-fresh-impure-slot",
+      "origin": "W1214D UI-GROUP-ARGS-SPEC",
+      "file": "std/ui/group.ergo",
+      "decl": "keepGroups",
+      "from": "\t\t} else if g.fresh {\n\t\t\targsFree(f.args, g.slot)\n\t\t}\n",
+      "to": "\t\t} else if g.fresh {\n\t\t}\n",
+      "rule": "Commit frees the slot of a fresh group that read state, so it is not kept (GroupArgsAgreeWithGo).",
+      "killers": [
+        "std/ui:law:GroupArgsAgreeWithGo"
+      ]
     }
   ]
 }

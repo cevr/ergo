@@ -1058,6 +1058,140 @@
       "killers": [
         "modules/board/serve:law:GateAwaitingNeverWaits"
       ]
+    },
+    {
+      "name": "board-mcp-omitted-required",
+      "origin": "wf10 BOARD-MCP-OPTIONAL-FIELDS-MAY-BE-LEFT-OUT",
+      "file": "modules/board/board/boardmcp/mcp.ergo",
+      "decl": "Input",
+      "from": "\t\tmcp.OptionalSchema(boardapi.Schema(boardapi.WhoamiOp), []string{\"board\"})\n",
+      "to": "\t\tboardapi.Schema(boardapi.WhoamiOp)\n",
+      "rule": "An option.Option argument of a board MCP tool is not in its input schema's required list and is described by its value's plain schema, so a call that leaves it out is not refused -32602.",
+      "anchor": {
+        "tests": [
+          "modules/board/surfaces:law:OmittedOptionIsNone"
+        ]
+      },
+      "killers": [
+        "modules/board/surfaces:law:OmittedOptionIsNone"
+      ]
+    },
+    {
+      "name": "board-mcp-omitted-absent-fails",
+      "origin": "wf10 BOARD-MCP-OPTIONAL-FIELDS-MAY-BE-LEFT-OUT",
+      "file": "modules/board/board/boardmcp/mcp.ergo",
+      "decl": "Call",
+      "from": "\t\trpc.Tagged(\"WhoamiRequest\", \"{\\\"input\\\":\"+textOf(mcp.TagOptions(arguments, []string{\"board\"}))+\"}\")\n",
+      "to": "\t\trpc.Tagged(\"WhoamiRequest\", \"{\\\"input\\\":\"+textOf(arguments)+\"}\")\n",
+      "rule": "A board MCP call that leaves an option.Option argument out decodes it as None, not as a failure.",
+      "anchor": {
+        "tests": [
+          "modules/board/surfaces:law:OmittedOptionIsNone"
+        ]
+      },
+      "killers": [
+        "modules/board/surfaces:law:OmittedOptionIsNone"
+      ]
+    },
+    {
+      "name": "board-steps-sqlite-snapshot-reloads",
+      "origin": "BOARD-STEPS-DO-NOT-GROW-WITH-THE-LOG",
+      "file": "modules/board/sqlite/store.ergo",
+      "from": "\t\tif c.Value.Version == version {\n",
+      "to": "\t\tif c.Value.Version == version && version < 0 {\n",
+      "rule": "Snapshot answers from the store's cached State while the file's workspace version is the cache's, reading one row, not every projection row: a request's steps do not grow with the log on SQLite.",
+      "anchor": {
+        "tests": [
+          "modules/board/sqlite:law:serve.StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnSqlite"
+        ]
+      },
+      "killers": [
+        "modules/board/sqlite:law:serve.StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnSqlite"
+      ]
+    },
+    {
+      "name": "board-steps-memory-search-scans-messages",
+      "origin": "BOARD-STEPS-DO-NOT-GROW-WITH-THE-LOG",
+      "file": "modules/board/memory/store.ergo",
+      "from": "\tlet ids = match candidates(book.Grams, strings.Fields(strings.ToLower(q.Query))) {\n\tcase option.Some[[]board.MessageID] as xs:\n\t\txs.Value\n",
+      "to": "\tlet ids = match candidates(book.Grams, strings.Fields(strings.ToLower(q.Query))) {\n\tcase option.Some[[]board.MessageID]:\n\t\tslices.Sorted(maps.Keys(st.Messages))\n",
+      "rule": "The memory store's Search visits only the messages its three-byte piece index lists for the query, never every message of the log.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:law:StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnMemory"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:law:StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnMemory"
+      ]
+    },
+    {
+      "name": "board-steps-read-thread-scans-messages",
+      "origin": "BOARD-STEPS-DO-NOT-GROW-WITH-THE-LOG",
+      "file": "modules/board/board/api.ergo",
+      "from": "\t\tfor mid in repliesOf(snap.ThreadReplies, rootID) {\n",
+      "to": "\t\tfor mid in slices.Sorted(maps.Keys(snap.Messages)) {\n",
+      "rule": "Read of one thread lists the root's replies from the thread index, not by visiting every message of the log.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:law:StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnMemory",
+          "modules/board/sqlite:law:serve.StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnSqlite"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:law:StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnMemory",
+        "modules/board/sqlite:law:serve.StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnSqlite"
+      ]
+    },
+    {
+      "name": "board-steps-read-channel-counts-by-scan",
+      "origin": "BOARD-STEPS-DO-NOT-GROW-WITH-THE-LOG",
+      "file": "modules/board/board/api.ergo",
+      "from": "\t\t\t\t\tReplies: repliesOf(snap.ThreadReplies, id).Len(),\n",
+      "to": "\t\t\t\t\tReplies: repliesOf(snap.ThreadReplies, id).Len() + slices.Sorted(maps.Keys(snap.Messages)).Len() - snap.Messages.Len(),\n",
+      "rule": "Read of a channel takes each listed thread's reply count from the thread index, not from a pass over every message of the log.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:law:StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnMemory",
+          "modules/board/sqlite:law:serve.StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnSqlite"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:law:StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnMemory",
+        "modules/board/sqlite:law:serve.StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnSqlite"
+      ]
+    },
+    {
+      "name": "board-steps-index-reply-keeps-root-place",
+      "origin": "BOARD-STEPS-DO-NOT-GROW-WITH-THE-LOG",
+      "file": "modules/board/board/decide.ergo",
+      "from": "\tif m.CreatedAt <= old {\n",
+      "to": "\tif true {\n",
+      "rule": "A reply later than its thread's last activity moves the root's last activity and its place in its channel's threads, so the thread index Apply keeps equals the one IndexThreads builds from the messages.",
+      "anchor": {
+        "tests": [
+          "modules/board/board:law:ThreadIndexIsItsMessages"
+        ]
+      },
+      "killers": [
+        "modules/board/board:law:ThreadIndexIsItsMessages"
+      ]
+    },
+    {
+      "name": "board-serve-429-after-writer-commit",
+      "origin": "BOARD-REFUSAL-NEVER-AFTER-COMMIT",
+      "file": "modules/board/serve/server.ergo",
+      "from": "\t\tstate.serverExceededResponse(429, \"{\\\"_tag\\\":\\\"RateLimited\\\",\\\"reason\\\":\\\"step_budget_exceeded\\\"}\")",
+      "to": "\t\thttp.JSON(429, \"{\\\"_tag\\\":\\\"RateLimited\\\",\\\"reason\\\":\\\"step_budget_exceeded\\\"}\")",
+      "rule": "Once the serialized writer committed an over-budget request, HandleHTTP answers the committed response cell instead of 429: an over-budget write commits and answers its committed outcome, or commits nothing and answers 429.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:law:OverBudgetWriteIsAnsweredOrUnwritten"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:law:OverBudgetWriteIsAnsweredOrUnwritten"
+      ]
     }
   ]
 }

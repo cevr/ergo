@@ -1,4 +1,5 @@
 import option
+import strconv
 import strings
 
 // Read is the event of one frame, "<kind> <payload>": the kind chooses
@@ -29,5 +30,71 @@ func Forward(e Event) string needs Codec[Note] | Codec[Join] {
 		"note " + Codec[Note].Encode(n)
 	case Join as j:
 		"join " + Codec[Join].Encode(j)
+	}
+}
+
+// relayNote is a pure Note codec for the law: the sender's byte length,
+// a colon, the sender and the body, so any text round-trips.
+type relayNote {} implements Codec[Note]
+
+func Encode(_ relayNote, n Note) string { "\(n.From.Len()):\(n.From)\(n.Body)" }
+
+func Decode(_ relayNote, s string) Note fails Malformed {
+	let (size, rest) = try relayHeader(s)
+	if size > rest.Len() {
+		return Malformed{Frame: s, Why: "the sender is longer than the frame"}
+	}
+	Note{From: strings.Slice(rest, 0, size), Body: strings.Slice(rest, size, rest.Len())}
+}
+
+// relayJoin is a pure Join codec for the law: the seat, a colon and the
+// name.
+type relayJoin {} implements Codec[Join]
+
+func Encode(_ relayJoin, j Join) string { "\(j.Seat):\(j.Name)" }
+
+func Decode(_ relayJoin, s string) Join fails Malformed {
+	let (seat, name) = try relayHeader(s)
+	Join{Name: name, Seat: seat}
+}
+
+// relayHeader reads the number before the first colon of s, and the rest.
+func relayHeader(s string) (int, string) fails Malformed {
+	match strings.Cut(s, ":") {
+	case option.Some[strings.Halves] as h:
+		let n = strconv.Atoi(h.Value.Before) catch {
+		case strconv.Malformed | strconv.OutOfRange:
+			return Malformed{Frame: s, Why: "no number before the colon"}
+		}
+		(n, h.Value.After)
+	case option.None:
+		Malformed{Frame: s, Why: "no colon"}
+	}
+}
+
+// relayFrames binds the pure codecs for the law.
+let relayFrames = context { Codec[Note]: relayNote, Codec[Join]: relayJoin }
+
+// relayRejects reports whether Read rejects frame with why.
+func relayRejects(frame string, why string) bool needs Codec[Note] | Codec[Join] {
+	Read(frame) catch {
+	case Malformed as m:
+		return m.Why == why
+	}
+	false
+}
+
+// ForwardAndReadRoundTripEventsAndRejectMalformedFrames: Forward and Read
+// are inverses for both event kinds, and Read rejects a frame with no
+// kind or an unknown kind, saying why.
+law ForwardAndReadRoundTripEventsAndRejectMalformedFrames(author string, body string, isJoin bool) {
+	with relayFrames {
+		let ev = if isJoin {
+			Join{Name: author, Seat: author.Len()}
+		} else {
+			Note{From: author, Body: body}
+		}
+		let read = try Read(Forward(ev))
+		read == ev && relayRejects("nokind", "no kind") && relayRejects("bogus "+body, "unknown kind bogus")
 	}
 }

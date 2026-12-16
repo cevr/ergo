@@ -1,0 +1,16 @@
+// Direct laws for classes' merge choices: cases the property laws do not
+// reach.
+
+// DerivedIsNotMergedByLines: a derived file both sides changed apart is
+// ours and marked to be generated again, even when a line merge of the
+// three texts would be clean.
+law DerivedIsNotMergedByLines() {
+	let base = "a\nb\nc"
+	let ours = "A\nb\nc"
+	let theirs = "a\nb\nC"
+	let m = Merge(Derived, base, ours, theirs) catch {
+	case Unreadable:
+		return false
+	}
+	m.Text == ours && m.Regenerate && m.Conflicts.Len() == 0
+}

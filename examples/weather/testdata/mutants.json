@@ -320,6 +320,22 @@
       "killers": [
         "examples:weather"
       ]
+    },
+    {
+      "name": "weather-openmeteo-empty-results-returns-unavailable",
+      "origin": "wf10 EXAMPLES-WEATHER-OPENMETEO-TYPED-DECODE-FAILURES-AND-LAW",
+      "file": "examples/weather/web/openmeteo.ergo",
+      "from": "\t\t\treturn weather.NotFound{Zip: zip}\n",
+      "to": "\t\t\treturn unreadable\n",
+      "rule": "Empty geocoding results are NotFound naming the zip, not Unavailable (law OpenMeteoMapsGeocodingAndForecastResponses).",
+      "anchor": {
+        "tests": [
+          "examples:weather"
+        ]
+      },
+      "killers": [
+        "examples:weather"
+      ]
     }
   ]
 }

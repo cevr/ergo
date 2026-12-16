@@ -77,7 +77,7 @@ func accepts(p Program, at []int) bool {
 		match p.insts[pc] {
 		case Accept:
 			return true
-		case _:
+		case Byte, AnyByte, Set, Split, Save:
 		}
 	}
 	false
@@ -109,7 +109,7 @@ func include(v mut visit, p Program, pc int) {
 		v.include(p, s.Y)
 	case Save as s:
 		v.include(p, s.Next)
-	case _:
+	case Byte, AnyByte, Set, Accept:
 		v.members = v.members.Append(pc)
 	}
 }
