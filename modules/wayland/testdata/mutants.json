@@ -96,6 +96,22 @@
       "killers": [
         "modules/wayland/proto:law:ShmPoolProtocol.ShmBufferReleasedOnce"
       ]
+    },
+    {
+      "name": "wayland-xdg-pong-wrong-serial",
+      "origin": "WAYLAND-FAKE-COMPOSITOR-AND-MEMORY-TRANSPORT",
+      "file": "modules/wayland/fake/compositor.ergo",
+      "from": "lastPing: v.Serial, pingPend: true",
+      "to": "lastPing: v.Serial + uint32(1), pingPend: true",
+      "rule": "A pong must carry the serial of the ping it answers; the fake compositor records the ping serial and refuses any other pong serial with wl_display.error.",
+      "anchor": {
+        "tests": [
+          "modules/wayland/fake:PingPongAlwaysReplies"
+        ]
+      },
+      "killers": [
+        "modules/wayland/fake:PingPongAlwaysReplies"
+      ]
     }
   ]
 }
