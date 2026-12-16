@@ -564,13 +564,6 @@ func linkMachOExecutable(objs [][]byte, entry string) Linked fails NotLinked {
 				case option.None:
 					defs[name] = machoExecDef{input: i, sym: s, weak: weak}
 				}
-				match defs.Get(name) {
-				case option.Some{Value: cur}:
-					if cur.input == i && cur.sym == s {
-						defs[machoSymAlias(name)] = machoExecDef{input: i, sym: s, weak: weak}
-					}
-				case option.None:
-				}
 			}
 		}
 	}
@@ -589,14 +582,22 @@ func linkMachOExecutable(objs [][]byte, entry string) Linked fails NotLinked {
 				case option.Some{Value: def}:
 					ins[i].symAt[s] = ins[def.input].symAt[def.sym]
 				case option.None:
-					if (d.SymDescs[s] & uint16(MachoWeakRef)) != uint16(0) {
-						ins[i].symAt[s] = uint64(0)
-					} else {
-						let impK2 = machoImpIndex(imps, name)
-						if impK2 >= 0 {
-							ins[i].symAt[s] = stubAddrs[impK2]
+					// A bare name resolves to the underscored definition and
+					// vice versa (defs itself stays exact: _main and main
+					// are two different functions here).
+					match defs.Get(machoSymAlias(name)) {
+					case option.Some{Value: def}:
+						ins[i].symAt[s] = ins[def.input].symAt[def.sym]
+					case option.None:
+						if (d.SymDescs[s] & uint16(MachoWeakRef)) != uint16(0) {
+							ins[i].symAt[s] = uint64(0)
 						} else {
-							return linkRefuse("undefined", "input \(i): undefined symbol \(name)")
+							let impK2 = machoImpIndex(imps, name)
+							if impK2 >= 0 {
+								ins[i].symAt[s] = stubAddrs[impK2]
+							} else {
+								return linkRefuse("undefined", "input \(i): undefined symbol \(name)")
+							}
 						}
 					}
 				}
