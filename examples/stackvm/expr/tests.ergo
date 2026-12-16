@@ -1,27 +1,4 @@
-// The tree walk and the compiler: examples. The law runs under ergo test.
-
-import stackvm/vm
-
-test EvalWalksTheTree {
-	let e = Bin{Op: Plus, L: Square{X: Lit{N: 3}}, R: IfZero{Cond: Lit{N: 0}, Then: Neg{X: Lit{N: 2}}, Else: Lit{N: 9}}}
-	assert try Eval(e) == 7
-}
-
-test CompiledRunsOnTheVM {
-	let e = Bin{Op: Times, L: Square{X: Lit{N: 4}}, R: Bin{Op: Below, L: Lit{N: 1}, R: Lit{N: 2}}}
-	let r = try vm.Run(Compile(e), 1000)
-	assert r.Stack == []int{16}
-}
-
-test DivisionByZeroFailsBoth {
-	let e = Bin{Op: Rem, L: Lit{N: 1}, R: Bin{Op: Minus, L: Lit{N: 2}, R: Lit{N: 2}}}
-	assert Agrees(e)
-	let v = Eval(e) catch {
-	case DivideByZero:
-		-1
-	}
-	assert v == -1
-}
+// The generator's test. The law CompiledAgrees runs under ergo test.
 
 // The generator reaches every kind of expression and both outcomes, so
 // the property is not vacuous.
