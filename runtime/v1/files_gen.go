@@ -609,6 +609,7 @@ var bodyTable = []bodyRow{
 	{"OSHasEnv", bodyFact{body: Body{Params: []Param{{Type: "string"}}, Results: []string{"bool"}, Host: true, Wait: "none", Package: Path}}},
 	{"OSHomeDir", bodyFact{body: Body{Results: []string{"string", "error"}, Host: true, Wait: "none", Package: Path}}},
 	{"OSHostExecutable", bodyFact{body: Body{Results: []string{"string", "int"}, Host: true, Wait: "none", Package: Path}}},
+	{"OSHostGetfsstat", bodyFact{body: Body{Results: []string{"[]string", "[]int64", "int"}, Host: true, Wait: "none", Package: Path}}},
 	{"OSHostGetwd", bodyFact{body: Body{Results: []string{"string", "int"}, Host: true, Wait: "none", Package: Path}}},
 	{"OSHostStatfs", bodyFact{body: Body{Params: []Param{{Type: "string"}}, Results: []string{"int64", "int64", "int64", "int64", "int"}, Host: true, Wait: "none", Package: Path}}},
 	{"OSNumCPU", bodyFact{body: Body{Results: []string{"int"}, Host: true, Wait: "none", Package: Path}}},
