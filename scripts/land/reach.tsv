@@ -1,5 +1,5 @@
 # scripts/land/reach.tsv: the cross-tree guards a landing's trial diff reaches,
-# one GLOB<TAB>COMMAND row each. scripts/land/reach reads it with preflight,
+# one GLOB<TAB>COMMAND row each. bin/landreach reads it with preflight,
 # myrun and land.sh alike: a changed path that matches GLOB makes the row's
 # COMMAND part of the pre-check. A '*' in GLOB captures, and {1} in COMMAND is
 # that capture (modules/*/** -> the module name); '**' matches zero or more
