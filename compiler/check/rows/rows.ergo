@@ -1729,7 +1729,10 @@ func instCharges(env rowEnv, w mut walker, s store.Store, n dense.ID[store.PNode
 			}
 		} else if kind == store.KRowValue || kind == store.KRow {
 			instCharges(env, w, s, n, store.OperandsOf(s, u), depth)
-		} else if kind != store.KWired && kind != store.KWiredNeeds && simple(s, []dense.ID[store.TKey]{u}) {
+		} else if kind != store.KWired && kind != store.KWiredNeeds && (simple(s, []dense.ID[store.TKey]{u}) || kind == store.KInstance) {
+			// A generic operation type's instance (Codec[Note]) is a
+			// capability even though the row check does not read it: its
+			// with facts record it (withFacts).
 			addCharge(w, u)
 		}
 	}
