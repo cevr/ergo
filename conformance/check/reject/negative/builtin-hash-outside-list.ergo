@@ -1,0 +1,2 @@
+// ergo:builtin hash
+func Hash[K comparable](k K) uint64 { hash(k) } // want S108 "a builtin directive stands only on the declarations it lists"
