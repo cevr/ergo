@@ -73,6 +73,23 @@ int64_t ergo_sys_close(int32_t fd) {
     return neg_errno((int64_t)close(fd));
 }
 
+/* Go's File.Sync and SyncData on darwin: F_FULLFSYNC flushes the drive's
+   cache as fsync(2) does not; fsync where the file system has no full
+   sync (ENOTSUP, an SMB mount). */
+int64_t ergo_sys_fsync(int32_t fd) {
+    if (fcntl(fd, F_FULLFSYNC, 0) == 0) {
+        return 0;
+    }
+    if (errno != ENOTSUP) {
+        return -(int64_t)errno;
+    }
+    return neg_errno((int64_t)fsync(fd));
+}
+
+int64_t ergo_sys_fdatasync(int32_t fd) {
+    return ergo_sys_fsync(fd);
+}
+
 void *ergo_sys_mmap(size_t len) {
     void *m = mmap(NULL, len, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     return m == MAP_FAILED ? NULL : m;

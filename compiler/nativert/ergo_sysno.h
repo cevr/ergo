@@ -42,7 +42,9 @@ enum {
     ERGO_NR_IO_URING_REGISTER = 427,
     ERGO_NR_RT_SIGACTION = 13,
     ERGO_NR_KILL = 62,
-    ERGO_NR_FCNTL = 72
+    ERGO_NR_FCNTL = 72,
+    ERGO_NR_FTRUNCATE = 77,
+    ERGO_NR_MEMFD_CREATE = 319
 };
 #elif defined(__aarch64__) && !defined(__APPLE__)
 enum {
@@ -77,7 +79,9 @@ enum {
     ERGO_NR_IO_URING_REGISTER = 427,
     ERGO_NR_RT_SIGACTION = 134,
     ERGO_NR_KILL = 129,
-    ERGO_NR_FCNTL = 25
+    ERGO_NR_FCNTL = 25,
+    ERGO_NR_FTRUNCATE = 46,
+    ERGO_NR_MEMFD_CREATE = 279
 };
 #endif
 
