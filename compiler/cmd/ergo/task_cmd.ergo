@@ -1520,3 +1520,175 @@ law TaskGenCheckSeesAStaleOutput(stale bool) {
 	let (code3, _) = taskGenLawDispatch(mem, runner, []string{"task", "gen", "--check"})
 	ok1 && code2 == 0 && disk2 == "fresh\n" && code3 == 0
 }
+
+// taskRunsLawRunner is TaskRunsStepsInOrderAndNamesEachFailure's
+// exec.Runner: it answers the scripted result of each step command
+// (tool tN) and records the step names in the order they ran.
+type taskRunsLawRunner {
+	Failed Map[string, bool],
+	Ran    sync.Ref[[]string],
+} implements exec.Runner
+
+func taskRunsLawIsStep(c exec.Command) bool {
+	c.Name == "tool" && c.Args.Len() == 1
+}
+
+func taskRunsLawFails(r taskRunsLawRunner, name string) bool {
+	r.Failed.Get(name) == (option.Some[bool]{Value: true})
+}
+
+func Run(r taskRunsLawRunner, c exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
+	if !taskRunsLawIsStep(c) {
+		return exec.NotFound{Name: c.Name}
+	}
+	let name = c.Args[0]
+	r.Ran.Update(func(xs []string) []string { xs.Append(name) })
+	if taskRunsLawFails(r, name) {
+		return exec.Result{Status: 1, Stdout: "", Stderr: "step " + name + " failed\n"}
+	}
+	exec.Result{Status: 0, Stdout: "step " + name + " ok\n", Stderr: ""}
+}
+
+func Start(r taskRunsLawRunner, c exec.Command, s exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed {
+	let res = r.Run(c) catch {
+	case exec.NotFound as nf:
+		return exec.NotFound{Name: nf.Name}
+	case exec.Denied as dn:
+		return exec.Denied{Name: dn.Name}
+	case exec.Failed as ff:
+		return exec.Failed{Name: ff.Name, Reason: ff.Reason}
+	}
+	exec.Ended(res, s)
+}
+
+func Env(_ taskRunsLawRunner) Map[string, string] { Map[string, string]{} }
+
+// taskRunsLawDispatch runs one ergo task command over mem under the
+// scripted runner and answers its exit code and printed output.
+func taskRunsLawDispatch(mem fstest.Memory, runner taskRunsLawRunner, args []string) (int, string) {
+	let rec = io.NewRecorder()
+	let tooling = Tooling{..MemoryTooling("task:runs-law"), Cache: "/cache"}
+	let code = with context {
+		exec.Runner: runner,
+		fs.Files:    mem,
+		fs.Writes:   mem,
+		io.Stdout:   rec,
+		io.Stderr:   rec,
+		io.Stdin:    io.NewInput(""),
+	} {
+		DispatchExec(args, "/ws", []string{}, tooling)
+	}
+	(code, rec.Text())
+}
+
+func taskRunsLawSame(a []string, b []string) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i in 0..a.Len() {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	true
+}
+
+func taskRunsLawCountPrefix(text string, prefix string) int {
+	let mut n = 0
+	for line in strings.Split(text, "\n") {
+		if strings.HasPrefix(line, prefix) {
+			n = n + 1
+		}
+	}
+	n
+}
+
+func taskRunsLawPow2(i int) int {
+	let mut p = 1
+	for _ in 0..i {
+		p = p * 2
+	}
+	p
+}
+
+// TaskRunsStepsInOrderAndNamesEachFailure: ergo task TASK runs the drawn
+// fork-join task graph's steps in a valid order, runs only the steps whose
+// prerequisites passed, exits 1 exactly when a scripted step failed, and
+// names each failed or blocked step once.
+law TaskRunsStepsInOrderAndNamesEachFailure(n uint8, failedMask uint8) {
+	let m = 2 + int(n)%4
+	let target = "t\(m - 1)"
+	let mut work = "version 3\n"
+	for i in 0..m {
+		work = work + "task t\(i) tool t\(i)\n"
+	}
+	let mut deps = Map[string, []string]{}
+	if m == 2 {
+		work = work + "after t1 t0\n"
+		deps = deps.Put("t1", []string{"t0"})
+	} else {
+		let mut branches = []string{}
+		for i in 1..m-1 {
+			work = work + "after t\(i) t0\n"
+			deps = deps.Put("t\(i)", []string{"t0"})
+			branches = branches.Append("t\(i)")
+		}
+		deps = deps.Put(target, branches)
+		work = work + "after " + target
+		for b in branches {
+			work = work + " " + b
+		}
+		work = work + "\n"
+	}
+	let mut scripted = Map[string, bool]{}
+	for i in 0..m {
+		if (int(failedMask)/taskRunsLawPow2(i))%2 == 1 {
+			scripted = scripted.Put("t\(i)", true)
+		}
+	}
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/ergo.work", work) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let ran = sync.NewRef[[]string]([]string{})
+	let runner = taskRunsLawRunner{Failed: scripted, Ran: ran}
+	let (code, out) = taskRunsLawDispatch(mem, runner, []string{"task", target})
+	let mut expected = []string{}
+	let mut blocked = Map[string, bool]{}
+	let mut anyFailed = false
+	for i in 0..m {
+		let name = "t\(i)"
+		let mut wait = false
+		match deps.Get(name) {
+		case option.Some[[]string] as ds:
+			for d in ds.Value {
+				if blocked.Get(d) == (option.Some[bool]{Value: true}) || scripted.Get(d) == (option.Some[bool]{Value: true}) {
+					wait = true
+				}
+			}
+		case option.None:
+		}
+		if wait {
+			blocked = blocked.Put(name, true)
+		} else {
+			expected = expected.Append(name)
+			if scripted.Get(name) == (option.Some[bool]{Value: true}) {
+				anyFailed = true
+			}
+		}
+	}
+	let mut ok = taskRunsLawSame(ran.Get(), expected)
+	ok = ok && (code == 1) == anyFailed
+	for i in 0..m {
+		let name = "t\(i)"
+		let named = blocked.Get(name) == (option.Some[bool]{Value: true}) || scripted.Get(name) == (option.Some[bool]{Value: true})
+		let count = taskRunsLawCountPrefix(out, "FAIL tool "+name+" .")
+		ok = ok && (if named { count == 1 } else { count == 0 })
+	}
+	ok
+}
