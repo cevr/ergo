@@ -200,12 +200,12 @@
       ]
     },
     {
-      "name": "csvreport-header-assumes-canonical-order",
+      "name": "csvreport-reading-assumes-canonical-order",
       "origin": "wf10 TESTS-EXAMPLES-CSVREPORT-EACH-KILL-A-ROW-OR-GO",
       "file": "examples/csvreport/report/readings.ergo",
-      "from": "\t\t\t\tfound = i\n",
-      "to": "\t\t\t\tfound = at.Len()\n",
-      "rule": "header finds each column where the header names it, not at its place in site,device,hours,kw (law report.LoadsAnyColumnOrder).",
+      "from": "\tlet hoursText = strings.TrimSpace(fields[at[2]])",
+      "to": "\tlet hoursText = strings.TrimSpace(fields[2])",
+      "rule": "reading takes hours from the column the header names hours, not from the third field (law report.LoadsAnyColumnOrder).",
       "killers": [
         "examples/csvreport/report:law:LoadsAnyColumnOrder"
       ]
