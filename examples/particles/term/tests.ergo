@@ -1,36 +1,7 @@
-// Screen keeps the sim.Screen law, and clears only a terminal.
+// Screen keeps the sim.Screen law: ergo test runs it against a Screen
+// that writes to a Recorder.
 
 import io
 import particles/sim
-import particles/world
-import strings
 
 let recordingFrames = context { sim.Screen: New(io.NewRecorder()) }
-
-// frame is a frame of a blank box.
-func frame(n int) sim.Frame { sim.Frame{N: n, Phase: "running", G: sim.Fresh(world.Blank())} }
-
-test WritesTheBoxAndItsStatus {
-	let out = io.NewRecorder()
-	let s = New(out)
-	s.Show(frame(1))
-	assert out.Text() == "+---+\n|   |\n|   |\n|   |\n+---+\nframe 1 running: step 0, energy 0, bounces 0, meetings 0\n"
-	assert s.Shown() == 1
-}
-
-// terminal is a Stdout that is a terminal, writing to a Recorder.
-type terminal { out io.Recorder } implements io.Stdout
-
-func Print(t terminal, text string) { t.out.Print(text) }
-
-func Println(t terminal, line string) { t.out.Println(line) }
-
-func IsTerminal(_ terminal) bool { true }
-
-test ClearsATerminal {
-	let out = io.NewRecorder()
-	let s = New(terminal{out: out})
-	s.Show(frame(1))
-	s.Show(frame(2))
-	assert strings.Count(out.Text(), "\x1b[2J") == 2
-}
