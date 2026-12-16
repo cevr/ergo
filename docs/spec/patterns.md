@@ -40,7 +40,7 @@ func describe(text string) string fails NoMatch {
 
 ## Derivation
 
-1. **Syntax.** `type T derive E` is a type declaration whose body is the expression `E`. `derive` is a contextual word, not a keyword: it has its meaning only after the name of a type declaration and before a token that starts an expression on the same line. Everywhere else `derive` is an identifier, so a type, a package or a local named `derive` keeps its meaning, and `type T derive` at the end of a line declares `T` over a type named `derive`. A derived type has no type parameters unless its plan is a direct call of `Provider` ([Provider plans](#provider-plans)), and `derive` does not combine with `where` or with a body; each is S001 at `derive`. Test: the parser's grammar property (`internal/stage0/syntax`); the text of each refusal is a row of `TestFixtures` (`internal/stage0/check`).
+1. **Syntax.** `type T derive E` is a type declaration whose body is the expression `E`. `derive` is a contextual word, not a keyword: it has its meaning only after the name of a type declaration and before a token that starts an expression on the same line. Everywhere else `derive` is an identifier, so a type, a package or a local named `derive` keeps its meaning, and `type T derive` at the end of a line declares `T` over a type named `derive`. A derived type has no type parameters unless its plan is a direct call of `Provider` ([Provider plans](#provider-plans)) or of `Calls` ([Call derives](#call-derives)), and `derive` does not combine with `where` or with a body; each is S001 at `derive`. Test: the parser's grammar property (`internal/stage0/syntax`); the text of each refusal is a row of `TestFixtures` (`internal/stage0/check`).
 2. **The plan.** `E` must have the type `content.Plan` ([Plans](#plans)) and be a plan expression: a call of a mapper's constructor or of a plan function ([Plan functions](#plan-functions)) whose arguments are constants or plan expressions. The checker evaluates `E` once, at check time, under the budgets of [content-mappers.md](content-mappers.md#pure-evaluation-budgets-and-hermeticity). Any other expression is S108 at `E`. Test: `TestDeriveModel` (`internal/stage0/check`).
 3. **The bundle.** The value of `E` determines the declarations that `T` owns: the type `T` itself, the types its shape needs ([Capture shapes](#capture-shapes) 5), and the functions and laws of its node ([The pattern bundle](#the-pattern-bundle), [Coherence](#coherence-with-codecs)). The parser places the derived declarations after `T` and marks them derived, as it does for a refinement; the formatter prints `type T derive E` as written and does not print what it derives. A derived declaration is an ordinary declaration of `T`'s package: a call, a `match`, a codec, the checker and `ergo inspect` find it by name as they find a written one. Test: `TestDeriveModel`; the formatter's idempotence property (`internal/stage0/format`).
 4. **Names.** A derived name follows the visibility rule of every name: an upper-case `T` gives `ParseT` and `FindT`, a lower-case `t` gives `parseT` and `findT` ([Refinements](types.md#refinements) 4). Capture and field names are used as written, never capitalised or renamed. A derived name that another declaration of the package already has, written or derived, is S108 at the derive, naming both: "DateEntry is already declared in this package: the derive of Date generates it". Test: `TestDeriveModel`; the text is a row of `TestFixtures`.
@@ -51,7 +51,7 @@ func describe(text string) string fails NoMatch {
 ## Plans
 
 1. **A plan is a content-mapper plan.** A derive's plan is a value of `std/content`'s record `content.Plan`: the mapper function, the media kind, the bytes it maps and their companions ([content-mappers.md](content-mappers.md#core-contract)). `regex.Pattern(text)` builds the plan of a byte pattern; any package may declare another mapper and its constructor. The derivation keys on the plan's value, never on the package that built it ([content-mappers.md](content-mappers.md#zero-std-privilege-and-separation-from-provider-derives) 1). Test: `TestDeriveModel`.
-2. **The retired algebra.** The predeclared, closed `TypePlan` algebra (its constructors `Refine`, `Record`, `Union`, `Optional`, `List` and `Pattern`, and `Field` with its type `FieldPlan`) is retired (content-mappers.md, Zero std privilege 2; RSI-SURFACE-DIET, 2026-11-27). A span refinement is written with `where`, `type Port int where 1 <= it && it <= 65535` ([Refinements](types.md#refinements)); a record, union, option or slice is written as a declaration, and gets the codecs of the [codec rule](types.md#codecs). `Of[X]()` stays only as an argument of a [Provider plan](#provider-plans), which the parser reads as syntax. The failure `NoMatch` ([The pattern bundle](#the-pattern-bundle) 2) stays predeclared. Test: `TestDeriveModel`.
+2. **The retired algebra.** The predeclared, closed `TypePlan` algebra (its constructors `Refine`, `Record`, `Union`, `Optional`, `List` and `Pattern`, and `Field` with its type `FieldPlan`) is retired (content-mappers.md, Zero std privilege 2; RSI-SURFACE-DIET, 2026-11-27). A span refinement is written with `where`, `type Port int where 1 <= it && it <= 65535` ([Refinements](types.md#refinements)); a record, union, option or slice is written as a declaration, and gets the codecs of the [codec rule](types.md#codecs). `Of[X]()` stays only as an argument of a [Provider plan](#provider-plans) or a [Calls plan](#call-derives), which the parser reads as syntax. The failure `NoMatch` ([The pattern bundle](#the-pattern-bundle) 2) stays predeclared. Test: `TestDeriveModel`.
 
 ## Provider plans
 
@@ -67,6 +67,59 @@ A derived provider is a test provider of a capability that the checker derives f
 4. **Lowering.** An instance is a Go struct with one field per operation, of the field type at the operation's arguments and signature. Its literal makes each field: `NewV`, or the Ergo `NewF` at those type arguments. Its conversion to `X` is an adapter whose methods record the call and call the answer. For a runtime field type the methods lock, append and call, as mockgen's fakes do. For an Ergo field type they call `Call` on the caller's task and narrow the `Option` it returns, in either Go form of `Option`. An operation with no answer is the same defect in both. Test: `TestProviderErgoFieldTypechecks`, `TestProviderErgoFieldAnswers` (`internal/stage0/lower`).
 
 *Prior art:* Elixir's Mox (`defmock(M, for: Behaviour)`) reads a behaviour's callbacks at compile time and generates a module that implements them, the closest analogue. TypeScript's mapped types (`{ [K in keyof S]: … }`) map a type over another type's members. Scala 3 derives through a compile-time `Mirror` of a type's shape. OCaml's ppx derivers and Rust's derive macros see only syntax, so they cannot read another type's checked members. Go's mockgen writes the same struct as generated code outside the compiler.
+
+## Call derives
+
+A call derive gives a capability's calls as data, the dual of a [Provider plan](#provider-plans): a derived provider answers calls made to it, and a call derive makes calls to a provider. A model-based test draws calls, plays each on the provider under test and on a model or a second provider, and compares the answers ([stdlib.md](stdlib.md#testing), Testing 19). The act union that a model writes by hand today (`catAct` in `examples/catalog`, `gateModelAct` in `examples/admit`) is derived instead. As for `Provider`, the checker reads the capability's declared operations: no name list and no reflection. The construct is the orchestrator's, under the owner's order of 2026-12-16 ([decisions](../decisions.md#ruled-by-the-orchestrator-2026-12-16)).
+
+1. **The plan.** `type T[S] derive Calls(Of[S]())`: the derive is a direct call of `Calls`, `T` has exactly one type parameter, and the `Of` names it. The argument is syntax, as in [Provider plans](#provider-plans) 1: the parser reads the plan and gives `T` its body, a union with no variants of its own, and no derive evaluation runs. Each other shape of a direct call is S001 at `derive`: "a Calls plan is Calls(Of[S]()) over the derived type's one parameter". A `Calls` plan reached any other way, as a plan function's result, is S108 at the derive, as for `Provider`. Test: the fixtures `compiler/check/expr/testdata/acts`.
+2. **Names.** The derive declares `T` and three companions in `T`'s package: `Returns`, `ApplyCall` and `DrawCall` (`returns`, `applyCall` and `drawCall` for a lower-case `T`). The companion names are fixed, not built from `T`, so a law reads the same in every package; a package has one call derive. A second one, or a written declaration with a companion's name, is S108 at the derive by [Derivation](#derivation) 4: "Returns is already declared in this package: the derive of Calls generates it".
+3. **The instance.** For a capability `X`, `T[X]` is a union with one variant per operation `m` of `X`, in declaration order. The variant is named `m`, and is a record whose fields are `m`'s parameters in order, named and typed as written; an operation with no parameters gives a bare variant. A variant of an instance is not a package name: a literal and a `case` write it `T[X].m` (`Calls[Store].Put{k: "a", v: 1}`, `case Calls[Store].Get as c`). A field is readable wherever `m` is: it takes the operation's visibility, not its name's, since parameter names are lower case. An instance is made where it is first written, as `Provider`'s is (Provider plans 2), and `T[X]` in two packages is one type.
+4. **Returns.** `Returns[X]` is a union with one variant per operation `m`, named `m`, holding its answer: `m{Value R}` for a result `R` and no failure; a bare `m` for neither; `m{Value Option[R], Failed Option[E]}` for a result and the declared failure `E` (exactly one is `Some`); `m{Failed Option[E]}` for a failure and no result. Several results make `R` their tuple, and several failures make `E` their union. `Returns[X]` is comparable when each `R` and `E` is, so `ApplyCall(a, c) == ApplyCall(b, c)` compares two providers; otherwise `==` is refused as for any type that is not comparable.
+5. **ApplyCall.** `func ApplyCall[S](p S, c T[S]) Returns[S]` matches `c`, calls `p.m` with its fields in order, catches `m`'s declared failures into `Failed`, and returns `m`'s variant of `Returns[S]`. Its row at `X` is the union of the `needs` rows of `X`'s operations; no failure escapes it, and a defect escapes as a defect. `p` is a value of `X`, so any provider of `X` converts to it.
+6. **DrawCall.** `func DrawCall[S]() T[S] needs gen.Draws` draws the operation `m` as `gen.Below(n)` over the `n` operations, then each parameter of `m` in order with its type's generator, and returns `m`'s variant. The generator of a parameter type is the one of [runtime.md, Tests](runtime.md#tests) 6 (integers, floats, strings, constructors `New<T>`, fields generated inside the type's package, collection bounds from `gen.Size()`), with every draw taken from `gen.Draws` rather than the test runner's stream, so `gen`'s shrinker shortens a failing run of calls ([stdlib.md](stdlib.md#testing), Testing 19). Ties, near variants and licence classes are rules of a law's parameter list and do not apply. A tape of zeros draws the first operation with each parameter's smallest value, so a shrunk run tends to the first operation.
+7. **Refused shapes.** As in [Provider plans](#provider-plans) 2, each is S108 at the instance, the first place `T[X]` (or `DrawCall[X]`) is written:
+   - `X` is not an operation type: "Calls[X] cannot be derived: X is not an operation type (patterns.md, Call derives 7)".
+   - `X` is sealed: "Calls[X] cannot be derived: X is sealed by its unexported operation m (patterns.md, Call derives 7)".
+   - `m` returns a `Task`: "Calls[X] cannot be derived: X.m returns a Task: a call record is played to its answer (patterns.md, Call derives 7)".
+   - `m` takes a function: "Calls[X] cannot be derived: X.m takes a function (f): a call record holds values only (patterns.md, Call derives 7)".
+   - `m` takes a borrow: "Calls[X] cannot be derived: X.m takes a borrow (b): a call record owns its values (patterns.md, Call derives 7)".
+   - `m` takes a resource: "Calls[X] cannot be derived: X.m takes a resource (r): a call record is played on more than one provider (patterns.md, Call derives 7)".
+   - A parameter type has no generator by rule 6 (an operation-type value, a channel, a type with unexported fields of another package and no constructor): "DrawCall[X] cannot be derived: parameter k of X.m has type P, which has no generator (runtime.md, Tests 6)". This refuses only `DrawCall[X]`; `T[X]`, `Returns[X]` and `ApplyCall` stay usable with calls the test writes.
+
+   In each text `X`, `m`, the parameter name (`f`, `b`, `r`, `k`) and `P` are the instance's own. Test: the fixture `compiler/check/expr/testdata/acts/refused`, whose `want` line is the function row.
+8. **Lowering.** At each instance the checker synthesizes ordinary declarations in `T`'s package: a union, a union, a function with one `match`, and a function of `gen` calls. Their names carry the instance in a form no source can write, as a generic instance's name does. From there every stage reads them as written code: the evaluator, nb2 and stage 0 have no rule of their own for a call derive, and `ergo inspect` shows the synthesized declarations, as [Derivation](#derivation) 7 shows a derived bundle. For the `Store` of the fixture, written as source with the instance spelled out:
+
+   ```ergo
+   type Calls[Store] = Calls[Store].Put{k string, v int} | Calls[Store].Get{k string}
+
+   type Returns[Store] = Returns[Store].Put | Returns[Store].Get{Value Option[int], Failed Option[Missing]}
+
+   func ApplyCall(p Store, c Calls[Store]) Returns[Store] {
+   	match c {
+   	case Calls[Store].Put as x:
+   		p.Put(x.k, x.v)
+   		Returns[Store].Put
+   	case Calls[Store].Get as x:
+   		let v = p.Get(x.k) catch {
+   		case Missing as e:
+   			return Returns[Store].Get{Value: option.None, Failed: option.Some[Missing]{Value: e}}
+   		}
+   		Returns[Store].Get{Value: option.Some[int]{Value: v}, Failed: option.None}
+   	}
+   }
+
+   func DrawCall() Calls[Store] needs gen.Draws {
+   	match gen.Below(uint64(2)) {
+   	case uint64(0): Calls[Store].Put{k: drawString(), v: drawInt()}
+   	case _: Calls[Store].Get{k: drawString()}
+   	}
+   }
+   ```
+
+   `drawString` and `drawInt` stand for the generators of rule 6, synthesized once per type in the same way. Test: the fixture `compiler/check/expr/testdata/acts/ok` checks and its law `StoresAgree` holds.
+
+*Prior art:* PropEr's and QuickCheck's `statem` (and Elixir's PropCheck over it) have the user write `command/1`, returning symbolic calls `{call, M, F, Args}` over the module's own functions: the closest form, written by hand. Haskell's quickcheck-state-machine has the user write the command GADT with its generator and semantics; a call derive derives that GADT. Hypothesis's `RuleBasedStateMachine` turns methods marked `@rule` into commands, with a strategy per argument, at run time. Gleam's qcheck has no stateful layer, and Gleam has no derive; ReScript's ppx derivers see one declaration's syntax and cannot read another type's checked operations. None derives the calls from a typed interface at check time; Ergo's checker already reads a capability's operations for `derive Provider`.
 
 ## Plan functions
 

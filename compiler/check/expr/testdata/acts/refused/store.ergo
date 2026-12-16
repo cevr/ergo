@@ -1,0 +1,13 @@
+// The refused fixture of the call derive: an operation that takes a
+// function has no call record, so Calls[Store] is refused.
+//
+// want: S108 at Calls[Store]: "Calls[Store] cannot be derived: Store.Each takes a function (f): a call record holds values only (patterns.md, Call derives 7)"
+
+// Store has an operation whose parameter is a function.
+type Store {
+	Each(f func(k string)),
+}
+
+type Calls[S] derive Calls(Of[S]())
+
+func played(p Store, c Calls[Store]) Returns[Store] { ApplyCall(p, c) }
