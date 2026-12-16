@@ -150,9 +150,14 @@ static void kq_submit(void *state, ErgoIoOp *op) {
     case ERGO_OP_STATX:
         finish(k, op, neg(fstatat(op->fd, (const char *)op->addr, (struct stat *)op->buf, op->flags)));
         return;
-    case ERGO_OP_FSYNC:
-        finish(k, op, neg(fsync(op->fd)));
+    case ERGO_OP_FSYNC: {
+        int64_t r = neg(fcntl(op->fd, F_FULLFSYNC, 0));
+        if (r == -ENOTSUP) {
+            r = neg(fsync(op->fd));
+        }
+        finish(k, op, r);
         return;
+    }
     case ERGO_OP_TIMEOUT: {
         int64_t ns = op->ts[0] * 1000000000 + op->ts[1];
         change(k, (uintptr_t)op, EVFILT_TIMER, EV_ADD | EV_ONESHOT, NOTE_NSECONDS, (intptr_t)ns, op);
