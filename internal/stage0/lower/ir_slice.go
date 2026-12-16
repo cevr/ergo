@@ -67,7 +67,7 @@ func (b *irBuilder) sliceOf(x *syntax.SliceExpr, p irPos) *irExpr {
 		t := b.l.info.Types[x.X]
 		sl := underEqual(t).(*check.Slice)
 		v := b.goType(t, x.X) + ", " + b.goType(sl.Elem, x.X)
-		b.keepImport("var _ = " + b.l.taskPkg() + ".SliceCut[" + v + "]")
+		b.keepImport("var _ = " + b.l.taskPkg() + ".SliceCut[[]any, any]")
 		return &irExpr{K: "pcall", Pos: p, T: taskImport, Name: "SliceCut", V: v, Args: []*irExpr{vals[0], low, vals[len(vals)-1]}}
 	}
 	if array && vals[0].K != "local" && !b.fc.isPlace(unparen(x.X)) {
