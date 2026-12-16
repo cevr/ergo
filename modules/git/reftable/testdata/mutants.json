@@ -253,13 +253,13 @@
       ]
     },
     {
-      "name": "git-reftable-footer-obj-offset-unshifted",
+      "name": "git-reftable-list-logs-ignores-ref-name",
       "origin": "wf10 TESTS-MODULES-GIT-EACH-KILL-A-ROW-OR-GO",
-      "file": "modules/git/reftable/codec.ergo",
-      "decl": "ParseFooter",
-      "from": "\t\tObjPos:      objCombined >> uint64(5),\n",
-      "to": "\t\tObjPos:      objCombined,\n",
-      "rule": "The footer's obj_offset field holds the offset above five bits of object id length, so a C Git table with an object index reads within bounds.",
+      "file": "modules/git/reftable/stack.ergo",
+      "decl": "ListLogs",
+      "from": "\t\t\tif l.RefName == refName {\n",
+      "to": "\t\t\tif true {\n",
+      "rule": "ListLogs gives the reflog of the one ref it names, so HEAD's log read from a C Git stack is the list git reflog show HEAD prints.",
       "anchor": {
         "tests": [
           "modules/git/reftable:ReftableMatchesCGitSha1AndSha256"
