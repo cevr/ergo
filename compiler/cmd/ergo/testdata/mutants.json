@@ -1434,6 +1434,26 @@
       "to": "\tlet killersToRun = if item.Killers.Len() > 0 {\n\t\titem.Killers\n\t} else if item.Killers.Len() > 0 {\n",
       "rule": "--check-touched judges a kept row by its named killers only: it never falls back to the package's '*' killer for a row with no named killer.",
       "killers": ["compiler/cmd/ergo:law:MutantsCheckTouchedJudgesOnlyRowsOfChangedFiles"]
+    },
+    {
+      "name": "cmd-ergo-tsmap-maps-still-a-stub",
+      "origin": "wf10 SELFHOST-TSMAP-MAPS-A-TS-PROJECT",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "DispatchExec",
+      "from": "\tif first == \"tsmap\" {\n\t\treturn RunTsmap(args[1:args.Len()], workDir, environ, tooling)\n",
+      "to": "\tif first == \"tsmap-retired\" {\n\t\treturn RunTsmap(args[1:args.Len()], workDir, environ, tooling)\n",
+      "rule": "ergo tsmap is routed to RunTsmap before LookupCommand reaches runStubHook, so --emit-js FILE prints the file's projection instead of pending backend cutover.",
+      "killers": ["compiler/cmd/ergo:law:TsmapMapsAPositionBothWays"]
+    },
+    {
+      "name": "cmd-ergo-tsmap-maps-off-by-one-column",
+      "origin": "wf10 SELFHOST-TSMAP-MAPS-A-TS-PROJECT",
+      "file": "compiler/cmd/ergo/tsmap_cmd.ergo",
+      "decl": "tsmapPosOf",
+      "from": "func tsmapPosOf(p syntax.Parsed, n dense.ID[syntax.Node]) int { syntax.NodePos(p, n) }\n",
+      "to": "func tsmapPosOf(p syntax.Parsed, n dense.ID[syntax.Node]) int { syntax.NodePos(p, n) + 1 }\n",
+      "rule": "a projected name's mapping starts at the name's own byte in the Ergo file, so a position inside it maps to the TypeScript name and back to itself.",
+      "killers": ["compiler/cmd/ergo:law:TsmapMapsAPositionBothWays"]
     }
   ]
 }
