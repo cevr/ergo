@@ -190,6 +190,16 @@
       "to": "",
       "rule": "A darwin/arm64 build whose prebuilt runtime table is older than the runtime's sources is refused by name, never linked (ruling 44).",
       "killers": ["compiler/obs/native:law:DarwinBuildRefusesAStaleRuntimeTable"]
+    },
+    {
+      "name": "obs-native-darwin-absent-drops-symbol",
+      "origin": "wf10 W1215M OBS-NATIVE-DARWIN-ABSENT-UNIT-REFUSAL-LAW r1",
+      "file": "compiler/obs/native/native.ergo",
+      "decl": "absentUnitOf",
+      "from": "\t\t\t\treturn (defUnits[j], sym)\n",
+      "to": "\t\t\t\treturn (defUnits[j], \"\")\n",
+      "rule": "A darwin/arm64 program needing a symbol of an absent runtime unit is refused naming both the unit and the symbol.",
+      "killers": ["compiler/obs/native:law:DarwinAbsentUnitRefusalNamesUnitAndSymbol"]
     }
   ]
 }
