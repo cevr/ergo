@@ -546,13 +546,51 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 // that cannot be written.
 type testCmdEmitError { Message string }
 
-// testCmdCases is the TestRunner a precomputed native image judge hands
-// Direct.Test: Judge returns the cases JudgeNative already ran.
-type testCmdCases { Cases []backend.TestCase } implements backend.TestRunner
-
-// Judge is the cases the native image judge ran for the package.
-func Judge(t testCmdCases, prog load.Program, root string, externs string) []backend.TestCase fails backend.Refused {
-	t.Cases
+// testCmdCasesOutput prints a package's judged cases as backend.Direct.Test
+// does: filter keeps names matching the -k pattern, each case prints its ok,
+// FAIL, REFUSED or DISAGREE line, and the PASS or FAIL summary follows. A
+// refused case with no failed case is itself a refusal. It mirrors the direct
+// backend's printer because its TestRunner interface carries a law over
+// implementer values, which a precomputed-case wrapper cannot satisfy, and
+// the native judge needs ambient fs and exec rows that the interface's Judge
+// signature has no row for.
+func testCmdCasesOutput(cases []backend.TestCase, filter string) backend.Tested fails backend.Refused {
+	let keep = testplan.CompileRegex("-k", filter) catch {
+	case testplan.PatternError as e:
+		return backend.Refused{"bad -k pattern \(e.Pattern): \(e.Reason)"}
+	}
+	let mut lines = []string{}
+	let mut total = 0
+	let mut passed = 0
+	let mut failed = 0
+	let mut refused = 0
+	for c in cases {
+		if filter != "" && !testplan.MatchRegex(keep, c.Name) && !testplan.MatchRegex(keep, c.Label) {
+			continue
+		}
+		total = total + 1
+		match c.Outcome {
+		case backend.CasePass as p:
+			passed = passed + 1
+			lines = lines.Append(if p.Note == "" { "ok \(c.Label)" } else { "ok \(c.Label) (\(p.Note))" })
+		case backend.CaseFail as f:
+			failed = failed + 1
+			lines = lines.Append(if f.At == "" { "FAIL \(c.Label): \(f.Why)" } else { "FAIL \(c.Label) \(f.At): \(f.Why)" })
+		case backend.CaseRefused as r:
+			refused = refused + 1
+			lines = lines.Append("REFUSED \(c.Label): \(r.Why)")
+		case backend.CaseDisagree as g:
+			failed = failed + 1
+			lines = lines.Append("DISAGREE \(c.Label): \(g.Why)")
+		}
+	}
+	if refused > 0 && failed == 0 {
+		lines = lines.Append("nb2 refused \(refused) of \(total) tests")
+		return backend.Refused{strings.Join(lines, "\n")}
+	}
+	let ok = failed == 0 && refused == 0
+	lines = lines.Append(if ok { "PASS (\(total) tests)" } else { "FAIL (\(total - passed) of \(total) tests)" })
+	backend.Tested{Output: strings.Join(lines, "\n") + "\n", Passed: ok}
 }
 
 // testCmdCacheRoot is the command's cache root from environ: ERGO_CACHE when
@@ -630,7 +668,7 @@ func testCmdEmittedPackage(opts TestOptions, label string, timingKey string, pkg
 		return testCmdImageRefused(label, timingKey, r.Why)
 	}
 	let filter = if want.Len() == 0 { "" } else { secondTierFilter(want) }
-	let ran = backend.Direct.Test(loaded, pkgPath, externs, filter, testCmdCases{Cases: cases}) catch {
+	let ran = testCmdCasesOutput(cases, filter) catch {
 	case backend.Refused as r:
 		testCmdRemoveWork(imageDir, opts.Work)
 		return testCmdImageRefused(label, timingKey, r.Why)
