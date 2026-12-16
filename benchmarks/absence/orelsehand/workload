@@ -1,4 +1,4 @@
-# scripts/opcount: `absencebench bench orelsehand N` makes N reads, a Map read through the hand match, the key's low bit in its None arm
+# ergo record of the native-route binary: `absencebench bench orelsehand N` makes N reads, a Map read through the hand match, the key's low bit in its None arm
 # (ABSENCE r3); half the keys miss. The control is hand Go comma-ok:
 # the floor.
 unit read

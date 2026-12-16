@@ -1,4 +1,4 @@
-# scripts/opcount: `loosebench bench fenced N` reads a model's reply (a
+# ergo record of the native-route binary: `loosebench bench fenced N` reads a model's reply (a
 # sentence and a markdown fence around a record's JSON) N times with
 # json.DecodeLoose (wf10 JL); the cost of one read is the slope between the
 # two sizes. The control is hand Go: the fence cut off by strings.Index and
