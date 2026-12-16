@@ -650,6 +650,15 @@
       "rule": "A parser error at the lexical error's own offset reports the lexical error: the token there is the scanner's ILLEGAL, not the source's."
     },
     {
+      "name": "diag-parser-error-before-scan-offset-wins",
+      "origin": "wf10 TESTS-COMPILER-SYNTAX-EACH-KILL-A-ROW-OR-GO",
+      "file": "compiler/syntax/parse.ergo",
+      "from": "if p.scanFailed && at >= p.scanOffset {",
+      "to": "if p.scanFailed {",
+      "killers": ["compiler/syntax:MemberBracketsClosedBeforeTheError"],
+      "rule": "A parser error before the lexical error is the one reported: the source up to it is the source's own tokens (196y)."
+    },
+    {
       "name": "g1-exit-set-twice",
       "origin": "wf10 FK9-g1c",
       "file": "compiler/syntax/parse_decl.ergo",
