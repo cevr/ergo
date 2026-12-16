@@ -257,8 +257,8 @@
       "origin": "wf10 STD-EXEC-START-WITH-PTY-HAS-NATIVE-ROWS r1",
       "file": "std/exec/ptynative.ergo",
       "decl": "ptynativeStartWithPTYBody",
-      "from": "\t\thostStartWithPTY(fd, path, g, req)",
-      "to": "\t\thostStartWithPTY(fd, \"\", g, req)",
+      "from": "\tlet path = p.SlavePath()",
+      "to": "\tlet path = \"\"",
       "rule": "A PTY start hands the launch the terminal's slave path, so the child's standard streams are the slave, as Go's ExecStartWithPTY attaches them; without it the child never reaches the terminal.",
       "killers": [
         "std/exec:law:StartWithPTYEchoesAsGo"
