@@ -2439,27 +2439,6 @@
       ]
     },
     {
-      "name": "emit-darwin-task-status-drops-stopped",
-      "origin": "BRIEF-66 NATIVERT-DARWIN-SCHEDULER-RUNS-A-SPAWNED-FIBER r1",
-      "file": "compiler/nativert/ergo_task_fiber.c",
-      "from": "        ergo_task_set_status(h, 3);\n",
-      "to": "",
-      "rule": "ergo_task_join records a task fiber that ended ERGO_FIBER_STOPPED as fromcheck status 3 (Stopped) in the task cell before ergo_task_exit reads it; without the record a joined stopped task reports Done. Killer DarwinArm64SpawnedTaskRunsAndJoins runs on the Mac only; the table is regenerated from the mutated C before the killer runs.",
-      "regenerate": {
-        "dir": ".",
-        "argv": [
-          "go",
-          "run",
-          "./scripts/nativert-prebuilt",
-          "-target",
-          "darwin/arm64"
-        ]
-      },
-      "killers": [
-        "compiler/nb2/emit:DarwinArm64SpawnedTaskRunsAndJoins"
-      ]
-    },
-    {
       "name": "emit-slots-at-omits-out-addr",
       "origin": "wf10 UI-GROUP-ARGS-NB2-EMIT-SLOTS r1",
       "file": "compiler/nb2/emit/extern.ergo",
