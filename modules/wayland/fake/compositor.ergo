@@ -92,8 +92,19 @@ let opXdgSurfaceSetWindowGeometry = uint16(3)
 let opXdgSurfaceAckConfigure = uint16(4)
 let evXdgSurfaceConfigure = uint16(0)
 let opToplevelDestroy = uint16(0)
+let opToplevelSetParent = uint16(1)
+let opToplevelSetTitle = uint16(2)
+let opToplevelSetAppId = uint16(3)
+let opToplevelShowWindowMenu = uint16(4)
+let opToplevelMove = uint16(5)
+let opToplevelResize = uint16(6)
 let opToplevelSetMaxSize = uint16(7)
 let opToplevelSetMinSize = uint16(8)
+let opToplevelSetMaximized = uint16(9)
+let opToplevelUnsetMaximized = uint16(10)
+let opToplevelSetFullscreen = uint16(11)
+let opToplevelUnsetFullscreen = uint16(12)
+let opToplevelSetMinimized = uint16(13)
 let evToplevelConfigure = uint16(0)
 let evToplevelClose = uint16(1)
 let opSeatGetPointer = uint16(0)
@@ -169,12 +180,15 @@ type fakeObject {
 	minH          int,
 	maxW          int,
 	maxH          int,
+	maximized     bool,
+	fullscreen    bool,
+	minimized     bool,
 	damage        []scene.Rect,
 }
 
 // obj is a fresh bound object with no kind state yet.
 func obj(id uint32, kind int) fakeObject {
-	fakeObject{id: id, kind: kind, poolSize: 0, fd: 0, pool: uint32(0), offset: 0, w: 0, h: 0, stride: 0, format: uint32(0), surf: uint32(0), pendingSerial: uint32(0), hasPending: false, acked: false, xdg: uint32(0), attachBuf: uint32(0), presentedBuf: uint32(0), minW: 0, minH: 0, maxW: 0, maxH: 0, damage: []scene.Rect{}}
+	fakeObject{id: id, kind: kind, poolSize: 0, fd: 0, pool: uint32(0), offset: 0, w: 0, h: 0, stride: 0, format: uint32(0), surf: uint32(0), pendingSerial: uint32(0), hasPending: false, acked: false, xdg: uint32(0), attachBuf: uint32(0), presentedBuf: uint32(0), minW: 0, minH: 0, maxW: 0, maxH: 0, maximized: false, fullscreen: false, minimized: false, damage: []scene.Rect{}}
 }
 
 // fdCell carries one received descriptor through a queue: a plain
@@ -985,10 +999,10 @@ func onXdgSurface(s fakeState, o fakeObject, m wire.Message) (fakeState, []wire.
 	(s2, replies, 0)
 }
 
-// onToplevel accepts the toplevel requests a window sends, decoded
-// by modules/wayland/proto's constants only: 7 is set_max_size and 8
-// is set_min_size, each two size words recorded as the toplevel's
-// limits. The two share an arity, so no other numbering is accepted.
+// onToplevel accepts every xdg_toplevel request proto declares
+// (0..13, xdg-shell.xml's order and argument shapes), keeping what a
+// client can observe: the size limits and the maximized, fullscreen
+// and minimized flags. Only an opcode past 13 is the violation.
 func onToplevel(s fakeState, o fakeObject, m wire.Message) (fakeState, []wire.Message, int) {
 	if m.Opcode == opToplevelDestroy {
 		let d = decMsg(m, []wire.ArgKind{}, 0)
@@ -997,35 +1011,35 @@ func onToplevel(s fakeState, o fakeObject, m wire.Message) (fakeState, []wire.Me
 		}
 		return (delObj(s, m.Object), []wire.Message{evDeleteId(m.Object)}, 0)
 	}
-	if m.Opcode == uint16(1) {
+	if m.Opcode == opToplevelSetParent {
 		let d = decMsg(m, []wire.ArgKind{wire.ObjectKind}, 0)
 		if d.Err != "" {
 			return badArgs(s, m, d.Err)
 		}
 		return (s, []wire.Message{}, 0)
 	}
-	if m.Opcode == uint16(2) || m.Opcode == uint16(3) {
+	if m.Opcode == opToplevelSetTitle || m.Opcode == opToplevelSetAppId {
 		let d = decMsg(m, []wire.ArgKind{wire.StringKind}, 0)
 		if d.Err != "" {
 			return badArgs(s, m, d.Err)
 		}
 		return (s, []wire.Message{}, 0)
 	}
-	if m.Opcode == uint16(4) {
+	if m.Opcode == opToplevelShowWindowMenu {
 		let d = decMsg(m, []wire.ArgKind{wire.ObjectKind, wire.UintKind, wire.IntKind, wire.IntKind}, 0)
 		if d.Err != "" {
 			return badArgs(s, m, d.Err)
 		}
 		return (s, []wire.Message{}, 0)
 	}
-	if m.Opcode == uint16(5) {
+	if m.Opcode == opToplevelMove {
 		let d = decMsg(m, []wire.ArgKind{wire.ObjectKind, wire.UintKind}, 0)
 		if d.Err != "" {
 			return badArgs(s, m, d.Err)
 		}
 		return (s, []wire.Message{}, 0)
 	}
-	if m.Opcode == uint16(6) {
+	if m.Opcode == opToplevelResize {
 		let d = decMsg(m, []wire.ArgKind{wire.ObjectKind, wire.UintKind, wire.UintKind}, 0)
 		if d.Err != "" {
 			return badArgs(s, m, d.Err)
@@ -1046,19 +1060,40 @@ func onToplevel(s fakeState, o fakeObject, m wire.Message) (fakeState, []wire.Me
 		}
 		return (setObj(s, fakeObject{..o, minW: int(intAt(d.Args, 0)), minH: int(intAt(d.Args, 1))}), []wire.Message{}, 0)
 	}
-	if m.Opcode == uint16(9) {
-		let d = decMsg(m, []wire.ArgKind{wire.ObjectKind, wire.IntKind, wire.IntKind}, 0)
-		if d.Err != "" {
-			return badArgs(s, m, d.Err)
-		}
-		return (s, []wire.Message{}, 0)
-	}
-	if m.Opcode == uint16(10) || m.Opcode == uint16(13) {
+	if m.Opcode == opToplevelSetMaximized {
 		let d = decMsg(m, []wire.ArgKind{}, 0)
 		if d.Err != "" {
 			return badArgs(s, m, d.Err)
 		}
-		return (s, []wire.Message{}, 0)
+		return (setObj(s, fakeObject{..o, maximized: true}), []wire.Message{}, 0)
+	}
+	if m.Opcode == opToplevelUnsetMaximized {
+		let d = decMsg(m, []wire.ArgKind{}, 0)
+		if d.Err != "" {
+			return badArgs(s, m, d.Err)
+		}
+		return (setObj(s, fakeObject{..o, maximized: false}), []wire.Message{}, 0)
+	}
+	if m.Opcode == opToplevelSetFullscreen {
+		let d = decMsg(m, []wire.ArgKind{wire.ObjectKind}, 0)
+		if d.Err != "" {
+			return badArgs(s, m, d.Err)
+		}
+		return (setObj(s, fakeObject{..o, fullscreen: true}), []wire.Message{}, 0)
+	}
+	if m.Opcode == opToplevelUnsetFullscreen {
+		let d = decMsg(m, []wire.ArgKind{}, 0)
+		if d.Err != "" {
+			return badArgs(s, m, d.Err)
+		}
+		return (setObj(s, fakeObject{..o, fullscreen: false}), []wire.Message{}, 0)
+	}
+	if m.Opcode == opToplevelSetMinimized {
+		let d = decMsg(m, []wire.ArgKind{}, 0)
+		if d.Err != "" {
+			return badArgs(s, m, d.Err)
+		}
+		return (setObj(s, fakeObject{..o, minimized: true}), []wire.Message{}, 0)
 	}
 	let (s2, replies) = violate(s, m.Object, errInvalidMethod, "unknown xdg_toplevel request")
 	(s2, replies, 0)

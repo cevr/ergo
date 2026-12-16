@@ -734,3 +734,101 @@ test ToplevelLimitsKept {
 	assert noViolation(r.f)
 	assert limitsOf(r.f) == []int{320, 240, 1920, 1080}
 }
+
+// flagsOf is the first toplevel's recorded state flags as
+// [maximized, fullscreen, minimized].
+func flagsOf(f FakeCompositor) []bool {
+	for o in f.st.Get().objs {
+		if o.kind == kToplevel {
+			return []bool{o.maximized, o.fullscreen, o.minimized}
+		}
+	}
+	[]bool{false, false, false}
+}
+
+// rawWords is a message of plain words, for requests proto has no
+// builder for.
+func rawWords(object uint32, opcode uint16, ws []uint32) wire.Message {
+	let mut p = []byte{}
+	for w in ws {
+		p = p.Concat(le32(w))
+	}
+	wire.Message{Object: object, Opcode: opcode, Payload: p}
+}
+
+// titleOK sends set_title, false when proto refuses the string.
+func titleOK(c client.FakeTransport, top uint32, text string) bool {
+	let m = proto.SetTitle(top, text) catch {
+	case wire.BadString, wire.ArgMismatch:
+		return false
+	}
+	sendMsg(c, m)
+}
+
+// appIdOK sends set_app_id, false when proto refuses the string.
+func appIdOK(c client.FakeTransport, top uint32, text string) bool {
+	let m = proto.SetAppId(top, text) catch {
+	case wire.BadString, wire.ArgMismatch:
+		return false
+	}
+	sendMsg(c, m)
+}
+
+// AllDeclaredRequestsAccepted kills mutant
+// wayland-xdg-set-fullscreen-unhandled: every request proto declares
+// on xdg_toplevel (0..13), xdg_wm_base (0..3) and xdg_surface (0..4)
+// is accepted with its XML shape, the toplevel keeps its limits and
+// state flags, and opcode 14 on the toplevel is the typed violation.
+test AllDeclaredRequestsAccepted {
+	let r = newRig()
+	let hs = handshake(r)
+	assert hs.Ok
+	assert sendMsg(r.c, rawWords(topId, uint16(1), []uint32{seatId}))
+	assert titleOK(r.c, topId, "a title")
+	assert appIdOK(r.c, topId, "an.app.id")
+	assert sendMsg(r.c, rawWords(topId, uint16(4), []uint32{seatId, uint32(7), uint32(10), uint32(20)}))
+	assert sendMsg(r.c, proto.Move(topId, seatId, uint32(7)))
+	assert sendMsg(r.c, rawWords(topId, uint16(6), []uint32{seatId, uint32(7), uint32(1)}))
+	assert sendMsg(r.c, proto.SetMinSize(topId, int32(320), int32(240)))
+	assert sendMsg(r.c, proto.SetMaxSize(topId, int32(1920), int32(1080)))
+	Step(r.f)
+	assert noViolation(r.f)
+	assert limitsOf(r.f) == []int{320, 240, 1920, 1080}
+	assert sendMsg(r.c, rawWords(topId, uint16(9), []uint32{}))
+	Step(r.f)
+	assert flagsOf(r.f) == []bool{true, false, false}
+	assert sendMsg(r.c, rawWords(topId, uint16(11), []uint32{seatId}))
+	Step(r.f)
+	assert flagsOf(r.f) == []bool{true, true, false}
+	assert sendMsg(r.c, rawWords(topId, uint16(13), []uint32{}))
+	Step(r.f)
+	assert flagsOf(r.f) == []bool{true, true, true}
+	assert sendMsg(r.c, rawWords(topId, uint16(10), []uint32{}))
+	assert sendMsg(r.c, rawWords(topId, uint16(12), []uint32{}))
+	Step(r.f)
+	assert noViolation(r.f)
+	assert flagsOf(r.f) == []bool{false, false, true}
+	assert sendMsg(r.c, rawWords(wmId, uint16(1), []uint32{uint32(40)}))
+	assert sendMsg(r.c, proto.GetXdgSurface(wmId, uint32(41), surfId))
+	Script(r.f, []Scripted{Ping{Serial: uint32(42)}})
+	assert sendMsg(r.c, proto.PongRequest(wmId, proto.Pong{Serial: uint32(42)}))
+	Step(r.f)
+	assert noViolation(r.f)
+	assert sendMsg(r.c, rawWords(wmId, uint16(0), []uint32{}))
+	Step(r.f)
+	assert noViolation(r.f)
+	assert sendMsg(r.c, proto.SetWindowGeometry(xdgId, int32(0), int32(0), int32(800), int32(600)))
+	assert ackOK(r, hs.Serial)
+	assert sendMsg(r.c, proto.GetToplevel(xdgId, uint32(42)))
+	assert sendMsg(r.c, rawWords(xdgId, uint16(2), []uint32{uint32(43), uint32(42), uint32(40)}))
+	Step(r.f)
+	assert noViolation(r.f)
+	let _ = drain(r.c)
+	assert sendMsg(r.c, proto.XdgSurfaceDestroy(xdgId))
+	assert sendMsg(r.c, proto.ToplevelDestroy(uint32(42)))
+	Step(r.f)
+	assert noViolation(r.f)
+	assert sendMsg(r.c, rawWords(topId, uint16(14), []uint32{}))
+	Step(r.f)
+	assert violationIs(r.f, topId, uint32(1))
+}
