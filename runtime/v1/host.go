@@ -1993,24 +1993,26 @@ func OSHostStatfs(path string) (int64, int64, int64, int64, int) {
 	return int64(st.Blocks), int64(st.Bfree), int64(st.Bavail), statfsUnit(&st), 0
 }
 
-// OSHostGetfsstat is hostfs.Getfsstat's answer packed for std os/host's
-// rawGetfsstat: per mounted filesystem five strings (mount point,
-// source device, fs type, device id, comma-joined options) and three
-// byte counts (total, free, available bytes), flat, and the errno, 0
-// on success. Off Darwin hostfs.Getfsstat fails ENOSYS, as this does.
+// OSHostGetfsstat is hostfs.GetfsstatRaw's kernel words packed for std
+// os/host's rawGetfsstat: per mounted filesystem three strings (mount
+// point, source device, fs type) and seven int64 words (flags, block
+// size, blocks, free blocks, available blocks, file system id words),
+// flat, and the errno, 0 on success. Off Darwin hostfs.GetfsstatRaw
+// fails ENOSYS, as this does; std os/host shapes the words itself, as
+// hostfs.Getfsstat does over the same call.
 //
 //ergo:host
 //ergo:wait none
 func OSHostGetfsstat() ([]string, []int64, int) {
-	mounts, err := hostfs.Getfsstat()
+	mounts, err := hostfs.GetfsstatRaw()
 	if err != nil {
 		return nil, nil, hostErrno(err)
 	}
-	texts := make([]string, 0, len(mounts)*5)
-	counts := make([]int64, 0, len(mounts)*3)
+	texts := make([]string, 0, len(mounts)*3)
+	counts := make([]int64, 0, len(mounts)*7)
 	for _, m := range mounts {
-		texts = append(texts, m.MountPoint, m.Source, m.FSType, m.DeviceID, strings.Join(m.Options, ","))
-		counts = append(counts, m.Total, m.Free, m.Available)
+		texts = append(texts, m.MountPoint, m.Source, m.FSType)
+		counts = append(counts, int64(m.Flags), int64(m.BlockSize), int64(m.Blocks), int64(m.Free), int64(m.Available), int64(m.Fsid0), int64(m.Fsid1))
 	}
 	return texts, counts, 0
 }
