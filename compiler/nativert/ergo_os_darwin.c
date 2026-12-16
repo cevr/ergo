@@ -1011,4 +1011,39 @@ void ergo_signal_unwatch(int64_t id) {
     }
 }
 
+/* ergo_darwin_tb_offset is the byte offset of the slot ergo_tb_slow
+   sets with pthread_setspecific (its key is static in ergo_thread.c,
+   so the slot is found by scanning this thread's TSD array for the
+   block pointer, as Go's tlsinit finds tls_g; every later thread
+   gets the same slot from ergo_tb_slow). Published once, before any
+   emitted code runs: the start object calls this right after
+   ergo_rt_init (which took the main thread's block and set its slot).
+   A block found nowhere, or in two slots, is a fatal startup error
+   naming the cause, never a silent zero offset. */
+uint64_t ergo_darwin_tb_offset;
+
+void ergo_darwin_tb_init(void) {
+    ErgoThreadBlock *tb = ergo_tb();
+    uintptr_t tp;
+    __asm__ volatile("mrs %0, TPIDRRO_EL0" : "=r"(tp));
+    uintptr_t *slots = (uintptr_t *)(tp & ~(uintptr_t)7);
+    int found = -1;
+    for (int i = 0; i < 512; i++) {
+        if (slots[i] == (uintptr_t)tb) {
+            if (found >= 0) {
+                static const char msg[] = "fatal error: nb2: darwin thread block found in more than one pthread TSD slot\n";
+                (void)ergo_write(2, (const uint8_t *)msg, (int64_t)(sizeof(msg) - 1));
+                ergo_sys_exit(2);
+            }
+            found = i;
+        }
+    }
+    if (found < 0) {
+        static const char msg[] = "fatal error: nb2: darwin thread block not found in any pthread TSD slot (ergo_tb_slow's key is past slot 512)\n";
+        (void)ergo_write(2, (const uint8_t *)msg, (int64_t)(sizeof(msg) - 1));
+        ergo_sys_exit(2);
+    }
+    ergo_darwin_tb_offset = (uint64_t)found * 8u;
+}
+
 #endif /* __APPLE__ */
