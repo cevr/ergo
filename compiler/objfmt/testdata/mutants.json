@@ -1175,6 +1175,16 @@
       "to": "\t\t\tif false {\n",
       "rule": "The Mach-O linker binds from libSystem only the names libSystemSymbols lists, so a misspelt import fails at the link on Linux, not at dyld on the Mac.",
       "killers": ["compiler/objfmt:MachOLinkRefusesAnImportLibSystemDoesNotList"]
+    },
+    {
+      "name": "objfmt-macho-rejects-unaligned-section-offset",
+      "origin": "ember ERGO-BUILD-ON-A-MAC-RUNS-HELLO r1",
+      "file": "compiler/objfmt/decode.ergo",
+      "decl": "decodeMachoSegmentCmd",
+      "from": "\t\t\tif alignBytes > uint64(1) && (addr%alignBytes) != uint64(0) {\n\t\t\t\treturn machoFail(\"Mach-O section address violates section alignment\", uint32(addr))\n\t\t\t}\n",
+      "to": "\t\t\tif alignBytes > uint64(1) && (uint64(offset)%alignBytes) != uint64(0) {\n\t\t\t\treturn machoFail(\"Mach-O section offset violates section alignment\", offset)\n\t\t\t}\n",
+      "rule": "DecodeMachO64 accepts a relocatable whose section file offset is not a multiple of its alignment (Mach-O constrains the section address, not the offset: clang lays __literal16 at offsets 8 mod 16), and still refuses a misaligned address.",
+      "killers": ["compiler/objfmt:MachOSectionAlignmentReadsAddressNotOffset"]
     }
   ]
 }
