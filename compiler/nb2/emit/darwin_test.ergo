@@ -1,8 +1,13 @@
+import compiler/check/modcheck
+import compiler/driver
 import compiler/nativert
+import compiler/nb2/fromcheck
 import compiler/nb2/mir
 import compiler/objfmt
 import exec
 import fs
+import fstest
+import option
 import os
 import strings
 // darwinGuardProgram is Main(argc) calling f(argc, 6, 7) = argc*6+7: a
@@ -215,5 +220,112 @@ test DarwinArm64PrologueReadsThreadBlockAndRuns {
 	with onEmitHost {
 		assert try darwinRunNative("darwguard", darwinGuardProgram()) == (0, "13\n")
 		assert try darwinRunNative("darwspawn", darwinSpawnProgram()) == (0, "1\n")
+	}
+}
+
+// darwinSourcePrelude is the minimal prelude the source-built tests lower
+// against: the Task handle type, its Closer/Keeping contracts and Wait.
+let darwinSourcePrelude = "type Closer {\n\town Close(),\n}\n\ntype Keeping[T own] {\n\town drain() []T,\n}\n\nextern go github.com/cevr/ergo/runtime/v1.Task type Task[T own, E] {\n\truntimeOnly(),\n\town Wait() T fails E,\n\tStop(),\n\t..Closer,\n\t..Keeping[T],\n}\n"
+
+// darwinSourceTask is the std/task subset the source tests import: Go, the
+// step budget, OutcomeOf (which reads exitOf's status 4 as OverSteps), and
+// the Outcome variants.
+let darwinSourceTask = "// Task is the prelude's.\n//\n// ergo:alias Task\ntype Task[T own, E] {}\n\ntype Done[T own] { Value T }\n\ntype Failed[E] { Error E }\n\ntype Defected {}\n\ntype Stopped {}\n\ntype OverSteps {}\n\ntype Outcome[T own, E] = Done[T] | Failed[E] | Defected | OverSteps | Stopped\n\nextern go github.com/cevr/ergo/runtime/v1.Go func Go[T own, E, R](body own func() T fails E needs R defects) Task[T, E] needs R\n\nextern go github.com/cevr/ergo/runtime/v1.TaskLimitSteps func LimitSteps(n int)\n\nextern go github.com/cevr/ergo/runtime/v1.TaskExit func exitOf[T own, E](t Task[T, E]) int fails E\n\nextern go github.com/cevr/ergo/runtime/v1.TaskValue func exitValue[T own, E](t own Task[T, E]) T\n\nfunc OutcomeOf[T own, E](t own Task[T, E]) Outcome[T, E] {\n\tlet k = exitOf(t) catch {\n\tcase err:\n\t\treturn Failed[E]{Error: err}\n\t}\n\tif k == 4 {\n\t\treturn OverSteps\n\t}\n\tif k == 3 || k == 2 {\n\t\treturn Stopped\n\t}\n\tDone[T]{Value: exitValue(t)}\n}\n"
+
+// darwinSourceQueue is the std/queue subset queuepingpong imports.
+let darwinSourceQueue = "extern go github.com/cevr/ergo/runtime/v1.Closed type Closed {}\n\nextern go github.com/cevr/ergo/runtime/v1.Queue type Queue[T own] {\n\truntimeOnly(),\n\tPush(v own T) fails Closed,\n\tPop() T fails Closed,\n}\n\nextern go github.com/cevr/ergo/runtime/v1.New func New[T own](capacity int) Queue[T]\n"
+
+// darwinSourceRows are the native.externs rows those programs lower to:
+// queue operations, and the darwin-only LimitSteps wrapper.
+let darwinSourceRows = "github.com/cevr/ergo/runtime/v1.Queue\tt\tqueue\ngithub.com/cevr/ergo/runtime/v1.New\tc\tergo_queue_new\tdesc,int\th\ngithub.com/cevr/ergo/runtime/v1.Queue.Push\tc\tergo_queue_push\th,T\tstatus:ok/Closed\ngithub.com/cevr/ergo/runtime/v1.Queue.Pop\tc\tergo_queue_pop\th\tstatus:ok/Closed,T\ngithub.com/cevr/ergo/runtime/v1.TaskLimitSteps\tc\tergo_darwin_limit_steps\tint\t\n"
+
+// darwinJoinSource is case 1: Main starts a task whose sum loop runs 10,000
+// backedges (well past ERGO_SCHED_QUANTUM's 2,000, so the fiber yields),
+// joins it, and prints its value; the Go route gives 49995000.
+let darwinJoinSource = "import task\n\nfunc sum(n int) int {\n\tlet mut s = 0\n\tfor i in 0..n {\n\t\ts = s + i\n\t}\n\ts\n}\n\nfunc Main(argc int) int {\n\tlet t = task.Go() { sum(10000) }\n\tt.Wait()\n}\n"
+
+// darwinPingSource is case 2, compiler/nb2/testdata/queuepingpong.ergo:
+// two tasks hand a value back and forth over queues three times; the Go
+// route gives 506.
+let darwinPingSource = "// pingpong: two tasks hand a value back and forth.\nimport queue\nimport task\n\nfunc player(from queue.Queue[int], to queue.Queue[int], rounds int) int {\n\tlet mut last = 0\n\tfor _ in 0..rounds {\n\t\tlet v = from.Pop() catch {\n\t\tcase queue.Closed:\n\t\t\treturn -1\n\t\t}\n\t\tlast = v\n\t\tto.Push(v + 1) catch {\n\t\tcase queue.Closed:\n\t\t\treturn -2\n\t\t}\n\t}\n\tlast\n}\n\nfunc Main(argc int) int {\n\tlet a = queue.New[int](1)\n\tlet b = queue.New[int](1)\n\tlet x = task.Go() { player(a, b, 3) }\n\tlet y = task.Go() { player(b, a, 3) }\n\ta.Push(argc) catch {\n\tcase queue.Closed:\n\t\treturn -3\n\t}\n\tx.Wait()*100 + y.Wait()\n}\n"
+
+// darwinLimitSource is case 3: the std task step-limit program's budget
+// (LimitSteps(4) on a 1,000,000 loop ends OverSteps; LimitSteps(1,000,000)
+// on a 100 loop gives Done), reported as ints (1 OverSteps, 4 Done) so no
+// int string interpolation is exercised; the Go route gives 14.
+let darwinLimitSource = "import task\n\ntype Budget { At int }\n\nfunc counted(n int, limit int) int fails Budget {\n\ttask.LimitSteps(limit)\n\tlet mut i = 0\n\tfor i < n {\n\t\ti = i + 1\n\t\tif i < 0 {\n\t\t\tfail Budget{i}\n\t\t}\n\t}\n\ti\n}\n\nfunc code(t own task.Task[int, Budget]) int {\n\tmatch task.OutcomeOf(t) {\n\tcase task.OverSteps:\n\t\t1\n\tcase task.Stopped:\n\t\t2\n\tcase task.Defected:\n\t\t3\n\tcase task.Done[int]:\n\t\t4\n\tcase task.Failed[Budget]:\n\t\t5\n\t}\n}\n\nfunc Main(argc int) int {\n\tlet over = task.Go() { try counted(1000000, 4) }\n\tlet under = task.Go() { try counted(100, 1000000) }\n\tcode(over)*10 + code(under)\n}\n"
+
+// darwinSourceProgram lowers one Ergo program against darwinSourcePrelude
+// and darwinSourceTask/Queue in a memory std, through the checker and
+// fromcheck, as the self-hosted compiler does.
+func darwinSourceProgram(src string) (option.Option[mir.Program], string) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir") }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "mod") }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "src") }
+	mem.MkdirAll("/std/task") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir task") }
+	mem.MkdirAll("/std/queue") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir queue") }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write builtin") }
+	mem.WriteFile("/std/prelude.ergo", darwinSourcePrelude) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write prelude") }
+	mem.WriteFile("/std/task/task.ergo", darwinSourceTask) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write task") }
+	mem.WriteFile("/std/queue/queue.ergo", darwinSourceQueue) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write queue") }
+	let rows = fromcheck.Rows(darwinSourceRows) catch {
+	case fromcheck.Refused as rf:
+		return (option.None, "rows: " + rf.Why)
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "check") }
+		if !r.Checked {
+			return (option.None, "diag: " + r.Diagnostics[0].Message)
+		}
+		let prog = fromcheck.Program(p, "m", "Main", rows) catch {
+		case fromcheck.Refused as rf:
+			return (option.None, "refused: " + rf.Why)
+		}
+		(option.Some{prog}, "")
+	}
+}
+
+// DarwinArm64SpawnedTaskRunsAndJoins: on a darwin/arm64 Mac the
+// self-hosted compiler lowers and links three programs for darwin/arm64
+// and each runs with the stdout and exit of the Go route: (1) Main spawns
+// a looping task with task.Go, joins it and prints 49995000; (2) two tasks
+// hand a value back and forth over queues three times and Main prints 506;
+// (3) a task under LimitSteps(4) is stopped OverSteps and one under
+// 1,000,000 gives 100, printing 14. Off that host it passes trivially.
+test DarwinArm64SpawnedTaskRunsAndJoins {
+	let plat = os.Current()
+	if plat.OS != "darwin" || plat.Arch != "arm64" {
+		return
+	}
+	with onEmitHost {
+		let (p1, w1) = darwinSourceProgram(darwinJoinSource)
+		let prog1 = match p1 {
+		case option.Some as x:
+			x.Value
+		case option.None:
+			assert w1 == ""
+			return
+		}
+		assert try darwinRunNative("darwjoin", prog1) == (0, "49995000\n")
+		let (p2, w2) = darwinSourceProgram(darwinPingSource)
+		let prog2 = match p2 {
+		case option.Some as x:
+			x.Value
+		case option.None:
+			assert w2 == ""
+			return
+		}
+		assert try darwinRunNative("darwping", prog2) == (0, "506\n")
+		let (p3, w3) = darwinSourceProgram(darwinLimitSource)
+		let prog3 = match p3 {
+		case option.Some as x:
+			x.Value
+		case option.None:
+			assert w3 == ""
+			return
+		}
+		assert try darwinRunNative("darwlimit", prog3) == (0, "14\n")
 	}
 }

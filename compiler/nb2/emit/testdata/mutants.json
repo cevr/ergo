@@ -2392,6 +2392,27 @@
       "killers": [
         "compiler/nb2/emit:DarwinArm64CountStepLoadsThreadBlockFromSlot"
       ]
+    },
+    {
+      "name": "emit-darwin-limit-steps-wrapper-noop",
+      "origin": "BRIEF-66 NATIVERT-DARWIN-SCHEDULER-RUNS-A-SPAWNED-FIBER r1",
+      "file": "compiler/nativert/ergo_os_darwin.c",
+      "from": "void ergo_darwin_limit_steps(int64_t n) {\n    ergo_task_limit_steps(n);\n}\n",
+      "to": "void ergo_darwin_limit_steps(int64_t n) {\n    (void)n;\n}\n",
+      "rule": "ergo_darwin_limit_steps forwards emitted darwin std/task LimitSteps to ergo_task_limit_steps, so the budgeted task ends OverSteps and the two-task program prints 14; a no-op leaves both Done and prints 44. Killer DarwinArm64SpawnedTaskRunsAndJoins runs on the Mac only; the table is regenerated from the mutated C before the killer runs.",
+      "regenerate": {
+        "dir": ".",
+        "argv": [
+          "go",
+          "run",
+          "./scripts/nativert-prebuilt",
+          "-target",
+          "darwin/arm64"
+        ]
+      },
+      "killers": [
+        "compiler/nb2/emit:DarwinArm64SpawnedTaskRunsAndJoins"
+      ]
     }
   ]
 }

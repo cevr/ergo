@@ -1145,4 +1145,13 @@ void ergo_darwin_call_on_thread(void *body) {
     ergo_thread_join(&t);
 }
 
+/* ergo_darwin_limit_steps gives emitted darwin code std/task's LimitSteps
+   (ergo_task_limit_steps, ergo_task.c): nb2's extern.ergo treats every
+   ergo_task_ symbol as a handle operation (byAddress), so the native.externs
+   row names this generic wrapper instead. */
+void ergo_task_limit_steps(int64_t n);
+void ergo_darwin_limit_steps(int64_t n) {
+    ergo_task_limit_steps(n);
+}
+
 #endif /* __APPLE__ */
