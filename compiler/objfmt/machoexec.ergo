@@ -563,17 +563,29 @@ func linkMachOExecutable(objs [][]byte, entry string) Linked fails NotLinked {
 	let dataVmAddr = textBase + textFileSize
 	let mut fileRel = uint64(0)
 	let mut vmRel = uint64(0)
-	for k in 0..dataSecs.Len() {
-		let sc = dataSecs[k]
-		vmRel = AlignUpUint64(vmRel, uint32(sc.align))
-		if sc.isBss {
-			dataSecs[k] = machoExecSec{..sc, vmAddr: dataVmAddr + vmRel, fileOff: uint64(0)}
-			vmRel = vmRel + sc.vmSize
-		} else {
-			fileRel = AlignUpUint64(fileRel, uint32(sc.align))
-			dataSecs[k] = machoExecSec{..sc, fileOff: dataFileOff + fileRel, vmAddr: dataVmAddr + vmRel}
-			fileRel = fileRel + sc.fileSize
-			vmRel = vmRel + sc.fileSize
+	// File-backed sections first (vmRel = fileRel throughout, or dyld
+	// maps their bytes at the wrong vmaddr), then zero-fill sections in
+	// the vm space past the file end, as ld lays out __DATA.
+	for pass in 0..2 {
+		for k in 0..dataSecs.Len() {
+			let sc = dataSecs[k]
+			if pass == 0 && sc.isBss {
+				continue
+			}
+			if pass == 1 && !sc.isBss {
+				continue
+			}
+			vmRel = AlignUpUint64(vmRel, uint32(sc.align))
+			if sc.isBss {
+				dataSecs[k] = machoExecSec{..sc, vmAddr: dataVmAddr + vmRel, fileOff: uint64(0)}
+				vmRel = vmRel + sc.vmSize
+			} else {
+				fileRel = AlignUpUint64(fileRel, uint32(sc.align))
+				vmRel = fileRel
+				dataSecs[k] = machoExecSec{..sc, fileOff: dataFileOff + fileRel, vmAddr: dataVmAddr + vmRel}
+				fileRel = fileRel + sc.fileSize
+				vmRel = vmRel + sc.fileSize
+			}
 		}
 	}
 	let dataFileSize = fileRel
