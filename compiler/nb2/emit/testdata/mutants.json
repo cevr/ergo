@@ -2367,6 +2367,18 @@
       "to": "\t\tlet l = objfmt.LinkExecutable(objfmt.LinkMachO64, [][]byte{start, prog}.Concat(rt), objfmt.DevStartSym) catch {\n",
       "rule": "dyld enters a darwin/arm64 image at _main, the C main the Mach-O start defines; Linux's _start is no symbol there.",
       "killers": ["compiler/nb2/emit:law:NativeForDarwinArm64IsASignedWellFormedImage"]
+    },
+    {
+      "name": "emit-slots-at-omits-out-addr",
+      "origin": "wf10 UI-GROUP-ARGS-NB2-EMIT-SLOTS r1",
+      "file": "compiler/nb2/emit/extern.ergo",
+      "decl": "slotsCall",
+      "from": "\t\ttry callC(c, e, sym, []CArg{ArgAddr{V: ins.D}, w(x[0]), w(x[1]), iw(x[2])}, NoResult)\n",
+      "to": "\t\ttry callC(c, e, sym, []CArg{w(ins.D), w(x[0]), w(x[1]), iw(x[2])}, NoResult)\n",
+      "rule": "ergo_slots_at's out parameter is ins.D's address (void *out): it goes as ArgAddr{V: ins.D} in the first argument register, never as ins.D's value.",
+      "killers": [
+        "compiler/nb2/emit:law:EmitSlotsAndFloat32DescEncodeCleanly"
+      ]
     }
   ]
 }
