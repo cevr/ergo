@@ -115,6 +115,23 @@ func Take(b Bucket, now duration) option.Option[Bucket] {
 	option.Some[Bucket]{Value: Bucket{..r, tokens: r.tokens - 1}}
 }
 
+// ABurstThenOneEach: from a full bucket, takes at one time succeed up to
+// Burst, and after them a take each Every succeeds.
+law ABurstThenOneEach(b int, e int, n int) {
+	let burst, every = shape(b, e)
+	let k = if n < 0 { -(n % 8) } else { n % 8 }
+	let mut ts = []duration{}
+	for _ in 0..k {
+		ts = ts.Append(0s)
+	}
+	for i in 1..6 {
+		ts = ts.Append(duration(int64(i) * int64(every)))
+	}
+	let got = taken(burst, every, ts)
+	let now = if k < burst { k } else { burst }
+	got.Len() == now+5 && (now == 0 || got[now-1] == 0s)
+}
+
 // NextAt is the first time at or after now when b has a token.
 func NextAt(b Bucket, now duration) duration {
 	let r = Refill(b, now)
@@ -122,6 +139,33 @@ func NextAt(b Bucket, now duration) duration {
 		return now
 	}
 	r.since + r.Every
+}
+
+// NextAtWaitsForTheToken: NextAt is never before now, and when it is
+// later, a take just before it finds no token.
+law NextAtWaitsForTheToken(b int, e int, ns []int) {
+	let burst, every = shape(b, e)
+	let mut k = Full(burst, every, 0s)
+	for t in Times(ns) {
+		let at = NextAt(k, t)
+		if at < t {
+			return false
+		}
+		if at > t {
+			match Take(k, at-1ns) {
+			case option.Some[Bucket]:
+				return false
+			case option.None:
+			}
+		}
+		match Take(k, at) {
+		case option.Some[Bucket] as next:
+			k = next.Value
+		case option.None:
+			return false
+		}
+	}
+	true
 }
 
 // NextAtHasAToken: at the time NextAt names, a take succeeds.
