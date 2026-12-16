@@ -541,3 +541,14 @@ github.com/cevr/ergo/runtime/v1/exec.ExecReattachPipe	exec	ptynativeReattachPipe
 syscall.Open	c	ergo_exec_pipe_sys_open	string,int,uint32	int
 syscall.Read	c	ergo_exec_pipe_sys_read	int,[]uint8	int
 syscall.Write	c	ergo_exec_pipe_sys_write	int,[]uint8	int
+# std/actor's Actor is a native handle over compiler/nativert/actor.c
+# (docs/specs/native-backend/actor-rows.md rows 2, 2a, 2d and 3): its
+# cell's last drop releases the actor. start's row takes the machine
+# site's ErgoActorSpec, the first state's two words and decide's
+# environment (none when the site does not restart), which nb2's actor
+# lowering (AR-4) gives it; until then nb2 refuses each by name.
+github.com/cevr/ergo/runtime/v1.Actor	t	actor
+github.com/cevr/ergo/runtime/v1.MachineSupervise	c	ergo_actor_h_start	int,int,int,int	h
+github.com/cevr/ergo/runtime/v1.Actor.Send	c	ergo_actor_h_send	h,T	status:ok/Stopped
+github.com/cevr/ergo/runtime/v1.Actor.Stop	c	ergo_actor_h_stop	h	status:ok/F
+github.com/cevr/ergo/runtime/v1.ActorHalt	c	ergo_actor_h_halt	h	

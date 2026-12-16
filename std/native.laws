@@ -515,3 +515,7 @@ github.com/cevr/ergo/runtime/v1/exec.ExecReattachPipe	exec.PipeCarriesBytesAsGo
 syscall.Open	exec.PipeCarriesBytesAsGo	ergo_exec_pipe_sys_open
 syscall.Read	exec.PipeCarriesBytesAsGo	ergo_exec_pipe_sys_read
 syscall.Write	exec.PipeCarriesBytesAsGo	ergo_exec_pipe_sys_write
+github.com/cevr/ergo/runtime/v1.MachineSupervise	actor.StartedActorStepsAndStopsAsGo	ergo_actor_h_start
+github.com/cevr/ergo/runtime/v1.Actor.Send	actor.StartedActorStepsAndStopsAsGo	ergo_actor_h_send
+github.com/cevr/ergo/runtime/v1.Actor.Stop	actor.StartedActorStepsAndStopsAsGo	ergo_actor_h_stop
+github.com/cevr/ergo/runtime/v1.ActorHalt	actor.StartedActorStepsAndStopsAsGo	ergo_actor_h_halt
