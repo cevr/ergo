@@ -1,0 +1,72 @@
+// The heap's give-back (docs/spec/stdlib.md, Pacing on the native runtime
+// 3 and 8): the two primitives an edge of AtEdges acts on. The reading is
+// the bytes a give-back can return, and the give-back returns them.
+//
+// On the native runtime, which frees a value at its last use, the reading
+// is the free bytes the calling thread's heap holds: its spare chunks whose
+// pages it has not given back, and the blocks other threads freed into its
+// chunks (compiler/nativert ergo_alloc_reading). The give-back takes those
+// blocks back, then returns the pages of every spare chunk to the system
+// (ergo_alloc_give_back: madvise MADV_DONTNEED on Linux, MADV_FREE on
+// macOS); each chunk stays on its spare list, so a later allocation reuses
+// it with no new mapping. On the Go route the reading is Go's HeapAlloc,
+// which counts dropped values until a collection frees them, and the
+// give-back is runtime.GC.
+//
+// Prior art: mimalloc's mi_collect and Go's debug.FreeOSMemory return free
+// pages on request; here the program names the point, at an edge.
+
+// hostReading is the bytes a give-back can return now (runtime/v1
+// PaceReading; native ergo_alloc_reading).
+extern go github.com/cevr/ergo/runtime/v1.PaceReading func hostReading() int64
+
+// hostGiveBack returns the free memory the reading counts (runtime/v1
+// PaceGiveBack; native ergo_alloc_give_back).
+extern go github.com/cevr/ergo/runtime/v1.PaceGiveBack func hostGiveBack()
+
+// GiveBackEmptiesTheReading: a program builds a megabyte of rows of one
+// size twice, keeps one copy and drops the other. The give-back takes at
+// least half the dropped bytes off the reading, and after it the reading is
+// either empty (the native runtime's: the thread holds no free bytes) or no
+// less than the kept copy (Go's: the whole live heap). The kept copy still
+// reads as its dropped twin did.
+law GiveBackEmptiesTheReading() {
+	let kept = givebackBuild(givebackRows())
+	let dropped = givebackSum(givebackBuild(givebackRows()))
+	let r0 = hostReading()
+	hostGiveBack()
+	let r1 = hostReading()
+	let bytes = givebackBytes()
+	r0-r1 >= bytes/2 && (r1 == 0 || r1 >= bytes) && givebackSum(kept) == dropped
+}
+
+// givebackRows is how many rows the law builds per copy: 2,048 of 64 ints,
+// a megabyte, about sixteen of the native allocator's 64 KiB chunks.
+func givebackRows() int { 2048 }
+
+// givebackBytes is the payload of one copy: its rows' ints, 8 bytes each.
+func givebackBytes() int64 { 2048 * 64 * 8 }
+
+// givebackBuild is n rows of 64 ints, row i holding i at every index.
+func givebackBuild(n int) [][]int {
+	let mut rows = [][]int{}
+	for i in 0..n {
+		let mut row = []int{}
+		for _ in 0..64 {
+			row = row.Append(i)
+		}
+		rows = rows.Append(row)
+	}
+	rows
+}
+
+// givebackSum is the sum of every int of rows.
+func givebackSum(rows [][]int) int {
+	let mut sum = 0
+	for row in rows {
+		for x in row {
+			sum = sum + x
+		}
+	}
+	sum
+}

@@ -105,6 +105,12 @@ int64_t ergo_sys_munmap(void *p, size_t len) {
     return neg_errno((int64_t)munmap(p, len));
 }
 
+int64_t ergo_sys_give_pages(void *p, size_t len) {
+    /* MADV_FREE: the kernel takes the pages when it needs them, and a
+       touch before that keeps them with no fault. */
+    return neg_errno((int64_t)madvise(p, len, MADV_FREE));
+}
+
 uint64_t ergo_sys_rlimit(int32_t resource) {
     struct rlimit rl;
     int res = resource == L_RLIMIT_AS ? RLIMIT_AS : resource;
