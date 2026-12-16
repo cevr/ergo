@@ -1,7 +1,35 @@
-implementor ergo-build-on-a-mac-runs-hello r1: ready /Users/cvr/.local/state/opencode-ember/scratch-ergo-build-on-a-mac-runs-hello/REPORT.md
-Digest: ergo build on darwin/arm64 produces a signed Mach-O that runs examples/native-hello (exit 0, output matches the Go route). Darwin prologues read the thread block via TPIDRRO_EL0 + pthread TSD slot (Go load_g), slots published by ergo_darwin_tb_init after rt init and taken eagerly in darwin thread_entry; the Mach-O exec linker gained a classic dyld rebase stream, symtab alignment, and libSystem-before-bare-namesake binding (the write stub called itself). Host default platform on Apple Silicon is darwin/arm64.
-Head: 32d66c310f9610ef2eb094746746d6340f372277
-Checks: parent Done (adapted done.sh) exit 0; BRIEF-64 Done exit 0; parent also-green 1-6 exit 0; BRIEF-64 also-green 1-4 exit 0; fresh mutants exit 0; residue exit 0; linked exit 0 (details below)
+implementor ergo-build-on-a-mac-runs-hello r2: ready /Users/cvr/.local/state/opencode-ember/scratch-ergo-build-on-a-mac-runs-hello/REPORT.md
+Digest: merge round merged wf10-keep/trial 2d04072226 into ember/ergo-build-on-a-mac-runs-hello; plan.ergo takes trial DefaultPlatform (returns darwin/arm64 on this Mac); machoexec.ergo keeps trial structure with seven small carry-over commits for hello's Done; hello Done and BRIEF-64 Done exit 0; ergo test ./objfmt ./testexec exit 0; darwin table not regenerated (linked is stale).
+Head: fcf21b6cdd8652f19ae12dd7e7f3c534f34b4aa1
+Checks: merge hello Done exit 0; BRIEF-64 Done test exit 0; ergo test --fresh ./objfmt ./testexec exit 0 (objfmt PASS 98 tests)
+
+## Merge round
+
+Merged origin/wf10-keep/trial 2d04072226 into ember/ergo-build-on-a-mac-runs-hello (was 1a1246c335) as 54a3f806ea. Conflicts:
+- compiler/testexec/plan.ergo: took the trial side whole: ValidatePlatform("") is `return try DefaultPlatform(os.Current())`; the old darwin special case is gone.
+- compiler/objfmt/machoexec.ergo: took the trial side whole at the merge; carried over only what hello's Done needs, each in its own commit below.
+- compiler/ergo.cases and compiler/cmd/ergo/testdata/mutants.json: union of both sides (our darwin row kept).
+- The three derived files (compiler/nativert/prebuilt_darwin_arm64_live.ergo, internal/linked/generated.sum, internal/linked/obs/obs.go) did not conflict; after the merge each is byte-identical to the trial tip (git diff 2d04072226 -- <file> empty) and none was committed from this Mac. linked is stale.
+
+DefaultPlatform value on this Mac: `DefaultPlatform(os.Current())` returns `darwin/arm64` (os.Current() is darwin/arm64; testexec DefaultPlatformIsTheHostsForEveryKnownHost and DefaultPlatformIsTheOneItRunsOn both pass). No red of 29fdee71b2.
+
+Carried over onto trial's machoexec.ergo structure and names (its own commits, each naming the failing hello step):
+- 136943c1d4 fix(objfmt): Mach-O link resolves bare runtime references against underscored definitions — hello link refused "import: input 0: undefined symbol ergo_rt_init is not one this linker binds from libSystem"; machoSymAlias lets undefined references, import classification and archive reachability fall back to the toggled spelling; defs stays exact for duplicate detection.
+- e7e67912bd fix(objfmt): archive reachability keeps definitions of weak undefined symbols — hello link would encode a branch to weak ergo_sleep to address 0 (disp does not fit) because the new stack-grow runtime reaches ergo_std and the archive rule skipped weak references; it now keeps the defining input. This also restores trial law MachOPrebuiltRuntimeLinksWellFormedImage at the merge head.
+- 196fca5ff4 fix(objfmt): mark MH_HAS_TLV_DESCRIPTORS so dyld initializes TLV descriptors — hello run aborted in _tlv_bootstrap_error during ergo_rt_init; header flag set when __thread_vars is present and descriptor key/offset words zeroed after relocations.
+- 3d06d3c820 fix(objfmt): slide absolute data addresses through an LC_DYLD_INFO rebase stream — hello run segfaulted reading 0x100014000 (an unslid preferred data address); width-8 absolute relocations outside __thread_vars join a rebase stream at the head of __LINKEDIT, with LINKEDIT offsets shifted past its reserve and LC_SYMTAB symoff 8-aligned.
+- f34e0fbbcc fix(objfmt): lay __DATA file-backed sections before zero-fill ones — file-backed data after a bss section landed at a vmaddr its bytes never mapped (hello segfaulted in ergo_rt_init reading the TLV descriptor as zero); file-backed sections lay out first with vmRel = fileRel, then zero-fill in vm space past the file end.
+- e5325ba62d fix(objfmt): align __thread_vars to 8 in the Mach-O exec layout — clang writes align 1 but a TLVP pageoff ldr needs the descriptor 8-aligned.
+- fcf21b6cdd fix(objfmt): bind libSystem imports before bare-namesake alias spellings — the start object's bare write stub and runtime _write aliased each other (recursion); libSystem imports bind at their stub before alias fallback, and an alias only counts as defined when the name is not a libSystem symbol.
+
+Kept from the trial unchanged (not carried): trial's arm64 reloc names Arm64RelocTlvpLoadPage21 / Arm64RelocTlvpLoadPageOff12 and named section/kind constants (no bare 8); trial's machoExecRelaxLdrAdd relaxes GOT-loads of defined symbols to ADRP+ADD, and hello links and runs with that relaxed form, so no synthesized GOT slot was carried over and no symbol needed one.
+
+Checks at merge head fcf21b6cdd:
+- hello Done (BRIEF.md, Darwin-arm64, self-hosted $d/ergo build of examples/native-hello, codesign -v, native run vs bin/ergo run Go route): exit 0; "native exit 0, Go route exit 0"; both print "hello from native ergo", cmp clean.
+- cd compiler && ../bin/ergo test --fresh ./objfmt ./testexec: exit 0; objfmt PASS (98 tests) including MachOPrebuiltRuntimeLinksWellFormedImage proved (all 2 cases); testexec 25 tests pass.
+- BRIEF-64 Done law test: ../bin/ergo test --fresh -k "(^|[.])DarwinArm64PrologueReadsThreadBlockAndRuns$" ./nb2/emit: exit 0, "ok DarwinArm64PrologueReadsThreadBlockAndRuns", PASS (1 tests).
+- ergo fmt --check compiler/objfmt/machoexec.ergo: already formatted.
+Do NOT regenerate the darwin table this round: it was not regenerated; compiler/nativert/prebuilt_darwin_arm64.ergo is as at 1a1246c335 (linked is stale).
 
 ## Done
 
