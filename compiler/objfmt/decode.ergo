@@ -423,6 +423,10 @@ func ELFSymbolIndex(d DecodedELF, name string) (uint32, bool) {
 	(uint32(0), false)
 }
 
+func machoSecIsZerofill(secKind uint32) bool {
+	secKind == MachoSecZerofill || secKind == MachoSecThreadLocalZerofill
+}
+
 func machoRelocTypeValid(cpuType uint32, rType uint32) bool {
 	if cpuType == MachoCpuTypeX86_64 {
 		return rType == X86_64RelocUnsigned ||
@@ -431,14 +435,19 @@ func machoRelocTypeValid(cpuType uint32, rType uint32) bool {
 			rType == X86_64RelocGotLoad ||
 			rType == X86_64RelocGot
 	}
-		rType == Arm64RelocUnsigned ||
-		rType == Arm64RelocSubtractor ||
-		rType == Arm64RelocBranch26 ||
-		rType == Arm64RelocPage21 ||
-		rType == Arm64RelocPageOff12 ||
-		rType == Arm64RelocGotLoadPage21 ||
-		rType == Arm64RelocGotLoadPageOff12 ||
-		rType == Arm64RelocAddend
+	if cpuType == MachoCpuTypeArm64 {
+		return rType == Arm64RelocUnsigned ||
+			rType == Arm64RelocSubtractor ||
+			rType == Arm64RelocBranch26 ||
+			rType == Arm64RelocPage21 ||
+			rType == Arm64RelocPageOff12 ||
+			rType == Arm64RelocGotLoadPage21 ||
+			rType == Arm64RelocGotLoadPageOff12 ||
+			rType == Arm64RelocTlvpLoadPage21 ||
+			rType == Arm64RelocTlvpLoadPageOff12 ||
+			rType == Arm64RelocAddend
+	}
+	false
 }
 
 func decodeMachoSegmentCmd(raw []byte, cmdOff int, cmdSize uint32, d mut DecodedMachO) fails DecodeError {
@@ -478,7 +487,7 @@ func decodeMachoSegmentCmd(raw []byte, cmdOff int, cmdSize uint32, d mut Decoded
 		let secKind = flags & uint32(0xff)
 		// S_THREAD_LOCAL_ZEROFILL (0x12, __thread_bss) has no file bytes,
 		// like S_ZEROFILL: clang writes its offset as 0.
-		if secKind != MachoSecZerofill && secKind != uint32(0x12) && sz > uint64(0) {
+		if !machoSecIsZerofill(secKind) && sz > uint64(0) {
 			if !spanFitsFile(uint64(offset), sz, fileLen) {
 				return machoFail("Mach-O section bytes exceed file bounds", offset)
 			}
@@ -490,6 +499,9 @@ func decodeMachoSegmentCmd(raw []byte, cmdOff int, cmdSize uint32, d mut Decoded
 			let alignBytes = uint64(1) << uint64(alignLog2)
 			if alignBytes > uint64(1) && (addr%alignBytes) != uint64(0) {
 				return machoFail("Mach-O section address violates section alignment", uint32(addr))
+			}
+			if alignBytes > uint64(1) && (addr%alignBytes) != uint64(0) {
+				return machoFail("Mach-O section address violates section alignment", offset)
 			}
 			if secKind == MachoSecCStringLiterals && raw[int(offset)+int(sz)-1] != byte(0) {
 				return machoFail("Mach-O S_CSTRING_LITERALS section must end with NUL", offset)
