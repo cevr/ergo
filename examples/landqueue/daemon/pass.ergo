@@ -284,7 +284,7 @@ func worldOf(trialHeld bool, red bool, checkFails bool) Option[passWorld] {
 func configOf(w passWorld, held bool, hub string) Config {
 	let units = Map[string, batch.UnitChecks]{"u0": batch.UnitChecks{Done: []string{"sh", "done-u0"}, Accept: []string{}}, "u1": batch.UnitChecks{Done: []string{"sh", "done-u1"}, Accept: []string{}}}
 	Config{
-		Intake: intake.Config{Repo: "/hub", Remote: "", Main: "b", Floor: "", OracleBase: "b", Trial: w.trial, Hold: if held { []string{"u0"} } else { []string{} }},
+		Intake: intake.Config{Repo: "/hub", Remote: "", Main: "b", Floor: "", OracleBase: "b", Trial: w.trial, Hold: if held { []string{"u0"} } else { []string{} }, BaselineReds: []string{}, CheckTrial: false},
 		Batch:  batch.Plan{Name: "", Repo: "/hub", Base: "", Heads: []batch.Head{}, Units: units, Build: []string{"build"}, Shared: []batch.Step{}, Fixpoint: []string{}, Module: "m", Bounds: queue.Bounds{MemoryMaxBytes: 8589934592, NoSwap: true, Deadline: 1800s, Nice: 19, MaxProcs: 6, Slots: []int{15}, LogPath: ""}, Logs: "logs"},
 		Land:   land.Config{Hub: hub, Remote: "origin", Lanes: "lq-land", LockWait: 0s},
 		Wait:   0s,

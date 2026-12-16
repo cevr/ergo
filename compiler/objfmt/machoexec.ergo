@@ -1,3 +1,5 @@
+import compiler/nativert
+
 import bits
 import option
 import sha256
@@ -263,23 +265,40 @@ func machoExecApplyRelocs(w mut Buf, ins []machoExecIn, textSecs []machoExecSec,
 					try machoExecApplyA64(w, at, kind, t, place, i, r, symName)
 				} else if ty == Arm64RelocGotLoadPage21 {
 					if impK < 0 {
-						return linkRefuse("reloc", "input \(i): relocation \(r) GOT-loads \(symName), which is not an imported symbol")
+						try machoExecApplyA64(w, at, RelocArm64Page21, t, place, i, r, symName)
+					} else {
+						try machoExecApplyA64(w, at, RelocArm64Page21, gotAddrs[impK]+addend, place, i, r, symName)
+						st.GotSlots = st.GotSlots + 1
 					}
-					try machoExecApplyA64(w, at, RelocArm64Page21, gotAddrs[impK]+addend, place, i, r, symName)
-					st.GotSlots = st.GotSlots + 1
 				} else if ty == Arm64RelocGotLoadPageOff12 {
 					if impK < 0 {
-						return linkRefuse("reloc", "input \(i): relocation \(r) GOT-loads \(symName), which is not an imported symbol")
+						try machoExecRelaxLdrAdd(w, at, t, i, r, symName)
+					} else {
+						try machoExecApplyPageOff12(w, at, gotAddrs[impK]+addend, i, r, symName)
+						st.GotSlots = st.GotSlots + 1
 					}
-					try machoExecApplyA64(w, at, RelocArm64PageOff12, gotAddrs[impK]+addend, place, i, r, symName)
-					st.GotSlots = st.GotSlots + 1
+				} else if ty == Arm64RelocTlvpLoadPage21 {
+					try machoExecApplyA64(w, at, RelocArm64Page21, t, place, i, r, symName)
+				} else if ty == Arm64RelocTlvpLoadPageOff12 {
+					try machoExecRelaxLdrAdd(w, at, t, i, r, symName)
 				} else if ty == Arm64RelocPage21 {
 					try machoExecApplyA64(w, at, RelocArm64Page21, t, place, i, r, symName)
 				} else if ty == Arm64RelocPageOff12 {
-					try machoExecApplyA64(w, at, RelocArm64PageOff12, t, place, i, r, symName)
+					try machoExecApplyPageOff12(w, at, t, i, r, symName)
 				} else if ty == Arm64RelocUnsigned {
 					let width = int(uint64(1) << uint64(d.RelocLens[r]))
-					if impK >= 0 {
+					if (sc.flags&uint32(0xff)) == MachoSecThreadLocalVariables && uint32(d.RelocAddrs[r])%uint32(24) == uint32(16) {
+						if width != 8 {
+							return linkRefuse("reloc", "input \(i): relocation \(r) writes the TLV offset at width \(width), not as an 8-byte word")
+						}
+						let tlsBase = machoExecSegVmAddr(textSecs, dataSecs, "__DATA", "__thread_bss")
+						let tlvOff = t - tlsBase
+						for k in 0..width {
+							w.b[at+k] = byte((tlvOff >> uint64(8*k)) & uint64(0xff))
+						}
+					} else if (sc.flags&uint32(0xff)) == MachoSecThreadLocalVariables && uint32(d.RelocAddrs[r])%uint32(24) == uint32(0) && symName == "__tlv_bootstrap" {
+						// dyld's bind table writes __tlv_bootstrap at the descriptor's first word.
+					} else if impK >= 0 {
 						if width != 8 {
 							return linkRefuse("reloc", "input \(i): relocation \(r) writes \(symName) at width \(width), not as an 8-byte GOT pointer")
 						}
@@ -301,6 +320,150 @@ func machoExecApplyRelocs(w mut Buf, ins []machoExecIn, textSecs []machoExecSec,
 			addend = uint64(0)
 		}
 	}
+}
+
+// machoExecPageOff12Shift is how far the low 12 bits of a page-offset
+// relocation's target shift in the instruction's imm12 field: 0 for an
+// ADD immediate, log2 of the access width for an integer LDR/STR, and
+// log2 of the width for an FP/vector load or store. ok is false when
+// word is not such an instruction; clearSh reports an ADD whose shift
+// bit must be cleared.
+func machoExecPageOff12Shift(word uint32) (int, bool, bool) {
+	let inst = DecodeA64(word) catch {
+	case NotA64:
+		if (word&uint32(0x3b000000)) == uint32(0x39000000) && (word&uint32(0x04000000)) != uint32(0) {
+			let size = int(word >> uint32(30))
+			let opc = (word >> uint32(22)) & uint32(3)
+			if size == 0 && opc >= uint32(2) {
+				return (4, true, false)
+			}
+			return (size, true, false)
+		}
+		return (0, false, false)
+	}
+	if inst.Form == A64AddImm {
+		return (0, true, true)
+	}
+	if inst.Form == A64LdrOff || inst.Form == A64LdrsOff || inst.Form == A64StrOff {
+		return (int(inst.Imm2), true, false)
+	}
+	(0, false, false)
+}
+
+// machoExecApplyPageOff12 patches the imm12 field of an arm64 page-offset
+// instruction with target's low 12 bits (scaled for a load or store).
+func machoExecApplyPageOff12(w mut Buf, at int, target uint64, input int, r int, symName string) fails NotLinked {
+	let word = ReadU32At(w.b, at) catch {
+	case Short:
+		return linkRefuse("reloc", "input \(input): relocation \(r) is past its section")
+	}
+	let (shift, ok, clearSh) = machoExecPageOff12Shift(word)
+	if !ok {
+		return linkRefuse("reloc", "input \(input): relocation \(r) patches \(word), not a page-offset instruction")
+	}
+	let align = uint64(1) << uint64(shift)
+	if (target & (align - uint64(1))) != uint64(0) {
+		return linkRefuse("reloc", "input \(input): relocation \(r) to \(symName) is not aligned to \(align) for its instruction")
+	}
+	let imm = uint32((target & uint64(0xfff)) >> uint64(shift))
+	let mut patched = (word & ^uint32(0x3ffc00)) | (imm << uint32(10))
+	if clearSh {
+		patched = patched & ^uint32(0x400000)
+	}
+	w.Put32(at, patched)
+}
+
+// machoExecRelaxLdrAdd resolves a GOT-load or TLV-load page-offset
+// relocation to a symbol the image defines itself: ld64 relaxes the
+// LDR Rd, [Rn] (0xF9400000) into ADD Rd, Rn, #lo12 (0x91000000) of the
+// symbol (or its __thread_vars descriptor) instead of loading through a
+// GOT slot that does not exist.
+func machoExecRelaxLdrAdd(w mut Buf, at int, target uint64, input int, r int, symName string) fails NotLinked {
+	let word = ReadU32At(w.b, at) catch {
+	case Short:
+		return linkRefuse("reloc", "input \(input): relocation \(r) is past its section")
+	}
+	if (word & uint32(0xffc00000)) != uint32(0xf9400000) {
+		return linkRefuse("reloc", "input \(input): relocation \(r) patches \(word), not a GOT or TLV load of \(symName)")
+	}
+	let relaxed = uint32(0x91000000) | (word & uint32(0x3ff))
+	w.Put32(at, relaxed)
+	try machoExecApplyPageOff12(w, at, target, input, r, symName)
+}
+
+// machoExecReached is the Mach-O inputs an archive link keeps, in their
+// order: the one that defines entry, then every input that defines an
+// external symbol a kept input references strongly (a non-weak undefined
+// external symbol), to a fixpoint. An input nothing reaches adds no byte
+// to the image, so its undefined symbols and duplicate definitions are
+// not the link's (clang emits _ergo_host_* helpers in several unreached
+// darwin runtime units). An entry no input defines keeps every input, so
+// the link refuses it as before.
+func machoExecReached(ins []machoExecIn, entry string) []machoExecIn {
+	let mut defAt = Map[string, int]{}
+	for i in 0..ins.Len() {
+		let d = ins[i].d
+		for s in 0..d.SymNames.Len() {
+			let ty = d.SymTypes[s]
+			let kind = ty & NListTypeMask
+			if (ty&NListExt) == uint8(0) || (kind != NListSect && kind != NListAbs) {
+				continue
+			}
+			let name = d.SymNames[s]
+			match defAt.Get(name) {
+			case option.Some{Value: _}:
+			case option.None:
+				defAt[name] = i
+			}
+		}
+	}
+	let mut root = -1
+	match defAt.Get(entry) {
+	case option.Some{Value: at}:
+		root = at
+	case option.None:
+		return ins
+	}
+	if root < 0 {
+		return ins
+	}
+	let mut kept = MakeSlice[bool](ins.Len())
+	for _ in 0..ins.Len() {
+		kept = kept.Append(false)
+	}
+	kept[root] = true
+	let mut work = []int{root}
+	for work.Len() > 0 {
+		let i = work[work.Len()-1]
+		work = work[:work.Len()-1]
+		let d = ins[i].d
+		for s in 0..d.SymNames.Len() {
+			let ty = d.SymTypes[s]
+			let kind = ty & NListTypeMask
+			if (ty&NListExt) == uint8(0) || kind != NListUndf {
+				continue
+			}
+			if (d.SymDescs[s] & uint16(MachoWeakRef)) != uint16(0) {
+				continue
+			}
+			let name = d.SymNames[s]
+			match defAt.Get(name) {
+			case option.Some{Value: at}:
+				if !kept[at] {
+					kept[at] = true
+					work = work.Append(at)
+				}
+			case option.None:
+			}
+		}
+	}
+	let mut out = MakeSlice[machoExecIn](ins.Len())
+	for i in 0..ins.Len() {
+		if kept[i] {
+			out = out.Append(ins[i])
+		}
+	}
+	out
 }
 
 func linkMachOExecutable(objs [][]byte, entry string) Linked fails NotLinked {
@@ -330,6 +493,8 @@ func linkMachOExecutable(objs [][]byte, entry string) Linked fails NotLinked {
 		}
 		ins = ins.Append(machoExecIn{raw: raw, d: d, off: off, symAt: symAt})
 	}
+	let kept = machoExecReached(ins, entry)
+	ins = kept
 	let mut st = LinkStats{InputSections: 0, InputBytes: uint64(0), SectionsCopied: 0, BytesCopied: uint64(0), InputRelocs: 0, RelocsApplied: 0, GotSlots: 0}
 	let mut textSecs = []machoExecSec{}
 	let mut dataSecs = []machoExecSec{}
@@ -342,7 +507,7 @@ func linkMachOExecutable(objs [][]byte, entry string) Linked fails NotLinked {
 			// S_THREAD_LOCAL_ZEROFILL (0x12, __thread_bss) occupies no file
 			// bytes in the image either: dyld zeroes per-thread TLS storage
 			// of that size, as for __bss.
-			let isBss = (d.SecFlags[s]&uint32(0xff)) == MachoSecZerofill || (d.SecFlags[s]&uint32(0xff)) == uint32(0x12)
+			let isBss = (d.SecFlags[s]&uint32(0xff)) == MachoSecZerofill || (d.SecFlags[s]&uint32(0xff)) == MachoSecThreadLocalZerofill
 			let align = uint64(1) << uint64(d.SecAlignLog2[s])
 			if align > page {
 				return linkRefuse("section", "input \(i): section \(sect) asks for alignment \(align), above the arm64 page")
@@ -489,6 +654,8 @@ func linkMachOExecutable(objs [][]byte, entry string) Linked fails NotLinked {
 	let linkeditVmAddr = AlignUpUint64(prevVmEnd, uint32(page))
 	let mut stubAddrs = []uint64{}
 	let mut gotAddrs = []uint64{}
+	let mut bindNames = []string{}
+	let mut bindOffsets = []uint64{}
 	let mut stubsFileOff = uint64(0)
 	let mut bindOff64 = uint64(0)
 	let mut symoff64 = linkeditFileOff
@@ -507,7 +674,33 @@ func linkMachOExecutable(objs [][]byte, entry string) Linked fails NotLinked {
 		for k in 0..imps.Len() {
 			stubAddrs = stubAddrs.Append(stubsSc.vmAddr + uint64(12*k))
 			gotAddrs = gotAddrs.Append(gotSc.vmAddr + uint64(8*k))
-			bindSize = bindSize + machoImpBindSize(imps[k], gotSc.vmAddr+uint64(8*k)-dataVmAddr)
+			let off = gotSc.vmAddr + uint64(8*k) - dataVmAddr
+			bindNames = bindNames.Append(imps[k])
+			bindOffsets = bindOffsets.Append(off)
+			bindSize = bindSize + machoImpBindSize(imps[k], off)
+		}
+		let (tvSc, okTv) = machoExecSecOf(textSecs, dataSecs, "__DATA", "__thread_vars")
+		if okTv {
+			for i in 0..ins.Len() {
+				let d = ins[i].d
+				for r in 0..d.RelocTypes.Len() {
+					if uint32(d.RelocTypes[r]) != Arm64RelocUnsigned || !d.RelocExtern[r] {
+						continue
+					}
+					let sym = int(d.RelocSymNums[r])
+					if d.SymNames[sym] != "__tlv_bootstrap" {
+						continue
+					}
+					let secIdx = int(d.RelocSecIdx[r])
+					if d.SegNames[secIdx] != "__DATA" || d.SecNames[secIdx] != "__thread_vars" {
+						continue
+					}
+					let off = tvSc.vmAddr + ins[i].off[secIdx] + uint64(d.RelocAddrs[r]) - dataVmAddr
+					bindNames = bindNames.Append("__tlv_bootstrap")
+					bindOffsets = bindOffsets.Append(off)
+					bindSize = bindSize + machoImpBindSize("__tlv_bootstrap", off)
+				}
+			}
 		}
 		bindSize = bindSize + 1
 		strSize = 1
@@ -716,14 +909,14 @@ func linkMachOExecutable(objs [][]byte, entry string) Linked fails NotLinked {
 	machoExecWriteSecs(&w, ins, dataSecs, &st)
 	if imps.Len() > 0 {
 		w.Zeros(int(linkeditFileOff) - w.Size())
-		for k in 0..imps.Len() {
+		for k in 0..bindNames.Len() {
 			w.U8(uint32(0x11))
 			w.U8(uint32(0x51))
 			w.U8(uint32(0x40))
-			w.RawText(imps[k])
+			w.RawText(bindNames[k])
 			w.U8(uint32(0))
 			w.U8(uint32(0x72))
-			machoImpWriteUleb(&w, gotAddrs[k]-dataVmAddr)
+			machoImpWriteUleb(&w, bindOffsets[k])
 			w.U8(uint32(0x90))
 		}
 		w.U8(uint32(0))
@@ -842,20 +1035,23 @@ func machoExecSeededMain() Object fails UndefinedLabel | Unencodable {
 // underscore (WriteMachO64 adds none).
 let libSystemSymbols = []string{
 	"__NSGetExecutablePath", "___error", "__exit", "__tlv_bootstrap", "_abort", "_accept", "_arc4random_buf",
-	"_bind", "_bzero", "_calloc", "_chdir", "_clock_gettime", "_close", "_closedir", "_connect", "_dup",
+	"_bind", "_bzero", "_calloc", "_chdir", "_clock_gettime", "_clonefile", "_close", "_closedir",
+	"_connect", "_dup",
 	"_dup2", "_execve", "_exit", "_faccessat", "_fchmod", "_fchmodat", "_fclonefileat", "_fcntl", "_fdopendir",
 	"_flock", "_fork", "_free", "_fstat", "_fstatat", "_fsync", "_getcwd", "_getenv", "_getpagesize",
 	"_getpeername", "_getpid", "_getppid", "_getrlimit", "_getsockname", "_getsockopt", "_grantpt", "_ioctl",
-	"_isatty", "_kevent", "_kill", "_kqueue", "_linkat", "_listen", "_lseek", "_madvise", "_memcmp", "_memcpy",
+	"_isatty", "_kevent", "_kill", "_killpg", "_kqueue", "_linkat", "_listen", "_lseek", "_madvise",
+	"_memcmp", "_memcpy",
 	"_memmove", "_memset", "_mkdirat", "_mmap", "_munmap", "_nanosleep", "_open", "_openat",
 	"_os_sync_wait_on_address", "_os_sync_wake_by_address_all", "_os_sync_wake_by_address_any", "_pipe",
 	"_poll", "_posix_openpt", "_pread", "_proc_pidinfo", "_pthread_create", "_pthread_join",
 	"_pthread_key_create", "_pthread_mutex_lock", "_pthread_mutex_unlock", "_pthread_once",
 	"_pthread_setspecific", "_pthread_sigmask", "_ptsname_r", "_pwrite", "_raise", "_read", "_readdir",
-	"_readlinkat", "_recvmsg", "_renameat", "_renameatx_np", "_sched_yield", "_sendmsg", "_setpgid", "_setsid",
+	"_readlinkat", "_realpath", "_recvmsg", "_renameat", "_renameatx_np", "_sched_yield", "_sendmsg",
+	"_setpgid", "_setsid",
 	"_setsockopt", "_sigaction", "_sigpending", "_sigprocmask", "_sigwait", "_socket", "_stat", "_statfs",
 	"_strlen", "_strncmp", "_symlinkat", "_sysconf", "_sysctl", "_tcgetattr", "_tcsetattr", "_unlinkat",
-	"_unlockpt", "_wait4", "_write",
+	"_unlockpt", "_wait4", "_waitpid", "_write",
 }
 
 // machoImageLayout is what machoImageLayoutOf reads from an image's load
@@ -1597,4 +1793,118 @@ law MachOExecutableBindsLibSystemImports(seed uint32) {
 		}
 	}
 	true
+}
+
+// machoExecPrebuiltDead is an archive input the prebuilt runtime link law
+// appends: it defines macho_unreached_dead, nothing references, and calls
+// _not_in_libsystem, a symbol outside libSystemSymbols. The archive rule
+// must drop it before the import check; a link that kept every input would
+// refuse it by name.
+func machoExecPrebuiltDead() Object fails UndefinedLabel | Unencodable {
+	let mut o = NewObject(ArchARM64)
+	let bad = o.EnsureUndefSym("_not_in_libsystem")
+	let mut a = NewArm64Asm()
+	a.Call(bad)
+	a.a64Put(a64I(A64Ret, uint8(0), A64Lr, uint8(0)))
+	let _ = try EmitFunc(&o, "macho_unreached_dead", BindGlobal, &a)
+	o
+}
+
+// machoExecPrebuiltMain is the arm64 Mach-O main object the prebuilt
+// runtime link law runs under MachOStartArm64: it calls the runtime's
+// _ergo_rc_alloc and _ergo_write and, when callAlloc, _ergo_fiber_entry,
+// so the archive rule reaches fiber.c, sched.c, io_*, ergo_os_alloc and
+// ergo_alloc (whose GOT and TLV loads the linker must relax).
+func machoExecPrebuiltMain(callAlloc bool) Object fails UndefinedLabel | Unencodable {
+	let mut o = NewObject(ArchARM64)
+	let mut a = NewArm64Asm()
+	a.a64Put(A64Inst{Form: A64StpPre, Rd: A64Fp, Rn: A64Sp, Rm: uint8(0), Ra: A64Lr, Imm: -16, Imm2: 0, Cond: uint8(0)})
+	a.MoveImm(A64X0, uint64(64))
+	a.Call(o.EnsureUndefSym("_ergo_rc_alloc"))
+	a.MoveImm(A64X0, uint64(1))
+	a.Call(o.EnsureUndefSym("_ergo_write"))
+	if callAlloc {
+		a.Call(o.EnsureUndefSym("_ergo_fiber_entry"))
+	}
+	a.a64Put(A64Inst{Form: A64LdpPost, Rd: A64Fp, Rn: A64Sp, Rm: uint8(0), Ra: A64Lr, Imm: 16, Imm2: 0, Cond: uint8(0)})
+	a.a64Put(a64I(A64Ret, uint8(0), A64Lr, uint8(0)))
+	let _ = try EmitFunc(&o, "main", BindGlobal, &a)
+	o
+}
+
+// MachOPrebuiltRuntimeLinksWellFormedImage: the darwin/arm64 prebuilt
+// runtime (nativert.PrebuiltDarwinArm64) links in process with
+// MachOStartArm64("main", "_ergo_rt_init") and an arm64 main object into
+// an MH_EXECUTE image MachOImageIsWellFormed accepts, for both a program
+// that only allocates and writes and one that also trips fiber.c: the
+// archive rule drops the unreached units (whose duplicate _ergo_host_*
+// definitions would otherwise be refused), a same-image GOT load
+// (_ergo_fiber_entry) and TLV loads (_ergo_tb_cur in __thread_vars) relax
+// to ADRP+ADD, and a link still refuses an undefined symbol outside
+// libSystemSymbols (_not_in_libsystem) by name. Mutants:
+// objfmt-macho-runtime-link-skips-reach-gc.
+law MachOPrebuiltRuntimeLinksWellFormedImage(callAlloc bool) {
+	let startObj = MachOStartArm64("main", "_ergo_rt_init") catch {
+	case UndefinedLabel:
+		return false
+	case Unencodable:
+		return false
+	}
+	let mainObj = machoExecPrebuiltMain(callAlloc) catch {
+	case UndefinedLabel:
+		return false
+	case Unencodable:
+		return false
+	}
+	let start = WriteMachO64(startObj) catch {
+	case ObjError:
+		return false
+	}
+	let main = WriteMachO64(mainObj) catch {
+	case ObjError:
+		return false
+	}
+	let deadObj = machoExecPrebuiltDead() catch {
+	case UndefinedLabel:
+		return false
+	case Unencodable:
+		return false
+	}
+	let dead = WriteMachO64(deadObj) catch {
+	case ObjError:
+		return false
+	}
+	let mut objs = [][]byte{start, main, dead}
+	for obj in nativert.PrebuiltDarwinArm64() {
+		objs = objs.Append(obj)
+	}
+	let l = LinkExecutable(LinkMachO64, objs, "_main") catch {
+	case NotLinked:
+		return false
+	}
+	if !MachOImageIsWellFormed(l.Image, l.Entry) {
+		return false
+	}
+	let mut o = NewObject(ArchARM64)
+	let bad = o.EnsureUndefSym("_not_in_libsystem")
+	let mut a = NewArm64Asm()
+	a.Call(bad)
+	a.a64Put(a64I(A64Ret, uint8(0), A64Lr, uint8(0)))
+	let _ = EmitFunc(&o, "main", BindGlobal, &a) catch {
+	case UndefinedLabel:
+		return false
+	case Unencodable:
+		return false
+	}
+	let badRaw = WriteMachO64(o) catch {
+	case ObjError:
+		return false
+	}
+	let mut refused = false
+	let _ = LinkExecutable(LinkMachO64, [][]byte{badRaw}, "main") catch {
+	case NotLinked as n:
+		refused = strings.Contains(n.Op+": "+n.Reason, "_not_in_libsystem")
+		Linked{Image: []byte{}, Entry: uint64(0), Syms: Map[string, uint64]{}, Stats: LinkStats{InputSections: 0, InputBytes: uint64(0), SectionsCopied: 0, BytesCopied: 0, InputRelocs: 0, RelocsApplied: 0, GotSlots: 0}, BuildId: []byte{}}
+	}
+	refused
 }

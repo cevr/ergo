@@ -63,6 +63,12 @@ type Git {
 	Head(lane string) string fails GitFailed,
 	// MergeHead merges commit into the workspace with work merge-file's drivers.
 	MergeHead(lane string, commit string) string fails GitFailed | DirtyWorkspace | WrongBase,
+	// MergeCandidate stages the merge of commit and the workspace's HEAD as
+	// the candidate commit without moving HEAD, and is its hash.
+	MergeCandidate(lane string, commit string) string fails GitFailed | DirtyWorkspace | WrongBase,
+	// DropCandidate discards a staged candidate, leaving the workspace
+	// clean at its HEAD.
+	DropCandidate(lane string) fails GitFailed,
 	// UpdateRef moves a ref from old to new.
 	UpdateRef(repo string, ref string, old string, new string) fails GitFailed,
 
@@ -75,6 +81,82 @@ type Git {
 		case MemberNo:
 			false
 		}
+	},
+
+	// MergeCandidateLeavesHead: a candidate merge leaves the workspace's
+	// HEAD where it was, and dropping it leaves the workspace clean there.
+	law MergeCandidateLeavesHead(lane string, commit string) {
+		let before = Head(lane) catch {
+		case GitFailed:
+			return true
+		}
+		let c = MergeCandidate(lane, commit) catch {
+		case GitFailed | DirtyWorkspace | WrongBase:
+			return true
+		}
+		let kept = Head(lane) catch {
+		case GitFailed:
+			return false
+		}
+		DropCandidate(lane) catch {
+		case GitFailed:
+			return false
+		}
+		let _ = c
+		kept == before
+	},
+
+	// DropCandidateLeavesCleanTip: dropping a candidate leaves the
+	// workspace clean at the HEAD it had before the candidate.
+	law DropCandidateLeavesCleanTip(lane string, commit string) {
+		let before = Head(lane) catch {
+		case GitFailed:
+			return true
+		}
+		let c = MergeCandidate(lane, commit) catch {
+		case GitFailed | DirtyWorkspace | WrongBase:
+			return true
+		}
+		DropCandidate(lane) catch {
+		case GitFailed:
+			return false
+		}
+		let after = Head(lane) catch {
+		case GitFailed:
+			return false
+		}
+		let clean = IsClean(lane) catch {
+		case GitFailed:
+			return false
+		}
+		let _ = c
+		after == before && clean
+	},
+
+	// UpdateRefPublishesCandidate: moving a workspace's HEAD to its
+	// candidate from old to new publishes it clean at the candidate.
+	law UpdateRefPublishesCandidate(lane string, commit string) {
+		let before = Head(lane) catch {
+		case GitFailed:
+			return true
+		}
+		let c = MergeCandidate(lane, commit) catch {
+		case GitFailed | DirtyWorkspace | WrongBase:
+			return true
+		}
+		UpdateRef(lane, "HEAD", before, c) catch {
+		case GitFailed:
+			return false
+		}
+		let after = Head(lane) catch {
+		case GitFailed:
+			return false
+		}
+		let clean = IsClean(lane) catch {
+		case GitFailed:
+			return false
+		}
+		after == c && clean
 	},
 }
 
