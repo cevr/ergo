@@ -6,18 +6,21 @@ import option
 // linker (NativeFor, LinkedFor, LinkedRCFor). objfmt.LinkFormat names a
 // file format only; the instruction set is emit's choice. DarwinArm64 is
 // a Mach-O executable that dyld loads, linked in process and signed ad
-// hoc; TargetOf does not name it until ergo build builds for it.
+// hoc; TargetOf names it for ergo build's darwin/arm64.
 type Target = LinuxAmd64{} | LinuxArm64{} | DarwinArm64{}
 
 // TargetOf is the Target of a build platform as ergo build names it
-// ("linux/amd64", "linux/arm64"), or None for one the native route does
-// not build.
+// ("linux/amd64", "linux/arm64", "darwin/arm64"), or None for one the
+// native route does not build.
 func TargetOf(platform string) option.Option[Target] {
 	if platform == "linux/amd64" {
 		return option.Some[Target]{Value: LinuxAmd64}
 	}
 	if platform == "linux/arm64" {
 		return option.Some[Target]{Value: LinuxArm64}
+	}
+	if platform == "darwin/arm64" {
+		return option.Some[Target]{Value: DarwinArm64}
 	}
 	option.None
 }
