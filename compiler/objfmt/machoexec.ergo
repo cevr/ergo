@@ -399,7 +399,9 @@ func linkMachOExecutable(objs [][]byte, entry string) Linked fails NotLinked {
 			// bytes in the image either: dyld zeroes per-thread TLS storage
 			// of that size, as for __bss.
 			let isBss = (d.SecFlags[s]&uint32(0xff)) == MachoSecZerofill || (d.SecFlags[s]&uint32(0xff)) == uint32(0x12)
-			let align = uint64(1) << uint64(d.SecAlignLog2[s])
+			// __thread_vars descriptors are pointers: clang writes align 1
+			// but a TLVP pageoff load needs the descriptor 8-aligned.
+			let align = if sect == "__thread_vars" { machoExecMax(uint64(1)<<uint64(d.SecAlignLog2[s]), uint64(8)) } else { uint64(1) << uint64(d.SecAlignLog2[s]) }
 			if align > page {
 				return linkRefuse("section", "input \(i): section \(sect) asks for alignment \(align), above the arm64 page")
 			}
