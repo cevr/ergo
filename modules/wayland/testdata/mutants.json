@@ -144,6 +144,22 @@
       "killers": [
         "modules/wayland/fake:AllDeclaredRequestsAccepted"
       ]
+    },
+    {
+      "name": "wayland-shm-resize-off-by-one",
+      "origin": "WAYLAND-FAKE-COMPOSITOR-AND-MEMORY-TRANSPORT",
+      "file": "modules/wayland/client/memory.ergo",
+      "from": "\t\tlet mut out = []byte{0}.Repeat(size)",
+      "to": "\t\tlet mut out = []byte{0}.Repeat(size + 1)",
+      "rule": "a Resize(n) that succeeds leaves the shared memory n bytes (ShmBuffer's law): Size after Resize is the size asked for.",
+      "anchor": {
+        "tests": [
+          "modules/wayland/client:law:ShmBuffer.ResizedSizeKeptAndClosedGivesNoDescriptor"
+        ]
+      },
+      "killers": [
+        "modules/wayland/client:law:ShmBuffer.ResizedSizeKeptAndClosedGivesNoDescriptor"
+      ]
     }
   ]
 }

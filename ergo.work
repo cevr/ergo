@@ -38,6 +38,13 @@ gen stdlaws go run ./scripts/stdlaws
 gen atlascmds go run ./scripts/atlascmds
 reads atlascmds examples/atlas/cmd/atlas
 
+// std's copy of the IANA zone database (runtime/tzdata/zones.bin and
+// std/tz/iana/zones.ergo, stdlib.md tz 2), written by the Ergo program
+// std/tz/iana/cmd/zonesgen from the pinned zic output std/tz/iana/zic
+// (a new IANA release: replace the zip and the -version word).
+gen tzzones go run ./cmd/ergo run std/tz/iana/cmd/zonesgen -- -from std/tz/iana/zic/zoneinfo.zip -version 2026c
+reads tzzones std/tz/iana/cmd/zonesgen std/tz/iana/zic
+
 // The Go of the Ergo packages the ergo binary links, from their modules.
 gen linked go run ./scripts/linked
 reads linked compiler internal/linked/code/ergo internal/linked/graph/ergo

@@ -417,7 +417,7 @@
       "to": "type Source[S, C, E, R] {",
       "rule": "A sync source's state has a codec, so a state with a part that has none (a server handle) is refused at the Source and the diagnostic names the part.",
       "killers": [
-        "examples/lease-sync/replica:SourceRefusesNonWireState"
+        "cmd/ergo:TestDiagnosticCases"
       ]
     }
   ]
