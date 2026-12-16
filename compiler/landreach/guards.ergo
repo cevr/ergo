@@ -1,9 +1,8 @@
-// Package landreach is the pure-Ergo twin of scripts/land/reach's guard
-// table (scripts/land/reach.tsv), its path-glob matcher and the memory
-// scope every emitted check line runs in. The Go program stays the
-// reference until the reach command's Ergo entry replaces it; the law at
-// the foot of this file holds the twin to the Go semantics and to the
-// checked rows of the real table.
+// Package landreach is the guard table (scripts/land/reach.tsv), its
+// path-glob matcher and the memory scope every emitted check line runs
+// in. The law at the foot of this file holds it to the reach semantics
+// and to the checked rows of the real table; the lander runs the Ergo
+// entry in compiler/cmd/landreach.
 
 import strconv
 import strings
@@ -170,19 +169,25 @@ func matchInSeg(segs []string, i int, j int, p string, pos int, has bool, cap st
 // GuardCommand is g's command with every {1} replaced by capture.
 func GuardCommand(g Guard, capture string) string { strings.ReplaceAll(g.Cmd, "{1}", capture) }
 
+// ScopeIn wraps line in a scope of mem, unless it already names
+// MemoryMax=: a line already scoped keeps its own narrower cap.
+func ScopeIn(line string, mem string) string {
+	if strings.Contains(line, "MemoryMax=") {
+		return line
+	}
+	"systemd-run --user --scope -q -p MemoryMax=" + mem + " -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 " + line
+}
+
 // ScopeLine wraps a check line in the systemd memory scope every reach
 // line runs in: 24G for the heavy selfhostcheck and nb2agree checks, 8G
 // otherwise. A line already naming MemoryMax= is already scoped and is
 // returned unchanged.
 func ScopeLine(line string) string {
-	if strings.Contains(line, "MemoryMax=") {
-		return line
-	}
 	let mut mem = "8G"
 	if strings.Contains(line, "selfhostcheck") || strings.Contains(line, "nb2agree") {
 		mem = "24G"
 	}
-	"systemd-run --user --scope -q -p MemoryMax=" + mem + " -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 " + line
+	ScopeIn(line, mem)
 }
 
 // matchIs is MatchGuard(glob, p) == (wantOK, wantCap).
