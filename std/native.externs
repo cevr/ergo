@@ -506,6 +506,8 @@ github.com/cevr/ergo/runtime/v1/http.HTTPFetchLocal	http	fetchnativeLocal
 github.com/cevr/ergo/runtime/v1/http.HTTPFetchLocalInto	http	fetchnativeLocalInto
 github.com/cevr/ergo/runtime/v1/http.HTTPFetchRemote	http	fetchRemoteBody
 github.com/cevr/ergo/runtime/v1/http.HTTPFetchRemoteInto	http	fetchRemoteIntoBody
+github.com/cevr/ergo/runtime/v1/http.HTTPServe	http	serveBody
+github.com/cevr/ergo/runtime/v1/http.Exchange	http	exchangeBody
 github.com/cevr/ergo/runtime/v1/signal.SignalNumber	c	ergo_signal_number	int	int
 github.com/cevr/ergo/runtime/v1/signal.SignalWatch	c	ergo_signal_watch	h,[]int	int
 github.com/cevr/ergo/runtime/v1/signal.SignalUnwatch	c	ergo_signal_unwatch	int	
