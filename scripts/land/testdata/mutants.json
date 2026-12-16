@@ -701,61 +701,6 @@
       ]
     },
     {
-      "name": "land-reach-drops-importers",
-      "origin": "wf10 RIFF-LAND-SEQUENTIAL-TRIAL-AND-REACH r1",
-      "file": "scripts/land/reach/main.go",
-      "from": "\tclosure := g.closure(touchedDirs(paths))",
-      "to": "\tclosure := g.touchedPkgs(paths)",
-      "rule": "A touched Ergo package is checked together with every package that imports it, directly or transitively, so a deleted name in an exporter is caught in its importers on the trial tree.",
-      "killers": [
-        "scripts/land/reach:TestReachTableAndImporterClosure"
-      ]
-    },
-    {
-      "name": "land-reach-no-capture",
-      "origin": "wf10 RIFF-LAND-SEQUENTIAL-TRIAL-AND-REACH r1",
-      "file": "scripts/land/reach/main.go",
-      "from": "func (g guard) command(capture string) string { return strings.ReplaceAll(g.cmd, \"{1}\", capture) }",
-      "to": "func (g guard) command(capture string) string { return g.cmd }",
-      "rule": "A guard row whose command names {1} runs with its glob's captured module name, not the literal {1}.",
-      "killers": [
-        "scripts/land/reach:TestReachTableAndImporterClosure"
-      ]
-    },
-    {
-      "name": "land-reach-guard-rows-ignored",
-      "origin": "wf10 RIFF-LAND-SEQUENTIAL-TRIAL-AND-REACH r1",
-      "file": "scripts/land/reach/main.go",
-      "from": "\t\tout = append(out, guard{glob: fields[0], cmd: fields[1], re: re})",
-      "to": "\t\t_ = re",
-      "rule": "The checked guard table is read: a changed path that matches a row emits and runs that row's cross-tree check.",
-      "killers": [
-        "scripts/land/reach:TestReachTableAndImporterClosure"
-      ]
-    },
-    {
-      "name": "land-reach-recheck-always-clean",
-      "origin": "wf10 RIFF-LAND-SEQUENTIAL-TRIAL-AND-REACH r1",
-      "file": "scripts/land/reach/main.go",
-      "from": "\t\tif len(lines) == 0 {\n\t\t\tfmt.Fprintln(stdout, \"CLEAN\")\n\t\t\treturn 0\n\t\t}",
-      "to": "\t\t_ = lines\n\t\tfmt.Fprintln(stdout, \"CLEAN\")\n\t\treturn 0",
-      "rule": "-recheck prints CLEAN only when the landed diff is disjoint; an intersection emits its checks.",
-      "killers": [
-        "scripts/land/reach:TestRecheckSkipsDisjointLanding"
-      ]
-    },
-    {
-      "name": "land-reach-recheck-never-clean",
-      "origin": "wf10 RIFF-LAND-SEQUENTIAL-TRIAL-AND-REACH r1",
-      "file": "scripts/land/reach/main.go",
-      "from": "\t\tif len(lines) == 0 {\n\t\t\tfmt.Fprintln(stdout, \"CLEAN\")",
-      "to": "\t\tif false {\n\t\t\tfmt.Fprintln(stdout, \"CLEAN\")",
-      "rule": "A landed diff disjoint from the head's read closure and guard rows prints CLEAN.",
-      "killers": [
-        "scripts/land/reach:TestRecheckSkipsDisjointLanding"
-      ]
-    },
-    {
       "name": "land-seq-trial-merges-main",
       "origin": "wf10 RIFF-LAND-SEQUENTIAL-TRIAL-AND-REACH r1",
       "file": "scripts/land/land.sh",
@@ -763,7 +708,6 @@
       "to": "pm_out=$(git -C \"$HUB\" merge-tree --write-tree --name-only --no-messages \"$main\" \"$h\")",
       "rule": "Each head is merged onto the running trial of the heads before it, so the trial holds every passing head; merging each onto main alone loses the head before it.",
       "killers": [
-        "scripts/land/reach:TestSequentialPrecheckAndTrialRef",
         "command:dry-22"
       ]
     },
@@ -775,7 +719,6 @@
       "to": "    :",
       "rule": "precheck --write-trial leaves refs/land/trial at the passing heads' trial commit, so a merge round targets one ref.",
       "killers": [
-        "scripts/land/reach:TestSequentialPrecheckAndTrialRef",
         "command:dry-22"
       ]
     },
@@ -802,17 +745,6 @@
       ]
     },
     {
-      "name": "land-reach-checks-testdata",
-      "origin": "wf10 FIX-LAND-TRIAL-CHECKOUT-AND-MODE-CAPTURE r1",
-      "file": "scripts/land/reach/main.go",
-      "from": "\t\tif d == \".\" || inTestdata(d) || !underSourceRoot(d) {",
-      "to": "\t\tif d == \".\" || !underSourceRoot(d) {",
-      "rule": "testdata holds fixture programs, not a package: a fixture folder is never checked as one, so a landing that edits a fixture is not refused by ergo check's diagnostics.",
-      "killers": [
-        "scripts/land/reach:TestReachTableAndImporterClosure"
-      ]
-    },
-    {
       "name": "land-reach-hub-checker",
       "origin": "wf10 LAND-REACH-THREE-DEFECTS r1",
       "file": "scripts/land/land.sh",
@@ -821,40 +753,6 @@
       "rule": "The importer checks run the trial's own checker, bin/ergo built in the trial's scratch checkout; the hub's bin/ergo may come from another commit and must never judge the trial.",
       "killers": [
         "command:dry-25"
-      ]
-    },
-    {
-      "name": "land-reach-deleted-package",
-      "origin": "wf10 LAND-REACH-THREE-DEFECTS r1",
-      "file": "scripts/land/reach/main.go",
-      "from": "\tfor d := range closure {\n\t\tif g.dirs[d] {",
-      "to": "\tfor d := range closure {\n\t\tif true {",
-      "rule": "A folder a trial diff deletes, or leaves without .ergo files, is no package there: reach names no check for it, only for the packages that still exist and import it.",
-      "killers": [
-        "scripts/land/reach:TestDeletedPackageKeepsImporters",
-        "command:dry-26"
-      ]
-    },
-    {
-      "name": "land-reach-check-names-testdata",
-      "origin": "wf10 LAND-REACH-LINE-NAMES-NO-TESTDATA-FOLDER-AND-FITS-ITS-BOUND r1 (Landings 503 and 504: the compiler check line named 29 compiler/nb2 testdata folders, reached as importers)",
-      "file": "scripts/land/reach/main.go",
-      "from": "\t\t\tif !seen[importer] && !inTestdata(importer) {",
-      "to": "\t\t\tif !seen[importer] {",
-      "rule": "A fixture folder under testdata that imports a touched package is no importer: the closure never adds it, so no reach check line names a testdata folder.",
-      "killers": [
-        "scripts/land/reach:TestReachBigCheckNoFixtureImporter"
-      ]
-    },
-    {
-      "name": "land-reach-big-check-in-check-memory",
-      "origin": "wf10 LAND-REACH-LINE-NAMES-NO-TESTDATA-FOLDER-AND-FITS-ITS-BOUND r1 (Landing 503: the compiler check line killed at 8G, exit 137; its 123 packages peak at 13.06 GB cold)",
-      "file": "scripts/land/reach/main.go",
-      "from": "\t\tif len(pkgs) > bigCheck {\n\t\t\tmem = heavyMemory",
-      "to": "\t\tif false {\n\t\t\tmem = heavyMemory",
-      "rule": "A package check of more than bigCheck packages runs in the 24G scope: one ergo check holds every package it checks, and the compiler's 123 peak at 13.06 GB cold.",
-      "killers": [
-        "scripts/land/reach:TestReachBigCheckNoFixtureImporter"
       ]
     },
     {
@@ -1064,50 +962,6 @@
       "rule": "LAND_TOOLS=skip keeps the dry path: reach neither regenerates the derived files nor builds a checker there.",
       "killers": [
         "command:dry-33"
-      ]
-    },
-    {
-      "name": "land-reach-unbatched-checks",
-      "origin": "wf10 X-LAND-REACH-BATCHED-AND-SCOPED r1",
-      "file": "scripts/land/reach/main.go",
-      "from": "\t\tkey := g.modRoot[d]",
-      "to": "\t\tkey := d",
-      "rule": "The importer checks are batched by enclosing module root: a landing runs one 'ergo check' per affected module, not one cold compiler per folder.",
-      "killers": [
-        "scripts/land/reach:TestReachBatchesImportersAndScopesMemory"
-      ]
-    },
-    {
-      "name": "land-reach-unscoped-lines",
-      "origin": "wf10 X-LAND-REACH-BATCHED-AND-SCOPED r1",
-      "file": "scripts/land/reach/main.go",
-      "from": "\treturn \"systemd-run --user --scope -q -p MemoryMax=\" + mem +",
-      "to": "\treturn mem +",
-      "rule": "Every emitted reach line runs inside a systemd-run memory scope, so no check, guard row or example runs without a kernel cap.",
-      "killers": [
-        "scripts/land/reach:TestReachBatchesImportersAndScopesMemory"
-      ]
-    },
-    {
-      "name": "land-reach-flat-memory",
-      "origin": "wf10 X-LAND-REACH-BATCHED-AND-SCOPED r1",
-      "file": "scripts/land/reach/main.go",
-      "from": "\tif strings.Contains(line, \"selfhostcheck\") || strings.Contains(line, \"nb2agree\") {",
-      "to": "\tif false {",
-      "rule": "The selfhostcheck and nb2agree lines, which build the compiler end to end, get the 24G memory cap; the other lines keep 8G.",
-      "killers": [
-        "scripts/land/reach:TestReachBatchesImportersAndScopesMemory"
-      ]
-    },
-    {
-      "name": "land-reach-double-scoped",
-      "origin": "wf10 X-LAND-REACH-BATCHED-AND-SCOPED r2",
-      "file": "scripts/land/reach/main.go",
-      "from": "\tif strings.Contains(line, \"MemoryMax=\") {",
-      "to": "\tif false {",
-      "rule": "A guard row that already names its own MemoryMax keeps its scope: reach emits it verbatim rather than wrapping it in a second systemd-run scope.",
-      "killers": [
-        "scripts/land/reach:TestReachBatchesImportersAndScopesMemory"
       ]
     },
     {

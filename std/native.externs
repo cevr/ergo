@@ -225,6 +225,7 @@ github.com/cevr/ergo/runtime/v1.OSNumCPU	c	ergo_os_num_cpu		int
 github.com/cevr/ergo/runtime/v1.OSHostExecutable	c	ergo_os_executable		string,int
 os.Getpagesize	c	ergo_os_pagesize		int
 github.com/cevr/ergo/runtime/v1.OSHostStatfs	c	ergo_os_statfs	string	int64,int64,int64,int64,int
+github.com/cevr/ergo/runtime/v1.OSHostGetfsstat	c	ergo_os_getfsstat		[]string,[]int64,int
 github.com/cevr/ergo/runtime/v1.TimeHostNow	c	ergo_time_host_now		int64,int64,int64
 github.com/cevr/ergo/runtime/v1.TimeHostMono	c	ergo_time_host_mono		int64
 github.com/cevr/ergo/runtime/v1.IOHostReadAll	c	ergo_io_read_all		string,int
@@ -264,6 +265,10 @@ github.com/cevr/ergo/runtime/v1/exec.ExecWaitDetached	exec	waitBody
 github.com/cevr/ergo/runtime/v1/exec.ExecReplace	exec	replaceBody
 github.com/cevr/ergo/runtime/v1/exec.ExecConfine	exec	confineBody
 github.com/cevr/ergo/runtime/v1/exec.ExecConfineSink	exec	confineSinkBody
+github.com/cevr/ergo/runtime/v1/exec.MemSessions	exec	memBody
+github.com/cevr/ergo/runtime/v1/exec.ExecNewMemSessions	exec	memNativeNewSessions
+github.com/cevr/ergo/runtime/v1/exec.ExecMemPollDetached	exec	memNativePollDetached
+github.com/cevr/ergo/runtime/v1/exec.ExecMemWaitDetached	exec	memNativeWaitDetached
 github.com/cevr/ergo/runtime/v1/exec.Running	t	running
 github.com/cevr/ergo/runtime/v1/exec.RunningReader	t	running
 github.com/cevr/ergo/runtime/v1/exec.Running.Pid	c	ergo_exec_running_pid	h	int
@@ -469,8 +474,8 @@ github.com/cevr/ergo/runtime/v1.FSRemove	fs	removeHost
 github.com/cevr/ergo/runtime/v1.NewVirtualTimeline	c	ergo_vtimeline_new	int64,int64	h
 github.com/cevr/ergo/runtime/v1.FSReadOwnership	fs	ownershipHost
 github.com/cevr/ergo/runtime/v1/net.LoopbackAddress	net	loopbackAddressBody
-github.com/cevr/ergo/runtime/v1/net.Listener	net	listenerBody
-github.com/cevr/ergo/runtime/v1/net.Conn	net	connBody
+github.com/cevr/ergo/runtime/v1/net.Listener	net	ListenerBody
+github.com/cevr/ergo/runtime/v1/net.Conn	net	ConnBody
 github.com/cevr/ergo/runtime/v1/net.NetListen	net	listenBody
 github.com/cevr/ergo/runtime/v1/net.NetDial	net	dialBody
 github.com/cevr/ergo/runtime/v1/net.NetHostSocket	c	ergo_net_socket	int,int	int,int
@@ -484,8 +489,8 @@ github.com/cevr/ergo/runtime/v1/net.NetHostWrite	c	ergo_net_write	int,string	int
 github.com/cevr/ergo/runtime/v1/net.NetHostClose	c	ergo_net_close	int	int
 github.com/cevr/ergo/runtime/v1/net.NetHostSockname	c	ergo_net_sockname	int	string,int
 github.com/cevr/ergo/runtime/v1/net.NetHostPeername	c	ergo_net_peername	int	string,int
-github.com/cevr/ergo/runtime/v1/net.UnixListener	net	unixListenerBody
-github.com/cevr/ergo/runtime/v1/net.UnixConn	net	unixConnBody
+github.com/cevr/ergo/runtime/v1/net.UnixListener	net	UnixListenerBody
+github.com/cevr/ergo/runtime/v1/net.UnixConn	net	UnixConnBody
 github.com/cevr/ergo/runtime/v1/net.NetListenUnix	net	listenUnixBody
 github.com/cevr/ergo/runtime/v1/net.NetDialUnix	net	dialUnixBody
 github.com/cevr/ergo/runtime/v1/net.NetHostSendFDs	c	ergo_net_send_fds	int,string,string	int,int
@@ -496,8 +501,17 @@ github.com/cevr/ergo/runtime/v1/net.NetOpenFileFD	net	openFileFDBody
 github.com/cevr/ergo/runtime/v1/net.NetHostDup	c	ergo_net_dup	int	int,int
 github.com/cevr/ergo/runtime/v1/net.NetHostKind	c	ergo_net_kind	int	int,int
 github.com/cevr/ergo/runtime/v1/net.NetHostOpenFile	c	ergo_net_open_file	string	int,int,int
+github.com/cevr/ergo/runtime/v1/net.PipeNet	nettest	nativePipeBody
+github.com/cevr/ergo/runtime/v1/net.NetNewPipe	nettest	nativeNewPipe
 github.com/cevr/ergo/runtime/v1/http.HTTPDecodePath	http	decodePathBody
 github.com/cevr/ergo/runtime/v1/http.HTTPListen	http	listenBody
+github.com/cevr/ergo/runtime/v1/http.HTTPDoInto	http	sendIntoBody
+github.com/cevr/ergo/runtime/v1/http.HTTPIntoFile	http	nativeIntoFile
+github.com/cevr/ergo/runtime/v1/http.BodyFile	http	bodyFileBody
+github.com/cevr/ergo/runtime/v1/http.HTTPFetchLocal	http	fetchnativeLocal
+github.com/cevr/ergo/runtime/v1/http.HTTPFetchLocalInto	http	fetchnativeLocalInto
+github.com/cevr/ergo/runtime/v1/http.HTTPFetchRemote	http	fetchRemoteBody
+github.com/cevr/ergo/runtime/v1/http.HTTPFetchRemoteInto	http	fetchRemoteIntoBody
 github.com/cevr/ergo/runtime/v1/signal.SignalNumber	c	ergo_signal_number	int	int
 github.com/cevr/ergo/runtime/v1/signal.SignalWatch	c	ergo_signal_watch	h,[]int	int
 github.com/cevr/ergo/runtime/v1/signal.SignalUnwatch	c	ergo_signal_unwatch	int	
@@ -516,6 +530,17 @@ github.com/cevr/ergo/runtime/v1.HookAt	testing	atBody
 github.com/cevr/ergo/runtime/v1.HookPoint	testing	pointBody
 github.com/cevr/ergo/runtime/v1/digest.HotpKeyState	totp	keyStateBody
 github.com/cevr/ergo/runtime/v1/digest.HotpNumber	totp	hotpNumberBody
+github.com/cevr/ergo/runtime/v1/sql.SQLPool	sql	hostnativePool
+github.com/cevr/ergo/runtime/v1/sql.SQLOpen	sql	hostnativeOpen
+github.com/cevr/ergo/runtime/v1/sql.SQLExec	sql	execBody
+github.com/cevr/ergo/runtime/v1/sql.SQLQuery	sql	queryBody
+github.com/cevr/ergo/runtime/v1/sql.SQLBegin	sql	beginBody
+github.com/cevr/ergo/runtime/v1/sql.SQLTxExec	sql	txExecBody
+github.com/cevr/ergo/runtime/v1/sql.SQLTxQuery	sql	txQueryBody
+github.com/cevr/ergo/runtime/v1/sql.SQLCommit	sql	commitBody
+github.com/cevr/ergo/runtime/v1/sql.SQLRollback	sql	rollbackBody
+github.com/cevr/ergo/runtime/v1/rpc.RPCNextID	rpc	nextIDBody
+github.com/cevr/ergo/runtime/v1/rpc.RPCCall	rpc	callBody
 github.com/cevr/ergo/runtime/v1/exec.Pipe	exec	ptynativePipeBody
 github.com/cevr/ergo/runtime/v1/exec.ExecOpenPipe	exec	ptynativeOpenPipe
 github.com/cevr/ergo/runtime/v1/exec.ExecReattachPipe	exec	ptynativeReattachPipe

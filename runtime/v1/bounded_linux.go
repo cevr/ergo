@@ -17,6 +17,17 @@ func statfsUnit(st *syscall.Statfs_t) int64 {
 	return st.Bsize
 }
 
+// syncDataFile flushes f's data and the metadata needed to read it
+// (fdatasync), retrying EINTR.
+func syncDataFile(f *os.File) error {
+	for {
+		err := syscall.Fdatasync(int(f.Fd()))
+		if err != syscall.EINTR {
+			return err
+		}
+	}
+}
+
 // physicalPath is the path Linux gives for f's descriptor
 // (/proc/self/fd), else path resolved (absResolved).
 func physicalPath(f *os.File, path string) string {

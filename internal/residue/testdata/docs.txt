@@ -152,6 +152,7 @@ docs/specs/native-backend/std-externs.md	-	the rule that gives each Go-bound std
 docs/specs/native-backend/units.md	-	ordered native backend build units NB-1 through NB-7 with owned paths, dependencies, and verification gates
 docs/specs/packages.md	-	package model without go.mod: ergo.mod, ergo.lock, fetch without Go, the mods store class and its implementation units
 docs/specs/native-window-host.md	-	native window host: Wayland wire client and platform-independent desktop driver contracts and laws
+docs/specs/release-and-governance.md	-	Go-free seed chain, release artifacts and signing, ergo upgrade, hosted CI without Go, 1.0 compatibility promise
 docs/specs/repo-layout.md	-	the repository's target layout and the paths the layout move retired
 docs/specs/sql-native.md	-	std/sql native driver seam, PostgreSQL wire engine, SQLSTATE failures, transactions and implementation units
 docs/specs/stage0-bump.md	-	Stage0 bump
