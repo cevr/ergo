@@ -1,0 +1,90 @@
+// rasteroracle paints the scenes TestErgoRasterAgreesWithMyGo generates with
+// std ui/raster and prints each frame's premultiplied RGBA bytes as hex rows
+// so the test compares them with MyGo's CPU renderer. It reads one command a
+// line from standard input:
+//
+//	scene W H CLEAR          a new W×H frame and scene cleared to 0xRRGGBBAA
+//	fill X Y W H R COL       fill a rounded rectangle of radius R
+//	border X Y W H R L COL   paint a border of width L inside the rounded rect
+//	box X Y W H TL TR BR BL FILL LINE LCOL  paint a box with per-corner radii
+//	clip X Y W H             push a rectangular clip
+//	unclip                   pop the current clip
+//	paint                    paint the scene and print "frame W H", rows, "end"
+
+import hex
+import io
+import math
+import os
+import strconv
+import strings
+import ui/raster
+import ui/scene
+
+func num(s string) float32 {
+	let v = strconv.ParseFloat(s) catch {
+	case _:
+		return float32(math.NaN())
+	}
+	float32(v)
+}
+
+func colorHex(s string) uint32 {
+	let mut acc = uint32(0)
+	for i in 0..s.Len() {
+		let d = hex.Digit(s[i])
+		if d >= 0 {
+			acc = (acc << uint32(4)) | uint32(d)
+		}
+	}
+	acc
+}
+
+func run() needs io.Stdin | io.Stdout {
+	let mut w = 0
+	let mut h = 0
+	let mut sc = scene.New(0)
+	let assets = scene.Assets{Atlas: scene.Mask{W: 0, H: 0, Pix: []byte{}}, Images: []scene.Image{}}
+	for line in io.Stdin.Lines() {
+		let f = strings.Fields(line)
+		if f.Len() == 0 {
+			continue
+		}
+		if f[0] == "scene" {
+			w = strconv.Atoi(f[1]) catch {
+			case _:
+				0
+			}
+			h = strconv.Atoi(f[2]) catch {
+			case _:
+				0
+			}
+			sc = scene.New(colorHex(f[3]))
+		} else if f[0] == "fill" {
+			scene.Fill(&sc, num(f[1]), num(f[2]), num(f[3]), num(f[4]), num(f[5]), colorHex(f[6]))
+		} else if f[0] == "border" {
+			scene.Border(&sc, num(f[1]), num(f[2]), num(f[3]), num(f[4]), num(f[5]), num(f[6]), colorHex(f[7]))
+		} else if f[0] == "box" {
+			scene.Box(&sc, num(f[1]), num(f[2]), num(f[3]), num(f[4]), num(f[5]), num(f[6]), num(f[7]), num(f[8]), colorHex(f[9]), num(f[10]), colorHex(f[11]))
+		} else if f[0] == "clip" {
+			scene.Clip(&sc, num(f[1]), num(f[2]), num(f[3]), num(f[4]))
+		} else if f[0] == "unclip" {
+			scene.Unclip(&sc)
+		} else if f[0] == "paint" {
+			let mut fr = raster.NewFrame(w, h)
+			raster.Paint(&fr, sc, assets)
+			io.Stdout.Println("frame \(w) \(h)")
+			let stride = w * 4
+			for y in 0..h {
+				let row = fr.Pix[y*stride : (y+1)*stride]
+				io.Stdout.Println(hex.Encode(row.Text()))
+			}
+			io.Stdout.Println("end")
+		}
+	}
+}
+
+func main() needs os.Ambient {
+	with context { io.Stdin: io.NewStdin(), io.Stdout: io.NewHost() } {
+		run()
+	}
+}

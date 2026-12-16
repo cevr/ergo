@@ -277,9 +277,9 @@
       "origin": "wf10 SELFHOST-BUILD-REAL",
       "file": "compiler/cmd/ergo/native.ergo",
       "decl": "nativeImage",
-      "from": "string fails NotBuilt needs fs.Files {\n\tif platform != nativePlatform {\n",
-      "to": "string fails NotBuilt needs fs.Files {\n\tif false {\n",
-      "rule": "The direct backend links for linux/amd64 only: a build or --emitted for another platform is refused by name, never an amd64 image or its digest.",
+      "from": "\tcase option.None:\n\t\treturn NotBuilt{Why: \"link platform: the native route links \\(strings.Join(nativePlatforms, \", \")) only, not \\(platform)\"}\n",
+      "to": "\tcase option.None:\n\t\temit.LinuxAmd64\n",
+      "rule": "The direct backend links only for the platforms emit.TargetOf names: a build or --emitted for another platform is refused by name, never an amd64 image or its digest.",
       "killers": ["compiler/cmd/ergo:BuildLibAndRunCmd"]
     },
     {
@@ -726,8 +726,8 @@
       "origin": "wf10 SELFHOST-BUILD-ON-NB2",
       "file": "compiler/cmd/ergo/native.ergo",
       "decl": "nativeImage",
-      "from": "\tbackend.Direct.Build(loaded, root, nativeExterns(stdDir)) catch {\n\tcase backend.Refused as r:\n\t\treturn NotBuilt{Why: r.Why}\n\t}\n",
-      "to": "\tbackend.Unlinked.Build(loaded, root, nativeExterns(stdDir)) catch {\n\tcase backend.Refused as r:\n\t\treturn NotBuilt{Why: r.Why}\n\t}\n",
+      "from": "\tbackend.BuildFor(target, loaded, root, nativeExterns(stdDir)) catch {\n\tcase backend.Refused as r:\n\t\treturn NotBuilt{Why: r.Why}\n\t}\n",
+      "to": "\t_ = target\n\tbackend.Unlinked.Build(loaded, root, nativeExterns(stdDir)) catch {\n\tcase backend.Refused as r:\n\t\treturn NotBuilt{Why: r.Why}\n\t}\n",
       "rule": "ergo build and run write exactly the image the direct backend (compiler/nb2/backend Direct) makes of the program the check loaded, never another road's output (here the unlinked object).",
       "killers": ["compiler/cmd/ergo:law:BuildWritesOnlyTheDirectBackendsImage"]
     },
@@ -736,8 +736,8 @@
       "origin": "wf10 SELFHOST-BUILD-ON-NB2",
       "file": "compiler/cmd/ergo/native.ergo",
       "decl": "nativeImage",
-      "from": "\tbackend.Direct.Build(loaded, root, nativeExterns(stdDir)) catch {\n\tcase backend.Refused as r:\n\t\treturn NotBuilt{Why: r.Why}\n\t}\n",
-      "to": "\tbackend.Direct.Build(loaded, root, nativeExterns(stdDir)) catch {\n\tcase backend.Refused:\n\t\treturn \"\"\n\t}\n",
+      "from": "\tbackend.BuildFor(target, loaded, root, nativeExterns(stdDir)) catch {\n\tcase backend.Refused as r:\n\t\treturn NotBuilt{Why: r.Why}\n\t}\n",
+      "to": "\tbackend.BuildFor(target, loaded, root, nativeExterns(stdDir)) catch {\n\tcase backend.Refused:\n\t\treturn \"\"\n\t}\n",
       "rule": "A program the direct backend refuses is refused by build and run with its text and exit 1, and no file is written; the refusal is never dropped into an exit 0.",
       "killers": ["compiler/cmd/ergo:law:BuildWritesOnlyTheDirectBackendsImage"]
     },
@@ -1269,6 +1269,46 @@
       "to": "",
       "rule": "the ratchet and count-named test rule is called over tracked .ratchet and non-testdata .ergo files, so a count-named test in a compiler file fails the hygiene run.",
       "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]
+    },
+    {
+      "name": "cmd-ergo-arm64-links-the-amd64-runtime",
+      "origin": "bite-1 ERGO-BUILD-PLATFORM-LINUX-ARM64-LINKS-AND-RUNS r1",
+      "file": "compiler/nb2/backend/backend.ergo",
+      "decl": "prebuiltFor",
+      "from": "\tcase emit.LinuxArm64:\n\t\tnativert.PrebuiltLinuxArm64()\n",
+      "to": "\tcase emit.LinuxArm64:\n\t\tnativert.PrebuiltLinuxAmd64()\n",
+      "rule": "ergo build --platform linux/arm64 links nativert's prebuilt linux/arm64 runtime, never the amd64 one.",
+      "killers": ["compiler/cmd/ergo:law:BuildPlatformPicksItsRuntimeAndMachine"]
+    },
+    {
+      "name": "cmd-ergo-get-resolves-still-a-stub",
+      "origin": "wf10 SELFHOST-GET-RESOLVES-WITHOUT-GO",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "DispatchExec",
+      "from": "\tif first == \"get\" {\n\t\treturn RunGet(args[1:args.Len()], workDir, environ)\n\t}\n",
+      "to": "",
+      "rule": "ergo get is routed to the self-hosted RunGet before LookupCommand reaches runStubHook, so a get resolves, fetches and locks instead of printing pending backend cutover.",
+      "killers": ["compiler/cmd/ergo:law:GetLocksWhatItFetched"]
+    },
+    {
+      "name": "cmd-ergo-get-resolves-lock-skips-digest",
+      "origin": "wf10 SELFHOST-GET-RESOLVES-WITHOUT-GO",
+      "file": "compiler/cmd/ergo/get_cmd.ergo",
+      "decl": "Load",
+      "from": "\tif lockedHere && held.Sum != sum {\n",
+      "to": "\tif lockedHere && held.Sum != held.Sum {\n",
+      "rule": "a module ergo.lock pins is refused when the bytes fetched hash to another h1: than the lock's line, so a flipped served byte never reaches the store or the lock.",
+      "killers": ["compiler/cmd/ergo:law:GetLocksWhatItFetched"]
+    },
+    {
+      "name": "cmd-ergo-test-stored-cases-skipped",
+      "origin": "wf10 ERGO-TEST-REPLAYS-STORED-CASES",
+      "file": "compiler/cmd/ergo/test_cmd.ergo",
+      "decl": "storedCasesOf",
+      "from": "\t\tif samples.Len() == 0 {\n\t\t\tcontinue\n",
+      "to": "\t\tif true {\n\t\t\tcontinue\n",
+      "rule": "ergo test hands each wanted law its ergo.cases tapes, so the evaluator replays a stored case before its draws and a stored counterexample fails the law at case 0, as stage 0 does.",
+      "killers": ["compiler/cmd/ergo:TestCmdRunsBodiesAndRefusesTheCompiledTier"]
     },
     {
       "name": "cmd-ergo-mutants-pkgrel-dot",

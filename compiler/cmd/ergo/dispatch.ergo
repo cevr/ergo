@@ -397,6 +397,9 @@ func DispatchExec(args []string, workDir string, environ []string, tooling Tooli
 	if first == "code" {
 		return RunCode(args[1:args.Len()], workDir, environ, tooling)
 	}
+	if first == "get" {
+		return RunGet(args[1:args.Len()], workDir, environ)
+	}
 	if first == "budget" {
 		return RunBudget(args[1:args.Len()], workDir, environ)
 	}
