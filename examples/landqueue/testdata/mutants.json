@@ -577,6 +577,30 @@
         "examples/landqueue/land:law:LandingMovesMainOnlyToACheckedCandidateOfClaimedVerifiedHeads",
         "examples/landqueue:case:one-pass"
       ]
+    },
+    {
+      "name": "lq-store-records-not-read-on-empty-intake",
+      "origin": "LANDQUEUE-STORE-KEEPS-HEAD-RECORDS",
+      "file": "examples/landqueue/daemon/pass.ergo",
+      "decl": "batchOf",
+      "from": "\tfor h in slices.Sorted(maps.Keys(s.Records)) {",
+      "to": "\tfor h in slices.Sorted(maps.Keys(queue.Fresh().Records)) {",
+      "rule": "A pass batches every InTrial head the store keeps a record of, not only the heads it is given: a restart's pass with no head batches and lands the heads an earlier pass left InTrial (RestartPassBatchesStoredInTrialHeads).",
+      "killers": [
+        "examples/landqueue/daemon:law:RestartPassBatchesStoredInTrialHeads"
+      ]
+    },
+    {
+      "name": "lq-verdicts-shared-red-unparsed",
+      "origin": "LANDQUEUE-VERDICTS-PARSE-UNIT-SHARED-RED-GAP-AND-AFTER",
+      "file": "examples/landqueue/queue/verdicts.ergo",
+      "decl": "numbered",
+      "from": "\tif head == \"BATCH q\" && strings.HasPrefix(after, \" SHARED RED\") {",
+      "to": "\tif head == \"BATCH q\" && strings.HasPrefix(after, \" SHARED RED!\") {",
+      "rule": "ParseResult reads BATCH qN SHARED RED back as SharedRedLine: a shared-red line is a results event, not an unknown line (ResultLineRoundTrips).",
+      "killers": [
+        "examples/landqueue/queue:law:ResultLineRoundTrips"
+      ]
     }
   ]
 }

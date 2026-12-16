@@ -11,7 +11,13 @@
 // 'import ( ... )' block contributes one import per entry line.
 
 import slices
+import strconv
 import strings
+
+// graphBigCheck is the most packages one 8G package check holds: a check
+// of more runs in 24G, as Go's bigCheck does (the compiler's 123 packages
+// peaked at 13.06 GB cold, and 8G killed the check).
+let graphBigCheck = 64
 
 // SourceFile is one input file of BuildGraph: a slash Path relative to the
 // checkout root and its Text.
@@ -416,7 +422,7 @@ func ImporterClosure(g Graph, seeds []string) []string {
 		let p = queue[head]
 		head = head + 1
 		for e in g.Importers {
-			if e.Pkg == p && !containsStr(seen, e.Importer) {
+			if e.Pkg == p && !containsStr(seen, e.Importer) && !lgInTestdata(e.Importer) {
 				seen = seen.Append(e.Importer)
 				queue = queue.Append(e.Importer)
 			}
@@ -443,7 +449,8 @@ func RecheckDirs(g Graph, headPaths []string, landedPaths []string) []string {
 // PackageChecks is one batched check line per module root: the dirs
 // grouped by their module root (a folder outside any module is its own
 // check), keys and packages sorted, each line the 8G-scoped
-// 'env CI=1 <ergo> check <pkgs...>' of packageChecks.
+// 'env CI=1 <ergo> check <pkgs...>' of packageChecks, or 24G when a
+// batch names more than graphBigCheck packages.
 func PackageChecks(g Graph, dirs []string, ergoBin string) []string {
 	let mut batches = []lgBatch{}
 	for d in dirs {
@@ -473,7 +480,11 @@ func PackageChecks(g Graph, dirs []string, ergoBin string) []string {
 		for b in batches {
 			if b.Key == key {
 				let pkgs = slices.Sort(b.Dirs)
-				out = out.Append(ScopeLine("env CI=1 " + strings.ShellQuote(ergoBin) + " check " + strings.Join(pkgs, " ")))
+				let mut mem = "8G"
+				if pkgs.Len() > graphBigCheck {
+					mem = "24G"
+				}
+				out = out.Append(ScopeIn("env CI=1 "+strings.ShellQuote(ergoBin)+" check "+strings.Join(pkgs, " "), mem))
 			}
 		}
 	}
@@ -524,7 +535,7 @@ law ImporterClosureAndRecheckMatchReach(seed uint64) {
 		SourceFile{Path: "modules/m1/beta/beta.ergo", Text: "func Beta() int { 0 }\n"},
 		SourceFile{Path: "compiler/other/other.ergo", Text: "func Other() int { 0 }\n"},
 		SourceFile{Path: "compiler/user/user.ergo", Text: "import compiler/dead\n\nfunc Use() int { 0 }\n"},
-		SourceFile{Path: "compiler/nb2/testdata/fixture.ergo", Text: "func Broken() int { 0 }\n"},
+		SourceFile{Path: "compiler/nb2/testdata/fixture.ergo", Text: "import std/widget\n\nfunc Broken() int { 0 }\n"},
 		SourceFile{Path: "compiler/.hidden/h.ergo", Text: "import widget\n"},
 		SourceFile{Path: "compiler/_under/u.ergo", Text: "import widget\n"},
 		SourceFile{Path: "other/out/o.ergo", Text: "import widget\n"},
@@ -570,6 +581,7 @@ law ImporterClosureAndRecheckMatchReach(seed uint64) {
 		return false
 	}
 	let scoped8 = "systemd-run --user --scope -q -p MemoryMax=8G -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 "
+	let scoped24 = "systemd-run --user --scope -q -p MemoryMax=24G -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 "
 	let wantChecks = []string{
 		scoped8 + "env CI=1 bin/ergo check compiler/mid compiler/top",
 		scoped8 + "env CI=1 bin/ergo check examples/e1/app",
@@ -579,6 +591,30 @@ law ImporterClosureAndRecheckMatchReach(seed uint64) {
 	}
 	let checks = PackageChecks(g, []string{"modules/m1/beta", "compiler/top", "modules/m1/alpha", "std/widget", "compiler/mid", "examples/e1/app", "examples/e2plain/plain"}, "bin/ergo")
 	if !sameStrings(checks, wantChecks) {
+		return false
+	}
+	let bulkMods = []SourceFile{SourceFile{Path: "compiler/ergo.mod", Text: "module compiler\n"}}
+	let mut bulkFiles = []SourceFile{
+		SourceFile{Path: "compiler/bulkcore/core.ergo", Text: "func Core() int { 0 }\n"},
+		SourceFile{Path: "compiler/nb2/testdata/bulk/bulk.ergo", Text: "import compiler/bulkcore\n\nfunc Broken( { 0 }\n"},
+	}
+	for i in 0..graphBigCheck {
+		let d = "compiler/bulk" + strconv.Itoa(i)
+		bulkFiles = bulkFiles.Append(SourceFile{Path: d + "/p.ergo", Text: "import compiler/bulkcore\n\nfunc P() int { 0 }\n"})
+	}
+	let bg = BuildGraph(bulkMods, bulkFiles)
+	let bulkClosure = ImporterClosure(bg, []string{"compiler/bulkcore"})
+	if bulkClosure.Len() != graphBigCheck+1 {
+		return false
+	}
+	let bulkLines = PackageChecks(bg, bulkClosure, "bin/ergo")
+	if bulkLines.Len() != 1 {
+		return false
+	}
+	if !strings.HasPrefix(bulkLines[0], scoped24+"env CI=1 bin/ergo check ") {
+		return false
+	}
+	if strings.Contains(bulkLines[0], "testdata") {
 		return false
 	}
 	true
