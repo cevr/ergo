@@ -8,6 +8,11 @@ import go github.com/cevr/ergo/runtime/v1/hostfs
 // getwdHost, and hostfs.Statfs and hostfs.Getfsstat the Ergo bodies
 // below. statfsBody is the one statfs on both routes: live.ergo calls it,
 // over rawStatfs, the kernel's raw answer, and does Go's byte math itself.
+// getfsstatBody is the one getfsstat on both routes: over rawGetfsstat's
+// packed answer, which both twins pack as hostfs.Getfsstat packs its list
+// (the Go twin calls hostfs.Getfsstat, so its byte counts are already
+// scaled and clamped there; the C twin scales and clamps likewise, and
+// the body only unpacks).
 
 // rawStatfs is the statfs system call's raw answer for path: its blocks,
 // free and available blocks (the kernel's unsigned words), the byte size
@@ -51,10 +56,53 @@ func scaled(n int64, unit int64) int64 {
 	int64(9223372036854775807)
 }
 
-// getfsstatBody is hostfs.Getfsstat off Darwin: it fails ENOSYS, as Go's
-// does there (Linux reads /proc/self/mountinfo instead).
+// rawGetfsstat is the getfsstat call's packed answer: per mounted
+// filesystem five strings (mount point, source device, fs type, device
+// id, comma-joined options) and three byte counts (total, free,
+// available bytes), both flat so entry i's strings are texts[5*i..] and
+// its counts are counts[3*i..], and the errno, 0 on success (ENOSYS off
+// Darwin).
+extern go github.com/cevr/ergo/runtime/v1.OSHostGetfsstat func rawGetfsstat() ([]string, []int64, int)
+
+// getfsstatBody is hostfs.Getfsstat: the mounted filesystems the
+// getfsstat call reports, or the errno's text as the failure (ENOSYS
+// off Darwin, as Go's body there; Linux reads /proc/self/mountinfo
+// instead).
 func getfsstatBody() []hostfs.MountStat fails Unavailable needs Ambient {
-	getfsstatFailure()
+	let (texts, counts, e) = rawGetfsstat()
+	try mountStatsOf(texts, counts, e)
+}
+
+// mountStatsOf is the MountStat list rawGetfsstat's packed answer
+// describes: entry i's MountPoint, Source, FSType, DeviceID and
+// comma-split Options from its five strings, its Total, Free and
+// Available from its three counts. A packed answer that is not whole
+// entries fails ENOSYS, getfsstatFailure's text.
+func mountStatsOf(texts []string, counts []int64, e int) []hostfs.MountStat fails Unavailable {
+	if e != 0 {
+		return Unavailable{Target: "getfsstat", Reason: os.ErrnoText(e)}
+	}
+	if texts.Len()%5 != 0 || counts.Len()%3 != 0 || texts.Len()/5 != counts.Len()/3 {
+		return getfsstatFailure()
+	}
+	let mut out = []hostfs.MountStat{}
+	for i in 0..texts.Len()/5 {
+		let j = i * 5
+		let k = i * 3
+		let optText = texts[j+4]
+		let options = if optText == "" { []string{} } else { strings.Split(optText, ",") }
+		out = out.Append(hostfs.MountStat{
+			MountPoint: texts[j],
+			Source:     texts[j+1],
+			FSType:     texts[j+2],
+			DeviceID:   texts[j+3],
+			Options:    options,
+			Total:      counts[k],
+			Free:       counts[k+1],
+			Available:  counts[k+2],
+		})
+	}
+	out
 }
 
 // getfsstatFailure is getfsstatBody's failure: ENOSYS's text, Go's
@@ -107,6 +155,93 @@ func statfsText(path string) string needs TestAmbient {
 	}
 	let within = i.Total > int64(0) && i.Free >= int64(0) && i.Available >= int64(0) && i.Free <= i.Total && i.Available <= i.Total
 	"ok \(i.Total)" + if within { " within" } else { " outside" }
+}
+
+// mountCheck is DarwinMountsAgreeWithGo's verdict: the native body's
+// unpacking of the packed answer and the Go binding's packed list, each
+// as text — one
+// "mountpoint|type" per entry, ";" between, or the failure's
+// "Unavailable " text. Its work (checkDarwinMounts) needs the test's
+// ambient; the law reads the verdict.
+type mountCheck {
+	MountTexts() (string, string),
+	// DarwinMountsAgreeWithGo: on Darwin the native body's mount points
+	// and types are the Go binding's list, "/" is among them, and the
+	// pick-drawn entry is a mountpoint|type. Off Darwin both answers
+	// are the typed ENOSYS failure, which the law asserts there
+	// ("Unavailable function not implemented") rather than passing
+	// vacuously; Linux reads /proc/self/mountinfo instead of getfsstat.
+	law DarwinMountsAgreeWithGo(pick uint8) {
+		let (native, gos) = mountCheck.MountTexts()
+		assert native == gos
+		if os.Current().OS != "darwin" {
+			assert native == "Unavailable function not implemented"
+			return true
+		}
+		let entries = strings.Split(native, ";")
+		let at = entries[int(pick)%entries.Len()]
+		assert strings.Contains(at, "|") && strings.Contains(native, "/|")
+		true
+	},
+}
+
+type mountVerdict { native string, gos string } implements mountCheck
+
+func MountTexts(v mountVerdict) (string, string) { (v.native, v.gos) }
+
+let onDarwinMounts = context needs TestAmbient {
+	mountCheck: checkDarwinMounts(),
+}
+
+// checkDarwinMounts reads the mount list getfsstatBody and the Go
+// binding give.
+func checkDarwinMounts() mountVerdict needs TestAmbient {
+	mountVerdict{native: darwinMountsText(), gos: goMountsText()}
+}
+
+// darwinMountsText is getfsstatBody's answer as text, over the raw
+// extern and mountStatsOf as statfsText reads rawStatfs: a test holds
+// TestAmbient, never Ambient, so it cannot call the needs-Ambient body
+// or the Go binding directly (S102). The Go twin packs hostfs.Getfsstat's
+// list, so goMountsText reads that same packed answer straight and the
+// law holds mountStatsOf's unpacking to it.
+func darwinMountsText() string needs TestAmbient {
+	let (texts, counts, e) = rawGetfsstat()
+	let mounts = mountStatsOf(texts, counts, e) catch {
+	case Unavailable as u:
+		return "Unavailable " + u.Reason
+	}
+	mountsText(mounts)
+}
+
+func goMountsText() string needs TestAmbient {
+	let (texts, _, e) = rawGetfsstat()
+	if e != 0 {
+		return "Unavailable " + os.ErrnoText(e)
+	}
+	if texts.Len()%5 != 0 {
+		return "Unavailable " + getfsstatFailure().Reason
+	}
+	let mut out = ""
+	for i in 0..texts.Len()/5 {
+		if out != "" {
+			out = out + ";"
+		}
+		out = out + texts[i*5] + "|" + texts[i*5+2]
+	}
+	out
+}
+
+// mountsText is one "mountpoint|type" per mount, ";" between.
+func mountsText(mounts []hostfs.MountStat) string {
+	let mut out = ""
+	for m in mounts {
+		if out != "" {
+			out = out + ";"
+		}
+		out = out + m.MountPoint + "|" + m.FSType
+	}
+	out
 }
 
 // StatfsBytesMatchReference: statfsBytes gives each count times the block
