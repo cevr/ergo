@@ -126,7 +126,8 @@
         ]
       },
       "killers": [
-        "examples:weather"
+        "examples:weather",
+        "examples/weather/web:law:FetchGivesTheReport"
       ]
     },
     {

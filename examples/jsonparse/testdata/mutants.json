@@ -115,7 +115,9 @@
       "to": "if p.depth >= MaxDepth {",
       "rule": "Arrays and objects nest 10000 deep, as in encoding/json, and the 10001st fails at its bracket.",
       "killers": [
-        "examples:jsonparse"
+        "examples:jsonparse",
+        "examples/jsonparse/agree/deep:SuiteVerdicts",
+        "examples/jsonparse/agree/deep:DepthLimit"
       ]
     },
     {
@@ -126,7 +128,8 @@
       "to": "if c != ' ' && c != '\\n' && c != '\\t' {",
       "rule": "A carriage return is whitespace between tokens (RFC 8259, section 2).",
       "killers": [
-        "examples:jsonparse"
+        "examples:jsonparse",
+        "examples/jsonparse/agree:law:GeneratedDocumentsReadAsBuilt"
       ]
     },
     {
@@ -137,7 +140,8 @@
       "to": "if d.Size == 0 {",
       "rule": "A byte of a string that is not UTF-8 reads as U+FFFD, as in encoding/json, so every printed text is UTF-8.",
       "killers": [
-        "examples:jsonparse"
+        "examples:jsonparse",
+        "examples/jsonparse/agree:law:GeneratedDocumentsReadAsBuilt"
       ]
     },
     {
@@ -148,7 +152,9 @@
       "to": "} else if c < 0x0a {",
       "rule": "A string holds no control byte unescaped: a raw newline in a string is not JSON.",
       "killers": [
-        "examples:jsonparse"
+        "examples:jsonparse",
+        "examples/jsonparse/agree:law:GeneratedDocumentsReadAsBuilt",
+        "examples/jsonparse/agree/deep:SuiteVerdicts"
       ]
     },
     {
@@ -159,7 +165,8 @@
       "to": "return fail(p, i, \"an unknown escape\")",
       "rule": "A failure names the first byte that is not JSON: after a backslash, the byte that is no escape.",
       "killers": [
-        "examples:jsonparse"
+        "examples:jsonparse",
+        "examples/jsonparse/agree:law:GeneratedDocumentsReadAsBuilt"
       ]
     },
     {
@@ -170,7 +177,9 @@
       "to": "if i < 0 || i > a.Items.Len() {",
       "rule": "A pointer's index names an element only below the array's length.",
       "killers": [
-        "examples:jsonparse"
+        "examples:jsonparse",
+        "examples/jsonparse/agree:law:MissingPointersAgreeAcrossBothTrees",
+        "examples/jsonparse/agree:law:GeneratedDocumentsReadAsBuilt"
       ]
     },
     {
@@ -302,7 +311,8 @@
       "to": "s.Bools += 2",
       "rule": "The plain twin's stats count each bool once (law flat.FlatEqualsTree).",
       "killers": [
-        "examples:jsonparse"
+        "examples:jsonparse",
+        "examples/jsonparse/flat:law:FlatEqualsTree"
       ]
     },
     {
@@ -324,7 +334,9 @@
       "to": "if r.depth > json.MaxDepth+1 {",
       "rule": "The flat reader nests at most json.MaxDepth deep, as the tree reader and encoding/json do (agree/deep DepthLimit).",
       "killers": [
-        "examples:jsonparse"
+        "examples:jsonparse",
+        "examples/jsonparse/agree/deep:SuiteVerdicts",
+        "examples/jsonparse/agree/deep:DepthLimit"
       ]
     },
     {
@@ -335,7 +347,8 @@
       "to": "if c != ' ' && c != '\\n' && c != '\\t' {",
       "rule": "The flat reader takes a carriage return as whitespace, as the tree reader does (agree GeneratedDocumentsReadAsBuilt; agree/deep SuiteVerdicts).",
       "killers": [
-        "examples:jsonparse"
+        "examples:jsonparse",
+        "examples/jsonparse/agree:law:GeneratedDocumentsReadAsBuilt"
       ]
     },
     {
@@ -346,7 +359,9 @@
       "to": "if i < 0 || i > a.Items.Len() {",
       "rule": "A pointer's index names an element of the flat tree only below the array's count (agree GeneratedDocumentsReadAsBuilt).",
       "killers": [
-        "examples:jsonparse"
+        "examples:jsonparse",
+        "examples/jsonparse/agree:law:MissingPointersAgreeAcrossBothTrees",
+        "examples/jsonparse/agree:law:GeneratedDocumentsReadAsBuilt"
       ]
     },
     {

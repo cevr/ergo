@@ -7,6 +7,7 @@ import http
 import json
 import codec
 import math
+import option
 import strconv
 
 // GeocodingOrigin and ForecastOrigin are the two services' origins.
@@ -166,10 +167,11 @@ func openmeteoHandler(base int, emptyGeo bool, badForecast bool) func(string, ht
 	}
 }
 
-// FetchGivesTheReport: a place and its weather read into the report as
-// the services gave them: the humidity and the wind rounded, each from
-// its own key, the description of the weather code, the place's name, and
-// its region when the geocoding answer names one.
+// FetchGivesTheReport: the place of the zip asked by name, and its
+// weather, read into the report as the services gave them: the humidity
+// and the wind rounded, each from its own key, the description of the
+// weather code, the place's name, and its region when the geocoding
+// answer names one.
 law FetchGivesTheReport(h int, w int, code int, region bool) {
 	let humidity = openmeteoPick(h, 101)
 	let wind = openmeteoPick(w, 120)
@@ -180,7 +182,9 @@ law FetchGivesTheReport(h int, w int, code int, region bool) {
 	let current = `{"current":{"temperature_2m":72.4,"relative_humidity_2m":` + strconv.Itoa(humidity) + `,"wind_speed_10m":` + strconv.Itoa(wind) + `.4,"weather_code":` + strconv.Itoa(c) + `}}`
 	let o = openmeteoOver(func(origin string, r http.Request) http.Response fails http.Started needs http.Streaming {
 		if origin == GeocodingOrigin && r.Path == "/v1/search" {
-			http.Response{Status: 200, Header: []http.Field{}, Body: geocoded}
+			// The service finds the place only when the ask names the zip.
+			let body = if http.Query(r.Query, "name") == (option.Some{"90210"}) { geocoded } else { `{"results":[]}` }
+			http.Response{Status: 200, Header: []http.Field{}, Body: body}
 		} else if origin == ForecastOrigin && r.Path == "/v1/forecast" {
 			http.Response{Status: 200, Header: []http.Field{}, Body: current}
 		} else {
