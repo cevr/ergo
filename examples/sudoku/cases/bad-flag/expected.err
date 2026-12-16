@@ -1,0 +1,2 @@
+sudoku: unknown argument -q
+usage: sudoku [-p] [-r] < puzzles
