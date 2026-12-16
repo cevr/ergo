@@ -1448,10 +1448,10 @@
     {
       "name": "cmd-ergo-tsmap-maps-off-by-one-column",
       "origin": "wf10 SELFHOST-TSMAP-MAPS-A-TS-PROJECT",
-      "file": "compiler/cmd/ergo/tsmap_cmd.ergo",
-      "decl": "tsmapPosOf",
-      "from": "func tsmapPosOf(p syntax.Parsed, n dense.ID[syntax.Node]) int { syntax.NodePos(p, n) }\n",
-      "to": "func tsmapPosOf(p syntax.Parsed, n dense.ID[syntax.Node]) int { syntax.NodePos(p, n) + 1 }\n",
+      "file": "compiler/tsproj/project.ergo",
+      "decl": "writeName",
+      "from": "\t\t\tunits(g.source[0:pos], g.options.Encoding),\n",
+      "to": "\t\t\tunits(g.source[0:pos+1], g.options.Encoding),\n",
       "rule": "a projected name's mapping starts at the name's own byte in the Ergo file, so a position inside it maps to the TypeScript name and back to itself.",
       "killers": ["compiler/cmd/ergo:law:TsmapMapsAPositionBothWays"]
     }
