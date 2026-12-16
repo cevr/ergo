@@ -11,6 +11,9 @@ let mapTestC = embed.File[string]("ergo_map_test.c")
 let refTestC = embed.File[string]("ergo_ref_test.c")
 let taskFiberTestC = embed.File[string]("ergo_task_fiber_test.c")
 let signalTestC = embed.File[string]("ergo_signal_test.c")
+let unwindH = embed.File[string]("ergo_unwind.h")
+let unwindC = embed.File[string]("ergo_unwind.c")
+let unwindTestC = embed.File[string]("ergo_unwind_test.c")
 
 let onFreestandingHost = context needs os.TestAmbient {
 	fs.Files:    fs.NewTestHost(),
@@ -58,6 +61,7 @@ func runFreestandingCSuite() string needs fs.Writes | exec.Runner | os.Self {
 	for h in Headers() {
 		fs.Writes.WriteFile(h.Name, h.Bytes.Text()) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write \(h.Name)" }
 	}
+	fs.Writes.WriteFile("ergo_unwind.h", unwindH) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write ergo_unwind.h" }
 	let mut objs = []string{}
 	for s in Freestanding() {
 		let err = compileFreestandingUnit(s.Name, s.Bytes.Text(), dir, []string{})
@@ -91,7 +95,15 @@ func runFreestandingCSuite() string needs fs.Writes | exec.Runner | os.Self {
 	if r4 != "" {
 		return r4
 	}
-	runFreestandingDriver("ergo_task_fiber_test.c", taskFiberTestC, dir, objs, []string{}, "--as=268435456", []string{})
+	let r5 = runFreestandingDriver("ergo_task_fiber_test.c", taskFiberTestC, dir, objs, []string{}, "--as=268435456", []string{})
+	if r5 != "" {
+		return r5
+	}
+	let uerr = compileFreestandingUnit("ergo_unwind.c", unwindC, dir, []string{})
+	if uerr != "" {
+		return uerr
+	}
+	runFreestandingDriver("ergo_unwind_test.c", unwindTestC, dir, objs.Append("ergo_unwind.c.o"), []string{}, "--as=268435456", []string{})
 }
 
 test PrebuiltLinuxAmd64MatchesFreestandingUnits {
