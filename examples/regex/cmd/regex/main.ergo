@@ -227,13 +227,19 @@ test FailuresExit {
 
 // EnginesAgree: on any pattern text and lines, both engines print the
 // same.
-test EnginesAgree(pattern string, lines []string) {
+law EnginesAgree(pattern string, lines []string) {
 	let mut input = ""
 	for l in lines {
 		input = input + l + "\n"
 	}
-	assert ran([]string{pattern}, input) == ran([]string{"-r", pattern}, input)
-	assert ran([]string{"-x", pattern}, input) == ran([]string{"-x", "-r", pattern}, input)
-	assert ran([]string{"-g", pattern}, input) == ran([]string{"-g", "-r", pattern}, input)
-	assert ran([]string{"-x", "-g", pattern}, input) == ran([]string{"-x", "-g", "-r", pattern}, input)
+	if ran([]string{pattern}, input) != ran([]string{"-r", pattern}, input) {
+		return false
+	}
+	if ran([]string{"-x", pattern}, input) != ran([]string{"-x", "-r", pattern}, input) {
+		return false
+	}
+	if ran([]string{"-g", pattern}, input) != ran([]string{"-g", "-r", pattern}, input) {
+		return false
+	}
+	ran([]string{"-x", "-g", pattern}, input) == ran([]string{"-x", "-g", "-r", pattern}, input)
 }
