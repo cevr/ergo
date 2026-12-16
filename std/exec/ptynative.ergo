@@ -1,6 +1,7 @@
 import core
 import go syscall
 import os
+import strings
 import sync
 
 // The native bodies of PTY and of ExecOpenPTY and ExecReattachPTY live
@@ -1090,4 +1091,197 @@ law PipeCarriesBytesAsGo(text string) {
 		false
 	}(gwFd)
 	eofGo == "" && eofBody == "" && goRefused && bodyRefused
+}
+
+// The native bodies of ExecStartWithPTY and ExecSpawnWithPTY: the PTY
+// command wrappers of ptyprocnative.ergo over the terminal's master
+// descriptor and slave path, launched by ExecHostPTYStart (on the native
+// route compiler/nativert's ergo_exec_spawn_pty) and ExecHostPTYSpawn.
+// The Go bindings below are their Go-route twins, which the law calls.
+extern go github.com/cevr/ergo/runtime/v1/exec.PTY type ptynativeGoPTY {
+	runtimeOnly(),
+	..core.Closer,
+	// Fd returns the master descriptor, or -1 once closed.
+	Fd() int,
+	// SlavePath returns the slave device's path.
+	SlavePath() string,
+	// Read reads the bytes ready on the master, "" at its end.
+	Read() string fails Failed | Unsupported,
+	// Write writes data completely to the master.
+	Write(data string) fails Failed | Unsupported,
+}
+
+extern go github.com/cevr/ergo/runtime/v1/exec.ExecOpenPTY func ptynativeGoOpenPTY() ptynativeGoPTY fails Failed | Unsupported
+
+extern go github.com/cevr/ergo/runtime/v1/exec.ExecStartWithPTY func ptynativeGoStartWithPTY(name string, args []string, env Map[string, string], dir string, stdin string, grace duration, p ptynativeGoPTY) Running fails NotFound | Denied | Failed | Unsupported
+
+extern go github.com/cevr/ergo/runtime/v1/exec.ExecSpawnWithPTY func ptynativeGoSpawnWithPTY(name string, args []string, env Map[string, string], dir string, stdin string, p ptynativeGoPTY) Detached fails NotFound | Denied | Failed | Unsupported
+
+// ptynativeStartWithPTYBody is ExecStartWithPTY's native body: the command
+// started on p's slave terminal, as its controlling terminal, in a session
+// of its own; a closed p (Fd -1) is refused before the launch.
+func ptynativeStartWithPTYBody(name string, args []string, env Map[string, string], dir string, stdin string, grace duration, p ptyBody) Running fails NotFound | Denied | Failed | Unsupported {
+	let fd = p.Fd()
+	let path = p.SlavePath()
+	try startWithPTYVia(name, args, env, dir, stdin, grace, fd, func(g duration, req string) (Running, int, int) {
+		hostStartWithPTY(fd, path, g, req)
+	})
+}
+
+// ptynativeSpawnWithPTYBody is ExecSpawnWithPTY's native body: the
+// detached command spawned on p's slave terminal as
+// ptynativeStartWithPTYBody starts it.
+func ptynativeSpawnWithPTYBody(name string, args []string, env Map[string, string], dir string, stdin string, p ptyBody) Detached fails NotFound | Denied | Failed | Unsupported {
+	let fd = p.Fd()
+	let path = p.SlavePath()
+	try spawnWithPTYVia(name, args, env, dir, stdin, fd, func(req string) (Detached, int, int) {
+		hostSpawnWithPTY(fd, path, req)
+	})
+}
+
+// ptynativeEchoLine is line kept to its first 64 ASCII letters and digits
+// ("x" when none), so the terminal's line discipline passes it unchanged.
+func ptynativeEchoLine(line string) string {
+	let mut b = strings.NewBuilder()
+	let mut n = 0
+	for c in line.Bytes() {
+		if n < 64 && ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) {
+			b.WriteByte(c)
+			n = n + 1
+		}
+	}
+	let s = b.String()
+	if s == "" { "x" } else { s }
+}
+
+// ptynativeFeeds is the count of line feeds in s.
+func ptynativeFeeds(s string) int {
+	let mut n = 0
+	for c in s.Bytes() {
+		if c == '\n' {
+			n = n + 1
+		}
+	}
+	n
+}
+
+// ptynativeGoEchoed is what Go's terminal p shows after line is written to
+// it with cat on its slave: the bytes read until two line feeds came (the
+// terminal's echo and cat's copy) or the reads end.
+func ptynativeGoEchoed(p ptynativeGoPTY, line string) string {
+	p.Write(line + "\n") catch {
+	case Failed, Unsupported:
+		return "write failed"
+	}
+	let mut got = ""
+	let mut reads = 0
+	for ptynativeFeeds(got) < 2 && reads < 256 {
+		let s = p.Read() catch {
+		case Failed, Unsupported:
+			return got
+		}
+		if s == "" {
+			return got
+		}
+		got = got + s
+		reads = reads + 1
+	}
+	got
+}
+
+// ptynativeBodyEchoed is ptynativeGoEchoed on the body's terminal p.
+func ptynativeBodyEchoed(p ptyBody, line string) string {
+	p.Write(line + "\n") catch {
+	case Failed, Unsupported:
+		return "write failed"
+	}
+	let mut got = ""
+	let mut reads = 0
+	for ptynativeFeeds(got) < 2 && reads < 256 {
+		let s = p.Read() catch {
+		case Failed, Unsupported:
+			return got
+		}
+		if s == "" {
+			return got
+		}
+		got = got + s
+		reads = reads + 1
+	}
+	got
+}
+
+// StartWithPTYEchoesAsGo: cat started (and spawned) on a body-opened
+// terminal through ptynativeStartWithPTYBody (ptynativeSpawnWithPTYBody)
+// echoes a written line back through the master as cat started on a
+// Go-opened terminal through Go's ExecStartWithPTY (ExecSpawnWithPTY)
+// does, and after the master closes the started Running reports the same
+// exit, and the spawned process's wait the same outcome. The body's
+// terminal is opened over the host's PTY ops (the Host it takes is unused;
+// a law holds no Ambient).
+law StartWithPTYEchoesAsGo(line string) {
+	let l = ptynativeEchoLine(line)
+	let env = Map[string, string]{"PATH": "/usr/bin:/bin"}
+	let ops = sessionsnativeHostPTYOps(Host{root: "", base: Map[string, string]{}})
+	let goStart = func(spawn bool) (string, string) {
+		let gp = ptynativeGoOpenPTY() catch {
+		case Failed, Unsupported:
+			return ("open failed", "")
+		}
+		if spawn {
+			let d = ptynativeGoSpawnWithPTY("cat", []string{}, env, "", "", gp) catch {
+			case NotFound, Denied, Failed, Unsupported:
+				gp.Close()
+				return ("spawn failed", "")
+			}
+			let echoed = ptynativeGoEchoed(gp, l)
+			gp.Close()
+			let (k, s, g, nc, why) = hostWaitDetached(d.Pid, d.Start) catch {
+			case Unsupported:
+				return (echoed, "unsupported")
+			}
+			return (echoed, "\(k) \(s) \(g) \(nc) \(why)")
+		}
+		let r = ptynativeGoStartWithPTY("cat", []string{}, env, "", "", 0s, gp) catch {
+		case NotFound, Denied, Failed, Unsupported:
+			gp.Close()
+			return ("start failed", "")
+		}
+		let echoed = ptynativeGoEchoed(gp, l)
+		gp.Close()
+		(echoed, "\(r.Wait())")
+	}
+	let bodyStart = func(spawn bool) (string, string) {
+		let bp = openPTYVia(ops) catch {
+		case Failed, Unsupported:
+			return ("open failed", "")
+		}
+		if spawn {
+			let d = ptynativeSpawnWithPTYBody("cat", []string{}, env, "", "", bp) catch {
+			case NotFound, Denied, Failed, Unsupported:
+				bp.Close()
+				return ("spawn failed", "")
+			}
+			let echoed = ptynativeBodyEchoed(bp, l)
+			bp.Close()
+			let (k, s, g, nc, why) = hostWaitDetached(d.Pid, d.Start) catch {
+			case Unsupported:
+				return (echoed, "unsupported")
+			}
+			return (echoed, "\(k) \(s) \(g) \(nc) \(why)")
+		}
+		let r = ptynativeStartWithPTYBody("cat", []string{}, env, "", "", 0s, bp) catch {
+		case NotFound, Denied, Failed, Unsupported:
+			bp.Close()
+			return ("start failed", "")
+		}
+		let echoed = ptynativeBodyEchoed(bp, l)
+		bp.Close()
+		(echoed, "\(r.Wait())")
+	}
+	let (goEcho, goExit) = goStart(false)
+	let (bodyEcho, bodyExit) = bodyStart(false)
+	let (goSpawnEcho, goSpawnExit) = goStart(true)
+	let (bodySpawnEcho, bodySpawnExit) = bodyStart(true)
+	strings.Contains(goEcho, l) && goEcho == bodyEcho && goExit == bodyExit && goSpawnEcho == bodySpawnEcho && goSpawnExit == bodySpawnExit
 }

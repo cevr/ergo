@@ -544,3 +544,7 @@ syscall.Open	c	ergo_exec_pipe_sys_open	string,int,uint32	int
 syscall.Read	c	ergo_exec_pipe_sys_read	int,[]uint8	int
 syscall.Write	c	ergo_exec_pipe_sys_write	int,[]uint8	int
 github.com/cevr/ergo/runtime/v1.TaskLimitSteps	c	ergo_task_limit_steps	int	
+github.com/cevr/ergo/runtime/v1/exec.PTY	exec	ptyBody
+github.com/cevr/ergo/runtime/v1/exec.ExecStartWithPTY	exec	ptynativeStartWithPTYBody
+github.com/cevr/ergo/runtime/v1/exec.ExecSpawnWithPTY	exec	ptynativeSpawnWithPTYBody
+github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYStart	c	ergo_exec_spawn_pty	int,string,int64,string	h,int,int
