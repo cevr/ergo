@@ -7227,7 +7227,7 @@
       "origin": "TESTS-MODULES-ATLAS-EACH-KILL-A-ROW-OR-GO",
       "file": "modules/atlas/adapter/continuation.ergo",
       "from": "\t\tcase option.Some[string] as h:\n\t\t\th.Value\n",
-      "to": "\t\tcase option.Some[string] as h:\n\t\t\tconfigDir\n",
+      "to": "\t\tcase option.Some[string]:\n\t\t\tconfigDir\n",
       "rule": "Codex instances on one shared home share a native continuation key whatever their own config dirs.",
       "anchor": {
         "tests": [
@@ -7355,7 +7355,7 @@
       "origin": "TESTS-MODULES-ATLAS-EACH-KILL-A-ROW-OR-GO",
       "file": "modules/atlas/memory/apply.ergo",
       "from": "\t\tState{..s, BranchEdges: upsertEdge(s.BranchEdges, e.Edge)}\n",
-      "to": "\t\ts\n",
+      "to": "\t\tlet _ = e\n\t\ts\n",
       "rule": "An accepted branch edge is recorded in the thread's view.",
       "anchor": {
         "tests": [
@@ -7495,12 +7495,12 @@
       ]
     },
     {
-      "name": "atlas-serve-hold-recovery-keeps-stale-delay",
+      "name": "atlas-serve-hold-recovery-waits-past-deadline",
       "origin": "TESTS-MODULES-ATLAS-EACH-KILL-A-ROW-OR-GO",
       "file": "modules/atlas/serve/supervisor.ergo",
-      "from": "\t\t\t\tif st.Anchor.Active && !st.Paused {\n",
-      "to": "\t\t\t\tif false && st.Anchor.Active && !st.Paused {\n",
-      "rule": "A hold scheduler recovered from its checkpoint waits only the time left to its monotonic deadline and fires once.",
+      "from": "\t\t\t\t\t\t..st,\n\t\t\t\t\t\tPendingDelay: option.Some[duration]{Value: rem},\n",
+      "to": "\t\t\t\t\t\t..st,\n\t\t\t\t\t\tPendingDelay: option.Some[duration]{Value: rem + 1s},\n",
+      "rule": "A hold scheduler recovered from its checkpoint waits exactly the time left to its monotonic deadline, so the hold fires once at its retry time.",
       "anchor": {
         "tests": [
           "modules/atlas/serve:HoldSchedulerPreservesMonotonicDeadlineAcrossCrashAndFiresOnce"
