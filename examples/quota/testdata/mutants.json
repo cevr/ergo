@@ -7,7 +7,7 @@
       "file": "examples/quota/file/journal.ergo",
       "decl": "Post",
       "from": "if quota.Count(next) != quota.Count(b) {",
-      "to": "if true {",
+      "to": "if quota.Count(next) >= quota.Count(b) {",
       "rule": "Journal.Post appends a move's line only when the Table takes it as a new move: a key posted again writes no second line (law WritesOneLineEach).",
       "killers": [
         "examples/quota/file:law:WritesOneLineEach"
@@ -31,8 +31,8 @@
       "file": "examples/quota/cmd/quota/main.ergo",
       "decl": "run",
       "from": "let store quota.Store = if path == \"\" { memory.NewStore() } else { file.At(path, disk, writes) }",
-      "to": "let store quota.Store = if path == \"\" { file.At(\"quota.journal\", disk, writes) } else { file.At(path, disk, writes) }",
-      "rule": "Without -journal the quota lives in memory for one run: a second run on the same disk starts empty (test MemoryForgets).",
+      "to": "let store quota.Store = if path == \"-\" { memory.NewStore() } else { file.At(if path == \"\" { \"quota.journal\" } else { path }, disk, writes) }",
+      "rule": "Without -journal the quota lives in memory for one run, never in a quota.journal of the working directory: a second run on the same disk starts empty (test MemoryForgets).",
       "killers": [
         "examples/quota/cmd/quota:MemoryForgets"
       ]
