@@ -1434,6 +1434,16 @@
       "to": "\tlet killersToRun = if item.Killers.Len() > 0 {\n\t\titem.Killers\n\t} else if item.Killers.Len() > 0 {\n",
       "rule": "--check-touched judges a kept row by its named killers only: it never falls back to the package's '*' killer for a row with no named killer.",
       "killers": ["compiler/cmd/ergo:law:MutantsCheckTouchedJudgesOnlyRowsOfChangedFiles"]
+    },
+    {
+      "name": "cmd-ergo-lib-ts-drops-last-symbol",
+      "origin": "wf10 TSFFI-BINDS-THE-NATIVE-SHARED-OBJECT",
+      "file": "compiler/tsffi/contract.ergo",
+      "decl": "EmitBunFFI",
+      "from": "\tfor fn in 0..int(FuncCount(c)) {\n",
+      "to": "\tfor fn in 0..(int(FuncCount(c)) - 1) {\n",
+      "rule": "the bun:ffi loader declares every exported function of the contract, so dropping the last symbol leaves an exported header function without its FFI binding and the law catches it.",
+      "killers": ["compiler/cmd/ergo:law:TheTsBindingNamesEachExportedSymbol"]
     }
   ]
 }
