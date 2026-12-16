@@ -1,4 +1,4 @@
-# scripts/opcount: SM2's program against the floor: the control parses
+# ergo record of the native-route binary: SM2's program against the floor: the control parses
 # each URL in one pass into a value whose parts are spans of the text,
 # with no allocation, as std url's Parse is meant to.
 unit url

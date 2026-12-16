@@ -1,4 +1,4 @@
-# scripts/opcount: `mexpr bench named N` runs machines.Run over N signals
+# ergo record of the native-route binary: `mexpr bench named N` runs machines.Run over N signals
 # on the same product written by hand as a named step; the cost of one
 # signal is the slope between the two sizes (MACHINE-EXPR). The control is
 # the hand Go fold.

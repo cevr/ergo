@@ -119,7 +119,6 @@ scripts/linked/ linked GO-DELETE-LINKED-CLOSURE-AND-ITS-GENERATOR -- the same Er
 scripts/mutants/ test-runner MUTANTS-GO-RUNNER-AND-COVERAGE-STORE-DELETED -- ergo verify mutants (compiler/mutants)
 scripts/nativert-prebuilt/ generated NATIVERT-PREBUILT-GENERATOR-IS-NOT-GO -- compiler/nativert/prebuilt.sh
 scripts/nb2closure/ go-test GO-DELETE-SELFHOSTCHECK-AND-CLOSURE -- conformance/check and check --want, OFF-GO-COMPILER laws, hygiene floors
-scripts/opcount/ tool BENCH-EVIDENCE-TOOLS-RUN-WITHOUT-GO -- ergo record (compiler/obs)
 scripts/pinsets/ tool GO-DELETE-TOOLCHAIN-GOBIND-AND-BOOTSTRAP -- the native seed (toolchain/seed.lock, scripts/build-ergo.sh); Go interop leaves
 scripts/registercheck/ tool GO-DELETE-SCRIPTS-REST -- nothing (one-shot migrations, Go-build measurements) or a hygiene rule
 scripts/residue/ tool RESIDUE-GO-RUNNER-DELETED -- compiler/hygiene, run by ergo verify hygiene

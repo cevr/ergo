@@ -1,7 +1,6 @@
 // toolbench holds the counted probe of std llm's tools (wf10 L7), with a
 // hand Go twin in ../../testdata/control and a floor in
-// ../../testdata/floor; a workload per kind in ../../KIND (go run
-// ./scripts/opcount -control -rounds 5 benchmarks/llmtools/KIND).
+// ../../testdata/floor; a workload per kind in ../../KIND (ergo record of the native-route binary on benchmarks/llmtools/KIND).
 //
 //	toolbench bench KIND N
 //
