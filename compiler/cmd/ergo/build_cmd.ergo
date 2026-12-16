@@ -702,7 +702,16 @@ func runBuildCore(opts BuildOptions, workDir string, environ []string, cmdName s
 			}
 			return 0
 		}
-		writeEmittedFiles(outDir, plan.Files) catch {
+		let lib = backend.Direct.Lib(loaded, pkgPath, nativeExterns(stdDir)) catch {
+		case backend.Refused as r:
+			emitBuildError(cmdName, opts.Json, 1, refusalText(NotBuilt{Why: r.Why}))
+			return 1
+		}
+		let files = []testexec.EmittedFile{
+			testexec.EmittedFile{Path: "lib" + plan.TargetName + ".a", Content: lib.Archive.Text()},
+			testexec.EmittedFile{Path: "include/" + plan.TargetName + ".h", Content: lib.Header},
+		}
+		writeEmittedFiles(outDir, files) catch {
 		case fs.NotFound as nf:
 			emitBuildError(cmdName, opts.Json, 1, nf.Path+": write failed")
 			return 1
@@ -1007,12 +1016,18 @@ test BuildLibAndRunCmd {
 	}
 	assert codeLib == 0
 	assert strings.Contains(recLib.Text(), "/ws/outlib")
-	let libMod = mem.ReadFile("/ws/outlib/go.mod") catch {
+	let libArchive = mem.ReadFile("/ws/outlib/libcalc.a") catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 		return
 	}
-	assert strings.Contains(libMod, "module calc")
+	assert strings.Contains(libArchive, "!<arch>")
+	let libHeader = mem.ReadFile("/ws/outlib/include/calc.h") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+		return
+	}
+	assert strings.Contains(libHeader, "int64_t Add(")
 
 	let recEmit = io.NewRecorder()
 	let codeEmit = with context {
@@ -1025,6 +1040,82 @@ test BuildLibAndRunCmd {
 	}
 	assert codeEmit == 1
 	assert strings.Contains(recEmit.Text(), "native route refused: link platform")
+}
+
+// BuildLibWritesANativeArchiveAndHeader: ergo build --lib writes the
+// native archive lib<name>.a and its C header include/<name>.h for a
+// package of one exported int function, or of four (wide; the parameter
+// is listable, so both run), declaring each function, and writes neither
+// go.mod nor <name>.go.
+law BuildLibWritesANativeArchiveAndHeader(wide bool) {
+	let count = if wide { 4 } else { 1 }
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/app") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let mut src = ""
+	for i in 0..count {
+		src = src + "func F" + strconv.Itoa(i) + "(a int) int {\n\ta + " + strconv.Itoa(i) + "\n}\n\n"
+	}
+	mem.WriteFile("/ws/app/app.ergo", src) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let rec = io.NewRecorder()
+	let code = with context {
+		exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
+		fs.Files:    mem,
+		fs.Writes:   mem,
+		io.Stdout:   rec,
+		io.Stderr:   rec,
+	} {
+		RunBuildExec([]string{"--lib", "-o", "/out", "."}, "/ws/app", []string{}, NoHostSelf())
+	}
+	if code != 0 {
+		return false
+	}
+	let archive = mem.ReadFile("/out/libapp.a") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let (members, _) = objfmt.ReadArchive(archive.Bytes()) catch {
+	case objfmt.CorruptArchive:
+		return false
+	}
+	if members.Len() == 0 {
+		return false
+	}
+	let header = mem.ReadFile("/out/include/app.h") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	for i in 0..count {
+		if !strings.Contains(header, "int64_t F"+strconv.Itoa(i)+"(") {
+			return false
+		}
+	}
+	let mut wroteMod = true
+	let _ = mem.ReadFile("/out/go.mod") catch {
+	case fs.NotFound:
+		wroteMod = false
+		""
+	case fs.Denied | fs.Failed:
+		""
+	}
+	let mut wroteGo = true
+	let _ = mem.ReadFile("/out/app.go") catch {
+	case fs.NotFound:
+		wroteGo = false
+		""
+	case fs.Denied | fs.Failed:
+		""
+	}
+	!wroteMod && !wroteGo
 }
 
 // TheTsBindingNamesEachExportedSymbol: ergo build --lib --shared --ts
