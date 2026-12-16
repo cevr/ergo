@@ -1177,6 +1177,16 @@
       "killers": ["compiler/objfmt:MachOLinkRefusesAnImportLibSystemDoesNotList"]
     },
     {
+      "name": "objfmt-shared-exports-locals",
+      "origin": "NB2-BUILD-LIB-WRITES-A-SHARED-OBJECT r1",
+      "file": "compiler/objfmt/elf_dyn.ergo",
+      "decl": "elfDynCollectExports",
+      "from": "\t\t\tif d.SymBinds[s] == BindLocal {\n\t\t\t\tcontinue\n\t\t\t}\n",
+      "to": "\t\t\tif false && d.SymBinds[s] == BindLocal {\n\t\t\t\tcontinue\n\t\t\t}\n",
+      "rule": "A shared object exports only global and weak symbols; a local symbol stays out of the dynamic symbol table.",
+      "killers": ["compiler/objfmt:law:ASharedObjectExportsItsFunctions"]
+    },
+    {
       "name": "objfmt-macho-rejects-unaligned-section-offset",
       "origin": "ember ERGO-BUILD-ON-A-MAC-RUNS-HELLO r1",
       "file": "compiler/objfmt/decode.ergo",
@@ -1195,6 +1205,16 @@
       "to": "",
       "rule": "DecodeMachO64 accepts ARM64_RELOC_TLVP_LOAD_PAGEOFF12 relocations on arm64 objects, as Apple clang emits for thread-local accesses.",
       "killers": ["compiler/objfmt:PrebuiltDarwinArm64ObjectsDecodeAsMachO64"]
+    },
+    {
+      "name": "objfmt-macho-runtime-link-skips-reach-gc",
+      "origin": "wf10 OBJFMT-MACHO-LINKS-NATIVERT-LIBSYSTEM-AND-TLV-IMPORTS r1",
+      "file": "compiler/objfmt/machoexec.ergo",
+      "decl": "linkMachOExecutable",
+      "from": "\tlet kept = machoExecReached(ins, entry)\n",
+      "to": "\tlet kept = ins\n",
+      "rule": "The Mach-O linker keeps only the archive inputs reachable from the entry, so unreached darwin runtime units (whose duplicate _ergo_host_* definitions would be refused) add no byte to the image and cannot fail the link.",
+      "killers": ["compiler/objfmt:law:MachOPrebuiltRuntimeLinksWellFormedImage"]
     }
   ]
 }

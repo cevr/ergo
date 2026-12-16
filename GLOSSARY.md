@@ -198,7 +198,7 @@ An entry defines a term and carries no status; a construct's status is in [docs/
 
 **Exit cause**: How a task ended when it did not succeed: one or more typed failures, defects and interruptions, all kept.
 
-**Defect**: A failure outside every row, such as a Go panic in Ergo code or a crash in `Close`. It re-raises in the parent at the join. Source raises one with the prelude function `Unreachable(reason)`, whose call has the bottom type: it takes the type its position expects (owner q29; [types](docs/spec/types.md#unreachable)).
+**Defect**: A failure outside every row, such as `die payload` in a `defects` function, a failed `assert` or refinement check, a bounds or division-by-zero fault, or a crash in `Close`. `catch` passes it through; `task.ExitOf`, `task.OutcomeOf`, and `tasks.Set`'s `LogFailures` and `Restart` policies contain it at the task fiber boundary, while every other join re-raises it in the parent and an uncontained defect on `main` exits with status 2 ([runtime](docs/spec/runtime.md#exit-causes)).
 
 **Span**: A named trace region, scoped by `with(trace.Span(…))`, keyed to a checked definition identity.
 
@@ -361,6 +361,8 @@ An entry defines a term and carries no status; a construct's status is in [docs/
 **Lawful runtime contract**: The host operations and laws an effect runtime provider must satisfy, with each obligation's evidence classified as nominally checked, trusted decision, tested law, refuted or unresolved/unavailable.
 
 **Fiber** (native): The native runtime's unit of scheduled execution (`ErgoFiber`, `compiler/nativert/sched.h`): a function on its own pooled stack slot, with its record at the slot's top, run by one worker thread at a time and moved between workers only while it is not running. A task or a turn that parks mid-function is a fiber; an idle actor is not one.
+
+**Unwind table** (native): The read-only `.rodata` tables (`ErgoUnwindFunc`, `ErgoUnwindSite`, `ErgoDropSlot`) that map each non-leaf return program counter to the bitset of Perceus-counted stack slots live across that call. `ergo_unwind` walks the fiber's frame-pointer chain up to the enclosing task or exit-action `ErgoUnwindFrame`, running each frame's `ErgoExits` releases LIFO before dropping its live counted slots, for defects, cooperative `Stop`, and step or byte budget overruns alike.
 
 **Reduction**: One count of the native scheduler's preemption: a non-leaf prologue or a loop back-edge, counted by the instruction pair of `compiler/nativeabi/sched.ergo` against the thread's `steps_remaining`. A fiber yields when its quantum of reductions runs out, and `Limits.Steps` is a number of reductions.
 

@@ -118,7 +118,7 @@ func pass(p passCmd) fails os.Exit needs io.Console | os.Ambient {
 	let check = runner.NewLineCheck(bounded, p.checks, queue.Bounds{..bounds, LogPath: filepath.Join([]string{logs, "check"})})
 	let trial = if p.trial == "" { filepath.Join([]string{p.lanes, "trial"}) } else { p.trial }
 	let c = daemon.Config{
-		Intake: intake.Config{Repo: hub, Remote: "", Main: "main", Floor: "", OracleBase: "main", Trial: trial, Hold: []string{}},
+		Intake: intake.Config{Repo: hub, Remote: "", Main: "main", Floor: "", OracleBase: "main", Trial: trial, Hold: []string{}, BaselineReds: []string{}, CheckTrial: false},
 		Batch:  batch.Plan{Name: "", Repo: hub, Base: "", Heads: []batch.Head{}, Units: units, Build: []string{"sh", "-c", p.build}, Shared: []batch.Step{}, Fixpoint: []string{}, Module: "github.com/cevr/ergo", Bounds: bounds, Logs: logs},
 		Land:   land.Config{Hub: hub, Remote: p.remote, Lanes: "lq-land", LockWait: 0s},
 		Wait:   10s,

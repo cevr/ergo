@@ -12,6 +12,18 @@
       "killers": [
         "std/tasks:law:RaceBodyAgreesWithGo"
       ]
+    },
+    {
+      "name": "tasks-newset-logfailures-as-failfast",
+      "origin": "wf10 SPEC-NATIVE-FIBER-DEFECT-CONTAINMENT",
+      "file": "std/tasks/tasks.ergo",
+      "decl": "NewSet",
+      "from": "\t\tnewSetPolicy(1, 0, func(id int) duration { -1ns })\n",
+      "to": "\t\tnewSetPolicy(0, 0, func(id int) duration { -1ns })\n",
+      "rule": "NewSet(LogFailures) makes a Set that logs and drops a member's failure or defect and goes on, not one that ends at the first (stdlib.md, Tasks; runtime/v1 set.go rule 3).",
+      "killers": [
+        "std/tasks:law:SetPoliciesDecideRestartLogAndStopSiblings"
+      ]
     }
   ]
 }

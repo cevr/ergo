@@ -2,23 +2,70 @@ import strings
 
 let recordUsage = "ergo record [PATH] [-- ARGS...]"
 
-func record(words []string) Answer fails Usage | Refused | ProgramFailed | Hung | Stopped needs Store | Recorder {
-	let mut paths = []string{}
+// recordviewCall is record's program and its arguments.
+type recordviewCall { Path string, Args []string }
+
+// recordviewSplit reads words as record's program and arguments: the first
+// word names the program (default "."), and the words after it, or after
+// "--", are its arguments. The command line's flag parser consumes "--",
+// so a call without it still gives the program its arguments.
+func recordviewSplit(words []string) recordviewCall {
+	let mut path = "."
 	let mut args = []string{}
 	let mut rest = false
+	let mut have = false
 	for w in words {
 		if !rest && w == "--" {
 			rest = true
-		} else if rest {
+		} else if rest || have {
+			rest = true
 			args = args.Append(w)
 		} else {
-			paths = paths.Append(w)
+			path = w
+			have = true
 		}
 	}
-	if paths.Len() > 1 {
-		return Usage{Reason: "record takes one program; its arguments follow --", Usage: recordUsage}
+	recordviewCall{Path: path, Args: args}
+}
+
+// RecordviewSplitKeepsTheProgramAndArguments: the first word is the
+// program and every later word, with or without "--", is one argument.
+law RecordviewSplitKeepsTheProgramAndArguments(words []string) {
+	let plain = recordviewSplit(words)
+	let mut marked = []string{}
+	if words.Len() > 0 && words[0] != "--" {
+		marked = marked.Append(words[0])
+		marked = marked.Append("--")
+		for i in 1..words.Len() {
+			marked = marked.Append(words[i])
+		}
+	} else {
+		marked = words
 	}
-	let path = if paths.Len() == 0 { "." } else { paths[0] }
+	let withMark = recordviewSplit(marked)
+	let mut wantPath = "."
+	let mut wantArgs = []string{}
+	let mut markerSeen = false
+	for i, w in words {
+		if i == 0 {
+			if w != "--" {
+				wantPath = w
+			} else {
+				markerSeen = true
+			}
+		} else if !markerSeen && w == "--" {
+			markerSeen = true
+		} else {
+			wantArgs = wantArgs.Append(w)
+		}
+	}
+	plain.Path == wantPath && withMark.Path == wantPath && plain.Args == wantArgs && withMark.Args == wantArgs
+}
+
+func record(words []string) Answer fails Usage | Refused | ProgramFailed | Hung | Stopped needs Store | Recorder {
+	let call = recordviewSplit(words)
+	let path = call.Path
+	let args = call.Args
 	let r = try Recorder.Record(path, args)
 	let p = ResolveRun(r)
 	let header = "recording\nexe " + r.Exe + "\nroute " + r.Route + "\nargs " + strings.Join(args, " ") + "\nstatus \(p.Status)\ninstructions \(p.Instructions)\ncache-misses \(p.CacheMisses)\nsamples \(p.Samples.Len())\n"
