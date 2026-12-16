@@ -2,9 +2,6 @@ property github.com/cevr/ergo/std/actor.HoldPinAndDepthAgreeWithGo tape h1:OSZxD
 property github.com/cevr/ergo/std/fs.LinkMakesOneFile tape h1:IJp3Rkvtn3tsz2v14JUHfqz4ougANDYLOOxjhBa7vh4= -
 property github.com/cevr/ergo/std/fs.LinkMakesOneFile tape h1:FHXscIUlW7Lazq+AIyJdhaxUSvwzPVk3oW/PgdoWED8= -
 property github.com/cevr/ergo/std/net.UnixBodiesCarryBytesAndDescriptorsAsGo tape h1:5hGLCEuOkqvld9HfHuhd0TjarT7fmJAT626kfycNL0Y= -
-property github.com/cevr/ergo/std/os/host.MountStatsOfShapes tape h1:70DE1X8kjIzuWSFI3lb+nuAgM3Rs0l9kcsuvjDEn4f4= -
-property github.com/cevr/ergo/std/os/host.mountCheck.DarwinMountsAgreeWithGo/under/onDarwinMounts tape h1:DJNbEqxfIUOSutMVqIoNBALRF2ljXqOLyzcviQCYPSM= -
-property github.com/cevr/ergo/std/os/host.mountCheck.DarwinMountsAgreeWithGo/under/onDarwinMounts tape h1:DJNbEqxfIUOSutMVqIoNBALRF2ljXqOLyzcviQCYPSM= f5
 property github.com/cevr/ergo/std/rpc.callCheck.CallAgreesWithGoOnAScriptedAnswer/under/onCallCheck tape h1:ahzdPZ7/3T3s2cm53l75eNettXz6jaCwmrO3zWb6sOY= 8
 property github.com/cevr/ergo/std/strconv.ParseAgreesWithGo tape h1:v0bdYmnng5kdCERCE1fFVHP4wTfbSH2ZFo0zvcARs/w= 1a,0,0,0,0,0,0,1,1
 property github.com/cevr/ergo/std/strconv.ParseCutoffAgreesWithGo tape h1:XGdRh61WOE3VWf3BECwJOWvdCgxJbWHiOKgFzeeEjB4= -
