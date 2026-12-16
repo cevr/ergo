@@ -24,6 +24,18 @@
       "killers": [
         "std/task:law:DefectUnwindsClosersAndExitsLIFO"
       ]
+    },
+    {
+      "name": "task-limit-steps-outcome-ignores-oversteps",
+      "origin": "STD-TASK-LIMIT-STEPS-HAS-A-C-ROW-P3",
+      "file": "std/task/task.ergo",
+      "decl": "OutcomeOf",
+      "from": "\t\treturn OverSteps\n",
+      "to": "\t\treturn Stopped\n",
+      "rule": "OutcomeOf gives a task that ran out its own step budget as OverSteps, not Stopped (runtime.md Tasks 15).",
+      "killers": [
+        "std/task:law:LimitStepsStopsALoopAtItsBudget"
+      ]
     }
   ]
 }
