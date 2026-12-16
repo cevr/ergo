@@ -19,6 +19,7 @@ import (
 	"unsafe"
 
 	"github.com/cevr/ergo/runtime/rt"
+	"github.com/cevr/ergo/runtime/v1/hostfs"
 )
 
 // The bodies of std os (docs/spec/stdlib.md, host packages). Each is a
@@ -1990,6 +1991,28 @@ func OSHostStatfs(path string) (int64, int64, int64, int64, int) {
 		return 0, 0, 0, 0, hostErrno(err)
 	}
 	return int64(st.Blocks), int64(st.Bfree), int64(st.Bavail), statfsUnit(&st), 0
+}
+
+// OSHostGetfsstat is hostfs.Getfsstat's answer packed for std os/host's
+// rawGetfsstat: per mounted filesystem five strings (mount point,
+// source device, fs type, device id, comma-joined options) and three
+// byte counts (total, free, available bytes), flat, and the errno, 0
+// on success. Off Darwin hostfs.Getfsstat fails ENOSYS, as this does.
+//
+//ergo:host
+//ergo:wait none
+func OSHostGetfsstat() ([]string, []int64, int) {
+	mounts, err := hostfs.Getfsstat()
+	if err != nil {
+		return nil, nil, hostErrno(err)
+	}
+	texts := make([]string, 0, len(mounts)*5)
+	counts := make([]int64, 0, len(mounts)*3)
+	for _, m := range mounts {
+		texts = append(texts, m.MountPoint, m.Source, m.FSType, m.DeviceID, strings.Join(m.Options, ","))
+		counts = append(counts, m.Total, m.Free, m.Available)
+	}
+	return texts, counts, 0
 }
 
 // OSHostGetwd is os.Getwd after its $PWD step (std os's Getwd asks $PWD
