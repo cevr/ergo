@@ -1184,6 +1184,7 @@
       "killers": [
         "compiler/hygiene:law:DocsListNamesEveryDocOnce"
       ]
-    }
+    },
+    {"name":"hygiene-cmd-text-scans-call-dropped","origin":"wf10 RESIDUE-TWINNED-RULES-LEAVE-THE-GO-RUNNER","file":"compiler/cmd/ergo/hygiene_cmd.ergo","decl":"CheckRepoHygiene","from":"\thygieneTextScans(root, tracked, whole, fix, &findings)\n","to":"","rule":"The rules that read every tracked text file (RowResidue, NoIssueRefs) are called by the hygiene run: their Go judges are gone, so an uncalled scan lets a comma row or an issue link land.","killers":["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]}
   ]
 }
