@@ -818,6 +818,124 @@ func runInterpCase(m mut interp.Machine, inited mut bool, reuseInits bool, args 
 	interp.Call(m, m.P.Entry, args)
 }
 
+// caseProbeProg is prog with the runner's case-end script probe appended:
+// nb2laws.caseUnanswered calls the ergo_script_unanswered extern (testing
+// Unanswered's body) on whatever machine runs it, so the runner reads the
+// unanswered report of the machine a case ran on. Appended functions keep
+// every existing index, the entry among them; the native tiers judge the
+// unprobed prog, which holds exactly when the probed one does.
+func caseProbeProg(prog mir.Program) mir.Program {
+	let probe = mir.Func{..mir.NewFunc("nb2laws.caseUnanswered", 0, []int{mir.TString}, mir.TString, []int{}, []mir.Ins{
+		mir.Ins{..wbIns(mir.OExt, 0, -1, -1, -1), Xs: []int{}, S: "ergo_script_unanswered"},
+		wbIns(mir.ORet, -1, 0, -1, -1),
+	}, 0), MutArgs: []bool{}}
+	mir.Program{..prog, Funcs: prog.Funcs.Append(probe)}
+}
+
+// scriptUnanswered is machine m's scriptop unanswered report after a case:
+// the appended probe's answer names each Script operation the case left
+// with a held call no Release answered or a release no call took, joined
+// as testing.Unanswered joins them. "" when no probe is held or the
+// ledger is clean. The ledger is the machine's, cells and all, so a
+// report stands until its call is taken; the runner stops here, so no
+// later case reads a stale name.
+func scriptUnanswered(m mut interp.Machine, steps int) string {
+	let fi = progFuncIndex(m.P, "nb2laws.caseUnanswered")
+	if fi < 0 {
+		return ""
+	}
+	m.Steps = steps
+	let r = interp.Call(m, fi, []interp.V{})
+	if r.Kind != interp.RValue {
+		return ""
+	}
+	r.V.S
+}
+
+// caseEvidenceWhy is the failure recorded CaseEvidence owes the case just
+// run on m, or "" when it owes none: testing.TakeCaseEvidence (when the
+// lowered program holds it) is taken here, so a refuted or incomplete
+// submission fails its case in stage 0's words and the cell resets for
+// the next case. A complete submission, or none at all, owes nothing.
+func caseEvidenceWhy(m mut interp.Machine, steps int) string {
+	let fi = progFuncIndex(m.P, "testing.TakeCaseEvidence")
+	if fi < 0 {
+		return ""
+	}
+	m.Steps = steps
+	let r = interp.Call(m, fi, []interp.V{})
+	if r.Kind != interp.RValue {
+		return ""
+	}
+	evidenceWhyOf(m.P.Types, m.P.Funcs[fi].Result, r.V)
+}
+
+// evidenceWhyOf reads a TakeCaseEvidence result value, (active, evidence):
+// inactive owes nothing; an active refuted or incomplete Status owes
+// "refuted bounded campaign: <reason>" or "incomplete bounded campaign:
+// <reason>", stage 0's defaults when the reason is empty. Status is
+// CaseStatus (Complete, Refuted, Incomplete, std/testing/evidence.ergo):
+// its variant index, named by the result type when it can be read, picks
+// the why, and the payload's Reason string fills it.
+func evidenceWhyOf(tab mir.Table, resTy int, v interp.V) string {
+	if v.Xs.Len() < 2 || v.Xs[0].N == 0 {
+		return ""
+	}
+	let ev = v.Xs[1]
+	if ev.Xs.Len() < 6 {
+		return ""
+	}
+	let status = ev.Xs[5]
+	if status.Xs.Len() == 0 {
+		return ""
+	}
+	let reason = status.Xs[0].S
+	let vname = evidenceVariantName(tab, resTy, status.N)
+	if strings.Contains(vname, "Refuted") || (vname == "" && status.N == 1) {
+		let why = if reason != "" { reason } else { "bounded campaign refuted" }
+		return "refuted bounded campaign: " + why
+	}
+	if strings.Contains(vname, "Incomplete") || (vname == "" && status.N == 2) {
+		let why = if reason != "" { reason } else { "bounded campaign hit a hard cap" }
+		return "incomplete bounded campaign: " + why
+	}
+	""
+}
+
+// evidenceVariantName is the name of variant idx of the Status field of
+// the CaseEvidence record of the (bool, CaseEvidence) result type resTy,
+// or "" when the shape is not the one TakeCaseEvidence returns.
+func evidenceVariantName(tab mir.Table, resTy int, idx int) string {
+	if resTy < 0 || resTy >= tab.Types.Len() || tab.Types[resTy].Fields.Len() < 2 {
+		return ""
+	}
+	let evTy = tab.Types[resTy].Fields[1].T
+	if evTy < 0 || evTy >= tab.Types.Len() || tab.Types[evTy].Fields.Len() < 6 {
+		return ""
+	}
+	let stTy = tab.Types[evTy].Fields[5].T
+	if stTy < 0 || stTy >= tab.Types.Len() || idx < 0 || idx >= tab.Types[stTy].Variants.Len() {
+		return ""
+	}
+	let vt = tab.Types[stTy].Variants[idx]
+	if vt < 0 || vt >= tab.Types.Len() {
+		return ""
+	}
+	tab.Types[vt].Name
+}
+
+// caseEndWhy is the failure a finished case still owes the runner: first a
+// Script operation's unanswered held call or unconsumed release, then
+// recorded CaseEvidence refuted or incomplete. "" when the case owes
+// nothing. Probing consumes the evidence take; a clean case resets both.
+func caseEndWhy(m mut interp.Machine, steps int) string {
+	let held = scriptUnanswered(m, steps)
+	if held != "" {
+		return held
+	}
+	caseEvidenceWhy(m, steps)
+}
+
 func isInterpRefusal(r interp.Result) bool {
 	r.Kind == interp.RDefect && !strings.HasPrefix(r.Msg, "panic: ")
 }
@@ -988,7 +1106,8 @@ func planLaw(lp loweredLaw, refs Map[string, RefinedType], cand candidate, opts 
 // SSA), returning the judged program its native tiers share when it holds.
 func judgeInterp(prog mir.Program, plan InputPlan, paramTypes []int, refs Map[string, RefinedType], cand candidate, opts Options) (LawResult, option.Option[judgedProgram]) {
 	let base = lawBase(cand)
-	let ssa = mir.ProgramToSSA(prog)
+	let probed = caseProbeProg(prog)
+	let ssa = mir.ProgramToSSA(probed)
 	for fi in 0..ssa.Funcs.Len() {
 		let errs = mir.Verify(ssa, fi)
 		if errs.Len() > 0 {
@@ -1000,7 +1119,7 @@ func judgeInterp(prog mir.Program, plan InputPlan, paramTypes []int, refs Map[st
 	let mut preSometimes = NewSometimesTracker(cand.sometimesSites)
 	let mut ssaSometimes = NewSometimesTracker(cand.sometimesSites)
 	let reuseInits = canReuseMachineInits(prog)
-	let mut mPre = interp.New(prog, steps)
+	let mut mPre = interp.New(probed, steps)
 	let mut mSsa = interp.New(ssa, steps)
 	let mut preInited = false
 	let mut ssaInited = false
@@ -1034,6 +1153,31 @@ func judgeInterp(prog mir.Program, plan InputPlan, paramTypes []int, refs Map[st
 			)
 		}
 		RecordSometimesHits(&preSometimes, mPre.SometimesHits)
+		let endWhy = caseEndWhy(&mPre, steps)
+		if endWhy != "" {
+			let small = ShrinkInput(prog.Types, refs, paramTypes, cand.paramRefs, args, func(trial []interp.V) bool {
+				let tr = runInterpCase(&mPre, &preInited, reuseInits, trial, steps)
+				if isInterpDisagree(tr) {
+					return true
+				}
+				!isInterpRefusal(tr) && caseEndWhy(&mPre, steps) != ""
+			})
+			return (
+				LawResult{
+					..base,
+					Exhaustive:   plan.Exhaustive,
+					CasesRun:     ran,
+					InterpStatus: VDisagree,
+					InterpWhy:    endWhy,
+					Input:        FormatArgs(prog.Types, cand.pnames, paramTypes, small),
+					NativeWhy:    "interp disagreed",
+					NativeLane:   LaneOfCause("interp disagreed"),
+					RCWhy:        "interp disagreed",
+					RCLane:       LaneOfCause("interp disagreed"),
+				},
+				option.None,
+			)
+		}
 		let rs = runInterpCase(&mSsa, &ssaInited, reuseInits, args, steps)
 		if isInterpDisagree(rs) || isInterpRefusal(rs) {
 			let small = ShrinkInput(prog.Types, refs, paramTypes, cand.paramRefs, args, func(trial []interp.V) bool {
@@ -1057,6 +1201,31 @@ func judgeInterp(prog mir.Program, plan InputPlan, paramTypes []int, refs Map[st
 			)
 		}
 		RecordSometimesHits(&ssaSometimes, mSsa.SometimesHits)
+		let ssaEndWhy = caseEndWhy(&mSsa, steps)
+		if ssaEndWhy != "" {
+			let small = ShrinkInput(prog.Types, refs, paramTypes, cand.paramRefs, args, func(trial []interp.V) bool {
+				let tr = runInterpCase(&mSsa, &ssaInited, reuseInits, trial, steps)
+				if isInterpDisagree(tr) || isInterpRefusal(tr) {
+					return isInterpDisagree(tr)
+				}
+				caseEndWhy(&mSsa, steps) != ""
+			})
+			return (
+				LawResult{
+					..base,
+					Exhaustive:   plan.Exhaustive,
+					CasesRun:     ran,
+					InterpStatus: VDisagree,
+					InterpWhy:    "ssa differs from pre-ssa: " + ssaEndWhy,
+					Input:        FormatArgs(prog.Types, cand.pnames, paramTypes, small),
+					NativeWhy:    "ssa disagreed",
+					NativeLane:   LaneOfCause("ssa disagreed"),
+					RCWhy:        "ssa disagreed",
+					RCLane:       LaneOfCause("ssa disagreed"),
+				},
+				option.None,
+			)
+		}
 	}
 	let (preSomeMsg, preSomeOk) = CheckSometimes(preSometimes, ran)
 	if !preSomeOk {
@@ -1964,3 +2133,153 @@ let releaseModule = "type Closer { own Close() }\n\ntype Two int where it >= 0 &
 // releaseModuleHolds is releaseModule with a law that holds over every one of
 // its 20 cases, so the counted native route judges a hold and its live blocks.
 let releaseModuleHolds = "type Closer { own Close() }\n\ntype Two int where it >= 0 && it <= 19\n\ntype Meter {\n\tStep(n Two) bool,\n\n\tlaw StepBelow(n Two) { Step(n) },\n}\n\ntype Counter { seen int } implements Meter, Closer\n\nfunc NewCounter() Counter { Counter{0} }\n\nfunc Step(_ Counter, n Two) bool { int(n) <= 19 }\n\nfunc Close(_ Counter) { }\n"
+// caseEndPrelude is the fixture std prelude of FixtureWithStdRunsAmbientAssert
+// (MountFixtureStd's) grown wideLawPrelude's Task, so a task.Go call lowers.
+let caseEndPrelude = "type TestAmbient {\n\tfolder() TestDirectory,\n}\n\n" +
+	"extern go github.com/cevr/ergo/runtime/v1.TestDirectory type TestDirectory {\n\tName() string,\n\tcaseFolderOnly(),\n}\n\n" +
+	"func TestFolderHandle() TestDirectory needs TestAmbient { TestAmbient.folder() }\n\n" +
+	"func TestFolder() string needs TestAmbient { TestFolderHandle().Name() }\n\n" +
+	"type Closer {\n\town Close(),\n}\n\n" +
+	"type Keeping[T own] {\n\town drain() []T,\n}\n\n" +
+	"extern go github.com/cevr/ergo/runtime/v1.Task type Task[T own, E] {\n\truntimeOnly(),\n\town Wait() T fails E,\n\tStop(),\n\t..Closer,\n\t..Keeping[T],\n}\n"
+
+// caseEndTestingSrc is the fixture std testing package: the Script and Op
+// shape of compiler/nb2/fromcheck's derivedScriptStd, grown the evidence
+// types and the native evidence body of std/testing (recordBody bound to
+// the RecordCaseEvidence extern by caseEndExterns's row, TakeCaseEvidence
+// taking and resetting its cell).
+let caseEndTestingSrc = "import sync\n\n" +
+	"extern go github.com/cevr/ergo/runtime/v1.Op type Op[A, F] {\n\truntimeOnly(),\n\tAnswer(f F),\n\tCalls() []A,\n\tHold(),\n\tRelease(f F),\n\tHeld() []A,\n\tUnread() []A,\n\tWaitCall(),\n}\n\n" +
+	"extern go github.com/cevr/ergo/runtime/v1.ScriptUnanswered func Unanswered() string\n\n" +
+	"type Of[T] {}\n\ntype NoArgs {}\n\n" +
+	"type Script[S] derive Provider(Of[S](), Of[Op](), Of[NoArgs]())\n\n" +
+	"extern go github.com/cevr/ergo/runtime/v1.NewOp func newOp[A, F](script string, op string) Op[A, F]\n\n" +
+	"type CaseStatus = EvidenceComplete{} | EvidenceRefuted{Reason string} | EvidenceIncomplete{Reason string}\n\n" +
+	"type CaseEvidence {\n\tTested int,\n\tMatched int,\n\tPlanned int,\n\tScope string,\n\tSummary string,\n\tStatus CaseStatus,\n}\n\n" +
+	"extern go github.com/cevr/ergo/runtime/v1.RecordCaseEvidence func recordCaseEvidence(\n\ttested int,\n\tmatched int,\n\tplanned int,\n\tscope string,\n\tsummary string,\n\tcomplete bool,\n\trefuted bool,\n\treason string,\n)\n\n" +
+	"func RecordCaseEvidence(ev CaseEvidence) {\n\tlet (complete, refuted, reason) = match ev.Status {\n\tcase EvidenceComplete:\n\t\t(true, false, \"\")\n\tcase EvidenceRefuted as ref:\n\t\t(false, true, ref.Reason)\n\tcase EvidenceIncomplete as inc:\n\t\t(false, false, inc.Reason)\n\t}\n\trecordCaseEvidence(ev.Tested, ev.Matched, ev.Planned, ev.Scope, ev.Summary, complete, refuted, reason)\n}\n\n" +
+	"type caseEvidenceAccum {\n\tactive bool,\n\ttested int,\n\tmatched int,\n\tplanned int,\n\tscope string,\n\tsummary string,\n\tcomplete bool,\n\trefuted bool,\n\treason string,\n}\n\n" +
+	"let caseEvidenceState = sync.NewRef[caseEvidenceAccum](caseEvidenceAccum{active: false, tested: 0, matched: 0, planned: 0, scope: \"\", summary: \"\", complete: false, refuted: false, reason: \"\"})\n\n" +
+	"func recordBody(tested int, matched int, planned int, scope string, summary string, complete bool, refuted bool, reason string) {\n\tlet incomplete = !complete && !refuted\n\tcaseEvidenceState.Update(func(st caseEvidenceAccum) caseEvidenceAccum {\n\t\tif !st.active {\n\t\t\treturn caseEvidenceAccum{active: true, tested: tested, matched: matched, planned: planned, scope: scope, summary: summary, complete: complete, refuted: refuted, reason: reason}\n\t\t}\n\t\tlet scopeJoined = if st.scope == \"\" { scope } else if scope != \"\" && scope != st.scope { st.scope + \"; \" + scope } else { st.scope }\n\t\tlet summaryJoined = if st.summary == \"\" { summary } else if summary != \"\" { st.summary + \"; \" + summary } else { st.summary }\n\t\tlet reasonKept = if st.reason != \"\" { st.reason } else if refuted || incomplete { reason } else { st.reason }\n\t\tcaseEvidenceAccum{active: true, tested: st.tested + tested, matched: st.matched + matched, planned: st.planned + planned, scope: scopeJoined, summary: summaryJoined, complete: if refuted || incomplete { false } else { st.complete && complete }, refuted: st.refuted || refuted, reason: reasonKept}\n\t})\n}\n\n" +
+	"func statusOf(refuted bool, complete bool, reason string) CaseStatus {\n\tif refuted {\n\t\tEvidenceRefuted{Reason: reason}\n\t} else if !complete {\n\t\tEvidenceIncomplete{Reason: reason}\n\t} else {\n\t\tEvidenceComplete\n\t}\n}\n\n" +
+	"func publicEvidence(active bool, tested int, matched int, planned int, scope string, summary string, refuted bool, complete bool, reason string) (bool, CaseEvidence) {\n\tif !active {\n\t\treturn (false, CaseEvidence{Tested: 0, Matched: 0, Planned: 0, Scope: \"\", Summary: \"\", Status: EvidenceComplete})\n\t}\n\t(true, CaseEvidence{Tested: tested, Matched: matched, Planned: planned, Scope: scope, Summary: summary, Status: statusOf(refuted, complete, reason)})\n}\n\n" +
+	"func TakeCaseEvidence() (bool, CaseEvidence) {\n\tlet st = sync.Modify(caseEvidenceState, func(s caseEvidenceAccum) (caseEvidenceAccum, caseEvidenceAccum) {\n\t\t(s, caseEvidenceAccum{active: false, tested: 0, matched: 0, planned: 0, scope: \"\", summary: \"\", complete: false, refuted: false, reason: \"\"})\n\t})\n\tpublicEvidence(st.active, st.tested, st.matched, st.planned, st.scope, st.summary, st.refuted, st.complete, st.reason)\n}\n"
+
+// caseEndSyncSrc is the fixture std sync package trimmed to Ref: the cell
+// the evidence accumulator lives in.
+let caseEndSyncSrc = "extern go github.com/cevr/ergo/runtime/v1.Ref type Ref[T] {\n\truntimeOnly(),\n\tGet() T,\n\tSet(v T),\n\tUpdate(f func(v T) T),\n}\n\n" +
+	"extern go github.com/cevr/ergo/runtime/v1.NewRef func NewRef[T](v T) Ref[T]\n\n" +
+	"extern go github.com/cevr/ergo/runtime/v1.RefModify func Modify[T, R](r Ref[T], f func(v T) (R, T)) R\n"
+
+// caseEndExterns is the fixture std native rows: MountFixtureStd's testdir
+// rows, the scriptop rows of fromcheck's derivedScriptRows, the strings
+// finder, the Ref cell rows, and RecordCaseEvidence bound to testing's
+// recordBody.
+let caseEndExterns = "github.com/cevr/ergo/runtime/v1.TestDirectory\tt\ttestdir\n" +
+	"github.com/cevr/ergo/runtime/v1.TestDirectory.Name\tc\tergo_testdir_name\th\tstring\n" +
+	"github.com/cevr/ergo/runtime/v1.Op\tt\tscriptop\n" +
+	"github.com/cevr/ergo/runtime/v1.NewOp\tc\tergo_script_new_op\tdesc,string,string\th\n" +
+	"github.com/cevr/ergo/runtime/v1.Op.Answer\tc\tergo_script_answer\th,F\t\n" +
+	"github.com/cevr/ergo/runtime/v1.Op.Calls\tc\tergo_script_calls\th\t[]A\n" +
+	"github.com/cevr/ergo/runtime/v1.Op.Hold\tc\tergo_script_hold\th\t\n" +
+	"github.com/cevr/ergo/runtime/v1.Op.Release\tc\tergo_script_release\th,F\t\n" +
+	"github.com/cevr/ergo/runtime/v1.Op.Held\tc\tergo_script_held\th\t[]A\n" +
+	"github.com/cevr/ergo/runtime/v1.Op.Unread\tc\tergo_script_unread\th\t[]A\n" +
+	"github.com/cevr/ergo/runtime/v1.Op.WaitCall\tc\tergo_script_wait_call\th\t\n" +
+	"github.com/cevr/ergo/runtime/v1.ScriptUnanswered\tc\tergo_script_unanswered\t\tstring\n" +
+	"strings.Index\tc\tergo_std_find_substring\tstring,string\tint\n" +
+	"github.com/cevr/ergo/runtime/v1.Ref\tt\tcell\n" +
+	"github.com/cevr/ergo/runtime/v1.NewRef\tc\tergo_ref_new\tdesc,T\th\n" +
+	"github.com/cevr/ergo/runtime/v1.RefModify\tc\tergo_ref_modify\th,func\tR\n" +
+	"github.com/cevr/ergo/runtime/v1.Ref.Get\tc\tergo_ref_get\th\tT\n" +
+	"github.com/cevr/ergo/runtime/v1.Ref.Set\tc\tergo_ref_set\th,T\t\n" +
+	"github.com/cevr/ergo/runtime/v1.Ref.Update\tc\tergo_ref_update\th,func(T)T\t\n" +
+	"github.com/cevr/ergo/runtime/v1.RecordCaseEvidence\ttesting\trecordBody\n"
+
+// caseEndDemoSrc is the synthetic demo program of
+// LawRunnerFailsOnUnansweredScriptAndIncompleteEvidence: one true law per
+// k (which mod 3) that finishes owing the runner — a Script call held
+// (0), evidence incomplete (1), evidence refuted (2). The evidence laws
+// take once first so TakeCaseEvidence is lowered into their program, as a
+// real submission's consumer would have it.
+func caseEndDemoSrc(k int) string {
+	let head = "import task\nimport testing\n\ntype Absent { Key string }\n\ntype store {\n\tGet(k string) int fails Absent,\n}\n\n"
+	if k == 0 {
+		return head + "law LeavesHeldCall() {\n\tlet s = testing.Script[store]{}\n\ts.Get.Hold()\n\twith context { store: s } {\n\t\tlet t = task.Go() { store.Get(\"first\") }\n\t\ts.Get.WaitCall()\n\t\tlet _ = t\n\t\ttrue\n\t}\n}\n"
+	}
+	if k == 1 {
+		return head + "law RecordsIncompleteEvidence() {\n\tlet _ = testing.TakeCaseEvidence()\n\ttesting.RecordCaseEvidence(testing.CaseEvidence{Tested: 3, Matched: 1, Planned: 5, Scope: \"cap\", Summary: \"cap\", Status: testing.EvidenceIncomplete{Reason: \"cap\"}})\n\ttrue\n}\n"
+	}
+	head + "law RecordsRefutedEvidence() {\n\tlet _ = testing.TakeCaseEvidence()\n\ttesting.RecordCaseEvidence(testing.CaseEvidence{Tested: 3, Matched: 1, Planned: 5, Scope: \"cap\", Summary: \"cap\", Status: testing.EvidenceRefuted{Reason: \"mismatch\"}})\n\ttrue\n}\n"
+}
+
+// caseEndModule loads caseEndDemoSrc(which mod 3) over the fixture std
+// tree (MountFixtureStd grown testing, task, strings and sync packages and
+// the rows they lower by) in a fresh memory file system.
+func caseEndModule(which uint8) option.Option[Loaded] {
+	let k = int(which) % 3
+	let mem = fstest.NewMemory()
+	if !MountFixtureStd(mem) {
+		return option.None
+	}
+	for d in []string{"/std/strings", "/std/task", "/std/sync", "/std/testing", "/ws/demo"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return option.None }
+	}
+	let writes = []string{"/std/prelude.ergo", "/std/native.externs", "/std/strings/strings.ergo", "/std/task/task.ergo", "/std/sync/sync.ergo", "/std/testing/testing.ergo", "/ws/ergo.mod", "/ws/demo/demo.ergo"}
+	let bodies = []string{
+		caseEndPrelude,
+		caseEndExterns,
+		"extern go strings.Index func Index(s string, sub string) int\nfunc Contains(s string, sub string) bool { Index(s, sub) >= 0 }\n",
+		"extern go github.com/cevr/ergo/runtime/v1.Go func Go[T own, E, R](body own func() T fails E needs R defects) Task[T, E] needs R\n",
+		caseEndSyncSrc,
+		caseEndTestingSrc,
+		"module demo\n",
+		caseEndDemoSrc(k),
+	}
+	for i, path in writes {
+		mem.WriteFile(path, bodies[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return option.None }
+	}
+	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		LoadPackages("/ws", "", []string{"./demo"}) catch { case LoadError: return option.None }
+	}
+	option.Some{Value: loaded}
+}
+
+// LawRunnerFailsOnUnansweredScriptAndIncompleteEvidence: a law case that
+// finishes true still fails when it owes the case end — a Script call
+// left held (which 0 mod 3: the unanswered report), or recorded
+// CaseEvidence incomplete (1) or refuted (2): the runner disagrees with
+// the case-end why, never holds. Mutant nb2-laws-ignores-unanswered-script
+// drops the script probe from caseEndWhy, and the held case then holds.
+law LawRunnerFailsOnUnansweredScriptAndIncompleteEvidence(which uint8) {
+	let k = int(which) % 3
+	let loaded = match caseEndModule(which) {
+	case option.Some as l:
+		l.Value
+	case option.None:
+		return false
+	}
+	let sum = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false})
+	if sum.Total != 1 || sum.Results.Len() != 1 {
+		return false
+	}
+	let r = sum.Results[0]
+	let want = if k == 0 {
+		"LeavesHeldCall"
+	} else if k == 1 {
+		"RecordsIncompleteEvidence"
+	} else {
+		"RecordsRefutedEvidence"
+	}
+	if r.Name != want || r.InterpStatus != VDisagree {
+		return false
+	}
+	if k == 0 {
+		return strings.Contains(r.InterpWhy, "has a held call that no Release answered")
+	}
+	if k == 1 {
+		return r.InterpWhy == "incomplete bounded campaign: cap"
+	}
+	r.InterpWhy == "refuted bounded campaign: mismatch"
+}
+
