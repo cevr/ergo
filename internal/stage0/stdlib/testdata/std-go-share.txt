@@ -119,6 +119,9 @@ exec	hostStartInteractive	host
 exec	hostStartInteractiveIn	host
 exec	hostStartWithPTY	host
 exec	hostWaitDetached	host
+exec	ptynativeGoOpenPipe	host
+exec	ptynativeGoPipe	type
+exec	ptynativeGoReattachPipe	host
 exec	Running	type
 exec	confine	provider
 exec	confineSink	provider
@@ -252,6 +255,7 @@ hmac	sum512	library	I22-B22CLASS: crypto/hmac with sha512 through import go (bat
 host	hostEnv	host
 host	hostLocal	host
 host	hostZone	host
+host	rawGetfsstat	host
 host	rawStatfs	host
 http	BadEscape	type
 http	BodyFile	type

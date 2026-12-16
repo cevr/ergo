@@ -280,12 +280,16 @@ static uint8_t *task_held(ErgoTask *k) { return (uint8_t *)k + TASK_BUF; }
 
 void ergo_task_drop_payload(void *h) {
     ErgoTask *k = (ErgoTask *)h;
-    if (k->taken == 0u) {
+    if (k->taken == 0u && k->tag >= 0) {
         ergo_desc_drop(k->tag == 0 ? k->t : k->e, task_held(k));
     }
     if (k->ctx_head != NULL) {
         ergo_handle_drop(k->ctx_head);
     }
+}
+
+void ergo_task_set_status(void *h, int64_t status) {
+    ((ErgoTask *)h)->tag = -status;
 }
 
 static uint64_t task_span(const ErgoTask *k) { return k->t->size > k->e->size ? k->t->size : k->e->size; }
@@ -340,6 +344,11 @@ void *ergo_task_go(void *body, const ErgoTypeDesc *t, const ErgoTypeDesc *e, uin
 void ergo_task_exit(void *out, void *h, uint64_t e_off) {
     ErgoTask *k = (ErgoTask *)h;
     uint8_t *o = (uint8_t *)out;
+    if (k->tag < 0) {
+        if (k->e != NULL) task_zero(o + e_off, k->e->size);
+        *(int64_t *)o = -k->tag;
+        return;
+    }
     if (k->tag == 0) {
         if (k->e != NULL) {
             task_zero(o + e_off, k->e->size);
@@ -545,8 +554,7 @@ _Noreturn void ergo_exit_defect(const uint8_t *text, int64_t n) {
     ergo_sys_exit(2);
 }
 
-void ergo_exit_unwind(void) {
-    ErgoExits *x = exits_now();
+static void exit_unwind(ErgoExits *x) {
     while (x->len > 0u) {
         void *a = x->stack[--x->len];
         if (a != NULL) {
@@ -555,3 +563,7 @@ void ergo_exit_unwind(void) {
     }
     exit_settle(x);
 }
+
+void ergo_exit_unwind(void) { exit_unwind(exits_now()); }
+
+void ergo_exit_unwind_of(ErgoExits *x) { exit_unwind(x); }
