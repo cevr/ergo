@@ -837,7 +837,23 @@ func machoExecSeededMain() Object fails UndefinedLabel | Unencodable {
 // and refuses an undefined name not listed here, so a misspelt import
 // fails at the link, not at dyld. Mach-O names carry C's leading
 // underscore (WriteMachO64 adds none).
-let libSystemSymbols = []string{"___error", "_exit", "_write"}
+let libSystemSymbols = []string{
+	"__NSGetExecutablePath", "___error", "__exit", "__tlv_bootstrap", "_abort", "_accept", "_arc4random_buf",
+	"_bind", "_bzero", "_calloc", "_chdir", "_clock_gettime", "_close", "_closedir", "_connect", "_dup",
+	"_dup2", "_execve", "_exit", "_faccessat", "_fchmod", "_fchmodat", "_fclonefileat", "_fcntl", "_fdopendir",
+	"_flock", "_fork", "_free", "_fstat", "_fstatat", "_fsync", "_getcwd", "_getenv", "_getpagesize",
+	"_getpeername", "_getpid", "_getppid", "_getrlimit", "_getsockname", "_getsockopt", "_grantpt", "_ioctl",
+	"_isatty", "_kevent", "_kill", "_kqueue", "_linkat", "_listen", "_lseek", "_madvise", "_memcmp", "_memcpy",
+	"_memmove", "_memset", "_mkdirat", "_mmap", "_munmap", "_nanosleep", "_open", "_openat",
+	"_os_sync_wait_on_address", "_os_sync_wake_by_address_all", "_os_sync_wake_by_address_any", "_pipe",
+	"_poll", "_posix_openpt", "_pread", "_proc_pidinfo", "_pthread_create", "_pthread_join",
+	"_pthread_key_create", "_pthread_mutex_lock", "_pthread_mutex_unlock", "_pthread_once",
+	"_pthread_setspecific", "_pthread_sigmask", "_ptsname_r", "_pwrite", "_raise", "_read", "_readdir",
+	"_readlinkat", "_recvmsg", "_renameat", "_renameatx_np", "_sched_yield", "_sendmsg", "_setpgid", "_setsid",
+	"_setsockopt", "_sigaction", "_sigpending", "_sigprocmask", "_sigwait", "_socket", "_stat", "_statfs",
+	"_strlen", "_strncmp", "_symlinkat", "_sysconf", "_sysctl", "_tcgetattr", "_tcsetattr", "_unlinkat",
+	"_unlockpt", "_wait4", "_write",
+}
 
 // machoImageLayout is what machoImageLayoutOf reads from an image's load
 // commands for a caller that goes on to read its code.
@@ -1065,6 +1081,17 @@ test MachOLinkRefusesAnImportLibSystemDoesNotList {
 		Linked{Image: []byte{}, Entry: uint64(0), Syms: Map[string, uint64]{}, Stats: LinkStats{InputSections: 0, InputBytes: uint64(0), SectionsCopied: 0, BytesCopied: uint64(0), InputRelocs: 0, RelocsApplied: 0, GotSlots: 0}, BuildId: []byte{}}
 	}
 	assert strings.HasPrefix(why, "import: input 0: undefined symbol _wirte ")
+	// A name the darwin prebuilt runtime imports (_pthread_create, in
+	// libSystemSymbols) links: the list is exactly what those objects
+	// leave undefined.
+	let mut o2 = NewObject(ArchARM64)
+	let sym2 = o2.EnsureUndefSym("_pthread_create")
+	let mut a2 = NewArm64Asm()
+	a2.Call(sym2)
+	a2.a64Put(a64I(A64Ret, uint8(0), A64Lr, uint8(0)))
+	let _ = try EmitFunc(&o2, "main", BindGlobal, &a2)
+	let raw2 = try WriteMachO64(o2)
+	let _ = try LinkExecutable(LinkMachO64, [][]byte{raw2}, "main")
 }
 
 // MachOExecutableIsWellFormed: a seeded pair of arm64 Mach-O objects (a
