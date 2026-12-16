@@ -1,0 +1,783 @@
+// Package task: gen.ergo is the runner of a workspace's generators:
+// what each gen line reads and writes, the graph their last runs give,
+// the content key that makes a node a hit, and --check's copy run
+// (internal/task/gen.go, task.go record and tree.go hasher).
+
+import compiler/lawcache
+import exec
+import filepath
+import fs
+import hex
+import option
+import sha256
+import slices
+import strconv
+import strings
+import sync
+
+// GenReport is what a generator run did: the lines it prints and the
+// files or generators it fails on.
+type GenReport {
+	Lines        []string,
+	Stale        []string,
+	Contradicted []string,
+}
+
+// genOutput is one file a node's last run wrote and the digest it held.
+type genOutput {
+	Path   string,
+	Digest string,
+}
+
+// genRecord is a node's stored result (ergo-task/2 lines: env, in, dir,
+// out), the format stage 0's task record uses.
+type genRecord {
+	Env      string,
+	Files    []string,
+	Dirs     []string,
+	FileSums []string,
+	DirSums  []string,
+	Outs     []genOutput,
+}
+
+// genLook is one lookup of a node in the store.
+type genLook {
+	Stored []genOutput,
+	Hit    bool,
+	Why    string,
+	Err    string,
+}
+
+// genKeyResult is a node's content key over the inputs in the tree now.
+type genKeyResult {
+	Key      string,
+	FileSums []string,
+	DirSums  []string,
+	Err      string,
+}
+
+func genEncodeRecord(rec genRecord) string {
+	let mut b = "ergo-task/2\n"
+	b = b + "env " + strconv.Quote(rec.Env) + "\n"
+	for i in 0..rec.Files.Len() {
+		b = b + "in " + rec.FileSums[i] + " " + rec.Files[i] + "\n"
+	}
+	for i in 0..rec.Dirs.Len() {
+		b = b + "dir " + rec.DirSums[i] + " " + rec.Dirs[i] + "\n"
+	}
+	for o in rec.Outs {
+		b = b + "out " + o.Digest + " " + o.Path + "\n"
+	}
+	b
+}
+
+func genDecodeRecord(text string) option.Option[genRecord] {
+	let lines = strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+	if lines.Len() < 2 || lines[0] != "ergo-task/2" {
+		return option.None
+	}
+	let mut env = ""
+	let mut files = []string{}
+	let mut dirs = []string{}
+	let mut fileSums = []string{}
+	let mut dirSums = []string{}
+	let mut outs = []genOutput{}
+	for li in 1..lines.Len() {
+		let line = lines[li]
+		let (key, rest) = match strings.Cut(line, " ") {
+		case option.Some[strings.Halves] as h:
+			(h.Value.Before, h.Value.After)
+		case option.None:
+			return option.None
+		}
+		if key == "env" {
+			env = strconv.Unquote(rest) catch {
+			case strconv.Malformed:
+				return option.None
+			}
+		} else if key == "in" || key == "dir" || key == "out" {
+			let (sum, pathPart) = match strings.Cut(rest, " ") {
+			case option.Some[strings.Halves] as h:
+				(h.Value.Before, h.Value.After)
+			case option.None:
+				return option.None
+			}
+			if key == "in" {
+				fileSums = fileSums.Append(sum)
+				files = files.Append(pathPart)
+			} else if key == "dir" {
+				dirSums = dirSums.Append(sum)
+				dirs = dirs.Append(pathPart)
+			} else {
+				outs = outs.Append(genOutput{Path: pathPart, Digest: sum})
+			}
+		} else {
+			return option.None
+		}
+	}
+	option.Some[genRecord]{Value: genRecord{Env: env, Files: files, Dirs: dirs, FileSums: fileSums, DirSums: dirSums, Outs: outs}}
+}
+
+func genSortedUnique(items []string) []string {
+	let sorted = slices.Sort(slices.Clone(items))
+	let mut out = []string{}
+	for item in sorted {
+		if out.Len() == 0 || out[out.Len()-1] != item {
+			out = out.Append(item)
+		}
+	}
+	out
+}
+
+func genIdent(n Node) string {
+	strings.Join(n.Argv, "\x00") + "\x01" + strings.Join(n.Reads, "\x00")
+}
+
+func genClassOf(n Node) string {
+	if n.Vouched {
+		"vouched: declared reads"
+	} else {
+		"derived"
+	}
+}
+
+func genLastKey(root string, n Node) string {
+	lawcache.Key([]string{"task last", root, n.Name, genIdent(n)})
+}
+
+func genSkipRel(rel string) bool {
+	for part in strings.Split(rel, "/") {
+		if part == ".git" || strings.HasPrefix(part, ScratchPrefix) {
+			return true
+		}
+	}
+	false
+}
+
+func genWalkTree(root string, startRel string) ([]string, string) needs fs.Files {
+	let mut out = []string{}
+	let mut pending = []string{startRel}
+	let mut n = 1
+	for n > 0 {
+		n = n - 1
+		let rel = pending[n]
+		if rel != "." && genSkipRel(rel) {
+			continue
+		}
+		let abs = if rel == "." { root } else { filepath.Join([]string{root, rel}) }
+		let st = fs.Files.Lstat(abs) catch {
+		case fs.NotFound as nf:
+			return ([]string{}, nf.Path + ": not found")
+		case fs.Denied as dn:
+			return ([]string{}, dn.Path + ": permission denied")
+		case fs.Failed as ff:
+			return ([]string{}, ff.Path + ": " + ff.Reason)
+		}
+		out = out.Append(rel)
+		if st.Dir {
+			let names = fs.Files.ReadDir(abs) catch {
+			case fs.NotFound as nf:
+				return ([]string{}, nf.Path + ": not found")
+			case fs.Denied as dn:
+				return ([]string{}, dn.Path + ": permission denied")
+			case fs.Failed as ff:
+				return ([]string{}, ff.Path + ": " + ff.Reason)
+			}
+			let sorted = slices.Sort(slices.Clone(names))
+			let mut i = sorted.Len()
+			for i > 0 {
+				i = i - 1
+				let child = if rel == "." { sorted[i] } else { rel + "/" + sorted[i] }
+				if n < pending.Len() {
+					pending[n] = child
+				} else {
+					pending = pending.Append(child)
+				}
+				n = n + 1
+			}
+		}
+	}
+	(out, "")
+}
+
+func genSnapshot(root string) (Map[string, string], string) needs fs.Files {
+	let walked, walkErr = genWalkTree(root, ".")
+	if walkErr != "" {
+		return (Map[string, string]{}, walkErr)
+	}
+	let mut snap = Map[string, string]{}
+	for rel in walked {
+		if rel == "." {
+			continue
+		}
+		let abs = filepath.Join([]string{root, rel})
+		let st = fs.Files.Lstat(abs) catch {
+		case fs.NotFound as nf:
+			return (Map[string, string]{}, nf.Path + ": not found")
+		case fs.Denied as dn:
+			return (Map[string, string]{}, dn.Path + ": permission denied")
+		case fs.Failed as ff:
+			return (Map[string, string]{}, ff.Path + ": " + ff.Reason)
+		}
+		if st.Dir {
+			continue
+		}
+		let text = fs.Files.ReadFile(abs) catch {
+		case fs.NotFound as nf:
+			return (Map[string, string]{}, nf.Path + ": not found")
+		case fs.Denied as dn:
+			return (Map[string, string]{}, dn.Path + ": permission denied")
+		case fs.Failed as ff:
+			return (Map[string, string]{}, ff.Path + ": " + ff.Reason)
+		}
+		snap = snap.Put(rel, hex.Encode(sha256.Sum(text)))
+	}
+	(snap, "")
+}
+
+func genChanged(before Map[string, string], after Map[string, string]) []string {
+	let mut out = []string{}
+	for p, d in after {
+		match before.Get(p) {
+		case option.Some[string] as b:
+			if b.Value != d {
+				out = out.Append(p)
+			}
+		case option.None:
+			out = out.Append(p)
+		}
+	}
+	for p, _ in before {
+		if after.Get(p) == option.None {
+			out = out.Append(p)
+		}
+	}
+	genSortedUnique(out)
+}
+
+func genDigest(root string, rel string) (string, string) needs fs.Files {
+	let abs = filepath.Join([]string{root, rel})
+	let st = fs.Files.Lstat(abs) catch {
+	case fs.NotFound:
+		return ("-", "")
+	case fs.Denied as dn:
+		return ("", dn.Path + ": permission denied")
+	case fs.Failed as ff:
+		if strings.Contains(ff.Reason, "not a directory") || strings.Contains(ff.Reason, "no such file") {
+			return ("-", "")
+		}
+		return ("", ff.Path + ": " + ff.Reason)
+	}
+	if st.Dir {
+		return ("-", "")
+	}
+	let text = fs.Files.ReadFile(abs) catch {
+	case fs.NotFound:
+		return ("-", "")
+	case fs.Denied as dn:
+		return ("", dn.Path + ": permission denied")
+	case fs.Failed as ff:
+		if strings.Contains(ff.Reason, "not a directory") || strings.Contains(ff.Reason, "no such file") {
+			return ("-", "")
+		}
+		return ("", ff.Path + ": " + ff.Reason)
+	}
+	(hex.Encode(sha256.Sum(text)), "")
+}
+
+func genListing(root string, rel string) (string, string) needs fs.Files {
+	let abs = filepath.Join([]string{root, rel})
+	let names = fs.Files.ReadDir(abs) catch {
+	case fs.NotFound:
+		return ("-", "")
+	case fs.Denied as dn:
+		return ("", dn.Path + ": permission denied")
+	case fs.Failed as ff:
+		if strings.Contains(ff.Reason, "not a directory") || strings.Contains(ff.Reason, "no such file") {
+			return ("-", "")
+		}
+		return ("", ff.Path + ": " + ff.Reason)
+	}
+	let sorted = slices.Sort(slices.Clone(names))
+	let mut parts = []string{}
+	for name in sorted {
+		let st = fs.Files.Lstat(filepath.Join([]string{abs, name})) catch {
+		case fs.NotFound as nf:
+			return ("", nf.Path + ": not found")
+		case fs.Denied as dn:
+			return ("", dn.Path + ": permission denied")
+		case fs.Failed as ff:
+			return ("", ff.Path + ": " + ff.Reason)
+		}
+		let mark = if st.Dir { "d" } else { "f" }
+		parts = parts.Append(mark + name + "\x00")
+	}
+	(hex.Encode(sha256.Sum(strings.Join(parts, ""))), "")
+}
+
+func genReadsOf(root string, reads []string) ([]string, []string, string) needs fs.Files {
+	let mut files = []string{}
+	let mut dirs = []string{}
+	for p in reads {
+		let abs = filepath.Join([]string{root, p})
+		let st = fs.Files.Stat(abs) catch {
+		case fs.NotFound:
+			files = files.Append(p)
+			dirs = dirs.Append(p)
+			dirs = dirs.Append(filepath.Dir(p))
+			continue
+		case fs.Denied as dn:
+			return ([]string{}, []string{}, dn.Path + ": permission denied")
+		case fs.Failed as ff:
+			return ([]string{}, []string{}, ff.Path + ": " + ff.Reason)
+		}
+		if !st.Dir {
+			files = files.Append(p)
+			dirs = dirs.Append(filepath.Dir(p))
+			continue
+		}
+		let walked, werr = genWalkTree(root, filepath.Clean(p))
+		if werr != "" {
+			return ([]string{}, []string{}, werr)
+		}
+		for rel in walked {
+			let rst = fs.Files.Lstat(filepath.Join([]string{root, rel})) catch {
+			case fs.NotFound as nf:
+				return ([]string{}, []string{}, nf.Path + ": not found")
+			case fs.Denied as dn:
+				return ([]string{}, []string{}, dn.Path + ": permission denied")
+			case fs.Failed as ff:
+				return ([]string{}, []string{}, ff.Path + ": " + ff.Reason)
+			}
+			if rst.Dir {
+				dirs = dirs.Append(rel)
+			} else {
+				files = files.Append(rel)
+			}
+		}
+	}
+	(files, dirs, "")
+}
+
+func genContentKey(n Node, env string, files []string, dirs []string, root string) genKeyResult needs fs.Files {
+	let mut fileSums = []string{}
+	let mut dirSums = []string{}
+	let mut parts = []string{"task entry", n.Name, genIdent(n), env}
+	for f in files {
+		let (d, de) = genDigest(root, f)
+		if de != "" {
+			return genKeyResult{Key: "", FileSums: []string{}, DirSums: []string{}, Err: de}
+		}
+		fileSums = fileSums.Append(d)
+		parts = parts.Append("f " + f + " " + d)
+	}
+	for dir in dirs {
+		let (l, le) = genListing(root, dir)
+		if le != "" {
+			return genKeyResult{Key: "", FileSums: []string{}, DirSums: []string{}, Err: le}
+		}
+		dirSums = dirSums.Append(lawcache.Key([]string{l}))
+		parts = parts.Append("d " + dir + " " + l)
+	}
+	genKeyResult{Key: lawcache.Key(parts), FileSums: fileSums, DirSums: dirSums, Err: ""}
+}
+
+func genFirstDiff(a string, b string) string {
+	let al = strings.Split(a, "\n")
+	let bl = strings.Split(b, "\n")
+	let n = if al.Len() > bl.Len() { al.Len() } else { bl.Len() }
+	for i in 0..n {
+		let x = if i < al.Len() { al[i] } else { "" }
+		let y = if i < bl.Len() { bl[i] } else { "" }
+		if x != y {
+			return strconv.Quote(x) + " -> " + strconv.Quote(y)
+		}
+	}
+	"(the same lines)"
+}
+
+// genStore keeps a node's records: by key in memory for the run, and
+// under cache/task/gen when the cache folder is set.
+type genStore {
+	Cache string,
+	State sync.Ref[genStoreState],
+}
+
+type genStoreState {
+	Entries Map[string, string],
+}
+
+func genStoreNew(cache string) genStore {
+	genStore{Cache: cache, State: sync.NewRef(genStoreState{Entries: Map[string, string]{}})}
+}
+
+func genStoreGet(s genStore, key string) option.Option[string] needs fs.Files {
+	match s.State.Get().Entries.Get(key) {
+	case option.Some[string] as hit:
+		return hit
+	case option.None:
+	}
+	if s.Cache == "" {
+		return option.None
+	}
+	let path = filepath.Join([]string{s.Cache, "task", "gen", key})
+	let text = fs.Files.ReadFile(path) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return option.None
+	}
+	if text == "" {
+		return option.None
+	}
+	s.State.Update(func(st genStoreState) genStoreState {
+		let mut u = st
+		u.Entries = u.Entries.Put(key, text)
+		u
+	})
+	option.Some[string]{Value: text}
+}
+
+func genStorePut(s genStore, key string, text string) needs fs.Files | fs.Writes {
+	if text == "" {
+		return
+	}
+	s.State.Update(func(st genStoreState) genStoreState {
+		let mut u = st
+		u.Entries = u.Entries.Put(key, text)
+		u
+	})
+	if s.Cache == "" {
+		return
+	}
+	let dir = filepath.Join([]string{s.Cache, "task", "gen"})
+	fs.Writes.MkdirAll(dir) catch {
+	case fs.Denied | fs.Failed:
+		return
+	}
+	fs.Writes.WriteFile(filepath.Join([]string{dir, key}), text) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+	}
+}
+
+func genLookup(store genStore, storeRoot string, n Node, env string, root string) genLook needs fs.Files {
+	let lastKey = genLastKey(storeRoot, n)
+	let text = match store.genStoreGet(lastKey) {
+	case option.Some[string] as hit:
+		hit.Value
+	case option.None:
+		return genLook{Stored: []genOutput{}, Hit: false, Why: "no stored last run", Err: ""}
+	}
+	let last = match genDecodeRecord(text) {
+	case option.Some[genRecord] as rec:
+		rec.Value
+	case option.None:
+		return genLook{Stored: []genOutput{}, Hit: false, Why: "the stored last run does not read (an older format)", Err: ""}
+	}
+	if last.Env != env {
+		return genLook{Stored: []genOutput{}, Hit: false, Why: "the environment changed: " + genFirstDiff(last.Env, env), Err: ""}
+	}
+	let kr = genContentKey(n, env, last.Files, last.Dirs, root)
+	if kr.Err != "" {
+		return genLook{Stored: []genOutput{}, Hit: false, Why: "", Err: kr.Err}
+	}
+	let keyText = match store.genStoreGet(kr.Key) {
+	case option.Some[string] as hit:
+		hit.Value
+	case option.None:
+		for i in 0..last.Files.Len() {
+			if kr.FileSums[i] != last.FileSums[i] {
+				return genLook{Stored: []genOutput{}, Hit: false, Why: "input " + last.Files[i] + " changed", Err: ""}
+			}
+		}
+		for i in 0..last.Dirs.Len() {
+			if kr.DirSums[i] != last.DirSums[i] {
+				return genLook{Stored: []genOutput{}, Hit: false, Why: "the names in folder " + last.Dirs[i] + " changed", Err: ""}
+			}
+		}
+		return genLook{Stored: []genOutput{}, Hit: false, Why: "no stored result for these inputs (the store dropped it)", Err: ""}
+	}
+	let entry = match genDecodeRecord(keyText) {
+	case option.Some[genRecord] as rec:
+		rec.Value
+	case option.None:
+		return genLook{Stored: []genOutput{}, Hit: false, Why: "the stored result does not read (an older format)", Err: ""}
+	}
+	for o in entry.Outs {
+		let (d, de) = genDigest(root, o.Path)
+		if de != "" {
+			return genLook{Stored: []genOutput{}, Hit: false, Why: "", Err: de}
+		}
+		if d != o.Digest {
+			return genLook{Stored: entry.Outs, Hit: false, Why: "output " + o.Path + " no longer hashes as stored", Err: ""}
+		}
+	}
+	genLook{Stored: entry.Outs, Hit: true, Why: "", Err: ""}
+}
+
+func genGraph(nodes []Node, store genStore, storeRoot string) ([]int, [][]int) needs fs.Files {
+	let n = nodes.Len()
+	let mut recs = []genRecord{}
+	let mut known = []bool{}
+	for node in nodes {
+		let mut rec = genRecord{Env: "", Files: []string{}, Dirs: []string{}, FileSums: []string{}, DirSums: []string{}, Outs: []genOutput{}}
+		let mut ok = false
+		match store.genStoreGet(genLastKey(storeRoot, node)) {
+		case option.Some[string] as text:
+			match genDecodeRecord(text.Value) {
+			case option.Some[genRecord] as got:
+				rec = got.Value
+				ok = true
+			case option.None:
+			}
+		case option.None:
+		}
+		recs = recs.Append(rec)
+		known = known.Append(ok)
+	}
+	let mut edges = [](int, int){}
+	for b in 0..n {
+		if !known[b] {
+			continue
+		}
+		for a in 0..n {
+			if a == b || !known[a] {
+				continue
+			}
+			let mut hit = false
+			for o in recs[a].Outs {
+				let parent = filepath.Dir(o.Path)
+				for f in recs[b].Files {
+					if f == o.Path {
+						hit = true
+					}
+				}
+				for d in recs[b].Dirs {
+					if d == parent {
+						hit = true
+					}
+				}
+				if hit {
+					break
+				}
+			}
+			if hit {
+				edges = edges.Append((a, b))
+			}
+		}
+	}
+	slices.SortFunc(edges, func(x (int, int), y (int, int)) int {
+		let (xa, xb) = x
+		let (ya, yb) = y
+		if xa != ya {
+			return xa - ya
+		}
+		xb - yb
+	})
+	orderEdges(n, edges)
+}
+
+func genSameOutputs(stored []genOutput, fresh []genOutput) bool {
+	let mut now = Map[string, string]{}
+	for o in fresh {
+		now = now.Put(o.Path, o.Digest)
+	}
+	for o in stored {
+		match now.Get(o.Path) {
+		case option.Some[string] as d:
+			if d.Value != o.Digest {
+				return false
+			}
+		case option.None:
+		}
+	}
+	true
+}
+
+func genExecuteNode(store genStore, storeRoot string, n Node, envKey string, env ChildEnv, root string) ([]genOutput, string) needs fs.Files | fs.Writes | exec.Runner {
+	let before, berr = genSnapshot(root)
+	if berr != "" {
+		return ([]genOutput{}, "gen " + n.Name + ": " + berr)
+	}
+	if n.Argv.Len() == 0 {
+		return ([]genOutput{}, "gen " + n.Name + ": no command")
+	}
+	let cmd = ChildCommand(root, n.Argv, env)
+	let res = exec.Runner.Run(cmd) catch {
+	case exec.NotFound as nf:
+		return ([]genOutput{}, "gen " + n.Name + ": exec: " + nf.Name + ": not found")
+	case exec.Denied as dn:
+		return ([]genOutput{}, "gen " + n.Name + ": exec: " + dn.Name + ": permission denied")
+	case exec.Failed as ff:
+		return ([]genOutput{}, "gen " + n.Name + ": exec: " + ff.Name + ": " + ff.Reason)
+	}
+	if res.Status != 0 {
+		let out = strings.TrimRight(res.Stdout+res.Stderr, "\n")
+		return ([]genOutput{}, "gen " + n.Name + ": exit status " + strconv.Itoa(res.Status) + "\n" + out)
+	}
+	let after, aerr = genSnapshot(root)
+	if aerr != "" {
+		return ([]genOutput{}, "gen " + n.Name + ": " + aerr)
+	}
+	let written = genChanged(before, after)
+	let mut paths = slices.Clone(written)
+	match store.genStoreGet(genLastKey(storeRoot, n)) {
+	case option.Some[string] as text:
+		match genDecodeRecord(text.Value) {
+		case option.Some[genRecord] as last:
+			for o in last.Value.Outs {
+				if after.Get(o.Path) != option.None {
+					paths = paths.Append(o.Path)
+				}
+			}
+		case option.None:
+		}
+	case option.None:
+	}
+	let uniquePaths = genSortedUnique(paths)
+	let mut outs = []genOutput{}
+	for p in uniquePaths {
+		let (d, de) = genDigest(root, p)
+		if de != "" {
+			return ([]genOutput{}, de)
+		}
+		outs = outs.Append(genOutput{Path: p, Digest: d})
+	}
+	let (files, dirs, rerr) = genReadsOf(root, n.Reads)
+	if rerr != "" {
+		return ([]genOutput{}, "gen " + n.Name + ": its inputs: " + rerr)
+	}
+	let inFiles = genSortedUnique(files)
+	let inDirs = genSortedUnique(dirs)
+	let kr = genContentKey(n, envKey, inFiles, inDirs, root)
+	if kr.Err != "" {
+		return ([]genOutput{}, "gen " + n.Name + ": its inputs: " + kr.Err)
+	}
+	let keyRec = genRecord{Env: envKey, Files: []string{}, Dirs: []string{}, FileSums: []string{}, DirSums: []string{}, Outs: outs}
+	store.genStorePut(kr.Key, genEncodeRecord(keyRec))
+	let lastRec = genRecord{Env: envKey, Files: inFiles, Dirs: inDirs, FileSums: kr.FileSums, DirSums: kr.DirSums, Outs: outs}
+	store.genStorePut(genLastKey(storeRoot, n), genEncodeRecord(lastRec))
+	(outs, "")
+}
+
+func genExecute(storeRoot string, cache string, nodes []Node, env ChildEnv, check bool, fresh bool) (GenReport, string, string) needs fs.Files | fs.Writes | exec.Runner {
+	let mut rep = GenReport{Lines: []string{}, Stale: []string{}, Contradicted: []string{}}
+	let store = genStoreNew(cache)
+	let envKey = EnvKey(env)
+	let mut copyDir = ""
+	let mut inCopy = false
+	let mut root = storeRoot
+	let mut written = []string{}
+	let mut running = 0
+	let mut pass = 0
+	for {
+		pass = pass + 1
+		if running > nodes.Len()+1 {
+			return (rep, "gen does not settle after " + strconv.Itoa(running) + " passes", copyDir)
+		}
+		let (order, cycles) = genGraph(nodes, store, storeRoot)
+		let mut k = 1
+		for c in cycles {
+			if c.Len() > k {
+				k = c.Len()
+			}
+		}
+		if running == k+1 {
+			let mut still = []string{}
+			for i in order {
+				let look = genLookup(store, storeRoot, nodes[i], envKey, root)
+				if look.Err == "" && !look.Hit {
+					still = still.Append(nodes[i].Name)
+				}
+			}
+			if still.Len() > 0 {
+				return (rep, "gen " + strings.Join(still, ", ") + " keep changing what another reads: they still miss after " + strconv.Itoa(running) + " passes, the most a cycle of " + strconv.Itoa(k) + " settles in; a generator whose output never settles must not loop", copyDir)
+			}
+		}
+		let mut ran = false
+		for i in order {
+			let n = nodes[i]
+			let mut look = genLookup(store, storeRoot, n, envKey, root)
+			if look.Err != "" {
+				return (rep, "gen " + n.Name + ": " + look.Err, copyDir)
+			}
+			if look.Hit && !(fresh && pass == 1) {
+				rep.Lines = rep.Lines.Append("gen " + n.Name + ": hit (" + genClassOf(n) + ")")
+				continue
+			}
+			if check && !inCopy {
+				let (dir, serr) = RunScratchDir(storeRoot)
+				if serr != "" {
+					return (rep, "gen " + n.Name + ": " + serr, copyDir)
+				}
+				let cerr = CopyTree(storeRoot, dir)
+				if cerr != "" {
+					fs.RemoveAll(dir) catch {
+					case fs.Denied | fs.Failed:
+					}
+					return (rep, cerr, copyDir)
+				}
+				root = dir
+				copyDir = dir
+				inCopy = true
+				look = genLookup(store, storeRoot, n, envKey, root)
+				if look.Err != "" {
+					return (rep, "gen " + n.Name + ": " + look.Err, copyDir)
+				}
+			}
+			let (outs, rerr) = genExecuteNode(store, storeRoot, n, envKey, env, root)
+			if rerr != "" {
+				return (rep, rerr, copyDir)
+			}
+			ran = true
+			for o in outs {
+				written = written.Append(o.Path)
+			}
+			if look.Hit && !genSameOutputs(look.Stored, outs) {
+				rep.Contradicted = rep.Contradicted.Append(n.Name)
+				rep.Lines = rep.Lines.Append("gen " + n.Name + ": a fresh run writes what its stored result does not (" + genClassOf(n) + "): its declared reads are incomplete")
+				continue
+			}
+			let mut why = look.Why
+			if look.Hit {
+				why = "--fresh"
+			}
+			rep.Lines = rep.Lines.Append("gen " + n.Name + ": ran (" + why + ")")
+		}
+		if !ran {
+			break
+		}
+		running = running + 1
+	}
+	if inCopy {
+		for p in genSortedUnique(written) {
+			let (freshDigest, fe) = genDigest(root, p)
+			if fe != "" {
+				return (rep, fe, copyDir)
+			}
+			let (have, he) = genDigest(storeRoot, p)
+			if he != "" {
+				return (rep, he, copyDir)
+			}
+			if freshDigest != have {
+				rep.Stale = rep.Stale.Append(p)
+			}
+		}
+	}
+	(rep, "", copyDir)
+}
+
+// Gen runs nodes' generators at storeRoot in the order their stored last
+// runs give: each node whose inputs still hold and outputs still hash as
+// stored is a hit, --check runs misses in a copy and names each output
+// whose digest differs from the tree, and --fresh runs every node and
+// names a stored result the fresh run contradicts. The cache folder
+// keeps results under the task store identity ("ergo-task/1"); empty
+// keeps them for this run alone.
+func Gen(storeRoot string, cache string, nodes []Node, env ChildEnv, check bool, fresh bool) (GenReport, string) needs fs.Files | fs.Writes | exec.Runner {
+	let (rep, err, copyDir) = genExecute(storeRoot, cache, nodes, env, check, fresh)
+	if copyDir != "" {
+		fs.RemoveAll(copyDir) catch {
+		case fs.Denied | fs.Failed:
+		}
+	}
+	(rep, err)
+}
