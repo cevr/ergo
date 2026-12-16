@@ -1426,6 +1426,26 @@
       "killers": ["compiler/cmd/ergo:law:MutantsCheckTouchedJudgesOnlyRowsOfChangedFiles"]
     },
     {
+      "name": "cmd-ergo-tsmap-maps-still-a-stub",
+      "origin": "wf10 SELFHOST-TSMAP-MAPS-A-TS-PROJECT",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "DispatchExec",
+      "from": "\tif first == \"tsmap\" {\n\t\treturn RunTsmap(args[1:args.Len()], workDir, environ, tooling)\n",
+      "to": "\tif first == \"tsmap-retired\" {\n\t\treturn RunTsmap(args[1:args.Len()], workDir, environ, tooling)\n",
+      "rule": "ergo tsmap is routed to RunTsmap before LookupCommand reaches runStubHook, so --emit-js FILE prints the file's projection instead of pending backend cutover.",
+      "killers": ["compiler/cmd/ergo:law:TsmapMapsAPositionBothWays"]
+    },
+    {
+      "name": "cmd-ergo-tsmap-maps-off-by-one-column",
+      "origin": "wf10 SELFHOST-TSMAP-MAPS-A-TS-PROJECT",
+      "file": "compiler/tsproj/project.ergo",
+      "decl": "writeName",
+      "from": "\t\t\tunits(g.source[0:pos], g.options.Encoding),\n",
+      "to": "\t\t\tunits(g.source[0:pos+1], g.options.Encoding),\n",
+      "rule": "a projected name's mapping starts at the name's own byte in the Ergo file, so a position inside it maps to the TypeScript name and back to itself.",
+      "killers": ["compiler/cmd/ergo:law:TsmapMapsAPositionBothWays"]
+    },
+    {
       "name": "cmd-ergo-code-queries-still-a-stub",
       "origin": "wf10 SELFHOST-CODE-QUERIES-CHECKED-SOURCE",
       "file": "compiler/cmd/ergo/dispatch.ergo",
