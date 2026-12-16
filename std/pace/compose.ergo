@@ -10,13 +10,12 @@
 // The convention for a lever's package, which pace keeps: its contract
 // (an operation type with laws), a reference provider (Default), a
 // counting provider (Counting), and wrappers as generic records whose
-// constructor takes the outer provider first (NewEvery, NewQuiet,
-// NewRaised). docs/spec/stdlib.md, Pacing 10.
+// constructor takes the outer provider first (NewEvery, NewQuiet).
+// docs/spec/stdlib.md, Pacing 10.
 
 import atomic
 import option
 import sync
-import go runtime/debug
 
 // Every passes one edge in n to the provider it refines: the nth, the
 // 2nth, and so on; a hold and a release pass through. A loop whose units
@@ -113,45 +112,6 @@ func without(xs []int, x int) []int {
 		}
 	}
 	xs
-}
-
-// Raised runs each held stretch of the provider it refines with Go's
-// collector at least at percent: a burst that makes much short-lived
-// garbage collects less often inside it. The hold passes on, so a parent
-// that defers its edges still does. A raise is the process's GC percent,
-// so raises combine by Raises; the last release puts back the percent
-// that was in force when NewRaised made the provider. Over a provider
-// that turned the percent off (AtEdges), a held stretch collects at
-// percent, as Go's own pace with a limit.
-type Raised[P Pacing] { inner P, percent int, base int, raises Raises } implements Pacing
-
-// NewRaised is Raised over inner at percent.
-func NewRaised[P Pacing](inner P, percent int) Raised[P] needs go.Foreign {
-	let base = debug.SetGCPercent(100)
-	let _ = debug.SetGCPercent(base)
-	Raised[P]{inner: inner, percent: percent, base: base, raises: NewRaises()}
-}
-
-// Edge passes the edge on.
-func Edge[P Pacing](r Raised[P]) { r.inner.Edge() }
-
-// Hold passes the hold on and raises the percent.
-func Hold[P Pacing](r Raised[P]) needs go.Foreign {
-	r.inner.Hold()
-	let _ = debug.SetGCPercent(r.raises.Raise(r.percent))
-}
-
-// Release lowers the percent, back to the base at the last release, and
-// passes the release on.
-func Release[P Pacing](r Raised[P]) needs go.Foreign {
-	let percent = match r.raises.Lower(r.percent) {
-	case option.Some[int] as p:
-		p.Value
-	case option.None:
-		r.base
-	}
-	let _ = debug.SetGCPercent(percent)
-	r.inner.Release()
 }
 
 // EveryOneIsParent: Every of 1 passes every edge and every hold to the
