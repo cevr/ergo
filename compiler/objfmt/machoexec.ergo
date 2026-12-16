@@ -621,7 +621,11 @@ func linkMachOExecutable(objs [][]byte, entry string) Linked fails NotLinked {
 				isDef = v
 			case option.None:
 			}
-			if !isDef {
+			// The alias counts as defined too, unless it names a
+			// libSystem symbol: the start object's bare write stub
+			// calls _write, and marking _write defined would make
+			// that stub call itself instead of binding libSystem.
+			if !isDef && machoImpIndex(libSystemSymbols, name) < 0 {
 				match definedNames.Get(machoSymAlias(name)) {
 				case option.Some{Value: v2}:
 					isDef = v2
@@ -844,17 +848,20 @@ func linkMachOExecutable(objs [][]byte, entry string) Linked fails NotLinked {
 				case option.Some{Value: def}:
 					ins[i].symAt[s] = ins[def.input].symAt[def.sym]
 				case option.None:
-					if (d.SymDescs[s] & uint16(MachoWeakRef)) != uint16(0) {
-						ins[i].symAt[s] = uint64(0)
+					// A name libSystem provides binds there even when a
+					// bare-namesake is defined: _write must not resolve
+					// to the write stub that itself calls _write.
+					let impK2 = machoImpIndex(imps, name)
+					if impK2 >= 0 {
+						ins[i].symAt[s] = stubAddrs[impK2]
 					} else {
-						let impK2 = machoImpIndex(imps, name)
-						if impK2 >= 0 {
-							ins[i].symAt[s] = stubAddrs[impK2]
-						} else {
-							match defs.Get(machoSymAlias(name)) {
-							case option.Some{Value: def2}:
-								ins[i].symAt[s] = ins[def2.input].symAt[def2.sym]
-							case option.None:
+						match defs.Get(machoSymAlias(name)) {
+						case option.Some{Value: def2}:
+							ins[i].symAt[s] = ins[def2.input].symAt[def2.sym]
+						case option.None:
+							if (d.SymDescs[s] & uint16(MachoWeakRef)) != uint16(0) {
+								ins[i].symAt[s] = uint64(0)
+							} else {
 								return linkRefuse("undefined", "input \(i): undefined symbol \(name)")
 							}
 						}
