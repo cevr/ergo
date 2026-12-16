@@ -1,4 +1,4 @@
-# scripts/opcount: `ratelimitbench bench sliding N` makes N takes of one
+# ergo record of the native-route binary: `ratelimitbench bench sliding N` makes N takes of one
 # token from sliding windows of 10 tokens per 10ms, over 64 keys, 10µs
 # apart (ST1); the cost of one take is the slope between the two sizes.
 # The floor keeps each key's grants in a ring; the control and the program

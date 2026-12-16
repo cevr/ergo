@@ -34,7 +34,7 @@ digit      = <a code point with Unicode general category Nd> .
 2. An identifier starts with a letter or `_`, and continues with letters, digits or `_`. This is Go's identifier rule (`go/token.IsIdentifier`). `xª` is an identifier; `x⪪` is not.
 3. A code point that cannot start an identifier, or invalid UTF-8, where an identifier may start, is an error (S001). The same holds for a code point that cannot continue the identifier it follows: `x⪪` is S001, not the identifier `x` followed by an operator.
 
-Fixtures: `internal/stage0/testdata/probes/letter-name.ergo` (builds), `nonletter-name.ergo` (S001); `TestIdentifierRunesMatchGo` sweeps every non-ASCII code point against `go/token.IsIdentifier`.
+Fixtures: `conformance/check/probes/letter-name.ergo` (builds), `nonletter-name.ergo` (S001); `TestIdentifierRunesMatchGo` sweeps every non-ASCII code point against `go/token.IsIdentifier`.
 
 ## Keywords
 

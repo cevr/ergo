@@ -1,4 +1,4 @@
-# scripts/opcount: the run probe against its floor (testdata/floor: a
+# ergo record of the native-route binary: the run probe against its floor (testdata/floor: a
 # bare goroutine and a channel of one), so the ratio to the floor is
 # counted (PROCESS-RUN).
 unit run

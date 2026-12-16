@@ -17,7 +17,7 @@ import (
 // TestAscendingIsTheOnlyWayIn: outside slices, every way to make an
 // Ascending other than Ascend is refused, and the ways that make no new
 // value check clean. The check fixture
-// internal/stage0/check/testdata/fixtures/negative/ascending-is-the-only-way-in.ergo
+// conformance/check/reject/negative/ascending-is-the-only-way-in.ergo
 // mirrors it for `ergo check --want`.
 func TestAscendingIsTheOnlyWayIn(t *testing.T) {
 	const head = "import slices\n\ntype Mine slices.Ascending[int]\n\n"

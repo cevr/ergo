@@ -1,4 +1,4 @@
-# scripts/opcount: `absencebench bench orfail N` makes N reads, a Map read through the prelude's OrFail, its miss caught
+# ergo record of the native-route binary: `absencebench bench orfail N` makes N reads, a Map read through the prelude's OrFail, its miss caught
 # (ABSENCE, PRELUDE-ORFAIL); half the keys miss. The control is hand Go
 # comma-ok with the error built on the miss only: the floor.
 unit read

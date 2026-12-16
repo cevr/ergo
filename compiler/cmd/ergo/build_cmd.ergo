@@ -878,7 +878,7 @@ law BuildPlatformPicksItsRuntimeAndMachine(arm bool) {
 	case fs.Denied | fs.Failed:
 		""
 	}
-	code == 0 && elfMachineOf(image) == if arm { 183 } else { 62 } && refusedCode == 1 && !wroteRefused && strings.Contains(refusal, "linux/amd64, linux/arm64 only, not windows/amd64")
+	code == 0 && elfMachineOf(image) == if arm { 183 } else { 62 } && refusedCode == 1 && !wroteRefused && strings.Contains(refusal, strings.Join(nativePlatforms, ", ")+" only, not windows/amd64")
 }
 
 let onArm64RunHost = context needs os.TestAmbient {

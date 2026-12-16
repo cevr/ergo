@@ -1,4 +1,4 @@
-# scripts/opcount: `jobsbench bench memory N` runs N jobs through a std
+# ergo record of the native-route binary: `jobsbench bench memory N` runs N jobs through a std
 # jobs/memory queue, each enqueued, reserved and acked, with 64 waiting
 # (ST2); the cost of one job is the slope between the two sizes. The
 # control is hand Go with a heap of ready jobs and a map of leases under a

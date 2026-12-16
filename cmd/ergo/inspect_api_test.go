@@ -104,7 +104,7 @@ func TestInspectAPIRoute(t *testing.T) {
 // parser refused --json for inspect machine, though its help offered it.
 // It checks in process; no generated Go needs to run.
 func TestInspectMachineJSON(t *testing.T) {
-	path := filepath.Join("..", "..", "internal", "stage0", "lower", "testdata", "work", "listen.ergo")
+	path := filepath.Join("..", "..", "conformance", "check", "accept", "lower", "work", "listen.ergo")
 	f, err := os.CreateTemp(t.TempDir(), "stdout-")
 	if err != nil {
 		t.Fatal(err)

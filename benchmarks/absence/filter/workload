@@ -1,4 +1,4 @@
-# scripts/opcount: `absencebench bench filter N` makes N reads, a Map read through an Option Filter and Or (the bodies a prelude Filter and Or would have)
+# ergo record of the native-route binary: `absencebench bench filter N` makes N reads, a Map read through an Option Filter and Or (the bodies a prelude Filter and Or would have)
 # (ABSENCE r3); half the keys miss. The control is hand Go comma-ok:
 # the floor.
 unit read
