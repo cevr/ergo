@@ -1,4 +1,4 @@
-# scripts/opcount: `kvbench bench put N` makes N puts into a std
+# ergo record of the native-route binary: `kvbench bench put N` makes N puts into a std
 # kv/memory store over 64 keys (ST3); the cost of one put is the slope
 # between the two sizes. The control is hand Go with a map under a mutex;
 # the floor is a bare map store.

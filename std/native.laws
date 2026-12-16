@@ -192,7 +192,7 @@ github.com/cevr/ergo/runtime/v1.OSConfigDir	os.SelfAgreesWithGo
 github.com/cevr/ergo/runtime/v1.OSExecutable	os.SelfAgreesWithGo
 os.Getwd	os.GetwdAgreesWithGo
 github.com/cevr/ergo/runtime/v1/hostfs.Statfs	os/host.StatfsHoldsBelowTheCaseFolder
-github.com/cevr/ergo/runtime/v1/hostfs.Getfsstat	os/host.StatfsHoldsBelowTheCaseFolder
+github.com/cevr/ergo/runtime/v1/hostfs.Getfsstat	os/host.DarwinMountsAgreeWithReference
 github.com/cevr/ergo/runtime/v1.TimeTruncate	time.RoundAndTruncateAgreeWithGo
 github.com/cevr/ergo/runtime/v1.TimeRound	time.RoundAndTruncateAgreeWithGo
 github.com/cevr/ergo/runtime/v1.TimeFormat	time.FormatAgreesWithGo
@@ -219,6 +219,7 @@ github.com/cevr/ergo/runtime/v1.OSNumCPU	os.NumCPUIsAtLeastOne	ergo_os_num_cpu
 github.com/cevr/ergo/runtime/v1.OSHostExecutable	os.SelfAgreesWithGo	ergo_os_executable
 os.Getpagesize	agree:hostpagesize	ergo_os_pagesize
 github.com/cevr/ergo/runtime/v1.OSHostStatfs	os/host.StatfsBytesMatchReference	ergo_os_statfs
+github.com/cevr/ergo/runtime/v1.OSHostGetfsstat	os/host.DarwinMountsAgreeWithReference	ergo_os_getfsstat
 github.com/cevr/ergo/runtime/v1.TimeHostNow	time.HostClocksMoveForward	ergo_time_host_now
 github.com/cevr/ergo/runtime/v1.TimeHostMono	time.HostClocksMoveForward	ergo_time_host_mono
 github.com/cevr/ergo/runtime/v1.OSArgs	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_os_args
@@ -261,18 +262,12 @@ github.com/cevr/ergo/runtime/v1/exec.ExecWaitDetached	exec.DetachedBodiesAgreeWi
 github.com/cevr/ergo/runtime/v1/exec.ExecReplace	exec.ReplaceBodyAgreesWithGo
 github.com/cevr/ergo/runtime/v1/exec.ExecConfine	exec.ConfineBodiesAgreeWithGo
 github.com/cevr/ergo/runtime/v1/exec.ExecConfineSink	exec.ConfineBodiesAgreeWithGo
-github.com/cevr/ergo/runtime/v1/exec.MemSessions	exec.MemNativeSessionsAgreeWithGo
-github.com/cevr/ergo/runtime/v1/exec.ExecNewMemSessions	exec.MemNativeSessionsAgreeWithGo
-github.com/cevr/ergo/runtime/v1/exec.ExecMemPollDetached	exec.MemNativeSessionsAgreeWithGo
-github.com/cevr/ergo/runtime/v1/exec.ExecMemWaitDetached	exec.MemNativeSessionsAgreeWithGo
 github.com/cevr/ergo/runtime/v1/exec.Running.Pid	go:runtime/v1/exec.TestNativeExecRunningAgreesWithGo	ergo_exec_running_pid
 github.com/cevr/ergo/runtime/v1/exec.Running.Wait	go:runtime/v1/exec.TestNativeExecRunningAgreesWithGo	ergo_exec_running_wait
 github.com/cevr/ergo/runtime/v1/exec.Running.Stop	go:runtime/v1/exec.TestNativeExecRunningAgreesWithGo	ergo_exec_running_stop
 github.com/cevr/ergo/runtime/v1/exec.Running.Close	go:runtime/v1/exec.TestNativeExecRunningAgreesWithGo	ergo_exec_running_close
 github.com/cevr/ergo/runtime/v1/exec.Running.Lines	exec.RunningBodiesAgreeWithGo
 github.com/cevr/ergo/runtime/v1/exec.Running.Chunks	exec.RunningBodiesAgreeWithGo
-github.com/cevr/ergo/runtime/v1/exec.Running.WriteStdin	exec.RunningBodiesAgreeWithGo
-github.com/cevr/ergo/runtime/v1/exec.Running.CloseStdin	exec.RunningBodiesAgreeWithGo
 github.com/cevr/ergo/runtime/v1/exec.ExecStart	exec.StartBodiesAgreeWithGo
 github.com/cevr/ergo/runtime/v1/exec.ExecStartIn	exec.StartBodiesAgreeWithGo
 github.com/cevr/ergo/runtime/v1/exec.ExecStartInteractive	exec.StartBodiesAgreeWithGo

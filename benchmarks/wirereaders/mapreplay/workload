@@ -1,4 +1,4 @@
-# scripts/opcount: `readerbench bench mapreplay N` reads a Map of four
+# ergo record of the native-route binary: `readerbench bench mapreplay N` reads a Map of four
 # keys N times from a codec.Replay of its events, on the prelude's Reader
 # interface (JSON-CURSOR-ALLOC): each key the Map keeps is a copy
 # (stdlib.md json 2), though a Replay's keys are its own. The control is

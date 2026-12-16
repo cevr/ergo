@@ -1,6 +1,6 @@
 // askbench holds llm.Parse's counted probe (wf10 L6), with a hand Go twin
 // in ../../testdata/control; the workloads are ../../strict, ../../decode
-// and ../../fenced (go run ./scripts/opcount -control -rounds 3
+// and ../../fenced (ergo record of the native-route binary on
 // benchmarks/llmask/strict).
 //
 //	askbench bench KIND N

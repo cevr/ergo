@@ -10,10 +10,10 @@ import (
 
 // checkerFixtures is the folder of the checker's diagnostic fixtures, a
 // folder per family.
-var checkerFixtures = filepath.Join("..", "..", "internal", "stage0", "check", "testdata", "fixtures")
+var checkerFixtures = filepath.Join("..", "..", "conformance", "check", "accept", "check", "fixtures")
 
 // TestCheckerFixtures runs `ergo check --want` over every family folder of
-// the checker's fixtures (internal/stage0/check/testdata/fixtures/*): the
+// the checker's fixtures (conformance/check/accept/check/fixtures/*): the
 // checker's diagnostics tests, which were Go tables of `// want` rows
 // until TP-DIAG moved them into files. In process; it builds nothing. It
 // is the bridge that runs them in the gate and for the mutant ledgers
@@ -30,6 +30,7 @@ func TestCheckerFixtures(t *testing.T) {
 			dirs = append(dirs, filepath.Join(checkerFixtures, e.Name()))
 		}
 	}
+	dirs = append(dirs, filepath.Join("..", "..", "conformance", "check", "reject", "negative"))
 	if len(dirs) < 3 {
 		t.Fatalf("%s holds %d family folders", checkerFixtures, len(dirs))
 	}
@@ -48,7 +49,6 @@ func TestCheckerFixtures(t *testing.T) {
 // tpdiag-want-unmarked-passes (the marker removed), tpdiag-want-text-unread
 // (the text).
 func TestCheckWantReadsTheMarkers(t *testing.T) {
-	fixtures := checkerFixtures
 	// A marker's quoted text is a part of a message on its line.
 	quoted := filepath.Join(t.TempDir(), "quoted.ergo")
 	if err := os.WriteFile(quoted, []byte("func f() int { \"a\" } // want S108 \"takes only a string type\"\n"), 0o644); err != nil {
@@ -57,7 +57,7 @@ func TestCheckWantReadsTheMarkers(t *testing.T) {
 	if err := checkCommand([]string{"--want", quoted}); err != nil {
 		t.Fatalf("ergo check --want with a marker's text: %v", err)
 	}
-	data, err := os.ReadFile(filepath.Join(fixtures, "negative", "argument-mismatch.ergo"))
+	data, err := os.ReadFile(filepath.Join("..", "..", "conformance", "check", "reject", "negative", "argument-mismatch.ergo"))
 	if err != nil {
 		t.Fatal(err)
 	}

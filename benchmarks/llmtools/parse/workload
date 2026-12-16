@@ -1,4 +1,4 @@
-# scripts/opcount: `toolbench bench parse N` parses N tool calls a model
+# ergo record of the native-route binary: `toolbench bench parse N` parses N tool calls a model
 # wrote (eight find calls, each a query of text, limit and two tags) with
 # the generated toolsllm.Parse into the hub's Request (wf10 L7); the cost
 # of one call is the slope between the two sizes. The control is hand Go:

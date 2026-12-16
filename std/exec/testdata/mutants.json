@@ -222,6 +222,18 @@
           "std/exec:law:PTYViaAgreesWithGo"
         ]
       }
+    },
+    {
+      "name": "exec-sessions-switch-drops-detach-fd",
+      "origin": "wf10 STD-EXEC-SESSIONS-TYPES-HAVE-ERGO-BODIES-AND-NATIVE-ROWS r1",
+      "file": "std/exec/sessionsnative.ergo",
+      "decl": "Detach",
+      "from": "\t\t\tlet errOpt = ref.mem.sessionsnativeTakeStderr(ref.pid)",
+      "to": "\t\t\tlet errOpt = option.None",
+      "rule": "Detach hands out the detached child's stderr pipe descriptor through TakeStderr, as Go's DetachedRun does, instead of dropping it.",
+      "killers": [
+        "std/exec:law:HostAndMemorySessionsRoundTripPipeAndPTY"
+      ]
     }
   ]
 }
