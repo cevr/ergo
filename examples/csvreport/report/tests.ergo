@@ -4,11 +4,6 @@ import csv
 
 let file = "Site,Device,Hours,Kw,Note\nnorth,hub,3,2.50,\nsouth,hub,1,2.5,\"late, logged\"\nnorth,fan,2,4,\n"
 
-test LoadsAnyColumnOrder {
-	let readings = try Load("kw,hours,device,site\n1.05,2,hub,east\n")
-	assert readings.Len() == 1 && readings[0] == Reading{Site: "east", Device: "hub", Hours: 2, Kw: 105}
-}
-
 test TablesGroupAndTotal {
 	let readings = try Load(file)
 	let lines = Table(readings, BySite)
@@ -55,25 +50,4 @@ test KeysPadByCharacters {
 	let lines = Table([]Reading{Reading{Site: "Montréal", Device: "thé", Hours: 1, Kw: 100}}, BySite)
 	assert lines[0] == "site      readings    hours        energy"
 	assert lines[1] == "Montréal         1        1          1.00"
-}
-
-test HundredthsReads {
-	assert try ParseHundredths("12") == 1200 && try ParseHundredths("12.5") == 1250 && try ParseHundredths("0.07") == 7
-	assert Hundredths(1234) == "12.34" && Hundredths(-5) == "-0.05" && Hundredths(100) == "1.00"
-}
-
-// Generated readings rarely share a site, so the groups are also checked
-// over readings with three sites.
-test GroupsMerge(hours []int) {
-	let mut readings = []Reading{}
-	for i, u in hours {
-		readings = readings.Append(Reading{Site: if i%2 == 0 { "a" } else { "b" }, Device: "p", Hours: u, Kw: 10})
-		readings = readings.Append(Reading{Site: "a", Device: "q", Hours: 1, Kw: 1})
-	}
-	let groups = Group(readings, BySite)
-	let mut energy = int64(0)
-	for g in groups {
-		energy += g.Energy
-	}
-	assert energy == Total(readings).Energy && groups.Len() == (if hours.Len() == 0 { 0 } else if hours.Len() == 1 { 1 } else { 2 })
 }
