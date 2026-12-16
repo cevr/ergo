@@ -234,6 +234,18 @@
       "killers": [
         "std/exec:law:HostAndMemorySessionsRoundTripPipeAndPTY"
       ]
+    },
+    {
+      "name": "exec-start-interactive-stderr-goes-to-stdout",
+      "origin": "wf10 STD-EXEC-START-INTERACTIVE-HAS-NATIVE-ROWS r1",
+      "file": "std/exec/hostrun.ergo",
+      "decl": "startVia",
+      "from": "let req = sinkRequest(outKind, outPath, outAppend, errKind, errPath, errAppend) + try hostRequest(name, args, env, dir, stdin)",
+      "to": "let req = sinkRequest(outKind, outPath, outAppend, if interactive && errKind == 2 { outKind } else { errKind }, if interactive && errKind == 2 { outPath } else { errPath }, errAppend) + try hostRequest(name, args, env, dir, stdin)",
+      "rule": "An interactive start's stderr file sink goes to its own file path and sink kind, as Go's ExecStartInteractive does, instead of standard output's sink.",
+      "killers": [
+        "std/exec:law:StartInteractiveRoutesStreamsAsGo"
+      ]
     }
   ]
 }
