@@ -589,6 +589,30 @@
       "killers": [
         "examples/landqueue/daemon:law:RestartPassBatchesStoredInTrialHeads"
       ]
+    },
+    {
+      "name": "lq-verdicts-shared-red-unparsed",
+      "origin": "LANDQUEUE-VERDICTS-PARSE-UNIT-SHARED-RED-GAP-AND-AFTER",
+      "file": "examples/landqueue/queue/verdicts.ergo",
+      "decl": "numbered",
+      "from": "\tif head == \"BATCH q\" && strings.HasPrefix(after, \" SHARED RED\") {",
+      "to": "\tif head == \"BATCH q\" && strings.HasPrefix(after, \" SHARED RED!\") {",
+      "rule": "ParseResult reads BATCH qN SHARED RED back as SharedRedLine: a shared-red line is a results event, not an unknown line (ResultLineRoundTrips).",
+      "killers": [
+        "examples/landqueue/queue:law:ResultLineRoundTrips"
+      ]
+    },
+    {
+      "name": "lq-intake-trialcheck-does-not-rollback",
+      "origin": "LANDQUEUE-INTAKE-CHECKS-TRIAL-MERGE-BEFORE-COMMIT",
+      "file": "examples/landqueue/intake/intake.ergo",
+      "decl": "Classify",
+      "from": "\tif newReds.Len() > 0 {",
+      "to": "\tif newReds.Len() > 1 {",
+      "rule": "A trial candidate whose check adds one new red line is dropped and the head held with the trial tip kept (IntakeRefusesHeadThatAddsATrialRedAndKeepsTrialTip).",
+      "killers": [
+        "examples/landqueue/intake:law:IntakeRefusesHeadThatAddsATrialRedAndKeepsTrialTip"
+      ]
     }
   ]
 }

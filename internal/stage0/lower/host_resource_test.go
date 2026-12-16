@@ -181,7 +181,7 @@ func hresFiles() []File {
 // hresBindingFile is the binding ergo bind writes for hresGo from its
 // source, checked in as gostd's bindings are, so the tests that read it
 // start no go command; TestHostresBindingIsCurrent keeps it current.
-const hresBindingFile = "testdata/hostres.binding"
+const hresBindingFile = "../../../conformance/check/accept/lower/hostres.binding"
 
 // hresUpdate is the one command that writes hresBindingFile, and
 // hresHeader the line it starts with.

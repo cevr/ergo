@@ -112,7 +112,6 @@ scripts/gate/ tool GATE-GO-RUNNER-DELETED -- ergo.work task gate run by ergo tas
 scripts/gs25-move-std-api/ tool GO-DELETE-SCRIPTS-REST -- nothing (one-shot migrations, Go-build measurements) or a hygiene rule
 scripts/irport/ tool GO-DELETE-TOOLCHAIN-GOBIND-AND-BOOTSTRAP -- the native seed (toolchain/seed.lock, scripts/build-ergo.sh); Go interop leaves
 scripts/land/changed/ tool LAND-DROPS-THE-GO-DERIVED-STEPS -- nothing: it decided which Go regeneration a head triggers
-scripts/land/reach/ tool LAND-REACH-RUNS-THE-ERGO-BINARY -- compiler/cmd/landreach
 scripts/land/unreachable/ tool LAND-DROPS-THE-GO-DERIVED-STEPS -- nothing: it decided which Go regeneration a head triggers
 scripts/lanework/ go-test LANEWORK-WARMS-AND-TESTS-WITHOUT-GO -- lanework.sh --self-test
 scripts/langmigrate/ tool GO-DELETE-SCRIPTS-REST -- nothing (one-shot migrations, Go-build measurements) or a hygiene rule
@@ -120,7 +119,6 @@ scripts/linked/ linked GO-DELETE-LINKED-CLOSURE-AND-ITS-GENERATOR -- the same Er
 scripts/mutants/ test-runner MUTANTS-GO-RUNNER-AND-COVERAGE-STORE-DELETED -- ergo verify mutants (compiler/mutants)
 scripts/nativert-prebuilt/ generated NATIVERT-PREBUILT-GENERATOR-IS-NOT-GO -- compiler/nativert/prebuilt.sh
 scripts/nb2closure/ go-test GO-DELETE-SELFHOSTCHECK-AND-CLOSURE -- conformance/check and check --want, OFF-GO-COMPILER laws, hygiene floors
-scripts/opcount/ tool BENCH-EVIDENCE-TOOLS-RUN-WITHOUT-GO -- ergo record (compiler/obs)
 scripts/pinsets/ tool GO-DELETE-TOOLCHAIN-GOBIND-AND-BOOTSTRAP -- the native seed (toolchain/seed.lock, scripts/build-ergo.sh); Go interop leaves
 scripts/registercheck/ tool GO-DELETE-SCRIPTS-REST -- nothing (one-shot migrations, Go-build measurements) or a hygiene rule
 scripts/residue/ tool RESIDUE-GO-RUNNER-DELETED -- compiler/hygiene, run by ergo verify hygiene

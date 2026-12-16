@@ -1,0 +1,475 @@
+import compiler/nb2/mir
+import option
+
+// A slots handle (the t row kind slots: std/ui's GroupArgs) is a cell
+// holding one value per slot, of any plain-data type per call, as
+// ergo_slots.c does and runtime/v1/ui_args.go's GroupArgs does in Go.
+// The runtime operations are the native.externs c rows' symbols:
+//   ergo_slots_new() handle              ergo_slots_held(h) int
+//   ergo_slots_put(h, desc, v) int       ergo_slots_free(h, slot)
+//   ergo_slots_same(h, desc, slot, v) bool
+//   ergo_slots_set(h, desc, slot, v)     ergo_slots_has(h, desc, slot) bool
+//   ergo_slots_at(h, desc, slot) T
+// desc is the MIR type index of the call's type argument. A slot holds
+// a freed value no more (its capTy is -1) and sits on the LIFO free
+// stack, so the next Put takes the last slot freed. Same is structural
+// IEEE equality under desc: NaN is never equal (not even to itself),
+// and -0.0 equals +0.0, as Go's == on the arguments does. Set on a free
+// slot revives it (it leaves the free stack, so Held stays exact);
+// Set out of range is the defect below, as ergo_slots.c's guard.
+//   ergo_ui_traced() bool  ergo_ui_trace_step(text)
+// traced is false here (no step trace is on) and trace_step borrows its
+// text and does nothing, as the plain interpreter has no scene to
+// append to.
+//
+// In the plain cell Xs are the slot values and the meta at Box key
+// slotsMetaKey holds capTys (Xs[0], one MIR type index per slot, -1
+// when free) and the free stack (Xs[1], slot indices, last on top),
+// each as IntVs. In the counted cell (rcKindSlots) elems are the slot
+// values, capTys the same type indices, and entries the free stack as
+// rcMapEntry{k: rvInt(slot), v: rvZero(), live: false}, last on top;
+// dropping the cell drops each held slot's value under its capTy
+// (seq.ergo's dropCell and shareCell).
+
+// slotsMetaKey is the plain slots cell's meta Box key (0 is a box edge
+// and 1 a slice's shared elements, in interp.ergo; 2 is a scriptop's
+// meta, in handle.ergo).
+let slotsMetaKey = 3
+
+func slotsMeta(v V) V {
+	match v.Box.Get(slotsMetaKey) {
+	case option.Some as m:
+		m.Value
+	case option.None:
+		unit()
+	}
+}
+
+func slotsInts(v V) []int {
+	let mut out = []int{}
+	for x in v.Xs {
+		out = out.Append(x.N)
+	}
+	out
+}
+
+func slotsIntVs(ns []int) []V {
+	let mut out = []V{}
+	for n in ns {
+		out = out.Append(IntV(n))
+	}
+	out
+}
+
+func slotsCapTys(v V) []int {
+	let meta = slotsMeta(v)
+	if meta.Xs.Len() == 0 {
+		return []int{}
+	}
+	slotsInts(meta.Xs[0])
+}
+
+func slotsFreeList(v V) []int {
+	let meta = slotsMeta(v)
+	if meta.Xs.Len() < 2 {
+		return []int{}
+	}
+	slotsInts(meta.Xs[1])
+}
+
+// slotsCell is a plain slots cell of vals, capTys and free.
+func slotsCell(vals []V, capTys []int, free []int) V {
+	let meta = V{..unit(), Xs: []V{V{..unit(), Xs: slotsIntVs(capTys)}, V{..unit(), Xs: slotsIntVs(free)}}}
+	V{..unit(), Xs: vals, Box: Map[int, V]{}.Put(slotsMetaKey, meta)}
+}
+
+func slotsStore(m mut Machine, c int, vals []V, capTys []int, free []int) {
+	m.cells[c] = slotsCell(vals, capTys, free)
+}
+
+func slotsSetV(xs []V, i int, v V) []V {
+	let mut out = []V{}
+	for j, x in xs {
+		out = out.Append(if j == i { v } else { x })
+	}
+	out
+}
+
+func slotsSetI(xs []int, i int, v int) []int {
+	let mut out = []int{}
+	for j, x in xs {
+		out = out.Append(if j == i { v } else { x })
+	}
+	out
+}
+
+func slotsSetRV(xs []rv, i int, v rv) []rv {
+	let mut out = []rv{}
+	for j, x in xs {
+		out = out.Append(if j == i { v } else { x })
+	}
+	out
+}
+
+// slotsWithout is xs with every v removed (a free stack holds a slot
+// at most once, so this is its one occurrence when it is there).
+func slotsWithout(xs []int, v int) []int {
+	let mut out = []int{}
+	for x in xs {
+		if x != v {
+			out = out.Append(x)
+		}
+	}
+	out
+}
+
+func slotsEntriesWithout(xs []rcMapEntry, slot int) []rcMapEntry {
+	let mut out = []rcMapEntry{}
+	for e in xs {
+		if e.k.n != slot {
+			out = out.Append(e)
+		}
+	}
+	out
+}
+
+// slotsEqV is structural IEEE equality of a and b under desc: deepEq
+// compares floats with != (so NaN is unequal and -0.0 equals +0.0) and
+// every other part by value.
+func slotsEqV(m Machine, desc int, a V, b V) bool {
+	if desc < 0 || desc >= m.P.Types.Types.Len() {
+		return false
+	}
+	deepEq(a, b)
+}
+
+func slotsEqRV(h mut rcHeap, desc int, a rv, b rv) bool {
+	if desc < 0 || desc >= h.p.Types.Types.Len() {
+		return false
+	}
+	deepEqRC(h, desc, a, b)
+}
+
+func slotsExtern(m mut Machine, name string, args []V) V fails Defect {
+	if name == "ergo_ui_traced" {
+		return boolV(false)
+	}
+	if name == "ergo_ui_trace_step" {
+		return unit()
+	}
+	if name == "ergo_slots_new" {
+		return newCell(m, mir.TUnit, slotsCell([]V{}, []int{}, []int{}))
+	}
+	let c = args[0].N - 1
+	if c < 0 || c >= m.cells.Len() || m.cells[c].Box.Get(slotsMetaKey) == option.None {
+		return Defect{Msg: "nb2 interp: \(name) of no slots cell"}
+	}
+	let vals = xsOf(m.cells[c])
+	let capTys = slotsCapTys(m.cells[c])
+	let free = slotsFreeList(m.cells[c])
+	if name == "ergo_slots_put" {
+		let desc = args[1].N
+		if free.Len() > 0 {
+			let slot = free[free.Len()-1]
+			slotsStore(m, c, slotsSetV(vals, slot, args[2]), slotsSetI(capTys, slot, desc), free[0:free.Len()-1])
+			return IntV(slot)
+		}
+		slotsStore(m, c, vals.Append(args[2]), capTys.Append(desc), free)
+		return IntV(vals.Len())
+	}
+	if name == "ergo_slots_same" {
+		let desc = args[1].N
+		let slot = args[2].N
+		if slot < 0 || slot >= vals.Len() || capTys[slot] != desc {
+			return boolV(false)
+		}
+		return boolV(slotsEqV(*m, desc, vals[slot], args[3]))
+	}
+	if name == "ergo_slots_set" {
+		let desc = args[1].N
+		let slot = args[2].N
+		if slot < 0 || slot >= vals.Len() {
+			return Defect{Msg: "panic: ui: GroupArgs slot out of range"}
+		}
+		slotsStore(m, c, slotsSetV(vals, slot, args[3]), slotsSetI(capTys, slot, desc), slotsWithout(free, slot))
+		return unit()
+	}
+	if name == "ergo_slots_has" {
+		let desc = args[1].N
+		let slot = args[2].N
+		if slot < 0 || slot >= vals.Len() {
+			return boolV(false)
+		}
+		return boolV(capTys[slot] == desc)
+	}
+	if name == "ergo_slots_at" {
+		let desc = args[1].N
+		let slot = args[2].N
+		if slot >= 0 && slot < vals.Len() && capTys[slot] == desc {
+			return vals[slot]
+		}
+		if desc < 0 || desc >= m.P.Types.Types.Len() {
+			return unit()
+		}
+		return zeroVal(m.P.Types, desc)
+	}
+	if name == "ergo_slots_free" {
+		let slot = args[1].N
+		if slot < 0 || slot >= vals.Len() || capTys[slot] < 0 {
+			return unit()
+		}
+		slotsStore(m, c, slotsSetV(vals, slot, unit()), slotsSetI(capTys, slot, -1), free.Append(slot))
+		return unit()
+	}
+	if name == "ergo_slots_held" {
+		return IntV(vals.Len() - free.Len())
+	}
+	Defect{Msg: "nb2 interp: no slots operation " + name}
+}
+
+// rcKindSlots is a slots handle's cell. Its number is its own among
+// the cell kinds (seq.ergo's 0..11, timeline 12, mapped 13, alarms 14,
+// testdir 15, scriptop 16, deadline 17, taskalarm 18, root 19).
+let rcKindSlots = uint8(20)
+
+// slotsExternRC is the slots operations under reference counting: the
+// cell counts each value it holds (Put and Set dup the borrowed value
+// they store, At dups the value it gives out, and Free, Set and the
+// cell's own drop drop the value released, under its old capTy).
+func slotsExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
+	if name == "ergo_ui_traced" {
+		return rvInt(0)
+	}
+	if name == "ergo_ui_trace_step" {
+		return rvZero()
+	}
+	if name == "ergo_slots_new" {
+		let id = allocCell(h, rcCell{kind: rcKindSlots, str: "", elems: []rv{}, capTys: []int{}, entries: []rcMapEntry{}, elemTy: -1, keyTy: -1, valTy: -1, rc: 1, shared: true, freed: false})
+		return rv{..rvZero(), cell: id}
+	}
+	let id = args[0].cell
+	if id <= 0 || id >= h.cells.Len() || !checkCellLive(h, id, name) || h.cells[id].kind != rcKindSlots {
+		return Defect{Msg: "nb2 interp: \(name) of no slots cell"}
+	}
+	let c = h.cells[id]
+	if name == "ergo_slots_put" {
+		let desc = args[1].n
+		let v = dupVal(h, desc, args[2], name)
+		if c.entries.Len() > 0 {
+			let slot = c.entries[c.entries.Len()-1].k.n
+			h.cells[id] = rcCell{..c, elems: slotsSetRV(c.elems, slot, v), capTys: slotsSetI(c.capTys, slot, desc), entries: c.entries[0 : c.entries.Len()-1]}
+			return rvInt(slot)
+		}
+		h.cells[id] = rcCell{..c, elems: c.elems.Append(v), capTys: c.capTys.Append(desc)}
+		return rvInt(c.elems.Len())
+	}
+	if name == "ergo_slots_same" {
+		let desc = args[1].n
+		let slot = args[2].n
+		if slot < 0 || slot >= c.elems.Len() || c.capTys[slot] != desc {
+			return rvInt(0)
+		}
+		return rvInt(if slotsEqRV(h, desc, c.elems[slot], args[3]) { 1 } else { 0 })
+	}
+	if name == "ergo_slots_set" {
+		let desc = args[1].n
+		let slot = args[2].n
+		if slot < 0 || slot >= c.elems.Len() {
+			return Defect{Msg: "panic: ui: GroupArgs slot out of range"}
+		}
+		let v = dupVal(h, desc, args[3], name)
+		let oldTy = c.capTys[slot]
+		if oldTy >= 0 {
+			dropVal(h, oldTy, c.elems[slot], name)
+		}
+		h.cells[id] = rcCell{..c, elems: slotsSetRV(c.elems, slot, v), capTys: slotsSetI(c.capTys, slot, desc), entries: slotsEntriesWithout(c.entries, slot)}
+		return rvZero()
+	}
+	if name == "ergo_slots_has" {
+		let desc = args[1].n
+		let slot = args[2].n
+		if slot < 0 || slot >= c.elems.Len() {
+			return rvInt(0)
+		}
+		return rvInt(if c.capTys[slot] == desc { 1 } else { 0 })
+	}
+	if name == "ergo_slots_at" {
+		let desc = args[1].n
+		let slot = args[2].n
+		if slot >= 0 && slot < c.elems.Len() && c.capTys[slot] == desc {
+			return dupVal(h, desc, c.elems[slot], name)
+		}
+		if desc < 0 || desc >= h.p.Types.Types.Len() {
+			return rvZero()
+		}
+		return zeroRV(h.p.Types, desc)
+	}
+	if name == "ergo_slots_free" {
+		let slot = args[1].n
+		if slot < 0 || slot >= c.elems.Len() || c.capTys[slot] < 0 {
+			return rvZero()
+		}
+		dropVal(h, c.capTys[slot], c.elems[slot], name)
+		h.cells[id] = rcCell{..c, elems: slotsSetRV(c.elems, slot, rvZero()), capTys: slotsSetI(c.capTys, slot, -1), entries: c.entries.Append(rcMapEntry{k: rvInt(slot), v: rvZero(), live: false})}
+		return rvZero()
+	}
+	if name == "ergo_slots_held" {
+		return rvInt(c.elems.Len() - c.entries.Len())
+	}
+	Defect{Msg: "nb2 interp: no slots operation " + name}
+}
+
+// slotsProgram is Main() counting 31 checks on one slots handle:
+// puts of an int, a string and a float NaN (slots 0, 1, 2), Held,
+// Same and Has across types and out of range, a Set of -0.0 whose Same
+// holds for +0.0 and -0.0 but NaN's never held, At of each kind, an
+// At out of range and across types giving the zero, Free of 1 then 0
+// and the LIFO Puts taking 0 then 1, a cross-type Set of the string
+// slot to an int (At as a string is then ""), a Set reviving a freed
+// slot (Held exact, the next Put appending at 3), a doubled Free and
+// an out-of-range Free as no-ops (the next Put takes the float's
+// slot), and ergo_ui_traced with ergo_ui_trace_step. Every counted
+// local is dropped after its last use, so a counted run ends with no
+// live cell.
+func slotsProgram(a int, b int) mir.Program {
+	let mut t = mir.NewTable()
+	let f64 = mir.Float(&t, 8)
+	let handleTy = mir.Handle(&t, "slots", mir.TInt)
+	let z = 0.0
+	let nan = z / z
+	let negzero = -z
+	let ext = func(d int, xs []int, s string) mir.Ins { mir.Ins{Op: mir.OExt, D: d, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: xs, S: s} }
+	let drop = func(x int) mir.Ins { mir.Ins{Op: mir.ODrop, D: -1, A: x, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""} }
+	let bin = func(d int, x int, y int, c int) mir.Ins { mir.Ins{Op: mir.OBin, D: d, A: x, B: y, C: c, K: 0, F: 0.0, Xs: []int{}, S: ""} }
+	let kint = func(d int, k int) mir.Ins { mir.Ins{Op: mir.OConst, D: d, A: -1, B: -1, C: -1, K: k, F: 0.0, Xs: []int{}, S: ""} }
+	let kf = func(d int, f float64) mir.Ins { mir.Ins{Op: mir.OConst, D: d, A: -1, B: -1, C: -1, K: 0, F: f, Xs: []int{}, S: ""} }
+	let mut code = []mir.Ins{
+		mir.Ins{Op: mir.OStr, D: 0, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OStr, D: 1, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OStr, D: 2, A: 2, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		kint(4, mir.TInt),
+		kint(5, mir.TString),
+		kint(6, f64),
+		kint(7, a),
+		kint(8, b),
+		kint(9, 0),
+		kint(10, 1),
+		kint(11, 2),
+		kint(12, 3),
+		kint(13, 4),
+		kint(14, 99),
+		kf(15, nan),
+		kf(16, z),
+		kf(17, negzero),
+		kint(65, 0),
+		ext(3, []int{}, "ergo_slots_new"),
+		ext(18, []int{3, 4, 7}, "ergo_slots_put"),
+		ext(19, []int{3, 5, 0}, "ergo_slots_put"),
+		ext(20, []int{3, 6, 15}, "ergo_slots_put"),
+		ext(21, []int{3}, "ergo_slots_held"),
+		ext(22, []int{3, 4, 18, 7}, "ergo_slots_same"),
+		ext(23, []int{3, 5, 19, 0}, "ergo_slots_same"),
+		ext(24, []int{3, 4, 19, 7}, "ergo_slots_same"),
+		ext(25, []int{3, 5, 19}, "ergo_slots_has"),
+		ext(26, []int{3, 4, 19}, "ergo_slots_has"),
+		ext(27, []int{3, 4, 14}, "ergo_slots_has"),
+		ext(28, []int{3, 6, 20, 15}, "ergo_slots_same"),
+		ext(29, []int{3, 6, 20, 17}, "ergo_slots_set"),
+		ext(30, []int{3, 6, 20, 16}, "ergo_slots_same"),
+		ext(31, []int{3, 6, 20, 17}, "ergo_slots_same"),
+		ext(32, []int{3, 6, 20}, "ergo_slots_at"),
+		bin(33, 32, 16, mir.BEq),
+		ext(34, []int{3, 19}, "ergo_slots_free"),
+		ext(35, []int{3, 18}, "ergo_slots_free"),
+		ext(36, []int{3, 5, 1}, "ergo_slots_put"),
+		ext(37, []int{3, 4, 8}, "ergo_slots_put"),
+		ext(38, []int{3}, "ergo_slots_held"),
+		ext(39, []int{3, 5, 36}, "ergo_slots_at"),
+		bin(40, 39, 1, mir.BEq),
+		ext(41, []int{3, 4, 37}, "ergo_slots_at"),
+		bin(42, 41, 8, mir.BEq),
+		ext(43, []int{3, 4, 14}, "ergo_slots_at"),
+		bin(44, 43, 9, mir.BEq),
+		ext(45, []int{3, 5, 37}, "ergo_slots_at"),
+		bin(46, 45, 2, mir.BEq),
+		ext(47, []int{3, 4, 36, 7}, "ergo_slots_set"),
+		ext(48, []int{3, 4, 36, 7}, "ergo_slots_same"),
+		ext(49, []int{3, 5, 36}, "ergo_slots_has"),
+		ext(50, []int{3, 5, 36}, "ergo_slots_at"),
+		bin(51, 50, 2, mir.BEq),
+		ext(52, []int{3, 37}, "ergo_slots_free"),
+		ext(53, []int{3, 4, 37, 8}, "ergo_slots_set"),
+		ext(54, []int{3}, "ergo_slots_held"),
+		ext(55, []int{3, 4, 37, 8}, "ergo_slots_same"),
+		ext(56, []int{3, 4, 8}, "ergo_slots_put"),
+		ext(57, []int{3}, "ergo_slots_held"),
+		ext(58, []int{3, 14}, "ergo_slots_free"),
+		ext(59, []int{3, 20}, "ergo_slots_free"),
+		ext(60, []int{3, 20}, "ergo_slots_free"),
+		ext(61, []int{3, 4, 7}, "ergo_slots_put"),
+		ext(62, []int{3}, "ergo_slots_held"),
+		ext(63, []int{}, "ergo_ui_traced"),
+		ext(64, []int{0}, "ergo_ui_trace_step"),
+	}
+	// checks packs the 31 comparisons as slot pairs against the const
+	// regs 9..13 (0, 1, 2, 3, 4).
+	let checks = []int{18, 9, 19, 10, 20, 11, 21, 12, 22, 10, 23, 10, 24, 9, 25, 10, 26, 9, 27, 9, 28, 9, 30, 10, 31, 10, 33, 10, 36, 9, 37, 10, 38, 12, 40, 10, 42, 10, 44, 10, 46, 10, 48, 10, 49, 9, 51, 10, 54, 12, 55, 10, 56, 12, 57, 13, 61, 11, 62, 13, 63, 9}
+	for i in 0..31 {
+		code = code.Append(bin(66, checks[2*i], checks[2*i+1], mir.BEq))
+		code = code.Append(bin(65, 65, 66, mir.BAdd))
+	}
+	code = code.Append(drop(39))
+	code = code.Append(drop(45))
+	code = code.Append(drop(50))
+	code = code.Append(drop(0))
+	code = code.Append(drop(1))
+	code = code.Append(drop(2))
+	code = code.Append(drop(3))
+	code = code.Append(mir.Ins{Op: mir.ORet, D: -1, A: 65, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+	let mut locals = []int{mir.TString, mir.TString, mir.TString, handleTy}
+	for _ in 0..11 {
+		locals = locals.Append(mir.TInt)
+	}
+	locals = locals.Append(f64).Append(f64).Append(f64)
+	locals = locals.Append(mir.TInt).Append(mir.TInt).Append(mir.TInt).Append(mir.TInt)
+	locals = locals.Append(mir.TBool).Append(mir.TBool).Append(mir.TBool).Append(mir.TBool).Append(mir.TBool).Append(mir.TBool).Append(mir.TBool)
+	locals = locals.Append(mir.TUnit)
+	locals = locals.Append(mir.TBool).Append(mir.TBool)
+	locals = locals.Append(f64)
+	locals = locals.Append(mir.TBool)
+	locals = locals.Append(mir.TUnit).Append(mir.TUnit)
+	locals = locals.Append(mir.TInt).Append(mir.TInt).Append(mir.TInt)
+	locals = locals.Append(mir.TString)
+	locals = locals.Append(mir.TBool)
+	locals = locals.Append(mir.TInt)
+	locals = locals.Append(mir.TBool)
+	locals = locals.Append(mir.TInt)
+	locals = locals.Append(mir.TBool)
+	locals = locals.Append(mir.TString)
+	locals = locals.Append(mir.TBool)
+	locals = locals.Append(mir.TUnit)
+	locals = locals.Append(mir.TBool).Append(mir.TBool)
+	locals = locals.Append(mir.TString)
+	locals = locals.Append(mir.TBool)
+	locals = locals.Append(mir.TUnit).Append(mir.TUnit)
+	locals = locals.Append(mir.TInt).Append(mir.TBool).Append(mir.TInt).Append(mir.TInt)
+	locals = locals.Append(mir.TUnit).Append(mir.TUnit).Append(mir.TUnit)
+	locals = locals.Append(mir.TInt).Append(mir.TInt)
+	locals = locals.Append(mir.TBool)
+	locals = locals.Append(mir.TUnit)
+	locals = locals.Append(mir.TInt).Append(mir.TBool)
+	let f = mir.NewFunc("Main", 0, locals, mir.TInt, []int{}, code, 0)
+	mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"hello", "world", ""}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// SlotsInterpBalancesRCAndReusesLIFO: the plain interpreter (Call) and
+// the counted one (CheckRC, which also ends with no live cell) agree
+// on slotsProgram's puts, sames, sets, frees and ats across int,
+// string and float64 (NaN, -0.0), its LIFO reuse after frees, its
+// cross-type Set, and the handle's own drop.
+law SlotsInterpBalancesRCAndReusesLIFO(a int, b int) {
+	let p = slotsProgram(a, b)
+	let mut m = New(p, 100000)
+	let plain = Call(&m, 0, []V{})
+	plain.Kind == RValue && plain.V.N == 31 && CheckRC(p, []V{}, plain, "") == ""
+}

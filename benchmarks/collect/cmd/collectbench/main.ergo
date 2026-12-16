@@ -1,8 +1,7 @@
 // collectbench holds GP-COLLECT's and GP-FOLD's probes: a count loop
 // that collects a part of a slice (DT4's collect), and one whose slice
 // the next loop only folds, each with a hand Go twin in
-// ../../testdata/control; a workload per kind in ../../KIND (go run
-// ./scripts/opcount -control -rounds 5 benchmarks/collect/KIND).
+// ../../testdata/control; a workload per kind in ../../KIND (ergo record of the native-route binary on benchmarks/collect/KIND).
 //
 //	collectbench bench KIND N
 //

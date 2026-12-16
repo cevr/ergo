@@ -50,7 +50,13 @@
 # "nb2agree.sh -fold OUT" folds a finished OUT again. NB2AGREE_LIST names
 # another list, NB2AGREE_ONLY_LIST=1 leaves the generated programs out, and
 # NB2AGREE_NB2 names an nb2 already built (the fold's tests:
-# compiler/nb2/cmd/nb2/testdata/agreefold.sh). NB2AGREE_NO_GO=1 runs a
+# compiler/nb2/cmd/nb2/testdata/agreefold.sh). "nb2agree.sh -record OUT"
+# writes compiler/nb2/testdata/want/NAME.obs for every authored program
+# (kind pkg in the manifest: the language's answer for an oracle-wrong
+# program with a NAME.want, Go's observation otherwise) and judges tier
+# record on a normal run against that file: an authored program with no
+# recorded observation fails the run. Generated seeded programs are never
+# recorded. NB2AGREE_NO_GO=1 runs a
 # program shard with no Go route: the Go route is not built, no
 # "go oracle" row is written, each non-refused tier writes an "obs" row
 # carrying its raw observation, and the fold judges those rows with the
@@ -58,13 +64,25 @@
 # against each other instead of against a Go oracle.
 # Run from the repository root.
 set -e
+# A recorded observation never depends on who runs this: a program that
+# prints the mode of a file it creates (fsroot) sees the umask, so the run
+# pins it to the value a lane has (lanework writes it to lane.env).
+umask 022
 fold_only=
+record=
 if [ "$1" = -fold ]; then
 	fold_only=1
 	shift
 fi
-out=${1:?usage: nb2agree.sh [-fold] OUT}
+if [ "$1" = -record ]; then
+	record=1
+	shift
+fi
+out=${1:?usage: nb2agree.sh [-fold] [-record] OUT}
 root=$(pwd)
+if [ -n "$record" ]; then
+	mkdir -p "$root/compiler/nb2/testdata/want"
+fi
 case $out in /*) ;; *) out=$root/$out ;; esac
 c=$out/corpus
 die() {
@@ -180,7 +198,7 @@ judgeout() {
 # judge NAME RESULT DIR: one program on the four tiers, DIR its scratch;
 # writes its outcome lines, the Go route first, then "= " and the four lines.
 judge() {
-	name=$1 result=$2 d=$3
+	name=$1 kind=$2 result=$3 d=$4
 	wantobs=
 	goobs=
 	if [ -z "$no_go" ]; then
@@ -198,6 +216,24 @@ judge() {
 			# The oracle is right again: the tier holds the row's answer,
 			# which is Go's, and the row is stale.
 			[ "$wantobs" != "$goobs" ] || wantobs=
+		fi
+	fi
+	if [ "$kind" = pkg ] && [ -z "$no_go" ]; then
+		expectobs=$goobs
+		[ -z "$wantobs" ] || expectobs=$wantobs
+		obsfile=$root/compiler/nb2/testdata/want/$name.obs
+		if [ -n "$record" ]; then
+			tmp=$(mktemp "$obsfile.XXXXXX")
+			printf '%s\n' "$expectobs" >"$tmp"
+			mv "$tmp" "$obsfile"
+		else
+			[ -f "$obsfile" ] || die "no recorded observation for $name: run nb2agree.sh -record"
+			recobs=$(cat "$obsfile")
+			if [ "$recobs" = "$expectobs" ]; then
+				outcome record agree "$goobs"
+			else
+				outcome record disagree "$goobs"
+			fi
 		fi
 	fi
 	nb=$(cat "$c/$name.nb2")
@@ -233,6 +269,8 @@ judge() {
 	fi
 	if [ -n "$no_go" ]; then
 		printf '= 3\n'
+	elif [ "$kind" = pkg ] && [ -z "$record" ]; then
+		printf '= 5\n'
 	else
 		printf '= 4\n'
 	fi
@@ -246,7 +284,7 @@ runjob() {
 	while [ "$s" -lt "$shards" ]; do
 		while read -r name kind seed result; do
 			[ -n "$name" ] || continue
-			judge "$name" "$result" "$d" >"$d/result"
+			judge "$name" "$kind" "$result" "$d" >"$d/result"
 			mv "$d/result" "$out/res/$name"
 		done <"$c/manifest-$s.txt"
 		s=$((s + jobs))

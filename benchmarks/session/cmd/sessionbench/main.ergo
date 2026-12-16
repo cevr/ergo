@@ -1,8 +1,7 @@
 // sessionbench is AU2's receipt program: N checks of tokens against a std
 // session/memory store of 1024 sessions, each one SHA-256 of the token
 // and one Verify. Its hand Go twin and the Go floor are in ../../testdata;
-// the workload is ../../verify (go run ./scripts/opcount -control -rounds
-// 5 benchmarks/session/verify).
+// the workload is ../../verify (ergo record of the native-route binary on benchmarks/session/verify).
 //
 //	sessionbench bench verify N
 //

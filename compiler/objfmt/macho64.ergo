@@ -31,6 +31,12 @@ let MachoSecZerofill uint32 = uint32(0x1)
 // MachoSecCStringLiterals marks a NUL-terminated C-string literal section.
 let MachoSecCStringLiterals uint32 = uint32(0x2)
 
+// MachoSecThreadLocalZerofill marks a zero-filled thread-local Mach-O section (S_THREAD_LOCAL_ZEROFILL).
+let MachoSecThreadLocalZerofill uint32 = uint32(0x12)
+
+// MachoSecThreadLocalVariables marks an initialized thread-local Mach-O section (S_THREAD_LOCAL_VARIABLES).
+let MachoSecThreadLocalVariables uint32 = uint32(0x13)
+
 // MachoAttrPureInstructions marks a section containing only executable instructions.
 let MachoAttrPureInstructions uint32 = uint32(0x80000000)
 
@@ -78,6 +84,12 @@ let Arm64RelocGotLoadPage21 uint32 = uint32(5)
 
 // Arm64RelocGotLoadPageOff12 encodes a GOT page-offset Mach-O ARM64 relocation.
 let Arm64RelocGotLoadPageOff12 uint32 = uint32(6)
+
+// Arm64RelocTlvpLoadPage21 encodes a thread-local pointer page Mach-O ARM64 relocation.
+let Arm64RelocTlvpLoadPage21 uint32 = uint32(8)
+
+// Arm64RelocTlvpLoadPageOff12 encodes a thread-local pointer page-offset Mach-O ARM64 relocation.
+let Arm64RelocTlvpLoadPageOff12 uint32 = uint32(9)
 
 // Arm64RelocAddend encodes an explicit addend prefix for the next Mach-O ARM64 relocation.
 let Arm64RelocAddend uint32 = uint32(10)

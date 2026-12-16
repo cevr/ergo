@@ -229,6 +229,17 @@
       "rule": "A string cell's k-th byte is its eight bits at 8k, never a fault.",
       "anchor": {"tests": ["compiler/obs:law:ProfileSegmentsRoundTrip"]},
       "killers": ["compiler/obs:law:ProfileSegmentsRoundTrip"]
+    },
+    {
+      "name": "obs-record-split-args",
+      "origin": "BENCH-EVIDENCE-TOOLS-RUN-WITHOUT-GO",
+      "file": "compiler/obs/recordview.ergo",
+      "decl": "recordviewSplit",
+      "from": "\t\t\targs = args.Append(w)\n",
+      "to": "\t\t\targs = args.Append(\"\")\n",
+      "rule": "record keeps each word after the program as one of its arguments, with or without --.",
+      "anchor": {"tests": ["compiler/obs:law:RecordviewSplitKeepsTheProgramAndArguments"]},
+      "killers": ["compiler/obs:law:RecordviewSplitKeepsTheProgramAndArguments"]
     }
   ]
 }

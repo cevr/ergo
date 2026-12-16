@@ -1,0 +1,71 @@
+// NativeRunner is the TestRunner ergo-nb2 and ergo test bind: it judges
+// a package's top-level tests (RunAsserts) and its top-level and member
+// laws (RunLoadedInterp) on mir-interp, with a scratch in-memory folder as
+// each test's ambient folder.
+
+import compiler/check/load
+import compiler/nativert
+import compiler/nb2/backend
+import compiler/nb2/fromcheck
+import fs
+import fstest
+import strings
+
+// NativeRunner is the TestRunner ergo-nb2 and the self-hosted ergo test
+// bind as the direct backend's runner.
+type NativeRunner {} implements backend.TestRunner
+
+// Judge is every test, then every law, of root in prog.
+func Judge(n NativeRunner, prog load.Program, root string, externs string) []backend.TestCase fails backend.Refused {
+	let rows = if externs != "" {
+		fromcheck.Rows(externs) catch {
+		case fromcheck.Refused as r:
+			return backend.Refused{"native.externs: " + r.Why}
+		}
+	} else {
+		[]nativert.Row{}
+	}
+	let loaded = Loaded{Program: prog, Targets: []string{root}, Rows: rows, StdDir: ""}
+	let opts = Options{..DefaultOptions(""), RunNative: false}
+	let scratch = fstest.NewMemory()
+	let asserts = with context { fs.Files: scratch, fs.Writes: scratch } {
+		RunAsserts(loaded, opts)
+	}
+	let mut out = []backend.TestCase{}
+	for r in asserts.Results {
+		let outcome = match r.Status {
+		case AssertPass:
+			backend.CasePass{""}
+		case AssertFail:
+			backend.CaseFail{Why: r.Msg, At: ""}
+		case AssertRefused:
+			backend.CaseRefused{r.Msg}
+		case AssertDisagree:
+			backend.CaseDisagree{r.Msg}
+		}
+		out = out.Append(backend.TestCase{Name: r.Name, Label: r.Name, Outcome: outcome})
+	}
+	for r in RunLoadedInterp(loaded, opts).Results {
+		out = out.Append(backend.TestCase{Name: r.Name, Label: r.Label, Outcome: runnerLawOutcome(r)})
+	}
+	out
+}
+
+// runnerLawOutcome is a law's interp verdict as the report prints it: the
+// cases a held law ran, or the smallest input a refuted one fails at.
+func runnerLawOutcome(r LawResult) backend.CaseOutcome {
+	if r.InterpStatus == VHolds {
+		if !r.Exhaustive {
+			return backend.CasePass{"\(r.CasesRun) cases"}
+		}
+		return backend.CasePass{if r.CasesRun == 1 { "proved: 1 case" } else { "proved: all \(r.CasesRun) cases" }}
+	}
+	if r.InterpStatus == VRefused {
+		return backend.CaseRefused{r.InterpWhy}
+	}
+	if strings.HasPrefix(r.InterpWhy, "ssa ") {
+		return backend.CaseDisagree{r.InterpWhy}
+	}
+	let why = if r.InterpWhy == "interp returned false" { "the law is false" } else { r.InterpWhy }
+	backend.CaseFail{Why: why, At: r.Input}
+}

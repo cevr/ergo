@@ -1,4 +1,4 @@
-# scripts/opcount: `park bench ask N` runs N Asks of an actor, a request
+# ergo record of the native-route binary: `park bench ask N` runs N Asks of an actor, a request
 # and its reply between two tasks; the cost of one is the slope between
 # the two sizes (PARK1).
 unit ask

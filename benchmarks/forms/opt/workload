@@ -1,4 +1,4 @@
-# scripts/opcount: `irforms bench opt N` runs N units of the probe opt;
+# ergo record of the native-route binary: `irforms bench opt N` runs N units of the probe opt;
 # the cost of one unit is the slope between the two sizes (IR-FORMS §2).
 unit op
 sizes 409600 2457600

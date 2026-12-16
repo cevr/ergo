@@ -264,10 +264,6 @@ github.com/cevr/ergo/runtime/v1/exec.ExecWaitDetached	exec	waitBody
 github.com/cevr/ergo/runtime/v1/exec.ExecReplace	exec	replaceBody
 github.com/cevr/ergo/runtime/v1/exec.ExecConfine	exec	confineBody
 github.com/cevr/ergo/runtime/v1/exec.ExecConfineSink	exec	confineSinkBody
-github.com/cevr/ergo/runtime/v1/exec.MemSessions	exec	memBody
-github.com/cevr/ergo/runtime/v1/exec.ExecNewMemSessions	exec	memNativeNewSessions
-github.com/cevr/ergo/runtime/v1/exec.ExecMemPollDetached	exec	memNativePollDetached
-github.com/cevr/ergo/runtime/v1/exec.ExecMemWaitDetached	exec	memNativeWaitDetached
 github.com/cevr/ergo/runtime/v1/exec.Running	t	running
 github.com/cevr/ergo/runtime/v1/exec.RunningReader	t	running
 github.com/cevr/ergo/runtime/v1/exec.Running.Pid	c	ergo_exec_running_pid	h	int
@@ -276,8 +272,6 @@ github.com/cevr/ergo/runtime/v1/exec.Running.Stop	c	ergo_exec_running_stop	h	int
 github.com/cevr/ergo/runtime/v1/exec.Running.Close	c	ergo_exec_running_close	h	
 github.com/cevr/ergo/runtime/v1/exec.Running.Lines	exec	linesBody
 github.com/cevr/ergo/runtime/v1/exec.Running.Chunks	exec	chunksBody
-github.com/cevr/ergo/runtime/v1/exec.Running.WriteStdin	exec	writeStdinBody
-github.com/cevr/ergo/runtime/v1/exec.Running.CloseStdin	exec	closeStdinBody
 github.com/cevr/ergo/runtime/v1/exec.ExecStart	exec	startBody
 github.com/cevr/ergo/runtime/v1/exec.ExecStartIn	exec	startInBody
 github.com/cevr/ergo/runtime/v1/exec.ExecStartInteractive	exec	startInteractiveBody
@@ -507,6 +501,10 @@ github.com/cevr/ergo/runtime/v1/http.HTTPListen	http	listenBody
 github.com/cevr/ergo/runtime/v1/http.HTTPDoInto	http	sendIntoBody
 github.com/cevr/ergo/runtime/v1/http.HTTPIntoFile	http	nativeIntoFile
 github.com/cevr/ergo/runtime/v1/http.BodyFile	http	bodyFileBody
+github.com/cevr/ergo/runtime/v1/http.HTTPFetchLocal	http	fetchnativeLocal
+github.com/cevr/ergo/runtime/v1/http.HTTPFetchLocalInto	http	fetchnativeLocalInto
+github.com/cevr/ergo/runtime/v1/http.HTTPFetchRemote	http	fetchRemoteBody
+github.com/cevr/ergo/runtime/v1/http.HTTPFetchRemoteInto	http	fetchRemoteIntoBody
 github.com/cevr/ergo/runtime/v1/signal.SignalNumber	c	ergo_signal_number	int	int
 github.com/cevr/ergo/runtime/v1/signal.SignalWatch	c	ergo_signal_watch	h,[]int	int
 github.com/cevr/ergo/runtime/v1/signal.SignalUnwatch	c	ergo_signal_unwatch	int	

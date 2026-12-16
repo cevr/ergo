@@ -47,7 +47,7 @@ func TestCompilerRowsAgreeWithChecker(t *testing.T) {
 	needsBuild(t)
 	ctx, cancel := testwait.Context(t, context.Background())
 	defer cancel()
-	fixtures, err := filepath.Glob(filepath.Join(repoRoot(), "internal", "selfhostcheck", "testdata", "rows", "*.ergo"))
+	fixtures, err := filepath.Glob(filepath.Join(repoRoot(), "conformance", "check", "accept", "selfhostcheck", "rows", "*.ergo"))
 	if err != nil || len(fixtures) == 0 {
 		t.Fatalf("no testdata/rows fixture: %v", err)
 	}

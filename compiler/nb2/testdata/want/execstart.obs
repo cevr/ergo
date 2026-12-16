@@ -1,0 +1,13 @@
+exit 0 |La
+rest:b
+c
+tail
+w2:cat:process has no writable stdin pipe
+status 0
+pid true
+stopped 143
+NotFound no-such-program
+true 0
+Mfalse out
+Mfalse err
+merged 0

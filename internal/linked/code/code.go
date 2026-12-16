@@ -24369,7 +24369,7 @@ func (r config__reader) End(env *ergo__Env) {
 			if v > int(1) {
 				t := st
 				v_1 := len(st)
-				return t[:(v_1 - int(1))], nil
+				return rt.SliceCut(t, 0, (v_1 - int(1))), nil
 			} else {
 				return st, nil
 			}
@@ -26941,7 +26941,7 @@ func (x code__Index) Symbols(q code__SymbolQuery) code__SymbolPage {
 	v_10 := code__window(v_9, q.Offset, q.Limit)
 	start, end, next = v_10.F0, v_10.F1, v_10.F2
 	t := x.tables.Revision
-	t_1 := fit[start:end]
+	t_1 := rt.SliceCut(fit, start, end)
 	v_11 := len(fit)
 	return code__SymbolPage{Revision: t, Decls: t_1, Total: v_11, Next: next}
 }
@@ -27048,7 +27048,7 @@ func (x code__Index) References(q code__RefQuery) (code__SitePage, error) {
 	start, end, next = v_7.F0, v_7.F1, v_7.F2
 	t := x.tables.Revision
 	t_1 := x.summary.Complete
-	t_2 := fit[start:end]
+	t_2 := rt.SliceCut(fit, start, end)
 	v_8 := len(fit)
 	return code__SitePage{Revision: t, Complete: t_1, Sites: t_2, Total: v_8, Next: next}, nil
 }
@@ -30727,7 +30727,7 @@ func (t code__Tables) callPage(q code__CallQuery, hops []code__Hop) code__CallPa
 	t_1 := t.Revision
 	v_2 := (t).summaryOf()
 	t_2 := v_2.Complete
-	t_3 := hops[start:end]
+	t_3 := rt.SliceCut(hops, start, end)
 	v_3 := len(hops)
 	return code__CallPage{Revision: t_1, Complete: t_2, Hops: t_3, Total: v_3, Next: next}
 }
@@ -30902,7 +30902,7 @@ func (t code__Tables) reachPage(q code__ReachQuery, x string, kind string, funct
 	v_1 := code__window(v, q.Offset, q.Limit)
 	start, end, next = v_1.F0, v_1.F1, v_1.F2
 	var reached []code__Reached = []code__Reached{}
-	for _, v_2 := range functions[start:end] {
+	for _, v_2 := range rt.SliceCut(functions, start, end) {
 		var f string = v_2
 		t_1 := reached
 		t_2 := f
@@ -31822,7 +31822,7 @@ func ergo__json__appendFloatOwned(out []uint8, f float64) []uint8 {
 					v_8 := len(b)
 					if (((v_8 >= int(4)) && (b[(v_8-int(4))] == uint8(101))) && (b[(v_8-int(3))] == uint8(45))) && (b[(v_8-int(2))] == uint8(48)) {
 						b[(v_8 - int(2))] = b[(v_8 - int(1))]
-						b = b[int(0):(v_8 - int(1))]
+						b = rt.SliceCut(b, int(0), (v_8 - int(1)))
 					}
 				}
 			}
@@ -41477,7 +41477,7 @@ func ergo__strconv__fmtEFGOwned(dst0 []uint8, neg bool, s []uint8, dp int, nd in
 			}
 			var m int = v_5
 			if m > int(1) {
-				dst = append(dst, s[int(1):m]...)
+				dst = append(dst, rt.SliceCut(s, int(1), m)...)
 			}
 			var v_7 int
 			if m > int(1) {
@@ -41526,7 +41526,7 @@ func ergo__strconv__fmtEFGOwned(dst0 []uint8, neg bool, s []uint8, dp int, nd in
 					v_17 = dp
 				}
 				var m_1 int = v_17
-				for _, v_18 := range s[int(0):m_1] {
+				for _, v_18 := range rt.SliceCut(s, int(0), m_1) {
 					var c uint8 = v_18
 					dst = ergo__Append[uint8](dst, c)
 				}
@@ -41570,7 +41570,7 @@ func ergo__strconv__fmtEFGOwned(dst0 []uint8, neg bool, s []uint8, dp int, nd in
 					dst = ergo__Append[uint8](dst, uint8(48))
 				}
 				if m_2 > int(0) {
-					for _, v_27 := range s[off:(off + m_2)] {
+					for _, v_27 := range rt.SliceCut(s, off, (off + m_2)) {
 						var c_1 uint8 = v_27
 						dst = ergo__Append[uint8](dst, c_1)
 					}
