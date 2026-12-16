@@ -3440,7 +3440,7 @@ func ergo__json__appendFloatOwned(out []uint8, f float64) []uint8 {
 					/*line std/json/float.ergo:28:2*/ n := len(b)
 					/*line std/json/float.ergo:29:2*/ if n >= 4 && b[n-4] == uint8(101) && b[n-3] == uint8(45) && b[n-2] == uint8(48) {
 						/*line std/json/float.ergo:30:3*/ b[n-2] = b[n-1]
-						/*line std/json/float.ergo:31:3*/ b = b[0 : n-1]
+						/*line std/json/float.ergo:31:3*/ b = rt.SliceCut[[]uint8, uint8](b, 0, n-1)
 					}
 				}
 			}
@@ -5195,7 +5195,7 @@ func (r codegraph__Rows) Directories(modules []int) codegraph__DirectoryList {
 			/*line std/codegraph/layout.ergo:88:13*/ if k == 0 {
 				/*line std/codegraph/layout.ergo:88:25*/ dir = "."
 			} else {
-				/*line std/codegraph/layout.ergo:88:38*/ dir = ergo.StringsJoin(parts[0:k], "/")
+				/*line std/codegraph/layout.ergo:88:38*/ dir = ergo.StringsJoin(rt.SliceCut[[]string, string](parts, 0, k), "/")
 			}
 			/*line std/codegraph/layout.ergo:89:3*/ child := codegraph__childEntry(parts, k)
 			/*line std/codegraph/layout.ergo:90:3*/ key := dir + "\n" + child
@@ -5475,7 +5475,7 @@ func (r codegraph__Rows) ObservedInterfaces(modules []int) codegraph__Interfaces
 		/*line std/codegraph/interfaces.ergo:139:2*/ backing := []int{}
 		/*line std/codegraph/interfaces.ergo:140:2*/ for len(todo) > 0 {
 			/*line std/codegraph/interfaces.ergo:141:3*/ current := todo[len(todo)-1]
-			/*line std/codegraph/interfaces.ergo:142:3*/ todo = todo[0 : len(todo)-1]
+			/*line std/codegraph/interfaces.ergo:142:3*/ todo = rt.SliceCut[[]int, int](todo, 0, len(todo)-1)
 			/*line std/codegraph/interfaces.ergo:143:3*/ work = work + 1
 			/*line std/codegraph/interfaces.ergo:144:6*/ value_5, found_5 := visited[current]
 			/*line std/codegraph/interfaces.ergo:144:6*/ entry_6 := option__Option[bool]{}.of1(option__None{})
@@ -6043,7 +6043,7 @@ func (r codegraph__Rows) SiblingFolderCycles(modules []int) codegraph__FolderCyc
 		/*line std/codegraph/cycles.ergo:101:15*/ if common == 0 {
 			/*line std/codegraph/cycles.ergo:101:32*/ parent = "."
 		} else {
-			/*line std/codegraph/cycles.ergo:101:45*/ parent = ergo.StringsJoin(ad[0:common], "/")
+			/*line std/codegraph/cycles.ergo:101:45*/ parent = ergo.StringsJoin(rt.SliceCut[[]string, string](ad, 0, common), "/")
 		}
 		/*line std/codegraph/cycles.ergo:102:2*/ ca := codegraph__folderChild(ad, common)
 		/*line std/codegraph/cycles.ergo:103:2*/ cb := codegraph__folderChild(bd, common)
@@ -7836,7 +7836,7 @@ func codegraph__folderParts(path string) []string {
 	/*line std/codegraph/cycles.ergo:25:1*/ if len(parts) <= 1 {
 		/*line std/codegraph/cycles.ergo:26:2*/ return []string{}
 	}
-	/*line std/codegraph/cycles.ergo:28:1*/ return parts[0 : len(parts)-1]
+	/*line std/codegraph/cycles.ergo:28:1*/ return rt.SliceCut[[]string, string](parts, 0, len(parts)-1)
 }
 
 //line compiler.go:3530
@@ -8364,7 +8364,7 @@ func ergo__strconv__fmtEFGOwned(dst0 []uint8, neg bool, s []uint8, dp int, nd in
 			}
 			/*line std/strconv/ftoa.ergo:216:3*/ m := if16
 			/*line std/strconv/ftoa.ergo:217:3*/ if m > 1 {
-				/*line std/strconv/ftoa.ergo:218:4*/ dst = append(dst, s[1:m]...)
+				/*line std/strconv/ftoa.ergo:218:4*/ dst = append(dst, rt.SliceCut[[]uint8, uint8](s, 1, m)...)
 			}
 			/*line std/strconv/ftoa.ergo:220:13*/ var if18 int
 			/*line std/strconv/ftoa.ergo:220:13*/ if m > 1 {
@@ -8413,7 +8413,7 @@ func ergo__strconv__fmtEFGOwned(dst0 []uint8, neg bool, s []uint8, dp int, nd in
 					/*line std/strconv/ftoa.ergo:245:36*/ if23 = dp
 				}
 				/*line std/strconv/ftoa.ergo:245:3*/ m_1 := if23
-				/*line std/strconv/ftoa.ergo:246:3*/ for _, c := range s[0:m_1] {
+				/*line std/strconv/ftoa.ergo:246:3*/ for _, c := range rt.SliceCut[[]uint8, uint8](s, 0, m_1) {
 					/*line std/strconv/ftoa.ergo:247:4*/ dst = append(dst, c)
 				}
 				/*line std/strconv/ftoa.ergo:249:3*/ r_1 := ergo__Range[int]{Start: m_1, End: dp}
@@ -8456,7 +8456,7 @@ func ergo__strconv__fmtEFGOwned(dst0 []uint8, neg bool, s []uint8, dp int, nd in
 					/*line std/strconv/ftoa.ergo:262:4*/ dst = append(dst, uint8(48))
 				}
 				/*line std/strconv/ftoa.ergo:264:3*/ if m_2 > 0 {
-					/*line std/strconv/ftoa.ergo:265:4*/ for _, c_1 := range s[off : off+m_2] {
+					/*line std/strconv/ftoa.ergo:265:4*/ for _, c_1 := range rt.SliceCut[[]uint8, uint8](s, off, off+m_2) {
 						/*line std/strconv/ftoa.ergo:266:5*/ dst = append(dst, c_1)
 					}
 				}
@@ -9055,7 +9055,7 @@ func (g graph__Graph) Succ(n int) []int {
 	/*line std/graph/graph.ergo:79:1*/ if n < 0 || n >= g.Size {
 		/*line std/graph/graph.ergo:80:2*/ return []int{}
 	}
-	/*line std/graph/graph.ergo:82:1*/ return g.Targets[g.Starts[n]:g.Starts[n+1]]
+	/*line std/graph/graph.ergo:82:1*/ return rt.SliceCut[[]int, int](g.Targets, g.Starts[n], g.Starts[n+1])
 }
 
 //line compiler.go:3824
@@ -9106,8 +9106,8 @@ func (g graph__Graph) Components() [][]int {
 				}
 			} else {
 				/*line std/graph/graph.ergo:265:4*/ finished = append(finished, n)
-				/*line std/graph/graph.ergo:266:4*/ nodes = nodes[0:top]
-				/*line std/graph/graph.ergo:267:4*/ at = at[0:top]
+				/*line std/graph/graph.ergo:266:4*/ nodes = rt.SliceCut[[]int, int](nodes, 0, top)
+				/*line std/graph/graph.ergo:267:4*/ at = rt.SliceCut[[]int, int](at, 0, top)
 			}
 		}
 	}
@@ -9127,7 +9127,7 @@ func (g graph__Graph) Components() [][]int {
 		/*line std/graph/graph.ergo:284:2*/ stack := append(slices.Grow[[]int, int]([]int{}, 4), s_1)
 		/*line std/graph/graph.ergo:285:2*/ for len(stack) > 0 {
 			/*line std/graph/graph.ergo:286:3*/ n_1 := stack[len(stack)-1]
-			/*line std/graph/graph.ergo:287:3*/ stack = stack[0 : len(stack)-1]
+			/*line std/graph/graph.ergo:287:3*/ stack = rt.SliceCut[[]int, int](stack, 0, len(stack)-1)
 			/*line std/graph/graph.ergo:288:3*/ members = append(members, n_1)
 			/*line std/graph/graph.ergo:289:3*/ for _, m_1 := range rev.Succ(n_1) {
 				/*line std/graph/graph.ergo:290:4*/ if comp[m_1] < 0 {
@@ -9736,19 +9736,19 @@ func dense__StackDepthMono_i1188892464(s dense__Stack[compiler_scheck_sbind__loc
 //line compiler.go:3909
 
 func (s dense__Stack[T]) Since(m int) []T {
-	/*line std/dense/dense.ergo:582:39*/ return s.items[m:s.top]
+	/*line std/dense/dense.ergo:582:39*/ return rt.SliceCut[[]T, T](s.items, m, s.top)
 }
 
 //line compiler.go:3911
 
 func dense__StackSinceMono_i1188892464(s dense__Stack[compiler_scheck_sbind__local], m int) []compiler_scheck_sbind__local {
-	/*line std/dense/dense.ergo:582:39*/ return s.items[m:s.top]
+	/*line std/dense/dense.ergo:582:39*/ return rt.SliceCut[[]compiler_scheck_sbind__local, compiler_scheck_sbind__local](s.items, m, s.top)
 }
 
 //line compiler.go:3913
 
 func (s *dense__Stack[T]) Cut(m int) []T {
-	/*line std/dense/dense.ergo:589:1*/ dropped := slices.Clone[[]T, T](s.items[m:s.top])
+	/*line std/dense/dense.ergo:589:1*/ dropped := slices.Clone[[]T, T](rt.SliceCut[[]T, T](s.items, m, s.top))
 	/*line std/dense/dense.ergo:590:1*/ s.top = m
 	/*line std/dense/dense.ergo:591:1*/ return dropped
 }
@@ -9756,7 +9756,7 @@ func (s *dense__Stack[T]) Cut(m int) []T {
 //line compiler.go:3915
 
 func dense__StackCutMono_i1188892464(s *dense__Stack[compiler_scheck_sbind__local], m int) []compiler_scheck_sbind__local {
-	/*line std/dense/dense.ergo:589:1*/ dropped := slices.Clone[[]compiler_scheck_sbind__local, compiler_scheck_sbind__local](s.items[m:s.top])
+	/*line std/dense/dense.ergo:589:1*/ dropped := slices.Clone[[]compiler_scheck_sbind__local, compiler_scheck_sbind__local](rt.SliceCut[[]compiler_scheck_sbind__local, compiler_scheck_sbind__local](s.items, m, s.top))
 	/*line std/dense/dense.ergo:590:1*/ s.top = m
 	/*line std/dense/dense.ergo:591:1*/ return dropped
 }
@@ -57214,7 +57214,7 @@ func compiler_ssyntax__Parse(src string) compiler_ssyntax__Parsed {
 	} else {
 		/*line syntax/parse.ergo:168:64*/ c0 = (-1)
 	}
-	/*line syntax/parse.ergo:169:1*/ return compiler_ssyntax__Parsed{Tree: p.t, Failed: p.failed, Code: p.code, Message: p.msg, Offset: p.eoff, Length: p.elen, Line: pos_1.Line, Column: pos_1.Column, src: src, kinds: p.toks.kind[:p.ntok], starts: p.toks.start[:p.ntok], ends: p.toks.end[:p.ntok], cmts: p.cmts, gFirst: p.gFirst, gLast: p.gLast, cmt0: c0, HasFix: p.failed && p.hasFix, FixOffset: p.fixOff, FixLength: p.fixLen, FixText: p.fixText}
+	/*line syntax/parse.ergo:169:1*/ return compiler_ssyntax__Parsed{Tree: p.t, Failed: p.failed, Code: p.code, Message: p.msg, Offset: p.eoff, Length: p.elen, Line: pos_1.Line, Column: pos_1.Column, src: src, kinds: rt.SliceCut[[]uint8, uint8](p.toks.kind, 0, p.ntok), starts: rt.SliceCut[[]uint32, uint32](p.toks.start, 0, p.ntok), ends: rt.SliceCut[[]uint32, uint32](p.toks.end, 0, p.ntok), cmts: p.cmts, gFirst: p.gFirst, gLast: p.gLast, cmt0: c0, HasFix: p.failed && p.hasFix, FixOffset: p.fixOff, FixLength: p.fixLen, FixText: p.fixText}
 }
 
 //line syntax/parse.ergo:120
@@ -60353,7 +60353,7 @@ func compiler_slint__CleanSlashPath(p string) string {
 		}
 		/*line lint/filecase.ergo:53:2*/ if seg == ".." {
 			/*line lint/filecase.ergo:54:3*/ if len(stack) > 0 && stack[len(stack)-1] != ".." {
-				/*line lint/filecase.ergo:55:4*/ stack = stack[:len(stack)-1]
+				/*line lint/filecase.ergo:55:4*/ stack = rt.SliceCut[[]string, string](stack, 0, len(stack)-1)
 			} else {
 				/*line lint/filecase.ergo:56:10*/ if !rooted {
 					/*line lint/filecase.ergo:57:4*/ stack = append(stack, "..")
@@ -61132,7 +61132,7 @@ func (p *compiler_ssyntax__parser) parseFile() {
 									/*line syntax/view.ergo#ergo-inline-syntax/parse_decl.ergo@26.8>syntax/parse_decl.ergo@1264.2:651:19*/ p2_inl30 := ergo.Narrow[uint32, int](testTok_inl8, "uint32", "view.ergo:651:20")
 									/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@26.8>syntax/parse_decl.ergo@1264.2>syntax/view.ergo@651.2:174:1*/ start_inl30 := p0_inl29.ne
 									/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@26.8>syntax/parse_decl.ergo@1264.2>syntax/view.ergo@651.2:175:1*/ count_inl30 := p0_inl29.top - p1_inl29
-									/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@26.8>syntax/parse_decl.ergo@1264.2>syntax/view.ergo@651.2:176:1*/ p0_inl29.extra = append(p0_inl29.extra, p0_inl29.stack[p1_inl29:p0_inl29.top]...)
+									/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@26.8>syntax/parse_decl.ergo@1264.2>syntax/view.ergo@651.2:176:1*/ p0_inl29.extra = append(p0_inl29.extra, rt.SliceCut[[]uint32, uint32](p0_inl29.stack, p1_inl29, p0_inl29.top)...)
 									/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@26.8>syntax/parse_decl.ergo@1264.2>syntax/view.ergo@651.2:177:1*/ p0_inl29.ne = start_inl30 + count_inl30
 									/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@26.8>syntax/parse_decl.ergo@1264.2>syntax/view.ergo@651.2:178:1*/ p0_inl29.top = p1_inl29
 									/*line syntax/parse_decl.ergo:26:3*/ {
@@ -61366,7 +61366,7 @@ func (p *compiler_ssyntax__parser) parseFile() {
 			/*line syntax/view.ergo#ergo-inline-syntax/parse_decl.ergo@39.10:590:63*/ p2_inl54 := ergo.Narrow[uint32, int](p2_inl53, "uint32", "view.ergo:590:64")
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@39.10>syntax/view.ergo@590.50:174:1*/ start_inl54 := p0_inl53.ne
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@39.10>syntax/view.ergo@590.50:175:1*/ count_inl54 := p0_inl53.top - m
-			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@39.10>syntax/view.ergo@590.50:176:1*/ p0_inl53.extra = append(p0_inl53.extra, p0_inl53.stack[m:p0_inl53.top]...)
+			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@39.10>syntax/view.ergo@590.50:176:1*/ p0_inl53.extra = append(p0_inl53.extra, rt.SliceCut[[]uint32, uint32](p0_inl53.stack, m, p0_inl53.top)...)
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@39.10>syntax/view.ergo@590.50:177:1*/ p0_inl53.ne = start_inl54 + count_inl54
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@39.10>syntax/view.ergo@590.50:178:1*/ p0_inl53.top = m
 			/*line syntax/parse_decl.ergo:39:9*/ {
@@ -68618,7 +68618,7 @@ func (p *compiler_ssyntax__parser) parseTypeDecl(doc uint32) uint32 {
 						/*line syntax/view.ergo#ergo-inline-syntax/parse_decl.ergo@127.12>syntax/parse_decl.ergo@835.10:797:24*/ p2_inl34 := uint32(0)
 						/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@127.12>syntax/parse_decl.ergo@835.10>syntax/view.ergo@797.2:174:1*/ start_inl34 := p0_inl33.ne
 						/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@127.12>syntax/parse_decl.ergo@835.10>syntax/view.ergo@797.2:175:1*/ count_inl34 := p0_inl33.top - m_inl23
-						/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@127.12>syntax/parse_decl.ergo@835.10>syntax/view.ergo@797.2:176:1*/ p0_inl33.extra = append(p0_inl33.extra, p0_inl33.stack[m_inl23:p0_inl33.top]...)
+						/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@127.12>syntax/parse_decl.ergo@835.10>syntax/view.ergo@797.2:176:1*/ p0_inl33.extra = append(p0_inl33.extra, rt.SliceCut[[]uint32, uint32](p0_inl33.stack, m_inl23, p0_inl33.top)...)
 						/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@127.12>syntax/parse_decl.ergo@835.10>syntax/view.ergo@797.2:177:1*/ p0_inl33.ne = start_inl34 + count_inl34
 						/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@127.12>syntax/parse_decl.ergo@835.10>syntax/view.ergo@797.2:178:1*/ p0_inl33.top = m_inl23
 						/*line syntax/parse_decl.ergo:127:2*/ {
@@ -68651,7 +68651,7 @@ func (p *compiler_ssyntax__parser) parseTypeDecl(doc uint32) uint32 {
 					/*line syntax/view.ergo#ergo-inline-syntax/parse_decl.ergo@127.12>syntax/parse_decl.ergo@837.15:710:20*/ p2_inl37 := uint32(0)
 					/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@127.12>syntax/parse_decl.ergo@837.15>syntax/view.ergo@710.2:174:1*/ start_inl37 := p0_inl36.ne
 					/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@127.12>syntax/parse_decl.ergo@837.15>syntax/view.ergo@710.2:175:1*/ count_inl37 := p0_inl36.top - m_inl23
-					/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@127.12>syntax/parse_decl.ergo@837.15>syntax/view.ergo@710.2:176:1*/ p0_inl36.extra = append(p0_inl36.extra, p0_inl36.stack[m_inl23:p0_inl36.top]...)
+					/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@127.12>syntax/parse_decl.ergo@837.15>syntax/view.ergo@710.2:176:1*/ p0_inl36.extra = append(p0_inl36.extra, rt.SliceCut[[]uint32, uint32](p0_inl36.stack, m_inl23, p0_inl36.top)...)
 					/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@127.12>syntax/parse_decl.ergo@837.15>syntax/view.ergo@710.2:177:1*/ p0_inl36.ne = start_inl37 + count_inl37
 					/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@127.12>syntax/parse_decl.ergo@837.15>syntax/view.ergo@710.2:178:1*/ p0_inl36.top = m_inl23
 					/*line syntax/parse_decl.ergo:127:2*/ {
@@ -68767,7 +68767,7 @@ func (p *compiler_ssyntax__parser) parseTypeDecl(doc uint32) uint32 {
 			/*line syntax/view.ergo#ergo-inline-syntax/parse_decl.ergo@164.2:619:19*/ p2_inl44 := ergo.Narrow[uint32, int](typ, "uint32", "view.ergo:619:20")
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@164.2>syntax/view.ergo@619.2:174:1*/ start_inl44 := p0_inl43.ne
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@164.2>syntax/view.ergo@619.2:175:1*/ count_inl44 := p0_inl43.top - m
-			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@164.2>syntax/view.ergo@619.2:176:1*/ p0_inl43.extra = append(p0_inl43.extra, p0_inl43.stack[m:p0_inl43.top]...)
+			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@164.2>syntax/view.ergo@619.2:176:1*/ p0_inl43.extra = append(p0_inl43.extra, rt.SliceCut[[]uint32, uint32](p0_inl43.stack, m, p0_inl43.top)...)
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@164.2>syntax/view.ergo@619.2:177:1*/ p0_inl43.ne = start_inl44 + count_inl44
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@164.2>syntax/view.ergo@619.2:178:1*/ p0_inl43.top = m
 			/*line syntax/parse_decl.ergo:164:1*/ {
@@ -69222,7 +69222,7 @@ func (p *compiler_ssyntax__parser) parseFuncDecl(doc uint32) uint32 {
 			/*line syntax/view.ergo#ergo-inline-syntax/parse_decl.ergo@1089.2:632:19*/ p2_inl45 := ergo.Narrow[uint32, int](fn, "uint32", "view.ergo:632:20")
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1089.2>syntax/view.ergo@632.2:174:1*/ start_inl45 := p0_inl44.ne
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1089.2>syntax/view.ergo@632.2:175:1*/ count_inl45 := p0_inl44.top - p1_inl44
-			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1089.2>syntax/view.ergo@632.2:176:1*/ p0_inl44.extra = append(p0_inl44.extra, p0_inl44.stack[p1_inl44:p0_inl44.top]...)
+			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1089.2>syntax/view.ergo@632.2:176:1*/ p0_inl44.extra = append(p0_inl44.extra, rt.SliceCut[[]uint32, uint32](p0_inl44.stack, p1_inl44, p0_inl44.top)...)
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1089.2>syntax/view.ergo@632.2:177:1*/ p0_inl44.ne = start_inl45 + count_inl45
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1089.2>syntax/view.ergo@632.2:178:1*/ p0_inl44.top = p1_inl44
 			/*line syntax/parse_decl.ergo:1089:1*/ {
@@ -70349,7 +70349,7 @@ func (p *compiler_ssyntax__parser) parseTestDecl(doc uint32) uint32 {
 			/*line syntax/view.ergo#ergo-inline-syntax/parse_decl.ergo@1264.2:651:19*/ p2_inl33 := ergo.Narrow[uint32, int](testTok, "uint32", "view.ergo:651:20")
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1264.2>syntax/view.ergo@651.2:174:1*/ start_inl33 := p0_inl32.ne
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1264.2>syntax/view.ergo@651.2:175:1*/ count_inl33 := p0_inl32.top - p1_inl32
-			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1264.2>syntax/view.ergo@651.2:176:1*/ p0_inl32.extra = append(p0_inl32.extra, p0_inl32.stack[p1_inl32:p0_inl32.top]...)
+			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1264.2>syntax/view.ergo@651.2:176:1*/ p0_inl32.extra = append(p0_inl32.extra, rt.SliceCut[[]uint32, uint32](p0_inl32.stack, p1_inl32, p0_inl32.top)...)
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1264.2>syntax/view.ergo@651.2:177:1*/ p0_inl32.ne = start_inl33 + count_inl33
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1264.2>syntax/view.ergo@651.2:178:1*/ p0_inl32.top = p1_inl32
 			/*line syntax/parse_decl.ergo:1264:1*/ {
@@ -70654,7 +70654,7 @@ func (p *compiler_ssyntax__parser) parseLawDecl(doc uint32, top bool) uint32 {
 				/*line syntax/view.ergo#ergo-inline-syntax/parse_decl.ergo@1303.10:665:18*/ p2_inl25 := ergo.Narrow[uint32, int](arg_3, "uint32", "view.ergo:665:19")
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1303.10>syntax/view.ergo@665.2:174:1*/ start_inl25 := p0_inl24.ne
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1303.10>syntax/view.ergo@665.2:175:1*/ count_inl25 := p0_inl24.top - p1_inl24
-				/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1303.10>syntax/view.ergo@665.2:176:1*/ p0_inl24.extra = append(p0_inl24.extra, p0_inl24.stack[p1_inl24:p0_inl24.top]...)
+				/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1303.10>syntax/view.ergo@665.2:176:1*/ p0_inl24.extra = append(p0_inl24.extra, rt.SliceCut[[]uint32, uint32](p0_inl24.stack, p1_inl24, p0_inl24.top)...)
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1303.10>syntax/view.ergo@665.2:177:1*/ p0_inl24.ne = start_inl25 + count_inl25
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1303.10>syntax/view.ergo@665.2:178:1*/ p0_inl24.top = p1_inl24
 				/*line syntax/parse_decl.ergo:1303:2*/ {
@@ -70754,7 +70754,7 @@ func (p *compiler_ssyntax__parser) parseLawDecl(doc uint32, top bool) uint32 {
 			/*line syntax/view.ergo#ergo-inline-syntax/parse_decl.ergo@1331.13:816:20*/ p2_inl35 := ergo.Narrow[uint32, int](p2_inl34, "uint32", "view.ergo:816:21")
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1331.13>syntax/view.ergo@816.2:174:1*/ start_inl35 := p0_inl34.ne
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1331.13>syntax/view.ergo@816.2:175:1*/ count_inl35 := p0_inl34.top - bm
-			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1331.13>syntax/view.ergo@816.2:176:1*/ p0_inl34.extra = append(p0_inl34.extra, p0_inl34.stack[bm:p0_inl34.top]...)
+			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1331.13>syntax/view.ergo@816.2:176:1*/ p0_inl34.extra = append(p0_inl34.extra, rt.SliceCut[[]uint32, uint32](p0_inl34.stack, bm, p0_inl34.top)...)
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1331.13>syntax/view.ergo@816.2:177:1*/ p0_inl34.ne = start_inl35 + count_inl35
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1331.13>syntax/view.ergo@816.2:178:1*/ p0_inl34.top = bm
 			/*line syntax/parse_decl.ergo:1331:1*/ {
@@ -70810,7 +70810,7 @@ func (p *compiler_ssyntax__parser) parseLawDecl(doc uint32, top bool) uint32 {
 			/*line syntax/view.ergo#ergo-inline-syntax/parse_decl.ergo@1332.2:665:18*/ p2_inl39 := ergo.Narrow[uint32, int](arg_3, "uint32", "view.ergo:665:19")
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1332.2>syntax/view.ergo@665.2:174:1*/ start_inl39 := arg.ne
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1332.2>syntax/view.ergo@665.2:175:1*/ count_inl39 := arg.top - arg_1
-			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1332.2>syntax/view.ergo@665.2:176:1*/ arg.extra = append(arg.extra, arg.stack[arg_1:arg.top]...)
+			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1332.2>syntax/view.ergo@665.2:176:1*/ arg.extra = append(arg.extra, rt.SliceCut[[]uint32, uint32](arg.stack, arg_1, arg.top)...)
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1332.2>syntax/view.ergo@665.2:177:1*/ arg.ne = start_inl39 + count_inl39
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1332.2>syntax/view.ergo@665.2:178:1*/ arg.top = arg_1
 			/*line syntax/parse_decl.ergo:1332:126*/ {
@@ -71060,12 +71060,12 @@ func (p *compiler_ssyntax__parser) parseLetDecl(doc uint32, top bool) uint32 {
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1442.4:266:1*/ i_inl19 := p0_inl19.n - 1
 				/*line syntax/parse_decl.ergo:1442:3*/ if p0_inl19.b[i_inl19] > uint32(0) && int(p0_inl19.a[i_inl19])+int(p0_inl19.b[i_inl19]) == p0_inl19.ne && compiler_ssyntax__recorded(p0_inl19.kind[i_inl19]) {
 					/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1442.4:268:2*/ p0_inl19.ne = int(p0_inl19.a[i_inl19])
-					/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1442.4:269:2*/ p0_inl19.extra = p0_inl19.extra[:p0_inl19.ne]
+					/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1442.4:269:2*/ p0_inl19.extra = rt.SliceCut[[]uint32, uint32](p0_inl19.extra, 0, p0_inl19.ne)
 				}
-				/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1442.4:271:1*/ p0_inl19.kind = p0_inl19.kind[:i_inl19]
-				/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1442.4:272:1*/ p0_inl19.tok = p0_inl19.tok[:i_inl19]
-				/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1442.4:273:1*/ p0_inl19.a = p0_inl19.a[:i_inl19]
-				/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1442.4:274:1*/ p0_inl19.b = p0_inl19.b[:i_inl19]
+				/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1442.4:271:1*/ p0_inl19.kind = rt.SliceCut[[]uint8, uint8](p0_inl19.kind, 0, i_inl19)
+				/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1442.4:272:1*/ p0_inl19.tok = rt.SliceCut[[]uint32, uint32](p0_inl19.tok, 0, i_inl19)
+				/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1442.4:273:1*/ p0_inl19.a = rt.SliceCut[[]uint32, uint32](p0_inl19.a, 0, i_inl19)
+				/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1442.4:274:1*/ p0_inl19.b = rt.SliceCut[[]uint32, uint32](p0_inl19.b, 0, i_inl19)
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1442.4:275:1*/ p0_inl19.n = i_inl19
 			}
 			/*line syntax/parse_decl.ergo:1443:3*/ name := p.t.stack[pm]
@@ -71084,7 +71084,7 @@ func (p *compiler_ssyntax__parser) parseLetDecl(doc uint32, top bool) uint32 {
 					/*line syntax/view.ergo#ergo-inline-syntax/parse_decl.ergo@1445.11:643:22*/ p2_inl21 := ergo.Narrow[uint32, int](letTok, "uint32", "view.ergo:643:23")
 					/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1445.11>syntax/view.ergo@643.2:174:1*/ start_inl21 := p0_inl20.ne
 					/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1445.11>syntax/view.ergo@643.2:175:1*/ count_inl21 := p0_inl20.top - pm
-					/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1445.11>syntax/view.ergo@643.2:176:1*/ p0_inl20.extra = append(p0_inl20.extra, p0_inl20.stack[pm:p0_inl20.top]...)
+					/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1445.11>syntax/view.ergo@643.2:176:1*/ p0_inl20.extra = append(p0_inl20.extra, rt.SliceCut[[]uint32, uint32](p0_inl20.stack, pm, p0_inl20.top)...)
 					/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1445.11>syntax/view.ergo@643.2:177:1*/ p0_inl20.ne = start_inl21 + count_inl21
 					/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1445.11>syntax/view.ergo@643.2:178:1*/ p0_inl20.top = pm
 					/*line syntax/parse_decl.ergo:1445:3*/ {
@@ -71123,7 +71123,7 @@ func (p *compiler_ssyntax__parser) parseLetDecl(doc uint32, top bool) uint32 {
 			/*line syntax/view.ergo#ergo-inline-syntax/parse_decl.ergo@1449.13:605:18*/ p2_inl25 := uint32(0)
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1449.13>syntax/view.ergo@605.2:174:1*/ start_inl25 := p0_inl24.ne
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1449.13>syntax/view.ergo@605.2:175:1*/ count_inl25 := p0_inl24.top - pm
-			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1449.13>syntax/view.ergo@605.2:176:1*/ p0_inl24.extra = append(p0_inl24.extra, p0_inl24.stack[pm:p0_inl24.top]...)
+			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1449.13>syntax/view.ergo@605.2:176:1*/ p0_inl24.extra = append(p0_inl24.extra, rt.SliceCut[[]uint32, uint32](p0_inl24.stack, pm, p0_inl24.top)...)
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1449.13>syntax/view.ergo@605.2:177:1*/ p0_inl24.ne = start_inl25 + count_inl25
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1449.13>syntax/view.ergo@605.2:178:1*/ p0_inl24.top = pm
 			/*line syntax/parse_decl.ergo:1449:1*/ {
@@ -71164,7 +71164,7 @@ func (p *compiler_ssyntax__parser) parseLetDecl(doc uint32, top bool) uint32 {
 			/*line syntax/view.ergo#ergo-inline-syntax/parse_decl.ergo@1450.2:597:18*/ p2_inl29 := ergo.Narrow[uint32, int](letTok, "uint32", "view.ergo:597:19")
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1450.2>syntax/view.ergo@597.2:174:1*/ start_inl29 := p0_inl28.ne
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1450.2>syntax/view.ergo@597.2:175:1*/ count_inl29 := p0_inl28.top - p1_inl28
-			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1450.2>syntax/view.ergo@597.2:176:1*/ p0_inl28.extra = append(p0_inl28.extra, p0_inl28.stack[p1_inl28:p0_inl28.top]...)
+			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1450.2>syntax/view.ergo@597.2:176:1*/ p0_inl28.extra = append(p0_inl28.extra, rt.SliceCut[[]uint32, uint32](p0_inl28.stack, p1_inl28, p0_inl28.top)...)
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1450.2>syntax/view.ergo@597.2:177:1*/ p0_inl28.ne = start_inl29 + count_inl29
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1450.2>syntax/view.ergo@597.2:178:1*/ p0_inl28.top = p1_inl28
 			/*line syntax/parse_decl.ergo:1450:1*/ {
@@ -71310,7 +71310,7 @@ func (t *compiler_ssyntax__Tree) mkFile(m int, eof int) uint32 {
 		/*line syntax/view.ergo:590:63*/ p2_inl0 := ergo.Narrow[uint32, int](eof, "uint32", "view.ergo:590:64")
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@590.50:174:1*/ start_inl0 := t.ne
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@590.50:175:1*/ count_inl0 := t.top - m
-		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@590.50:176:1*/ t.extra = append(t.extra, t.stack[m:t.top]...)
+		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@590.50:176:1*/ t.extra = append(t.extra, rt.SliceCut[[]uint32, uint32](t.stack, m, t.top)...)
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@590.50:177:1*/ t.ne = start_inl0 + count_inl0
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@590.50:178:1*/ t.top = m
 		/*line syntax/view.ergo:590:49*/ {
@@ -71821,7 +71821,7 @@ func ergo__compiler_scheck_stypes__WithReachOwned(foreign []compiler_scheck_styp
 			}
 			/*line check/types/program.ergo:415:3*/ if path != s.PathOf() && !slices__ContainsMono_i398550328(own, path) && !compiler_scheck_stypes__hasPath(out, path) {
 				/*line check/types/program.ergo:416:4*/ base := len(out)
-				/*line check/types/program.ergo:417:4*/ for _, f := range d.Reach[i:end] {
+				/*line check/types/program.ergo:417:4*/ for _, f := range rt.SliceCut[[]compiler_scheck_stypes__Foreign, compiler_scheck_stypes__Foreign](d.Reach, i, end) {
 					/*line check/types/program.ergo:418:5*/ vs := []int{}
 					/*line check/types/program.ergo:419:5*/ for _, v := range f.Variants {
 						/*line check/types/program.ergo:420:6*/ vs = append(vs, base+v)
@@ -75480,7 +75480,7 @@ func compiler_scheck_sexpr__factsOf(s compiler_scheck_sstore__Store, p compiler_
 				/*line check/store/pool.ergo#ergo-inline-check/expr/pkg.ergo@356.12>check/store/types_api.ergo@65.2:245:2*/ goto inl0
 			}
 			/*line check/store/pool.ergo#ergo-inline-check/expr/pkg.ergo@356.12>check/store/types_api.ergo@65.2:247:1*/ start_inl1 := int(p0_inl1.starts[int(k_inl1.a)])
-			/*line check/store/pool.ergo#ergo-inline-check/expr/pkg.ergo@356.12>check/store/types_api.ergo@65.2:248:1*/ ops = p0_inl1.extra[start_inl1 : start_inl1+int(k_inl1.b)]
+			/*line check/store/pool.ergo#ergo-inline-check/expr/pkg.ergo@356.12>check/store/types_api.ergo@65.2:248:1*/ ops = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl1.extra, start_inl1, start_inl1+int(k_inl1.b))
 			/*line check/store/pool.ergo#ergo-inline-check/expr/pkg.ergo@356.12>check/store/types_api.ergo@65.2:248:1*/ goto inl0
 		}
 	}
@@ -79737,7 +79737,7 @@ func compiler_scheck_sexpr__buildTypeFacts(env *ergo__Env, s *compiler_scheck_ss
 						/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@568.9>check/expr/typer.ergo@972.12>check/store/types_api.ergo@65.2:245:2*/ goto inl55
 					}
 					/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@568.9>check/expr/typer.ergo@972.12>check/store/types_api.ergo@65.2:247:1*/ start_inl56 := int(p0_inl56.starts[int(k_inl56.a)])
-					/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@568.9>check/expr/typer.ergo@972.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl54 = p0_inl56.extra[start_inl56 : start_inl56+int(k_inl56.b)]
+					/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@568.9>check/expr/typer.ergo@972.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl54 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl56.extra, start_inl56, start_inl56+int(k_inl56.b))
 					/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@568.9>check/expr/typer.ergo@972.12>check/store/types_api.ergo@65.2:248:1*/ goto inl55
 				}
 			}
@@ -79795,7 +79795,7 @@ func compiler_scheck_sexpr__buildTypeFacts(env *ergo__Env, s *compiler_scheck_ss
 							/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@576.10>check/expr/typer.ergo@972.12>check/store/types_api.ergo@65.2:245:2*/ goto inl59
 						}
 						/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@576.10>check/expr/typer.ergo@972.12>check/store/types_api.ergo@65.2:247:1*/ start_inl60 := int(p0_inl60.starts[int(k_inl60.a)])
-						/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@576.10>check/expr/typer.ergo@972.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl58 = p0_inl60.extra[start_inl60 : start_inl60+int(k_inl60.b)]
+						/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@576.10>check/expr/typer.ergo@972.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl58 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl60.extra, start_inl60, start_inl60+int(k_inl60.b))
 						/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@576.10>check/expr/typer.ergo@972.12>check/store/types_api.ergo@65.2:248:1*/ goto inl59
 					}
 				}
@@ -81158,7 +81158,7 @@ func compiler_scheck_stypes__Text_1(s compiler_scheck_sstore__Store, n compiler_
 				/*line check/store/pool.ergo#ergo-inline-check/types/resolve.ergo@2296.12>check/store/types_api.ergo@65.2:245:2*/ goto inl1
 			}
 			/*line check/store/pool.ergo#ergo-inline-check/types/resolve.ergo@2296.12>check/store/types_api.ergo@65.2:247:1*/ start_inl2 := int(p0_inl2.starts[int(k_inl2.a)])
-			/*line check/store/pool.ergo#ergo-inline-check/types/resolve.ergo@2296.12>check/store/types_api.ergo@65.2:248:1*/ ops = p0_inl2.extra[start_inl2 : start_inl2+int(k_inl2.b)]
+			/*line check/store/pool.ergo#ergo-inline-check/types/resolve.ergo@2296.12>check/store/types_api.ergo@65.2:248:1*/ ops = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl2.extra, start_inl2, start_inl2+int(k_inl2.b))
 			/*line check/store/pool.ergo#ergo-inline-check/types/resolve.ergo@2296.12>check/store/types_api.ergo@65.2:248:1*/ goto inl1
 		}
 	}
@@ -81192,7 +81192,7 @@ func compiler_scheck_stypes__Text_1(s compiler_scheck_sstore__Store, n compiler_
 		/*line check/types/resolve.ergo:2305:2*/ return if7
 	}
 	/*line check/types/resolve.ergo:2307:1*/ if k == 24 {
-		/*line check/types/resolve.ergo:2308:2*/ return compiler_scheck_stypes__Text_1(s, n, ops[0]) + "[" + compiler_scheck_stypes__joined(s, n, ops[2:len(ops)], ", ") + "]"
+		/*line check/types/resolve.ergo:2308:2*/ return compiler_scheck_stypes__Text_1(s, n, ops[0]) + "[" + compiler_scheck_stypes__joined(s, n, rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](ops, 2, len(ops)), ", ") + "]"
 	}
 	/*line check/types/resolve.ergo:2310:1*/ if k == 2 {
 		/*line check/types/resolve.ergo:2311:2*/ var d string
@@ -81330,7 +81330,7 @@ func compiler_scheck_stypes__Text_1(s compiler_scheck_sstore__Store, n compiler_
 	}
 	/*line check/types/resolve.ergo:2385:1*/ if k == 13 {
 		/*line check/types/resolve.ergo:2386:2*/ np := len(ops) - 3
-		/*line check/types/resolve.ergo:2387:2*/ b := "func(" + compiler_scheck_stypes__joined(s, n, ops[0:np], ", ") + ")"
+		/*line check/types/resolve.ergo:2387:2*/ b := "func(" + compiler_scheck_stypes__joined(s, n, rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](ops, 0, np), ", ") + ")"
 		/*line check/types/resolve.ergo:2388:2*/ res := ops[np]
 		/*line check/types/resolve.ergo:2389:2*/ if s.KindOfType(res) == 12 {
 			/*line check/types/resolve.ergo:2390:3*/ var rs []dense__ID[compiler_scheck_sstore__TKey]
@@ -81358,7 +81358,7 @@ func compiler_scheck_stypes__Text_1(s compiler_scheck_sstore__Store, n compiler_
 						/*line check/store/pool.ergo#ergo-inline-check/types/resolve.ergo@2390.13>check/store/types_api.ergo@65.2:245:2*/ goto inl13
 					}
 					/*line check/store/pool.ergo#ergo-inline-check/types/resolve.ergo@2390.13>check/store/types_api.ergo@65.2:247:1*/ start_inl14 := int(p0_inl14.starts[int(k_inl14.a)])
-					/*line check/store/pool.ergo#ergo-inline-check/types/resolve.ergo@2390.13>check/store/types_api.ergo@65.2:248:1*/ rs = p0_inl14.extra[start_inl14 : start_inl14+int(k_inl14.b)]
+					/*line check/store/pool.ergo#ergo-inline-check/types/resolve.ergo@2390.13>check/store/types_api.ergo@65.2:248:1*/ rs = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl14.extra, start_inl14, start_inl14+int(k_inl14.b))
 					/*line check/store/pool.ergo#ergo-inline-check/types/resolve.ergo@2390.13>check/store/types_api.ergo@65.2:248:1*/ goto inl13
 				}
 			}
@@ -81425,7 +81425,7 @@ func compiler_scheck_stypes__sortKey(s compiler_scheck_sstore__Store, n compiler
 				/*line check/store/pool.ergo#ergo-inline-check/types/resolve.ergo@2575.12>check/store/types_api.ergo@65.2:245:2*/ goto inl1
 			}
 			/*line check/store/pool.ergo#ergo-inline-check/types/resolve.ergo@2575.12>check/store/types_api.ergo@65.2:247:1*/ start_inl2 := int(p0_inl2.starts[int(k_inl2.a)])
-			/*line check/store/pool.ergo#ergo-inline-check/types/resolve.ergo@2575.12>check/store/types_api.ergo@65.2:248:1*/ ops = p0_inl2.extra[start_inl2 : start_inl2+int(k_inl2.b)]
+			/*line check/store/pool.ergo#ergo-inline-check/types/resolve.ergo@2575.12>check/store/types_api.ergo@65.2:248:1*/ ops = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl2.extra, start_inl2, start_inl2+int(k_inl2.b))
 			/*line check/store/pool.ergo#ergo-inline-check/types/resolve.ergo@2575.12>check/store/types_api.ergo@65.2:248:1*/ goto inl1
 		}
 	}
@@ -82451,7 +82451,7 @@ func compiler_scheck_stypes__reachOf(deps []compiler_scheck_stypes__Iface) []com
 				/*line check/types/program.ergo:388:4*/ end = end + 1
 			}
 			/*line check/types/program.ergo:390:3*/ if !compiler_scheck_stypes__hasPath(out, path) {
-				/*line check/types/program.ergo:391:4*/ for _, f := range d_1.Reach[i:end] {
+				/*line check/types/program.ergo:391:4*/ for _, f := range rt.SliceCut[[]compiler_scheck_stypes__Foreign, compiler_scheck_stypes__Foreign](d_1.Reach, i, end) {
 					/*line check/types/program.ergo:392:5*/ out = append(out, ergo__CloneForeign(f))
 				}
 			}
@@ -86394,7 +86394,7 @@ func (p compiler_ssyntax__Parsed) shapeOf(x uint32, b *strings__Builder, kids *[
 		/*line syntax/shape.ergo:58:2*/ p.shapeOf((*kids)[ci], b, kids)
 		/*line syntax/shape.ergo:59:2*/ b.WriteByte_(uint8(44))
 	}
-	/*line syntax/shape.ergo:61:1*/ *kids = (*kids)[:start]
+	/*line syntax/shape.ergo:61:1*/ *kids = rt.SliceCut[[]uint32, uint32](*kids, 0, start)
 	/*line syntax/shape.ergo:62:1*/ b.WriteByte_(uint8(93))
 }
 
@@ -88811,7 +88811,7 @@ func (p *compiler_ssyntax__parser) parseTypeParams() uint32 {
 					/*line syntax/view.ergo#ergo-inline-syntax/parse_decl.ergo@316.12:704:16*/ p2_inl13 := uint32(0)
 					/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@316.12>syntax/view.ergo@704.2:174:1*/ start_inl13 := p0_inl12.ne
 					/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@316.12>syntax/view.ergo@704.2:175:1*/ count_inl13 := p0_inl12.top - pm
-					/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@316.12>syntax/view.ergo@704.2:176:1*/ p0_inl12.extra = append(p0_inl12.extra, p0_inl12.stack[pm:p0_inl12.top]...)
+					/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@316.12>syntax/view.ergo@704.2:176:1*/ p0_inl12.extra = append(p0_inl12.extra, rt.SliceCut[[]uint32, uint32](p0_inl12.stack, pm, p0_inl12.top)...)
 					/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@316.12>syntax/view.ergo@704.2:177:1*/ p0_inl12.ne = start_inl13 + count_inl13
 					/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@316.12>syntax/view.ergo@704.2:178:1*/ p0_inl12.top = pm
 					/*line syntax/parse_decl.ergo:316:3*/ {
@@ -88877,7 +88877,7 @@ func (p *compiler_ssyntax__parser) parseTypeParams() uint32 {
 				/*line syntax/view.ergo#ergo-inline-syntax/parse_decl.ergo@325.11:704:16*/ p2_inl17 := uint32(0)
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@325.11>syntax/view.ergo@704.2:174:1*/ start_inl17 := p0_inl16.ne
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@325.11>syntax/view.ergo@704.2:175:1*/ count_inl17 := p0_inl16.top - pm
-				/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@325.11>syntax/view.ergo@704.2:176:1*/ p0_inl16.extra = append(p0_inl16.extra, p0_inl16.stack[pm:p0_inl16.top]...)
+				/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@325.11>syntax/view.ergo@704.2:176:1*/ p0_inl16.extra = append(p0_inl16.extra, rt.SliceCut[[]uint32, uint32](p0_inl16.stack, pm, p0_inl16.top)...)
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@325.11>syntax/view.ergo@704.2:177:1*/ p0_inl16.ne = start_inl17 + count_inl17
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@325.11>syntax/view.ergo@704.2:178:1*/ p0_inl16.top = pm
 				/*line syntax/parse_decl.ergo:325:2*/ {
@@ -89011,7 +89011,7 @@ func (p *compiler_ssyntax__parser) parseTypeParams() uint32 {
 			/*line syntax/view.ergo#ergo-inline-syntax/parse_decl.ergo@349.2:710:20*/ p2_inl30 := uint32(0)
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@349.2>syntax/view.ergo@710.2:174:1*/ start_inl30 := p0_inl29.ne
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@349.2>syntax/view.ergo@710.2:175:1*/ count_inl30 := p0_inl29.top - lm
-			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@349.2>syntax/view.ergo@710.2:176:1*/ p0_inl29.extra = append(p0_inl29.extra, p0_inl29.stack[lm:p0_inl29.top]...)
+			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@349.2>syntax/view.ergo@710.2:176:1*/ p0_inl29.extra = append(p0_inl29.extra, rt.SliceCut[[]uint32, uint32](p0_inl29.stack, lm, p0_inl29.top)...)
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@349.2>syntax/view.ergo@710.2:177:1*/ p0_inl29.ne = start_inl30 + count_inl30
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@349.2>syntax/view.ergo@710.2:178:1*/ p0_inl29.top = lm
 			/*line syntax/parse_decl.ergo:349:1*/ {
@@ -89069,7 +89069,7 @@ func (p *compiler_ssyntax__parser) parseDerive(m int, doc uint32, typ int, name 
 				/*line syntax/view.ergo#ergo-inline-syntax/parse_decl.ergo@218.16:710:20*/ p2_inl1 := uint32(0)
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@218.16>syntax/view.ergo@710.2:174:1*/ start_inl1 := p0_inl0.ne
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@218.16>syntax/view.ergo@710.2:175:1*/ count_inl1 := p0_inl0.top - fm
-				/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@218.16>syntax/view.ergo@710.2:176:1*/ p0_inl0.extra = append(p0_inl0.extra, p0_inl0.stack[fm:p0_inl0.top]...)
+				/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@218.16>syntax/view.ergo@710.2:176:1*/ p0_inl0.extra = append(p0_inl0.extra, rt.SliceCut[[]uint32, uint32](p0_inl0.stack, fm, p0_inl0.top)...)
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@218.16>syntax/view.ergo@710.2:177:1*/ p0_inl0.ne = start_inl1 + count_inl1
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@218.16>syntax/view.ergo@710.2:178:1*/ p0_inl0.top = fm
 				/*line syntax/parse_decl.ergo:218:2*/ {
@@ -89155,7 +89155,7 @@ func (p *compiler_ssyntax__parser) parseDerive(m int, doc uint32, typ int, name 
 			/*line syntax/view.ergo#ergo-inline-syntax/parse_decl.ergo@233.2:619:19*/ p2_inl9 := ergo.Narrow[uint32, int](typ, "uint32", "view.ergo:619:20")
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@233.2>syntax/view.ergo@619.2:174:1*/ start_inl9 := p0_inl8.ne
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@233.2>syntax/view.ergo@619.2:175:1*/ count_inl9 := p0_inl8.top - m
-			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@233.2>syntax/view.ergo@619.2:176:1*/ p0_inl8.extra = append(p0_inl8.extra, p0_inl8.stack[m:p0_inl8.top]...)
+			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@233.2>syntax/view.ergo@619.2:176:1*/ p0_inl8.extra = append(p0_inl8.extra, rt.SliceCut[[]uint32, uint32](p0_inl8.stack, m, p0_inl8.top)...)
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@233.2>syntax/view.ergo@619.2:177:1*/ p0_inl8.ne = start_inl9 + count_inl9
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@233.2>syntax/view.ergo@619.2:178:1*/ p0_inl8.top = m
 			/*line syntax/parse_decl.ergo:233:1*/ {
@@ -89384,7 +89384,7 @@ func (p *compiler_ssyntax__parser) parseMembersType() uint32 {
 				/*line syntax/view.ergo#ergo-inline-syntax/parse_decl.ergo@835.10:797:24*/ p2_inl18 := uint32(0)
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@835.10>syntax/view.ergo@797.2:174:1*/ start_inl18 := p0_inl17.ne
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@835.10>syntax/view.ergo@797.2:175:1*/ count_inl18 := p0_inl17.top - m
-				/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@835.10>syntax/view.ergo@797.2:176:1*/ p0_inl17.extra = append(p0_inl17.extra, p0_inl17.stack[m:p0_inl17.top]...)
+				/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@835.10>syntax/view.ergo@797.2:176:1*/ p0_inl17.extra = append(p0_inl17.extra, rt.SliceCut[[]uint32, uint32](p0_inl17.stack, m, p0_inl17.top)...)
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@835.10>syntax/view.ergo@797.2:177:1*/ p0_inl17.ne = start_inl18 + count_inl18
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@835.10>syntax/view.ergo@797.2:178:1*/ p0_inl17.top = m
 				/*line syntax/parse_decl.ergo:835:2*/ {
@@ -89421,7 +89421,7 @@ func (p *compiler_ssyntax__parser) parseMembersType() uint32 {
 			/*line syntax/view.ergo#ergo-inline-syntax/parse_decl.ergo@837.15:710:20*/ p2_inl22 := uint32(0)
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@837.15>syntax/view.ergo@710.2:174:1*/ start_inl22 := p0_inl21.ne
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@837.15>syntax/view.ergo@710.2:175:1*/ count_inl22 := p0_inl21.top - m
-			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@837.15>syntax/view.ergo@710.2:176:1*/ p0_inl21.extra = append(p0_inl21.extra, p0_inl21.stack[m:p0_inl21.top]...)
+			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@837.15>syntax/view.ergo@710.2:176:1*/ p0_inl21.extra = append(p0_inl21.extra, rt.SliceCut[[]uint32, uint32](p0_inl21.stack, m, p0_inl21.top)...)
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@837.15>syntax/view.ergo@710.2:177:1*/ p0_inl21.ne = start_inl22 + count_inl22
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@837.15>syntax/view.ergo@710.2:178:1*/ p0_inl21.top = m
 			/*line syntax/parse_decl.ergo:837:1*/ {
@@ -90499,7 +90499,7 @@ func (p *compiler_ssyntax__parser) parseMachineType() uint32 {
 			/*line syntax/view.ergo#ergo-inline-syntax/parse_decl.ergo@999.2:805:22*/ p2_inl92 := ergo.Narrow[uint32, int](mach, "uint32", "view.ergo:805:23")
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@999.2>syntax/view.ergo@805.2:174:1*/ start_inl92 := p0_inl91.ne
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@999.2>syntax/view.ergo@805.2:175:1*/ count_inl92 := p0_inl91.top - m
-			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@999.2>syntax/view.ergo@805.2:176:1*/ p0_inl91.extra = append(p0_inl91.extra, p0_inl91.stack[m:p0_inl91.top]...)
+			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@999.2>syntax/view.ergo@805.2:176:1*/ p0_inl91.extra = append(p0_inl91.extra, rt.SliceCut[[]uint32, uint32](p0_inl91.stack, m, p0_inl91.top)...)
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@999.2>syntax/view.ergo@805.2:177:1*/ p0_inl91.ne = start_inl92 + count_inl92
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@999.2>syntax/view.ergo@805.2:178:1*/ p0_inl91.top = m
 			/*line syntax/parse_decl.ergo:999:1*/ {
@@ -90602,7 +90602,7 @@ func (p *compiler_ssyntax__parser) parseUnion() uint32 {
 			/*line syntax/view.ergo#ergo-inline-syntax/parse_decl.ergo@861.2:797:24*/ p2_inl6 := uint32(0)
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@861.2>syntax/view.ergo@797.2:174:1*/ start_inl6 := p0_inl5.ne
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@861.2>syntax/view.ergo@797.2:175:1*/ count_inl6 := p0_inl5.top - m
-			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@861.2>syntax/view.ergo@797.2:176:1*/ p0_inl5.extra = append(p0_inl5.extra, p0_inl5.stack[m:p0_inl5.top]...)
+			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@861.2>syntax/view.ergo@797.2:176:1*/ p0_inl5.extra = append(p0_inl5.extra, rt.SliceCut[[]uint32, uint32](p0_inl5.stack, m, p0_inl5.top)...)
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@861.2>syntax/view.ergo@797.2:177:1*/ p0_inl5.ne = start_inl6 + count_inl6
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@861.2>syntax/view.ergo@797.2:178:1*/ p0_inl5.top = m
 			/*line syntax/parse_decl.ergo:861:1*/ {
@@ -91092,7 +91092,7 @@ func (t *compiler_ssyntax__Tree) mkTypeDecl(m int, doc uint32, ext uint32, typ i
 		/*line syntax/view.ergo:619:19*/ p2_inl0 := ergo.Narrow[uint32, int](typ, "uint32", "view.ergo:619:20")
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@619.2:174:1*/ start_inl0 := t.ne
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@619.2:175:1*/ count_inl0 := t.top - m
-		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@619.2:176:1*/ t.extra = append(t.extra, t.stack[m:t.top]...)
+		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@619.2:176:1*/ t.extra = append(t.extra, rt.SliceCut[[]uint32, uint32](t.stack, m, t.top)...)
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@619.2:177:1*/ t.ne = start_inl0 + count_inl0
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@619.2:178:1*/ t.top = m
 		/*line syntax/view.ergo:619:1*/ {
@@ -91372,7 +91372,7 @@ func (p *compiler_ssyntax__parser) parseBlock() uint32 {
 			/*line syntax/view.ergo#ergo-inline-syntax/parse_expr.ergo@947.2:816:20*/ p2_inl25 := ergo.Narrow[uint32, int](lb, "uint32", "view.ergo:816:21")
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@947.2>syntax/view.ergo@816.2:174:1*/ start_inl25 := p0_inl24.ne
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@947.2>syntax/view.ergo@816.2:175:1*/ count_inl25 := p0_inl24.top - m
-			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@947.2>syntax/view.ergo@816.2:176:1*/ p0_inl24.extra = append(p0_inl24.extra, p0_inl24.stack[m:p0_inl24.top]...)
+			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@947.2>syntax/view.ergo@816.2:176:1*/ p0_inl24.extra = append(p0_inl24.extra, rt.SliceCut[[]uint32, uint32](p0_inl24.stack, m, p0_inl24.top)...)
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@947.2>syntax/view.ergo@816.2:177:1*/ p0_inl24.ne = start_inl25 + count_inl25
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@947.2>syntax/view.ergo@816.2:178:1*/ p0_inl24.top = m
 			/*line syntax/parse_expr.ergo:947:1*/ {
@@ -91416,7 +91416,7 @@ func (t *compiler_ssyntax__Tree) mkFuncDecl(m int, doc uint32, ext uint32, fn in
 		/*line syntax/view.ergo:632:19*/ p2_inl0 := ergo.Narrow[uint32, int](fn, "uint32", "view.ergo:632:20")
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@632.2:174:1*/ start_inl0 := t.ne
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@632.2:175:1*/ count_inl0 := t.top - m
-		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@632.2:176:1*/ t.extra = append(t.extra, t.stack[m:t.top]...)
+		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@632.2:176:1*/ t.extra = append(t.extra, rt.SliceCut[[]uint32, uint32](t.stack, m, t.top)...)
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@632.2:177:1*/ t.ne = start_inl0 + count_inl0
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@632.2:178:1*/ t.top = m
 		/*line syntax/view.ergo:632:1*/ {
@@ -91770,7 +91770,7 @@ func (p *compiler_ssyntax__parser) parseParameters(decl bool, lit_1 bool) uint32
 				/*line syntax/view.ergo#ergo-inline-syntax/parse_type.ergo@426.10:710:20*/ p2_inl23 := uint32(0)
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@426.10>syntax/view.ergo@710.2:174:1*/ start_inl23 := p0_inl22.ne
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@426.10>syntax/view.ergo@710.2:175:1*/ count_inl23 := p0_inl22.top - lm
-				/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@426.10>syntax/view.ergo@710.2:176:1*/ p0_inl22.extra = append(p0_inl22.extra, p0_inl22.stack[lm:p0_inl22.top]...)
+				/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@426.10>syntax/view.ergo@710.2:176:1*/ p0_inl22.extra = append(p0_inl22.extra, rt.SliceCut[[]uint32, uint32](p0_inl22.stack, lm, p0_inl22.top)...)
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@426.10>syntax/view.ergo@710.2:177:1*/ p0_inl22.ne = start_inl23 + count_inl23
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@426.10>syntax/view.ergo@710.2:178:1*/ p0_inl22.top = lm
 				/*line syntax/parse_type.ergo:426:2*/ {
@@ -91893,7 +91893,7 @@ func (p *compiler_ssyntax__parser) parseParameters(decl bool, lit_1 bool) uint32
 				/*line syntax/view.ergo#ergo-inline-syntax/parse_type.ergo@447.11:704:16*/ p2_inl34 := uint32(0)
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@447.11>syntax/view.ergo@704.2:174:1*/ start_inl34 := p0_inl33.ne
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@447.11>syntax/view.ergo@704.2:175:1*/ count_inl34 := p0_inl33.top - pm
-				/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@447.11>syntax/view.ergo@704.2:176:1*/ p0_inl33.extra = append(p0_inl33.extra, p0_inl33.stack[pm:p0_inl33.top]...)
+				/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@447.11>syntax/view.ergo@704.2:176:1*/ p0_inl33.extra = append(p0_inl33.extra, rt.SliceCut[[]uint32, uint32](p0_inl33.stack, pm, p0_inl33.top)...)
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@447.11>syntax/view.ergo@704.2:177:1*/ p0_inl33.ne = start_inl34 + count_inl34
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@447.11>syntax/view.ergo@704.2:178:1*/ p0_inl33.top = pm
 				/*line syntax/parse_type.ergo:447:2*/ {
@@ -91989,7 +91989,7 @@ func (p *compiler_ssyntax__parser) parseParameters(decl bool, lit_1 bool) uint32
 			/*line syntax/view.ergo#ergo-inline-syntax/parse_type.ergo@459.2:710:20*/ p2_inl44 := uint32(0)
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@459.2>syntax/view.ergo@710.2:174:1*/ start_inl44 := p0_inl43.ne
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@459.2>syntax/view.ergo@710.2:175:1*/ count_inl44 := p0_inl43.top - lm
-			/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@459.2>syntax/view.ergo@710.2:176:1*/ p0_inl43.extra = append(p0_inl43.extra, p0_inl43.stack[lm:p0_inl43.top]...)
+			/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@459.2>syntax/view.ergo@710.2:176:1*/ p0_inl43.extra = append(p0_inl43.extra, rt.SliceCut[[]uint32, uint32](p0_inl43.stack, lm, p0_inl43.top)...)
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@459.2>syntax/view.ergo@710.2:177:1*/ p0_inl43.ne = start_inl44 + count_inl44
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@459.2>syntax/view.ergo@710.2:178:1*/ p0_inl43.top = lm
 			/*line syntax/parse_type.ergo:459:1*/ {
@@ -92035,7 +92035,7 @@ func (t *compiler_ssyntax__Tree) mkTestDecl(m int, doc uint32, testW int, name u
 		/*line syntax/view.ergo:651:19*/ p2_inl0 := ergo.Narrow[uint32, int](testW, "uint32", "view.ergo:651:20")
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@651.2:174:1*/ start_inl0 := t.ne
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@651.2:175:1*/ count_inl0 := t.top - m
-		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@651.2:176:1*/ t.extra = append(t.extra, t.stack[m:t.top]...)
+		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@651.2:176:1*/ t.extra = append(t.extra, rt.SliceCut[[]uint32, uint32](t.stack, m, t.top)...)
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@651.2:177:1*/ t.ne = start_inl0 + count_inl0
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@651.2:178:1*/ t.top = m
 		/*line syntax/view.ergo:651:1*/ {
@@ -92105,7 +92105,7 @@ func (t *compiler_ssyntax__Tree) mkLawDecl(m int, doc uint32, lawW int, name uin
 		/*line syntax/view.ergo:665:18*/ p2_inl0 := ergo.Narrow[uint32, int](lawW, "uint32", "view.ergo:665:19")
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@665.2:174:1*/ start_inl0 := t.ne
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@665.2:175:1*/ count_inl0 := t.top - m
-		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@665.2:176:1*/ t.extra = append(t.extra, t.stack[m:t.top]...)
+		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@665.2:176:1*/ t.extra = append(t.extra, rt.SliceCut[[]uint32, uint32](t.stack, m, t.top)...)
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@665.2:177:1*/ t.ne = start_inl0 + count_inl0
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@665.2:178:1*/ t.top = m
 		/*line syntax/view.ergo:665:1*/ {
@@ -92160,7 +92160,7 @@ func (t *compiler_ssyntax__Tree) mkBlock(m int, lbrace int, rbrace int) uint32 {
 		/*line syntax/view.ergo:816:20*/ p2_inl0 := ergo.Narrow[uint32, int](lbrace, "uint32", "view.ergo:816:21")
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@816.2:174:1*/ start_inl0 := t.ne
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@816.2:175:1*/ count_inl0 := t.top - m
-		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@816.2:176:1*/ t.extra = append(t.extra, t.stack[m:t.top]...)
+		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@816.2:176:1*/ t.extra = append(t.extra, rt.SliceCut[[]uint32, uint32](t.stack, m, t.top)...)
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@816.2:177:1*/ t.ne = start_inl0 + count_inl0
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@816.2:178:1*/ t.top = m
 		/*line syntax/view.ergo:816:1*/ {
@@ -92321,7 +92321,7 @@ func (t *compiler_ssyntax__Tree) mkTuple(m int, lparen uint32, rparen uint32) ui
 		/*line syntax/view.ergo:811:20*/ p2_inl0 := uint32(0)
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@811.2:174:1*/ start_inl0 := t.ne
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@811.2:175:1*/ count_inl0 := t.top - m
-		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@811.2:176:1*/ t.extra = append(t.extra, t.stack[m:t.top]...)
+		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@811.2:176:1*/ t.extra = append(t.extra, rt.SliceCut[[]uint32, uint32](t.stack, m, t.top)...)
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@811.2:177:1*/ t.ne = start_inl0 + count_inl0
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@811.2:178:1*/ t.top = m
 		/*line syntax/view.ergo:811:1*/ {
@@ -92637,7 +92637,7 @@ func (p *compiler_ssyntax__parser) parseContextLit() uint32 {
 			/*line syntax/view.ergo#ergo-inline-syntax/parse_type.ergo@917.2:770:21*/ p2_inl23 := ergo.Narrow[uint32, int](c, "uint32", "view.ergo:770:22")
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@917.2>syntax/view.ergo@770.2:174:1*/ start_inl23 := p0_inl22.ne
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@917.2>syntax/view.ergo@770.2:175:1*/ count_inl23 := p0_inl22.top - p1_inl22
-			/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@917.2>syntax/view.ergo@770.2:176:1*/ p0_inl22.extra = append(p0_inl22.extra, p0_inl22.stack[p1_inl22:p0_inl22.top]...)
+			/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@917.2>syntax/view.ergo@770.2:176:1*/ p0_inl22.extra = append(p0_inl22.extra, rt.SliceCut[[]uint32, uint32](p0_inl22.stack, p1_inl22, p0_inl22.top)...)
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@917.2>syntax/view.ergo@770.2:177:1*/ p0_inl22.ne = start_inl23 + count_inl23
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@917.2>syntax/view.ergo@770.2:178:1*/ p0_inl22.top = p1_inl22
 			/*line syntax/parse_type.ergo:917:1*/ {
@@ -92670,12 +92670,12 @@ func (t *compiler_ssyntax__Tree) dropLast() {
 	/*line syntax/tree.ergo:266:1*/ i := t.n - 1
 	/*line syntax/tree.ergo:267:1*/ if t.b[i] > uint32(0) && int(t.a[i])+int(t.b[i]) == t.ne && compiler_ssyntax__recorded(t.kind[i]) {
 		/*line syntax/tree.ergo:268:2*/ t.ne = int(t.a[i])
-		/*line syntax/tree.ergo:269:2*/ t.extra = t.extra[:t.ne]
+		/*line syntax/tree.ergo:269:2*/ t.extra = rt.SliceCut[[]uint32, uint32](t.extra, 0, t.ne)
 	}
-	/*line syntax/tree.ergo:271:1*/ t.kind = t.kind[:i]
-	/*line syntax/tree.ergo:272:1*/ t.tok = t.tok[:i]
-	/*line syntax/tree.ergo:273:1*/ t.a = t.a[:i]
-	/*line syntax/tree.ergo:274:1*/ t.b = t.b[:i]
+	/*line syntax/tree.ergo:271:1*/ t.kind = rt.SliceCut[[]uint8, uint8](t.kind, 0, i)
+	/*line syntax/tree.ergo:272:1*/ t.tok = rt.SliceCut[[]uint32, uint32](t.tok, 0, i)
+	/*line syntax/tree.ergo:273:1*/ t.a = rt.SliceCut[[]uint32, uint32](t.a, 0, i)
+	/*line syntax/tree.ergo:274:1*/ t.b = rt.SliceCut[[]uint32, uint32](t.b, 0, i)
 	/*line syntax/tree.ergo:275:1*/ t.n = i
 }
 
@@ -92695,7 +92695,7 @@ func (t *compiler_ssyntax__Tree) mkContextDecl(m int, doc uint32, letTok int, co
 		/*line syntax/view.ergo:643:22*/ p2_inl0 := ergo.Narrow[uint32, int](letTok, "uint32", "view.ergo:643:23")
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@643.2:174:1*/ start_inl0 := t.ne
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@643.2:175:1*/ count_inl0 := t.top - m
-		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@643.2:176:1*/ t.extra = append(t.extra, t.stack[m:t.top]...)
+		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@643.2:176:1*/ t.extra = append(t.extra, rt.SliceCut[[]uint32, uint32](t.stack, m, t.top)...)
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@643.2:177:1*/ t.ne = start_inl0 + count_inl0
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@643.2:178:1*/ t.top = m
 		/*line syntax/view.ergo:643:1*/ {
@@ -92737,7 +92737,7 @@ func (t *compiler_ssyntax__Tree) mkVarSpec(m int, pattern uint32, typ uint32, as
 		/*line syntax/view.ergo:605:18*/ p2_inl0 := uint32(0)
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@605.2:174:1*/ start_inl0 := t.ne
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@605.2:175:1*/ count_inl0 := t.top - m
-		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@605.2:176:1*/ t.extra = append(t.extra, t.stack[m:t.top]...)
+		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@605.2:176:1*/ t.extra = append(t.extra, rt.SliceCut[[]uint32, uint32](t.stack, m, t.top)...)
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@605.2:177:1*/ t.ne = start_inl0 + count_inl0
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@605.2:178:1*/ t.top = m
 		/*line syntax/view.ergo:605:1*/ {
@@ -92779,7 +92779,7 @@ func (t *compiler_ssyntax__Tree) mkVarDecl(m int, doc uint32, ext uint32, varTok
 		/*line syntax/view.ergo:597:18*/ p2_inl0 := ergo.Narrow[uint32, int](varTok, "uint32", "view.ergo:597:19")
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@597.2:174:1*/ start_inl0 := t.ne
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@597.2:175:1*/ count_inl0 := t.top - m
-		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@597.2:176:1*/ t.extra = append(t.extra, t.stack[m:t.top]...)
+		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@597.2:176:1*/ t.extra = append(t.extra, rt.SliceCut[[]uint32, uint32](t.stack, m, t.top)...)
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@597.2:177:1*/ t.ne = start_inl0 + count_inl0
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@597.2:178:1*/ t.top = m
 		/*line syntax/view.ergo:597:1*/ {
@@ -92907,7 +92907,7 @@ func (p *compiler_ssyntax__parser) found() string {
 func (t *compiler_ssyntax__Tree) rec(kind uint8, tok uint32, m int) uint32 {
 	/*line syntax/tree.ergo:174:1*/ start := t.ne
 	/*line syntax/tree.ergo:175:1*/ count := t.top - m
-	/*line syntax/tree.ergo:176:1*/ t.extra = append(t.extra, t.stack[m:t.top]...)
+	/*line syntax/tree.ergo:176:1*/ t.extra = append(t.extra, rt.SliceCut[[]uint32, uint32](t.stack, m, t.top)...)
 	/*line syntax/tree.ergo:177:1*/ t.ne = start + count
 	/*line syntax/tree.ergo:178:1*/ t.top = m
 	/*line syntax/tree.ergo:179:1*/ {
@@ -94889,7 +94889,7 @@ func compiler_scheck_stypes__flattenRole(env *ergo__Env, s *compiler_scheck_ssto
 										/*line check/store/pool.ergo#ergo-inline-check/types/roles.ergo@299.13>check/types/roles.ergo@137.13>check/store/types_api.ergo@65.2:245:2*/ goto inl8
 									}
 									/*line check/store/pool.ergo#ergo-inline-check/types/roles.ergo@299.13>check/types/roles.ergo@137.13>check/store/types_api.ergo@65.2:247:1*/ start_inl9 := int(p0_inl9.starts[int(k_inl9.a)])
-									/*line check/store/pool.ergo#ergo-inline-check/types/roles.ergo@299.13>check/types/roles.ergo@137.13>check/store/types_api.ergo@65.2:248:1*/ row_1_inl7 = p0_inl9.extra[start_inl9 : start_inl9+int(k_inl9.b)]
+									/*line check/store/pool.ergo#ergo-inline-check/types/roles.ergo@299.13>check/types/roles.ergo@137.13>check/store/types_api.ergo@65.2:248:1*/ row_1_inl7 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl9.extra, start_inl9, start_inl9+int(k_inl9.b))
 									/*line check/store/pool.ergo#ergo-inline-check/types/roles.ergo@299.13>check/types/roles.ergo@137.13>check/store/types_api.ergo@65.2:248:1*/ goto inl8
 								}
 							}
@@ -96535,7 +96535,7 @@ func compiler_scheck_stypes__Port(env *ergo__Env, s *compiler_scheck_sstore__Sto
 		/*line check/types/port.ergo:102:2*/ n_3 := len(ops)
 		/*line check/types/port.ergo:103:28*/ var v_12 dense__ID[compiler_scheck_sstore__TKey]
 		/*line check/types/port.ergo:103:28*/ {
-			/*line check/types/port.ergo:103:46*/ p2_inl96 := ops[0 : n_3-3]
+			/*line check/types/port.ergo:103:46*/ p2_inl96 := rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](ops, 0, n_3-3)
 			/*line check/types/port.ergo:103:58*/ p3_inl96 := ops[n_3-3]
 			/*line check/types/port.ergo:103:68*/ p4_inl96 := ops[n_3-2]
 			/*line check/types/port.ergo:103:78*/ p5_inl96 := ops[n_3-1]
@@ -97051,7 +97051,7 @@ func compiler_scheck_stypes__Port(env *ergo__Env, s *compiler_scheck_sstore__Sto
 		/*line check/types/port.ergo:109:28*/ {
 			/*line check/types/port.ergo:109:48*/ p2_inl137 := ops[0]
 			/*line check/types/port.ergo:109:56*/ p3_inl137 := ops[1]
-			/*line check/types/port.ergo:109:64*/ p4_inl137 := ops[2:len(ops)]
+			/*line check/types/port.ergo:109:64*/ p4_inl137 := rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](ops, 2, len(ops))
 			/*line check/types/port.ergo:109:28*/ {
 				/*line check/store/types_api.ergo#ergo-inline-check/types/port.ergo@109.29:149:10*/ p0_inl138 := &s.pool
 				/*line check/store/types_api.ergo#ergo-inline-check/types/port.ergo@109.29:149:19*/ p2_inl138 := 24
@@ -97772,7 +97772,7 @@ func (s compiler_scheck_sstore__Store) OperandsOf(t dense__ID[compiler_scheck_ss
 			/*line check/store/pool.ergo#ergo-inline-check/store/types_api.ergo@65.2:245:2*/ return []dense__ID[compiler_scheck_sstore__TKey]{}
 		}
 		/*line check/store/pool.ergo#ergo-inline-check/store/types_api.ergo@65.2:247:1*/ start_inl0 := int(p0_inl0.starts[int(k_inl0.a)])
-		/*line check/store/pool.ergo#ergo-inline-check/store/types_api.ergo@65.2:248:1*/ return p0_inl0.extra[start_inl0 : start_inl0+int(k_inl0.b)]
+		/*line check/store/pool.ergo#ergo-inline-check/store/types_api.ergo@65.2:248:1*/ return rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl0.extra, start_inl0, start_inl0+int(k_inl0.b))
 	}
 }
 
@@ -98517,7 +98517,7 @@ func compiler_scheck_stypes__claimProjection(s compiler_scheck_sstore__Store, e 
 				/*line check/store/pool.ergo#ergo-inline-check/types/function_claims.ergo@161.13>check/store/types_api.ergo@65.2:245:2*/ goto inl0
 			}
 			/*line check/store/pool.ergo#ergo-inline-check/types/function_claims.ergo@161.13>check/store/types_api.ergo@65.2:247:1*/ start_inl1 := int(p0_inl1.starts[int(k_inl1.a)])
-			/*line check/store/pool.ergo#ergo-inline-check/types/function_claims.ergo@161.13>check/store/types_api.ergo@65.2:248:1*/ args = p0_inl1.extra[start_inl1 : start_inl1+int(k_inl1.b)]
+			/*line check/store/pool.ergo#ergo-inline-check/types/function_claims.ergo@161.13>check/store/types_api.ergo@65.2:248:1*/ args = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl1.extra, start_inl1, start_inl1+int(k_inl1.b))
 			/*line check/store/pool.ergo#ergo-inline-check/types/function_claims.ergo@161.13>check/store/types_api.ergo@65.2:248:1*/ goto inl0
 		}
 	}
@@ -98555,7 +98555,7 @@ func compiler_scheck_stypes__claimProjection(s compiler_scheck_sstore__Store, e 
 							/*line check/store/pool.ergo#ergo-inline-check/types/function_claims.ergo@168.11>check/types/roles.ergo@137.13>check/store/types_api.ergo@65.2:245:2*/ goto inl5
 						}
 						/*line check/store/pool.ergo#ergo-inline-check/types/function_claims.ergo@168.11>check/types/roles.ergo@137.13>check/store/types_api.ergo@65.2:247:1*/ start_inl6 := int(p0_inl6.starts[int(k_inl6.a)])
-						/*line check/store/pool.ergo#ergo-inline-check/types/function_claims.ergo@168.11>check/types/roles.ergo@137.13>check/store/types_api.ergo@65.2:248:1*/ row_1_inl4 = p0_inl6.extra[start_inl6 : start_inl6+int(k_inl6.b)]
+						/*line check/store/pool.ergo#ergo-inline-check/types/function_claims.ergo@168.11>check/types/roles.ergo@137.13>check/store/types_api.ergo@65.2:248:1*/ row_1_inl4 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl6.extra, start_inl6, start_inl6+int(k_inl6.b))
 						/*line check/store/pool.ergo#ergo-inline-check/types/function_claims.ergo@168.11>check/types/roles.ergo@137.13>check/store/types_api.ergo@65.2:248:1*/ goto inl5
 					}
 				}
@@ -98681,7 +98681,7 @@ func compiler_scheck_stypes__functionMemberWhy(env *ergo__Env, s *compiler_schec
 		}
 	}
 	/*line check/types/function_claims.ergo:570:1*/ if !same {
-		/*line check/types/function_claims.ergo:571:2*/ return recv + "." + h.name + " has signature " + compiler_scheck_stypes__signatureShape(*s, n, g[1:gn], g[gn]) + ", want " + compiler_scheck_stypes__signatureShape(*s, n, w[0:wn], w[wn])
+		/*line check/types/function_claims.ergo:571:2*/ return recv + "." + h.name + " has signature " + compiler_scheck_stypes__signatureShape(*s, n, rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](g, 1, gn), g[gn]) + ", want " + compiler_scheck_stypes__signatureShape(*s, n, rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](w, 0, wn), w[wn])
 	}
 	/*line check/types/function_claims.ergo:573:1*/ errors := slices.Clone[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](compiler_scheck_stypes__claimRowExtra(*s, g[gn+1], w[wn+1]))
 	/*line check/types/function_claims.ergo:574:1*/ if len(errors) > 0 {
@@ -98769,7 +98769,7 @@ func compiler_scheck_stypes__sameFunctionGroup(env *ergo__Env, s *compiler_schec
 							/*line check/store/pool.ergo#ergo-inline-check/types/function_claims.ergo@194.11>check/types/roles.ergo@137.13>check/store/types_api.ergo@65.2:245:2*/ goto inl2
 						}
 						/*line check/store/pool.ergo#ergo-inline-check/types/function_claims.ergo@194.11>check/types/roles.ergo@137.13>check/store/types_api.ergo@65.2:247:1*/ start_inl3 := int(p0_inl3.starts[int(k_inl3.a)])
-						/*line check/store/pool.ergo#ergo-inline-check/types/function_claims.ergo@194.11>check/types/roles.ergo@137.13>check/store/types_api.ergo@65.2:248:1*/ row_1_inl1 = p0_inl3.extra[start_inl3 : start_inl3+int(k_inl3.b)]
+						/*line check/store/pool.ergo#ergo-inline-check/types/function_claims.ergo@194.11>check/types/roles.ergo@137.13>check/store/types_api.ergo@65.2:248:1*/ row_1_inl1 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl3.extra, start_inl3, start_inl3+int(k_inl3.b))
 						/*line check/store/pool.ergo#ergo-inline-check/types/function_claims.ergo@194.11>check/types/roles.ergo@137.13>check/store/types_api.ergo@65.2:248:1*/ goto inl2
 					}
 				}
@@ -106917,7 +106917,7 @@ func compiler_scheck_sexpr__sigErrors(s compiler_scheck_sstore__Store, sig dense
 				/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@972.12>check/store/types_api.ergo@65.2:245:2*/ goto inl0
 			}
 			/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@972.12>check/store/types_api.ergo@65.2:247:1*/ start_inl1 := int(p0_inl1.starts[int(k_inl1.a)])
-			/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@972.12>check/store/types_api.ergo@65.2:248:1*/ ops = p0_inl1.extra[start_inl1 : start_inl1+int(k_inl1.b)]
+			/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@972.12>check/store/types_api.ergo@65.2:248:1*/ ops = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl1.extra, start_inl1, start_inl1+int(k_inl1.b))
 			/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@972.12>check/store/types_api.ergo@65.2:248:1*/ goto inl0
 		}
 	}
@@ -107226,7 +107226,7 @@ func compiler_scheck_stypes__trimmedRows(s compiler_scheck_sstore__Store, ops []
 	/*line check/types/resolve.ergo:2487:1*/ for n > 0 && s.KindOfType(ops[n-1]) == 9 && len(s.OperandsOf(ops[n-1])) == 0 {
 		/*line check/types/resolve.ergo:2488:2*/ n = n - 1
 	}
-	/*line check/types/resolve.ergo:2490:1*/ return ops[0:n]
+	/*line check/types/resolve.ergo:2490:1*/ return rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](ops, 0, n)
 }
 
 //line check/types/resolve.ergo:2486
@@ -108141,7 +108141,7 @@ func compiler_scheck_sexpr__checkAll(env *ergo__Env, s *compiler_scheck_sstore__
 								/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@619.12>check/expr/typer.ergo@937.12>check/store/types_api.ergo@65.2:245:2*/ goto inl6
 							}
 							/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@619.12>check/expr/typer.ergo@937.12>check/store/types_api.ergo@65.2:247:1*/ start_inl7 := int(p0_inl7.starts[int(k_inl7.a)])
-							/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@619.12>check/expr/typer.ergo@937.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl5 = p0_inl7.extra[start_inl7 : start_inl7+int(k_inl7.b)]
+							/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@619.12>check/expr/typer.ergo@937.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl5 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl7.extra, start_inl7, start_inl7+int(k_inl7.b))
 							/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@619.12>check/expr/typer.ergo@937.12>check/store/types_api.ergo@65.2:248:1*/ goto inl6
 						}
 					}
@@ -108183,7 +108183,7 @@ func compiler_scheck_sexpr__checkAll(env *ergo__Env, s *compiler_scheck_sstore__
 								/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@620.13>check/expr/typer.ergo@972.12>check/store/types_api.ergo@65.2:245:2*/ goto inl10
 							}
 							/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@620.13>check/expr/typer.ergo@972.12>check/store/types_api.ergo@65.2:247:1*/ start_inl11 := int(p0_inl11.starts[int(k_inl11.a)])
-							/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@620.13>check/expr/typer.ergo@972.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl9 = p0_inl11.extra[start_inl11 : start_inl11+int(k_inl11.b)]
+							/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@620.13>check/expr/typer.ergo@972.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl9 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl11.extra, start_inl11, start_inl11+int(k_inl11.b))
 							/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@620.13>check/expr/typer.ergo@972.12>check/store/types_api.ergo@65.2:248:1*/ goto inl10
 						}
 					}
@@ -110255,7 +110255,7 @@ func compiler_slint__BuildFileIndex(env *ergo__Env, p compiler_ssyntax__Parsed) 
 		/*line lint/index.ergo:659:2*/ stack = append(stack, compiler_slint__walkItem{node: dn, flags: uint8(0)})
 		/*line lint/index.ergo:660:2*/ for len(stack) > 0 {
 			/*line lint/index.ergo:661:3*/ item := stack[len(stack)-1]
-			/*line lint/index.ergo:662:3*/ stack = stack[:len(stack)-1]
+			/*line lint/index.ergo:662:3*/ stack = rt.SliceCut[[]compiler_slint__walkItem, compiler_slint__walkItem](stack, 0, len(stack)-1)
 			/*line lint/index.ergo:663:3*/ var id dense__ID[compiler_ssyntax__Node]
 			/*line lint/index.ergo:663:3*/ {
 				/*line lint/index.ergo:663:28*/ p0_inl16 := p.Tree
@@ -110300,7 +110300,7 @@ func compiler_slint__BuildFileIndex(env *ergo__Env, p compiler_ssyntax__Parsed) 
 			}
 			/*line lint/index.ergo:667:3*/ {
 				/*line lint/index.ergo:667:32*/ p0_inl20 := p.Tree
-				/*line lint/index.ergo:667:42*/ p2_inl20 := children[:0]
+				/*line lint/index.ergo:667:42*/ p2_inl20 := rt.SliceCut[[]uint32, uint32](children, 0, 0)
 				/*line syntax/access.ergo#ergo-inline-lint/index.ergo@667.15:101:66*/ children = p0_inl20.ergo__compiler_ssyntax__childrenOwned(ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(id), "uint32", "access.ergo:101:79"), p2_inl20)
 			}
 			/*line lint/index.ergo:668:3*/ j := len(children) - 1
@@ -113224,7 +113224,7 @@ func (inp compiler_slint__Input) CheckUnbuiltVariant(env *ergo__Env, g compiler_
 							/*line check/store/pool.ergo#ergo-inline-lint/shape.ergo@1700.15>check/store/types_api.ergo@65.2:245:2*/ goto inl61
 						}
 						/*line check/store/pool.ergo#ergo-inline-lint/shape.ergo@1700.15>check/store/types_api.ergo@65.2:247:1*/ start_inl62 := int(p0_inl62.starts[int(k_inl62.a)])
-						/*line check/store/pool.ergo#ergo-inline-lint/shape.ergo@1700.15>check/store/types_api.ergo@65.2:248:1*/ ops = p0_inl62.extra[start_inl62 : start_inl62+int(k_inl62.b)]
+						/*line check/store/pool.ergo#ergo-inline-lint/shape.ergo@1700.15>check/store/types_api.ergo@65.2:248:1*/ ops = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl62.extra, start_inl62, start_inl62+int(k_inl62.b))
 						/*line check/store/pool.ergo#ergo-inline-lint/shape.ergo@1700.15>check/store/types_api.ergo@65.2:248:1*/ goto inl61
 					}
 				}
@@ -119133,7 +119133,7 @@ func (t *compiler_ssyntax__Tree) mkField(m int, doc uint32, typ uint32, key uint
 		/*line syntax/view.ergo:704:16*/ p2_inl0 := uint32(0)
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@704.2:174:1*/ start_inl0 := t.ne
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@704.2:175:1*/ count_inl0 := t.top - m
-		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@704.2:176:1*/ t.extra = append(t.extra, t.stack[m:t.top]...)
+		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@704.2:176:1*/ t.extra = append(t.extra, rt.SliceCut[[]uint32, uint32](t.stack, m, t.top)...)
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@704.2:177:1*/ t.ne = start_inl0 + count_inl0
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@704.2:178:1*/ t.top = m
 		/*line syntax/view.ergo:704:1*/ {
@@ -119173,7 +119173,7 @@ func (t *compiler_ssyntax__Tree) mkFieldList(m int, opening uint32, closing uint
 		/*line syntax/view.ergo:710:20*/ p2_inl0 := uint32(0)
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@710.2:174:1*/ start_inl0 := t.ne
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@710.2:175:1*/ count_inl0 := t.top - m
-		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@710.2:176:1*/ t.extra = append(t.extra, t.stack[m:t.top]...)
+		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@710.2:176:1*/ t.extra = append(t.extra, rt.SliceCut[[]uint32, uint32](t.stack, m, t.top)...)
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@710.2:177:1*/ t.ne = start_inl0 + count_inl0
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@710.2:178:1*/ t.top = m
 		/*line syntax/view.ergo:710:1*/ {
@@ -119515,7 +119515,7 @@ func (t *compiler_ssyntax__Tree) mkInterface(m int, lbrace uint32, rbrace uint32
 		/*line syntax/view.ergo:797:24*/ p2_inl0 := uint32(0)
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@797.2:174:1*/ start_inl0 := t.ne
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@797.2:175:1*/ count_inl0 := t.top - m
-		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@797.2:176:1*/ t.extra = append(t.extra, t.stack[m:t.top]...)
+		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@797.2:176:1*/ t.extra = append(t.extra, rt.SliceCut[[]uint32, uint32](t.stack, m, t.top)...)
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@797.2:177:1*/ t.ne = start_inl0 + count_inl0
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@797.2:178:1*/ t.top = m
 		/*line syntax/view.ergo:797:1*/ {
@@ -120208,7 +120208,7 @@ func (p *compiler_ssyntax__parser) parseMachineLaw(doc uint32) uint32 {
 			/*line syntax/view.ergo#ergo-inline-syntax/parse_decl.ergo@1066.10:675:19*/ p2_inl60 := ergo.Narrow[uint32, int](word, "uint32", "view.ergo:675:20")
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1066.10>syntax/view.ergo@675.2:174:1*/ start_inl60 := p0_inl59.ne
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1066.10>syntax/view.ergo@675.2:175:1*/ count_inl60 := p0_inl59.top - m
-			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1066.10>syntax/view.ergo@675.2:176:1*/ p0_inl59.extra = append(p0_inl59.extra, p0_inl59.stack[m:p0_inl59.top]...)
+			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1066.10>syntax/view.ergo@675.2:176:1*/ p0_inl59.extra = append(p0_inl59.extra, rt.SliceCut[[]uint32, uint32](p0_inl59.stack, m, p0_inl59.top)...)
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1066.10>syntax/view.ergo@675.2:177:1*/ p0_inl59.ne = start_inl60 + count_inl60
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1066.10>syntax/view.ergo@675.2:178:1*/ p0_inl59.top = m
 			/*line syntax/parse_decl.ergo:1066:1*/ {
@@ -120262,7 +120262,7 @@ func (p *compiler_ssyntax__parser) parseMachineLaw(doc uint32) uint32 {
 			/*line syntax/view.ergo#ergo-inline-syntax/parse_decl.ergo@1067.2:665:18*/ p2_inl64 := ergo.Narrow[uint32, int](lawTok, "uint32", "view.ergo:665:19")
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1067.2>syntax/view.ergo@665.2:174:1*/ start_inl64 := p0_inl63.ne
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1067.2>syntax/view.ergo@665.2:175:1*/ count_inl64 := p0_inl63.top - p1_inl63
-			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1067.2>syntax/view.ergo@665.2:176:1*/ p0_inl63.extra = append(p0_inl63.extra, p0_inl63.stack[p1_inl63:p0_inl63.top]...)
+			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1067.2>syntax/view.ergo@665.2:176:1*/ p0_inl63.extra = append(p0_inl63.extra, rt.SliceCut[[]uint32, uint32](p0_inl63.stack, p1_inl63, p0_inl63.top)...)
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1067.2>syntax/view.ergo@665.2:177:1*/ p0_inl63.ne = start_inl64 + count_inl64
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@1067.2>syntax/view.ergo@665.2:178:1*/ p0_inl63.top = p1_inl63
 			/*line syntax/parse_decl.ergo:1067:1*/ {
@@ -120301,7 +120301,7 @@ func (t *compiler_ssyntax__Tree) mkMachine(m int, machineW int, state_1 uint32, 
 		/*line syntax/view.ergo:805:22*/ p2_inl0 := ergo.Narrow[uint32, int](machineW, "uint32", "view.ergo:805:23")
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@805.2:174:1*/ start_inl0 := t.ne
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@805.2:175:1*/ count_inl0 := t.top - m
-		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@805.2:176:1*/ t.extra = append(t.extra, t.stack[m:t.top]...)
+		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@805.2:176:1*/ t.extra = append(t.extra, rt.SliceCut[[]uint32, uint32](t.stack, m, t.top)...)
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@805.2:177:1*/ t.ne = start_inl0 + count_inl0
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@805.2:178:1*/ t.top = m
 		/*line syntax/view.ergo:805:1*/ {
@@ -120746,12 +120746,12 @@ func (p *compiler_ssyntax__parser) parseVariant() uint32 {
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@893.3:266:1*/ i_inl37 := p0_inl37.n - 1
 			/*line syntax/parse_decl.ergo:893:2*/ if p0_inl37.b[i_inl37] > uint32(0) && int(p0_inl37.a[i_inl37])+int(p0_inl37.b[i_inl37]) == p0_inl37.ne && compiler_ssyntax__recorded(p0_inl37.kind[i_inl37]) {
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@893.3:268:2*/ p0_inl37.ne = int(p0_inl37.a[i_inl37])
-				/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@893.3:269:2*/ p0_inl37.extra = p0_inl37.extra[:p0_inl37.ne]
+				/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@893.3:269:2*/ p0_inl37.extra = rt.SliceCut[[]uint32, uint32](p0_inl37.extra, 0, p0_inl37.ne)
 			}
-			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@893.3:271:1*/ p0_inl37.kind = p0_inl37.kind[:i_inl37]
-			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@893.3:272:1*/ p0_inl37.tok = p0_inl37.tok[:i_inl37]
-			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@893.3:273:1*/ p0_inl37.a = p0_inl37.a[:i_inl37]
-			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@893.3:274:1*/ p0_inl37.b = p0_inl37.b[:i_inl37]
+			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@893.3:271:1*/ p0_inl37.kind = rt.SliceCut[[]uint8, uint8](p0_inl37.kind, 0, i_inl37)
+			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@893.3:272:1*/ p0_inl37.tok = rt.SliceCut[[]uint32, uint32](p0_inl37.tok, 0, i_inl37)
+			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@893.3:273:1*/ p0_inl37.a = rt.SliceCut[[]uint32, uint32](p0_inl37.a, 0, i_inl37)
+			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@893.3:274:1*/ p0_inl37.b = rt.SliceCut[[]uint32, uint32](p0_inl37.b, 0, i_inl37)
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@893.3:275:1*/ p0_inl37.n = i_inl37
 		}
 		/*line syntax/parse_decl.ergo:894:2*/ for j_1 := range n {
@@ -120787,7 +120787,7 @@ func (p *compiler_ssyntax__parser) parseVariant() uint32 {
 					/*line syntax/view.ergo#ergo-inline-syntax/parse_decl.ergo@896.12:704:16*/ p2_inl39 := uint32(0)
 					/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@896.12>syntax/view.ergo@704.2:174:1*/ start_inl39 := p0_inl38.ne
 					/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@896.12>syntax/view.ergo@704.2:175:1*/ count_inl39 := p0_inl38.top - p1_inl38
-					/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@896.12>syntax/view.ergo@704.2:176:1*/ p0_inl38.extra = append(p0_inl38.extra, p0_inl38.stack[p1_inl38:p0_inl38.top]...)
+					/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@896.12>syntax/view.ergo@704.2:176:1*/ p0_inl38.extra = append(p0_inl38.extra, rt.SliceCut[[]uint32, uint32](p0_inl38.stack, p1_inl38, p0_inl38.top)...)
 					/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@896.12>syntax/view.ergo@704.2:177:1*/ p0_inl38.ne = start_inl39 + count_inl39
 					/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@896.12>syntax/view.ergo@704.2:178:1*/ p0_inl38.top = p1_inl38
 					/*line syntax/parse_decl.ergo:896:3*/ {
@@ -121036,7 +121036,7 @@ func (p *compiler_ssyntax__parser) parseVariant() uint32 {
 			/*line syntax/view.ergo#ergo-inline-syntax/parse_decl.ergo@907.15:710:20*/ p2_inl61 := uint32(0)
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@907.15>syntax/view.ergo@710.2:174:1*/ start_inl61 := p0_inl60.ne
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@907.15>syntax/view.ergo@710.2:175:1*/ count_inl61 := p0_inl60.top - mm
-			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@907.15>syntax/view.ergo@710.2:176:1*/ p0_inl60.extra = append(p0_inl60.extra, p0_inl60.stack[mm:p0_inl60.top]...)
+			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@907.15>syntax/view.ergo@710.2:176:1*/ p0_inl60.extra = append(p0_inl60.extra, rt.SliceCut[[]uint32, uint32](p0_inl60.stack, mm, p0_inl60.top)...)
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@907.15>syntax/view.ergo@710.2:177:1*/ p0_inl60.ne = start_inl61 + count_inl61
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@907.15>syntax/view.ergo@710.2:178:1*/ p0_inl60.top = mm
 			/*line syntax/parse_decl.ergo:907:1*/ {
@@ -121075,7 +121075,7 @@ func (p *compiler_ssyntax__parser) parseVariant() uint32 {
 			/*line syntax/view.ergo#ergo-inline-syntax/parse_decl.ergo@908.2:723:22*/ p2_inl65 := uint32(0)
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@908.2>syntax/view.ergo@723.2:174:1*/ start_inl65 := p0_inl64.ne
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@908.2>syntax/view.ergo@723.2:175:1*/ count_inl65 := p0_inl64.top - p1_inl64
-			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@908.2>syntax/view.ergo@723.2:176:1*/ p0_inl64.extra = append(p0_inl64.extra, p0_inl64.stack[p1_inl64:p0_inl64.top]...)
+			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@908.2>syntax/view.ergo@723.2:176:1*/ p0_inl64.extra = append(p0_inl64.extra, rt.SliceCut[[]uint32, uint32](p0_inl64.stack, p1_inl64, p0_inl64.top)...)
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@908.2>syntax/view.ergo@723.2:177:1*/ p0_inl64.ne = start_inl65 + count_inl65
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@908.2>syntax/view.ergo@723.2:178:1*/ p0_inl64.top = p1_inl64
 			/*line syntax/parse_decl.ergo:908:1*/ {
@@ -122000,7 +122000,7 @@ func (p *compiler_ssyntax__parser) parseType1(ctx int) uint32 {
 				/*line syntax/view.ergo#ergo-inline-syntax/parse_type.ergo@713.10:811:20*/ p2_inl88 := uint32(0)
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@713.10>syntax/view.ergo@811.2:174:1*/ start_inl88 := p0_inl87.ne
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@713.10>syntax/view.ergo@811.2:175:1*/ count_inl88 := p0_inl87.top - m
-				/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@713.10>syntax/view.ergo@811.2:176:1*/ p0_inl87.extra = append(p0_inl87.extra, p0_inl87.stack[m:p0_inl87.top]...)
+				/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@713.10>syntax/view.ergo@811.2:176:1*/ p0_inl87.extra = append(p0_inl87.extra, rt.SliceCut[[]uint32, uint32](p0_inl87.stack, m, p0_inl87.top)...)
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@713.10>syntax/view.ergo@811.2:177:1*/ p0_inl87.ne = start_inl88 + count_inl88
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@713.10>syntax/view.ergo@811.2:178:1*/ p0_inl87.top = m
 				/*line syntax/parse_type.ergo:713:2*/ {
@@ -122795,7 +122795,7 @@ func (p *compiler_ssyntax__parser) parseTypeArgs(x uint32) uint32 {
 			/*line syntax/view.ergo#ergo-inline-syntax/parse_type.ergo@854.2:737:14*/ p2_inl34 := ergo.Narrow[uint32, int](lb, "uint32", "view.ergo:737:15")
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@854.2>syntax/view.ergo@737.2:174:1*/ start_inl34 := p0_inl33.ne
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@854.2>syntax/view.ergo@737.2:175:1*/ count_inl34 := p0_inl33.top - m
-			/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@854.2>syntax/view.ergo@737.2:176:1*/ p0_inl33.extra = append(p0_inl33.extra, p0_inl33.stack[m:p0_inl33.top]...)
+			/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@854.2>syntax/view.ergo@737.2:176:1*/ p0_inl33.extra = append(p0_inl33.extra, rt.SliceCut[[]uint32, uint32](p0_inl33.stack, m, p0_inl33.top)...)
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@854.2>syntax/view.ergo@737.2:177:1*/ p0_inl33.ne = start_inl34 + count_inl34
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@854.2>syntax/view.ergo@737.2:178:1*/ p0_inl33.top = m
 			/*line syntax/parse_type.ergo:854:1*/ {
@@ -122898,7 +122898,7 @@ func (p *compiler_ssyntax__parser) parseSignatureWith(funcPos uint32, ctx int, l
 			/*line syntax/view.ergo#ergo-inline-syntax/parse_type.ergo@203.2:783:19*/ p2_inl3 := uint32(0)
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@203.2>syntax/view.ergo@783.2:174:1*/ start_inl3 := p0_inl2.ne
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@203.2>syntax/view.ergo@783.2:175:1*/ count_inl3 := p0_inl2.top - m
-			/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@203.2>syntax/view.ergo@783.2:176:1*/ p0_inl2.extra = append(p0_inl2.extra, p0_inl2.stack[m:p0_inl2.top]...)
+			/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@203.2>syntax/view.ergo@783.2:176:1*/ p0_inl2.extra = append(p0_inl2.extra, rt.SliceCut[[]uint32, uint32](p0_inl2.stack, m, p0_inl2.top)...)
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@203.2>syntax/view.ergo@783.2:177:1*/ p0_inl2.ne = start_inl3 + count_inl3
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@203.2>syntax/view.ergo@783.2:178:1*/ p0_inl2.top = m
 			/*line syntax/parse_type.ergo:203:1*/ {
@@ -123508,7 +123508,7 @@ func (p *compiler_ssyntax__parser) parseAlternatives() uint32 {
 		/*line syntax/parse_expr.ergo:1630:23*/ p2_inl4 := uint32(0)
 		/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@1630.2:174:1*/ start_inl4 := p0_inl4.ne
 		/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@1630.2:175:1*/ count_inl4 := p0_inl4.top - m
-		/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@1630.2:176:1*/ p0_inl4.extra = append(p0_inl4.extra, p0_inl4.stack[m:p0_inl4.top]...)
+		/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@1630.2:176:1*/ p0_inl4.extra = append(p0_inl4.extra, rt.SliceCut[[]uint32, uint32](p0_inl4.stack, m, p0_inl4.top)...)
 		/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@1630.2:177:1*/ p0_inl4.ne = start_inl4 + count_inl4
 		/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@1630.2:178:1*/ p0_inl4.top = m
 		/*line syntax/parse_expr.ergo:1630:1*/ {
@@ -123694,7 +123694,7 @@ func (p *compiler_ssyntax__parser) parseFails() uint32 {
 		/*line syntax/parse_type.ergo:264:22*/ p2_inl12 := ergo.Narrow[uint32, int](e, "uint32", "parse_type.ergo:264:23")
 		/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@264.2:174:1*/ start_inl12 := p0_inl12.ne
 		/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@264.2:175:1*/ count_inl12 := p0_inl12.top - m
-		/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@264.2:176:1*/ p0_inl12.extra = append(p0_inl12.extra, p0_inl12.stack[m:p0_inl12.top]...)
+		/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@264.2:176:1*/ p0_inl12.extra = append(p0_inl12.extra, rt.SliceCut[[]uint32, uint32](p0_inl12.stack, m, p0_inl12.top)...)
 		/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@264.2:177:1*/ p0_inl12.ne = start_inl12 + count_inl12
 		/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@264.2:178:1*/ p0_inl12.top = m
 		/*line syntax/parse_type.ergo:264:1*/ {
@@ -123859,7 +123859,7 @@ func (p *compiler_ssyntax__parser) parseNeeds(ctx int) uint32 {
 		/*line syntax/parse_type.ergo:287:25*/ p2_inl14 := ergo.Narrow[uint32, int](n, "uint32", "parse_type.ergo:287:26")
 		/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@287.2:174:1*/ start_inl14 := p0_inl14.ne
 		/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@287.2:175:1*/ count_inl14 := p0_inl14.top - m
-		/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@287.2:176:1*/ p0_inl14.extra = append(p0_inl14.extra, p0_inl14.stack[m:p0_inl14.top]...)
+		/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@287.2:176:1*/ p0_inl14.extra = append(p0_inl14.extra, rt.SliceCut[[]uint32, uint32](p0_inl14.stack, m, p0_inl14.top)...)
 		/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@287.2:177:1*/ p0_inl14.ne = start_inl14 + count_inl14
 		/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@287.2:178:1*/ p0_inl14.top = m
 		/*line syntax/parse_type.ergo:287:1*/ {
@@ -124201,7 +124201,7 @@ func (p *compiler_ssyntax__parser) parseContextBody() uint32 {
 			/*line syntax/view.ergo#ergo-inline-syntax/parse_type.ergo@971.2:680:22*/ p2_inl31 := ergo.Narrow[uint32, int](lb, "uint32", "view.ergo:680:23")
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@971.2>syntax/view.ergo@680.2:174:1*/ start_inl31 := p0_inl30.ne
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@971.2>syntax/view.ergo@680.2:175:1*/ count_inl31 := p0_inl30.top - m
-			/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@971.2>syntax/view.ergo@680.2:176:1*/ p0_inl30.extra = append(p0_inl30.extra, p0_inl30.stack[m:p0_inl30.top]...)
+			/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@971.2>syntax/view.ergo@680.2:176:1*/ p0_inl30.extra = append(p0_inl30.extra, rt.SliceCut[[]uint32, uint32](p0_inl30.stack, m, p0_inl30.top)...)
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@971.2>syntax/view.ergo@680.2:177:1*/ p0_inl30.ne = start_inl31 + count_inl31
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@971.2>syntax/view.ergo@680.2:178:1*/ p0_inl30.top = m
 			/*line syntax/parse_type.ergo:971:1*/ {
@@ -124240,7 +124240,7 @@ func (t *compiler_ssyntax__Tree) mkContextLit(m int, contextW int, failsW uint32
 		/*line syntax/view.ergo:770:21*/ p2_inl0 := ergo.Narrow[uint32, int](contextW, "uint32", "view.ergo:770:22")
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@770.2:174:1*/ start_inl0 := t.ne
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@770.2:175:1*/ count_inl0 := t.top - m
-		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@770.2:176:1*/ t.extra = append(t.extra, t.stack[m:t.top]...)
+		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@770.2:176:1*/ t.extra = append(t.extra, rt.SliceCut[[]uint32, uint32](t.stack, m, t.top)...)
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@770.2:177:1*/ t.ne = start_inl0 + count_inl0
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@770.2:178:1*/ t.top = m
 		/*line syntax/view.ergo:770:1*/ {
@@ -125019,7 +125019,7 @@ func compiler_scheck_stypes__DeclSlot(s compiler_scheck_sstore__Store, t dense__
 					/*line check/store/pool.ergo#ergo-inline-check/types/roles.ergo@137.13>check/store/types_api.ergo@65.2:245:2*/ goto inl0
 				}
 				/*line check/store/pool.ergo#ergo-inline-check/types/roles.ergo@137.13>check/store/types_api.ergo@65.2:247:1*/ start_inl1 := int(p0_inl1.starts[int(k_inl1.a)])
-				/*line check/store/pool.ergo#ergo-inline-check/types/roles.ergo@137.13>check/store/types_api.ergo@65.2:248:1*/ row_1 = p0_inl1.extra[start_inl1 : start_inl1+int(k_inl1.b)]
+				/*line check/store/pool.ergo#ergo-inline-check/types/roles.ergo@137.13>check/store/types_api.ergo@65.2:248:1*/ row_1 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl1.extra, start_inl1, start_inl1+int(k_inl1.b))
 				/*line check/store/pool.ergo#ergo-inline-check/types/roles.ergo@137.13>check/store/types_api.ergo@65.2:248:1*/ goto inl0
 			}
 		}
@@ -127034,7 +127034,7 @@ func (p compiler_scheck_sstore__Pool) Operands(t dense__ID[compiler_scheck_sstor
 		/*line check/store/pool.ergo:245:2*/ return []dense__ID[compiler_scheck_sstore__TKey]{}
 	}
 	/*line check/store/pool.ergo:247:1*/ start := int(p.starts[int(k.a)])
-	/*line check/store/pool.ergo:248:1*/ return p.extra[start : start+int(k.b)]
+	/*line check/store/pool.ergo:248:1*/ return rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p.extra, start, start+int(k.b))
 }
 
 //line check/store/pool.ergo:243
@@ -127178,7 +127178,7 @@ func compiler_scheck_stypes__Positions(s compiler_scheck_sstore__Store, args []d
 							/*line check/store/pool.ergo#ergo-inline-check/types/roles.ergo@118.11>check/types/roles.ergo@137.13>check/store/types_api.ergo@65.2:245:2*/ goto inl1
 						}
 						/*line check/store/pool.ergo#ergo-inline-check/types/roles.ergo@118.11>check/types/roles.ergo@137.13>check/store/types_api.ergo@65.2:247:1*/ start_inl2 := int(p0_inl2.starts[int(k_inl2.a)])
-						/*line check/store/pool.ergo#ergo-inline-check/types/roles.ergo@118.11>check/types/roles.ergo@137.13>check/store/types_api.ergo@65.2:248:1*/ row_1_inl0 = p0_inl2.extra[start_inl2 : start_inl2+int(k_inl2.b)]
+						/*line check/store/pool.ergo#ergo-inline-check/types/roles.ergo@118.11>check/types/roles.ergo@137.13>check/store/types_api.ergo@65.2:248:1*/ row_1_inl0 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl2.extra, start_inl2, start_inl2+int(k_inl2.b))
 						/*line check/store/pool.ergo#ergo-inline-check/types/roles.ergo@118.11>check/types/roles.ergo@137.13>check/store/types_api.ergo@65.2:248:1*/ goto inl1
 					}
 				}
@@ -127284,7 +127284,7 @@ func compiler_scheck_stypes__signatureShape(s compiler_scheck_sstore__Store, n c
 					/*line check/store/pool.ergo#ergo-inline-check/types/function_claims.ergo@512.12>check/store/types_api.ergo@65.2:245:2*/ goto inl0
 				}
 				/*line check/store/pool.ergo#ergo-inline-check/types/function_claims.ergo@512.12>check/store/types_api.ergo@65.2:247:1*/ start_inl1 := int(p0_inl1.starts[int(k_inl1.a)])
-				/*line check/store/pool.ergo#ergo-inline-check/types/function_claims.ergo@512.12>check/store/types_api.ergo@65.2:248:1*/ os = p0_inl1.extra[start_inl1 : start_inl1+int(k_inl1.b)]
+				/*line check/store/pool.ergo#ergo-inline-check/types/function_claims.ergo@512.12>check/store/types_api.ergo@65.2:248:1*/ os = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl1.extra, start_inl1, start_inl1+int(k_inl1.b))
 				/*line check/store/pool.ergo#ergo-inline-check/types/function_claims.ergo@512.12>check/store/types_api.ergo@65.2:248:1*/ goto inl0
 			}
 		}
@@ -127331,7 +127331,7 @@ func compiler_scheck_stypes__claimRowExtra(s compiler_scheck_sstore__Store, got 
 				/*line check/store/pool.ergo#ergo-inline-check/types/function_claims.ergo@521.16>check/store/types_api.ergo@65.2:245:2*/ goto inl0
 			}
 			/*line check/store/pool.ergo#ergo-inline-check/types/function_claims.ergo@521.16>check/store/types_api.ergo@65.2:247:1*/ start_inl1 := int(p0_inl1.starts[int(k_inl1.a)])
-			/*line check/store/pool.ergo#ergo-inline-check/types/function_claims.ergo@521.16>check/store/types_api.ergo@65.2:248:1*/ allowed = p0_inl1.extra[start_inl1 : start_inl1+int(k_inl1.b)]
+			/*line check/store/pool.ergo#ergo-inline-check/types/function_claims.ergo@521.16>check/store/types_api.ergo@65.2:248:1*/ allowed = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl1.extra, start_inl1, start_inl1+int(k_inl1.b))
 			/*line check/store/pool.ergo#ergo-inline-check/types/function_claims.ergo@521.16>check/store/types_api.ergo@65.2:248:1*/ goto inl0
 		}
 	}
@@ -128818,7 +128818,7 @@ func compiler_scheck_stypes__isStructural(s compiler_scheck_sstore__Store, forei
 				/*line check/store/pool.ergo#ergo-inline-check/types/resolve.ergo@2061.12>check/store/types_api.ergo@65.2:245:2*/ goto inl0
 			}
 			/*line check/store/pool.ergo#ergo-inline-check/types/resolve.ergo@2061.12>check/store/types_api.ergo@65.2:247:1*/ start_inl1 := int(p0_inl1.starts[int(k_inl1.a)])
-			/*line check/store/pool.ergo#ergo-inline-check/types/resolve.ergo@2061.12>check/store/types_api.ergo@65.2:248:1*/ ops = p0_inl1.extra[start_inl1 : start_inl1+int(k_inl1.b)]
+			/*line check/store/pool.ergo#ergo-inline-check/types/resolve.ergo@2061.12>check/store/types_api.ergo@65.2:248:1*/ ops = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl1.extra, start_inl1, start_inl1+int(k_inl1.b))
 			/*line check/store/pool.ergo#ergo-inline-check/types/resolve.ergo@2061.12>check/store/types_api.ergo@65.2:248:1*/ goto inl0
 		}
 	}
@@ -133350,10 +133350,10 @@ func compiler_scheck_sexpr__packageContexts(env *ergo__Env, s *compiler_scheck_s
 	}
 	/*line check/expr/values.ergo:176:1*/ t.file = file
 	/*line check/expr/values.ergo:177:1*/ t.fn = fn
-	/*line check/expr/values.ergo:178:1*/ t.Diags = t.Diags[0:nd]
-	/*line check/expr/values.ergo:179:1*/ t.LookupDiags = t.LookupDiags[0:nl]
-	/*line check/expr/values.ergo:180:1*/ t.ExactDiags = t.ExactDiags[0:ne]
-	/*line check/expr/values.ergo:181:1*/ t.Caps = t.Caps[0:nc]
+	/*line check/expr/values.ergo:178:1*/ t.Diags = rt.SliceCut[[]compiler_scheck_sexpr__Diag, compiler_scheck_sexpr__Diag](t.Diags, 0, nd)
+	/*line check/expr/values.ergo:179:1*/ t.LookupDiags = rt.SliceCut[[]compiler_scheck_sexpr__LookupDiag, compiler_scheck_sexpr__LookupDiag](t.LookupDiags, 0, nl)
+	/*line check/expr/values.ergo:180:1*/ t.ExactDiags = rt.SliceCut[[]compiler_scheck_sexpr__ExactDiag, compiler_scheck_sexpr__ExactDiag](t.ExactDiags, 0, ne)
+	/*line check/expr/values.ergo:181:1*/ t.Caps = rt.SliceCut[[]compiler_scheck_sexpr__CapCall, compiler_scheck_sexpr__CapCall](t.Caps, 0, nc)
 }
 
 //line check/expr/values.ergo:120
@@ -133462,7 +133462,7 @@ func compiler_scheck_sexpr__sigResult(s compiler_scheck_sstore__Store, sig dense
 				/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@937.12>check/store/types_api.ergo@65.2:245:2*/ goto inl0
 			}
 			/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@937.12>check/store/types_api.ergo@65.2:247:1*/ start_inl1 := int(p0_inl1.starts[int(k_inl1.a)])
-			/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@937.12>check/store/types_api.ergo@65.2:248:1*/ ops = p0_inl1.extra[start_inl1 : start_inl1+int(k_inl1.b)]
+			/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@937.12>check/store/types_api.ergo@65.2:248:1*/ ops = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl1.extra, start_inl1, start_inl1+int(k_inl1.b))
 			/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@937.12>check/store/types_api.ergo@65.2:248:1*/ goto inl0
 		}
 	}
@@ -133802,7 +133802,7 @@ func compiler_scheck_sexpr__checkMatchTotalityAndControl(env *ergo__Env, s *comp
 									/*line check/store/pool.ergo#ergo-inline-check/expr/match_checks.ergo@240.12>check/expr/typer.ergo@937.12>check/store/types_api.ergo@65.2:245:2*/ goto inl6
 								}
 								/*line check/store/pool.ergo#ergo-inline-check/expr/match_checks.ergo@240.12>check/expr/typer.ergo@937.12>check/store/types_api.ergo@65.2:247:1*/ start_inl7 := int(p0_inl7.starts[int(k_inl7.a)])
-								/*line check/store/pool.ergo#ergo-inline-check/expr/match_checks.ergo@240.12>check/expr/typer.ergo@937.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl5 = p0_inl7.extra[start_inl7 : start_inl7+int(k_inl7.b)]
+								/*line check/store/pool.ergo#ergo-inline-check/expr/match_checks.ergo@240.12>check/expr/typer.ergo@937.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl5 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl7.extra, start_inl7, start_inl7+int(k_inl7.b))
 								/*line check/store/pool.ergo#ergo-inline-check/expr/match_checks.ergo@240.12>check/expr/typer.ergo@937.12>check/store/types_api.ergo@65.2:248:1*/ goto inl6
 							}
 						}
@@ -135779,7 +135779,7 @@ func (ctx compiler_slint__edgeCtx) resolveNominalOwner(typed compiler_scheck_slo
 						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@291.14>check/store/types_api.ergo@65.2:245:2*/ goto inl1
 					}
 					/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@291.14>check/store/types_api.ergo@65.2:247:1*/ start_inl2 := int(p0_inl2.starts[int(k_inl2.a)])
-					/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@291.14>check/store/types_api.ergo@65.2:248:1*/ ops = p0_inl2.extra[start_inl2 : start_inl2+int(k_inl2.b)]
+					/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@291.14>check/store/types_api.ergo@65.2:248:1*/ ops = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl2.extra, start_inl2, start_inl2+int(k_inl2.b))
 					/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@291.14>check/store/types_api.ergo@65.2:248:1*/ goto inl1
 				}
 			}
@@ -135823,7 +135823,7 @@ func (ctx compiler_slint__edgeCtx) resolveNominalOwner(typed compiler_scheck_slo
 						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@299.14>check/store/types_api.ergo@65.2:245:2*/ goto inl5
 					}
 					/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@299.14>check/store/types_api.ergo@65.2:247:1*/ start_inl6 := int(p0_inl6.starts[int(k_inl6.a)])
-					/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@299.14>check/store/types_api.ergo@65.2:248:1*/ ops_1 = p0_inl6.extra[start_inl6 : start_inl6+int(k_inl6.b)]
+					/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@299.14>check/store/types_api.ergo@65.2:248:1*/ ops_1 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl6.extra, start_inl6, start_inl6+int(k_inl6.b))
 					/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@299.14>check/store/types_api.ergo@65.2:248:1*/ goto inl5
 				}
 			}
@@ -136336,7 +136336,7 @@ func compiler_slint__checkLawTestFile(p compiler_ssyntax__Parsed, declNodes []ui
 	}
 	/*line lint/index.ergo:466:1*/ for len(queue) > 0 {
 		/*line lint/index.ergo:467:2*/ k_3 := queue[len(queue)-1]
-		/*line lint/index.ergo:468:2*/ queue = queue[:len(queue)-1]
+		/*line lint/index.ergo:468:2*/ queue = rt.SliceCut[[]string, string](queue, 0, len(queue)-1)
 		/*line lint/index.ergo:469:2*/ v, ok := helpers[k_3]
 		/*line lint/index.ergo:469:2*/ if ok {
 			/*line lint/index.ergo:470:2*/ nodes_1 := v
@@ -137485,7 +137485,7 @@ func compiler_slint__CheckNarrationComment(p compiler_ssyntax__Parsed, fi compil
 		/*line lint/comments.ergo:633:2*/ if compiler_slint__lineContentKind(src, nextS, nextE) != 2 {
 			/*line lint/comments.ergo:634:3*/ continue
 		}
-		/*line lint/comments.ergo:636:2*/ words = words[:0]
+		/*line lint/comments.ergo:636:2*/ words = rt.SliceCut[[]string, string](words, 0, 0)
 		/*line lint/comments.ergo:637:2*/ compiler_slint__textWordsOut(&words, txt)
 		/*line lint/comments.ergo:638:2*/ shared := compiler_slint__sharedWordCount(words, compiler_slint__codeLineWords(src, nextS, nextE))
 		/*line lint/comments.ergo:639:2*/ if shared >= 2 && 2*shared >= len(words) {
@@ -137918,7 +137918,7 @@ func (inp compiler_slint__Input) CheckFileCycle(env *ergo__Env, g compiler_slint
 			/*line lint/graphlayout.ergo:335:3*/ continue
 		}
 		/*line lint/graphlayout.ergo:337:2*/ repCur += 1
-		/*line lint/graphlayout.ergo:338:2*/ cands = cands[:0]
+		/*line lint/graphlayout.ergo:338:2*/ cands = rt.SliceCut[[]compiler_slint__cycleEdgeRec, compiler_slint__cycleEdgeRec](cands, 0, 0)
 		/*line lint/graphlayout.ergo:339:2*/ start := int(g_EdgeAtStart[aIdx])
 		/*line lint/graphlayout.ergo:340:2*/ end := int(g_EdgeAtStart[aIdx+1])
 		/*line lint/graphlayout.ergo:341:2*/ r_2 := ergo__Range[int]{Start: start, End: end}
@@ -139260,7 +139260,7 @@ func compiler_slint__unionVariantKey(typed compiler_scheck_sload__Typed, uPath s
 					/*line check/store/pool.ergo#ergo-inline-lint/shape.ergo@840.13>check/store/types_api.ergo@65.2:245:2*/ goto inl10
 				}
 				/*line check/store/pool.ergo#ergo-inline-lint/shape.ergo@840.13>check/store/types_api.ergo@65.2:247:1*/ start_inl11 := int(p0_inl11.starts[int(k_inl11.a)])
-				/*line check/store/pool.ergo#ergo-inline-lint/shape.ergo@840.13>check/store/types_api.ergo@65.2:248:1*/ ops = p0_inl11.extra[start_inl11 : start_inl11+int(k_inl11.b)]
+				/*line check/store/pool.ergo#ergo-inline-lint/shape.ergo@840.13>check/store/types_api.ergo@65.2:248:1*/ ops = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl11.extra, start_inl11, start_inl11+int(k_inl11.b))
 				/*line check/store/pool.ergo#ergo-inline-lint/shape.ergo@840.13>check/store/types_api.ergo@65.2:248:1*/ goto inl10
 			}
 		}
@@ -139299,7 +139299,7 @@ func compiler_slint__unionVariantKey(typed compiler_scheck_sload__Typed, uPath s
 					/*line check/store/pool.ergo#ergo-inline-lint/shape.ergo@848.13>check/store/types_api.ergo@65.2:245:2*/ goto inl14
 				}
 				/*line check/store/pool.ergo#ergo-inline-lint/shape.ergo@848.13>check/store/types_api.ergo@65.2:247:1*/ start_inl15 := int(p0_inl15.starts[int(k_inl15.a)])
-				/*line check/store/pool.ergo#ergo-inline-lint/shape.ergo@848.13>check/store/types_api.ergo@65.2:248:1*/ ops_1 = p0_inl15.extra[start_inl15 : start_inl15+int(k_inl15.b)]
+				/*line check/store/pool.ergo#ergo-inline-lint/shape.ergo@848.13>check/store/types_api.ergo@65.2:248:1*/ ops_1 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl15.extra, start_inl15, start_inl15+int(k_inl15.b))
 				/*line check/store/pool.ergo#ergo-inline-lint/shape.ergo@848.13>check/store/types_api.ergo@65.2:248:1*/ goto inl14
 			}
 		}
@@ -139340,7 +139340,7 @@ func compiler_slint__unionVariantKey(typed compiler_scheck_sload__Typed, uPath s
 					/*line check/store/pool.ergo#ergo-inline-lint/shape.ergo@852.13>check/store/types_api.ergo@65.2:245:2*/ goto inl18
 				}
 				/*line check/store/pool.ergo#ergo-inline-lint/shape.ergo@852.13>check/store/types_api.ergo@65.2:247:1*/ start_inl19 := int(p0_inl19.starts[int(k_inl19.a)])
-				/*line check/store/pool.ergo#ergo-inline-lint/shape.ergo@852.13>check/store/types_api.ergo@65.2:248:1*/ ops_2 = p0_inl19.extra[start_inl19 : start_inl19+int(k_inl19.b)]
+				/*line check/store/pool.ergo#ergo-inline-lint/shape.ergo@852.13>check/store/types_api.ergo@65.2:248:1*/ ops_2 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl19.extra, start_inl19, start_inl19+int(k_inl19.b))
 				/*line check/store/pool.ergo#ergo-inline-lint/shape.ergo@852.13>check/store/types_api.ergo@65.2:248:1*/ goto inl18
 			}
 		}
@@ -139381,7 +139381,7 @@ func compiler_slint__unionVariantKey(typed compiler_scheck_sload__Typed, uPath s
 					/*line check/store/pool.ergo#ergo-inline-lint/shape.ergo@856.13>check/store/types_api.ergo@65.2:245:2*/ goto inl22
 				}
 				/*line check/store/pool.ergo#ergo-inline-lint/shape.ergo@856.13>check/store/types_api.ergo@65.2:247:1*/ start_inl23 := int(p0_inl23.starts[int(k_inl23.a)])
-				/*line check/store/pool.ergo#ergo-inline-lint/shape.ergo@856.13>check/store/types_api.ergo@65.2:248:1*/ ops_3 = p0_inl23.extra[start_inl23 : start_inl23+int(k_inl23.b)]
+				/*line check/store/pool.ergo#ergo-inline-lint/shape.ergo@856.13>check/store/types_api.ergo@65.2:248:1*/ ops_3 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl23.extra, start_inl23, start_inl23+int(k_inl23.b))
 				/*line check/store/pool.ergo#ergo-inline-lint/shape.ergo@856.13>check/store/types_api.ergo@65.2:248:1*/ goto inl22
 			}
 		}
@@ -139422,7 +139422,7 @@ func compiler_slint__unionVariantKey(typed compiler_scheck_sload__Typed, uPath s
 					/*line check/store/pool.ergo#ergo-inline-lint/shape.ergo@860.13>check/store/types_api.ergo@65.2:245:2*/ goto inl26
 				}
 				/*line check/store/pool.ergo#ergo-inline-lint/shape.ergo@860.13>check/store/types_api.ergo@65.2:247:1*/ start_inl27 := int(p0_inl27.starts[int(k_inl27.a)])
-				/*line check/store/pool.ergo#ergo-inline-lint/shape.ergo@860.13>check/store/types_api.ergo@65.2:248:1*/ ops_4 = p0_inl27.extra[start_inl27 : start_inl27+int(k_inl27.b)]
+				/*line check/store/pool.ergo#ergo-inline-lint/shape.ergo@860.13>check/store/types_api.ergo@65.2:248:1*/ ops_4 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl27.extra, start_inl27, start_inl27+int(k_inl27.b))
 				/*line check/store/pool.ergo#ergo-inline-lint/shape.ergo@860.13>check/store/types_api.ergo@65.2:248:1*/ goto inl26
 			}
 		}
@@ -140073,12 +140073,12 @@ func compiler_slint__markCasePatternSubtree(t compiler_ssyntax__Tree, node dense
 	/*line lint/shape.ergo:1251:1*/ kids := []uint32{}
 	/*line lint/shape.ergo:1252:1*/ for len(stack) > 0 {
 		/*line lint/shape.ergo:1253:2*/ cur := stack[len(stack)-1]
-		/*line lint/shape.ergo:1254:2*/ stack = stack[:len(stack)-1]
+		/*line lint/shape.ergo:1254:2*/ stack = rt.SliceCut[[]uint32, uint32](stack, 0, len(stack)-1)
 		/*line lint/shape.ergo:1255:2*/ (*inPattern)[int(cur)] = true
 		/*line lint/shape.ergo:1256:2*/ {
 			/*line lint/shape.ergo:1256:25*/ p0_inl0 := t
 			/*line lint/shape.ergo:1256:28*/ p1_inl0 := t.NodeAt(int(cur))
-			/*line lint/shape.ergo:1256:56*/ p2_inl0 := kids[:0]
+			/*line lint/shape.ergo:1256:56*/ p2_inl0 := rt.SliceCut[[]uint32, uint32](kids, 0, 0)
 			/*line syntax/access.ergo#ergo-inline-lint/shape.ergo@1256.10:101:66*/ kids = p0_inl0.ergo__compiler_ssyntax__childrenOwned(ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(p1_inl0), "uint32", "access.ergo:101:79"), p2_inl0)
 		}
 		/*line lint/shape.ergo:1257:2*/ for _, c := range kids {
@@ -140297,7 +140297,7 @@ func (inp compiler_slint__Input) markVariantTKeyBuilt(env *ergo__Env, unitByPkg 
 					/*line check/store/pool.ergo#ergo-inline-lint/shape.ergo@1422.13>check/store/types_api.ergo@65.2:245:2*/ goto inl7
 				}
 				/*line check/store/pool.ergo#ergo-inline-lint/shape.ergo@1422.13>check/store/types_api.ergo@65.2:247:1*/ start_inl8 := int(p0_inl8.starts[int(k_inl8.a)])
-				/*line check/store/pool.ergo#ergo-inline-lint/shape.ergo@1422.13>check/store/types_api.ergo@65.2:248:1*/ ops = p0_inl8.extra[start_inl8 : start_inl8+int(k_inl8.b)]
+				/*line check/store/pool.ergo#ergo-inline-lint/shape.ergo@1422.13>check/store/types_api.ergo@65.2:248:1*/ ops = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl8.extra, start_inl8, start_inl8+int(k_inl8.b))
 				/*line check/store/pool.ergo#ergo-inline-lint/shape.ergo@1422.13>check/store/types_api.ergo@65.2:248:1*/ goto inl7
 			}
 		}
@@ -140468,7 +140468,7 @@ func (env compiler_slint__pollingEnv) pollingSleepInBody(body dense__ID[compiler
 	/*line lint/polling_sleep.ergo:96:1*/ kids := []uint32{}
 	/*line lint/polling_sleep.ergo:97:1*/ for len(stack) > 0 {
 		/*line lint/polling_sleep.ergo:98:2*/ item := stack[len(stack)-1]
-		/*line lint/polling_sleep.ergo:99:2*/ stack = stack[:len(stack)-1]
+		/*line lint/polling_sleep.ergo:99:2*/ stack = rt.SliceCut[[]compiler_slint__pollingWalk, compiler_slint__pollingWalk](stack, 0, len(stack)-1)
 		/*line lint/polling_sleep.ergo:100:2*/ var id dense__ID[compiler_ssyntax__Node]
 		/*line lint/polling_sleep.ergo:100:2*/ {
 			/*line lint/polling_sleep.ergo:100:28*/ p1_inl0 := int(item.node)
@@ -140596,7 +140596,7 @@ func (env compiler_slint__pollingEnv) pollingSleepInBody(body dense__ID[compiler
 		}
 		/*line lint/polling_sleep.ergo:137:2*/ {
 			/*line lint/polling_sleep.ergo:137:25*/ p0_inl9 := t
-			/*line lint/polling_sleep.ergo:137:32*/ p2_inl9 := kids[:0]
+			/*line lint/polling_sleep.ergo:137:32*/ p2_inl9 := rt.SliceCut[[]uint32, uint32](kids, 0, 0)
 			/*line syntax/access.ergo#ergo-inline-lint/polling_sleep.ergo@137.10:101:66*/ kids = p0_inl9.ergo__compiler_ssyntax__childrenOwned(ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(id), "uint32", "access.ergo:101:79"), p2_inl9)
 		}
 		/*line lint/polling_sleep.ergo:138:2*/ for _, c_1 := range kids {
@@ -141705,7 +141705,7 @@ func (inp compiler_slint__Input) CheckForeignErrorPublic(g compiler_slint__Progr
 						/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@1102.17>check/store/types_api.ergo@65.2:245:2*/ goto inl7
 					}
 					/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@1102.17>check/store/types_api.ergo@65.2:247:1*/ start_inl8 := int(p0_inl8.starts[int(k_inl8.a)])
-					/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@1102.17>check/store/types_api.ergo@65.2:248:1*/ sigOps = p0_inl8.extra[start_inl8 : start_inl8+int(k_inl8.b)]
+					/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@1102.17>check/store/types_api.ergo@65.2:248:1*/ sigOps = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl8.extra, start_inl8, start_inl8+int(k_inl8.b))
 					/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@1102.17>check/store/types_api.ergo@65.2:248:1*/ goto inl7
 				}
 			}
@@ -150422,7 +150422,7 @@ func (p *compiler_ssyntax__parser) memberList(lbrace int) compiler_ssyntax__memb
 						/*line syntax/view.ergo#ergo-inline-syntax/parse_decl.ergo@446.12:651:19*/ p2_inl24 := ergo.Narrow[uint32, int](testTok, "uint32", "view.ergo:651:20")
 						/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@446.12>syntax/view.ergo@651.2:174:1*/ start_inl24 := p0_inl23.ne
 						/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@446.12>syntax/view.ergo@651.2:175:1*/ count_inl24 := p0_inl23.top - p1_inl23
-						/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@446.12>syntax/view.ergo@651.2:176:1*/ p0_inl23.extra = append(p0_inl23.extra, p0_inl23.stack[p1_inl23:p0_inl23.top]...)
+						/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@446.12>syntax/view.ergo@651.2:176:1*/ p0_inl23.extra = append(p0_inl23.extra, rt.SliceCut[[]uint32, uint32](p0_inl23.stack, p1_inl23, p0_inl23.top)...)
 						/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@446.12>syntax/view.ergo@651.2:177:1*/ p0_inl23.ne = start_inl24 + count_inl24
 						/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@446.12>syntax/view.ergo@651.2:178:1*/ p0_inl23.top = p1_inl23
 						/*line syntax/parse_decl.ergo:446:3*/ {
@@ -150532,7 +150532,7 @@ func (p *compiler_ssyntax__parser) memberList(lbrace int) compiler_ssyntax__memb
 									/*line syntax/view.ergo#ergo-inline-syntax/parse_decl.ergo@491.14:704:16*/ p2_inl31 := uint32(0)
 									/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@491.14>syntax/view.ergo@704.2:174:1*/ start_inl31 := p0_inl30.ne
 									/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@491.14>syntax/view.ergo@704.2:175:1*/ count_inl31 := p0_inl30.top - fm
-									/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@491.14>syntax/view.ergo@704.2:176:1*/ p0_inl30.extra = append(p0_inl30.extra, p0_inl30.stack[fm:p0_inl30.top]...)
+									/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@491.14>syntax/view.ergo@704.2:176:1*/ p0_inl30.extra = append(p0_inl30.extra, rt.SliceCut[[]uint32, uint32](p0_inl30.stack, fm, p0_inl30.top)...)
 									/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@491.14>syntax/view.ergo@704.2:177:1*/ p0_inl30.ne = start_inl31 + count_inl31
 									/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@491.14>syntax/view.ergo@704.2:178:1*/ p0_inl30.top = fm
 									/*line syntax/parse_decl.ergo:491:4*/ {
@@ -151195,7 +151195,7 @@ func (p *compiler_ssyntax__parser) parseCatch(x uint32) uint32 {
 			/*line syntax/view.ergo#ergo-inline-syntax/parse_expr.ergo@156.2:762:20*/ p2_inl43 := ergo.Narrow[uint32, int](c, "uint32", "view.ergo:762:21")
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@156.2>syntax/view.ergo@762.2:174:1*/ start_inl43 := p0_inl42.ne
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@156.2>syntax/view.ergo@762.2:175:1*/ count_inl43 := p0_inl42.top - m
-			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@156.2>syntax/view.ergo@762.2:176:1*/ p0_inl42.extra = append(p0_inl42.extra, p0_inl42.stack[m:p0_inl42.top]...)
+			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@156.2>syntax/view.ergo@762.2:176:1*/ p0_inl42.extra = append(p0_inl42.extra, rt.SliceCut[[]uint32, uint32](p0_inl42.stack, m, p0_inl42.top)...)
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@156.2>syntax/view.ergo@762.2:177:1*/ p0_inl42.ne = start_inl43 + count_inl43
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@156.2>syntax/view.ergo@762.2:178:1*/ p0_inl42.top = m
 			/*line syntax/parse_expr.ergo:156:1*/ {
@@ -151260,7 +151260,7 @@ func (t *compiler_ssyntax__Tree) mkLawReach(m int, never uint32, word int, path 
 		/*line syntax/view.ergo:675:19*/ p2_inl0 := ergo.Narrow[uint32, int](word, "uint32", "view.ergo:675:20")
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@675.2:174:1*/ start_inl0 := t.ne
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@675.2:175:1*/ count_inl0 := t.top - m
-		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@675.2:176:1*/ t.extra = append(t.extra, t.stack[m:t.top]...)
+		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@675.2:176:1*/ t.extra = append(t.extra, rt.SliceCut[[]uint32, uint32](t.stack, m, t.top)...)
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@675.2:177:1*/ t.ne = start_inl0 + count_inl0
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@675.2:178:1*/ t.top = m
 		/*line syntax/view.ergo:675:1*/ {
@@ -151301,7 +151301,7 @@ func (t *compiler_ssyntax__Tree) mkVariantSpec(m int, name uint32, targs uint32,
 		/*line syntax/view.ergo:723:22*/ p2_inl0 := uint32(0)
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@723.2:174:1*/ start_inl0 := t.ne
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@723.2:175:1*/ count_inl0 := t.top - m
-		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@723.2:176:1*/ t.extra = append(t.extra, t.stack[m:t.top]...)
+		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@723.2:176:1*/ t.extra = append(t.extra, rt.SliceCut[[]uint32, uint32](t.stack, m, t.top)...)
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@723.2:177:1*/ t.ne = start_inl0 + count_inl0
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@723.2:178:1*/ t.top = m
 		/*line syntax/view.ergo:723:1*/ {
@@ -151601,7 +151601,7 @@ func (t *compiler_ssyntax__Tree) mkIndex(m int, kind uint8, x uint32, lbrack int
 		/*line syntax/view.ergo:737:14*/ p2_inl0 := ergo.Narrow[uint32, int](lbrack, "uint32", "view.ergo:737:15")
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@737.2:174:1*/ start_inl0 := t.ne
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@737.2:175:1*/ count_inl0 := t.top - m
-		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@737.2:176:1*/ t.extra = append(t.extra, t.stack[m:t.top]...)
+		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@737.2:176:1*/ t.extra = append(t.extra, rt.SliceCut[[]uint32, uint32](t.stack, m, t.top)...)
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@737.2:177:1*/ t.ne = start_inl0 + count_inl0
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@737.2:178:1*/ t.top = m
 		/*line syntax/view.ergo:737:1*/ {
@@ -151763,7 +151763,7 @@ func (p *compiler_ssyntax__parser) parseFactClause() uint32 {
 			/*line syntax/view.ergo#ergo-inline-syntax/parse_type.ergo@137.2:791:21*/ p2_inl2 := ergo.Narrow[uint32, int](word, "uint32", "view.ergo:791:22")
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@137.2>syntax/view.ergo@791.2:174:1*/ start_inl2 := p0_inl1.ne
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@137.2>syntax/view.ergo@791.2:175:1*/ count_inl2 := p0_inl1.top - p1_inl1
-			/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@137.2>syntax/view.ergo@791.2:176:1*/ p0_inl1.extra = append(p0_inl1.extra, p0_inl1.stack[p1_inl1:p0_inl1.top]...)
+			/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@137.2>syntax/view.ergo@791.2:176:1*/ p0_inl1.extra = append(p0_inl1.extra, rt.SliceCut[[]uint32, uint32](p0_inl1.stack, p1_inl1, p0_inl1.top)...)
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@137.2>syntax/view.ergo@791.2:177:1*/ p0_inl1.ne = start_inl2 + count_inl2
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_type.ergo@137.2>syntax/view.ergo@791.2:178:1*/ p0_inl1.top = p1_inl1
 			/*line syntax/parse_type.ergo:137:1*/ {
@@ -151807,7 +151807,7 @@ func (t *compiler_ssyntax__Tree) mkFuncType(m int, entryW uint32, fn uint32, par
 		/*line syntax/view.ergo:783:19*/ p2_inl0 := uint32(0)
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@783.2:174:1*/ start_inl0 := t.ne
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@783.2:175:1*/ count_inl0 := t.top - m
-		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@783.2:176:1*/ t.extra = append(t.extra, t.stack[m:t.top]...)
+		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@783.2:176:1*/ t.extra = append(t.extra, rt.SliceCut[[]uint32, uint32](t.stack, m, t.top)...)
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@783.2:177:1*/ t.ne = start_inl0 + count_inl0
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@783.2:178:1*/ t.top = m
 		/*line syntax/view.ergo:783:1*/ {
@@ -152620,7 +152620,7 @@ func (t *compiler_ssyntax__Tree) mkContextEntry(m int, doc uint32, replace uint3
 		/*line syntax/view.ergo:689:23*/ p2_inl0 := uint32(0)
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@689.2:174:1*/ start_inl0 := t.ne
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@689.2:175:1*/ count_inl0 := t.top - m
-		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@689.2:176:1*/ t.extra = append(t.extra, t.stack[m:t.top]...)
+		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@689.2:176:1*/ t.extra = append(t.extra, rt.SliceCut[[]uint32, uint32](t.stack, m, t.top)...)
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@689.2:177:1*/ t.ne = start_inl0 + count_inl0
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@689.2:178:1*/ t.top = m
 		/*line syntax/view.ergo:689:1*/ {
@@ -152659,7 +152659,7 @@ func (t *compiler_ssyntax__Tree) mkContextBody(m int, lbrace int, rbrace int) ui
 		/*line syntax/view.ergo:680:22*/ p2_inl0 := ergo.Narrow[uint32, int](lbrace, "uint32", "view.ergo:680:23")
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@680.2:174:1*/ start_inl0 := t.ne
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@680.2:175:1*/ count_inl0 := t.top - m
-		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@680.2:176:1*/ t.extra = append(t.extra, t.stack[m:t.top]...)
+		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@680.2:176:1*/ t.extra = append(t.extra, rt.SliceCut[[]uint32, uint32](t.stack, m, t.top)...)
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@680.2:177:1*/ t.ne = start_inl0 + count_inl0
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@680.2:178:1*/ t.top = m
 		/*line syntax/view.ergo:680:1*/ {
@@ -153113,7 +153113,7 @@ func compiler_scheck_sbind__Join(s *compiler_scheck_sstore__Store, bodies_1 []co
 	}
 	/*line check/bind/bodies.ergo:936:1*/ remap := []dense__ID[dense__Str]{}
 	/*line check/bind/bodies.ergo:937:1*/ for _, body := range bodies_1 {
-		/*line check/bind/bodies.ergo:938:2*/ remap = remap[0:0]
+		/*line check/bind/bodies.ergo:938:2*/ remap = rt.SliceCut[[]dense__ID[dense__Str], dense__ID[dense__Str]](remap, 0, 0)
 		/*line check/bind/bodies.ergo:939:2*/ for _, t := range body.texts {
 			/*line check/bind/bodies.ergo:940:3*/ remap = append(remap, s.Name(t))
 		}
@@ -154551,7 +154551,7 @@ func (p *compiler_scheck_sstore__Pool) substAt(env *ergo__Env, t dense__ID[compi
 		}
 		/*line check/store/pool.ergo:329:2*/ return m16
 	case 24:
-		/*line check/store/pool.ergo:360:9*/ v_6 := p.reapply(env, ts[0], ts[1], ts[2:len(ts)])
+		/*line check/store/pool.ergo:360:9*/ v_6 := p.reapply(env, ts[0], ts[1], rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](ts, 2, len(ts)))
 		/*line check/store/pool.ergo:360:2*/ return v_6
 	case 9:
 		/*line check/store/pool.ergo:366:2*/ flat := []dense__ID[compiler_scheck_sstore__TKey]{}
@@ -157573,7 +157573,7 @@ func compiler_scheck_stypes__DefinedBaseCheck(env *ergo__Env, s *compiler_scheck
 		/*line check/types/resolve.ergo:2933:2*/ for len(stack) > 0 {
 			/*line check/types/resolve.ergo:2934:3*/ di_1 := stack[len(stack)-1]
 			/*line check/types/resolve.ergo:2935:3*/ if state[di_1] >= 2 {
-				/*line check/types/resolve.ergo:2936:4*/ stack = stack[0 : len(stack)-1]
+				/*line check/types/resolve.ergo:2936:4*/ stack = rt.SliceCut[[]int, int](stack, 0, len(stack)-1)
 				/*line check/types/resolve.ergo:2937:4*/ env.task.Check()
 				/*line check/types/resolve.ergo:2937:4*/ continue
 			}
@@ -157603,7 +157603,7 @@ func compiler_scheck_stypes__DefinedBaseCheck(env *ergo__Env, s *compiler_scheck
 			/*line check/types/resolve.ergo:2947:3*/ {
 				/*line check/types/resolve.ergo:2940:14*/ _ = n_5_2
 				/*line check/types/resolve.ergo:2944:4*/ state[di_1] = 3
-				/*line check/types/resolve.ergo:2945:4*/ stack = stack[0 : len(stack)-1]
+				/*line check/types/resolve.ergo:2945:4*/ stack = rt.SliceCut[[]int, int](stack, 0, len(stack)-1)
 				/*line check/types/resolve.ergo:2946:4*/ env.task.Check()
 				/*line check/types/resolve.ergo:2946:4*/ continue
 			}
@@ -157613,7 +157613,7 @@ func compiler_scheck_stypes__DefinedBaseCheck(env *ergo__Env, s *compiler_scheck
 			}
 			/*line check/types/resolve.ergo:2948:3*/ if compiler_scheck_stypes__isInvalid(*s, base) {
 				/*line check/types/resolve.ergo:2949:4*/ state[di_1] = 3
-				/*line check/types/resolve.ergo:2950:4*/ stack = stack[0 : len(stack)-1]
+				/*line check/types/resolve.ergo:2950:4*/ stack = rt.SliceCut[[]int, int](stack, 0, len(stack)-1)
 				/*line check/types/resolve.ergo:2951:4*/ env.task.Check()
 				/*line check/types/resolve.ergo:2951:4*/ continue
 			}
@@ -157655,7 +157655,7 @@ func compiler_scheck_stypes__DefinedBaseCheck(env *ergo__Env, s *compiler_scheck
 				/*line check/types/resolve.ergo:2961:4*/ {
 				}
 				/*line check/types/resolve.ergo:2962:4*/ state[di_1] = 3
-				/*line check/types/resolve.ergo:2963:4*/ stack = stack[0 : len(stack)-1]
+				/*line check/types/resolve.ergo:2963:4*/ stack = rt.SliceCut[[]int, int](stack, 0, len(stack)-1)
 				/*line check/types/resolve.ergo:2964:4*/ env.task.Check()
 				/*line check/types/resolve.ergo:2964:4*/ continue
 			}
@@ -157889,7 +157889,7 @@ func compiler_scheck_stypes__DefinedBaseCheck(env *ergo__Env, s *compiler_scheck
 				/*line check/types/resolve.ergo:3036:4*/ env.task.Check()
 				/*line check/types/resolve.ergo:3036:4*/ continue
 			}
-			/*line check/types/resolve.ergo:3038:3*/ stack = stack[0 : len(stack)-1]
+			/*line check/types/resolve.ergo:3038:3*/ stack = rt.SliceCut[[]int, int](stack, 0, len(stack)-1)
 			/*line check/types/resolve.ergo:3039:3*/ if hitCycle {
 				/*line check/types/resolve.ergo:3040:4*/ inCycle[di_1] = true
 				/*line check/types/resolve.ergo:3041:4*/ state[di_1] = 2
@@ -161128,7 +161128,7 @@ func compiler_scheck_sexpr__walkExprControl(env *ergo__Env, s *compiler_scheck_s
 							/*line check/store/pool.ergo#ergo-inline-check/expr/match_checks.ergo@468.10>check/expr/typer.ergo@937.12>check/store/types_api.ergo@65.2:245:2*/ goto inl4
 						}
 						/*line check/store/pool.ergo#ergo-inline-check/expr/match_checks.ergo@468.10>check/expr/typer.ergo@937.12>check/store/types_api.ergo@65.2:247:1*/ start_inl5 := int(p0_inl5.starts[int(k_inl5.a)])
-						/*line check/store/pool.ergo#ergo-inline-check/expr/match_checks.ergo@468.10>check/expr/typer.ergo@937.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl3 = p0_inl5.extra[start_inl5 : start_inl5+int(k_inl5.b)]
+						/*line check/store/pool.ergo#ergo-inline-check/expr/match_checks.ergo@468.10>check/expr/typer.ergo@937.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl3 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl5.extra, start_inl5, start_inl5+int(k_inl5.b))
 						/*line check/store/pool.ergo#ergo-inline-check/expr/match_checks.ergo@468.10>check/expr/typer.ergo@937.12>check/store/types_api.ergo@65.2:248:1*/ goto inl4
 					}
 				}
@@ -162843,7 +162843,7 @@ func ergo__compiler_scheck_stypes__ValueCyclesOwned(env *ergo__Env, s compiler_s
 			/*line check/types/cycles.ergo:1232:3*/ seen := append(slices.Grow[[]int, int]([]int{}, 4), oi)
 			/*line check/types/cycles.ergo:1233:3*/ for len(queue) > 0 {
 				/*line check/types/cycles.ergo:1234:4*/ qt := queue[0]
-				/*line check/types/cycles.ergo:1235:4*/ queue = queue[1:len(queue)]
+				/*line check/types/cycles.ergo:1235:4*/ queue = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](queue, 1, len(queue))
 				/*line check/types/cycles.ergo:1236:4*/ var s147 option__Option[compiler_scheck_sstore__XRef]
 				/*line check/types/cycles.ergo:1236:4*/ {
 					/*line check/types/cycles.ergo:1236:18*/ p0_inl41 := st
@@ -163451,11 +163451,11 @@ func ergo__compiler_scheck_stypes__ValueCyclesOwned(env *ergo__Env, s compiler_s
 				}
 			}
 			/*line check/types/cycles.ergo:1333:3*/ path := workPath[top]
-			/*line check/types/cycles.ergo:1334:3*/ workWritten = workWritten[0:top]
-			/*line check/types/cycles.ergo:1335:3*/ workActual = workActual[0:top]
-			/*line check/types/cycles.ergo:1336:3*/ workValue = workValue[0:top]
-			/*line check/types/cycles.ergo:1337:3*/ workArg = workArg[0:top]
-			/*line check/types/cycles.ergo:1338:3*/ workPath = workPath[0:top]
+			/*line check/types/cycles.ergo:1334:3*/ workWritten = rt.SliceCut[[]dense__Opt[compiler_scheck_sstore__TKey], dense__Opt[compiler_scheck_sstore__TKey]](workWritten, 0, top)
+			/*line check/types/cycles.ergo:1335:3*/ workActual = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](workActual, 0, top)
+			/*line check/types/cycles.ergo:1336:3*/ workValue = rt.SliceCut[[]bool, bool](workValue, 0, top)
+			/*line check/types/cycles.ergo:1337:3*/ workArg = rt.SliceCut[[]bool, bool](workArg, 0, top)
+			/*line check/types/cycles.ergo:1338:3*/ workPath = rt.SliceCut[[]string, string](workPath, 0, top)
 			/*line check/types/cycles.ergo:1339:3*/ if compiler_scheck_stypes__isInvalid(st, actual) {
 				/*line check/types/cycles.ergo:1340:4*/ {
 					/*line check/types/cycles.ergo:1340:4*/ pc_7 -= 1
@@ -164702,7 +164702,7 @@ func (ctx compiler_slint__edgeCtx) resolveExprTypeEx(typed compiler_scheck_sload
 								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1776.16>check/store/types_api.ergo@65.2:245:2*/ goto inl8
 							}
 							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1776.16>check/store/types_api.ergo@65.2:247:1*/ start_inl9 := int(p0_inl9.starts[int(k_inl9.a)])
-							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1776.16>check/store/types_api.ergo@65.2:248:1*/ ops = p0_inl9.extra[start_inl9 : start_inl9+int(k_inl9.b)]
+							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1776.16>check/store/types_api.ergo@65.2:248:1*/ ops = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl9.extra, start_inl9, start_inl9+int(k_inl9.b))
 							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1776.16>check/store/types_api.ergo@65.2:248:1*/ goto inl8
 						}
 					}
@@ -164766,7 +164766,7 @@ func (ctx compiler_slint__edgeCtx) resolveExprTypeEx(typed compiler_scheck_sload
 							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1788.15>check/store/types_api.ergo@65.2:245:2*/ goto inl14
 						}
 						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1788.15>check/store/types_api.ergo@65.2:247:1*/ start_inl15 := int(p0_inl15.starts[int(k_inl15.a)])
-						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1788.15>check/store/types_api.ergo@65.2:248:1*/ ops_1 = p0_inl15.extra[start_inl15 : start_inl15+int(k_inl15.b)]
+						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1788.15>check/store/types_api.ergo@65.2:248:1*/ ops_1 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl15.extra, start_inl15, start_inl15+int(k_inl15.b))
 						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1788.15>check/store/types_api.ergo@65.2:248:1*/ goto inl14
 					}
 				}
@@ -164848,7 +164848,7 @@ func (ctx compiler_slint__edgeCtx) resolveExprTypeEx(typed compiler_scheck_sload
 							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1805.15>check/store/types_api.ergo@65.2:245:2*/ goto inl21
 						}
 						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1805.15>check/store/types_api.ergo@65.2:247:1*/ start_inl22 := int(p0_inl22.starts[int(k_inl22.a)])
-						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1805.15>check/store/types_api.ergo@65.2:248:1*/ ops_2 = p0_inl22.extra[start_inl22 : start_inl22+int(k_inl22.b)]
+						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1805.15>check/store/types_api.ergo@65.2:248:1*/ ops_2 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl22.extra, start_inl22, start_inl22+int(k_inl22.b))
 						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1805.15>check/store/types_api.ergo@65.2:248:1*/ goto inl21
 					}
 				}
@@ -164885,7 +164885,7 @@ func (ctx compiler_slint__edgeCtx) resolveExprTypeEx(typed compiler_scheck_sload
 							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1811.15>check/store/types_api.ergo@65.2:245:2*/ goto inl25
 						}
 						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1811.15>check/store/types_api.ergo@65.2:247:1*/ start_inl26 := int(p0_inl26.starts[int(k_inl26.a)])
-						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1811.15>check/store/types_api.ergo@65.2:248:1*/ ops_3 = p0_inl26.extra[start_inl26 : start_inl26+int(k_inl26.b)]
+						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1811.15>check/store/types_api.ergo@65.2:248:1*/ ops_3 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl26.extra, start_inl26, start_inl26+int(k_inl26.b))
 						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1811.15>check/store/types_api.ergo@65.2:248:1*/ goto inl25
 					}
 				}
@@ -165900,7 +165900,7 @@ func compiler_slint__collectContextLets(p compiler_ssyntax__Parsed, node uint32,
 	/*line lint/index.ergo:326:1*/ children := []uint32{}
 	/*line lint/index.ergo:327:1*/ for len(stack) > 0 {
 		/*line lint/index.ergo:328:2*/ top := stack[len(stack)-1]
-		/*line lint/index.ergo:329:2*/ stack = stack[:len(stack)-1]
+		/*line lint/index.ergo:329:2*/ stack = rt.SliceCut[[]uint32, uint32](stack, 0, len(stack)-1)
 		/*line lint/index.ergo:330:2*/ var id dense__ID[compiler_ssyntax__Node]
 		/*line lint/index.ergo:330:2*/ {
 			/*line lint/index.ergo:330:27*/ p0_inl0 := p.Tree
@@ -165921,7 +165921,7 @@ func compiler_slint__collectContextLets(p compiler_ssyntax__Parsed, node uint32,
 		}
 		/*line lint/index.ergo:335:2*/ {
 			/*line lint/index.ergo:335:31*/ p0_inl2 := p.Tree
-			/*line lint/index.ergo:335:41*/ p2_inl2 := children[:0]
+			/*line lint/index.ergo:335:41*/ p2_inl2 := rt.SliceCut[[]uint32, uint32](children, 0, 0)
 			/*line syntax/access.ergo#ergo-inline-lint/index.ergo@335.14:101:66*/ children = p0_inl2.ergo__compiler_ssyntax__childrenOwned(ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(id), "uint32", "access.ergo:101:79"), p2_inl2)
 		}
 		/*line lint/index.ergo:336:2*/ i := len(children) - 1
@@ -166997,7 +166997,7 @@ func compiler_slint__narrowing(n compiler_ssemhash__Law, w compiler_ssemhash__La
 	/*line lint/testdups.ergo:315:1*/ wp := len(w.Params)
 	/*line lint/testdups.ergo:316:1*/ if np < wp {
 		/*line lint/testdups.ergo:317:2*/ d := wp - np
-		/*line lint/testdups.ergo:318:2*/ if !slices__EqualMono_1_i398550328(n.Params, w.Params[0:np]) || !slices__EqualMono_1_i398550328(n.Admits, w.Admits[0:np]) || len(n.Stmts) != len(w.Stmts)+d {
+		/*line lint/testdups.ergo:318:2*/ if !slices__EqualMono_1_i398550328(n.Params, rt.SliceCut[[]string, string](w.Params, 0, np)) || !slices__EqualMono_1_i398550328(n.Admits, rt.SliceCut[[]string, string](w.Admits, 0, np)) || len(n.Stmts) != len(w.Stmts)+d {
 			/*line lint/testdups.ergo:319:3*/ return ""
 		}
 		/*line lint/testdups.ergo:321:2*/ for k := range d {
@@ -167005,7 +167005,7 @@ func compiler_slint__narrowing(n compiler_ssemhash__Law, w compiler_ssemhash__La
 				/*line lint/testdups.ergo:323:4*/ return ""
 			}
 		}
-		/*line lint/testdups.ergo:326:2*/ if !slices__EqualMono_1_i398550328(n.Stmts[d:len(n.Stmts)], w.Stmts) {
+		/*line lint/testdups.ergo:326:2*/ if !slices__EqualMono_1_i398550328(rt.SliceCut[[]string, string](n.Stmts, d, len(n.Stmts)), w.Stmts) {
 			/*line lint/testdups.ergo:327:3*/ return ""
 		}
 		/*line lint/testdups.ergo:329:2*/ return "fixes a parameter"
@@ -167029,7 +167029,7 @@ func compiler_slint__narrowing(n compiler_ssemhash__Law, w compiler_ssemhash__La
 			/*line lint/testdups.ergo:347:3*/ return ""
 		}
 	}
-	/*line lint/testdups.ergo:350:1*/ if !slices__EqualMono_1_i398550328(n.Stmts[g:len(n.Stmts)], w.Stmts) {
+	/*line lint/testdups.ergo:350:1*/ if !slices__EqualMono_1_i398550328(rt.SliceCut[[]string, string](n.Stmts, g, len(n.Stmts)), w.Stmts) {
 		/*line lint/testdups.ergo:351:2*/ return ""
 	}
 	/*line lint/testdups.ergo:353:1*/ by := []string{}
@@ -168082,11 +168082,11 @@ func compiler_slint__HalsteadWith(p compiler_ssyntax__Parsed, body dense__ID[com
 	/*line lint/metrics.ergo:540:1*/ opBits := []uint64{uint64(0), uint64(0), uint64(0), uint64(0), uint64(0)}
 	/*line lint/metrics.ergo:541:1*/ total := 0
 	/*line lint/metrics.ergo:542:1*/ bindings := map[int]bool{}
-	/*line lint/metrics.ergo:543:1*/ sc.stack = sc.stack[:0]
+	/*line lint/metrics.ergo:543:1*/ sc.stack = rt.SliceCut[[]uint32, uint32](sc.stack, 0, 0)
 	/*line lint/metrics.ergo:544:1*/ sc.stack = append(sc.stack, ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(body), "uint32", "metrics.ergo:544:29"))
 	/*line lint/metrics.ergo:545:1*/ for len(sc.stack) > 0 {
 		/*line lint/metrics.ergo:546:2*/ cur := sc.stack[len(sc.stack)-1]
-		/*line lint/metrics.ergo:547:2*/ sc.stack = sc.stack[:len(sc.stack)-1]
+		/*line lint/metrics.ergo:547:2*/ sc.stack = rt.SliceCut[[]uint32, uint32](sc.stack, 0, len(sc.stack)-1)
 		/*line lint/metrics.ergo:548:2*/ var id dense__ID[compiler_ssyntax__Node]
 		/*line lint/metrics.ergo:548:2*/ {
 			/*line lint/metrics.ergo:548:28*/ p1_inl0 := int(cur)
@@ -168193,11 +168193,11 @@ func compiler_slint__DeclaredBindings(p compiler_ssyntax__Parsed, b compiler_sli
 	/*line lint/metrics.ergo:495:1*/ own := map[int]bool{}
 	/*line lint/metrics.ergo:496:1*/ uses := []uint32{}
 	/*line lint/metrics.ergo:497:1*/ for _, root := range roots {
-		/*line lint/metrics.ergo:498:2*/ sc.stack = sc.stack[:0]
+		/*line lint/metrics.ergo:498:2*/ sc.stack = rt.SliceCut[[]uint32, uint32](sc.stack, 0, 0)
 		/*line lint/metrics.ergo:499:2*/ sc.stack = append(sc.stack, ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(root), "uint32", "metrics.ergo:499:30"))
 		/*line lint/metrics.ergo:500:2*/ for len(sc.stack) > 0 {
 			/*line lint/metrics.ergo:501:3*/ cur := sc.stack[len(sc.stack)-1]
-			/*line lint/metrics.ergo:502:3*/ sc.stack = sc.stack[:len(sc.stack)-1]
+			/*line lint/metrics.ergo:502:3*/ sc.stack = rt.SliceCut[[]uint32, uint32](sc.stack, 0, len(sc.stack)-1)
 			/*line lint/metrics.ergo:503:3*/ var id dense__ID[compiler_ssyntax__Node]
 			/*line lint/metrics.ergo:503:3*/ {
 				/*line lint/metrics.ergo:503:29*/ p1_inl1 := int(cur)
@@ -168893,11 +168893,11 @@ func compiler_slint__fileReaches(adj [][]int, seenGen *[]int, work *[]int, gen *
 	/*line lint/graphlayout.ergo:198:1*/ *gen += 1
 	/*line lint/graphlayout.ergo:199:1*/ g := *gen
 	/*line lint/graphlayout.ergo:200:1*/ (*seenGen)[fromIdx] = g
-	/*line lint/graphlayout.ergo:201:1*/ *work = (*work)[:0]
+	/*line lint/graphlayout.ergo:201:1*/ *work = rt.SliceCut[[]int, int](*work, 0, 0)
 	/*line lint/graphlayout.ergo:202:1*/ *work = append(*work, fromIdx)
 	/*line lint/graphlayout.ergo:203:1*/ for len(*work) > 0 {
 		/*line lint/graphlayout.ergo:204:2*/ cur := (*work)[len(*work)-1]
-		/*line lint/graphlayout.ergo:205:2*/ *work = (*work)[:len(*work)-1]
+		/*line lint/graphlayout.ergo:205:2*/ *work = rt.SliceCut[[]int, int](*work, 0, len(*work)-1)
 		/*line lint/graphlayout.ergo:206:2*/ if cur == toIdx {
 			/*line lint/graphlayout.ergo:207:3*/ return true
 		}
@@ -171098,7 +171098,7 @@ func compiler_slint__typeMentionsForeignError(s compiler_scheck_sstore__Store, t
 	/*line lint/rules_semantic.ergo:1024:1*/ stack := append(slices.Grow[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]]([]dense__ID[compiler_scheck_sstore__TKey]{}, 4), t)
 	/*line lint/rules_semantic.ergo:1025:1*/ for len(stack) > 0 {
 		/*line lint/rules_semantic.ergo:1026:2*/ cur := stack[len(stack)-1]
-		/*line lint/rules_semantic.ergo:1027:2*/ stack = stack[:len(stack)-1]
+		/*line lint/rules_semantic.ergo:1027:2*/ stack = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](stack, 0, len(stack)-1)
 		/*line lint/rules_semantic.ergo:1028:2*/ var k int
 		/*line lint/rules_semantic.ergo:1028:2*/ {
 			/*line lint/rules_semantic.ergo:1028:27*/ p0_inl0 := s
@@ -171908,7 +171908,7 @@ func compiler_slint__collectTypeParamIdentUses(p compiler_ssyntax__Parsed, hasTy
 	/*line lint/rules_semantic.ergo:2386:1*/ kids := []uint32{}
 	/*line lint/rules_semantic.ergo:2387:1*/ for len(stack) > 0 {
 		/*line lint/rules_semantic.ergo:2388:2*/ curIdx := stack[len(stack)-1]
-		/*line lint/rules_semantic.ergo:2389:2*/ stack = stack[:len(stack)-1]
+		/*line lint/rules_semantic.ergo:2389:2*/ stack = rt.SliceCut[[]uint32, uint32](stack, 0, len(stack)-1)
 		/*line lint/rules_semantic.ergo:2390:2*/ var cur dense__ID[compiler_ssyntax__Node]
 		/*line lint/rules_semantic.ergo:2390:2*/ {
 			/*line lint/rules_semantic.ergo:2390:29*/ p1_inl0 := int(curIdx)
@@ -172024,7 +172024,7 @@ func compiler_slint__collectTypeParamIdentUses(p compiler_ssyntax__Parsed, hasTy
 		}
 		/*line lint/rules_semantic.ergo:2413:2*/ {
 			/*line lint/rules_semantic.ergo:2413:25*/ p0_inl9 := t
-			/*line lint/rules_semantic.ergo:2413:33*/ p2_inl9 := kids[:0]
+			/*line lint/rules_semantic.ergo:2413:33*/ p2_inl9 := rt.SliceCut[[]uint32, uint32](kids, 0, 0)
 			/*line syntax/access.ergo#ergo-inline-lint/rules_semantic.ergo@2413.10:101:66*/ kids = p0_inl9.ergo__compiler_ssyntax__childrenOwned(ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(cur), "uint32", "access.ergo:101:79"), p2_inl9)
 		}
 		/*line lint/rules_semantic.ergo:2414:2*/ for _, c := range kids {
@@ -172464,7 +172464,7 @@ func compiler_slint__catchArmReadsFailure(p compiler_ssyntax__Parsed, fIdx int, 
 		/*line lint/rules_semantic.ergo:2967:2*/ inl2:
 		/*line lint/rules_semantic.ergo:2967:2*/ {
 		}
-		/*line lint/rules_semantic.ergo:2968:2*/ stack = stack[:len(stack)-1]
+		/*line lint/rules_semantic.ergo:2968:2*/ stack = rt.SliceCut[[]uint32, uint32](stack, 0, len(stack)-1)
 		/*line lint/rules_semantic.ergo:2969:2*/ if t.KindOf(cur) == uint8(49) {
 			/*line lint/rules_semantic.ergo:2970:3*/ var ap compiler_ssyntax__AsPattern
 			/*line lint/rules_semantic.ergo:2970:3*/ {
@@ -172486,7 +172486,7 @@ func compiler_slint__catchArmReadsFailure(p compiler_ssyntax__Parsed, fIdx int, 
 		}
 		/*line lint/rules_semantic.ergo:2976:2*/ {
 			/*line lint/rules_semantic.ergo:2976:25*/ p0_inl6 := t
-			/*line lint/rules_semantic.ergo:2976:33*/ p2_inl6 := kids[:0]
+			/*line lint/rules_semantic.ergo:2976:33*/ p2_inl6 := rt.SliceCut[[]uint32, uint32](kids, 0, 0)
 			/*line syntax/access.ergo#ergo-inline-lint/rules_semantic.ergo@2976.10:101:66*/ kids = p0_inl6.ergo__compiler_ssyntax__childrenOwned(ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(cur), "uint32", "access.ergo:101:79"), p2_inl6)
 		}
 		/*line lint/rules_semantic.ergo:2977:2*/ for _, c := range kids {
@@ -172514,7 +172514,7 @@ func compiler_slint__catchArmReadsFailure(p compiler_ssyntax__Parsed, fIdx int, 
 		/*line lint/rules_semantic.ergo:2988:2*/ inl7:
 		/*line lint/rules_semantic.ergo:2988:2*/ {
 		}
-		/*line lint/rules_semantic.ergo:2989:2*/ stack = stack[:len(stack)-1]
+		/*line lint/rules_semantic.ergo:2989:2*/ stack = rt.SliceCut[[]uint32, uint32](stack, 0, len(stack)-1)
 		/*line lint/rules_semantic.ergo:2990:2*/ if t.KindOf(cur_1) == uint8(24) {
 			/*line lint/rules_semantic.ergo:2991:3*/ u_1 := typed.K.U
 			/*line lint/rules_semantic.ergo:2991:3*/ ps_1 := typed.K.Ps
@@ -172587,7 +172587,7 @@ func compiler_slint__catchArmReadsFailure(p compiler_ssyntax__Parsed, fIdx int, 
 		}
 		/*line lint/rules_semantic.ergo:3000:2*/ {
 			/*line lint/rules_semantic.ergo:3000:25*/ p0_inl13 := t
-			/*line lint/rules_semantic.ergo:3000:33*/ p2_inl13 := kids[:0]
+			/*line lint/rules_semantic.ergo:3000:33*/ p2_inl13 := rt.SliceCut[[]uint32, uint32](kids, 0, 0)
 			/*line syntax/access.ergo#ergo-inline-lint/rules_semantic.ergo@3000.10:101:66*/ kids = p0_inl13.ergo__compiler_ssyntax__childrenOwned(ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(cur_1), "uint32", "access.ergo:101:79"), p2_inl13)
 		}
 		/*line lint/rules_semantic.ergo:3001:2*/ for _, c_1 := range kids {
@@ -172631,7 +172631,7 @@ func (sc *compiler_slint__silentCtx) catchArmLeavesTrace(g compiler_slint__Progr
 		/*line lint/rules_semantic.ergo:3762:2*/ inl2:
 		/*line lint/rules_semantic.ergo:3762:2*/ {
 		}
-		/*line lint/rules_semantic.ergo:3763:2*/ stack = stack[:len(stack)-1]
+		/*line lint/rules_semantic.ergo:3763:2*/ stack = rt.SliceCut[[]uint32, uint32](stack, 0, len(stack)-1)
 		/*line lint/rules_semantic.ergo:3764:2*/ var k uint8
 		/*line lint/rules_semantic.ergo:3764:2*/ {
 			/*line syntax/tree.ergo#ergo-inline-lint/rules_semantic.ergo@3764.11:140:47*/ k = t.kind[dense__IDIndexMono_i1428406671(cur)]
@@ -172698,7 +172698,7 @@ func (sc *compiler_slint__silentCtx) catchArmLeavesTrace(g compiler_slint__Progr
 		}
 		/*line lint/rules_semantic.ergo:3785:2*/ {
 			/*line lint/rules_semantic.ergo:3785:25*/ p0_inl8 := t
-			/*line lint/rules_semantic.ergo:3785:33*/ p2_inl8 := kids[:0]
+			/*line lint/rules_semantic.ergo:3785:33*/ p2_inl8 := rt.SliceCut[[]uint32, uint32](kids, 0, 0)
 			/*line syntax/access.ergo#ergo-inline-lint/rules_semantic.ergo@3785.10:101:66*/ kids = p0_inl8.ergo__compiler_ssyntax__childrenOwned(ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(cur), "uint32", "access.ergo:101:79"), p2_inl8)
 		}
 		/*line lint/rules_semantic.ergo:3786:2*/ for _, c := range kids {
@@ -172723,7 +172723,7 @@ func (sc *compiler_slint__silentCtx) catchArmLeavesTrace(g compiler_slint__Progr
 		/*line lint/rules_semantic.ergo:3794:2*/ inl9:
 		/*line lint/rules_semantic.ergo:3794:2*/ {
 		}
-		/*line lint/rules_semantic.ergo:3795:2*/ stack = stack[:len(stack)-1]
+		/*line lint/rules_semantic.ergo:3795:2*/ stack = rt.SliceCut[[]uint32, uint32](stack, 0, len(stack)-1)
 		/*line lint/rules_semantic.ergo:3796:2*/ var k_1 uint8
 		/*line lint/rules_semantic.ergo:3796:2*/ {
 			/*line syntax/tree.ergo#ergo-inline-lint/rules_semantic.ergo@3796.11:140:47*/ k_1 = t.kind[dense__IDIndexMono_i1428406671(cur_1)]
@@ -173000,7 +173000,7 @@ func (sc *compiler_slint__silentCtx) catchArmLeavesTrace(g compiler_slint__Progr
 		}
 		/*line lint/rules_semantic.ergo:3853:2*/ {
 			/*line lint/rules_semantic.ergo:3853:25*/ p0_inl24 := t
-			/*line lint/rules_semantic.ergo:3853:33*/ p2_inl24 := kids[:0]
+			/*line lint/rules_semantic.ergo:3853:33*/ p2_inl24 := rt.SliceCut[[]uint32, uint32](kids, 0, 0)
 			/*line syntax/access.ergo#ergo-inline-lint/rules_semantic.ergo@3853.10:101:66*/ kids = p0_inl24.ergo__compiler_ssyntax__childrenOwned(ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(cur_1), "uint32", "access.ergo:101:79"), p2_inl24)
 		}
 		/*line lint/rules_semantic.ergo:3854:2*/ for _, c_1 := range kids {
@@ -180135,11 +180135,11 @@ func (p *compiler_sformat__Printer) forcesBreak(id dense__ID[compiler_ssyntax__N
 	/*line format/span.ergo:111:1*/ for ci := r.Start; ci < r.End; ci++ {
 		/*line format/span.ergo:112:2*/ c := p.ForceStack[ci]
 		/*line format/span.ergo:113:2*/ if p.forcesBreak(p.P.Tree.NodeAt(int(c))) {
-			/*line format/span.ergo:114:3*/ p.ForceStack = p.ForceStack[:start_1]
+			/*line format/span.ergo:114:3*/ p.ForceStack = rt.SliceCut[[]uint32, uint32](p.ForceStack, 0, start_1)
 			/*line format/span.ergo:115:3*/ return true
 		}
 	}
-	/*line format/span.ergo:118:1*/ p.ForceStack = p.ForceStack[:start_1]
+	/*line format/span.ergo:118:1*/ p.ForceStack = rt.SliceCut[[]uint32, uint32](p.ForceStack, 0, start_1)
 	/*line format/span.ergo:119:1*/ return false
 }
 
@@ -180543,7 +180543,7 @@ func (p *compiler_ssyntax__parser) opAsField(doc uint32) uint32 {
 			/*line syntax/view.ergo#ergo-inline-syntax/parse_decl.ergo@721.12:811:20*/ p2_inl13 := uint32(0)
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@721.12>syntax/view.ergo@811.2:174:1*/ start_inl13 := p0_inl12.ne
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@721.12>syntax/view.ergo@811.2:175:1*/ count_inl13 := p0_inl12.top - tm
-			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@721.12>syntax/view.ergo@811.2:176:1*/ p0_inl12.extra = append(p0_inl12.extra, p0_inl12.stack[tm:p0_inl12.top]...)
+			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@721.12>syntax/view.ergo@811.2:176:1*/ p0_inl12.extra = append(p0_inl12.extra, rt.SliceCut[[]uint32, uint32](p0_inl12.stack, tm, p0_inl12.top)...)
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@721.12>syntax/view.ergo@811.2:177:1*/ p0_inl12.ne = start_inl13 + count_inl13
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@721.12>syntax/view.ergo@811.2:178:1*/ p0_inl12.top = tm
 			/*line syntax/parse_decl.ergo:721:1*/ {
@@ -180599,7 +180599,7 @@ func (p *compiler_ssyntax__parser) opAsField(doc uint32) uint32 {
 			/*line syntax/view.ergo#ergo-inline-syntax/parse_decl.ergo@722.2:704:16*/ p2_inl17 := uint32(0)
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@722.2>syntax/view.ergo@704.2:174:1*/ start_inl17 := p0_inl16.ne
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@722.2>syntax/view.ergo@704.2:175:1*/ count_inl17 := p0_inl16.top - fm
-			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@722.2>syntax/view.ergo@704.2:176:1*/ p0_inl16.extra = append(p0_inl16.extra, p0_inl16.stack[fm:p0_inl16.top]...)
+			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@722.2>syntax/view.ergo@704.2:176:1*/ p0_inl16.extra = append(p0_inl16.extra, rt.SliceCut[[]uint32, uint32](p0_inl16.stack, fm, p0_inl16.top)...)
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@722.2>syntax/view.ergo@704.2:177:1*/ p0_inl16.ne = start_inl17 + count_inl17
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@722.2>syntax/view.ergo@704.2:178:1*/ p0_inl16.top = fm
 			/*line syntax/parse_decl.ergo:722:1*/ {
@@ -180737,7 +180737,7 @@ func (p *compiler_ssyntax__parser) parseFieldDecl(doc uint32) uint32 {
 			/*line syntax/view.ergo#ergo-inline-syntax/parse_decl.ergo@814.2:704:16*/ p2_inl10 := uint32(0)
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@814.2>syntax/view.ergo@704.2:174:1*/ start_inl10 := p0_inl9.ne
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@814.2>syntax/view.ergo@704.2:175:1*/ count_inl10 := p0_inl9.top - fm
-			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@814.2>syntax/view.ergo@704.2:176:1*/ p0_inl9.extra = append(p0_inl9.extra, p0_inl9.stack[fm:p0_inl9.top]...)
+			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@814.2>syntax/view.ergo@704.2:176:1*/ p0_inl9.extra = append(p0_inl9.extra, rt.SliceCut[[]uint32, uint32](p0_inl9.stack, fm, p0_inl9.top)...)
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@814.2>syntax/view.ergo@704.2:177:1*/ p0_inl9.ne = start_inl10 + count_inl10
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_decl.ergo@814.2>syntax/view.ergo@704.2:178:1*/ p0_inl9.top = fm
 			/*line syntax/parse_decl.ergo:814:1*/ {
@@ -180776,12 +180776,12 @@ func (p *compiler_ssyntax__parser) backtrack(j int) {
 //line syntax/tree.ergo:230:1
 func (t *compiler_ssyntax__Tree) rewind(c compiler_ssyntax__Checkpoint) {
 	/*line syntax/tree.ergo:231:1*/ t.n = c.n
-	/*line syntax/tree.ergo:232:1*/ t.kind = t.kind[:c.n]
-	/*line syntax/tree.ergo:233:1*/ t.tok = t.tok[:c.n]
-	/*line syntax/tree.ergo:234:1*/ t.a = t.a[:c.n]
-	/*line syntax/tree.ergo:235:1*/ t.b = t.b[:c.n]
+	/*line syntax/tree.ergo:232:1*/ t.kind = rt.SliceCut[[]uint8, uint8](t.kind, 0, c.n)
+	/*line syntax/tree.ergo:233:1*/ t.tok = rt.SliceCut[[]uint32, uint32](t.tok, 0, c.n)
+	/*line syntax/tree.ergo:234:1*/ t.a = rt.SliceCut[[]uint32, uint32](t.a, 0, c.n)
+	/*line syntax/tree.ergo:235:1*/ t.b = rt.SliceCut[[]uint32, uint32](t.b, 0, c.n)
 	/*line syntax/tree.ergo:236:1*/ t.ne = c.ne
-	/*line syntax/tree.ergo:237:1*/ t.extra = t.extra[:c.ne]
+	/*line syntax/tree.ergo:237:1*/ t.extra = rt.SliceCut[[]uint32, uint32](t.extra, 0, c.ne)
 	/*line syntax/tree.ergo:238:1*/ t.top = c.top
 }
 
@@ -180933,7 +180933,7 @@ func (t *compiler_ssyntax__Tree) mkClause(m int, kind uint8, caseTok int, nlist 
 		/*line syntax/view.ergo:716:14*/ p2_inl0 := ergo.Narrow[uint32, int](caseTok, "uint32", "view.ergo:716:15")
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@716.2:174:1*/ start_inl0 := t.ne
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@716.2:175:1*/ count_inl0 := t.top - m
-		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@716.2:176:1*/ t.extra = append(t.extra, t.stack[m:t.top]...)
+		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@716.2:176:1*/ t.extra = append(t.extra, rt.SliceCut[[]uint32, uint32](t.stack, m, t.top)...)
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@716.2:177:1*/ t.ne = start_inl0 + count_inl0
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@716.2:178:1*/ t.top = m
 		/*line syntax/view.ergo:716:1*/ {
@@ -180973,7 +180973,7 @@ func (t *compiler_ssyntax__Tree) mkCatch(m int, x uint32, catchW int, rbrace int
 		/*line syntax/view.ergo:762:20*/ p2_inl0 := ergo.Narrow[uint32, int](catchW, "uint32", "view.ergo:762:21")
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@762.2:174:1*/ start_inl0 := t.ne
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@762.2:175:1*/ count_inl0 := t.top - m
-		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@762.2:176:1*/ t.extra = append(t.extra, t.stack[m:t.top]...)
+		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@762.2:176:1*/ t.extra = append(t.extra, rt.SliceCut[[]uint32, uint32](t.stack, m, t.top)...)
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@762.2:177:1*/ t.ne = start_inl0 + count_inl0
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@762.2:178:1*/ t.top = m
 		/*line syntax/view.ergo:762:1*/ {
@@ -181055,7 +181055,7 @@ func (t *compiler_ssyntax__Tree) mkFactClause(m int, kind int, wordTok int, cond
 		/*line syntax/view.ergo:791:21*/ p2_inl0 := ergo.Narrow[uint32, int](wordTok, "uint32", "view.ergo:791:22")
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@791.2:174:1*/ start_inl0 := t.ne
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@791.2:175:1*/ count_inl0 := t.top - m
-		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@791.2:176:1*/ t.extra = append(t.extra, t.stack[m:t.top]...)
+		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@791.2:176:1*/ t.extra = append(t.extra, rt.SliceCut[[]uint32, uint32](t.stack, m, t.top)...)
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@791.2:177:1*/ t.ne = start_inl0 + count_inl0
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@791.2:178:1*/ t.top = m
 		/*line syntax/view.ergo:791:1*/ {
@@ -182108,7 +182108,7 @@ func (p *compiler_ssyntax__parser) parsePatternCore() uint32 {
 				/*line syntax/view.ergo#ergo-inline-syntax/parse_expr.ergo@1551.10:811:20*/ p2_inl60 := uint32(0)
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@1551.10>syntax/view.ergo@811.2:174:1*/ start_inl60 := p0_inl59.ne
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@1551.10>syntax/view.ergo@811.2:175:1*/ count_inl60 := p0_inl59.top - m
-				/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@1551.10>syntax/view.ergo@811.2:176:1*/ p0_inl59.extra = append(p0_inl59.extra, p0_inl59.stack[m:p0_inl59.top]...)
+				/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@1551.10>syntax/view.ergo@811.2:176:1*/ p0_inl59.extra = append(p0_inl59.extra, rt.SliceCut[[]uint32, uint32](p0_inl59.stack, m, p0_inl59.top)...)
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@1551.10>syntax/view.ergo@811.2:177:1*/ p0_inl59.ne = start_inl60 + count_inl60
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@1551.10>syntax/view.ergo@811.2:178:1*/ p0_inl59.top = m
 				/*line syntax/parse_expr.ergo:1551:2*/ {
@@ -186659,7 +186659,7 @@ func compiler_scheck_stypes__includeReaches(env *ergo__Env, s *compiler_scheck_s
 	/*line check/types/records.ergo:551:1*/ stack := append(slices.Grow[[]int, int]([]int{}, 4), start)
 	/*line check/types/records.ergo:552:1*/ for len(stack) > 0 {
 		/*line check/types/records.ergo:553:2*/ cur := stack[len(stack)-1]
-		/*line check/types/records.ergo:554:2*/ stack = stack[0 : len(stack)-1]
+		/*line check/types/records.ergo:554:2*/ stack = rt.SliceCut[[]int, int](stack, 0, len(stack)-1)
 		/*line check/types/records.ergo:555:2*/ if cur == goal {
 			/*line check/types/records.ergo:556:3*/ return true
 		}
@@ -186696,7 +186696,7 @@ func compiler_scheck_stypes__recordHasAnyField(env *ergo__Env, s *compiler_schec
 	/*line check/types/records.ergo:572:1*/ stack := append(slices.Grow[[]int, int]([]int{}, 4), start)
 	/*line check/types/records.ergo:573:1*/ for len(stack) > 0 {
 		/*line check/types/records.ergo:574:2*/ cur := stack[len(stack)-1]
-		/*line check/types/records.ergo:575:2*/ stack = stack[0 : len(stack)-1]
+		/*line check/types/records.ergo:575:2*/ stack = rt.SliceCut[[]int, int](stack, 0, len(stack)-1)
 		/*line check/types/records.ergo:576:2*/ if slices__ContainsMono_i2515107422(seen, cur) {
 			/*line check/types/records.ergo:577:3*/ env.task.Check()
 			/*line check/types/records.ergo:577:3*/ continue
@@ -189709,7 +189709,7 @@ func compiler_scheck_sexpr__bindTuple(s compiler_scheck_sstore__Store, k compile
 								/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@2355.16>check/store/types_api.ergo@65.2:245:2*/ goto inl6
 							}
 							/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@2355.16>check/store/types_api.ergo@65.2:247:1*/ start_inl7 := int(p0_inl7.starts[int(k_inl7.a)])
-							/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@2355.16>check/store/types_api.ergo@65.2:248:1*/ parts = p0_inl7.extra[start_inl7 : start_inl7+int(k_inl7.b)]
+							/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@2355.16>check/store/types_api.ergo@65.2:248:1*/ parts = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl7.extra, start_inl7, start_inl7+int(k_inl7.b))
 							/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@2355.16>check/store/types_api.ergo@65.2:248:1*/ goto inl6
 						}
 					}
@@ -195323,8 +195323,8 @@ func compiler_scheck_stypes__valTarjan(env *ergo__Env, g [][]compiler_scheck_sty
 				/*line check/types/cycles.ergo:884:4*/ env.task.Check()
 				/*line check/types/cycles.ergo:884:4*/ continue
 			}
-			/*line check/types/cycles.ergo:886:3*/ workNode = workNode[0:top]
-			/*line check/types/cycles.ergo:887:3*/ workNext = workNext[0:top]
+			/*line check/types/cycles.ergo:886:3*/ workNode = rt.SliceCut[[]int, int](workNode, 0, top)
+			/*line check/types/cycles.ergo:887:3*/ workNext = rt.SliceCut[[]int, int](workNext, 0, top)
 			/*line check/types/cycles.ergo:888:3*/ if len(workNode) > 0 {
 				/*line check/types/cycles.ergo:889:4*/ p := workNode[len(workNode)-1]
 				/*line check/types/cycles.ergo:890:4*/ if low[u] < low[p] {
@@ -195339,7 +195339,7 @@ func compiler_scheck_stypes__valTarjan(env *ergo__Env, g [][]compiler_scheck_sty
 			/*line check/types/cycles.ergo:898:3*/ pc := 1024
 			/*line check/types/cycles.ergo:898:3*/ for {
 				/*line check/types/cycles.ergo:899:4*/ m := stack[len(stack)-1]
-				/*line check/types/cycles.ergo:900:4*/ stack = stack[0 : len(stack)-1]
+				/*line check/types/cycles.ergo:900:4*/ stack = rt.SliceCut[[]int, int](stack, 0, len(stack)-1)
 				/*line check/types/cycles.ergo:901:4*/ on[m] = false
 				/*line check/types/cycles.ergo:902:4*/ at[m] = len(all)
 				/*line check/types/cycles.ergo:903:4*/ group = append(group, m)
@@ -195456,8 +195456,8 @@ func ergo__compiler_scheck_stypes__valTarjanKnown(env *ergo__Env, g [][]compiler
 				/*line check/types/cycles.ergo:884:4*/ env.task.Check()
 				/*line check/types/cycles.ergo:884:4*/ continue
 			}
-			/*line check/types/cycles.ergo:886:3*/ workNode = workNode[0:top]
-			/*line check/types/cycles.ergo:887:3*/ workNext = workNext[0:top]
+			/*line check/types/cycles.ergo:886:3*/ workNode = rt.SliceCut[[]int, int](workNode, 0, top)
+			/*line check/types/cycles.ergo:887:3*/ workNext = rt.SliceCut[[]int, int](workNext, 0, top)
 			/*line check/types/cycles.ergo:888:3*/ if len(workNode) > 0 {
 				/*line check/types/cycles.ergo:889:4*/ p := workNode[len(workNode)-1]
 				/*line check/types/cycles.ergo:890:4*/ if low[u] < low[p] {
@@ -195472,7 +195472,7 @@ func ergo__compiler_scheck_stypes__valTarjanKnown(env *ergo__Env, g [][]compiler
 			/*line check/types/cycles.ergo:898:3*/ pc := 1024
 			/*line check/types/cycles.ergo:898:3*/ for {
 				/*line check/types/cycles.ergo:899:4*/ m := stack[len(stack)-1]
-				/*line check/types/cycles.ergo:900:4*/ stack = stack[0 : len(stack)-1]
+				/*line check/types/cycles.ergo:900:4*/ stack = rt.SliceCut[[]int, int](stack, 0, len(stack)-1)
 				/*line check/types/cycles.ergo:901:4*/ on[m] = false
 				/*line check/types/cycles.ergo:902:4*/ at[m] = len(all)
 				/*line check/types/cycles.ergo:903:4*/ group = append(group, m)
@@ -195692,7 +195692,7 @@ func compiler_scheck_stypes__directStructKeys(env *ergo__Env, files []compiler_s
 			}
 		}
 		/*line check/types/cycles.ergo:997:2*/ sorted := ergo.SlicesSortOwned[string](ms)
-		/*line check/types/cycles.ergo:998:2*/ others := sorted[1:len(sorted)]
+		/*line check/types/cycles.ergo:998:2*/ others := rt.SliceCut[[]string, string](sorted, 1, len(sorted))
 		/*line check/types/cycles.ergo:999:17*/ var withText string
 		/*line check/types/cycles.ergo:999:17*/ if len(others) > 0 {
 			/*line check/types/cycles.ergo:999:39*/ withText = " with " + ergo.StringsJoin(others, ", ")
@@ -196023,7 +196023,7 @@ func compiler_slint__unwrapPtrOwnType(s compiler_scheck_sstore__Store, t dense__
 						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1153.14>check/store/types_api.ergo@65.2:245:2*/ goto inl1
 					}
 					/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1153.14>check/store/types_api.ergo@65.2:247:1*/ start_inl2 := int(p0_inl2.starts[int(k_inl2.a)])
-					/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1153.14>check/store/types_api.ergo@65.2:248:1*/ ops = p0_inl2.extra[start_inl2 : start_inl2+int(k_inl2.b)]
+					/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1153.14>check/store/types_api.ergo@65.2:248:1*/ ops = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl2.extra, start_inl2, start_inl2+int(k_inl2.b))
 					/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1153.14>check/store/types_api.ergo@65.2:248:1*/ goto inl1
 				}
 			}
@@ -196499,7 +196499,7 @@ func (ctx compiler_slint__edgeCtx) resolveGenericCallSliceElem(typed compiler_sc
 				/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1465.12>check/store/types_api.ergo@65.2:245:2*/ goto inl25
 			}
 			/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1465.12>check/store/types_api.ergo@65.2:247:1*/ start_inl26 := int(p0_inl26.starts[int(k_inl26.a)])
-			/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1465.12>check/store/types_api.ergo@65.2:248:1*/ ops = p0_inl26.extra[start_inl26 : start_inl26+int(k_inl26.b)]
+			/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1465.12>check/store/types_api.ergo@65.2:248:1*/ ops = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl26.extra, start_inl26, start_inl26+int(k_inl26.b))
 			/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1465.12>check/store/types_api.ergo@65.2:248:1*/ goto inl25
 		}
 	}
@@ -196538,7 +196538,7 @@ func (ctx compiler_slint__edgeCtx) resolveGenericCallSliceElem(typed compiler_sc
 				/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1473.15>check/store/types_api.ergo@65.2:245:2*/ goto inl29
 			}
 			/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1473.15>check/store/types_api.ergo@65.2:247:1*/ start_inl30 := int(p0_inl30.starts[int(k_inl30.a)])
-			/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1473.15>check/store/types_api.ergo@65.2:248:1*/ resOps = p0_inl30.extra[start_inl30 : start_inl30+int(k_inl30.b)]
+			/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1473.15>check/store/types_api.ergo@65.2:248:1*/ resOps = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl30.extra, start_inl30, start_inl30+int(k_inl30.b))
 			/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1473.15>check/store/types_api.ergo@65.2:248:1*/ goto inl29
 		}
 	}
@@ -196599,7 +196599,7 @@ func (ctx compiler_slint__edgeCtx) resolveGenericCallSliceElem(typed compiler_sc
 						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1489.15>check/store/types_api.ergo@65.2:245:2*/ goto inl35
 					}
 					/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1489.15>check/store/types_api.ergo@65.2:247:1*/ start_inl36 := int(p0_inl36.starts[int(k_inl36.a)])
-					/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1489.15>check/store/types_api.ergo@65.2:248:1*/ pOps = p0_inl36.extra[start_inl36 : start_inl36+int(k_inl36.b)]
+					/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1489.15>check/store/types_api.ergo@65.2:248:1*/ pOps = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl36.extra, start_inl36, start_inl36+int(k_inl36.b))
 					/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1489.15>check/store/types_api.ergo@65.2:248:1*/ goto inl35
 				}
 			}
@@ -196653,7 +196653,7 @@ func (ctx compiler_slint__edgeCtx) resolveGenericCallSliceElem(typed compiler_sc
 									/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1496.18>check/store/types_api.ergo@65.2:245:2*/ goto inl40
 								}
 								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1496.18>check/store/types_api.ergo@65.2:247:1*/ start_inl41 := int(p0_inl41.starts[int(k_inl41.a)])
-								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1496.18>check/store/types_api.ergo@65.2:248:1*/ aOps = p0_inl41.extra[start_inl41 : start_inl41+int(k_inl41.b)]
+								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1496.18>check/store/types_api.ergo@65.2:248:1*/ aOps = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl41.extra, start_inl41, start_inl41+int(k_inl41.b))
 								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1496.18>check/store/types_api.ergo@65.2:248:1*/ goto inl40
 							}
 						}
@@ -196702,7 +196702,7 @@ func (ctx compiler_slint__edgeCtx) resolveGenericCallSliceElem(typed compiler_sc
 							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1505.16>check/store/types_api.ergo@65.2:245:2*/ goto inl44
 						}
 						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1505.16>check/store/types_api.ergo@65.2:247:1*/ start_inl45 := int(p0_inl45.starts[int(k_inl45.a)])
-						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1505.16>check/store/types_api.ergo@65.2:248:1*/ pArgs = p0_inl45.extra[start_inl45 : start_inl45+int(k_inl45.b)]
+						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1505.16>check/store/types_api.ergo@65.2:248:1*/ pArgs = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl45.extra, start_inl45, start_inl45+int(k_inl45.b))
 						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1505.16>check/store/types_api.ergo@65.2:248:1*/ goto inl44
 					}
 				}
@@ -196758,7 +196758,7 @@ func (ctx compiler_slint__edgeCtx) resolveGenericCallSliceElem(typed compiler_sc
 											/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1513.20>check/store/types_api.ergo@65.2:245:2*/ goto inl49
 										}
 										/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1513.20>check/store/types_api.ergo@65.2:247:1*/ start_inl50 := int(p0_inl50.starts[int(k_inl50.a)])
-										/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1513.20>check/store/types_api.ergo@65.2:248:1*/ aArgs = p0_inl50.extra[start_inl50 : start_inl50+int(k_inl50.b)]
+										/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1513.20>check/store/types_api.ergo@65.2:248:1*/ aArgs = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl50.extra, start_inl50, start_inl50+int(k_inl50.b))
 										/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1513.20>check/store/types_api.ergo@65.2:248:1*/ goto inl49
 									}
 								}
@@ -196872,7 +196872,7 @@ func (ctx compiler_slint__edgeCtx) lookupStructFieldType(xRes compiler_slint__ex
 							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1224.16>check/store/types_api.ergo@65.2:245:2*/ goto inl1
 						}
 						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1224.16>check/store/types_api.ergo@65.2:247:1*/ start_inl2 := int(p0_inl2.starts[int(k_inl2.a)])
-						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1224.16>check/store/types_api.ergo@65.2:248:1*/ args = p0_inl2.extra[start_inl2 : start_inl2+int(k_inl2.b)]
+						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1224.16>check/store/types_api.ergo@65.2:248:1*/ args = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl2.extra, start_inl2, start_inl2+int(k_inl2.b))
 						/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1224.16>check/store/types_api.ergo@65.2:248:1*/ goto inl1
 					}
 				}
@@ -197172,7 +197172,7 @@ func (ctx compiler_slint__edgeCtx) resolvePatternKVField(typed compiler_scheck_s
 																			/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1707.28>check/store/types_api.ergo@65.2:245:2*/ goto inl13
 																		}
 																		/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1707.28>check/store/types_api.ergo@65.2:247:1*/ start_inl14 := int(p0_inl14.starts[int(k_inl14.a)])
-																		/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1707.28>check/store/types_api.ergo@65.2:248:1*/ args = p0_inl14.extra[start_inl14 : start_inl14+int(k_inl14.b)]
+																		/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1707.28>check/store/types_api.ergo@65.2:248:1*/ args = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl14.extra, start_inl14, start_inl14+int(k_inl14.b))
 																		/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1707.28>check/store/types_api.ergo@65.2:248:1*/ goto inl13
 																	}
 																}
@@ -197240,7 +197240,7 @@ func (ctx compiler_slint__edgeCtx) resolvePatternKVField(typed compiler_scheck_s
 													/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1728.22>check/store/types_api.ergo@65.2:245:2*/ goto inl19
 												}
 												/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1728.22>check/store/types_api.ergo@65.2:247:1*/ start_inl20 := int(p0_inl20.starts[int(k_inl20.a)])
-												/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1728.22>check/store/types_api.ergo@65.2:248:1*/ args_1 = p0_inl20.extra[start_inl20 : start_inl20+int(k_inl20.b)]
+												/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1728.22>check/store/types_api.ergo@65.2:248:1*/ args_1 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl20.extra, start_inl20, start_inl20+int(k_inl20.b))
 												/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1728.22>check/store/types_api.ergo@65.2:248:1*/ goto inl19
 											}
 										}
@@ -197689,7 +197689,7 @@ func (ws compiler_slint__Workspace) destinationOf(env *ergo__Env, ms []compiler_
 	/*line lint/duplicates.ergo:283:1*/ users := slices__DedupeMono_i2515107422(ergo.SlicesSortOwned[int](v))
 	/*line lint/duplicates.ergo:284:1*/ n_3 := len(ws.Packages)
 	/*line lint/duplicates.ergo:285:1*/ common := ws.reachOf(users[0])
-	/*line lint/duplicates.ergo:286:1*/ for _, u := range users[1:len(users)] {
+	/*line lint/duplicates.ergo:286:1*/ for _, u := range rt.SliceCut[[]int, int](users, 1, len(users)) {
 		/*line lint/duplicates.ergo:287:2*/ r := ws.reachOf(u)
 		/*line lint/duplicates.ergo:288:2*/ r_1 := ergo__Range[int]{Start: 0, End: n_3}
 		/*line lint/duplicates.ergo:288:2*/ for i := r_1.Start; i < r_1.End; i++ {
@@ -198260,11 +198260,11 @@ func compiler_slint__breaksLine(t compiler_ssyntax__Tree, id dense__ID[compiler_
 	/*line lint/compact_catch.ergo:77:1*/ r := ergo__Range[int]{Start: start, End: end}
 	/*line lint/compact_catch.ergo:77:1*/ for ci := r.Start; ci < r.End; ci++ {
 		/*line lint/compact_catch.ergo:78:2*/ if compiler_slint__breaksLine(t, t.NodeAt(int((*stack)[ci])), stack) {
-			/*line lint/compact_catch.ergo:79:3*/ *stack = (*stack)[:start]
+			/*line lint/compact_catch.ergo:79:3*/ *stack = rt.SliceCut[[]uint32, uint32](*stack, 0, start)
 			/*line lint/compact_catch.ergo:80:3*/ return true
 		}
 	}
-	/*line lint/compact_catch.ergo:83:1*/ *stack = (*stack)[:start]
+	/*line lint/compact_catch.ergo:83:1*/ *stack = rt.SliceCut[[]uint32, uint32](*stack, 0, start)
 	/*line lint/compact_catch.ergo:84:1*/ return false
 }
 
@@ -199051,7 +199051,7 @@ func (w *compiler_ssemhash__walker) pieces(env *ergo__Env, n dense__ID[compiler_
 				}
 				/*line semhash/laws.ergo:161:4*/ at := len(w.sh)
 				/*line semhash/laws.ergo:162:4*/ w.enc(env, s)
-				/*line semhash/laws.ergo:163:4*/ l.Stmts = append(l.Stmts, ergo__compiler_ssemhash__digestOwned(slices.Clone[[]uint8, uint8](w.sh[at:len(w.sh)])))
+				/*line semhash/laws.ergo:163:4*/ l.Stmts = append(l.Stmts, ergo__compiler_ssemhash__digestOwned(slices.Clone[[]uint8, uint8](rt.SliceCut[[]uint8, uint8](w.sh, at, len(w.sh)))))
 				/*line semhash/laws.ergo:164:4*/ l.Guards = append(l.Guards, (*w).isGuard(s))
 				/*line semhash/laws.ergo:165:4*/ l.Lets = append(l.Lets, (*w).isLet(s))
 			}
@@ -199135,11 +199135,11 @@ func compiler_ssemhash__membersOf(t compiler_ssyntax__Tree, row dense__ID[compil
 
 //line semhash/laws.ergo:121:1
 func (w *compiler_ssemhash__walker) fresh() {
-	/*line semhash/laws.ergo:122:1*/ w.x = w.x[0:0]
-	/*line semhash/laws.ergo:123:1*/ w.sh = w.sh[0:0]
+	/*line semhash/laws.ergo:122:1*/ w.x = rt.SliceCut[[]uint8, uint8](w.x, 0, 0)
+	/*line semhash/laws.ergo:123:1*/ w.sh = rt.SliceCut[[]uint8, uint8](w.sh, 0, 0)
 	/*line semhash/laws.ergo:124:1*/ w.gen = w.gen + uint32(1)
 	/*line semhash/laws.ergo:125:1*/ w.next = 0
-	/*line semhash/laws.ergo:126:1*/ w.own = w.own[0:0]
+	/*line semhash/laws.ergo:126:1*/ w.own = rt.SliceCut[[]string, string](w.own, 0, 0)
 }
 
 //line semhash/laws.ergo:122
@@ -200054,7 +200054,7 @@ func compiler_slint__pushHalsteadChildren(p compiler_ssyntax__Parsed, id dense__
 	/*line lint/metrics.ergo:431:1*/ var st11 []uint32
 	/*line lint/metrics.ergo:431:1*/ {
 		/*line lint/metrics.ergo:431:31*/ p0_inl9 := t
-		/*line lint/metrics.ergo:431:38*/ p2_inl9 := sc.children[:0]
+		/*line lint/metrics.ergo:431:38*/ p2_inl9 := rt.SliceCut[[]uint32, uint32](sc.children, 0, 0)
 		/*line syntax/access.ergo#ergo-inline-lint/metrics.ergo@431.16:101:66*/ st11 = p0_inl9.ergo__compiler_ssyntax__childrenOwned(ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(id), "uint32", "access.ergo:101:79"), p2_inl9)
 	}
 	/*line lint/metrics.ergo:431:1*/ sc.children = st11
@@ -200719,7 +200719,7 @@ func compiler_slint__markLocalDefs(t compiler_ssyntax__Tree, node dense__ID[comp
 	/*line lint/shape.ergo:38:1*/ kids := []uint32{}
 	/*line lint/shape.ergo:39:1*/ for len(stack) > 0 {
 		/*line lint/shape.ergo:40:2*/ curIdx := stack[len(stack)-1]
-		/*line lint/shape.ergo:41:2*/ stack = stack[:len(stack)-1]
+		/*line lint/shape.ergo:41:2*/ stack = rt.SliceCut[[]uint32, uint32](stack, 0, len(stack)-1)
 		/*line lint/shape.ergo:42:2*/ var cur dense__ID[compiler_ssyntax__Node]
 		/*line lint/shape.ergo:42:2*/ {
 			/*line lint/shape.ergo:42:29*/ p1_inl0 := int(curIdx)
@@ -200816,7 +200816,7 @@ func compiler_slint__markLocalDefs(t compiler_ssyntax__Tree, node dense__ID[comp
 		}
 		/*line lint/shape.ergo:70:2*/ {
 			/*line lint/shape.ergo:70:25*/ p0_inl7 := t
-			/*line lint/shape.ergo:70:33*/ p2_inl7 := kids[:0]
+			/*line lint/shape.ergo:70:33*/ p2_inl7 := rt.SliceCut[[]uint32, uint32](kids, 0, 0)
 			/*line syntax/access.ergo#ergo-inline-lint/shape.ergo@70.10:101:66*/ kids = p0_inl7.ergo__compiler_ssyntax__childrenOwned(ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(cur), "uint32", "access.ergo:101:79"), p2_inl7)
 		}
 		/*line lint/shape.ergo:71:2*/ j := len(kids) - 1
@@ -201596,7 +201596,7 @@ func (ctx *compiler_slint__shapeCtx) shapeNode(b *compiler_slint__shapeBuf, loca
 	/*line lint/shape.ergo:587:1*/ children := []uint32{}
 	/*line lint/shape.ergo:588:1*/ {
 		/*line lint/shape.ergo:588:28*/ p0_inl55 := t
-		/*line lint/shape.ergo:588:34*/ p2_inl55 := children[:0]
+		/*line lint/shape.ergo:588:34*/ p2_inl55 := rt.SliceCut[[]uint32, uint32](children, 0, 0)
 		/*line syntax/access.ergo#ergo-inline-lint/shape.ergo@588.13:101:66*/ children = p0_inl55.ergo__compiler_ssyntax__childrenOwned(ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(n), "uint32", "access.ergo:101:79"), p2_inl55)
 	}
 	/*line lint/shape.ergo:589:1*/ b.sbWrite("(k:" + strconv.FormatInt(int64(int(k)), 10))
@@ -202215,7 +202215,7 @@ func compiler_slint__markPatternDefs(t compiler_ssyntax__Tree, pat dense__ID[com
 		/*line lint/rules_semantic.ergo:573:2*/ inl0:
 		/*line lint/rules_semantic.ergo:573:2*/ {
 		}
-		/*line lint/rules_semantic.ergo:574:2*/ stack = stack[:len(stack)-1]
+		/*line lint/rules_semantic.ergo:574:2*/ stack = rt.SliceCut[[]uint32, uint32](stack, 0, len(stack)-1)
 		/*line lint/rules_semantic.ergo:575:2*/ var k uint8
 		/*line lint/rules_semantic.ergo:575:2*/ {
 			/*line syntax/tree.ergo#ergo-inline-lint/rules_semantic.ergo@575.11:140:47*/ k = t.kind[dense__IDIndexMono_i1428406671(cur)]
@@ -202284,7 +202284,7 @@ func compiler_slint__markCasePatternDefs(t compiler_ssyntax__Tree, pat dense__ID
 		/*line lint/rules_semantic.ergo:601:2*/ inl0:
 		/*line lint/rules_semantic.ergo:601:2*/ {
 		}
-		/*line lint/rules_semantic.ergo:602:2*/ stack = stack[:len(stack)-1]
+		/*line lint/rules_semantic.ergo:602:2*/ stack = rt.SliceCut[[]uint32, uint32](stack, 0, len(stack)-1)
 		/*line lint/rules_semantic.ergo:603:2*/ var k uint8
 		/*line lint/rules_semantic.ergo:603:2*/ {
 			/*line syntax/tree.ergo#ergo-inline-lint/rules_semantic.ergo@603.11:140:47*/ k = t.kind[dense__IDIndexMono_i1428406671(cur)]
@@ -202479,7 +202479,7 @@ func compiler_slint__nominalTypeOwner(typed compiler_scheck_sload__Typed, uPath 
 						/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@247.14>check/store/types_api.ergo@65.2:245:2*/ goto inl1
 					}
 					/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@247.14>check/store/types_api.ergo@65.2:247:1*/ start_inl2 := int(p0_inl2.starts[int(k_inl2.a)])
-					/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@247.14>check/store/types_api.ergo@65.2:248:1*/ ops = p0_inl2.extra[start_inl2 : start_inl2+int(k_inl2.b)]
+					/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@247.14>check/store/types_api.ergo@65.2:248:1*/ ops = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl2.extra, start_inl2, start_inl2+int(k_inl2.b))
 					/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@247.14>check/store/types_api.ergo@65.2:248:1*/ goto inl1
 				}
 			}
@@ -202522,7 +202522,7 @@ func compiler_slint__nominalTypeOwner(typed compiler_scheck_sload__Typed, uPath 
 						/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@255.14>check/store/types_api.ergo@65.2:245:2*/ goto inl5
 					}
 					/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@255.14>check/store/types_api.ergo@65.2:247:1*/ start_inl6 := int(p0_inl6.starts[int(k_inl6.a)])
-					/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@255.14>check/store/types_api.ergo@65.2:248:1*/ ops_1 = p0_inl6.extra[start_inl6 : start_inl6+int(k_inl6.b)]
+					/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@255.14>check/store/types_api.ergo@65.2:248:1*/ ops_1 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl6.extra, start_inl6, start_inl6+int(k_inl6.b))
 					/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@255.14>check/store/types_api.ergo@65.2:248:1*/ goto inl5
 				}
 			}
@@ -202907,7 +202907,7 @@ func (inp compiler_slint__Input) inferContextExprOwner(env *ergo__Env, unitByPkg
 										/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@1516.12>lint/rules_semantic.ergo@1219.12>check/store/types_api.ergo@65.2:245:2*/ goto inl17
 									}
 									/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@1516.12>lint/rules_semantic.ergo@1219.12>check/store/types_api.ergo@65.2:247:1*/ start_inl18 := int(p0_inl18.starts[int(k_inl18.a)])
-									/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@1516.12>lint/rules_semantic.ergo@1219.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl16 = p0_inl18.extra[start_inl18 : start_inl18+int(k_inl18.b)]
+									/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@1516.12>lint/rules_semantic.ergo@1219.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl16 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl18.extra, start_inl18, start_inl18+int(k_inl18.b))
 									/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@1516.12>lint/rules_semantic.ergo@1219.12>check/store/types_api.ergo@65.2:248:1*/ goto inl17
 								}
 							}
@@ -203030,7 +203030,7 @@ func (inp compiler_slint__Input) inferContextExprOwner(env *ergo__Env, unitByPkg
 														/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@1540.16>lint/rules_semantic.ergo@1219.12>check/store/types_api.ergo@65.2:245:2*/ goto inl25
 													}
 													/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@1540.16>lint/rules_semantic.ergo@1219.12>check/store/types_api.ergo@65.2:247:1*/ start_inl26 := int(p0_inl26.starts[int(k_inl26.a)])
-													/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@1540.16>lint/rules_semantic.ergo@1219.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl24 = p0_inl26.extra[start_inl26 : start_inl26+int(k_inl26.b)]
+													/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@1540.16>lint/rules_semantic.ergo@1219.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl24 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl26.extra, start_inl26, start_inl26+int(k_inl26.b))
 													/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@1540.16>lint/rules_semantic.ergo@1219.12>check/store/types_api.ergo@65.2:248:1*/ goto inl25
 												}
 											}
@@ -203754,7 +203754,7 @@ func (unit compiler_slint__bareUnit) bareSiteAt(fIdx int, f compiler_slint__File
 				/*line check/store/pool.ergo#ergo-inline-lint/bare_call_on_type.ergo@160.12>check/store/types_api.ergo@65.2:245:2*/ goto inl5
 			}
 			/*line check/store/pool.ergo#ergo-inline-lint/bare_call_on_type.ergo@160.12>check/store/types_api.ergo@65.2:247:1*/ start_inl6 := int(p0_inl6.starts[int(k_inl6.a)])
-			/*line check/store/pool.ergo#ergo-inline-lint/bare_call_on_type.ergo@160.12>check/store/types_api.ergo@65.2:248:1*/ ops = p0_inl6.extra[start_inl6 : start_inl6+int(k_inl6.b)]
+			/*line check/store/pool.ergo#ergo-inline-lint/bare_call_on_type.ergo@160.12>check/store/types_api.ergo@65.2:248:1*/ ops = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl6.extra, start_inl6, start_inl6+int(k_inl6.b))
 			/*line check/store/pool.ergo#ergo-inline-lint/bare_call_on_type.ergo@160.12>check/store/types_api.ergo@65.2:248:1*/ goto inl5
 		}
 	}
@@ -204037,7 +204037,7 @@ func compiler_slint__lawReadsParameter(us compiler_scheck_sbind__Uses, ps compil
 	/*line lint/law_ignores_param.ergo:94:1*/ stack := append(slices.Grow[[]dense__ID[compiler_ssyntax__Node], dense__ID[compiler_ssyntax__Node]]([]dense__ID[compiler_ssyntax__Node]{}, 4), decl)
 	/*line lint/law_ignores_param.ergo:95:1*/ for len(stack) > 0 {
 		/*line lint/law_ignores_param.ergo:96:2*/ x := stack[len(stack)-1]
-		/*line lint/law_ignores_param.ergo:97:2*/ stack = stack[0 : len(stack)-1]
+		/*line lint/law_ignores_param.ergo:97:2*/ stack = rt.SliceCut[[]dense__ID[compiler_ssyntax__Node], dense__ID[compiler_ssyntax__Node]](stack, 0, len(stack)-1)
 		/*line lint/law_ignores_param.ergo:98:2*/ var k uint8
 		/*line lint/law_ignores_param.ergo:98:2*/ {
 			/*line syntax/tree.ergo#ergo-inline-lint/law_ignores_param.ergo@98.11:140:47*/ k = t.kind[dense__IDIndexMono_i1428406671(x)]
@@ -204212,7 +204212,7 @@ func (env compiler_slint__vacEnv) vacVisitNode(root dense__ID[compiler_ssyntax__
 		/*line lint/rules_semantic.ergo:2674:2*/ inl0:
 		/*line lint/rules_semantic.ergo:2674:2*/ {
 		}
-		/*line lint/rules_semantic.ergo:2675:2*/ stack = stack[:len(stack)-1]
+		/*line lint/rules_semantic.ergo:2675:2*/ stack = rt.SliceCut[[]uint32, uint32](stack, 0, len(stack)-1)
 		/*line lint/rules_semantic.ergo:2676:2*/ var k uint8
 		/*line lint/rules_semantic.ergo:2676:2*/ {
 			/*line syntax/tree.ergo#ergo-inline-lint/rules_semantic.ergo@2676.11:140:47*/ k = t.kind[dense__IDIndexMono_i1428406671(cur)]
@@ -204607,7 +204607,7 @@ func (env compiler_slint__vacEnv) vacVisitNode(root dense__ID[compiler_ssyntax__
 		}
 		/*line lint/rules_semantic.ergo:2805:2*/ {
 			/*line lint/rules_semantic.ergo:2805:25*/ p0_inl23 := t
-			/*line lint/rules_semantic.ergo:2805:33*/ p2_inl23 := kids[:0]
+			/*line lint/rules_semantic.ergo:2805:33*/ p2_inl23 := rt.SliceCut[[]uint32, uint32](kids, 0, 0)
 			/*line syntax/access.ergo#ergo-inline-lint/rules_semantic.ergo@2805.10:101:66*/ kids = p0_inl23.ergo__compiler_ssyntax__childrenOwned(ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(cur), "uint32", "access.ergo:101:79"), p2_inl23)
 		}
 		/*line lint/rules_semantic.ergo:2806:2*/ for _, c_1 := range kids {
@@ -205512,7 +205512,7 @@ func compiler_slint__caughtRow(typed compiler_scheck_sload__Typed, uPath string,
 						/*line check/store/pool.ergo#ergo-inline-lint/wildcard_catch.ergo@72.14>check/store/types_api.ergo@65.2:245:2*/ goto inl1
 					}
 					/*line check/store/pool.ergo#ergo-inline-lint/wildcard_catch.ergo@72.14>check/store/types_api.ergo@65.2:247:1*/ start_inl2 := int(p0_inl2.starts[int(k_inl2.a)])
-					/*line check/store/pool.ergo#ergo-inline-lint/wildcard_catch.ergo@72.14>check/store/types_api.ergo@65.2:248:1*/ ops = p0_inl2.extra[start_inl2 : start_inl2+int(k_inl2.b)]
+					/*line check/store/pool.ergo#ergo-inline-lint/wildcard_catch.ergo@72.14>check/store/types_api.ergo@65.2:248:1*/ ops = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl2.extra, start_inl2, start_inl2+int(k_inl2.b))
 					/*line check/store/pool.ergo#ergo-inline-lint/wildcard_catch.ergo@72.14>check/store/types_api.ergo@65.2:248:1*/ goto inl1
 				}
 			}
@@ -205547,7 +205547,7 @@ func compiler_slint__caughtRow(typed compiler_scheck_sload__Typed, uPath string,
 						/*line check/store/pool.ergo#ergo-inline-lint/wildcard_catch.ergo@76.4>check/store/types_api.ergo@65.2:245:2*/ goto inl5
 					}
 					/*line check/store/pool.ergo#ergo-inline-lint/wildcard_catch.ergo@76.4>check/store/types_api.ergo@65.2:247:1*/ start_inl6 := int(p0_inl6.starts[int(k_inl6.a)])
-					/*line check/store/pool.ergo#ergo-inline-lint/wildcard_catch.ergo@76.4>check/store/types_api.ergo@65.2:248:1*/ errs = p0_inl6.extra[start_inl6 : start_inl6+int(k_inl6.b)]
+					/*line check/store/pool.ergo#ergo-inline-lint/wildcard_catch.ergo@76.4>check/store/types_api.ergo@65.2:248:1*/ errs = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl6.extra, start_inl6, start_inl6+int(k_inl6.b))
 					/*line check/store/pool.ergo#ergo-inline-lint/wildcard_catch.ergo@76.4>check/store/types_api.ergo@65.2:248:1*/ goto inl5
 				}
 			}
@@ -205851,7 +205851,7 @@ func compiler_slint__bodyReadsBinding(typed compiler_scheck_sload__Typed, fIdx i
 		/*line lint/wildcard_catch.ergo:134:2*/ inl2:
 		/*line lint/wildcard_catch.ergo:134:2*/ {
 		}
-		/*line lint/wildcard_catch.ergo:135:2*/ stack = stack[:len(stack)-1]
+		/*line lint/wildcard_catch.ergo:135:2*/ stack = rt.SliceCut[[]uint32, uint32](stack, 0, len(stack)-1)
 		/*line lint/wildcard_catch.ergo:136:2*/ if t.KindOf(cur) == uint8(24) {
 			/*line lint/wildcard_catch.ergo:137:3*/ u_1 := typed.K.U
 			/*line lint/wildcard_catch.ergo:137:3*/ ps_1 := typed.K.Ps
@@ -205919,7 +205919,7 @@ func compiler_slint__bodyReadsBinding(typed compiler_scheck_sload__Typed, fIdx i
 		}
 		/*line lint/wildcard_catch.ergo:145:2*/ {
 			/*line lint/wildcard_catch.ergo:145:25*/ p0_inl7 := t
-			/*line lint/wildcard_catch.ergo:145:33*/ p2_inl7 := kids[:0]
+			/*line lint/wildcard_catch.ergo:145:33*/ p2_inl7 := rt.SliceCut[[]uint32, uint32](kids, 0, 0)
 			/*line syntax/access.ergo#ergo-inline-lint/wildcard_catch.ergo@145.10:101:66*/ kids = p0_inl7.ergo__compiler_ssyntax__childrenOwned(ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(cur), "uint32", "access.ergo:101:79"), p2_inl7)
 		}
 		/*line lint/wildcard_catch.ergo:146:2*/ for _, c := range kids {
@@ -208143,7 +208143,7 @@ func (p *compiler_ssyntax__parser) parseIf() uint32 {
 			/*line syntax/view.ergo#ergo-inline-syntax/parse_expr.ergo@689.2:824:17*/ p2_inl39 := ergo.Narrow[uint32, int](iff, "uint32", "view.ergo:824:18")
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@689.2>syntax/view.ergo@824.2:174:1*/ start_inl39 := p0_inl38.ne
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@689.2>syntax/view.ergo@824.2:175:1*/ count_inl39 := p0_inl38.top - p1_inl38
-			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@689.2>syntax/view.ergo@824.2:176:1*/ p0_inl38.extra = append(p0_inl38.extra, p0_inl38.stack[p1_inl38:p0_inl38.top]...)
+			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@689.2>syntax/view.ergo@824.2:176:1*/ p0_inl38.extra = append(p0_inl38.extra, rt.SliceCut[[]uint32, uint32](p0_inl38.stack, p1_inl38, p0_inl38.top)...)
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@689.2>syntax/view.ergo@824.2:177:1*/ p0_inl38.ne = start_inl39 + count_inl39
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@689.2>syntax/view.ergo@824.2:178:1*/ p0_inl38.top = p1_inl38
 			/*line syntax/parse_expr.ergo:689:1*/ {
@@ -208395,12 +208395,12 @@ func (p *compiler_ssyntax__parser) parseMatch() uint32 {
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@717.4:266:1*/ i_inl24 := p0_inl24.n - 1
 				/*line syntax/parse_expr.ergo:717:3*/ if p0_inl24.b[i_inl24] > uint32(0) && int(p0_inl24.a[i_inl24])+int(p0_inl24.b[i_inl24]) == p0_inl24.ne && compiler_ssyntax__recorded(p0_inl24.kind[i_inl24]) {
 					/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@717.4:268:2*/ p0_inl24.ne = int(p0_inl24.a[i_inl24])
-					/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@717.4:269:2*/ p0_inl24.extra = p0_inl24.extra[:p0_inl24.ne]
+					/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@717.4:269:2*/ p0_inl24.extra = rt.SliceCut[[]uint32, uint32](p0_inl24.extra, 0, p0_inl24.ne)
 				}
-				/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@717.4:271:1*/ p0_inl24.kind = p0_inl24.kind[:i_inl24]
-				/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@717.4:272:1*/ p0_inl24.tok = p0_inl24.tok[:i_inl24]
-				/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@717.4:273:1*/ p0_inl24.a = p0_inl24.a[:i_inl24]
-				/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@717.4:274:1*/ p0_inl24.b = p0_inl24.b[:i_inl24]
+				/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@717.4:271:1*/ p0_inl24.kind = rt.SliceCut[[]uint8, uint8](p0_inl24.kind, 0, i_inl24)
+				/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@717.4:272:1*/ p0_inl24.tok = rt.SliceCut[[]uint32, uint32](p0_inl24.tok, 0, i_inl24)
+				/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@717.4:273:1*/ p0_inl24.a = rt.SliceCut[[]uint32, uint32](p0_inl24.a, 0, i_inl24)
+				/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@717.4:274:1*/ p0_inl24.b = rt.SliceCut[[]uint32, uint32](p0_inl24.b, 0, i_inl24)
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@717.4:275:1*/ p0_inl24.n = i_inl24
 			}
 			/*line syntax/parse_expr.ergo:718:3*/ (&p.t).cutStack(cm)
@@ -208623,7 +208623,7 @@ func (p *compiler_ssyntax__parser) parseMatch() uint32 {
 				/*line syntax/view.ergo#ergo-inline-syntax/parse_expr.ergo@742.10:831:14*/ p2_inl47 := ergo.Narrow[uint32, int](mt, "uint32", "view.ergo:831:15")
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@742.10>syntax/view.ergo@831.2:174:1*/ start_inl47 := p0_inl46.ne
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@742.10>syntax/view.ergo@831.2:175:1*/ count_inl47 := p0_inl46.top - m
-				/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@742.10>syntax/view.ergo@831.2:176:1*/ p0_inl46.extra = append(p0_inl46.extra, p0_inl46.stack[m:p0_inl46.top]...)
+				/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@742.10>syntax/view.ergo@831.2:176:1*/ p0_inl46.extra = append(p0_inl46.extra, rt.SliceCut[[]uint32, uint32](p0_inl46.stack, m, p0_inl46.top)...)
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@742.10>syntax/view.ergo@831.2:177:1*/ p0_inl46.ne = start_inl47 + count_inl47
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@742.10>syntax/view.ergo@831.2:178:1*/ p0_inl46.top = m
 				/*line syntax/parse_expr.ergo:742:2*/ {
@@ -208658,7 +208658,7 @@ func (p *compiler_ssyntax__parser) parseMatch() uint32 {
 			/*line syntax/view.ergo#ergo-inline-syntax/parse_expr.ergo@744.2:831:14*/ p2_inl51 := ergo.Narrow[uint32, int](mt, "uint32", "view.ergo:831:15")
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@744.2>syntax/view.ergo@831.2:174:1*/ start_inl51 := p0_inl50.ne
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@744.2>syntax/view.ergo@831.2:175:1*/ count_inl51 := p0_inl50.top - m
-			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@744.2>syntax/view.ergo@831.2:176:1*/ p0_inl50.extra = append(p0_inl50.extra, p0_inl50.stack[m:p0_inl50.top]...)
+			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@744.2>syntax/view.ergo@831.2:176:1*/ p0_inl50.extra = append(p0_inl50.extra, rt.SliceCut[[]uint32, uint32](p0_inl50.stack, m, p0_inl50.top)...)
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@744.2>syntax/view.ergo@831.2:177:1*/ p0_inl50.ne = start_inl51 + count_inl51
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@744.2>syntax/view.ergo@831.2:178:1*/ p0_inl50.top = m
 			/*line syntax/parse_expr.ergo:744:1*/ {
@@ -209168,7 +209168,7 @@ func (p *compiler_ssyntax__parser) parseForStmt() uint32 {
 				/*line syntax/view.ergo#ergo-inline-syntax/parse_expr.ergo@1457.10:840:20*/ p2_inl52 := ergo.Narrow[uint32, int](f, "uint32", "view.ergo:840:21")
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@1457.10>syntax/view.ergo@840.2:174:1*/ start_inl52 := p0_inl51.ne
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@1457.10>syntax/view.ergo@840.2:175:1*/ count_inl52 := p0_inl51.top - p1_inl51
-				/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@1457.10>syntax/view.ergo@840.2:176:1*/ p0_inl51.extra = append(p0_inl51.extra, p0_inl51.stack[p1_inl51:p0_inl51.top]...)
+				/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@1457.10>syntax/view.ergo@840.2:176:1*/ p0_inl51.extra = append(p0_inl51.extra, rt.SliceCut[[]uint32, uint32](p0_inl51.stack, p1_inl51, p0_inl51.top)...)
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@1457.10>syntax/view.ergo@840.2:177:1*/ p0_inl51.ne = start_inl52 + count_inl52
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@1457.10>syntax/view.ergo@840.2:178:1*/ p0_inl51.top = p1_inl51
 				/*line syntax/parse_expr.ergo:1457:2*/ {
@@ -209900,7 +209900,7 @@ func (p *compiler_ssyntax__parser) parseRecordPattern(typ uint32) uint32 {
 			/*line syntax/view.ergo#ergo-inline-syntax/parse_expr.ergo@1595.2:731:23*/ p2_inl51 := ergo.Narrow[uint32, int](lb, "uint32", "view.ergo:731:24")
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@1595.2>syntax/view.ergo@731.2:174:1*/ start_inl51 := p0_inl50.ne
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@1595.2>syntax/view.ergo@731.2:175:1*/ count_inl51 := p0_inl50.top - m
-			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@1595.2>syntax/view.ergo@731.2:176:1*/ p0_inl50.extra = append(p0_inl50.extra, p0_inl50.stack[m:p0_inl50.top]...)
+			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@1595.2>syntax/view.ergo@731.2:176:1*/ p0_inl50.extra = append(p0_inl50.extra, rt.SliceCut[[]uint32, uint32](p0_inl50.stack, m, p0_inl50.top)...)
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@1595.2>syntax/view.ergo@731.2:177:1*/ p0_inl50.ne = start_inl51 + count_inl51
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@1595.2>syntax/view.ergo@731.2:178:1*/ p0_inl50.top = m
 			/*line syntax/parse_expr.ergo:1595:1*/ {
@@ -210142,7 +210142,7 @@ func (b *compiler_scheck_sbind__binder) release(m int) {
 	}
 	/*line check/bind/bodies.ergo:188:1*/ {
 		/*line check/bind/bodies.ergo:188:11*/ p0_inl3 := &b.locals
-		/*line check/bind/bodies.ergo:188:1*/ dropped_inl3 := slices.Clone[[]compiler_scheck_sbind__local, compiler_scheck_sbind__local](p0_inl3.items[m:p0_inl3.top])
+		/*line check/bind/bodies.ergo:188:1*/ dropped_inl3 := slices.Clone[[]compiler_scheck_sbind__local, compiler_scheck_sbind__local](rt.SliceCut[[]compiler_scheck_sbind__local, compiler_scheck_sbind__local](p0_inl3.items, m, p0_inl3.top))
 		/*line check/bind/bodies.ergo:188:1*/ p0_inl3.top = m
 		/*line check/bind/bodies.ergo:188:1*/ _ = dropped_inl3
 	}
@@ -214338,7 +214338,7 @@ func compiler_scheck_sexpr__litAuthOf(env *ergo__Env, s *compiler_scheck_sstore_
 							/*line check/expr/value_rules.ergo:39:7*/ text = text + ("; use " + ways[0])
 						} else {
 							/*line check/expr/value_rules.ergo:40:13*/ if len(ways) > 1 {
-								/*line check/expr/value_rules.ergo:41:7*/ text = text + ("; use " + ergo.StringsJoin(ways[0:len(ways)-1], ", ") + " or " + ways[len(ways)-1])
+								/*line check/expr/value_rules.ergo:41:7*/ text = text + ("; use " + ergo.StringsJoin(rt.SliceCut[[]string, string](ways, 0, len(ways)-1), ", ") + " or " + ways[len(ways)-1])
 							}
 						}
 						/*line check/expr/value_rules.ergo:43:6*/ return option__Option[compiler_scheck_sexpr__litAuth]{}.of0(option__Some[compiler_scheck_sexpr__litAuth]{Value: compiler_scheck_sexpr__litAuth{qual: pkgName + "." + declName, text: text, viaDefined: via}})
@@ -217891,7 +217891,7 @@ func compiler_scheck_sexpr__identicalType(s compiler_scheck_sstore__Store, k com
 								/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1140.13>check/store/types_api.ergo@65.2:245:2*/ goto inl2
 							}
 							/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1140.13>check/store/types_api.ergo@65.2:247:1*/ start_inl3 := int(p0_inl3.starts[int(k_inl3.a)])
-							/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1140.13>check/store/types_api.ergo@65.2:248:1*/ ao = p0_inl3.extra[start_inl3 : start_inl3+int(k_inl3.b)]
+							/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1140.13>check/store/types_api.ergo@65.2:248:1*/ ao = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl3.extra, start_inl3, start_inl3+int(k_inl3.b))
 							/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1140.13>check/store/types_api.ergo@65.2:248:1*/ goto inl2
 						}
 					}
@@ -217923,7 +217923,7 @@ func compiler_scheck_sexpr__identicalType(s compiler_scheck_sstore__Store, k com
 								/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1141.13>check/store/types_api.ergo@65.2:245:2*/ goto inl6
 							}
 							/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1141.13>check/store/types_api.ergo@65.2:247:1*/ start_inl7 := int(p0_inl7.starts[int(k_inl7.a)])
-							/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1141.13>check/store/types_api.ergo@65.2:248:1*/ bo = p0_inl7.extra[start_inl7 : start_inl7+int(k_inl7.b)]
+							/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1141.13>check/store/types_api.ergo@65.2:248:1*/ bo = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl7.extra, start_inl7, start_inl7+int(k_inl7.b))
 							/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1141.13>check/store/types_api.ergo@65.2:248:1*/ goto inl6
 						}
 					}
@@ -217977,7 +217977,7 @@ func compiler_scheck_sexpr__identicalType(s compiler_scheck_sstore__Store, k com
 					/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1159.12>check/store/types_api.ergo@65.2:245:2*/ goto inl10
 				}
 				/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1159.12>check/store/types_api.ergo@65.2:247:1*/ start_inl11 := int(p0_inl11.starts[int(k_inl11.a)])
-				/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1159.12>check/store/types_api.ergo@65.2:248:1*/ ao_1 = p0_inl11.extra[start_inl11 : start_inl11+int(k_inl11.b)]
+				/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1159.12>check/store/types_api.ergo@65.2:248:1*/ ao_1 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl11.extra, start_inl11, start_inl11+int(k_inl11.b))
 				/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1159.12>check/store/types_api.ergo@65.2:248:1*/ goto inl10
 			}
 		}
@@ -218021,7 +218021,7 @@ func compiler_scheck_sexpr__identicalType(s compiler_scheck_sstore__Store, k com
 					/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1172.12>check/store/types_api.ergo@65.2:245:2*/ goto inl14
 				}
 				/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1172.12>check/store/types_api.ergo@65.2:247:1*/ start_inl15 := int(p0_inl15.starts[int(k_inl15.a)])
-				/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1172.12>check/store/types_api.ergo@65.2:248:1*/ bo_1 = p0_inl15.extra[start_inl15 : start_inl15+int(k_inl15.b)]
+				/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1172.12>check/store/types_api.ergo@65.2:248:1*/ bo_1 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl15.extra, start_inl15, start_inl15+int(k_inl15.b))
 				/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1172.12>check/store/types_api.ergo@65.2:248:1*/ goto inl14
 			}
 		}
@@ -218099,7 +218099,7 @@ func compiler_scheck_sexpr__identicalType(s compiler_scheck_sstore__Store, k com
 					/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1213.12>check/store/types_api.ergo@65.2:245:2*/ goto inl20
 				}
 				/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1213.12>check/store/types_api.ergo@65.2:247:1*/ start_inl21 := int(p0_inl21.starts[int(k_inl21.a)])
-				/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1213.12>check/store/types_api.ergo@65.2:248:1*/ ao_2 = p0_inl21.extra[start_inl21 : start_inl21+int(k_inl21.b)]
+				/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1213.12>check/store/types_api.ergo@65.2:248:1*/ ao_2 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl21.extra, start_inl21, start_inl21+int(k_inl21.b))
 				/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1213.12>check/store/types_api.ergo@65.2:248:1*/ goto inl20
 			}
 		}
@@ -218131,7 +218131,7 @@ func compiler_scheck_sexpr__identicalType(s compiler_scheck_sstore__Store, k com
 					/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1214.12>check/store/types_api.ergo@65.2:245:2*/ goto inl24
 				}
 				/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1214.12>check/store/types_api.ergo@65.2:247:1*/ start_inl25 := int(p0_inl25.starts[int(k_inl25.a)])
-				/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1214.12>check/store/types_api.ergo@65.2:248:1*/ bo_2 = p0_inl25.extra[start_inl25 : start_inl25+int(k_inl25.b)]
+				/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1214.12>check/store/types_api.ergo@65.2:248:1*/ bo_2 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl25.extra, start_inl25, start_inl25+int(k_inl25.b))
 				/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1214.12>check/store/types_api.ergo@65.2:248:1*/ goto inl24
 			}
 		}
@@ -218185,7 +218185,7 @@ func compiler_scheck_sexpr__identicalType(s compiler_scheck_sstore__Store, k com
 				/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1237.11>check/store/types_api.ergo@65.2:245:2*/ goto inl28
 			}
 			/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1237.11>check/store/types_api.ergo@65.2:247:1*/ start_inl29 := int(p0_inl29.starts[int(k_inl29.a)])
-			/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1237.11>check/store/types_api.ergo@65.2:248:1*/ ao_3 = p0_inl29.extra[start_inl29 : start_inl29+int(k_inl29.b)]
+			/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1237.11>check/store/types_api.ergo@65.2:248:1*/ ao_3 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl29.extra, start_inl29, start_inl29+int(k_inl29.b))
 			/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1237.11>check/store/types_api.ergo@65.2:248:1*/ goto inl28
 		}
 	}
@@ -218217,7 +218217,7 @@ func compiler_scheck_sexpr__identicalType(s compiler_scheck_sstore__Store, k com
 				/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1238.11>check/store/types_api.ergo@65.2:245:2*/ goto inl32
 			}
 			/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1238.11>check/store/types_api.ergo@65.2:247:1*/ start_inl33 := int(p0_inl33.starts[int(k_inl33.a)])
-			/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1238.11>check/store/types_api.ergo@65.2:248:1*/ bo_3 = p0_inl33.extra[start_inl33 : start_inl33+int(k_inl33.b)]
+			/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1238.11>check/store/types_api.ergo@65.2:248:1*/ bo_3 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl33.extra, start_inl33, start_inl33+int(k_inl33.b))
 			/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1238.11>check/store/types_api.ergo@65.2:248:1*/ goto inl32
 		}
 	}
@@ -220477,7 +220477,7 @@ func compiler_scheck_sexpr__exprErrorRow(env *ergo__Env, s *compiler_scheck_ssto
 						/*line check/store/pool.ergo#ergo-inline-check/expr/match_checks.ergo@2858.9>check/expr/typer.ergo@972.12>check/store/types_api.ergo@65.2:245:2*/ goto inl6
 					}
 					/*line check/store/pool.ergo#ergo-inline-check/expr/match_checks.ergo@2858.9>check/expr/typer.ergo@972.12>check/store/types_api.ergo@65.2:247:1*/ start_inl7 := int(p0_inl7.starts[int(k_inl7.a)])
-					/*line check/store/pool.ergo#ergo-inline-check/expr/match_checks.ergo@2858.9>check/expr/typer.ergo@972.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl5 = p0_inl7.extra[start_inl7 : start_inl7+int(k_inl7.b)]
+					/*line check/store/pool.ergo#ergo-inline-check/expr/match_checks.ergo@2858.9>check/expr/typer.ergo@972.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl5 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl7.extra, start_inl7, start_inl7+int(k_inl7.b))
 					/*line check/store/pool.ergo#ergo-inline-check/expr/match_checks.ergo@2858.9>check/expr/typer.ergo@972.12>check/store/types_api.ergo@65.2:248:1*/ goto inl6
 				}
 			}
@@ -222344,7 +222344,7 @@ func (m compiler_scheck_stypes__mono) visit(t *compiler_scheck_stypes__tarjan, v
 	/*line check/types/cycles.ergo:642:1*/ if t.low[v] == t.index[v] {
 		/*line check/types/cycles.ergo:643:2*/ for {
 			/*line check/types/cycles.ergo:644:3*/ top := t.stack[len(t.stack)-1]
-			/*line check/types/cycles.ergo:645:3*/ t.stack = t.stack[0 : len(t.stack)-1]
+			/*line check/types/cycles.ergo:645:3*/ t.stack = rt.SliceCut[[]int, int](t.stack, 0, len(t.stack)-1)
 			/*line check/types/cycles.ergo:646:3*/ t.on[top] = false
 			/*line check/types/cycles.ergo:647:3*/ t.comp[top] = t.ncomp
 			/*line check/types/cycles.ergo:648:3*/ if top == v {
@@ -222984,7 +222984,7 @@ func (ctx compiler_slint__edgeCtx) resolveOutsideSliceCall(typed compiler_scheck
 								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1279.18>check/store/types_api.ergo@65.2:245:2*/ goto inl19
 							}
 							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1279.18>check/store/types_api.ergo@65.2:247:1*/ start_inl20 := int(p0_inl20.starts[int(k_inl20.a)])
-							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1279.18>check/store/types_api.ergo@65.2:248:1*/ aArgs = p0_inl20.extra[start_inl20 : start_inl20+int(k_inl20.b)]
+							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1279.18>check/store/types_api.ergo@65.2:248:1*/ aArgs = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl20.extra, start_inl20, start_inl20+int(k_inl20.b))
 							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1279.18>check/store/types_api.ergo@65.2:248:1*/ goto inl19
 						}
 					}
@@ -223021,7 +223021,7 @@ func (ctx compiler_slint__edgeCtx) resolveOutsideSliceCall(typed compiler_scheck
 								/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1285.17>check/store/types_api.ergo@65.2:245:2*/ goto inl23
 							}
 							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1285.17>check/store/types_api.ergo@65.2:247:1*/ start_inl24 := int(p0_inl24.starts[int(k_inl24.a)])
-							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1285.17>check/store/types_api.ergo@65.2:248:1*/ aOps = p0_inl24.extra[start_inl24 : start_inl24+int(k_inl24.b)]
+							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1285.17>check/store/types_api.ergo@65.2:248:1*/ aOps = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl24.extra, start_inl24, start_inl24+int(k_inl24.b))
 							/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1285.17>check/store/types_api.ergo@65.2:248:1*/ goto inl23
 						}
 					}
@@ -223085,7 +223085,7 @@ func compiler_slint__lookupRecFieldType(recTyped compiler_scheck_sload__Typed, r
 										/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1173.19>check/store/types_api.ergo@65.2:245:2*/ goto inl0
 									}
 									/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1173.19>check/store/types_api.ergo@65.2:247:1*/ start_inl1 := int(p0_inl1.starts[int(k_inl1.a)])
-									/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1173.19>check/store/types_api.ergo@65.2:248:1*/ args = p0_inl1.extra[start_inl1 : start_inl1+int(k_inl1.b)]
+									/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1173.19>check/store/types_api.ergo@65.2:248:1*/ args = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl1.extra, start_inl1, start_inl1+int(k_inl1.b))
 									/*line check/store/pool.ergo#ergo-inline-lint/graph.ergo@1173.19>check/store/types_api.ergo@65.2:248:1*/ goto inl0
 								}
 							}
@@ -223495,7 +223495,7 @@ func (ws compiler_slint__Workspace) reachOf(p int) []bool {
 	/*line lint/duplicates.ergo:338:1*/ seen[p] = true
 	/*line lint/duplicates.ergo:339:1*/ for len(work) > 0 {
 		/*line lint/duplicates.ergo:340:2*/ x := work[len(work)-1]
-		/*line lint/duplicates.ergo:341:2*/ work = work[0 : len(work)-1]
+		/*line lint/duplicates.ergo:341:2*/ work = rt.SliceCut[[]int, int](work, 0, len(work)-1)
 		/*line lint/duplicates.ergo:342:2*/ for _, q := range ws_Packages[x].Imports {
 			/*line lint/duplicates.ergo:343:3*/ if !seen[q] {
 				/*line lint/duplicates.ergo:344:4*/ seen[q] = true
@@ -224756,10 +224756,10 @@ func (w *compiler_ssemhash__walker) edgesOf(r compiler_ssemhash__topRows) compil
 		/*line semhash/semhash.ergo:546:2*/ start = append(start, len(to))
 		/*line semhash/semhash.ergo:547:2*/ f := topFile[i]
 		/*line semhash/semhash.ergo:548:2*/ t := files[f].Parsed.Tree
-		/*line semhash/semhash.ergo:549:2*/ stack = append(slices.Clip[[]uint32, uint32](stack[0:0]), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(topRow[i]), "uint32", "semhash.ergo:549:29"))
+		/*line semhash/semhash.ergo:549:2*/ stack = append(slices.Clip[[]uint32, uint32](rt.SliceCut[[]uint32, uint32](stack, 0, 0)), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(topRow[i]), "uint32", "semhash.ergo:549:29"))
 		/*line semhash/semhash.ergo:550:2*/ for len(stack) > 0 {
 			/*line semhash/semhash.ergo:551:3*/ at0 := stack[len(stack)-1]
-			/*line semhash/semhash.ergo:552:3*/ stack = stack[0 : len(stack)-1]
+			/*line semhash/semhash.ergo:552:3*/ stack = rt.SliceCut[[]uint32, uint32](stack, 0, len(stack)-1)
 			/*line semhash/semhash.ergo:553:3*/ w.visits = w.visits + 1
 			/*line semhash/semhash.ergo:554:3*/ var n dense__ID[compiler_ssyntax__Node]
 			/*line semhash/semhash.ergo:554:3*/ {
@@ -224849,7 +224849,7 @@ func (w *compiler_ssemhash__walker) edgesOf(r compiler_ssemhash__topRows) compil
 			}
 			/*line semhash/semhash.ergo:568:3*/ {
 				/*line semhash/semhash.ergo:568:26*/ p0_inl6 := t
-				/*line semhash/semhash.ergo:568:32*/ p2_inl6 := kids[0:0]
+				/*line semhash/semhash.ergo:568:32*/ p2_inl6 := rt.SliceCut[[]uint32, uint32](kids, 0, 0)
 				/*line syntax/access.ergo#ergo-inline-semhash/semhash.ergo@568.11:101:66*/ kids = p0_inl6.ergo__compiler_ssyntax__childrenOwned(ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(n), "uint32", "access.ergo:101:79"), p2_inl6)
 			}
 			/*line semhash/semhash.ergo:569:3*/ for _, c := range kids {
@@ -224911,14 +224911,14 @@ func (w *compiler_ssemhash__walker) hashPart(env *ergo__Env, r compiler_ssemhash
 	/*line semhash/semhash.ergo:680:1*/ lo := []string{}
 	/*line semhash/semhash.ergo:681:1*/ names := []string{}
 	/*line semhash/semhash.ergo:682:1*/ for _, m_1 := range part {
-		/*line semhash/semhash.ergo:683:2*/ w.x = w.x[0:0]
-		/*line semhash/semhash.ergo:684:2*/ w.sh = w.sh[0:0]
-		/*line semhash/semhash.ergo:685:2*/ w.o = w.o[0:0]
+		/*line semhash/semhash.ergo:683:2*/ w.x = rt.SliceCut[[]uint8, uint8](w.x, 0, 0)
+		/*line semhash/semhash.ergo:684:2*/ w.sh = rt.SliceCut[[]uint8, uint8](w.sh, 0, 0)
+		/*line semhash/semhash.ergo:685:2*/ w.o = rt.SliceCut[[]uint8, uint8](w.o, 0, 0)
 		/*line semhash/semhash.ergo:686:2*/ w.spots = []compiler_ssemhash__Spot{}
 		/*line semhash/semhash.ergo:687:2*/ w.gen = w.gen + uint32(1)
 		/*line semhash/semhash.ergo:688:2*/ w.next = 0
 		/*line semhash/semhash.ergo:689:2*/ w.self = m_1
-		/*line semhash/semhash.ergo:690:2*/ w.own = w.own[0:0]
+		/*line semhash/semhash.ergo:690:2*/ w.own = rt.SliceCut[[]string, string](w.own, 0, 0)
 		/*line semhash/semhash.ergo:691:2*/ w.f = topFile[m_1]
 		/*line semhash/semhash.ergo:692:2*/ w.top(env, topRow[m_1])
 		/*line semhash/semhash.ergo:693:2*/ lx = append(lx, ergo__compiler_ssemhash__digestOwned(slices.Clone[[]uint8, uint8](w.x)))
@@ -225094,7 +225094,7 @@ func (w *compiler_ssemhash__walker) param(env *ergo__Env, f dense__ID[compiler_s
 		}
 		/*line semhash/laws.ergo:191:2*/ var ty string
 		/*line semhash/laws.ergo:191:2*/ {
-			/*line semhash/laws.ergo:191:18*/ p0_inl4 := slices.Clone[[]uint8, uint8](w.sh[at:len(w.sh)])
+			/*line semhash/laws.ergo:191:18*/ p0_inl4 := slices.Clone[[]uint8, uint8](rt.SliceCut[[]uint8, uint8](w.sh, at, len(w.sh)))
 			/*line semhash/semhash.ergo#ergo-inline-semhash/laws.ergo@191.12:81:31*/ ty = sha256__Sum(ergo.StringsBuilderTextOwned(p0_inl4))[0:16]
 		}
 		/*line semhash/laws.ergo:192:2*/ wat := len(w.sh)
@@ -225104,7 +225104,7 @@ func (w *compiler_ssemhash__walker) param(env *ergo__Env, f dense__ID[compiler_s
 			/*line semhash/laws.ergo:194:56*/ admit = ""
 		} else {
 			/*line semhash/laws.ergo:194:68*/ {
-				/*line semhash/laws.ergo:194:75*/ p0_inl5 := slices.Clone[[]uint8, uint8](w.sh[wat:len(w.sh)])
+				/*line semhash/laws.ergo:194:75*/ p0_inl5 := slices.Clone[[]uint8, uint8](rt.SliceCut[[]uint8, uint8](w.sh, wat, len(w.sh)))
 				/*line semhash/semhash.ergo#ergo-inline-semhash/laws.ergo@194.69:81:31*/ admit = sha256__Sum(ergo.StringsBuilderTextOwned(p0_inl5))[0:16]
 			}
 		}
@@ -226237,7 +226237,7 @@ func compiler_slint__decisionsIn(p compiler_ssyntax__Parsed, root dense__ID[comp
 	/*line lint/metrics.ergo:153:1*/ localStack := append(slices.Grow[[]uint32, uint32]([]uint32{}, 4), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(root), "uint32", "metrics.ergo:153:32"))
 	/*line lint/metrics.ergo:154:1*/ for len(localStack) > 0 {
 		/*line lint/metrics.ergo:155:2*/ cur := localStack[len(localStack)-1]
-		/*line lint/metrics.ergo:156:2*/ localStack = localStack[:len(localStack)-1]
+		/*line lint/metrics.ergo:156:2*/ localStack = rt.SliceCut[[]uint32, uint32](localStack, 0, len(localStack)-1)
 		/*line lint/metrics.ergo:157:2*/ var id dense__ID[compiler_ssyntax__Node]
 		/*line lint/metrics.ergo:157:2*/ {
 			/*line lint/metrics.ergo:157:28*/ p1_inl0 := int(cur)
@@ -226320,7 +226320,7 @@ func compiler_slint__decisionsIn(p compiler_ssyntax__Parsed, root dense__ID[comp
 		/*line lint/metrics.ergo:186:2*/ var st15 []uint32
 		/*line lint/metrics.ergo:186:2*/ {
 			/*line lint/metrics.ergo:186:32*/ p0_inl6 := t
-			/*line lint/metrics.ergo:186:39*/ p2_inl6 := sc.children[:0]
+			/*line lint/metrics.ergo:186:39*/ p2_inl6 := rt.SliceCut[[]uint32, uint32](sc.children, 0, 0)
 			/*line syntax/access.ergo#ergo-inline-lint/metrics.ergo@186.17:101:66*/ st15 = p0_inl6.ergo__compiler_ssyntax__childrenOwned(ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(id), "uint32", "access.ergo:101:79"), p2_inl6)
 		}
 		/*line lint/metrics.ergo:186:2*/ sc.children = st15
@@ -227355,7 +227355,7 @@ func compiler_slint__sigResultType(s compiler_scheck_sstore__Store, sig dense__I
 				/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@1219.12>check/store/types_api.ergo@65.2:245:2*/ goto inl0
 			}
 			/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@1219.12>check/store/types_api.ergo@65.2:247:1*/ start_inl1 := int(p0_inl1.starts[int(k_inl1.a)])
-			/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@1219.12>check/store/types_api.ergo@65.2:248:1*/ ops = p0_inl1.extra[start_inl1 : start_inl1+int(k_inl1.b)]
+			/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@1219.12>check/store/types_api.ergo@65.2:248:1*/ ops = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl1.extra, start_inl1, start_inl1+int(k_inl1.b))
 			/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@1219.12>check/store/types_api.ergo@65.2:248:1*/ goto inl0
 		}
 	}
@@ -227475,7 +227475,7 @@ func (inp compiler_slint__Input) findMethodResultOwner(unitByPkg map[string]int,
 					/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@1440.13>check/store/types_api.ergo@65.2:245:2*/ goto inl1
 				}
 				/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@1440.13>check/store/types_api.ergo@65.2:247:1*/ start_inl2 := int(p0_inl2.starts[int(k_inl2.a)])
-				/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@1440.13>check/store/types_api.ergo@65.2:248:1*/ ops = p0_inl2.extra[start_inl2 : start_inl2+int(k_inl2.b)]
+				/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@1440.13>check/store/types_api.ergo@65.2:248:1*/ ops = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl2.extra, start_inl2, start_inl2+int(k_inl2.b))
 				/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@1440.13>check/store/types_api.ergo@65.2:248:1*/ goto inl1
 			}
 		}
@@ -227519,7 +227519,7 @@ func (inp compiler_slint__Input) findMethodResultOwner(unitByPkg map[string]int,
 							/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@1446.10>lint/rules_semantic.ergo@1219.12>check/store/types_api.ergo@65.2:245:2*/ goto inl6
 						}
 						/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@1446.10>lint/rules_semantic.ergo@1219.12>check/store/types_api.ergo@65.2:247:1*/ start_inl7 := int(p0_inl7.starts[int(k_inl7.a)])
-						/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@1446.10>lint/rules_semantic.ergo@1219.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl5 = p0_inl7.extra[start_inl7 : start_inl7+int(k_inl7.b)]
+						/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@1446.10>lint/rules_semantic.ergo@1219.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl5 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl7.extra, start_inl7, start_inl7+int(k_inl7.b))
 						/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@1446.10>lint/rules_semantic.ergo@1219.12>check/store/types_api.ergo@65.2:248:1*/ goto inl6
 					}
 				}
@@ -228179,7 +228179,7 @@ func compiler_slint__bareGenericHead(s compiler_scheck_sstore__Store, recv dense
 						/*line check/store/pool.ergo#ergo-inline-lint/bare_call_on_type.ergo@301.13>check/store/types_api.ergo@65.2:245:2*/ goto inl1
 					}
 					/*line check/store/pool.ergo#ergo-inline-lint/bare_call_on_type.ergo@301.13>check/store/types_api.ergo@65.2:247:1*/ start_inl2 := int(p0_inl2.starts[int(k_inl2.a)])
-					/*line check/store/pool.ergo#ergo-inline-lint/bare_call_on_type.ergo@301.13>check/store/types_api.ergo@65.2:248:1*/ ro = p0_inl2.extra[start_inl2 : start_inl2+int(k_inl2.b)]
+					/*line check/store/pool.ergo#ergo-inline-lint/bare_call_on_type.ergo@301.13>check/store/types_api.ergo@65.2:248:1*/ ro = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl2.extra, start_inl2, start_inl2+int(k_inl2.b))
 					/*line check/store/pool.ergo#ergo-inline-lint/bare_call_on_type.ergo@301.13>check/store/types_api.ergo@65.2:248:1*/ goto inl1
 				}
 			}
@@ -228607,7 +228607,7 @@ func (env compiler_slint__vacEnv) vacReadsCall(st compiler_slint__vacState, expr
 		/*line lint/rules_semantic.ergo:2597:2*/ inl0:
 		/*line lint/rules_semantic.ergo:2597:2*/ {
 		}
-		/*line lint/rules_semantic.ergo:2598:2*/ stack = stack[:len(stack)-1]
+		/*line lint/rules_semantic.ergo:2598:2*/ stack = rt.SliceCut[[]uint32, uint32](stack, 0, len(stack)-1)
 		/*line lint/rules_semantic.ergo:2599:2*/ var k uint8
 		/*line lint/rules_semantic.ergo:2599:2*/ {
 			/*line syntax/tree.ergo#ergo-inline-lint/rules_semantic.ergo@2599.11:140:47*/ k = t.kind[dense__IDIndexMono_i1428406671(cur)]
@@ -228707,7 +228707,7 @@ func (env compiler_slint__vacEnv) vacReadsCall(st compiler_slint__vacState, expr
 		}
 		/*line lint/rules_semantic.ergo:2621:2*/ {
 			/*line lint/rules_semantic.ergo:2621:25*/ p0_inl7 := t
-			/*line lint/rules_semantic.ergo:2621:33*/ p2_inl7 := kids[:0]
+			/*line lint/rules_semantic.ergo:2621:33*/ p2_inl7 := rt.SliceCut[[]uint32, uint32](kids, 0, 0)
 			/*line syntax/access.ergo#ergo-inline-lint/rules_semantic.ergo@2621.10:101:66*/ kids = p0_inl7.ergo__compiler_ssyntax__childrenOwned(ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(cur), "uint32", "access.ergo:101:79"), p2_inl7)
 		}
 		/*line lint/rules_semantic.ergo:2622:2*/ for _, c := range kids {
@@ -228739,7 +228739,7 @@ func (env compiler_slint__vacEnv) vacMarkIdentsSubtree(node dense__ID[compiler_s
 		/*line lint/rules_semantic.ergo:2634:2*/ inl0:
 		/*line lint/rules_semantic.ergo:2634:2*/ {
 		}
-		/*line lint/rules_semantic.ergo:2635:2*/ stack = stack[:len(stack)-1]
+		/*line lint/rules_semantic.ergo:2635:2*/ stack = rt.SliceCut[[]uint32, uint32](stack, 0, len(stack)-1)
 		/*line lint/rules_semantic.ergo:2636:2*/ if t.KindOf(cur) == uint8(24) {
 			/*line lint/rules_semantic.ergo:2637:3*/ s7 := env.typedOpt
 			/*line lint/rules_semantic.ergo:2637:3*/ switch s7.tag {
@@ -228862,7 +228862,7 @@ func (env compiler_slint__vacEnv) vacMarkIdentsSubtree(node dense__ID[compiler_s
 		}
 		/*line lint/rules_semantic.ergo:2662:2*/ {
 			/*line lint/rules_semantic.ergo:2662:25*/ p0_inl10 := t
-			/*line lint/rules_semantic.ergo:2662:33*/ p2_inl10 := kids[:0]
+			/*line lint/rules_semantic.ergo:2662:33*/ p2_inl10 := rt.SliceCut[[]uint32, uint32](kids, 0, 0)
 			/*line syntax/access.ergo#ergo-inline-lint/rules_semantic.ergo@2662.10:101:66*/ kids = p0_inl10.ergo__compiler_ssyntax__childrenOwned(ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(cur), "uint32", "access.ergo:101:79"), p2_inl10)
 		}
 		/*line lint/rules_semantic.ergo:2663:2*/ for _, c := range kids {
@@ -229256,7 +229256,7 @@ func (sc *compiler_slint__silentCtx) unitFnImpureMemo(g compiler_slint__ProgramG
 		/*line lint/rules_semantic.ergo:3297:2*/ inl12:
 		/*line lint/rules_semantic.ergo:3297:2*/ {
 		}
-		/*line lint/rules_semantic.ergo:3298:2*/ stack = stack[:len(stack)-1]
+		/*line lint/rules_semantic.ergo:3298:2*/ stack = rt.SliceCut[[]uint32, uint32](stack, 0, len(stack)-1)
 		/*line lint/rules_semantic.ergo:3299:2*/ var k uint8
 		/*line lint/rules_semantic.ergo:3299:2*/ {
 			/*line syntax/tree.ergo#ergo-inline-lint/rules_semantic.ergo@3299.11:140:47*/ k = t.kind[dense__IDIndexMono_i1428406671(cur)]
@@ -229315,7 +229315,7 @@ func (sc *compiler_slint__silentCtx) unitFnImpureMemo(g compiler_slint__ProgramG
 		}
 		/*line lint/rules_semantic.ergo:3322:2*/ {
 			/*line lint/rules_semantic.ergo:3322:25*/ p0_inl17 := t
-			/*line lint/rules_semantic.ergo:3322:33*/ p2_inl17 := kids[:0]
+			/*line lint/rules_semantic.ergo:3322:33*/ p2_inl17 := rt.SliceCut[[]uint32, uint32](kids, 0, 0)
 			/*line syntax/access.ergo#ergo-inline-lint/rules_semantic.ergo@3322.10:101:66*/ kids = p0_inl17.ergo__compiler_ssyntax__childrenOwned(ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(cur), "uint32", "access.ergo:101:79"), p2_inl17)
 		}
 		/*line lint/rules_semantic.ergo:3323:2*/ for _, c := range kids {
@@ -229370,7 +229370,7 @@ func compiler_slint__sigHasEmptyUses(s compiler_scheck_sstore__Store, sig dense_
 				/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@2935.12>check/store/types_api.ergo@65.2:245:2*/ goto inl0
 			}
 			/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@2935.12>check/store/types_api.ergo@65.2:247:1*/ start_inl1 := int(p0_inl1.starts[int(k_inl1.a)])
-			/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@2935.12>check/store/types_api.ergo@65.2:248:1*/ ops = p0_inl1.extra[start_inl1 : start_inl1+int(k_inl1.b)]
+			/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@2935.12>check/store/types_api.ergo@65.2:248:1*/ ops = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl1.extra, start_inl1, start_inl1+int(k_inl1.b))
 			/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@2935.12>check/store/types_api.ergo@65.2:248:1*/ goto inl0
 		}
 	}
@@ -229416,7 +229416,7 @@ func compiler_slint__sigHasFuncParam(s compiler_scheck_sstore__Store, sig dense_
 				/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@2947.12>check/store/types_api.ergo@65.2:245:2*/ goto inl0
 			}
 			/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@2947.12>check/store/types_api.ergo@65.2:247:1*/ start_inl1 := int(p0_inl1.starts[int(k_inl1.a)])
-			/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@2947.12>check/store/types_api.ergo@65.2:248:1*/ ops = p0_inl1.extra[start_inl1 : start_inl1+int(k_inl1.b)]
+			/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@2947.12>check/store/types_api.ergo@65.2:248:1*/ ops = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl1.extra, start_inl1, start_inl1+int(k_inl1.b))
 			/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@2947.12>check/store/types_api.ergo@65.2:248:1*/ goto inl0
 		}
 	}
@@ -229806,7 +229806,7 @@ func (sc *compiler_slint__silentCtx) resolveSilentNodeTKey(g compiler_slint__Pro
 								/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@3403.11>lint/rules_semantic.ergo@1219.12>check/store/types_api.ergo@65.2:245:2*/ goto inl13
 							}
 							/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@3403.11>lint/rules_semantic.ergo@1219.12>check/store/types_api.ergo@65.2:247:1*/ start_inl14 := int(p0_inl14.starts[int(k_inl14.a)])
-							/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@3403.11>lint/rules_semantic.ergo@1219.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl12 = p0_inl14.extra[start_inl14 : start_inl14+int(k_inl14.b)]
+							/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@3403.11>lint/rules_semantic.ergo@1219.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl12 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl14.extra, start_inl14, start_inl14+int(k_inl14.b))
 							/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@3403.11>lint/rules_semantic.ergo@1219.12>check/store/types_api.ergo@65.2:248:1*/ goto inl13
 						}
 					}
@@ -229927,7 +229927,7 @@ func (sc *compiler_slint__silentCtx) resolveSilentNodeTKey(g compiler_slint__Pro
 													/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@3425.16>lint/rules_semantic.ergo@1219.12>check/store/types_api.ergo@65.2:245:2*/ goto inl22
 												}
 												/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@3425.16>lint/rules_semantic.ergo@1219.12>check/store/types_api.ergo@65.2:247:1*/ start_inl23 := int(p0_inl23.starts[int(k_inl23.a)])
-												/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@3425.16>lint/rules_semantic.ergo@1219.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl21 = p0_inl23.extra[start_inl23 : start_inl23+int(k_inl23.b)]
+												/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@3425.16>lint/rules_semantic.ergo@1219.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl21 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl23.extra, start_inl23, start_inl23+int(k_inl23.b))
 												/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@3425.16>lint/rules_semantic.ergo@1219.12>check/store/types_api.ergo@65.2:248:1*/ goto inl22
 											}
 										}
@@ -230082,7 +230082,7 @@ func (sc *compiler_slint__silentCtx) resolveSilentNodeTKey(g compiler_slint__Pro
 																/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@3463.24>check/store/types_api.ergo@65.2:245:2*/ goto inl31
 															}
 															/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@3463.24>check/store/types_api.ergo@65.2:247:1*/ start_inl32 := int(p0_inl32.starts[int(k_inl32.a)])
-															/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@3463.24>check/store/types_api.ergo@65.2:248:1*/ ops = p0_inl32.extra[start_inl32 : start_inl32+int(k_inl32.b)]
+															/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@3463.24>check/store/types_api.ergo@65.2:248:1*/ ops = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl32.extra, start_inl32, start_inl32+int(k_inl32.b))
 															/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@3463.24>check/store/types_api.ergo@65.2:248:1*/ goto inl31
 														}
 													}
@@ -230122,7 +230122,7 @@ func (sc *compiler_slint__silentCtx) resolveSilentNodeTKey(g compiler_slint__Pro
 															/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@3472.24>check/store/types_api.ergo@65.2:245:2*/ goto inl35
 														}
 														/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@3472.24>check/store/types_api.ergo@65.2:247:1*/ start_inl36 := int(p0_inl36.starts[int(k_inl36.a)])
-														/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@3472.24>check/store/types_api.ergo@65.2:248:1*/ args = p0_inl36.extra[start_inl36 : start_inl36+int(k_inl36.b)]
+														/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@3472.24>check/store/types_api.ergo@65.2:248:1*/ args = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl36.extra, start_inl36, start_inl36+int(k_inl36.b))
 														/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@3472.24>check/store/types_api.ergo@65.2:248:1*/ goto inl35
 													}
 												}
@@ -230243,7 +230243,7 @@ func compiler_slint__findMatchingUnitFn(ttd compiler_scheck_sload__Typed, tuPath
 						/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@3223.14>check/store/types_api.ergo@65.2:245:2*/ goto inl0
 					}
 					/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@3223.14>check/store/types_api.ergo@65.2:247:1*/ start_inl1 := int(p0_inl1.starts[int(k_inl1.a)])
-					/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@3223.14>check/store/types_api.ergo@65.2:248:1*/ ops = p0_inl1.extra[start_inl1 : start_inl1+int(k_inl1.b)]
+					/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@3223.14>check/store/types_api.ergo@65.2:248:1*/ ops = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl1.extra, start_inl1, start_inl1+int(k_inl1.b))
 					/*line check/store/pool.ergo#ergo-inline-lint/rules_semantic.ergo@3223.14>check/store/types_api.ergo@65.2:248:1*/ goto inl0
 				}
 			}
@@ -232366,7 +232366,7 @@ func (t *compiler_ssyntax__Tree) mkIf(m int, ifTok int, cond uint32, body uint32
 		/*line syntax/view.ergo:824:17*/ p2_inl0 := ergo.Narrow[uint32, int](ifTok, "uint32", "view.ergo:824:18")
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@824.2:174:1*/ start_inl0 := t.ne
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@824.2:175:1*/ count_inl0 := t.top - m
-		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@824.2:176:1*/ t.extra = append(t.extra, t.stack[m:t.top]...)
+		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@824.2:176:1*/ t.extra = append(t.extra, rt.SliceCut[[]uint32, uint32](t.stack, m, t.top)...)
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@824.2:177:1*/ t.ne = start_inl0 + count_inl0
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@824.2:178:1*/ t.top = m
 		/*line syntax/view.ergo:824:1*/ {
@@ -232407,12 +232407,12 @@ func (p *compiler_ssyntax__parser) stripParens(x0 uint32) uint32 {
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@900.3:266:1*/ i_inl0 := p0_inl0.n - 1
 			/*line syntax/parse_expr.ergo:900:2*/ if p0_inl0.b[i_inl0] > uint32(0) && int(p0_inl0.a[i_inl0])+int(p0_inl0.b[i_inl0]) == p0_inl0.ne && compiler_ssyntax__recorded(p0_inl0.kind[i_inl0]) {
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@900.3:268:2*/ p0_inl0.ne = int(p0_inl0.a[i_inl0])
-				/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@900.3:269:2*/ p0_inl0.extra = p0_inl0.extra[:p0_inl0.ne]
+				/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@900.3:269:2*/ p0_inl0.extra = rt.SliceCut[[]uint32, uint32](p0_inl0.extra, 0, p0_inl0.ne)
 			}
-			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@900.3:271:1*/ p0_inl0.kind = p0_inl0.kind[:i_inl0]
-			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@900.3:272:1*/ p0_inl0.tok = p0_inl0.tok[:i_inl0]
-			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@900.3:273:1*/ p0_inl0.a = p0_inl0.a[:i_inl0]
-			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@900.3:274:1*/ p0_inl0.b = p0_inl0.b[:i_inl0]
+			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@900.3:271:1*/ p0_inl0.kind = rt.SliceCut[[]uint8, uint8](p0_inl0.kind, 0, i_inl0)
+			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@900.3:272:1*/ p0_inl0.tok = rt.SliceCut[[]uint32, uint32](p0_inl0.tok, 0, i_inl0)
+			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@900.3:273:1*/ p0_inl0.a = rt.SliceCut[[]uint32, uint32](p0_inl0.a, 0, i_inl0)
+			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@900.3:274:1*/ p0_inl0.b = rt.SliceCut[[]uint32, uint32](p0_inl0.b, 0, i_inl0)
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@900.3:275:1*/ p0_inl0.n = i_inl0
 		}
 		/*line syntax/parse_expr.ergo:901:2*/ x = inner
@@ -232431,7 +232431,7 @@ func (t *compiler_ssyntax__Tree) mkSwitch(m int, kind uint8, sw int, subject uin
 		/*line syntax/view.ergo:831:14*/ p2_inl0 := ergo.Narrow[uint32, int](sw, "uint32", "view.ergo:831:15")
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@831.2:174:1*/ start_inl0 := t.ne
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@831.2:175:1*/ count_inl0 := t.top - m
-		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@831.2:176:1*/ t.extra = append(t.extra, t.stack[m:t.top]...)
+		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@831.2:176:1*/ t.extra = append(t.extra, rt.SliceCut[[]uint32, uint32](t.stack, m, t.top)...)
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@831.2:177:1*/ t.ne = start_inl0 + count_inl0
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@831.2:178:1*/ t.top = m
 		/*line syntax/view.ergo:831:1*/ {
@@ -232516,7 +232516,7 @@ func (t *compiler_ssyntax__Tree) mkRange(m int, forTok int, key uint32, value ui
 		/*line syntax/view.ergo:840:20*/ p2_inl0 := ergo.Narrow[uint32, int](forTok, "uint32", "view.ergo:840:21")
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@840.2:174:1*/ start_inl0 := t.ne
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@840.2:175:1*/ count_inl0 := t.top - m
-		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@840.2:176:1*/ t.extra = append(t.extra, t.stack[m:t.top]...)
+		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@840.2:176:1*/ t.extra = append(t.extra, rt.SliceCut[[]uint32, uint32](t.stack, m, t.top)...)
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@840.2:177:1*/ t.ne = start_inl0 + count_inl0
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@840.2:178:1*/ t.top = m
 		/*line syntax/view.ergo:840:1*/ {
@@ -232715,7 +232715,7 @@ func (t *compiler_ssyntax__Tree) mkCompositeLit(m int, typ uint32, lbrace int, d
 		/*line syntax/view.ergo:731:23*/ p2_inl0 := ergo.Narrow[uint32, int](lbrace, "uint32", "view.ergo:731:24")
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@731.2:174:1*/ start_inl0 := t.ne
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@731.2:175:1*/ count_inl0 := t.top - m
-		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@731.2:176:1*/ t.extra = append(t.extra, t.stack[m:t.top]...)
+		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@731.2:176:1*/ t.extra = append(t.extra, rt.SliceCut[[]uint32, uint32](t.stack, m, t.top)...)
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@731.2:177:1*/ t.ne = start_inl0 + count_inl0
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@731.2:178:1*/ t.top = m
 		/*line syntax/view.ergo:731:1*/ {
@@ -233254,7 +233254,7 @@ func compiler_scheck_sexpr__roleOf(env *ergo__Env, s *compiler_scheck_sstore__St
 		/*line check/expr/call.ergo:1566:28*/ var v dense__ID[compiler_scheck_sstore__TKey]
 		/*line check/expr/call.ergo:1566:28*/ {
 			/*line check/expr/call.ergo:1566:47*/ p2_inl1 := (*s).OriginOfType(ops[1])
-			/*line check/expr/call.ergo:1566:79*/ p3_inl1 := ops[2:len(ops)]
+			/*line check/expr/call.ergo:1566:79*/ p3_inl1 := rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](ops, 2, len(ops))
 			/*line check/expr/call.ergo:1566:28*/ {
 				/*line check/store/types_api.ergo#ergo-inline-check/expr/call.ergo@1566.29:108:85*/ p0_inl2 := &s.pool
 				/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@1566.29>check/store/types_api.ergo@108.77:226:9*/ l_inl2 := p0_inl2.list(env, strconv.FormatUint(uint64(p2_inl1.Import), 10)+"."+strconv.FormatUint(uint64(p2_inl1.Decl), 10), p3_inl1)
@@ -235496,7 +235496,7 @@ func compiler_scheck_sexpr__depConstructors(s compiler_scheck_sstore__Store, dk 
 						/*line check/store/pool.ergo#ergo-inline-check/expr/value_rules.ergo@72.9>check/expr/typer.ergo@937.12>check/store/types_api.ergo@65.2:245:2*/ goto inl4
 					}
 					/*line check/store/pool.ergo#ergo-inline-check/expr/value_rules.ergo@72.9>check/expr/typer.ergo@937.12>check/store/types_api.ergo@65.2:247:1*/ start_inl5 := int(p0_inl5.starts[int(k_inl5.a)])
-					/*line check/store/pool.ergo#ergo-inline-check/expr/value_rules.ergo@72.9>check/expr/typer.ergo@937.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl3 = p0_inl5.extra[start_inl5 : start_inl5+int(k_inl5.b)]
+					/*line check/store/pool.ergo#ergo-inline-check/expr/value_rules.ergo@72.9>check/expr/typer.ergo@937.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl3 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl5.extra, start_inl5, start_inl5+int(k_inl5.b))
 					/*line check/store/pool.ergo#ergo-inline-check/expr/value_rules.ergo@72.9>check/expr/typer.ergo@937.12>check/store/types_api.ergo@65.2:248:1*/ goto inl4
 				}
 			}
@@ -237645,7 +237645,7 @@ func compiler_scheck_sexpr__call(env *ergo__Env, s *compiler_scheck_sstore__Stor
 									/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@764.6>check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:245:2*/ goto inl90
 								}
 								/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@764.6>check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:247:1*/ start_inl91 := int(p0_inl91.starts[int(k_inl91.a)])
-								/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@764.6>check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl89 = p0_inl91.extra[start_inl91 : start_inl91+int(k_inl91.b)]
+								/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@764.6>check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl89 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl91.extra, start_inl91, start_inl91+int(k_inl91.b))
 								/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@764.6>check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:248:1*/ goto inl90
 							}
 						}
@@ -237768,7 +237768,7 @@ func compiler_scheck_sexpr__call(env *ergo__Env, s *compiler_scheck_sstore__Stor
 						/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@797.3>check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:245:2*/ goto inl98
 					}
 					/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@797.3>check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:247:1*/ start_inl99 := int(p0_inl99.starts[int(k_inl99.a)])
-					/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@797.3>check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl97 = p0_inl99.extra[start_inl99 : start_inl99+int(k_inl99.b)]
+					/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@797.3>check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl97 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl99.extra, start_inl99, start_inl99+int(k_inl99.b))
 					/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@797.3>check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:248:1*/ goto inl98
 				}
 			}
@@ -239560,7 +239560,7 @@ func compiler_scheck_sexpr__lastOperand(s compiler_scheck_sstore__Store, t dense
 				/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@1000.12>check/store/types_api.ergo@65.2:245:2*/ goto inl0
 			}
 			/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@1000.12>check/store/types_api.ergo@65.2:247:1*/ start_inl1 := int(p0_inl1.starts[int(k_inl1.a)])
-			/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@1000.12>check/store/types_api.ergo@65.2:248:1*/ ops = p0_inl1.extra[start_inl1 : start_inl1+int(k_inl1.b)]
+			/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@1000.12>check/store/types_api.ergo@65.2:248:1*/ ops = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl1.extra, start_inl1, start_inl1+int(k_inl1.b))
 			/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@1000.12>check/store/types_api.ergo@65.2:248:1*/ goto inl0
 		}
 	}
@@ -240278,7 +240278,7 @@ func compiler_scheck_sexpr__funcLit(env *ergo__Env, s *compiler_scheck_sstore__S
 									/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@1342.49>check/expr/typer.ergo@1590.45>check/expr/typer.ergo@937.12>check/store/types_api.ergo@65.2:245:2*/ goto inl5
 								}
 								/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@1342.49>check/expr/typer.ergo@1590.45>check/expr/typer.ergo@937.12>check/store/types_api.ergo@65.2:247:1*/ start_inl6 := int(p0_inl6.starts[int(k_inl6.a)])
-								/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@1342.49>check/expr/typer.ergo@1590.45>check/expr/typer.ergo@937.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl4 = p0_inl6.extra[start_inl6 : start_inl6+int(k_inl6.b)]
+								/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@1342.49>check/expr/typer.ergo@1590.45>check/expr/typer.ergo@937.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl4 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl6.extra, start_inl6, start_inl6+int(k_inl6.b))
 								/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@1342.49>check/expr/typer.ergo@1590.45>check/expr/typer.ergo@937.12>check/store/types_api.ergo@65.2:248:1*/ goto inl5
 							}
 						}
@@ -240341,7 +240341,7 @@ func compiler_scheck_sexpr__funcLit(env *ergo__Env, s *compiler_scheck_sstore__S
 							/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@1353.3>check/expr/typer.ergo@937.12>check/store/types_api.ergo@65.2:245:2*/ goto inl8
 						}
 						/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@1353.3>check/expr/typer.ergo@937.12>check/store/types_api.ergo@65.2:247:1*/ start_inl9 := int(p0_inl9.starts[int(k_inl9.a)])
-						/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@1353.3>check/expr/typer.ergo@937.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl7 = p0_inl9.extra[start_inl9 : start_inl9+int(k_inl9.b)]
+						/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@1353.3>check/expr/typer.ergo@937.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl7 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl9.extra, start_inl9, start_inl9+int(k_inl9.b))
 						/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@1353.3>check/expr/typer.ergo@937.12>check/store/types_api.ergo@65.2:248:1*/ goto inl8
 					}
 				}
@@ -240385,7 +240385,7 @@ func compiler_scheck_sexpr__funcLit(env *ergo__Env, s *compiler_scheck_sstore__S
 						/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@1355.19>check/expr/typer.ergo@972.12>check/store/types_api.ergo@65.2:245:2*/ goto inl12
 					}
 					/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@1355.19>check/expr/typer.ergo@972.12>check/store/types_api.ergo@65.2:247:1*/ start_inl13 := int(p0_inl13.starts[int(k_inl13.a)])
-					/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@1355.19>check/expr/typer.ergo@972.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl11 = p0_inl13.extra[start_inl13 : start_inl13+int(k_inl13.b)]
+					/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@1355.19>check/expr/typer.ergo@972.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl11 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl13.extra, start_inl13, start_inl13+int(k_inl13.b))
 					/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@1355.19>check/expr/typer.ergo@972.12>check/store/types_api.ergo@65.2:248:1*/ goto inl12
 				}
 			}
@@ -240524,7 +240524,7 @@ func compiler_scheck_sexpr__funcLit(env *ergo__Env, s *compiler_scheck_sstore__S
 							/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@1400.62>check/expr/typer.ergo@1801.13>check/store/types_api.ergo@65.2:245:2*/ goto inl20
 						}
 						/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@1400.62>check/expr/typer.ergo@1801.13>check/store/types_api.ergo@65.2:247:1*/ start_inl21 := int(p0_inl21.starts[int(k_inl21.a)])
-						/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@1400.62>check/expr/typer.ergo@1801.13>check/store/types_api.ergo@65.2:248:1*/ ops_inl19 = p0_inl21.extra[start_inl21 : start_inl21+int(k_inl21.b)]
+						/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@1400.62>check/expr/typer.ergo@1801.13>check/store/types_api.ergo@65.2:248:1*/ ops_inl19 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl21.extra, start_inl21, start_inl21+int(k_inl21.b))
 						/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@1400.62>check/expr/typer.ergo@1801.13>check/store/types_api.ergo@65.2:248:1*/ goto inl20
 					}
 				}
@@ -240580,7 +240580,7 @@ func compiler_scheck_sexpr__funcLit(env *ergo__Env, s *compiler_scheck_sstore__S
 							/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@1401.80>check/expr/typer.ergo@1801.13>check/store/types_api.ergo@65.2:245:2*/ goto inl24
 						}
 						/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@1401.80>check/expr/typer.ergo@1801.13>check/store/types_api.ergo@65.2:247:1*/ start_inl25 := int(p0_inl25.starts[int(k_inl25.a)])
-						/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@1401.80>check/expr/typer.ergo@1801.13>check/store/types_api.ergo@65.2:248:1*/ ops_inl23 = p0_inl25.extra[start_inl25 : start_inl25+int(k_inl25.b)]
+						/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@1401.80>check/expr/typer.ergo@1801.13>check/store/types_api.ergo@65.2:248:1*/ ops_inl23 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl25.extra, start_inl25, start_inl25+int(k_inl25.b))
 						/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@1401.80>check/expr/typer.ergo@1801.13>check/store/types_api.ergo@65.2:248:1*/ goto inl24
 					}
 				}
@@ -240889,7 +240889,7 @@ func compiler_scheck_sexpr__funcLit(env *ergo__Env, s *compiler_scheck_sstore__S
 	}
 	/*line check/expr/typer.ergo:1450:6*/ var v_7 dense__ID[compiler_scheck_sstore__TKey]
 	/*line check/expr/typer.ergo:1450:6*/ {
-		/*line check/expr/typer.ergo:1450:24*/ p2_inl45 := ops[0 : n_3-3]
+		/*line check/expr/typer.ergo:1450:24*/ p2_inl45 := rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](ops, 0, n_3-3)
 		/*line check/store/types_api.ergo#ergo-inline-check/expr/typer.ergo@1450.7:128:1*/ ops_inl45 := append(append(append(slices.Clip[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p2_inl45), res), errT), useT)
 		/*line check/expr/typer.ergo:1450:6*/ if defects {
 			/*line check/store/types_api.ergo#ergo-inline-check/expr/typer.ergo@1450.7:129:14*/ v_7 = dense__ID[compiler_scheck_sstore__TKey]{}
@@ -242573,7 +242573,7 @@ func compiler_scheck_sexpr__sigAssignWhy(s compiler_scheck_sstore__Store, k comp
 				/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1391.13>check/store/types_api.ergo@65.2:245:2*/ goto inl0
 			}
 			/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1391.13>check/store/types_api.ergo@65.2:247:1*/ start_inl1 := int(p0_inl1.starts[int(k_inl1.a)])
-			/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1391.13>check/store/types_api.ergo@65.2:248:1*/ gops = p0_inl1.extra[start_inl1 : start_inl1+int(k_inl1.b)]
+			/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1391.13>check/store/types_api.ergo@65.2:248:1*/ gops = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl1.extra, start_inl1, start_inl1+int(k_inl1.b))
 			/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1391.13>check/store/types_api.ergo@65.2:248:1*/ goto inl0
 		}
 	}
@@ -242605,7 +242605,7 @@ func compiler_scheck_sexpr__sigAssignWhy(s compiler_scheck_sstore__Store, k comp
 				/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1392.11>check/store/types_api.ergo@65.2:245:2*/ goto inl4
 			}
 			/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1392.11>check/store/types_api.ergo@65.2:247:1*/ start_inl5 := int(p0_inl5.starts[int(k_inl5.a)])
-			/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1392.11>check/store/types_api.ergo@65.2:248:1*/ wo = p0_inl5.extra[start_inl5 : start_inl5+int(k_inl5.b)]
+			/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1392.11>check/store/types_api.ergo@65.2:248:1*/ wo = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl5.extra, start_inl5, start_inl5+int(k_inl5.b))
 			/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1392.11>check/store/types_api.ergo@65.2:248:1*/ goto inl4
 		}
 	}
@@ -243753,7 +243753,7 @@ func compiler_scheck_sexpr__optionJoin(env *ergo__Env, s *compiler_scheck_sstore
 							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@656.17>check/expr/values.ergo@618.14>check/store/types_api.ergo@65.2:245:2*/ goto inl3
 						}
 						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@656.17>check/expr/values.ergo@618.14>check/store/types_api.ergo@65.2:247:1*/ start_inl4 := int(p0_inl4.starts[int(k_inl4.a)])
-						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@656.17>check/expr/values.ergo@618.14>check/store/types_api.ergo@65.2:248:1*/ ops_inl0 = p0_inl4.extra[start_inl4 : start_inl4+int(k_inl4.b)]
+						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@656.17>check/expr/values.ergo@618.14>check/store/types_api.ergo@65.2:248:1*/ ops_inl0 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl4.extra, start_inl4, start_inl4+int(k_inl4.b))
 						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@656.17>check/expr/values.ergo@618.14>check/store/types_api.ergo@65.2:248:1*/ goto inl3
 					}
 				}
@@ -243838,7 +243838,7 @@ func compiler_scheck_sexpr__optionJoin(env *ergo__Env, s *compiler_scheck_sstore
 							/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@657.17>check/expr/values.ergo@618.14>check/store/types_api.ergo@65.2:245:2*/ goto inl9
 						}
 						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@657.17>check/expr/values.ergo@618.14>check/store/types_api.ergo@65.2:247:1*/ start_inl10 := int(p0_inl10.starts[int(k_inl10.a)])
-						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@657.17>check/expr/values.ergo@618.14>check/store/types_api.ergo@65.2:248:1*/ ops_inl6 = p0_inl10.extra[start_inl10 : start_inl10+int(k_inl10.b)]
+						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@657.17>check/expr/values.ergo@618.14>check/store/types_api.ergo@65.2:248:1*/ ops_inl6 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl10.extra, start_inl10, start_inl10+int(k_inl10.b))
 						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@657.17>check/expr/values.ergo@618.14>check/store/types_api.ergo@65.2:248:1*/ goto inl9
 					}
 				}
@@ -247490,7 +247490,7 @@ func compiler_scheck_sexpr__wireIsProviderMap(s compiler_scheck_sstore__Store, k
 				/*line check/store/pool.ergo#ergo-inline-check/expr/wire_reason.ergo@86.12>check/store/types_api.ergo@65.2:245:2*/ goto inl3
 			}
 			/*line check/store/pool.ergo#ergo-inline-check/expr/wire_reason.ergo@86.12>check/store/types_api.ergo@65.2:247:1*/ start_inl4 := int(p0_inl4.starts[int(k_inl4.a)])
-			/*line check/store/pool.ergo#ergo-inline-check/expr/wire_reason.ergo@86.12>check/store/types_api.ergo@65.2:248:1*/ ops = p0_inl4.extra[start_inl4 : start_inl4+int(k_inl4.b)]
+			/*line check/store/pool.ergo#ergo-inline-check/expr/wire_reason.ergo@86.12>check/store/types_api.ergo@65.2:248:1*/ ops = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl4.extra, start_inl4, start_inl4+int(k_inl4.b))
 			/*line check/store/pool.ergo#ergo-inline-check/expr/wire_reason.ergo@86.12>check/store/types_api.ergo@65.2:248:1*/ goto inl3
 		}
 	}
@@ -247797,7 +247797,7 @@ func ergo__compiler_slint__ownBindingOwned(decls []compiler_ssemhash__Decl, byNa
 			/*line lint/duplicates.ergo:164:3*/ break
 		}
 		/*line lint/duplicates.ergo:166:2*/ spots = slices.Clone[[]compiler_ssemhash__Spot, compiler_ssemhash__Spot](decls[work[len(work)-1]].Spots)
-		/*line lint/duplicates.ergo:167:2*/ work = work[0 : len(work)-1]
+		/*line lint/duplicates.ergo:167:2*/ work = rt.SliceCut[[]int, int](work, 0, len(work)-1)
 	}
 	/*line lint/duplicates.ergo:169:1*/ return option__Option[struct {
 		F0 string
@@ -248426,7 +248426,7 @@ func compiler_slint__boundNames(p compiler_ssyntax__Parsed, n dense__ID[compiler
 	/*line lint/worthless.ergo:480:1*/ stack := append(slices.Grow[[]dense__ID[compiler_ssyntax__Node], dense__ID[compiler_ssyntax__Node]]([]dense__ID[compiler_ssyntax__Node]{}, 4), n)
 	/*line lint/worthless.ergo:481:1*/ for len(stack) > 0 {
 		/*line lint/worthless.ergo:482:2*/ x := stack[len(stack)-1]
-		/*line lint/worthless.ergo:483:2*/ stack = stack[0 : len(stack)-1]
+		/*line lint/worthless.ergo:483:2*/ stack = rt.SliceCut[[]dense__ID[compiler_ssyntax__Node], dense__ID[compiler_ssyntax__Node]](stack, 0, len(stack)-1)
 		/*line lint/worthless.ergo:484:2*/ if t.KindOf(x) == uint8(24) {
 			/*line lint/worthless.ergo:485:3*/ out = append(out, compiler_slint__NodeText(p, x))
 		}
@@ -248555,7 +248555,7 @@ func (t *compiler_ssemhash__tarjan) step(g compiler_ssemhash__graph) {
 		}
 		/*line semhash/semhash.ergo:639:2*/ return
 	}
-	/*line semhash/semhash.ergo:641:1*/ t.calls = t.calls[0 : len(t.calls)-1]
+	/*line semhash/semhash.ergo:641:1*/ t.calls = rt.SliceCut[[]int, int](t.calls, 0, len(t.calls)-1)
 	/*line semhash/semhash.ergo:642:1*/ if len(t.calls) > 0 {
 		/*line semhash/semhash.ergo:643:2*/ up := t.calls[len(t.calls)-1]
 		/*line semhash/semhash.ergo:644:2*/ if t.low[v] < t.low[up] {
@@ -248902,18 +248902,18 @@ func (w *compiler_ssemhash__walker) setList(env *ergo__Env, l compiler_ssyntax__
 		/*line semhash/walk.ergo:167:2*/ c := len(w.o)
 		/*line semhash/walk.ergo:168:2*/ d := len(w.spots)
 		/*line semhash/walk.ergo:169:2*/ w.enc(env, w.files[w.f].Parsed.Tree.Item(l, i))
-		/*line semhash/walk.ergo:170:2*/ xs = append(xs, ergo.StringsBuilderText(w.x[a:len(w.x)]))
-		/*line semhash/walk.ergo:171:2*/ ss = append(ss, ergo.StringsBuilderText(w.sh[b:len(w.sh)]))
-		/*line semhash/walk.ergo:172:2*/ os = append(os, ergo.StringsBuilderText(w.o[c:len(w.o)]))
-		/*line semhash/walk.ergo:173:2*/ ps = append(ps, slices__CloneMono_1_i390631403(slices.Clone[[]compiler_ssemhash__Spot, compiler_ssemhash__Spot](w.spots[d:len(w.spots)])))
+		/*line semhash/walk.ergo:170:2*/ xs = append(xs, ergo.StringsBuilderText(rt.SliceCut[[]uint8, uint8](w.x, a, len(w.x))))
+		/*line semhash/walk.ergo:171:2*/ ss = append(ss, ergo.StringsBuilderText(rt.SliceCut[[]uint8, uint8](w.sh, b, len(w.sh))))
+		/*line semhash/walk.ergo:172:2*/ os = append(os, ergo.StringsBuilderText(rt.SliceCut[[]uint8, uint8](w.o, c, len(w.o))))
+		/*line semhash/walk.ergo:173:2*/ ps = append(ps, slices__CloneMono_1_i390631403(slices.Clone[[]compiler_ssemhash__Spot, compiler_ssemhash__Spot](rt.SliceCut[[]compiler_ssemhash__Spot, compiler_ssemhash__Spot](w.spots, d, len(w.spots)))))
 	}
 	/*line semhash/walk.ergo:175:1*/ if n < 2 {
 		/*line semhash/walk.ergo:176:2*/ return
 	}
-	/*line semhash/walk.ergo:178:1*/ w.x = w.x[0:x0]
-	/*line semhash/walk.ergo:179:1*/ w.sh = w.sh[0:s0]
-	/*line semhash/walk.ergo:180:1*/ w.o = w.o[0:o0]
-	/*line semhash/walk.ergo:181:1*/ w.spots = w.spots[0:p0]
+	/*line semhash/walk.ergo:178:1*/ w.x = rt.SliceCut[[]uint8, uint8](w.x, 0, x0)
+	/*line semhash/walk.ergo:179:1*/ w.sh = rt.SliceCut[[]uint8, uint8](w.sh, 0, s0)
+	/*line semhash/walk.ergo:180:1*/ w.o = rt.SliceCut[[]uint8, uint8](w.o, 0, o0)
+	/*line semhash/walk.ergo:181:1*/ w.spots = rt.SliceCut[[]compiler_ssemhash__Spot, compiler_ssemhash__Spot](w.spots, 0, p0)
 	/*line semhash/walk.ergo:182:1*/ pc := 1024
 	/*line semhash/walk.ergo:182:1*/ for _, t := range ergo.SlicesSortOwned[string](xs) {
 		/*line semhash/walk.ergo:183:2*/ w.x = ergo.StringsBuilderAppend(w.x, t)
@@ -249291,7 +249291,7 @@ func compiler_slint__scanExpr(p compiler_ssyntax__Parsed, root dense__ID[compile
 	/*line lint/metrics.ergo:836:1*/ stack := append(slices.Grow[[]uint32, uint32]([]uint32{}, 4), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(root), "uint32", "metrics.ergo:836:27"))
 	/*line lint/metrics.ergo:837:1*/ for len(stack) > 0 {
 		/*line lint/metrics.ergo:838:2*/ cur := stack[len(stack)-1]
-		/*line lint/metrics.ergo:839:2*/ stack = stack[:len(stack)-1]
+		/*line lint/metrics.ergo:839:2*/ stack = rt.SliceCut[[]uint32, uint32](stack, 0, len(stack)-1)
 		/*line lint/metrics.ergo:840:2*/ var id dense__ID[compiler_ssyntax__Node]
 		/*line lint/metrics.ergo:840:2*/ {
 			/*line lint/metrics.ergo:840:28*/ p1_inl0 := int(cur)
@@ -249343,7 +249343,7 @@ func compiler_slint__scanExpr(p compiler_ssyntax__Parsed, root dense__ID[compile
 		/*line lint/metrics.ergo:866:2*/ var st5 []uint32
 		/*line lint/metrics.ergo:866:2*/ {
 			/*line lint/metrics.ergo:866:28*/ p0_inl4 := t
-			/*line lint/metrics.ergo:866:35*/ p2_inl4 := sc.kids[:0]
+			/*line lint/metrics.ergo:866:35*/ p2_inl4 := rt.SliceCut[[]uint32, uint32](sc.kids, 0, 0)
 			/*line syntax/access.ergo#ergo-inline-lint/metrics.ergo@866.13:101:66*/ st5 = p0_inl4.ergo__compiler_ssyntax__childrenOwned(ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(id), "uint32", "access.ergo:101:79"), p2_inl4)
 		}
 		/*line lint/metrics.ergo:866:2*/ sc.kids = st5
@@ -250712,7 +250712,7 @@ func (p *compiler_ssyntax__parser) parseOperand() uint32 {
 				/*line syntax/view.ergo#ergo-inline-syntax/parse_expr.ergo@345.10:811:20*/ p2_inl52 := uint32(0)
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@345.10>syntax/view.ergo@811.2:174:1*/ start_inl52 := p0_inl51.ne
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@345.10>syntax/view.ergo@811.2:175:1*/ count_inl52 := p0_inl51.top - m
-				/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@345.10>syntax/view.ergo@811.2:176:1*/ p0_inl51.extra = append(p0_inl51.extra, p0_inl51.stack[m:p0_inl51.top]...)
+				/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@345.10>syntax/view.ergo@811.2:176:1*/ p0_inl51.extra = append(p0_inl51.extra, rt.SliceCut[[]uint32, uint32](p0_inl51.stack, m, p0_inl51.top)...)
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@345.10>syntax/view.ergo@811.2:177:1*/ p0_inl51.ne = start_inl52 + count_inl52
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@345.10>syntax/view.ergo@811.2:178:1*/ p0_inl51.top = m
 				/*line syntax/parse_expr.ergo:345:2*/ {
@@ -251460,7 +251460,7 @@ func (p *compiler_ssyntax__parser) parseIndexOrSlice(x uint32) uint32 {
 				/*line syntax/view.ergo#ergo-inline-syntax/parse_expr.ergo@455.10:747:20*/ p2_inl30 := ergo.Narrow[uint32, int](lb, "uint32", "view.ergo:747:21")
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@455.10>syntax/view.ergo@747.2:174:1*/ start_inl30 := p0_inl29.ne
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@455.10>syntax/view.ergo@747.2:175:1*/ count_inl30 := p0_inl29.top - p1_inl29
-				/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@455.10>syntax/view.ergo@747.2:176:1*/ p0_inl29.extra = append(p0_inl29.extra, p0_inl29.stack[p1_inl29:p0_inl29.top]...)
+				/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@455.10>syntax/view.ergo@747.2:176:1*/ p0_inl29.extra = append(p0_inl29.extra, rt.SliceCut[[]uint32, uint32](p0_inl29.stack, p1_inl29, p0_inl29.top)...)
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@455.10>syntax/view.ergo@747.2:177:1*/ p0_inl29.ne = start_inl30 + count_inl30
 				/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@455.10>syntax/view.ergo@747.2:178:1*/ p0_inl29.top = p1_inl29
 				/*line syntax/parse_expr.ergo:455:2*/ {
@@ -251616,7 +251616,7 @@ func (p *compiler_ssyntax__parser) parseIndexOrSlice(x uint32) uint32 {
 			/*line syntax/view.ergo#ergo-inline-syntax/parse_expr.ergo@467.2:737:14*/ p2_inl46 := ergo.Narrow[uint32, int](lb, "uint32", "view.ergo:737:15")
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@467.2>syntax/view.ergo@737.2:174:1*/ start_inl46 := p0_inl45.ne
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@467.2>syntax/view.ergo@737.2:175:1*/ count_inl46 := p0_inl45.top - m
-			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@467.2>syntax/view.ergo@737.2:176:1*/ p0_inl45.extra = append(p0_inl45.extra, p0_inl45.stack[m:p0_inl45.top]...)
+			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@467.2>syntax/view.ergo@737.2:176:1*/ p0_inl45.extra = append(p0_inl45.extra, rt.SliceCut[[]uint32, uint32](p0_inl45.stack, m, p0_inl45.top)...)
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@467.2>syntax/view.ergo@737.2:177:1*/ p0_inl45.ne = start_inl46 + count_inl46
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@467.2>syntax/view.ergo@737.2:178:1*/ p0_inl45.top = m
 			/*line syntax/parse_expr.ergo:467:1*/ {
@@ -251917,7 +251917,7 @@ func (p *compiler_ssyntax__parser) parseCall(fun uint32) uint32 {
 			/*line syntax/view.ergo#ergo-inline-syntax/parse_expr.ergo@546.2:756:19*/ p2_inl26 := uint32(0)
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@546.2>syntax/view.ergo@756.2:174:1*/ start_inl26 := p0_inl25.ne
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@546.2>syntax/view.ergo@756.2:175:1*/ count_inl26 := p0_inl25.top - m
-			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@546.2>syntax/view.ergo@756.2:176:1*/ p0_inl25.extra = append(p0_inl25.extra, p0_inl25.stack[m:p0_inl25.top]...)
+			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@546.2>syntax/view.ergo@756.2:176:1*/ p0_inl25.extra = append(p0_inl25.extra, rt.SliceCut[[]uint32, uint32](p0_inl25.stack, m, p0_inl25.top)...)
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@546.2>syntax/view.ergo@756.2:177:1*/ p0_inl25.ne = start_inl26 + count_inl26
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@546.2>syntax/view.ergo@756.2:178:1*/ p0_inl25.top = m
 			/*line syntax/parse_expr.ergo:546:1*/ {
@@ -252354,7 +252354,7 @@ func (p *compiler_ssyntax__parser) parseCompositeLit(typ uint32) uint32 {
 			/*line syntax/view.ergo#ergo-inline-syntax/parse_expr.ergo@602.2:731:23*/ p2_inl44 := ergo.Narrow[uint32, int](lb, "uint32", "view.ergo:731:24")
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@602.2>syntax/view.ergo@731.2:174:1*/ start_inl44 := p0_inl43.ne
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@602.2>syntax/view.ergo@731.2:175:1*/ count_inl44 := p0_inl43.top - m
-			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@602.2>syntax/view.ergo@731.2:176:1*/ p0_inl43.extra = append(p0_inl43.extra, p0_inl43.stack[m:p0_inl43.top]...)
+			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@602.2>syntax/view.ergo@731.2:176:1*/ p0_inl43.extra = append(p0_inl43.extra, rt.SliceCut[[]uint32, uint32](p0_inl43.stack, m, p0_inl43.top)...)
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@602.2>syntax/view.ergo@731.2:177:1*/ p0_inl43.ne = start_inl44 + count_inl44
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@602.2>syntax/view.ergo@731.2:178:1*/ p0_inl43.top = m
 			/*line syntax/parse_expr.ergo:602:1*/ {
@@ -252554,7 +252554,7 @@ func compiler_scheck_sexpr__roleAssignable(s compiler_scheck_sstore__Store, k co
 							/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@5746.12>check/store/types_api.ergo@65.2:245:2*/ goto inl4
 						}
 						/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@5746.12>check/store/types_api.ergo@65.2:247:1*/ start_inl5 := int(p0_inl5.starts[int(k_inl5.a)])
-						/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@5746.12>check/store/types_api.ergo@65.2:248:1*/ ao = p0_inl5.extra[start_inl5 : start_inl5+int(k_inl5.b)]
+						/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@5746.12>check/store/types_api.ergo@65.2:248:1*/ ao = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl5.extra, start_inl5, start_inl5+int(k_inl5.b))
 						/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@5746.12>check/store/types_api.ergo@65.2:248:1*/ goto inl4
 					}
 				}
@@ -252586,7 +252586,7 @@ func compiler_scheck_sexpr__roleAssignable(s compiler_scheck_sstore__Store, k co
 							/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@5747.12>check/store/types_api.ergo@65.2:245:2*/ goto inl8
 						}
 						/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@5747.12>check/store/types_api.ergo@65.2:247:1*/ start_inl9 := int(p0_inl9.starts[int(k_inl9.a)])
-						/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@5747.12>check/store/types_api.ergo@65.2:248:1*/ bo = p0_inl9.extra[start_inl9 : start_inl9+int(k_inl9.b)]
+						/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@5747.12>check/store/types_api.ergo@65.2:248:1*/ bo = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl9.extra, start_inl9, start_inl9+int(k_inl9.b))
 						/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@5747.12>check/store/types_api.ergo@65.2:248:1*/ goto inl8
 					}
 				}
@@ -252945,7 +252945,7 @@ func compiler_scheck_sexpr__matchClaimPat(s compiler_scheck_sstore__Store, k com
 									/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1675.14>check/store/types_api.ergo@65.2:245:2*/ goto inl3
 								}
 								/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1675.14>check/store/types_api.ergo@65.2:247:1*/ start_inl4 := int(p0_inl4.starts[int(k_inl4.a)])
-								/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1675.14>check/store/types_api.ergo@65.2:248:1*/ po = p0_inl4.extra[start_inl4 : start_inl4+int(k_inl4.b)]
+								/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1675.14>check/store/types_api.ergo@65.2:248:1*/ po = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl4.extra, start_inl4, start_inl4+int(k_inl4.b))
 								/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1675.14>check/store/types_api.ergo@65.2:248:1*/ goto inl3
 							}
 						}
@@ -252978,7 +252978,7 @@ func compiler_scheck_sexpr__matchClaimPat(s compiler_scheck_sstore__Store, k com
 									/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1676.14>check/store/types_api.ergo@65.2:245:2*/ goto inl7
 								}
 								/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1676.14>check/store/types_api.ergo@65.2:247:1*/ start_inl8 := int(p0_inl8.starts[int(k_inl8.a)])
-								/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1676.14>check/store/types_api.ergo@65.2:248:1*/ ao = p0_inl8.extra[start_inl8 : start_inl8+int(k_inl8.b)]
+								/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1676.14>check/store/types_api.ergo@65.2:248:1*/ ao = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl8.extra, start_inl8, start_inl8+int(k_inl8.b))
 								/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1676.14>check/store/types_api.ergo@65.2:248:1*/ goto inl7
 							}
 						}
@@ -253040,7 +253040,7 @@ func compiler_scheck_sexpr__matchClaimPat(s compiler_scheck_sstore__Store, k com
 					/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1693.12>check/store/types_api.ergo@65.2:245:2*/ goto inl11
 				}
 				/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1693.12>check/store/types_api.ergo@65.2:247:1*/ start_inl12 := int(p0_inl12.starts[int(k_inl12.a)])
-				/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1693.12>check/store/types_api.ergo@65.2:248:1*/ po_1 = p0_inl12.extra[start_inl12 : start_inl12+int(k_inl12.b)]
+				/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1693.12>check/store/types_api.ergo@65.2:248:1*/ po_1 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl12.extra, start_inl12, start_inl12+int(k_inl12.b))
 				/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1693.12>check/store/types_api.ergo@65.2:248:1*/ goto inl11
 			}
 		}
@@ -253073,7 +253073,7 @@ func compiler_scheck_sexpr__matchClaimPat(s compiler_scheck_sstore__Store, k com
 					/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1694.12>check/store/types_api.ergo@65.2:245:2*/ goto inl15
 				}
 				/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1694.12>check/store/types_api.ergo@65.2:247:1*/ start_inl16 := int(p0_inl16.starts[int(k_inl16.a)])
-				/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1694.12>check/store/types_api.ergo@65.2:248:1*/ ao_1 = p0_inl16.extra[start_inl16 : start_inl16+int(k_inl16.b)]
+				/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1694.12>check/store/types_api.ergo@65.2:248:1*/ ao_1 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl16.extra, start_inl16, start_inl16+int(k_inl16.b))
 				/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1694.12>check/store/types_api.ergo@65.2:248:1*/ goto inl15
 			}
 		}
@@ -253225,7 +253225,7 @@ func compiler_scheck_sexpr__hasDepConstructorParams(env *ergo__Env, s *compiler_
 						/*line check/store/pool.ergo#ergo-inline-check/expr/value_rules.ergo@287.9>check/expr/typer.ergo@937.12>check/store/types_api.ergo@65.2:245:2*/ goto inl2
 					}
 					/*line check/store/pool.ergo#ergo-inline-check/expr/value_rules.ergo@287.9>check/expr/typer.ergo@937.12>check/store/types_api.ergo@65.2:247:1*/ start_inl3 := int(p0_inl3.starts[int(k_inl3.a)])
-					/*line check/store/pool.ergo#ergo-inline-check/expr/value_rules.ergo@287.9>check/expr/typer.ergo@937.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl1 = p0_inl3.extra[start_inl3 : start_inl3+int(k_inl3.b)]
+					/*line check/store/pool.ergo#ergo-inline-check/expr/value_rules.ergo@287.9>check/expr/typer.ergo@937.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl1 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl3.extra, start_inl3, start_inl3+int(k_inl3.b))
 					/*line check/store/pool.ergo#ergo-inline-check/expr/value_rules.ergo@287.9>check/expr/typer.ergo@937.12>check/store/types_api.ergo@65.2:248:1*/ goto inl2
 				}
 			}
@@ -253275,7 +253275,7 @@ func compiler_scheck_sexpr__hasDepConstructorParams(env *ergo__Env, s *compiler_
 							/*line check/store/pool.ergo#ergo-inline-check/expr/value_rules.ergo@290.16>check/store/types_api.ergo@65.2:245:2*/ goto inl5
 						}
 						/*line check/store/pool.ergo#ergo-inline-check/expr/value_rules.ergo@290.16>check/store/types_api.ergo@65.2:247:1*/ start_inl6 := int(p0_inl6.starts[int(k_inl6.a)])
-						/*line check/store/pool.ergo#ergo-inline-check/expr/value_rules.ergo@290.16>check/store/types_api.ergo@65.2:248:1*/ pops = p0_inl6.extra[start_inl6 : start_inl6+int(k_inl6.b)]
+						/*line check/store/pool.ergo#ergo-inline-check/expr/value_rules.ergo@290.16>check/store/types_api.ergo@65.2:248:1*/ pops = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl6.extra, start_inl6, start_inl6+int(k_inl6.b))
 						/*line check/store/pool.ergo#ergo-inline-check/expr/value_rules.ergo@290.16>check/store/types_api.ergo@65.2:248:1*/ goto inl5
 					}
 				}
@@ -254152,7 +254152,7 @@ func compiler_scheck_sexpr__callMember(env *ergo__Env, s *compiler_scheck_sstore
 						/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@1717.3>check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:245:2*/ goto inl5
 					}
 					/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@1717.3>check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:247:1*/ start_inl6 := int(p0_inl6.starts[int(k_inl6.a)])
-					/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@1717.3>check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl4 = p0_inl6.extra[start_inl6 : start_inl6+int(k_inl6.b)]
+					/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@1717.3>check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl4 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl6.extra, start_inl6, start_inl6+int(k_inl6.b))
 					/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@1717.3>check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:248:1*/ goto inl5
 				}
 			}
@@ -254327,7 +254327,7 @@ func compiler_scheck_sexpr__callMember(env *ergo__Env, s *compiler_scheck_sstore
 						/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@1743.3>check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:245:2*/ goto inl15
 					}
 					/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@1743.3>check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:247:1*/ start_inl16 := int(p0_inl16.starts[int(k_inl16.a)])
-					/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@1743.3>check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl14 = p0_inl16.extra[start_inl16 : start_inl16+int(k_inl16.b)]
+					/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@1743.3>check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl14 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl16.extra, start_inl16, start_inl16+int(k_inl16.b))
 					/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@1743.3>check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:248:1*/ goto inl15
 				}
 			}
@@ -255245,7 +255245,7 @@ func compiler_scheck_sexpr__valueCall(env *ergo__Env, s *compiler_scheck_sstore_
 							/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@1498.4>check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:245:2*/ goto inl9
 						}
 						/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@1498.4>check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:247:1*/ start_inl10 := int(p0_inl10.starts[int(k_inl10.a)])
-						/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@1498.4>check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl8 = p0_inl10.extra[start_inl10 : start_inl10+int(k_inl10.b)]
+						/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@1498.4>check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl8 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl10.extra, start_inl10, start_inl10+int(k_inl10.b))
 						/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@1498.4>check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:248:1*/ goto inl9
 					}
 				}
@@ -256031,7 +256031,7 @@ func compiler_scheck_sexpr__blockValue(env *ergo__Env, s *compiler_scheck_sstore
 //line check/expr/typer.ergo:1618:1
 func (t *compiler_scheck_sexpr__Typer) closeUses() compiler_scheck_sexpr__useRow {
 	/*line check/expr/typer.ergo:1619:1*/ r := ergo__CloneuseRow(t.usesStack[len(t.usesStack)-1])
-	/*line check/expr/typer.ergo:1620:1*/ t.usesStack = t.usesStack[0 : len(t.usesStack)-1]
+	/*line check/expr/typer.ergo:1620:1*/ t.usesStack = rt.SliceCut[[]compiler_scheck_sexpr__useRow, compiler_scheck_sexpr__useRow](t.usesStack, 0, len(t.usesStack)-1)
 	/*line check/expr/typer.ergo:1621:1*/ return r
 }
 
@@ -256150,7 +256150,7 @@ func compiler_scheck_sexpr__trailingCall(env *ergo__Env, s *compiler_scheck_ssto
 	}
 	/*line check/expr/call.ergo:849:1*/ preGeneric := false
 	/*line check/expr/call.ergo:850:1*/ pc := 1024
-	/*line check/expr/call.ergo:850:1*/ for _, p := range params_1[0:n] {
+	/*line check/expr/call.ergo:850:1*/ for _, p := range rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](params_1, 0, n) {
 		/*line check/expr/call.ergo:851:2*/ if compiler_scheck_sexpr__namesParam(*s, p) {
 			/*line check/expr/call.ergo:852:3*/ preGeneric = true
 		}
@@ -256461,7 +256461,7 @@ func compiler_scheck_sexpr__trailingCall(env *ergo__Env, s *compiler_scheck_ssto
 								/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@931.5>check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:245:2*/ goto inl15
 							}
 							/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@931.5>check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:247:1*/ start_inl16 := int(p0_inl16.starts[int(k_inl16.a)])
-							/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@931.5>check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl14 = p0_inl16.extra[start_inl16 : start_inl16+int(k_inl16.b)]
+							/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@931.5>check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl14 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl16.extra, start_inl16, start_inl16+int(k_inl16.b))
 							/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@931.5>check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:248:1*/ goto inl15
 						}
 					}
@@ -256497,7 +256497,7 @@ func compiler_scheck_sexpr__trailingCall(env *ergo__Env, s *compiler_scheck_ssto
 			F1 option__Option[dense__ID[compiler_scheck_sstore__TKey]]
 		}{F0: false, F1: option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{})}
 	}
-	/*line check/expr/call.ergo:944:1*/ compiler_scheck_sexpr__args(env, s, k, t, c, params_1[0:n])
+	/*line check/expr/call.ergo:944:1*/ compiler_scheck_sexpr__args(env, s, k, t, c, rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](params_1, 0, n))
 	/*line check/expr/call.ergo:945:1*/ if !generic_1 && len(f.Params) > 0 && len((*s).OperandsOf(bsig)) == 3 {
 		/*line check/expr/call.ergo:949:10*/ ergo__compiler_scheck_sexpr__blockResultDropped(env, s, k, t, k.pnode(t.file, x), f, b, bsig, r)
 		/*line check/expr/call.ergo:950:2*/ return struct {
@@ -256560,7 +256560,7 @@ func compiler_scheck_sexpr__addUsedSig(s compiler_scheck_sstore__Store, t *compi
 				/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:245:2*/ goto inl0
 			}
 			/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:247:1*/ start_inl1 := int(p0_inl1.starts[int(k_inl1.a)])
-			/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:248:1*/ ops = p0_inl1.extra[start_inl1 : start_inl1+int(k_inl1.b)]
+			/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:248:1*/ ops = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl1.extra, start_inl1, start_inl1+int(k_inl1.b))
 			/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:248:1*/ goto inl0
 		}
 	}
@@ -256606,7 +256606,7 @@ func compiler_scheck_sexpr__sigParts(s compiler_scheck_sstore__Store, k compiler
 				/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@39.12>check/store/types_api.ergo@65.2:245:2*/ goto inl0
 			}
 			/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@39.12>check/store/types_api.ergo@65.2:247:1*/ start_inl1 := int(p0_inl1.starts[int(k_inl1.a)])
-			/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@39.12>check/store/types_api.ergo@65.2:248:1*/ ops = p0_inl1.extra[start_inl1 : start_inl1+int(k_inl1.b)]
+			/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@39.12>check/store/types_api.ergo@65.2:248:1*/ ops = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl1.extra, start_inl1, start_inl1+int(k_inl1.b))
 			/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@39.12>check/store/types_api.ergo@65.2:248:1*/ goto inl0
 		}
 	}
@@ -256620,7 +256620,7 @@ func compiler_scheck_sexpr__sigParts(s compiler_scheck_sstore__Store, k compiler
 	/*line check/expr/call.ergo:44:1*/ return struct {
 		F0 []dense__ID[compiler_scheck_sstore__TKey]
 		F1 dense__ID[compiler_scheck_sstore__TKey]
-	}{F0: ops[0:np], F1: ops[len(ops)-3]}
+	}{F0: rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](ops, 0, np), F1: ops[len(ops)-3]}
 }
 
 //line check/expr/call.ergo:39
@@ -256652,7 +256652,7 @@ func compiler_scheck_sexpr__dropsSite(s compiler_scheck_sstore__Store, k compile
 				/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@51.12>check/store/types_api.ergo@65.2:245:2*/ goto inl0
 			}
 			/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@51.12>check/store/types_api.ergo@65.2:247:1*/ start_inl1 := int(p0_inl1.starts[int(k_inl1.a)])
-			/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@51.12>check/store/types_api.ergo@65.2:248:1*/ ops = p0_inl1.extra[start_inl1 : start_inl1+int(k_inl1.b)]
+			/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@51.12>check/store/types_api.ergo@65.2:248:1*/ ops = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl1.extra, start_inl1, start_inl1+int(k_inl1.b))
 			/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@51.12>check/store/types_api.ergo@65.2:248:1*/ goto inl0
 		}
 	}
@@ -257654,7 +257654,7 @@ func compiler_scheck_sexpr__generic(env *ergo__Env, s *compiler_scheck_sstore__S
 			/*line check/expr/call.ergo:1989:3*/ {
 			}
 			/*line check/expr/call.ergo:1990:3*/ eops := slices.Clone[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]]((*s).OperandsOf(expected))
-			/*line check/expr/call.ergo:1991:3*/ if (*s).KindOfType(expected) != 13 || len(eops) < 3 || compiler_scheck_sexpr__paramsFree(*s, t.frame, frame, eops[0:len(eops)-3]) {
+			/*line check/expr/call.ergo:1991:3*/ if (*s).KindOfType(expected) != 13 || len(eops) < 3 || compiler_scheck_sexpr__paramsFree(*s, t.frame, frame, rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](eops, 0, len(eops)-3)) {
 				/*line check/expr/call.ergo:1992:4*/ fixed = false
 				/*line check/expr/call.ergo:1993:4*/ rest = append(rest, li)
 				/*line check/expr/call.ergo:1994:4*/ env.task.Check()
@@ -257818,7 +257818,7 @@ func compiler_scheck_sexpr__generic(env *ergo__Env, s *compiler_scheck_sstore__S
 							/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@2059.4>check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:245:2*/ goto inl27
 						}
 						/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@2059.4>check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:247:1*/ start_inl28 := int(p0_inl28.starts[int(k_inl28.a)])
-						/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@2059.4>check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl26 = p0_inl28.extra[start_inl28 : start_inl28+int(k_inl28.b)]
+						/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@2059.4>check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl26 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl28.extra, start_inl28, start_inl28+int(k_inl28.b))
 						/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@2059.4>check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:248:1*/ goto inl27
 					}
 				}
@@ -257843,7 +257843,7 @@ func compiler_scheck_sexpr__generic(env *ergo__Env, s *compiler_scheck_sstore__S
 					/*line check/expr/methods.ergo#ergo-inline-check/expr/call.ergo@2064.28:883:1*/ ops_inl30 := slices.Clone[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]]((*s).OperandsOf(v_18))
 					/*line check/expr/methods.ergo#ergo-inline-check/expr/call.ergo@2064.28:884:1*/ n_inl30 := len(ops_inl30)
 					/*line check/expr/call.ergo:2064:27*/ {
-						/*line check/expr/methods.ergo#ergo-inline-check/expr/call.ergo@2064.28:885:19*/ p2_inl31 := ops_inl30[1 : n_inl30-3]
+						/*line check/expr/methods.ergo#ergo-inline-check/expr/call.ergo@2064.28:885:19*/ p2_inl31 := rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](ops_inl30, 1, n_inl30-3)
 						/*line check/expr/methods.ergo#ergo-inline-check/expr/call.ergo@2064.28:885:31*/ p3_inl31 := ops_inl30[n_inl30-3]
 						/*line check/expr/methods.ergo#ergo-inline-check/expr/call.ergo@2064.28:885:41*/ p4_inl31 := ops_inl30[n_inl30-2]
 						/*line check/expr/methods.ergo#ergo-inline-check/expr/call.ergo@2064.28:885:51*/ p5_inl31 := ops_inl30[n_inl30-1]
@@ -259013,7 +259013,7 @@ func compiler_scheck_sexpr__methodOf(env *ergo__Env, s *compiler_scheck_sstore__
 					/*line check/store/pool.ergo#ergo-inline-check/expr/methods.ergo@428.13>check/store/types_api.ergo@65.2:245:2*/ goto inl10
 				}
 				/*line check/store/pool.ergo#ergo-inline-check/expr/methods.ergo@428.13>check/store/types_api.ergo@65.2:247:1*/ start_inl11 := int(p0_inl11.starts[int(k_inl11.a)])
-				/*line check/store/pool.ergo#ergo-inline-check/expr/methods.ergo@428.13>check/store/types_api.ergo@65.2:248:1*/ ops_1 = p0_inl11.extra[start_inl11 : start_inl11+int(k_inl11.b)]
+				/*line check/store/pool.ergo#ergo-inline-check/expr/methods.ergo@428.13>check/store/types_api.ergo@65.2:248:1*/ ops_1 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl11.extra, start_inl11, start_inl11+int(k_inl11.b))
 				/*line check/store/pool.ergo#ergo-inline-check/expr/methods.ergo@428.13>check/store/types_api.ergo@65.2:248:1*/ goto inl10
 			}
 		}
@@ -261883,7 +261883,7 @@ func compiler_scheck_sexpr__funcLitParamTypes(env *ergo__Env, s *compiler_scheck
 		/*line check/expr/assign.ergo:4281:1*/ es := n_1.Value
 		/*line check/expr/assign.ergo:4283:2*/ ops := slices.Clone[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]]((*s).OperandsOf(es))
 		/*line check/expr/assign.ergo:4284:2*/ if len(ops) >= 3 {
-			/*line check/expr/assign.ergo:4285:3*/ expParams = slices.Clone[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](ops[0 : len(ops)-3])
+			/*line check/expr/assign.ergo:4285:3*/ expParams = slices.Clone[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](ops, 0, len(ops)-3))
 		}
 	case uint8(1):
 		/*line check/expr/assign.ergo:4281:1*/ n_2 := option__None{}
@@ -263105,7 +263105,7 @@ func compiler_scheck_sexpr__expectedResult(s compiler_scheck_sstore__Store, w co
 							/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@1590.45>check/expr/typer.ergo@937.12>check/store/types_api.ergo@65.2:245:2*/ goto inl3
 						}
 						/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@1590.45>check/expr/typer.ergo@937.12>check/store/types_api.ergo@65.2:247:1*/ start_inl4 := int(p0_inl4.starts[int(k_inl4.a)])
-						/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@1590.45>check/expr/typer.ergo@937.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl2 = p0_inl4.extra[start_inl4 : start_inl4+int(k_inl4.b)]
+						/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@1590.45>check/expr/typer.ergo@937.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl2 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl4.extra, start_inl4, start_inl4+int(k_inl4.b))
 						/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@1590.45>check/expr/typer.ergo@937.12>check/store/types_api.ergo@65.2:248:1*/ goto inl3
 					}
 				}
@@ -263139,7 +263139,7 @@ func (t *compiler_scheck_sexpr__Typer) openTries() {
 //line check/expr/typer.ergo:1610:1
 func (t *compiler_scheck_sexpr__Typer) closeTries() compiler_scheck_sexpr__tryRow {
 	/*line check/expr/typer.ergo:1611:1*/ r := ergo__ClonetryRow(t.tries[len(t.tries)-1])
-	/*line check/expr/typer.ergo:1612:1*/ t.tries = t.tries[0 : len(t.tries)-1]
+	/*line check/expr/typer.ergo:1612:1*/ t.tries = rt.SliceCut[[]compiler_scheck_sexpr__tryRow, compiler_scheck_sexpr__tryRow](t.tries, 0, len(t.tries)-1)
 	/*line check/expr/typer.ergo:1613:1*/ return r
 }
 
@@ -263318,7 +263318,7 @@ func compiler_scheck_sexpr__closedRow(s compiler_scheck_sstore__Store, base int,
 					/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@1801.13>check/store/types_api.ergo@65.2:245:2*/ goto inl0
 				}
 				/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@1801.13>check/store/types_api.ergo@65.2:247:1*/ start_inl1 := int(p0_inl1.starts[int(k_inl1.a)])
-				/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@1801.13>check/store/types_api.ergo@65.2:248:1*/ ops = p0_inl1.extra[start_inl1 : start_inl1+int(k_inl1.b)]
+				/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@1801.13>check/store/types_api.ergo@65.2:248:1*/ ops = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl1.extra, start_inl1, start_inl1+int(k_inl1.b))
 				/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@1801.13>check/store/types_api.ergo@65.2:248:1*/ goto inl0
 			}
 		}
@@ -263613,7 +263613,7 @@ func compiler_scheck_sexpr__rowSubset(s compiler_scheck_sstore__Store, k compile
 				/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1316.11>check/store/types_api.ergo@65.2:245:2*/ goto inl0
 			}
 			/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1316.11>check/store/types_api.ergo@65.2:247:1*/ start_inl1 := int(p0_inl1.starts[int(k_inl1.a)])
-			/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1316.11>check/store/types_api.ergo@65.2:248:1*/ so = p0_inl1.extra[start_inl1 : start_inl1+int(k_inl1.b)]
+			/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1316.11>check/store/types_api.ergo@65.2:248:1*/ so = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl1.extra, start_inl1, start_inl1+int(k_inl1.b))
 			/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1316.11>check/store/types_api.ergo@65.2:248:1*/ goto inl0
 		}
 	}
@@ -263645,7 +263645,7 @@ func compiler_scheck_sexpr__rowSubset(s compiler_scheck_sstore__Store, k compile
 				/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1317.11>check/store/types_api.ergo@65.2:245:2*/ goto inl4
 			}
 			/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1317.11>check/store/types_api.ergo@65.2:247:1*/ start_inl5 := int(p0_inl5.starts[int(k_inl5.a)])
-			/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1317.11>check/store/types_api.ergo@65.2:248:1*/ po = p0_inl5.extra[start_inl5 : start_inl5+int(k_inl5.b)]
+			/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1317.11>check/store/types_api.ergo@65.2:248:1*/ po = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl5.extra, start_inl5, start_inl5+int(k_inl5.b))
 			/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@1317.11>check/store/types_api.ergo@65.2:248:1*/ goto inl4
 		}
 	}
@@ -264759,7 +264759,7 @@ func compiler_scheck_sexpr__optionTypeKind(s compiler_scheck_sstore__Store, k co
 						/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@618.14>check/store/types_api.ergo@65.2:245:2*/ goto inl2
 					}
 					/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@618.14>check/store/types_api.ergo@65.2:247:1*/ start_inl3 := int(p0_inl3.starts[int(k_inl3.a)])
-					/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@618.14>check/store/types_api.ergo@65.2:248:1*/ ops = p0_inl3.extra[start_inl3 : start_inl3+int(k_inl3.b)]
+					/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@618.14>check/store/types_api.ergo@65.2:248:1*/ ops = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl3.extra, start_inl3, start_inl3+int(k_inl3.b))
 					/*line check/store/pool.ergo#ergo-inline-check/expr/values.ergo@618.14>check/store/types_api.ergo@65.2:248:1*/ goto inl2
 				}
 			}
@@ -266299,7 +266299,7 @@ func compiler_scheck_sexpr__instanceIterableBindings(s compiler_scheck_sstore__S
 				/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@4072.12>check/store/types_api.ergo@65.2:245:2*/ goto inl0
 			}
 			/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@4072.12>check/store/types_api.ergo@65.2:247:1*/ start_inl1 := int(p0_inl1.starts[int(k_inl1.a)])
-			/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@4072.12>check/store/types_api.ergo@65.2:248:1*/ ops = p0_inl1.extra[start_inl1 : start_inl1+int(k_inl1.b)]
+			/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@4072.12>check/store/types_api.ergo@65.2:248:1*/ ops = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl1.extra, start_inl1, start_inl1+int(k_inl1.b))
 			/*line check/store/pool.ergo#ergo-inline-check/expr/assign.ergo@4072.12>check/store/types_api.ergo@65.2:248:1*/ goto inl0
 		}
 	}
@@ -267596,7 +267596,7 @@ func compiler_scheck_sexpr__wireOf(s compiler_scheck_sstore__Store, k compiler_s
 					/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@639.13>check/store/types_api.ergo@65.2:245:2*/ goto inl3
 				}
 				/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@639.13>check/store/types_api.ergo@65.2:247:1*/ start_inl4 := int(p0_inl4.starts[int(k_inl4.a)])
-				/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@639.13>check/store/types_api.ergo@65.2:248:1*/ ops = p0_inl4.extra[start_inl4 : start_inl4+int(k_inl4.b)]
+				/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@639.13>check/store/types_api.ergo@65.2:248:1*/ ops = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl4.extra, start_inl4, start_inl4+int(k_inl4.b))
 				/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@639.13>check/store/types_api.ergo@65.2:248:1*/ goto inl3
 			}
 		}
@@ -267674,7 +267674,7 @@ func compiler_scheck_sexpr__pairOf(s compiler_scheck_sstore__Store, k compiler_s
 				/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@667.11>check/store/types_api.ergo@65.2:245:2*/ goto inl0
 			}
 			/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@667.11>check/store/types_api.ergo@65.2:247:1*/ start_inl1 := int(p0_inl1.starts[int(k_inl1.a)])
-			/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@667.11>check/store/types_api.ergo@65.2:248:1*/ ps = p0_inl1.extra[start_inl1 : start_inl1+int(k_inl1.b)]
+			/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@667.11>check/store/types_api.ergo@65.2:248:1*/ ps = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl1.extra, start_inl1, start_inl1+int(k_inl1.b))
 			/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@667.11>check/store/types_api.ergo@65.2:248:1*/ goto inl0
 		}
 	}
@@ -267707,7 +267707,7 @@ func compiler_scheck_sexpr__pairOf(s compiler_scheck_sstore__Store, k compiler_s
 				/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@668.11>check/store/types_api.ergo@65.2:245:2*/ goto inl4
 			}
 			/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@668.11>check/store/types_api.ergo@65.2:247:1*/ start_inl5 := int(p0_inl5.starts[int(k_inl5.a)])
-			/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@668.11>check/store/types_api.ergo@65.2:248:1*/ ws = p0_inl5.extra[start_inl5 : start_inl5+int(k_inl5.b)]
+			/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@668.11>check/store/types_api.ergo@65.2:248:1*/ ws = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl5.extra, start_inl5, start_inl5+int(k_inl5.b))
 			/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@668.11>check/store/types_api.ergo@65.2:248:1*/ goto inl4
 		}
 	}
@@ -267834,7 +267834,7 @@ func compiler_scheck_sexpr__depHasWirePair(s compiler_scheck_sstore__Store, k co
 							/*line check/store/pool.ergo#ergo-inline-check/expr/wire_reason.ergo@208.10>check/expr/typer.ergo@937.12>check/store/types_api.ergo@65.2:245:2*/ goto inl5
 						}
 						/*line check/store/pool.ergo#ergo-inline-check/expr/wire_reason.ergo@208.10>check/expr/typer.ergo@937.12>check/store/types_api.ergo@65.2:247:1*/ start_inl6 := int(p0_inl6.starts[int(k_inl6.a)])
-						/*line check/store/pool.ergo#ergo-inline-check/expr/wire_reason.ergo@208.10>check/expr/typer.ergo@937.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl4 = p0_inl6.extra[start_inl6 : start_inl6+int(k_inl6.b)]
+						/*line check/store/pool.ergo#ergo-inline-check/expr/wire_reason.ergo@208.10>check/expr/typer.ergo@937.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl4 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl6.extra, start_inl6, start_inl6+int(k_inl6.b))
 						/*line check/store/pool.ergo#ergo-inline-check/expr/wire_reason.ergo@208.10>check/expr/typer.ergo@937.12>check/store/types_api.ergo@65.2:248:1*/ goto inl5
 					}
 				}
@@ -267935,7 +267935,7 @@ func compiler_scheck_sexpr__depHasWirePair(s compiler_scheck_sstore__Store, k co
 						/*line check/store/pool.ergo#ergo-inline-check/expr/wire_reason.ergo@226.14>check/store/types_api.ergo@65.2:245:2*/ goto inl11
 					}
 					/*line check/store/pool.ergo#ergo-inline-check/expr/wire_reason.ergo@226.14>check/store/types_api.ergo@65.2:247:1*/ start_inl12 := int(p0_inl12.starts[int(k_inl12.a)])
-					/*line check/store/pool.ergo#ergo-inline-check/expr/wire_reason.ergo@226.14>check/store/types_api.ergo@65.2:248:1*/ ops = p0_inl12.extra[start_inl12 : start_inl12+int(k_inl12.b)]
+					/*line check/store/pool.ergo#ergo-inline-check/expr/wire_reason.ergo@226.14>check/store/types_api.ergo@65.2:248:1*/ ops = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl12.extra, start_inl12, start_inl12+int(k_inl12.b))
 					/*line check/store/pool.ergo#ergo-inline-check/expr/wire_reason.ergo@226.14>check/store/types_api.ergo@65.2:248:1*/ goto inl11
 				}
 			}
@@ -268599,7 +268599,7 @@ func (t *compiler_ssemhash__tarjan) closePart(v int) {
 	/*line semhash/semhash.ergo:655:1*/ part := []int{}
 	/*line semhash/semhash.ergo:656:1*/ for {
 		/*line semhash/semhash.ergo:657:2*/ x := t.stack[len(t.stack)-1]
-		/*line semhash/semhash.ergo:658:2*/ t.stack = t.stack[0 : len(t.stack)-1]
+		/*line semhash/semhash.ergo:658:2*/ t.stack = rt.SliceCut[[]int, int](t.stack, 0, len(t.stack)-1)
 		/*line semhash/semhash.ergo:659:2*/ t.on[x] = false
 		/*line semhash/semhash.ergo:660:2*/ part = append(part, x)
 		/*line semhash/semhash.ergo:661:2*/ if x == v {
@@ -268851,7 +268851,7 @@ func compiler_slint__shortCircuits(p compiler_ssyntax__Parsed, root dense__ID[co
 	/*line lint/metrics.ergo:805:1*/ stack := append(slices.Grow[[]uint32, uint32]([]uint32{}, 4), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(root), "uint32", "metrics.ergo:805:27"))
 	/*line lint/metrics.ergo:806:1*/ for len(stack) > 0 {
 		/*line lint/metrics.ergo:807:2*/ cur := stack[len(stack)-1]
-		/*line lint/metrics.ergo:808:2*/ stack = stack[:len(stack)-1]
+		/*line lint/metrics.ergo:808:2*/ stack = rt.SliceCut[[]uint32, uint32](stack, 0, len(stack)-1)
 		/*line lint/metrics.ergo:809:2*/ var id dense__ID[compiler_ssyntax__Node]
 		/*line lint/metrics.ergo:809:2*/ {
 			/*line lint/metrics.ergo:809:28*/ p1_inl0 := int(cur)
@@ -268914,7 +268914,7 @@ func compiler_slint__cogNode(p compiler_ssyntax__Parsed, root dense__ID[compiler
 	/*line lint/metrics.ergo:276:1*/ local := append(slices.Grow[[]uint32, uint32]([]uint32{}, 4), ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(root), "uint32", "metrics.ergo:276:27"))
 	/*line lint/metrics.ergo:277:1*/ for len(local) > 0 {
 		/*line lint/metrics.ergo:278:2*/ cur := local[len(local)-1]
-		/*line lint/metrics.ergo:279:2*/ local = local[:len(local)-1]
+		/*line lint/metrics.ergo:279:2*/ local = rt.SliceCut[[]uint32, uint32](local, 0, len(local)-1)
 		/*line lint/metrics.ergo:280:2*/ var id dense__ID[compiler_ssyntax__Node]
 		/*line lint/metrics.ergo:280:2*/ {
 			/*line lint/metrics.ergo:280:28*/ p1_inl0 := int(cur)
@@ -269096,8 +269096,8 @@ func compiler_slint__cogNode(p compiler_ssyntax__Parsed, root dense__ID[compiler
 			}
 			/*line lint/metrics.ergo:346:3*/ op := p.TokKind(b.Op)
 			/*line lint/metrics.ergo:347:3*/ if op == uint8(35) || op == uint8(36) {
-				/*line lint/metrics.ergo:348:4*/ sc.boolOps = sc.boolOps[:0]
-				/*line lint/metrics.ergo:349:4*/ sc.operands = sc.operands[:0]
+				/*line lint/metrics.ergo:348:4*/ sc.boolOps = rt.SliceCut[[]uint8, uint8](sc.boolOps, 0, 0)
+				/*line lint/metrics.ergo:349:4*/ sc.operands = rt.SliceCut[[]uint32, uint32](sc.operands, 0, 0)
 				/*line lint/metrics.ergo:350:4*/ compiler_slint__collectBoolRun(p, id, sc)
 				/*line lint/metrics.ergo:351:4*/ total += 1
 				/*line lint/metrics.ergo:352:4*/ r_3 := ergo__Range[int]{Start: 1, End: len(sc.boolOps)}
@@ -269129,7 +269129,7 @@ func compiler_slint__cogNode(p compiler_ssyntax__Parsed, root dense__ID[compiler
 		/*line lint/metrics.ergo:368:2*/ var st44 []uint32
 		/*line lint/metrics.ergo:368:2*/ {
 			/*line lint/metrics.ergo:368:32*/ p0_inl14 := t
-			/*line lint/metrics.ergo:368:39*/ p2_inl14 := sc.children[:0]
+			/*line lint/metrics.ergo:368:39*/ p2_inl14 := rt.SliceCut[[]uint32, uint32](sc.children, 0, 0)
 			/*line syntax/access.ergo#ergo-inline-lint/metrics.ergo@368.17:101:66*/ st44 = p0_inl14.ergo__compiler_ssyntax__childrenOwned(ergo.Narrow[uint32, int](dense__IDIndexMono_i1428406671(id), "uint32", "access.ergo:101:79"), p2_inl14)
 		}
 		/*line lint/metrics.ergo:368:2*/ sc.children = st44
@@ -269247,7 +269247,7 @@ func (p *compiler_ssyntax__parser) parseInterpolated() uint32 {
 		/*line syntax/parse_expr.ergo:419:32*/ p2_inl9 := uint32(0)
 		/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@419.2:174:1*/ start_inl9 := p0_inl9.ne
 		/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@419.2:175:1*/ count_inl9 := p0_inl9.top - m
-		/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@419.2:176:1*/ p0_inl9.extra = append(p0_inl9.extra, p0_inl9.stack[m:p0_inl9.top]...)
+		/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@419.2:176:1*/ p0_inl9.extra = append(p0_inl9.extra, rt.SliceCut[[]uint32, uint32](p0_inl9.stack, m, p0_inl9.top)...)
 		/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@419.2:177:1*/ p0_inl9.ne = start_inl9 + count_inl9
 		/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@419.2:178:1*/ p0_inl9.top = m
 		/*line syntax/parse_expr.ergo:419:1*/ {
@@ -269539,7 +269539,7 @@ func (p *compiler_ssyntax__parser) parseWith() uint32 {
 			/*line syntax/view.ergo#ergo-inline-syntax/parse_expr.ergo@891.2:756:19*/ p2_inl26 := uint32(0)
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@891.2>syntax/view.ergo@756.2:174:1*/ start_inl26 := p0_inl25.ne
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@891.2>syntax/view.ergo@756.2:175:1*/ count_inl26 := p0_inl25.top - m
-			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@891.2>syntax/view.ergo@756.2:176:1*/ p0_inl25.extra = append(p0_inl25.extra, p0_inl25.stack[m:p0_inl25.top]...)
+			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@891.2>syntax/view.ergo@756.2:176:1*/ p0_inl25.extra = append(p0_inl25.extra, rt.SliceCut[[]uint32, uint32](p0_inl25.stack, m, p0_inl25.top)...)
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@891.2>syntax/view.ergo@756.2:177:1*/ p0_inl25.ne = start_inl26 + count_inl26
 			/*line syntax/tree.ergo#ergo-inline-syntax/parse_expr.ergo@891.2>syntax/view.ergo@756.2:178:1*/ p0_inl25.top = m
 			/*line syntax/parse_expr.ergo:891:1*/ {
@@ -269711,7 +269711,7 @@ func (t *compiler_ssyntax__Tree) mkSlice(m int, x uint32, lbrack int, low uint32
 		/*line syntax/view.ergo:747:20*/ p2_inl0 := ergo.Narrow[uint32, int](lbrack, "uint32", "view.ergo:747:21")
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@747.2:174:1*/ start_inl0 := t.ne
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@747.2:175:1*/ count_inl0 := t.top - m
-		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@747.2:176:1*/ t.extra = append(t.extra, t.stack[m:t.top]...)
+		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@747.2:176:1*/ t.extra = append(t.extra, rt.SliceCut[[]uint32, uint32](t.stack, m, t.top)...)
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@747.2:177:1*/ t.ne = start_inl0 + count_inl0
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@747.2:178:1*/ t.top = m
 		/*line syntax/view.ergo:747:1*/ {
@@ -269766,7 +269766,7 @@ func (t *compiler_ssyntax__Tree) mkCall(m int, fun uint32, lparen uint32, rparen
 		/*line syntax/view.ergo:756:19*/ p2_inl0 := uint32(0)
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@756.2:174:1*/ start_inl0 := t.ne
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@756.2:175:1*/ count_inl0 := t.top - m
-		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@756.2:176:1*/ t.extra = append(t.extra, t.stack[m:t.top]...)
+		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@756.2:176:1*/ t.extra = append(t.extra, rt.SliceCut[[]uint32, uint32](t.stack, m, t.top)...)
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@756.2:177:1*/ t.ne = start_inl0 + count_inl0
 		/*line syntax/tree.ergo#ergo-inline-syntax/view.ergo@756.2:178:1*/ t.top = m
 		/*line syntax/view.ergo:756:1*/ {
@@ -271540,7 +271540,7 @@ func compiler_scheck_sexpr__wireEach(env *ergo__Env, s *compiler_scheck_sstore__
 							/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@531.8>check/expr/values.ergo@618.14>check/store/types_api.ergo@65.2:245:2*/ goto inl18
 						}
 						/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@531.8>check/expr/values.ergo@618.14>check/store/types_api.ergo@65.2:247:1*/ start_inl19 := int(p0_inl19.starts[int(k_inl19.a)])
-						/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@531.8>check/expr/values.ergo@618.14>check/store/types_api.ergo@65.2:248:1*/ ops_inl15 = p0_inl19.extra[start_inl19 : start_inl19+int(k_inl19.b)]
+						/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@531.8>check/expr/values.ergo@618.14>check/store/types_api.ergo@65.2:248:1*/ ops_inl15 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl19.extra, start_inl19, start_inl19+int(k_inl19.b))
 						/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@531.8>check/expr/values.ergo@618.14>check/store/types_api.ergo@65.2:248:1*/ goto inl18
 					}
 				}
@@ -271713,7 +271713,7 @@ func compiler_scheck_sexpr__wireEach(env *ergo__Env, s *compiler_scheck_sstore__
 								/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@667.11>check/store/types_api.ergo@65.2:245:2*/ goto inl26
 							}
 							/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@667.11>check/store/types_api.ergo@65.2:247:1*/ start_inl27 := int(p0_inl27.starts[int(k_inl27.a)])
-							/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@667.11>check/store/types_api.ergo@65.2:248:1*/ ps = p0_inl27.extra[start_inl27 : start_inl27+int(k_inl27.b)]
+							/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@667.11>check/store/types_api.ergo@65.2:248:1*/ ps = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl27.extra, start_inl27, start_inl27+int(k_inl27.b))
 							/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@667.11>check/store/types_api.ergo@65.2:248:1*/ goto inl26
 						}
 					}
@@ -271746,7 +271746,7 @@ func compiler_scheck_sexpr__wireEach(env *ergo__Env, s *compiler_scheck_sstore__
 								/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@668.11>check/store/types_api.ergo@65.2:245:2*/ goto inl30
 							}
 							/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@668.11>check/store/types_api.ergo@65.2:247:1*/ start_inl31 := int(p0_inl31.starts[int(k_inl31.a)])
-							/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@668.11>check/store/types_api.ergo@65.2:248:1*/ ws = p0_inl31.extra[start_inl31 : start_inl31+int(k_inl31.b)]
+							/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@668.11>check/store/types_api.ergo@65.2:248:1*/ ws = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl31.extra, start_inl31, start_inl31+int(k_inl31.b))
 							/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@668.11>check/store/types_api.ergo@65.2:248:1*/ goto inl30
 						}
 					}
@@ -271863,7 +271863,7 @@ func compiler_scheck_sexpr__wireEach(env *ergo__Env, s *compiler_scheck_sstore__
 							/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@595.12>check/expr/wire.ergo@692.13>check/store/types_api.ergo@65.2:245:2*/ goto inl38
 						}
 						/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@595.12>check/expr/wire.ergo@692.13>check/store/types_api.ergo@65.2:247:1*/ start_inl39 := int(p0_inl39.starts[int(k_inl39.a)])
-						/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@595.12>check/expr/wire.ergo@692.13>check/store/types_api.ergo@65.2:248:1*/ ops_inl34 = p0_inl39.extra[start_inl39 : start_inl39+int(k_inl39.b)]
+						/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@595.12>check/expr/wire.ergo@692.13>check/store/types_api.ergo@65.2:248:1*/ ops_inl34 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl39.extra, start_inl39, start_inl39+int(k_inl39.b))
 						/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@595.12>check/expr/wire.ergo@692.13>check/store/types_api.ergo@65.2:248:1*/ goto inl38
 					}
 				}
@@ -271965,7 +271965,7 @@ func compiler_scheck_sexpr__onLocalType(s compiler_scheck_sstore__Store, f compi
 				/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@1312.12>check/store/types_api.ergo@65.2:245:2*/ goto inl0
 			}
 			/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@1312.12>check/store/types_api.ergo@65.2:247:1*/ start_inl1 := int(p0_inl1.starts[int(k_inl1.a)])
-			/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@1312.12>check/store/types_api.ergo@65.2:248:1*/ ops = p0_inl1.extra[start_inl1 : start_inl1+int(k_inl1.b)]
+			/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@1312.12>check/store/types_api.ergo@65.2:248:1*/ ops = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl1.extra, start_inl1, start_inl1+int(k_inl1.b))
 			/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@1312.12>check/store/types_api.ergo@65.2:248:1*/ goto inl0
 		}
 	}
@@ -272893,7 +272893,7 @@ func compiler_scheck_sexpr__callMethodFn(env *ergo__Env, s *compiler_scheck_ssto
 			/*line check/expr/methods.ergo#ergo-inline-check/expr/call.ergo@1553.19:883:1*/ ops_inl8 := slices.Clone[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]]((*s).OperandsOf(v_2))
 			/*line check/expr/methods.ergo#ergo-inline-check/expr/call.ergo@1553.19:884:1*/ n_inl8 := len(ops_inl8)
 			/*line check/expr/call.ergo:1553:18*/ {
-				/*line check/expr/methods.ergo#ergo-inline-check/expr/call.ergo@1553.19:885:19*/ p2_inl9 := ops_inl8[1 : n_inl8-3]
+				/*line check/expr/methods.ergo#ergo-inline-check/expr/call.ergo@1553.19:885:19*/ p2_inl9 := rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](ops_inl8, 1, n_inl8-3)
 				/*line check/expr/methods.ergo#ergo-inline-check/expr/call.ergo@1553.19:885:31*/ p3_inl9 := ops_inl8[n_inl8-3]
 				/*line check/expr/methods.ergo#ergo-inline-check/expr/call.ergo@1553.19:885:41*/ p4_inl9 := ops_inl8[n_inl8-2]
 				/*line check/expr/methods.ergo#ergo-inline-check/expr/call.ergo@1553.19:885:51*/ p5_inl9 := ops_inl8[n_inl8-1]
@@ -273085,7 +273085,7 @@ func compiler_scheck_sexpr__callMethodFn(env *ergo__Env, s *compiler_scheck_ssto
 					/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@1555.2>check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:245:2*/ goto inl18
 				}
 				/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@1555.2>check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:247:1*/ start_inl19 := int(p0_inl19.starts[int(k_inl19.a)])
-				/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@1555.2>check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl17 = p0_inl19.extra[start_inl19 : start_inl19+int(k_inl19.b)]
+				/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@1555.2>check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl17 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl19.extra, start_inl19, start_inl19+int(k_inl19.b))
 				/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@1555.2>check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:248:1*/ goto inl18
 			}
 		}
@@ -273122,7 +273122,7 @@ func compiler_scheck_sexpr__callMethodFn(env *ergo__Env, s *compiler_scheck_ssto
 			/*line check/expr/rules.ergo#ergo-inline-check/expr/call.ergo@1557.2:365:2*/ t.LookupDiags = append(t.LookupDiags, compiler_scheck_sexpr__LookupDiag{File: t.file, At: x, Code: "S108", Message: few_inl21 + " arguments: want " + strconv.FormatInt(int64(p4_inl21-p5_inl21), 10) + ", have " + strconv.FormatInt(int64(p3_inl21-p5_inl21), 10)})
 		}
 	}
-	/*line check/expr/call.ergo:1558:1*/ compiler_scheck_sexpr__args(env, s, k, t, c, params_1[1:len(params_1)])
+	/*line check/expr/call.ergo:1558:1*/ compiler_scheck_sexpr__args(env, s, k, t, c, rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](params_1, 1, len(params_1)))
 	/*line check/expr/call.ergo:1559:1*/ {
 		/*line check/expr/call.ergo:1559:10*/ p0_inl23 := *s
 		/*line check/expr/call.ergo:1559:10*/ _ = p0_inl23
@@ -273927,7 +273927,7 @@ func compiler_scheck_sexpr__blockResult(env *ergo__Env, s *compiler_scheck_sstor
 							/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@1039.4>check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:245:2*/ goto inl6
 						}
 						/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@1039.4>check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:247:1*/ start_inl7 := int(p0_inl7.starts[int(k_inl7.a)])
-						/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@1039.4>check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl5 = p0_inl7.extra[start_inl7 : start_inl7+int(k_inl7.b)]
+						/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@1039.4>check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl5 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl7.extra, start_inl7, start_inl7+int(k_inl7.b))
 						/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@1039.4>check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:248:1*/ goto inl6
 					}
 				}
@@ -274121,7 +274121,7 @@ func ergo__compiler_scheck_sexpr__blockResultDropped(env *ergo__Env, s *compiler
 							/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@1039.4>check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:245:2*/ goto inl6
 						}
 						/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@1039.4>check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:247:1*/ start_inl7 := int(p0_inl7.starts[int(k_inl7.a)])
-						/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@1039.4>check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl5 = p0_inl7.extra[start_inl7 : start_inl7+int(k_inl7.b)]
+						/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@1039.4>check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl5 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl7.extra, start_inl7, start_inl7+int(k_inl7.b))
 						/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@1039.4>check/expr/typer.ergo@1660.12>check/store/types_api.ergo@65.2:248:1*/ goto inl6
 					}
 				}
@@ -274154,7 +274154,7 @@ func ergo__compiler_scheck_sexpr__blockResultDropped(env *ergo__Env, s *compiler
 //line check/expr/typer.ergo:1610:1
 func (t *compiler_scheck_sexpr__Typer) closeTriesDropped() {
 	/*line check/expr/typer.ergo:1611:1*/ r := ergo__ClonetryRow(t.tries[len(t.tries)-1])
-	/*line check/expr/typer.ergo:1612:1*/ t.tries = t.tries[0 : len(t.tries)-1]
+	/*line check/expr/typer.ergo:1612:1*/ t.tries = rt.SliceCut[[]compiler_scheck_sexpr__tryRow, compiler_scheck_sexpr__tryRow](t.tries, 0, len(t.tries)-1)
 	/*line check/expr/typer.ergo:1613:1*/ _ = r
 }
 
@@ -274201,7 +274201,7 @@ func compiler_scheck_sexpr__addUseElems(s compiler_scheck_sstore__Store, t *comp
 							/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@1644.16>check/store/types_api.ergo@65.2:245:2*/ goto inl1
 						}
 						/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@1644.16>check/store/types_api.ergo@65.2:247:1*/ start_inl2 := int(p0_inl2.starts[int(k_inl2.a)])
-						/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@1644.16>check/store/types_api.ergo@65.2:248:1*/ inner = p0_inl2.extra[start_inl2 : start_inl2+int(k_inl2.b)]
+						/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@1644.16>check/store/types_api.ergo@65.2:248:1*/ inner = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl2.extra, start_inl2, start_inl2+int(k_inl2.b))
 						/*line check/store/pool.ergo#ergo-inline-check/expr/typer.ergo@1644.16>check/store/types_api.ergo@65.2:248:1*/ goto inl1
 					}
 				}
@@ -275268,7 +275268,7 @@ func compiler_scheck_sexpr__machineViewType(env *ergo__Env, s *compiler_scheck_s
 					/*line check/expr/call.ergo:2794:34*/ inputT = iops[0]
 				} else {
 					/*line check/expr/call.ergo:2794:51*/ {
-						/*line check/expr/call.ergo:2794:67*/ p2_inl45 := iops[0 : len(iops)-3]
+						/*line check/expr/call.ergo:2794:67*/ p2_inl45 := rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](iops, 0, len(iops)-3)
 						/*line check/store/types_api.ergo#ergo-inline-check/expr/call.ergo@2794.52:114:63*/ inputT = (&s.pool).composite(env, 12, p2_inl45)
 					}
 				}
@@ -275807,7 +275807,7 @@ func compiler_scheck_sexpr__withoutFirst(env *ergo__Env, s *compiler_scheck_ssto
 	/*line check/expr/methods.ergo:884:1*/ n := len(ops)
 	/*line check/expr/methods.ergo:885:1*/ var v dense__ID[compiler_scheck_sstore__TKey]
 	/*line check/expr/methods.ergo:885:1*/ {
-		/*line check/expr/methods.ergo:885:19*/ p2_inl0 := ops[1 : n-3]
+		/*line check/expr/methods.ergo:885:19*/ p2_inl0 := rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](ops, 1, n-3)
 		/*line check/expr/methods.ergo:885:31*/ p3_inl0 := ops[n-3]
 		/*line check/expr/methods.ergo:885:41*/ p4_inl0 := ops[n-2]
 		/*line check/expr/methods.ergo:885:51*/ p5_inl0 := ops[n-1]
@@ -276723,7 +276723,7 @@ func compiler_scheck_sexpr__derivedProviderFieldOf(env *ergo__Env, s *compiler_s
 	/*line check/expr/call.ergo:2936:1*/ np := len((*s).OperandsOf(sig)) - 3
 	/*line check/expr/call.ergo:2937:1*/ ts := []dense__ID[compiler_scheck_sstore__TKey]{}
 	/*line check/expr/call.ergo:2938:1*/ pc_1 := 1024
-	/*line check/expr/call.ergo:2938:1*/ for _, x := range slices.Clone[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]]((*s).OperandsOf(sig))[0:np] {
+	/*line check/expr/call.ergo:2938:1*/ for _, x := range rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](slices.Clone[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]]((*s).OperandsOf(sig)), 0, np) {
 		/*line check/expr/call.ergo:2939:2*/ ts = append(ts, compiler_scheck_sinfer__Unmarked(*s, x))
 		/*line check/expr/call.ergo:2938:1*/ {
 			/*line check/expr/call.ergo:2938:1*/ pc_1 -= 1
@@ -277241,7 +277241,7 @@ func compiler_scheck_sexpr__sameHead(s compiler_scheck_sstore__Store, p dense__I
 							/*line check/store/pool.ergo#ergo-inline-check/expr/methods.ergo@185.14>check/store/types_api.ergo@65.2:245:2*/ goto inl3
 						}
 						/*line check/store/pool.ergo#ergo-inline-check/expr/methods.ergo@185.14>check/store/types_api.ergo@65.2:247:1*/ start_inl4 := int(p0_inl4.starts[int(k_inl4.a)])
-						/*line check/store/pool.ergo#ergo-inline-check/expr/methods.ergo@185.14>check/store/types_api.ergo@65.2:248:1*/ ro = p0_inl4.extra[start_inl4 : start_inl4+int(k_inl4.b)]
+						/*line check/store/pool.ergo#ergo-inline-check/expr/methods.ergo@185.14>check/store/types_api.ergo@65.2:248:1*/ ro = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl4.extra, start_inl4, start_inl4+int(k_inl4.b))
 						/*line check/store/pool.ergo#ergo-inline-check/expr/methods.ergo@185.14>check/store/types_api.ergo@65.2:248:1*/ goto inl3
 					}
 				}
@@ -277601,7 +277601,7 @@ func compiler_scheck_sexpr__ownerHasSameNamed(s compiler_scheck_sstore__Store, k
 						/*line check/store/pool.ergo#ergo-inline-check/expr/claim_lookup.ergo@353.14>check/store/types_api.ergo@65.2:245:2*/ goto inl3
 					}
 					/*line check/store/pool.ergo#ergo-inline-check/expr/claim_lookup.ergo@353.14>check/store/types_api.ergo@65.2:247:1*/ start_inl4 := int(p0_inl4.starts[int(k_inl4.a)])
-					/*line check/store/pool.ergo#ergo-inline-check/expr/claim_lookup.ergo@353.14>check/store/types_api.ergo@65.2:248:1*/ ops = p0_inl4.extra[start_inl4 : start_inl4+int(k_inl4.b)]
+					/*line check/store/pool.ergo#ergo-inline-check/expr/claim_lookup.ergo@353.14>check/store/types_api.ergo@65.2:248:1*/ ops = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl4.extra, start_inl4, start_inl4+int(k_inl4.b))
 					/*line check/store/pool.ergo#ergo-inline-check/expr/claim_lookup.ergo@353.14>check/store/types_api.ergo@65.2:248:1*/ goto inl3
 				}
 			}
@@ -278224,7 +278224,7 @@ func compiler_scheck_sexpr__joinAndNames(names []string) string {
 	case 1:
 		/*line check/expr/value_rules.ergo:246:2*/ return names[0]
 	}
-	/*line check/expr/value_rules.ergo:248:1*/ return ergo.StringsJoin(names[0:n-1], ", ") + " and " + names[n-1]
+	/*line check/expr/value_rules.ergo:248:1*/ return ergo.StringsJoin(rt.SliceCut[[]string, string](names, 0, n-1), ", ") + " and " + names[n-1]
 }
 
 //line check/expr/value_rules.ergo:241
@@ -279567,7 +279567,7 @@ func compiler_scheck_sexpr__wiredDecodeImported(env *ergo__Env, s *compiler_sche
 						/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@722.14>check/store/types_api.ergo@65.2:245:2*/ goto inl0
 					}
 					/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@722.14>check/store/types_api.ergo@65.2:247:1*/ start_inl1 := int(p0_inl1.starts[int(k_inl1.a)])
-					/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@722.14>check/store/types_api.ergo@65.2:248:1*/ ops = p0_inl1.extra[start_inl1 : start_inl1+int(k_inl1.b)]
+					/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@722.14>check/store/types_api.ergo@65.2:248:1*/ ops = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl1.extra, start_inl1, start_inl1+int(k_inl1.b))
 					/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@722.14>check/store/types_api.ergo@65.2:248:1*/ goto inl0
 				}
 			}
@@ -279696,7 +279696,7 @@ func compiler_scheck_sexpr__wiredDecodeImported(env *ergo__Env, s *compiler_sche
 						/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@734.13>check/store/types_api.ergo@65.2:245:2*/ goto inl10
 					}
 					/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@734.13>check/store/types_api.ergo@65.2:247:1*/ start_inl11 := int(p0_inl11.starts[int(k_inl11.a)])
-					/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@734.13>check/store/types_api.ergo@65.2:248:1*/ ps = p0_inl11.extra[start_inl11 : start_inl11+int(k_inl11.b)]
+					/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@734.13>check/store/types_api.ergo@65.2:248:1*/ ps = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl11.extra, start_inl11, start_inl11+int(k_inl11.b))
 					/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@734.13>check/store/types_api.ergo@65.2:248:1*/ goto inl10
 				}
 			}
@@ -279729,7 +279729,7 @@ func compiler_scheck_sexpr__wiredDecodeImported(env *ergo__Env, s *compiler_sche
 						/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@735.13>check/store/types_api.ergo@65.2:245:2*/ goto inl14
 					}
 					/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@735.13>check/store/types_api.ergo@65.2:247:1*/ start_inl15 := int(p0_inl15.starts[int(k_inl15.a)])
-					/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@735.13>check/store/types_api.ergo@65.2:248:1*/ ws = p0_inl15.extra[start_inl15 : start_inl15+int(k_inl15.b)]
+					/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@735.13>check/store/types_api.ergo@65.2:248:1*/ ws = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl15.extra, start_inl15, start_inl15+int(k_inl15.b))
 					/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@735.13>check/store/types_api.ergo@65.2:248:1*/ goto inl14
 				}
 			}
@@ -279818,7 +279818,7 @@ func compiler_scheck_sexpr__wiredDecodeImported(env *ergo__Env, s *compiler_sche
 							/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@753.12>check/expr/wire.ergo@692.13>check/store/types_api.ergo@65.2:245:2*/ goto inl22
 						}
 						/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@753.12>check/expr/wire.ergo@692.13>check/store/types_api.ergo@65.2:247:1*/ start_inl23 := int(p0_inl23.starts[int(k_inl23.a)])
-						/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@753.12>check/expr/wire.ergo@692.13>check/store/types_api.ergo@65.2:248:1*/ ops_inl18 = p0_inl23.extra[start_inl23 : start_inl23+int(k_inl23.b)]
+						/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@753.12>check/expr/wire.ergo@692.13>check/store/types_api.ergo@65.2:248:1*/ ops_inl18 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl23.extra, start_inl23, start_inl23+int(k_inl23.b))
 						/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@753.12>check/expr/wire.ergo@692.13>check/store/types_api.ergo@65.2:248:1*/ goto inl22
 					}
 				}
@@ -279864,7 +279864,7 @@ func compiler_scheck_sexpr__wiredDecodeImported(env *ergo__Env, s *compiler_sche
 						/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@755.14>check/store/types_api.ergo@65.2:245:2*/ goto inl25
 					}
 					/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@755.14>check/store/types_api.ergo@65.2:247:1*/ start_inl26 := int(p0_inl26.starts[int(k_inl26.a)])
-					/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@755.14>check/store/types_api.ergo@65.2:248:1*/ ops_1 = p0_inl26.extra[start_inl26 : start_inl26+int(k_inl26.b)]
+					/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@755.14>check/store/types_api.ergo@65.2:248:1*/ ops_1 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl26.extra, start_inl26, start_inl26+int(k_inl26.b))
 					/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@755.14>check/store/types_api.ergo@65.2:248:1*/ goto inl25
 				}
 			}
@@ -280072,7 +280072,7 @@ func compiler_scheck_sexpr__wiredDecodeReadOf(env *ergo__Env, fs compiler_scheck
 					/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@692.13>check/store/types_api.ergo@65.2:245:2*/ goto inl3
 				}
 				/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@692.13>check/store/types_api.ergo@65.2:247:1*/ start_inl4 := int(p0_inl4.starts[int(k_inl4.a)])
-				/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@692.13>check/store/types_api.ergo@65.2:248:1*/ ops = p0_inl4.extra[start_inl4 : start_inl4+int(k_inl4.b)]
+				/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@692.13>check/store/types_api.ergo@65.2:248:1*/ ops = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl4.extra, start_inl4, start_inl4+int(k_inl4.b))
 				/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@692.13>check/store/types_api.ergo@65.2:248:1*/ goto inl3
 			}
 		}
@@ -280162,7 +280162,7 @@ func ergo__compiler_scheck_sexpr__wiredDecodeReadOfKnown(env *ergo__Env, fs comp
 					/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@692.13>check/store/types_api.ergo@65.2:245:2*/ goto inl3
 				}
 				/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@692.13>check/store/types_api.ergo@65.2:247:1*/ start_inl4 := int(p0_inl4.starts[int(k_inl4.a)])
-				/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@692.13>check/store/types_api.ergo@65.2:248:1*/ ops = p0_inl4.extra[start_inl4 : start_inl4+int(k_inl4.b)]
+				/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@692.13>check/store/types_api.ergo@65.2:248:1*/ ops = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl4.extra, start_inl4, start_inl4+int(k_inl4.b))
 				/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@692.13>check/store/types_api.ergo@65.2:248:1*/ goto inl3
 			}
 		}
@@ -281644,7 +281644,7 @@ func compiler_scheck_sexpr__optionArgT(s compiler_scheck_sstore__Store, t dense_
 				/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@2574.12>check/store/types_api.ergo@65.2:245:2*/ goto inl2
 			}
 			/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@2574.12>check/store/types_api.ergo@65.2:247:1*/ start_inl3 := int(p0_inl3.starts[int(k_inl3.a)])
-			/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@2574.12>check/store/types_api.ergo@65.2:248:1*/ ops = p0_inl3.extra[start_inl3 : start_inl3+int(k_inl3.b)]
+			/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@2574.12>check/store/types_api.ergo@65.2:248:1*/ ops = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl3.extra, start_inl3, start_inl3+int(k_inl3.b))
 			/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@2574.12>check/store/types_api.ergo@65.2:248:1*/ goto inl2
 		}
 	}
@@ -282816,7 +282816,7 @@ func compiler_scheck_sexpr__claimMethodOfDep(env *ergo__Env, s *compiler_scheck_
 					/*line check/store/pool.ergo#ergo-inline-check/expr/methods.ergo@370.13>check/store/types_api.ergo@65.2:245:2*/ goto inl3
 				}
 				/*line check/store/pool.ergo#ergo-inline-check/expr/methods.ergo@370.13>check/store/types_api.ergo@65.2:247:1*/ start_inl4 := int(p0_inl4.starts[int(k_inl4.a)])
-				/*line check/store/pool.ergo#ergo-inline-check/expr/methods.ergo@370.13>check/store/types_api.ergo@65.2:248:1*/ ops = p0_inl4.extra[start_inl4 : start_inl4+int(k_inl4.b)]
+				/*line check/store/pool.ergo#ergo-inline-check/expr/methods.ergo@370.13>check/store/types_api.ergo@65.2:248:1*/ ops = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl4.extra, start_inl4, start_inl4+int(k_inl4.b))
 				/*line check/store/pool.ergo#ergo-inline-check/expr/methods.ergo@370.13>check/store/types_api.ergo@65.2:248:1*/ goto inl3
 			}
 		}
@@ -283023,7 +283023,7 @@ func compiler_scheck_stypes__bindParams(s compiler_scheck_sstore__Store, m dense
 				/*line check/store/pool.ergo#ergo-inline-check/types/join.ergo@440.11>check/store/types_api.ergo@65.2:245:2*/ goto inl2
 			}
 			/*line check/store/pool.ergo#ergo-inline-check/types/join.ergo@440.11>check/store/types_api.ergo@65.2:247:1*/ start_inl3 := int(p0_inl3.starts[int(k_inl3.a)])
-			/*line check/store/pool.ergo#ergo-inline-check/types/join.ergo@440.11>check/store/types_api.ergo@65.2:248:1*/ mo = p0_inl3.extra[start_inl3 : start_inl3+int(k_inl3.b)]
+			/*line check/store/pool.ergo#ergo-inline-check/types/join.ergo@440.11>check/store/types_api.ergo@65.2:248:1*/ mo = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl3.extra, start_inl3, start_inl3+int(k_inl3.b))
 			/*line check/store/pool.ergo#ergo-inline-check/types/join.ergo@440.11>check/store/types_api.ergo@65.2:248:1*/ goto inl2
 		}
 	}
@@ -283055,7 +283055,7 @@ func compiler_scheck_stypes__bindParams(s compiler_scheck_sstore__Store, m dense
 				/*line check/store/pool.ergo#ergo-inline-check/types/join.ergo@441.11>check/store/types_api.ergo@65.2:245:2*/ goto inl6
 			}
 			/*line check/store/pool.ergo#ergo-inline-check/types/join.ergo@441.11>check/store/types_api.ergo@65.2:247:1*/ start_inl7 := int(p0_inl7.starts[int(k_inl7.a)])
-			/*line check/store/pool.ergo#ergo-inline-check/types/join.ergo@441.11>check/store/types_api.ergo@65.2:248:1*/ to = p0_inl7.extra[start_inl7 : start_inl7+int(k_inl7.b)]
+			/*line check/store/pool.ergo#ergo-inline-check/types/join.ergo@441.11>check/store/types_api.ergo@65.2:248:1*/ to = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl7.extra, start_inl7, start_inl7+int(k_inl7.b))
 			/*line check/store/pool.ergo#ergo-inline-check/types/join.ergo@441.11>check/store/types_api.ergo@65.2:248:1*/ goto inl6
 		}
 	}
@@ -284589,7 +284589,7 @@ func compiler_scheck_sexpr__wireNeedsEach(env *ergo__Env, s *compiler_scheck_sst
 							/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@414.8>check/expr/values.ergo@618.14>check/store/types_api.ergo@65.2:245:2*/ goto inl18
 						}
 						/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@414.8>check/expr/values.ergo@618.14>check/store/types_api.ergo@65.2:247:1*/ start_inl19 := int(p0_inl19.starts[int(k_inl19.a)])
-						/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@414.8>check/expr/values.ergo@618.14>check/store/types_api.ergo@65.2:248:1*/ ops_inl15 = p0_inl19.extra[start_inl19 : start_inl19+int(k_inl19.b)]
+						/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@414.8>check/expr/values.ergo@618.14>check/store/types_api.ergo@65.2:248:1*/ ops_inl15 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl19.extra, start_inl19, start_inl19+int(k_inl19.b))
 						/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@414.8>check/expr/values.ergo@618.14>check/store/types_api.ergo@65.2:248:1*/ goto inl18
 					}
 				}
@@ -284749,7 +284749,7 @@ func compiler_scheck_sexpr__wireNeedsEach(env *ergo__Env, s *compiler_scheck_sst
 							/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@667.11>check/store/types_api.ergo@65.2:245:2*/ goto inl26
 						}
 						/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@667.11>check/store/types_api.ergo@65.2:247:1*/ start_inl27 := int(p0_inl27.starts[int(k_inl27.a)])
-						/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@667.11>check/store/types_api.ergo@65.2:248:1*/ ps = p0_inl27.extra[start_inl27 : start_inl27+int(k_inl27.b)]
+						/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@667.11>check/store/types_api.ergo@65.2:248:1*/ ps = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl27.extra, start_inl27, start_inl27+int(k_inl27.b))
 						/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@667.11>check/store/types_api.ergo@65.2:248:1*/ goto inl26
 					}
 				}
@@ -284782,7 +284782,7 @@ func compiler_scheck_sexpr__wireNeedsEach(env *ergo__Env, s *compiler_scheck_sst
 							/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@668.11>check/store/types_api.ergo@65.2:245:2*/ goto inl30
 						}
 						/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@668.11>check/store/types_api.ergo@65.2:247:1*/ start_inl31 := int(p0_inl31.starts[int(k_inl31.a)])
-						/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@668.11>check/store/types_api.ergo@65.2:248:1*/ ws = p0_inl31.extra[start_inl31 : start_inl31+int(k_inl31.b)]
+						/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@668.11>check/store/types_api.ergo@65.2:248:1*/ ws = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl31.extra, start_inl31, start_inl31+int(k_inl31.b))
 						/*line check/store/pool.ergo#ergo-inline-check/expr/wire.ergo@668.11>check/store/types_api.ergo@65.2:248:1*/ goto inl30
 					}
 				}
@@ -285126,7 +285126,7 @@ func compiler_scheck_sexpr__natTrim(a []uint32) []uint32 {
 	/*line check/expr/constants.ergo:354:1*/ for n > 0 && a[n-1] == uint32(0) {
 		/*line check/expr/constants.ergo:355:2*/ n = n - 1
 	}
-	/*line check/expr/constants.ergo:357:1*/ return a[0:n]
+	/*line check/expr/constants.ergo:357:1*/ return rt.SliceCut[[]uint32, uint32](a, 0, n)
 }
 
 //line check/expr/constants.ergo:353
@@ -285878,7 +285878,7 @@ func compiler_scheck_sexpr__trailingCallOfNoValue(env *ergo__Env, s *compiler_sc
 							/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@1122.11>check/expr/call.ergo@1163.12>check/store/types_api.ergo@65.2:245:2*/ goto inl5
 						}
 						/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@1122.11>check/expr/call.ergo@1163.12>check/store/types_api.ergo@65.2:247:1*/ start_inl6 := int(p0_inl6.starts[int(k_inl6.a)])
-						/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@1122.11>check/expr/call.ergo@1163.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl4 = p0_inl6.extra[start_inl6 : start_inl6+int(k_inl6.b)]
+						/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@1122.11>check/expr/call.ergo@1163.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl4 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl6.extra, start_inl6, start_inl6+int(k_inl6.b))
 						/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@1122.11>check/expr/call.ergo@1163.12>check/store/types_api.ergo@65.2:248:1*/ goto inl5
 					}
 				}
@@ -285925,7 +285925,7 @@ func compiler_scheck_sexpr__trailingCallOfNoValue(env *ergo__Env, s *compiler_sc
 						/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@1128.3>check/expr/call.ergo@1163.12>check/store/types_api.ergo@65.2:245:2*/ goto inl9
 					}
 					/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@1128.3>check/expr/call.ergo@1163.12>check/store/types_api.ergo@65.2:247:1*/ start_inl10 := int(p0_inl10.starts[int(k_inl10.a)])
-					/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@1128.3>check/expr/call.ergo@1163.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl8 = p0_inl10.extra[start_inl10 : start_inl10+int(k_inl10.b)]
+					/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@1128.3>check/expr/call.ergo@1163.12>check/store/types_api.ergo@65.2:248:1*/ ops_inl8 = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl10.extra, start_inl10, start_inl10+int(k_inl10.b))
 					/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@1128.3>check/expr/call.ergo@1163.12>check/store/types_api.ergo@65.2:248:1*/ goto inl9
 				}
 			}
@@ -286037,7 +286037,7 @@ func compiler_scheck_sexpr__sigOfNoValue(s compiler_scheck_sstore__Store, sig de
 				/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@1163.12>check/store/types_api.ergo@65.2:245:2*/ goto inl0
 			}
 			/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@1163.12>check/store/types_api.ergo@65.2:247:1*/ start_inl1 := int(p0_inl1.starts[int(k_inl1.a)])
-			/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@1163.12>check/store/types_api.ergo@65.2:248:1*/ ops = p0_inl1.extra[start_inl1 : start_inl1+int(k_inl1.b)]
+			/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@1163.12>check/store/types_api.ergo@65.2:248:1*/ ops = rt.SliceCut[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](p0_inl1.extra, start_inl1, start_inl1+int(k_inl1.b))
 			/*line check/store/pool.ergo#ergo-inline-check/expr/call.ergo@1163.12>check/store/types_api.ergo@65.2:248:1*/ goto inl0
 		}
 	}
@@ -287229,6 +287229,8 @@ var _ = go__unicode.IsUpper // an import an IR body names
 var _ = go__unicode_sutf8.RuneCountInString // an import an IR body names
 
 var _ = maps.Clone[map[string]bool] // an import an IR body names
+
+var _ = rt.SliceCut[[]any, any] // an import an IR body names
 
 var _ = slices.Clip[[][]bool] // an import an IR body names
 
