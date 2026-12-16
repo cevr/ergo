@@ -205,7 +205,7 @@ func Scheduler() []Source {
 }
 
 // FreeScheduler is Scheduler's layers with no libc (NB-5A r7): the frame
-// scopes over the scheduler, their header and C file (the actors are
+// scopes over the scheduler, their headers and C file (the actors are
 // Freestanding's), compiled with FreestandingFlags and linked with Freestanding (which
 // holds the scheduler itself, fiber.c, sched.c and the Linux reactors, and
 // ergo_thread.c, the threads, futex locks and thread block they run on)
@@ -214,6 +214,7 @@ func Scheduler() []Source {
 func FreeScheduler() []Source {
 	[]Source{
 		Source{Name: "scope.h", Bytes: scopeH},
+		Source{Name: "actor.h", Bytes: actorH},
 		Source{Name: "scope.c", Bytes: scopeC},
 	}
 }
