@@ -876,6 +876,16 @@ typedef struct ErgoHostStatfs {
     int64_t err;
 } ErgoHostStatfs;
 
+/* getfsstat's packed answer for std os/host's rawGetfsstat (runtime/v1's
+   OSHostGetfsstat): five strings and three byte counts per mounted
+   filesystem, flat, and the errno. The Darwin body is
+   ergo_os_darwin.c's; this file's is the stub below. */
+typedef struct ErgoHostMounts {
+    ErgoSlice texts;
+    ErgoSlice counts;
+    int64_t err;
+} ErgoHostMounts;
+
 int64_t ergo_host_cpath(const uint8_t *p, int64_t n, char out[4096]);
 
 /* runtime/v1's OSHostStatfs, std os/host's rawStatfs: the statfs system
@@ -900,6 +910,20 @@ ErgoHostStatfs ergo_os_statfs(const uint8_t *p, int64_t n) {
         }
     }
     r.err = -e;
+    return r;
+}
+
+/* runtime/v1's OSHostGetfsstat, std os/host's rawGetfsstat, off Darwin:
+   there is no getfsstat call to make, so the packed answer is empty
+   and the errno is ENOSYS, as hostfs.Getfsstat fails on this OS (Linux
+   reads /proc/self/mountinfo instead). */
+ErgoHostMounts ergo_os_getfsstat(void) {
+    ErgoHostMounts r;
+    r.texts = fresh_slice(NULL, 0);
+    r.counts.ptr = ergo_host_block(0);
+    r.counts.len = 0;
+    r.counts.cap = 0;
+    r.err = ENOSYS;
     return r;
 }
 
