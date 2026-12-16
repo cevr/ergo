@@ -380,9 +380,21 @@ void ergo_task_join(void *h) {
         static const uint8_t text[] = "fatal error: nb2: a task spawned on a fiber is joined outside the scheduler\n";
         ergo_exit_defect(text, (int64_t)(sizeof(text) - 1u));
     }
+    TaskRun *r = (TaskRun *)f->arg;
     *w = NULL;
     ErgoFiberResult res = ergo_join(f);
     if (res.status == ERGO_FIBER_STACK_OVERFLOW) {
         ergo_stack_overflow();
+    }
+    if (res.status == ERGO_FIBER_OVER_STEPS) {
+        ergo_task_note_status(h, 4);
+        if (r != NULL) {
+            ergo_closure_drop(r->body);
+            ergo_handle_drop(r->cell);
+            ergo_free(r);
+        }
+        task_fiber_ended();
+    } else if (res.status == ERGO_FIBER_STOPPED) {
+        ergo_task_note_status(h, 3);
     }
 }

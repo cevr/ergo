@@ -2413,6 +2413,27 @@
       "killers": [
         "compiler/nb2/emit:DarwinArm64SpawnedTaskRunsAndJoins"
       ]
+    },
+    {
+      "name": "emit-darwin-task-status-drops-oversteps",
+      "origin": "BRIEF-66 NATIVERT-DARWIN-SCHEDULER-RUNS-A-SPAWNED-FIBER r1",
+      "file": "compiler/nativert/ergo_task_fiber.c",
+      "from": "        ergo_task_note_status(h, 4);\n",
+      "to": "",
+      "rule": "ergo_task_join records a task fiber that ended ERGO_FIBER_OVER_STEPS as fromcheck status 4 (OverSteps) in the task cell before ergo_task_exit reads it; without the record a joined over-budget task reports Done and the two-task program prints 44 instead of 14. Killer DarwinArm64SpawnedTaskRunsAndJoins runs on the Mac only; the table is regenerated from the mutated C before the killer runs.",
+      "regenerate": {
+        "dir": ".",
+        "argv": [
+          "go",
+          "run",
+          "./scripts/nativert-prebuilt",
+          "-target",
+          "darwin/arm64"
+        ]
+      },
+      "killers": [
+        "compiler/nb2/emit:DarwinArm64SpawnedTaskRunsAndJoins"
+      ]
     }
   ]
 }

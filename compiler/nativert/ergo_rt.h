@@ -505,6 +505,7 @@ void ergo_set_drop_payload(void *h);
    value moves the value (of descriptor t) out. */
 void *ergo_task_go(void *body, const ErgoTypeDesc *t, const ErgoTypeDesc *e, uint64_t tags, int64_t poff);
 void ergo_task_exit(void *out, void *h, uint64_t e_off);
+void ergo_task_note_status(void *h, int64_t status);
 void ergo_task_value(void *out, void *h);
 void ergo_task_drop_payload(void *h);
 /* The parts of Go (ergo_task.c): the cell of a task of value t and

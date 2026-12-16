@@ -264,6 +264,11 @@ typedef struct ErgoTask {
     const ErgoTypeDesc *t;
     const ErgoTypeDesc *e;
     int64_t tag;
+    /* How a fiber-ended task exited: 0 its tag/value, 3 stopped that was
+       not the waiter's, 4 its step budget ran out (fromcheck's statuses
+       for TaskExit/OutcomeOf). Set by ergo_task_note_status at join when
+       the fiber ended without returning to ergo_task_fiber_main. */
+    int64_t status;
     uint32_t taken;
     uint32_t pad;
     /* The fiber a spawned task runs on until ergo_task_join takes it
@@ -297,6 +302,7 @@ void *ergo_task_cell(const ErgoTypeDesc *t, const ErgoTypeDesc *e) {
     k->t = t;
     k->e = e;
     k->tag = 0;
+    k->status = 0;
     k->taken = 0u;
     k->fiber = NULL;
     k->ctx_head = ergo_rc_dup(ergo_task_ctx_get());
@@ -337,9 +343,22 @@ void *ergo_task_go(void *body, const ErgoTypeDesc *t, const ErgoTypeDesc *e, uin
     return k;
 }
 
+void ergo_task_note_status(void *h, int64_t status) {
+    ((ErgoTask *)h)->status = status;
+}
+
 void ergo_task_exit(void *out, void *h, uint64_t e_off) {
     ErgoTask *k = (ErgoTask *)h;
     uint8_t *o = (uint8_t *)out;
+    if (k->status != 0) {
+        if (k->e == NULL) {
+            *(int64_t *)o = k->status;
+            return;
+        }
+        task_zero(o + e_off, k->e->size);
+        *(int64_t *)o = k->status;
+        return;
+    }
     if (k->tag == 0) {
         if (k->e != NULL) {
             task_zero(o + e_off, k->e->size);
