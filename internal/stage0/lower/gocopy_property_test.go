@@ -120,10 +120,10 @@ func goCopyProgram(seed uint64) (string, string) {
 		fmt.Fprintf(&body, "\tlet %s = []%s{%s}\n", src, kind.typ, strings.Join(vals, ", "))
 		if r.IntN(2) == 0 {
 			// The copy in a function that borrows its source.
-			fmt.Fprintf(&b, "func dup%d(xs []%s) []%s {\n\tlet mut ys = MakeSlice[%s](len(xs))[0:len(xs)]\n\tlet _ = copyInto(&ys, xs)\n\tys\n}\n\n", k, kind.typ, kind.typ, kind.typ)
+			fmt.Fprintf(&b, "func dup%d(xs []%s) []%s {\n\tlet mut ys = MakeSlice[%s](len(xs))\n\tfor _ in 0..len(xs) {\n\t\tys = ys.Append(%s)\n\t}\n\tlet _ = copyInto(&ys, xs)\n\tys\n}\n\n", k, kind.typ, kind.typ, kind.typ, kind.lit(0))
 			fmt.Fprintf(&body, "\tlet mut d%d = dup%d(%s)\n", k, k, src)
 		} else {
-			fmt.Fprintf(&body, "\tlet mut d%d = MakeSlice[%s](len(%s))[0:len(%s)]\n\tlet _ = copyInto(&d%d, %s)\n", k, kind.typ, src, src, k, src)
+			fmt.Fprintf(&body, "\tlet mut d%d = MakeSlice[%s](len(%s))\n\tfor _ in 0..len(%s) {\n\t\td%d = d%d.Append(%s)\n\t}\n\tlet _ = copyInto(&d%d, %s)\n", k, kind.typ, src, src, k, k, kind.lit(0), k, src)
 		}
 		fmt.Fprintf(&body, "\t%s\n", kind.write(fmt.Sprintf("d%d[%d]", k, j)))
 		for i := range n {
