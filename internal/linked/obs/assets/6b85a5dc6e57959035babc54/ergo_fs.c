@@ -40,16 +40,7 @@ enum {
     H_RENAME_EXCHANGE = 2,
     H_AT_FDCWD = -100,
     H_O_RDONLY_CLOEXEC = 02000000,
-#if defined(__APPLE__)
-    /* ergo_sys_fs_darwin.c maps x86-64 Linux's bits (L_O_*) to Darwin's. */
     H_O_DIRECTORY = 0200000,
-#elif defined(__aarch64__)
-    H_O_DIRECTORY = 040000,
-#elif defined(__x86_64__)
-    H_O_DIRECTORY = 0200000,
-#else
-#error "ergo_fs: no O_DIRECTORY for this target"
-#endif
     H_AT_SYMLINK_NOFOLLOW = 0x100,
     H_S_IFMT = 0170000,
     H_S_IFDIR = 0040000,
@@ -93,6 +84,7 @@ int64_t ergo_sys_renameat2(int32_t olddirfd, const char *oldpath, int32_t newdir
 int64_t ergo_sys_fchmodat(int32_t dirfd, const char *path, uint32_t mode);
 int64_t ergo_sys_fchmod(int32_t fd, uint32_t mode);
 int64_t ergo_sys_fsync(int32_t fd);
+int64_t ergo_sys_fdatasync(int32_t fd);
 int64_t ergo_sys_getrandom(void *buf, size_t n, uint32_t flags);
 int64_t ergo_sys_getcwd(char *buf, size_t n);
 int64_t ergo_sys_lseek(int32_t fd, int64_t off, int32_t whence);
@@ -1054,8 +1046,12 @@ enum {
     W_O_WRONLY = 01,
     W_O_CREAT = 0100,
     W_O_EXCL = 0200,
+    W_O_TRUNC = 01000,
     W_O_APPEND = 02000,
+    W_O_NOFOLLOW = 0400000,
     W_O_CLOEXEC = 02000000,
+    W_EMFILE = 24,
+    W_EBADF = 9,
     W_AT_REMOVEDIR = 0x200,
     W_LINKS_MAX = 40
 };
@@ -1246,12 +1242,16 @@ static int64_t w_follow(char path[HOST_PATH_MAX]) {
     }
 }
 
-static int64_t w_open(const char *c, int32_t flags, uint32_t mode) {
+static int64_t w_open_at(int64_t dirfd, const char *c, int32_t flags, uint32_t mode) {
     int64_t fd;
     do {
-        fd = ergo_sys_openat(H_AT_FDCWD, c, flags | W_O_CLOEXEC, mode);
+        fd = ergo_sys_openat((int32_t)dirfd, c, flags | W_O_CLOEXEC, mode);
     } while (fd == -H_EINTR);
     return fd;
+}
+
+static int64_t w_open(const char *c, int32_t flags, uint32_t mode) {
+    return w_open_at(H_AT_FDCWD, c, flags, mode);
 }
 
 typedef struct ErgoHostClone {
@@ -1388,12 +1388,138 @@ static int64_t w_sibling(const char *dest, uint32_t mode, char tmp[HOST_PATH_MAX
     }
 }
 
-/* fs.Host's WriteFile (how 0), WriteFileMode (how 1, exactly perm) and
-   AppendFile (how 2): runtime/v1's writeFile and FSAppendFile. A write is
-   a new file beside the link-followed path, synced and renamed over it;
-   without how 1 it takes the mode of the file it replaces, else 0666
-   less the umask. A directory there is EISDIR. An append opens the path
-   with O_APPEND (0666 less the umask when it makes it) and writes once. */
+/* The directory entry a rename or create made is made durable with a
+   sync of the directory that names it: dest's parent, or ".". 0 or
+   -errno. */
+static int64_t w_sync_parent(const char *dest) {
+    char dir[HOST_PATH_MAX];
+    const char *at = ".";
+    int64_t n = w_len(dest);
+    int64_t cut = -1;
+    for (int64_t i = n - 1; i >= 0; i--) {
+        if (dest[i] == '/') {
+            cut = i;
+            break;
+        }
+    }
+    if (cut == 0) {
+        at = "/";
+    } else if (cut > 0) {
+        if (cut >= HOST_PATH_MAX) {
+            return -H_ENAMETOOLONG;
+        }
+        __builtin_memcpy(dir, dest, (size_t)cut);
+        dir[cut] = 0;
+        at = dir;
+    }
+    int64_t fd;
+    do {
+        fd = ergo_sys_openat(H_AT_FDCWD, at, H_O_RDONLY_CLOEXEC | H_O_DIRECTORY, 0);
+    } while (fd == -H_EINTR);
+    if (fd < 0) {
+        return fd;
+    }
+    int64_t e;
+    do {
+        e = ergo_sys_fsync((int32_t)fd);
+    } while (e == -H_EINTR);
+    int64_t ce = ergo_sys_close((int32_t)fd);
+    return e != 0 ? e : ce;
+}
+
+/* WriteNewFile (how 5): create dest exclusively with exactly mode, write
+   text, sync the file and its parent directory; remove it on any failure
+   before the parent's sync. 0 or the errno. */
+static int64_t w_write_new(const char *dest, const uint8_t *t, int64_t tn, uint32_t mode) {
+    int64_t fd = w_open(dest, W_O_WRONLY | W_O_CREAT | W_O_EXCL, mode);
+    if (fd < 0) {
+        return -fd;
+    }
+    int64_t e;
+    do {
+        e = ergo_sys_fchmod((int32_t)fd, mode);
+    } while (e == -H_EINTR);
+    if (e == 0) {
+        e = w_write_all((int32_t)fd, t, tn);
+    }
+    if (e == 0) {
+        do {
+            e = ergo_sys_fsync((int32_t)fd);
+        } while (e == -H_EINTR);
+    }
+    if (e == 0) {
+        int64_t ce = ergo_sys_close((int32_t)fd);
+        if (ce != 0) {
+            e = ce;
+        }
+    } else {
+        (void)ergo_sys_close((int32_t)fd);
+    }
+    if (e != 0) {
+        int64_t ue;
+        do {
+            ue = ergo_sys_unlinkat(H_AT_FDCWD, dest, 0);
+        } while (ue == -H_EINTR);
+        return -e;
+    }
+    e = w_sync_parent(dest);
+    return e < 0 ? -e : 0;
+}
+
+/* SyncFile (how 6): sync the regular file at path, opened read-only so a
+   file of mode 0400 syncs; a directory is EISDIR. 0 or the errno. */
+static int64_t w_sync_file(const char *c) {
+    int64_t fd = w_open(c, 0, 0);
+    if (fd < 0) {
+        return -fd;
+    }
+    HostKStat st;
+    int64_t e;
+    do {
+        e = ergo_sys_fstat((int32_t)fd, &st);
+    } while (e == -H_EINTR);
+    if (e == 0 && (st.mode & H_S_IFMT) == H_S_IFDIR) {
+        e = -W_EISDIR;
+    }
+    if (e == 0) {
+        do {
+            e = ergo_sys_fsync((int32_t)fd);
+        } while (e == -H_EINTR);
+    }
+    int64_t ce = ergo_sys_close((int32_t)fd);
+    if (e == 0) {
+        e = ce;
+    }
+    return e < 0 ? -e : 0;
+}
+
+/* SyncDir (how 7): sync the directory entries of the directory at path;
+   a non-directory is ENOTDIR. 0 or the errno. */
+static int64_t w_sync_dir(const char *c) {
+    int64_t fd = w_open(c, H_O_DIRECTORY, 0);
+    if (fd < 0) {
+        return -fd;
+    }
+    int64_t e;
+    do {
+        e = ergo_sys_fsync((int32_t)fd);
+    } while (e == -H_EINTR);
+    int64_t ce = ergo_sys_close((int32_t)fd);
+    if (e == 0) {
+        e = ce;
+    }
+    return e < 0 ? -e : 0;
+}
+
+/* fs.Host's WriteFile (how 0), WriteFileMode (how 1, exactly perm),
+   AppendFile (how 2), WriteDurable (how 3), WriteDurableMode (how 4),
+   WriteNewFile (how 5), SyncFile (how 6) and SyncDir (how 7): runtime/v1's
+   writeFile and FSAppendFile, and the durable primitives. A write is a
+   new file beside the link-followed path, synced and renamed over it;
+   without how 1 or 4 it takes the mode of the file it replaces, else 0666
+   less the umask. A directory there is EISDIR. A durable write also syncs
+   dest's parent directory after the rename. An append opens the path with
+   O_APPEND (0666 less the umask when it makes it) and writes once. */
 int64_t ergo_fs_write_file(const uint8_t *p, int64_t n, const uint8_t *t, int64_t tn, int64_t perm, int64_t how) {
     char dest[HOST_PATH_MAX];
     int64_t e = ergo_host_cpath(p, n, dest);
@@ -1409,11 +1535,21 @@ int64_t ergo_fs_write_file(const uint8_t *p, int64_t n, const uint8_t *t, int64_
         int64_t ce = ergo_sys_close((int32_t)fd);
         return e != 0 ? -e : -ce;
     }
+    if (how == 5) {
+        return w_write_new(dest, t, tn, (uint32_t)perm & 0777u);
+    }
+    if (how == 6) {
+        return w_sync_file(dest);
+    }
+    if (how == 7) {
+        return w_sync_dir(dest);
+    }
+    int durable = how == 3 || how == 4;
     e = w_follow(dest);
     if (e != 0) {
         return -e;
     }
-    int exact = how == 1;
+    int exact = how == 1 || how == 4;
     uint32_t mode = (uint32_t)perm & 0777u;
     int keep = exact;
     HostKStat st;
@@ -1459,7 +1595,265 @@ int64_t ergo_fs_write_file(const uint8_t *p, int64_t n, const uint8_t *t, int64_
         (void)w_unlink(tmp, 0);
         return -e;
     }
+    if (durable) {
+        e = w_sync_parent(dest);
+        if (e != 0) {
+            return -e;
+        }
+    }
     return 0;
+}
+
+/* fs.Durable's File slots (FSHostFileOp): a spinlock-protected static
+   table of open descriptors numbered monotonically, so a closed or stale
+   handle can never write, sync or close a reused fd. Close vacates the
+   entry and closes its descriptor at most once; a second Close is a
+   no-op. */
+typedef struct FileSlot {
+    int64_t id;
+    int64_t fd;
+} FileSlot;
+
+enum { FILE_SLOT_COUNT = 256 };
+
+static FileSlot file_slots[FILE_SLOT_COUNT];
+static int64_t file_slot_next;
+static _Atomic uint32_t file_slots_lock;
+
+static void file_cpu_relax(void) {
+#if defined(__x86_64__)
+    __builtin_ia32_pause();
+#elif defined(__aarch64__)
+    __asm__ __volatile__("yield");
+#endif
+}
+
+static void file_lock(void) {
+    while (atomic_exchange_explicit(&file_slots_lock, 1u, memory_order_acquire) != 0u) {
+        while (atomic_load_explicit(&file_slots_lock, memory_order_relaxed) != 0u) {
+            file_cpu_relax();
+        }
+    }
+}
+
+static void file_unlock(void) {
+    atomic_store_explicit(&file_slots_lock, 0u, memory_order_release);
+}
+
+/* Reserves an entry and returns its monotonic slot number, or -1 when
+   the table is full. */
+static int64_t file_slot_reserve(void) {
+    file_lock();
+    if (file_slot_next == INT64_MAX) {
+        file_unlock();
+        return -1;
+    }
+    int64_t id = -1;
+    for (int i = 0; i < FILE_SLOT_COUNT; i++) {
+        if (file_slots[i].id == 0) {
+            file_slot_next++;
+            file_slots[i].id = file_slot_next;
+            file_slots[i].fd = -1;
+            id = file_slot_next;
+            break;
+        }
+    }
+    file_unlock();
+    return id;
+}
+
+static void file_slot_bind(int64_t id, int64_t fd) {
+    file_lock();
+    for (int i = 0; i < FILE_SLOT_COUNT; i++) {
+        if (file_slots[i].id == id) {
+            file_slots[i].fd = fd;
+            break;
+        }
+    }
+    file_unlock();
+}
+
+static void file_slot_cancel(int64_t id) {
+    file_lock();
+    for (int i = 0; i < FILE_SLOT_COUNT; i++) {
+        if (file_slots[i].id == id) {
+            file_slots[i].id = 0;
+            file_slots[i].fd = -1;
+            break;
+        }
+    }
+    file_unlock();
+}
+
+static int64_t file_slot_fd(int64_t slot) {
+    if (slot <= 0) {
+        return -1;
+    }
+    file_lock();
+    int64_t fd = -1;
+    for (int i = 0; i < FILE_SLOT_COUNT; i++) {
+        if (file_slots[i].id == slot) {
+            fd = file_slots[i].fd;
+            break;
+        }
+    }
+    file_unlock();
+    return fd;
+}
+
+/* Removes slot and returns its descriptor, or -1 when it is unknown or
+   already closed. */
+static int64_t file_slot_take(int64_t slot) {
+    if (slot <= 0) {
+        return -1;
+    }
+    file_lock();
+    int64_t fd = -1;
+    for (int i = 0; i < FILE_SLOT_COUNT; i++) {
+        if (file_slots[i].id == slot) {
+            fd = file_slots[i].fd;
+            file_slots[i].id = 0;
+            file_slots[i].fd = -1;
+            break;
+        }
+    }
+    file_unlock();
+    return fd;
+}
+
+typedef struct ErgoHostFileRes {
+    int64_t slot;
+    int64_t err;
+} ErgoHostFileRes;
+
+/* runtime/v1 FSHostFileOp: the File slot table's operations. how 0
+   CreateNew (exact mode), 1 OpenExisting (O_WRONLY|O_TRUNC|O_NOFOLLOW,
+   no O_CREAT), 2 OpenAppend (links followed, existing mode preserved, a
+   missing file made O_EXCL with exact mode), 3 Write, 4 Sync, 5 SyncData
+   and 6 Close. Answers the slot and an errno (0 for none). */
+ErgoHostFileRes ergo_fs_file_op(int64_t slot, const uint8_t *p, int64_t n, int64_t perm, int64_t how) {
+    ErgoHostFileRes r;
+    r.slot = -1;
+    r.err = 0;
+    uint32_t mode = (uint32_t)perm & 0777u;
+    if (how == 0 || how == 1 || how == 2) {
+        char c[HOST_PATH_MAX];
+        int64_t e = ergo_host_cpath(p, n, c);
+        if (e != 0) {
+            r.err = -e;
+            return r;
+        }
+        int64_t id = file_slot_reserve();
+        if (id < 0) {
+            r.err = W_EMFILE;
+            return r;
+        }
+        int64_t fd;
+        if (how == 0) {
+            fd = w_open(c, W_O_WRONLY | W_O_CREAT | W_O_EXCL, mode);
+            if (fd < 0) {
+                file_slot_cancel(id);
+                r.err = -fd;
+                return r;
+            }
+            do {
+                e = ergo_sys_fchmod((int32_t)fd, mode);
+            } while (e == -H_EINTR);
+            if (e != 0) {
+                (void)ergo_sys_close((int32_t)fd);
+                (void)w_unlink(c, 0);
+                file_slot_cancel(id);
+                r.err = -e;
+                return r;
+            }
+        } else if (how == 1) {
+            fd = w_open(c, W_O_WRONLY | W_O_TRUNC | W_O_NOFOLLOW, 0);
+            if (fd < 0) {
+                file_slot_cancel(id);
+                r.err = -fd;
+                return r;
+            }
+        } else {
+            e = w_follow(c);
+            if (e != 0) {
+                file_slot_cancel(id);
+                r.err = -e;
+                return r;
+            }
+            for (;;) {
+                fd = w_open(c, W_O_WRONLY | W_O_APPEND, 0);
+                if (fd >= 0) {
+                    break;
+                }
+                if (fd != -W_ENOENT) {
+                    file_slot_cancel(id);
+                    r.err = -fd;
+                    return r;
+                }
+                fd = w_open(c, W_O_WRONLY | W_O_APPEND | W_O_CREAT | W_O_EXCL, mode);
+                if (fd >= 0) {
+                    do {
+                        e = ergo_sys_fchmod((int32_t)fd, mode);
+                    } while (e == -H_EINTR);
+                    if (e != 0) {
+                        (void)ergo_sys_close((int32_t)fd);
+                        (void)w_unlink(c, 0);
+                        file_slot_cancel(id);
+                        r.err = -e;
+                        return r;
+                    }
+                    break;
+                }
+                int64_t ce = -fd;
+                if (ce != W_EEXIST) {
+                    file_slot_cancel(id);
+                    r.err = ce;
+                    return r;
+                }
+            }
+        }
+        file_slot_bind(id, fd);
+        r.slot = id;
+        return r;
+    }
+    if (how == 3 || how == 4 || how == 5) {
+        int64_t fd = file_slot_fd(slot);
+        if (fd < 0) {
+            r.err = W_EBADF;
+            return r;
+        }
+        int64_t e = 0;
+        if (how == 3) {
+            e = w_write_all((int32_t)fd, p, n);
+        } else if (how == 4) {
+            do {
+                e = ergo_sys_fsync((int32_t)fd);
+            } while (e == -H_EINTR);
+        } else {
+            do {
+                e = ergo_sys_fdatasync((int32_t)fd);
+            } while (e == -H_EINTR);
+        }
+        if (e != 0) {
+            r.err = -e;
+            return r;
+        }
+        r.slot = slot;
+        return r;
+    }
+    if (how == 6) {
+        int64_t fd = file_slot_take(slot);
+        if (fd < 0) {
+            return r;
+        }
+        int64_t ce = ergo_sys_close((int32_t)fd);
+        if (ce < 0) {
+            r.err = -ce;
+        }
+        return r;
+    }
+    r.err = H_EINVAL;
+    return r;
 }
 
 /* Entries (fs.Entries: ReadEntry, ReadDirEntries, ReadDirPage),
@@ -2124,15 +2518,7 @@ enum {
 #endif
     H_EMLINK = 31,
     H_ENOTSUP = H_ENOTSUP_X,
-#if defined(__APPLE__)
     H_O_NOFOLLOW = 0400000
-#elif defined(__aarch64__)
-    H_O_NOFOLLOW = 0100000
-#elif defined(__x86_64__)
-    H_O_NOFOLLOW = 0400000
-#else
-#error "ergo_fs: no O_NOFOLLOW for this target"
-#endif
 };
 
 void ergo_root_drop_payload(void *h) {
@@ -2309,11 +2695,13 @@ static int64_t check_symlink(int64_t dirfd, const char *name, int64_t orig, HBuf
    not one); or, never following a link there, lstat it (ROOT_LSTAT,
    rootStat with lstat), remove it (ROOT_REMOVE, removeat) or remove it
    and all below it (ROOT_REMOVE_ALL, removeAllFrom). */
-enum { ROOT_OPEN = 0, ROOT_STAT = 1, ROOT_SUB = 2, ROOT_LSTAT = 3, ROOT_REMOVE = 4, ROOT_REMOVE_ALL = 5 };
+enum { ROOT_OPEN = 0, ROOT_STAT = 1, ROOT_SUB = 2, ROOT_LSTAT = 3, ROOT_REMOVE = 4, ROOT_REMOVE_ALL = 5, ROOT_WRITE_NOFOLLOW = 6, ROOT_WRITE_FOLLOW = 7 };
 
 typedef struct RootLast {
     int64_t fd;
     HostKStat st;
+    int64_t parent;
+    char name[HOST_PATH_MAX];
 } RootLast;
 
 enum { H_EPERM = 1, H_ENOENT = 2, H_EACCES = 13, ROOT_RM_BATCH = 1024, ROOT_DENTS = 8192 };
@@ -2523,6 +2911,9 @@ static int64_t root_open_dir(int64_t dirfd, const char *name, int64_t *fd, HBuf 
 /* Go's doInRoot of path below the root r, with op at its last component:
    0 and out, or the failure. */
 static int64_t root_walk(ErgoRoot *r, const uint8_t *p, int64_t n, int op, RootLast *out) {
+    out->fd = -1;
+    out->parent = -1;
+    out->name[0] = 0;
     if (r->closed) {
         return ROOT_CLOSED;
     }
@@ -2599,7 +2990,37 @@ static int64_t root_walk(ErgoRoot *r, const uint8_t *p, int64_t n, int op, RootL
                 }
             }
             if (err == 0) {
-                err = root_last(op, dirfd, c, out, &link);
+                if (op == ROOT_WRITE_NOFOLLOW) {
+                    out->parent = dirfd;
+                    int64_t nl = w_len(c);
+                    __builtin_memcpy(out->name, c, (size_t)nl + 1);
+                    err = 0;
+                } else if (op == ROOT_WRITE_FOLLOW) {
+                    HostKStat st;
+                    int64_t le;
+                    do {
+                        le = ergo_sys_newfstatat((int32_t)dirfd, c, &st, H_AT_SYMLINK_NOFOLLOW);
+                    } while (le == -H_EINTR);
+                    if (le < 0) {
+                        if (-le == H_ENOENT) {
+                            out->parent = dirfd;
+                            int64_t nl = w_len(c);
+                            __builtin_memcpy(out->name, c, (size_t)nl + 1);
+                            err = 0;
+                        } else {
+                            err = -le;
+                        }
+                    } else if ((st.mode & H_S_IFMT) == H_S_IFLNK) {
+                        err = check_symlink(dirfd, c, H_ELOOP, &link);
+                    } else {
+                        out->parent = dirfd;
+                        int64_t nl = w_len(c);
+                        __builtin_memcpy(out->name, c, (size_t)nl + 1);
+                        err = 0;
+                    }
+                } else {
+                    err = root_last(op, dirfd, c, out, &link);
+                }
                 if (err == 0) {
                     break;
                 }
@@ -2652,7 +3073,7 @@ static int64_t root_walk(ErgoRoot *r, const uint8_t *p, int64_t n, int op, RootL
         parts_free(&parts);
         parts = next;
     }
-    if (dirfd != rootfd) {
+    if (out->parent < 0 && dirfd != rootfd) {
         (void)ergo_sys_close((int32_t)dirfd);
     }
     parts_free(&parts);
@@ -2719,7 +3140,7 @@ ErgoRootOpen ergo_root_open(const uint8_t *p, int64_t n) {
    when it is none (newRoot). */
 ErgoRootOpen ergo_root_open_root(void *h, const uint8_t *p, int64_t n) {
     ErgoRoot *parent = (ErgoRoot *)h;
-    RootLast last = {-1, {0}};
+    RootLast last = {-1, {0}, -1, ""};
     int64_t w = root_walk(parent, p, n, ROOT_SUB, &last);
     if (w == 0) {
         HostKStat st;
@@ -2765,7 +3186,7 @@ ErgoStr ergo_root_name(void *h) {
 /* ReadFile: the file at path below the root, read as Go's os.ReadFile
    reads it (Root.ReadFile: Root.Open, then its descriptor's whole text). */
 ErgoRootText ergo_root_read_file(void *h, const uint8_t *p, int64_t n) {
-    RootLast last = {-1, {0}};
+    RootLast last = {-1, {0}, -1, ""};
     int64_t w = root_walk((ErgoRoot *)h, p, n, ROOT_OPEN, &last);
     ErgoRootText r;
     if (w != 0) {
@@ -2784,7 +3205,7 @@ ErgoRootText ergo_root_read_file(void *h, const uint8_t *p, int64_t n) {
 /* ReadDir: the names of the folder at path below the root (Root.Open,
    then (*File).ReadDir), sorted. */
 ErgoRootNames ergo_root_read_dir(void *h, const uint8_t *p, int64_t n) {
-    RootLast last = {-1, {0}};
+    RootLast last = {-1, {0}, -1, ""};
     int64_t w = root_walk((ErgoRoot *)h, p, n, ROOT_OPEN, &last);
     ErgoRootNames r;
     ErgoHostNames t = w != 0 ? names_fail(root_err(w)) : read_dir_fd(last.fd);
@@ -2797,7 +3218,7 @@ ErgoRootNames ergo_root_read_dir(void *h, const uint8_t *p, int64_t n) {
 /* Remove: the file, link or empty folder at path below the root, a link
    that is its last element removed, never followed (Root.Remove). */
 ErgoHostDone ergo_root_remove(void *h, const uint8_t *p, int64_t n) {
-    RootLast last = {-1, {0}};
+    RootLast last = {-1, {0}, -1, ""};
     int64_t w = root_walk((ErgoRoot *)h, p, n, ROOT_REMOVE, &last);
     ErgoHostDone r;
     r.err = root_err(w);
@@ -2816,7 +3237,7 @@ ErgoHostDone ergo_root_remove_all(void *h, const uint8_t *p, int64_t n) {
     if ((n == 1 && p[0] == '.') || (n >= 2 && p[n - 1] == '.' && p[n - 2] == '/')) {
         w = H_EINVAL;
     } else {
-        RootLast last = {-1, {0}};
+        RootLast last = {-1, {0}, -1, ""};
         w = root_walk((ErgoRoot *)h, p, n, ROOT_REMOVE_ALL, &last);
         if (w == H_ENOENT) {
             w = 0;
@@ -2832,7 +3253,7 @@ ErgoHostDone ergo_root_remove_all(void *h, const uint8_t *p, int64_t n) {
    followed (Root.Stat); with follow false a link that is the last element
    is described itself (Root.Lstat). */
 ErgoRootStat ergo_root_stat(void *h, const uint8_t *p, int64_t n, bool follow) {
-    RootLast last = {-1, {0}};
+    RootLast last = {-1, {0}, -1, ""};
     int64_t w = root_walk((ErgoRoot *)h, p, n, follow ? ROOT_STAT : ROOT_LSTAT, &last);
     ErgoRootStat r;
     r.size = w == 0 ? last.st.size : 0;
@@ -2840,4 +3261,459 @@ ErgoRootStat ergo_root_stat(void *h, const uint8_t *p, int64_t n, bool follow) {
     r.err = root_err(w);
     r.reason = root_reason(w);
     return r;
+}
+
+/* fs.RootDurable: the confined write and durability primitives. Each
+   path is resolved by root_walk below the open root descriptor with
+   O_NOFOLLOW and never above it; CreateNew, OpenExisting, WriteNewFile
+   and Rename never follow a link at the last element, while OpenAppend,
+   WriteDurable, WriteDurableMode, SyncFile and SyncDir follow in-root
+   links. A path that leaves the root is Escapes ("path escapes from
+   parent"). WriteDurable and WriteNewFile sync the already-open parent
+   directory descriptor for the directory entry's durability. */
+
+static void root_last_reset(RootLast *last) {
+    last->fd = -1;
+    last->parent = -1;
+    last->name[0] = 0;
+}
+
+/* Closes the walk's temporary parent descriptor, keeping the root's own. */
+static void root_last_free(ErgoRoot *r, RootLast *last) {
+    if (last->parent >= 0 && last->parent != r->fd) {
+        (void)ergo_sys_close((int32_t)last->parent);
+    }
+    last->parent = -1;
+}
+
+/* Resolves path p to its parent descriptor and last component name. */
+static int64_t root_write_walk(ErgoRoot *r, const uint8_t *p, int64_t n, bool follow, RootLast *last) {
+    root_last_reset(last);
+    int64_t w = root_walk(r, p, n, follow ? ROOT_WRITE_FOLLOW : ROOT_WRITE_NOFOLLOW, last);
+    if (w != 0) {
+        return w;
+    }
+    return 0;
+}
+
+static int64_t root_fchmod(int32_t fd, uint32_t mode) {
+    int64_t e;
+    do {
+        e = ergo_sys_fchmod(fd, mode);
+    } while (e == -H_EINTR);
+    return e;
+}
+
+static int64_t root_unlink_name(int64_t dirfd, const char *name) {
+    int64_t e;
+    do {
+        e = ergo_sys_unlinkat((int32_t)dirfd, name, 0);
+    } while (e == -H_EINTR);
+    return e;
+}
+
+/* A new sibling beside name in dirfd named name.tmpN for a random uint32
+   N, opened O_WRONLY|O_CREAT|O_EXCL with mode; the name is left in tmp. */
+static int64_t root_sibling(int64_t dirfd, const char *name, uint32_t mode, char tmp[HOST_PATH_MAX]) {
+    int64_t nl = w_len(name);
+    for (int i = 0;; i++) {
+        uint32_t r = 0;
+        while (ergo_sys_getrandom(&r, sizeof r, 0u) != (int64_t)sizeof r) {
+        }
+        char dig[12];
+        int d = 0;
+        do {
+            dig[d++] = (char)('0' + r % 10u);
+            r /= 10u;
+        } while (r != 0u);
+        if (nl + 4 + d >= HOST_PATH_MAX) {
+            return -H_ENAMETOOLONG;
+        }
+        __builtin_memcpy(tmp, name, (size_t)nl);
+        tmp[nl] = '.';
+        tmp[nl + 1] = 't';
+        tmp[nl + 2] = 'm';
+        tmp[nl + 3] = 'p';
+        for (int k = 0; k < d; k++) {
+            tmp[nl + 4 + k] = dig[d - 1 - k];
+        }
+        tmp[nl + 4 + d] = 0;
+        int64_t fd = w_open_at(dirfd, tmp, W_O_WRONLY | W_O_CREAT | W_O_EXCL, mode);
+        if (fd == -W_EEXIST && i < 100) {
+            continue;
+        }
+        return fd;
+    }
+}
+
+static int64_t root_write_create_new(ErgoRoot *r, const uint8_t *p, int64_t n, int64_t perm, int64_t *slot_out) {
+    RootLast last;
+    int64_t w = root_write_walk(r, p, n, false, &last);
+    if (w != 0) {
+        return w;
+    }
+    int64_t id = file_slot_reserve();
+    if (id < 0) {
+        root_last_free(r, &last);
+        return W_EMFILE;
+    }
+    uint32_t mode = (uint32_t)perm & 0777u;
+    int64_t fd = w_open_at(last.parent, last.name, W_O_WRONLY | W_O_CREAT | W_O_EXCL, mode);
+    if (fd < 0) {
+        file_slot_cancel(id);
+        root_last_free(r, &last);
+        return -fd;
+    }
+    int64_t e = root_fchmod((int32_t)fd, mode);
+    if (e != 0) {
+        (void)ergo_sys_close((int32_t)fd);
+        (void)root_unlink_name(last.parent, last.name);
+        file_slot_cancel(id);
+        root_last_free(r, &last);
+        return -e;
+    }
+    file_slot_bind(id, fd);
+    root_last_free(r, &last);
+    *slot_out = id;
+    return 0;
+}
+
+static int64_t root_write_open_existing(ErgoRoot *r, const uint8_t *p, int64_t n, int64_t *slot_out) {
+    RootLast last;
+    int64_t w = root_write_walk(r, p, n, false, &last);
+    if (w != 0) {
+        return w;
+    }
+    int64_t id = file_slot_reserve();
+    if (id < 0) {
+        root_last_free(r, &last);
+        return W_EMFILE;
+    }
+    int64_t fd = w_open_at(last.parent, last.name, W_O_WRONLY | W_O_TRUNC | W_O_NOFOLLOW, 0);
+    if (fd < 0) {
+        file_slot_cancel(id);
+        root_last_free(r, &last);
+        return -fd;
+    }
+    file_slot_bind(id, fd);
+    root_last_free(r, &last);
+    *slot_out = id;
+    return 0;
+}
+
+static int64_t root_write_open_append(ErgoRoot *r, const uint8_t *p, int64_t n, int64_t perm, int64_t *slot_out) {
+    int64_t id = file_slot_reserve();
+    if (id < 0) {
+        return W_EMFILE;
+    }
+    uint32_t mode = (uint32_t)perm & 0777u;
+    int64_t result = 0;
+    for (;;) {
+        RootLast last;
+        int64_t w = root_write_walk(r, p, n, true, &last);
+        if (w != 0) {
+            result = w;
+            break;
+        }
+        int64_t fd = w_open_at(last.parent, last.name, W_O_WRONLY | W_O_APPEND | W_O_NOFOLLOW, 0);
+        if (fd >= 0) {
+            file_slot_bind(id, fd);
+            root_last_free(r, &last);
+            *slot_out = id;
+            return 0;
+        }
+        int64_t fe = -fd;
+        if (fe == H_ELOOP || fe == H_EMLINK) {
+            root_last_free(r, &last);
+            continue;
+        }
+        if (fe != W_ENOENT) {
+            root_last_free(r, &last);
+            result = fe;
+            break;
+        }
+        fd = w_open_at(last.parent, last.name, W_O_WRONLY | W_O_APPEND | W_O_CREAT | W_O_EXCL, mode);
+        if (fd >= 0) {
+            int64_t e = root_fchmod((int32_t)fd, mode);
+            if (e != 0) {
+                (void)ergo_sys_close((int32_t)fd);
+                (void)root_unlink_name(last.parent, last.name);
+                root_last_free(r, &last);
+                result = -e;
+                break;
+            }
+            file_slot_bind(id, fd);
+            root_last_free(r, &last);
+            *slot_out = id;
+            return 0;
+        }
+        int64_t ce = -fd;
+        root_last_free(r, &last);
+        if (ce == W_EEXIST || ce == H_ELOOP || ce == H_EMLINK) {
+            continue;
+        }
+        result = ce;
+        break;
+    }
+    file_slot_cancel(id);
+    return result;
+}
+
+static int64_t root_write_durable(ErgoRoot *r, const uint8_t *p, int64_t n, const uint8_t *t, int64_t tn, int64_t perm, bool exact) {
+    RootLast last;
+    int64_t w = root_write_walk(r, p, n, true, &last);
+    if (w != 0) {
+        return w;
+    }
+    uint32_t mode = (uint32_t)perm & 0777u;
+    int keep = exact;
+    HostKStat st;
+    int64_t e;
+    do {
+        e = ergo_sys_newfstatat((int32_t)last.parent, last.name, &st, H_AT_SYMLINK_NOFOLLOW);
+    } while (e == -H_EINTR);
+    if (e == 0) {
+        if ((st.mode & H_S_IFMT) == H_S_IFDIR) {
+            root_last_free(r, &last);
+            return W_EISDIR;
+        }
+        if (!exact) {
+            mode = st.mode & 0777u;
+            keep = 1;
+        }
+    } else if (e != -W_ENOENT) {
+        root_last_free(r, &last);
+        return -e;
+    }
+    char tmp[HOST_PATH_MAX];
+    int64_t fd = root_sibling(last.parent, last.name, exact ? mode : 0666u, tmp);
+    if (fd < 0) {
+        root_last_free(r, &last);
+        return -fd;
+    }
+    e = 0;
+    if (exact) {
+        e = root_fchmod((int32_t)fd, mode);
+    }
+    if (e == 0) {
+        e = w_write_all((int32_t)fd, t, tn);
+        if (e == 0) {
+            do {
+                e = ergo_sys_fsync((int32_t)fd);
+            } while (e == -H_EINTR);
+        }
+        if (e == 0 && keep && !exact) {
+            e = root_fchmod((int32_t)fd, mode);
+        }
+    }
+    if (e == 0) {
+        int64_t ce = ergo_sys_close((int32_t)fd);
+        if (ce != 0) {
+            e = ce;
+        }
+    } else {
+        (void)ergo_sys_close((int32_t)fd);
+    }
+    if (e == 0) {
+        do {
+            e = ergo_sys_renameat2((int32_t)last.parent, tmp, (int32_t)last.parent, last.name, 0u);
+        } while (e == -H_EINTR);
+    }
+    if (e != 0) {
+        (void)root_unlink_name(last.parent, tmp);
+        root_last_free(r, &last);
+        return -e;
+    }
+    do {
+        e = ergo_sys_fsync((int32_t)last.parent);
+    } while (e == -H_EINTR);
+    root_last_free(r, &last);
+    return e < 0 ? -e : 0;
+}
+
+static int64_t root_write_new_file(ErgoRoot *r, const uint8_t *p, int64_t n, const uint8_t *t, int64_t tn, int64_t perm) {
+    RootLast last;
+    int64_t w = root_write_walk(r, p, n, false, &last);
+    if (w != 0) {
+        return w;
+    }
+    uint32_t mode = (uint32_t)perm & 0777u;
+    int64_t fd = w_open_at(last.parent, last.name, W_O_WRONLY | W_O_CREAT | W_O_EXCL, mode);
+    if (fd < 0) {
+        root_last_free(r, &last);
+        return -fd;
+    }
+    int64_t e = root_fchmod((int32_t)fd, mode);
+    if (e == 0) {
+        e = w_write_all((int32_t)fd, t, tn);
+    }
+    if (e == 0) {
+        do {
+            e = ergo_sys_fsync((int32_t)fd);
+        } while (e == -H_EINTR);
+    }
+    if (e == 0) {
+        int64_t ce = ergo_sys_close((int32_t)fd);
+        if (ce != 0) {
+            e = ce;
+        }
+    } else {
+        (void)ergo_sys_close((int32_t)fd);
+    }
+    if (e != 0) {
+        (void)root_unlink_name(last.parent, last.name);
+        root_last_free(r, &last);
+        return -e;
+    }
+    do {
+        e = ergo_sys_fsync((int32_t)last.parent);
+    } while (e == -H_EINTR);
+    root_last_free(r, &last);
+    return e < 0 ? -e : 0;
+}
+
+static int64_t root_sync_file(ErgoRoot *r, const uint8_t *p, int64_t n) {
+    for (;;) {
+        RootLast last;
+        int64_t w = root_write_walk(r, p, n, true, &last);
+        if (w != 0) {
+            return w;
+        }
+        int64_t fd = w_open_at(last.parent, last.name, W_O_NOFOLLOW, 0);
+        if (fd < 0) {
+            int64_t fe = -fd;
+            root_last_free(r, &last);
+            if (fe == H_ELOOP || fe == H_EMLINK) {
+                continue;
+            }
+            return fe;
+        }
+        HostKStat st;
+        int64_t e;
+        do {
+            e = ergo_sys_fstat((int32_t)fd, &st);
+        } while (e == -H_EINTR);
+        if (e == 0 && (st.mode & H_S_IFMT) == H_S_IFDIR) {
+            e = -W_EISDIR;
+        }
+        if (e == 0) {
+            do {
+                e = ergo_sys_fsync((int32_t)fd);
+            } while (e == -H_EINTR);
+        }
+        int64_t ce = ergo_sys_close((int32_t)fd);
+        if (e == 0) {
+            e = ce;
+        }
+        root_last_free(r, &last);
+        return e < 0 ? -e : 0;
+    }
+}
+
+static int64_t root_sync_dir(ErgoRoot *r, const uint8_t *p, int64_t n) {
+    for (;;) {
+        RootLast last;
+        int64_t w = root_write_walk(r, p, n, true, &last);
+        if (w != 0) {
+            return w;
+        }
+        int64_t fd = w_open_at(last.parent, last.name, W_O_NOFOLLOW | H_O_DIRECTORY, 0);
+        if (fd < 0) {
+            int64_t fe = -fd;
+            root_last_free(r, &last);
+            if (fe == H_ELOOP || fe == H_EMLINK) {
+                continue;
+            }
+            return fe;
+        }
+        int64_t e;
+        do {
+            e = ergo_sys_fsync((int32_t)fd);
+        } while (e == -H_EINTR);
+        int64_t ce = ergo_sys_close((int32_t)fd);
+        if (e == 0) {
+            e = ce;
+        }
+        root_last_free(r, &last);
+        return e < 0 ? -e : 0;
+    }
+}
+
+static int64_t root_write_rename(ErgoRoot *r, const uint8_t *p, int64_t n, const uint8_t *q, int64_t m) {
+    RootLast a, b;
+    int64_t w = root_write_walk(r, p, n, false, &a);
+    int64_t e = 0;
+    if (w == 0) {
+        w = root_write_walk(r, q, m, false, &b);
+        if (w == 0) {
+            do {
+                e = ergo_sys_renameat2((int32_t)a.parent, a.name, (int32_t)b.parent, b.name, 0u);
+            } while (e == -H_EINTR);
+        }
+        root_last_free(r, &b);
+    }
+    root_last_free(r, &a);
+    if (w != 0) {
+        return w;
+    }
+    return e < 0 ? -e : 0;
+}
+
+typedef struct ErgoRootWriteRes {
+    int64_t slot;
+    int64_t err;
+    ErgoStr reason;
+} ErgoRootWriteRes;
+
+static ErgoRootWriteRes root_write_result(int64_t w, int64_t slot) {
+    ErgoRootWriteRes res;
+    res.slot = w == 0 ? slot : -1;
+    res.err = root_err(w);
+    res.reason = root_reason(w);
+    return res;
+}
+
+/* runtime/v1 FSHostRootWrite: the RootDurable primitives. how 0 CreateNew,
+   1 OpenExisting, 2 OpenAppend (each in the shared File slot table), 3
+   WriteDurable, 4 WriteDurableMode, 5 WriteNewFile, 6 SyncFile, 7 SyncDir
+   ("." syncs the root descriptor itself) and 8 Rename. Answers the slot, an
+   errno (-1 with reason when no errno) and the reason text. */
+ErgoRootWriteRes ergo_root_write(void *h, const uint8_t *p, int64_t n, const uint8_t *q, int64_t m, int64_t perm, int64_t how) {
+    ErgoRoot *r = (ErgoRoot *)h;
+    int64_t slot = -1;
+    int64_t w = 0;
+    if (how == 0) {
+        w = root_write_create_new(r, p, n, perm, &slot);
+    } else if (how == 1) {
+        w = root_write_open_existing(r, p, n, &slot);
+    } else if (how == 2) {
+        w = root_write_open_append(r, p, n, perm, &slot);
+    } else if (how == 3) {
+        w = root_write_durable(r, p, n, q, m, 0, false);
+    } else if (how == 4) {
+        w = root_write_durable(r, p, n, q, m, perm, true);
+    } else if (how == 5) {
+        w = root_write_new_file(r, p, n, q, m, perm);
+    } else if (how == 6) {
+        w = root_sync_file(r, p, n);
+    } else if (how == 7) {
+        if (n == 1 && p[0] == '.') {
+            if (r->closed) {
+                w = ROOT_CLOSED;
+            } else {
+                int64_t e;
+                do {
+                    e = ergo_sys_fsync((int32_t)r->fd);
+                } while (e == -H_EINTR);
+                w = e < 0 ? -e : 0;
+            }
+        } else {
+            w = root_sync_dir(r, p, n);
+        }
+    } else if (how == 8) {
+        w = root_write_rename(r, p, n, q, m);
+    } else {
+        w = H_EINVAL;
+    }
+    return root_write_result(w, slot);
 }
