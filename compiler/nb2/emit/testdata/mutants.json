@@ -2,6 +2,30 @@
   "about": "compiler/nb2/emit: nb2's direct emitter (E1 frame and core, E2 aggregates and sequences). Rows written in the backend crunch (2026-12-02), each applied once by hand and killed.",
   "mutants": [
     {
+      "name": "emit-inttext-pointer-in-retreg",
+      "origin": "SUDOKU-P-RUNS-ON-LINUX-ARM64 r1",
+      "file": "compiler/nb2/emit/extern.ergo",
+      "decl": "intText",
+      "from": "\tlet p = c.regs.tmps[1]\n",
+      "to": "\tlet p = a[0]\n",
+      "rule": "On arm64 RetReg(0) is x0, the first argument register: a digit pointer in args[0] overwrites the value it divides, and the digit loop stores through a wild address (sudoku -p, SIGSEGV at 0x1).",
+      "killers": [
+        "compiler/cmd/ergo:Arm64IntTextRunsUnderQemu"
+      ]
+    },
+    {
+      "name": "emit-inttext-copy-cursor-in-retreg",
+      "origin": "SUDOKU-P-RUNS-ON-LINUX-ARM64 r1",
+      "file": "compiler/nb2/emit/extern.ergo",
+      "decl": "intText",
+      "from": "\tlet dst = a[3]\n",
+      "to": "\tlet dst = a[0]\n",
+      "rule": "The copy into the fresh cell walks a cursor while RetReg(0) keeps the cell: on arm64 a cursor in args[0] is that register, so the text's pointer is left at its end.",
+      "killers": [
+        "compiler/cmd/ergo:Arm64IntTextRunsUnderQemu"
+      ]
+    },
+    {
       "name": "callc-arm64-sret-in-x8",
       "origin": "NB2-EMIT-CALLC-PASSES-THE-RESULT-POINTER-IN-X8-ON-ARM64 r1",
       "file": "compiler/nb2/emit/extern.ergo",
