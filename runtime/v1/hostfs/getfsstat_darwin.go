@@ -8,23 +8,14 @@ import (
 	"syscall"
 )
 
-// Each function is whole in its own declaration (no helper).
-
-// Getfsstat returns mounted filesystems reported by Darwin's getfsstat(2)
-// without waiting for I/O completion (MNT_NOWAIT = 2).
-func Getfsstat() ([]MountStat, error) {
-	const (
-		mntNowait      = 2
-		mntRdOnly      = 0x00000001
-		mntSynchronous = 0x00000002
-		mntNoExec      = 0x00000004
-		mntNoSuid      = 0x00000008
-		mntNoDev       = 0x00000010
-		mntLocal       = 0x00001000
-		mntRootFS      = 0x00004000
-		mntDontBrowse  = 0x00100000
-		mntAutomounted = 0x00400000
-	)
+// GetfsstatRaw returns the kernel words of every mounted filesystem
+// getfsstat(2) reports without waiting for I/O completion (MNT_NOWAIT
+// = 2): the three names and the seven words (flags, block size, blocks,
+// free and available blocks, file system id words) as the kernel gives
+// them, unscaled and unclamped. Getfsstat shapes them; this is the one
+// place the getfsstat call is made.
+func GetfsstatRaw() ([]RawMount, error) {
+	const mntNowait = 2
 	var buf []syscall.Statfs_t
 	var count int
 	for attempt := 0; attempt < 3; attempt++ {
@@ -33,7 +24,7 @@ func Getfsstat() ([]MountStat, error) {
 			return nil, err
 		}
 		if n <= 0 {
-			return []MountStat{}, nil
+			return []RawMount{}, nil
 		}
 		buf = make([]syscall.Statfs_t, n+4)
 		copied, err := syscall.Getfsstat(buf, mntNowait)
@@ -58,6 +49,46 @@ func Getfsstat() ([]MountStat, error) {
 		}
 		return string(out)
 	}
+	out := make([]RawMount, 0, count)
+	for i := 0; i < count; i++ {
+		st := buf[i]
+		out = append(out, RawMount{
+			MountPoint: cString(st.Mntonname[:]),
+			Source:     cString(st.Mntfromname[:]),
+			FSType:     cString(st.Fstypename[:]),
+			Flags:      uint64(st.Flags),
+			BlockSize:  uint64(st.Bsize),
+			Blocks:     st.Blocks,
+			Free:       st.Bfree,
+			Available:  st.Bavail,
+			Fsid0:      uint32(st.Fsid.Val[0]),
+			Fsid1:      uint32(st.Fsid.Val[1]),
+		})
+	}
+	return out, nil
+}
+
+// Getfsstat returns mounted filesystems reported by Darwin's getfsstat(2)
+// without waiting for I/O completion (MNT_NOWAIT = 2), shaped from
+// GetfsstatRaw: byte counts scaled by the block size (saturating at the
+// largest int64, free and available clamped to the total), options from
+// the mount flags, device id from the file system id words.
+func Getfsstat() ([]MountStat, error) {
+	const (
+		mntRdOnly      = 0x00000001
+		mntSynchronous = 0x00000002
+		mntNoExec      = 0x00000004
+		mntNoSuid      = 0x00000008
+		mntNoDev       = 0x00000010
+		mntLocal       = 0x00001000
+		mntRootFS      = 0x00004000
+		mntDontBrowse  = 0x00100000
+		mntAutomounted = 0x00400000
+	)
+	raw, err := GetfsstatRaw()
+	if err != nil {
+		return nil, err
+	}
 	scaleBlocks := func(blocks uint64, blockSize uint64) int64 {
 		if blockSize == 0 || blocks == 0 {
 			return 0
@@ -68,13 +99,11 @@ func Getfsstat() ([]MountStat, error) {
 		}
 		return int64(blocks * blockSize)
 	}
-	out := make([]MountStat, 0, count)
-	for i := 0; i < count; i++ {
-		st := buf[i]
-		bsize := uint64(st.Bsize)
-		total := scaleBlocks(st.Blocks, bsize)
-		free := scaleBlocks(st.Bfree, bsize)
-		avail := scaleBlocks(st.Bavail, bsize)
+	out := make([]MountStat, 0, len(raw))
+	for _, m := range raw {
+		total := scaleBlocks(m.Blocks, m.BlockSize)
+		free := scaleBlocks(m.Free, m.BlockSize)
+		avail := scaleBlocks(m.Available, m.BlockSize)
 		if free > total {
 			free = total
 		}
@@ -82,41 +111,41 @@ func Getfsstat() ([]MountStat, error) {
 			avail = total
 		}
 		opts := make([]string, 0, 9)
-		if st.Flags&mntRdOnly != 0 {
+		if m.Flags&mntRdOnly != 0 {
 			opts = append(opts, "ro")
 		} else {
 			opts = append(opts, "rw")
 		}
-		if st.Flags&mntSynchronous != 0 {
+		if m.Flags&mntSynchronous != 0 {
 			opts = append(opts, "sync")
 		}
-		if st.Flags&mntNoExec != 0 {
+		if m.Flags&mntNoExec != 0 {
 			opts = append(opts, "noexec")
 		}
-		if st.Flags&mntNoSuid != 0 {
+		if m.Flags&mntNoSuid != 0 {
 			opts = append(opts, "nosuid")
 		}
-		if st.Flags&mntNoDev != 0 {
+		if m.Flags&mntNoDev != 0 {
 			opts = append(opts, "nodev")
 		}
-		if st.Flags&mntLocal != 0 {
+		if m.Flags&mntLocal != 0 {
 			opts = append(opts, "local")
 		}
-		if st.Flags&mntRootFS != 0 {
+		if m.Flags&mntRootFS != 0 {
 			opts = append(opts, "rootfs")
 		}
-		if st.Flags&mntDontBrowse != 0 {
+		if m.Flags&mntDontBrowse != 0 {
 			opts = append(opts, "dontbrowse")
 		}
-		if st.Flags&mntAutomounted != 0 {
+		if m.Flags&mntAutomounted != 0 {
 			opts = append(opts, "automounted")
 		}
-		devID := strconv.FormatUint(uint64(uint32(st.Fsid.Val[0])), 10) + ":" +
-			strconv.FormatUint(uint64(uint32(st.Fsid.Val[1])), 10)
+		devID := strconv.FormatUint(uint64(m.Fsid0), 10) + ":" +
+			strconv.FormatUint(uint64(m.Fsid1), 10)
 		out = append(out, MountStat{
-			MountPoint: cString(st.Mntonname[:]),
-			Source:     cString(st.Mntfromname[:]),
-			FSType:     cString(st.Fstypename[:]),
+			MountPoint: m.MountPoint,
+			Source:     m.Source,
+			FSType:     m.FSType,
 			DeviceID:   devID,
 			Options:    opts,
 			Total:      total,

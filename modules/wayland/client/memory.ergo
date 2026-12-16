@@ -1,0 +1,565 @@
+// Package client memory transport and shared memory
+// (NATIVE-HOSTS; stdlib.md, UI window host 4; docs/specs/native-window-host.md
+// section 6): the in-memory end of a Wayland connection and the in-memory
+// shared memory a window draws into, so the fake compositor and the laws
+// run with no socket and no clock. A FakeTransport's peer closing its end
+// is the typed failure TransportClosed, never a flag beside a packet; the
+// transport and its buffers are owned resources (core.Closer), closed
+// once on every exit. The memory behind a pool is found by the descriptor
+// number its DupFD hands out, as a compositor mmaps the descriptor a
+// client sends it beside wl_shm.create_pool.
+
+import core
+import net
+import nettest
+import option
+import queue
+import slices
+import strconv
+import sync
+import ui/raster
+import ui/scene
+
+// transportCap bounds one direction of a pair; a writer past it waits for
+// a reader, as a socket blocks past its buffer.
+let transportCap = 1024
+
+// shmParts is the part of a buffer a pool's descriptor names: its
+// memory cell and its closed flag, the two a compositor reads and
+// resizes through.
+type shmParts {
+	Mem    sync.Ref[[]byte],
+	Closed sync.Ref[bool],
+}
+
+// shmByFd is every live buffer's parts, by the descriptor number its
+// DupFD reports.
+let shmByFd = sync.NewRef(Map[int, shmParts]{})
+
+// shmSeq counts buffers made, naming each one's pipe address.
+let shmSeq = sync.NewRef(0)
+
+// shmNetRef holds the in-memory network that mints a real net.FD per
+// buffer, made at the first buffer: check-time evaluation of the package's
+// laws does not run the network's Go provider.
+let shmNetRef = sync.NewRef[option.Option[nettest.Pipe]](option.None)
+
+// shmNet is the in-memory network, made once on first use: a duplicated
+// pipe connection, whose number names the buffer, exactly as a memfd's
+// number names shared memory on a live display.
+func shmNet() nettest.Pipe {
+	match shmNetRef.Get() {
+	case option.Some[nettest.Pipe]{Value: p}:
+		return p
+	case option.None:
+	}
+	let p = nettest.NewPipe()
+	shmNetRef.Set(option.Some[nettest.Pipe]{Value: p})
+	p
+}
+
+// regShm records a buffer's parts under its descriptor number.
+func regShm(fd int, mem sync.Ref[[]byte], closed sync.Ref[bool]) {
+	shmByFd.Set(shmByFd.Get().Put(fd, shmParts{Mem: mem, Closed: closed}))
+}
+
+// regAlias records from's parts under to as well: every descriptor
+// duped on its way to a compositor names the same memory, exactly as
+// SCM_RIGHTS copies name the same file.
+func regAlias(from int, to int) {
+	if from == to {
+		return
+	}
+	match shmByFd.Get().Get(from) {
+	case option.Some[shmParts]{Value: name}:
+		regShm(to, name.Mem, name.Closed)
+	case option.None:
+	}
+}
+
+// unregShm drops fd's buffer, at its Close.
+func unregShm(fd int) {
+	shmByFd.Set(core.Delete(shmByFd.Get(), fd))
+}
+
+// ShmForFD is the live memory whose descriptor is fd, as a compositor
+// finds the memory behind a pool's descriptor: None when no live buffer
+// has it. The result is a MappedShm over the same memory cell: reading,
+// writing and resizing reach the buffer's bytes, while DupFD refuses,
+// having no descriptor of its own to give.
+func ShmForFD(fd net.FD) option.Option[ShmBuffer] {
+	ShmForFDNum(fd.Fd())
+}
+
+// ShmForFDNum is the live mapped memory of descriptor number n, for a
+// compositor that kept the number a pool arrived with.
+func ShmForFDNum(n int) option.Option[ShmBuffer] {
+	match shmByFd.Get().Get(n) {
+	case option.Some[shmParts]{Value: name}:
+		if name.Closed.Get() {
+			return option.None
+		}
+		return option.Some[ShmBuffer]{Value: MappedShm{mem: name.Mem, closed: name.Closed, fd: n}}
+	case option.None:
+		return option.None
+	}
+}
+
+// MemoryShmBuffer is shared memory in a byte slice: a window draws into
+// it, passes DupFD beside wl_shm.create_pool, and the compositor reads
+// the same bytes back. It implements ShmBuffer.
+type MemoryShmBuffer {
+	mem    sync.Ref[[]byte],
+	closed sync.Ref[bool],
+	fd     int,
+	keep   net.FD,
+	conn   net.UnixConn,
+	ln     net.UnixListener,
+} implements ShmBuffer, core.Closer
+
+// NewMemoryShmBuffer is new memory of size zero bytes.
+func NewMemoryShmBuffer(size int) MemoryShmBuffer fails ShmFailed {
+	if size < 0 {
+		return ShmFailed{Reason: "negative shm size"}
+	}
+	let n = sync.Modify(shmSeq, func(v int) (int, int) { (v + 1, v + 1) })
+	let addr = "wayland-memshm-" + strconv.Itoa(n)
+	let network = shmNet()
+	let ln = network.ListenUnix(addr) catch {
+	case net.ListenFailed:
+		return ShmFailed{Reason: "listen failed"}
+	}
+	let conn = network.DialUnix(addr) catch {
+	case net.DialFailed:
+		ln.Close()
+		return ShmFailed{Reason: "dial failed"}
+	}
+	let keep = conn.DupFD() catch {
+	case net.Failed, net.Unsupported:
+		conn.Close()
+		ln.Close()
+		return ShmFailed{Reason: "dup failed"}
+	}
+	let mem = sync.NewRef([]byte{0}.Repeat(size))
+	let closed = sync.NewRef(false)
+	regShm(keep.Fd(), mem, closed)
+	MemoryShmBuffer{
+		mem:    mem,
+		closed: closed,
+		fd:     keep.Fd(),
+		keep:   keep,
+		conn:   conn,
+		ln:     ln,
+	}
+}
+
+// Size implements ShmBuffer.Size.
+func Size(b MemoryShmBuffer) int { b.mem.Get().Len() }
+
+// DupFD implements ShmBuffer.DupFD.
+func DupFD(b MemoryShmBuffer) net.FD fails ShmFailed {
+	if b.closed.Get() {
+		return ShmFailed{Reason: "shm closed"}
+	}
+	let fd = b.conn.DupFD() catch {
+	case net.Failed, net.Unsupported:
+		return ShmFailed{Reason: "dup failed"}
+	}
+	regAlias(b.fd, fd.Fd())
+	fd
+}
+
+// resizeMem is Resize over one memory cell.
+func resizeMem(mem sync.Ref[[]byte], closed sync.Ref[bool], size int) fails ShmFailed {
+	if closed.Get() || size < 0 {
+		return ShmFailed{Reason: "bad resize"}
+	}
+	mem.Update(func(m []byte) []byte {
+		if size == m.Len() {
+			return m
+		}
+		let mut out = []byte{0}.Repeat(size)
+		let n = if size < m.Len() { size } else { m.Len() }
+		for i in 0..n {
+			out[i] = m[i]
+		}
+		out
+	})
+}
+
+// Resize implements ShmBuffer.Resize.
+func Resize(b MemoryShmBuffer, size int) fails ShmFailed {
+	try resizeMem(b.mem, b.closed, size)
+}
+
+// writeMem is WriteBGRA over one memory cell.
+func writeMem(mem sync.Ref[[]byte], closed sync.Ref[bool], offset int, stride int, frame raster.Frame, area scene.Rect) fails ShmFailed {
+	if closed.Get() {
+		return ShmFailed{Reason: "shm closed"}
+	}
+	if offset < 0 || stride < 0 || area.X0 < 0 || area.Y0 < 0 || area.X1 < area.X0 || area.Y1 < area.Y0 || area.X1 > frame.W || area.Y1 > frame.H {
+		return ShmFailed{Reason: "bad write area"}
+	}
+	let cols = area.X1 - area.X0
+	let rows = area.Y1 - area.Y0
+	if cols == 0 || rows == 0 {
+		return
+	}
+	if stride < cols*4 {
+		return ShmFailed{Reason: "stride too small"}
+	}
+	if frame.Pix.Len() < frame.W*frame.H*4 {
+		return ShmFailed{Reason: "short frame"}
+	}
+	if offset+stride*(rows-1)+cols*4 > mem.Get().Len() {
+		return ShmFailed{Reason: "write past end"}
+	}
+	mem.Update(func(m []byte) []byte {
+		let mut m2 = m
+		for r in 0..rows {
+			for c in 0..cols {
+				let si = ((area.Y0+r)*frame.W + (area.X0 + c)) * 4
+				let di = offset + r*stride + c*4
+				m2[di] = frame.Pix[si+2]
+				m2[di+1] = frame.Pix[si+1]
+				m2[di+2] = frame.Pix[si]
+				m2[di+3] = frame.Pix[si+3]
+			}
+		}
+		m2
+	})
+}
+
+// readMem is Read over one memory cell.
+func readMem(mem sync.Ref[[]byte], closed sync.Ref[bool], offset int, n int) []byte fails ShmFailed {
+	if closed.Get() {
+		return ShmFailed{Reason: "shm closed"}
+	}
+	let m = mem.Get()
+	if offset < 0 || n < 0 || offset+n > m.Len() {
+		return ShmFailed{Reason: "read past end"}
+	}
+	[]byte{}.AppendBytes(m[offset : offset+n])
+}
+
+// WriteBGRA implements ShmBuffer.WriteBGRA.
+func WriteBGRA(b MemoryShmBuffer, offset int, stride int, frame raster.Frame, area scene.Rect) fails ShmFailed {
+	try writeMem(b.mem, b.closed, offset, stride, frame, area)
+}
+
+// Read implements ShmBuffer.Read.
+func Read(b MemoryShmBuffer, offset int, n int) []byte fails ShmFailed {
+	try readMem(b.mem, b.closed, offset, n)
+}
+
+// MappedShm is a compositor's view of a MemoryShmBuffer found by
+// descriptor number: the same memory cell and closed flag, and no pipe
+// ends of its own. It implements ShmBuffer; DupFD refuses, as a mapping
+// has no descriptor to hand on.
+type MappedShm {
+	mem    sync.Ref[[]byte],
+	closed sync.Ref[bool],
+	fd     int,
+} implements ShmBuffer, core.Closer
+
+// Size implements ShmBuffer.Size for a mapped view.
+func Size(s MappedShm) int { s.mem.Get().Len() }
+
+// DupFD implements ShmBuffer.DupFD for a mapped view: it has no
+// descriptor to duplicate.
+func DupFD(s MappedShm) net.FD fails ShmFailed {
+	ShmFailed{Reason: "mapped shm has no descriptor"}
+}
+
+// Resize implements ShmBuffer.Resize for a mapped view.
+func Resize(s MappedShm, size int) fails ShmFailed {
+	try resizeMem(s.mem, s.closed, size)
+}
+
+// WriteBGRA implements ShmBuffer.WriteBGRA for a mapped view.
+func WriteBGRA(s MappedShm, offset int, stride int, frame raster.Frame, area scene.Rect) fails ShmFailed {
+	try writeMem(s.mem, s.closed, offset, stride, frame, area)
+}
+
+// Read implements ShmBuffer.Read for a mapped view.
+func Read(s MappedShm, offset int, n int) []byte fails ShmFailed {
+	try readMem(s.mem, s.closed, offset, n)
+}
+
+// Close implements a mapped view's core.Closer: dropping a mapping
+// is not closing the memory, exactly as munmap leaves the memfd
+// readable by its owner, so a view releases nothing. The buffer's
+// own Close ends the memory and leaves the registry.
+func Close(s MappedShm) {
+}
+
+// Close implements ShmBuffer's core.Closer: once, and every later Close
+// does nothing. The buffer leaves the registry at once, so no pool
+// finds its memory again; its pipe ends release with the buffer value.
+func Close(b MemoryShmBuffer) {
+	let was = sync.Modify(b.closed, func(v bool) (bool, bool) { (v, true) })
+	if was {
+		return
+	}
+	unregShm(b.fd)
+}
+
+// fdCell carries one descriptor through the transit queue, tagged
+// with the number its buffer registered under, so a receiving end
+// finds its copy however sends interleave.
+type fdCell { num int, fd net.FD }
+
+// fdTransit is every descriptor in flight between ends: senders push
+// their dups here before the data that names them, receivers take
+// theirs out by number. It lives as long as the process, which is as
+// long as the tests that make pairs.
+let fdTransit = queue.New[fdCell](4096)
+
+// pumpEnd is one end's view of a pair: the data queues and shut flags
+// it shares with its peer, and the cache of descriptors it has taken
+// off the transit queue early. Data chunks head the count of their
+// descriptors ahead of them, so an end reads a packet whole in order.
+// Copies of a pumpEnd share the same data queues.
+type pumpEnd {
+	inD     queue.Queue[[]byte],
+	outD    queue.Queue[[]byte],
+	cacheFd queue.Queue[fdCell],
+	shutIn  sync.Ref[bool],
+	shutOut sync.Ref[bool],
+}
+
+// FakeTransport is one end of an in-memory connection: bytes and
+// descriptors queue in order to the peer, a read past the peer's close
+// fails TransportClosed, and a read takes at most the bytes and
+// descriptors asked for, the rest staying for the next read. It
+// implements Transport.
+type FakeTransport {
+	pump  pumpEnd,
+	mine  sync.Ref[bool],
+	restq queue.Queue[Packet],
+} implements Transport
+
+// NewPair is two ends of one connection: what either sends, the other
+// receives; closing either end ends the other's reads at its queued end.
+func NewPair() (FakeTransport, FakeTransport) {
+	let dAB = queue.New[[]byte](transportCap)
+	let dBA = queue.New[[]byte](transportCap)
+	let sAB = sync.NewRef(false)
+	let sBA = sync.NewRef(false)
+	let dAB2 = dAB
+	let dBA2 = dBA
+	let sAB2 = sAB
+	let sBA2 = sBA
+	let a = FakeTransport{pump: pumpEnd{inD: dBA, outD: dAB, cacheFd: queue.New[fdCell](1024), shutIn: sBA, shutOut: sAB}, mine: sync.NewRef(false), restq: queue.New[Packet](1)}
+	let b = FakeTransport{pump: pumpEnd{inD: dAB2, outD: dBA2, cacheFd: queue.New[fdCell](1024), shutIn: sAB2, shutOut: sBA2}, mine: sync.NewRef(false), restq: queue.New[Packet](1)}
+	(a, b)
+}
+
+// Send implements Transport.Send.
+func Send(t FakeTransport, bytes []byte, fds []net.FD) fails TransportClosed | TransportFailed {
+	if t.mine.Get() {
+		return TransportClosed
+	}
+	if fds.Len() > 255 {
+		return TransportFailed{Reason: "too many descriptors"}
+	}
+	let mut framed = []byte{byte(fds.Len())}
+	for fd in fds {
+		let dup = fd.Dup() catch {
+		case net.Failed, net.Unsupported:
+			return TransportFailed{Reason: "dup failed"}
+		}
+		regAlias(fd.Fd(), dup.Fd())
+		fdTransit.Push(fdCell{num: fd.Fd(), fd: dup}) catch {
+		case queue.Closed:
+			return TransportClosed
+		}
+		framed = framed.AppendBytes(le32(uint32(fd.Fd())))
+	}
+	framed = framed.AppendBytes(bytes)
+	t.pump.outD.Push(framed) catch {
+	case queue.Closed:
+		return TransportClosed
+	}
+}
+
+// Recv implements Transport.Recv.
+func Recv(t FakeTransport, maxBytes int, maxFDs int) Packet fails TransportClosed | TransportFailed {
+	if t.mine.Get() {
+		return TransportClosed
+	}
+	match t.restq.Poll() {
+	case option.Some[Packet]{Value: name}:
+		return chunk(t, name, maxBytes, maxFDs)
+	case option.None:
+	}
+	let p = try inAsm(t)
+	chunk(t, p, maxBytes, maxFDs)
+}
+
+// inAsm waits for the peer's next packet whole: its framed data, then
+// its descriptors off the transit queue by number.
+func inAsm(t FakeTransport) Packet fails TransportClosed {
+	let framed = t.pump.inD.Pop() catch {
+	case queue.Closed:
+		return TransportClosed
+	}
+	assemble(t, framed)
+}
+
+// assemble is a framed chunk whole, its descriptors taken by number.
+func assemble(t FakeTransport, framed []byte) Packet {
+	if framed.Len() == 0 {
+		return Packet{Bytes: []byte{}, FDs: []net.FD{}}
+	}
+	let mut fds = []net.FD{}
+	let mut at = 1
+	for _ in 0..int(framed[0]) {
+		if at+4 > framed.Len() {
+			break
+		}
+		let num = int(readLE32(framed, at))
+		at = at + 4
+		match takeFd(t, num) {
+		case option.Some[net.FD]{Value: fd}:
+			fds = fds.Append(fd)
+		case option.None:
+		}
+	}
+	Packet{Bytes: framed[at:framed.Len()], FDs: fds}
+}
+
+// takeFd is this end's descriptor of number num: from its cache when
+// one sits there, else off the transit queue, caching the cells it
+// passes. None when no descriptor of that number is in flight.
+func takeFd(t FakeTransport, num int) option.Option[net.FD] {
+	let mut stash = []fdCell{}
+	for {
+		match t.pump.cacheFd.Poll() {
+		case option.Some[fdCell]{Value: cell}:
+			match cell {
+			case fdCell{num: cn, fd: name}:
+				if cn == num {
+					restash(t, stash)
+					return option.Some[net.FD]{Value: name}
+				}
+				stash = stash.Append(fdCell{num: cn, fd: name})
+			}
+		case option.None:
+			break
+		}
+	}
+	for {
+		match fdTransit.Poll() {
+		case option.Some[fdCell]{Value: cell}:
+			match cell {
+			case fdCell{num: cn, fd: name}:
+				if cn == num {
+					restash(t, stash)
+					return option.Some[net.FD]{Value: name}
+				}
+				stash = stash.Append(fdCell{num: cn, fd: name})
+			}
+		case option.None:
+			break
+		}
+	}
+	restash(t, stash)
+	option.None
+}
+
+// restash puts passed-over descriptors back in this end's cache.
+func restash(t FakeTransport, stash own []fdCell) {
+	let mut rest = stash
+	for rest.Len() > 0 {
+		let (cell, tail) = slices.Take(rest, 0)
+		rest = tail
+		t.pump.cacheFd.Push(cell) catch {
+		case queue.Closed:
+		}
+	}
+}
+
+// le32 is v in little-endian bytes.
+func le32(v uint32) []byte {
+	[]byte{byte(v & 0xFF), byte((v >> 8) & 0xFF), byte((v >> 16) & 0xFF), byte((v >> 24) & 0xFF)}
+}
+
+// readLE32 is the little-endian u32 at off.
+func readLE32(b []byte, off int) uint32 {
+	uint32(b[off]) | (uint32(b[off+1]) << uint32(8)) | (uint32(b[off+2]) << uint32(16)) | (uint32(b[off+3]) << uint32(24))
+}
+
+// TryRecv is the read that does not wait: some of the next packet chunk,
+// None while the peer is open and nothing waits, and TransportClosed
+// once this end is closed or the peer's end is closed and drained. A
+// deterministic peer pumps with it instead of blocking.
+func TryRecv(t FakeTransport, maxBytes int, maxFDs int) option.Option[Packet] fails TransportClosed {
+	if t.mine.Get() {
+		return TransportClosed
+	}
+	match t.restq.Poll() {
+	case option.Some[Packet]{Value: name}:
+		return option.Some[Packet]{Value: chunk(t, name, maxBytes, maxFDs)}
+	case option.None:
+	}
+	match t.pump.inD.Poll() {
+	case option.Some[[]byte]{Value: framed}:
+		return option.Some[Packet]{Value: chunk(t, assemble(t, framed), maxBytes, maxFDs)}
+	case option.None:
+		if t.pump.shutIn.Get() {
+			return TransportClosed
+		}
+		return option.None
+	}
+}
+
+// chunk is p's first maxBytes bytes and maxFDs descriptors, the rest of
+// p kept for the next read.
+func chunk(t FakeTransport, p own Packet, maxBytes int, maxFDs int) Packet {
+	let mut nb = maxBytes
+	if nb < 0 {
+		nb = 0
+	}
+	if nb > p.Bytes.Len() {
+		nb = p.Bytes.Len()
+	}
+	let mut nf = maxFDs
+	if nf < 0 {
+		nf = 0
+	}
+	if nf > p.FDs.Len() {
+		nf = p.FDs.Len()
+	}
+	if nb == p.Bytes.Len() && nf == p.FDs.Len() {
+		return p
+	}
+	let tail = Packet{Bytes: []byte{}.AppendBytes(p.Bytes[nb:p.Bytes.Len()]), FDs: p.FDs[nf:p.FDs.Len()]}
+	if tail.Bytes.Len() > 0 || tail.FDs.Len() > 0 {
+		t.restq.Push(tail) catch {
+		case queue.Closed:
+		}
+	}
+	Packet{Bytes: []byte{}.AppendBytes(p.Bytes[0:nb]), FDs: p.FDs[0:nf]}
+}
+
+// CreateShm implements Transport.CreateShm.
+func CreateShm(t FakeTransport, size int) ShmBuffer fails ShmFailed {
+	if t.mine.Get() {
+		return ShmFailed{Reason: "transport closed"}
+	}
+	try NewMemoryShmBuffer(size)
+}
+
+// Close implements Transport's core.Closer: once, and every later Close
+// does nothing. The peer reads what was queued, then TransportClosed at
+// the end.
+func Close(t FakeTransport) {
+	let was = sync.Modify(t.mine, func(v bool) (bool, bool) { (v, true) })
+	if was {
+		return
+	}
+	t.pump.shutOut.Set(true)
+	t.pump.outD.End()
+	t.pump.cacheFd.End()
+}

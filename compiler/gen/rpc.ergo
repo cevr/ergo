@@ -465,10 +465,9 @@ func GenerateRPC(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint3
 				if rw != "" {
 					srvB.WriteString("case " + RequestName(ot.Name[oi]) + " as r:\n")
 					writeRangeCheck(&srvB, rw, "r", "string")
+				} else {
+					srvB.WriteString("case " + RequestName(ot.Name[oi]) + ":\n")
 				}
-			}
-			if checkedCount < (opEn - opSt) {
-				srvB.WriteString("case _:\n")
 			}
 			srvB.WriteString("}\n")
 		}
@@ -748,8 +747,12 @@ law RpcGeneratesWireServerAndClient(seed bool) {
 	ot.ParamStart[oid] = pSt
 	ot.ParamLen[oid] = uint32(1)
 	ot.ResultType[oid] = tidInt
+	let oidPing = AddOp(&ot, sid, "Ping", "ping", "")
+	ot.ParamStart[oidPing] = ft.Count
+	ot.ParamLen[oidPing] = uint32(0)
+	ot.ResultType[oidPing] = tidInt
 	st.OpStart[sid] = uint32(0)
-	st.OpLen[sid] = uint32(1)
+	st.OpLen[sid] = uint32(2)
 	st.ImportStart[sid] = uint32(0)
 	st.ImportLen[sid] = uint32(2)
 	st.ImportPaths = []string{"rpc", "example/svc"}
@@ -765,5 +768,13 @@ law RpcGeneratesWireServerAndClient(seed bool) {
 	assert strings.Contains(g.FileTexts[2], "exactAddRequest")
 	assert strings.Contains(g.FileTexts[1], "func Handle(")
 	assert strings.Contains(g.FileTexts[0], "func AddChecked(")
+	let srv = g.FileTexts[1]
+	let reqSt = strings.Index(srv, "match req {")
+	let ansSt = strings.Index(srv, "match answer(req)")
+	assert reqSt >= 0 && ansSt > reqSt
+	let reqMatch = strings.Slice(srv, reqSt, ansSt)
+	assert strings.Contains(reqMatch, "case AddRequest as r:")
+	assert strings.Contains(reqMatch, "case PingRequest:")
+	assert !strings.Contains(reqMatch, "case _:")
 	seed == seed
 }

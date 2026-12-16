@@ -203,7 +203,7 @@ func externFunc(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused 
 		// The capabilities its row needs follow its parameters (the
 		// symbol takes none of them).
 		hps = hps.Concat(try externCaps(pb, pkg, f.File, targs, ops[n0+2]))
-		let hcode = try handleFunc(pb, hrow, hps, hres)
+		let hcode = try handleFunc(pb, hrow, hps, hres, targs)
 		let mut hlocals = hps
 		if handleFuncDesc(hrow) {
 			hlocals = hlocals.Append(mir.TInt)

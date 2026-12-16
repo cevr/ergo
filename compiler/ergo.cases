@@ -35,6 +35,7 @@ property compiler/nb2/fromcheck.ThreeIndexSliceAgreesAndChecksMaxBound tape h1:M
 property compiler/nb2/laws.LawRunnerFailsOnUnansweredScriptAndIncompleteEvidence tape h1:+uAcAe28tSyvsbRiNueSKakwkTnS9WmUnwcacqofFrM= 1
 property compiler/nb2/interp.SlotsInterpBalancesRCAndReusesLIFO tape h1:nd3tau8e9ymGLFUrXtVy8HAJUsu1NAFZ9NlGrdrG4F8= -
 property compiler/nb2/interp.SlotsInterpBalancesRCAndReusesLIFO tape h1:Fd6pFwRqpxyV/p6ZE4UZ1jS+Qc2ZIoThSujvVbG8mG4= -
+property compiler/nb2/laws.LawRunnerFailsOnUnansweredScriptAndIncompleteEvidence tape h1:uqzFN8KHzx0ZD5GuiAnHhxMkUtBEEJwBqOUJRfSlYBU= 1
 property compiler/objfmt.PrebuiltArm64RuntimeLinks tape h1:2Dh2PsdkJc86+wJdIfzWz+W1iBIbJ9o4IHlKXcq2Qq8= -
 property compiler/syntax.SkipStartsOnlyBeforeALiteral tape h1:754QjGkO248RgCvf1Z6FDkXqyZ2PCgo5QxUvn2Mhl/s= 1,2
 property compiler/syntax.TryWrapsItsOperand tape h1:vL6cYGIbOTik0Awd3rxvJ1ZVT4jfezLvd5TcjKK1ry0= -
@@ -132,7 +133,6 @@ property main.UnimportedPatternQualifierIsRefused tape h1:DIk8XUJ+z9El8IXMTBj8YE
 property main.UnitAcceptJudgesDiffAndReceiptsAsGo tape h1:dGkGY/6PA7xoJl2ytHIcOAnfwQIOZesTPvoFfdlCs6k= -
 property main.UnitAcceptJudgesDiffAndReceiptsAsGo tape h1:gZz9ia8h+fdJ2ZJS6QpNPul3Wgp5TuwuIKbEIFeXOdo= -
 property main.UnitAcceptJudgesDiffAndReceiptsAsGo tape h1:imk3yUoNLVsyKXRp5c/VSCn394XmyMXTyNZKJS3rGwM= -
-property main.VerifyHygieneMatchesRulesAndPassesRepo tape h1:97N1ymxzB43haojC2ZJbbi10HMABelN8P8BucESE9z8= -
 property main.VoidCallCatchIsTyped tape h1:sh4QQKQzb5gAPfORWBg6TdzwJ4+/nmWAfZw283UkHYE= -
 property main.WarmLintIsFreshLint tape h1:AENNVMi8Upzi+ULp/AaUGQdonlSNvQgeo1jQCNY9FVU= -
 property main.WarmLintIsFreshLint tape h1:Nok5M4sg6oIZTQE1Wiv8GS8sKm0KDIs7shd1OgBi2BE= 19bb8c7e0389b4,0,80,0,7

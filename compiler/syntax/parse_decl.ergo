@@ -670,6 +670,34 @@ func bareOneTerm(p mut parser) bool {
 	peek(p, i) != Or
 }
 
+// TypeSetOrFieldGroupIsTheGrammar: a member of one to three terms, each
+// `T`, `pkg.T` or either under `~`, joined by `|`, before or after an
+// operation, is the type set of an operation type (one InterfaceType, no
+// StructType, one UnaryExpr per `~`); a group `X, Y T`, a tuple `(A, B)`
+// among its types, stays a record's fields (grammar.md, Declarations 4;
+// typeSetStarts).
+law TypeSetOrFieldGroupIsTheGrammar(n int) {
+	let terms = []string{"int", "~int", "pkg.T", "~pkg.T"}
+	let mut m = ((n % 4096) + 4096) % 4096
+	let k = 1 + m%3
+	m = m / 3
+	let mut joined = ""
+	let mut tildes = 0
+	for i in 0..k {
+		let t = terms[m%4]
+		m = m / 4
+		if t[0] == '~' {
+			tildes = tildes + 1
+		}
+		joined = if i == 0 { t } else { joined + " | " + t }
+	}
+	let body = if m%2 == 0 { joined + ", Label() string" } else { "Label() string, " + joined }
+	let p = Parse("type K { " + body + " }\n")
+	let fieldTypes = []string{"(int64, int64)", "int64", "pkg.T", "[]int"}
+	let q = Parse("type S { X, Y " + fieldTypes[(m/2)%4] + " }\n")
+	!p.Failed && rowsOf(p, KInterfaceType) == 1 && rowsOf(p, KStructType) == 0 && rowsOf(p, KUnaryExpr) == tildes && !q.Failed && rowsOf(q, KStructType) == 1 && rowsOf(q, KInterfaceType) == 0
+}
+
 // parseTypeTerms parses `[~]T { | [~]T }`, the terms of a type-set member,
 // pushing one row per term: `~T` is a UnaryExpr of op `~` over T, a
 // bare term its type. The decoder gathers them into the operation type's

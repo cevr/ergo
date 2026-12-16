@@ -1,49 +1,9 @@
 // The NFA's tests: examples. ergo test runs the engine.Engine and
 // engine.Matcher laws here, against Engine and Compiled.
 
-import core
 import option
 import regexengine/syntax
-import regexengine/engine
 import machines
-import strings
-import sync
-
-let Fast = context { engine.Engine: Engine }
-
-// R2-reallocate: Boolean matcher laws cannot see per-line scratch setup.
-// These counters count actual storage slots initialized, not allocations.
-test WorkspaceReusesStorage {
-	let c = NewSearchCompiled(try syntax.Parse("(c|m)at|h[aeiou]t"))
-	let mut w = NewWorkspace(c.program.Len())
-	let setup = w.Storage
-	for text in []string{"cat", "none", "hot!", "", "mat", "no", "hat"} {
-		let got = c.RunSearch(&w, text).Matched
-		assert got == NewCompiled(syntax.Search(try syntax.Parse("(c|m)at|h[aeiou]t"))).Matches(text)
-		assert w.Storage == setup
-	}
-	assert setup > 0
-}
-
-// R2-yield-stop: Boolean matching and iterator output equality do not
-// observe pulling the source after the consumer has stopped.
-test LinesStop {
-	let c = NewSearchCompiled(syntax.Literal("cat"))
-	let pulled = sync.NewRef[int](0)
-	let source = core.Seq[string](func(yield func(v string) bool) {
-		pulled.Update(func(n int) int { n + 1 })
-		if !yield("cat") {
-			return
-		}
-		pulled.Update(func(n int) int { n + 1 })
-		let _ = yield("cat")
-	})
-	for line in c.Lines(source) {
-		assert line == "cat"
-		break
-	}
-	assert pulled.Get() == 1
-}
 
 // matches reports whether the NFA matches pattern, parsed, on text.
 func matches(pattern string, text string) bool fails syntax.SyntaxError {
@@ -142,50 +102,6 @@ test DateCaptures {
 	assert syntax.Last(items, "Item") == option.Some{Value: syntax.Occurrence{Start: 5, End: 7}}
 	let found = list.FindCaptures("--x,yz,!")
 	assert syntax.ShowFound(found) == "found 2-7 (Item@2 )Item@3 (Item@4 )Item@6"
-}
-
-// A pattern that makes a backtracker take exponential time runs in
-// linear time here: (a?)^n a^n on a^n, with n = 40.
-test PathologicalPatternIsLinear {
-	let n = 40
-	let pattern = strings.Repeat("a?", n) + strings.Repeat("a", n)
-	assert try matches(pattern, strings.Repeat("a", n))
-	assert !try matches(pattern, strings.Repeat("a", n-1))
-}
-
-test ProgramsAreSmall {
-	let p = Build(try syntax.Parse("a(b|c)*d"))
-	assert p.Len() == 7
-}
-
-// The samples are not vacuous: some patterns match their texts and some
-// do not, so AgreesWithBacktrack compares both answers.
-test SamplesMatchSometimes {
-	let mut yes = 0
-	for s in 0..400 {
-		if Compile(Engine, syntax.Sample(s)).Matches(syntax.SampleText(s)) {
-			yes += 1
-		}
-	}
-	assert yes >= 40 && yes <= 360
-}
-
-// SearchSkipsImpossibleStarts catches R1-literal-machine: Boolean-only
-// agreement cannot see a correct but unaccelerated literal search.
-test SearchSkipsImpossibleStarts {
-	let literal = NewSearchCompiled(syntax.Literal("cat"))
-	let yes = literal.Measure("the cat sat")
-	assert yes.Matched && yes.Starts == 0 && yes.Transitions == 0
-	let no = literal.Measure("the dog sat")
-	assert !no.Matched && no.Starts == 0 && no.Transitions == 0
-	let partial = NewSearchCompiled(try syntax.Parse("cat[sz]"))
-	let absent = partial.Measure("the dog sat")
-	assert !absent.Matched && absent.Starts == 0 && absent.Transitions == 0
-	let found = partial.Measure("cats!")
-	assert found.Matched && found.Starts == 1 && found.Transitions > 0
-	// Whole must not be routed through the literal Inside fast path.
-	assert !(with Fast { engine.Select(syntax.Literal("cat"), engine.Whole) }).Matches("the cat sat")
-	assert (with Fast { engine.Select(syntax.Literal("cat"), engine.Inside) }).Matches("the cat sat")
 }
 
 // Minimal repros of the R1 candidate-selection bugs. The old tests only

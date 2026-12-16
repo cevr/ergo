@@ -339,8 +339,8 @@
       "name": "land-prebuilt-check-silent",
       "origin": "wf10 HOST-SCRIPTS r2 (the old box cannot generate)",
       "file": "scripts/land/land.sh",
-      "from": "    failed 1\n  fi\n  tool go run ./scripts/nativert-prebuilt\n",
-      "to": "    return 0\n  fi\n  tool go run ./scripts/nativert-prebuilt\n",
+      "from": "    failed 1\n  fi\n  tool sh compiler/nativert/prebuilt.sh\n",
+      "to": "    return 0\n  fi\n  tool sh compiler/nativert/prebuilt.sh\n",
       "rule": "A host that cannot generate (LAND_PREBUILT=check) fails a landing whose prebuilt inputs changed, with a line saying so; it never skips silently.",
       "killers": [
         "command:dry-7"
@@ -460,8 +460,8 @@
       "name": "land-prebuilt-in-hub",
       "origin": "wf10 HOST-SCRIPTS r2 (orchestrator: the generator run in the hub's checkout instead of the candidate)",
       "file": "scripts/land/land.sh",
-      "from": "  tool go run ./scripts/nativert-prebuilt\n  tool go run ./scripts/nativert-prebuilt -check\n",
-      "to": "  tool sh -c \"cd '$HUB' && go run ./scripts/nativert-prebuilt\"\n  tool go run ./scripts/nativert-prebuilt -check\n",
+      "from": "  tool sh compiler/nativert/prebuilt.sh\n  tool sh compiler/nativert/prebuilt.sh --check\n",
+      "to": "  tool sh -c \"cd '$HUB' && sh compiler/nativert/prebuilt.sh\"\n  tool sh compiler/nativert/prebuilt.sh --check\n",
       "rule": "The prebuilt runtime is made in the candidate from the candidate's inputs, and the made file is in the regenerate commit.",
       "killers": [
         "command:dry-13"

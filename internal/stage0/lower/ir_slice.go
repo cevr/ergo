@@ -68,7 +68,17 @@ func (b *irBuilder) sliceOf(x *syntax.SliceExpr, p irPos) *irExpr {
 		sl := underEqual(t).(*check.Slice)
 		v := b.goType(t, x.X) + ", " + b.goType(sl.Elem, x.X)
 		b.keepImport("var _ = " + b.l.taskPkg() + ".SliceCut[[]any, any]")
-		return &irExpr{K: "pcall", Pos: p, T: taskImport, Name: "SliceCut", V: v, Args: []*irExpr{vals[0], low, vals[len(vals)-1]}}
+		// SliceCut takes int bounds, and Go's own cut takes a bound of any
+		// integer type (types.md, Bindings: Slice bounds): a bound that is
+		// not int converts.
+		high := vals[len(vals)-1]
+		if x.Low != nil && !isInt(b.l.info.Types[x.Low]) {
+			low = &irExpr{K: "conv", Pos: low.Pos, T: "int", X: low}
+		}
+		if !isInt(b.l.info.Types[x.High]) {
+			high = &irExpr{K: "conv", Pos: high.Pos, T: "int", X: high}
+		}
+		return &irExpr{K: "pcall", Pos: p, T: taskImport, Name: "SliceCut", V: v, Args: []*irExpr{vals[0], low, high}}
 	}
 	if array && vals[0].K != "local" && !b.fc.isPlace(unparen(x.X)) {
 		v := b.temp("arr", b.goType(b.l.info.Types[x.X], x.X), p)
