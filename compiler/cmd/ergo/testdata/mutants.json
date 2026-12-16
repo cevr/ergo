@@ -1286,7 +1286,7 @@
       "file": "compiler/cmd/ergo/want.ergo",
       "decl": "wantDiffers",
       "from": "\t\tif held.Len() == 0 {\n",
-      "to": "\t\tif false {\n",
+      "to": "\t\tif held.Len() < 0 {\n",
       "rule": "a // want CODE \"text\" marker fails its fixture when no message on its line holds the text: line N: no message there holds \"text\"",
       "killers": ["compiler/cmd/ergo:law:CheckWantHoldsMarkersAndDiagnosticsEqual"]
     }
