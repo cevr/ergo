@@ -1,7 +1,7 @@
-implementor ergo-build-on-a-mac-runs-hello r2: ready /Users/cvr/.local/state/opencode-ember/scratch-ergo-build-on-a-mac-runs-hello/REPORT.md
-Digest: merge round merged wf10-keep/trial 2d04072226 into ember/ergo-build-on-a-mac-runs-hello; plan.ergo takes trial DefaultPlatform (returns darwin/arm64 on this Mac); machoexec.ergo keeps trial structure with seven small carry-over commits for hello's Done; hello Done and BRIEF-64 Done exit 0; ergo test ./objfmt ./testexec exit 0; darwin table not regenerated (linked is stale).
-Head: fcf21b6cdd8652f19ae12dd7e7f3c534f34b4aa1
-Checks: merge hello Done exit 0; BRIEF-64 Done test exit 0; ergo test --fresh ./objfmt ./testexec exit 0 (objfmt PASS 98 tests)
+implementor nativert-darwin-scheduler-runs-a-spawned-fiber r1: ready /Users/cvr/.local/state/opencode-ember/scratch-ergo-build-on-a-mac-runs-hello/REPORT.md
+Digest: fixed darwin/arm64 scheduler spawned tasks by loading the ErgoThreadBlock pointer from its pthread TSD slot in a64TsdHead; exposed TaskLimitSteps to darwin emitted code and recorded a joined task fiber's OverSteps/Stopped status in the task cell; DarwinArm64SpawnedTaskRunsAndJoins is green (red at base), parent hello and batch 64 thread-block tests pass, three emit ledger rows are fresh killed; the shared status fix is the last commit on the branch for the Linux owner; linked is stale.
+Head: 2c0b465bafcdbdac01999753334cbf5c07943168
+Checks: BRIEF-66 Done base exit 1 (missing DarwinArm64SpawnedTaskRunsAndJoins in compiler/nb2/emit), head exit 0 (ok/PASS 1 tests); parent hello Done exit 0 (native exit 0, Go route exit 0); DarwinArm64PrologueReadsThreadBlockAndRuns exit 0; lint + fmt --check exit 0; mutants -check-apply exit 0; fresh rows exit 0 (mutants: 3 judged: 3 killed); nativert-prebuilt -check -target darwin/arm64 exit 1 only live digest (expected); residue exit 1 on pre-existing cmd-ergo dispatch duplicate (outside Writable)
 
 ## Merge round
 
@@ -96,12 +96,59 @@ Cause sentence: on darwin/arm64 a task spawned with task.Go never runs because `
 
 Evidence (probe source compiler/nb2/testdata/taskspinstarter.ergo, binary scratch-ergo-build-on-a-mac-runs-hello/probe28/spinbin built at d418d004f0 with temporary traces): scratch-ergo-build-on-a-mac-runs-hello/lldb-out.txt shows after two yield/pick probes only repeated [dbg ref_new] ret=100000a14 desc=100023098 and [dbg alloc] sz=38 (probe caps at 6/40), never [dbg task_go], [dbg task_spawn], [dbg cell], [dbg taskfiber], [dbg spawn]; scratch-ergo-build-on-a-mac-runs-hello/spin-sample28.txt has 1383 main-thread samples all in ergo_ref_new/alloc/memset; scratch-ergo-build-on-a-mac-runs-hello/spin28.asm shows the only call site of the NewRef wrapper 0x990 is 0x844 in Main's body at 0x82c. Not rerun unchanged (would flood memory again).
 
-## Left
+Neither Batch 64 law observed the missing load: `DarwinArm64PrologueReadsTPIDRROInBytes` only scans emitted bytes for `mrs` TPIDRRO_EL0 and never executes them, and `DarwinArm64PrologueReadsThreadBlockAndRuns` runs only a guard-only program and a bump on `ergo_darwin_call_on_thread`, neither of which carries an `ergo_task_spawn`/`ergo_set_spawn` marker, so no `CountStepTSD` ran and the guard compared against the zero slot word still passed.
 
-- Scheduler task path on darwin/arm64: a spawning program's bump task never runs to its ref write (measured: CLI taskspinstarter binary hangs spinning; sample shows steps_trap cycling, main thread only). The BRIEF-64 second-thread test therefore uses ergo_darwin_call_on_thread (new ErgoThread, joined synchronously; bump's emitted prologue is still the first emitted code on that thread, after thread_entry's eager block take). Waits on a darwin scheduler unit.
-- CountStepTSD on a worker thread is not exercised by a running test: with no spawn ins the program's steps are off, so only limitInto's TSD read runs on the second thread (it shares a64TsdHead with CountStepTSD; hello and the byte test cover the limit read). A running CountStepTSD-on-worker proof waits on the scheduler item above.
-- ergo_stack_grow_trap has no linux/arm64 definition (only the amd64 C asm and, from this unit, the darwin/arm64 overflow trap in ergo_os_darwin.c): a linux/arm64 spawning program's slow path references it undefined. Not in this unit's writable set; named here as a follow-up.
-- Parent unit's stack-limit defect as originally measured is fixed in this stacked head (TPIDRRO_EL0 TSD read); if the root accepts the parent without the stack, the parent head alone still carries the TPIDR_EL0 read and hello faults there — the two heads are accepted only together, as instructed.
+## Batch 66 shared step-limit path (before the shared commit)
 
-Checks: parent Done exit 0, BRIEF-64 Done exit 0, also-green lines exit 0 (above), residue exit 0, linked exit 0.
-Left: darwin scheduler task path (above); CountStepTSD-on-worker running proof (above); linux/arm64 ergo_stack_grow_trap definition (above).
+The same step-limit case behaves identically on Linux: `compiler/nativert/ergo_task_fiber.c:373-388` (`ergo_task_join`, unconditional shared code, no `__APPLE__` arm) calls `ergo_join` and discards `res.status` except `ERGO_FIBER_STACK_OVERFLOW`; `compiler/nativert/ergo_task.c:340-353` (`ergo_task_exit`, also unconditional shared code) reads only `k->tag` and returns status 0 or 1, so a fiber that ends with `ERGO_FIBER_OVER_STEPS` leaves the cell as Done(0), and the skipped `ergo_task_fiber_main` cleanup leaves `live_tasks` at 1, so the counted run prints its output and then exits 2 with `fatal error: all goroutines are asleep - deadlock!`. This Mac cannot execute a Linux ELF to run it, so the measurement was native darwin (scratch case3int binary: stdout `44`, exit 2) and the shared line-by-line code is identical for Linux.
+
+
+
+Fixed in shared commit `2c0b465baf` (LAST on the branch, message starts `shared:`); prebuilt_linux_*.ergo are not writable from the Mac and must be regenerated on Linux. The emit ledger row `emit-darwin-task-status-drops-oversteps` is in that commit.
+## Batch 66
+
+Unit NATIVERT-DARWIN-SCHEDULER-RUNS-A-SPAWNED-FIBER, branch `ember/nativert-darwin-scheduler-runs-a-spawned-fiber`, base `1a1246c3357dd3dedd800de988901b764c7618d3`, head `2c0b465bafcdbdac01999753334cbf5c07943168`.
+
+Cause sentence: on darwin/arm64 a task spawned with task.Go never runs because `a64TsdHead` in compiler/objfmt/arm64emit.ergo computes x16 = (TPIDRRO_EL0 & ~7) + _ergo_darwin_tb_offset, the address of the pthread TSD slot that holds the ErgoThreadBlock pointer, but never loads the block pointer through that slot; every emitted CountStepTSD/LoadThreadTSD reads the slot array instead of ErgoThreadBlock.sched, the prologue step count reads a zero neighbouring slot word, decrements it to -1 and calls ergo_steps_trap before Enter saves x30, clobbering x30 so the wrapper loops ergo_ref_new without bound and never reaches task.Go (the full pre-fix probe evidence is in "Batch 66 cause" above). The three fixes are: the darwin thread-block load in `a64TsdHead` (commit `9139da2a9a`), the darwin-only TaskLimitSteps wrapper and the self-hosted test (commit `85d7f26f60`), and the shared joined-task OverSteps/Stopped status and cleanup fix (commit `2c0b465baf`, last, starts `shared:`).
+
+Done law (BRIEF-66, Darwin-arm64):
+- base `1a1246c3357dd3dedd800de988901b764c7618d3`: exit 1; last line `missing DarwinArm64SpawnedTaskRunsAndJoins in compiler/nb2/emit` (test does not exist; the base case-1 program never prints and loops in ergo_ref_new/alloc/memset as the cause evidence records).
+- head `2c0b465bafcdbdac01999753334cbf5c07943168`: exit 0; `ok DarwinArm64SpawnedTaskRunsAndJoins`, `PASS (1 tests)`.
+
+Each also-green line at head:
+- Parent Done ERGO-BUILD-ON-A-MAC-RUNS-HELLO (BRIEF.md): exit 0; last lines `native exit 0, Go route exit 0` (native hello and bin/ergo run Go route equal).
+- `DarwinArm64PrologueReadsThreadBlockAndRuns`: exit 0; `ok DarwinArm64PrologueReadsThreadBlockAndRuns`, `PASS (1 tests)`.
+- `cd compiler && ../bin/ergo lint ./nb2/emit && ../bin/ergo fmt --check ./nb2/emit`: exit 0; `./nb2/emit: no diagnostics`, `already formatted nb2/emit/darwin_test.ergo`, `RC=0`.
+- `go run ./scripts/mutants -check-apply compiler/nb2/emit`: exit 0; `check-apply: 0 rows do not apply`.
+- fresh new rows: `GOMAXPROCS=2 go run ./scripts/mutants -fresh -workers 2 -run '^emit-darwin-(tsd-head|limit-steps|task-status)' compiler/nb2/emit` exit 0; ends `mutants: 3 judged: 3 killed` (log scratch fresh66-head.log):
+  - `emit-darwin-tsd-head-drops-block-load`: killed by `compiler/nb2/emit:DarwinArm64CountStepLoadsThreadBlockFromSlot` (fail, 1 run).
+  - `emit-darwin-limit-steps-wrapper-noop`: killed by `compiler/nb2/emit:DarwinArm64SpawnedTaskRunsAndJoins` (fail, 1 run; table regenerated from mutated C).
+  - `emit-darwin-task-status-drops-oversteps`: killed by `compiler/nb2/emit:DarwinArm64SpawnedTaskRunsAndJoins` (fail, 1 run; table regenerated from mutated C).
+- `go run ./scripts/nativert-prebuilt -check -target darwin/arm64`: exit 1, expected red only on the live digest: `compiler/nativert/prebuilt_darwin_arm64_live.ergo does not hold the live SHA-256 of the declared darwin/arm64 sources`; the committed table matches the sources, and live/internal/linked were not regenerated or committed from the Mac.
+- `go run ./scripts/residue`: exit 1; after fixing our own `nativert-task-exit-unwritten-failure` duplicate (it occurred twice in ergo_task.c; restructured the status branch), the only remaining output is two pre-existing `compiler/cmd/ergo/testdata/mutants.json` rows (`cmd-ergo-task-runs-still-a-stub`, `cmd-ergo-task-list-still-a-stub`) whose `if first == "task"` from occurs twice in `compiler/cmd/ergo/dispatch.ergo` at lines 420 and 429 (present at `fcf21b6cdd`, outside Writable): `residue: 1 of 53 rules found something`.
+
+Ledger rows added at END of `compiler/nb2/emit/testdata/mutants.json` (all judged fresh; rule texts say Mac-only for the two C/runtime rows, which regenerate the darwin table before their killer):
+1. `emit-darwin-tsd-head-drops-block-load` (in commit 9139da2a9a): file `compiler/objfmt/arm64emit.ergo`, decl `a64TsdHead`, from `\ta.a64Put(a64Imm(A64LdrOff, A64X16, A64X16, 0, 3))\n` to `""`; killer `compiler/nb2/emit:DarwinArm64CountStepLoadsThreadBlockFromSlot`; killed (fail, 14 s, 1 run).
+2. `emit-darwin-limit-steps-wrapper-noop` (in commit 85d7f26f60): file `compiler/nativert/ergo_os_darwin.c`, from `void ergo_darwin_limit_steps(int64_t n) {\n    ergo_task_limit_steps(n);\n}\n` to `void ergo_darwin_limit_steps(int64_t n) {\n    (void)n;\n}\n`; regenerate `go run ./scripts/nativert-prebuilt -target darwin/arm64`; killer `compiler/nb2/emit:DarwinArm64SpawnedTaskRunsAndJoins` (Mac-only, rule says so); killed (fail, 158 s, 1 run).
+3. `emit-darwin-task-status-drops-oversteps` (in LAST shared commit 2c0b465baf): file `compiler/nativert/ergo_task_fiber.c`, from `        ergo_task_note_status(h, 4);\n` to `""`; regenerate `go run ./scripts/nativert-prebuilt -target darwin/arm64`; killer `compiler/nb2/emit:DarwinArm64SpawnedTaskRunsAndJoins` (Mac-only, rule says so); killed (fail, 117 s, 1 run).
+
+Assumed:
+- Third case uses the std/task step-limit budget (LimitSteps(4) on a 1,000,000-loop task ends OverSteps; LimitSteps(1,000,000) on a 100-loop task is Done) and prints the results as ints (14) so it does not exercise the separate darwin/arm64 intText aliasing defect (named in Left); the Go route of the same core source with real std/task was measured at 14 with exit 0 (scratch case3verify).
+- Case 2 embeds the exact `compiler/nb2/testdata/queuepingpong.ergo` source; Go answer is 506 from `compiler/nb2/testdata/want/queuepingpong.obs`.
+- Case 1 uses a 10,000-backedge sum loop (past the 2,000 quantum) and expects 49995000; the test's minimal std/task lowers through the same fromcheck task path.
+- Shared C fix commit 2c0b465baf is last on the branch, starts `shared:`, and names the Linux/amd64 path it alters and why Linux tests did not catch it; its prebuilt_linux_* tables need regeneration on Linux by the root.
+
+Prior art (Batch 66):
+- Gleam compiles to BEAM or JavaScript: lightweight processes and their reduction-count preemption come from BEAM's scheduler, not a Gleam native runtime.
+- ReScript targets JavaScript or OCaml runtimes: concurrency is the host event loop or OCaml threads; its compiler ships no native fiber scheduler or per-task step budget.
+- Elixir rides BEAM: processes are preempted by the BEAM scheduler after a reduction budget, limits being VM/process settings; Mix implements no native stack-switching scheduler.
+
+Left (exact):
+- `compiler/nb2/emit/func.ergo:43-47` emits `stackGuard`, `countStep` and then `objfmt.Open` on both linux/arm64 and darwin; `compiler/objfmt/emitter.ergo:331-334` Open calls arm64 `Enter` (`compiler/objfmt/arm64emit.ergo:571-573`, `stp x29, x30`) while `CountStep`/`CountStepTSD` (`arm64emit.ergo:216-227`/265) ends with `a.Call(trap)` = `bl ergo_steps_trap`; that `bl` overwrites x30 with the post-trap instruction address before Enter saves it. In `compiler/nativert/fiber.c:351-404` arm64 `ergo_steps_trap` stores x30 at `[sp,#144]` (already bl's return address, not the caller's lr), calls `ergo_steps_slow`, restores x30 and returns; `Leave` (`arm64emit.ergo:581-587`) restores that clobbered value. The same emission path and hazard exist on linux/arm64; no change was made to `compiler/nb2/emit/func.ergo` (root ruling (b)); the Ergo root rules it with the owner of linux/arm64.
+- `compiler/nb2/emit` int string interpolation aliases x0 on arm64 (outside Writable, root ruling 5): the original step-limit corpus program with `\(d.Value)` (`limit_steps_over.ergo`) built for darwin/arm64 faults with SIGSEGV 139 at `0x0000000100001758: strb w3, [x0]` (EXC_BAD_ACCESS address 0x23e665d3; scratch case3-lldb.log); `intText` in `compiler/nb2/emit/extern.ergo:227-263` takes `let a = c.regs.args` and `let x = c.regs.rets[0]`, and on arm64 args[0] and rets[0] are both x0 so `p` aliases `x`. linux/arm64 uses the same emitter and arm64 register set, so it emits the same aliased sequence (inferred from shared code; not executable here).
+- `ergo_stack_grow_trap` has no linux/arm64 definition (only amd64 C asm and the darwin overflow trap); not in this unit's Writable.
+- `internal/linked/*`, `prebuilt_darwin_arm64_live.ergo` and `prebuilt_linux_*.ergo` were not regenerated or committed from the Mac; linked is stale; root regenerates them on Linux. nativert-prebuilt -check is red only on the live digest as expected.
+- OverSteps exit-stack cleanup: at join the fix drops the aborted TaskRun body/cell, frees TaskRun and decrements live_tasks, but exit-stack actions and context head of a fiber ended by ERGO_FIBER_OVER_STEPS are not run by the scheduler abort path (not part of BRIEF-66's third case).
+- `go run ./scripts/residue` exit 1 on the pre-existing two cmd-ergo rows in `compiler/cmd/ergo/dispatch.ergo:420,429` described above (outside Writable; our own nativert ledger duplication is fixed).
+
+HANDED BACK nativert-darwin-scheduler-runs-a-spawned-fiber 2c0b465bafcdbdac01999753334cbf5c07943168 report at refs/ember-report/nativert-darwin-scheduler-runs-a-spawned-fiber
