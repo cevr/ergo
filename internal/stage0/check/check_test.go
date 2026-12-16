@@ -108,7 +108,7 @@ var negativeSpans = map[string][2]string{
 func TestNegativeSpans(t *testing.T) {
 	for name, want := range negativeSpans {
 		t.Run(name, func(t *testing.T) {
-			data, err := os.ReadFile(filepath.Join("testdata", "fixtures", "negative", name+".ergo"))
+			data, err := os.ReadFile(filepath.Join("../../../conformance/check/reject", "negative", name+".ergo"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -180,12 +180,14 @@ func TestRegistry(t *testing.T) {
 func corpus(t testing.TB) map[string]string {
 	out := map[string]string{}
 	for _, pattern := range []string{
-		"testdata/fixtures/*/*.ergo",
-		"testdata/v1/*.ergo",
-		"../testdata/*.ergo",
-		"../testdata/*/*.ergo",
-		"../syntax/testdata/corpus/*/*.ergo",
-		"../syntax/testdata/corpus/*/*/*.ergo",
+		"../../../conformance/check/accept/check/fixtures/*/*.ergo",
+		"../../../conformance/check/reject/negative/*.ergo",
+		"../../../conformance/check/accept/check/v1/*.ergo",
+		"../../../conformance/check/accept/stage0/*.ergo",
+		"../../../conformance/check/probes/*.ergo",
+		"../../../conformance/check/reject/*.ergo",
+		"../../../conformance/check/syntax/corpus/*/*.ergo",
+		"../../../conformance/check/syntax/corpus/*/*/*.ergo",
 	} {
 		files, _ := filepath.Glob(pattern)
 		for _, f := range files {

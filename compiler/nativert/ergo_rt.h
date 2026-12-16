@@ -500,14 +500,21 @@ void ergo_set_stop(void *h);
 int64_t ergo_set_len(void *h);
 void ergo_set_drop_payload(void *h);
 /* std/task's Task (ergo_task.c): Go runs body inline and keeps its end;
-   exit writes (int, E) at out: 0 done (E's words zero), or 1 and the
-   failure at e_off;
+   exit writes (int, E) at out: 0 done (E's words zero), 1 and the
+   failure at e_off, or a status a fiber ended with (4, OverSteps, set by
+   ergo_task_set_status) with E's words zero;
    value moves the value (of descriptor t) out. */
 void *ergo_task_go(void *body, const ErgoTypeDesc *t, const ErgoTypeDesc *e, uint64_t tags, int64_t poff);
 void ergo_task_exit(void *out, void *h, uint64_t e_off);
-void ergo_task_note_status(void *h, int64_t status);
 void ergo_task_value(void *out, void *h);
 void ergo_task_drop_payload(void *h);
+/* std/task's LimitSteps on the running task: a step budget of n more
+   unmasked reductions from this call (a nonpositive n, or one outside a
+   fiber and an active actor context, does nothing). */
+void ergo_task_limit_steps(int64_t n);
+/* Marks a task whose fiber ended with that status instead of its body's
+   tag: exitOf reports status and drops nothing uninitialized. */
+void ergo_task_set_status(void *h, int64_t status);
 /* The parts of Go (ergo_task.c): the cell of a task of value t and
    failure e, the body run into it (its tag and value or failure), and the
    cell's fiber word, which a task on a fiber holds until it is joined. */
@@ -564,6 +571,10 @@ void ergo_exit_enter(void);
 void ergo_on_exit(void *body);
 void ergo_exit_leave(void);
 void ergo_exit_unwind(void);
+/* Unwinds x's actions, innermost first: ergo_exit_unwind on the running
+   task's stack, or a task fiber's stack whose fiber ended without running
+   its own unwind (ergo_task_join on OverSteps). */
+void ergo_exit_unwind_of(ErgoExits *x);
 _Noreturn void ergo_exit_defect(const uint8_t *text, int64_t n);
 int ergo_exit_unwinding(void);
 /* A failed assert (compiler/nb2/fromcheck assertStmt): the run ends as the

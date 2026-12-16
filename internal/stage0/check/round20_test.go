@@ -312,7 +312,7 @@ func budgetOrder(t *testing.T, c budgetOrderCase) {
 		var used [2]int
 		var verdict [2]string
 		for i, name := range []string{"order-original.ergo", "order-permuted.ergo"} {
-			data, err := os.ReadFile("testdata/contextorder/" + name)
+			data, err := os.ReadFile("../../../conformance/check/accept/check/contextorder/" + name)
 			if err != nil {
 				t.Fatal(err)
 			}

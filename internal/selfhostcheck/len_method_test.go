@@ -21,7 +21,7 @@ import (
 // zero IR fallbacks, stock text build, and native IR (ERGO_FALLBACK=off).
 func TestLenMethod(t *testing.T) {
 	needsBuild(t)
-	dir := filepath.Join(repoRoot(), "internal", "selfhostcheck", "testdata", "agree", "len-method")
+	dir := filepath.Join(repoRoot(), "conformance", "check", "agree", "len-method")
 	ctx, cancel := testwait.Context(t, context.Background())
 	defer cancel()
 	a, err := stage0front.CheckDir(dir)
@@ -161,7 +161,7 @@ func TestLenMethodE(t *testing.T) {
 		{path: "collections", dir: filepath.Join(stdDir(), "collections")},
 		{path: "option", dir: filepath.Join(stdDir(), "option")},
 		{path: "core", dir: filepath.Join(stdDir(), "core")},
-		{path: "lenmethod", dir: filepath.Join(repoRoot(), "internal", "selfhostcheck", "testdata", "agree", "len-method")},
+		{path: "lenmethod", dir: filepath.Join(repoRoot(), "conformance", "check", "agree", "len-method")},
 	}
 	for _, nc := range extraCases {
 		units = append(units, unitSpec{path: nc.name, dir: nc.dir, files: []string{filepath.Join(nc.dir, "main.ergo")}, wantCode: nc.code})

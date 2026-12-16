@@ -12,7 +12,7 @@ import (
 // and the checker's fuzz seeds read the same programs, so the corpus lives
 // here for both test packages. The A2 rules themselves are checked by
 // `ergo check --want` over their fixture copies in
-// internal/stage0/check/testdata/fixtures/laws-top (TP-DIAG).
+// conformance/check/accept/check/fixtures/laws-top (TP-DIAG).
 
 // LawTopDecls are the declarations the top-level law programs share: a
 // record and a function over it, a fallible function, and a capability

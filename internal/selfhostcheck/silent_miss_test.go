@@ -25,7 +25,7 @@ const stage0Family = "gointerop"
 // checker's cross-package templates (another package's unexported names,
 // contexts, unions and records), which no single-file draw can ask: their
 // sites are the silent misses' as the families' are.
-const negFolderPrefix = "internal/selfhostcheck/testdata/agree/neg-"
+const negFolderPrefix = "conformance/check/agree/neg-"
 
 // siteParts splits a site, "CODE missing|extra in CASE: FILE L:C+N: CODE MSG".
 var siteParts = regexp.MustCompile(`^(S\d+|L\d+) (missing|extra) in (.*?): (\S+ \d+:\d+)\+\d+: \S+ (.*)$`)
@@ -93,7 +93,7 @@ func writeSilentMisses(t *testing.T, names, sites []string, srcs map[string]stri
 		case m == nil:
 		case strings.HasPrefix(m[3], "neg "), strings.HasPrefix(m[3], negFolderPrefix):
 			in = append(in, s)
-		case strings.HasPrefix(m[3], "internal/stage0/check/testdata/") && held[s] == 0:
+		case strings.HasPrefix(m[3], "conformance/check/accept/check/") && held[s] == 0:
 			in = append(in, s)
 		}
 	}

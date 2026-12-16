@@ -56,6 +56,15 @@ typedef struct ErgoHostStatfs {
     int64_t err;
 } ErgoHostStatfs;
 
+/* getfsstat's packed answer for std os/host's rawGetfsstat (runtime/v1's
+   OSHostGetfsstat): three strings and seven kernel words per mounted
+   filesystem, flat, and the errno. */
+typedef struct ErgoHostMounts {
+    ErgoSlice texts;
+    ErgoSlice counts;
+    int64_t err;
+} ErgoHostMounts;
+
 typedef struct ErgoReading {
     int64_t sec;
     int64_t nsec;
@@ -711,6 +720,115 @@ ErgoHostStatfs ergo_os_statfs(const uint8_t *p, int64_t n) {
         }
     }
     r.err = -e;
+    return r;
+}
+
+/* The length of a getfsstat name s in an array of cap bytes, at most
+   cap: the kernel NUL-terminates each name inside its array, as Go's
+   cString reads it to the first NUL. */
+static int64_t mount_name_len(const char *s, int64_t cap) {
+    int64_t n = 0;
+    while (n < cap && s[n] != 0) {
+        n++;
+    }
+    return n;
+}
+
+/* A fresh counted slice of the int64s v[0..n). */
+static ErgoSlice fresh_counts(const int64_t *v, int64_t n) {
+    int64_t *q = (int64_t *)(void *)ergo_host_block(n * (int64_t)sizeof(int64_t));
+    if (n > 0) {
+        __builtin_memcpy(q, v, (size_t)n * sizeof(int64_t));
+    }
+    ErgoSlice s;
+    s.ptr = q;
+    s.len = n;
+    s.cap = n;
+    return s;
+}
+
+/* runtime/v1's OSHostGetfsstat, std os/host's rawGetfsstat: getfsstat(2)
+   without waiting (MNT_NOWAIT), its kernel words packed unshaped — per
+   mounted filesystem three strings (mount point, source device, fs
+   type) and seven int64 words (flags, block size, blocks, free blocks,
+   available blocks, file system id words as unsigned values) — and the
+   errno, 0 on success. The count is asked first, the buffer holds four
+   more than it, and the copy is retried whole up to three times while
+   it fills the buffer, as Go's GetfsstatRaw does. Scaling, clamping,
+   options and device id text are the caller's shaping. */
+ErgoHostMounts ergo_os_getfsstat(void) {
+    ErgoHostMounts r;
+    r.texts.ptr = NULL;
+    r.texts.len = 0;
+    r.texts.cap = 0;
+    r.counts.ptr = NULL;
+    r.counts.len = 0;
+    r.counts.cap = 0;
+    r.err = 0;
+    struct statfs *buf = NULL;
+    int64_t count = 0;
+    int64_t room = 0;
+    for (int64_t attempt = 0; attempt < 3; attempt++) {
+        int n = getfsstat(NULL, 0, MNT_NOWAIT);
+        if (n < 0) {
+            r.err = (int64_t)errno;
+            free(buf);
+            return r;
+        }
+        if (n <= 0) {
+            count = 0;
+            room = 0;
+            break;
+        }
+        free(buf);
+        room = (int64_t)n + 4;
+        buf = (struct statfs *)malloc((size_t)room * sizeof(struct statfs));
+        if (buf == NULL) {
+            r.err = ENOMEM;
+            return r;
+        }
+        int copied = getfsstat(buf, (int)room, MNT_NOWAIT);
+        if (copied < 0) {
+            r.err = (int64_t)errno;
+            free(buf);
+            return r;
+        }
+        count = (int64_t)copied;
+        if (count < room) {
+            break;
+        }
+    }
+    if (count > room) {
+        count = room;
+    }
+    if (count <= 0) {
+        free(buf);
+        r.texts = fresh_slice(NULL, 0);
+        r.counts = fresh_counts(NULL, 0);
+        return r;
+    }
+    ErgoStr *texts = (ErgoStr *)(void *)ergo_host_block(count * 3 * (int64_t)sizeof(ErgoStr));
+    int64_t *counts = (int64_t *)(void *)ergo_host_block(count * 7 * (int64_t)sizeof(int64_t));
+    for (int64_t i = 0; i < count; i++) {
+        struct statfs *st = &buf[i];
+        counts[7 * i] = (int64_t)(uint64_t)st->f_flags;
+        counts[7 * i + 1] = (int64_t)(uint64_t)st->f_bsize;
+        counts[7 * i + 2] = (int64_t)(uint64_t)st->f_blocks;
+        counts[7 * i + 3] = (int64_t)(uint64_t)st->f_bfree;
+        counts[7 * i + 4] = (int64_t)(uint64_t)st->f_bavail;
+        counts[7 * i + 5] = (int64_t)(uint32_t)st->f_fsid.val[0];
+        counts[7 * i + 6] = (int64_t)(uint32_t)st->f_fsid.val[1];
+        texts[3 * i] = ergo_host_text((const uint8_t *)st->f_mntonname, mount_name_len(st->f_mntonname, (int64_t)sizeof(st->f_mntonname)));
+        texts[3 * i + 1] = ergo_host_text((const uint8_t *)st->f_mntfromname, mount_name_len(st->f_mntfromname, (int64_t)sizeof(st->f_mntfromname)));
+        texts[3 * i + 2] = ergo_host_text((const uint8_t *)st->f_fstypename, mount_name_len(st->f_fstypename, (int64_t)sizeof(st->f_fstypename)));
+    }
+    free(buf);
+    r.texts.ptr = texts;
+    r.texts.len = count * 3;
+    r.texts.cap = count * 3;
+    r.counts.ptr = counts;
+    r.counts.len = count * 7;
+    r.counts.cap = count * 7;
     return r;
 }
 

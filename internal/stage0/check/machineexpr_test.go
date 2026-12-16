@@ -33,8 +33,8 @@ var machineExprTexts = map[string]string{
 // what each program holds and the mutants it kills
 // (mexpr-step-ident-only, mexpr-tparams-dropped, mexpr-step-impure).
 func TestMachineExprFixtures(t *testing.T) {
-	files, err := filepath.Glob(filepath.Join("testdata", "fixtures", "machine-expr", "*.ergo"))
-	neg, err2 := filepath.Glob(filepath.Join("testdata", "fixtures", "negative", "machine-expr-*.ergo"))
+	files, err := filepath.Glob(filepath.Join("../../../conformance/check/accept/check", "fixtures", "machine-expr", "*.ergo"))
+	neg, err2 := filepath.Glob(filepath.Join("../../../conformance/check/reject", "negative", "machine-expr-*.ergo"))
 	files = append(files, neg...)
 	if err != nil || err2 != nil || len(files) == 0 || len(neg) != len(machineExprTexts)+1 {
 		t.Fatalf("machine-expr fixtures: %v %v, %d in negative", err, err2, len(neg))

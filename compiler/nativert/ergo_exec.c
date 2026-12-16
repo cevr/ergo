@@ -66,9 +66,9 @@ enum {
 
 enum {
     XE_EINTR = 4, XE_EBADF = 9, XE_EAGAIN = 11, XE_EINVAL = 22, XE_ENOENT = 2, XE_ENOTDIR = 20,
-    XE_ERANGE = 34,
+    XE_ERANGE = 34, XE_ENAMETOOLONG = 36,
     XE_SIGCHLD = 17, XE_SIGKILL = 9, XE_SIGPIPE = 13,
-    XE_O_CLOEXEC = 02000000, XE_O_RDONLY = 0, XE_O_RDWR = 2, XE_O_NOCTTY = 0400, XE_O_NONBLOCK = 04000,
+    XE_O_CLOEXEC = 02000000, XE_O_PATH = 010000000, XE_O_RDONLY = 0, XE_O_RDWR = 2, XE_O_NOCTTY = 0400, XE_O_NONBLOCK = 04000,
     XE_F_GETFL = 3, XE_F_SETFL = 4, XE_F_DUPFD_CLOEXEC = 1030, XE_AT_FDCWD = -100, XE_X_OK = 1,
     XE_TIOCGWINSZ = 0x5413, XE_TIOCSWINSZ = 0x5414,
     XE_POLLIN = 1, XE_POLLOUT = 4, XE_POLLERR = 8, XE_POLLHUP = 16,
@@ -2206,4 +2206,106 @@ int64_t ergo_exec_fd_close(int64_t fd) {
         return -r;
     }
     return 0;
+}
+
+/* The raw pipe system calls behind std/exec's Pipe native body. Go's
+   syscall binding is the Ergo-side spelling on both routes: the Go route
+   runs Go's syscall, and the native route runs these c rows. A NUL-led
+   path selects one of the pipe operations: flags 1 opens a pipe pair with
+   close-on-exec and packs the descriptors in perm's int result; flags 2
+   validates and duplicates perm (reattach); flags 3 duplicates perm; flags
+   4 closes perm. Every other path is openat with the flags and mode. */
+
+static bool pipe_tag(const uint8_t *p, int64_t n) {
+    static const char tag[] = "\0ergo-exec-pipe";
+    if (p == NULL || n != (int64_t)(sizeof(tag) - 1)) {
+        return false;
+    }
+    for (int64_t i = 0; i < n; i++) {
+        if (p[i] != (uint8_t)tag[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+int64_t ergo_exec_pipe_sys_open(const uint8_t *p, int64_t n, int64_t flags, uint32_t perm) {
+    if (pipe_tag(p, n)) {
+        int64_t fd = (int64_t)perm;
+        if (flags == 1) {
+            int32_t fds[2];
+            int64_t r;
+            do {
+                r = sys(X_PIPE2, (int64_t)(uintptr_t)fds, XE_O_CLOEXEC, 0, 0, 0);
+            } while (r == -XE_EINTR);
+            if (r < 0) {
+                return r;
+            }
+            uint64_t packed = ((uint64_t)(uint32_t)fds[0] << 32) | (uint32_t)fds[1];
+            return (int64_t)packed;
+        }
+        if (flags == 2 || flags == 3) {
+            if (fd < 0) {
+                return -XE_EBADF;
+            }
+            if (flags == 2) {
+                int64_t fl = sys(X_FCNTL, fd, XE_F_GETFL, 0, 0, 0);
+                if (fl < 0) {
+                    return fl;
+                }
+                if ((fl & XE_O_PATH) != 0) {
+                    return -XE_EINVAL;
+                }
+            }
+            int64_t d;
+            do {
+                d = sys(X_FCNTL, fd, XE_F_DUPFD_CLOEXEC, 0, 0, 0);
+            } while (d == -XE_EINTR);
+            return d;
+        }
+        if (flags == 4) {
+            if (fd < 0) {
+                return -XE_EBADF;
+            }
+            int64_t r;
+            do {
+                r = sys(X_CLOSE, fd, 0, 0, 0, 0);
+            } while (r == -XE_EINTR);
+            return r < 0 ? r : 0;
+        }
+        return -XE_EINVAL;
+    }
+    if (p == NULL || n <= 0 || n >= XE_PATH_MAX) {
+        return -XE_ENAMETOOLONG;
+    }
+    char buf[XE_PATH_MAX];
+    __builtin_memcpy(buf, p, (size_t)n);
+    buf[n] = '\0';
+    int64_t r;
+    do {
+        r = sys(X_OPENAT, XE_AT_FDCWD, (int64_t)(uintptr_t)buf, flags, (int64_t)perm, 0);
+    } while (r == -XE_EINTR);
+    return r;
+}
+
+/* syscall.Read for the native route: the bytes read, or -errno. */
+int64_t ergo_exec_pipe_sys_read(int64_t fd, uint8_t *p, int64_t len, int64_t cap) {
+    (void)cap;
+    if (len < 0 || (len > 0 && p == NULL)) {
+        return -XE_EINVAL;
+    }
+    int64_t nread = 0;
+    int64_t e = ergo_exec_fd_read(fd, p, len, &nread);
+    return e != 0 ? -e : nread;
+}
+
+/* syscall.Write for the native route: the bytes written, or -errno. */
+int64_t ergo_exec_pipe_sys_write(int64_t fd, const uint8_t *p, int64_t len, int64_t cap) {
+    (void)cap;
+    if (len < 0 || (len > 0 && p == NULL)) {
+        return -XE_EINVAL;
+    }
+    int64_t nwritten = 0;
+    int64_t e = ergo_exec_fd_write(fd, p, len, &nwritten);
+    return e != 0 ? -e : nwritten;
 }

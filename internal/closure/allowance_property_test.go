@@ -102,15 +102,15 @@ func TestGrantsCoverOnlyTheirAccesses(t *testing.T) {
 		e      entry
 		inside bool
 	}{
-		{entry{opList, "internal/stage0/fixtures/testdata/migrated"}, true},
-		{entry{opStat, "internal/stage0/fixtures/testdata/migrated"}, true},
-		{entry{opOpen, "internal/stage0/fixtures/testdata/migrated/main.ergo"}, true},
-		{entry{opOpen, "internal/stage0/fixtures/testdata/migrated/notes.md"}, false},
-		{entry{opOpen, "internal/stage0/fixtures/testdata/migrated/sub/main.ergo"}, false},
-		{entry{opList, "internal/stage0/fixtures/testdata/migrated/sub"}, false},
-		{entry{opOpen, "internal/stage0/fixtures/testdata/migrated/unused/deep/input.txt"}, false},
-		{entry{opList, "internal/stage0/fixtures/testdata"}, false},
-		{entry{opOpen, "internal/stage0/fixtures/testdata/other.ergo"}, false},
+		{entry{opList, "conformance/check/accept/fixtures/migrated"}, true},
+		{entry{opStat, "conformance/check/accept/fixtures/migrated"}, true},
+		{entry{opOpen, "conformance/check/accept/fixtures/migrated/main.ergo"}, true},
+		{entry{opOpen, "conformance/check/accept/fixtures/migrated/notes.md"}, false},
+		{entry{opOpen, "conformance/check/accept/fixtures/migrated/sub/main.ergo"}, false},
+		{entry{opList, "conformance/check/accept/fixtures/migrated/sub"}, false},
+		{entry{opOpen, "conformance/check/accept/fixtures/migrated/unused/deep/input.txt"}, false},
+		{entry{opList, "conformance/check/accept/fixtures"}, false},
+		{entry{opOpen, "conformance/check/accept/fixtures/other.ergo"}, false},
 	} {
 		if got := len(c.check([]entry{tc.e}, map[string]bool{})) == 0; got != tc.inside {
 			t.Errorf("internal/stage0/check: %s %s inside=%v, want %v", tc.e.op, tc.e.path, got, tc.inside)
@@ -139,7 +139,7 @@ func keys(decl []allowance) []string {
 // test reads the matches of the whole pattern.
 func TestGlobDeclaresWhatGlobReads(t *testing.T) {
 	for pattern, want := range map[string]string{
-		"internal/stage0/fixtures/testdata/migrated/*.ergo": "listing internal/stage0/fixtures/testdata/migrated, files internal/stage0/fixtures/testdata/migrated/*.ergo",
+		"conformance/check/accept/fixtures/migrated/*.ergo": "listing conformance/check/accept/fixtures/migrated, files conformance/check/accept/fixtures/migrated/*.ergo",
 		"examples/*/*/*.ergo":                               "listing examples, listing examples/*, listing examples/*/*, files examples/*/*/*.ergo",
 	} {
 		if got := strings.Join(keys(glob(pattern, "r")), ", "); got != want {

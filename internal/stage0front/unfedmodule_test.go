@@ -23,7 +23,7 @@ var unfedSeed = flag.Int64("unfed.seed", -1, "TestUnfedLawIsJudgedOverTheModule:
 // onDisk context does construct it. The runnable context replaces the
 // direct binding rather than adding a second verdict that says it skipped.
 func TestConstructorOnlyLawIsFedAcrossPackages(t *testing.T) {
-	root, err := filepath.Abs("testdata/unfedconstructor")
+	root, err := filepath.Abs("../../conformance/check/accept/stage0front/unfedconstructor")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -14,7 +14,7 @@ import (
 // evaluator and `ergo run` give testdata/narrow_param.out. Mutants:
 // lower-narrow-no-assert, rowgap-no-wrap.
 func TestNarrowedFunctionTypeChecks(t *testing.T) {
-	src, err := os.ReadFile("testdata/narrow_param.ergo")
+	src, err := os.ReadFile("../../../conformance/check/accept/lower/narrow_param.ergo")
 	if err != nil {
 		t.Fatal(err)
 	}

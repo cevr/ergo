@@ -25,7 +25,7 @@ func TestErgoRunMachineWork(t *testing.T) {
 		"children.ergo": "saves 2 edits 3\n",
 	} {
 		t.Run(name, func(t *testing.T) {
-			src, err := os.ReadFile(filepath.Join("testdata", "work", name))
+			src, err := os.ReadFile(filepath.Join("../../../conformance/check/accept/lower", "work", name))
 			if err != nil {
 				t.Fatal(err)
 			}
