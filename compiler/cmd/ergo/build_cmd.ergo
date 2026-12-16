@@ -1,6 +1,7 @@
 import compiler/cmd/ergo/stdroot
 import compiler/driver
 import compiler/nb2/backend
+import compiler/nb2/emit
 import compiler/testexec
 import exec
 import filepath
@@ -720,7 +721,9 @@ func nativeLawProgram(k uint32) string {
 }
 
 // nativeVerdictOf is what a build of target ends in, from the direct
-// backend itself (compiler/nb2/backend) on the program the check loaded:
+// backend itself (compiler/nb2/backend) on the program the check loaded,
+// for the platform an empty --platform resolves to on this host (the
+// plan's host default: darwin/arm64 on a Mac, linux/amd64 elsewhere):
 // the executable image it makes and true, or the refusal's text as build
 // and run print it and false; ("", false) when the target does not load or
 // check.
@@ -739,7 +742,17 @@ func nativeVerdictOf(workDir string, target string, self HostSelf) (string, bool
 		return ("", false)
 	}
 	let externs = nativeExterns(stdDir)
-	let image = backend.Direct.Build(loaded, driver.PackagePath(store, uint32(0)), externs) catch {
+	let platform = testexec.ValidatePlatform("") catch {
+	case testexec.PlanError:
+		return ("", false)
+	}
+	let tgt = match emit.TargetOf(platform) {
+	case option.Some{Value: t}:
+		t
+	case option.None:
+		return ("", false)
+	}
+	let image = backend.BuildFor(tgt, loaded, driver.PackagePath(store, uint32(0)), externs) catch {
 	case backend.Refused as r:
 		return (refusalText(NotBuilt{Why: r.Why}), false)
 	}
