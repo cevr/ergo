@@ -9,6 +9,7 @@ import option
 import time
 import ui
 import ui/font
+import ui/layout
 import ui/raster
 
 let onDesktop = context fails font.FontMissing | font.OutlinesUnsupported {
@@ -17,6 +18,10 @@ let onDesktop = context fails font.FontMissing | font.OutlinesUnsupported {
 
 let onScreen = context {
 	driver.Screen: NewScreen(160, 120),
+}
+
+let onMeasure = context fails font.FontMissing | font.OutlinesUnsupported {
+	layout.Measure: driver.NewMetrics(try fontasset.DefaultFont()),
 }
 
 test MemoryScreenSize {
