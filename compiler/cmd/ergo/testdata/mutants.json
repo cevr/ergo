@@ -10,6 +10,11 @@
       "sh",
       "-c",
       "set -eu\ntmp=$(mktemp -d /tmp/obs-query-mutant-XXXXXX)\nexport ERGO_CACHE=\"$tmp/cache\"\ncd {root}/compiler\n{bin:ergo} build -o \"$tmp/self\" ./cmd/ergo\ncd {root}/examples/native-hello\nexport ERGO_STD={root}/std\nset +e\n\"$tmp/self\" query host >\"$tmp/out\" 2>\"$tmp/err\"\nrc=$?\nset -e\ntest \"$rc\" -eq 0\n! grep -q 'removed in v1' \"$tmp/err\"\n"
+    ],
+    "dev-route": [
+      "sh",
+      "-c",
+      "set -eu\ntmp=$(mktemp -d)\nexport ERGO_CACHE=\"$tmp/cache\"\ncd {root}/compiler\n{bin:ergo} build -o \"$tmp/self\" ./cmd/ergo\ncd {root}\nset +e\n\"$tmp/self\" dev --idle 0s >\"$tmp/out\" 2>&1\nst=$?\nset -e\ntest \"$st\" -eq 2\ngrep -q 'usage: ergo dev' \"$tmp/out\"\n! grep -q 'pending backend cutover' \"$tmp/out\"\n"
     ]
   },
   "mutants": [
@@ -1349,6 +1354,26 @@
       "to": "\tfs.Writes.WriteFile(scratchFile, \"\")",
       "rule": "after a mutant row — a kill, a survivor, a refused killer run or an outside-module killer — the staged file holds the original FileSrcs source again before the next row writes its mutation or the run removes the scratch module root",
       "killers": ["compiler/cmd/ergo:law:MutantKillerRunsInTheKillersPackage"]
+    },
+    {
+      "name": "cmd-ergo-task-list-still-a-stub",
+      "origin": "wf10 SELFHOST-DEV-WATCHES-AND-RERUNS-P2",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "DispatchExec",
+      "from": "\tif first == \"task\" {\n\t\treturn RunTask(args[1:args.Len()], workDir, environ, tooling)\n\t}\n",
+      "to": "",
+      "rule": "ergo task is routed to the self-hosted RunTask before LookupCommand reaches runStubHook, so task --list --json answers the graph instead of printing pending backend cutover.",
+      "killers": ["compiler/cmd/ergo:DispatchRoutesFmtCheckHelpAndStubs"]
+    },
+    {
+      "name": "cmd-ergo-dev-still-a-stub",
+      "origin": "wf10 SELFHOST-DEV-WATCHES-AND-RERUNS-P2",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "DispatchHost",
+      "from": "\tlet first = if args.Len() > 0 { args[0] } else { \"\" }\n\tif first == \"dev\" {\n\t\treturn RunDev(args[1:args.Len()], workDir, environ, tooling)\n\t}\n",
+      "to": "",
+      "rule": "ergo dev is routed to the self-hosted RunDev in DispatchHost, the entry chain holding Ambient (a test never holds Ambient, so no test can call it), before DispatchExec's LookupCommand reaches runStubHook, so a built ergo dev --idle 0s is RunDev's usage refusal instead of printing pending backend cutover.",
+      "killers": ["command:dev-route"]
     },
     {
       "name": "cmd-ergo-mutants-check-touched-no-killer-passes",
