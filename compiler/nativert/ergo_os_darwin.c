@@ -1046,4 +1046,73 @@ void ergo_darwin_tb_init(void) {
     ergo_darwin_tb_offset = (uint64_t)found * 8u;
 }
 
+#if defined(__aarch64__)
+/* ergo_stack_grow_trap: the steps prologue's slow path on darwin/arm64
+   (nb2 emit/frame.ergo stackGuard, in a program that spawns). A Darwin
+   stack does not grow (ergo_os_reserve returns NULL, ergo_os_protect
+   fails), so below the limit is Go's stack overflow, as on the
+   non-spawning path: the trap keeps every caller-saved register around
+   the C slow path, mirroring ergo_steps_trap (fiber.c), and never
+   returns. */
+_Noreturn void ergo_stack_overflow(void);
+
+_Noreturn void ergo_stack_grow_slow(void) {
+    ergo_stack_overflow();
+}
+
+__asm__(
+    ".text\n"
+    ".globl _ergo_stack_grow_trap\n"
+    "_ergo_stack_grow_trap:\n"
+    "\tsub sp, sp, #560\n"
+    "\tstp x0, x1, [sp, #0]\n"
+    "\tstp x2, x3, [sp, #16]\n"
+    "\tstp x4, x5, [sp, #32]\n"
+    "\tstp x6, x7, [sp, #48]\n"
+    "\tstp x8, x9, [sp, #64]\n"
+    "\tstp x10, x11, [sp, #80]\n"
+    "\tstp x12, x13, [sp, #96]\n"
+    "\tstp x14, x15, [sp, #112]\n"
+    "\tstp x16, x17, [sp, #128]\n"
+    "\tstp x18, x30, [sp, #144]\n"
+    "\tstp q0, q1, [sp, #160]\n"
+    "\tstp q2, q3, [sp, #192]\n"
+    "\tstp q4, q5, [sp, #224]\n"
+    "\tstp q6, q7, [sp, #256]\n"
+    "\tstp q16, q17, [sp, #288]\n"
+    "\tstp q18, q19, [sp, #320]\n"
+    "\tstp q20, q21, [sp, #352]\n"
+    "\tstp q22, q23, [sp, #384]\n"
+    "\tstp q24, q25, [sp, #416]\n"
+    "\tstp q26, q27, [sp, #448]\n"
+    "\tstp q28, q29, [sp, #480]\n"
+    "\tstp q30, q31, [sp, #512]\n"
+    "\tbl _ergo_stack_grow_slow\n"
+    "\tldp q0, q1, [sp, #160]\n"
+    "\tldp q2, q3, [sp, #192]\n"
+    "\tldp q4, q5, [sp, #224]\n"
+    "\tldp q6, q7, [sp, #256]\n"
+    "\tldp q16, q17, [sp, #288]\n"
+    "\tldp q18, q19, [sp, #320]\n"
+    "\tldp q20, q21, [sp, #352]\n"
+    "\tldp q22, q23, [sp, #384]\n"
+    "\tldp q24, q25, [sp, #416]\n"
+    "\tldp q26, q27, [sp, #448]\n"
+    "\tldp q28, q29, [sp, #480]\n"
+    "\tldp q30, q31, [sp, #512]\n"
+    "\tldp x0, x1, [sp, #0]\n"
+    "\tldp x2, x3, [sp, #16]\n"
+    "\tldp x4, x5, [sp, #32]\n"
+    "\tldp x6, x7, [sp, #48]\n"
+    "\tldp x8, x9, [sp, #64]\n"
+    "\tldp x10, x11, [sp, #80]\n"
+    "\tldp x12, x13, [sp, #96]\n"
+    "\tldp x14, x15, [sp, #112]\n"
+    "\tldp x16, x17, [sp, #128]\n"
+    "\tldp x18, x30, [sp, #144]\n"
+    "\tadd sp, sp, #560\n"
+    "\tret\n"
+    ".text\n");
+#endif /* __aarch64__ */
+
 #endif /* __APPLE__ */
