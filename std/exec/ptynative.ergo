@@ -1197,7 +1197,7 @@ func ptynativeStartText(start func() Running fails NotFound | Denied | Failed, r
 			out = out + c.Text
 		}
 	}
-	let status = p.Stop()
+	let status = p.Wait()
 	let mut obs = "status \(status) out \(out.Len()):" + out + " err \(errs.Len()):" + errs
 	if r.outKind == 2 {
 		let (t, e) = ptynativeRawReadFile(outPath)
