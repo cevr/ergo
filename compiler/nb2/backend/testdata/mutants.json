@@ -599,7 +599,7 @@
       "from": "\t\t\tfor i in 0..incs.Len() {\n",
       "to": "\t\t\tfor i in 0..0 {\n",
       "rule": "A claim provides every role its claimed role embeds, through each embedded role's own embeddings: a member law of a role two embeddings away is instantiated at the claimant, not left uninstantiated.",
-      "killers": ["compiler/nb2/backend:MemberLawsInstantiateBuiltinGenericAndEmbeddedClaims"]
+      "killers": ["compiler/nb2/backend:law:MemberLawsInstantiateBuiltinGenericAndEmbeddedClaims"]
     },
     {
       "name": "backend-member-law-claims-generic-role-owner",
@@ -609,7 +609,7 @@
       "from": "\t\t\tif ok && d.K.Roles[idx].Params.Len() > 0 {\n",
       "to": "\t\t\tif false && ok && d.K.Roles[idx].Params.Len() > 0 {\n",
       "rule": "A member law of a parameterized operation type (Functor[T]) lowers at a generic provider (Box[int]) without binding its owner role as a capability, so it is not refused \"capability: a type of kind 10\".",
-      "killers": ["compiler/nb2/backend:MemberLawsInstantiateBuiltinGenericAndEmbeddedClaims"]
+      "killers": ["compiler/nb2/backend:law:MemberLawsInstantiateBuiltinGenericAndEmbeddedClaims"]
     }
   ]
 }
