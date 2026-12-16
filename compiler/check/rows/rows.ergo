@@ -1942,3 +1942,26 @@ func writesWired(s store.Store, row []dense.ID[store.TKey]) bool {
 	}
 	false
 }
+
+// StdExternCallerMustHoldItsAuthority: a function that calls a host extern
+// whose written row lists the authority capability must list that
+// capability in its own written row or be refused S102 at the call, and
+// the caller that lists it is clean. The draw varies the extern's and the
+// caller's names; the model refuses exactly the caller that holds no
+// authority for the extern it reaches.
+law StdExternCallerMustHoldItsAuthority(n int) {
+	let exts = []string{"HostRead", "HostStat", "HostList"}
+	let names = []string{"Peek", "Probe", "Look"}
+	let ext = exts[((n%3)+3)%3]
+	let caller = names[((n%3)+3)%3]
+	let extName = "example.com/x.\(ext)"
+	let decl = "type Authority { Act() }\nextern go \(extName) func \(ext)(path string) string needs Authority\n"
+	let without = decl + "func \(caller)(path string) string {\n\t\(ext)(path)\n}\n"
+	let allowed = decl + "func \(caller)(path string) string needs Authority {\n\t\(ext)(path)\n}\n"
+	let callAt = strings.Index(without, "\t\(ext)(path)") + 1
+	let refused = rowsLines(without)
+	let clean = rowsLines(allowed)
+		refused.Len() == 1 &&
+		refused[0] == "\(callAt) S102 this call requires Authority, which is not in the capability row of function \(caller) and no with provides it; write: func \(caller)(path string) string needs Authority" &&
+		clean.Len() == 0
+}

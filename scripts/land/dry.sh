@@ -535,8 +535,9 @@ case9() {
   log=$T/logs/gd9.log
   caller=$(grep -n -F -x -- '-- echo dry-9 caller line' "$log" | head -n 1 | cut -d: -f1)
   [ -n "$caller" ] || { report 9 fail "the caller's line is not in the log"; return; }
-  for c in '-- Unreachable ratchet' 'WrittenFormsRoundTrip' '-- the std checks' \
-    'TestStdCoverageIsTotal' 'TestExternArgumentClauses' '-- the sealing check' \
+  for c in '-- Unreachable ratchet' 'WrittenFormsRoundTrip' 'bin/ergo-self fmt --check' \
+    '-- the std checks' 'TestStdCoverageIsTotal' 'TestExternArgumentClauses' \
+    'bin/ergo-self check ./std/...' '-- the sealing check' \
     'TestSealingIsTheVisibilityRule' 'go run ./scripts/residue'; do
     n=$(grep -n -F -- "$c" "$log" | head -n 1 | cut -d: -f1)
     [ -n "$n" ] && [ "$n" -lt "$caller" ] || { report 9 fail "'$c' is not before the caller's lines"; return; }
