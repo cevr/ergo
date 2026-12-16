@@ -1,0 +1,20 @@
+exit 0 |ok
+ok
+NotFound R/d/f
+ok
+Exists R/d
+Failed R/d is a directory
+ok
+ok
+ok
+ok
+Failed R/f/z not a directory
+ok
+NotFound R/nope
+Failed R/f file exists
+ok
+NotFound R/nope
+ok
+Failed R/d directory not empty
+NotFound R/nope
+one ab

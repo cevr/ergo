@@ -1,0 +1,4 @@
+value files 1 dirs 1 alloc 512 excl 512 measured true stopped /d/e/b.txt peak 1
+files 1 dirs 0 alloc 512 excl 512 measured true stopped - peak 0
+nf
+three files 2 dirs 1 alloc 1024 excl 1024 measured true stopped /d/e/b.txt peak 1
