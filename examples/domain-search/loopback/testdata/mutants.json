@@ -1,0 +1,17 @@
+{
+  "about": "domain-search loopback (transport exploration) mutants: each names the law that kills it.",
+  "mutants": [
+    {
+      "name": "ds-tracked-commits-before-validation",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/loopback/explore.ergo",
+      "decl": "SearchDomains",
+      "from": "\tif string(label) == r.blocked {\n\t\treturn domains.Down\n\t}\n\tlet out = try sample.Sample.SearchDomains(label, offset, limit)\n\tr.committed.Update(func(n int) int { n + 1 })\n",
+      "to": "\tr.committed.Update(func(n int) int { n + 1 })\n\tif string(label) == r.blocked {\n\t\treturn domains.Down\n\t}\n\tlet out = try sample.Sample.SearchDomains(label, offset, limit)\n",
+      "rule": "A refused search commits nothing: every transport's committed state follows the registry fold. Law ExploreRegistryTransports holds it.",
+      "killers": [
+        "examples/domain-search/loopback:law:ExploreRegistryTransports"
+      ]
+    }
+  ]
+}

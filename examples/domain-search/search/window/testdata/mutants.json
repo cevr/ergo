@@ -1,0 +1,65 @@
+{
+  "about": "domain-search virtual-list window mutants: each names the window law that kills it.",
+  "mutants": [
+    {
+      "name": "ds-window-last-seen-short",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/search/window/window.ergo",
+      "decl": "Of",
+      "from": "let lastSeen = (top + view - 1) / h\n",
+      "to": "let lastSeen = (top+view-1)/h - 1\n",
+      "rule": "The window holds every row the viewport cuts. Law WindowCoversViewport holds it.",
+      "killers": [
+        "examples/domain-search/search/window:law:WindowCoversViewport"
+      ]
+    },
+    {
+      "name": "ds-window-double-overscan-below",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/search/window/window.ergo",
+      "decl": "Of",
+      "from": "let end = math.Clamp(lastSeen+1+over, first, count)",
+      "to": "let end = math.Clamp(lastSeen+1+over+over, first, count)",
+      "rule": "The window holds the overscan once on each side. Law WindowIsBounded holds it.",
+      "killers": [
+        "examples/domain-search/search/window:law:WindowIsBounded"
+      ]
+    },
+    {
+      "name": "ds-window-after-one-row-short",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/search/window/window.ergo",
+      "decl": "Of",
+      "from": "After: (count - end) * h}",
+      "to": "After: (count - end - 1) * h}",
+      "rule": "The spacers and rows are the list's whole height. Law SpacersSumToTotal holds it.",
+      "killers": [
+        "examples/domain-search/search/window:law:SpacersSumToTotal"
+      ]
+    },
+    {
+      "name": "ds-window-first-wraps",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/search/window/window.ergo",
+      "decl": "Of",
+      "from": "let first = math.Clamp(firstSeen-over, 0, count)\n",
+      "to": "let first = math.Clamp(firstSeen-over, 0, count) % 7\n",
+      "rule": "Scrolling down never moves the window's first row up. Law WindowIsMonotone holds it.",
+      "killers": [
+        "examples/domain-search/search/window:law:WindowIsMonotone"
+      ]
+    },
+    {
+      "name": "ds-window-overscan-grows-with-count",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/search/window/window.ergo",
+      "decl": "Of",
+      "from": "let over = if s.Overscan < 0 { 0 } else { s.Overscan }",
+      "to": "let over = if s.Overscan < 0 { 0 } else { s.Overscan + s.Count/10000 }",
+      "rule": "The window's rows do not grow with the count. Law StepWorkIsFlat holds it.",
+      "killers": [
+        "examples/domain-search/search/window:law:StepWorkIsFlat"
+      ]
+    }
+  ]
+}

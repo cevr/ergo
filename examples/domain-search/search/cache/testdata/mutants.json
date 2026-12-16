@@ -1,0 +1,101 @@
+{
+  "about": "domain-search cache package mutants: each names the cache law that kills it.",
+  "mutants": [
+    {
+      "name": "ds-cache-begin-puts-pending-in-recent",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/search/cache/cache.ergo",
+      "decl": "Begin",
+      "from": "recent: slices.Filter(c.recent, func(x K) bool { x != k }), next: c.next + 1}",
+      "to": "recent: c.recent.Append(k), next: c.next + 1}",
+      "rule": "A pending entry is not in the recency list, so no settle past the capacity evicts it. Law PendingNeverEvicted holds it.",
+      "killers": [
+        "examples/domain-search/search/cache:law:PendingNeverEvicted"
+      ]
+    },
+    {
+      "name": "ds-cache-keeps-one-past-capacity",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/search/cache/cache.ergo",
+      "decl": "Settle",
+      "from": "for recent.Len() > c.capacity {",
+      "to": "for recent.Len() > c.capacity+1 {",
+      "rule": "At most Capacity entries are settled. Law AtMostCapSettled holds it.",
+      "killers": [
+        "examples/domain-search/search/cache:law:AtMostCapSettled"
+      ]
+    },
+    {
+      "name": "ds-cache-cut-drops-settled",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/search/cache/cache.ergo",
+      "decl": "Cut",
+      "from": "\t\tcase Settled[V]:\n\t\t\tc\n",
+      "to": "\t\tcase Settled[V]:\n\t\t\tCache[K, V]{..c, entries: c.entries.Delete(k)}\n",
+      "rule": "A cut ends only a pending load; a settled entry stays. Law CacheFollowsModel holds it.",
+      "killers": [
+        "examples/domain-search/search/cache:law:CacheFollowsModel"
+      ]
+    },
+    {
+      "name": "ds-cache-fresh-at-the-edge",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/search/cache/cache.ergo",
+      "decl": "Get",
+      "from": "if now-s.At < c.fresh {",
+      "to": "if now-s.At <= c.fresh {",
+      "rule": "A value is fresh only for less than the freshness after it came; a hit never extends it. Law HitKeepsFreshness holds it.",
+      "killers": [
+        "examples/domain-search/search/cache:law:HitKeepsFreshness"
+      ]
+    },
+    {
+      "name": "ds-cache-hit-keeps-recency",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/search/cache/cache.ergo",
+      "decl": "Get",
+      "from": "return Got[K, V]{Cache: Cache[K, V]{..c, recent: slices.Filter(c.recent, func(x K) bool { x != k }).Append(k)}, Look: Fresh[V]{Value: s.Value}}",
+      "to": "return Got[K, V]{Cache: c, Look: Fresh[V]{Value: s.Value}}",
+      "rule": "A hit makes the entry the most recent, so the least recently settled or hit goes first. Law EvictsLeastRecent holds it.",
+      "killers": [
+        "examples/domain-search/search/cache:law:EvictsLeastRecent"
+      ]
+    },
+    {
+      "name": "ds-cache-age-from-zero",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/search/cache/cache.ergo",
+      "decl": "Get",
+      "from": "if now-s.At < c.fresh {",
+      "to": "if now < c.fresh {",
+      "rule": "Freshness counts from the time the value came, not from time zero. Law FreshInsideTheWindow holds it.",
+      "killers": [
+        "examples/domain-search/search/cache:law:FreshInsideTheWindow"
+      ]
+    },
+    {
+      "name": "ds-cache-settle-any-generation",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/search/cache/cache.ergo",
+      "decl": "Settle",
+      "from": "\t\t\tp.Gen == gen\n",
+      "to": "\t\t\tp.Gen >= gen\n",
+      "rule": "A settle is taken only for the generation its entry is pending for. Law LateSettleRejected holds it.",
+      "killers": [
+        "examples/domain-search/search/cache:law:LateSettleRejected"
+      ]
+    },
+    {
+      "name": "ds-cache-begin-reuses-generation",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/search/cache/cache.ergo",
+      "decl": "Begin",
+      "from": "Gen: c.next}\n}",
+      "to": "Gen: c.next - 1}\n}",
+      "rule": "Each Begin gets a generation no Begin had before. Law CutThenBeginIsNewGeneration holds it.",
+      "killers": [
+        "examples/domain-search/search/cache:law:CutThenBeginIsNewGeneration"
+      ]
+    }
+  ]
+}

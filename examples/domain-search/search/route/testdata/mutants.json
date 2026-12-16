@@ -1,0 +1,65 @@
+{
+  "about": "domain-search route (URL) mutants: each names the route law that kills it.",
+  "mutants": [
+    {
+      "name": "ds-route-keeps-unknown-tld",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/search/route/route.ergo",
+      "decl": "Parse",
+      "from": "TLD:           if inCatalog(tld) { tld } else { \"\" },",
+      "to": "TLD:           tld,",
+      "rule": "An invalid tld parameter is its default, every TLD. Law InvalidParamIsDefault holds it.",
+      "killers": [
+        "examples/domain-search/search/route:law:InvalidParamIsDefault"
+      ]
+    },
+    {
+      "name": "ds-route-not-found-drops-slash",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/search/route/route.ergo",
+      "decl": "Parse",
+      "from": "return NotFound{Path: path}",
+      "to": "return NotFound{Path: path[1:]}",
+      "rule": "A path other than the root is NotFound with the path as written. Law UnknownPathIsNotFound holds it.",
+      "killers": [
+        "examples/domain-search/search/route:law:UnknownPathIsNotFound"
+      ]
+    },
+    {
+      "name": "ds-route-tld-printed-empty",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/search/route/route.ergo",
+      "decl": "Print",
+      "from": "link = link + \"&tld=\" + url.Escape(s.TLD)",
+      "to": "link = link + \"&tld=\"",
+      "rule": "Print writes the route's TLD, so the route survives its URL. Law ParsePrintRoundTrips holds it.",
+      "killers": [
+        "examples/domain-search/search/route:law:ParsePrintRoundTrips"
+      ]
+    },
+    {
+      "name": "ds-route-prints-default-order",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/search/route/route.ergo",
+      "decl": "Print",
+      "from": "\t\tcase Relevance:\n\t\tcase Length, PriceAscending, PriceDescending, Alphabetical:\n",
+      "to": "\t\tcase Relevance, Length, PriceAscending, PriceDescending, Alphabetical:\n",
+      "rule": "The default order prints no sort parameter. Law NonDefaultOrderPrintsCanonicalSortParam holds it.",
+      "killers": [
+        "examples/domain-search/search/route:law:NonDefaultOrderPrintsCanonicalSortParam"
+      ]
+    },
+    {
+      "name": "ds-route-query-escaped-twice",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/search/route/route.ergo",
+      "decl": "Print",
+      "from": "let mut link = \"/?q=\" + url.Escape(s.Query)",
+      "to": "let mut link = \"/?q=\" + url.Escape(url.Escape(s.Query))",
+      "rule": "A URL has one canonical form: printing a parsed URL is a fixed point. Law PrintParseIsCanonical holds it.",
+      "killers": [
+        "examples/domain-search/search/route:law:PrintParseIsCanonical"
+      ]
+    }
+  ]
+}

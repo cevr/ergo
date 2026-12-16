@@ -1,0 +1,77 @@
+{
+  "about": "domain-search range planner mutants: each names the plan law that kills it.",
+  "mutants": [
+    {
+      "name": "ds-plan-last-range-one-long",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/search/plan/plan.ergo",
+      "decl": "RangeAt",
+      "from": "let rest = n - offset\n",
+      "to": "let rest = n - offset + 1\n",
+      "rule": "The ranges cut the catalog into pieces from 0 to its end and no further. Law RangesNeverOverlap holds it.",
+      "killers": [
+        "examples/domain-search/search/plan:law:RangesNeverOverlap"
+      ]
+    },
+    {
+      "name": "ds-plan-asks-the-next-range",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/search/plan/plan.ergo",
+      "decl": "Next",
+      "from": "return Planned{Next: option.Some[Range]{Value: RangeAt(st.Size, k)}, Steps: steps}",
+      "to": "return Planned{Next: option.Some[Range]{Value: RangeAt(st.Size, k+1)}, Steps: steps}",
+      "rule": "The planner asks for the range of the first shown listing that is not loaded. Law PlanCoversWindow holds it.",
+      "killers": [
+        "examples/domain-search/search/plan:law:PlanCoversWindow"
+      ]
+    },
+    {
+      "name": "ds-plan-steps-grow-with-catalog",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/search/plan/plan.ergo",
+      "decl": "Next",
+      "from": "let mut steps = 1\n",
+      "to": "let mut steps = 1 + st.Ranges.Len()\n",
+      "rule": "The planner's work reads the shown rows only, never the catalog's size. Law StepWorkIsFlat holds it.",
+      "killers": [
+        "examples/domain-search/search/plan:law:StepWorkIsFlat"
+      ]
+    },
+    {
+      "name": "ds-plan-filter-never-needs-whole",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/search/plan/plan.ergo",
+      "decl": "NeedsWhole",
+      "from": "\t\tavailableOnly\n",
+      "to": "\t\tfalse\n",
+      "rule": "The available filter needs every listing loaded. Law PriceOrderLoadsWhole holds it.",
+      "killers": [
+        "examples/domain-search/search/plan:law:PriceOrderLoadsWhole"
+      ]
+    },
+    {
+      "name": "ds-plan-asks-loaded-again",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/search/plan/plan.ergo",
+      "decl": "Next",
+      "from": "\t\tcase Loaded:\n\t\tcase NotLoaded:\n",
+      "to": "\t\tcase Loaded, NotLoaded:\n",
+      "rule": "A loaded range is never asked for again. Law PlanEnds holds it.",
+      "killers": [
+        "examples/domain-search/search/plan:law:PlanEnds"
+      ]
+    },
+    {
+      "name": "ds-plan-top-is-five",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/search/plan/plan.ergo",
+      "decl": "TopCount",
+      "from": "func TopCount() int { 4 }",
+      "to": "func TopCount() int { 5 }",
+      "rule": "A cold search asks for the top four first (fact 3 of §20.1). Law FirstIsFourThenFiftySix holds it.",
+      "killers": [
+        "examples/domain-search/search/plan:law:FirstIsFourThenFiftySix"
+      ]
+    }
+  ]
+}
