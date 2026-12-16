@@ -1356,6 +1356,26 @@
       "killers": ["compiler/cmd/ergo:law:MutantKillerRunsInTheKillersPackage"]
     },
     {
+      "name": "cmd-ergo-test-second-tier-never-asked",
+      "origin": "wf10 ERGO-TEST-ASKS-NB2-WHAT-THE-EVALUATOR-REFUSES",
+      "file": "compiler/cmd/ergo/test_cmd.ergo",
+      "decl": "RunTestExec",
+      "from": "\t\t\tif names.Len() == 0 {\n",
+      "to": "\t\t\tif names.Len() >= 0 {\n",
+      "rule": "ergo test asks the nb2 runner for the obligations the evaluator leaves undecided and answers them instead of refusing every undecided package, so a member law and a law calling an effectful function hold with exit 0.",
+      "killers": ["compiler/cmd/ergo:law:WhatTheEvaluatorRefusesTheNb2RunnerAnswers"]
+    },
+    {
+      "name": "cmd-ergo-test-second-tier-reruns-decided",
+      "origin": "wf10 ERGO-TEST-ASKS-NB2-WHAT-THE-EVALUATOR-REFUSES",
+      "file": "compiler/cmd/ergo/test_cmd.ergo",
+      "decl": "RunTestExec",
+      "from": "\t\t\tlet ran = backend.Direct.Test(loaded, pkgPath, nativeExterns(stdDir), secondTierFilter(names), laws.NativeRunner) catch {\n",
+      "to": "\t\t\tlet ran = backend.Direct.Test(loaded, pkgPath, nativeExterns(stdDir), \"\", laws.NativeRunner) catch {\n",
+      "rule": "the nb2 runner is asked only for the obligations the evaluator left undecided, so an obligation the evaluator decided is printed once, not again by the runner.",
+      "killers": ["compiler/cmd/ergo:law:WhatTheEvaluatorRefusesTheNb2RunnerAnswers"]
+    },
+    {
       "name": "cmd-ergo-task-runs-still-a-stub",
       "origin": "wf10 SELFHOST-TASK-RUNS-A-TASK-AND-ITS-VERDICT",
       "file": "compiler/cmd/ergo/dispatch.ergo",

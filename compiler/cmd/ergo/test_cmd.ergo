@@ -2,6 +2,8 @@ import compiler/cmd/ergo/stdroot
 import compiler/driver
 import compiler/eval
 import compiler/lawledger
+import compiler/nb2/backend
+import compiler/nb2/laws
 import compiler/testexec
 import compiler/testplan
 import filepath
@@ -232,7 +234,7 @@ func envListToMap(environ []string) Map[string, string] {
 	out
 }
 
-// RunTestExec executes `ergo test`: driver discovery, selection, LPT sharding, the check, and each selected package's tests and laws run by the evaluator (bin/ergo's evaluated tier); a package the evaluator does not decide is refused (exit 2), never given a verdict.
+// RunTestExec executes `ergo test`: driver discovery, selection, LPT sharding, the check, and each selected package's tests and laws run by the evaluator (bin/ergo's evaluated tier); the obligations the evaluator leaves undecided are asked of the nb2 runner, and the package is refused (exit 2) only when the runner refuses them too.
 func RunTestExec(args []string, workDir string, environ []string, exe string) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr {
 	let opts = ParseTestOptions(args) catch {
 	case FlagError as fe:
@@ -462,7 +464,34 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 		}
 		let a = testexec.EvaluatePackage(&evalProg, pkgPath, want, evalSel, pkgPats, effSeed, source, stored) catch {
 		case testexec.Undecided as u:
-			outcomes = outcomes.Append(refusedOutcome(label, tKey, u))
+			let names = secondTierNames(u)
+			if names.Len() == 0 {
+				outcomes = outcomes.Append(refusedOutcome(label, tKey, u))
+				continue
+			}
+			let ran = backend.Direct.Test(loaded, pkgPath, nativeExterns(stdDir), secondTierFilter(names), laws.NativeRunner) catch {
+			case backend.Refused as r:
+				outcomes = outcomes.Append(secondTierRefusedOutcome(label, tKey, u, r.Why))
+				continue
+			}
+			let body = secondTierMerge(u.Decided, ran.Output)
+			let (passed, failed, skipped) = secondTierCounts(body)
+			let stdout = body + secondTierSummary(passed, failed, skipped) + "\n"
+			let stderr = if failed > 0 {
+				"error: " + strconv.Itoa(failed) + " of " + strconv.Itoa(passed+failed) + " tests failed\n"
+			} else {
+				""
+			}
+			let exit = if failed > 0 { 1 } else { 0 }
+			if receiptPath != "" {
+				let text = testexec.FormatLawReceiptJSON(source, checkRep.Revision, effSeed, testReceiptTarget, receiptEntriesOf(stdout))
+				let writeFailed = writeReceipt(receiptPath, text)
+				if writeFailed != "" {
+					emitTestError(opts.Json, 2, writeFailed)
+					return 2
+				}
+			}
+			outcomes = outcomes.Append(testexec.ParseChildTestOutput(label, tKey, stdout, stderr, exit, int64(0)))
 			continue
 		}
 		if opts.Reach {
@@ -850,6 +879,115 @@ func storedCasesFor(m Map[string, []eval.StoredCase], w string) []eval.StoredCas
 	}
 }
 
+// secondTierNames is the verdict line names of the obligations u leaves
+// undecided: u.Name and the name before ": " in each of u.Others.
+func secondTierNames(u testexec.Undecided) []string {
+	let mut out = []string{}
+	if u.Name != "" {
+		out = out.Append(u.Name)
+	}
+	for o in u.Others {
+		match strings.Cut(o, ": ") {
+		case option.Some[strings.Halves] as h:
+			if h.Value.Before != "" {
+				out = out.Append(h.Value.Before)
+			}
+		case option.None:
+			out = out.Append(o)
+		}
+	}
+	out
+}
+
+// secondTierFilter is the -k pattern that selects exactly names.
+func secondTierFilter(names []string) string {
+	let mut parts = []string{}
+	for n in names {
+		parts = parts.Append(secondTierEscape(n))
+	}
+	"^(?:" + strings.Join(parts, "|") + ")$"
+}
+
+// secondTierEscape escapes the regular-expression metacharacters of s.
+func secondTierEscape(s string) string {
+	let special = "\\\\.+*?()|[]{}^$"
+	let mut b = strings.NewBuilder()
+	for i in 0..s.Len() {
+		let c = s[i : i+1]
+		if strings.Contains(special, c) {
+			b.WriteString("\\")
+		}
+		b.WriteString(c)
+	}
+	b.String()
+}
+
+// secondTierMerge is the evaluated decided lines followed by the runner's
+// verdict lines, without the runner's own summary line.
+func secondTierMerge(decided string, runnerOut string) string {
+	let trimmed = strings.TrimSuffix(runnerOut, "\n")
+	let lines = strings.Split(trimmed, "\n")
+	let last = if lines.Len() > 0 { lines[lines.Len()-1] } else { "" }
+	let hasSummary = strings.HasPrefix(last, "PASS (") || strings.HasPrefix(last, "FAIL (")
+	let n = if hasSummary { lines.Len() - 1 } else { lines.Len() }
+	let mut out = decided
+	for i in 0..n {
+		out = out + lines[i] + "\n"
+	}
+	out
+}
+
+// secondTierCounts counts the passed, failed (including refused or
+// disagreeing) and skipped verdict lines of body.
+func secondTierCounts(body string) (int, int, int) {
+	let mut passed = 0
+	let mut failed = 0
+	let mut skipped = 0
+	for line in strings.Split(body, "\n") {
+		if strings.HasPrefix(line, "ok ") {
+			passed = passed + 1
+		} else if strings.HasPrefix(line, "FAIL ") || strings.HasPrefix(line, "DISAGREE ") || strings.HasPrefix(line, "REFUSED ") {
+			failed = failed + 1
+		} else if strings.HasPrefix(line, "skip law ") {
+			skipped = skipped + 1
+		}
+	}
+	(passed, failed, skipped)
+}
+
+// secondTierSummary is the run's PASS or FAIL summary line.
+func secondTierSummary(passed int, failed int, skipped int) string {
+	let total = passed + failed
+	let skipSuffix = if skipped > 0 { ", " + strconv.Itoa(skipped) + " skipped" } else { "" }
+	if failed > 0 {
+		"FAIL (" + strconv.Itoa(failed) + " of " + strconv.Itoa(total) + " tests" + skipSuffix + ")"
+	} else {
+		"PASS (" + strconv.Itoa(total) + " tests" + skipSuffix + ")"
+	}
+}
+
+// secondTierRefusedOutcome is the refusal of a package the evaluator left
+// undecided and the nb2 runner refused too, with the runner's reason.
+func secondTierRefusedOutcome(label string, timingKey string, u testexec.Undecided, why string) testexec.PackageOutcome {
+	let what = if u.Name != "" { u.Name + ": " } else { "" }
+	let mut more = ""
+	for o in u.Others {
+		more = more + "ergo test: " + label + ": refused: " + o + "\n"
+	}
+	testexec.PackageOutcome{
+		Label:      label,
+		TimingKey:  timingKey,
+		Passed:     0,
+		Failed:     0,
+		Skipped:    0,
+		ExitCode:   2,
+		DurationMs: int64(0),
+		Replays:    []string{},
+		Stdout:     u.Decided,
+		Stderr:     "ergo test: " + label + ": refused: " + what + u.Reason + "; the nb2 runner also refused: " + why + "\n" + more,
+	}
+}
+
 func refusedOutcome(label string, timingKey string, u testexec.Undecided) testexec.PackageOutcome {
 	let what = if u.Name != "" { u.Name + ": " } else { "" }
 	let mut more = ""
@@ -1013,6 +1151,53 @@ func runTestDispatchIn(mem fstest.Memory, args []string) (int, string, string) {
 		Dispatch(args, "/ws", []string{})
 	}
 	(code, out.Text(), errs.Text())
+}
+
+// WhatTheEvaluatorRefusesTheNb2RunnerAnswers: ergo test answers through
+// the nb2 runner the obligations the evaluator leaves undecided - a member
+// law on an operation type and a law calling an effectful function - while
+// the evaluator's decided plain test is not run again; every obligation
+// gets exactly one verdict line and the run exits 0.
+law WhatTheEvaluatorRefusesTheNb2RunnerAnswers(shape uint8) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/pkg") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let k = strconv.Itoa(int(shape) % 8)
+	let src = "type Box {\n\tSize() int,\n\n\tlaw SizeIsPositive() { Size() > 0 },\n}\n\ntype One {} implements Box\n\nfunc Size(_ One) int { 1 }\n\nfunc Touch() int needs Box { Box.Size() }\n\nlaw TouchKeepsPositive() {\n\twith context { Box: One } {\n\t\tTouch() > 0\n\t}\n}\n\ntest Plain {\n\tassert " + k + " == " + k + "\n}\n"
+	mem.WriteFile("/ws/pkg/p.ergo", src) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let (code, out, _) = runTestDispatchIn(mem, []string{"test", "./pkg"})
+	if code != 0 {
+		return false
+	}
+	let lines = topVerdictLines(out)
+	if lines.Len() != 4 {
+		return false
+	}
+	let mut plain = 0
+	let mut member = 0
+	let mut eff = 0
+	let mut summary = ""
+	for line in lines {
+		if line == "ok Plain (evaluated)" {
+			plain = plain + 1
+		} else if strings.HasPrefix(line, "ok law Box.SizeIsPositive") && !strings.Contains(line, "(evaluated)") {
+			member = member + 1
+		} else if strings.HasPrefix(line, "ok law TouchKeepsPositive") && !strings.Contains(line, "(evaluated)") {
+			eff = eff + 1
+		} else if strings.HasPrefix(line, "PASS (") {
+			summary = line
+		}
+	}
+	plain == 1 && member == 1 && eff == 1 && summary == "PASS (3 tests)"
 }
 
 // ARefinementsLawIsAnsweredByName: a refinement `type Count int where P`
