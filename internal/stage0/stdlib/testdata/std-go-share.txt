@@ -252,6 +252,7 @@ hmac	sum512	library	I22-B22CLASS: crypto/hmac with sha512 through import go (bat
 host	hostEnv	host
 host	hostLocal	host
 host	hostZone	host
+host	rawGetfsstat	host
 host	rawStatfs	host
 http	BadEscape	type
 http	BodyFile	type
