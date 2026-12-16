@@ -25,11 +25,12 @@ extern go github.com/cevr/ergo/runtime/v1.PaceReading func hostReading() int64
 extern go github.com/cevr/ergo/runtime/v1.PaceGiveBack func hostGiveBack()
 
 // GiveBackEmptiesTheReading: a program builds a megabyte of rows of one
-// size twice, keeps one copy and drops the other. The give-back takes at
-// least half the dropped bytes off the reading, and after it the reading is
-// either empty (the native runtime's: the thread holds no free bytes) or no
-// less than the kept copy (Go's: the whole live heap). The kept copy still
-// reads as its dropped twin did.
+// size twice, keeps one copy and drops the other. A reading that counts
+// nothing (the nb2 interpreter's, which holds no free pages) stays 0.
+// Any other one loses at least half the dropped bytes to the give-back,
+// and after it is either empty (the native runtime's: the thread holds no
+// free bytes) or no less than the kept copy (Go's: the whole live heap).
+// The kept copy still reads as its dropped twin did.
 law GiveBackEmptiesTheReading() {
 	let kept = givebackBuild(givebackRows())
 	let dropped = givebackSum(givebackBuild(givebackRows()))
@@ -37,7 +38,8 @@ law GiveBackEmptiesTheReading() {
 	hostGiveBack()
 	let r1 = hostReading()
 	let bytes = givebackBytes()
-	r0-r1 >= bytes/2 && (r1 == 0 || r1 >= bytes) && givebackSum(kept) == dropped
+	let gave = r0 == 0 && r1 == 0 || r0-r1 >= bytes/2 && (r1 == 0 || r1 >= bytes)
+	gave && givebackSum(kept) == dropped
 }
 
 // givebackRows is how many rows the law builds per copy: 2,048 of 64 ints,
