@@ -91,11 +91,11 @@
       "rule": "Shape B restarts a stopped entry only, as shape A does (law ShapesAgree).",
       "anchor": {
         "tests": [
-          "examples:transfers"
+          "examples/transfers/script:law:ShapesAgree"
         ]
       },
       "killers": [
-        "examples:transfers"
+        "examples/transfers/script:law:ShapesAgree"
       ]
     },
     {
@@ -107,11 +107,11 @@
       "rule": "A NotFound answer changes nothing: a cancel after completion keeps the transfer sent (law ShapesAgree).",
       "anchor": {
         "tests": [
-          "examples:transfers"
+          "examples/transfers/script:law:ShapesAgree"
         ]
       },
       "killers": [
-        "examples:transfers"
+        "examples/transfers/script:law:ShapesAgree"
       ]
     },
     {
@@ -139,11 +139,11 @@
       "rule": "A restart sends the whole file again from the restart (law ShapesAgree, cases).",
       "anchor": {
         "tests": [
-          "examples:transfers"
+          "examples/transfers/script:law:ShapesAgree"
         ]
       },
       "killers": [
-        "examples:transfers"
+        "examples/transfers/script:law:ShapesAgree"
       ]
     },
     {
@@ -232,14 +232,14 @@
       "file": "examples/transfers/screen/screen.ergo",
       "from": "\t\t\tui.Same(f, SameKey(r)) {\n\t\t\t\trow(f, r)\n\t\t\t}\n",
       "to": "\t\t\trow(f, r)\n",
-      "rule": "A press runs only the rows it changed, so its work is flat in the rows (UI HOT PATHS). No output changes, and the test host's visit counts are the same with and without the row's ui.Same (measured 2026-12-16: the test PressWorkIsFlat passed on this mutant, so it was deleted).",
+      "rule": "A press runs only the rows it changed (UI HOT PATHS). Removing the row's ui.Same changes no frame or row, and it changes the -stats work line (ran and groups ran drop by 1 to 6 per press). That line is not a stable output, though: the same script prints a different stats line in 2 to 3 of 60 runs (an extra pass), so no case or law can pin it. Measured 2026-12-16. The test PressWorkIsFlat passed on this mutant, so it was deleted.",
       "anchor": {
         "tests": [
           "examples:transfers"
         ]
       },
       "killers": [],
-      "gap": "equivalent-output: removing ui.Same changes no frame, row or visit count the program shows; flatness is std ui's keyed Each, not this program's"
+      "gap": "host-nondeterminism: the only output this mutant changes is the -stats work counter, and std ui's test host counts a step's passes by task interleaving (std/ui/session.ergo:326 versioned, 'a Version too low costs one more pass'; the watcher's Committed at session.ergo:304-306), so the counter differs run to run for one script"
     },
     {
       "name": "transfers-registry-wait-completes-strictly-before-now",
