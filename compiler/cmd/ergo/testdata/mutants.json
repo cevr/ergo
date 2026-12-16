@@ -1356,6 +1356,26 @@
       "killers": ["compiler/cmd/ergo:law:MutantKillerRunsInTheKillersPackage"]
     },
     {
+      "name": "cmd-ergo-task-runs-still-a-stub",
+      "origin": "wf10 SELFHOST-TASK-RUNS-A-TASK-AND-ITS-VERDICT",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "DispatchExec",
+      "from": "\tif first == \"task\" {\n\t\treturn RunTask(args[1:args.Len()], workDir, environ, tooling)\n\t}\n",
+      "to": "",
+      "rule": "DispatchExec routes ergo task TASK to RunTask before LookupCommand can fall to the stub hook, so a task runs its command and prints its verdict report instead of the pending backend cutover line with exit 2.",
+      "killers": ["compiler/cmd/ergo:law:ATaskRunsOnceForUnchangedInputs"]
+    },
+    {
+      "name": "cmd-ergo-task-runs-verdict-key-ignores-inputs",
+      "origin": "wf10 SELFHOST-TASK-RUNS-A-TASK-AND-ITS-VERDICT",
+      "file": "compiler/task/run.ergo",
+      "decl": "SnapshotParts",
+      "from": "\t\t\tparts = parts.Append(VerdictKeyPart{Name: \"file \" + rel, Digest: hex.Encode(sha256.Sum(text))})\n",
+      "to": "\t\t\tparts = parts.Append(VerdictKeyPart{Name: \"file \" + rel, Digest: hex.Encode(sha256.Sum(text[0:0]))})\n",
+      "rule": "a step's verdict key carries every file's content digest in the tree, so editing a file under the task changes the key and the task runs again instead of replaying the stored pass.",
+      "killers": ["compiler/cmd/ergo:law:ATaskRunsOnceForUnchangedInputs"]
+    },
+    {
       "name": "cmd-ergo-task-list-still-a-stub",
       "origin": "wf10 SELFHOST-DEV-WATCHES-AND-RERUNS-P2",
       "file": "compiler/cmd/ergo/dispatch.ergo",
