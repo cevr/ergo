@@ -1,0 +1,41 @@
+{
+  "about": "The native fiber defect containment model (FIBER-DEFECT, design 1.d.3): each mutant removes one rule of the design and a Design law refutes it.",
+  "mutants": [
+    {
+      "name": "model-fiberdefect-skip-ref-unlock",
+      "origin": "wf10 SPEC-NATIVE-FIBER-DEFECT-CONTAINMENT",
+      "file": "models/fiberdefect/fiberdefect.ergo",
+      "decl": "frames",
+      "from": "\tif w.RefLock == m && fault != LeakRefLockFault {\n",
+      "to": "\tif false {\n",
+      "rule": "A fiber's unwind unlocks (and, for a defect, poisons) a Ref it holds before its frames are dropped and it ends, so no lock outlives its holder (ergo_ref.c ref_unwind_guard; runtime/v1 Ref.Update's deferred unlock).",
+      "killers": [
+        "models/fiberdefect:law:Design.NoLockHeldAfterFiberEnd"
+      ]
+    },
+    {
+      "name": "model-fiberdefect-skip-frame-drop",
+      "origin": "wf10 SPEC-NATIVE-FIBER-DEFECT-CONTAINMENT",
+      "file": "models/fiberdefect/fiberdefect.ergo",
+      "decl": "frames",
+      "from": "\tlet keep = fault == AbandonStackFault && w.End[m] == EndDefect\n",
+      "to": "\tlet keep = w.End[m] == EndDefect\n",
+      "rule": "A defect's unwind drops each frame's live counted cells (the unwind table's live-slot bitsets), so a contained defect leaks nothing.",
+      "killers": [
+        "models/fiberdefect:law:Design.EveryOwnedAndResourceReleasedOnce"
+      ]
+    },
+    {
+      "name": "model-fiberdefect-decide-twice",
+      "origin": "wf10 SPEC-NATIVE-FIBER-DEFECT-CONTAINMENT",
+      "file": "models/fiberdefect/fiberdefect.ergo",
+      "decl": "memberEnd",
+      "from": "\t\tlet calls = if fault == DoubleDecideFault { 2 } else { 1 }\n",
+      "to": "\t\tlet calls = 2\n",
+      "rule": "Under Restart, decide is called once for each member defect while the Set is open (runtime/v1 set.go restarts).",
+      "killers": [
+        "models/fiberdefect:law:Design.DecideExactlyOncePerMemberDefect"
+      ]
+    }
+  ]
+}

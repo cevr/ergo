@@ -1,0 +1,555 @@
+// Package task: run.ergo is the runner of a task's steps: the child's
+// stated environment (internal/task/child.go), the copy of the tree a
+// child runs in (internal/task/copy.go), and the verdict loop that keeps
+// a pass under its key and replays it while the inputs hold
+// (internal/task/verdict.go). A child starts through exec.Runner.
+
+import compiler/budget
+import exec
+import filepath
+import fs
+import hex
+import option
+import sha256
+import slices
+import strconv
+import strings
+
+// ScratchPrefix starts the name of the folder a task copy lives in.
+let ScratchPrefix = ".ergo-task-copy"
+
+// ChildEnv is the whole environment a child sees: sorted NAME=VALUE
+// entries, then "\x00unset NAME" markers for named variables the host
+// does not set.
+type ChildEnv {
+	Entries []string,
+}
+
+// StatedEnv is the environment a child gets: PATH, HOME and TMPDIR, the
+// host's GO* and CGO_* variables, each variable in names, then extra
+// (GOMAXPROCS and a lent budget grant), which win. Every entry is in the
+// key of the step that starts the child.
+func StatedEnv(host []string, names []string, extra []string) ChildEnv {
+	let mut want = Map[string, bool]{"PATH": true, "HOME": true, "TMPDIR": true}
+	for n in names {
+		want = want.Put(n, true)
+	}
+	let mut m = Map[string, string]{}
+	for kv in host {
+		match strings.Cut(kv, "=") {
+		case option.Some{Value: h}:
+			let named = match want.Get(h.Before) {
+			case option.Some{Value: v}:
+				v
+			case option.None:
+				false
+			}
+			if named || strings.HasPrefix(h.Before, "GO") || strings.HasPrefix(h.Before, "CGO_") {
+				m = m.Put(h.Before, h.After)
+			}
+		case option.None:
+		}
+	}
+	for kv in extra {
+		match strings.Cut(kv, "=") {
+		case option.Some{Value: h}:
+			m = m.Put(h.Before, h.After)
+		case option.None:
+		}
+	}
+	let mut keys = []string{}
+	for k, _ in m {
+		keys = keys.Append(k)
+	}
+	keys = slices.Sort(keys)
+	let mut entries = []string{}
+	for k in keys {
+		match m.Get(k) {
+		case option.Some{Value: v}:
+			entries = entries.Append(k + "=" + v)
+		case option.None:
+		}
+	}
+	for n in names {
+		if m.Get(n) == option.None {
+			entries = entries.Append("\x00unset " + n)
+		}
+	}
+	ChildEnv{Entries: entries}
+}
+
+// EnvKey is the environment as a key part, one entry per line. The lent
+// budget grant's value names this run's lease of cores, not an input: its
+// presence is in the key, its value is not.
+func EnvKey(env ChildEnv) string {
+	let mut b = ""
+	for kv in env.Entries {
+		let mut line = kv
+		match strings.Cut(kv, "=") {
+		case option.Some{Value: h}:
+			if h.Before == budget.GrantEnv {
+				line = h.Before + "=(lent grant)"
+			}
+		case option.None:
+		}
+		b = b + line + "\n"
+	}
+	b
+}
+
+// Environ is env as the child's environment, without the unset markers.
+func Environ(env ChildEnv) Map[string, string] {
+	let mut out = Map[string, string]{}
+	for kv in env.Entries {
+		if !strings.HasPrefix(kv, "\x00") {
+			match strings.Cut(kv, "=") {
+			case option.Some{Value: h}:
+				out = out.Put(h.Before, h.After)
+			case option.None:
+			}
+		}
+	}
+	out
+}
+
+// ChildCommand is the exec.Command that starts argv in dir with exactly
+// env.
+func ChildCommand(dir string, argv []string, env ChildEnv) exec.Command {
+	exec.New(argv[0], argv[1:argv.Len()]).WithDir(dir).WithEnvFrom(env.Environ())
+}
+
+// runHasGit reports whether root has a .git folder.
+func runHasGit(root string) bool needs fs.Files {
+	let st = fs.Files.Stat(filepath.Join([]string{root, ".git"})) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	st.Dir
+}
+
+// RunScratchDir makes the folder a copy of the tree at root goes in: in
+// root/.git when there is one, else in root, named with ScratchPrefix.
+func RunScratchDir(root string) (string, string) needs fs.Files | fs.Writes {
+	let parent = if runHasGit(root) {
+		filepath.Join([]string{root, ".git"})
+	} else {
+		root
+	}
+	let dir = fs.MkdirTemp(parent, ScratchPrefix) catch {
+	case fs.NotFound as nf:
+		return ("", nf.Path + ": not found")
+	case fs.Denied as dn:
+		return ("", dn.Path + ": permission denied")
+	case fs.Failed as ff:
+		return ("", ff.Path + ": " + ff.Reason)
+	}
+	(dir, "")
+}
+
+// runAccess maps a Unix permission class's three bits to fs.Access.
+func runAccess(bits int) fs.Access {
+	if bits == 0 {
+		fs.NoAccess
+	} else if bits == 1 {
+		fs.Execute
+	} else if bits == 4 {
+		fs.ReadOnly
+	} else if bits == 5 {
+		fs.ReadExecute
+	} else if bits == 6 {
+		fs.ReadWrite
+	} else {
+		fs.ReadWriteExecute
+	}
+}
+
+// runMode maps Info.Perm to fs.Mode.
+func runMode(perm int) fs.Mode {
+	fs.Mode{
+		Owner: runAccess((perm / 64) % 8),
+		Group: runAccess((perm / 8) % 8),
+		Other: runAccess(perm % 8),
+	}
+}
+
+// CopyTree copies the tree at src into the empty folder dst, leaving out
+// .git and scratch copies; a file keeps its permission bits.
+func CopyTree(src string, dst string) string needs fs.Files | fs.Writes {
+	let walked = fs.Walk(src) catch {
+	case fs.NotFound as nf:
+		return nf.Path + ": not found"
+	case fs.Denied as dn:
+		return dn.Path + ": permission denied"
+	case fs.Failed as ff:
+		return ff.Path + ": " + ff.Reason
+	}
+	for p in walked {
+		let rel = if p == src {
+			"."
+		} else if strings.HasPrefix(p, src+"/") {
+			p[src.Len()+1 : p.Len()]
+		} else {
+			p
+		}
+		if rel == "." {
+			continue
+		}
+		let first = match strings.Cut(rel, "/") {
+		case option.Some{Value: h}:
+			h.Before
+		case option.None:
+			rel
+		}
+		if first == ".git" || strings.HasPrefix(first, ScratchPrefix) {
+			continue
+		}
+		let to = filepath.Join([]string{dst, rel})
+		let info = fs.Files.Lstat(p) catch {
+		case fs.NotFound as nf:
+			return nf.Path + ": not found"
+		case fs.Denied as dn:
+			return dn.Path + ": permission denied"
+		case fs.Failed as ff:
+			return ff.Path + ": " + ff.Reason
+		}
+		if info.Dir {
+			fs.Writes.MkdirAll(to) catch {
+			case fs.Denied as dn:
+				return dn.Path + ": permission denied"
+			case fs.Failed as ff:
+				return ff.Path + ": " + ff.Reason
+			}
+		} else {
+			let text = fs.Files.ReadFile(p) catch {
+			case fs.NotFound as nf:
+				return nf.Path + ": not found"
+			case fs.Denied as dn:
+				return dn.Path + ": permission denied"
+			case fs.Failed as ff:
+				return ff.Path + ": " + ff.Reason
+			}
+			fs.Writes.WriteFileMode(to, text, runMode(info.Perm)) catch {
+			case fs.NotFound as nf:
+				return nf.Path + ": not found"
+			case fs.Denied as dn:
+				return dn.Path + ": permission denied"
+			case fs.Failed as ff:
+				return ff.Path + ": " + ff.Reason
+			}
+		}
+	}
+	""
+}
+
+// RunInCopy copies root into a scratch folder, runs argv there through
+// exec.Runner with env, removes the copy and answers whether the child
+// passed and its output.
+func RunInCopy(root string, argv []string, env ChildEnv) (bool, string) needs fs.Files | fs.Writes | exec.Runner {
+	if argv.Len() == 0 {
+		return (false, "no command")
+	}
+	let (scratch, scratchErr) = RunScratchDir(root)
+	if scratchErr != "" {
+		return (false, scratchErr)
+	}
+	let copyErr = CopyTree(root, scratch)
+	if copyErr != "" {
+		fs.RemoveAll(scratch) catch {
+		case fs.Denied | fs.Failed:
+		}
+		return (false, copyErr)
+	}
+	let cmd = ChildCommand(scratch, argv, env)
+	let res = exec.Runner.Run(cmd) catch {
+	case exec.NotFound as nf:
+		fs.RemoveAll(scratch) catch {
+		case fs.Denied | fs.Failed:
+		}
+		return (false, "exec: " + nf.Name + ": not found")
+	case exec.Denied as dn:
+		fs.RemoveAll(scratch) catch {
+		case fs.Denied | fs.Failed:
+		}
+		return (false, "exec: " + dn.Name + ": permission denied")
+	case exec.Failed as ff:
+		fs.RemoveAll(scratch) catch {
+		case fs.Denied | fs.Failed:
+		}
+		return (false, "exec: " + ff.Name + ": " + ff.Reason)
+	}
+	fs.RemoveAll(scratch) catch {
+	case fs.Denied | fs.Failed:
+	}
+	(res.Status == 0, res.Stdout + res.Stderr)
+}
+
+// runFirstLine is the first line of log, trimmed, or "" when it has none.
+func runFirstLine(log string) string {
+	for line in strings.Split(log, "\n") {
+		let t = strings.TrimSpace(line)
+		if t != "" {
+			return t
+		}
+	}
+	""
+}
+
+// SanitizeName makes s a file name: every byte but a letter, digit, '-'
+// or '.' becomes '_'.
+func SanitizeName(s string) string {
+	let mut b = ""
+	for i in 0..s.Len() {
+		let c = s[i]
+		if (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c == 45 || c == 46 {
+			b = b + s[i:i+1]
+		} else {
+			b = b + "_"
+		}
+	}
+	b
+}
+
+// RunWriteLog keeps a step's output under cache/task/logs and answers its
+// path, or "" when there is no cache folder or the write failed.
+func RunWriteLog(cache string, step VerdictStep, contentKey string, log string) string needs fs.Writes {
+	if cache == "" {
+		return ""
+	}
+	let dir = filepath.Join([]string{cache, "task", "logs"})
+	fs.Writes.MkdirAll(dir) catch {
+	case fs.Denied | fs.Failed:
+		return ""
+	}
+	let digest = hex.Encode(sha256.Sum(contentKey + "\x00" + log))
+	let name = SanitizeName(step.Verb+"-"+step.Member) + "-" + digest[0:16] + ".log"
+	let path = filepath.Join([]string{dir, name})
+	fs.Writes.WriteFile(path, log) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return ""
+	}
+	path
+}
+
+// SnapshotParts are the tree's inputs as key parts: every file by its
+// content digest and every folder by its listing digest, sorted, leaving
+// out .git and scratch copies.
+func SnapshotParts(root string) []VerdictKeyPart needs fs.Files {
+	let walked = fs.Walk(root) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return []VerdictKeyPart{}
+	}
+	let mut parts = []VerdictKeyPart{}
+	for p in walked {
+		let rel = if p == root {
+			"."
+		} else if strings.HasPrefix(p, root+"/") {
+			p[root.Len()+1 : p.Len()]
+		} else {
+			p
+		}
+		if rel == "." {
+			continue
+		}
+		let first = match strings.Cut(rel, "/") {
+		case option.Some{Value: h}:
+			h.Before
+		case option.None:
+			rel
+		}
+		if first == ".git" || strings.HasPrefix(first, ScratchPrefix) {
+			continue
+		}
+		let info = fs.Files.Lstat(p) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			continue
+		}
+		if info.Dir {
+			let names = fs.Files.ReadDir(p) catch {
+			case fs.NotFound | fs.Denied | fs.Failed:
+				[]string{}
+			}
+			let mut listing = ""
+			for name in names {
+				listing = listing + name + "\n"
+			}
+			parts = parts.Append(VerdictKeyPart{Name: "dir " + rel + "/", Digest: hex.Encode(sha256.Sum(listing))})
+		} else {
+			let text = fs.Files.ReadFile(p) catch {
+			case fs.NotFound | fs.Denied | fs.Failed:
+				""
+			}
+			parts = parts.Append(VerdictKeyPart{Name: "file " + rel, Digest: hex.Encode(sha256.Sum(text))})
+		}
+	}
+	parts
+}
+
+// runStoreRead reads key from the run's own entries, else from the
+// disk store under cache/task/verdicts when cache is not empty.
+func runStoreRead(cache string, mem Map[string, string], key string) option.Option[string] needs fs.Files {
+	match mem.Get(key) {
+	case option.Some[string] as hit:
+		return hit
+	case option.None:
+	}
+	if cache == "" {
+		return option.None
+	}
+	let path = filepath.Join([]string{cache, "task", "verdicts", key})
+	let text = fs.Files.ReadFile(path) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return option.None
+	}
+	option.Some[string]{Value: text}
+}
+
+// runStorePut keeps text under key on disk when cache is not empty.
+func runStorePut(cache string, key string, text string) needs fs.Writes {
+	if cache == "" {
+		return
+	}
+	let dir = filepath.Join([]string{cache, "task", "verdicts"})
+	fs.Writes.MkdirAll(dir) catch {
+	case fs.Denied | fs.Failed:
+		return
+	}
+	let path = filepath.Join([]string{dir, key})
+	fs.Writes.WriteFile(path, text) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+	}
+}
+
+// CommandParts are a command's argv and stated environment as key parts.
+func CommandParts(argv []string, env ChildEnv) []VerdictKeyPart {
+	let mut framed = ""
+	for a in argv {
+		framed = framed + strconv.Itoa(a.Len()) + ":" + a + "\x00"
+	}
+	let mut out = []VerdictKeyPart{}
+	out = out.Append(VerdictKeyPart{Name: "argv", Digest: hex.Encode(sha256.Sum(framed))})
+	out = out.Append(VerdictKeyPart{Name: "env", Digest: hex.Encode(sha256.Sum(env.EnvKey()))})
+	out
+}
+
+// RunVerdicts runs steps in order, each at most once per run, and keeps
+// a pass under its key: a step whose key holds a passing verdict replays
+// it unless mode is fresh, a failure is never kept, and --affected marks
+// a step whose paths no changed path reaches unaffected.
+func RunVerdicts(root string, cache string, hostEnv []string, jobs int, steps []VerdictStep, mode VerdictMode) VerdictReport needs fs.Files | fs.Writes | exec.Runner {
+	let mut rep = VerdictReport{Steps: []VerdictResult{}}
+	let mut done = Map[string, VerdictResult]{}
+	let mut mem = Map[string, string]{}
+	for s in steps {
+		let stepID = VerdictStepID(s.Verb, s.Member)
+		let blocked = VerdictBlocked(s.After, rep.Steps, mode.Fresh)
+		if blocked != "" {
+			rep.Steps = rep.Steps.Append(VerdictResult{
+				Task:      s.Task, Step: s.Verb, Member: s.Member, Verdict: "fail", Replay: "",
+				Why:       "", Class: s.Class, Ms: 0, Log: "", Seed: "", Contradicted: false,
+				BlockedBy: blocked, First: "",
+			})
+			continue
+		}
+		match done.Get(stepID) {
+		case option.Some[VerdictResult] as hit:
+			let mut prev = hit.Value
+			prev.Task = s.Task
+			prev.Ms = 0
+			rep.Steps = rep.Steps.Append(prev)
+			continue
+		case option.None:
+		}
+		let env = StatedEnv(hostEnv, s.EnvNames, []string{"GOMAXPROCS=" + strconv.Itoa(jobs)})
+		let mut parts = CommandParts(s.Argv, env)
+		for p in SnapshotParts(root) {
+			parts = parts.Append(p)
+		}
+		let contentKey = VerdictKey(stepID, parts)
+		let mut res = VerdictResult{
+			Task:      s.Task, Step: s.Verb, Member: s.Member, Verdict: "", Replay: "",
+			Why:       "", Class: s.Class, Ms: 0, Log: "", Seed: "", Contradicted: false,
+			BlockedBy: "", First: "",
+		}
+		if mode.Affected && !VerdictSelected(s.Paths, mode.Changed) {
+			res.Verdict = "unaffected"
+			rep.Steps = rep.Steps.Append(res)
+			continue
+		}
+		let mut kept = false
+		let mut keptLog = ""
+		match runStoreRead(cache, mem, contentKey) {
+		case option.Some[string] as hit:
+			kept = true
+			let trimmed = strings.TrimSuffix(hit.Value, "\n")
+			if strings.HasPrefix(trimmed, "pass ") {
+				keptLog = strings.TrimPrefix(trimmed, "pass ")
+			}
+		case option.None:
+		}
+		if kept && !mode.Fresh {
+			res.Verdict = "pass"
+			res.Replay = "hit"
+			res.Log = keptLog
+			done = done.Put(stepID, res)
+			rep.Steps = rep.Steps.Append(res)
+			continue
+		}
+		if kept {
+			res.Why = "--fresh"
+		} else {
+			let lastOpt = runStoreRead(cache, mem, VerdictLastKey(root, stepID))
+			let mut lastOk = false
+			let mut lastText = ""
+			match lastOpt {
+			case option.Some[string] as hit:
+				lastOk = true
+				lastText = hit.Value
+			case option.None:
+			}
+			res.Why = VerdictWhy(lastText, lastOk, parts)
+		}
+		res.Replay = "miss"
+		let (pass1, log1) = RunInCopy(root, s.Argv, env)
+		let mut pass = pass1
+		let mut log = log1
+		let mut flaky = false
+		if !pass && s.Retry {
+			let (pass2, log2) = RunInCopy(root, s.Argv, env)
+			log = log1 + "\n--- retry ---\n" + log2
+			pass = pass2
+			if pass {
+				flaky = true
+			}
+		}
+		if flaky {
+			res.Verdict = "flaky"
+		} else if pass {
+			res.Verdict = "pass"
+		} else {
+			res.Verdict = "fail"
+		}
+		if res.Verdict != "pass" {
+			res.First = runFirstLine(log)
+		}
+		let logPath = RunWriteLog(cache, s, contentKey, log)
+		res.Log = logPath
+		let mut nowParts = CommandParts(s.Argv, env)
+		for p in SnapshotParts(root) {
+			nowParts = nowParts.Append(p)
+		}
+		let nowKey = VerdictKey(stepID, nowParts)
+		let lastKey = VerdictLastKey(root, stepID)
+		runStorePut(cache, lastKey, VerdictEncodeParts(nowParts))
+		mem = mem.Put(lastKey, VerdictEncodeParts(nowParts))
+		if res.Verdict == "pass" {
+			runStorePut(cache, nowKey, "pass "+logPath+"\n")
+			mem = mem.Put(nowKey, "pass "+logPath+"\n")
+		} else if res.Verdict == "flaky" {
+		} else {
+			res.Contradicted = kept && mode.Fresh
+		}
+		done = done.Put(stepID, res)
+		rep.Steps = rep.Steps.Append(res)
+	}
+	rep
+}

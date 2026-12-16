@@ -12352,7 +12352,7 @@ func (r codegraph__Rows) Directories(modules []int) codegraph__DirectoryList {
 			if k_1 == int(0) {
 				v_11 = "."
 			} else {
-				v_12 := ergo.StringsJoin(parts[int(0):k_1], "/")
+				v_12 := ergo.StringsJoin(rt.SliceCut(parts, int(0), k_1), "/")
 				v_11 = v_12
 			}
 			var dir string = v_11
@@ -13362,7 +13362,7 @@ func (r codegraph__Rows) SiblingFolderCycles(modules []int) codegraph__FolderCyc
 		if common == int(0) {
 			v_20 = "."
 		} else {
-			v_21 := ergo.StringsJoin(v_9[int(0):common], "/")
+			v_21 := ergo.StringsJoin(rt.SliceCut(v_9, int(0), common), "/")
 			v_20 = v_21
 		}
 		var parent string = v_20
@@ -14324,7 +14324,7 @@ func (r codegraph__Rows) ObservedInterfaces(modules []int) codegraph__Interfaces
 			var current int = t_10[(v_63 - int(1))]
 			t_11 := todo
 			v_64 := len(todo)
-			todo = t_11[int(0):(v_64 - int(1))]
+			todo = rt.SliceCut(t_11, int(0), (v_64 - int(1)))
 			work = (work + int(1))
 			v_65 := ergo__Get[int, bool](visited, current)
 			if v_65 != (option__Option[bool]{}).of1((option__None{})) {
@@ -15538,7 +15538,7 @@ func (g graph__Graph) Succ(n int) []int {
 	if (n < int(0)) || (n >= g.Size) {
 		return []int{}
 	}
-	return g.Targets[g.Starts[n]:g.Starts[(n+int(1))]]
+	return rt.SliceCut(g.Targets, g.Starts[n], g.Starts[(n+int(1))])
 }
 
 func (g graph__Graph) Chains(min_1 int) [][]int {
@@ -15820,7 +15820,7 @@ func codegraph__folderParts(path string) []string {
 	}
 	t := parts
 	v_4 := len(parts)
-	return t[int(0):(v_4 - int(1))]
+	return rt.SliceCut(t, int(0), (v_4 - int(1)))
 }
 
 type codegraph__folderEdge struct {
@@ -16073,7 +16073,7 @@ func (r codegraph__Rows) LayoutEvidence(modules []int, policy codegraph__LayoutP
 			if common == int(0) {
 				v_26 = "."
 			} else {
-				v_27 := ergo.StringsJoin(v_15[int(0):common], "/")
+				v_27 := ergo.StringsJoin(rt.SliceCut(v_15, int(0), common), "/")
 				v_26 = v_27
 			}
 			var parent string = v_26
@@ -17265,8 +17265,8 @@ func (g graph__Graph) Components() [][]int {
 				}
 			} else {
 				finished = ergo__Append[int](finished, n)
-				nodes = nodes[int(0):top]
-				at = at[int(0):top]
+				nodes = rt.SliceCut(nodes, int(0), top)
+				at = rt.SliceCut(at, int(0), top)
 			}
 		}
 	}
@@ -17295,7 +17295,7 @@ func (g graph__Graph) Components() [][]int {
 			var n_1 int = t_3[(v_14 - int(1))]
 			t_4 := stack
 			v_15 := len(stack)
-			stack = t_4[int(0):(v_15 - int(1))]
+			stack = rt.SliceCut(t_4, int(0), (v_15 - int(1)))
 			members = ergo__Append[int](members, n_1)
 			v_17 := (v_9).Succ(n_1)
 			for _, v_18 := range v_17 {
@@ -17408,7 +17408,7 @@ func ergo__json__appendFloatOwned(out []uint8, f float64) []uint8 {
 					v_8 := len(b)
 					if (((v_8 >= int(4)) && (b[(v_8-int(4))] == uint8(101))) && (b[(v_8-int(3))] == uint8(45))) && (b[(v_8-int(2))] == uint8(48)) {
 						b[(v_8 - int(2))] = b[(v_8 - int(1))]
-						b = b[int(0):(v_8 - int(1))]
+						b = rt.SliceCut(b, int(0), (v_8 - int(1)))
 					}
 				}
 			}
@@ -17494,14 +17494,14 @@ func (g graph__Graph) Order() option__Option[[]int] {
 			}
 		}
 		var n_1 int = ready[least]
-		t_2 := slices.Clone(ready[int(0):least])
+		t_2 := slices.Clone(rt.SliceCut(ready, int(0), least))
 		t_3 := ready
 		t_4 := (least + int(1))
 		v_8 := len(ready)
 		var v_9 []int
 		{
 			var a []int = t_2
-			var b []int = t_3[t_4:v_8]
+			var b []int = rt.SliceCut(t_3, t_4, v_8)
 			v_9 = ergo.SlicesConcatOwned[int](a, b)
 
 		}
@@ -18714,7 +18714,7 @@ func ergo__strconv__fmtEFGOwned(dst0 []uint8, neg bool, s []uint8, dp int, nd in
 			}
 			var m int = v_5
 			if m > int(1) {
-				dst = append(dst, s[int(1):m]...)
+				dst = append(dst, rt.SliceCut(s, int(1), m)...)
 			}
 			var v_7 int
 			if m > int(1) {
@@ -18763,7 +18763,7 @@ func ergo__strconv__fmtEFGOwned(dst0 []uint8, neg bool, s []uint8, dp int, nd in
 					v_17 = dp
 				}
 				var m_1 int = v_17
-				for _, v_18 := range s[int(0):m_1] {
+				for _, v_18 := range rt.SliceCut(s, int(0), m_1) {
 					var c uint8 = v_18
 					dst = ergo__Append[uint8](dst, c)
 				}
@@ -18807,7 +18807,7 @@ func ergo__strconv__fmtEFGOwned(dst0 []uint8, neg bool, s []uint8, dp int, nd in
 					dst = ergo__Append[uint8](dst, uint8(48))
 				}
 				if m_2 > int(0) {
-					for _, v_27 := range s[off:(off + m_2)] {
+					for _, v_27 := range rt.SliceCut(s, off, (off + m_2)) {
 						var c_1 uint8 = v_27
 						dst = ergo__Append[uint8](dst, c_1)
 					}
@@ -20034,7 +20034,7 @@ func runRows(env *ergo__Env, args []string, r codegraph__Rows, base codegraph__R
 			/*line tool.ergo:165:4*/
 		}
 //line tool.ergo:167:3
-		v_34 := layers(env, r, v /*line tool.ergo:167:16*/, words[int(1):len(words)])
+		v_34 := layers(env, r, v /*line tool.ergo:167:16*/, rt.SliceCut(words, int(1), len(words)))
 		/*line tool.ergo:167:3*/ return v_34
 		/*line tool.ergo:167:3*/
 	default:

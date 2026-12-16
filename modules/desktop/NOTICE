@@ -1,3 +1,10 @@
+github.com/cevr/ergo/modules/desktop bundles the Noto Sans Latin typeface
+(fontasset/NotoSans-Latin.ttf) as its default UI font. The module's Ergo text
+is new work; the typeface is under the licence below.
+
+1. Noto Sans (fontasset/NotoSans-Latin.ttf)
+   https://github.com/notofonts/latin-greek-cyrillic
+
 Copyright 2022 The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
