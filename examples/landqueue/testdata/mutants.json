@@ -589,6 +589,18 @@
       "killers": [
         "examples/landqueue/daemon:law:RestartPassBatchesStoredInTrialHeads"
       ]
+    },
+    {
+      "name": "lq-verdicts-shared-red-unparsed",
+      "origin": "LANDQUEUE-VERDICTS-PARSE-UNIT-SHARED-RED-GAP-AND-AFTER",
+      "file": "examples/landqueue/queue/verdicts.ergo",
+      "decl": "numbered",
+      "from": "\tif head == \"BATCH q\" && strings.HasPrefix(after, \" SHARED RED\") {",
+      "to": "\tif head == \"BATCH q\" && strings.HasPrefix(after, \" SHARED RED!\") {",
+      "rule": "ParseResult reads BATCH qN SHARED RED back as SharedRedLine: a shared-red line is a results event, not an unknown line (ResultLineRoundTrips).",
+      "killers": [
+        "examples/landqueue/queue:law:ResultLineRoundTrips"
+      ]
     }
   ]
 }

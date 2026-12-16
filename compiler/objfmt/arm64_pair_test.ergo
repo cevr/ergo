@@ -1,0 +1,23 @@
+// A64PairRefusesAnUnscaledOffset: a pair's offset is scaled by 8, so an
+// offset that is not a multiple of 8 is refused by name, never truncated
+// to the word below (row objfmt-a64-pair-offset-unscaled; the spoiled
+// offsets A64RefusesOutOfRange draws are all out of range, so they never
+// reach this check).
+test A64PairRefusesAnUnscaledOffset {
+	for f in []uint8{A64StpPre, A64LdpPost} {
+		for imm in []int{12, -4, 1, 508} {
+			let mut field = ""
+			let _ = A64Encode(A64Inst{Form: f, Rd: uint8(29), Rn: uint8(31), Rm: uint8(0), Ra: uint8(30), Imm: imm, Imm2: 0, Cond: uint8(0)}) catch {
+			case Unencodable as u:
+				field = u.Field
+				uint32(0)
+			}
+			assert field == "offset"
+		}
+		let w = A64Encode(A64Inst{Form: f, Rd: uint8(29), Rn: uint8(31), Rm: uint8(0), Ra: uint8(30), Imm: 16, Imm2: 0, Cond: uint8(0)}) catch {
+		case Unencodable:
+			uint32(0)
+		}
+		assert w != uint32(0)
+	}
+}

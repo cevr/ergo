@@ -481,6 +481,10 @@ github.com/cevr/ergo/runtime/v1/http.HTTPListen	http.ListenAgreesWithGo
 github.com/cevr/ergo/runtime/v1/http.HTTPDoInto	http.SendIntoDeliversTheBodyInOrderAsGo
 github.com/cevr/ergo/runtime/v1/http.HTTPIntoFile	http.SendIntoDeliversTheBodyInOrderAsGo
 github.com/cevr/ergo/runtime/v1/http.BodyFile	http.SendIntoDeliversTheBodyInOrderAsGo
+github.com/cevr/ergo/runtime/v1/http.HTTPFetchLocal	http.FetchPolicyAgreesWithGoOnTheLocalNetwork
+github.com/cevr/ergo/runtime/v1/http.HTTPFetchLocalInto	http.FetchPolicyAgreesWithGoOnTheLocalNetwork
+github.com/cevr/ergo/runtime/v1/http.HTTPFetchRemote	http.FetchRemotePolicyAndRedirectsAgreeWithGo
+github.com/cevr/ergo/runtime/v1/http.HTTPFetchRemoteInto	http.FetchRemoteIntoStreamsAndRedirectsAsGo
 github.com/cevr/ergo/runtime/v1/signal.SignalNumber	signal.SignalNumberAgreesWithGo	ergo_signal_number
 github.com/cevr/ergo/runtime/v1/signal.SignalWatch	signal.WatchIsQuietAndUnwatchOnce	ergo_signal_watch
 github.com/cevr/ergo/runtime/v1/signal.SignalUnwatch	signal.WatchIsQuietAndUnwatchOnce	ergo_signal_unwatch

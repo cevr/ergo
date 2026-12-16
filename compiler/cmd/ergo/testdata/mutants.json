@@ -1271,6 +1271,26 @@
       "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]
     },
     {
+      "name": "cmd-ergo-check-want-two-codes-read-as-one",
+      "origin": "wf10 CHECK-WANT-FIXTURES-RUN-IN-THE-ERGO-CLI",
+      "file": "compiler/cmd/ergo/want.ergo",
+      "decl": "markerTail",
+      "from": "\t\tif pos+1 < rest.Len() && rest[pos] == byte(32) && codeEnd(rest, pos+1) > 0 {\n",
+      "to": "\t\tif false {\n",
+      "rule": "a // want CODE CODE marker wants both codes on its line, so a fixture with two diagnostics there passes and one with only the first fails",
+      "killers": ["compiler/cmd/ergo:law:CheckWantHoldsMarkersAndDiagnosticsEqual"]
+    },
+    {
+      "name": "cmd-ergo-check-want-quoted-text-unchecked",
+      "origin": "wf10 CHECK-WANT-FIXTURES-RUN-IN-THE-ERGO-CLI",
+      "file": "compiler/cmd/ergo/want.ergo",
+      "decl": "wantDiffers",
+      "from": "\t\tif held.Len() == 0 {\n",
+      "to": "\t\tif held.Len() < 0 {\n",
+      "rule": "a // want CODE \"text\" marker fails its fixture when no message on its line holds the text: line N: no message there holds \"text\"",
+      "killers": ["compiler/cmd/ergo:law:CheckWantHoldsMarkersAndDiagnosticsEqual"]
+    },
+    {
       "name": "cmd-ergo-arm64-links-the-amd64-runtime",
       "origin": "bite-1 ERGO-BUILD-PLATFORM-LINUX-ARM64-LINKS-AND-RUNS r1",
       "file": "compiler/nb2/backend/backend.ergo",
@@ -1329,6 +1349,26 @@
       "to": "\tfs.Writes.WriteFile(scratchFile, \"\")",
       "rule": "after a mutant row — a kill, a survivor, a refused killer run or an outside-module killer — the staged file holds the original FileSrcs source again before the next row writes its mutation or the run removes the scratch module root",
       "killers": ["compiler/cmd/ergo:law:MutantKillerRunsInTheKillersPackage"]
+    },
+    {
+      "name": "cmd-ergo-mutants-check-touched-no-killer-passes",
+      "origin": "wf10 MUTANTS-ERGO-CHECK-TOUCHED-JUDGES-ROWS-OF-CHANGED-FILES",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "evaluateOneMutation",
+      "from": "\t\t\tInvalidReason: \"no killer\",\n\t\t\tSkippedReason: \"\",\n",
+      "to": "\t\t\tInvalidReason: \"\",\n\t\t\tSkippedReason: \"no killer\",\n",
+      "rule": "a kept row with no named killer fails --check-touched (prints no killer and exits 1), never a skipped row that passes.",
+      "killers": ["compiler/cmd/ergo:law:MutantsCheckTouchedJudgesOnlyRowsOfChangedFiles"]
+    },
+    {
+      "name": "cmd-ergo-mutants-check-touched-star-fallback",
+      "origin": "wf10 MUTANTS-ERGO-CHECK-TOUCHED-JUDGES-ROWS-OF-CHANGED-FILES",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "evaluateOneMutation",
+      "from": "\tlet killersToRun = if namedOnly {\n\t\titem.Killers\n\t} else if item.Killers.Len() > 0 {\n",
+      "to": "\tlet killersToRun = if item.Killers.Len() > 0 {\n\t\titem.Killers\n\t} else if item.Killers.Len() > 0 {\n",
+      "rule": "--check-touched judges a kept row by its named killers only: it never falls back to the package's '*' killer for a row with no named killer.",
+      "killers": ["compiler/cmd/ergo:law:MutantsCheckTouchedJudgesOnlyRowsOfChangedFiles"]
     }
   ]
 }

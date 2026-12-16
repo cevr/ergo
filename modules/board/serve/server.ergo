@@ -2,6 +2,7 @@ import github.com/cevr/ergo/modules/board/board
 import github.com/cevr/ergo/modules/board/board/boardmcp
 import github.com/cevr/ergo/modules/board/board/boardrpc
 import github.com/cevr/ergo/modules/board/identity
+import github.com/cevr/ergo/modules/board/memory
 import http
 import mcp
 import mcp/httpmcp
@@ -11,6 +12,7 @@ import process
 import queue
 import rpc
 import schedule
+import scope
 import strings
 import supervise
 import sync
@@ -235,7 +237,152 @@ func unauthenticated(s Server) http.Response {
 	}
 }
 
-func dispatchRequest(s Server, req http.Request) http.Response fails http.Started needs http.Streaming | time.Scheduler {
+// serverTrackState is one request's shared state between the request task
+// and its writer commits: the snapshot and clock value the committed command
+// decided on, the commit outcome, and the response cell that survives the
+// process.Run step budget once the writer has committed.
+type serverTrackState {
+	preSnap      sync.Ref[option.Option[board.State]],
+	decisionSnap sync.Ref[option.Option[board.State]],
+	decisionNow  sync.Ref[option.Option[time.Time]],
+	committed    sync.Ref[option.Option[[]board.Event]],
+	ticket       sync.Ref[option.Option[writerTicket]],
+	lastNow      sync.Ref[option.Option[time.Time]],
+	response     sync.Ref[option.Option[http.Response]],
+}
+
+func serverNewTrackState() serverTrackState {
+	serverTrackState{
+		preSnap:      sync.NewRef[option.Option[board.State]](option.None),
+		decisionSnap: sync.NewRef[option.Option[board.State]](option.None),
+		decisionNow:  sync.NewRef[option.Option[time.Time]](option.None),
+		committed:    sync.NewRef[option.Option[[]board.Event]](option.None),
+		ticket:       sync.NewRef[option.Option[writerTicket]](option.None),
+		lastNow:      sync.NewRef[option.Option[time.Time]](option.None),
+		response:     sync.NewRef[option.Option[http.Response]](option.None),
+	}
+}
+
+// serverTrackedClock records the time the request's handler reads; in replay
+// mode it answers the recorded decision time and never reads the live clock.
+type serverTrackedClock {
+	inner  time.Clock,
+	state  serverTrackState,
+	replay bool,
+} implements time.Clock
+
+func Now(c serverTrackedClock) time.Time {
+	if c.replay {
+		match c.state.decisionNow.Get() {
+		case option.Some[time.Time] as t:
+			return t.Value
+		case option.None:
+		}
+	}
+	let t = c.inner.Now()
+	c.state.lastNow.Set(option.Some[time.Time]{Value: t})
+	t
+}
+
+func Elapsed(c serverTrackedClock, t time.Time) duration {
+	if c.replay {
+		c.Now().Sub(t)
+	} else {
+		c.inner.Elapsed(t)
+	}
+}
+
+// serverTrackedStore is the board.Store one request's handler writes through:
+// reads go to the live store, and each commit goes through a writer ticket
+// whose abort gate lets a stopped request abandon work the writer has not
+// started yet.
+type serverTrackedStore {
+	inner WriterStore,
+	state serverTrackState,
+} implements board.Store
+
+func Snapshot(st serverTrackedStore) board.State fails board.StoreFailed {
+	let snap = try st.inner.Snapshot()
+	st.state.preSnap.Set(option.Some[board.State]{Value: snap})
+	snap
+}
+
+func Commit(st serverTrackedStore, expected board.Version, events []board.Event) []board.Event fails board.StalePosition | board.StoreFailed {
+	let ticket = writerNewTicket()
+	st.state.ticket.Set(option.Some[writerTicket]{Value: ticket})
+	match st.state.preSnap.Get() {
+	case option.Some[board.State] as sn:
+		st.state.decisionSnap.Set(option.Some[board.State]{Value: sn.Value})
+	case option.None:
+	}
+	match st.state.lastNow.Get() {
+	case option.Some[time.Time] as t:
+		st.state.decisionNow.Set(option.Some[time.Time]{Value: t.Value})
+	case option.None:
+	}
+	let out = st.inner.writer.writerCommitTicket(expected, events, ticket)
+	match out {
+	case WriterCommitted as c:
+		st.state.committed.Set(option.Some[[]board.Event]{Value: c.Events})
+		st.state.ticket.Set(option.None)
+		c.Events
+	case WriterStale as s:
+		st.state.ticket.Set(option.None)
+		return s.Err
+	case WriterStoreErr as e:
+		st.state.ticket.Set(option.None)
+		return e.Err
+	case WriterRefused:
+		st.state.ticket.Set(option.None)
+		return board.StoreFailed{Reason: "unexpected refusal on raw commit"}
+	case WriterClosed as cl:
+		st.state.ticket.Set(option.None)
+		return board.StoreFailed{Reason: cl.Reason}
+	}
+}
+
+func ReadEvents(st serverTrackedStore, boardName string, after board.Cursor) []board.Event fails board.StoreFailed {
+	st.inner.ReadEvents(boardName, after)
+}
+
+func Search(st serverTrackedStore, q board.SearchQuery) []board.SearchHit fails board.StoreFailed {
+	st.inner.Search(q)
+}
+
+// serverReplayStore re-runs a request whose writer commit already settled,
+// reading the pre-commit snapshot until its single Commit returns the stamped
+// events the writer recorded, and the live store afterwards.
+type serverReplayStore {
+	base    WriterStore,
+	preSnap board.State,
+	events  []board.Event,
+	used    sync.Ref[bool],
+} implements board.Store
+
+func Snapshot(st serverReplayStore) board.State fails board.StoreFailed {
+	if st.used.Get() {
+		st.base.Snapshot()
+	} else {
+		st.preSnap
+	}
+}
+
+func Commit(st serverReplayStore, expected board.Version, events []board.Event) []board.Event fails board.StalePosition | board.StoreFailed {
+	st.used.Set(true)
+	st.events
+}
+
+func ReadEvents(st serverReplayStore, boardName string, after board.Cursor) []board.Event fails board.StoreFailed {
+	st.base.ReadEvents(boardName, after)
+}
+
+func Search(st serverReplayStore, q board.SearchQuery) []board.SearchHit fails board.StoreFailed {
+	st.base.Search(q)
+}
+
+// dispatchRequest is the request handler body over the store and clock the
+// tracked request or its committed replay supplies.
+func dispatchRequest(s Server, req http.Request, store board.Store, clock time.Clock) http.Response fails http.Started needs http.Streaming | time.Scheduler {
 	if req.Path == "/healthz" && req.Method == "GET" {
 		if WriterActive(s.writer) {
 			return http.JSON(200, "{\"ok\":true}")
@@ -249,7 +396,7 @@ func dispatchRequest(s Server, req http.Request) http.Response fails http.Starte
 	case board.Unauthenticated:
 		return unauthenticated(s)
 	}
-	let handler = board.NewHandler(s.store, CallerOf(principal, req, s.identity.Name()), s.clock, newHubWaiter(s.hub, s.store, s.trace))
+	let handler = board.NewHandler(store, CallerOf(principal, req, s.identity.Name()), clock, newHubWaiter(s.hub, s.store, s.trace))
 	if req.Path == "/mcp" {
 		let opts = httpmcp.Options{
 			AllowedOrigins: []string{},
@@ -268,29 +415,153 @@ func dispatchRequest(s Server, req http.Request) http.Response fails http.Starte
 	})
 }
 
+// serverReplayCommitted formats the committed response for a request whose
+// writer work settled after the request task already spent its budget. It
+// runs inside the masked exit action, so the replay cannot be stopped again
+// and its Commit returns the recorded stamped events without writing.
+func serverReplayCommitted(s Server, req http.Request, state serverTrackState, events []board.Event) needs time.Scheduler {
+	let preSnap = match state.decisionSnap.Get() {
+	case option.Some[board.State] as sn:
+		sn.Value
+	case option.None:
+		return
+	}
+	let replayStore = serverReplayStore{
+		base:    s.store,
+		preSnap: preSnap,
+		events:  events,
+		used:    sync.NewRef(false),
+	}
+	let replayClock = serverTrackedClock{inner: s.clock, state: state, replay: true}
+	let resp = with context { http.Streaming: http.NewRecorder() } {
+		s.dispatchRequest(req, replayStore, replayClock) catch {
+		case http.Started:
+			http.JSON(500, "{\"_tag\":\"InternalError\",\"reason\":\"answered_twice\"}")
+		}
+	}
+	state.response.Set(option.Some[http.Response]{Value: resp})
+}
+
+// serverOnExit runs masked on every exit of a tracked request: it aborts work
+// the writer has not claimed yet, or waits for a claimed commit and formats
+// its committed response into the response cell.
+func serverOnExit(s Server, req http.Request, state serverTrackState) needs time.Scheduler {
+	match state.response.Get() {
+	case option.Some[http.Response]:
+		return
+	case option.None:
+	}
+	match state.ticket.Get() {
+	case option.Some[writerTicket] as tk:
+		if tk.Value.writerAbortTicket() {
+			return
+		}
+		let out = tk.Value.writerWaitTicket()
+		match out {
+		case WriterCommitted as c:
+			let events = match state.committed.Get() {
+			case option.Some[[]board.Event] as es:
+				es.Value
+			case option.None:
+				c.Events
+			}
+			s.serverReplayCommitted(req, state, events)
+		case WriterRefused | WriterStale | WriterStoreErr | WriterClosed:
+		}
+	case option.None:
+		match state.committed.Get() {
+		case option.Some[[]board.Event] as es:
+			s.serverReplayCommitted(req, state, es.Value)
+		case option.None:
+		}
+	}
+}
+
+func serverExceededResponse(state serverTrackState, status int, body string) http.Response {
+	match state.response.Get() {
+	case option.Some[http.Response] as r:
+		r.Value
+	case option.None:
+		http.JSON(status, body)
+	}
+}
+
 // HandleHTTP serves one HTTP request (/healthz, /mcp, /rpc) inside a
 // process.Run child bounded by s.cfg.RequestStepLimit and RequestTimeout.
+// A write the writer committed answers its committed response even when the
+// step budget expired after the commit; a write the writer had not started is
+// aborted so an over-budget request writes nothing.
 func HandleHTTP(s Server, req http.Request) http.Response needs time.Scheduler {
+	let state = serverNewTrackState()
+	let store = serverTrackedStore{inner: s.store, state: state}
+	let clock = serverTrackedClock{inner: s.clock, state: state, replay: false}
 	let limits = process.Limits{
 		Time:  s.cfg.RequestTimeout,
 		Steps: s.cfg.RequestStepLimit,
 		Bytes: 0,
 	}
 	process.Run(limits, func() http.Response needs time.Scheduler {
-		with context { http.Streaming: http.NewRecorder() } {
-			dispatchRequest(s, req) catch {
+		scope.OnExit() {
+			s.serverOnExit(req, state)
+		}
+		let resp = with context { http.Streaming: http.NewRecorder() } {
+			s.dispatchRequest(req, store, clock) catch {
 			case http.Started:
 				http.JSON(500, "{\"_tag\":\"InternalError\",\"reason\":\"answered_twice\"}")
 			}
 		}
+		state.response.Set(option.Some[http.Response]{Value: resp})
+		resp
 	}) catch {
 	case process.OverSteps:
-		http.JSON(429, "{\"_tag\":\"RateLimited\",\"reason\":\"step_budget_exceeded\"}")
+		state.serverExceededResponse(429, "{\"_tag\":\"RateLimited\",\"reason\":\"step_budget_exceeded\"}")
 	case process.OverTime:
-		http.JSON(504, "{\"_tag\":\"Timeout\",\"reason\":\"request_timeout\"}")
+		state.serverExceededResponse(504, "{\"_tag\":\"Timeout\",\"reason\":\"request_timeout\"}")
 	case process.Crashed:
-		http.JSON(500, "{\"_tag\":\"InternalError\",\"reason\":\"request_crashed\"}")
+		state.serverExceededResponse(500, "{\"_tag\":\"InternalError\",\"reason\":\"request_crashed\"}")
 	}
+}
+
+func serverHead(st board.State) int {
+	match st.Head.Get(board.DefaultBoard) {
+	case option.Some[board.Cursor] as c:
+		c.Value
+	case option.None:
+		0
+	}
+}
+
+// OverBudgetWriteIsAnsweredOrUnwritten: a post request under every tight
+// step budget either commits exactly once and answers 200, or commits nothing
+// and answers 429 (the reference: the load run answered 429 for 390 posts
+// that had already committed, so a client retry posted twice).
+law OverBudgetWriteIsAnsweredOrUnwritten(stepBudget uint16) {
+	let store = memory.NewWithAdmins(board.SamplePrincipals(), 100)
+	let req = asAlice(postReq("budget post \(stepBudget)"))
+	runSteps(store, func(srv Server) bool needs time.Scheduler {
+		let transition = stepsOf(srv, req)
+		let low = if transition > 8 { transition - 8 } else { 1 }
+		let mut ok = true
+		for budget in low..(transition + 9) {
+			let before = store.Snapshot() catch {
+			case board.StoreFailed:
+				return false
+			}
+			let limited = Server{..srv, cfg: Config{..srv.cfg, RequestStepLimit: budget}}
+			let resp = HandleHTTP(limited, req)
+			let after = store.Snapshot() catch {
+			case board.StoreFailed:
+				return false
+			}
+			let advanced = serverHead(after) - serverHead(before)
+			let committed = resp.Status == 200 && advanced == 1
+			let unwritten = resp.Status == 429 && advanced == 0
+			if !(committed || unwritten) {
+				ok = false
+			}
+		}
+		ok
+	})
 }
 
 // ServeError is the typed error returned by Serve when bind validation, HTTP

@@ -107,7 +107,7 @@ func isSingleHelpArg(args []string) bool {
 
 func runVerifyMutants(args []string, workDir string, environ []string, exe string) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr {
 	if isSingleHelpArg(args) {
-		io.Stdout.Print(WorkspaceSubHelp("verify mutants", "verify mutants [PATH...] [--derived] [--strict] [--list] [--json] [-k PATTERN]", "Verify hand and derived mutants against tests and laws."))
+		io.Stdout.Print(WorkspaceSubHelp("verify mutants", "verify mutants [PATH...] [--derived] [--strict] [--list] [--json] [-k PATTERN] [--check-touched REV]", "Verify hand and derived mutants against tests and laws."))
 		return 0
 	}
 	for a in args {

@@ -74,7 +74,7 @@ func prebuiltFor(t emit.Target) [][]byte fails Refused {
 	case emit.LinuxArm64:
 		nativert.PrebuiltLinuxArm64()
 	case emit.DarwinArm64:
-		Refused{"link platform: no prebuilt darwin/arm64 runtime yet (NATIVERT-PREBUILT-HAS-DARWIN-ARM64-OBJECTS)"}
+		nativert.PrebuiltDarwinArm64()
 	}
 }
 
