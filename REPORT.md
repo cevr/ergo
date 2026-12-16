@@ -76,3 +76,27 @@ Round 1 lines re-run at head b1e6ee5d2c16b6ccb30c67410e150da4ba69e561:
 Commits: a4c60b761f feat(wayland): decode toplevel size limits by opcode only; b1e6ee5d2c test(wayland): add wayland-xdg-size-opcodes-swapped mutant row. Branch pushed after each green commit.
 
 HANDED BACK wayland-fake-compositor-and-memory-transport b1e6ee5d2c16b6ccb30c67410e150da4ba69e561 report at refs/ember-report/wayland-fake-compositor-and-memory-transport
+
+## Round 3
+
+Ruling applied: the fake accepts every request proto declares. onToplevel now decodes xdg_toplevel 0..13 by proto-mirroring named constants (opToplevelSetParent=1 ... opToplevelSetMinimized=13) with the XML's argument shapes: set_parent one nullable object; show_window_menu seat/serial/x/y; move seat/serial; resize seat/serial/edges; set_max_size/set_min_size two size words recorded as limits (round 2, unchanged); set_fullscreen one nullable output object; unset_fullscreen, set_maximized, unset_maximized, set_minimized none. The toplevel object records maximized/fullscreen/minimized bools beside min/max limits. Only opcode 14+ falls through to the unknown-xdg_toplevel-request violation. (Round 2's decode had 9 with the wrong shape [Object,Int,Int] and 11/12 falling through to the violation.)
+
+Sweep: xdg_wm_base 0..3 (destroy, create_positioner, get_xdg_surface, pong) and xdg_surface 0..4 (destroy, get_toplevel, get_popup, set_window_geometry, ack_configure) were ALL already accepted by the fake before round 3; nothing was missing there. Only toplevel 11/12 were missing (and 9 had the wrong shape). The new law covers all three interfaces anyway.
+
+Law: AllDeclaredRequestsAccepted (modules/wayland/fake/compositor_test.ergo) sends toplevel 1-8, then 9/11/13 with intermediate flagsOf asserts, then 10/12, asserting the limits stay [320, 240, 1920, 1080] and flags track [maximized, fullscreen, minimized]; then wm_base 1/2/3(pong serial 42)/0 and xdg_surface 3/4(ack)/1(get_toplevel 42)/2(get_popup 43)/0 plus destroys of 42 — no violation anywhere — and finally raw opcode 14 on the toplevel, asserting the typed violation (errInvalidMethod=1). Requests proto has no builder for are sent as raw words.
+- RED against the round-2 decode at b1e6ee5d2c (law compiled with only the new flag fields added; decode untouched): exit 1, last line "error: 1 of 7 tests failed"; failure line "FAIL AllDeclaredRequestsAccepted: assert failed at compositor_test.ergo:799:2: flagsOf(r.f) == []bool{true, false, false}: left []bool{false, false, false}, right []bool{true, false, false}".
+- GREEN at head c9b3e1ac77: PASS (7 tests), exit 0.
+
+Ledger row (appended at END of the array): wayland-xdg-set-fullscreen-unhandled — from "\tif m.Opcode == opToplevelSetFullscreen {" to "\tif m.Opcode == uint16(99) {" in modules/wayland/fake/compositor.ergo, killer modules/wayland/fake:AllDeclaredRequestsAccepted. Fresh run ^wayland-xdg-set-fullscreen-: exit 0, "mutants: 1 judged: 1 killed" (killed by AllDeclaredRequestsAccepted).
+
+Round 1 lines re-run at head c9b3e1ac77f53901388af0d23d4cd769fc31a965:
+- Done line: exit 0, last lines "ok AllDeclaredRequestsAccepted" / "PASS (7 tests)".
+- Also-green 1 (build, lint client+fake, fmt --check): exit 0, no diagnostics.
+- Also-green 2 (mutants -check-apply): exit 0, "check-apply: 0 rows do not apply".
+- Also-green 3 (fresh ^wayland-xdg-pong-): exit 0, "mutants: 1 judged: 1 killed".
+- Fresh ^wayland-xdg-size- (round 2): exit 0, "mutants: 1 judged: 1 killed".
+- go run ./scripts/residue: exit 0, silent.
+
+Commits: ae11b1ec79 feat(wayland): accept every proto-declared xdg request; c9b3e1ac77 test(wayland): add wayland-xdg-set-fullscreen-unhandled mutant row. Branch pushed after each green commit.
+
+HANDED BACK wayland-fake-compositor-and-memory-transport c9b3e1ac77f53901388af0d23d4cd769fc31a965 report at refs/ember-report/wayland-fake-compositor-and-memory-transport
