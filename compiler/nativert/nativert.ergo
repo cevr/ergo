@@ -57,6 +57,7 @@ let fsC = embed.File[[]byte]("ergo_fs.c")
 let osC = embed.File[[]byte]("ergo_os.c")
 let execC = embed.File[[]byte]("ergo_exec.c")
 let netC = embed.File[[]byte]("ergo_net.c")
+let slotsUnitC = embed.File[[]byte]("ergo_slots.c")
 
 // Source is one C file of the runtime: its file name and its bytes.
 type Source { Name string, Bytes []byte }
@@ -100,7 +101,8 @@ func Headers() []Source {
 // %fs:16 (fiber.c, sched.c), the io_uring reactor and the deterministic
 // mode's fake (io_linux_uring.c, io_fake.c), and a std/task Task on a
 // fiber of its own over them (ergo_task_fiber.c); a program that spawns no
-// fiber links none of them either. Its entry needs
+// fiber links none of them either, and ui.GroupArgs's typed-slot handle and
+// step trace (ergo_slots.c). Its entry needs
 // ergo_rt_init(argc, argv, envp) before main: objfmt's start calls it.
 func Freestanding() []Source {
 	[]Source{
@@ -137,6 +139,7 @@ func Freestanding() []Source {
 		Source{Name: "io_linux_uring.c", Bytes: uringC},
 		Source{Name: "io_fake.c", Bytes: fakeC},
 		Source{Name: "ergo_task_fiber.c", Bytes: taskFiberC},
+		Source{Name: "ergo_slots.c", Bytes: slotsUnitC},
 	}
 }
 
