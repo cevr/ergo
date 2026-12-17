@@ -218,8 +218,8 @@ func NewAtEdges(limit int64) AtEdges needs Ambient {
 }
 
 // paceAtEdges is the context Pacing's laws run under at AtEdges
-// (types.md, Laws 10): NewAtEdges needs Ambient, which a law case does
-// not hold, so the context builds AtEdges over the counting model Heap.
+// (types.md, Laws 10): NewAtEdges charges Ambient (which a law case does
+// not hold), so the context builds AtEdges over the counting model Heap.
 let paceAtEdges = context { Pacing: atedgesNew(int64(1024), atedgesNewHeap()) }
 
 // Edge counts down to the next read of the heap. At a read, it gives back
