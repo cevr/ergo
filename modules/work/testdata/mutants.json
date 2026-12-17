@@ -107,11 +107,11 @@
       "rule": "DiscardRepairsReadOnlyDirectories requires the copy cloner to delete nested non-writable directories without changing an outside target.",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/copy:DiscardRepairsReadOnlyDirectories"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/copy:DiscardRepairsReadOnlyDirectories"
       ]
     },
     {
@@ -123,11 +123,11 @@
       "rule": "RepairAcceptsBsdChmod gets an absolute operand and no GNU-only option separator, even when Work is given a relative path.",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/copy:RepairAcceptsBsdChmod"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/copy:RepairAcceptsBsdChmod"
       ]
     },
     {
@@ -139,11 +139,11 @@
       "rule": "RepairReturnsTheChmodFailure must fail with chmod's status, and never supply the retry marker after even one refusal.",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/copy:RepairReturnsTheChmodFailure"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/copy:RepairReturnsTheChmodFailure"
       ]
     },
     {
