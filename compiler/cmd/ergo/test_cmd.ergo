@@ -346,7 +346,7 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 	}
 
 	let (checkRep, loaded) = executeCheckLoaded(CheckOptions{
-		Paths:     effTargets,
+		Paths:     targetPlan.Targets,
 		Strict:    false,
 		Json:      opts.Json,
 		Fresh:     opts.Fresh,
