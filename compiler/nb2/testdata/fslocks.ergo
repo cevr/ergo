@@ -16,7 +16,7 @@ import strings
 type Stop { Code int }
 
 func lock(h fs.Host, path string, wait duration) string {
-	let got = fs.LockFile(h, path, wait) catch {
+	let got = h.LockFile(path, wait) catch {
 	case fs.NotFound as n:
 		return "NotFound \(n.Path)"
 	case fs.Denied as d:
@@ -26,7 +26,7 @@ func lock(h fs.Host, path string, wait duration) string {
 	}
 	match got {
 	case option.Some as s:
-		fs.UnlockFile(h, s.Value)
+		h.UnlockFile(s.Value)
 		"some"
 	case option.None:
 		"none"
@@ -34,7 +34,7 @@ func lock(h fs.Host, path string, wait duration) string {
 }
 
 func there(h fs.Host, path string) bool {
-	let _ = fs.Lstat(h, path) catch {
+	let _ = h.Lstat(path) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return false
 	}
@@ -42,7 +42,7 @@ func there(h fs.Host, path string) bool {
 }
 
 func same(h fs.Host, a string, b string) string {
-	let s = fs.SameFile(h, a, b) catch {
+	let s = h.SameFile(a, b) catch {
 	case fs.NotFound as n:
 		return "NotFound \(n.Path)"
 	case fs.Denied as d:
@@ -57,23 +57,23 @@ func run(h fs.Host, r string) string fails fs.NotFound | fs.Denied | fs.Failed |
 	try fs.Writes.Mkdir(r, fs.PrivateDir())
 	try fs.Writes.Mkdir(r+"/d", fs.PrivateDir())
 	try fs.Writes.WriteFile(r+"/f", "f")
-	try fs.Symlink(h, "f", r+"/l")
+	try h.Symlink("f", r+"/l")
 	let mut out = strings.NewBuilder()
-	let held = try fs.LockFile(h, r+"/f", 0s)
+	let held = try h.LockFile(r+"/f", 0s)
 	out.WriteString("held \(held.IsSome())\n")
 	out.WriteString("again " + lock(h, r+"/f", 0s) + " " + lock(h, r+"/f", 2ms) + "\n")
 	out.WriteString("other " + lock(h, r+"/./f", 0s) + " gate \(there(h, r+"/./f.gate"))\n")
 	out.WriteString("other " + lock(h, r+"/./f", 2ms) + " gate \(there(h, r+"/f.gate"))\n")
 	match held {
 	case option.Some as s:
-		fs.UnlockFile(h, s.Value)
-		fs.UnlockFile(h, s.Value)
+		h.UnlockFile(s.Value)
+		h.UnlockFile(s.Value)
 	case option.None:
 	}
 	out.WriteString("after " + lock(h, r+"/f", 0s) + " " + lock(h, r+"/./f", 0s) + "\n")
 	out.WriteString("dir " + lock(h, r+"/d", 0s) + " new " + lock(h, r+"/n", 0s) + " under " + lock(h, r+"/nope/x", 0s) + " file " + lock(h, r+"/f/x", 0s) + "\n")
 	try fs.Writes.WriteFile(r+"/f2", "f")
-	try fs.Symlink(h, "nope/z", r+"/f2.gate")
+	try h.Symlink("nope/z", r+"/f2.gate")
 	out.WriteString("gate to nowhere " + lock(h, r+"/f2", 0s) + "\n")
 	for p in []string{r + "/f", r + "/l", r + "/d", r + "/nope"} {
 		out.WriteString(same(h, r+"/f", p) + " " + same(h, p, r+"/d") + "\n")

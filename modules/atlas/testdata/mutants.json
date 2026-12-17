@@ -2224,7 +2224,7 @@
       "file": "modules/atlas/stateimage/images.ergo",
       "decl": "Open",
       "from": "\ttry check(try fs.MapBounded(h.files, path, MaxImage), path)\n",
-      "to": "\ttry check(fs.MapText(try fs.ReadFile(h.files, path)), path)\n",
+      "to": "\ttry check(fs.MapText(try h.files.ReadFile(path)), path)\n",
       "rule": "Open maps the image's file read-only, never a copy of its text.",
       "anchor": {
         "tests": [
