@@ -7,6 +7,7 @@
 // route a user's check takes.
 
 import compiler/check/diag
+import compiler/check/expr
 import compiler/check/facts
 import compiler/check/footprint
 import compiler/check/load
@@ -189,7 +190,8 @@ func Diags(d load.Typed, x Expanded, miss []string, deps Map[string, Map[string,
 	for g in diag.NeverReassigned(d.K.Files, d.K.U, d.K.Ps) {
 		ds = ds.Append(g)
 	}
-	for g in diag.Overloaded(d.K.Files, d.K.U, d.K.Ps) {
+	let mut opS = d.S
+	for g in diag.Overloaded(d.K.Files, d.K.U, d.K.Ps, expr.MemberLawOperations(&opS, d.K, d.T)) {
 		ds = ds.Append(g)
 	}
 	for g in diag.ContextUses(d.K.Files, d.K.U, d.K.Ps) {

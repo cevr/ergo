@@ -1684,6 +1684,56 @@ func roleMember(s mut store.Store, k Pkg, op dense.ID[store.TKey], name string, 
 	option.None
 }
 
+// MemberLawOperations is the name of each bare call in a member law that
+// the typer reads as an operation of the law's operation type, its own or
+// one it embeds from this package or another (call's member-law branch:
+// roleMember at the call, unless a local shadows the name). bind's scope
+// lacks an imported embed's operations, so a pass that reads bind
+// (diag.Overloaded) asks this for the typer's answer.
+func MemberLawOperations(s mut store.Store, k Pkg, t Typer) []dense.ID[store.PNode] {
+	let mut out = []dense.ID[store.PNode]{}
+	for f in k.Fns {
+		let op = match dense.Unpack(f.SelfRole) {
+		case option.Some{Value: o}:
+			o
+		case option.None:
+			continue
+		}
+		let body = match dense.Unpack(f.Body) {
+		case option.Some{Value: b}:
+			b
+		case option.None:
+			continue
+		}
+		let p = k.Parsed[f.File]
+		let tr = tree(k, f.File)
+		let lo = syntax.NodePos(p, body)
+		let hi = syntax.NodeEnd(p, body)
+		let ft = Typer{..t, file: f.File}
+		for i in 0..syntax.NumNodes(tr) {
+			let x = syntax.NodeAt(tr, i)
+			if syntax.KindOf(tr, x) != syntax.KCallExpr {
+				continue
+			}
+			let c = syntax.CallExprOf(tr, x)
+			let fun = c.Fun
+			if syntax.KindOf(tr, fun) != syntax.KIdent || c.Trailing != dense.NoID[syntax.Node]() {
+				continue
+			}
+			let at = syntax.NodePos(p, fun)
+			if at < lo || at >= hi || shadowsMember(k, ft, fun) {
+				continue
+			}
+			match roleMember(s, k, op, nameAt(k, ft, fun), true) {
+			case option.Some{Value: _}:
+				out = out.Append(pnode(k, f.File, fun))
+			case option.None:
+			}
+		}
+	}
+	out
+}
+
 // callRoleOf reads t's role: types.ReadRole first (the package's roles
 // and its import interfaces), then the role of a foreign type whose
 // declaring dependency (the prelude, a reached package) its typing deps
