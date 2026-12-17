@@ -596,6 +596,7 @@ func machinelawsDecide(prog mut eval.Program, pkgIdx uint32, name string, source
 		}
 		let runText = func(run explore.Run) string { machinelawsRunText(*prog, starts.Vals[run.Start], sigsOf(run), c) }
 		let replay = func(n int) string { machinelawsReplay("--states "+strconv.Itoa(n), c) }
+		let proved = func(how string) machinelawsOutcome { machinelawsHeld(how, c) }
 
 		if d.Kind == "path" {
 			let mut targets = []func(s int) bool{}
@@ -644,7 +645,7 @@ func machinelawsDecide(prog mut eval.Program, pkgIdx uint32, name string, source
 				if reaches {
 					return machinelawsFail(strconv.Itoa(r.Stats.States)+" states, every run", "no run reaches "+goal+" ("+strconv.Itoa(r.Stats.States)+" states)\n"+replay(states), c)
 				}
-				return machinelawsHeld("proved: "+strconv.Itoa(r.Stats.States)+" states, "+strconv.Itoa(r.Stats.Edges)+" edges, longest shortest run "+strconv.Itoa(r.Stats.Depth), c)
+				return proved("proved: " + strconv.Itoa(r.Stats.States) + " states, " + strconv.Itoa(r.Stats.Edges) + " edges, longest shortest run " + strconv.Itoa(r.Stats.Depth))
 			}
 			note = if reaches {
 				"no run of at most " + strconv.Itoa(r.Stats.Checked) + " signals reaches " + goal + "; " + strconv.Itoa(r.Stats.States) + " states"
