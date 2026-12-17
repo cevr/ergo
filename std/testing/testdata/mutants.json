@@ -348,6 +348,16 @@
       "to": "\tstates[\"\"] = true",
       "rule": "Coverage keys the start like every other state: with the start in Reached but not keyed, a run that comes back to it counts it again.",
       "killers": ["std/testing:law:CoverageCountsReachedModelStates"]
+    },
+    {
+      "name": "testing-timed-skips-advance",
+      "origin": "wf10 MODEL-PLAYS-THE-CLOCK r1",
+      "file": "std/testing/model.ergo",
+      "decl": "runTimedModel",
+      "from": "\t\tcase Advance as a:\n\t\t\tst.Advance(a.By)",
+      "to": "\t\tcase Advance as a:\n\t\t\tlet _ = a.By",
+      "rule": "AgreesTimed plays a drawn Advance on the stage: skipping st.Advance leaves the stage's timer unfired, so even an on-time stage diverges at the deadline.",
+      "killers": ["std/testing:law:TimedModelSeesALateTimer"]
     }
   ]
 }

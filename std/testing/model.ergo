@@ -17,6 +17,17 @@ type Model[S, A, V] {
 	Step  func(s S, a A) (S, V),
 }
 
+// TimedModel is Model whose acts are stage steps: Offer draws a Do, an
+// Advance or a Settle from gen.Draws, and Step computes the next state and
+// expected observation purely. AgreesTimed plays each drawn step on a Stage
+// and settles after a Do, as Agrees does, so a model can predict timers
+// that fire as the stage's clock moves.
+type TimedModel[S, A, V] {
+	Start S,
+	Offer func(s S) Step[A] needs gen.Draws,
+	Step  func(s S, st Step[A]) (S, V),
+}
+
 // Diverged reports the first step where a stage disagreed with its model:
 // Acts is the complete prefix of acts played up to and including step At
 // (0-indexed), Want is the model's expected observation, and Got is what the
@@ -84,6 +95,30 @@ func FormatTest[A, V](name string, stageExpr string, d Diverged[A, V], showAct f
 	strings.Join(lines, "\n")
 }
 
+func formatTimedTest[A, V](name string, stageExpr string, d Diverged[Step[A], V], showAct func(a A) string, showVal func(v V) string) string {
+	let mut steps = []string{}
+	for stp in d.Acts {
+		let text = match stp {
+		case Do as a:
+			"testing.Do{Act: \(showAct(a.Act))}"
+		case Advance as a:
+			"testing.Advance{By: duration(\(int64(a.By)))}"
+		case Settle:
+			"testing.Settle{}"
+		}
+		steps = steps.Append(text)
+	}
+	let played = strings.Join(steps, ", ")
+	let lines = []string{
+		"test \(name) {",
+		"\tlet st = \(stageExpr)",
+		"\tlet got = testing.Play(st, []testing.Step{\(played)})",
+		"\tassert got[\(d.At)] == \(showVal(d.Want))",
+		"}",
+	}
+	strings.Join(lines, "\n")
+}
+
 func runModel[S any, A, V comparable](m Model[S, A, V], st Stage[A, V], steps int, formulas []temporal.Formula[V], end temporal.End, onStep func(s S, a A, next S)) fails Diverged[A, V] | TemporalBreach[A, V] | Refused needs gen.Draws {
 	let mut state = m.Start
 	let mut played = []A{}
@@ -131,6 +166,32 @@ func runModel[S any, A, V comparable](m Model[S, A, V], st Stage[A, V], steps in
 	}
 }
 
+func runTimedModel[S any, A, V comparable](m TimedModel[S, A, V], st Stage[A, V], steps int) fails Diverged[Step[A], V] | Refused needs gen.Draws {
+	let mut state = m.Start
+	let mut played = []Step[A]{}
+	for step in 0..steps {
+		gen.Draws.Begin("step")
+		let stp = m.Offer(state)
+		gen.Draws.End()
+		let (nextState, want) = m.Step(state, stp)
+		match stp {
+		case Do as d:
+			try st.Do(d.Act)
+			st.Settle()
+		case Advance as a:
+			st.Advance(a.By)
+		case Settle:
+			st.Settle()
+		}
+		let got = st.Show()
+		played = played.Append(stp)
+		if want != got {
+			return Diverged[Step[A], V]{Acts: played, At: step, Want: want, Got: got}
+		}
+		state = nextState
+	}
+}
+
 // Agrees draws up to steps state-dependent acts from m.Offer, computes the
 // story transition m.Step before acting on st, settles st, and compares
 // m's expected observation against st.Show() at every step. On the first
@@ -142,6 +203,20 @@ func Agrees[S any, A, V comparable](m Model[S, A, V], st Stage[A, V], steps int)
 	case Refused as r:
 		return r
 	case TemporalBreach[A, V]:
+	}
+}
+
+// AgreesTimed draws up to steps state-dependent steps from a TimedModel,
+// computes m.Step before playing the step on st, settles after a Do, and
+// compares m's expected observation against st.Show() at every step. On the
+// first mismatch it fails with Diverged[Step[A], V] carrying the complete
+// prefix of played steps up to and including step At (0-indexed).
+func AgreesTimed[S any, A, V comparable](m TimedModel[S, A, V], st Stage[A, V], steps int) fails Diverged[Step[A], V] | Refused needs gen.Draws {
+	runTimedModel(m, st, steps) catch {
+	case Diverged[Step[A], V] as d:
+		return d
+	case Refused as r:
+		return r
 	}
 }
 
@@ -167,6 +242,36 @@ func AgreesAndEnd[S any, A, V comparable](m Model[S, A, V], st Stage[A, V], step
 // assert prints the text.
 func FirstDivergence[S any, A, V comparable](m Model[S, A, V], stage func() Stage[A, V], steps int, cfg gen.Config, showAct func(a A) string, showVal func(v V) string) option.Option[string] {
 	modelFirstRunOf(m, stage, steps, []temporal.Formula[V]{}, cfg, showAct, showVal, func(s S, a A, next S) { let _ = (s, a, next) }).text
+}
+
+// FirstDivergenceTimed runs a TimedModel under gen.Check with cfg (so
+// cfg.Shrinks bounds the shrink), replays the shrunk tape, and is the
+// failure as a paste-able test playing the steps that diverged followed by
+// gen.Report's text; None when the timed model held.
+func FirstDivergenceTimed[S any, A, V comparable](m TimedModel[S, A, V], stage func() Stage[A, V], steps int, cfg gen.Config, showAct func(a A) string, showVal func(v V) string) option.Option[string] {
+	let failed = sync.NewRef("")
+	let body = func() bool fails gen.Rejected needs gen.Draws {
+		failed.Set("")
+		runTimedModel(m, stage(), steps) catch {
+		case Diverged[Step[A], V] as d:
+			failed.Set(formatTimedTest("FirstDivergenceTimed", "stage()", d, showAct, showVal))
+			return false
+		case Refused as r:
+			failed.Set("refused: \(r.Why)")
+			return false
+		}
+		true
+	}
+	let outcome = gen.Check(cfg, body)
+	match outcome {
+	case gen.Held:
+		option.None
+	case gen.GaveUp:
+		option.Some[string]{Value: gen.Report(outcome)}
+	case gen.Refuted as r:
+		let _ = gen.Replay(r.Shrunk.Tape, body)
+		option.Some[string]{Value: failed.Get() + "\n" + gen.Report(outcome)}
+	}
 }
 
 // FirstDivergenceAnd is FirstDivergence over AgreesAnd: the formulas are
@@ -957,4 +1062,144 @@ law CoverageCountsReachedModelStates(seed uint64) {
 	let met = FirstDivergenceCovering(probeModelOf(pm), stage, steps, []func(s int) bool{func(s int) bool { s == 0 }, func(s int) bool { s == 1 }}, cfg, show, show)
 	let missed = FirstDivergenceCovering(probeModelOf(pm), stage, steps, []func(s int) bool{func(s int) bool { s == 1 }, func(s int) bool { s == 4 }}, cfg, show, show)
 	cov.Reached.Len() > 0 && cov.Reached[0] == 0 && got.Len() == cov.Reached.Len() && cov.States == want.Len() && cov.Pairs == pairs.Len() && met == option.None && missed == option.Some[string]{Value: "target 1 never reached in 8 cases"}
+}
+
+// lateTimerDeadline is when the late timer stage's timer is due, in ticks of
+// one millisecond.
+func lateTimerDeadline() int { 3 }
+
+// lateTimerSteps plays the arm step and three one-millisecond advances.
+func lateTimerSteps() int { 4 }
+
+type lateTimerState {
+	armed   bool,
+	elapsed int,
+	fired   bool,
+}
+
+// newLateTimerStage is a stage whose timer, armed by Do(0), fires delay
+// ticks late: at elapsed >= deadline + delay. With delay 0 it fires on time.
+func newLateTimerStage(delay int) Stage[int, int] {
+	let st = sync.NewRef(lateTimerState{armed: false, elapsed: 0, fired: false})
+	let p = FuncProvider[Stage[int, int]]{}
+	Set(p.Do, func(a int) fails Refused {
+		let s = st.Get()
+		if a == 0 {
+			st.Set(lateTimerState{armed: true, elapsed: 0, fired: false})
+		} else {
+			st.Set(s)
+		}
+	})
+	Set(p.Advance, func(d duration) {
+		let s = st.Get()
+		let elapsed = s.elapsed + int(int64(d)/int64(1ms))
+		let fired = s.fired || (s.armed && elapsed >= lateTimerDeadline()+delay)
+		st.Set(lateTimerState{armed: if fired { false } else { s.armed }, elapsed: elapsed, fired: fired})
+	})
+	Set(p.Settle, func() {})
+	Set(p.Show, func() int {
+		if st.Get().fired {
+			1
+		} else {
+			0
+		}
+	})
+	p
+}
+
+func lateTimerOffer(s lateTimerState) Step[int] needs gen.Draws {
+	if !s.armed && !s.fired {
+		return Do[int]{Act: 0}
+	}
+	Advance{By: 1ms}
+}
+
+func lateTimerStep(s lateTimerState, stp Step[int]) (lateTimerState, int) {
+	match stp {
+	case Do as d:
+		if d.Act == 0 {
+			(lateTimerState{armed: true, elapsed: 0, fired: false}, 0)
+		} else {
+			(s, if s.fired { 1 } else { 0 })
+		}
+	case Advance as a:
+		let elapsed = s.elapsed + int(int64(a.By)/int64(1ms))
+		let fired = s.fired || (s.armed && elapsed >= lateTimerDeadline())
+		(lateTimerState{armed: if fired { false } else { s.armed }, elapsed: elapsed, fired: fired}, if fired { 1 } else { 0 })
+	case Settle:
+		(s, if s.fired { 1 } else { 0 })
+	}
+}
+
+func lateTimerTimedModel() TimedModel[lateTimerState, int, int] {
+	TimedModel[lateTimerState, int, int]{
+		Start: lateTimerState{armed: false, elapsed: 0, fired: false},
+		Offer: lateTimerOffer,
+		Step:  lateTimerStep,
+	}
+}
+
+func lateTimerUntimedModel() Model[int, int, int] {
+	Model[int, int, int]{
+		Start: 0,
+		Offer: func(s int) int needs gen.Draws {
+			let _ = s
+			0
+		},
+		Step: func(s int, a int) (int, int) {
+			let _ = a
+			(s + 1, 0)
+		},
+	}
+}
+
+func lateTimerOnTimeHolds() bool needs gen.Draws {
+	AgreesTimed(lateTimerTimedModel(), newLateTimerStage(0), lateTimerSteps()) catch {
+	case Diverged[Step[int], int], Refused:
+		return false
+	}
+	Agrees(lateTimerUntimedModel(), newLateTimerStage(0), lateTimerSteps()) catch {
+	case Diverged[int, int], Refused:
+		return false
+	}
+	true
+}
+
+func lateTimerDivergesAtDeadline(delay int) bool needs gen.Draws {
+	let saw = sync.NewRef(false)
+	AgreesTimed(lateTimerTimedModel(), newLateTimerStage(delay), lateTimerSteps()) catch {
+	case Diverged[Step[int], int] as d:
+		let isAdvance = match d.Acts[d.At] {
+		case Advance as a:
+			a.By == 1ms
+		case Do, Settle:
+			false
+		}
+		saw.Set(d.At == lateTimerDeadline() && isAdvance && d.Want == 1 && d.Got == 0)
+	case Refused:
+	}
+	saw.Get()
+}
+
+// TimedModelSeesALateTimer: a timer due at the deadline agrees on time and
+// diverges at the first Advance to the deadline when it fires delay ticks
+// late; an untimed Agrees over the same Do steps never diverges, because no
+// act moves the clock.
+law TimedModelSeesALateTimer(delay uint8) {
+	let cfg = gen.Config{Seed: uint64(1), Cases: 1, Shrinks: 0, MaxDraws: 64, MaxRejected: 1}
+	let ok = gen.Check(cfg, func() bool fails gen.Rejected needs gen.Draws {
+		if !lateTimerOnTimeHolds() {
+			return false
+		}
+		if delay == 0 {
+			return true
+		}
+		lateTimerDivergesAtDeadline(int(delay))
+	})
+	match ok {
+	case gen.Held:
+		true
+	case gen.Refuted, gen.GaveUp:
+		false
+	}
 }
