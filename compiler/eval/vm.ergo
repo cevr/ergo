@@ -1665,6 +1665,23 @@ func execDynamicMethodCall(prog mut Program, vm mut VM, recv Val, methodName str
 		}
 	}
 	let nat = ResolveMethodNativeID(recv.Tag, methodName)
+	if nat == NatNone && recv.Tag == TagRef {
+		// A native method of a mut borrow's value (b.WriteByte on b mut
+		// strings.Builder, xs.Len() on xs mut []T) runs on the value the
+		// borrow holds: a builder's bytes live in the arena, so a write
+		// through it is seen by the borrow's owner.
+		let target = derefForRead(prog, *vm, recv)
+		let natT = ResolveMethodNativeID(target.Tag, methodName)
+		if natT != NatNone {
+			ReleaseVal(&prog.Arena, recv)
+			let mut targetArgs = []Val{target}
+			for a in args {
+				targetArgs = targetArgs.Append(a)
+			}
+			execNativeCall(prog, vm, natT, resolveTypeArgsForFrame(prog, *vm, targRunIdx), targetArgs, file, node)
+			return
+		}
+	}
 	let mut fullArgs = []Val{recv}
 	for a in args {
 		fullArgs = fullArgs.Append(a)
@@ -1696,6 +1713,26 @@ func execDynamicMethodCall(prog mut Program, vm mut VM, recv Val, methodName str
 	ReleaseVal(&prog.Arena, recv)
 	for a in args { ReleaseVal(&prog.Arena, a) }
 	setVMFault(vm, CtlDefect, "runtime error: unknown method \(methodName)", file, node)
+}
+
+// NativeMethodThroughAMutParameterIsCalled: a native method of a mut
+// parameter's value (xs.Len() on xs mut []T, zero to three elements of int
+// or string) answers what it answers on the value itself (what stage 0's
+// lowering gives). Before the fix the receiver's type was the borrow's
+// pointer, no native matched at compile time, and the dynamic call faulted "unknown
+// method" (wf10 NATIVE-TEST-RUNS-THE-LAWS-OF-COMPILER-CHECK-EXPR: b.WriteByte
+// on b mut strings.Builder at bind/prints.ergo:83).
+// Mutant: eval-native-method-through-pointer-is-unknown.
+law NativeMethodThroughAMutParameterIsCalled(size uint8, text bool) {
+	let n = int(size) % 4
+	let et = if text { "string" } else { "int" }
+	let mut elems = ""
+	for j in 0..n {
+		let sep = if j == 0 { "" } else { ", " }
+		elems = elems + sep + (if text { "\"e\(j)\"" } else { "\(j)" })
+	}
+	let src = "func count(xs mut []" + et + ") int { xs.Len() }\n\ntest Counts {\n\tlet mut xs = []" + et + "{" + elems + "}\n\tassert count(&xs) == \(n)\n}\n"
+	verdictLinesOf(src) == []string{"ok Counts"}
 }
 
 func execNativeCall(prog mut Program, vm mut VM, id uint32, targs []uint32, args []Val, file uint32, node uint32) {
