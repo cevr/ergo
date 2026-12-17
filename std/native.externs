@@ -544,6 +544,7 @@ github.com/cevr/ergo/runtime/v1/rpc.RPCCall	rpc	callBody
 github.com/cevr/ergo/runtime/v1/exec.Pipe	exec	ptynativePipeBody
 github.com/cevr/ergo/runtime/v1/exec.ExecOpenPipe	exec	ptynativeOpenPipe
 github.com/cevr/ergo/runtime/v1/exec.ExecReattachPipe	exec	ptynativeReattachPipe
+github.com/cevr/ergo/runtime/v1.TasksRace	tasks	raceBody
 syscall.Open	c	ergo_exec_pipe_sys_open	string,int,uint32	int
 syscall.Read	c	ergo_exec_pipe_sys_read	int,[]uint8	int
 syscall.Write	c	ergo_exec_pipe_sys_write	int,[]uint8	int
