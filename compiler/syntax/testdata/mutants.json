@@ -798,6 +798,18 @@
       "killers": [
         "compiler/syntax:law:TypeSetOrFieldGroupIsTheGrammar"
       ]
+    },
+    {
+      "name": "syntax-calls-plan-admits-two-parameters",
+      "origin": "wf10/OPERATION-TYPE-DERIVES-ITS-ACTS-P2",
+      "file": "compiler/syntax/parse_decl.ergo",
+      "decl": "callsPlanShaped",
+      "from": "params == 1 && kindAt(p, capT) == KIdent",
+      "to": "params >= 1 && kindAt(p, capT) == KIdent",
+      "rule": "A Calls plan is Calls(Of[S]()) over the derived type's one parameter; any other shape is S001 at derive with that text (patterns.md, Call derives 1).",
+      "killers": [
+        "compiler/syntax:CallsPlanShapeIsRefusedAtDerive"
+      ]
     }
   ]
 }

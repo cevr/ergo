@@ -221,6 +221,16 @@ func parseDerive(p mut parser, m int, doc uint32, typ int, name uint32, tparams 
 		if why != "" {
 			errorAt(p, tpos(p, at), 6, why)
 		}
+	} else if isCallsPlan(p, drv) {
+		// A call derive (patterns.md, Call derives 1): T's body is a
+		// record with no fields of its own; the checker makes T[X].
+		let open = someTok(at)
+		let fm = mark(p.t)
+		let fields = mkFieldList(&p.t, fm, open, open)
+		spec = some(row(&p.t, KStructType, uint32(0), fields, none))
+		if !callsPlanShaped(p, drv, tparams) {
+			errorAt(p, tpos(p, at), 6, callsPlanShape)
+		}
 	} else if tparams != none {
 		errorAt(p, tpos(p, at), 6, "a derived type has no type parameters: the plan fixes its shape (a Provider plan excepted)")
 	}
@@ -235,6 +245,57 @@ func parseDerive(p mut parser, m int, doc uint32, typ int, name uint32, tparams 
 
 // isProviderPlan reports a direct call of the plan constructor Provider.
 func isProviderPlan(p mut parser, x uint32) bool { kindAt(p, x) == KCallExpr && identIs(p, fixed(p.t, x, 5, 0), "Provider") }
+
+// isCallsPlan reports a direct call of the plan constructor Calls.
+func isCallsPlan(p mut parser, x uint32) bool { kindAt(p, x) == KCallExpr && identIs(p, fixed(p.t, x, 5, 0), "Calls") }
+
+// callsPlanShape is the S001 text of a misshapen Calls plan (patterns.md,
+// Call derives 1).
+let callsPlanShape = "a Calls plan is Calls(Of[S]()) over the derived type's one parameter"
+
+// callsPlanShaped is whether the plan c is Calls(Of[S]()) with S the
+// declaration's one type parameter.
+func callsPlanShaped(p mut parser, c uint32, tparams uint32) bool {
+	if items(p.t, c, 5) != 1 || tparams == none {
+		return false
+	}
+	let a = item(p.t, c, 0)
+	if kindAt(p, a) != KCallExpr || items(p.t, a, 5) != 0 {
+		return false
+	}
+	let ix = fixed(p.t, a, 5, 0)
+	if kindAt(p, ix) != KIndexExpr || items(p.t, ix, 2) != 1 || !identIs(p, fixed(p.t, ix, 2, 0), "Of") {
+		return false
+	}
+	let capT = item(p.t, ix, 0)
+	let l = tparams - uint32(1)
+	let mut params = 0
+	let mut firstParam = noNode
+	for f in 0..items(p.t, l, 2) {
+		let fl = item(p.t, l, f)
+		for k in 0..items(p.t, fl, 11) {
+			if params == 0 {
+				firstParam = item(p.t, fl, k)
+			}
+			params = params + 1
+		}
+	}
+	params == 1 && kindAt(p, capT) == KIdent && identText(p, capT) == identText(p, firstParam)
+}
+
+// CallsPlanShapeIsRefusedAtDerive: a Calls plan over a name other than
+// the derived type's one parameter, or with no parameter, is S001 at
+// derive with the shape's text; the plan over the parameter parses.
+test CallsPlanShapeIsRefusedAtDerive {
+	let good = Parse("type C[S] derive Calls(Of[S]())\n")
+	assert !good.Failed
+	let srcs = []string{"type C[S] derive Calls(Of[X]())\n", "type C derive Calls(Of[S]())\n", "type C[S, R] derive Calls(Of[S]())\n"}
+	let cols = []int{11, 8, 14}
+	for i, src in srcs {
+		let bad = Parse(src)
+		assert bad.Failed && bad.Code == "S001" && bad.Message == callsPlanShape && bad.Line == 1 && bad.Column == cols[i]
+	}
+}
 
 // providerPlanWhy is why the plan `Provider(Of[S](), Of[F](), Of[N]())` of
 // a type is misshapen, or "" (derive.go's ProviderPlanOf).
