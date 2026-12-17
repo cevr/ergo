@@ -309,3 +309,37 @@ law DecodeInvertsEncode(c Config, seed int) {
 	}
 	true
 }
+
+// VariablesWin: the variables of the root and the single tables win over
+// the file and stand in for a key it does not write, and no variable
+// overrides an upstream's key: for c and the sample of seed, encoded
+// without [listen] and [log], under a name, a host, a port and a level
+// from the variables and an upstream variable that must be ignored.
+law VariablesWin(c Config, seed int, p Port, name string, host string) {
+	let lv = Levels[natural(seed)%Levels.Len()]
+	let want = ParseLevel(lv) catch {
+	case UnknownLevel:
+		return false
+	}
+	let env = Map[string, string]{"CONFPARSE_NAME": name, "CONFPARSE_LISTEN_HOST": host, "CONFPARSE_LISTEN_PORT": "\(p)", "CONFPARSE_LOG_LEVEL": lv, "CONFPARSE_UPSTREAM_NAME": "ignored"}
+	for x in []Config{c, Sample(seed)} {
+		if !Valid(x) {
+			continue
+		}
+		let d = Encode(x)
+		let mut ups = []toml.Table{}
+		for t in d.Tables {
+			if t.Many {
+				ups = ups.Append(t)
+			}
+		}
+		let back = Decode(toml.Doc{..d, Tables: ups}, env) catch {
+		case MissingKey | WrongType | OutOfRange | BadChoice | UnknownKey | UnknownTable | Clash:
+			return false
+		}
+		if back != (Config{..x, Name: name, Listen: Listen{Host: host, Port: p}, Log: want}) {
+			return false
+		}
+	}
+	true
+}

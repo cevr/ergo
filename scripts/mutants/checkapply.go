@@ -26,6 +26,10 @@ func checkApply(root string, ledgers []string, sel func(string) bool, stdout, st
 			fmt.Fprintf(stderr, "mutants: %v\n", err)
 			return 2
 		}
+		if err := requireGoRow(path, l); err != nil {
+			fmt.Fprintf(stderr, "mutants: %v\n", err)
+			return 2
+		}
 		rel, _ := filepath.Rel(root, path)
 		for _, m := range l.Mutants {
 			if !sel(m.Name) {

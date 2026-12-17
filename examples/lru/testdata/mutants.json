@@ -193,6 +193,17 @@
       ]
     },
     {
+      "name": "lru-model-evicts-the-newest",
+      "origin": "MODEL-LAWS-PRINT-SHRUNK-ACTS-AND-REPLAY-P2",
+      "file": "examples/lru/cache/cache.ergo",
+      "from": "\tif c.index.Len() == c.capacity {\n\t\tlet old = c.nodes.Free(c.tail) catch {\n",
+      "to": "\tif c.index.Len() == c.capacity {\n\t\tc.tail = c.head\n\t\tlet old = c.nodes.Free(c.tail) catch {\n",
+      "rule": "When full, Put evicts the least recently used entry at tail, not the newest entry at head (law LruCacheModelTemporal, whose failure prints the shrunk acts).",
+      "killers": [
+        "examples/lru/memory:law:LruCacheModelTemporal"
+      ]
+    },
+    {
       "name": "lru-waiter-runs-the-lookup-too",
       "origin": "wf10 TESTS-SMALL-TREES-1-EACH-KILL-A-ROW-OR-GO",
       "file": "std/cache/cache.ergo",

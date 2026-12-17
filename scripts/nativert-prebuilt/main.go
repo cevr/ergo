@@ -92,7 +92,10 @@ func macBuildHost() bool {
 // not hold, each with the reason it has no darwin arm; beside the list,
 // never derived from what happened to compile.
 var darwinAbsent = map[string]string{
-	"ergo_mem.c": "by design: libSystem's memory routines serve on darwin (the Makefile's DARWIN_FREE_SRCS drops it the same way)",
+	"ergo_mem.c":   "by design: libSystem's memory routines serve on darwin (the Makefile's DARWIN_FREE_SRCS drops it the same way)",
+	"ergo_slots.c": "until a Mac regenerates prebuilt_darwin_arm64.ergo (2026-12-17); brought by UI-GROUP-ARGS-NATIVERT-PREBUILT",
+	"actor.c":      "until a Mac regenerates prebuilt_darwin_arm64.ergo (2026-12-17); brought by STD-ACTOR-IS-A-NATIVE-HANDLE-WITH-START-SEND-STOP",
+	"sup.c":        "until a Mac regenerates prebuilt_darwin_arm64.ergo (2026-12-17); brought by STD-ACTOR-IS-A-NATIVE-HANDLE-WITH-START-SEND-STOP",
 }
 
 // darwinArms maps each Freestanding() unit whose Linux body is direct

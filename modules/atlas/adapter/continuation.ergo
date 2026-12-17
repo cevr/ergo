@@ -62,15 +62,13 @@ law ClaudeConfigDirsStayIsolated(a string, b string) {
 	CanContinueNatively(ka, kb) == (a == b)
 }
 
-// CodexShadowHomesShareContinuation verifies Codex shadow overlays share native continuation via sharedHome.
-test CodexShadowHomesShareContinuation {
-	let shared = option.Some[string]{Value: "/var/atlas/codex-shared"}
-	let k1 = MakeContinuationKey(CodexMeta, InstanceID("acct-1"), "/var/atlas/codex-1", shared)
-	let k2 = MakeContinuationKey(CodexMeta, InstanceID("acct-2"), "/var/atlas/codex-2", shared)
-	let k3 = MakeContinuationKey(CodexMeta, InstanceID("acct-3"), "/var/atlas/codex-other", option.None)
-	assert CanContinueNatively(k1, k2)
-	assert !CanContinueNatively(k1, k3)
-	let agy1 = MakeContinuationKey(AntigravityMeta, InstanceID("agy-1"), "/p1", option.None)
-	let agy2 = MakeContinuationKey(AntigravityMeta, InstanceID("agy-2"), "/p1", option.None)
-	assert !CanContinueNatively(agy1, agy2)
+// CodexShadowHomesShareContinuation verifies Codex instances on one shared home continue natively whatever their own config dirs, a Codex instance without a shared home continues there only when its config dir is that home, and two Antigravity instances continue natively only when they are the same instance.
+law CodexShadowHomesShareContinuation(a string, b string, home string, ia string, ib string) {
+	let shared = option.Some[string]{Value: home}
+	let k1 = MakeContinuationKey(CodexMeta, InstanceID(ia), a, shared)
+	let k2 = MakeContinuationKey(CodexDirect, InstanceID(ib), b, shared)
+	let k3 = MakeContinuationKey(CodexMeta, InstanceID(ib), b, option.None)
+	let g1 = MakeContinuationKey(AntigravityMeta, InstanceID(ia), a, option.None)
+	let g2 = MakeContinuationKey(AntigravityMeta, InstanceID(ib), a, option.None)
+	CanContinueNatively(k1, k2) && CanContinueNatively(k1, k3) == (b == home) && CanContinueNatively(g1, g2) == (ia == ib)
 }

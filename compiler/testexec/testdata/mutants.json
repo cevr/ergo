@@ -182,6 +182,36 @@
       "to": "eval.DefectStopsRun(lv)",
       "rule": "Evaluator own-gaps (context-bound operation call, missing extern native) classify as Undecided, never user test FAIL.",
       "killers": ["compiler/testexec:law:AnEvaluatorGapIsUndecided"]
+    },
+    {
+      "name": "testexec-machine-law-depth-off-by-one",
+      "origin": "wf10 NATIVE-TEST-DECIDES-MACHINE-REACH-AND-INVARIANT-LAWS",
+      "file": "compiler/testexec/machinelaws.ergo",
+      "decl": "machinelawsDecide",
+      "from": "\" edges, longest shortest run \" + strconv.Itoa(r.Stats.Depth))",
+      "to": "\" edges, longest shortest run \" + strconv.Itoa(r.Stats.Depth+1))",
+      "rule": "A machine law proved on the whole graph prints stage 0's counters: the longest shortest run is the search's depth, n on a ring of n+1 states.",
+      "killers": ["compiler/testexec:law:MachineLawVerdictsAgreeWithSearch"]
+    },
+    {
+      "name": "testexec-machine-law-always-ignores-start",
+      "origin": "wf10 NATIVE-TEST-DECIDES-MACHINE-REACH-AND-INVARIANT-LAWS",
+      "file": "compiler/testexec/machinelaws.ergo",
+      "decl": "machinelawsListGraph",
+      "from": "let mut b = false\n\t\tif hasPred {",
+      "to": "let mut b = s == 0\n\t\tif hasPred && s > 0 {",
+      "rule": "An always law reads its predicate at every state the graph lists, the start included: a law false at the start is refuted by the run of no signals.",
+      "killers": ["compiler/testexec:law:MachineLawVerdictsAgreeWithSearch"]
+    },
+    {
+      "name": "testexec-tree-pattern-empty-passes",
+      "origin": "wf10 ERGO-TEST-TREE-PATTERN-NEVER-PASSES-WITH-ZERO-TESTS",
+      "file": "compiler/testexec/treeplan.ergo",
+      "decl": "PlanTreePattern",
+      "from": "\tTreeTargetPlan{Pattern: pattern, Selected: selected, Pass: selected.Len() > 0}\n",
+      "to": "\tTreeTargetPlan{Pattern: pattern, Selected: selected, Pass: true}\n",
+      "rule": "A tree pattern that selects no package is not a PASS plan; the mutant always passes an empty selection.",
+      "killers": ["compiler/testexec:law:ATreePatternWithNoPackageIsNotAPass"]
     }
   ]
 }

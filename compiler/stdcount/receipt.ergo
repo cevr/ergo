@@ -1,0 +1,289 @@
+import slices
+import strconv
+import strings
+
+// PerOpCount holds one benchmark form's per-operation counts and instruction spread.
+type PerOpCount {
+	Instr   float64,
+	Mallocs float64,
+	Bytes   float64,
+	Writes  float64,
+	Spread  float64,
+}
+
+// StdCountCase holds one std benchmark case's metadata, static use weight, and form counts.
+type StdCountCase {
+	Pkg     string,
+	Name    string,
+	Note    string,
+	Uses    int,
+	Ergo    PerOpCount,
+	Go      PerOpCount,
+	HasHand bool,
+	Hand    PerOpCount,
+}
+
+// ComputePerOpSlope computes the startup-cancelled per-operation slope (countAtN - countAtNQuarter) / (N - N/4).
+func ComputePerOpSlope(countAtN float64, countAtNQuarter float64, n int) float64 {
+	if n <= 0 {
+		return 0.0
+	}
+	let denom = float64(n - n/4)
+	if denom <= 0.0 {
+		return 0.0
+	}
+	(countAtN - countAtNQuarter) / denom
+}
+
+// SummarizePerOp computes the per-field medians and instruction spread (max - min) / median across rounds.
+func SummarizePerOp(rounds []PerOpCount) PerOpCount {
+	if rounds.Len() == 0 {
+		return PerOpCount{Instr: 0.0, Mallocs: 0.0, Bytes: 0.0, Writes: 0.0, Spread: 0.0}
+	}
+	let mut instrs = []float64{}
+	let mut mallocs = []float64{}
+	let mut bytes = []float64{}
+	let mut writes = []float64{}
+	let mut lo = rounds[0].Instr
+	let mut hi = rounds[0].Instr
+	for s in rounds {
+		instrs = instrs.Append(s.Instr)
+		mallocs = mallocs.Append(s.Mallocs)
+		bytes = bytes.Append(s.Bytes)
+		writes = writes.Append(s.Writes)
+		if s.Instr < lo {
+			lo = s.Instr
+		}
+		if s.Instr > hi {
+			hi = s.Instr
+		}
+	}
+	let medInstr = medianFloat(instrs)
+	let spread = if medInstr != 0.0 { (hi - lo) / medInstr } else { 0.0 }
+	PerOpCount{
+		Instr:   medInstr,
+		Mallocs: medianFloat(mallocs),
+		Bytes:   medianFloat(bytes),
+		Writes:  medianFloat(writes),
+		Spread:  spread,
+	}
+}
+
+func medianFloat(xs []float64) float64 {
+	if xs.Len() == 0 {
+		return 0.0
+	}
+	let sorted = slices.Sort(xs)
+	let mid = sorted.Len() / 2
+	if sorted.Len()%2 == 1 {
+		return sorted[mid]
+	}
+	(sorted[mid-1] + sorted[mid]) / 2.0
+}
+
+// CountExampleUses counts static occurrences of callNeedle across all exampleSources.
+func CountExampleUses(exampleSources []string, callNeedle string) int {
+	if callNeedle == "" {
+		return 0
+	}
+	let mut total = 0
+	for src in exampleSources {
+		total = total + strings.Count(src, callNeedle)
+	}
+	total
+}
+
+// RenderStdCountReceipt formats the Markdown receipt for docs/receipts/std-count.md.
+func RenderStdCountReceipt(head string, date string, hostLine string, rounds int, cases []StdCountCase) string {
+	let mut b = strings.NewBuilder()
+	b.WriteString("# Std count: Ergo's std against Go's, in counted instructions and allocations\n\n")
+	b.WriteString("Written by `go run ./scripts/stdcount` (std-better SB0). Do not edit by hand: run the harness again.\n\n")
+	b.WriteString("Measured head: `\(head)` (clean), \(date).\n\n")
+	b.WriteString("## Method\n\n")
+	b.WriteString("- Each case is one std function. Its **Ergo** form is the std call in an Ergo program, as a user writes it, built by `ergo build` from this checkout; its **Go** form is the Go std function in a plain Go program; its **hand** form, where there is one, is the Go a careful programmer writes instead (the plan names it).\n")
+	b.WriteString("- Each form runs the operation n times over 64 seeded inputs (input i mod 64) and folds each result into a checksum it prints. Every form of a case prints the same checksum at n = 1000 before any count is taken: Go is the oracle of the result.\n")
+	b.WriteString("- **Instructions**: user-space instructions retired by the process and its threads (`perf_event_open`, hardware instructions, kernel excluded, inherited, enabled at exec). GC and runtime work on other threads counts. Kernel work does not: the write system calls per operation (`syscw` of `/proc/self/io`) stand in for it.\n")
+	b.WriteString("- **Allocations**: `runtime.MemStats` `Mallocs` and `TotalAlloc`, printed at exit by a hook (`internal/runtime/exithook`) added to both programs' modules.\n")
+	b.WriteString("- **Per operation** = (count at N − count at N/4) / (3N/4): start-up and input set-up cancel. The median of \(strconv.Itoa(rounds)) interleaved rounds; *spread* is (max − min) / median of the Ergo form's instruction slopes. `GOMAXPROCS=1`, `GODEBUG=asyncpreemptoff=1`.\n")
+	b.WriteString("- **Uses** is the number of times the case's call text occurs in `examples/**/*.ergo`: a static weight, not a run-time count.\n")
+	b.WriteString("- Counts are a receipt, not a time: they hold under host load. No test asserts a count.\n\n")
+	b.WriteString("Host: \(hostLine).\n\n")
+
+	b.WriteString("## Counts\n\n")
+	b.WriteString("Per operation. *Ergo/Go* is the instruction ratio; above 1.00 the Ergo form does more work than Go's.\n\n")
+	b.WriteString("| Package | Case | Uses | Ergo instr | Go instr | Ergo/Go | Hand instr | Ergo allocs (B) | Go allocs (B) | Hand allocs (B) | Spread | Note |\n")
+	b.WriteString("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n")
+	for c in cases {
+		let mut hand = "—"
+		let mut handAllocs = "—"
+		if c.HasHand {
+			hand = fmtInstr(c.Hand.Instr)
+			handAllocs = fmtAllocs(c.Hand)
+		}
+		b.WriteString("| `\(c.Pkg)` | \(c.Name) | \(strconv.Itoa(c.Uses)) | \(fmtInstr(c.Ergo.Instr)) | \(fmtInstr(c.Go.Instr)) | \(formatRatio(c.Ergo.Instr, c.Go.Instr)) | \(hand) | \(fmtAllocs(c.Ergo)) | \(fmtAllocs(c.Go)) | \(handAllocs) | \(strconv.FormatFloat(100.0*c.Ergo.Spread, 'f', 1)) % | \(orDash(c.Note)) |\n")
+	}
+
+	b.WriteString("\n## Weighted\n\n")
+	b.WriteString("Extra instructions per operation (Ergo − Go) times the uses, largest first: where a better std body or a general fact pays most across the examples. A negative value is a case where the Ergo form already does less work.\n\n")
+	b.WriteString("| Package | Case | Uses | Ergo − Go instr | Weighted |\n| --- | --- | --- | --- | --- |\n")
+	let mut order = []int{}
+	for i in 0..cases.Len() {
+		order = order.Append(i)
+	}
+	let sortedOrder = slices.SortStableFunc(order, func(i int, j int) int {
+		let wa = caseWeight(cases[i])
+		let wb = caseWeight(cases[j])
+		if wa > wb {
+			return -1
+		}
+		if wa < wb {
+			return 1
+		}
+		0
+	})
+	for idx in sortedOrder {
+		let c = cases[idx]
+		let ex = caseExtra(c)
+		let wt = caseWeight(c)
+		b.WriteString("| `\(c.Pkg)` | \(c.Name) | \(strconv.Itoa(c.Uses)) | \(strconv.FormatFloat(ex, 'f', 0)) | \(strconv.FormatFloat(wt, 'f', 0)) |\n")
+	}
+
+	b.WriteString("\n## Cells\n\n")
+	b.WriteString("The text each measured package's \"Lowering against hand Go\" cell of `docs/spec/stdlib.md` (Std strengths over Effect) carries after `counted:`, from this run.\n\n")
+	let mut pkgs = []string{}
+	for c in cases {
+		if !slices.Contains(pkgs, c.Pkg) {
+			pkgs = pkgs.Append(c.Pkg)
+		}
+	}
+	for p in pkgs {
+		let mut parts = []string{}
+		for c in cases {
+			if c.Pkg != p {
+				continue
+			}
+			let mut part = "\(c.Name) \(formatRatio(c.Ergo.Instr, c.Go.Instr)) of Go's instructions, \(trimFloat(c.Ergo.Mallocs)) against \(trimFloat(c.Go.Mallocs)) allocations"
+			if c.HasHand {
+				part = part + " (hand Go \(formatRatio(c.Hand.Instr, c.Go.Instr)) instructions, \(trimFloat(c.Hand.Mallocs)) allocations)"
+			}
+			parts = parts.Append(part)
+		}
+		b.WriteString("- `\(p)`: \(strings.Join(parts, "; "))\n")
+	}
+	b.String()
+}
+
+func caseExtra(c StdCountCase) float64 {
+	let d = c.Ergo.Instr - c.Go.Instr
+	if d > -0.5 && d < 0.5 {
+		return 0.0
+	}
+	d
+}
+
+func caseWeight(c StdCountCase) float64 { caseExtra(c) * float64(c.Uses) }
+
+func fmtInstr(x float64) string {
+	if x >= 100.0 {
+		return strconv.FormatFloat(x, 'f', 0)
+	}
+	strconv.FormatFloat(x, 'f', 1)
+}
+
+func trimFloat(x float64) string {
+	if x < 0.005 && x > -0.005 {
+		return "0"
+	}
+	if x == float64(int(x)) {
+		return strconv.Itoa(int(x))
+	}
+	strings.TrimRight(strings.TrimRight(strconv.FormatFloat(x, 'f', 2), "0"), ".")
+}
+
+func fmtAllocs(s PerOpCount) string {
+	let mut bytes = trimFloat(s.Bytes)
+	if s.Bytes >= 10.0 {
+		bytes = strconv.FormatFloat(s.Bytes, 'f', 0)
+	}
+	let mut text = "\(trimFloat(s.Mallocs)) (\(bytes))"
+	if s.Writes > 0.005 {
+		text = text + ", \(trimFloat(s.Writes)) writes"
+	}
+	text
+}
+
+func formatRatio(ergoInstr float64, goInstr float64) string {
+	if goInstr <= 0.0 {
+		return "—"
+	}
+	strconv.FormatFloat(ergoInstr/goInstr, 'f', 2) + "x"
+}
+
+func orDash(s string) string {
+	if s == "" {
+		return "—"
+	}
+	s
+}
+
+// StdCountSlopeLaw verifies startup overhead cancellation in ComputePerOpSlope,
+// round median and spread calculation, static example use counting, and receipt
+// Ergo/Go ratio and Hand fallback rendering.
+law StdCountSlopeLaw(seed uint64) {
+	let startup = float64((seed % uint64(100000)) + uint64(100))
+	let perOp = float64(((seed / uint64(100000)) % uint64(500)) + uint64(1))
+	let quarters = int(((seed / uint64(50000000)) % uint64(500)) + uint64(1))
+	let n = 4 * quarters
+	let atN = startup + perOp*float64(n)
+	let atQuarter = startup + perOp*float64(n/4)
+	let slope = ComputePerOpSlope(atN, atQuarter, n)
+	if slope != perOp {
+		return false
+	}
+
+	let r0 = PerOpCount{Instr: perOp, Mallocs: 1.0, Bytes: 16.0, Writes: 0.0, Spread: 0.0}
+	let r1 = PerOpCount{Instr: perOp + 2.0, Mallocs: 3.0, Bytes: 32.0, Writes: 0.0, Spread: 0.0}
+	let r2 = PerOpCount{Instr: perOp + 6.0, Mallocs: 2.0, Bytes: 24.0, Writes: 0.0, Spread: 0.0}
+	let med = SummarizePerOp([]PerOpCount{r2, r0, r1})
+	let wantSpread = 6.0 / (perOp + 2.0)
+	let spreadDiff = med.Spread - wantSpread
+	if med.Instr != perOp+2.0 || med.Mallocs != 2.0 || spreadDiff > 1e-12 || spreadDiff < -1e-12 {
+		return false
+	}
+
+	let uses = CountExampleUses([]string{"strings.Join(a) + strings.Join(b)", "strings.Join(c)"}, "strings.Join(")
+	if uses != 3 {
+		return false
+	}
+
+	let goInstr = 100.0
+	let ergoInstr = 200.0 + float64(seed%uint64(50))*10.0
+	let caseNoHand = StdCountCase{
+		Pkg:     "strings",
+		Name:    "Join",
+		Note:    "",
+		Uses:    uses,
+		Ergo:    PerOpCount{Instr: ergoInstr, Mallocs: 2.0, Bytes: 48.0, Writes: 0.0, Spread: 0.05},
+		Go:      PerOpCount{Instr: goInstr, Mallocs: 1.0, Bytes: 16.0, Writes: 0.0, Spread: 0.02},
+		HasHand: false,
+		Hand:    PerOpCount{Instr: 0.0, Mallocs: 0.0, Bytes: 0.0, Writes: 0.0, Spread: 0.0},
+	}
+	let caseWithHand = StdCountCase{
+		Pkg:     "strconv",
+		Name:    "Itoa",
+		Note:    "fast path",
+		Uses:    10,
+		Ergo:    PerOpCount{Instr: 50.0, Mallocs: 0.0, Bytes: 0.0, Writes: 0.0, Spread: 0.01},
+		Go:      PerOpCount{Instr: 100.0, Mallocs: 1.0, Bytes: 8.0, Writes: 0.0, Spread: 0.01},
+		HasHand: true,
+		Hand:    PerOpCount{Instr: 40.0, Mallocs: 0.0, Bytes: 0.0, Writes: 0.0, Spread: 0.0},
+	}
+	let md = RenderStdCountReceipt("deadbeef", "2026-12-15", "linux/amd64", 5, []StdCountCase{caseWithHand, caseNoHand})
+	let wantRatio = strconv.FormatFloat(ergoInstr/goInstr, 'f', 2) + "x"
+	let hasRatio = strings.Contains(md, "| `strings` | Join | 3 | \(strconv.FormatFloat(ergoInstr, 'f', 0)) | 100 | \(wantRatio) | — |")
+	let hasHand = strings.Contains(md, "| `strconv` | Itoa | 10 | 50.0 | 100 | 0.50x | 40.0 |")
+	let wIdx = strings.Index(md, "## Weighted")
+	let weighted = if wIdx >= 0 { md[wIdx:md.Len()] } else { "" }
+	let hasWeighted = strings.Contains(weighted, "| `strings` | Join |") && strings.Index(weighted, "| `strings` | Join |") < strings.Index(weighted, "| `strconv` | Itoa |")
+	hasRatio && hasHand && hasWeighted
+}

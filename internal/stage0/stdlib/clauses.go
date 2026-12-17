@@ -123,6 +123,7 @@ var ArgClauses = []ArgClause{
 	{"llm.Model.StreamEach", "put", "non-escaping", "an operation: its std providers (llm/memory's Scripted, Sequence, ScriptedModel and Held, llm/recorded's Record and Replay, the Retry, Fallback and Metered policies, and ObservedModel) are Ergo bodies the checker holds to the clause, each calling put on the caller's task before it returns the turn; a user's provider is checked the same way"},
 	// net: UnixConn's body reads each FD, never keeps it.
 	{"net.UnixConn.SendFDs", "fds", "lent", "UnixConn.SendFDs reads each FD under its lock on the caller's task: the host path sends dups it closes before it returns (osUnixConnSendFDs), the pipe path retains the pipe's handle of each FD, not the FD (pipeConnEnd.sendFDs); it never closes an FD or keeps one, so the caller still owns fds"},
+	{"net.UnixConn.SendMsg", "fds", "lent", "UnixConn.SendMsg reads each FD on the caller's task: the host path duplicates each FD and closes the duplicate before it returns, and the pipe path retains the pipe's handle of each FD, not the FD (pipeConnEnd.sendMsg); it never closes an FD or keeps one, so the caller still owns fds"},
 	// prelude: the Task law's provider binds task.Go's body (liveTaskForLaws).
 	{"prelude.startLawTask", "body", "escaping", "v1.Go, task.Go's body: it starts body on a task of its own that runs after the call returned, until Wait, Stop or Close"},
 	// rpc: rpcCalls starts each Request's handle on a child task of its

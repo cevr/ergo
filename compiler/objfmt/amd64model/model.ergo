@@ -82,6 +82,8 @@ let kFloatToInt = 32
 let kFloatResize = 33
 let kLoadThread = 34
 let kCountStep = 35
+let kLoadThreadTSD = 36
+let kCountStepTSD = 37
 
 let noReg uint8 = uint8(255)
 
@@ -400,6 +402,10 @@ func step(c mut cpu, o mop, at int) bool fails FrameFault | NotRun | Trapped {
 		return NotRun{Pc: at, Op: "LoadThread", Why: "the model has no thread block"}
 	} else if k == kCountStep {
 		return NotRun{Pc: at, Op: "CountStep", Why: "the model has no thread block"}
+	} else if k == kLoadThreadTSD {
+		return NotRun{Pc: at, Op: "LoadThreadTSD", Why: "the model has no thread block"}
+	} else if k == kCountStepTSD {
+		return NotRun{Pc: at, Op: "CountStepTSD", Why: "the model has no thread block"}
 	} else if k >= kFloatFromBits {
 		c.float(o)
 	} else {
@@ -635,7 +641,7 @@ func truncBits(f float64) uint64 {
 	bits.Unsigned64(int64(f))
 }
 
-let opNames = []string{"Move", "MoveImm", "Load", "Store", "LoadIndex", "AddrOf", "AddrSym", "Arith", "ArithImm", "Unary", "Divide", "Shift", "ShiftImm", "Extend", "Compare", "CompareImm", "SetIf", "Jump", "JumpIf", "Call", "CallReg", "Enter", "Leave", "Return", "Trap", "FloatFromBits", "FloatToBits", "FloatArith", "FloatSqrt", "FloatFMA", "FloatJumpIf", "IntToFloat", "FloatToInt", "FloatResize", "LoadThread", "CountStep"}
+let opNames = []string{"Move", "MoveImm", "Load", "Store", "LoadIndex", "AddrOf", "AddrSym", "Arith", "ArithImm", "Unary", "Divide", "Shift", "ShiftImm", "Extend", "Compare", "CompareImm", "SetIf", "Jump", "JumpIf", "Call", "CallReg", "Enter", "Leave", "Return", "Trap", "FloatFromBits", "FloatToBits", "FloatArith", "FloatSqrt", "FloatFMA", "FloatJumpIf", "IntToFloat", "FloatToInt", "FloatResize", "LoadThread", "CountStep", "LoadThreadTSD", "CountStepTSD"}
 
 func opName(k int) string {
 	if k >= 0 && k < opNames.Len() { opNames[k] } else { "op" }

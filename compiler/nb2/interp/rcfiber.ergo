@@ -162,16 +162,65 @@ func rcfiberSpillProgram(p mir.Program) mir.Program {
 			fs = fs.Append(f)
 			continue
 		}
+		// The tables read by an instruction's index (EdgeA, EdgeB, Outs,
+		// CodePos) grow with the code, so each stays parallel to it.
 		let mut code = []mir.Ins{}
-		for ins in f.Code {
+		let mut ea = [][]int{}
+		let mut eb = [][]int{}
+		let mut outs = [][]int{}
+		let mut cps = []mir.Pos{}
+		for at, ins in f.Code {
 			if rcfiberSpillNeeds(ins.Op) {
 				code = code.Append(rcfiberSnapIns())
+				if at < f.EdgeA.Len() {
+					ea = ea.Append([]int{})
+				}
+				if at < f.EdgeB.Len() {
+					eb = eb.Append([]int{})
+				}
+				if at < f.Outs.Len() {
+					outs = outs.Append([]int{})
+				}
+				if at < f.CodePos.Len() {
+					cps = cps.Append(f.CodePos[at])
+				}
 			}
 			code = code.Append(ins)
+			if at < f.EdgeA.Len() {
+				ea = ea.Append(f.EdgeA[at])
+			}
+			if at < f.EdgeB.Len() {
+				eb = eb.Append(f.EdgeB[at])
+			}
+			if at < f.Outs.Len() {
+				outs = outs.Append(f.Outs[at])
+			}
+			if at < f.CodePos.Len() {
+				cps = cps.Append(f.CodePos[at])
+			}
 		}
-		fs = fs.Append(mir.Func{..f, Code: code})
+		fs = fs.Append(mir.Func{..f, Code: code, EdgeA: ea, EdgeB: eb, Outs: outs, CodePos: cps})
 	}
 	mir.Program{..p, Funcs: fs}
+}
+
+// RcfiberSpillKeepsSSAEdges: the counted run of a branching SSA program
+// (calls and binary operations before its branches, so spill points are
+// inserted before them) gives the plain run's value: the spill keeps the
+// per-instruction edge tables parallel to the code it grows
+// (NB2-INTERP-RC-CHECK-RUNS-CONTROL-AND-MAP-PROGRAMS: the corpus's control
+// and map programs indexed a shifted empty edge).
+law RcfiberSpillKeepsSSAEdges() {
+	let mut same = true
+	for n in 1..4 {
+		for k in 0..3 {
+			let mut m = New(sharedProgram(n, k), 1000000)
+			let want = Call(&m, 1, []V{IntV(1)})
+			let (got, _, _) = CallChecked(sharedProgram(n, k), 1, []V{IntV(1)}, 1000000)
+			same = same && want.Kind == RValue && got.Kind == RValue && got.V.N == want.V.N
+		}
+	}
+	same
 }
 
 // invokeRC puts a call of fn on args on the fiber's frame stack and

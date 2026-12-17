@@ -34,7 +34,7 @@ import (
 // frames, with button presses read as pauses, resumes and policy swaps. A
 // failing seed prints its replay command and the first line that
 // differs. The Ergo program plays each script under the three pacing
-// providers of std pace (-pace edges, percent, default): a provider that
+// providers of std pace (-pace edges, default): a provider that
 // changes what a program prints is caught here (PACE1's seeded property).
 //
 // It builds Go because the programs under test are the linked binaries:
@@ -73,7 +73,6 @@ func TestDashGuiAgreesWithControl(t *testing.T) {
 		// provider changes nothing.
 		runs := [][]string{
 			{ergoBin, "-pace", "edges", "-hold", strconv.Itoa(int(seed%3) * 100), "-every", strconv.Itoa(int(seed%4) + 1)},
-			{ergoBin, "-pace", "percent"},
 			{ergoBin, "-pace", "default"},
 			{control},
 		}

@@ -1040,29 +1040,6 @@ test PaceQuietForwardsHolds(n int, k int) {
 	assert c.Edges() == 2 && c.HeldEdges() == held && c.Deferred() == held
 }
 
-test PaceRaisesFollowModel(ops []int) {
-	let r = pace.NewRaises()
-	let mut open = []int{}
-	let mut same = true
-	for op in ops {
-		let percent = 100 * paceWithin(op/2, 1, 8)
-		if paceWithin(op, 0, 1) == 0 {
-			let got = r.Raise(percent)
-			open = open.Append(percent)
-			same = same && got == paceLargest(open)
-		} else if len(open) > 0 {
-			let i = paceWithin(op/16, 0, len(open)-1)
-			let gone = open[i]
-			let (_, rest) = open.TakeAt(i)
-			open = rest
-			let got = r.Lower(gone)
-			same = same && got == (if len(open) == 0 { None } else { Some[int]{Value: paceLargest(open)} })
-		}
-		same = same && r.Open() == len(open)
-	}
-	assert same
-}
-
 test TraceInnerSpanShadows(outer string, inner string) {
 	let got = with trace.Span(outer) {
 		with trace.Span(inner) { trace.Current() }
@@ -1637,7 +1614,6 @@ var stdLawsStatements = map[string]string{
 	"pace EveryPassesOneInN":               `EveryPassesOneInN(n int, k int) { let every = within(n, 1, 9) let edges = within(k, 0, 200) let c = NewCounting() with context { Pacing: NewEvery(c, every) } { for _ in 0..edges { Pacing.Edge() } } c.Edges() == int64(edges/every) }`,
 	"pace EveryNests":                      `EveryNests(a int, b int, k int) { let x = within(a, 1, 6) let y = within(b, 1, 6) let edges = within(k, 0, 200) let nested = NewCounting() let flat = NewCounting() let outer = NewEvery(NewEvery(nested, y), x) let one = NewEvery(flat, x*y) let mut same = true for _ in 0..edges { with context { Pacing: outer } { Pacing.Edge() } with context { Pacing: one } { Pacing.Edge() } same = same && nested.Edges() == flat.Edges() } same }`,
 	"pace QuietForwardsHolds":              `QuietForwardsHolds(n int, k int) { let edges = within(n, 0, 64) let holds = within(k, 0, 4) let c = NewCounting() with context { Pacing: NewQuiet(c) } { for _ in 0..holds { Pacing.Hold() } for _ in 0..edges { Pacing.Edge() } c.Edge() for _ in 0..holds { Pacing.Release() } } c.Edge() let held = if holds > 0 { int64(1) } else { int64(0) } c.Edges() == 2 && c.HeldEdges() == held && c.Deferred() == held }`,
-	"pace RaisesFollowModel":               `RaisesFollowModel(ops []int) { let r = NewRaises() let mut open = []int{} let mut same = true for op in ops { let percent = 100 * within(op/2, 1, 8) if within(op, 0, 1) == 0 { let got = r.Raise(percent) open = open.Append(percent) same = same && got == largest(open) } else if open.Len() > 0 { let i = within(op/16, 0, open.Len()-1) let gone = open[i] let (_, rest) = open.TakeAt(i) open = rest let got = r.Lower(gone) same = same && got == (if open.Len() == 0 { option.None } else { option.Some[int]{Value: largest(open)} }) } same = same && r.Open() == open.Len() } same }`,
 	"trace InnerSpanShadows":               `InnerSpanShadows(outer string, inner string) { with Span(outer) { with Span(inner) { Current() == option.Some[string]{Value: inner} } } }`,
 	"trace SpanEndRestores":                `SpanEndRestores(name string) { let before = Current() with Span(name) { Current() } Current() == before }`,
 }

@@ -8,6 +8,7 @@ property github.com/cevr/ergo/std/net.UnixBodiesCarryBytesAndDescriptorsAsGo tap
 property github.com/cevr/ergo/std/rpc.callCheck.CallAgreesWithGoOnAScriptedAnswer/under/onCallCheck tape h1:ahzdPZ7/3T3s2cm53l75eNettXz6jaCwmrO3zWb6sOY= 8
 property github.com/cevr/ergo/std/strconv.ParseAgreesWithGo tape h1:v0bdYmnng5kdCERCE1fFVHP4wTfbSH2ZFo0zvcARs/w= 1a,0,0,0,0,0,0,1,1
 property github.com/cevr/ergo/std/strconv.ParseCutoffAgreesWithGo tape h1:XGdRh61WOE3VWf3BECwJOWvdCgxJbWHiOKgFzeeEjB4= -
+property github.com/cevr/ergo/std/testing.FirstTransportDivergenceIsShrunk tape h1:fRkmW1aka6Kxt43t8vcq0wufca4B+v/lcjERgoB92lg= -
 property main.FormatUintAndQuoteRuneAreGos tape h1:yKBxHaL1GTJX1bmtlaK+EycvM47LZfzqVU3BfJTSvkM= -
 property main.HostBodiesAgreeWithGo tape h1:FyDT4bXHPU5mrVtY5UdpMg9UthoNsqbk22HypY3x2IA= 0,3
 property main.ManualAlarmsArmNothing tape h1:rmm4RQxbvOn9r6KF6VCIdjIwdhHU7z5LdiO4r6u3uH4= -

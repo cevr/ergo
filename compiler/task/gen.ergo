@@ -704,16 +704,16 @@ func genExecute(storeRoot string, cache string, nodes []Node, env ChildEnv, chec
 				continue
 			}
 			if check && !inCopy {
-				let (dir, serr) = RunScratchDir(storeRoot)
-				if serr != "" {
-					return (rep, "gen " + n.Name + ": " + serr, copyDir)
+				let dir = RunScratchDir(storeRoot) catch {
+				case RunFailure as f:
+					return (rep, "gen " + n.Name + ": " + f.Message, copyDir)
 				}
-				let cerr = CopyTree(storeRoot, dir)
-				if cerr != "" {
+				CopyTree(storeRoot, dir) catch {
+				case RunFailure as f:
 					fs.RemoveAll(dir) catch {
 					case fs.Denied | fs.Failed:
 					}
-					return (rep, cerr, copyDir)
+					return (rep, f.Message, copyDir)
 				}
 				root = dir
 				copyDir = dir

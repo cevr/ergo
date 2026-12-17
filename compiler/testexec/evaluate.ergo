@@ -214,26 +214,36 @@ func EvaluatePackage(prog mut eval.Program, pkgPath string, want []string, sel E
 		skipResAt = skipResAt.Append(results.Len())
 		nextSkip = nextSkip + 1
 	}
+	let mut decided = []machinelawsOutcome{}
 	for w in want {
 		if seen.Get(w) == option.None && !undecidedNamed(undecided, w) {
+			// A machine's law is decided on its graph (machinelaws.ergo).
+			let m = machinelawsDecide(prog, pkgIdx, w, source, budget, machinelawsStates)
+			if m.Decided {
+				decided = decided.Append(m)
+				continue
+			}
 			if undecided.Len() == 0 {
 				firstName = w
-				firstWhy = "the evaluator does not run it"
+				firstWhy = m.Why
 			}
-			undecided = undecided.Append(w + ": the evaluator does not run it")
+			undecided = undecided.Append(w + ": " + m.Why)
 		}
 	}
-	if results.Len() == 0 && undecided.Len() > 0 {
+	if results.Len() == 0 && decided.Len() == 0 && undecided.Len() > 0 {
 		return Undecided{Package: pkgPath, Name: firstName, Reason: firstWhy, Others: undecided[1:undecided.Len()], Decided: ""}
 	}
-	let (lines, stderr, exit, ok) = if results.Len() == 0 && skipLines.Len() > 0 {
+	let (lines0, stderr0, exit0, ok) = if results.Len() == 0 && skipLines.Len() > 0 && decided.Len() == 0 {
 		([]string{"PASS (0 tests)"}, "", 0, true)
+	} else if results.Len() == 0 && decided.Len() > 0 {
+		([]string{""}, "", 0, true)
 	} else {
 		eval.FormatSummary(results, source)
 	}
 	if !ok {
 		return RefusalOf(pkgPath, "", "the evaluator has no verdict line for an obligation")
 	}
+	let (lines, stderr, exit) = if decided.Len() == 0 { (lines0, stderr0, exit0) } else { machinelawsFold(lines0, results, decided) }
 	let mut b = strings.NewBuilder()
 	let mut sIdx = 0
 	for i, line in lines {
@@ -244,6 +254,9 @@ func EvaluatePackage(prog mut eval.Program, pkgPath string, want []string, sel E
 			}
 		}
 		if i == lines.Len()-1 {
+			for m in decided {
+				b.WriteString(m.Text + "\n")
+			}
 			if undecided.Len() == 0 {
 				let sumLine = if skipLines.Len() > 0 && strings.HasSuffix(line, ")") {
 					line[0:line.Len()-1] + ", " + strconv.Itoa(skipLines.Len()) + " skipped)"
@@ -264,7 +277,7 @@ func EvaluatePackage(prog mut eval.Program, pkgPath string, want []string, sel E
 	if undecided.Len() > 0 {
 		return Undecided{Package: pkgPath, Name: firstName, Reason: firstWhy, Others: undecided[1:undecided.Len()], Decided: b.String()}
 	}
-	EvalAnswer{Stdout: b.String(), Stderr: if stderr != "" { stderr + "\n" } else { "" }, Exit: exit, Ran: ran, Reported: results.Len(), Reach: ReachLines(pkgPath, results)}
+	EvalAnswer{Stdout: b.String(), Stderr: if stderr != "" { stderr + "\n" } else { "" }, Exit: exit, Ran: ran + decided.Len(), Reported: results.Len() + decided.Len(), Reach: ReachLines(pkgPath, results)}
 }
 
 // ReachLines is one line for each law of results that ran a case: "reach
