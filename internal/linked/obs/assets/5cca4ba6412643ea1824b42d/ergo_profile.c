@@ -1751,6 +1751,9 @@ ErgoProfileSample ergo_profile_sample(const uint8_t *req, int64_t req_len) {
     if (path_n >= PROF_PATH_MAX || dir_n >= PROF_PATH_MAX) {
         return sample_fail("file name too long");
     }
+    if (path_n < 0 || path_n >= PROF_PATH_MAX) {
+        return sample_fail("file name too long");
+    }
     char cpath[PROF_PATH_MAX];
     __builtin_memcpy(cpath, path_p, (size_t)path_n);
     cpath[path_n] = 0;
