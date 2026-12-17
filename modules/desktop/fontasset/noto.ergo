@@ -11,7 +11,7 @@ import ui/scene
 let notoBytes = embed.File[[]byte]("NotoSans-Latin.ttf")
 
 // DefaultFont parses and returns the bundled NotoSans-Latin font.
-func DefaultFont() font.Font fails font.FontMissing | font.OutlinesUnsupported {
+func DefaultFont() font.Face fails font.FontMissing | font.OutlinesUnsupported {
 	try font.Parse(notoBytes)
 }
 
@@ -72,7 +72,7 @@ func notoNewAllocHost() notoAllocHost needs os.TestAmbient {
 
 let notoOnAllocs = context needs os.TestAmbient { notoSteadyAllocs: notoNewAllocHost() }
 
-func notoCheckRange(f font.Font, lo int, hi int, spaceCp int) bool {
+func notoCheckRange(f font.Face, lo int, hi int, spaceCp int) bool {
 	for cp in lo..hi {
 		let gid = font.GlyphIndex(f, rune(cp)) catch {
 		case font.GlyphUnsupported:
@@ -89,7 +89,7 @@ func notoCheckRange(f font.Font, lo int, hi int, spaceCp int) bool {
 	true
 }
 
-func notoCheckGlyphs(f font.Font) bool {
+func notoCheckGlyphs(f font.Face) bool {
 	notoCheckRange(f, 0x20, 0x7F, 0x20) && notoCheckRange(f, 0xA0, 0x100, 0xA0)
 }
 
@@ -98,7 +98,7 @@ func notoNextSeed(st mut uint64) int {
 	int((*st >> uint64(32)) & uint64(0x7fffffff))
 }
 
-func notoUnkernedSum(f font.Font, parts []string, size float32) float32 fails font.GlyphUnsupported {
+func notoUnkernedSum(f font.Face, parts []string, size float32) float32 fails font.GlyphUnsupported {
 	let mut sum = float32(0)
 	for p in parts {
 		sum = sum + try font.Measure(f, p, size)
@@ -106,7 +106,7 @@ func notoUnkernedSum(f font.Font, parts []string, size float32) float32 fails fo
 	sum
 }
 
-func notoCheckMeasure(f font.Font, seed int) bool {
+func notoCheckMeasure(f font.Face, seed int) bool {
 	let mut s = seed
 	if s < 0 {
 		s = -(s + 1)
