@@ -93,6 +93,10 @@ int64_t ergo_sys_close(int32_t fd);
 /* Maps len bytes of anonymous, private, read-write memory; NULL on failure. */
 void *ergo_sys_mmap(size_t len);
 int64_t ergo_sys_munmap(void *p, size_t len);
+/* Gives the pages of [p, p+len) back to the system and keeps the mapping
+   (madvise: MADV_DONTNEED on Linux, MADV_FREE on macOS); p and len are
+   page-aligned. 0 or a negated errno. */
+int64_t ergo_sys_give_pages(void *p, size_t len);
 /* Reserves len bytes as ergo_sys_mmap does, with no commit charge
    (MAP_NORESERVE): pages commit as they are touched; NULL on failure. */
 void *ergo_sys_mmap_reserve(size_t len);
@@ -140,6 +144,17 @@ void ergo_free(void *p);
 /* The bytes the block at p can hold: its size class, or its mapping. */
 size_t ergo_alloc_usable(const void *p);
 ErgoAllocStats ergo_alloc_stats(void);
+/* Std pace's reading (runtime/v1 PaceReading): the free bytes the calling
+   thread's heap holds, its spare chunks whose pages it has not given back
+   and the blocks other threads freed into its chunks and it has not yet
+   taken back (docs/spec/stdlib.md, Pacing on the native runtime 3). */
+int64_t ergo_alloc_reading(void);
+/* Std pace's give-back (runtime/v1 PaceGiveBack): the calling thread takes
+   back what other threads freed into its chunks, then gives the pages of
+   every spare chunk back to the system; the chunks stay on its spare list,
+   so a later allocation reuses them with no new mapping. The reading is 0
+   after it while no other thread frees into this one's chunks. */
+void ergo_alloc_give_back(void);
 
 /* Perceus reference-counting header and unique-reuse */
 
