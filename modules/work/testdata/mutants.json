@@ -1281,13 +1281,8 @@
       "from": "\t\t\t\tconflicts = conflicts.Append(p)\n\t\t\t\tvalues = values.Append(if tv == option.None",
       "to": "\t\t\t\tvalues = values.Append(if tv == option.None",
       "rule": "One key changed to two values is a conflict named by its key path, never one side (classes' JsonIsTheReference).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/classes:law:JsonIsTheReference"
       ]
     },
     {
@@ -1297,13 +1292,8 @@
       "from": "\t\tif slices.Contains(sets, p) && isListText(bv)",
       "to": "\t\tif false && isListText(bv)",
       "rule": "A list whose key path the class line names as a set merges as a set, not by lines (classes' JsonIsTheReference: both sides add a file).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/classes:law:JsonIsTheReference"
       ]
     },
     {
@@ -1313,13 +1303,8 @@
       "from": "\t\tif c == '/' && at+1 < s.Len() && s[at+1] == '/' {",
       "to": "\t\tif false {",
       "rule": "A JSONC comment is white space to the reader, so the file merges and the comment stays (classes' JsonIsTheReference).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/classes:law:JsonIsTheReference"
       ]
     },
     {
@@ -1329,13 +1314,8 @@
       "from": "\t\t\tif v.Value != m.Raw {\n\t\t\t\tspans = spans.Append(Span{Raw: v.Value, Start: m.Start, End: m.End})",
       "to": "\t\t\tif true {\n\t\t\t\tspans = spans.Append(Span{Raw: Bare(v.Value), Start: m.Start, End: m.End})",
       "rule": "A member no side changed keeps its bytes (classes' JsonIsTheReference: meta's own layout).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/classes:law:JsonIsTheReference"
       ]
     },
     {
@@ -1998,13 +1978,8 @@
       "from": "\tif sameOrder(b, o) && !sameOrder(b, t) {",
       "to": "\tif sameOrder(b, o) && !sameOrder(b, t) && false {",
       "rule": "A reordering of an object's members by one side is carried (classes' JsonCarriesAReorder; WG2's follow-up).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/classes:law:JsonCarriesAReorder"
       ]
     },
     {
