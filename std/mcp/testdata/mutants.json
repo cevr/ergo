@@ -48,6 +48,126 @@
       "killers": [
         "std/mcp:law:OutboundSendsPendingFirst"
       ]
+    },
+    {
+      "name": "af2-arguments-unchecked",
+      "origin": "wf10/API-FIRST AF2 (std mcp since wf10 MCP0)",
+      "file": "std/mcp/mcp.ergo",
+      "decl": "HandleFull",
+      "from": "\t\t\tif t.Name == name && !Conforms(t.Input, arguments) {\n",
+      "to": "\t\t\tif t.Name == name && false {\n",
+      "rule": "tools/call refuses arguments outside the tool's input schema with invalid params, and the tool does not run (orchestrator, AF2): ArgumentsOutsideTheSchemaAreRefused.",
+      "killers": [
+        "std/mcp:law:ArgumentsOutsideTheSchemaAreRefused"
+      ]
+    },
+    {
+      "name": "ap2-list-drops-last",
+      "origin": "wf10/domain AP2 (std mcp since wf10 MCP0)",
+      "file": "std/mcp/mcp.ergo",
+      "decl": "List",
+      "from": "\tfor i in 0..s.Tools.Len() {\n",
+      "to": "\tfor i in 0..s.Tools.Len()-1 {\n",
+      "rule": "tools/list names every tool, in order (the plan's mutant: a tool missing from the list): ListNamesEveryTool.",
+      "killers": [
+        "std/mcp:law:ListNamesEveryTool"
+      ]
+    },
+    {
+      "name": "ap2-notification-answered",
+      "origin": "wf10/domain AP2 (std mcp since wf10 MCP0)",
+      "file": "std/mcp/mcp.ergo",
+      "decl": "HandleFull",
+      "from": "\tcase option.None:\n\t\t// A notification: the client wants no answer.\n\t\treturn Silent\n",
+      "to": "\tcase option.None:\n\t\tjson.Null\n",
+      "rule": "A notification gets no answer, a request exactly one: memory's CallAnswersOnce.",
+      "killers": [
+        "std/mcp/memory:law:CallAnswersOnce"
+      ]
+    },
+    {
+      "name": "ap2-tool-error-as-rpc-error",
+      "origin": "wf10/domain AP2 (std mcp since wf10 MCP0)",
+      "file": "std/mcp/mcp.ergo",
+      "decl": "HandleFull",
+      "from": "\t\t\treturn Answered{ID: at, Result: called(e.Message, true)}\n",
+      "to": "\t\t\treturn Refused{ID: at, Code: InvalidParams, Message: e.Message}\n",
+      "rule": "A tool that ran and failed is a result whose isError is true, which the model reads: the probe's MemorySession (no law sends a failing tool's call).",
+      "killers": [
+        "std/mcp:law:FailingToolIsAnErrorResult"
+      ]
+    },
+    {
+      "name": "ap2-unknown-tool-as-result",
+      "origin": "wf10/domain AP2 (std mcp since wf10 MCP0)",
+      "file": "std/mcp/mcp.ergo",
+      "decl": "HandleFull",
+      "from": "\t\t\treturn Refused{ID: at, Code: InvalidParams, Message: \"unknown tool: \\(u.Name)\"}\n",
+      "to": "\t\t\treturn Answered{ID: at, Result: called(\"unknown tool: \\(u.Name)\", true)}\n",
+      "rule": "An unknown tool is a JSON-RPC error, not a result (the plan's mutant: a failure answered as a result): UnknownToolIsATypedError.",
+      "killers": [
+        "std/mcp:law:UnknownToolIsATypedError"
+      ]
+    },
+    {
+      "name": "mcp-notifier-drops-broadcast",
+      "origin": "std mcp resources+events",
+      "file": "std/mcp/mcp.ergo",
+      "decl": "MatchesNotification",
+      "from": "func MatchesNotification(s Subscriptions, n Notification) bool {\n\tif n.Method == MethodResourcesUpdated {\n\t\tmatch NotificationURI(n) {\n\t\tcase option.Some[string] as u:\n\t\t\treturn IsSubscribed(s, u.Value)\n\t\tcase option.None:\n\t\t\treturn false\n\t\t}\n\t}\n\ttrue\n}",
+      "to": "func MatchesNotification(s Subscriptions, n Notification) bool {\n\tif n.Method == MethodResourcesUpdated {\n\t\tmatch NotificationURI(n) {\n\t\tcase option.Some[string] as u:\n\t\t\treturn IsSubscribed(s, u.Value)\n\t\tcase option.None:\n\t\t\treturn false\n\t\t}\n\t}\n\tfalse\n}",
+      "rule": "stdlib.md mcp: broadcast notifications are delivered regardless of resource URI subscriptions: SubscriptionFiltersNotifications, LiveSessionOrdersAndFilters, DeliversConcurrentNotifications.",
+      "killers": [
+        "std/mcp:law:SubscriptionFiltersNotifications"
+      ]
+    },
+    {
+      "name": "mcp-resources-cap-always-present",
+      "origin": "std mcp resources+events",
+      "file": "std/mcp/mcp.ergo",
+      "decl": "HandleFull",
+      "from": "\t\tcase option.None:\n\t\t\tjson.Absent\n\t\t}\n\t\tAnswered{ID: at, Result: json.Encode(json.Codec[Initialized]",
+      "to": "\t\tcase option.None:\n\t\t\tjson.Present{Value: ResourcesCapability{Subscribe: false, ListChanged: false}}\n\t\t}\n\t\tAnswered{ID: at, Result: json.Encode(json.Codec[Initialized]",
+      "rule": "stdlib.md mcp 1: initialize omits resources capability when no ResourceSet is present: ResourcesCapabilityMatchesServer.",
+      "killers": [
+        "std/mcp:law:ResourcesCapabilityMatchesServer"
+      ]
+    },
+    {
+      "name": "mcp-resources-read-wrong-error-code",
+      "origin": "std mcp resources+events",
+      "file": "std/mcp/mcp.ergo",
+      "decl": "HandleFull",
+      "from": "\t\tcase ResourceNotFound as nf:\n\t\t\treturn Refused{ID: at, Code: ResourceNotFoundCode, Message: \"resource not found: \\(nf.URI)\"}",
+      "to": "\t\tcase ResourceNotFound as nf:\n\t\t\treturn Refused{ID: at, Code: InvalidParams, Message: \"resource not found: \\(nf.URI)\"}",
+      "rule": "stdlib.md mcp 2: unknown resources/read URI returns JSON-RPC error code -32002: ResourceListAndReadRoundTrip, TransportsParityForResourcesAndEvents.",
+      "killers": [
+        "std/mcp:law:ResourceListAndReadRoundTrip"
+      ]
+    },
+    {
+      "name": "mcp-subscribe-ignores-filter",
+      "origin": "std mcp resources+events",
+      "file": "std/mcp/mcp.ergo",
+      "decl": "MatchesNotification",
+      "from": "\tif n.Method == MethodResourcesUpdated {\n\t\tmatch NotificationURI(n) {\n\t\tcase option.Some[string] as u:\n\t\t\treturn IsSubscribed(s, u.Value)",
+      "to": "\tif n.Method == MethodResourcesUpdated {\n\t\tmatch NotificationURI(n) {\n\t\tcase option.Some[string] as u:\n\t\t\tlet _ = u\n\t\t\treturn true",
+      "rule": "stdlib.md mcp: resources/subscribe delivers notifications/resources/updated only for subscribed URIs: SubscriptionFiltersNotifications, LiveSessionOrdersAndFilters, DeliversConcurrentNotifications.",
+      "killers": [
+        "std/mcp:law:SubscriptionFiltersNotifications"
+      ]
+    },
+    {
+      "name": "mcp-unsubscribe-keeps-subscription",
+      "origin": "std mcp resources+events",
+      "file": "std/mcp/mcp.ergo",
+      "decl": "UnsubscribeURI",
+      "from": "func UnsubscribeURI(s Subscriptions, uri string) {\n\ts.uris.Update(func(m Map[string, bool]) Map[string, bool] { m.Delete(uri) })\n}",
+      "to": "func UnsubscribeURI(s Subscriptions, uri string) {\n\tlet _ = s\n\tlet _ = uri\n}",
+      "rule": "stdlib.md mcp: resources/unsubscribe stops subsequent resource update deliveries for that URI: SubscriptionFiltersNotifications, LiveSessionOrdersAndFilters, SubscriptionAndLastEventIDReplay.",
+      "killers": [
+        "std/mcp:law:SubscriptionFiltersNotifications"
+      ]
     }
   ]
 }
