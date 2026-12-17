@@ -1576,6 +1576,7 @@
       "killers": ["compiler/cmd/ergo:law:TaskGenCheckNamesAGeneratedFileThatDiffers", "compiler/cmd/ergo:law:TaskGenCheckSeesAStaleOutput"]
     },
     {"name": "hygiene-cmd-moved-paths-call-dropped", "origin": "wf10 HYGIENE-PATH-RULES-HAVE-ERGO-TWINS r2", "file": "compiler/cmd/ergo/hygiene_cmd.ergo", "decl": "CheckRepoHygiene", "from": "\thygieneAppendAll(&findings, hygiene.MovedPathFindings(movedText, movedAt, movedHeads))\n", "to": "", "rule": "the moved-path rule is called over downstream/moved and the head trees, so a downstream/moved row while movedAt is unset fails the hygiene run.", "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]},
+    {"name":"mutants-cmd-non-ergo-row-counted-as-invalid","origin":"wf10 MUTANTS-ROWS-OF-NON-ERGO-FILES-STAY-ON-THE-GO-RUNNER","file":"compiler/cmd/ergo/mutants_cmd.ergo","decl":"mutantRowIsErgo","from":"\tstrings.HasSuffix(row.File, \".ergo\")\n","to":"\ttrue\n","rule":"A ledger row whose file is not .ergo is the Go runner's: the Ergo runner skips it (counted skipped, reason naming the Go runner) and leaves it out of --list, --check-apply and --check-touched; treating every row as .ergo schedules the C/C++/shell/TypeScript row and reports it invalid.","killers":["compiler/cmd/ergo:law:MutantsNonErgoRowsAreSkippedForTheGoRunner"]},
     {
       "name": "cmd-ergo-mutants-examples-build-fail-not-killed",
       "origin": "wf10 MUTANTS-ERGO-JUDGES-EXAMPLES-KILLERS-BY-RECORDED-CASES",

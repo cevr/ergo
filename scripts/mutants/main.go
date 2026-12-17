@@ -115,7 +115,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	flags.StringVar(&failLogs, "fail-logs", "", "-alpha: count each test's failures in the go test logs under `DIR`")
 	flags.Usage = func() {
 		fmt.Fprintln(stderr, "usage: go run ./scripts/mutants [flags] PACKAGE...   (PACKAGE: check, lower, a package dir or a ledger file)")
-		fmt.Fprintln(stderr, "it judges only a ledger with a .go row: a ledger none of whose rows names a .go file is judged by bin/ergo-self verify mutants --fresh PATH (or --check-apply, --check-touched BASE)")
+		fmt.Fprintln(stderr, "it judges a ledger with a .go row whole, and a ledger without one row by row: its rows whose file is not .ergo, leaving its .ergo rows to bin/ergo-self verify mutants --fresh PATH (or --check-apply, --check-touched BASE)")
 		flags.PrintDefaults()
 	}
 	if err := flags.Parse(args); err != nil {
@@ -229,11 +229,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "mutants: %v\n", err)
 			return 2
 		}
-		if err := requireGoRow(path, l); err != nil {
+		rows, _, err := goRows(path, l, stderr)
+		if err != nil {
 			fmt.Fprintf(stderr, "mutants: %v\n", err)
 			return 2
 		}
-		jobs = append(jobs, Job{Path: path, Ledger: l, Select: sel})
+		jobs = append(jobs, Job{Path: path, Ledger: l.goOnly(rows), Select: sel})
 		addScope(&cfg, scopeOf(cfg.Root, path))
 	}
 	// Every .ergo row is formatted and checked before and after its edit,
