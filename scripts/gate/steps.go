@@ -235,7 +235,14 @@ var buildErgoScript = &reviewedScript{
 	text: "sh scripts/build-ergo.sh",
 }
 
-func init() { reviewedScripts = append(reviewedScripts, buildErgoScript) }
+// hygieneScript runs the repository hygiene rules with the self-hosted
+// CLI that buildSelfStep wrote (ergo verify hygiene).
+var hygieneScript = &reviewedScript{
+	name: "hygiene rules",
+	text: "./bin/ergo-self verify hygiene",
+}
+
+func init() { reviewedScripts = append(reviewedScripts, buildErgoScript, hygieneScript) }
 
 // buildSelf is the step buildSelfStep. It needs buildCLIStep so the two
 // builders of bin/ergo never write it at once; build-ergo.sh stages each
@@ -496,7 +503,7 @@ func declareSteps(root string, packages []string) ([]*Step, error) {
 	// The rules of the tracked tree whose subject is no Go source
 	// (compiler/hygiene): the self-hosted CLI judges them, beside residue
 	// rules, which keeps the rules of the Go sources.
-	add(&Step{Name: "hygiene rules", Needs: []string{buildSelfStep}, Argv: []string{"./bin/ergo-self", "verify", "hygiene"}, Class: classFast})
+	add(&Step{Name: "hygiene rules", Needs: []string{buildSelfStep}, Argv: hygieneScript.command(), Class: classFast})
 	add(downstreamStep())
 	add(&Step{Name: "model baton", Needs: []string{buildCLIStep}, Argv: []string{"./bin/ergo", "test", "models/baton"}, Class: classHeavy})
 
