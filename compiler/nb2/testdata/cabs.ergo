@@ -10,7 +10,7 @@ import io
 // ergo:wait none (vouched: abs reads its argument and nothing else)
 extern c libc.abs func cAbs(x int32) int32 needs c.Foreign
 
-func main() needs Ambient, c.Foreign {
+func main() needs Ambient | c.Foreign {
 	let n = cAbs(int32(-42))
 	with context { io.Stdout: io.NewHost() } {
 		io.Stdout.Print("\(n)\n")
