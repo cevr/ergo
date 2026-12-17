@@ -176,7 +176,7 @@
       "origin": "bite-1 NB2-EMIT-START-OBJECT-IS-THE-TARGETS r1",
       "file": "compiler/obs/native/native.ergo",
       "decl": "targetFor",
-      "from": "\tcase option.None:\n\t\treturn refuse(path, obs.NotLowered{Path: path, Reason: \"the direct backend builds linux/amd64 and linux/arm64 executables, not \\(plat.OS)/\\(plat.Arch)\", Fix: fixNative})\n",
+      "from": "\tcase option.None:\n\t\treturn refuse(path, obs.NotLowered{Path: path, Reason: \"the direct backend builds linux/amd64, linux/arm64 and darwin/arm64 executables, not \\(plat.OS)/\\(plat.Arch)\", Fix: fixNative})\n",
       "to": "\tcase option.None:\n\t\temit.LinuxAmd64\n",
       "rule": "A platform with no Target is refused, never built as a linux/amd64 executable it cannot run.",
       "killers": ["compiler/obs/native:law:RecordBuildsOnlyForANamedTarget"]
