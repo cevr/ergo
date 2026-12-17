@@ -1,0 +1,1 @@
+ssg: include cycle: page > head > page
