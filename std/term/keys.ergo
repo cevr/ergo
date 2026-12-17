@@ -184,6 +184,19 @@ law DecodeNamesControls(token string) {
 	}
 }
 
+// DecodeNamesBytes: every single-byte value names the same key Decode
+// gives its rune text: space is a printable Char, a control byte is
+// never one, and delete is Backspace.
+law DecodeNamesBytes(n byteValue) {
+	let token = utf8.RuneText(rune(int(n)))
+	match Decode(token) {
+	case Char as c:
+		c.Text == token && int(n) >= 0x20 && int(n) != 0x7f
+	case _:
+		int(n) < 0x20 || int(n) == 0x7f
+	}
+}
+
 // byteKey is the key of the one byte c (token).
 func byteKey(c byte, token string) Key {
 	if c == 0x04 {
