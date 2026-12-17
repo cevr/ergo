@@ -109,6 +109,7 @@ Breaks execution of [architecture.md](architecture.md) into seven vertical, para
 - **Owns:** `compiler/tsffi/**` (`contract.ergo`, `bunffi.ergo`, `napi.ergo`, `dts.ergo`, `cheader.ergo`), `compiler/bindc/**` (native C-ABI call emission replacing `purego` Go stubs), `compiler/cmd/ergo/build_cmd.ergo` (`--lib` native output wiring).
 - **Dependencies:** `NB-1`, `NB-2`, existing [`compiler/bindc`](../../../compiler/bindc/abi.ergo) and `compiler/check/summary`.
 - **Scope:**
+  - **Outbound `extern c`** is specified in [interop.md, C interop](../../spec/interop.md#c-interop-extern-c): the declaration, its types, rows, linking (hosted Linux executables) and the calls on each ABI; its failing corpus program is `compiler/nb2/testdata/cabs.ergo`.
   - **Outbound `extern c`:** Connect `compiler/bindc`'s parsed C11 header + contract JSON directly to `compiler/nativeabi` so `extern c` emits direct SysV AMD64 / AAPCS64 `CALL` sequences (with `(ptr, len)` zero-copy marshaling for `in_buffer`/`reads` slices and strings) — zero `purego` and zero Go cgo overhead.
   - **Inbound `ergo build --lib -o DIR`:**
     - Emit compact native `.so` / `.dylib` + flat C header (`DIR/include/<pkg>.h`) with zero Go runtime, zero background GC threads, and zero `SIGURG`/`SIGSEGV` signal handlers.

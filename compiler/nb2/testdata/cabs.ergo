@@ -1,0 +1,18 @@
+// package prog
+import io
+
+// cabs: a direct extern c call (docs/spec/interop.md, "C interop: extern c").
+// The program declares the C standard library's abs, int abs(int), and
+// calls it on the native route with no Go in between: a SysV AMD64 or
+// AAPCS64 call to the symbol abs, which the link resolves from the C
+// library (libc on Linux, libSystem on darwin). Standard output is "42".
+
+// ergo:wait none (vouched: abs reads its argument and nothing else)
+extern c libc.abs func cAbs(x int32) int32 needs c.Foreign
+
+func main() needs Ambient, c.Foreign {
+	let n = cAbs(int32(-42))
+	with context { io.Stdout: io.NewHost() } {
+		io.Stdout.Print("\(n)\n")
+	}
+}
