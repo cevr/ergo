@@ -2,6 +2,7 @@ package v1
 
 import (
 	"runtime"
+	"runtime/debug"
 	"strconv"
 )
 
@@ -59,4 +60,15 @@ func PaceReading() int64 {
 //ergo:wait none
 func PaceGiveBack() {
 	runtime.GC()
+}
+
+// PaceAtEdgesStart is std pace's NewAtEdges setup on the Go route: the
+// collector's percent off and the memory limit set, so under AtEdges only
+// edges and the memory limit collect. The native route's row is a no-op:
+// the native runtime has no collector to turn off and no limit to set.
+//
+//ergo:wait none
+func PaceAtEdgesStart(limit int64) {
+	debug.SetGCPercent(-1)
+	debug.SetMemoryLimit(limit)
 }

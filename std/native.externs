@@ -549,6 +549,7 @@ syscall.Write	c	ergo_exec_pipe_sys_write	int,[]uint8	int
 github.com/cevr/ergo/runtime/v1.TaskLimitSteps	c	ergo_task_limit_steps	int	
 github.com/cevr/ergo/runtime/v1.PaceReading	c	ergo_alloc_reading		int64
 github.com/cevr/ergo/runtime/v1.PaceGiveBack	c	ergo_alloc_give_back		
+github.com/cevr/ergo/runtime/v1.PaceAtEdgesStart	pace	atedgesSetupNothing
 github.com/cevr/ergo/runtime/v1.TasksNewSupervisedSet	supervise	supervisedBody
 # std/actor's Actor is a native handle over compiler/nativert/actor.c
 # (docs/specs/native-backend/actor-rows.md rows 2, 2a, 2d and 3): its
