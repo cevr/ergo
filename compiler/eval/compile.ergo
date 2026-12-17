@@ -63,15 +63,12 @@ type CompileUnitCtx {
 	PkgPath         string,
 	S               store.Store,
 	K               expr.Pkg,
-	T               expr.Typer,
 	ExprTypes       []uint32,
 	InstStart       []uint32,
 	InstLen         []uint32,
 	InstPool        []uint32,
-	NumPNodes       int,
 	PkgMap          Map[string, uint32],
 	TypeCtx         TypeImportCtx,
-	FnByFileNode    Map[string, uint32],
 	PendingClosures []PendingClosure,
 	// Checked is the package nodes (by index) of the integer conversions
 	// the checker left unproven (its Narrows; types.md, Conversions 5).
@@ -264,6 +261,7 @@ func countPackagePNodes(k expr.Pkg) int {
 
 func buildUnitCtx(prog mut Program, pkgIdx uint32, pkgPath string, d load.Typed, pkgMap Map[string, uint32]) CompileUnitCtx {
 	let n = countPackagePNodes(d.K)
+	let kSlim = expr.WithReachDeps(expr.WithDeps(d.K, []expr.Dep{}), []expr.Dep{})
 	let mut exprTypes = []uint32{}
 	let mut instStart = []uint32{}
 	let mut instLen = []uint32{}
@@ -276,7 +274,7 @@ func buildUnitCtx(prog mut Program, pkgIdx uint32, pkgPath string, d load.Typed,
 		PkgIdx:  pkgIdx,
 		PkgPath: pkgPath,
 		S:       d.S,
-		K:       d.K,
+		K:       kSlim,
 		Visited: Map[string, uint32]{},
 		PkgMap:  pkgMap,
 	}
@@ -343,20 +341,17 @@ func buildUnitCtx(prog mut Program, pkgIdx uint32, pkgPath string, d load.Typed,
 		PkgIdx:          pkgIdx,
 		PkgPath:         pkgPath,
 		S:               d.S,
-		K:               d.K,
-		T:               d.T,
+		K:               kSlim,
 		ExprTypes:       exprTypes,
 		InstStart:       instStart,
 		InstLen:         instLen,
 		InstPool:        instPool,
-		NumPNodes:       n,
 		PkgMap:          pkgMap,
 		TypeCtx:         tctx,
-		FnByFileNode:    Map[string, uint32]{},
 		PendingClosures: []PendingClosure{},
 		Checked:         checked,
 		Bits:            bitsAt,
-		Shared:          Map[int, unitShared]{}.Put(0, unitShared{Parsed: d.K.Parsed, Kinds: d.K.Kinds, Ext: d.K.Ext, Foreign: d.K.Foreign, Ifaces: d.K.Ifaces}),
+		Shared:          Map[int, unitShared]{}.Put(0, unitShared{Parsed: kSlim.Parsed, Kinds: kSlim.Kinds, Ext: kSlim.Ext, Foreign: kSlim.Foreign, Ifaces: kSlim.Ifaces}),
 	}
 }
 
@@ -1315,8 +1310,112 @@ func compilePendingClosureBodies(prog mut Program, ctx mut CompileUnitCtx) {
 
 // CompileProgram compiles all packages in loadProg into a self-contained executable Program.
 func CompileProgram(loadProg load.Program) (Program, []EvalError) {
+	let (prog, errs, _) = compileProgramTracked(loadProg)
+	(prog, errs)
+}
+
+func compileProgramTracked(loadProg load.Program) (Program, []EvalError, int) {
 	let mut prog = NewProgram()
 	let errs = []EvalError{}
+	let nPkgs = loadProg.Loaded.Len()
+	for i in 0..nPkgs {
+		let dep = loadProg.Loaded[i]
+		let path = store.PathOf(dep.S)
+		prog.PkgPaths = prog.PkgPaths.Append(path)
+		let mut fnames = []string{}
+		let mut flines = []syntax.Lines{}
+		for f in 0..dep.K.Files.Len() {
+			fnames = fnames.Append(dep.K.Files[f].Name)
+			flines = flines.Append(syntax.LinesOf(syntax.SourceOf(dep.K.Parsed[f])))
+		}
+		prog.FileNames = prog.FileNames.Append(fnames)
+		prog.FileLines = prog.FileLines.Append(flines)
+		prog.FileParsed = prog.FileParsed.Append(dep.K.Parsed)
+	}
+	let pkgMap = BuildPkgPathMap(prog)
+	for i in 0..nPkgs {
+		let dep = loadProg.Loaded[i]
+		registerDepTypes(&prog, uint32(i), prog.PkgPaths[i], dep.S, dep.K, pkgMap)
+	}
+	let mut liveCtxs = 0
+	let mut peakLiveCtxs = 0
+	let mut allVars = [][]uint32{}
+	let mut allFns = [][]uint32{}
+	let mut allRefined = [][]uint32{}
+	for i in 0..nPkgs {
+		let d = load.TypeAt(loadProg, i)
+		let mut ctx = buildUnitCtx(&prog, uint32(i), prog.PkgPaths[i], d, pkgMap)
+		liveCtxs = liveCtxs + 1
+		if liveCtxs > peakLiveCtxs {
+			peakLiveCtxs = liveCtxs
+		}
+		let (vs, fns, refs) = registerDeclsForPkg(&prog, &ctx)
+		allVars = allVars.Append(vs)
+		allFns = allFns.Append(fns)
+		allRefined = allRefined.Append(refs)
+		liveCtxs = liveCtxs - 1
+	}
+	for i in 0..nPkgs {
+		let d = load.TypeAt(loadProg, i)
+		let mut ctx = buildUnitCtx(&prog, uint32(i), prog.PkgPaths[i], d, pkgMap)
+		liveCtxs = liveCtxs + 1
+		if liveCtxs > peakLiveCtxs {
+			peakLiveCtxs = liveCtxs
+		}
+		compileVarInitBodies(&prog, &ctx, allVars[i])
+		compileDeclFnBodies(&prog, &ctx, allFns[i])
+		compileRefinedParseFns(&prog, &ctx, allRefined[i])
+		compilePendingClosureBodies(&prog, &ctx)
+		liveCtxs = liveCtxs - 1
+	}
+	if nPkgs > 0 {
+		prog.RootPkg = uint32(nPkgs - 1)
+	}
+	ExtractWitnessMetadata(prog, loadProg, &prog.Witnesses, &prog.RefSpecs)
+	(prog, errs, peakLiveCtxs)
+}
+
+func isValidTypePoolEntry(tp TypePool, id uint32) bool {
+	int(id) < tp.Kind.Len()
+}
+
+law DeclNodeKeysUniquePerPkg(a uint32, b uint32) {
+	a == b || DefNodeKeyAt(a, 0) != DefNodeKeyAt(b, 0)
+}
+
+func compileCtxChainUnits(n int) []load.Unit {
+	let mut units = []load.Unit{}
+	for i in 0..n {
+		let isRoot = i == n-1
+		let pkgPath = if isRoot { "main" } else { "p\(i)" }
+		let pkgDir = if isRoot { "." } else { "p\(i)" }
+		let mut src = ""
+		for j in 0..i {
+			src = src + "import p\(j)\n"
+		}
+		if i == 0 {
+			src = src + "type Box0 { V int }\nvar Base0 = 1\nfunc Fn0(x int) int {\n\tlet add = func(y int) int { x + y }\n\tadd(Base0)\n}\n"
+		} else {
+			let prev = i - 1
+			src = src + "type Box\(i) { V int, Prev p\(prev).Box\(prev) }\nvar Base\(i) = p\(prev).Base\(prev) + 1\nfunc Fn\(i)(x int) int {\n\tlet add = func(y int) int { x + y }\n\tp0.Fn0(x) + p\(prev).Fn\(prev)(x) + add(Base\(i))\n}\n"
+		}
+		if isRoot {
+			src = src + "type Pos int where it > 0\n"
+		}
+		let fname = "\(pkgPath).ergo"
+		units = units.Append(load.Unit{
+			Tab:   load.TablesOf("", ""),
+			Files: []bind.File{bind.File{Name: fname, Parsed: syntax.Parse(src)}},
+			Paths: []string{fname},
+			Path:  pkgPath,
+			Dir:   pkgDir,
+		})
+	}
+	units
+}
+
+func compileCtxRetainingRef(loadProg load.Program) Program {
+	let mut prog = NewProgram()
 	let nPkgs = loadProg.Loaded.Len()
 	for i in 0..nPkgs {
 		let d = load.TypeAt(loadProg, i)
@@ -1362,13 +1461,102 @@ func CompileProgram(loadProg load.Program) (Program, []EvalError) {
 		prog.RootPkg = uint32(nPkgs - 1)
 	}
 	ExtractWitnessMetadata(prog, loadProg, &prog.Witnesses, &prog.RefSpecs)
-	(prog, errs)
+	prog
 }
 
-func isValidTypePoolEntry(tp TypePool, id uint32) bool {
-	int(id) < tp.Kind.Len()
+func compileCtxMapsEqual(a Map[string, uint32], b Map[string, uint32]) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for k, v in a {
+		match b.Get(k) {
+		case option.Some{Value: bv}:
+			if bv != v {
+				return false
+			}
+		case option.None:
+			return false
+		}
+	}
+	true
 }
 
-law DeclNodeKeysUniquePerPkg(a uint32, b uint32) {
-	a == b || DefNodeKeyAt(a, 0) != DefNodeKeyAt(b, 0)
+func compileCtxProgramsEqual(a Program, b Program) bool {
+	if a.RootPkg != b.RootPkg || a.PkgPaths.Len() != b.PkgPaths.Len() {
+		return false
+	}
+	for i in 0..a.PkgPaths.Len() {
+		if a.PkgPaths[i] != b.PkgPaths[i] {
+			return false
+		}
+	}
+	if a.Fns.Len() != b.Fns.Len() || a.Globals.Len() != b.Globals.Len() || a.Insns.Len() != b.Insns.Len() || a.Consts.Len() != b.Consts.Len() {
+		return false
+	}
+	for i in 0..a.Fns.Len() {
+		let fa = a.Fns[i]
+		let fb = b.Fns[i]
+		if fa.Name != fb.Name || fa.Pkg != fb.Pkg || fa.Kind != fb.Kind || fa.TypeIdx != fb.TypeIdx || fa.ParamCount != fb.ParamCount || fa.ParamStart != fb.ParamStart || fa.CapCount != fb.CapCount || fa.SlotCount != fb.SlotCount || fa.CodeStart != fb.CodeStart || fa.CodeLen != fb.CodeLen || fa.FailsType != fb.FailsType || fa.ReturnType != fb.ReturnType || fa.File != fb.File || fa.Node != fb.Node || fa.IsNative != fb.IsNative || fa.NativeID != fb.NativeID || fa.IsMethod != fb.IsMethod || fa.RecvName != fb.RecvName {
+			return false
+		}
+	}
+	if a.ParamTypes.Len() != b.ParamTypes.Len() || a.ParamMut.Len() != b.ParamMut.Len() || a.ParamNames.Len() != b.ParamNames.Len() {
+		return false
+	}
+	for i in 0..a.ParamTypes.Len() {
+		if a.ParamTypes[i] != b.ParamTypes[i] || a.ParamMut[i] != b.ParamMut[i] || a.ParamNames[i] != b.ParamNames[i] {
+			return false
+		}
+	}
+	for i in 0..a.Globals.Len() {
+		let ga = a.Globals[i]
+		let gb = b.Globals[i]
+		if ga.Pkg != gb.Pkg || ga.Name != gb.Name || ga.TypeIdx != gb.TypeIdx || ga.InitFn != gb.InitFn || ga.Slot != gb.Slot || ga.DefPNode != gb.DefPNode {
+			return false
+		}
+	}
+	if !compileCtxMapsEqual(a.FnByKey, b.FnByKey) || !compileCtxMapsEqual(a.FnByDefNode, b.FnByDefNode) || !compileCtxMapsEqual(a.GlobalByDef, b.GlobalByDef) {
+		return false
+	}
+	if a.Types.Kind.Len() != b.Types.Kind.Len() || a.Types.FieldName.Len() != b.Types.FieldName.Len() {
+		return false
+	}
+	for i in 0..a.Types.Kind.Len() {
+		if a.Types.Kind[i] != b.Types.Kind[i] || a.Types.Width[i] != b.Types.Width[i] || a.Types.Signed[i] != b.Types.Signed[i] || a.Types.Pkg[i] != b.Types.Pkg[i] || a.Types.Elem[i] != b.Types.Elem[i] || a.Types.Aux[i] != b.Types.Aux[i] || a.Types.Count[i] != b.Types.Count[i] || a.Types.Fails[i] != b.Types.Fails[i] || a.Types.Name[i] != b.Types.Name[i] {
+			return false
+		}
+	}
+	for i in 0..a.Types.FieldName.Len() {
+		if a.Types.FieldName[i] != b.Types.FieldName[i] || a.Types.FieldType[i] != b.Types.FieldType[i] {
+			return false
+		}
+	}
+	if !compileCtxMapsEqual(a.Types.DeclToType, b.Types.DeclToType) {
+		return false
+	}
+	for i in 0..a.Insns.Len() {
+		let ia = a.Insns[i]
+		let ib = b.Insns[i]
+		if ia.Op != ib.Op || ia.Aux != ib.Aux || ia.A != ib.A || ia.B != ib.B || ia.C != ib.C || ia.Node != ib.Node || ia.File != ib.File {
+			return false
+		}
+	}
+	if a.RefinedTypes.Len() != b.RefinedTypes.Len() || a.RefinedParses.Len() != b.RefinedParses.Len() {
+		return false
+	}
+	for i in 0..a.RefinedTypes.Len() {
+		if a.RefinedTypes[i] != b.RefinedTypes[i] || a.RefinedParses[i] != b.RefinedParses[i] {
+			return false
+		}
+	}
+	true
+}
+
+law CompileProgramLiveUnitContextsDoNotGrowWithPackages(size uint8) {
+	let n = 2 + int(size%uint8(7))
+	let lp2 = load.LoadAll(compileCtxChainUnits(2), []types.Iface{}, 1)
+	let lpn = load.LoadAll(compileCtxChainUnits(n), []types.Iface{}, 1)
+	let (_, errs2, peak2) = compileProgramTracked(lp2)
+	let (pn, errsn, peakN) = compileProgramTracked(lpn)
+	errs2.Len() == 0 && errsn.Len() == 0 && peak2 == 1 && peakN == peak2 && compileCtxProgramsEqual(pn, compileCtxRetainingRef(lpn))
 }
