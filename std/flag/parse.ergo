@@ -276,6 +276,20 @@ func validateFlags(flags []Flag) fails Invalid {
 	}
 }
 
+// ParseRejectsDoubledSpelling: a set that declares a spelling twice fails
+// Invalid naming it, even when help is asked.
+law ParseRejectsDoubledSpelling(askHelp bool) {
+	let s = Set{Name: "law", Usage: "", Flags: []Flag{Bool("dup", false, ""), String("dup", "", "")}, Args: []ArgSpec{}}
+	let args = if askHelp { []string{"-h"} } else { []string{} }
+	Parse(s, args) catch {
+	case Invalid as inv:
+		return inv.Name == "dup"
+	case _:
+		return false
+	}
+	false
+}
+
 // doubled is the first spelling (a long name or an alias) that flags
 // declare twice, or None. Each spelling is compared with those before it:
 // no map is built for the few flags of a command line (FLAG-FLOOR).
