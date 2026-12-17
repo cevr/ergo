@@ -90,6 +90,20 @@ func ParseNote(line string) NoteInput {
 	}
 }
 
+// ClearNeedsYes: "y" and "yes" are Yes in any case and with spaces around
+// them, and spaces around any answer do not change what it reads as.
+law ClearNeedsYes(answer string, n int) {
+	let pad = strings.Repeat(" ", if n < 0 { 0 } else { n % 4 })
+	for w in []string{"y", "yes", "Y", "YES", "Yes"} {
+		match ParseAnswer(pad + w + pad) {
+		case Yes:
+		case No:
+			return false
+		}
+	}
+	ParseAnswer(pad+answer+pad) == ParseAnswer(answer)
+}
+
 // ParseAnswer reads line in Confirming.
 func ParseAnswer(line string) Answer {
 	let a = strings.ToLower(strings.TrimSpace(line))

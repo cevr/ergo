@@ -4,6 +4,7 @@
 // every file once, at the start, into a memory.Source.
 
 import fs
+import fstest
 import ssg/memory
 import ssg/site
 import strings
@@ -105,4 +106,21 @@ func Write(out string, outputs []site.Output) []string fails Unwritable needs fs
 		wrote = wrote.Append(path)
 	}
 	wrote
+}
+
+// WriteMakesFolders: Write makes the folders an output's path needs, writes
+// its text there whole, and returns the path it wrote.
+law WriteMakesFolders(s string) {
+	let out = fstest.NewMemory()
+	let wrote = with context { fs.Writes: out } {
+		Write("public", []site.Output{site.Output{Path: "d/e.html", Text: s}})
+	} catch {
+	case Unwritable:
+		return false
+	}
+	let back = out.ReadFile("public/d/e.html") catch {
+	case _:
+		return false
+	}
+	wrote == []string{"public/d/e.html"} && back == s
 }

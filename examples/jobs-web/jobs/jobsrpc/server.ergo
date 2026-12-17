@@ -34,12 +34,12 @@ func handle[R](tag string, payload string, answer func(r Request) jobsapi.Outcom
 		case rpc.Unrepresentable as u:
 			return rpc.Refuse[string](u)
 		}
+	case ListRequest:
 	case WorkRequest as r:
 		exactWorkRequest(r) catch {
 		case rpc.Unrepresentable as u:
 			return rpc.Refuse[string](u)
 		}
-	case _:
 	}
 	match answer(req) {
 	case jobsapi.Done as done:

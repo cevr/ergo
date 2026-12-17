@@ -1,0 +1,27 @@
+{
+  "about": "forge's application mutants; each is judged by the example's laws, tests and cases (scripts/examples), not by a compiler test. Paths are from the repository root.",
+  "mutants": [
+    {
+      "name": "forge-craft-stock-guard-after-cost",
+      "origin": "wf10/TESTS-EXAMPLES-FORGE-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/forge/forge/machine.ergo",
+      "from": "\tif s.Count <= 0 {\n",
+      "to": "\tif s.Count <= 0 && credit >= s.Cost {\n",
+      "rule": "A key of an empty slot is refused as no stock whatever the credit: the guards run slot, stock, cost in that order (law GuardsRefuse). ForgeTakesOne only sees a Reject, so it misses the wrong kind.",
+      "killers": [
+        "examples/forge/forge:law:GuardsRefuse"
+      ]
+    },
+    {
+      "name": "forge-script-duration-takes-a-sign",
+      "origin": "wf10/TESTS-EXAMPLES-FORGE-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/forge/drive/script.ergo",
+      "from": "\t\tif n < 0 || strings.HasPrefix(digits, \"+\") {\n",
+      "to": "\t\tif strings.HasPrefix(digits, \"+\") {\n",
+      "rule": "A script time has no sign: -1s is not a time (the refusal names the text), not a time that goes back. ShowReads only reads times Show wrote, which are never negative.",
+      "killers": [
+        "examples/forge/drive:RefusesBadLines"
+      ]
+    }
+  ]
+}

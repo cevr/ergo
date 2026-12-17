@@ -238,7 +238,7 @@ func flagLoop(args []string, interleave bool) string {
 // the only place a law runs.
 func flagProbe(t *testing.T, lists [][]string) (string, []string) {
 	t.Helper()
-	src, err := os.ReadFile("testdata/flagprobe/main.ergo")
+	src, err := os.ReadFile("../../../conformance/check/accept/lower/flagprobe/main.ergo")
 	if err != nil {
 		t.Fatal(err)
 	}

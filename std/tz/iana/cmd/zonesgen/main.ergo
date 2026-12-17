@@ -1,12 +1,14 @@
 // zonesgen writes runtime/tzdata/zones.bin and std/tz/iana/zones.ergo,
 // std's copies of the IANA time zone database: the bytes, and the same
-// bytes as the Ergo string literal the native route reads. Run it from
-// the repository root once per IANA release:
+// bytes as the Ergo string literal the native route reads. ergo.work's
+// gen tzzones runs it from the repository root on the pinned source,
+// std/tz/iana/zic/zoneinfo.zip, and its release name:
 //
-//	bin/ergo run ./std/tz/iana/cmd/zonesgen -- -check
+//	ergo task gen tzzones          # write both files
+//	ergo task gen --check tzzones  # fail when either is not what it writes
 //
-// Its source is an IANA release compiled to TZif by zic: by default the
-// zoneinfo.zip of the Go toolchain named by GOROOT, which Go's
+// Its source is an IANA release compiled to TZif by zic. With no -from,
+// it is the zoneinfo.zip of the Go toolchain named by GOROOT, which Go's
 // lib/time/update.bash builds from the release named by its DATA= line.
 // -from takes another zip or a zic output directory, -version its
 // release name, -out the binary file and -ergo the Ergo source.

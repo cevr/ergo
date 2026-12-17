@@ -22,6 +22,28 @@ func History(l Log, id string) []backup.Event { maps.GetOr(l.cells.Get().streams
 
 func Current(l Log, id string) backup.State { maps.GetOr(l.cells.Get().states, id, backup.Absent) }
 
+// TheStoreAgreesWithTheReference: a Log records what the reference
+// records: after a drawn script, each backup's history is Simulate's log
+// of it, and its state is what that log replays to.
+law TheStoreAgreesWithTheReference(seed int) {
+	let script = backup.Script(seed, 40)
+	let log = backup.Simulate(script)
+	with context { backup.Backups: NewLog() } {
+		for c in script {
+			let _ = backup.Backups.Send(c) catch {
+			case backup.Rejection:
+				[]backup.Event{}
+			}
+		}
+		for id in []string{"a", "b"} {
+			if backup.Backups.History(id) != backup.Of(log, id) || backup.Backups.Current(id) != backup.Replay(backup.Of(log, id)) {
+				return false
+			}
+		}
+		true
+	}
+}
+
 // Send decides c against the snapshot, then appends the events to the
 // backup's stream and evolves the snapshot by each of them.
 func Send(l Log, c backup.Command) []backup.Event fails backup.Rejection {

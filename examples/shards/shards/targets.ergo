@@ -97,14 +97,17 @@ type Targets {
 	Erase(r Ref) int,
 
 	// WriteTakesTheSize: an acknowledged write takes exactly the share's
-	// size.
-	law WriteTakesTheSize(disk string, size int) {
-		let t = Disk{Device: disk, Size: size}
-		let r = Write(t) catch {
-		case Refused:
-			return true
+	// size, on a disk and on a tape.
+	law WriteTakesTheSize(disk string, code string, size int) {
+		let mut ok = true
+		for t in []Share{Disk{Device: disk, Size: size}, Tape{Label: code, Size: size}} {
+			let r = Write(t) catch {
+			case Refused:
+				Ref{ID: "", Size: SizeOf(t)}
+			}
+			ok = ok && r.Size == SizeOf(t)
 		}
-		r.Size == SizeOf(t)
+		ok
 	},
 	// EraseGivesBack: a erase gives back the size of its write.
 	law EraseGivesBack(id string, size int) {

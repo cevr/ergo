@@ -398,6 +398,15 @@ test-fs-flags-arm64: $(HOST_SRCS) ergo_fs_flags_test.c ergo_rt.h
 # under ASan and UBSan on a start read to its end and waited, an
 # interactive cat written, closed, read with a chunk put back and stopped,
 # and a replay; every handle dropped at the end.
+.PHONY: ergo_slots_test
+
+# The columnar typed-slot handle's and step trace's freestanding laws
+# (ergo_slots_test.c): linked with no libc over the freestanding runtime.
+ergo_slots_test: $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_slots.c ergo_slots_test.c free_start.c ergo_rt.h
+	$(CC) $(CFLAGS) $(FREE_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_slots.c free_start.c ergo_slots_test.c -o ergo_slots_test_bin
+	$(BOUND) ./ergo_slots_test_bin
+	rm -f ergo_slots_test_bin
+
 test-exec-running: $(HOST_SRCS) ergo_exec_test.c ergo_rt.h
 	$(CC) $(CFLAGS) $(ASAN_FLAGS) $(HOST_SRCS) ergo_exec_test.c -o ergo_exec_test_bin
 	printf 'start  30 30 313a33303a303a313a33303a303a323a7368303a303a31333a2f7573722f62696e3a2f62696e313a32323a2d6333303a6563686f206f75743b206563686f20657272203e26323b2065786974203331383a504154483d2f7573722f62696e3a2f62696e\npid\ndrain\nwait\nstart  31 30 313a33303a303a313a33303a303a333a636174303a303a31333a2f7573722f62696e3a2f62696e313a3031383a504154483d2f7573722f62696e3a2f62696e\nwrite 696e0a\nclosein\nreader\nnext\nunread 78 31\ndrain\nstop\nreplay 37 31 61 30 62 31\ndrain\nstop\n' | $(BOUND) ./ergo_exec_test_bin

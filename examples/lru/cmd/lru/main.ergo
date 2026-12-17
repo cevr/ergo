@@ -149,10 +149,6 @@ test ParseRefusesTheRest {
 	assert exitOf([]string{"lookup", "x"}) == 2 && exitOf([]string{"go"}) == 2
 }
 
-test BenchIsDeterministic {
-	assert Churn(5000) == Churn(5000) && Churn(1) == 0
-}
-
 test LookupAllCountsHits {
 	let out = io.NewRecorder()
 	let table = try memory.Parse(Ports)

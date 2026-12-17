@@ -27,6 +27,23 @@ type catObs {
 	Final  bool,
 }
 
+func pathsModelTestsShowAct(a catAct) string {
+	match a {
+	case CatPublish:
+		"CatPublish"
+	case CatSellOut:
+		"CatSellOut"
+	case CatRestock:
+		"CatRestock"
+	case CatRetire:
+		"CatRetire"
+	}
+}
+
+func pathsModelTestsShowVal(v catObs) string {
+	"catObs{Status: \"\(v.Status)\", Final: \(v.Final)}"
+}
+
 type catOpenErr { Message string }
 
 type catDriveErr { Message string }
@@ -214,45 +231,38 @@ func Show(st catModelStage) catObs {
 // CatalogListingModelTemporal proves catalog.Step agrees with the listing lifecycle
 // model and satisfies Always(retired -> Always(retired)) and Always(final <-> retired).
 law CatalogListingModelTemporal() {
-	let cfg = gen.Config{Seed: uint64(1), Cases: 24, Shrinks: 0, MaxDraws: 512, MaxRejected: 10}
-	let outcome = gen.Check(cfg, func() bool fails gen.Rejected needs gen.Draws {
-		let m = testing.Model[catState, catAct, catObs]{
-			Start: catState{Status: "draft"},
-			Offer: func(st catState) catAct needs gen.Draws {
-				let _ = st
-				gen.OneOf(catSignals)
-			},
-			Step: func(st catState, act catAct) (catState, catObs) {
-				let (next, _) = catStep(st, act)
-				(next, catProject(next))
-			},
-		}
-		let isRetired = temporal.Named("retired", func(v catObs) bool { v.Status == "retired" })
-		let finalMatches = temporal.Named("final-matches", func(v catObs) bool { v.Final == (v.Status == "retired") })
-		let formulas = []temporal.Formula[catObs]{
-			temporal.Always(finalMatches),
-			temporal.Always(temporal.Implies(isRetired, temporal.Always(isRetired))),
-		}
-		let stage = catModelStage{status: sync.NewRef(machines.Initial(Listing))}
-		testing.AgreesAnd(m, stage, 12, formulas) catch {
-		case testing.Diverged[catAct, catObs], testing.TemporalBreach[catAct, catObs], testing.Refused:
-			return false
-		}
-		true
-	})
-	match outcome {
-	case gen.Held:
-		true
-	case gen.Refuted, gen.GaveUp:
-		false
+	let m = testing.Model[catState, catAct, catObs]{
+		Start: catState{Status: "draft"},
+		Offer: func(st catState) catAct needs gen.Draws {
+			let _ = st
+			gen.OneOf(catSignals)
+		},
+		Step: func(st catState, act catAct) (catState, catObs) {
+			let (next, _) = catStep(st, act)
+			(next, catProject(next))
+		},
 	}
+	let isRetired = temporal.Named("retired", func(v catObs) bool { v.Status == "retired" })
+	let finalMatches = temporal.Named("final-matches", func(v catObs) bool { v.Final == (v.Status == "retired") })
+	let formulas = []temporal.Formula[catObs]{
+		temporal.Always(finalMatches),
+		temporal.Always(temporal.Implies(isRetired, temporal.Always(isRetired))),
+	}
+	let d = testing.FirstDivergenceAnd(m, func() testing.Stage[catAct, catObs] { catModelStage{status: sync.NewRef(machines.Initial(Listing))} }, 12, formulas, gen.Defaults(), pathsModelTestsShowAct, pathsModelTestsShowVal)
+	match d {
+	case option.Some[string] as t:
+		assert t.Value == ""
+	case option.None:
+	}
+	assert d == option.None
+	true
 }
 
 // SampleAndCountAgreeWithRun proves catalog.Run matches step-by-step transitions,
 // Sample builds n products with the documented status/stock/title/tag pattern,
 // and Count tallies every status and sums stock only for Listed products.
 law SampleAndCountAgreeWithRun() {
-	let cfg = gen.Config{Seed: uint64(1), Cases: 24, Shrinks: 0, MaxDraws: 1024, MaxRejected: 10}
+	let cfg = gen.Config{..gen.Defaults(), Seed: uint64(1), Cases: 24, MaxDraws: 1024, MaxRejected: 10}
 	let allEvents = []Event{Publish, SellOut, Restock, Retire}
 	let allStatuses = []Status{Draft, Listed, SoldOut, Retired}
 	let outcome = gen.Check(cfg, func() bool fails gen.Rejected needs gen.Draws {

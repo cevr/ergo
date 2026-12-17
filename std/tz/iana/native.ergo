@@ -1,6 +1,6 @@
 // The native bodies of tz/iana's Go-bound externs (std/native.externs):
 // Release, Names and TZif read std's own copy of the IANA database, the
-// bytes in zones.ergo (scripts/tzdata writes both it and
+// bytes in zones.ergo (cmd/zonesgen writes both it and
 // runtime/tzdata/zones.bin), in the format runtime/tzdata/tzdata.go reads:
 // the lines "ergo-tz 1", "iana <release>" and the source digest, then one
 // entry per zone, a big-endian 16-bit name length, the name, a big-endian

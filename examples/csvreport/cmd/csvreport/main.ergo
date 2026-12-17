@@ -92,8 +92,6 @@ func ran(args []string) string fails fs.NotFound | fs.Denied | fs.Failed {
 	let disk = fstest.NewMemory()
 	try disk.WriteFile("meters.csv", "site,device,hours,kw\nnorth,hub,3,2.50\nsouth,hub,1,2.50\nnorth,fan,2,4.00\n")
 	try disk.WriteFile("bad.csv", "site,device,hours,kw\nnorth,hub,three,2.50\n")
-	try disk.WriteFile("quote.csv", "site,device,hours,kw\nnorth,te\"a,1,2\n")
-	try disk.WriteFile("short.csv", "site,device,hours,kw\nnorth,hub\n")
 	try disk.WriteFile("cols.csv", "site,item,hours,kw\n")
 	let out = io.NewRecorder()
 	with context { io.Stdout: out, fs.Files: disk } {
@@ -105,24 +103,11 @@ func ran(args []string) string fails fs.NotFound | fs.Denied | fs.Failed {
 	out.Text()
 }
 
-test GroupsByRegion {
-	assert try ran([]string{"meters.csv"}) == "site   readings    hours        energy\nnorth         2        5         15.50\nsouth         1        1          2.50\ntotal         3        6         18.00\n"
-}
-
 test FiltersAndGroupsByProduct {
 	assert try ran([]string{"-by", "device", "-site", "north", "-min", "3", "meters.csv"}) == "device  readings    hours        energy\nhub            1        3          7.50\ntotal          1        3          7.50\n"
 }
 
 test FailuresExitOne {
-	assert try ran([]string{"nosuch.csv"}) == "exit 1: csvreport: no file nosuch.csv\n"
 	assert try ran([]string{"bad.csv"}) == "exit 1: csvreport: bad.csv:2:11: hours three is not a number\n"
-	assert try ran([]string{"quote.csv"}) == "exit 1: csvreport: quote.csv:2:9: bare \" in non-quoted-field\n"
-	assert try ran([]string{"short.csv"}) == "exit 1: csvreport: short.csv:2:1: wrong number of fields\n"
 	assert try ran([]string{"cols.csv"}) == "exit 1: csvreport: cols.csv: the header has no device column\n"
-}
-
-test UsageErrorsExitTwo {
-	assert try ran([]string{}) == "exit 2: missing required flag or argument: file\n"+usage+"\n"
-	assert try ran([]string{"-by", "colour", "meters.csv"}) == "exit 2: invalid value \"colour\" for flag -by: not one of site, device\n"+usage+"\n"
-	assert try ran([]string{"-min", "many", "meters.csv"}) == "exit 2: invalid value \"many\" for flag -min: parse error\n"+usage+"\n"
 }

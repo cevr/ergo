@@ -31,6 +31,25 @@ type bkObs {
 	ReplayAgrees bool,
 }
 
+func pathsModelTestsShowAct(a bkAct) string {
+	match a {
+	case BkActPlan:
+		"BkActPlan"
+	case BkActStoreGood:
+		"BkActStoreGood"
+	case BkActStoreWrong:
+		"BkActStoreWrong"
+	case BkActVerify:
+		"BkActVerify"
+	case BkActAbort:
+		"BkActAbort"
+	}
+}
+
+func pathsModelTestsShowVal(v bkObs) string {
+	"bkObs{Status: \(v.Status), Hist: \(v.Hist), ReplayAgrees: \(v.ReplayAgrees)}"
+}
+
 type bkOpenErr { Message string }
 
 type bkDriveErr { Message string }
@@ -243,34 +262,28 @@ func Show(st bkModelStage) bkObs {
 // BackupLogModelTemporal proves backup memory.Log agrees with the lifecycle model
 // and satisfies Always(replayEqualsCurrent) and Always(terminal -> Always(terminal)).
 law BackupLogModelTemporal() {
-	let cfg = gen.Config{Seed: uint64(1), Cases: 20, Shrinks: 0, MaxDraws: 256, MaxRejected: 10}
-	let outcome = gen.Check(cfg, func() bool fails gen.Rejected needs gen.Draws {
-		let m = testing.Model[bkState, bkAct, bkObs]{
-			Start: bkState{Status: 0, Hist: 0},
-			Offer: func(st bkState) bkAct needs gen.Draws {
-				let _ = st
-				gen.OneOf(bkSignals)
-			},
-			Step: func(st bkState, act bkAct) (bkState, bkObs) {
-				let (next, _) = bkStep(st, act)
-				(next, bkProject(next))
-			},
-		}
-		let isTerm = temporal.Named("terminal", func(v bkObs) bool { v.Status == 3 || v.Status == 4 })
-		let formulas = []temporal.Formula[bkObs]{
-			temporal.Always(temporal.Named("replay-agrees", func(v bkObs) bool { v.ReplayAgrees })),
-			temporal.Always(temporal.Implies(isTerm, temporal.Always(isTerm))),
-		}
-		testing.AgreesAnd(m, bkModelStage{log: NewLog()}, 10, formulas) catch {
-		case testing.Diverged[bkAct, bkObs], testing.TemporalBreach[bkAct, bkObs], testing.Refused:
-			return false
-		}
-		true
-	})
-	match outcome {
-	case gen.Held:
-		true
-	case gen.Refuted, gen.GaveUp:
-		false
+	let m = testing.Model[bkState, bkAct, bkObs]{
+		Start: bkState{Status: 0, Hist: 0},
+		Offer: func(st bkState) bkAct needs gen.Draws {
+			let _ = st
+			gen.OneOf(bkSignals)
+		},
+		Step: func(st bkState, act bkAct) (bkState, bkObs) {
+			let (next, _) = bkStep(st, act)
+			(next, bkProject(next))
+		},
 	}
+	let isTerm = temporal.Named("terminal", func(v bkObs) bool { v.Status == 3 || v.Status == 4 })
+	let formulas = []temporal.Formula[bkObs]{
+		temporal.Always(temporal.Named("replay-agrees", func(v bkObs) bool { v.ReplayAgrees })),
+		temporal.Always(temporal.Implies(isTerm, temporal.Always(isTerm))),
+	}
+	let d = testing.FirstDivergenceAnd(m, func() testing.Stage[bkAct, bkObs] { bkModelStage{log: NewLog()} }, 10, formulas, gen.Defaults(), pathsModelTestsShowAct, pathsModelTestsShowVal)
+	match d {
+	case option.Some[string] as t:
+		assert t.Value == ""
+	case option.None:
+	}
+	assert d == option.None
+	true
 }

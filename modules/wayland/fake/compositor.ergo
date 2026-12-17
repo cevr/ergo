@@ -1,0 +1,1448 @@
+// Package fake is a deterministic in-memory Wayland server
+// (NATIVE-HOSTS; stdlib.md, UI window host 4; docs/specs/native-window-host.md
+// section 6): it speaks the real wire bytes over a client.FakeTransport,
+// with no sockets and no clock. It validates every message header, bound
+// object, opcode and argument, answers sync, advertises its globals,
+// sends xdg configures a client must ack_configure before it attaches,
+// answers nothing it was not asked: a ping it sends is the client's to
+// pong. A violation ends the connection with a typed wl_display.error,
+// recorded as a ProtocolViolation. Committed shm buffers are snapshotted
+// as ARGB8888 pixels with their damage, and a replaced buffer is released
+// to the client. Script injects pointer, keyboard, configure, ping and
+// close events in order, so window laws run against the same bytes a
+// live compositor sends.
+
+import bits
+import github.com/cevr/ergo/modules/wayland/client
+import github.com/cevr/ergo/modules/wayland/wire
+import net
+import option
+import queue
+import slices
+import sync
+import ui/scene
+
+// ProtocolViolation is a wl_display.error the compositor sent the
+// client: the object it faulted, the protocol error code (0 invalid
+// object, 1 invalid method), and why.
+type ProtocolViolation { Object uint32, Code uint32, Message string }
+
+// Committed is the buffer last committed, as the compositor holds it:
+// its size, its pixels row after row as ARGB8888 bytes (B, G, R, A), and
+// the damage rectangles of its commit.
+type Committed { Width int, Height int, Pixels []byte, Damage []scene.Rect }
+
+// Scripted is what the fake compositor sends the client: the pointer
+// entering, moving, pressing or releasing a button (BTN_LEFT is 0x110),
+// an axis, the keyboard's xkb modifier masks (Shift 1, Control 4, Mod1
+// 8, Mod4 64), a key by evdev code, a configure, a close, or a ping of
+// the given serial.
+type Scripted =
+	| PointerEnter{X int, Y int}
+	| PointerMotion{X int, Y int}
+	| PointerButton{Button uint32, Pressed bool}
+	| PointerAxis{Axis uint32, Value float64}
+	| KeyModifiers{Depressed uint32, Latched uint32, Locked uint32, Group uint32}
+	| KeyPress{Evdev uint32, Pressed bool}
+	| Configure{Width int, Height int}
+	| CloseRequest{}
+	| Ping{Serial uint32}
+
+// errInvalidObject and errInvalidMethod are wl_display.error codes.
+let errInvalidObject = uint32(0)
+let errInvalidMethod = uint32(1)
+
+// DisplayId is wl_display's object id; the protocol fixes it at 1.
+let displayId = uint32(1)
+
+// Opcodes, mirroring modules/wayland/proto's: a request's opcode is its
+// index among the interface's requests, an event's among its events.
+let opDisplaySync = uint16(0)
+let opDisplayGetRegistry = uint16(1)
+let evDisplayError = uint16(0)
+let evDisplayDeleteId = uint16(1)
+let opRegistryBind = uint16(0)
+let evRegistryGlobal = uint16(0)
+let evCallbackDone = uint16(0)
+let opCompositorCreateSurface = uint16(0)
+let opCompositorCreateRegion = uint16(1)
+let opSurfaceDestroy = uint16(0)
+let opSurfaceAttach = uint16(1)
+let opSurfaceDamage = uint16(2)
+let opSurfaceFrame = uint16(3)
+let opSurfaceCommit = uint16(6)
+let opSurfaceDamageBuffer = uint16(9)
+let opShmCreatePool = uint16(0)
+let opShmRelease = uint16(1)
+let evShmFormat = uint16(0)
+let opPoolCreateBuffer = uint16(0)
+let opPoolDestroy = uint16(1)
+let opPoolResize = uint16(2)
+let opBufferDestroy = uint16(0)
+let evBufferRelease = uint16(0)
+let opWmBaseDestroy = uint16(0)
+let opWmBaseCreatePositioner = uint16(1)
+let opWmBaseGetXdgSurface = uint16(2)
+let opWmBasePong = uint16(3)
+let evWmBasePing = uint16(0)
+let opXdgSurfaceDestroy = uint16(0)
+let opXdgSurfaceGetToplevel = uint16(1)
+let opXdgSurfaceGetPopup = uint16(2)
+let opXdgSurfaceSetWindowGeometry = uint16(3)
+let opXdgSurfaceAckConfigure = uint16(4)
+let evXdgSurfaceConfigure = uint16(0)
+let opToplevelDestroy = uint16(0)
+let opToplevelSetParent = uint16(1)
+let opToplevelSetTitle = uint16(2)
+let opToplevelSetAppId = uint16(3)
+let opToplevelShowWindowMenu = uint16(4)
+let opToplevelMove = uint16(5)
+let opToplevelResize = uint16(6)
+let opToplevelSetMaxSize = uint16(7)
+let opToplevelSetMinSize = uint16(8)
+let opToplevelSetMaximized = uint16(9)
+let opToplevelUnsetMaximized = uint16(10)
+let opToplevelSetFullscreen = uint16(11)
+let opToplevelUnsetFullscreen = uint16(12)
+let opToplevelSetMinimized = uint16(13)
+let evToplevelConfigure = uint16(0)
+let evToplevelClose = uint16(1)
+let opSeatGetPointer = uint16(0)
+let opSeatGetKeyboard = uint16(1)
+let opSeatGetTouch = uint16(2)
+let opSeatRelease = uint16(3)
+let evSeatCapabilities = uint16(0)
+let evSeatName = uint16(1)
+let opPointerSetCursor = uint16(0)
+let opPointerRelease = uint16(1)
+let evPointerEnter = uint16(0)
+let evPointerMotion = uint16(2)
+let evPointerButton = uint16(3)
+let evPointerAxis = uint16(4)
+let evPointerFrame = uint16(5)
+let opKeyboardRelease = uint16(0)
+let evKeyboardKey = uint16(3)
+let evKeyboardModifiers = uint16(4)
+
+// Object kinds the fake binds.
+let kDisplay = 0
+let kRegistry = 1
+let kCompositor = 2
+let kShm = 3
+let kWmBase = 4
+let kSeat = 5
+let kSurface = 6
+let kXdgSurface = 7
+let kToplevel = 8
+let kPool = 9
+let kBuffer = 10
+let kPointer = 11
+let kKeyboard = 12
+let kCallback = 13
+let kRegion = 14
+let kPositioner = 15
+let kTouch = 16
+let kPopup = 17
+
+// globalDef is one advertised wl_registry global.
+type globalDef { Name uint32, Iface string, Version uint32 }
+
+// globalDefs is the fake's advertised globals, in name order.
+func globalDefs() []globalDef {
+	[]globalDef{
+		globalDef{Name: uint32(1), Iface: "wl_compositor", Version: uint32(5)},
+		globalDef{Name: uint32(2), Iface: "wl_shm", Version: uint32(1)},
+		globalDef{Name: uint32(3), Iface: "xdg_wm_base", Version: uint32(2)},
+		globalDef{Name: uint32(4), Iface: "wl_seat", Version: uint32(5)},
+	}
+}
+
+// fakeObject is one bound object and the state its kind keeps.
+type fakeObject {
+	id            uint32,
+	kind          int,
+	poolSize      int,
+	fd            int,
+	pool          uint32,
+	offset        int,
+	w             int,
+	h             int,
+	stride        int,
+	format        uint32,
+	surf          uint32,
+	pendingSerial uint32,
+	hasPending    bool,
+	acked         bool,
+	xdg           uint32,
+	attachBuf     uint32,
+	presentedBuf  uint32,
+	minW          int,
+	minH          int,
+	maxW          int,
+	maxH          int,
+	maximized     bool,
+	fullscreen    bool,
+	minimized     bool,
+	damage        []scene.Rect,
+}
+
+// obj is a fresh bound object with no kind state yet.
+func obj(id uint32, kind int) fakeObject {
+	fakeObject{id: id, kind: kind, poolSize: 0, fd: 0, pool: uint32(0), offset: 0, w: 0, h: 0, stride: 0, format: uint32(0), surf: uint32(0), pendingSerial: uint32(0), hasPending: false, acked: false, xdg: uint32(0), attachBuf: uint32(0), presentedBuf: uint32(0), minW: 0, minH: 0, maxW: 0, maxH: 0, maximized: false, fullscreen: false, minimized: false, damage: []scene.Rect{}}
+}
+
+// fdCell carries one received descriptor through a queue: a plain
+// cell, so a queue of cells holds descriptors the way a queue of
+// bytes holds bytes.
+type fdCell { fd net.FD }
+
+// offerCells offers stash's descriptors, front first, to one of the
+// compositor's queues: 0 the waiting queue, 1 the peeked front cell,
+// 2 the held queue of consumed pool descriptors. A full or closed
+// queue drops its cell: descriptors arrive a message at a time, far
+// under the queues' room, and a dropped pool descriptor reads as a
+// missing one.
+func offerCells(c FakeCompositor, stash own []fdCell, target int) {
+	let mut rest = stash
+	for rest.Len() > 0 {
+		let (cell, tail) = slices.Take(rest, 0)
+		rest = tail
+		if target == 0 {
+			c.fds.Offer(cell) catch {
+			case queue.Closed, queue.Full:
+			}
+		} else if target == 1 {
+			c.front.Offer(cell) catch {
+			case queue.Closed, queue.Full:
+			}
+		} else {
+			c.held.Offer(cell) catch {
+			case queue.Closed, queue.Full:
+			}
+		}
+	}
+}
+
+// fakeState is the whole compositor: bound objects, the unread byte
+// stream and its descriptors, counters, the ping it awaits, and the
+// last violation, commit and releases.
+type fakeState {
+	objs      []fakeObject,
+	inbox     []byte,
+	serial    uint32,
+	seq       uint32,
+	clock     uint32,
+	lastPing  uint32,
+	pingPend  bool,
+	width     int,
+	height    int,
+	failed    bool,
+	vObject   uint32,
+	vCode     uint32,
+	vMessage  string,
+	dead      bool,
+	hasCommit bool,
+	committed Committed,
+	released  []uint32,
+}
+
+// codec is the wire codec every message speaks.
+let codec = wire.WireCodec
+
+// queuePacketFDs queues a packet's descriptors whole, front first,
+// as waiting cells.
+func queuePacketFDs(c FakeCompositor, fds own []net.FD) {
+	let mut cells = []fdCell{}
+	let mut cur = fds
+	for cur.Len() > 0 {
+		let (fd, rest) = slices.Take(cur, 0)
+		cur = rest
+		cells = cells.Append(fdCell{fd: fd})
+	}
+	offerCells(c, cells, 0)
+}
+
+// FakeCompositor is the deterministic server end of one connection:
+// link is the client's peer end, st the whole protocol state, fds the
+// descriptors received and not yet taken by a message, front the one
+// descriptor peeked for the message being handled, and held the pool
+// descriptors already taken, kept so their numbers stay named.
+type FakeCompositor {
+	link  client.FakeTransport,
+	st    sync.Ref[fakeState],
+	fds   queue.Queue[fdCell],
+	front queue.Queue[fdCell],
+	held  queue.Queue[fdCell],
+}
+
+// NewFakeCompositor is a compositor at link's end, advertising its
+// globals at 800 by 600 until a scripted configure says otherwise.
+func NewFakeCompositor(link own client.FakeTransport) FakeCompositor {
+	FakeCompositor{link: link, fds: queue.New[fdCell](1024), front: queue.New[fdCell](1), held: queue.New[fdCell](1024), st: sync.NewRef(fakeState{
+		objs:      []fakeObject{obj(displayId, kDisplay)},
+		inbox:     []byte{},
+		serial:    uint32(0),
+		seq:       uint32(0),
+		clock:     uint32(0),
+		lastPing:  uint32(0),
+		pingPend:  false,
+		width:     800,
+		height:    600,
+		failed:    false,
+		vObject:   uint32(0),
+		vCode:     uint32(0),
+		vMessage:  "",
+		dead:      false,
+		hasCommit: false,
+		committed: Committed{Width: 0, Height: 0, Pixels: []byte{}, Damage: []scene.Rect{}},
+		released:  []uint32{},
+	})}
+}
+
+// Violation is the typed protocol error that ended the connection, or
+// None while none has.
+func Violation(c FakeCompositor) option.Option[ProtocolViolation] {
+	let s = c.st.Get()
+	if s.failed {
+		return option.Some[ProtocolViolation]{Value: ProtocolViolation{Object: s.vObject, Code: s.vCode, Message: s.vMessage}}
+	}
+	option.None
+}
+
+// LastCommit is the buffer last committed, or None before the first.
+func LastCommit(c FakeCompositor) option.Option[Committed] {
+	let s = c.st.Get()
+	if !s.hasCommit {
+		return option.None
+	}
+	let mut dmg = []scene.Rect{}
+	for r in s.committed.Damage {
+		dmg = dmg.Append(r)
+	}
+	option.Some[Committed]{Value: Committed{Width: s.committed.Width, Height: s.committed.Height, Pixels: []byte{}.AppendBytes(s.committed.Pixels), Damage: dmg}}
+}
+
+// Released is every buffer wl_buffer.release was sent for, in order.
+func Released(c FakeCompositor) []uint32 {
+	let mut out = []uint32{}
+	for id in c.st.Get().released {
+		out = out.Append(id)
+	}
+	out
+}
+
+// Step reads every packet the client has sent, validates and answers
+// each message in order, and stops at a violation, a closed peer, or
+// when nothing more waits. Replies are queued to the client before Step
+// returns, so a test steps, then reads.
+func Step(c FakeCompositor) {
+	for {
+		let s = c.st.Get()
+		if s.failed || s.dead {
+			return
+		}
+		if s.inbox.Len() >= 8 {
+			if !pump(c) {
+				return
+			}
+			continue
+		}
+		let got = client.TryRecv(c.link, 65536, 64) catch {
+		case client.TransportClosed:
+			c.st.Update(func(x fakeState) fakeState { fakeState{..x, dead: true} })
+			return
+		}
+		match got {
+		case option.Some[client.Packet]{Value: pkt}:
+			c.st.Update(func(x fakeState) fakeState {
+				fakeState{..x, inbox: x.inbox.AppendBytes(pkt.Bytes)}
+			})
+			match pkt {
+			case client.Packet{FDs: fds}:
+				queuePacketFDs(c, fds)
+			}
+		case option.None:
+			return
+		}
+	}
+}
+
+// pump handles one whole message from the inbox. It is false when Step
+// must stop: the inbox holds no whole message, or handling ended it.
+func pump(c FakeCompositor) bool {
+	let s = c.st.Get()
+	let stream = codec.Split(s.inbox) catch {
+	case wire.BadSize:
+		let at = if s.inbox.Len() >= 4 { readLE32(s.inbox, 0) } else { displayId }
+		let (s2, replies) = violate(s, at, errInvalidObject, "bad message size")
+		c.st.Set(fakeState{..s2, inbox: []byte{}})
+		flush(c, replies)
+		return false
+	}
+	if stream.Messages.Len() == 0 {
+		return false
+	}
+	let m = stream.Messages[0]
+	if c.front.Len() == 0 {
+		match c.fds.Poll() {
+		case option.Some[fdCell]{Value: cell}:
+			offerCells(c, []fdCell{}.Append(cell), 1)
+		case option.None:
+		}
+	}
+	let mut stash = []fdCell{}
+	let mut firstFd = 0
+	let mut avail = c.fds.Len()
+	match c.front.Poll() {
+	case option.Some[fdCell]{Value: cell}:
+		firstFd = cell.fd.Fd()
+		avail = avail + 1
+		stash = stash.Append(cell)
+	case option.None:
+	}
+	let (s2, replies, used) = handle(s, m, avail, firstFd)
+	if used > 0 {
+		offerCells(c, stash, 2)
+	} else {
+		offerCells(c, stash, 1)
+	}
+	c.st.Set(fakeState{..s2, inbox: stream.Rest})
+	flush(c, replies)
+	!s2.failed && !s2.dead
+}
+
+// flush writes replies to the client in order; a dead link ends the
+// compositor quietly, as a closed peer ends a live one.
+func flush(c FakeCompositor, replies []wire.Message) {
+	for m in replies {
+		let bytes = codec.Encode(m) catch {
+		case wire.BadSize:
+			c.st.Update(func(x fakeState) fakeState { fakeState{..x, dead: true} })
+			return
+		}
+		c.link.Send(bytes, []net.FD{}) catch {
+		case client.TransportClosed, client.TransportFailed:
+			c.st.Update(func(x fakeState) fakeState { fakeState{..x, dead: true} })
+			return
+		}
+	}
+}
+
+// violate ends the connection: s records the fault and the reply is the
+// wl_display.error for it. The first fault stands.
+func violate(s fakeState, object uint32, code uint32, message string) (fakeState, []wire.Message) {
+	if s.failed {
+		return (s, []wire.Message{})
+	}
+	(fakeState{..s, failed: true, vObject: object, vCode: code, vMessage: message}, []wire.Message{evError(object, code, message)})
+}
+
+// handle validates and answers one message, returning the next state,
+// the replies to send, and how many queued descriptors it took.
+func handle(s fakeState, m wire.Message, fdCount int, firstFd int) (fakeState, []wire.Message, int) {
+	match findObj(s, m.Object) {
+	case option.Some[fakeObject]{Value: name}:
+		return onKind(s, name, m, fdCount, firstFd)
+	case option.None:
+		let (s2, replies) = violate(s, m.Object, errInvalidObject, "unbound object")
+		return (s2, replies, 0)
+	}
+}
+
+// onKind dispatches a message by the kind of the object it addresses.
+func onKind(s fakeState, o fakeObject, m wire.Message, fdCount int, firstFd int) (fakeState, []wire.Message, int) {
+	if o.kind == kDisplay {
+		return onDisplay(s, m)
+	}
+	if o.kind == kRegistry {
+		return onRegistry(s, m)
+	}
+	if o.kind == kCompositor {
+		return onCompositor(s, m)
+	}
+	if o.kind == kShm {
+		return onShm(s, m, fdCount, firstFd)
+	}
+	if o.kind == kPool {
+		return onPool(s, o, m)
+	}
+	if o.kind == kBuffer {
+		return onBuffer(s, o, m)
+	}
+	if o.kind == kSurface {
+		return onSurface(s, o, m)
+	}
+	if o.kind == kWmBase {
+		return onWmBase(s, m)
+	}
+	if o.kind == kXdgSurface {
+		return onXdgSurface(s, o, m)
+	}
+	if o.kind == kToplevel {
+		return onToplevel(s, o, m)
+	}
+	if o.kind == kSeat {
+		return onSeat(s, m)
+	}
+	if o.kind == kPointer {
+		return onDestroyable(s, o, m, opPointerRelease)
+	}
+	if o.kind == kKeyboard {
+		return onDestroyable(s, o, m, opKeyboardRelease)
+	}
+	if o.kind == kRegion || o.kind == kPositioner || o.kind == kTouch || o.kind == kPopup {
+		return onDestroyable(s, o, m, uint16(0))
+	}
+	let (s2, replies) = violate(s, m.Object, errInvalidMethod, "method on object with no requests")
+	(s2, replies, 0)
+}
+
+// decRes is decoded arguments, or the reason they were refused.
+type decRes { Args []wire.Arg, Err string }
+
+// decMsg reads m's arguments under kinds, taking fds descriptors.
+func decMsg(m wire.Message, kinds []wire.ArgKind, fds int) decRes {
+	let d = codec.DecodeArgs(kinds, m.Payload, fds) catch {
+	case wire.Truncated:
+		return decRes{Args: []wire.Arg{}, Err: "truncated arguments"}
+	case wire.BadString:
+		return decRes{Args: []wire.Arg{}, Err: "bad string argument"}
+	case wire.MissingFD:
+		return decRes{Args: []wire.Arg{}, Err: "missing descriptor"}
+	case wire.TrailingBytes:
+		return decRes{Args: []wire.Arg{}, Err: "trailing bytes"}
+	}
+	decRes{Args: d.Args, Err: ""}
+}
+
+// badArgs violates m's object for its undecodable arguments.
+func badArgs(s fakeState, m wire.Message, err string) (fakeState, []wire.Message, int) {
+	let (s2, replies) = violate(s, m.Object, errInvalidMethod, err)
+	(s2, replies, 0)
+}
+
+// onDisplay answers sync and get_registry.
+func onDisplay(s fakeState, m wire.Message) (fakeState, []wire.Message, int) {
+	if m.Opcode == opDisplaySync {
+		let d = decMsg(m, []wire.ArgKind{wire.NewIdKind}, 0)
+		if d.Err != "" {
+			return badArgs(s, m, d.Err)
+		}
+		let cb = uintAt(d.Args, 0)
+		if isBound(s, cb) {
+			let (s2, replies) = violate(s, m.Object, errInvalidObject, "object id already bound")
+			return (s2, replies, 0)
+		}
+		let s2 = fakeState{..s, objs: s.objs.Append(obj(cb, kCallback))}
+		let s3 = delObj(s2, cb)
+		return (s3, []wire.Message{evDone(cb, uint32(0)), evDeleteId(cb)}, 0)
+	}
+	if m.Opcode == opDisplayGetRegistry {
+		let d = decMsg(m, []wire.ArgKind{wire.NewIdKind}, 0)
+		if d.Err != "" {
+			return badArgs(s, m, d.Err)
+		}
+		let reg = uintAt(d.Args, 0)
+		if isBound(s, reg) {
+			let (s2, replies) = violate(s, m.Object, errInvalidObject, "object id already bound")
+			return (s2, replies, 0)
+		}
+		let s2 = fakeState{..s, objs: s.objs.Append(obj(reg, kRegistry))}
+		let mut replies = []wire.Message{}
+		for g in globalDefs() {
+			replies = replies.Append(evGlobal(reg, g))
+		}
+		return (s2, replies, 0)
+	}
+	let (s2, replies) = violate(s, m.Object, errInvalidMethod, "unknown wl_display request")
+	(s2, replies, 0)
+}
+
+// onRegistry binds an advertised global to a fresh client id.
+func onRegistry(s fakeState, m wire.Message) (fakeState, []wire.Message, int) {
+	if m.Opcode != opRegistryBind {
+		return badArgs(s, m, "unknown wl_registry request")
+	}
+	let d = decMsg(m, []wire.ArgKind{wire.UintKind, wire.UntypedNewIdKind}, 0)
+	if d.Err != "" {
+		return badArgs(s, m, d.Err)
+	}
+	let name = uintAt(d.Args, 0)
+	let (iface, id) = untypedAt(d.Args, 1)
+	let mut found = globalDef{Name: uint32(0), Iface: "", Version: uint32(0)}
+	let mut ok = false
+	for g in globalDefs() {
+		if g.Name == name {
+			found = g
+			ok = true
+		}
+	}
+	if !ok || found.Iface != iface {
+		let (s2, replies) = violate(s, name, errInvalidObject, "bind of unadvertised global")
+		return (s2, replies, 0)
+	}
+	if isBound(s, id) {
+		let (s2, replies) = violate(s, m.Object, errInvalidObject, "object id already bound")
+		return (s2, replies, 0)
+	}
+	let kind = kindOfIface(iface)
+	let s2 = fakeState{..s, objs: s.objs.Append(obj(id, kind))}
+	let mut replies = []wire.Message{}
+	if kind == kShm {
+		replies = replies.Append(evWords(id, evShmFormat, []uint32{uint32(0)}))
+		replies = replies.Append(evWords(id, evShmFormat, []uint32{uint32(1)}))
+	}
+	if kind == kSeat {
+		replies = replies.Append(evWords(id, evSeatCapabilities, []uint32{uint32(3)}))
+		replies = replies.Append(evString(id, evSeatName, "fake-seat"))
+	}
+	(s2, replies, 0)
+}
+
+// kindOfIface is the object kind a bound interface creates.
+func kindOfIface(iface string) int {
+	if iface == "wl_compositor" {
+		return kCompositor
+	}
+	if iface == "wl_shm" {
+		return kShm
+	}
+	if iface == "xdg_wm_base" {
+		return kWmBase
+	}
+	kSeat
+}
+
+// onCompositor creates surfaces and regions.
+func onCompositor(s fakeState, m wire.Message) (fakeState, []wire.Message, int) {
+	if m.Opcode == opCompositorCreateSurface || m.Opcode == opCompositorCreateRegion {
+		let d = decMsg(m, []wire.ArgKind{wire.NewIdKind}, 0)
+		if d.Err != "" {
+			return badArgs(s, m, d.Err)
+		}
+		let id = uintAt(d.Args, 0)
+		if isBound(s, id) {
+			let (s2, replies) = violate(s, m.Object, errInvalidObject, "object id already bound")
+			return (s2, replies, 0)
+		}
+		let kind = if m.Opcode == opCompositorCreateSurface { kSurface } else { kRegion }
+		return (fakeState{..s, objs: s.objs.Append(obj(id, kind))}, []wire.Message{}, 0)
+	}
+	let (s2, replies) = violate(s, m.Object, errInvalidMethod, "unknown wl_compositor request")
+	(s2, replies, 0)
+}
+
+// onShm creates pools over the memory whose descriptor arrived: the
+// first queued descriptor, when the decode took one (used 1).
+func onShm(s fakeState, m wire.Message, fdCount int, firstFd int) (fakeState, []wire.Message, int) {
+	if m.Opcode == opShmRelease {
+		let d = decMsg(m, []wire.ArgKind{}, 0)
+		if d.Err != "" {
+			return badArgs(s, m, d.Err)
+		}
+		return (s, []wire.Message{}, 0)
+	}
+	if m.Opcode != opShmCreatePool {
+		let (s2, replies) = violate(s, m.Object, errInvalidMethod, "unknown wl_shm request")
+		return (s2, replies, 0)
+	}
+	let d = decMsg(m, []wire.ArgKind{wire.FdKind, wire.NewIdKind, wire.IntKind}, fdCount)
+	if d.Err != "" {
+		return badArgs(s, m, d.Err)
+	}
+	let poolId = uintAt(d.Args, 1)
+	let size = int(intAt(d.Args, 2))
+	if isBound(s, poolId) {
+		let (s2, replies) = violate(s, m.Object, errInvalidObject, "object id already bound")
+		return (s2, replies, 1)
+	}
+	match client.ShmForFDNum(firstFd) {
+	case option.Some[client.ShmBuffer]:
+		let p = fakeObject{..obj(poolId, kPool), poolSize: size, fd: firstFd}
+		return (fakeState{..s, objs: s.objs.Append(p)}, []wire.Message{}, 1)
+	case option.None:
+		let (s2, replies) = violate(s, m.Object, errInvalidObject, "pool descriptor is not shm")
+		return (s2, replies, 1)
+	}
+}
+
+// onPool creates buffers in a pool, destroys, and resizes it.
+func onPool(s fakeState, o fakeObject, m wire.Message) (fakeState, []wire.Message, int) {
+	if m.Opcode == opPoolDestroy {
+		let d = decMsg(m, []wire.ArgKind{}, 0)
+		if d.Err != "" {
+			return badArgs(s, m, d.Err)
+		}
+		return (delObj(s, o.id), []wire.Message{evDeleteId(o.id)}, 0)
+	}
+	if m.Opcode == opPoolResize {
+		let d = decMsg(m, []wire.ArgKind{wire.IntKind}, 0)
+		if d.Err != "" {
+			return badArgs(s, m, d.Err)
+		}
+		let size = int(intAt(d.Args, 0))
+		if size < o.poolSize {
+			let (s2, replies) = violate(s, m.Object, errInvalidMethod, "pool resize shrinks")
+			return (s2, replies, 0)
+		}
+		match client.ShmForFDNum(o.fd) {
+		case option.Some[client.ShmBuffer] as mem:
+			mem.Value.Resize(size) catch {
+			case client.ShmFailed:
+				let (s2, replies) = violate(s, m.Object, errInvalidObject, "pool memory closed")
+				return (s2, replies, 0)
+			}
+		case option.None:
+			let (s2, replies) = violate(s, m.Object, errInvalidObject, "pool memory closed")
+			return (s2, replies, 0)
+		}
+		return (setObj(s, fakeObject{..o, poolSize: size}), []wire.Message{}, 0)
+	}
+	if m.Opcode != opPoolCreateBuffer {
+		let (s2, replies) = violate(s, m.Object, errInvalidMethod, "unknown wl_shm_pool request")
+		return (s2, replies, 0)
+	}
+	let d = decMsg(m, []wire.ArgKind{wire.NewIdKind, wire.IntKind, wire.IntKind, wire.IntKind, wire.IntKind, wire.UintKind}, 0)
+	if d.Err != "" {
+		return badArgs(s, m, d.Err)
+	}
+	let bufId = uintAt(d.Args, 0)
+	let offset = int(intAt(d.Args, 1))
+	let w = int(intAt(d.Args, 2))
+	let h = int(intAt(d.Args, 3))
+	let stride = int(intAt(d.Args, 4))
+	let format = uintAt(d.Args, 5)
+	if isBound(s, bufId) {
+		let (s2, replies) = violate(s, m.Object, errInvalidObject, "object id already bound")
+		return (s2, replies, 0)
+	}
+	if format != uint32(0) {
+		let (s2, replies) = violate(s, bufId, errInvalidMethod, "unsupported buffer format")
+		return (s2, replies, 0)
+	}
+	if w <= 0 || h <= 0 || offset < 0 || stride < w*4 || offset+stride*(h-1)+w*4 > o.poolSize {
+		let (s2, replies) = violate(s, bufId, errInvalidMethod, "buffer outside pool")
+		return (s2, replies, 0)
+	}
+	let b = fakeObject{..obj(bufId, kBuffer), pool: o.id, offset: offset, w: w, h: h, stride: stride, format: format}
+	(fakeState{..s, objs: s.objs.Append(b)}, []wire.Message{}, 0)
+}
+
+// onBuffer destroys a buffer.
+func onBuffer(s fakeState, o fakeObject, m wire.Message) (fakeState, []wire.Message, int) {
+	if m.Opcode == opBufferDestroy {
+		let d = decMsg(m, []wire.ArgKind{}, 0)
+		if d.Err != "" {
+			return badArgs(s, m, d.Err)
+		}
+		return (delObj(s, o.id), []wire.Message{evDeleteId(o.id)}, 0)
+	}
+	let (s2, replies) = violate(s, m.Object, errInvalidMethod, "unknown wl_buffer request")
+	(s2, replies, 0)
+}
+
+// onSurface attaches, damages and commits buffers: an attach while a
+// configure waits unacked is a protocol error, a commit snapshots the
+// attached buffer's pixels and damage, and the buffer it replaces is
+// released.
+func onSurface(s fakeState, o fakeObject, m wire.Message) (fakeState, []wire.Message, int) {
+	if m.Opcode == opSurfaceDestroy {
+		let d = decMsg(m, []wire.ArgKind{}, 0)
+		if d.Err != "" {
+			return badArgs(s, m, d.Err)
+		}
+		return (delObj(s, o.id), []wire.Message{evDeleteId(o.id)}, 0)
+	}
+	if m.Opcode == opSurfaceAttach {
+		let d = decMsg(m, []wire.ArgKind{wire.ObjectKind, wire.IntKind, wire.IntKind}, 0)
+		if d.Err != "" {
+			return badArgs(s, m, d.Err)
+		}
+		match findXdgFor(s, o.id) {
+		case option.Some[fakeObject] as x:
+			if x.Value.hasPending {
+				let (s2, replies) = violate(s, m.Object, errInvalidMethod, "attach before ack_configure")
+				return (s2, replies, 0)
+			}
+		case option.None:
+			let (s2, replies) = violate(s, m.Object, errInvalidMethod, "attach before ack_configure")
+			return (s2, replies, 0)
+		}
+		let buf = uintAt(d.Args, 0)
+		if buf != uint32(0) {
+			match findObj(s, buf) {
+			case option.Some[fakeObject] as b:
+				if b.Value.kind != kBuffer {
+					let (s2, replies) = violate(s, buf, errInvalidObject, "attach of non-buffer")
+					return (s2, replies, 0)
+				}
+			case option.None:
+				let (s2, replies) = violate(s, buf, errInvalidObject, "attach of unbound buffer")
+				return (s2, replies, 0)
+			}
+		}
+		return (setObj(s, fakeObject{..o, attachBuf: buf}), []wire.Message{}, 0)
+	}
+	if m.Opcode == opSurfaceDamage || m.Opcode == opSurfaceDamageBuffer {
+		let d = decMsg(m, []wire.ArgKind{wire.IntKind, wire.IntKind, wire.IntKind, wire.IntKind}, 0)
+		if d.Err != "" {
+			return badArgs(s, m, d.Err)
+		}
+		let r = scene.Rect{X0: int(intAt(d.Args, 0)), Y0: int(intAt(d.Args, 1)), X1: int(intAt(d.Args, 0)) + int(intAt(d.Args, 2)), Y1: int(intAt(d.Args, 1)) + int(intAt(d.Args, 3))}
+		return (setObj(s, fakeObject{..o, damage: o.damage.Append(r)}), []wire.Message{}, 0)
+	}
+	if m.Opcode == opSurfaceFrame {
+		let d = decMsg(m, []wire.ArgKind{wire.NewIdKind}, 0)
+		if d.Err != "" {
+			return badArgs(s, m, d.Err)
+		}
+		let cb = uintAt(d.Args, 0)
+		if isBound(s, cb) {
+			let (s2, replies) = violate(s, m.Object, errInvalidObject, "object id already bound")
+			return (s2, replies, 0)
+		}
+		let s2 = fakeState{..s, objs: s.objs.Append(obj(cb, kCallback)), clock: s.clock + uint32(1)}
+		let s3 = delObj(s2, cb)
+		return (s3, []wire.Message{evDone(cb, s2.clock), evDeleteId(cb)}, 0)
+	}
+	if m.Opcode == opSurfaceCommit {
+		let d = decMsg(m, []wire.ArgKind{}, 0)
+		if d.Err != "" {
+			return badArgs(s, m, d.Err)
+		}
+		return commitSurface(s, o)
+	}
+	if m.Opcode == uint16(4) || m.Opcode == uint16(5) || m.Opcode == uint16(7) || m.Opcode == uint16(8) {
+		let d = decMsg(m, []wire.ArgKind{wire.UintKind}, 0)
+		if d.Err != "" {
+			return badArgs(s, m, d.Err)
+		}
+		return (s, []wire.Message{}, 0)
+	}
+	if m.Opcode == uint16(10) {
+		let d = decMsg(m, []wire.ArgKind{wire.IntKind, wire.IntKind}, 0)
+		if d.Err != "" {
+			return badArgs(s, m, d.Err)
+		}
+		return (s, []wire.Message{}, 0)
+	}
+	let (s2, replies) = violate(s, m.Object, errInvalidMethod, "unknown wl_surface request")
+	(s2, replies, 0)
+}
+
+// commitSurface snapshots the attached buffer at a commit.
+func commitSurface(s fakeState, o fakeObject) (fakeState, []wire.Message, int) {
+	let cleared = fakeObject{..o, damage: []scene.Rect{}}
+	if o.attachBuf == uint32(0) {
+		return (setObj(s, cleared), []wire.Message{}, 0)
+	}
+	match findObj(s, o.attachBuf) {
+	case option.Some[fakeObject] as b:
+		match findObj(s, b.Value.pool) {
+		case option.Some[fakeObject] as p:
+			let mut pixels = []byte{}
+			match client.ShmForFDNum(p.Value.fd) {
+			case option.Some[client.ShmBuffer] as mem:
+				for row in 0..b.Value.h {
+					let chunk = mem.Value.Read(b.Value.offset+row*b.Value.stride, b.Value.w*4) catch {
+					case client.ShmFailed:
+						let (s2, replies) = violate(s, b.Value.id, errInvalidObject, "pool memory closed")
+						return (s2, replies, 0)
+					}
+					pixels = pixels.AppendBytes(chunk)
+				}
+			case option.None:
+				let (s2, replies) = violate(s, b.Value.id, errInvalidObject, "pool memory closed")
+				return (s2, replies, 0)
+			}
+			let dmg = if o.damage.Len() > 0 { o.damage } else { []scene.Rect{scene.Rect{X0: 0, Y0: 0, X1: b.Value.w, Y1: b.Value.h}} }
+			let mut replies = []wire.Message{}
+			let mut released = s.released
+			if o.presentedBuf != uint32(0) && o.presentedBuf != o.attachBuf {
+				replies = replies.Append(evWords(o.presentedBuf, evBufferRelease, []uint32{}))
+				released = released.Append(o.presentedBuf)
+			}
+			let done = fakeObject{..cleared, presentedBuf: o.attachBuf}
+			let s2 = fakeState{..setObj(s, done), hasCommit: true, committed: Committed{Width: b.Value.w, Height: b.Value.h, Pixels: pixels, Damage: dmg}, released: released}
+			return (s2, replies, 0)
+		case option.None:
+			let (s2, replies) = violate(s, b.Value.id, errInvalidObject, "buffer pool unbound")
+			return (s2, replies, 0)
+		}
+	case option.None:
+		let (s2, replies) = violate(s, o.attachBuf, errInvalidObject, "attached buffer unbound")
+		return (s2, replies, 0)
+	}
+}
+
+// onWmBase makes xdg surfaces and answers pongs.
+func onWmBase(s fakeState, m wire.Message) (fakeState, []wire.Message, int) {
+	if m.Opcode == opWmBaseDestroy {
+		let d = decMsg(m, []wire.ArgKind{}, 0)
+		if d.Err != "" {
+			return badArgs(s, m, d.Err)
+		}
+		return (delObj(s, m.Object), []wire.Message{evDeleteId(m.Object)}, 0)
+	}
+	if m.Opcode == opWmBaseCreatePositioner {
+		let d = decMsg(m, []wire.ArgKind{wire.NewIdKind}, 0)
+		if d.Err != "" {
+			return badArgs(s, m, d.Err)
+		}
+		let id = uintAt(d.Args, 0)
+		if isBound(s, id) {
+			let (s2, replies) = violate(s, m.Object, errInvalidObject, "object id already bound")
+			return (s2, replies, 0)
+		}
+		return (fakeState{..s, objs: s.objs.Append(obj(id, kPositioner))}, []wire.Message{}, 0)
+	}
+	if m.Opcode == opWmBaseGetXdgSurface {
+		let d = decMsg(m, []wire.ArgKind{wire.NewIdKind, wire.ObjectKind}, 0)
+		if d.Err != "" {
+			return badArgs(s, m, d.Err)
+		}
+		let xid = uintAt(d.Args, 0)
+		let surf = uintAt(d.Args, 1)
+		if isBound(s, xid) {
+			let (s2, replies) = violate(s, m.Object, errInvalidObject, "object id already bound")
+			return (s2, replies, 0)
+		}
+		match findObj(s, surf) {
+		case option.Some[fakeObject] as so:
+			if so.Value.kind != kSurface {
+				let (s2, replies) = violate(s, surf, errInvalidObject, "get_xdg_surface of non-surface")
+				return (s2, replies, 0)
+			}
+		case option.None:
+			let (s2, replies) = violate(s, surf, errInvalidObject, "get_xdg_surface of unbound surface")
+			return (s2, replies, 0)
+		}
+		let x = fakeObject{..obj(xid, kXdgSurface), surf: surf}
+		return (fakeState{..s, objs: s.objs.Append(x)}, []wire.Message{}, 0)
+	}
+	if m.Opcode == opWmBasePong {
+		let d = decMsg(m, []wire.ArgKind{wire.UintKind}, 0)
+		if d.Err != "" {
+			return badArgs(s, m, d.Err)
+		}
+		let serial = uintAt(d.Args, 0)
+		if !s.pingPend || serial != s.lastPing {
+			let (s2, replies) = violate(s, m.Object, errInvalidMethod, "pong without its ping serial")
+			return (s2, replies, 0)
+		}
+		return (fakeState{..s, pingPend: false}, []wire.Message{}, 0)
+	}
+	let (s2, replies) = violate(s, m.Object, errInvalidMethod, "unknown xdg_wm_base request")
+	(s2, replies, 0)
+}
+
+// onXdgSurface makes toplevels, holds the pending configure, and takes
+// its ack.
+func onXdgSurface(s fakeState, o fakeObject, m wire.Message) (fakeState, []wire.Message, int) {
+	if m.Opcode == opXdgSurfaceDestroy {
+		let d = decMsg(m, []wire.ArgKind{}, 0)
+		if d.Err != "" {
+			return badArgs(s, m, d.Err)
+		}
+		return (delObj(s, o.id), []wire.Message{evDeleteId(o.id)}, 0)
+	}
+	if m.Opcode == opXdgSurfaceGetToplevel {
+		let d = decMsg(m, []wire.ArgKind{wire.NewIdKind}, 0)
+		if d.Err != "" {
+			return badArgs(s, m, d.Err)
+		}
+		let top = uintAt(d.Args, 0)
+		if isBound(s, top) {
+			let (s2, replies) = violate(s, m.Object, errInvalidObject, "object id already bound")
+			return (s2, replies, 0)
+		}
+		let serial = s.serial + uint32(1)
+		let t = fakeObject{..obj(top, kToplevel), xdg: o.id}
+		let x = fakeObject{..o, pendingSerial: serial, hasPending: true}
+		let s1 = setObj(s, x)
+		let s2 = fakeState{..s1, objs: s1.objs.Append(t), serial: serial}
+		return (s2, []wire.Message{evTopConfigure(top, s.width, s.height), evWords(o.id, evXdgSurfaceConfigure, []uint32{serial})}, 0)
+	}
+	if m.Opcode == opXdgSurfaceGetPopup {
+		let d = decMsg(m, []wire.ArgKind{wire.NewIdKind, wire.ObjectKind, wire.ObjectKind}, 0)
+		if d.Err != "" {
+			return badArgs(s, m, d.Err)
+		}
+		let id = uintAt(d.Args, 0)
+		if isBound(s, id) {
+			let (s2, replies) = violate(s, m.Object, errInvalidObject, "object id already bound")
+			return (s2, replies, 0)
+		}
+		let p = fakeObject{..obj(id, kPopup), xdg: o.id}
+		return (fakeState{..s, objs: s.objs.Append(p)}, []wire.Message{}, 0)
+	}
+	if m.Opcode == opXdgSurfaceSetWindowGeometry {
+		let d = decMsg(m, []wire.ArgKind{wire.IntKind, wire.IntKind, wire.IntKind, wire.IntKind}, 0)
+		if d.Err != "" {
+			return badArgs(s, m, d.Err)
+		}
+		return (s, []wire.Message{}, 0)
+	}
+	if m.Opcode == opXdgSurfaceAckConfigure {
+		let d = decMsg(m, []wire.ArgKind{wire.UintKind}, 0)
+		if d.Err != "" {
+			return badArgs(s, m, d.Err)
+		}
+		let serial = uintAt(d.Args, 0)
+		if !o.hasPending || serial != o.pendingSerial {
+			let (s2, replies) = violate(s, m.Object, errInvalidMethod, "ack of configure not sent")
+			return (s2, replies, 0)
+		}
+		return (setObj(s, fakeObject{..o, hasPending: false, acked: true}), []wire.Message{}, 0)
+	}
+	let (s2, replies) = violate(s, m.Object, errInvalidMethod, "unknown xdg_surface request")
+	(s2, replies, 0)
+}
+
+// onToplevel accepts every xdg_toplevel request proto declares
+// (0..13, xdg-shell.xml's order and argument shapes), keeping what a
+// client can observe: the size limits and the maximized, fullscreen
+// and minimized flags. Only an opcode past 13 is the violation.
+func onToplevel(s fakeState, o fakeObject, m wire.Message) (fakeState, []wire.Message, int) {
+	if m.Opcode == opToplevelDestroy {
+		let d = decMsg(m, []wire.ArgKind{}, 0)
+		if d.Err != "" {
+			return badArgs(s, m, d.Err)
+		}
+		return (delObj(s, m.Object), []wire.Message{evDeleteId(m.Object)}, 0)
+	}
+	if m.Opcode == opToplevelSetParent {
+		let d = decMsg(m, []wire.ArgKind{wire.ObjectKind}, 0)
+		if d.Err != "" {
+			return badArgs(s, m, d.Err)
+		}
+		return (s, []wire.Message{}, 0)
+	}
+	if m.Opcode == opToplevelSetTitle || m.Opcode == opToplevelSetAppId {
+		let d = decMsg(m, []wire.ArgKind{wire.StringKind}, 0)
+		if d.Err != "" {
+			return badArgs(s, m, d.Err)
+		}
+		return (s, []wire.Message{}, 0)
+	}
+	if m.Opcode == opToplevelShowWindowMenu {
+		let d = decMsg(m, []wire.ArgKind{wire.ObjectKind, wire.UintKind, wire.IntKind, wire.IntKind}, 0)
+		if d.Err != "" {
+			return badArgs(s, m, d.Err)
+		}
+		return (s, []wire.Message{}, 0)
+	}
+	if m.Opcode == opToplevelMove {
+		let d = decMsg(m, []wire.ArgKind{wire.ObjectKind, wire.UintKind}, 0)
+		if d.Err != "" {
+			return badArgs(s, m, d.Err)
+		}
+		return (s, []wire.Message{}, 0)
+	}
+	if m.Opcode == opToplevelResize {
+		let d = decMsg(m, []wire.ArgKind{wire.ObjectKind, wire.UintKind, wire.UintKind}, 0)
+		if d.Err != "" {
+			return badArgs(s, m, d.Err)
+		}
+		return (s, []wire.Message{}, 0)
+	}
+	if m.Opcode == opToplevelSetMaxSize {
+		let d = decMsg(m, []wire.ArgKind{wire.IntKind, wire.IntKind}, 0)
+		if d.Err != "" {
+			return badArgs(s, m, d.Err)
+		}
+		return (setObj(s, fakeObject{..o, maxW: int(intAt(d.Args, 0)), maxH: int(intAt(d.Args, 1))}), []wire.Message{}, 0)
+	}
+	if m.Opcode == opToplevelSetMinSize {
+		let d = decMsg(m, []wire.ArgKind{wire.IntKind, wire.IntKind}, 0)
+		if d.Err != "" {
+			return badArgs(s, m, d.Err)
+		}
+		return (setObj(s, fakeObject{..o, minW: int(intAt(d.Args, 0)), minH: int(intAt(d.Args, 1))}), []wire.Message{}, 0)
+	}
+	if m.Opcode == opToplevelSetMaximized {
+		let d = decMsg(m, []wire.ArgKind{}, 0)
+		if d.Err != "" {
+			return badArgs(s, m, d.Err)
+		}
+		return (setObj(s, fakeObject{..o, maximized: true}), []wire.Message{}, 0)
+	}
+	if m.Opcode == opToplevelUnsetMaximized {
+		let d = decMsg(m, []wire.ArgKind{}, 0)
+		if d.Err != "" {
+			return badArgs(s, m, d.Err)
+		}
+		return (setObj(s, fakeObject{..o, maximized: false}), []wire.Message{}, 0)
+	}
+	if m.Opcode == opToplevelSetFullscreen {
+		let d = decMsg(m, []wire.ArgKind{wire.ObjectKind}, 0)
+		if d.Err != "" {
+			return badArgs(s, m, d.Err)
+		}
+		return (setObj(s, fakeObject{..o, fullscreen: true}), []wire.Message{}, 0)
+	}
+	if m.Opcode == opToplevelUnsetFullscreen {
+		let d = decMsg(m, []wire.ArgKind{}, 0)
+		if d.Err != "" {
+			return badArgs(s, m, d.Err)
+		}
+		return (setObj(s, fakeObject{..o, fullscreen: false}), []wire.Message{}, 0)
+	}
+	if m.Opcode == opToplevelSetMinimized {
+		let d = decMsg(m, []wire.ArgKind{}, 0)
+		if d.Err != "" {
+			return badArgs(s, m, d.Err)
+		}
+		return (setObj(s, fakeObject{..o, minimized: true}), []wire.Message{}, 0)
+	}
+	let (s2, replies) = violate(s, m.Object, errInvalidMethod, "unknown xdg_toplevel request")
+	(s2, replies, 0)
+}
+
+// onSeat makes pointer, keyboard and touch objects.
+func onSeat(s fakeState, m wire.Message) (fakeState, []wire.Message, int) {
+	if m.Opcode == opSeatRelease {
+		let d = decMsg(m, []wire.ArgKind{}, 0)
+		if d.Err != "" {
+			return badArgs(s, m, d.Err)
+		}
+		return (delObj(s, m.Object), []wire.Message{evDeleteId(m.Object)}, 0)
+	}
+	if m.Opcode == opSeatGetPointer || m.Opcode == opSeatGetKeyboard || m.Opcode == opSeatGetTouch {
+		let d = decMsg(m, []wire.ArgKind{wire.NewIdKind}, 0)
+		if d.Err != "" {
+			return badArgs(s, m, d.Err)
+		}
+		let id = uintAt(d.Args, 0)
+		if isBound(s, id) {
+			let (s2, replies) = violate(s, m.Object, errInvalidObject, "object id already bound")
+			return (s2, replies, 0)
+		}
+		let kind = if m.Opcode == opSeatGetPointer { kPointer } else if m.Opcode == opSeatGetKeyboard { kKeyboard } else { kTouch }
+		return (fakeState{..s, objs: s.objs.Append(obj(id, kind))}, []wire.Message{}, 0)
+	}
+	let (s2, replies) = violate(s, m.Object, errInvalidMethod, "unknown wl_seat request")
+	(s2, replies, 0)
+}
+
+// onDestroyable takes a release or a destroy of opcode destroy and
+// nothing else.
+func onDestroyable(s fakeState, o fakeObject, m wire.Message, destroy uint16) (fakeState, []wire.Message, int) {
+	if m.Opcode == destroy {
+		let d = decMsg(m, []wire.ArgKind{}, 0)
+		if d.Err != "" {
+			return badArgs(s, m, d.Err)
+		}
+		return (delObj(s, o.id), []wire.Message{evDeleteId(o.id)}, 0)
+	}
+	let (s2, replies) = violate(s, m.Object, errInvalidMethod, "unknown request")
+	(s2, replies, 0)
+}
+
+// Script sends events from the fake compositor, in order, each complete
+// before the next: pointer events end in a frame, a configure is a
+// toplevel configure and its xdg_surface configure, a ping is recorded
+// so its pong can be checked. Scripting against an object never bound
+// records a violation instead of sending.
+func Script(c FakeCompositor, events []Scripted) {
+	for e in events {
+		scriptOne(c, e)
+	}
+}
+
+// scriptOne sends one scripted event.
+func scriptOne(c FakeCompositor, e Scripted) {
+	let s = c.st.Get()
+	let (s2, replies) = scriptEvent(s, e)
+	c.st.Set(s2)
+	flush(c, replies)
+}
+
+// scriptEvent is one scripted event as the next state and its messages.
+func scriptEvent(s fakeState, e Scripted) (fakeState, []wire.Message) {
+	match e {
+	case PointerEnter as v:
+		match findKind(s, kPointer) {
+		case option.Some[fakeObject] as p:
+			let seq = s.seq + uint32(1)
+			let surf = surfaceOf(s)
+			let msgs = []wire.Message{evWords(p.Value.id, evPointerEnter, []uint32{seq, surf, fx(v.X), fy(v.Y)}), evWords(p.Value.id, evPointerFrame, []uint32{})}
+			return (fakeState{..s, seq: seq}, msgs)
+		case option.None:
+			return scriptMissing(s, "script pointer enter without pointer")
+		}
+	case PointerMotion as v:
+		match findKind(s, kPointer) {
+		case option.Some[fakeObject] as p:
+			let t = s.clock + uint32(1)
+			let msgs = []wire.Message{evWords(p.Value.id, evPointerMotion, []uint32{t, fx(v.X), fy(v.Y)}), evWords(p.Value.id, evPointerFrame, []uint32{})}
+			return (fakeState{..s, clock: t}, msgs)
+		case option.None:
+			return scriptMissing(s, "script pointer motion without pointer")
+		}
+	case PointerButton as v:
+		match findKind(s, kPointer) {
+		case option.Some[fakeObject] as p:
+			let seq = s.seq + uint32(1)
+			let t = s.clock + uint32(1)
+			let st = if v.Pressed { uint32(1) } else { uint32(0) }
+			let msgs = []wire.Message{evWords(p.Value.id, evPointerButton, []uint32{seq, t, v.Button, st}), evWords(p.Value.id, evPointerFrame, []uint32{})}
+			return (fakeState{..s, seq: seq, clock: t}, msgs)
+		case option.None:
+			return scriptMissing(s, "script pointer button without pointer")
+		}
+	case PointerAxis as v:
+		match findKind(s, kPointer) {
+		case option.Some[fakeObject] as p:
+			let t = s.clock + uint32(1)
+			let msgs = []wire.Message{evWords(p.Value.id, evPointerAxis, []uint32{t, v.Axis, bits.Unsigned32(wire.FixedFromFloat(v.Value).Raw)}), evWords(p.Value.id, evPointerFrame, []uint32{})}
+			return (fakeState{..s, clock: t}, msgs)
+		case option.None:
+			return scriptMissing(s, "script pointer axis without pointer")
+		}
+	case KeyModifiers as v:
+		match findKind(s, kKeyboard) {
+		case option.Some[fakeObject] as k:
+			let seq = s.seq + uint32(1)
+			let msgs = []wire.Message{evWords(k.Value.id, evKeyboardModifiers, []uint32{seq, v.Depressed, v.Latched, v.Locked, v.Group})}
+			return (fakeState{..s, seq: seq}, msgs)
+		case option.None:
+			return scriptMissing(s, "script modifiers without keyboard")
+		}
+	case KeyPress as v:
+		match findKind(s, kKeyboard) {
+		case option.Some[fakeObject] as k:
+			let seq = s.seq + uint32(1)
+			let t = s.clock + uint32(1)
+			let st = if v.Pressed { uint32(1) } else { uint32(0) }
+			let msgs = []wire.Message{evWords(k.Value.id, evKeyboardKey, []uint32{seq, t, v.Evdev, st})}
+			return (fakeState{..s, seq: seq, clock: t}, msgs)
+		case option.None:
+			return scriptMissing(s, "script key without keyboard")
+		}
+	case Configure as v:
+		match findKind(s, kXdgSurface) {
+		case option.Some[fakeObject] as x:
+			match findKind(s, kToplevel) {
+			case option.Some[fakeObject] as top:
+				let serial = s.serial + uint32(1)
+				let nx = fakeObject{..x.Value, pendingSerial: serial, hasPending: true}
+				let msgs = []wire.Message{evTopConfigure(top.Value.id, v.Width, v.Height), evWords(x.Value.id, evXdgSurfaceConfigure, []uint32{serial})}
+				return (fakeState{..setObj(s, nx), serial: serial}, msgs)
+			case option.None:
+				return scriptMissing(s, "script configure without toplevel")
+			}
+		case option.None:
+			return scriptMissing(s, "script configure without xdg surface")
+		}
+	case CloseRequest:
+		match findKind(s, kToplevel) {
+		case option.Some[fakeObject] as top:
+			return (s, []wire.Message{evWords(top.Value.id, evToplevelClose, []uint32{})})
+		case option.None:
+			return scriptMissing(s, "script close without toplevel")
+		}
+	case Ping as v:
+		match findKind(s, kWmBase) {
+		case option.Some[fakeObject] as w:
+			let msgs = []wire.Message{evWords(w.Value.id, evWmBasePing, []uint32{v.Serial})}
+			return (fakeState{..s, lastPing: v.Serial, pingPend: true}, msgs)
+		case option.None:
+			return scriptMissing(s, "script ping without xdg_wm_base")
+		}
+	}
+}
+
+// scriptMissing records a scripting fault in place of a send.
+func scriptMissing(s fakeState, message string) (fakeState, []wire.Message) {
+	let (s2, replies) = violate(s, uint32(0), errInvalidMethod, message)
+	(s2, replies)
+}
+
+// surfaceOf is the surface pointer events address: the first xdg
+// surface's surface, else the first surface, else 0.
+func surfaceOf(s fakeState) uint32 {
+	match findKind(s, kXdgSurface) {
+	case option.Some[fakeObject] as x:
+		return x.Value.surf
+	case option.None:
+	}
+	match findKind(s, kSurface) {
+	case option.Some[fakeObject] as x:
+		return x.Value.id
+	case option.None:
+		return uint32(0)
+	}
+}
+
+// findObj is the bound object id, if bound.
+func findObj(s fakeState, id uint32) option.Option[fakeObject] {
+	for o in s.objs {
+		if o.id == id {
+			return option.Some[fakeObject]{Value: o}
+		}
+	}
+	option.None
+}
+
+// findKind is the first bound object of kind, if any.
+func findKind(s fakeState, kind int) option.Option[fakeObject] {
+	for o in s.objs {
+		if o.kind == kind {
+			return option.Some[fakeObject]{Value: o}
+		}
+	}
+	option.None
+}
+
+// findXdgFor is the xdg surface of surface surf, if made.
+func findXdgFor(s fakeState, surf uint32) option.Option[fakeObject] {
+	for o in s.objs {
+		if o.kind == kXdgSurface && o.surf == surf {
+			return option.Some[fakeObject]{Value: o}
+		}
+	}
+	option.None
+}
+
+// isBound is whether id is a live object.
+func isBound(s fakeState, id uint32) bool {
+	match findObj(s, id) {
+	case option.Some[fakeObject]:
+		return true
+	case option.None:
+		return false
+	}
+}
+
+// setObj is s with o stored in place of the object of its id.
+func setObj(s fakeState, o fakeObject) fakeState {
+	let mut objs = []fakeObject{}
+	for x in s.objs {
+		if x.id == o.id {
+			objs = objs.Append(o)
+		} else {
+			objs = objs.Append(x)
+		}
+	}
+	fakeState{..s, objs: objs}
+}
+
+// delObj is s without the object of id.
+func delObj(s fakeState, id uint32) fakeState {
+	let mut objs = []fakeObject{}
+	for x in s.objs {
+		if x.id != id {
+			objs = objs.Append(x)
+		}
+	}
+	fakeState{..s, objs: objs}
+}
+
+// uintAt is the i-th argument as a word: a uint, an object or a new id.
+func uintAt(a []wire.Arg, i int) uint32 {
+	match a[i] {
+	case wire.UintArg as v:
+		return v.V
+	case wire.ObjArg as v:
+		return v.Id
+	case wire.NewIdArg as v:
+		return v.Id
+	case wire.IntArg as v:
+		return bits.Unsigned32(v.V)
+	case wire.UntypedNewIdArg as v:
+		return v.Id
+	case _:
+		return uint32(0)
+	}
+}
+
+// intAt is the i-th argument as a signed int.
+func intAt(a []wire.Arg, i int) int32 {
+	match a[i] {
+	case wire.IntArg as v:
+		return v.V
+	case _:
+		return int32(0)
+	}
+}
+
+// untypedAt is an untyped new id argument as its interface and id.
+func untypedAt(a []wire.Arg, i int) (string, uint32) {
+	match a[i] {
+	case wire.UntypedNewIdArg as v:
+		return (v.Iface, v.Id)
+	case _:
+		return ("", uint32(0))
+	}
+}
+
+// evWords is a message whose arguments are 32-bit words.
+func evWords(object uint32, opcode uint16, ws []uint32) wire.Message {
+	let mut p = []byte{}
+	for w in ws {
+		p = p.Concat(le32(w))
+	}
+	wire.Message{Object: object, Opcode: opcode, Payload: p}
+}
+
+// evString is a message whose one argument is a string.
+func evString(object uint32, opcode uint16, text string) wire.Message {
+	let e = codec.EncodeArgs([]wire.ArgKind{wire.StringKind}, []wire.Arg{wire.StrArg{V: text}}) catch {
+	case wire.BadString, wire.ArgMismatch:
+		return wire.Message{Object: object, Opcode: opcode, Payload: []byte{}}
+	}
+	wire.Message{Object: object, Opcode: opcode, Payload: e.Bytes}
+}
+
+// evGlobal is a wl_registry.global of one advertised global.
+func evGlobal(registry uint32, g globalDef) wire.Message {
+	let e = codec.EncodeArgs([]wire.ArgKind{wire.UintKind, wire.StringKind, wire.UintKind}, []wire.Arg{wire.UintArg{V: g.Name}, wire.StrArg{V: g.Iface}, wire.UintArg{V: g.Version}}) catch {
+	case wire.BadString, wire.ArgMismatch:
+		return wire.Message{Object: registry, Opcode: evRegistryGlobal, Payload: []byte{}}
+	}
+	wire.Message{Object: registry, Opcode: evRegistryGlobal, Payload: e.Bytes}
+}
+
+// evError is wl_display.error of object with code and message.
+func evError(object uint32, code uint32, message string) wire.Message {
+	let e = codec.EncodeArgs([]wire.ArgKind{wire.ObjectKind, wire.UintKind, wire.StringKind}, []wire.Arg{wire.ObjArg{Id: object}, wire.UintArg{V: code}, wire.StrArg{V: message}}) catch {
+	case wire.BadString, wire.ArgMismatch:
+		return wire.Message{Object: displayId, Opcode: evDisplayError, Payload: []byte{}}
+	}
+	wire.Message{Object: displayId, Opcode: evDisplayError, Payload: e.Bytes}
+}
+
+// evDeleteId is wl_display.delete_id of a client id done with.
+func evDeleteId(id uint32) wire.Message {
+	evWords(displayId, evDisplayDeleteId, []uint32{id})
+}
+
+// evDone is wl_callback.done for a sync or a frame.
+func evDone(callback uint32, data uint32) wire.Message {
+	evWords(callback, evCallbackDone, []uint32{data})
+}
+
+// evTopConfigure is an xdg_toplevel.configure of w by h, no states.
+func evTopConfigure(top uint32, w int, h int) wire.Message {
+	let e = codec.EncodeArgs([]wire.ArgKind{wire.IntKind, wire.IntKind, wire.ArrayKind}, []wire.Arg{wire.IntArg{V: int32(w)}, wire.IntArg{V: int32(h)}, wire.ArrayArg{V: []byte{}}}) catch {
+	case wire.BadString, wire.ArgMismatch:
+		return wire.Message{Object: top, Opcode: evToplevelConfigure, Payload: []byte{}}
+	}
+	wire.Message{Object: top, Opcode: evToplevelConfigure, Payload: e.Bytes}
+}
+
+// fx and fy are a scripted pointer coordinate as 24.8 fixed bits.
+func fx(x int) uint32 { bits.Unsigned32(int32(x * 256)) }
+
+func fy(y int) uint32 { bits.Unsigned32(int32(y * 256)) }
+
+// le32 is v in little-endian bytes.
+func le32(v uint32) []byte {
+	[]byte{byte(v & 0xFF), byte((v >> 8) & 0xFF), byte((v >> 16) & 0xFF), byte((v >> 24) & 0xFF)}
+}
+
+// readLE32 is the little-endian u32 at off.
+func readLE32(b []byte, off int) uint32 {
+	uint32(b[off]) | (uint32(b[off+1]) << uint32(8)) | (uint32(b[off+2]) << uint32(16)) | (uint32(b[off+3]) << uint32(24))
+}

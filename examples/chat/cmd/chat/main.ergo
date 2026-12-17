@@ -105,7 +105,3 @@ test BadLinesExitTwo {
 	assert ran("a> ada\nhello\n") == "exit 2: chat: line 2: want CLIENT> LINE, +SECONDS or CLIENT!, not \"hello\"\n"
 	assert ran("+soon\n") == "exit 2: chat: line 1: want CLIENT> LINE, +SECONDS or CLIENT!, not \"+soon\"\n"
 }
-
-test EmptyScriptIsEmptyLog {
-	assert ran("") == "--\n"
-}

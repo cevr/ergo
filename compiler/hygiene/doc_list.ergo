@@ -23,10 +23,10 @@ type DocListRow {
 }
 
 // docListExempt reports whether a tracked path is outside the document
-// set: the vendored corpus and every package's testdata, which are
-// inputs.
+// set: the vendored and shared checker corpora and every package's
+// testdata, which are inputs.
 func docListExempt(path string) bool {
-	strings.HasPrefix(path, "conformance/upstream/") || strings.Contains(path, "/testdata/")
+	strings.HasPrefix(path, "conformance/upstream/") || strings.HasPrefix(path, "conformance/check/") || strings.Contains(path, "/testdata/")
 }
 
 // docListMatch says whether a ledger glob names path, as Go's docGlob
@@ -222,17 +222,17 @@ func docListSeededCase(seed uint64) ([]string, string, []string) {
 }
 
 // DocsListNamesEveryDocOnce: every tracked Markdown document outside
-// the vendored corpus and testdata has a row of testdata/docs.txt (an
-// exact row before any glob is consulted), no exact row names a
-// document that is gone, and a malformed or repeated row is named in
-// Go's words. Mutant: hygiene-doc-list-stale-exact-ignored (an exact
+// the vendored and shared checker corpora and testdata has a row of
+// testdata/docs.txt (an exact row before any glob is consulted), no
+// exact row names a document that is gone, and a malformed or repeated
+// row is named in Go's words. Mutant: hygiene-doc-list-stale-exact-ignored (an exact
 // row that names no document goes unreported).
 law DocsListNamesEveryDocOnce(seed uint64) {
 	let missingOne = "docs/a.md: a document with no row in testdata/docs.txt: run go run ./scripts/residue -fix to add it, then write its job"
 	let staleGone = "testdata/docs.txt: docs/gone.md is not a tracked document: run go run ./scripts/residue -fix to drop its row"
 	let (seedTracked, seedText, seedWant) = docListSeededCase(seed)
 		slices.Equal(DocListFindings([]string{}, ""), []string{}) &&
-		slices.Equal(DocListFindings([]string{"conformance/upstream/x.md", "pkg/testdata/case.md", "docs/notes.txt"}, ""), []string{}) &&
+		slices.Equal(DocListFindings([]string{"conformance/upstream/x.md", "conformance/check/accept/check/fixtures/README.md", "pkg/testdata/case.md", "docs/notes.txt"}, ""), []string{}) &&
 		slices.Equal(DocListFindings([]string{"docs/a.md"}, ""), []string{missingOne}) &&
 		slices.Equal(DocListFindings([]string{"docs/a.md"}, "docs/a.md\t-\tjob\n"), []string{}) &&
 		slices.Equal(DocListFindings([]string{"docs/spec/deep/x.md"}, "docs/**/x.md\t-\tjob\n"), []string{}) &&

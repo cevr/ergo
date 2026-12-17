@@ -4,7 +4,10 @@
 # checkout through its path, create guards only origin, every lane shares
 # one Go cache, a cache a clone would copy is refused, create trims the
 # cache over its bound, and a lane's env puts go.mod's Go first on PATH
-# with GOROOT.
+# with GOROOT (cases 1 to 6, the go route, with a fake go); with go off
+# PATH or ERGO_ROUTE not go, a lane's env names only the shared Ergo cache
+# and warm runs scripts/build-ergo.sh and no go (cases 7 and 8). It runs
+# with no go on PATH: every go it calls is the fixture's fake.
 set -eu
 
 tmp=
@@ -45,6 +48,22 @@ g() {
   git --no-optional-locks -C "$d" "$@"
 }
 
+# nogo_path is PATH without each folder that holds a go command.
+nogo_path=
+old_ifs=$IFS
+IFS=:
+for d in $PATH; do
+  [ -n "$d" ] && [ ! -x "$d/go" ] || continue
+  nogo_path=${nogo_path:+$nogo_path:}$d
+done
+IFS=$old_ifs
+PATH=$nogo_path
+export PATH
+command -v go >/dev/null 2>&1 && fail "go is still on PATH: $(command -v go)"
+for c in git jq awk flock systemd-run; do
+  command -v "$c" >/dev/null 2>&1 || fail "no $c on PATH without go"
+done
+
 lanework() {
   d=$1
   shift
@@ -61,13 +80,31 @@ new_fixture() {
   fmain=$fdir/main
   fsrc=$fdir/src
   fwork=$fdir/work
-  unset LANE_GOCACHE_MAX_GIB LANE_GO_BIN GOMODCACHE 2>/dev/null || true
+  unset LANE_GOCACHE_MAX_GIB LANE_GO_BIN GOMODCACHE ERGO_ROUTE 2>/dev/null || true
   ERGO_WORK_SOURCE=$fsrc
   ERGO_MAIN_CHECKOUT=$fmain
   WORK=$fwork
   LANE_MIN_FREE_GIB=0
   LANE_GOCACHE=$fdir/gocache
-  export ERGO_WORK_SOURCE ERGO_MAIN_CHECKOUT WORK LANE_MIN_FREE_GIB LANE_GOCACHE
+  LANE_ERGO_CACHE=$fdir/ergocache
+  export ERGO_WORK_SOURCE ERGO_MAIN_CHECKOUT WORK LANE_MIN_FREE_GIB LANE_GOCACHE LANE_ERGO_CACHE
+  # The fake go answers go env as a go would and logs every other call.
+  mkdir -p "$fdir/fakego"
+  {
+    printf '%s\n' '#!/bin/sh'
+    printf 'dir=%s\n' "$fdir"
+    printf '%s\n' \
+      'case "$1 ${2:-}" in' \
+      '"env GOROOT") echo "$dir/goroot" ;;' \
+      '"env GOMODCACHE") echo "${GOMODCACHE:-$dir/gomod}" ;;' \
+      '"env GOOS") echo fakeos ;;' \
+      '"env GOARCH") echo fakearch ;;' \
+      '*) echo "go $*" >> "$dir/go-calls" ;;' \
+      'esac'
+  } > "$fdir/fakego/go"
+  chmod 755 "$fdir/fakego/go"
+  PATH=$fdir/fakego:$nogo_path
+  export PATH
   {
     printf '%s\n' '#!/bin/sh' 'set -eu'
     printf 'dir=%s\n' "$fdir"
@@ -234,8 +271,8 @@ done
 new_fixture "no-push:workspaces-never-push-origin"
 printf 'module m\n\ngo 9.9\n\ntoolchain go9.9.9\n' > "$fsrc/go.mod"
 mod=$fdir/mod
-goos=$(go env GOOS)
-goarch=$(go env GOARCH)
+goos=fakeos
+goarch=fakearch
 toolchain=$mod/golang.org/toolchain@v0.0.1-go9.9.9.$goos-$goarch/bin
 other=$fdir/other-go/bin
 for d in "$toolchain" "$other"; do
@@ -268,5 +305,45 @@ lane_env_case() {
 }
 lane_env_case lane-f "" "$toolchain"
 lane_env_case lane-g "$other" "$other"
+
+# 7. off the go route a lane's env is the shared Ergo cache and umask
+# alone: with ERGO_ROUTE=native and go on PATH, and with ERGO_ROUTE unset
+# and no go on PATH.
+for how in flag nogo; do
+  new_fixture "no-push:workspaces-never-push-origin"
+  if [ "$how" = flag ]; then
+    ERGO_ROUTE=native
+    export ERGO_ROUTE
+  else
+    PATH=$nogo_path
+    export PATH
+  fi
+  if ! out=$(lanework "$fdir" create "lane-n-$how" main 2>&1); then
+    fail "$how: create off the go route: $out"
+  fi
+  flane=$(printf '%s\n' "$out" | tail -n 1)
+  want=$(printf 'export ERGO_CACHE=%s\numask 022' "$fdir/ergocache")
+  got=$(cat "$flane/.git/lane.env")
+  [ "$got" = "$want" ] || fail "$how: lane.env off the go route is: $got; want: $want"
+  [ -d "$fdir/ergocache" ] || fail "$how: the shared Ergo cache's folder is missing"
+  [ ! -e "$fdir/gocache" ] || fail "$how: create off the go route made the Go cache"
+  [ ! -e "$fdir/go-calls" ] || fail "$how: create off the go route ran go: $(cat "$fdir/go-calls")"
+done
+
+# 8. warm off the go route runs scripts/build-ergo.sh in the source with
+# the shared Ergo cache, and no go.
+new_fixture "no-push:workspaces-never-push-origin"
+ERGO_ROUTE=native
+export ERGO_ROUTE
+mkdir -p "$fsrc/scripts"
+printf 'printf "%%s\\n" "$ERGO_CACHE" > "%s/built"\n' "$fdir" > "$fsrc/scripts/build-ergo.sh"
+if ! out=$(lanework "$fdir" warm 2>&1); then
+  fail "warm off the go route: $out"
+fi
+[ -f "$fdir/built" ] || fail "warm off the go route did not run scripts/build-ergo.sh: $out"
+got=$(cat "$fdir/built")
+[ "$got" = "$fdir/ergocache" ] || fail "warm ran scripts/build-ergo.sh with ERGO_CACHE $got; want $fdir/ergocache"
+[ ! -e "$fdir/go-calls" ] || fail "warm off the go route ran go: $(cat "$fdir/go-calls")"
+unset ERGO_ROUTE
 
 printf 'self_test_lanes: ok\n'

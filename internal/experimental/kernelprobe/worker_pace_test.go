@@ -10,8 +10,8 @@ import (
 )
 
 // TestWorkerCollectsBelowTheHeapFloors: the worker's main chooses its own
-// percent (pace.NewPercent(100)), so the runtime drops both of its heap
-// floors: with no GOGC or GOMEMLIMIT in its environment, cells that keep
+// pacing (pace.NewAtEdges, which sets the percent off), so the runtime
+// drops both of its heap floors: with no GOGC or GOMEMLIMIT in its environment, cells that keep
 // no global, each given one 20 kB result, leave its private memory less
 // than 16 MiB (the ballast's size) above its reading at ready. It builds and
 // runs the worker because the question is the resident memory of the real

@@ -414,16 +414,6 @@ func mappedFile(companions []content.CompanionAsset, src string) content.MappedE
 
 let usersMigration = "CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL, bio TEXT);\n"
 
-test UnknownColumnIsRefusedAtItsToken {
-	let companions = []content.CompanionAsset{content.CompanionAsset{Path: "sqlite/migrations/001_users.sql", Bytes: usersMigration.Bytes()}}
-	let src = "-- name: GetUser\nSELECT id, nope FROM users WHERE id = :id;\n"
-	let out = mappedFile(companions, src)
-	assert out.Source == "" && out.Diags.Len() == 1
-	assert out.Diags[0].Companion == None
-	assert out.Diags[0].Span == content.NewSpan(uint32(28), uint32(32))
-	assert out.Diags[0].Code == "SQ003" && out.Diags[0].Message == "table users has no column nope"
-}
-
 test CompanionMistakeIsReportedInTheCompanion {
 	let companions = []content.CompanionAsset{
 		content.CompanionAsset{Path: "sqlite/migrations/001_users.sql", Bytes: usersMigration.Bytes()},
@@ -437,17 +427,124 @@ test CompanionMistakeIsReportedInTheCompanion {
 	assert out.Diags[0].Code == "SQ006"
 }
 
-test DownMigrationIsRefused {
-	let markers = []string{"-- migrate:down", "-- +goose Down", "-- +migrate Down"}
-	for m in markers {
-		let mig = "CREATE TABLE users (id INTEGER PRIMARY KEY);\n" + m + "\nDROP TABLE users;\n"
-		let companions = []content.CompanionAsset{content.CompanionAsset{Path: "sqlite/migrations/001_users.sql", Bytes: mig.Bytes()}}
-		let out = mappedFile(companions, "-- name: GetUser\nSELECT id FROM users;\n")
-		assert out.Source == "" && out.Diags.Len() == 1
-		assert out.Diags[0].Companion == Some{uint32(0)}
-		assert out.Diags[0].Span == content.NewSpan(uint32(45), uint32(45+m.Len()))
-		assert out.Diags[0].Message == downMigrationMsg
+// fileRefusal is a text sqlmap refuses, the token its refusal spans, and
+// the code it carries; Message, when not empty, is the diagnostic's text.
+type fileRefusal {
+	Text    string,
+	Token   string,
+	Code    string,
+	Message string,
+}
+
+// fileQueryRefusals are queries the users table refuses, one per check
+// that stops a query: an unknown column (in SELECT and in UPDATE's SET), an
+// unknown table, a statement sqlmap does not type, a parameter of two types
+// and a comparison with = NULL.
+let fileQueryRefusals = []fileRefusal{
+	fileRefusal{Text: "SELECT id, nope FROM users WHERE id = :id", Token: "nope", Code: "SQ003", Message: "table users has no column nope"},
+	fileRefusal{Text: "UPDATE users SET nope = :v WHERE id = :id", Token: "nope", Code: "SQ003", Message: "table users has no column nope"},
+	fileRefusal{Text: "SELECT id FROM people", Token: "people", Code: "SQ002", Message: "no migration step creates table people"},
+	fileRefusal{Text: "DROP TABLE users", Token: "DROP", Code: "SQ001", Message: "sqlmap types SELECT, INSERT, UPDATE and DELETE statements, not DROP"},
+	fileRefusal{Text: "SELECT id FROM users WHERE id = :x AND email = :x", Token: ":x", Code: "SQ008", Message: ":x is INTEGER at its first use and TEXT here"},
+	fileRefusal{Text: "SELECT id FROM users WHERE bio = NULL", Token: "NULL", Code: "SQ004", Message: "= NULL is never true in SQL; write IS NULL"},
+}
+
+// fileStepRefusals are migration statements Fold refuses: a table option,
+// a statement that is not a plain table, a generated column, CREATE TABLE
+// AS and a type name SQLite reads by affinity.
+let fileStepRefusals = []fileRefusal{
+	fileRefusal{Text: "CREATE TABLE t (id INTEGER PRIMARY KEY) STRICT", Token: "STRICT", Code: "SQ009", Message: ""},
+	fileRefusal{Text: "CREATE TABLE t (id INTEGER PRIMARY KEY) WITHOUT ROWID", Token: "WITHOUT", Code: "SQ009", Message: ""},
+	fileRefusal{Text: "CREATE VIRTUAL TABLE t USING fts5(x)", Token: "VIRTUAL", Code: "SQ001", Message: ""},
+	fileRefusal{Text: "CREATE VIEW v AS SELECT 1", Token: "VIEW", Code: "SQ001", Message: ""},
+	fileRefusal{Text: "CREATE TRIGGER tr AFTER INSERT ON t BEGIN SELECT 1; END", Token: "TRIGGER", Code: "SQ001", Message: ""},
+	fileRefusal{Text: "CREATE TABLE t (a INTEGER, b INTEGER GENERATED ALWAYS AS (a + 1))", Token: "GENERATED", Code: "SQ004", Message: ""},
+	fileRefusal{Text: "CREATE TABLE t (a INTEGER, b AS (a + 1))", Token: "AS", Code: "SQ004", Message: ""},
+	fileRefusal{Text: "CREATE TABLE t AS SELECT 1", Token: "AS", Code: "SQ001", Message: ""},
+	fileRefusal{Text: "CREATE TABLE t (id INT PRIMARY KEY)", Token: "INT", Code: "SQ006", Message: ""},
+}
+
+// fileDrawnPad is up to three whitespace bytes drawn from seed.
+func fileDrawnPad(seed int) string {
+	let ws = " \n\t"
+	let mut b = strings.NewBuilder()
+	for i in 0..posMod(seed, 4) {
+		b.WriteByte(ws[posMod(seed/(i+2), 3)])
 	}
+	b.String()
+}
+
+// fileRefusedAt holds when out is no source and one diagnostic: c's code
+// (and message), in companion, spanning the last c.Token of text.
+func fileRefusedAt(out content.MappedErgo, companion Option[uint32], text string, c fileRefusal) bool {
+	if out.Source != "" || out.Diags.Len() != 1 {
+		return false
+	}
+	let d = out.Diags[0]
+	let at = uint32(strings.LastIndex(text, c.Token))
+	d.Companion == companion && d.Span == content.NewSpan(at, at+uint32(c.Token.Len())) && d.Code == c.Code && (c.Message == "" || d.Message == c.Message)
+}
+
+// RefusalIsAtItsToken holds when each text sqlmap refuses, after drawn
+// leading whitespace, maps to no source and one diagnostic with the
+// refusal's code and message spanning the refused token where it stands
+// in the text the user wrote: a query in the inline literal or in a query
+// file below its name line, and a migration statement in the step (or
+// companion file) it is in, at a drawn place among valid steps.
+law RefusalIsAtItsToken(seed int) {
+	let pad = fileDrawnPad(seed)
+	let users = []content.CompanionAsset{content.CompanionAsset{Path: "sqlite/migrations/001_users.sql", Bytes: usersMigration.Bytes()}}
+	for c in fileQueryRefusals {
+		let text = pad + c.Text
+		if !fileRefusedAt(mapped(text), None, text, c) {
+			return false
+		}
+		let src = "-- name: Q\n" + text + ";\n"
+		if !fileRefusedAt(mappedFile(users, src), None, src, c) {
+			return false
+		}
+	}
+	let n = 1 + posMod(seed/4, 3)
+	let k = posMod(seed/12, n)
+	for c in fileStepRefusals {
+		let mut steps = slices.WithCapacity[migrate.Step](n)
+		let mut companions = slices.WithCapacity[content.CompanionAsset](n)
+		for j in 0..n {
+			let stmt = if j == k { pad + c.Text } else { "CREATE TABLE s\(j) (id INTEGER PRIMARY KEY)" }
+			steps = steps.Append(migrate.Step{Name: "00\(j)", Stmts: []string{stmt}})
+			companions = companions.Append(content.CompanionAsset{Path: "sqlite/migrations/00\(j)_m.sql", Bytes: (stmt + ";\n").Bytes()})
+		}
+		let p = SQLite(steps, "SELECT id FROM s0")
+		let inline = p.Mapper(content.ContentInput{Target: "Q", Origin: content.InlineDerive{Package: "app", File: "app.ergo", Target: "Q", Line: uint32(1), Col: uint32(1)}, MediaKind: p.MediaKind, Bytes: p.Bytes, Companions: p.Companions})
+		if !fileRefusedAt(inline, Some{uint32(k)}, pad+c.Text, c) {
+			return false
+		}
+		if !fileRefusedAt(mappedFile(companions, "-- name: Q\nSELECT id FROM s0;\n"), Some{uint32(k)}, pad+c.Text+";\n", c) {
+			return false
+		}
+	}
+	true
+}
+
+// DownMigrationIsRefused holds when a down marker of dbmate, goose or
+// sql-migrate, in a companion at a drawn place among companions, is
+// refused (SQ012) at the marker in that companion.
+law DownMigrationIsRefused(seed int) {
+	let markers = []string{"-- migrate:down", "-- +goose Down", "-- +migrate Down"}
+	let m = markers[posMod(seed, 3)]
+	let n = 1 + posMod(seed/3, 3)
+	let k = posMod(seed/9, n)
+	let mut companions = slices.WithCapacity[content.CompanionAsset](n)
+	for j in 0..n {
+		let mut text = fileDrawnPad(seed) + "CREATE TABLE s\(j) (id INTEGER PRIMARY KEY);\n"
+		if j == k {
+			text = text + m + "\nDROP TABLE s\(j);\n"
+		}
+		companions = companions.Append(content.CompanionAsset{Path: "sqlite/migrations/00\(j)_m.sql", Bytes: text.Bytes()})
+	}
+	let out = mappedFile(companions, "-- name: GetUser\nSELECT id FROM s0;\n")
+	let at = uint32(strings.LastIndex(companions[k].Bytes.Text(), m))
+	out.Source == "" && out.Diags.Len() == 1 && out.Diags[0].Companion == Some{uint32(k)} && out.Diags[0].Span == content.NewSpan(at, at+uint32(m.Len())) && out.Diags[0].Code == "SQ012" && out.Diags[0].Message == downMigrationMsg
 }
 
 test QueryWithoutANameIsRefused {

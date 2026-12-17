@@ -59,6 +59,25 @@ void ergo_task_fiber_main(void *arg) {
     task_fiber_ended();
 }
 
+/* The parent fiber's remaining step budget for a child task: 0 when it
+   has none. Native budgets live on one fiber, so an unshielded child
+   starts with what the parent has left; a scheduler limit of 0 means
+   unlimited, so an exhausted parent gives 1 (the tightest limit it can). */
+static uint64_t task_fiber_parent_limit(void) {
+    ErgoFiber *pf = ergo_fiber_self();
+    if (pf == NULL || pf->steps_limit == 0u) {
+        return 0u;
+    }
+    ErgoSchedTLS *tls = ERGO_SCHED_TLS_PTR();
+    int64_t left = tls->steps_remaining < 0 ? 0 : tls->steps_remaining;
+    uint64_t granted = (uint64_t)pf->granted;
+    uint64_t spent = pf->steps_used + (granted >= (uint64_t)left ? granted - (uint64_t)left : 0u);
+    if (pf->steps_limit <= spent) {
+        return 1u;
+    }
+    return pf->steps_limit - spent;
+}
+
 void *ergo_task_spawn(void *body, const ErgoTypeDesc *t, const ErgoTypeDesc *e, uint64_t tags, int64_t poff) {
     void *k = ergo_task_cell(t, e);
     if (ergo_fiber_self() == NULL) {
@@ -71,7 +90,8 @@ void *ergo_task_spawn(void *body, const ErgoTypeDesc *t, const ErgoTypeDesc *e, 
     r->body = ergo_rc_dup(body);
     r->tags = tags;
     r->poff = poff;
-    ErgoFiber *f = ergo_spawn(ergo_task_fiber_main, r);
+    uint64_t limit = task_fiber_parent_limit();
+    ErgoFiber *f = ergo_spawn_limited(ergo_task_fiber_main, r, limit);
     if (f == NULL) {
         static const uint8_t text[] = "fatal error: nb2: cannot map a task's stack\n";
         ergo_exit_defect(text, (int64_t)(sizeof(text) - 1u));
@@ -294,7 +314,13 @@ typedef struct SetRun {
     void *set;
     void *body;
     uint64_t tags;
+    int64_t id;
 } SetRun;
+
+/* In ergo_task.c: the Set assigns each Go a member id and runs the member's
+   policy loop (restart after a decided defect, ending the Set otherwise). */
+int64_t ergo_set_take_id(void *h);
+void ergo_set_member_run(void *h, void *body, uint64_t tags, int64_t id);
 
 /* A fiber parked in ergo_set_join, on its own stack, listed in the Set's
    waiters word until the last member's end wakes it. */
@@ -306,13 +332,11 @@ typedef struct SetWaiter {
 
 void ergo_set_fiber_main(void *arg) {
     SetRun *r = (SetRun *)arg;
-    uint8_t *buf = ergo_set_member_buf(r->set);
-    int64_t tag = ergo_call_closure(r->body, NULL, buf);
+    ergo_set_member_run(r->set, r->body, r->tags, r->id);
     if (r->exits.ctx_head != NULL) {
         ergo_handle_drop(r->exits.ctx_head);
         r->exits.ctx_head = NULL;
     }
-    ergo_set_member_end(r->set, buf, tag, r->tags);
     ergo_exit_unwind();
     int64_t *running = ergo_set_running_word(r->set);
     *running -= 1;
@@ -345,6 +369,7 @@ int64_t ergo_set_spawn(void *h, void *body, uint64_t tags) {
     r->set = ergo_rc_dup(h);
     r->body = ergo_rc_dup(body);
     r->tags = tags;
+    r->id = ergo_set_take_id(h);
     *ergo_set_running_word(h) += 1;
     ErgoFiber *f = ergo_spawn(ergo_set_fiber_main, r);
     if (f == NULL) {
@@ -381,8 +406,23 @@ void ergo_task_join(void *h) {
         ergo_exit_defect(text, (int64_t)(sizeof(text) - 1u));
     }
     *w = NULL;
+    TaskRun *r = (TaskRun *)f->arg;
     ErgoFiberResult res = ergo_join(f);
     if (res.status == ERGO_FIBER_STACK_OVERFLOW) {
         ergo_stack_overflow();
+    }
+    if (res.status == ERGO_FIBER_OVER_STEPS) {
+        ergo_task_set_status(h, 4);
+        if (r != NULL) {
+            ergo_exit_unwind_of(&r->exits);
+            if (r->exits.ctx_head != NULL) {
+                ergo_handle_drop(r->exits.ctx_head);
+                r->exits.ctx_head = NULL;
+            }
+            ergo_closure_drop(r->body);
+            ergo_handle_drop(r->cell);
+            ergo_free(r);
+            task_fiber_ended();
+        }
     }
 }

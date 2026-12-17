@@ -245,6 +245,14 @@ func ToJSON(s Schema) stdjson.Value {
 	}
 }
 
+// BoundsRoundTrip: an array schema's item bounds and its minimum count
+// read back as written.
+law BoundsRoundTrip(min float64, n int) {
+	let count = if n < 0 { -(n + 1) } else { n }
+	let s = IsArray{Items: IsNumber{Integer: false, Min: option.Some[float64]{Value: min}, Max: option.None}, MinItems: count}
+	try FromJSON(ToJSON(s)) == s
+}
+
 // numberOf is f as a JSON number. A bound read from JSON is finite
 // (valueOf), so ParseNum takes its text; JSON has no number for NaN or an
 // infinity, and std json writes those as strings, as this does.

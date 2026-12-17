@@ -25,6 +25,31 @@ law EveryRequestHasAStatus(store deploys.Store, method string, path string, body
 	everyRequestHasAStatusHolds(store, method, path, body)
 }
 
+// EveryRequestHasAStatusHolds: EveryRequestHasAStatus again over a
+// store that holds dep-1, with the method and body steered to those
+// Handle knows and every path of messagePaths, which generated strings
+// seldom reach: a status of a route's own failure is documented too.
+law EveryRequestHasAStatusHolds(store deploys.Store, m int, b int, body string) {
+	let _ = with context { deploys.Store: store } { Handle(Request{Method: "POST", Path: "/deploys", Headers: []Header{}, Body: messagePick(messageBodies, 3)}) }
+	for path in messagePaths {
+		if !everyRequestHasAStatusHolds(store, messagePick(Methods, m), path, messagePick(messageBodies, b)) || !everyRequestHasAStatusHolds(store, messagePick(Methods, m), path, body) {
+			return false
+		}
+	}
+	true
+}
+
+// messagePick is the element of xs that n names, for any n.
+func messagePick(xs []string, n int) string { xs[(if n < 0 { -(n + 1) } else { n })%xs.Len()] }
+
+// messagePaths reach each route: a list, a deploy, each event, a deploy
+// not held, and no route.
+let messagePaths = []string{"/deploys", "/deploys/dep-1", "/deploys/dep-1/approve", "/deploys/dep-1/release", "/deploys/dep-2/cancel", "/deploys/x/y", "/", "/deploys/"}
+
+// messageBodies are a body of each kind: none, the wrong shape, a valid
+// draft (the fourth), a wrong field, and text that is not JSON.
+let messageBodies = []string{"", "{}", "[]", "{\"service\":\"web\",\"units\":[{\"image\":\"app\",\"replicas\":1,\"mem\":5}]}", "{\"service\":1}", "{"}
+
 // Statuses is every status Handle gives.
 let Statuses = []int{200, 201, 400, 404, 405, 409, 415, 422}
 

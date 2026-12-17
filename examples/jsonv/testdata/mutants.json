@@ -245,6 +245,50 @@
       "killers": [
         "examples/jsonv/json:law:PrettyEmptyContainersAndScalarsEqualCompact"
       ]
+    },
+    {
+      "name": "jsonv-disk-failed-read-as-missing",
+      "origin": "wf10 TESTS-EXAMPLES-JSONV-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/jsonv/files/disk.ergo",
+      "from": "\tcase fs.Failed as f:\n\t\treturn app.Unreadable{Name: name, Reason: f.Reason}",
+      "to": "\tcase fs.Failed:\n\t\treturn app.NoDocument{Name: name}",
+      "rule": "Disk reports a name the file system holds and cannot read (a directory) as Unreadable with the file system's reason, not as a missing document.",
+      "killers": [
+        "examples/jsonv/files:ReadsFilesAndStdin"
+      ]
+    },
+    {
+      "name": "jsonv-validate-maximum-exclusive",
+      "origin": "wf10 TESTS-EXAMPLES-JSONV-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/jsonv/schema/validate.ergo",
+      "from": "\t\t\t\tif f > max.Value {",
+      "to": "\t\t\t\tif f >= max.Value {",
+      "rule": "A number equal to its schema's maximum keeps it: the maximum is inclusive.",
+      "killers": [
+        "examples/jsonv/schema:law:MissingAndBounds"
+      ]
+    },
+    {
+      "name": "jsonv-isinteger-refuses-zero-fraction",
+      "origin": "wf10 TESTS-EXAMPLES-JSONV-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/jsonv/schema/validate.ergo",
+      "from": "\tf == math.Trunc(f)\n}",
+      "to": "\tf == math.Trunc(f) && !strings.Contains(text, \".\")\n}",
+      "rule": "An integer schema keeps a whole number spelled with a fraction or an exponent (3.0, 3.5e1), as JSON Schema counts integers.",
+      "killers": [
+        "examples/jsonv/schema:law:IntegersAsJSONSchemaCountsThem"
+      ]
+    },
+    {
+      "name": "jsonv-codec-tojson-negates-minimum",
+      "origin": "wf10 TESTS-EXAMPLES-JSONV-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/jsonv/schema/codec.ergo",
+      "from": "Key: \"minimum\", Value: numberOf(min.Value)",
+      "to": "Key: \"minimum\", Value: numberOf(-min.Value)",
+      "rule": "ToJSON writes a number schema's minimum as FromJSON reads it back.",
+      "killers": [
+        "examples/jsonv/schema:law:BoundsRoundTrip"
+      ]
     }
   ]
 }

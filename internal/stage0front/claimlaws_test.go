@@ -22,7 +22,7 @@ import (
 // A false body result must name the declaring law and the claim, not a
 // role value (there is no such value).
 func TestClaimLaws(t *testing.T) {
-	root, err := filepath.Abs(filepath.Join("testdata", "claimlaws"))
+	root, err := filepath.Abs(filepath.Join("../../conformance/check/accept/stage0front", "claimlaws"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +164,7 @@ func TestClaimLaws(t *testing.T) {
 		}
 	})
 	t.Run("context", func(t *testing.T) {
-		root := filepath.Join("testdata", "claimfeed")
+		root := filepath.Join("../../conformance/check/accept/stage0front", "claimfeed")
 		for _, row := range []struct {
 			name, replace string
 			fed           bool

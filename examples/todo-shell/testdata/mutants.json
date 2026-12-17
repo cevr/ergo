@@ -1,0 +1,53 @@
+{
+  "about": "todo-shell's mutants; each is judged by the law or test its killers name.",
+  "mutants": [
+    {
+      "name": "todo-shell-no-such-item-count-is-at",
+      "origin": "wf10 TESTS-EXAMPLES-TODO-SHELL-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/todo-shell/todo/list.ergo",
+      "from": "return NoSuchItem{At: at, Count: l.items.Len()}",
+      "to": "return NoSuchItem{At: at, Count: at}",
+      "rule": "At's NoSuchItem carries the list's count, not the number asked for (law OutOfRangeIsNoSuchItem; case session's 'no item 9: the list has 3').",
+      "anchor": {
+        "tests": [
+          "examples/todo-shell/todo:law:OutOfRangeIsNoSuchItem"
+        ]
+      },
+      "killers": [
+        "examples/todo-shell/todo:law:OutOfRangeIsNoSuchItem"
+      ]
+    },
+    {
+      "name": "todo-shell-answer-case-sensitive",
+      "origin": "wf10 TESTS-EXAMPLES-TODO-SHELL-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/todo-shell/shell/command.ergo",
+      "from": "let a = strings.ToLower(strings.TrimSpace(line))",
+      "to": "let a = strings.TrimSpace(line)",
+      "rule": "Confirming reads Y and YES as yes: ParseAnswer ignores case (law ClearNeedsYes).",
+      "anchor": {
+        "tests": [
+          "examples/todo-shell/shell:law:ClearNeedsYes"
+        ]
+      },
+      "killers": [
+        "examples/todo-shell/shell:law:ClearNeedsYes"
+      ]
+    },
+    {
+      "name": "todo-shell-prompt-only-first",
+      "origin": "wf10 TESTS-EXAMPLES-TODO-SHELL-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/todo-shell/shell/run.ergo",
+      "from": "\t\tm = machines.Next(m, d)\n\t\tprompt(m)\n",
+      "to": "\t\tm = machines.Next(m, d)\n",
+      "rule": "On a terminal Run shows the prompt of the mode it is in before every line, not only the first (test PromptsFollowTheMode; the recorded cases run without a terminal and show none).",
+      "anchor": {
+        "tests": [
+          "examples/todo-shell/shell:PromptsFollowTheMode"
+        ]
+      },
+      "killers": [
+        "examples/todo-shell/shell:PromptsFollowTheMode"
+      ]
+    }
+  ]
+}

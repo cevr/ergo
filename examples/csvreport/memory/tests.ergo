@@ -1,5 +1,5 @@
-// Shelf's tests. ergo test runs report.Source's law here against Shelf;
-// these tests check it again over shelves built from generated names.
+// Shelf's tests. ergo test runs report.Source's law ReadIsRepeatable here
+// against Shelf.
 
 import csvreport/report
 
@@ -23,20 +23,4 @@ test ReadFindsTheFirstEntry {
 	assert outcome(s, "a.csv") == "text: one"
 	assert outcome(s, "b.csv") == "unreadable: permission denied"
 	assert outcome(s, "c.csv") == "missing"
-}
-
-test ReadIsRepeatableHolds(names []string, texts []string, name string) {
-	let mut entries = []Entry{}
-	for i, n in names {
-		if i < texts.Len() {
-			entries = entries.Append(Readable{Name: n, Text: texts[i]})
-		} else {
-			entries = entries.Append(Broken{Name: n, Reason: "r"})
-		}
-	}
-	let s = Shelf{Entries: entries}
-	assert outcome(s, name) == outcome(s, name)
-	if names.Len() > 0 {
-		assert outcome(s, names[0]) == outcome(s, names[0])
-	}
 }

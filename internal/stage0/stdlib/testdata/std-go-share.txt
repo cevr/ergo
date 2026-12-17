@@ -119,6 +119,13 @@ exec	hostStartInteractive	host
 exec	hostStartInteractiveIn	host
 exec	hostStartWithPTY	host
 exec	hostWaitDetached	host
+exec	ptynativeGoOpenPTY	host
+exec	ptynativeGoOpenPipe	host
+exec	ptynativeGoPTY	type
+exec	ptynativeGoPipe	type
+exec	ptynativeGoReattachPipe	host
+exec	ptynativeGoSpawnWithPTY	host
+exec	ptynativeGoStartWithPTY	host
 exec	Running	type
 exec	confine	provider
 exec	confineSink	provider
@@ -258,6 +265,7 @@ hmac	sum512	library	I22-B22CLASS: crypto/hmac with sha512 through import go (bat
 host	hostEnv	host
 host	hostLocal	host
 host	hostZone	host
+host	rawGetfsstat	host
 host	rawStatfs	host
 http	BadEscape	type
 http	BodyFile	type
@@ -385,6 +393,8 @@ os	hostEnvEntries	host
 os	hostRawExecutable	host
 os	rawGetwd	host
 os	rawStat	host
+pace	hostGiveBack	provider
+pace	hostReading	provider
 prelude	AlarmClock	type
 prelude	InForce	provider
 prelude	Sleep	provider
@@ -477,6 +487,7 @@ strings	Give	provider
 strings	Hint	provider
 strings	Join	library	LF2 (FK2): a []string argument to import go is cloned before the call, 1.659x the body
 supervise	newSupervisedSet	provider
+supervise	supervisedSetPolicy	provider
 sync	Modify	provider
 sync	NewRef	provider
 sync	Ref	type
