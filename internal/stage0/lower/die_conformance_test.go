@@ -21,7 +21,7 @@ import (
 // in-process check answers.
 func TestDieConformance(t *testing.T) {
 	needsBuild(t)
-	path := filepath.Join("testdata", "die_conformance", "main.ergo")
+	path := filepath.Join("../../../conformance/check/accept/lower", "die_conformance", "main.ergo")
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)

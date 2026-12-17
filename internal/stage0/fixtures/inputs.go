@@ -29,7 +29,7 @@ type Input struct {
 // Corpus returns the in-repo sketch-eval corpus split into the v0 sources
 // (sketch-eval-8, sketch-eval-9) and the superseded rest, sorted by path.
 func Corpus() (v0, superseded []Input, err error) {
-	dir := filepath.Join(root(), "internal", "stage0", "syntax", "testdata", "corpus")
+	dir := filepath.Join(root(), "conformance", "check", "syntax", "corpus")
 	err = filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
 		if err != nil || !d.Type().IsRegular() {
 			return err
@@ -58,7 +58,7 @@ func Corpus() (v0, superseded []Input, err error) {
 // Repository returns the migrated examples (testdata/migrated) and
 // the 2026 example program.
 func Repository() ([]Input, error) {
-	paths, _ := filepath.Glob(filepath.Join(root(), "internal", "stage0", "fixtures", "testdata", "migrated", "*.ergo"))
+	paths, _ := filepath.Glob(filepath.Join(root(), "conformance", "check", "accept", "fixtures", "migrated", "*.ergo"))
 	paths = append(paths, filepath.Join(root(), "examples", "editions", "sketch", "main.ergo"))
 	var inputs []Input
 	for _, path := range paths {

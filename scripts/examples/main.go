@@ -80,11 +80,12 @@ type config struct {
 	// test, an explore search and its replay) only when it hangs: those
 	// legs build Go and end by themselves, so their time follows the
 	// host's load and is no verdict (AGENTS.md, Tests).
-	testTimeout time.Duration
-	budget      time.Duration
-	record      bool
-	check       bool
-	lawless     bool
+	testTimeout     time.Duration
+	budget          time.Duration
+	maxInstructions uint64
+	record          bool
+	check           bool
+	lawless         bool
 	// modules runs only the modules of modules/ (MK0), the names being
 	// modules; without it a run with no names runs every module too.
 	modules bool
@@ -332,8 +333,13 @@ func defaultJobs() int {
 // leg end by themselves, and their time follows the host's load, so the
 // runner stops one only when it hangs and names the hang; no bound fails a
 // slow one that still runs (AGENTS.md, Tests: a deadline only stops a hung
-// test and names it). A case that must be fast says so with -budget.
+// test and names it). A case that must be fast says so with -max-instructions.
 const hangNet = 15 * time.Minute
+
+// defaultMaxInstructions is the retired user-instruction cap for a case of a
+// default program (calibrated comfortably above qualify/infra-local-dir's
+// ~65M instructions; load stretches CPU/wall time, never user instructions).
+const defaultMaxInstructions uint64 = 25_000_000_000
 
 func parseFlags(args []string, stderr io.Writer) (*config, error) {
 	flags := flag.NewFlagSet("examples", flag.ContinueOnError)
@@ -345,7 +351,8 @@ func parseFlags(args []string, stderr io.Writer) (*config, error) {
 	flags.StringVar(&tags, "tags", "default", "comma-separated tags; selects the programs whose tags hold any of them")
 	flags.DurationVar(&cfg.timeout, "timeout", hangNet, "per case: a safety net that stops a hung case and its process group and names the hang, never a time limit")
 	flags.DurationVar(&cfg.testTimeout, "test-timeout", hangNet, "per ergo check, ergo test, explore search and replay: a safety net that stops a hung one, never a time limit")
-	flags.DurationVar(&cfg.budget, "budget", 5*time.Second, "CPU time (user and system, never wall time) past which a case of a default program fails; tag the program slow")
+	flags.DurationVar(&cfg.budget, "budget", 0, "deprecated no-op (use -max-instructions); kept for callers passing -budget")
+	flags.Uint64Var(&cfg.maxInstructions, "max-instructions", defaultMaxInstructions, "retired user instructions past which a case of a default program fails (0 disables); tag the program slow")
 	flags.BoolVar(&cfg.record, "record", false, "run each selected port's record.sh in place of the built program and write its goldens")
 	flags.BoolVar(&cfg.check, "check", false, "with -record: compare the original's output with the goldens; write nothing")
 	flags.BoolVar(&cfg.lawless, "lawless", false, "report every operation type under examples/ with no law, run nothing, and exit 0")
@@ -851,6 +858,9 @@ func packageAssetSources(p *program, dir, label string, assets map[string]bool) 
 	for _, entry := range entries {
 		name := entry.Name()
 		switch {
+		case entry.IsDir() && name == "testdata":
+			// A package's fixtures and its mutant ledger: no package, as at
+			// the program's root (deps.go skips the folder the same way).
 		case entry.IsDir():
 			problems = append(problems, packageAssetSources(p, filepath.Join(dir, name), label+"/"+name, assets)...)
 		case strings.HasSuffix(name, ".ergo") && entry.Type().IsRegular():
@@ -1662,11 +1672,8 @@ func (r *runner) runCase(p *program, c *testCase, command []string, budgeted boo
 		return
 	}
 	what := v.What
-	// The budget charges CPU time, never wall time: a healthy case under
-	// the host's load takes longer but does no more work (AGENTS.md, Tests:
-	// no wall-clock bounds; owner, 2026-11-12).
-	if budgeted && p.tagged("default") && r.cfg.budget > 0 && o.CPU > r.cfg.budget {
-		what = append(what, fmt.Sprintf("over the default budget %s of CPU time (used %s); tag the program slow", r.cfg.budget, seconds(o.CPU)))
+	if msg := overWorkBudget(p, o, budgeted, r.cfg.maxInstructions); msg != "" {
+		what = append(what, msg)
 	}
 	if len(what) == 0 {
 		fmt.Fprintf(r.out, "ok %s (%s)\n", label, seconds(o.Elapsed))
@@ -1689,6 +1696,17 @@ func (r *runner) printOutput(o outcome, err error) {
 			fmt.Fprintf(r.out, "    %s\n", line)
 		}
 	}
+}
+
+// overWorkBudget reports when a budgeted case of a default program exceeded
+// maxInstructions retired user instructions. When InstructionsMeasured is false
+// (e.g. hosts without perf_event_open or a multiplexed counter), it never falls
+// back to o.CPU seconds or wall time; only the safety-net hang timeout applies.
+func overWorkBudget(p *program, o outcome, budgeted bool, maxInstructions uint64) string {
+	if budgeted && p.tagged("default") && maxInstructions > 0 && o.InstructionsMeasured && o.Instructions > maxInstructions {
+		return fmt.Sprintf("over the default budget %d user instructions (used %d); tag the program slow", maxInstructions, o.Instructions)
+	}
+	return ""
 }
 
 func seconds(d time.Duration) string { return fmt.Sprintf("%.2fs", d.Seconds()) }

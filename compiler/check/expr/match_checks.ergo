@@ -2853,6 +2853,11 @@ func exprErrorRow(s mut store.Store, k Pkg, idx mcIndex, file int, x0 dense.ID[s
 		}
 	}
 	let ce = syntax.CallExprOf(tr, x)
+	if syntax.KindOf(tr, ce.Fun) == syntax.KIdent && types.NameText(k.Parsed[file], ce.Fun) == "with" {
+		// A with is fallible when its block's last expression is: its row
+		// is that call's (rows.md, With 6; Catch 4).
+		return matchChecksWithTailRow(s, k, idx, file, ce, t)
+	}
 	match substCallSig(s, k, idx, file, x, ce, t) {
 	case option.Some{Value: sig}:
 		match sigErrors(*s, sig) {
@@ -2868,6 +2873,40 @@ func exprErrorRow(s mut store.Store, k Pkg, idx mcIndex, file int, x0 dense.ID[s
 			}
 			(errs, true)
 		case option.None:
+			([]dense.ID[store.TKey]{}, false)
+		}
+	case option.None:
+		([]dense.ID[store.TKey]{}, false)
+	}
+}
+
+// CatchOverWithChecksItsTailRow: a catch over a with handles the error
+// row of the with block's last call, so a catch naming one of its two
+// errors is S103 (exprErrorRow; rows.md, With 6; Catch 4). The smallest
+// repro of conformance/check/reject/catch-not-total.ergo.
+test CatchOverWithChecksItsTailRow {
+	let src = "type NotFound {}\ntype Down {}\ntype Store {\n\tGet() int,\n}\ntype Mem {} implements Store\nfunc Get(_ Mem) int { 1 }\nfunc fetch(n int) int fails NotFound | Down needs Store {\n\tif n > 0 {\n\t\treturn Down\n\t}\n\tStore.Get()\n}\nfunc Run() int {\n\twith context { Store: Mem } { fetch(1) } catch {\n\tcase NotFound:\n\t\t0\n\t}\n}\n"
+	assert typerDiags(src) == "\(strings.Index(src, "catch {")) S103 this catch does not handle {Down}; a catch without try handles every error of the row (rows.md, Catch 4)"
+}
+
+// matchChecksWithTailRow is the error row of the with call ce: its
+// block's last expression's when that is a call, else no row.
+func matchChecksWithTailRow(s mut store.Store, k Pkg, idx mcIndex, file int, ce syntax.CallExpr, t Typer) ([]dense.ID[store.TKey], bool) {
+	let tr = tree(k, file)
+	match dense.Unpack(ce.Trailing) {
+	case option.Some{Value: b}:
+		if syntax.KindOf(tr, b) != syntax.KBlockStmt {
+			return ([]dense.ID[store.TKey]{}, false)
+		}
+		let l = syntax.BlockStmtOf(tr, b).List
+		let n = syntax.Len(l)
+		if n == 0 {
+			return ([]dense.ID[store.TKey]{}, false)
+		}
+		match syntax.ViewOf(tr, syntax.Item(tr, l, n-1)) {
+		case syntax.ExprStmt as es:
+			exprErrorRow(s, k, idx, file, es.X, t)
+		case _:
 			([]dense.ID[store.TKey]{}, false)
 		}
 	case option.None:

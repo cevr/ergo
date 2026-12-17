@@ -518,9 +518,20 @@
       "name": "pipeline-scene-minint-seed",
       "origin": "wf10/conv V-CONV-PIPELINE-SCENE-MININT",
       "file": "examples/pipeline/pipeline/scene.ergo",
-      "from": "\tlet cfg = gen.Config{Seed: bits.Unsigned64(int64(seed)) + uint64(1), Cases: 1, Shrinks: 0, MaxDraws: 4096, MaxRejected: 10}\n",
-      "to": "\tlet rawSeed = if seed < 0 { -seed } else { seed }\n\tlet _ = bits.Unsigned64(int64(seed))\n\tlet cfg = gen.Config{Seed: uint64(rawSeed) + uint64(1), Cases: 1, Shrinks: 0, MaxDraws: 4096, MaxRejected: 10}\n",
+      "from": "\tlet cfg = gen.Config{..gen.Defaults(), Seed: bits.Unsigned64(int64(seed)) + uint64(1), Cases: 1, MaxDraws: 4096, MaxRejected: 10}\n",
+      "to": "\tlet rawSeed = if seed < 0 { -seed } else { seed }\n\tlet _ = bits.Unsigned64(int64(seed))\n\tlet cfg = gen.Config{..gen.Defaults(), Seed: uint64(rawSeed) + uint64(1), Cases: 1, MaxDraws: 4096, MaxRejected: 10}\n",
       "rule": "A seed's bits, MinInt's included, are read without a conversion of a negation that leaves them negative: the old rawSeed form panics at MinInt (the 459 deep runner's 'does not fit uint64'), so SceneAgreesWithStoryMinIntSeed fails. The let _ keeps the import a compilable tree needs while the row restores the old form.",
+      "killers": [
+        "examples/pipeline/pipeline:SceneAgreesWithStoryMinIntSeed"
+      ]
+    },
+    {
+      "name": "pipeline-run-forward-queued-resubmits",
+      "origin": "SWARM-STDX",
+      "file": "examples/pipeline/run/run.ergo",
+      "from": "\tcase Queued:\n\t\tStart\n",
+      "to": "\tcase Queued:\n\t\tCancel{Why: \"late\"}\n",
+      "rule": "Forward starts a queued run, so driving a run with Forward ends Passed when pass is true and GaveUp at stage 0 when it is false, never Cancelled, within n+3 steps, and then fails Closed: ForwardAdvancesToTerminalAndThenFailsClosed.",
       "anchor": {
         "tests": [
           "examples:pipeline"

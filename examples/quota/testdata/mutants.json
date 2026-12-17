@@ -1,0 +1,41 @@
+{
+  "about": "quota's mutant ledger: the journal writes each move once, names a corrupt line by its number, and a run without -journal keeps its quota only in memory.",
+  "mutants": [
+    {
+      "name": "journal-post-writes-every-post",
+      "origin": "wf10 TESTS-EXAMPLES-QUOTA-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/quota/file/journal.ergo",
+      "decl": "Post",
+      "from": "if quota.Count(next) != quota.Count(b) {",
+      "to": "if quota.Count(next) >= quota.Count(b) {",
+      "rule": "Journal.Post appends a move's line only when the Table takes it as a new move: a key posted again writes no second line (law WritesOneLineEach).",
+      "killers": [
+        "examples/quota/file:law:WritesOneLineEach"
+      ]
+    },
+    {
+      "name": "replay-numbers-lines-from-zero",
+      "origin": "wf10 TESTS-EXAMPLES-QUOTA-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/quota/file/format.ergo",
+      "decl": "Replay",
+      "from": "let n = i + 1",
+      "to": "let n = i",
+      "rule": "A corrupt journal makes the store Unavailable naming the line it found, counted from 1 (test CorruptIsUnavailable).",
+      "killers": [
+        "examples/quota/file:CorruptIsUnavailable"
+      ]
+    },
+    {
+      "name": "run-without-journal-keeps-a-file",
+      "origin": "wf10 TESTS-EXAMPLES-QUOTA-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/quota/cmd/quota/main.ergo",
+      "decl": "run",
+      "from": "let store quota.Store = if path == \"\" { memory.NewStore() } else { file.At(path, disk, writes) }",
+      "to": "let store quota.Store = if path == \"-\" { memory.NewStore() } else { file.At(if path == \"\" { \"quota.journal\" } else { path }, disk, writes) }",
+      "rule": "Without -journal the quota lives in memory for one run, never in a quota.journal of the working directory: a second run on the same disk starts empty (test MemoryForgets).",
+      "killers": [
+        "examples/quota/cmd/quota:MemoryForgets"
+      ]
+    }
+  ]
+}

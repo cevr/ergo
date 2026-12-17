@@ -20,7 +20,7 @@ import (
 // the edge forms, testdata/refuse one old spelling per file.
 func readDir(t *testing.T, dir string) []stage0fixtures.Input {
 	t.Helper()
-	paths, err := filepath.Glob(filepath.Join("testdata", dir, "*.ergo"))
+	paths, err := filepath.Glob(filepath.Join("../../../conformance/check/syntax", dir, "*.ergo"))
 	if err != nil || len(paths) == 0 {
 		t.Fatalf("no testdata/%s: %v", dir, err)
 	}
@@ -47,8 +47,10 @@ func decidedInputs(t *testing.T) []stage0fixtures.Input {
 	}
 	inputs = append(inputs, readDir(t, "decided")...)
 	inputs = append(inputs, readDir(t, "edge")...)
-	protos, _ := filepath.Glob("../testdata/*.ergo")
-	more, _ := filepath.Glob("../testdata/*/*.ergo")
+	protos, _ := filepath.Glob("../../../conformance/check/accept/stage0/*.ergo")
+	more, _ := filepath.Glob("../../../conformance/check/probes/*.ergo")
+	more2, _ := filepath.Glob("../../../conformance/check/reject/*.ergo")
+	more = append(more, more2...)
 	// The shared corpus has 113 sources (stage 5): a wrong path reads none.
 	if len(protos)+len(more) < 100 {
 		t.Fatalf("found %d sources in the shared corpus ../testdata", len(protos)+len(more))

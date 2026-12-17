@@ -1,7 +1,7 @@
 // writerbench holds the counted probe of the encoders on the prelude's
 // Writer interface (W1), with a hand Go twin in ../../testdata/control;
 // the workloads are ../../record and ../../list
-// (go run ./scripts/opcount -control -rounds 5 benchmarks/wirewriters/record).
+// (ergo record of the native-route binary on benchmarks/wirewriters/record).
 //
 //	writerbench bench KIND N
 //

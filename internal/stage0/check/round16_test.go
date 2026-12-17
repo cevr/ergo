@@ -16,12 +16,14 @@ import (
 func classHSources(t *testing.T) map[string]string {
 	out := map[string]string{}
 	for _, pattern := range []string{
-		"testdata/fixtures/*/*.ergo",
-		"testdata/classf/*.ergo",
-		"../testdata/*.ergo",
-		"../testdata/*/*.ergo",
-		"../syntax/testdata/corpus/*/*.ergo",
-		"../syntax/testdata/corpus/*/*/*.ergo",
+		"../../../conformance/check/accept/check/fixtures/*/*.ergo",
+		"../../../conformance/check/reject/negative/*.ergo",
+		"../../../conformance/check/accept/check/classf/*.ergo",
+		"../../../conformance/check/accept/stage0/*.ergo",
+		"../../../conformance/check/probes/*.ergo",
+		"../../../conformance/check/reject/*.ergo",
+		"../../../conformance/check/syntax/corpus/*/*.ergo",
+		"../../../conformance/check/syntax/corpus/*/*/*.ergo",
 	} {
 		files, _ := filepath.Glob(pattern)
 		for _, f := range files {

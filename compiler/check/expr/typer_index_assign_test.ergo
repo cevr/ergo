@@ -1,0 +1,65 @@
+// A store into a Map with a provider leaves its index untyped: the
+// store is rewritten to m = m.Put(k, v), so the index expression has
+// no type of its own, while the value takes the element type
+// (typer.ergo exprType, t.writeElem; mapprovider.go providerStore).
+// The plain Map store beside it is the contrast: its index is typed
+// at the element type, as a write target is.
+
+import compiler/check/bind
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+
+// indexAssignSides is "L:R:D": the type texts the typer recorded at
+// the first assignment's left and right sides in src ("none" at a
+// side it recorded no type for) and the typer's diagnostic count.
+// The prelude's hashTable foreign is in the load, so Map[K, V, P]
+// resolves to the provider map it is (ProviderMapResolvesToHashTable).
+func indexAssignSides(src string) string {
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let foreign = []types.Foreign{types.Foreign{Qual: "@prelude", Name: "hashTable", Arity: 3, Path: "prelude", Print: "hashTable", Key: "prelude.hashTable", Variants: []int{}, VarArgs: [][]int{}}}
+	let k = Load(&s, files, u, ps, []types.Ext{}, foreign, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) == syntax.KAssignStmt {
+			let a = syntax.AssignStmtOf(tr, x)
+			let lhs = unparen(tr, a.Lhs)
+			let mut lt = "none"
+			let mut rt = "none"
+			for e in t.Entries {
+				if e.At == bind.PNodeOf(ps, 0, lhs) {
+					lt = typePrint(s, k, t, e.T)
+				}
+				if e.At == bind.PNodeOf(ps, 0, a.Rhs) {
+					rt = typePrint(s, k, t, e.T)
+				}
+			}
+			return "\(lt):\(rt):\(t.LookupDiags.Len() + t.Diags.Len() + t.ExactDiags.Len())"
+		}
+	}
+	"none:none:0"
+}
+
+// ProviderMapStoreIndexHasNoType: a store into a Map with a provider
+// records no type at its index and the element type at its value; a
+// plain Map store records the element type at both (row
+// expr-index-assign-value-provider-index-typed).
+law ProviderMapStoreIndexHasNoType(n int) {
+	let shape = ((n % 3) + 3) % 3
+	let (kt, vt, params, key, rhs, entry) = if shape == 0 {
+		("string", "int", "k string, v int", "k", "v", "")
+	} else if shape == 1 {
+		("int", "string", "k int, v string", "k", "v", "")
+	} else {
+		("string", "int", "e Entry, v int", "e.Host", "v", "type Entry { Host string }\n\n")
+	}
+	let head = "type Prov { seed int }\n\n\(entry)func f(\(params)) int {\n\tlet mut m = Map[\(kt), \(vt), Prov]{}\n\tm[\(key)] = \(rhs)\n\tlet _ = m\n\t0\n}\n"
+	let plain = "func f(\(params)) int {\n\tlet mut m = Map[\(kt), \(vt)]{}\n\tm[\(key)] = \(rhs)\n\tlet _ = m\n\t0\n}\n"
+	let plainSrc = if shape == 2 { "type Entry { Host string }\n\n" + plain } else { plain }
+	indexAssignSides(head) == "none:\(vt):0" && indexAssignSides(plainSrc) == "\(vt):\(vt):0"
+}

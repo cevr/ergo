@@ -39,11 +39,13 @@ import compiler/check/load
 import compiler/check/modcheck
 import compiler/check/rows
 import compiler/check/store
+import compiler/check/task
 import compiler/check/types
 import compiler/contentmap
 import compiler/syntax
 import dense
 import fs
+import fstest
 import io
 import option
 import os
@@ -520,6 +522,11 @@ func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout | modcheck.Exp
 // later package reads it, so the run holds the packages still read, not
 // the whole corpus; a cycle of reads checks the run whole (LoadAll).
 func corpus(units0 []load.Unit, std string) string fails os.Exit needs fs.Files | modcheck.Expander {
+	let (out, _, _) = try corpusWithStats(units0, std)
+	out
+}
+
+func corpusWithStats(units0 []load.Unit, std string) (string, int, int) fails os.Exit needs fs.Files | modcheck.Expander {
 	let (units, skips) = expandDerives(units0, std)
 	let outUnits = if std != "" { load.OutsideUnits(units, std) } else { []load.Unit{} }
 	let allUnits = units.Concat(outUnits)
@@ -539,7 +546,7 @@ func corpus(units0 []load.Unit, std string) string fails os.Exit needs fs.Files 
 				b.WriteString(try dumpPkg(ui, units[ui], load.TypeAt(p, i), skips[ui]))
 			}
 		}
-		return b.String()
+		return (b.String(), 0, allUnits.Len())
 	}
 	let mut dropAt = [][]int{}
 	for _ in 0..plan.Waves.Len() {
@@ -552,30 +559,43 @@ func corpus(units0 []load.Unit, std string) string fails os.Exit needs fs.Files 
 	}
 	let mut arts = Map[string, option.Option[load.Art]]{}
 	let mut blocks = slices.Repeat([]string{""}, units.Len())
+	let mut steppedPackages = 0
+	let mut liveArts = 0
+	let mut peakLiveArts = 0
 	for w, wave in plan.Waves {
 		for i in wave {
 			let u = allUnits[i]
 			if i < units.Len() {
 				let st = load.Step(u, arts, []types.Iface{}, 4, plan.Last[i] >= 0)
+				steppedPackages = steppedPackages + 1
 				blocks[i] = try dumpPkg(i, u, st.T, skips[i])
 				match st.A {
 				case option.Some{Value: a}:
 					arts[u.Path] = option.Some[load.Art]{Value: a}
+					liveArts = liveArts + 1
+					if liveArts > peakLiveArts {
+						peakLiveArts = liveArts
+					}
 				case option.None:
 				}
 			} else if plan.Last[i] >= 0 {
 				arts[u.Path] = option.Some[load.Art]{Value: load.Prepare(u, arts, []types.Iface{}, 4)}
+				liveArts = liveArts + 1
+				if liveArts > peakLiveArts {
+					peakLiveArts = liveArts
+				}
 			}
 		}
 		for j in dropAt[w] {
 			arts[paths[j]] = option.None
+			liveArts = liveArts - 1
 		}
 	}
 	let mut b = strings.NewBuilder()
 	for block in blocks {
 		b.WriteString(block)
 	}
-	b.String()
+	(b.String(), steppedPackages, peakLiveArts)
 }
 
 // dumpPkg is package i's "@pkg I" line, then its lines, each kind after
@@ -627,6 +647,100 @@ func writeBuiltins(b mut strings.Builder, u load.Unit, d load.Typed, prefix stri
 		let pos = if at >= 0 { syntax.NodePos(p, syntax.NodeAt(p.Tree, at)) } else { -1 }
 		b.WriteString("\(prefix)\(u.Files[f].Name) \(pos) \(syntax.NodePos(p, fun)) \(syntax.NodeEnd(p, fun)) \(c.Name) \(strings.Join(ts, " ; "))\n")
 	}
+}
+
+type exprDeriver {} implements modcheck.Expander
+
+func Expand(_ exprDeriver, u load.Unit, srcs []string, _ []task.Package, _ []load.Unit) modcheck.Expanded {
+	let mut x = modcheck.Unexpanded(u, srcs)
+	let mut files = []bind.File{}
+	for i, f in u.Files {
+		x.Srcs[i] = strings.ReplaceAll(srcs[i], "type T derive ", "let _ =       ")
+		files = files.Append(bind.File{Name: f.Name, Parsed: syntax.Parse(x.Srcs[i])})
+	}
+	let src = "func Derived() int { 1 }\n"
+	files = files.Append(bind.File{Name: "derived.ergo", Parsed: syntax.Parse(src)})
+	x.Srcs = x.Srcs.Append(src)
+	x.Unit.Paths = x.Unit.Paths.Append("derived.ergo")
+	x.Gen = x.Gen.Append(modcheck.Generated{Target: "T", Source: src, At: func(_ int, _ int, code string, message string) diag.Diag { diag.Diag{File: 0, Offset: 0, Length: 0, Code: code, Message: message} }})
+	x.Unit.Files = files
+	x
+}
+
+func MapAsset(_ exprDeriver, a modcheck.Asset, _ []task.Package) modcheck.MappedAsset {
+	let none = modcheck.Finding{Code: "", File: a.Import, Line: a.Line, Column: a.Column, Length: a.Length, Message: ""}
+	modcheck.MappedAsset{Ok: true, Source: "", Findings: []modcheck.Finding{}, At: func(_ int, _ int, _ string, _ string) modcheck.Finding { none }}
+}
+
+func memUnit(path string, pkgName string, src string) load.Unit {
+	let tab = load.TablesOf("", "@pkg \(pkgName) \(path) 1\n")
+	let bf = bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}
+	load.UnitOf(tab, []bind.File{bf}, []string{"/mem/" + path + "/p.ergo"})
+}
+
+// CorpusStepsAcyclicChainOneWaveAtATime: corpus steps an acyclic graph of
+// packages wave by wave (load.Step), rather than loading the whole corpus
+// at once (load.LoadAll): steppedPackages == chainLen, a 1-base fan-out
+// holds peakLiveArts <= 1, and a transitive chain holds peakLiveArts == chainLen - 1.
+law CorpusStepsAcyclicChainOneWaveAtATime(n uint8) {
+	let chainLen = int(n%5) + 2
+	let mut chain = []load.Unit{memUnit("m/p0", "p0", "func F0() int { 1 }\n")}
+	for i in 1..chainLen {
+		let prev = i - 1
+		chain = chain.Append(memUnit("m/p\(i)", "p\(i)", "import m/p\(prev)\n\nfunc F\(i)() int { p\(prev).F\(prev)() + 1 }\n"))
+	}
+	let mut fan = []load.Unit{memUnit("m/p0", "p0", "func F0() int { 1 }\n")}
+	for i in 1..chainLen {
+		fan = fan.Append(memUnit("m/p\(i)", "p\(i)", "import m/p0\n\nfunc F\(i)() int { p0.F0() + \(i) }\n"))
+	}
+	let mem = fstest.NewMemory()
+	let (chainOut, chainStepped, chainPeak) = with context { fs.Files: mem, modcheck.Expander: exprDeriver } {
+		corpusWithStats(chain, "") catch { case os.Exit: return false }
+	}
+	let corpusOut = with context { fs.Files: mem, modcheck.Expander: exprDeriver } {
+		corpus(chain, "") catch { case os.Exit: return false }
+	}
+	let (fanOut, fanStepped, fanPeak) = with context { fs.Files: mem, modcheck.Expander: exprDeriver } {
+		corpusWithStats(fan, "") catch { case os.Exit: return false }
+	}
+	chainStepped == chainLen && chainPeak == chainLen-1 && chainPeak < chainLen && chainOut == corpusOut && !strings.Contains(chainOut, "\nD ") && fanStepped == chainLen && fanPeak <= 1 && !strings.Contains(fanOut, "\nD ")
+}
+
+// CorpusExpandsInlineDerivesAndTypesOutsideStructs: corpus expands inline
+// derives before binding and prepares outside module dependencies
+// (modules/*) after std, so derived declarations and pattern binders
+// against imported outside structs type cleanly.
+law CorpusExpandsInlineDerivesAndTypesOutsideStructs(n int) {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std", "/modules/dep", "/ws/app"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let paths = []string{"/std/builtin.ergo", "/std/prelude.ergo", "/modules/dep/dep.ergo", "/ws/ergo.mod", "/ws/go.mod", "/ws/app/a.ergo"}
+	let appSrc = "import modules/dep\n\ntype T derive \(n)\n\nfunc ReadBox(b dep.Box) int {\n\tmatch b {\n\tcase dep.Box{Val: x}:\n\t\tx + Derived() + dep.Make(1).Val\n\t}\n}\n"
+	let texts = []string{
+		"",
+		"",
+		"type Box { Val int }\n\nfunc Make(v int) Box { Box{Val: v} }\n",
+		"module sample\n",
+		"replace modules/dep => /modules/dep\n",
+		appSrc,
+	}
+	for i, p in paths {
+		mem.WriteFile(p, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let u = load.UnitOf(load.TablesOf("", "@pkg app sample/app 1\n"), []bind.File{bind.File{Name: "a.ergo", Parsed: syntax.Parse(appSrc)}}, []string{"/ws/app/a.ergo"})
+	let out = with context { fs.Files: mem, modcheck.Expander: exprDeriver } {
+		corpus([]load.Unit{u}, "/std") catch { case os.Exit: return false }
+	}
+	let xAt = strings.Index(appSrc, "x + Derived()")
+	let callAt = strings.Index(appSrc, "Derived()")
+	let makeAt = strings.Index(appSrc, "dep.Make(1)")
+	let valAt = strings.Index(appSrc, "dep.Make(1).Val")
+	let hasX = xAt >= 0 && strings.Contains(out, "E a.ergo \(xAt) \(xAt + 1) int\n")
+	let hasDerived = callAt >= 0 && strings.Contains(out, "E a.ergo \(callAt) \(callAt + 9) int\n")
+	let hasMake = makeAt >= 0 && strings.Contains(out, "E a.ergo \(makeAt) \(makeAt + 11) dep.Box\n")
+	let hasVal = valAt >= 0 && strings.Contains(out, "E a.ergo \(valAt) \(valAt + 15) int\n")
+	strings.Contains(out, "derived.ergo") && hasX && hasDerived && hasMake && hasVal && !strings.Contains(out, "\nD ") && !strings.Contains(out, "\nU ") && !strings.Contains(out, "no value")
 }
 
 func main() fails os.Exit needs os.Ambient {

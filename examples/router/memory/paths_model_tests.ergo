@@ -38,6 +38,27 @@ type rtPathObs {
 	Ans2   int,
 }
 
+func pathsModelTestsShowAct(a rtPathAct) string {
+	match a {
+	case RtActSubmit1Disk:
+		"RtActSubmit1Disk"
+	case RtActSubmit2Socket:
+		"RtActSubmit2Socket"
+	case RtActReplyYes:
+		"RtActReplyYes"
+	case RtActReplyNo:
+		"RtActReplyNo"
+	case RtActChecked:
+		"RtActChecked"
+	case RtActAbort1:
+		"RtActAbort1"
+	}
+}
+
+func pathsModelTestsShowVal(v rtPathObs) string {
+	"rtPathObs{Phase: \(v.Phase), Logs: \"\(v.Logs)\", QueueN: \(v.QueueN), Ans1: \(v.Ans1), Ans2: \(v.Ans2)}"
+}
+
 type rtPathOpenErr { Message string }
 
 type rtPathDriveErr { Message string }
@@ -348,37 +369,31 @@ func Show(st rtModelStage) rtPathObs {
 // RouterMachineModelTemporal proves route.Step agrees with the state model and
 // satisfies Always(cancelled -> Always(cancelled)) and Always(applied -> Always(applied)).
 law RouterMachineModelTemporal() {
-	let cfg = gen.Config{Seed: uint64(1), Cases: 20, Shrinks: 0, MaxDraws: 256, MaxRejected: 10}
-	let outcome = gen.Check(cfg, func() bool fails gen.Rejected needs gen.Draws {
-		let m = testing.Model[rtPathState, rtPathAct, rtPathObs]{
-			Start: rtPathState{Phase: 0, CurID: 0, Logs: "", QueueN: 0, Ans1: 0, Ans2: 0},
-			Offer: func(st rtPathState) rtPathAct needs gen.Draws {
-				let _ = st
-				gen.OneOf(rtSignals)
-			},
-			Step: func(st rtPathState, act rtPathAct) (rtPathState, rtPathObs) {
-				let (next, _) = rtStep(st, act)
-				(next, rtProject(next))
-			},
-		}
-		let ans1Cancelled = temporal.Named("ans1-cancelled", func(v rtPathObs) bool { v.Ans1 == 2 })
-		let ans1Applied = temporal.Named("ans1-applied", func(v rtPathObs) bool { v.Ans1 == 1 })
-		let formulas = []temporal.Formula[rtPathObs]{
-			temporal.Always(temporal.Implies(ans1Cancelled, temporal.Always(ans1Cancelled))),
-			temporal.Always(temporal.Implies(ans1Applied, temporal.Always(ans1Applied))),
-		}
-		testing.AgreesAnd(m, newRtStage(), 10, formulas) catch {
-		case testing.Diverged[rtPathAct, rtPathObs], testing.TemporalBreach[rtPathAct, rtPathObs], testing.Refused:
-			return false
-		}
-		true
-	})
-	match outcome {
-	case gen.Held:
-		true
-	case gen.Refuted, gen.GaveUp:
-		false
+	let m = testing.Model[rtPathState, rtPathAct, rtPathObs]{
+		Start: rtPathState{Phase: 0, CurID: 0, Logs: "", QueueN: 0, Ans1: 0, Ans2: 0},
+		Offer: func(st rtPathState) rtPathAct needs gen.Draws {
+			let _ = st
+			gen.OneOf(rtSignals)
+		},
+		Step: func(st rtPathState, act rtPathAct) (rtPathState, rtPathObs) {
+			let (next, _) = rtStep(st, act)
+			(next, rtProject(next))
+		},
 	}
+	let ans1Cancelled = temporal.Named("ans1-cancelled", func(v rtPathObs) bool { v.Ans1 == 2 })
+	let ans1Applied = temporal.Named("ans1-applied", func(v rtPathObs) bool { v.Ans1 == 1 })
+	let formulas = []temporal.Formula[rtPathObs]{
+		temporal.Always(temporal.Implies(ans1Cancelled, temporal.Always(ans1Cancelled))),
+		temporal.Always(temporal.Implies(ans1Applied, temporal.Always(ans1Applied))),
+	}
+	let d = testing.FirstDivergenceAnd(m, func() testing.Stage[rtPathAct, rtPathObs] { newRtStage() }, 10, formulas, gen.Defaults(), pathsModelTestsShowAct, pathsModelTestsShowVal)
+	match d {
+	case option.Some[string] as t:
+		assert t.Value == ""
+	case option.None:
+	}
+	assert d == option.None
+	true
 }
 
 func tryCheckRoute(t route.Table, ch route.Change) option.Option[route.Table] needs route.Registry {
@@ -392,7 +407,7 @@ func tryCheckRoute(t route.Table, ch route.Change) option.Option[route.Table] ne
 // RouterDirectoryFaultsFailClosed wraps route.Registry in testing.Faulty and
 // proves injected route.Unknown faults fail closed while clean checks update the table.
 law RouterDirectoryFaultsFailClosed() {
-	let cfg = gen.Config{Seed: uint64(1), Cases: 48, Shrinks: 0, MaxDraws: 1024, MaxRejected: 10}
+	let cfg = gen.Config{..gen.Defaults(), Seed: uint64(1), Cases: 48, MaxDraws: 1024, MaxRejected: 10}
 	let outcome = gen.Check(cfg, func() bool fails gen.Rejected needs gen.Draws {
 		let dir = NewDirectory()
 		let faulty = testing.Faulty[route.Registry](dir)

@@ -173,23 +173,23 @@ type Run {
 // (the check's table when s checks, else Sample).
 func move(s Router, m int) Signal {
 	let id = pick(m/6, 4) + 1
-	match pick(m, 6) {
-	case 0:
+	let k = pick(m, 6)
+	if k == 0 {
 		Submit{Request: Request{ID: id, Change: Add{Topic: Topics[pick(m/24, Topics.Len())], Dest: Dests[pick(m/96, Dests.Len())]}}}
-	case 1:
+	} else if k == 1 {
 		Submit{Request: Request{ID: id, Change: Remove{Topic: Topics[pick(m/24, Topics.Len())]}}}
-	case 2:
+	} else if k == 2 {
 		Abort{ID: id}
-	case 3:
+	} else if k == 3 {
 		Reply{Yes: pick(m/6, 2) == 0}
-	case 4:
+	} else if k == 4 {
 		match s {
 		case Applying as c:
 			Checked{Table: applied(c.Board.Table, c.Current.Change)}
-		case _:
+		case Idle, Confirming:
 			Checked{Table: Sample}
 		}
-	case _:
+	} else {
 		let out Signal = Unknown{Why: "out"}
 		out
 	}
@@ -234,7 +234,7 @@ func fold(moves []int) Run {
 			em.Next
 		case machines.Tell[Router, Output] as tl:
 			tl.Next
-		case _:
+		case machines.Ignore, machines.Reject, machines.Done[Output]:
 			s
 		}
 		let took = match d {
@@ -242,7 +242,7 @@ func fold(moves []int) Run {
 			false
 		case machines.Ignore:
 			false
-		case _:
+		case machines.Enter[Router], machines.Stay[Router], machines.Emit[Router, Output], machines.Tell[Router, Output], machines.Done[Output]:
 			true
 		}
 		match sig {
@@ -250,7 +250,7 @@ func fold(moves []int) Run {
 			if !took && Known(s, a.ID) && AnswerOf(s, a.ID) == option.None {
 				run = Run{..run, Missed: true}
 			}
-		case _:
+		case Submit, Reply, Checked, Unknown, Told:
 		}
 		if took {
 			match sig {
@@ -258,7 +258,7 @@ func fold(moves []int) Run {
 				run = Run{..run, Taken: run.Taken.Append(r.Request.ID)}
 			case Abort as a:
 				run = Run{..run, Aborted: run.Aborted.Append(a.ID)}
-			case _:
+			case Reply, Checked, Unknown, Told:
 			}
 		}
 		match (current(s), current(next)) {
@@ -283,7 +283,7 @@ func fold(moves []int) Run {
 					run = Run{..run, Unasked: true}
 				}
 			}
-		case _:
+		case Idle, Confirming:
 		}
 		s = next
 	}

@@ -4,6 +4,7 @@
 
 import machines
 import option
+import slices
 import strings
 import tui/keys
 
@@ -173,6 +174,26 @@ func Step(m Mode, k keys.Key) machines.Decision[Mode, Choice] {
 		}
 		machines.Stay[Mode]{Next: Filtering{View: View{..f.View, Filter: dropLast(f.View.Filter), Cursor: 0}}}
 	}
+}
+
+// FilterAsYouType: in Filtering each typed character joins the filter;
+// Return goes back to Browsing with the filter kept, Escape with the filter
+// and the cursor cleared.
+law FilterAsYouType(items []string, text string) {
+	let mut typed = ""
+	for i in 0..text.Len() {
+		if text[i] >= 32 && text[i] < 127 {
+			typed = typed + strings.Slice(text, i, i+1)
+		}
+	}
+	let filtering = Run(Start(items), slices.Concat([]keys.Key{keys.Char{Text: "/"}}, keys.Typed(typed)))
+	let v = ViewOf(Last(filtering))
+	if v.Filter != typed {
+		return false
+	}
+	let kept = ViewOf(Last(Run(Last(filtering), []keys.Key{keys.Return})))
+	let cleared = ViewOf(Last(Run(Last(filtering), []keys.Key{keys.Escape})))
+	kept.Filter == typed && cleared.Filter == "" && cleared.Cursor == 0
 }
 
 // Picker is the list picker as a machine. Its input is the items: it

@@ -131,7 +131,8 @@ func broken(seed int) string needs rand.Random {
 		bad.WriteString(both("control byte", "["+c+",\"a"+ctl+"b\"]", "fail \(c.Len() + 4)"))
 		// After a backslash, the byte that is no escape.
 		bad.WriteString(both("unknown escape", "["+c+",\"a\\qb\"]", "fail \(c.Len() + 5)"))
-		// An index one past an array's end names nothing.
+		// An index one past an array's end, a key no member has and a
+		// child of a scalar name nothing.
 		for p in json.Places(v) {
 			match p.At {
 			case json.Array as a:
@@ -139,19 +140,59 @@ func broken(seed int) string needs rand.Random {
 				if !getsNothing(v, ptr) || !flatGetsNothing(c, ptr) {
 					bad.WriteString("index past the end: " + strconv.Quote(c) + " " + ptr + "\n")
 				}
-			case _:
+			case json.Object as o:
+				let ptr = p.Pointer + "/__missing_key_" + strconv.Itoa(o.Members.Len())
+				if !getsNothing(v, ptr) || !flatGetsNothing(c, ptr) {
+					bad.WriteString("missing key: " + strconv.Quote(c) + " " + ptr + "\n")
+				}
+			case json.Null, json.Bool, json.Number, json.Str:
+				let ptr = p.Pointer + "/0"
+				if !getsNothing(v, ptr) || !flatGetsNothing(c, ptr) {
+					bad.WriteString("into a scalar: " + strconv.Quote(c) + " " + ptr + "\n")
+				}
 			}
 		}
 	}
 	bad.String()
 }
 
+// MissingPointersAgreeAcrossBothTrees: a pointer that names no value of a
+// document (an index past an array's end, a key no member of an object
+// has, a child of a scalar) names no value in either tree: for every
+// place of the samples of seed, both getsNothing and flatGetsNothing
+// report NoValue.
+law MissingPointersAgreeAcrossBothTrees(seed int) {
+	for v in json.Samples(seed) {
+		let c = json.Compact(v)
+		for p in json.Places(v) {
+			match p.At {
+			case json.Array as a:
+				let ptr = p.Pointer + "/\(a.Items.Len())"
+				if !getsNothing(v, ptr) || !flatGetsNothing(c, ptr) {
+					return false
+				}
+			case json.Object as o:
+				let ptr = p.Pointer + "/__missing_key_" + strconv.Itoa(o.Members.Len())
+				if !getsNothing(v, ptr) || !flatGetsNothing(c, ptr) {
+					return false
+				}
+			case json.Null, json.Bool, json.Number, json.Str:
+				let ptr = p.Pointer + "/0"
+				if !getsNothing(v, ptr) || !flatGetsNothing(c, ptr) {
+					return false
+				}
+			}
+		}
+	}
+	true
+}
+
 // GeneratedDocumentsReadAsBuilt: the documents of every drawn seed read,
 // into both trees, as the generator built them, and fail where the first
 // byte that is not JSON stands.
-test GeneratedDocumentsReadAsBuilt(seed int) {
+law GeneratedDocumentsReadAsBuilt(seed int) {
 	let bad = with context { rand.Random: rand.Seeded(bits.Unsigned64(int64(seed))) } {
 		broken(seed)
 	}
-	assert bad == ""
+	bad == ""
 }

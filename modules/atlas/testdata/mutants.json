@@ -5444,9 +5444,9 @@
       "name": "atlas-kernel-worker-main-keeps-the-heap-floor",
       "origin": "ATLAS-KERNEL-WORKER-MAIN-CHOOSES-NO-HEAP-FLOOR",
       "file": "examples/atlas/cmd/atlas-kernel/main.ergo",
-      "from": "\twith context { io.Stdin: io.NewStdin(), io.Stdout: io.NewHost(), worker.VM: luauvm.New(), pace.Pacing: pace.NewPercent(100) } {\n",
+      "from": "\twith context { io.Stdin: io.NewStdin(), io.Stdout: io.NewHost(), worker.VM: luauvm.New(), pace.Pacing: pace.NewAtEdges(int64(16 << 20)) } {\n",
       "to": "\twith context { io.Stdin: io.NewStdin(), io.Stdout: io.NewHost(), worker.VM: luauvm.New(), pace.Pacing: pace.Default } {\n",
-      "rule": "The worker's main chooses its own percent, so the runtime drops both heap floors: a per-session process collects at Go's own pace.",
+      "rule": "The worker's main chooses its own pacing (AtEdges at 16 MiB), so the runtime drops both heap floors: a per-session process collects at its frames' edges.",
       "anchor": {
         "tests": [
           "internal/experimental/kernelprobe:TestWorkerCollectsBelowTheHeapFloors"
@@ -5643,11 +5643,11 @@
       "rule": "An open frame's limits.heapBytes reaches the session's VM: the limit is the host's, not the 512 MiB default.",
       "anchor": {
         "tests": [
-          "internal/experimental/kernelprobe:TestWorkerCellStopsAtTheHeapLimit"
+          "modules/atlas/kernel/worker:law:OpenEvalLimitsAndEmptyAttachRoundTrip"
         ]
       },
       "killers": [
-        "internal/experimental/kernelprobe:TestWorkerCellStopsAtTheHeapLimit"
+        "modules/atlas/kernel/worker:law:OpenEvalLimitsAndEmptyAttachRoundTrip"
       ]
     },
     {
@@ -5771,11 +5771,11 @@
       "rule": "An eval's tool listing reaches the VM: tools.list() is the host's listing in its order.",
       "anchor": {
         "tests": [
-          "internal/experimental/kernelprobe:TestWorkerCellReadsItsToolListing"
+          "modules/atlas/kernel/luauvm:law:GivenTextEncodesToolsInHostOrder"
         ]
       },
       "killers": [
-        "internal/experimental/kernelprobe:TestWorkerCellReadsItsToolListing"
+        "modules/atlas/kernel/luauvm:law:GivenTextEncodesToolsInHostOrder"
       ]
     },
     {
@@ -5803,11 +5803,11 @@
       "rule": "tools.docs.search leaves as the call docs.search when the cell has a listing, and the cell reads the host's answer.",
       "anchor": {
         "tests": [
-          "internal/experimental/kernelprobe:TestWorkerCellReadsItsToolListing"
+          "modules/atlas/kernel/worker:law:DocsSearchLeavesWhenCellHasAListing"
         ]
       },
       "killers": [
-        "internal/experimental/kernelprobe:TestWorkerCellReadsItsToolListing"
+        "modules/atlas/kernel/worker:law:DocsSearchLeavesWhenCellHasAListing"
       ]
     },
     {
@@ -6075,11 +6075,11 @@
       "rule": "An eval's limits.outputChars reaches the VM as the cell's output bound.",
       "anchor": {
         "tests": [
-          "internal/experimental/kernelprobe:TestWorkerCellOutputKeepsHeadAndTail"
+          "modules/atlas/kernel/worker:law:OpenEvalLimitsAndEmptyAttachRoundTrip"
         ]
       },
       "killers": [
-        "internal/experimental/kernelprobe:TestWorkerCellOutputKeepsHeadAndTail"
+        "modules/atlas/kernel/worker:law:OpenEvalLimitsAndEmptyAttachRoundTrip"
       ]
     },
     {
@@ -6331,11 +6331,11 @@
       "rule": "An ended frame has an attached member only when its cell attached a file, so every other ended line is as before.",
       "anchor": {
         "tests": [
-          "internal/experimental/kernelprobe:TestWorkerCellAttachesFiles"
+          "modules/atlas/kernel/worker:law:OpenEvalLimitsAndEmptyAttachRoundTrip"
         ]
       },
       "killers": [
-        "internal/experimental/kernelprobe:TestWorkerCellAttachesFiles"
+        "modules/atlas/kernel/worker:law:OpenEvalLimitsAndEmptyAttachRoundTrip"
       ]
     },
     {
@@ -6427,11 +6427,11 @@
       "rule": "A snapshot asked since the worker's last stored frame sends only the globals that changed and names the rest same.",
       "anchor": {
         "tests": [
-          "internal/experimental/kernelprobe:TestWorkerSnapshotSinceSendsOnlyWhatChanged"
+          "modules/atlas/kernel/worker:law:SnapshotSinceMatchesStoredSeqOnly"
         ]
       },
       "killers": [
-        "internal/experimental/kernelprobe:TestWorkerSnapshotSinceSendsOnlyWhatChanged"
+        "modules/atlas/kernel/worker:law:SnapshotSinceMatchesStoredSeqOnly"
       ]
     },
     {
@@ -6507,11 +6507,11 @@
       "rule": "The worker's reader tells the VM of a cut as it reads it, so a computing cell stops and the cut is answered.",
       "anchor": {
         "tests": [
-          "internal/experimental/kernelprobe:TestWorkerComputingCellHearsItsHost"
+          "modules/atlas/kernel/worker:law:HearInterruptsCutsAndUnclosedEOFInOrder"
         ]
       },
       "killers": [
-        "internal/experimental/kernelprobe:TestWorkerComputingCellHearsItsHost"
+        "modules/atlas/kernel/worker:law:HearInterruptsCutsAndUnclosedEOFInOrder"
       ]
     },
     {
@@ -6523,11 +6523,11 @@
       "rule": "At the end of its input the worker tells the VM the host is gone, so it exits 0 though its cell never yields (W17, W18).",
       "anchor": {
         "tests": [
-          "internal/experimental/kernelprobe:TestWorkerComputingCellHearsItsHost"
+          "modules/atlas/kernel/worker:law:HearInterruptsCutsAndUnclosedEOFInOrder"
         ]
       },
       "killers": [
-        "internal/experimental/kernelprobe:TestWorkerComputingCellHearsItsHost"
+        "modules/atlas/kernel/worker:law:HearInterruptsCutsAndUnclosedEOFInOrder"
       ]
     },
     {
@@ -6571,11 +6571,11 @@
       "rule": "The worker answers the host's frames in the order they came: a cut never overtakes a frame sent before it (W20).",
       "anchor": {
         "tests": [
-          "internal/experimental/kernelprobe:TestWorkerComputingCellHearsItsHost"
+          "modules/atlas/kernel/worker:law:HearInterruptsCutsAndUnclosedEOFInOrder"
         ]
       },
       "killers": [
-        "internal/experimental/kernelprobe:TestWorkerComputingCellHearsItsHost"
+        "modules/atlas/kernel/worker:law:HearInterruptsCutsAndUnclosedEOFInOrder"
       ]
     },
     {
@@ -6587,11 +6587,11 @@
       "rule": "A close is answered in its turn: the cells queued before it are answered, never ended by it.",
       "anchor": {
         "tests": [
-          "internal/experimental/kernelprobe:TestWorkerComputingCellHearsItsHost"
+          "modules/atlas/kernel/worker:law:HearInterruptsCutsAndUnclosedEOFInOrder"
         ]
       },
       "killers": [
-        "internal/experimental/kernelprobe:TestWorkerComputingCellHearsItsHost"
+        "modules/atlas/kernel/worker:law:HearInterruptsCutsAndUnclosedEOFInOrder"
       ]
     },
     {
@@ -6726,8 +6726,8 @@
       "name": "atlas-host-workerproc-send-no-line-feed",
       "origin": "ATLAS-HOST-RUNS-ONE-CELL-IN-ITS-WORKER",
       "file": "modules/atlas/kernel/workerproc/link.ergo",
-      "from": "writeLine{Text: worker.HostLine(f) + \"\\n\"}",
-      "to": "writeLine{Text: worker.HostLine(f)}",
+      "from": "l.writes.Push(worker.HostLine(f) + \"\\n\")",
+      "to": "l.writes.Push(worker.HostLine(f))",
       "rule": "Each host frame is one line on the worker's standard input, ended by its line feed, so the worker reads it.",
       "anchor": {
         "tests": [
@@ -6736,6 +6736,23 @@
       },
       "killers": [
         "internal/experimental/kernelprobe:TestAtlasHostsItsWorker"
+      ]
+    },
+    {
+      "name": "atlas-workerproc-link-write-waits-on-read",
+      "origin": "ATLAS-WORKERPROC-LINK-SPLITS-WRITE-AND-READ-QUEUES",
+      "file": "modules/atlas/kernel/workerproc/link.ergo",
+      "from": "\tlet writer = task.Go() { writeStdin(l, run) }\n\treadStdout(l, run)\n\tl.writes.End()\n\twriter.Wait()",
+      "to": "\treadStdout(l, run)\n\tl.writes.End()\n\tlet writer = task.Go() { writeStdin(l, run) }\n\twriter.Wait()",
+      "rule": "Run pumps stdin writes concurrently beside stdout reads so a pending Next never blocks Send from writing to stdin.",
+      "hangs": "without concurrent writeStdin, readStdout blocks on run.Lines() before writeStdin starts, so Send's frames never reach stdin and ConcurrentSendWritesWhileNextWaits hangs until the runner's deadline kills the row.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/kernel/workerproc:law:ConcurrentSendWritesWhileNextWaits"
+        ]
+      },
+      "killers": [
+        "modules/atlas/kernel/workerproc:law:ConcurrentSendWritesWhileNextWaits"
       ]
     },
     {
@@ -6894,11 +6911,11 @@
       "rule": "The tool call host passes a call's arguments to the tool as their JSON, so the tool reads them.",
       "anchor": {
         "tests": [
-          "internal/experimental/kernelprobe:TestAtlasCellCallsATool"
+          "modules/atlas/tools:law:ToolCallHostPassesJSONObjectArguments"
         ]
       },
       "killers": [
-        "internal/experimental/kernelprobe:TestAtlasCellCallsATool"
+        "modules/atlas/tools:law:ToolCallHostPassesJSONObjectArguments"
       ]
     },
     {
@@ -7054,11 +7071,11 @@
       "rule": "atlas kernel-cell prints each call a cut kept with the handle it goes on as.",
       "anchor": {
         "tests": [
-          "internal/experimental/kernelprobe:TestAtlasCutsAWaitingCell"
+          "examples/atlas/cmd/atlas:law:CutCallsTextFormatsContinuedHandles"
         ]
       },
       "killers": [
-        "internal/experimental/kernelprobe:TestAtlasCutsAWaitingCell"
+        "examples/atlas/cmd/atlas:law:CutCallsTextFormatsContinuedHandles"
       ]
     },
     {
@@ -7159,6 +7176,50 @@
       },
       "killers": [
         "modules/atlas/kernel/host:law:CleanRestartTellsNoLoss"
+      ]
+    },
+    {
+      "name": "atlas-experiment-host-provider-drops-settle",
+      "origin": "ATLAS-EXPERIMENT-ENGINE-FOLDS-INTO-HOST-PROVIDER",
+      "file": "modules/atlas/unitrun/host/host.ergo",
+      "decl": "GiveSlot",
+      "from": "pool.GiveMeasuring(l.store, host, holder, ref, atMs) catch {",
+      "to": "pool.GiveMeasuring(l.store, host+\"-gone\", holder, ref, atMs) catch {",
+      "rule": "The host provider settles a run's measuring slot: a slot its holder gives back is free for the next holder.",
+      "killers": [
+        "modules/atlas/unitrun/host:law:experiment.Ledger.AGivenSlotIsFree"
+      ]
+    },
+    {
+      "name": "atlas-kernel-pending-timer-limit-unenforced",
+      "origin": "ATLAS-KERNEL-PENDING-TIMERS-ARE-BOUNDED",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "        if pendingTimerCount >= MAX_PENDING_TIMERS then\n            error(\"TimerLimit: too many pending timers (max 1024)\", 2)\n",
+      "to": "        if false and pendingTimerCount >= MAX_PENDING_TIMERS then\n            error(\"TimerLimit: too many pending timers (max 1024)\", 2)\n",
+      "rule": "kernel.after bounds unsettled pending timers at MAX_PENDING_TIMERS (1024) and raises TimerLimit when armed past the ceiling, while cancelled, expired, or restored timers are accounted accurately.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerPendingTimersAreBounded"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerPendingTimersAreBounded"
+      ]
+    },
+    {
+      "name": "atlas-kernel-await-waits-call-before-timer",
+      "origin": "ATLAS-KERNEL-AWAIT-RACES-CALL-AND-TIMER",
+      "file": "internal/experimental/kernelprobe/native/luau_c/luau_c.cpp",
+      "from": "    elseif calls then\n        yieldwait(at or -1)\n",
+      "to": "    elseif calls then\n        yieldwait()\n",
+      "rule": "An await of an in-flight host call and a timer wakes at the timer's deadline even while the host holds the call open, settling the expired timer first and leaving the call handle pending for a later await.",
+      "anchor": {
+        "tests": [
+          "internal/experimental/kernelprobe:TestWorkerAwaitRacesCallAndTimer"
+        ]
+      },
+      "killers": [
+        "internal/experimental/kernelprobe:TestWorkerAwaitRacesCallAndTimer"
       ]
     }
   ]

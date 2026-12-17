@@ -12,7 +12,6 @@ import cron
 import crontab/schedule
 import flag
 import fs
-import fstest
 import io
 import os
 import testing
@@ -139,46 +138,4 @@ func main() fails os.Exit needs os.Ambient {
 	with context { os.Process: os.NewHost(), fs.Files: fs.NewHost(), io.Stdout: io.NewHost(), time.Clock: host, time.Scheduler: time.NewLiveScheduler(), tz.Zones: iana.New() } {
 		try run(os.Process.Args())
 	}
-}
-
-// The tests run on a virtual clock, with an io.Recorder and the table in
-// an fstest.Memory: no host.
-
-// ran is the output of run on args over the table file "jobs" holding
-// text, with the clock at 2026-11-08 12:00 UTC, and a failure printed as
-// "exit CODE: MESSAGE".
-func ran(text string, args []string) string fails fs.NotFound | fs.Denied | fs.Failed {
-	let out = io.NewRecorder()
-	let clock = testing.NewVirtualClock(1794139200)
-	let disk = fstest.NewMemory()
-	try disk.WriteFile("jobs", text)
-	with context { io.Stdout: out, fs.Files: disk, time.Clock: clock, time.Scheduler: clock, tz.Zones: iana.New() } {
-		run(args) catch {
-		case os.Exit as e:
-			io.Stdout.Println("exit \(e.Code): \(e.Message)")
-		}
-	}
-	out.Text()
-}
-
-test NextPrintsTheFormAndTheTimes {
-	assert try ran("", []string{"next", "-n", "2", "0 9 * * mon"}) == "0 9 * * 1\n2026-11-09 09:00 Mon\n2026-11-16 09:00 Mon\n"
-	assert try ran("", []string{"next", "@yearly", "-from", "2026-12-31 23:59", "-n", "1"}) == "0 0 1 1 *\n2027-01-01 00:00 Fri\n"
-}
-
-test RunFiresADayOfJobs {
-	let out = try ran("0 */6 * * * sync\n30 12 * * * lunch\n", []string{"run", "jobs"})
-	assert out == "2026-11-08 12:30 Sun  lunch\n2026-11-08 18:00 Sun  sync\n2026-11-09 00:00 Mon  sync\n2026-11-09 06:00 Mon  sync\n2026-11-09 12:00 Mon  sync\n"
-}
-
-test NextReadsTheZone {
-	assert try ran("", []string{"next", "30 2 * * *", "-tz", "America/New_York", "-from", "2026-03-07 12:00", "-n", "2"}) == "30 2 * * *\n2026-03-08 03:30 Sun\n2026-03-09 02:30 Mon\n"
-	assert try ran("", []string{"next", "* * * * *", "-tz", "Mars/Olympus"}) == "exit 2: cron: no zone Mars/Olympus\n"
-}
-
-test FailuresExit {
-	assert try ran("", []string{"next", "* * *"}) == "exit 1: cron: 3 fields, not 5\n"
-	assert try ran("", []string{"next", "* * * * *", "-from", "noon"}) == "exit 2: cron: bad minute \"noon\": write 2006-01-02 15:04\n"
-	assert try ran("ok\n", []string{"run", "jobs"}) == "exit 1: cron: jobs:1: no job name after the expression\n"
-	assert try ran("", []string{"run", "nofile"}) == "exit 1: cron: no file nofile\n"
 }

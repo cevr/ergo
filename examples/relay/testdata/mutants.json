@@ -1,0 +1,29 @@
+{
+  "about": "relay's application mutants across chat; each is killed by the chat package's law (examples/relay/chat:law:ForwardAndReadRoundTripEventsAndRejectMalformedFrames).",
+  "mutants": [
+    {
+      "name": "relay-chat-read-unknown-kind-returns-no-kind",
+      "origin": "wf10 EXAMPLES-RELAY-CHAT-FORWARD-READ-ROUNDTRIP-LAW",
+      "file": "examples/relay/chat/relay.ergo",
+      "decl": "Read",
+      "from": "\t\t\tMalformed{Frame: frame, Why: \"unknown kind \" + h.Value.Before}",
+      "to": "\t\t\tMalformed{Frame: frame, Why: \"no kind\"}",
+      "rule": "Read names an unknown kind in Why as \"unknown kind <kind>\", not \"no kind\" (law ForwardAndReadRoundTripEventsAndRejectMalformedFrames).",
+      "killers": [
+        "examples/relay/chat:law:ForwardAndReadRoundTripEventsAndRejectMalformedFrames"
+      ]
+    },
+    {
+      "name": "relay-chat-forward-swaps-kind-prefix",
+      "origin": "wf10 EXAMPLES-RELAY-CHAT-FORWARD-READ-ROUNDTRIP-LAW",
+      "file": "examples/relay/chat/relay.ergo",
+      "decl": "Forward",
+      "from": "\tcase Note as n:\n\t\t\"note \" + Codec[Note].Encode(n)\n\tcase Join as j:\n\t\t\"join \" + Codec[Join].Encode(j)",
+      "to": "\tcase Note as n:\n\t\t\"join \" + Codec[Note].Encode(n)\n\tcase Join as j:\n\t\t\"note \" + Codec[Join].Encode(j)",
+      "rule": "Forward writes the note prefix for a Note and the join prefix for a Join, so Read reads an event back unchanged (law ForwardAndReadRoundTripEventsAndRejectMalformedFrames).",
+      "killers": [
+        "examples/relay/chat:law:ForwardAndReadRoundTripEventsAndRejectMalformedFrames"
+      ]
+    }
+  ]
+}

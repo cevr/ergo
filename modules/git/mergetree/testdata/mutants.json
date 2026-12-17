@@ -1,0 +1,37 @@
+{
+  "about": "modules/git/mergetree: the mutants of package mergetree. Each test declaration of the package is the named killer of a row here (rule 12, 2026-12-16); the rows came from the module ledger modules/git/testdata/mutants.json, split by package so the ledger sits beside the tests that kill it.",
+  "mutants": [
+    {
+      "name": "git-mergetree-bypass-driver-on-seen-blob",
+      "origin": "STD-GIT G-MERGETREE",
+      "file": "modules/git/mergetree/merge.ergo",
+      "from": "\tlet useDriver = true",
+      "to": "\tlet useDriver = false",
+      "rule": "MergeTrees honors resolved .gitattributes merge drivers (merge=union, -merge/binary) when merging modified blobs.",
+      "anchor": {
+        "tests": [
+          "modules/git/mergetree:MergeTreeMatchesGitMergeTreeAndFsck"
+        ]
+      },
+      "killers": [
+        "modules/git/mergetree:MergeTreeMatchesGitMergeTreeAndFsck"
+      ]
+    },
+    {
+      "name": "git-mergetree-ignore-file-dir-conflict",
+      "origin": "STD-GIT G-MERGETREE",
+      "file": "modules/git/mergetree/merge.ergo",
+      "from": "\tlet detectFileDir = true",
+      "to": "\tlet detectFileDir = false",
+      "rule": "MergeTrees detects file/directory path collisions (file a vs file a/b) and emits FileDirConflict cleanly.",
+      "anchor": {
+        "tests": [
+          "modules/git/mergetree:MergeTreeConflictsAndCrissCrossMatchGit"
+        ]
+      },
+      "killers": [
+        "modules/git/mergetree:MergeTreeConflictsAndCrissCrossMatchGit"
+      ]
+    }
+  ]
+}

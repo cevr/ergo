@@ -22,6 +22,14 @@ type Emitter {
 	TmpCount() int,
 	// TmpReg is the i-th scratch register.
 	TmpReg(i int) uint8,
+	// SavedCount is the number of callee-saved registers a value may live
+	// in across a call.
+	SavedCount() int,
+	// SavedReg is the i-th callee-saved register, one the runtime's fiber
+	// switch (compiler/nativert/fiber.c) saves and restores.
+	SavedReg(i int) uint8,
+	// TargetArch is the architecture the emitter encodes for.
+	TargetArch() Arch,
 	// FrameReg is the frame pointer Enter sets; locals sit below it.
 	FrameReg() uint8,
 	// StackReg is the stack pointer.
@@ -158,6 +166,55 @@ type Emitter {
 		let (code, _) = try Finish()
 		refused && code.Len() > 0
 	},
+
+	// SavedRegsAreApartFromArgsAndScratch: no callee-saved register is an
+	// argument, result, scratch, frame, stack or shift-count register, and
+	// no two callee-saved registers are the same.
+	law SavedRegsAreApartFromArgsAndScratch(i uint8, j uint8) {
+		let n = SavedCount()
+		if n == 0 {
+			return true
+		}
+		let a = int(i) % n
+		let b = int(j) % n
+		let r = SavedReg(a)
+		let mut apart = r != FrameReg() && r != StackReg() && r != ShiftCountReg() && r != RetReg(0) && r != RetReg(1)
+		for k in 0..ArgCount() {
+			apart = apart && r != ArgReg(k)
+		}
+		for k in 0..TmpCount() {
+			apart = apart && r != TmpReg(k)
+		}
+		apart && (a == b || r != SavedReg(b))
+	},
+
+	// SavedRegsAreInTheFiberSwitchSet: each callee-saved register is one
+	// the fiber switch of the emitter's TargetArch saves (fiberSaved).
+	law SavedRegsAreInTheFiberSwitchSet(i uint8) {
+		let n = SavedCount()
+		if n == 0 {
+			return true
+		}
+		let r = SavedReg(int(i) % n)
+		let mut held = false
+		for s in fiberSaved(TargetArch()) {
+			held = held || s == r
+		}
+		held
+	},
+}
+
+// fiberSaved is the general registers compiler/nativert/fiber.c's switch
+// saves for arch besides the frame register and the return address:
+// ergo_fiber_switch's pushq %rbx, %r12 to %r15 (fiber.c:179-183) on
+// x86-64, its stp x19 to x28 (fiber.c:314-318) on arm64.
+func fiberSaved(arch Arch) []uint8 {
+	match arch {
+	case ArchX86_64:
+		[]uint8{X64Rbx, X64R12, X64R13, X64R14, X64R15}
+	case ArchARM64:
+		[]uint8{uint8(19), uint8(20), uint8(21), uint8(22), uint8(23), uint8(24), uint8(25), uint8(26), uint8(27), uint8(28)}
+	}
 }
 
 // Cond is one of the branch conditions every Emitter takes, by the A64

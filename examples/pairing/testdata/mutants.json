@@ -1,0 +1,17 @@
+{
+  "about": "pairing's application mutants; each is killed by the law that pins it.",
+  "mutants": [
+    {
+      "name": "pairing-flow-failed-timeout-skips-settle",
+      "origin": "EXAMPLES-PAIRING-EXHAUSTIVE-FLOW-AND-TIMEOUT-LAW",
+      "file": "examples/pairing/pair/flow.ergo",
+      "decl": "Step",
+      "from": "\t\tinto(Options{On: f.On})",
+      "to": "\t\tmachines.Enter[Flow]{Next: Options{On: f.On}}",
+      "rule": "FailedTimeoutReturnsToSettledStart pins Failed's Back (timer) step to the settled start: EnteringSerial when the serial is the only method, Options otherwise, so entering Options unsettled is refuted.",
+      "killers": [
+        "examples/pairing/pair:law:FailedTimeoutReturnsToSettledStart"
+      ]
+    }
+  ]
+}

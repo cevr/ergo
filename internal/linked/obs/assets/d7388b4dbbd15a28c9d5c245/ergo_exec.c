@@ -43,7 +43,7 @@ ErgoExecStat ergo_fs_stat(const uint8_t *p, int64_t n);
 #if defined(__linux__) && defined(__x86_64__)
 enum {
     X_READ = 0, X_WRITE = 1, X_CLOSE = 3, X_RT_SIGPROCMASK = 14, X_CHDIR = 80,
-    X_CLONE = 56, X_EXECVE = 59, X_WAIT4 = 61, X_KILL = 62, X_FCNTL = 72,
+    X_IOCTL = 16, X_CLONE = 56, X_EXECVE = 59, X_WAIT4 = 61, X_KILL = 62, X_FCNTL = 72,
     X_SETPGID = 109, X_RT_SIGTIMEDWAIT = 128, X_CLOCK_GETTIME = 228,
     X_EXIT_GROUP = 231, X_OPENAT = 257, X_FACCESSAT = 269, X_PPOLL = 271,
     X_DUP3 = 292, X_PIPE2 = 293, X_PIDFD_OPEN = 434,
@@ -53,7 +53,7 @@ enum {
 #elif defined(__linux__) && defined(__aarch64__)
 enum {
     X_READ = 63, X_WRITE = 64, X_CLOSE = 57, X_RT_SIGPROCMASK = 135, X_CHDIR = 49,
-    X_CLONE = 220, X_EXECVE = 221, X_WAIT4 = 260, X_KILL = 129, X_FCNTL = 25,
+    X_IOCTL = 29, X_CLONE = 220, X_EXECVE = 221, X_WAIT4 = 260, X_KILL = 129, X_FCNTL = 25,
     X_SETPGID = 154, X_RT_SIGTIMEDWAIT = 137, X_CLOCK_GETTIME = 113,
     X_EXIT_GROUP = 94, X_OPENAT = 56, X_FACCESSAT = 48, X_PPOLL = 73,
     X_DUP3 = 24, X_PIPE2 = 59, X_PIDFD_OPEN = 434,
@@ -65,10 +65,12 @@ enum {
 #endif
 
 enum {
-    XE_EINTR = 4, XE_EAGAIN = 11, XE_EINVAL = 22, XE_ENOENT = 2, XE_ENOTDIR = 20,
+    XE_EINTR = 4, XE_EBADF = 9, XE_EAGAIN = 11, XE_EINVAL = 22, XE_ENOENT = 2, XE_ENOTDIR = 20,
+    XE_ERANGE = 34, XE_ENAMETOOLONG = 36,
     XE_SIGCHLD = 17, XE_SIGKILL = 9, XE_SIGPIPE = 13,
-    XE_O_CLOEXEC = 02000000, XE_O_RDONLY = 0, XE_O_NONBLOCK = 04000,
-    XE_F_GETFL = 3, XE_F_SETFL = 4, XE_AT_FDCWD = -100, XE_X_OK = 1,
+    XE_O_CLOEXEC = 02000000, XE_O_PATH = 010000000, XE_O_RDONLY = 0, XE_O_RDWR = 2, XE_O_NOCTTY = 0400, XE_O_NONBLOCK = 04000,
+    XE_F_GETFL = 3, XE_F_SETFL = 4, XE_F_DUPFD_CLOEXEC = 1030, XE_AT_FDCWD = -100, XE_X_OK = 1,
+    XE_TIOCGWINSZ = 0x5413, XE_TIOCSWINSZ = 0x5414,
     XE_POLLIN = 1, XE_POLLOUT = 4, XE_POLLERR = 8, XE_POLLHUP = 16,
     XE_SIG_BLOCK = 0, XE_SIG_SETMASK = 2,
     XE_S_IFMT = 0170000, XE_S_IFDIR = 0040000, XE_S_IFREG = 0100000,
@@ -79,6 +81,9 @@ enum {
     XE_PR_SET_PDEATHSIG = 1, XE_PR_CAPBSET_DROP = 24, XE_PR_SET_NO_NEW_PRIVS = 38,
     XE_PR_CAP_AMBIENT = 47, XE_PR_CAP_AMBIENT_CLEAR_ALL = 4
 };
+
+static const uint32_t XE_TIOCGPTN = 0x80045430u;
+static const uint32_t XE_TIOCSPTLCK = 0x40045431u;
 
 /* Go's execWaitDelay and execReapWait, in nanoseconds. */
 static const int64_t wait_delay = 500000000;
@@ -1993,4 +1998,314 @@ ErgoExecStdin ergo_exec_running_close_stdin(void *h) {
     int64_t e = sys(X_CLOSE, r->in, 0, 0, 0, 0);
     r->in = -1;
     return stdin_result(r, e < 0 && e != -XE_EINTR ? 2 : 0, e < 0 ? -e : 0);
+}
+
+/* ---- Freestanding PTY and raw-descriptor primitives (std exec's PTY/Pipe) ---- */
+
+typedef struct {
+    uint16_t row, col, xpixel, ypixel;
+} XWinsize;
+
+/* Allocates a Linux pseudo-terminal master via /dev/ptmx (O_RDWR | O_NOCTTY |
+   O_CLOEXEC), unlocks its slave (TIOCSPTLCK), reads its PTY index (TIOCGPTN),
+   and writes "/dev/pts/<n>" into slave_path (NUL-terminated). Returns 0 or a
+   positive errno. */
+int64_t ergo_exec_pty_open(int64_t *master_fd, char *slave_path, int64_t slave_cap) {
+    if (master_fd == NULL || slave_path == NULL || slave_cap <= 0) {
+        return XE_EINVAL;
+    }
+    *master_fd = -1;
+    slave_path[0] = 0;
+    int64_t mfd;
+    do {
+        mfd = sys(X_OPENAT, XE_AT_FDCWD, (int64_t)(uintptr_t)"/dev/ptmx", XE_O_RDWR | XE_O_NOCTTY | XE_O_CLOEXEC, 0, 0);
+    } while (mfd == -XE_EINTR);
+    if (mfd < 0) {
+        return -mfd;
+    }
+    uint32_t unlock = 0;
+    int64_t r;
+    do {
+        r = sys(X_IOCTL, mfd, (int64_t)XE_TIOCSPTLCK, (int64_t)(uintptr_t)&unlock, 0, 0);
+    } while (r == -XE_EINTR);
+    if (r < 0) {
+        xclose((int32_t)mfd);
+        return -r;
+    }
+    uint32_t ptn = 0;
+    do {
+        r = sys(X_IOCTL, mfd, (int64_t)XE_TIOCGPTN, (int64_t)(uintptr_t)&ptn, 0, 0);
+    } while (r == -XE_EINTR);
+    if (r < 0) {
+        xclose((int32_t)mfd);
+        return -r;
+    }
+    char num[24];
+    int64_t dn = decimal(num, (int64_t)ptn);
+    if (9 + dn + 1 > slave_cap) {
+        xclose((int32_t)mfd);
+        return XE_ERANGE;
+    }
+    __builtin_memcpy(slave_path, "/dev/pts/", 9);
+    __builtin_memcpy(slave_path + 9, num, (size_t)dn);
+    slave_path[9 + dn] = 0;
+    *master_fd = mfd;
+    return 0;
+}
+
+/* Reads the terminal window size via TIOCGWINSZ. Returns 0 or positive errno. */
+int64_t ergo_exec_pty_size(int64_t fd, int64_t *rows, int64_t *cols, int64_t *xpixels, int64_t *ypixels) {
+    if (fd < 0) {
+        return XE_EBADF;
+    }
+    XWinsize ws = {0, 0, 0, 0};
+    int64_t r;
+    do {
+        r = sys(X_IOCTL, fd, XE_TIOCGWINSZ, (int64_t)(uintptr_t)&ws, 0, 0);
+    } while (r == -XE_EINTR);
+    if (r < 0) {
+        return -r;
+    }
+    if (rows != NULL) {
+        *rows = (int64_t)ws.row;
+    }
+    if (cols != NULL) {
+        *cols = (int64_t)ws.col;
+    }
+    if (xpixels != NULL) {
+        *xpixels = (int64_t)ws.xpixel;
+    }
+    if (ypixels != NULL) {
+        *ypixels = (int64_t)ws.ypixel;
+    }
+    return 0;
+}
+
+/* Sets the terminal window size via TIOCSWINSZ after validating kernel uint16 bounds. */
+int64_t ergo_exec_pty_resize(int64_t fd, int64_t rows, int64_t cols, int64_t xpixels, int64_t ypixels) {
+    if (fd < 0) {
+        return XE_EBADF;
+    }
+    if (rows <= 0 || cols <= 0 || rows > 65535 || cols > 65535 ||
+        xpixels < 0 || ypixels < 0 || xpixels > 65535 || ypixels > 65535) {
+        return XE_EINVAL;
+    }
+    XWinsize ws = {(uint16_t)rows, (uint16_t)cols, (uint16_t)xpixels, (uint16_t)ypixels};
+    int64_t r;
+    do {
+        r = sys(X_IOCTL, fd, XE_TIOCSWINSZ, (int64_t)(uintptr_t)&ws, 0, 0);
+    } while (r == -XE_EINTR);
+    return r < 0 ? -r : 0;
+}
+
+/* Reads up to cap bytes from fd into buf, storing bytes read in *nread (0 on EOF). */
+int64_t ergo_exec_fd_read(int64_t fd, uint8_t *buf, int64_t cap, int64_t *nread) {
+    if (nread == NULL || cap < 0 || (cap > 0 && buf == NULL)) {
+        if (nread != NULL) {
+            *nread = 0;
+        }
+        return XE_EINVAL;
+    }
+    *nread = 0;
+    if (fd < 0) {
+        return XE_EBADF;
+    }
+    uint8_t dummy = 0;
+    uintptr_t ptr = buf != NULL ? (uintptr_t)buf : (uintptr_t)&dummy;
+    int64_t r;
+    do {
+        r = sys(X_READ, fd, (int64_t)ptr, cap, 0, 0);
+    } while (r == -XE_EINTR);
+    if (r < 0) {
+        return -r;
+    }
+    *nread = r;
+    return 0;
+}
+
+/* Writes len bytes from buf to fd completely, blocking and taking any SIGPIPE. */
+int64_t ergo_exec_fd_write(int64_t fd, const uint8_t *buf, int64_t len, int64_t *nwritten) {
+    if (len < 0 || (len > 0 && buf == NULL)) {
+        if (nwritten != NULL) {
+            *nwritten = 0;
+        }
+        return XE_EINVAL;
+    }
+    if (nwritten != NULL) {
+        *nwritten = 0;
+    }
+    if (fd < 0) {
+        return XE_EBADF;
+    }
+    uint64_t pipe_sig = (uint64_t)1 << (XE_SIGPIPE - 1), old_mask = 0;
+    (void)sys(X_RT_SIGPROCMASK, XE_SIG_BLOCK, (int64_t)(uintptr_t)&pipe_sig, (int64_t)(uintptr_t)&old_mask, 8, 0);
+    int64_t done = 0;
+    int64_t err = 0;
+    if (len == 0) {
+        uint8_t dummy = 0;
+        int64_t w;
+        do {
+            w = sys(X_WRITE, fd, (int64_t)(uintptr_t)&dummy, 0, 0, 0);
+        } while (w == -XE_EINTR);
+        if (w < 0) {
+            err = -w;
+        }
+    } else {
+        while (done < len) {
+            int64_t w = sys(X_WRITE, fd, (int64_t)(uintptr_t)(buf + done), len - done, 0, 0);
+            if (w == -XE_EINTR) {
+                continue;
+            }
+            if (w < 0) {
+                err = -w;
+                break;
+            }
+            if (w == 0) {
+                break;
+            }
+            done += w;
+        }
+    }
+    XTime zero = {0, 0};
+    while (sys(X_RT_SIGTIMEDWAIT, (int64_t)(uintptr_t)&pipe_sig, 0, (int64_t)(uintptr_t)&zero, 8, 0) == XE_SIGPIPE) {
+    }
+    (void)sys(X_RT_SIGPROCMASK, XE_SIG_SETMASK, (int64_t)(uintptr_t)&old_mask, 0, 8, 0);
+    if (nwritten != NULL) {
+        *nwritten = done;
+    }
+    return err;
+}
+
+/* Duplicates fd with close-on-exec (F_DUPFD_CLOEXEC). */
+int64_t ergo_exec_fd_dup(int64_t fd, int64_t *new_fd) {
+    if (new_fd == NULL) {
+        return XE_EINVAL;
+    }
+    *new_fd = -1;
+    if (fd < 0) {
+        return XE_EBADF;
+    }
+    int64_t r;
+    do {
+        r = sys(X_FCNTL, fd, XE_F_DUPFD_CLOEXEC, 0, 0, 0);
+    } while (r == -XE_EINTR);
+    if (r < 0) {
+        return -r;
+    }
+    *new_fd = r;
+    return 0;
+}
+
+/* Closes fd via raw close syscall. */
+int64_t ergo_exec_fd_close(int64_t fd) {
+    if (fd < 0) {
+        return XE_EBADF;
+    }
+    int64_t r = sys(X_CLOSE, fd, 0, 0, 0, 0);
+    if (r < 0 && r != -XE_EINTR) {
+        return -r;
+    }
+    return 0;
+}
+
+/* The raw pipe system calls behind std/exec's Pipe native body. Go's
+   syscall binding is the Ergo-side spelling on both routes: the Go route
+   runs Go's syscall, and the native route runs these c rows. A NUL-led
+   path selects one of the pipe operations: flags 1 opens a pipe pair with
+   close-on-exec and packs the descriptors in perm's int result; flags 2
+   validates and duplicates perm (reattach); flags 3 duplicates perm; flags
+   4 closes perm. Every other path is openat with the flags and mode. */
+
+static bool pipe_tag(const uint8_t *p, int64_t n) {
+    static const char tag[] = "\0ergo-exec-pipe";
+    if (p == NULL || n != (int64_t)(sizeof(tag) - 1)) {
+        return false;
+    }
+    for (int64_t i = 0; i < n; i++) {
+        if (p[i] != (uint8_t)tag[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+int64_t ergo_exec_pipe_sys_open(const uint8_t *p, int64_t n, int64_t flags, uint32_t perm) {
+    if (pipe_tag(p, n)) {
+        int64_t fd = (int64_t)perm;
+        if (flags == 1) {
+            int32_t fds[2];
+            int64_t r;
+            do {
+                r = sys(X_PIPE2, (int64_t)(uintptr_t)fds, XE_O_CLOEXEC, 0, 0, 0);
+            } while (r == -XE_EINTR);
+            if (r < 0) {
+                return r;
+            }
+            uint64_t packed = ((uint64_t)(uint32_t)fds[0] << 32) | (uint32_t)fds[1];
+            return (int64_t)packed;
+        }
+        if (flags == 2 || flags == 3) {
+            if (fd < 0) {
+                return -XE_EBADF;
+            }
+            if (flags == 2) {
+                int64_t fl = sys(X_FCNTL, fd, XE_F_GETFL, 0, 0, 0);
+                if (fl < 0) {
+                    return fl;
+                }
+                if ((fl & XE_O_PATH) != 0) {
+                    return -XE_EINVAL;
+                }
+            }
+            int64_t d;
+            do {
+                d = sys(X_FCNTL, fd, XE_F_DUPFD_CLOEXEC, 0, 0, 0);
+            } while (d == -XE_EINTR);
+            return d;
+        }
+        if (flags == 4) {
+            if (fd < 0) {
+                return -XE_EBADF;
+            }
+            int64_t r;
+            do {
+                r = sys(X_CLOSE, fd, 0, 0, 0, 0);
+            } while (r == -XE_EINTR);
+            return r < 0 ? r : 0;
+        }
+        return -XE_EINVAL;
+    }
+    if (p == NULL || n <= 0 || n >= XE_PATH_MAX) {
+        return -XE_ENAMETOOLONG;
+    }
+    char buf[XE_PATH_MAX];
+    __builtin_memcpy(buf, p, (size_t)n);
+    buf[n] = '\0';
+    int64_t r;
+    do {
+        r = sys(X_OPENAT, XE_AT_FDCWD, (int64_t)(uintptr_t)buf, flags, (int64_t)perm, 0);
+    } while (r == -XE_EINTR);
+    return r;
+}
+
+/* syscall.Read for the native route: the bytes read, or -errno. */
+int64_t ergo_exec_pipe_sys_read(int64_t fd, uint8_t *p, int64_t len, int64_t cap) {
+    (void)cap;
+    if (len < 0 || (len > 0 && p == NULL)) {
+        return -XE_EINVAL;
+    }
+    int64_t nread = 0;
+    int64_t e = ergo_exec_fd_read(fd, p, len, &nread);
+    return e != 0 ? -e : nread;
+}
+
+/* syscall.Write for the native route: the bytes written, or -errno. */
+int64_t ergo_exec_pipe_sys_write(int64_t fd, const uint8_t *p, int64_t len, int64_t cap) {
+    (void)cap;
+    if (len < 0 || (len > 0 && p == NULL)) {
+        return -XE_EINVAL;
+    }
+    int64_t nwritten = 0;
+    int64_t e = ergo_exec_fd_write(fd, p, len, &nwritten);
+    return e != 0 ? -e : nwritten;
 }

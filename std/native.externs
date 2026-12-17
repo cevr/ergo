@@ -225,6 +225,7 @@ github.com/cevr/ergo/runtime/v1.OSNumCPU	c	ergo_os_num_cpu		int
 github.com/cevr/ergo/runtime/v1.OSHostExecutable	c	ergo_os_executable		string,int
 os.Getpagesize	c	ergo_os_pagesize		int
 github.com/cevr/ergo/runtime/v1.OSHostStatfs	c	ergo_os_statfs	string	int64,int64,int64,int64,int
+github.com/cevr/ergo/runtime/v1.OSHostGetfsstat	c	ergo_os_getfsstat		[]string,[]int64,int
 github.com/cevr/ergo/runtime/v1.TimeHostNow	c	ergo_time_host_now		int64,int64,int64
 github.com/cevr/ergo/runtime/v1.TimeHostMono	c	ergo_time_host_mono		int64
 github.com/cevr/ergo/runtime/v1.IOHostReadAll	c	ergo_io_read_all		string,int
@@ -272,8 +273,6 @@ github.com/cevr/ergo/runtime/v1/exec.Running.Stop	c	ergo_exec_running_stop	h	int
 github.com/cevr/ergo/runtime/v1/exec.Running.Close	c	ergo_exec_running_close	h	
 github.com/cevr/ergo/runtime/v1/exec.Running.Lines	exec	linesBody
 github.com/cevr/ergo/runtime/v1/exec.Running.Chunks	exec	chunksBody
-github.com/cevr/ergo/runtime/v1/exec.Running.WriteStdin	exec	writeStdinBody
-github.com/cevr/ergo/runtime/v1/exec.Running.CloseStdin	exec	closeStdinBody
 github.com/cevr/ergo/runtime/v1/exec.ExecStart	exec	startBody
 github.com/cevr/ergo/runtime/v1/exec.ExecStartIn	exec	startInBody
 github.com/cevr/ergo/runtime/v1/exec.ExecStartInteractive	exec	startInteractiveBody
@@ -469,8 +468,8 @@ github.com/cevr/ergo/runtime/v1.FSRemove	fs	removeHost
 github.com/cevr/ergo/runtime/v1.NewVirtualTimeline	c	ergo_vtimeline_new	int64,int64	h
 github.com/cevr/ergo/runtime/v1.FSReadOwnership	fs	ownershipHost
 github.com/cevr/ergo/runtime/v1/net.LoopbackAddress	net	loopbackAddressBody
-github.com/cevr/ergo/runtime/v1/net.Listener	net	listenerBody
-github.com/cevr/ergo/runtime/v1/net.Conn	net	connBody
+github.com/cevr/ergo/runtime/v1/net.Listener	net	ListenerBody
+github.com/cevr/ergo/runtime/v1/net.Conn	net	ConnBody
 github.com/cevr/ergo/runtime/v1/net.NetListen	net	listenBody
 github.com/cevr/ergo/runtime/v1/net.NetDial	net	dialBody
 github.com/cevr/ergo/runtime/v1/net.NetHostSocket	c	ergo_net_socket	int,int	int,int
@@ -484,8 +483,8 @@ github.com/cevr/ergo/runtime/v1/net.NetHostWrite	c	ergo_net_write	int,string	int
 github.com/cevr/ergo/runtime/v1/net.NetHostClose	c	ergo_net_close	int	int
 github.com/cevr/ergo/runtime/v1/net.NetHostSockname	c	ergo_net_sockname	int	string,int
 github.com/cevr/ergo/runtime/v1/net.NetHostPeername	c	ergo_net_peername	int	string,int
-github.com/cevr/ergo/runtime/v1/net.UnixListener	net	unixListenerBody
-github.com/cevr/ergo/runtime/v1/net.UnixConn	net	unixConnBody
+github.com/cevr/ergo/runtime/v1/net.UnixListener	net	UnixListenerBody
+github.com/cevr/ergo/runtime/v1/net.UnixConn	net	UnixConnBody
 github.com/cevr/ergo/runtime/v1/net.NetListenUnix	net	listenUnixBody
 github.com/cevr/ergo/runtime/v1/net.NetDialUnix	net	dialUnixBody
 github.com/cevr/ergo/runtime/v1/net.NetHostSendFDs	c	ergo_net_send_fds	int,string,string	int,int
@@ -496,8 +495,19 @@ github.com/cevr/ergo/runtime/v1/net.NetOpenFileFD	net	openFileFDBody
 github.com/cevr/ergo/runtime/v1/net.NetHostDup	c	ergo_net_dup	int	int,int
 github.com/cevr/ergo/runtime/v1/net.NetHostKind	c	ergo_net_kind	int	int,int
 github.com/cevr/ergo/runtime/v1/net.NetHostOpenFile	c	ergo_net_open_file	string	int,int,int
+github.com/cevr/ergo/runtime/v1/net.PipeNet	nettest	nativePipeBody
+github.com/cevr/ergo/runtime/v1/net.NetNewPipe	nettest	nativeNewPipe
 github.com/cevr/ergo/runtime/v1/http.HTTPDecodePath	http	decodePathBody
 github.com/cevr/ergo/runtime/v1/http.HTTPListen	http	listenBody
+github.com/cevr/ergo/runtime/v1/http.HTTPDoInto	http	sendIntoBody
+github.com/cevr/ergo/runtime/v1/http.HTTPIntoFile	http	nativeIntoFile
+github.com/cevr/ergo/runtime/v1/http.BodyFile	http	bodyFileBody
+github.com/cevr/ergo/runtime/v1/http.HTTPFetchLocal	http	fetchnativeLocal
+github.com/cevr/ergo/runtime/v1/http.HTTPFetchLocalInto	http	fetchnativeLocalInto
+github.com/cevr/ergo/runtime/v1/http.HTTPFetchRemote	http	fetchRemoteBody
+github.com/cevr/ergo/runtime/v1/http.HTTPFetchRemoteInto	http	fetchRemoteIntoBody
+github.com/cevr/ergo/runtime/v1/http.HTTPServe	http	serveBody
+github.com/cevr/ergo/runtime/v1/http.Exchange	http	exchangeBody
 github.com/cevr/ergo/runtime/v1/signal.SignalNumber	c	ergo_signal_number	int	int
 github.com/cevr/ergo/runtime/v1/signal.SignalWatch	c	ergo_signal_watch	h,[]int	int
 github.com/cevr/ergo/runtime/v1/signal.SignalUnwatch	c	ergo_signal_unwatch	int	
@@ -516,3 +526,39 @@ github.com/cevr/ergo/runtime/v1.HookAt	testing	atBody
 github.com/cevr/ergo/runtime/v1.HookPoint	testing	pointBody
 github.com/cevr/ergo/runtime/v1/digest.HotpKeyState	totp	keyStateBody
 github.com/cevr/ergo/runtime/v1/digest.HotpNumber	totp	hotpNumberBody
+github.com/cevr/ergo/runtime/v1/sql.SQLPool	sql	hostnativePool
+github.com/cevr/ergo/runtime/v1/sql.SQLOpen	sql	hostnativeOpen
+github.com/cevr/ergo/runtime/v1/sql.SQLExec	sql	execBody
+github.com/cevr/ergo/runtime/v1/sql.SQLQuery	sql	queryBody
+github.com/cevr/ergo/runtime/v1/sql.SQLBegin	sql	beginBody
+github.com/cevr/ergo/runtime/v1/sql.SQLTxExec	sql	txExecBody
+github.com/cevr/ergo/runtime/v1/sql.SQLTxQuery	sql	txQueryBody
+github.com/cevr/ergo/runtime/v1/sql.SQLCommit	sql	commitBody
+github.com/cevr/ergo/runtime/v1/sql.SQLRollback	sql	rollbackBody
+github.com/cevr/ergo/runtime/v1/rpc.RPCNextID	rpc	nextIDBody
+github.com/cevr/ergo/runtime/v1/rpc.RPCCall	rpc	callBody
+github.com/cevr/ergo/runtime/v1/exec.Pipe	exec	ptynativePipeBody
+github.com/cevr/ergo/runtime/v1/exec.ExecOpenPipe	exec	ptynativeOpenPipe
+github.com/cevr/ergo/runtime/v1/exec.ExecReattachPipe	exec	ptynativeReattachPipe
+syscall.Open	c	ergo_exec_pipe_sys_open	string,int,uint32	int
+syscall.Read	c	ergo_exec_pipe_sys_read	int,[]uint8	int
+syscall.Write	c	ergo_exec_pipe_sys_write	int,[]uint8	int
+github.com/cevr/ergo/runtime/v1.TaskLimitSteps	c	ergo_task_limit_steps	int	
+github.com/cevr/ergo/runtime/v1.PaceReading	c	ergo_alloc_reading		int64
+github.com/cevr/ergo/runtime/v1.PaceGiveBack	c	ergo_alloc_give_back		
+github.com/cevr/ergo/runtime/v1.TasksNewSupervisedSet	supervise	supervisedBody
+# std/actor's Actor is a native handle over compiler/nativert/actor.c
+# (docs/specs/native-backend/actor-rows.md rows 2, 2a, 2d and 3): its
+# cell's last drop releases the actor. start's row takes the machine
+# site's ErgoActorSpec, the first state's two words and decide's
+# environment (none when the site does not restart), which nb2's actor
+# lowering (AR-4) gives it; until then nb2 refuses each by name.
+github.com/cevr/ergo/runtime/v1.Actor	t	actor
+github.com/cevr/ergo/runtime/v1.MachineSupervise	c	ergo_actor_h_start	int,int,int,int	h
+github.com/cevr/ergo/runtime/v1.Actor.Send	c	ergo_actor_h_send	h,T	status:ok/Stopped
+github.com/cevr/ergo/runtime/v1.Actor.Stop	c	ergo_actor_h_stop	h	status:ok/F
+github.com/cevr/ergo/runtime/v1.ActorHalt	c	ergo_actor_h_halt	h	
+github.com/cevr/ergo/runtime/v1/exec.PTY	exec	ptyBody
+github.com/cevr/ergo/runtime/v1/exec.ExecStartWithPTY	exec	ptynativeStartWithPTYBody
+github.com/cevr/ergo/runtime/v1/exec.ExecSpawnWithPTY	exec	ptynativeSpawnWithPTYBody
+github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYStart	c	ergo_exec_spawn_pty	int,string,int64,string	h,int,int

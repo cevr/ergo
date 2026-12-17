@@ -682,6 +682,173 @@ static void test_heap(void) {
     check_drained("heap");
 }
 
+/* ---- per-drainer turn arena ---- */
+
+enum { TURN_ARENA_TURNS = 10000u, TURN_ARENA_ALLOC_BYTES = 1024u };
+
+static size_t turn_10k_chunks;
+static uint64_t turn_10k_turns;
+static void *turn_10k_first_ptr;
+static ErgoArena *turn_10k_first_arena;
+
+static uint32_t turn_10k_step(ErgoActor *self, uint64_t *state, void *msg, void **out) {
+    (void)msg;
+    *out = NULL;
+    CHECK(ergo_actor_self() == self);
+    ErgoArena *arena = ergo_actor_turn_arena();
+    CHECK(arena != NULL);
+    if (state[0] == 0u) {
+        CHECK(ergo_actor_turn_alloc(16u, 3u) == NULL);
+    }
+    uint8_t *p = (uint8_t *)ergo_actor_turn_alloc(TURN_ARENA_ALLOC_BYTES, 16u);
+    CHECK(p != NULL);
+    CHECK(((uintptr_t)p & 15u) == 0u);
+    uint8_t pat = (uint8_t)((state[0] + 1u) & 0xffu);
+    if (p != NULL) {
+        memset(p, pat, TURN_ARENA_ALLOC_BYTES);
+        CHECK(p[0] == pat && p[TURN_ARENA_ALLOC_BYTES - 1u] == pat);
+    }
+    if (state[0] == 0u) {
+        turn_10k_first_ptr = p;
+        turn_10k_first_arena = arena;
+    } else {
+        CHECK(arena == turn_10k_first_arena);
+        CHECK(p == turn_10k_first_ptr);
+    }
+    state[0]++;
+    if (state[0] == TURN_ARENA_TURNS) {
+        turn_10k_chunks = ergo_actor_turn_arena_chunks();
+        turn_10k_turns = state[0];
+        return ERGO_STEP_FINISHED;
+    }
+    return ERGO_STEP_CONTINUE;
+}
+
+static void turn_10k_main(void *arg) {
+    (void)arg;
+    CHECK(ergo_actor_turn_arena() == NULL);
+    CHECK(ergo_actor_turn_alloc(64u, 16u) == NULL);
+    CHECK(ergo_actor_turn_arena_chunks() == 0u);
+    static ErgoActorSpec spec;
+    spec = (ErgoActorSpec){.step = turn_10k_step};
+    ErgoActor *a = ergo_actor_spawn(&spec, 0u, 0u);
+    for (uint32_t i = 0; i < TURN_ARENA_TURNS; i++) {
+        CHECK(ergo_actor_send(a, (void *)(uintptr_t)i) == ERGO_SEND_OK);
+    }
+    CHECK(ergo_actor_wait(a, NULL) == ERGO_EXIT_FINISHED);
+    ergo_actor_release(a);
+}
+
+typedef struct TurnParkAsk {
+    uint64_t turn;
+    ErgoArena *caller_arena;
+} TurnParkAsk;
+
+static ErgoActor *turn_park_callee;
+static _Atomic uint32_t turn_park_done;
+
+static uint32_t turn_park_callee_step(ErgoActor *self, uint64_t *state, void *msg, void **out) {
+    (void)self;
+    TurnParkAsk *req = (TurnParkAsk *)msg;
+    ErgoArena *my_arena = ergo_actor_turn_arena();
+    CHECK(my_arena != NULL);
+    CHECK(my_arena != req->caller_arena);
+    uint8_t *scratch = (uint8_t *)ergo_actor_turn_alloc(1536u, 32u);
+    CHECK(scratch != NULL);
+    CHECK(((uintptr_t)scratch & 31u) == 0u);
+    if (scratch != NULL) {
+        memset(scratch, 0x5bu, 1536u);
+        CHECK(scratch[0] == 0x5bu && scratch[1535] == 0x5bu);
+    }
+    CHECK(ergo_actor_turn_arena_chunks() == 1u);
+    state[0]++;
+    *out = (void *)(uintptr_t)(req->turn + 1u);
+    return ERGO_STEP_CONTINUE;
+}
+
+static uint32_t turn_park_caller_step(ErgoActor *self, uint64_t *state, void *msg, void **out) {
+    (void)self;
+    *out = NULL;
+    uint64_t turn = (uint64_t)(uintptr_t)msg;
+    ErgoArena *before = ergo_actor_turn_arena();
+    CHECK(before != NULL);
+    uint8_t *buf1 = (uint8_t *)ergo_actor_turn_alloc(768u, 16u);
+    CHECK(buf1 != NULL);
+    uint8_t pat = (uint8_t)(0xa0u ^ (turn & 0x3fu));
+    if (buf1 != NULL) {
+        memset(buf1, pat, 768u);
+    }
+    TurnParkAsk req = {.turn = turn, .caller_arena = before};
+    void *ans = NULL;
+    CHECK(ergo_actor_ask(turn_park_callee, &req, &ans) == ERGO_SEND_OK);
+    CHECK(ans == (void *)(uintptr_t)(turn + 1u));
+    CHECK(ergo_actor_turn_arena() == before);
+    if (buf1 != NULL) {
+        for (size_t i = 0; i < 768u; i++) {
+            if (buf1[i] != pat) {
+                CHECK(buf1[i] == pat);
+                break;
+            }
+        }
+    }
+    uint8_t *buf2 = (uint8_t *)ergo_actor_turn_alloc(512u, 16u);
+    CHECK(buf2 != NULL);
+    if (buf2 != NULL) {
+        memset(buf2, (uint8_t)~pat, 512u);
+        CHECK(buf2[0] == (uint8_t)~pat && buf2[511] == (uint8_t)~pat);
+    }
+    if (buf1 != NULL) {
+        CHECK(buf1[0] == pat && buf1[767] == pat);
+    }
+    CHECK(ergo_actor_turn_arena_chunks() == 1u);
+    state[0]++;
+    atomic_fetch_add(&turn_park_done, 1u);
+    return state[0] == 16u ? ERGO_STEP_FINISHED : ERGO_STEP_CONTINUE;
+}
+
+static void turn_park_main(void *arg) {
+    (void)arg;
+    static ErgoActorSpec callee_spec;
+    static ErgoActorSpec caller_spec;
+    callee_spec = (ErgoActorSpec){.step = turn_park_callee_step};
+    caller_spec = (ErgoActorSpec){.step = turn_park_caller_step};
+    turn_park_callee = ergo_actor_spawn(&callee_spec, 0u, 0u);
+    ErgoActor *caller = ergo_actor_spawn(&caller_spec, 0u, 0u);
+    for (uint32_t i = 0; i < 16u; i++) {
+        CHECK(ergo_actor_send(caller, (void *)(uintptr_t)i) == ERGO_SEND_OK);
+    }
+    CHECK(ergo_actor_wait(caller, NULL) == ERGO_EXIT_FINISHED);
+    ergo_actor_stop(turn_park_callee);
+    CHECK(ergo_actor_wait(turn_park_callee, NULL) == ERGO_EXIT_HALTED);
+    ergo_actor_release(caller);
+    ergo_actor_release(turn_park_callee);
+    turn_park_callee = NULL;
+}
+
+static void test_turn_arena(void) {
+    turn_10k_chunks = 0u;
+    turn_10k_turns = 0u;
+    turn_10k_first_ptr = NULL;
+    turn_10k_first_arena = NULL;
+    ErgoSchedConfig c1 = config(1u);
+    CHECK(ergo_sched_run(&c1, turn_10k_main, NULL, NULL) == 0);
+    CHECK(turn_10k_turns == TURN_ARENA_TURNS);
+    CHECK(turn_10k_chunks == 1u);
+    printf("turn_arena_chunks=%zu turns=%llu\n", turn_10k_chunks, (unsigned long long)turn_10k_turns);
+    check_drained("turn_arena_10k");
+
+    atomic_store(&turn_park_done, 0u);
+    CHECK(ergo_sched_run(&c1, turn_park_main, NULL, NULL) == 0);
+    CHECK(atomic_load(&turn_park_done) == 16u);
+    check_drained("turn_arena_park_1w");
+
+    atomic_store(&turn_park_done, 0u);
+    ErgoSchedConfig c4 = config(4u);
+    CHECK(ergo_sched_run(&c4, turn_park_main, NULL, NULL) == 0);
+    CHECK(atomic_load(&turn_park_done) == 16u);
+    check_drained("turn_arena_park_4w");
+}
+
 /* ---- --script: an actor script of scripts/actoragree ---- */
 
 enum { SC_MAX = 16u, SC_SENDS = 64u };
@@ -1026,6 +1193,7 @@ int main(int argc, char **argv) {
     test_model_schedules();
 #endif
     test_heap();
+    test_turn_arena();
     test_parked_drainers();
     test_ring(1u);
     test_ring(4u);

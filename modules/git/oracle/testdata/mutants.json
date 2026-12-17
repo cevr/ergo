@@ -1,0 +1,86 @@
+{
+  "about": "modules/git/oracle: the mutants of package oracle. Each test declaration of the package is the named killer of a row here (rule 12, 2026-12-16); the rows came from the module ledger modules/git/testdata/mutants.json, split by package so the ledger sits beside the tests that kill it.",
+  "mutants": [
+    {
+      "name": "git-oracle-inherits-ambient-config",
+      "origin": "STD-GIT G-ORACLE",
+      "file": "modules/git/oracle/env.ergo",
+      "from": "\tlet mut env = isolateGitConfig(pathEnv)",
+      "to": "\tlet mut env = pathEnv",
+      "rule": "HermeticEnv isolates C Git from ambient HOME/.gitconfig, global config, attributes, and ambient identity overrides.",
+      "anchor": {
+        "tests": [
+          "modules/git/oracle:IsolationIgnoresAmbientConfig"
+        ]
+      },
+      "killers": [
+        "modules/git/oracle:IsolationIgnoresAmbientConfig"
+      ]
+    },
+    {
+      "name": "git-oracle-uses-wall-clock",
+      "origin": "STD-GIT G-ORACLE",
+      "file": "modules/git/oracle/env.ergo",
+      "from": "\tenv[\"GIT_AUTHOR_DATE\"] = date\n\tenv[\"GIT_COMMITTER_DATE\"] = date",
+      "to": "\tlet _ = date",
+      "rule": "HermeticEnv pins GIT_AUTHOR_DATE and GIT_COMMITTER_DATE to the deterministic step epoch rather than wall-clock time.",
+      "anchor": {
+        "tests": [
+          "modules/git/oracle:RootIndependence"
+        ]
+      },
+      "killers": [
+        "modules/git/oracle:RootIndependence"
+      ]
+    },
+    {
+      "name": "git-oracle-drops-z-nul-parse",
+      "origin": "STD-GIT G-ORACLE",
+      "file": "modules/git/oracle/parse.ergo",
+      "from": "\tlet parts = strings.Split(raw, \"\\x00\")\n\tif strings.HasSuffix(raw, \"\\x00\") {",
+      "to": "\tlet parts = strings.Split(raw, \"\\n\")\n\tif strings.HasSuffix(raw, \"\\n\") {",
+      "rule": "NUL-delimited (-z) plumbing parsers split records on NUL bytes rather than newlines.",
+      "anchor": {
+        "tests": [
+          "modules/git/oracle:PlumbingParsersHandleNulDelimitedRecords"
+        ]
+      },
+      "killers": [
+        "modules/git/oracle:PlumbingParsersHandleNulDelimitedRecords"
+      ]
+    },
+    {
+      "name": "git-oracle-compare-ignores-oid",
+      "origin": "STD-GIT G-ORACLE",
+      "file": "modules/git/oracle/gen.ergo",
+      "from": "\tif left.Final.HeadOid != right.Final.HeadOid {",
+      "to": "\tif false && left.Final.HeadOid != right.Final.HeadOid {",
+      "rule": "CompareTranscripts compares Final.HeadOid and reports typed mismatches on differing repository outcomes.",
+      "anchor": {
+        "tests": [
+          "modules/git/oracle:OppositeResultsDetectedAndReplayed"
+        ]
+      },
+      "killers": [
+        "modules/git/oracle:OppositeResultsDetectedAndReplayed"
+      ]
+    },
+    {
+      "name": "git-oracle-shrink-skips-chunk-removal",
+      "origin": "wf10 TESTS-MODULES-GIT-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/git/oracle/gen.ergo",
+      "decl": "ShrinkHistory",
+      "from": "\t\t\tif cand.Len() > 0 && try pred(cand) {\n",
+      "to": "\t\t\tif false && cand.Len() > 0 && try pred(cand) {\n",
+      "rule": "ShrinkHistory removes chunks after the prefix search, so the history it returns holds only the ops the failure needs.",
+      "anchor": {
+        "tests": [
+          "modules/git/oracle:law:ShrinkKeepsOnlyWhatFails"
+        ]
+      },
+      "killers": [
+        "modules/git/oracle:law:ShrinkKeepsOnlyWhatFails"
+      ]
+    }
+  ]
+}

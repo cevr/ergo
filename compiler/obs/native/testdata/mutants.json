@@ -170,6 +170,36 @@
       "killers": [
         "compiler/obs/native:law:RecordTakesThePrebuiltRuntimeWhereOneExists"
       ]
+    },
+    {
+      "name": "obs-native-unnamed-platform-falls-back-to-amd64",
+      "origin": "bite-1 NB2-EMIT-START-OBJECT-IS-THE-TARGETS r1",
+      "file": "compiler/obs/native/native.ergo",
+      "decl": "targetFor",
+      "from": "\tcase option.None:\n\t\treturn refuse(path, obs.NotLowered{Path: path, Reason: \"the direct backend builds linux/amd64 and linux/arm64 executables, not \\(plat.OS)/\\(plat.Arch)\", Fix: fixNative})\n",
+      "to": "\tcase option.None:\n\t\temit.LinuxAmd64\n",
+      "rule": "A platform with no Target is refused, never built as a linux/amd64 executable it cannot run.",
+      "killers": ["compiler/obs/native:law:RecordBuildsOnlyForANamedTarget"]
+    },
+    {
+      "name": "native-darwin-stale-table-builds-on",
+      "origin": "wf10-hel NATIVERT-STALE-DARWIN-TABLE-REFUSES-AT-BUILD-NOT-AT-CHECK r1",
+      "file": "compiler/obs/native/native.ergo",
+      "decl": "darwinTableIsFresh",
+      "from": "\tif !fresh {\n\t\treturn refuse(path, obs.NotLowered{Path: path, Reason: \"the darwin/arm64 runtime objects are older than the runtime's sources (compiler/nativert's prebuilt_darwin_arm64.ergo records another SHA-256 than its declared C sources have)\", Fix: \"rebuild them on a darwin/arm64 Mac: go run ./scripts/nativert-prebuilt -target darwin/arm64\"})\n\t}\n",
+      "to": "",
+      "rule": "A darwin/arm64 build whose prebuilt runtime table is older than the runtime's sources is refused by name, never linked (ruling 44).",
+      "killers": ["compiler/obs/native:law:DarwinBuildRefusesAStaleRuntimeTable"]
+    },
+    {
+      "name": "obs-native-darwin-absent-drops-symbol",
+      "origin": "wf10 W1215M OBS-NATIVE-DARWIN-ABSENT-UNIT-REFUSAL-LAW r1",
+      "file": "compiler/obs/native/native.ergo",
+      "decl": "absentUnitOf",
+      "from": "\t\t\t\treturn (defUnits[j], sym)\n",
+      "to": "\t\t\t\treturn (defUnits[j], \"\")\n",
+      "rule": "A darwin/arm64 program needing a symbol of an absent runtime unit is refused naming both the unit and the symbol.",
+      "killers": ["compiler/obs/native:law:DarwinAbsentUnitRefusalNamesUnitAndSymbol"]
     }
   ]
 }

@@ -213,6 +213,33 @@ func committed[E](f mut Frame[E]) int {
 	c
 }
 
+// CommittedCountsSkippedComponentSubtreeNodes: on a pass that writes a
+// component group again, its block spec stands for every node the group
+// wrote under its parent (every top), not one for the spec, so Committed
+// counts every node inside the skipped component subtree.
+law CommittedCountsSkippedComponentSubtreeNodes(extra uint8) {
+	let mut f = NewFrame[int]()
+	let n = 2 + int(extra%4)
+	let args = int(extra)
+	let view = func(fr mut Frame[int], s int) {
+		Column(fr, Plain()) {
+			writeGroup(fr, args, func() {
+				for j in 0..n {
+					Text(fr, "c\(j)")
+				}
+				Same(fr, ByInt(0)) {
+				}
+			})
+			Text(fr, "out \(s)")
+		}
+	}
+	let _ = Render(&f, view, 0)
+	let first = PassStats(&f)
+	let _ = Render(&f, view, 1)
+	let second = PassStats(&f)
+	second.Skipped >= 1 && second.Committed == first.Committed
+}
+
 // PassStats is the last pass of f, Signals 0.
 func PassStats[E](f mut Frame[E]) Stats {
 	let mut s = Stats{Signals: 0, Written: f.written, Rows: f.rowRuns, Skipped: f.skips + f.keptSames, Stopped: f.nstops, Committed: committed(f), Inserted: 0, Moved: 0, Removed: 0, Set: 0, Lowered: f.lowered, Painted: 0, Fetches: 0, Cancels: 0}

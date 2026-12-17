@@ -78,7 +78,7 @@
 #      hashes unmoved and the group not burnt; with --mode left out it lands as
 #      a bump; a docs-only head lands ordinary with --mode left out, and a bump
 #      when stated, the log saying so
-#  21  land.sh's pre-check runs scripts/land/reach on the trial diff: a head
+#  21  land.sh's pre-check runs bin/landreach on the trial diff: a head
 #      under compiler/nb2/emit emits and runs the emit guard row and the emit
 #      package's importer check (logged under LAND_TOOLS=skip), while a
 #      docs-only head reaches no guard
@@ -467,14 +467,14 @@ case7() {
   out=$(sh "$LAND" run --group d7 --head "dry-7-head=$x" 2>&1)
   [ $? = 0 ] || { report 7 fail "land exit nonzero: $out"; return; }
   got=$(landed_once "$m") || { report 7 fail "$got"; return; }
-  grep -qx '== go run ./scripts/nativert-prebuilt' "$T/logs/gd7.log" &&
-    grep -qx '== go run ./scripts/nativert-prebuilt -check' "$T/logs/gd7.log" ||
+  grep -qx '== sh compiler/nativert/prebuilt.sh' "$T/logs/gd7.log" &&
+    grep -qx '== sh compiler/nativert/prebuilt.sh --check' "$T/logs/gd7.log" ||
     { report 7 fail 'the landing did not make the prebuilt runtime again'; return; }
   y=$(mkhead dry-7-same "$got") || { report 7 fail 'mkhead same'; return; }
   out=$(sh "$LAND" run --group d7s --mode ordinary --head "dry-7-same=$y" 2>&1)
   [ $? = 0 ] || { report 7 fail "land exit nonzero with no input changed: $out"; return; }
   got=$(landed_once "$got") || { report 7 fail "$got"; return; }
-  ! grep -q 'nativert-prebuilt' "$T/logs/gd7s.log" || { report 7 fail 'made the prebuilt runtime with no input changed'; return; }
+  ! grep -q 'compiler/nativert/prebuilt.sh' "$T/logs/gd7s.log" || { report 7 fail 'made the prebuilt runtime with no input changed'; return; }
   b=$(three)
   z=$(mkhead dry-7-check "$got" "$in" dry-7-input-2) || { report 7 fail 'mkhead check'; return; }
   out=$(LAND_PREBUILT=check sh "$LAND" run --group d7c --head "dry-7-check=$z" 2>&1)
@@ -535,8 +535,9 @@ case9() {
   log=$T/logs/gd9.log
   caller=$(grep -n -F -x -- '-- echo dry-9 caller line' "$log" | head -n 1 | cut -d: -f1)
   [ -n "$caller" ] || { report 9 fail "the caller's line is not in the log"; return; }
-  for c in '-- Unreachable ratchet' 'WrittenFormsRoundTrip' '-- the std checks' \
-    'TestStdCoverageIsTotal' 'TestExternArgumentClauses' '-- the sealing check' \
+  for c in '-- Unreachable ratchet' 'WrittenFormsRoundTrip' 'bin/ergo-self fmt --check' \
+    '-- the std checks' 'TestStdCoverageIsTotal' 'TestExternArgumentClauses' \
+    'bin/ergo-self check ./std/...' '-- the sealing check' \
     'TestSealingIsTheVisibilityRule' 'go run ./scripts/residue'; do
     n=$(grep -n -F -- "$c" "$log" | head -n 1 | cut -d: -f1)
     [ -n "$n" ] && [ "$n" -lt "$caller" ] || { report 9 fail "'$c' is not before the caller's lines"; return; }
@@ -666,11 +667,11 @@ int ergo_dry13_probe(void) { return 13; }") || { report 13 fail 'mkhead fn'; ret
   out=$(LAND_RATCHET=true sh "$LAND" run --group d13 --head "dry-13-fn=$fn" 2>&1)
   [ $? = 0 ] || { report 13 fail "land exit nonzero: $out"; return; }
   got=$(landed_once "$before") || { report 13 fail "$got"; return; }
-  grep -qx '== bounded go run ./scripts/nativert-prebuilt' "$T/logs/gd13.log" || { report 13 fail 'the generator did not run'; return; }
+  grep -qx '== bounded sh compiler/nativert/prebuilt.sh' "$T/logs/gd13.log" || { report 13 fail 'the generator did not run'; return; }
   [ "$(unit_obj "$got")" != "$(unit_obj "$before")" ] || { report 13 fail "the unit's object did not change with a new function"; return; }
   git -C "$T/hub" show --name-only --format= "$got" | grep -qx "$pb" || { report 13 fail 'the prebuilt file is not in the regenerate commit'; return; }
-  (cd "$T/lane" && git checkout -q --detach "$got" && go run ./scripts/nativert-prebuilt -check) ||
-    { report 13 fail "-check fails at the landed $got"; return; }
+  (cd "$T/lane" && git checkout -q --detach "$got" && sh compiler/nativert/prebuilt.sh --check) ||
+    { report 13 fail "--check fails at the landed $got"; return; }
   before=$got
   text=$(git -C "$T/hub" show "$before:$in")
   cm=$(mkhead dry-13-comment "$before" "$in" "$text
@@ -679,8 +680,8 @@ int ergo_dry13_probe(void) { return 13; }") || { report 13 fail 'mkhead fn'; ret
   [ $? = 0 ] || { report 13 fail "land exit nonzero (comment): $out"; return; }
   got=$(landed_once "$before") || { report 13 fail "$got"; return; }
   [ "$(unit_obj "$got")" = "$(unit_obj "$before")" ] || { report 13 fail "a comment changed the unit's object"; return; }
-  (cd "$T/lane" && git checkout -q --detach "$got" && go run ./scripts/nativert-prebuilt -check) ||
-    { report 13 fail "-check fails at the landed $got"; return; }
+  (cd "$T/lane" && git checkout -q --detach "$got" && sh compiler/nativert/prebuilt.sh --check) ||
+    { report 13 fail "--check fails at the landed $got"; return; }
   rest=$(git -C "$T/hub" diff -U0 "$before" "$got" -- "$pb" | grep -c '^[-+][^-+]')
   report 13 ok "the generator ran in the candidate: a new function changed the unit's object and the commit holds the file; a comment left the object equal ($rest changed lines of the file: the sources hash); LAND_PREBUILT=check landed nothing"
 }
@@ -1041,7 +1042,7 @@ case20() {
 case21() {
   before=$(main_of)
   h=$(mkhead dry-21 "$before" compiler/nb2/emit/dry21.ergo 'func dry21() {}') || { report 21 fail 'mkhead'; return; }
-  out=$(LAND_REACH='go run ./scripts/land/reach' LAND_ERGO=/bin/true sh "$LAND" precheck --head "dry-21=$h" 2>&1)
+  out=$(LAND_REACH="$ROOT/bin/landreach" LAND_ERGO=/bin/true sh "$LAND" precheck --head "dry-21=$h" 2>&1)
   [ $? = 0 ] || { report 21 fail "the pre-check failed: $out"; return; }
   printf '%s\n' "$out" | grep -qF -- "== reach $before.." ||
     { report 21 fail "the pre-check does not show the reach range: $out"; return; }
@@ -1066,7 +1067,7 @@ case21() {
   [ "$n" -ge 2 ] ||
     { report 21 fail "the check line names $n compiler package(s), not the reached importers as one batch: $clines"; return; }
   d=$(mkhead dry-21-docs "$before" docs/dry-21.md 'dry 21') || { report 21 fail 'mkhead docs'; return; }
-  out=$(LAND_REACH='go run ./scripts/land/reach' sh "$LAND" precheck --head "dry-21-docs=$d" 2>&1)
+  out=$(LAND_REACH="$ROOT/bin/landreach" sh "$LAND" precheck --head "dry-21-docs=$d" 2>&1)
   [ $? = 0 ] || { report 21 fail "the docs pre-check failed: $out"; return; }
   printf '%s\n' "$out" | grep -qF -- '-- reach: no check' ||
     { report 21 fail "a docs-only head reached no-check is not said: $out"; return; }
@@ -1169,7 +1170,7 @@ case25() {
     'test -f dry-25-head-only.txt || exit 1' \
     'printf "%s\n" "$PWD" >"$LAND_DRY_ROOT/reach-25"' >"$T/reach-25.ergo" ||
     { report 25 fail 'writing the trial checker'; return; }
-  out=$(LAND_TOOLS=run LAND_DERIVED_REGEN=true LAND_REACH='go run ./scripts/land/reach' LAND_ERGO= \
+  out=$(LAND_TOOLS=run LAND_DERIVED_REGEN=true LAND_REACH="$ROOT/bin/landreach" LAND_ERGO= \
     LAND_ERGO_BUILD='mkdir -p bin && cp "$LAND_DRY_ROOT/reach-25.ergo" bin/ergo && chmod +x bin/ergo' \
     sh "$LAND" precheck --head "dry-25=$h" 2>&1)
   [ $? = 0 ] || { report 25 fail "the pre-check refused the trial's checker: $out"; return; }
@@ -1187,7 +1188,7 @@ case25() {
 case26() {
   before=$(main_of)
   h=$(mkhead_rm dry-26 "$before" compiler/ergoversion/version.ergo) || { report 26 fail 'mkhead_rm'; return; }
-  out=$(LAND_REACH='go run ./scripts/land/reach' LAND_ERGO=/bin/true sh "$LAND" precheck --head "dry-26=$h" 2>&1)
+  out=$(LAND_REACH="$ROOT/bin/landreach" LAND_ERGO=/bin/true sh "$LAND" precheck --head "dry-26=$h" 2>&1)
   [ $? = 0 ] || { report 26 fail "the pre-check refused a deleted package: $out"; return; }
   importer=$(printf '%s\n' "$out" | grep -F -- 'CI=1 /bin/true check ' | grep -F -- 'compiler/cmd/testinputsdump')
   [ -n "$importer" ] ||
@@ -1215,7 +1216,7 @@ case27() {
   } >"$T/reach-27.ergo" || { report 27 fail 'writing the red checker'; return; }
   # The same failure in both arms: $a fails in the trial and at the base.
   h=$(mkhead_edit dry-27 "$before" "$a/main.ergo" "$p/main.ergo") || { report 27 fail 'mkhead'; return; }
-  out=$(LAND_TOOLS=run LAND_DERIVED_REGEN=true LAND_REACH='go run ./scripts/land/reach' LAND_ERGO= \
+  out=$(LAND_TOOLS=run LAND_DERIVED_REGEN=true LAND_REACH="$ROOT/bin/landreach" LAND_ERGO= \
     LAND_ERGO_BUILD='mkdir -p bin && cp "$LAND_DRY_ROOT/reach-27.ergo" bin/ergo && chmod +x bin/ergo' \
     sh "$LAND" precheck --head "dry-27=$h" 2>&1)
   [ $? = 0 ] || { report 27 fail "a red at the base held the landing: $out"; return; }
@@ -1231,7 +1232,7 @@ case27() {
     { report 27 fail "a red at the base is still refused: $out"; return; }
   # A new failure under the same exit status: $p fails in the trial alone.
   h=$(mkhead_edit dry-27-new "$before" "$a/main.ergo" "$p/main.ergo") || { report 27 fail 'mkhead new'; return; }
-  out=$(LAND_TOOLS=run LAND_DERIVED_REGEN=true LAND_REACH='go run ./scripts/land/reach' LAND_ERGO= \
+  out=$(LAND_TOOLS=run LAND_DERIVED_REGEN=true LAND_REACH="$ROOT/bin/landreach" LAND_ERGO= \
     LAND_ERGO_BUILD='mkdir -p bin && cp "$LAND_DRY_ROOT/reach-27.ergo" bin/ergo && chmod +x bin/ergo' \
     sh "$LAND" precheck --head "dry-27-new=$h" 2>&1)
   [ $? != 0 ] || { report 27 fail "a package failed in the trial alone passed as known: $out"; return; }
@@ -1684,7 +1685,7 @@ case40() {
   # The checker is killed in both arms, as the kernel's memory kill ends a
   # check: exit 137 there too proves nothing.
   printf '%s\n' '#!/bin/sh' 'exit 137' >"$T/reach-40.ergo" || { report 40 fail 'writing the killed checker'; return; }
-  out=$(LAND_TOOLS=run LAND_DERIVED_REGEN=true LAND_REACH='go run ./scripts/land/reach' LAND_ERGO= \
+  out=$(LAND_TOOLS=run LAND_DERIVED_REGEN=true LAND_REACH="$ROOT/bin/landreach" LAND_ERGO= \
     LAND_ERGO_BUILD='mkdir -p bin && cp "$LAND_DRY_ROOT/reach-40.ergo" bin/ergo && chmod +x bin/ergo' \
     sh "$LAND" precheck --head "dry-40=$h" 2>&1)
   [ $? != 0 ] || { report 40 fail "a killed reach line passed the pre-check: $out"; return; }
@@ -1750,7 +1751,7 @@ case42() {
     { report 42 fail "the pre-check did not run the std law ledger check once: $out"; return; }
 
   # The reach rows name the same command when reach runs.
-  out=$(LAND_REACH='go run ./scripts/land/reach' LAND_ERGO=/bin/true \
+  out=$(LAND_REACH="$ROOT/bin/landreach" LAND_ERGO=/bin/true \
     sh "$LAND" precheck --head "dry-42=$h" 2>&1)
   [ $? = 0 ] || { report 42 fail "the reach pre-check failed: $out"; return; }
   printf '%s

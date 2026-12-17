@@ -2,6 +2,7 @@ import compiler/check/bind
 import compiler/check/load
 import compiler/driver
 import compiler/nb2/backend
+import compiler/nb2/emit
 import compiler/syntax
 import compiler/testexec
 import filepath
@@ -9,8 +10,9 @@ import fs
 import option
 import strings
 
-// nativePlatform is the one platform the native route links for.
-let nativePlatform = "linux/amd64"
+// nativePlatforms are the platforms the native route links for, each one
+// emit.TargetOf names; a refusal of another platform lists them.
+let nativePlatforms = []string{"linux/amd64", "linux/arm64", "darwin/arm64"}
 
 let exeMode = fs.Mode{Owner: fs.ReadWriteExecute, Group: fs.ReadExecute, Other: fs.ReadExecute}
 
@@ -153,10 +155,13 @@ func nativeExterns(stdDir string) string needs fs.Files {
 // import path root), linked with the prebuilt runtime: the check's program
 // goes in as it is, so nothing is checked twice.
 func nativeImage(loaded load.Program, root string, stdDir string, platform string) string fails NotBuilt needs fs.Files {
-	if platform != nativePlatform {
-		return NotBuilt{Why: "link platform: the native route links \(nativePlatform) only, not \(platform)"}
+	let target = match emit.TargetOf(platform) {
+	case option.Some[emit.Target] as t:
+		t.Value
+	case option.None:
+		return NotBuilt{Why: "link platform: the native route links \(strings.Join(nativePlatforms, ", ")) only, not \(platform)"}
 	}
-	backend.Direct.Build(loaded, root, nativeExterns(stdDir)) catch {
+	backend.BuildFor(target, loaded, root, nativeExterns(stdDir)) catch {
 	case backend.Refused as r:
 		return NotBuilt{Why: r.Why}
 	}

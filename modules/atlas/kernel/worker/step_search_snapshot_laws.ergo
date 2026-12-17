@@ -1,0 +1,41 @@
+import strconv
+
+// DocsSearchLeavesWhenCellHasAListing: a cell whose tools.docs.search runs
+// with tools.docs.search named sends it even though no tool of the listing
+// has that id: the call leaves as a call frame when the listing has at least
+// one tool, and with no listing the call is refused and the cell ends failed.
+law DocsSearchLeavesWhenCellHasAListing(k int where 0 <= k && k <= 3) {
+	with context { VM: NewScripted() } {
+		let mut listing = []string{}
+		for i in 0..k {
+			listing = listing.Append("t" + strconv.Itoa(i))
+		}
+		let (_, out) = feed(opened(), EvalFrame{Cell: "c", Code: "call docs.search", Tools: listing, Given: NothingGiven()})
+		if k > 0 {
+			callOutIDs(out).Len() == 1
+		} else {
+			callOutIDs(out).Len() == 0 && endedFailed(out, "c")
+		}
+	}
+}
+
+// SnapshotSinceMatchesStoredSeqOnly: a snapshot asked since the worker's
+// last stored frame answers only the globals that changed since it, naming
+// the unchanged ones same with no bindings; a snapshot asked since any other
+// seq is answered whole, with the globals bound and same empty.
+law SnapshotSinceMatchesStoredSeqOnly(v int) {
+	with context { VM: NewScripted() } {
+		let (s0, _) = feed(opened(), EvalFrame{Cell: "g", Code: "set x " + strconv.Itoa(v), Tools: []string{}, Given: NothingGiven()})
+		let (s1, out1) = feed(s0, SnapshotFrame{Since: 0})
+		let seq1 = out1[0].Seq
+		let first = storedIn(out1)
+		let whole1 = first.Bindings.Len() == 1 && first.Bindings[0].Name == "x" && first.Same.Len() == 0
+		let (s2, out2) = feed(s1, SnapshotFrame{Since: seq1})
+		let delta = storedIn(out2)
+		let unchanged = delta.Bindings.Len() == 0 && delta.Same.Len() == 1 && delta.Same[0] == "x"
+		let (_, out3) = feed(s2, SnapshotFrame{Since: seq1})
+		let stale = storedIn(out3)
+		let whole2 = stale.Bindings.Len() == 1 && stale.Bindings[0].Name == "x" && stale.Same.Len() == 0
+		whole1 && unchanged && whole2
+	}
+}

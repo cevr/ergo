@@ -1430,6 +1430,31 @@ func compileImportedSymbolValue(prog mut Program, pkgNum uint32, pkgPath string,
 	false
 }
 
+// compileIndexedPkgSymbol compiles a package symbol written with index type
+// arguments (Pkg.Sym[T], an imported bare Sym[T], or a prelude bare Sym[T]):
+// a function value becomes a closure carrying the type arguments, and a
+// zero-field generic record becomes its empty record value. Anything else
+// is left to the index path.
+func compileIndexedPkgSymbol(prog mut Program, pkgNum uint32, symName string, targs []uint32, wantType uint32, file uint32, id dense.ID[syntax.Node]) bool {
+	match prog.FnByKey.Get("\(pkgNum):\(symName)") {
+	case option.Some{Value: fnIdx}:
+		let tplIdx = allocEmptyClosureTpl(prog)
+		let targRun = AddTypeArgRun(prog, targs)
+		EmitOp(prog, OpMakeClosure, uint8(0), fnIdx, tplIdx, targRun, file, id)
+		return true
+	case option.None:
+	}
+	let mut t = LookupTypeByKey(prog.Types, LookupDeclKey(pkgNum, symName, targs))
+	if t != TypeVoid && targs.Len() == 0 {
+		t = instantiateWithWant(prog, pkgNum, symName, t, wantType)
+	}
+	if t != TypeVoid && UnderlyingKind(prog.Types, t) == KindRecord {
+		EmitOp(prog, OpMakeRecord, uint8(0), t, uint32(0), uint32(0), file, id)
+		return true
+	}
+	false
+}
+
 func compileIndexExprNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], wantType uint32) {
 	let tr = parsedAt(ctx, fb.File).Tree
 	let ie = syntax.IndexExprOf(tr, id)
@@ -1452,7 +1477,32 @@ func compileIndexExprNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBui
 				EmitOp(prog, OpMakeRecord, uint8(0), t, uint32(0), uint32(0), fb.File, id)
 				return
 			}
-		case _:
+		case bind.Imported as im:
+			let impPkg = resolveImportPkgIndex(*ctx, im.Ref.Import)
+			let symName = resolveDeclText(*ctx, im.Ref.Import, im.Ref.Decl)
+			if compileIndexedPkgSymbol(prog, impPkg, symName, targs, wantType, fb.File, id) {
+				return
+			}
+		case bind.Outside:
+			let nm = textOfNameNode(parsedAt(ctx, fb.File), xNode)
+			match ctx.PkgMap.Get("prelude") {
+			case option.Some{Value: preludePkg}:
+				if compileIndexedPkgSymbol(prog, preludePkg, nm, targs, wantType, fb.File, id) {
+					return
+				}
+			case option.None:
+			}
+		case bind.NotUse:
+		}
+	}
+	if syntax.KindOf(tr, xNode) == syntax.KSelectorExpr {
+		let se = syntax.SelectorExprOf(tr, xNode)
+		let (isPkg, pkgNum, _) = isImportNamespaceExpr(*ctx, fb.File, se.X)
+		if isPkg {
+			let symName = textOfNameNode(parsedAt(ctx, fb.File), se.Sel)
+			if compileIndexedPkgSymbol(prog, pkgNum, symName, targs, wantType, fb.File, id) {
+				return
+			}
 		}
 	}
 	let xt = ResolveExprType(prog, ctx, fb, ie.X, TypeVoid)
@@ -1777,6 +1827,52 @@ test TypeParameterAsTypeArgumentCalls {
 	let (vs, _) = EvalPackageLaws(&prog, prog.RootPkg, DefaultLawRunConfig(DefaultBudget(), uint64(1)))
 	assert vs.Len() == 1
 	assert vs[0].VerdictLine == "ok Grows"
+}
+
+// ImportedGenericUnitRecordAndFuncValueEvaluate: an imported or prelude bare
+// generic value written with explicit type arguments is a value, not an
+// index: dep.UnitTag[int] is the empty generic record, dep.Id[int] and
+// dep.TagVal[int] are closures carrying [int], and prelude UnitTag[int] is
+// the empty prelude record. Before the fix all fell through to OpGetIndex.
+// Mutants: eval-imported-generic-index-falls-through.
+law ImportedGenericUnitRecordAndFuncValueEvaluate(n int) {
+	let k = if n < 0 { 0 - (n % 1000) } else { n % 1000 }
+	let vs = strconv.Itoa(k)
+	let dep = load.Unit{
+		Tab:   load.TablesOf("", ""),
+		Files: []bind.File{bind.File{Name: "dep.ergo", Parsed: syntax.Parse("type UnitTag[T] {}\n\nfunc TagVal[T](_ UnitTag[T], x T) T { x }\n\nfunc Id[T](x T) T { x }\n")}},
+		Paths: []string{"dep.ergo"},
+		Path:  "dep",
+		Dir:   "dep",
+	}
+	let src = "import dep\n\nfunc use(v int) int {\n\tlet tag = dep.UnitTag[int]\n\tlet f = dep.Id[int]\n\tlet g = dep.TagVal[int]\n\tg(tag, f(v))\n}\n\ntest ImportedGenericValues {\n\tassert use(" + vs + ") == " + vs + "\n}\n"
+	let main = load.Unit{
+		Tab:   load.TablesOf("", ""),
+		Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}},
+		Paths: []string{"p.ergo"},
+		Path:  "main",
+		Dir:   ".",
+	}
+	let (rpt, errs) = EvalAndRunLoad(load.LoadAll([]load.Unit{dep, main}, []types.Iface{}, 1), DefaultBudget())
+	assert errs.Len() == 0 && rpt.Outcomes.Len() == 1 && rpt.Outcomes[0].Status == StatusPassed
+	let prelude = load.Unit{
+		Tab:   load.TablesOf("", "@pkg prelude prelude 1\n"),
+		Files: []bind.File{bind.File{Name: "prelude.ergo", Parsed: syntax.Parse("type UnitTag[T] {}\n")}},
+		Paths: []string{"prelude.ergo"},
+		Path:  "prelude",
+		Dir:   "prelude",
+	}
+	let (ext, foreign) = load.Prelude(load.LoadAll([]load.Unit{prelude}, []types.Iface{}, 1))
+	let preMain = load.Unit{
+		Tab:   load.Tables{Ext: ext, Foreign: foreign, PkgName: "main", PkgPath: "main"},
+		Files: []bind.File{bind.File{Name: "q.ergo", Parsed: syntax.Parse("func take(t UnitTag[int], v int) int { v }\n\ntest PreludeGenericRecord {\n\tassert take(UnitTag[int], " + vs + ") == " + vs + "\n}\n")}},
+		Paths: []string{"q.ergo"},
+		Path:  "main",
+		Dir:   ".",
+	}
+	let (rpt2, errs2) = EvalAndRunLoad(load.LoadAll([]load.Unit{prelude, preMain}, []types.Iface{}, 1), DefaultBudget())
+	assert errs2.Len() == 0 && rpt2.Outcomes.Len() == 1 && rpt2.Outcomes[0].Status == StatusPassed
+	true
 }
 
 func isTypeConversionTarget(prog Program, ctx CompileUnitCtx, fb FnBuilder, fun dense.ID[syntax.Node]) bool {

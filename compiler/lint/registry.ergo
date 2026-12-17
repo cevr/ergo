@@ -79,6 +79,7 @@ func PrecisionOf(rule string) (int, bool) {
 func BuiltinRules() []RuleMeta {
 	[]RuleMeta{
 		ruleDef("added-clone", "L130", SeverityWarning, "call the existing function", false, false),
+		ruleDef("bare-call-on-type", "L192", SeverityWarning, "call it in the dot form x.f(…), as types.md Methods 3 rules (owner, q70)", true, false),
 		ruleDef("banned-words", "L111", SeverityWarning, "name what the thing is, or what the function does to what", false, true),
 		ruleDef("capability-outside-owner", "L133", SeverityWarning, "call a function of the owner package that runs the operation, and keep the capability's operations in the packages the owners option names", false, true),
 		ruleDef("cause-dropped", "L136", SeverityWarning, "name the failures the arm expects, or bind the failure and carry what the caller needs of it into the new failure's fields", false, false),

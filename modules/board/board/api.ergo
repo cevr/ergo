@@ -1691,21 +1691,6 @@ func Actors(s Handler, input ActorsInput) []ActorSummary fails Unauthenticated |
 	out
 }
 
-func sortThreadSummariesDesc(xs []ThreadSummary) []ThreadSummary {
-	let mut out = xs
-	let n = out.Len()
-	for i in 0..n {
-		for j in (i + 1)..n {
-			if out[j].LastAt > out[i].LastAt || (out[j].LastAt == out[i].LastAt && out[j].Message.ID > out[i].Message.ID) {
-				let tmp = out[i]
-				out[i] = out[j]
-				out[j] = tmp
-			}
-		}
-	}
-	out
-}
-
 // Read returns either a channel thread listing or one full thread by message ID.
 func Read(s Handler, input ReadInput) ReadReply fails Unauthenticated | NotFound | Invalid | Gone | BoardNotFound | StoreFailed {
 	let snap = try s.store.Snapshot()
@@ -1741,7 +1726,7 @@ func Read(s Handler, input ReadInput) ReadReply fails Unauthenticated | NotFound
 			return NotFound{What: rootID}
 		}
 		let mut replies = []MessageView{}
-		for mid in slices.Sorted(maps.Keys(snap.Messages)) {
+		for mid in repliesOf(snap.ThreadReplies, rootID) {
 			match snap.Messages.Get(mid) {
 			case option.Some[Message] as m:
 				if m.Value.Board == bName && m.Value.Re == rootID {
@@ -1783,39 +1768,52 @@ func Read(s Handler, input ReadInput) ReadReply fails Unauthenticated | NotFound
 	}
 	let rawLimit = optInt(input.Limit, 50)
 	let limit = if rawLimit <= 0 { 50 } else if rawLimit > 500 { 500 } else { rawLimit }
-	let mut threads = []ThreadSummary{}
-	for mid in slices.Sorted(maps.Keys(snap.Messages)) {
-		match snap.Messages.Get(mid) {
-		case option.Some[Message] as m:
-			if m.Value.Board == bName && m.Value.Re == "" && channelMatchesPrefix(m.Value.Channel, chArg) && Can(gs, s.caller, m.Value.Channel, PermRead) {
-				if messageMatchesFilters(snap, s.caller, m.Value, byF, menF, input.Label, textF) {
-					let mut count = 0
-					let mut lastAt = m.Value.CreatedAt
-					for rid in slices.Sorted(maps.Keys(snap.Messages)) {
-						match snap.Messages.Get(rid) {
-						case option.Some[Message] as rm:
-							if rm.Value.Board == bName && rm.Value.Re == m.Value.ID {
-								count = count + 1
-								if rm.Value.CreatedAt > lastAt {
-									lastAt = rm.Value.CreatedAt
-								}
-							}
-						case option.None:
-						}
-					}
-					threads = threads.Append(ThreadSummary{Message: messageViewOf(m.Value), Replies: count, LastAt: lastAt})
-				}
+	// The channel's threads, newest activity first, come from the thread
+	// index: a merge of the matching channels' lists that stops at limit,
+	// so its work follows the page and the channels, not the log.
+	let mut lists = [][]MessageID{}
+	for key in slices.Sorted(maps.Keys(snap.ChannelThreads)) {
+		let xs = threadsOf(snap.ChannelThreads, key)
+		if xs.Len() == 0 {
+			continue
+		}
+		match snap.Messages.Get(xs[0]) {
+		case option.Some[Message] as first:
+			let ch = first.Value.Channel
+			if first.Value.Board == bName && channelMatchesPrefix(ch, chArg) && Can(gs, s.caller, ch, PermRead) {
+				lists = lists.Append(xs)
 			}
 		case option.None:
 		}
 	}
-	let sorted = sortThreadSummariesDesc(threads)
+	let mut at = []int{}
+	for _ in lists {
+		at = at.Append(0)
+	}
 	let mut capped = []ThreadSummary{}
-	for i, th in sorted {
-		if i >= limit {
+	for capped.Len() < limit {
+		let mut best = -1
+		for i, xs in lists {
+			if at[i] < xs.Len() && (best < 0 || threadBefore(snap.ThreadLastAt, xs[at[i]], lists[best][at[best]])) {
+				best = i
+			}
+		}
+		if best < 0 {
 			break
 		}
-		capped = capped.Append(th)
+		let id = lists[best][at[best]]
+		at[best] = at[best] + 1
+		match snap.Messages.Get(id) {
+		case option.Some[Message] as m:
+			if messageMatchesFilters(snap, s.caller, m.Value, byF, menF, input.Label, textF) {
+				capped = capped.Append(ThreadSummary{
+					Message: messageViewOf(m.Value),
+					Replies: repliesOf(snap.ThreadReplies, id).Len(),
+					LastAt:  lastAtOf(snap.ThreadLastAt, id),
+				})
+			}
+		case option.None:
+		}
 	}
 	ReadReply{
 		Kind:    "channel",

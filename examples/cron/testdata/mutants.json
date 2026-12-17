@@ -1,0 +1,89 @@
+{
+  "about": "cron's application mutants; each is judged by the example's laws and cases (scripts/examples), not by a compiler test.",
+  "mutants": [
+    {
+      "name": "cron-run-fires-past-until-horizon",
+      "origin": "wf10 EXAMPLES-CRON-RUN-VIRTUAL-CLOCK-HORIZON-LAW",
+      "file": "examples/cron/schedule/run.ergo",
+      "decl": "Run",
+      "from": "\t\tif time.After(due, until) {",
+      "to": "\t\tif !time.Before(due, until) {",
+      "rule": "Run fires a job at every due instant up to and including until, so it must not stop at the horizon instant itself (law RunFiresDueJobsInTableOrderWithinHorizon).",
+      "killers": [
+        "examples/cron/schedule:law:RunFiresDueJobsInTableOrderWithinHorizon"
+      ]
+    },
+    {
+      "name": "cron-table-no-name-line-from-zero",
+      "origin": "wf10 TESTS-EXAMPLES-CRON-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/cron/schedule/table.ergo",
+      "decl": "ParseTable",
+      "from": "return BadLine{Line: i + 1, Text: line, Reason: \"no job name after the expression\"}",
+      "to": "return BadLine{Line: i, Text: line, Reason: \"no job name after the expression\"}",
+      "rule": "A line ParseTable refuses is named by its number from 1, whatever lines come before it (law ABadLineNamesItsNumber).",
+      "killers": [
+        "examples/cron/schedule:law:ABadLineNamesItsNumber"
+      ]
+    },
+    {
+      "name": "cron-run-default-until-half-day",
+      "origin": "wf10 TESTS-EXAMPLES-CRON-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/cron/cmd/cron/main.ergo",
+      "decl": "run",
+      "from": "time.Add(from, 24h)",
+      "to": "time.Add(from, 12h)",
+      "rule": "cron run with no -until fires the jobs for a day after -from (case day).",
+      "killers": [
+        "examples:cron"
+      ]
+    },
+    {
+      "name": "cron-unknown-zone-exits-1",
+      "origin": "wf10 TESTS-EXAMPLES-CRON-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/cron/cmd/cron/main.ergo",
+      "decl": "zone",
+      "from": "return os.Exit{Code: 2, Message: \"cron: no zone \\(name)\"}",
+      "to": "return os.Exit{Code: 1, Message: \"cron: no zone \\(name)\"}",
+      "rule": "An unknown -tz zone is a usage failure: status 2 (case badzone).",
+      "killers": [
+        "examples:cron"
+      ]
+    },
+    {
+      "name": "cron-bad-minute-exits-1",
+      "origin": "wf10 TESTS-EXAMPLES-CRON-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/cron/cmd/cron/main.ergo",
+      "decl": "minute",
+      "from": "return os.Exit{Code: 2, Message: \"cron: bad minute",
+      "to": "return os.Exit{Code: 1, Message: \"cron: bad minute",
+      "rule": "A -from that is not a minute is a usage failure: status 2 (case badminute).",
+      "killers": [
+        "examples:cron"
+      ]
+    },
+    {
+      "name": "cron-missing-table-exits-2",
+      "origin": "wf10 TESTS-EXAMPLES-CRON-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/cron/cmd/cron/main.ergo",
+      "decl": "run",
+      "from": "return os.Exit{Code: 1, Message: \"cron: no file \\(r.Table)\"}",
+      "to": "return os.Exit{Code: 2, Message: \"cron: no file \\(r.Table)\"}",
+      "rule": "A table file that is not there fails the run: status 1 (case nofile).",
+      "killers": [
+        "examples:cron"
+      ]
+    },
+    {
+      "name": "cron-field-count-exits-2",
+      "origin": "wf10 TESTS-EXAMPLES-CRON-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/cron/cmd/cron/main.ergo",
+      "decl": "run",
+      "from": "return os.Exit{Code: 1, Message: \"cron: \\(f.Got) fields, not 5\"}",
+      "to": "return os.Exit{Code: 2, Message: \"cron: \\(f.Got) fields, not 5\"}",
+      "rule": "An expression with the wrong number of fields fails: status 1 with the count (case fields).",
+      "killers": [
+        "examples:cron"
+      ]
+    }
+  ]
+}

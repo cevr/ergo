@@ -481,6 +481,59 @@ func branchJoinCheck(src string, name string) (string, int) {
 	(out, t.LookupDiags.Len() + t.ExactDiags.Len())
 }
 
+// importedBranchJoinCheck is branchJoinCheck of name in appSrc, the
+// package app importing dep built from depSrc (a Dep attached, not only
+// its interface).
+func importedBranchJoinCheck(depSrc string, appSrc string, name string) (string, int) {
+	let depParsed = syntax.Parse(depSrc)
+	let depFiles = []bind.File{bind.File{Name: "dep.ergo", Parsed: depParsed}}
+	let depPs = bind.BuildParents(depFiles)
+	let (depBound, depU) = bind.Bind(bind.Collect("dep", depFiles), []store.Frozen{}, depPs, depFiles, 1)
+	let mut sDep = depBound
+	let kDep = Load(&sDep, depFiles, depU, depPs, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let ifc = types.Interface(sDep, []syntax.Parsed{depParsed}, kDep.Kinds, kDep.Ext, kDep.Foreign, []types.Iface{})
+	let dep = Dep{Path: "dep", S: sDep, K: kDep}
+	let appFiles = []bind.File{bind.File{Name: "app.ergo", Parsed: syntax.Parse(appSrc)}}
+	let appPs = bind.BuildParents(appFiles)
+	let (bound, u) = bind.Bind(bind.Collect("app", appFiles), []store.Frozen{store.Freeze(sDep)}, appPs, appFiles, 1)
+	let mut s = bound
+	let k0 = Load(&s, appFiles, u, appPs, types.ExtOf(s, []types.Iface{ifc}), []types.Foreign{}, []types.Iface{ifc}, false)
+	let k = WithDeps(k0, []Dep{dep})
+	let t = Check(&s, k)
+	let tr = appFiles[0].Parsed.Tree
+	let mut out = "none"
+	let mut seen = 0
+	for i in 0..syntax.NumNodes(tr) {
+		let node = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, node) == syntax.KIdent && syntax.NameText(appFiles[0].Parsed, node) == name {
+			match DefType(t, bind.PNodeOf(appPs, 0, node)) {
+			case option.Some as tk:
+				if seen == 0 {
+					out = types.Text(s, types.Names{Pkg: "", Deps: k.Ifaces, Foreign: k.Foreign, Params: []string{}}, tk.Value)
+				}
+				seen = seen + 1
+			case option.None:
+			}
+		}
+	}
+	(out, t.LookupDiags.Len() + t.ExactDiags.Len())
+}
+
+// ImportedGenericUnionBranchesJoinWithUnionAndThreeArms: an if whose arms
+// name an import's generic union instance and a variant of that union
+// keeps the instance as its join, in either order, and across three
+// branches (importJoin).
+law ImportedGenericUnionBranchesJoinWithUnionAndThreeArms(n int) {
+	let dep = "type Present[T] { Value T }\ntype Absent {}\ntype Optional[T] = Present[T] | Absent\n"
+	let three = "import dep\n\nfunc f(c1 bool, c2 bool, k int) dep.Optional[int] {\n\tlet x = if c1 && k > \(n) {\n\t\tdep.Present{Value: k}\n\t} else if c2 {\n\t\tdep.Absent\n\t} else {\n\t\tdep.Absent\n\t}\n\tx\n}\n"
+	let (t3, d3) = importedBranchJoinCheck(dep, three, "x")
+	let left = "import dep\n\nfunc f(c bool, y dep.Optional[int]) dep.Optional[int] {\n\tlet x = if c {\n\t\ty\n\t} else {\n\t\tdep.Absent\n\t}\n\tx\n}\n"
+	let (tl, dl) = importedBranchJoinCheck(dep, left, "x")
+	let right = "import dep\n\nfunc f(c bool, y dep.Optional[int]) dep.Optional[int] {\n\tlet x = if c {\n\t\tdep.Absent\n\t} else {\n\t\ty\n\t}\n\tx\n}\n"
+	let (tr, dr) = importedBranchJoinCheck(dep, right, "x")
+	t3 == "dep.Optional[int]" && d3 == 0 && tl == "dep.Optional[int]" && dl == 0 && tr == "dep.Optional[int]" && dr == 0
+}
+
 // BranchJoinOfAVariantAndASameUnionsLiteral: an if whose arms name a
 // variant and a positional or keyed literal of another variant of the one
 // union joins to the union's instance at the literal's element types
@@ -506,8 +559,9 @@ test BranchJoinOfAVariantAndASameUnionsLiteral {
 // does not say which parameters a variant takes; none unless exactly one
 // union lists both.
 func importJoin(s mut store.Store, k Pkg, cur dense.ID[store.TKey], next dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
-	let (path, rec, _) = importedRec(*s, k, cur)
-	let di = if rec == "" { -1 } else { depOf(k, path) }
+	let (path, _, _) = importedRec(*s, k, cur)
+	let (npath, nextName, nextArgs) = importedRec(*s, k, next)
+	let di = if path == "" || npath != path { -1 } else { depOf(k, path) }
 	if di < 0 || k.Deps[di].K.Parsed.Len() == 0 {
 		return option.None
 	}
@@ -527,13 +581,24 @@ func importJoin(s mut store.Store, k Pkg, cur dense.ID[store.TKey], next dense.I
 		if ms.Len() != g.Members.Len() {
 			continue
 		}
+		let ref = match types.ImportRef(*s, k.Ifaces, path, g.Name) {
+		case option.Some{Value: r}:
+			r
+		case option.None:
+			continue
+		}
+		if nextName == g.Name && nextArgs.Len() == g.N {
+			let mut vs = []dense.ID[store.TKey]{}
+			for m in ms {
+				vs = vs.Append(store.TSubst(s, m, nextArgs))
+			}
+			if types.Has(vs, cur) {
+				return some(next)
+			}
+		}
 		match types.JoinArgs(s, g.N, ms, []dense.ID[store.TKey]{cur, next}) {
 		case option.Some{Value: targs}:
-			match types.ImportRef(*s, k.Ifaces, path, g.Name) {
-			case option.Some{Value: ref}:
-				found = found.Append(store.TInstance(s, ref, targs))
-			case option.None:
-			}
+			found = found.Append(store.TInstance(s, ref, targs))
 		case option.None:
 		}
 	}

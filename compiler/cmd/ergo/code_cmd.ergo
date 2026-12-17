@@ -855,3 +855,180 @@ law CodeAnswersQueriesOverCheckedSource(seed int) {
 	}
 	ok
 }
+
+// codeDispatchQuery runs one "ergo code" command through Dispatch over
+// the memory filesystem mem at /ws and returns its status and combined
+// output.
+func codeDispatchQuery(mem fstest.Memory, args []string) (int, string) {
+	let rec = io.NewRecorder()
+	let mut argv = []string{"code"}
+	for a in args {
+		argv = argv.Append(a)
+	}
+	let rc = with context {
+		fs.Files:  mem,
+		fs.Writes: mem,
+		io.Stdout: rec,
+		io.Stderr: rec,
+		io.Stdin:  io.NewInput(""),
+	} {
+		Dispatch(argv, "/ws", []string{})
+	}
+	(rc, rec.Text())
+}
+
+// codeReadsJSON is whether text is one JSON value.
+func codeReadsJSON(text string) bool {
+	let c = json.Codec[json.Value]{MaxBytes: 1 << 40, MaxDepth: 16}
+	let v = json.Decode(c, text) catch {
+	case _:
+		return false
+	}
+	match v {
+	case json.Null:
+		false
+	case json.Boolean, json.Num, json.Str, json.Array, json.Object:
+		true
+	}
+}
+
+// CodeAnswersItsQueries: ergo code routed through Dispatch answers its
+// queries over the checked source of a memory module with a function, a
+// call of it and a type: each subcommand that names a symbol prints the
+// declaration's file and line, --json answers parse as JSON, and a name
+// that does not exist exits 1 with stage 0's NoSymbol message. Catches
+// mutant cmd-ergo-code-queries-still-a-stub: with the DispatchExec route
+// removed, code reaches the stub and prints pending backend cutover
+// (exit 2) instead of these answers.
+test CodeAnswersItsQueries {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/pkg") catch { case fs.Denied | fs.Failed: assert false }
+	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+	mem.WriteFile("/ws/pkg/a.ergo", "type Point { X int, Y int }\n\nfunc Add(a int, b int) int { a + b }\n\nfunc Use() int { Add(1, 2) }\n") catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+
+	let (rcDescribe, outDescribe) = codeDispatchQuery(mem, []string{"describe"})
+	assert rcDescribe == 0
+	assert codeReadsJSON(outDescribe)
+	let summary = json.Decode(json.Codec[code.Summary]{MaxBytes: 1 << 40, MaxDepth: 16}, outDescribe) catch {
+	case _:
+		assert false
+		return
+	}
+	assert summary.Complete && summary.Diagnostics == 0
+	assert summary.Packages.Len() == 1 && summary.Packages[0] == "sample/pkg"
+
+	let (rcSymbols, outSymbols) = codeDispatchQuery(mem, []string{"--json", "symbols", "--name", "Add"})
+	assert rcSymbols == 0
+	assert codeReadsJSON(outSymbols)
+	let page = json.Decode(json.Codec[code.SymbolPage]{MaxBytes: 1 << 40, MaxDepth: 16}, outSymbols) catch {
+	case _:
+		assert false
+		return
+	}
+	assert page.Total == 1 && page.Decls.Len() == 1
+	assert page.Decls[0].Handle == "sample/pkg.Add" && page.Decls[0].Name == "Add"
+	assert page.Decls[0].File == "pkg/a.ergo" && page.Decls[0].Line == 3
+
+	let (rcSymbol, outSymbol) = codeDispatchQuery(mem, []string{"symbol", "Add"})
+	assert rcSymbol == 0
+	let add = json.Decode(json.Codec[code.Decl]{MaxBytes: 1 << 40, MaxDepth: 16}, outSymbol) catch {
+	case _:
+		assert false
+		return
+	}
+	assert add.Handle == "sample/pkg.Add" && add.Kind == "func"
+	assert add.File == "pkg/a.ergo" && add.Line == 3
+
+	let (rcPoint, outPoint) = codeDispatchQuery(mem, []string{"--json", "symbol", "Point"})
+	assert rcPoint == 0
+	let point = json.Decode(json.Codec[code.Decl]{MaxBytes: 1 << 40, MaxDepth: 16}, outPoint) catch {
+	case _:
+		assert false
+		return
+	}
+	assert point.Handle == "sample/pkg.Point" && point.Kind == "type"
+	assert point.File == "pkg/a.ergo" && point.Line == 1
+
+	let (rcRefs, outRefs) = codeDispatchQuery(mem, []string{"references", "--of", "Add"})
+	assert rcRefs == 0
+	let refs = json.Decode(json.Codec[code.SitePage]{MaxBytes: 1 << 40, MaxDepth: 16}, outRefs) catch {
+	case _:
+		assert false
+		return
+	}
+	let mut refDef = false
+	let mut refCall = false
+	for s in refs.Sites {
+		if s.Symbol == "sample/pkg.Add" && s.File == "pkg/a.ergo" && s.Line == 3 && s.Kind == "def" {
+			refDef = true
+		}
+		if s.Symbol == "sample/pkg.Add" && s.File == "pkg/a.ergo" && s.Line == 5 && s.Kind == "call" {
+			refCall = true
+		}
+	}
+	assert refDef && refCall
+
+	let (rcCalls, outCalls) = codeDispatchQuery(mem, []string{"--json", "calls", "--of", "Use"})
+	assert rcCalls == 0
+	let calls = json.Decode(json.Codec[code.CallPage]{MaxBytes: 1 << 40, MaxDepth: 16}, outCalls) catch {
+	case _:
+		assert false
+		return
+	}
+	assert calls.Total == 1 && calls.Hops.Len() == 1
+	assert calls.Hops[0].Call.From == "sample/pkg.Use" && calls.Hops[0].Call.To == "sample/pkg.Add"
+	assert calls.Hops[0].Call.File == "pkg/a.ergo" && calls.Hops[0].Call.Line == 5
+
+	let (rcCallsIn, outCallsIn) = codeDispatchQuery(mem, []string{"calls", "--of", "Add", "--direction", "in"})
+	assert rcCallsIn == 0
+	let callsIn = json.Decode(json.Codec[code.CallPage]{MaxBytes: 1 << 40, MaxDepth: 16}, outCallsIn) catch {
+	case _:
+		assert false
+		return
+	}
+	assert callsIn.Total == 1 && callsIn.Hops.Len() == 1
+	assert callsIn.Hops[0].Call.From == "sample/pkg.Use" && callsIn.Hops[0].Call.To == "sample/pkg.Add"
+
+	let (rcApi, outApi) = codeDispatchQuery(mem, []string{"--json", "api", "--package", "sample/pkg"})
+	assert rcApi == 0
+	assert codeReadsJSON(outApi)
+	let api = json.Decode(json.Codec[code.ApiView]{MaxBytes: 1 << 40, MaxDepth: 16}, outApi) catch {
+	case _:
+		assert false
+		return
+	}
+	assert api.Package == "sample/pkg"
+
+	let (rcReach, outReach) = codeDispatchQuery(mem, []string{"reach", "--of", "Add"})
+	assert rcReach == 0
+	let reach = json.Decode(json.Codec[code.ReachPage]{MaxBytes: 1 << 40, MaxDepth: 16}, outReach) catch {
+	case _:
+		assert false
+		return
+	}
+	assert reach.Of == "sample/pkg.Add" && reach.Kind == "capability"
+
+	let (rcMachine, outMachine) = codeDispatchQuery(mem, []string{"machine-of", "Point"})
+	assert rcMachine == 1
+	assert outMachine == "NotMachine: {\"_tag\":\"NotMachine\",\"address\":\"Point\",\"kind\":\"type\"}\n"
+
+	let missing = "NoSymbol: {\"_tag\":\"NoSymbol\",\"address\":\"NoSuch\"}\n"
+	let cases = [][]string{[]string{"symbol", "NoSuch"}, []string{"references", "--of", "NoSuch"}, []string{"calls", "--of", "NoSuch"}, []string{"reach", "--of", "NoSuch"}, []string{"machine-of", "NoSuch"}}
+	for args in cases {
+		let (rc, out) = codeDispatchQuery(mem, args)
+		assert rc == 1
+		assert out == missing
+		let mut jargs = []string{"--json"}
+		for a in args {
+			jargs = jargs.Append(a)
+		}
+		let (rcJ, outJ) = codeDispatchQuery(mem, jargs)
+		assert rcJ == 1
+		assert outJ == "{\"_tag\":\"NoSymbol\",\"address\":\"NoSuch\"}\n"
+		assert codeReadsJSON(outJ)
+	}
+
+	let (rcNoPkg, outNoPkg) = codeDispatchQuery(mem, []string{"api", "--package", "sample/nope"})
+	assert rcNoPkg == 1
+	assert outNoPkg == "NoPackage: {\"_tag\":\"NoPackage\",\"package\":\"sample/nope\"}\n"
+}

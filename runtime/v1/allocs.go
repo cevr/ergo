@@ -36,3 +36,27 @@ func AllocsPerRun(runs int, f func()) int {
 	runtime.ReadMemStats(&ms)
 	return int((ms.Mallocs - before) / uint64(runs))
 }
+
+// PaceReading is std pace's reading on the Go route (law
+// pace.GiveBackEmptiesTheReading): the heap's allocated bytes, runtime's
+// HeapAlloc, which counts what the program dropped until a collection
+// frees it. The native body is compiler/nativert's ergo_alloc_reading, the
+// free bytes the calling thread's heap holds (docs/spec/stdlib.md, Pacing
+// on the native runtime 3).
+//
+//ergo:wait none
+func PaceReading() int64 {
+	var ms runtime.MemStats
+	runtime.ReadMemStats(&ms)
+	return int64(ms.HeapAlloc)
+}
+
+// PaceGiveBack is std pace's give-back on the Go route: a collection
+// (runtime.GC, which returns when the cycle has swept), so what the program
+// dropped leaves the reading. The native body is ergo_alloc_give_back,
+// which returns the pages of the thread's spare chunks.
+//
+//ergo:wait none
+func PaceGiveBack() {
+	runtime.GC()
+}

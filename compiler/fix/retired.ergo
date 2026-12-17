@@ -1,0 +1,175 @@
+import compiler/syntax
+import dense
+import option
+import slices
+import strings
+
+// RetiredParseError reports a source string that syntax.Parse rejects while
+// rewriting retired names.
+type RetiredParseError {
+	Code    string,
+	Message string,
+	Line    int,
+	Column  int,
+}
+
+// RetiredReplacements maps each old name retired by a `// ergo:was Old`
+// directive above a top-level type or func declaration in pkgSources to that
+// declaration's name.
+func RetiredReplacements(pkgSources []string) Map[string, string] {
+	let mut out = Map[string, string]{}
+	for src in pkgSources {
+		let p = syntax.Parse(src)
+		if p.Failed {
+			continue
+		}
+		let t = p.Tree
+		for d in syntax.TopDecls(p) {
+			let kind = syntax.KindOf(t, d)
+			let mut name = ""
+			if kind == syntax.KTypeDecl {
+				name = identText(p, syntax.TypeDeclOf(t, d).Name)
+			} else if kind == syntax.KFuncDecl {
+				name = identText(p, syntax.FuncDeclOf(t, d).Name)
+			} else {
+				continue
+			}
+			if name == "" {
+				continue
+			}
+			for dir in syntax.DirectivesAbove(p, syntax.NodePos(p, d)) {
+				let trimmed = strings.TrimSpace(dir)
+				if strings.HasPrefix(trimmed, "ergo:was ") {
+					let old = strings.TrimSpace(trimmed["ergo:was ".Len():])
+					if old != "" {
+						out[old] = name
+					}
+				}
+			}
+		}
+	}
+	out
+}
+
+func identText(p syntax.Parsed, id dense.ID[syntax.Node]) string {
+	let nm = syntax.NameOf(p.Tree, id)
+	if nm.Tok < 0 {
+		return ""
+	}
+	syntax.TokText(p, nm.Tok)
+}
+
+func loadPackage(imported Map[string, []string], path string) []string {
+	match imported.Get(path) {
+	case option.Some{Value: sources}:
+		return sources
+	case option.None:
+		return []string{}
+	}
+}
+
+func importLocal(sp FileImportSpan) string {
+	let mut local = ImportBase(sp.Entry.Path)
+	if sp.Entry.Alias != "" {
+		local = sp.Entry.Alias
+	}
+	local
+}
+
+func retiredFor(table Map[string, Map[string, string]], qual string, sel string) option.Option[string] {
+	match table.Get(qual) {
+	case option.Some{Value: r}:
+		return r.Get(sel)
+	case option.None:
+		return option.None
+	}
+}
+
+type retiredEdit {
+	from int,
+	to   int,
+	rep  string,
+}
+
+// RewriteRetiredNames maps each plain or aliased import of src to its
+// package's RetiredReplacements (from imported) and renames the matching
+// KSelectorExpr Sel byte spans, in reverse byte-offset order. It returns the
+// rewritten source and the number of names renamed.
+func RewriteRetiredNames(src string, imported Map[string, []string]) (string, int) fails RetiredParseError {
+	let p = syntax.Parse(src)
+	if p.Failed {
+		return RetiredParseError{Code: p.Code, Message: p.Message, Line: p.Line, Column: p.Column}
+	}
+	let mut table = Map[string, Map[string, string]]{}
+	for sp in ParseFileImports(src, p) {
+		if sp.Entry.IsGo {
+			continue
+		}
+		let r = RetiredReplacements(loadPackage(imported, sp.Entry.Path))
+		if r.Len() > 0 {
+			table[importLocal(sp)] = r
+		}
+	}
+	let tr = p.Tree
+	let mut edits = []retiredEdit{}
+	for i in 0..syntax.NumNodes(tr) {
+		let id = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, id) != syntax.KSelectorExpr {
+			continue
+		}
+		let se = syntax.SelectorExprOf(tr, id)
+		if syntax.KindOf(tr, se.X) != syntax.KIdent {
+			continue
+		}
+		match retiredFor(table, identText(p, se.X), identText(p, se.Sel)) {
+		case option.Some{Value: to}:
+			edits = edits.Append(retiredEdit{from: syntax.NodePos(p, se.Sel), to: syntax.NodeEnd(p, se.Sel), rep: to})
+		case option.None:
+		}
+	}
+	edits = slices.SortFunc(edits, func(a retiredEdit, b retiredEdit) int {
+		if a.from != b.from {
+			return if a.from > b.from { -1 } else { 1 }
+		}
+		0
+	})
+	let mut out = src
+	for e in edits {
+		out = out[0:e.from] + e.rep + out[e.to:out.Len()]
+	}
+	(out, edits.Len())
+}
+
+func rewriteRetiredOk(src string, imported Map[string, []string]) (string, int, bool) {
+	let out = RewriteRetiredNames(src, imported) catch {
+	case RetiredParseError as e:
+		let _ = e.Message
+		return ("", 0, false)
+	}
+	let (text, count) = out
+	(text, count, true)
+}
+
+// RewriteRetiredNamesLaw: plain and aliased imports of a package with
+// retired names rename only selectors on that package's qualifier, in
+// reverse byte order; a selector on another package, a local variable, a
+// string and a comment stay unchanged; a second run renames nothing; and an
+// unparseable source fails RetiredParseError.
+law RewriteRetiredNamesLaw(seed uint64) {
+	let oldLine = if seed%uint64(2) == uint64(0) { "// ergo:was ScopedChildren" } else { "// ergo:was   ScopedChildren" }
+	let actorSrc = "// DynamicSupervisor supervises.\n// ergo:was ScopedSupervisor\ntype DynamicSupervisor { n int }\n\n// ChildSpec is a child.\n// ergo:was ScopedChildSpec\ntype ChildSpec { n int }\n\n// Children lists.\n" + oldLine + "\nfunc Children(x DynamicSupervisor) int { 0 }\n"
+	let otherSrc = "func ScopedChildren(x int) int { x }\n"
+	let imported = Map[string, []string]{"actor": []string{actorSrc}, "other": []string{otherSrc}}
+	let src = "import actor\nimport sup actor\nimport other\n\nfunc f(a actor.ScopedSupervisor, b sup.ScopedChildSpec) {\n\tlet _ = actor.ScopedChildren(a)\n\tlet _ = other.ScopedChildren(a)\n\tlet local = a\n\tlet _ = local.ScopedSupervisor\n\tlet _ = \"actor.ScopedChildren(a)\"\n\t// actor.ScopedChildren(a)\n}\n"
+	let want = "import actor\nimport sup actor\nimport other\n\nfunc f(a actor.DynamicSupervisor, b sup.ChildSpec) {\n\tlet _ = actor.Children(a)\n\tlet _ = other.ScopedChildren(a)\n\tlet local = a\n\tlet _ = local.ScopedSupervisor\n\tlet _ = \"actor.ScopedChildren(a)\"\n\t// actor.ScopedChildren(a)\n}\n"
+	let (got, n, ok) = rewriteRetiredOk(src, imported)
+	if !ok || got != want || n != 3 {
+		return false
+	}
+	let (again, n2, ok2) = rewriteRetiredOk(got, imported)
+	if !ok2 || n2 != 0 || again != got {
+		return false
+	}
+	let (_, _, badOk) = rewriteRetiredOk("func Broken( {", imported)
+	!badOk
+}

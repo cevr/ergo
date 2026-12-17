@@ -12,8 +12,10 @@ import strings
 // copied to the stack, or ArgMemWords, a value made on the stack of local
 // V's 8-byte words at Offs, in order (a slice passed with its length as
 // its capacity: Offs 0, 8, 8). SSE: ArgFloat, the 8 (Double) or 4
-// bytes at byte Off of local V in the next float register.
-type CArg = ArgWord{V int, Off int, Width int, Signed bool} | ArgK{K int} | ArgAddr{V int} | ArgSym{Sym uint32} | ArgMem{V int, Size int} | ArgMemWords{V int, Offs []int} | ArgFloat{V int, Off int, Double bool}
+// bytes at byte Off of local V in the next float register. ArgCopy is
+// callC's own: the address of a MEMORY argument's copy, At bytes into the
+// copies above the stack arguments (arm64, cAbi.memByAddress).
+type CArg = ArgWord{V int, Off int, Width int, Signed bool} | ArgK{K int} | ArgAddr{V int} | ArgSym{Sym uint32} | ArgMem{V int, Size int} | ArgMemWords{V int, Offs []int} | ArgFloat{V int, Off int, Double bool} | ArgCopy{At int}
 
 // CRes is where a C call's result goes: nowhere, into local D from the
 // result registers (INTEGER class, at most 16 bytes), into D from the
@@ -39,13 +41,58 @@ func rtSym(c mut Ctx, name string) uint32 {
 	sym
 }
 
-// callC calls the C function sym on args by the System V amd64 ABI: an
-// ErgoSlice-sized result through a hidden pointer in the first register,
-// INTEGER words in the argument registers in order, the words past them
-// and every MEMORY argument on the stack in order, the stack 16-byte
-// aligned at the call, then the result stored into its local.
+// cAbi is what the C calling convention of an architecture decides
+// that callC must follow: where the hidden result pointer goes (the first
+// argument register on x86-64, X8 on AAPCS64 and Apple arm64), and how a
+// MEMORY argument over 16 bytes travels (copied to the stack on x86-64;
+// on arm64 copied by the caller and passed by its address as the next
+// integer word). On arm64 a composite that does not fit the integer
+// registers left closes them: every later word goes to the stack too
+// (AAPCS64 C.11, NGRN set to 8).
+type cAbi { sretInArgs bool, memByAddress bool, stackClosesRegs bool }
+
+// cAbiOf is arch's cAbi.
+func cAbiOf(arch objfmt.Arch) cAbi {
+	match arch {
+	case objfmt.ArchX86_64:
+		cAbi{sretInArgs: true, memByAddress: false, stackClosesRegs: false}
+	case objfmt.ArchARM64:
+		cAbi{sretInArgs: false, memByAddress: true, stackClosesRegs: true}
+	}
+}
+
+// sretReg is the register a C call's hidden result pointer goes in.
+func sretReg(c Ctx) uint8 {
+	match c.arch {
+	case objfmt.ArchX86_64:
+		c.regs.args[0]
+	case objfmt.ArchARM64:
+		objfmt.A64X8
+	}
+}
+
+// memSize is the bytes of MEMORY argument a, 0 for any other.
+func memSize(a CArg) int {
+	match a {
+	case ArgMem as m:
+		m.Size
+	case ArgMemWords as m:
+		8 * m.Offs.Len()
+	case _:
+		0
+	}
+}
+
+// callC calls the C function sym on args by the C ABI of c.arch (cAbi):
+// a result over 16 bytes through a hidden pointer (sretReg), INTEGER
+// words in the argument registers in order, the words past them and
+// every MEMORY argument the ABI does not pass by address on the stack in
+// order, the stack 16-byte aligned at the call, then the result stored
+// into its local. On arm64 a MEMORY argument over 16 bytes is copied
+// above the stack arguments and its address passed as a word (ArgCopy).
 func callC[E objfmt.Emitter](c mut Ctx, e mut E, sym uint32, args []CArg, res CRes) fails NotEmitted {
 	let sp = stackOf(*e)
+	let abi = cAbiOf(c.arch)
 	let sret = match res {
 	case ThroughSret:
 		true
@@ -55,8 +102,11 @@ func callC[E objfmt.Emitter](c mut Ctx, e mut E, sym uint32, args []CArg, res CR
 	let mut regArgs = []CArg{}
 	let mut floats = []CArg{}
 	let mut stack = []CArg{}
-	let mut used = if sret { 1 } else { 0 }
-	for a in args {
+	let mut copies = []CArg{}
+	let mut copyBytes = 0
+	let mut used = if sret && abi.sretInArgs { 1 } else { 0 }
+	for arg in args {
+		let mut a = arg
 		match a {
 		case ArgFloat:
 			if floats.Len() >= floatRegs {
@@ -65,6 +115,11 @@ func callC[E objfmt.Emitter](c mut Ctx, e mut E, sym uint32, args []CArg, res CR
 			floats = floats.Append(a)
 			continue
 		case _:
+		}
+		if abi.memByAddress && memSize(a) > 16 {
+			copies = copies.Append(a)
+			a = ArgCopy{At: copyBytes}
+			copyBytes = copyBytes + roundTo(memSize(arg), 8)
 		}
 		let onStack = match a {
 		case ArgMem | ArgMemWords:
@@ -83,40 +138,41 @@ func callC[E objfmt.Emitter](c mut Ctx, e mut E, sym uint32, args []CArg, res CR
 	for a in stack {
 		words = words + stackBytes(a)
 	}
-	let area = roundTo(words, 16)
+	let area = roundTo(words+copyBytes, 16)
 	subArea(*c, e, area)
 	let t = scratch(*c, 0)
+	let mut copyAt = words
+	for a in copies {
+		try copyToStack(c, e, t, a, copyAt)
+		copyAt = copyAt + roundTo(memSize(a), 8)
+	}
 	let mut at = 0
 	for a in stack {
 		match a {
-		case ArgMem as m:
-			let mut off = 0
-			for off < m.Size {
-				let w = chunk(m.Size - off)
-				loadTo(*c, e, t, m.V, off, w, false)
-				e.Store(t, sp, at+off, w)
-				off = off + w
-			}
-		case ArgMemWords as m:
-			for i, o in m.Offs {
-				loadTo(*c, e, t, m.V, o, 8, false)
-				e.Store(t, sp, at+8*i, 8)
-			}
+		case ArgMem | ArgMemWords:
+			try copyToStack(c, e, t, a, at)
+		case ArgCopy as k:
+			e.AddrOf(t, sp, words+k.At)
+			e.Store(t, sp, at, 8)
 		case _:
 			try argTo(c, e, t, a)
 			e.Store(t, sp, at, 8)
 		}
 		at = at + stackBytes(a)
 	}
-	let mut r = 0
 	match res {
 	case ThroughSret as s:
-		addrTo(c, e, c.regs.args[0], s.D)
-		r = 1
+		addrTo(c, e, sretReg(*c), s.D)
 	case _:
 	}
+	let mut r = if sret && abi.sretInArgs { 1 } else { 0 }
 	for a in regArgs {
-		try argTo(c, e, c.regs.args[r], a)
+		match a {
+		case ArgCopy as k:
+			e.AddrOf(c.regs.args[r], sp, words+k.At)
+		case _:
+			try argTo(c, e, c.regs.args[r], a)
+		}
 		r = r + 1
 	}
 	for i, a in floats {
@@ -167,11 +223,13 @@ func callC[E objfmt.Emitter](c mut Ctx, e mut E, sym uint32, args []CArg, res CR
 
 // intText sets ins.D to the decimal text of the integer ins.Xs[0],
 // signed or not: its digits built backwards in 48 bytes of stack, then
-// copied into a fresh cell (ergo_rc_alloc).
+// copied into a fresh cell (ergo_rc_alloc). The value and the cell are in
+// RetReg(0), which on arm64 is also the first argument register, so the
+// digit pointer and the copy's cursor are registers apart from it.
 func intText[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, signed bool) {
 	let a = c.regs.args
 	let x = c.regs.rets[0]
-	let p = a[0]
+	let p = c.regs.tmps[1]
 	let ten = a[1]
 	let digit = a[3]
 	let neg = a[4]
@@ -220,14 +278,15 @@ func intText[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, signed bool) {
 	e.MoveImm(a[1], uint64(0))
 	e.MoveImm(a[2], uint64(0))
 	e.Call(rtSym(c, "ergo_rc_alloc"))
-	e.Move(a[0], x)
+	let dst = a[3]
+	e.Move(dst, x)
 	e.Load(a[1], sp, 0, 8, false)
 	e.Load(a[2], sp, 8, 8, false)
 	let copy = e.Label()
 	e.Place(copy)
 	e.Load(t, a[1], 0, 1, false)
-	e.Store(t, a[0], 0, 1)
-	e.ArithImm(objfmt.ArithAdd, a[0], 1)
+	e.Store(t, dst, 0, 1)
+	e.ArithImm(objfmt.ArithAdd, dst, 1)
 	e.ArithImm(objfmt.ArithAdd, a[1], 1)
 	e.ArithImm(objfmt.ArithSub, a[2], 1)
 	e.CompareImm(a[2], 0)
@@ -270,6 +329,29 @@ func rodataText(c mut Ctx, s string) uint32 {
 // stackOf is e's stack register, read through a non-mut e.
 func stackOf[E objfmt.Emitter](e E) uint8 { e.StackReg() }
 
+// copyToStack writes MEMORY argument a to the stack at byte at above sp:
+// ArgMem's bytes, or ArgMemWords' words in order.
+func copyToStack[E objfmt.Emitter](c mut Ctx, e mut E, t uint8, a CArg, at int) fails NotEmitted {
+	let sp = stackOf(*e)
+	match a {
+	case ArgMem as m:
+		let mut off = 0
+		for off < m.Size {
+			let w = chunk(m.Size - off)
+			loadTo(*c, e, t, m.V, off, w, false)
+			e.Store(t, sp, at+off, w)
+			off = off + w
+		}
+	case ArgMemWords as m:
+		for i, o in m.Offs {
+			loadTo(*c, e, t, m.V, o, 8, false)
+			e.Store(t, sp, at+8*i, 8)
+		}
+	case _:
+		return refuse(*c, "ext", "a word copied as a MEMORY argument")
+	}
+}
+
 // stackBytes is the bytes argument a takes on the stack: a word, or a
 // MEMORY argument's size rounded to words.
 func stackBytes(a CArg) int {
@@ -296,6 +378,8 @@ func argTo[E objfmt.Emitter](c mut Ctx, e mut E, reg uint8, a CArg) fails NotEmi
 		e.AddrSym(reg, s.Sym, uint64(0))
 	case ArgMem | ArgMemWords:
 		return refuse(*c, "ext", "a MEMORY argument in a register")
+	case ArgCopy:
+		return refuse(*c, "ext", "a copy's address outside its call")
 	case ArgFloat:
 		return refuse(*c, "ext", "a float argument in an integer register")
 	}
@@ -475,9 +559,10 @@ func emitExt[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted
 	}
 	let symName = if c.rcMode && ins.S == "ergo_std_str_slice" { "ergo_str_sub" } else { ins.S }
 	let res = try resOf(c, ins.D)
+	let abi = cAbiOf(c.arch)
 	let mut ints = match res {
 	case ThroughSret:
-		1
+		if abi.sretInArgs { 1 } else { 0 }
 	case _:
 		0
 	}
@@ -492,14 +577,24 @@ func emitExt[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted
 			case ArgFloat:
 				ns = ns + 1
 			case ArgMem | ArgMemWords:
+				if abi.memByAddress && memSize(p) > 16 {
+					ni = ni + 1
+				}
 			case _:
 				ni = ni + 1
 			}
 		}
 		// An argument whose eightbytes do not all fit the registers left
-		// goes whole on the stack (System V).
+		// goes whole on the stack (System V, AAPCS64); on arm64 it also
+		// closes the registers it did not fit (cAbi.stackClosesRegs).
 		if ints+ni > c.regs.args.Len() || sses+ns > floatRegs {
 			args = args.Append(ArgMem{V: x, Size: typeOf(*c, x).Size})
+			if abi.stackClosesRegs && ints+ni > c.regs.args.Len() {
+				ints = c.regs.args.Len()
+			}
+			if abi.stackClosesRegs && sses+ns > floatRegs {
+				sses = floatRegs
+			}
 		} else {
 			args = args.Concat(parts)
 			ints = ints + ni
@@ -586,9 +681,71 @@ func refCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, s string) fails 
 		try callC(c, e, sym, []CArg{ArgAddr{V: ins.D}, w(x[0]), w(x[1]), ArgK{K: c.P.Types.Types[rt].Size}, ArgK{K: pair.Fields[1].Off}, ArgK{K: pair.Size}}, NoResult)
 	}
 }
+// slotsCall calls the ui slot-table rows (ergo_slots.c): the handle and
+// the descriptor go as words, an index as a signed word, and a value
+// crosses by the address of its local (const void*) or, for same/set/at's
+// out slot, by the address it is written at (void*).
+func slotsCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
+	let x = ins.Xs
+	let s = ins.S
+	let w = func(v int) CArg { ArgWord{V: v, Off: 0, Width: 8, Signed: false} }
+	let iw = func(v int) CArg { ArgWord{V: v, Off: 0, Width: 8, Signed: true} }
+	let sym = rtSym(c, s)
+	if s == "ergo_slots_new" && x.Len() == 0 {
+		if ins.D < 0 {
+			return refuse(*c, "ext", "\(s) with no destination")
+		}
+		try callC(c, e, sym, []CArg{}, InRegs{D: ins.D})
+		return
+	}
+	if s == "ergo_slots_put" && x.Len() == 3 {
+		if ins.D < 0 {
+			return refuse(*c, "ext", "\(s) with no destination")
+		}
+		try callC(c, e, sym, []CArg{w(x[0]), w(x[1]), ArgAddr{V: x[2]}}, InRegs{D: ins.D})
+		return
+	}
+	if s == "ergo_slots_same" && x.Len() == 4 {
+		if ins.D < 0 {
+			return refuse(*c, "ext", "\(s) with no destination")
+		}
+		try callC(c, e, sym, []CArg{w(x[0]), w(x[1]), iw(x[2]), ArgAddr{V: x[3]}}, InRegs{D: ins.D})
+		return
+	}
+	if s == "ergo_slots_set" && x.Len() == 4 {
+		try callC(c, e, sym, []CArg{w(x[0]), w(x[1]), iw(x[2]), ArgAddr{V: x[3]}}, NoResult)
+		return
+	}
+	if s == "ergo_slots_has" && x.Len() == 3 {
+		if ins.D < 0 {
+			return refuse(*c, "ext", "\(s) with no destination")
+		}
+		try callC(c, e, sym, []CArg{w(x[0]), w(x[1]), iw(x[2])}, InRegs{D: ins.D})
+		return
+	}
+	if s == "ergo_slots_at" && x.Len() == 3 {
+		if ins.D < 0 {
+			return refuse(*c, "ext", "\(s) with no destination")
+		}
+		try callC(c, e, sym, []CArg{ArgAddr{V: ins.D}, w(x[0]), w(x[1]), iw(x[2])}, NoResult)
+		return
+	}
+	if s == "ergo_slots_free" && x.Len() == 2 {
+		try callC(c, e, sym, []CArg{w(x[0]), iw(x[1])}, NoResult)
+		return
+	}
+	if s == "ergo_slots_held" && x.Len() == 1 {
+		if ins.D < 0 {
+			return refuse(*c, "ext", "\(s) with no destination")
+		}
+		try callC(c, e, sym, []CArg{w(x[0])}, InRegs{D: ins.D})
+		return
+	}
+	return refuse(*c, "ext", "\(s) with \(x.Len()) arguments")
+}
 // byAddress is whether extern row s is a handle's (a cell, a queue,
 // a secret), whose T values cross by address (handleCall).
-func byAddress(s string) bool { strings.HasPrefix(s, "ergo_ref_") || strings.HasPrefix(s, "ergo_queue_") || strings.HasPrefix(s, "ergo_redacted_") || strings.HasPrefix(s, "ergo_set_") || strings.HasPrefix(s, "ergo_task_") || s == "ergo_tasks_transform" || strings.HasPrefix(s, "ergo_timeline_") }
+func byAddress(s string) bool { strings.HasPrefix(s, "ergo_ref_") || strings.HasPrefix(s, "ergo_queue_") || strings.HasPrefix(s, "ergo_redacted_") || strings.HasPrefix(s, "ergo_set_") || strings.HasPrefix(s, "ergo_task_") || s == "ergo_tasks_transform" || strings.HasPrefix(s, "ergo_timeline_") || strings.HasPrefix(s, "ergo_slots_") }
 
 // handleCall calls a handle's row. Redacted is a Ref nothing writes: new
 // and reveal are the Ref's new and get.
@@ -602,6 +759,8 @@ func handleCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmit
 		try refCall(c, e, ins, s)
 	} else if strings.HasPrefix(s, "ergo_set_") || strings.HasPrefix(s, "ergo_task_") || s == "ergo_tasks_transform" {
 		try taskCall(c, e, ins)
+	} else if strings.HasPrefix(s, "ergo_slots_") {
+		try slotsCall(c, e, ins)
 	} else if strings.HasPrefix(s, "ergo_timeline_") {
 		try timelineCall(c, e, ins)
 	} else {

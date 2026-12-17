@@ -18,12 +18,13 @@
 // key.go (Go), and Textual's _xterm_parser (Python) read the same tables;
 // each keeps the parser in the library, not the host, as this does.
 
+import input
 import option
 import strings
 import utf8
 
 // Mods is the modifiers held with a Chord's key, as ui.Mods names them.
-type Mods { Shift bool, Ctrl bool, Alt bool, Meta bool }
+type Mods = input.Mods
 
 // keyMods is the modifiers of an xterm or kitty modifier parameter m:
 // m - 1 is a bit set of Shift (1), Alt (2), Ctrl (4) and Meta (8); m under
@@ -116,7 +117,10 @@ func Feed(d mut Decoder, chunk string) []Key {
 		if n < 0 {
 			break
 		}
-		keys = keys.Append(Decode(b[at : at+n]))
+		let tok = b[at : at+n]
+		if !kittyRelease(tok) {
+			keys = keys.Append(Decode(tok))
+		}
 		at = at + n
 	}
 	d.pending = b[at:]
@@ -132,7 +136,10 @@ func Flush(d mut Decoder) []Key {
 	let mut at = 0
 	for at < b.Len() {
 		let n = Cut(b[at:], true)
-		keys = keys.Append(Decode(b[at : at+n]))
+		let tok = b[at : at+n]
+		if !kittyRelease(tok) {
+			keys = keys.Append(Decode(tok))
+		}
 		at = at + n
 	}
 	keys
@@ -329,8 +336,29 @@ func tildeKey(n int, mods Mods, token string) Key {
 	withMods(base, mods, token)
 }
 
+// kittyRelease is a kitty key release token: CSI code ; mods:3 u,
+// whose event type, after the colon in the second parameter, is 3.
+// A release is the same key's press ending, not a key of its own, so
+// Feed and Flush give no key for it; a repeat (:2) still gives one.
+func kittyRelease(token string) bool {
+	if token.Len() < 5 || token[0] != 0x1b || token[1] != '[' || token[token.Len()-1] != 'u' {
+		return false
+	}
+	let parts = strings.Split(token[2:token.Len()-1], ";")
+	if parts.Len() < 2 {
+		return false
+	}
+	let sub = strings.Split(parts[1], ":")
+	sub.Len() >= 2 && sub[1] == "3"
+}
+
 // kittyKey is the key of kitty's CSI code ; m u: code is a Unicode code
-// point, or one of the keys kitty names by their control code.
+// point, one of the keys kitty names by their control code, or one of
+// kitty's functional PUA codes (57348 Insert, 57349 Delete, 57350 to
+// 57353 the arrows, 57354 PageUp, 57355 PageDown, 57356 Home, 57357
+// End, 57364 to 57398 F1 to F35), named before the Char branch so no
+// functional code is a Char of its private-use rune; the PUA codes
+// between them stay Other.
 func kittyKey(code int, mods Mods, token string) Key {
 	let base = if code == 13 {
 		Return
@@ -340,6 +368,30 @@ func kittyKey(code int, mods Mods, token string) Key {
 		Escape
 	} else if code == 127 || code == 8 {
 		Backspace
+	} else if code == 57348 {
+		Insert
+	} else if code == 57349 {
+		Delete
+	} else if code == 57350 {
+		Left
+	} else if code == 57351 {
+		Right
+	} else if code == 57352 {
+		Up
+	} else if code == 57353 {
+		Down
+	} else if code == 57354 {
+		PageUp
+	} else if code == 57355 {
+		PageDown
+	} else if code == 57356 {
+		Home
+	} else if code == 57357 {
+		End
+	} else if code >= 57364 && code <= 57398 {
+		F{N: code - 57363}
+	} else if code >= 57348 && code <= 57399 {
+		Other{Bytes: token}
 	} else if code >= 0x20 && code < 0x110000 && !(code >= 0xd800 && code < 0xe000) && code != 0x7f {
 		Char{Text: utf8.RuneText(rune(code))}
 	} else {

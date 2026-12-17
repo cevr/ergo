@@ -1,0 +1,53 @@
+{
+  "about": "Mutants of std tz/iana/cmd/zonesgen, each killed by the law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "zonesgen-duplicate-zone-accepted",
+      "origin": "STD-TZ-ZONES-ARE-WRITTEN-FROM-A-ZIC-TREE-WITHOUT-GO-P1",
+      "file": "std/tz/iana/cmd/zonesgen/encode.ergo",
+      "decl": "EncodeZonesBin",
+      "from": "\t\tif i > 0 && sorted[i-1].Name == z.Name {\n",
+      "to": "\t\tif i > 1 && sorted[i-1].Name == z.Name {\n",
+      "rule": "EncodeZonesBin refuses a zone name that appears twice, starting at the second entry (i > 0).",
+      "killers": [
+        "std/tz/iana/cmd/zonesgen:law:ZonesGenEncodeLaw"
+      ]
+    },
+    {
+      "name": "zonesgen-be32-high-byte-dropped",
+      "origin": "STD-TZ-ZONES-ARE-WRITTEN-FROM-A-ZIC-TREE-WITHOUT-GO-P1",
+      "file": "std/tz/iana/cmd/zonesgen/encode.ergo",
+      "decl": "EncodeZonesBin",
+      "from": "\t\tb.WriteByte(byte((size >> 24) & 0xff))\n",
+      "to": "",
+      "rule": "The 32-bit big-endian data length writes all four bytes, high byte first.",
+      "killers": [
+        "std/tz/iana/cmd/zonesgen:law:ZonesGenEncodeLaw"
+      ]
+    },
+    {
+      "name": "zonesgen-dir-digest-drops-nul",
+      "origin": "STD-TZ-ZONES-ARE-WRITTEN-FROM-A-ZIC-TREE-WITHOUT-GO-P2",
+      "file": "std/tz/iana/cmd/zonesgen/main.ergo",
+      "decl": "ReadZicSource",
+      "from": "\t\t\th.Write(z.Name + \"\\x00\")\n",
+      "to": "\t\t\th.Write(z.Name)\n",
+      "rule": "The directory source digest hashes each file's name and a NUL byte before its bytes, so (\"a\", \"bc\") and (\"ab\", \"c\") differ.",
+      "killers": [
+        "std/tz/iana/cmd/zonesgen:law:ZonesGenDirectoryAndCheckLaw"
+      ]
+    },
+    {
+      "name": "zonesgen-check-ignores-drift",
+      "origin": "STD-TZ-ZONES-ARE-WRITTEN-FROM-A-ZIC-TREE-WITHOUT-GO-P2",
+      "file": "std/tz/iana/cmd/zonesgen/main.ergo",
+      "decl": "runJob",
+      "from": "\t\t\tif old != want {\n",
+      "to": "\t\t\tif false {\n",
+      "rule": "-check refuses, with exit 1, an output that is not what the source gives.",
+      "killers": [
+        "std/tz/iana/cmd/zonesgen:law:ZonesGenDirectoryAndCheckLaw"
+      ]
+    }
+  ]
+}

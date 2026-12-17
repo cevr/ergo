@@ -144,6 +144,18 @@
       "killers": [
         "std/net:law:unixCase.FDIntoKeepsTheSocketAsGo"
       ]
+    },
+    {
+      "name": "net-confine-unix-allows-abstract-socket",
+      "origin": "wf10 STD-NET-CONFINE-UNIX-BODY-AGREES-WITH-GO",
+      "file": "std/net/confine.ergo",
+      "decl": "confineUnixVia",
+      "from": "\tif strings.HasPrefix(path, \"@\") || strings.IndexByte(path, 0) >= 0 {",
+      "to": "\tif false && (strings.HasPrefix(path, \"@\") || strings.IndexByte(path, 0) >= 0) {",
+      "rule": "NetConfineUnix refuses a Unix socket path in the abstract namespace, written with a leading @.",
+      "killers": [
+        "std/net:law:confineUnixCase.ConfineUnixAgreesWithGo"
+      ]
     }
   ]
 }

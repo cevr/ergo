@@ -103,7 +103,7 @@ func TestCompilerOwnMarksAgreeWithChecker(t *testing.T) {
 		cases = append(cases, ownCase{name: name, src: src, want: want, ext: ext, foreign: foreign, seed: seed})
 		return want
 	}
-	fixtures, err := filepath.Glob(filepath.Join(repoRoot(), "internal", "selfhostcheck", "testdata", "own", "*.ergo"))
+	fixtures, err := filepath.Glob(filepath.Join(repoRoot(), "conformance", "check", "accept", "selfhostcheck", "own", "*.ergo"))
 	if err != nil || len(fixtures) == 0 {
 		t.Fatalf("no testdata/own fixture: %v", err)
 	}

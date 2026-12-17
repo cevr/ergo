@@ -1,4 +1,4 @@
-# scripts/opcount (from the repository root, NAME ../benchmarks/apifirst/session/ergo):
+# ergo record of the native-route binary (from the repository root, NAME ../benchmarks/apifirst/session/ergo):
 # `sessionbench session` runs a script of N lines on standard input
 # through api.Session and the generated command line of counter.Counter
 # (AF3); the cost of one line is the slope between the two sizes. The

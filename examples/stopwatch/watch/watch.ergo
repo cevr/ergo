@@ -311,26 +311,22 @@ func pressNow(b Button) machines.Work[Signal, time.Clock] {
 // pressNow's work sends.
 func pressAt(b Button) Signal needs time.Clock { Pressed{Button: b, At: time.Clock.Now()} }
 
+// tick is the timer of a running watch's entry: after TickEvery, Ticked
+// at the clock's reading when it fires.
+func tick(w Watch) option.Option[machines.Every[Signal]] {
+	match w {
+	case Running:
+		option.Some{machines.Every[Signal]{In: TickEvery, Signal: tickedAt}}
+	case Stopped, Starting, Stopping:
+		option.None
+	}
+}
+
+// tickedAt is the tick at the reading at.
+func tickedAt(at time.Time) Signal { Ticked{At: at} }
+
 // Stopwatch is the watch as a machine.
 type Stopwatch machine[Watch, Signal] { initial: Initial(), step: Step, after: tick, work: read }
-
-// Replay is the watch's last state after the presses of trace, run until
-// end on the clock of the context: each press carries the clock's reading
-// at its time, read at the run's start plus its At, as the work would
-// read it at the click (a fold runs no work, so Replay sends the press
-// the work would send).
-func Replay(trace []machines.Timed[Button], end duration) Watch needs time.Clock | time.Scheduler {
-	let start = time.Clock.Now()
-	let mut signals = []machines.Timed[Signal]{}
-	for p in trace {
-		signals = signals.Append(machines.Timed[Signal]{At: p.At, Signal: Pressed{Button: p.Signal, At: start.Add(p.At)}})
-	}
-	let o = machines.RunTimed(Stopwatch, signals, end) catch {
-	case machines.Rejected:
-		return Initial()
-	}
-	machines.LastState(o)
-}
 
 // ElapsedOf is the time w shows.
 func ElapsedOf(w Watch) duration {

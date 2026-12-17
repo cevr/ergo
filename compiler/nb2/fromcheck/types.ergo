@@ -2,11 +2,15 @@ import compiler/check/expr
 import compiler/check/facts
 import compiler/check/infer
 import compiler/check/load
+import compiler/check/modcheck
 import compiler/check/store
 import compiler/check/types
+import compiler/driver
 import compiler/syntax
 import compiler/nb2/mir
 import dense
+import fs
+import fstest
 import option
 import slices
 import strings
@@ -160,7 +164,7 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 		}
 		if try hostType(pb, at, name) {
 			// A generic operation type named with no arguments.
-			return try capType(pb, capRef{key: key, at: at, name: name, args: []int{}})
+			return try capType(pb, capRef{key: key + argKey(pb, subst), at: at, name: name, args: subst})
 		}
 		return try newtypeIn(pb, at, t, subst, name)
 	}
@@ -641,4 +645,88 @@ func pkgIndex(pb mut Pb, path string) int fails Refused {
 	case option.None:
 	}
 	refuse("package \(path) is not loaded")
+}
+
+// genericOrderPb checks src as module m in memory and gives its lowering
+// Pb (follow false: no callee is lowered), none when it does not check.
+func genericOrderPb(src string) option.Option[Pb] {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return option.None }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return option.None }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return option.None }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return option.None }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return option.None }
+		if !r.Checked {
+			return option.None
+		}
+		option.Some{NewPb(p, false)}
+	}
+}
+
+// compareSig is the mir type of the Compare field of cap type t in tab,
+// -1 when t has none.
+func compareSig(tab mir.Table, t int) int {
+	if t < 0 || t >= tab.Types.Len() || tab.Types[t].Kind != mir.KCap {
+		return -1
+	}
+	for f in tab.Types[t].Fields {
+		if f.Name == "Compare" {
+			return f.T
+		}
+	}
+	-1
+}
+
+// GenericOperationNamedTypeLowersAtSubst: a generic operation type read
+// as a named type (store.KNamed) under a substitution lowers to the
+// capability of its instantiated operations: Order[int]'s Compare takes
+// (int, int), Order[string]'s takes (string, string), and the two are
+// distinct types. With no substitution it still refuses (genericOps).
+//
+// Kills mutant 'fromcheck-types-generic-op-knamed-empty-args' (the
+// KNamed branch passes no type arguments, so a generic operation type
+// under a substitution is refused as of 0 type arguments).
+law GenericOperationNamedTypeLowersAtSubst(x int) {
+	let _ = x
+	let src = "type Order[T] {\n\tCompare(a T, b T) int,\n}\n\nfunc Main() int { 0 }\n"
+	let mut pb = match genericOrderPb(src) {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let at = pkgIndex(&pb, "m") catch { case Refused: return false }
+	let d = typedAt(&pb, at) catch { case Refused: return false }
+	let decl = match store.Lookup(d.S, "Order") {
+	case option.Some as v:
+		v.Value
+	case option.None:
+		return false
+	}
+	let mut sm = d.S
+	let named = store.TNamed(&sm, decl)
+	if store.TypeCount(sm) != store.TypeCount(d.S) {
+		pb.typed[at] = load.Typed{..d, S: sm}
+	}
+	let ti = typeIn(&pb, at, named, []int{mir.TInt}) catch { case Refused: return false }
+	let si = compareSig(pb.tab, ti)
+	if si < 0 {
+		return false
+	}
+	let st = pb.tab.Types[si]
+	let intOk = st.Params.Len() == 2 && st.Params[0] == mir.TInt && st.Params[1] == mir.TInt && st.Elem == mir.TInt
+	let ts = typeIn(&pb, at, named, []int{mir.TString}) catch { case Refused: return false }
+	let ss = compareSig(pb.tab, ts)
+	if ss < 0 {
+		return false
+	}
+	let sst = pb.tab.Types[ss]
+	let strOk = sst.Params.Len() == 2 && sst.Params[0] == mir.TString && sst.Params[1] == mir.TString && sst.Elem == mir.TInt
+	let distinct = ts != ti && ss != si
+	let _ = typeIn(&pb, at, named, []int{}) catch {
+	case Refused:
+		return intOk && strOk && distinct
+	}
+	false
 }

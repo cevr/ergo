@@ -1751,7 +1751,16 @@ func depDeclImplements(s mut store.Store, k Pkg, di int, name string, targs []de
 }
 
 func typeDeclImplements(s mut store.Store, k Pkg, facts typeFacts, got dense.ID[store.TKey], wantRole dense.ID[store.TKey]) bool {
-	let ug = infer.Unmarked(*s, got)
+	let mut ug = infer.Unmarked(*s, got)
+	// A borrow mut T declares what T's declaration claims, as Go's method
+	// set of *T holds T's: a borrow converted to an operation type is
+	// allowed (types.md, Borrows 6).
+	if store.KindOfType(*s, ug) == store.KPointer {
+		let ops = store.OperandsOf(*s, ug)
+		if ops.Len() > 0 {
+			ug = infer.Unmarked(*s, ops[0])
+		}
+	}
 	// A foreign type here declares its claims in its own package: a prelude
 	// type (LiveScheduler, the result of a bare NewLiveScheduler()) in the
 	// prelude, a type reached through a re-export (allocs.Counter, met as
@@ -2460,7 +2469,14 @@ func isTypeExpr(s mut store.Store, k Pkg, t mut Typer, u dense.ID[syntax.Node]) 
 					}
 				case option.None:
 				}
+			case bind.Imported as im:
+				let imp = int(im.Ref.Import) - 1
+				res = imp >= 0 && imp < k.Ifaces.Len() && int(im.Ref.Decl) < k.Ifaces[imp].Decls.Len() && k.Ifaces[imp].Decls[int(im.Ref.Decl)].Type
+				if res {
+					res = !derivedImport(*s, k, imp, k.Ifaces[imp].Decls[int(im.Ref.Decl)].Name)
+				}
 			case _:
+				res = types.NamesForeignType(*s, envOf(*s, k, *t), u)
 			}
 		}
 		res
@@ -2540,6 +2556,70 @@ test DerivedImportCallsAreNoConversions {
 	}
 	assert got == []bool{false, true, true}
 	assert t.LookupDiags.Len() == 0
+}
+
+// MultiArgGenericAndPreludeTypeConversionsAreTyped: a conversion to a
+// generic type with two type arguments is typed at its instance: a local
+// function type, an imported type (lib.PairMap) and an unqualified
+// prelude type (PreludeFn); isTypeExpr accepts the multi-argument index
+// and the foreign prelude head.
+law MultiArgGenericAndPreludeTypeConversionsAreTyped(n int) {
+	let libFiles = []bind.File{bind.File{Name: "lib.ergo", Parsed: syntax.Parse("type PairMap[K, V] func(k K) V\n")}}
+	let libParsed = []syntax.Parsed{libFiles[0].Parsed}
+	let libCollected = bind.Collect("sample/lib", libFiles)
+	let libKinds = types.SolveKinds(libCollected, libParsed, []types.Ext{})
+	let libIface = types.Interface(libCollected, libParsed, libKinds, []types.Ext{}, []types.Foreign{}, []types.Iface{})
+	let libPs = bind.BuildParents(libFiles)
+	let (libBound, libU) = bind.Bind(libCollected, []store.Frozen{}, libPs, libFiles, 1)
+	let mut ls = libBound
+	let libK = Load(&ls, libFiles, libU, libPs, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let preFiles = []bind.File{bind.File{Name: "prelude.ergo", Parsed: syntax.Parse("type PreludeFn[A, B] func(a A) B\n")}}
+	let preParsed = []syntax.Parsed{preFiles[0].Parsed}
+	let preCollected = bind.Collect("prelude", preFiles)
+	let preKinds = types.SolveKinds(preCollected, preParsed, []types.Ext{})
+	let preIface = types.Interface(preCollected, preParsed, preKinds, []types.Ext{}, []types.Foreign{}, []types.Iface{})
+	let prePs = bind.BuildParents(preFiles)
+	let (preBound, preU) = bind.Bind(preCollected, []store.Frozen{}, prePs, preFiles, 1)
+	let mut preS = preBound
+	let preK = Load(&preS, preFiles, preU, prePs, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let src = "import prelude\nimport sample/lib\n\ntype Step[A, B] func(a A) B\n\nfunc f(n int) Step[int, int] {\n\tStep[int, int](func(a int) int { a + \(n % 5) })\n}\n\nfunc g(k string) lib.PairMap[string, int] {\n\tlib.PairMap[string, int](func(k string) int { 1 })\n}\n\nfunc h(n int) PreludeFn[int, int] {\n\tPreludeFn[int, int](func(a int) int { a })\n}\n"
+	let files = []bind.File{bind.File{Name: "app.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let collected = bind.Collect("sample/app", files)
+	let ifaces = []types.Iface{preIface, libIface}
+	let foreign = []types.Foreign{types.Foreign{Qual: "-", Name: "PreludeFn", Arity: 2, Path: "prelude", Print: "PreludeFn", Key: "prelude.PreludeFn", Variants: []int{}, VarArgs: [][]int{}}}
+	let (bound, u) = bind.Bind(collected, []store.Frozen{store.Freeze(preS), store.Freeze(ls)}, ps, files, 1)
+	let mut s = bound
+	let k = WithDeps(Load(&s, files, u, ps, types.ExtOf(collected, ifaces), foreign, ifaces, false), []Dep{Dep{Path: "prelude", S: preS, K: preK}, Dep{Path: "sample/lib", S: ls, K: libK}})
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let mut seen = 0
+	let mut ok = true
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) != syntax.KCallExpr {
+			continue
+		}
+		let fun = syntax.CallExprOf(tr, x).Fun
+		if syntax.KindOf(tr, fun) != syntax.KIndexExpr {
+			continue
+		}
+		let at = bind.PNodeOf(ps, 0, x)
+		let fat = bind.PNodeOf(ps, 0, fun)
+		let mut callOk = false
+		let mut funOk = false
+		for e in t.Entries {
+			if e.At == at {
+				callOk = callOk || store.KindOfType(s, e.T) == store.KInstance
+			}
+			if e.At == fat {
+				funOk = funOk || store.KindOfType(s, e.T) == store.KInstance
+			}
+		}
+		ok = ok && callOk && funOk
+		seen = seen + 1
+	}
+	ok && seen == 3 && t.LookupDiags.Len() == 0 && t.Diags.Len() == 0
 }
 
 func basicOrdByName(name string) int {
@@ -5818,4 +5898,15 @@ func HasSources(dep Dep) bool {
 		}
 	}
 	true
+}
+
+// LetInterfaceTakesAddressOfImplementor: a borrow mut T converted to an
+// operation type is allowed when T's declaration names it, as Go's method
+// set of *T holds T's (types.md, Borrows 6); a type that does not name it
+// is refused with S108.
+test LetInterfaceTakesAddressOfImplementor {
+	let good = "type Cell {\n\tmut Set(v int),\n}\n\ntype Entry { n int } implements Cell\n\nfunc Set(e mut Entry, v int) {\n\te.n = v\n}\n\nfunc f() {\n\tlet mut e = Entry{n: 1}\n\tlet c Cell = &e\n\tc.Set(2)\n}\n"
+	assert typerDiags(good) == ""
+	let bad = "type Cell {\n\tmut Set(v int),\n}\n\ntype Entry { n int }\n\nfunc Set(e mut Entry, v int) {\n\te.n = v\n}\n\nfunc f() {\n\tlet mut e = Entry{n: 1}\n\tlet c Cell = &e\n\tc.Set(2)\n}\n"
+	assert strings.Contains(typerDiags(bad), "S108 cannot use mut Entry as Cell in let c")
 }

@@ -1,0 +1,144 @@
+// The native bodies of profile's regions bindings:
+// runtime/v1/profile.ProfileRegionsPath (Go's os.Getenv of
+// ERGO_STAGE_REGIONS) and runtime/v1/profile.ProfileWriteRegions (Go's
+// os.WriteFile with 0o600, its failure named Off), held to the Go
+// bindings by RegionsPathAndWriteAgreeWithGo.
+
+import fs
+import option
+import os
+import strings
+
+// regionsPathBody is ProfileRegionsPath's body over std os: the regions
+// file named by ERGO_STAGE_REGIONS, "" when unset.
+func regionsPathBody() string needs os.Ambient {
+	regionsPathVia(os.NewHost())
+}
+
+// regionsPathVia is regionsPathBody over h.
+func regionsPathVia(h os.Host) string {
+	match os.Getenv(h, "ERGO_STAGE_REGIONS") {
+	case option.Some[string] as v:
+		return v.Value
+	case option.None:
+		return ""
+	}
+}
+
+// writeRegionsBody is ProfileWriteRegions's body over std fs: the file at
+// path holds text with Private's mode, its failure Off named as the Go
+// binding names it.
+func writeRegionsBody(path string, text string) fails Off needs os.Ambient {
+	writeRegionsVia(fs.NewHost(), path, text)
+}
+
+// writeRegionsVia is writeRegionsBody over h.
+func writeRegionsVia(h fs.Host, path string, text string) fails Off {
+	fs.WriteFileMode(h, path, text, fs.Private()) catch {
+	case fs.NotFound:
+		fail Off{Reason: "write " + path + ": open " + path + ": " + os.ErrnoText(2)}
+	case fs.Denied:
+		fail Off{Reason: "write " + path + ": open " + path + ": " + os.ErrnoText(13)}
+	case fs.Failed as f:
+		fail Off{Reason: "write " + path + ": open " + path + ": " + f.Reason}
+	}
+}
+
+// regionsCheck is what the two routes answered on the check's host: the
+// law below states their agreement on it.
+type regionsCheck {
+	// Agrees is whether regionsPathVia gives Go's ERGO_STAGE_REGIONS
+	// reading, writeRegionsVia writes the same bytes with Private's mode
+	// as the Go binding, and both name a missing parent path Off the same.
+	Agrees(text string) bool,
+
+	// RegionsPathAndWriteAgreeWithGo: for any text, the two routes agree
+	// on the regions path, on the written bytes and mode, and on the Off
+	// of a write under a missing parent.
+	law RegionsPathAndWriteAgreeWithGo(text string) {
+		regionsCheck.Agrees(text)
+	},
+}
+
+// regionsVerdict is the host of a case, behind regionsCheck: a function
+// field, so the operations themselves reach no host and the law holds no
+// Host (http's listenVerdict).
+type regionsVerdict { agreesOf func(string) bool } implements regionsCheck
+
+func Agrees(v regionsVerdict, text string) bool { v.agreesOf(text) }
+
+// newRegionsVerdict is the checks on the test's host, which a law's body
+// cannot make.
+func newRegionsVerdict() regionsVerdict needs os.TestAmbient {
+	let folder = os.TestFolder()
+	let process = os.NewTestHost()
+	let files = fs.NewTestHost()
+	regionsVerdict{agreesOf: func(text string) bool { agreesOnRegions(process, files, folder, text) }}
+}
+
+// agreesOnRegions is Agrees on the test's process and files hosts.
+func agreesOnRegions(process os.Host, files fs.Host, folder string, text string) bool {
+	if regionsPathVia(process) != hostRegionsPath() {
+		return false
+	}
+	let goPath = folder + "/go-regions"
+	let ergoPath = folder + "/ergo-regions"
+	hostWriteRegions(goPath, text) catch {
+	case Off:
+		return false
+	}
+	writeRegionsVia(files, ergoPath, text) catch {
+	case Off:
+		return false
+	}
+	let goText = fs.ReadFile(files, goPath) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	let ergoText = fs.ReadFile(files, ergoPath) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	let goStat = fs.Stat(files, goPath) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	let ergoStat = fs.Stat(files, ergoPath) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	if goText != text || ergoText != text || goStat.Perm != fs.Perm(fs.Private()) || ergoStat.Perm != fs.Perm(fs.Private()) {
+		return false
+	}
+	let missing = folder + "/missing/regions"
+	let goWhy = goWriteOffReason(process, missing, text)
+	let ergoWhy = ergoWriteOffReason(files, missing, text)
+	goWhy == ergoWhy && strings.HasPrefix(ergoWhy, "write "+missing)
+}
+
+// goWriteOffReason is hostWriteRegions's failure Reason, "" when it
+// succeeded; process is the held type the authority rule asks a caller of
+// the Go binding to take.
+func goWriteOffReason(_ os.Host, path string, text string) string {
+	hostWriteRegions(path, text) catch {
+	case Off as g:
+		return g.Reason
+	}
+	""
+}
+
+// ergoWriteOffReason is writeRegionsVia's failure Reason, "" when it
+// succeeded.
+func ergoWriteOffReason(h fs.Host, path string, text string) string {
+	writeRegionsVia(h, path, text) catch {
+	case Off as g:
+		return g.Reason
+	}
+	""
+}
+
+// onRegionsCheck is the law's verdict: the test's ambient builds the hosts
+// a law's body cannot make.
+let onRegionsCheck = context needs os.TestAmbient {
+	regionsCheck: newRegionsVerdict(),
+}

@@ -258,6 +258,18 @@
       "killers": [
         "examples:mdhtml"
       ]
+    },
+    {
+      "name": "mdhtml-always-unsafe",
+      "origin": "wf10 TESTS-SMALL-TREES-1-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/mdhtml/cmd/mdhtml/main.ergo",
+      "decl": "run",
+      "from": "markdown.Render(text, if unsafeFlag.Get(v) { markdown.Unsafe } else { markdown.Safe })",
+      "to": "markdown.Render(text, markdown.Unsafe)",
+      "rule": "Without -unsafe, raw HTML is left out and a script link goes nowhere: the author is trusted only when the flag says so.",
+      "killers": [
+        "examples/mdhtml/cmd/mdhtml:UnsafeTrustsTheAuthor"
+      ]
     }
   ]
 }

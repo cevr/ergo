@@ -1,0 +1,65 @@
+// NewPreservesSourceAnswersIdAndParentDeps: work.New leaves its source
+// checkout's working files as they were, answers the id its clone's
+// marker holds, and starts a branch from another revision with the
+// parent's lock digest installed, so a lock the branch changed installs.
+// Every case checks all three, over both the sharing clone and the copy
+// fallback and over locks k apart.
+
+import fs
+import github.com/cevr/ergo/modules/work/work
+import option
+
+law NewPreservesSourceAnswersIdAndParentDeps(k int where 0 <= k && k <= 3) {
+	let branchLock = "branch lock \(k)\n"
+	let parentLock = "parent lock \(k)\n"
+	let sharing = k%2 == 0
+	let w = try worldWith(sharing, Map[string, string]{"bun.lock": branchLock}, "[deps]\nlock = \"bun.lock\"\ninstall = \"bun install\"\n", "")
+	let home = work.Home(theBase, "")
+	let path = home + "/" + work.FolderOf("a")
+	if !Write(w.trees, theBase, "bun.lock", parentLock) || !Commit(w.vcs, theBase, "c1") {
+		return false
+	}
+	w.disk.WriteFile(theBase+"/bun.lock", parentLock) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	w.disk.MkdirAll(path) catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	w.disk.WriteFile(path+"/bun.lock", branchLock) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	// The base's lock is a preset class the trusted digest covers.
+	let _ = w.tool.Trust() catch {
+	case work.NoBase | work.BadConfig | work.Unkept | fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let before = Files(w.trees, theBase)
+	let runs = w.runner.Ran().Len()
+	let o = work.NewOptions{Copy: !sharing, From: option.Some[string]{Value: "c0"}, Branch: option.None, On: option.None, Token: option.None}
+	let made = w.tool.New("a", o) catch {
+	case work.NotSameVolume | work.Unsupported | work.Exists | work.Missing | work.NoSpace | work.CloneFailed | work.Unkept | work.HookFailed | work.VcsFailed | work.NoRevision | work.BadConfig | work.NoBase | work.NoWorkspace | work.Locked | work.BadName | work.NameTaken | work.Diverged | work.CopyRefused | work.Busy:
+		return false
+	}
+	let sourceKept = Files(w.trees, theBase) == before
+	let idKept = made.Id != "" && Files(w.trees, made.Path).Get(work.MarkerFile) == option.Some[string]{Value: made.Id + "\n"}
+	let installed = match made.Deps {
+	case work.Installed:
+		true
+	case work.Unchanged | work.NoDeps | work.Untrusted | work.DepsFailed:
+		false
+	}
+	let again = w.tool.Deps(work.DepsOptions{Name: option.Some[string]{Value: "a"}}) catch {
+	case work.Unkept | work.BadConfig | work.NoBase | work.NoWorkspace | work.Locked | work.Untrusted | work.DepsFailed | work.NotHere:
+		return false
+	}
+	let unchanged = match again {
+	case work.Unchanged:
+		true
+	case work.Installed | work.NoDeps:
+		false
+	}
+	sourceKept && idKept && installed && unchanged && w.runner.Ran().Len() == runs+1
+}

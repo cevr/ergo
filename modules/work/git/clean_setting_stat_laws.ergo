@@ -1,0 +1,95 @@
+// GitCleanSettingAndStatDirtyLaws checks git's reading calls on a
+// scripted runner: Clean asks git status for untracked files and sees an
+// untracked file, Setting keeps the value's own trailing spaces and drops
+// only git config's newline, and StatDirty returns diff-files' count less
+// diff's content changes.
+
+import exec
+import slices
+import strings
+import sync
+import github.com/cevr/ergo/modules/work/work
+
+// scriptedGit is the package's laws' git: it records each command it
+// runs and answers the reading calls (those with --no-optional-locks)
+// from its fields: rev-parse with head, remote with remotes, git status
+// with an untracked file only when asked for --untracked-files=normal,
+// git config with value and git's newline, git diff-files with three
+// files and git diff with two of them; update-ref, symbolic-ref, switch,
+// config and push end with status 0 and no output.
+type scriptedGit {
+	value   string,
+	head    string,
+	remotes []string,
+	seen    sync.Ref[[]string],
+} implements exec.Runner
+
+func Env(_ scriptedGit) Map[string, string] { Map[string, string]{} }
+
+func Run(g scriptedGit, c exec.Command) exec.Result fails exec.NotFound {
+	if c.Name != "git" {
+		return exec.NotFound{Name: c.Name}
+	}
+	g.seen.Set(g.seen.Get().Append(exec.Key(c)))
+	if c.Args.Len() >= 4 && c.Args[2] == "--no-optional-locks" {
+		match c.Args[3] {
+		case "rev-parse":
+			return exec.Result{Status: 0, Stdout: g.head + "\n", Stderr: ""}
+		case "remote":
+			if c.Args.Len() == 4 {
+				let mut out = ""
+				for name in g.remotes {
+					out = out + name + "\n"
+				}
+				return exec.Result{Status: 0, Stdout: out, Stderr: ""}
+			}
+		case "status":
+			if slices.Contains(c.Args, "--untracked-files=normal") {
+				return exec.Result{Status: 0, Stdout: "?? u.txt\n", Stderr: ""}
+			}
+			return exec.Result{Status: 0, Stdout: "", Stderr: ""}
+		case "config":
+			return exec.Result{Status: 0, Stdout: g.value + "\n", Stderr: ""}
+		case "diff-files":
+			return exec.Result{Status: 0, Stdout: "a.txt\nb.txt\nc.txt\n", Stderr: ""}
+		case "diff":
+			return exec.Result{Status: 0, Stdout: "a.txt\nb.txt\n", Stderr: ""}
+		case _:
+		}
+	}
+	if c.Args.Len() >= 3 {
+		match c.Args[2] {
+		case "update-ref", "symbolic-ref", "switch", "config", "push":
+			return exec.Result{Status: 0, Stdout: "", Stderr: ""}
+		case _:
+		}
+	}
+	exec.NotFound{Name: c.Name}
+}
+
+func Start(g scriptedGit, c exec.Command, s exec.Streams) exec.Running fails exec.NotFound {
+	exec.Ended(try Run(g, c), s)
+}
+
+// ranGit is whether g ran git with args.
+func ranGit(g scriptedGit, args []string) bool {
+	slices.Contains(g.seen.Get(), exec.Key(exec.New("git", args)))
+}
+
+law GitCleanSettingAndStatDirtyLaws(pad int where 1 <= pad && pad <= 4) {
+	let value = "kept" + strings.Repeat(" ", pad)
+	let v = New(scriptedGit{value: value, head: "", remotes: []string{}, seen: sync.NewRef([]string{})})
+	let clean = Clean(v, "/repo") catch {
+	case work.VcsFailed:
+		return false
+	}
+	let setting = Setting(v, "/repo", "work.value") catch {
+	case work.VcsFailed:
+		return false
+	}
+	let dirty = StatDirty(v, "/repo") catch {
+	case work.VcsFailed:
+		return false
+	}
+	!clean && setting == value && dirty == 1
+}

@@ -1,0 +1,105 @@
+import fs
+import fstest
+import github.com/cevr/ergo/modules/work/work
+import option
+import slices
+import strings
+import time
+
+// Siblings is two tools over two sibling bases, sharing one host disk and
+// one Git object store, with the registry and lock their homes name: two
+// homes that collide are one base's storage, as work.Home computes them.
+type Siblings { a work.Tool, b work.Tool, trees Cloner, vcs Vcs }
+
+func siblingTools() Siblings fails fstest.BadFixture | work.BadConfig | work.Unkept | fs.Denied | fs.Failed {
+	let trees = NewCloner()
+	let vcs = VcsOver(trees)
+	let files = Map[string, string]{"main.ergo": "func main() {}\n", ".gitignore": "dist\nnode_modules\n"}
+	Repo(vcs, "/work/a", "main", files, "a0")
+	Repo(vcs, "/work/b", "main", files, "b0")
+	let disk = fstest.MemoryOf(try fstest.NewFixture([]string{"/work/a", "/work/b"}, Map[string, string]{}))
+	let clock = time.NewManual(1000)
+	let lock = NewLock()
+	let hb = work.Home("/work/b", "")
+	let ha = work.Home("/work/a", "")
+	let regB = NewRegistry()
+	let regA = if ha == hb { regB } else { NewRegistry() }
+	let pA = work.Providers{Cloners: []work.Cloner{trees}, Copier: Beside(trees, false), Registry: regA, Lock: lock, Hooks: Recording(lock, ""), Vcs: vcs, Files: MarkedOver(disk, trees), Writes: MarkedOver(disk, trees), Runner: NewRunner(), Clock: clock}
+	let pB = work.Providers{Cloners: []work.Cloner{trees}, Copier: Beside(trees, false), Registry: regB, Lock: lock, Hooks: Recording(lock, ""), Vcs: vcs, Files: MarkedOver(disk, trees), Writes: MarkedOver(disk, trees), Runner: NewRunner(), Clock: clock}
+	let a = work.NewTool("/work/a", ha, "/data", pA, "/")
+	let b = work.NewTool("/work/b", hb, "/data", pB, "/")
+	let _ = try a.Init()
+	let _ = try b.Init()
+	Siblings{a: a, b: b, trees: trees, vcs: vcs}
+}
+
+// WorkspaceHomeMarkerAndCloneSettingsLaws: two sibling bases keep distinct
+// work.Home folders, so a workspace made in one and gc in the other never
+// touches the first's tree or trash; a made workspace's marker sits in
+// .git/ so its checkout is clean and lists no marker; and a copy made file
+// by file carries Git's minimal stat settings (core.checkStat, core.trustctime),
+// the untracked cache and the default push guard.
+law WorkspaceHomeMarkerAndCloneSettingsLaws(k int where 0 <= k && k <= 3) {
+	let name = []string{"alpha", "beta", "gamma", "delta"}[small(k, 4)]
+	let s = try siblingTools()
+	let ha = work.Home("/work/a", "")
+	let hb = work.Home("/work/b", "")
+	let distinct = ha != hb
+	let madeA = s.a.New(name, fresh(false)) catch {
+	case work.NotSameVolume | work.Unsupported | work.Exists | work.Missing | work.NoSpace | work.CloneFailed | work.Unkept | work.HookFailed | work.VcsFailed | work.NoRevision | work.BadConfig | work.NoBase | work.NoWorkspace | work.Locked | work.BadName | work.NameTaken | work.Diverged | work.CopyRefused | work.Busy:
+		return false
+	}
+	let madeB = s.b.New(name, fresh(false)) catch {
+	case work.NotSameVolume | work.Unsupported | work.Exists | work.Missing | work.NoSpace | work.CloneFailed | work.Unkept | work.HookFailed | work.VcsFailed | work.NoRevision | work.BadConfig | work.NoBase | work.NoWorkspace | work.Locked | work.BadName | work.NameTaken | work.Diverged | work.CopyRefused | work.Busy:
+		return false
+	}
+	let paths = madeA.Path != madeB.Path && strings.HasPrefix(madeA.Path, ha+"/") && strings.HasPrefix(madeB.Path, hb+"/")
+	let clean = Clean(s.vcs, madeA.Path) catch {
+	case work.VcsFailed:
+		return false
+	}
+	let listed = Listed(s.vcs, madeA.Path) catch {
+	case work.VcsFailed:
+		return false
+	}
+	let marker = Files(s.trees, madeA.Path).Get(work.MarkerFile)
+	let markerOk = strings.HasPrefix(work.MarkerFile, ".git/") && clean && !slices.Contains(listed, work.MarkerFile) && marker == option.Some[string]{Value: madeA.Id + "\n"}
+	let removed = s.a.Rm(name, work.RmOptions{Abandon: true, Expect: option.None, Tree: false}) catch {
+	case work.Exists | work.Missing | work.CloneFailed | work.Unkept | work.HookFailed | work.VcsFailed | work.BadConfig | work.NoBase | work.NoWorkspace | work.Locked | work.Busy | work.NotHeld | work.IdMismatch | work.HasDescendants:
+		return false
+	}
+	let trashPath = if removed.Len() > 0 { removed[0].Trash } else { "" }
+	// gc in the other base must not touch the first base's trash.
+	let _ = s.b.Gc(work.GcOptions{Older: option.None, Idle: option.None, Id: option.Some[string]{Value: madeA.Id}, Archive: false, Dry: false}) catch {
+	case work.Exists | work.Missing | work.CloneFailed | work.Unkept | work.HookFailed | work.VcsFailed | work.BadConfig | work.NoBase | work.BadAge | work.BadRequest | work.NoWorkspace | work.GcFailed | work.Locked:
+		return false
+	}
+	let untouched = trashPath != "" && s.trees.Has(trashPath)
+	let purged = s.a.Gc(work.GcOptions{Older: option.None, Idle: option.None, Id: option.Some[string]{Value: madeA.Id}, Archive: false, Dry: false}) catch {
+	case work.Exists | work.Missing | work.CloneFailed | work.Unkept | work.HookFailed | work.VcsFailed | work.BadConfig | work.NoBase | work.BadAge | work.BadRequest | work.NoWorkspace | work.GcFailed | work.Locked:
+		return false
+	}
+	let isolated = untouched && !s.trees.Has(trashPath) && s.trees.Has(madeB.Path) && slices.Contains(purged.Purged, name)
+	let w = try world(false)
+	let copied = w.tool.New(name, fresh(true)) catch {
+	case work.NotSameVolume | work.Unsupported | work.Exists | work.Missing | work.NoSpace | work.CloneFailed | work.Unkept | work.HookFailed | work.VcsFailed | work.NoRevision | work.BadConfig | work.NoBase | work.NoWorkspace | work.Locked | work.BadName | work.NameTaken | work.Diverged | work.CopyRefused | work.Busy:
+		return false
+	}
+	let stat = Setting(w.vcs, copied.Path, "core.checkStat") catch {
+	case work.VcsFailed:
+		return false
+	}
+	let ctime = Setting(w.vcs, copied.Path, "core.trustctime") catch {
+	case work.VcsFailed:
+		return false
+	}
+	let cache = Setting(w.vcs, copied.Path, "core.untrackedCache") catch {
+	case work.VcsFailed:
+		return false
+	}
+	let guarded = PushesGuarded(w.vcs, copied.Path) catch {
+	case work.VcsFailed:
+		return false
+	}
+	distinct && paths && markerOk && isolated && stat == "minimal" && ctime == "false" && cache == "true" && guarded
+}

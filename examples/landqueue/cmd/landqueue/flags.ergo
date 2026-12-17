@@ -4,7 +4,7 @@ import option
 import strings
 
 // Usage is the text of a usage failure.
-let Usage = "usage: landqueue status [-store DIR]\n       landqueue pass -hub DIR -remote R -store DIR -lanes DIR -lanework SCRIPT -units DIR -heads FILE [-trial DIR] [-build LINE] [-check LINE]... [-unscoped]"
+let Usage = "usage: landqueue status [-store DIR]\n       landqueue pass -hub DIR -remote R -store DIR -lanes DIR -lanework SCRIPT -units DIR -heads FILE [-trial DIR] [-build LINE] [-check LINE]... [-unscoped]\n       landqueue intake -hub DIR -store DIR (-trial DIR | -lanes DIR) [-check LINE]... [--check-trial] [--baseline-reds FILE] [--list FILE] [-unscoped] [ID=HASH ...]"
 
 // DefaultBuild is the tool's build in a batch's workspace.
 let DefaultBuild = "CGO_ENABLED=0 go build -trimpath -buildvcs=false -o bin/ergo ./cmd/ergo"
@@ -19,7 +19,7 @@ type statusCmd { store string }
 type passCmd { hub string, remote string, store string, lanes string, lanework string, units string, heads string, trial string, build string, checks []string, unscoped bool }
 
 // command is a parsed command line.
-type command = statusCmd | passCmd
+type command = statusCmd | passCmd | intakeCmd
 
 // usageError is a command line landqueue does not take, and why.
 type usageError { why string }
@@ -28,6 +28,9 @@ type usageError { why string }
 func parse(args []string) command fails usageError {
 	if args.Len() == 0 {
 		return usageError{why: "no command"}
+	}
+	if args[0] == "intake" {
+		return try intakeParseArgs(args.Slice(1, args.Len()))
 	}
 	let values = try flags(args.Slice(1, args.Len()))
 	if args[0] == "status" {

@@ -1,0 +1,1353 @@
+// Package driver is the platform-independent desktop driver and its
+// contracts: the window it paints through, Screen, which modules/wayland,
+// modules/appkit and an in-memory screen implement, and DesktopLayout, the
+// driver's kept layout, damaged scenes and text lines. The driver keeps
+// its layout tree across passes and paints only what changed; the laws
+// hold both to starting over: a fresh layout of the same tree, and a whole
+// scene painted by ui/raster, the one pixel reference.
+//
+// The contracts are declared with the provider here; the driver and its
+// screens live in sibling files and packages, and each binds its type's
+// laws.
+
+import actor
+import arena
+import core
+import input
+import option
+import queue
+import strings
+import sync
+import ui
+import ui/font
+import ui/layout
+import ui/raster
+import ui/scene
+
+// Mods is the modifiers held with a key.
+type Mods = input.Mods
+
+// Input is what a screen tells the driver: the window closed, a pointer
+// pressed, moved, released or scrolled at a point, a key pressed, a new
+// size, a frame due, or a Wake.
+type Input =
+	| Closed{}
+	| Down{X float64, Y float64}
+	| Move{X float64, Y float64}
+	| Up{X float64, Y float64}
+	| Scroll{X float64, Y float64, DX float64, DY float64}
+	| Key{Name string, Text string, Mods Mods}
+	| Resize{Width int, Height int}
+	| FrameDue{At int64}
+	| Woken{}
+
+// ScreenLost is a window that is gone.
+type ScreenLost { Reason string }
+
+// Extent is a window's size in pixels.
+type Extent { Width int, Height int }
+
+// Screen is an open window below the driver.
+type Screen {
+	..core.Closer,
+	// Next waits for the next input.
+	Next() Input fails ScreenLost,
+	// Poll is the next input if one is waiting.
+	Poll() option.Option[Input] fails ScreenLost,
+	// Wake makes a waiting Next return Woken; from any fiber.
+	Wake(),
+	// Size is the window's size.
+	Size() Extent,
+	// Frames asks for FrameDue inputs, or stops them.
+	Frames(on bool),
+	// Present paints s over the last frame where damage says, and shows
+	// it.
+	Present(s scene.Scene, a scene.Assets, damage scene.Damage) fails ScreenLost,
+
+	// ScreenSizeIsNonNegative: a screen's extent is never negative.
+	law ScreenSizeIsNonNegative() {
+		let e = Size()
+		e.Width >= 0 && e.Height >= 0
+	},
+}
+
+// Edit is one change to the tree the driver shows, naming nodes by their
+// place in Boxes (0 is the root): a text or a box added under a parent, a
+// node removed, a box restyled, a text changed, the window resized. An
+// edit naming no node changes nothing.
+type Edit =
+	| AddText{Parent int, Text string}
+	| AddBox{Parent int, Grow float32, Color uint32}
+	| Remove{Node int}
+	| Restyle{Node int, Grow float32, Color uint32}
+	| SetText{Node int, Text string}
+	| Reframe{Width int, Height int}
+
+// Repaint is a frame's scene and the pixels it changed from the frame
+// before.
+type Repainted { Scene scene.Scene, Damage scene.Damage }
+
+// DesktopLayout is the driver over its tree: its kept layout, its
+// scenes, and the text lines it measures through ui/font.
+type DesktopLayout {
+	// Apply makes e to the tree.
+	Apply(e Edit),
+	// Boxes is the kept layout's boxes, in tree order.
+	Boxes() []layout.Box,
+	// FreshBoxes is the boxes of the same tree laid out from nothing.
+	FreshBoxes() []layout.Box,
+	// Extent is the window's size.
+	Extent() Extent,
+	// Assets is what the scenes draw from.
+	Assets() scene.Assets,
+	// Repaint is the frame since the last Repaint: its scene and its
+	// damage, the whole window the first time.
+	Repaint() Repainted,
+	// Whole is the scene of the tree as it is, damage aside.
+	Whole() scene.Scene,
+	// Width is a run's advance at size.
+	Width(run string, size float32) float32,
+	// LineHeight is the line height at size.
+	LineHeight(size float32) float32,
+	// Lines breaks text greedily at wide: a run goes on the line while
+	// the line with it, one space apart, is no wider, else starts the
+	// next; a paragraph is a line of its own.
+	Lines(text string, size float32, wide float32) []string,
+	// Height is text's lines at wide, one line height each.
+	Height(text string, size float32, wide float32) float32,
+
+	// KeptLayoutEqualsFresh: after every edit the kept boxes are the
+	// boxes of the tree laid out from nothing.
+	law KeptLayoutEqualsFresh(kinds []int, picks []int, texts []string) {
+		for i in 0..imin(kinds.Len(), maxEdits) {
+			Apply(edit(kinds[i], intAt(picks, i), textAt(texts, i)))
+			if Boxes() != FreshBoxes() {
+				return false
+			}
+		}
+		true
+	},
+
+	// DamageSceneEqualsFullScene: each frame's damaged scene painted over
+	// the frame before is the whole scene painted from nothing. A resize
+	// is left out: it is a new frame, painted whole.
+	law DamageSceneEqualsFullScene(kinds []int, picks []int, texts []string) {
+		let e = Extent()
+		if e.Width <= 0 || e.Height <= 0 {
+			return false
+		}
+		let a = Assets()
+		let first = Repaint()
+		let mut f = raster.NewFrame(e.Width, e.Height)
+		raster.PaintDamage(&f, first.Scene, a, first.Damage)
+		for i in 0..imin(kinds.Len(), maxEdits) {
+			let ed = edit(kinds[i], intAt(picks, i), textAt(texts, i))
+			match ed {
+			case Reframe:
+				continue
+			case _:
+			}
+			Apply(ed)
+			let next = Repaint()
+			raster.PaintDamage(&f, next.Scene, a, next.Damage)
+			let mut g = raster.NewFrame(e.Width, e.Height)
+			raster.Paint(&g, Whole(), a)
+			if f.Pix != g.Pix {
+				return false
+			}
+		}
+		true
+	},
+
+	// CountIsLines: a text's height is the lines Lines breaks it into,
+	// one line height each.
+	law CountIsLines(words []int, breaks []bool, wide int) {
+		let mut text = ""
+		for i in 0..words.Len() {
+			let gap = if i < breaks.Len() && breaks[i] { "\n" } else { " " }
+			text = if i == 0 { run(words[i]) } else { text + gap + run(words[i]) }
+		}
+		let w = float32(((wide % 120) + 120) % 120)
+		Height(text, textSize, w) == float32(Lines(text, textSize, w).Len())*LineHeight(textSize)
+	},
+
+	// FitIsBroken: Lines is the greedy breaker run by run, for runs one or
+	// more spaces, a tab or a line break apart, at any width.
+	law FitIsBroken(words []int, gaps []int, wide int) {
+		let seps = []string{" ", " ", "  ", "\t", "\n"}
+		let mut text = ""
+		let mut widths = Map[string, float32]{" ": Width(" ", textSize)}
+		for i in 0..words.Len() {
+			let r = run(words[i])
+			let gap = if i < gaps.Len() { seps[((gaps[i]%5)+5)%5] } else { " " }
+			text = if i == 0 { r } else { text + gap + r }
+			widths = widths.Put(r, Width(r, textSize))
+		}
+		let w = float32(((wide % 120) + 120) % 120)
+		Lines(text, textSize, w) == byRun(text, widths, w)
+	},
+}
+
+// maxEdits bounds the edits a law makes.
+let maxEdits = 24
+
+// textSize is the font size the text laws measure at.
+let textSize = float32(13)
+
+func imin(a int, b int) int { if a < b { a } else { b } }
+
+// intAt is xs[i], or 0 past its end.
+func intAt(xs []int, i int) int { if i < xs.Len() { xs[i] } else { 0 } }
+
+// textAt is xs[i], or "" past its end.
+func textAt(xs []string, i int) string { if i < xs.Len() { xs[i] } else { "" } }
+
+// run is a word of one to six letters drawn from n.
+func run(n int) string { "w" + strings.Repeat("x", ((n%6)+6)%6) }
+
+// edit is the kind-th edit drawn from pick and text.
+func edit(kind int, pick int, text string) Edit {
+	let node = ((pick % 8) + 8) % 8
+	match ((kind % 6) + 6) % 6 {
+	case 0:
+		AddText{Parent: node, Text: text}
+	case 1:
+		AddBox{Parent: node, Grow: float32(node % 3), Color: uint32(pick&0xffffff) | 0xFF}
+	case 2:
+		Remove{Node: node}
+	case 3:
+		Restyle{Node: node, Grow: float32(pick % 3), Color: uint32(pick&0xffffff) | 0xFF}
+	case 4:
+		SetText{Node: node, Text: text}
+	case _:
+		Reframe{Width: 64 + node*16, Height: 48 + node*8}
+	}
+}
+
+// byRun breaks text greedily run by run with the run widths widths, the
+// reference for FitIsBroken.
+func byRun(text string, widths Map[string, float32], wide float32) []string {
+	let space = widthIn(widths, " ")
+	let mut out = []string{}
+	let mut any = false
+	for p in strings.Split(text, "\n") {
+		let mut line = ""
+		let mut x = float32(0)
+		let mut open = false
+		for w in strings.Fields(p) {
+			any = true
+			let n = widthIn(widths, w)
+			if !open {
+				line = w
+				x = n
+				open = true
+			} else if x+space+n <= wide {
+				line = line + " " + w
+				x = x + space + n
+			} else {
+				out = out.Append(line)
+				line = w
+				x = n
+			}
+		}
+		out = out.Append(line)
+	}
+	if !any {
+		return []string{}
+	}
+	out
+}
+
+// widthIn is w's width in widths, 0 when it has none.
+func widthIn(widths Map[string, float32], w string) float32 {
+	match widths.Get(w) {
+	case option.Some[float32] as v:
+		v.Value
+	case option.None:
+		0
+	}
+}
+
+// ---- DesktopLayout provider over an editable tree ----
+
+// layoutState is the kept tree, its editable model, its glyph atlas and
+// its two scenes. A Layout holds it in a ref so the read-only operations
+// can change it through the DesktopLayout contract.
+type layoutState {
+	f       font.Font,
+	metrics Metrics,
+	width   int,
+	height  int,
+	kept    layout.Tree,
+	top     layout.Id,
+	nextId  int,
+	nodes   Map[int, layoutNode],
+	boxes   Map[int, layout.Id],
+	touched Map[int, bool],
+	soiled  Map[int, bool],
+	atlas   font.Atlas,
+	prev    scene.Scene,
+	sc      scene.Scene,
+	drawn   Map[int, layoutDrawn],
+}
+
+// Layout is the DesktopLayout provider.
+type Layout { state sync.Ref[layoutState] } implements DesktopLayout
+
+type layoutNode {
+	parent int,
+	kids   []int,
+	kind   int,
+	text   string,
+	color  uint32,
+	grow   float32,
+}
+
+type layoutDrawn {
+	box   layout.Box,
+	kind  int,
+	text  string,
+	color uint32,
+	op0   int,
+	op1   int,
+}
+
+// NewLayout is a DesktopLayout over an empty box root with extent width by height.
+func NewLayout(f font.Font, width int, height int) Layout {
+	let mut kept = layout.New()
+	let mut rootStyle = layout.Default()
+	rootStyle.Width = layout.Px{Value: float32(width)}
+	rootStyle.Height = layout.Px{Value: float32(height)}
+	rootStyle.Padding = [4]float32{4, 4, 4, 4}
+	let top = layout.Add(&kept, rootStyle)
+	let mut st = layoutState{
+		f:       f,
+		metrics: Metrics{f: f},
+		width:   width,
+		height:  height,
+		kept:    kept,
+		top:     top,
+		nextId:  1,
+		nodes:   Map[int, layoutNode]{},
+		boxes:   Map[int, layout.Id]{},
+		touched: Map[int, bool]{},
+		soiled:  Map[int, bool]{},
+		atlas:   newTextAtlas(),
+		prev:    scene.New(0),
+		sc:      scene.New(paper),
+		drawn:   Map[int, layoutDrawn]{},
+	}
+	st.nodes[0] = layoutNode{parent: -1, kids: []int{}, kind: 0, text: "", color: paper, grow: 0}
+	st.boxes[0] = top
+	Layout{state: sync.NewRef[layoutState](st)}
+}
+
+func layoutStyleFor(st mut layoutState, id int) layout.Style {
+	match st.nodes.Get(id) {
+	case option.Some[layoutNode] as h:
+		let n = h.Value
+		if id == 0 {
+			let mut s = layout.Default()
+			s.Width = layout.Px{Value: float32(st.width)}
+			s.Height = layout.Px{Value: float32(st.height)}
+			s.Padding = [4]float32{4, 4, 4, 4}
+			return s
+		}
+		if n.kind == 1 {
+			let mut s = layout.Default()
+			s.Content = layout.Text{Value: n.text, Size: textSize}
+			return s
+		}
+		let mut s = layout.Default()
+		s.Grow = n.grow
+		s.Padding = [4]float32{4, 4, 4, 4}
+		s
+	case option.None:
+		layout.Default()
+	}
+}
+
+func layoutRelayout(st mut layoutState) {
+	with context { layout.Measure: st.metrics } {
+		layout.Layout(&st.kept, st.top, float32(st.width), float32(st.height)) catch {
+		case arena.Stale:
+		}
+	}
+}
+
+func layoutSoiled(st mut layoutState, id int) {
+	let mut at = id
+	for at >= 0 {
+		st.soiled[at] = true
+		at = match st.nodes.Get(at) {
+		case option.Some[layoutNode] as h:
+			h.Value.parent
+		case option.None:
+			-1
+		}
+	}
+}
+
+func layoutForget(st mut layoutState, id int) {
+	match st.nodes.Get(id) {
+	case option.Some[layoutNode] as h:
+		for k in h.Value.kids {
+			layoutForget(st, k)
+		}
+	case option.None:
+	}
+	st.nodes = st.nodes.Delete(id)
+	st.boxes = st.boxes.Delete(id)
+	st.soiled = st.soiled.Delete(id)
+	st.touched = st.touched.Delete(id)
+	st.drawn = st.drawn.Delete(id)
+}
+
+func layoutOrder(st mut layoutState, id int, out []int) []int {
+	let mut all = out.Append(id)
+	match st.nodes.Get(id) {
+	case option.Some[layoutNode] as h:
+		for k in h.Value.kids {
+			all = layoutOrder(st, k, all)
+		}
+	case option.None:
+	}
+	all
+}
+
+// Apply makes e to the tree and lays it out, keeping what it can.
+func applyState(st mut layoutState, e Edit) {
+	match e {
+	case AddText as x:
+		match st.nodes.Get(x.Parent) {
+		case option.Some[layoutNode]:
+			let id = st.nextId
+			st.nextId = st.nextId + 1
+			let mut p = match st.nodes.Get(x.Parent) {
+			case option.Some[layoutNode] as h:
+				h.Value
+			case option.None:
+				layoutNode{parent: -1, kids: []int{}, kind: 0, text: "", color: paper, grow: 0}
+			}
+			p.kids = p.kids.Append(id)
+			st.nodes[x.Parent] = p
+			st.nodes[id] = layoutNode{parent: x.Parent, kids: []int{}, kind: 1, text: x.Text, color: 0, grow: 0}
+			let box = layout.Add(&st.kept, layoutStyleFor(st, id))
+			st.boxes[id] = box
+			match st.boxes.Get(x.Parent) {
+			case option.Some[layout.Id] as pb:
+				layout.Append(&st.kept, pb.Value, box) catch {
+				case arena.Stale:
+				}
+			case option.None:
+			}
+			keepTouch(st, id)
+			layoutSoiled(st, id)
+		case option.None:
+		}
+	case AddBox as x:
+		match st.nodes.Get(x.Parent) {
+		case option.Some[layoutNode]:
+			let id = st.nextId
+			st.nextId = st.nextId + 1
+			let mut p = match st.nodes.Get(x.Parent) {
+			case option.Some[layoutNode] as h:
+				h.Value
+			case option.None:
+				layoutNode{parent: -1, kids: []int{}, kind: 0, text: "", color: paper, grow: 0}
+			}
+			p.kids = p.kids.Append(id)
+			st.nodes[x.Parent] = p
+			st.nodes[id] = layoutNode{parent: x.Parent, kids: []int{}, kind: 0, text: "", color: x.Color, grow: x.Grow}
+			let box = layout.Add(&st.kept, layoutStyleFor(st, id))
+			st.boxes[id] = box
+			match st.boxes.Get(x.Parent) {
+			case option.Some[layout.Id] as pb:
+				layout.Append(&st.kept, pb.Value, box) catch {
+				case arena.Stale:
+				}
+			case option.None:
+			}
+			keepTouch(st, id)
+			layoutSoiled(st, id)
+		case option.None:
+		}
+	case Remove as x:
+		if x.Node > 0 {
+			match st.nodes.Get(x.Node) {
+			case option.Some[layoutNode] as h:
+				let p = h.Value.parent
+				match st.boxes.Get(x.Node) {
+				case option.Some[layout.Id] as b:
+					layout.Remove(&st.kept, b.Value) catch {
+					case arena.Stale:
+					}
+				case option.None:
+				}
+				layoutForget(st, x.Node)
+				let mut kept = []int{}
+				match st.nodes.Get(p) {
+				case option.Some[layoutNode] as ph:
+					let mut pn = ph.Value
+					for k in pn.kids {
+						if k != x.Node {
+							kept = kept.Append(k)
+						}
+					}
+					pn.kids = kept
+					st.nodes[p] = pn
+				case option.None:
+				}
+				keepTouch(st, p)
+				layoutSoiled(st, p)
+			case option.None:
+			}
+		}
+	case Restyle as x:
+		match st.nodes.Get(x.Node) {
+		case option.Some[layoutNode] as h:
+			st.nodes[x.Node] = layoutNode{..h.Value, grow: x.Grow, color: x.Color}
+			keepTouch(st, x.Node)
+			layoutSoiled(st, x.Node)
+		case option.None:
+		}
+	case SetText as x:
+		match st.nodes.Get(x.Node) {
+		case option.Some[layoutNode] as h:
+			st.nodes[x.Node] = layoutNode{..h.Value, text: x.Text}
+			keepTouch(st, x.Node)
+			layoutSoiled(st, x.Node)
+		case option.None:
+		}
+	case Reframe as x:
+		st.width = x.Width
+		st.height = x.Height
+		keepRestyle(st, 0)
+		layoutSoiled(st, 0)
+	}
+	keepLayout(st)
+	layoutRelayout(st)
+}
+
+// Boxes is the kept layout's boxes, in tree order.
+func boxesOf(st mut layoutState) []layout.Box {
+	let mut t = st.kept
+	let mut out = []layout.Box{}
+	for id in layoutOrder(st, 0, []int{}) {
+		match st.boxes.Get(id) {
+		case option.Some[layout.Id] as b:
+			let box = layout.BoxOf(&t, b.Value) catch {
+			case arena.Stale:
+				layout.Box{X: 0, Y: 0, W: 0, H: 0}
+			}
+			out = out.Append(box)
+		case option.None:
+		}
+	}
+	out
+}
+
+func layoutFreshBuild(st mut layoutState, t mut layout.Tree, id int, into layout.Id, ids mut Map[int, layout.Id]) {
+	for k in match st.nodes.Get(id) {
+	case option.Some[layoutNode] as h:
+		h.Value.kids
+	case option.None:
+		[]int{}
+	} {
+		let n = layout.Add(t, layoutStyleFor(st, k))
+		layout.Append(t, into, n) catch {
+		case arena.Stale:
+		}
+		(*ids)[k] = n
+		layoutFreshBuild(st, t, k, n, ids)
+	}
+}
+
+// FreshBoxes is the boxes of the same tree laid out from nothing.
+func freshBoxesOf(st mut layoutState) []layout.Box {
+	let mut t = layout.New()
+	let mut rs = layout.Default()
+	rs.Width = layout.Px{Value: float32(st.width)}
+	rs.Height = layout.Px{Value: float32(st.height)}
+	rs.Padding = [4]float32{4, 4, 4, 4}
+	let top = layout.Add(&t, rs)
+	let mut ids = Map[int, layout.Id]{}
+	ids[0] = top
+	layoutFreshBuild(st, &t, 0, top, &ids)
+	with context { layout.Measure: st.metrics } {
+		layout.Layout(&t, top, float32(st.width), float32(st.height)) catch {
+		case arena.Stale:
+		}
+	}
+	let mut out = []layout.Box{}
+	for id in layoutOrder(st, 0, []int{}) {
+		match ids.Get(id) {
+		case option.Some[layout.Id] as b:
+			let box = layout.BoxOf(&t, b.Value) catch {
+			case arena.Stale:
+				layout.Box{X: 0, Y: 0, W: 0, H: 0}
+			}
+			out = out.Append(box)
+		case option.None:
+		}
+	}
+	out
+}
+
+func extentOf(st layoutState) Extent { Extent{Width: st.width, Height: st.height} }
+
+func assetsOf(st layoutState) scene.Assets { scene.Assets{Atlas: st.atlas.Mask, Images: []scene.Image{}} }
+
+func repaintOf(st mut layoutState) Repainted { paintLayout(st) }
+
+func wholeOf(st mut layoutState) scene.Scene { sceneLayout(st) }
+
+func widthOf(st layoutState, run string, size float32) float32 { textWidth(st.metrics, run, size) }
+
+func lineHeightOf(st layoutState, size float32) float32 { textLineHeight(st.metrics, size) }
+
+func linesOf(st layoutState, text string, size float32, wide float32) []string { textLines(st.metrics, text, size, wide) }
+
+func heightOf(st layoutState, text string, size float32, wide float32) float32 { textHeight(st.metrics, text, size, wide) }
+
+// Apply makes e to the tree and lays it out, keeping what it can.
+func Apply(l Layout, e Edit) {
+	l.state.Update(func(st layoutState) layoutState {
+		let mut next = st
+		applyState(&next, e)
+		next
+	})
+}
+
+// Boxes is the kept layout's boxes, in tree order.
+func Boxes(l Layout) []layout.Box {
+	let mut st = l.state.Get()
+	boxesOf(&st)
+}
+
+// FreshBoxes is the boxes of the same tree laid out from nothing.
+func FreshBoxes(l Layout) []layout.Box {
+	let mut st = l.state.Get()
+	freshBoxesOf(&st)
+}
+
+// Extent is the window's size.
+func Extent(l Layout) Extent { extentOf(l.state.Get()) }
+
+// Assets is what the scenes draw from.
+func Assets(l Layout) scene.Assets { assetsOf(l.state.Get()) }
+
+// Repaint is the frame since the last Repaint.
+func Repaint(l Layout) Repainted {
+	sync.Modify(l.state, func(st layoutState) (Repainted, layoutState) {
+		let mut next = st
+		let out = repaintOf(&next)
+		(out, next)
+	})
+}
+
+// Whole is the scene of the tree as it is, damage aside.
+func Whole(l Layout) scene.Scene {
+	sync.Modify(l.state, func(st layoutState) (scene.Scene, layoutState) {
+		let mut next = st
+		let out = wholeOf(&next)
+		(out, next)
+	})
+}
+
+// Width is a run's advance at size.
+func Width(l Layout, run string, size float32) float32 { widthOf(l.state.Get(), run, size) }
+
+// LineHeight is the line height at size.
+func LineHeight(l Layout, size float32) float32 { lineHeightOf(l.state.Get(), size) }
+
+// Lines breaks text greedily at wide.
+func Lines(l Layout, text string, size float32, wide float32) []string { linesOf(l.state.Get(), text, size, wide) }
+
+// Height is text's lines at wide, one line height each.
+func Height(l Layout, text string, size float32, wide float32) float32 { heightOf(l.state.Get(), text, size, wide) }
+
+// ---- Driver over a Screen ----
+
+// Driver is one view over one actor in one window.
+type Driver[W own Screen, S, E, D, F] {
+	w          W,
+	actor      actor.Actor[S, E, D, F],
+	session    ui.Session[S, E, D, F],
+	mirror     ui.Mirror[E],
+	nodes      Map[ui.Id[E], held[E]],
+	root       ui.Id[E],
+	posted     queue.Queue[ui.Event[E]],
+	metrics    Metrics,
+	spots      []spot[E],
+	canvases   []spot[E],
+	viewports  Map[ui.Id[E], ui.Viewport],
+	pressed    option.Option[ui.Id[E]],
+	scrolled   Map[ui.Id[E], float32],
+	names      Map[ui.Id[E], int],
+	named      int,
+	extents    Map[ui.Id[E], float32],
+	boxes      Map[ui.Id[E], layout.Box],
+	width      float32,
+	height     float32,
+	frames     bool,
+	painted    int,
+	tree       layout.Tree,
+	top        layout.Id,
+	lids       Map[ui.Id[E], layout.Id],
+	lkids      Map[ui.Id[E], []ui.Id[E]],
+	lparent    Map[ui.Id[E], ui.Id[E]],
+	lists      Map[ui.Id[E], bool],
+	roomed     Map[ui.Id[E], layout.Style],
+	rebuild    bool,
+	check      bool,
+	differ     option.Option[string],
+	work       int,
+	history    ui.MemoryHistory,
+	soiled     Map[ui.Id[E], bool],
+	drew       Map[ui.Id[E], drawn],
+	keys       Map[ui.Id[E], int],
+	keyed      int,
+	lastSpot   []spot[E],
+	lastCanv   []spot[E],
+	lastSem    []ui.Id[E],
+	lastLook   []lookProbe,
+	lastUnder  []Probe,
+	lastInks   []InkAt,
+	shownFoc   option.Option[ui.Id[E]],
+	shownHov   option.Option[ui.Id[E]],
+	shownAct   option.Option[ui.Id[E]],
+	drawn      int,
+	looked     []lookProbe,
+	underlines []Probe,
+	slants     int,
+	inks       []InkAt,
+	under      option.Option[uint32],
+	shadowed   bool,
+	covers     []cover,
+	semantics  []ui.Id[E],
+	finger     option.Option[fingered[E]],
+	look       ui.TouchLook,
+	insets     ui.Insets,
+	fingerAt   int64,
+	edited     int,
+	tracks     Map[ui.Id[E], ui.TrackState],
+	trackShown Map[ui.Id[E], float64],
+	trackAt    int64,
+	// The scene paint and the screen seam.
+	atlas    font.Atlas,
+	sc       scene.Scene,
+	prev     scene.Scene,
+	opacity  float64,
+	lost     bool,
+	now      int64,
+	keyboard string,
+}
+
+// held is a node of the window's tree and its children, in order.
+type held[E] { node ui.Node[E], kids []ui.Id[E] }
+
+// spot is a node that takes input, where it shows: its box and the part
+// of the window its scrolled ancestors leave visible, in paint order.
+type spot[E] { id ui.Id[E], node ui.Node[E], box layout.Box, clip layout.Box }
+
+// New shows view of a's state in w. room is how many fetch results may
+// wait for the driver to take them.
+func New[E comparable, W own Screen, S, D, F](w own W, a actor.Actor[S, E, D, F], view own func(f mut ui.Frame[E], s S), room int, f font.Font) Driver[W, S, E, D, F] {
+	let posted = queue.New[ui.Event[E]](room)
+	start(w, a, view, posted, func(ev ui.Event[E]) {
+		posted.Push(ev) catch {
+		case queue.Closed:
+		}
+	}, f)
+}
+
+// start shows view of a's state in w; post gets each fetch's result, and
+// Pump and Settle take them from posted.
+func start[E comparable, W own Screen, S, D, F](w own W, a actor.Actor[S, E, D, F], view own func(f mut ui.Frame[E], s S), posted queue.Queue[ui.Event[E]], post own func(ev ui.Event[E]), f font.Font) Driver[W, S, E, D, F] {
+	let (s, first) = ui.Start(a, view, post)
+	let mut session = s
+	let root = ui.SessionRoot(&session)
+	let ext = w.Size()
+	let width = ext.Width
+	let height = ext.Height
+	let mut tree = layout.New()
+	let top = layout.Add(&tree, plainStyle())
+	let mut d = Driver[W, S, E, D, F]{
+		w:          w,
+		actor:      a,
+		session:    session,
+		mirror:     ui.NewMirror[E](root),
+		nodes:      Map[ui.Id[E], held[E]]{},
+		root:       root,
+		posted:     posted,
+		metrics:    NewMetrics(f),
+		spots:      []spot[E]{},
+		canvases:   []spot[E]{},
+		viewports:  Map[ui.Id[E], ui.Viewport]{},
+		pressed:    option.None,
+		scrolled:   Map[ui.Id[E], float32]{},
+		names:      Map[ui.Id[E], int]{},
+		named:      0,
+		extents:    Map[ui.Id[E], float32]{},
+		boxes:      Map[ui.Id[E], layout.Box]{},
+		width:      float32(width),
+		height:     float32(height),
+		frames:     false,
+		painted:    0,
+		tree:       tree,
+		top:        top,
+		lids:       Map[ui.Id[E], layout.Id]{},
+		lkids:      Map[ui.Id[E], []ui.Id[E]]{},
+		lparent:    Map[ui.Id[E], ui.Id[E]]{},
+		lists:      Map[ui.Id[E], bool]{},
+		roomed:     Map[ui.Id[E], layout.Style]{},
+		rebuild:    false,
+		check:      false,
+		differ:     option.None,
+		work:       0,
+		history:    ui.NewMemoryHistory(ui.URL{Path: "/", Query: "", Fragment: ""}),
+		soiled:     Map[ui.Id[E], bool]{},
+		drew:       Map[ui.Id[E], drawn]{},
+		keys:       Map[ui.Id[E], int]{},
+		keyed:      0,
+		lastSpot:   []spot[E]{},
+		lastCanv:   []spot[E]{},
+		lastSem:    []ui.Id[E]{},
+		shownFoc:   option.None,
+		shownHov:   option.None,
+		shownAct:   option.None,
+		drawn:      0,
+		looked:     []lookProbe{},
+		under:      option.None,
+		shadowed:   false,
+		underlines: []Probe{},
+		slants:     0,
+		inks:       []InkAt{},
+		lastLook:   []lookProbe{},
+		lastUnder:  []Probe{},
+		lastInks:   []InkAt{},
+		covers:     []cover{},
+		semantics:  []ui.Id[E]{},
+		finger:     option.None,
+		look:       ui.AndroidTouch(),
+		insets:     ui.NoInsets,
+		fingerAt:   int64(0),
+		edited:     0,
+		tracks:     Map[ui.Id[E], ui.TrackState]{},
+		trackShown: Map[ui.Id[E], float64]{},
+		trackAt:    int64(0),
+		atlas:      newTextAtlas(),
+		sc:         scene.New(paper),
+		prev:       scene.New(0),
+		opacity:    1.0,
+		lost:       false,
+		now:        int64(0),
+		keyboard:   "",
+	}
+	d.nodes[root] = held[E]{node: ui.BoxNode{Style: ui.Plain()}, kids: []ui.Id[E]{}}
+	show(&d, first)
+	d
+}
+
+// show applies one pass's ops, then lays out and paints the window.
+func show[E comparable, W own Screen, S, D, F](d mut Driver[W, S, E, D, F], ops []ui.Op[E]) {
+	ui.Apply(&d.mirror, ops) catch {
+	case ui.BadPatch:
+		return
+	}
+	for op in ops {
+		match op {
+		case ui.Insert[E] as x:
+			d.nodes[x.Id] = held[E]{node: x.Node, kids: []ui.Id[E]{}}
+			place(d, x.Id, x.Parent, x.Before)
+			d.soiled[x.Parent] = true
+			scrollTo(d, x.Id, x.Node)
+			runTrack(d, x.Id, x.Node)
+		case ui.Move[E] as x:
+			unplace(d, x.Parent, x.Id)
+			place(d, x.Id, x.Parent, x.Before)
+			d.soiled[x.Parent] = true
+		case ui.Remove[E] as x:
+			match d.lparent.Get(x.Id) {
+			case option.Some[ui.Id[E]] as p:
+				d.soiled[p.Value] = true
+			case option.None:
+			}
+			drop(d, x.Id)
+		case ui.Set[E] as x:
+			d.soiled[x.Id] = true
+			scrollTo(d, x.Id, x.Node)
+			match d.nodes.Get(x.Id) {
+			case option.Some[held[E]] as h:
+				d.nodes[x.Id] = held[E]{node: x.Node, kids: h.Value.kids}
+			case option.None:
+			}
+			runTrack(d, x.Id, x.Node)
+		case ui.Define:
+		}
+	}
+	if !d.rebuild {
+		keep(d, ops)
+	}
+	let animates = ui.SessionAnimates(&d.session) || tracksMoving(d)
+	if animates != d.frames {
+		d.frames = animates
+		d.w.Frames(animates || fingerMoving(d))
+	}
+	paint(d)
+	// A stopped actor takes no viewport; the next step it is sent fails
+	// actor.Stopped where the caller handles it.
+	report(d) catch {
+	case actor.Stopped, ui.BadPatch:
+	}
+}
+
+// scrollTo scrolls the list id to the offset its pass wrote (RowsNode's
+// Offset) when that is not the window's: a RowsKeeping list brought its
+// row into view. The paint keeps it inside the content, and report tells
+// the session where it went.
+func scrollTo[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], id ui.Id[E], node ui.Node[E]) {
+	match node {
+	case ui.RowsNode as x:
+		let off = fmax(float32(float64(x.Offset)), 0)
+		if off != scrolledBy(d, id) {
+			d.scrolled[id] = off
+			d.soiled[id] = true
+		}
+	case _:
+	}
+}
+
+// report tells the session the viewport of each list the window shows
+// (its scroll offset and its height) when it changed.
+func report[E comparable, W own Screen, S, D, F](d mut Driver[W, S, E, D, F]) fails actor.Stopped | ui.BadPatch {
+	for s in d.spots {
+		match s.node {
+		case ui.RowsNode:
+			if ui.SessionShielded(&d.session, s.id) {
+				continue
+			}
+			let v = ui.Viewport{Offset: ui.Length(float64(scrolledBy(d, s.id))), Height: ui.Length(float64(s.box.H))}
+			if d.viewports.Get(s.id) != (option.Some{Value: v}) {
+				d.viewports[s.id] = v
+				try step(d, ui.Scrolled[E]{Id: s.id, Offset: v.Offset, Height: v.Height})
+				return
+			}
+		case _:
+		}
+	}
+}
+
+// Viewport is the viewport the window last reported for the list
+// labelled label, None before it showed one.
+func Viewport[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], label string) option.Option[ui.Viewport] {
+	match Find(d, label) {
+	case option.Some[ui.Id[E]] as id:
+		d.viewports.Get(id.Value)
+	case option.None:
+		option.None
+	}
+}
+
+// place puts id among parent's children, in front of before or last.
+func place[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], id ui.Id[E], parent ui.Id[E], before option.Option[ui.Id[E]]) {
+	match d.nodes.Get(parent) {
+	case option.Some[held[E]] as p:
+		let mut kids = []ui.Id[E]{}
+		let mut done = false
+		for k in p.Value.kids {
+			if !done && before == (option.Some{Value: k}) {
+				kids = kids.Append(id)
+				done = true
+			}
+			if k != id {
+				kids = kids.Append(k)
+			}
+		}
+		if !done {
+			kids = kids.Append(id)
+		}
+		d.nodes[parent] = held[E]{node: p.Value.node, kids: kids}
+	case option.None:
+	}
+}
+
+// unplace takes id out of parent's children.
+func unplace[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], parent ui.Id[E], id ui.Id[E]) {
+	match d.nodes.Get(parent) {
+	case option.Some[held[E]] as p:
+		let mut kids = []ui.Id[E]{}
+		for k in p.Value.kids {
+			if k != id {
+				kids = kids.Append(k)
+			}
+		}
+		d.nodes[parent] = held[E]{node: p.Value.node, kids: kids}
+	case option.None:
+	}
+}
+
+// drop forgets id and its subtree, and takes it out of its parent.
+func drop[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], id ui.Id[E]) {
+	if !d.rebuild {
+		for l in layersIn[E](d.nodes, id, []ui.Id[E]{}).Append(id) {
+			match d.lids.Get(l) {
+			case option.Some[layout.Id] as b:
+				layout.Remove(&d.tree, b.Value) catch {
+				case arena.Stale:
+				}
+			case option.None:
+			}
+		}
+	}
+	for p, h in d.nodes {
+		for k in h.kids {
+			if k == id {
+				unplace(d, p, id)
+			}
+		}
+	}
+	forget(d, id)
+}
+
+func forget[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], id ui.Id[E]) {
+	match d.nodes.Get(id) {
+	case option.Some[held[E]] as h:
+		for k in h.Value.kids {
+			forget[W, S, E, D, F](d, k)
+		}
+	case option.None:
+	}
+	d.nodes = d.nodes.Delete(id)
+	d.tracks = d.tracks.Delete(id)
+	d.trackShown = d.trackShown.Delete(id)
+	d.scrolled = d.scrolled.Delete(id)
+	d.viewports = d.viewports.Delete(id)
+	d.names = d.names.Delete(id)
+	d.lids = d.lids.Delete(id)
+	d.lkids = d.lkids.Delete(id)
+	d.lparent = d.lparent.Delete(id)
+	d.lists = d.lists.Delete(id)
+	d.roomed = d.roomed.Delete(id)
+	d.boxes = d.boxes.Delete(id)
+	d.extents = d.extents.Delete(id)
+	d.drew = d.drew.Delete(id)
+	d.keys = d.keys.Delete(id)
+	d.soiled = d.soiled.Delete(id)
+	if d.pressed == (option.Some{Value: id}) {
+		d.pressed = option.None
+	}
+}
+
+// kidsOf is id's children in the window's tree.
+func kidsOf[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], id ui.Id[E]) []ui.Id[E] {
+	match d.nodes.Get(id) {
+	case option.Some[held[E]] as h:
+		h.Value.kids
+	case option.None:
+		[]ui.Id[E]{}
+	}
+}
+
+// step steps the session with ev and shows its patch.
+func step[E comparable, W own Screen, S, D, F](d mut Driver[W, S, E, D, F], ev ui.Event[E]) fails actor.Stopped | ui.BadPatch {
+	let was = markOf(d)
+	let ops = try ui.Step(&d.session, ev)
+	if ops.Len() > 0 {
+		show(d, ops)
+	} else if markOf(d) != was {
+		paint(d)
+	}
+	match ev {
+	case ui.Published as p:
+		reread(d, p.Readout)
+	case _:
+	}
+}
+
+// reread paints the window again when a node reads readout id.
+func reread[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], id int) {
+	let mut any = false
+	for n, h in d.nodes {
+		match h.node {
+		case ui.ReadoutNode as x:
+			if x.Readout == id {
+				any = true
+				d.soiled[n] = true
+			}
+		case _:
+		}
+	}
+	if any {
+		paint(d)
+	}
+}
+
+// lookMark is what a step can change in the looks with no op (UG3).
+type lookMark[E] { focus option.Option[ui.Id[E]], shown bool, hover option.Option[ui.Id[E]] }
+
+// markOf is d's lookMark now.
+func markOf[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F]) lookMark[E] {
+	let focus = ui.SessionFocus(&d.session)
+	let shown = match focus {
+	case option.Some[ui.Id[E]] as id:
+		ui.SessionLookState(&d.session, id.Value) == ui.FocusVisible
+	case option.None:
+		false
+	}
+	lookMark[E]{focus: focus, shown: shown, hover: ui.SessionHovered(&d.session)}
+}
+
+// Pump takes every fetch result posted so far, without waiting.
+func Pump[E comparable, W own Screen, S, D, F](d mut Driver[W, S, E, D, F]) fails actor.Stopped | ui.BadPatch {
+	for {
+		match d.posted.Poll() {
+		case option.Some[ui.Event[E]] as ev:
+			try step(d, ev.Value)
+		case option.None:
+			return
+		}
+	}
+}
+
+// Settle waits until no fetch is in flight and every posted result is
+// taken, as ui.Settle does.
+func Settle[E comparable, W own Screen, S, D, F](d mut Driver[W, S, E, D, F]) fails actor.Stopped | ui.BadPatch {
+	for ui.InFlight(&d.session) > 0 || d.posted.Len() > 0 {
+		let ev = d.posted.Pop() catch {
+		case queue.Closed:
+			return
+		}
+		try step(d, ev)
+	}
+}
+
+// Shapes is what the window shows, as the patches built it.
+func Shapes[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F]) []ui.Shape[E] { ui.ShownShapesIn(&d.session, ui.MirrorShape(&d.mirror)) }
+
+// StateOf is the actor's state.
+func StateOf[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F]) S { d.actor.State() }
+
+// Reference makes d lay out a tree built anew from its nodes at every
+// paint.
+func Reference[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F]) {
+	d.rebuild = true
+	paint(d)
+}
+
+// Check makes d build the reference tree beside the kept one at every
+// paint and compare every node's box.
+func Check[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F]) {
+	d.check = true
+	paint(d)
+}
+
+// Differs is the first box where the kept tree and the reference differed.
+func Differs[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F]) option.Option[string] { d.differ }
+
+// LaidOut is how many boxes the last paint's layouts computed.
+func LaidOut[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F]) int {
+	if d.rebuild {
+		return d.lids.Len()
+	}
+	d.work
+}
+
+// Painted is how many paint lists the driver has given the window.
+func Painted[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F]) int { d.painted }
+
+// Drawn is how many nodes the last paint drew anew.
+func Drawn[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F]) int { d.drawn }
+
+// FocusId is the focused node, None for none.
+func FocusId[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F]) option.Option[ui.Id[E]] { ui.SessionFocus(&d.session) }
+
+// FocusNode is what the focused node shows, None for none.
+func FocusNode[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F]) option.Option[ui.Node[E]] {
+	match focused(d) {
+	case option.Some[spot[E]] as s:
+		option.Some{Value: s.Value.node}
+	case option.None:
+		option.None
+	}
+}
+
+// Probe is a place where a node's fill shows, and the fill's color.
+type Probe { Label string, X int, Y int, Color uint32 }
+
+// InkAt is the ink a Text or a Readout was drawn in.
+type InkAt { Label string, Ink ui.Ink }
+
+// Inks are the inks the last paint drew each Text and Readout in.
+func Inks[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F]) []InkAt { d.inks }
+
+// Slants is how many italic runs the last paint asked for.
+func Slants[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F]) int { d.slants }
+
+// Probes are the probes of the nodes on screen whose probe point no clip cuts.
+func Probes[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F]) []Probe {
+	let mut out = lookProbes(d)
+	for u in d.underlines {
+		out = out.Append(u)
+	}
+	for i, s in d.spots {
+		let b = s.box
+		let mut x = b.X + b.W/2
+		let mut y = b.Y + 3
+		let mut color = accent
+		let mut label = ""
+		match s.node {
+		case ui.CheckNode[E] as c:
+			if !c.Checked {
+				continue
+			}
+			label = c.Label
+			x = b.X + mark/2
+			y = b.Y + b.H/2
+			color = accent
+		case ui.ToggleNode as t:
+			label = t.Label
+			x = if t.On { b.X + 4 } else { b.X + switchW - 6 }
+			y = b.Y + b.H/2
+			color = if t.On { accent } else { track }
+		case _:
+			continue
+		}
+		let cx = float32(int(x))
+		let cy = float32(int(y))
+		let c = s.clip
+		if cx >= c.X && cy >= c.Y && cx < c.X+c.W && cy < c.Y+c.H && !coveredSpot(d, i, int(x), int(y)) {
+			out = out.Append(Probe{Label: label, X: int(x), Y: int(y), Color: color})
+		}
+	}
+	for s in d.canvases {
+		match s.node {
+		case ui.CanvasNode as cv:
+			match canvasProbe(cv.Paint, s.box) {
+			case option.Some[shown] as p:
+				let px = int(p.Value.at.X)
+				let py = int(p.Value.at.Y)
+				let cx = float32(px)
+				let cy = float32(py)
+				let c = cut(s.clip, s.box)
+				if cx >= c.X && cy >= c.Y && cx < c.X+c.W && cy < c.Y+c.H {
+					out = out.Append(Probe{Label: cv.Label, X: px, Y: py, Color: p.Value.color})
+				}
+			case option.None:
+			}
+		case _:
+		}
+	}
+	out
+}
+
+// Focus is the label of the focused node, None for none.
+func Focus[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F]) option.Option[string] {
+	match focused(d) {
+	case option.Some[spot[E]] as s:
+		labelOf(s.Value.node)
+	case option.None:
+		option.None
+	}
+}
+
+// Serve feeds the screen's inputs to d until the screen is lost or closes.
+func Serve[E comparable, W own Screen, S, D, F](d mut Driver[W, S, E, D, F]) fails actor.Stopped | ui.BadPatch {
+	for {
+		let next = d.w.Next() catch {
+		case ScreenLost:
+			return
+		}
+		Feed(d, next) catch {
+		case ui.Closed:
+			return
+		case actor.Stopped as e:
+			return e
+		case ui.BadPatch as e:
+			return e
+		}
+		Pump(d) catch {
+		case actor.Stopped as e:
+			return e
+		case ui.BadPatch as e:
+			return e
+		}
+	}
+}
+
+// semantic adds the Semantic node id to the accessibility tree.
+func semantic[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], id ui.Id[E], n ui.Node[E], b layout.Box, focus bool) {
+	let a = ui.AccessOf(&d.mirror, id)
+	let value = match a.Value {
+	case option.Some[string] as v:
+		v.Value
+	case option.None:
+		""
+	}
+	access(d, id, RoleGroup, a.Name, value, b, false, focus)
+	d.semantics = d.semantics.Append(id)
+}
+
+// statesOf is the WAI-ARIA states a holds.
+func statesOf(a ui.Access) []string {
+	let mut out = []string{}
+	if a.Disabled {
+		out = out.Append("disabled")
+	}
+	if a.Checked == (option.Some{Value: true}) {
+		out = out.Append("checked")
+	}
+	if a.Mixed {
+		out = out.Append("mixed")
+	}
+	if a.Selected == (option.Some{Value: true}) {
+		out = out.Append("selected")
+	}
+	if a.Expanded == (option.Some{Value: true}) {
+		out = out.Append("expanded")
+	}
+	if a.Busy {
+		out = out.Append("busy")
+	}
+	if a.Invalid {
+		out = out.Append("invalid")
+	}
+	if a.MultiSelectable {
+		out = out.Append("multiselectable")
+	}
+	out
+}
+
+// Semantics are the Semantic nodes the last paint put in the accessibility tree.
+func Semantics[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F]) []ui.Id[E] { d.semantics }
+
+// AccessName is the id of the node id in the accessibility tree.
+func AccessName[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], id ui.Id[E]) option.Option[int] { d.names.Get(id) }
+
+// AccessAt is the node id names as std ui reads it on the mirror.
+func AccessAt[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], id ui.Id[E]) ui.Access { ui.AccessOf(&d.mirror, id) }
+
+// RelationsAt is the relations of the node id names on the mirror.
+func RelationsAt[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], id ui.Id[E]) []ui.Related[E] { ui.RelationsIn(&d.mirror, id) }
+
+// TreeLines is the screen as ui.TreeOf gives it, with the boxes of the last paint.
+func TreeLines[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F]) []string {
+	let mut boxes = Map[ui.Id[E], ui.Rect]{}
+	for id, b in d.boxes {
+		boxes[id] = rectOf(b)
+	}
+	let mut out = []string{}
+	for e in ui.TreeOf(&d.mirror, boxes) {
+		out = out.Append(ui.TreeLine(e))
+	}
+	out
+}
+
+// boxOf is a layout box, zero when its id is stale.
+func boxOf(t mut layout.Tree, id layout.Id) layout.Box {
+	layout.BoxOf(t, id) catch {
+	case arena.Stale:
+		layout.Box{X: 0, Y: 0, W: 0, H: 0}
+	}
+}

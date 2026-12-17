@@ -9,6 +9,7 @@ import landqueue/intake
 import landqueue/land
 import landqueue/memory
 import landqueue/queue
+import maps
 import option
 import slices
 import strings
@@ -25,7 +26,8 @@ type Report { Lines []string, Facts []queue.Fact, Snapshot queue.Snapshot }
 
 // Pass is one pass over heads: (1) intake.Admit, each outcome recorded as
 // queue.IntakeHead decides (a head left for later writes nothing); (2)
-// when a given head is InTrial, one batch of them on the hub's main,
+// when a head is InTrial (given now, or stored with its record by an
+// earlier pass), one batch of them on the hub's main,
 // numbered by the next group: BATCH qN STARTED, StartBatch, batch.Verify,
 // then EndBatch of the GREEN and RED heads, PlaceHold of the HELD ones
 // and AbortBatch of those it did not run, each UNIT line appended to
@@ -38,10 +40,10 @@ func Pass(c Config, heads []intake.Head, read own func(path string) string) Repo
 		match o {
 		case intake.Classified as k:
 			lines = lines.Append("INTAKE \(k.Head.Branch) \(k.Head.Commit) \(className(k.Class))" + (if k.Why == "" { "" } else { ": " + k.Why }))
-			facts = facts.Concat(try decide(c, queue.WriteIntake, queue.IntakeHead{Head: k.Head.Commit, Class: k.Class, Member: queue.MemberNo}, []string{}))
+			facts = facts.Concat(try decide(c, queue.WriteIntake, queue.IntakeHead{Head: k.Head.Commit, Class: k.Class, Member: queue.MemberNo, Record: recordOf(k.Head)}, []string{}))
 		case intake.AlreadyIn as a:
 			lines = lines.Append("INTAKE \(a.Head.Branch) \(a.Head.Commit) ALREADY IN")
-			facts = facts.Concat(try decide(c, queue.WriteIntake, queue.IntakeHead{Head: a.Head.Commit, Class: queue.IntakeIn, Member: queue.MemberYes{Commit: a.Head.Commit}}, []string{}))
+			facts = facts.Concat(try decide(c, queue.WriteIntake, queue.IntakeHead{Head: a.Head.Commit, Class: queue.IntakeIn, Member: queue.MemberYes{Commit: a.Head.Commit}, Record: recordOf(a.Head)}, []string{}))
 		case intake.Later as l:
 			lines = lines.Append("INTAKE \(l.Head.Branch) \(l.Head.Commit) LATER: \(l.Why)")
 		}
@@ -78,7 +80,14 @@ law OnePassLosesNoHeadAndRecordsWhatItDecided(trialHeld bool, held bool, red boo
 	good
 }
 
-// batchOf is the pass's batch of its InTrial heads: its lines and facts.
+// recordOf is the record intake keeps of a head: its unit is its branch.
+func recordOf(h intake.Head) queue.HeadRecord {
+	queue.HeadRecord{Unit: h.Branch, Branch: h.Branch, Paths: h.Paths}
+}
+
+// batchOf is the pass's batch of its InTrial heads: the given ones in
+// order, then those an earlier pass stored, by commit, each by its
+// record. Its lines and facts.
 func batchOf(c Config, heads []intake.Head, read own func(path string) string) ([]string, []queue.Fact) fails queue.StoreFailed needs queue.Git | queue.Lanes | queue.BoundedRunner | queue.Lock | queue.Store | queue.Remote | time.Clock {
 	let s = try queue.Store.Load()
 	let mut taken = []batch.Head{}
@@ -87,6 +96,16 @@ func batchOf(c Config, heads []intake.Head, read own func(path string) string) (
 		if queue.HeadOf(s, h.Commit) == queue.InTrial && !slices.Contains(commits, h.Commit) {
 			taken = taken.Append(batch.Head{Commit: h.Commit, Unit: h.Branch})
 			commits = commits.Append(h.Commit)
+		}
+	}
+	for h in slices.Sorted(maps.Keys(s.Records)) {
+		match s.Records.Get(h) {
+		case option.Some[queue.HeadRecord] as r:
+			if queue.HeadOf(s, h) == queue.InTrial && !slices.Contains(commits, h) {
+				taken = taken.Append(batch.Head{Commit: h, Unit: r.Value.Unit})
+				commits = commits.Append(h)
+			}
+		case option.None:
 		}
 	}
 	if taken.Len() == 0 {
@@ -223,14 +242,16 @@ func passHeads() []intake.Head {
 	[]intake.Head{intake.Head{Branch: "u0", Commit: "h0", Paths: []string{}}, intake.Head{Branch: "u1", Commit: "h1", Paths: []string{}}}
 }
 
-// passOnce runs one pass in memory: b the hub's and origin's main, h0 and
-// h1 off it, the trial at b. The DAG has no symbolic HEAD, so a commit
-// named HEAD with no parent stands for the trial's: no head is in it yet.
-// u0 is on the hold list when held, u1's done.cmd fails when red, the
-// merge check fails when checkFails, and trial.lock is held by another
-// when trialHeld. It is the pass's report, the snapshot the store loads
-// after it, and whether the pass ended without a store failure.
-func passOnce(trialHeld bool, held bool, red bool, checkFails bool) (Report, queue.Snapshot, bool) {
+// passWorld is a pass's providers in memory, one store across its passes.
+type passWorld { git memory.Git, lanes memory.Lanes, lock memory.Lock, store memory.Store, runner memory.Runner, remote memory.Remote, check memory.ScriptedCheck, trial string }
+
+// worldOf is the memory world of a pass: b the hub's and origin's main,
+// h0 and h1 off it, the trial at b. The DAG has no symbolic HEAD, so a
+// commit named HEAD with no parent stands for the trial's: no head is in
+// it yet. u1's done.cmd fails when red, the merge check fails when
+// checkFails, and trial.lock is held by another when trialHeld. It is
+// None when the world cannot be made.
+func worldOf(trialHeld bool, red bool, checkFails bool) Option[passWorld] {
 	let mut commits = Map[string, memory.Commit]{"b": memory.Commit{Parents: []string{}, Files: Map[string, string]{"README": "x"}}}
 	commits["HEAD"] = memory.Commit{Parents: []string{}, Files: Map[string, string]{}}
 	commits["h0"] = memory.Commit{Parents: []string{"b"}, Files: Map[string, string]{"README": "x", "u0.txt": "0"}}
@@ -238,43 +259,84 @@ func passOnce(trialHeld bool, held bool, red bool, checkFails bool) (Report, que
 	let g = memory.NewGit(commits, Map[string, string]{"refs/heads/main": "b", "refs/remotes/origin/main": "b"})
 	let lanes = memory.LanesOf(g)
 	let lock = memory.NewLock("lq")
-	let store = memory.NewStore(lock)
 	let trial = lanes.Create("trial", "b") catch {
 	case queue.GitFailed:
-		return (Report{Lines: []string{}, Facts: []queue.Fact{}, Snapshot: queue.Fresh()}, queue.Fresh(), false)
+		return option.None
 	}
 	if trialHeld {
 		let _ = memory.Acquire(memory.As(lock, "other"), intake.TrialLock, 0s) catch {
 		case queue.GitFailed:
-			return (Report{Lines: []string{}, Facts: []queue.Fact{}, Snapshot: queue.Fresh()}, queue.Fresh(), false)
+			return option.None
 		}
 	}
 	let dir = "/lanes/acc-q1"
-	let build = []string{"build"}
 	let mut script = Map[string, queue.RunResult]{}
-	script[memory.RunKey(dir, build)] = queue.RunResult{Status: 0, TimedOut: false, LogPath: ""}
+	script[memory.RunKey(dir, []string{"build"})] = queue.RunResult{Status: 0, TimedOut: false, LogPath: ""}
 	script[memory.RunKey(dir, []string{"sh", "done-u0"})] = queue.RunResult{Status: 0, TimedOut: false, LogPath: ""}
 	script[memory.RunKey(dir, []string{"sh", "done-u1"})] = queue.RunResult{Status: if red { 1 } else { 0 }, TimedOut: false, LogPath: ""}
-	let runner = memory.NewRunner(script)
-	let remote = memory.NewRemote(g, "/hub", "")
 	let check = memory.NewCheck(g, Map[string, []string]{}, if checkFails { []string{"go vet ./..."} } else { []string{} })
+	option.Some[passWorld]{Value: passWorld{git: g, lanes: lanes, lock: lock, store: memory.NewStore(lock), runner: memory.NewRunner(script), remote: memory.NewRemote(g, "/hub", ""), check: check, trial: trial.Dir}}
+}
+
+// configOf is a pass's settings in w: u0 on the hold list when held, the
+// hub hub (a hub the world has no main of stops the batch before it
+// starts).
+func configOf(w passWorld, held bool, hub string) Config {
 	let units = Map[string, batch.UnitChecks]{"u0": batch.UnitChecks{Done: []string{"sh", "done-u0"}, Accept: []string{}}, "u1": batch.UnitChecks{Done: []string{"sh", "done-u1"}, Accept: []string{}}}
-	let c = Config{
-		Intake: intake.Config{Repo: "/hub", Remote: "", Main: "b", Floor: "", OracleBase: "b", Trial: trial.Dir, Hold: if held { []string{"u0"} } else { []string{} }},
-		Batch:  batch.Plan{Name: "", Repo: "/hub", Base: "", Heads: []batch.Head{}, Units: units, Build: build, Shared: []batch.Step{}, Fixpoint: []string{}, Module: "m", Bounds: queue.Bounds{MemoryMaxBytes: 8589934592, NoSwap: true, Deadline: 1800s, Nice: 19, MaxProcs: 6, Slots: []int{15}, LogPath: ""}, Logs: "logs"},
-		Land:   land.Config{Hub: "/hub", Remote: "origin", Lanes: "lq-land", LockWait: 0s},
+	Config{
+		Intake: intake.Config{Repo: "/hub", Remote: "", Main: "b", Floor: "", OracleBase: "b", Trial: w.trial, Hold: if held { []string{"u0"} } else { []string{} }, BaselineReds: []string{}, Derived: []string{}, Commands: []string{}, CheckTrial: false},
+		Batch:  batch.Plan{Name: "", Repo: "/hub", Base: "", Heads: []batch.Head{}, Units: units, Build: []string{"build"}, Shared: []batch.Step{}, Fixpoint: []string{}, Module: "m", Bounds: queue.Bounds{MemoryMaxBytes: 8589934592, NoSwap: true, Deadline: 1800s, Nice: 19, MaxProcs: 6, Slots: []int{15}, LogPath: ""}, Logs: "logs"},
+		Land:   land.Config{Hub: hub, Remote: "origin", Lanes: "lq-land", LockWait: 0s},
 		Wait:   0s,
 	}
+}
+
+// passIn runs one pass over heads in w and is its report, the snapshot
+// the store loads after it, and whether the pass ended without a store
+// failure.
+func passIn(w passWorld, c Config, heads []intake.Head) (Report, queue.Snapshot, bool) {
 	let read = func(path string) string { "" }
-	with context { queue.Git: g, queue.Ancestry: fixedBase{base: "b"}, queue.Lanes: lanes, queue.BoundedRunner: runner, queue.Lock: lock, queue.Store: store, queue.Remote: remote, queue.MergeCheck: check, time.Clock: time.NewManual(0) } {
-		let r = Pass(c, passHeads(), read) catch {
+	with context { queue.Git: w.git, queue.Ancestry: fixedBase{base: "b"}, queue.Lanes: w.lanes, queue.BoundedRunner: w.runner, queue.Lock: w.lock, queue.Store: w.store, queue.Remote: w.remote, queue.MergeCheck: w.check, time.Clock: time.NewManual(0) } {
+		let r = Pass(c, heads, read) catch {
 		case queue.StoreFailed:
 			return (Report{Lines: []string{}, Facts: []queue.Fact{}, Snapshot: queue.Fresh()}, queue.Fresh(), false)
 		}
-		let after = store.Load() catch {
+		let after = w.store.Load() catch {
 		case queue.StoreFailed:
 			return (r, queue.Fresh(), false)
 		}
 		(r, after, true)
 	}
+}
+
+// passOnce runs one pass over passHeads in a fresh world (worldOf, with
+// u0 on the hold list when held).
+func passOnce(trialHeld bool, held bool, red bool, checkFails bool) (Report, queue.Snapshot, bool) {
+	match worldOf(trialHeld, red, checkFails) {
+	case option.Some[passWorld] as w:
+		passIn(w.Value, configOf(w.Value, held, "/hub"), passHeads())
+	case option.None:
+		(Report{Lines: []string{}, Facts: []queue.Fact{}, Snapshot: queue.Fresh()}, queue.Fresh(), false)
+	}
+}
+
+// RestartPassBatchesStoredInTrialHeads: a pass that admits two heads but
+// cannot reach the hub leaves them InTrial with intake's records in the
+// store; a later pass (a restart's) given no head batches them by those
+// records and lands the green ones: u0 lands, u1 lands unless its
+// done.cmd fails, when it is refused.
+law RestartPassBatchesStoredInTrialHeads(red bool) {
+	let w = match worldOf(false, red, false) {
+	case option.Some[passWorld] as got:
+		got.Value
+	case option.None:
+		return false
+	}
+	let (_, first, ok1) = passIn(w, configOf(w, false, "/nonexistent/lq-hub"), passHeads())
+	let (_, second, ok2) = passIn(w, configOf(w, false, "/hub"), []intake.Head{})
+	let mut ok = ok1 && ok2
+	for h in passHeads() {
+		ok = ok && queue.HeadOf(first, h.Commit) == queue.InTrial && first.Records.Get(h.Commit) == option.Some[queue.HeadRecord]{Value: recordOf(h)}
+	}
+	ok && queue.HeadOf(second, "h0") == queue.Landed && queue.HeadOf(second, "h1") == (if red { queue.Refused } else { queue.Landed })
 }

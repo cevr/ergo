@@ -34,6 +34,49 @@ func Load(r Route) Page fails journal.Missing needs journal.Journal {
 	}
 }
 
+// LoadFailsMissingOnDanglingRelatedSlug: an entry that points to a slug
+// the journal lacks fails as that slug's Missing, while an entry whose
+// related slug exists loads with it.
+law LoadFailsMissingOnDanglingRelatedSlug(body string, extra string) {
+	let missing = "gone-" + journal.Slug(extra)
+	let dangling = journal.Entry{Slug: "first-note", Title: body, Day: "2026-01-02", Body: []string{}, Related: []string{missing}}
+	let intact = memory.NewJournal([]journal.Entry{
+		journal.Entry{Slug: "first-note", Title: body, Day: "2026-01-02", Body: []string{}, Related: []string{"second-note"}},
+		journal.Entry{Slug: "second-note", Title: "Second", Day: "2026-01-01", Body: []string{}, Related: []string{}},
+	})
+	let good = with context { journal.Journal: intact } {
+		let p = Load(Entry{Slug: "first-note"}) catch {
+		case journal.Missing:
+			return false
+		}
+		match p {
+		case EntryPage as e:
+			e.Related.Len() == 1
+		case IndexPage:
+			false
+		case FeedPage:
+			false
+		}
+	}
+	if !good {
+		return false
+	}
+	with context { journal.Journal: memory.NewJournal([]journal.Entry{dangling}) } {
+		let p = Load(Entry{Slug: "first-note"}) catch {
+		case journal.Missing as m:
+			return m.Slug == missing
+		}
+		match p {
+		case EntryPage:
+			false
+		case IndexPage:
+			false
+		case FeedPage:
+			false
+		}
+	}
+}
+
 // Listed is every route the site builds: the index, the feed and each
 // entry (law EveryPageIsListed).
 func Listed() []Route needs journal.Journal {
@@ -92,7 +135,7 @@ func journalOf(entries []journal.Entry) memory.Journal {
 law BuiltEqualsServed(entries []journal.Entry) {
 	with context { journal.Journal: journalOf(entries) } {
 		let diffs = static.Differences(New(origin), Listed()) catch {
-		case _:
+		case journal.Missing, static.BadPath:
 			return false
 		}
 		diffs.Len() == 0

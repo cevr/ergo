@@ -1,4 +1,4 @@
-# scripts/opcount: `llmbench bench policy N` asks N times by Generate
+# ergo record of the native-route binary: `llmbench bench policy N` asks N times by Generate
 # through Metered{Retry{Fallback{Scripted}}} (wf10 L2), each a one-delta
 # reply that succeeds at once; the cost of one ask is the slope between
 # the two sizes. The control is hand Go: a script function, a fallback

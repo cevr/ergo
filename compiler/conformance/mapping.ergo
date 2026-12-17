@@ -1,0 +1,575 @@
+// Effect conformance mapping validation, the Ergo twin of
+// scripts/conformance/mapping.go's validateMapping. The mapping is checked
+// against the pinned Effect commit, a closed schema, unique case ids, the
+// status/evidence rules, and tracked Go or Ergo evidence declarations read
+// through fs.Files. Valid claims are returned sorted by (evidenceKey,
+// caseID).
+
+import fs
+import fstest
+import option
+import slices
+import strings
+import utf8
+
+// MappingError is the failure of mapping validation.
+type MappingError { Message string }
+
+// EvidenceKind is how an evidence test runs: a Go test or an Ergo test/law.
+type EvidenceKind =
+	| GoEvidence{}
+	| ErgoEvidence{}
+
+// EvidenceClaim is one case an evidence test claims to prove.
+type EvidenceClaim {
+	Kind        EvidenceKind,
+	EvidenceKey string,
+	Test        string,
+	CaseID      string,
+	File        string,
+}
+
+let pinnedEffectCommit = "460272d30457f4697d8b8c52cad41caccbcace08"
+
+func confField(value ConfValue, key string) ConfValue {
+	match value {
+	case ConfObject as object:
+		for field in object.Fields {
+			if field.Key == key {
+				return field.Value
+			}
+		}
+		ConfNull
+	case _:
+		ConfNull
+	}
+}
+
+func confStringField(value ConfValue, key string) string {
+	match confField(value, key) {
+	case ConfString as s:
+		s.Value
+	case _:
+		""
+	}
+}
+
+func confListField(value ConfValue, key string) ([]ConfValue, bool) {
+	match confField(value, key) {
+	case ConfList as l:
+		(l.Items, true)
+	case _:
+		([]ConfValue{}, false)
+	}
+}
+
+func confIsString(value ConfValue) bool {
+	match value {
+	case ConfString:
+		true
+	case _:
+		false
+	}
+}
+
+func mappingSeen(seen Map[string, bool], key string) bool {
+	match seen.Get(key) {
+	case option.Some[bool] as v:
+		v.Value
+	case option.None:
+		false
+	}
+}
+
+func isNameRune(r rune) bool {
+	let n = int(r)
+	n >= int('A') && n <= int('Z') || n >= int('a') && n <= int('z') || n >= int('0') && n <= int('9') || r == '_'
+}
+
+func isCaseRune(r rune) bool {
+	let n = int(r)
+	n >= int('a') && n <= int('z') || n >= int('0') && n <= int('9') || r == '.' || r == '-'
+}
+
+func isValidCaseID(id string) bool {
+	if !strings.HasPrefix(id, "effect.") || id.Len() <= "effect.".Len() {
+		return false
+	}
+	let rest = id["effect.".Len():id.Len()]
+	let mut at = 0
+	for at < rest.Len() {
+		let decoded = utf8.DecodeRuneInString(rest[at:rest.Len()])
+		if !isCaseRune(decoded.Rune) {
+			return false
+		}
+		at = at + decoded.Size
+	}
+	true
+}
+
+func isValidGoTestName(name string) bool {
+	if !strings.HasPrefix(name, "Test") || name.Len() == "Test".Len() {
+		return false
+	}
+	let rest = name["Test".Len():name.Len()]
+	let mut at = 0
+	for at < rest.Len() {
+		let decoded = utf8.DecodeRuneInString(rest[at:rest.Len()])
+		if !isNameRune(decoded.Rune) {
+			return false
+		}
+		at = at + decoded.Size
+	}
+	true
+}
+
+func isValidErgoName(name string) bool {
+	if name == "" {
+		return false
+	}
+	for segment in strings.Split(name, ".") {
+		if segment == "" {
+			return false
+		}
+		let mut at = 0
+		for at < segment.Len() {
+			let decoded = utf8.DecodeRuneInString(segment[at:segment.Len()])
+			if !isNameRune(decoded.Rune) {
+				return false
+			}
+			at = at + decoded.Size
+		}
+	}
+	true
+}
+
+func lastSegment(name string) string {
+	let at = strings.LastIndex(name, ".")
+	if at < 0 {
+		name
+	} else {
+		name[at+1 : name.Len()]
+	}
+}
+
+func dirOf(path string) string {
+	let at = strings.LastIndex(path, "/")
+	if at < 0 {
+		"."
+	} else {
+		path[0:at]
+	}
+}
+
+func packageOf(file string) string {
+	let dir = dirOf(file)
+	if dir == "." {
+		"."
+	} else {
+		"./" + dir
+	}
+}
+
+func isUpstreamTestFile(path string) bool {
+	let parts = PathParts(path)
+	if parts.Len() < 2 {
+		return false
+	}
+	for part in parts[0 : parts.Len()-1] {
+		if part == "test" || part == "tests" || part == "typetest" || part == "test-dts" {
+			return true
+		}
+	}
+	false
+}
+
+func isPositiveLine(value ConfValue) bool {
+	match value {
+	case ConfInt as v:
+		v.Text != "0" && !strings.HasPrefix(v.Text, "-")
+	case _:
+		false
+	}
+}
+
+func isGoTargets(value ConfValue) bool {
+	match value {
+	case ConfList as l:
+		if l.Items.Len() != 1 {
+			return false
+		}
+		match l.Items[0] {
+		case ConfString as s:
+			s.Value == "go"
+		case _:
+			false
+		}
+	case _:
+		false
+	}
+}
+
+func isErgoTargets(value ConfValue) bool {
+	match value {
+	case ConfList as l:
+		if l.Items.Len() == 0 || l.Items.Len() > 2 {
+			return false
+		}
+		let mut seenGo = false
+		let mut seenErgo = false
+		for item in l.Items {
+			match item {
+			case ConfString as s:
+				if s.Value == "go" {
+					if seenGo {
+						return false
+					}
+					seenGo = true
+				} else if s.Value == "ergo" {
+					if seenErgo {
+						return false
+					}
+					seenErgo = true
+				} else {
+					return false
+				}
+			case _:
+				return false
+			}
+		}
+		seenErgo
+	case _:
+		false
+	}
+}
+
+func isTracked(tracked Map[string, bool], file string) bool {
+	mappingSeen(tracked, file)
+}
+
+func readEvidenceFile(file string) string fails MappingError needs fs.Files {
+	let text = fs.Files.ReadFile("/" + file) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return MappingError{"evidence file is unavailable for " + file}
+	}
+	text
+}
+
+func ergoModExists(candidate string) bool needs fs.Files {
+	let path = if candidate == "." { "/ergo.mod" } else { "/" + candidate + "/ergo.mod" }
+	let text = fs.Files.ReadFile(path) catch {
+	case _:
+		""
+	}
+	text != ""
+}
+
+func hasErgoModule(file string) bool needs fs.Files {
+	let mut candidate = dirOf(file)
+	for {
+		if ergoModExists(candidate) {
+			return true
+		}
+		if candidate == "." {
+			return false
+		}
+		candidate = dirOf(candidate)
+	}
+}
+
+func ergoDeclaredName(text string, name string) bool {
+	for line in strings.Split(text, "\n") {
+		let trimmed = strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "//") {
+			continue
+		}
+		for keyword in []string{"test ", "law "} {
+			if strings.HasPrefix(trimmed, keyword) {
+				let rest = strings.TrimSpace(trimmed[keyword.Len():trimmed.Len()])
+				let mut end = 0
+				for end < rest.Len() {
+					let decoded = utf8.DecodeRuneInString(rest[end:rest.Len()])
+					if !isNameRune(decoded.Rune) {
+						break
+					}
+					end = end + decoded.Size
+				}
+				if end > 0 && rest[0:end] == name {
+					return true
+				}
+			}
+		}
+	}
+	false
+}
+
+func goRunsCase(text string, testName string, caseID string) bool {
+	strings.Contains(text, "func "+testName+"(") && strings.Contains(text, ".Run(\""+caseID+"\"")
+}
+
+func claimPresent(claims []EvidenceClaim, claim EvidenceClaim) bool {
+	for other in claims {
+		if other.EvidenceKey == claim.EvidenceKey && other.Test == claim.Test && other.CaseID == claim.CaseID && other.File == claim.File {
+			match other.Kind {
+			case GoEvidence:
+				match claim.Kind {
+				case GoEvidence:
+					return true
+				case ErgoEvidence:
+				}
+			case ErgoEvidence:
+				match claim.Kind {
+				case ErgoEvidence:
+					return true
+				case GoEvidence:
+				}
+			}
+		}
+	}
+	false
+}
+
+// ValidateMapping validates a decoded Effect conformance mapping and
+// returns its evidence claims sorted ascending by (evidenceKey, caseID).
+// Evidence files are read through fs.Files at "/" + file and must be in
+// tracked.
+func ValidateMapping(mapping ConfValue, tracked Map[string, bool]) []EvidenceClaim fails MappingError needs fs.Files {
+	if !HasExactKeys(mapping, []string{"schemaVersion", "sourceCommit", "cases"}) {
+		return MappingError{"mapping schema or upstream pin is invalid"}
+	}
+	match confField(mapping, "schemaVersion") {
+	case ConfInt as v:
+		if v.Text != "1" {
+			return MappingError{"mapping schema or upstream pin is invalid"}
+		}
+	case _:
+		return MappingError{"mapping schema or upstream pin is invalid"}
+	}
+	if confStringField(mapping, "sourceCommit") != pinnedEffectCommit {
+		return MappingError{"mapping schema or upstream pin is invalid"}
+	}
+	let (cases, casesOk) = confListField(mapping, "cases")
+	if !casesOk || cases.Len() == 0 {
+		return MappingError{"mapping cases must be a nonempty list"}
+	}
+	let mut ids = Map[string, bool]{}
+	let mut upstreamSeen = Map[string, bool]{}
+	let mut claims = []EvidenceClaim{}
+	for caseValue in cases {
+		if !HasExactKeys(caseValue, []string{"id", "status", "upstream", "behavior", "limits", "evidence"}) {
+			return MappingError{"mapping case fields are invalid"}
+		}
+		let identity = confStringField(caseValue, "id")
+		if !confIsString(confField(caseValue, "id")) || !isValidCaseID(identity) {
+			return MappingError{"mapping case id is invalid or duplicated"}
+		}
+		if mappingSeen(ids, identity) {
+			return MappingError{"mapping case id is invalid or duplicated"}
+		}
+		ids = ids.Put(identity, true)
+		let status = confStringField(caseValue, "status")
+		if status != "covered" && status != "difference" && status != "pending" && status != "unsupported" {
+			return MappingError{"invalid status for " + identity}
+		}
+		for key in []string{"behavior", "limits"} {
+			if !confIsString(confField(caseValue, key)) || strings.TrimSpace(confStringField(caseValue, key)) == "" {
+				return MappingError{"behavior and limits are required for " + identity}
+			}
+		}
+		let upstream = confField(caseValue, "upstream")
+		if !HasExactKeys(upstream, []string{"file", "line", "label"}) {
+			return MappingError{"invalid upstream case for " + identity}
+		}
+		let upstreamPath = SafeRelativePath(confField(upstream, "file")) catch {
+		case ConfError as e:
+			return MappingError{e.Message}
+		}
+		if !isUpstreamTestFile(upstreamPath) || !isPositiveLine(confField(upstream, "line")) || !confIsString(confField(upstream, "label")) || strings.TrimSpace(confStringField(upstream, "label")) == "" {
+			return MappingError{"upstream target is invalid for " + identity}
+		}
+		let lineText = match confField(upstream, "line") {
+		case ConfInt as v:
+			v.Text
+		case _:
+			""
+		}
+		let upstreamKey = upstreamPath + "#" + lineText
+		if mappingSeen(upstreamSeen, upstreamKey) {
+			return MappingError{"duplicate upstream case for " + identity}
+		}
+		upstreamSeen = upstreamSeen.Put(upstreamKey, true)
+		let (evidence, evidenceOk) = confListField(caseValue, "evidence")
+		let needsEvidence = status == "covered" || status == "difference"
+		if !evidenceOk || (evidence.Len() > 0) != needsEvidence {
+			return MappingError{"status/evidence misrepresentation for " + identity}
+		}
+		for pointer in evidence {
+			if !HasExactKeys(pointer, []string{"file", "test", "targets"}) {
+				return MappingError{"invalid evidence for " + identity}
+			}
+			let file = SafeRelativePath(confField(pointer, "file")) catch {
+			case ConfError as e:
+				return MappingError{e.Message}
+			}
+			let evidenceName = confStringField(pointer, "test")
+			let testIsString = confIsString(confField(pointer, "test"))
+			if strings.HasSuffix(file, "_test.go") {
+				if !testIsString || !isValidGoTestName(evidenceName) || !isGoTargets(confField(pointer, "targets")) {
+					return MappingError{"evidence must name an existing Go test for " + identity}
+				}
+				if !isTracked(tracked, file) {
+					return MappingError{"evidence file is not tracked for " + identity}
+				}
+				let content = readEvidenceFile(file) catch {
+				case MappingError:
+					return MappingError{"evidence file is unavailable for " + identity}
+				}
+				if !goRunsCase(content, evidenceName, identity) {
+					return MappingError{"evidence test " + evidenceName + " runs no subtest for " + identity}
+				}
+				let claim = EvidenceClaim{Kind: GoEvidence, EvidenceKey: packageOf(file), Test: evidenceName, CaseID: identity, File: file}
+				if !claimPresent(claims, claim) {
+					claims = claims.Append(claim)
+				}
+				continue
+			}
+			if !strings.HasSuffix(file, ".ergo") || !testIsString || !isValidErgoName(evidenceName) || !isErgoTargets(confField(pointer, "targets")) {
+				return MappingError{"evidence must name an existing Go test or Ergo test or law for " + identity}
+			}
+			if !isTracked(tracked, file) {
+				return MappingError{"evidence file is not tracked for " + identity}
+			}
+			if !hasErgoModule(file) {
+				return MappingError{"evidence file is not in an Ergo module for " + identity}
+			}
+			let content = readEvidenceFile(file) catch {
+			case MappingError:
+				return MappingError{"evidence file is unavailable for " + identity}
+			}
+			let shortName = lastSegment(evidenceName)
+			if !ergoDeclaredName(content, shortName) {
+				return MappingError{"evidence file " + file + " declares no test or law for " + identity}
+			}
+			let claim = EvidenceClaim{Kind: ErgoEvidence, EvidenceKey: dirOf(file), Test: evidenceName, CaseID: identity, File: file}
+			if !claimPresent(claims, claim) {
+				claims = claims.Append(claim)
+			}
+		}
+	}
+	let sorted = slices.SortFunc(claims, func(a EvidenceClaim, b EvidenceClaim) int {
+		let keyOrder = strings.Compare(a.EvidenceKey, b.EvidenceKey)
+		if keyOrder != 0 {
+			return keyOrder
+		}
+		let caseOrder = strings.Compare(a.CaseID, b.CaseID)
+		if caseOrder != 0 {
+			return caseOrder
+		}
+		let testOrder = strings.Compare(a.Test, b.Test)
+		if testOrder != 0 {
+			return testOrder
+		}
+		strings.Compare(a.File, b.File)
+	})
+	sorted
+}
+
+func mappingClaims(text string, tracked Map[string, bool]) ([]EvidenceClaim, bool) needs fs.Files {
+	let mapping = DecodeConfJSON(text) catch {
+	case ConfError:
+		return ([]EvidenceClaim{}, false)
+	}
+	let claims = ValidateMapping(mapping, tracked) catch {
+	case MappingError:
+		return ([]EvidenceClaim{}, false)
+	}
+	(claims, true)
+}
+
+func mappingCaseJSON(id string, status string, line string, evidence string) string {
+	"{\"id\":\"" + id + "\",\"status\":\"" + status + "\",\"upstream\":{\"file\":\"packages/effect/test/x.test.ts\",\"line\":" + line + ",\"label\":\"label\"},\"behavior\":\"b\",\"limits\":\"l\",\"evidence\":" + evidence + "}"
+}
+
+func mappingText(cases string) string {
+	"{\"schemaVersion\":1,\"sourceCommit\":\"" + pinnedEffectCommit + "\",\"cases\":[" + cases + "]}"
+}
+
+func mappingLawChecks(tracked Map[string, bool]) bool needs fs.Files {
+	let goEvidence = "[{\"file\":\"alpha/one_test.go\",\"test\":\"TestOne\",\"targets\":[\"go\"]}]"
+	let goEvidenceTwo = "[{\"file\":\"alpha/one_test.go\",\"test\":\"TestTwo\",\"targets\":[\"go\"]}]"
+	let ergoEvidence = "[{\"file\":\"pkg/thing.ergo\",\"test\":\"Thing.ThingCheck\",\"targets\":[\"ergo\"]}]"
+	let validText = mappingText(mappingCaseJSON("effect.zeta", "covered", "10", goEvidence) + "," + mappingCaseJSON("effect.mid", "difference", "30", ergoEvidence) + "," + mappingCaseJSON("effect.alpha", "covered", "20", goEvidenceTwo) + "," + mappingCaseJSON("effect.pending", "pending", "40", "[]"))
+	let (claims, validOk) = mappingClaims(validText, tracked)
+	if !validOk {
+		return false
+	}
+	if claims.Len() != 3 {
+		return false
+	}
+	if claims[0].EvidenceKey != "./alpha" || claims[0].CaseID != "effect.alpha" || claims[0].Test != "TestTwo" {
+		return false
+	}
+	if claims[1].EvidenceKey != "./alpha" || claims[1].CaseID != "effect.zeta" || claims[1].Test != "TestOne" {
+		return false
+	}
+	if claims[2].EvidenceKey != "pkg" || claims[2].CaseID != "effect.mid" || claims[2].Test != "Thing.ThingCheck" {
+		return false
+	}
+	match claims[0].Kind {
+	case GoEvidence:
+	case _:
+		return false
+	}
+	match claims[2].Kind {
+	case ErgoEvidence:
+	case _:
+		return false
+	}
+	let duplicateText = mappingText(mappingCaseJSON("effect.alpha", "pending", "10", "[]") + "," + mappingCaseJSON("effect.alpha", "pending", "20", "[]"))
+	let (_, duplicateOk) = mappingClaims(duplicateText, tracked)
+	if duplicateOk {
+		return false
+	}
+	let extraCase = "{\"id\":\"effect.alpha\",\"status\":\"pending\",\"upstream\":{\"file\":\"packages/effect/test/x.test.ts\",\"line\":10,\"label\":\"label\"},\"behavior\":\"b\",\"limits\":\"l\",\"evidence\":[],\"extra\":1}"
+	let (_, extraOk) = mappingClaims(mappingText(extraCase), tracked)
+	if extraOk {
+		return false
+	}
+	let missingEvidence = "[{\"file\":\"pkg/missing.ergo\",\"test\":\"Thing.ThingCheck\",\"targets\":[\"ergo\"]}]"
+	let missingText = mappingText(mappingCaseJSON("effect.mid", "covered", "10", missingEvidence))
+	let (_, missingOk) = mappingClaims(missingText, tracked)
+	if missingOk {
+		return false
+	}
+	true
+}
+
+func conformanceMappingOk(seed uint64) bool {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/alpha") catch { case fs.Denied | fs.Failed: return false }
+	mem.MkdirAll("/pkg") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/alpha/one_test.go", "package alpha\n\nfunc TestOne(t *testing.T) { t.Run(\"effect.zeta\", func(t *testing.T) {}) }\nfunc TestTwo(t *testing.T) { t.Run(\"effect.alpha\", func(t *testing.T) {}) }\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/pkg/ergo.mod", "module sample\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/pkg/thing.ergo", "law ThingCheck(seed uint64) { true }\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/pkg/missing.ergo", "law OtherCheck(seed uint64) { true }\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	let mut tracked = Map[string, bool]{}
+	tracked = tracked.Put("alpha/one_test.go", true)
+	tracked = tracked.Put("pkg/thing.ergo", true)
+	tracked = tracked.Put("pkg/missing.ergo", true)
+	let reps = 1 + int(seed%uint64(2))
+	for _ in 0..reps {
+		let ok = with context { fs.Files: mem } { mappingLawChecks(tracked) }
+		if !ok {
+			return false
+		}
+	}
+	true
+}
+
+// ConformanceMappingValidationLaw: valid Go and Ergo evidence claims are
+// accepted and sorted ascending by (evidenceKey, caseID), while duplicate
+// case ids, extra undocumented case keys, and Ergo evidence naming an
+// undeclared law are refused.
+law ConformanceMappingValidationLaw(seed uint64) {
+	conformanceMappingOk(seed)
+}

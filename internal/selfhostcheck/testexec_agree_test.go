@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -39,7 +40,9 @@ import (
 // answers, its stdout, its error line and its exit equal bin/ergo's, the
 // evaluated mark aside (bin/ergo answers some of these with its compiled
 // binary, the self-hosted runner from its evaluator: same verdict, same
-// text); where it refuses (exit 2), bin/ergo answered from its compiled
+// text; a defect position whose compiled-tier column is 0 agrees with the
+// evaluator's exact column on the same file and line unless bin/ergo decided
+// the line by evaluation); where it refuses (exit 2), bin/ergo answered from its compiled
 // binary too (no evaluated line), and each verdict it decided before
 // refusing is one of bin/ergo's lines. A failing seed prints the package
 // source, both outputs and the replay command.
@@ -141,11 +144,12 @@ func takeKinds(stderr string, into map[string]int) string {
 }
 
 // selfCLIBuildLimit is the memory limit of the Go-built CLI's build of
-// compiler/cmd/ergo: that build peaks at 2.36 GB (measured 2026-12-01,
-// /usr/bin/time -f %M on "bin/ergo build -o X ./cmd/ergo" in compiler/),
-// above proclimit.DefaultLimit, so it gets 4 GiB; the programs the tests
-// then run keep the default.
-const selfCLIBuildLimit uint64 = 4 << 30
+// compiler/cmd/ergo: that build peaks at 4,125,144 KiB (3.93 GiB) RSS
+// (measured 2026-12-16, /usr/bin/time -v on "bin/ergo build -o X
+// ./cmd/ergo" in compiler/ with ERGO_PROGRAM_MEMORY=0; main 552
+// 9707feb8b3 peaked at 3,790,764 KiB), above proclimit.DefaultLimit, so it
+// gets 5 GiB; the programs the tests then run keep the default.
+const selfCLIBuildLimit uint64 = 5 << 30
 
 // selfHostedCLI is ERGO_TEST_SELF_CLI, else the self-hosted CLI goCLI
 // builds from compiler/cmd/ergo.
@@ -541,6 +545,95 @@ func runTestexecCase(t *testing.T, ctx context.Context, cli, src string, args []
 
 const evaluatedMark = " (evaluated)"
 
+// testexecSite finds a defect position "at <file>:<line>:<col>" in a verdict
+// line; a die payload or an assertion's reason may follow the position.
+var testexecSite = regexp.MustCompile(` at ([^ \t\r\n:]+):([0-9]+):([0-9]+)`)
+
+// testexecLineAgrees reports whether a self-hosted verdict line agrees with
+// bin/ergo's reference line, the evaluated mark aside: the same line, or the
+// same line where a defect position has reference column 0 on a line bin/ergo
+// did not decide by evaluation (no "(evaluated)" mark), since its compiled
+// test binary's Go stack names no column (runtime/v1/defect.go), and the
+// self-hosted position names the same file and line. Every other difference
+// (a self column 0 against an exact reference column, two different non-zero
+// columns, a different line or file, a reference column 0 on an evaluated
+// line, a different reason) disagrees.
+func testexecLineAgrees(self, ref string) bool {
+	refEvaluated := strings.HasSuffix(ref, evaluatedMark)
+	self = strings.TrimSuffix(self, evaluatedMark)
+	ref = strings.TrimSuffix(ref, evaluatedMark)
+	if self == ref {
+		return true
+	}
+	sm := testexecSite.FindAllStringSubmatchIndex(self, -1)
+	rm := testexecSite.FindAllStringSubmatchIndex(ref, -1)
+	if len(sm) == 0 || len(sm) != len(rm) {
+		return false
+	}
+	lastS, lastR := 0, 0
+	for i := range sm {
+		s, r := sm[i], rm[i]
+		if self[lastS:s[0]] != ref[lastR:r[0]] {
+			return false
+		}
+		sf, sl, sc := self[s[2]:s[3]], self[s[4]:s[5]], self[s[6]:s[7]]
+		rf, rl, rc := ref[r[2]:r[3]], ref[r[4]:r[5]], ref[r[6]:r[7]]
+		if sf != rf || sl != rl {
+			return false
+		}
+		if sc != rc {
+			if rc != "0" || refEvaluated {
+				return false
+			}
+		}
+		lastS, lastR = s[1], r[1]
+	}
+	return self[lastS:] == ref[lastR:]
+}
+
+// TestTestexecPositionColumnZeroIsUnknown is the smallest repro of the
+// column-zero disagreement of seeds 28 and 47 of
+// TestSelfHostedTestAgreesWithErgo (2026-12-14): bin/ergo's compiled test
+// binary prints a defect position whose column is 0 (a Go stack names no
+// column), while the self-hosted evaluator prints the exact column. A
+// reference column 0 agrees only on a line bin/ergo did not decide by
+// evaluation; every other column, line, file or reason difference disagrees.
+//
+// It is Go because it tests the Go comparison helper itself; no Ergo test can
+// call it.
+//
+// Mutants: selfhost-testexec-column-any-column-agrees,
+// selfhost-testexec-column-zero-agrees-when-evaluated; the first lets any
+// column agree, the second drops the evaluated mark.
+func TestTestexecPositionColumnZeroIsUnknown(t *testing.T) {
+	line := func(site string, evaluated bool) string {
+		s := "FAIL law L1: defect: runtime error: index out of range [1] with length 0 at " + site
+		if evaluated {
+			s += evaluatedMark
+		}
+		return s
+	}
+	cases := []struct {
+		name      string
+		self, ref string
+		agree     bool
+	}{
+		{"reference unknown column agrees with self exact column", line("p.ergo:46:2", true), line("p.ergo:46:0", false), true},
+		{"equal columns agree", line("p.ergo:46:2", true), line("p.ergo:46:2", false), true},
+		{"self column zero against reference exact column disagrees", line("p.ergo:46:0", true), line("p.ergo:46:2", false), false},
+		{"two different non-zero columns disagree", line("p.ergo:46:2", true), line("p.ergo:46:3", false), false},
+		{"a different line disagrees", line("p.ergo:46:2", true), line("p.ergo:47:0", false), false},
+		{"a different file disagrees", line("p.ergo:46:2", true), line("q.ergo:46:0", false), false},
+		{"reference column zero on an evaluated line disagrees", line("p.ergo:46:2", true), line("p.ergo:46:0", true), false},
+		{"a different reason disagrees", line("p.ergo:46:2", true), strings.Replace(line("p.ergo:46:0", false), "index out of range", "integer divide by zero", 1), false},
+	}
+	for _, c := range cases {
+		if got := testexecLineAgrees(c.self, c.ref); got != c.agree {
+			t.Errorf("%s: testexecLineAgrees(%q, %q) = %v, want %v", c.name, c.self, c.ref, got, c.agree)
+		}
+	}
+}
+
 // testexecDisagreement is why self and ref (bin/ergo) disagree, or "".
 func testexecDisagreement(self, ref testexecRun) string {
 	refErr := withoutNotes(ref.stderr)
@@ -548,10 +641,20 @@ func testexecDisagreement(self, ref testexecRun) string {
 		if evaluatedRun(ref.stdout) {
 			return "the self-hosted runner refused a run bin/ergo answered from its evaluator"
 		}
-		refOut := strings.ReplaceAll(ref.stdout, evaluatedMark, "")
-		for _, line := range strings.SplitAfter(strings.ReplaceAll(self.stdout, evaluatedMark, ""), "\n") {
-			if line != "" && !strings.HasPrefix(line, "\t") && !strings.Contains(refOut, line) {
-				return "a verdict the self-hosted runner decided before refusing differs from bin/ergo's: " + line
+		refLines := strings.Split(ref.stdout, "\n")
+		for _, line := range strings.Split(self.stdout, "\n") {
+			if line == "" || strings.HasPrefix(line, "\t") {
+				continue
+			}
+			found := false
+			for _, refLine := range refLines {
+				if testexecLineAgrees(line, refLine) {
+					found = true
+					break
+				}
+			}
+			if !found {
+				return "a verdict the self-hosted runner decided before refusing differs from bin/ergo's: " + strings.ReplaceAll(line, evaluatedMark, "") + "\n"
 			}
 		}
 		return ""
@@ -559,7 +662,12 @@ func testexecDisagreement(self, ref testexecRun) string {
 	if self.exit != ref.exit {
 		return fmt.Sprintf("exit %d, bin/ergo exit %d", self.exit, ref.exit)
 	}
-	if strings.ReplaceAll(self.stdout, evaluatedMark, "") != strings.ReplaceAll(ref.stdout, evaluatedMark, "") {
+	selfLines, refLines := strings.Split(self.stdout, "\n"), strings.Split(ref.stdout, "\n")
+	agrees := len(selfLines) == len(refLines)
+	for i := 0; agrees && i < len(selfLines); i++ {
+		agrees = testexecLineAgrees(selfLines[i], refLines[i])
+	}
+	if !agrees {
 		return "stdout differs, the evaluated mark aside"
 	}
 	if self.stdout != "" && !strings.HasPrefix(self.stdout, "FAIL no ") && !evaluatedRun(self.stdout) {

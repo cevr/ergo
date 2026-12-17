@@ -495,7 +495,6 @@ pace NextReadLeavesRoom	TestStdLawsRun
 pace Pacing.EdgeKeepsValues	TestStdLawsRun
 pace Pacing.HoldKeepsValues	TestStdLawsRun
 pace QuietForwardsHolds	TestStdLawsRun
-pace RaisesFollowModel	TestStdLawsRun
 prelude Hashing.EqualIsReflexive	TestStdHashingLawsRun
 prelude Hashing.EqualIsSymmetric	TestStdHashingLawsRun
 prelude Hashing.EqualIsTransitive	TestStdHashingLawsRun

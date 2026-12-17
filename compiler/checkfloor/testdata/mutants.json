@@ -1,0 +1,29 @@
+{
+  "about": "Mutants for compiler/checkfloor (Ergo twin of scripts/checkfloor/floor.go), killed by CheckFloorTypesAndRejectsLaw.",
+  "mutants": [
+    {
+      "name": "checkfloor-immutable-assign-accepted",
+      "origin": "wf10 CHECKFLOOR-MINIMAL-CHECKER-HAS-ERGO-TWIN",
+      "file": "compiler/checkfloor/floor.ergo",
+      "decl": "stmt",
+      "from": "\t\t\tif l < 0 || !f.locals[l].mutVar {",
+      "to": "\t\t\tif l < 0 {",
+      "rule": "Assigning to an immutable let binding or parameter must fail with FloorCheckError, never be accepted as mutable.",
+      "killers": [
+        "compiler/checkfloor:law:CheckFloorTypesAndRejectsLaw"
+      ]
+    },
+    {
+      "name": "checkfloor-generic-mismatch-accepted",
+      "origin": "wf10 CHECKFLOOR-MINIMAL-CHECKER-HAS-ERGO-TWIN",
+      "file": "compiler/checkfloor/floor.ergo",
+      "decl": "unify",
+      "from": "\t\treturn f.bind[k] == a",
+      "to": "\t\treturn true",
+      "rule": "Unifying a bound bracket type parameter across generic arguments must reject mismatched argument types.",
+      "killers": [
+        "compiler/checkfloor:law:CheckFloorTypesAndRejectsLaw"
+      ]
+    }
+  ]
+}

@@ -23,7 +23,7 @@ law RunnerWaitsForAll(shareSizes []int, order int) {
 			s = x.Next
 		case machines.Done[Outcome]:
 			return i == answers.Len()-1
-		case _:
+		case machines.Enter[Run], machines.Emit[Run, Outcome], machines.Tell[Run, Outcome], machines.Ignore, machines.Reject:
 			return false
 		}
 	}
@@ -103,6 +103,62 @@ func runWork(s Run) option.Option[machines.Work[RunSignal, Targets | time.Schedu
 			}
 		}}}
 	}
+}
+
+// PartialLossKeepsEveryTakenRefInShareOrder: when a share is lost, the
+// outcome still carries every taken share's ref, in share order, so the
+// write's rollback erases all of them.
+law PartialLossKeepsEveryTakenRefInShareOrder(count uint8, failIdx uint8) {
+	let n = int(count%5) + 2
+	let bad = int(failIdx) % n
+	let mut sizes = []int{}
+	for i in 0..n {
+		sizes = sizes.Append(i + 1)
+	}
+	let shares = sharesOf(sizes)
+	let mut answers = []Answer{}
+	for j in 0..n {
+		let i = n - 1 - j
+		if i == bad {
+			answers = answers.Append(Lost{Index: i, Share: shares[i], Why: "lost"})
+		} else {
+			answers = answers.Append(Taken{Index: i, Share: shares[i], R: Ref{ID: "r\(i)", Size: i + 1}})
+		}
+	}
+	let mut kept = []Ref{}
+	let lost = match OutcomeOf(answers) {
+	case SomeLost as d:
+		kept = d.Refs
+		true
+	case AllTaken:
+		false
+	}
+	let mut k = 0
+	let mut ordered = kept.Len() == n-1
+	for r in kept {
+		if k == bad {
+			k = k + 1
+		}
+		if r.ID != "r\(k)" {
+			ordered = false
+		}
+		k = k + 1
+	}
+	let mut all = []Answer{}
+	for j in 0..n {
+		let i = n - 1 - j
+		all = all.Append(Taken{Index: i, Share: shares[i], R: Ref{ID: "r\(i)", Size: i + 1}})
+	}
+	let taken = match OutcomeOf(all) {
+	case AllTaken as a:
+		a.Refs.Len() == n
+	case SomeLost:
+		false
+	}
+	if k == bad {
+		k = k + 1
+	}
+	lost && ordered && k == n && taken
 }
 
 // OutcomeOf is the outcome of the answers, in share order whatever order

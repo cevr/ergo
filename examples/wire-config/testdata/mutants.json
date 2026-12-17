@@ -1,0 +1,18 @@
+{
+  "about": "wire-config's application mutant on config.Encode; killed by the config package laws SameRecordAcrossFormats and MissingWireKeyFailsWireMissingField.",
+  "mutants": [
+    {
+      "name": "wire-config-encode-uses-port-for-both",
+      "origin": "wf10 EXAMPLES-WIRE-CONFIG-TYPED-TOML-CATCH-AND-LAW",
+      "file": "examples/wire-config/config/config.ergo",
+      "decl": "Encode",
+      "from": "\tjson.Encode(json.Codec[Config]{MaxBytes: 0, MaxDepth: 0}, v)",
+      "to": "\tjson.Encode(json.Codec[Config]{MaxBytes: 0, MaxDepth: 0}, Config{NodeID: v.Port, Port: v.Port})",
+      "rule": "Encode writes node_id from NodeID and listen_port from Port; SameRecordAcrossFormats compares both keys to their fields, and MissingWireKeyFailsWireMissingField decodes Encode(v) back to v.",
+      "killers": [
+        "examples/wire-config/config:law:SameRecordAcrossFormats",
+        "examples/wire-config/config:law:MissingWireKeyFailsWireMissingField"
+      ]
+    }
+  ]
+}

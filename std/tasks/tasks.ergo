@@ -291,6 +291,99 @@ law RestartRunsAgain(n int) {
 	runs.Get() == limit+1 && kept
 }
 
+// setDefect is the die payload of the defecting member of
+// SetPoliciesDecideRestartLogAndStopSiblings.
+type setDefect { Run int }
+
+// setCapture is a resource a member's block captures: its release counts
+// itself in closes.
+type setCapture { closes sync.Ref[int] } implements core.Closer
+
+func Close(r setCapture) { r.closes.Update(func(v int) int { v + 1 }) }
+
+// policyOf is the policy p picks: FailFast, LogFailures or Restart.
+func policyOf(p int, limit int) Policy {
+	if p == 0 {
+		return FailFast
+	}
+	if p == 1 {
+		return LogFailures
+	}
+	Restart{Limit: limit}
+}
+
+// policyRun is the body of SetPoliciesDecideRestartLogAndStopSiblings'
+// task: a Set of the policy p, its member 0 holding held and having a
+// defect in each of its first f runs, its member 1 sleeping a second.
+func policyRun(p int, lim int, f int, held own setCapture, runs sync.Ref[int], exits sync.Ref[int], slept sync.Ref[int]) needs time.Scheduler {
+	let set = NewSet[setFailed](policyOf(p, lim))
+	Go(set, func() defects {
+		let _ = held.closes
+		scope.OnExit() {
+			exits.Update(func(v int) int { v + 1 })
+		}
+		let r = sync.Modify(runs, func(v int) (int, int) { (v + 1, v + 1) })
+		if r <= f {
+			die setDefect{Run: r}
+		}
+	}) catch {
+	case Closed:
+	}
+	Go(set, func() needs time.Scheduler {
+		time.Scheduler.Sleep(1s)
+		slept.Update(func(v int) int { v + 1 })
+	}) catch {
+	case Closed:
+	}
+	set.Wait() catch {
+	case setFailed:
+	}
+}
+
+// SetPoliciesDecideRestartLogAndStopSiblings: on a VirtualClock, a Set
+// whose member 0 has a defect in each of its first f runs, while member 1
+// sleeps a second, follows its policy. FailFast ends the Set at the first
+// defect: member 1 is stopped asleep and Wait raises the defect.
+// LogFailures drops the defect and member 1 finishes. Restart runs member
+// 0 again up to Limit times: it recovers when f <= Limit, and otherwise
+// the defect after the last restart stops member 1 asleep and Wait
+// raises it. Member 0's per-run exit action runs once per run, and the
+// resource its block captured is released once, after its last run. The
+// native mutants it is written for are nativert-set-giveup-skips-sibling-stop
+// and nativert-set-restart-reruns-on-typed-error (design FIBER-DEFECT
+// 1.d.2); on stage 0's route it kills tasks-newset-logfailures-as-failfast.
+law SetPoliciesDecideRestartLogAndStopSiblings(failures uint8, limit uint8, policy uint8) {
+	let f = int(failures % 4)
+	let lim = int(limit % 3)
+	let p = int(policy % 3)
+	sometimes p == 1 && f > 0
+	sometimes p == 2 && f > lim
+	sometimes p == 2 && f > 0 && f <= lim
+	let c = testing.NewVirtualClock(0)
+	let runs = sync.NewRef[int](0)
+	let exits = sync.NewRef[int](0)
+	let slept = sync.NewRef[int](0)
+	let closes = sync.NewRef[int](0)
+	with context { time.Scheduler: c, time.Clock: c } {
+		let start = time.Clock.Now()
+		let t = task.Go() {
+			policyRun(p, lim, f, setCapture{closes: closes}, runs, exits, slept)
+			0
+		}
+		let gives = (p == 0 && f > 0) || (p == 2 && f > lim)
+		let want = if p == 2 { if f > lim { lim + 1 } else { f + 1 } } else { 1 }
+		let ended = match task.ExitOf(t) {
+		case task.Defected as x:
+			gives && task.ReasonAs[setDefect](x) == option.Some[setDefect]{Value: setDefect{Run: want}} && slept.Get() == 0 && time.Clock.Now().Sub(start) == 0s
+		case task.Done[int]:
+			!gives && slept.Get() == 1 && time.Clock.Now().Sub(start) == 1s
+		case _:
+			false
+		}
+		ended && runs.Get() == want && exits.Get() == want && closes.Get() == 1
+	}
+}
+
 // limitOf is a limit from 1 to 4, drawn from k.
 func limitOf(k int) int { 1 + (k%4+4)%4 }
 

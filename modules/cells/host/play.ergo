@@ -63,6 +63,8 @@ func tapOn[E comparable, S, D, F](h mut Host[S, E, D, F], id ui.Id[E], label str
 // fill taps the field id, deletes its text with Backspace and types text.
 func fill[E comparable, S, D, F](h mut Host[S, E, D, F], id ui.Id[E], label string, text string) fails ui.NoNode | ui.Closed | actor.Stopped | ui.BadPatch {
 	try tapOn(h, id, label)
+	// a click puts the caret at the cell it lands on; delete from the end
+	try Feed(h, term.End)
 	for _ in 0..utf8.RuneCount(valueOf(h, id)) {
 		try Feed(h, term.Backspace)
 	}

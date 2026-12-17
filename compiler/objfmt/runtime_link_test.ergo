@@ -150,3 +150,19 @@ test RodataWordSharesOnlyEqualBits {
 	assert one == again
 	assert o.WordBits.Len() == 2
 }
+
+// PrebuiltDarwinArm64ObjectsDecodeAsMachO64: every Apple clang darwin/arm64
+// object in nativert.PrebuiltDarwinArm64 decodes as a Mach-O64 MH_OBJECT:
+// segment-relative section alignment, S_THREAD_LOCAL_ZEROFILL, and
+// ARM64_RELOC_TLVP_LOAD relocations are accepted. Kills
+// objfmt-decode-macho-rejects-tlvp-reloc alone.
+test PrebuiltDarwinArm64ObjectsDecodeAsMachO64 {
+	let objs = nativert.PrebuiltDarwinArm64()
+	assert objs.Len() > 0
+	for obj in objs {
+		let d = try DecodeMachO64(obj)
+		assert d.CpuType == MachoCpuTypeArm64
+		assert d.FileType == MachoFileObject
+		assert d.SecNames.Len() > 0
+	}
+}
