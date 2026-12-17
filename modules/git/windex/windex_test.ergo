@@ -43,11 +43,11 @@ func makeIndexEntry(path string, mode uint32, id oid.OID, size int, stage int, s
 }
 
 func verifyFormatWriteIndex(cwd string, oFmt oracle.OidFormat, fmt oid.Format, pathEnv Map[string, string], host fs.Host) fails oracle.Mismatch | InvalidPath | DuplicateEntry | InvalidStage | InvalidMode | UnmergedIndex | Collision | LockFailed | ObjectFailed | loose.Collision | loose.IOFailed | root.NotARepository | root.BadGitDirFile | root.BadCommonDir | root.UnsupportedVersion | root.UnsupportedExtension | root.UntrustedPath | root.PathEscape | root.AlternateCycle | root.AlternateDepthExceeded | root.ConfigSyntax | root.ConfigBadValue | root.IncludeCycle | root.IncludeDepthExceeded | root.IncludeRefused | oracle.Missing | oracle.Corrupt | oracle.Ambiguous | oracle.InvalidRef | oracle.Conflict | oracle.CommandFailed | exec.NotFound | exec.Denied | exec.Failed | fs.NotFound | fs.Denied | fs.Failed needs exec.Runner | fs.Files | fs.Writes | oracle.Symlinks | locks.LockOps {
-	let label = oracle.FormatName(oFmt)
+	let label = oFmt.FormatName()
 	let repoDir = try oracle.InitRepo(filepath.Join([]string{cwd, "windex-" + label}), oracle.RepoSpec{Format: oFmt, Layout: oracle.Normal, DefaultBranch: "main"}, pathEnv, oracle.BaseEpoch)
 	let layout = try root.Discover(repoDir, root.DiscoverOptions{CeilingDirs: []string{cwd}, Trust: root.ConfinedTrust(cwd)})
 	let looseStore = loose.FromLayout(layout)
-	let diskLoose = loose.NewDiskStore(looseStore, host)
+	let diskLoose = looseStore.NewDiskStore(host)
 
 	let f1 = "a-file content\n"
 	let f2 = "nested inside a/inner.txt\n"
@@ -62,11 +62,11 @@ func verifyFormatWriteIndex(cwd string, oFmt oracle.OidFormat, fmt oid.Format, p
 	try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "a0"}), f4)
 	try oracle.Symlinks.CreateSymlink(symTarget, filepath.Join([]string{repoDir, "link"}))
 
-	let id1 = try loose.InstallObject(looseStore, oid.Blob, f1.Bytes())
-	let id2 = try loose.InstallObject(looseStore, oid.Blob, f2.Bytes())
-	let id3 = try loose.InstallObject(looseStore, oid.Blob, f3.Bytes())
-	let id4 = try loose.InstallObject(looseStore, oid.Blob, f4.Bytes())
-	let idSym = try loose.InstallObject(looseStore, oid.Blob, symTarget.Bytes())
+	let id1 = try looseStore.InstallObject(oid.Blob, f1.Bytes())
+	let id2 = try looseStore.InstallObject(oid.Blob, f2.Bytes())
+	let id3 = try looseStore.InstallObject(oid.Blob, f3.Bytes())
+	let id4 = try looseStore.InstallObject(oid.Blob, f4.Bytes())
+	let idSym = try looseStore.InstallObject(oid.Blob, symTarget.Bytes())
 
 	let entries = []index.Entry{
 		makeIndexEntry("a0", index.ModeRegular, id4, f4.Len(), 0, false, false),
@@ -84,9 +84,9 @@ func verifyFormatWriteIndex(cwd string, oFmt oracle.OidFormat, fmt oid.Format, p
 	if recs.Len() != 5 {
 		return oracle.Mismatch{Reason: "git ls-files -s expected 5 entries, got \(recs.Len())"}
 	}
-	if !strings.Contains(lsFiles, "100644 "+oid.Hex(id1)+" 0\ta-file\x00") ||
-		!strings.Contains(lsFiles, "100755 "+oid.Hex(id3)+" 0\trun.sh\x00") ||
-		!strings.Contains(lsFiles, "120000 "+oid.Hex(idSym)+" 0\tlink\x00") {
+	if !strings.Contains(lsFiles, "100644 "+id1.Hex()+" 0\ta-file\x00") ||
+		!strings.Contains(lsFiles, "100755 "+id3.Hex()+" 0\trun.sh\x00") ||
+		!strings.Contains(lsFiles, "120000 "+idSym.Hex()+" 0\tlink\x00") {
 		return oracle.Mismatch{Reason: "git ls-files -s mismatch: " + lsFiles}
 	}
 
@@ -94,8 +94,8 @@ func verifyFormatWriteIndex(cwd string, oFmt oracle.OidFormat, fmt oid.Format, p
 	let ergoTreeOid = with context { loose.Objects: diskLoose } {
 		try WriteTree(fmt, entries)
 	}
-	if oid.Hex(ergoTreeOid) != gitTreeHex {
-		return oracle.Mismatch{Reason: "WriteTree OID mismatch: got \(oid.Hex(ergoTreeOid)), want \(gitTreeHex)"}
+	if ergoTreeOid.Hex() != gitTreeHex {
+		return oracle.Mismatch{Reason: "WriteTree OID mismatch: got \(ergoTreeOid.Hex()), want \(gitTreeHex)"}
 	}
 
 	let _ = try oracle.RunGitOkWith(repoDir, []string{"fsck", "--strict", "--full"}, "", pathEnv, 3)
@@ -106,11 +106,11 @@ func verifyFormatWriteIndex(cwd string, oFmt oracle.OidFormat, fmt oid.Format, p
 	}
 
 	let indexBeforeSnap = (try fs.Files.ReadFile(indexPath)).Bytes()
-	let extraId = try loose.InstallObject(looseStore, oid.Blob, "snapshot-only\n".Bytes())
+	let extraId = try looseStore.InstallObject(oid.Blob, "snapshot-only\n".Bytes())
 	let snapTreeOid = with context { loose.Objects: diskLoose } {
 		try BuildSnapshotTree(fmt, entries, []index.Entry{makeIndexEntry("snap.txt", index.ModeRegular, extraId, 14, 0, false, false)}, []string{"a0"})
 	}
-	if oid.Equal(snapTreeOid, ergoTreeOid) {
+	if snapTreeOid.Equal(ergoTreeOid) {
 		return oracle.Mismatch{Reason: "snapshot tree should differ from base index tree"}
 	}
 	let indexAfterSnap = (try fs.Files.ReadFile(indexPath)).Bytes()
@@ -164,7 +164,7 @@ type hostBox {
 	// HostReadable: test host can read current directory.
 	law HostReadable() {
 		let h = Get()
-		let _ = fs.ReadDir(h, ".") catch {
+		let _ = h.ReadDir(".") catch {
 		case fs.NotFound, fs.Denied, fs.Failed:
 			return false
 		}

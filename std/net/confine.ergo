@@ -55,12 +55,12 @@ func confineUnixAbsRoot(root string, files fs.Host, proc os.Host) string {
 	if root == "" || filepath.IsAbs(root) {
 		return root
 	}
-	let wd = os.Getwd(proc) catch {
+	let wd = proc.Getwd() catch {
 	case os.NoWorkdir:
 		return root
 	}
 	let a = filepath.AbsFrom(wd, root)
-	let real = fs.Resolve(files, a) catch {
+	let real = files.Resolve(a) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return a
 	}
@@ -99,7 +99,7 @@ func confineUnixConfine(root string, p string, files fs.Host, base string) (stri
 // resolved path (1), an unresolvable head to climb from (0), or a path
 // outside the test host's folder (2).
 func confineUnixResolve(files fs.Host, head string, base string) (string, int) {
-	let real = fs.Resolve(files, head) catch {
+	let real = files.Resolve(head) catch {
 	case fs.Denied:
 		return ("", 2)
 	case fs.NotFound, fs.Failed:
@@ -197,7 +197,7 @@ let confineUnixOnCase = context needs os.TestAmbient { confineUnixCase: confineU
 // out-of-folder, dangling and looping links.
 func confineUnixTree(files fs.Host, root string, outside string) bool {
 	for dir in []string{root + "/sub", outside} {
-		fs.MkdirAll(files, dir) catch {
+		files.MkdirAll(dir) catch {
 		case fs.Denied, fs.Failed:
 			return false
 		}
@@ -216,13 +216,13 @@ func confineUnixTree(files fs.Host, root string, outside string) bool {
 	}
 	for link in links {
 		let p = root + "/" + link[1]
-		fs.Remove(files, p) catch {
+		files.Remove(p) catch {
 		case fs.NotFound, fs.Denied, fs.Failed:
 		}
 	}
 	for link in links {
 		let p = root + "/" + link[1]
-		fs.Symlink(files, link[0], p) catch {
+		files.Symlink(link[0], p) catch {
 		case fs.NotFound, fs.Denied, fs.Failed:
 			return false
 		}
