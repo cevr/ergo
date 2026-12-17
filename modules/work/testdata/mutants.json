@@ -2338,7 +2338,7 @@
       "to": "Why: text}",
       "rule": "An Unsupported refusal is the first line of cp's error and a count, not a line for every file of the tree (row UnsupportedSaysOneLine).",
       "killers": [
-        "modules/work/system:UnsupportedSaysOneLine"
+        "modules/work/system:law:UnsupportedSaysOneLine"
       ]
     },
     {
