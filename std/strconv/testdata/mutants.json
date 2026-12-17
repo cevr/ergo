@@ -202,6 +202,53 @@
       "killers": [
         "std/strconv:law:Pow10RowsAreTheExactPowersRounded"
       ]
+    },
+    {
+      "name": "np4f2-quote-ascii",
+      "origin": "wf10 NP4f-2",
+      "file": "std/strconv/strconv.ergo",
+      "decl": "Quote",
+      "from": "{ strconv.Quote(s) }",
+      "to": "{ strconv.QuoteToASCII(s) }",
+      "rule": "strconv.Quote keeps printable non-ASCII runes as they are.",
+      "killers": [
+        "std/strconv:law:QuoteKeepsPrintableUnicode"
+      ]
+    },
+    {
+      "name": "np4f5-parsebool-takes-tRUE",
+      "origin": "wf10 NP4f-5",
+      "file": "std/strconv/strconv.ergo",
+      "decl": "ParseBool",
+      "from": "\tcase \"1\", \"t\", \"T\", \"TRUE\", \"true\", \"True\":",
+      "to": "\tcase \"1\", \"t\", \"T\", \"TRUE\", \"tRUE\", \"true\", \"True\":",
+      "rule": "strconv.ParseBool takes Go's twelve spellings only: tRUE is Malformed.",
+      "killers": [
+        "std/strconv:law:ParseBoolIsGosSpellings"
+      ]
+    },
+    {
+      "name": "np4f5-parsebool-drops-False",
+      "origin": "wf10 NP4f-5",
+      "file": "std/strconv/strconv.ergo",
+      "decl": "ParseBool",
+      "from": "\tcase \"0\", \"f\", \"F\", \"FALSE\", \"false\", \"False\":",
+      "to": "\tcase \"0\", \"f\", \"F\", \"FALSE\", \"false\":",
+      "rule": "strconv.ParseBool reads False as false, as Go's.",
+      "killers": [
+        "std/strconv:law:ParseBoolIsGosSpellings"
+      ]
+    },
+    {
+      "name": "np4f5-parsebool-malformed-text",
+      "origin": "wf10 NP4f-5",
+      "file": "std/strconv/strconv.ergo",
+      "from": "\tcase _:\n\t\treturn Malformed{Text: s}\n\t}\n}\n\n// FormatBool",
+      "to": "\tcase _:\n\t\treturn Malformed{Text: \"\"}\n\t}\n}\n\n// FormatBool",
+      "rule": "strconv.ParseBool's Malformed names the text it could not read.",
+      "killers": [
+        "std/strconv:law:ParseBoolIsGosSpellings"
+      ]
     }
   ]
 }

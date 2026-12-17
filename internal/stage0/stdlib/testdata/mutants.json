@@ -474,7 +474,6 @@
     {"name":"np4f2-split-in-two","origin":"wf10 NP4f-2","file":"std/strings/strings.ergo","from":"{ strings.Split(s, sep) }","to":"{ strings.SplitN(s, sep, 2) }","rule":"strings.Split cuts at every separator, as the old body did.","anchor":{"tests":["internal/stage0/lower:TestStdMatchesGo"]},"killers":["internal/stage0/lower:TestStdMatchesGo"]},
     {"name":"np4f2-lastindex-first","origin":"wf10 NP4f-2","file":"std/strings/strings.ergo","from":"{ strings.LastIndex(s, sub) }","to":"{ strings.Index(s, sub) }","rule":"strings.LastIndex finds the last occurrence.","anchor":{"tests":["internal/stage0/lower:TestStdMatchesGo"]},"killers":["internal/stage0/lower:TestStdMatchesGo"]},
     {"name":"np4f2-fold-is-equal","origin":"wf10 NP4f-2","file":"std/strings/strings.ergo","from":"{ strings.EqualFold(s, t) }","to":"{ s == t }","rule":"strings.EqualFold compares under simple Unicode case folding.","anchor":{"tests":["internal/stage0/lower:TestStdMatchesGo"]},"killers":["internal/stage0/lower:TestStdMatchesGo"]},
-    {"name":"np4f2-quote-ascii","origin":"wf10 NP4f-2","file":"std/strconv/strconv.ergo","from":"{ strconv.Quote(s) }","to":"{ strconv.QuoteToASCII(s) }","rule":"strconv.Quote keeps printable non-ASCII runes as they are.","anchor":{"tests":["internal/stage0/lower:TestStdMatchesGo"]},"killers":["internal/stage0/lower:TestStdMatchesGo"]},
     {"name":"np4f1-rotate-sign","origin":"wf10 NP4f-1","file":"std/bits/bits.ergo","from":"bits.RotateLeft32(x, k)","to":"bits.RotateLeft32(x, -k)","rule":"bits.RotateLeft32 rotates left by k, right for a negative k, as Go's does.","anchor":{"tests":["internal/stage0/lower:TestStdMatchesGo"]},"killers":["internal/stage0/lower:TestStdMatchesGo"]},
     {"name":"np4f1-len-is-zeros","origin":"wf10 NP4f-1","file":"std/bits/bits.ergo","from":"{ bits.Len64(x) }","to":"{ 64 - bits.LeadingZeros64(x) - bits.TrailingZeros64(x) }","rule":"bits.Len64 is the bit length of x.","anchor":{"tests":["internal/stage0/lower:TestStdMatchesGo"]},"killers":["internal/stage0/lower:TestStdMatchesGo"]},
     {"name":"np4f1-round-even","origin":"wf10 NP4f-1","file":"std/math/math.ergo","from":"{ math.Round(f) }","to":"{ math.RoundToEven(f) }","rule":"math.Round rounds half away from zero, as Go's does.","anchor":{"tests":["internal/stage0/lower:TestStdMatchesGo"]},"killers":["internal/stage0/lower:TestStdMatchesGo"]},
@@ -681,36 +680,6 @@
       "from": "func Checksum(s string) uint32 { crc32.ChecksumIEEE(strings.Bytes(s)) }",
       "to": "func Checksum(s string) uint32 { crc32.ChecksumIEEE(strings.Bytes(s)) ^ 0xffffffff }",
       "rule": "crc32.Checksum is Go's ChecksumIEEE of the string's bytes, with its final inversion.",
-      "anchor": {"tests":["internal/stage0/lower:TestStdMatchesGo"]},
-      "killers": ["internal/stage0/lower:TestStdMatchesGo"]
-    },
-    {
-      "name": "np4f5-parsebool-takes-tRUE",
-      "origin": "wf10 NP4f-5",
-      "file": "std/strconv/strconv.ergo",
-      "from": "\tcase \"1\", \"t\", \"T\", \"TRUE\", \"true\", \"True\":",
-      "to": "\tcase \"1\", \"t\", \"T\", \"TRUE\", \"tRUE\", \"true\", \"True\":",
-      "rule": "strconv.ParseBool takes Go's twelve spellings only: tRUE is Malformed.",
-      "anchor": {"tests":["internal/stage0/lower:TestStdMatchesGo"]},
-      "killers": ["internal/stage0/lower:TestStdMatchesGo"]
-    },
-    {
-      "name": "np4f5-parsebool-drops-False",
-      "origin": "wf10 NP4f-5",
-      "file": "std/strconv/strconv.ergo",
-      "from": "\tcase \"0\", \"f\", \"F\", \"FALSE\", \"false\", \"False\":",
-      "to": "\tcase \"0\", \"f\", \"F\", \"FALSE\", \"false\":",
-      "rule": "strconv.ParseBool reads False as false, as Go's.",
-      "anchor": {"tests":["internal/stage0/lower:TestStdMatchesGo"]},
-      "killers": ["internal/stage0/lower:TestStdMatchesGo"]
-    },
-    {
-      "name": "np4f5-parsebool-malformed-text",
-      "origin": "wf10 NP4f-5",
-      "file": "std/strconv/strconv.ergo",
-      "from": "\tcase _:\n\t\treturn Malformed{Text: s}\n\t}\n}\n\n// FormatBool",
-      "to": "\tcase _:\n\t\treturn Malformed{Text: \"\"}\n\t}\n}\n\n// FormatBool",
-      "rule": "strconv.ParseBool's Malformed names the text it could not read.",
       "anchor": {"tests":["internal/stage0/lower:TestStdMatchesGo"]},
       "killers": ["internal/stage0/lower:TestStdMatchesGo"]
     },
