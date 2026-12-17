@@ -12,6 +12,7 @@ import term
 import time
 import ui
 import ui/layout
+import utf8
 
 // Marks is the table of a control's state in cells: the text before a
 // Check's or a Toggle's label, the ends of a Pressable and an Input, and
@@ -98,7 +99,7 @@ law ContainersDrawTheirFields(role int where 0 <= role && role <= 11, fields int
 func drawsTheFields(role int, fields int) bool needs time.Scheduler {
 	let r = containerRoles()[role]
 	let a = actor.StartMachine(keptText(), 4, func(o int) {})
-	let h = New(a, 140, 40, 4, func(f mut ui.Frame[string], s string) {
+	let mut h = New(a, 140, 40, 4, func(f mut ui.Frame[string], s string) {
 		ui.Semantic(f, plainAccess(r, "box"), option.None, ui.Plain()) {
 			for i in 0..fields {
 				ui.Input(f, "f\(i)", "", func(t string) string { t })
@@ -109,10 +110,11 @@ func drawsTheFields(role int, fields int) bool needs time.Scheduler {
 		return false
 	}
 	let mut drawn = []Rect{}
-	for s in h.spots {
+	for i in 0..h.nspots {
+		let s = h.spots[i]
 		match s.node {
 		case ui.InputNode as x:
-			let at = match h.drawn.Get(s.id) {
+			let at = match hostDrawnGet(&h, s.id) {
 			case option.Some[drawnAt] as d:
 				d.Value.at
 			case option.None:
@@ -233,7 +235,7 @@ func looked(p grid.Pen, l ui.Look, d term.Depth) grid.Pen {
 }
 
 // cellsOf is how many cells text takes: a rune a cell.
-func cellsOf(text string) int { grid.Runes(text).Len() }
+func cellsOf(text string) int { utf8.RuneCount(text) }
 
 // markW is the width in cells of a Check's or a Toggle's mark.
 let markW = 4
@@ -310,16 +312,18 @@ func showsEveryName(seed int) bool needs time.Scheduler {
 // namesShown is whether every node below id shows its name or leaves it
 // out.
 func namesShown[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]) bool {
-	for k in kidsOf(h, id) {
+	let nkids = hostKidCount(h, id)
+	for i in 0..nkids {
+		let k = hostKidAt(h, id, i)
 		let n = match h.nodes.Get(k) {
-		case option.Some[held[E]] as x:
-			x.Value.node
+		case option.Some[ui.Node[E]] as x:
+			x.Value
 		case option.None:
 			return false
 		}
 		let text = opens(h, k)
 		let name = ui.AccessOf(&h.mirror, k).Name
-		let d = match h.drawn.Get(k) {
+		let d = match hostDrawnGet(h, k) {
 		case option.Some[drawnAt] as x:
 			x.Value
 		case option.None:

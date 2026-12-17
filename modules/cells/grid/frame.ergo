@@ -31,6 +31,119 @@ func sgr(p Pen) string { term.Reset + term.SGR(p.Style) }
 // moveTo is the cursor move to column c, row r (CUP counts from 1).
 func moveTo(c int, r int) string { term.MoveTo(r+1, c+1) }
 
+func writeByteAt(out mut []byte, pos int, b byte) int {
+	if pos < (*out).Len() {
+		(*out)[pos] = b
+	} else {
+		*out = (*out).Append(b)
+	}
+	pos + 1
+}
+
+func writeStrAt(out mut []byte, pos int, s string) int {
+	let mut at = pos
+	for i in 0..s.Len() {
+		at = writeByteAt(out, at, s[i])
+	}
+	at
+}
+
+func writeIntAt(out mut []byte, pos int, n int) int {
+	let mut at = pos
+	if n >= 10 {
+		at = writeIntAt(out, at, n/10)
+	}
+	writeByteAt(out, at, byte('0'+n%10))
+}
+
+func writeMoveAt(out mut []byte, pos int, c int, r int) int {
+	let mut at = writeStrAt(out, pos, "\x1b[")
+	at = writeIntAt(out, at, if r < 0 { 1 } else { r + 1 })
+	at = writeByteAt(out, at, ';')
+	at = writeIntAt(out, at, if c < 0 { 1 } else { c + 1 })
+	writeByteAt(out, at, 'H')
+}
+
+func clampSGR(n int, most int) int { if n < 0 { 0 } else if n > most { most } else { n } }
+
+func writeColorAt(out mut []byte, pos int, c term.Color, base int, first bool) (int, bool) {
+	let mut at = pos
+	match c {
+	case term.DefaultColor:
+		(at, first)
+	case term.Basic as x:
+		let n = clampSGR(x.N, 15)
+		if !first {
+			at = writeByteAt(out, at, ';')
+		}
+		at = writeIntAt(out, at, if n < 8 { base + n } else { base + 60 + n - 8 })
+		(at, false)
+	case term.Indexed as x:
+		if !first {
+			at = writeByteAt(out, at, ';')
+		}
+		at = writeIntAt(out, at, base+8)
+		at = writeStrAt(out, at, ";5;")
+		at = writeIntAt(out, at, clampSGR(x.N, 255))
+		(at, false)
+	case term.RGB as x:
+		if !first {
+			at = writeByteAt(out, at, ';')
+		}
+		at = writeIntAt(out, at, base+8)
+		at = writeStrAt(out, at, ";2;")
+		at = writeIntAt(out, at, clampSGR(x.R, 255))
+		at = writeByteAt(out, at, ';')
+		at = writeIntAt(out, at, clampSGR(x.G, 255))
+		at = writeByteAt(out, at, ';')
+		at = writeIntAt(out, at, clampSGR(x.B, 255))
+		(at, false)
+	}
+}
+
+func writeSGRAt(out mut []byte, pos int, p Pen) int {
+	let mut at = writeStrAt(out, pos, term.Reset)
+	let s = p.Style
+	if s == term.Plain {
+		return at
+	}
+	at = writeStrAt(out, at, "\x1b[")
+	let mut first = true
+	if s.Bold {
+		if !first { at = writeByteAt(out, at, ';') }
+		first = false
+		at = writeIntAt(out, at, 1)
+	}
+	if s.Dim {
+		if !first { at = writeByteAt(out, at, ';') }
+		first = false
+		at = writeIntAt(out, at, 2)
+	}
+	if s.Italic {
+		if !first { at = writeByteAt(out, at, ';') }
+		first = false
+		at = writeIntAt(out, at, 3)
+	}
+	if s.Underline {
+		if !first { at = writeByteAt(out, at, ';') }
+		first = false
+		at = writeIntAt(out, at, 4)
+	}
+	if s.Reverse {
+		if !first { at = writeByteAt(out, at, ';') }
+		first = false
+		at = writeIntAt(out, at, 7)
+	}
+	if s.Strike {
+		if !first { at = writeByteAt(out, at, ';') }
+		first = false
+		at = writeIntAt(out, at, 9)
+	}
+	let (a1, f1) = writeColorAt(out, at, s.Fg, 30, first)
+	let (a2, _) = writeColorAt(out, a1, s.Bg, 40, f1)
+	writeByteAt(out, a2, 'm')
+}
+
 // Frame is the frame that turns old into next on a terminal that shows
 // old: the cells of next that differ from old, row by row. When the sizes
 // differ, the frame erases the screen first and old counts as blank. It
@@ -43,17 +156,26 @@ func Frame(old Grid, next Grid) Written { FrameForDepth(old, next, term.TrueColo
 // writes nothing (the terminal paints both columns for it), and the
 // cursor stands after both columns.
 func FrameForDepth(old Grid, next Grid, depth term.Depth) Written {
-	let mut out = strings.NewBuilder()
-	strings.WriteString(&out, Begin)
-	strings.WriteString(&out, sgr(Normal))
-	let mut was = old
-	if old.Cols != next.Cols || old.Rows != next.Rows {
-		strings.WriteString(&out, term.ClearScreen)
-		was = New(next.Cols, next.Rows)
+	let mut buf = MakeSlice[byte](64)
+	let (cells, n) = FrameBytes(&buf, old, next, depth)
+	Written{Text: buf[0:n].Text(), Cells: cells}
+}
+
+// FrameBytes writes FrameForDepth(old, next, depth) into out from index 0,
+// overwriting in place and appending only past out.Len(), and returns
+// (cellsWritten, bytesWritten), so a host keeps one byte buffer across frames.
+func FrameBytes(out mut []byte, old Grid, next Grid, depth term.Depth) (int, int) {
+	let mut pos = 0
+	pos = writeStrAt(out, pos, Begin)
+	pos = writeStrAt(out, pos, term.Reset)
+	let resized = old.Cols != next.Cols || old.Rows != next.Rows
+	if resized {
+		pos = writeStrAt(out, pos, term.ClearScreen)
 	}
 	let form = depthForm(depth)
 	let mut pen Pen = Normal
 	let mut cells = 0
+	let blank = Blank()
 	for r in 0..next.Rows {
 		// at is the column the cursor is at in this row, -1 before the
 		// row's first run.
@@ -63,34 +185,27 @@ func FrameForDepth(old Grid, next Grid, depth term.Depth) Written {
 				continue
 			}
 			let cell = At(next, c, r)
-			if cell == At(was, c, r) {
+			let prev = if resized { blank } else { At(old, c, r) }
+			if cell == prev {
 				continue
 			}
-			let width = text.Cells(cell.Text)
+			let width = if cell.Text.Len() == 1 && cell.Text[0] >= 32 && cell.Text[0] < 127 { 1 } else { text.Cells(cell.Text) }
 			if at != c {
-				strings.WriteString(&out, moveTo(c, r))
+				pos = writeMoveAt(out, pos, c, r)
 			}
 			let qpen = quantizedPen(cell.Pen, depth, form)
 			if qpen != pen {
-				strings.WriteString(&out, sgr(qpen))
+				pos = writeSGRAt(out, pos, qpen)
 				pen = qpen
 			}
-			strings.WriteString(&out, cell.Text)
+			pos = writeStrAt(out, pos, cell.Text)
 			cells = cells + width
 			at = c + width
 		}
 	}
-	strings.WriteString(&out, sgr(Normal))
-	strings.WriteString(&out, End)
-	Written{Text: strings.String(out), Cells: cells}
-}
-
-// FrameInto appends FrameForDepth(old, next, depth) to out and returns
-// how many cells it writes, so a host keeps one builder across frames.
-func FrameInto(out mut strings.Builder, old Grid, next Grid, depth term.Depth) int {
-	let f = FrameForDepth(old, next, depth)
-	strings.WriteString(out, f.Text)
-	f.Cells
+	pos = writeStrAt(out, pos, term.Reset)
+	pos = writeStrAt(out, pos, End)
+	(cells, pos)
 }
 
 // depthForm is the form depth.Quantize writes: 0 as the default colour

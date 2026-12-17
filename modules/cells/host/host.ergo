@@ -19,51 +19,65 @@ import github.com/cevr/ergo/modules/cells/canvas
 import github.com/cevr/ergo/modules/cells/grid
 import option
 import bits
+import os
 import queue
 import rand
 import strings
 import term
+import testing
 import time
 import ui
 import ui/layout
+import utf8
 
 // Host is one view over one actor on a terminal of Cols by Rows cells.
 type Host[S, E, D, F] {
-	actor     actor.Actor[S, E, D, F],
-	session   ui.Session[S, E, D, F],
-	mirror    ui.Mirror[E],
-	nodes     Map[ui.Id[E], held[E]],
-	root      ui.Id[E],
-	posted    queue.Queue[ui.Event[E]],
-	cols      int,
-	rows      int,
-	screen    grid.Grid,
-	frames    []string,
-	patches   int,
-	redraws   int,
-	written   int,
-	spots     []spot[E],
-	drawn     Map[ui.Id[E], drawnAt],
-	focus     option.Option[ui.Id[E]],
-	scrolled  Map[ui.Id[E], int],
-	extents   Map[ui.Id[E], int],
-	viewports Map[ui.Id[E], ui.Viewport],
-	history   ui.MemoryHistory,
-	depth     term.Depth,
-	tree      layout.Tree,
-	top       layout.Id,
-	lids      Map[ui.Id[E], layout.Id],
-	lkids     Map[ui.Id[E], []ui.Id[E]],
-	touched   Map[ui.Id[E], bool],
-	back      grid.Grid,
-	editing   Map[ui.Id[E], ui.Editing],
-	captured  option.Option[ui.Id[E]],
-	pressed   option.Option[ui.Id[E]],
-	notices   []string,
+	actor      actor.Actor[S, E, D, F],
+	session    ui.Session[S, E, D, F],
+	mirror     ui.Mirror[E],
+	nodes      Map[ui.Id[E], ui.Node[E]],
+	kids       Map[ui.Id[E], []ui.Id[E]],
+	root       ui.Id[E],
+	posted     queue.Queue[ui.Event[E]],
+	cols       int,
+	rows       int,
+	screen     grid.Grid,
+	frames     []string,
+	frameBuf   []byte,
+	patches    int,
+	redraws    int,
+	written    int,
+	spots      []spot[E],
+	nspots     int,
+	drawn      Map[ui.Id[E], hostDrawnEntry],
+	drawPass   int,
+	focus      option.Option[ui.Id[E]],
+	scrolled   Map[ui.Id[E], int],
+	extents    Map[ui.Id[E], int],
+	viewports  Map[ui.Id[E], ui.Viewport],
+	history    ui.MemoryHistory,
+	depth      term.Depth,
+	tree       layout.Tree,
+	top        layout.Id,
+	lids       Map[ui.Id[E], layout.Id],
+	lkids      Map[ui.Id[E], []ui.Id[E]],
+	touched    []ui.Id[E],
+	ntouched   int,
+	touchSeen  Map[ui.Id[E], int],
+	touchPass  int,
+	parents    Map[ui.Id[E], ui.Id[E]],
+	lists      []ui.Id[E],
+	tables     []ui.Id[E],
+	looks      []ui.Looks,
+	looksDirty bool,
+	back       grid.Grid,
+	editing    Map[ui.Id[E], ui.Editing],
+	captured   option.Option[ui.Id[E]],
+	pressed    option.Option[ui.Id[E]],
+	notices    []string,
 }
 
-// held is a node of the host's tree and its children, in order.
-type held[E] { node ui.Node[E], kids []ui.Id[E] }
+type hostDrawnEntry { at drawnAt, pass int }
 
 // spot is a node that takes input or scrolls: its laid-out box in points
 // (its Scrolls' offsets taken off) and the cells its Scrolls leave
@@ -100,39 +114,52 @@ func NewAtDepth[E comparable, S, D, F, R](a actor.Actor[S, E, D, F], cols int, r
 	rootStyle.Height = layout.Px{Value: float32(rows) * CellH}
 	let top = layout.Add(&tree, rootStyle)
 	let mut h = Host[S, E, D, F]{
-		actor:     a,
-		session:   session,
-		mirror:    ui.NewMirror[E](root),
-		nodes:     Map[ui.Id[E], held[E]]{},
-		root:      root,
-		posted:    posted,
-		cols:      cols,
-		rows:      rows,
-		screen:    grid.New(0, 0),
-		frames:    []string{},
-		patches:   0,
-		redraws:   0,
-		written:   0,
-		spots:     []spot[E]{},
-		drawn:     Map[ui.Id[E], drawnAt]{},
-		focus:     option.None,
-		scrolled:  Map[ui.Id[E], int]{},
-		extents:   Map[ui.Id[E], int]{},
-		viewports: Map[ui.Id[E], ui.Viewport]{},
-		history:   ui.NewMemoryHistory(ui.URL{Path: "/", Query: "", Fragment: ""}),
-		depth:     depth,
-		tree:      tree,
-		top:       top,
-		lids:      Map[ui.Id[E], layout.Id]{},
-		lkids:     Map[ui.Id[E], []ui.Id[E]]{},
-		touched:   Map[ui.Id[E], bool]{},
-		back:      grid.New(0, 0),
-		editing:   Map[ui.Id[E], ui.Editing]{},
-		captured:  option.None,
-		pressed:   option.None,
-		notices:   []string{},
+		actor:      a,
+		session:    session,
+		mirror:     ui.NewMirror[E](root),
+		nodes:      Map[ui.Id[E], ui.Node[E]]{},
+		kids:       Map[ui.Id[E], []ui.Id[E]]{},
+		root:       root,
+		posted:     posted,
+		cols:       cols,
+		rows:       rows,
+		screen:     grid.New(0, 0),
+		frames:     []string{},
+		frameBuf:   MakeSlice[byte](256),
+		patches:    0,
+		redraws:    0,
+		written:    0,
+		spots:      []spot[E]{},
+		nspots:     0,
+		drawn:      Map[ui.Id[E], hostDrawnEntry]{},
+		drawPass:   0,
+		focus:      option.None,
+		scrolled:   Map[ui.Id[E], int]{},
+		extents:    Map[ui.Id[E], int]{},
+		viewports:  Map[ui.Id[E], ui.Viewport]{},
+		history:    ui.NewMemoryHistory(ui.URL{Path: "/", Query: "", Fragment: ""}),
+		depth:      depth,
+		tree:       tree,
+		top:        top,
+		lids:       Map[ui.Id[E], layout.Id]{},
+		lkids:      Map[ui.Id[E], []ui.Id[E]]{},
+		touched:    []ui.Id[E]{},
+		ntouched:   0,
+		touchSeen:  Map[ui.Id[E], int]{},
+		touchPass:  1,
+		parents:    Map[ui.Id[E], ui.Id[E]]{},
+		lists:      []ui.Id[E]{},
+		tables:     []ui.Id[E]{},
+		looks:      []ui.Looks{},
+		looksDirty: true,
+		back:       grid.New(0, 0),
+		editing:    Map[ui.Id[E], ui.Editing]{},
+		captured:   option.None,
+		pressed:    option.None,
+		notices:    []string{},
 	}
-	h.nodes[root] = held[E]{node: ui.BoxNode{Style: ui.Plain()}, kids: []ui.Id[E]{}}
+	h.nodes[root] = ui.BoxNode{Style: ui.Plain()}
+	h.kids[root] = []ui.Id[E]{}
 	try show(&h, first)
 	h
 }
@@ -240,19 +267,109 @@ func hostSayLive[S, E, D, F](h mut Host[S, E, D, F], n ui.Node[E]) {
 // hostKeepLists applies each RowsNode's chosen Offset (RowsKeeping's) when it
 // differs from the viewport the host last reported.
 func hostKeepLists[E comparable, S, D, F](h mut Host[S, E, D, F]) {
-	for k, n in h.nodes {
-		match n.node {
-		case ui.RowsNode as x:
-			let at = match h.viewports.Get(k) {
-			case option.Some[ui.Viewport] as v:
-				v.Value.Offset
-			case option.None:
-				ui.Length(0.0)
+	for i in 0..h.lists.Len() {
+		let k = h.lists[i]
+		match h.nodes.Get(k) {
+		case option.Some[ui.Node[E]] as n:
+			match n.Value {
+			case ui.RowsNode as x:
+				let at = match h.viewports.Get(k) {
+				case option.Some[ui.Viewport] as v:
+					v.Value.Offset
+				case option.None:
+					ui.Length(0.0)
+				}
+				if x.Offset != at {
+					h.scrolled[k] = int(float64(x.Offset)/float64(CellH) + 0.5)
+				}
+			case _:
 			}
-			if x.Offset != at {
-				h.scrolled[k] = int(float64(x.Offset)/float64(CellH) + 0.5)
+		case option.None:
+		}
+	}
+}
+
+func hostDrawnGet[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]) option.Option[drawnAt] {
+	match h.drawn.Get(id) {
+	case option.Some[hostDrawnEntry] as n:
+		if n.Value.pass == h.drawPass {
+			return option.Some{Value: n.Value.at}
+		}
+		option.None
+	case option.None:
+		option.None
+	}
+}
+
+func hostTouch[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]) {
+	let seen = match h.touchSeen.Get(id) {
+	case option.Some[int] as v:
+		v.Value == h.touchPass
+	case option.None:
+		false
+	}
+	if !seen {
+		h.touchSeen[id] = h.touchPass
+		if h.ntouched < h.touched.Len() {
+			h.touched[h.ntouched] = id
+		} else {
+			h.touched = h.touched.Append(id)
+		}
+		h.ntouched = h.ntouched + 1
+	}
+}
+
+func hostPushSpot[S, E, D, F](h mut Host[S, E, D, F], s spot[E]) {
+	if h.nspots < h.spots.Len() {
+		h.spots[h.nspots] = s
+	} else {
+		h.spots = h.spots.Append(s)
+	}
+	h.nspots = h.nspots + 1
+}
+
+func hostTrackNode[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E], node ui.Node[E]) {
+	match node {
+	case ui.RowsNode:
+		for i in 0..h.lists.Len() {
+			if h.lists[i] == id {
+				return
 			}
-		case _:
+		}
+		h.lists = h.lists.Append(id)
+	case _:
+		if tablePart(node) == 2 {
+			for i in 0..h.tables.Len() {
+				if h.tables[i] == id {
+					return
+				}
+			}
+			h.tables = h.tables.Append(id)
+		}
+	}
+}
+
+func hostUntrackNode[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]) {
+	for i in 0..h.lists.Len() {
+		if h.lists[i] == id {
+			let mut lists = h.lists
+			h.lists = []ui.Id[E]{}
+			let last = lists.Len() - 1
+			lists[i] = lists[last]
+			lists = lists[0:last]
+			h.lists = lists
+			break
+		}
+	}
+	for i in 0..h.tables.Len() {
+		if h.tables[i] == id {
+			let mut tables = h.tables
+			h.tables = []ui.Id[E]{}
+			let last = tables.Len() - 1
+			tables[i] = tables[last]
+			tables = tables[0:last]
+			h.tables = tables
+			break
 		}
 	}
 }
@@ -261,30 +378,32 @@ func hostKeepLists[E comparable, S, D, F](h mut Host[S, E, D, F]) {
 func apply[E comparable, S, D, F](h mut Host[S, E, D, F], op ui.Op[E]) {
 	match op {
 	case ui.Insert[E] as x:
-		h.nodes[x.Id] = held[E]{node: x.Node, kids: []ui.Id[E]{}}
+		h.nodes[x.Id] = x.Node
+		h.kids[x.Id] = []ui.Id[E]{}
+		hostTrackNode(h, x.Id, x.Node)
 		place(h, x.Id, x.Parent, x.Before)
-		h.touched[x.Id] = true
+		hostTouch(h, x.Id)
 	case ui.Move[E] as x:
 		unplace(h, x.Parent, x.Id)
 		place(h, x.Id, x.Parent, x.Before)
-		h.touched[x.Id] = true
+		hostTouch(h, x.Id)
 	case ui.Remove[E] as x:
 		dropNode(h, x.Id)
 	case ui.Set[E] as x:
 		match h.nodes.Get(x.Id) {
-		case option.Some[held[E]] as n:
-			h.nodes[x.Id] = held[E]{node: x.Node, kids: n.Value.kids}
+		case option.Some[ui.Node[E]]:
+			h.nodes[x.Id] = x.Node
 		case option.None:
 		}
-		h.touched[x.Id] = true
+		hostTouch(h, x.Id)
 		match hostParentOf(h, x.Id) {
 		case option.Some[ui.Id[E]] as p:
-			h.touched[p.Value] = true
+			hostTouch(h, p.Value)
 		case option.None:
 		}
 		inputSyncSet(h, x.Id)
 	case ui.Define:
-		// A look's definition: this host draws no looks.
+		h.looksDirty = true
 	}
 }
 
@@ -293,20 +412,14 @@ func hostParentOf[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]) option.Option
 	if id == h.root {
 		return option.None
 	}
-	for p, n in h.nodes {
-		for k in n.kids {
-			if k == id {
-				return option.Some{Value: p}
-			}
-		}
-	}
-	option.None
+	h.parents.Get(id)
 }
 
 // report tells the session the viewport of each list when it changed,
 // as the desktop driver does: the next pass writes the rows it shows.
 func report[E comparable, S, D, F](h mut Host[S, E, D, F]) fails actor.Stopped | ui.BadPatch {
-	for s in h.spots {
+	for i in 0..h.nspots {
+		let s = h.spots[i]
 		match s.node {
 		case ui.RowsNode:
 			let v = ui.Viewport{Offset: ui.Length(float64(float32(scrolledBy(h, s.id)) * CellH)), Height: ui.Length(float64(s.box.H))}
@@ -322,11 +435,11 @@ func report[E comparable, S, D, F](h mut Host[S, E, D, F]) fails actor.Stopped |
 
 // place puts id among parent's children, in front of before or last.
 func place[S, E, D, F](h mut Host[S, E, D, F], id own ui.Id[E], parent ui.Id[E], before option.Option[ui.Id[E]]) {
-	match h.nodes.Get(parent) {
-	case option.Some[held[E]] as p:
+	match h.kids.Get(parent) {
+	case option.Some[[]ui.Id[E]] as p:
 		let mut kids = []ui.Id[E]{}
 		let mut done = false
-		for k in p.Value.kids {
+		for k in p.Value {
 			if !done && before == (option.Some{Value: k}) {
 				kids = kids.Append(id)
 				done = true
@@ -338,11 +451,12 @@ func place[S, E, D, F](h mut Host[S, E, D, F], id own ui.Id[E], parent ui.Id[E],
 		if !done {
 			kids = kids.Append(id)
 		}
-		h.nodes[parent] = held[E]{node: p.Value.node, kids: kids}
-		h.touched[parent] = true
+		h.kids[parent] = kids
+		h.parents[id] = parent
+		hostTouch(h, parent)
 		match hostParentOf(h, parent) {
 		case option.Some[ui.Id[E]] as gp:
-			h.touched[gp.Value] = true
+			hostTouch(h, gp.Value)
 		case option.None:
 		}
 	case option.None:
@@ -351,19 +465,20 @@ func place[S, E, D, F](h mut Host[S, E, D, F], id own ui.Id[E], parent ui.Id[E],
 
 // unplace takes id out of parent's children.
 func unplace[S, E, D, F](h mut Host[S, E, D, F], parent ui.Id[E], id ui.Id[E]) {
-	match h.nodes.Get(parent) {
-	case option.Some[held[E]] as p:
+	match h.kids.Get(parent) {
+	case option.Some[[]ui.Id[E]] as p:
 		let mut kids = []ui.Id[E]{}
-		for k in p.Value.kids {
+		for k in p.Value {
 			if k != id {
 				kids = kids.Append(k)
 			}
 		}
-		h.nodes[parent] = held[E]{node: p.Value.node, kids: kids}
-		h.touched[parent] = true
+		h.kids[parent] = kids
+		h.parents = h.parents.Delete(id)
+		hostTouch(h, parent)
 		match hostParentOf(h, parent) {
 		case option.Some[ui.Id[E]] as gp:
-			h.touched[gp.Value] = true
+			hostTouch(h, gp.Value)
 		case option.None:
 		}
 	case option.None:
@@ -372,24 +487,20 @@ func unplace[S, E, D, F](h mut Host[S, E, D, F], parent ui.Id[E], id ui.Id[E]) {
 
 // dropNode forgets id and its subtree, and takes it out of its parent.
 func dropNode[S, E, D, F](h mut Host[S, E, D, F], id own ui.Id[E]) {
-	for p, n in h.nodes {
-		for k in n.kids {
-			if k == id {
-				unplace(h, p, id)
-			}
-		}
+	match hostParentOf(h, id) {
+	case option.Some[ui.Id[E]] as p:
+		unplace(h, p.Value, id)
+	case option.None:
 	}
 	forget(h, id)
 }
 
 func forget[S, E, D, F](h mut Host[S, E, D, F], id own ui.Id[E]) {
-	match h.nodes.Get(id) {
-	case option.Some[held[E]] as n:
-		for k in n.Value.kids {
-			forget[S, E, D, F](h, k)
-		}
-	case option.None:
+	let count = hostKidCount(h, id)
+	for i in 0..count {
+		forget[S, E, D, F](h, hostKidAt(h, id, i))
 	}
+	hostUntrackNode(h, id)
 	match h.lids.Get(id) {
 	case option.Some[layout.Id] as l:
 		layout.Remove(&h.tree, l.Value) catch {
@@ -399,9 +510,12 @@ func forget[S, E, D, F](h mut Host[S, E, D, F], id own ui.Id[E]) {
 	case option.None:
 	}
 	h.lkids = h.lkids.Delete(id)
-	h.touched = h.touched.Delete(id)
+	h.touchSeen = h.touchSeen.Delete(id)
+	h.drawn = h.drawn.Delete(id)
+	h.parents = h.parents.Delete(id)
 	h.editing = h.editing.Delete(id)
 	h.nodes = h.nodes.Delete(id)
+	h.kids = h.kids.Delete(id)
 	h.scrolled = h.scrolled.Delete(id)
 	h.extents = h.extents.Delete(id)
 	h.viewports = h.viewports.Delete(id)
@@ -416,11 +530,31 @@ func forget[S, E, D, F](h mut Host[S, E, D, F], id own ui.Id[E]) {
 	}
 }
 
+// hostKidCount is how many children id has in the host's tree.
+func hostKidCount[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]) int {
+	match h.kids.Get(id) {
+	case option.Some[[]ui.Id[E]] as n:
+		n.Value.Len()
+	case option.None:
+		0
+	}
+}
+
+// hostKidAt is child i of id in the host's tree.
+func hostKidAt[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E], i int) ui.Id[E] {
+	match h.kids.Get(id) {
+	case option.Some[[]ui.Id[E]] as n:
+		n.Value[i]
+	case option.None:
+		h.root
+	}
+}
+
 // kidsOf is id's children in the host's tree.
 func kidsOf[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]) []ui.Id[E] {
-	match h.nodes.Get(id) {
-	case option.Some[held[E]] as n:
-		n.Value.kids
+	match h.kids.Get(id) {
+	case option.Some[[]ui.Id[E]] as n:
+		n.Value
 	case option.None:
 		[]ui.Id[E]{}
 	}
@@ -428,10 +562,12 @@ func kidsOf[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]) []ui.Id[E] {
 
 // holdsText is whether a Text is below id.
 func holdsText[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]) bool {
-	for k in kidsOf(h, id) {
+	let nkids = hostKidCount(h, id)
+	for i in 0..nkids {
+		let k = hostKidAt(h, id, i)
 		match h.nodes.Get(k) {
-		case option.Some[held[E]] as n:
-			match n.Value.node {
+		case option.Some[ui.Node[E]] as n:
+			match n.Value {
 			case ui.TextNode:
 				return true
 			case _:
@@ -453,10 +589,10 @@ func opens[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]) bool {
 		return true
 	}
 	match h.nodes.Get(id) {
-	case option.Some[held[E]] as n:
-		match n.Value.node {
+	case option.Some[ui.Node[E]] as n:
+		match n.Value {
 		case ui.SemanticNode[E] as x:
-			option.IsSome(flowOf(x.Access.Role)) && kidsOf(h, id).Len() > 0
+			option.IsSome(flowOf(x.Access.Role)) && hostKidCount(h, id) > 0
 		case _:
 			false
 		}
@@ -490,7 +626,7 @@ func draw[S, E, D, F](h mut Host[S, E, D, F]) {
 		layout.Layout(&h.tree, h.top, width, height) catch {
 		case arena.Stale:
 		}
-		let aligned = alignTables(h.nodes, h.lids, &h.tree)
+		let aligned = alignTables(h)
 		if roomForLists(h, height) || aligned {
 			layout.Layout(&h.tree, h.top, width, height) catch {
 			case arena.Stale:
@@ -501,21 +637,28 @@ func draw[S, E, D, F](h mut Host[S, E, D, F]) {
 		h.back = grid.New(h.cols, h.rows)
 	}
 	let mut g = h.back
+	h.back = grid.Grid{Cols: 0, Rows: 0, Cells: []grid.Cell{}}
 	for i in 0..g.Cells.Len() {
 		g.Cells[i] = grid.Blank()
 	}
-	h.spots = []spot[E]{}
-	h.drawn = Map[ui.Id[E], drawnAt]{}
-	let full = Rect{C: 0, R: 0, W: h.cols, H: h.rows}
-	for k in kidsOf(h, h.root) {
-		drawNode(h, &g, k, 0, full)
+	h.nspots = 0
+	h.drawPass = h.drawPass + 1
+	if h.looksDirty {
+		h.looks = ui.MirrorLooks(&h.mirror)
+		h.looksDirty = false
 	}
-	let f = grid.Frame(h.screen, g)
-	h.written = f.Cells
-	if f.Cells > 0 || h.screen.Cols != g.Cols || h.screen.Rows != g.Rows {
-		h.frames = h.frames.Append(f.Text)
+	let full = Rect{C: 0, R: 0, W: h.cols, H: h.rows}
+	let rootKids = hostKidCount(h, h.root)
+	for i in 0..rootKids {
+		drawNode(h, &g, hostKidAt(h, h.root, i), 0, full, false)
 	}
 	let was = h.screen
+	h.screen = grid.Grid{Cols: 0, Rows: 0, Cells: []grid.Cell{}}
+	let (cells, n) = grid.FrameBytes(&h.frameBuf, was, g, h.depth)
+	h.written = cells
+	if cells > 0 || was.Cols != g.Cols || was.Rows != g.Rows {
+		h.frames = h.frames.Append(h.frameBuf[0:n].Text())
+	}
 	h.screen = g
 	h.back = was
 }
@@ -535,22 +678,24 @@ func hostSyncTree[S, E, D, F](h mut Host[S, E, D, F], width float32, height floa
 		case arena.Stale:
 		}
 	}
-	for p, _ in h.touched {
+	for i in 0..h.ntouched {
+		let p = h.touched[i]
 		match h.nodes.Get(p) {
-		case option.Some[held[E]]:
+		case option.Some[ui.Node[E]]:
 			hostSyncKids[S, E, D, F](h, p)
 		case option.None:
 		}
 	}
-	h.touched = Map[ui.Id[E], bool]{}
+	h.ntouched = 0
+	h.touchPass = h.touchPass + 1
 }
 
 // hostSyncKids styles p's children and puts them in p's order, appending
 // from the first child whose place changed.
 func hostSyncKids[S, E, D, F](h mut Host[S, E, D, F], p ui.Id[E]) {
 	let list = match h.nodes.Get(p) {
-	case option.Some[held[E]] as n:
-		match n.Value.node {
+	case option.Some[ui.Node[E]] as n:
+		match n.Value {
 		case ui.RowsNode as x:
 			option.Some{Value: x}
 		case _:
@@ -571,7 +716,7 @@ func hostSyncKids[S, E, D, F](h mut Host[S, E, D, F], p ui.Id[E]) {
 			made
 		}
 	}
-	let kids = kidsOf(h, p)
+	let count = hostKidCount(h, p)
 	let old = match h.lkids.Get(p) {
 	case option.Some[[]ui.Id[E]] as o:
 		o.Value
@@ -579,12 +724,13 @@ func hostSyncKids[S, E, D, F](h mut Host[S, E, D, F], p ui.Id[E]) {
 		[]ui.Id[E]{}
 	}
 	let mut from = 0
-	for from < kids.Len() && from < old.Len() && kids[from] == old[from] {
+	for from < count && from < old.Len() && hostKidAt(h, p, from) == old[from] {
 		from = from + 1
 	}
-	for i, k in kids {
+	for i in 0..count {
+		let k = hostKidAt(h, p, i)
 		match h.nodes.Get(k) {
-		case option.Some[held[E]] as n:
+		case option.Some[ui.Node[E]] as n:
 			let node = match h.lids.Get(k) {
 			case option.Some[layout.Id] as l:
 				l.Value
@@ -593,7 +739,7 @@ func hostSyncKids[S, E, D, F](h mut Host[S, E, D, F], p ui.Id[E]) {
 				h.lids[k] = made
 				made
 			}
-			let mut st = styleOf(n.Value.node, opens(h, k))
+			let mut st = styleOf(n.Value, opens(h, k))
 			match list {
 			case option.Some[ui.RowsNode] as l:
 				let rh = dips(l.Value.RowHeight)
@@ -619,13 +765,21 @@ func hostSyncKids[S, E, D, F](h mut Host[S, E, D, F], p ui.Id[E]) {
 			// a leaf's children are not laid out, nor drawn
 			match st.Content {
 			case layout.Boxes:
-				hostSyncKids[S, E, D, F](h, k)
+				if h.lkids.Get(k) == option.None {
+					hostSyncKids[S, E, D, F](h, k)
+				}
 			case layout.Text:
 			}
 		case option.None:
 		}
 	}
-	h.lkids[p] = kids
+	if from < count || count != old.Len() {
+		let mut nextKids = MakeSlice[ui.Id[E]](count)
+		for i in 0..count {
+			nextKids = nextKids.Append(hostKidAt(h, p, i))
+		}
+		h.lkids[p] = nextKids
+	}
 }
 
 // PatchWritesItsChange: a frame writes the cells its patch changed and no
@@ -644,7 +798,8 @@ func writesTheChange(seed int) bool needs time.Scheduler {
 	case ui.BadPatch:
 		return false
 	}
-	for s in h.spots {
+	for i in 0..h.nspots {
+		let s = h.spots[i]
 		match s.node {
 		case ui.PressableNode[int] as p:
 			if p.Label != "more" && !strings.HasPrefix(p.Label, "del") {
@@ -665,30 +820,35 @@ func writesTheChange(seed int) bool needs time.Scheduler {
 // screen's room below its top, as the desktop driver does.
 func roomForLists[S, E, D, F](h mut Host[S, E, D, F], height float32) bool {
 	let mut changed = false
-	for k, n in h.nodes {
-		match n.node {
-		case ui.RowsNode as x:
-			match h.lids.Get(k) {
-			case option.Some[layout.Id] as l:
-				let b = boxOf(&h.tree, l.Value)
-				if b.H <= 0 {
-					let was = layout.StyleOf(&h.tree, l.Value) catch {
-					case arena.Stale:
-						layout.Default()
-					}
-					let mut s = styleOf(n.node, false)
-					s.Height = layout.Px{Value: fmax(height-b.Y, dips(x.RowHeight))}
-					s.Shrink = 0
-					if was != s {
-						layout.SetStyle(&h.tree, l.Value, s) catch {
+	for i in 0..h.lists.Len() {
+		let k = h.lists[i]
+		match h.nodes.Get(k) {
+		case option.Some[ui.Node[E]] as n:
+			match n.Value {
+			case ui.RowsNode as x:
+				match h.lids.Get(k) {
+				case option.Some[layout.Id] as l:
+					let b = boxOf(&h.tree, l.Value)
+					if b.H <= 0 {
+						let was = layout.StyleOf(&h.tree, l.Value) catch {
 						case arena.Stale:
+							layout.Default()
 						}
-						changed = true
+						let mut s = styleOf(n.Value, false)
+						s.Height = layout.Px{Value: fmax(height-b.Y, dips(x.RowHeight))}
+						s.Shrink = 0
+						if was != s {
+							layout.SetStyle(&h.tree, l.Value, s) catch {
+							case arena.Stale:
+							}
+							changed = true
+						}
 					}
+				case option.None:
 				}
-			case option.None:
+			case _:
 			}
-		case _:
+		case option.None:
 		}
 	}
 	changed
@@ -697,17 +857,29 @@ func roomForLists[S, E, D, F](h mut Host[S, E, D, F], height float32) bool {
 // alignTables sets each table cell's width to its column's widest, as
 // the first layout measured it: column j of every row starts and ends on
 // the same cells. It is whether it set any.
-func alignTables[E](nodes Map[ui.Id[E], held[E]], ids Map[ui.Id[E], layout.Id], t mut layout.Tree) bool {
+func alignTables[S, E, D, F](h mut Host[S, E, D, F]) bool {
+	if h.tables.Len() == 0 {
+		return false
+	}
 	let mut changed = false
-	for k, n in nodes {
-		if tablePart(n.node) == 2 {
-			let rows = rowsUnder(nodes, k, []ui.Id[E]{})
+	for ti in 0..h.tables.Len() {
+		let k = h.tables[ti]
+		let isTable = match h.nodes.Get(k) {
+		case option.Some[ui.Node[E]] as n:
+			tablePart(n.Value) == 2
+		case option.None:
+			false
+		}
+		if isTable {
+			let rows = rowsUnder(h, k, []ui.Id[E]{})
 			let mut widest = Map[int, float32]{}
 			for r in rows {
-				for j, c in hostKidsIn(nodes, r) {
-					let w = match ids.Get(c) {
+				let ncells = hostKidCount(h, r)
+				for j in 0..ncells {
+					let c = hostKidAt(h, r, j)
+					let w = match h.lids.Get(c) {
 					case option.Some[layout.Id] as l:
-						boxOf(t, l.Value).W
+						boxOf(&h.tree, l.Value).W
 					case option.None:
 						0
 					}
@@ -720,16 +892,18 @@ func alignTables[E](nodes Map[ui.Id[E], held[E]], ids Map[ui.Id[E], layout.Id], 
 				}
 			}
 			for r in rows {
-				for j, c in hostKidsIn(nodes, r) {
-					match ids.Get(c) {
+				let ncells = hostKidCount(h, r)
+				for j in 0..ncells {
+					let c = hostKidAt(h, r, j)
+					match h.lids.Get(c) {
 					case option.Some[layout.Id] as l:
-						let mut s = layout.StyleOf(t, l.Value) catch {
+						let mut s = layout.StyleOf(&h.tree, l.Value) catch {
 						case arena.Stale:
 							layout.Default()
 						}
 						s.Width = layout.Px{Value: option.GetOr(widest.Get(j), float32(0))}
 						s.Shrink = 0
-						layout.SetStyle(t, l.Value, s) catch {
+						layout.SetStyle(&h.tree, l.Value, s) catch {
 						case arena.Stale:
 						}
 						changed = true
@@ -742,28 +916,20 @@ func alignTables[E](nodes Map[ui.Id[E], held[E]], ids Map[ui.Id[E], layout.Id], 
 	changed
 }
 
-// hostKidsIn is id's children in a copy of the host's node map.
-func hostKidsIn[E](nodes Map[ui.Id[E], held[E]], id ui.Id[E]) []ui.Id[E] {
-	match nodes.Get(id) {
-	case option.Some[held[E]] as n:
-		n.Value.kids
-	case option.None:
-		[]ui.Id[E]{}
-	}
-}
-
 // rowsUnder is the TableRows below id, in order, a nested Table's or
-// Grid's left to it, in a copy of the host's node map.
-func rowsUnder[E](nodes Map[ui.Id[E], held[E]], id ui.Id[E], acc own []ui.Id[E]) []ui.Id[E] {
+// Grid's left to it.
+func rowsUnder[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E], acc own []ui.Id[E]) []ui.Id[E] {
 	let mut out = acc
-	for k in hostKidsIn(nodes, id) {
-		match nodes.Get(k) {
-		case option.Some[held[E]] as n:
-			let part = tablePart(n.Value.node)
+	let nkids = hostKidCount(h, id)
+	for i in 0..nkids {
+		let k = hostKidAt(h, id, i)
+		match h.nodes.Get(k) {
+		case option.Some[ui.Node[E]] as n:
+			let part = tablePart(n.Value)
 			if part == 1 {
 				out = out.Append(k)
 			} else if part == 0 {
-				out = rowsUnder[E](nodes, k, out)
+				out = rowsUnder[S, E, D, F](h, k, out)
 			}
 		case option.None:
 		}
@@ -803,7 +969,7 @@ func columnsAlign(cells []string, cols int) bool needs time.Scheduler {
 	for table in kidsOf(&h, h.root) {
 		for row in kidsOf(&h, table) {
 			for j, c in kidsOf(&h, row) {
-				let at = match h.drawn.Get(c) {
+				let at = match hostDrawnGet(&h, c) {
 				case option.Some[drawnAt] as d:
 					d.Value.at
 				case option.None:
@@ -833,12 +999,21 @@ func boxOf(t mut layout.Tree, id layout.Id) layout.Box {
 // write puts text's runes from column c of row r in pen, in the cells of
 // vis; it is how many runes it put.
 func write(g mut grid.Grid, text string, c int, r int, vis Rect, pen grid.Pen) int {
+	if r < vis.R || r >= vis.R+vis.H {
+		return 0
+	}
 	let mut n = 0
-	for i, one in grid.Runes(text) {
-		if holds(vis, c+i, r) {
-			grid.Put(g, c+i, r, grid.Cell{Text: one, Pen: pen})
+	let mut i = 0
+	let mut at = 0
+	for at < text.Len() {
+		let b = text[at]
+		let size = if b < 0x80 { 1 } else { utf8.DecodeRuneInString(text[at:text.Len()]).Size }
+		if c+i >= vis.C && c+i < vis.C+vis.W {
+			grid.Put(g, c+i, r, grid.Cell{Text: text[at : at+size], Pen: pen})
 			n = n + 1
 		}
+		at = at + size
+		i = i + 1
 	}
 	n
 }
@@ -853,12 +1028,23 @@ func named(g mut grid.Grid, name string, c int, r int, d drawnAt, pen grid.Pen) 
 	d
 }
 
+func hostNodeDisabled[E](n ui.Node[E], fenceOff bool) bool {
+	match n {
+	case ui.PressableNode[E], ui.CheckNode[E], ui.ToggleNode, ui.InputNode:
+		fenceOff
+	case ui.SemanticNode[E] as x:
+		x.Access.Disabled || fenceOff
+	case _:
+		false
+	}
+}
+
 // drawNode draws id, lifted by dy rows (its Scrolls' offsets), within the
 // cells clip.
-func drawNode[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, id own ui.Id[E], dy int, clip Rect) {
+func drawNode[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, id own ui.Id[E], dy int, clip Rect, fenceOff bool) {
 	let n = match h.nodes.Get(id) {
-	case option.Some[held[E]] as x:
-		x.Value.node
+	case option.Some[ui.Node[E]] as x:
+		x.Value
 	case option.None:
 		return
 	}
@@ -873,17 +1059,22 @@ func drawNode[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, id own ui.Id[
 	let vis = cut(clip, at)
 	let mut d = drawnAt{at: at, vis: vis, nameC: -1, nameR: -1, name: "", markR: at.R}
 	let s = spot[E]{id: id, node: n, box: b, clip: clip}
-	let off = ui.AccessOf(&h.mirror, id).Disabled
-	let look = ui.LookNow(ui.LooksIn(ui.MirrorLooks(&h.mirror), ui.LookIdOf(n)), ui.SessionLookState(&h.session, id))
+	let off = hostNodeDisabled(n, fenceOff)
+	let ls = ui.LooksIn(h.looks, ui.LookIdOf(n))
+	let look = if ls.Rest == ls.Hover && ls.Rest == ls.Focus && ls.Rest == ls.Active && ls.Rest == ls.Disabled { ls.Rest } else { ui.LookNow(ls, ui.SessionLookState(&h.session, id)) }
 	let pen = looked(if off { grid.Faint } else { grid.Normal }, look, h.depth)
 	let m = TheMarks
 	match n {
-	case ui.BoxNode | ui.RowNode | ui.ColumnNode | ui.FieldsetNode:
-		drawKids(h, g, id, dy, clip)
+	case ui.BoxNode | ui.RowNode | ui.ColumnNode:
+		drawKids(h, g, id, dy, clip, fenceOff)
+	case ui.FieldsetNode as x:
+		drawKids(h, g, id, dy, clip, fenceOff || x.Disabled)
 	case ui.ScrollNode:
-		h.spots = h.spots.Append(s)
+		hostPushSpot(h, s)
 		let mut reach = 0
-		for k in kidsOf(h, id) {
+		let nkids = hostKidCount(h, id)
+		for i in 0..nkids {
+			let k = hostKidAt(h, id, i)
 			match h.lids.Get(k) {
 			case option.Some[layout.Id] as l:
 				let kb = Span(boxOf(&h.tree, l.Value))
@@ -895,9 +1086,9 @@ func drawNode[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, id own ui.Id[
 			}
 		}
 		h.extents[id] = reach
-		drawKids(h, g, id, dy+scrolledBy(h, id), vis)
+		drawKids(h, g, id, dy+scrolledBy(h, id), vis, fenceOff)
 	case ui.RowsNode as x:
-		h.spots = h.spots.Append(s)
+		hostPushSpot(h, s)
 		let content = Span(layout.Box{X: 0, Y: 0, W: 0, H: float32(x.Count) * dips(x.RowHeight)}).H
 		h.extents[id] = content
 		let most = if content > at.H { content - at.H } else { 0 }
@@ -907,7 +1098,7 @@ func drawNode[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, id own ui.Id[
 		if scrolledBy(h, id) < 0 {
 			h.scrolled[id] = 0
 		}
-		drawKids(h, g, id, dy+scrolledBy(h, id), vis)
+		drawKids(h, g, id, dy+scrolledBy(h, id), vis, fenceOff)
 	case ui.CanvasNode as x:
 		if x.Paint.Len() == 0 {
 			d = named(g, x.Label, at.C, at.R, d, grid.Faint)
@@ -930,38 +1121,44 @@ func drawNode[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, id own ui.Id[
 			}
 		}
 	case ui.AreaNode:
-		h.spots = h.spots.Append(s)
-		drawKids(h, g, id, dy, clip)
+		hostPushSpot(h, s)
+		drawKids(h, g, id, dy, clip, fenceOff)
 	case ui.TextNode as x:
 		let st = styleOf(n, false)
 		let c = Span(layout.Box{X: b.X + st.Padding[3], Y: b.Y + st.Padding[0], W: 0, H: 0})
-		for i, line in Lines(x.Value, b.W-st.Padding[1]-st.Padding[3]) {
-			if i == 0 {
-				d = named(g, line, c.C, c.R, d, pen)
-			} else {
-				let _ = write(g, line, c.C, c.R+i, vis, pen)
+		let maxW = b.W - st.Padding[1] - st.Padding[3]
+		let (cells, single) = measureSingleLine(x.Value)
+		if single && float32(cells)*CellW <= maxW {
+			d = named(g, x.Value, c.C, c.R, d, pen)
+		} else {
+			for i, line in Lines(x.Value, maxW) {
+				if i == 0 {
+					d = named(g, line, c.C, c.R, d, pen)
+				} else {
+					let _ = write(g, line, c.C, c.R+i, vis, pen)
+				}
 			}
 		}
 	case ui.PressableNode[E] as x:
-		h.spots = h.spots.Append(s)
+		hostPushSpot(h, s)
 		let mid = at.R + (at.H-1)/2
 		let _ = write(g, m.Open, at.C, mid, vis, pen)
 		let _ = write(g, m.Close, at.C+at.W-1, mid, vis, pen)
 		if holdsText(h, id) {
-			drawKids(h, g, id, dy, clip)
+			drawKids(h, g, id, dy, clip, fenceOff)
 		} else {
 			d = named(g, x.Label, at.C+1, mid, d, pen)
 		}
 	case ui.CheckNode[E] as x:
-		h.spots = h.spots.Append(s)
+		hostPushSpot(h, s)
 		let _ = write(g, if x.Checked { m.Checked } else { m.Unchecked }, at.C, at.R, vis, pen)
 		d = named(g, x.Label, at.C+markW, at.R, d, pen)
 	case ui.ToggleNode as x:
-		h.spots = h.spots.Append(s)
+		hostPushSpot(h, s)
 		let _ = write(g, if x.On { m.On } else { m.Off }, at.C, at.R, vis, pen)
 		d = named(g, x.Label, at.C+markW, at.R, d, pen)
 	case ui.InputNode as x:
-		h.spots = h.spots.Append(s)
+		hostPushSpot(h, s)
 		let _ = write(g, m.Open, at.C, at.R, vis, pen)
 		let _ = write(g, m.Close, at.C+at.W-1, at.R, vis, pen)
 		let inner = cut(vis, Rect{C: at.C + 1, R: at.R, W: at.W - 2, H: at.H})
@@ -976,14 +1173,14 @@ func drawNode[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, id own ui.Id[
 		}
 	case ui.ZoneNode:
 		// a spot the hit test does not target: the Area's Point.Over
-		h.spots = h.spots.Append(s)
-		drawKids(h, g, id, dy, clip)
+		hostPushSpot(h, s)
+		drawKids(h, g, id, dy, clip, fenceOff)
 	case ui.TransitionNode:
-		drawKids(h, g, id, dy, clip)
+		drawKids(h, g, id, dy, clip, fenceOff)
 	case ui.LayerNode[E] | ui.TrackNode:
 		// a layer lays out in the flow and a track shows its target: the
 		// grid has no stacking and no motion (Omissions: Motion)
-		drawKids(h, g, id, dy, clip)
+		drawKids(h, g, id, dy, clip, fenceOff)
 	case ui.LiveNode as x:
 		d = named(g, x.Text, at.C, at.R, d, pen)
 	case ui.ReadoutNode as x:
@@ -998,7 +1195,7 @@ func drawNode[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, id own ui.Id[
 		d = named(g, reading, at.C, at.R, d, pen)
 	case ui.SemanticNode[E] as x:
 		if focusable(n) {
-			h.spots = h.spots.Append(s)
+			hostPushSpot(h, s)
 		}
 		let mid = at.R + (at.H-1)/2
 		let spen = looked(semanticPen(x.Access, off), look, h.depth)
@@ -1008,7 +1205,7 @@ func drawNode[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, id own ui.Id[
 		let _ = write(g, post, at.C+at.W-cellsOf(post), mid, vis, spen)
 		d.markR = mid
 		if opens(h, id) {
-			drawKids(h, g, id, dy, clip)
+			drawKids(h, g, id, dy, clip, fenceOff)
 		} else {
 			d = named(g, x.Access.Name, at.C+cellsOf(pre), mid, d, spen)
 		}
@@ -1016,13 +1213,14 @@ func drawNode[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, id own ui.Id[
 	if h.focus == (option.Some{Value: id}) {
 		inverse(g, vis)
 	}
-	h.drawn[id] = d
+	h.drawn[id] = hostDrawnEntry{at: d, pass: h.drawPass}
 }
 
 // drawKids draws id's children in order.
-func drawKids[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, id ui.Id[E], dy int, clip Rect) {
-	for k in kidsOf(h, id) {
-		drawNode(h, g, k, dy, clip)
+func drawKids[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, id ui.Id[E], dy int, clip Rect, fenceOff bool) {
+	let nkids = hostKidCount(h, id)
+	for i in 0..nkids {
+		drawNode(h, g, hostKidAt(h, id, i), dy, clip, fenceOff)
 	}
 }
 
@@ -1051,7 +1249,8 @@ func scrolledBy[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]) int {
 // Scrolls and lists left out.
 func HitAt[S, E, D, F](h mut Host[S, E, D, F], c int, r int) option.Option[ui.Id[E]] {
 	let mut hit option.Option[ui.Id[E]] = option.None
-	for s in h.spots {
+	for i in 0..h.nspots {
+		let s = h.spots[i]
 		if targeted(s.node) && holds(Span(s.box), c, r) && holds(s.clip, c, r) {
 			hit = option.Some{Value: s.id}
 		}
@@ -1077,7 +1276,8 @@ func hitsWhereDrawn(seed int) bool needs time.Scheduler {
 		return false
 	}
 	for round in 0..3 {
-		for s in h.spots {
+		for i in 0..h.nspots {
+			let s = h.spots[i]
 			if focusable(s.node) {
 				match CellOf(&h, s.id) {
 				case option.Some[(int, int)] as at:
@@ -1093,7 +1293,7 @@ func hitsWhereDrawn(seed int) bool needs time.Scheduler {
 		// (Point.Over): the generated Area sends 2 for a Down over a zone;
 		// a tap on a Semantic node that declares a press sends it (2),
 		// unless the node is disabled
-		for z in sendersIn(h.spots) {
+		for z in sendersIn(h.spots[0:h.nspots]) {
 			match CellOf(&h, z) {
 			case option.Some[(int, int)] as at:
 				let (c, r) = at.Value
@@ -1139,7 +1339,8 @@ func sendersIn[E](spots []spot[E]) []ui.Id[E] {
 
 // spotOf is id's spot, when it takes input.
 func spotOf[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]) option.Option[spot[E]] {
-	for s in h.spots {
+	for i in 0..h.nspots {
+		let s = h.spots[i]
 		if s.id == id {
 			return option.Some{Value: s}
 		}
@@ -1234,10 +1435,160 @@ func Patches[S, E, D, F](h mut Host[S, E, D, F]) int { h.patches }
 
 func Redraws[S, E, D, F](h mut Host[S, E, D, F]) int { h.redraws }
 
+// LayoutWork is how many layout boxes the last layout pass computed
+// (layout.Work).
+func LayoutWork[S, E, D, F](h mut Host[S, E, D, F]) int { layout.Work(h.tree) }
+
 // Resize sets the terminal's size and draws again.
 func Resize[E comparable, S, D, F](h mut Host[S, E, D, F], cols int, rows int) fails actor.Stopped | ui.BadPatch {
 	h.cols = cols
 	h.rows = rows
 	redraw(h)
 	try report(h)
+}
+
+type hostAllocHost { allocs testing.AllocCounter } implements hostAllocs
+
+type hostAllocs {
+	hostCountAllocs(runs int, f func()) int,
+
+	// SteadyFrameAllocatesOnlyItsOutput: a steady frame of host (a key step
+	// on a counter; a scroll step on a virtual list of any length) reuses
+	// all per-frame host/grid storage: FrameBytes allocates 1 output string,
+	// steady draw allocates 1 layout.Measure context (host.ergo:601 ->
+	// std/ui/layout/tree.ergo:394), Feed+Take allocates <= 25 (21 in
+	// std/ui/frame.ergo & session.ergo, std/ui/mirror.ergo:158), ScrollOn
+	// allocates <= 96 (84 in std/ui/frame.ergo & session.ergo), and
+	// LayoutWork stays <= 4 independent of tree size, screen size, or list length.
+	law SteadyFrameAllocatesOnlyItsOutput(seed int) {
+		let m = time.NewManual(0)
+		with context { time.Scheduler: m } {
+				hostSteadyFrameBytes(40, 12) &&
+				hostSteadyFrameBytes(160, 48) &&
+				hostSteadyCounter(seed, 40, 12, 4) &&
+				hostSteadyCounter(seed, 160, 48, 40) &&
+				hostSteadyScroll(seed, 40, 12, 100) &&
+				hostSteadyScroll(seed, 160, 12, 100000) &&
+				hostSteadyScrollWork(seed, 160, 48, 100000)
+		}
+	},
+}
+
+func hostCountAllocs(h hostAllocHost, runs int, f func()) int { h.allocs.PerRun(runs, f) }
+
+func hostNewAllocHost() hostAllocHost needs os.TestAmbient { hostAllocHost{allocs: testing.NewAllocCounter()} }
+
+let hostOnAllocs = context needs os.TestAmbient { hostAllocs: hostNewAllocHost() }
+
+func hostSteadyFrameBytes(cols int, rows int) bool needs hostAllocs {
+	let g1 = grid.New(cols, rows)
+	let mut g2m = grid.New(cols, rows)
+	grid.Put(&g2m, 5, 3, grid.Cell{Text: "9", Pen: grid.Normal})
+	let g2 = g2m
+	let d term.Depth = term.TrueColor
+	let mut p = hostBuf{buf: MakeSlice[byte](256)}
+	let (_, _) = grid.FrameBytes(&p.buf, g1, g2, d)
+	let allocs = hostAllocs.hostCountAllocs(20, func() {
+		let (_, n) = grid.FrameBytes(&p.buf, g1, g2, d)
+		let _ = p.buf[0:n].Text()
+	})
+	allocs <= 1
+}
+
+type hostBuf { buf []byte }
+
+func hostSteadyCounter(seed int, cols int, rows int, staticN int) bool needs time.Scheduler | hostAllocs {
+	let a = actor.StartMachine(SampleMachine(seed), 4, func(o int) {})
+	let mut h = New(a, cols, rows, 4, func(f mut ui.Frame[int], s Sample) {
+		ui.Column(f, ui.Plain()) {
+			ui.Text(f, "count \(s.Taps)")
+			ui.Pressable(f, "inc", 2) {
+				ui.Text(f, "+")
+			}
+			for _ in 0..staticN {
+				ui.Text(f, "static")
+			}
+		}
+	}) catch {
+	case ui.BadPatch:
+		return false
+	}
+	Feed(&h, term.Tab) catch {
+	case ui.Closed | actor.Stopped | ui.BadPatch:
+		return false
+	}
+	Feed(&h, term.Return) catch {
+	case ui.Closed | actor.Stopped | ui.BadPatch:
+		return false
+	}
+	let _ = Take(&h)
+	let drawAllocs = hostAllocs.hostCountAllocs(20, func() {
+		draw(&h)
+	})
+	let work = LayoutWork(&h)
+	let mut frames = 0
+	let allocs = hostAllocs.hostCountAllocs(20, func() {
+		Feed(&h, term.Return) catch {
+		case ui.Closed | actor.Stopped | ui.BadPatch:
+		}
+		frames = Take(&h).Len()
+	})
+	drawAllocs <= 1 && allocs <= 25 && frames == 1 && work <= 4
+}
+
+func hostSteadyScroll(seed int, cols int, rows int, listLen int) bool needs time.Scheduler | hostAllocs {
+	let a = actor.StartMachine(SampleMachine(seed), 4, func(o int) {})
+	let mut h = New(a, cols, rows, 4, func(f mut ui.Frame[int], s Sample) {
+		ui.Rows(f, "list", listLen, ui.Length(float64(CellH)), func(i int) ui.Key { ui.ByInt(i) }) func(i int) {
+			ui.Text(f, "row \(i)")
+		}
+	}) catch {
+	case ui.BadPatch:
+		return false
+	}
+	let vh = ui.Length(float64(rows) * float64(CellH))
+	let actA = []ui.Act{ui.ScrollOn{Label: "list", Offset: ui.Length(float64(CellH)), Height: vh}}
+	let actB = []ui.Act{ui.ScrollOn{Label: "list", Offset: ui.Length(2.0 * float64(CellH)), Height: vh}}
+	Play(&h, actA) catch {
+	case ui.NoNode | ui.Ambiguous | ui.Mismatch | ui.Closed | actor.Stopped | ui.BadPatch:
+		return false
+	}
+	let _ = Take(&h)
+	let work = LayoutWork(&h)
+	let mut stepIdx = 0
+	let mut frames = 0
+	let allocs = hostAllocs.hostCountAllocs(20, func() {
+		stepIdx = stepIdx + 1
+		Play(&h, if stepIdx%2 == 1 { actB } else { actA }) catch {
+		case ui.NoNode | ui.Ambiguous | ui.Mismatch | ui.Closed | actor.Stopped | ui.BadPatch:
+		}
+		frames = Take(&h).Len()
+	})
+	allocs <= 96 && frames == 1 && work <= 4
+}
+
+func hostSteadyScrollWork(seed int, cols int, rows int, listLen int) bool needs time.Scheduler {
+	let a = actor.StartMachine(SampleMachine(seed), 4, func(o int) {})
+	let mut h = New(a, cols, rows, 4, func(f mut ui.Frame[int], s Sample) {
+		ui.Rows(f, "list", listLen, ui.Length(float64(CellH)), func(i int) ui.Key { ui.ByInt(i) }) func(i int) {
+			ui.Text(f, "row \(i)")
+		}
+	}) catch {
+	case ui.BadPatch:
+		return false
+	}
+	let vh = ui.Length(float64(rows) * float64(CellH))
+	let actA = []ui.Act{ui.ScrollOn{Label: "list", Offset: ui.Length(float64(CellH)), Height: vh}}
+	let actB = []ui.Act{ui.ScrollOn{Label: "list", Offset: ui.Length(2.0 * float64(CellH)), Height: vh}}
+	Play(&h, actA) catch {
+	case ui.NoNode | ui.Ambiguous | ui.Mismatch | ui.Closed | actor.Stopped | ui.BadPatch:
+		return false
+	}
+	let _ = Take(&h)
+	Play(&h, actB) catch {
+	case ui.NoNode | ui.Ambiguous | ui.Mismatch | ui.Closed | actor.Stopped | ui.BadPatch:
+		return false
+	}
+	let _ = Take(&h)
+	LayoutWork(&h) <= 4
 }
