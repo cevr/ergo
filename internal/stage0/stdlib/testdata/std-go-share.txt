@@ -481,6 +481,7 @@ strings	Give	provider
 strings	Hint	provider
 strings	Join	library	LF2 (FK2): a []string argument to import go is cloned before the call, 1.659x the body
 supervise	newSupervisedSet	provider
+supervise	supervisedSetPolicy	provider
 sync	Modify	provider
 sync	NewRef	provider
 sync	Ref	type
