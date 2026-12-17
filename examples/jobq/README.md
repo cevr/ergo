@@ -2,7 +2,7 @@
 
 A job queue with workers, retries with exponential backoff, and a token-bucket rate limiter. It reads a list of jobs on standard input (`NAME MS [FLAKY] [fatal]`: how long one try runs, how many tries fail for a moment before it works, and whether it cannot work at all), runs them, and prints what happened. By default it runs them on a virtual clock and prints the timeline, which is the same on every host and takes no real time. With `-live` it runs them on real tasks, as a Go worker pool would, on the host's clock, and prints how each job ended.
 
-Tag: `default`. It is an original program, not a port. Its goldens were made by running the program; the run in `sched/tests.ergo` and the start of `basic` were checked by hand against the rules (two workers, a burst of two then one start each 100 ms, backoff 100 ms doubling to 1 s).
+Tag: `default`. It is an original program, not a port. Its goldens were made by running the program; the start of `basic` was checked by hand against the rules (two workers, a burst of two then one start each 100 ms, backoff 100 ms doubling to 1 s).
 
 ## Layout
 
@@ -10,10 +10,10 @@ The program is a module of packages (`ergo.mod`: `module jobq`), in the Go layou
 
 | folder | what it holds |
 | --- | --- |
-| `jobs/` | The domain package. `job.ergo` (`Job`, the `Result` union `Ok \| Transient \| Fatal`, `Policy`, `Backoff`, `Scripted`, and the contract `Worker` with the law `IsRepeatable`), `life.ergo` (the `Phase`, `Signal` and `Outcome` unions, `Step`, the `Life` machine), `script.ergo` (`Script`, the demo `Worker`), `laws.ergo`, `tests.ergo`. Pure. |
+| `jobs/` | The domain package. `job.ergo` (`Job`, the `Result` union `Ok \| Transient \| Fatal`, `Policy`, `Backoff`, `Scripted`, and the contract `Worker` with the law `IsRepeatable`), `life.ergo` (the `Phase`, `Signal` and `Outcome` unions, `Step`, the `Life` machine), `script.ergo` (`Script`, the demo `Worker`); each law sits beside the declaration it is about. Pure. |
 | `limit/` | The token bucket: `Bucket`, `Full`, `Refill`, `Take`, `NextAt`, `Tokens`, on a time it is given. Pure. |
-| `sched/` | The queue on a virtual clock: `Config`, the `Event` union, `Run`, which jumps from one event to the next; `laws.ergo` (`Load`, `Shape`, `Ran`, `InFlight` and the laws), `tests.ergo`. Pure, except that each try's result comes from `jobs.Worker`. |
-| `pool/` | The queue on real tasks: a `queue.Queue` of jobs, worker tasks (`task.Go`), a pacer task that refills a queue of tokens (Go's buffered-channel limiter), and a queue of `Report`s. The same `jobs.Life` machine decides each retry. |
+| `sched/` | The queue on a virtual clock: `Config`, the `Event` union, `Run`, which jumps from one event to the next; `engine.ergo` also holds `Load`, `Shape`, `Ran`, `InFlight` and the laws. Pure, except that each try's result comes from `jobs.Worker`. |
+| `pool/` | The queue on real tasks: a `queue.Queue` of jobs, worker tasks (`task.Go`), a pacer task that refills a queue of tokens (Go's buffered-channel limiter), and a queue of `Report`s. The same `jobs.Life` machine decides each retry; the laws beside `Run` hold that no job is lost and that each ends as in sched's run. |
 | `cmd/jobq/` | The binary: the flags, the job reader, the timeline and report text, and the context that binds `jobs.Script` and the host's scheduler. |
 
 ## What it shows

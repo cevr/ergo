@@ -362,6 +362,11 @@ func pureExtern(name string, ns []int, fs []float64) option.Option[(int, float64
 		option.Some[(int, float64)]{Value: (bits.TrailingZeros64(bits.Unsigned64(int64(ns[0]))), 0.0)}
 	case "ergo_signal_number":
 		option.Some[(int, float64)]{Value: (signalNumberOf(ns[0]), 0.0)}
+	case "ergo_alloc_reading" | "ergo_alloc_give_back":
+		// std pace's reading and give-back (ergo_alloc.c): the interpreter
+		// holds no thread's free pages, so its reading is 0 and a give-back
+		// returns nothing.
+		option.Some[(int, float64)]{Value: (0, 0.0)}
 	case _:
 		option.None
 	}

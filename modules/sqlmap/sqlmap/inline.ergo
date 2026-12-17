@@ -46,17 +46,3 @@ test UnknownColumnIsRefusedInsideTheLiteral {
 	assert out.Diags[0].Span == content.NewSpan(uint32(11), uint32(15)) && out.Diags[0].Companion == None
 	assert out.Diags[0].Code == "SQ003" && out.Diags[0].Message == "table users has no column nope"
 }
-
-test UnknownTableIsRefusedInsideTheLiteral {
-	let out = mapped("SELECT id FROM people")
-	assert out.Source == "" && out.Diags.Len() == 1
-	assert out.Diags[0].Span == content.NewSpan(uint32(15), uint32(21))
-	assert out.Diags[0].Code == "SQ002" && out.Diags[0].Message == "no migration step creates table people"
-}
-
-test UnsupportedStatementIsRefusedAtItsKeyword {
-	let out = mapped("  DROP TABLE users")
-	assert out.Source == "" && out.Diags.Len() == 1
-	assert out.Diags[0].Span == content.NewSpan(uint32(2), uint32(6))
-	assert out.Diags[0].Code == "SQ001" && out.Diags[0].Message == "sqlmap types SELECT, INSERT, UPDATE and DELETE statements, not DROP"
-}

@@ -26,7 +26,7 @@ type Tx {
 	// later outer rollback never replays already-undone entries, and paired
 	// with Atomically and OrElse ensures committed multi-cell transfers are
 	// seen whole and aborted writes never leak (TxProtocol.NoDirtyReadBeforeCommit
-	// and ExploredMoverClaimerObserverConserves).
+	// and TransfersConserve).
 	law CheckpointRollbackHolds(seed uint64) {
 		let s0 = txStepU64(seed)
 		let s1 = txStepU64(s0)

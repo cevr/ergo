@@ -518,6 +518,8 @@ syscall.Open	exec.PipeCarriesBytesAsGo	ergo_exec_pipe_sys_open
 syscall.Read	exec.PipeCarriesBytesAsGo	ergo_exec_pipe_sys_read
 syscall.Write	exec.PipeCarriesBytesAsGo	ergo_exec_pipe_sys_write
 github.com/cevr/ergo/runtime/v1.TaskLimitSteps	task.LimitStepsStopsALoopAtItsBudget	ergo_task_limit_steps
+github.com/cevr/ergo/runtime/v1.PaceReading	pace.GiveBackEmptiesTheReading	ergo_alloc_reading
+github.com/cevr/ergo/runtime/v1.PaceGiveBack	pace.GiveBackEmptiesTheReading	ergo_alloc_give_back
 github.com/cevr/ergo/runtime/v1/exec.PTY	exec.StartWithPTYEchoesAsGo
 github.com/cevr/ergo/runtime/v1/exec.ExecStartWithPTY	exec.StartWithPTYEchoesAsGo
 github.com/cevr/ergo/runtime/v1/exec.ExecSpawnWithPTY	exec.StartWithPTYEchoesAsGo

@@ -46,6 +46,27 @@ type ShmBuffer {
 	WriteBGRA(offset int, stride int, frame raster.Frame, area scene.Rect) fails ShmFailed,
 	// Read is n bytes of the memory from offset.
 	Read(offset int, n int) []byte fails ShmFailed,
+
+	// ResizedSizeKeptAndClosedGivesNoDescriptor: a Resize(n) that
+	// succeeds leaves the memory n bytes; after Close no descriptor of it
+	// is handed out.
+	law ResizedSizeKeptAndClosedGivesNoDescriptor(n uint8) {
+		let mut resized = true
+		Resize(int(n)) catch {
+		case ShmFailed:
+			resized = false
+		}
+		if resized && Size() != int(n) {
+			return false
+		}
+		Close()
+		let fd = DupFD() catch {
+		case ShmFailed:
+			return true
+		}
+		net.CloseAll([]net.FD{fd})
+		false
+	},
 }
 
 // Transport is the client's end of its compositor connection.

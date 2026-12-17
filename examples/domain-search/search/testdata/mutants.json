@@ -154,6 +154,150 @@
         "examples/domain-search/search:law:SearchFollowsModel",
         "examples/domain-search/search:law:WarmQueryMakesNone"
       ]
+    },
+    {
+      "name": "ds-quiet-stays-debouncing",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/search/search.ergo",
+      "decl": "Step",
+      "from": "let started = advance(Search{..s, Phase: Showing{Label: d.Label}}, Now())",
+      "to": "let started = advance(Search{..s, Phase: Debouncing{Label: d.Label}}, Now())",
+      "rule": "The debounce's end moves a label to Showing. Law ReachesShowing holds it.",
+      "killers": [
+        "examples/domain-search/search:law:ReachesShowing"
+      ]
+    },
+    {
+      "name": "ds-scroll-rebuilds-index",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/search/search.ergo",
+      "decl": "moved",
+      "from": "told(advance(s, Now()))",
+      "to": "told(advance(rebuild(s), Now()))",
+      "rule": "A scroll or resize never builds the index again (P3). Law ScrollKeepsIndex holds it.",
+      "killers": [
+        "examples/domain-search/search:law:ScrollKeepsIndex"
+      ]
+    },
+    {
+      "name": "ds-criteria-url-lags",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/search/search.ergo",
+      "decl": "criteria",
+      "from": "then([]Effect{Replace{URL: route.Print(r)}}",
+      "to": "then([]Effect{Replace{URL: route.Print(s.Route)}}",
+      "rule": "A change of the order or a filter writes the new route in the URL. Law UrlFollowsState holds it.",
+      "killers": [
+        "examples/domain-search/search:law:UrlFollowsState"
+      ]
+    },
+    {
+      "name": "ds-typed-stays-no-debounce-restart",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/search/search.ergo",
+      "decl": "typed",
+      "from": "machines.Emit[Search, []Effect]{Next: restart(c.State, r), Output: effects}",
+      "to": "machines.Stay[Search]{Next: restart(c.State, r)}",
+      "rule": "Each key enters Debouncing again (an Emit), which restarts the debounce. Law BurstMakesOneSearch holds it.",
+      "killers": [
+        "examples/domain-search/search:law:BurstMakesOneSearch"
+      ]
+    },
+    {
+      "name": "ds-top-answer-plans-nothing",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/search/search.ergo",
+      "decl": "loaded",
+      "from": "told(advance(filled, t))",
+      "to": "machines.Stay[Search]{Next: filled}",
+      "rule": "A taken answer of the current label plans the next load. Law SettledQueryMakesTwoRequests holds it.",
+      "killers": [
+        "examples/domain-search/search:law:SettledQueryMakesTwoRequests"
+      ]
+    },
+    {
+      "name": "ds-typed-writes-no-url",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/search/search.ergo",
+      "decl": "typed",
+      "from": "let mut effects = c.Effects.Append(Replace{URL: route.Print(r)})",
+      "to": "let mut effects = c.Effects",
+      "rule": "A key writes the URL at once, before the request. Law TypingSyncsTheUrlBeforeTheRequest holds it.",
+      "killers": [
+        "examples/domain-search/search:law:TypingSyncsTheUrlBeforeTheRequest"
+      ]
+    },
+    {
+      "name": "ds-normalize-keeps-https",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/search/search.ergo",
+      "decl": "Normalize",
+      "from": "t = strings.TrimPrefix(strings.TrimPrefix(t, \"http://\"), \"https://\")",
+      "to": "t = strings.TrimPrefix(t, \"http://\")",
+      "rule": "A query behind an https:// scheme searches its label. Law SearchesTheNormalizedLabel holds it.",
+      "killers": [
+        "examples/domain-search/search:law:SearchesTheNormalizedLabel"
+      ]
+    },
+    {
+      "name": "ds-invalid-query-is-landing",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/search/search.ergo",
+      "decl": "phaseOf",
+      "from": "\tcase option.None:\n\t\tInvalid{Query: query}\n",
+      "to": "\tcase option.None:\n\t\tLanding\n",
+      "rule": "A query that is not a label is Invalid with its query. Law RejectsAnInvalidQueryWithoutLookups holds it.",
+      "killers": [
+        "examples/domain-search/search:law:RejectsAnInvalidQueryWithoutLookups"
+      ]
+    },
+    {
+      "name": "ds-stray-quiet-changes-state",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/search/search.ergo",
+      "decl": "Step",
+      "from": "\t\tcase Landing, Invalid, Showing:\n\t\t\tmachines.Ignore\n",
+      "to": "\t\tcase Landing, Invalid, Showing:\n\t\t\tmachines.Stay[Search]{Next: Search{..s, IndexBuilds: s.IndexBuilds + 1}}\n",
+      "rule": "A Quiet outside Debouncing changes nothing. Law AnOldDebounceCannotStartLookups holds it.",
+      "killers": [
+        "examples/domain-search/search:law:AnOldDebounceCannotStartLookups"
+      ]
+    },
+    {
+      "name": "ds-cart-adds-twice",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/search/search.ergo",
+      "decl": "Step",
+      "from": "if d.Name == a.Domain.Name {",
+      "to": "if false && d.Name == a.Domain.Name {",
+      "rule": "A domain is in the cart once. Law CartAdditionsAreUniqueAndRemovalsIdempotent holds it.",
+      "killers": [
+        "examples/domain-search/search:law:CartAdditionsAreUniqueAndRemovalsIdempotent"
+      ]
+    },
+    {
+      "name": "ds-relevance-index-listed",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/search/index.ergo",
+      "decl": "rebuild",
+      "from": "\tcase route.Relevance:\n\t\ttld == \"\" && !available\n",
+      "to": "\tcase route.Relevance:\n\t\tfalse\n",
+      "rule": "With no filter and the relevance order the index is the catalog itself and holds nothing per candidate (P6). Law ASessionIsBounded holds it.",
+      "killers": [
+        "examples/domain-search/search:law:ASessionIsBounded"
+      ]
+    },
+    {
+      "name": "ds-price-sorts-before-whole",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/search/index.ergo",
+      "decl": "rebuild",
+      "from": "if !whole {",
+      "to": "if !whole && false {",
+      "rule": "A price order sorts nothing until the whole catalog is loaded, so choosing it makes one sort (P8). Law ChoosingAnOrderMakesOneRequestAndOneSort holds it.",
+      "killers": [
+        "examples/domain-search/search:law:ChoosingAnOrderMakesOneRequestAndOneSort"
+      ]
     }
   ]
 }

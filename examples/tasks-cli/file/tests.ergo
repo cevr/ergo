@@ -1,6 +1,7 @@
 // Board's tests run over an fstest.Memory: the file's own form, and a
 // corrupt line. ergo test runs the tasks.Board laws on Board itself, each
-// case on a NewBoard over its own fstest.Memory.
+// case on a NewBoard over its own fstest.Memory; they hold that a missing
+// file is an empty Board.
 
 import fstest
 import taskscli/tasks
@@ -26,8 +27,4 @@ test ACorruptLineIsBroken {
 		return
 	}
 	assert false
-}
-
-test AMissingFileIsEmpty {
-	assert (try fresh(fstest.NewMemory()).All()).Len() == 0
 }

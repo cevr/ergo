@@ -64,6 +64,54 @@
       "killers": [
         "examples/orchestrate/server:law:WithCwdPropertyAndTakeCwdStripControlFields"
       ]
+    },
+    {
+      "name": "orch-ex-wait-drops-edges",
+      "origin": "wf10 TESTS-SMALL-TREES-1-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/orchestrate/server/loops.ergo",
+      "decl": "RunWaitAt",
+      "from": "\t\t\tedges = edges.Append(e.Value)\n",
+      "to": "\t\t\tedges = []orchestrate.ReadinessChanged{e.Value}\n",
+      "rule": "A readiness wait reports every hysteresis edge it crossed, Ready to Backpressure and back, not only the last.",
+      "killers": [
+        "examples/orchestrate/server:SteppedHostWaitHysteresisAndTimeout"
+      ]
+    },
+    {
+      "name": "orch-ex-follow-edge-ignores-json",
+      "origin": "wf10 TESTS-SMALL-TREES-1-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/orchestrate/server/loops.ergo",
+      "decl": "RunEventsFollow",
+      "from": "io.Stdout.Println(FormatReadinessEdgeLine(r.Edge, jsonMode))",
+      "to": "io.Stdout.Println(FormatReadinessEdgeLine(r.Edge, false))",
+      "rule": "Events follow interleaves ledger events and readiness edges in one stream, in the mode asked: NDJSON edges in JSON mode.",
+      "killers": [
+        "examples/orchestrate/server:EventsFollowStreamsAndDeduplicates"
+      ]
+    },
+    {
+      "name": "orch-ex-stdio-pushes-unsubscribed",
+      "origin": "wf10 TESTS-SMALL-TREES-1-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/orchestrate/server/loops.ergo",
+      "decl": "RunStdioMCP",
+      "from": "if mcp.MatchesNotification(subs, notif) {",
+      "to": "if true {",
+      "rule": "Over MCP stdio a resource update is pushed only for a URI the client subscribed to, and not after it unsubscribed.",
+      "killers": [
+        "examples/orchestrate/server:MCPStdioResourcesSubscribeAndPush"
+      ]
+    },
+    {
+      "name": "orch-ex-healthz-unrouted",
+      "origin": "wf10 TESTS-SMALL-TREES-1-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/orchestrate/server/routes.ergo",
+      "decl": "DispatchHTTP",
+      "from": "if req.Path == \"/healthz\" {",
+      "to": "if req.Path == \"/health\" {",
+      "rule": "The HTTP surface answers /healthz with 200 beside /readiness, /events and /mcp.",
+      "killers": [
+        "examples/orchestrate/server:MCPHTTPInMemorySSEPushAndEndpoints"
+      ]
     }
   ]
 }

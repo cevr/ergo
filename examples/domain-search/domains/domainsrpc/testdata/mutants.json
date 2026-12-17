@@ -1,0 +1,17 @@
+{
+  "about": "domain-search generated RPC wire (ergo gen api) mutants: each names the law that kills it. The file is generated; a row's edit is applied only for its judgment.",
+  "mutants": [
+    {
+      "name": "ds-rpc-server-drops-value",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/domains/domainsrpc/server.ergo",
+      "decl": "handle",
+      "from": "\t\t\trpc.Encode(v)\n",
+      "to": "\t\t\trpc.Encode(v[0:0])\n",
+      "rule": "The wire carries every outcome unchanged. Law Agrees holds it.",
+      "killers": [
+        "examples/domain-search/domains/domainsrpc:law:Agrees"
+      ]
+    }
+  ]
+}

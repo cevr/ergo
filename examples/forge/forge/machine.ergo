@@ -300,6 +300,50 @@ func craft(slots []Slot, name string, credit int) []Event fails NoSuchSlot | NoS
 	[]Event{Forged{Slot: name, Item: s.Item, Cost: s.Cost, Leftover: credit - s.Cost}}
 }
 
+// GuardsRefuse: a key is refused for the first guard it fails, in the
+// order slot, stock, cost; an ore of a value that is not a grade is
+// refused as bad ore; while an item drops, every ore and key is busy.
+// On Rack, n picks A1, the empty B2 or the missing Z9.
+law GuardsRefuse(slots []Slot, credit int, name string, n int, worth int) {
+	let k = if n < 0 { -(n % 3) } else { n % 3 }
+	let rackName = if k == 0 { "A1" } else { if k == 1 { "B2" } else { "Z9" } }
+	let heating State = Heating{Slots: slots, Credit: credit, Until: 30s}
+	let dropping State = Forging{Slots: slots, Slot: name, Until: 3s}
+	let oreWant = if IsGrade(worth) { "taken" } else { "bad ore" }
+	machineGuarded(slots, credit, name) && machineGuarded(rack(), credit, rackName) && machineRefusal(heating, Ore{At: 1s, Worth: worth}) == oreWant && machineRefusal(dropping, Select{At: 1s, Slot: name}) == "busy" && machineRefusal(dropping, Ore{At: 1s, Worth: worth}) == "busy"
+}
+
+// machineGuarded checks GuardsRefuse for one key in Heating: the
+// refusal is the one the guards' order names, read off slots by hand.
+func machineGuarded(slots []Slot, credit int, name string) bool {
+	let mut want = "no slot"
+	for s in slots {
+		if want == "no slot" && s.Name == name {
+			want = if s.Count <= 0 { "no stock" } else { if credit < s.Cost { "not enough" } else { "taken" } }
+		}
+	}
+	machineRefusal(Heating{Slots: slots, Credit: credit, Until: 30s}, Select{At: 1s, Slot: name}) == want
+}
+
+// machineRefusal is the kind of refusal of sig in s, or "taken".
+func machineRefusal(s State, sig Signal) string {
+	let _ = Decide(s, sig) catch {
+	case NotEnough:
+		return "not enough"
+	case NoStock:
+		return "no stock"
+	case NoSuchSlot:
+		return "no slot"
+	case Busy:
+		return "busy"
+	case Unlit:
+		return "cold"
+	case BadOre:
+		return "bad ore"
+	}
+	"taken"
+}
+
 // Decide is the events of sig in s. It decides; Evolve only folds. A
 // signal the machine refuses is a failure, and a signal that changes
 // nothing has no events.

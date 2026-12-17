@@ -147,6 +147,15 @@ type Gallerist machine[Site, Signal] {
 	exit:    leave,
 }
 
+// AStaleAnswerForAnotherIdIsIgnored: while painting b loads, an answer
+// for any other id is ignored: the decision is Ignore, not a Stay on the
+// same site (mutant fk9-stale-answer-stays).
+law AStaleAnswerForAnotherIdIsIgnored(a int where 1 <= a && a <= 9, b int where 1 <= b && b <= 9) {
+	let other = if a == b { a%9 + 1 } else { a }
+	let s = Site{..Blank, Route: option.Some[Route]{Value: Painting{ID: b}}, Painting: LoadingPainting{ID: b}}
+	Step(s, PaintingLoaded{ID: other}) == machines.Ignore
+}
+
 // Step is the site's transition.
 func Step(s Site, sig Signal) machines.Decision[Site, []Action] {
 	match sig {

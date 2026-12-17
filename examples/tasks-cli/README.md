@@ -19,7 +19,7 @@ The program is a module of packages (`ergo.mod`: `module taskscli`; `module task
 
 | folder | what it holds |
 | --- | --- |
-| `tasks/` | The domain. `task.ergo` (`Task`, the unions `Priority` and `State`, their names), `board.ergo` (`Board`, the store contract with four laws, and the failures `NotFound`, `AlreadyClosed`, `Broken`), `checks.ergo` (one function per `Board` law, which each provider's tests call), `view.ergo` (`Which`, `View`, `Before`), `laws.ergo` (the listing laws), `tests.ergo`. |
+| `tasks/` | The domain. `task.ergo` (`Task`, the unions `Priority` and `State`, their names and the law `PriorityNamesRoundTrip`), `board.ergo` (`Board`, the store contract with four laws, and the failures `NotFound`, `AlreadyClosed`, `Broken`), `view.ergo` (`Which`, `View`, `Before`, the listing laws). |
 | `memory/` | `Board`, the in-memory `tasks.Board`, its tasks in a `sync.Ref`. The file Board's tests use `fstest.Memory`. |
 | `file/` | `Board`, the `tasks.Board` in a text file: `line.ergo` (`Encode`, `Decode`, the failure `Corrupt`), `board.ergo`, `laws.ergo` (`RoundTrip`, `OneLine`), `tests.ergo`. |
 | `cli/` | The command line: `command.ergo` (`Cmd`, a union, and `Commands`, parsed by std `flag.ParseCommand`), `run.ergo` (`Run`), `render.ergo` (text and JSON), `confirm.ergo` (the `[y/N]` prompt), `completion.ergo` (bash, zsh and fish scripts), `laws.ergo`, `tests.ergo`. |
@@ -29,7 +29,7 @@ The program is a module of packages (`ergo.mod`: `module taskscli`; `module task
 
 - **A command line as a union.** `Cmd = List | Create | Close | Completion`: `flag.ParseCommand` builds one, and `exec` matches every variant. `ArgsRoundTrip` is its law: the command line `Args` writes for any `Cmd` parses back to it.
 - **Typed failures with their exit codes in one place.** `exec` fails `NotFound | AlreadyClosed | Broken | Declined`; `Run` catches each by name and gives it its message and status, so a new failure stops the build until `Run` tells it.
-- **One contract, two providers, one set of checks.** `tasks.Board` states `CreateNumbersInOrder`, `CloseClosesOnlyIt`, `CloseIsOnce` and `CloseOfNoTaskIsNotFound`; `memory.Board` and `file.Board` run the same check functions.
+- **One contract, two providers, one set of checks.** `tasks.Board` states `CreateNumbersInOrder`, `CloseClosesOnlyIt`, `CloseIsOnce` and `CloseOfNoTaskIsNotFound`; `ergo test` runs those laws on `memory.Board` and on `file.Board`.
 - **Listing laws.** `ViewShowsWhatMatches` (each matching task once, no other) and `ViewIsOrdered` (most urgent first, then oldest).
 - **Completions held to the parser.** The law `CompletionsMatchTheParser` reads each command's flags back from `flag.Usage` and compares them with the completion table.
 - **A JSON writer with a law.** `QuoteIsOneJSONString`: a quoted title holds no control byte and no unescaped quote.

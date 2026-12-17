@@ -126,7 +126,8 @@
         ]
       },
       "killers": [
-        "examples:weather"
+        "examples:weather",
+        "examples/weather/web:law:FetchGivesTheReport"
       ]
     },
     {
@@ -335,6 +336,30 @@
       },
       "killers": [
         "examples:weather"
+      ]
+    },
+    {
+      "name": "weather-web-region-dropped",
+      "origin": "wf10 TESTS-SMALL-TREES-2",
+      "file": "examples/weather/web/openmeteo.ergo",
+      "decl": "Fetch",
+      "from": "\tcase json.Present[string] as a:\n\t\ta.Value\n",
+      "to": "\tcase json.Present[string] as a:\n\t\tlet _ = a\n\t\t\"\"\n",
+      "rule": "A geocoding answer that names a region gives the report that region (law FetchGivesTheReport).",
+      "killers": [
+        "examples/weather/web:law:FetchGivesTheReport"
+      ]
+    },
+    {
+      "name": "weather-web-only-5xx-is-a-failed-ask",
+      "origin": "wf10 TESTS-SMALL-TREES-2",
+      "file": "examples/weather/web/openmeteo.ergo",
+      "decl": "Fetch",
+      "from": "\tif found.Status != 200 {\n",
+      "to": "\tif found.Status >= 500 {\n",
+      "rule": "A geocoding answer of any status but 200 is NotFound naming the zip (law HTTPFailureFails).",
+      "killers": [
+        "examples/weather/web:law:HTTPFailureFails"
       ]
     }
   ]

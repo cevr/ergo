@@ -216,6 +216,54 @@
       "killers": [
         "examples/metrics/series:law:ParseRefusesALineThatIsNotTimeAndValue"
       ]
+    },
+    {
+      "name": "metrics-recent-never-forgets",
+      "origin": "wf10 TESTS-SMALL-TREES-1-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/metrics/alert/limiter.ergo",
+      "decl": "recent",
+      "from": "if t > now-window {",
+      "to": "if true {",
+      "rule": "An alert older than the window no longer counts against the rate, so a breach after it alerts again rather than being muted (law RateMutesTheThird).",
+      "killers": [
+        "examples/metrics/alert:law:RateMutesTheThird"
+      ]
+    },
+    {
+      "name": "metrics-mean-is-the-sum",
+      "origin": "wf10 TESTS-SMALL-TREES-1-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/metrics/series/window.ergo",
+      "decl": "Mean",
+      "from": "option.Some{w.sum / float64(w.Count())}",
+      "to": "option.Some{w.sum}",
+      "rule": "The mean of a sliding window is its sum over its count (law SlidingAgrees).",
+      "killers": [
+        "examples/metrics/series:law:SlidingAgrees"
+      ]
+    },
+    {
+      "name": "metrics-percentile-not-clamped",
+      "origin": "wf10 TESTS-SMALL-TREES-1-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/metrics/series/window.ergo",
+      "decl": "Percentile",
+      "from": "let q = if p < 1 { 1 } else if p > 100 { 100 } else { p }",
+      "to": "let q = p",
+      "rule": "A percentile below 1 or above 100 is clamped to 1 or 100 (law PercentileIsARank).",
+      "killers": [
+        "examples/metrics/series:law:PercentileIsARank"
+      ]
+    },
+    {
+      "name": "metrics-percentile-of-nothing",
+      "origin": "wf10 TESTS-SMALL-TREES-1-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/metrics/series/window.ergo",
+      "decl": "Percentile",
+      "from": "if values.Len() == 0 {",
+      "to": "if false {",
+      "rule": "An empty list has no percentile: None, not a read past its end (law PercentileIsARank).",
+      "killers": [
+        "examples/metrics/series:law:PercentileIsARank"
+      ]
     }
   ]
 }
