@@ -218,7 +218,7 @@ func EvaluatePackage(prog mut eval.Program, pkgPath string, want []string, sel E
 	for w in want {
 		if seen.Get(w) == option.None && !undecidedNamed(undecided, w) {
 			// A machine's law is decided on its graph (machinelaws.ergo).
-			let m = machinelawsDecide(prog, pkgIdx, w, source, budget, machinelawsStates)
+			let m = machinelawsDecide(prog, pkgIdx, w, source, budget, machinelawsStates, seed)
 			if m.Decided {
 				decided = decided.Append(m)
 				continue

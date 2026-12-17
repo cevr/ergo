@@ -489,19 +489,14 @@ func machinelawsStartsOf(prog mut eval.Program, pkgIdx uint32, d machinelawsDecl
 	machinelawsStart{Why: "", Vals: []eval.Val{v}, Machines: []string{text}, Drawn: false, Fn: uint32(0), Types: []uint32{}}
 }
 
-// machinelawsSeed is the seed of a law's generated runs: ergo test's
-// default, 1 (lower tests.go $Seed). EvaluatePackage does not hand its
-// seed to machinelawsDecide yet, so a run's --seed does not reach them.
-let machinelawsSeed = uint64(1)
-
 // machinelawsDecide decides the machine law name ("law M.L") of the
 // package pkgIdx as stage 0's test build does ($Explore, lower
 // machinelaws.go): on the machine's graph, within states states, when its
 // starts and its signals can be listed and its state has a key; else, or
 // when the budget stops the search first, over 100 runs the evaluator's
-// generators draw (machinelawsRunTraces). source names the package in its
-// replay line.
-func machinelawsDecide(prog mut eval.Program, pkgIdx uint32, name string, source string, budget eval.Budget, states int) machinelawsOutcome {
+// generators draw from seed (machinelawsRunTraces). source names the
+// package in its replay line.
+func machinelawsDecide(prog mut eval.Program, pkgIdx uint32, name string, source string, budget eval.Budget, states int, seed uint64) machinelawsOutcome {
 	let title = strings.TrimPrefix(name, "law ")
 	let dot = strings.Index(title, ".")
 	if !strings.HasPrefix(name, "law ") || dot < 0 {
@@ -657,7 +652,7 @@ func machinelawsDecide(prog mut eval.Program, pkgIdx uint32, name string, source
 	}
 	let flags = if graphed { "--states " + strconv.Itoa(states) + " " } else { "" }
 	let tr = machinelawsTrace{Step: stepIdx, Pred: predIdx, Walk: keyless == "" && listed, Listed: listed, Flags: flags, Note: note, Bounded: bounded}
-	machinelawsRunTraces(prog, d, starts, sigVals, tr, budget, machinelawsSeed, c)
+	machinelawsRunTraces(prog, d, starts, sigVals, tr, budget, seed, c)
 }
 
 // machinelawsTexts is what a machine law's lines are written with: its
@@ -1173,10 +1168,14 @@ func machinelawsCompiled(src string) (eval.Program, int) {
 // MachineLawsPastTheBudgetRunTraces: a counter of unbounded int state,
 // one signal adding one, under a budget of b states: its search stops at
 // the budget having seen the counts 0 to b-1, so an always law false at
-// the count k >= b is refuted by a generated run, the first to reach k,
-// which ends at k after k signals and prints its test; and an always law
-// that holds is not proved, the search's counters before the 100 runs.
-law MachineLawsPastTheBudgetRunTraces(n uint8) {
+// the count k >= b is refuted by the first generated run that reaches k,
+// which ends at k after k signals and prints its test and its replay at
+// the run's seed; and an always law that holds is not proved, the
+// search's counters before the 100 runs. Which run is first is the model
+// of the stream of the seed and the law's name: run i draws its start of
+// one, its length c at most the size i/4, then one pick per signal and one
+// per step, and it reaches k when c >= k.
+law MachineLawsPastTheBudgetRunTraces(n uint8, seed uint64) {
 	let b = int(n)%5 + 1
 	let k = b + int(n)%7
 	let src = "type Tick = Inc{}\n\ntype Pos { N int }\n\ntype Decision = Enter{Next Pos} | Ignore{}\n\nfunc step(s Pos, e Tick) Decision {\n\tEnter{Next: Pos{N: s.N + 1}}\n}\n\n" +
@@ -1187,13 +1186,32 @@ law MachineLawsPastTheBudgetRunTraces(n uint8) {
 		return false
 	}
 	let mut prog = prog0
-	let below = machinelawsDecide(&prog, uint32(at), "law Count.Below", "", TestBudget(), b)
-	let counts = machinelawsDecide(&prog, uint32(at), "law Count.Counts", "", TestBudget(), b)
+	let below = machinelawsDecide(&prog, uint32(at), "law Count.Below", "", TestBudget(), b, seed)
+	let counts = machinelawsDecide(&prog, uint32(at), "law Count.Counts", "", TestBudget(), b, seed)
+	let mut r = eval.NewGenStream(seed, "law Count.Below", uint64(0))
+	let mut first = 0
+	for i in 1..101 {
+		eval.StreamSetSize(&r, uint32(i/4))
+		let _ = eval.StreamIntn(&r, 1)
+		let c = eval.StreamIntn(&r, eval.StreamLimit(r, eval.TestGenDepth)+1)
+		for _ in 0..2*c {
+			let _ = eval.StreamIntn(&r, 1)
+		}
+		if c >= k {
+			first = i
+			break
+		}
+	}
 	let ring = machinelawsRing(k)
-		below.Failed && strings.HasPrefix(below.Text, "FAIL law Count.Below (run ") &&
-		strings.Contains(below.Text, ": the run from Pos{N: 0} with "+ring+" reaches Pos{N: "+strconv.Itoa(k)+"}, where below is false\n") &&
-		strings.Contains(below.Text, "\ttest CountBelowCounterexample {\n\t\tmatch try machines.From(Count{}, Pos{N: 0}, "+ring+") {\n") &&
-		strings.Contains(below.Text, "\treplay: ergo test p.ergo --law Count.Below --states "+strconv.Itoa(b)+" --seed 1") &&
-		counts.Decided && !counts.Failed &&
+	let seedText = strconv.FormatUint(seed, 10)
+	let belowHolds = if first == 0 {
+		below.Decided && !below.Failed && strings.HasPrefix(below.Text, "ok law Count.Below (no counterexample in runs of at most ")
+	} else {
+			below.Failed && strings.HasPrefix(below.Text, "FAIL law Count.Below (run "+strconv.Itoa(first)+" of 100, seed "+seedText+", size "+strconv.Itoa(first/4)+"): ") &&
+			strings.Contains(below.Text, ": the run from Pos{N: 0} with "+ring+" reaches Pos{N: "+strconv.Itoa(k)+"}, where below is false\n") &&
+			strings.Contains(below.Text, "\ttest CountBelowCounterexample {\n\t\tmatch try machines.From(Count{}, Pos{N: 0}, "+ring+") {\n") &&
+			strings.Contains(below.Text, "\treplay: ergo test p.ergo --law Count.Below --states "+strconv.Itoa(b)+" --seed "+seedText+"\n")
+	}
+		belowHolds && counts.Decided && !counts.Failed &&
 		counts.Text == "ok law Count.Counts (no counterexample in runs of at most "+strconv.Itoa(b-1)+" signals; "+strconv.Itoa(b)+" states; 100 runs; not proved)"
 }
