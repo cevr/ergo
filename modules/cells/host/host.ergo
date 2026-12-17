@@ -490,7 +490,7 @@ func draw[S, E, D, F](h mut Host[S, E, D, F]) {
 		layout.Layout(&h.tree, h.top, width, height) catch {
 		case arena.Stale:
 		}
-		let aligned = alignTables(h)
+		let aligned = alignTables(h.nodes, h.lids, &h.tree)
 		if roomForLists(h, height) || aligned {
 			layout.Layout(&h.tree, h.top, width, height) catch {
 			case arena.Stale:
@@ -694,21 +694,20 @@ func roomForLists[S, E, D, F](h mut Host[S, E, D, F], height float32) bool {
 	changed
 }
 
-// alignTables sets each cell of a table's rows (a TableRow's children
-// under a Table or a Grid) as wide as its column's widest cell, as the
-// first layout measured it: column j of every row starts and ends on the
-// same cells. It is whether it set any.
-func alignTables[S, E, D, F](h mut Host[S, E, D, F]) bool {
+// alignTables sets each table cell's width to its column's widest, as
+// the first layout measured it: column j of every row starts and ends on
+// the same cells. It is whether it set any.
+func alignTables[E](nodes Map[ui.Id[E], held[E]], ids Map[ui.Id[E], layout.Id], t mut layout.Tree) bool {
 	let mut changed = false
-	for k, n in h.nodes {
+	for k, n in nodes {
 		if tablePart(n.node) == 2 {
-			let rows = rowsUnder(h, k, []ui.Id[E]{})
+			let rows = rowsUnder(nodes, k, []ui.Id[E]{})
 			let mut widest = Map[int, float32]{}
 			for r in rows {
-				for j, c in kidsOf(h, r) {
-					let w = match h.lids.Get(c) {
+				for j, c in hostKidsIn(nodes, r) {
+					let w = match ids.Get(c) {
 					case option.Some[layout.Id] as l:
-						boxOf(&h.tree, l.Value).W
+						boxOf(t, l.Value).W
 					case option.None:
 						0
 					}
@@ -721,22 +720,19 @@ func alignTables[S, E, D, F](h mut Host[S, E, D, F]) bool {
 				}
 			}
 			for r in rows {
-				for j, c in kidsOf(h, r) {
-					match h.lids.Get(c) {
+				for j, c in hostKidsIn(nodes, r) {
+					match ids.Get(c) {
 					case option.Some[layout.Id] as l:
-						let was = layout.StyleOf(&h.tree, l.Value) catch {
+						let mut s = layout.StyleOf(t, l.Value) catch {
 						case arena.Stale:
 							layout.Default()
 						}
-						let mut s = was
 						s.Width = layout.Px{Value: option.GetOr(widest.Get(j), float32(0))}
 						s.Shrink = 0
-						if was != s {
-							layout.SetStyle(&h.tree, l.Value, s) catch {
-							case arena.Stale:
-							}
-							changed = true
+						layout.SetStyle(t, l.Value, s) catch {
+						case arena.Stale:
 						}
+						changed = true
 					case option.None:
 					}
 				}
@@ -746,18 +742,28 @@ func alignTables[S, E, D, F](h mut Host[S, E, D, F]) bool {
 	changed
 }
 
+// hostKidsIn is id's children in a copy of the host's node map.
+func hostKidsIn[E](nodes Map[ui.Id[E], held[E]], id ui.Id[E]) []ui.Id[E] {
+	match nodes.Get(id) {
+	case option.Some[held[E]] as n:
+		n.Value.kids
+	case option.None:
+		[]ui.Id[E]{}
+	}
+}
+
 // rowsUnder is the TableRows below id, in order, a nested Table's or
-// Grid's left to it.
-func rowsUnder[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E], acc own []ui.Id[E]) []ui.Id[E] {
+// Grid's left to it, in a copy of the host's node map.
+func rowsUnder[E](nodes Map[ui.Id[E], held[E]], id ui.Id[E], acc own []ui.Id[E]) []ui.Id[E] {
 	let mut out = acc
-	for k in kidsOf(h, id) {
-		match h.nodes.Get(k) {
+	for k in hostKidsIn(nodes, id) {
+		match nodes.Get(k) {
 		case option.Some[held[E]] as n:
 			let part = tablePart(n.Value.node)
 			if part == 1 {
 				out = out.Append(k)
 			} else if part == 0 {
-				out = rowsUnder[S, E, D, F](h, k, out)
+				out = rowsUnder[E](nodes, k, out)
 			}
 		case option.None:
 		}
