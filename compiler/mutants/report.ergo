@@ -156,6 +156,23 @@ func JudgeEvaluation(ev MutantEvaluation) ReportRow {
 			UniqueKiller: "",
 		}
 	}
+	if strings.HasPrefix(ev.SkippedReason, "unjudged:") {
+		return ReportRow{
+			Name:         ev.Name,
+			Origin:       ev.Origin,
+			File:         ev.File,
+			Decl:         ev.Decl,
+			Status:       StatusUnjudged,
+			StatusLabel:  StatusName(StatusUnjudged),
+			Killers:      []string{},
+			Rule:         ev.Rule,
+			Op:           ev.Op,
+			Note:         ev.SkippedReason,
+			Cached:       ev.Cached,
+			TimedOut:     false,
+			UniqueKiller: "",
+		}
+	}
 	if ev.SkippedReason != "" && ev.Attempts.Len() == 0 && ev.Gap == "" {
 		return ReportRow{
 			Name:         ev.Name,
