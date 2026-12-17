@@ -82,7 +82,7 @@
       "to": "\tcase option.None:\n\t\tjson.Null\n",
       "rule": "A notification gets no answer, a request exactly one: memory's CallAnswersOnce.",
       "killers": [
-        "std/mcp/memory:law:CallAnswersOnce"
+        "std/mcp:law:NotificationIsSilent"
       ]
     },
     {

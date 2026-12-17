@@ -1361,6 +1361,14 @@ law FailingToolIsAnErrorResult(message string) {
 	}
 }
 
+// NotificationIsSilent: a JSON-RPC message without an id is a notification:
+// the server gives Silent for it, whatever method it names.
+law NotificationIsSilent(method string) {
+	let s = serverOf([]string{})
+	let message = "{\"jsonrpc\":\"2.0\",\"method\":" + quoted(method) + "}"
+	Handle(s, message) == Silent
+}
+
 // ResourcesCapabilityMatchesServer: initialize omits resources capability when
 // none is set and advertises subscribe/listChanged flags accurately when set.
 law ResourcesCapabilityMatchesServer(hasResources bool, subscribe bool, listChanged bool) {
