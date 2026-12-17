@@ -153,13 +153,8 @@
       "from": "discarded(t, who, root, again) catch {\n\tcase work.CloneFailed as e:\n\t\treturn work.CloneFailed{..failure, Reason: \"\\(failure.Reason); retry: \\(e.Reason)\"}",
       "to": "discarded(t, who, root, again) catch {\n\tcase work.CloneFailed as e:\n\t\treturn e",
       "rule": "RetryKeepsFirstStderr needs the original permission diagnostic even when the second rm is silent.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/system:law:RetryKeepsFirstStderr"
       ]
     },
     {
@@ -169,13 +164,8 @@
       "from": "if exists.Status == 0 {",
       "to": "if exists.Status == 0 { return }\n\tif exists.Status == 0 {",
       "rule": "SuccessfulRmThatLeavesThePathIsAFailure checks that a zero exit cannot hide an undeleted tree.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/system:law:SuccessfulRmThatLeavesThePathIsAFailure"
       ]
     },
     {
@@ -2454,13 +2444,8 @@
       "from": "Why: FirstLine(text)}",
       "to": "Why: text}",
       "rule": "An Unsupported refusal is the first line of cp's error and a count, not a line for every file of the tree (row UnsupportedSaysOneLine).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/system:UnsupportedSaysOneLine"
       ]
     },
     {
@@ -2535,13 +2520,8 @@
       "from": "func Has(t Trees, root string) bool { at(t, \"-e\", root) }",
       "to": "func Has(t Trees, root string) bool { at(t, \"-d\", root) }",
       "rule": "A host Cloner finds a file to leave out (Rift's marker .rift), not only a folder (the new-rift-marker case).",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:work"
+        "modules/work/system:law:HasChecksExistenceNotOnlyFolders"
       ]
     },
     {
