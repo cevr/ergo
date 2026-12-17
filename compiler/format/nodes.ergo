@@ -187,13 +187,14 @@ func typeDecl(p mut Printer, d dense.ID[syntax.Node]) {
 	if some(x.TypeParams) {
 		p.fieldList(the(x.TypeParams), "[", "]")
 	}
-	p.space()
 	if some(x.Derive) {
 		// As written: the bundle it derives is not printed.
+		p.space()
 		p.token(p.tp(x.DerivePos), "derive")
 		p.space()
 		p.expr(the(x.Derive))
-	} else {
+	} else if some(x.Spec) {
+		p.space()
 		let spec = the(x.Spec)
 		if p.kind(spec) == syntax.KInterfaceType && syntax.InterfaceTypeOf(p.P.Tree, spec).Lbrace < 0 {
 			p.unionType(spec)
@@ -275,8 +276,8 @@ func importDecl(p mut Printer, d dense.ID[syntax.Node]) {
 	p.basicLit(spec.Path)
 }
 
-// externSpec prints `extern go target `, the head of an extern declaration,
-// when the declaration has one.
+// externSpec prints `extern go target ` or `extern c target `, the head
+// of an extern declaration, when the declaration has one.
 func externSpec(p mut Printer, o dense.Opt[syntax.Node]) {
 	if !some(o) {
 		return
@@ -284,10 +285,64 @@ func externSpec(p mut Printer, o dense.Opt[syntax.Node]) {
 	let x = syntax.ExternSpecOf(p.P.Tree, the(o))
 	p.token(p.tp(x.Extern), "extern")
 	p.space()
-	p.token(p.tp(x.Go), "go")
+	p.token(p.tp(x.Go), if syntax.ExternIsC(p.P.Tree, the(o)) { "c" } else { "go" })
 	p.space()
 	p.basicLit(x.Target)
 	p.space()
+}
+
+// ExternCParsesAndFormatsBack: a seeded `extern c LIB.SYMBOL func` and
+// `extern c LIB type` declaration, with LIB, SYMBOL and a signature drawn
+// from the scalar types of the interop spec, formats to itself and the
+// formatted text parses again to the same tree with ExternIsC still set.
+law ExternCParsesAndFormatsBack(seed int) {
+	let libs = []string{"libc", "libm", "libsqlite3", "z", "libssl_1"}
+	let syms = []string{"abs", "sin", "sqlite3_open", "strlen", "_crc32"}
+	let scalars = []string{"int8", "int16", "int32", "int64", "int", "uint8", "uint16", "uint32", "uint64", "bool", "float32", "float64"}
+	let mut ok = true
+	for step in 0..4 {
+		let a = ((seed+step*37)%100000 + 100000) % 100000
+		let lib = libs[a%libs.Len()]
+		let sym = syms[(a/7)%syms.Len()]
+		let p1 = scalars[(a/11)%scalars.Len()]
+		let p2 = scalars[(a/13)%scalars.Len()]
+		let res = scalars[(a/17)%scalars.Len()]
+		let nparams = a % 3
+		let params = if nparams == 0 { "" } else if nparams == 1 { "x0 " + p1 } else { "x0 " + p1 + ", x1 " + p2 }
+		let fname = "cFn" + strconv.Itoa(step)
+		let src = "extern c " + lib + "." + sym + " func " + fname + "(" + params + ") " + res + " needs c.Foreign\n"
+		let out = Source(src, 0) catch { case SyntaxFailure | OutputLimit: return false }
+		let canon = Canonical(src, 0) catch { case SyntaxFailure | OutputLimit: return false }
+		let before = syntax.Parse(src)
+		let after = syntax.Parse(out)
+		ok = ok && out == src && !before.Failed && !after.Failed && syntax.Shape(before) == syntax.Shape(after) && CheckLaws(src) == "ok\n"
+		ok = ok && nodesExternCIsC(after)
+		let cparsed = syntax.Parse(canon)
+		ok = ok && !cparsed.Failed && syntax.Shape(before) == syntax.Shape(cparsed) && nodesExternCIsC(cparsed)
+		let tsrc = "extern c " + lib + " type Conn" + strconv.Itoa(step) + "\n"
+		let tout = Source(tsrc, 0) catch { case SyntaxFailure | OutputLimit: return false }
+		let tcanon = Canonical(tsrc, 0) catch { case SyntaxFailure | OutputLimit: return false }
+		ok = ok && tout == tsrc && CheckLaws(tsrc) == "ok\n"
+		let tbefore = syntax.Parse(tsrc)
+		let tafter = syntax.Parse(tout)
+		let tc = syntax.Parse(tcanon)
+		ok = ok && !tbefore.Failed && !tafter.Failed && !tc.Failed && syntax.Shape(tbefore) == syntax.Shape(tafter) && nodesExternCIsC(tafter) && nodesExternCIsC(tc)
+	}
+	ok
+}
+
+// nodesExternCIsC reports that p parses and its first ExternSpec row is c.
+func nodesExternCIsC(p syntax.Parsed) bool {
+	if p.Failed {
+		return false
+	}
+	let mut ok = false
+	for i in 0..syntax.NumNodes(p.Tree) {
+		if syntax.KindOf(p.Tree, syntax.NodeAt(p.Tree, i)) == syntax.KExternSpec {
+			ok = syntax.ExternIsC(p.Tree, syntax.NodeAt(p.Tree, i))
+		}
+	}
+	ok
 }
 
 // letDecl prints `[extern go target] let [mut] patterns [Type] [= value]`.
