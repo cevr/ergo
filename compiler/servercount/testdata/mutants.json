@@ -1,0 +1,7 @@
+{
+  "about": "compiler/servercount: Ergo twin of scripts/servercount's registry model and replay answer verifier. Each row names the declaration it mutates and the law that kills it.",
+  "mutants": [
+    {"name":"servercount-unsigned-hook-204","origin":"wf10 SERVERCOUNT-REGISTRY-MODEL-HAS-ERGO-TWIN","file":"compiler/servercount/registry.ergo","decl":"Hook","from":"\tif signed {\n\t\treturn expect(conn, \"POST\", \"/hooks\", hdrs, body, 204, \"\")\n\t}\n","to":"\tif signed || !signed {\n\t\treturn expect(conn, \"POST\", \"/hooks\", hdrs, body, 204, \"\")\n\t}\n","rule":"An unsigned POST /hooks must expect 401 bad signature, never 204.","killers":["compiler/servercount:law:ServerCountRegistryLaw"]},
+    {"name":"servercount-digest-mismatch-accepted","origin":"wf10 SERVERCOUNT-REGISTRY-MODEL-HAS-ERGO-TWIN","file":"compiler/servercount/registry.ergo","decl":"CheckExchangeAnswer","from":"\tif gotStatus != ex.Status || sha256.Sum(gotBody) != ex.Digest {\n","to":"\tif gotStatus != ex.Status {\n","rule":"CheckExchangeAnswer checks both the HTTP status code and the SHA-256 body digest against the expected exchange.","killers":["compiler/servercount:law:ServerCountRegistryLaw"]}
+  ]
+}

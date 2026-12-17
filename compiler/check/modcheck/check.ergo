@@ -235,6 +235,18 @@ func diagnoseWith(pkgs []Pkg, diagnose []bool, workDir string, stdDir string, th
 		expanded = expanded.Append(Unexpanded(u, []string{mapped.sources[a]}))
 		units = units.Append(u)
 	}
+	// A package with a call derive checks twice (patterns.md, Call
+	// derives 8): its first pass, with the derive's stub companions,
+	// gives the instances it writes; the second, with their synthesized
+	// declarations and the site table, is the check.
+	let mut callsAt = []int{}
+	for i in 0..pkgs.Len() {
+		let stub = expr.CallsStub(units[bootstrapCount+i].Files)
+		if stub != "" {
+			callsAt = callsAt.Append(i)
+			units[bootstrapCount+i] = withCallsFile(units[bootstrapCount+i], stub)
+		}
+	}
 	let checkedEnd = units.Len()
 	let mut per = slices.Repeat([][]Finding{[]Finding{}}, pkgs.Len())
 	for i, found in mapped.findings {
@@ -250,6 +262,39 @@ func diagnoseWith(pkgs []Pkg, diagnose []bool, workDir string, stdDir string, th
 	for u in load.OutsideUnits(units, stdDir) {
 		units = units.Append(u)
 		known[u.Path] = true
+	}
+	// A package that imports a call derive is read by the first pass too:
+	// an instance it writes of the import's derive is refused.
+	let mut derives = []string{}
+	for u in units {
+		if expr.CallsDeclared(u.Files) {
+			derives = derives.Append(u.Path)
+		}
+	}
+	for i in 0..pkgs.Len() {
+		let ui = bootstrapCount + i
+		if !slices.Contains(callsAt, i) && slices.Any(bind.Imports(units[ui].Files), func(imp string) bool { slices.Contains(derives, imp) }) {
+			callsAt = callsAt.Append(i)
+			units[ui] = withCallsFile(units[ui], expr.CallsImporterStub)
+		}
+	}
+	if callsAt.Len() > 0 {
+		let first = load.LoadAll(units, []types.Iface{}, threads)
+		for i in callsAt {
+			let ui = bootstrapCount + i
+			let n = units[ui].Files.Len() - 1
+			let base = load.Unit{..units[ui], Files: units[ui].Files[0:n], Paths: units[ui].Paths[0:n]}
+			let mut plan = expr.CallsPlan{Source: "", Refusals: []expr.CallsRefusal{}, File: 0, Offset: 0, Length: 0}
+			for li, lu in first.Units {
+				if lu == ui {
+					let typed = load.TypeAt(first, li)
+					let mut s = typed.S
+					plan = expr.CallsPlanOf(&s, typed.K, typed.T, n)
+				}
+			}
+			units[ui] = if plan.Source == "" { base } else { withCallsFile(base, plan.Source) }
+			expanded[i] = withCallsPlan(expanded[i], units[ui], plan)
+		}
 	}
 	let prog = load.LoadAll(units, []types.Iface{}, threads)
 	let mut deps = Map[string, Map[string, bool]]{}
@@ -375,6 +420,30 @@ law ImportedPackagesEmbedIntoTheProgram(top string, sub string) {
 		}
 	}
 	held == 2
+}
+
+// withCallsFile is u with a file of the text src after its own: a call
+// derive's stub or its synthesized instances.
+func withCallsFile(u load.Unit, src string) load.Unit {
+	let path = u.Dir + "/calls_derived.ergo"
+	load.Unit{..u, Files: u.Files.Append(bind.File{Name: path, Parsed: syntax.Parse(src)}), Paths: u.Paths.Append(path)}
+}
+
+// withCallsPlan is x, whose unit is now u, with the call derive's plan:
+// its synthesized file a generated one (a finding of it stands at the
+// derive) and each refusal an S108.
+func withCallsPlan(x Expanded, u load.Unit, plan expr.CallsPlan) Expanded {
+	let mut out = Expanded{..x, Unit: u}
+	if plan.Source != "" {
+		out.Srcs = out.Srcs.Append(plan.Source)
+		out.Gen = out.Gen.Append(Generated{Target: "Calls", Source: plan.Source, At: func(_ int, _ int, code string, message string) diag.Diag {
+			diag.Diag{File: plan.File, Offset: plan.Offset, Length: plan.Length, Code: code, Message: message}
+		}})
+	}
+	for r in plan.Refusals {
+		out.Diags = out.Diags.Append(diag.Diag{File: r.File, Offset: r.Offset, Length: r.Length, Code: "S108", Message: r.Message})
+	}
+	out
 }
 
 // typedPkg is one checked package typed: its facts' lines, its findings,

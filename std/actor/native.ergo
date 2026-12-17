@@ -1,0 +1,54 @@
+// The native route's actor handle (docs/specs/native-backend/actor-rows.md,
+// rows 2, 2a, 2d and 3): std/native.externs gives Actor the runtime kind
+// actor, a counted cell over compiler/nativert/actor.c's ErgoActor whose
+// last drop is ergo_actor_release, and c rows for start (MachineSupervise),
+// Send, Stop and halt (ActorHalt) over ergo_actor_h_start, ergo_actor_h_send,
+// ergo_actor_h_stop and ergo_actor_h_halt. nb2 resolves the type by that row
+// and refuses each operation by name until the spec's AR-4 lowers start's
+// spec and passes a signal by address. The law here is the agreement law
+// those rows name: the fold of the step is the reference model both routes
+// are held to.
+
+import machines
+import time
+
+// StartedActorStepsAndStopsAsGo: a counting machine started as an actor and
+// sent the drawn events steps each of them, so its State is the pure fold of
+// its step; after halt it has ended in that state, and a Send to it fails
+// Stopped (ActorHalt closes admission as Stop does).
+law StartedActorStepsAndStopsAsGo(events []uint8) {
+	with context { time.Scheduler: time.NewManual(0) } {
+		nativeStepsAndHalts(events)
+	}
+}
+
+// nativeCountStep is the counting machine's step: each event adds itself.
+func nativeCountStep(s int, e int) machines.Decision[int, int] {
+	machines.Stay[int]{Next: s + e}
+}
+
+// nativeStepsAndHalts runs the counting machine as an actor over events and
+// answers whether it agrees with the fold before and after halt.
+func nativeStepsAndHalts(events []uint8) bool needs time.Scheduler {
+	let m = machines.Machine[int, int, int]{Initial: 0, Step: nativeCountStep, After: untimed, Work: unworked, Exit: unexited}
+	let a = StartMachine(m, 1, func(o int) {})
+	let mut want = 0
+	for e in events {
+		want = want + int(e)
+		a.Send(int(e)) catch {
+		case Stopped:
+			a.Stop()
+			return false
+		}
+	}
+	let stepped = a.State()
+	halt(a)
+	let mut refused = false
+	a.Send(1) catch {
+	case Stopped:
+		refused = true
+	}
+	let last = a.State()
+	a.Stop()
+	stepped == want && last == want && refused
+}

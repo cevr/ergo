@@ -47,17 +47,17 @@ let fixNative = "the direct backend builds a package with func main() or func Ma
 let exeMode = fs.Mode{Owner: fs.ReadWriteExecute, Group: fs.NoAccess, Other: fs.NoAccess}
 
 func Record(n Recorder, path string, args []string) obs.Recorded fails obs.Refused {
-	let cwd = os.Getwd(n.process) catch {
+	let cwd = n.process.Getwd() catch {
 	case os.NoWorkdir as w:
 		return refuse(path, obs.NoObject{Id: path, Reason: "no working folder: " + w.Message, Fix: "give an absolute PATH"})
 	}
 	let abs = if strings.HasPrefix(path, "/") { clean(path) } else { clean(cwd + "/" + path) }
-	let info = fs.Stat(n.files, abs) catch {
+	let info = n.files.Stat(abs) catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return refuse(path, obs.NoObject{Id: path, Reason: "no file or folder at " + abs, Fix: "ergo record PATH, where PATH is an executable, a package or a module"})
 	}
-	let (exe, image, route, warnings) = if info.Dir { try build(n, path, abs, cwd) } else { try given(n, path, abs) }
-	let run = profile.Sample(n.sampler, exe, args, os.Environ(n.process), cwd) catch {
+	let (exe, image, route, warnings) = if info.Dir { try n.build(path, abs, cwd) } else { try n.given(path, abs) }
+	let run = n.sampler.Sample(exe, args, n.process.Environ(), cwd) catch {
 	case profile.NoCounter as c:
 		return refuse(path, obs.NoCounter{Event: c.Event, Reason: c.Reason, Fix: "ergo query host says which counters this host opens"})
 	case profile.NotOnThisOs as o:
@@ -73,7 +73,7 @@ func refuse(path string, r obs.Refusal) obs.Refused {
 }
 
 func given(n Recorder, path string, abs string) (string, []byte, string, []string) fails obs.Refused {
-	let text = fs.ReadFile(n.files, abs) catch {
+	let text = n.files.ReadFile(abs) catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return refuse(path, obs.NoObject{Id: path, Reason: "cannot read " + abs, Fix: "ergo record PATH, where PATH is an executable you may read"})
 	}
@@ -86,19 +86,19 @@ func build(n Recorder, path string, abs string, cwd string) (string, []byte, str
 	// The executable is run by path, and profile.Sample stats it from the
 	// test process's folder, not the run's: resolve a relative root now.
 	let storeRoot = if strings.HasPrefix(n.root, "/") { clean(n.root) } else { clean(cwd + "/" + n.root) }
-	let stdDir = resolveStd(n, cwd, storeRoot)
+	let stdDir = n.resolveStd(cwd, storeRoot)
 	let plat = os.Current()
 	let target = try targetFor(path, plat)
 	let rt = with context { fs.Files: n.files, fs.Writes: n.files } { try runtimeFor(n.runner, n.root, path, pathsOf(n.process), plat) }
 	let (dir, image) = with context { fs.Files: n.files, modcheck.Expander: modcheck.NoDerives } { try buildDirect(path, abs, stdDir, target, rt) }
 	let text = strings.FromBytes(image)
 	let at = storeRoot + "/obs-bin/" + hex.Encode(sha256.Sum(text)).Slice(0, 16)
-	fs.MkdirAllMode(n.files, at, fs.PrivateDir()) catch {
+	n.files.MkdirAllMode(at, fs.PrivateDir()) catch {
 	case fs.Denied | fs.Failed:
 		return refuse(path, obs.StoreFailed{Path: at, Reason: "cannot make the folder"})
 	}
 	let exe = at + "/" + base(dir)
-	fs.WriteFileMode(n.files, exe, text, exeMode) catch {
+	n.files.WriteFileMode(exe, text, exeMode) catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return refuse(path, obs.StoreFailed{Path: exe, Reason: "cannot write the executable for " + dir})
 	}
@@ -188,7 +188,7 @@ func buildDirect(path string, abs string, stdDir string, platform emit.Target, r
 			return refuse(path, obs.NotLowered{Path: path, Reason: "the darwin/arm64 prebuilt runtime has no " + unit + " arm yet, and this program needs " + sym, Fix: "ergo_sys_fs.c, ergo_fs.c, ergo_os.c, ergo_exec.c and ergo_net.c have no darwin arm yet; darwin/arm64 links the prebuilt runtime only for programs needing none of them"})
 		}
 	}
-	let image = emit.LinkedRCFor(platform, rcP, rt, false) catch {
+	let image = platform.LinkedRCFor(rcP, rt, false) catch {
 	case emit.NotEmitted as e:
 		let who = if e.Func == "" { "" } else { e.Func + ": " }
 		return refuse(path, obs.NotLowered{Path: path, Reason: who + e.Op + ": " + e.Why, Fix: fixNative})
@@ -382,8 +382,8 @@ func externRows(path string, stdDir string) []nativert.Row fails obs.Refused nee
 // installed beside this executable, else the nearest marked std at or
 // above cwd, then at or above storeRoot; "" when there is none.
 func resolveStd(n Recorder, cwd string, storeRoot string) string {
-	let exe = os.Executable(n.process) catch { case os.NoDir: "" }
-	resolveStdWith(n.files, os.Environ(n.process), exe, storeRoot, cwd)
+	let exe = n.process.Executable() catch { case os.NoDir: "" }
+	resolveStdWith(n.files, n.process.Environ(), exe, storeRoot, cwd)
 }
 
 // resolveStdWith is resolveStd's folder from files, env and exe, so a law
@@ -536,7 +536,7 @@ func clean(path string) string {
 // pathsOf is the PATH the C compiler is looked up on for process: the
 // host's, else /usr/bin:/bin.
 func pathsOf(process os.Host) string {
-	match os.Getenv(process, "PATH") {
+	match process.Getenv("PATH") {
 	case Some[string] as p:
 		p.Value
 	case None:

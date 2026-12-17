@@ -1,6 +1,7 @@
 import machines
 import option
 import sync
+import task
 import time
 
 // NoReply is the failure of Ask or Call when a target returns from its step without answering, exits before resolving a deferred reply, or fails or defects mid-step.
@@ -249,6 +250,70 @@ func FromActor[S, E, O, F](a Actor[S, E, machines.Decision[S, O], F]) ActorHandl
 }
 
 func asPeer(h ActorHandle) peer { h.p }
+
+// FromTask adapts a task into a Target, so Link, OnPeerEnd, StopPeer and
+// a DynamicSupervisor take it without an actor wrapper. start starts the
+// task on the Target's own task, which owns it until it ends: a block
+// that returned, or a stop that was not the Target's, is NormalExit; a
+// typed failure or a defect is AbnormalExit; StopPeer stops the task and
+// waits until it has ended (its exit actions have run).
+func FromTask[T, E, R](start own func() task.Task[T, E] needs R) Target needs R | time.Scheduler {
+	let spec = LiveMachine[int, beamTaskEnd, bool, beamTaskFailed, R, R]{
+		Initial: 0,
+		Step:    func(s int, e beamTaskEnd) machines.Decision[int, bool] fails beamTaskFailed needs R defects {
+			let _ = s
+			if e.Kind == 1 {
+				return beamTaskFailed
+			}
+			if e.Kind == 2 {
+				die beamTaskDefect{Reason: e.Reason}
+			}
+			machines.Done[bool]{Output: true}
+		},
+		After: func(s int) option.Option[Timeout[beamTaskEnd]] {
+			let _ = s
+			option.None
+		},
+		Work: func(s int) option.Option[func(send entry func(e beamTaskEnd)) needs R defects] {
+			let _ = s
+			option.Some[func(send entry func(e beamTaskEnd)) needs R defects]{Value: func(send entry func(e beamTaskEnd)) needs R defects {
+				send(beamTaskEndOf(task.ExitOf(start())))
+			}}
+		},
+		Exit: func(s int) option.Option[func() needs R] {
+			let _ = s
+			option.None
+		},
+	}
+	let raw = StartLive(spec, 1, func(o bool) needs R { let _ = o })
+	ActorHandle{p: makeActorPeer(raw)}
+}
+
+// beamTaskEnd is how a task FromTask adapts ended: Kind 0 for a value or a
+// stop that was not its waiter's, 1 for a typed failure, 2 for a defect
+// with its Reason.
+type beamTaskEnd { Kind int, Reason string }
+
+// beamTaskFailed is the failure of the adapter of a task that ended with a
+// typed failure.
+type beamTaskFailed {}
+
+// beamTaskDefect is the defect of the adapter of a task that a defect
+// ended: Reason is the task's defect text.
+type beamTaskDefect { Reason string }
+
+func beamTaskEndOf[T, E](x task.Exit[T, E]) beamTaskEnd {
+	match x {
+	case task.Done[T]:
+		beamTaskEnd{Kind: 0, Reason: ""}
+	case task.Failed[E]:
+		beamTaskEnd{Kind: 1, Reason: ""}
+	case task.Defected as d:
+		beamTaskEnd{Kind: 2, Reason: d.Reason}
+	case task.Stopped:
+		beamTaskEnd{Kind: 0, Reason: ""}
+	}
+}
 
 // Address is a typed, copyable handle to an actor's mailbox supporting fire-and-forget Send and synchronous/deferred Ask.
 type Address[M] {

@@ -177,24 +177,36 @@ func HealthyHostStatus(volumes []string) host.Status {
 	}
 }
 
-test HostCapacityStaticAndFailuresWork {
-	let cap = try NewStaticHostCapacity(HealthyHostStatus([]string{"/workspaces"}))
-	with context { HostCapacity: cap } {
-		let rep = try HostCapacity.Measure([]string{"/workspaces"})
-		assert rep.Cores == 16 && rep.MemAvailGiB == 40.0 && rep.Volumes.Len() == 1
-		let pct = MaxVolumeUsedPct(rep)
-		assert pct >= 44.0 && pct <= 46.0 && LoadPerCore(rep) < 0.2
-		let missing = tryOptionMeasure(cap, []string{"/nonexistent-volume"})
-		assert missing != option.None
+// HostCapacityStaticAndFailuresWork verifies a static host's report carries its cores and available memory in GiB, rates a volume's use as its total less its available bytes, and refuses a volume the host does not hold.
+law HostCapacityStaticAndFailuresWork(availGiB int, missing string) {
+	let gib = int64(1073741824)
+	let avail = ((availGiB % 200) + 200) % 200
+	let vol = host.Volume{
+		Path:           "/workspaces",
+		TotalBytes:     int64(200) * gib,
+		FreeBytes:      int64(avail) * gib,
+		AvailableBytes: int64(avail) * gib,
+		UsedBytes:      int64(80) * gib,
 	}
+	let st = host.Status{..HealthyHostStatus([]string{}), Volumes: []host.Volume{vol}}
+	let cap = NewStaticHostCapacity(st) catch {
+	case HostCapacityFailed:
+		return false
+	}
+	let rep = cap.Measure([]string{"/workspaces"}) catch {
+	case HostCapacityFailed:
+		return false
+	}
+	let refused = missing == "/workspaces" || hostCapacityMeasureRefuses(cap, []string{missing})
+	rep.Cores == 16 && rep.MemAvailGiB == 40.0 && MaxVolumeUsedPct(rep) == float64(200-avail)/2.0 && refused
 }
 
-func tryOptionMeasure(cap HostCapacity, vols []string) option.Option[HostCapacityFailed] {
+func hostCapacityMeasureRefuses(cap HostCapacity, vols []string) bool {
 	let _ = cap.Measure(vols) catch {
-	case HostCapacityFailed as err:
-		return option.Some[HostCapacityFailed]{Value: err}
+	case HostCapacityFailed:
+		return true
 	}
-	option.None
+	false
 }
 
 // HostCapacityRejectsInvalidStaticStatus verifies invalid capacity report bounds and malformed static statuses are rejected.

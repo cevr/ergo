@@ -24,6 +24,18 @@
       "killers": [
         "std/tasks:law:SetPoliciesDecideRestartLogAndStopSiblings"
       ]
+    },
+    {
+      "name": "tasks-race-is-first-end-not-awaited",
+      "origin": "wf10 STD-TASKS-RACE-IS-ERGO-OVER-A-SET",
+      "file": "std/tasks/racenative.ergo",
+      "decl": "raceChain",
+      "from": "\t\tlet _ = signals.Pop() catch {\n\t\tcase queue.Closed:\n\t\t\traceSignal\n\t\t}\n\t\treturn raceNone",
+      "to": "\t\treturn raceNone",
+      "rule": "Race waits for the first block to end before it stops the rest; a body that stops every block without awaiting an end returns no winner (Tasks Race, runtime/v1 TasksRace).",
+      "killers": [
+        "std/tasks:law:RaceBodyAgreesWithGo"
+      ]
     }
   ]
 }

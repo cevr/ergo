@@ -1925,6 +1925,11 @@ func Resolve(s mut store.Store, e Env, x dense.ID[syntax.Node]) dense.ID[store.T
 				}
 			}
 		}
+		match callsInstanceType(s, e, head, ix.Indices) {
+		case option.Some{Value: t}:
+			return t
+		case option.None:
+		}
 		return instance(s, e, headOf(*s, e, ix.X), listIDs(e.p, ix.Indices))
 	}
 	if k == syntax.KArrayType {
@@ -1971,6 +1976,174 @@ func Resolve(s mut store.Store, e Env, x dense.ID[syntax.Node]) dense.ID[store.T
 		return signature(s, e, syntax.FuncTypeOf(e.p.Tree, x))
 	}
 	invalidType(s)
+}
+
+// callsInstanceType is the type T[X] or Returns[X] of the package's call
+// derive T names (patterns.md, Call derives 3 and 8): the declaration the
+// derive synthesized for the instance at X, X resolved as any type
+// argument is. None when head names neither, or no declaration of the
+// instance is synthesized yet (the first pass, which types the generic T).
+func callsInstanceType(s mut store.Store, e Env, head dense.ID[syntax.Node], indices syntax.List) option.Option[dense.ID[store.TKey]] {
+	if syntax.KindOf(e.p.Tree, head) != syntax.KIdent || syntax.Len(indices) != 1 {
+		return option.None
+	}
+	let name = nameText(e.p, head)
+	let t = CallsDeriveName(e.files)
+	if t == "" || (name != t && name != CallsCompanion(t, "Returns")) {
+		return option.None
+	}
+	let x = Resolve(s, e, syntax.Item(e.p.Tree, indices, 0))
+	match CallsTypeText(*s, e.deps, e.foreign, x) {
+	case option.Some{Value: xt}:
+		match store.Lookup(*s, CallsInstanceName(name, xt.Text)) {
+		case option.Some{Value: d}:
+			if store.KindName(int(store.DeclOf(*s, d).Kind)) == "type" {
+				return option.Some{Value: store.TNamed(s, d)}
+			}
+		case option.None:
+		}
+	case option.None:
+	}
+	option.None
+}
+
+// CallsDeriveName is the name of the type a file of files derives by a
+// Calls plan (type T[S] derive Calls(Of[S]())), the first one; "" for
+// none.
+func CallsDeriveName(files []syntax.Parsed) string {
+	for p in files {
+		if p.Failed {
+			continue
+		}
+		for d in topDecls(p) {
+			match syntax.ViewOf(p.Tree, d) {
+			case syntax.TypeDecl as td:
+				match dense.Unpack(td.Derive) {
+				case option.Some{Value: e}:
+					if IsCallsPlan(p, e) {
+						return nameText(p, td.Name)
+					}
+				case option.None:
+				}
+			case _:
+			}
+		}
+	}
+	""
+}
+
+// IsCallsPlan is whether the derive expression e of p is a direct call
+// of Calls (patterns.md, Call derives 1).
+func IsCallsPlan(p syntax.Parsed, e dense.ID[syntax.Node]) bool {
+	match syntax.ViewOf(p.Tree, e) {
+	case syntax.CallExpr as ce:
+		syntax.KindOf(p.Tree, ce.Fun) == syntax.KIdent && nameText(p, ce.Fun) == "Calls"
+	case _:
+		false
+	}
+}
+
+// CallsCompanion is the companion name (Returns, ApplyCall, DrawCall) of
+// the call derive t: lower-case for a lower-case t (patterns.md, Call
+// derives 2).
+func CallsCompanion(t string, name string) string {
+	if t.Len() > 0 && t[0] >= byte(97) && t[0] <= byte(122) {
+		return strings.ToLower(name[0:1]) + name[1:name.Len()]
+	}
+	name
+}
+
+// CallsInstanceName is the name of the declaration the derive
+// synthesizes for name (T, a companion or a variant's path) at the
+// instance whose type argument is spelled x: one identifier, the same
+// for every site that writes the instance, so both passes agree.
+func CallsInstanceName(name string, x string) string {
+	let mut out = name + "__"
+	for i in 0..x.Len() {
+		let c = x[i]
+		let word = (c >= byte(48) && c <= byte(57)) || (c >= byte(65) && c <= byte(90)) || (c >= byte(97) && c <= byte(122)) || c == byte(95)
+		out = out + (if word { x[i : i+1] } else if c == byte(32) { "" } else { "_" })
+	}
+	out
+}
+
+// CallsText is a type spelled in the synthesized file: its text and the
+// import paths the text's qualifiers need.
+type CallsText { Text string, Imports []string }
+
+// CallsTypeText is t spelled as a synthesized file of t's package writes
+// it: a basic, a package type, an import's (by its path's last element),
+// a slice, a map, a tuple or an instance of these; none for any other
+// type (a function, a borrow, a type parameter).
+func CallsTypeText(s store.Store, deps []Iface, foreign []Foreign, t dense.ID[store.TKey]) option.Option[CallsText] {
+	let kind = store.KindOfType(s, t)
+	if kind == store.KBasic {
+		return if store.ArgOf(s, t) == 0 { option.None } else { option.Some{Value: CallsText{Text: BasicName(store.ArgOf(s, t)), Imports: []string{}}} }
+	}
+	if kind == store.KNamed {
+		return option.Some{Value: CallsText{Text: store.TypeNameText(s, store.ArgOf(s, t)), Imports: []string{}}}
+	}
+	if kind == store.KSlice || kind == store.KMap || kind == store.KTuple || kind == store.KInstance {
+		let mut parts = []string{}
+		let mut imps = []string{}
+		for o in store.OperandsOf(s, t) {
+			match CallsTypeText(s, deps, foreign, o) {
+			case option.Some{Value: ot}:
+				parts = parts.Append(ot.Text)
+				imps = imps.Concat(ot.Imports)
+			case option.None:
+				return option.None
+			}
+		}
+		if kind == store.KSlice {
+			return option.Some{Value: CallsText{Text: "[]" + parts[0], Imports: imps}}
+		}
+		if kind == store.KMap {
+			return option.Some{Value: CallsText{Text: "Map[" + strings.Join(parts, ", ") + "]", Imports: imps}}
+		}
+		if kind == store.KTuple {
+			return option.Some{Value: CallsText{Text: "(" + strings.Join(parts, ", ") + ")", Imports: imps}}
+		}
+		let o = store.OriginOfType(s, t)
+		let args = if parts.Len() == 0 { "" } else { "[" + strings.Join(parts, ", ") + "]" }
+		if int(o.Import) == 0 {
+			return option.Some{Value: CallsText{Text: store.DeclText(s, int(o.Decl)) + args, Imports: imps}}
+		}
+		if int(o.Import) == store.ForeignBit {
+			if int(o.Decl) >= foreign.Len() {
+				return option.None
+			}
+			return callsForeignText(foreign[int(o.Decl)], args, imps)
+		}
+		if int(o.Import) > deps.Len() {
+			return option.None
+		}
+		let d = deps[int(o.Import)-1]
+		return option.Some{Value: CallsText{Text: callsQualifier(d.Path) + "." + d.Decls[int(o.Decl)].Name + args, Imports: imps.Append(d.Path)}}
+	}
+	if kind == store.KForeign && store.ArgOf(s, t) < foreign.Len() {
+		return callsForeignText(foreign[store.ArgOf(s, t)], "", []string{})
+	}
+	option.None
+}
+
+// callsForeignText is the foreign type f at args: a type of the universe
+// or the prelude by its name, one of an Ergo package by its qualifier;
+// none for a Go type.
+func callsForeignText(f Foreign, args string, imps []string) option.Option[CallsText] {
+	if f.Path == "" || f.Path == "prelude" || f.Path == "builtin" {
+		return option.Some{Value: CallsText{Text: f.Name + args, Imports: imps}}
+	}
+	if strings.Contains(f.Path, ".") || strings.HasPrefix(f.Path, "go") {
+		return option.None
+	}
+	option.Some{Value: CallsText{Text: callsQualifier(f.Path) + "." + f.Name + args, Imports: imps.Append(f.Path)}}
+}
+
+// callsQualifier is the name an import of path binds: its last element.
+func callsQualifier(path string) string {
+	let i = strings.LastIndex(path, "/")
+	path[i+1 : path.Len()]
 }
 
 // ArraysAndOwnMapResolve: [N]T resolves to the array of length N (not
@@ -2618,6 +2791,12 @@ func IsKnownTypeName(s store.Store, e Env, x dense.ID[syntax.Node]) bool {
 		if syntax.KindOf(e.p.Tree, x) == syntax.KIdent {
 			let nm = nameText(e.p, x)
 			if store.PathOf(s) == "prelude" && (nm == "Option" || nm == "Some" || nm == "None") {
+				return true
+			}
+			// Returns of the package's call derive is declared by it
+			// (patterns.md, Call derives 2): Returns[X] names an instance.
+			let ct = CallsDeriveName(e.files)
+			if ct != "" && nm == CallsCompanion(ct, "Returns") {
 				return true
 			}
 			for fp in e.files {

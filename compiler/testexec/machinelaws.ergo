@@ -1,0 +1,837 @@
+// Machine laws on the evaluated route (MBT-1216 G1): ergo test decides a
+// machine's reaches, never reaches, path, always and sometimes laws on the
+// machine's whole graph with std/explore's breadth-first search, and prints
+// stage 0's verdict lines word for word (internal/stage0/lower
+// machinelaws.go, $ExploreAll). The machine is read from the package's
+// source: its initial entry (a value written as a literal, a call of no
+// argument, or a start function whose inputs are listed), its step (a
+// function of the package) and the law's reach clause. The step and the
+// predicates run on the evaluator (eval.ExecuteFunction); each state is
+// interned to an int by a structural key of its value (types.md, Laws 13:
+// 0 and -0 apart, a NaN by its bits), so the search runs on an
+// explore.Graph[int, int]. A liveness law, a machine whose search stops at
+// its budget of states, and a state with no key stay undecided: ergo test
+// refuses them.
+//
+// Prior art: TLC decides an invariant by breadth-first search over state
+// fingerprints, its evaluator the successor function; here the evaluator
+// is the successor function of std/explore's search, the one stage 0's
+// test build runs.
+
+import compiler/eval
+import compiler/syntax
+import dense
+import explore
+import option
+import strconv
+import strings
+
+// machinelawsStates is the search's budget of states, the test build's
+// --states default.
+let machinelawsStates = 1000000
+
+// machinelawsOutcome is one machine law's answer: Decided with its verdict
+// Text (its line and the lines that follow it), Failed when the text is a
+// FAIL, or Why the evaluator does not decide it.
+type machinelawsOutcome { Decided bool, Failed bool, Text string, Why string }
+
+func machinelawsRefused(why string) machinelawsOutcome {
+	machinelawsOutcome{Decided: false, Failed: false, Text: "", Why: why}
+}
+
+// machinelawsDecl is a machine law as the package's source declares it:
+// the law's site, the machine's initial entry and step, the reach clause's
+// kind (reaches, never reaches, path, always, sometimes, leadsto), its
+// targets and predicate, and the name the package imports machines under.
+// Why is "" when the machine and the law were found.
+type machinelawsDecl {
+	Why      string,
+	File     int,
+	Site     string,
+	Initial  dense.Opt[syntax.Node],
+	Step     string,
+	Kind     string,
+	Targets  []string,
+	Pred     string,
+	Machines string,
+	Imported bool,
+}
+
+// machinelawsBase is a type's name without its package and type
+// arguments: machines.Enter[Pos] is Enter.
+func machinelawsBase(name string) string {
+	let open = strings.Index(name, "[")
+	let bare = if open >= 0 { name[0:open] } else { name }
+	strings.AfterLast(bare, ".")
+}
+
+func machinelawsUnquote(s string) string {
+	if s.Len() >= 2 && s[0] == byte('"') && s[s.Len()-1] == byte('"') {
+		return s[1 : s.Len()-1]
+	}
+	s
+}
+
+// machinelawsFind reads the law law of machine machine from the files of
+// the package pkgIdx.
+func machinelawsFind(prog eval.Program, pkgIdx uint32, mname string, lname string) machinelawsDecl {
+	let mut d = machinelawsDecl{Why: "the package declares no machine " + mname, File: 0, Site: "", Initial: dense.NoID[syntax.Node](), Step: "", Kind: "", Targets: []string{}, Pred: "", Machines: "machines", Imported: false}
+	let files = prog.FileParsed[int(pkgIdx)]
+	for f in 0..files.Len() {
+		let parsed = files[f]
+		let decls = match syntax.ViewOf(parsed.Tree, syntax.Root(parsed.Tree)) {
+		case syntax.File as pf:
+			pf.Decls
+		case _:
+			continue
+		}
+		for i in 0..syntax.Len(decls) {
+			match syntax.ViewOf(parsed.Tree, syntax.Item(parsed.Tree, decls, i)) {
+			case syntax.ImportDecl as idecl:
+				match syntax.ViewOf(parsed.Tree, idecl.Spec) {
+				case syntax.ImportSpec as spec:
+					if machinelawsUnquote(syntax.NodeText(parsed, spec.Path)) == "machines" && !d.Imported {
+						d.Imported = true
+						match dense.Unpack(spec.Name) {
+						case option.Some[dense.ID[syntax.Node]] as nm:
+							d.Machines = syntax.NameText(parsed, nm.Value)
+						case option.None:
+						}
+					}
+				case _:
+				}
+			case syntax.TypeDecl as td:
+				if syntax.NameText(parsed, td.Name) != mname {
+					continue
+				}
+				match dense.Unpack(td.Spec) {
+				case option.Some[dense.ID[syntax.Node]] as sp:
+					match syntax.ViewOf(parsed.Tree, sp.Value) {
+					case syntax.MachineType as mt:
+						d = machinelawsRead(prog, pkgIdx, f, parsed, mt.Members, lname, d)
+					case _:
+					}
+				case option.None:
+				}
+			case _:
+			}
+		}
+	}
+	d
+}
+
+// machinelawsRead fills d from the members of a machine's declaration in
+// the file f of the package pkgIdx: its entries, and the law named law.
+func machinelawsRead(prog eval.Program, pkgIdx uint32, f int, parsed syntax.Parsed, members syntax.List, lname string, d0 machinelawsDecl) machinelawsDecl {
+	let mut d = d0
+	d.Why = "the machine declares no law " + lname
+	for m in 0..syntax.Len(members) {
+		match syntax.ViewOf(parsed.Tree, syntax.Item(parsed.Tree, members, m)) {
+		case syntax.MachineEntry as me:
+			let key = syntax.TokText(parsed, me.Name)
+			if key == "initial" {
+				d.Initial = dense.OptOf(me.Value)
+			} else if key == "step" {
+				d.Step = syntax.NameText(parsed, me.Value)
+			}
+		case syntax.LawDecl as ld:
+			if syntax.NameText(parsed, ld.Name) != lname {
+				continue
+			}
+			d.Why = ""
+			d.File = f
+			let pos = syntax.PositionOf(prog.FileLines[int(pkgIdx)][f], syntax.TokPos(parsed, ld.Law))
+			d.Site = strings.AfterLast(prog.FileNames[int(pkgIdx)][f], "/") + ":" + strconv.Itoa(pos.Line) + ":" + strconv.Itoa(pos.Column)
+			match dense.Unpack(ld.Reach) {
+			case option.Some[dense.ID[syntax.Node]] as r:
+				match syntax.ViewOf(parsed.Tree, r.Value) {
+				case syntax.LawReach as lr:
+					let word = syntax.TokText(parsed, lr.Word)
+					d.Kind = if lr.Path { "path" } else if lr.Never >= 0 { "never " + word } else { word }
+					for k in 0..syntax.Len(lr.Targets) {
+						d.Targets = d.Targets.Append(syntax.NameText(parsed, syntax.Item(parsed.Tree, lr.Targets, k)))
+					}
+					match dense.Unpack(lr.Pred) {
+					case option.Some[dense.ID[syntax.Node]] as p:
+						d.Pred = syntax.NameText(parsed, p.Value)
+					case option.None:
+					}
+				case _:
+				}
+			case option.None:
+			}
+		case _:
+		}
+	}
+	d
+}
+
+// machinelawsCall runs fnIdx on args in a fresh VM: its result, how the
+// call ended (eval's Ctl) and why, when it did not complete.
+func machinelawsCall(prog mut eval.Program, fnIdx uint32, args []eval.Val, budget eval.Budget) (eval.Val, uint8, string) {
+	for a in args {
+		eval.RetainVal(&prog.Arena, a)
+	}
+	let mut vm = eval.NewVM(*prog, budget)
+	let out = eval.ExecuteFunction(prog, &vm, fnIdx, args)
+	(out, vm.Ctl, vm.Reason)
+}
+
+func machinelawsCompleted(ctl uint8) bool { ctl == eval.CtlNone || ctl == eval.CtlReturn }
+
+// machinelawsKey writes v's structural key to b: its tag, its type and
+// its parts; a float by its bits. It is false for a value with no key (a
+// function, a reference, a builder, a native object, an operation).
+func machinelawsKey(tp eval.TypePool, arena eval.ValArena, v eval.Val, b mut strings.Builder) bool {
+	b.WriteString(strconv.Itoa(int(v.Tag)) + ":" + strconv.Itoa(int(v.Type)) + ";")
+	if v.Tag == eval.TagUnit {
+		return true
+	}
+	if v.Tag == eval.TagBool || v.Tag == eval.TagInt || v.Tag == eval.TagUint || v.Tag == eval.TagFloat {
+		b.WriteString(strconv.FormatUint(v.Data, 16) + ";")
+		return true
+	}
+	if v.Tag == eval.TagStr {
+		let s = eval.ReadStr(arena, v)
+		b.WriteString(strconv.Itoa(s.Len()) + ":" + s)
+		return true
+	}
+	if v.Tag == eval.TagTuple || v.Tag == eval.TagRecord {
+		let n = eval.PackLen(arena, v)
+		b.WriteString(strconv.Itoa(int(n)) + ";")
+		for i in 0..int(n) {
+			if !machinelawsKey(tp, arena, eval.ReadPackElem(arena, v, uint32(i)), b) {
+				return false
+			}
+		}
+		return true
+	}
+	if v.Tag == eval.TagSlice || v.Tag == eval.TagArray {
+		let n = eval.ReadSliceLen(arena, v)
+		b.WriteString(strconv.Itoa(int(n)) + ";")
+		for i in 0..int(n) {
+			if !machinelawsKey(tp, arena, eval.ReadSliceElem(arena, v, uint32(i)), b) {
+				return false
+			}
+		}
+		return true
+	}
+	if v.Tag == eval.TagMap {
+		// A map's entries are held sorted by key, so equal maps list them
+		// in one order.
+		let h = arena.MapHeads[int(v.Aux)]
+		let mb = arena.MapBacks[int(h.Back)]
+		b.WriteString(strconv.Itoa(int(mb.Len)) + ";")
+		for i in 0..int(mb.Len) {
+			if !machinelawsKey(tp, arena, arena.MapKeys[int(mb.Start)+i], b) || !machinelawsKey(tp, arena, arena.MapVals[int(mb.Start)+i], b) {
+				return false
+			}
+		}
+		return true
+	}
+	false
+}
+
+// machinelawsVariant is the type a value named name has at type want: want
+// itself when it is the record so named, else the variant of the union
+// want so named, else TypeVoid.
+func machinelawsVariant(tp eval.TypePool, want uint32, name string) uint32 {
+	if int(want) >= tp.Kind.Len() {
+		return eval.TypeVoid
+	}
+	let u = eval.UnwrapType(tp, want)
+	if tp.Kind[int(u)] == eval.KindRecord && machinelawsBase(tp.Name[int(want)]) == name {
+		return want
+	}
+	if tp.Kind[int(u)] == eval.KindUnion {
+		let start = int(tp.Aux[int(u)])
+		for i in 0..int(tp.Count[int(u)]) {
+			let vt = tp.FieldType[start+i]
+			if machinelawsBase(tp.Name[int(vt)]) == name {
+				return vt
+			}
+		}
+	}
+	eval.TypeVoid
+}
+
+// machinelawsDigits is the value of a decimal literal, false for any other
+// text.
+func machinelawsDigits(text string) (uint64, bool) {
+	if text.Len() == 0 {
+		return (uint64(0), false)
+	}
+	let mut n = uint64(0)
+	for i in 0..text.Len() {
+		let c = text[i]
+		if c == byte('_') {
+			continue
+		}
+		if c < byte('0') || c > byte('9') || n > uint64(1844674407370955160) {
+			return (uint64(0), false)
+		}
+		n = n*uint64(10) + uint64(c-byte('0'))
+	}
+	(n, true)
+}
+
+// machinelawsBuild is the value of the literal node at type want: a
+// variant or record by name, a composite literal with keyed fields, a
+// decimal, a plain string, true or false, or a conversion of one; false
+// for any other expression.
+func machinelawsBuild(prog mut eval.Program, parsed syntax.Parsed, node dense.ID[syntax.Node], want uint32, negate bool) (eval.Val, bool) {
+	let kind = eval.UnderlyingKind(prog.Types, want)
+	match syntax.ViewOf(parsed.Tree, node) {
+	case syntax.ParenExpr as pe:
+		machinelawsBuild(prog, parsed, pe.X, want, negate)
+	case syntax.UnaryExpr as ue:
+		if syntax.TokText(parsed, ue.Op) != "-" || negate {
+			return (eval.UnitVal(), false)
+		}
+		machinelawsBuild(prog, parsed, ue.X, want, true)
+	case syntax.BasicLit as bl:
+		let text = syntax.TokText(parsed, bl.Tok)
+		if kind == eval.KindInt {
+			let (n, ok) = machinelawsDigits(text)
+			if !ok {
+				return (eval.UnitVal(), false)
+			}
+			return (eval.MakeIntVal(prog.Types, want, if negate { uint64(0) - n } else { n }), true)
+		}
+		if kind == eval.KindString && !negate && text.Len() >= 2 && text[0] == byte('"') && !strings.Contains(text, "\\") {
+			return (eval.AllocStrVal(&prog.Arena, want, machinelawsUnquote(text)), true)
+		}
+		(eval.UnitVal(), false)
+	case syntax.CallExpr as ce:
+		let fname = syntax.NameText(parsed, ce.Fun)
+		if syntax.Len(ce.Args) != 1 || (eval.BasicFromName(fname) == eval.TypeVoid && fname != "string") {
+			return (eval.UnitVal(), false)
+		}
+		machinelawsBuild(prog, parsed, syntax.Item(parsed.Tree, ce.Args, 0), want, negate)
+	case syntax.Name as nm:
+		machinelawsNamed(prog, syntax.TokText(parsed, nm.Tok), want, kind, negate)
+	case syntax.SelectorExpr as se:
+		machinelawsNamed(prog, syntax.NameText(parsed, se.Sel), want, kind, negate)
+	case syntax.CompositeLit as cl:
+		if negate || dense.Unpack(cl.Base) != option.None {
+			return (eval.UnitVal(), false)
+		}
+		let tname = match dense.Unpack(cl.Type) {
+		case option.Some[dense.ID[syntax.Node]] as t:
+			machinelawsTypeName(parsed, t.Value)
+		case option.None:
+			""
+		}
+		let vt = machinelawsVariant(prog.Types, want, tname)
+		if tname == "" || vt == eval.TypeVoid || eval.UnderlyingKind(prog.Types, vt) != eval.KindRecord {
+			return (eval.UnitVal(), false)
+		}
+		let u = eval.UnwrapType(prog.Types, vt)
+		let start = int(prog.Types.Aux[int(u)])
+		let n = int(prog.Types.Count[int(u)])
+		let mut fields = []eval.Val{}
+		for i in 0..n {
+			fields = fields.Append(eval.ZeroVal(&prog.Types, &prog.Arena, prog.Types.FieldType[start+i]))
+		}
+		for k in 0..syntax.Len(cl.Elts) {
+			match syntax.ViewOf(parsed.Tree, syntax.Item(parsed.Tree, cl.Elts, k)) {
+			case syntax.KeyValueExpr as kv:
+				let fi = eval.FieldIndexByName(prog.Types, vt, syntax.NameText(parsed, kv.Key))
+				if fi < 0 {
+					return (eval.UnitVal(), false)
+				}
+				let (fv, ok) = machinelawsBuild(prog, parsed, kv.Value, prog.Types.FieldType[start+fi], false)
+				if !ok {
+					return (eval.UnitVal(), false)
+				}
+				fields[fi] = fv
+			case _:
+				return (eval.UnitVal(), false)
+			}
+		}
+		(eval.MakeRecordVal(&prog.Arena, vt, fields), true)
+	case _:
+		(eval.UnitVal(), false)
+	}
+}
+
+// machinelawsTypeName is the name a composite literal's type is written
+// with, its package and type arguments dropped.
+func machinelawsTypeName(parsed syntax.Parsed, node dense.ID[syntax.Node]) string {
+	match syntax.ViewOf(parsed.Tree, node) {
+	case syntax.Name as nm:
+		syntax.TokText(parsed, nm.Tok)
+	case syntax.SelectorExpr as se:
+		syntax.NameText(parsed, se.Sel)
+	case syntax.IndexExpr as ie:
+		machinelawsTypeName(parsed, ie.X)
+	case _:
+		""
+	}
+}
+
+func machinelawsNamed(prog mut eval.Program, name string, want uint32, kind uint8, negate bool) (eval.Val, bool) {
+	if negate {
+		return (eval.UnitVal(), false)
+	}
+	if kind == eval.KindBool && (name == "true" || name == "false") {
+		return (eval.BoolVal(want, name == "true"), true)
+	}
+	let vt = machinelawsVariant(prog.Types, want, name)
+	if vt == eval.TypeVoid || eval.UnderlyingKind(prog.Types, vt) != eval.KindRecord || prog.Types.Count[int(eval.UnwrapType(prog.Types, vt))] != uint32(0) {
+		return (eval.UnitVal(), false)
+	}
+	(eval.MakeRecordVal(&prog.Arena, vt, []eval.Val{}), true)
+}
+
+// machinelawsListed is each value of each type of types, false when one
+// cannot be listed or their combinations pass the listing's cap.
+func machinelawsListed(prog mut eval.Program, types []uint32) ([][]eval.Val, bool) {
+	let mut pool = eval.NewFinPool()
+	let mut n = 1
+	let mut all = [][]eval.Val{}
+	for t in types {
+		let (ids, ok) = eval.FinDomain(*prog, prog.RefSpecs, &pool, t)
+		if !ok || n*ids.Len() > int(eval.TestPlanCaseCap) {
+			return ([][]eval.Val{}, false)
+		}
+		n = n * ids.Len()
+		let mut vs = []eval.Val{}
+		for id in ids {
+			vs = vs.Append(eval.EvalFinVal(prog, pool, id))
+		}
+		all = all.Append(vs)
+	}
+	(all, true)
+}
+
+// machinelawsStart is the machine's starts, the Ergo text of the machine
+// each runs on (as a counterexample's test writes it), or Why they cannot
+// be listed.
+type machinelawsStart { Why string, Vals []eval.Val, Machines []string }
+
+func machinelawsStartsOf(prog mut eval.Program, pkgIdx uint32, d machinelawsDecl, mname string, stateT uint32, budget eval.Budget) machinelawsStart {
+	let parsed = prog.FileParsed[int(pkgIdx)][d.File]
+	let text = mname + "{}"
+	let init = match dense.Unpack(d.Initial) {
+	case option.Some[dense.ID[syntax.Node]] as i:
+		i.Value
+	case option.None:
+		return machinelawsStart{Why: "the machine " + mname + " has no initial entry the evaluator reads", Vals: []eval.Val{}, Machines: []string{}}
+	}
+	let fname = syntax.NameText(parsed, init)
+	if fname != "" {
+		match prog.FnByKey.Get("\(pkgIdx):\(fname)") {
+		case option.Some{Value: fnIdx}:
+			// A start function: the inputs are listed by the rule of every
+			// law's run, each combination once, the first input slowest.
+			let fm = prog.Fns[int(fnIdx)]
+			let mut types = []uint32{}
+			for i in 0..int(fm.ParamCount) {
+				types = types.Append(prog.ParamTypes[int(fm.ParamStart)+i])
+			}
+			let (lists, ok) = machinelawsListed(prog, types)
+			if !ok {
+				return machinelawsStart{Why: "the inputs of machine " + mname + "'s initial entry cannot be listed", Vals: []eval.Val{}, Machines: []string{}}
+			}
+			let mut combos = [][]eval.Val{[]eval.Val{}}
+			for vs in lists {
+				let mut next = [][]eval.Val{}
+				for c in combos {
+					for v in vs {
+						next = next.Append(c.Append(v))
+					}
+				}
+				combos = next
+			}
+			let mut out = machinelawsStart{Why: "", Vals: []eval.Val{}, Machines: []string{}}
+			for c in combos {
+				let (v, ctl, why) = machinelawsCall(prog, fnIdx, c, budget)
+				if !machinelawsCompleted(ctl) {
+					return machinelawsStart{Why: "machine " + mname + "'s initial entry did not complete: " + why, Vals: []eval.Val{}, Machines: []string{}}
+				}
+				let mut parts = []string{text}
+				for j, a in c {
+					parts = parts.Append(eval.FormatArgument(*prog, prog.Arena, types[j], a))
+				}
+				out.Vals = out.Vals.Append(v)
+				out.Machines = out.Machines.Append(d.Machines + ".Start(" + strings.Join(parts, ", ") + ")")
+			}
+			return out
+		case option.None:
+		}
+	}
+	match syntax.ViewOf(parsed.Tree, init) {
+	case syntax.CallExpr as ce:
+		if syntax.Len(ce.Args) == 0 {
+			match prog.FnByKey.Get("\(pkgIdx):\(syntax.NameText(parsed, ce.Fun))") {
+			case option.Some{Value: fnIdx}:
+				let (v, ctl, why) = machinelawsCall(prog, fnIdx, []eval.Val{}, budget)
+				if !machinelawsCompleted(ctl) {
+					return machinelawsStart{Why: "machine " + mname + "'s initial value did not complete: " + why, Vals: []eval.Val{}, Machines: []string{}}
+				}
+				return machinelawsStart{Why: "", Vals: []eval.Val{v}, Machines: []string{text}}
+			case option.None:
+			}
+		}
+	case _:
+	}
+	let (v, ok) = machinelawsBuild(prog, parsed, init, stateT, false)
+	if !ok {
+		return machinelawsStart{Why: "the evaluator does not read machine " + mname + "'s initial value", Vals: []eval.Val{}, Machines: []string{}}
+	}
+	machinelawsStart{Why: "", Vals: []eval.Val{v}, Machines: []string{text}}
+}
+
+// machinelawsDecide decides the machine law name ("law M.L") of the
+// package pkgIdx on the machine's graph, within states states; source
+// names the package in its replay line.
+func machinelawsDecide(prog mut eval.Program, pkgIdx uint32, name string, source string, budget eval.Budget, states int) machinelawsOutcome {
+	let title = strings.TrimPrefix(name, "law ")
+	let dot = strings.Index(title, ".")
+	if !strings.HasPrefix(name, "law ") || dot < 0 {
+		return machinelawsRefused("the evaluator does not run it")
+	}
+	let mname = title[0:dot]
+	let d = machinelawsFind(*prog, pkgIdx, mname, title[dot+1:title.Len()])
+	if d.Why != "" || d.Kind == "" {
+		return machinelawsRefused("the evaluator does not run it")
+	}
+	if d.Kind == "leadsto" || d.Kind == "never leadsto" {
+		return machinelawsRefused("a liveness law: the evaluator does not decide it")
+	}
+	let stepIdx = match prog.FnByKey.Get("\(pkgIdx):\(d.Step)") {
+	case option.Some{Value: i}:
+		i
+	case option.None:
+		return machinelawsRefused("machine " + mname + "'s step is not a function of the package")
+	}
+	let sfm = prog.Fns[int(stepIdx)]
+	if sfm.ParamCount != uint32(2) {
+		return machinelawsRefused("machine " + mname + "'s step does not take a state and a signal")
+	}
+	let stateT = prog.ParamTypes[int(sfm.ParamStart)]
+	let sigT = prog.ParamTypes[int(sfm.ParamStart)+1]
+	let (sigLists, listed) = machinelawsListed(prog, []uint32{sigT})
+	if !listed {
+		return machinelawsRefused("machine " + mname + "'s signals cannot be listed")
+	}
+	let sigVals = sigLists[0]
+	let starts = machinelawsStartsOf(prog, pkgIdx, d, mname, stateT, budget)
+	if starts.Why != "" {
+		return machinelawsRefused(starts.Why)
+	}
+	let predIdx = if d.Pred == "" {
+		uint32(0)
+	} else {
+		match prog.FnByKey.Get("\(pkgIdx):\(d.Pred)") {
+		case option.Some{Value: i}:
+			i
+		case option.None:
+			return machinelawsRefused("the predicate " + d.Pred + " is not a function of the package")
+		}
+	}
+
+	// The graph, listed first: each state an int, its value lg.Vals[id].
+	let lg = machinelawsListGraph(prog, stepIdx, predIdx, d.Pred != "", starts.Vals, sigVals, budget, states)
+	if lg.Why != "" {
+		return machinelawsRefused(lg.Why)
+	}
+	let next = lg.Next
+	let nsig = sigVals.Len()
+	let mut sigIds = []int{}
+	for e in 0..nsig {
+		sigIds = sigIds.Append(e)
+	}
+	let g = explore.Graph[int, int]{
+		Starts:  lg.Starts,
+		Signals: sigIds,
+		Step:    func(s int, e int) option.Option[int] {
+			let t = next[s*nsig+e]
+			if t < 0 { option.None } else { option.Some[int]{Value: t} }
+		},
+	}
+	let holds = lg.Holds
+	let variants = lg.Variants
+
+	// The texts stage 0 prints: a state, a run, the replay line, a test.
+	let sigType = eval.ArgumentTypeName(*prog, sigT)
+	let stateType = eval.ArgumentTypeName(*prog, stateT)
+	let show = func(v eval.Val) string { eval.FormatArgument(*prog, prog.Arena, stateT, v) }
+	let signalsText = func(run []int) string {
+		let mut parts = []string{}
+		for e in run {
+			parts = parts.Append(eval.FormatArgument(*prog, prog.Arena, sigT, sigVals[e]))
+		}
+		"[]" + sigType + "{" + strings.Join(parts, ", ") + "}"
+	}
+	let (siteFile, _) = strings.CutOrAll(d.Site, ":")
+	let src = if source != "" { source } else { siteFile }
+	let replay = func(n int) string { "\treplay: ergo test " + src + " --law " + title + " --states " + strconv.Itoa(n) }
+	let program = func(suffix string, run explore.Run, running []string, other []string) string {
+		let out = machinelawsOutputType(*prog, sfm.ReturnType)
+		let mut text = "\n" + (if d.Imported { "" } else { "\t// needs: import machines\n" }) + "\ttest " + strings.ReplaceAll(title, ".", "") + suffix + " {\n" +
+			"\t\tmatch try " + d.Machines + ".From(" + starts.Machines[run.Start] + ", " + show(starts.Vals[run.Start]) + ", " + signalsText(run.Signals) + ") {\n" +
+			"\t\tcase " + d.Machines + ".Running[" + stateType + ", " + out + "] as r:\n"
+		for line in running {
+			text = text + "\t\t\t" + line + "\n"
+		}
+		text = text + "\t\tcase _:\n"
+		for line in other {
+			text = text + "\t\t\t" + line + "\n"
+		}
+		text + "\t\t}\n\t}"
+	}
+	let ok = func(how string) machinelawsOutcome {
+		let nl = strings.Index(how, "\n")
+		let line = if nl >= 0 { "ok " + name + " (" + how[0:nl] + ")" + how[nl:how.Len()] } else { "ok " + name + " (" + how + ")" }
+		machinelawsOutcome{Decided: true, Failed: false, Text: line, Why: ""}
+	}
+	let refute = func(where string, text string) machinelawsOutcome {
+		machinelawsOutcome{Decided: true, Failed: true, Text: "FAIL " + name + " (" + where + "): law refuted at " + d.Site + ": " + text + "\n\tlaw declared at " + d.Site, Why: ""}
+	}
+	let undecided = machinelawsRefused("the search stopped at its budget of " + strconv.Itoa(states) + " states; the evaluator does not run a law's traces past it")
+	let runText = func(run explore.Run) string { "from " + show(starts.Vals[run.Start]) + " with " + signalsText(run.Signals) }
+
+	if d.Kind == "path" {
+		let mut targets = []func(s int) bool{}
+		for t in d.Targets {
+			targets = targets.Append(func(s int) bool { variants[s] == t })
+		}
+		let r = explore.PathSearch(g, targets, states)
+		if r.Found >= 0 {
+			return ok("proved by the run " + runText(explore.RunTo(r, r.Found)))
+		}
+		if r.Stats.Complete {
+			return refute(strconv.Itoa(r.Stats.States)+" states, every run", "no run follows the path ["+strings.Join(d.Targets, ", ")+"]\n"+replay(states))
+		}
+		return undecided
+	}
+	// always p is decided as never reaching a state where p is false, and
+	// sometimes p as reaching one where p holds.
+	let reaches = d.Kind == "reaches" || d.Kind == "sometimes"
+	let goal = if d.Kind == "always" {
+		"a state where " + d.Pred + " is false"
+	} else if d.Kind == "sometimes" {
+		"a state where " + d.Pred + " holds"
+	} else if d.Targets.Len() > 0 {
+		d.Targets[0]
+	} else {
+		""
+	}
+	let first = if d.Targets.Len() > 0 { d.Targets[0] } else { "" }
+	let target = if d.Kind == "always" {
+		func(s int) bool { !holds[s] }
+	} else if d.Kind == "sometimes" {
+		func(s int) bool { holds[s] }
+	} else {
+		func(s int) bool { variants[s] == first }
+	}
+	let r = explore.Search(g, target, states)
+	if r.Found >= 0 {
+		let run = explore.RunTo(r, r.Found)
+		if reaches {
+			let witness = if d.Pred != "" { program("Witness", run, []string{"assert " + d.Pred + "(r.State)"}, []string{"assert false"}) } else { "" }
+			return ok("proved by the run " + runText(run) + witness)
+		}
+		let mut at = lg.Starts[run.Start]
+		for e in run.Signals {
+			if next[at*nsig+e] >= 0 {
+				at = next[at*nsig+e]
+			}
+		}
+		let broken = if d.Pred != "" { ", where " + d.Pred + " is false" } else { "" }
+		let check = if d.Pred != "" {
+			[]string{"assert " + d.Pred + "(r.State)"}
+		} else {
+			[]string{"match r.State {", "case " + goal + ":", "\tassert false", "case _:", "}"}
+		}
+		return refute(strconv.Itoa(r.Stats.States)+" states, "+strconv.Itoa(run.Signals.Len())+" signals", "the run "+runText(run)+" reaches "+show(lg.Vals[at])+broken+program("Counterexample", run, check, []string{})+"\n"+replay(r.Stats.States))
+	}
+	if r.Stats.Complete {
+		if reaches {
+			return refute(strconv.Itoa(r.Stats.States)+" states, every run", "no run reaches "+goal+" ("+strconv.Itoa(r.Stats.States)+" states)\n"+replay(states))
+		}
+		return ok("proved: " + strconv.Itoa(r.Stats.States) + " states, " + strconv.Itoa(r.Stats.Edges) + " edges, longest shortest run " + strconv.Itoa(r.Stats.Depth))
+	}
+	undecided
+}
+
+// machinelawsGraph is a machine's graph listed by the evaluator: each
+// state's value by its id, the starts' ids, Next[s*n+e] the state signal e
+// moves s to (-1 when the step ends the run with Done), Holds the law's
+// predicate at each state, Variants each state's variant name, and Keys
+// each state's key. Why says why it could not be listed.
+type machinelawsGraph { Why string, Vals []eval.Val, Starts []int, Next []int, Holds []bool, Variants []string, Keys Map[string, int] }
+
+// machinelawsIntern is the id of the state v in g, added when it is new; -1
+// with g.Why set when v has no key.
+func machinelawsIntern(prog mut eval.Program, g mut machinelawsGraph, v eval.Val) int {
+	let mut kb = strings.NewBuilder()
+	if !machinelawsKey(prog.Types, prog.Arena, v, &kb) {
+		g.Why = "the state has no key: it holds a value with no key"
+		return -1
+	}
+	let k = kb.String()
+	match g.Keys.Get(k) {
+	case option.Some{Value: id}:
+		id
+	case option.None:
+		let id = g.Vals.Len()
+		eval.RetainVal(&prog.Arena, v)
+		g.Vals = g.Vals.Append(v)
+		g.Keys[k] = id
+		id
+	}
+}
+
+// machinelawsListGraph lists the graph of the step stepIdx from starts by
+// sigVals, breadth first, each edge run once on the evaluator, and the
+// predicate predIdx at each state when hasPred. Past states states, or at
+// a step or a predicate that does not complete, Why says so.
+func machinelawsListGraph(prog mut eval.Program, stepIdx uint32, predIdx uint32, hasPred bool, starts []eval.Val, sigVals []eval.Val, budget eval.Budget, states int) machinelawsGraph {
+	let mut g = machinelawsGraph{Why: "", Vals: []eval.Val{}, Starts: []int{}, Next: []int{}, Holds: []bool{}, Variants: []string{}, Keys: Map[string, int]{}}
+	for v in starts {
+		g.Starts = g.Starts.Append(machinelawsIntern(prog, &g, v))
+		if g.Why != "" {
+			return g
+		}
+	}
+	let mut s = 0
+	for s < g.Vals.Len() {
+		if g.Vals.Len() > states {
+			g.Why = "the machine has more than " + strconv.Itoa(states) + " states, the search's budget; the evaluator does not run a law's traces past it"
+			return g
+		}
+		let sv = g.Vals[s]
+		for e in sigVals {
+			let (out, ctl, why) = machinelawsCall(prog, stepIdx, []eval.Val{sv, e}, budget)
+			let t = if machinelawsCompleted(ctl) {
+				let dn = machinelawsBase(prog.Types.Name[int(out.Type)])
+				if dn == "Enter" || dn == "Stay" || dn == "Emit" || dn == "Tell" {
+					let fi = eval.FieldIndexByName(prog.Types, out.Type, "Next")
+					if fi < 0 {
+						g.Why = "the step's " + dn + " has no Next"
+						return g
+					}
+					machinelawsIntern(prog, &g, eval.ReadPackElem(prog.Arena, out, uint32(fi)))
+				} else if dn == "Done" {
+					-1
+				} else {
+					s
+				}
+			} else if ctl == eval.CtlFail || ctl == eval.CtlEscape {
+				// A step's failure keeps the state, as Reject does.
+				s
+			} else {
+				g.Why = "the step did not complete: " + why
+				return g
+			}
+			if g.Why != "" {
+				return g
+			}
+			g.Next = g.Next.Append(t)
+		}
+		let mut b = false
+		if hasPred {
+			let (out, ctl, why) = machinelawsCall(prog, predIdx, []eval.Val{sv}, budget)
+			if !machinelawsCompleted(ctl) {
+				g.Why = "the predicate did not complete: " + why
+				return g
+			}
+			b = out.Data != uint64(0)
+		}
+		g.Holds = g.Holds.Append(b)
+		g.Variants = g.Variants.Append(machinelawsBase(prog.Types.Name[int(sv.Type)]))
+		s = s + 1
+	}
+	g
+}
+
+// machinelawsOutputType is the output type O of the step's Decision[S, O],
+// as a counterexample's test names it: the type of its Emit, Tell or
+// Done's Output, else struct{}.
+func machinelawsOutputType(prog eval.Program, decision uint32) string {
+	let tp = prog.Types
+	let u = eval.UnwrapType(tp, decision)
+	if int(u) < tp.Kind.Len() && tp.Kind[int(u)] == eval.KindUnion {
+		let start = int(tp.Aux[int(u)])
+		for i in 0..int(tp.Count[int(u)]) {
+			let vt = tp.FieldType[start+i]
+			let fi = eval.FieldIndexByName(tp, vt, "Output")
+			if fi >= 0 {
+				let fu = eval.UnwrapType(tp, vt)
+				return eval.ArgumentTypeName(prog, tp.FieldType[int(tp.Aux[int(fu)])+fi])
+			}
+		}
+	}
+	"struct{}"
+}
+
+// machinelawsFold is the evaluator's printed lines with the machine laws'
+// verdicts counted in: lines is eval.FormatSummary's (its last the
+// summary), or one placeholder when no other verdict ran; its summary,
+// error line and exit count both.
+func machinelawsFold(lines []string, results []eval.LawVerdict, decided []machinelawsOutcome) ([]string, string, int) {
+	let mut failed = 0
+	let mut defected = false
+	for r in results {
+		if r.Status != eval.StatusPassed {
+			failed = failed + 1
+		}
+		defected = defected || r.Status == eval.StatusDefect
+	}
+	for m in decided {
+		if m.Failed {
+			failed = failed + 1
+		}
+	}
+	let (sum, stderr, exit) = machinelawsSummary(results.Len()+decided.Len(), failed, defected)
+	(lines[0 : lines.Len()-1].Append(sum), stderr, exit)
+}
+
+// machinelawsSummary is the summary line of n verdicts of which failed
+// failed, its error line and the run's exit, as eval.FormatSummary writes
+// them: a defect exits 2, a failed verdict 1.
+func machinelawsSummary(n int, failed int, defected bool) (string, string, int) {
+	if failed > 0 {
+		let k = strconv.Itoa(failed)
+		return ("FAIL (" + k + " of " + strconv.Itoa(n) + " tests)", "error: " + k + " of " + strconv.Itoa(n) + " tests failed", if defected { 2 } else { 1 })
+	}
+	("PASS (" + strconv.Itoa(n) + " tests)", "", 0)
+}
+
+// machinelawsRing is the Inc signal k times, as a run's signals print.
+func machinelawsRing(k int) string {
+	let mut parts = []string{}
+	for _ in 0..k {
+		parts = parts.Append("Inc")
+	}
+	"[]Tick{" + strings.Join(parts, ", ") + "}"
+}
+
+// MachineLawVerdictsAgreeWithSearch: on a ring of n+1 states, one signal
+// moving each state to the next, an always law that holds is proved on the
+// whole graph (n+1 states, n+1 edges, longest shortest run n); an always
+// law false at the state k, the start included, is refuted by the run of k
+// signals to it; and a sometimes law that holds at k is proved by that run,
+// each in stage 0's words. The program declares its own Decision, whose
+// Enter moves to Next: a program the evaluator compiles in memory has no
+// prelude.
+law MachineLawVerdictsAgreeWithSearch(n uint8) {
+	let k = int(n) / 2
+	let src = "type Tick = Inc{}\n\ntype Pos { N uint8 }\n\ntype Decision = Enter{Next Pos} | Ignore{}\n\nfunc step(s Pos, e Tick) Decision {\n\tEnter{Next: Pos{N: if s.N >= uint8(\(n)) { uint8(0) } else { s.N + uint8(1) }}}\n}\n\n" +
+		"func holds(s Pos) bool { s.N <= uint8(\(n)) }\n\nfunc avoids(s Pos) bool { s.N != uint8(\(k)) }\n\nfunc hits(s Pos) bool { s.N == uint8(\(k)) }\n\n" +
+		"type Ring machine[Pos, Tick] {\n\tinitial: Pos{N: 0},\n\tstep:    step,\n\n\tlaw Holds always holds,\n\tlaw Avoids always avoids,\n\tlaw Hits sometimes hits,\n}\n"
+	let a = evaluateSource(src, []string{"law Ring.Holds", "law Ring.Avoids", "law Ring.Hits"}, EvalSelection{Law: "", Run: ""}) catch {
+	case Undecided:
+		return false
+	}
+	let size = strconv.Itoa(int(n) + 1)
+	let run = "from Pos{N: 0} with " + machinelawsRing(k)
+		a.Reported == 3 && a.Exit == 1 &&
+		strings.Contains(a.Stdout, "ok law Ring.Holds (proved: "+size+" states, "+size+" edges, longest shortest run "+strconv.Itoa(int(n))+")\n") &&
+		strings.Contains(a.Stdout, "FAIL law Ring.Avoids ("+strconv.Itoa(k+1)+" states, "+strconv.Itoa(k)+" signals): law refuted at ") &&
+		strings.Contains(a.Stdout, ": the run "+run+" reaches Pos{N: "+strconv.Itoa(k)+"}, where avoids is false\n") &&
+		strings.Contains(a.Stdout, "ok law Ring.Hits (proved by the run "+run+")\n")
+}

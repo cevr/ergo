@@ -55,7 +55,7 @@ func IsStatCacheClean(entry index.Entry, snap WorktreeSnap, indexMTime option.Op
 	if wm.Sec != entry.MTimeSec || wm.Nsec != entry.MTimeNsec {
 		return false
 	}
-	isStrictlyOlder(wm, im)
+	wm.isStrictlyOlder(im)
 }
 
 // CheckEntryAgainstSnap compares a single stage-0 index entry against a
@@ -97,11 +97,11 @@ func CheckEntryAgainstSnap(format oid.Format, entry index.Entry, snap WorktreeSn
 	if snap.Mode != entry.Mode {
 		return option.Some[WorktreeChange]{Value: WorktreeChange{Path: entry.Path, WorkCode: "M", ModeWork: tree.ModeOfIndex(snap.Mode)}}
 	}
-	let wtOid = oid.HashObject(format, oid.Blob, snap.Content) catch {
+	let wtOid = format.HashObject(oid.Blob, snap.Content) catch {
 	case oid.Collision as c:
 		return StatusError{Op: "hash-worktree", Detail: "sha1 collision: " + c.Digest}
 	}
-	if !oid.Equal(wtOid, entry.OID) {
+	if !wtOid.Equal(entry.OID) {
 		return option.Some[WorktreeChange]{Value: WorktreeChange{Path: entry.Path, WorkCode: "M", ModeWork: tree.ModeOfIndex(snap.Mode)}}
 	}
 	option.None
@@ -109,7 +109,7 @@ func CheckEntryAgainstSnap(format oid.Format, entry index.Entry, snap WorktreeSn
 
 func readWorktreeSnap(host fs.Host, workTree string, relPath string) WorktreeSnap fails StatusError {
 	let absPath = filepath.Join([]string{workTree, relPath})
-	let isLink = fs.IsLink(host, absPath) catch {
+	let isLink = host.IsLink(absPath) catch {
 	case fs.NotFound:
 		return WorktreeSnap{Exists: false, IsDir: false, IsSymlink: false, Mode: uint32(0), Size: 0, MTime: option.None, Content: []byte{}}
 	case fs.Denied as e:
@@ -118,7 +118,7 @@ func readWorktreeSnap(host fs.Host, workTree string, relPath string) WorktreeSna
 		return StatusError{Op: "islink", Detail: e.Reason}
 	}
 	if isLink {
-		let target = fs.Readlink(host, absPath) catch {
+		let target = host.Readlink(absPath) catch {
 		case fs.NotFound:
 			return WorktreeSnap{Exists: false, IsDir: false, IsSymlink: false, Mode: uint32(0), Size: 0, MTime: option.None, Content: []byte{}}
 		case fs.Denied as e:
@@ -137,7 +137,7 @@ func readWorktreeSnap(host fs.Host, workTree string, relPath string) WorktreeSna
 			Content:   tb,
 		}
 	}
-	let info = fs.Lstat(host, absPath) catch {
+	let info = host.Lstat(absPath) catch {
 	case fs.NotFound:
 		return WorktreeSnap{Exists: false, IsDir: false, IsSymlink: false, Mode: uint32(0), Size: 0, MTime: option.None, Content: []byte{}}
 	case fs.Denied as e:
@@ -156,7 +156,7 @@ func readWorktreeSnap(host fs.Host, workTree string, relPath string) WorktreeSna
 			Content:   []byte{},
 		}
 	}
-	let raw = fs.ReadFile(host, absPath) catch {
+	let raw = host.ReadFile(absPath) catch {
 	case fs.NotFound:
 		return WorktreeSnap{Exists: false, IsDir: false, IsSymlink: false, Mode: uint32(0), Size: 0, MTime: option.None, Content: []byte{}}
 	case fs.Denied as e:
@@ -218,7 +218,7 @@ func conflictCodes(has1 bool, has2 bool, has3 bool) (string, string) {
 }
 
 func loadIgnoreFile(host fs.Host, path string, baseDir string) []IgnoreRule {
-	let raw = fs.ReadFile(host, path) catch {
+	let raw = host.ReadFile(path) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return []IgnoreRule{}
 	}
@@ -242,7 +242,7 @@ func appendRules(base []IgnoreRule, extra []IgnoreRule) []IgnoreRule {
 func dirHasNonIgnoredFile(host fs.Host, workTree string, relDir string, rules []IgnoreRule) bool {
 	let absDir = filepath.Join([]string{workTree, relDir})
 	let curRules = appendRules(rules, loadIgnoreFile(host, filepath.Join([]string{absDir, ".gitignore"}), relDir))
-	let names = fs.ReadDir(host, absDir) catch {
+	let names = host.ReadDir(absDir) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return false
 	}
@@ -252,13 +252,13 @@ func dirHasNonIgnoredFile(host fs.Host, workTree string, relDir string, rules []
 		}
 		let childRel = relDir + "/" + name
 		let childAbs = filepath.Join([]string{absDir, name})
-		let isLink = fs.IsLink(host, childAbs) catch {
+		let isLink = host.IsLink(childAbs) catch {
 		case fs.NotFound, fs.Denied, fs.Failed:
 			false
 		}
 		let mut isDir = false
 		if !isLink {
-			let info = fs.Lstat(host, childAbs) catch {
+			let info = host.Lstat(childAbs) catch {
 			case fs.NotFound, fs.Denied, fs.Failed:
 				fs.Info{Name: "", Size: 0, Dir: false, Perm: 0}
 			}
@@ -281,7 +281,7 @@ func dirHasNonIgnoredFile(host fs.Host, workTree string, relDir string, rules []
 func collectUntrackedRec(host fs.Host, workTree string, relDir string, rules []IgnoreRule, trackedFiles Map[string, bool], trackedDirs Map[string, bool], opts StatusOptions, acc []Entry) []Entry fails StatusError {
 	let absDir = if relDir == "" { workTree } else { filepath.Join([]string{workTree, relDir}) }
 	let curRules = appendRules(rules, loadIgnoreFile(host, filepath.Join([]string{absDir, ".gitignore"}), relDir))
-	let names = fs.ReadDir(host, absDir) catch {
+	let names = host.ReadDir(absDir) catch {
 	case fs.NotFound:
 		return acc
 	case fs.Denied as e:
@@ -296,7 +296,7 @@ func collectUntrackedRec(host fs.Host, workTree string, relDir string, rules []I
 		}
 		let rel = if relDir == "" { name } else { relDir + "/" + name }
 		let abs = filepath.Join([]string{absDir, name})
-		let isLink = fs.IsLink(host, abs) catch {
+		let isLink = host.IsLink(abs) catch {
 		case fs.NotFound:
 			continue
 		case fs.Denied as e:
@@ -306,7 +306,7 @@ func collectUntrackedRec(host fs.Host, workTree string, relDir string, rules []I
 		}
 		let mut isDir = false
 		if !isLink {
-			let info = fs.Lstat(host, abs) catch {
+			let info = host.Lstat(abs) catch {
 			case fs.NotFound:
 				continue
 			case fs.Denied as e:

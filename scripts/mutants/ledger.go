@@ -190,6 +190,17 @@ func readLedger(root, path string, notes io.Writer) (*Ledger, error) {
 	return &l, nil
 }
 
+// requireGoRow refuses a ledger none of whose rows names a .go file: an
+// Ergo ledger is judged by the Ergo runner, bin/ergo-self verify mutants.
+func requireGoRow(path string, l *Ledger) error {
+	for _, m := range l.Mutants {
+		if strings.HasSuffix(m.File, ".go") {
+			return nil
+		}
+	}
+	return fmt.Errorf("%s: no row names a .go file: run bin/ergo-self verify mutants --fresh PATH", path)
+}
+
 func anchorTests(m *Mutant) []string {
 	if m.Anchor == nil {
 		return nil

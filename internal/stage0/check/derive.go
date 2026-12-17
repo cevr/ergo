@@ -1,7 +1,10 @@
 package check
 
 import (
+	"fmt"
+	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -150,6 +153,10 @@ func hasNonProviderDerives(files []*syntax.File) bool {
 }
 
 func expandDerives(path string, files []*syntax.File, imp Importer, opts Options) DeriveExpandResult {
+	return expandCalls(path, files, imp, opts, expandMapperDerives(path, files, imp, opts))
+}
+
+func expandMapperDerives(path string, files []*syntax.File, imp Importer, opts Options) DeriveExpandResult {
 	if !hasNonProviderDerives(files) {
 		return DeriveExpandResult{}
 	}
@@ -255,4 +262,715 @@ func cloneFileList(files []*syntax.File, extra []*syntax.File) []*syntax.File {
 	out = append(out, files...)
 	out = append(out, extra...)
 	return slices.Clone(out)
+}
+
+// Call derives (patterns.md, Call derives). A type T[S] derive
+// Calls(Of[S]()) gives a capability's calls as data. Stage 0 makes the
+// declarations the self-hosted checker makes
+// (compiler/check/expr/calls_derive.ergo), by the same two passes: a first
+// pass checks the package with generic stand-ins for the companions and
+// reads each written instance's X from its checked facts; the instances'
+// declarations, named as types.CallsInstanceName names them, are one
+// generated file, and each written site is rewritten to its instance's
+// name before the package is checked for good. A file keeps its rewrites
+// in File.Expansion, so a second check of the same trees restores them
+// first.
+
+const (
+	callsGenName  = "__ergo_derive_calls.ergo"
+	callsStubName = "__ergo_derive_calls_stub.ergo"
+)
+
+// callsUndo is one site rewrite: the replacing name and the index
+// expression it replaced, or a renamed call head and its old name.
+type callsUndo struct {
+	ident *syntax.Ident
+	orig  syntax.Expr
+	name  string
+}
+
+// callsExpansion is File.Expansion of a file whose sites were rewritten.
+type callsExpansion struct{ undo []callsUndo }
+
+// callsSite is one written instance: its file, the node rewritten, the
+// companion it writes, the instance's type argument spelled, and the type.
+type callsSite struct {
+	file int
+	node syntax.Node
+	role string
+	x    string
+	t    Type
+}
+
+type callsParam struct{ name, text, draw string }
+
+type callsOp struct {
+	name   string
+	params []callsParam
+	result string
+	errs   []string
+}
+
+type callsInst struct {
+	x        string
+	ops      []callsOp
+	want     string
+	drawable bool
+}
+
+// callsCompanion is the companion name of the derive t, lower-case for a
+// lower-case t (Call derives 2).
+func callsCompanion(t, name string) string {
+	if t != "" && t[0] >= 'a' && t[0] <= 'z' {
+		return strings.ToLower(name[:1]) + name[1:]
+	}
+	return name
+}
+
+// callsInstanceName is the declaration's name of name at the instance
+// spelled x (types.CallsInstanceName).
+func callsInstanceName(name, x string) string {
+	var b strings.Builder
+	b.WriteString(name + "__")
+	for i := 0; i < len(x); i++ {
+		c := x[i]
+		switch {
+		case c >= '0' && c <= '9', c >= 'A' && c <= 'Z', c >= 'a' && c <= 'z', c == '_':
+			b.WriteByte(c)
+		case c == ' ':
+		default:
+			b.WriteByte('_')
+		}
+	}
+	return b.String()
+}
+
+// callsRestore undoes the site rewrites an earlier check left in files.
+func callsRestore(files []*syntax.File) {
+	for _, f := range files {
+		e, ok := f.Expansion.(*callsExpansion)
+		if !ok {
+			continue
+		}
+		for i := len(e.undo) - 1; i >= 0; i-- {
+			u := e.undo[i]
+			if u.orig == nil {
+				u.ident.Name = u.name
+				continue
+			}
+			replaceNode(reflect.ValueOf(f.Decls), u.ident, u.orig, map[uintptr]bool{})
+		}
+		f.Expansion = nil
+	}
+}
+
+// expandCalls adds the call derive's generated file, its site rewrites and
+// its refusals to base, the content mappers' expansion.
+func expandCalls(path string, files []*syntax.File, imp Importer, opts Options, base DeriveExpandResult) DeriveExpandResult {
+	callsRestore(files)
+	df, td := -1, (*syntax.TypeDecl)(nil)
+	for fi, f := range files {
+		for _, d := range f.Decls {
+			if t, ok := d.(*syntax.TypeDecl); ok && t.Derive != nil && syntax.IsCallsPlan(t.Derive) && td == nil {
+				df, td = fi, t
+			}
+		}
+	}
+	base.Diags = append(base.Diags, callsForeignSites(files, imp)...)
+	if td == nil {
+		return base
+	}
+	tn := td.Name.Name
+	names := []string{callsCompanion(tn, "Returns"), callsCompanion(tn, "ApplyCall"), callsCompanion(tn, "DrawCall")}
+	at, end := td.Type, td.Name.End()
+	refuse := func(fi int, pos, end syntax.Pos, msg string) {
+		line, col := files[fi].Position(pos)
+		base.Diags = append(base.Diags, Diagnostic{Code: CodeType, Message: msg, File: fi, Offset: int(pos), Length: int(end - pos), Line: line, Column: col})
+	}
+	for fi, f := range files {
+		for _, d := range f.Decls {
+			var dn string
+			switch d := d.(type) {
+			case *syntax.TypeDecl:
+				dn = d.Name.Name
+				if d != td && d.Derive != nil && syntax.IsCallsPlan(d.Derive) {
+					refuse(fi, d.Pos(), d.End(), fmt.Sprintf("%s is a second call derive of this package: the derive of %s generates %s", dn, tn, strings.Join(names, ", ")))
+				}
+			case *syntax.FuncDecl:
+				dn = d.Name.Name
+			}
+			if dn != "" && slices.Contains(names, dn) {
+				refuse(df, at, end, fmt.Sprintf("%s is already declared in this package: the derive of %s generates it", dn, tn))
+			}
+		}
+	}
+	stub, err := syntax.Parse(fmt.Sprintf("// The first pass of the call derive of %[1]s (patterns.md, Call derives 8).\n\ntype %[2]s[S] {}\n\nfunc %[3]s[S, P](p P, c %[1]s[S]) %[2]s[S] {\n\t%[2]s[S]{}\n}\n\nfunc %[4]s[S]() %[1]s[S] {\n\t%[1]s[S]{}\n}\n", tn, names[0], names[1], names[2]))
+	if err != nil {
+		return base
+	}
+	stub.Name = callsStubName
+	c := callsFirstPass(path, files, imp, opts, base, stub)
+	sites := c.callsSites(files, tn, names)
+	if len(sites) == 0 {
+		return base
+	}
+	var insts []callsInst
+	var refused []bool
+	var imports []string
+	seen := map[string]bool{}
+	for _, st := range sites {
+		if seen[st.x] {
+			continue
+		}
+		seen[st.x] = true
+		inst, why := c.callsInstOf(tn, st, &imports)
+		if why != "" {
+			refuse(st.file, st.node.Pos(), st.node.End(), why)
+		} else if !inst.drawable {
+			for _, d := range sites {
+				if d.x == st.x && d.role == names[2] {
+					refuse(d.file, d.node.Pos(), d.node.End(), callsNoGenerator(names[2], inst))
+					break
+				}
+			}
+		}
+		insts = append(insts, inst)
+		refused = append(refused, why != "")
+	}
+	var body strings.Builder
+	var draws []string
+	for i, inst := range insts {
+		if refused[i] {
+			body.WriteString(callsPlaceholder(tn, names, inst.x))
+			continue
+		}
+		body.WriteString(callsDecls(tn, names, inst))
+		for _, op := range inst.ops {
+			for _, pr := range op.params {
+				if pr.draw != "" && !slices.Contains(draws, pr.draw) {
+					draws = append(draws, pr.draw)
+				}
+			}
+		}
+		if len(inst.ops) > 0 {
+			imports = append(imports, "option")
+		}
+		if inst.drawable {
+			imports = append(imports, "gen")
+		}
+	}
+	for _, d := range draws {
+		body.WriteString(callsDrawHelper(tn, d))
+	}
+	slices.Sort(imports)
+	var imps strings.Builder
+	for _, ip := range slices.Compact(imports) {
+		if ip != path {
+			imps.WriteString("import " + ip + "\n")
+		}
+	}
+	src := fmt.Sprintf("// The instances of the call derive of %s (patterns.md, Call derives 8).\n\n", tn) + imps.String() + body.String()
+	gen, err := syntax.Parse(src)
+	if err != nil {
+		refuse(df, at, end, fmt.Sprintf("the derive of %s: its generated declarations do not parse: %v", tn, err))
+		return base
+	}
+	gen.Name = callsGenName
+	if gen.Src == "" {
+		gen.Src = src
+	}
+	for _, st := range sites {
+		f := files[st.file]
+		e, _ := f.Expansion.(*callsExpansion)
+		if e == nil {
+			e = &callsExpansion{}
+			f.Expansion = e
+		}
+		name := callsInstanceName(st.role, st.x)
+		switch n := st.node.(type) {
+		case *syntax.IndexExpr:
+			id := &syntax.Ident{NamePos: n.Pos(), Name: name}
+			if replaceNode(reflect.ValueOf(f.Decls), n, id, map[uintptr]bool{}) {
+				e.undo = append(e.undo, callsUndo{ident: id, orig: n})
+			}
+		case *syntax.CallExpr:
+			id := n.Fun.(*syntax.Ident)
+			e.undo = append(e.undo, callsUndo{ident: id, name: id.Name})
+			id.Name = name
+		}
+	}
+	base.GeneratedFiles = append(base.GeneratedFiles, gen)
+	if base.FileOrigins == nil {
+		base.FileOrigins = map[*syntax.File]int{}
+	}
+	base.FileOrigins[gen] = df
+	inner := base.RemapDiag
+	derive := files[df]
+	base.RemapDiag = func(file *syntax.File, d Diagnostic) (int, Diagnostic, bool) {
+		if file != gen {
+			if inner == nil {
+				return 0, d, false
+			}
+			return inner(file, d)
+		}
+		line, col := derive.Position(at)
+		d.Message = fmt.Sprintf("the derive of %s: %s", tn, d.Message)
+		d.Offset, d.Length, d.Line, d.Column = int(at), int(end-at), line, col
+		return df, d, true
+	}
+	return base
+}
+
+// callsFirstPass checks the package with the stub, as check does, and
+// keeps the checker: its facts give each site's X.
+func callsFirstPass(path string, files []*syntax.File, imp Importer, opts Options, base DeriveExpandResult, stub *syntax.File) *checker {
+	all := cloneFileList(files, append(slices.Clone(base.GeneratedFiles), stub))
+	order := canonicalFiles(all)
+	met := make([]*syntax.File, len(order))
+	for i, k := range order {
+		met[i] = all[k]
+	}
+	c := newChecker(path, imp, prelude().scope)
+	c.opts = opts
+	c.derive = base.Record
+	if c.derive == nil {
+		c.derive = &DeriveRecord{}
+	}
+	c.deriveRes = base
+	c.placeLaws = false
+	c.run(met)
+	return c
+}
+
+// callsSites is every written instance of the derive tn, in file and
+// position order: T[X], Returns[X] and DrawCall[X] with X resolved, and
+// each call of ApplyCall with the instance its call record fixes.
+func (c *checker) callsSites(files []*syntax.File, tn string, names []string) []callsSite {
+	var out []callsSite
+	for _, k := range canonicalFiles(files) {
+		f := files[k]
+		var fi *fileInfo
+		for _, x := range c.pkg.files {
+			if x.syntax == f {
+				fi = x
+			}
+		}
+		if fi == nil {
+			continue
+		}
+		c.cur = fi
+		for _, d := range f.Decls {
+			syntax.Inspect(d, func(n syntax.Node) bool {
+				switch n := n.(type) {
+				case *syntax.IndexExpr:
+					id, ok := n.X.(*syntax.Ident)
+					if !ok || len(n.Indices) != 1 || (id.Name != tn && id.Name != names[0] && id.Name != names[2]) {
+						return true
+					}
+					t := c.typExpr(n.Indices[0], &typeCtx{})
+					if x, ok := c.callsTypeText(t, nil); ok {
+						out = append(out, callsSite{file: k, node: n, role: id.Name, x: x, t: t})
+					}
+				case *syntax.CallExpr:
+					id, ok := n.Fun.(*syntax.Ident)
+					if !ok || id.Name != names[1] {
+						return true
+					}
+					if call := c.pkg.Info.Calls[n]; call != nil && len(call.TypeArgs) > 0 {
+						if x, ok := c.callsTypeText(call.TypeArgs[0], nil); ok {
+							out = append(out, callsSite{file: k, node: n, role: id.Name, x: x, t: call.TypeArgs[0]})
+						}
+					}
+				}
+				return true
+			})
+		}
+	}
+	return out
+}
+
+// callsForeignSites refuses each T[X] whose T is the call derive of an
+// import (Call derives 3 and 7), once per text, at its first place.
+func callsForeignSites(files []*syntax.File, imp Importer) []Diagnostic {
+	var out []Diagnostic
+	for _, fi := range canonicalFiles(files) {
+		f := files[fi]
+		var imports map[string]string
+		for _, d := range f.Decls {
+			syntax.Inspect(d, func(n syntax.Node) bool {
+				ix, ok := n.(*syntax.IndexExpr)
+				if !ok || len(ix.Indices) != 1 {
+					return true
+				}
+				se, ok := ix.X.(*syntax.SelectorExpr)
+				if !ok {
+					return true
+				}
+				q, ok := se.X.(*syntax.Ident)
+				if !ok {
+					return true
+				}
+				if imports == nil {
+					imports = callsImports(f)
+				}
+				ip, ok := imports[q.Name]
+				if !ok || imp == nil {
+					return true
+				}
+				pkg, err := imp.Import(ip)
+				if err != nil || pkg == nil || pkg.Scope == nil {
+					return true
+				}
+				tn, ok := pkg.Scope.names[se.Sel.Name].(*TypeName)
+				if !ok || tn.Decl == nil || tn.Decl.Derive == nil || !syntax.IsCallsPlan(tn.Decl.Derive) {
+					return true
+				}
+				x := f.Src[ix.Indices[0].Pos():ix.Indices[0].End()]
+				msg := fmt.Sprintf("%[1]s[%[2]s] cannot be derived here: an instance is written in the package that declares %[1]s (patterns.md, Call derives 7)", se.Sel.Name, x)
+				for _, o := range out {
+					if o.Message == msg {
+						return true
+					}
+				}
+				line, col := f.Position(ix.Pos())
+				out = append(out, Diagnostic{Code: CodeType, Message: msg, File: fi, Offset: int(ix.Pos()), Length: int(ix.End() - ix.Pos()), Line: line, Column: col})
+				return true
+			})
+		}
+	}
+	return out
+}
+
+// callsImports is the import names of f and their paths.
+func callsImports(f *syntax.File) map[string]string {
+	out := map[string]string{}
+	for _, d := range f.Decls {
+		id, ok := d.(*syntax.ImportDecl)
+		if !ok {
+			continue
+		}
+		for _, sp := range id.Specs {
+			if sp.Path == nil {
+				continue
+			}
+			p := sp.Path.Value
+			if u, err := strconv.Unquote(p); err == nil {
+				p = u
+			}
+			name := p[strings.LastIndex(p, "/")+1:]
+			if sp.Name != nil {
+				name = sp.Name.Name
+			}
+			out[name] = p
+		}
+	}
+	return out
+}
+
+// callsTypeText is t spelled as the generated file writes it, adding the
+// imports its qualifiers need to imps; false for a type it cannot write.
+func (c *checker) callsTypeText(t Type, imps *[]string) (string, bool) {
+	switch t := t.(type) {
+	case *Basic:
+		return t.Name, t.Name != "" && !isInvalid(t)
+	case *Slice:
+		e, ok := c.callsTypeText(t.Elem, imps)
+		return "[]" + e, ok
+	case *Map:
+		k, ok1 := c.callsTypeText(t.Key, imps)
+		v, ok2 := c.callsTypeText(t.Elem, imps)
+		return "Map[" + k + ", " + v + "]", ok1 && ok2
+	case *Tuple:
+		var parts []string
+		for _, e := range t.Types {
+			s, ok := c.callsTypeText(e, imps)
+			if !ok {
+				return "", false
+			}
+			parts = append(parts, s)
+		}
+		return "(" + strings.Join(parts, ", ") + ")", true
+	case *Named:
+		if t.Obj == nil {
+			return "", false
+		}
+		var args []string
+		for _, a := range t.TArgs {
+			s, ok := c.callsTypeText(a, imps)
+			if !ok {
+				return "", false
+			}
+			args = append(args, s)
+		}
+		name := t.Obj.Name
+		if p := t.Obj.Pkg; p != nil && p != c.pkg && !p.Prelude() {
+			if t.foreign {
+				return "", false
+			}
+			name = p.Path[strings.LastIndex(p.Path, "/")+1:] + "." + name
+			if imps != nil {
+				*imps = append(*imps, p.Path)
+			}
+		}
+		if len(args) > 0 {
+			name += "[" + strings.Join(args, ", ") + "]"
+		}
+		return name, true
+	}
+	return "", false
+}
+
+// callsInstOf is the instance a site writes, read from X's checked
+// operations, and the refusal of Call derives 7 that applies, or "".
+func (c *checker) callsInstOf(tn string, st callsSite, imps *[]string) (callsInst, string) {
+	inst := callsInst{x: st.x, drawable: true}
+	head := fmt.Sprintf("%s[%s] cannot be derived: ", tn, st.x)
+	const tail = " (patterns.md, Call derives 7)"
+	n, ok := st.t.(*Named)
+	it := asInterface(st.t)
+	if !ok || n.foreign || it == nil || len(it.Methods) == 0 || !isCapabilityFor(c, st.t) {
+		return inst, head + st.x + " is not an operation type" + tail
+	}
+	var local []string
+	c.callsTypeText(st.t, &local)
+	ms := slices.Clone(it.Methods)
+	slices.SortStableFunc(ms, func(a, b *Method) int {
+		if a.pkg == b.pkg {
+			return int(a.Pos) - int(b.Pos)
+		}
+		return 0
+	})
+	var row []string
+	for _, m := range ms {
+		if m.Name != "" && m.Name[0] >= 'a' && m.Name[0] <= 'z' {
+			return inst, head + fmt.Sprintf("%s is sealed by its unexported operation %s", st.x, m.Name) + tail
+		}
+		op := callsOp{name: m.Name}
+		for j, p := range m.Sig.Params {
+			pn := p.Name
+			if pn == "" || pn == "_" {
+				pn = fmt.Sprintf("a%d", j)
+			}
+			switch p.Type.(type) {
+			case *Signature:
+				return inst, head + fmt.Sprintf("%s.%s takes a function (%s): a call record holds values only", st.x, m.Name, pn) + tail
+			case *Pointer:
+				return inst, head + fmt.Sprintf("%s.%s takes a borrow (%s): a call record owns its values", st.x, m.Name, pn) + tail
+			}
+			if c.holdsResource(p.Type) {
+				return inst, head + fmt.Sprintf("%s.%s takes a resource (%s): a call record is played on more than one provider", st.x, m.Name, pn) + tail
+			}
+			text, ok := c.callsTypeText(p.Type, &local)
+			if !ok {
+				return inst, head + fmt.Sprintf("%s.%s takes a value whose type the derive cannot write (%s)", st.x, m.Name, pn) + tail
+			}
+			draw := callsDrawOf(text)
+			inst.drawable = inst.drawable && draw != ""
+			op.params = append(op.params, callsParam{name: pn, text: text, draw: draw})
+		}
+		if returnsRunning(m.Sig) {
+			return inst, head + fmt.Sprintf("%s.%s returns a Task: a call record is played to its answer", st.x, m.Name) + tail
+		}
+		if len(m.Sig.Results) > 0 {
+			var r Type = &Tuple{Types: m.Sig.Results}
+			if len(m.Sig.Results) == 1 {
+				r = m.Sig.Results[0]
+			}
+			text, ok := c.callsTypeText(r, &local)
+			if !ok {
+				return inst, head + fmt.Sprintf("%s.%s returns a value whose type the derive cannot write", st.x, m.Name) + tail
+			}
+			op.result = text
+		}
+		for _, e := range ErrorRowTypes(m.Sig.Errors) {
+			text, ok := c.callsTypeText(e, &local)
+			if !ok {
+				return inst, head + fmt.Sprintf("%s.%s fails with a type the derive cannot write", st.x, m.Name) + tail
+			}
+			op.errs = append(op.errs, text)
+		}
+		for _, u := range ErrorRowTypes(m.Sig.Uses) {
+			var ui []string
+			if text, ok := c.callsTypeText(u, &ui); ok && !slices.Contains(row, text) {
+				row = append(row, text)
+				local = append(local, ui...)
+			}
+		}
+		inst.ops = append(inst.ops, op)
+	}
+	inst.want = strings.Join(row, " | ")
+	*imps = append(*imps, local...)
+	return inst, ""
+}
+
+// callsDrawOf is the generator a parameter of the spelled type draws with
+// (runtime.md, Tests 6), "" for none.
+func callsDrawOf(text string) string {
+	switch text {
+	case "int", "int64", "string", "bool", "float64":
+		return text
+	}
+	return ""
+}
+
+// callsNoGenerator is the refusal of DrawCall at an instance one of whose
+// parameters has no generator.
+func callsNoGenerator(d string, inst callsInst) string {
+	for _, op := range inst.ops {
+		for _, pr := range op.params {
+			if pr.draw == "" {
+				return fmt.Sprintf("%s[%s] cannot be derived: parameter %s of %s.%s has type %s, which has no generator (runtime.md, Tests 6)", d, inst.x, pr.name, inst.x, op.name, pr.text)
+			}
+		}
+	}
+	return ""
+}
+
+// callsPlaceholder is a refused instance's declarations: they type each
+// written site and never run, since the refusal fails the check.
+func callsPlaceholder(tn string, names []string, x string) string {
+	cn, r, a, d := callsInstanceName(tn, x), callsInstanceName(names[0], x), callsInstanceName(names[1], x), callsInstanceName(names[2], x)
+	return fmt.Sprintf("\ntype %[1]s {}\n\ntype %[2]s {}\n\nfunc %[3]s(p %[5]s, c %[1]s) %[2]s {\n\t%[3]s(p, c)\n}\n\nfunc %[4]s() %[1]s {\n\t%[4]s()\n}\n", cn, r, a, d, x)
+}
+
+// callsDecls is the declarations of the instance inst (Call derives 3 to
+// 6 and 8): the call union, the Returns union, ApplyCall's one match and
+// DrawCall's draws.
+func callsDecls(tn string, names []string, inst callsInst) string {
+	cn, r, a, d := callsInstanceName(tn, inst.x), callsInstanceName(names[0], inst.x), callsInstanceName(names[1], inst.x), callsInstanceName(names[2], inst.x)
+	var b strings.Builder
+	b.WriteString("\ntype " + cn + " =")
+	for _, op := range inst.ops {
+		var fs []string
+		for _, pr := range op.params {
+			fs = append(fs, pr.name+" "+pr.text)
+		}
+		b.WriteString("\n\t| " + cn + "__" + op.name + "{" + strings.Join(fs, ", ") + "}")
+	}
+	b.WriteString("\n\ntype " + r + " =")
+	for _, op := range inst.ops {
+		b.WriteString("\n\t| " + r + "__" + op.name + "{" + callsReturnFields(op) + "}")
+	}
+	needs := ""
+	if inst.want != "" {
+		needs = " needs " + inst.want
+	}
+	b.WriteString("\n\nfunc " + a + "(p " + inst.x + ", c " + cn + ") " + r + needs + " {\n\tmatch c {\n")
+	for _, op := range inst.ops {
+		if len(op.params) == 0 {
+			b.WriteString("\tcase " + cn + "__" + op.name + ":\n")
+		} else {
+			b.WriteString("\tcase " + cn + "__" + op.name + " as x:\n")
+		}
+		b.WriteString(callsApplyArm(r+"__"+op.name, op))
+	}
+	b.WriteString("\t}\n}\n")
+	if !inst.drawable {
+		return b.String()
+	}
+	b.WriteString("\nfunc " + d + "() " + cn + " needs gen.Draws {\n")
+	n := len(inst.ops)
+	if n == 1 {
+		b.WriteString("\tlet _ = gen.Below(uint64(1))\n")
+	} else {
+		fmt.Fprintf(&b, "\tlet i = gen.Below(uint64(%d))\n", n)
+	}
+	for oi, op := range inst.ops {
+		last := oi == n-1
+		ind := "\t\t"
+		if last {
+			ind = "\t"
+		} else {
+			fmt.Fprintf(&b, "\tif i == uint64(%d) {\n", oi)
+		}
+		var keys []string
+		for j, pr := range op.params {
+			fmt.Fprintf(&b, "%slet a%d = %s\n", ind, j, callsDrawCall(tn, pr.draw))
+			keys = append(keys, fmt.Sprintf("%s: a%d", pr.name, j))
+		}
+		b.WriteString(ind)
+		if !last {
+			b.WriteString("return ")
+		}
+		b.WriteString(cn + "__" + op.name)
+		if len(keys) > 0 {
+			b.WriteString("{" + strings.Join(keys, ", ") + "}")
+		}
+		b.WriteString("\n")
+		if !last {
+			b.WriteString("\t}\n")
+		}
+	}
+	b.WriteString("}\n")
+	return b.String()
+}
+
+// callsReturnFields is the fields of an operation's Returns variant
+// (Call derives 4).
+func callsReturnFields(op callsOp) string {
+	fail := strings.Join(op.errs, " | ")
+	switch {
+	case op.result == "" && fail == "":
+		return ""
+	case fail == "":
+		return "Value " + op.result
+	case op.result == "":
+		return "Failed option.Option[" + fail + "]"
+	}
+	return "Value option.Option[" + op.result + "], Failed option.Option[" + fail + "]"
+}
+
+// callsApplyArm is ApplyCall's arm of op: call p's operation with the
+// record's fields in order, catch each declared failure into Failed, and
+// answer the operation's Returns variant rv.
+func callsApplyArm(rv string, op callsOp) string {
+	var args []string
+	for _, pr := range op.params {
+		args = append(args, "x."+pr.name)
+	}
+	call := "p." + op.name + "(" + strings.Join(args, ", ") + ")"
+	fail := strings.Join(op.errs, " | ")
+	if len(op.errs) == 0 {
+		if op.result == "" {
+			return "\t\t" + call + "\n\t\t" + rv + "\n"
+		}
+		return "\t\t" + rv + "{Value: " + call + "}\n"
+	}
+	var arms strings.Builder
+	for _, e := range op.errs {
+		failed := "Failed: option.Some[" + fail + "]{Value: e}"
+		if op.result != "" {
+			failed = "Value: option.None, " + failed
+		}
+		arms.WriteString("\t\tcase " + e + " as e:\n\t\t\treturn " + rv + "{" + failed + "}\n")
+	}
+	if op.result == "" {
+		return "\t\t" + call + " catch {\n" + arms.String() + "\t\t}\n\t\t" + rv + "{Failed: option.None}\n"
+	}
+	return "\t\tlet v = " + call + " catch {\n" + arms.String() + "\t\t}\n\t\t" + rv + "{Value: option.Some[" + op.result + "]{Value: v}, Failed: option.None}\n"
+}
+
+// callsDrawCall is the draw of a parameter whose generator is draw.
+func callsDrawCall(tn, draw string) string {
+	switch draw {
+	case "bool":
+		return "gen.Bool()"
+	case "int64":
+		return "int64(" + tn + "__draw_int())"
+	case "float64":
+		return "float64(gen.IntIn(-20, 20)) / 2.0"
+	}
+	return tn + "__draw_" + draw + "()"
+}
+
+// callsDrawHelper is the generator helper a draw needs, once per package
+// (runtime.md, Tests 6), every draw from gen.Draws.
+func callsDrawHelper(tn, draw string) string {
+	switch draw {
+	case "int", "int64":
+		return "\nfunc " + tn + "__draw_int() int needs gen.Draws {\n\tlet k = gen.Below(uint64(20))\n\tif k < uint64(8) {\n\t\treturn gen.IntIn(-10, 10)\n\t}\n\tif k < uint64(11) {\n\t\treturn gen.OneOf([]int{0, 1, -1, 127, -128, 255, 32767, -32768, 65535, 2147483647, -2147483648, 4294967295})\n\t}\n\tif k < uint64(14) {\n\t\treturn gen.IntIn(-999999, 999999)\n\t}\n\tgen.IntIn(-4611686018427387904, 4611686018427387903)\n}\n"
+	case "string":
+		return "\nfunc " + tn + "__draw_string() string needs gen.Draws {\n\tlet n = if gen.Bool() { gen.IntIn(0, gen.Size()) } else { gen.IntIn(0, 5) }\n\tlet mut out = \"\"\n\tfor _ in 0..n {\n\t\tout = out + gen.OneOf([]string{\"a\", \"b\", \"z\", \"0\", \" \", \"\\\"\", \"\\\\\", \"\\n\", \"é\"})\n\t}\n\tout\n}\n"
+	}
+	return ""
 }
