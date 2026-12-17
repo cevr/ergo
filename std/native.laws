@@ -478,6 +478,7 @@ github.com/cevr/ergo/runtime/v1/net.PipeNet	nettest.PipeNetAgreesWithGo
 github.com/cevr/ergo/runtime/v1/net.NetNewPipe	nettest.PipeNetAgreesWithGo
 github.com/cevr/ergo/runtime/v1/http.HTTPDecodePath	http.DecodePathAgreesWithGo
 github.com/cevr/ergo/runtime/v1/http.HTTPListen	http.ListenAgreesWithGo
+github.com/cevr/ergo/runtime/v1/http.HTTPDo	http.SendAgreesWithGoOverLoopback
 github.com/cevr/ergo/runtime/v1/http.HTTPDoInto	http.SendIntoDeliversTheBodyInOrderAsGo
 github.com/cevr/ergo/runtime/v1/http.HTTPIntoFile	http.SendIntoDeliversTheBodyInOrderAsGo
 github.com/cevr/ergo/runtime/v1/http.BodyFile	http.SendIntoDeliversTheBodyInOrderAsGo
