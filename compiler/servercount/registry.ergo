@@ -1,0 +1,395 @@
+// Package servercount holds the Ergo twin of the 3,000-package mirror
+// registry reference model and replay answer verifier (ported from
+// scripts/servercount/registry.go and scripts/servercount/replay.go):
+// GET /packages, POST /pins, GET /pins/<client>, GET /status,
+// HMAC-SHA-256 POST /hooks under mirror-hook-key, 404 no route, and
+// SHA-256 response digest verification.
+
+import hex
+import option
+import rand
+import sha256
+import strconv
+import strings
+
+// PackageCount is the number of packages in the mirror catalog.
+let PackageCount = 3000
+
+// MaxBody is the mirror's maximum POST /pins request body length in bytes.
+let MaxBody = 4096
+
+// HookKey is the shared secret key used to sign POST /hooks payloads.
+let HookKey = "mirror-hook-key"
+
+let hmacBlockSize = 64
+
+let previewMaxBytes = 160
+
+// Header is one HTTP request header name-value pair.
+type Header {
+	Name  string,
+	Value string,
+}
+
+// Exchange is one request of a script and the answer it must get: the
+// expected HTTP status, the expected body, and the raw 32-byte SHA-256
+// digest of Want.
+type Exchange {
+	Conn   int,
+	Method string,
+	Path   string,
+	Header []Header,
+	Body   string,
+	Status int,
+	Want   string,
+	Digest string,
+}
+
+// Script is a run's requests: Setup in order on one connection, then
+// Main over Conns connections at once, each sending its own exchanges
+// (Conn) in order.
+type Script {
+	Setup []Exchange,
+	Main  []Exchange,
+	Conns int,
+}
+
+// WrongAnswer is a run's first answer that did not match the script.
+type WrongAnswer {
+	Phase      string,
+	Index      int,
+	Method     string,
+	Path       string,
+	Status     int,
+	WantStatus int,
+	Body       string,
+	Want       string,
+}
+
+// PackageName is the name of the i-th package in the mirror catalog.
+func PackageName(i int) string {
+	let digits = strconv.Itoa(i)
+	if digits.Len() >= 4 {
+		return "pkg" + digits
+	}
+	"pkg" + strings.Repeat("0", 4-digits.Len()) + digits
+}
+
+func buildListingBody() string {
+	let mut b = strings.NewBuilder()
+	b.Grow(PackageCount * 116)
+	b.WriteString("{\"packages\":[")
+	for i in 0..PackageCount {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		let name = PackageName(i)
+		b.WriteString("{\"name\":\"")
+		b.WriteString(name)
+		b.WriteString("\",\"version\":\"\(i % 7).\(i % 13).\(i % 5)\",\"summary\":\"package ")
+		b.WriteString(name)
+		b.WriteString(" of the mirror, kept for its clients\",\"size\":\(i * 7919 % 100000)}")
+	}
+	b.WriteString("]}")
+	b.String()
+}
+
+let listingBodyCached = buildListingBody()
+
+// ListingBody returns the JSON body of GET /packages for all 3,000 packages.
+func ListingBody() string { listingBodyCached }
+
+func problem(message string) string { "{\"error\":\"" + message + "\"}" }
+
+func hmacPad(key string, fill byte) string {
+	let mut b = MakeSlice[byte](hmacBlockSize)
+	for i in 0..hmacBlockSize {
+		let k = if i < key.Len() { key[i] } else { byte(0) }
+		b = b.Append(k ^ fill)
+	}
+	b.Text()
+}
+
+func hmacSHA256(key string, message string) string {
+	let k = if key.Len() > hmacBlockSize { sha256.Sum(key) } else { key }
+	let inner = sha256.Sum(hmacPad(k, byte(0x36)) + message)
+	sha256.Sum(hmacPad(k, byte(0x5c)) + inner)
+}
+
+// SignHook returns the lowercase hexadecimal HMAC-SHA-256 signature of body
+// under HookKey.
+func SignHook(body string) string {
+	hex.Encode(hmacSHA256(HookKey, body))
+}
+
+func expect(conn int, method string, path string, header []Header, body string, status int, want string) Exchange {
+	Exchange{
+		Conn:   conn,
+		Method: method,
+		Path:   path,
+		Header: header,
+		Body:   body,
+		Status: status,
+		Want:   want,
+		Digest: sha256.Sum(want),
+	}
+}
+
+func clipPreview(s string) string {
+	if s.Len() > previewMaxBytes {
+		return s[0:previewMaxBytes] + "…"
+	}
+	s
+}
+
+// CheckExchangeAnswer compares a replayed status and response body against ex
+// (checking both gotStatus == ex.Status and sha256.Sum(gotBody) == ex.Digest),
+// returning Some(WrongAnswer) with Body and Want clipped at 160 bytes plus "…",
+// or None when both match.
+func CheckExchangeAnswer(phase string, index int, ex Exchange, gotStatus int, gotBody string) option.Option[WrongAnswer] {
+	if gotStatus != ex.Status || sha256.Sum(gotBody) != ex.Digest {
+		return option.Some{WrongAnswer{
+			Phase:      phase,
+			Index:      index,
+			Method:     ex.Method,
+			Path:       ex.Path,
+			Status:     gotStatus,
+			WantStatus: ex.Status,
+			Body:       clipPreview(gotBody),
+			Want:       clipPreview(ex.Want),
+		}}
+	}
+	option.None
+}
+
+// RegistryModel is the registry's state: each client's pins as their JSON
+// texts, and their total count across all clients.
+type RegistryModel {
+	pins  Map[string, []string],
+	total int,
+}
+
+// NewRegistryModel returns an empty registry model.
+func NewRegistryModel() RegistryModel {
+	RegistryModel{pins: Map[string, []string]{}, total: 0}
+}
+
+// Listing returns the expected exchange for GET /packages.
+func Listing(m RegistryModel, conn int) Exchange {
+	expect(conn, "GET", "/packages", []Header{}, "", 200, ListingBody())
+}
+
+// Pin records a package k at version for client and returns the expected
+// POST /pins exchange.
+func Pin(m mut RegistryModel, conn int, client string, k int, version string) Exchange {
+	let name = PackageName(k)
+	let body = "{\"client\":\"" + client + "\",\"name\":\"" + name + "\",\"version\":\"" + version + "\"}"
+	let entry = "{\"name\":\"" + name + "\",\"version\":\"" + version + "\"}"
+	let prev = match m.pins.Get(client) {
+	case option.Some[[]string] as ps:
+		ps.Value
+	case option.None:
+		[]string{}
+	}
+	let next = prev.Append(entry)
+	m.pins[client] = next
+	m.total = m.total + 1
+	expect(conn, "POST", "/pins", []Header{}, body, 201, "{\"client\":\""+client+"\",\"pins\":\(next.Len())}")
+}
+
+// RefusedPin returns the expected exchange for a refused POST /pins.
+func RefusedPin(m RegistryModel, conn int, body string, status int, message string) Exchange {
+	expect(conn, "POST", "/pins", []Header{}, body, status, problem(message))
+}
+
+// Show returns the expected GET /pins/<client> exchange from m's state.
+func Show(m RegistryModel, conn int, client string) Exchange {
+	let entries = match m.pins.Get(client) {
+	case option.Some[[]string] as ps:
+		ps.Value
+	case option.None:
+		[]string{}
+	}
+	expect(conn, "GET", "/pins/"+client, []Header{}, "", 200, "{\"client\":\""+client+"\",\"pins\":["+strings.Join(entries, ",")+"]}")
+}
+
+// Status returns the expected GET /status exchange from m's total pins.
+func Status(m RegistryModel, conn int) Exchange {
+	expect(conn, "GET", "/status", []Header{}, "", 200, "{\"status\":\"ok\",\"pins\":\(m.total)}")
+}
+
+// Hook returns the expected POST /hooks exchange for event n, signed or not.
+func Hook(m RegistryModel, conn int, n int, signed bool) Exchange {
+	let body = "{\"event\":\"sync\",\"n\":\(n)}"
+	let mut signature = SignHook(body)
+	if !signed {
+		signature = strings.Repeat("0", signature.Len())
+	}
+	let hdrs = []Header{Header{Name: "X-Signature", Value: signature}}
+	if signed {
+		return expect(conn, "POST", "/hooks", hdrs, body, 204, "")
+	}
+	expect(conn, "POST", "/hooks", hdrs, body, 401, problem("bad signature"))
+}
+
+// NoRoute returns the expected 404 exchange for an unmatched route.
+func NoRoute(m RegistryModel, conn int, method string, path string) Exchange {
+	expect(conn, method, path, []Header{}, "", 404, problem("no route"))
+}
+
+// ServerCountRegistryLaw verifies the registry model, hook HMAC-SHA-256
+// signing, and CheckExchangeAnswer over drawn multi-client sequences and
+// tampered responses, catching mutants servercount-unsigned-hook-204 and
+// servercount-digest-mismatch-accepted.
+law ServerCountRegistryLaw(seed uint64) {
+	let r = rand.Seeded(seed)
+	let mut m = NewRegistryModel()
+	let mut expectedCounts = Map[string, int]{}
+	let mut expectedTotal = 0
+	let mut setup = []Exchange{}
+	let mut main = []Exchange{}
+
+	// Verify known HMAC-SHA-256 vector under HookKey and PackageName formatting.
+	if SignHook("{\"event\":\"sync\",\"n\":0}") != "329ec2a6e804686cc019d121d63561f967893e5c7fd0f2863b58cd22c3d4e690" {
+		return false
+	}
+	if PackageName(0) != "pkg0000" || PackageName(2999) != "pkg2999" {
+		return false
+	}
+
+	// Setup: initial listing and one pin per client.
+	let listEx = m.Listing(0)
+	if listEx.Status != 200 || !strings.HasPrefix(listEx.Want, "{\"packages\":[{\"name\":\"pkg0000\"") || !strings.Contains(listEx.Want, "\"name\":\"pkg2999\"") {
+		return false
+	}
+	if CheckExchangeAnswer("setup", 0, listEx, 200, ListingBody()) != option.None {
+		return false
+	}
+	let tamperedListing = listEx.Want + "!"
+	match CheckExchangeAnswer("setup", 0, listEx, 200, tamperedListing) {
+	case option.Some[WrongAnswer] as w:
+		if w.Value.Phase != "setup" || w.Value.Status != 200 || w.Value.WantStatus != 200 || w.Value.Body.Len() != previewMaxBytes+"…".Len() || !strings.HasSuffix(w.Value.Body, "…") {
+			return false
+		}
+	case option.None:
+		return false
+	}
+	setup = setup.Append(listEx)
+
+	for c in 0..3 {
+		let client = "c\(c)"
+		let k = r.IntN(PackageCount)
+		let ex = m.Pin(0, client, k, "1.0.0")
+		expectedCounts[client] = 1
+		expectedTotal = expectedTotal + 1
+		if ex.Status != 201 || CheckExchangeAnswer("setup", setup.Len(), ex, 201, ex.Want) != option.None {
+			return false
+		}
+		setup = setup.Append(ex)
+	}
+
+	// Main: drawn multi-client Pin, RefusedPin, Show, Status, Hook, NoRoute.
+	for i in 0..24 {
+		let conn = i % 3
+		let client = "c\(r.IntN(4))"
+		let k = r.IntN(PackageCount)
+		let op = r.IntN(8)
+		let ex = match op {
+		case 0, 1:
+			let prev = match expectedCounts.Get(client) {
+			case option.Some[int] as n:
+				n.Value
+			case option.None:
+				0
+			}
+			let next = prev + 1
+			expectedCounts[client] = next
+			expectedTotal = expectedTotal + 1
+			let pEx = m.Pin(conn, client, k, "\(r.IntN(3)).\(i % 10).0")
+			if pEx.Status != 201 || !strings.Contains(pEx.Want, "\"pins\":\(next)") {
+				return false
+			}
+			pEx
+		case 2:
+			let refEx = m.RefusedPin(conn, "{\"client\":", 400, "bad body")
+			if refEx.Status != 400 || refEx.Want != "{\"error\":\"bad body\"}" {
+				return false
+			}
+			refEx
+		case 3:
+			let sEx = m.Show(conn, client)
+			let count = match expectedCounts.Get(client) {
+			case option.Some[int] as n:
+				n.Value
+			case option.None:
+				0
+			}
+			if sEx.Status != 200 || !strings.HasPrefix(sEx.Want, "{\"client\":\""+client+"\",\"pins\":[") {
+				return false
+			}
+			if count == 0 && sEx.Want != "{\"client\":\""+client+"\",\"pins\":[]}" {
+				return false
+			}
+			if count > 0 && !strings.Contains(sEx.Want, "\"name\":\"pkg") {
+				return false
+			}
+			sEx
+		case 4:
+			let stEx = m.Status(conn)
+			if stEx.Status != 200 || stEx.Want != "{\"status\":\"ok\",\"pins\":\(expectedTotal)}" {
+				return false
+			}
+			stEx
+		case 5:
+			let signedEx = m.Hook(conn, i, true)
+			if signedEx.Status != 204 || signedEx.Want != "" || signedEx.Header.Len() != 1 || signedEx.Header[0].Name != "X-Signature" || signedEx.Header[0].Value != SignHook(signedEx.Body) || signedEx.Header[0].Value.Len() != 64 {
+				return false
+			}
+			signedEx
+		case 6:
+			let unsignedEx = m.Hook(conn, i, false)
+			if unsignedEx.Status != 401 || unsignedEx.Want != "{\"error\":\"bad signature\"}" || unsignedEx.Header.Len() != 1 || unsignedEx.Header[0].Value == SignHook(unsignedEx.Body) || unsignedEx.Header[0].Value != strings.Repeat("0", 64) {
+				return false
+			}
+			unsignedEx
+		case _:
+			let nrEx = m.NoRoute(conn, "GET", "/nowhere/\(k)")
+			if nrEx.Status != 404 || nrEx.Want != "{\"error\":\"no route\"}" {
+				return false
+			}
+			nrEx
+		}
+		if CheckExchangeAnswer("main", i, ex, ex.Status, ex.Want) != option.None {
+			return false
+		}
+		// Status mismatch must be caught.
+		match CheckExchangeAnswer("main", i, ex, ex.Status+1, ex.Want) {
+		case option.Some[WrongAnswer] as w:
+			if w.Value.Status != ex.Status+1 || w.Value.WantStatus != ex.Status {
+				return false
+			}
+		case option.None:
+			return false
+		}
+		// Digest mismatch with matching status must also be caught.
+		match CheckExchangeAnswer("main", i, ex, ex.Status, ex.Want+"tamper") {
+		case option.Some[WrongAnswer] as w:
+			if w.Value.Status != ex.Status || w.Value.WantStatus != ex.Status || w.Value.Phase != "main" || w.Value.Index != i {
+				return false
+			}
+		case option.None:
+			return false
+		}
+		main = main.Append(ex)
+	}
+
+	// Explicit unsigned and signed hooks at the end so every seed tests both.
+	let hSigned = m.Hook(0, 999, true)
+	let hUnsigned = m.Hook(0, 999, false)
+	if hSigned.Status != 204 || hUnsigned.Status != 401 || hUnsigned.Want != "{\"error\":\"bad signature\"}" {
+		return false
+	}
+
+	let script = Script{Setup: setup, Main: main, Conns: 3}
+	script.Setup.Len() == 4 && script.Main.Len() == 24 && script.Conns == 3
+}
