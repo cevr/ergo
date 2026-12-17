@@ -24,6 +24,18 @@
       "killers": [
         "compiler/tsproj:law:MapperFrameRoundTrips"
       ]
+    },
+    {
+      "name": "tsproj-transform-reads-workdir-for-absolute",
+      "origin": "COMPILER-TSPROJ-MAPPER-USES-STD-FILEPATH",
+      "file": "compiler/tsproj/mapper.ergo",
+      "decl": "Transform",
+      "from": "\tlet slash = if filepath.IsAbs(fileName) {\n",
+      "to": "\tlet slash = if false {\n",
+      "rule": "Transform resolves an absolute file name without the working directory, as Go's filepath.Abs: always joining it to Getwd makes an absolute name fail where the working directory is gone, so TransformOfAnAbsoluteNameReadsNoWorkdir fails.",
+      "killers": [
+        "compiler/tsproj:law:TransformOfAnAbsoluteNameReadsNoWorkdir"
+      ]
     }
   ]
 }
