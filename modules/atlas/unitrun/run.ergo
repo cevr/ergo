@@ -17,8 +17,10 @@ import github.com/cevr/ergo/modules/atlas/subagent
 import github.com/cevr/ergo/modules/atlas/tools
 import json
 import llm
+import github.com/cevr/ergo/modules/atlas/meter
 import scripted llm/memory
 import option
+import slices
 import strings
 import sync
 import time
@@ -29,7 +31,7 @@ type UnitFailed { Reason string }
 // RunState is where a drive left a run: handed back with its outcome, held down by the owner before its next step, or still running when the drive's step budget ran out (as a process stopped between steps leaves it).
 type RunState = RunEnded{Run string, Outcome memory.UnitOutcome} | RunHeld{Run string, Hold memory.OwnerHold, Next string} | RunStopped{Run string, Next string} | RunWaiting{Run string, Why string}
 
-// TurnAsk is one thread turn a run asks for: its role, family, model and script, its round, its prompt, the workspace it works in, its session (one per thread, the same each turn) and what is left of the run's spend bound.
+// TurnAsk is one thread turn a run asks for: its role, family, model and script, its round, its prompt, the workspace it works in, its session (one per thread, the same each turn), what is left of the run's spend bound, and the rules the brief gives its role.
 type TurnAsk {
 	Role      string,
 	Unit      string,
@@ -41,15 +43,60 @@ type TurnAsk {
 	Workspace string,
 	Session   string,
 	Left      SpendBound,
+	Rules     string,
 }
 
-// TurnDone is a thread turn's end: its final text, the input and output tokens its provider reported, and whether it stopped at the spend bound (its text then is whatever it had).
+// TurnDone is a thread turn's end: its final text, the input and output tokens its provider reported, whether it stopped at the spend bound (its text then is whatever it had), and its context meter's lines (each model turn as its provider reported it, each tool result and compaction), which the run records under the unit.
 type TurnDone {
 	Text    string,
 	Input   int,
 	Output  int,
 	Bounded bool,
 	Asked   questions.QuestionBook,
+	Meter   providers.RunMeter,
+}
+
+// NoTurnMeter is the meter of a turn that kept no lines.
+func NoTurnMeter() providers.RunMeter {
+	providers.RunMeter{RunID: "", Turns: []meter.TurnSample{}, Tools: []meter.ToolSample{}, ToolTurns: []int{}, Cuts: []meter.CompactionSample{}, CutTurns: []int{}}
+}
+
+// UnitSystemPrompt is the system prompt of ask's thread: who it is (the implementor or the verifier of the unit), the workspace its tools work in, what its last answer must say, and the rules its brief gives its role, word for word.
+func UnitSystemPrompt(ask TurnAsk) string {
+	let job = if ask.Role == "verifier" {
+		"You are the verifier of unit \(ask.Unit), run by Atlas. Another model made a change in the workspace; judge it by running and reading it, and change nothing. Your last answer begins `ready: ` and says in one line what you ran and read, or begins `blocked: ` and says why."
+	} else {
+		"You are the implementor of unit \(ask.Unit), run by Atlas. Make the change the brief asks for in the workspace, run what it asks you to run, and end with a short answer saying what you changed and what you ran."
+	}
+	let place = "Your workspace is \(ask.Workspace): a relative path names a file there and the shell starts there; the read, search and edit tools reach only the workspace, so read or write a file the brief names outside it with the shell. A shell call runs to its end and its output past 8192 bytes is kept in a file under .atlas/spill that the result names; read that file in parts."
+	let rules = if strings.TrimSpace(ask.Rules) == "" { "" } else { "\n\nThe rules of this unit:\n\(ask.Rules)" }
+	"\(job)\n\n\(place)\(rules)"
+}
+
+// UnitMaxTurns is the most model turns one round of a unit thread takes: its spend bound, not a turn count, is what stops a long round.
+func UnitMaxTurns() int { 400 }
+
+// UnitThreadConfig is the direct loop's config of ask's thread on driver: its system prompt (UnitSystemPrompt), its session, its model's output limit and context window (an OpenCode Go model's row in GoModels; the loop's defaults for a model with no row), the direct path's result cap with its spills under the workspace, and the turns a unit round takes.
+func UnitThreadConfig(ask TurnAsk, driver adapter.DriverKind) direct.DirectConfig {
+	let base = direct.DefaultDirectConfig(ask.Workspace, driver, false, adapter.ModeAutoEdit)
+	let (output, window) = match providers.GoModelOf(ask.Model) {
+	case option.Some[providers.GoModel] as m:
+		if ask.Family == "opencode-go" { (m.Value.MaxOutput, m.Value.Context * 2) } else { (base.MaxOutputTokens, base.CompactionThresholdChars) }
+	case option.None:
+		(base.MaxOutputTokens, base.CompactionThresholdChars)
+	}
+	direct.DirectConfig{..base, SessionID: handle.SessionID(ask.Session), ModelID: adapter.ModelID(ask.Model), SystemPrompt: UnitSystemPrompt(ask), MaxOutputTokens: output, CompactionThresholdChars: window, MaxTurns: UnitMaxTurns(), ResultCap: providers.ResultCapOf(driver), SpillDir: "\(ask.Workspace)/.atlas/spill/\(ask.Session)"}
+}
+
+// AUnitThreadIsToldItsBrief: a unit thread's system prompt names its role, its workspace and its brief's rules for that role (no placeholder), and its output limit and context window are its OpenCode Go model's row, never a constant.
+law AUnitThreadIsToldItsBrief(seed int) {
+	let x = ((seed % 1000) + 1000) % 1000
+	let models = providers.GoModels()
+	let m = models[x%models.Len()]
+	let role = if x%2 == 0 { "implementor" } else { "verifier" }
+	let ask = TurnAsk{Role: role, Unit: "u-\(x)", Family: "opencode-go", Model: m.ID, Script: "", Round: 1, Prompt: "p", Workspace: "/lanes/u-\(x)", Session: "s", Left: SpendBound{Input: 1, Output: 1}, Rules: "rule \(x): commit by exact path"}
+	let cfg = UnitThreadConfig(ask, adapter.OpenCodeGoDirect)
+	strings.Contains(cfg.SystemPrompt, "the \(role) of unit u-\(x)") && strings.Contains(cfg.SystemPrompt, "/lanes/u-\(x)") && strings.Contains(cfg.SystemPrompt, "rule \(x): commit by exact path") && !strings.Contains(cfg.SystemPrompt, "DirectPath") && cfg.MaxOutputTokens == m.MaxOutput && cfg.CompactionThresholdChars == m.Context*2 && cfg.MaxTurns == UnitMaxTurns()
 }
 
 // CheckExit is a check's exit status and its output.
@@ -112,7 +159,7 @@ func ScriptedTurn(ask TurnAsk) TurnDone fails UnitFailed needs fs.Files | fs.Wri
 		return UnitFailed{Reason: "the script \(ask.Script) has no round \(ask.Round)"}
 	}
 	let (driver, _) = DriverOf(ask.Family)
-	let cfg = direct.DefaultDirectConfig(ask.Workspace, driver, false, adapter.ModeAutoEdit)
+	let cfg = UnitThreadConfig(ask, driver)
 	let id = handle.ThreadID("\(ask.Unit)-\(ask.Role)")
 	let replies = script.Rounds[ask.Round-1]
 	let model = scripted.NewScriptedModel(stepsOf(replies))
@@ -122,7 +169,12 @@ func ScriptedTurn(ask TurnAsk) TurnDone fails UnitFailed needs fs.Files | fs.Wri
 			return UnitFailed{Reason: "the \(ask.Role)'s round \(ask.Round) failed in the direct loop"}
 		}
 	}
-	TurnDone{Text: res.FinalText, Input: 10 * replies.Len(), Output: 5 * replies.Len(), Bounded: false, Asked: res.ToolState.Questions}
+	let seen = providers.UsageSeen{Input: true, Output: true, CacheRead: true, CacheWrite: true, InputApart: true}
+	let mut reports = []meter.ProviderUsage{}
+	for _, _ in replies {
+		reports = reports.Append(providers.UsageOf(driver, llm.Usage{Input: 10, Output: 5, CacheRead: 0, CacheWrite: 0}, seen, ""))
+	}
+	TurnDone{Text: res.FinalText, Input: 10 * replies.Len(), Output: 5 * replies.Len(), Bounded: false, Asked: res.ToolState.Questions, Meter: providers.MeterOfUsages(ask.Unit, ask.Session, ask.Model, driver, reports, 0, res)}
 }
 
 // LiveNet is one family's live gateway: a Net that already holds the family's key (made where the process may dial, from atlas's credential store) and the key's redacted form the client validates; a turn never reads the key.
@@ -180,20 +232,21 @@ func LiveTurn(nets LiveNets, ask TurnAsk) TurnDone fails UnitFailed needs fs.Fil
 		return UnitFailed{Reason: "the \(ask.Family) client for \(ask.Model) is refused"}
 	}
 	let client = providers.WithSpendBound(made, providers.Spend{Input: if ask.Left.Input > 0 { ask.Left.Input } else { 0 }, Output: if ask.Left.Output > 0 { ask.Left.Output } else { 0 }})
-	let cfg = direct.DirectConfig{..direct.DefaultDirectConfig(ask.Workspace, driver, false, adapter.ModeAutoEdit), ModelID: adapter.ModelID(ask.Model)}
+	let cfg = UnitThreadConfig(ask, driver)
 	let id = handle.ThreadID("\(ask.Unit)-\(ask.Role)")
+	let mspec = providers.DirectLoopRunSpec{ThreadID: handle.ThreadID(ask.Unit), SessionID: handle.SessionID(ask.Session), WorkspaceRoot: ask.Workspace, SystemPrompt: cfg.SystemPrompt, Prompt: ask.Prompt, PermissionMode: cfg.PermissionMode, MaxTurns: cfg.MaxTurns, MaxPreDeltaRetries: cfg.MaxPreDeltaRetries, ToolContext: cfg.ToolContext}
 	let res = with context { llm.Model: client } {
 		direct.RunDirectLoop(cfg, ask.Prompt, tools.NewToolState(id, subagent.TreeBounds{MaxDepth: 1, MaxFanOut: 1, MaxBudget: 1}, 0), queue.NewQueue(id)) catch {
 		case direct.DirectError:
 			let spent = providers.Spent(client)
 			if providers.BoundReached(client) {
-				return TurnDone{Text: "", Input: spent.Input, Output: spent.Output, Bounded: true, Asked: questions.NewBook()}
+				return TurnDone{Text: "", Input: spent.Input, Output: spent.Output, Bounded: true, Asked: questions.NewBook(), Meter: providers.MeterOfFailedRun(client, mspec, 0, providers.SpendBoundReason())}
 			}
 			return UnitFailed{Reason: "the \(ask.Role)'s round \(ask.Round) on \(ask.Model) failed: \(liveFailure(client))"}
 		}
 	}
 	let spent = providers.Spent(client)
-	TurnDone{Text: res.FinalText, Input: spent.Input, Output: spent.Output, Bounded: false, Asked: res.ToolState.Questions}
+	TurnDone{Text: res.FinalText, Input: spent.Input, Output: spent.Output, Bounded: false, Asked: res.ToolState.Questions, Meter: providers.MeterOfRun(client, mspec, 0, res)}
 }
 
 // TurnOn is the turn of ask on its scripted provider when it names a script, else on its family's live gateway in nets.
@@ -264,7 +317,7 @@ func NextName(n Next) string {
 	}
 }
 
-func perform(b Brief, run string, briefPath string, ws Workspace, hands Hands, steps []memory.UnitStep, n Next, deliver []Answer) memory.UnitStep fails UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
+func perform(b Brief, run string, briefPath string, ws Workspace, hands Hands, steps []memory.UnitStep, n Next, deliver []Answer, kept sync.Ref[providers.RunMeter]) memory.UnitStep fails UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
 	match n {
 	case DoAsk:
 		memory.UnitAsked{Unit: b.Unit, BriefPath: briefPath}
@@ -281,13 +334,14 @@ func perform(b Brief, run string, briefPath string, ws Workspace, hands Hands, s
 	case DoTurn as t:
 		let dir = workspaceOf(steps)
 		let script = if t.Script == "" { "" } else { Beside(briefPath, t.Script) }
-		let asked = if t.Role == "verifier" { "\(t.Prompt)\n\nThe implementor's change, in its workspace \(dir), against its origin:\n\(try changeOf(ws, dir))" } else { t.Prompt }
+		let asked = if t.Role == "verifier" { "\(t.Prompt)\n\nThe implementor's change, in its workspace \(dir), against its origin:\n\(try changeOf(ws, dir, madeHead(steps)))" } else { t.Prompt }
 		let prompt = if deliver.Len() == 0 { asked } else { "\(asked)\n\nAnswers to the questions you asked:\n\(linesOf(deliver))" }
-		let done = try hands.Turn(TurnAsk{Role: t.Role, Unit: b.Unit, Family: t.Family, Model: t.Model, Script: script, Round: t.Round, Prompt: prompt, Workspace: dir, Session: "\(run)-\(t.Role)", Left: t.Left})
+		let done = try hands.Turn(TurnAsk{Role: t.Role, Unit: b.Unit, Family: t.Family, Model: t.Model, Script: script, Round: t.Round, Prompt: prompt, Workspace: dir, Session: "\(run)-\(t.Role)", Left: t.Left, Rules: RulesOf(b, t.Role)})
 		let head = ws.Head(dir) catch {
 		case WorkspaceFailed as f:
 			return UnitFailed{Reason: f.Reason}
 		}
+		kept.Set(done.Meter)
 		memory.UnitTurnDone{Role: t.Role, Family: t.Family, Model: t.Model, Round: t.Round, Head: head, Text: done.Text, Input: done.Input, Output: done.Output, Bounded: done.Bounded, Asked: json.Present[[]memory.UnitQuestion]{Value: AskedIn(done.Asked, run, t.Role, t.Round)}, Delivered: json.Present[[]string]{Value: idsOf(deliver)}}
 	case DoCheck as c:
 		let dir = workspaceOf(steps)
@@ -413,14 +467,26 @@ func DriveBrief(store memory.Store, ws Workspace, hands Hands, b Brief, run stri
 		case DoAsk | DoMakeWorkspace | DoCheck | DoHandBack | Finished | DoWait:
 			[]Answer{}
 		}
-		let step = try perform(b, run, briefPath, ws, hands, steps, next, deliver)
+		let kept = sync.NewRef(NoTurnMeter())
+		let step = try perform(b, run, briefPath, ws, hands, steps, next, deliver, kept)
 		try RecordStep(store, run, steps.Len(), step, atMs)
 		match step {
 		case memory.UnitTurnDone:
+			try RecordTurnMeter(store, run, steps.Len(), kept.Get())
 			try PostQuestions(store, run, steps.Append(step), atMs)
 		case memory.UnitAsked | memory.UnitWorkspaceMade | memory.UnitCheckExited | memory.UnitHandedBack:
 		}
 		done = done + 1
+	}
+}
+
+// RecordTurnMeter records the meter lines of the turn recorded as step index of run in the ledger, under the unit's own name (atlas context-meter --scope unit:<unit> reads them), named by the step so a resumed run never records them twice; it runs after the step is recorded, so a refusal leaves the run at its next step.
+func RecordTurnMeter(store memory.Store, run string, index int, m providers.RunMeter) fails UnitFailed {
+	providers.RecordRun(store, providers.RunMeter{..m, RunID: "\(run)-step-\(index)"}) catch {
+	case memory.StoreFailed as f:
+		return UnitFailed{Reason: "the meter of step \(index) of \(run): \(f.Reason)"}
+	case memory.InvalidInput as i:
+		return UnitFailed{Reason: "the ledger refused the meter of step \(index) of \(run): \(i.Reason)"}
 	}
 }
 
@@ -486,12 +552,13 @@ func lawRepo(mem fstest.Memory, fixRound int, verdict int, rounds int, bound int
 }
 
 type lawRun {
-	told   string,
-	state  RunState,
-	steps  []memory.UnitStep,
-	copies int,
-	turns  int,
-	checks int,
+	told    string,
+	state   RunState,
+	steps   []memory.UnitStep,
+	copies  int,
+	turns   int,
+	checks  int,
+	metered []memory.MeterEntry,
 }
 
 func countedHands(mem fstest.Memory, turns sync.Ref[int], checks sync.Ref[int], told sync.Ref[string], nets LiveNets) Hands {
@@ -584,7 +651,11 @@ func lawDrive(fixRound int, verdict int, rounds int, stops []int, holdAt bool, b
 	case memory.StoreFailed as f:
 		return UnitFailed{Reason: f.Reason}
 	}
-	lawRun{told: told.Get(), state: state, steps: steps, copies: Copies(ws), turns: turns.Get(), checks: checks.Get()}
+	let metered = store.GetMeterLines(memory.MeterFilter{Unit: "greet", Session: ""}) catch {
+	case memory.StoreFailed as f:
+		return UnitFailed{Reason: f.Reason}
+	}
+	lawRun{told: told.Get(), state: state, steps: steps, copies: Copies(ws), turns: turns.Get(), checks: checks.Get(), metered: metered}
 }
 
 // AnAskRunsNoTurn: asking for a unit run, fresh or after any seeded steps of it, records at most the ask (only when the run has none), runs no thread turn and no check, and says the run ended exactly when it did.
@@ -748,8 +819,19 @@ law ASpendBoundHoldsAcrossRestarts(seed int) {
 	outcomeOk && resumed.state == whole.state && resumed.steps == whole.steps && resumed.turns == whole.turns
 }
 
-// changeOf is what the workspace at dir changes: a lane's commits and edits against its origin's head (git diff, and the files git does not track yet), or a copy's files against its origin.
-func changeOf(ws Workspace, dir string) string fails UnitFailed needs fs.Files | exec.Runner {
+func madeHead(steps []memory.UnitStep) string {
+	for _, s in steps {
+		match s {
+		case memory.UnitWorkspaceMade as m:
+			return m.Head
+		case memory.UnitAsked | memory.UnitTurnDone | memory.UnitCheckExited | memory.UnitHandedBack:
+		}
+	}
+	""
+}
+
+// changeOf is what the workspace at dir changes: a git work tree's commits and edits against the commit it was at when the run took it (made names it) or else its origin's head (git log and git diff, and the files git does not track yet), or a copy's files against its origin.
+func changeOf(ws Workspace, dir string, made string) string fails UnitFailed needs fs.Files | exec.Runner {
 	let isGit = fs.Files.Stat(dir + "/.git") catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		let text = ChangeText(ws.Origin(), dir) catch {
@@ -763,7 +845,12 @@ func changeOf(ws Workspace, dir string) string fails UnitFailed needs fs.Files |
 	case exec.NotFound | exec.Denied | exec.Failed:
 		return UnitFailed{Reason: "git rev-parse cannot run in \(ws.Origin())"}
 	}
-	let diff = exec.Runner.Run(exec.New("git", []string{"-C", dir, "diff", strings.TrimSpace(at.Stdout)})) catch {
+	let base = if CommitOf(made) != "" { CommitOf(made) } else { strings.TrimSpace(at.Stdout) }
+	let log = exec.Runner.Run(exec.New("git", []string{"-C", dir, "log", "--format=commit %H %s", "\(base)..HEAD"})) catch {
+	case exec.NotFound | exec.Denied | exec.Failed:
+		return UnitFailed{Reason: "git log cannot run in \(dir)"}
+	}
+	let diff = exec.Runner.Run(exec.New("git", []string{"-C", dir, "diff", base})) catch {
 	case exec.NotFound | exec.Denied | exec.Failed:
 		return UnitFailed{Reason: "git diff cannot run in \(dir)"}
 	}
@@ -772,7 +859,7 @@ func changeOf(ws Workspace, dir string) string fails UnitFailed needs fs.Files |
 		return UnitFailed{Reason: "git ls-files cannot run in \(dir)"}
 	}
 	let untracked = strings.TrimSpace(added.Stdout)
-	diff.Stdout + (if untracked == "" { "" } else { "new files git does not track yet:\n\(untracked)\n" })
+	"against \(base)\n" + log.Stdout + diff.Stdout + (if untracked == "" { "" } else { "new files git does not track yet:\n\(untracked)\n" })
 }
 
 // AVerifierIsToldTheChange: the verifier of a run is told the implementor's change (its workspace's path, and each changed line against the origin), so it judges what was done, not a file it takes for unchanged.
@@ -807,6 +894,87 @@ func StepLines(steps []memory.UnitStep) []string {
 		out = out.Append(StepLine(s))
 	}
 	out
+}
+
+// AUnitTurnIsMetered: every model turn of a unit's threads, scripted or on a gateway, run whole or stopped and resumed between steps, has one turn line in the context meter under the unit's name and its thread's session (two model turns in each implementor round, scripted or on the gateway fake, one in the verifier's), as a direct thread's turn has.
+law AUnitTurnIsMetered(seed int) {
+	let s = posMod(seed, 4)
+	let stops = if s%2 == 0 { []int{1000} } else { []int{2, 1, 3, 1000} }
+	let r = lawDrive(1, 1, 2, stops, false, if s >= 2 { 1000000 } else { 0 }) catch {
+	case UnitFailed:
+		return false
+	}
+	let mut implTurns = 0
+	let mut verTurns = 0
+	for _, st in r.steps {
+		match st {
+		case memory.UnitTurnDone as t:
+			if t.Role == "verifier" {
+				verTurns = verTurns + 1
+			} else {
+				implTurns = implTurns + 1
+			}
+		case memory.UnitAsked | memory.UnitWorkspaceMade | memory.UnitCheckExited | memory.UnitHandedBack:
+		}
+	}
+	let mut impl = 0
+	let mut ver = 0
+	for _, e in r.metered {
+		match e {
+		case memory.TurnMeterRecord as t:
+			if t.Session == "unit-greet-implementor" {
+				impl = impl + 1
+			} else if t.Session == "unit-greet-verifier" {
+				ver = ver + 1
+			}
+		case memory.ToolMeterRecord | memory.CompactionMeterRecord:
+		}
+	}
+	implTurns > 0 && impl == 2*implTurns && ver == verTurns
+}
+
+func refusedAsNoWorkTree(run exec.Script, path string) bool {
+	let _ = GitWorkTreeAt(run, path).Make("u") catch {
+	case WorkspaceFailed as f:
+		return strings.Contains(f.Reason, "is not a git work tree")
+	}
+	false
+}
+
+// AGitWorkspaceIsTheTreeItself: a "git" workspace is the work tree it names, refused with NotAWorkTree when git says the path is no work tree's top; the verifier is told the change as git says it against the commit the run took the tree at, so a change the implementor committed is in it (the tree's own head would show nothing).
+law AGitWorkspaceIsTheTreeItself(seed int) {
+	let x = posMod(seed, 1000)
+	let took = "1111111111111111111111111111111111111111"
+	let now = "2222222222222222222222222222222222222222"
+	let git = func(dir string, args []string) string { exec.Key(exec.New("git", slices.Concat([]string{"-C", dir}, args))) }
+	let run = exec.Script{Results: Map[string, exec.Result]{
+		git("/nope", []string{"rev-parse", "--show-toplevel"}):                         exec.Result{Status: 128, Stdout: "", Stderr: "fatal: not a git repository"},
+		git("/lane", []string{"rev-parse", "--show-toplevel"}):                         exec.Result{Status: 0, Stdout: "/lane\n", Stderr: ""},
+		exec.Key(exec.New("sh", []string{"-c", KeepAtlasOutOfGit(), "keep", "/lane"})): exec.Result{Status: 0, Stdout: "", Stderr: ""},
+		git("/lane", []string{"rev-parse", "HEAD"}):                                    exec.Result{Status: 0, Stdout: "\(now)\n", Stderr: ""},
+		git("/lane", []string{"log", "--format=commit %H %s", "\(took)..HEAD"}):        exec.Result{Status: 0, Stdout: "commit \(now) test: row \(x)\n", Stderr: ""},
+		git("/lane", []string{"log", "--format=commit %H %s", "\(now)..HEAD"}):         exec.Result{Status: 0, Stdout: "", Stderr: ""},
+		git("/lane", []string{"diff", took}):                                           exec.Result{Status: 0, Stdout: "+row \(x)\n", Stderr: ""},
+		git("/lane", []string{"diff", now}):                                            exec.Result{Status: 0, Stdout: "", Stderr: ""},
+		git("/lane", []string{"ls-files", "--others", "--exclude-standard"}):           exec.Result{Status: 0, Stdout: "", Stderr: ""},
+	}}
+	let refused = refusedAsNoWorkTree(run, "/nope")
+	let ws = GitWorkTreeAt(run, "/lane/")
+	let made = ws.Make("u") catch {
+	case WorkspaceFailed:
+		return false
+	}
+	let fix = fstest.NewFixture([]string{"/lane", "/lane/.git"}, Map[string, string]{}) catch {
+	case fstest.BadFixture:
+		return false
+	}
+	let told = with context { fs.Files: fstest.MemoryOf(fix), exec.Runner: run } {
+		changeOf(ws, made, took) catch {
+		case UnitFailed:
+			return false
+		}
+	}
+	refused && made == "/lane" && strings.Contains(told, "+row \(x)") && strings.Contains(told, "test: row \(x)")
 }
 
 // AReadyRunSaysWhereItsChangeIs: a run that hands back ready says, in its last line, the workspace that holds its change, so the asker can read and diff it.

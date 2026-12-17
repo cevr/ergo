@@ -233,7 +233,7 @@ func BriefOf(p Plan, u PlanUnit, round int, findings string, spend unitrun.Spend
 	for _, v in u.Verifier {
 		verifiers = verifiers.Append(withRound(v, round))
 	}
-	unitrun.Brief{Unit: u.Unit, Repo: p.Repo, Workspace: WorkspaceOf(p), Base: "", Prompt: prompt, Implementor: withRound(u.Implementor, round), Checks: CheckBriefs(u.Checks), Verifier: verifiers, MaxRounds: 1, Spend: spend}
+	unitrun.Brief{Unit: u.Unit, Repo: p.Repo, Workspace: WorkspaceOf(p), Base: "", Prompt: prompt, Implementor: withRound(u.Implementor, round), Checks: CheckBriefs(u.Checks), Verifier: verifiers, MaxRounds: 1, Spend: spend, Rules: json.Absent}
 }
 
 // Affected are the checks a unit's change touching touched runs once it is in a batch: each unit's check whose surfaces the change touches (its own acceptance among them), once each, in plan order.

@@ -7525,6 +7525,86 @@
       "killers": [
         "modules/atlas/thread:ThreadStartsTurnsSwitchesModeEnqueuesAndFences"
       ]
+    },
+    {
+      "name": "atlas-unit-turn-meter-not-recorded",
+      "origin": "ATLAS-RUNS-ONE-REAL-ERGO-UNIT-IN-A-LANE-WORKSPACE",
+      "file": "modules/atlas/unitrun/run.ergo",
+      "from": "\t\t\ttry RecordTurnMeter(store, run, steps.Len(), kept.Get())\n",
+      "to": "\t\t\tlet _ = kept.Get()\n",
+      "rule": "Every model turn of a unit's threads has its context-meter line in the ledger under the unit's name and its thread's session.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/unitrun:AUnitTurnIsMetered"
+        ]
+      },
+      "killers": [
+        "modules/atlas/unitrun:AUnitTurnIsMetered"
+      ]
+    },
+    {
+      "name": "atlas-git-workspace-diffed-against-its-own-head",
+      "origin": "ATLAS-RUNS-ONE-REAL-ERGO-UNIT-IN-A-LANE-WORKSPACE",
+      "file": "modules/atlas/unitrun/run.ergo",
+      "from": "\tlet base = if CommitOf(made) != \"\" { CommitOf(made) } else { strings.TrimSpace(at.Stdout) }\n",
+      "to": "\tlet base = strings.TrimSpace(at.Stdout)\n",
+      "rule": "A git workspace's change is told to the verifier against the commit the run took the tree at, so a committed change is in it.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/unitrun:AGitWorkspaceIsTheTreeItself"
+        ]
+      },
+      "killers": [
+        "modules/atlas/unitrun:AGitWorkspaceIsTheTreeItself"
+      ]
+    },
+    {
+      "name": "atlas-unit-thread-max-tokens-constant",
+      "origin": "ATLAS-RUNS-ONE-REAL-ERGO-UNIT-IN-A-LANE-WORKSPACE",
+      "file": "modules/atlas/unitrun/run.ergo",
+      "from": "{ (m.Value.MaxOutput, m.Value.Context * 2) }",
+      "to": "{ (base.MaxOutputTokens, m.Value.Context * 2) }",
+      "rule": "A unit thread's output limit is its OpenCode Go model's row, never the loop's constant.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/unitrun:AUnitThreadIsToldItsBrief"
+        ]
+      },
+      "killers": [
+        "modules/atlas/unitrun:AUnitThreadIsToldItsBrief"
+      ]
+    },
+    {
+      "name": "atlas-unit-thread-prompt-drops-the-rules",
+      "origin": "ATLAS-RUNS-ONE-REAL-ERGO-UNIT-IN-A-LANE-WORKSPACE",
+      "file": "modules/atlas/unitrun/run.ergo",
+      "from": "{ \"\\n\\nThe rules of this unit:\\n\\(ask.Rules)\" }",
+      "to": "{ \"\" }",
+      "rule": "A unit thread's system prompt carries its brief's rules for its role word for word.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/unitrun:AUnitThreadIsToldItsBrief"
+        ]
+      },
+      "killers": [
+        "modules/atlas/unitrun:AUnitThreadIsToldItsBrief"
+      ]
+    },
+    {
+      "name": "atlas-gateway-input-cache-subtracted-twice",
+      "origin": "ATLAS-RUNS-ONE-REAL-ERGO-UNIT-IN-A-LANE-WORKSPACE",
+      "file": "modules/atlas/providers/direct/meter.ergo",
+      "from": "\tlet uncached = if driver == adapter.AnthropicDirect || seen.InputApart {\n",
+      "to": "\tlet uncached = if driver == adapter.AnthropicDirect {\n",
+      "rule": "An OpenCode gateway's plain input (usage.opencode.tokens.input) is metered as billed; its cache reads are not taken from it a second time.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/providers/direct:AGatewayTurnKeepsItsInputApart"
+        ]
+      },
+      "killers": [
+        "modules/atlas/providers/direct:AGatewayTurnKeepsItsInputApart"
+      ]
     }
   ]
 }
