@@ -53,9 +53,9 @@
       "name": "git-locks-allows-overwrite-acquire",
       "origin": "STD-GIT G-LOCKS",
       "file": "modules/git/locks/host.ergo",
-      "from": "\tlet flags = syscall.O_CREAT | syscall.O_EXCL | syscall.O_WRONLY",
-      "to": "\tlet flags = syscall.O_CREAT | syscall.O_TRUNC | syscall.O_WRONLY",
-      "rule": "HostLockOps.CreateExclusive uses O_CREAT|O_EXCL rather than truncating create so rival holders cannot overwrite a live lock.",
+      "from": "\tlet f = h.files.CreateNew(abs, fs.Shared()) catch {",
+      "to": "\th.files.Remove(abs) catch { case fs.NotFound | fs.Denied | fs.Failed: }\n\tlet f = h.files.CreateNew(abs, fs.Shared()) catch {",
+      "rule": "HostLockOps.CreateExclusive uses fs.Durable.CreateNew (O_CREAT|O_EXCL) rather than a create that opens what is there so rival holders cannot overwrite a live lock.",
       "anchor": {
         "tests": [
           "modules/git/locks:law:RivalLockSuite.RivalCGitLockInterop"
@@ -70,8 +70,8 @@
       "origin": "wf10 U-STORE-GIT-LOCKS-TMP-CLEAN",
       "file": "modules/git/locks/host.ergo",
       "decl": "removeLockTree",
-      "from": "\tr.RemoveAll(filepath.Base(dir)) catch { case go.Error: }",
-      "to": "\tlet _ = r",
+      "from": "\t\tfs.RemoveAll(dir) catch { case fs.Denied | fs.Failed: }",
+      "to": "\t\tlet _ = dir",
       "rule": "Release removes the temporary root HostLockOps made, with the lock files in it, so the law's Present check sees it gone; HostLockOpsCleansTempDir.",
       "anchor": {
         "tests": [

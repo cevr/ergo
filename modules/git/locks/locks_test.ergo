@@ -426,7 +426,7 @@ func runHostGit(runner exec.Host, dir string, args []string, envSlice []string) 
 }
 
 // RivalLockSuite runs real-disk HostLockOps interop against C Git under the
-// native law harness (which supplies go.Foreign to provider implementations).
+// native law harness, through the std fs, os and exec hosts onHostRivalLock binds.
 type RivalLockSuite {
 	RunInterop() bool,
 
@@ -449,7 +449,7 @@ type HostRivalLockSuite {
 	runner   exec.Host,
 } implements RivalLockSuite
 
-let onHostRivalLock = context needs os.TestAmbient | go.Foreign {
+let onHostRivalLock = context needs os.TestAmbient {
 	RivalLockSuite: HostRivalLockSuite{
 		tmpDir:   filepath.Join([]string{os.TestFolder(), "law-disk-rival"}),
 		files:    fs.NewTestHost(),
@@ -458,7 +458,7 @@ let onHostRivalLock = context needs os.TestAmbient | go.Foreign {
 	},
 }
 
-func RunInterop(h HostRivalLockSuite) bool needs go.Foreign {
+func RunInterop(h HostRivalLockSuite) bool {
 	let tmpDir = h.tmpDir
 	fs.MkdirAll(h.files, tmpDir) catch {
 	case fs.Denied | fs.Failed:
@@ -481,7 +481,7 @@ func RunInterop(h HostRivalLockSuite) bool needs go.Foreign {
 
 	let refPath = filepath.Join([]string{tmpDir, ".git", "refs", "heads", "main"})
 	let refLockPath = LockPathOf(refPath)
-	let host = OpenHostLockOps(tmpDir) catch {
+	let host = OpenHostLockOps(h.files, tmpDir) catch {
 	case PathInvalid:
 		return false
 	}
