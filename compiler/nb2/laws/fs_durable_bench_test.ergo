@@ -1,0 +1,995 @@
+import bench
+import compiler/check/modcheck
+import compiler/nativert
+import compiler/nb2/backend
+import compiler/nb2/emit
+import exec
+import filepath
+import fs
+import fstest
+import option
+import os
+import strconv
+import strings
+
+let fsBenchExeMode = fs.Mode{Owner: fs.ReadWriteExecute, Group: fs.NoAccess, Other: fs.NoAccess}
+
+type benchStdHost {
+	Std() fs.Files,
+	Meter(iters int) durableFloorMeter,
+}
+
+type benchStdProvider {
+	files  fs.Files,
+	dir    string,
+	runner exec.Host,
+	writes fs.Host,
+} implements benchStdHost
+
+func Std(p benchStdProvider) fs.Files { p.files }
+
+func Meter(p benchStdProvider, iters int) durableFloorMeter {
+	durableFloorMeter{dir: p.dir, iters: iters, runner: p.runner, writes: p.writes}
+}
+
+func newBenchStdProvider() benchStdProvider needs os.TestAmbient {
+	benchStdProvider{
+		files:  fs.NewTestStd(),
+		dir:    os.TestFolder(),
+		runner: exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ())),
+		writes: fs.NewTestHost(),
+	}
+}
+
+let onBenchHost = context needs os.TestAmbient {
+	benchStdHost: newBenchStdProvider(),
+	fs.Files:     fs.NewTestHost(),
+	fs.Writes:    fs.NewTestHost(),
+	exec.Runner:  exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ())),
+	os.Self:      os.NewTestHost(),
+}
+
+type stdBenchOverlay {
+	primary fs.Files,
+	std     fs.Files,
+} implements fs.Files
+
+func benchOverlayPath(path string) (bool, string) {
+	let clean = filepath.Clean(path)
+	if clean == "/std" {
+		return (true, ".")
+	}
+	if strings.HasPrefix(clean, "/std/") {
+		return (true, clean[5:clean.Len()])
+	}
+	(false, path)
+}
+
+func ReadFile(o stdBenchOverlay, path string) string fails fs.NotFound | fs.Denied | fs.Failed {
+	let (isStd, rel) = benchOverlayPath(path)
+	if isStd {
+		return try o.std.ReadFile(rel)
+	}
+	try o.primary.ReadFile(path)
+}
+
+func ReadDir(o stdBenchOverlay, path string) []string fails fs.NotFound | fs.Denied | fs.Failed {
+	let (isStd, rel) = benchOverlayPath(path)
+	if isStd {
+		return try o.std.ReadDir(rel)
+	}
+	try o.primary.ReadDir(path)
+}
+
+func Stat(o stdBenchOverlay, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
+	let (isStd, rel) = benchOverlayPath(path)
+	if isStd {
+		return try o.std.Stat(rel)
+	}
+	try o.primary.Stat(path)
+}
+
+func Lstat(o stdBenchOverlay, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
+	let (isStd, rel) = benchOverlayPath(path)
+	if isStd {
+		return try o.std.Lstat(rel)
+	}
+	try o.primary.Lstat(path)
+}
+
+func buildNativeStdDriver(src string, stdHost fs.Files) (string, string) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/app") catch {
+	case fs.Denied | fs.Failed:
+		return ("", "mkdir /ws/app")
+	}
+	mem.WriteFile("/ws/ergo.mod", "module benchdrv\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return ("", "write ergo.mod")
+	}
+	mem.WriteFile("/ws/app/main.ergo", src) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return ("", "write main.ergo")
+	}
+	let externs = stdHost.ReadFile("native.externs") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return ("", "read native.externs")
+	}
+	let ov = stdBenchOverlay{primary: mem, std: stdHost}
+	let loaded = with context { fs.Files: ov, modcheck.Expander: modcheck.NoDerives } {
+		LoadPackages("/ws", "/std", []string{"./app"}) catch {
+		case LoadError as e:
+			return ("", "LoadPackages: " + e.Why)
+		}
+	}
+	let img = backend.BuildFor(emit.LinuxAmd64, loaded.Program, "benchdrv/app", externs) catch {
+	case backend.Refused as r:
+		return ("", "BuildFor refused: " + r.Why)
+	}
+	(img, "")
+}
+
+func allocDriverSource() string {
+	strings.Join([]string{
+		"import fs",
+		"import io",
+		"import os",
+		"import strconv",
+		"import testing/allocs",
+		"",
+		"extern go github.com/cevr/ergo/runtime/v1.AllocsPerRun func rawAllocsPerRun(runs int, f func()) int",
+		"",
+		"type localAllocs {} implements allocs.Allocs",
+		"",
+		"func PerRun(_ localAllocs, runs int, f func()) int { rawAllocsPerRun(runs, f) }",
+		"",
+		"type Stop { Code int }",
+		"",
+		"func measure(work string) string fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.Escapes needs allocs.Allocs | fs.Durable | fs.Writes | os.Ambient {",
+		"\tlet h = fs.NewHost()",
+		"\tlet r = fs.DurableRoot(try fs.OpenRoot(work))",
+		"\tlet runs = 10",
+		"\tlet wdPath = work + \"/wd\"",
+		"\tlet wdmPath = work + \"/wdm\"",
+		"\tlet sfPath = work + \"/sf\"",
+		"\ttry fs.Durable.WriteDurable(sfPath, \"seed\")",
+		"\tlet mut wnPaths = []string{}",
+		"\tlet mut cnPaths = []string{}",
+		"\tfor i in 0..(runs + 2) {",
+		"\t\twnPaths = wnPaths.Append(work + \"/wn_\" + strconv.Itoa(i))",
+		"\t\tcnPaths = cnPaths.Append(work + \"/cn_\" + strconv.Itoa(i))",
+		"\t}",
+		"\tlet aWD = allocs.Allocs.PerRun(runs, func() {",
+		"\t\th.WriteDurable(wdPath, \"hello\") catch { case fs.NotFound | fs.Denied | fs.Failed: }",
+		"\t})",
+		"\tlet aWDM = allocs.Allocs.PerRun(runs, func() {",
+		"\t\th.WriteDurableMode(wdmPath, \"hello\", fs.Private()) catch { case fs.NotFound | fs.Denied | fs.Failed: }",
+		"\t})",
+		"\tlet mut wnIdx = 0",
+		"\tlet aWNF = allocs.Allocs.PerRun(runs, func() {",
+		"\t\tlet p = wnPaths[wnIdx]",
+		"\t\twnIdx = wnIdx + 1",
+		"\t\th.WriteNewFile(p, \"hello\", fs.Private()) catch { case fs.NotFound | fs.Denied | fs.Failed | fs.Exists: }",
+		"\t})",
+		"\tlet aSF = allocs.Allocs.PerRun(runs, func() {",
+		"\t\th.SyncFile(sfPath) catch { case fs.NotFound | fs.Denied | fs.Failed: }",
+		"\t})",
+		"\tlet aSD = allocs.Allocs.PerRun(runs, func() {",
+		"\t\th.SyncDir(work) catch { case fs.NotFound | fs.Denied | fs.Failed: }",
+		"\t})",
+		"\tlet mut cnIdx = 0",
+		"\tlet aCN = allocs.Allocs.PerRun(runs, func() {",
+		"\t\tlet p = cnPaths[cnIdx]",
+		"\t\tcnIdx = cnIdx + 1",
+		"\t\tlet f = h.CreateNew(p, fs.Private()) catch { case fs.NotFound | fs.Denied | fs.Failed | fs.Exists: return }",
+		"\t\tf.Write(\"hello\") catch { case fs.Denied | fs.Failed: }",
+		"\t\tf.SyncData() catch { case fs.Denied | fs.Failed: }",
+		"\t\tf.Close()",
+		"\t})",
+		"\tlet aRWD = allocs.Allocs.PerRun(runs, func() {",
+		"\t\tr.WriteDurable(\"rwd\", \"hello\") catch { case fs.NotFound | fs.Denied | fs.Failed | fs.Escapes: }",
+		"\t})",
+		"\tlet aRSD = allocs.Allocs.PerRun(runs, func() {",
+		"\t\tr.SyncDir(\".\") catch { case fs.NotFound | fs.Denied | fs.Failed | fs.Escapes: }",
+		"\t})",
+		"\t\"\\(aWD) \\(aWDM) \\(aWNF) \\(aSF) \\(aSD) \\(aCN) \\(aRWD) \\(aRSD)\"",
+		"}",
+		"",
+		"func main() fails Stop needs Ambient {",
+		"\tlet args = with context { os.Process: os.NewHost() } { os.Process.Args() }",
+		"\tlet work = args[0]",
+		"\twith context { io.Stdout: io.NewHost(), allocs.Allocs: localAllocs, fs.Durable: fs.NewHost(), fs.Writes: fs.NewHost() } {",
+		"\t\tlet out = measure(work) catch {",
+		"\t\tcase fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.Escapes:",
+		"\t\t\tio.Stdout.Print(\"ERR\\n\")",
+		"\t\t\treturn Stop{Code: 2}",
+		"\t\t}",
+		"\t\tio.Stdout.Print(out + \"\\n\")",
+		"\t}",
+		"}",
+	}, "\n") + "\n"
+}
+
+func freeStartCSource() string {
+	strings.Join([]string{
+		"#include \"ergo_os.h\"",
+		"__asm__(",
+		"    \".text\\n\"",
+		"    \".globl _start\\n\"",
+		"    \"_start:\\n\"",
+		"    \"\\txor %ebp, %ebp\\n\"",
+		"    \"\\tmov (%rsp), %r12\\n\"",
+		"    \"\\tlea 8(%rsp), %r13\\n\"",
+		"    \"\\tlea 8(%r13,%r12,8), %r14\\n\"",
+		"    \"\\tand $-16, %rsp\\n\"",
+		"    \"\\tmov %r12, %rdi\\n\"",
+		"    \"\\tmov %r13, %rsi\\n\"",
+		"    \"\\tmov %r14, %rdx\\n\"",
+		"    \"\\tcall ergo_rt_init\\n\"",
+		"    \"\\tmov %r12, %rdi\\n\"",
+		"    \"\\tmov %r13, %rsi\\n\"",
+		"    \"\\tmov %r14, %rdx\\n\"",
+		"    \"\\tcall main\\n\"",
+		"    \"\\tmov %eax, %edi\\n\"",
+		"    \"\\tmov $231, %eax\\n\"",
+		"    \"\\tsyscall\\n\"",
+		"    \"\\thlt\\n\");",
+	}, "\n") + "\n"
+}
+
+func syscallAuditCSource() string {
+	strings.Join([]string{
+		"#include \"ergo_os.h\"",
+		"#include \"ergo_rt.h\"",
+		"",
+		"typedef struct ErgoHostFileRes {",
+		"    int64_t slot;",
+		"    int64_t err;",
+		"} ErgoHostFileRes;",
+		"",
+		"typedef struct ErgoRootOpen {",
+		"    void *h;",
+		"    int64_t err;",
+		"    ErgoStr reason;",
+		"} ErgoRootOpen;",
+		"",
+		"typedef struct ErgoRootWriteRes {",
+		"    int64_t slot;",
+		"    int64_t err;",
+		"    ErgoStr reason;",
+		"} ErgoRootWriteRes;",
+		"",
+		"int64_t ergo_fs_write_file(const uint8_t *p, int64_t n, const uint8_t *t, int64_t tn, int64_t perm, int64_t how);",
+		"ErgoHostFileRes ergo_fs_file_op(int64_t slot, const uint8_t *p, int64_t n, int64_t perm, int64_t how);",
+		"ErgoRootOpen ergo_root_open(const uint8_t *p, int64_t n);",
+		"void ergo_root_close(void *h);",
+		"ErgoRootWriteRes ergo_root_write(void *h, const uint8_t *p, int64_t n, const uint8_t *q, int64_t m, int64_t perm, int64_t how);",
+		"int64_t ergo_sys_write(int32_t fd, const void *buf, size_t n);",
+		"int64_t ergo_sys_fstat(int32_t fd, void *st);",
+		"",
+		"typedef struct AuditKStat {",
+		"    uint64_t dev;",
+		"    uint64_t ino;",
+		"    uint64_t nlink;",
+		"    uint32_t mode;",
+		"    uint32_t uid;",
+		"    uint32_t gid;",
+		"    uint32_t pad0;",
+		"    uint64_t rdev;",
+		"    int64_t size;",
+		"    int64_t rest[12];",
+		"} AuditKStat;",
+		"",
+		"int64_t __real_ergo_sys_fsync(int32_t fd);",
+		"int64_t __real_ergo_sys_fdatasync(int32_t fd);",
+		"int64_t __real_ergo_sys_openat(int32_t dirfd, const char *path, int32_t flags, uint32_t mode);",
+		"int64_t __real_ergo_sys_close(int32_t fd);",
+		"",
+		"static int64_t g_fsync = 0;",
+		"static int64_t g_dir_fsync = 0;",
+		"static int64_t g_fdatasync = 0;",
+		"static int64_t g_openat = 0;",
+		"static int64_t g_close = 0;",
+		"",
+		"int64_t __wrap_ergo_sys_openat(int32_t dirfd, const char *path, int32_t flags, uint32_t mode) {",
+		"    g_openat++;",
+		"    return __real_ergo_sys_openat(dirfd, path, flags, mode);",
+		"}",
+		"",
+		"int64_t __wrap_ergo_sys_close(int32_t fd) {",
+		"    g_close++;",
+		"    return __real_ergo_sys_close(fd);",
+		"}",
+		"",
+		"int64_t __wrap_ergo_sys_fsync(int32_t fd) {",
+		"    g_fsync++;",
+		"    AuditKStat st;",
+		"    if (ergo_sys_fstat(fd, &st) == 0 && (st.mode & 0170000u) == 0040000u) {",
+		"        g_dir_fsync++;",
+		"    }",
+		"    return __real_ergo_sys_fsync(fd);",
+		"}",
+		"",
+		"int64_t __wrap_ergo_sys_fdatasync(int32_t fd) {",
+		"    g_fdatasync++;",
+		"    return __real_ergo_sys_fdatasync(fd);",
+		"}",
+		"",
+		"static void reset_counts(void) {",
+		"    g_fsync = 0;",
+		"    g_dir_fsync = 0;",
+		"    g_fdatasync = 0;",
+		"    g_openat = 0;",
+		"    g_close = 0;",
+		"}",
+		"",
+		"static size_t cstr_len(const char *s) {",
+		"    size_t n = 0;",
+		"    while (s[n] != 0) n++;",
+		"    return n;",
+		"}",
+		"",
+		"static void join_path(char *out, const char *dir, const char *name) {",
+		"    size_t i = 0;",
+		"    while (dir[i] != 0) { out[i] = dir[i]; i++; }",
+		"    out[i++] = '/';",
+		"    size_t j = 0;",
+		"    while (name[j] != 0) { out[i++] = name[j++]; }",
+		"    out[i] = 0;",
+		"}",
+		"",
+		"static void put_str(const char *s) {",
+		"    (void)ergo_sys_write(1, s, cstr_len(s));",
+		"}",
+		"",
+		"static void put_i64(int64_t v) {",
+		"    char buf[32];",
+		"    int n = 0;",
+		"    uint64_t uv = v < 0 ? (uint64_t)(-v) : (uint64_t)v;",
+		"    if (uv == 0) buf[n++] = '0';",
+		"    while (uv > 0) { buf[n++] = (char)('0' + (uv % 10u)); uv /= 10u; }",
+		"    if (v < 0) buf[n++] = '-';",
+		"    for (int i = 0; i < n / 2; i++) {",
+		"        char t = buf[i]; buf[i] = buf[n - 1 - i]; buf[n - 1 - i] = t;",
+		"    }",
+		"    (void)ergo_sys_write(1, buf, (size_t)n);",
+		"}",
+		"",
+		"static void emit_row(const char *tag, int64_t err, uint64_t allocs) {",
+		"    put_str(tag); put_str(\"=\");",
+		"    put_i64(err); put_str(\",\");",
+		"    put_i64(g_fsync); put_str(\",\");",
+		"    put_i64(g_dir_fsync); put_str(\",\");",
+		"    put_i64(g_fdatasync); put_str(\",\");",
+		"    put_i64(g_openat); put_str(\",\");",
+		"    put_i64(g_close); put_str(\",\");",
+		"    put_i64((int64_t)allocs);",
+		"    put_str(\" \");",
+		"}",
+		"",
+		"int main(int argc, char **argv, char **envp) {",
+		"    (void)envp;",
+		"    if (argc < 2) return 2;",
+		"    const char *dir = argv[1];",
+		"    char p_wf[1024], p_app[1024], p_oe[1024], p_sd[1024], p_wd[1024], p_wnf[1024];",
+		"    join_path(p_wf, dir, \"wf\");",
+		"    join_path(p_app, dir, \"app\");",
+		"    join_path(p_oe, dir, \"oe\");",
+		"    join_path(p_sd, dir, \"sd\");",
+		"    join_path(p_wd, dir, \"wd\");",
+		"    join_path(p_wnf, dir, \"wnf\");",
+		"    const uint8_t *pay = (const uint8_t *)\"abc\";",
+		"",
+		"    /* Seed files for OpenExisting and SyncData */",
+		"    (void)ergo_fs_write_file((const uint8_t *)p_oe, (int64_t)cstr_len(p_oe), pay, 3, 0600, 0);",
+		"    ErgoHostFileRes sdr = ergo_fs_file_op(-1, (const uint8_t *)p_sd, (int64_t)cstr_len(p_sd), 0600, 0);",
+		"    if (sdr.err != 0) return 3;",
+		"    (void)ergo_fs_file_op(sdr.slot, pay, 3, 0, 3);",
+		"",
+		"    ErgoRootOpen ro = ergo_root_open((const uint8_t *)dir, (int64_t)cstr_len(dir));",
+		"    if (ro.err != 0) return 4;",
+		"",
+		"    /* 1. WriteFile (how=0): 1 file fsync, 0 dir fsync, 0 fdatasync, 0 allocs */",
+		"    reset_counts();",
+		"    uint64_t a0 = ergo_alloc_stats().allocs;",
+		"    int64_t e_wf = ergo_fs_write_file((const uint8_t *)p_wf, (int64_t)cstr_len(p_wf), pay, 3, 0600, 0);",
+		"    uint64_t a1 = ergo_alloc_stats().allocs;",
+		"    emit_row(\"wf\", e_wf, a1 - a0);",
+		"",
+		"    /* 2. AppendFile (how=2): 0 fsync, 0 fdatasync, 0 allocs */",
+		"    reset_counts();",
+		"    a0 = ergo_alloc_stats().allocs;",
+		"    int64_t e_app = ergo_fs_write_file((const uint8_t *)p_app, (int64_t)cstr_len(p_app), pay, 3, 0600, 2);",
+		"    a1 = ergo_alloc_stats().allocs;",
+		"    emit_row(\"app\", e_app, a1 - a0);",
+		"",
+		"    /* 3. OpenExisting + Write + Close: 0 fsync, 0 fdatasync, 0 allocs */",
+		"    reset_counts();",
+		"    a0 = ergo_alloc_stats().allocs;",
+		"    ErgoHostFileRes oe = ergo_fs_file_op(-1, (const uint8_t *)p_oe, (int64_t)cstr_len(p_oe), 0, 1);",
+		"    int64_t e_oe = oe.err;",
+		"    if (e_oe == 0) e_oe = ergo_fs_file_op(oe.slot, pay, 3, 0, 3).err;",
+		"    int64_t e_oec = oe.slot >= 0 ? ergo_fs_file_op(oe.slot, pay, 0, 0, 6).err : 0;",
+		"    if (e_oe == 0) e_oe = e_oec;",
+		"    a1 = ergo_alloc_stats().allocs;",
+		"    emit_row(\"oe\", e_oe, a1 - a0);",
+		"",
+		"    /* 4. File.SyncData (how=5): 1 fdatasync, 0 fsync, 0 allocs */",
+		"    reset_counts();",
+		"    a0 = ergo_alloc_stats().allocs;",
+		"    int64_t e_sd = ergo_fs_file_op(sdr.slot, pay, 0, 0, 5).err;",
+		"    a1 = ergo_alloc_stats().allocs;",
+		"    emit_row(\"sd\", e_sd, a1 - a0);",
+		"    (void)ergo_fs_file_op(sdr.slot, pay, 0, 0, 6);",
+		"",
+		"    /* 5. WriteDurable (how=3): 2 fsync (1 file + 1 dir), 0 fdatasync, 0 allocs */",
+		"    reset_counts();",
+		"    a0 = ergo_alloc_stats().allocs;",
+		"    int64_t e_wd = ergo_fs_write_file((const uint8_t *)p_wd, (int64_t)cstr_len(p_wd), pay, 3, 0, 3);",
+		"    a1 = ergo_alloc_stats().allocs;",
+		"    emit_row(\"wd\", e_wd, a1 - a0);",
+		"",
+		"    /* 6. WriteNewFile (how=5): 2 fsync (1 file + 1 dir), 0 fdatasync, 0 allocs */",
+		"    reset_counts();",
+		"    a0 = ergo_alloc_stats().allocs;",
+		"    int64_t e_wnf = ergo_fs_write_file((const uint8_t *)p_wnf, (int64_t)cstr_len(p_wnf), pay, 3, 0600, 5);",
+		"    a1 = ergo_alloc_stats().allocs;",
+		"    emit_row(\"wnf\", e_wnf, a1 - a0);",
+		"",
+		"    /* 7. DurableRoot.WriteDurable (how=3): 2 fsync, 2 fewer openat/close than path-level WriteDurable */",
+		"    reset_counts();",
+		"    ErgoRootWriteRes rw = ergo_root_write(ro.h, (const uint8_t *)\"rwd\", 3, pay, 3, 0, 3);",
+		"    emit_row(\"rwd\", rw.err, 0);",
+		"",
+		"    /* 8. DurableRoot.SyncDir(\".\") (how=7): 1 fsync, 0 openat, 0 close */",
+		"    reset_counts();",
+		"    ErgoRootWriteRes rs = ergo_root_write(ro.h, (const uint8_t *)\".\", 1, pay, 0, 0, 7);",
+		"    emit_row(\"rsd\", rs.err, 0);",
+		"",
+		"    put_str(\"\\n\");",
+		"    ergo_root_close(ro.h);",
+		"    return 0;",
+		"}",
+	}, "\n") + "\n"
+}
+
+func parseIntsSpace(s string) ([]int, bool) {
+	let mut out = []int{}
+	for tok in strings.Fields(s) {
+		let v = strconv.Atoi(tok) catch {
+		case strconv.Malformed | strconv.OutOfRange:
+			return ([]int{}, false)
+		}
+		out = out.Append(v)
+	}
+	(out, true)
+}
+
+func parseAuditTag(line string, tag string) ([]int, bool) {
+	let prefix = tag + "="
+	for tok in strings.Fields(line) {
+		if !strings.HasPrefix(tok, prefix) {
+			continue
+		}
+		let rest = tok[prefix.Len():tok.Len()]
+		let parts = strings.Split(rest, ",")
+		let mut vals = []int{}
+		for p in parts {
+			let v = strconv.Atoi(p) catch {
+			case strconv.Malformed | strconv.OutOfRange:
+				return ([]int{}, false)
+			}
+			vals = vals.Append(v)
+		}
+		return (vals, vals.Len() == 7)
+	}
+	([]int{}, false)
+}
+
+func checkSyscallAuditLine(line string) bool {
+	let (wf, okWF) = parseAuditTag(line, "wf")
+	let (app, okApp) = parseAuditTag(line, "app")
+	let (oe, okOE) = parseAuditTag(line, "oe")
+	let (sd, okSD) = parseAuditTag(line, "sd")
+	let (wd, okWD) = parseAuditTag(line, "wd")
+	let (wnf, okWNF) = parseAuditTag(line, "wnf")
+	let (rwd, okRWD) = parseAuditTag(line, "rwd")
+	let (rsd, okRSD) = parseAuditTag(line, "rsd")
+	if !(okWF && okApp && okOE && okSD && okWD && okWNF && okRWD && okRSD) {
+		return false
+	}
+	// Each tuple is [err, fsync, dir_fsync, fdatasync, openat, close, allocs].
+	if wf[0] != 0 || wf[1] != 1 || wf[2] != 0 || wf[3] != 0 || wf[6] != 0 {
+		return false
+	}
+	if app[0] != 0 || app[1] != 0 || app[2] != 0 || app[3] != 0 || app[6] != 0 {
+		return false
+	}
+	if oe[0] != 0 || oe[1] != 0 || oe[2] != 0 || oe[3] != 0 || oe[6] != 0 {
+		return false
+	}
+	if sd[0] != 0 || sd[1] != 0 || sd[2] != 0 || sd[3] != 1 || sd[6] != 0 {
+		return false
+	}
+	if wd[0] != 0 || wd[1] != 2 || wd[2] != 1 || wd[3] != 0 || wd[4] != 2 || wd[5] != 2 || wd[6] != 0 {
+		return false
+	}
+	if wnf[0] != 0 || wnf[1] != 2 || wnf[2] != 1 || wnf[3] != 0 || wnf[4] != 2 || wnf[5] != 2 || wnf[6] != 0 {
+		return false
+	}
+	if rwd[0] != 0 || rwd[1] != 2 || rwd[2] != 1 || rwd[3] != 0 || (wd[4]+wd[5])-(rwd[4]+rwd[5]) != 2 {
+		return false
+	}
+	if rsd[0] != 0 || rsd[1] != 1 || rsd[2] != 1 || rsd[3] != 0 || rsd[4] != 0 || rsd[5] != 0 {
+		return false
+	}
+	true
+}
+
+func runAllocAndSyscallAudit() (bool, string) needs benchStdHost | fs.Writes | exec.Runner | os.Self {
+	let dir = os.Self.HomeDir() catch {
+	case os.NoDir:
+		return (false, "no homedir")
+	}
+	let (img, berr) = buildNativeStdDriver(allocDriverSource(), benchStdHost.Std())
+	if berr != "" {
+		return (false, berr)
+	}
+	fs.Writes.MkdirAll("allocwork") catch {
+	case fs.Denied | fs.Failed:
+		return (false, "mkdir allocwork")
+	}
+	fs.Writes.WriteFileMode("alloc_drv", img, fsBenchExeMode) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return (false, "write alloc_drv")
+	}
+	let ar = exec.Runner.Run(exec.New("/usr/bin/prlimit", []string{"--as=268435456", "--cpu=20", "--", dir + "/alloc_drv", dir + "/allocwork"})) catch {
+	case exec.NotFound | exec.Denied | exec.Failed:
+		return (false, "exec alloc_drv")
+	}
+	if ar.Status != 0 {
+		return (false, "alloc_drv status=\(ar.Status) stderr=\(ar.Stderr)")
+	}
+	let (allocs, okAllocs) = parseIntsSpace(ar.Stdout)
+	if !okAllocs || allocs.Len() != 8 {
+		return (false, "bad alloc_drv stdout: " + ar.Stdout)
+	}
+	// Path-level Durable operations allocate 0 heap objects per call.
+	// Note: allocs[5] (CreateNew+Write+SyncData+Close) measures 4 (1 EmitIfaceMake
+	// box in emit/iface.ergo:37 + 3 dead OFuncRef closure allocs in
+	// fromcheck/caps.ergo:1096, outside std/fs), and allocs[6..7] (DurableRoot)
+	// measure 3 and 1 (nativert/ergo_fs.c); neither defect is pinned here.
+	if allocs[0] != 0 || allocs[1] != 0 || allocs[2] != 0 || allocs[3] != 0 || allocs[4] != 0 {
+		return (false, "path-level allocs want 0,0,0,0,0 got " + ar.Stdout)
+	}
+
+	let goodSample = "wf=0,1,0,0,1,1,0 app=0,0,0,0,1,1,0 oe=0,0,0,0,1,1,0 sd=0,0,0,1,0,0,0 wd=0,2,1,0,2,2,0 wnf=0,2,1,0,2,2,0 rwd=0,2,1,0,1,1,0 rsd=0,1,1,0,0,0,0"
+	let droppedSyncSample = "wf=0,1,0,0,1,1,0 app=0,0,0,0,1,1,0 oe=0,0,0,0,1,1,0 sd=0,0,0,1,0,0,0 wd=0,1,0,0,2,2,0 wnf=0,2,1,0,2,2,0 rwd=0,2,1,0,1,1,0 rsd=0,1,1,0,0,0,0"
+	let unrequestedSyncSample = "wf=0,1,0,0,1,1,0 app=0,1,0,0,1,1,0 oe=0,0,0,0,1,1,0 sd=0,0,0,1,0,0,0 wd=0,2,1,0,2,2,0 wnf=0,2,1,0,2,2,0 rwd=0,2,1,0,1,1,0 rsd=0,1,1,0,0,0,0"
+	if !checkSyscallAuditLine(goodSample) || checkSyscallAuditLine(droppedSyncSample) || checkSyscallAuditLine(unrequestedSyncSample) {
+		return (false, "syscall audit predicate failed self-check")
+	}
+
+	// Build and run freestanding C syscall-audit driver over PrebuiltLinuxAmd64.
+	fs.Writes.MkdirAll("auditwork") catch {
+	case fs.Denied | fs.Failed:
+		return (false, "mkdir auditwork")
+	}
+	for h in nativert.Headers() {
+		fs.Writes.WriteFile(h.Name, h.Bytes.Text()) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return (false, "write header " + h.Name)
+		}
+	}
+	let mut objs = []string{}
+	for i, b in nativert.PrebuiltLinuxAmd64() {
+		let objName = "rt_" + strconv.Itoa(i) + ".o"
+		fs.Writes.WriteFile(objName, b.Text()) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return (false, "write " + objName)
+		}
+		objs = objs.Append(objName)
+	}
+	fs.Writes.WriteFile("free_start.c", freeStartCSource()) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return (false, "write free_start.c")
+	}
+	fs.Writes.WriteFile("audit.c", syscallAuditCSource()) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return (false, "write audit.c")
+	}
+	let ccStart = exec.Runner.Run(exec.New("/usr/bin/cc", nativert.FreestandingFlagsFor("free_start.c", dir).Concat([]string{"-c", "-o", "free_start.c.o", "free_start.c"}))) catch {
+	case exec.NotFound | exec.Denied | exec.Failed:
+		return (false, "cc free_start.c")
+	}
+	if ccStart.Status != 0 {
+		return (false, "cc free_start.c failed: " + ccStart.Stderr)
+	}
+	let ccAudit = exec.Runner.Run(exec.New("/usr/bin/cc", nativert.FreestandingFlagsFor("audit.c", dir).Concat([]string{"-c", "-o", "audit.c.o", "audit.c"}))) catch {
+	case exec.NotFound | exec.Denied | exec.Failed:
+		return (false, "cc audit.c")
+	}
+	if ccAudit.Status != 0 {
+		return (false, "cc audit.c failed: " + ccAudit.Stderr)
+	}
+	let linkArgs = []string{
+		"-nostdlib",
+		"-static",
+		"-no-pie",
+		"-Wl,--wrap=ergo_sys_fsync,--wrap=ergo_sys_fdatasync,--wrap=ergo_sys_openat,--wrap=ergo_sys_close",
+		"-o",
+		"audit_drv",
+	}.Concat(objs).Concat([]string{"free_start.c.o", "audit.c.o"})
+	let lr = exec.Runner.Run(exec.New("/usr/bin/cc", linkArgs)) catch {
+	case exec.NotFound | exec.Denied | exec.Failed:
+		return (false, "link audit_drv")
+	}
+	if lr.Status != 0 {
+		return (false, "link audit_drv failed: " + lr.Stderr)
+	}
+	let sr = exec.Runner.Run(exec.New("/usr/bin/prlimit", []string{"--as=268435456", "--cpu=20", "--", dir + "/audit_drv", dir + "/auditwork"})) catch {
+	case exec.NotFound | exec.Denied | exec.Failed:
+		return (false, "exec audit_drv")
+	}
+	if sr.Status != 0 {
+		return (false, "audit_drv status=\(sr.Status) stderr=\(sr.Stderr)")
+	}
+	if !checkSyscallAuditLine(sr.Stdout) {
+		return (false, "syscall audit mismatch: " + sr.Stdout)
+	}
+	(true, "")
+}
+
+func nativeBenchDriverSource() string {
+	strings.Join([]string{
+		"import fs",
+		"import io",
+		"import os",
+		"import strconv",
+		"import time",
+		"",
+		"type Stop { Code int }",
+		"",
+		"func runBlock(work string, tag string, iters int) string fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.Escapes needs fs.Durable | time.Clock | os.Ambient {",
+		"\tlet r = fs.DurableRoot(try fs.OpenRoot(work))",
+		"\tlet wdPath = work + \"/wd_\" + tag",
+		"\tlet mut wnPaths = []string{}",
+		"\tfor i in 0..iters {",
+		"\t\twnPaths = wnPaths.Append(work + \"/wn_\" + tag + \"_\" + strconv.Itoa(i))",
+		"\t}",
+		"\tlet t0 = time.Clock.Now()",
+		"\tfor _ in 0..iters {",
+		"\t\ttry fs.Durable.WriteDurable(wdPath, \"payload-durable-floor\")",
+		"\t}",
+		"\tlet dWD = int64(time.Clock.Elapsed(t0))",
+		"\tlet t1 = time.Clock.Now()",
+		"\tfor i in 0..iters {",
+		"\t\ttry fs.Durable.WriteNewFile(wnPaths[i], \"payload-durable-floor\", fs.Private())",
+		"\t}",
+		"\tlet dWNF = int64(time.Clock.Elapsed(t1))",
+		"\tlet rwdName = \"rwd_\" + tag",
+		"\tlet t2 = time.Clock.Now()",
+		"\tfor _ in 0..iters {",
+		"\t\ttry r.WriteDurable(rwdName, \"payload-durable-floor\")",
+		"\t}",
+		"\tlet dRWD = int64(time.Clock.Elapsed(t2))",
+		"\t\"\\(dWD) \\(dWNF) \\(dRWD)\"",
+		"}",
+		"",
+		"func main() fails Stop needs Ambient {",
+		"\tlet args = with context { os.Process: os.NewHost() } { os.Process.Args() }",
+		"\tlet work = args[0]",
+		"\tlet tag = args[1]",
+		"\tlet iters = strconv.Atoi(args[2]) catch {",
+		"\tcase strconv.Malformed | strconv.OutOfRange:",
+		"\t\treturn Stop{Code: 2}",
+		"\t}",
+		"\twith context { io.Stdout: io.NewHost(), fs.Durable: fs.NewHost(), time.Clock: time.NewHost() } {",
+		"\t\tlet out = runBlock(work, tag, iters) catch {",
+		"\t\tcase fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.Escapes:",
+		"\t\t\tio.Stdout.Print(\"ERR\\n\")",
+		"\t\t\treturn Stop{Code: 3}",
+		"\t\t}",
+		"\t\tio.Stdout.Print(out + \"\\n\")",
+		"\t}",
+		"}",
+	}, "\n") + "\n"
+}
+
+func goOracleSource() string {
+	strings.Join([]string{
+		"package main",
+		"",
+		"import (",
+		"\t\"fmt\"",
+		"\t\"os\"",
+		"\t\"path/filepath\"",
+		"\t\"strconv\"",
+		"\t\"time\"",
+		")",
+		"",
+		"func writeDurable(path string, data []byte) error {",
+		"\tdir := filepath.Dir(path)",
+		"\tf, err := os.CreateTemp(dir, filepath.Base(path)+\".tmp*\")",
+		"\tif err != nil {",
+		"\t\treturn err",
+		"\t}",
+		"\ttmp := f.Name()",
+		"\t_, err = f.Write(data)",
+		"\tif err == nil {",
+		"\t\terr = f.Sync()",
+		"\t}",
+		"\tif cerr := f.Close(); err == nil {",
+		"\t\terr = cerr",
+		"\t}",
+		"\tif err == nil {",
+		"\t\terr = os.Rename(tmp, path)",
+		"\t}",
+		"\tif err != nil {",
+		"\t\t_ = os.Remove(tmp)",
+		"\t\treturn err",
+		"\t}",
+		"\td, err := os.Open(dir)",
+		"\tif err != nil {",
+		"\t\treturn err",
+		"\t}",
+		"\terr = d.Sync()",
+		"\tif cerr := d.Close(); err == nil {",
+		"\t\terr = cerr",
+		"\t}",
+		"\treturn err",
+		"}",
+		"",
+		"func writeNewFile(path string, data []byte) error {",
+		"\tf, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)",
+		"\tif err != nil {",
+		"\t\treturn err",
+		"\t}",
+		"\terr = f.Chmod(0o600)",
+		"\tif err == nil {",
+		"\t\t_, err = f.Write(data)",
+		"\t}",
+		"\tif err == nil {",
+		"\t\terr = f.Sync()",
+		"\t}",
+		"\tif cerr := f.Close(); err == nil {",
+		"\t\terr = cerr",
+		"\t}",
+		"\tif err != nil {",
+		"\t\t_ = os.Remove(path)",
+		"\t\treturn err",
+		"\t}",
+		"\td, err := os.Open(filepath.Dir(path))",
+		"\tif err != nil {",
+		"\t\treturn err",
+		"\t}",
+		"\terr = d.Sync()",
+		"\tif cerr := d.Close(); err == nil {",
+		"\t\terr = cerr",
+		"\t}",
+		"\treturn err",
+		"}",
+		"",
+		"func rootWriteDurable(root *os.Root, dir string, name string, data []byte) error {",
+		"\ttmp := name + \".tmp\"",
+		"\tf, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)",
+		"\tif err != nil {",
+		"\t\treturn err",
+		"\t}",
+		"\t_, err = f.Write(data)",
+		"\tif err == nil {",
+		"\t\terr = f.Sync()",
+		"\t}",
+		"\tif cerr := f.Close(); err == nil {",
+		"\t\terr = cerr",
+		"\t}",
+		"\tif err == nil {",
+		"\t\terr = root.Rename(tmp, name)",
+		"\t}",
+		"\tif err != nil {",
+		"\t\t_ = root.Remove(tmp)",
+		"\t\treturn err",
+		"\t}",
+		"\td, err := os.Open(dir)",
+		"\tif err != nil {",
+		"\t\treturn err",
+		"\t}",
+		"\terr = d.Sync()",
+		"\tif cerr := d.Close(); err == nil {",
+		"\t\terr = cerr",
+		"\t}",
+		"\treturn err",
+		"}",
+		"",
+		"func main() {",
+		"\twork := os.Args[1]",
+		"\ttag := os.Args[2]",
+		"\titers, _ := strconv.Atoi(os.Args[3])",
+		"\tpayload := []byte(\"payload-durable-floor\")",
+		"\troot, err := os.OpenRoot(work)",
+		"\tif err != nil {",
+		"\t\tos.Exit(2)",
+		"\t}",
+		"\tdefer root.Close()",
+		"\twdPath := filepath.Join(work, \"wd_\"+tag)",
+		"\twnPaths := make([]string, iters)",
+		"\tfor i := 0; i < iters; i++ {",
+		"\t\twnPaths[i] = filepath.Join(work, \"wn_\"+tag+\"_\"+strconv.Itoa(i))",
+		"\t}",
+		"\tt0 := time.Now()",
+		"\tfor i := 0; i < iters; i++ {",
+		"\t\tif err := writeDurable(wdPath, payload); err != nil {",
+		"\t\t\tos.Exit(3)",
+		"\t\t}",
+		"\t}",
+		"\tdWD := time.Since(t0).Nanoseconds()",
+		"\tt1 := time.Now()",
+		"\tfor i := 0; i < iters; i++ {",
+		"\t\tif err := writeNewFile(wnPaths[i], payload); err != nil {",
+		"\t\t\tos.Exit(4)",
+		"\t\t}",
+		"\t}",
+		"\tdWNF := time.Since(t1).Nanoseconds()",
+		"\trwdName := \"rwd_\" + tag",
+		"\tt2 := time.Now()",
+		"\tfor i := 0; i < iters; i++ {",
+		"\t\tif err := rootWriteDurable(root, work, rwdName, payload); err != nil {",
+		"\t\t\tos.Exit(5)",
+		"\t\t}",
+		"\t}",
+		"\tdRWD := time.Since(t2).Nanoseconds()",
+		"\tfmt.Printf(\"%d %d %d\\n\", dWD, dWNF, dRWD)",
+		"}",
+	}, "\n") + "\n"
+}
+
+type durableFloorMeter {
+	dir    string,
+	iters  int,
+	runner exec.Host,
+	writes fs.Host,
+} implements bench.Meter
+
+func Measure(m durableFloorMeter, b bench.Block, series []bench.Series) []bench.Sample {
+	let mut lost = []bench.Sample{}
+	for _ in series {
+		lost = lost.Append(bench.Lost{bench.NoMetric})
+	}
+	let sideTag = match b.Side {
+	case bench.Base:
+		"base"
+	case bench.Head:
+		"head"
+	}
+	let warmTag = if b.Warm { "w" } else { "p" }
+	let tag = "\(sideTag)_\(warmTag)_\(b.Number)"
+	let workRel = "work_" + tag
+	m.writes.MkdirAll(workRel) catch {
+	case fs.Denied | fs.Failed:
+		return lost
+	}
+	let workDir = m.dir + "/" + workRel
+	let args = match b.Side {
+	case bench.Base:
+		[]string{"--cpu=20", "--", m.dir + "/go_bench", workDir, tag, strconv.Itoa(m.iters)}
+	case bench.Head:
+		[]string{"--as=268435456", "--cpu=20", "--", m.dir + "/ergo_bench", workDir, tag, strconv.Itoa(m.iters)}
+	}
+	let rr = m.runner.Run(exec.New("/usr/bin/prlimit", args)) catch {
+	case exec.NotFound | exec.Denied | exec.Failed:
+		return lost
+	}
+	if rr.Status != 0 {
+		return lost
+	}
+	let (vals, ok) = parseIntsSpace(rr.Stdout)
+	if !ok || vals.Len() < series.Len() {
+		return lost
+	}
+	let mut out = []bench.Sample{}
+	for i in 0..series.Len() {
+		out = out.Append(bench.Got{float64(vals[i])})
+	}
+	out
+}
+
+func isBenchAcceptable(v bench.Verdict) bool {
+	match v {
+	case bench.Worse:
+		false
+	case bench.Refused:
+		false
+	case _:
+		true
+	}
+}
+
+func runGoFloorBench() (bool, string) needs benchStdHost | fs.Writes | exec.Runner | os.Self {
+	let dir = os.Self.HomeDir() catch {
+	case os.NoDir:
+		return (false, "no homedir")
+	}
+	let (img, berr) = buildNativeStdDriver(nativeBenchDriverSource(), benchStdHost.Std())
+	if berr != "" {
+		return (false, berr)
+	}
+	fs.Writes.WriteFileMode("ergo_bench", img, fsBenchExeMode) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return (false, "write ergo_bench")
+	}
+	fs.Writes.MkdirAll("gooracle") catch {
+	case fs.Denied | fs.Failed:
+		return (false, "mkdir gooracle")
+	}
+	fs.Writes.WriteFile("gooracle/go.mod", "module gooracle\ngo 1.24\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return (false, "write go.mod")
+	}
+	fs.Writes.WriteFile("gooracle/main.go", goOracleSource()) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return (false, "write main.go")
+	}
+	let gb = exec.Runner.Run(exec.New("go", []string{"build", "-C", "gooracle", "-o", dir + "/go_bench", "."})) catch {
+	case exec.NotFound | exec.Denied | exec.Failed:
+		return (false, "exec go build")
+	}
+	if gb.Status != 0 {
+		return (false, "go build failed: " + gb.Stderr)
+	}
+	let meter = benchStdHost.Meter(8)
+	let plan = bench.Plan{
+		Primary:     bench.Series{Name: "write_durable", Kind: bench.Timed, Claim: bench.NoWorseThan{0.05}},
+		Secondaries: []bench.Series{
+			bench.Series{Name: "write_new_file", Kind: bench.Timed, Claim: bench.NoWorseThan{0.05}},
+			bench.Series{Name: "root_write_durable", Kind: bench.Timed, Claim: bench.NoWorseThan{0.05}},
+		},
+		Design: bench.Fixed{8},
+	}
+	let res = with context { bench.Meter: meter } { bench.Judge(plan) }
+	if !isBenchAcceptable(res.Primary) {
+		return (false, "primary verdict unacceptable")
+	}
+	for s in res.Secondaries {
+		match s {
+		case option.Some[bench.Verdict] as v:
+			if !isBenchAcceptable(v.Value) {
+				return (false, "secondary verdict unacceptable")
+			}
+		case option.None:
+			return (false, "secondary verdict missing")
+		}
+	}
+	(true, "")
+}
+
+// NativeDurableAllocAndSyscallFloor: proves on Linux amd64 that (1) an nb2
+// native std/fs binary allocates 0 heap objects per call in WriteDurable,
+// WriteDurableMode, WriteNewFile, SyncFile, and SyncDir (testing/allocs ->
+// ergo_std_allocs_per_run), and (2) exact syscall counts hold (WriteFile: 1
+// file fsync + 0 dir fsync; AppendFile & OpenExisting+Write+Close: 0 syncs;
+// File.SyncData: 1 fdatasync + 0 fsync; WriteDurable & WriteNewFile: 2 fsync
+// (1 file + 1 dir); DurableRoot.WriteDurable: 2 fewer openat/close than
+// path-level WriteDurable). Kills nb2-laws-fs-durable-bench-drops-sync-count-check.
+test NativeDurableAllocAndSyscallFloor {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let (ok, why) = with onBenchHost { runAllocAndSyscallAudit() }
+	assert why == ""
+	assert ok
+}
+
+// NativeDurableMatchesOrBeatsGoFloor: compiles both an nb2 native std/fs
+// benchmark driver and a Go os oracle binary in TestFolder(), runs interleaved
+// paired blocks through std/bench (bench.Judge with NoWorseThan{Margin: 0.05}),
+// and asserts the verdict is never Worse or Refused.
+test NativeDurableMatchesOrBeatsGoFloor {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let (ok, why) = with onBenchHost { runGoFloorBench() }
+	assert why == ""
+	assert ok
+}
