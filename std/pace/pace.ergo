@@ -4,9 +4,9 @@
 // there; the provider in the context decides what an edge does with Go's
 // collector. Only a binary's cmd/<name>/main.ergo chooses the provider,
 // as it chooses every other host provider: Default (today's pace, an edge
-// does nothing), Percent (Go's GOGC=n, set once) or AtEdges (no collection
-// inside a unit of work, one at an edge once the heap has grown). A test
-// binds Counting and counts the edges a loop marks. A stretch that must
+// does nothing) or AtEdges (no collection inside a unit of work, one at
+// an edge once the heap has grown). A test binds Counting and counts the
+// edges a loop marks. A stretch that must
 // not be paced mid-way (a drag, a request) runs in Held (PACE2): no edge
 // inside collects, and the last release runs the collection owed.
 //
@@ -16,7 +16,7 @@
 // their own (STD HAS NO PRIVILEGES). Go's collector never changes what a
 // program computes, so no provider changes a program's output (law
 // EdgeKeepsValues; the seeded property of cmd/ergo
-// TestDashGuiAgreesWithControl runs dash-gui under all three).
+// TestDashGuiAgreesWithControl runs dash-gui under both).
 //
 // Prior art: Go has the knobs (GOGC, GOMEMLIMIT, runtime.GC) and no
 // notion of a unit of work; Erlang frees a process's heap when it ends
@@ -183,32 +183,6 @@ law DefaultReachesNothing(xs []int, n int) {
 	}
 	kept.Len() == xs.Len()+1 && kept[xs.Len()] == n
 }
-
-// Percent is Go's GOGC=n: the collector starts a cycle when the heap has
-// grown n percent over what the last cycle left live. NewPercent sets it
-// once; an edge does nothing. A negative n turns the collector off, as
-// GOGC=off does, with no limit beside it.
-type Percent { percent int } implements Pacing
-
-// NewPercent sets the collector's percent to n, as GOGC=n, and is the
-// provider that keeps it. The program has chosen its own percent, so at the
-// next cycle the runtime drops both of its heap floors, as GOGC=n in the
-// environment does: the pacing floor (rt.Pace) stops and the 16 MiB
-// ballast is released (runtime.md, Exit causes).
-func NewPercent(n int) Percent needs go.Foreign {
-	let _ = debug.SetGCPercent(n)
-	Percent{percent: n}
-}
-
-// Edge does nothing: Go's own pace runs at the percent set.
-func Edge(_ Percent) {}
-
-// Hold does nothing: Percent's edges never collect, and Go's own pace
-// does not stop for a hold.
-func Hold(_ Percent) {}
-
-// Release does nothing.
-func Release(_ Percent) {}
 
 // AtEdges collects only at edges: the collector's percent is off, the
 // memory limit is the net (Go collects by itself as the heap nears it),

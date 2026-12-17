@@ -12,6 +12,18 @@
       "killers": [
         "examples/jobs/jobs:law:ApplySettlesTimerAndRefusesEndedStates"
       ]
+    },
+    {
+      "name": "tsk5-jobs-add-keeps-last",
+      "origin": "wf10 TESTS-SMALL-TREES-5-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/jobs/memory/table.ergo",
+      "decl": "Add",
+      "from": "\t\t(j, Shelf{Jobs: next, Last: j.Id})\n",
+      "to": "\t\t(j, Shelf{Jobs: next, Last: s.Last})\n",
+      "rule": "Add numbers each job past the last it kept: a Table that does not move Last gives every Add the id 1 and keeps only the latest job, so a Get of 2 is Missing and All lists one job where the story lists two (test JobsTableConcurrentLinearizable, the only check of the memory Table).",
+      "killers": [
+        "examples/jobs/memory:JobsTableConcurrentLinearizable"
+      ]
     }
   ]
 }

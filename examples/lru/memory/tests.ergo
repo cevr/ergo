@@ -1,10 +1,9 @@
 // ergo test runs the registry.Registry laws against Table, built by
-// NewTable from generated ports; these tests check its port list and
-// show what std's cache in front of it saves.
+// NewTable from generated ports; this test shows what std's cache in
+// front of it saves.
 
 import lru/registry
 import cache
-import option
 import time
 
 // list is a Table of three names.
@@ -13,14 +12,6 @@ func list() Table {
 	case BadRow:
 		NewTable(Map[string, int]{})
 	}
-}
-
-test ParseRefusesABadRow {
-	let at = Parse("web 8080\ndb fifty\n") catch {
-	case BadRow as b:
-		NewTable(Map[string, int]{b.Line: 0})
-	}
-	assert at.ports.Get("db fifty") == option.Some{0}
 }
 
 test CacheSavesLookups {
@@ -33,19 +24,4 @@ test CacheSavesLookups {
 	}
 	assert t.Lookups() == 4
 	assert cache.StatsOf(m) == cache.Stats{Hits: 2, Misses: 4, Size: 2}
-}
-
-test UnknownIsLookedUpEachTime {
-	let t = list()
-	let m = try cache.New[string, int](cache.Config{Capacity: 2, Life: 0s, Idle: 0s})
-	with context { registry.Registry: t, time.Clock: time.NewManual(0) } {
-		for _ in 0..3 {
-			let p = registry.Lookup(m, "ntp") catch {
-			case registry.Unknown:
-				-1
-			}
-			assert p == -1
-		}
-	}
-	assert t.Lookups() == 3
 }

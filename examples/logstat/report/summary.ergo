@@ -79,6 +79,34 @@ func KeyOf(k Key, r access.Request) string {
 	}
 }
 
+// KeysCount: the top counts by k with no limit count each request once,
+// under the key of it that k names: its path, its address, its status or
+// its method.
+law KeysCount(reqs []access.Request, k Key) {
+	for c in Summarize(reqs, 0, k, -1).Top {
+		let mut n = 0
+		for r in reqs {
+			let key = match KeyName(k) {
+			case "path":
+				access.Path(r)
+			case "addr":
+				r.Addr
+			case "status":
+				"\(r.Status)"
+			case _:
+				r.Method
+			}
+			if key == c.Key {
+				n += 1
+			}
+		}
+		if n != c.N {
+			return false
+		}
+	}
+	true
+}
+
 // Span is the first and the last time of the requests.
 type Span { First time.Time, Last time.Time }
 

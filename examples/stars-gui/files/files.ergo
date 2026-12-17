@@ -12,7 +12,7 @@ func New(host fs.Host) Disk { Disk{host: host} }
 
 // Text is the whole text of the file at name.
 func Text(d Disk, name string) string fails catalog.Unreadable {
-	fs.ReadFile(d.host, name) catch {
+	d.host.ReadFile(name) catch {
 	case fs.NotFound:
 		return catalog.Unreadable{Name: name, Reason: "no such file"}
 	case fs.Denied:

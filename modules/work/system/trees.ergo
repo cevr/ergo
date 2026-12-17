@@ -125,17 +125,25 @@ func FirstLine(text string) string {
 	"\(lines[0]) (and \(lines.Len() - 1) more lines)"
 }
 
-// UnsupportedSaysOneLine: a refusal cp gave for each of three files is
-// one line and a count (B5's repro).
-test UnsupportedSaysOneLine {
-	let mut e = ""
-	let r = exec.Result{Status: 1, Stdout: "", Stderr: "cp: failed to clone '/b/x': Operation not supported\ncp: failed to clone '/b/y': Operation not supported\ncp: failed to clone '/b/z': Operation not supported\n"}
+// UnsupportedSaysOneLine: a refusal cp gave for each of n files, one line
+// a file and a line feed after the last, is Unsupported with the first
+// line alone, and the count of the others when there are any (B5's
+// repro): never the whole text, which is as long as the tree.
+law UnsupportedSaysOneLine(n int where 1 <= n && n <= 12) {
+	let mut stderr = ""
+	for i in 0..n {
+		stderr = stderr + "cp: failed to clone '/b/\(i)': Operation not supported\n"
+	}
+	let first = "cp: failed to clone '/b/0': Operation not supported"
+	let want = if n == 1 { first } else { "\(first) (and \(n - 1) more lines)" }
+	let r = exec.Result{Status: 1, Stdout: "", Stderr: stderr}
 	Failure(New(exec.Script{Results: Map[string, exec.Result]{}}, func(name string) string { "/bin/" + name }), "reflink", "cp", "/a", "/b", r, []string{"not supported"}) catch {
 	case work.Unsupported as u:
-		e = u.Why
+		return u.Why == want
 	case work.CloneFailed | work.Exists | work.NotSameVolume | work.NoSpace:
+		return false
 	}
-	assert e == "cp: failed to clone '/b/x': Operation not supported (and 2 more lines)"
+	false
 }
 
 // FileSystemOf is the type of the file system the folder dir is on, ""

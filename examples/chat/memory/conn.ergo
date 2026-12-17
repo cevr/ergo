@@ -39,6 +39,31 @@ func Read(s Server) string fails server.Hangup {
 	}
 }
 
+// LinesBeforeHangup: the lines a client sent before the server's end
+// hung up are read first, in order, whatever they are.
+law LinesBeforeHangup(lines []string) {
+	// Room for every line: a Send to a full connection waits for a reader,
+	// and this law reads only after the hang-up.
+	let end, _, c = Pipe(lines.Len() + 1)
+	for l in lines {
+		c.Send(l) catch {
+		case server.Hangup:
+			return false
+		}
+	}
+	end.End()
+	for l in lines {
+		let got = end.Read() catch {
+		case server.Hangup:
+			return false
+		}
+		if got != l {
+			return false
+		}
+	}
+	true
+}
+
 // End ends the connection from the server's end, as its Sender's
 // Hangup does.
 func End(s Server) { s.inbound.End() }

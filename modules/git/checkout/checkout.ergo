@@ -29,7 +29,7 @@ func openDiskODB(layout root.Layout, host fs.Host) pack.DiskODB fails IOFailed {
 			return IOFailed{Op: "open-odb", Detail: e.Detail}
 		}
 	}
-	pack.NewDiskODB(odb, host)
+	odb.NewDiskODB(host)
 }
 
 func walkTreeEntries(format oid.Format, treeOID oid.OID, opts Options) []TreeEntry fails MissingObject | TreeError needs pack.ObjectStore {
@@ -79,7 +79,7 @@ func resolveOptionalHeadTree(format oid.Format, layout root.Layout, disk pack.Di
 	let (headTree, _) = with context { pack.ObjectStore: disk } {
 		tree.PeelToTree(format, resolved.OID, opts.MaxDepth, opts.MaxBytes) catch {
 		case tree.MissingObject as e:
-			return TreeError{Detail: "missing HEAD object: " + oid.Hex(e.OID)}
+			return TreeError{Detail: "missing HEAD object: " + e.OID.Hex()}
 		case tree.CorruptTree as e:
 			return TreeError{Detail: e.Reason}
 		case tree.InvalidEntryName as e:
@@ -107,7 +107,7 @@ func resolveOptionalHeadTree(format oid.Format, layout root.Layout, disk pack.Di
 
 func openOptionalIndex(format oid.Format, gitDir string, host fs.Host) option.Option[index.Index] fails IndexError {
 	let idxPath = filepath.Join([]string{gitDir, "index"})
-	let info = fs.Lstat(host, idxPath) catch {
+	let info = host.Lstat(idxPath) catch {
 	case fs.NotFound:
 		return option.None
 	case fs.Denied as e:
@@ -150,7 +150,7 @@ func isNotDirError(reason string) bool {
 }
 
 func pathExistsOnDisk(host fs.Host, absPath string) (bool, bool, bool) fails IOFailed {
-	let isLink = fs.IsLink(host, absPath) catch {
+	let isLink = host.IsLink(absPath) catch {
 	case fs.NotFound:
 		return (false, false, false)
 	case fs.Denied as e:
@@ -164,7 +164,7 @@ func pathExistsOnDisk(host fs.Host, absPath string) (bool, bool, bool) fails IOF
 	if isLink {
 		return (true, false, true)
 	}
-	let info = fs.Lstat(host, absPath) catch {
+	let info = host.Lstat(absPath) catch {
 	case fs.NotFound:
 		return (false, false, false)
 	case fs.Denied as e:
@@ -180,7 +180,7 @@ func pathExistsOnDisk(host fs.Host, absPath string) (bool, bool, bool) fails IOF
 
 func findUntrackedUnderDir(host fs.Host, workTree string, relDir string, tracked Map[string, bool]) option.Option[string] fails IOFailed {
 	let absDir = filepath.Join([]string{workTree, relDir})
-	let names = fs.ReadDir(host, absDir) catch {
+	let names = host.ReadDir(absDir) catch {
 	case fs.NotFound:
 		return option.None
 	case fs.Denied as e:
@@ -223,14 +223,14 @@ func removeEmptyParentDirs(host fs.Host, workTree string, relPath string) {
 			segs = segs.Append(parts[i])
 		}
 		let dirPath = filepath.Join(segs)
-		let names = fs.ReadDir(host, dirPath) catch {
+		let names = host.ReadDir(dirPath) catch {
 		case fs.NotFound, fs.Denied, fs.Failed:
 			return
 		}
 		if names.Len() > 0 {
 			return
 		}
-		fs.Remove(host, dirPath) catch {
+		host.Remove(dirPath) catch {
 		case fs.NotFound, fs.Denied, fs.Failed:
 			return
 		}
@@ -244,7 +244,7 @@ func removeBlockingPath(host fs.Host, absPath string) fails IOFailed {
 		return
 	}
 	if isLink || !isDir {
-		fs.Remove(host, absPath) catch {
+		host.Remove(absPath) catch {
 		case fs.NotFound:
 		case fs.Denied as e:
 			return IOFailed{Op: "remove-blocking", Detail: e.Path}
@@ -284,7 +284,7 @@ func ensureSafeParentDirs(host fs.Host, workTree string, relPath string, force b
 			}
 		}
 		if !exists || !isDir {
-			fs.MkdirAll(host, absPrefix) catch {
+			host.MkdirAll(absPrefix) catch {
 			case fs.Denied as e:
 				return IOFailed{Op: "mkdir-parent", Detail: e.Path}
 			case fs.Failed as e:
@@ -344,7 +344,7 @@ func materializeEntry(host fs.Host, workTree string, relPath string, mode tree.M
 		if exists && (isDir || isLink) {
 			try removeBlockingPath(host, absPath)
 		}
-		fs.WriteFileMode(host, absPath, data.Text(), fs.Shared()) catch {
+		host.WriteFileMode(absPath, data.Text(), fs.Shared()) catch {
 		case fs.NotFound as e:
 			return IOFailed{Op: "write-file", Detail: e.Path}
 		case fs.Denied as e:
@@ -359,7 +359,7 @@ func materializeEntry(host fs.Host, workTree string, relPath string, mode tree.M
 		if exists && (isDir || isLink) {
 			try removeBlockingPath(host, absPath)
 		}
-		fs.WriteFileMode(host, absPath, data.Text(), fs.SharedDir()) catch {
+		host.WriteFileMode(absPath, data.Text(), fs.SharedDir()) catch {
 		case fs.NotFound as e:
 			return IOFailed{Op: "write-exec", Detail: e.Path}
 		case fs.Denied as e:
@@ -374,7 +374,7 @@ func materializeEntry(host fs.Host, workTree string, relPath string, mode tree.M
 		if exists {
 			try removeBlockingPath(host, absPath)
 		}
-		fs.Symlink(host, data.Text(), absPath) catch {
+		host.Symlink(data.Text(), absPath) catch {
 		case fs.NotFound as e:
 			return IOFailed{Op: "symlink", Detail: e.Path}
 		case fs.Denied as e:
@@ -388,7 +388,7 @@ func materializeEntry(host fs.Host, workTree string, relPath string, mode tree.M
 		if exists && (!isDir || isLink) {
 			try removeBlockingPath(host, absPath)
 		}
-		fs.MkdirAll(host, absPath) catch {
+		host.MkdirAll(absPath) catch {
 		case fs.Denied as e:
 			return IOFailed{Op: "mkdir-gitlink", Detail: e.Path}
 		case fs.Failed as e:
@@ -539,7 +539,7 @@ func checkoutTreeWithDisk(layout root.Layout, targetTreeOID oid.OID, opts Option
 			let absPath = filepath.Join([]string{workTree, act.Path})
 			let (exists, _, _) = try pathExistsOnDisk(host, absPath)
 			if exists {
-				fs.Remove(host, absPath) catch {
+				host.Remove(absPath) catch {
 				case fs.NotFound:
 				case fs.Denied as e:
 					return IOFailed{Op: "delete-file", Detail: e.Path}
@@ -567,7 +567,7 @@ func checkoutTreeWithDisk(layout root.Layout, targetTreeOID oid.OID, opts Option
 				case option.Some[oid.OID] as v:
 					v.Value
 				case option.None:
-					oid.Zero(format)
+					format.Zero()
 				}
 				let sz = try materializeEntry(host, workTree, act.Path, m, id, opts)
 				writtenSizes[act.Path] = sz
@@ -583,7 +583,7 @@ func checkoutTreeWithDisk(layout root.Layout, targetTreeOID oid.OID, opts Option
 				case option.Some[oid.OID] as v:
 					v.Value
 				case option.None:
-					oid.Zero(format)
+					format.Zero()
 				}
 				let sz = try materializeEntry(host, workTree, act.Path, m, id, opts)
 				writtenSizes[act.Path] = sz
@@ -736,7 +736,7 @@ func CheckoutDetached(layout root.Layout, targetOID oid.OID, opts Options, host 
 		case tree.MissingObject as e:
 			return MissingObject{OID: e.OID}
 		case tree.WrongKind as e:
-			return InvalidTarget{Target: oid.Hex(targetOID), Reason: "expected commit, got " + e.Got}
+			return InvalidTarget{Target: targetOID.Hex(), Reason: "expected commit, got " + e.Got}
 		case tree.CorruptCommit as e:
 			return TreeError{Detail: e.Reason}
 		case tree.CorruptTag as e:
@@ -752,7 +752,7 @@ func CheckoutDetached(layout root.Layout, targetOID oid.OID, opts Options, host 
 	let currentHead = with context { fs.Files: host } {
 		refStore.Resolve("HEAD") catch {
 		case refs.NotFound:
-			refs.Resolved{Name: "HEAD", OID: oid.Zero(format), Chain: []string{}, Peeled: option.None}
+			refs.Resolved{Name: "HEAD", OID: format.Zero(), Chain: []string{}, Peeled: option.None}
 		case refs.InvalidRefName as e:
 			return RefError{Detail: e.Name}
 		case refs.PathEscape as e:
@@ -765,7 +765,7 @@ func CheckoutDetached(layout root.Layout, targetOID oid.OID, opts Options, host 
 			return RefError{Detail: e.Detail}
 		}
 	}
-	let expectedHead option.Option[oid.OID] = if oid.IsZero(currentHead.OID) {
+	let expectedHead option.Option[oid.OID] = if currentHead.OID.IsZero() {
 		option.None
 	} else {
 		option.Some[oid.OID]{Value: currentHead.OID}
@@ -855,13 +855,13 @@ func WriteWorktreeFile(d DiskCheckouter, relPath string, data []byte) fails IOFa
 		return IOFailed{Op: "write-worktree", Detail: "bare repository"}
 	}
 	let absPath = filepath.Join([]string{workTree, relPath})
-	fs.MkdirAll(d.host, filepath.Dir(absPath)) catch {
+	d.host.MkdirAll(filepath.Dir(absPath)) catch {
 	case fs.Denied as e:
 		return IOFailed{Op: "mkdir-worktree", Detail: e.Path}
 	case fs.Failed as e:
 		return IOFailed{Op: "mkdir-worktree", Detail: e.Reason}
 	}
-	fs.WriteFile(d.host, absPath, data.Text()) catch {
+	d.host.WriteFile(absPath, data.Text()) catch {
 	case fs.NotFound as e:
 		return IOFailed{Op: "write-worktree", Detail: e.Path}
 	case fs.Denied as e:
@@ -880,7 +880,7 @@ func ReadWorktreeFile(d DiskCheckouter, relPath string) option.Option[[]byte] fa
 		return IOFailed{Op: "read-worktree", Detail: "bare repository"}
 	}
 	let absPath = filepath.Join([]string{workTree, relPath})
-	let text = fs.ReadFile(d.host, absPath) catch {
+	let text = d.host.ReadFile(absPath) catch {
 	case fs.NotFound:
 		return option.None
 	case fs.Denied as e:

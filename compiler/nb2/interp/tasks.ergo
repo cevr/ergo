@@ -209,23 +209,23 @@ func tasksNewSetCellPlain(m mut Machine, descE int, policy int, limit int, decid
 	newCell(m, descE, tasksPlainSetCell(policy, limit, decide, hasDecide))
 }
 
-func tasksPlainSetPolicy(m Machine, cell int) int { tasksBoxGet(m.cells[cell], tasksPlainKeyPolicy).N }
+func tasksPlainSetPolicy(m mut Machine, cell int) int { tasksBoxGet(m.cells[cell], tasksPlainKeyPolicy).N }
 
-func tasksPlainSetLimit(m Machine, cell int) int { tasksBoxGet(m.cells[cell], tasksPlainKeyLimit).N }
+func tasksPlainSetLimit(m mut Machine, cell int) int { tasksBoxGet(m.cells[cell], tasksPlainKeyLimit).N }
 
-func tasksPlainSetRestarts(m Machine, cell int) int { tasksBoxGet(m.cells[cell], tasksPlainKeyRestarts).N }
+func tasksPlainSetRestarts(m mut Machine, cell int) int { tasksBoxGet(m.cells[cell], tasksPlainKeyRestarts).N }
 
-func tasksPlainSetDecide(m Machine, cell int) V { tasksBoxGet(m.cells[cell], tasksPlainKeyDecide) }
+func tasksPlainSetDecide(m mut Machine, cell int) V { tasksBoxGet(m.cells[cell], tasksPlainKeyDecide) }
 
-func tasksPlainSetHasDecide(m Machine, cell int) bool { tasksBoxGet(m.cells[cell], tasksPlainKeyHasDecide).N != 0 }
+func tasksPlainSetHasDecide(m mut Machine, cell int) bool { tasksBoxGet(m.cells[cell], tasksPlainKeyHasDecide).N != 0 }
 
-func tasksPlainSetClosed(m Machine, cell int) bool { m.cells[cell].N != 0 }
+func tasksPlainSetClosed(m mut Machine, cell int) bool { m.cells[cell].N != 0 }
 
 func tasksPlainSetClose(m mut Machine, cell int) {
 	m.cells[cell] = V{..m.cells[cell], N: 1}
 }
 
-func tasksPlainSetOutcome(m Machine, cell int) int { tasksBoxGet(m.cells[cell], tasksPlainKeyOutcome).N }
+func tasksPlainSetOutcome(m mut Machine, cell int) int { tasksBoxGet(m.cells[cell], tasksPlainKeyOutcome).N }
 
 func tasksPlainSetIncrementRestarts(m mut Machine, cell int) {
 	let v = m.cells[cell]
@@ -259,12 +259,12 @@ func tasksPlainSetRecordDefect(m mut Machine, cell int, rec DefectRecord) {
 	}
 }
 
-func tasksPlainSetFailureValue(m Machine, cell int) V {
+func tasksPlainSetFailureValue(m mut Machine, cell int) V {
 	let k = m.cells[cell]
 	if xsOf(k).Len() > 0 { xsOf(k)[0] } else { unit() }
 }
 
-func tasksPlainSetDefectRecord(m Machine, cell int) DefectRecord {
+func tasksPlainSetDefectRecord(m mut Machine, cell int) DefectRecord {
 	tasksPlainRecordGet(m.cells[cell])
 }
 
@@ -491,17 +491,17 @@ func taskExtern(m mut Machine, name string, args []V) V fails Defect {
 		let hasDecide = args.Len() > 3
 		return tasksNewSetCellPlain(m, args[0].N, kind, limit, decide, hasDecide)
 	}
-	let c = try refCell(*m, args[0], name)
+	let c = try handleRefCell(m, args[0], name)
 	if name == "ergo_task_join" || name == "ergo_set_join" {
 		return unit()
 	}
 	if name == "ergo_set_wait" {
-		let outcome = tasksPlainSetOutcome(*m, c)
+		let outcome = tasksPlainSetOutcome(m, c)
 		if outcome == 2 {
-			let rec = tasksPlainSetDefectRecord(*m, c)
+			let rec = tasksPlainSetDefectRecord(m, c)
 			fail Defect{Msg: rec.reason}
 		}
-		return if outcome == 1 { pair(1, tasksPlainSetFailureValue(*m, c)) } else { pair(0, unit()) }
+		return if outcome == 1 { pair(1, tasksPlainSetFailureValue(m, c)) } else { pair(0, unit()) }
 	}
 	if name == "ergo_set_stop" {
 		tasksPlainSetClose(m, c)

@@ -75,7 +75,6 @@ internal/tsproj/ cli GO-DELETE-INTERNAL-REST -- the Ergo twin of the same name u
 lint/ module LINT-GO-SDK-AND-GO-PACKS-DELETED -- Ergo rule packs (examples/lint-policy)
 modules/atlas/kernel/luauvm/shim/ module MODULES-ATLAS-LUAUVM-BINDS-C-WITHOUT-THE-GO-SHIM -- extern c over kp_abi.h
 modules/image/testdata/control/ control NONE: no retiring unit in planner K section 1; kept as a control, never infrastructure -- Go as the measured rival, not as infrastructure
-modules/simd/ module MODULES-SIMD-SCAN-HAS-NO-GO-KERNELS -- the Ergo bodies of modules/simd/scan
 modules/sqlite/driver/ module MODULES-SQLITE-BINDS-C-SQLITE-NOT-THE-GO-DRIVER -- modules/sqlite/csqlite (extern c)
 plugins/go/ module LINT-GO-SDK-AND-GO-PACKS-DELETED -- Ergo rule packs (examples/lint-policy)
 runtime/core_test.go runtime GO-DELETE-GO-RUNTIME -- compiler/nativert (the C runtime) and std native rows
@@ -115,6 +114,7 @@ scripts/land/unreachable/ tool LAND-DROPS-THE-GO-DERIVED-STEPS -- nothing: it de
 scripts/langmigrate/ tool GO-DELETE-SCRIPTS-REST -- nothing (one-shot migrations, Go-build measurements) or a hygiene rule
 scripts/linked/ linked GO-DELETE-LINKED-CLOSURE-AND-ITS-GENERATOR -- the same Ergo packages compiled natively into bin/ergo
 scripts/mutants/ test-runner MUTANTS-GO-RUNNER-AND-COVERAGE-STORE-DELETED -- ergo verify mutants (compiler/mutants)
+scripts/nativert-prebuilt/ generated NATIVERT-PREBUILT-GENERATOR-IS-NOT-GO -- compiler/nativert/prebuilt.sh
 scripts/nb2closure/ go-test GO-DELETE-SELFHOSTCHECK-AND-CLOSURE -- conformance/check and check --want, OFF-GO-COMPILER laws, hygiene floors
 scripts/pinsets/ tool GO-DELETE-TOOLCHAIN-GOBIND-AND-BOOTSTRAP -- the native seed (toolchain/seed.lock, scripts/build-ergo.sh); Go interop leaves
 scripts/registercheck/ tool GO-DELETE-SCRIPTS-REST -- nothing (one-shot migrations, Go-build measurements) or a hygiene rule

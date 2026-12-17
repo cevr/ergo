@@ -1,3 +1,5 @@
+import strings
+
 // The smallest repro of a double dereference (wf10 CHECK-DERIVE-EXPAND:
 // placeFirstStep answered 0 for an explicit deref the place plan starts
 // with, so the walk applied the plan's PlaceDeref to a value
@@ -21,4 +23,18 @@ test IfLocalWithAnEmptyElseHasTheThenBranchType {
 	let lines = verdictLinesOf(src)
 	assert lines.Len() == 1
 	assert lines[0] == "ok IfLocal"
+}
+
+// The smallest repro of the float32 argument printer (wf10
+// EVAL-FLOAT32-VALUE-PRINTS-WITHOUT-A-PANIC): FormatArgument decoded a
+// width-32 float value as float32 bits in Data, but the evaluator stores
+// every float as float64 bits (MakeFloatVal), so a failing law over a
+// float32 argument panicked converting its float64 bits to uint32 and
+// printed 0.0 instead of the literal. Mutant:
+// eval-float32-argument-reads-float32-bits.
+test Float32ValuePrintsAsItsLiteral {
+	let src = "law Broken(x float32) {\n\tfalse\n}\n"
+	let lines = verdictLinesOf(src)
+	assert lines.Len() == 1
+	assert strings.Contains(lines[0], "x = 0.0; shrunk from: x = -2.0")
 }

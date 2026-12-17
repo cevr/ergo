@@ -56,6 +56,16 @@ type Emitter {
 	// trap, which keeps every register (ergo_steps_trap). The flags are
 	// lost, and on arm64 the encoder's own x16 and x17.
 	mut CountStep(off int, trap uint32),
+	// LoadThreadTSD reads the 8-byte word at the running thread's block
+	// + off into dst on darwin/arm64, where TPIDR_EL0 is 0 and the block
+	// pointer lives in a pthread TSD slot: mrs x16, TPIDRRO_EL0, and
+	// x16, x16, #-8, the slot's byte offset loaded from the sym global,
+	// then ldr through it. Only x16 and x17 are clobbered. A target
+	// with no TSD thread pointer refuses by name.
+	mut LoadThreadTSD(dst uint8, off int, sym uint32),
+	// CountStepTSD counts one reduction exactly as CountStep, through
+	// the TSD slot sym names (the byte offset of the block pointer).
+	mut CountStepTSD(off int, sym uint32, trap uint32),
 	// Store writes the low width (1, 2, 4 or 8) bytes of src at base+disp.
 	mut Store(src uint8, base uint8, disp int, width int),
 	// LoadIndex reads width bytes at base+idx*width into dst, zero-extended.

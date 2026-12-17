@@ -10,7 +10,7 @@
 //	dash-gui play [-seed S] [-pace P] [-every N]
 //	                                play the script on standard input,
 //	                                pacing the collector by P (edges,
-//	                                the default; percent; default),
+//	                                the default; default),
 //	                                one frame edge in N (pace.NewEvery)
 //	dash-gui scene [-seed S] [-frames N]
 //	                                move the view N frames, then play a
@@ -38,13 +38,13 @@ import time
 import ui
 
 // Usage is the text of a usage failure.
-let Usage = "usage: dash-gui gen [-seed S] [-n N] | dash-gui play [-seed S] [-pace edges|percent|default] [-hold N] [-every N] | dash-gui scene [-seed S] [-frames N]"
+let Usage = "usage: dash-gui gen [-seed S] [-n N] | dash-gui play [-seed S] [-pace edges|default] [-hold N] [-every N] | dash-gui scene [-seed S] [-frames N]"
 
 let seedFlag = flag.Int("seed", 1, "the seed")
 let countFlag = flag.Int("n", 50, "how many steps")
 
 let genSet = flag.Set{Name: "dash-gui gen", Usage: "", Flags: []flag.Flag{seedFlag, countFlag}, Args: []flag.ArgSpec{}}
-let paceFlag = flag.Choice("pace", "edges", []string{"edges", "percent", "default"}, "when the collector runs: at frame edges, at GOGC=400, or at Go's own pace")
+let paceFlag = flag.Choice("pace", "edges", []string{"edges", "default"}, "when the collector runs: at frame edges or at Go's own pace")
 let holdFlag = flag.Int("hold", 0, "hold the pacing over each run of at most N frames, as one request")
 let everyFlag = flag.Int("every", 1, "pass one frame edge in N to the pacing (pace.NewEvery: a composed provider)")
 let playSet = flag.Set{Name: "dash-gui play", Usage: "", Flags: []flag.Flag{seedFlag, paceFlag, holdFlag, everyFlag}, Args: []flag.ArgSpec{}}
@@ -70,11 +70,9 @@ law PlayKeepsItsFlags(seed int, k int, hold int, every int) {
 	let a = ((seed % 1000) + 1000) % 1000
 	let h = (((hold%2500)+2500)%2500)*2 + 1
 	let e = ((every % 100) + 100) % 100
-	let name = match ((k % 3) + 3) % 3 {
+	let name = match ((k % 2) + 2) % 2 {
 	case 0:
 		"edges"
-	case 1:
-		"percent"
 	case _:
 		"default"
 	}
@@ -98,16 +96,14 @@ law PlayKeepsItsFlags(seed int, k int, hold int, every int) {
 let PaceLimit = int64(256 << 20)
 
 // paceChoice is the provider a -pace name names: edges (collect between
-// frames), percent (Go's GOGC=400), or default (Go's own pace).
-type paceChoice = AtEdges{} | Percent{} | Default{}
+// frames) or default (Go's own pace).
+type paceChoice = AtEdges{} | Default{}
 
-// paceOf is the provider -pace name names: percent and default name
-// theirs, and edges, which a name it does not know also names, collects
-// between frames.
+// paceOf is the provider -pace name names: default names its own, and
+// edges, which a name it does not know also names, collects between
+// frames.
 func paceOf(name string) paceChoice {
 	match name {
-	case "percent":
-		Percent
 	case "default":
 		Default
 	case _:
@@ -117,19 +113,17 @@ func paceOf(name string) paceChoice {
 
 // PaceOfNamesTheProvider: -pace edges, the default, and a name it does
 // not know name AtEdges (one collection between frames once the heap has
-// grown by a quarter of PaceLimit); percent and default name theirs.
+// grown by a quarter of PaceLimit); default names its own.
 law PaceOfNamesTheProvider(name string) {
-	paceOf("edges") == AtEdges && paceOf("percent") == Percent && paceOf("default") == Default && (name == "percent" || name == "default" || paceOf(name) == AtEdges)
+	paceOf("edges") == AtEdges && paceOf("default") == Default && (name == "default" || paceOf(name) == AtEdges)
 }
 
-// pacing is the provider paceOf names: pace.NewAtEdges with PaceLimit,
-// pace.NewPercent(400), or Go's own pace.
+// pacing is the provider paceOf names: pace.NewAtEdges with PaceLimit, or
+// Go's own pace.
 func pacing(p paceChoice) pace.Pacing needs go.Foreign {
 	match p {
 	case AtEdges:
 		pace.NewAtEdges(PaceLimit)
-	case Percent:
-		pace.NewPercent(400)
 	case Default:
 		pace.Default
 	}

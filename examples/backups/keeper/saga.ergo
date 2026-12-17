@@ -64,6 +64,60 @@ func Step(s Stage, sig Signal) machines.Decision[Stage, Reaction] {
 	}
 }
 
+// AnUnstoredBackupIsAbortedAtItsDeadline: a saga waiting for its data
+// ignores every minute before its deadline, and at or past it ends with
+// the abort of its backup: at the drawn minute, and on either side of the
+// deadline.
+law AnUnstoredBackupIsAbortedAtItsDeadline(at int, wait int) {
+	let a = at % 100000
+	sagaAbortsAt(a, wait%100) && sagaAbortsAt(a, StoreWithin-1) && sagaAbortsAt(a, StoreWithin)
+}
+
+// sagaAbortsAt reports whether the saga of a backup planned at minute a
+// does what it must at w minutes later.
+func sagaAbortsAt(a int, w int) bool {
+	match Step(Begin(Planning{Backup: "a", At: a}), Tick{Now: a + w}) {
+	case machines.Done[Reaction] as d:
+		w >= StoreWithin && sagaAborts(d.Output, "a")
+	case machines.Ignore:
+		w < StoreWithin
+	case machines.Emit[Stage, Reaction], machines.Enter[Stage], machines.Stay[Stage], machines.Tell[Stage, Reaction], machines.Reject:
+		false
+	}
+}
+
+// sagaAborts reports whether r sends the abort of the backup id.
+func sagaAborts(r Reaction, id string) bool {
+	match r {
+	case Send as s:
+		match s.C {
+		case backup.Abort as x:
+			x.Backup == id && x.Reason == "not stored after \(StoreWithin) minutes"
+		case backup.Plan, backup.Store, backup.Verify:
+			false
+		}
+	case Nothing:
+		false
+	}
+}
+
+// AnAbortedBackupEndsItsSaga: the abort of its backup ends a saga in every
+// stage, and sends nothing.
+law AnAbortedBackupEndsItsSaga(at int, stored bool, reason string) {
+	let s = if stored { AwaitingVerify{Backup: "a"} } else { Begin(Planning{Backup: "a", At: at % 100000}) }
+	match Step(s, Saw{E: backup.Aborted{Backup: "a", Reason: reason, Freed: 0}}) {
+	case machines.Done[Reaction] as d:
+		match d.Output {
+		case Nothing:
+			true
+		case Send:
+			false
+		}
+	case machines.Ignore, machines.Emit[Stage, Reaction], machines.Enter[Stage], machines.Stay[Stage], machines.Tell[Stage, Reaction], machines.Reject:
+		false
+	}
+}
+
 // Running is a saga that has started and not ended.
 type Running { Backup string, At Stage }
 

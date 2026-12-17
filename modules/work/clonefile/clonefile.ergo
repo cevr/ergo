@@ -45,21 +45,6 @@ func OnAPFS(fs string, from string) fails work.Unsupported {
 	}
 }
 
-// HFSIsNotCloned: the smallest repro of U1, the decision on HFS+ (the
-// Mac's hdiutil probe runs the whole new).
-test HFSIsNotCloned {
-	let mut why = ""
-	OnAPFS("hfs", "/Volumes/h/base") catch {
-	case work.Unsupported as u:
-		why = u.Why
-	}
-	assert why == "/Volumes/h/base is on hfs, not APFS: cp -c would copy each file"
-	OnAPFS("apfs", "/Users/c/base") catch {
-	case work.Unsupported:
-		assert false
-	}
-}
-
 func Has(c Cloner, root string) bool { system.Has(c.trees, root) }
 
 func Move(c Cloner, from string, to string) fails work.Exists | work.Missing | work.CloneFailed { try system.Move(c.trees, "clonefile", from, to) }

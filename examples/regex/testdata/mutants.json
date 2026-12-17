@@ -132,10 +132,12 @@
       "rule": "An enclosing optional is optional in the reference too; CapturesAgree compares both sides, so a broken reference fails it.",
       "anchor": {
         "tests": [
+          "examples/regex/nfa:law:CapturesAgree",
           "examples:regex"
         ]
       },
       "killers": [
+        "examples/regex/nfa:law:CapturesAgree",
         "examples:regex"
       ]
     },
@@ -162,10 +164,12 @@
       "rule": "A group that took no part is None, not an empty occurrence. DateCaptures.",
       "anchor": {
         "tests": [
+          "examples/regex/nfa:DateCaptures",
           "examples:regex"
         ]
       },
       "killers": [
+        "examples/regex/nfa:DateCaptures",
         "examples:regex"
       ]
     },
@@ -492,10 +496,12 @@
       "rule": "An optional head may match empty, so its operand is not required.",
       "anchor": {
         "tests": [
+          "examples/regex/nfa:SearchKeepsNullableAndOverlappingCandidates",
           "examples:regex"
         ]
       },
       "killers": [
+        "examples/regex/nfa:SearchKeepsNullableAndOverlappingCandidates",
         "examples:regex"
       ]
     },
@@ -582,10 +588,12 @@
       "rule": "A concatenation cannot require bytes after an unknown or variable-length head.",
       "anchor": {
         "tests": [
+          "examples/regex/nfa:SearchKeepsNullableAndOverlappingCandidates",
           "examples:regex"
         ]
       },
       "killers": [
+        "examples/regex/nfa:SearchKeepsNullableAndOverlappingCandidates",
         "examples:regex"
       ]
     },
@@ -597,10 +605,12 @@
       "rule": "One required literal occurrence does not make a repeat a complete literal.",
       "anchor": {
         "tests": [
+          "examples/regex/nfa:SearchKeepsNullableAndOverlappingCandidates",
           "examples:regex"
         ]
       },
       "killers": [
+        "examples/regex/nfa:SearchKeepsNullableAndOverlappingCandidates",
         "examples:regex"
       ]
     },

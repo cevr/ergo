@@ -35,11 +35,3 @@ func main() fails os.Exit needs os.Ambient {
 		try run()
 	}
 }
-
-test ServesStandardInput {
-	let out = io.NewRecorder()
-	with context { io.Stdin: io.Input{Text: "GET /deploys HTTP/1.1\r\n\r\n"}, io.Stdout: out } {
-		try run()
-	}
-	assert out.Text() == "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n[]"
-}

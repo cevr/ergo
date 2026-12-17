@@ -2019,6 +2019,42 @@
           "examples:modules/orchestrate"
         ]
       }
+    },
+    {
+      "name": "orch-memory-seq-before-append",
+      "origin": "wf10 TESTS-SMALL-TREES-1-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/orchestrate/memory/store.ergo",
+      "decl": "Execute",
+      "from": "(execOK{Result: orchestrate.ExecuteResult{Seq: nextLog.Len(), Events: events, Duplicate: false}}, book{state: nextState, log: nextLog})",
+      "to": "(execOK{Result: orchestrate.ExecuteResult{Seq: b.log.Len(), Events: events, Duplicate: false}}, book{state: nextState, log: nextLog})",
+      "rule": "Concurrent commands on the memory store answer as some sequential order of the story does: each accepted command's Seq is the log's length after its events.",
+      "killers": [
+        "modules/orchestrate/memory:OrchestrateStoreConcurrentLinearizable"
+      ]
+    },
+    {
+      "name": "orch-service-bare-host-malformed",
+      "origin": "wf10 TESTS-SMALL-TREES-1-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/orchestrate/orchestrate/api.ergo",
+      "decl": "NewService",
+      "from": "Service{store: store, clock: clock, host: unconfiguredHost, git: unconfiguredGit,",
+      "to": "Service{store: store, clock: clock, host: failingHost{failMalformed: true, target: \"host\", reason: \"x\"}, git: unconfiguredGit,",
+      "rule": "A service built with no host answers host queries as Unavailable, not as a malformed reading.",
+      "killers": [
+        "modules/orchestrate/memory:ServiceHostTelemetryWiring"
+      ]
+    },
+    {
+      "name": "orch-host-limit-unbounded",
+      "origin": "wf10 TESTS-SMALL-TREES-1-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/orchestrate/orchestrate/service_host.ergo",
+      "decl": "parseProcessLimit",
+      "from": "if n.Value < 1 || n.Value > maxProcessLimit {",
+      "to": "if n.Value < 1 {",
+      "rule": "A process limit above maxProcessLimit is refused as InvalidInput on the field limit.",
+      "killers": [
+        "modules/orchestrate/orchestrate:HostTelemetryQueriesAndErrors"
+      ]
     }
   ]
 }

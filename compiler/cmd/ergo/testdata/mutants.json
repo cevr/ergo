@@ -957,7 +957,7 @@
       "origin": "wf10 GOFREE-MUTANTS-REFUSED-KILLER-IS-NOT-A-KILL",
       "file": "compiler/cmd/ergo/mutants_cmd.ergo",
       "decl": "evaluateOneMutation",
-      "from": "\t\tlet killed = if runRes.Status == 0 {\n\t\t\tfalse\n\t\t} else if runRes.Status == 1 {\n\t\t\ttrue\n\t\t} else {\n\t\t\trestoreMutantScratchFile(scratchFile, origSrc)\n\t\t\treturn mutantsFail{Code: 2, Message: \"killer run did not judge \" + killer + \": \" + mutantRefusalReason(runRes.Stderr)}\n\t\t}\n",
+      "from": "\t\tlet killed = runRes.Status == 1\n",
       "to": "\t\tlet killed = runRes.Status != 0\n",
       "rule": "a killer run that ends with a status other than 0 or 1 (a usage error, a refusal such as --filter before the compiled runner, or a failed check) ends ergo mutants with exit 2 naming the killer, never as a mutant kill",
       "killers": ["compiler/cmd/ergo:law:ARefusedKillerRunIsNotAKill"]
@@ -1346,6 +1346,16 @@
       "killers": ["compiler/cmd/ergo:law:MutantKillerRunsInTheKillersPackage"]
     },
     {
+      "name": "cmd-ergo-darwin-links-the-linux-runtime",
+      "origin": "bite-1 ERGO-BUILD-ON-A-MAC-RUNS-HELLO r1",
+      "file": "compiler/nb2/backend/backend.ergo",
+      "decl": "prebuiltFor",
+      "from": "\t\tnativert.PrebuiltDarwinArm64()\n",
+      "to": "\t\tnativert.PrebuiltLinuxArm64()\n",
+      "rule": "a darwin/arm64 build links the darwin/arm64 runtime table: the Mach-O linker refuses ELF runtime objects, so the written image is never a Mach-O the Mac can run",
+      "killers": ["compiler/cmd/ergo:law:BuildPlatformPicksItsRuntimeAndMachine"]
+    },
+    {
       "name": "cmd-ergo-test-second-tier-never-asked",
       "origin": "wf10 ERGO-TEST-ASKS-NB2-WHAT-THE-EVALUATOR-REFUSES",
       "file": "compiler/cmd/ergo/test_cmd.ergo",
@@ -1496,6 +1506,36 @@
       "killers": ["compiler/cmd/ergo:law:TaskGenCheckSeesAStaleOutput"]
     },
     {
+      "name": "cmd-ergo-lib-archive-writes-go-module",
+      "origin": "wf10 NB2-BUILD-LIB-WRITES-A-NATIVE-ARCHIVE-AND-HEADER-P3",
+      "file": "compiler/cmd/ergo/build_cmd.ergo",
+      "decl": "runBuildCore",
+      "from": "\t\t\ttestexec.EmittedFile{Path: \"lib\" + plan.TargetName + \".a\", Content: lib.Archive.Text()},\n\t\t\ttestexec.EmittedFile{Path: \"include/\" + plan.TargetName + \".h\", Content: lib.Header},\n",
+      "to": "\t\t\ttestexec.EmittedFile{Path: \"go.mod\", Content: \"module \" + plan.TargetName + \"\\n\"},\n\t\t\ttestexec.EmittedFile{Path: plan.TargetName + \".go\", Content: \"package \" + plan.TargetName + \"\\n/*\\n\" + lib.Header + \"*/\\n\"},\n",
+      "rule": "ergo build --lib writes the direct backend's static archive lib<name>.a and its C header include/<name>.h, never a Go module (go.mod and <name>.go).",
+      "killers": ["compiler/cmd/ergo:law:BuildLibWritesANativeArchiveAndHeader"]
+    },
+    {
+      "name": "cmd-ergo-mutants-killer-run-unbounded",
+      "origin": "wf10 MUTANTS-ERGO-BOUNDS-EACH-KILLER-RUN",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "evaluateOneMutation",
+      "from": "\t\tlet cmd = bound.Wrap(MutantExecCommand(exe, scratchModuleDir, pkgArg, filterPat))\n",
+      "to": "\t\tlet cmd = MutantExecCommand(exe, scratchModuleDir, pkgArg, filterPat)\n",
+      "rule": "every killer run carries the run's bound (RLIMIT_DATA by ulimit -d and the deadline by timeout), never a bare ergo test that can exhaust the host or hang",
+      "killers": ["compiler/cmd/ergo:law:MutantKillerRunIsBoundedAndAKilledRunIsUnjudged"]
+    },
+    {
+      "name": "cmd-ergo-mutants-unjudged-exits-one",
+      "origin": "wf10 MUTANTS-ERGO-BOUNDS-EACH-KILLER-RUN",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "RunMutantsExec",
+      "from": "\tif unjudged > 0 {\n\t\treturn 2\n\t}\n",
+      "to": "\tif false {\n\t\treturn 2\n\t}\n",
+      "rule": "a row a killer run left unjudged (refused, at its deadline, killed by a signal or the memory bound) fails ergo mutants with exit 2, the run itself failed, never exit 0 or 1 as a judged run",
+      "killers": ["compiler/cmd/ergo:law:MutantKillerRunIsBoundedAndAKilledRunIsUnjudged"]
+    },
+    {
       "name": "cmd-ergo-task-runs-failed-step-dependents-run",
       "origin": "wf10 ERGO-CLI-TASK-RUNS-GEN-AND-NAMED-TASKS",
       "file": "compiler/task/run.ergo",
@@ -1514,6 +1554,7 @@
       "to": "\t\tif kept {\n",
       "rule": "a stored pass is replayed only without --fresh: dropping the fresh check serves a kept pass under --fresh instead of running the step again.",
       "killers": ["compiler/cmd/ergo:law:ATaskRunsOnceForUnchangedInputs"]
-    }
+    },
+    {"name": "hygiene-cmd-moved-paths-call-dropped", "origin": "wf10 HYGIENE-PATH-RULES-HAVE-ERGO-TWINS r2", "file": "compiler/cmd/ergo/hygiene_cmd.ergo", "decl": "CheckRepoHygiene", "from": "\thygieneAppendAll(&findings, hygiene.MovedPathFindings(movedText, movedAt, movedHeads))\n", "to": "", "rule": "the moved-path rule is called over downstream/moved and the head trees, so a downstream/moved row while movedAt is unset fails the hygiene run.", "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]}
   ]
 }
