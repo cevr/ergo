@@ -90,10 +90,17 @@ func Close(h HostLockOps) {
 	h.Release()
 }
 
+// removeLockTree removes dir and everything below it, without following
+// a symbolic link; what it cannot remove stays.
 func removeLockTree(files fs.Host, dir string) {
-	with context { fs.Files: files, fs.Writes: files } {
-		fs.RemoveAll(dir) catch { case fs.Denied | fs.Failed: }
+	let info = files.Lstat(dir) catch { case fs.NotFound | fs.Denied | fs.Failed: return }
+	if info.Dir {
+		let names = files.ReadDir(dir) catch { case fs.NotFound | fs.Denied | fs.Failed: return }
+		for name in names {
+			removeLockTree(files, filepath.Join([]string{dir, name}))
+		}
 	}
+	files.Remove(dir) catch { case fs.NotFound | fs.Denied | fs.Failed: }
 }
 
 func exists(files fs.Host, path string) bool {
