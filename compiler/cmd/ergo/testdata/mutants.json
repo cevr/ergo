@@ -1556,6 +1556,56 @@
       "killers": ["compiler/cmd/ergo:law:ATaskRunsOnceForUnchangedInputs"]
     },
     {
+      "name": "hygiene-cmd-spec-status-call-dropped",
+      "origin": "wf10 HYGIENE-SPEC-CITATION-RULES-HAVE-ERGO-TWINS",
+      "file": "compiler/cmd/ergo/hygiene_cmd.ergo",
+      "decl": "CheckRepoHygiene",
+      "from": "\thygieneAppendAll(&findings, hygiene.SpecStatusFindings(statusJSON, specByFile, statusAllow, func(dir string, name string) bool {\n\t\twitnesses.Get(dir+\":\"+name) != option.None\n\t}))\n",
+      "to": "\tlet _ = statusJSON\n\tlet _ = specByFile\n\tlet _ = statusAllow\n\tlet _ = witnesses\n",
+      "rule": "the spec-status rule is called over docs/spec/status.json and docs/spec/*.md, so a missing witness test fails the hygiene run.",
+      "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]
+    },
+    {
+      "name": "hygiene-cmd-spec-citations-call-dropped",
+      "origin": "wf10 HYGIENE-SPEC-CITATION-RULES-HAVE-ERGO-TWINS",
+      "file": "compiler/cmd/ergo/hygiene_cmd.ergo",
+      "decl": "CheckRepoHygiene",
+      "from": "\thygieneAppendAll(&findings, hygiene.SpecCitationFindings(citationFiles, citationTexts, specByBase, citAllow, citAllowPath))\n",
+      "to": "\tlet _ = citAllow\n\tlet _ = citAllowPath\n",
+      "rule": "the spec-citations rule is called over tracked .go and .ergo sources, so a dangling spec citation fails the hygiene run.",
+      "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]
+    },
+    {
+      "name": "hygiene-cmd-spec-items-cited-call-dropped",
+      "origin": "wf10 HYGIENE-SPEC-CITATION-RULES-HAVE-ERGO-TWINS",
+      "file": "compiler/cmd/ergo/hygiene_cmd.ergo",
+      "decl": "CheckRepoHygiene",
+      "from": "\thygieneAppendAll(&findings, hygiene.SpecItemsCitedFindings(citationFiles, citationTexts, specByBase, hygieneRead(hygieneAt(root, \"internal/residue/testdata/spec-uncited.txt\"))))\n",
+      "to": "",
+      "rule": "the spec-items-cited rule is called over docs/spec/*.md and tracked sources, so an uncited numbered spec item fails the hygiene run.",
+      "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]
+    },
+    {
+      "name": "hygiene-cmd-issue-refs-call-dropped",
+      "origin": "wf10 HYGIENE-TEXT-SCAN-RULES-HAVE-ERGO-TWINS r2",
+      "file": "compiler/cmd/ergo/hygiene_cmd.ergo",
+      "decl": "CheckRepoHygiene",
+      "from": "\thygieneAppendAll(&findings, hygiene.IssueRefFindings(issueFiles, hygieneRead(hygieneAt(root, \"internal/residue/testdata/issue-links-allow.txt\")), hygieneRead(hygieneAt(root, \"internal/residue/testdata/issue-tags-allow.txt\")), hygieneIssueMirrored(root)))\n",
+      "to": "",
+      "rule": "the issue-reference rule is called over tracked text files, so an unallowed issue link fails the hygiene run.",
+      "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]
+    },
+    {
+      "name": "hygiene-cmd-row-residue-call-dropped",
+      "origin": "wf10 HYGIENE-TEXT-SCAN-RULES-HAVE-ERGO-TWINS r2",
+      "file": "compiler/cmd/ergo/hygiene_cmd.ergo",
+      "decl": "CheckRepoHygiene",
+      "from": "\thygieneAppendAll(&findings, hygiene.RowResidueFindings(rowFiles, hygieneRead(hygieneAt(root, \"internal/residue/testdata/row-residue.txt\")), \"testdata/row-residue.txt\"))\n",
+      "to": "",
+      "rule": "the row-residue rule is called over tracked text files, so an uncovered comma capability row fails the hygiene run.",
+      "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]
+    },
+    {
       "name": "cmd-ergo-task-gen-check-names-unasked-gen",
       "origin": "wf10 ERGO-CLI-TASK-GEN-CHECK-NAMES-A-STALE-GENERATED-FILE",
       "file": "compiler/cmd/ergo/task_cmd.ergo",
@@ -1576,6 +1626,26 @@
       "killers": ["compiler/cmd/ergo:law:TaskGenCheckNamesAGeneratedFileThatDiffers", "compiler/cmd/ergo:law:TaskGenCheckSeesAStaleOutput"]
     },
     {"name": "hygiene-cmd-moved-paths-call-dropped", "origin": "wf10 HYGIENE-PATH-RULES-HAVE-ERGO-TWINS r2", "file": "compiler/cmd/ergo/hygiene_cmd.ergo", "decl": "CheckRepoHygiene", "from": "\thygieneAppendAll(&findings, hygiene.MovedPathFindings(movedText, movedAt, movedHeads))\n", "to": "", "rule": "the moved-path rule is called over downstream/moved and the head trees, so a downstream/moved row while movedAt is unset fails the hygiene run.", "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]},
+    {
+      "name": "hygiene-cmd-dodfloor-call-dropped",
+      "origin": "wf10 HYGIENE-COMPILER-SOURCE-RULES-HAVE-ERGO-TWINS",
+      "file": "compiler/cmd/ergo/hygiene_cmd.ergo",
+      "decl": "CheckRepoHygiene",
+      "from": "\thygieneAppendAll(&findings, hygiene.DodFloorFindings(\"compiler\", compilerFiles))\n",
+      "to": "",
+      "rule": "the DoD static floor rule is called over the compiler's non-testdata .ergo files, so a fat field, a pointer-keyed map or a per-node scratch allocation in compiler/ fails the hygiene run.",
+      "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]
+    },
+    {
+      "name": "hygiene-cmd-pointer-maps-call-dropped",
+      "origin": "wf10 HYGIENE-COMPILER-SOURCE-RULES-HAVE-ERGO-TWINS",
+      "file": "compiler/cmd/ergo/hygiene_cmd.ergo",
+      "decl": "CheckRepoHygiene",
+      "from": "\thygieneAppendAll(&findings, hygiene.PointerKeyedMapFindings(\"compiler\", compilerFiles))\n",
+      "to": "",
+      "rule": "the compiler map-key rule is called over the compiler's non-testdata .ergo files, so a Map keyed by a record, union, borrow or dense id in compiler/ fails the hygiene run with its file:line:col finding.",
+      "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]
+    },
     {"name":"mutants-cmd-non-ergo-row-counted-as-invalid","origin":"wf10 MUTANTS-ROWS-OF-NON-ERGO-FILES-STAY-ON-THE-GO-RUNNER","file":"compiler/cmd/ergo/mutants_cmd.ergo","decl":"mutantRowIsErgo","from":"\tstrings.HasSuffix(row.File, \".ergo\")\n","to":"\ttrue\n","rule":"A ledger row whose file is not .ergo is the Go runner's: the Ergo runner skips it (counted skipped, reason naming the Go runner) and leaves it out of --list, --check-apply and --check-touched; treating every row as .ergo schedules the C/C++/shell/TypeScript row and reports it invalid.","killers":["compiler/cmd/ergo:law:MutantsNonErgoRowsAreSkippedForTheGoRunner"]},
     {
       "name": "cmd-ergo-mutants-examples-build-fail-not-killed",

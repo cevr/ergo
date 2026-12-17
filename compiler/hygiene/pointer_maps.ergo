@@ -1,11 +1,10 @@
 // One file per rule (see allow.ergo): this file is the compiler
 // map-key rule, the Ergo twin of internal/residue/compiler_maps.go's
 // CompilerHasNoPointerKeyedMaps (compile-speed plan §5.2, capstone §3a
-// amendment 3). The Go rule stays the reference and keeps judging the
-// tree at `ergo verify hygiene`: CheckRepoHygiene
-// (compiler/cmd/ergo/hygiene_cmd.ergo) still calls the Go residue rule,
-// so nothing calls PointerKeyedMapFindings yet and the Go twin cannot be
-// deleted in this unit.
+// amendment 3). CheckRepoHygiene (compiler/cmd/ergo/hygiene_cmd.ergo)
+// calls PointerKeyedMapFindings; the Go twin stays until
+// scripts/land/land.sh and scripts/gate/steps.go run `ergo verify
+// hygiene` instead of go run ./scripts/residue.
 //
 // The rule: no Map in the Ergo module `compiler/` is keyed by a node, a
 // type or a symbol. A key is a builtin or std type, or a type compiler/
