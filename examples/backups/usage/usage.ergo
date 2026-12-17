@@ -3,6 +3,8 @@
 // backup's state.
 
 import backups/backup
+import strconv
+import strings
 
 // Usage is the view: backups planned, stored, verified and aborted, the
 // files, and the size held (stored less freed), in hundredths of a GB.
@@ -45,6 +47,21 @@ func GB(hundredths int64) string {
 	let rest = c % 100
 	let pad = if rest < 10 { "0" } else { "" }
 	sign + "\(c / 100)." + pad + "\(rest)"
+}
+
+// GBHasTwoDecimals: GB writes every size with two decimals, and its text
+// read back without the point is the size again.
+law GBHasTwoDecimals(hundredths int64) {
+	let h = hundredths % 1000000000
+	let parts = strings.Split(GB(h), ".")
+	if parts.Len() != 2 || parts[1].Len() != 2 {
+		return false
+	}
+	let back = strconv.Atoi(parts[0] + parts[1]) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return false
+	}
+	int64(back) == h
 }
 
 // SizeIsWhatBackupsHold: the size is the total of the backups that
