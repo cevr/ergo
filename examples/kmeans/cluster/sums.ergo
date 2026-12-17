@@ -1,7 +1,10 @@
 // The assignment step's result: for each centroid, the sum of the points
 // nearest to it and their count, and the inertia (the sum of each point's
 // distance to its centroid). Sums merge by Merge, whose laws let chunks be
-// summed in parallel and merged in any grouping and order.
+// summed in parallel and merged in any grouping and order. The sums are
+// integers because float64 addition is not associative ((0.1+0.2)+0.3 is
+// not 0.1+(0.2+0.3)): a float centroid would depend on the split of the
+// points among the workers.
 
 // Sums is what a set of points sums up to against k centroids: Total
 // holds k sums of Dims coordinates, centroid j's at j*Dims.
@@ -96,15 +99,4 @@ law AddIsMergeOfOne(a []int, q []int, j int, d int) {
 	let mut y = x
 	y.Add(p, jj, dd)
 	y == Merge(x, Of(2, p, jj, dd))
-}
-
-// floatAssociative is MergeAssociative stated over float64 sums.
-func floatAssociative(a float64, b float64, c float64) bool { (a+b)+c == a+(b+c) }
-
-// FloatSumsDependOnTheGrouping: the law MergeAssociative over float64
-// sums is false, so a float centroid would depend on the split of the
-// points among the workers. Stated as a law, the test run refutes it with
-// this case; that is why the coordinates and sums here are integers.
-test FloatSumsDependOnTheGrouping {
-	assert !floatAssociative(0.1, 0.2, 0.3)
 }
