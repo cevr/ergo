@@ -9,7 +9,7 @@
 # tier) to OUT/res/NAME, "NAME TIER KIND DETAIL" (tier go, interp, native or
 # rcnative; kind oracle, agree, refused, disagree, leak or crash; detail the
 # observation, the leak line or "exit N", newlines written as \n), and
-# scripts/agreejudge judges them against compiler/nb2/testdata/oracle-wrong.txt
+# "nb2 judge" (scripts/agreejudge in Ergo) judges them against compiler/nb2/testdata/oracle-wrong.txt
 # and known-found.txt. A row of those lists is "NAME TIERS KIND TEXT -- REASON"
 # and excuses only a failure of KIND on one of the comma-separated TIERS whose
 # detail contains TEXT; any other failure of a listed program counts, and a
@@ -43,7 +43,7 @@
 # shard's turn) lower, interpret and compile their programs; J jobs then run
 # the shards' programs (manifest-I.txt), each program's outcome lines in
 # OUT/res/NAME; the fold joins those in the manifest's order and
-# scripts/agreejudge judges them. A shard or the Go
+# "nb2 judge" judges them. A shard or the Go
 # route's build that does not exit 0, shards that do not split the manifest
 # exactly once, a manifest whose listed programs are not the list's, or a
 # missing or truncated result fails the run with exit 2 and a line naming it.
@@ -111,11 +111,11 @@ fi
 no_go=
 [ "${NB2AGREE_NO_GO:-}" != 1 ] || no_go=1
 [ -z "$record_oracle" ] || no_go=1
-if [ -n "$no_go" ]; then
-	(cd compiler && "$ergo" build -o "$out/agreejudge" ./cmd/agreejudge) >&2
-else
-	go build -o "$out/agreejudge" ./scripts/agreejudge >&2
-fi
+# nb2 runs the corpus and judges the outcomes (nb2 judge); NB2AGREE_NB2
+# names one already built. The build prints its output's path: to stderr,
+# so OUT changes no line of stdout.
+nb2=${NB2AGREE_NB2:-$out/nb2}
+[ -n "${NB2AGREE_NB2:-}" ] || (cd compiler && "$ergo" build -o "$out/nb2" ./nb2/cmd/nb2) >&2
 # The corpus's own programs: compiler/nb2/testdata/agree-programs.txt, one
 # NAME=PATH per line (# starts a comment); a missing file or a repeated
 # name fails the run.
@@ -359,10 +359,7 @@ if [ -z "$fold_only" ]; then
 	rm -f "$out/shards" "$out/goroute.status" "$out"/shard-*.status "$out"/shard-*.err "$c"/manifest*.txt
 	mkdir -p "$out/res" "$out/run"
 	printf '%s\n' "$shards" >"$out/shards"
-	nb2=${NB2AGREE_NB2:-$out/nb2}
 	ergo=${NB2AGREE_ERGO:-$root/bin/ergo}
-	# The builds print their output's path: to stderr, so OUT changes no line of stdout.
-	[ -n "${NB2AGREE_NB2:-}" ] || (cd compiler && "$ergo" build -o "$out/nb2" ./nb2/cmd/nb2) >&2
 	"$nb2" corpus -o "$c" -std "$root/std" -manifest "$@"
 	if [ -z "$no_go" ]; then
 		(
@@ -468,12 +465,11 @@ done <"$c/manifest.txt"
 if [ -n "$no_go" ]; then
 	oracle_text="no oracle"
 	[ -z "$record_oracle" ] || oracle_text="oracle record"
-	exec "$out/agreejudge" -outcomes "$out/outcomes.txt" -wrong "$wrong" -known "$known" -interp-bound "$bound" -oracle "$oracle_text"
+	exec "$nb2" judge -outcomes "$out/outcomes.txt" -wrong "$wrong" -known "$known" -interp-bound "$bound" -oracle "$oracle_text"
 fi
-# Oracle-less rows written by an earlier NB2AGREE_NO_GO=1 run: the Go
-# judge cannot read obs rows, so the Ergo judge judges them pairwise.
+# Oracle-less rows written by an earlier NB2AGREE_NO_GO=1 run: nb2 judge
+# compares the tiers pairwise without a Go oracle.
 if grep -q ' obs ' "$out/outcomes.txt"; then
-	(cd compiler && "$ergo" build -o "$out/agreejudge" ./cmd/agreejudge) >&2
-	exec "$out/agreejudge" -outcomes "$out/outcomes.txt" -wrong "$wrong" -known "$known" -interp-bound "$bound" -oracle "no oracle"
+	exec "$nb2" judge -outcomes "$out/outcomes.txt" -wrong "$wrong" -known "$known" -interp-bound "$bound" -oracle "no oracle"
 fi
-exec "$out/agreejudge" -outcomes "$out/outcomes.txt" -wrong "$wrong" -known "$known" -interp-bound "$bound" -oracle "oracle $(go env GOVERSION) GOEXPERIMENT=$(go env GOEXPERIMENT)"
+exec "$nb2" judge -outcomes "$out/outcomes.txt" -wrong "$wrong" -known "$known" -interp-bound "$bound" -oracle "oracle $(go env GOVERSION) GOEXPERIMENT=$(go env GOEXPERIMENT)"
