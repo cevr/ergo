@@ -154,9 +154,17 @@ func Freestanding() []Source {
 // darwin (the Makefile's DARWIN_FREE_SRCS drops it the same way).
 // scripts/nativert-prebuilt keeps the same list in darwinAbsent and
 // compiler/nativert/prebuilt.sh derives darwin/arm64's unit list from
-// Freestanding() through DarwinArms() and DarwinAbsent().
+// Freestanding() through DarwinArms() and DarwinAbsent(). Absent only
+// until a Mac regenerates prebuilt_darwin_arm64.ergo with them
+// (2026-12-17): ergo_slots.c (UI-GROUP-ARGS-NATIVERT-PREBUILT), actor.c and
+// sup.c (STD-ACTOR-IS-A-NATIVE-HANDLE-WITH-START-SEND-STOP).
 func DarwinAbsent() []string {
-	[]string{"ergo_mem.c"}
+	[]string{
+		"ergo_mem.c",
+		"ergo_slots.c",
+		"actor.c",
+		"sup.c",
+	}
 }
 
 // DarwinArms maps each Freestanding() unit whose Linux body is direct
