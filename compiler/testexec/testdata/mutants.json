@@ -204,6 +204,16 @@
       "killers": ["compiler/testexec:law:MachineLawVerdictsAgreeWithSearch"]
     },
     {
+      "name": "testexec-tree-pattern-empty-passes",
+      "origin": "wf10 ERGO-TEST-TREE-PATTERN-NEVER-PASSES-WITH-ZERO-TESTS",
+      "file": "compiler/testexec/treeplan.ergo",
+      "decl": "PlanTreePattern",
+      "from": "\tTreeTargetPlan{Pattern: pattern, Selected: selected, Pass: selected.Len() > 0}\n",
+      "to": "\tTreeTargetPlan{Pattern: pattern, Selected: selected, Pass: true}\n",
+      "rule": "A tree pattern that selects no package is not a PASS plan; the mutant always passes an empty selection.",
+      "killers": ["compiler/testexec:law:ATreePatternWithNoPackageIsNotAPass"]
+    },
+    {
       "name": "testexec-machine-trace-claims-proved",
       "origin": "wf10 NATIVE-TEST-MACHINE-LAWS-RUN-TRACES-PAST-THE-BUDGET",
       "file": "compiler/testexec/machinelaws.ergo",

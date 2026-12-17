@@ -26,20 +26,20 @@ let onDiskSha1 = context fails pack.Corrupt | pack.MismatchedPair | pack.IOFaile
 
 func makeLawDiskRefWriter(gitDir string, host fs.Host) DiskRefWriter fails pack.Corrupt | pack.MismatchedPair | pack.IOFailed {
 	let objDir = filepath.Join([]string{gitDir, "objects"})
-	fs.MkdirAll(host, filepath.Join([]string{gitDir, "refs", "heads"})) catch {
+	host.MkdirAll(filepath.Join([]string{gitDir, "refs", "heads"})) catch {
 	case fs.Denied, fs.Failed:
 	}
-	fs.MkdirAll(host, objDir) catch {
+	host.MkdirAll(objDir) catch {
 	case fs.Denied, fs.Failed:
 	}
 	let odb = with context { fs.Files: host } {
 		try pack.Open(oid.Sha1, objDir, []string{}, delta.DefaultLimits())
 	}
-	NewDiskRefWriter(refs.NewStore(oid.Sha1, gitDir, gitDir), pack.NewDiskODB(odb, host), host)
+	NewDiskRefWriter(refs.NewStore(oid.Sha1, gitDir, gitDir), odb.NewDiskODB(host), host)
 }
 
 func verifyFormatWRef(cwd string, oFmt oracle.OidFormat, fmt oid.Format, pathEnv Map[string, string], host fs.Host) fails oracle.Mismatch | InvalidRefName | PathEscape | StaleExpected | ObjectMissing | DirectoryFileConflict | LockHeld | LockFailed | IOFailed | pack.Corrupt | pack.MismatchedPair | pack.IOFailed | oid.BadHex | oid.WrongLength | oid.Collision | root.NotARepository | root.BadGitDirFile | root.BadCommonDir | root.UnsupportedVersion | root.UnsupportedExtension | root.UntrustedPath | root.PathEscape | root.AlternateCycle | root.AlternateDepthExceeded | root.ConfigSyntax | root.ConfigBadValue | root.IncludeCycle | root.IncludeDepthExceeded | root.IncludeRefused | oracle.Missing | oracle.Corrupt | oracle.Ambiguous | oracle.InvalidRef | oracle.Conflict | oracle.CommandFailed | exec.NotFound | exec.Denied | exec.Failed | fs.NotFound | fs.Denied | fs.Failed needs exec.Runner | fs.Files | fs.Writes | locks.LockOps {
-	let label = oracle.FormatName(oFmt)
+	let label = oFmt.FormatName()
 	let repoDir = try oracle.InitRepo(filepath.Join([]string{cwd, "wref-" + label}), oracle.RepoSpec{Format: oFmt, Layout: oracle.Normal, DefaultBranch: "main"}, pathEnv, oracle.BaseEpoch)
 
 	try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "a.txt"}), "v1\n")
@@ -52,14 +52,14 @@ func verifyFormatWRef(cwd string, oFmt oracle.OidFormat, fmt oid.Format, pathEnv
 	let _ = try oracle.RunGitOkWith(repoDir, []string{"commit", "-q", "-m", "commit 2"}, "", pathEnv, 5)
 	let c2Hex = strings.TrimSpace(try oracle.RunGitOkWith(repoDir, []string{"rev-parse", "HEAD"}, "", pathEnv, 6))
 
-	let c1 = try oid.ParseHex(fmt, c1Hex)
-	let c2 = try oid.ParseHex(fmt, c2Hex)
-	let missingId = try oid.HashObject(fmt, oid.Commit, "not-written-to-odb".Bytes())
+	let c1 = try fmt.ParseHex(c1Hex)
+	let c2 = try fmt.ParseHex(c2Hex)
+	let missingId = try fmt.HashObject(oid.Commit, "not-written-to-odb".Bytes())
 
 	let layout = try root.Discover(repoDir, root.DiscoverOptions{CeilingDirs: []string{cwd}, Trust: root.ConfinedTrust(cwd)})
 	let refStore = refs.FromLayout(layout)
 	let odb = try pack.FromLayout(layout)
-	let diskOdb = pack.NewDiskODB(odb, host)
+	let diskOdb = odb.NewDiskODB(host)
 
 	let ident = ReflogIdentity{Name: "Oracle Author", Email: "oracle@example.com", Epoch: int64(1700000100), Offset: "+0000"}
 
@@ -96,7 +96,7 @@ func verifyFormatWRef(cwd string, oFmt oracle.OidFormat, fmt oid.Format, pathEnv
 		let mut sawMissing = false
 		UpdateRef(refStore, "refs/heads/broken", missingId, option.None, option.None, locks.Durable) catch {
 		case ObjectMissing as e:
-			sawMissing = oid.Equal(e.OID, missingId)
+			sawMissing = e.OID.Equal(missingId)
 		case InvalidRefName, PathEscape, StaleExpected, DirectoryFileConflict, LockHeld, LockFailed, IOFailed:
 		}
 		if !sawMissing {
@@ -168,7 +168,7 @@ type hostBox {
 	// HostReadable: test host can read current directory.
 	law HostReadable() {
 		let h = Get()
-		let _ = fs.ReadDir(h, ".") catch {
+		let _ = h.ReadDir(".") catch {
 		case fs.NotFound, fs.Denied, fs.Failed:
 			return false
 		}

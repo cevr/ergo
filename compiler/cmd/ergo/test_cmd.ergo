@@ -266,7 +266,33 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 		opts.Paths
 	}
 
-	let pkgStore = driver.Discover(workDir, effTargets) catch {
+	let targetPlan = testexec.PlanTreeTargets(workDir, effTargets) catch {
+	case driver.DiscoverError as de:
+		emitTestError(opts.Json, 2, de.Path+": "+de.Reason)
+		return 2
+	case driver.ParseError as pe:
+		emitTestError(opts.Json, 1, driver.FormatParseError(pe))
+		return 1
+	case fs.NotFound as nf:
+		emitTestError(opts.Json, 2, nf.Path+": not found")
+		return 2
+	case fs.Denied as dn:
+		emitTestError(opts.Json, 2, dn.Path+": permission denied")
+		return 2
+	case fs.Failed as ff:
+		emitTestError(opts.Json, 2, ff.Path+": "+ff.Reason)
+		return 2
+	}
+	if targetPlan.EmptyPatterns.Len() > 0 {
+		let mut named = targetPlan.EmptyPatterns[0]
+		for i in 1..targetPlan.EmptyPatterns.Len() {
+			named = named + ", " + targetPlan.EmptyPatterns[i]
+		}
+		emitTestError(opts.Json, 2, named+": pattern selected no package")
+		return 2
+	}
+
+	let pkgStore = driver.Discover(workDir, targetPlan.Targets) catch {
 	case driver.DiscoverError as de:
 		emitTestError(opts.Json, 2, de.Path+": "+de.Reason)
 		return 2
@@ -320,7 +346,7 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 	}
 
 	let (checkRep, loaded) = executeCheckLoaded(CheckOptions{
-		Paths:     effTargets,
+		Paths:     targetPlan.Targets,
 		Strict:    false,
 		Json:      opts.Json,
 		Fresh:     opts.Fresh,

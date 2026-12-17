@@ -5,7 +5,7 @@
       "name": "git-status-racy-timestamp-trusts-clean",
       "origin": "STD-GIT G-STATUS",
       "file": "modules/git/status/worktree.ergo",
-      "from": "\tisStrictlyOlder(wm, im)",
+      "from": "\twm.isStrictlyOlder(im)",
       "to": "\tlet _ = im\n\ttrue",
       "rule": "IsStatCacheClean never trusts equal (mtime, size) when entry mtime >= index mtime (racy-git must re-hash content).",
       "anchor": {

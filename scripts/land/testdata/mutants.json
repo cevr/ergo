@@ -581,8 +581,8 @@
       "name": "land-input-gate-dodfloor-never",
       "origin": "wf10 RIFF-LAND-INPUT-GATE-AND-DROP-BAD r1",
       "file": "scripts/land/land.sh",
-      "from": "  dodfloor_make\n  [ \"$MODE\" = bump ] || tool go build -o bin/ergo ./cmd/ergo\n",
-      "to": "  [ \"$MODE\" = bump ] || tool go build -o bin/ergo ./cmd/ergo\n",
+      "from": "  dodfloor_make\n  [ \"$MODE\" = bump ] || tool sh scripts/build-ergo.sh\n",
+      "to": "  [ \"$MODE\" = bump ] || tool sh scripts/build-ergo.sh\n",
       "rule": "When dodfloor's closure changed, do_landing runs dodfloor_make.",
       "killers": [
         "command:dry-18"
@@ -979,8 +979,8 @@
       "name": "land-surfaces-never-made",
       "origin": "wf10 LAND-DERIVED-GENERATED-SURFACES r1 (Landing 500 start 2: a generator head beside a surface head landed a stale generated folder)",
       "file": "scripts/land/land.sh",
-      "from": "  [ \"$MODE\" = bump ] || tool go build -o bin/ergo ./cmd/ergo\n  surfaces_make\n",
-      "to": "  [ \"$MODE\" = bump ] || tool go build -o bin/ergo ./cmd/ergo\n",
+      "from": "  [ \"$MODE\" = bump ] || tool sh scripts/build-ergo.sh\n  surfaces_make\n",
+      "to": "  [ \"$MODE\" = bump ] || tool sh scripts/build-ergo.sh\n",
       "rule": "A landing writes every generated folder the group's diff affects again from the merged contract after bin/ergo is built, or a head touching a contract lands a sibling head's stale generated file.",
       "killers": [
         "command:dry-34"

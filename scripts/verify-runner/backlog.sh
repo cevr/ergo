@@ -10,8 +10,8 @@
 #                                         (compiler/nb2/nb2laws-full.sh); nb2agree and nb2order are steps of every run
 #                               2 laws:   the laws sweep, bin/ergo test of each std, modules and examples folder and of
 #                                         compiler/...
-#                               3 mutants: "bin/ergo-self verify mutants ./PKG" for each package ledger, the most
-#                                         recently changed first (the Ergo runner; no Go coverage store)
+#                               3 mutants: "bin/ergo-self verify mutants --fresh ./PKG" for each package ledger, the
+#                                         most recently changed first (the Ergo runner; no Go coverage store)
 #                               4 (the conversion sites, once checked conversion is on main: not yet)
 #                               The backlog calls no Go itself. The Go route's floors and budgets left it: the sizes
 #                               budget is a step of the full gate (scripts/gate, "sizes"), every landing checks the
@@ -75,7 +75,7 @@ init() {
 			p=${l%/testdata/mutants.json}
 			case "$p" in */testdata/*) continue ;; esac
 			echo "$(git -C "$SRC" log -1 --format=%ct "$h" -- "$p") $p"
-		done | sort -k1,1nr -k2,2 | while read -r _ p; do echo "mutants:$p bin/ergo-self verify mutants ./$p"; done
+		done | sort -k1,1nr -k2,2 | while read -r _ p; do echo "mutants:$p bin/ergo-self verify mutants --fresh ./$p"; done
 	} > "$ITEMS.new" && mv -f "$ITEMS.new" "$ITEMS"
 	echo "$h" > "$B/hash"
 	: > "$B/done.txt"

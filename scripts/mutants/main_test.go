@@ -395,3 +395,23 @@ func TestRunnerPropagatesProgramMemoryBound(t *testing.T) {
 		}
 	}
 }
+
+// TestErgoOnlyLedgerRefusedForTheErgoRunner: the Go runner judges only a
+// ledger with a .go row; a ledger none of whose rows names a .go file is
+// refused with one line naming bin/ergo-self verify mutants, and the usage
+// names it too. Mutant: mutants-ergo-ledger-without-go-row-accepted.
+func TestErgoOnlyLedgerRefusedForTheErgoRunner(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "go.mod"), "module fake.test/m\n\ngo 1.27\n")
+	writeFile(t, filepath.Join(root, "pkg", "main.ergo"), "func f(n int) int { n }\n")
+	writeFile(t, filepath.Join(root, "pkg", "testdata", "mutants.json"), "{\"about\":\"ergo only\",\"mutants\":[{\"name\":\"f-edit\",\"file\":\"pkg/main.ergo\",\"from\":\"{ n }\",\"to\":\"{ n + 1 }\",\"killers\":[]}]}")
+	var stdout, stderr strings.Builder
+	code := run([]string{"-root", root, "-fresh", "-work", t.TempDir(), filepath.Join(root, "pkg")}, &stdout, &stderr)
+	if code != 2 || !strings.Contains(stderr.String(), "bin/ergo-self verify mutants --fresh") {
+		t.Errorf("an Ergo-only ledger: exit %d, stderr %q; want exit 2 naming bin/ergo-self verify mutants --fresh", code, stderr.String())
+	}
+	var helpOut, helpErr strings.Builder
+	if code := run([]string{"-h"}, &helpOut, &helpErr); code != 0 || !strings.Contains(helpErr.String(), "bin/ergo-self verify mutants --fresh PATH") {
+		t.Errorf("usage: exit %d, stderr %q; want the Ergo runner named", code, helpErr.String())
+	}
+}

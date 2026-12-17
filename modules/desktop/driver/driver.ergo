@@ -274,7 +274,7 @@ func widthIn(widths Map[string, float32], w string) float32 {
 // its two scenes. A Layout holds it in a ref so the read-only operations
 // can change it through the DesktopLayout contract.
 type layoutState {
-	f       font.Font,
+	f       font.Face,
 	metrics Metrics,
 	width   int,
 	height  int,
@@ -313,7 +313,7 @@ type layoutDrawn {
 }
 
 // NewLayout is a DesktopLayout over an empty box root with extent width by height.
-func NewLayout(f font.Font, width int, height int) Layout {
+func NewLayout(f font.Face, width int, height int) Layout {
 	let mut kept = layout.New()
 	let mut rootStyle = layout.Default()
 	rootStyle.Width = layout.Px{Value: float32(width)}
@@ -753,7 +753,7 @@ type spot[E] { id ui.Id[E], node ui.Node[E], box layout.Box, clip layout.Box }
 
 // New shows view of a's state in w. room is how many fetch results may
 // wait for the driver to take them.
-func New[E comparable, W own Screen, S, D, F](w own W, a actor.Actor[S, E, D, F], view own func(f mut ui.Frame[E], s S), room int, f font.Font) Driver[W, S, E, D, F] {
+func New[E comparable, W own Screen, S, D, F](w own W, a actor.Actor[S, E, D, F], view own func(f mut ui.Frame[E], s S), room int, f font.Face) Driver[W, S, E, D, F] {
 	let posted = queue.New[ui.Event[E]](room)
 	start(w, a, view, posted, func(ev ui.Event[E]) {
 		posted.Push(ev) catch {
@@ -764,7 +764,7 @@ func New[E comparable, W own Screen, S, D, F](w own W, a actor.Actor[S, E, D, F]
 
 // start shows view of a's state in w; post gets each fetch's result, and
 // Pump and Settle take them from posted.
-func start[E comparable, W own Screen, S, D, F](w own W, a actor.Actor[S, E, D, F], view own func(f mut ui.Frame[E], s S), posted queue.Queue[ui.Event[E]], post own func(ev ui.Event[E]), f font.Font) Driver[W, S, E, D, F] {
+func start[E comparable, W own Screen, S, D, F](w own W, a actor.Actor[S, E, D, F], view own func(f mut ui.Frame[E], s S), posted queue.Queue[ui.Event[E]], post own func(ev ui.Event[E]), f font.Face) Driver[W, S, E, D, F] {
 	let (s, first) = ui.Start(a, view, post)
 	let mut session = s
 	let root = ui.SessionRoot(&session)

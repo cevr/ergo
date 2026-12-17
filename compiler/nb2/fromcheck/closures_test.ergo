@@ -1,9 +1,12 @@
 import compiler/check/modcheck
+import compiler/check/store
 import compiler/driver
+import compiler/nb2/interp
 import compiler/nb2/mir
 import compiler/syntax
 import fs
 import fstest
+import option
 import strings
 
 // captureSrc has one function per place a write to a captured local can
@@ -156,4 +159,99 @@ law SeqValueCallLowersAsItsSignature(xs []int, stop int, kind int) {
 	let val = if k == 0 { "e" } else if k == 1 { "if e < \"25\" { 1 } else { 2 }" } else { "e.a" }
 	let src = "type Seq[T own] func(yield func(v T) bool)\n\n" + (if k == 2 { "type P { a int }\n\n" } else { "" }) + "func src() Seq[\(et)] {\n\tSeq[\(et)](func(yield func(v \(et)) bool) {\n\t\tfor e in []\(et){\(strings.Join(lits, ", "))} {\n\t\t\tif !yield(e) {\n\t\t\t\treturn\n\t\t\t}\n\t\t}\n\t})\n}\n\nfunc val(e \(et)) int { \(val) }\n\nfunc byCall(lim int) int {\n\tlet mut h = 0\n\tlet mut n = 0\n\tlet s = src()\n\ts(func(e \(et)) bool {\n\t\th = h*7 + val(e) + 1\n\t\tn = n + 1\n\t\tn < lim\n\t})\n\th*100 + n\n}\n\nfunc byLoop(lim int) int {\n\tlet mut h = 0\n\tlet mut n = 0\n\tfor e in src() {\n\t\th = h*7 + val(e) + 1\n\t\tn = n + 1\n\t\tif n >= lim {\n\t\t\tbreak\n\t\t}\n\t}\n\th*100 + n\n}\n\nfunc Main(argc int) int {\n\tlet a = byCall(\(lim))\n\tif a == byLoop(\(lim)) { a } else { -1 }\n}\n"
 	mainRunsTo(src, h*100+m)
+}
+
+// BareOperationInALiteralReachesTheProvider: a bare operation call
+// inside a func literal of a bare-operation law, the literal nested depth
+// deep, is sent to the law's provider (catalog's PathsAgree calls
+// OpenSession in the session literal it hands CheckPathsWithSink). The
+// law holds exactly when the provider's bias is 0. 2026-12-17: the
+// literal's frame kept the law's provider local, so the call was refused
+// "call: unresolved Get".
+//
+// Kills mutant 'nb2-fromcheck-closure-drops-law-provider' (the literal
+// does not capture the provider).
+law BareOperationInALiteralReachesTheProvider(k uint8) {
+	let depth = int(k)%3 + 1
+	let mut lit = "func(d0 int) int { Get(d0) + n }"
+	for i in 1..depth {
+		lit = "func(d\(i) int) int {\n\t\tlet g\(i) = \(lit)\n\t\tg\(i)(d\(i))\n\t}"
+	}
+	let src = "type Box {\n\tGet(v int) int,\n\tlaw Holds(n int) {\n\t\tlet f = \(lit)\n\t\tf(n) == 2*n\n\t},\n}\n\ntype Mem { bias int } implements Box\n\nfunc Get(m Mem, v int) int { m.bias + v }\n"
+	let (mp, err) = closuresBareProg(src)
+	assert err == ""
+	let prog = match mp {
+	case option.Some as pr:
+		pr.Value
+	case option.None:
+		return false
+	}
+	let mut m = interp.New(prog, 100000)
+	let held = interp.Run(&m, []interp.V{interp.IntV(0), interp.IntV(int(k))})
+	let mut m2 = interp.New(prog, 100000)
+	let broken = interp.Run(&m2, []interp.V{interp.IntV(1), interp.IntV(int(k))})
+	held.Kind == interp.RValue && held.V.N == 1 && broken.Kind == interp.RValue && broken.V.N == 0
+}
+
+// closuresBareProg lowers src's law Holds at the provider Mem of its one
+// operation Get behind an entry (bias, n) bool that builds Mem{bias} and
+// calls the law, as bareTrailingProg does.
+func closuresBareProg(src string) (option.Option[mir.Program], string) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir") }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "mod") }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "src") }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "check") }
+		if !r.Checked {
+			let mut msgs = ""
+			for dg in r.Diagnostics {
+				if !strings.Contains(dg.Message, "needs a value") {
+					msgs = msgs + dg.Message + ";"
+				}
+			}
+			if msgs != "" {
+				return (option.None, "diag: \(msgs)")
+			}
+		}
+		let mut pb = NewPb(p, false)
+		let mut at = -1
+		for i, d in p.Loaded {
+			if d.Path == "m" {
+				at = i
+			}
+		}
+		if at < 0 {
+			return (option.None, "no m")
+		}
+		let lawFn = bareFnOrLaw(&pb, at, "Holds") catch { case Refused as rf: return (option.None, "law: \(rf.Why)") }
+		let getFn = bareFnOrLaw(&pb, at, "Get") catch { case Refused as rf: return (option.None, "get: \(rf.Why)") }
+		let d = typedAt(&pb, at) catch { case Refused as rf: return (option.None, "typed: \(rf.Why)") }
+		let memTy = typeIn(&pb, at, store.OperandsOf(d.S, d.K.Fns[getFn].Sig)[0], []int{}) catch { case Refused as rf: return (option.None, "mem: \(rf.Why)") }
+		BindSelf(&pb, memTy, Map[string, OpImpl]{"Get": OpImpl{Pkg: at, Fn: getFn, Targs: []int{}}})
+		let lawIdx = funcRef(&pb, at, lawFn, []int{}) catch { case Refused as rf: return (option.None, "lawref: \(rf.Why)") }
+		let getIdx = funcRef(&pb, at, getFn, []int{}) catch { case Refused as rf: return (option.None, "getref: \(rf.Why)") }
+		let lawF = Func(&pb, at, lawFn, []int{}) catch { case Refused as rf: return (option.None, "lower law: \(rf.Why)") }
+		let getF = Func(&pb, at, getFn, []int{}) catch { case Refused as rf: return (option.None, "lower get: \(rf.Why)") }
+		pb.funcs[lawIdx] = mir.Func{..lawF, ByLayout: pb.funcs[lawIdx].ByLayout}
+		pb.funcs[getIdx] = mir.Func{..getF, ByLayout: pb.funcs[getIdx].ByLayout}
+		drain(&pb) catch { case Refused as rf: return (option.None, "drain: \(rf.Why)") }
+		let entryIdx = pb.funcs.Len()
+		let entry = mir.Func{..mir.NewFunc("entry", 2, []int{mir.TInt, mir.TInt, memTy, mir.TBool}, mir.TBool, []int{}, []mir.Ins{
+			mir.Ins{..ins(mir.ORec, 2, -1, -1, -1), Xs: []int{0}},
+			mir.Ins{..ins(mir.OCall, 3, lawIdx, -1, -1), Xs: []int{2, 1}},
+			ins(mir.ORet, -1, 3, -1, -1),
+		}, 0), MutArgs: []bool{false, false}}
+		pb.funcs = pb.funcs.Append(entry)
+		let prog = finishProgram(&pb, entryIdx, []int{})
+		let ssa = mir.ProgramToSSA(prog)
+		for fi in 0..ssa.Funcs.Len() {
+			let errs = mir.Verify(ssa, fi)
+			if errs.Len() > 0 {
+				return (option.None, "verify \(fi): \(errs[0])")
+			}
+		}
+		(option.Some{Value: prog}, "")
+	}
 }

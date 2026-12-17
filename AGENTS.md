@@ -28,6 +28,6 @@ For language architecture, runtime/interop contracts, or terminology changes, re
 - No golden of the lowered Go's shape, unless the shape is the spec (a speed lowering's promised form, such as "no `env` parameter"); then check the one promised fact.
 - When a rule change flips old rows, delete the rows that only restated the old rule if a property or law covers the new rule; do not rewrite them.
 - A growth or complexity guard counts work (a counter the code exposes) at small sizes; it never times.
-- A unit that deletes tests runs the package's mutant ledger (`go run ./scripts/mutants <pkg>`): every mutant is still killed.
+- A unit that deletes tests runs the package's mutant ledger: `go run ./scripts/mutants <pkg>` for a ledger with a `.go` row, and `bin/ergo-self verify mutants --fresh PATH` for a ledger none of whose rows names a `.go` file; every mutant is still killed.
 
 `internal/residue` holds the rules it can read from the source: no fixed waits (`TestsWaitNoFixedTime`), no wall-clock comparisons, and none at all in `internal/stage0` (`TestsCompareNoWallClock`), no split pins (`SplitsPinNoDomain`), and a "builds Go because" line in the doc comment of each `internal/stage0` declaration that builds Go (`SketchBuildsSayWhy`). The helpers named above are on main: `typecheckGo` (`internal/stage0/lower/typecheck_test.go`), the one-binary helper (`buildAll(…, true)` with `buildDispatch`, `internal/stage0/lower/support_test.go`), `needsBuild` (`support_test.go`) and `scripts/mutants`.

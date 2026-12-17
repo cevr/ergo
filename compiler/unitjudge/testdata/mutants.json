@@ -96,6 +96,18 @@
       "killers": [
         "compiler/unitjudge:law:UnitJudgeCommandRunsPlanDoneAndAccept"
       ]
+    },
+    {
+      "name": "unitjudge-verify-mutants-receipt-ignored",
+      "origin": "MUTANTS-CALLERS-RUN-THE-ERGO-RUNNER",
+      "file": "compiler/unitjudge/accept.ergo",
+      "decl": "JudgeAcceptOutput",
+      "from": "\tif strings.Contains(seg, \"verify mutants\") {",
+      "to": "\tif false && strings.Contains(seg, \"verify mutants\") {",
+      "rule": "JudgeAcceptOutput recognizes the Ergo runner's verify mutants accept lines as well as go run ./scripts/mutants.",
+      "killers": [
+        "compiler/unitjudge:law:UnitAcceptJudgesDiffAndReceiptsAsGo"
+      ]
     }
   ]
 }

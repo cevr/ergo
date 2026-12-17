@@ -1488,7 +1488,7 @@ func machineRecord(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], name string, p
 			fb.pkg = pkg
 			fb.file = file
 			fb.subst = []int{}
-			let l = exprTo(pb, fb, v, f.T) catch {
+			let l = exprMachineInitial(pb, fb, v, f.T) catch {
 			case Refused as r:
 				fb.pkg = prevPkg
 				fb.file = prevFile
@@ -1506,6 +1506,23 @@ func machineRecord(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], name string, p
 	let d = newLocal(fb, t)
 	emit(fb, mir.Ins{..ins(mir.ORec, d, -1, -1, -1), Xs: xs})
 	d
+}
+
+// exprMachineInitial (MachineInitialBareVariantLowers) is the initial
+// clause v of a machine declaration as a value of want, its state type.
+// The checker types no node of a machine declaration (its sides are a
+// function body's), so a bare variant of no fields (initial: Draft) is
+// that variant of want, as a qualified one is (qualifiedBareUnitVariant);
+// any other clause lowers as an expression of want.
+func exprMachineInitial(pb mut Pb, fb mut Fb, v dense.ID[syntax.Node], want int) int fails Refused {
+	if syntax.KindOf((try parsedOf(pb, fb)).Tree, v) == syntax.KIdent {
+		match try bareUnitVariantOf(pb, fb, want, try text(pb, fb, v)) {
+		case option.Some as u:
+			return u.Value
+		case option.None:
+		}
+	}
+	try exprTo(pb, fb, v, want)
 }
 
 // machineEntryFunc is the value of the function a machine clause names

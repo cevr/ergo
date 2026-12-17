@@ -93,6 +93,10 @@ int64_t ergo_sys_close(int32_t fd);
 /* Maps len bytes of anonymous, private, read-write memory; NULL on failure. */
 void *ergo_sys_mmap(size_t len);
 int64_t ergo_sys_munmap(void *p, size_t len);
+/* Gives the pages of [p, p+len) back to the system and keeps the mapping
+   (madvise: MADV_DONTNEED on Linux, MADV_FREE on macOS); p and len are
+   page-aligned. 0 or a negated errno. */
+int64_t ergo_sys_give_pages(void *p, size_t len);
 /* Reserves len bytes as ergo_sys_mmap does, with no commit charge
    (MAP_NORESERVE): pages commit as they are touched; NULL on failure. */
 void *ergo_sys_mmap_reserve(size_t len);
@@ -140,6 +144,17 @@ void ergo_free(void *p);
 /* The bytes the block at p can hold: its size class, or its mapping. */
 size_t ergo_alloc_usable(const void *p);
 ErgoAllocStats ergo_alloc_stats(void);
+/* Std pace's reading (runtime/v1 PaceReading): the free bytes the calling
+   thread's heap holds, its spare chunks whose pages it has not given back
+   and the blocks other threads freed into its chunks and it has not yet
+   taken back (docs/spec/stdlib.md, Pacing on the native runtime 3). */
+int64_t ergo_alloc_reading(void);
+/* Std pace's give-back (runtime/v1 PaceGiveBack): the calling thread takes
+   back what other threads freed into its chunks, then gives the pages of
+   every spare chunk back to the system; the chunks stay on its spare list,
+   so a later allocation reuses them with no new mapping. The reading is 0
+   after it while no other thread frees into this one's chunks. */
+void ergo_alloc_give_back(void);
 
 /* Perceus reference-counting header and unique-reuse */
 
@@ -304,6 +319,7 @@ extern const ErgoTypeDesc ergo_desc_int64;
 extern const ErgoTypeDesc ergo_desc_uint8;
 extern const ErgoTypeDesc ergo_desc_bool;
 extern const ErgoTypeDesc ergo_desc_float64;
+extern const ErgoTypeDesc ergo_desc_float32;
 extern const ErgoTypeDesc ergo_desc_string;
 
 /* Drops, dups and shares the counted words of the value at v of type d
@@ -314,6 +330,29 @@ void ergo_desc_dup(const ErgoTypeDesc *d, void *v);
 uint32_t ergo_desc_share(const ErgoTypeDesc *d, void *v);
 uint64_t ergo_desc_hash(const ErgoTypeDesc *d, const void *v, uint64_t seed);
 bool ergo_desc_equal(const ErgoTypeDesc *d, const void *a, const void *b);
+
+/* ui.GroupArgs (ergo_slots.c): the columnar typed-slot handle. Slots
+   are sequential 0-based ids with LIFO reuse; Put borrows its value (the
+   handle dups what it keeps) and returns the slot id, Same compares in
+   place, Set overwrites in place or across types, Has tests the slot's
+   type, At gives a dup'd copy or zeroes out on mismatch, Free releases
+   a slot, Held counts the live slots and DropPayload is the handle
+   cell's drop. A handle is single-task. */
+void *ergo_slots_new(void);
+int64_t ergo_slots_put(void *h, const ErgoTypeDesc *desc, const void *v);
+bool ergo_slots_same(void *h, const ErgoTypeDesc *desc, int64_t slot, const void *v);
+void ergo_slots_set(void *h, const ErgoTypeDesc *desc, int64_t slot, const void *v);
+bool ergo_slots_has(void *h, const ErgoTypeDesc *desc, int64_t slot);
+void ergo_slots_at(void *out, void *h, const ErgoTypeDesc *desc, int64_t slot);
+void ergo_slots_free(void *h, int64_t slot);
+int64_t ergo_slots_held(void *h);
+void ergo_slots_drop_payload(void *h);
+
+/* ui's step trace (ergo_slots.c): ergo_ui_traced reports whether
+   ERGO_TRACE is set (read once); ergo_ui_trace_step writes one JSONL
+   step line to it when traced. */
+bool ergo_ui_traced(void);
+void ergo_ui_trace_step(ErgoStr line);
 
 /* sync.Ref[T] (ergo_ref.c): a shared cell of one T, known by its
    descriptor. T crosses by address: init and v are borrowed (the cell
@@ -819,6 +858,13 @@ void ergo_profile_end(int32_t span);
 size_t ergo_profile_text(uint8_t *buf, size_t cap);
 /* Forgets every span and the tree (a test's reset). */
 void ergo_profile_reset(void);
+/* std profile's host counter read and child sample (ergo_profile.c); both
+   return tagged structs whose full definitions sit in ergo_profile.c and
+   ergo_profile_test.c. */
+struct ErgoProfileHostRead;
+struct ErgoProfileSample;
+struct ErgoProfileHostRead ergo_profile_host_read(void);
+struct ErgoProfileSample ergo_profile_sample(const uint8_t *req, int64_t req_len);
 
 /* std io's Print (runtime/v1 IOPrint): text p of n bytes on standard output, errors ignored as Go's writeStdout ignores them; held in a buffer unless standard output is a terminal (ergo_io.c). An extern of compiler/nativert's table (Externs). */
 void ergo_io_print(const uint8_t *p, int64_t n);
@@ -927,6 +973,59 @@ typedef struct {
 ErgoExecStdin ergo_exec_running_write_stdin(void *h, const uint8_t *p, int64_t n);
 ErgoExecStdin ergo_exec_running_close_stdin(void *h);
 void ergo_exec_running_drop_payload(void *h);
+
+/* std exec's Pipe primitives (ergo_exec_pipe.c, direct Linux system calls;
+   runtime/v1/exec's ExecOpenPipe, ExecReattachPipe and Pipe). Each returns
+   0 and sets its out parameters on success, or the errno; read and write
+   return the bytes moved or -errno. */
+int64_t ergo_exec_pipe_open(int64_t *out_r, int64_t *out_w);
+int64_t ergo_exec_pipe_reattach(int64_t fd);
+int64_t ergo_exec_pipe_dup(int64_t fd, int64_t *out_fd);
+int64_t ergo_exec_pipe_read(int64_t fd, uint8_t *buf, int64_t n);
+int64_t ergo_exec_pipe_write(int64_t fd, const uint8_t *buf, int64_t n);
+int64_t ergo_exec_pipe_close(int64_t fd);
+
+/* std exec's WaitFor (ergo_exec_waitfor.c, direct Linux system calls): waits
+   for a child up to timeout_ns, 0 reaped into *out_status, 1 expired while
+   the child stays alive and unsignaled, or a negative wait4/ppoll errno. */
+int64_t ergo_exec_wait_pid_within(int64_t pid, int64_t timeout_ns, int64_t *out_status);
+
+/* std exec's PTY child primitives (ergo_exec_ptyproc.c, direct Linux
+   system calls; runtime/v1/exec's exec_pty.go): allocate a PTY pair, spawn
+   a session leader with the slave as controlling terminal, and reap it.
+   Each returns 0 and sets its out parameters, or an errno. */
+int64_t ergo_exec_pty_alloc(uint8_t *slave_path, int64_t slave_cap, int64_t *slave_len, int64_t *out_master, int64_t *out_err);
+int64_t ergo_exec_pty_spawn(const uint8_t *slave_path, int64_t slave_len, const uint8_t *prog, int64_t prog_len, const char *const *argv, const char *const *envp, const uint8_t *dir, int64_t dir_len, int64_t *out_pid, int64_t *out_start, int64_t *out_err);
+int64_t ergo_exec_pty_reap(int64_t pid, int64_t *out_status, int64_t *out_sig, int64_t *out_err);
+
+/* std exec's DetachedRun (ergo_exec_detach.c; runtime/v1/exec's
+   exec_pty.go): the pid/start identity, the stdout and stderr buffered
+   before Detach, and the live descriptors taken at most once. (The
+   ErgoExecDetachedInfo-returning ergo_exec_detached_info and
+   ergo_exec_detached_into_detached are declared beside their anonymous
+   struct in ergo_exec_detach.c.) */
+typedef struct ErgoDetachedRun ErgoDetachedRun;
+ErgoDetachedRun *ergo_exec_detached_new(int64_t pid, int64_t start, ErgoStr name, ErgoStr buffered_stdout, ErgoStr buffered_stderr, int32_t stdin_fd, int32_t stdout_fd, int32_t stderr_fd);
+ErgoStr ergo_exec_detached_buffered_stdout(const ErgoDetachedRun *d);
+ErgoStr ergo_exec_detached_buffered_stderr(const ErgoDetachedRun *d);
+int32_t ergo_exec_detached_take_stdin(ErgoDetachedRun *d);
+int32_t ergo_exec_detached_take_stdout(ErgoDetachedRun *d);
+int32_t ergo_exec_detached_take_stderr(ErgoDetachedRun *d);
+void ergo_exec_detached_close(ErgoDetachedRun *d);
+
+/* std testing's Script operations (ergo_script.c; runtime/v1/script.go):
+   testing.Op[A, F] as a counted handle and ScriptUnanswered. Call's
+   (bool, F) result is declared beside its struct in ergo_script.c and
+   ergo_script_test.c (ScriptCallRes) because both define it by value. */
+void *ergo_script_new_op(const ErgoTypeDesc *desc, ErgoStr script, ErgoStr op);
+void ergo_script_answer(void *h, void *f);
+void ergo_script_hold(void *h);
+void ergo_script_release(void *h, void *f);
+ErgoSlice ergo_script_calls(void *h);
+ErgoSlice ergo_script_unread(void *h);
+ErgoSlice ergo_script_held(void *h);
+void ergo_script_wait_call(void *h);
+ErgoStr ergo_script_unanswered(void);
 
 /* std term's host primitives (ergo_os.c; runtime/v1 term.go and
    runtime/v1/signal term.go have their Go twins). */

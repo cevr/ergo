@@ -22,11 +22,6 @@ func runExecDetachSuite() string needs fs.Writes | exec.Runner | os.Self {
 		}
 		objs = objs.Append(s.Name + ".o")
 	}
-	let derr = compileFreestandingUnit("ergo_exec_detach.c", detachC, dir, []string{})
-	if derr != "" {
-		return derr
-	}
-	objs = objs.Append("ergo_exec_detach.c.o")
 	let serr = compileFreestandingUnit("free_start.c", freeStartC, dir, []string{})
 	if serr != "" {
 		return serr

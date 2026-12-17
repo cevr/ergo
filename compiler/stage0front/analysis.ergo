@@ -559,7 +559,7 @@ func InterfaceDigest(ifc types.Iface) string {
 func collectUnitDiagsForSketch(d load.Typed, srcs []string, miss []string, deps Map[string, Map[string, bool]]) []diag.Diag {
 	let held = diag.Held(d.S, d.K, d.T, deps)
 	let mut ds = diag.UnusedWithImports(d.K.Files, d.S, d.K.U, d.K.Ps, miss, providing.Quiet(d.S, d.K, held), d.T.UsedImports)
-	for g in diag.Flow(d.S, d.K, d.T, srcs) {
+	for g in diag.Flow(d.S, d.K, d.T, srcs, deps) {
 		ds = ds.Append(g)
 	}
 	for g in diag.OwnMarks(d.S, d.K, d.T) {

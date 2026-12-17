@@ -32,7 +32,7 @@ A program of packages (196b; the Go layout of `AGENTS.md`) holds `ergo.mod` in p
 
 - `ergo.mod`: `module NAME`, the module root ([grammar](../docs/spec/grammar.md#source-files) rule 1).
 - `cmd/<program>/main.ergo`: the binary's package, named after the program folder. The runner builds it with `ergo build <dir>/cmd/<program> -o <temp>/<program>`, and its cases run it. Every other folder of `cmd/` is another binary, `cmd/<other>/main.ergo` (a server beside its CLI, as a Go module's `cmd/` holds several); the test leg checks and builds it as a package.
-- package folders: any other folder except `cases/` and `testdata/`. A package folder holds `.ergo` files, its `ergo.gen` marker if generated, and package folders.
+- package folders: any other folder except `cases/` and `testdata/`. A package folder holds `.ergo` files, its `ergo.gen` marker if generated, and package folders. It may hold `testdata/` (its mutant ledger and the fixture files its tests read), which is no package.
 - top-level `.ergo` files, if any: the module root's package.
 - `README.md`, `tags`, `cases/`, and optionally `record.sh`, `expected-skips`, `explored`, `testdata/`, `ergo.laws` and `ergo.cases`, as above.
 - `workload`, optional: how `scripts/opcount` runs the program at two sizes for its counted receipt (see "Workload"). The runner reads it and does not run it; a line that does not read is a layout error, `examples/<name>: workload: line N: …`. When `workload` is a package folder (the program's `gen` documents), the file is `workload/workload` in it, and a workload package without it is a layout error, so `scripts/opcount` counts every program that has a workload.
