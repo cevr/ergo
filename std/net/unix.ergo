@@ -64,6 +64,12 @@ extern go github.com/cevr/ergo/runtime/v1/net.UnixConn type UnixConn {
 	SendFDs(data string, fds []FD) fails Failed | Unsupported,
 	// RecvFDs receives one framed message and up to maxFDs descriptors.
 	RecvFDs(maxFDs int) ReceivedFDs fails Failed | Unsupported,
+	// SendMsg sends unframed data with fds in one sendmsg, returning the
+	// bytes sent.
+	SendMsg(data string, fds []FD) int fails Failed | Unsupported,
+	// RecvMsg receives unframed data (at most maxBytes) with up to maxFDs
+	// descriptors in one recvmsg.
+	RecvMsg(maxBytes int, maxFDs int) ReceivedFDs fails Failed | Unsupported,
 	// DupFD returns an independent duplicate FD for this socket.
 	DupFD() FD fails Failed | Unsupported,
 	// LocalAddr returns the local socket address string.

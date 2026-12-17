@@ -1173,6 +1173,237 @@ type unixCase {
 		removeOn(files, p)
 		true
 	},
+	// UnixSendAndRecvMsgUnframedWithFDs: SendMsg writes exact rawWire bytes
+	// with no 4-byte frame header, and RecvMsg receives both the bytes and a
+	// usable descriptor; the body and Go bindings agree on both routes.
+	law UnixSendAndRecvMsgUnframedWithFDs(data string) {
+		unixUnframedMsgLaw(unixCase.caseFolder(), unixCase.caseFiles(), data)
+	},
+	// ShmPassOverUnixSocketSharesWritesAndSwizzlesBGRA: writing an RGBA
+	// frame through fs.Shm.WriteBGRA and passing its duplicate descriptor
+	// over UnixConn.SendMsg lets a map of the received descriptor read the
+	// bytes the sender wrote: exact little-endian ARGB8888 [B,G,R,A] inside
+	// the rectangle and untouched bytes outside; after Close, a write fails
+	// ShmFailed.
+	law ShmPassOverUnixSocketSharesWritesAndSwizzlesBGRA() {
+		let folder = unixCase.caseFolder()
+		let files = unixCase.caseFiles()
+		let w = 4
+		let h = 3
+		let size = w * h * 4
+		let mut frame = []byte{}
+		for i in 0..(w * h) {
+			frame = frame.Append(byte(10 + i)).Append(byte(40 + i)).Append(byte(90 + i)).Append(byte(200 + i))
+		}
+		let rgba = frame.Text()
+		let mut expected = []byte{}
+		for y in 0..h {
+			for x in 0..w {
+				let i = y*w + x
+				if y >= 1 && y < 2 && x >= 1 && x < 3 {
+					expected = expected.Append(frame[4*i+2]).Append(frame[4*i+1]).Append(frame[4*i]).Append(frame[4*i+3])
+				} else {
+					expected = expected.Append(frame[4*i]).Append(frame[4*i+1]).Append(frame[4*i+2]).Append(frame[4*i+3])
+				}
+			}
+		}
+		let want = expected.Text()
+		let shm = fs.CreateShmOnHost(files, "law", size) catch {
+		case fs.ShmFailed:
+			return false
+		}
+		shm.Write(0, rgba) catch {
+		case fs.ShmFailed:
+			return false
+		}
+		shm.WriteBGRA(0, w*4, rgba, w, 1, 1, 3, 2) catch {
+		case fs.ShmFailed:
+			return false
+		}
+		let sent = shm.Read(0, size) catch {
+		case fs.ShmFailed:
+			return false
+		}
+		if sent != want {
+			return false
+		}
+		let raw = shm.DupFD() catch {
+		case fs.ShmFailed:
+			return false
+		}
+		let f = hostAdoptFD(raw) catch {
+		case Failed, Unsupported:
+			return false
+		}
+		let _ = rawClose(raw)
+		let p = folder + "/shm.sock"
+		removeOn(files, p)
+		let gl = hostListenUnix(p) catch {
+		case ListenFailed, Unsupported:
+			return false
+		}
+		gl.SetUnlinkOnClose(false)
+		let gc = hostDialUnix(p) catch {
+		case DialFailed, Unsupported:
+			return false
+		}
+		let gs = gl.Accept() catch {
+		case Failed, Unsupported:
+			return false
+		}
+		let msg = "S"
+		let sentFds = []FD{f}
+		let n = gc.SendMsg(msg, sentFds) catch {
+		case Failed, Unsupported:
+			CloseAll(sentFds)
+			return false
+		}
+		CloseAll(sentFds)
+		if n != msg.Len() {
+			return false
+		}
+		let gr = gs.RecvMsg(8, 1) catch {
+		case Failed, Unsupported:
+			return false
+		}
+		let got = match gr {
+		case ReceivedFDs{Data: d, FDs: fds}:
+			if d != msg || fds.Len() != 1 {
+				return false
+			}
+			let (rfd, rest) = slices.Take(fds, 0)
+			CloseAll(rest)
+			let m = fs.MapFD(files, rfd.Fd(), size) catch {
+			case fs.Failed, fs.NotRegular, fs.TooLarge:
+				rfd.Close()
+				return false
+			}
+			let text = fs.Clone(m.Text())
+			m.Close()
+			rfd.Close()
+			text
+		}
+		gc.Close()
+		gs.Close()
+		gl.Close()
+		removeOn(files, p)
+		shm.Close()
+		let mut refused = false
+		shm.Write(0, "x") catch {
+		case fs.ShmFailed:
+			refused = true
+		}
+		got == want && refused
+	},
+}
+
+// unixUnframedMsgLaw is UnixSendAndRecvMsgUnframedWithFDs's body over the
+// case folder and files: it sends and receives unframed messages with a
+// descriptor on the native body and the Go route, both through the host.
+func unixUnframedMsgLaw(folder string, files fs.Host, data string) bool {
+	let o = unixCaseSockOps(files)
+	let stem = folder + "/m"
+	let p = stem + ".sock"
+	let q = stem + "-fd.sock"
+	let gp = stem + "-go-client.sock"
+	for x in []string{p, q, gp} {
+		removeOn(files, x)
+	}
+	let payload = if data == "" { "m" } else if data.Len() > 4096 { data.Slice(0, 4096) } else { data }
+	let mut l = listenUnixVia(p, o) catch {
+	case ListenFailed:
+		return false
+	}
+	let mut c = dialUnixVia(p, o) catch {
+	case DialFailed:
+		return false
+	}
+	let mut s = acceptUnixVia(l, o) catch {
+	case Failed:
+		return false
+	}
+	let first = sendMsgVia(c, payload, []FD{}, o) catch {
+	case Failed, Unsupported:
+		return false
+	}
+	if first != payload.Len() || unixBodyRead(s, payload.Len(), o) != payload {
+		return false
+	}
+	let gl = hostListenUnix(q) catch {
+	case ListenFailed, Unsupported:
+		return false
+	}
+	gl.SetUnlinkOnClose(false)
+	let fd1 = gl.DupFD() catch {
+	case Failed, Unsupported:
+		return false
+	}
+	let second = sendMsgVia(c, payload, []FD{fd1}, o) catch {
+	case Failed, Unsupported:
+		return false
+	}
+	if second != payload.Len() {
+		return false
+	}
+	let r = recvMsgVia(s, payload.Len(), 1, o) catch {
+	case Failed, Unsupported:
+		return false
+	}
+	if !servesPath(r, payload, q, o) {
+		return false
+	}
+	gl.Close()
+	// Go route: UnixConn.SendMsg and RecvMsg carry the same unframed
+	// bytes and descriptor over the host socket.
+	let gls = hostListenUnix(gp) catch {
+	case ListenFailed, Unsupported:
+		return false
+	}
+	gls.SetUnlinkOnClose(false)
+	let gc = hostDialUnix(gp) catch {
+	case DialFailed, Unsupported:
+		return false
+	}
+	let gs = gls.Accept() catch {
+	case Failed, Unsupported:
+		return false
+	}
+	let gsent1 = gc.SendMsg(payload, []FD{}) catch {
+	case Failed, Unsupported:
+		return false
+	}
+	if gsent1 != payload.Len() || unixGoRead(gs, payload.Len()) != payload {
+		return false
+	}
+	let gfd2 = gls.DupFD() catch {
+	case Failed, Unsupported:
+		return false
+	}
+	let gsent2 = gc.SendMsg(payload, []FD{gfd2}) catch {
+	case Failed, Unsupported:
+		return false
+	}
+	if gsent2 != payload.Len() {
+		return false
+	}
+	let gr = gs.RecvMsg(payload.Len(), 1) catch {
+	case Failed, Unsupported:
+		return false
+	}
+	let gok = servesPath(gr, payload, gp, o)
+	gc.Close()
+	gs.Close()
+	gls.Close()
+	let closed = closeUnixFD(c.fd, o)
+	c.fd = closed
+	let closedS = closeUnixFD(s.fd, o)
+	s.fd = closedS
+	let closedL = closeUnixFD(l.fd, o)
+	l.fd = closedL
+	for x in []string{p, q, gp} {
+		removeOn(files, x)
+	}
+	gok
 }
 
 // caseHost is unixCase's provider: only onUnixCase, under the test's
@@ -1186,6 +1417,30 @@ func caseFiles(c caseHost) fs.Host { c.files }
 // onUnixCase is the context unixCase's law runs under (types.md, Laws
 // 10): only the test's ambient names the case's folder and its host.
 let onUnixCase = context needs os.TestAmbient { unixCase: caseHost{folder: os.TestFolder(), files: fs.NewTestHost()} }
+
+// unixCaseSockOps is the host's socket operations for a test case's files.
+func unixCaseSockOps(files fs.Host) sockOps {
+	sockOps{
+		socket:     func(f int, t int) (int, int) { rawSocket(f, t) },
+		setsockopt: func(fd int, l int, p int, v int) int { rawSetsockopt(fd, l, p, v) },
+		bind:       func(fd int, sa string) int { rawBind(fd, sa) },
+		listen:     func(fd int, n int) int { rawListen(fd, n) },
+		accept:     func(fd int) (int, int) { rawAccept(fd) },
+		connect:    func(fd int, sa string) int { rawConnect(fd, sa) },
+		read:       func(fd int, n int) (string, int) { rawRead(fd, n) },
+		write:      func(fd int, d string) (int, int) { rawWrite(fd, d) },
+		close:      func(fd int) int { rawClose(fd) },
+		sockname:   func(fd int) (string, int) { rawSockname(fd) },
+		peername:   func(fd int) (string, int) { rawPeername(fd) },
+		adopt:      func(fd int) FD fails Failed | Unsupported { try hostAdoptFD(fd) },
+		sendFDs:    func(fd int, d string, f string) (int, int) { rawSendFDs(fd, d, f) },
+		recvFDs:    func(fd int, n int, m int) (string, string, int, int) { rawRecvFDs(fd, n, m) },
+		dup:        func(fd int) (int, int) { rawDup(fd) },
+		kind:       func(fd int) (int, int) { rawKind(fd) },
+		openFile:   func(p string) (int, int, int) { rawOpenFile(p) },
+		remove:     func(p string) { removeOn(files, p) },
+	}
+}
 
 // servesPath reports whether r carries data and one descriptor, a
 // listener that accepts a body's dial to path.
@@ -1425,6 +1680,27 @@ func recvFDs(c UnixConnBody, maxFDs int) ReceivedFDs fails Failed | Unsupported 
 	}
 }
 
+func sendMsg(c UnixConnBody, data string, fds []FD) int fails Failed | Unsupported {
+	match c.arm {
+	case memorySock:
+		fail Unsupported{Reason: "in-memory sockets do not carry unframed messages"}
+	case liveSock:
+		try sendMsgVia(c, data, fds, c.ops)
+	}
+}
+
+func recvMsg(c UnixConnBody, maxBytes int, maxFDs int) ReceivedFDs fails Failed | Unsupported {
+	if maxBytes <= 0 || maxBytes > 65536 {
+		fail Failed{Reason: "invalid maxBytes"}
+	}
+	match c.arm {
+	case memorySock:
+		fail Unsupported{Reason: "in-memory sockets do not carry unframed messages"}
+	case liveSock:
+		try recvMsgVia(c, maxBytes, maxFDs, c.ops)
+	}
+}
+
 func localAddr(c UnixConnBody) string { c.local }
 
 func remoteAddr(c UnixConnBody) string { c.remote }
@@ -1573,6 +1849,80 @@ func writeUnixVia(c UnixConnBody, data string, o sockOps) fails Failed {
 			break
 		}
 	}
+}
+
+// sendMsgVia is c.SendMsg(data, fds), runtime/v1/net's unframed message:
+// data alone with the descriptors in one sendmsg, with no length header; a
+// short send writes the rest without them. Go sends a duplicate of each
+// descriptor, which the kernel's copy makes the same.
+func sendMsgVia(c UnixConnBody, data string, fds []FD, o sockOps) int fails Failed | Unsupported {
+	if fds.Len() > 64 {
+		fail Failed{Reason: "too many FDs"}
+	}
+	let mut packed = []byte{}
+	for f in fds {
+		let n = f.Fd()
+		if n < 0 {
+			fail Failed{Reason: "use of closed FD"}
+		}
+		packed = packed.Append(byte(n % 256)).Append(byte(n / 256 % 256)).Append(byte(n / 65536 % 256)).Append(byte(n / 16777216 % 256))
+	}
+	let msg = data
+	if c.fd < 0 {
+		fail Failed{Reason: "write unix " + c.local + ": use of closed network connection"}
+	}
+	let (n, e) = o.sendFDs(c.fd, msg, packed.Text())
+	if e != 0 {
+		fail Failed{Reason: "write unix " + c.local + ": sendmsg: " + os.ErrnoText(e)}
+	}
+	if n < msg.Len() {
+		try writeUnixVia(c, msg.Slice(n, msg.Len()), o)
+	}
+	data.Len()
+}
+
+// recvMsgVia is c.RecvMsg(maxBytes, maxFDs): one recvmsg of at most
+// maxBytes bytes with room for maxFDs descriptors, each received
+// descriptor becoming an FD. More descriptors than maxFDs fail, every one
+// closed; end of the stream fails Failed{Reason: "EOF"}.
+func recvMsgVia(c UnixConnBody, maxBytes int, maxFDs int, o sockOps) ReceivedFDs fails Failed | Unsupported {
+	if maxBytes <= 0 || maxBytes > 65536 {
+		fail Failed{Reason: "invalid maxBytes"}
+	}
+	if maxFDs < 0 || maxFDs > 64 {
+		fail Failed{Reason: "invalid maxFDs"}
+	}
+	let ends = c.local + "->" + c.remote
+	if c.fd < 0 {
+		fail Failed{Reason: "read unix " + ends + ": use of closed network connection"}
+	}
+	let (first, raw, flags, e) = o.recvFDs(c.fd, maxBytes, maxFDs)
+	let got = unpackFDs(raw)
+	if got.Len() > 0 && (flags&msgCtrunc() != 0 || got.Len() > maxFDs) {
+		closeAll(got, o)
+		fail Failed{Reason: "received FDs exceeded maxFDs"}
+	}
+	if e != 0 {
+		closeAll(got, o)
+		fail Failed{Reason: "read unix " + ends + ": recvmsg: " + os.ErrnoText(e)}
+	}
+	if first == "" && got.Len() == 0 {
+		fail Failed{Reason: "EOF"}
+	}
+	let mut out = []FD{}
+	for i in 0..got.Len() {
+		let fd = o.adopt(got[i]) catch {
+		case Failed as f:
+			closeAll(got.Slice(i, got.Len()), o)
+			fail f
+		case Unsupported as u:
+			closeAll(got.Slice(i, got.Len()), o)
+			fail u
+		}
+		let _ = o.close(got[i])
+		out = out.Append(fd)
+	}
+	ReceivedFDs{Data: first, FDs: out}
 }
 
 // sendFDsVia is c.SendFDs(data, fds), runtime/v1/net's frame: data's

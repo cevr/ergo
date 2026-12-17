@@ -256,6 +256,8 @@ github.com/cevr/ergo/runtime/v1.TermLeave	c	ergo_term_leave
 github.com/cevr/ergo/runtime/v1.TermHostSize	c	ergo_term_size	int	int,int,bool
 github.com/cevr/ergo/runtime/v1.TermDrop	c	ergo_term_drop	int	
 github.com/cevr/ergo/runtime/v1/signal.TermHostPeek	c	ergo_term_peek	int	string,bool,bool,int
+github.com/cevr/ergo/runtime/v1/signal.TermHostPoll	c	ergo_term_poll	int,int64	bool,bool,bool,bool
+github.com/cevr/ergo/runtime/v1/signal.TermHostWake	c	ergo_term_wake		
 github.com/cevr/ergo/runtime/v1/exec.ExecRun	exec	runBody
 github.com/cevr/ergo/runtime/v1/exec.ExecRunIn	exec	runInBody
 github.com/cevr/ergo/runtime/v1/exec.ExecSpawn	exec	spawnBody
@@ -534,3 +536,12 @@ github.com/cevr/ergo/runtime/v1/sql.SQLCommit	sql	commitBody
 github.com/cevr/ergo/runtime/v1/sql.SQLRollback	sql	rollbackBody
 github.com/cevr/ergo/runtime/v1/rpc.RPCNextID	rpc	nextIDBody
 github.com/cevr/ergo/runtime/v1/rpc.RPCCall	rpc	callBody
+github.com/cevr/ergo/runtime/v1.FSHostShmRawCreate	c	ergo_shm_create	int	h
+github.com/cevr/ergo/runtime/v1.FSHostShmRaw	t	mapped
+github.com/cevr/ergo/runtime/v1.FSHostShmRaw.Resize	c	ergo_shm_resize	h,int	int
+github.com/cevr/ergo/runtime/v1.FSHostShmRaw.DupFD	c	ergo_shm_fd	h	int
+github.com/cevr/ergo/runtime/v1.FSHostShmRaw.Write	c	ergo_shm_write	h,int,string	int
+github.com/cevr/ergo/runtime/v1.FSHostShmRaw.Close	c	ergo_shm_close	h	
+github.com/cevr/ergo/runtime/v1.FSHostShmCloseFD	c	ergo_net_close	int	int
+github.com/cevr/ergo/runtime/v1.FSHostShm	fs	shmBody
+github.com/cevr/ergo/runtime/v1.FSHostShmCreate	fs	shmCreateHost

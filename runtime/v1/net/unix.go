@@ -1,9 +1,13 @@
 package net
 
 import (
+	"io"
+	gonet "net"
 	"os"
 	"strings"
 	"sync"
+	"syscall"
+	"time"
 
 	"github.com/cevr/ergo/runtime/rt"
 	v1 "github.com/cevr/ergo/runtime/v1"
@@ -529,6 +533,355 @@ func (c *UnixConn) SendFDs(t *rt.Task, data string, fds []*FD) error {
 		return errClosed
 	}
 	return c.end.sendFDs(t, &c.closed, data, fds)
+}
+
+// SendMsg sends unframed stream bytes with fds attached in one sendmsg.
+//
+//ergo:host
+//ergo:wait caller
+func (c *UnixConn) SendMsg(t *rt.Task, data string, fds []*FD) (int, error) {
+	t.Check()
+	if c == nil {
+		return 0, errClosed
+	}
+	if c.host != nil {
+		h, ok := any(c.host).(unixMsgHost)
+		if !ok {
+			return 0, NetFailed{Reason: "unix domain sockets are not supported on this OS"}
+		}
+		if len(fds) > MaxControlFDs {
+			return 0, NetFailed{Reason: "too many FDs"}
+		}
+		tempFiles := make([]*os.File, 0, len(fds))
+		defer func() {
+			for _, tf := range tempFiles {
+				_ = tf.Close()
+			}
+		}()
+		rawFDs := make([]int, len(fds))
+		for i, fd := range fds {
+			if fd == nil {
+				return 0, NetFailed{Reason: "use of closed FD"}
+			}
+			fd.mu.Lock()
+			closed := fd.closed
+			pipe := fd.pipe
+			file := fd.file
+			var tf *os.File
+			var err error
+			if !closed && pipe == nil && file != nil {
+				tf, err = osDupFile(file)
+			}
+			fd.mu.Unlock()
+			if closed || file == nil {
+				return 0, NetFailed{Reason: "use of closed FD"}
+			}
+			if pipe != nil {
+				return 0, NetFailed{Reason: "cannot send in-memory FD over host socket"}
+			}
+			if err != nil {
+				return 0, err
+			}
+			tempFiles = append(tempFiles, tf)
+			raw := osFileFd(tf)
+			if raw < 0 {
+				return 0, NetFailed{Reason: "use of closed FD"}
+			}
+			rawFDs[i] = raw
+		}
+		var oob []byte
+		if len(rawFDs) > 0 {
+			oob = syscall.UnixRights(rawFDs...)
+		}
+		msg := []byte(data)
+		disarm := onStop(t, h.SetWriteDeadline)
+		n, _, err := h.WriteMsgUnix(msg, oob, nil)
+		if err == nil && n < len(msg) {
+			for off := n; off < len(msg); {
+				nw, werr := h.Write(msg[off:])
+				off += nw
+				if werr != nil {
+					err = werr
+					break
+				}
+			}
+		}
+		fired := disarm()
+		if err == nil {
+			return len(msg), nil
+		}
+		if fired {
+			t.Check()
+		}
+		return n, NetFailed{Reason: err.Error()}
+	}
+	if c.pipe == nil || c.end == nil {
+		return 0, errClosed
+	}
+	return c.end.sendMsg(t, &c.closed, data, fds)
+}
+
+type unixMsgHost interface {
+	WriteMsgUnix(b, oob []byte, addr *gonet.UnixAddr) (int, int, error)
+	ReadMsgUnix(b, oob []byte) (int, int, int, *gonet.UnixAddr, error)
+	SetWriteDeadline(t time.Time) error
+	SetReadDeadline(t time.Time) error
+	Write(b []byte) (int, error)
+	Read(b []byte) (int, error)
+}
+
+// RecvMsg receives unframed stream bytes and up to maxFDs descriptors in
+// one recvmsg.
+//
+//ergo:host
+//ergo:wait caller
+func (c *UnixConn) RecvMsg(t *rt.Task, maxBytes int, maxFDs int) (NetReceivedFDs, error) {
+	t.Check()
+	if c == nil {
+		return NetReceivedFDs{}, errClosed
+	}
+	if maxBytes <= 0 || maxBytes > readMax {
+		return NetReceivedFDs{}, NetFailed{Reason: "invalid maxBytes"}
+	}
+	if maxFDs < 0 || maxFDs > MaxControlFDs {
+		return NetReceivedFDs{}, NetFailed{Reason: "invalid maxFDs"}
+	}
+	if c.host != nil {
+		h, ok := any(c.host).(unixMsgHost)
+		if !ok {
+			return NetReceivedFDs{}, NetFailed{Reason: "unix domain sockets are not supported on this OS"}
+		}
+		oob := make([]byte, syscall.CmsgSpace(max(maxFDs, 1)*4))
+		buf := make([]byte, maxBytes)
+		var files []*os.File
+		closeFiles := func() {
+			for _, f := range files {
+				_ = f.Close()
+			}
+			files = nil
+		}
+		disarm := onStop(t, h.SetReadDeadline)
+		n, oobn, flags, _, err := h.ReadMsgUnix(buf, oob)
+		fired := disarm()
+		if oobn > 0 {
+			scms, perr := syscall.ParseSocketControlMessage(oob[:oobn])
+			for _, scm := range scms {
+				got, rerr := syscall.ParseUnixRights(&scm)
+				for _, raw := range got {
+					syscall.CloseOnExec(raw)
+					files = append(files, os.NewFile(uintptr(raw), "fd"))
+				}
+				if rerr != nil && perr == nil {
+					perr = rerr
+				}
+			}
+			if flags&syscall.MSG_CTRUNC != 0 || len(files) > maxFDs {
+				closeFiles()
+				return NetReceivedFDs{}, NetFailed{Reason: "received FDs exceeded maxFDs"}
+			}
+			if perr != nil {
+				closeFiles()
+				return NetReceivedFDs{}, NetFailed{Reason: perr.Error()}
+			}
+		}
+		if err != nil {
+			closeFiles()
+			if err == io.EOF {
+				return NetReceivedFDs{}, NetFailed{Reason: "EOF"}
+			}
+			if fired {
+				t.Check()
+			}
+			return NetReceivedFDs{}, NetFailed{Reason: err.Error()}
+		}
+		if n == 0 && len(files) == 0 {
+			closeFiles()
+			return NetReceivedFDs{}, NetFailed{Reason: "EOF"}
+		}
+		outFDs := make([]*FD, len(files))
+		for i, f := range files {
+			outFDs[i] = &FD{file: f}
+		}
+		return NetReceivedFDs{Data: string(buf[:n]), FDs: outFDs}, nil
+	}
+	if c.pipe == nil || c.end == nil {
+		return NetReceivedFDs{}, errClosed
+	}
+	return c.end.recvMsg(t, &c.closed, maxBytes, maxFDs)
+}
+
+// sendMsg queues unframed stream bytes with fds attached at their start.
+func (e *pipeConnEnd) sendMsg(t *rt.Task, closed *bool, data string, fds []*FD) (int, error) {
+	if len(fds) > MaxControlFDs {
+		return 0, NetFailed{Reason: "too many FDs"}
+	}
+	p := e.pipe
+	p.mu.Lock()
+	if *closed {
+		p.mu.Unlock()
+		return 0, errClosed
+	}
+	handles := make([]pipeFDHandle, len(fds))
+	for i, fd := range fds {
+		h, ok := fd.pipeHandleLocked(p)
+		if !ok {
+			p.mu.Unlock()
+			return 0, NetFailed{Reason: "invalid or closed FD"}
+		}
+		handles[i] = h
+	}
+	for _, h := range handles {
+		h.retainLocked()
+	}
+	msg := []byte(data)
+	cmsgQueued := false
+	p.mu.Unlock()
+	releaseQueued := false
+	defer func() {
+		if releaseQueued {
+			p.mu.Lock()
+			for _, h := range handles {
+				h.releaseLocked()
+			}
+			p.mu.Unlock()
+		}
+	}()
+	stop := t.Done()
+	if len(msg) == 0 {
+		if len(handles) > 0 {
+			p.mu.Lock()
+			if *closed {
+				p.mu.Unlock()
+				releaseQueued = true
+				return 0, errClosed
+			}
+			out := e.out
+			if out.gone {
+				p.mu.Unlock()
+				releaseQueued = true
+				return 0, NetFailed{Reason: "broken pipe"}
+			}
+			out.cmsgs = append(out.cmsgs, pipeCmsg{pos: out.written, fds: handles})
+			p.signal()
+			p.mu.Unlock()
+			return 0, nil
+		}
+		return 0, nil
+	}
+	for len(msg) > 0 {
+		p.mu.Lock()
+		out := e.out
+		if *closed {
+			p.mu.Unlock()
+			if !cmsgQueued {
+				releaseQueued = true
+			}
+			return 0, errClosed
+		}
+		if out.gone {
+			p.mu.Unlock()
+			if !cmsgQueued {
+				releaseQueued = true
+			}
+			return 0, NetFailed{Reason: "broken pipe"}
+		}
+		if n := min(readMax-len(out.buf), len(msg)); n > 0 {
+			if !cmsgQueued && len(handles) > 0 {
+				out.cmsgs = append(out.cmsgs, pipeCmsg{pos: out.written, fds: handles})
+				cmsgQueued = true
+			}
+			out.appendLocked(msg[:n])
+			msg = msg[n:]
+			p.signal()
+		}
+		if len(msg) == 0 {
+			p.mu.Unlock()
+			return len(data), nil
+		}
+		ch := p.changed
+		p.mu.Unlock()
+		if err := waitOn(ch, stop); err != nil {
+			if !cmsgQueued {
+				releaseQueued = true
+			}
+			t.Check()
+			return 0, err
+		}
+	}
+	if !cmsgQueued {
+		releaseQueued = true
+	}
+	return len(data), nil
+}
+
+// recvMsg takes unframed stream bytes and the descriptors queued at their
+// start from the in-memory pipe.
+func (e *pipeConnEnd) recvMsg(t *rt.Task, closed *bool, maxBytes int, maxFDs int) (NetReceivedFDs, error) {
+	p := e.pipe
+	stop := t.Done()
+	var handles []pipeFDHandle
+	cleanup := func() {
+		if len(handles) == 0 {
+			return
+		}
+		p.mu.Lock()
+		for _, h := range handles {
+			h.releaseLocked()
+		}
+		p.mu.Unlock()
+		handles = nil
+	}
+	for {
+		p.mu.Lock()
+		in := e.in
+		if *closed {
+			p.mu.Unlock()
+			cleanup()
+			return NetReceivedFDs{}, errClosed
+		}
+		if len(in.buf) > 0 {
+			if len(handles) == 0 {
+				handles = in.popCmsgsAtLocked(in.readPos)
+			}
+			n := min(maxBytes, len(in.buf))
+			buf := append([]byte(nil), in.buf[:n]...)
+			in.takeLocked(n)
+			p.signal()
+			p.mu.Unlock()
+			if len(handles) > maxFDs {
+				cleanup()
+				return NetReceivedFDs{}, NetFailed{Reason: "received FDs exceeded maxFDs"}
+			}
+			outFDs := make([]*FD, len(handles))
+			for i, h := range handles {
+				outFDs[i] = &FD{
+					pipe:  p,
+					kind:  h.kind,
+					fdNum: h.fdNum,
+					plist: h.plist,
+					pconn: h.pconn,
+				}
+			}
+			return NetReceivedFDs{Data: string(buf), FDs: outFDs}, nil
+		}
+		if in.reset {
+			p.mu.Unlock()
+			cleanup()
+			return NetReceivedFDs{}, NetFailed{Reason: "connection reset by peer"}
+		}
+		if in.closed {
+			p.mu.Unlock()
+			cleanup()
+			return NetReceivedFDs{}, NetFailed{Reason: "EOF"}
+		}
+		ch := p.changed
+		p.mu.Unlock()
+		if err := waitOn(ch, stop); err != nil {
+			cleanup()
+			t.Check()
+			return NetReceivedFDs{}, err
+		}
+	}
 }
 
 // RecvFDs receives one framed message and up to maxFDs attached file

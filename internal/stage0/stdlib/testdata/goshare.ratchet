@@ -10,7 +10,8 @@ computation	47
 # host 140 -> 139: net.rawRemove (STD-ONE-OWNER-FOR-FSHOSTREMOVE): runtime/v1.FSHostRemove has one Ergo owner, std fs; net's Unix Close unlinks through fs.Remove on the host it holds (fs.NewHost, or the case's fs.NewTestHost in its law).
 # host 139 -> 142 (2026-12-14): net.raw{Dup,Kind,OpenFile} (STD-NET-FD-ADOPT-AND-OPEN-HAVE-NATIVE-ROWS): fcntl F_DUPFD_CLOEXEC, getsockopt SO_TYPE and a read-only open with its fstat, the Go route twins of ergo_net.c's c rows under net.FD's native body (fdBody), so the law FDIntoKeepsTheSocketAsGo runs on stage 0's route; deleted with the Go route (NB-7b).
 # host 142 -> 153, provider 110 -> 107, type 129 -> 125: exec.PTY, Pipe, DetachedRun and memSessions are Ergo bodies with native rows (STD-EXEC-SESSIONS-TYPES-HAVE-ERGO-BODIES-AND-NATIVE-ROWS): the four type rows and memNewSessions/memOpenPipe/memPollDetached/memWaitDetached provider rows leave the ledger; hostPTY{Size,Resize,Read,Write}, hostPipe{Read,Write}, hostCloseFD, hostRunningDetach and sessionsnativeMemCarrier{Token,Detach,IsDetached} replace the old Go-process body rows on the Go route until the native bodies land (NB-7b), and sessionsnativeMemCarrier turns a detached Running into a carrier (provider).
-host	153
+# host 153 -> 158, type 125 -> 128 (STD-HOST-EXTERNS-TERM-POLL-UNIX-RAW-AND-SHM r1): term.pollHostPoll and term.pollHostWake and fs.shmRawCreate, fs.shmCloseFD and fs.shmCreate are the Go route twins of native c rows, and fs.Shm, fs.ShmFailed and fs.shmRaw are their host types, all deleted with the Go route (NB-7b).
+host	158
 language	12
 library	76
 # oracle 23 -> 24: http.hostListen (STD-HTTP-LISTEN-HAS-AN-ERGO-ROW-P1) is the Go-route reference ListenAgreesWithGo holds listenBody to: a law's binding no program reaches, the twin of the native row, deleted with the Go route (NB-7b).
@@ -19,4 +20,4 @@ oracle	24
 # provider 112 -> 110 (STD-ALLOCATION-COUNTER-HAS-ONE-HOME): json.allocsPerRun, slices.allocsPerRun and testing.allocsPerRun are one extern, allocs.allocsPerRun, in std/testing/allocs.
 # provider 107 -> 109 (2026-12-16): exec.sessionsnativeMemCarrierComplete and exec.sessionsnativeMemCarrierState (STD-EXEC-SESSIONS-TYPES-HAVE-ERGO-BODIES-AND-NATIVE-ROWS): Go carrier completion and exit-state shims behind memory Running Wait/Stop.
 provider	109
-type	125
+type	128

@@ -172,6 +172,8 @@ fs	NotFound	type
 fs	NotRegular	type
 fs	OpenRoot	library	a scoped resource: the body acquires Go's *os.Root into the caller's Scope with its release route (rt.AcquireInto), the runtime's provider boundary, plus HOST-ROW for os.OpenRoot
 fs	OpenTestRoot	host
+fs	Shm	type
+fs	ShmFailed	type
 fs	Text	type
 fs	TooLarge	type
 fs	goAppendFile	oracle
@@ -240,6 +242,10 @@ fs	rawRootReadDir	host
 fs	rawRootStat	host
 fs	rawRootRemove	host
 fs	rawRootRemoveAll	host
+fs	shmCloseFD	host
+fs	shmCreate	host
+fs	shmRaw	type
+fs	shmRawCreate	host
 hex	Decode	library	LF2b (FK2): the string is copied for DecodeString and the result copied back (strings.FromBytes), 1.495x the body
 hex	Encode	library	LF2b (FK2): the string's bytes are copied for EncodeToString (strings.Bytes), 1.038x the body; a view of a string as []byte removes the copy
 hex	Malformed	type
@@ -499,6 +505,8 @@ term	hostEnterRaw	host
 term	hostLeave	host
 term	hostPeek	host
 term	hostSize	host
+term	pollHostPoll	host
+term	pollHostWake	host
 term	rawEnter	host
 term	rawPeek	host
 term	rawSize	host
