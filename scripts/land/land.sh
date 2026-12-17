@@ -1082,12 +1082,12 @@ native_changed() {
 # changed.
 lander_agree() {
   native_changed || return 0
-  a='GOMAXPROCS=4 sh compiler/nb2/nb2agree.sh (compiler/nb2, std, or front/runtime touched)'
+  a='GOMAXPROCS=4 NB2AGREE_ORACLE=record sh compiler/nb2/nb2agree.sh (compiler/nb2, std, or front/runtime touched)'
   if [ "$TOOLS" = skip ]; then
     echo "-- $a (skipped: LAND_TOOLS=skip)"
     return 0
   fi
-  vline "$a" bounded env GOMAXPROCS=4 timeout "$AGREE_TIMEOUT" sh compiler/nb2/nb2agree.sh "${TMPDIR:-/tmp}/nb2agree-g$G"
+  vline "$a" bounded env GOMAXPROCS=4 NB2AGREE_ORACLE=record timeout "$AGREE_TIMEOUT" sh compiler/nb2/nb2agree.sh "${TMPDIR:-/tmp}/nb2agree-g$G"
 }
 
 # lander_fixpoint runs nb2fixpoint after nb2agree, on its trigger: ergo-nb2
