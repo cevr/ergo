@@ -1,0 +1,196 @@
+{
+  "about": "Mutants of std codegraph, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "codegraph-changed-by-name-only",
+      "origin": "wf10 CI-SELECT GRAPH-STD (bug found by hand: affected HEAD named every provider of a shared name changed)",
+      "file": "std/codegraph/codegraph.ergo",
+      "decl": "Changed",
+      "from": "before.Get(\"\\(NameOf(new, i)) \\(n.Digest)\") == option.None",
+      "to": "before.Get(NameOf(new, i)) == option.None",
+      "rule": "Changed keys a declaration by its name and its digest: several declarations share a name (law ChangedIsTheEdit).",
+      "killers": [
+        "std/codegraph:law:ChangedIsTheEdit"
+      ],
+      "anchor": {
+        "tests": [
+          "std/codegraph:law:ChangedIsTheEdit"
+        ]
+      }
+    },
+    {
+      "name": "codegraph-level-repeats-a-pair",
+      "origin": "wf10 CI-SELECT GRAPH-STD",
+      "file": "std/codegraph/codegraph.ergo",
+      "decl": "LevelOf",
+      "from": "\t\tseen[a*r.Nodes.Len()+b] = true\n",
+      "to": "\t\tseen[-1] = true\n",
+      "rule": "A level graph has one edge per pair of nodes, however many rows join them (law FanCountsImports).",
+      "killers": [
+        "std/codegraph:law:FanCountsImports",
+        "std/codegraph:law:ReducedImportsKeepReach"
+      ],
+      "anchor": {
+        "tests": [
+          "std/codegraph:law:FanCountsImports",
+          "std/codegraph:law:ReducedImportsKeepReach"
+        ]
+      }
+    },
+    {
+      "name": "codegraph-why-wrong-kind",
+      "origin": "wf10 CI-SELECT GRAPH-STD",
+      "file": "std/codegraph/codegraph.ergo",
+      "decl": "stepOf",
+      "from": "\t\tif s.From == a && s.To == b {\n\t\t\treturn s\n",
+      "to": "\t\tif s.From == a && s.To == b {\n\t\t\treturn Step{Kind: \"uses\", From: a, To: b}\n",
+      "rule": "Each step of Why names the kind of the edge row it follows (law WhyIsAPath).",
+      "killers": [
+        "std/codegraph:law:WhyIsAPath"
+      ],
+      "anchor": {
+        "tests": [
+          "std/codegraph:law:WhyIsAPath"
+        ]
+      }
+    },
+    {
+      "name": "codegraph-affected-forward",
+      "origin": "wf10 CI-SELECT GRAPH-STD",
+      "file": "std/codegraph/codegraph.ergo",
+      "decl": "Affected",
+      "from": "\tlet rev = graph.Reverse(d.Graph)\n",
+      "to": "\tlet rev = d.Graph\n",
+      "rule": "Affected walks to what depends on a change, not to what it depends on (law WhyExistsIffAffected).",
+      "killers": [
+        "std/codegraph:law:AffectedGrowsWithChanges",
+        "std/codegraph:law:WhyExistsIffAffected"
+      ],
+      "anchor": {
+        "tests": [
+          "std/codegraph:law:AffectedGrowsWithChanges",
+          "std/codegraph:law:WhyExistsIffAffected"
+        ]
+      }
+    },
+    {
+      "name": "codegraph-hidden-ignores-imports",
+      "origin": "wf10 CI-SELECT GRAPH-STD",
+      "file": "std/codegraph/codegraph.ergo",
+      "decl": "Hidden",
+      "from": "a != c && imported.Get(a*width+c) == option.None {",
+      "to": "a != c {",
+      "rule": "A use is hidden only when no file of the user's package imports the target's (law HiddenHasNoImport).",
+      "killers": [
+        "std/codegraph:law:HiddenHasNoImport"
+      ],
+      "anchor": {
+        "tests": [
+          "std/codegraph:law:HiddenHasNoImport"
+        ]
+      }
+    },
+    {
+      "name": "codegraph-chains-ignore-min",
+      "origin": "wf10 CI-SELECT GRAPH-STD",
+      "file": "std/codegraph/codegraph.ergo",
+      "decl": "Chains",
+      "from": "\tfor c in graph.Chains(lg.Graph, min) {",
+      "to": "\tfor c in graph.Chains(lg.Graph, 0) {",
+      "rule": "Chains holds only chains of at least min packages (law ChainsAreImports).",
+      "killers": [
+        "std/codegraph:law:ChainsAreImports"
+      ],
+      "anchor": {
+        "tests": [
+          "std/codegraph:law:ChainsAreImports"
+        ]
+      }
+    },
+    {
+      "name": "codegraph-up-reversed",
+      "origin": "wf10 CI-SELECT GRAPH-STD",
+      "file": "std/codegraph/codegraph.ergo",
+      "decl": "Up",
+      "from": "\t\tif la >= 0 && lb >= 0 && lb < la {",
+      "to": "\t\tif la >= 0 && lb >= 0 && lb > la {",
+      "rule": "An import goes up when its target's layer is earlier than its source's (law UpIsEmptyForAnOrder).",
+      "killers": [
+        "std/codegraph:law:UpIsEmptyForAnOrder"
+      ],
+      "anchor": {
+        "tests": [
+          "std/codegraph:law:UpIsEmptyForAnOrder"
+        ]
+      }
+    },
+    {
+      "name": "codegraph-fan-swapped",
+      "origin": "wf10 CI-SELECT GRAPH-STD",
+      "file": "std/codegraph/codegraph.ergo",
+      "decl": "Fan",
+      "from": "FanRow{Node: n, In: f.In[i], Out: f.Out[i]}",
+      "to": "FanRow{Node: n, In: f.Out[i], Out: f.In[i]}",
+      "rule": "Fan in counts the packages that import a package, fan out those it imports (law FanCountsImports).",
+      "killers": [
+        "std/codegraph:law:FanCountsImports"
+      ],
+      "anchor": {
+        "tests": [
+          "std/codegraph:law:FanCountsImports"
+        ]
+      }
+    },
+    {
+      "name": "codegraph-reduce-every-import",
+      "origin": "wf10 CI-SELECT GRAPH-STD",
+      "file": "std/codegraph/codegraph.ergo",
+      "decl": "Reduce",
+      "from": "\tfor e in graph.Reduce(lg.Graph) {",
+      "to": "\tfor e in graph.Edges(lg.Graph) {",
+      "rule": "Reduce names only imports another import already reaches (law ReducedImportsKeepReach).",
+      "killers": [
+        "std/codegraph:law:ReducedImportsKeepReach"
+      ],
+      "anchor": {
+        "tests": [
+          "std/codegraph:law:ReducedImportsKeepReach"
+        ]
+      }
+    },
+    {
+      "name": "codegraph-cohesion-empty-zero",
+      "origin": "wf10 CI-SELECT GRAPH-STD",
+      "file": "std/codegraph/codegraph.ergo",
+      "decl": "Cohesion",
+      "from": "\tif all == 0 { 1000 } else { inside * 1000 / all }",
+      "to": "\tif all == 0 { 0 } else { inside * 1000 / all }",
+      "rule": "A package with no use leaving it has cohesion 1000 (law CohesionIsBounded).",
+      "killers": [
+        "std/codegraph:law:CohesionIsBounded"
+      ],
+      "anchor": {
+        "tests": [
+          "std/codegraph:law:CohesionIsBounded"
+        ]
+      }
+    },
+    {
+      "name": "codegraph-test-only-any-test",
+      "origin": "wf10 CI-SELECT GRAPH-STD",
+      "file": "std/codegraph/codegraph.ergo",
+      "decl": "testOnly",
+      "from": "\t\tif s != \"test\" && s != \"law\" {\n\t\t\treturn false\n\t\t}",
+      "to": "\t\tif s == \"test\" || s == \"law\" {\n\t\t\treturn true\n\t\t}",
+      "rule": "Without tests an import is left out only when every use across it comes from a test or a law (law WithoutTestsDropsTestImports).",
+      "killers": [
+        "std/codegraph:law:WithoutTestsDropsTestImports"
+      ],
+      "anchor": {
+        "tests": [
+          "std/codegraph:law:WithoutTestsDropsTestImports"
+        ]
+      }
+    }
+  ]
+}
