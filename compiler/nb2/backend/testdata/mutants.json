@@ -620,6 +620,16 @@
       "to": "\tfor i, o in rt[0:0] {\n",
       "rule": "The static library packs the prebuilt runtime's objects: an archive without them leaves ergo_rt_init and every runtime call undefined in the C program that links it.",
       "killers": ["compiler/nb2/backend:law:DirectLibArchiveAndHeaderDeclareEveryExport"]
+    },
+    {
+      "name": "backend-member-law-row-operation-refused",
+      "origin": "wf10 NB2-GAP-MEMBER-LAWS-LOWER-BUILTIN-AT-AND-ROW-PARAMETER-OPERATIONS r1",
+      "file": "compiler/nb2/backend/score.ergo",
+      "decl": "scoreTypeClaimOps",
+      "from": "\t\tspecs = specs.Append(memberOpSpec{name: m.Name, pkg: pkgIdx, fn: fi})\n",
+      "to": "\t\tif slices.Contains(d.K.Fns[fi].Rows, true) {\n\t\t\treturn ([]memberOpSpec{}, \"law: provider operation \\(m.Name) has row parameters\")\n\t\t}\n\t\tspecs = specs.Append(memberOpSpec{name: m.Name, pkg: pkgIdx, fn: fi})\n",
+      "rule": "A member law whose provider operation has row parameters (Functor.Apply[U, E, R], collections' Map) is instantiated with the rows at the empty row (fromcheck.OpTargs), not refused \"law: provider operation … has row parameters\".",
+      "killers": ["compiler/nb2/backend:law:MemberLawsInstantiateBuiltinGenericAndEmbeddedClaims"]
     }
   ]
 }

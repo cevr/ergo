@@ -61,7 +61,7 @@ func selfOpCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExp
 	let mut k = targs.Len()
 	let tparams = typeParamCount(cd, cf)
 	for k < tparams {
-		targs = targs.Append(mir.TInt)
+		targs = targs.Append(lawTarg(pb, cf, k))
 		k = k + 1
 	}
 	let mut args = []int{try exprTo(pb, fb, se.X, pb.self)}
@@ -83,6 +83,25 @@ func selfOpCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExp
 	let d = newLocal(fb, rt)
 	try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: args}, failset, mark)
 	option.Some{Value: d}
+}
+
+// OpTargs are the type arguments a member law binds provider operation fn
+// of package pkg at: int for each type parameter, as IntTargs, and the
+// empty row for each row parameter (an operation's fails E needs R), as
+// the checker binds a row no argument names: the law's function
+// arguments fail nothing and need nothing.
+func OpTargs(pb mut Pb, pkg int, fn int) []int fails Refused {
+	let cf = (try typedAt(pb, pkg)).K.Fns[fn]
+	let mut out = []int{}
+	for i in 0..cf.Params.Len() {
+		out = out.Append(lawTarg(pb, cf, i))
+	}
+	out
+}
+
+// lawTarg is OpTargs' argument for type parameter i of f.
+func lawTarg(pb mut Pb, f expr.Fn, i int) int {
+	if i < f.Rows.Len() && f.Rows[i] { rowArg(pb, []int{}) } else { mir.TInt }
 }
 
 // paramMemberCall lowers x.name(args) where x's checked type is a type
@@ -313,9 +332,9 @@ law ConstraintMemberOnGenericProviderAgrees(a int, b int, c int) {
 let selfLawSliceStd = "type Lengthed {\n\tLen() int,\n}\n\ntype Appender[E own] {\n\t..Lengthed,\n\town Append(e own E) Self,\n\n\t// AppendGrowsByOne: appending one element increases the length by one.\n\tlaw AppendGrowsByOne(x Self, e E) { x.Append(e).Len() == x.Len()+1 },\n}\n\nextern go len func Len[T own](xs []T) int implements Lengthed\n\nextern go append func Append[T own](xs own []T, e own T) []T implements Appender[T]\n"
 
 // selfLawGenericSrc is the m package the generic member-law probe mounts:
-// Functor's Map method takes a method type parameter U, and Box supplies
-// the generic provider Map[T, U].
-let selfLawGenericSrc = "type Functor[T own] {\n\tMap[U](f func(x T) U) Self[U],\n\n\tlaw MapIdentity(x Self) { x.Map(func(v T) T { v }) == x },\n}\n\ntype Box[T] { Value T }\n\nfunc Map[T, U](b Box[T], f func(x T) U) Box[U] {\n\tBox[U]{Value: f(b.Value)}\n}\n"
+// Functor's Map method takes a method type parameter U and the rows E and
+// R, and Box supplies the generic provider Map[T, U, E, R].
+let selfLawGenericSrc = "type Functor[T own] {\n\tMap[U, E, R](f func(x T) U fails E needs R) Self[U] fails E needs R,\n\n\tlaw MapIdentity(x Self) { x.Map(func(v T) T { v }) == x },\n}\n\ntype Box[T] { Value T }\n\nfunc Map[T, U, E, R](b Box[T], f func(x T) U fails E needs R) Box[U] fails E needs R {\n\tBox[U]{Value: try f(b.Value)}\n}\n"
 
 // selfLawMount writes the in-memory fixture: module m's one file src, the
 // mounted std core coreSrc, and the minimal prelude the bootstrapped core
@@ -476,9 +495,10 @@ func selfLawSliceRuns(seed int) (bool, string) {
 }
 
 // selfLawGenericRuns lowers m's Functor.MapIdentity at Self = Box[int],
-// binding Map to m.Map[T, U] with only the role's [int] in OpImpl.Targs so
-// the method's own U is padded with int; the interpreter runs x.Map(identity)
-// to x and the law true.
+// binding Map to m.Map[T, U, E, R] with only the role's [int] in
+// OpImpl.Targs so the method's own U is padded with int and its rows E and
+// R with the empty row (OpTargs); the interpreter runs x.Map(identity) to x
+// and the law true.
 func selfLawGenericRuns(seed int) (bool, string) {
 	let mem = fstest.NewMemory()
 	if !selfLawMount(mem, selfLawSliceStd, selfLawGenericSrc) {

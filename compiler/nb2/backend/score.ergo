@@ -106,10 +106,9 @@ type declMeta {
 }
 
 type memberOpSpec {
-	name  string,
-	pkg   int,
-	fn    int,
-	targs []int,
+	name string,
+	pkg  int,
+	fn   int,
 }
 
 type memberProvider {
@@ -390,9 +389,11 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 						insts = insts.Append(instOutcome{DeclKey: m.DeclKey, InstKey: instKey, Display: disp, InBuild: false, Lowered: false, Emitted: false, HasRef: true, Ref: item, Func: emptyMirFunc()})
 						continue
 					}
-					let mut opsMap = Map[string, fromcheck.OpImpl]{}
-					for sp in prov.ops {
-						opsMap = opsMap.Put(sp.name, fromcheck.OpImpl{Pkg: sp.pkg, Fn: sp.fn, Targs: sp.targs})
+					let opsMap = memberOpsMap(&pb, prov.ops) catch {
+					case fromcheck.Refused as rf:
+						let item = Refusal{Func: disp, Stage: "lower", Node: NodeOfLower(rf.Why), Lane: LaneOfLower(rf.Why), Why: rf.Why}
+						insts = insts.Append(instOutcome{DeclKey: m.DeclKey, InstKey: instKey, Display: disp, InBuild: false, Lowered: false, Emitted: false, HasRef: true, Ref: item, Func: emptyMirFunc()})
+						continue
 					}
 					// A law of a parameterized role (Functor[T]) is lowered at
 					// int for each of the role's type parameters, as Go's
@@ -1960,12 +1961,7 @@ func scoreTypeClaimOps(d expr.Dep, pkgIdx int, typeName string, ownerRole types.
 		if fi < 0 {
 			return ([]memberOpSpec{}, "law: provider \(typeName) has no operation \(m.Name)")
 		}
-		let fn = d.K.Fns[fi]
-		if slices.Contains(fn.Rows, true) {
-			return ([]memberOpSpec{}, "law: provider operation \(m.Name) has row parameters")
-		}
-		let targs = slices.Repeat([]int{mir.TInt}, fn.Params.Len())
-		specs = specs.Append(memberOpSpec{name: m.Name, pkg: pkgIdx, fn: fi, targs: targs})
+		specs = specs.Append(memberOpSpec{name: m.Name, pkg: pkgIdx, fn: fi})
 	}
 	(specs, "")
 }
@@ -1993,11 +1989,7 @@ func scoreFunctionClaimOps(p load.Program, byPath Map[string, int], ownerRole ty
 		if j == 0 {
 			firstParams = fn.Params
 		}
-		if slices.Contains(fn.Rows, true) {
-			return ([]memberOpSpec{}, []string{}, "law: provider operation \(m.Name) has row parameters")
-		}
-		let targs = slices.Repeat([]int{mir.TInt}, fn.Params.Len())
-		specs = specs.Append(memberOpSpec{name: m.Name, pkg: opPkgIdx, fn: fi, targs: targs})
+		specs = specs.Append(memberOpSpec{name: m.Name, pkg: opPkgIdx, fn: fi})
 	}
 	(specs, firstParams, "")
 }
@@ -2128,6 +2120,16 @@ func scoreFormatStoreType(s store.Store, t dense.ID[store.TKey], params []string
 	"_"
 }
 
+// memberOpsMap binds each provider operation of ops to its function at
+// the member law's type arguments (fromcheck.OpTargs).
+func memberOpsMap(pb mut fromcheck.Pb, ops []memberOpSpec) Map[string, fromcheck.OpImpl] fails fromcheck.Refused {
+	let mut out = Map[string, fromcheck.OpImpl]{}
+	for sp in ops {
+		out = out.Put(sp.name, fromcheck.OpImpl{Pkg: sp.pkg, Fn: sp.fn, Targs: try fromcheck.OpTargs(pb, sp.pkg, sp.fn)})
+	}
+	out
+}
+
 func resolveProviderSelf(pb mut fromcheck.Pb, cache mut Map[string, int], errCache mut Map[string, string], provKey string, ops []memberOpSpec) (int, string) {
 	match (*cache).Get(provKey) {
 	case option.Some as ty:
@@ -2141,7 +2143,14 @@ func resolveProviderSelf(pb mut fromcheck.Pb, cache mut Map[string, int], errCac
 	}
 	let mut firstErr = ""
 	for sp in ops {
-		let f0 = fromcheck.Func(pb, sp.pkg, sp.fn, sp.targs) catch {
+		let targs = fromcheck.OpTargs(pb, sp.pkg, sp.fn) catch {
+		case fromcheck.Refused as rf:
+			if firstErr == "" {
+				firstErr = rf.Why
+			}
+			continue
+		}
+		let f0 = fromcheck.Func(pb, sp.pkg, sp.fn, targs) catch {
 		case fromcheck.Refused as rf:
 			if firstErr == "" {
 				firstErr = rf.Why
