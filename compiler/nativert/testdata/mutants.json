@@ -304,7 +304,7 @@
       "from": "    int64_t fd = host_open(c, H_O_DIRECTORY);\n",
       "to": "    int64_t fd = host_open(c, 0);\n",
       "rule": "ReadDir opens with O_DIRECTORY, as Go's os.openDir: a path that is no directory fails at the open with ENOTDIR.",
-      "killers": ["internal/selfhostcheck:TestNativeHostPrimitivesAgreeWithGo"]
+      "killers": ["compiler/nativert:law:hostFsSuite.HostReadDirAndConfineBoundary"]
     },
     {
       "name": "host-confine-prefix-no-slash",
@@ -313,7 +313,7 @@
       "from": "    return p[k] == '/';\n",
       "to": "    return true;\n",
       "rule": "A path is in the root's folder only when the root is followed by a separator: /root-other is not in /root.",
-      "killers": ["internal/selfhostcheck:TestNativeHostPrimitivesAgreeWithGo"]
+      "killers": ["compiler/nativert:law:hostFsSuite.HostReadDirAndConfineBoundary"]
     },
     {
       "name": "nativert-stdout-unbuffered",
