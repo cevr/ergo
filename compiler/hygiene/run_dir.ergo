@@ -1,0 +1,67 @@
+// One file per rule (see prose.ergo): this file is the run-directory
+// rule, the Ergo twin of internal/residue/run_dir.go's
+// NoRunDirFilesTracked. The Go rule stays for now because
+// internal/residue/rules.go registers it (scripts/residue) until
+// CheckRepoHygiene (compiler/cmd/ergo/hygiene_cmd.ergo) wires this
+// twin and the GO-DELETE unit retires internal/residue, so nothing
+// calls RunDirFindings yet.
+
+import rand
+import slices
+import strings
+
+// RunDirFindings reports each tracked path that is the top-level
+// run directory ("tmp") or lies under it ("tmp/..."), one
+// "run artifacts must not be tracked: <path>" finding per such path
+// in Go's words (run_dir.go), sorted. A sibling prefix such as
+// "tmpfile" or "templates/x", and a nested run directory such as
+// "pkg/tmp/x", are not top-level run artifacts and are not reported.
+func RunDirFindings(tracked []string) []string {
+	let mut out = []string{}
+	for p in tracked {
+		if p == "tmp" || strings.HasPrefix(p, "tmp/") {
+			out = out.Append("run artifacts must not be tracked: \(p)")
+		}
+	}
+	slices.Sort(out)
+}
+
+// runDirPlant builds one drawn tracked-path list: a top-level "tmp"
+// and paths under "tmp/" always planted (out of order, so the sorted
+// findings are exercised), sibling prefixes and nested run
+// directories that must not be reported, and seeded extras of each
+// kind, and returns the list with the findings the planting itself
+// knows, sorted as RunDirFindings sorts them.
+func runDirPlant(seed uint64) ([]string, []string) {
+	let r = rand.Seeded(seed)
+	let mut tracked = []string{"templates/x", "tmp/req.md", "pkg/tmp/x", "tmpfile", "tmp", "a/tmp/b", "tmp/deep/x.md", "tmpfile/x", "src/main.go"}
+	let mut want = []string{
+		"run artifacts must not be tracked: tmp",
+		"run artifacts must not be tracked: tmp/deep/x.md",
+		"run artifacts must not be tracked: tmp/req.md",
+	}
+	for k in 0..r.IntN(4) {
+		tracked = tracked.Append("tmp/drawn\(k).md")
+		want = want.Append("run artifacts must not be tracked: tmp/drawn\(k).md")
+	}
+	for k in 0..r.IntN(4) {
+		tracked = tracked.Append("templates/drawn\(k).md")
+		tracked = tracked.Append("pkg\(k)/tmp/x.md")
+	}
+	(tracked, slices.Sort(want))
+}
+
+// RunDirFindingsLaw: on a drawn tracked-path list holding paths
+// under the top-level "tmp/", sibling prefixes ("tmpfile",
+// "templates/x") and nested run directories ("pkg/tmp/x"),
+// RunDirFindings flags all and only the top-level "tmp" entries,
+// one sorted finding each. Mutant: hygiene-run-dir-subpath-ignored
+// (a path under "tmp/" goes unreported when only the exact "tmp"
+// path is judged).
+law RunDirFindingsLaw(seed uint64) {
+	let (tracked, want) = runDirPlant(seed)
+		slices.Equal(RunDirFindings(tracked), want) &&
+		slices.Equal(RunDirFindings([]string{}), []string{}) &&
+		slices.Equal(RunDirFindings([]string{"templates/x", "a/tmp/b", "tmpfile", "tmpfile/x", "src/main.go"}), []string{}) &&
+		slices.Equal(RunDirFindings([]string{"tmp/b.md", "tmp/a.md", "tmp"}), []string{"run artifacts must not be tracked: tmp", "run artifacts must not be tracked: tmp/a.md", "run artifacts must not be tracked: tmp/b.md"})
+}

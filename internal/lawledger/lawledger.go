@@ -2,15 +2,16 @@
 // laws of one Go test against it (docs/spec/stdlib.md, Std laws 3 and 4).
 //
 // Each line of the runner file names a std law by its key and the Go test
-// that runs it, or NoRunner. The law's statement is its source text in
+// that runs it; a std law with no line has no Go runner and runs on its
+// own source (scripts/ergotests -std). The law's statement is its source text in
 // std (Statement). A runner calls Run with the laws it
 // restates, each with the statement it restates and the check that runs
 // it. Run holds that the runner restates exactly the laws whose line names
 // it, each with the source's statement, so a runner named for a law it
 // does not run, or a law changed in source but not in its runner, fails
 // the runner. It then runs each law as a subtest named after the law.
-// TestStdLawLedger (internal/stage0/stdlib) holds that every std law has
-// one line and that every runner a line names calls Run.
+// TestStdLawLedger (internal/stage0/stdlib) holds that no std law has two
+// lines and that every runner a line names calls Run.
 package lawledger
 
 import (
@@ -27,13 +28,10 @@ import (
 	"github.com/cevr/ergo/internal/stage0/stdlib"
 )
 
-// File is the runner file, from the module root: one line per std law,
-// `pkg Law<TAB>Runner`, "pkg Type.Law" for a member law; a line that
-// starts with "# " is a comment.
+// File is the runner file, from the module root: one line per std law a
+// Go test still runs, `pkg Law<TAB>Runner`, "pkg Type.Law" for a member
+// law; a line that starts with "# " is a comment.
 const File = "internal/lawledger/testdata/runners.txt"
-
-// NoRunner is the runner of a law that no Go test runs.
-const NoRunner = "none"
 
 // Row is one line of the runner file.
 type Row struct {
@@ -45,7 +43,8 @@ type Row struct {
 func (r Row) Key() string { return r.Pkg + " " + r.Law }
 
 // Parse parses the text of the runner file. A malformed line is an error
-// that names its line.
+// that names its line, and so is a line whose runner is "none": a law no
+// Go test runs has no line.
 func Parse(text string) ([]Row, error) {
 	var rows []Row
 	var problems []string
@@ -61,6 +60,10 @@ func Parse(text string) ([]Row, error) {
 		pkg, law, ok := strings.Cut(cells[0], " ")
 		if !ok || pkg == "" || law == "" || strings.Contains(law, " ") || cells[1] == "" || strings.Contains(cells[1], " ") {
 			problems = append(problems, fmt.Sprintf("runners.txt:%d: a line is `pkg Law<TAB>Runner`, not %q", i+1, line))
+			continue
+		}
+		if cells[1] == "none" {
+			problems = append(problems, fmt.Sprintf("runners.txt:%d: delete this line: a law with no line has no Go runner", i+1))
 			continue
 		}
 		rows = append(rows, Row{Pkg: pkg, Law: law, Runner: cells[1], Line: i + 1})

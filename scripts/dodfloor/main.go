@@ -17,17 +17,17 @@ func main() {
 func run(args []string) int {
 	fs := flag.NewFlagSet("dodfloor", flag.ContinueOnError)
 	checkFlag := fs.Bool("check", true, "check static DoD invariants across compiler/**")
-	measureFlag := fs.Bool("measure", false, "run counted corpus benchmarks across syntax, format, ir, checkdump, irdump")
+	measureFlag := fs.Bool("measure", false, "run counted corpus benchmarks across syntax, format and the compiler CLIs")
 	strictFlag := fs.Bool("strict", true, "exit non-zero if static DoD invariants report violations")
 	rounds := fs.Int("rounds", 5, "rounds per workload (both GOGC=off and GOGC=100)")
 	ergoBin := fs.String("ergo", "", "path to ergo CLI binary")
 	outPath := fs.String("o", "", "write markdown receipt to path")
 	jsonOut := fs.String("json", "", "write measured JSON report to path")
 	baselinePath := fs.String("baseline", "", "optional baseline JSON report for before->after delta table")
-	fastFlag := fs.Bool("fast", false, "measure only format and syntax (skip IR and compiler CLIs)")
+	fastFlag := fs.Bool("fast", false, "measure only format and syntax (skip the compiler CLIs)")
 	workerPayload := fs.String("worker-payload", "", "internal worker gob payload")
 	workerOut := fs.String("worker-out", "", "internal worker result json")
-	prepIR := fs.String("prep-ir", "", "internal IR/manifest prep directory")
+	prepCorpus := fs.String("prep-corpus", "", "internal corpus manifest prep directory")
 
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -47,9 +47,9 @@ func run(args []string) int {
 		return 1
 	}
 
-	if *prepIR != "" {
-		if err := runPrepIR(root, *prepIR, *strictFlag); err != nil {
-			fmt.Fprintf(os.Stderr, "dodfloor prep-ir: %v\n", err)
+	if *prepCorpus != "" {
+		if err := runPrepCorpus(root, *prepCorpus); err != nil {
+			fmt.Fprintf(os.Stderr, "dodfloor prep-corpus: %v\n", err)
 			return 1
 		}
 		return 0

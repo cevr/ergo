@@ -49,14 +49,11 @@ func SetConstFoldLoweringForTest(mode string) string {
 // of 2026-11-17), written here until the lines merge, when this pass calls
 // that one instead.
 //
-// constFoldBuildGo follows toolchain.Select's rule for ERGO_GO: unset or
-// "managed" is the pinned release, built with GOTOOLCHAIN=local so no
-// go.mod line chooses another; "system" or a path is the release that go
-// command reports (go env GOVERSION), asked once per choice; "" when it
-// cannot say.
+// constFoldBuildGoSet, when not nil, is the release a test sees building
+// the program (SetConstFoldBuildGoForTest).
 var (
 	constFoldCompilerGo = runtime.Version()
-	constFoldBuildGo    = constFoldBuildRelease
+	constFoldBuildGoSet *string
 )
 
 var (
@@ -64,7 +61,13 @@ var (
 	constFoldReleases  map[string]string // made on first use
 )
 
-// constFoldBuildRelease is the release of the Go the build selects.
+// constFoldBuildRelease is the release of the Go the build selects, as
+// toolchain.Select chooses it from ERGO_GO: unset or "managed" is the
+// pinned release; "system" or a path is the release that go command
+// reports (go env GOVERSION), asked once per choice, with
+// GOTOOLCHAIN=local so no go.mod line chooses another; "" when it cannot
+// say. A build that knows its release passes it on (Unit.BuildGo), and the
+// fold reads that instead.
 func constFoldBuildRelease() string {
 	t, _ := toolchain.Status(os.Getenv, "")
 	if t.Mode == "managed" {
@@ -91,9 +94,22 @@ func constFoldBuildRelease() string {
 // program built by the Go release v, and returns what restores the one
 // before it.
 func SetConstFoldBuildGoForTest(v string) (restore func()) {
-	prev := constFoldBuildGo
-	constFoldBuildGo = func() string { return v }
-	return func() { constFoldBuildGo = prev }
+	prev := constFoldBuildGoSet
+	constFoldBuildGoSet = &v
+	return func() { constFoldBuildGoSet = prev }
+}
+
+// constFoldBuildGo is the release of the Go the build selects: the test
+// hook, else the release the build handed the lowering (Unit.BuildGo),
+// else constFoldBuildRelease's ask of the go command.
+func (b *irBuilder) constFoldBuildGo() string {
+	if constFoldBuildGoSet != nil {
+		return *constFoldBuildGoSet
+	}
+	if b.l.canon.buildGo != "" {
+		return b.l.canon.buildGo
+	}
+	return constFoldBuildRelease()
 }
 
 // SetConstFoldCompilerGoForTest makes the lowerings that follow see the
@@ -107,13 +123,42 @@ func SetConstFoldCompilerGoForTest(v string) (restore func()) {
 
 // foldGoPinned reports a build whose Go and whose compiler's Go are the
 // pinned release.
-func foldGoPinned() bool {
-	return constFoldCompilerGo == toolchain.Version && constFoldBuildGo() == toolchain.Version
+func (b *irBuilder) foldGoPinned() bool {
+	return constFoldCompilerGo == toolchain.Version && b.constFoldBuildGo() == toolchain.Version
 }
 
 // constFoldBudget bounds one fold: a call that needs more stays as written.
 // The fluid gallery's button page, a 28 KB tree, takes 0.5M to 1M.
 var constFoldBudget = eval.Budget{Steps: 2_000_000, Depth: 64}
+
+// constFoldMaxNodes bounds the number of constant nodes constOf expands
+// into the IR at one call site, so folding a call that returns embedded or
+// decoded byte slices (Headers, Freestanding, decodePrebuiltHex) never
+// inflates a byte slice into millions of uint8 IR/AST nodes across callers.
+const constFoldMaxNodes = 256
+
+// constWithinLimit reports whether v holds at most limit eval.Const nodes,
+// stopping as soon as limit is exceeded.
+func constWithinLimit(v eval.Const, limit int) bool {
+	rem := limit
+	var walk func(eval.Const) bool
+	walk = func(c eval.Const) bool {
+		rem--
+		if rem < 0 {
+			return false
+		}
+		switch c.Kind {
+		case eval.ConstSlice, eval.ConstRecord:
+			for _, e := range c.Elems {
+				if !walk(e) {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	return walk(v)
+}
 
 // SetConstFoldBudgetForTest sets the steps of one fold and returns the
 // previous steps.
@@ -152,7 +197,7 @@ func (c *FoldCounts) add(d FoldCounts) {
 // fold is the call x built as its constant, or nil when x is no candidate
 // or does not fold.
 func (b *irBuilder) fold(x *syntax.CallExpr) (out *irExpr) {
-	if constFoldLowering == "off" || !foldGoPinned() || b.decl == nil || b.pkg == nil || b.law != nil {
+	if constFoldLowering == "off" || !b.foldGoPinned() || b.decl == nil || b.pkg == nil || b.law != nil {
 		return nil
 	}
 	c := b.l.info.Calls[x]
@@ -184,6 +229,10 @@ func (b *irBuilder) fold(x *syntax.CallExpr) (out *irExpr) {
 				counts.NoNative++
 			}
 		}
+		return nil
+	}
+	if !constWithinLimit(v, constFoldMaxNodes) {
+		counts.OverBudget++
 		return nil
 	}
 	defer func() {

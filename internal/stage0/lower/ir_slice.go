@@ -5,10 +5,14 @@ package lower
 //
 // x[lo:hi] and x[lo:hi:max] of a slice are Go's own slice expression, as
 // the emitter writes it (expr.go, sliceExpr): the IR's "slice" kind, X
-// the operand and Args the indices, a missing low or high index nil
-// (ergoir_slice.go). The operand and the indices run in source order
-// (ir_order.go), and Go checks the bounds at the expression's position.
-// The value rule's copy of the result is expr's, as for any value.
+// the operand and Args the indices, a missing low index nil
+// (ergoir_slice.go). A two-index cut of a slice with a written high bound
+// is a call of runtime/rt.SliceCut (expr.go, sliceExpr), so Go checks
+// hi <= len(x), never against spare capacity (types.md, Bindings: Slice
+// bounds), and a valid cut keeps Go's capacity. The operand and the
+// indices run in source order (ir_order.go), and Go checks the bounds at
+// the expression's position. The value rule's copy of the result is
+// expr's, as for any value.
 //
 // x[lo:hi] of a string (or a named type over one) is the same kind, Go's
 // substring, which the decoder takes (ergoir_slice.go; PORT-SLICE). The
@@ -55,6 +59,27 @@ func (b *irBuilder) sliceOf(x *syntax.SliceExpr, p irPos) *irExpr {
 		}
 	}
 	vals := b.inOrder(list) // ir_order.go
+	if b.fc.sliceCutLen(x) {
+		low := &irExpr{K: "const", Pos: p, T: "int", V: "0"}
+		if x.Low != nil {
+			low = vals[1]
+		}
+		t := b.l.info.Types[x.X]
+		sl := underEqual(t).(*check.Slice)
+		v := b.goType(t, x.X) + ", " + b.goType(sl.Elem, x.X)
+		b.keepImport("var _ = " + b.l.taskPkg() + ".SliceCut[[]any, any]")
+		// SliceCut takes int bounds, and Go's own cut takes a bound of any
+		// integer type (types.md, Bindings: Slice bounds): a bound that is
+		// not int converts.
+		high := vals[len(vals)-1]
+		if x.Low != nil && !isInt(b.l.info.Types[x.Low]) {
+			low = &irExpr{K: "conv", Pos: low.Pos, T: "int", X: low}
+		}
+		if !isInt(b.l.info.Types[x.High]) {
+			high = &irExpr{K: "conv", Pos: high.Pos, T: "int", X: high}
+		}
+		return &irExpr{K: "pcall", Pos: p, T: taskImport, Name: "SliceCut", V: v, Args: []*irExpr{vals[0], low, high}}
+	}
 	if array && vals[0].K != "local" && !b.fc.isPlace(unparen(x.X)) {
 		v := b.temp("arr", b.goType(b.l.info.Types[x.X], x.X), p)
 		b.runFirst([]*irStmt{{K: "def", Pos: p, Local: v, X: vals[0]}})

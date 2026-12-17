@@ -277,6 +277,26 @@ func (r *patResolver) bindNames(e syntax.Expr) {
 	for _, id := range patternNames(e, tests) {
 		r.bind(id, invalid, &Pattern{Kind: PatBind}, false)
 	}
+	r.usePackages(e)
+}
+
+// usePackages marks each package an unresolved pattern qualifies a name
+// with (case pkg.T, case Some[pkg.T] as b) as used: the pattern names it,
+// so a cascade from an invalid subject adds no S110 on a live import.
+func (r *patResolver) usePackages(e syntax.Expr) {
+	syntax.Inspect(e, func(n syntax.Node) bool {
+		sel, ok := n.(*syntax.SelectorExpr)
+		if !ok {
+			return true
+		}
+		if id, ok := unparen(sel.X).(*syntax.Ident); ok {
+			if pn, ok := r.c.lookup(id.Name).(*PkgName); ok {
+				pn.used = true
+				r.c.recordUse(id, pn)
+			}
+		}
+		return true
+	})
 }
 
 // placeholderBinding is a refused type test's name, for declarePlaceholder.

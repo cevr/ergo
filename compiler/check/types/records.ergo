@@ -74,6 +74,21 @@ func Records(p syntax.Parsed, prelude bool) []Record {
 	out
 }
 
+// VariantParamsAreTheirFields: an inline variant record's parameters are
+// the union's its fields mention, in the union's order (shapes.go
+// variantParams): a variant whose fields mention none takes none.
+law VariantParamsAreTheirFields() {
+	let p = syntax.Parse("type U[T, K] = A{ x T } | B{ y K, z int } | C{ w int } | D{}\n")
+	assert !p.Failed
+	let recs = Records(p, false)
+	assert recs.Len() == 4
+	assert recs[0].Name == "A" && recs[0].Params == []string{"T"}
+	assert recs[1].Name == "B" && recs[1].Params == []string{"K"}
+	assert recs[2].Name == "C" && recs[2].Params == []string{}
+	assert recs[3].Name == "D" && recs[3].Params == []string{}
+	true
+}
+
 // DefinedType is a defined type declaration of a file, `type N[…] T`:
 // its name, its parameters and its base expression.
 type DefinedType { Name string, Params []string, Base dense.ID[syntax.Node] }
@@ -109,6 +124,16 @@ func Defined(p syntax.Parsed) []DefinedType {
 	out
 }
 
+// MachinesAreNoDefinedType: a type declaration whose body is a machine is
+// a machine, not a defined type (decl.go's shapes).
+law MachinesAreNoDefinedType() {
+	let p = syntax.Parse("type M machine[S, E] { initial: s, step: f }\ntype D int\n")
+	assert !p.Failed
+	let ds = Defined(p)
+	assert ds.Len() == 1 && ds[0].Name == "D"
+	true
+}
+
 // RefinedType is a refined type declaration of a file, `type N B where
 // …`: its name, the name of the parse function it derives, and its base.
 type RefinedType { Name string, Parse string, Base dense.ID[syntax.Node] }
@@ -136,6 +161,19 @@ func Refined(p syntax.Parsed) []RefinedType {
 		}
 	}
 	out
+}
+
+// RefinedDerivesParse: a refined type derives its parse function: ParseN
+// for an upper-case name, and parse followed by the name for a lower-case
+// one (parseD2 for d2; refine.go, parseName).
+law RefinedDerivesParse() {
+	let p = syntax.Parse("type D1 int where it > 0\ntype d2 string where len(it) > 0\n")
+	assert !p.Failed
+	let rs = Refined(p)
+	assert rs.Len() == 2
+	assert rs[0].Name == "D1" && rs[0].Parse == "ParseD1"
+	assert rs[1].Name == "d2" && rs[1].Parse == "parseD2"
+	true
 }
 
 // ParseName is the name of the type name's parse function: a refinement's

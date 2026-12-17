@@ -67,6 +67,18 @@ func TmpReg(_ Amd64Asm, i int) uint8 {
 	if i == 0 { X64R10 } else if i == 1 { X64R11 } else { noReg }
 }
 
+// x64Saved is SysV's callee-saved registers besides rbp, the set the
+// fiber switch saves.
+let x64Saved = []uint8{X64Rbx, X64R12, X64R13, X64R14, X64R15}
+
+func SavedCount(_ Amd64Asm) int { 5 }
+
+func SavedReg(_ Amd64Asm, i int) uint8 {
+	if i >= 0 && i < 5 { x64Saved[i] } else { noReg }
+}
+
+func TargetArch(_ Amd64Asm) Arch { ArchX86_64 }
+
 func FrameReg(_ Amd64Asm) uint8 { X64Rbp }
 
 func StackReg(_ Amd64Asm) uint8 { X64Rsp }
@@ -119,6 +131,62 @@ func Load(a mut Amd64Asm, dst uint8, base uint8, disp int, width int, signed boo
 	a.Code.U8(uint32(0x0F))
 	a.Code.U8(if width == 1 { if signed { uint32(0xBE) } else { uint32(0xB6) } } else { if signed { uint32(0xBF) } else { uint32(0xB7) } })
 	emitMemDisp32(&a.Code, dst, base, d)
+}
+
+// LoadThread is mov dst, fs:[off]: the fs segment prefix (64), REX.W,
+// 8B /r with ModRM mod 00 rm 100 and SIB 25 (no base, no index), then off
+// as an absolute disp32.
+func LoadThread(a mut Amd64Asm, dst uint8, off int) {
+	if !a.x64Ok("LoadThread", "dst", dst) {
+		return
+	}
+	let d = match a.x64Disp32("LoadThread", "off", off) {
+	case option.Some as s:
+		s.Value
+	case option.None:
+		return
+	}
+	a.Code.U8(uint32(0x64))
+	emitRex(&a.Code, true, dst, uint8(0), uint8(0))
+	a.Code.U8(uint32(0x8B))
+	emitModRM(&a.Code, uint32(0), dst, uint8(4))
+	a.Code.U8(uint32(0x25))
+	a.Code.U32(bits.Unsigned32(d))
+}
+
+// CountStep is subq $1, fs:[off] (the fs prefix 64, REX.W, 83 /5 with
+// ModRM mod 00 rm 100 and SIB 25, off as an absolute disp32, imm8 1),
+// jns over the call (79 05), then call trap: 16 bytes, the trap's call
+// skipped while the word stays at or above zero.
+func CountStep(a mut Amd64Asm, off int, trap uint32) {
+	let d = match a.x64Disp32("CountStep", "off", off) {
+	case option.Some as s:
+		s.Value
+	case option.None:
+		return
+	}
+	a.Code.U8(uint32(0x64))
+	a.Code.U8(uint32(0x48))
+	a.Code.U8(uint32(0x83))
+	emitModRM(&a.Code, uint32(0), uint8(5), uint8(4))
+	a.Code.U8(uint32(0x25))
+	a.Code.U32(bits.Unsigned32(d))
+	a.Code.U8(uint32(0x01))
+	a.Code.U8(uint32(0x79))
+	a.Code.U8(uint32(0x05))
+	a.CallSym(trap)
+}
+
+// LoadThreadTSD refuses by name on amd64: the TSD slot form is the
+// darwin/arm64 thread-pointer read, and %fs:off (LoadThread) is how
+// amd64 reads its block, so no byte is ever emitted for this op here.
+func LoadThreadTSD(a mut Amd64Asm, dst uint8, off int, sym uint32) {
+	a.x64Refuse("LoadThreadTSD", "target", off)
+}
+
+// CountStepTSD refuses by name on amd64, as LoadThreadTSD does.
+func CountStepTSD(a mut Amd64Asm, off int, sym uint32, trap uint32) {
+	a.x64Refuse("CountStepTSD", "target", off)
 }
 
 func Store(a mut Amd64Asm, src uint8, base uint8, disp int, width int) {

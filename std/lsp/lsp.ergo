@@ -499,7 +499,7 @@ func Serve[R](s Session, srv Server, handle func(ctx RequestContext) json.Value 
 		let next = try Transport.Read()
 		match next {
 		case option.None:
-			Transport.Close()
+			Transport.End()
 			let code = SessionExitCode(s)
 			return if code >= 0 { code } else { 1 }
 		case option.Some as raw:
@@ -510,7 +510,7 @@ func Serve[R](s Session, srv Server, handle func(ctx RequestContext) json.Value 
 			case Silent:
 			}
 			if SessionExited(s) {
-				Transport.Close()
+				Transport.End()
 				return SessionExitCode(s)
 			}
 		}
@@ -664,11 +664,11 @@ func ServeConcurrent[R](s Session, srv Server, handle own func(ctx RequestContex
 	let code = serveConcurrentLoop[R](workers, s, srv, handle) catch {
 	case TransportError as err:
 		workers.Stop()
-		Transport.Close()
+		Transport.End()
 		try rethrowTransportError(err)
 		return -1
 	}
-	Transport.Close()
+	Transport.End()
 	code
 }
 

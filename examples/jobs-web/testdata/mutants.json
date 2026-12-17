@@ -1,0 +1,17 @@
+{
+  "about": "jobs-web's mutant ledger: each row names the law or test that kills it.",
+  "mutants": [
+    {
+      "name": "tsk5-jobs-web-cancel-keeps-run",
+      "origin": "wf10 TESTS-SMALL-TREES-5-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/jobs-web/memory/memory.ergo",
+      "decl": "Cancel",
+      "from": "\t\t\tnext[id] = machines.Next(r, d)\n",
+      "to": "\t\t\tnext[id] = r\n",
+      "rule": "Cancel keeps the run in its cancelled state: a Memory that answers Cancelled but keeps the run as it was lists it queued, where every order of the story lists it cancelled (test JobsWebMemoryConcurrentLinearizable, the only check of the memory provider).",
+      "killers": [
+        "examples/jobs-web/memory:JobsWebMemoryConcurrentLinearizable"
+      ]
+    }
+  ]
+}

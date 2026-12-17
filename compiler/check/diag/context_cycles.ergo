@@ -1,5 +1,7 @@
 import compiler/check/bind
+import compiler/check/expr
 import compiler/check/store
+import compiler/check/types
 import compiler/syntax
 import dense
 import option
@@ -56,6 +58,28 @@ func ContextCycles(files []bind.File, u bind.Uses, ps bind.Parents) []Diag {
 	out
 }
 
+// cycleDiags is ContextCycles' lines on the one-file package src, as
+// "CODE:Message".
+func cycleDiags(src string) []string {
+	let files = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let mut out = []string{}
+	for d in ContextCycles(files, k.U, k.Ps) {
+		out = out.Append("\(d.Code):\(d.Message)")
+	}
+	out
+}
+
+// ContextSelfCycleRefused: a named context whose build reaches itself
+// is S108 at its name (Context 5; r4-cycle-self).
+test ContextSelfCycleRefused {
+	let got = cycleDiags("let C = context { C }\n")
+	assert authHas(got, "S108", "context C can reach itself")
+}
+
 func reachesSelf(succ [][]int, i int) bool {
 	let mut todo = succ[i]
 	let mut seen = []int{}
@@ -72,6 +96,15 @@ func reachesSelf(succ [][]int, i int) bool {
 		todo = todo.Concat(succ[v])
 	}
 	false
+}
+
+// ContextCycleThroughFuncRefused: a build that names a context and
+// then calls a package function keeps the contexts named before the
+// call among its successors, so A through B to A is a cycle and both
+// are S108 (Context 5; r4-cycle-through-func).
+test ContextCycleThroughFuncRefused {
+	let got = cycleDiags("type S { G() int }\ntype M {} implements S\nfunc G(m M) int { 1 }\nfunc make() M { M }\nlet B = context { S: M, A }\nlet A = context { B, S: make() }\n")
+	assert authHas(got, "S108", "context A can reach itself") && authHas(got, "S108", "context B can reach itself")
 }
 
 func reached(c overlapCtx, ctxs []dense.ID[store.PNode], x dense.ID[syntax.Node], seen []dense.ID[store.PNode], acc []int) ([]int, []dense.ID[store.PNode]) {
@@ -122,6 +155,22 @@ func reached(c overlapCtx, ctxs []dense.ID[store.PNode], x dense.ID[syntax.Node]
 		sn = s2
 	}
 	(out, sn)
+}
+
+// ContextEmbeddingCycleRefused: an embedding names a context the
+// build enters, so A through B to A by embeddings alone is a cycle
+// and both are S108 (Context 5; r4-cycle-with-operand).
+test ContextEmbeddingCycleRefused {
+	let got = cycleDiags("let A = context { B }\nlet B = context { A }\n")
+	assert authHas(got, "S108", "context A can reach itself") && authHas(got, "S108", "context B can reach itself")
+}
+
+// ContextWithOperandCycleRefused: a with operand names a context the
+// build enters, so a provider calling a function that enters the
+// context with itself is S108 at it (Context 5; r4-cycle-with-call).
+test ContextWithOperandCycleRefused {
+	let got = cycleDiags("type S { G() int }\ntype M {} implements S\nfunc G(m M) int { 1 }\nfunc make() M {\n\twith C { M }\n}\nlet C = context { S: make() }\n")
+	assert authHas(got, "S108", "context C can reach itself")
 }
 
 func outsideName(c overlapCtx, x dense.ID[syntax.Node]) bool {

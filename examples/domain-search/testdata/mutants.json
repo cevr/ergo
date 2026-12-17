@@ -118,7 +118,7 @@
       "origin": "wf10/fd2a",
       "file": "examples/domain-search/search/cache/cache.ergo",
       "from": "\t\tcase Settled[V]:\n\t\t\tc\n",
-      "to": "\t\tcase Settled[V]:\n\t\t\tCache[K, V]{..c, entries: c.entries.Delete(k), recent: without(c.recent, k)}\n",
+      "to": "\t\tcase Settled[V]:\n\t\t\tCache[K, V]{..c, entries: c.entries.Delete(k), recent: slices.Filter(c.recent, func(x K) bool { x != k })}\n",
       "rule": "A cut ends a load only; a settled entry stays (law CacheFollowsModel).",
       "anchor": {
         "tests": [
@@ -245,8 +245,8 @@
       "name": "fd2-route-length-not-printed",
       "origin": "wf10/fd2a",
       "file": "examples/domain-search/search/route/route.ergo",
-      "from": "\t\tcase Relevance:\n\t\tcase _:\n",
-      "to": "\t\tcase Relevance, Length:\n\t\tcase _:\n",
+      "from": "\t\tcase Relevance:\n\t\tcase Length, PriceAscending, PriceDescending, Alphabetical:\n",
+      "to": "\t\tcase Relevance, Length:\n\t\tcase PriceAscending, PriceDescending, Alphabetical:\n",
       "rule": "A route survives its URL (law ParsePrintRoundTrips).",
       "anchor": {
         "tests": [
@@ -600,6 +600,22 @@
       "from": "\tif string(label) == r.blocked {\n\t\treturn domains.Down\n\t}\n\tlet out = try sample.Sample.SearchDomains(label, offset, limit)\n\tr.committed.Update(func(n int) int { n + 1 })",
       "to": "\tr.committed.Update(func(n int) int { n + 1 })\n\tif string(label) == r.blocked {\n\t\treturn domains.Down\n\t}\n\tlet out = try sample.Sample.SearchDomains(label, offset, limit)",
       "rule": "A handler validates before committing state so a refused call leaves server state unchanged; committing early fails ExploreRegistryTransports.",
+      "anchor": {
+        "tests": [
+          "examples:domain-search"
+        ]
+      },
+      "killers": [
+        "examples:domain-search"
+      ]
+    },
+    {
+      "name": "domain-search-route-print-omits-alphabetical-sort",
+      "origin": "SWARM-STDX",
+      "file": "examples/domain-search/search/route/route.ergo",
+      "from": "\t\tcase Relevance:\n\t\tcase Length, PriceAscending, PriceDescending, Alphabetical:\n",
+      "to": "\t\tcase Relevance, Alphabetical:\n\t\tcase Length, PriceAscending, PriceDescending:\n",
+      "rule": "A non-default order prints its canonical sort parameter (law NonDefaultOrderPrintsCanonicalSortParam): Alphabetical omitted from the sort arm prints no sort parameter.",
       "anchor": {
         "tests": [
           "examples:domain-search"

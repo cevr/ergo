@@ -5,11 +5,11 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/cevr/ergo/std"
+	"github.com/cevr/ergo/internal/stage0/check"
 )
 
 // decisionVariant is one variant of the prelude's Decision[S, O], read
-// from the prelude's source: its name, its type arguments in Decision's
+// from the checker's result: its name, its type arguments in Decision's
 // parameters (`[S, O]`, or "") and its record's field names.
 type decisionVariant struct {
 	name, args string
@@ -63,38 +63,52 @@ var decisionParam = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCom
 // decisionVariants are Decision's variants in the union's order, so the
 // generator's literals and its match arms follow the prelude: a variant
 // the prelude adds is drawn and matched without a generator change (the
-// Tell arm GenerateGeneric once lacked).
-func decisionVariants() []decisionVariant {
-	src, err := std.Sources.ReadFile("prelude.ergo")
-	if err != nil {
-		panic("irspike: the prelude: " + err.Error())
+// Tell arm GenerateGeneric once lacked). They are read as any tool reads a
+// type: from the checker's result for a program that names Decision at
+// two types written S and O, so a variant's type arguments spell
+// Decision's parameters.
+var decisionVariants = sync.OnceValue(func() []decisionVariant {
+	pkg, diags := check.CheckSource(decisionProbe)
+	if len(diags) > 0 {
+		panic("irspike: the Decision probe does not check: " + diags[0].Message)
 	}
-	text := string(src)
-	_, rest, ok := strings.Cut(text, "\ntype Decision[S, O] = ")
-	if !ok {
-		panic("irspike: the prelude declares no Decision[S, O]")
+	var u *check.Union
+	if n, ok := pkg.Funcs[0].Sig.Params[0].Type.(*check.Named); ok {
+		u, _ = n.Underlying().(*check.Union)
 	}
-	union, _, _ := strings.Cut(rest, "\n")
+	if u == nil {
+		panic("irspike: the prelude's Decision is no union")
+	}
 	var out []decisionVariant
-	for _, part := range strings.Split(union, "|") {
-		part = strings.TrimSpace(part)
-		v := decisionVariant{name: part}
-		if i := strings.IndexByte(part, '['); i >= 0 {
-			v.name, v.args = part[:i], part[i:]
-		}
-		_, decl, ok := strings.Cut(text, "\ntype "+v.name)
+	for _, t := range u.Variants {
+		n, ok := t.(*check.Named)
 		if !ok {
-			panic("irspike: the prelude declares no " + v.name)
+			panic("irspike: a Decision variant is no declared type")
 		}
-		decl, _, _ = strings.Cut(decl, "\n")
-		_, body, _ := strings.Cut(decl, "{")
-		body, _, _ = strings.Cut(body, "}")
-		for _, f := range strings.Split(body, ",") {
-			if f = strings.TrimSpace(f); f != "" {
-				v.fields = append(v.fields, strings.Fields(f)[0])
+		v := decisionVariant{name: n.Obj.Name}
+		if len(n.TArgs) > 0 {
+			var args []string
+			for _, a := range n.TArgs {
+				args = append(args, a.(*check.Named).Obj.Name)
+			}
+			v.args = "[" + strings.Join(args, ", ") + "]"
+		}
+		if s, ok := n.Underlying().(*check.Struct); ok {
+			for _, f := range s.Fields {
+				v.fields = append(v.fields, f.Name)
 			}
 		}
 		out = append(out, v)
 	}
 	return out
+})
+
+// decisionProbe names Decision at S and O, two types of its own.
+const decisionProbe = `type S {}
+
+type O {}
+
+func probe(d Decision[S, O]) int {
+	0
 }
+`

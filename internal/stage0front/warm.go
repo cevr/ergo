@@ -69,6 +69,10 @@ var warmEnv = map[string]bool{
 	"GOROOT": true, "GOTOOLCHAIN": true, "CGO_ENABLED": true,
 	"CGO_CFLAGS": true, "CGO_CPPFLAGS": true, "CGO_CXXFLAGS": true, "CGO_LDFLAGS": true,
 	"ERGO_GO": true, "ERGO_FALLBACK": true, schemata.SpecEnv: true, "ERGO_LAWCACHE": true, "ERGO_SHARED_FALLBACK": true,
+	// ERGO_STD names the std source tree a check reads
+	// (compiler/cmd/ergo/stdroot.Variable), so a run against another tree
+	// is another answer.
+	"ERGO_STD": true,
 	// The land runner's check ratchet (scripts/land/land.sh: a batch that
 	// changes what the ratchet reads writes it again): a run under it reads
 	// a different agreement, so its value can change an answer.
@@ -81,9 +85,42 @@ var warmEnv = map[string]bool{
 	"ERGO_BUDGET": false, "ERGO_BUDGET_SCRATCH": false, "ERGO_BUDGET_CLASS": false, "ERGO_BUDGET_LANE": false,
 	"ERGO_BUDGET_GRANT": false, "ERGO_BUDGET_BIN": false, "ERGO_BUDGET_CRIT": false, "ERGO_BUDGET_QUIET": false, "ERGO_BUDGET_CEILING": false,
 	"ERGO_GATE_CPUS": false, "ERGO_GATE_CACHE": false,
+	// The gate's omit list (scripts/gate/omit.go; scripts/verify-runner/
+	// coverage.sh reads it): the packages a full-tier run leaves out. It
+	// says which steps a gate run schedules, not what a check answers.
+	"ERGO_GATE_OMIT": false,
+	// The route a lane builds on (scripts/lanework/lanework.sh, route-go.sh:
+	// go or native). It chooses which tool a lane warms and builds with; a
+	// check run by this CLI answers the same under either value.
+	"ERGO_ROUTE": false,
 	// The verify runners' own paths: the land runner's box and checkout
 	// names, and the prebuilt CLIs a step runs (internal/selfhostcheck).
 	"ERGO_VERIFY_BOX": false, "ERGO_TEST_CLI": false, "ERGO_TEST_SELF_CLI": false,
+	// The verify runner's trim self test (scripts/verify-runner/self_test_trim.sh):
+	// the directory a runner works under and the size cap at which trim
+	// cleans its Go cache. Both say where a runner keeps and bounds its
+	// files; neither changes what a check answers.
+	"ERGO_VERIFY_HOME": false, "ERGO_VERIFY_GOCACHE_MAX_KB": false,
+	// The verify runner's backlog and step scopes (scripts/verify-runner/
+	// backlog.sh and run.sh; self_test_backlog.sh sets them): the systemd
+	// scope name and memory bound of a backlog item, and the name prefix of
+	// a step's scope. They name and bound where a runner works; none
+	// changes what a check answers.
+	"ERGO_BACKLOG_UNIT": false, "ERGO_BACKLOG_MEMORY_MAX": false, "ERGO_VERIFY_STEP_PREFIX": false,
+	// The lander's default build line (scripts/land/land.sh): a shell
+	// variable of the script that holds the command building the CLI, not
+	// an environment input of a check.
+	"ERGO_BUILD_DEFAULT": false,
+	// The Go-free rows runner's own paths (scripts/gofree/rows.sh): the
+	// prefix it installs into, a folder it adds to its PATH and the
+	// checkout it runs in. No check reads them.
+	"GOFREE_PREFIX": false, "GOFREE_BIN_EXTRA": false, "GOFREE_ROOT": false,
+	// The memory bound's stand-ins for its self test (scripts/bound/bound.sh:
+	// the cgroup root, the caller's cgroup file and the system's name) and
+	// the lane tool's two checkouts (scripts/lanework/lanework.sh). They
+	// say where a script looks; no check reads them.
+	"ERGO_BOUND_CGROUP_ROOT": false, "ERGO_BOUND_PROC_CGROUP": false, "ERGO_BOUND_OS": false,
+	"ERGO_WORK_SOURCE": false, "ERGO_MAIN_CHECKOUT": false,
 	// The IR compiler's shared root (toolchain.IRCVariable): its entries'
 	// keys hold every input of the compile, so where they are kept
 	// changes no answer.
@@ -136,7 +173,7 @@ func WarmKey(parts ...string) string {
 // warmKeyOf is WarmKey of its reads: the compiler's identity, the parts,
 // the environment and the Go experiments (which choose a module's Go files,
 // buildsFor, and may come from the go env file, which no variable holds).
-// compiler/cachekey's WarmKey is its port (TestWarmKeyAgreesWithErgo).
+// compiler/cachekey's WarmKey is its port (WarmKeyCoversTheAnswer).
 func warmKeyOf(compiler string, parts, environ, experiments []string) string {
 	if compiler == "" || strings.HasPrefix(compiler, "process:") {
 		return ""

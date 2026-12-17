@@ -15,6 +15,9 @@
 // Every function is pure.
 
 import compiler/syntax
+import os
+import strings
+import testing
 
 // SyntaxFailure is a source that does not parse: the parser's first
 // diagnostic, located.
@@ -34,6 +37,30 @@ type Printed { Text string, Walks int }
 // Print is Source with the printer's work counter.
 func Print(src string, limit int) Printed fails SyntaxFailure | OutputLimit {
 	try PrintParsed(syntax.Parse(src), src, limit)
+}
+
+func binaryChainSource(n int) string {
+	let mut b = strings.NewBuilder()
+	b.WriteString("let x = a0")
+	for i in 1..n {
+		if i%2 == 0 {
+			b.WriteString(" + a")
+		} else {
+			b.WriteString(" * a")
+		}
+		b.WriteString("\(i)")
+	}
+	b.WriteString("\n")
+	b.String()
+}
+
+// PrintWorkGrowsLinearly: walkBinary's work counter grows linearly across
+// binary-operator chains of n and 2n operands (memoised by row, <= 2.2x).
+law PrintWorkGrowsLinearly(k int) {
+	let n = 64 + ((k%65)+65)%65
+	let small = Print(binaryChainSource(n), 0) catch { case SyntaxFailure | OutputLimit: return false }
+	let large = Print(binaryChainSource(2*n), 0) catch { case SyntaxFailure | OutputLimit: return false }
+	small.Walks > 0 && large.Walks > 0 && large.Walks*5 <= small.Walks*11
 }
 
 // PrintParsed is Print of src whose parse is parsed (syntax.Parse(src)),
@@ -73,6 +100,64 @@ func PrintParsed(parsed syntax.Parsed, src string, limit int) Printed fails Synt
 	let r = try p.finish(limit)
 	Printed{Text: r.Text, Walks: p.Walks}
 }
+
+func formatSampleSource(lines int) string {
+	let line = "let alphaLongIdentName = betaLongIdentName\n"
+	let mut out = ""
+	for _ in 0..lines {
+		out += line
+	}
+	out
+}
+
+type printParsedAllocs {
+	countPrint(runs int, f func()) int,
+
+	// PrintParsedPresizesLayout: PrintParsed pre-sizes Layout from source
+	// length so its allocation count does not grow across small sizes as
+	// an un-sized Layout's buffers reallocate.
+	law PrintParsedPresizesLayout() {
+		let smallSrc = formatSampleSource(8)
+		let bigSrc = formatSampleSource(64)
+		let smallParsed = syntax.Parse(smallSrc)
+		let bigParsed = syntax.Parse(bigSrc)
+		if smallParsed.Failed || bigParsed.Failed {
+			return false
+		}
+		let mut ok = true
+		let small = countPrint(10, func() {
+			let r = PrintParsed(smallParsed, smallSrc, 0) catch {
+			case SyntaxFailure | OutputLimit:
+				ok = false
+				return
+			}
+			if r.Text.Len() == 0 {
+				ok = false
+			}
+		})
+		let big = countPrint(10, func() {
+			let r = PrintParsed(bigParsed, bigSrc, 0) catch {
+			case SyntaxFailure | OutputLimit:
+				ok = false
+				return
+			}
+			if r.Text.Len() == 0 {
+				ok = false
+			}
+		})
+		ok && small >= 0 && big <= small
+	},
+}
+
+type printAllocHost { allocs testing.Allocs } implements printParsedAllocs
+
+func newPrintAllocHost() printAllocHost needs os.TestAmbient {
+	printAllocHost{allocs: testing.NewAllocCounter()}
+}
+
+func countPrint(h printAllocHost, runs int, f func()) int { h.allocs.PerRun(runs, f) }
+
+let onPrintAllocHost = context needs os.TestAmbient { printParsedAllocs: newPrintAllocHost() }
 
 // Layouter is the contract of the layout state: commands in, text out.
 // Render returns the text of the commands' layout, or OutputLimit when a

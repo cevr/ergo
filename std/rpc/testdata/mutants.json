@@ -1,0 +1,209 @@
+{
+  "about": "Mutants of std rpc, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "rpc-request-body-tag-unquoted",
+      "origin": "wf10 STD-RPC-REQUEST-HAS-AN-ERGO-ROW",
+      "file": "std/rpc/native.ergo",
+      "decl": "requestBody",
+      "from": "\tb = json.AppendQuoted(b, tag, false)\n",
+      "to": "\tb = b.AppendString(tag)\n",
+      "rule": "The Request body's tag is a JSON string, quoted as runtime/v1 quotes it.",
+      "killers": [
+        "std/rpc:law:RequestAgreesWithGo"
+      ]
+    },
+    {
+      "name": "rpc-request-body-no-headers",
+      "origin": "wf10 STD-RPC-REQUEST-HAS-AN-ERGO-ROW",
+      "file": "std/rpc/native.ergo",
+      "decl": "requestBody",
+      "from": "\tb = b.AppendString(\",\\\"headers\\\":[]}\")\n",
+      "to": "\tb = b.AppendString(\"}\")\n",
+      "rule": "The Request body ends with an empty headers array.",
+      "killers": [
+        "std/rpc:law:RequestAgreesWithGo"
+      ]
+    },
+    {
+      "name": "rpc-request-body-id-tag-swapped",
+      "origin": "wf10 STD-RPC-REQUEST-HAS-AN-ERGO-ROW",
+      "file": "std/rpc/native.ergo",
+      "decl": "requestBody",
+      "from": "\tb = b.AppendString(\"{\\\"_tag\\\":\\\"Request\\\",\\\"id\\\":\").AppendString(id)\n\tb = b.AppendString(\",\\\"tag\\\":\")\n\tb = json.AppendQuoted(b, tag, false)\n",
+      "to": "\tb = b.AppendString(\"{\\\"_tag\\\":\\\"Request\\\",\\\"id\\\":\").AppendString(tag)\n\tb = b.AppendString(\",\\\"tag\\\":\")\n\tb = json.AppendQuoted(b, id, false)\n",
+      "rule": "The id field carries the id and the tag field the tag.",
+      "killers": [
+        "std/rpc:law:RequestAgreesWithGo"
+      ]
+    },
+    {
+      "name": "rpc-exits-drops-request-id",
+      "origin": "wf10 STD-RPC-EXITS-AND-EXIT-LINES-HAVE-ERGO-ROWS",
+      "file": "std/rpc/exits.ergo",
+      "decl": "exitLine",
+      "from": "\t\"{\\\"_tag\\\":\\\"Exit\\\",\\\"requestId\\\":\" + id + \",\\\"exit\\\":\" + exit + \"}\"\n",
+      "to": "\t\"{\\\"_tag\\\":\\\"Exit\\\",\\\"requestId\\\":null,\\\"exit\\\":\" + exit + \"}\"\n",
+      "rule": "Each Exit echoes its Request's id.",
+      "killers": [
+        "std/rpc:law:ExitsAgreesWithGo"
+      ]
+    },
+    {
+      "name": "rpc-exits-ignores-emit-failure",
+      "origin": "wf10 STD-RPC-EXITS-AND-EXIT-LINES-HAVE-ERGO-ROWS",
+      "file": "std/rpc/exits.ergo",
+      "decl": "runCalls",
+      "from": "\t\t\tfail err\n",
+      "to": "\t\t\tlet _ = err\n\t\t\treturn\n",
+      "rule": "emit's failure ends exitLines with that failure.",
+      "killers": [
+        "std/rpc:law:ExitsAgreesWithGo"
+      ]
+    },
+    {
+      "name": "rpc-read-exit-status-200-ignored",
+      "origin": "wf10 STD-RPC-READ-EXIT-HAS-AN-ERGO-ROW",
+      "file": "std/rpc/readexit.ergo",
+      "decl": "readExitBody",
+      "from": "\tif status != 200 {\n",
+      "to": "\tif status == 200 {\n",
+      "rule": "A status other than 200 is Transport; a 200 is read as the answer.",
+      "killers": [
+        "std/rpc:law:ReadExitAgreesWithGo"
+      ]
+    },
+    {
+      "name": "rpc-read-exit-quoted-id-mismatch",
+      "origin": "wf10 STD-RPC-READ-EXIT-HAS-AN-ERGO-ROW",
+      "file": "std/rpc/readexit.ergo",
+      "decl": "readExitTrimQuotes",
+      "from": "\tfor i < j && s[i] == '\"' {\n",
+      "to": "\tfor i < j && s[i] == 'x' {\n",
+      "rule": "A quoted request id matches the id inside its quotes.",
+      "killers": [
+        "std/rpc:law:ReadExitAgreesWithGo"
+      ]
+    },
+    {
+      "name": "rpc-read-exit-fail-priority-after-interrupt",
+      "origin": "wf10 STD-RPC-READ-EXIT-HAS-AN-ERGO-ROW",
+      "file": "std/rpc/readexit.ergo",
+      "decl": "readExitBody",
+      "from": "\t\t\t\tif c.Tag == \"Fail\" {\n",
+      "to": "\t\t\t\tif c.Tag == \"Interrupt\" {\n",
+      "rule": "A Fail cause decides over an Interrupt wherever the two stand.",
+      "killers": [
+        "std/rpc:law:ReadExitAgreesWithGo"
+      ]
+    },
+    {
+      "name": "rpc-parse-id-unquoted",
+      "origin": "wf10 STD-RPC-PARSE-HAS-AN-ERGO-ROW",
+      "file": "std/rpc/parse.ergo",
+      "decl": "envelopeValue",
+      "from": "\t\t\tid = t.Slice(v, ve)\n",
+      "to": "\t\t\tid = t.Slice(v+1, ve)\n",
+      "rule": "A message's id keeps its whole JSON token as sent, the opening quote included.",
+      "killers": [
+        "std/rpc:law:ParseAgreesWithGo"
+      ]
+    },
+    {
+      "name": "rpc-parse-framed-array-accepted",
+      "origin": "wf10 STD-RPC-PARSE-HAS-AN-ERGO-ROW",
+      "file": "std/rpc/parse.ergo",
+      "decl": "parseBody",
+      "from": "\t\t\t\tenvs = envs.Append(try parseOne(t))\n",
+      "to": "\t\t\t\tenvs = envs.Concat(try parseBodyText(t))\n",
+      "rule": "A framed (ndjson) body's line is one envelope, never an array of them.",
+      "killers": [
+        "std/rpc:law:ParseAgreesWithGo"
+      ]
+    },
+    {
+      "name": "rpc-parse-syntax-error-named-malformed",
+      "origin": "wf10 STD-RPC-PARSE-HAS-AN-ERGO-ROW",
+      "file": "std/rpc/parse.ergo",
+      "decl": "jsonValid",
+      "from": "\t\treturn Malformed{Name: \"SyntaxError\", Reason: \"rpc: the body is not one JSON value\"}\n",
+      "to": "\t\treturn Malformed{Name: \"Malformed\", Reason: \"rpc: the body is not one JSON value\"}\n",
+      "rule": "A body that is not JSON is a SyntaxError, not a Malformed envelope.",
+      "killers": [
+        "std/rpc:law:ParseAgreesWithGo"
+      ]
+    },
+    {
+      "name": "rpc-answer-buffers",
+      "anchor": {"tests": ["std/rpc:law:FramedAnswerStreamsExitLines"]},
+      "origin": "wf10 Rm",
+      "file": "std/rpc/rpc.ergo",
+      "from": "\t\tif framed {\n\t\t\treturn try http.Stream(",
+      "to": "\t\tif false && framed {\n\t\t\treturn try http.Stream(",
+      "rule": "An ndjson batch is answered as a stream of Exit lines, not as one buffered answer (rpc.md rule 2).",
+      "killers": [
+        "std/rpc:law:FramedAnswerStreamsExitLines"
+      ]
+    },
+    {
+      "name": "rpc-decode-failure-reason-generic",
+      "origin": "std-concurrency-and-wire-generics-have-in-package-laws",
+      "file": "std/rpc/rpc.ergo",
+      "decl": "Decode",
+      "from": "\t\treturn Transport{Reason: \"the \\(what) is not the contract's: \\(text)\"}\n",
+      "to": "\t\treturn Transport{Reason: \"bad\"}\n",
+      "rule": "Decode's Transport names what was expected and the text it got.",
+      "killers": [
+        "std/rpc:law:RpcDecodeAndLostRoundTrip"
+      ]
+    },
+    {
+      "name": "rpc-lost-drops-reason",
+      "origin": "std-concurrency-and-wire-generics-have-in-package-laws",
+      "file": "std/rpc/rpc.ergo",
+      "decl": "Lost",
+      "from": "func Lost[T](t Transport) T { Die[T](\"RpcClientError\", t.Reason) }",
+      "to": "func Lost[T](t Transport) T { Die[T](\"RpcClientError\", \"\") }",
+      "rule": "Lost defects as RpcClientError carrying the transport's reason.",
+      "killers": [
+        "std/rpc:law:RpcDecodeAndLostRoundTrip"
+      ]
+    },
+    {
+      "name": "rpc-next-id-starts-at-one",
+      "origin": "wf10 STD-RPC-NEXT-ID-HAS-AN-ERGO-ROW",
+      "file": "std/rpc/nextidnative.ergo",
+      "decl": "nextIDFrom",
+      "from": "\tlet prev = sync.Modify(seq, func(v int64) (int64, int64) { (v, v + int64(1)) })\n",
+      "to": "\tlet prev = sync.Modify(seq, func(v int64) (int64, int64) { (v + int64(1), v + int64(1)) })\n",
+      "rule": "nextIDFrom is 0-based, as RPCNextID counts: the id is the value before the increment.",
+      "killers": [
+        "std/rpc:law:NextIDCountsSequentiallyWithoutDuplicates"
+      ]
+    },
+    {
+      "name": "rpc-call-drops-caller-headers",
+      "origin": "wf10 STD-RPC-CALL-HAS-AN-ERGO-ROW",
+      "file": "std/rpc/callnative.ergo",
+      "decl": "headerLines",
+      "from": "\tfor f in header {\n",
+      "to": "\tfor f in []http.Field{} {\n",
+      "rule": "The request carries every caller header field after the protocol's Content-Type.",
+      "killers": [
+        "std/rpc:law:callCheck.CallAgreesWithGoOverLoopback"
+      ]
+    },
+    {
+      "name": "rpc-call-and-status-500-reads-as-success",
+      "origin": "wf10 STD-RPC-CALL-AND-NEXT-ID-HAVE-ERGO-ROWS",
+      "file": "std/rpc/callnative.ergo",
+      "decl": "callVia",
+      "from": "\tif response.status != 200 {\n\t\tfail Transport{Reason: \"status \" + response.statusText + \": \" + strings.TrimSpace(response.body)}\n\t}\n\ttry readExitBody(id, response.status, response.contentType, response.body)\n",
+      "to": "\ttry readExitBody(id, 200, response.contentType, response.body)\n",
+      "rule": "A non-200 status, such as 500, is a Transport, not a body read as an Exit.",
+      "killers": [
+        "std/rpc:law:callCheck.CallAgreesWithGoOnAScriptedAnswer"
+      ]
+    }
+  ]
+}

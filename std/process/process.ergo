@@ -6,10 +6,12 @@
 // child task, and for a time limit one alarm on the Scheduler's clock.
 
 import option
+import os
 import queue
 import scope
 import strings
 import task
+import testing
 import time
 
 // Limits bound one process. A zero field is no bound. Build one from
@@ -80,6 +82,44 @@ func Run[A, E, R](l Limits, f own func() A fails E needs R defects) A fails E | 
 		return OverSteps{Limit: l.Steps}
 	case task.Stopped:
 		return OverTime{Limit: l.Time}
+	}
+}
+
+// counted is the allocation counter of this package's tests: only the
+// test's ambient makes one (testing.NewAllocCounter).
+let counted = context needs os.TestAmbient {
+	testing.Allocs: testing.NewAllocCounter(),
+}
+
+// UntimedRunOwnsNoAlarm: a run whose time limit is not positive owns
+// no alarm, so it allocates no more than starting and observing the
+// same child directly. The fixed cases are the boundary and the
+// negative: 0ns is the limit the guard in Run declines to arm, and a
+// negative limit sets no deadline either (Limits.Time).
+test UntimedRunOwnsNoAlarm {
+	with counted {
+		let m = time.NewManual(0)
+		let zero = testing.Allocs.PerRun(100, func() {
+			with context { time.Scheduler: m } {
+				let _ = Run(Limits{..Unlimited, Time: 0ns}, func() int { 3 }) catch {
+				case OverTime, OverSteps, Crashed:
+					0
+				}
+			}
+		})
+		let negative = testing.Allocs.PerRun(100, func() {
+			with context { time.Scheduler: m } {
+				let _ = Run(Limits{..Unlimited, Time: -1ns}, func() int { 3 }) catch {
+				case OverTime, OverSteps, Crashed:
+					0
+				}
+			}
+		})
+		let child = testing.Allocs.PerRun(100, func() {
+			let c = task.Go() { 3 }
+			let _ = task.ExitOf(c)
+		})
+		assert zero <= child && negative <= child
 	}
 }
 

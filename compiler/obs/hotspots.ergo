@@ -55,6 +55,24 @@ func Hotspots(p Profile) []Hot {
 // slot is function f's index among Hotspots' tallies: 0 for no function.
 func slot(f int, n int) int { if f < 0 || f >= n-1 { 0 } else { f + 1 } }
 
+// HotspotsAttributesSelfToChainLeaf: a sample's weight is its chain's leaf's
+// own (Self) and its sample, and each frame above it its under it (Total)
+// alone, so the leaf is never the function that called it.
+law HotspotsAttributesSelfToChainLeaf(w uint16) {
+	let weight = uint64(w) + uint64(1)
+	let p = Profile{Exe: "", Route: "", Status: 0, Instructions: weight, CacheMisses: uint64(0), Lost: uint64(0), Throttled: uint64(0), Funcs: []Fn{Fn{Symbol: "q.leaf", Def: "q.leaf", File: "a.ergo", Line: 1}, Fn{Symbol: "q.caller", Def: "q.caller", File: "a.ergo", Line: 2}}, Samples: []Sample{Sample{Weight: weight, Chain: []Loc{Loc{Pc: uint64(16), Fn: 0, Line: 1}, Loc{Pc: uint64(32), Fn: 1, Line: 2}}}}, Regions: []Region{}}
+	let mut leaf = false
+	let mut caller = false
+	for h in Hotspots(p) {
+		if h.Fn == 0 {
+			leaf = h.Self == weight && h.Total == weight && h.Samples == 1
+		} else if h.Fn == 1 {
+			caller = h.Self == uint64(0) && h.Total == weight && h.Samples == 0
+		}
+	}
+	leaf && caller
+}
+
 // HotspotsSumToTheSamples: the instructions sampled in each function sum
 // to the samples' weights, the list runs from most to least, and no
 // function's own share is above its share under it.

@@ -1,0 +1,176 @@
+// npm resolves a JSON manifest over a JSON registry fixture and
+// prints the canonical lock JSON:
+//
+//	npm resolve --registry-json JSON --deps-json JSON
+//
+// The registry JSON maps a package name to its releases, each
+// {"version": "1.2.0", "integrity": "sha512-...", "dependencies":
+// {"beta": "^1.0.0"}}; the deps JSON maps a package name to its
+// range. Success prints the lock and exits 0; an unsolvable graph or
+// bad input ends on stderr with exit 1. This binary is the only place
+// that chooses its providers (the host streams and arguments).
+
+import io
+import json
+import npm/npm
+import option
+import os
+
+// BadInput is a flag value that is not the JSON shape this command
+// reads.
+type BadInput { Reason string }
+
+func member(o json.Object, key string) json.Value {
+	for m in o.Members {
+		if m.Key == key {
+			return m.Value
+		}
+	}
+	json.Null
+}
+
+func asObject(v json.Value) json.Object fails BadInput {
+	match v {
+	case json.Object as o:
+		o
+	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+		return BadInput{Reason: "expected a JSON object"}
+	}
+}
+
+func asList(v json.Value) []json.Value fails BadInput {
+	match v {
+	case json.Array as a:
+		a.Items
+	case json.Null, json.Boolean, json.Num, json.Str, json.Object:
+		return BadInput{Reason: "expected a JSON array"}
+	}
+}
+
+func asText(v json.Value) string fails BadInput {
+	match v {
+	case json.Str as s:
+		s.Value
+	case json.Null, json.Boolean, json.Num, json.Array, json.Object:
+		return BadInput{Reason: "expected a JSON string"}
+	}
+}
+
+func decode(text string) json.Value fails BadInput {
+	json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, text) catch {
+	case json.Malformed as m:
+		return BadInput{Reason: m.Reason}
+	case _:
+		return BadInput{Reason: "not JSON"}
+	}
+}
+
+func optText(v json.Value) string fails BadInput {
+	match v {
+	case json.Null:
+		""
+	case json.Str as s:
+		s.Value
+	case json.Boolean, json.Num, json.Array, json.Object:
+		return BadInput{Reason: "expected a JSON string"}
+	}
+}
+
+func optObject(v json.Value) option.Option[json.Object] fails BadInput {
+	match v {
+	case json.Null:
+		option.None
+	case json.Object as o:
+		option.Some[json.Object]{Value: o}
+	case json.Boolean, json.Num, json.Str, json.Array:
+		return BadInput{Reason: "expected a JSON object"}
+	}
+}
+
+// registryOf is the in-memory registry the registry JSON names.
+func registryOf(text string) npm.MemoryRegistry fails BadInput {
+	let top = try asObject(try decode(text))
+	let mut releases = []npm.Release{}
+	for m in top.Members {
+		for item in try asList(m.Value) {
+			let body = try asObject(item)
+			let verText = try asText(member(body, "version"))
+			let version = npm.ParseVersion(verText) catch {
+			case npm.BadSemver as b:
+				return BadInput{Reason: b.Reason}
+			}
+			let integrity = try optText(member(body, "integrity"))
+			let mut deps = Map[string, string]{}
+			let depObj = try optObject(member(body, "dependencies"))
+			match depObj {
+			case option.Some[json.Object] as some:
+				for dm in some.Value.Members {
+					deps[dm.Key] = try asText(dm.Value)
+				}
+			case option.None:
+			}
+			releases = releases.Append(npm.Release{Name: m.Key, V: version, Deps: deps, Integrity: integrity})
+		}
+	}
+	npm.NewMemoryRegistry(releases)
+}
+
+// depsOf is the root wants the deps JSON names.
+func depsOf(text string) Map[string, string] fails BadInput {
+	let top = try asObject(try decode(text))
+	let mut deps = Map[string, string]{}
+	for m in top.Members {
+		deps[m.Key] = try asText(m.Value)
+	}
+	deps
+}
+
+func exit(message string) fails os.Exit { os.Exit{Code: 1, Message: "npm: " + message} }
+
+// flagOf is the value after flag in args; a missing flag or value is
+// a usage failure ending with status 1.
+func flagOf(args []string, flag string) string fails os.Exit {
+	for i in 0..args.Len() {
+		if args[i] == flag {
+			if i+1 < args.Len() {
+				return args[i+1]
+			}
+			return os.Exit{Code: 1, Message: "npm: missing value for " + flag}
+		}
+	}
+	os.Exit{Code: 1, Message: "npm: missing " + flag}
+}
+
+func run(args []string) fails os.Exit needs io.Stdout {
+	if args.Len() == 0 || args[0] != "resolve" {
+		return exit("usage: npm resolve --registry-json JSON --deps-json JSON")
+	}
+	let rest = args[1:]
+	let registryText = try flagOf(rest, "--registry-json")
+	let depsText = try flagOf(rest, "--deps-json")
+	let reg = registryOf(registryText) catch {
+	case BadInput as b:
+		return exit("bad registry JSON: " + b.Reason)
+	}
+	let root = depsOf(depsText) catch {
+	case BadInput as b:
+		return exit("bad deps JSON: " + b.Reason)
+	}
+	let g = with context { npm.Registry: reg } {
+		npm.Resolve(root) catch {
+		case npm.Unsolvable as u:
+			return exit("unsolvable: " + u.Package + ": " + u.Reason)
+		case npm.BadSemver as b:
+			return exit("bad semver in " + b.Text + ": " + b.Reason)
+		case npm.RegistryError as e:
+			return exit("registry: " + e.Pkg + ": " + e.Reason)
+		}
+	}
+	io.Stdout.Println(npm.FormatLock(g))
+}
+
+func main() fails os.Exit needs os.Ambient {
+	with context { os.Process: os.NewHost(), io.Stdout: io.NewHost() } {
+		try run(os.Process.Args())
+	}
+}

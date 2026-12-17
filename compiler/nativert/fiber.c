@@ -8,13 +8,19 @@ enum { SLOT_PAGE = 4096u, RECORD_SPAN = 704u };
 
 _Static_assert(sizeof(ErgoFiber) <= RECORD_SPAN - 96u, "the record and the first frame fit in RECORD_SPAN");
 
-int ergo_stack_pool_init(ErgoStackPool *p, size_t reserve) {
-    if (reserve < 65536u || (reserve & (reserve - 1u)) != 0u) {
+int ergo_stack_pool_init(ErgoStackPool *p, size_t reserve, size_t commit) {
+    if (commit == 0u) {
+        commit = reserve;
+    }
+    if (reserve < 65536u || (reserve & (reserve - 1u)) != 0u || commit < 65536u || (commit & (commit - 1u)) != 0u || commit > reserve) {
         return -22;
     }
     ergo_lock_init(&p->mu);
     p->reserve = reserve;
+    p->commit = commit;
     p->free_list = NULL;
+    p->bump = NULL;
+    p->bump_left = 0u;
     p->nregions = 0u;
     p->slots = 0u;
     return 0;
@@ -33,12 +39,27 @@ ErgoFiber *ergo_slot_fiber(const ErgoStackPool *p, uint8_t *slot) {
     return (ErgoFiber *)(void *)(slot + p->reserve - RECORD_SPAN);
 }
 
+ErgoFiber *ergo_region_fiber(uint8_t *low, size_t size) {
+    return (ErgoFiber *)(void *)(low + size - RECORD_SPAN);
+}
+
 /* A free slot links to the next through the first word of its top page,
    which stays committed. */
 static uint8_t **slot_link(const ErgoStackPool *p, uint8_t *slot) {
     return (uint8_t **)(void *)(slot + p->reserve - SLOT_PAGE);
 }
 
+static bool pool_grows(const ErgoStackPool *p) {
+    return p->commit < p->reserve;
+}
+
+/* The low end of a slot's writable top when it is taken. */
+static uint8_t *slot_keep(const ErgoStackPool *p, uint8_t *slot) {
+    return slot + (p->reserve - p->commit);
+}
+
+/* A new region, its slots taken by bump: writable (committed on touch),
+   or untouchable when the pool grows its stacks. */
 static bool pool_grow(ErgoStackPool *p) {
     if (p->nregions == 64u) {
         return false;
@@ -48,7 +69,7 @@ static bool pool_grow(ErgoStackPool *p) {
         n = ERGO_REGION_MAX_SLOTS;
     }
     size_t bytes = (size_t)n * p->reserve;
-    void *m = ergo_os_map(bytes, true);
+    void *m = pool_grows(p) ? ergo_os_reserve(bytes) : ergo_os_map(bytes, true);
     if (m == NULL) {
         return false;
     }
@@ -56,12 +77,25 @@ static bool pool_grow(ErgoStackPool *p) {
     p->region_bytes[p->nregions] = bytes;
     p->nregions++;
     p->slots += n;
-    for (uint64_t i = n; i > 0; i--) {
-        uint8_t *slot = (uint8_t *)m + (size_t)(i - 1u) * p->reserve;
-        *slot_link(p, slot) = p->free_list;
-        p->free_list = slot;
-    }
+    p->bump = (uint8_t *)m;
+    p->bump_left = n;
     return true;
+}
+
+/* The next untaken slot, its top made writable when the pool grows; NULL
+   when no region can be mapped or the kernel refuses the pages. Under
+   the pool's lock. */
+static uint8_t *pool_bump(ErgoStackPool *p) {
+    if (p->bump_left == 0u && !pool_grow(p)) {
+        return NULL;
+    }
+    uint8_t *slot = p->bump;
+    if (pool_grows(p) && ergo_os_protect(slot_keep(p, slot), p->commit, true) != 0) {
+        return NULL;
+    }
+    p->bump += p->reserve;
+    p->bump_left--;
+    return slot;
 }
 
 uint8_t *ergo_slot_get(ErgoStackPool *p, ErgoSlotCache *c) {
@@ -70,13 +104,16 @@ uint8_t *ergo_slot_get(ErgoStackPool *p, ErgoSlotCache *c) {
         slot = c->slots[--c->n];
     } else {
         ergo_lock(&p->mu);
-        if (p->free_list == NULL && !pool_grow(p)) {
-            ergo_unlock(&p->mu);
+        if (p->free_list != NULL) {
+            slot = p->free_list;
+            p->free_list = *slot_link(p, slot);
+        } else {
+            slot = pool_bump(p);
+        }
+        ergo_unlock(&p->mu);
+        if (slot == NULL) {
             return NULL;
         }
-        slot = p->free_list;
-        p->free_list = *slot_link(p, slot);
-        ergo_unlock(&p->mu);
     }
 #if defined(ERGO_ASAN)
     /* A fiber that ended mid-function left its frames' poison behind. */
@@ -86,14 +123,21 @@ uint8_t *ergo_slot_get(ErgoStackPool *p, ErgoSlotCache *c) {
 }
 
 static void slot_release(ErgoStackPool *p, uint8_t *slot) {
-    ergo_os_drop_pages(slot, p->reserve - SLOT_PAGE);
+    ergo_os_drop_pages(slot_keep(p, slot), p->commit - SLOT_PAGE);
     ergo_lock(&p->mu);
     *slot_link(p, slot) = p->free_list;
     p->free_list = slot;
     ergo_unlock(&p->mu);
 }
 
-void ergo_slot_put(ErgoStackPool *p, ErgoSlotCache *c, uint8_t *slot) {
+void ergo_slot_put(ErgoStackPool *p, ErgoSlotCache *c, uint8_t *slot, uint8_t *lo) {
+    /* What the fiber grew goes back at once, cached or not: its pages and
+       their charge against RLIMIT_DATA. */
+    uint8_t *keep = slot_keep(p, slot);
+    if (lo < keep) {
+        ergo_os_drop_pages(lo, (size_t)(keep - lo));
+        (void)ergo_os_protect(lo, (size_t)(keep - lo), false);
+    }
     if (c != NULL && c->n < ERGO_SLOT_CACHE) {
         c->slots[c->n++] = slot;
         return;

@@ -1,43 +1,29 @@
-import github.com/cevr/ergo/modules/sqlite/sqlite
 import github.com/cevr/ergo/modules/sqlmap/migrate
 import github.com/cevr/ergo/modules/sqlmap/sqlmap
-import go fmt
-import scope
 import slices
 import sql
 import strings
 
 // Folding holds the schema-folding agreement law against a real SQLite engine.
 type Folding {
-	CheckAgreesWithSQLite(seed int) bool,
+	// CheckAgreesWithSQLite returns the mismatch report of the seed's
+	// script, the empty string when the fold agrees with SQLite.
+	CheckAgreesWithSQLite(seed int) string,
 
 	// AgreesWithSQLite: for migration steps drawn from the DDL grammar,
 	// sqlmap.Fold agrees with SQLite in table names, column names,
 	// declared types, primary keys and nullability (both pragma_table_xinfo
 	// and INSERT NULL behaviour).
-	law AgreesWithSQLite(seed int) { CheckAgreesWithSQLite(seed) },
+	law AgreesWithSQLite(seed int) { CheckAgreesWithSQLite(seed) == "" },
 }
 
-// FoldingHost runs Folding on an in-memory SQLite, reusing Host from
-// typed.ergo.
-type FoldingHost { Host Host } implements Folding
-
-func CheckAgreesWithSQLite(_ FoldingHost, seed int) bool needs go.Foreign {
-	let db = sqlite.OpenMemory() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
-	scope.OnExit() { sqlite.CloseQuietly(db) }
-	with context { sql.DB: db } {
-		agreesWithSQLite(seed) catch { case sql.Mismatch | sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: false }
-	}
-}
-
-func agreesWithSQLite(seed int) bool fails sql.Mismatch | sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs sql.DB | go.Foreign {
+func agreesWithSQLite(seed int) string needs sql.DB | go.Foreign {
 	let steps = drawSteps(seed)
 	for s in steps {
 		for st in s.Stmts {
 			let _ = sql.DB.Exec(st, []sql.Value{}) catch {
-			case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
-				reportMismatch(seed, steps, "SQLite refused statement: "+st, "", "")
-				return false
+			case err:
+				return reportMismatch(seed, steps, "SQLite refused statement: "+st+" ("+sqlFailureText(err)+")", "", "")
 			}
 		}
 	}
@@ -49,29 +35,41 @@ func agreesWithSQLite(seed int) bool fails sql.Mismatch | sql.Unique | sql.Seria
 		case None:
 			"none"
 		}
-		reportMismatch(seed, steps, "sqlmap.Fold refused at step "+stepNum+" offset \(r.Offset): \(r.Code) \(r.Message)", "", "")
-		return false
+		return reportMismatch(seed, steps, "sqlmap.Fold refused at step "+stepNum+" offset \(r.Offset): \(r.Code) \(r.Message)", "", "")
 	}
-	let sqliteTables = try listSQLiteTables()
+	let sqliteTables = listSQLiteTables() catch {
+	case sql.Mismatch as m:
+		return reportMismatch(seed, steps, "SQLite table list column \(m.Column) is not \(m.Want)", "", "")
+	case err:
+		return reportMismatch(seed, steps, "SQLite refused the table list query ("+sqlFailureText(err)+")", "", "")
+	}
 	if !sameTableNames(folded, sqliteTables) {
-		reportMismatch(seed, steps, "table list differs", formatFoldedTables(folded), strings.Join(sqliteTables, ", "))
-		return false
+		return reportMismatch(seed, steps, "table list differs", formatFoldedTables(folded), strings.Join(sqliteTables, ", "))
 	}
 	for tb in folded {
-		let infoRows = try sql.DB.Query("SELECT name, type, \"notnull\", pk FROM pragma_table_xinfo(?)", []sql.Value{sql.Text{tb.Name}})
-		if !(try columnsMatchPragma(tb, infoRows)) {
-			reportMismatch(seed, steps, "pragma_table_xinfo differs for table "+tb.Name, formatFoldedCols(tb), formatPragmaCols(infoRows))
-			return false
+		let infoRows = sql.DB.Query("SELECT name, type, \"notnull\", pk FROM pragma_table_xinfo(?)", []sql.Value{sql.Text{tb.Name}}) catch {
+		case err:
+			return reportMismatch(seed, steps, "SQLite refused the pragma query for table "+tb.Name+" ("+sqlFailureText(err)+")", formatFoldedCols(tb), "")
+		}
+		let pragmaOk = columnsMatchPragma(tb, infoRows) catch {
+		case sql.Mismatch as m:
+			return reportMismatch(seed, steps, "SQLite pragma row for table "+tb.Name+" column \(m.Column) is not \(m.Want)", formatFoldedCols(tb), formatPragmaCols(infoRows))
+		}
+		if !pragmaOk {
+			return reportMismatch(seed, steps, "pragma_table_xinfo differs for table "+tb.Name, formatFoldedCols(tb), formatPragmaCols(infoRows))
 		}
 	}
-	let _ = try sql.DB.Exec("PRAGMA foreign_keys = OFF", []sql.Value{})
+	let _ = sql.DB.Exec("PRAGMA foreign_keys = OFF", []sql.Value{}) catch {
+	case err:
+		return reportMismatch(seed, steps, "SQLite refused PRAGMA foreign_keys = OFF ("+sqlFailureText(err)+")", "", "")
+	}
 	for tb in folded {
-		let ok = try columnsMatchInsertBehaviour(seed, steps, tb)
-		if !ok {
-			return false
+		let report = columnsMatchInsertBehaviour(seed, steps, tb)
+		if report != "" {
+			return report
 		}
 	}
-	true
+	""
 }
 
 func listSQLiteTables() []string fails sql.Mismatch | sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs sql.DB {
@@ -118,7 +116,7 @@ func columnsMatchPragma(tb sqlmap.Table, rows []sql.Row) bool fails sql.Mismatch
 	true
 }
 
-func columnsMatchInsertBehaviour(seed int, steps []migrate.Step, tb sqlmap.Table) bool fails sql.Mismatch | sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs sql.DB | go.Foreign {
+func columnsMatchInsertBehaviour(seed int, steps []migrate.Step, tb sqlmap.Table) string needs sql.DB | go.Foreign {
 	let mut colList = strings.NewBuilder()
 	let mut placeholders = strings.NewBuilder()
 	for k, c in tb.Columns {
@@ -148,22 +146,33 @@ func columnsMatchInsertBehaviour(seed int, steps []migrate.Step, tb sqlmap.Table
 		}
 		let mut sqliteNullable = false
 		if inserted {
-			let qRows = try sql.DB.Query("SELECT "+c.Name+" FROM "+tb.Name, []sql.Value{})
-			if qRows.Len() == 1 {
-				sqliteNullable = try sql.IsNull(qRows[0], 0)
+			let qRows = sql.DB.Query("SELECT "+c.Name+" FROM "+tb.Name, []sql.Value{}) catch {
+			case err:
+				return reportMismatch(seed, steps, "SQLite refused the nullability query ("+sqlFailureText(err)+")", formatFoldedCols(tb), "")
 			}
-			let _ = try sql.DB.Exec(delSQL, []sql.Value{})
+			if qRows.Len() == 1 {
+				sqliteNullable = sql.IsNull(qRows[0], 0) catch {
+				case sql.Mismatch as m:
+					return reportMismatch(seed, steps, "SQLite nullability row column \(m.Column) is not \(m.Want)", formatFoldedCols(tb), formatPragmaCols(qRows))
+				}
+			}
+			let _ = sql.DB.Exec(delSQL, []sql.Value{}) catch {
+			case err:
+				return reportMismatch(seed, steps, "SQLite refused the delete after the insert ("+sqlFailureText(err)+")", formatFoldedCols(tb), "")
+			}
 		}
 		let foldNullable = sqlmap.Nullable(c)
 		if foldNullable != sqliteNullable {
 			let foldStr = formatFoldedCols(tb)
-			let infoRows = try sql.DB.Query("SELECT name, type, \"notnull\", pk FROM pragma_table_xinfo(?)", []sql.Value{sql.Text{tb.Name}})
+			let infoRows = sql.DB.Query("SELECT name, type, \"notnull\", pk FROM pragma_table_xinfo(?)", []sql.Value{sql.Text{tb.Name}}) catch {
+			case err:
+				return reportMismatch(seed, steps, "SQLite refused the pragma query for table "+tb.Name+" ("+sqlFailureText(err)+")", foldStr, "")
+			}
 			let sqlStr = formatPragmaCols(infoRows)
-			reportMismatch(seed, steps, "nullability mismatch on "+tb.Name+"."+c.Name+": fold Option=\(foldNullable), sqlite NULL=\(sqliteNullable)", foldStr, sqlStr)
-			return false
+			return reportMismatch(seed, steps, "nullability mismatch on "+tb.Name+"."+c.Name+": fold Option=\(foldNullable), sqlite NULL=\(sqliteNullable)", foldStr, sqlStr)
 		}
 	}
-	true
+	""
 }
 
 func dummyValue(a sqlmap.Affinity, n int) sql.Value {
@@ -192,7 +201,11 @@ func affinitySQL(a sqlmap.Affinity) string {
 	}
 }
 
-func reportMismatch(seed int, steps []migrate.Step, reason string, foldCols string, sqliteCols string) needs go.Foreign {
+// reportMismatch is the value of a failed Folding.AgreesWithSQLite run:
+// the reason, the script by step, the folded and the SQLite columns when
+// they differ, and the command that draws the same seed again. It is empty
+// never; the law holds when the provider returns "".
+func reportMismatch(seed int, steps []migrate.Step, reason string, foldCols string, sqliteCols string) string {
 	let mut b = strings.NewBuilder()
 	b.WriteString("Folding.AgreesWithSQLite failed: " + reason + "\n")
 	b.WriteString("Script:\n")
@@ -207,7 +220,44 @@ func reportMismatch(seed int, steps []migrate.Step, reason string, foldCols stri
 		b.WriteString("SQLite: " + sqliteCols + "\n")
 	}
 	b.WriteString("Replay: ergo test --fresh -k \"^Folding.AgreesWithSQLite$\" --seed \(seed) ./sqlite")
-	let _ = fmt.Println([]go.Any{b.String()}) catch { case go.Error: 0 }
+	b.String()
+}
+
+// sqlFailureText names a caught sql failure in a mismatch report.
+func sqlFailureText(err sql.Failure) string {
+	match err {
+	case sql.Unique as e:
+		"unique constraint " + e.Constraint
+	case sql.Serialization as e:
+		"serialization: " + e.Message
+	case sql.Deadlock as e:
+		"deadlock: " + e.Message
+	case sql.Timeout as e:
+		"timeout: " + e.Message
+	case sql.NoRows as e:
+		"no rows: " + e.Statement
+	case sql.Closed as e:
+		"closed: " + e.Message
+	case sql.Other as e:
+		"other: " + e.Message
+	}
+}
+
+// MismatchReportCarriesScriptColumnsAndReplay: the report names the reason,
+// every statement under its step, both column lines when they are given,
+// and the replay command with the seed.
+test MismatchReportCarriesScriptColumnsAndReplay {
+	let steps = []migrate.Step{
+		migrate.Step{Name: "001_users", Stmts: []string{"CREATE TABLE users (id INTEGER PRIMARY KEY)"}},
+		migrate.Step{Name: "002_posts", Stmts: []string{"ALTER TABLE users ADD COLUMN email TEXT", "CREATE TABLE posts (id INTEGER PRIMARY KEY)"}},
+	}
+	let report = reportMismatch(7, steps, "table list differs", "users id INTEGER", "users id INTEGER, posts id INTEGER")
+	assert strings.Contains(report, "Folding.AgreesWithSQLite failed: table list differs")
+	assert strings.Contains(report, "step 0 (001_users):\n    CREATE TABLE users (id INTEGER PRIMARY KEY)")
+	assert strings.Contains(report, "step 1 (002_posts):\n    ALTER TABLE users ADD COLUMN email TEXT\n    CREATE TABLE posts (id INTEGER PRIMARY KEY)")
+	assert strings.Contains(report, "Folded: users id INTEGER\n")
+	assert strings.Contains(report, "SQLite: users id INTEGER, posts id INTEGER\n")
+	assert strings.Contains(report, "Replay: ergo test --fresh -k \"^Folding.AgreesWithSQLite$\" --seed 7 ./sqlite")
 }
 
 func formatFoldedTables(ts []sqlmap.Table) string {

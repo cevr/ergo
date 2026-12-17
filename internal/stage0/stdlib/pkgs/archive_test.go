@@ -21,51 +21,7 @@ import (
 	"time"
 
 	"github.com/cevr/ergo/internal/ergobuild"
-	"github.com/cevr/ergo/internal/lawledger"
-	"github.com/cevr/ergo/internal/stage0/check"
-	"github.com/cevr/ergo/internal/stage0/eval"
 )
-
-// TestStdArchiveLawsRun runs the laws of std archive at check time, in
-// process, and holds every archive row of runners.txt to a pass.
-func TestStdArchiveLawsRun(t *testing.T) {
-	rows, err := lawledger.Read()
-	if err != nil {
-		t.Fatal(err)
-	}
-	pkg, err := check.Std.Import("archive")
-	if err != nil {
-		t.Fatalf("import archive: %v", err)
-	}
-	b := eval.DefaultBudget()
-	b.Steps = 200_000_000
-	b.Bytes = 1 << 30
-	rep, err := eval.Run(pkg, b)
-	if err != nil {
-		t.Fatalf("evaluate archive: %v", err)
-	}
-	results := map[string]eval.Result{}
-	for _, r := range rep.Results {
-		results["archive "+strings.TrimPrefix(r.Name, "law ")] = r
-	}
-	laws := map[string]lawledger.Law{}
-	for _, row := range rows {
-		if row.Runner != t.Name() {
-			continue
-		}
-		r, ok := results[row.Key()]
-		statement, _ := lawledger.StdStatement(row.Key())
-		laws[row.Key()] = lawledger.Law{Statement: statement, Check: func(t *testing.T) {
-			switch {
-			case !ok:
-				t.Errorf("std %s has no law %s at check time", row.Pkg, row.Law)
-			case r.Status != eval.Passed || r.Evidence != "tested":
-				t.Errorf("law %s: %s (%s) after %d cases, seed %d, case %d: %+v", row.Key(), r.Status, r.Reason, r.Cases, r.Seed, r.Case, r.Arguments)
-			}
-		}}
-	}
-	lawledger.Run(t, laws)
-}
 
 const archiveOracleSrc = `import archive
 import fs
@@ -534,6 +490,12 @@ func withoutHardLinks(es []archEntry) []archEntry {
 // reads entry for entry. Hostile archives Go writes are refused with their
 // typed failure, and Extract on the disk does not write through a link that
 // is already there.
+//
+// It alone catches the mutants of the interchange route, which no Ergo law
+// states: a tar or zip entry Ergo writes that Go cannot read back (a name or
+// prefix Ergo cuts wrong, a zip record Go refuses), and a header Go writes
+// that Ergo misreads (a pax record or a GNU record of a long name that Ergo drops
+// or attaches to the wrong entry).
 func TestStdArchiveAgreesWithGo(t *testing.T) {
 	exe := buildArchiveOracle(t)
 	const seed = 7

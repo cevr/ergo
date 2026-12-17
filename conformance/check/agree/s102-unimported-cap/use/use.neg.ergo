@@ -1,0 +1,7 @@
+import s102unimportedcap/mid
+
+// Run calls mid.Work, whose needs row names cap.Cap; this file imports
+// mid only, so S102 asks for the clause and cap's import to write it.
+func Run() int {
+	mid.Work()
+}

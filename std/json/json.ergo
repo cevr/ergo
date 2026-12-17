@@ -42,6 +42,7 @@ import strings
 import utf8
 import io
 import strconv
+import testing/allocs
 
 // Malformed is the failure of a text that is not one JSON value, or is
 // longer than MaxBytes, or nests deeper than MaxDepth: Offset is the byte
@@ -269,6 +270,23 @@ law StringBytesIsString(drawn []byte, html bool) {
 	t.Int(2)
 	let u Text = text{comma: false, html: html, out: []byte{}}
 	u.Int(1)
+	u.String(utf8.String(b))
+	u.Int(2)
+	t.Written() == u.Written()
+}
+
+// StringBytesFirstIsString: StringBytes as the first value writes what
+// String writes there, and the value after it is written after a comma,
+// as after String's: no comma is due before the string, so only
+// StringBytes's own setComma makes the one after it due. StringBytesIsString
+// writes a value first, so the comma is already due there and cannot
+// hold this.
+law StringBytesFirstIsString(drawn []byte, html bool) {
+	let b = utf8.AppendRune(utf8.AppendRune(drawn, '<'), '&')
+	let t Text = text{comma: false, html: html, out: []byte{}}
+	t.StringBytes(b)
+	t.Int(2)
+	let u Text = text{comma: false, html: html, out: []byte{}}
 	u.String(utf8.String(b))
 	u.Int(2)
 	t.Written() == u.Written()
@@ -596,6 +614,82 @@ func elementsRoundTrip(vs []up, cuts []int) bool {
 	let text = Encode(c, vs)
 	eachUp(c, text, cuts, false) == "ok "+text && wholeUps(c, text) == "ok "+text
 }
+
+// costEvent is the event the cost guard reads: one number and one string,
+// so a copy of either shows in the count.
+type costEvent { Port int, Host string }
+
+// costLog is n costEvents as a JSON array.
+func costLog(n int) string {
+	let c = Codec[[]costEvent]{MaxBytes: 0, MaxDepth: 0}
+	let mut vs = []costEvent{}
+	for _ in 0..n {
+		vs = vs.Append(costEvent{Port: 1, Host: "h"})
+	}
+	Encode(c, vs)
+}
+
+// countAll reads every element of e and is how many there were.
+func countAll[T wire](e Elements[T]) int needs wired[T] {
+	let mut n = 0
+	for {
+		let next = Next(e) catch {
+		case _:
+			return n
+		}
+		match next {
+		case option.Some[T]:
+			n = n + 1
+		case option.None:
+			return n
+		}
+	}
+}
+
+// counted states the Stream's per-event cost rule as an allocation law
+// over std testing/allocs' counter, the heap's one counter (MX-P3 F6): std
+// testing imports std api, which imports std json, so this package counts
+// through allocs, not testing.
+type counted {
+	// perRun is allocs.Allocs.PerRun: the mean heap allocations of one call
+	// of f, over runs calls after one warm-up call.
+	perRun(runs int, f func()) int,
+
+	// StreamAllocatesAtMostPerEvent: reading a log's events one at a time
+	// through a Stream costs the heap at most 1.5 allocations per event
+	// (the counted guard of json.Elements' per-value cost, corpus-wave
+	// SJ2s: the port of cmd/ergo's TestEventsStreamCounts, whose Go build
+	// is gone). A token's text is a slice of the window, not a copy, so a
+	// number and a string with no escape cost none; each Reader operation
+	// is one change of the state, never a Get, which marks it shared so
+	// the next operation copies it; and the token queue keeps its room
+	// when it is emptied, so a token costs no allocation. The count is a
+	// slope, as the Go guard's was: the same read at n and at n+1000
+	// events leaves the 1000 events and none of the stream's own cost
+	// (2026-11-12: 2.07 allocations per event of examples/events to the
+	// hand Go control's 1.00; the rest is the lowering's, corpus-wave
+	// ST/sj2-speed-gaps.md).
+	law StreamAllocatesAtMostPerEvent(k int) {
+		let n = 400 + nat(k)%200
+		let low = costLog(n)
+		let high = costLog(n + 1000)
+		let mut a = 0
+		let mut b = 0
+		a = perRun(1, func() { let _ = countAll(NewElements[costEvent](NewStream(io.Chunked(low, 4096), 0, 0))) })
+		b = perRun(1, func() { let _ = countAll(NewElements[costEvent](NewStream(io.Chunked(high, 4096), 0, 0))) })
+		b-a <= 1500
+	},
+}
+
+// counter is allocs' counter as counted's provider: only allocs.New, under
+// the test's ambient, makes the counter it holds.
+type counter { c allocs.Counter } implements counted
+
+func perRun(h counter, runs int, f func()) int { allocs.PerRun(h.c, runs, f) }
+
+// counts is the context counted's law runs under (types.md, Laws 10): only
+// the test's ambient makes the counter.
+let counts = context needs TestAmbient { counted: counter{c: allocs.New()} }
 
 // ValuesRoundTrip: values written one after another, newline-delimited
 // or by any white space, read back from a sequence stream as written.

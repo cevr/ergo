@@ -112,6 +112,22 @@
       "killers": [
         "examples/binframe/frame:law:Decoder.CloseTransitionsToClosed"
       ]
+    },
+    {
+      "name": "binframe-memory-read-of-an-unknown-name-is-empty",
+      "origin": "wf10 W1215S",
+      "file": "examples/binframe/memory/memory.ergo",
+      "from": "\t\tfail frame.Missing{name}",
+      "to": "\t\t\"\"",
+      "rule": "Read returns the stream bytes stored under a held name and fails Missing for an unknown name; ReadAnswersAHeldStreamAndRefusesAnyOther refutes returning empty bytes instead.",
+      "anchor": {
+        "tests": [
+          "examples:binframe"
+        ]
+      },
+      "killers": [
+        "examples/binframe/memory:law:ReadAnswersAHeldStreamAndRefusesAnyOther"
+      ]
     }
   ]
 }

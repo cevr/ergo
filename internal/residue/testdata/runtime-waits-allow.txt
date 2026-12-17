@@ -24,7 +24,6 @@ runtime/v1/rpc/rpc.go	RPCCall	no wait: got has room for the post's one result
 
 # a goroutine of no task: no clock's domain holds it (batch 16d: the host
 # waits of CU4, E4, CU6 and the RPC chain, which MK1's inventory predates)
-runtime/v1/exec/exec_spawn.go	execSpawnCmd	no task: the reaper goroutine of a detached program waits for its exit
 runtime/v1/exec/exec_pty.go	Running.Detach	handshake: waits for ended after setting past ReadDeadlines on local pipe readers so no bytes or goroutines leak into transferred pipes
 runtime/v1/exec/exec_start.go	Running.initReaders	no task: waits for pipe readers to finish, closes chunks, and closes ended
 runtime/v1/exec/exec_pty_mem.go	memRunning.finishStreams	no task: sends simulated stream EOF chunks or drops once detach/finish begins
@@ -32,6 +31,7 @@ runtime/v1/exec/exec_pty_mem.go	memRunning.detachRunning	handshake: waits for en
 runtime/v1/exec/exec_pty_unix.go	execSpawnWithPTYOS	no task: reaper goroutine of a PTY-spawned detached program waits for exit status collection
 runtime/v1/exec/exec_pty_unix.go	execOnStop	no task: stop and close watcher goroutine interrupts pollable FD read with past deadline
 runtime/v1/exec/exec_pty_unix.go	execWaitDetachedOS	host: waits for tracked detached child exit or task stop
+runtime/v1/exec/exec_pty_unix.go	execPollDetachedOS	host: an ended tracked child's exit record, closed by its reap goroutine when cmd.Wait returns, at the kernel's reap (execHostStart feeds stdin through its own pipe, so os/exec waits for no copy)
 runtime/v1/exec/exec_pty_linux.go	awaitFDReadableOS	no task: stop and close watcher goroutine writes one byte to self-pipe to wake EpollWait
 runtime/v1/exec/exec_pty_linux.go	awaitPidfdLinux	no task: stop watcher goroutine writes one byte to self-pipe to wake EpollWait on pidfd
 runtime/v1/exec/exec_pty_linux.go	awaitDetachedPollFallback	host: bounded adaptive poll fallback when pidfd_open is unavailable

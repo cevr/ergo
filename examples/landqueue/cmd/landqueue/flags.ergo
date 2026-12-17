@@ -1,0 +1,120 @@
+// The command line: a subcommand and its flags.
+
+import option
+import strings
+
+// Usage is the text of a usage failure.
+let Usage = "usage: landqueue status [-store DIR]\n       landqueue pass -hub DIR -remote R -store DIR -lanes DIR -lanework SCRIPT -units DIR -heads FILE [-trial DIR] [-build LINE] [-check LINE]... [-unscoped]\n       landqueue intake -hub DIR -store DIR (-trial DIR | -lanes DIR) [-check LINE]... [--check-trial] [--baseline-reds FILE] [--list FILE] [-unscoped] [ID=HASH ...]"
+
+// DefaultBuild is the tool's build in a batch's workspace.
+let DefaultBuild = "CGO_ENABLED=0 go build -trimpath -buildvcs=false -o bin/ergo ./cmd/ergo"
+
+// statusCmd is landqueue status: the store's folder.
+type statusCmd { store string }
+
+// passCmd is landqueue pass: the hub, its remote, the store's folder, the
+// workspaces' folder and lanework script, the units' folder, the heads
+// file, the trial's workspace ("" is LANES/trial), the build line, the
+// merge check's lines, and whether runs go without systemd-run.
+type passCmd { hub string, remote string, store string, lanes string, lanework string, units string, heads string, trial string, build string, checks []string, unscoped bool }
+
+// command is a parsed command line.
+type command = statusCmd | passCmd | intakeCmd
+
+// usageError is a command line landqueue does not take, and why.
+type usageError { why string }
+
+// parse reads args (without the program's name).
+func parse(args []string) command fails usageError {
+	if args.Len() == 0 {
+		return usageError{why: "no command"}
+	}
+	if args[0] == "intake" {
+		return try intakeParseArgs(args.Slice(1, args.Len()))
+	}
+	let values = try flags(args.Slice(1, args.Len()))
+	if args[0] == "status" {
+		for k, _ in values.one {
+			if k != "store" {
+				return usageError{why: "status takes no -" + k}
+			}
+		}
+		if values.unscoped || values.checks.Len() > 0 {
+			return usageError{why: "status takes only -store"}
+		}
+		return statusCmd{store: valueOr(values.one, "store", ".landqueue")}
+	}
+	if args[0] != "pass" {
+		return usageError{why: "unknown command " + args[0]}
+	}
+	let mut need = Map[string, string]{}
+	for k in []string{"hub", "remote", "store", "lanes", "lanework", "units", "heads"} {
+		let v = valueOr(values.one, k, "")
+		if v == "" {
+			return usageError{why: "pass needs -" + k}
+		}
+		need[k] = v
+	}
+	for k, _ in values.one {
+		if need.Get(k) == option.None && k != "trial" && k != "build" {
+			return usageError{why: "pass takes no -" + k}
+		}
+	}
+	passCmd{
+		hub:      valueOr(need, "hub", ""),
+		remote:   valueOr(need, "remote", ""),
+		store:    valueOr(need, "store", ""),
+		lanes:    valueOr(need, "lanes", ""),
+		lanework: valueOr(need, "lanework", ""),
+		units:    valueOr(need, "units", ""),
+		heads:    valueOr(need, "heads", ""),
+		trial:    valueOr(values.one, "trial", ""),
+		build:    valueOr(values.one, "build", DefaultBuild),
+		checks:   values.checks,
+		unscoped: values.unscoped,
+	}
+}
+
+// parsed is a command's flags: each -name value once, the -check lines
+// in order, and -unscoped.
+type parsed { one Map[string, string], checks []string, unscoped bool }
+
+func flags(args []string) parsed fails usageError {
+	let mut one = Map[string, string]{}
+	let mut checks = []string{}
+	let mut unscoped = false
+	let mut i = 0
+	for i < args.Len() {
+		let a = args[i]
+		if a == "-unscoped" {
+			unscoped = true
+			i = i + 1
+			continue
+		}
+		if !strings.HasPrefix(a, "-") || a.Len() < 2 {
+			return usageError{why: "unexpected " + a}
+		}
+		if i+1 >= args.Len() {
+			return usageError{why: a + " needs a value"}
+		}
+		let name = strings.TrimPrefix(a, "-")
+		if name == "check" {
+			checks = checks.Append(args[i+1])
+		} else if one.Get(name) != option.None {
+			return usageError{why: a + " given twice"}
+		} else {
+			one[name] = args[i+1]
+		}
+		i = i + 2
+	}
+	parsed{one: one, checks: checks, unscoped: unscoped}
+}
+
+func valueOr(m Map[string, string], name string, fallback string) string {
+	match m.Get(name) {
+	case option.Some[string] as v:
+		v.Value
+	case option.None:
+		fallback
+	}
+}

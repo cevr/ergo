@@ -1,0 +1,76 @@
+// Package store is the queue's durable store on the host's disk: a lock
+// per key over the kernel's file locks (fs.LockFile, flock), and the
+// journal of snapshots and results.txt the store's lock serialises.
+
+import fs
+import landqueue/queue
+import option
+import sync
+
+// Lock is the queue's locks on the host: a kernel file lock per key, on
+// the file KEY.lock in home, so two daemons exclude each other and a
+// process that dies holds nothing (modules/work/journal/lock.ergo).
+// holder names this process in its tokens. take and drop are the host's
+// LockFile and UnlockFile: functions, so no law draws a Lock over a host
+// folder of its own making (a law runs on NewLock's, under a context).
+type Lock { take func(path string, wait duration) option.Option[fs.FileLock] fails fs.NotFound | fs.Denied | fs.Failed, drop func(l fs.FileLock), home string, holder string, held sync.Ref[Map[string, fs.FileLock]] } implements queue.Lock
+
+// NewLock is the locks in home on host, held by holder.
+func NewLock(host fs.Host, home string, holder string) Lock {
+	Lock{
+		take:   func(path string, wait duration) option.Option[fs.FileLock] fails fs.NotFound | fs.Denied | fs.Failed { try host.LockFile(path, wait) },
+		drop:   func(l fs.FileLock) { host.UnlockFile(l) },
+		home:   home,
+		holder: holder,
+		held:   sync.NewRef(Map[string, fs.FileLock]{}),
+	}
+}
+
+// LockPath is the file of the lock of key in home.
+func LockPath(home string, key string) string { home + "/" + key + ".lock" }
+
+// Acquire takes the kernel lock of key, waiting at most wait; None when
+// another holder keeps it, or this one already does (two opens of one
+// locked file exclude each other too).
+func Acquire(l Lock, key string, wait duration) option.Option[queue.LockToken] fails queue.GitFailed {
+	if l.held.Get().Get(key) != option.None {
+		return option.None
+	}
+	let file = LockPath(l.home, key)
+	let taken = l.take(file, wait) catch {
+	case fs.NotFound:
+		return queue.GitFailed{Reason: "\(file): its folder is not there"}
+	case fs.Denied:
+		return queue.GitFailed{Reason: "\(file): permission denied"}
+	case fs.Failed as f:
+		return queue.GitFailed{Reason: "\(file): \(f.Reason)"}
+	}
+	match taken {
+	case option.Some[fs.FileLock] as k:
+		let mut next = l.held.Get()
+		next[key] = k.Value
+		l.held.Set(next)
+		option.Some{Value: queue.LockToken{Key: key, Holder: l.holder}}
+	case option.None:
+		option.None
+	}
+}
+
+// Release gives a held lock back; a token this holder does not hold
+// releases nothing.
+func Release(l Lock, token queue.LockToken) {
+	if token.Holder != l.holder {
+		return
+	}
+	match l.held.Get().Get(token.Key) {
+	case option.Some[fs.FileLock] as k:
+		l.drop(k.Value)
+		l.held.Set(l.held.Get().Delete(token.Key))
+	case option.None:
+	}
+}
+
+// Holds is whether token is a lock this holder holds now.
+func Holds(l Lock, token queue.LockToken) bool {
+	token.Holder == l.holder && l.held.Get().Get(token.Key) != option.None
+}

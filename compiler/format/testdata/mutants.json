@@ -12,6 +12,50 @@
       "killers": ["compiler/cmd/ergo:law:CheckAllAgreesWithParts"]
     },
     {
+      "name": "format-equation-as-block",
+      "origin": "wf10 SELFHOST-MERGE (LF6a on S1)",
+      "file": "compiler/format/nodes.ergo",
+      "from": "\t\tif x.Rewrite {",
+      "to": "\t\tif false {",
+      "rule": "A top-level rewrite law prints as its two blocks joined by ==, so formatting keeps the tree.",
+      "killers": ["compiler/format:law:WrittenFormsRoundTrip"],
+      "anchor": {"tests": ["compiler/format:law:WrittenFormsRoundTrip"]},
+      "regenerate": {"dir": ".", "argv": ["go", "run", "./scripts/linked"]}
+    },
+    {
+      "name": "format-term-bar-dropped",
+      "origin": "wf10 CONSTRAINTS-SYNTAX-PORT",
+      "file": "compiler/format/nodes.ergo",
+      "from": "\t\t\tp.synth(\"|\")\n\t\t\tp.space()\n\t\t}\n\t\tif p.kind(m) == syntax.KUnaryExpr",
+      "to": "\t\t\tp.synth(\",\")\n\t\t\tp.space()\n\t\t}\n\t\tif p.kind(m) == syntax.KUnaryExpr",
+      "rule": "The formatter joins a type set's terms with `|`, so its text parses back to the same tree.",
+      "killers": ["compiler/format:law:WrittenFormsRoundTrip"],
+      "anchor": {"tests": ["compiler/format:law:WrittenFormsRoundTrip"]},
+      "regenerate": {"dir": ".", "argv": ["go", "run", "./scripts/linked"]}
+    },
+    {
+      "name": "format-tilde-dropped",
+      "origin": "wf10 CONSTRAINTS-SYNTAX-PORT",
+      "file": "compiler/format/nodes.ergo",
+      "from": "\t\t\tp.token(p.tp(u.Op), \"~\")\n",
+      "to": "",
+      "rule": "The formatter prints a term's `~`.",
+      "killers": ["compiler/format:law:WrittenFormsRoundTrip"],
+      "anchor": {"tests": ["compiler/format:law:WrittenFormsRoundTrip"]},
+      "regenerate": {"dir": ".", "argv": ["go", "run", "./scripts/linked"]}
+    },
+    {
+      "name": "format-hashing-dropped",
+      "origin": "wf10 CONSTRAINTS-SYNTAX-PORT",
+      "file": "compiler/format/nodes.ergo",
+      "from": "\tif some(m.Hashing) {\n\t\tlet h = the(m.Hashing)\n",
+      "to": "\tif false && some(m.Hashing) {\n\t\tlet h = the(m.Hashing)\n",
+      "rule": "The formatter prints a Map's third type argument.",
+      "killers": ["compiler/format:law:WrittenFormsRoundTrip"],
+      "anchor": {"tests": ["compiler/format:law:WrittenFormsRoundTrip"]},
+      "regenerate": {"dir": ".", "argv": ["go", "run", "./scripts/linked"]}
+    },
+    {
       "name": "format-every-line-break-is-blank",
       "origin": "wf10 FORMAT-RULESET-BUILD",
       "file": "compiler/format/pretty.ergo",
@@ -224,7 +268,7 @@
       "file": "compiler/format/pretty.ergo",
       "decl": "stripParens",
       "from": "\t\tif !plain || p.holdsLiteral(inner) {\n",
-      "to": "\t\tif true {\n",
+      "to": "\t\tif plain || true {\n",
       "rule": "R16: parentheses the tree does not need are removed.",
       "killers": ["compiler/format:R16RedundantParentheses"],
       "gap": "not-run-crunch"
@@ -461,6 +505,254 @@
       "to": "",
       "rule": "The formatter keeps the lent mark before a constraint.",
       "killers": ["compiler/format:law:FieldModesRoundTrip"]
+    },
+    {
+      "name": "orp-format-one-alt",
+      "origin": "wf10 FK7a",
+      "file": "compiler/format/nodes.ergo",
+      "decl": "expr1",
+      "from": "\t\tlet n = syntax.Len(alts)\n",
+      "to": "\t\tlet n = 1\n",
+      "rule": "The formatter prints every alternative of an or-pattern (FK7a).",
+      "killers": ["compiler/format:law:NestedAlternativesRoundTrip"]
+    },
+    {
+      "name": "facts-syntax-format-drops-clauses",
+      "origin": "wf10 lang VF-1-FACTS-CHECK r1",
+      "file": "compiler/format/nodes.ergo",
+      "from": "\tfor i in 0..nFacts {\n",
+      "to": "\tfor i in nFacts..nFacts {\n",
+      "rule": "The formatter prints signature fact clauses (given/gives/keeps) so formatting keeps the tree.",
+      "killers": ["compiler/format:law:FactClausesRoundTrip"]
+    },
+    {
+      "name": "facts-syntax-format-drops-when",
+      "origin": "wf10 lang VF-1-FACTS-CHECK r1",
+      "file": "compiler/format/nodes.ergo",
+      "from": "\t\tif some(fc.When) {",
+      "to": "\t\tif false && some(fc.When) {",
+      "rule": "The formatter prints a keeps clause's optional when guard.",
+      "killers": ["compiler/format:law:FactClausesRoundTrip"]
+    },
+    {
+      "name": "gw-format",
+      "file": "compiler/format/nodes.ergo",
+      "from": "\tif some(f.Key) {\n\t\tlet key = the(f.Key)",
+      "to": "\tif false {\n\t\tlet key = the(f.Key)",
+      "rule": "Formatting preserves field keys.",
+      "killers": ["compiler/format:law:FieldKeysPreserved"],
+      "anchor": {"tests": ["compiler/format:law:FieldKeysPreserved"]}
+    },
+    {
+      "name": "tskip-format-drops-reason",
+      "origin": "wf10 TSKIP",
+      "file": "compiler/format/nodes.ergo",
+      "decl": "stmt",
+      "from": "\t\tp.tokenEnd(p.tp(s.Reason), p.text(s.Reason), syntax.TokEnd(p.P, s.Reason))\n\t} else if k == syntax.KDieStmt {\n",
+      "to": "\t} else if k == syntax.KDieStmt {\n",
+      "rule": "The formatter prints a skip's reason, so formatting keeps the program.",
+      "killers": [
+        "compiler/format:CommentsAtEveryBoundary"
+      ],
+      "anchor": {
+        "tests": [
+          "compiler/format:CommentsAtEveryBoundary"
+        ]
+      }
+    },
+    {
+      "name": "fusion-format-drops-tparams",
+      "origin": "wf10 FUSION-CHECK (SELFHOST-MERGE x batch 23: on the self-hosted formatter)",
+      "file": "compiler/format/nodes.ergo",
+      "from": "\t\tp.ident(x.Name)\n\t\tif some(x.TypeParams) {\n\t\t\tp.fieldList(the(x.TypeParams), \"[\", \"]\")\n\t\t}\n\t\tp.signature(x.Type)\n",
+      "to": "\t\tp.ident(x.Name)\n\t\tp.signature(x.Type)\n",
+      "rule": "The formatter keeps a law's type parameters.",
+      "killers": ["compiler/format:law:TypeParamsRoundTrip"]
+    },
+    {
+      "name": "entry-clause-not-printed",
+      "origin": "wf10 STD-NOPRIV NP3b",
+      "file": "compiler/format/nodes.ergo",
+      "from": "\tif f.Entry >= 0 {\n\t\tp.token(p.tp(f.Entry), \"entry\")",
+      "to": "\tif false {\n\t\tp.token(p.tp(f.Entry), \"entry\")",
+      "rule": "The formatter keeps a function type's entry prefix, so formatting keeps the tree.",
+      "killers": ["compiler/format:law:EntryAndPureClausesRoundTrip"]
+    },
+    {
+      "name": "pure-clause-not-printed",
+      "origin": "wf10 STD-NOPRIV NP3a",
+      "file": "compiler/format/nodes.ergo",
+      "from": "\t\tif f.PurePos >= 0 {\n\t\t\tp.space()\n\t\t\tp.token(p.tp(f.PurePos), \"pure\")",
+      "to": "\t\tif false {\n\t\t\tp.space()\n\t\t\tp.token(p.tp(f.PurePos), \"pure\")",
+      "rule": "The formatter keeps a parameter's pure clause, so formatting keeps the tree.",
+      "killers": ["compiler/format:law:EntryAndPureClausesRoundTrip"]
+    },
+    {
+      "name": "rc4b-format-drops-derive",
+      "origin": "wf10 RC4b",
+      "file": "compiler/format/nodes.ergo",
+      "from": "\t\tp.space()\n\t\tp.expr(the(x.Derive))\n",
+      "to": "\t\tp.space()\n",
+      "rule": "ergo fmt prints a derive as written (patterns.md, Derivation; the decided fixture derive.ergo formats to itself).",
+      "killers": ["compiler/format:law:TypeModesRoundTrip"]
+    },
+    {
+      "name": "dod-floor-forces-break-scratch-alloc",
+      "origin": "wf10 DOD-COMPILER-FLOOR",
+      "file": "compiler/format/span.ergo",
+      "decl": "forcesBreak",
+      "from": "\tlet start = p.ForceStack.Len()\n\tp.ForceStack = syntax.Children(p.P.Tree, id, p.ForceStack)\n",
+      "to": "\tlet start = p.ForceStack.Len()\n\tp.ForceStack = syntax.Children(p.P.Tree, id, []uint32{})\n",
+      "rule": "forcesBreak reuses Printer.ForceStack scratch storage across recursive AST walks.",
+      "killers": ["compiler/format:law:TypeParamsRoundTrip"]
+    },
+    {
+      "name": "format-presize-dropped-counted",
+      "origin": "wf10 COMPILER-FORMAT-LAYOUT-HAS-AN-ERGO-ALLOCATION-LAW",
+      "file": "compiler/format/format.ergo",
+      "decl": "PrintParsed",
+      "from": "\t\tL:            NewLayoutFor(src.Len()),\n",
+      "to": "\t\tL:            NewLayout(),\n",
+      "rule": "PrintParsed pre-sizes Layout from source length via NewLayoutFor so layout allocation count stays constant across small sizes.",
+      "killers": ["compiler/format:law:printParsedAllocs.PrintParsedPresizesLayout"]
+    },
+    {
+      "name": "sh-newline-duplicates-empty-line",
+      "origin": "wf10/selfhost/SH1",
+      "file": "compiler/format/layout.ergo",
+      "from": "if blank && !l.NoBlank {",
+      "to": "if blank {",
+      "rule": "A line break asked as never blank (after an opener) never keeps the source's blank line.",
+      "killers": ["compiler/format:law:LayoutStepsMatchPlainModel"]
+    },
+    {
+      "name": "sh-separator-loses-tail",
+      "origin": "wf10/STD-sh",
+      "file": "compiler/format/layout.ergo",
+      "from": "\tif has {\n\t\tl.CellsTail = solid\n\t}\n",
+      "to": "\tif has && solid == 0 {\n\t\tl.CellsTail = solid\n\t}\n",
+      "rule": "After a separator the line's last byte is the last byte of its last non-empty cell, so a blank keeps two tokens apart across a column (the tail that replaces a read of the buffer).",
+      "killers": ["compiler/format:law:LayoutStepsMatchPlainModel"]
+    },
+    {
+      "name": "sh-separator-keeps-blank",
+      "origin": "wf10/selfhost/SH1",
+      "file": "compiler/format/layout.ergo",
+      "from": "\tl.closeCell(true)\n\tif has {",
+      "to": "\tl.closeCell(false)\n\tif has {",
+      "rule": "A cell ended by a separator drops its trailing blanks before it is padded.",
+      "killers": ["compiler/format:law:LayoutStepsMatchPlainModel"]
+    },
+    {
+      "name": "sh-raw-string-not-split",
+      "origin": "wf10/selfhost/S1d",
+      "file": "compiler/format/layout.ergo",
+      "from": "\tif text == \"\" || text[0] == '`' || text[0] == '/' {\n",
+      "to": "\tif text == \"\" || text[0] == '/' {\n",
+      "rule": "A raw string the printer writes still goes through write, so its line breaks end layout lines that are never re-indented or aligned.",
+      "killers": ["compiler/format:law:RawStringTokensSplitTheirLines"]
+    },
+    {
+      "name": "sh-align-counts-bytes",
+      "origin": "wf10/selfhost/SH1",
+      "file": "compiler/format/align.ergo",
+      "from": "c.Width[k] = uint32(utf8.RuneCount(strings.Slice(text, int(l.CellA[k]), int(l.CellB[k]))))",
+      "to": "c.Width[k] = l.CellB[k] - l.CellA[k] + uint32(utf8.RuneCount(\"\"))",
+      "rule": "A column's width counts runes, not bytes.",
+      "killers": ["compiler/format:law:AlignCountsRunesNotBytes"]
+    },
+    {
+      "name": "sh-align-taper-overpads",
+      "origin": "wf10/selfhost/SH1",
+      "file": "compiler/format/align.ergo",
+      "from": "if hi > alignSmall && float64(hi) >= alignRatio*float64(lo) {",
+      "to": "if false && hi > alignSmall {",
+      "rule": "The section bound: once a cell is wider than alignSmall, every cell of the section stays within alignRatio of the widest.",
+      "killers": ["compiler/format:law:AlignTaperAndEmptyColumnHold"]
+    },
+    {
+      "name": "sh-empty-column-adds-width",
+      "origin": "wf10/selfhost/SH1",
+      "file": "compiler/format/align.ergo",
+      "from": "\t\tif width > 0 {\n\t\t\twidth += 1\n\t\t}\n",
+      "to": "\t\twidth += 1\n",
+      "rule": "A column block of empty cells takes no width.",
+      "killers": ["compiler/format:law:AlignTaperAndEmptyColumnHold"]
+    },
+    {
+      "name": "sh-finish-builds-before-limit",
+      "origin": "wf10/selfhost/SH1",
+      "file": "compiler/format/align.ergo",
+      "from": "\tif limit > 0 && sizeOver(l, c, first, limit) {\n\t\treturn OutputLimit{Limit: limit, Built: 0}\n\t}\n\tlet out = build(l, c, first)\n",
+      "to": "\tlet out = build(l, c, first)\n\tif limit > 0 && len(out) > limit {\n\t\treturn OutputLimit{Limit: limit, Built: len(out)}\n\t}\n",
+      "rule": "A refusal is decided from the computed size before any text is built (the refusal reports the bytes built: none).",
+      "killers": ["compiler/format:law:FinishUnderLimitBuildsZeroBytes"]
+    },
+    {
+      "name": "sh-trailing-comment-unaligned",
+      "origin": "wf10/selfhost/SH1",
+      "file": "compiler/format/comments.ergo",
+      "from": "\t\tp.emit(slash)\n\t\tp.L.sep()\n",
+      "to": "\t\tp.emit(slash)\n\t\tp.L.put(\" \")\n",
+      "rule": "A comment that ends a line is a cell of its own, aligned with the trailing comments of its neighbours.",
+      "killers": ["compiler/format:law:TrailingCommentsAlign"]
+    },
+    {
+      "name": "sh-clause-comment-joins-next",
+      "origin": "wf10/selfhost/SH1",
+      "file": "compiler/format/comments.ergo",
+      "from": "p.ln(slash)-p.LastEndLine >= 2 {",
+      "to": "p.ln(slash)-p.LastEndLine >= 3 {",
+      "rule": "A comment after a clause's last statement belongs to the next clause when a blank line separates it from the statement.",
+      "killers": ["compiler/format:law:ClauseCommentGapKept"]
+    },
+    {
+      "name": "sh-slice-blanks-one-index",
+      "origin": "wf10/selfhost/SH1",
+      "file": "compiler/format/nodes.ergo",
+      "from": "blanks = count > 1 && binary",
+      "to": "blanks = count > 0 && binary",
+      "rule": "A slice expression has blanks around its colons only when more than one index is present and one is binary.",
+      "killers": ["compiler/format:law:SliceSingleBinaryIndexHasNoSpaces"],
+      "anchor": {"tests": ["compiler/format:law:SliceSingleBinaryIndexHasNoSpaces"]}
+    },
+    {
+      "name": "sh-union-ignores-variant-span",
+      "origin": "wf10/selfhost/SH1",
+      "file": "compiler/format/nodes.ergo",
+      "from": " || p.ln(p.stop(v)) != sv",
+      "to": "",
+      "rule": "A union prints one variant per line when a variant spans several source lines.",
+      "killers": ["compiler/format:law:UnionMultiLineVariantSpanFormatsClean"],
+      "anchor": {"tests": ["compiler/format:law:UnionMultiLineVariantSpanFormatsClean"]}
+    },
+    {
+      "name": "sh-precedence-loses-parens",
+      "origin": "wf10/selfhost/SH1",
+      "file": "compiler/format/span.ergo",
+      "from": "\\x04\\x04\\x05\\x05\\x05\\x05",
+      "to": "\\x04\\x04\\x05\\x05\\x04\\x05",
+      "rule": "The precedence table is syntax.Token.Precedence: % binds at level 5, which decides the blanks around it (gofmt's cutoff).",
+      "killers": ["compiler/format:law:PrecedenceSpacing"]
+    },
+    {
+      "name": "sh-blank-kept-before-comma",
+      "origin": "wf10/selfhost/SH1",
+      "file": "compiler/format/printer.ergo",
+      "from": "if text == \",\" ||",
+      "to": "if text == \";\" ||",
+      "rule": "After a block comment on the same line, no blank is written before a comma (go/printer).",
+      "killers": ["compiler/format:law:BlockCommentKeepsCommaTight"]
+    },
+    {
+      "name": "sh-walk-memo-dropped",
+      "origin": "wf10/selfhost/S1b",
+      "file": "compiler/format/nodes.ergo",
+      "decl": "walkBinary",
+      "from": "\tlet packed = p.Walked[i]\n\tif packed != uint8(0) {\n",
+      "to": "\tlet packed = p.Walked[i]\n\tif false && packed != uint8(0) {\n",
+      "rule": "walkBinary is memoised by row: go/printer's cutoff asks it for every operator of a chain, which without the memo is quadratic in the chain's length (no output changes; SH1 gap 12).",
+      "killers": ["compiler/format:law:PrintWorkGrowsLinearly"]
     }
   ]
 }

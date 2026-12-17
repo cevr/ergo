@@ -195,3 +195,34 @@ law DivUndoesMul(x int64, i int, y int64, j int) {
 	}
 	true
 }
+
+// HalfUpTieRoundsAway: m + 1/2 rounds HalfUp to m + 1, a tie away from
+// zero, for every drawn m from 0.
+law HalfUpTieRoundsAway(x int64) {
+	let m = (x%1000 + 1000) % 1000
+	let d = try Add(FromInt(m), try New(5, 1))
+	Equal(try Round(d, 0, HalfUp), try Add(FromInt(m), FromInt(1)))
+}
+
+// HalfEvenTieRoundsToEven: m + 1/2 rounds HalfEven to m when m is even
+// and to m + 1 when m is odd, a tie to the even neighbour.
+law HalfEvenTieRoundsToEven(x int64) {
+	let m = (x%1000 + 1000) % 1000
+	let d = try Add(FromInt(m), try New(5, 1))
+	let want = if m%2 == 0 { FromInt(m) } else { FromInt(m + 1) }
+	Equal(try Round(d, 0, HalfEven), want)
+}
+
+// DivByWideDivisorCorrectsTheQuotient: (3·(2^64 + 1) + 1) / (2^64 + 1)
+// at scale 0 Down is 3: the quotient by a divisor over 64 bits is exact
+// after its one correction.
+test DivByWideDivisorCorrectsTheQuotient {
+	assert divText(parsed("55340232221128654852"), parsed("18446744073709551617"), 0, Down) == "3"
+}
+
+// DivPast128BitsRoundsAgainstHalf: 2 / 4 at scale 0 is a tie, and the
+// divisor times 10^38 is past 128 bits, so the rounding is against half
+// of it: HalfUp is 1, not 0.
+test DivPast128BitsRoundsAgainstHalf {
+	assert divText(parsed("2.00000000000000000000000000000000000000"), FromInt(4), 0, HalfUp) == "1"
+}

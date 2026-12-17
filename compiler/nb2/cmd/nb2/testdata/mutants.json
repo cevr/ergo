@@ -249,27 +249,51 @@
       ]
     },
     {
-      "name": "nb2-judge-command-fail-exits-zero",
-      "origin": "wf10 NB2-ORACLE-SCRIPTS-JUDGE-WITH-NB2-NOT-GO r1",
-      "file": "compiler/nb2/cmd/nb2/judge_cmd.ergo",
-      "decl": "judgeCommand",
-      "from": "\tif code == 1 {\n\t\treturn os.Exit{Code: 1, Message: \"\"}\n\t}\n\tif code != 0 {\n",
-      "to": "\tif code == 2 {\n",
-      "rule": "nb2 judge exits 1 when judgecmd.Run fails the run, never 0: nb2laws.sh and nb2agree.sh exit with it, so a failing oracle run must fail the script.",
+      "name": "native-externs-ergo-row-accepted",
+      "origin": "wf10 LAND-NATIVE-EXTERNS-LINE-RUNS-IN-ERGO r1",
+      "file": "compiler/nb2/cmd/nb2/externs.ergo",
+      "decl": "externDeclares",
+      "from": "\tfalse\n",
+      "to": "\ttrue\n",
+      "rule": "An Ergo row of std/native.externs names a function or type its package declares, and one whose package declares neither is reported, never resolved.",
       "killers": [
-        "compiler/nb2/cmd/nb2:law:JudgeCommandExitsAsTheGoJudge"
+        "compiler/nb2/cmd/nb2:law:NativeExternGapsReportOnlyMissingTargets"
       ]
     },
     {
-      "name": "nb2-judge-command-keeps-subcommand-word",
-      "origin": "wf10 NB2-ORACLE-SCRIPTS-JUDGE-WITH-NB2-NOT-GO r1",
-      "file": "compiler/nb2/cmd/nb2/judge_cmd.ergo",
-      "decl": "judgeCommand",
-      "from": "\tlet code = judgecmd.Run(args[1:args.Len()])\n",
-      "to": "\tlet code = judgecmd.Run(args)\n",
-      "rule": "nb2 judge passes judgecmd.Run the arguments after the word judge: the word itself is a positional argument the Go flag set refuses (exit 2 on every run).",
+      "name": "nb2-unique-shared-pb-resets-lowering-state",
+      "origin": "wf10 NB2-UNIQUE-COUNT-BUILDS-ITS-PROGRAM-VIEW-ONCE r1",
+      "file": "compiler/nb2/cmd/nb2/unique.ergo",
+      "decl": "countPkgUnique",
+      "from": "\tresetLoweringState(pb)\n",
+      "to": "",
+      "rule": "countPkgUnique resets pb's per-lowering tables before counting each package on a shared Pb so calls from an earlier-counted package into a later-counted package do not pre-populate pb.byKey and drop that package's generic instantiations or alter its counts.",
       "killers": [
-        "compiler/nb2/cmd/nb2:law:JudgeCommandExitsAsTheGoJudge"
+        "compiler/nb2/cmd/nb2:law:CountPkgUniqueSharedPbMatchesFresh"
+      ]
+    },
+    {
+      "name": "corpus-shard-swallows-a-checker-refusal",
+      "origin": "wf10 NB2-CORPUS-SHARD-FAILS-WHEN-THE-CHECKER-REFUSES-A-PROGRAM r1",
+      "file": "compiler/nb2/cmd/nb2/main.ergo",
+      "decl": "corpusOn",
+      "from": "\t\ttry write(dir+\"/manifest-\\(at).txt\", manifest.String())\n",
+      "to": "\t\ttry write(dir+\"/manifest-\\(at).txt\", manifest.String())\n\t\treturn\n",
+      "rule": "nb2 corpus -shard I/K reports each program the checker refuses and fails after writing manifest-I.txt, as the unsharded command does; it never exits 0 with the program dropped from its manifest.",
+      "killers": [
+        "compiler/nb2/cmd/nb2:CorpusShardFailsOnACheckerRefusal"
+      ]
+    },
+    {
+      "name": "nb2-test-host-fs-writes-real",
+      "origin": "wf10 NB2-INTERP-MODELS-HOST-FS-WRITES-STAT-CLONE-AND-BOUNDED-MAP-P3 r1",
+      "file": "compiler/nb2/cmd/nb2/main.ergo",
+      "decl": "onNb2Test",
+      "from": "\tfs.Writes:   fs.NewTestHost(),\n",
+      "to": "\tfs.Writes:   fstest.NewMemory(),\n",
+      "rule": "onNb2Test's fs.Writes is the case folder's TestHost (fs.NewTestHost), the same store as fs.Files, fs.Scans and fs.Entries, so the interpreter's FS write, stat and bounded map see one file: on fstest Memory the write goes to another store and the stat and bounded read are NotFound.",
+      "killers": [
+        "compiler/nb2/cmd/nb2:FsWritesStatAndBoundedMapObservedOnTestHost"
       ]
     }
   ]

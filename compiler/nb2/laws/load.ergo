@@ -14,6 +14,7 @@ import compiler/nb2/fromcheck
 import compiler/syntax
 import filepath
 import fs
+import fstest
 import option
 import slices
 import strings
@@ -94,7 +95,13 @@ func ResolveStdDir(explicit string, workDir string) string needs fs.Files {
 	""
 }
 
-func canonicalPath(dir string, stdDir string) string needs fs.Files {
+// PackageName is the import path of the package in folder dir, with std
+// at stdDir: the std-relative path for a folder under stdDir ("prelude"
+// for stdDir itself), else the module path and the folder's place in its
+// module, else the folder's name. LoadPackages names each loaded folder by
+// it and TargetOf names the target by it, so a target selects its package
+// however std is reached.
+func PackageName(dir string, stdDir string) string needs fs.Files {
 	let cleanDir = filepath.Clean(dir)
 	if stdDir != "" {
 		let cleanStd = filepath.Clean(stdDir)
@@ -118,6 +125,76 @@ func canonicalPath(dir string, stdDir string) string needs fs.Files {
 	case option.None:
 		return filepath.Base(cleanDir)
 	}
+}
+
+// TargetOf is the name of the package at target (a folder relative to
+// workDir) in l: the name LoadPackages gave it, which ergo-nb2 test judges.
+func TargetOf(l Loaded, workDir string, target string) string needs fs.Files {
+	let dir = filepath.Clean(filepath.AbsFrom(filepath.Clean(workDir), target))
+	PackageName(dir, l.StdDir)
+}
+
+// TargetOfNamesTheLoadedPackage: for a std-relative package path, the
+// target's name is the name of a package LoadPackages loaded, whether std is
+// found at its real path or named by a path that is not its prefix (an
+// ERGO_STD symlink); a target named by its module path selects no case.
+law TargetOfNamesTheLoadedPackage(pick int where 0 <= pick && pick < 6) {
+	let rels = []string{"supervise", "tasks/set", "io/a/b"}
+	let rel = rels[pick%3]
+	let linked = pick >= 3
+	let mem = fstest.NewMemory()
+	if !MountFixtureStd(mem) {
+		return false
+	}
+	if linked && !loadMirrorStd(mem, "/link") {
+		return false
+	}
+	mem.MkdirAll("/std/" + rel) catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/std/"+rel+"/p.ergo", "func One() int { 1 }\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let target = "./" + rel
+	let stdDir = if linked { "/link" } else { "" }
+	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		LoadPackages("/std", stdDir, []string{target}) catch {
+		case LoadError:
+			return false
+		}
+	}
+	let name = with context { fs.Files: mem } {
+		TargetOf(loaded, "/std", target)
+	}
+	let mut held = false
+	for dep in loaded.Program.Loaded {
+		if dep.Path == name {
+			held = true
+		}
+	}
+	held && slices.Contains(loaded.Targets, name)
+}
+
+// loadMirrorStd copies the fixture std's files from /std to root, the
+// folder an ERGO_STD symlink names.
+func loadMirrorStd(mem fstest.Memory, root string) bool {
+	mem.MkdirAll(root + "/strconv") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	for rel in []string{"ergo.mod", "builtin.ergo", "prelude.ergo", "strconv/strconv.ergo", "native.externs"} {
+		let text = mem.ReadFile("/std/" + rel) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		mem.WriteFile(root+"/"+rel, text) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	true
 }
 
 func readSourceFile(fp string) modcheck.Source fails LoadError needs fs.Files {
@@ -189,7 +266,7 @@ func LoadPackages(workDir string, stdDir0 string, targets []string) Loaded fails
 	let mut seenPath = Map[string, bool]{}
 	let mut pkgs = []modcheck.Pkg{}
 	for d in dirs {
-		let p = canonicalPath(d, stdDir)
+		let p = PackageName(d, stdDir)
 		if seenPath.Get(p) != option.None {
 			continue
 		}
@@ -278,4 +355,94 @@ func folderOf(pkgs []modcheck.Pkg, path string, module option.Option[load.Module
 		}
 	}
 	load.FolderOf(path, module, stdDir)
+}
+
+// MountFixtureStd mounts a minimal bootstrap /std tree in mem
+// (/std/ergo.mod, /std/builtin.ergo, /std/prelude.ergo with TestAmbient,
+// TestDirectory, TestFolderHandle, and TestFolder, and /std/native.externs
+// with the testdir handle and TestDirectory.Name rows).
+func MountFixtureStd(mem fstest.Memory) bool {
+	mem.MkdirAll("/std/strconv") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	let prelude = "type TestAmbient {\n" +
+		"\tfolder() TestDirectory,\n" +
+		"}\n\n" +
+		"extern go github.com/cevr/ergo/runtime/v1.TestDirectory type TestDirectory {\n" +
+		"\tName() string,\n" +
+		"\tcaseFolderOnly(),\n" +
+		"}\n\n" +
+		"func TestFolderHandle() TestDirectory needs TestAmbient { TestAmbient.folder() }\n\n" +
+		"func TestFolder() string needs TestAmbient { TestFolderHandle().Name() }\n"
+	let strconvSrc = "func Quote(s string) string { quote(s) }\n\nfunc quote(s string) string { s }\n"
+	let externs = "github.com/cevr/ergo/runtime/v1.TestDirectory\tt\ttestdir\n" +
+		"github.com/cevr/ergo/runtime/v1.TestDirectory.Name\tc\tergo_testdir_name\th\tstring\n"
+	let paths = []string{"/std/ergo.mod", "/std/builtin.ergo", "/std/prelude.ergo", "/std/strconv/strconv.ergo", "/std/native.externs"}
+	let bodies = []string{"module github.com/cevr/ergo/std\n", "", prelude, strconvSrc, externs}
+	for i, path in paths {
+		mem.WriteFile(path, bodies[i]) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	true
+}
+
+// Overlay is an fs.Files provider that routes reads under stdRoot (and
+// /std when stdRoot differs) to hostStd, and all other paths to primary,
+// so callers with a real std directory overlay it seamlessly onto
+// fstest.Memory.
+type Overlay {
+	primary fs.Files,
+	stdRoot string,
+	hostStd fs.Files,
+} implements fs.Files
+
+// OverlayFiles returns an fs.Files provider overlaying hostStd's stdRoot
+// onto primary.
+func OverlayFiles(primary fs.Files, stdRoot string, hostStd fs.Files) Overlay {
+	let cleanStd = if stdRoot == "" { "" } else { filepath.Clean(stdRoot) }
+	Overlay{primary: primary, stdRoot: cleanStd, hostStd: hostStd}
+}
+
+func overlayTarget(o Overlay, path string) (fs.Files, string) {
+	if o.stdRoot == "" {
+		return (o.primary, path)
+	}
+	let clean = filepath.Clean(path)
+	let prefix = if o.stdRoot == "/" { "/" } else { o.stdRoot + "/" }
+	if clean == o.stdRoot || strings.HasPrefix(clean, prefix) {
+		return (o.hostStd, path)
+	}
+	if o.stdRoot != "/std" && (clean == "/std" || strings.HasPrefix(clean, "/std/")) {
+		let suffix = clean[4:clean.Len()]
+		return (o.hostStd, o.stdRoot + suffix)
+	}
+	(o.primary, path)
+}
+
+// ReadFile reads path from hostStd when under stdRoot (or /std), else primary.
+func ReadFile(o Overlay, path string) string fails fs.NotFound | fs.Denied | fs.Failed {
+	let (f, p) = overlayTarget(o, path)
+	try f.ReadFile(p)
+}
+
+// ReadDir lists path from hostStd when under stdRoot (or /std), else primary.
+func ReadDir(o Overlay, path string) []string fails fs.NotFound | fs.Denied | fs.Failed {
+	let (f, p) = overlayTarget(o, path)
+	try f.ReadDir(p)
+}
+
+// Stat describes path from hostStd when under stdRoot (or /std), else primary.
+func Stat(o Overlay, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
+	let (f, p) = overlayTarget(o, path)
+	try f.Stat(p)
+}
+
+// Lstat describes path without following symbolic links from hostStd when under
+// stdRoot (or /std), else primary.
+func Lstat(o Overlay, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
+	let (f, p) = overlayTarget(o, path)
+	try f.Lstat(p)
 }

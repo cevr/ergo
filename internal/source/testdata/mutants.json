@@ -8,9 +8,8 @@
       "from": "if maxBytes < 0 {",
       "to": "if maxBytes < -10 {",
       "rule": "ReadRegularFile rejects negative maxBytes size limits.",
-      "killers": [
-        "internal/source:TestSourceAgreesWithErgo"
-      ]
+      "killers": [],
+      "gap": "go-tree: internal/source/source.go; goes with the Go"
     },
     {
       "name": "source-preopen-admits-nonregular",
@@ -30,9 +29,8 @@
       "from": "if maxBytes <= 0 {",
       "to": "if maxBytes < 0 {",
       "rule": "ReadRegularFile treats a zero maxBytes as unbounded rather than a zero-byte limit.",
-      "killers": [
-        "internal/source:TestSourceAgreesWithErgo"
-      ]
+      "killers": [],
+      "gap": "go-tree: internal/source/source.go; goes with the Go"
     },
     {
       "name": "source-limit-reader-truncates",
@@ -52,9 +50,8 @@
       "from": "if len(data) > maxBytes {",
       "to": "if len(data) >= maxBytes {",
       "rule": "ReadRegularFile admits a regular file whose byte length equals maxBytes.",
-      "killers": [
-        "internal/source:TestSourceAgreesWithErgo"
-      ]
+      "killers": [],
+      "gap": "go-tree: internal/source/source.go; goes with the Go"
     },
     {
       "name": "source-too-large-sentinel-lost",

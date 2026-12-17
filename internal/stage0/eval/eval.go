@@ -82,6 +82,11 @@ type Budget struct {
 	// the full case pool. Callers with no later tier (such as ergo check's
 	// envelope) leave it false.
 	HandsOn bool
+	// OwnBudgets, when true, gives each obligation its own budget although
+	// no later tier runs (ergo check --strict, which wants a verdict for
+	// each law): the package step pool is off; nothing else changes, so
+	// an undecided obligation does not stop the ones after it.
+	OwnBudgets bool
 }
 
 // StoredCase is one persisted shrunk draw tape from ergo.cases to replay
@@ -355,6 +360,9 @@ func Run(pkg *check.Package, b Budget) (rep Report, err error) {
 	pool := int64(0)
 	if !b.HandsOn {
 		pool = b.Steps
+	}
+	if b.OwnBudgets {
+		pool = 0
 	}
 	rep, ranged, initUsed, err := runOrdered(pkg, b, mapAscending, pool)
 	if err != nil || !ranged {

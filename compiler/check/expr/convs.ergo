@@ -10,6 +10,7 @@ import compiler/check/types
 import compiler/syntax
 import dense
 import option
+import strings
 
 // noteConv records the conversion of x, of type got, accepted where want
 // is wanted, when want is an operation type and got a type other than it
@@ -42,6 +43,15 @@ func noteConv(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], wa
 	t.Convs = t.Convs.Append(Conv{At: pnode(k, t.file, x), From: ug, To: uw, Cell: cellOf(s, k, role, ug)})
 }
 
+// ErrorReturnIsNoConversion: return e fails with e, an error type;
+// it is no conversion to the result's operation type, where the
+// same value at a let is one (r8-conv-return-error).
+test ErrorReturnIsNoConversion {
+	let src = "type Op { M() int, }\ntype E { N int } implements Op\nfunc boom() int fails E { fail E{N: 1} }\nfunc M(e E) int { e.N }\nfunc letE(e E) Op fails E { let o Op = e\n\to }\nfunc retE(e E) Op fails E { return e }\n"
+	let (t, _, _, _) = checkedSrc(src, "p.ergo")
+	assert t.Convs.Len() == 1
+}
+
 // returned is whether x of file is a return statement's result.
 func returned(k Pkg, file int, x dense.ID[syntax.Node]) bool {
 	match dense.Unpack(bind.ParentOf(k.Ps, bind.PNodeOf(k.Ps, file, x))) {
@@ -54,12 +64,11 @@ func returned(k Pkg, file int, x dense.ID[syntax.Node]) bool {
 }
 
 // depRole is the operation type of a foreign type the program loads, a
-// prelude one (Scheduler, Console), read from its package's own roles: the
-// foreign table holds no roles. A generic one (Hashing[K]) is not read
-// here: its foreign form does not take its arguments yet.
+// prelude one (Scheduler, Console, Hashing[K]), read from its package's own
+// roles: the foreign table holds no roles.
 func depRole(s store.Store, k Pkg, t dense.ID[store.TKey]) option.Option[types.Role] {
 	let f = foreignIdxOf(s, t)
-	if f < 0 || f >= k.Foreign.Len() || k.Foreign[f].Arity > 0 {
+	if f < 0 || f >= k.Foreign.Len() {
 		return option.None
 	}
 	let entry = k.Foreign[f]
@@ -68,12 +77,38 @@ func depRole(s store.Store, k Pkg, t dense.ID[store.TKey]) option.Option[types.R
 			continue
 		}
 		for r in d.K.Roles {
-			if r.Name == entry.Name {
+			if r.Name == entry.Name && r.Params.Len() == entry.Arity {
 				return option.Some{Value: r}
 			}
 		}
 	}
 	option.None
+}
+
+// MutReceiverProviderMovesIntoCell: a value whose provider takes a
+// mut receiver moves into a cell where the operation type is
+// wanted; one whose provider takes it by value does not
+// (r8-conv-cell).
+test MutReceiverProviderMovesIntoCell {
+	let src = "type Op { M() int, }\ntype MutE { N int } implements Op\ntype ValE { N int } implements Op\nfunc M(e mut MutE) int { e.N }\nfunc M(v ValE) int { v.N }\nfunc useMut(e MutE) Op { let o Op = e\n\to }\nfunc useVal(v ValE) Op { let o Op = v\n\to }\n"
+	let (t, k, s, _) = checkedSrc(src, "p.ergo")
+	let names = types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
+	let mut mutCell = false
+	let mut valCell = true
+	let mut seenMut = false
+	let mut seenVal = false
+	for c in t.Convs {
+		let from = types.Text(s, names, c.From)
+		if strings.Contains(from, "MutE") {
+			mutCell = c.Cell
+			seenMut = true
+		}
+		if strings.Contains(from, "ValE") {
+			valCell = c.Cell
+			seenVal = true
+		}
+	}
+	assert t.Convs.Len() == 2 && seenMut && seenVal && mutCell && !valCell
 }
 
 // cellOf is whether a function of the package that implements one of
@@ -93,7 +128,48 @@ func cellOf(s mut store.Store, k Pkg, role types.Role, from dense.ID[store.TKey]
 			if ops.Len() >= 4 && infer.Unmarked(*s, ops[0]) == ptr {
 				return true
 			}
+			if ops.Len() >= 4 && f.Params.Len() > 0 && store.KindOfType(*s, infer.Unmarked(*s, ops[0])) == store.KPointer {
+				let p0 = store.OperandsOf(*s, infer.Unmarked(*s, ops[0]))[0]
+				if store.KindOfType(*s, p0) == store.KInstance && store.KindOfType(*s, from) == store.KInstance && store.OriginOfType(*s, p0) == store.OriginOfType(*s, from) {
+					return true
+				}
+			}
 		}
 	}
 	false
+}
+
+// GenericForeignRoleConversionIsRecorded: a value of a type that implements
+// a generic foreign operation type (Boxed[int]) is recorded as an
+// operations conversion to it, by value or into a cell for a mut receiver;
+// depRole reads the generic role from its package's own roles.
+law GenericForeignRoleConversionIsRecorded(n int) {
+	let pre = depPkg("prelude", "type Boxed[T] { Read() T }\n")
+	let src = "type ValBox { N int } implements Boxed[int]\nfunc Read(v ValBox) int { v.N }\ntype MutBox[T] { N T } implements Boxed[int]\nfunc Read[T](m mut MutBox[T]) int { 0 }\nfunc useVal(v ValBox) Boxed[int] { let o Boxed[int] = v\n\to }\nfunc useMut(m MutBox[int]) Boxed[int] { let o Boxed[int] = m\n\to }\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{store.Freeze(pre.S)}, ps, files, 1)
+	let mut s = bound
+	let foreign = []types.Foreign{types.Foreign{Qual: "-", Name: "Boxed", Arity: 1, Path: "prelude", Print: "Boxed", Key: "prelude.Boxed", Variants: []int{}, VarArgs: [][]int{}}}
+	let k = WithDeps(Load(&s, files, u, ps, []types.Ext{}, foreign, []types.Iface{}, false), []Dep{pre})
+	let t = Check(&s, k)
+	let names = types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
+	let mut valCell = true
+	let mut mutCell = false
+	let mut seenVal = false
+	let mut seenMut = false
+	for c in t.Convs {
+		let from = types.Text(s, names, c.From)
+		if strings.Contains(from, "ValBox") {
+			valCell = c.Cell
+			seenVal = true
+		}
+		if strings.Contains(from, "MutBox") {
+			mutCell = c.Cell
+			seenMut = true
+		}
+	}
+	let _ = n % 3
+	assert t.Convs.Len() == 2 && seenVal && seenMut && !valCell && mutCell
+	true
 }

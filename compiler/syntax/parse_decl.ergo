@@ -1,4 +1,6 @@
 import utf8
+import dense
+import option
 
 // ---------------------------------------------------------------- file and declarations
 
@@ -162,9 +164,36 @@ func parseTypeDecl(p mut parser, doc uint32) uint32 {
 	mkTypeDecl(&p.t, m, doc, none, typ, name, tparams, spec, wherePos, wh, none, none, implPos)
 }
 
+// RecordWhereIsAccepted: a record type declaration takes an optional
+// contextual where invariant, recorded on the declaration.
+test RecordWhereIsAccepted {
+	let p = Parse("type Box { V int64 } where Box.V > 0\n")
+	let mut where = false
+	for i in 0..p.Tree.n {
+		if p.Tree.kind[i] == KTypeDecl {
+			where = TypeDeclOf(p.Tree, NodeAt(p.Tree, i)).WherePos >= 0
+		}
+	}
+	assert !p.Failed && where
+}
+
 func atImplements(p mut parser) bool { isWord(p, "implements") }
 
 func atWhere(p mut parser) bool { isWord(p, "where") }
+
+// WhereasIsNotWhere: `whereas` is not a contextual word the parser reads
+// where `where` stands (surface-new-word): a word the parser reads by its
+// spelling is a form with a README row before it is accepted.
+test WhereasIsNotWhere {
+	let p = Parse("type Box { V int64 } whereas Box.V > 0\n")
+	let mut where = false
+	for i in 0..p.Tree.n {
+		if p.Tree.kind[i] == KTypeDecl {
+			where = TypeDeclOf(p.Tree, NodeAt(p.Tree, i)).WherePos >= 0
+		}
+	}
+	assert p.Failed && !where
+}
 
 // atDerive reports the contextual word `derive` before an expression on
 // its line.
@@ -192,6 +221,16 @@ func parseDerive(p mut parser, m int, doc uint32, typ int, name uint32, tparams 
 		if why != "" {
 			errorAt(p, tpos(p, at), 6, why)
 		}
+	} else if isCallsPlan(p, drv) {
+		// A call derive (patterns.md, Call derives 1): T's body is a
+		// record with no fields of its own; the checker makes T[X].
+		let open = someTok(at)
+		let fm = mark(p.t)
+		let fields = mkFieldList(&p.t, fm, open, open)
+		spec = some(row(&p.t, KStructType, uint32(0), fields, none))
+		if !callsPlanShaped(p, drv, tparams) {
+			errorAt(p, tpos(p, at), 6, callsPlanShape)
+		}
 	} else if tparams != none {
 		errorAt(p, tpos(p, at), 6, "a derived type has no type parameters: the plan fixes its shape (a Provider plan excepted)")
 	}
@@ -206,6 +245,57 @@ func parseDerive(p mut parser, m int, doc uint32, typ int, name uint32, tparams 
 
 // isProviderPlan reports a direct call of the plan constructor Provider.
 func isProviderPlan(p mut parser, x uint32) bool { kindAt(p, x) == KCallExpr && identIs(p, fixed(p.t, x, 5, 0), "Provider") }
+
+// isCallsPlan reports a direct call of the plan constructor Calls.
+func isCallsPlan(p mut parser, x uint32) bool { kindAt(p, x) == KCallExpr && identIs(p, fixed(p.t, x, 5, 0), "Calls") }
+
+// callsPlanShape is the S001 text of a misshapen Calls plan (patterns.md,
+// Call derives 1).
+let callsPlanShape = "a Calls plan is Calls(Of[S]()) over the derived type's one parameter"
+
+// callsPlanShaped is whether the plan c is Calls(Of[S]()) with S the
+// declaration's one type parameter.
+func callsPlanShaped(p mut parser, c uint32, tparams uint32) bool {
+	if items(p.t, c, 5) != 1 || tparams == none {
+		return false
+	}
+	let a = item(p.t, c, 0)
+	if kindAt(p, a) != KCallExpr || items(p.t, a, 5) != 0 {
+		return false
+	}
+	let ix = fixed(p.t, a, 5, 0)
+	if kindAt(p, ix) != KIndexExpr || items(p.t, ix, 2) != 1 || !identIs(p, fixed(p.t, ix, 2, 0), "Of") {
+		return false
+	}
+	let capT = item(p.t, ix, 0)
+	let l = tparams - uint32(1)
+	let mut params = 0
+	let mut firstParam = noNode
+	for f in 0..items(p.t, l, 2) {
+		let fl = item(p.t, l, f)
+		for k in 0..items(p.t, fl, 11) {
+			if params == 0 {
+				firstParam = item(p.t, fl, k)
+			}
+			params = params + 1
+		}
+	}
+	params == 1 && kindAt(p, capT) == KIdent && identText(p, capT) == identText(p, firstParam)
+}
+
+// CallsPlanShapeIsRefusedAtDerive: a Calls plan over a name other than
+// the derived type's one parameter, or with no parameter, is S001 at
+// derive with the shape's text; the plan over the parameter parses.
+test CallsPlanShapeIsRefusedAtDerive {
+	let good = Parse("type C[S] derive Calls(Of[S]())\n")
+	assert !good.Failed
+	let srcs = []string{"type C[S] derive Calls(Of[X]())\n", "type C derive Calls(Of[S]())\n", "type C[S, R] derive Calls(Of[S]())\n"}
+	let cols = []int{11, 8, 14}
+	for i, src in srcs {
+		let bad = Parse(src)
+		assert bad.Failed && bad.Code == "S001" && bad.Message == callsPlanShape && bad.Line == 1 && bad.Column == cols[i]
+	}
+}
 
 // providerPlanWhy is why the plan `Provider(Of[S](), Of[F](), Of[N]())` of
 // a type is misshapen, or "" (derive.go's ProviderPlanOf).
@@ -318,6 +408,32 @@ func parseTypeParams(p mut parser) uint32 {
 	let closing = p.i
 	next(p)
 	mkFieldList(&p.t, lm, someTok(open), someTok(closing))
+}
+
+// LentTypeParamIsMarked: `lent` before a constraint marks the parameter
+// lent, as in [T lent Counter].
+test LentTypeParamIsMarked {
+	let p = Parse("type B[T lent Counter] {}\n")
+	let mut lent = 0
+	for i in 0..p.Tree.n {
+		if p.Tree.kind[i] == KField && option.IsSome(dense.Unpack(FieldOf(p.Tree, NodeAt(p.Tree, i)).Lent)) {
+			lent = lent + 1
+		}
+	}
+	assert !p.Failed && lent == 1
+}
+
+// OwnTypeParamIsMarked: `[T own]` records the mark on the type parameter's
+// field (types.md, Generics 9; MODES-5).
+test OwnTypeParamIsMarked {
+	let p = Parse("type R[T own] { V T }\n")
+	let mut own = 0
+	for i in 0..p.Tree.n {
+		if p.Tree.kind[i] == KField && FieldOf(p.Tree, NodeAt(p.Tree, i)).Own >= 0 {
+			own = own + 1
+		}
+	}
+	assert !p.Failed && own == 1
 }
 
 // members is what parseMembers found: the braces, and how many operations,
@@ -473,6 +589,73 @@ func memberList(p mut parser, lbrace int) members {
 	r
 }
 
+// TypeShapeVerdictsAreTheSyntaxRule: every member sequence of length 0 to 3
+// over {field, operation, law}, for a plain and a generic type, parses
+// clean unless a field stands beside an operation or a law: that is the
+// record rule (grammar.md Declarations 5), S108 at the differing member.
+// The laws-only verdict is the checker's, not the parser's.
+law TypeShapeVerdictsAreTheSyntaxRule(n int) {
+	let name = "W" + itoa((n%90+90)%90)
+	let mut ok = true
+	for ln in 0..4 {
+		let mut codes = 1
+		for _ in 0..ln {
+			codes = codes * 3
+		}
+		for generic in 0..2 {
+			let head = if generic == 1 { "type " + name + "[A]" } else { "type " + name }
+			let elem = if generic == 1 { "A" } else { "int" }
+			for code in 0..codes {
+				let mut src = head + " {\n"
+				let mut hasField = false
+				let mut hasOther = false
+				for i in 0..ln {
+					let mut pow = 1
+					for _ in 0..i {
+						pow = pow * 3
+					}
+					let kind = (code / pow) % 3
+					if kind == 0 {
+						hasField = true
+						src = src + "\tF" + itoa(i) + " " + elem + ",\n"
+					} else if kind == 1 {
+						hasOther = true
+						src = src + "\tO" + itoa(i) + "() " + elem + ",\n"
+					} else {
+						hasOther = true
+						src = src + "\tlaw L" + itoa(i) + "(x " + elem + ") { true },\n"
+					}
+				}
+				if ln == 0 {
+					src = head + " {}\n"
+				} else {
+					src = src + "}\n"
+				}
+				let p = Parse(src)
+				if hasField && hasOther {
+					ok = ok && p.Failed && p.Code == CodeMixedMembers && p.Message == mixedMembers
+				} else {
+					ok = ok && !p.Failed
+				}
+			}
+		}
+	}
+	ok
+}
+
+// MutOperationIsMarked: `mut Bump()` records the mode word on the operation
+// (types.md, Generics 2; MODES-4).
+test MutOperationIsMarked {
+	let p = Parse("type Ops { mut Bump() }\n")
+	let mut ops = 0
+	for i in 0..p.Tree.n {
+		if p.Tree.kind[i] == KField && FieldOf(p.Tree, NodeAt(p.Tree, i)).Mut >= 0 {
+			ops = ops + 1
+		}
+	}
+	assert !p.Failed && ops == 1
+}
+
 // typeSetStarts reports whether the member at the current token is a
 // type-set member (grammar.md, Declarations 4): it starts with `~`, or it
 // is a type name (`T` or `pkg.T`) followed by `|`, by the end of the
@@ -546,6 +729,34 @@ func bareOneTerm(p mut parser) bool {
 		i = 3
 	}
 	peek(p, i) != Or
+}
+
+// TypeSetOrFieldGroupIsTheGrammar: a member of one to three terms, each
+// `T`, `pkg.T` or either under `~`, joined by `|`, before or after an
+// operation, is the type set of an operation type (one InterfaceType, no
+// StructType, one UnaryExpr per `~`); a group `X, Y T`, a tuple `(A, B)`
+// among its types, stays a record's fields (grammar.md, Declarations 4;
+// typeSetStarts).
+law TypeSetOrFieldGroupIsTheGrammar(n int) {
+	let terms = []string{"int", "~int", "pkg.T", "~pkg.T"}
+	let mut m = ((n % 4096) + 4096) % 4096
+	let k = 1 + m%3
+	m = m / 3
+	let mut joined = ""
+	let mut tildes = 0
+	for i in 0..k {
+		let t = terms[m%4]
+		m = m / 4
+		if t[0] == '~' {
+			tildes = tildes + 1
+		}
+		joined = if i == 0 { t } else { joined + " | " + t }
+	}
+	let body = if m%2 == 0 { joined + ", Label() string" } else { "Label() string, " + joined }
+	let p = Parse("type K { " + body + " }\n")
+	let fieldTypes = []string{"(int64, int64)", "int64", "pkg.T", "[]int"}
+	let q = Parse("type S { X, Y " + fieldTypes[(m/2)%4] + " }\n")
+	!p.Failed && rowsOf(p, KInterfaceType) == 1 && rowsOf(p, KStructType) == 0 && rowsOf(p, KUnaryExpr) == tildes && !q.Failed && rowsOf(q, KStructType) == 1 && rowsOf(q, KInterfaceType) == 0
 }
 
 // parseTypeTerms parses `[~]T { | [~]T }`, the terms of a type-set member,
@@ -690,6 +901,12 @@ func parseFieldDecl(p mut parser, doc uint32) uint32 {
 		}
 	}
 	mkField(&p.t, fm, doc, some(ty), key, none, none, none, none, none, none, none, none)
+}
+
+// WireKeyNamesOneField: one explicit key belongs to one field, never a field
+// group.
+test WireKeyNamesOneField {
+	assert lexOutcome("type R { a, b int64 \"k\" }\n", true) == "S001 20 a wire key names one field; split the field group"
 }
 
 func groupsName(k uint8) bool {
@@ -869,6 +1086,12 @@ func parseMachineType(p mut parser) uint32 {
 		errorAt(p, tpos(p, mach), 7, "a machine sets initial and step")
 	}
 	mkMachine(&p.t, m, mach, stateT, signal, rbrack, rbrace)
+}
+
+// MachineEntrySetTwice: each machine entry is set once; exit is set twice
+// is S001 (grammar.md, Declarations 6).
+test MachineEntrySetTwice {
+	assert lexOutcome("type M machine[A, B] { initial: a, step: f, exit: g, exit: h }\n", true) == "S001 53 exit is set twice"
 }
 
 // parseMachineLaw parses a law of a machine: a law as any law, or a
@@ -1085,6 +1308,36 @@ func parseExternDecl(p mut parser, doc uint32) uint32 {
 	mkFuncDecl(&p.t, mark(p.t), doc, some(spec), fn, recv, fname, tparams, ty, none, impl.Pos, impl.Type)
 }
 
+// ExternMethodTargetMayBeAGoFunction: an extern method's target may be
+// path.Func, a Go function that takes the receiver first (S2-FILE-B), as
+// well as path.Type.Method, and the parse keeps the target as written: so
+// os's Stat, ReadDir and Readdir bind *File's methods to hostfs's
+// FileStat, FileReadDir and FileReaddir, which take the handle first.
+test ExternMethodTargetMayBeAGoFunction {
+	let src = "extern go github.com/cevr/ergo/runtime/v1/hostfs.FileStat func (f *File) Stat() hostfs.Info fails go.Error needs core.Ambient\n\nextern go github.com/cevr/ergo/runtime/v1/hostfs.FileReadDir func (f *File) ReadDir(n int) []hostfs.Entry fails go.Error needs core.Ambient\n\nextern go github.com/cevr/ergo/runtime/v1/hostfs.FileReaddir func (f *File) Readdir(n int) []hostfs.Info fails go.Error needs core.Ambient\n\nextern go net/url.URL.Hostname func (u *URL) Hostname() string needs go.Foreign\n"
+	let p = Parse(src)
+	let mut targets = []string{}
+	for d in TopDecls(p) {
+		if KindOf(p.Tree, d) == KFuncDecl {
+			let fd = FuncDeclOf(p.Tree, d)
+			match dense.Unpack(fd.Extern) {
+			case option.Some{spec}:
+				targets = targets.Append(NodeText(p, ExternSpecOf(p.Tree, spec).Target))
+			case option.None:
+			}
+		}
+	}
+	assert !p.Failed && targets.Len() == 4 && targets[0] == "github.com/cevr/ergo/runtime/v1/hostfs.FileStat" && targets[1] == "github.com/cevr/ergo/runtime/v1/hostfs.FileReadDir" && targets[2] == "github.com/cevr/ergo/runtime/v1/hostfs.FileReaddir" && targets[3] == "net/url.URL.Hostname"
+}
+
+// ExternTargetNamesItsBuiltin: an extern target with no import path names a
+// Go builtin, and any other name without a path is refused.
+test ExternTargetNamesItsBuiltin {
+	let b = Parse("extern go len func Len(xs []int64) int64\n")
+	assert !b.Failed
+	assert lexOutcome("extern go grow func Grow() int64\n", true) == "S001 10 an extern target is an import path, a dot and a function name, or a Go builtin (append, len, cap, copy, clear, delete, min, max), found \"grow\""
+}
+
 // parseTestDecl parses `test Name { … }` or `test Name(x T) { … }`.
 func parseTestDecl(p mut parser, doc uint32) uint32 {
 	let testTok = want(p, Test)
@@ -1178,6 +1431,38 @@ func oneSide(p mut parser, b uint32) {
 	errorAt(p, tpos(p, int(p.t.tok[int(b)])), 1, "a top-level rewrite law has one expression on each side: law L(x T) { f(g(x)) } == { x }")
 }
 
+// RewriteLawTakesNoWhen: a top-level rewrite law takes no when (types.md, Laws 14).
+test RewriteLawTakesNoWhen {
+	assert lexOutcome("law L(x int64) when x == 0 { x } == { x }\n", true) == "S001 15 a top-level rewrite law takes no when: a law over functions has no guard in v1, and a law true only under a guard stays a property"
+}
+
+// TopLevelPropertyLawTakesNoTypeParams: a top-level property law's type
+// parameters are refused at the bracket (S001); the rewrite form and a
+// member law keep theirs, and a top-level law with none is clean.
+law TopLevelPropertyLawTakesNoTypeParams(n int) {
+	let name = "L" + itoa((n%90+90)%90)
+	let msg = "only a rewrite law over functions has type parameters, law L[T](x T) { f(g(x)) } == { x }; state a property at concrete types, or as a member of the protocol's operation type"
+	lexOutcome("law "+name+"[T](x T) { true }\n", true) == "S001 "+itoa(4+name.Len())+" "+msg && lexOutcome("law "+name+"[T](x T) { f(x) } == { x }\n", true) == "parsed" && lexOutcome("type Ops {\n\tGo() int,\n\tlaw "+name+"[T](x T) { true },\n}\n", true) == "parsed" && lexOutcome("law "+name+"(x int) { true }\n", true) == "parsed"
+}
+
+// RewriteLawIsAnEquation: a top-level rewrite law's rewrite word is 2, so
+// the tree reads it as an Equation, not a member's Rewrite (types.md, Laws 14).
+test RewriteLawIsAnEquation {
+	let p = Parse("law L(x int64) { f(x) } == { x }\n")
+	let mut equations = 0
+	for i in 0..p.Tree.n {
+		if p.Tree.kind[i] == KLawDecl && LawDeclOf(p.Tree, NodeAt(p.Tree, i)).Equation {
+			equations = equations + 1
+		}
+	}
+	assert !p.Failed && equations == 1
+}
+
+// RewriteSideIsOneExpression: a top-level rewrite law has one expression on
+// each side.
+test RewriteSideIsOneExpression {
+	assert lexOutcome("law L(x int64) { f(x); g(x) } == { x }\n", true) == "S001 15 a top-level rewrite law has one expression on each side: law L(x T) { f(g(x)) } == { x }"
+}
 // parseLetDecl parses `let [mut] Pattern {, Pattern} [Type] [= e]`. At
 // package level, `let Name = context …` is a named context (ContextDecl).
 func parseLetDecl(p mut parser, doc uint32, top bool) uint32 {
@@ -1254,6 +1539,22 @@ func parseLetDecl(p mut parser, doc uint32, top bool) uint32 {
 	mkVarDecl(&p.t, mark(p.t), doc, none, letTok, mutTok, spec)
 }
 
+// LetMutBindsNoAlternatives: a let mut binds no alternatives (rows.md, Totality 6).
+test LetMutBindsNoAlternatives {
+	assert lexOutcome("func f() {\n\tlet mut a | b = g()\n}\n", true) == "S001 20 a let mut binds no alternatives: bind them with let, then copy into a let mut"
+}
+
+// LetAlternativesTakeNoType: a let with alternatives matches its value's
+// own type; a written type is refused.
+test LetAlternativesTakeNoType {
+	assert lexOutcome("func f() {\n\tlet a | b int64 = g()\n}\n", true) == "S001 22 a let with alternatives matches its value's own type: convert the value, not the pattern"
+}
+
+// LetPatternIsBounded: a let pattern that combines to more than 64 patterns
+// is S001.
+test LetPatternIsBounded {
+	assert lexOutcome("func f() {\n\tlet (a|b, c|d, e|f, g|h, i|j, k|l, m|n) = t\n}\n", true) == "S001 16 this let pattern expands to 128 patterns, more than 64: match on the value instead"
+}
 // parseLetPattern parses one pattern of a let, its alternatives separated
 // by | in a local let. A name followed by a slice or array type is the
 // name.

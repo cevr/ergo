@@ -1,0 +1,189 @@
+// Package workerproc is the kernel worker as a process: kernel.WorkerLink
+// over the worker program (atlas-kernel) started with a writable standard
+// input, one JSON line a frame each way. The process is a resource, so it
+// lives in the task the binary that chooses it starts (Run); the link the
+// host holds is two independent queues to that task (stdin writes and stdout
+// lines), plain handles, so a pending Next never blocks Send.
+import exec
+import github.com/cevr/ergo/modules/atlas/kernel
+import github.com/cevr/ergo/modules/atlas/kernel/worker
+import option
+import queue
+import scope
+import strconv
+import sync
+import task
+
+// Link is the host's end of one worker process: the worker program's path
+// and the directory it runs in ("" the caller's), the lines queued to write
+// to its standard input (writes), the lines read from its standard output
+// (lines; none: the worker's output ended), and whether the link is closed.
+type Link {
+	path   string,
+	dir    string,
+	writes queue.Queue[string],
+	lines  queue.Queue[option.Option[string]],
+	closed sync.Ref[bool],
+} implements kernel.WorkerLink
+
+// StartFailed is a worker that did not start, and why.
+type StartFailed { Reason string }
+
+// To is a link to the worker program at path, run in dir, which Run
+// starts. It is no zero-row constructor on purpose: a law of WorkerLink
+// cannot draw a link no worker serves, and a worker is a built program,
+// which TestAtlasHostsItsWorker (kernelprobe) runs.
+func To(path string, dir string) Link {
+	Link{path: path, dir: dir, writes: queue.New[string](4096), lines: queue.New[option.Option[string]](4096), closed: sync.NewRef(false)}
+}
+
+// Send writes f as one line on the worker's standard input; to a worker
+// that is gone it writes nothing, and Next gives none.
+func Send(l Link, f worker.HostFrame) {
+	if l.closed.Get() {
+		return
+	}
+	l.writes.Push(worker.HostLine(f) + "\n") catch {
+	case queue.Closed:
+	}
+}
+
+// Next is the frame of the worker's next line on its standard output,
+// waiting for it; none when its output has ended or the link is closed.
+func Next(l Link) option.Option[worker.Frame] {
+	if l.closed.Get() {
+		return option.None
+	}
+	let line = l.lines.Pop() catch {
+	case queue.Closed:
+		return option.None
+	}
+	if l.closed.Get() {
+		return option.None
+	}
+	match line {
+	case option.Some[string] as s:
+		option.Some[worker.Frame]{Value: worker.ReadFrame(s.Value)}
+	case option.None:
+		option.None
+	}
+}
+
+// Close ends the link and asks the task to end the worker: its standard
+// input ends, so the worker ends (it reads the end of its input as its
+// host gone), and Next gives none after it.
+func Close(l Link) {
+	l.closed.Set(true)
+	l.writes.End()
+	l.lines.End()
+}
+
+// Run is the worker process's life: it starts l's program in l's
+// directory, its standard error left to this process's (a worker's
+// last words reach a person), pumps stdin writes and stdout lines
+// concurrently so a pending read never stalls writes, then ends the
+// worker's input and waits for its end. A binary runs it in a task of its
+// own beside the host that holds l.
+func Run(l Link, sessions exec.Sessions) fails StartFailed {
+	let c = exec.Command{..exec.New(l.path, []string{}), Dir: l.dir}
+	let run = sessions.StartInteractive(c, exec.Streams{Stdout: exec.ToCaller, Stderr: exec.Inherit}) catch {
+	case exec.NotFound as e:
+		return ended(l, StartFailed{Reason: "not found: " + e.Name})
+	case exec.Denied as e:
+		return ended(l, StartFailed{Reason: "denied: " + e.Name})
+	case exec.Failed as e:
+		return ended(l, StartFailed{Reason: e.Reason})
+	}
+	scope.OnExit() {
+		l.lines.End()
+		l.writes.End()
+	}
+	let writer = task.Go() { writeStdin(l, run) }
+	readStdout(l, run)
+	l.writes.End()
+	writer.Wait()
+	let _ = run.Wait()
+}
+
+// writeStdin drains l's queued stdin lines to run and closes run's stdin
+// when l.writes ends.
+func writeStdin(l Link, run exec.Running) {
+	for text in l.writes.Values() {
+		run.WriteStdin(text) catch {
+		case exec.Failed:
+			break
+		}
+	}
+	run.CloseStdin() catch {
+	case exec.Failed:
+	}
+}
+
+// readStdout pumps run's stdout lines into l's buffered lines queue until
+// stdout ends, then marks end-of-output.
+func readStdout(l Link, run exec.Running) {
+	for line in run.Lines() {
+		if !line.Stderr {
+			l.lines.Push(option.Some[string]{Value: line.Text}) catch {
+			case queue.Closed:
+			}
+		}
+	}
+	l.lines.Push(option.None) catch {
+	case queue.Closed:
+	}
+	l.lines.End()
+}
+
+// ended ends l's queues, so the host's next frame is none, and gives f.
+func ended(l Link, f StartFailed) StartFailed {
+	l.lines.End()
+	l.writes.End()
+	f
+}
+
+// ConcurrentSendWritesWhileNextWaits: a pending Next waiting on stdout never
+// blocks concurrent Send calls from writing to stdin, and the worker's
+// replies arrive in the order the frames were sent; Close then ends Next.
+law ConcurrentSendWritesWhileNextWaits(k1 int, k2 int) {
+	let c1 = "a-" + strconv.Itoa(k1)
+	let c2 = "b-" + strconv.Itoa(k2)
+	let sessions = exec.NewMemorySessions([]string{"atlas-kernel"})
+	let l = To("atlas-kernel", "")
+	let running = task.Go() { Run(l, sessions) }
+	let readerReady = sync.NewLatch()
+	let first = task.Go() {
+		readerReady.Open()
+		Next(l)
+	}
+	readerReady.Await()
+	Send(l, worker.CutFrame{Cell: c1, Reason: "first"})
+	Send(l, worker.CutFrame{Cell: c2, Reason: "second"})
+	let f1 = first.Wait()
+	let f2 = Next(l)
+	Close(l)
+	let f3 = Next(l)
+	running.Wait() catch {
+	case StartFailed:
+		return false
+	}
+	let ok1 = match f1 {
+	case option.Some[worker.Frame] as fr:
+		fr.Value.Cell == c1
+	case option.None:
+		false
+	}
+	let ok2 = match f2 {
+	case option.Some[worker.Frame] as fr:
+		fr.Value.Cell == c2
+	case option.None:
+		false
+	}
+	let ok3 = match f3 {
+	case option.Some[worker.Frame]:
+		false
+	case option.None:
+		true
+	}
+	ok1 && ok2 && ok3
+}

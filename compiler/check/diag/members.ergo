@@ -96,3 +96,43 @@ func memberNeeds(p syntax.Parsed, m dense.ID[syntax.Node]) option.Option[dense.I
 		option.None
 	}
 }
+
+// AnOperationMethodsNeedsRowIsRefused: an operation type's member of seed
+// n writes a needs row (n picks the capability, and whether another
+// member follows), and Members reports it S108 at that row: a provider's
+// requirements are captured when it is built.
+law AnOperationMethodsNeedsRowIsRefused(n int) {
+	let cap = if n%2 == 0 { "Store" } else { "Clock" }
+	let extra = if n/2%2 == 0 { "" } else { ",\n\tPut(x int) int" }
+	let src = "type Svc {\n\tGet(x int) int needs " + cap + extra + ",\n}\n"
+	let p = syntax.Parse(src)
+	let want = []Diag{diag9Span(src, "needs "+cap, CodeType, "an interface method writes no capability row: a provider's requirements are captured when it is built (types.md, Capabilities 4; README Gap 17)")}
+	!p.Failed && Members([]syntax.Parsed{p}) == want
+}
+
+// AConstraintOnlyOperationSkipsItsMemberNeeds: an operation type that is
+// constraint-only, by a member's own type parameters or by Self (seed
+// n's pick), is not checked for member needs: its members' needs rows
+// are no S108.
+law AConstraintOnlyOperationSkipsItsMemberNeeds(n int) {
+	let src = if n%2 == 0 {
+		"type Box {\n\tGet[T](x T) T needs Store,\n\tPut(x int) int needs Store,\n}\n"
+	} else {
+		"type Box {\n\tGet(x Self) Self needs Store,\n}\n"
+	}
+	let p = syntax.Parse(src)
+	!p.Failed && Members([]syntax.Parsed{p}) == []Diag{}
+}
+
+// ABorrowInARecordFieldIsRefused: a record of seed n whose field type is
+// a borrow mut T (n picks the borrowed type and the count of other
+// fields) is S108 at the borrow: it is only a parameter or receiver type.
+law ABorrowInARecordFieldIsRefused(n int) {
+	let ty = if n%2 == 0 { "T" } else { "Other" }
+	let before = if n/2%2 == 0 { "\tName string,\n" } else { "" }
+	let after = if n/4%2 == 0 { "\tX int,\n" } else { "" }
+	let src = "type R {\n" + before + "\tb mut " + ty + ",\n" + after + "}\n"
+	let p = syntax.Parse(src)
+	let want = []Diag{diag9Span(src, "mut "+ty, CodeType, "a borrow mut T is only a parameter or receiver type (types.md, Borrows 1)")}
+	!p.Failed && Members([]syntax.Parsed{p}) == want
+}

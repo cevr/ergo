@@ -1,0 +1,26 @@
+// Supplementary laws for work's merge presets (merge.ergo), whose
+// declaration is outside this package.
+
+import github.com/cevr/ergo/modules/work/work
+import option
+
+// PresetLinesOnlyTheLocksPresent: PresetLines adds a lock's derived line
+// only when the base's root holds that lock: with one lock present, no
+// other package manager's lock gets a class line.
+law PresetLinesOnlyTheLocksPresent(which int) {
+	let ps = work.Presets
+	let n = ps.Len()
+	let i = ((which % n) + n) % n
+	let p = ps[i]
+	let q = ps[(i+1)%n]
+	let lines = work.PresetLines([]work.ClassLine{}, []string{p.Lock})
+	let present = work.ClassOf(lines, p.Lock)
+	let absent = work.ClassOf(lines, q.Lock)
+	let ok = match present {
+	case option.Some[work.ClassLine] as l:
+		l.Value.Kind == "derived" && l.Value.By == p.By
+	case option.None:
+		false
+	}
+	ok && absent == option.None
+}

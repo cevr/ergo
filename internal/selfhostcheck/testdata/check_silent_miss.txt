@@ -968,9 +968,9 @@
 2026-11-30 silent miss: S102 missing in neg contextvalues seed 12: p.ergo 6:25+24: S102 this context binds no B, a capability of Context[A | B] (rows.md, Context values)
 2026-11-30 silent miss: S102 missing in neg contextvalues seed 1: p.ergo 6:25+24: S102 this context binds no B, a capability of Context[A | B] (rows.md, Context values)
 
-# == S104 decl.go:2479 "%s is not %s": 2 sites; smallest program, internal/selfhostcheck/testdata/agree/neg-cross/use:
+# == S104 decl.go:2479 "%s is not %s": 2 sites; smallest program, conformance/check/agree/neg-cross/use:
 #   
-2026-11-30 silent miss: S104 missing in internal/selfhostcheck/testdata/agree/neg-cross/use: use.neg.ergo 33:10+7: S104 the capability lib.Act is not a value: it denotes the provider the nearest with binds, and only its methods are called (types.md, Capabilities 2; README Gap 29)
+2026-11-30 silent miss: S104 missing in conformance/check/agree/neg-cross/use: use.neg.ergo 33:10+7: S104 the capability lib.Act is not a value: it denotes the provider the nearest with binds, and only its methods are called (types.md, Capabilities 2; README Gap 29)
 2026-11-30 silent miss: S104 missing in neg typing seed 1: p.ergo 5:22+6: S104 string is not an error type: Async's parameter F holds a failure, which ui.Await fails (types.md, Error types 1)
 
 # == S106 functionclaims.go:689 "%s does not implement %s: %s": 2 sites; smallest program, neg resources seed 1:
@@ -1047,8 +1047,6 @@
 #   }
 #   
 #   func main() {}
-2026-11-30 silent miss: S108 missing in neg maps seed 4: p.ergo 7:2+8: S108 an assignment target is rooted at a let mut local, directly or through fields and indexes; this one is rooted at a call's result
-2026-11-30 silent miss: S108 missing in neg maps seed 6: p.ergo 7:2+8: S108 an assignment target is rooted at a let mut local, directly or through fields and indexes; this one is rooted at a call's result
 
 # == S108 call.go:622 "the argument has type %s, which does not match %s: %s binds an error row parameter, and no error row or catch arm of this package names %s, so it is no error type here; name it in a fails row or a catch arm, or write the type arguments (types.md, Error types 1; D6)": 2 sites; smallest program, neg calls seed 7:
 #   func gq2[F](f F) int fails F { 1 }
@@ -1913,9 +1911,9 @@
 2026-11-30 silent miss: S110 missing in neg typing seed 18: p.ergo 2:10+7: S110 this value is not used; an expression statement is a call, try, catch or with
 2026-11-30 silent miss: S110 missing in neg typing seed 8: p.ergo 2:10+7: S110 this value is not used; an expression statement is a call, try, catch or with
 
-# == S104 decl.go:2452 "%s is not an error type: a union of another package names a row only when each variant is an error type there, and %s is not (types.md, Error types 4)": 1 sites; smallest program, internal/selfhostcheck/testdata/agree/neg-cross/use:
+# == S104 decl.go:2452 "%s is not an error type: a union of another package names a row only when each variant is an error type there, and %s is not (types.md, Error types 4)": 1 sites; smallest program, conformance/check/agree/neg-cross/use:
 #   
-2026-11-30 silent miss: S104 missing in internal/selfhostcheck/testdata/agree/neg-cross/use: use.neg.ergo 30:26+5: S104 lib.U is not an error type: a union of another package names a row only when each variant is an error type there, and lib.X is not (types.md, Error types 4)
+2026-11-30 silent miss: S104 missing in conformance/check/agree/neg-cross/use: use.neg.ergo 30:26+5: S104 lib.U is not an error type: a union of another package names a row only when each variant is an error type there, and lib.X is not (types.md, Error types 4)
 
 # == S104 expr.go:1009 "%s has no field %s": 1 sites; smallest program, neg methods seed 2:
 #   func f(xs []int) {
@@ -2059,9 +2057,9 @@
 #   func main() {}
 2026-11-30 silent miss: S108 missing in neg declarations seed 3: p.ergo 1:19+1: S108 field A is declared twice
 
-# == S108 decl.go:1357 "an operation type has one type set, and an included type gives it one already (types.md, Generics 2)": 1 sites; smallest program, internal/stage0/check/testdata/fixtures/negative/type-set-included-twice.ergo:
+# == S108 decl.go:1357 "an operation type has one type set, and an included type gives it one already (types.md, Generics 2)": 1 sites; smallest program, conformance/check/reject/negative/type-set-included-twice.ergo:
 #   
-2026-12-01 silent miss: S108 missing in internal/stage0/check/testdata/fixtures/negative/type-set-included-twice.ergo: type-set-included-twice.ergo 5:15+7: S108 an operation type has one type set, and an included type gives it one already (types.md, Generics 2)
+2026-12-01 silent miss: S108 missing in conformance/check/reject/negative/type-set-included-twice.ergo: type-set-included-twice.ergo 5:15+7: S108 an operation type has one type set, and an included type gives it one already (types.md, Generics 2)
 
 # == S108 decl.go:1703 "%s is %s parameter, not a type": 1 sites; smallest program, neg expressions seed 39:
 #   func fq1[E]() fails E {
@@ -2680,13 +2678,13 @@
 #   func main() {}
 2026-11-30 silent miss: S108 missing in neg laws seed 11: p.ergo 2:12+1: S108 sometimes takes a bool, not int
 
-# == S108 typeset.go:73 "comparable is a term of its own; write comparable without ~ (types.md, Generics 2)": 1 sites; smallest program, internal/stage0/check/testdata/fixtures/negative/type-term-tilde-comparable.ergo:
+# == S108 typeset.go:73 "comparable is a term of its own; write comparable without ~ (types.md, Generics 2)": 1 sites; smallest program, conformance/check/reject/negative/type-term-tilde-comparable.ergo:
 #   
-2026-11-30 silent miss: S108 missing in internal/stage0/check/testdata/fixtures/negative/type-term-tilde-comparable.ergo: type-term-tilde-comparable.ergo 3:10+11: S108 comparable is a term of its own; write comparable without ~ (types.md, Generics 2)
+2026-11-30 silent miss: S108 missing in conformance/check/reject/negative/type-term-tilde-comparable.ergo: type-term-tilde-comparable.ergo 3:10+11: S108 comparable is a term of its own; write comparable without ~ (types.md, Generics 2)
 
-# == S108 typeset.go:84 "~%s needs %s to be its own underlying type; write ~%s (types.md, Generics 2)": 1 sites; smallest program, internal/stage0/check/testdata/fixtures/negative/type-term-tilde-defined.ergo:
+# == S108 typeset.go:84 "~%s needs %s to be its own underlying type; write ~%s (types.md, Generics 2)": 1 sites; smallest program, conformance/check/reject/negative/type-term-tilde-defined.ergo:
 #   
-2026-11-30 silent miss: S108 missing in internal/stage0/check/testdata/fixtures/negative/type-term-tilde-defined.ergo: type-term-tilde-defined.ergo 5:10+2: S108 ~N needs N to be its own underlying type; write ~int (types.md, Generics 2)
+2026-11-30 silent miss: S108 missing in conformance/check/reject/negative/type-term-tilde-defined.ergo: type-term-tilde-defined.ergo 5:10+2: S108 ~N needs N to be its own underlying type; write ~int (types.md, Generics 2)
 
 # == S108 wireread.go:165 "WireRead reads a type of its own package: its first parameter is a record or union of package %s (types.md, Codecs 11)": 1 sites; smallest program, neg wire seed 1:
 #   type tq7ok { at int } implements Reader
@@ -2961,12 +2959,12 @@
 2026-11-30 silent miss: S109 missing in neg refinements seed 4: p.ergo 1:26+11: S109 value-tied fact clause waits for VF-1-FACTS-CHECK r2 (facts.md)
 2026-11-30 silent miss: S109 missing in neg refinements seed 9: p.ergo 3:27+11: S109 value-tied fact clause waits for VF-1-FACTS-CHECK r2 (facts.md)
 
-# == S104 context.go:267 "%s.%s is not an exported context of package %s": 4 sites; smallest program, internal/selfhostcheck/testdata/agree/neg-cross/use:
+# == S104 context.go:267 "%s.%s is not an exported context of package %s": 4 sites; smallest program, conformance/check/agree/neg-cross/use:
 #   
-2026-11-30 silent miss: S104 extra in internal/selfhostcheck/testdata/agree/neg-cross/use: use.neg.ergo 23:11+3: S104 lib.ctx is not an exported declaration of package agreenegcross/lib
-2026-11-30 silent miss: S104 extra in internal/selfhostcheck/testdata/agree/neg-cross/use: use.neg.ergo 27:11+4: S104 lib.Nope is not an exported declaration of package agreenegcross/lib
-2026-11-30 silent miss: S104 missing in internal/selfhostcheck/testdata/agree/neg-cross/use: use.neg.ergo 23:11+3: S104 lib.ctx is not an exported context of package agreenegcross/lib
-2026-11-30 silent miss: S104 missing in internal/selfhostcheck/testdata/agree/neg-cross/use: use.neg.ergo 27:11+4: S104 lib.Nope is not an exported context of package agreenegcross/lib
+2026-11-30 silent miss: S104 extra in conformance/check/agree/neg-cross/use: use.neg.ergo 23:11+3: S104 lib.ctx is not an exported declaration of package agreenegcross/lib
+2026-11-30 silent miss: S104 extra in conformance/check/agree/neg-cross/use: use.neg.ergo 27:11+4: S104 lib.Nope is not an exported declaration of package agreenegcross/lib
+2026-11-30 silent miss: S104 missing in conformance/check/agree/neg-cross/use: use.neg.ergo 23:11+3: S104 lib.ctx is not an exported context of package agreenegcross/lib
+2026-11-30 silent miss: S104 missing in conformance/check/agree/neg-cross/use: use.neg.ergo 27:11+4: S104 lib.Nope is not an exported context of package agreenegcross/lib
 
 # == S108 bindings.go:156 "%s is already bound in an enclosing scope of this function; choose another name (no shadowing)": 4 sites; smallest program, neg scopes seed 4:
 #   type Sq1 { Gq1() int }
@@ -3029,10 +3027,10 @@
 2026-11-30 silent miss: S108 missing in neg operators seed 15: p.ergo 1:40+5: S108 a duration is not multiplied or divided by an integer; write duration(int64(d) * int64(n))
 2026-11-30 silent miss: S108 missing in neg operators seed 6: p.ergo 1:40+5: S108 a duration is not multiplied or divided by an integer; write duration(int64(d) * int64(n))
 
-# == S104 decl.go:771 "unknown package %q: %s": 2 sites; smallest program, internal/selfhostcheck/testdata/agree/neg-cross/miss:
+# == S104 decl.go:771 "unknown package %q: %s": 2 sites; smallest program, conformance/check/agree/neg-cross/miss:
 #   
-2026-11-30 silent miss: S104 extra in internal/selfhostcheck/testdata/agree/neg-cross/miss: miss.neg.ergo 1:8+21: S104 unknown package "agreenegcross/nowhere"
-2026-11-30 silent miss: S104 missing in internal/selfhostcheck/testdata/agree/neg-cross/miss: miss.neg.ergo 1:8+21: S104 unknown package "agreenegcross/nowhere": no folder nowhere in module agreenegcross
+2026-11-30 silent miss: S104 extra in conformance/check/agree/neg-cross/miss: miss.neg.ergo 1:8+21: S104 unknown package "agreenegcross/nowhere"
+2026-11-30 silent miss: S104 missing in conformance/check/agree/neg-cross/miss: miss.neg.ergo 1:8+21: S104 unknown package "agreenegcross/nowhere": no folder nowhere in module agreenegcross
 
 # == S108 decl.go:722 "%s is a keyword; import the package under another name: %s": 2 sites; smallest program, neg declarations seed 19:
 #   import func
@@ -3136,9 +3134,9 @@
 
 # ==== EXTRAS: the Ergo-written checker reports where the Go checker does not
 
-# == S110 (Ergo-only): 49 sites; smallest program, internal/selfhostcheck/testdata/agree/neg-cross/use:
+# == S110 (Ergo-only): 49 sites; smallest program, conformance/check/agree/neg-cross/use:
 #   
-2026-11-30 silent miss: S110 extra in internal/selfhostcheck/testdata/agree/neg-cross/use: use.neg.ergo 33:6+1: S110 v is declared and not used
+2026-11-30 silent miss: S110 extra in conformance/check/agree/neg-cross/use: use.neg.ergo 33:6+1: S110 v is declared and not used
 2026-11-30 silent miss: S110 extra in neg calls seed 11: p.ergo 2:6+1: S110 x is declared and not used
 2026-11-30 silent miss: S110 extra in neg calls seed 1: p.ergo 2:6+1: S110 e is declared and not used
 2026-11-30 silent miss: S110 extra in neg contextvalues seed 11: p.ergo 5:6+1: S110 w is declared and not used

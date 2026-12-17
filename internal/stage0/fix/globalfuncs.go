@@ -114,11 +114,17 @@ func GlobalFuncsSource(src, name string) (string, []GlobalFuncRewrite, error) {
 // the package at dir over texts (keyed by absolute file path). Rewrites are
 // kept only when the rewritten package checks with the same diagnostics.
 func GlobalFuncsPackage(dir string, texts map[string]string) (map[string]string, []GlobalFuncRewrite, error) {
+	return globalFuncsPackageIn(nil, dir, texts)
+}
+
+// globalFuncsPackageIn is GlobalFuncsPackage through the run's shared
+// session when there is one.
+func globalFuncsPackageIn(s *stage0front.CheckSession, dir string, texts map[string]string) (map[string]string, []GlobalFuncRewrite, error) {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
 		return texts, nil, err
 	}
-	a, err := stage0front.CheckDirOptions(abs, texts, check.Options{})
+	a, err := checkDirOptions(s, abs, texts, check.Options{})
 	if err != nil {
 		return texts, nil, err
 	}
@@ -134,11 +140,11 @@ func GlobalFuncsPackage(dir string, texts map[string]string) (map[string]string,
 	if err != nil || len(rewrites) == 0 {
 		return out, rewrites, err
 	}
-	before, err := flatVerdict(abs, texts)
+	before, err := flatVerdictIn(s, abs, texts)
 	if err != nil {
 		return texts, nil, err
 	}
-	after, err := flatVerdict(abs, out)
+	after, err := flatVerdictIn(s, abs, out)
 	if err != nil {
 		return texts, nil, err
 	}
@@ -161,7 +167,7 @@ func RunGlobalFuncs(opts Options) (GlobalFuncsReport, error) {
 			return rep, err
 		}
 		stdRoot = abs
-		if err := runGlobalFuncsStd(&rep, stdRoot); err != nil {
+		if err := runGlobalFuncsStd(&rep, stdRoot, opts.Session); err != nil {
 			return rep, err
 		}
 	}
@@ -194,7 +200,7 @@ func RunGlobalFuncs(opts Options) (GlobalFuncsReport, error) {
 			}
 			texts[f] = string(b)
 		}
-		out, rewrites, err := GlobalFuncsPackage(abs, texts)
+		out, rewrites, err := globalFuncsPackageIn(opts.Session, abs, texts)
 		if err != nil {
 			rep.Errs = append(rep.Errs, err.Error())
 			return nil
@@ -258,7 +264,7 @@ func RunGlobalFuncs(opts Options) (GlobalFuncsReport, error) {
 		if err != nil {
 			return rep, err
 		}
-		if err := walkGlobalFuncs(abs, oneFile, func(mod string) error {
+		if err := walkGlobalFuncs(opts.Session, abs, oneFile, func(mod string) error {
 			if stdRoot != "" && mod == stdRoot {
 				return nil
 			}
@@ -268,9 +274,9 @@ func RunGlobalFuncs(opts Options) (GlobalFuncsReport, error) {
 				for _, p := range stdlib.Packages() {
 					doneDir[filepath.Join(stdRoot, filepath.FromSlash(p))] = true
 				}
-				return runGlobalFuncsStd(&rep, stdRoot)
+				return runGlobalFuncsStd(&rep, stdRoot, opts.Session)
 			}
-			targets, err := stage0front.DiscoverPackages(mod)
+			targets, err := discoverPackages(opts.Session, mod)
 			if err != nil {
 				return err
 			}
@@ -309,7 +315,7 @@ func isStdTreeRoot(dir string) bool {
 	return err == nil
 }
 
-func runGlobalFuncsStd(rep *GlobalFuncsReport, stdRoot string) error {
+func runGlobalFuncsStd(rep *GlobalFuncsReport, stdRoot string, s *stage0front.CheckSession) error {
 	for _, pkgPath := range stdlib.Packages() {
 		dir := filepath.Join(stdRoot, filepath.FromSlash(pkgPath))
 		if genmark.Held(dir) {
@@ -341,7 +347,7 @@ func runGlobalFuncsStd(rep *GlobalFuncsReport, stdRoot string) error {
 			continue
 		}
 		if pkgPath == "core" || pkgPath == "option" || pkgPath == "collections" {
-			a, err := stage0front.CheckDirOptions(dir, texts, check.Options{})
+			a, err := checkDirOptions(s, dir, texts, check.Options{})
 			if err != nil {
 				rep.Errs = append(rep.Errs, dir+": "+err.Error())
 				continue
@@ -359,11 +365,11 @@ func runGlobalFuncsStd(rep *GlobalFuncsReport, stdRoot string) error {
 			if len(rewrites) == 0 {
 				continue
 			}
-			before, err := flatVerdict(dir, texts)
+			before, err := flatVerdictIn(s, dir, texts)
 			if err != nil {
 				return err
 			}
-			after, err := flatVerdict(dir, out)
+			after, err := flatVerdictIn(s, dir, out)
 			if err != nil {
 				return err
 			}
@@ -429,7 +435,7 @@ func globalFuncDiagKeys(ds []check.Diagnostic) []string {
 	return out
 }
 
-func walkGlobalFuncs(root string, file func(string) error, module func(string) error) error {
+func walkGlobalFuncs(s *stage0front.CheckSession, root string, file func(string) error, module func(string) error) error {
 	info, err := os.Stat(root)
 	if err != nil {
 		return err
@@ -457,7 +463,7 @@ func walkGlobalFuncs(root string, file func(string) error, module func(string) e
 				if err := module(path); err != nil {
 					return err
 				}
-				if targets, err := stage0front.DiscoverPackages(path); err == nil {
+				if targets, err := discoverPackages(s, path); err == nil {
 					for _, t := range targets {
 						packaged[t.Dir] = true
 					}

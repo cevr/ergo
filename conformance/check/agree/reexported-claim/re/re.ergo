@@ -1,0 +1,11 @@
+import reexportedclaim/base
+
+// re re-exports base's Ops and Box under its own names, as std testing
+// re-exports std testing/allocs.
+type Ops = base.Ops
+
+type Boxed = base.Box
+
+func NewBoxed() Boxed {
+	base.New()
+}

@@ -4,15 +4,18 @@
 /* Linux system-call numbers the runtime makes, by architecture: amd64's
    own table, arm64's the generic one (asm-generic/unistd.h). arm64 has no
    open, pipe or arch_prctl: openat, pipe2, and the thread pointer is
-   TPIDR_EL0, which user code sets itself. */
+   TPIDR_EL0, which user code sets itself. Darwin has no numbers to
+   define: ergo_sys_darwin.c makes each call as the libSystem function
+   of the same name, and nothing there goes through a number. */
 
-#if defined(__x86_64__)
+#if defined(__x86_64__) && !defined(__APPLE__)
 enum {
     ERGO_NR_READ = 0,
     ERGO_NR_WRITE = 1,
     ERGO_NR_CLOSE = 3,
     ERGO_NR_RT_SIGPROCMASK = 14,
     ERGO_NR_MMAP = 9,
+    ERGO_NR_MPROTECT = 10,
     ERGO_NR_MUNMAP = 11,
     ERGO_NR_IOCTL = 16,
     ERGO_NR_SCHED_YIELD = 24,
@@ -36,9 +39,14 @@ enum {
     ERGO_NR_PRLIMIT64 = 302,
     ERGO_NR_IO_URING_SETUP = 425,
     ERGO_NR_IO_URING_ENTER = 426,
-    ERGO_NR_IO_URING_REGISTER = 427
+    ERGO_NR_IO_URING_REGISTER = 427,
+    ERGO_NR_RT_SIGACTION = 13,
+    ERGO_NR_KILL = 62,
+    ERGO_NR_FCNTL = 72,
+    ERGO_NR_FTRUNCATE = 77,
+    ERGO_NR_MEMFD_CREATE = 319
 };
-#elif defined(__aarch64__)
+#elif defined(__aarch64__) && !defined(__APPLE__)
 enum {
     ERGO_NR_EVENTFD2 = 19,
     ERGO_NR_IOCTL = 29,
@@ -63,11 +71,17 @@ enum {
     ERGO_NR_MUNMAP = 215,
     ERGO_NR_CLONE = 220,
     ERGO_NR_MMAP = 222,
+    ERGO_NR_MPROTECT = 226,
     ERGO_NR_MADVISE = 233,
     ERGO_NR_PRLIMIT64 = 261,
     ERGO_NR_IO_URING_SETUP = 425,
     ERGO_NR_IO_URING_ENTER = 426,
-    ERGO_NR_IO_URING_REGISTER = 427
+    ERGO_NR_IO_URING_REGISTER = 427,
+    ERGO_NR_RT_SIGACTION = 134,
+    ERGO_NR_KILL = 129,
+    ERGO_NR_FCNTL = 25,
+    ERGO_NR_FTRUNCATE = 46,
+    ERGO_NR_MEMFD_CREATE = 279
 };
 #endif
 

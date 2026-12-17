@@ -350,7 +350,7 @@ law MarkerRoundTrips(body string) {
 	d1 == d2 && FormatMarker(m2) == text
 }
 
-test MarkerHoldsOnlyOwnFolderAndRejectsEdits {
+law MarkerHoldsOnlyOwnFolderAndRejectsEdits(seed bool) {
 	let mem = fstest.NewMemory()
 	let m = GenMarker{
 		Kind:      "api",
@@ -378,4 +378,5 @@ test MarkerHoldsOnlyOwnFolderAndRejectsEdits {
 		assert !CheckMarkerDir("/ws/svcapi")
 		assert StaleFiles("/ws/svcapi", files, texts, m) == []string{"/ws/svcapi/api.ergo"}
 	}
+	seed == seed
 }

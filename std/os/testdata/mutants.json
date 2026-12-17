@@ -26,6 +26,18 @@
       ]
     },
     {
+      "name": "os-num-cpu-floor-drops-to-zero",
+      "origin": "wf10 STD-OS-NUM-CPU-REPLACES-IMPORT-GO-RUNTIME r1",
+      "file": "std/os/os.ergo",
+      "decl": "numCPUFloor",
+      "from": "\tif n < 1 { 1 } else { n }\n",
+      "to": "\tif n < 1 { 0 } else { n }\n",
+      "rule": "NumCPU answers at least one processor: a failed or empty affinity mask counts none, and Go's runtime.NumCPU promises at least one.",
+      "killers": [
+        "std/os:law:NumCPUIsAtLeastOne"
+      ]
+    },
+    {
       "name": "os-home-body-ignores-home",
       "origin": "wf10 NB2-FRONT-POLY r4 (os native bodies)",
       "file": "std/os/self.ergo",
@@ -35,6 +47,58 @@
       "rule": "HomeDir is $HOME, as Go's os.UserHomeDir on Unix.",
       "killers": [
         "std/os:law:SelfAgreesWithGo"
+      ]
+    },
+    {
+      "name": "os-exit-status-zero-fails",
+      "origin": "wf10 STD-OS-EXIT-STATUS-DROPS-IMPORT-GO-OS-IN-ENTRIES",
+      "file": "std/os/os.ergo",
+      "decl": "ExitStatus",
+      "from": "\tif code == 0 {\n",
+      "to": "\tif code != 0 {\n",
+      "rule": "ExitStatus returns for code 0 and fails Exit for every non-zero code (law ExitStatusReturnsZeroAndMapsNonZeroToCode).",
+      "killers": [
+        "std/os:law:ExitStatusReturnsZeroAndMapsNonZeroToCode"
+      ]
+    },
+    {
+      "name": "os-exit-status-out-of-range-clamps-wrong",
+      "origin": "wf10 STD-OS-EXIT-STATUS-DROPS-IMPORT-GO-OS-IN-ENTRIES",
+      "file": "std/os/os.ergo",
+      "decl": "ExitStatus",
+      "from": "\t\treturn Exit{Code: 1, Message: \"\"}\n",
+      "to": "\t\treturn Exit{Code: 2, Message: \"\"}\n",
+      "rule": "A computed status no Code admits (126, 127, 128, 193, 255, -5) fails Exit{Code: 1, Message: \"\"}, not another Code (law ExitStatusReturnsZeroAndMapsNonZeroToCode).",
+      "killers": [
+        "std/os:law:ExitStatusReturnsZeroAndMapsNonZeroToCode"
+      ]
+    },
+    {
+      "name": "std1a-refined-exit-field",
+      "origin": "STD1a",
+      "file": "std/os/os.ergo",
+      "from": "extern go github.com/cevr/ergo/runtime/v1.Code type Code int where (1 <= it && it <= 125) || (129 <= it && it <= 192)",
+      "to": "extern go github.com/cevr/ergo/runtime/v1.Code type Code int where (0 <= it && it <= 192)",
+      "rule": "Exit's Code field accepts only values of its refined failure-status type: ParseCode admits exactly 1..125 and 129..192 (never 0, never 126..128), and an Exit built from a parsed status carries it as a Code (law ExitCodeIsRefined).",
+      "killers": [
+        "std/os:law:ExitCodeIsRefined"
+      ],
+      "anchor": {
+        "tests": [
+          "std/os:law:ExitCodeIsRefined"
+        ]
+      }
+    },
+    {
+      "name": "os-test-source-names-the-flag",
+      "origin": "wf10 NB2-CODEC-LAW-FIXTURES-LOAD-REAL-STD",
+      "file": "std/os/os.ergo",
+      "decl": "sourceOf",
+      "from": "\t\t\treturn args[i+1]\n",
+      "to": "\t\t\treturn args[i]\n",
+      "rule": "TestSource is the value that follows --source among the process's arguments, not the flag itself; with the flag a test that climbs from its source (fs.NewTestStd) finds no std. (law fs testStdCheck.TestStdConfinesToStdAndRefusesEscape)",
+      "killers": [
+        "std/fs:law:testStdCheck.TestStdConfinesToStdAndRefusesEscape"
       ]
     }
   ]

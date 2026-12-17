@@ -3,6 +3,7 @@ package selfhostcheck
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -62,64 +63,227 @@ func programTargets(t *testing.T) []string {
 	return out
 }
 
-// goProgramLines is the Go checker's diagnostics of target as `ergo check
-// --json --fresh TARGET` run at the repository root reports them (its
-// own process, as a user runs it), each file relative to the repository
-// root. A run that writes no report is one diagnostic E_LOAD.
-//
-// The job count is fixed at 4. The Go checker's --json fan-out rechecks
-// each package's import closure in each job, so its peak grows with the
-// job count, and the default count follows the host's cores
-// (min(GOMAXPROCS, 8)). Fixing it keeps the 2 GiB budget independent of
-// the host. At b5ff1c511 over compiler/..., 8 jobs peak at 1,947,116 KiB
-// and 4 jobs at 1,198,112 KiB, with byte-equal output.
-func goProgramLines(t *testing.T, ctx context.Context, ergo, target string) []checkLine {
+// programBatchSize is how many targets one Go-checker run checks. A batch
+// is one process (one memory bound) for its targets, so the run count
+// falls from one per target to one per batch, while the fixed -j 4 still
+// fans its packages out over four jobs. It stays small enough that a
+// batch's command line and a chunk's per-target re-run stay cheap.
+const programBatchSize = 32
+
+// checkDoc is one "ergo check --json" document: the package it reports and
+// its diagnostics.
+type checkDoc struct {
+	Source struct {
+		URI string `json:"uri"`
+	} `json:"source"`
+	Diagnostics []struct {
+		Code    string `json:"code"`
+		File    string `json:"file"`
+		Message string `json:"message"`
+		Span    struct {
+			Line   int `json:"line"`
+			Column int `json:"column"`
+			Length int `json:"length"`
+		} `json:"span"`
+	} `json:"diagnostics"`
+}
+
+// dir is the folder the document reports, without its file:// prefix.
+func (d checkDoc) dir() string {
+	return strings.TrimPrefix(d.Source.URI, "file://")
+}
+
+// lines is the document's diagnostics as checkLine lines, under the root
+// of the target that owns the package, each line once (an importer's
+// report repeats an imported package's diagnostic).
+func (d checkDoc) lines(root string, seen map[string]bool) []checkLine {
+	dir := d.dir()
+	var out []checkLine
+	for _, x := range d.Diagnostics {
+		l := checkLine{File: rel(goFile(dir, root, x.File)), Line: x.Span.Line, Col: x.Span.Column, Len: x.Span.Length, Code: x.Code, Message: x.Message}
+		if !seen[l.String()] {
+			seen[l.String()] = true
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// runCheckJSON runs "ergo check --json --fresh -j 4 TARGETS..." at the
+// repository root, its own process, under the package's memory bound, and
+// returns its stdout, its stderr and its error. The job count is fixed at
+// 4: the Go checker's --json fan-out rechecks each package's import
+// closure in each job, so its peak grows with the job count, and the
+// default count follows the host's cores (min(GOMAXPROCS, 8)). Fixing it
+// keeps the 2 GiB budget independent of the host. At b5ff1c511 over
+// compiler/..., 8 jobs peak at 1,947,116 KiB and 4 jobs at 1,198,112 KiB,
+// with byte-equal output.
+func runCheckJSON(t *testing.T, ctx context.Context, ergo string, targets []string) (string, string, error) {
+	t.Helper()
 	limit, err := proclimit.Limit(os.Environ(), proclimit.DefaultLimit)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.CommandContext(ctx, ergo, "check", "--json", "--fresh", "-j", "4", target)
+	cmd := exec.CommandContext(ctx, ergo, append([]string{"check", "--json", "--fresh", "-j", "4"}, targets...)...)
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.Dir = repoRoot()
 	var stdout, stderr strings.Builder
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	runErr := proclimit.Run(cmd, limit)
+	return stdout.String(), stderr.String(), runErr
+}
+
+// stoppedByDeadline names a run ctx ended: when ctx is done the run was
+// cut by the test's deadline (go test's -timeout, through testwait's
+// context), and its name is that cut -- never an E_LOAD diagnostic a run
+// that wrote no report would otherwise earn, multiplied over every
+// program the cut run never reached.
+func stoppedByDeadline(ctx context.Context, target string) error {
+	if ctx.Err() != nil {
+		return fmt.Errorf("the Go check of %s was stopped by the test's deadline: %w", target, ctx.Err())
+	}
+	return nil
+}
+
+// goProgramLines is the Go checker's diagnostics of target as `ergo check
+// --json --fresh TARGET` run at the repository root reports them (its
+// own process, as a user runs it), each file relative to the repository
+// root. A run that writes no report is one diagnostic E_LOAD. A run ctx
+// ended fails the test once, by stoppedByDeadline's name, never as that
+// E_LOAD line.
+//
+// runCheckJSON fixes the job count at 4 and bounds the run's memory.
+func goProgramLines(t *testing.T, ctx context.Context, ergo, target string) []checkLine {
+	t.Helper()
+	out, err := goProgramLinesResult(t, ctx, ergo, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// goProgramLinesResult is goProgramLines returning the cut as its error
+// instead of failing t, so a test can assert the cut is named and no
+// E_LOAD line is reported: a run that writes no report is one E_LOAD
+// diagnostic, unless ctx is done, in which case the error is
+// stoppedByDeadline's and the lines are nil.
+func goProgramLinesResult(t *testing.T, ctx context.Context, ergo, target string) ([]checkLine, error) {
+	t.Helper()
+	stdout, stderr, runErr := runCheckJSON(t, ctx, ergo, []string{target})
+	if err := stoppedByDeadline(ctx, target); err != nil {
+		return nil, err
+	}
 	root := filepath.Join(repoRoot(), strings.TrimSuffix(target, "/..."))
 	seen := map[string]bool{}
 	var out []checkLine
-	dec := json.NewDecoder(strings.NewReader(stdout.String()))
+	dec := json.NewDecoder(strings.NewReader(stdout))
 	for {
-		var doc struct {
-			Source struct {
-				URI string `json:"uri"`
-			} `json:"source"`
-			Diagnostics []struct {
-				Code    string `json:"code"`
-				File    string `json:"file"`
-				Message string `json:"message"`
-				Span    struct {
-					Line   int `json:"line"`
-					Column int `json:"column"`
-					Length int `json:"length"`
-				} `json:"span"`
-			} `json:"diagnostics"`
-		}
+		var doc checkDoc
 		if err := dec.Decode(&doc); err != nil {
-			if err != io.EOF || len(out) == 0 && runErr != nil && stdout.Len() == 0 {
-				out = append(out, checkLine{File: strings.TrimSuffix(target, "/..."), Line: 1, Col: 1, Code: "E_LOAD", Message: firstLine(stderr.String())})
+			if err != io.EOF || len(out) == 0 && runErr != nil && stdout == "" {
+				out = append(out, checkLine{File: strings.TrimSuffix(target, "/..."), Line: 1, Col: 1, Code: "E_LOAD", Message: firstLine(stderr)})
 			}
-			return out
+			return out, nil
 		}
-		dir := strings.TrimPrefix(doc.Source.URI, "file://")
-		for _, d := range doc.Diagnostics {
-			l := checkLine{File: rel(goFile(dir, root, d.File)), Line: d.Span.Line, Col: d.Span.Column, Len: d.Span.Length, Code: d.Code, Message: d.Message}
-			if !seen[l.String()] {
-				seen[l.String()] = true
-				out = append(out, l)
+		out = append(out, doc.lines(root, seen)...)
+	}
+}
+
+// goProgramLinesBatch is goProgramLines for every target, in runs of at
+// most batchSize targets: the map from target to its diagnostics is the
+// one per-target runs make, each target present (a clean target's nil
+// lines included). A run ctx ended fails the test once, by
+// stoppedByDeadline's name, never as an E_LOAD line per target.
+func goProgramLinesBatch(t *testing.T, ctx context.Context, ergo string, targets []string, batchSize int) map[string][]checkLine {
+	t.Helper()
+	if batchSize < 1 {
+		batchSize = 1
+	}
+	out := map[string][]checkLine{}
+	for start := 0; start < len(targets); start += batchSize {
+		chunk := targets[start:min(start+batchSize, len(targets))]
+		got, ok, err := goProgramLinesChunk(t, ctx, ergo, chunk)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !ok {
+			got = map[string][]checkLine{}
+			for _, tg := range chunk {
+				got[tg] = goProgramLines(t, ctx, ergo, tg)
 			}
+		}
+		for _, tg := range chunk {
+			out[tg] = got[tg]
 		}
 	}
+	return out
+}
+
+// goProgramLinesChunk is one run of goProgramLinesBatch: the chunk's
+// targets in one check, each document attributed to the target whose
+// folder holds its package. Its false return says the output is not
+// attributable as a whole -- a document that is not JSON, one that belongs
+// to no target, or a run that wrote nothing at all -- and the caller re-runs
+// the chunk per target. A target of the chunk that printed no document (a
+// load failure prints none) is re-run here, so its E_LOAD diagnostic is
+// the per-target one. Its error return is stoppedByDeadline's cut when
+// ctx is done: the caller fails by that name once, instead of re-running
+// the chunk per target into an E_LOAD line each.
+func goProgramLinesChunk(t *testing.T, ctx context.Context, ergo string, targets []string) (map[string][]checkLine, bool, error) {
+	t.Helper()
+	stdout, _, runErr := runCheckJSON(t, ctx, ergo, targets)
+	if err := stoppedByDeadline(ctx, strings.Join(targets, " ")); err != nil {
+		return nil, false, err
+	}
+	roots := make(map[string]string, len(targets))
+	for _, tg := range targets {
+		roots[filepath.Join(repoRoot(), strings.TrimSuffix(tg, "/..."))] = tg
+	}
+	got := map[string][]checkLine{}
+	seen := map[string]map[string]bool{}
+	dec := json.NewDecoder(strings.NewReader(stdout))
+	for {
+		var doc checkDoc
+		if err := dec.Decode(&doc); err != nil {
+			if err != io.EOF {
+				return nil, false, nil
+			}
+			break
+		}
+		root, tg, ok := owner(doc.dir(), roots)
+		if !ok {
+			return nil, false, nil
+		}
+		if seen[tg] == nil {
+			seen[tg] = map[string]bool{}
+		}
+		got[tg] = append(got[tg], doc.lines(root, seen[tg])...)
+	}
+	if len(got) == 0 && runErr != nil && stdout == "" {
+		return nil, false, nil
+	}
+	for _, tg := range targets {
+		if _, ok := got[tg]; !ok {
+			got[tg] = goProgramLines(t, ctx, ergo, tg)
+		}
+	}
+	return got, true, nil
+}
+
+// owner is the root and target that own a package's folder dir: the
+// longest root dir is inside, so a target nested in another target's
+// folder owns its own documents.
+func owner(dir string, roots map[string]string) (root, target string, ok bool) {
+	for r, tg := range roots {
+		if dir != r && !strings.HasPrefix(dir, r+string(filepath.Separator)) {
+			continue
+		}
+		if !ok || len(r) > len(root) {
+			root, target, ok = r, tg, true
+		}
+	}
+	return root, target, ok
 }
 
 // goFile is the file a report names: relative to its package's folder dir,

@@ -114,11 +114,13 @@ func pick(n int, count int) int { ((n % count) + count) % count }
 // bounceOf draws a bounce in [0, 0.5] in steps of 0.01.
 func bounceOf(n int) float64 { float64(pick(n, 51)) / 100.0 }
 
-// EndsAtTarget: a clip that does not repeat is at its target from its end on, whatever its
-// curve (a spring is 0.001 short of it at its duration; the clip is not).
+// EndsAtTarget: a clip that does not repeat is at its target at its end time and at every
+// time after it, whatever its curve (a spring is 0.001 short of it at its duration; the clip
+// is not).
 law EndsAtTarget(from int, to int, kind int, over int, delay int, after int) {
 	let c = clipOf(from, to, kind, over, delay, false)
-	At(c, c.Delay+c.Over+duration(int64(pick(after, 5000))*1000000), false) == c.To
+	let end = c.Delay + c.Over
+	At(c, end, false) == c.To && At(c, end+duration(int64(pick(after, 5000))*1000000), false) == c.To
 }
 
 // ReducedIsStill: under reduced motion every clip, a repeating one too, is at its still value

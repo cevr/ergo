@@ -106,6 +106,32 @@ func Answer[R](r http.Request, mount string, handle own func(tag string, payload
 	}
 }
 
+// FramedAnswerStreamsExitLines: an ndjson batch is answered through
+// http.Stream as one flushed Exit line per call, with the ndjson
+// content type, not as one buffered json array of Exits (rpc.md
+// rule 2), whatever the payloads are.
+law FramedAnswerStreamsExitLines(payload string) {
+	let heldPayload = Encode("held:" + payload)
+	let echoPayload = Encode(payload)
+	let batch = request("0", "Hold", heldPayload) + "\n" + request("1", "Echo", echoPayload) + "\n"
+	let r = http.Request{Method: "POST", Path: "/rpc/", RawPath: "/rpc/", Query: []http.Field{}, Header: []http.Field{http.Field{Name: "Content-Type", Value: "application/x-ndjson"}}, Body: http.Buffered{Text: batch}}
+	let response = with context { http.Streaming: http.NewRecorder() } {
+		Answer(r, "/rpc", func(tag string, p string) string fails Failed { p }) catch {
+		case http.Started:
+			http.Response{Status: 0, Header: []http.Field{}, Body: "started"}
+		}
+	}
+	let contentType = match http.Header(response.Header, "Content-Type") {
+	case option.Some as c:
+		c.Value
+	case option.None:
+		""
+	}
+	let heldLine = "{\"_tag\":\"Exit\",\"requestId\":0,\"exit\":{\"_tag\":\"Success\",\"value\":" + heldPayload + "}}\n"
+	let echoLine = "{\"_tag\":\"Exit\",\"requestId\":1,\"exit\":{\"_tag\":\"Success\",\"value\":" + echoPayload + "}}\n"
+	response.Status == 200 && contentType == "application/x-ndjson" && strings.Contains(response.Body, heldLine) && strings.Contains(response.Body, echoLine)
+}
+
 func textType() http.Field { http.Field{Name: "Content-Type", Value: "text/plain; charset=utf-8"} }
 
 // defect is the answer to a body that is not Effect RPC's: a 200 whose one

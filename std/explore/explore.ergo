@@ -4,6 +4,8 @@
 // under many schedules; when one fails, it prints the failing test again
 // with its schedule, as a test that starts with Replay.
 
+import task
+
 // Replay makes the next scheduling points of an explored run follow
 // schedule: the tasks to pick, by spawn path, relative to the calling task
 // ("0" is the caller, "0.k" the k-th task it starts after the call). A
@@ -13,3 +15,29 @@
 // does nothing and the test runs under Go's. Prior art: shuttle's
 // replay(f, schedule), Coyote's replay of a trace, Loom's checkpoint file.
 extern go github.com/cevr/ergo/runtime/v1.ExploreReplay func Replay(schedule []string)
+
+// replayBody is Replay's body on the native route, the same no-op a plain
+// run gets from runtime/v1/explore_off.go:16. The native route has no
+// controlled scheduler, so the body reads nothing: a schedule naming a
+// task that never starts is not a defect, and a task started after Replay
+// still runs. A native controlled scheduler is the explorer's own future
+// unit, not this row.
+func replayBody(schedule []string) {}
+
+// ReplayWithoutAnExplorerDoesNothing holds replayBody to explore_off.go:16:
+// one call with a schedule returns without reading it, and the task
+// started after the call still runs. Nothing is drawn, so the case is
+// fixed: the body reads nothing. It calls the body, not the extern: the
+// Go binding has no result to compare, and a call of it is no verdict at
+// check time (the evaluator skips a Go function), which would leave every
+// later law of the package unrun under TestStdExploreLawsRun.
+law ReplayWithoutAnExplorerDoesNothing() {
+	replayBody([]string{"0.k"})
+	let t = task.Go() { 1 }
+	match task.OutcomeOf(t) {
+	case task.Done[int] as d:
+		d.Value == 1
+	case _:
+		false
+	}
+}

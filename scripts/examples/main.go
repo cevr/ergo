@@ -80,11 +80,12 @@ type config struct {
 	// test, an explore search and its replay) only when it hangs: those
 	// legs build Go and end by themselves, so their time follows the
 	// host's load and is no verdict (AGENTS.md, Tests).
-	testTimeout time.Duration
-	budget      time.Duration
-	record      bool
-	check       bool
-	lawless     bool
+	testTimeout     time.Duration
+	budget          time.Duration
+	maxInstructions uint64
+	record          bool
+	check           bool
+	lawless         bool
 	// modules runs only the modules of modules/ (MK0), the names being
 	// modules; without it a run with no names runs every module too.
 	modules bool
@@ -332,8 +333,13 @@ func defaultJobs() int {
 // leg end by themselves, and their time follows the host's load, so the
 // runner stops one only when it hangs and names the hang; no bound fails a
 // slow one that still runs (AGENTS.md, Tests: a deadline only stops a hung
-// test and names it). A case that must be fast says so with -budget.
+// test and names it). A case that must be fast says so with -max-instructions.
 const hangNet = 15 * time.Minute
+
+// defaultMaxInstructions is the retired user-instruction cap for a case of a
+// default program (calibrated comfortably above qualify/infra-local-dir's
+// ~65M instructions; load stretches CPU/wall time, never user instructions).
+const defaultMaxInstructions uint64 = 25_000_000_000
 
 func parseFlags(args []string, stderr io.Writer) (*config, error) {
 	flags := flag.NewFlagSet("examples", flag.ContinueOnError)
@@ -345,7 +351,8 @@ func parseFlags(args []string, stderr io.Writer) (*config, error) {
 	flags.StringVar(&tags, "tags", "default", "comma-separated tags; selects the programs whose tags hold any of them")
 	flags.DurationVar(&cfg.timeout, "timeout", hangNet, "per case: a safety net that stops a hung case and its process group and names the hang, never a time limit")
 	flags.DurationVar(&cfg.testTimeout, "test-timeout", hangNet, "per ergo check, ergo test, explore search and replay: a safety net that stops a hung one, never a time limit")
-	flags.DurationVar(&cfg.budget, "budget", 5*time.Second, "CPU time (user and system, never wall time) past which a case of a default program fails; tag the program slow")
+	flags.DurationVar(&cfg.budget, "budget", 0, "deprecated no-op (use -max-instructions); kept for callers passing -budget")
+	flags.Uint64Var(&cfg.maxInstructions, "max-instructions", defaultMaxInstructions, "retired user instructions past which a case of a default program fails (0 disables); tag the program slow")
 	flags.BoolVar(&cfg.record, "record", false, "run each selected port's record.sh in place of the built program and write its goldens")
 	flags.BoolVar(&cfg.check, "check", false, "with -record: compare the original's output with the goldens; write nothing")
 	flags.BoolVar(&cfg.lawless, "lawless", false, "report every operation type under examples/ with no law, run nothing, and exit 0")
@@ -560,7 +567,7 @@ func loadProgram(dir, name string, record bool) (*program, []string) {
 		case file == "origin":
 			delete(present, file)
 			problem(originMoved, p.name)
-		case file == "main.ergo" || file == "ergo.laws" || file == "README.md" || file == "tags" || file == "record.sh" || file == expectedSkipsFile || file == exploredFile || strings.HasSuffix(file, ".ergo"):
+		case file == "main.ergo" || file == "ergo.laws" || file == "ergo.cases" || file == "README.md" || file == "tags" || file == "record.sh" || file == expectedSkipsFile || file == exploredFile || strings.HasSuffix(file, ".ergo"):
 			if !entry.Type().IsRegular() {
 				problem("%s is not a regular file", file)
 				continue
@@ -569,7 +576,7 @@ func loadProgram(dir, name string, record bool) (*program, []string) {
 				p.sources = append(p.sources, filepath.Join(dir, file))
 			}
 		default:
-			problem("unexpected %s; a program folder holds main.ergo, README.md, tags and cases/, and may hold record.sh, expected-skips, explored, testdata/, ergo.laws and other .ergo files", file)
+			problem("unexpected %s; a program folder holds main.ergo, README.md, tags and cases/, and may hold record.sh, expected-skips, explored, testdata/, ergo.laws, ergo.cases and other .ergo files", file)
 		}
 	}
 	if !present["main.ergo"] {
@@ -658,7 +665,7 @@ func loadModuleProgram(p *program, entries []os.DirEntry, record bool) (*program
 			}
 			problems = append(problems, packageSources(p, filepath.Join(p.dir, file), file)...)
 		default:
-			problem("unexpected %s; a program of packages holds ergo.mod, cmd/%s/main.ergo, package folders, README.md, tags and cases/, and may hold record.sh, expected-skips, explored, workload, testdata/, ergo.laws, and go.mod, go.sum and ergo.bind/ for its Go packages", file, p.name)
+			problem("unexpected %s; a program of packages holds ergo.mod, cmd/%s/main.ergo, package folders, README.md, tags and cases/, and may hold record.sh, expected-skips, explored, workload, testdata/, ergo.laws, ergo.cases, and go.mod, go.sum and ergo.bind/ for its Go packages", file, p.name)
 		}
 	}
 	if !present["cmd"] {
@@ -851,6 +858,9 @@ func packageAssetSources(p *program, dir, label string, assets map[string]bool) 
 	for _, entry := range entries {
 		name := entry.Name()
 		switch {
+		case entry.IsDir() && name == "testdata":
+			// A package's fixtures and its mutant ledger: no package, as at
+			// the program's root (deps.go skips the folder the same way).
 		case entry.IsDir():
 			problems = append(problems, packageAssetSources(p, filepath.Join(dir, name), label+"/"+name, assets)...)
 		case strings.HasSuffix(name, ".ergo") && entry.Type().IsRegular():
@@ -1260,15 +1270,17 @@ func (r *runner) checkLegs(p *program) {
 // failure is reported at its package as before. A failure fails the
 // program; its cases still run.
 //
-// A program's checked-in law ledger (ergo.laws, runtime.md Tests 10) must
-// be the one its passing ergo test writes: a stale one keeps the reference
-// lowering at the sites it names. ergo test rewrites the file in place, so
-// the runner keeps its bytes, fails the ledger leg when the run changed
-// them, and puts them back: a run of the runner leaves the tree as it was.
+// A program's checked-in law ledger (ergo.laws, runtime.md Tests 10) and
+// stored-cases tape (ergo.cases, Ruling 38: beside ergo.laws at the module
+// root) must be the ones its passing ergo test writes: a stale ledger keeps
+// the reference lowering at the sites it names. ergo test rewrites each
+// file in place, so the runner keeps their bytes, fails the file's leg when
+// the run changed them, and puts them back: a run of the runner leaves the
+// tree as it was. A tape the run writes where none was checked in is
+// removed (it is no failure in this unit: the tree is simply as it was).
 func (r *runner) testProgram(p *program) {
-	ledger := filepath.Join(p.dir, "ergo.laws")
-	kept, err := os.ReadFile(ledger)
-	tracked := err == nil
+	ledger := keepCheckedIn(filepath.Join(p.dir, "ergo.laws"))
+	tape := keepCheckedIn(filepath.Join(p.dir, "ergo.cases"))
 	targets := p.tests
 	if r.cfg.fullTier {
 		targets = p.heavy
@@ -1289,18 +1301,50 @@ func (r *runner) testProgram(p *program) {
 			r.testTarget(p, target, leg)
 		}
 	}
-	if !tracked {
+	r.restoreCheckedIn(p, ledger, "ledger")
+	r.restoreCheckedIn(p, tape, "tape")
+	if !tape.present {
+		if err := os.Remove(tape.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			fmt.Fprintf(r.out, "FAIL %s: tape: ergo test wrote ergo.cases, and the runner could not remove it: %v\n", p.name, err)
+			r.fail(p.name + ": tape")
+		}
+	}
+}
+
+// checkedIn is a file the tree may check in that ergo test rewrites in
+// place, the law ledger ergo.laws and the stored-cases tape ergo.cases.
+// keepCheckedIn keeps the bytes a run must leave as it found them, and
+// restoreCheckedIn reports and undoes a run that changed them.
+type checkedIn struct {
+	path    string
+	kept    []byte
+	present bool
+}
+
+// keepCheckedIn keeps path's bytes, remembering whether the tree checks it
+// in at all.
+func keepCheckedIn(path string) checkedIn {
+	kept, err := os.ReadFile(path)
+	return checkedIn{path: path, kept: kept, present: err == nil}
+}
+
+// restoreCheckedIn puts a checked-in file back as the tree had it and fails
+// leg (the line that names the file) when the run changed its bytes; a file
+// the tree did not check in is left for testProgram to remove.
+func (r *runner) restoreCheckedIn(p *program, f checkedIn, leg string) {
+	if !f.present {
 		return
 	}
-	if now, err := os.ReadFile(ledger); err == nil && bytes.Equal(now, kept) {
+	if now, err := os.ReadFile(f.path); err == nil && bytes.Equal(now, f.kept) {
 		return
 	}
-	if err := os.WriteFile(ledger, kept, 0o644); err != nil {
-		fmt.Fprintf(r.out, "FAIL %s: ledger: ergo test changed ergo.laws, and the runner could not put it back: %v\n", p.name, err)
+	file := filepath.Base(f.path)
+	if err := os.WriteFile(f.path, f.kept, 0o644); err != nil {
+		fmt.Fprintf(r.out, "FAIL %s: %s: ergo test changed %s, and the runner could not put it back: %v\n", p.name, leg, file, err)
 	} else {
-		fmt.Fprintf(r.out, "FAIL %s: ledger: ergo test changed the checked-in ergo.laws (put back); run ergo test in %s and commit the file it writes\n", p.name, p.dir)
+		fmt.Fprintf(r.out, "FAIL %s: %s: ergo test changed the checked-in %s (put back); run ergo test in %s and commit the file it writes\n", p.name, leg, file, p.dir)
 	}
-	r.fail(p.name + ": ledger")
+	r.fail(p.name + ": " + leg)
 }
 
 // packageDifference is the packages of want that ran does not hold, and
@@ -1329,6 +1373,18 @@ func orNone(names []string) string {
 	return strings.Join(names, " ")
 }
 
+// testTmpdir is a fresh private TMPDIR under the run's scratch, for one
+// ergo test run, batch or single-package alike.
+func (r *runner) testTmpdir() (string, error) {
+	return os.MkdirTemp(r.scratch, "test-tmp-")
+}
+
+// testTmpdirLeft is what a run left in its private TMPDIR.
+func testTmpdirLeft(tmp string) []os.DirEntry {
+	left, _ := os.ReadDir(tmp)
+	return left
+}
+
 // testModule runs every package of the program of packages p in one `ergo
 // test DIR/...` and reports each package's leg, as testTarget does, from
 // its part of the report: the check leg's evaluation against it and its ok
@@ -1343,8 +1399,21 @@ func (r *runner) testModule(p *program) bool {
 	}
 	pattern := filepath.Join(p.dir, "...")
 	report := filepath.Join(r.scratch, "stage-"+p.name+".json")
-	o, err := r.toolWith([]string{stageReportVariable + "=" + report}, r.cfg.timeout*time.Duration(len(p.tests)), "test", pattern)
+	// The batch run gets a TMPDIR of its own, as each testTarget run does
+	// below: a passing run that leaves files in it did not hold Test's
+	// ambient (rows.md), so it is no verdict for any package. Returning
+	// false makes testProgram rerun each package alone, where testTarget
+	// names the package that left them.
+	tmp, err := r.testTmpdir()
+	if err != nil {
+		return false
+	}
+	defer os.RemoveAll(tmp)
+	o, err := r.toolWith([]string{stageReportVariable + "=" + report, "TMPDIR=" + tmp}, r.cfg.timeout*time.Duration(len(p.tests)), "test", pattern)
 	if err != nil || o.OverCap() != "" || o.TimedOut || !o.Passed() {
+		return false
+	}
+	if left := testTmpdirLeft(tmp); len(left) > 0 {
 		return false
 	}
 	// The key hashed each package's own test module (legKey), so the run
@@ -1446,7 +1515,7 @@ func (r *runner) testTarget(p *program, target, leg string) {
 	// The run gets a TMPDIR of its own, which must be empty after it: a
 	// law case or a test under TestAmbient makes its folder there,
 	// and the runner removes each when its case ends (rows.md, Test's ambient).
-	tmp, err := os.MkdirTemp(r.scratch, "test-tmp-")
+	tmp, err := r.testTmpdir()
 	if err != nil {
 		fmt.Fprintf(r.out, "FAIL %s: %s: %v\n", p.name, leg, err)
 		r.fail(p.name + ": " + leg)
@@ -1457,7 +1526,7 @@ func (r *runner) testTarget(p *program, target, leg string) {
 	// Only a run that ended by itself is held to it: a hang or the output
 	// cap stops the group, and the stopped ergo removes nothing, so that
 	// run fails for its own reason below.
-	if left, _ := os.ReadDir(tmp); err == nil && o.Passed() && len(left) > 0 {
+	if left := testTmpdirLeft(tmp); err == nil && o.Passed() && len(left) > 0 {
 		fmt.Fprintf(r.out, "FAIL %s: %s: ergo test left %s in its TMPDIR; each case's folder is removed when the case ends (rows.md, Test's ambient)\n", p.name, leg, left[0].Name())
 		r.fail(p.name + ": " + leg)
 		return
@@ -1603,11 +1672,8 @@ func (r *runner) runCase(p *program, c *testCase, command []string, budgeted boo
 		return
 	}
 	what := v.What
-	// The budget charges CPU time, never wall time: a healthy case under
-	// the host's load takes longer but does no more work (AGENTS.md, Tests:
-	// no wall-clock bounds; owner, 2026-11-12).
-	if budgeted && p.tagged("default") && r.cfg.budget > 0 && o.CPU > r.cfg.budget {
-		what = append(what, fmt.Sprintf("over the default budget %s of CPU time (used %s); tag the program slow", r.cfg.budget, seconds(o.CPU)))
+	if msg := overWorkBudget(p, o, budgeted, r.cfg.maxInstructions); msg != "" {
+		what = append(what, msg)
 	}
 	if len(what) == 0 {
 		fmt.Fprintf(r.out, "ok %s (%s)\n", label, seconds(o.Elapsed))
@@ -1630,6 +1696,17 @@ func (r *runner) printOutput(o outcome, err error) {
 			fmt.Fprintf(r.out, "    %s\n", line)
 		}
 	}
+}
+
+// overWorkBudget reports when a budgeted case of a default program exceeded
+// maxInstructions retired user instructions. When InstructionsMeasured is false
+// (e.g. hosts without perf_event_open or a multiplexed counter), it never falls
+// back to o.CPU seconds or wall time; only the safety-net hang timeout applies.
+func overWorkBudget(p *program, o outcome, budgeted bool, maxInstructions uint64) string {
+	if budgeted && p.tagged("default") && maxInstructions > 0 && o.InstructionsMeasured && o.Instructions > maxInstructions {
+		return fmt.Sprintf("over the default budget %d user instructions (used %d); tag the program slow", maxInstructions, o.Instructions)
+	}
+	return ""
 }
 
 func seconds(d time.Duration) string { return fmt.Sprintf("%.2fs", d.Seconds()) }

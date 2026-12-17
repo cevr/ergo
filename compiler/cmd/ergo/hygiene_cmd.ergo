@@ -1,0 +1,783 @@
+// `ergo verify hygiene`: one checkout's repository hygiene, in pure Ergo.
+// It is the caller of compiler/hygiene (the Ergo twins of the residue
+// rules, internal/residue until NB-7b): CheckRepoHygiene reads the files
+// each Go twin reads and feeds each rule the text its twin judges, so the
+// self-hosted CLI runs the same rules the Go gate runs. A clean checkout
+// prints nothing and exits 0; a finding goes to stderr and the command
+// exits 1; a bad flag or a folder that is no repository root exits 2.
+
+import compiler/hygiene
+import exec
+import filepath
+import fs
+import fstest
+import io
+import option
+import slices
+import strconv
+import strings
+
+// verifyHygieneUsage is the command's usage line.
+let verifyHygieneUsage = "verify hygiene [--root DIR]"
+
+// VerifyHygieneHelp is the command's help page.
+func VerifyHygieneHelp() string {
+	WorkspaceSubHelp("verify hygiene", verifyHygieneUsage, "Run repository hygiene rules in pure Ergo.")
+}
+
+// RunVerifyHygiene runs `ergo verify hygiene` against the ambient host.
+func RunVerifyHygiene(args []string, workDir string) int needs exec.Runner | fs.Files | io.Stdout | io.Stderr {
+	runVerifyHygiene(args, workDir)
+}
+
+func runVerifyHygiene(args []string, workDir string) int needs exec.Runner | fs.Files | io.Stdout | io.Stderr {
+	let mut root = ""
+	let mut rootSet = false
+	let mut wantRoot = false
+	for a in args {
+		if wantRoot {
+			root = a
+			rootSet = true
+			wantRoot = false
+			continue
+		}
+		if a == "--help" || a == "-h" {
+			io.Stdout.Print(VerifyHygieneHelp())
+			return 0
+		}
+		if a == "--root" {
+			wantRoot = true
+			continue
+		}
+		io.Stderr.Eprintln("ergo verify hygiene: unknown argument " + a)
+		return 2
+	}
+	if wantRoot {
+		io.Stderr.Eprintln("ergo verify hygiene: --root needs a directory")
+		return 2
+	}
+	let found = if rootSet {
+		option.Some[string]{Value: root}
+	} else {
+		hygieneRepoRoot(workDir)
+	}
+	let mut at = ""
+	match found {
+	case option.Some[string] as r:
+		at = r.Value
+	case option.None:
+		io.Stderr.Eprintln("ergo verify hygiene: no repository root above " + workDir + ": no GLOSSARY.md and docs/spec")
+		return 2
+	}
+	if !hygieneIsRepoRoot(at) {
+		io.Stderr.Eprintln("ergo verify hygiene: " + at + " is no repository root: it holds no GLOSSARY.md and docs/spec")
+		return 2
+	}
+	let (findings, failure) = CheckRepoHygiene(at)
+	if failure != "" {
+		io.Stderr.Eprintln("ergo verify hygiene: " + failure)
+		return 2
+	}
+	if findings.Len() > 0 {
+		for f in findings {
+			io.Stderr.Eprintln(f)
+		}
+		return 1
+	}
+	0
+}
+
+// hygieneIsRepoRoot reports whether dir holds a GLOSSARY.md file and a
+// docs/spec folder: the two places every rule reads.
+func hygieneIsRepoRoot(dir string) bool needs fs.Files {
+	let glossary = fs.Files.Stat(hygieneAt(dir, "GLOSSARY.md")) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let spec = fs.Files.Stat(hygieneAt(dir, "docs/spec")) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	!glossary.Dir && spec.Dir
+}
+
+// hygieneRepoRoot is the nearest folder above start that is a repository
+// root (hygieneIsRepoRoot), none when the walk reaches the top.
+func hygieneRepoRoot(start string) option.Option[string] needs fs.Files {
+	let mut dir = filepath.Clean(start)
+	for _ in 0..256 {
+		if hygieneIsRepoRoot(dir) {
+			return option.Some[string]{Value: dir}
+		}
+		let parent = filepath.Dir(dir)
+		if parent == dir {
+			return option.None
+		}
+		dir = parent
+	}
+	option.None
+}
+
+// hygieneAt is root joined with a repository-relative path.
+func hygieneAt(root string, rel string) string {
+	if rel == "" {
+		return root
+	}
+	filepath.Join([]string{root, rel})
+}
+
+// hygieneRead is a file's text, "" when it cannot be read: a rule whose
+// file a checkout does not hold judges nothing.
+func hygieneRead(path string) string needs fs.Files {
+	fs.Files.ReadFile(path) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		""
+	}
+}
+
+// hygieneMaybe is a file's text, none when it cannot be read.
+func hygieneMaybe(path string) option.Option[string] needs fs.Files {
+	let text = fs.Files.ReadFile(path) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return option.None
+	}
+	option.Some[string]{Value: text}
+}
+
+// hygieneAppendAll appends every finding of more to out.
+func hygieneAppendAll(out mut []string, more []string) {
+	for m in more {
+		*out = (*out).Append(m)
+	}
+}
+
+// hygieneWalk lists the files under root/rel whose name ends in suffix
+// (every file when suffix is ""), sorted, as repository-relative paths.
+// Dot names and, with pruneTestdata, a testdata folder are skipped:
+// neither is a tracked source a rule judges.
+func hygieneWalk(root string, rel string, suffix string, pruneTestdata bool, out mut []string) needs fs.Files {
+	let names = fs.Files.ReadDir(hygieneAt(root, rel)) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return
+	}
+	for name in slices.Sort(names) {
+		if strings.HasPrefix(name, ".") {
+			continue
+		}
+		let child = rel + "/" + name
+		let st = fs.Files.Stat(hygieneAt(root, child)) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			continue
+		}
+		if st.Dir {
+			if !(pruneTestdata && name == "testdata") {
+				hygieneWalk(root, child, suffix, pruneTestdata, out)
+			}
+			continue
+		}
+		if suffix == "" || strings.HasSuffix(name, suffix) {
+			*out = (*out).Append(child)
+		}
+	}
+}
+
+// hygieneFiles is hygieneWalk's sorted list.
+func hygieneFiles(root string, rel string, suffix string, pruneTestdata bool) []string needs fs.Files {
+	let mut out = []string{}
+	hygieneWalk(root, rel, suffix, pruneTestdata, &out)
+	out = slices.Sort(out)
+	out
+}
+
+// hygieneDirNames is the name of every folder directly under root/rel.
+func hygieneDirNames(root string, rel string) []string needs fs.Files {
+	let names = fs.Files.ReadDir(hygieneAt(root, rel)) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return []string{}
+	}
+	let mut out = []string{}
+	for name in slices.Sort(names) {
+		if strings.HasPrefix(name, ".") {
+			continue
+		}
+		let st = fs.Files.Stat(hygieneAt(root, rel+"/"+name)) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			continue
+		}
+		if st.Dir {
+			out = out.Append(name)
+		}
+	}
+	out
+}
+
+// hygieneTriple is the texts of three files, false when any cannot be read.
+func hygieneTriple(a option.Option[string], b option.Option[string], c option.Option[string]) (string, string, string, bool) {
+	match a {
+	case option.Some[string] as x:
+		match b {
+		case option.Some[string] as y:
+			match c {
+			case option.Some[string] as z:
+				return (x.Value, y.Value, z.Value, true)
+			case option.None:
+			}
+		case option.None:
+		}
+	case option.None:
+	}
+	("", "", "", false)
+}
+
+// CheckRepoHygiene runs every compiler/hygiene rule over the checkout at
+// root and returns their findings, each in its rule's words. The second
+// value names a repository file the run could not read ("" when the run
+// judged the checkout).
+func CheckRepoHygiene(root string) ([]string, string) needs exec.Runner | fs.Files {
+	let (specNames, specTexts, failure) = hygieneSpecFiles(root)
+	if failure != "" {
+		return ([]string{}, failure)
+	}
+	let mut findings = []string{}
+
+	let histAllowPath = "testdata/spec-history-allow.txt"
+	let (histAllow, histProblems) = hygiene.ParseSpecAllow(histAllowPath, hygieneRead(hygieneAt(root, "internal/residue/"+histAllowPath)))
+	hygieneAppendAll(&findings, histProblems)
+	let mut histHits = [][]string{}
+	for text in specTexts {
+		histHits = histHits.Append(hygiene.HistoryHits(text))
+	}
+	hygieneAppendAll(&findings, hygiene.SpecRuleProblems(specNames, histHits, histAllow, histAllowPath, "history in a rule paragraph"))
+
+	let namesAllowPath = "testdata/spec-names-allow.txt"
+	let (namesAllow, namesProblems) = hygiene.ParseSpecAllow(namesAllowPath, hygieneRead(hygieneAt(root, "internal/residue/"+namesAllowPath)))
+	hygieneAppendAll(&findings, namesProblems)
+	let mut retiredHits = [][]string{}
+	for text in specTexts {
+		retiredHits = retiredHits.Append(hygiene.RetiredHits(text))
+	}
+	hygieneAppendAll(&findings, hygiene.SpecRuleProblems(specNames, retiredHits, namesAllow, namesAllowPath, "a retired name"))
+
+	let decisions = hygieneRead(hygieneAt(root, "docs/decisions.md"))
+	for i, name in specNames {
+		hygieneAppendAll(&findings, hygiene.UndecidedAssumptions(name, specTexts[i], decisions))
+	}
+
+	let glossary = hygieneRead(hygieneAt(root, "GLOSSARY.md"))
+	hygieneAppendAll(&findings, hygiene.GlossaryStatusLabels(glossary))
+	hygieneAppendAll(&findings, hygiene.GlossaryWireTerms(glossary))
+
+	for name in hygieneFiles(root, "scripts", ".sh", false) {
+		hygieneAppendAll(&findings, hygiene.WorkScriptRegistryFindings(name, hygieneRead(hygieneAt(root, name))))
+	}
+
+	let (classes, merge, attrs, haveDriverTable) = hygieneTriple(
+		hygieneMaybe(hygieneAt(root, "modules/work/classes/classes.ergo")),
+		hygieneMaybe(hygieneAt(root, "modules/work/work/merge.ergo")),
+		hygieneMaybe(hygieneAt(root, ".gitattributes")),
+	)
+	if haveDriverTable {
+		hygieneAppendAll(&findings, hygiene.DriverTableFindings(classes, merge, attrs))
+	}
+
+	let mut atlasNames = hygieneFiles(root, "modules/atlas", ".ergo", false)
+	atlasNames = slices.Sort(slices.AppendAll(atlasNames, hygieneFiles(root, "examples/atlas", ".ergo", false)))
+	let mut atlasTexts = []string{}
+	for name in atlasNames {
+		atlasTexts = atlasTexts.Append(hygieneRead(hygieneAt(root, name)))
+	}
+	hygieneAppendAll(&findings, hygiene.AtlasKeyRevealFindings(atlasNames, atlasTexts))
+	for i, name in atlasNames {
+		hygieneAppendAll(&findings, hygiene.AtlasLoginMaskFindings(name, atlasTexts[i]))
+	}
+
+	let stdDirs = hygieneDirNames(root, "std")
+	for name in hygieneFiles(root, "modules/work/work", ".ergo", false) {
+		hygieneAppendAll(&findings, hygiene.WorkCoreLanguageFindings(name, hygieneRead(hygieneAt(root, name)), stdDirs))
+	}
+
+	let riftAllowPath = "testdata/rift-allow.txt"
+	let (riftAllow, riftProblems) = hygiene.ParseRiftAllow(riftAllowPath, hygieneRead(hygieneAt(root, "internal/residue/"+riftAllowPath)))
+	hygieneAppendAll(&findings, riftProblems)
+	let mut riftNames = hygieneFiles(root, "scripts", "", false)
+	for doc in []string{"AGENTS.md", "NORTH_STAR.md", "README.md"} {
+		let st = fs.Files.Stat(hygieneAt(root, doc)) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			continue
+		}
+		if !st.Dir {
+			riftNames = riftNames.Append(doc)
+		}
+	}
+	riftNames = slices.Sort(slices.AppendAll(riftNames, hygieneFiles(root, "docs", ".md", false)))
+	let mut riftTexts = []string{}
+	for name in riftNames {
+		riftTexts = riftTexts.Append(hygieneRead(hygieneAt(root, name)))
+	}
+	hygieneAppendAll(&findings, hygiene.RiftFindings(riftNames, riftTexts, riftAllow, riftAllowPath))
+
+	let mut stdTypes = Map[string, bool]{}
+	for pkg in stdDirs {
+		for file in hygieneFiles(root, "std/"+pkg, ".ergo", false) {
+			for decl in hygiene.StdDeclaredTypes(pkg, hygieneRead(hygieneAt(root, file))) {
+				stdTypes[decl] = true
+			}
+		}
+	}
+	for name in hygieneFiles(root, "compiler/nb2", ".ergo", true) {
+		if strings.HasSuffix(name, "_test.ergo") {
+			continue
+		}
+		hygieneAppendAll(&findings, hygiene.Nb2StdTypeFindings(name, hygieneRead(hygieneAt(root, name)), stdTypes))
+	}
+
+	let trackedCmd = exec.New("git", []string{"--no-optional-locks", "ls-files"}).WithDir(root)
+	let trackedRes = exec.Runner.Run(trackedCmd) catch {
+	case exec.NotFound as nf:
+		return ([]string{}, "cannot list tracked files under " + root + ": " + nf.Name + " not found")
+	case exec.Denied as dn:
+		return ([]string{}, "cannot list tracked files under " + root + ": " + dn.Name + " permission denied")
+	case exec.Failed as ff:
+		return ([]string{}, "cannot list tracked files under " + root + ": " + ff.Name + ": " + ff.Reason)
+	}
+	if trackedRes.Status != 0 {
+		return ([]string{}, "cannot list tracked files under " + root + ": git ls-files exited " + strconv.Itoa(trackedRes.Status))
+	}
+	// git's list is slash-separated, so filepath reads it as path does;
+	// present holds every tracked file and each folder above it, as
+	// TopLevelDocLinksResolve builds it.
+	let mut tracked = []string{}
+	let mut goTracked = []string{}
+	let mut present = Map[string, bool]{}
+	for line in strings.Split(trackedRes.Stdout, "\n") {
+		if line == "" {
+			continue
+		}
+		tracked = tracked.Append(line)
+		if strings.HasSuffix(line, ".go") {
+			goTracked = goTracked.Append(line)
+		}
+		present[line] = true
+		let mut dir = filepath.Dir(line)
+		for {
+			if dir == "." || dir == "/" {
+				break
+			}
+			present[dir] = true
+			dir = filepath.Dir(dir)
+		}
+	}
+	hygieneAppendAll(&findings, hygiene.GoLeftFindings(goTracked, hygieneRead(hygieneAt(root, "compiler/hygiene/testdata/go-left.txt")), hygieneRead(hygieneAt(root, "compiler/hygiene/testdata/go-frozen.txt"))))
+	hygieneAppendAll(&findings, hygiene.RunDirFindings(tracked))
+	let mut stdCopyFiles = [](string, string){}
+	for name in tracked {
+		if strings.HasPrefix(name, "examples/") && strings.HasSuffix(name, ".ergo") {
+			stdCopyFiles = stdCopyFiles.Append((name, hygieneRead(hygieneAt(root, name))))
+		}
+	}
+	hygieneAppendAll(&findings, hygiene.StdCopyFindings(stdCopyFiles))
+	let movedText = hygieneRead(hygieneAt(root, "downstream/moved"))
+	let movedAt = ""
+	let (movedLines, movedProblems) = hygiene.ParseMoved(movedText)
+	let mut movedHeads = Map[string, string]{}
+	if movedProblems.Len() == 0 && movedLines.Len() > 0 && movedAt != "" {
+		for l in movedLines {
+			let headCmd = exec.New("git", []string{"--no-optional-locks", "rev-parse", "--verify", "--quiet", "HEAD:" + l.Path}).WithDir(root)
+			let headRes = exec.Runner.Run(headCmd) catch {
+			case exec.NotFound as nf:
+				return ([]string{}, "cannot check moved path " + l.Path + ": " + nf.Name + " not found")
+			case exec.Denied as dn:
+				return ([]string{}, "cannot check moved path " + l.Path + ": " + dn.Name + " permission denied")
+			case exec.Failed as ff:
+				return ([]string{}, "cannot check moved path " + l.Path + ": " + ff.Name + ": " + ff.Reason)
+			}
+			if headRes.Status == 0 {
+				movedHeads[l.Path] = strings.TrimSpace(headRes.Stdout)
+			} else if !(headRes.Status == 1 && headRes.Stdout == "") {
+				findings = findings.Append("\(l.Path): git rev-parse exited \(strconv.Itoa(headRes.Status))")
+			}
+		}
+	}
+	hygieneAppendAll(&findings, hygiene.MovedPathFindings(movedText, movedAt, movedHeads))
+	let mut ratchetFiles = [](string, string){}
+	for name in tracked {
+		if strings.HasSuffix(name, ".ratchet") || (strings.HasSuffix(name, ".ergo") && !strings.Contains("/"+name, "/testdata/")) {
+			ratchetFiles = ratchetFiles.Append((name, hygieneRead(hygieneAt(root, name))))
+		}
+	}
+	hygieneAppendAll(&findings, hygiene.RatchetAndCountTestFindings(ratchetFiles))
+	let mut compilerFiles = [](string, string){}
+	for name in tracked {
+		if strings.HasPrefix(name, "compiler/") && strings.HasSuffix(name, ".ergo") && !strings.Contains("/"+name, "/testdata/") {
+			compilerFiles = compilerFiles.Append((name, hygieneRead(hygieneAt(root, name))))
+		}
+	}
+	hygieneAppendAll(&findings, hygiene.PointerKeyedMapFindings("compiler", compilerFiles))
+	for name in hygiene.DocLinkCheckedFiles(tracked) {
+		hygieneAppendAll(&findings, hygiene.DocLinkFindings(name, hygieneRead(hygieneAt(root, name)), present))
+	}
+	hygieneAppendAll(&findings, hygiene.DocListFindings(tracked, hygieneRead(hygieneAt(root, "internal/residue/testdata/docs.txt"))))
+	for name in hygiene.DocWireCheckedFiles(tracked) {
+		hygieneAppendAll(&findings, hygiene.DocWireFindings(name, hygieneRead(hygieneAt(root, name))))
+	}
+	let buildFiles = hygiene.DocBuildCheckedFiles(tracked)
+	let mut buildTexts = []string{}
+	for name in buildFiles {
+		buildTexts = buildTexts.Append(hygieneRead(hygieneAt(root, name)))
+	}
+	for i, name in buildFiles {
+		hygieneAppendAll(&findings, hygiene.DocBuildFindings(name, buildTexts[i]))
+	}
+	if !hygiene.DocBuildSawBuild(buildFiles, buildTexts) {
+		hygieneAppendAll(&findings, []string{"no README builds cmd/ergo; the rule checks nothing (update or drop it)"})
+	}
+	hygieneAppendAll(&findings, hygiene.StdBootstrapHygieneFindings(root))
+
+	(findings, "")
+}
+
+// hygieneSpecFiles reads every docs/spec/*.md file of root: its base
+// name (the name the rules print) and its text, both in name order.
+func hygieneSpecFiles(root string) ([]string, []string, string) needs fs.Files {
+	let dir = hygieneAt(root, "docs/spec")
+	let entries = fs.Files.ReadDir(dir) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return ([]string{}, []string{}, "cannot list docs/spec under " + root)
+	}
+	let mut names = []string{}
+	let mut texts = []string{}
+	for name in slices.Sort(entries) {
+		if !strings.HasSuffix(name, ".md") {
+			continue
+		}
+		let path = filepath.Join([]string{dir, name})
+		let text = fs.Files.ReadFile(path) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return ([]string{}, []string{}, "cannot read " + path)
+		}
+		names = names.Append(name)
+		texts = texts.Append(text)
+	}
+	if names.Len() == 0 {
+		return ([]string{}, []string{}, "docs/spec under " + root + " holds no .md file")
+	}
+	(names, texts, "")
+}
+
+// hygieneGitScript is the runner a fixture run sees: git ls-files
+// succeeds with the fixture's documents and no tracked .go file, so the
+// go-left rule judges only the rows a fixture plants and the document
+// link rule reads the documents the fixture tracks.
+func hygieneGitScript(trackedOut string) exec.Script {
+	let mut results = Map[string, exec.Result]{}
+	results = results.Put(exec.Key(exec.New("git", []string{"--no-optional-locks", "ls-files"})), exec.Result{Status: 0, Stdout: trackedOut, Stderr: ""})
+	exec.Script{Results: results}
+}
+
+// hygieneRun is one `ergo verify hygiene` run over mem.
+func hygieneRun(mem fstest.Memory, args []string, workDir string) (int, string) {
+	let rec = io.NewRecorder()
+	let code = with context {
+		exec.Runner: hygieneGitScript("GLOSSARY.md\nREADME.md\ndocs/decisions.md\ndocs/spec/one.md\n"),
+		fs.Files:    mem,
+		io.Stdout:   rec,
+		io.Stderr:   rec,
+	} {
+		runVerifyHygiene(args, workDir)
+	}
+	(code, rec.Text())
+}
+
+// hygieneRunWithTracked is one hygiene run whose scripted git
+// ls-files prints trackedOut, for a planted file the run judges only
+// when git lists it as tracked.
+func hygieneRunWithTracked(mem fstest.Memory, trackedOut string, args []string, workDir string) (int, string) {
+	let rec = io.NewRecorder()
+	let code = with context {
+		exec.Runner: hygieneGitScript(trackedOut),
+		fs.Files:    mem,
+		io.Stdout:   rec,
+		io.Stderr:   rec,
+	} {
+		runVerifyHygiene(args, workDir)
+	}
+	(code, rec.Text())
+}
+
+// hygienePut writes one file of the fixture, making its folder.
+func hygienePut(mem fstest.Memory, path string, text string, ok mut bool) {
+	mem.MkdirAll(filepath.Dir(path)) catch {
+	case fs.Denied | fs.Failed:
+		*ok = false
+		return
+	}
+	mem.WriteFile(path, text) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		*ok = false
+	}
+}
+
+// hygieneFixture is a checkout the rule families judge clean: every
+// file a rule reads is there, holding nothing a rule reports.
+func hygieneFixture(ok mut bool) fstest.Memory {
+	let mem = fstest.NewMemory()
+	// The two places a repository root is known by, and the docs the
+	// spec rules read.
+	hygienePut(mem, "/repo/GLOSSARY.md", "# Glossary\n\n**Base** the folder a checkout keeps.\n", ok)
+	hygienePut(mem, "/repo/docs/spec/one.md", "# One\n\nA record states one fact and nothing else.\n", ok)
+	hygienePut(mem, "/repo/docs/decisions.md", "# Decisions\n\nSee [one](spec/one.md) for the record.\n", ok)
+	hygienePut(mem, "/repo/internal/residue/testdata/spec-history-allow.txt", "# files whose rule paragraphs still carry history\n", ok)
+	hygienePut(mem, "/repo/internal/residue/testdata/spec-names-allow.txt", "# files that still use a retired name\n", ok)
+	hygienePut(mem, "/repo/internal/residue/testdata/rift-allow.txt", "# files that measure Rift against work\n", ok)
+	hygienePut(mem, "/repo/internal/residue/testdata/docs.txt", "GLOSSARY.md\t-\tglossary\nREADME.md\t-\treadme\ndocs/decisions.md\t-\tdecisions\ndocs/spec/one.md\t-\tspec\n", ok)
+	hygienePut(mem, "/repo/README.md", "# Repo\n\nCGO_ENABLED=0 go build ./cmd/ergo\n", ok)
+	hygienePut(mem, "/repo/compiler/hygiene/testdata/go-left.txt", "# every tracked .go file named by one row\n", ok)
+	hygienePut(mem, "/repo/compiler/hygiene/testdata/go-frozen.txt", "# the files of the frozen folders\n", ok)
+	hygienePut(mem, "/repo/downstream/moved", "# Paths that moved to their own repository at F.\n", ok)
+	hygienePut(mem, "/repo/scripts/clean.sh", "#!/bin/sh\necho ok\n", ok)
+	// The merge-driver table: work's classes, its settings, and the header
+	// .gitattributes carries.
+	hygienePut(mem, "/repo/modules/work/classes/classes.ergo", "let ClassNames = []string{\"json\", \"toml\"}\n", ok)
+	hygienePut(mem, "/repo/modules/work/work/merge.ergo", "func DriverSettings() [][]string {\n\tlet mut out = [][]string{}\n\tfor c in classes.ClassNames {\n\t\tout = out.Append([]string{\"merge.ergo-\\(c).name\", \"work merge-file \\(c)\"})\n\t\tout = out.Append([]string{\"merge.ergo-\\(c).driver\", \"work merge-file -path %P \\(c) %O %A %B >&2\"})\n\t}\n\tout\n}\n", ok)
+	hygienePut(mem, "/repo/.gitattributes", "#   for c in json toml; do\n#     git config merge.ergo-$c.name \"work merge-file $c\"\n#     git config merge.ergo-$c.driver \"work merge-file -path %P $c %O %A %B >&2\"\n#   done\n**/testdata/mutants.json merge=ergo-json\n", ok)
+	// The places atlas reveals a key, each listed in atlasReveals.
+	hygienePut(mem, "/repo/modules/atlas/credential/keys.ergo", "entries = entries.Append(keyEntry{Family: fam, Key: k.Value.Reveal()})\n\t\tv.Value.Reveal()\nfunc sameKey(a config.Redacted[string], b config.Redacted[string]) bool { a.Reveal() == b.Reveal() }\n", ok)
+	hygienePut(mem, "/repo/modules/atlas/credential/opencode/opencode.ergo", "got.Reveal() == key && oauth.Reveal() == \"\"\n", ok)
+	hygienePut(mem, "/repo/modules/atlas/providers/direct/policy.ergo", "let raw = b.Token.Reveal()\nlet raw = k.Key.Reveal()\n", ok)
+	hygienePut(mem, "/repo/modules/atlas/termstatus/resume.ergo", "hex.Encode(sha256.Sum(body+\":\"+t.secret.Reveal()))\n", ok)
+	// The work core imports std only, std declares one type, and nb2 names
+	// no std type.
+	hygienePut(mem, "/repo/modules/work/work/core.ergo", "import strings\n\nfunc Name() string {\n\tstrings.ToLower(\"A\")\n}\n", ok)
+	hygienePut(mem, "/repo/std/strings/strings.ergo", "type Builder { Text string }\n", ok)
+	hygienePut(mem, "/repo/compiler/nb2/emit/emit.ergo", "// Emit writes a program.\nfunc Emit() string {\n\t\"text\"\n}\n", ok)
+	mem
+}
+
+// hygienePlanted is the clean fixture with one file written over.
+func hygienePlanted(path string, text string) (fstest.Memory, bool) {
+	let mut ok = true
+	let mem = hygieneFixture(&ok)
+	hygienePut(mem, path, text, &ok)
+	(mem, ok)
+}
+
+// VerifyHygieneMatchesRulesAndPassesRepo: `ergo verify hygiene` runs
+// every compiler/hygiene rule family over a checkout and exits 0 on a
+// clean one with nothing printed; a file that breaks a rule makes it print
+// that rule's finding and exit 1; a bad flag and a folder that is no
+// repository root exit 2; and without --root it finds the root by walking
+// up from the work directory. Each rule family has its planted violation.
+// The fixture is fixed, so the law takes no parameter and runs one case.
+law VerifyHygieneMatchesRulesAndPassesRepo() {
+	let mut ok = true
+	let clean = hygieneFixture(&ok)
+	assert ok
+	let (cleanCode, cleanOut) = hygieneRun(clean, []string{"--root", "/repo"}, "/elsewhere")
+	assert cleanCode == 0
+	assert cleanOut == ""
+
+	let (upCode, upOut) = hygieneRun(clean, []string{}, "/repo/docs/spec")
+	assert upCode == 0
+	assert upOut == ""
+
+	let (helpCode, helpOut) = hygieneRun(clean, []string{"--help"}, "/repo")
+	assert helpCode == 0
+	assert strings.Contains(helpOut, "usage: ergo verify hygiene [--root DIR]")
+	let (flagCode, flagOut) = hygieneRun(clean, []string{"--nope"}, "/repo")
+	assert flagCode == 2
+	assert strings.Contains(flagOut, "unknown argument --nope")
+	let (noRootCode, noRootOut) = hygieneRun(clean, []string{"--root", "/nowhere"}, "/repo")
+	assert noRootCode == 2
+	assert strings.Contains(noRootOut, "is no repository root")
+	let (noneCode, noneOut) = hygieneRun(clean, []string{}, "/nowhere")
+	assert noneCode == 2
+	assert strings.Contains(noneOut, "no repository root above /nowhere")
+
+	// A rule paragraph carries no history.
+	let (histMem, histOK) = hygienePlanted("/repo/docs/spec/one.md", "# One\n\nThe rule closes q42 now.\n")
+	assert histOK
+	let (histCode, histOut) = hygieneRun(histMem, []string{"--root", "/repo"}, "/repo")
+	assert histCode == 1
+	assert strings.Contains(histOut, "docs/spec/one.md: history in a rule paragraph (1)")
+
+	// The spec uses one name per form.
+	let (retiredMem, retiredOK) = hygienePlanted("/repo/docs/spec/one.md", "# One\n\nA struct keeps one name.\n")
+	assert retiredOK
+	let (retiredCode, retiredOut) = hygieneRun(retiredMem, []string{"--root", "/repo"}, "/repo")
+	assert retiredCode == 1
+	assert strings.Contains(retiredOut, "docs/spec/one.md: a retired name (1)")
+
+	// An assumption is decided in docs/decisions.md.
+	let token = "q900"
+	let (assumMem, assumOK) = hygienePlanted("/repo/docs/spec/one.md", "# One\n\nThe "+token+" assumption holds.\n")
+	assert assumOK
+	let mut assumFixed = true
+	hygienePut(assumMem, "/repo/internal/residue/testdata/spec-history-allow.txt", "one.md\tSPEC1e\n", &assumFixed)
+	assert assumFixed
+	let (assumCode, assumOut) = hygieneRun(assumMem, []string{"--root", "/repo"}, "/repo")
+	assert assumCode == 1
+	assert strings.Contains(assumOut, "has no docs/decisions.md entry")
+	let mut assumDecided = true
+	hygienePut(assumMem, "/repo/docs/decisions.md", "# Decisions\n\n- "+token+" the owner decides it.\n", &assumDecided)
+	assert assumDecided
+	let (decidedCode, decidedOut) = hygieneRun(assumMem, []string{"--root", "/repo"}, "/repo")
+	assert decidedCode == 0
+	assert decidedOut == ""
+
+	// The glossary defines terms and carries no status label.
+	let (statusMem, statusOK) = hygienePlanted("/repo/GLOSSARY.md", "# Glossary\n\n**Base** the folder a checkout keeps.\n\nThe form (designed) keeps one name.\n")
+	assert statusOK
+	let (statusCode, statusOut) = hygieneRun(statusMem, []string{"--root", "/repo"}, "/repo")
+	assert statusCode == 1
+	assert strings.Contains(statusOut, "GLOSSARY.md:5: a status label \"(designed)\"")
+
+	// The glossary names no term for the construct's old word.
+	let (wireMem, wireOK) = hygienePlanted("/repo/GLOSSARY.md", "# Glossary\n\n**Wire** the old name of a codec.\n")
+	assert wireOK
+	let (wireCode, wireOut) = hygieneRun(wireMem, []string{"--root", "/repo"}, "/repo")
+	assert wireCode == 1
+	assert strings.Contains(wireOut, "GLOSSARY.md:3: the term \"Wire\" names the construct by its old word")
+
+	// A script that registers a work base keeps its scratch: HOME first.
+	let (scriptMem, scriptOK) = hygienePlanted("/repo/scripts/reg.sh", "#!/bin/sh\n\"$WORK\" init base\n")
+	assert scriptOK
+	let (scriptCode, scriptOut) = hygieneRun(scriptMem, []string{"--root", "/repo"}, "/repo")
+	assert scriptCode == 1
+	assert strings.Contains(scriptOut, "scripts/reg.sh runs work init, new or adopt but sets no HOME")
+	let mut scriptFixed = true
+	hygienePut(scriptMem, "/repo/scripts/reg.sh", "#!/bin/sh\nHOME=/tmp\nXDG_DATA_HOME=/tmp/data\n\"$WORK\" init base\n", &scriptFixed)
+	assert scriptFixed
+	let (homedCode, homedOut) = hygieneRun(scriptMem, []string{"--root", "/repo"}, "/repo")
+	assert homedCode == 0
+	assert homedOut == ""
+
+	// The merge-driver table names work's classes in its order.
+	let (driverMem, driverOK) = hygienePlanted("/repo/.gitattributes", "#   for c in toml json; do\n#     git config merge.ergo-$c.name \"work merge-file $c\"\n#     git config merge.ergo-$c.driver \"work merge-file -path %P $c %O %A %B >&2\"\n#   done\n**/testdata/mutants.json merge=ergo-json\n")
+	assert driverOK
+	let (driverCode, driverOut) = hygieneRun(driverMem, []string{"--root", "/repo"}, "/repo")
+	assert driverCode == 1
+	assert strings.Contains(driverOut, "names the classes [toml json], work's classes.ClassNames [json toml]")
+
+	// atlas reveals a key only where atlasReveals lists it.
+	let (keyMem, keyOK) = hygienePlanted("/repo/modules/atlas/termstatus/print.ergo", "let key = k.Value.Reveal()\n")
+	assert keyOK
+	let (keyCode, keyOut) = hygieneRun(keyMem, []string{"--root", "/repo"}, "/repo")
+	assert keyCode == 1
+	assert strings.Contains(keyOut, "modules/atlas/termstatus/print.ergo:1: reveals a key where atlasReveals does not list it")
+
+	// atlas masks every login a printer shows.
+	let (maskMem, maskOK) = hygienePlanted("/repo/examples/atlas/cmd/atlas/view.ergo", "out(\"on login \\(r.Entry.Config.Login) now\")\n")
+	assert maskOK
+	let (maskCode, maskOut) = hygieneRun(maskMem, []string{"--root", "/repo"}, "/repo")
+	assert maskCode == 1
+	assert strings.Contains(maskOut, "prints a login unmasked")
+
+	// The work core reads a language only through the seam.
+	let (seamMem, seamOK) = hygienePlanted("/repo/modules/work/work/api.ergo", "import compiler/check\n")
+	assert seamOK
+	let (seamCode, seamOut) = hygieneRun(seamMem, []string{"--root", "/repo"}, "/repo")
+	assert seamCode == 1
+	assert strings.Contains(seamOut, "modules/work/work/api.ergo:1 imports compiler/check")
+
+	// No script runs Rift for the run.
+	let (riftMem, riftOK) = hygienePlanted("/repo/scripts/plant.sh", "#!/bin/sh\nrift create lane\n")
+	assert riftOK
+	let (riftCode, riftOut) = hygieneRun(riftMem, []string{"--root", "/repo"}, "/repo")
+	assert riftCode == 1
+	assert strings.Contains(riftOut, "runs or names Rift for the run")
+
+	// nb2 names a std type only through std's rows.
+	let (nb2Mem, nb2OK) = hygienePlanted("/repo/compiler/nb2/emit/emit.ergo", "let desc = \"strings.Builder\"\n")
+	assert nb2OK
+	let (nb2Code, nb2Out) = hygieneRun(nb2Mem, []string{"--root", "/repo"}, "/repo")
+	assert nb2Code == 1
+	assert strings.Contains(nb2Out, "compiler/nb2/emit/emit.ergo:1: names the std type \"strings.Builder\"")
+
+	// A relative link in a checked document resolves to a tracked file
+	// or folder: its absent target is a finding and its present one is
+	// none.
+	let (linkMem, linkOK) = hygienePlanted("/repo/docs/decisions.md", "# Decisions\n\nSee [one](spec/one.md) and [gone](gone.md).\n")
+	assert linkOK
+	let (linkCode, linkOut) = hygieneRun(linkMem, []string{"--root", "/repo"}, "/repo")
+	assert linkCode == 1
+	assert strings.Contains(linkOut, "docs/decisions.md:3: [gone](gone.md) does not resolve to a file of the tree")
+	assert !strings.Contains(linkOut, "[one]")
+
+	// The document ledger covers every tracked Markdown file: a tracked
+	// document with no row of docs.txt is a finding.
+	let (docListMem, docListOK) = hygienePlanted("/repo/internal/residue/testdata/docs.txt", "GLOSSARY.md\t-\tglossary\nREADME.md\t-\treadme\ndocs/spec/one.md\t-\tspec\n")
+	assert docListOK
+	let (docListCode, docListOut) = hygieneRun(docListMem, []string{"--root", "/repo"}, "/repo")
+	assert docListCode == 1
+	assert strings.Contains(docListOut, "docs/decisions.md: a document with no row in testdata/docs.txt")
+
+	// A checked document's fenced block spells no retired wire construct.
+	let (docWireMem, docWireOK) = hygienePlanted("/repo/docs/decisions.md", "# Decisions\n\n```\nwith wire { }\n```\n")
+	assert docWireOK
+	let (docWireCode, docWireOut) = hygieneRun(docWireMem, []string{"--root", "/repo"}, "/repo")
+	assert docWireCode == 1
+	assert strings.Contains(docWireOut, "docs/decisions.md:3: the block spells the context construct as wire")
+
+	// A checked document names the tool's build as the tool does.
+	let (docBuildMem, docBuildOK) = hygienePlanted("/repo/docs/decisions.md", "# Decisions\n\nInstall: go install github.com/cevr/ergo/cmd/ergo@v1.2.3\n")
+	assert docBuildOK
+	let (docBuildCode, docBuildOut) = hygieneRun(docBuildMem, []string{"--root", "/repo"}, "/repo")
+	assert docBuildCode == 1
+	assert strings.Contains(docBuildOut, "docs/decisions.md:3: the install command without \"CGO_ENABLED=0 \", unlike the one ergo prints")
+
+	// A tree whose README builds no cmd/ergo fails the build rule's reach.
+	let (noBuildMem, noBuildOK) = hygienePlanted("/repo/README.md", "# Repo\n\nProse.\n")
+	assert noBuildOK
+	let (noBuildCode, noBuildOut) = hygieneRun(noBuildMem, []string{"--root", "/repo"}, "/repo")
+	assert noBuildCode == 1
+	assert strings.Contains(noBuildOut, "no README builds cmd/ergo; the rule checks nothing (update or drop it)")
+
+	// Every tracked .go file is named by one go-left row: a row the
+	// scripted tracked list does not hold is stale.
+	let (goLeftMem, goLeftOK) = hygienePlanted("/repo/compiler/hygiene/testdata/go-left.txt", "scripts/ tool U1 -- a reason\n")
+	assert goLeftOK
+	let (goLeftCode, goLeftOut) = hygieneRun(goLeftMem, []string{"--root", "/repo"}, "/repo")
+	assert goLeftCode == 1
+	assert strings.Contains(goLeftOut, "row scripts/ matches no tracked .go file")
+	// A tracked run-directory path is a run artifact.
+	let (runDirMem, runDirOK) = hygienePlanted("/repo/tmp/out", "out\n")
+	assert runDirOK
+	let (runDirCode, runDirOut) = hygieneRunWithTracked(runDirMem, "GLOSSARY.md\nREADME.md\ndocs/decisions.md\ndocs/spec/one.md\ntmp/out\n", []string{"--root", "/repo"}, "/repo")
+	assert runDirCode == 1
+	assert strings.Contains(runDirOut, "run artifacts must not be tracked: tmp/out")
+	// An example helper copying a std function is a std copy.
+	let (stdCopyMem, stdCopyOK) = hygienePlanted("/repo/examples/a/main.ergo", "func without(xs []int, drop int) []int {\n\tfor _, v in xs {\n\t\tif v != drop {\n\t\t\tout = out.Append(v)\n\t\t}\n\t}\n\tout\n}\n")
+	assert stdCopyOK
+	let (stdCopyCode, stdCopyOut) = hygieneRunWithTracked(stdCopyMem, "GLOSSARY.md\nREADME.md\ndocs/decisions.md\ndocs/spec/one.md\nexamples/a/main.ergo\n", []string{"--root", "/repo"}, "/repo")
+	assert stdCopyCode == 1
+	assert strings.Contains(stdCopyOut, "examples/a/main.ergo: func without copies std; use slices.Filter, or slices.Delete for an index")
+	// A count-named test in a compiler file is a ratchet finding.
+	let (ratchetMem, ratchetOK) = hygienePlanted("/repo/compiler/nb2/emit/emit.ergo", "test Foo3Cases {\n\ttrue\n}\n")
+	assert ratchetOK
+	let (ratchetCode, ratchetOut) = hygieneRunWithTracked(ratchetMem, "GLOSSARY.md\nREADME.md\ndocs/decisions.md\ndocs/spec/one.md\ncompiler/nb2/emit/emit.ergo\n", []string{"--root", "/repo"}, "/repo")
+	assert ratchetCode == 1
+	assert strings.Contains(ratchetOut, "compiler/nb2/emit/emit.ergo:1: test Foo3Cases embeds a count in its name; name the invariant instead")
+	// A Map keyed by a record in a compiler file is a pointer-keyed map.
+	let (ptrMapMem, ptrMapOK) = hygienePlanted("/repo/compiler/nb2/emit/emit.ergo", "type Rec { ID int }\ntype holder { m Map[Rec, int] }\n")
+	assert ptrMapOK
+	let (ptrMapCode, ptrMapOut) = hygieneRunWithTracked(ptrMapMem, "GLOSSARY.md\nREADME.md\ndocs/decisions.md\ndocs/spec/one.md\ncompiler/nb2/emit/emit.ergo\n", []string{"--root", "/repo"}, "/repo")
+	assert ptrMapCode == 1
+	assert strings.Contains(ptrMapOut, "Map keyed by Rec (a record)")
+	// A moved-path entry while movedAt is unset fails MovedPathFindings.
+	let (movedMem, movedOK) = hygienePlanted("/repo/downstream/moved", "modules/work deadbeef cevr/work\n")
+	assert movedOK
+	let (movedCode, movedOut) = hygieneRun(movedMem, []string{"--root", "/repo"}, "/repo")
+	assert movedCode == 1
+	assert strings.Contains(movedOut, "downstream/moved holds paths, but movedAt")
+	// std's bootstrap layers hold: core imports option, never collections.
+	let mut stdOK = true
+	let coreMem = hygieneFixture(&stdOK)
+	hygienePut(coreMem, "/repo/std/core/core.ergo", "import collections\nimport option\n\ntype leakedSeq[T own] { s collections.Seq[T] }\n", &stdOK)
+	hygienePut(coreMem, "/repo/std/option/option.ergo", "import collections\n", &stdOK)
+	hygienePut(coreMem, "/repo/std/collections/collections.ergo", "type Seq[T own] func(yield func(v T) bool)\n", &stdOK)
+	assert stdOK
+	let (coreCode, coreOut) = hygieneRun(coreMem, []string{"--root", "/repo"}, "/repo")
+	assert coreCode == 1
+	assert strings.Contains(coreOut, "std/core imports std/collections directly: the bootstrap layers are collections, then option, then core, so core reaches collections through option")
+	cleanCode == 0 && cleanOut == "" && histCode == 1 && statusCode == 1 && wireCode == 1 && nb2Code == 1 && linkCode == 1 && docListCode == 1 && docWireCode == 1 && docBuildCode == 1 && noBuildCode == 1 && coreCode == 1 && runDirCode == 1 && stdCopyCode == 1 && ratchetCode == 1 && ptrMapCode == 1 && movedCode == 1
+}

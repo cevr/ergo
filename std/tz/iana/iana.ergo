@@ -1,8 +1,9 @@
 // Package iana is std's own copy of the IANA time zone database, and its
 // tz.Zones provider (docs/spec/stdlib.md, tz 2). The copy is one IANA
 // release, compiled to TZif and written into runtime/tzdata/zones.bin by
-// scripts/tzdata, whose check keeps it current; a program carries it only
-// when it imports this package, and it reads no host file. So a zone name
+// std/tz/iana/cmd/zonesgen, which ergo.work's gen tzzones keeps current;
+// a program carries it only when it imports this package, and it reads no
+// host file. So a zone name
 // means the same rules on every host, and the names are the database's.
 // Package tz reads each zone with its Ergo reader.
 
@@ -41,6 +42,26 @@ extern go github.com/cevr/ergo/runtime/v1.TzdataRelease func Release() string
 // TZif is the TZif bytes (RFC 8536) of the zone name of std's copy, or ""
 // when the copy has no such zone: tz.FromTZif reads them.
 extern go github.com/cevr/ergo/runtime/v1.TzdataZone func TZif(name string) string
+
+// LawDrawsAreIanas: the draws std tz's laws read (std/tz/draw.ergo, whose
+// TzLawNames and TzLawZone rows name this package's names and tzif) are
+// std's copy: the two name lists are equal, and for a drawn name the two
+// bodies give the same TZif bytes. Both rows name one function each, so
+// holding those to the Go bindings holds tz's draws to the copy.
+law LawDrawsAreIanas(pick uint8) {
+	let copy = Names()
+	let drawn = names()
+	if copy.Len() == 0 || copy.Len() != drawn.Len() {
+		return false
+	}
+	for i in 0..copy.Len() {
+		if copy[i] != drawn[i] {
+			return false
+		}
+	}
+	let name = copy[int(pick)%copy.Len()]
+	TZif(name) == tzif(name)
+}
 
 // EveryNameLoads: each name of Names loads, by that name, and the copy's
 // release is named.

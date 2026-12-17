@@ -9,14 +9,11 @@
       "to": "let NegativeLimitText = \"negative limit\"",
       "rule": "NegativeLimitText matches Go's negative-limit error string.",
       "killers": [
-        "internal/source:TestSourceAgreesWithErgo"
+        "compiler/source:law:FailureTextsAreTheSentences"
       ],
-      "regenerate": {
-        "dir": ".",
-        "argv": [
-          "go",
-          "run",
-          "./scripts/linked"
+      "anchor": {
+        "tests": [
+          "compiler/source:law:FailureTextsAreTheSentences"
         ]
       }
     },
@@ -28,14 +25,11 @@
       "to": "let NotRegularText = \"not regular\"",
       "rule": "NotRegularText matches Go's non-regular-file error string.",
       "killers": [
-        "internal/source:TestSourceAgreesWithErgo"
+        "compiler/source:law:FailureTextsAreTheSentences"
       ],
-      "regenerate": {
-        "dir": ".",
-        "argv": [
-          "go",
-          "run",
-          "./scripts/linked"
+      "anchor": {
+        "tests": [
+          "compiler/source:law:FailureTextsAreTheSentences"
         ]
       }
     },
@@ -47,14 +41,11 @@
       "to": "let TooLargeText = \"too large\"",
       "rule": "TooLargeText matches Go's oversized-source error string.",
       "killers": [
-        "internal/source:TestSourceAgreesWithErgo"
+        "compiler/source:law:FailureTextsAreTheSentences"
       ],
-      "regenerate": {
-        "dir": ".",
-        "argv": [
-          "go",
-          "run",
-          "./scripts/linked"
+      "anchor": {
+        "tests": [
+          "compiler/source:law:FailureTextsAreTheSentences"
         ]
       }
     },
@@ -67,14 +58,11 @@
       "to": "\tif limit <= 0 {\n",
       "rule": "CheckLimit admits a bound of 0 as meaning no bound.",
       "killers": [
-        "internal/source:TestSourceAgreesWithErgo"
+        "compiler/source:law:CheckLimitIsTheBound"
       ],
-      "regenerate": {
-        "dir": ".",
-        "argv": [
-          "go",
-          "run",
-          "./scripts/linked"
+      "anchor": {
+        "tests": [
+          "compiler/source:law:CheckLimitIsTheBound"
         ]
       }
     },
@@ -87,14 +75,11 @@
       "to": "\tif false {\n",
       "rule": "CheckLimit refuses negative size bounds with NegativeLimit.",
       "killers": [
-        "internal/source:TestSourceAgreesWithErgo"
+        "compiler/source:law:CheckLimitIsTheBound"
       ],
-      "regenerate": {
-        "dir": ".",
-        "argv": [
-          "go",
-          "run",
-          "./scripts/linked"
+      "anchor": {
+        "tests": [
+          "compiler/source:law:CheckLimitIsTheBound"
         ]
       }
     },
@@ -107,14 +92,11 @@
       "to": "\tif false {\n",
       "rule": "Admit refuses non-regular nodes (FIFOs, folders) with NotRegular.",
       "killers": [
-        "internal/source:TestSourceAgreesWithErgo"
+        "compiler/source:law:AdmitIsTheRegularRule"
       ],
-      "regenerate": {
-        "dir": ".",
-        "argv": [
-          "go",
-          "run",
-          "./scripts/linked"
+      "anchor": {
+        "tests": [
+          "compiler/source:law:AdmitIsTheRegularRule"
         ]
       }
     },
@@ -127,14 +109,11 @@
       "to": "func ReadLimit(limit int) int { if limit > 0 { limit } else { 0 } }",
       "rule": "ReadLimit asks for limit + 1 bytes on a positive bound so an oversized file is distinguished from an exact-size one.",
       "killers": [
-        "internal/source:TestSourceAgreesWithErgo"
+        "compiler/source:law:ReadLimitAsksOnePastTheBound"
       ],
-      "regenerate": {
-        "dir": ".",
-        "argv": [
-          "go",
-          "run",
-          "./scripts/linked"
+      "anchor": {
+        "tests": [
+          "compiler/source:law:ReadLimitAsksOnePastTheBound"
         ]
       }
     },
@@ -147,14 +126,11 @@
       "to": "func ReadLimit(limit int) int { if limit > 0 { limit + 1 } else { 1 } }",
       "rule": "ReadLimit returns 0 (read all) when limit is 0.",
       "killers": [
-        "internal/source:TestSourceAgreesWithErgo"
+        "compiler/source:law:ReadLimitAsksOnePastTheBound"
       ],
-      "regenerate": {
-        "dir": ".",
-        "argv": [
-          "go",
-          "run",
-          "./scripts/linked"
+      "anchor": {
+        "tests": [
+          "compiler/source:law:ReadLimitAsksOnePastTheBound"
         ]
       }
     },

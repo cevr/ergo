@@ -1,0 +1,96 @@
+// The JSON-lines wire of work's plugin protocol
+// (modules/work/work/plugin.ergo), for the Ergo Splitter: a Request a
+// line on standard input, its Answer a line on standard output, in
+// order. The types are work's written out, as plugins/go writes its
+// own Unit: the JSON lines are the contract. UnitsOf is answered by
+// Split; every other request is NotProvided, never an empty answer:
+// a CommentIs answer would make the plugin level 2 in work's
+// admission test, owing a Changes and Sites this Splitter has not got
+// (plugintest.ergo's probe; the Go plugin is level 1 the same way).
+// Comment stays in split.ergo, its law over Split beside it.
+
+import json
+import option
+import strings
+
+// Snapshot is a tree a level-2 provider reads.
+type Snapshot { Root string, Layer []FileEdit }
+
+// FileEdit is one file of a layer: its text, or None when the layer
+// removes it.
+type FileEdit { Path string, Text option.Option[string] }
+
+// Change is one declaration that differs between two snapshots.
+type Change { Key string, File string, Kind string }
+
+// Site is a use of a declaration: its file, line and column (from 1).
+type Site { File string, Line int, Column int }
+
+// Diagnostic is one finding of a Checker: where, and what.
+type Diagnostic { File string, Line int, Column int, Message string }
+
+// Request is one call to a plugin.
+type Request =
+	| UnitsOf{File string, Text string}
+	| ChangesOf{Base Snapshot, Head Snapshot}
+	| SitesOf{Snap Snapshot, Of string}
+	| CheckOf{Base Snapshot, Layer []FileEdit}
+	| CommentOf{Text string}
+
+// Answer is a plugin's answer to one Request: the value, or the
+// failure as its tagged record.
+type Answer =
+	| UnitsAre{Units []Unit}
+	| ChangesAre{Changes []Change}
+	| SitesAre{Sites []Site}
+	| CheckIs{Diagnostics []Diagnostic}
+	| CommentIs{Text string}
+	| Unreadable
+	| NotProvided
+	| ToolMissing
+	| Unanswered
+
+let wireCodec = json.Codec[Request]{MaxBytes: 1 << 28, MaxDepth: 64}
+let answerCodec = json.Codec[Answer]{MaxBytes: 1 << 28, MaxDepth: 64}
+
+// Serve is a plugin's standard output for its standard input: the
+// answer to each request line, a line each. A line that is no Request
+// is answered Unanswered. A plugin written in Ergo is a main that
+// writes Serve of what it reads.
+func Serve(stdin string) string {
+	let mut out = []string{}
+	for line in strings.Split(stdin, "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		let a = json.Decode(wireCodec, line) catch {
+		case _:
+			out = out.Append(json.Encode(answerCodec, Unanswered{Command: "", Why: "a line that is no Request"}))
+			continue
+		}
+		out = out.Append(json.Encode(answerCodec, AnswerOf(a)))
+	}
+	if out.Len() == 0 { "" } else { strings.Join(out, "\n") + "\n" }
+}
+
+// AnswerOf is the Answer to r: Split's units for UnitsOf,
+// NotProvided for every other operation.
+func AnswerOf(r Request) Answer {
+	match r {
+	case UnitsOf as u:
+		let units = Split(u.File, u.Text) catch {
+		case Unreadable as e:
+			let v Answer = e
+			return v
+		}
+		UnitsAre{Units: units}
+	case CommentOf:
+		NotProvided{Op: "Comment"}
+	case ChangesOf:
+		NotProvided{Op: "Changes"}
+	case SitesOf:
+		NotProvided{Op: "Sites"}
+	case CheckOf:
+		NotProvided{Op: "Check"}
+	}
+}

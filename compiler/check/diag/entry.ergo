@@ -1,9 +1,12 @@
+import compiler/check/bind
 import compiler/check/expr
+import compiler/check/load
 import compiler/check/store
 import compiler/check/types
 import compiler/syntax
 import dense
 import option
+import strings
 
 // CodeEntry is the code of main's rules (rows.md, Capability rows 4).
 let CodeEntry = "S113"
@@ -181,4 +184,100 @@ func valueResult(p syntax.Parsed, list dense.ID[syntax.Node]) option.Option[dens
 	case _:
 		option.None
 	}
+}
+
+// diag9Span is the Diag code reports at the first text in src: the
+// span a law expects, as the checker prints it (a byte offset and length).
+func diag9Span(src string, text string, code string, msg string) Diag {
+	Diag{File: 0, Offset: strings.Index(src, text), Length: text.Len(), Code: code, Message: msg}
+}
+
+// diag9SpanLast is diag9Span at text's last occurrence: a name written
+// twice is the second one's to report.
+func diag9SpanLast(src string, text string, code string, msg string) Diag {
+	Diag{File: 0, Offset: strings.LastIndex(src, text), Length: text.Len(), Code: code, Message: msg}
+}
+
+// diag9Typed is the one-package program of files, typed by load, as the
+// checker's passes read it.
+func diag9Typed(files []bind.File) load.Typed {
+	load.TypeAt(load.LoadAll([]load.Unit{diag9Unit(files)}, []types.Iface{}, 1), 0)
+}
+
+// diag9WithDep is the typed root package of rootFiles importing the
+// package depPath of depFiles.
+func diag9WithDep(depPath string, depFiles []bind.File, rootFiles []bind.File) load.Typed {
+	let mut dep = diag9Unit(depFiles)
+	dep.Path = depPath
+	let prog = load.LoadAll([]load.Unit{dep, diag9Unit(rootFiles)}, []types.Iface{}, 1)
+	load.TypeAt(prog, 1)
+}
+
+// diag9Unit is the load unit of files, parsed, at their paths.
+func diag9Unit(files []bind.File) load.Unit {
+	let mut paths = []string{}
+	for f in files {
+		paths = paths.Append("/p/" + f.Name)
+	}
+	load.UnitOf(load.TablesOf("", ""), files, paths)
+}
+
+// MainTakesNoParameters: a main of seed n's 1 to 3 parameters is S113 at
+// its parameter list, since the runtime calls it with none.
+law MainTakesNoParameters(n int) {
+	let count = 1 + (n%3+3)%3
+	let names = []string{"a", "b", "c"}
+	let types = []string{"int", "string", "bool"}
+	let mut list = ""
+	for i in 0..count {
+		if i > 0 {
+			list = list + ", "
+		}
+		list = list + names[i] + " " + types[i]
+	}
+	let src = "func main(" + list + ") {}\n"
+	let p = syntax.Parse(src)
+	let want = []Diag{diag9Span(src, "("+list+")", CodeEntry, "main takes no parameters; the runtime calls it (rows.md, Capability rows 4)")}
+	!p.Failed && Entry([]syntax.Parsed{p}) == want
+}
+
+// MainReturnsNoValue: a main of seed n's result, an ordinary type (int or
+// string), is S113 at that type: only an error row is allowed. The error
+// row itself is no value.
+law MainReturnsNoValue(n int) {
+	let typed = if n%2 == 0 { "int" } else { "string" }
+	let src = "func main() " + typed + " {}\n"
+	let p = syntax.Parse(src)
+	!p.Failed && Entry([]syntax.Parsed{p}) == []Diag{diag9Span(src, typed, CodeEntry, "main returns no value; only an error row is allowed, as Go's main returns nothing (rows.md, Capability rows 4; README Gap 4)")}
+}
+
+// MainIsCalledOnlyByTheHost: seed n's call of main, in a function, a
+// function literal or a conditional of one, is S113 at the call.
+law MainIsCalledOnlyByTheHost(n int) {
+	let place = (n%3 + 3) % 3
+	let src = if place == 0 {
+		"func main() {}\n\nfunc other() {\n\tmain()\n}\n"
+	} else if place == 1 {
+		"func main() {}\n\nfunc other() {\n\tlet f = func() {\n\t\tmain()\n\t}\n\tf()\n}\n"
+	} else {
+		"func main() {}\n\nfunc other(b bool) {\n\tif b {\n\t\tmain()\n\t}\n}\n"
+	}
+	let p = syntax.Parse(src)
+	let want = []Diag{diag9SpanLast(src, "main()", CodeEntry, "main is called only by the host (rows.md, Capability rows 4)")}
+	!p.Failed && Entry([]syntax.Parsed{p}) == want
+}
+
+// MainNeedsOnlyTheHostsCapabilities: a main that needs a capability the
+// host does not provide, A of the package (seed n's pick of a row with a
+// provided capability before or after it), is S109 at main's name; the
+// provided Ambient of the same row reports nothing.
+law MainNeedsOnlyTheHostsCapabilities(n int) {
+	let row = if n%3 == 0 { "A" } else if n%3 == 1 { "Ambient | A" } else { "A | Ambient" }
+	let src = "type A { Run() int }\n\nfunc main() needs " + row + " {}\n"
+	let files = []bind.File{
+		bind.File{Name: "main.ergo", Parsed: syntax.Parse(src)},
+	}
+	let t = diag9Typed(files)
+	let want = []Diag{diag9Span(src, "main", "S109", "main needs "+"A"+", and the host provides only Console and Ambient; bind it with a with block inside main")}
+	EntryNeeds(t.S, t.K) == want
 }

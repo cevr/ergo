@@ -5,7 +5,9 @@ import os
 import weather/weather
 import http
 import json
+import codec
 import math
+import option
 import strconv
 
 // GeocodingOrigin and ForecastOrigin are the two services' origins.
@@ -56,7 +58,7 @@ func Fetch(o OpenMeteo, zip string) weather.Report fails weather.NotFound | weat
 		return weather.NotFound{Zip: zip}
 	}
 	let ps = json.Decode(json.Codec[places]{MaxBytes: 0, MaxDepth: 0}, found.Body) catch {
-	case _:
+	case json.Malformed, codec.WireWrongKind, codec.WireMissingField, codec.WireUnknownTag:
 		return unreadable
 	}
 	let p = match ps.Results {
@@ -79,7 +81,7 @@ func Fetch(o OpenMeteo, zip string) weather.Report fails weather.NotFound | weat
 		return weather.Unavailable{Reason: "the forecast answered \(answer.Status)"}
 	}
 	let c = json.Decode(json.Codec[conditions]{MaxBytes: 0, MaxDepth: 0}, answer.Body) catch {
-	case _:
+	case json.Malformed, codec.WireWrongKind, codec.WireMissingField:
 		return unreadable
 	}
 	let region = match p.Admin1 {
@@ -98,6 +100,130 @@ func Fetch(o OpenMeteo, zip string) weather.Report fails weather.NotFound | weat
 		Region:      region,
 	}
 }
+
+// OpenMeteoMapsGeocodingAndForecastResponses: an empty geocoding answer
+// is NotFound naming the zip, a forecast service that fails (status 503)
+// is Unavailable, and a valid answer rounds Temperature and leaves an
+// absent region empty.
+law OpenMeteoMapsGeocodingAndForecastResponses(temp int, emptyGeo bool, badForecast bool) {
+	let base = 60 + ((temp%20)+20)%20
+	let o = openmeteoOver(openmeteoHandler(base, emptyGeo, badForecast)) catch {
+	case http.InvalidClient:
+		return false
+	case http.InvalidLimits:
+		return false
+	}
+	let zip = "90210"
+	if emptyGeo {
+		let _ = Fetch(o, zip) catch {
+		case weather.NotFound as m:
+			return m.Zip == zip
+		case weather.Unavailable:
+			return false
+		}
+		return false
+	}
+	if badForecast {
+		let _ = Fetch(o, zip) catch {
+		case weather.NotFound:
+			return false
+		case weather.Unavailable:
+			return true
+		}
+		return false
+	}
+	let r = try Fetch(o, zip)
+	r.Zip == zip && r.Temperature == base+1 && r.Region == "" && r.Location == "Beverly Hills"
+}
+
+// openmeteoOver is NewOpenMeteo over an in-memory network with handle,
+// under the forecast's origin policy and budget.
+func openmeteoOver(handle own func(origin string, r http.Request) http.Response fails http.Started needs http.Streaming) OpenMeteo fails http.InvalidClient | http.InvalidLimits {
+	NewOpenMeteo(try http.InMemoryNetwork(Services, Budget, http.NoRedirects, handle))
+}
+
+// openmeteoHandler is the network of the law: the geocoding service finds
+// Beverly Hills unless emptyGeo, and the forecast service answers base+0.6
+// unless badForecast (status 503).
+func openmeteoHandler(base int, emptyGeo bool, badForecast bool) func(string, http.Request) http.Response fails http.Started needs http.Streaming {
+	let geocoded = `{"results":[{"name":"Beverly Hills","latitude":34.07362,"longitude":-118.40036}]}`
+	let current = `{"current":{"temperature_2m":` + strconv.Itoa(base) + `.6,"relative_humidity_2m":45,"wind_speed_10m":9.8,"weather_code":0}}`
+	func(origin string, r http.Request) http.Response fails http.Started needs http.Streaming {
+		if origin == GeocodingOrigin && r.Path == "/v1/search" {
+			if emptyGeo {
+				http.Response{Status: 200, Header: []http.Field{}, Body: `{"results":[]}`}
+			} else {
+				http.Response{Status: 200, Header: []http.Field{}, Body: geocoded}
+			}
+		} else if origin == ForecastOrigin && r.Path == "/v1/forecast" {
+			if badForecast {
+				http.Response{Status: 503, Header: []http.Field{}, Body: ""}
+			} else {
+				http.Response{Status: 200, Header: []http.Field{}, Body: current}
+			}
+		} else {
+			http.Response{Status: 404, Header: []http.Field{}, Body: ""}
+		}
+	}
+}
+
+// FetchGivesTheReport: the place of the zip asked by name, and its
+// weather, read into the report as the services gave them: the humidity
+// and the wind rounded, each from its own key, the description of the
+// weather code, the place's name, and its region when the geocoding
+// answer names one.
+law FetchGivesTheReport(h int, w int, code int, region bool) {
+	let humidity = openmeteoPick(h, 101)
+	let wind = openmeteoPick(w, 120)
+	let codes = []int{0, 1, 2, 3, 45, 61, 71, 95}
+	let c = codes[openmeteoPick(code, codes.Len())]
+	let admin = if region { `,"admin1":"California"` } else { "" }
+	let geocoded = `{"results":[{"name":"Beverly Hills","latitude":34.07362,"longitude":-118.40036` + admin + `}]}`
+	let current = `{"current":{"temperature_2m":72.4,"relative_humidity_2m":` + strconv.Itoa(humidity) + `,"wind_speed_10m":` + strconv.Itoa(wind) + `.4,"weather_code":` + strconv.Itoa(c) + `}}`
+	let o = openmeteoOver(func(origin string, r http.Request) http.Response fails http.Started needs http.Streaming {
+		if origin == GeocodingOrigin && r.Path == "/v1/search" {
+			// The service finds the place only when the ask names the zip.
+			let body = if http.Query(r.Query, "name") == (option.Some{"90210"}) { geocoded } else { `{"results":[]}` }
+			http.Response{Status: 200, Header: []http.Field{}, Body: body}
+		} else if origin == ForecastOrigin && r.Path == "/v1/forecast" {
+			http.Response{Status: 200, Header: []http.Field{}, Body: current}
+		} else {
+			http.Response{Status: 404, Header: []http.Field{}, Body: ""}
+		}
+	}) catch {
+	case http.InvalidClient:
+		return false
+	case http.InvalidLimits:
+		return false
+	}
+	let want = if region { "California" } else { "" }
+	let r = try Fetch(o, "90210")
+	r == weather.Report{Zip: "90210", Temperature: 72, Description: Describe(c), Humidity: humidity, WindSpeed: wind, Location: "Beverly Hills", Region: want}
+}
+
+// HTTPFailureFails: a geocoding answer whose status is not 200, whatever
+// that status is, is NotFound naming the zip.
+law HTTPFailureFails(code int) {
+	let status = 201 + openmeteoPick(code, 399)
+	let o = openmeteoOver(func(origin string, r http.Request) http.Response fails http.Started needs http.Streaming {
+		http.Response{Status: status, Header: []http.Field{}, Body: ""}
+	}) catch {
+	case http.InvalidClient:
+		return false
+	case http.InvalidLimits:
+		return false
+	}
+	let _ = Fetch(o, "90210") catch {
+	case weather.NotFound as m:
+		return m.Zip == "90210"
+	case weather.Unavailable:
+		return false
+	}
+	false
+}
+
+// openmeteoPick is n folded into 0 to count-1.
+func openmeteoPick(n int, count int) int { ((n % count) + count) % count }
 
 func field(name string, value string) http.Field { http.Field{Name: name, Value: value} }
 
@@ -138,28 +264,35 @@ func Round(f float64) int { int(math.Floor(f + 0.5)) }
 
 // Describe is the text of a WMO weather code.
 func Describe(code int) string {
-	match code {
-	case 0:
-		"Clear sky"
-	case 1, 2, 3:
-		"Partly cloudy"
-	case 45, 48:
-		"Foggy"
-	case 51, 53, 55:
-		"Drizzle"
-	case 61, 63, 65:
-		"Rain"
-	case 66, 67:
-		"Freezing rain"
-	case 71, 73, 75, 77:
-		"Snow"
-	case 80, 81, 82:
-		"Rain showers"
-	case 85, 86:
-		"Snow showers"
-	case 95, 96, 99:
-		"Thunderstorm"
-	case _:
-		"Unknown"
+	if code == 0 {
+		return "Clear sky"
 	}
+	if code == 1 || code == 2 || code == 3 {
+		return "Partly cloudy"
+	}
+	if code == 45 || code == 48 {
+		return "Foggy"
+	}
+	if code == 51 || code == 53 || code == 55 {
+		return "Drizzle"
+	}
+	if code == 61 || code == 63 || code == 65 {
+		return "Rain"
+	}
+	if code == 66 || code == 67 {
+		return "Freezing rain"
+	}
+	if code == 71 || code == 73 || code == 75 || code == 77 {
+		return "Snow"
+	}
+	if code == 80 || code == 81 || code == 82 {
+		return "Rain showers"
+	}
+	if code == 85 || code == 86 {
+		return "Snow showers"
+	}
+	if code == 95 || code == 96 || code == 99 {
+		return "Thunderstorm"
+	}
+	return "Unknown"
 }

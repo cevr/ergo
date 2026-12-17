@@ -2,7 +2,9 @@
 // over values. A bucket holds tokens up to its capacity; each request costs
 // tokens; time refills the bucket at its rate. No function here has a
 // capability, so `ergo check` runs this package's tests and laws itself,
-// with no Go build (docs/testing.md, Check-time evaluation).
+// with no Go build.
+
+import machines
 
 // Bucket is a token bucket: it holds Tokens, at most Capacity, and gains
 // Rate tokens each tick.
@@ -154,6 +156,99 @@ func Apply(b Bucket, v Verdict) Bucket {
 		b
 	case Refused:
 		b
+	}
+}
+
+// Signal is one input to the limiter: a Request of a cost, or Ticks of
+// elapsed time.
+type Signal = Request{Cost Cost} | Elapsed{Ticks int}
+
+// Start is a full bucket made of its capacity and its rate.
+func Start(cfg (int, int)) Bucket {
+	let (capacity, rate) = cfg
+	New(capacity, rate)
+}
+
+// Step is the limiter's transition: a request tells its verdict and takes
+// its tokens only when it is allowed; elapsed time refills the bucket.
+func Step(b Bucket, s Signal) machines.Decision[Bucket, Verdict] {
+	match s {
+	case Request as q:
+		let v = b.Decide(q.Cost)
+		match v {
+		case Allowed as a:
+			machines.Tell[Bucket, Verdict]{Next: Bucket{..b, Tokens: a.Left}, Output: v}
+		case Delayed:
+			machines.Tell[Bucket, Verdict]{Next: b, Output: v}
+		case Refused:
+			machines.Tell[Bucket, Verdict]{Next: b, Output: v}
+		}
+	case Elapsed as e:
+		machines.Stay[Bucket]{Next: b.Refill(e.Ticks)}
+	}
+}
+
+// Limiter is the rate limiter as a machine over its bucket, started from
+// its capacity and rate.
+type Limiter machine[Bucket, Signal] {
+	initial: Start,
+	step:    Step,
+}
+
+// MachineDebitsOnlyAllowedAndCapsRefills: over any run of requests and
+// elapsed time, the bucket never holds fewer than zero tokens or more than
+// its capacity; only an allowed request takes tokens, exactly its cost; a
+// delayed or refused one leaves the bucket as it was; time refills it as
+// Refill does.
+law MachineDebitsOnlyAllowedAndCapsRefills(c int, t int, r int, moves []int) {
+	let mut at = bucket(c, t, r)
+	let mut ok = true
+	for m in moves {
+		let prev = at
+		let s = bucketSignal(m)
+		let d = prev.Step(s)
+		at = machines.Next(prev, d)
+		ok = ok && 0 <= at.Tokens && at.Tokens <= at.Capacity && s.bucketMoveKept(prev, d, at)
+	}
+	ok
+}
+
+// bucketSignal maps a drawn integer onto a request of some cost or zero to
+// four ticks of elapsed time.
+func bucketSignal(m int) Signal {
+	let k = pick(m, 0, 7)
+	if k == 0 {
+		return Request{Cost: Light}
+	}
+	if k == 1 {
+		return Request{Cost: Heavy}
+	}
+	if k == 2 {
+		return Request{Cost: Bulk}
+	}
+	Elapsed{Ticks: k - 3}
+}
+
+// bucketMoveKept is whether the step from prev on s, deciding d and
+// reaching at, debits only an allowed request and refills as Refill does.
+func bucketMoveKept(s Signal, prev Bucket, d machines.Decision[Bucket, Verdict], at Bucket) bool {
+	match s {
+	case Request as q:
+		match d {
+		case machines.Tell[Bucket, Verdict] as tl:
+			match tl.Output {
+			case Allowed as a:
+				at.Tokens == a.Left && a.Left == prev.Tokens-TokensOf(q.Cost) && at.Capacity == prev.Capacity && at.Rate == prev.Rate
+			case Delayed:
+				at == prev
+			case Refused:
+				at == prev
+			}
+		case machines.Enter[Bucket], machines.Stay[Bucket], machines.Emit[Bucket, Verdict], machines.Done[Verdict], machines.Ignore, machines.Reject:
+			false
+		}
+	case Elapsed as e:
+		at == prev.Refill(e.Ticks)
 	}
 }
 

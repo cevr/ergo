@@ -1,5 +1,5 @@
 kind api
 generator ergo gen api
 subject code.Reader
-contract sha256:cbe75f5db457d71f71e9bd831a06cdb2b9f4ab49a5b50745178ebd752e86927e
-digest sha256:eafc7a4c90905da87ad2ca3b5626450068dd590dfb844f8472397e20c4b51435
+contract sha256:34937fbf3d5633eb49ffe6e0721a7d4ef5451dc5368d36ec1b59280eec8dabb1
+digest sha256:ac2e70961d62e6002327999ba686eb8677a2b5c1fac50fe04a6124cff6051f0c

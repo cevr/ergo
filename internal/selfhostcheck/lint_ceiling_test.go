@@ -90,8 +90,17 @@ func lintRunLimit(t *testing.T, ctx context.Context, self string, ceilings map[s
 	return selfCLIBuildLimit
 }
 
+var structuralRatchetRules = map[string]bool{
+	"concept-file-names":            true,
+	"domain-imports-implementation": true,
+	"foreign-outside-adapter":       true,
+	"with-at-entry":                 true,
+	"orphan-package":                true,
+}
+
 // rootCeilings are the ceilings of the RULE.ratchet files at the repository
-// root whose one line is "ceiling N".
+// root: legacy ceremony ratchets whose one line is "ceiling N", and
+// structural ratchets holding "site <key>" lines (or empty).
 func rootCeilings(t *testing.T) map[string]int {
 	t.Helper()
 	files, err := filepath.Glob(filepath.Join(repoRoot(), "*.ratchet"))
@@ -104,15 +113,34 @@ func rootCeilings(t *testing.T) map[string]int {
 		if err != nil {
 			t.Fatal(err)
 		}
-		rest, ok := strings.CutPrefix(strings.TrimSpace(string(data)), "ceiling ")
-		if !ok {
+		rule := strings.TrimSuffix(filepath.Base(f), ".ratchet")
+		trimmed := strings.TrimSpace(string(data))
+		if rest, ok := strings.CutPrefix(trimmed, "ceiling "); ok {
+			n, err := strconv.Atoi(rest)
+			if err != nil {
+				t.Fatalf("%s: %v", f, err)
+			}
+			out[rule] = n
 			continue
 		}
-		n, err := strconv.Atoi(rest)
-		if err != nil {
-			t.Fatalf("%s: %v", f, err)
+		sites := map[string]bool{}
+		isSiteRatchet := structuralRatchetRules[rule]
+		for _, raw := range strings.Split(string(data), "\n") {
+			line := strings.TrimSpace(raw)
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			if key, ok := strings.CutPrefix(line, "site "); ok {
+				isSiteRatchet = true
+				sites[strings.TrimSpace(key)] = true
+			} else {
+				isSiteRatchet = false
+				break
+			}
 		}
-		out[strings.TrimSuffix(filepath.Base(f), ".ratchet")] = n
+		if isSiteRatchet {
+			out[rule] = len(sites)
+		}
 	}
 	return out
 }
@@ -125,6 +153,7 @@ func ceilingCount(out, rule string) (int, string, bool) {
 	for _, re := range []*regexp.Regexp{
 		regexp.MustCompile("(?m)^" + q + ": (\\d+) sites under the ratchet"),
 		regexp.MustCompile("(?m)^ergo lint: " + q + " sites rose above [^\\n]*: (\\d+) > ceiling"),
+		regexp.MustCompile("(?m)^ergo lint: " + q + " has unratcheted sites outside [^\\n]* \\((\\d+) sites,"),
 	} {
 		if m := re.FindStringSubmatch(out); m != nil {
 			n, _ := strconv.Atoi(m[1])
@@ -149,6 +178,7 @@ func TestCeilingCountNeedsItsLine(t *testing.T) {
 		{"held", "concept-file-names", "concept-file-names: 4 sites under the ratchet (ceiling 4, /w/concept-file-names.ratchet); ergo fix converts them\n", 4, true},
 		{"zero", "with-at-entry", "with-at-entry: 0 sites under the ratchet (ceiling 0, /w/with-at-entry.ratchet); ergo fix converts them\n", 0, true},
 		{"rose", "concept-file-names", "ergo lint: concept-file-names sites rose above /w/concept-file-names.ratchet: 5 > ceiling 4; ergo fix converts them\n", 5, true},
+		{"unratcheted", "concept-file-names", "ergo lint: concept-file-names has unratcheted sites outside /w/concept-file-names.ratchet (5 sites, ceiling 4): pkg/new_service.ergo\n", 5, true},
 		{"no line", "concept-file-names", "ergo lint: duplicate-func: exact 1, similar 0\n", 0, false},
 		{"empty", "concept-file-names", "", 0, false},
 	}

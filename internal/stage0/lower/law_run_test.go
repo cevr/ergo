@@ -1153,7 +1153,7 @@ func main() {}
 // alternate a failure and a text (Flaky), two failure kinds (Shifty) or
 // one kind with other fields (Drifty, DriftyDenied, DriftyFailed: one per
 // kind), and holds for a steady one.
-// fstest.Memory and the disk keep it in TestFSMemoryAgreesWithHost and
+// fstest.Memory keeps it in the fstest laws and the disk in
 // TestStdHostLawsHold. Mutants it kills: a first failed read that holds
 // the law vacuously (Flaky passes), a second failure that is not compared
 // with the first (Shifty passes), and a same-kind arm that compares no

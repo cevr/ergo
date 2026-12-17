@@ -1,0 +1,917 @@
+// Package conformance, CLI half: the conformance command, the Ergo twin
+// of scripts/conformance/main.go's run, runCheck and runFoldkit. It
+// dispatches check (validate the Effect behavior mapping over git's tracked
+// files, and with --run execute its Go and Ergo evidence tests) and
+// foldkit --self-check (verify the committed Foldkit snapshot offline),
+// exiting 0 on pass, 1 on a check failure and 2 on a bad command or flag.
+// The fs.Files it reads is the repository viewed at "/": main roots the
+// host filesystem at the checkout, and the law's fstest.Memory mounts the
+// fixture at "/" as well. The law at the foot holds Run to the dispatch,
+// exit codes and flag validation over that in-memory tree and a scripted
+// runner.
+
+import exec
+import filepath
+import fs
+import fstest
+import io
+import option
+import slices
+import strconv
+import strings
+
+let runMainUsage = "usage: conformance [<command>] [flags]\n" +
+	"\n" +
+	"commands (check when none is named):\n" +
+	"  check [--mapping FILE] [--run] [--root DIR]\n" +
+	"                                    validate conformance/effect-cases.json; --run executes its Go and Ergo evidence tests\n" +
+	"  foldkit [SOURCE] (--capture | --check | --self-check) [--root DIR]\n" +
+	"                                    capture or verify the pinned Foldkit snapshot\n"
+
+let runCheckUsage = "Usage of conformance check:\n" +
+	"  -mapping string\n" +
+	"    \tselected behavior mapping\n" +
+	"  -root string\n" +
+	"    \tErgo repository root\n" +
+	"  -run\n" +
+	"    \texecute the selected evidence tests\n"
+
+let runFoldkitUsage = "usage: conformance foldkit [SOURCE] (--capture | --check | --self-check) [--root DIR]\n"
+
+let runFoldkitFlagsUsage = "usage: conformance foldkit [SOURCE] (--capture | --check | --self-check) [--root DIR]\n" +
+	"  -capture\n" +
+	"    \tcapture the pinned source into this worktree\n" +
+	"  -check\n" +
+	"    \tverify capture against the pinned source checkout\n" +
+	"  -root string\n" +
+	"    \tErgo repository root (default: the enclosing Go module)\n" +
+	"  -self-check\n" +
+	"    \tverify the committed snapshot offline\n"
+
+// runCliTest is one unique evidence test: its runner key (the Go package or
+// the Ergo package path in the repository), its name, and for Ergo evidence
+// the module root and package pattern the runner names.
+type runCliTest {
+	Ergo    bool,
+	Key     string,
+	Name    string,
+	Package string,
+	Module  string,
+}
+
+// runUsageError writes message then usage to standard error and returns 2.
+func runUsageError(message string, usage string) int needs io.Stderr {
+	io.Stderr.Eprintln(message)
+	io.Stderr.Eprint(usage)
+	2
+}
+
+// runCheckFailure writes effect_conformance's error line to standard error
+// and returns 1.
+func runCheckFailure(message string) int needs io.Stderr {
+	io.Stderr.Eprintln("effect_conformance: " + message)
+	1
+}
+
+// runFoldkitFailure writes the Foldkit import failure line and returns 1.
+func runFoldkitFailure(message string) int needs io.Stderr {
+	io.Stderr.Eprintln("Foldkit corpus import failed: " + message)
+	1
+}
+
+func runEnvValue(env []string, name string) string {
+	let prefix = name + "="
+	for entry in env {
+		if strings.HasPrefix(entry, prefix) {
+			return entry[prefix.Len():entry.Len()]
+		}
+	}
+	""
+}
+
+func runParseBool(value string) (bool, bool) {
+	if value == "1" || value == "t" || value == "T" || value == "TRUE" || value == "true" || value == "True" {
+		return (true, true)
+	}
+	if value == "0" || value == "f" || value == "F" || value == "FALSE" || value == "false" || value == "False" {
+		return (false, true)
+	}
+	(false, false)
+}
+
+func runFileExists(path string) bool needs fs.Files {
+	let _ = fs.Files.Stat(path) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	true
+}
+
+func runField(value ConfValue, key string) ConfValue {
+	match value {
+	case ConfObject as object:
+		for field in object.Fields {
+			if field.Key == key {
+				return field.Value
+			}
+		}
+		ConfNull
+	case _:
+		ConfNull
+	}
+}
+
+func runStringField(value ConfValue, key string) string {
+	match runField(value, key) {
+	case ConfString as text:
+		text.Value
+	case _:
+		""
+	}
+}
+
+func runListLen(value ConfValue) int {
+	match value {
+	case ConfList as list:
+		list.Items.Len()
+	case _:
+		0
+	}
+}
+
+func runIsObject(value ConfValue) bool {
+	match value {
+	case ConfObject:
+		true
+	case _:
+		false
+	}
+}
+
+func runDirOf(path string) string {
+	let at = strings.LastIndex(path, "/")
+	if at < 0 {
+		"."
+	} else if at == 0 {
+		"/"
+	} else {
+		path[0:at]
+	}
+}
+
+func runMapSeen(seen Map[string, bool], key string) bool {
+	match seen.Get(key) {
+	case option.Some[bool] as hit:
+		hit.Value
+	case option.None:
+		false
+	}
+}
+
+func runContains(values []string, value string) bool {
+	for item in values {
+		if item == value {
+			return true
+		}
+	}
+	false
+}
+
+func runIsNameByte(b byte) bool {
+	let n = int(b)
+	n >= int('A') && n <= int('Z') || n >= int('a') && n <= int('z') || n >= int('0') && n <= int('9') || b == byte('_')
+}
+
+func runIsSpaceByte(b byte) bool {
+	b == byte(' ') || b == byte('\t') || b == byte('\n') || b == byte('\r') || b == byte('\x0b') || b == byte('\x0c')
+}
+
+func runTextHasSpaceAfter(text string, name string) bool {
+	if !strings.HasPrefix(text, name) {
+		return false
+	}
+	let rest = text[name.Len():text.Len()]
+	if rest == "" {
+		return true
+	}
+	runIsSpaceByte(rest[0])
+}
+
+func runOkLineMatches(line string, name string) bool {
+	if !strings.HasPrefix(line, "ok ") {
+		return false
+	}
+	let mut rest = line["ok ".Len():line.Len()]
+	if strings.HasPrefix(rest, "law ") {
+		rest = rest["law ".Len():rest.Len()]
+	} else if strings.HasPrefix(rest, "test ") {
+		rest = rest["test ".Len():rest.Len()]
+	}
+	for {
+		if runTextHasSpaceAfter(rest, name) {
+			return true
+		}
+		let dot = strings.Index(rest, ".")
+		if dot <= 0 {
+			return false
+		}
+		let segment = rest[0:dot]
+		for i in 0..segment.Len() {
+			if !runIsNameByte(segment[i]) {
+				return false
+			}
+		}
+		rest = rest[dot+1 : rest.Len()]
+	}
+}
+
+func runErgoOkSeen(output string, name string) bool {
+	for line in strings.Split(output, "\n") {
+		let trimmed = if strings.HasSuffix(line, "\r") { line[0 : line.Len()-1] } else { line }
+		if runOkLineMatches(trimmed, name) {
+			return true
+		}
+	}
+	false
+}
+
+func runRegexQuoteMeta(name string) string {
+	let mut out = ""
+	for i in 0..name.Len() {
+		let ch = name[i : i+1]
+		if ch == "." || ch == "+" || ch == "*" || ch == "?" || ch == "(" || ch == ")" || ch == "[" || ch == "]" || ch == "{" || ch == "}" || ch == "^" || ch == "$" || ch == "|" || ch == "\\" {
+			out = out + "\\" + ch
+		} else {
+			out = out + ch
+		}
+	}
+	out
+}
+
+func runIsGoClaim(claim EvidenceClaim) bool {
+	match claim.Kind {
+	case GoEvidence:
+		true
+	case ErgoEvidence:
+		false
+	}
+}
+
+func runIsErgoClaim(claim EvidenceClaim) bool {
+	match claim.Kind {
+	case ErgoEvidence:
+		true
+	case GoEvidence:
+		false
+	}
+}
+
+func runErgoModuleOf(file string) (string, string) needs fs.Files {
+	let dir = runDirOf(file)
+	let mut candidate = dir
+	for {
+		let modPath = if candidate == "." { "/ergo.mod" } else { "/" + candidate + "/ergo.mod" }
+		if runFileExists(modPath) {
+			let pattern = if candidate == dir {
+				"."
+			} else if candidate == "." {
+				"./" + dir
+			} else {
+				"./" + dir[candidate.Len()+1:dir.Len()]
+			}
+			return (candidate, pattern)
+		}
+		if candidate == "." || candidate == "/" {
+			break
+		}
+		candidate = pureParent(candidate)
+	}
+	("", "")
+}
+
+func runHasCliTest(tests []runCliTest, candidate runCliTest) bool {
+	for item in tests {
+		if item.Ergo == candidate.Ergo && item.Key == candidate.Key && item.Name == candidate.Name {
+			return true
+		}
+	}
+	false
+}
+
+func runEvidenceTests(claims []EvidenceClaim) []runCliTest needs fs.Files {
+	let mut tests = []runCliTest{}
+	for claim in claims {
+		if runIsGoClaim(claim) {
+			let candidate = runCliTest{Ergo: false, Key: claim.EvidenceKey, Name: claim.Test, Package: "", Module: ""}
+			if !runHasCliTest(tests, candidate) {
+				tests = tests.Append(candidate)
+			}
+		} else {
+			let (module, pattern) = runErgoModuleOf(claim.File)
+			let candidate = runCliTest{Ergo: true, Key: claim.EvidenceKey, Name: claim.Test, Package: pattern, Module: module}
+			if !runHasCliTest(tests, candidate) {
+				tests = tests.Append(candidate)
+			}
+		}
+	}
+	slices.SortFunc(tests, func(a runCliTest, b runCliTest) int {
+		let keyOrder = strings.Compare(a.Key, b.Key)
+		if keyOrder != 0 {
+			return keyOrder
+		}
+		let nameOrder = strings.Compare(a.Name, b.Name)
+		if nameOrder != 0 {
+			return nameOrder
+		}
+		if a.Ergo == b.Ergo {
+			return 0
+		}
+		if a.Ergo {
+			return 1
+		}
+		-1
+	})
+	tests
+}
+
+func runRunGoEvidence(execRoot string, tests []runCliTest, claims []EvidenceClaim) (int, string) needs exec.Runner | io.Stdout | io.Stderr {
+	let mut at = 0
+	for {
+		if at >= tests.Len() {
+			break
+		}
+		if tests[at].Ergo {
+			at = at + 1
+			continue
+		}
+		let key = tests[at].Key
+		let mut names = []string{}
+		let mut end = at
+		for {
+			if end >= tests.Len() || tests[end].Ergo || tests[end].Key != key {
+				break
+			}
+			names = names.Append(tests[end].Name)
+			end = end + 1
+		}
+		let filter = "^(" + strings.Join(names, "|") + ")$"
+		let command = exec.New("go", []string{"test", "-json", key, "-run", filter, "-count=1"}).WithDir(execRoot)
+		let result = exec.Runner.Run(command) catch {
+		case exec.NotFound as problem:
+			return (0, "cannot execute Go evidence runner: exec: " + strconv.Quote(problem.Name) + ": executable file not found in $PATH")
+		case exec.Denied as problem:
+			return (0, "cannot execute Go evidence runner: exec: " + strconv.Quote(problem.Name) + ": permission denied")
+		case exec.Failed as problem:
+			return (0, "cannot execute Go evidence runner: exec: " + strconv.Quote(problem.Name) + ": " + problem.Reason)
+		}
+		if result.Stderr != "" {
+			io.Stderr.Eprint(result.Stderr)
+		}
+		let mut passed = Map[string, bool]{}
+		let mut parseErr = ""
+		for line in strings.Split(result.Stdout, "\n") {
+			if strings.TrimSpace(line) == "" {
+				continue
+			}
+			let event = DecodeConfJSON(line) catch {
+			case ConfError:
+				if parseErr == "" {
+					parseErr = "go test -json output of " + key + " is not JSON"
+				}
+				continue
+			}
+			let action = runStringField(event, "Action")
+			let testName = runStringField(event, "Test")
+			let output = runStringField(event, "Output")
+			if action == "output" {
+				io.Stdout.Print(output)
+			}
+			if testName != "" && action == "pass" {
+				passed = passed.Put(testName, true)
+			}
+		}
+		if result.Status != 0 {
+			return (result.Status, "")
+		}
+		if parseErr != "" {
+			return (0, parseErr)
+		}
+		let mut missing = []string{}
+		for claim in claims {
+			if runIsGoClaim(claim) && claim.EvidenceKey == key {
+				let subtest = claim.Test + "/" + claim.CaseID
+				if !runMapSeen(passed, subtest) && !runContains(missing, subtest) {
+					missing = missing.Append(subtest)
+				}
+			}
+		}
+		if missing.Len() > 0 {
+			return (0, "evidence subtests of " + key + " did not run and pass: " + strings.Join(missing, ", "))
+		}
+		at = end
+	}
+	(0, "")
+}
+
+func runRunErgoEvidence(execRoot string, tests []runCliTest, claims []EvidenceClaim) (int, string) needs exec.Runner | io.Stdout | io.Stderr {
+	let bin = filepath.Join([]string{execRoot, "bin", "ergo"})
+	for item in tests {
+		if !item.Ergo {
+			continue
+		}
+		let filter = "(^|[. ])" + runRegexQuoteMeta(item.Name) + "( |$)"
+		let directory = filepath.Join([]string{execRoot, item.Module})
+		let command = exec.New("timeout", []string{"300s", bin, "test", "--fresh", "-k", filter, item.Package}).WithDir(directory)
+		let result = exec.Runner.Run(command) catch {
+		case exec.NotFound as problem:
+			return (0, "cannot execute Ergo evidence runner: exec: " + strconv.Quote(problem.Name) + ": executable file not found in $PATH")
+		case exec.Denied as problem:
+			return (0, "cannot execute Ergo evidence runner: exec: " + strconv.Quote(problem.Name) + ": permission denied")
+		case exec.Failed as problem:
+			return (0, "cannot execute Ergo evidence runner: exec: " + strconv.Quote(problem.Name) + ": " + problem.Reason)
+		}
+		if result.Stderr != "" {
+			io.Stderr.Eprint(result.Stderr)
+		}
+		if result.Status == 124 {
+			return (0, "hung: conformance " + item.Package)
+		}
+		io.Stdout.Print(result.Stdout)
+		let mut missing = []string{}
+		for claim in claims {
+			if runIsErgoClaim(claim) && claim.EvidenceKey == item.Key && claim.Test == item.Name {
+				if !runErgoOkSeen(result.Stdout, claim.Test) && !runContains(missing, claim.Test) {
+					missing = missing.Append(claim.Test)
+				}
+			}
+		}
+		if missing.Len() > 0 {
+			return (0, "evidence tests of " + item.Package + " did not print ok: " + strings.Join(missing, ", "))
+		}
+		if result.Status != 0 {
+			return (result.Status, "")
+		}
+	}
+	(0, "")
+}
+
+func runCheck(args []string, env []string) int needs exec.Runner | fs.Files | io.Stdout | io.Stderr {
+	let mut mappingFlag = ""
+	let mut mappingSet = false
+	let mut rootFlag = ""
+	let mut rootSet = false
+	let mut runEvidence = false
+	let mut positional = []string{}
+	let mut stopped = false
+	let mut at = 0
+	for {
+		if at >= args.Len() {
+			break
+		}
+		let arg = args[at]
+		at = at + 1
+		if stopped {
+			positional = positional.Append(arg)
+			continue
+		}
+		if arg == "--" {
+			stopped = true
+			continue
+		}
+		if arg == "-" || !strings.HasPrefix(arg, "-") {
+			positional = positional.Append(arg)
+			stopped = true
+			continue
+		}
+		let mut body = arg
+		if strings.HasPrefix(body, "--") {
+			body = body[2:body.Len()]
+		} else {
+			body = body[1:body.Len()]
+		}
+		let mut name = body
+		let mut value = ""
+		let mut hasValue = false
+		let equals = strings.Index(body, "=")
+		if equals >= 0 {
+			name = body[0:equals]
+			value = body[equals+1 : body.Len()]
+			hasValue = true
+		}
+		if name == "h" || name == "help" {
+			io.Stderr.Eprint(runCheckUsage)
+			return 0
+		}
+		if name == "run" {
+			if hasValue {
+				let (parsed, ok) = runParseBool(value)
+				if !ok {
+					return runUsageError("invalid value "+strconv.Quote(value)+" for flag -run", runCheckUsage)
+				}
+				runEvidence = parsed
+			} else {
+				runEvidence = true
+			}
+			continue
+		}
+		if name != "mapping" && name != "root" {
+			return runUsageError("flag provided but not defined: -"+name, runCheckUsage)
+		}
+		if !hasValue {
+			if at < args.Len() {
+				value = args[at]
+				at = at + 1
+			} else {
+				return runUsageError("flag needs an argument: -"+name, runCheckUsage)
+			}
+		}
+		if name == "mapping" {
+			mappingFlag = value
+			mappingSet = true
+		} else {
+			rootFlag = value
+			rootSet = true
+		}
+	}
+	if positional.Len() > 0 {
+		return runUsageError("conformance check: unrecognized arguments: "+strings.Join(positional, " "), runCheckUsage)
+	}
+	let root = if rootSet { purePath(rootFlag) } else { "/" }
+	let mappingPath = if mappingSet { mappingFlag } else { pureJoin2(root, "conformance/effect-cases.json") }
+	let text = fs.Files.ReadFile(mappingPath) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return runCheckFailure("mapping is not valid UTF-8 JSON")
+	}
+	let mapping = DecodeConfJSON(text) catch {
+	case ConfError:
+		return runCheckFailure("mapping is not valid UTF-8 JSON")
+	}
+	if !runIsObject(mapping) {
+		return runCheckFailure("mapping root must be an object")
+	}
+	let gitDir = runEnvValue(env, "PWD")
+	let execRoot = if gitDir == "" { root } else { gitDir }
+	let trackedCommand = exec.New("git", []string{"--no-optional-locks", "ls-files"}).WithDir(execRoot)
+	let trackedResult = exec.Runner.Run(trackedCommand) catch {
+	case exec.NotFound as problem:
+		return runCheckFailure("cannot execute git: exec: " + strconv.Quote(problem.Name) + ": executable file not found in $PATH")
+	case exec.Denied as problem:
+		return runCheckFailure("cannot execute git: exec: " + strconv.Quote(problem.Name) + ": permission denied")
+	case exec.Failed as problem:
+		return runCheckFailure("cannot execute git: exec: " + strconv.Quote(problem.Name) + ": " + problem.Reason)
+	}
+	if trackedResult.Status != 0 {
+		let detail = strings.TrimSpace(trackedResult.Stderr)
+		if detail != "" {
+			return runCheckFailure(detail)
+		}
+		return runCheckFailure("git ls-files exited " + strconv.Itoa(trackedResult.Status))
+	}
+	let mut tracked = Map[string, bool]{}
+	for line in strings.Split(trackedResult.Stdout, "\n") {
+		if line != "" {
+			tracked = tracked.Put(line, true)
+		}
+	}
+	let claims = ValidateMapping(mapping, tracked) catch {
+	case MappingError as problem:
+		return runCheckFailure(problem.Message)
+	}
+	let tests = runEvidenceTests(claims)
+	if runEvidence {
+		let (goCode, goErr) = runRunGoEvidence(execRoot, tests, claims)
+		if goErr != "" {
+			return runCheckFailure(goErr)
+		}
+		if goCode != 0 {
+			return goCode
+		}
+		let (ergoCode, ergoErr) = runRunErgoEvidence(execRoot, tests, claims)
+		if ergoErr != "" {
+			return runCheckFailure(ergoErr)
+		}
+		if ergoCode != 0 {
+			return ergoCode
+		}
+	}
+	let mut goTests = 0
+	for item in tests {
+		if !item.Ergo {
+			goTests = goTests + 1
+		}
+	}
+	let caseCount = runListLen(runField(mapping, "cases"))
+	io.Stdout.Println("effect mapping: \(caseCount) selected behaviors at \(pinnedEffectCommit[0:12]); \(goTests) Go evidence tests, \(tests.Len() - goTests) Ergo evidence tests")
+	0
+}
+
+func runFoldkit(args []string, env []string) int needs fs.Files | io.Stdout | io.Stderr {
+	let mut capture = false
+	let mut checkMode = false
+	let mut selfCheck = false
+	let mut rootFlag = ""
+	let mut rootSet = false
+	let mut positional = []string{}
+	let mut at = 0
+	for {
+		if at >= args.Len() {
+			break
+		}
+		let arg = args[at]
+		at = at + 1
+		if arg == "--" {
+			for {
+				if at >= args.Len() {
+					break
+				}
+				positional = positional.Append(args[at])
+				at = at + 1
+			}
+			continue
+		}
+		if arg == "-" || !strings.HasPrefix(arg, "-") {
+			positional = positional.Append(arg)
+			continue
+		}
+		let mut body = arg
+		if strings.HasPrefix(body, "--") {
+			body = body[2:body.Len()]
+		} else {
+			body = body[1:body.Len()]
+		}
+		let mut name = body
+		let mut value = ""
+		let mut hasValue = false
+		let equals = strings.Index(body, "=")
+		if equals >= 0 {
+			name = body[0:equals]
+			value = body[equals+1 : body.Len()]
+			hasValue = true
+		}
+		if name == "h" || name == "help" {
+			io.Stderr.Eprint(runFoldkitFlagsUsage)
+			return 0
+		}
+		if name == "capture" || name == "check" || name == "self-check" {
+			let mut flagValue = true
+			if hasValue {
+				let (parsed, ok) = runParseBool(value)
+				if !ok {
+					return runUsageError("invalid value "+strconv.Quote(value)+" for flag -"+name, runFoldkitFlagsUsage)
+				}
+				flagValue = parsed
+			}
+			if name == "capture" {
+				capture = flagValue
+			} else if name == "check" {
+				checkMode = flagValue
+			} else {
+				selfCheck = flagValue
+			}
+			continue
+		}
+		if name == "root" {
+			if !hasValue {
+				if at < args.Len() {
+					value = args[at]
+					at = at + 1
+				} else {
+					return runUsageError("flag needs an argument: -root", runFoldkitFlagsUsage)
+				}
+			}
+			rootFlag = value
+			rootSet = true
+			continue
+		}
+		return runUsageError("flag provided but not defined: -"+name, runFoldkitFlagsUsage)
+	}
+	if positional.Len() > 1 {
+		let extra = positional[1:positional.Len()]
+		return runUsageError("conformance foldkit: unrecognized arguments: "+strings.Join(extra, " "), runFoldkitUsage)
+	}
+	let mut modes = 0
+	if capture {
+		modes = modes + 1
+	}
+	if checkMode {
+		modes = modes + 1
+	}
+	if selfCheck {
+		modes = modes + 1
+	}
+	if modes == 0 {
+		return runUsageError("conformance foldkit: one of the arguments --capture --check --self-check is required", runFoldkitUsage)
+	}
+	if modes > 1 {
+		return runUsageError("conformance foldkit: only one of the arguments --capture --check --self-check may be given", runFoldkitUsage)
+	}
+	let root = if rootSet { purePath(rootFlag) } else { "/" }
+	if capture || checkMode {
+		return runFoldkitFailure("--capture and --check are not supported by the Ergo conformance runner")
+	}
+	if positional.Len() == 1 {
+		return runFoldkitFailure("--self-check does not accept a source checkout")
+	}
+	let snapshot = pureJoin2(root, "conformance/upstream/foldkit-d21db423")
+	let manifest = ValidateFoldkitSnapshot(snapshot) catch {
+	case ConfError as problem:
+		return runFoldkitFailure(problem.Message)
+	}
+	let fileCount = runListLen(runField(manifest, "files"))
+	let selection = runField(manifest, "selection")
+	let exampleCount = runListLen(runField(selection, "exampleDirectories"))
+	let integrity = runField(manifest, "integrity")
+	let rootSha = runStringField(integrity, "rootSha256")
+	io.Stdout.Println("verified reference-only snapshot: \(fileCount) files, \(exampleCount) examples, \(rootSha)")
+	0
+}
+
+// Run is the conformance command: args are its arguments and env carries
+// PWD, the real checkout the scripted runner works in. It dispatches check
+// (the default when no command is named) and foldkit, returning 0 on
+// success, 1 on a check or snapshot failure and 2 on a bad command or flag.
+func Run(args []string, env []string) int needs exec.Runner | fs.Files | io.Stdout | io.Stderr {
+	if args.Len() > 0 && (args[0] == "-h" || args[0] == "-help" || args[0] == "--help" || args[0] == "help") {
+		io.Stdout.Print(runMainUsage)
+		return 0
+	}
+	let mut rest = args
+	if rest.Len() == 0 || strings.HasPrefix(rest[0], "-") {
+		let mut prefixed = []string{"check"}
+		for arg in rest {
+			prefixed = prefixed.Append(arg)
+		}
+		rest = prefixed
+	}
+	if rest[0] == "check" {
+		return runCheck(rest[1:rest.Len()], env)
+	}
+	if rest[0] == "foldkit" {
+		return runFoldkit(rest[1:rest.Len()], env)
+	}
+	runUsageError("conformance: unknown command "+strconv.Quote(rest[0]), runMainUsage)
+}
+
+// runPut writes one fixture file into mem.
+func runPut(mem fstest.Memory, path string, text string) bool {
+	mem.MkdirAll(runDirOf(path)) catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile(path, text) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	true
+}
+
+func runScriptResult(status int, stdout string, stderr string) exec.Result {
+	exec.Result{Status: status, Stdout: stdout, Stderr: stderr}
+}
+
+// ConformanceCliDispatchLaw: Run over an in-memory repository and a
+// scripted runner dispatches check (valid mapping summary, check failure
+// exits 1, and --run executes Go and Ergo evidence runners and checks their
+// claims) and foldkit --self-check (a bad snapshot exits 1), and a bad
+// command, unknown flag, missing flag value or bad foldkit mode exits 2.
+law ConformanceCliDispatchLaw(seed uint64) {
+	let mem = fstest.NewMemory()
+	let pendingMapping = "{\"schemaVersion\":1,\"sourceCommit\":\"460272d30457f4697d8b8c52cad41caccbcace08\",\"cases\":[{\"id\":\"effect.pending\",\"status\":\"pending\",\"upstream\":{\"file\":\"packages/effect/test/x.test.ts\",\"line\":10,\"label\":\"label\"},\"behavior\":\"b\",\"limits\":\"l\",\"evidence\":[]}]}"
+	let coveredMapping = "{\"schemaVersion\":1,\"sourceCommit\":\"460272d30457f4697d8b8c52cad41caccbcace08\",\"cases\":[{\"id\":\"effect.alpha\",\"status\":\"covered\",\"upstream\":{\"file\":\"packages/effect/test/x.test.ts\",\"line\":10,\"label\":\"label\"},\"behavior\":\"b\",\"limits\":\"l\",\"evidence\":[{\"file\":\"alpha/one_test.go\",\"test\":\"TestOne\",\"targets\":[\"go\"]}]},{\"id\":\"effect.beta\",\"status\":\"covered\",\"upstream\":{\"file\":\"packages/effect/test/y.test.ts\",\"line\":20,\"label\":\"label\"},\"behavior\":\"b\",\"limits\":\"l\",\"evidence\":[{\"file\":\"pkg/thing.ergo\",\"test\":\"Thing.ThingCheck\",\"targets\":[\"ergo\"]}]}]}"
+	let badMapping = "{\"schemaVersion\":1,\"sourceCommit\":\"0000000000000000000000000000000000000000\",\"cases\":[{\"id\":\"effect.pending\",\"status\":\"pending\",\"upstream\":{\"file\":\"packages/effect/test/x.test.ts\",\"line\":10,\"label\":\"label\"},\"behavior\":\"b\",\"limits\":\"l\",\"evidence\":[]}]}"
+	let goEvidence = "package alpha\n\nimport \"testing\"\n\nfunc TestOne(t *testing.T) { t.Run(\"effect.alpha\", func(t *testing.T) {}) }\n"
+	let ergoEvidence = "law ThingCheck(seed uint64) { true }\n"
+	let memOk = runPut(mem, "/conformance/effect-cases.json", pendingMapping) &&
+		runPut(mem, "/conformance/upstream/foldkit-d21db423/manifest.json", "{}") &&
+		runPut(mem, "/alpha/one_test.go", goEvidence) &&
+		runPut(mem, "/pkg/ergo.mod", "module sample\n") &&
+		runPut(mem, "/pkg/thing.ergo", ergoEvidence) &&
+		runPut(mem, "/covered.json", coveredMapping) &&
+		runPut(mem, "/bad.json", badMapping)
+	if !memOk {
+		return false
+	}
+	if !runPut(mem, "/tracked.txt", "x\n") {
+		return false
+	}
+	let trackedKey = exec.Key(exec.New("git", []string{"--no-optional-locks", "ls-files"}))
+	let goKey = exec.Key(exec.New("go", []string{"test", "-json", "./alpha", "-run", "^(TestOne)$", "-count=1"}))
+	let ergoKey = exec.Key(exec.New("timeout", []string{"300s", "/bin/ergo", "test", "--fresh", "-k", "(^|[. ])Thing\\.ThingCheck( |$)", "."}))
+	let mut results = Map[string, exec.Result]{}
+	results[trackedKey] = runScriptResult(0, "alpha/one_test.go\npkg/ergo.mod\npkg/thing.ergo\n", "")
+	results[goKey] = runScriptResult(0, "{\"Action\":\"output\",\"Output\":\"=== RUN   TestOne/effect.alpha\\n\"}\n{\"Action\":\"pass\",\"Test\":\"TestOne/effect.alpha\"}\n", "")
+	results[ergoKey] = runScriptResult(0, "ok law Thing.ThingCheck\n", "")
+	let script = exec.Script{Results: results}
+	let reps = 1 + int(seed%uint64(2))
+	for _ in 0..reps {
+		let rec = io.NewRecorder()
+		let passCode = with context {
+			exec.Runner: script,
+			fs.Files:    mem,
+			io.Stdout:   rec,
+			io.Stderr:   rec,
+		} {
+			Run([]string{"check", "--root", "/"}, []string{})
+		}
+		if passCode != 0 || !strings.Contains(rec.Text(), "effect mapping: 1 selected behaviors at 460272d30457; 0 Go evidence tests, 0 Ergo evidence tests") {
+			return false
+		}
+		let recDefault = io.NewRecorder()
+		let defaultCode = with context {
+			exec.Runner: script,
+			fs.Files:    mem,
+			io.Stdout:   recDefault,
+			io.Stderr:   recDefault,
+		} {
+			Run([]string{}, []string{})
+		}
+		if defaultCode != 0 {
+			return false
+		}
+		let recRun = io.NewRecorder()
+		let runCode = with context {
+			exec.Runner: script,
+			fs.Files:    mem,
+			io.Stdout:   recRun,
+			io.Stderr:   recRun,
+		} {
+			Run([]string{"check", "--root", "/", "--run", "--mapping", "/covered.json"}, []string{})
+		}
+		if runCode != 0 || !strings.Contains(recRun.Text(), "effect mapping: 2 selected behaviors at 460272d30457; 1 Go evidence tests, 1 Ergo evidence tests") || !strings.Contains(recRun.Text(), "ok law Thing.ThingCheck") {
+			return false
+		}
+		let recBad = io.NewRecorder()
+		let badCode = with context {
+			exec.Runner: script,
+			fs.Files:    mem,
+			io.Stdout:   recBad,
+			io.Stderr:   recBad,
+		} {
+			Run([]string{"check", "--root", "/", "--mapping", "/bad.json"}, []string{})
+		}
+		if badCode != 1 || !strings.Contains(recBad.Text(), "effect_conformance: mapping schema or upstream pin is invalid") {
+			return false
+		}
+		let recFold = io.NewRecorder()
+		let foldCode = with context {
+			exec.Runner: script,
+			fs.Files:    mem,
+			io.Stdout:   recFold,
+			io.Stderr:   recFold,
+		} {
+			Run([]string{"foldkit", "--self-check", "--root", "/"}, []string{})
+		}
+		if foldCode != 1 || !strings.Contains(recFold.Text(), "Foldkit corpus import failed:") {
+			return false
+		}
+		let recUnknownFlag = io.NewRecorder()
+		let unknownFlagCode = with context {
+			exec.Runner: script,
+			fs.Files:    mem,
+			io.Stdout:   recUnknownFlag,
+			io.Stderr:   recUnknownFlag,
+		} {
+			Run([]string{"check", "--bogus"}, []string{})
+		}
+		if unknownFlagCode != 2 {
+			return false
+		}
+		let recUnknownCommand = io.NewRecorder()
+		let unknownCommandCode = with context {
+			exec.Runner: script,
+			fs.Files:    mem,
+			io.Stdout:   recUnknownCommand,
+			io.Stderr:   recUnknownCommand,
+		} {
+			Run([]string{"bogus"}, []string{})
+		}
+		if unknownCommandCode != 2 {
+			return false
+		}
+		let recFoldFlag = io.NewRecorder()
+		let foldFlagCode = with context {
+			exec.Runner: script,
+			fs.Files:    mem,
+			io.Stdout:   recFoldFlag,
+			io.Stderr:   recFoldFlag,
+		} {
+			Run([]string{"foldkit", "--bogus"}, []string{})
+		}
+		if foldFlagCode != 2 {
+			return false
+		}
+		let recFoldMode = io.NewRecorder()
+		let foldModeCode = with context {
+			exec.Runner: script,
+			fs.Files:    mem,
+			io.Stdout:   recFoldMode,
+			io.Stderr:   recFoldMode,
+		} {
+			Run([]string{"foldkit"}, []string{})
+		}
+		if foldModeCode != 2 {
+			return false
+		}
+	}
+	true
+}

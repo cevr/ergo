@@ -1,3 +1,8 @@
+import compiler/check/bind
+import compiler/check/expr
+import compiler/check/footprint
+import compiler/check/store
+import compiler/check/types
 import compiler/syntax
 import dense
 import option
@@ -49,6 +54,74 @@ func ErrorMethods(k []syntax.Parsed) []Diag {
 		}
 	}
 	out
+}
+
+// errorMethodLines is the messages ErrorMethods reports for the one file
+// src.
+func errorMethodLines(src string) []string {
+	let mut out = []string{}
+	for d in ErrorMethods([]syntax.Parsed{syntax.Parse(src)}) {
+		out = out.Append(d.Message)
+	}
+	out
+}
+
+// ErrorMethodOnAnErrorTypeIsRefused: a function Error whose first
+// parameter is an error type the program's rows name is S108 (types.md
+// Methods 6), and one whose parameter is another type is not. Seed n picks
+// the parameter's type.
+law ErrorMethodOnAnErrorTypeIsRefused(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let isErr = m%2 == 0
+	let src = if isErr {
+		"type E { code int }\n\nfunc Fail(c bool, e E) fails E {\n\tif c { e } else { e }\n}\n\nfunc Error(e E) string {\n\t\"bad\"\n}\n"
+	} else {
+		"type E { code int }\n\ntype P { n int }\n\nfunc Fail(c bool, e E) fails E {\n\tif c { e } else { e }\n}\n\nfunc Error(p P) string {\n\t\"bad\"\n}\n"
+	}
+	errorMethodLines(src).Len() == (if isErr { 1 } else { 0 })
+}
+
+// importedErrorTailDropped is the messages Dropped reports for the main
+// file mainSrc, whose import lib is the package libSrc.
+func importedErrorTailDropped(libSrc string, mainSrc string) []string {
+	let libP = syntax.Parse(libSrc)
+	let libFiles = []bind.File{bind.File{Name: "lib.ergo", Parsed: libP}}
+	let libPs = bind.BuildParents(libFiles)
+	let (libBound, libU) = bind.Bind(bind.Collect("lib", libFiles), []store.Frozen{}, libPs, libFiles, 1)
+	let mut sLib = libBound
+	let kLib = expr.Load(&sLib, libFiles, libU, libPs, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let ifcLib = types.Interface(sLib, []syntax.Parsed{libP}, kLib.Kinds, kLib.Ext, kLib.Foreign, []types.Iface{})
+	let libDep = expr.Dep{Path: "lib", S: sLib, K: kLib}
+	let mainFiles = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(mainSrc)}}
+	let mainPs = bind.BuildParents(mainFiles)
+	let (mainBound, mainU) = bind.Bind(bind.Collect("main", mainFiles), []store.Frozen{store.Freeze(sLib)}, mainPs, mainFiles, 1)
+	let mut sMain = mainBound
+	let k0 = expr.Load(&sMain, mainFiles, mainU, mainPs, types.ExtOf(sMain, []types.Iface{ifcLib}), []types.Foreign{}, []types.Iface{ifcLib}, false)
+	let kMain = expr.WithDeps(k0, []expr.Dep{libDep})
+	let t = expr.Check(&sMain, kMain)
+	let mut out = []string{}
+	for d in Dropped(sMain, kMain, t, footprint.Of(sMain, kMain, t), Map[string, Map[string, bool]]{}) {
+		out = out.Append(d.Message)
+	}
+	out
+}
+
+// ImportedErrorTailIsAFailure: a value of an imported struct that this
+// package's error row names is an error type (types.md Error types 1 and
+// 4), so a tail of it that ends a body with no result is a failure and no
+// dropped value (rows.md Error rows 4); a value of another struct is
+// S110. The imported package names the struct in no row of its own, so
+// only the importer's row makes it an error type. Seed n picks the tail.
+law ImportedErrorTailIsAFailure(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let err = m%2 == 0
+	let mainSrc = if err {
+		"import lib\n\nfunc Fail(c bool, e lib.E) fails lib.E {\n\tif c { e } else { e }\n}\n\nfunc F(e lib.E) {\n\te\n}\n"
+	} else {
+		"type P { n int }\n\nfunc F(p P) {\n\tp\n}\n"
+	}
+	let libSrc = "type E { code int }\n\nfunc NewE() E { E{code: 1} }\n"
+	importedErrorTailDropped(libSrc, mainSrc).Len() == (if err { 0 } else { 1 })
 }
 
 func unionNames(p syntax.Parsed, spec dense.Opt[syntax.Node]) []string {

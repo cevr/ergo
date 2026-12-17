@@ -1,0 +1,25 @@
+import github.com/cevr/ergo/modules/fleet/sim
+import io
+import os
+import strconv
+import strings
+
+// simCase is fleet sim SEED: one process, 3 nodes and 3 cells, the
+// seeded schedule of modules/fleet/sim. It prints the canonical trace
+// and, when an invariant fell, the violations and the replay command,
+// and exits 1.
+func simCase(seedText string) fails os.Exit needs io.Console {
+	let seed = strconv.Atoi(seedText) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return fail("no seed " + seedText)
+	}
+	let res = sim.Run(sim.SimConfig{Seed: seed, Nodes: 3, Cells: 3, Steps: 240})
+	io.Console.Println(res.Trace)
+	for v in res.Violations {
+		io.Console.Println("violation: " + v)
+	}
+	if res.ReplayCmd != "" {
+		io.Console.Println("replay: " + res.ReplayCmd)
+		return fail("sim invariant fell: " + strings.Join(res.Violations, "; "))
+	}
+}

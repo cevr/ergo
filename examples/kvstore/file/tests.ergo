@@ -1,18 +1,9 @@
-// Log's own tests: its file's form, a corrupt line, a model check against
-// memory.Table and Open's clean-up. ergo test runs the kv.Store laws on
-// Log itself, each case on a NewLog over its own fstest.Memory, and the
-// laws of laws.ergo as they are.
+// Log's own tests: its file's form and Open's clean-up. The laws run in
+// log.ergo and the Store laws run on Log itself, each case on a NewLog
+// over its own fstest.Memory.
 
 import fstest
 import kvstore/kv
-import kvstore/memory
-import strings
-
-// fresh is a Log in the directory db of a new fstest.Memory.
-func fresh() Log fails kv.Broken {
-	let disk = fstest.NewMemory()
-	try Open("db", disk, disk)
-}
 
 // The log's own form: a put, an overwrite and a delete are three lines,
 // and a compaction leaves one.
@@ -28,74 +19,6 @@ test TheLogIsOneLinePerChange {
 		try kv.Store.Compact()
 		assert try disk.ReadFile(log.Path()) == "put\t\"lang\"\t\"Go\\tand\\nErgo\"\n"
 		assert try kv.Store.Get("lang") == "Go\tand\nErgo"
-	}
-}
-
-// A line that is not a record is a broken store, which names the line.
-test ACorruptLineIsBroken {
-	let disk = fstest.NewMemory()
-	try disk.MkdirAll("db")
-	try disk.WriteFile("db/kv.log", "put\t\"a\"\t\"1\"\nput \"b\" 2\n")
-	with context { kv.Store: try Open("db", disk, disk) } {
-		let reason = kv.Store.Keys() catch {
-		case kv.Broken as b:
-			[]string{b.Reason}
-		}
-		assert strings.Join(reason, ",") == "db/kv.log:2: not a record: put \"b\" 2"
-	}
-}
-
-// Step is one generated change of a store: a put or a delete of one of
-// four keys, or a compaction.
-type Step = PutStep{Key int, Value string} | DeleteStep{Key int} | CompactStep{}
-
-// keyOf is one of four keys, so generated steps meet the same keys.
-func keyOf(n int) string { "k\(if n < 0 { -(n + 1) % 4 } else { n % 4 })" }
-
-// script runs steps on the Store in the context and is what each step
-// answers, then every entry: "ok", "missing" or the value.
-func script(steps []Step) []string fails kv.Broken needs kv.Store {
-	let mut out = []string{}
-	for s in steps {
-		match s {
-		case PutStep as p:
-			try kv.Store.Put(keyOf(p.Key), p.Value)
-			out = out.Append("ok")
-		case DeleteStep as d:
-			try kv.Store.Delete(keyOf(d.Key)) catch {
-			case kv.Missing:
-				out = out.Append("missing")
-				continue
-			}
-			out = out.Append("deleted")
-		case CompactStep:
-			try kv.Store.Compact()
-			out = out.Append("compacted")
-		}
-	}
-	for e in try kv.Snapshot() {
-		out = out.Append(e.Key + "=" + e.Value)
-	}
-	out
-}
-
-// The two stores agree: any script of puts, deletes and compactions
-// answers the same on a Log as on a memory.Table, the model.
-test LogAgreesWithTable(steps []Step) {
-	let model = with context { kv.Store: memory.NewTable() } { try script(steps) }
-	let got = with context { kv.Store: try fresh() } { try script(steps) }
-	assert got == model
-}
-
-// A second Log over the same disk reads what the first wrote: the store
-// is the file, not the value.
-test TheLogIsTheFile {
-	let disk = fstest.NewMemory()
-	with context { kv.Store: try Open("db", disk, disk) } {
-		try kv.Store.Put("k", "v")
-	}
-	with context { kv.Store: try Open("db", disk, disk) } {
-		assert try kv.Store.Get("k") == "v"
 	}
 }
 

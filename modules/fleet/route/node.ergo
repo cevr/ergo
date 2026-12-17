@@ -18,8 +18,13 @@ type Serving { H owner.Holder, Rt Router }
 
 // WriteLock is a node's lock of its writes, and the count of its takes.
 // A write holds it for as long as its store takes: the commit's sync, the
-// segment's put and the reread.
-type WriteLock { permit queue.OpenQueue[bool], takes atomic.Int64 }
+// segment's put and the reread. The watchdog counters RenewDue reads:
+// beats, the holder's progress steps (Heartbeat; a take is one); waiters,
+// the writes queued in Locked behind the holder; seenBeats and stall,
+// the renewer's last-seen beats and its count of consecutive renewal
+// thirds with a waiter, the lock held and no new beat; and skewed, the
+// last store response ObserveStoreTime found past Config.Skew.
+type WriteLock { permit queue.OpenQueue[bool], takes atomic.Int64, beats atomic.Int64, waiters atomic.Int64, seenBeats atomic.Int64, stall atomic.Int64, skewed atomic.Bool }
 
 // Node is a node's shared state: what its writes change, behind the
 // write lock, and its lease, which the renewal path alone writes
@@ -31,7 +36,7 @@ type Node { state sync.Ref[Serving], lease sync.Ref[owner.Leased], lock WriteLoc
 
 // NewNode is the node of h, serving with rt.
 func NewNode(h owner.Holder, rt Router) Node {
-	Node{state: sync.NewRef[Serving](Serving{H: h, Rt: rt}), lease: sync.NewRef[owner.Leased](h.Lease), lock: WriteLock{permit: queue.NewOpen[bool](1), takes: atomic.NewInt64(0)}}
+	Node{state: sync.NewRef[Serving](Serving{H: h, Rt: rt}), lease: sync.NewRef[owner.Leased](h.Lease), lock: WriteLock{permit: queue.NewOpen[bool](1), takes: atomic.NewInt64(0), beats: atomic.NewInt64(0), waiters: atomic.NewInt64(0), seenBeats: atomic.NewInt64(0), stall: atomic.NewInt64(0), skewed: atomic.NewBool(false)}}
 }
 
 // Now is n's state with its latest lease, read without the lock: a
@@ -50,9 +55,12 @@ func Locked[T, E, R](n Node, block func(s Serving) (Serving, T) fails E needs R)
 			let _ = n.lock.permit.Poll()
 		}
 	}
+	let _ = n.lock.waiters.Add(1)
 	n.lock.permit.Push(true)
+	let _ = n.lock.waiters.Add(-1)
 	held = true
 	let _ = n.lock.takes.Add(1)
+	let _ = n.lock.beats.Add(1)
 	let (s, out) = try block(Now(n))
 	n.state.Set(s)
 	out
@@ -61,11 +69,71 @@ func Locked[T, E, R](n Node, block func(s Serving) (Serving, T) fails E needs R)
 // Takes is how many times a write took n's lock.
 func Takes(n Node) int64 { n.lock.takes.Load() }
 
+// Heartbeat records one step of progress by the write holding n's lock
+// (a store step of its commit, put or reread). A holder that keeps
+// heartbeating never trips the renewal watchdog, however long it holds;
+// one that stops, with a write waiting behind it, fences the node at
+// the stall bound (RenewDue).
+func Heartbeat(n Node) { let _ = n.lock.beats.Add(1) }
+
+// Waiters is how many writes are queued in Locked behind n's lock holder.
+func Waiters(n Node) int64 { n.lock.waiters.Load() }
+
+// watchdogStallThirds is the renewal watchdog's bound: consecutive
+// renewal thirds (a third of the time to live) with a write waiting
+// behind a held write lock and no heartbeat from its holder, after
+// which RenewDue refuses the renewal. Nine thirds are three times to
+// live, so a holder still heartbeating, or one with nobody waiting,
+// keeps its lease however long its store takes (models/fleet,
+// WatchdogRenewDesign).
+let watchdogStallThirds = 9
+
+// watchdogStalled advances the stall count by one renewal third and
+// says whether it reached the bound. A third with a waiter waiting, the
+// lock held and no beat since the last third counts; any other third
+// (no waiter, lock free, or a beat arrived) resets the count.
+func watchdogStalled(n Node) bool {
+	let beats = n.lock.beats.Load()
+	let seen = n.lock.seenBeats.Load()
+	let stalled = n.lock.waiters.Load() > 0 && n.lock.permit.Len() > 0 && beats == seen
+	n.lock.seenBeats.Store(beats)
+	if stalled {
+		let stall = n.lock.stall.Add(1)
+		stall >= int64(watchdogStallThirds)
+	} else {
+		n.lock.stall.Store(0)
+		false
+	}
+}
+
+// ObserveStoreTime records a store response stamped storeMs (Unix
+// milliseconds): it says whether the response's stamp disagrees with
+// n's clock by more than n's Config.Skew (owner.SkewExceeded). While
+// the last observation stands past the bound, RenewDue refuses the
+// renewal and the node fences itself.
+func ObserveStoreTime(n Node, storeMs int64) bool needs time.Clock {
+	let h = n.state.Get().H
+	let exceeded = owner.SkewExceeded(h.Config, nowMs(), storeMs)
+	n.lock.skewed.Store(exceeded)
+	exceeded
+}
+
 // RenewDue is n's renewal: the lease extended by one compare-and-swap.
-// It takes no lock; a write in flight does not delay it.
+// It takes no lock; a write in flight does not delay it. Two watchdog
+// guards refuse it with LeaseExpired, fencing the node: the last store
+// response skewed past Config.Skew, and a write-lock holder stalled
+// past watchdogStallThirds renewal thirds with a waiter behind it and
+// no heartbeat. A slow write with no waiter, or still heartbeating,
+// renews as before (KeepsItsLease).
 func RenewDue(n Node) fails owner.LeaseExpired | objstore.Unavailable needs owner.Ownership | time.Clock {
 	let cur = n.lease.Get()
 	let h = n.state.Get().H
+	if n.lock.skewed.Load() {
+		return owner.LeaseExpired{Name: h.Name}
+	}
+	if watchdogStalled(n) {
+		return owner.LeaseExpired{Name: h.Name}
+	}
 	n.lease.Set(try owner.RenewLease(h.Name, h.Inc, h.Config, cur))
 }
 
@@ -146,9 +214,126 @@ func hold(n Node) bool {
 		return false
 	}
 	let _ = n.lock.takes.Add(1)
+	let _ = n.lock.beats.Add(1)
 	true
 }
 
 func free(n Node) {
 	let _ = n.lock.permit.Poll()
+}
+
+// WedgedLoopFences is WatchdogRenewDesign's law on the code: a write
+// holds the lock and stops heartbeating while another write waits
+// behind it, and the renewal refuses at the stall bound, fencing the
+// node (LeaseExpired) instead of renewing a wedged lock forever. The
+// seed draws how long the progressing holder runs past the bound: a
+// holder heartbeating every third with a waiter behind it never fences
+// and keeps renewing, however long it holds the lock.
+law WedgedLoopFences(seed int) { try wedgedRun(seed) }
+
+func wedgedRun(seed int) bool fails owner.StillLeased | objstore.Unavailable {
+	let clock = time.NewManual(0)
+	with context { owner.Ownership: bucket.New(memory.New()), time.Clock: clock } {
+		let c = owner.Config{TTL: 3s, Skew: 1s}
+		let third = duration(int64(c.TTL) / 3)
+		let r = rand.Seeded(bits.Unsigned64(int64(seed)))
+		// The wedged holder: lock held, a waiter queued, no heartbeat.
+		let nameA = owner.ParseName("a") catch {
+		case core.Unsatisfied:
+			return false
+		}
+		let wedgedNode = NewNode(try owner.Start(nameA, c), NewRouter([]owner.Cell{}))
+		if !hold(wedgedNode) {
+			return false
+		}
+		let _ = wedgedNode.lock.waiters.Add(1)
+		let mut fenced = false
+		for _ in 0..24 {
+			if !fenced {
+				clock.Advance(third)
+				RenewDue(wedgedNode) catch {
+				case owner.LeaseExpired:
+					fenced = true
+				case objstore.Unavailable:
+					return false
+				}
+			}
+		}
+		if !fenced {
+			return false
+		}
+		// The progressing holder: same waiter, a heartbeat every third.
+		let nameB = owner.ParseName("b") catch {
+		case core.Unsatisfied:
+			return false
+		}
+		let liveNode = NewNode(try owner.Start(nameB, c), NewRouter([]owner.Cell{}))
+		if !hold(liveNode) {
+			return false
+		}
+		let _ = liveNode.lock.waiters.Add(1)
+		let mut liveFenced = false
+		for _ in 0..(12 + r.IntN(4)) {
+			clock.Advance(third)
+			Heartbeat(liveNode)
+			RenewDue(liveNode) catch {
+			case owner.LeaseExpired:
+				liveFenced = true
+			case objstore.Unavailable:
+				return false
+			}
+		}
+		let l = liveNode.lease.Get()
+		!liveFenced && time.Clock.Now().Milliseconds() < l.Lease.Until
+	}
+}
+
+// SkewedClockFences is WatchdogRenewDesign's skew law on the code: a
+// store response stamped past Config.Skew from the local clock makes
+// the renewal refuse (LeaseExpired, the node fences itself) even with
+// no write in flight; a stamp at the bound renews as before. The seed
+// draws how far past the bound the stamp lies, in either direction.
+law SkewedClockFences(seed int) { try skewedRun(seed) }
+
+func skewedRun(seed int) bool fails owner.StillLeased | objstore.Unavailable {
+	let clock = time.NewManual(0)
+	with context { owner.Ownership: bucket.New(memory.New()), time.Clock: clock } {
+		let c = owner.Config{TTL: 3s, Skew: 1s}
+		let r = rand.Seeded(bits.Unsigned64(int64(seed)))
+		let nameA = owner.ParseName("a") catch {
+		case core.Unsatisfied:
+			return false
+		}
+		let past = NewNode(try owner.Start(nameA, c), NewRouter([]owner.Cell{}))
+		let pastMs = int64(1001 + r.IntN(1000))
+		if !ObserveStoreTime(past, pastMs) {
+			return false
+		}
+		let mut fenced = false
+		RenewDue(past) catch {
+		case owner.LeaseExpired:
+			fenced = true
+		case objstore.Unavailable:
+			return false
+		}
+		if !fenced {
+			return false
+		}
+		// At the bound exactly: within tolerance, the renewal goes through.
+		let nameB = owner.ParseName("b") catch {
+		case core.Unsatisfied:
+			return false
+		}
+		let boundNode = NewNode(try owner.Start(nameB, c), NewRouter([]owner.Cell{}))
+		if ObserveStoreTime(boundNode, int64(1000)) {
+			return false
+		}
+		RenewDue(boundNode) catch {
+		case owner.LeaseExpired:
+			return false
+		case objstore.Unavailable:
+			return false
+		}
+		time.Clock.Now().Milliseconds() < boundNode.lease.Get().Lease.Until
+	}
 }

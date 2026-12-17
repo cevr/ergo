@@ -1,0 +1,29 @@
+{
+  "about": "Mutants of std regex, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "regex-runtime-unanchored-offset",
+      "origin": "wf10 STD-REGEX-MATCHES-A-RUNTIME-PATTERN",
+      "file": "std/regex/runtime.ergo",
+      "decl": "Match",
+      "from": "\tlet (ok, _, _, _, _, _) = runNFA(r.code, r.sets, r.start, text, false, 0)\n",
+      "to": "\tlet (ok, _, _, _, _, _) = runNFA(r.code, r.sets, r.start, text, false, 1)\n",
+      "rule": "Match searches every start offset of text from 0, so a match at the first byte is found.",
+      "killers": [
+        "std/regex:law:RuntimeMatchFindsUnanchoredAndAnchoredSubstrings"
+      ]
+    },
+    {
+      "name": "regex-runtime-malformed",
+      "origin": "wf10 STD-REGEX-MATCHES-A-RUNTIME-PATTERN",
+      "file": "std/regex/runtime.ergo",
+      "decl": "Compile",
+      "from": "\tif shape.diags.Len() > 0 {\n\t\treturn malformedAt(pattern, shape.diags[0])\n\t}\n",
+      "to": "\tif false && shape.diags.Len() > 0 {\n\t\treturn malformedAt(pattern, shape.diags[0])\n\t}\n",
+      "rule": "Compile refuses every pattern a derived regex.Pattern type refuses, the capture-shape ones included.",
+      "killers": [
+        "std/regex:law:RuntimeCompileAgreesWithCompileTimeFullMatch"
+      ]
+    }
+  ]
+}

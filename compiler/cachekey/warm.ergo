@@ -31,7 +31,7 @@ let StageReportVariable = "ERGO_STAGE_REPORT"
 // that differs only in one has the same key (GB-WARMENV). Every other
 // such variable, classified as an answer or unknown, is in the key.
 // internal/stage0front's warmEnv names the same locations (its false
-// entries; TestWarmKeyAgreesWithErgo).
+// entries); WarmKeyCoversTheAnswer holds the same locations.
 let WarmLocations = []string{
 	"GOTMPDIR", "GOCACHE", "GOMODCACHE", "GOPATH", "GOENV",
 	"GOTELEMETRY", "GOTELEMETRYDIR", "GOMAXPROCS", "GOMEMLIMIT",

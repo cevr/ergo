@@ -55,18 +55,36 @@ func Decls(file string, src []byte) ([]Decl, error) {
 // the file when decl is "", else in the span of the file's one declaration
 // named decl.
 func Locate(file string, src []byte, decl, from string) (int, error) {
+	start, _, err := LocateSpan(file, src, decl, from)
+	return start, err
+}
+
+// LocateSpan answers the byte span [start, end) of the row's from in src:
+// the exact text when it occurs once, in the file when decl is "", else in
+// the span of the file's one declaration named decl.
+//
+// A declaration's exact text is tried first, so an exact from wins. When it
+// does not occur there, a second pass matches from's lexemes inside the
+// declaration with every run of whitespace between them equal, which
+// recovers a row a formatter's rewrap or respace moved without changing its
+// tokens. That pass applies only when it matches at one place: two matches
+// are ambiguous and are never anchored on the first. The file-wide rule has
+// no second pass, a literal's or a comment's own text is never relaxed, and
+// two fused identifier characters are two lexemes, never one.
+func LocateSpan(file string, src []byte, decl, from string) (int, int, error) {
 	if from == "" {
-		return 0, fmt.Errorf("the row has no from")
+		return 0, 0, fmt.Errorf("the row has no from")
 	}
 	if decl == "" {
 		if n := strings.Count(string(src), from); n != 1 {
-			return 0, fmt.Errorf("its from occurs %d times in %s", n, file)
+			return 0, 0, fmt.Errorf("its from occurs %d times in %s", n, file)
 		}
-		return strings.Index(string(src), from), nil
+		at := strings.Index(string(src), from)
+		return at, at + len(from), nil
 	}
 	decls, err := Decls(file, src)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	var found []Decl
 	for _, d := range decls {
@@ -75,26 +93,140 @@ func Locate(file string, src []byte, decl, from string) (int, error) {
 		}
 	}
 	if len(found) != 1 {
-		return 0, fmt.Errorf("%s has %d declarations named %s", file, len(found), decl)
+		return 0, 0, fmt.Errorf("%s has %d declarations named %s", file, len(found), decl)
 	}
 	d := found[0]
 	text := string(src[d.Start:d.End])
 	if n := strings.Count(text, from); n != 1 {
-		return 0, fmt.Errorf("its from occurs %d times in %s of %s", n, decl, file)
+		if n > 1 {
+			return 0, 0, fmt.Errorf("its from occurs %d times in %s of %s", n, decl, file)
+		}
+		matches := respaced(text, from)
+		if len(matches) != 1 {
+			return 0, 0, fmt.Errorf("its from occurs %d times in %s of %s", len(matches), decl, file)
+		}
+		return d.Start + matches[0].start, d.Start + matches[0].end, nil
 	}
-	return d.Start + strings.Index(text, from), nil
+	at := d.Start + strings.Index(text, from)
+	return at, at + len(from), nil
 }
 
-// Apply answers src with the row's edit made at Locate's offset.
+// Apply answers src with the row's edit made over LocateSpan's span.
 func Apply(file string, src []byte, decl, from, to string) ([]byte, error) {
-	at, err := Locate(file, src, decl, from)
+	start, end, err := LocateSpan(file, src, decl, from)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]byte, 0, len(src)-len(from)+len(to))
-	out = append(out, src[:at]...)
+	out := make([]byte, 0, len(src)-(end-start)+len(to))
+	out = append(out, src[:start]...)
 	out = append(out, to...)
-	return append(out, src[at+len(from):]...), nil
+	return append(out, src[end:]...), nil
+}
+
+// lexeme is one token of a text: a maximal run of non-blank bytes, except
+// that a string, raw string, rune literal or comment is one run even when
+// its own text holds whitespace.
+type lexeme struct {
+	text       string
+	start, end int
+}
+
+// respaced answers the spans of text that match from's lexemes one for one
+// with every run of whitespace between them equal. A lexeme's own text must
+// match exactly, so a literal's spacing is significant and a fused pair of
+// identifier characters is one lexeme, not two. It answers every match, in
+// order; the caller refuses anything but one.
+func respaced(text, from string) []lexeme {
+	want := lexemes(from)
+	if len(want) == 0 {
+		return nil
+	}
+	have := lexemes(text)
+	var out []lexeme
+	for i := 0; i+len(want) <= len(have); i++ {
+		ok := true
+		for j := range want {
+			if have[i+j].text != want[j].text {
+				ok = false
+				break
+			}
+		}
+		if ok {
+			out = append(out, lexeme{start: have[i].start, end: have[i+len(want)-1].end})
+		}
+	}
+	return out
+}
+
+// lexemes answers text's lexemes in order.
+func lexemes(text string) []lexeme {
+	var out []lexeme
+	for i := 0; i < len(text); {
+		if blank(text[i]) {
+			i++
+			continue
+		}
+		start := i
+		for i < len(text) && !blank(text[i]) {
+			switch text[i] {
+			case '"':
+				i = quotedEnd(text, i)
+			case '`':
+				if j := strings.IndexByte(text[i+1:], '`'); j >= 0 {
+					i += j + 2
+				} else {
+					i = len(text)
+				}
+			case '\'':
+				i = runeEnd(text, i, len(text))
+			case '/':
+				i = commentEnd(text, i)
+			default:
+				i++
+			}
+		}
+		out = append(out, lexeme{text: text[start:i], start: start, end: i})
+	}
+	return out
+}
+
+// quotedEnd is the index after the interpreted string at text[start].
+func quotedEnd(text string, start int) int {
+	for i := start + 1; i < len(text); i++ {
+		switch text[i] {
+		case '\\':
+			i++
+		case '"':
+			return i + 1
+		}
+	}
+	return len(text)
+}
+
+// commentEnd is the index after the comment at text[start], or start+1 when
+// there is none.
+func commentEnd(text string, start int) int {
+	if start+1 >= len(text) {
+		return start + 1
+	}
+	switch text[start+1] {
+	case '/':
+		if j := strings.IndexByte(text[start:], '\n'); j >= 0 {
+			return start + j
+		}
+		return len(text)
+	case '*':
+		if j := strings.Index(text[start+2:], "*/"); j >= 0 {
+			return start + 2 + j + 2
+		}
+		return len(text)
+	}
+	return start + 1
+}
+
+// blank reports whether b is whitespace between lexemes.
+func blank(b byte) bool {
+	return b == ' ' || b == '\t' || b == '\n' || b == '\r'
 }
 
 // Enclosing answers the name of the one declaration whose span holds

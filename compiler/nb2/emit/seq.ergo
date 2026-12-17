@@ -1,32 +1,5 @@
-import bits
 import compiler/nb2/mir
 import compiler/objfmt
-
-// Temporary compatibility shim for rc.ergo / iface.ergo until E3b switches to callC.
-type rtArg =
-	| RtImm{V uint64}
-	| RtLocal{Local int, Off int, Width int, Signed bool}
-	| RtAddr{Local int}
-	| RtSym{Sym uint32}
-
-func callRt[E objfmt.Emitter](c mut Ctx, e mut E, symbol string, args []rtArg) {
-	let mut cargs = []CArg{}
-	for arg in args {
-		match arg {
-		case RtImm as im:
-			cargs = cargs.Append(ArgK{K: int(bits.Signed64(im.V))})
-		case RtLocal as lc:
-			cargs = cargs.Append(ArgWord{V: lc.Local, Off: lc.Off, Width: lc.Width, Signed: lc.Signed})
-		case RtAddr as ad:
-			cargs = cargs.Append(ArgAddr{V: ad.Local})
-		case RtSym as sy:
-			cargs = cargs.Append(ArgSym{Sym: sy.Sym})
-		}
-	}
-	callC(c, e, rtSym(c, symbol), cargs, NoResult) catch {
-	case NotEmitted:
-	}
-}
 
 func emitSeq[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
 	let op = ins.Op
@@ -303,28 +276,39 @@ func ensureIndexOobSym(c mut Ctx) uint32 fails NotEmitted {
 	if prev >= 0 {
 		return uint32(prev)
 	}
-	let mut a = objfmt.NewAmd64Asm()
+	match c.arch {
+	case objfmt.ArchX86_64:
+		let mut a = objfmt.NewAmd64Asm()
+		try ensureIndexOobSymIn(c, &a)
+	case objfmt.ArchARM64:
+		let mut a = objfmt.NewArm64Asm()
+		try ensureIndexOobSymIn(c, &a)
+	}
+}
+
+// ensureIndexOobSymIn is ensureIndexOobSym's code, emitted through a (the assembler of c.arch).
+func ensureIndexOobSymIn[E objfmt.Emitter](c mut Ctx, a mut E) uint32 fails NotEmitted {
 	let fp = c.regs.frame
-	stackGuard(c, &a, 16+192+helperArea)
+	stackGuard(c, a, 16+192+helperArea)
 	a.Enter(uint32(192))
 	a.Store(c.regs.args[0], fp, -8, 8)
 	a.Store(c.regs.args[1], fp, -16, 8)
 	let t = scratch(*c, 0)
 	a.AddrOf(t, fp, -160)
 	a.Store(t, fp, -24, 8)
-	emitBufAppendLit(c, &a, fp, -24, "panic: runtime error: index out of range [")
-	emitBufAppendInt(c, &a, fp, -24, -8)
+	emitBufAppendLit(c, a, fp, -24, "panic: runtime error: index out of range [")
+	emitBufAppendInt(c, a, fp, -24, -8)
 	let nonNeg = a.Label()
 	let emitExit = a.Label()
 	a.Load(t, fp, -8, 8, true)
 	a.CompareImm(t, 0)
 	a.JumpIf(objfmt.CondGe, nonNeg)
-	emitBufAppendLit(c, &a, fp, -24, "]\n")
+	emitBufAppendLit(c, a, fp, -24, "]\n")
 	a.Jump(emitExit)
 	a.Place(nonNeg)
-	emitBufAppendLit(c, &a, fp, -24, "] with length ")
-	emitBufAppendInt(c, &a, fp, -24, -16)
-	emitBufAppendLit(c, &a, fp, -24, "\n")
+	emitBufAppendLit(c, a, fp, -24, "] with length ")
+	emitBufAppendInt(c, a, fp, -24, -16)
+	emitBufAppendLit(c, a, fp, -24, "\n")
 	a.Place(emitExit)
 	a.AddrOf(c.regs.args[0], fp, -160)
 	a.Load(c.regs.args[1], fp, -24, 8, false)
@@ -333,7 +317,7 @@ func ensureIndexOobSym(c mut Ctx) uint32 fails NotEmitted {
 	a.Leave(uint32(192))
 	let sym = c.Obj.AddSym(objfmt.SymSpec{Name: ".L.nb2.index_oob", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
 	tdRemember(c, ".L.nb2.index_oob", sym)
-	try place(c, &a, sym)
+	try place(c, a, sym)
 	sym
 }
 
@@ -472,27 +456,40 @@ func emitSetIndex[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEm
 		// Pre-RC value semantics: copy into a fresh block so aliased views never see the write.
 		try emitCloneSlice(c, e, ins.D, ins.D, dt.Elem)
 	} else {
-		// Post-RC uniqueness: write in place when unique, else clone and drop old slice ref.
-		try callC(c, e, rtSym(c, "ergo_rc_is_unique"), []CArg{ArgWord{V: ins.D, Off: 0, Width: 8, Signed: false}}, NoResult)
-		let isUniq = e.Label()
-		e.CompareImm(c.regs.rets[0], 0)
-		e.JumpIf(objfmt.CondNe, isUniq)
-		let sp = stackOf(*e)
-		let t0 = scratch(*c, 0)
-		e.ArithImm(objfmt.ArithSub, sp, 16)
-		loadTo(*c, e, t0, ins.D, 0, 8, false)
-		e.Store(t0, sp, 0, 8)
-		try emitCloneSlice(c, e, ins.D, ins.D, dt.Elem)
-		e.Load(c.regs.args[0], sp, 0, 8, false)
-		e.ArithImm(objfmt.ArithAdd, sp, 16)
-		if !et.Desc.Drop {
-			e.MoveImm(c.regs.args[1], uint64(0))
-			e.Call(rtSym(c, "ergo_rc_drop"))
+		if ins.K == 1 {
+			// Statically unique receiver (proved by rc.Insert): write in place with no
+			// runtime check or clone branch; in checked mode, trap if shared.
+			if c.checkUnique {
+				try callC(c, e, rtSym(c, "ergo_rc_is_unique"), []CArg{ArgWord{V: ins.D, Off: 0, Width: 8, Signed: false}}, NoResult)
+				let isUniq = e.Label()
+				e.CompareImm(c.regs.rets[0], 0)
+				e.JumpIf(objfmt.CondNe, isUniq)
+				defect(c, e, "nb2: static-unique: OSetIndex receiver is shared")
+				e.Place(isUniq)
+			}
 		} else {
-			e.AddrSym(c.regs.args[1], elemDesc, uint64(0))
-			e.Call(rtSym(c, "ergo_rc_drop_elems"))
+			// Post-RC uniqueness: write in place when unique, else clone and drop old slice ref.
+			try callC(c, e, rtSym(c, "ergo_rc_is_unique"), []CArg{ArgWord{V: ins.D, Off: 0, Width: 8, Signed: false}}, NoResult)
+			let isUniq = e.Label()
+			e.CompareImm(c.regs.rets[0], 0)
+			e.JumpIf(objfmt.CondNe, isUniq)
+			let sp = stackOf(*e)
+			let t0 = scratch(*c, 0)
+			e.ArithImm(objfmt.ArithSub, sp, 16)
+			loadTo(*c, e, t0, ins.D, 0, 8, false)
+			e.Store(t0, sp, 0, 8)
+			try emitCloneSlice(c, e, ins.D, ins.D, dt.Elem)
+			e.Load(c.regs.args[0], sp, 0, 8, false)
+			e.ArithImm(objfmt.ArithAdd, sp, 16)
+			if !et.Desc.Drop {
+				e.MoveImm(c.regs.args[1], uint64(0))
+				e.Call(rtSym(c, "ergo_rc_drop"))
+			} else {
+				e.AddrSym(c.regs.args[1], elemDesc, uint64(0))
+				e.Call(rtSym(c, "ergo_rc_drop_elems"))
+			}
+			e.Place(isUniq)
 		}
-		e.Place(isUniq)
 	}
 	let ptr = c.regs.args[1]
 	let t = scratch(*c, 0)

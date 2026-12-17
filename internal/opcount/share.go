@@ -216,3 +216,25 @@ func (s *Shares) Check(r Run) {
 		s.Refused, s.Why = PartsShort, "no sample: the run is shorter than one sampling period"
 	}
 }
+
+// IsHostThrottled reports whether the parts were refused because this
+// host's kernel throttled the sampling (PartsShort with the kernel's
+// throttle as its cause), not because the events lost samples or counted
+// short for a reason of the program's own. The throttle is the host's
+// condition under load, so the same run at a wider period can measure it.
+func IsHostThrottled(s Shares) bool {
+	return s.Refused == PartsShort && strings.HasPrefix(s.Why, "the kernel throttled the sampling ")
+}
+
+// NextUnthrottledPeriod is the period to retry at when this host throttled
+// the sampling at cur: four times wider (kept odd, so it does not beat with
+// a loop's length), and ok only while it still leaves at least 32 expected
+// samples in instructions. A wider period takes fewer samples and risks the
+// throttle less, so a host that admits it measures the run there.
+func NextUnthrottledPeriod(cur, instructions uint64) (uint64, bool) {
+	next := (cur * 4) | 1
+	if cur > 0 && instructions >= next*32 {
+		return next, true
+	}
+	return 0, false
+}

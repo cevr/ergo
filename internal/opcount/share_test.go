@@ -38,3 +38,42 @@ func TestShortPartsAreRefused(t *testing.T) {
 		}
 	}
 }
+
+// The host's throttle is its own condition, not the program's: its refusal
+// names it (PartsShort with the kernel-throttle cause), and a test that
+// measures parts retries at the wider period NextUnthrottledPeriod admits.
+// The smallest repro of the rule, since the kernel's throttle cannot be
+// caused on demand in a test: no other refusal is mistaken for it, and the
+// period steps only while it leaves enough samples to report parts.
+//
+// Mutant: opcount-throttled-host-not-recognized.
+func TestThrottledHostPeriodStep(t *testing.T) {
+	throttled := opcount.Shares{Refused: opcount.PartsShort, Why: "the kernel throttled the sampling 3 times (kernel.perf_event_max_sample_rate is 16000; the kernel lowers it after a slow perf interrupt)"}
+	if !opcount.IsHostThrottled(throttled) {
+		t.Errorf("a throttled sampling (%s) is the host's condition", throttled.Why)
+	}
+	for _, s := range []opcount.Shares{
+		{Refused: opcount.PartsShort, Why: "the rings lost 3 samples"},
+		{Refused: opcount.PartsShort, Why: "the sampling events counted 990 of the run's 1000 instructions: the parts are not of the whole run"},
+		{Refused: opcount.NoSampler, Why: "the kernel throttled the sampling 3 times"},
+		{},
+	} {
+		if opcount.IsHostThrottled(s) {
+			t.Errorf("refusal %q (%s) is not the host's throttle", s.Refused, s.Why)
+		}
+	}
+	cur, instructions := uint64(1000), uint64(2_000_000)
+	for i, want := range []uint64{4001, 16005} {
+		next, ok := opcount.NextUnthrottledPeriod(cur, instructions)
+		if !ok || next != want {
+			t.Fatalf("step %d from period %d in %d instructions: %d, %v, want %d, true", i, cur, instructions, next, ok, want)
+		}
+		cur = next
+	}
+	if next, ok := opcount.NextUnthrottledPeriod(cur, instructions); ok {
+		t.Errorf("period %d in %d instructions leaves fewer than 32 samples, but stepped to %d", cur, instructions, next)
+	}
+	if next, ok := opcount.NextUnthrottledPeriod(0, instructions); ok {
+		t.Errorf("period 0 stepped to %d", next)
+	}
+}

@@ -381,6 +381,12 @@ type Root {
 	// Stat describes the file at path, after symbolic links. Its Name is
 	// the last element of path as it was given (filepath.Base).
 	Stat(path string) Info fails NotFound | Denied | Failed | Escapes,
+	// Lstat is Stat, but a symbolic link that is path's last element is
+	// described itself, not followed (Go's os.Root.Lstat): a link is never
+	// Dir, and its Size is the length of its target. The elements before
+	// the last are resolved as for every operation, so a link there is
+	// followed, and a final "/" follows a last link too.
+	Lstat(path string) Info fails NotFound | Denied | Failed | Escapes,
 	// Name is the directory the root was opened at, as OpenRoot was given
 	// it (Go's os.Root.Name); a Root in memory names itself. It is also
 	// what makes a Root more than its reads: without it every Files
@@ -400,7 +406,13 @@ type Root {
 			case Escapes:
 				let _ = Stat("../" + path) catch {
 				case Escapes:
-					return true
+					let _ = Lstat("../" + path) catch {
+					case Escapes:
+						return true
+					case NotFound, Denied, Failed:
+						return false
+					}
+					return false
 				case NotFound, Denied, Failed:
 					return false
 				}
@@ -416,15 +428,64 @@ type Root {
 	},
 }
 
-// HostRoot is the host's Root provider: a directory of the host disk,
+// RootWrites removes below one directory tree and nothing outside it, as
+// Root reads: a path is resolved as Root resolves it, element by element
+// from the root, and any step that would leave the root is Escapes. It is
+// to Root what Writes is to Files: a separate authority, so a holder of a
+// Root can read below it and remove nothing; a remover that also reads
+// asks for both. Neither operation follows a symbolic link that is path's
+// last element: the link itself is removed, so nothing outside the root
+// is touched.
+type RootWrites {
+	// Remove removes the file, the link or the empty directory at path
+	// (Go's os.Root.Remove). "." is Failed "invalid argument".
+	Remove(path string) fails NotFound | Denied | Failed | Escapes,
+	// RemoveAll removes path and everything below it, as Go's
+	// os.Root.RemoveAll: a final "/" is dropped first, a path that is or
+	// ends in "." is Failed "invalid argument", and a path with nothing at
+	// it is no failure. A link below path is removed, never followed.
+	RemoveAll(path string) fails Denied | Failed | Escapes,
+
+	// LeavingEscapes: a path that starts with ".." or "/" leaves the root
+	// before any lookup, so a removal of it fails Escapes and removes
+	// nothing, whatever the tree holds. A provider that answers NotFound,
+	// or removes, there has looked outside. RemoveAll's path ends in a
+	// name, so no final "." or "/" makes it Failed first.
+	law LeavingEscapes(path string) {
+		Remove("../" + path) catch {
+		case Escapes:
+			Remove("/" + path) catch {
+			case Escapes:
+				RemoveAll("../" + path + "/x") catch {
+				case Escapes:
+					return true
+				case Denied, Failed:
+					return false
+				}
+				return false
+			case NotFound, Denied, Failed:
+				return false
+			}
+			return false
+		case NotFound, Denied, Failed:
+			return false
+		}
+		false
+	},
+}
+
+// HostRoot is the host's Root and RootWrites provider: a directory of the host disk,
 // held from the time it was opened. Only OpenRoot makes one (the runtime's
 // type). It resolves below one Go os.Root handle, even if its original
 // directory name is renamed or replaced. The acquiring function's scope
 // closes it on every exit; do not return or retain it beyond that scope
 // until local resource ownership (#197) tracks that move.
-// law-exempt: the host's Root; Root's law runs on it in the host agreement property.
+// law-exempt: the host's Root; Root's law runs on it in the host agreement property, and RootWrites' bodies agree with Go in RootAgreesWithGo.
 extern go github.com/cevr/ergo/runtime/v1.HostRoot type HostRoot {
 	..Root,
+	// RootWrites, confined as its reads are (openat and unlinkat below
+	// the root's descriptor).
+	..RootWrites,
 	hostRooted(),
 }
 
@@ -775,7 +836,7 @@ func sameChildren(a []DirChild, b []DirChild) bool {
 // package writes fs.Host{}, its zero value or a record update of it. root
 // is "" for the host's own (NewHost), and the case's folder for a test's
 // (NewTestHost, confined.ergo).
-type Host { root string } implements Files, Writes, Entries, Scans, Owns, Pages
+type Host { root string } implements Files, Writes, Entries, Scans, Owns, Pages, Durable
 
 // NewHost is the host's Files and Writes provider. It needs Ambient: only
 // code whose row holds the authority to choose the host makes one.
@@ -1176,6 +1237,189 @@ func Link(h Host, from string, to string) fails NotFound | Denied | Failed | Cro
 // are one file; a copy is not. A path with no file is NotFound, naming it.
 func SameFile(h Host, a string, b string) bool fails NotFound | Denied | Failed {
 	try hostSameFile(try at(h, a), try at(h, b))
+}
+
+// linkClauses is the disk LinkMakesOneFile runs over: a test's Host in a
+// folder of its case's own, behind one operation. The law runs under
+// onLinkClauses, so the test's ambient builds it and the case's end
+// removes its folder.
+type linkClauses {
+	// clauses runs the law's clauses for text on the case's disk, and
+	// answers "" when each held, else the first clause that did not and
+	// what it gave.
+	clauses(text string) string,
+
+	// LinkMakesOneFile: Link(h, src, dst) of a file holding text makes dst
+	// a second name for src's file: SameFile(src, dst) holds, a write
+	// through dst is read through src, and a copy holding the same bytes is
+	// not the same file. A second Link onto dst fails and dst stays src's
+	// file. The law reaches the disk as a caller does, by Files' and
+	// Writes' functions on the test's Host, so no raw extern and no path of
+	// the host's takes part. Two file systems are CrossDevice, which one
+	// folder cannot show: LinkFailureOfErrno holds that mapping over the
+	// host's link errno.
+	law LinkMakesOneFile(text string) {
+		let got = clauses(text)
+		assert got == ""
+		true
+	},
+}
+
+// onLinkClauses is the context LinkMakesOneFile runs under: the test's
+// ambient gives the case's folder, and the case's end removes it.
+let onLinkClauses = context needs TestAmbient { linkClauses: newLinkVerdict() }
+
+// linkVerdict is a Host of a case, behind clauses: a function field, so
+// the operation itself reaches no host and the law holds no Host.
+type linkVerdict { clausesOf func(string) string } implements linkClauses
+
+// clauses runs LinkMakesOneFile's clauses for text.
+func clauses(v linkVerdict, text string) string { v.clausesOf(text) }
+
+// newLinkVerdict is the disk of a case: the test's Host in its folder.
+func newLinkVerdict() linkVerdict needs TestAmbient {
+	let h = NewTestHost()
+	linkVerdict{clausesOf: func(text string) string { clausesOn(h, text) }}
+}
+
+// clausesOn runs LinkMakesOneFile's clauses for text on h, in order, and
+// answers "" when each held.
+func clausesOn(h Host, text string) string {
+	WriteFile(h, "src", text) catch {
+	case NotFound as e:
+		return "WriteFile src is NotFound \(e.Path)"
+	case Denied as e:
+		return "WriteFile src is Denied \(e.Path)"
+	case Failed as e:
+		return "WriteFile src failed: \(e.Reason)"
+	}
+	WriteFile(h, "copy", text) catch {
+	case NotFound as e:
+		return "WriteFile copy is NotFound \(e.Path)"
+	case Denied as e:
+		return "WriteFile copy is Denied \(e.Path)"
+	case Failed as e:
+		return "WriteFile copy failed: \(e.Reason)"
+	}
+	let linked = linkLawOutcome(h, "src", "dst")
+	if linked != "ok" {
+		return "Link src dst gave \(linked)"
+	}
+	if linkLawSame(h, "src", "dst") != "true" {
+		return "SameFile src dst is not true"
+	}
+	AppendFile(h, "dst", "!") catch {
+	case NotFound as e:
+		return "AppendFile dst is NotFound \(e.Path)"
+	case Denied as e:
+		return "AppendFile dst is Denied \(e.Path)"
+	case Failed as e:
+		return "AppendFile dst failed: \(e.Reason)"
+	}
+	let read = h.ReadFile("src") catch {
+	case NotFound as e:
+		return "ReadFile src is NotFound \(e.Path)"
+	case Denied as e:
+		return "ReadFile src is Denied \(e.Path)"
+	case Failed as e:
+		return "ReadFile src failed: \(e.Reason)"
+	}
+	if read != text+"!" {
+		return "ReadFile src gave \(read) after a write through dst"
+	}
+	if linkLawSame(h, "src", "copy") != "false" {
+		return "SameFile src copy is not false"
+	}
+	if linkLawOutcome(h, "src", "dst") == "ok" {
+		return "the second Link src dst succeeded"
+	}
+	if linkLawSame(h, "src", "dst") != "true" {
+		return "SameFile src dst is not true after the second Link"
+	}
+	""
+}
+
+// LinkFailureOfErrno: linkVia, the body Link runs on the native route over
+// the host's link primitive, maps the host's errno as Link's row says: two
+// file systems (EXDEV, errno 18) are CrossDevice naming both paths, never
+// a copy and never another failure; a missing name (ENOENT, 2) is to when
+// something is at from, else from; any other failure names to, with the
+// errno's own text. A law holds no Host, so it gives linkVia the
+// primitives itself: no folder and no path of the host's takes part.
+law LinkFailureOfErrno() {
+	assert linkViaOutcome("from", "to", linkErrnoOps(0, 0)) == "ok"
+	assert linkViaOutcome("from", "to", linkErrnoOps(18, 0)) == "CrossDevice from to"
+	assert linkViaOutcome("from", "to", linkErrnoOps(2, 0)) == "NotFound to"
+	assert linkViaOutcome("from", "to", linkErrnoOps(2, 2)) == "NotFound from"
+	assert linkViaOutcome("from", "to", linkErrnoOps(13, 0)) == "Denied to"
+	true
+}
+
+// linkErrnoOps are the pair primitives linkVia runs over for one failure
+// of the host's: link answers e, and lstat le (0 for a name that is
+// there), so the mapping is read with no folder and no file.
+func linkErrnoOps(e int, le int) pairOps {
+	pairOps{
+		link:     func(_ string, _ string) int { e },
+		exchange: func(_ string, _ string) int { 0 },
+		lstat:    func(_ string) (int, int, int, int, int) { return (0, 0, 0, 0, le) },
+	}
+}
+
+// linkViaOutcome is Link's answer from linkVia over o: the failure as
+// Link's row names it, or "ok".
+func linkViaOutcome(from string, to string, o pairOps) string {
+	linkVia(from, to, o) catch {
+	case CrossDevice as e:
+		return "CrossDevice \(e.From) \(e.To)"
+	case NotFound as e:
+		return "NotFound \(e.Path)"
+	case Denied as e:
+		return "Denied \(e.Path)"
+	case Failed as e:
+		return "Failed \(e.Path)"
+	}
+	"ok"
+}
+
+// linkLawOutcome is Link's answer on h: the failure as Link's row names
+// it, or "ok".
+func linkLawOutcome(h Host, from string, to string) string {
+	linkLawLink(h, from, to) catch {
+	case CrossDevice as e:
+		return "CrossDevice \(e.From) \(e.To)"
+	case NotFound as e:
+		return "NotFound \(e.Path)"
+	case Denied as e:
+		return "Denied \(e.Path)"
+	case Failed as e:
+		return "Failed \(e.Path)"
+	}
+	"ok"
+}
+
+// linkLawLink is Link under the row its caller catches: every failure
+// Link may fail with, CrossDevice included.
+func linkLawLink(h Host, from string, to string) fails NotFound | Denied | Failed | CrossDevice {
+	try Link(h, from, to)
+}
+
+// linkLawSame is SameFile's answer on h as text: "true", "false", or the
+// failure.
+func linkLawSame(h Host, a string, b string) string {
+	let same = SameFile(h, a, b) catch {
+	case NotFound as e:
+		return "NotFound \(e.Path)"
+	case Denied as e:
+		return "Denied \(e.Path)"
+	case Failed as e:
+		return "Failed \(e.Path)"
+	}
+	if same {
+		"true"
+	} else {
+		"false"
+	}
 }
 
 // CloneFile makes to a copy-on-write clone of the regular file at from

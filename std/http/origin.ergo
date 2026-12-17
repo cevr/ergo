@@ -1,7 +1,7 @@
 // The origin checks of NewClient and the Network's policy, over std/url's
 // Parse, Hostname, Port, AddrText and Text.
 
-import go strconv
+import strconv
 import option
 import strings
 import url
@@ -14,6 +14,54 @@ func limitsValid(limits Limits) bool {
 // limitsRefused is the InvalidLimits failure of limits.
 func limitsRefused(limits Limits) InvalidLimits {
 	InvalidLimits{MaxBodyBytes: limits.MaxBodyBytes, MaxHeaderBytes: limits.MaxHeaderBytes, IdleTimeout: limits.IdleTimeout, ReadHeaderTimeout: limits.ReadHeaderTimeout, ReadBodyTimeout: limits.ReadBodyTimeout}
+}
+
+// limitsRefusedNames is whether checkNetwork refuses limits as
+// InvalidLimits, carrying the very fields limits was given.
+func limitsRefusedNames(limits Limits) bool {
+	let out = checkNetwork([]string{"http://example.com"}, limits) catch {
+	case InvalidClient:
+		return false
+	case InvalidLimits as e:
+		return e.MaxBodyBytes == limits.MaxBodyBytes && e.MaxHeaderBytes == limits.MaxHeaderBytes && e.IdleTimeout == limits.IdleTimeout && e.ReadHeaderTimeout == limits.ReadHeaderTimeout && e.ReadBodyTimeout == limits.ReadBodyTimeout
+	}
+	out.Len() == 0
+}
+
+// limitsAccept is whether checkNetwork takes limits as valid and gives
+// the origin it was asked about.
+func limitsAccept(limits Limits) bool {
+	let out = checkNetwork([]string{"http://example.com"}, limits) catch {
+	case InvalidClient:
+		return false
+	case InvalidLimits:
+		return false
+	}
+	out.Len() == 1 && out[0] == "http://example.com"
+}
+
+// EveryLimitIsPositive: a budget of zero is InvalidLimits naming every
+// budget as it was given, a timeout as much as a byte budget, and limits
+// whose five budgets are positive are taken.
+law EveryLimitIsPositive(fieldPick uint8) {
+	let pick = int(fieldPick) % 6
+	let limits = if pick == 0 {
+		Limits{MaxBodyBytes: 0, MaxHeaderBytes: 1 << 12, IdleTimeout: 30s, ReadHeaderTimeout: 10s, ReadBodyTimeout: 10s}
+	} else if pick == 1 {
+		Limits{MaxBodyBytes: 1 << 16, MaxHeaderBytes: 0, IdleTimeout: 30s, ReadHeaderTimeout: 10s, ReadBodyTimeout: 10s}
+	} else if pick == 2 {
+		Limits{MaxBodyBytes: 1 << 16, MaxHeaderBytes: 1 << 12, IdleTimeout: 0s, ReadHeaderTimeout: 10s, ReadBodyTimeout: 10s}
+	} else if pick == 3 {
+		Limits{MaxBodyBytes: 1 << 16, MaxHeaderBytes: 1 << 12, IdleTimeout: 30s, ReadHeaderTimeout: 0s, ReadBodyTimeout: 10s}
+	} else if pick == 4 {
+		Limits{MaxBodyBytes: 1 << 16, MaxHeaderBytes: 1 << 12, IdleTimeout: 30s, ReadHeaderTimeout: 10s, ReadBodyTimeout: 0s}
+	} else {
+		Limits{MaxBodyBytes: 1 << 16, MaxHeaderBytes: 1 << 12, IdleTimeout: 30s, ReadHeaderTimeout: 10s, ReadBodyTimeout: 10s}
+	}
+	if pick == 5 {
+		return limitsAccept(limits)
+	}
+	limitsRefusedNames(limits)
 }
 
 // checkOrigin accepts scheme://authority with the scheme http or https
@@ -140,6 +188,69 @@ func canonicalOrigin(scheme string, hostname string, rawPort string, user bool, 
 	}
 	let canonical = url.Text(url.URL{Scheme: scheme, Opaque: "", User: option.None, Host: host, Path: "", RawPath: "", RawQuery: "", Fragment: "", RawFragment: "", ForceQuery: false, OmitHost: false})
 	option.Some{canonical}
+}
+
+// canonicalPort is an origin's port as canonicalOrigin keeps it: the
+// number without leading zeros, left out when it is the scheme's own
+// default port.
+func canonicalPort(scheme string, port string) string {
+	if port == "" {
+		return ""
+	}
+	let mut n = uint64(0)
+	for i in 1..port.Len() {
+		n = n*uint64(10) + uint64(port[i]-'0')
+	}
+	if n == uint64(0) {
+		return ":0"
+	}
+	if n == uint64(80) && scheme == "http" || n == uint64(443) && scheme == "https" {
+		return ""
+	}
+	":" + strconv.FormatUint(n, 10)
+}
+
+// originOutcome is checkNetwork's answer for one origin as text: the
+// canonical origin, or "refused:" and the reason it names.
+func originOutcome(origin string) string {
+	let out = checkNetwork([]string{origin}, Limits{MaxBodyBytes: 1 << 16, MaxHeaderBytes: 1 << 12, IdleTimeout: 30s, ReadHeaderTimeout: 10s, ReadBodyTimeout: 10s}) catch {
+	case InvalidClient as e:
+		return "refused:" + e.Reason
+	case InvalidLimits:
+		return "limits"
+	}
+	out[0]
+}
+
+// NetworkOriginIsCanonicalOrRefused: a network policy's origin is its
+// scheme, its host in lower case and its effective port (a zero-padded
+// port in its number's form, a scheme's own default port left out), and
+// an origin with user information, a path, a query, a fragment or a bare
+// "?" is refused with its reason, for either scheme.
+law NetworkOriginIsCanonicalOrRefused(hostPick uint8, userPick uint8, https bool) {
+	let scheme = if https { "https" } else { "http" }
+	let hosts = []string{"example.com", "EXAMPLE.com", "Ex.Org", "127.0.0.1", "a_b.test", "Sub.Example.COM"}
+	let host = hosts[int(hostPick)%6]
+	let userMode = int(userPick) % 3
+	let user = if userMode == 0 { "" } else if userMode == 1 { "u@" } else { "u:p@" }
+	let ports = []string{"", ":80", ":0080", ":443", ":0443", ":8080", ":08080", ":0"}
+	let tails = []string{"", "/", "/p", "?q", "#f", "?"}
+	let mut ok = true
+	for port in ports {
+		for tail in tails {
+			let want = if userMode != 0 {
+				"refused:the authority is not a host and port"
+			} else if tail != "" && tail != "/" {
+				"refused:an origin has no path, query or fragment"
+			} else {
+				scheme + "://" + strings.ToLower(host) + canonicalPort(scheme, port)
+			}
+			if originOutcome(scheme+"://"+user+host+port+tail) != want {
+				ok = false
+			}
+		}
+	}
+	ok
 }
 
 func hex4(x uint16, upper bool) string {

@@ -38,7 +38,7 @@ done | xargs -P "$JOBS" -n 2 sh -c '
   if [ ! -f "$o" ] || [ "$1" -nt "$o" ]; then
     $CXX -O2 -DNDEBUG -fno-math-errno -fPIC -std=c++17 $INC -I"$LUAU_SRC/$0/src" -c "$1" -o "$o"
   fi'
-"$CXX" -O2 -DNDEBUG -fPIC -std=c++17 -Wall -I"$NATIVE/include" $INC -c "$NATIVE/luau_c/luau_c.cpp" -o "$OUT/luau_c.o"
+"$CXX" -O2 -DNDEBUG -fPIC -std=c++17 -Wall -I"$NATIVE/include" $INC -I"$LUAU_SRC/VM/src" -c "$NATIVE/luau_c/luau_c.cpp" -o "$OUT/luau_c.o"
 rm -f "$OUT/libluau_c.a"
 ar rcs "$OUT/libluau_c.a" "$OUT/luau_c.o" "$OUT"/obj/*.o
 "$CXX" -shared -O2 -o "$OUT/libluau_c.so" "$OUT/luau_c.o" "$OUT"/obj/*.o -lm -lpthread

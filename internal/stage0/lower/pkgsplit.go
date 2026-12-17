@@ -922,8 +922,14 @@ func splitMain(u Unit, src []byte, base string, origins map[string]*check.Packag
 			}
 		}
 	}
-	// nameOf is a package-scope name as its package spells it.
+	// nameOf is a package-scope name as its package spells it. Go's
+	// entries, main and init, keep their names: rename spells a field or
+	// method of the same name that crosses (a record field main: the
+	// interp's Machine.main renamed the test build's main to Xmain).
 	nameOf := func(name string) string {
+		if name == "main" || isGoInit(name) {
+			return name
+		}
 		if r, ok := respell[name]; ok {
 			return r
 		}

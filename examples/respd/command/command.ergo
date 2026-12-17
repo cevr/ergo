@@ -23,7 +23,7 @@ func Parse(v resp.Value) Command {
 	let words = match v {
 	case resp.Array as a:
 		bulks(a.Items)
-	case _:
+	case resp.Simple, resp.Fault, resp.Integer, resp.Bulk, resp.Null, resp.Boolean, resp.Dict, resp.Set:
 		option.None
 	}
 	match words {
@@ -44,11 +44,39 @@ func bulks(items []resp.Value) option.Option[[]string] {
 		match x {
 		case resp.Bulk as b:
 			out = out.Append(b.Data)
-		case _:
+		case resp.Simple, resp.Fault, resp.Integer, resp.Null, resp.Array, resp.Boolean, resp.Dict, resp.Set:
 			return option.None
 		}
 	}
 	option.Some[[]string]{Value: out}
+}
+
+// NonBulkArrayFramesParseAsProtocolInvalid: a frame that is not an
+// array, and an array holding an item that is not a bulk string, is
+// not a command: Parse answers the protocol error for both.
+law NonBulkArrayFramesParseAsProtocolInvalid(seed int) {
+	let want = Invalid{Reason: "ERR Protocol error: expected an array of bulk strings"}
+	for v in resp.Samples(seed) {
+		let frame = match v {
+		case resp.Array:
+			false
+		case resp.Simple, resp.Fault, resp.Integer, resp.Bulk, resp.Null, resp.Boolean, resp.Dict, resp.Set:
+			true
+		}
+		if frame && Parse(v) != want {
+			return false
+		}
+		let item = match v {
+		case resp.Bulk:
+			false
+		case resp.Simple, resp.Fault, resp.Integer, resp.Null, resp.Array, resp.Boolean, resp.Dict, resp.Set:
+			true
+		}
+		if item && Parse(resp.Array{Items: []resp.Value{resp.Bulk{Data: "PING"}, v}}) != want {
+			return false
+		}
+	}
+	true
 }
 
 // named is the command name with args; given is the name as sent.

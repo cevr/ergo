@@ -177,7 +177,6 @@
     "TestExternErrorRowRuns": 0.8,
     "TestExternValuesRun": 2,
     "TestFSFilesMemory": 0.8,
-    "TestFSMemoryAgreesWithHost": 3.7,
     "TestFSRootTreeAgreesWithHost": 2.5,
     "TestFSSafeRuns": 0,
     "TestFSWritesRuns": 0,

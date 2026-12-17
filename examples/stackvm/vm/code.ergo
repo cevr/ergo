@@ -131,6 +131,26 @@ law DecodeInvertsEncode(seed int, size int) {
 	back == p
 }
 
+// DecodeRefusesBadCode: the bytecode of a program followed by a word
+// that is no opcode, or by an opcode whose operand is missing, is refused
+// at that word, naming it.
+law DecodeRefusesBadCode(seed int, size int, junk int) {
+	let code = Encode(Program(seed, size%40))
+	let n = if junk < 0 { -(junk + 1) } else { junk }
+	let unknown = if n%2 == 0 { -(n % 1000) } else { 21 + n%1000 }
+	let short = []int{1, 14, 15, 16, 17}[n%5]
+	codeRefusal(code.Append(unknown)) == []int{code.Len(), unknown} && codeRefusal(code.Append(short)) == []int{code.Len(), short}
+}
+
+// codeRefusal is the word Decode(code) refuses and its code, or none.
+func codeRefusal(code []int) []int {
+	let _ = Decode(code) catch {
+	case BadCode as b:
+		return []int{b.At, b.Code}
+	}
+	[]int{}
+}
+
 // Program is size instructions drawn from seed: every kind, with small
 // values and targets that are mostly inside the program, sometimes its
 // end and sometimes outside it.

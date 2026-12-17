@@ -10,6 +10,10 @@ let stdTestC = embed.File[string]("ergo_std_test.c")
 let mapTestC = embed.File[string]("ergo_map_test.c")
 let refTestC = embed.File[string]("ergo_ref_test.c")
 let taskFiberTestC = embed.File[string]("ergo_task_fiber_test.c")
+let signalTestC = embed.File[string]("ergo_signal_test.c")
+let unwindH = embed.File[string]("ergo_unwind.h")
+let unwindC = embed.File[string]("ergo_unwind.c")
+let unwindTestC = embed.File[string]("ergo_unwind_test.c")
 
 let onFreestandingHost = context needs os.TestAmbient {
 	fs.Files:    fs.NewTestHost(),
@@ -57,6 +61,7 @@ func runFreestandingCSuite() string needs fs.Writes | exec.Runner | os.Self {
 	for h in Headers() {
 		fs.Writes.WriteFile(h.Name, h.Bytes.Text()) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write \(h.Name)" }
 	}
+	fs.Writes.WriteFile("ergo_unwind.h", unwindH) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write ergo_unwind.h" }
 	let mut objs = []string{}
 	for s in Freestanding() {
 		let err = compileFreestandingUnit(s.Name, s.Bytes.Text(), dir, []string{})
@@ -86,7 +91,15 @@ func runFreestandingCSuite() string needs fs.Writes | exec.Runner | os.Self {
 	if r3 != "" {
 		return r3
 	}
-	runFreestandingDriver("ergo_task_fiber_test.c", taskFiberTestC, dir, objs, []string{}, "--as=268435456", []string{})
+	let r4 = runFreestandingDriver("ergo_signal_test.c", signalTestC, dir, objs, []string{}, "--as=268435456", []string{})
+	if r4 != "" {
+		return r4
+	}
+	let r5 = runFreestandingDriver("ergo_task_fiber_test.c", taskFiberTestC, dir, objs, []string{}, "--as=268435456", []string{})
+	if r5 != "" {
+		return r5
+	}
+	runFreestandingDriver("ergo_unwind_test.c", unwindTestC, dir, objs, []string{}, "--as=268435456", []string{})
 }
 
 test PrebuiltLinuxAmd64MatchesFreestandingUnits {
@@ -111,6 +124,58 @@ test PrebuiltLinuxAmd64MatchesFreestandingUnits {
 	assert PrebuiltSourcesSHA256.Len() == 64
 }
 
+// PrebuiltLinuxArm64ObjectsAreAarch64Relocatables: the second generated
+// table is Freestanding() built for linux/arm64: every object is an ELF64
+// little-endian ET_REL with e_machine EM_AARCH64 (183), one per unit in
+// PrebuiltLinuxAmd64Names()'s order, so the arm64 build links the same
+// runtime the amd64 build links.
+test PrebuiltLinuxArm64ObjectsAreAarch64Relocatables {
+	let names = prebuiltLinuxArm64Names()
+	let amd64Names = PrebuiltLinuxAmd64Names()
+	assert names.Len() == amd64Names.Len()
+	for i, n in amd64Names {
+		assert names[i] == n
+	}
+	let objs = PrebuiltLinuxArm64()
+	assert objs.Len() == amd64Names.Len()
+	for obj in objs {
+		assert obj.Len() >= 64
+		// ELF64 little-endian v1 header: 7f 'E' 'L' 'F' 2 1 1
+		assert obj[0] == byte(127) && obj[1] == byte(69) && obj[2] == byte(76) && obj[3] == byte(70)
+		assert obj[4] == byte(2) && obj[5] == byte(1) && obj[6] == byte(1)
+		// e_type == 1 (ET_REL)
+		assert obj[16] == byte(1) && obj[17] == byte(0)
+		// e_machine == 183 (EM_AARCH64)
+		assert obj[18] == byte(183) && obj[19] == byte(0)
+	}
+}
+
+// PrebuiltDarwinArm64ObjectsAreMachOArm64: the darwin/arm64 generated
+// table is the declared darwin unit list built for darwin/arm64 (clang
+// -target arm64-apple-macos14.4): every object carries a 64-bit Mach-O
+// header (MH_MAGIC_64, CPU_TYPE_ARM64, MH_OBJECT), one per unit in
+// prebuiltDarwinArm64Names()'s order, so a Mac build links the runtime
+// units that have a darwin arm with no C compiler. (The header bytes are
+// asserted, not objfmt.DecodeMachO64: this package cannot import
+// compiler/objfmt, whose tests import this package back — S108 cycle.)
+test PrebuiltDarwinArm64ObjectsAreMachOArm64 {
+	let names = prebuiltDarwinArm64Names()
+	let want = []string{"ergo_sys.c", "ergo_sys_darwin.c", "ergo_thread.c", "ergo_os_alloc.c", "ergo_alloc.c", "ergo_rc.c", "ergo_rc_alloc.c", "ergo_arena.c", "ergo_io.c", "ergo_frames.c", "ergo_std.c", "ergo_desc.c", "ergo_map.c", "ergo_ref.c", "ergo_atomic.c", "ergo_queue.c", "ergo_timeline.c", "ergo_mapped.c", "ergo_tokens.c", "ergo_task.c", "ergo_stack.c", "ergo_profile.c", "ergo_sys_fs_darwin.c", "ergo_fs.c", "ergo_os_darwin.c", "ergo_exec_darwin.c", "ergo_net_darwin.c", "fiber.c", "sched.c", "io_darwin_kqueue.c", "io_fake.c", "ergo_task_fiber.c"}
+	assert names.Len() == want.Len()
+	for i, n in want {
+		assert names[i] == n
+	}
+	let objs = PrebuiltDarwinArm64()
+	assert objs.Len() == want.Len()
+	for obj in objs {
+		assert obj.Len() >= 32
+		// Mach-O 64 little-endian header: MH_MAGIC_64, then CPU_TYPE_ARM64
+		assert obj[0] == byte(207) && obj[1] == byte(250) && obj[2] == byte(237) && obj[3] == byte(254)
+		assert obj[4] == byte(12) && obj[5] == byte(0) && obj[6] == byte(0) && obj[7] == byte(1)
+		// MH_OBJECT
+		assert obj[12] == byte(1) && obj[13] == byte(0) && obj[14] == byte(0) && obj[15] == byte(0)
+	}
+}
 // elfSymbols are the global and weak symbols of an ELF64 relocatable
 // object: those it defines (Strong when not weak), and those it needs
 // (undefined and not weak; a weak reference pulls nothing).

@@ -19,6 +19,11 @@ func handle[R](tag string, payload string, answer func(r Request) boardapi.Outco
 		return rpc.Die[string]("RpcError", t.Reason)
 	}
 	match req {
+	case WhoamiRequest:
+	case BoardsRequest:
+	case ChannelsRequest:
+	case ChannelCreateRequest:
+	case ActorsRequest:
 	case ReadRequest as r:
 		exactReadRequest(r) catch {
 		case rpc.Unrepresentable as u:
@@ -29,6 +34,18 @@ func handle[R](tag string, payload string, answer func(r Request) boardapi.Outco
 		case rpc.Unrepresentable as u:
 			return rpc.Refuse[string](u)
 		}
+	case EventsRequest as r:
+		exactEventsRequest(r) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Refuse[string](u)
+		}
+	case WaitRequest as r:
+		exactWaitRequest(r) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Refuse[string](u)
+		}
+	case PostRequest:
+	case ThreadReplyRequest:
 	case EditRequest as r:
 		exactEditRequest(r) catch {
 		case rpc.Unrepresentable as u:
@@ -39,11 +56,14 @@ func handle[R](tag string, payload string, answer func(r Request) boardapi.Outco
 		case rpc.Unrepresentable as u:
 			return rpc.Refuse[string](u)
 		}
+	case ReactRequest:
+	case LabelRequest:
 	case AskRequest as r:
 		exactAskRequest(r) catch {
 		case rpc.Unrepresentable as u:
 			return rpc.Refuse[string](u)
 		}
+	case AskWithdrawRequest:
 	case TasksListRequest as r:
 		exactTasksListRequest(r) catch {
 		case rpc.Unrepresentable as u:
@@ -54,6 +74,7 @@ func handle[R](tag string, payload string, answer func(r Request) boardapi.Outco
 		case rpc.Unrepresentable as u:
 			return rpc.Refuse[string](u)
 		}
+	case TasksPlanRequest:
 	case TasksClaimRequest as r:
 		exactTasksClaimRequest(r) catch {
 		case rpc.Unrepresentable as u:
@@ -84,7 +105,19 @@ func handle[R](tag string, payload string, answer func(r Request) boardapi.Outco
 		case rpc.Unrepresentable as u:
 			return rpc.Refuse[string](u)
 		}
-	case _:
+	case TasksUnblockRequest:
+	case TasksReopenRequest:
+	case TasksAssignRequest:
+	case TasksNeedsRequest:
+	case TasksCancelRequest:
+	case GrantsRequest:
+	case GrantExplainRequest:
+	case GrantCreateRequest:
+	case GrantRevokeRequest:
+	case BoardCreateRequest:
+	case BoardRenameRequest:
+	case BoardArchiveRequest:
+	case TrustUpdateRequest:
 	}
 	match answer(req) {
 	case boardapi.Done as done:
@@ -122,6 +155,20 @@ func handle[R](tag string, payload string, answer func(r Request) boardapi.Outco
 		case boardapi.SearchReply as reply:
 			let v = reply.Value
 			exactBoardSearchReply(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case boardapi.EventsReply as reply:
+			let v = reply.Value
+			exactBoardEventsReply(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case boardapi.WaitReply as reply:
+			let v = reply.Value
+			exactBoardWaitReply(v) catch {
 			case rpc.Unrepresentable as u:
 				return rpc.Refuse[string](u)
 			}
@@ -427,6 +474,16 @@ func Fits(r Request, o boardapi.Outcome) bool {
 		case rpc.Unrepresentable:
 			return false
 		}
+	case boardapi.EventsRequest as x:
+		exactEventsRequest(x) catch {
+		case rpc.Unrepresentable:
+			return false
+		}
+	case boardapi.WaitRequest as x:
+		exactWaitRequest(x) catch {
+		case rpc.Unrepresentable:
+			return false
+		}
 	case boardapi.EditRequest as x:
 		exactEditRequest(x) catch {
 		case rpc.Unrepresentable:
@@ -507,6 +564,16 @@ func Fits(r Request, o boardapi.Outcome) bool {
 			}
 		case boardapi.SearchReply as reply:
 			exactBoardSearchReply(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case boardapi.EventsReply as reply:
+			exactBoardEventsReply(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case boardapi.WaitReply as reply:
+			exactBoardWaitReply(reply.Value) catch {
 			case rpc.Unrepresentable:
 				return false
 			}

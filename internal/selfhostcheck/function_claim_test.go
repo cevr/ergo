@@ -21,7 +21,7 @@ import (
 // through its declaring contract, and that invalid claims point to the clause.
 // TestCompilerCheckAgrees runs the independent checker over the same files.
 func TestFunctionClaims(t *testing.T) {
-	root := filepath.Join(repoRoot(), "internal", "selfhostcheck", "testdata", "agree", "func-claim")
+	root := filepath.Join(repoRoot(), "conformance", "check", "agree", "func-claim")
 	for _, tc := range []struct {
 		dir  string
 		code string
@@ -68,7 +68,7 @@ func TestFunctionClaims(t *testing.T) {
 // type inspection alone cannot show that the test's assertions execute.
 func TestFunctionClaimTiers(t *testing.T) {
 	needsBuild(t)
-	dir := filepath.Join(repoRoot(), "internal", "selfhostcheck", "testdata", "agree", "func-claim", "client")
+	dir := filepath.Join(repoRoot(), "conformance", "check", "agree", "func-claim", "client")
 	ctx, cancel := testwait.Context(t, context.Background())
 	defer cancel()
 	a, err := stage0front.CheckDir(dir)

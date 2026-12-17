@@ -82,6 +82,10 @@ func TestStdBenchLawsRun(t *testing.T) {
 	for _, d := range f.Decls {
 		switch d := d.(type) {
 		case *syntax.LawDecl:
+			// MatchesReferenceAtLargeN runs directly in std/bench (ergo test ./bench) and has no line in runners.txt.
+			if d.Name.Name == "MatchesReferenceAtLargeN" {
+				continue
+			}
 			add(d.Name.Name, d)
 		case *syntax.TypeDecl:
 			// An operation type's laws run once per provider (Meter's

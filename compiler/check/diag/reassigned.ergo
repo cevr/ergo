@@ -1,4 +1,5 @@
 import compiler/check/bind
+import compiler/check/store
 import compiler/syntax
 import dense
 import option
@@ -63,6 +64,46 @@ func NeverReassigned(files []bind.File, u bind.Uses, ps bind.Parents) []Diag {
 		}
 	}
 	out
+}
+
+func neverReassignedOf(src string) []Diag {
+	let files = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (_, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	NeverReassigned(files, u, ps)
+}
+
+// TopLevelLetMutIsNotNeverReassigned: a package-level let mut is S108
+// (PackageLets), not S110 for never being reassigned, so this pass skips
+// it even when it is read. Seed n picks the name and the value.
+law TopLevelLetMutIsNotNeverReassigned(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let name = []string{"total", "count", "seed"}[m%3]
+	let value = []string{"1", "2"}[m/3%2]
+	let src = "let mut \(name) = \(value)\n\nfunc F() int { \(name) }\n"
+	neverReassignedOf(src).Len() == 0
+}
+
+// ReassigningALocalLetMutIsKept: a local let mut that is assigned and
+// read is reassigned, so it is no S110. Seed n picks the name and the
+// assignment form.
+law ReassigningALocalLetMutIsKept(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let name = []string{"x", "n", "acc"}[m%3]
+	let assign = if m/3%2 == 0 { "\(name) = \(name) + 1" } else { "\(name) += 1" }
+	let src = "func F() int {\n\tlet mut \(name) = 1\n\t\(assign)\n\t\(name)\n}\n"
+	neverReassignedOf(src).Len() == 0
+}
+
+// DotCallBorrowKeepsLetMut: a dot call on a place rooted at the local may
+// borrow it (its first parameter is mut T), so the local is not reported
+// never reassigned. Seed n picks the method name and the read form.
+law DotCallBorrowKeepsLetMut(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let meth = []string{"Bump", "Touch"}[m%2]
+	let read = if m/2%2 == 0 { "c.N" } else { "c.N + 1" }
+	let src = "type R { N int }\n\nfunc \(meth)(r mut R) int { r.N }\n\nfunc F(v R) int {\n\tlet mut c = v\n\tc.\(meth)()\n\t\(read)\n}\n"
+	neverReassignedOf(src).Len() == 0
 }
 
 func rewritten(c overlapCtx, uses []dense.ID[syntax.Node]) bool {

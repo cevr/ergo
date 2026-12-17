@@ -1,5 +1,16 @@
 #include "actor.h"
 #include "fiber.h"
+#if defined(ERGO_ASAN)
+#include <sanitizer/asan_interface.h>
+#endif
+
+#if !defined(__APPLE__)
+#pragma weak ergo_arena_create
+#pragma weak ergo_arena_alloc
+#pragma weak ergo_arena_mark
+#pragma weak ergo_arena_reset
+#pragma weak ergo_arena_destroy
+#endif
 
 /* Actors (actor.h; the protocol is models/mailbox, machines Design and
    Admission). The mailbox is Vyukov's multi-producer single-consumer
@@ -485,6 +496,12 @@ static struct {
 
 typedef struct Drainer {
     ErgoActor *cur;
+    ErgoArena *turn_arena;
+    ErgoArenaMark turn_mark;
+    ErgoArenaChunk *turn_last_chunk;
+    size_t turn_chunks;
+    size_t turn_chunk_depth;
+    bool turn_active;
 } Drainer;
 
 static void drainer(void *arg);
@@ -577,9 +594,385 @@ static void spawn_drainer(void) {
     ergo_detach(spawn_counted(drainer, NULL));
 }
 
+/* ---- per-drainer turn arena ---- */
+
+enum { DRAINER_ARENA_INIT_CAP = 4096u };
+
+typedef struct DrainerArenaChunk {
+    struct DrainerArenaChunk *prev;
+    struct DrainerArenaChunk *next;
+    size_t cap;
+    size_t used;
+} DrainerArenaChunk;
+
+typedef struct DrainerArena {
+    DrainerArenaChunk *head;
+    DrainerArenaChunk *current;
+    size_t default_cap;
+    size_t used;
+    size_t chunks;
+} DrainerArena;
+
+static bool drainer_arena_has_rt(void) {
+#if !defined(__APPLE__)
+    return ergo_arena_create != NULL && ergo_arena_alloc != NULL &&
+           ergo_arena_mark != NULL && ergo_arena_reset != NULL &&
+           ergo_arena_destroy != NULL;
+#else
+    return false;
+#endif
+}
+
+static size_t drainer_arena_fb_hdr_size(void) {
+    size_t a = _Alignof(max_align_t);
+    return (sizeof(DrainerArenaChunk) + (a - 1u)) & ~(a - 1u);
+}
+
+static uint8_t *drainer_arena_fb_data(DrainerArenaChunk *c) {
+    return ((uint8_t *)c) + drainer_arena_fb_hdr_size();
+}
+
+static void drainer_arena_fb_poison(void *p, size_t n) {
+#if defined(ERGO_ASAN)
+    if (n > 0u) {
+        ASAN_POISON_MEMORY_REGION(p, n);
+    }
+#else
+    (void)p;
+    (void)n;
+#endif
+}
+
+static void drainer_arena_fb_unpoison(void *p, size_t n) {
+#if defined(ERGO_ASAN)
+    if (n > 0u) {
+        ASAN_UNPOISON_MEMORY_REGION(p, n);
+    }
+#else
+    (void)p;
+    (void)n;
+#endif
+}
+
+static DrainerArenaChunk *drainer_arena_fb_alloc_chunk(DrainerArena *a, size_t cap) {
+    size_t hdr = drainer_arena_fb_hdr_size();
+    if (cap > SIZE_MAX - hdr) {
+        return NULL;
+    }
+    DrainerArenaChunk *c = (DrainerArenaChunk *)ergo_os_alloc(hdr + cap);
+    if (c == NULL) {
+        return NULL;
+    }
+    c->prev = NULL;
+    c->next = NULL;
+    c->cap = cap;
+    c->used = 0u;
+    a->chunks++;
+    drainer_arena_fb_poison(drainer_arena_fb_data(c), cap);
+    return c;
+}
+
+static bool drainer_arena_fb_is_pow2(size_t x) {
+    return x != 0u && (x & (x - 1u)) == 0u;
+}
+
+static bool drainer_arena_fb_try_bump(DrainerArena *a, DrainerArenaChunk *c, size_t size, size_t align, void **out_ptr) {
+    uintptr_t base = (uintptr_t)drainer_arena_fb_data(c);
+    uintptr_t cur = base + (uintptr_t)c->used;
+    uintptr_t mask = (uintptr_t)(align - 1u);
+    if (cur > UINTPTR_MAX - mask) {
+        return false;
+    }
+    uintptr_t aligned = (cur + mask) & ~mask;
+    size_t pad = (size_t)(aligned - cur);
+    if (pad > SIZE_MAX - size) {
+        return false;
+    }
+    size_t needed = pad + size;
+    if (needed > c->cap - c->used) {
+        return false;
+    }
+    c->used += needed;
+    a->used += needed;
+    drainer_arena_fb_unpoison((void *)aligned, size);
+    *out_ptr = (void *)aligned;
+    return true;
+}
+
+static DrainerArena *drainer_arena_fb_create(size_t initial_cap) {
+    DrainerArena *a = (DrainerArena *)ergo_os_calloc(1u, sizeof(DrainerArena));
+    if (a == NULL) {
+        return NULL;
+    }
+    a->default_cap = initial_cap > 0u ? initial_cap : (size_t)DRAINER_ARENA_INIT_CAP;
+    if (initial_cap > 0u) {
+        DrainerArenaChunk *c = drainer_arena_fb_alloc_chunk(a, initial_cap);
+        if (c == NULL) {
+            ergo_os_free(a);
+            return NULL;
+        }
+        a->head = c;
+        a->current = c;
+    }
+    return a;
+}
+
+static void *drainer_arena_fb_alloc(DrainerArena *a, size_t size, size_t align) {
+    if (a == NULL) {
+        return NULL;
+    }
+    if (align == 0u) {
+        align = 1u;
+    }
+    if (!drainer_arena_fb_is_pow2(align)) {
+        return NULL;
+    }
+    void *ptr = NULL;
+    if (a->current != NULL && drainer_arena_fb_try_bump(a, a->current, size, align, &ptr)) {
+        return ptr;
+    }
+    while (a->current != NULL && a->current->next != NULL) {
+        DrainerArenaChunk *reuse = a->current->next;
+        reuse->used = 0u;
+        if (drainer_arena_fb_try_bump(a, reuse, size, align, &ptr)) {
+            a->current = reuse;
+            return ptr;
+        }
+        DrainerArenaChunk *after = reuse->next;
+        a->current->next = after;
+        if (after != NULL) {
+            after->prev = a->current;
+        }
+        drainer_arena_fb_unpoison(drainer_arena_fb_data(reuse), reuse->cap);
+        ergo_os_free(reuse);
+    }
+    if (a->current == NULL && a->head != NULL) {
+        a->head->used = 0u;
+        if (drainer_arena_fb_try_bump(a, a->head, size, align, &ptr)) {
+            a->current = a->head;
+            return ptr;
+        }
+    }
+    size_t worst_pad = (align > _Alignof(max_align_t)) ? (align - 1u) : 0u;
+    if (size > SIZE_MAX - worst_pad) {
+        return NULL;
+    }
+    size_t min_cap = size + worst_pad;
+    size_t next_cap = a->current != NULL ? a->current->cap : a->default_cap;
+    if (next_cap < a->default_cap) {
+        next_cap = a->default_cap;
+    }
+    while (next_cap < min_cap && next_cap <= SIZE_MAX / 2u) {
+        next_cap *= 2u;
+    }
+    if (next_cap < min_cap) {
+        next_cap = min_cap;
+    }
+    DrainerArenaChunk *fresh = drainer_arena_fb_alloc_chunk(a, next_cap);
+    if (fresh == NULL) {
+        return NULL;
+    }
+    if (a->head == NULL) {
+        a->head = fresh;
+        a->current = fresh;
+    } else if (a->current == NULL) {
+        fresh->next = a->head;
+        a->head->prev = fresh;
+        a->head = fresh;
+        a->current = fresh;
+    } else {
+        DrainerArenaChunk *after = a->current->next;
+        fresh->prev = a->current;
+        fresh->next = after;
+        a->current->next = fresh;
+        if (after != NULL) {
+            after->prev = fresh;
+        }
+        a->current = fresh;
+    }
+    if (!drainer_arena_fb_try_bump(a, fresh, size, align, &ptr)) {
+        return NULL;
+    }
+    return ptr;
+}
+
+static ErgoArenaMark drainer_arena_fb_mark(const DrainerArena *a) {
+    ErgoArenaMark mark;
+    mark.chunk = NULL;
+    mark.offset = 0u;
+    mark.total_used = 0u;
+    if (a == NULL) {
+        return mark;
+    }
+    mark.chunk = (ErgoArenaChunk *)a->current;
+    mark.offset = a->current != NULL ? a->current->used : 0u;
+    mark.total_used = a->used;
+    return mark;
+}
+
+static void drainer_arena_fb_reset(DrainerArena *a, ErgoArenaMark mark) {
+    if (a == NULL) {
+        return;
+    }
+    if (mark.chunk == NULL) {
+        a->current = a->head;
+        if (a->current != NULL) {
+            a->current->used = 0u;
+        }
+        a->used = 0u;
+    } else {
+        a->current = (DrainerArenaChunk *)mark.chunk;
+        a->current->used = mark.offset;
+        a->used = mark.total_used;
+    }
+    if (a->current != NULL) {
+        drainer_arena_fb_poison(drainer_arena_fb_data(a->current) + a->current->used,
+                                a->current->cap - a->current->used);
+        for (DrainerArenaChunk *c = a->current->next; c != NULL; c = c->next) {
+            c->used = 0u;
+            drainer_arena_fb_poison(drainer_arena_fb_data(c), c->cap);
+        }
+    }
+}
+
+static void drainer_arena_fb_destroy(DrainerArena *a) {
+    if (a == NULL) {
+        return;
+    }
+    DrainerArenaChunk *c = a->head;
+    while (c != NULL) {
+        DrainerArenaChunk *next = c->next;
+        drainer_arena_fb_unpoison(drainer_arena_fb_data(c), c->cap);
+        ergo_os_free(c);
+        c = next;
+    }
+    ergo_os_free(a);
+}
+
+static Drainer *drainer_arena_self(void) {
+    ErgoFiber *f = ergo_fiber_self();
+    if (f == NULL || f->fn != drainer || f->arg == NULL) {
+        return NULL;
+    }
+    return (Drainer *)f->arg;
+}
+
+static ErgoArena *drainer_arena_ensure(Drainer *d) {
+    if (d->turn_arena != NULL) {
+        return d->turn_arena;
+    }
+    if (drainer_arena_has_rt()) {
+        d->turn_arena = ergo_arena_create(DRAINER_ARENA_INIT_CAP);
+        if (d->turn_arena == NULL) {
+            return NULL;
+        }
+        d->turn_mark = ergo_arena_mark(d->turn_arena);
+        d->turn_last_chunk = d->turn_mark.chunk;
+        d->turn_chunks = d->turn_mark.chunk != NULL ? 1u : 0u;
+        d->turn_chunk_depth = d->turn_chunks;
+    } else {
+        DrainerArena *fb = drainer_arena_fb_create(DRAINER_ARENA_INIT_CAP);
+        if (fb == NULL) {
+            return NULL;
+        }
+        d->turn_arena = (ErgoArena *)fb;
+        d->turn_mark = drainer_arena_fb_mark(fb);
+        d->turn_last_chunk = d->turn_mark.chunk;
+        d->turn_chunks = fb->chunks;
+        d->turn_chunk_depth = d->turn_chunks;
+    }
+    return d->turn_arena;
+}
+
+static void drainer_arena_sync_chunks(Drainer *d) {
+    if (d == NULL || d->turn_arena == NULL) {
+        return;
+    }
+    if (drainer_arena_has_rt()) {
+        ErgoArenaMark now = ergo_arena_mark(d->turn_arena);
+        if (now.chunk != NULL && now.chunk != d->turn_last_chunk) {
+            d->turn_last_chunk = now.chunk;
+            d->turn_chunk_depth++;
+            if (d->turn_chunk_depth > d->turn_chunks) {
+                d->turn_chunks = d->turn_chunk_depth;
+            }
+        }
+    } else {
+        d->turn_chunks = ((const DrainerArena *)d->turn_arena)->chunks;
+    }
+}
+
+static void drainer_arena_reset(Drainer *d) {
+    if (d == NULL || d->turn_arena == NULL) {
+        return;
+    }
+    if (drainer_arena_has_rt()) {
+        ergo_arena_reset(d->turn_arena, d->turn_mark);
+    } else {
+        drainer_arena_fb_reset((DrainerArena *)d->turn_arena, d->turn_mark);
+    }
+    d->turn_last_chunk = d->turn_mark.chunk;
+    d->turn_chunk_depth = d->turn_mark.chunk != NULL ? 1u : 0u;
+}
+
+static void drainer_arena_destroy(Drainer *d) {
+    if (d == NULL || d->turn_arena == NULL) {
+        return;
+    }
+    if (drainer_arena_has_rt()) {
+        ergo_arena_destroy(d->turn_arena);
+    } else {
+        drainer_arena_fb_destroy((DrainerArena *)d->turn_arena);
+    }
+    d->turn_arena = NULL;
+    d->turn_last_chunk = NULL;
+    d->turn_chunks = 0u;
+    d->turn_chunk_depth = 0u;
+    d->turn_active = false;
+}
+
+ErgoArena *ergo_actor_turn_arena(void) {
+    Drainer *d = drainer_arena_self();
+    if (d == NULL || !d->turn_active) {
+        return NULL;
+    }
+    return drainer_arena_ensure(d);
+}
+
+void *ergo_actor_turn_alloc(size_t size, size_t align) {
+    Drainer *d = drainer_arena_self();
+    if (d == NULL || !d->turn_active) {
+        return NULL;
+    }
+    if (drainer_arena_ensure(d) == NULL) {
+        return NULL;
+    }
+    void *p;
+    if (drainer_arena_has_rt()) {
+        p = ergo_arena_alloc(d->turn_arena, size, align);
+    } else {
+        p = drainer_arena_fb_alloc((DrainerArena *)d->turn_arena, size, align);
+    }
+    if (p != NULL) {
+        drainer_arena_sync_chunks(d);
+    }
+    return p;
+}
+
+size_t ergo_actor_turn_arena_chunks(void) {
+    Drainer *d = drainer_arena_self();
+    if (d == NULL || !d->turn_active) {
+        return 0u;
+    }
+    drainer_arena_sync_chunks(d);
+    return d->turn_chunks;
+}
+
 /* A drainer whose actor's step parks (an Ask, a wait, a full mailbox) is
    busy until it wakes: if actors wait and no drainer is free, one more
-   starts, so a parked step never holds up the actors behind it. */
+   starts, so a parked step never holds up the actors behind it. Each
+   drainer owns its turn_arena on its fiber stack, so a parked step keeps
+   its turn scratch intact while any replacement drainer gets its own. */
 static void drainer_parks(ErgoFiber *f) {
     if (f->fn != drainer || f->arg == NULL || ((Drainer *)f->arg)->cur == NULL) {
         return;
@@ -1483,8 +1876,18 @@ static bool handle(ErgoActor *a, Node *nd) {
     default:
         break;
     }
+    Drainer *d = drainer_arena_self();
+    if (d != NULL) {
+        d->turn_active = true;
+    }
     void *o = NULL;
     uint32_t st = sp->step(a, a->state, m, &o);
+    if (d != NULL) {
+        d->turn_active = false;
+        if (d->turn_arena != NULL) {
+            drainer_arena_reset(d);
+        }
+    }
     if (o != NULL && (st == ERGO_STEP_CONTINUE || st == ERGO_STEP_ENTERED || st == ERGO_STEP_FINISHED)) {
         /* A child's output goes to its parent first (rule 15). */
         Kid *k = up_of(a);
@@ -1598,7 +2001,8 @@ static void run_actor(ErgoActor *a) {
 
 static void drainer(void *arg) {
     (void)arg;
-    Drainer d = {NULL};
+    Drainer d;
+    memset(&d, 0, sizeof d);
     ergo_fiber_self()->arg = &d;
     bool first = true;
     for (;;) {
@@ -1623,6 +2027,7 @@ static void drainer(void *arg) {
         d.cur = NULL;
         ergo_actor_release(a);
     }
+    drainer_arena_destroy(&d);
     ergo_fiber_self()->arg = NULL;
     ctr_add(pool_tls(), CTR_STACKS, -1);
 }
@@ -1762,4 +2167,56 @@ ErgoActorLink *ergo_actor_link(ErgoActor *a, ErgoActor *b) {
 void ergo_actor_unlink(ErgoActorLink *l) {
     atomic_store_explicit(&l->unlinked, 1u, memory_order_release);
     link_put(l);
+}
+
+/* actor.Actor's handle on the native route (std/native.externs: the t row
+   runtime/v1.Actor, kind actor; docs/specs/native-backend/actor-rows.md,
+   rows 2, 2a, 2d and 3). A handle is a counted cell whose payload starts
+   with its drop routine (ergo_handle_drop) and holds one reference to the
+   actor: copies of the handle share the cell, and its last drop releases
+   the actor (ergo_actor_release). */
+typedef struct ActorHandle {
+    ErgoDropFn drop;
+    ErgoActor *actor;
+} ActorHandle;
+
+enum { ACTOR_HANDLE_TAG = 0x414354u };
+
+static void actor_handle_drop(void *p) { ergo_actor_release(((ActorHandle *)p)->actor); }
+
+static ErgoActor *actor_of_handle(void *h) { return ((ActorHandle *)h)->actor; }
+
+/* start (MachineSupervise): an actor of the machine site's spec with the
+   first state's words, supervised when the site restarts (decide_ctx is
+   then decide's environment, spec->decide its trampoline), as its handle. */
+void *ergo_actor_h_start(const ErgoActorSpec *spec, uint64_t s0, uint64_t s1, void *decide_ctx) {
+    ActorHandle *h = (ActorHandle *)ergo_rc_alloc(sizeof(ActorHandle), ACTOR_HANDLE_TAG, ERGO_RC_FLAG_SHARED);
+    h->drop = actor_handle_drop;
+    h->actor = decide_ctx != NULL ? ergo_actor_supervise(spec, s0, s1, decide_ctx) : ergo_actor_spawn(spec, s0, s1);
+    return h;
+}
+
+/* a.Send(e): ERGO_SEND_OK once msg is queued, ERGO_SEND_STOPPED when the
+   actor ended or its stop was asked (msg is then the caller's to drop). */
+uint32_t ergo_actor_h_send(void *h, void *msg) { return ergo_actor_send(actor_of_handle(h), msg); }
+
+/* a.Stop(): closes admission, asks the end and parks until it: OK, or
+   ERGO_SEND_FAILED with *failure the step failure that ended the actor
+   (Go's Actor.Stop result). */
+uint32_t ergo_actor_h_stop(void *h, void **failure) {
+    ErgoActor *a = actor_of_handle(h);
+    ergo_actor_stop(a);
+    *failure = NULL;
+    if (ergo_actor_wait(a, failure) == ERGO_EXIT_FAILED) {
+        return ERGO_SEND_FAILED;
+    }
+    *failure = NULL;
+    return ERGO_SEND_OK;
+}
+
+/* halt(a) (ActorHalt): Stop without its result. */
+void ergo_actor_h_halt(void *h) {
+    ErgoActor *a = actor_of_handle(h);
+    ergo_actor_stop(a);
+    (void)ergo_actor_wait(a, NULL);
 }

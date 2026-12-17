@@ -30,6 +30,7 @@ import embed
 import exec
 import filepath
 import fs
+import fstest
 import github.com/cevr/ergo/modules/work/btrfs
 import github.com/cevr/ergo/modules/work/clonefile
 import github.com/cevr/ergo/modules/work/copy
@@ -73,6 +74,21 @@ func baseOf(files fs.Files, cwd string, data string) string {
 		}
 		dir = home
 	}
+}
+
+// BaseOfResolvesWorktreeLaneAndGitRoot: a working folder in a .work/REPO/
+// lane at any depth has the base of its repository, a folder under a .git
+// has that folder, and a folder with neither has itself.
+law BaseOfResolvesWorktreeLaneAndGitRoot(depth uint8, pickRepo uint8) {
+	let fix = fstest.NewFixture([]string{"/ws/.work/ergo/lane-a/sub/pkg", "/ws/.work/work/lane-a/sub/pkg", "/repos/app/.git", "/repos/app/pkg"}, Map[string, string]{}) catch {
+	case fstest.BadFixture:
+		return false
+	}
+	let mem = fstest.MemoryOf(fix)
+	let paths = []string{"/ws/.work/ergo/lane-a", "/ws/.work/ergo/lane-a/sub", "/ws/.work/ergo/lane-a/sub/pkg", "/ws/.work/ergo/lane-a/sub/pkg/deep"}
+	let nested = paths[int(depth%uint8(4))]
+	let repo = if pickRepo%uint8(2) == uint8(0) { "ergo" } else { "work" }
+	baseOf(mem, "/ws/.work/ergo/lane-a", "") == "/ws/ergo" && baseOf(mem, nested, "") == "/ws/ergo" && baseOf(mem, "/ws/.work/"+repo+"/lane-a", "") == "/ws/"+repo && baseOf(mem, "/repos/app/pkg", "") == "/repos/app" && baseOf(mem, "/tmp/scratch/a", "") == "/tmp/scratch/a"
 }
 
 // clockOf is the clock: the host's, or a clock fixed at the Unix second

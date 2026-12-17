@@ -95,6 +95,7 @@ func ceilDiv(a, b uint64) uint64 { return (a + b - 1) / b }
 // environment and the memory limits, sets the percent for the first cycle
 // and recomputes it after each cycle.
 func Pace() {
+	StopPace()
 	_, gogcSet := os.LookupEnv("GOGC")
 	limit := uint64(math.MaxUint64)
 	if l := memoryLimit(-1); l > 0 && l < math.MaxInt64 {
@@ -110,8 +111,17 @@ func Pace() {
 	if !on {
 		return
 	}
-	newPacer(floor, nil).cycle()
+	p := newPacer(floor, nil)
+	activePacer.Store(p)
+	p.cycle()
 }
+
+// OwnPace, when not nil, runs once, at the pacer's stop for a percent the
+// program set itself (cycle): the program has chosen its own collector
+// policy, as GOGC in its environment would, so the runtime gives back the
+// rest of its heap floor. Only runtime/v1 sets it, before Main, to release
+// its ballast; rt cannot import runtime/v1.
+var OwnPace func()
 
 // pacer recomputes the GC percent after each cycle: a finalizer on a
 // sentinel object runs once the cycle that finds the sentinel unreachable
@@ -123,7 +133,7 @@ func Pace() {
 // first call.
 type pacer struct {
 	floor   uint64
-	set     int64 // the percent the pacer last set
+	set     atomic.Int64 // the percent the pacer last set, -2 before the first
 	samples [4]metrics.Sample
 	stopped atomic.Bool
 	// observe, when not nil, is called with each decision: the cycles
@@ -136,7 +146,8 @@ type pacer struct {
 type paceSentinel struct{ _ *byte }
 
 func newPacer(floor uint64, observe func(uint64, int, bool)) *pacer {
-	p := &pacer{floor: floor, set: -2, observe: observe}
+	p := &pacer{floor: floor, observe: observe}
+	p.set.Store(-2)
 	p.samples[0].Name = "/gc/heap/live:bytes"
 	p.samples[1].Name = "/gc/scan/stack:bytes"
 	p.samples[2].Name = "/gc/scan/globals:bytes"
@@ -155,23 +166,58 @@ func (p *pacer) cycle() {
 	want := pacePercent(live, roots, p.floor)
 	// The swap tells whether the program set its own percent since the
 	// last cycle; then it wins, and the pacer puts it back and stops.
-	if old := gcPercent(want); p.set != -2 && int64(old) != p.set {
+	if old := gcPercent(want); p.set.Load() != -2 && int64(old) != p.set.Load() {
 		gcPercent(old)
 		p.stopped.Store(true)
+		if OwnPace != nil {
+			OwnPace()
+		}
 		if p.observe != nil {
 			p.observe(cycles, old, false)
 		}
 		return
 	}
-	p.set = int64(want)
+	// A stop that arrived while this cycle ran (StopPace, or Pace for a
+	// new loop) wins: the pacer puts Go's own pace back and arms nothing.
+	if p.stopped.Load() {
+		gcPercent(basePercent)
+		return
+	}
+	p.set.Store(int64(want))
 	if p.observe != nil {
 		p.observe(cycles, want, true)
 	}
 	runtime.SetFinalizer(&paceSentinel{}, func(*paceSentinel) { p.cycle() })
 }
 
+// activePacer is the pacer whose finalizer loop is armed: Pace retires it
+// before it starts another, and StopPace retires it for good.
+var activePacer atomic.Pointer[pacer]
+
 // stop ends the pacing at the next cycle; the percent stays as it is.
 func (p *pacer) stop() { p.stopped.Store(true) }
+
+// StopPace retires the active heap-pacing loop: it marks the pacer
+// stopped, clears the handoff, and, when the pacer wrote the percent in
+// force, gives Go's own pace back. Pace runs it before it starts another
+// loop; runtime/v1's heap floor release runs it when a program takes
+// ownership of its GC percent, so the collector reads Go's pace again.
+func StopPace() {
+	p := activePacer.Swap(nil)
+	if p == nil {
+		return
+	}
+	p.stopped.Store(true)
+	last := p.set.Load()
+	if last < 0 {
+		return
+	}
+	// One call sets the baseline and reads the old percent: a percent the
+	// program set after the pacer's stays in force.
+	if old := gcPercent(basePercent); int64(old) != last {
+		gcPercent(int(old))
+	}
+}
 
 // cgroupMemoryLimit returns the smallest cgroup v2 memory.max of the
 // process's cgroup and every cgroup above it, or 0 when none is set or

@@ -704,7 +704,7 @@ func fileOptionsOf(command string, args []string) (fileOptions, error) {
 		return opts, fmt.Errorf("--law and --skip-law each select one law: given twice, the first would be dropped")
 	case selected && (!validLaw(opts.law) || !validLaw(opts.skipLaw) || opts.law+opts.skipLaw == ""):
 		return opts, fmt.Errorf("--law and --skip-law take a law's name, as a report shows it (Design.Safe)")
-	case len(positional) > 1 && command != "test" && command != "check":
+	case len(positional) > 1 && command != "test" && command != "check" && command != "lint":
 		return opts, fmt.Errorf("incorrect arguments for %s", command)
 	}
 	if len(positional) == 0 && opts.mutants {
@@ -1174,7 +1174,9 @@ func featuredEnvelope(r *report.Result) report.CheckEnvelope {
 
 // evalBudget is check's evaluation budget: the editor default
 // (eval.DefaultBudget) with --seed, --eval-steps and --eval-bytes over it.
-// parseFileOptions has validated each.
+// parseFileOptions has validated each. With --strict each obligation has
+// its own budget (eval.Budget.OwnBudgets), so no law is left undecided by
+// what an earlier law spent of the package pool.
 func evalBudget(opts fileOptions) eval.Budget {
 	b := eval.DefaultBudget()
 	if opts.seed != "" {
@@ -1186,6 +1188,7 @@ func evalBudget(opts fileOptions) eval.Budget {
 	if opts.evalBytes != "" {
 		b.Bytes, _ = strconv.ParseInt(opts.evalBytes, 10, 64)
 	}
+	b.OwnBudgets = opts.strict
 	return b
 }
 

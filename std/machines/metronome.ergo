@@ -40,6 +40,22 @@ func beat(b Beats) option.Option[Every[Pulse]] { option.Some{Every[Pulse]{In: Te
 
 func beatAt(at time.Time) Pulse { Beat{At: at} }
 
+// beatOf is the reading of a timer's Beat, time.Unix(0, 0) for no timer
+// or a Nudge.
+func beatOf(t option.Option[Timeout[Pulse]]) time.Time {
+	match t {
+	case option.Some[Timeout[Pulse]] as s:
+		match s.Value.Signal {
+		case Beat as p:
+			p.At
+		case Nudge:
+			time.Unix(0, 0)
+		}
+	case option.None:
+		time.Unix(0, 0)
+	}
+}
+
 // Metronome is the metronome as a machine, opened at its input's reading.
 type Metronome machine[Beats, Pulse] { initial: opened, step: pulse, after: beat }
 

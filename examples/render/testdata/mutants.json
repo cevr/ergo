@@ -1,0 +1,17 @@
+{
+  "about": "examples/render cmd/render's straight-alpha unpremultiplication mutants; each is killed by main.ergo's laws.",
+  "mutants": [
+    {
+      "name": "render-main-straight-omits-rounding-half-alpha",
+      "origin": "wf10 EXAMPLES-RENDER-MAIN-EXHAUSTIVE-API-AND-STRAIGHT-ALPHA-LAW",
+      "file": "examples/render/cmd/render/main.ergo",
+      "decl": "straight",
+      "from": "\t\t\tout = out.Append(if a == 0 { 0 } else { byte((int(pix[4*p+c])*255 + a/2) / a) })",
+      "to": "\t\t\tout = out.Append(if a == 0 { 0 } else { byte((int(pix[4*p+c]) * 255) / a) })",
+      "rule": "Unpremultiplying rounds to nearest, adding half the alpha before dividing.",
+      "killers": [
+        "examples/render/cmd/render:law:StraightAlphaUnpremultipliesAndPreservesAlpha"
+      ]
+    }
+  ]
+}

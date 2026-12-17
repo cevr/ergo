@@ -293,7 +293,7 @@ func rootOutcome(op, path, line string) string {
 	return op + " " + kind
 }
 
-var fsRootLawStatement = `LeavingEscapes(path string) { let _ = ReadFile("../" + path) catch { case Escapes: let _ = ReadFile("/" + path) catch { case Escapes: let _ = Stat("../" + path) catch { case Escapes: return true case NotFound, Denied, Failed: return false } return false case NotFound, Denied, Failed: return false } return false case NotFound, Denied, Failed: return false } false }`
+var fsRootLawStatement = `LeavingEscapes(path string) { let _ = ReadFile("../" + path) catch { case Escapes: let _ = ReadFile("/" + path) catch { case Escapes: let _ = Stat("../" + path) catch { case Escapes: let _ = Lstat("../" + path) catch { case Escapes: return true case NotFound, Denied, Failed: return false } return false case NotFound, Denied, Failed: return false } return false case NotFound, Denied, Failed: return false } return false case NotFound, Denied, Failed: return false } false }`
 
 // TestFSRootTreeAgreesWithHost (G1f; stdlib.md, fs 20 to 23) is a
 // model-based differential test of confinement: 120 seeded trees of

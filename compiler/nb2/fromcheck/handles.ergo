@@ -13,6 +13,7 @@ import fs
 import fstest
 import option
 import slices
+import strconv
 import strings
 
 // Handles (NB2-EXTERN, units/NB2-EXTERN/mir-announce.md): a sealed
@@ -36,12 +37,13 @@ import strings
 // No std name appears here: the residue rule Nb2NamesNoStdType holds it.
 
 // handleKinds are the runtime kinds a t row may give a handle.
-let handleKinds = []string{"cell", "secret", "queue", "openqueue", "taskset", "timeline", "mapped", "alarms", "testdir", "root"}
+let handleKinds = []string{"slots", "cell", "secret", "queue", "openqueue", "taskset", "timeline", "mapped", "alarms", "testdir", "root", "deadline", "running", "scriptop", "taskalarm", "actor"}
 
 // handleDecl is where a handle type is declared: its package, its name
-// there, its extern Go target, and (for an Ergo-bodied extern type) the
-// package index and name of its Ergo type (-1, "" for a runtime handle).
-type handleDecl { at int, name string, target string, ergoAt int, ergoName string }
+// there, its extern Go target, its params (the handle type's type-argument
+// count), and (for an Ergo-bodied extern type) the package index and name
+// of its Ergo type (-1, "" for a runtime handle).
+type handleDecl { at int, name string, target string, params int, ergoAt int, ergoName string }
 
 // handleOf is the mir handle type of the extern type name of package at
 // holding elem, when a t row gives its Go target a handle kind.
@@ -66,12 +68,33 @@ func handleTypeOf(pb mut Pb, at int, name string, args []int) option.Option[int]
 		return option.None
 	}
 	if slices.Contains(handleKinds, row.Kind) {
+		if row.Kind == "scriptop" {
+			if args.Len() != 2 {
+				return option.None
+			}
+			let hn = row.Kind + ":" + target
+			pb.handles = pb.handles.Put(hn, handleDecl{at: at, name: name, target: target, params: args.Len(), ergoAt: -1, ergoName: ""})
+			let ty = mir.Intern(&pb.tab, mir.Type{Kind: mir.KHandle, Name: hn, Size: 8, Align: 8, Width: 0, Fields: []mir.Field{}, Variants: []int{}, PayloadOff: 0, Elem: args[0], Value: args[1], Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: hn + argKey(pb, args)})
+			return option.Some{ty}
+		}
+		// An actor (std actor's Actor[S, E, D, F]) holds its signal E as
+		// the T its rows spell and its state S as A; its key names all
+		// four.
+		if row.Kind == "actor" {
+			if args.Len() != 4 {
+				return option.None
+			}
+			let hn = row.Kind + ":" + target
+			pb.handles = pb.handles.Put(hn, handleDecl{at: at, name: name, target: target, params: args.Len(), ergoAt: -1, ergoName: ""})
+			let ty = mir.Intern(&pb.tab, mir.Type{Kind: mir.KHandle, Name: hn, Size: 8, Align: 8, Width: 0, Fields: []mir.Field{}, Variants: []int{}, PayloadOff: 0, Elem: args[1], Value: args[0], Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: hn + argKey(pb, args)})
+			return option.Some{ty}
+		}
 		if args.Len() > 1 {
 			return option.None
 		}
 		let elem = if args.Len() == 1 { args[0] } else { mir.TUnit }
 		let hn = row.Kind + ":" + target
-		pb.handles = pb.handles.Put(hn, handleDecl{at: at, name: name, target: target, ergoAt: -1, ergoName: ""})
+		pb.handles = pb.handles.Put(hn, handleDecl{at: at, name: name, target: target, params: args.Len(), ergoAt: -1, ergoName: ""})
 		return option.Some{mir.Handle(&pb.tab, hn, elem)}
 	}
 	if row.Package != "" {
@@ -81,7 +104,7 @@ func handleTypeOf(pb mut Pb, at int, name string, args []int) option.Option[int]
 		}
 		let elem = try ergoTypeIn(pb, rat, rname, args, target)
 		let hn = "ergo:" + target
-		pb.handles = pb.handles.Put(hn, handleDecl{at: at, name: name, target: target, ergoAt: rat, ergoName: rname})
+		pb.handles = pb.handles.Put(hn, handleDecl{at: at, name: name, target: target, params: args.Len(), ergoAt: rat, ergoName: rname})
 		return option.Some{mir.Handle(&pb.tab, hn, elem)}
 	}
 	option.None
@@ -223,11 +246,18 @@ func handleRowed(pb mut Pb, rt int, op string) bool {
 	}
 }
 
-// spelled is the mir type of a handle row's spelling s, e the held type:
-// T, int, bool, string or func(T)T.
-func spelled(pb mut Pb, s string, e int) int fails Refused {
-	if s == "T" {
+// spelled is the mir type of a handle row's spelling s, e the held type
+// (and v the second type argument when the handle takes two, else -1):
+// T, A, []T, []A, F, int, bool, string or func(T)T.
+func spelled(pb mut Pb, s string, e int, v int) int fails Refused {
+	if s == "T" || (v >= 0 && s == "A") {
 		return e
+	}
+	if s == "[]T" || (v >= 0 && s == "[]A") {
+		return mir.SliceOf(&pb.tab, e)
+	}
+	if v >= 0 && s == "F" {
+		return v
 	}
 	if s == "func(T)T" {
 		return mir.FuncOf(&pb.tab, []int{e}, e, false)
@@ -240,19 +270,26 @@ func spelled(pb mut Pb, s string, e int) int fails Refused {
 // is the held value (ok), Option of it (Some, None) or unit, failing with
 // each failure it names, a record of the handle type's package; a
 // capitalised result is such a record.
-func rowResult(pb mut Pb, hd handleDecl, row nativert.Row, e int) (int, []int) fails Refused {
+func rowResult(pb mut Pb, hd handleDecl, row nativert.Row, e int, v int) (int, []int) fails Refused {
 	let rs = row.Extern.Results
 	if rs.Len() == 0 {
 		return (mir.TUnit, []int{})
+	}
+	if rs.Len() >= 2 && !strings.HasPrefix(rs[0], "status:") {
+		let mut ts = []int{}
+		for r in rs {
+			ts = ts.Append(try spelled(pb, r, e, v))
+		}
+		return (mir.TupleOf(&pb.tab, ts), []int{})
 	}
 	if !strings.HasPrefix(rs[0], "status:") {
 		// A capitalised spelling other than T is a record of the handle
 		// type's package (Timeline.Read's Reading).
 		let r0 = rs[0]
-		if r0 != "T" && r0.Len() > 0 && r0[0] >= 'A' && r0[0] <= 'Z' {
+		if r0 != "T" && !(v >= 0 && (r0 == "A" || r0 == "F")) && r0.Len() > 0 && r0[0] >= 'A' && r0[0] <= 'Z' {
 			return (try failureRecord(pb, hd.at, r0), []int{})
 		}
-		return (try spelled(pb, r0, e), []int{})
+		return (try spelled(pb, r0, e, v), []int{})
 	}
 	let means = strings.Split(rs[0][7:rs[0].Len()], "/")
 	let mut failset = []int{}
@@ -287,9 +324,13 @@ func handleMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallE
 	let tr = (try parsedOf(pb, fb)).Tree
 	let ht = pb.tab.Types[rt]
 	let e = ht.Elem
+	let f = ht.Value
 	// A task set and a task are the generics worker's handles (tasks.ergo).
 	if strings.HasPrefix(ht.Name, "taskset:") || ht.Name == "prelude.Task" {
 		return try taskMethod(pb, fb, n, ce, try exprTo(pb, fb, se.X, rt), rt, name)
+	}
+	if strings.HasPrefix(ht.Name, "actor:") {
+		return refuse(actorWaits(name))
 	}
 	match pb.handles.Get(ht.Name) {
 	case option.Some as hd:
@@ -315,6 +356,7 @@ func handleMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallE
 	let h = try exprTo(pb, fb, se.X, rt)
 	let mut xs = []int{}
 	let mut next = 0
+	let mut taken = -1
 	for p in row.Extern.Params {
 		if p == "h" {
 			xs = xs.Append(h)
@@ -326,20 +368,26 @@ func handleMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallE
 			if next >= nargs {
 				return refuse("handle: \(hd.target).\(name)'s row names more arguments than it takes")
 			}
-			xs = xs.Append(try exprTo(pb, fb, syntax.Item(tr, ce.Args, next), try spelled(pb, p, e)))
+			taken = try exprTo(pb, fb, syntax.Item(tr, ce.Args, next), try spelled(pb, p, e, f))
+			xs = xs.Append(taken)
 			next = next + 1
 		}
 	}
 	let rs = row.Extern.Results
-	let (result, failset) = if rs.Len() == 1 && rs[0] == "h" { (try handleResult(pb, fb, n, hd, name), []int{}) } else { try rowResult(pb, hd, row, e) }
+	let (result, failset) = if rs.Len() == 1 && rs[0] == "h" { (try handleResult(pb, fb, n, hd, name), []int{}) } else { try rowResult(pb, hd, row, e, f) }
 	if rs.Len() == 0 || !strings.HasPrefix(rs[0], "status:") {
 		let d = newLocal(fb, if rs.Len() == 0 { mir.TUnit } else { result })
 		emit(fb, mir.Ins{..ins(mir.OExt, if rs.Len() == 0 { -1 } else { d }, -1, -1, -1), Xs: xs, S: row.Extern.Symbol})
 		return if rs.Len() == 0 { unitLocal(fb) } else { d }
 	}
-	// A queue takes a value it may refuse or drop; nb2 runs no Close of it.
-	if (strings.HasPrefix(ht.Name, "queue:") || strings.HasPrefix(ht.Name, "openqueue:")) && next > 0 && try closerType(pb, e) {
-		return refuse("handle: a queue of Closer values (nb2 runs no Close of a value the queue rejects or drops)")
+	// A queue takes a value it may refuse: a Closer it refuses is closed.
+	if (strings.HasPrefix(ht.Name, "queue:") || strings.HasPrefix(ht.Name, "openqueue:")) && taken >= 0 && try closerType(pb, e) {
+		match try closerClose(pb, e) {
+		case option.Some as c:
+			return try queueCloserOp(pb, fb, n, row, rt, xs, taken, c.Value, result, failset)
+		case option.None:
+			return refuse("handle: a queue of generic Closer values (nb2 resolves no Close of a generic record instance yet)")
+		}
 	}
 	let fi = try statusOp(pb, fb.pos, row, rt, xs.Len(), result, failset)
 	let d = newLocal(fb, result)
@@ -488,6 +536,7 @@ func handleResult(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], hd handleDecl, 
 // the declared result or failure (the row's status:S0/S1/… spelling).
 func statusOp(pb mut Pb, pos mir.Pos, row nativert.Row, rt int, nx int, result int, failset []int) int fails Refused {
 	let e = pb.tab.Types[rt].Elem
+	let f = pb.tab.Types[rt].Value
 	let key = "nb2.handle." + row.Extern.Symbol + "[" + pb.tab.Types[rt].Key + "]"
 	match pb.byKey.Get(key) {
 	case option.Some as i:
@@ -500,14 +549,13 @@ func statusOp(pb mut Pb, pos mir.Pos, row nativert.Row, rt int, nx int, result i
 	case option.None:
 		return refuse("handle: \(pb.tab.Types[rt].Name) has no declaration")
 	}
-	let means = strings.Split(row.Extern.Results[0][7:row.Extern.Results[0].Len()], "/")
 	let withValue = row.Extern.Results.Len() == 2
 	let mut fb = try newFb(pb, hd.at, 0, []int{}, nx)
 	fb.pos = pos
 	let mut xs = []int{}
 	let mut muts = []bool{}
 	for p in row.Extern.Params {
-		xs = xs.Append(newLocal(&fb, if p == "h" { rt } else if p == "desc" { mir.TInt } else { try spelled(pb, p, e) }))
+		xs = xs.Append(newLocal(&fb, if p == "h" { rt } else if p == "desc" { mir.TInt } else { try spelled(pb, p, e, f) }))
 		muts = muts.Append(false)
 	}
 	fb.result = result
@@ -523,15 +571,27 @@ func statusOp(pb mut Pb, pos mir.Pos, row nativert.Row, rt int, nx int, result i
 	} else {
 		emit(&fb, mir.Ins{..ins(mir.OExt, st, -1, -1, -1), Xs: xs, S: row.Extern.Symbol})
 	}
-	for k, m in means {
-		let no = newLabel(&fb)
-		statusIs(&fb, st, k, no)
+	try statusBranches(pb, &fb, row, st, v, result, failset)
+	let fi = pb.funcs.Len()
+	pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, nx, fb.locals, result, failset, fb.code, fb.labels), MutArgs: muts, Pos: pos})
+	pb.keys = pb.keys.Append(key)
+	pb.byKey = pb.byKey.Put(key, fi)
+	fi
+}
+
+// statusBranches turns the status st of row's symbol (and the value v it
+// gave, -1 for none) into the declared result or failure: the row's
+// status:S0/S1/… spelling, the k-th meaning status k.
+func statusBranches(pb mut Pb, fb mut Fb, row nativert.Row, st int, v int, result int, failset []int) fails Refused {
+	for k, m in statusMeans(row) {
+		let no = newLabel(fb)
+		statusIs(fb, st, k, no)
 		if m == "ok" {
-			emit(&fb, ins(mir.ORet, -1, v, -1, -1))
+			emit(fb, ins(mir.ORet, -1, v, -1, -1))
 		} else if m == "Some" {
-			emit(&fb, ins(mir.ORet, -1, try optionOf(pb, &fb, result, "Some", v), -1, -1))
+			emit(fb, ins(mir.ORet, -1, try optionOf(pb, fb, result, "Some", v), -1, -1))
 		} else if m == "None" {
-			emit(&fb, ins(mir.ORet, -1, try optionOf(pb, &fb, result, "None", -1), -1, -1))
+			emit(fb, ins(mir.ORet, -1, try optionOf(pb, fb, result, "None", -1), -1, -1))
 		} else {
 			let mut fi = -1
 			for i, f in failset {
@@ -540,34 +600,203 @@ func statusOp(pb mut Pb, pos mir.Pos, row nativert.Row, rt int, nx int, result i
 				}
 			}
 			if fi < 0 {
-				emit(&fb, ins(mir.ODefect, -1, strIndex(pb, "panic: nb2: \(row.Extern.Symbol) gave status \(k), which this operation never gives"), -1, -1))
+				emit(fb, ins(mir.ODefect, -1, strIndex(pb, "panic: nb2: \(row.Extern.Symbol) gave status \(k), which this operation never gives"), -1, -1))
 			} else {
-				failWith(&fb, failset[fi], fi)
+				failWith(fb, failset[fi], fi)
 			}
 		}
-		label(&fb, no)
+		label(fb, no)
 	}
-	emit(&fb, ins(mir.ODefect, -1, strIndex(pb, "panic: nb2: \(row.Extern.Symbol) gave a status its row does not name"), -1, -1))
+	emit(fb, ins(mir.ODefect, -1, strIndex(pb, "panic: nb2: \(row.Extern.Symbol) gave a status its row does not name"), -1, -1))
+}
+
+// statusMeans is the meaning of each status word of row's symbol, the
+// k-th for status k (its status:S0/S1/… spelling).
+func statusMeans(row nativert.Row) []string {
+	strings.Split(row.Extern.Results[0][7:row.Extern.Results[0].Len()], "/")
+}
+
+// statusOfOp is the function that turns a status st of the handle rt's
+// operation row, and the value its symbol gave when the row gives one,
+// into the declared result or failure: statusOp's conversion, for a call
+// that ran the symbol itself (queueCloserOp).
+func statusOfOp(pb mut Pb, pos mir.Pos, row nativert.Row, rt int, result int, failset []int) int fails Refused {
+	let key = "nb2.qstatus." + row.Extern.Symbol + "[" + pb.tab.Types[rt].Key + "]"
+	match pb.byKey.Get(key) {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	let hd = match pb.handles.Get(pb.tab.Types[rt].Name) {
+	case option.Some as h:
+		h.Value
+	case option.None:
+		return refuse("handle: \(pb.tab.Types[rt].Name) has no declaration")
+	}
+	let withValue = row.Extern.Results.Len() == 2
+	let np = if withValue { 2 } else { 1 }
+	let mut fb = try newFb(pb, hd.at, 0, []int{}, np)
+	fb.pos = pos
+	let st = newLocal(&fb, mir.TInt)
+	let v = if withValue { newLocal(&fb, pb.tab.Types[rt].Elem) } else { -1 }
+	fb.result = result
+	fb.failset = failset
+	try statusBranches(pb, &fb, row, st, v, result, failset)
 	let fi = pb.funcs.Len()
-	pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, nx, fb.locals, result, failset, fb.code, fb.labels), MutArgs: muts, Pos: pos})
+	pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, np, fb.locals, result, failset, fb.code, fb.labels), MutArgs: if withValue { []bool{false, false} } else { []bool{false} }, Pos: pos})
 	pb.keys = pb.keys.Append(key)
 	pb.byKey = pb.byKey.Put(key, fi)
 	fi
 }
 
+// queueCloserOp is the call of the handle rt's operation row that takes
+// the Closer v (a queue's Push, Offer or Slide), its arguments xs: a
+// status that refuses v (Closed, Full) closes v before the call fails, in
+// the call's step, as the Go route releases a value its queue refuses
+// (resources R13, Q7; queue.PushAfterEndReleases). The symbol borrows v
+// (ergo_queue.c), so the Close takes it whole; an evicted value Slide
+// gives is the caller's.
+func queueCloserOp(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], row nativert.Row, rt int, xs []int, v int, c closerCall, result int, failset []int) int fails Refused {
+	let e = pb.tab.Types[rt].Elem
+	let st = newLocal(fb, mir.TInt)
+	let mut args = []int{st}
+	if row.Extern.Results.Len() == 2 {
+		let r = newLocal(fb, mir.TupleOf(&pb.tab, []int{mir.TInt, e}))
+		emit(fb, mir.Ins{..ins(mir.OExt, r, -1, -1, -1), Xs: xs, S: row.Extern.Symbol})
+		emit(fb, ins(mir.OField, st, r, 0, -1))
+		let out = newLocal(fb, e)
+		emit(fb, ins(mir.OField, out, r, 1, -1))
+		args = args.Append(out)
+	} else {
+		emit(fb, mir.Ins{..ins(mir.OExt, st, -1, -1, -1), Xs: xs, S: row.Extern.Symbol})
+	}
+	let on = newLabel(fb)
+	for k, m in statusMeans(row) {
+		if m != "ok" && m != "Some" && m != "None" && m != "-" {
+			let no = newLabel(fb)
+			statusIs(fb, st, k, no)
+			try callClose(pb, fb, c, v)
+			jump(fb, on)
+			label(fb, no)
+		}
+	}
+	label(fb, on)
+	let fi = try statusOfOp(pb, fb.pos, row, rt, result, failset)
+	let d = newLocal(fb, result)
+	try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, d, fi, -1, -1), Xs: args}, failset, fb.backs.Len())
+	d
+}
+
+// QueueOfCloserReleasesRejectedAndDrained: a queue of Closer values
+// closes each value it refuses in the refusing call's step (a Push or a
+// Slide on an ended queue, an Offer on a full one: queue.
+// PushAfterEndReleases) and, at the end of the block that owns it, ends
+// and drains it, closing the values left last entered first (queue.
+// DrainReleasesLeft; the Go route's lower/release.go d.Drain). The program
+// runs on the interpreter; each Close pushes its id onto a shared queue,
+// so the result is the close order, which the model below writes.
+//
+// Kills 'fromcheck-queue-closer-rejected-unclosed' (a refused value runs
+// no Close) and 'fromcheck-queue-closer-scope-undrained' (a block's end
+// leaves its queue's values unclosed).
+law QueueOfCloserReleasesRejectedAndDrained(n int) {
+	let k = (n%5 + 5) % 5
+	let src = "import option\nimport queue\n\ntype Res { Id int, Seen queue.Queue[int] } implements Closer\n\nfunc Close(r Res) {\n\tr.Seen.Push(r.Id) catch {\n\tcase queue.Closed:\n\t\treturn\n\t}\n}\n\nfunc slideEnded(seen queue.Queue[int]) {\n\tlet s = queue.New[Res](1)\n\ts.End()\n\tlet got = s.Slide(Res{Id: 60, Seen: seen}) catch {\n\tcase queue.Closed:\n\t\treturn\n\t}\n\tmatch got {\n\tcase option.Some as e:\n\t\tClose(e.Value)\n\tcase option.None:\n\t}\n}\n\nfunc Main(argc int) string {\n\tlet seen = queue.New[int](64)\n\tif true {\n\t\tlet a = queue.New[Res](1)\n\t\ta.End()\n\t\ta.Push(Res{Id: 1, Seen: seen}) catch {\n\t\tcase queue.Closed:\n\t\t}\n\t}\n\tif true {\n\t\tlet q = queue.New[Res](\(k))\n\t\tfor i in 0..\(k + 1) {\n\t\t\tq.Offer(Res{Id: 10 + i, Seen: seen}) catch {\n\t\t\tcase queue.Closed | queue.Full:\n\t\t\t}\n\t\t}\n\t}\n\tslideEnded(seen)\n\tseen.End()\n\tlet mut out = \"\"\n\tfor true {\n\t\tlet v = seen.Pop() catch {\n\t\tcase queue.Closed:\n\t\t\treturn out\n\t\t}\n\t\tout = out + \"\\(v),\"\n\t}\n\tout\n}\n"
+	let mut want = "1,\(10 + k),"
+	let mut i = k
+	for i > 0 {
+		i = i - 1
+		want = want + "\(10 + i),"
+	}
+	want = want + "60,"
+	let got = queueCloserRun(src)
+	assert got == want
+	true
+}
+
+// queueCloserStd is std's prelude, option and queue cut down to what the
+// law above calls.
+let queueCloserStd = []string{
+	"type Closer {\n\town Close(),\n}\n",
+	"type Option[T own] = Some[T] | None\n\ntype Some[T own] { Value T }\n\ntype None {}\n",
+	"import option\n\nextern go github.com/cevr/ergo/runtime/v1.Closed type Closed {}\n\nextern go github.com/cevr/ergo/runtime/v1.Full type Full {}\n\nextern go github.com/cevr/ergo/runtime/v1.Queue type Queue[T own] {\n\truntimeOnly(),\n\tPush(v own T) fails Closed,\n\tPop() T fails Closed,\n\tOffer(v own T) fails Closed | Full,\n\tSlide(v own T) option.Option[T] fails Closed,\n\tEnd(),\n}\n\nextern go github.com/cevr/ergo/runtime/v1.New func New[T own](capacity int) Queue[T]\n",
+}
+
+// queueCloserRows are std/native.externs's rows of that cut-down queue.
+let queueCloserRows = "github.com/cevr/ergo/runtime/v1.Queue\tt\tqueue\ngithub.com/cevr/ergo/runtime/v1.New\tc\tergo_queue_new\tdesc,int\th\ngithub.com/cevr/ergo/runtime/v1.Queue.Push\tc\tergo_queue_push\th,T\tstatus:ok/Closed\ngithub.com/cevr/ergo/runtime/v1.Queue.Offer\tc\tergo_queue_offer\th,T\tstatus:ok/Closed/Full\ngithub.com/cevr/ergo/runtime/v1.Queue.Pop\tc\tergo_queue_pop\th\tstatus:ok/Closed,T\ngithub.com/cevr/ergo/runtime/v1.Queue.Slide\tc\tergo_queue_slide\th,T\tstatus:None/Some/Closed,T\ngithub.com/cevr/ergo/runtime/v1.Queue.End\tc\tergo_queue_end\th\t\n"
+
+// queueCloserRun lowers src with fromcheck over queueCloserStd and runs
+// its Main(1) on the interpreter: its string, or what stopped it.
+func queueCloserRun(src string) string {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/option", "/std/queue", "/m"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return "mkdir" }
+	}
+	let paths = []string{"/std/prelude.ergo", "/std/option/option.ergo", "/std/queue/queue.ergo", "/std/builtin.ergo", "/m/ergo.mod", "/m/p.ergo"}
+	let texts = queueCloserStd.Concat([]string{"", "module m\n", src})
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write" }
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return "discover" }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return "check" }
+		if !r.Checked {
+			return "check: " + r.Diagnostics[0].Message
+		}
+		let rows = Rows(queueCloserRows) catch { case Refused as rf: return "rows: " + rf.Why }
+		let prog = Program(p, "m", "Main", rows) catch { case Refused as rf: return "refused: " + rf.Why }
+		let ssa = mir.ProgramToSSA(prog)
+		for fi in 0..ssa.Funcs.Len() {
+			let errs = mir.Verify(ssa, fi)
+			if errs.Len() > 0 {
+				return "verify: " + errs[0]
+			}
+		}
+		let mut m = interp.New(prog, 1000000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(1)})
+		if res.Kind != interp.RValue {
+			return "run: " + res.Msg
+		}
+		res.V.S
+	}
+}
+
 // handleFunc is the body of the extern function target whose c row
 // spells a handle or a descriptor (a handle type's constructor or
-// operation function), taking the parameters ps and giving result; the
-// descriptor, when the row names one, is the local after the parameters.
-func handleFunc(pb mut Pb, row nativert.Row, ps []int, result int) []mir.Ins fails Refused {
-	let mut held = -1
+// operation function), taking the parameters ps, giving result and
+// instantiated at targs; the descriptor, when the row names one, is the
+// local after the parameters. A parameterized handle's held type is its
+// element; a 0-parameter handle names the call's concrete type argument.
+func handleFunc(pb mut Pb, row nativert.Row, ps []int, result int, targs []int) []mir.Ins fails Refused {
+	for t in ps.Append(result) {
+		if t < pb.tab.Types.Len() && strings.HasPrefix(pb.tab.Types[t].Name, "actor:") {
+			return refuse(actorWaits(row.Extern.Name))
+		}
+	}
+	let mut ht = -1
 	if result < pb.tab.Types.Len() && pb.tab.Types[result].Kind == mir.KHandle {
-		held = pb.tab.Types[result].Elem
+		ht = result
 	}
 	for i, p in row.Extern.Params {
-		if p == "h" && held < 0 && i < ps.Len() && pb.tab.Types[ps[i]].Kind == mir.KHandle {
-			held = pb.tab.Types[ps[i]].Elem
+		if p == "h" && ht < 0 && i < ps.Len() && pb.tab.Types[ps[i]].Kind == mir.KHandle {
+			ht = ps[i]
 		}
+	}
+	let mut params = 0
+	if ht >= 0 {
+		params = match pb.handles.Get(pb.tab.Types[ht].Name) {
+		case option.Some as hd:
+			hd.Value.params
+		case option.None:
+			0
+		}
+	}
+	let mut held = -1
+	if ht >= 0 && params > 0 {
+		held = pb.tab.Types[ht].Elem
+	}
+	if held < 0 && targs.Len() == 1 {
+		held = targs[0]
 	}
 	let n = ps.Len()
 	let desc = n
@@ -592,6 +821,14 @@ func handleFunc(pb mut Pb, row nativert.Row, ps []int, result int) []mir.Ins fai
 	let d = if handleFuncDesc(row) { n + 1 } else { n }
 	code = code.Append(mir.Ins{..ins(mir.OExt, d, -1, -1, -1), Xs: xs, S: row.Extern.Symbol})
 	code.Append(ins(mir.ORet, -1, d, -1, -1))
+}
+
+// actorWaits is why nb2 refuses the actor operation op: an actor's rows
+// (start, Send, Stop, halt over compiler/nativert/actor.c's
+// ergo_actor_h_*) need start's spec per machine site and a signal passed
+// by address, which docs/specs/native-backend/actor-rows.md's AR-4 lowers.
+func actorWaits(op string) string {
+	"handle: actor.\(op) waits on nb2's actor lowering (actor-rows.md AR-4: start's spec per machine site, a signal by address)"
 }
 
 // isHandleFunc is whether the c row of an extern function spells a handle
@@ -662,58 +899,6 @@ func closerType(pb mut Pb, t int) bool fails Refused {
 		}
 	}
 	false
-}
-
-// handleCallType is the result type of n when n is a method call on a
-// runtime handle that the checker left untyped (checker ask 13; Types the
-// checker owes, fromcheck.ergo): the result its operation declares, read
-// at the handle's held type. -1 when n is no call on a handle.
-func handleCallType(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
-	let tr = (try parsedOf(pb, fb)).Tree
-	let ce = match syntax.ViewOf(tr, n) {
-	case syntax.CallExpr as c:
-		c
-	case _:
-		return -1
-	}
-	let se = match syntax.ViewOf(tr, ce.Fun) {
-	case syntax.SelectorExpr as s:
-		s
-	case _:
-		return -1
-	}
-	let rt = try optType(pb, fb, se.X)
-	if rt < 0 || pb.tab.Types[rt].Kind != mir.KHandle {
-		return -1
-	}
-	let name = try text(pb, fb, se.Sel)
-	match pb.handles.Get(pb.tab.Types[rt].Name) {
-	case option.Some as hd:
-		if hd.Value.ergoAt >= 0 {
-			let (at, _, fi, _) = try ergoMethodOf(pb, hd.Value, name)
-			let targs = try handleTypeArgs(pb, fb, se.X)
-			let (_, rr, _) = try signatureOf(pb, at, fi, targs)
-			pb.owed = pb.owed + 1
-			if sameLayout(pb, rr, pb.tab.Types[rt].Elem) && try externMethodReturnsSelf(pb, hd.Value, name) {
-				return rt
-			}
-			return rr
-		}
-	case option.None:
-	}
-	let (hd, row) = handleRow(pb, rt, name) catch {
-	case Refused:
-		return refuse("untyped: the checker left \(pb.tab.Types[rt].Name).\(name)(…) untyped (checker ask 13), and no row of std's spells its result")
-	}
-	if row.Package != "" {
-		let (at, _, fi, targs) = try handleRowFunc(pb, fb, se.X, row)
-		let (_, rr, _) = try signatureOf(pb, at, fi, targs)
-		pb.owed = pb.owed + 1
-		return rr
-	}
-	let (t, _) = try rowResult(pb, hd, row, pb.tab.Types[rt].Elem)
-	pb.owed = pb.owed + 1
-	t
 }
 
 // optionOfElem is option.Option[e]: the option package's Option read
@@ -843,19 +1028,24 @@ func externMethodReturnsSelf(pb mut Pb, hd handleDecl, op string) bool fails Ref
 	false
 }
 
-// ergoReturnsHandle is whether the method call n on rt should wrap its
-// Ergo result (of type result) in a fresh handle cell of type rt.
-func ergoReturnsHandle(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], rt int, hd handleDecl, op string, result int) bool fails Refused {
-	let elem = pb.tab.Types[rt].Elem
-	if !sameLayout(pb, result, elem) {
-		return false
-	}
+// ergoReturnHandleType is the handle type the method call n on rt wraps
+// its Ergo result (of type result) in, -1 when it wraps none: the
+// checker's type wt when it is an Ergo handle whose element has result's
+// layout, or rt when the extern declares its own result and result has
+// rt's element layout.
+func ergoReturnHandleType(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], rt int, hd handleDecl, op string, result int) int fails Refused {
 	match try checkedType(pb, fb, n) {
 	case option.Some as ct:
 		let wt = try typeIn(pb, fb.pkg, ct.Value, fb.subst)
-		wt == rt || isErgoHandle(pb, wt) && sameLayout(pb, result, pb.tab.Types[wt].Elem)
+		if isErgoHandle(pb, wt) && sameLayout(pb, result, pb.tab.Types[wt].Elem) {
+			return wt
+		}
+		-1
 	case option.None:
-		try externMethodReturnsSelf(pb, hd, op)
+		if sameLayout(pb, result, pb.tab.Types[rt].Elem) && try externMethodReturnsSelf(pb, hd, op) {
+			return rt
+		}
+		-1
 	}
 }
 
@@ -973,12 +1163,23 @@ func handleErgoTypeMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce synt
 			}
 		}
 	}
-	if try ergoReturnsHandle(pb, fb, n, rt, hd, op, result) {
+	let wt = try ergoReturnHandleType(pb, fb, n, rt, hd, op, result)
+	if wt >= 0 {
 		let desc = newLocal(fb, mir.TInt)
-		emit(fb, mir.Ins{..ins(mir.OTypeDesc, desc, -1, -1, -1), K: elem})
-		let out = newLocal(fb, rt)
+		emit(fb, mir.Ins{..ins(mir.OTypeDesc, desc, -1, -1, -1), K: pb.tab.Types[wt].Elem})
+		let out = newLocal(fb, wt)
 		emit(fb, mir.Ins{..ins(mir.OExt, out, -1, -1, -1), Xs: []int{desc, res}, S: "ergo_ref_new"})
 		return out
+	}
+	match try checkedType(pb, fb, n) {
+	case option.Some as ct:
+		let want = try typeIn(pb, fb.pkg, ct.Value, fb.subst)
+		if want != result && sameLayout(pb, result, want) {
+			let d = newLocal(fb, want)
+			emit(fb, ins(mir.OMove, d, res, -1, -1))
+			return d
+		}
+	case option.None:
 	}
 	if result == mir.TUnit { unitLocal(fb) } else { res }
 }
@@ -987,13 +1188,18 @@ let ergoTypeStd = "extern go example.com/ext.Box type Box {\n\truntimeOnly(),\n\
 
 let ergoTypeRows = "example.com/ext.Box\text\tbox\nexample.com/ext.NewBox\text\tnewBox\n"
 
-func ergoTypeRun(src string) string {
+func ergoTypeRun(src string) string { handlesTypeRun(ergoTypeStd, ergoTypeRows, src) }
+
+// handlesTypeRun lowers src with fromcheck over the ext package std and
+// the ext rows, and runs Main(1) on the interpreter: its string, or what
+// stopped it.
+func handlesTypeRun(std string, rowsText string, src string) string {
 	let mem = fstest.NewMemory()
 	for d in []string{"/std/ext", "/m"} {
 		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return "" }
 	}
 	let paths = []string{"/std/ext/ext.ergo", "/m/ergo.mod", "/m/p.ergo"}
-	let texts = []string{ergoTypeStd, "module m\n", src}
+	let texts = []string{std, "module m\n", src}
 	for i, path in paths {
 		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return "" }
 	}
@@ -1003,7 +1209,7 @@ func ergoTypeRun(src string) string {
 		if !r.Checked {
 			return "check: " + r.Diagnostics[0].Message
 		}
-		let rows = Rows(ergoTypeRows) catch { case Refused: return "" }
+		let rows = Rows(rowsText) catch { case Refused: return "" }
 		let prog = Program(p, "m", "Main", rows) catch { case Refused as rf: return "refused: " + rf.Why }
 		let ssa = mir.ProgramToSSA(prog)
 		for fi in 0..ssa.Funcs.Len() {
@@ -1021,6 +1227,23 @@ func ergoTypeRun(src string) string {
 	}
 }
 
+// handlesCrossStd defines an Ergo-bodied Factory/Child pair whose Ergo
+// states have different layouts and a Listener/Conn pair whose states
+// share one layout, for ErgoHandleMethodWrapsCrossTypeReturn.
+let handlesCrossStd = "extern go example.com/ext.Factory type Factory {\n\truntimeOnly(),\n\tMake() Child,\n}\n\nextern go example.com/ext.Child type Child {\n\truntimeOnly(),\n\tGet() string,\n}\n\nextern go example.com/ext.Listener type Listener {\n\truntimeOnly(),\n\tAccept() Conn,\n}\n\nextern go example.com/ext.Conn type Conn {\n\truntimeOnly(),\n\tLabel() string,\n}\n\nextern go example.com/ext.NewFactory func NewFactory() Factory\n\nextern go example.com/ext.NewListener func NewListener() Listener\n\ntype factory { tag string, n int }\n\ntype child { s string }\n\ntype listener { s string }\n\ntype conn { s string }\n\nfunc newFactory() factory { factory{tag: \"made\", n: 1} }\n\nfunc newListener() listener { listener{s: \"listened\"} }\n\nfunc make(f factory) child { child{s: f.tag} }\n\nfunc get(c child) string { c.s }\n\nfunc accept(l listener) conn { conn{s: l.s + \"!\"} }\n\nfunc label(c conn) string { c.s }\n"
+
+let handlesCrossRows = "example.com/ext.Factory\text\tfactory\nexample.com/ext.Child\text\tchild\nexample.com/ext.Listener\text\tlistener\nexample.com/ext.Conn\text\tconn\nexample.com/ext.NewFactory\text\tnewFactory\nexample.com/ext.NewListener\text\tnewListener\n"
+
+// ErgoHandleMethodWrapsCrossTypeReturn: a method on an Ergo-bodied
+// handle wraps a returned Ergo state in the call's target handle type,
+// whether that state has a different layout from the receiver's
+// (Factory.Make returns Child) or the same one (Listener.Accept
+// returns Conn).
+law ErgoHandleMethodWrapsCrossTypeReturn() {
+	let src = "import ext\n\nfunc connName(c ext.Conn) string {\n\tc.Label()\n}\n\nfunc childRead(c ext.Child) string {\n\tc.Get()\n}\n\nfunc Main(argc int) string {\n\tlet f = ext.NewFactory()\n\tlet l = ext.NewListener()\n\tconnName(l.Accept()) + \"|\" + childRead(f.Make())\n}\n"
+	handlesTypeRun(handlesCrossStd, handlesCrossRows, src) == "listened!|made"
+}
+
 // ErgoTypeRowLowersWithAliasAndClone: an extern go type with an Ergo
 // type row lowers as a counted handle holding the Ergo state, keeps
 // alias identity when passed by value to a helper that mutates it, and
@@ -1028,4 +1251,192 @@ func ergoTypeRun(src string) string {
 law ErgoTypeRowLowersWithAliasAndClone() {
 	let src = "import ext\n\nfunc feed(x ext.Box, s string) {\n\tx.Add(s)\n}\n\nfunc Main(argc int) string {\n\tlet h = ext.New()\n\th.Add(\"a\")\n\tfeed(h, \"b\")\n\tlet k = h.Clone()\n\th.Add(\"c\")\n\tk.Add(\"d\")\n\th.Get() + \"|\" + k.Get()\n}\n"
 	ergoTypeRun(src) == "abc|abd"
+}
+
+// handleSlotsRows are the native.externs rows of a 0-type-parameter slots
+// handle and its generic c-row operations, plus the non-generic at0 that
+// names desc (refused: targs.Len() != 1).
+let handleSlotsRows = "example.com/slots.GroupArgs\tt\tslots\nexample.com/slots.New\tc\tergo_slots_new\t\th\nexample.com/slots.Put\tc\tergo_slots_put\th,desc,T\tint\nexample.com/slots.Same\tc\tergo_slots_same\th,desc,int,T\tbool\nexample.com/slots.Set\tc\tergo_slots_set\th,desc,int,T\t\nexample.com/slots.Has\tc\tergo_slots_has\th,desc,int\tbool\nexample.com/slots.At\tc\tergo_slots_at\th,desc,int\tT\nexample.com/slots.Free\tc\tergo_slots_free\th,int\t\nexample.com/slots.Held\tc\tergo_slots_held\th\tint\nexample.com/slots.At0\tc\tergo_slots_at\th,desc,int\tint\n"
+
+// handleSlotsSource is the Ergo source of the slots law's Main: it puts,
+// compares, sets, checks, reads and frees int, string and []string values
+// in one slots handle, scoring each expected result (18 when all hold).
+func handleSlotsSource(a int, s string) string {
+	let q = strconv.Quote(s)
+	let head = "extern go example.com/slots.GroupArgs type GroupArgs {\n\truntimeOnly(),\n}\n\nextern go example.com/slots.New func newSlots() GroupArgs\nextern go example.com/slots.Put func putSlot[A](m GroupArgs, a A) int\nextern go example.com/slots.Same func sameSlot[A](m GroupArgs, slot int, a A) bool\nextern go example.com/slots.Set func setSlot[A](m GroupArgs, slot int, a A)\nextern go example.com/slots.Has func hasSlot[A](m GroupArgs, slot int) bool\nextern go example.com/slots.At func atSlot[A](m GroupArgs, slot int) A\nextern go example.com/slots.Free func freeSlot(m GroupArgs, slot int)\nextern go example.com/slots.Held func heldSlot(m GroupArgs) int\n\nfunc Main(argc int) int {\n"
+	let body = "\tlet h = newSlots()\n\tlet a0 = putSlot[int](h, \(a))\n\tlet a1 = putSlot[string](h, \(q))\n\tlet a2 = putSlot[[]string](h, []string{\(q), \"tail\"})\n\tlet mut score = 0\n\tif a0 == 0 && a1 == 1 && a2 == 2 { score = score + 1 }\n\tif heldSlot(h) == 3 { score = score + 1 }\n\tif sameSlot[int](h, a0, \(a)) { score = score + 1 }\n\tif !sameSlot[string](h, a0, \(q)) { score = score + 1 }\n\tif sameSlot[string](h, a1, \(q)) { score = score + 1 }\n\tlet sameXs = sameSlot[[]string](h, a2, []string{\(q), \"tail\"})\n\tif sameXs { score = score + 1 }\n\tlet hasXs = hasSlot[[]string](h, a2)\n\tif hasSlot[int](h, a0) && !hasSlot[string](h, a0) { score = score + 1 }\n\tif hasXs && !hasSlot[int](h, a2) { score = score + 1 }\n\tif atSlot[string](h, a1) == \(q) { score = score + 1 }\n\tif atSlot[int](h, a1) == 0 { score = score + 1 }\n\tif atSlot[string](h, a0) == \"\" { score = score + 1 }\n\tlet xs = atSlot[[]string](h, a2)\n\tif len(xs) == 2 && xs[1] == \"tail\" { score = score + 1 }\n\tsetSlot[string](h, a0, \(q))\n\tif heldSlot(h) == 3 && hasSlot[string](h, a0) && !hasSlot[int](h, a0) { score = score + 1 }\n\tif atSlot[string](h, a0) == \(q) && atSlot[int](h, a0) == 0 { score = score + 1 }\n\tlet otherXs = sameSlot[[]string](h, a0, []string{\(q), \"tail\"})\n\tif sameSlot[string](h, a0, \(q)) && !otherXs { score = score + 1 }\n\tfreeSlot(h, a1)\n\tfreeSlot(h, a2)\n\tif heldSlot(h) == 1 { score = score + 1 }\n\tlet b0 = putSlot[int](h, \(a))\n\tlet b1 = putSlot[string](h, \(q))\n\tif b0 == 2 && b1 == 1 && heldSlot(h) == 3 { score = score + 1 }\n\tif atSlot[string](h, b1) == \(q) { score = score + 1 }\n\tscore + argc - 1\n}\n"
+	head + body
+}
+
+// handleSlotsBadSource is a non-generic function at0 whose row names desc:
+// lowering must refuse it because a 0-parameter handle gets its descriptor
+// from the call's one type argument.
+func handleSlotsBadSource() string {
+	"extern go example.com/slots.GroupArgs type GroupArgs {\n\truntimeOnly(),\n}\n\nextern go example.com/slots.New func newSlots() GroupArgs\nextern go example.com/slots.At0 func atSlot0(m GroupArgs, slot int) int\n\nfunc Main(argc int) int {\n\tlet h = newSlots()\n\tatSlot0(h, 0)\n}\n"
+}
+
+// handleSlotsLower lowers src with rowsText as package m's rows: Some
+// program and "" when it lowers, None and why when it does not.
+func handleSlotsLower(src string, rowsText string) (option.Option[mir.Program], string) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir") }
+	mem.WriteFile("/m/ergo.mod", "module m\ntrust go m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "ergo.mod") }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "src") }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "check") }
+		if !r.Checked {
+			return (option.None, "diag: \(r.Diagnostics[0].File):\(r.Diagnostics[0].Line):\(r.Diagnostics[0].Column): " + r.Diagnostics[0].Message)
+		}
+		let rows = Rows(rowsText) catch { case Refused as rf: return (option.None, "rows: " + rf.Why) }
+		let prog = Program(p, "m", "Main", rows) catch { case Refused as rf: return (option.None, rf.Why) }
+		(option.Some{prog}, "")
+	}
+}
+
+// handleSlotsRcSource is the straight-line Main of the RC part: the same
+// slots operations across int, string and []string with no branches, so
+// the law can add the caller drops and lent parameters it needs.
+func handleSlotsRcSource(a int, s string) string {
+	let q = strconv.Quote(s)
+	let head = "extern go example.com/slots.GroupArgs type GroupArgs {\n\truntimeOnly(),\n}\n\nextern go example.com/slots.New func newSlots() GroupArgs\nextern go example.com/slots.Put func putSlot[A](m GroupArgs, a A) int\nextern go example.com/slots.Same func sameSlot[A](m GroupArgs, slot int, a A) bool\nextern go example.com/slots.Set func setSlot[A](m GroupArgs, slot int, a A)\nextern go example.com/slots.Has func hasSlot[A](m GroupArgs, slot int) bool\nextern go example.com/slots.At func atSlot[A](m GroupArgs, slot int) A\nextern go example.com/slots.Free func freeSlot(m GroupArgs, slot int)\nextern go example.com/slots.Held func heldSlot(m GroupArgs) int\n\nfunc Main(argc int) int {\n"
+	let body = "\tlet h = newSlots()\n\tlet i0 = putSlot[int](h, \(a))\n\tlet i1 = putSlot[string](h, \(q))\n\tlet i2 = putSlot[[]string](h, []string{\(q), \"tail\"})\n\tlet _ = sameSlot[int](h, i0, \(a))\n\tlet _ = sameSlot[string](h, i1, \(q))\n\tlet _ = sameSlot[[]string](h, i2, []string{\(q), \"tail\"})\n\tlet _ = hasSlot[int](h, i0)\n\tlet _ = hasSlot[string](h, i0)\n\tlet _ = hasSlot[[]string](h, i2)\n\tlet s1 = atSlot[string](h, i1)\n\tlet n1 = atSlot[int](h, i1)\n\tlet xs = atSlot[[]string](h, i2)\n\tsetSlot[string](h, i0, \(q))\n\tlet _ = hasSlot[string](h, i0)\n\tlet s2 = atSlot[string](h, i0)\n\tfreeSlot(h, i1)\n\tfreeSlot(h, i2)\n\tlet i3 = putSlot[int](h, \(a))\n\tlet i4 = putSlot[string](h, \(q))\n\theldSlot(h) + len(xs) + len(s1) + len(s2) + n1 + i0 + i1 + i2 + i3 + i4\n}\n"
+	head + body
+}
+
+// handleSlotsRcProgram lends every parameter read-only and adds the ODrop
+// of each owned counted local before ORet (and before an overwrite) in
+// the straight-line lowered program p: the caller-side counts compiler/nb2/rc's
+// rc.Insert would add, without importing compiler/nb2/rc (its tests import
+// fromcheck, an S108 import cycle).
+func handleSlotsRcProgram(p mir.Program) mir.Program {
+	let mut fs = []mir.Func{}
+	for f in p.Funcs {
+		let mut borrowed = []bool{}
+		for i in 0..f.Params {
+			borrowed = borrowed.Append(i < f.MutArgs.Len() && f.MutArgs[i] == false || i >= f.MutArgs.Len())
+		}
+		let bf = mir.Func{..f, BorrowedArgs: borrowed}
+		let mut counted = []bool{}
+		for i, ty in bf.Locals {
+			let drop = ty >= 0 && ty < p.Types.Types.Len() && p.Types.Types[ty].Desc.Drop
+			counted = counted.Append(drop && !mir.LentParam(bf, i))
+		}
+		let mut owned = []bool{}
+		for _ in 0..counted.Len() {
+			owned = owned.Append(false)
+		}
+		let mut code = []mir.Ins{}
+		for insx in bf.Code {
+			if insx.Op == mir.OMove && insx.A >= 0 && insx.A < counted.Len() && counted[insx.A] {
+				owned[insx.A] = false
+			}
+			if insx.Op == mir.OSlice {
+				for x in insx.Xs {
+					if x >= 0 && x < counted.Len() && counted[x] {
+						owned[x] = false
+					}
+				}
+			}
+			let d = insx.D
+			if d >= 0 && d < counted.Len() && counted[d] && owned[d] && insx.Op != mir.ORet {
+				code = code.Append(ins(mir.ODrop, -1, d, -1, -1))
+				owned[d] = false
+			}
+			if insx.Op == mir.ORet {
+				if insx.A >= 0 && insx.A < counted.Len() && counted[insx.A] {
+					owned[insx.A] = false
+				}
+				for i in 0..owned.Len() {
+					if owned[i] {
+						code = code.Append(ins(mir.ODrop, -1, i, -1, -1))
+						owned[i] = false
+					}
+				}
+				code = code.Append(insx)
+			} else {
+				code = code.Append(insx)
+				if d >= 0 && d < counted.Len() && counted[d] {
+					owned[d] = true
+				}
+			}
+		}
+		fs = fs.Append(mir.Func{..bf, Code: code})
+	}
+	mir.Program{..p, Funcs: fs}
+}
+
+// handleSlotsReport is "" when handleSlotsSource lowers, passes
+// mir.Verify and runs on plain interp.Call to its expected score, the
+// straight-line handleSlotsRcSource lowers to 11+2*len(s) and balances on
+// interp.CheckRC of handleSlotsRcProgram with zero leaked cell, and
+// handleSlotsBadSource refuses its non-generic desc row; else the cause.
+func handleSlotsReport(a int, s string) string {
+	let (lowered, why) = handleSlotsLower(handleSlotsSource(a, s), handleSlotsRows)
+	if why != "" {
+		return "lower: " + why
+	}
+	let prog = match lowered {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return "no program"
+	}
+	let ssa = mir.ProgramToSSA(prog)
+	for fi in 0..ssa.Funcs.Len() {
+		let errs = mir.Verify(ssa, fi)
+		if errs.Len() > 0 {
+			return "verify: " + errs[0]
+		}
+	}
+	let mut m = interp.New(prog, 1000000)
+	let plain = interp.Call(&m, prog.Entry, []interp.V{interp.IntV(1)})
+	if plain.Kind != interp.RValue {
+		return "plain: " + plain.Msg
+	}
+	if plain.V.N != 18 {
+		return "score: \(plain.V.N)"
+	}
+	let (rcLowered, rcWhy) = handleSlotsLower(handleSlotsRcSource(a, s), handleSlotsRows)
+	if rcWhy != "" {
+		return "rc lower: " + rcWhy
+	}
+	let rcProg = match rcLowered {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return "no rc program"
+	}
+	let mut rm = interp.New(rcProg, 1000000)
+	let rcPlain = interp.Call(&rm, rcProg.Entry, []interp.V{interp.IntV(1)})
+	let rcWant = 11 + 2*s.Len()
+	if rcPlain.Kind != interp.RValue || rcPlain.V.N != rcWant {
+		return "rc plain: \(rcPlain.V.N) want \(rcWant)"
+	}
+	let rcErr = interp.CheckRC(handleSlotsRcProgram(rcProg), []interp.V{interp.IntV(1)}, rcPlain, "")
+	if rcErr != "" {
+		return "rc: " + rcErr
+	}
+	let (bad, badWhy) = handleSlotsLower(handleSlotsBadSource(), handleSlotsRows)
+	match bad {
+	case option.Some:
+		return "non-generic desc lowered"
+	case option.None:
+	}
+	if !strings.Contains(badWhy, "names a descriptor") {
+		return "refusal: " + badWhy
+	}
+	""
+}
+
+// PerCallDescHandleLowersAndBalancesRC: lowering a 0-type-parameter
+// t-row slots handle with generic c-row operations (put, same, set, has,
+// at, free, held) supplies each call's OTypeDesc (targs[0]) across int,
+// string and []string, passes mir.Verify and plain interp.Call, balances
+// on interp.CheckRC with zero leaked RC cells, and refuses a non-generic
+// function whose desc has no one type argument.
+// Mutant fromcheck-handle-desc-ignores-call-targ leaves held = mir.TUnit.
+law PerCallDescHandleLowersAndBalancesRC(a int, s string) {
+	assert handleSlotsReport(a, s) == ""
+	true
 }

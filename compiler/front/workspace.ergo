@@ -634,6 +634,39 @@ law WorkspaceOrderCoversAllMembers(hasCycle bool) {
 	}
 }
 
+// WorkspaceOrderVisitsDepsInMemberOrder: a member's dependencies are
+// visited in member order whatever order its edges were recorded in
+// (the line order of its go.mod's replace directives), so reversing
+// the edge list does not change the order.
+law WorkspaceOrderVisitsDepsInMemberOrder(reversed bool) {
+	let mut members = NewWorkspaceMemberTable()
+	for i, r in []string{"a", "b", "c"} {
+		let uid = uint32(i)
+		members.Rel = members.Rel.Append(r)
+		members.Dir = members.Dir.Append("/ws/" + r)
+		members.Name = members.Name.Append(r)
+		members.GoModPath = members.GoModPath.Append(r)
+		members.ErgoVersion = members.ErgoVersion.Append("")
+		members.ByRel[r] = uid
+		members.ByDir["/ws/"+r] = uid
+		members.ByGoMod[r] = uid
+	}
+	let mut edges = WorkspaceEdgeTable{From: []uint32{uint32(0), uint32(0)}, To: []uint32{uint32(1), uint32(2)}, GoModPath: []string{"b", "c"}}
+	if reversed {
+		edges.To = []uint32{uint32(2), uint32(1)}
+		edges.GoModPath = []string{"c", "b"}
+	}
+	let ws = Workspace{
+		Root:        "/ws",
+		Config:      ParseWorkFile("", "ergo.work"),
+		Members:     members,
+		Edges:       edges,
+		Divergences: WorkspaceDivergenceTable{From: []uint32{}, Target: []uint32{}, RequiredMod: []string{}, RequiredVersion: []string{}},
+		Diags:       []FrontDiag{},
+	}
+	WorkspaceOrder(ws) == []uint32{uint32(1), uint32(2), uint32(0)}
+}
+
 test WorkspaceDiscoveryEdgesSkipAndTasks {
 	let wf = ParseWorkFile("version 2\nskip archived _ignored\ntask gen make\n\tafter boot\n\tenv FOO\ntask boot echo ok\n", "ergo.work")
 	assert wf.Diags.Len() == 0 && wf.Version == uint32(2)

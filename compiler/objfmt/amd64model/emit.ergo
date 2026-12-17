@@ -23,6 +23,14 @@ func TmpReg(_ ModelEmitter, i int) uint8 {
 	if i == 0 { objfmt.X64R10 } else if i == 1 { objfmt.X64R11 } else { noReg }
 }
 
+func SavedCount(_ ModelEmitter) int { 5 }
+
+func SavedReg(_ ModelEmitter, i int) uint8 {
+	if i >= 0 && i < 5 { []uint8{objfmt.X64Rbx, objfmt.X64R12, objfmt.X64R13, objfmt.X64R14, objfmt.X64R15}[i] } else { noReg }
+}
+
+func TargetArch(_ ModelEmitter) objfmt.Arch { objfmt.ArchX86_64 }
+
 func FrameReg(_ ModelEmitter) uint8 { objfmt.X64Rbp }
 
 func StackReg(_ ModelEmitter) uint8 { objfmt.X64Rsp }
@@ -55,6 +63,40 @@ func MoveImm(m mut ModelEmitter, dst uint8, v uint64) {
 func Load(m mut ModelEmitter, dst uint8, base uint8, disp int, width int, signed bool) {
 	if m.ok("Load", "dst", dst) && m.ok("Load", "base", base) && m.fits("Load", "disp", disp) && m.width("Load", width) {
 		m.putMem(kLoad, dst, base, noReg, disp, width, signed)
+	}
+}
+
+// LoadThread records the load of a thread block word (a stack guard's
+// limit); Run refuses it as NotRun, the model having no thread block, as
+// it does AddrSym.
+func LoadThread(m mut ModelEmitter, dst uint8, off int) {
+	if m.ok("LoadThread", "dst", dst) && m.fits("LoadThread", "off", off) {
+		m.put(kLoadThread, off, dst, noReg, uint64(0))
+	}
+}
+
+// CountStep records a reduction's count (a thread block word and the
+// trap's call); Run refuses it as NotRun, as it does LoadThread.
+func CountStep(m mut ModelEmitter, off int, trap uint32) {
+	if m.fits("CountStep", "off", off) {
+		m.put(kCountStep, off, noReg, noReg, uint64(trap))
+	}
+}
+
+// LoadThreadTSD records the darwin/arm64 form of LoadThread (the
+// block word through the pthread TSD slot sym names); Run refuses it
+// as NotRun, as it does LoadThread.
+func LoadThreadTSD(m mut ModelEmitter, dst uint8, off int, sym uint32) {
+	if m.ok("LoadThreadTSD", "dst", dst) && m.fits("LoadThreadTSD", "off", off) {
+		m.put(kLoadThreadTSD, off, dst, noReg, uint64(sym))
+	}
+}
+
+// CountStepTSD records the darwin/arm64 form of CountStep; Run refuses
+// it as NotRun, as it does CountStep.
+func CountStepTSD(m mut ModelEmitter, off int, sym uint32, trap uint32) {
+	if m.fits("CountStepTSD", "off", off) {
+		m.put(kCountStepTSD, off, noReg, noReg, uint64(trap))
 	}
 }
 

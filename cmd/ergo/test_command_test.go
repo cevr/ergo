@@ -323,3 +323,55 @@ func TestBuildAndTestActionsDiffer(t *testing.T) {
 		t.Fatalf("the source directory holds %d entries, want main.ergo and app", len(entries))
 	}
 }
+
+// TestSplitForwarderSkipsFrame: a test build's IR split places the root
+// Ergo package in its own Go package below the harness, and the harness
+// calls the root's functions through forwarders the split writes
+// (test-speed FT6, lower.forwardFile). Each forwarder carries its own
+// //line name, one no source map holds: without it the forwarder inherits
+// the declaration written above it, so its own frame in a defect's stack
+// reads as that source position instead of being skipped. The helper
+// lives in a second file of the package, so the split writes the
+// forwarder, and a defect in the helper names the helper's own line,
+// which the directive above the forwarder must not disturb. It builds Go
+// because only the CLI's emitted harness carries the forwarder and only
+// the built test binary prints a defect's report.
+//
+// Mutants: ft-forwarder-keeps-source-line (the forwarder has no //line of
+// its own, so it inherits the test's line and no longer resolves to a
+// name the source map lacks).
+func TestSplitForwarderSkipsFrame(t *testing.T) {
+	t.Parallel()
+	binary := buildTestCLI(t)
+	root := physicalTempDir(t)
+	xdg := testXDG(t, t.TempDir())
+	tmp := t.TempDir()
+	// The helper's loop keeps it out of the IR builder's inlining, so the
+	// test's call crosses packages through a forwarder. The defect is the
+	// index on line 7.
+	smokeWrite(t, root, "at.ergo", "func at(xs []int, i int) int {\n\tlet mut n = 0\n\tfor x in xs {\n\t\tn += x\n\t}\n\t_ = n\n\txs[i]\n}\n")
+	smokeWrite(t, root, "at_test.ergo", "test Panics {\n\tassert at([]int{}, 1) == 0\n}\n")
+	stdout, stderr, code := testRunCLI(t, binary, root, xdg, tmp, "test", root, "--native", "-work")
+	if code != 2 || stdout != "FAIL Panics: defect: runtime error: index out of range [1] with length 0 at at.ergo:7:0\nFAIL (1 of 1 tests)\n" || strings.Contains(stderr, "panic: ") || !strings.Contains(stderr, "error: 1 of 1 tests failed") {
+		t.Fatalf("a defect through a split forwarder: exit %d stdout %q stderr %q; want the helper's line 7 and no forwarder frame", code, stdout, stderr)
+	}
+	// The forwarder's own //line is the promised form: the name
+	// ergoforward.go, which no source map holds, so a report skips the
+	// frame rather than reading the declaration above it as the site.
+	work := ""
+	for _, line := range strings.Split(stderr, "\n") {
+		if rest, ok := strings.CutPrefix(line, "WORK="); ok {
+			work = rest
+		}
+	}
+	if work == "" {
+		t.Fatalf("no WORK= line in stderr %q", stderr)
+	}
+	emitted, err := os.ReadFile(filepath.Join(work, "main.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(emitted), "\n//line ergoforward.go:1\nfunc at(") {
+		t.Fatalf("the harness's forwarder has no //line of its own in %s/main.go", work)
+	}
+}

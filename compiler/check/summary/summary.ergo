@@ -4,7 +4,7 @@ import slices
 import strings
 
 // FormatVersion identifies the canonical binary summary wire format.
-let FormatVersion = uint32(2)
+let FormatVersion = uint32(3)
 
 // NoIdx is the unsigned 32-bit sentinel representing an absent index or ID.
 let NoIdx = uint32(4294967295)
@@ -308,12 +308,15 @@ type CheckSection {
 	RefIsLen      []bool,
 	RefParseNames []uint32,
 	RefSpanStarts []uint32,
-	SpanLoKind    []uint8,
-	SpanLoNeg     []uint8,
-	SpanLoMag     []uint64,
-	SpanHiKind    []uint8,
-	SpanHiNeg     []uint8,
-	SpanHiMag     []uint64,
+	// RefTokStarts is the sentinel-ended token range of each refinement's
+	// where predicate in Tokens.
+	RefTokStarts []uint32,
+	SpanLoKind   []uint8,
+	SpanLoNeg    []uint8,
+	SpanLoMag    []uint64,
+	SpanHiKind   []uint8,
+	SpanHiNeg    []uint8,
+	SpanHiMag    []uint64,
 	// Exported variables, constants, contexts, top-level laws, and parse helpers.
 	TopVarNames    []uint32,
 	TopVarTypes    []uint32,
@@ -352,6 +355,10 @@ type CheckSection {
 	FClaimPositions []uint32,
 	FClaimMemNames  []uint32,
 	FClaimMemTypes  []uint32,
+	// AssetPatterns holds the sorted literal patterns of this package's
+	// mapped single-file embed declarations: an importer reads the
+	// mapped content through them, so they are interface facts.
+	AssetPatterns []uint32,
 }
 
 // LowerSection stores cross-package lowering hints and ABI tables separate from CheckSection.
@@ -670,6 +677,7 @@ func EmptyCheckSection() CheckSection {
 		RefIsLen:            []bool{},
 		RefParseNames:       []uint32{},
 		RefSpanStarts:       []uint32{uint32(0)},
+		RefTokStarts:        []uint32{uint32(0)},
 		SpanLoKind:          []uint8{},
 		SpanLoNeg:           []uint8{},
 		SpanLoMag:           []uint64{},
@@ -711,6 +719,7 @@ func EmptyCheckSection() CheckSection {
 		FClaimBinds:         []uint32{},
 		FClaimPositions:     []uint32{},
 		FClaimMemNames:      []uint32{},
+		AssetPatterns:       []uint32{},
 		FClaimMemTypes:      []uint32{},
 	}
 }

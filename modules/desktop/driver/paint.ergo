@@ -1,0 +1,2037 @@
+// Package driver is the platform-independent desktop UI driver over a
+// driver.Screen: its kept layout, scene paint, damage and input routing.
+
+import arena
+import color
+import option
+import strings
+import ui
+import ui/font
+import ui/layout
+import ui/scene
+
+// The look of every node, the layout of the window's tree and its paint list.
+
+// The colors, 0xRRGGBBAA.
+let ink = uint32(0x1f2328ff)
+
+let faint = uint32(0x6e7781ff)
+
+let accent = uint32(0x0969daff)
+
+let rule = uint32(0x8c959fff)
+
+// danger is the border of an invalid Input.
+let danger = uint32(0xcf222eff)
+
+let track = uint32(0xc6ccd3ff)
+
+let paper = uint32(0xffffffff)
+
+// selection is the fill behind the selected text of a focused Input.
+let selection = uint32(0xb6e3ffff)
+
+// mark is the size of a Check's box; switchW and switchH a Toggle's track.
+let mark = float32(18)
+
+let switchW = float32(34)
+
+let switchH = float32(20)
+
+// fieldW is an Input's width.
+let fieldW = float32(240)
+
+// edges is a ui Edges as the kernel's top, right, bottom, left.
+func edges(e ui.Edges) [4]float32 { [4]float32{dips(e.Top), dips(e.Right), dips(e.Bottom), dips(e.Left)} }
+
+// dips is a ui Length as the kernel's float32.
+func dips(n ui.Length) float32 { float32(float64(n)) }
+
+func length(s ui.Size) layout.Length {
+	match s {
+	case ui.Auto:
+		layout.Auto
+	case ui.Fixed as f:
+		layout.Px{Value: dips(f.Value)}
+	}
+}
+
+func items(a ui.Align) layout.Align {
+	match a {
+	case ui.AlignStart:
+		layout.Start
+	case ui.AlignCenter:
+		layout.Center
+	case ui.AlignEnd:
+		layout.End
+	case ui.AlignStretch:
+		layout.Stretch
+	}
+}
+
+func justify(j ui.Justify) layout.Justify {
+	match j {
+	case ui.JustifyStart:
+		layout.Start
+	case ui.JustifyCenter:
+		layout.Center
+	case ui.JustifyEnd:
+		layout.End
+	case ui.JustifyBetween:
+		layout.SpaceBetween
+	}
+}
+
+// boxStyle is a container's layout of a ui Style, in direction dir.
+func boxStyle(s ui.Style, dir layout.Direction) layout.Style {
+	let mut out = layout.Default()
+	out.Direction = dir
+	out.Width = length(s.Width)
+	out.Height = length(s.Height)
+	out.Grow = float32(s.Grow)
+	out.Shrink = float32(s.Shrink)
+	out.Padding = edges(s.Padding)
+	out.Margin = edges(s.Margin)
+	out.Gap = dips(s.Gap)
+	out.Items = items(s.Align)
+	out.Justify = justify(s.Justify)
+	out
+}
+
+// plainStyle is a node with no Style of its own.
+func plainStyle() layout.Style { boxStyle(ui.Plain(), layout.Column) }
+
+func noPadding(p [4]float32) bool { p[0] == 0 && p[1] == 0 && p[2] == 0 && p[3] == 0 }
+
+// styleOf is how a node lays out: its Style, and the room its look needs.
+func styleOf[E](n ui.Node[E], line float32) layout.Style {
+	match n {
+	case ui.BoxNode as x:
+		boxStyle(x.Style, layout.Column)
+	case ui.ZoneNode as x:
+		boxStyle(x.Style, layout.Column)
+	case ui.SemanticNode[E] as x:
+		boxStyle(x.Style, layout.Column)
+	case ui.LiveNode, ui.TransitionNode:
+		plainStyle()
+	case ui.RowNode as x:
+		boxStyle(x.Style, layout.Row)
+	case ui.ColumnNode as x:
+		boxStyle(x.Style, layout.Column)
+	case ui.ScrollNode as x:
+		boxStyle(x.Style, layout.Column)
+	case ui.AreaNode as x:
+		boxStyle(x.Style, layout.Column)
+	case ui.LayerNode[E] as x:
+		boxStyle(x.Style, layout.Column)
+	case ui.TrackNode as x:
+		boxStyle(x.Style, layout.Column)
+	case ui.FieldsetNode:
+		// A Fieldset shows nothing of its own: it stacks its children.
+		plainStyle()
+	case ui.RowsNode:
+		// A list fills the room it is given, and its parent's width; its
+		// rows are out of the flow (build places each), so it asks for no
+		// room of its own. paint gives a
+		// list no taller than 0 the window's room below its top.
+		let mut s = plainStyle()
+		s.Grow = 1
+		s.Self = option.Some{Value: layout.Stretch}
+		s
+	case ui.CanvasNode as x:
+		let mut s = plainStyle()
+		s.Width = layout.Px{Value: dips(x.Width)}
+		s.Height = layout.Px{Value: dips(x.Height)}
+		s.Shrink = 0
+		s
+	case ui.TextNode as x:
+		let mut s = boxStyle(x.Style, layout.Column)
+		s.Content = layout.Text{Value: x.Value, Size: textSize}
+		s
+	case ui.ReadoutNode as x:
+		// A readout lays out by its reserve, whatever it reads, so a new
+		// reading moves nothing.
+		let mut s = boxStyle(x.Style, layout.Column)
+		s.Content = layout.Text{Value: x.Reserve, Size: textSize}
+		s
+	case ui.PressableNode[E] as x:
+		let mut s = boxStyle(x.Style, layout.Row)
+		if noPadding(s.Padding) {
+			s.Padding = [4]float32{6, 12, 6, 12}
+		}
+		s.Items = layout.Center
+		s.Justify = layout.Center
+		s
+	case ui.CheckNode[E] as x:
+		let mut s = plainStyle()
+		s.Padding = [4]float32{0, 0, 0, mark + 8}
+		s.Content = layout.Text{Value: x.Label, Size: textSize}
+		s
+	case ui.ToggleNode as x:
+		let mut s = plainStyle()
+		s.Padding = [4]float32{0, 0, 0, switchW + 10}
+		s.Content = layout.Text{Value: x.Label, Size: textSize}
+		s
+	case ui.InputNode as x:
+		// The field is Lines lines high (OpenTUI gap 2); a label above the
+		// field and a description under it take a line each.
+		let mut s = plainStyle()
+		s.Width = layout.Px{Value: fieldW}
+		s.Height = layout.Px{Value: float32(x.Lines)*line + 12 + labelRoom(x, line) + describeRoom(x, line)}
+		s.Padding = [4]float32{6, 8, 6, 8}
+		s
+	}
+}
+
+// textOf is the text a node shows, which the window measures.
+func textOf[E](n ui.Node[E]) string {
+	match n {
+	case ui.TextNode as x:
+		x.Value
+	case ui.ReadoutNode as x:
+		x.Reserve
+	case ui.CheckNode[E] as x:
+		x.Label
+	case ui.ToggleNode as x:
+		x.Label
+	case ui.InputNode as x:
+		x.Value + "\n" + x.Placeholder + "\n" + x.Label + "\n" + x.Description
+	case _:
+		""
+	}
+}
+
+// labelOf is the label a script names a node by, as ui.Find matches it:
+// a Pressable's, a Check's, a Toggle's, an Area's, a Canvas's or a
+// list's label, a Text's value, an Input's placeholder.
+func labelOf[E](n ui.Node[E]) option.Option[string] {
+	match n {
+	case ui.PressableNode[E] as x:
+		option.Some{Value: x.Label}
+	case ui.CanvasNode as x:
+		option.Some{Value: x.Label}
+	case ui.RowsNode as x:
+		option.Some{Value: x.Label}
+	case ui.CheckNode[E] as x:
+		option.Some{Value: x.Label}
+	case ui.ToggleNode as x:
+		option.Some{Value: x.Label}
+	case ui.AreaNode as x:
+		option.Some{Value: x.Label}
+	case ui.TextNode as x:
+		option.Some{Value: x.Value}
+	case ui.InputNode as x:
+		option.Some{Value: fieldName(x)}
+	case _:
+		option.None
+	}
+}
+
+// fieldText draws an Input's value, a line of it per line, under the
+// selection the model holds (OpenTUI gap 2) when the field has the focus:
+// a fill behind each line's selected part.
+func fieldText[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], x ui.InputNode, inner layout.Box, line float32, focus bool) {
+	let (lo, hi) = ui.Selected(ui.EditingOf(x))
+	let mut start = 0
+	let mut row = 0
+	for l in strings.Split(x.Value, "\n") {
+		let y = inner.Y + float32(row)*line
+		let end = start + l.Len()
+		if focus && lo != hi && lo <= end && hi >= start {
+			let a = if lo > start { lo - start } else { 0 }
+			let z = if hi < end { hi - start } else { l.Len() }
+			let ax = textWidth(d.metrics, l[0:a], textSize)
+			let zx = textWidth(d.metrics, l[0:z], textSize)
+			fill(d, layout.Box{X: inner.X + ax, Y: y, W: fmax(zx-ax, 2), H: line}, 0, selection)
+		}
+		paintText(d, float64(inner.X), float64(y), l, float64(textSize), ink)
+		start = end + 1
+		row = row + 1
+	}
+}
+
+// caretAt is where the caret at byte caret of value stands in its field:
+// across its line and down by the lines before it.
+func caretAt[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], value string, caret int, line float32) (float32, float32) {
+	let mut start = 0
+	let mut row = 0
+	for l in strings.Split(value, "\n") {
+		let end = start + l.Len()
+		if caret <= end {
+			return (textWidth(d.metrics, l[0:caret-start], textSize), float32(row) * line)
+		}
+		start = end + 1
+		row = row + 1
+	}
+	(0, float32(row) * line)
+}
+
+// fieldName is an Input's accessible name: its label, or its placeholder
+// when it has none, as ui's locator reads it.
+func fieldName(x ui.InputNode) string {
+	if x.Label != "" {
+		return x.Label
+	}
+	x.Placeholder
+}
+
+// labelRoom is the height an Input's label takes above its field.
+func labelRoom(x ui.InputNode, line float32) float32 {
+	if x.Label == "" {
+		return 0
+	}
+	line + 4
+}
+
+// describeRoom is the height an Input's description takes under its field.
+func describeRoom(x ui.InputNode, line float32) float32 {
+	if x.Description == "" {
+		return 0
+	}
+	line + 4
+}
+
+// paint lays the window's tree out at the window's size and gives the
+// screen its paint list and damage.
+func paint[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F]) {
+	d.trackAt = d.now
+	let line = textLineHeight(d.metrics, textSize)
+	if d.rebuild {
+		let (t, top, ids) = rebuilt(d, line)
+		d.tree = t
+		d.top = top
+		d.lids = ids
+	} else {
+		layOutKept(d, line)
+		if d.check {
+			checkKept(d, line)
+		}
+	}
+	paintBegin(d)
+	d.lastSpot = d.spots
+	d.lastCanv = d.canvases
+	d.lastSem = d.semantics
+	d.lastLook = d.looked
+	d.lastUnder = d.underlines
+	d.lastInks = d.inks
+	if d.rebuild {
+		drawAll(d, line, Map[ui.Id[E], bool]{}, false)
+	} else {
+		let soiled = spread(d)
+		if d.check {
+			drawAll(d, line, soiled, false)
+			let full = d.spots
+			let canvases = d.canvases
+			paintBegin(d)
+			drawAll(d, line, soiled, true)
+			if d.differ == option.None {
+				if !sameSpots(full, d.spots) || !sameSpots(canvases, d.canvases) {
+					d.differ = option.Some{Value: "the damage paint's spots differ from the full one's (paint \(d.painted))"}
+				}
+			}
+		} else {
+			drawAll(d, line, soiled, true)
+		}
+	}
+	d.soiled = Map[ui.Id[E], bool]{}
+	d.shownFoc = ui.SessionFocus(&d.session)
+	d.shownHov = ui.SessionHovered(&d.session)
+	d.shownAct = d.pressed
+	paintPresent(d)
+	d.painted = d.painted + 1
+}
+
+// drawAll draws the window's nodes into the list Begin started, counting
+// the nodes drawn anew (Drawn). With again, a node none of soiled
+// contains whose box, offset and clip are those of its last draw takes
+// that draw again (the damage paint); without, every node is drawn.
+func drawAll[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], line float32, soiled Map[ui.Id[E], bool], again bool) {
+	d.spots = []spot[E]{}
+	d.canvases = []spot[E]{}
+	d.drawn = 0
+	d.looked = []lookProbe{}
+	d.underlines = []Probe{}
+	d.slants = 0
+	d.inks = []InkAt{}
+	d.covers = []cover{}
+	d.semantics = []ui.Id[E]{}
+	d.under = option.Some{Value: paper}
+	d.shadowed = false
+	let full = layout.Box{X: 0, Y: 0, W: d.width, H: d.height}
+	drawKids(d, d.root, 0, 0, full, line, soiled, again)
+	paintLayers(d, line, soiled, again)
+}
+
+// spread is the nodes whose draw changed since the last paint and all
+// their ancestors: each node a pass set, a parent whose children changed,
+// a Scroll that moved, and the nodes that took and lost the focus.
+func spread[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F]) Map[ui.Id[E], bool] {
+	let mut out = Map[ui.Id[E], bool]{}
+	let mut seeds = []ui.Id[E]{}
+	for id, _ in d.soiled {
+		seeds = seeds.Append(id)
+	}
+	// A track whose value moved since its last draw moves or fades its
+	// body with no op (TRACKS).
+	for id, _ in d.tracks {
+		match d.nodes.Get(id) {
+		case option.Some[held[E]] as h:
+			match h.Value.node {
+			case ui.TrackNode as x:
+				if d.trackShown.Get(id) != (option.Some{Value: trackedNow(d, id, x.Target)}) {
+					seeds = seeds.Append(id)
+				}
+			case _:
+			}
+		case option.None:
+		}
+	}
+	// The focus, the hover and the pressed node, now and at the last paint:
+	// their looks (and their ancestors', LookStateIn) change with no op (UG3).
+	for f in []option.Option[ui.Id[E]]{ui.SessionFocus(&d.session), d.shownFoc, ui.SessionHovered(&d.session), d.shownHov, d.pressed, d.shownAct} {
+		match f {
+		case option.Some[ui.Id[E]] as id:
+			seeds = seeds.Append(id.Value)
+		case option.None:
+		}
+	}
+	for s in seeds {
+		let mut at option.Option[ui.Id[E]] = option.Some{Value: s}
+		for {
+			match at {
+			case option.Some[ui.Id[E]] as id:
+				if out.Get(id.Value) != option.None {
+					break
+				}
+				out[id.Value] = true
+				at = d.lparent.Get(id.Value)
+			case option.None:
+				break
+			}
+		}
+	}
+	out
+}
+
+// sameSpots is whether two paints left the same spots: the same nodes in
+// the same order, at the same boxes and clips.
+func sameSpots[E](a []spot[E], b []spot[E]) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i in 0..a.Len() {
+		if a[i].id != b[i].id || a[i].box != b[i].box || a[i].clip != b[i].clip {
+			return false
+		}
+	}
+	true
+}
+
+// drawn is what a node's last draw was given (its box, the offsets its
+// tracks moved and its Scrolls lifted it by, its clip and the line height) and the spots and
+// canvases it added, as ranges of the paint's lists.
+type drawn { box layout.Box, dx float32, dy float32, clip layout.Box, line float32, opacity float64, under option.Option[uint32], shadow bool, op0 int, op1 int, s0 int, s1 int, c0 int, c1 int, m0 int, m1 int, l0 int, l1 int, u0 int, u1 int, i0 int, i1 int, slants int }
+
+// keyOf is id's key in the window's list (Mark, Again).
+func keyOf[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], id ui.Id[E]) int {
+	match d.keys.Get(id) {
+	case option.Some[int] as k:
+		k.Value
+	case option.None:
+		d.keyed = d.keyed + 1
+		d.keys[id] = d.keyed
+		d.keyed
+	}
+}
+
+// rootStyle is the window's box: the window's size, the root laid out
+// inside the insets (MB4).
+func rootStyle[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F]) layout.Style {
+	let mut rs = plainStyle()
+	rs.Width = layout.Px{Value: d.width}
+	rs.Height = layout.Px{Value: d.height}
+	rs.Padding = [4]float32{float32(float64(d.insets.Top)), float32(float64(d.insets.Right)), float32(float64(d.insets.Bottom)), float32(float64(d.insets.Left))}
+	rs
+}
+
+// placeAll moves each layer, laid out at its own size, to its place and
+// lays the tree out again (UG4); a layer anchored in a layer that moved
+// goes again, so this ends after at most one round per layer. It is the
+// layout work it took.
+func placeAll[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], t mut layout.Tree, top layout.Id, ids Map[ui.Id[E], layout.Id]) int needs layout.Measure {
+	let mut work = 0
+	for _ in 0..stacked(d).Len()+1 {
+		if !placeLayers(d, t, ids) {
+			break
+		}
+		layout.Layout(t, top, d.width, d.height) catch {
+		case arena.Stale:
+		}
+		work = work + layout.Work(*t)
+	}
+	work
+}
+
+// rebuilt is the reference layout: a tree built anew from the window's
+// nodes, laid out at the window's size, each list that laid out no taller
+// than 0 given the window's room below its top and the tree laid out
+// again, then each layer placed; with its window's box and each node's
+// box.
+func rebuilt[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], line float32) (layout.Tree, layout.Id, Map[ui.Id[E], layout.Id]) {
+	let mut t = layout.New()
+	let top = layout.Add(&t, rootStyle(d))
+	let mut ids = Map[ui.Id[E], layout.Id]{}
+	build(d, &t, d.root, top, top, &ids, line)
+	with context { layout.Measure: d.metrics } {
+		layout.Layout(&t, top, d.width, d.height) catch {
+		case arena.Stale:
+		}
+		let mut changed = false
+		for k, h in d.nodes {
+			match (ids.Get(k), h.node) {
+			case (option.Some[layout.Id] as l, ui.RowsNode as x):
+				if giveRoom(&t, l.Value, d.height, dips(x.RowHeight)) != option.None {
+					changed = true
+				}
+			case _:
+			}
+		}
+		if changed {
+			layout.Layout(&t, top, d.width, d.height) catch {
+			case arena.Stale:
+			}
+		}
+		let _ = placeAll(d, &t, top, ids)
+	}
+	(t, top, ids)
+}
+
+// checkKept builds the reference tree beside the kept one and keeps the
+// first box where they differ (Differs), once.
+func checkKept[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], line float32) {
+	if d.differ != option.None {
+		return
+	}
+	let (t, _, ids) = rebuilt(d, line)
+	let mut ref = t
+	if ids.Len() != d.lids.Len() {
+		d.differ = option.Some{Value: "the kept tree has \(d.lids.Len()) boxes, the reference \(ids.Len()) (paint \(d.painted))"}
+		return
+	}
+	for k, l in ids {
+		let want = boxOf(&ref, l)
+		match d.lids.Get(k) {
+		case option.Some[layout.Id] as kl:
+			let got = boxOf(&d.tree, kl.Value)
+			if got != want {
+				let what = match d.nodes.Get(k) {
+				case option.Some[held[E]] as h:
+					match labelOf(h.Value.node) {
+					case option.Some[string] as s:
+						s.Value
+					case option.None:
+						"a box"
+					}
+				case option.None:
+					"a box"
+				}
+				d.differ = option.Some{Value: "\(what): kept \(got.X),\(got.Y) \(got.W)x\(got.H), reference \(want.X),\(want.Y) \(want.W)x\(want.H) (paint \(d.painted))"}
+				return
+			}
+		case option.None:
+			d.differ = option.Some{Value: "a node has no kept box (paint \(d.painted))"}
+			return
+		}
+	}
+}
+
+// build adds id's children under into, in order, and their subtrees, in
+// the styles styleIn gives them, and names each one's box in ids. A layer
+// goes under the window's box (top) instead, out of the flow (UG4).
+func build[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], t mut layout.Tree, id ui.Id[E], into layout.Id, top layout.Id, ids mut Map[ui.Id[E], layout.Id], line float32) {
+	let list = listOf(d, id)
+	for i, k in kidsOf(d, id) {
+		match d.nodes.Get(k) {
+		case option.Some[held[E]] as h:
+			let n = layout.Add(t, styleIn(list, i, h.Value.node, line))
+			layout.Append(t, if isLayer(h.Value.node) { top } else { into }, n) catch {
+			case arena.Stale:
+			}
+			(*ids)[k] = n
+			build[W, S, E, D, F](d, t, k, n, top, ids, line)
+		case option.None:
+		}
+	}
+}
+
+// draw paints id, lifted by dy, within clip: a node unchanged since its
+// last draw takes that draw again from the previous scene, with the spots,
+// looks, underlines and inks it added then; any other node is drawn anew.
+func draw[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], id ui.Id[E], dx float32, dy float32, clip layout.Box, line float32, soiled Map[ui.Id[E], bool], again bool) {
+	let laid = match d.lids.Get(id) {
+	case option.Some[layout.Id] as l:
+		boxOf(&d.tree, l.Value)
+	case option.None:
+		return
+	}
+	let b = layout.Box{X: laid.X - dx, Y: laid.Y - dy, W: laid.W, H: laid.H}
+	if again && soiled.Get(id) == option.None {
+		match d.drew.Get(id) {
+		case option.Some[drawn] as p:
+			let was = p.Value
+			if was.box == b && was.dx == dx && was.dy == dy && was.clip == clip && was.line == line && was.opacity == d.opacity && was.under == d.under && was.op1 <= d.prev.Len() {
+				let s0 = d.spots.Len()
+				let c0 = d.canvases.Len()
+				let m0 = d.semantics.Len()
+				for i in was.m0..was.m1 {
+					d.semantics = d.semantics.Append(d.lastSem[i])
+				}
+				for i in was.s0..was.s1 {
+					d.spots = d.spots.Append(d.lastSpot[i])
+				}
+				for i in was.c0..was.c1 {
+					d.canvases = d.canvases.Append(d.lastCanv[i])
+				}
+				let l0 = d.looked.Len()
+				let u0 = d.underlines.Len()
+				let i0 = d.inks.Len()
+				for i in was.l0..was.l1 {
+					d.looked = d.looked.Append(d.lastLook[i])
+				}
+				for i in was.u0..was.u1 {
+					d.underlines = d.underlines.Append(d.lastUnder[i])
+				}
+				for i in was.i0..was.i1 {
+					d.inks = d.inks.Append(d.lastInks[i])
+				}
+				d.slants = d.slants + was.slants
+				if was.shadow {
+					d.shadowed = true
+				}
+				let op0 = d.sc.Len()
+				for i in was.op0..was.op1 {
+					scene.Copy(&d.sc, d.prev, i)
+				}
+				let op1 = d.sc.Len()
+				d.drew[id] = drawn{..was, op0: op0, op1: op1, s0: s0, s1: d.spots.Len(), c0: c0, c1: d.canvases.Len(), m0: m0, m1: d.semantics.Len(), l0: l0, l1: d.looked.Len(), u0: u0, u1: d.underlines.Len(), i0: i0, i1: d.inks.Len()}
+				return
+			}
+		case option.None:
+		}
+	}
+	let s0 = d.spots.Len()
+	let c0 = d.canvases.Len()
+	let m0 = d.semantics.Len()
+	let l0 = d.looked.Len()
+	let u0 = d.underlines.Len()
+	let i0 = d.inks.Len()
+	let k0 = d.slants
+	let opacity = d.opacity
+	let under = d.under
+	let shadowed = d.shadowed
+	d.shadowed = false
+	let op0 = d.sc.Len()
+	drawNode(d, id, laid, b, dx, dy, clip, line, soiled, again)
+	let op1 = d.sc.Len()
+	let shadow = d.shadowed
+	d.shadowed = shadowed || shadow
+	d.drawn = d.drawn + 1
+	if again {
+		d.drew[id] = drawn{box: b, dx: dx, dy: dy, clip: clip, line: line, opacity: opacity, under: under, shadow: shadow, op0: op0, op1: op1, s0: s0, s1: d.spots.Len(), c0: c0, c1: d.canvases.Len(), m0: m0, m1: d.semantics.Len(), l0: l0, l1: d.looked.Len(), u0: u0, u1: d.underlines.Len(), i0: i0, i1: d.inks.Len(), slants: d.slants - k0}
+	}
+}
+
+// drawNode paints id itself at b and draws its children.
+func drawNode[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], id ui.Id[E], laid layout.Box, b layout.Box, dx float32, dy float32, clip layout.Box, line float32, soiled Map[ui.Id[E], bool], again bool) {
+	let n = match d.nodes.Get(id) {
+	case option.Some[held[E]] as h:
+		h.Value.node
+	case option.None:
+		return
+	}
+	d.boxes[id] = b
+	let focus = ui.SessionFocus(&d.session) == (option.Some{Value: id})
+	let s = spot[E]{id: id, node: n, box: b, clip: clip}
+	let look = paintLook(d, id, n, b, clip, line, focus)
+	match n {
+	case ui.BoxNode, ui.RowNode, ui.ColumnNode, ui.FieldsetNode, ui.ZoneNode, ui.LiveNode, ui.TransitionNode, ui.LayerNode:
+		drawKids(d, id, dx, dy, clip, line, soiled, again)
+	case ui.SemanticNode[E]:
+		// A Semantic a press sends from (a radio, an option, a link) takes
+		// the pointer and the focus, and shows the focus ring (UC-TAB).
+		if focusable(n) {
+			d.spots = d.spots.Append(s)
+			if focus {
+				ring(d, b, 6)
+			}
+		}
+		semantic(d, id, n, b, focus)
+		drawKids(d, id, dx, dy, clip, line, soiled, again)
+	case ui.TrackNode as x:
+		// The host runs the track (TRACKS): its body moves by the value the
+		// track has now, or fades by it. spread draws a track anew when its
+		// value moved since its last draw (trackShown).
+		let tv = trackedNow(d, id, x.Target)
+		d.trackShown[id] = tv
+		let v = float32(tv)
+		match x.Prop {
+		case ui.TrackX:
+			drawKids(d, id, dx-v, dy, clip, line, soiled, again)
+		case ui.TrackY:
+			drawKids(d, id, dx, dy-v, clip, line, soiled, again)
+		case ui.TrackOpacity:
+			let o = d.opacity
+			paintSetOpacity(d, o*float64(v))
+			drawKids(d, id, dx, dy, clip, line, soiled, again)
+			paintSetOpacity(d, o)
+		}
+	case ui.ScrollNode:
+		d.spots = d.spots.Append(s)
+		let mut reach = float32(0)
+		for k in kidsOf(d, id) {
+			match d.lids.Get(k) {
+			case option.Some[layout.Id] as l:
+				let kb = boxOf(&d.tree, l.Value)
+				reach = fmax(reach, kb.Y+kb.H-laid.Y)
+			case option.None:
+			}
+		}
+		d.extents[id] = reach
+		let inner = cut(clip, b)
+		paintClip(d, float64(inner.X), float64(inner.Y), float64(inner.W), float64(inner.H))
+		drawKids(d, id, dx, dy+scrolledBy(d, id), inner, line, soiled, again)
+		paintUnclip(d)
+	case ui.RowsNode as x:
+		// A list scrolls its rows as a Scroll does, over Count rows of
+		// content; a scroll past the end (the list grew shorter) comes back.
+		d.spots = d.spots.Append(s)
+		let content = float32(x.Count) * dips(x.RowHeight)
+		d.extents[id] = content
+		let most = fmax(content-b.H, 0)
+		if scrolledBy(d, id) > most {
+			d.scrolled[id] = most
+		}
+		access(d, id, RoleGroup, x.Label, "", b, false, false)
+		let inner = cut(clip, b)
+		paintClip(d, float64(inner.X), float64(inner.Y), float64(inner.W), float64(inner.H))
+		drawKids(d, id, dx, dy+scrolledBy(d, id), inner, line, soiled, again)
+		paintUnclip(d)
+	case ui.CanvasNode as x:
+		d.canvases = d.canvases.Append(s)
+		paintCanvas(d, x.Paint, b, clip)
+	case ui.AreaNode as x:
+		d.spots = d.spots.Append(s)
+		access(d, id, RoleGroup, x.Label, "", b, false, false)
+		drawKids(d, id, dx, dy, clip, line, soiled, again)
+	case ui.TextNode as x:
+		access(d, id, RoleText, x.Value, "", b, false, false)
+		let st = styleOf(n, line)
+		let k = lookOf(d, id, n).Ink
+		d.inks = d.inks.Append(InkAt{Label: x.Value, Ink: k})
+		inkedLines(d, x.Value, b.X+st.Padding[3], b.Y+st.Padding[0], b.W-st.Padding[1]-st.Padding[3], k, clip)
+	case ui.ReadoutNode as x:
+		// What the readout reads now, on one line, clipped to the
+		// reserve's box.
+		let reading = match ui.ReadingIn(&d.session, x.Readout) {
+		case option.Some[string] as r:
+			r.Value
+		case option.None:
+			x.Reserve
+		}
+		access(d, id, RoleText, reading, "", b, false, false)
+		let st = styleOf(n, line)
+		let inner = cut(clip, b)
+		paintClip(d, float64(inner.X), float64(inner.Y), float64(inner.W), float64(inner.H))
+		let k = lookOf(d, id, n).Ink
+		d.inks = d.inks.Append(InkAt{Label: reading, Ink: k})
+		inkedRun(d, reading, b.X+st.Padding[3], b.Y+st.Padding[0], k, inner)
+		paintUnclip(d)
+	case ui.PressableNode[E] as x:
+		d.spots = d.spots.Append(s)
+		if focus {
+			ring(d, b, float32(float64(lookOf(d, id, n).Corners.TopLeft)))
+		}
+		access(d, id, RoleButton, x.Label, "", b, false, focus)
+		drawKids(d, id, dx, dy, clip, line, soiled, again)
+	case ui.CheckNode[E] as x:
+		d.spots = d.spots.Append(s)
+		let at = layout.Box{X: b.X, Y: b.Y + (b.H-mark)/2, W: mark, H: mark}
+		if x.Checked {
+			fill(d, at, 3, accent)
+		} else {
+			fill(d, at, 3, paper)
+			paintBorder(d, float64(at.X), float64(at.Y), float64(at.W), float64(at.H), 3, 1.5, rule)
+		}
+		if focus {
+			ring(d, at, 3)
+		}
+		access(d, id, RoleCheck, x.Label, "", b, x.Checked, focus)
+		lines(d, x.Label, b.X+mark+8, b.Y, b.W-mark-8, ink)
+	case ui.ToggleNode as x:
+		d.spots = d.spots.Append(s)
+		let at = layout.Box{X: b.X, Y: b.Y + (b.H-switchH)/2, W: switchW, H: switchH}
+		fill(d, at, switchH/2, if x.On { accent } else { track })
+		let knob = switchH - 4
+		let kx = if x.On { at.X + switchW - knob - 2 } else { at.X + 2 }
+		fill(d, layout.Box{X: kx, Y: at.Y + 2, W: knob, H: knob}, knob/2, paper)
+		if focus {
+			ring(d, at, switchH/2)
+		}
+		access(d, id, RoleSwitch, x.Label, "", b, x.On, focus)
+		lines(d, x.Label, b.X+switchW+10, b.Y, b.W-switchW-10, ink)
+	case ui.InputNode as x:
+		d.spots = d.spots.Append(s)
+		let top = labelRoom(x, line)
+		if x.Label != "" {
+			paintText(d, float64(b.X), float64(b.Y), x.Label, float64(textSize), ink)
+		}
+		if x.Description != "" {
+			paintText(d, float64(b.X), float64(b.Y+b.H-line), x.Description, float64(textSize), if x.Invalid { danger } else { faint })
+		}
+		let fb = layout.Box{X: b.X, Y: b.Y + top, W: b.W, H: b.H - top - describeRoom(x, line)}
+		fill(d, fb, 4, paper)
+		if focus {
+			paintBorder(d, float64(fb.X), float64(fb.Y), float64(fb.W), float64(fb.H), 4, 2, if x.Invalid { danger } else { accent })
+		} else {
+			paintBorder(d, float64(fb.X), float64(fb.Y), float64(fb.W), float64(fb.H), 4, if x.Invalid { 2 } else { 1 }, if x.Invalid { danger } else { rule })
+		}
+		let inner = layout.Box{X: fb.X + 8, Y: fb.Y + 6, W: fb.W - 16, H: fb.H - 12}
+		paintClip(d, float64(inner.X), float64(inner.Y), float64(inner.W), float64(inner.H))
+		if x.Value == "" {
+			paintText(d, float64(inner.X), float64(inner.Y), x.Placeholder, float64(textSize), faint)
+		} else {
+			fieldText(d, x, inner, line, focus)
+		}
+		paintUnclip(d)
+		access(d, id, RoleField, fieldName(x), x.Value, b, false, focus)
+		if focus {
+			// The caret the model holds (OpenTUI gap 2), on its line.
+			let (cx, cy) = caretAt(d, x.Value, x.Caret, line)
+			let caret = fmin(cx, inner.W)
+			d.keyboard = ui.KeyboardName(x.Hints.Keyboard)
+			fill(d, layout.Box{X: inner.X + caret, Y: inner.Y + cy, W: 1, H: line}, 0, ink)
+		}
+	}
+	unpaint(d, look)
+}
+
+// drawKids paints id's children in order, but its layers, which
+// paintLayers paints over the flow (UG4).
+func drawKids[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], id ui.Id[E], dx float32, dy float32, clip layout.Box, line float32, soiled Map[ui.Id[E], bool], again bool) {
+	for k in kidsOf(d, id) {
+		match layerNode(d, k) {
+		case option.Some[ui.LayerNode[E]]:
+		case option.None:
+			draw(d, k, dx, dy, clip, line, soiled, again)
+		}
+	}
+}
+
+// lines paints text broken as Metrics breaks it at width, from x, y.
+func lines[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], text string, x float32, y float32, wide float32, color uint32) {
+	let step = textLineHeight(d.metrics, textSize)
+	for i, l in textLines(d.metrics, text, textSize, wide) {
+		paintText(d, float64(x), float64(y+float32(i)*step), l, float64(textSize), color)
+	}
+}
+
+// inkedLines draws a Text's lines in its look's ink (OpenTUI gap 1), one
+// inkedRun a line.
+func inkedLines[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], text string, x float32, y float32, wide float32, k ui.Ink, clip layout.Box) {
+	let step = textLineHeight(d.metrics, textSize)
+	for i, l in textLines(d.metrics, text, textSize, wide) {
+		inkedRun(d, l, x, y+float32(i)*step, k, clip)
+	}
+}
+
+// inkedRun draws one line of text in ink k: in its colour, or the
+// window's ink when transparent; bold as the run drawn twice, a dip apart
+// (the window has one face); italic as that face sheared (TextSlanted,
+// a synthetic oblique), counted in slants so a test reads that the window
+// slanted each italic run; underlined as a fill of a dip under the run,
+// on a whole pixel row. An opaque underline inside clip is a probe
+// (Probes), so a test reads the ink's colour off the window.
+func inkedRun[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], l string, x float32, at float32, k ui.Ink, clip layout.Box) {
+	let color = if k.Color.A != 0 { rgba(k.Color) } else { ink }
+	let opaque = (k.Color.A == 0 || k.Color.A == 255) && d.opacity == 1.0
+	let step = textLineHeight(d.metrics, textSize)
+	let passes = if k.Bold { 2 } else { 1 }
+	for p in 0..passes {
+		let px = float64(x + float32(p))
+		if k.Italic {
+			paintTextSlanted(d, px, float64(at), l, float64(textSize), color)
+		} else {
+			paintText(d, px, float64(at), l, float64(textSize), color)
+		}
+	}
+	if k.Italic {
+		d.slants = d.slants + passes
+	}
+	if k.Underline {
+		let under = layout.Box{X: fceil(x), Y: fceil(at + step - 3), W: float32(int(float32(textWidth(d.metrics, l, textSize)))), H: 1}
+		fill(d, under, 0, color)
+		let px = int(under.X) + 1
+		let py = int(under.Y)
+		if opaque && under.W >= 3 && probeShows(clip, px, py) {
+			// The probe's colour is the look's, read apart from what was
+			// drawn, as lookProbes reads a fill's.
+			d.underlines = d.underlines.Append(Probe{Label: l + " underline", X: px, Y: py, Color: inkColor(k)})
+		}
+	}
+}
+
+// inkColor is the colour a look's ink draws in: its own, or the window's
+// ink when transparent.
+func inkColor(k ui.Ink) uint32 {
+	if k.Color.A != 0 {
+		return rgba(k.Color)
+	}
+	ink
+}
+
+func fill[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], b layout.Box, radius float32, color uint32) {
+	paintFill(d, float64(b.X), float64(b.Y), float64(b.W), float64(b.H), float64(radius), color)
+}
+
+// ring is the focus ring around b.
+func ring[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], b layout.Box, radius float32) {
+	paintBorder(d, float64(b.X-3), float64(b.Y-3), float64(b.W+6), float64(b.H+6), float64(radius+3), 2, accent)
+}
+
+// cut is the part of b inside clip.
+func cut(clip layout.Box, b layout.Box) layout.Box {
+	let x = fmax(clip.X, b.X)
+	let y = fmax(clip.Y, b.Y)
+	let r = fmin(clip.X+clip.W, b.X+b.W)
+	let bottom = fmin(clip.Y+clip.H, b.Y+b.H)
+	layout.Box{X: x, Y: y, W: fmax(r-x, 0), H: fmax(bottom-y, 0)}
+}
+
+// access adds a node of the window's accessibility tree, named by an
+// id that stays the node's while it shows.
+func access[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], id ui.Id[E], role int, label string, value string, b layout.Box, checked bool, focus bool) {
+	let _ = nameOf(d, id)
+}
+
+// nameOf is id's node's id in the accessibility tree, given the first
+// time it is asked for.
+func nameOf[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], id ui.Id[E]) int {
+	match d.names.Get(id) {
+	case option.Some[int] as n:
+		n.Value
+	case option.None:
+		let n = nextName(d)
+		d.names[id] = n
+		n
+	}
+}
+
+// nextName is a name no node has had.
+func nextName[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F]) int {
+	d.named = d.named + 1
+	d.named
+}
+
+// contentHeight is how far the children of a Scroll reach below its top.
+func contentHeight[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], id ui.Id[E]) float32 {
+	match d.extents.Get(id) {
+	case option.Some[float32] as h:
+		h.Value
+	case option.None:
+		0
+	}
+}
+
+// A node's look (ui.Look, UG1) painted under its children: its outer
+// shadows, its box (fill and border), its inset shadows, then, under its
+// opacity, the node and its subtree. The look is the Rest look of the
+// node's LookId in the table the window's mirror holds (ui.Define). The
+// driver keeps no colour of its own for a node with a Style: the default
+// looks are std's (ui.PressLook).
+
+// lookProbe is a painted look whose colours a test can sample: where its
+// fill shows, and what shows at its top-left corner (outside its radius).
+type lookProbe { label string, box layout.Box, clip layout.Box, look ui.Look, state ui.LookState, under option.Option[uint32], padTop float32, padLeft float32, alpha float64, ringed bool }
+
+// LookAt is a labelled node's look state and the look the window painted
+// for it (UG3).
+type LookAt { Label string, State ui.LookState, Look ui.Look }
+
+// painted is what painting a look changed, for unpaint: the opacity and
+// the colour under the node's children before it.
+type painted { opacity float64, under option.Option[uint32] }
+
+// rgba is a ui Color as 0xRRGGBBAA.
+func rgba(c ui.Color) uint32 { color.RGBA32(c) }
+
+// lookOf is the look the window paints for the node id showing n: the
+// look of its LookId for the state std decides (ui.SessionLookState,
+// UG3): hovered, focused by a key, pressed, disabled or at rest.
+func lookOf[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], id ui.Id[E], n ui.Node[E]) ui.Look {
+	ui.LookNow(ui.LooksIn(ui.MirrorLooks(&d.mirror), ui.LookIdOf(n)), ui.SessionLookState(&d.session, id))
+}
+
+// LookStates are the labelled nodes of the last paint with a look, each
+// with the state std decided and the look the window painted.
+func LookStates[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F]) []LookAt {
+	let mut out = []LookAt{}
+	for p in d.looked {
+		if p.label != "" {
+			out = out.Append(LookAt{Label: p.label, State: p.state, Look: p.look})
+		}
+	}
+	out
+}
+
+// paintLook paints n's look at b, sets the opacity of its subtree and the
+// colour under its children, and is how to undo both (unpaint).
+func paintLook[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], id ui.Id[E], n ui.Node[E], b layout.Box, clip layout.Box, lineH float32, focus bool) painted {
+	let before = painted{opacity: d.opacity, under: d.under}
+	match ui.StyleOf(n) {
+	case option.Some[ui.Style]:
+	case option.None:
+		return before
+	}
+	let l = lookOf(d, id, n)
+	if l == ui.Bare() {
+		return before
+	}
+	if l.Opacity != 1.0 {
+		paintSetOpacity(d, before.opacity*l.Opacity)
+	}
+	let c = l.Corners
+	let (x, y, w, h) = (float64(b.X), float64(b.Y), float64(b.W), float64(b.H))
+	let (tl, tr, br, bl) = (float64(c.TopLeft), float64(c.TopRight), float64(c.BottomRight), float64(c.BottomLeft))
+	for sh in l.Shadows {
+		if sh.Color.A != 0 && !sh.Inset {
+			d.shadowed = true
+		}
+	}
+	let line = if l.Border.Color.A == 0 { 0.0 } else { float64(l.Border.Width) }
+	if l.Fill.A != 0 || line > 0 {
+		paintBox(d, x, y, w, h, tl, tr, br, bl, rgba(l.Fill), line, rgba(l.Border.Color))
+	}
+	let mut inset = false
+	for sh in l.Shadows {
+		if sh.Color.A != 0 && sh.Inset {
+			inset = true
+		}
+	}
+	let st = styleOf(n, lineH)
+	d.looked = d.looked.Append(lookProbe{label: probeLabel(n), box: b, clip: clip, look: l, state: ui.SessionLookState(&d.session, id), under: d.under, padTop: st.Padding[0], padLeft: st.Padding[3], alpha: before.opacity, ringed: focus})
+	// What shows under the children: the fill, when it is opaque and
+	// nothing else of the look paints over it there; else unknown.
+	if l.Fill.A == 255 && line == 0 && !inset && l.Opacity == 1.0 {
+		d.under = option.Some{Value: rgba(l.Fill)}
+	} else if l.Fill.A != 0 || line > 0 || inset {
+		d.under = option.None
+	}
+	before
+}
+
+// unpaint puts back what paintLook changed.
+func unpaint[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], p painted) {
+	if d.opacity != p.opacity {
+		paintSetOpacity(d, p.opacity)
+	}
+	d.under = p.under
+}
+
+// probeLabel names a node in a probe: its label, or its kind.
+func probeLabel[E](n ui.Node[E]) string {
+	match labelOf(n) {
+	case option.Some[string] as s:
+		s.Value
+	case option.None:
+		"a node's look"
+	}
+}
+
+// lookProbes are the probes of the looks painted: a fill shows inside the
+// box, just below its border at the middle of its top edge, when the fill
+// and the look are opaque, no inset shadow paints there and the node's
+// padding keeps its children off it; the colour under the node shows at
+// its top-left pixel, when no focus ring is drawn round it, outside a radius of 9 or more (no antialiased edge reaches it), when that colour is
+// known, no shadow is painted anywhere this frame, the node is opaque and
+// its padding keeps its children off that pixel.
+func lookProbes[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F]) []Probe {
+	let mut out = []Probe{}
+	for i, p in d.looked {
+		let l = p.look
+		if p.alpha != 1.0 || l.Opacity != 1.0 {
+			continue
+		}
+		let border = if l.Border.Color.A == 0 { float32(0) } else { float32(float64(l.Border.Width)) }
+		let mut inset = false
+		for sh in l.Shadows {
+			inset = inset || (sh.Color.A != 0 && sh.Inset)
+		}
+		let b = p.box
+		if l.Fill.A == 255 && !inset && p.padTop >= border+2 && b.W >= 4 {
+			let x = int(b.X + b.W/2)
+			let y = int(fceil(b.Y+border) + 0.5)
+			if probeShows(p.clip, x, y) && float32(y) < b.Y+b.H && !coveredLook(d, i, x, y) {
+				out = out.Append(Probe{Label: p.label, X: x, Y: y, Color: rgba(l.Fill)})
+			}
+		}
+		match p.under {
+		case option.Some[uint32] as u:
+			if !d.shadowed && !p.ringed && float64(l.Corners.TopLeft) >= 9 && p.padTop >= 1 && p.padLeft >= 1 {
+				let x = int(fceil(b.X))
+				let y = int(fceil(b.Y))
+				if probeShows(p.clip, x, y) && !coveredLook(d, i, x, y) {
+					out = out.Append(Probe{Label: p.label + " corner", X: x, Y: y, Color: u.Value})
+				}
+			}
+		case option.None:
+		}
+	}
+	out
+}
+
+func fceil(v float32) float32 {
+	let t = float32(int(v))
+	if t < v { t + 1 } else { t }
+}
+
+// probeShows is whether the pixel x, y is inside clip.
+func probeShows(c layout.Box, x int, y int) bool {
+	let cx = float32(x)
+	let cy = float32(y)
+	cx >= c.X && cy >= c.Y && cx < c.X+c.W && cy < c.Y+c.H
+}
+
+// Layers (ui.Layer, UG4): a layer is out of the window's flow. build lays
+// it out as an absolute child of the window's box at its own size; place
+// moves it to ui.PlaceLayer's box against the box of the node its anchor
+// key names (ui.AnchorIn); paint paints the layers after the flow, in
+// ui.StackOrder, each over its scrim, so the top layer is painted last
+// and hit first. A press on a scrim goes to the root: outside every
+// layer, so the frame sends the top layer's dismiss signal.
+
+// scrimColor is a scrim's fill: black at 35%.
+let scrimColor = uint32(0x00000059)
+
+// cover is a box a layer or its scrim painted over the looks and spots
+// painted before it: the first looks of d.looked and the first spots of
+// d.spots.
+type cover { box layout.Box, looks int, spots int }
+
+// coveredLook is whether a layer painted over pixel x, y after the i-th
+// look of the paint, so the look's colour does not show there.
+func coveredLook[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], i int, x int, y int) bool {
+	for c in d.covers {
+		if c.looks > i && probeShows(c.box, x, y) {
+			return true
+		}
+	}
+	false
+}
+
+// coveredSpot is coveredLook for the i-th spot of the paint.
+func coveredSpot[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], i int, x int, y int) bool {
+	for c in d.covers {
+		if c.spots > i && probeShows(c.box, x, y) {
+			return true
+		}
+	}
+	false
+}
+
+// isLayer is whether n is a layer.
+func isLayer[E](n ui.Node[E]) bool {
+	match n {
+	case ui.LayerNode[E]:
+		true
+	case _:
+		false
+	}
+}
+
+// layerNode is the node id when it is a layer.
+func layerNode[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], id ui.Id[E]) option.Option[ui.LayerNode[E]] {
+	layerNodeIn[E](d.nodes, id)
+}
+
+// layerNodeIn is the node id in nodes when it is a layer.
+func layerNodeIn[E](nodes Map[ui.Id[E], held[E]], id ui.Id[E]) option.Option[ui.LayerNode[E]] {
+	match nodes.Get(id) {
+	case option.Some[held[E]] as h:
+		match h.Value.node {
+		case ui.LayerNode[E] as l:
+			option.Some{Value: l}
+		case _:
+			option.None
+		}
+	case option.None:
+		option.None
+	}
+}
+
+// layersFrom is the layers at or under id, in tree order, onto out.
+func layersFrom[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], id ui.Id[E], out []ui.Id[E]) []ui.Id[E] {
+	layersIn[E](d.nodes, id, out)
+}
+
+// layersIn is the layers at or under id in nodes, in tree order, onto out.
+func layersIn[E](nodes Map[ui.Id[E], held[E]], id ui.Id[E], out []ui.Id[E]) []ui.Id[E] {
+	let mut all = out
+	match layerNodeIn[E](nodes, id) {
+	case option.Some[ui.LayerNode[E]]:
+		all = all.Append(id)
+	case option.None:
+	}
+	match nodes.Get(id) {
+	case option.Some[held[E]] as h:
+		for k in h.Value.kids {
+			all = layersIn[E](nodes, k, all)
+		}
+	case option.None:
+	}
+	all
+}
+
+// stacked is the window's layers, the bottom first (ui.StackOrder).
+func stacked[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F]) []ui.Id[E] {
+	let ls = layersIn[E](d.nodes, d.root, []ui.Id[E]{})
+	let mut zs = []ui.Z{}
+	for l in ls {
+		match layerNodeIn[E](d.nodes, l) {
+		case option.Some[ui.LayerNode[E]] as x:
+			zs = zs.Append(x.Value.Z)
+		case option.None:
+		}
+	}
+	let mut out = []ui.Id[E]{}
+	for i in ui.StackOrder(zs) {
+		out = out.Append(ls[i])
+	}
+	out
+}
+
+// insetBox is the part of the window the insets leave (MB4).
+func insetBox[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F]) layout.Box {
+	let r = ui.InsetRect(ui.Rect{X: 0, Y: 0, W: ui.Length(float64(d.width)), H: ui.Length(float64(d.height))}, d.insets)
+	layout.Box{X: float32(float64(r.X)), Y: float32(float64(r.Y)), W: float32(float64(r.W)), H: float32(float64(r.H))}
+}
+
+// liftOf is how far the Scrolls and lists between at and id (at's own
+// offset counted, id's not) lift id: the sum of their offsets, 0 when id
+// is not under at.
+func liftOf[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], at ui.Id[E], id ui.Id[E]) float32 {
+	match upFrom(d, at, id) {
+	case option.Some[float32] as l:
+		l.Value
+	case option.None:
+		0
+	}
+}
+
+// upFrom is the lift of id under at (at's own offset counted), None when
+// id is not under at.
+func upFrom[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], at ui.Id[E], id ui.Id[E]) option.Option[float32] {
+	let own = match d.nodes.Get(at) {
+	case option.Some[held[E]] as h:
+		match h.Value.node {
+		case ui.ScrollNode, ui.RowsNode:
+			scrolledBy(d, at)
+		case _:
+			float32(0)
+		}
+	case option.None:
+		float32(0)
+	}
+	for k in kidsOf(d, at) {
+		if k == id {
+			return option.Some{Value: own}
+		}
+		match upFrom[W, S, E, D, F](d, k, id) {
+		case option.Some[float32] as l:
+			return option.Some{Value: own + l.Value}
+		case option.None:
+		}
+	}
+	option.None
+}
+
+// rectOf is a laid box as a ui Rect.
+func rectOf(b layout.Box) ui.Rect {
+	ui.Rect{X: ui.Length(float64(b.X)), Y: ui.Length(float64(b.Y)), W: ui.Length(float64(b.W)), H: ui.Length(float64(b.H))}
+}
+
+// placeLayers moves each layer, laid out at its own size, to its place
+// against its anchor's box in the window. It is whether it moved any.
+func placeLayers[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], t mut layout.Tree, ids Map[ui.Id[E], layout.Id]) bool {
+	let mut moved = false
+	let view = ui.InsetRect(ui.Rect{X: 0, Y: 0, W: ui.Length(float64(d.width)), H: ui.Length(float64(d.height))}, d.insets)
+	for l in stacked(d) {
+		match (layerNode(d, l), ids.Get(l)) {
+		case (option.Some[ui.LayerNode[E]] as x, option.Some[layout.Id] as li):
+			let b = boxOf(t, li.Value)
+			let mut anchor option.Option[ui.Rect] = option.None
+			match x.Value.Anchor {
+			case option.Some[ui.Key] as k:
+				match ui.AnchorIn(&d.mirror, k.Value) {
+				case option.Some[ui.Id[E]] as a:
+					match ids.Get(a.Value) {
+					case option.Some[layout.Id] as ai:
+						// Where the anchor shows: lifted by the offsets of the
+						// Scrolls and lists it is in, as draw lifts it.
+						let laid = boxOf(t, ai.Value)
+						anchor = option.Some{Value: rectOf(layout.Box{X: laid.X, Y: laid.Y - liftOf(d, d.root, a.Value), W: laid.W, H: laid.H})}
+					case option.None:
+					}
+				case option.None:
+				}
+			case option.None:
+			}
+			let p = ui.PlaceLayer(anchor, ui.Length(float64(b.W)), ui.Length(float64(b.H)), view, x.Value.Place)
+			let at = layout.Absolute{Left: float32(float64(p.X)), Top: float32(float64(p.Y))}
+			let was = layout.StyleOf(t, li.Value) catch {
+			case arena.Stale:
+				layout.Default()
+			}
+			let same = match was.Position {
+			case layout.Absolute as w:
+				w.Left == at.Left && w.Top == at.Top
+			case layout.Flow:
+				false
+			}
+			if !same {
+				let mut s = was
+				s.Position = at
+				// The layer keeps the size it was laid out at.
+				s.Width = layout.Px{Value: b.W}
+				s.Height = layout.Px{Value: b.H}
+				layout.SetStyle(t, li.Value, s) catch {
+				case arena.Stale:
+				}
+				moved = true
+			}
+		case _:
+		}
+	}
+	moved
+}
+
+// paintLayers paints the layers over the flow, the bottom first, each
+// over its scrim; a scrim is a spot of the root's, so a press on it is a
+// press outside every layer.
+func paintLayers[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], line float32, soiled Map[ui.Id[E], bool], again bool) {
+	let full = layout.Box{X: 0, Y: 0, W: d.width, H: d.height}
+	for l in stacked(d) {
+		match layerNode(d, l) {
+		case option.Some[ui.LayerNode[E]] as x:
+			if x.Value.Scrim {
+				d.covers = d.covers.Append(cover{box: full, looks: d.looked.Len(), spots: d.spots.Len()})
+				fill(d, full, 0, scrimColor)
+				d.under = option.None
+				d.spots = d.spots.Append(spot[E]{id: d.root, node: x.Value, box: full, clip: full})
+			}
+			match d.lids.Get(l) {
+			case option.Some[layout.Id] as li:
+				d.covers = d.covers.Append(cover{box: boxOf(&d.tree, li.Value), looks: d.looked.Len(), spots: d.spots.Len()})
+			case option.None:
+			}
+			draw(d, l, 0, 0, full, line, soiled, again)
+		case option.None:
+		}
+	}
+}
+
+// LayerAt is a layer as the last paint placed it: its box, its anchor's
+// box (None: no anchor, or none the window holds), its Place and the
+// window's box.
+type LayerAt { Box layout.Box, Anchor option.Option[layout.Box], Place ui.Place, View layout.Box }
+
+// LayerBoxes is the window's layers as the last paint placed them, the
+// bottom first.
+func LayerBoxes[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F]) []LayerAt {
+	let mut out = []LayerAt{}
+	for l in stacked(d) {
+		match (layerNode(d, l), d.boxes.Get(l)) {
+		case (option.Some[ui.LayerNode[E]] as x, option.Some[layout.Box] as b):
+			let mut anchor option.Option[layout.Box] = option.None
+			match x.Value.Anchor {
+			case option.Some[ui.Key] as k:
+				match ui.AnchorIn(&d.mirror, k.Value) {
+				case option.Some[ui.Id[E]] as a:
+					anchor = d.boxes.Get(a.Value)
+				case option.None:
+				}
+			case option.None:
+			}
+			out = out.Append(LayerAt{Box: b.Value, Anchor: anchor, Place: x.Value.Place, View: insetBox(d)})
+		case _:
+		}
+	}
+	out
+}
+
+// A canvas's paint list (ui.Canvas, H5c) replayed on the window. The
+// list's paths are flattened to straight lines under the transforms in
+// effect: a fill is one rectangle when its path is a rectangle on the
+// axes, else spans of one DIP's height under the nonzero rule; a stroke's
+// contour is one Window stroke (StrokeBegin, StrokeTo, StrokeEnd), with
+// round caps and joins, which the window rasterizes once into a mask it
+// keeps while the points do not change; a clip is the box around
+// its transformed rectangle; an image is the window's, under the transform
+// in effect. The window has no path of its own to fill,
+// so a fill's edges are not smoothed.
+
+// pt is a point in the window's DIPs.
+type pt { X float64, Y float64 }
+
+// pushed is what a PopPaint undoes: the transform before it, and whether
+// it opened a clip.
+type pushed { was ui.Affine, clip bool }
+
+// curveSteps is how many lines a quadratic or cubic segment becomes.
+let curveSteps = 16
+
+// paintCanvas replays ops in the canvas's box b, inside clip.
+func paintCanvas[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], ops []ui.PaintOp, b layout.Box, clip layout.Box) {
+	let inner = cut(clip, b)
+	paintClip(d, float64(inner.X), float64(inner.Y), float64(inner.W), float64(inner.H))
+	let mut m = ui.Translate(float64(b.X), float64(b.Y))
+	let mut stack = []pushed{}
+	for op in ops {
+		match op {
+		case ui.FillOp as x:
+			fillPath(d, flatten(x.Path, m), colorOf(x.Color), inner)
+		case ui.StrokeOp as x:
+			strokePath(d, x.Path, m, x.Width*scaleOf(m), colorOf(x.Color))
+		case ui.ImageOp as x:
+			let _ = x.Part
+		case ui.PushTransform as x:
+			stack = stack.Append(pushed{was: m, clip: false})
+			m = compose(m, x.M)
+		case ui.PushClip as x:
+			stack = stack.Append(pushed{was: m, clip: true})
+			let c = flatten(ui.RectPath(x.X, x.Y, x.W, x.H), m)[0]
+			let (lo, hi) = bounds([][]pt{c})
+			paintClip(d, lo.X, lo.Y, hi.X-lo.X, hi.Y-lo.Y)
+		case ui.PopPaint:
+			if stack.Len() > 0 {
+				let top = stack[stack.Len()-1]
+				stack = stack[:stack.Len()-1]
+				m = top.was
+				if top.clip {
+					paintUnclip(d)
+				}
+			}
+		}
+	}
+	for p in stack {
+		if p.clip {
+			paintUnclip(d)
+		}
+	}
+	paintUnclip(d)
+}
+
+// colorOf is c as 0xRRGGBBAA.
+func colorOf(c ui.Color) uint32 { color.RGBA32(c) }
+
+// compose is outer after inner: a point goes through inner, then outer.
+func compose(o ui.Affine, i ui.Affine) ui.Affine {
+	ui.Affine{
+		A: o.A*i.A + o.C*i.B,
+		B: o.B*i.A + o.D*i.B,
+		C: o.A*i.C + o.C*i.D,
+		D: o.B*i.C + o.D*i.D,
+		E: o.A*i.E + o.C*i.F + o.E,
+		F: o.B*i.E + o.D*i.F + o.F,
+	}
+}
+
+func apply(m ui.Affine, x float64, y float64) pt { pt{X: m.A*x + m.C*y + m.E, Y: m.B*x + m.D*y + m.F} }
+
+// scaleOf is how much m scales a length: the square root of its
+// determinant's size.
+func scaleOf(m ui.Affine) float64 {
+	let mut det = m.A*m.D - m.B*m.C
+	if det < 0 {
+		det = -det
+	}
+	sqrt(det)
+}
+
+// sqrt is the square root of x >= 0 by Newton's method.
+func sqrt(x float64) float64 {
+	if x <= 0 {
+		return 0
+	}
+	let mut r = if x > 1 { x } else { 1.0 }
+	for _ in 0..60 {
+		let next = (r + x/r) / 2
+		if next >= r {
+			return r
+		}
+		r = next
+	}
+	r
+}
+
+// strokePath draws a stroked path: std ui/scene has no stroke op yet, so
+// nothing is painted for a stroke.
+func strokePath[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], path ui.Path, m ui.Affine, width float64, color uint32) {
+}
+
+// flatten is path's contours as lines under m, each from its MoveTo; a
+// ClosePath ends its contour at the contour's first point.
+func flatten(path ui.Path, m ui.Affine) [][]pt {
+	let mut out = [][]pt{}
+	let mut cur = []pt{}
+	let mut at = pt{X: 0, Y: 0}
+	let mut start = pt{X: 0, Y: 0}
+	for s in path.Segs {
+		match s {
+		case ui.MoveTo as x:
+			if cur.Len() > 1 {
+				out = out.Append(cur)
+			}
+			at = pt{X: x.X, Y: x.Y}
+			start = at
+			cur = []pt{apply(m, at.X, at.Y)}
+		case ui.LineTo as x:
+			at = pt{X: x.X, Y: x.Y}
+			cur = cur.Append(apply(m, at.X, at.Y))
+		case ui.QuadTo as x:
+			for k in 1..curveSteps+1 {
+				let t = float64(k) / float64(curveSteps)
+				let u = 1 - t
+				cur = cur.Append(apply(m, u*u*at.X+2*u*t*x.CX+t*t*x.X, u*u*at.Y+2*u*t*x.CY+t*t*x.Y))
+			}
+			at = pt{X: x.X, Y: x.Y}
+		case ui.CubicTo as x:
+			for k in 1..curveSteps+1 {
+				let t = float64(k) / float64(curveSteps)
+				let u = 1 - t
+				let px = u*u*u*at.X + 3*u*u*t*x.C1X + 3*u*t*t*x.C2X + t*t*t*x.X
+				let py = u*u*u*at.Y + 3*u*u*t*x.C1Y + 3*u*t*t*x.C2Y + t*t*t*x.Y
+				cur = cur.Append(apply(m, px, py))
+			}
+			at = pt{X: x.X, Y: x.Y}
+		case ui.ClosePath:
+			cur = cur.Append(apply(m, start.X, start.Y))
+			if cur.Len() > 1 {
+				out = out.Append(cur)
+			}
+			at = start
+			cur = []pt{apply(m, start.X, start.Y)}
+		}
+	}
+	if cur.Len() > 1 {
+		out = out.Append(cur)
+	}
+	out
+}
+
+// bounds is the box around every point of cs.
+func bounds(cs [][]pt) (pt, pt) {
+	let mut lo = pt{X: 0, Y: 0}
+	let mut hi = pt{X: 0, Y: 0}
+	let mut first = true
+	for c in cs {
+		for p in c {
+			if first {
+				lo = p
+				hi = p
+				first = false
+			}
+			lo = pt{X: if p.X < lo.X { p.X } else { lo.X }, Y: if p.Y < lo.Y { p.Y } else { lo.Y }}
+			hi = pt{X: if p.X > hi.X { p.X } else { hi.X }, Y: if p.Y > hi.Y { p.Y } else { hi.Y }}
+		}
+	}
+	(lo, hi)
+}
+
+// axisRect is whether cs is one rectangle with sides on the axes.
+func axisRect(cs [][]pt) bool {
+	if cs.Len() != 1 {
+		return false
+	}
+	let c = cs[0]
+	let n = if c.Len() == 5 && c[4] == c[0] { 4 } else { c.Len() }
+	if n != 4 {
+		return false
+	}
+	for i in 0..4 {
+		let p = c[i]
+		let q = c[(i+1)%4]
+		if p.X != q.X && p.Y != q.Y {
+			return false
+		}
+	}
+	true
+}
+
+// crossing is where a contour's edge crosses a scan line, and which way.
+type crossing { x float64, wind int }
+
+// fillPath fills the contours cs with color, inside clip.
+func fillPath[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], cs [][]pt, color uint32, clip layout.Box) {
+	if cs.Len() == 0 {
+		return
+	}
+	let (lo, hi) = bounds(cs)
+	if axisRect(cs) {
+		paintFill(d, lo.X, lo.Y, hi.X-lo.X, hi.Y-lo.Y, 0, color)
+		return
+	}
+	let top = floor(if lo.Y > float64(clip.Y) { lo.Y } else { float64(clip.Y) })
+	let bottom = ceil(if hi.Y < float64(clip.Y+clip.H) { hi.Y } else { float64(clip.Y + clip.H) })
+	for y in top..bottom {
+		let sy = float64(y) + 0.5
+		let mut xs = []crossing{}
+		for c in cs {
+			for i in 0..c.Len() {
+				let p = c[i]
+				let q = c[(i+1)%c.Len()]
+				if (p.Y <= sy && sy < q.Y) || (q.Y <= sy && sy < p.Y) {
+					let x = p.X + (sy-p.Y)*(q.X-p.X)/(q.Y-p.Y)
+					xs = insert(xs, crossing{x: x, wind: if p.Y < q.Y { 1 } else { -1 }})
+				}
+			}
+		}
+		let mut wind = 0
+		for i in 0..xs.Len() {
+			wind = wind + xs[i].wind
+			if wind != 0 && i+1 < xs.Len() && xs[i+1].x > xs[i].x {
+				paintFill(d, xs[i].x, float64(y), xs[i+1].x-xs[i].x, 1, 0, color)
+			}
+		}
+	}
+}
+
+// insert puts c into xs, which is in order of x.
+func insert(xs []crossing, c crossing) []crossing {
+	let mut out = xs.Append(c)
+	let mut i = out.Len() - 1
+	for i > 0 && out[i-1].x > out[i].x {
+		let t = out[i-1]
+		out[i-1] = out[i]
+		out[i] = t
+		i = i - 1
+	}
+	out
+}
+
+func floor(x float64) int {
+	let i = int(x)
+	if float64(i) > x { i - 1 } else { i }
+}
+
+func ceil(x float64) int {
+	let i = int(x)
+	if float64(i) < x { i + 1 } else { i }
+}
+
+// shown is a color at a place.
+type shown { at pt, color uint32 }
+
+// canvasProbe is where a canvas's last op shows its color: when the last
+// op that is not a PopPaint is an opaque fill, the centre of its path's
+// box (the agreement apps' fills are convex), in the window's DIPs.
+func canvasProbe(ops []ui.PaintOp, b layout.Box) option.Option[shown] {
+	let mut m = ui.Translate(float64(b.X), float64(b.Y))
+	let mut stack = []ui.Affine{}
+	let mut last option.Option[shown] = option.None
+	for op in ops {
+		match op {
+		case ui.FillOp as x:
+			last = option.None
+			if x.Color.A == 255 {
+				let cs = flatten(x.Path, m)
+				if cs.Len() > 0 {
+					let (lo, hi) = bounds(cs)
+					last = option.Some{Value: shown{at: pt{X: (lo.X + hi.X) / 2, Y: (lo.Y + hi.Y) / 2}, color: colorOf(x.Color)}}
+				}
+			}
+		case ui.StrokeOp, ui.ImageOp:
+			last = option.None
+		case ui.PushTransform as x:
+			stack = stack.Append(m)
+			m = compose(m, x.M)
+		case ui.PushClip:
+			last = option.None
+			stack = stack.Append(m)
+		case ui.PopPaint:
+			if stack.Len() > 0 {
+				m = stack[stack.Len()-1]
+				stack = stack[:stack.Len()-1]
+			}
+		}
+	}
+	last
+}
+
+// Tracks (TRACKS): the window runs each TrackNode on its own clock. A new
+// one rests on its target; a patch that writes another target retargets
+// it there and then, keeping where it is and how fast it moves; while a
+// track moves the window asks for frames, and each frame repaints it with
+// no pass of the session (a Tick with no Animate runs none).
+
+// runTrack runs a TrackNode a patch wrote.
+func runTrack[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], id ui.Id[E], n ui.Node[E]) {
+	match n {
+	case ui.TrackNode as x:
+		let now = duration(d.now)
+		match d.tracks.Get(id) {
+		case option.Some[ui.TrackState] as t:
+			if t.Value.To != x.Target {
+				d.tracks[id] = ui.TrackRetarget(t.Value, x.Target, now)
+			}
+		case option.None:
+			d.tracks[id] = ui.TrackStill(x.Target, x.Curve)
+		}
+	case _:
+	}
+}
+
+// tracksMoving is whether a track of the window is not yet at rest.
+func tracksMoving[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F]) bool {
+	let now = duration(d.now)
+	for _, t in d.tracks {
+		if !ui.TrackDone(t, now) {
+			return true
+		}
+	}
+	false
+}
+
+// trackedNow is the value id's track has at the paint's time (trackAt;
+// target: none yet).
+func trackedNow[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], id ui.Id[E], target float64) float64 {
+	match d.tracks.Get(id) {
+	case option.Some[ui.TrackState] as t:
+		let (v, _) = ui.TrackAt(t.Value, duration(d.trackAt))
+		v
+	case option.None:
+		target
+	}
+}
+
+// trackFrame repaints the moving tracks at a frame, and stops the frames
+// once every track rests and nothing animates.
+func trackFrame[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F]) {
+	if d.tracks.Len() == 0 {
+		return
+	}
+	paint(d)
+	let want = ui.SessionAnimates(&d.session) || tracksMoving(d)
+	if want != d.frames {
+		d.frames = want
+		d.w.Frames(want || fingerMoving(d))
+	}
+}
+
+// ---- Metrics over a font ----
+
+// Metrics is the layout's Measure over one parsed font.
+type Metrics { f font.Face } implements layout.Measure
+
+// NewMetrics is m over f.
+func NewMetrics(f font.Face) Metrics { Metrics{f: f} }
+
+func fmax(a float32, b float32) float32 { if a > b { a } else { b } }
+
+func fmin(a float32, b float32) float32 { if a < b { a } else { b } }
+
+// textWidth is run's advance at size, at least 0.
+func textWidth(m Metrics, t string, size float32) float32 {
+	let w = font.Measure(m.f, t, size) catch {
+	case font.GlyphUnsupported:
+		float32(t.Len()) * size * 0.5
+	}
+	fmax(w, 0)
+}
+
+// textLineHeight is the line height at size, at least 0.
+func textLineHeight(m Metrics, size float32) float32 {
+	fmax(font.LineHeight(m.f, size), 0)
+}
+
+// Widths is text's max-content width and its widest run, at font size size.
+func Widths(m Metrics, text string, size float32) layout.Intrinsic {
+	textWidths(m, text, size)
+}
+
+func textWidths(m Metrics, text string, size float32) layout.Intrinsic {
+	let space = textWidth(m, " ", size)
+	let mut most = float32(0)
+	let mut least = float32(0)
+	for p in strings.Split(text, "\n") {
+		let words = strings.Fields(p)
+		let mut line = float32(0)
+		for i, w in words {
+			let n = textWidth(m, w, size)
+			line = if i > 0 { line + space + n } else { n }
+			least = fmax(least, n)
+		}
+		most = fmax(most, line)
+	}
+	layout.Intrinsic{Max: most, Min: least}
+}
+
+// textHeight is the lines of text at wide, one line height each.
+func textHeight(m Metrics, text string, size float32, wide float32) float32 {
+	float32(textLines(m, text, size, wide).Len()) * textLineHeight(m, size)
+}
+
+// Height is text's height at wide, one line height each.
+func Height(m Metrics, text string, size float32, wide float32) float32 {
+	textHeight(m, text, size, wide)
+}
+
+// textLines breaks each paragraph greedily: a run goes on the line when the
+// line with it is no wider than width, else it starts the next line.
+func textLines(m Metrics, text string, size float32, wide float32) []string {
+	let space = textWidth(m, " ", size)
+	let mut out = []string{}
+	let mut any = false
+	for p in strings.Split(text, "\n") {
+		let words = strings.Fields(p)
+		if words.Len() > 0 && spaced(p, words) && textWidthOf(m, words, space, size) <= wide {
+			any = true
+			out = out.Append(p)
+			continue
+		}
+		let mut line = ""
+		let mut at = float32(0)
+		let mut open = false
+		for w in words {
+			any = true
+			let n = textWidth(m, w, size)
+			if !open {
+				line = w
+				at = n
+				open = true
+			} else if at+space+n <= wide {
+				line = line + " " + w
+				at = at + space + n
+			} else {
+				out = out.Append(line)
+				line = w
+				at = n
+			}
+		}
+		out = out.Append(line)
+	}
+	if !any {
+		return []string{}
+	}
+	out
+}
+
+// spaced is whether p is words one space apart, with no other space.
+func spaced(p string, words []string) bool {
+	let mut n = words.Len() - 1
+	for w in words {
+		n = n + w.Len()
+	}
+	n == p.Len() && strings.Count(p, " ") == words.Len()-1
+}
+
+// textWidthOf is the width of words on one line, one space apart.
+func textWidthOf(m Metrics, words []string, space float32, size float32) float32 {
+	let mut at = float32(0)
+	for i, w in words {
+		let n = textWidth(m, w, size)
+		at = if i == 0 { n } else { at + space + n }
+	}
+	at
+}
+
+// ---- Scene sink: the pure-ergo replacement for the window's paint calls ----
+
+let RoleGroup = 0
+
+let RoleText = 1
+
+let RoleButton = 2
+
+let RoleCheck = 3
+
+let RoleSwitch = 4
+
+let RoleField = 5
+
+// newTextAtlas is a glyph atlas with its mask preallocated so every Assets
+// value a caller took keeps seeing glyphs added later in place.
+func newTextAtlas() font.Atlas {
+	let mut a = font.NewAtlas()
+	a.Mask.H = 4096
+	a.Mask.Pix = []byte{0}.Repeat(font.AtlasWidth * 4096)
+	a
+}
+
+// fadeAlpha applies opacity to color's alpha.
+func fadeAlpha(c uint32, op float64) uint32 {
+	if op >= 1.0 {
+		return c
+	}
+	let raw = float64(c&0xff) * op
+	let v = if raw <= 0.0 { 0 } else if raw >= 255.0 { 255 } else { int(raw + 0.5) }
+	(c & 0xffffff00) | uint32(v)
+}
+
+func paintSetOpacity[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], o float64) {
+	d.opacity = if o < 0.0 { 0.0 } else if o > 1.0 { 1.0 } else { o }
+}
+
+func paintBegin[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F]) {
+	scene.Reset(&d.sc, paper)
+	d.opacity = 1.0
+	d.keyboard = ""
+}
+
+func paintFill[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], x float64, y float64, w float64, h float64, radius float64, color uint32) {
+	scene.Fill(&d.sc, float32(x), float32(y), float32(w), float32(h), float32(radius), fadeAlpha(color, d.opacity))
+}
+
+func paintBorder[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], x float64, y float64, w float64, h float64, radius float64, line float64, color uint32) {
+	scene.Border(&d.sc, float32(x), float32(y), float32(w), float32(h), float32(radius), float32(line), fadeAlpha(color, d.opacity))
+}
+
+func paintBox[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], x float64, y float64, w float64, h float64, tl float64, tr float64, br float64, bl float64, fill uint32, line float64, lineColor uint32) {
+	scene.Box(&d.sc, float32(x), float32(y), float32(w), float32(h), float32(tl), float32(tr), float32(br), float32(bl), fadeAlpha(fill, d.opacity), float32(line), fadeAlpha(lineColor, d.opacity))
+}
+
+func paintClip[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], x float64, y float64, w float64, h float64) {
+	scene.Clip(&d.sc, float32(x), float32(y), float32(w), float32(h))
+}
+
+func paintUnclip[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F]) {
+	scene.Unclip(&d.sc)
+}
+
+func paintText[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], x float64, y float64, s string, size float64, color uint32) {
+	let f = d.metrics.f
+	if f.UnitsPerEm <= 0 {
+		return
+	}
+	let base = float32(y) + float32(f.Ascent)*float32(size)/float32(f.UnitsPerEm)
+	let _ = font.DrawRun(&d.atlas, &d.sc, f, s, float32(size), float32(x), base, fadeAlpha(color, d.opacity)) catch {
+	case font.GlyphUnsupported:
+		float32(0)
+	case font.FontMissing:
+		float32(0)
+	}
+}
+
+func paintTextSlanted[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], x float64, y float64, s string, size float64, color uint32) {
+	paintText(d, x, y, s, size, color)
+}
+
+func paintPresent[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F]) {
+	let mut dmg = scene.NoDamage()
+	scene.Diff(&dmg, d.prev, d.sc)
+	let assets = scene.Assets{Atlas: d.atlas.Mask, Images: []scene.Image{}}
+	d.w.Present(d.sc, assets, dmg) catch {
+	case ScreenLost:
+		d.lost = true
+	}
+	let prevScene = d.prev
+	d.prev = d.sc
+	d.sc = prevScene
+}
+
+// ---- DesktopLayout scenes over its kept boxes ----
+
+func layoutBoxOf(st mut layoutState, id int) layout.Box {
+	match st.boxes.Get(id) {
+	case option.Some[layout.Id] as b:
+		let mut t = st.kept
+		layout.BoxOf(&t, b.Value) catch {
+		case arena.Stale:
+			layout.Box{X: 0, Y: 0, W: 0, H: 0}
+		}
+	case option.None:
+		layout.Box{X: 0, Y: 0, W: 0, H: 0}
+	}
+}
+
+func drawLayoutNode(st mut layoutState, b layout.Box, id int) {
+	match st.nodes.Get(id) {
+	case option.Some[layoutNode] as h:
+		let n = h.Value
+		if n.kind == 0 {
+			scene.Box(&st.sc, b.X, b.Y, b.W, b.H, 0, 0, 0, 0, n.color, 0, 0)
+		} else {
+			let f = st.f
+			if f.UnitsPerEm > 0 {
+				let color = if n.color == 0 { ink } else { n.color }
+				let base = b.Y + float32(f.Ascent)*textSize/float32(f.UnitsPerEm)
+				let _ = font.DrawRun(&st.atlas, &st.sc, f, n.text, textSize, b.X, base, color) catch {
+				case font.GlyphUnsupported:
+					float32(0)
+				case font.FontMissing:
+					float32(0)
+				}
+			}
+		}
+	case option.None:
+	}
+}
+
+// paintLayout is one Repaint: the scene of the tree now, taking again the
+// ops of every node that did not change or move, and the damage from the
+// last Repaint.
+func paintLayout(st mut layoutState) Repainted {
+	scene.Reset(&st.sc, paper)
+	let mut next = Map[int, layoutDrawn]{}
+	for id in layoutOrder(st, 0, []int{}) {
+		let b = layoutBoxOf(st, id)
+		let n = match st.nodes.Get(id) {
+		case option.Some[layoutNode] as h:
+			h.Value
+		case option.None:
+			continue
+		}
+		let mut reused = false
+		match st.drawn.Get(id) {
+		case option.Some[layoutDrawn] as pd:
+			let was = pd.Value
+			if st.soiled.Get(id) == option.None && was.box == b && was.kind == n.kind && was.text == n.text && was.color == n.color && was.op1 <= st.prev.Len() {
+				let op0 = st.sc.Len()
+				for i in was.op0..was.op1 {
+					scene.Copy(&st.sc, st.prev, i)
+				}
+				let op1 = st.sc.Len()
+				next[id] = layoutDrawn{box: b, kind: n.kind, text: n.text, color: n.color, op0: op0, op1: op1}
+				reused = true
+			}
+		case option.None:
+		}
+		if !reused {
+			let op0 = st.sc.Len()
+			drawLayoutNode(st, b, id)
+			let op1 = st.sc.Len()
+			next[id] = layoutDrawn{box: b, kind: n.kind, text: n.text, color: n.color, op0: op0, op1: op1}
+		}
+	}
+	let mut dmg = scene.NoDamage()
+	scene.Diff(&dmg, st.prev, st.sc)
+	let result = Repainted{Scene: st.sc, Damage: dmg}
+	let prevScene = st.prev
+	st.prev = st.sc
+	st.sc = prevScene
+	st.drawn = next
+	st.soiled = Map[int, bool]{}
+	result
+}
+
+// sceneLayout paints the whole tree from nothing, damage aside.
+func sceneLayout(st mut layoutState) scene.Scene {
+	let saved = st.sc
+	st.sc = scene.New(paper)
+	for id in layoutOrder(st, 0, []int{}) {
+		let b = layoutBoxOf(st, id)
+		drawLayoutNode(st, b, id)
+	}
+	let result = st.sc
+	st.sc = saved
+	result
+}

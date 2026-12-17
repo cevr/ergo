@@ -1,15 +1,12 @@
 import compiler/nb2/mir
 
-// UniqueSites counts the OAppend and OSetIndex sites of f, a function the
-// counting pass has run on (its ODups present), whose program's functions
-// are funcs, and of them those whose receiver is unique by five facts,
-// one per way a receiver can be shared: every definition of it is fresh
-// (a new or updated slice, never a move, a read from a container or a
-// parameter), no ODup names it (it is never copied, around a loop or
-// before a later read), no OLocalRef pins it, no OSub, OExt or OClosure
-// takes it, and no call takes it at a mut slot. It changes no code: a
-// count of what static uniqueness could reach.
-func UniqueSites(funcs []mir.Func, f mir.Func) (int, int) {
+// uniqueLocals decides, per local of counted function f (ODups present),
+// whether it is statically unique by five facts, one per way a receiver can be
+// shared: every definition of it is fresh (a new or updated slice, never a
+// move, a read from a container or a parameter), no ODup names it (it is never
+// copied, around a loop or before a later read), no OLocalRef pins it, no
+// OSub, OExt or OClosure takes it, and no call takes it at a mut slot.
+func uniqueLocals(funcs []mir.Func, f mir.Func) []bool {
 	let nl = f.Locals.Len()
 	let mut shared = newBoolVec(nl)
 	let mut defined = newBoolVec(nl)
@@ -46,6 +43,19 @@ func UniqueSites(funcs []mir.Func, f mir.Func) (int, int) {
 			}
 		}
 	}
+	let mut uniq = newBoolVec(nl)
+	for i in 0..nl {
+		uniq[i] = defined[i] && !shared[i]
+	}
+	uniq
+}
+
+// UniqueSites counts the OAppend and OSetIndex sites of f, a function the
+// counting pass has run on (its ODups present), whose program's functions
+// are funcs, and of them those whose receiver uniqueLocals proves unique.
+func UniqueSites(funcs []mir.Func, f mir.Func) (int, int) {
+	let uniq = uniqueLocals(funcs, f)
+	let nl = uniq.Len()
 	let mut sites = 0
 	let mut unique = 0
 	for ins in f.Code {
@@ -54,11 +64,36 @@ func UniqueSites(funcs []mir.Func, f mir.Func) (int, int) {
 			continue
 		}
 		sites = sites + 1
-		if r >= 0 && r < nl && defined[r] && !shared[r] {
+		if r >= 0 && r < nl && uniq[r] {
 			unique = unique + 1
 		}
 	}
 	(sites, unique)
+}
+
+// markUniqueSetIndex marks every OSetIndex site of counted function f with
+// K = 1 when uniqueLocals proves its receiver unique, and K = 0 otherwise.
+func markUniqueSetIndex(funcs []mir.Func, f mir.Func) mir.Func {
+	let uniq = uniqueLocals(funcs, f)
+	let nl = uniq.Len()
+	let mut changed = false
+	let mut code = []mir.Ins{}
+	for ins in f.Code {
+		if ins.Op == mir.OSetIndex {
+			let r = receiverOf(ins)
+			let k = if r >= 0 && r < nl && uniq[r] { 1 } else { 0 }
+			if ins.K != k {
+				code = code.Append(mir.Ins{..ins, K: k})
+				changed = true
+				continue
+			}
+		}
+		code = code.Append(ins)
+	}
+	if !changed {
+		return f
+	}
+	mir.Func{..f, Code: code}
 }
 
 // receiverOf is the slice an OAppend or OSetIndex updates, -2 for any

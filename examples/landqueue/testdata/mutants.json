@@ -1,0 +1,654 @@
+{
+  "about": "Mutants of the landqueue example: the queue's machines and decisions held to the nine spec laws (each tied to an error of the sh queue) and their own laws, the disk store and the memory providers held to theirs (wf10 LANDQUEUE-MACHINES-STORE-AND-MEMORY-LAWS), and the landing step and its remote and check held to theirs (wf10 LANDQUEUE-LANDING-IS-A-MACHINE-STEP-UNDER-ITS-LAWS), and one pass of intake, batch and landing held to its law (wf10 LANDQUEUE-CMD-BINDS-THE-PACKAGES-AND-RUNS-ONE-PASS), and every workspace operation given the Workspace's Dir, never its Name (wf10 LANDQUEUE-WORKSPACE-IS-ONE-TYPE).",
+  "mutants": [
+    {
+      "name": "lq-head-takes-held",
+      "origin": "wf10 LANDQUEUE-MACHINES-STORE-AND-MEMORY-LAWS",
+      "file": "examples/landqueue/queue/machines.ergo",
+      "decl": "StepHead",
+      "from": "\tcase (InTrial, TakeBatch):",
+      "to": "\tcase (InTrial | Held, TakeBatch):",
+      "rule": "A batch takes a head only from InTrial: a held head never enters a batch (HeldOrRefusedHeadNeverEntersBatchOrDone).",
+      "killers": [
+        "examples/landqueue/queue:law:HeldOrRefusedHeadNeverEntersBatchOrDone"
+      ]
+    },
+    {
+      "name": "lq-head-verifies-trial",
+      "origin": "wf10 LANDQUEUE-MACHINES-STORE-AND-MEMORY-LAWS",
+      "file": "examples/landqueue/queue/machines.ergo",
+      "decl": "StepHead",
+      "from": "\tcase (InBatch, BatchGreen):",
+      "to": "\tcase (InBatch | InTrial, BatchGreen):",
+      "rule": "Only a batch's head turns Verified: a trial head a batch never ran never is (NoHeadLandsUnverifiedAndRedBatchNeverLands).",
+      "killers": [
+        "examples/landqueue/queue:law:NoHeadLandsUnverifiedAndRedBatchNeverLands"
+      ]
+    },
+    {
+      "name": "lq-queue-held-lands",
+      "origin": "wf10 LANDQUEUE-MACHINES-STORE-AND-MEMORY-LAWS",
+      "file": "examples/landqueue/queue/machines.ergo",
+      "decl": "StepQueue",
+      "from": "\tcase (Idle | Batching, LandingStarted):",
+      "to": "\tcase (Idle | Batching | QueueHeld, LandingStarted):",
+      "rule": "land.hold refuses the next landing (HoldBlocksOnlyNextLandingAndRestartConservesHeads).",
+      "killers": [
+        "examples/landqueue/queue:law:HoldBlocksOnlyNextLandingAndRestartConservesHeads"
+      ]
+    },
+    {
+      "name": "lq-watcher-running-unstoppable",
+      "origin": "wf10 LANDQUEUE-MACHINES-STORE-AND-MEMORY-LAWS",
+      "file": "examples/landqueue/queue/machines.ergo",
+      "decl": "StepWatcher",
+      "from": "\tcase (WatcherIdle | WatcherRunning, StopWatcher):",
+      "to": "\tcase (WatcherIdle, StopWatcher):",
+      "rule": "A running watcher slot stops too (WatcherLifecycle.WatcherAlwaysStoppable).",
+      "killers": [
+        "examples/landqueue/queue:law:WatcherLifecycle.WatcherAlwaysStoppable"
+      ]
+    },
+    {
+      "name": "lq-watcher-never-claims",
+      "origin": "wf10 LANDQUEUE-MACHINES-STORE-AND-MEMORY-LAWS",
+      "file": "examples/landqueue/queue/machines.ergo",
+      "decl": "StepWatcher",
+      "from": "\tcase (WatcherIdle, ClaimMain):\n\t\tmachines.Enter[WatcherState]{Next: WatcherRunning}",
+      "to": "\tcase (WatcherIdle, ClaimMain):\n\t\tmachines.Enter[WatcherState]{Next: WatcherIdle}",
+      "rule": "An idle slot's claim starts a run (WatcherLifecycle.ReachableWatcherRun).",
+      "killers": [
+        "examples/landqueue/queue:law:WatcherLifecycle.ReachableWatcherRun"
+      ]
+    },
+    {
+      "name": "lq-intake-unknown-merges",
+      "origin": "wf10 LANDQUEUE-MACHINES-STORE-AND-MEMORY-LAWS",
+      "file": "examples/landqueue/queue/decide.ergo",
+      "decl": "IntakeOnMembership",
+      "from": "\tcase MemberUnknown:\n\t\tIntakeRetry",
+      "to": "\tcase MemberUnknown:\n\t\tIntakeMerge",
+      "rule": "An unknown ancestry answer never merges a head (UnknownMembershipNeverAdvancesOrClears).",
+      "killers": [
+        "examples/landqueue/queue:law:UnknownMembershipNeverAdvancesOrClears"
+      ]
+    },
+    {
+      "name": "lq-verdict-skips-shared",
+      "origin": "wf10 LANDQUEUE-MACHINES-STORE-AND-MEMORY-LAWS",
+      "file": "examples/landqueue/queue/decide.ergo",
+      "decl": "VerdictForHead",
+      "from": "\tif explained(done) && explained(accept) && explained(shared) { UnitGreen } else { UnitRed }",
+      "to": "\tif explained(done) && explained(accept) { UnitGreen } else { UnitRed }",
+      "rule": "A red shared step keeps every head of the batch from green (NoHeadLandsUnverifiedAndRedBatchNeverLands).",
+      "killers": [
+        "examples/landqueue/queue:law:NoHeadLandsUnverifiedAndRedBatchNeverLands"
+      ]
+    },
+    {
+      "name": "lq-store-admits-unlocked",
+      "origin": "wf10 LANDQUEUE-MACHINES-STORE-AND-MEMORY-LAWS",
+      "file": "examples/landqueue/queue/decide.ergo",
+      "decl": "AdmitStoreWrite",
+      "from": "\tcase LockFree | LockHeldByOther:\n\t\tUnlocked",
+      "to": "\tcase LockFree | LockHeldByOther:\n\t\tWriteAdmitted",
+      "rule": "Every store write needs the store's lock held by its caller (StoreLockSerializesAllStateAndVerdictWrites).",
+      "killers": [
+        "examples/landqueue/queue:law:StoreLockSerializesAllStateAndVerdictWrites"
+      ]
+    },
+    {
+      "name": "lq-work-on-dirty-tree",
+      "origin": "wf10 LANDQUEUE-MACHINES-STORE-AND-MEMORY-LAWS",
+      "file": "examples/landqueue/queue/decide.ergo",
+      "decl": "AdmitWork",
+      "from": "\tif t == TreeDirty {",
+      "to": "\tif t == TreeOnlyBin {",
+      "rule": "Work never starts on a dirty tree, and ?? bin is clean (CleanLockedWorkspaceAtExpectedBaseBeforeWork).",
+      "killers": [
+        "examples/landqueue/queue:law:CleanLockedWorkspaceAtExpectedBaseBeforeWork"
+      ]
+    },
+    {
+      "name": "lq-panic-known-at-base",
+      "origin": "wf10 LANDQUEUE-MACHINES-STORE-AND-MEMORY-LAWS",
+      "file": "examples/landqueue/queue/decide.ergo",
+      "decl": "ClassifyRed",
+      "from": "\tif log != LogTestFailures || n == NamesNone {",
+      "to": "\tif n == NamesNone {",
+      "rule": "A panic, build failure, timeout or empty log is never known at the base, whatever it names (BaseRedSubtractionRequiresNamedFailuresAllAtBase).",
+      "killers": [
+        "examples/landqueue/queue:law:BaseRedSubtractionRequiresNamedFailuresAllAtBase"
+      ]
+    },
+    {
+      "name": "lq-watcher-waits-on-landing",
+      "origin": "wf10 LANDQUEUE-MACHINES-STORE-AND-MEMORY-LAWS",
+      "file": "examples/landqueue/queue/decide.ergo",
+      "decl": "WatcherMayClaim",
+      "from": "\tif q != Stopped && self == WatcherIdle { ClaimNow } else { NotNow }",
+      "to": "\tif q != Landing && q != Stopped && self == WatcherIdle { ClaimNow } else { NotNow }",
+      "rule": "A watcher never waits on a landing (PostLandingTableAndAgreeNeverWaitOnLandingOrEachOther).",
+      "killers": [
+        "examples/landqueue/queue:law:PostLandingTableAndAgreeNeverWaitOnLandingOrEachOther"
+      ]
+    },
+    {
+      "name": "lq-dirty-refusal-holds",
+      "origin": "wf10 LANDQUEUE-MACHINES-STORE-AND-MEMORY-LAWS",
+      "file": "examples/landqueue/queue/decide.ergo",
+      "decl": "QueueAfterLanding",
+      "from": "\tif e == ClaimedFailed {",
+      "to": "\tif e == ClaimedFailed || e == NotStartedDirty {",
+      "rule": "A landing refused before its claim never holds the queue (PreClaimRefusalPreservesGroupNumberAndHold).",
+      "killers": [
+        "examples/landqueue/queue:law:PreClaimRefusalPreservesGroupNumberAndHold"
+      ]
+    },
+    {
+      "name": "lq-failed-landing-keeps-group",
+      "origin": "wf10 LANDQUEUE-MACHINES-STORE-AND-MEMORY-LAWS",
+      "file": "examples/landqueue/queue/decide.ergo",
+      "decl": "Decide",
+      "from": "\t\t\treturn []Fact{GroupSpent, HoldMoved{Hold: HoldSet}}",
+      "to": "\t\t\treturn []Fact{HoldMoved{Hold: HoldSet}}",
+      "rule": "A landing that failed past its claim spends its group (LandingLandsOnlyVerifiedHeads).",
+      "killers": [
+        "examples/landqueue/queue:law:LandingLandsOnlyVerifiedHeads"
+      ]
+    },
+    {
+      "name": "lq-replay-clears-hold",
+      "origin": "wf10 LANDQUEUE-MACHINES-STORE-AND-MEMORY-LAWS",
+      "file": "examples/landqueue/queue/decide.ergo",
+      "decl": "Replay",
+      "from": "Snapshot{Heads: heads, Hold: s.Hold,",
+      "to": "Snapshot{Heads: heads, Hold: HoldClear,",
+      "rule": "A restart keeps land.hold (ReplayRollsBackBatchesAndKeepsTheRest).",
+      "killers": [
+        "examples/landqueue/queue:law:ReplayRollsBackBatchesAndKeepsTheRest"
+      ]
+    },
+    {
+      "name": "lq-result-stamp-unpadded",
+      "origin": "wf10 LANDQUEUE-MACHINES-STORE-AND-MEMORY-LAWS",
+      "file": "examples/landqueue/queue/verdicts.ergo",
+      "decl": "pad2",
+      "from": "\tif n >= 0 && n < 10 {",
+      "to": "\tif n >= 0 && n < 9 {",
+      "rule": "A results.txt stamp is two digits each side of the colon (ResultLineRoundTrips).",
+      "killers": [
+        "examples/landqueue/queue:law:ResultLineRoundTrips"
+      ]
+    },
+    {
+      "name": "lq-journal-skips-junk",
+      "origin": "wf10 LANDQUEUE-MACHINES-STORE-AND-MEMORY-LAWS",
+      "file": "examples/landqueue/store/journal.ergo",
+      "decl": "ReadLog",
+      "from": "\t\t\treturn queue.StoreFailed{Reason: \"\\(path): line \\(i + 1) is not a journal entry\"}",
+      "to": "\t\t\tcontinue",
+      "rule": "A whole journal line that is not an entry fails the load, never skipped (LoadIsTheLastWholeLineOrFails).",
+      "killers": [
+        "examples/landqueue/store:law:LoadIsTheLastWholeLineOrFails"
+      ]
+    },
+    {
+      "name": "lq-journal-takes-forged-token",
+      "origin": "wf10 LANDQUEUE-MACHINES-STORE-AND-MEMORY-LAWS",
+      "file": "examples/landqueue/store/journal.ergo",
+      "decl": "held",
+      "from": "\tif token.Key != StoreKey || !Holds(j.lock, token) {",
+      "to": "\tif token.Key != StoreKey {",
+      "rule": "A disk store write needs a token the store's lock holds now (hostStoreCheck.StoreWritesOnlyUnderItsLock).",
+      "killers": [
+        "examples/landqueue/store:law:hostStoreCheck.StoreWritesOnlyUnderItsLock"
+      ]
+    },
+    {
+      "name": "lq-memlock-other-releases",
+      "origin": "wf10 LANDQUEUE-MACHINES-STORE-AND-MEMORY-LAWS",
+      "file": "examples/landqueue/memory/memory.ergo",
+      "decl": "Release",
+      "from": "\tif holds(l, token) {",
+      "to": "\tif true {",
+      "rule": "A token of another holder releases nothing (MemoryLockExcludes).",
+      "killers": [
+        "examples/landqueue/memory:law:MemoryLockExcludes"
+      ]
+    },
+    {
+      "name": "lq-memstore-takes-unheld",
+      "origin": "wf10 LANDQUEUE-MACHINES-STORE-AND-MEMORY-LAWS",
+      "file": "examples/landqueue/memory/memory.ergo",
+      "decl": "Write",
+      "from": "\tif token.Key != StoreKey || !holds(s.lock, token) {",
+      "to": "\tif token.Key != StoreKey {",
+      "rule": "A memory store write needs the store's lock held by the token's holder (MemoryStoreWritesOnlyUnderItsLock).",
+      "killers": [
+        "examples/landqueue/memory:law:MemoryStoreWritesOnlyUnderItsLock"
+      ]
+    },
+    {
+      "name": "lq-memgit-unknown-is-no",
+      "origin": "wf10 LANDQUEUE-MACHINES-STORE-AND-MEMORY-LAWS",
+      "file": "examples/landqueue/memory/memory.ergo",
+      "decl": "IsAncestor",
+      "from": "\t\treturn queue.MemberUnknown{Reason: \"fatal: Not a valid commit name \" + ancestor}",
+      "to": "\t\treturn queue.MemberNo",
+      "rule": "Ancestry of a commit the DAG lacks is unknown, never no (AncestryIsReachabilityOrUnknown).",
+      "killers": [
+        "examples/landqueue/memory:law:AncestryIsReachabilityOrUnknown"
+      ]
+    },
+    {
+      "name": "lq-memgit-merges-dirty",
+      "origin": "wf10 LANDQUEUE-MACHINES-STORE-AND-MEMORY-LAWS",
+      "file": "examples/landqueue/memory/memory.ergo",
+      "decl": "MergeHead",
+      "from": "\tif !l.Clean {",
+      "to": "\tif false {",
+      "rule": "A merge refuses a dirty workspace (MergeTakesOnlyACleanLane).",
+      "killers": [
+        "examples/landqueue/memory:law:MergeTakesOnlyACleanLane"
+      ]
+    },
+    {
+      "name": "lq-runner-drops-timeout",
+      "origin": "wf10 LANDQUEUE-MACHINES-STORE-AND-MEMORY-LAWS",
+      "file": "examples/landqueue/memory/memory.ergo",
+      "decl": "Run",
+      "from": "TimedOut: s.Value.TimedOut, LogPath: bounds.LogPath}",
+      "to": "TimedOut: false, LogPath: bounds.LogPath}",
+      "rule": "A scripted run answers its script's timeout (ScriptedRunAnswersItsScript).",
+      "killers": [
+        "examples/landqueue/memory:law:ScriptedRunAnswersItsScript"
+      ]
+    },
+    {
+      "name": "lq-lock-release-keeps-flock",
+      "origin": "wf10 LANDQUEUE-MACHINES-STORE-AND-MEMORY-LAWS",
+      "file": "examples/landqueue/store/lock.ergo",
+      "decl": "Release",
+      "from": "\t\tl.drop(k.Value)\n",
+      "to": "\t\tlet _ = k.Value\n",
+      "rule": "Release gives the kernel lock back, so the key is free to take again (queue.Lock.AcquireExcludes, under onHost).",
+      "killers": [
+        "examples/landqueue/store:law:queue.Lock.AcquireExcludes"
+      ]
+    },
+    {
+      "name": "lq-memstore-refusal-writes",
+      "origin": "wf10 LANDQUEUE-MACHINES-STORE-AND-MEMORY-LAWS",
+      "file": "examples/landqueue/memory/memory.ergo",
+      "decl": "Write",
+      "from": "\tif token.Key != StoreKey || !holds(s.lock, token) {\n\t\treturn queue.Unlocked\n\t}\n",
+      "to": "\tif token.Key != StoreKey {\n\t\ts.snap.Set(snap)\n\t\treturn queue.Unlocked\n\t}\n\tif !holds(s.lock, token) {\n\t\treturn queue.Unlocked\n\t}\n",
+      "rule": "A write refused Unlocked changes nothing (queue.Store.WriteIsLoadedOrChangesNothing, for memory.Store).",
+      "killers": [
+        "examples/landqueue/memory:law:queue.Store.WriteIsLoadedOrChangesNothing"
+      ]
+    },
+    {
+      "name": "lq-git-unresolved-tip-reads-no",
+      "origin": "wf10 LANDQUEUE-GIT-TRIAL-AND-INTAKE",
+      "file": "examples/landqueue/git/git.ergo",
+      "decl": "IsAncestor",
+      "from": "\tlet t = resolve(g, repo, tip) catch {\n\tcase queue.GitFailed as f:\n\t\treturn queue.MemberUnknown{Reason: f.Reason}\n",
+      "to": "\tlet t = resolve(g, repo, tip) catch {\n\tcase queue.GitFailed:\n\t\treturn queue.MemberNo\n",
+      "rule": "A tip git cannot resolve is MemberUnknown, never MemberNo (the 3-valued ancestry).",
+      "killers": [
+        "examples/landqueue/git:IsAncestorDistinguishesNoFromUnknown"
+      ]
+    },
+    {
+      "name": "lq-git-derived-conflict-aborts",
+      "origin": "wf10 LANDQUEUE-GIT-TRIAL-AND-INTAKE",
+      "file": "examples/landqueue/git/git.ergo",
+      "decl": "MergeHead",
+      "from": "\tif sources.Len() > 0 {\n",
+      "to": "\tif conflicted.Len() > 0 {\n",
+      "rule": "A conflict only in derived files keeps ours and merges (trial-add.sh).",
+      "killers": [
+        "examples/landqueue/git:TrialMergeKeepsDerivedOursAndAbortsSourceConflict"
+      ]
+    },
+    {
+      "name": "lq-git-source-conflict-left-open",
+      "origin": "wf10 LANDQUEUE-GIT-TRIAL-AND-INTAKE",
+      "file": "examples/landqueue/git/git.ergo",
+      "decl": "MergeHead",
+      "from": "\tif sources.Len() > 0 {\n\t\ttry abort(g, lane)\n",
+      "to": "\tif sources.Len() > 0 {\n",
+      "rule": "A source conflict is aborted: the trial stays clean at its tip.",
+      "killers": [
+        "examples/landqueue/git:TrialMergeKeepsDerivedOursAndAbortsSourceConflict"
+      ]
+    },
+    {
+      "name": "lq-intake-oracle-loss-passes",
+      "origin": "wf10 LANDQUEUE-GIT-TRIAL-AND-INTAKE",
+      "file": "examples/landqueue/intake/oracle.ergo",
+      "decl": "OracleLosses",
+      "from": "\t\t\t\tif lost.Len() > 0 {\n",
+      "to": "\t\t\t\tif lost.Len() > 1 {\n",
+      "rule": "An oracle row that loses one killer holds the head (ruling 23).",
+      "killers": [
+        "examples/landqueue/intake:IntakeHoldsOracleRowLossAndEmptyDiff"
+      ]
+    },
+    {
+      "name": "lq-intake-empty-diff-merges",
+      "origin": "wf10 LANDQUEUE-GIT-TRIAL-AND-INTAKE",
+      "file": "examples/landqueue/intake/intake.ergo",
+      "decl": "Classify",
+      "from": "\tif names.Len() == 0 {\n",
+      "to": "\tif names.Len() < 0 {\n",
+      "rule": "A head that changes no file against main is EMPTY, never merged.",
+      "killers": [
+        "examples/landqueue/intake:IntakeHoldsOracleRowLossAndEmptyDiff"
+      ]
+    },
+    {
+      "name": "lq-trial-prune-asks-backwards",
+      "origin": "wf10 LANDQUEUE-GIT-TRIAL-AND-INTAKE",
+      "file": "examples/landqueue/intake/trial.ergo",
+      "decl": "keeps",
+      "from": "\t\tmatch queue.PruneOnDrop(queue.Git.IsAncestor(repo, h, x.Commit)) {\n",
+      "to": "\t\tmatch queue.PruneOnDrop(queue.Git.IsAncestor(repo, x.Commit, h)) {\n",
+      "rule": "A rebuild withholds every head the held commit stands under, not the heads under it.",
+      "killers": [
+        "examples/landqueue/intake:TrialRebuildDropsHeldAndItsDescendants"
+      ]
+    },
+    {
+      "name": "lq-brief-keeps-ledger-pattern",
+      "origin": "wf10 LANDQUEUE-GIT-TRIAL-AND-INTAKE",
+      "file": "examples/landqueue/intake/briefs.ergo",
+      "decl": "ReadBrief",
+      "from": "\t\t\t\tlet kept = strings.ReplaceAll(strings.ReplaceAll(l, \"|TestStdLawLedger\", \"\"), \"TestStdLawLedger|\", \"\")\n",
+      "to": "\t\t\t\tlet kept = l\n",
+      "rule": "The std law ledger test leaves a unit's -run pattern (a shared check of the batch).",
+      "killers": [
+        "examples/landqueue/intake:BriefGivesDoneAndWrappedAcceptLines"
+      ]
+    },
+    {
+      "name": "lq-brief-double-dollar-passes",
+      "origin": "wf10 LANDQUEUE-GIT-TRIAL-AND-INTAKE",
+      "file": "examples/landqueue/intake/briefs.ergo",
+      "decl": "ReadBrief",
+      "from": "\t\t\t\tif strings.Contains(kept, \"$\"+\"{\") || strings.Contains(kept, \"$$\") {\n",
+      "to": "\t\t\t\tif strings.Contains(kept, \"$\"+\"{\") {\n",
+      "rule": "An accept line with a double dollar, which systemd-run rewrites, refuses the brief.",
+      "killers": [
+        "examples/landqueue/intake:BriefGivesDoneAndWrappedAcceptLines"
+      ]
+    },
+    {
+      "name": "lq-slot-gate-off-by-one",
+      "origin": "wf10 LANDQUEUE-BOUNDED-RUNNER-AND-BATCH-VERIFIER",
+      "file": "examples/landqueue/runner/slots.ergo",
+      "decl": "Admit",
+      "from": "\tif load >= gate {",
+      "to": "\tif load > gate {",
+      "rule": "A load at its gate admits no run (waitload5.sh:8: load -lt gate) (SlotPoolAdmitsAtMostPoolWidthAndRespectsLoadGate).",
+      "killers": [
+        "examples/landqueue/runner:law:SlotPoolAdmitsAtMostPoolWidthAndRespectsLoadGate"
+      ]
+    },
+    {
+      "name": "lq-basereds-unfinished-residue",
+      "origin": "wf10 LANDQUEUE-BOUNDED-RUNNER-AND-BATCH-VERIFIER",
+      "file": "examples/landqueue/batch/basereds.ergo",
+      "decl": "Names",
+      "from": "\t\tif !finished(log) {",
+      "to": "\t\tif false {",
+      "rule": "A residue log names its rules only once its run says residue: N of M rules; an unfinished run is an unnamed red, never subtracted (BaseRedsSubtractsOnlyWhenAllNamedFailuresMatchBase).",
+      "killers": [
+        "examples/landqueue/batch:law:BaseRedsSubtractsOnlyWhenAllNamedFailuresMatchBase"
+      ]
+    },
+    {
+      "name": "lq-runskip-old-row",
+      "origin": "wf10 LANDQUEUE-BOUNDED-RUNNER-AND-BATCH-VERIFIER",
+      "file": "examples/landqueue/batch/accept.ergo",
+      "decl": "RunSkip",
+      "from": "\t\tif n != \"\" && !slices.Contains(judged, pkg+\" \"+n) {",
+      "to": "\t\tif false {",
+      "rule": "A mutants line naming a row the shared step did not judge runs (run-skip.sh:17-18) (RunSkipRequiresAllNamedRowsJudgedFreshAtHead).",
+      "killers": [
+        "examples/landqueue/batch:law:RunSkipRequiresAllNamedRowsJudgedFreshAtHead"
+      ]
+    },
+    {
+      "name": "lq-batch-never-holds",
+      "origin": "wf10 LANDQUEUE-BOUNDED-RUNNER-AND-BATCH-VERIFIER",
+      "file": "examples/landqueue/batch/batch.ergo",
+      "decl": "shared",
+      "from": "\t\t\tbad = true",
+      "to": "\t\t\tbad = bad",
+      "rule": "A shared step red and unexplained by the base holds the heads whose own lines are green: HELD, not GREEN (myrunC.sh:45,71) (BatchVerifiesGreenHoldsNewSharedRedAndSubtractsBaseRed).",
+      "killers": [
+        "examples/landqueue/batch:law:BatchVerifiesGreenHoldsNewSharedRedAndSubtractsBaseRed"
+      ]
+    },
+    {
+      "name": "lq-land-candidate-drops-heads",
+      "origin": "wf10 LANDQUEUE-LANDING-IS-A-MACHINE-STEP-UNDER-ITS-LAWS",
+      "file": "examples/landqueue/land/land.ergo",
+      "decl": "underLock",
+      "from": "\tfor h in heads {\n\t\tlet next = queue.Git.MergeHead(ws.Dir, h) catch {",
+      "to": "\tfor h in heads.Slice(0, 1) {\n\t\tlet next = queue.Git.MergeHead(ws.Dir, h) catch {",
+      "rule": "The candidate main moves to holds every claimed Verified head, not a part of them (LandingMovesMainOnlyToACheckedCandidateOfClaimedVerifiedHeads).",
+      "killers": [
+        "examples/landqueue/land:law:LandingMovesMainOnlyToACheckedCandidateOfClaimedVerifiedHeads"
+      ]
+    },
+    {
+      "name": "lq-land-diverged-claims",
+      "origin": "wf10 LANDQUEUE-LANDING-IS-A-MACHINE-STEP-UNDER-ITS-LAWS",
+      "file": "examples/landqueue/land/land.ergo",
+      "decl": "underLock",
+      "from": "\tif origin != main {",
+      "to": "\tif false {",
+      "rule": "A remote whose main is not the hub's refuses the landing before its claim: no group spent, no hold, no results line (land509f.sh:10; PreClaimGuardOrHoldMovesNothing).",
+      "killers": [
+        "examples/landqueue/land:law:PreClaimGuardOrHoldMovesNothing"
+      ]
+    },
+    {
+      "name": "lq-land-refused-push-lands",
+      "origin": "wf10 LANDQUEUE-LANDING-IS-A-MACHINE-STEP-UNDER-ITS-LAWS",
+      "file": "examples/landqueue/land/land.ergo",
+      "decl": "underLock",
+      "from": "\t\treturn end(b, candidate, queue.ClaimedFailed, \"push: \"+f.Reason, \"\")",
+      "to": "\t\treturn end(b, candidate, queue.ClaimedLanded, \"push: \"+f.Reason, \"\")",
+      "rule": "A push that failed after the claim holds the queue and keeps its heads Verified, never Landed (mq.sh:19-21; FailureAfterClaimHoldsAndKeepsItsHeadsVerified).",
+      "killers": [
+        "examples/landqueue/land:law:FailureAfterClaimHoldsAndKeepsItsHeadsVerified"
+      ]
+    },
+    {
+      "name": "lq-land-keeps-land-lock",
+      "origin": "wf10 LANDQUEUE-LANDING-IS-A-MACHINE-STEP-UNDER-ITS-LAWS",
+      "file": "examples/landqueue/land/land.ergo",
+      "decl": "Land",
+      "from": "\tlet l = underLock(c, s)\n\tqueue.Lock.Release(token)\n",
+      "to": "\tlet l = underLock(c, s)\n\tlet _ = token\n",
+      "rule": "land.lock is free after every landing's end (LandQueue.tla SingleWriterLock; LandingWorksOnlyUnderLandLockInACleanLaneAtMain).",
+      "killers": [
+        "examples/landqueue/land:law:LandingWorksOnlyUnderLandLockInACleanLaneAtMain"
+      ]
+    },
+    {
+      "name": "lq-land-memory-push-unleased",
+      "origin": "wf10 LANDQUEUE-LANDING-IS-A-MACHINE-STEP-UNDER-ITS-LAWS",
+      "file": "examples/landqueue/memory/remote.ergo",
+      "decl": "Push",
+      "from": "\tif at != old {",
+      "to": "\tif false {",
+      "rule": "The memory remote moves main only from the push's old (queue.Remote.PushMovesMainOnlyFromWhereItWas).",
+      "killers": [
+        "examples/landqueue/memory:law:queue.Remote.PushMovesMainOnlyFromWhereItWas"
+      ]
+    },
+    {
+      "name": "lq-land-git-push-unleased",
+      "origin": "wf10 LANDQUEUE-LANDING-IS-A-MACHINE-STEP-UNDER-ITS-LAWS",
+      "file": "examples/landqueue/git/remote.ergo",
+      "decl": "",
+      "from": "\tif at != old {",
+      "to": "\tif false {",
+      "rule": "A git push of the commit main is at with a stale lease is up to date, not refused, so the host remote refuses a stale old itself (queue.Remote.PushMovesMainOnlyFromWhereItWas on a bare remote).",
+      "killers": [
+        "examples/landqueue/git:law:queue.Remote.PushMovesMainOnlyFromWhereItWas"
+      ]
+    },
+    {
+      "name": "lq-land-check-unrunnable-passes",
+      "origin": "wf10 LANDQUEUE-LANDING-IS-A-MACHINE-STEP-UNDER-ITS-LAWS",
+      "file": "examples/landqueue/runner/check.ergo",
+      "decl": "lineEnd",
+      "from": "\tcase queue.GitFailed as f:\n\t\treturn text + \" (cannot run: \" + f.Reason + \")\"",
+      "to": "\tcase queue.GitFailed:\n\t\treturn \"\"",
+      "rule": "A check line that cannot run is a failed line, never a pass (queue.MergeCheck.CheckPassesExactlyWhenNoLineFailed).",
+      "killers": [
+        "examples/landqueue/runner:law:queue.MergeCheck.CheckPassesExactlyWhenNoLineFailed"
+      ]
+    },
+    {
+      "name": "lq-pass-later-holds",
+      "origin": "wf10 LANDQUEUE-CMD-BINDS-THE-PACKAGES-AND-RUNS-ONE-PASS",
+      "file": "examples/landqueue/daemon/pass.ergo",
+      "decl": "Pass",
+      "from": "\t\t\tlines = lines.Append(\"INTAKE \\(l.Head.Branch) \\(l.Head.Commit) LATER: \\(l.Why)\")",
+      "to": "\t\t\tlines = lines.Append(\"INTAKE \\(l.Head.Branch) \\(l.Head.Commit) LATER: \\(l.Why)\")\n\t\t\tfacts = facts.Concat(try decide(c, queue.WriteIntake, queue.IntakeHead{Head: l.Head.Commit, Class: queue.IntakeHold, Member: queue.MemberNo}, []string{}))",
+      "rule": "A head intake leaves for later (trial.lock held) is written nowhere: a pass records only what intake decided (OnePassLosesNoHeadAndRecordsWhatItDecided).",
+      "killers": [
+        "examples/landqueue/daemon:law:OnePassLosesNoHeadAndRecordsWhatItDecided"
+      ]
+    },
+    {
+      "name": "lq-workspace-name-passed-to-git",
+      "origin": "wf10 LANDQUEUE-WORKSPACE-IS-ONE-TYPE",
+      "file": "examples/landqueue/batch/batch.ergo",
+      "decl": "Verify",
+      "from": "\tlet at = queue.Git.Head(dir) catch {",
+      "to": "\tlet at = queue.Git.Head(lane) catch {",
+      "rule": "A batch reads its workspace's HEAD at the Workspace's Dir, never at its bare name: with workspaces anywhere but '.', the name is no directory git can read.",
+      "killers": [
+        "examples/landqueue/batch:law:BatchVerifiesGreenHoldsNewSharedRedAndSubtractsBaseRed"
+      ]
+    },
+    {
+      "name": "lq-workspace-name-admits-landing",
+      "origin": "wf10 LANDQUEUE-WORKSPACE-IS-ONE-TYPE",
+      "file": "examples/landqueue/land/land.ergo",
+      "decl": "admitLane",
+      "from": "\tlet clean = queue.Git.IsClean(ws.Dir) catch {",
+      "to": "\tlet clean = queue.Git.IsClean(ws.Name) catch {",
+      "rule": "A landing asks whether lq-land-N is clean at its Dir, never at its name (LandingMovesMainOnlyToACheckedCandidateOfClaimedVerifiedHeads).",
+      "killers": [
+        "examples/landqueue/land:law:LandingMovesMainOnlyToACheckedCandidateOfClaimedVerifiedHeads"
+      ]
+    },
+    {
+      "name": "lq-workspace-name-merges-landing",
+      "origin": "wf10 LANDQUEUE-WORKSPACE-IS-ONE-TYPE",
+      "file": "examples/landqueue/land/land.ergo",
+      "decl": "underLock",
+      "from": "\t\tlet next = queue.Git.MergeHead(ws.Dir, h) catch {",
+      "to": "\t\tlet next = queue.Git.MergeHead(ws.Name, h) catch {",
+      "rule": "A landing merges each Verified head into lq-land-N at its Dir, never at its name (LandingMovesMainOnlyToACheckedCandidateOfClaimedVerifiedHeads).",
+      "killers": [
+        "examples/landqueue/land:law:LandingMovesMainOnlyToACheckedCandidateOfClaimedVerifiedHeads"
+      ]
+    },
+    {
+      "name": "lq-land-fetch-skipped",
+      "origin": "wf10 LANDQUEUE-HUB-FETCHES-CLONE-CANDIDATE-BEFORE-PUSH",
+      "file": "examples/landqueue/land/land.ergo",
+      "decl": "underLock",
+      "from": "\tqueue.Git.FetchCommit(c.Hub, ws.Dir, candidate) catch {\n\tcase queue.GitFailed as f:\n\t\treturn end(b, candidate, queue.ClaimedFailed, \"fetch: \"+f.Reason, \"\")\n\t}",
+      "to": "\tlet _ = candidate",
+      "rule": "A landing fetches its candidate from the landing workspace into the hub before pushing or moving the hub's main: a workspace's separate object store has commits the hub lacks (LandingMovesMainOnlyToACheckedCandidateOfClaimedVerifiedHeads, one-pass).",
+      "killers": [
+        "examples/landqueue/land:law:LandingMovesMainOnlyToACheckedCandidateOfClaimedVerifiedHeads",
+        "examples/landqueue:case:one-pass"
+      ]
+    },
+    {
+      "name": "lq-store-records-not-read-on-empty-intake",
+      "origin": "LANDQUEUE-STORE-KEEPS-HEAD-RECORDS",
+      "file": "examples/landqueue/daemon/pass.ergo",
+      "decl": "batchOf",
+      "from": "\tfor h in slices.Sorted(maps.Keys(s.Records)) {",
+      "to": "\tfor h in slices.Sorted(maps.Keys(queue.Fresh().Records)) {",
+      "rule": "A pass batches every InTrial head the store keeps a record of, not only the heads it is given: a restart's pass with no head batches and lands the heads an earlier pass left InTrial (RestartPassBatchesStoredInTrialHeads).",
+      "killers": [
+        "examples/landqueue/daemon:law:RestartPassBatchesStoredInTrialHeads"
+      ]
+    },
+    {
+      "name": "lq-verdicts-shared-red-unparsed",
+      "origin": "LANDQUEUE-VERDICTS-PARSE-UNIT-SHARED-RED-GAP-AND-AFTER",
+      "file": "examples/landqueue/queue/verdicts.ergo",
+      "decl": "numbered",
+      "from": "\tif head == \"BATCH q\" && strings.HasPrefix(after, \" SHARED RED\") {",
+      "to": "\tif head == \"BATCH q\" && strings.HasPrefix(after, \" SHARED RED!\") {",
+      "rule": "ParseResult reads BATCH qN SHARED RED back as SharedRedLine: a shared-red line is a results event, not an unknown line (ResultLineRoundTrips).",
+      "killers": [
+        "examples/landqueue/queue:law:ResultLineRoundTrips"
+      ]
+    },
+    {
+      "name": "lq-intake-trialcheck-does-not-rollback",
+      "origin": "LANDQUEUE-INTAKE-CHECKS-TRIAL-MERGE-BEFORE-COMMIT",
+      "file": "examples/landqueue/intake/intake.ergo",
+      "decl": "Classify",
+      "from": "\tif newReds.Len() > 0 {",
+      "to": "\tif newReds.Len() > 1 {",
+      "rule": "A trial candidate whose check adds one new red line is dropped and the head held with the trial tip kept (IntakeRefusesHeadThatAddsATrialRedAndKeepsTrialTip).",
+      "killers": [
+        "examples/landqueue/intake:law:IntakeRefusesHeadThatAddsATrialRedAndKeepsTrialTip"
+      ]
+    },
+    {
+      "name": "lq-intake-command-records-refused-class-as-in",
+      "origin": "LANDQUEUE-CMD-INTAKE-TAKES-HEADS-AND-RUNS-NOTHING-ELSE",
+      "file": "examples/landqueue/cmd/landqueue/intake.ergo",
+      "decl": "intakeRunCommand",
+      "from": "\t\t\ttry intakeStore(queue.WriteIntake, queue.IntakeHead{Head: k.Head.Commit, Class: k.Class, Member: queue.MemberNo, Record: intakeRecordOf(k.Head)}, wait)",
+      "to": "\t\t\ttry intakeStore(queue.WriteIntake, queue.IntakeHead{Head: k.Head.Commit, Class: queue.IntakeIn, Member: queue.MemberNo, Record: intakeRecordOf(k.Head)}, wait)",
+      "rule": "The intake command records a classified head with its own class: a refused head is not stored as IN, where a pass would batch it (IntakeCommandTakesHeadsAndRunsNoBatchOrLanding).",
+      "killers": [
+        "examples/landqueue/cmd/landqueue:law:IntakeCommandTakesHeadsAndRunsNoBatchOrLanding"
+      ]
+    },
+    {
+      "name": "lq-merge-regenerated-left-pass",
+      "origin": "LANDQUEUE-INTAKE-REGENERATES-DERIVED-FILES-IN-THE-MERGE",
+      "file": "examples/landqueue/memory/memory.ergo",
+      "decl": "MergeCandidate",
+      "from": "\tif left.Len() > 0 {",
+      "to": "\tif left.Len() > 1 {",
+      "rule": "A tracked file left unstaged after the generator commands refuses the head naming the file (MergeStagesWhatTheGeneratorsRewriteOrRefusesTheHeadByName).",
+      "killers": [
+        "examples/landqueue/memory:law:MergeStagesWhatTheGeneratorsRewriteOrRefusesTheHeadByName"
+      ]
+    },
+    {
+      "name": "lq-git-regen-left-pass",
+      "origin": "LANDQUEUE-INTAKE-REGENERATES-DERIVED-FILES-IN-THE-MERGE",
+      "file": "examples/landqueue/git/git.ergo",
+      "decl": "regenerate",
+      "from": "\tif left.Len() > 0 {",
+      "to": "\tif left.Len() > 1 {",
+      "rule": "A tracked file left unstaged after the generator commands refuses the candidate naming the file (MergeCandidateRegeneratesDerivedOrRefusesUnstagedByName).",
+      "killers": [
+        "examples/landqueue/git:MergeCandidateRegeneratesDerivedOrRefusesUnstagedByName"
+      ]
+    }
+  ]
+}

@@ -18,6 +18,17 @@ func noteKind(prog mut Program, pkg uint32, k int) {
 	prog.KindsSeen[at] = prog.KindsSeen[at] + uint32(1)
 }
 
+// NoteKindCountsEachCompile states what noteKind keeps: two compiles of a
+// kind read "=2", a kind compiled not at all is absent, and each package
+// counts apart.
+law NoteKindCountsEachCompile() {
+	let mut prog = NewProgram()
+	noteKind(&prog, uint32(0), int(syntax.KIdent))
+	noteKind(&prog, uint32(0), int(syntax.KIdent))
+	noteKind(&prog, uint32(1), patternBase+int(PatBind))
+	KindsCompiled(prog, uint32(0)) == "KIdent=2" && KindsCompiled(prog, uint32(1)) == "PatBind=1" && KindsCompiled(prog, uint32(2)) == ""
+}
+
 // KindsCompiled is how often the compiler compiled each kind of
 // expression, statement and pattern in package pkg, as `Name=count` in
 // kind order, the kinds compiled at least once: the counter a generated

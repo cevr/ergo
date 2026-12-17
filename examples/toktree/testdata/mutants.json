@@ -5,7 +5,7 @@
       "name": "toktree-start-after-scan", "origin": "wf10 SL1",
       "file": "examples/toktree/token/token.ergo",
       "from": "dense.Push(&t.start, uint32(start))",
-      "to": "dense.Push(&t.start, uint32(i))",
+      "to": "dense.Push(&t.start, uint32(start+1))",
       "rule": "A token's start is its first byte, not the byte after it (law token.StartsAdvance).",
       "killers": ["examples:toktree"]
     },

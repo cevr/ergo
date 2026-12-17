@@ -1,0 +1,405 @@
+import json
+import jsonschema
+import option
+import rpc
+import scope
+import sync
+import github.com/cevr/ergo/modules/render/api
+import github.com/cevr/ergo/modules/render/query
+import github.com/cevr/ergo/modules/render/raster
+
+// Request is one call of api.Api: a variant per operation, whose fields
+// are the operation's parameters. It is the request every transport carries.
+type Request = FrameRequest{Draw api.Draw} | HitTestRequest{Pixel api.Pixel} | TreeRequest{Draw api.Draw}
+
+// Op is an operation of api.Api: what a policy matches on.
+type Op = FrameOp{} | HitTestOp{} | TreeOp{}
+
+// Reply is the value of an operation: a variant per operation.
+type Reply = FrameReply{Value api.Picture} | HitTestReply{Value option.Option[query.Hit]} | TreeReply{Value []api.Shown}
+
+// Failure is a failure of an operation: a variant per failure type of
+// any row, named like the type (its JSON tag).
+type Failure = InvalidSize{E raster.InvalidSize}
+
+// Outcome is what one call ends in: its operation's value or one of
+// its failures.
+type Outcome = Done{Reply Reply} | Rejected{Failure Failure}
+
+// OpOf is the operation r calls.
+func OpOf(r Request) Op {
+	match r {
+	case FrameRequest:
+		FrameOp
+	case HitTestRequest:
+		HitTestOp
+	case TreeRequest:
+		TreeOp
+	}
+}
+
+// Name is op's name on every transport: the operation's, in kebab case.
+func Name(op Op) string {
+	match op {
+	case FrameOp:
+		"frame"
+	case HitTestOp:
+		"hit-test"
+	case TreeOp:
+		"tree"
+	}
+}
+
+// Doc is what op does: its doc comment, or its signature.
+func Doc(op Op) string {
+	match op {
+	case FrameOp:
+		"Frame paints a scene into a frame of the size asked."
+	case HitTestOp:
+		"HitTest is the node that paints a pixel of the frame last, and the part of it shown, or none when no node paints it."
+	case TreeOp:
+		"Tree is every node of a scene in paint order, each with its kind, its depth and the bounds the frame shows of it."
+	}
+}
+
+// Schema is the JSON schema of op's arguments: an object whose keys are
+// its parameters' JSON keys, or the fields of its one record parameter.
+func Schema(op Op) json.Value {
+	match op {
+	case FrameOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"scene\":{\"type\":\"object\",\"properties\":{\"clear\":{\"type\":\"string\",\"description\":\"RGBA is an sRGB colour with straight (not premultiplied) alpha, a byte each: std ui's Color layout. A is 255 for an opaque colour. Its wire form is its Hex text, read back by any CSS colour (ParseRGBA).\"},\"nodes\":{\"type\":\"array\",\"items\":{\"$ref\":\"#/$defs/github.com~1cevr~1ergo~1modules~1render~1scene.Node\"}}},\"required\":[\"clear\",\"nodes\"],\"description\":\"Scene is what to draw: nodes in paint order over a clear colour.\"},\"w\":{\"type\":\"integer\",\"description\":\"W is the frame's width in pixels, 1 to 8192.\"},\"h\":{\"type\":\"integer\",\"description\":\"H is the frame's height in pixels, 1 to 8192.\"}},\"required\":[\"scene\",\"w\",\"h\"],\"description\":\"Draw asks for a W by H frame of Scene.\",\"$defs\":{\"github.com/cevr/ergo/modules/render/scene.Node\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"prim\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Fill\"},\"bounds\":{\"type\":\"object\",\"properties\":{\"x0\":{\"type\":\"integer\"},\"y0\":{\"type\":\"integer\"},\"x1\":{\"type\":\"integer\"},\"y1\":{\"type\":\"integer\"}},\"required\":[\"x0\",\"y0\",\"x1\",\"y1\"],\"description\":\"Rect is the pixels from X0, Y0 up to X1, Y1, the ends excluded.\"},\"color\":{\"type\":\"string\",\"description\":\"RGBA is an sRGB colour with straight (not premultiplied) alpha, a byte each: std ui's Color layout. A is 255 for an opaque colour. Its wire form is its Hex text, read back by any CSS colour (ParseRGBA).\"}},\"required\":[\"_tag\",\"bounds\",\"color\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Clip\"},\"bounds\":{\"type\":\"object\",\"properties\":{\"x0\":{\"type\":\"integer\"},\"y0\":{\"type\":\"integer\"},\"x1\":{\"type\":\"integer\"},\"y1\":{\"type\":\"integer\"}},\"required\":[\"x0\",\"y0\",\"x1\",\"y1\"],\"description\":\"Rect is the pixels from X0, Y0 up to X1, Y1, the ends excluded.\"},\"children\":{\"type\":\"array\",\"items\":{\"$ref\":\"#/$defs/github.com~1cevr~1ergo~1modules~1render~1scene.Node\"}}},\"required\":[\"_tag\",\"bounds\",\"children\"]}],\"description\":\"Primitive is what a node draws: Fill paints Bounds in Color; Clip paints Children shown only inside Bounds. A rectangle holds the pixels x, y with X0 \\u003c= x \\u003c X1 and Y0 \\u003c= y \\u003c Y1.\"}},\"required\":[\"id\",\"prim\"],\"description\":\"Node is one item of a scene, named by Id to queries.\"}}}")
+	case HitTestOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"scene\":{\"type\":\"object\",\"properties\":{\"clear\":{\"type\":\"string\",\"description\":\"RGBA is an sRGB colour with straight (not premultiplied) alpha, a byte each: std ui's Color layout. A is 255 for an opaque colour. Its wire form is its Hex text, read back by any CSS colour (ParseRGBA).\"},\"nodes\":{\"type\":\"array\",\"items\":{\"$ref\":\"#/$defs/github.com~1cevr~1ergo~1modules~1render~1scene.Node\"}}},\"required\":[\"clear\",\"nodes\"],\"description\":\"Scene is what is drawn: nodes in paint order over a clear colour.\"},\"w\":{\"type\":\"integer\",\"description\":\"W is the frame's width in pixels, 1 to 8192.\"},\"h\":{\"type\":\"integer\",\"description\":\"H is the frame's height in pixels, 1 to 8192.\"},\"x\":{\"type\":\"integer\",\"description\":\"X is the pixel's column, 0 at the left; outside the frame no node paints it.\"},\"y\":{\"type\":\"integer\",\"description\":\"Y is the pixel's row, 0 at the top; outside the frame no node paints it.\"}},\"required\":[\"scene\",\"w\",\"h\",\"x\",\"y\"],\"description\":\"Pixel asks about pixel X, Y of a W by H frame of Scene.\",\"$defs\":{\"github.com/cevr/ergo/modules/render/scene.Node\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"prim\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Fill\"},\"bounds\":{\"type\":\"object\",\"properties\":{\"x0\":{\"type\":\"integer\"},\"y0\":{\"type\":\"integer\"},\"x1\":{\"type\":\"integer\"},\"y1\":{\"type\":\"integer\"}},\"required\":[\"x0\",\"y0\",\"x1\",\"y1\"],\"description\":\"Rect is the pixels from X0, Y0 up to X1, Y1, the ends excluded.\"},\"color\":{\"type\":\"string\",\"description\":\"RGBA is an sRGB colour with straight (not premultiplied) alpha, a byte each: std ui's Color layout. A is 255 for an opaque colour. Its wire form is its Hex text, read back by any CSS colour (ParseRGBA).\"}},\"required\":[\"_tag\",\"bounds\",\"color\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Clip\"},\"bounds\":{\"type\":\"object\",\"properties\":{\"x0\":{\"type\":\"integer\"},\"y0\":{\"type\":\"integer\"},\"x1\":{\"type\":\"integer\"},\"y1\":{\"type\":\"integer\"}},\"required\":[\"x0\",\"y0\",\"x1\",\"y1\"],\"description\":\"Rect is the pixels from X0, Y0 up to X1, Y1, the ends excluded.\"},\"children\":{\"type\":\"array\",\"items\":{\"$ref\":\"#/$defs/github.com~1cevr~1ergo~1modules~1render~1scene.Node\"}}},\"required\":[\"_tag\",\"bounds\",\"children\"]}],\"description\":\"Primitive is what a node draws: Fill paints Bounds in Color; Clip paints Children shown only inside Bounds. A rectangle holds the pixels x, y with X0 \\u003c= x \\u003c X1 and Y0 \\u003c= y \\u003c Y1.\"}},\"required\":[\"id\",\"prim\"],\"description\":\"Node is one item of a scene, named by Id to queries.\"}}}")
+	case TreeOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"scene\":{\"type\":\"object\",\"properties\":{\"clear\":{\"type\":\"string\",\"description\":\"RGBA is an sRGB colour with straight (not premultiplied) alpha, a byte each: std ui's Color layout. A is 255 for an opaque colour. Its wire form is its Hex text, read back by any CSS colour (ParseRGBA).\"},\"nodes\":{\"type\":\"array\",\"items\":{\"$ref\":\"#/$defs/github.com~1cevr~1ergo~1modules~1render~1scene.Node\"}}},\"required\":[\"clear\",\"nodes\"],\"description\":\"Scene is what to draw: nodes in paint order over a clear colour.\"},\"w\":{\"type\":\"integer\",\"description\":\"W is the frame's width in pixels, 1 to 8192.\"},\"h\":{\"type\":\"integer\",\"description\":\"H is the frame's height in pixels, 1 to 8192.\"}},\"required\":[\"scene\",\"w\",\"h\"],\"description\":\"Draw asks for a W by H frame of Scene.\",\"$defs\":{\"github.com/cevr/ergo/modules/render/scene.Node\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"prim\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Fill\"},\"bounds\":{\"type\":\"object\",\"properties\":{\"x0\":{\"type\":\"integer\"},\"y0\":{\"type\":\"integer\"},\"x1\":{\"type\":\"integer\"},\"y1\":{\"type\":\"integer\"}},\"required\":[\"x0\",\"y0\",\"x1\",\"y1\"],\"description\":\"Rect is the pixels from X0, Y0 up to X1, Y1, the ends excluded.\"},\"color\":{\"type\":\"string\",\"description\":\"RGBA is an sRGB colour with straight (not premultiplied) alpha, a byte each: std ui's Color layout. A is 255 for an opaque colour. Its wire form is its Hex text, read back by any CSS colour (ParseRGBA).\"}},\"required\":[\"_tag\",\"bounds\",\"color\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Clip\"},\"bounds\":{\"type\":\"object\",\"properties\":{\"x0\":{\"type\":\"integer\"},\"y0\":{\"type\":\"integer\"},\"x1\":{\"type\":\"integer\"},\"y1\":{\"type\":\"integer\"}},\"required\":[\"x0\",\"y0\",\"x1\",\"y1\"],\"description\":\"Rect is the pixels from X0, Y0 up to X1, Y1, the ends excluded.\"},\"children\":{\"type\":\"array\",\"items\":{\"$ref\":\"#/$defs/github.com~1cevr~1ergo~1modules~1render~1scene.Node\"}}},\"required\":[\"_tag\",\"bounds\",\"children\"]}],\"description\":\"Primitive is what a node draws: Fill paints Bounds in Color; Clip paints Children shown only inside Bounds. A rectangle holds the pixels x, y with X0 \\u003c= x \\u003c X1 and Y0 \\u003c= y \\u003c Y1.\"}},\"required\":[\"id\",\"prim\"],\"description\":\"Node is one item of a scene, named by Id to queries.\"}}}")
+	}
+}
+
+// ReplySchema is the JSON schema of op's reply: the value of its done
+// Outcome, null for an operation with no value.
+func ReplySchema(op Op) json.Value {
+	match op {
+	case FrameOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"w\":{\"type\":\"integer\",\"description\":\"W is the frame's width in pixels.\"},\"h\":{\"type\":\"integer\",\"description\":\"H is the frame's height in pixels.\"},\"pix\":{\"type\":\"array\",\"items\":{\"type\":\"integer\"},\"description\":\"Pix is 4*W*H bytes: red, green, blue, alpha (premultiplied) of each pixel, rows from the top.\"}},\"required\":[\"w\",\"h\",\"pix\"],\"description\":\"Picture is a W by H frame: Pix holds 4*W*H bytes, a pixel's red, green, blue and alpha in rows from the top, alpha premultiplied, as the Renderer paints it. A surface that writes a file (a PNG) encodes it.\"}")
+	case HitTestOp:
+		json.Literal("{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"shown\":{\"type\":\"object\",\"properties\":{\"x0\":{\"type\":\"integer\"},\"y0\":{\"type\":\"integer\"},\"x1\":{\"type\":\"integer\"},\"y1\":{\"type\":\"integer\"}},\"required\":[\"x0\",\"y0\",\"x1\",\"y1\"],\"description\":\"Rect is the pixels from X0, Y0 up to X1, Y1, the ends excluded.\"}},\"required\":[\"id\",\"shown\"],\"description\":\"Hit is the topmost node painting a pixel, and the part of it its clips and the frame show.\"}},\"required\":[\"_tag\",\"value\"],\"description\":\"Some holds the present value of an Option.\"},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"],\"description\":\"None represents the absence of a value in an Option.\"}],\"description\":\"Option is a value that may be absent.\"}")
+	case TreeOp:
+		json.Literal("{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\",\"description\":\"Id is the node's id in the scene.\"},\"kind\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Fill\"},\"color\":{\"type\":\"string\",\"description\":\"RGBA is an sRGB colour with straight (not premultiplied) alpha, a byte each: std ui's Color layout. A is 255 for an opaque colour. Its wire form is its Hex text, read back by any CSS colour (ParseRGBA).\"}},\"required\":[\"_tag\",\"color\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Clip\"}},\"required\":[\"_tag\"]}],\"description\":\"Kind is what the node draws: a Fill with its colour, or a Clip.\"},\"depth\":{\"type\":\"integer\",\"description\":\"Depth is how many clips hold the node, 0 at the top.\"},\"shown\":{\"type\":\"object\",\"properties\":{\"x0\":{\"type\":\"integer\"},\"y0\":{\"type\":\"integer\"},\"x1\":{\"type\":\"integer\"},\"y1\":{\"type\":\"integer\"}},\"required\":[\"x0\",\"y0\",\"x1\",\"y1\"],\"description\":\"Shown is the part of the node's bounds its clips and the frame show; empty when X1 \\u003c= X0 or Y1 \\u003c= Y0.\"}},\"required\":[\"id\",\"kind\",\"depth\",\"shown\"],\"description\":\"Shown is one node of a scene's tree: its Id, its Kind, how many clips hold it (Depth, 0 at the top), and the part of its bounds its clips and the frame show (empty when X1 \\u003c= X0 or Y1 \\u003c= Y0).\"}}")
+	}
+}
+
+// FailureSchema is the JSON schema of f's wire JSON form: the tagged
+// object every transport writes a record failure as, or the union value
+// its variants write. NoFailure conforms to nothing.
+func FailureSchema(f Failure) json.Value {
+	match f {
+	case InvalidSize:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"InvalidSize\"},\"w\":{\"type\":\"integer\"},\"h\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"w\",\"h\"],\"description\":\"InvalidSize is a frame size outside 1..MaxSide on a side.\"}")
+	}
+}
+
+// Call answers r on the bound api.Api: the operation's value as its
+// Reply, or its typed failure as its Failure. It fails nothing.
+func Call(r Request) Outcome needs api.Api {
+	match r {
+	case FrameRequest as x:
+		let v = api.Api.Frame(x.Draw) catch {
+		case raster.InvalidSize as e:
+			return Rejected{Failure: InvalidSize{E: e}}
+		}
+		Done{Reply: FrameReply{Value: v}}
+	case HitTestRequest as x:
+		let v = api.Api.HitTest(x.Pixel) catch {
+		case raster.InvalidSize as e:
+			return Rejected{Failure: InvalidSize{E: e}}
+		}
+		Done{Reply: HitTestReply{Value: v}}
+	case TreeRequest as x:
+		let v = api.Api.Tree(x.Draw) catch {
+		case raster.InvalidSize as e:
+			return Rejected{Failure: InvalidSize{E: e}}
+		}
+		Done{Reply: TreeReply{Value: v}}
+	}
+}
+
+// Client provides api.Api by invoking typed per-operation handlers directly:
+// a direct call returns its exact value or declared failure row with no Outcome boxing.
+type Client { opFrame func(api.Draw) api.Picture fails raster.InvalidSize, opHitTest func(api.Pixel) option.Option[query.Hit] fails raster.InvalidSize, opTree func(api.Draw) []api.Shown fails raster.InvalidSize } implements api.Api
+
+// NewClient is the api.Api that invokes inner directly per operation.
+func NewClient(inner api.Api) Client {
+	Client{
+		opFrame:   func(draw api.Draw) api.Picture fails raster.InvalidSize { try inner.Frame(draw) },
+		opHitTest: func(pixel api.Pixel) option.Option[query.Hit] fails raster.InvalidSize { try inner.HitTest(pixel) },
+		opTree:    func(draw api.Draw) []api.Shown fails raster.InvalidSize { try inner.Tree(draw) },
+	}
+}
+
+// ClientInForce is the api.Api that invokes the provider currently in force.
+func ClientInForce() Client needs api.Api {
+	let held = scope.InForce[api.Api]()
+	Client{
+		opFrame:   func(draw api.Draw) api.Picture fails raster.InvalidSize { with held { try api.Api.Frame(draw) } },
+		opHitTest: func(pixel api.Pixel) option.Option[query.Hit] fails raster.InvalidSize { with held { try api.Api.HitTest(pixel) } },
+		opTree:    func(draw api.Draw) []api.Shown fails raster.InvalidSize { with held { try api.Api.Tree(draw) } },
+	}
+}
+
+// Frame invokes api.Api's Frame directly.
+func Frame(client Client, draw api.Draw) api.Picture fails raster.InvalidSize {
+	try client.opFrame(draw)
+}
+
+// HitTest invokes api.Api's HitTest directly.
+func HitTest(client Client, pixel api.Pixel) option.Option[query.Hit] fails raster.InvalidSize {
+	try client.opHitTest(pixel)
+}
+
+// Tree invokes api.Api's Tree directly.
+func Tree(client Client, draw api.Draw) []api.Shown fails raster.InvalidSize {
+	try client.opTree(draw)
+}
+
+// CheckedClient carries erased api.Api requests over send and validates each
+// Outcome against the requested operation, failing rpc.Transport on a
+// sibling reply or a failure outside the operation's row.
+type CheckedClient { send func(r Request) Outcome fails rpc.Transport }
+
+// NewCheckedClient is the CheckedClient that send answers.
+func NewCheckedClient(send own func(r Request) Outcome fails rpc.Transport) CheckedClient { CheckedClient{send: send} }
+
+// FrameChecked sends api.Api's Frame over send and validates its Outcome.
+func FrameChecked(client CheckedClient, draw api.Draw) api.Picture fails raster.InvalidSize | rpc.Transport {
+	match try client.send(FrameRequest{Draw: draw}) {
+	case Done as done:
+		match done.Reply {
+		case FrameReply as reply:
+			reply.Value
+		case _:
+			return rpc.Transport{Reason: "apiapi: Frame was answered with the value of another operation"}
+		}
+	case Rejected as rejected:
+		match rejected.Failure {
+		case InvalidSize as failure:
+			return failure.E
+		}
+	}
+}
+
+// HitTestChecked sends api.Api's HitTest over send and validates its Outcome.
+func HitTestChecked(client CheckedClient, pixel api.Pixel) option.Option[query.Hit] fails raster.InvalidSize | rpc.Transport {
+	match try client.send(HitTestRequest{Pixel: pixel}) {
+	case Done as done:
+		match done.Reply {
+		case HitTestReply as reply:
+			reply.Value
+		case _:
+			return rpc.Transport{Reason: "apiapi: HitTest was answered with the value of another operation"}
+		}
+	case Rejected as rejected:
+		match rejected.Failure {
+		case InvalidSize as failure:
+			return failure.E
+		}
+	}
+}
+
+// TreeChecked sends api.Api's Tree over send and validates its Outcome.
+func TreeChecked(client CheckedClient, draw api.Draw) []api.Shown fails raster.InvalidSize | rpc.Transport {
+	match try client.send(TreeRequest{Draw: draw}) {
+	case Done as done:
+		match done.Reply {
+		case TreeReply as reply:
+			reply.Value
+		case _:
+			return rpc.Transport{Reason: "apiapi: Tree was answered with the value of another operation"}
+		}
+	case Rejected as rejected:
+		match rejected.Failure {
+		case InvalidSize as failure:
+			return failure.E
+		}
+	}
+}
+
+// Values holds a value of each operation's value type, so a law can
+// answer any operation.
+type Values { Frame api.Picture, HitTest option.Option[query.Hit], Tree []api.Shown }
+
+func inRow(op Op, f Failure) bool {
+	match op {
+	case FrameOp:
+		match f {
+		case InvalidSize:
+			true
+		}
+	case HitTestOp:
+		match f {
+		case InvalidSize:
+			true
+		}
+	case TreeOp:
+		match f {
+		case InvalidSize:
+			true
+		}
+	}
+}
+
+// Given is what a law gives a call: a value of each operation's value
+// type, a failure, and whether the call fails with it.
+type Given { Values Values, Failure Failure, Failing bool }
+
+// OutcomeOf is the Outcome g gives r: its failure when g fails and the
+// failure is in the row of r's operation, else the operation's value
+// from g. It is always an Outcome r's operation can have.
+func OutcomeOf(r Request, g Given) Outcome {
+	if g.Failing && inRow(OpOf(r), g.Failure) {
+		return Rejected{Failure: g.Failure}
+	}
+	match r {
+	case FrameRequest:
+		Done{Reply: FrameReply{Value: g.Values.Frame}}
+	case HitTestRequest:
+		Done{Reply: HitTestReply{Value: g.Values.HitTest}}
+	case TreeRequest:
+		Done{Reply: TreeReply{Value: g.Values.Tree}}
+	}
+}
+
+func scripted(g Given, sent sync.Ref[[]Request]) Client {
+	Client{
+		opFrame: func(draw api.Draw) api.Picture fails raster.InvalidSize {
+			sent.Update(func(rs []Request) []Request { rs.Append(FrameRequest{Draw: draw}) })
+			if g.Failing {
+				match g.Failure {
+				case InvalidSize as err:
+					return err.E
+				}
+			}
+			g.Values.Frame
+		},
+		opHitTest: func(pixel api.Pixel) option.Option[query.Hit] fails raster.InvalidSize {
+			sent.Update(func(rs []Request) []Request { rs.Append(HitTestRequest{Pixel: pixel}) })
+			if g.Failing {
+				match g.Failure {
+				case InvalidSize as err:
+					return err.E
+				}
+			}
+			g.Values.HitTest
+		},
+		opTree: func(draw api.Draw) []api.Shown fails raster.InvalidSize {
+			sent.Update(func(rs []Request) []Request { rs.Append(TreeRequest{Draw: draw}) })
+			if g.Failing {
+				match g.Failure {
+				case InvalidSize as err:
+					return err.E
+				}
+			}
+			g.Values.Tree
+		},
+	}
+}
+
+func callChecked(client CheckedClient, r Request) Outcome fails rpc.Transport {
+	match r {
+	case FrameRequest as x:
+		let v = FrameChecked(client, x.Draw) catch {
+		case raster.InvalidSize as e:
+			return Rejected{Failure: InvalidSize{E: e}}
+		case rpc.Transport as t:
+			return t
+		}
+		Done{Reply: FrameReply{Value: v}}
+	case HitTestRequest as x:
+		let v = HitTestChecked(client, x.Pixel) catch {
+		case raster.InvalidSize as e:
+			return Rejected{Failure: InvalidSize{E: e}}
+		case rpc.Transport as t:
+			return t
+		}
+		Done{Reply: HitTestReply{Value: v}}
+	case TreeRequest as x:
+		let v = TreeChecked(client, x.Draw) catch {
+		case raster.InvalidSize as e:
+			return Rejected{Failure: InvalidSize{E: e}}
+		case rpc.Transport as t:
+			return t
+		}
+		Done{Reply: TreeReply{Value: v}}
+	}
+}
+
+// CallIsTheOperation: Call(r) calls r's operation once, with r's
+// arguments, and answers its value or failure as r's own Outcome.
+law CallIsTheOperation(r Request, g Given) {
+	let want = OutcomeOf(r, g)
+	let sent = sync.NewRef[[]Request]([]Request{})
+	let got = with context { api.Api: scripted(g, sent) } { Call(r) }
+	got == want && sent.Get() == []Request{r}
+}
+
+// ClientIsCall: a direct Client and a CheckedClient over Call both
+// answer each call as the provider Call is bound to does.
+law ClientIsCall(r Request, g Given) {
+	let want = OutcomeOf(r, g)
+	let sent = sync.NewRef[[]Request]([]Request{})
+	let inner = scripted(g, sent)
+	let outer = NewClient(inner)
+	let got = with context { api.Api: outer } { Call(r) }
+	let sentChecked = sync.NewRef[[]Request]([]Request{})
+	let innerChecked = scripted(g, sentChecked)
+	let checked = NewCheckedClient(func(q Request) Outcome fails rpc.Transport {
+		with context { api.Api: innerChecked } { Call(q) }
+	})
+	let gotChecked = callChecked(checked, r) catch {
+	case rpc.Transport:
+		return false
+	}
+	got == want && sent.Get() == []Request{r} && gotChecked == want && sentChecked.Get() == []Request{r}
+}
+func tagObject(tag string, v json.Value) json.Value {
+	match v {
+	case json.Object as o:
+		let mut members = []json.Member{json.Member{Key: "_tag", Value: json.Str{Value: tag}}}
+		for m in o.Members {
+			members = members.Append(m)
+		}
+		json.Object{Members: members}
+	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+		v
+	}
+}
+
+func fitsJSON(raw json.Value, v json.Value) bool {
+	let s = jsonschema.Of(raw) catch {
+	case _:
+		return false
+	}
+	jsonschema.Conforms(s, v)
+}
+
+// ReplyFitsItsSchema: the outcome of r under g conforms to the JSON
+// schema of its operation's reply when done, and to that of its failure
+// when rejected.
+law ReplyFitsItsSchema(r Request, g Given) {
+	let o = OutcomeOf(r, g)
+	match o {
+	case Done as done:
+		match done.Reply {
+		case FrameReply as reply:
+			fitsJSON(ReplySchema(FrameOp), json.Literal(rpc.Encode(reply.Value)))
+		case HitTestReply as reply:
+			fitsJSON(ReplySchema(HitTestOp), json.Literal(rpc.Encode(reply.Value)))
+		case TreeReply as reply:
+			fitsJSON(ReplySchema(TreeOp), json.Literal(rpc.Encode(reply.Value)))
+		}
+	case Rejected as rejected:
+		match rejected.Failure {
+		case InvalidSize as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("InvalidSize", json.Literal(rpc.Encode(failure.E))))
+		}
+	}
+}

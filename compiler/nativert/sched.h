@@ -115,6 +115,10 @@ typedef struct ErgoSchedConfig {
     uint32_t quantum;
     /* 0: ERGO_STACK_RESERVE. A power of two of at least 64 KiB. */
     size_t stack_reserve;
+    /* 0: a slot is writable whole. Else the writable top of a fresh slot,
+       a power of two of at least 64 KiB, which ergo_fiber_stack_grow
+       doubles in place up to stack_reserve (fiber.h's pool). */
+    size_t stack_commit;
     /* One worker and a seeded choice of the next fiber: the event
        sequence is the same for the same seed and program. */
     bool deterministic;
@@ -127,6 +131,27 @@ typedef struct ErgoSchedConfig {
     /* ERGO_PIN_NONE (the default, and the tests'), or ERGO_PIN_CORES:
        worker i runs on the i-th CPU of the process's affinity mask. */
     uint32_t pin;
+    /* The root fiber's stack, a region the caller mapped: its low end and
+       size (NULL: a pooled slot, as every other fiber's). The root's record
+       sits at its top and the region never goes to the pool. */
+    uint8_t *root_stack;
+    size_t root_stack_size;
+    /* The bytes above a fiber stack's low end where its limit sits (0:
+       ERGO_STACK_RED_ZONE, the frozen lowering's red zone; nb2's code calls
+       runtime C below its limit, so its programs give ergo_stack.c's
+       margin). */
+    size_t stack_margin;
+    /* Called, on the worker, when every fiber waits and nothing can wake
+       one (no fiber ready, no operation in flight, no timer armed): Go's
+       "all goroutines are asleep" end. It does not return; a return is a
+       defect, which aborts. NULL: the worker sleeps on, as before (the C
+       tests, the frozen lowering). Seen with one worker only. */
+    void (*all_asleep)(void);
+    /* A test's run of the native finder's sleep on the fake reactor (not
+       the deterministic mode): a wait that nothing can end (no operation
+       armed, no timer) writes "slept with nothing to wake it" and aborts,
+       where the worker would sleep for ever. No outside waker may run. */
+    bool fake_reactor;
 } ErgoSchedConfig;
 
 enum { ERGO_PIN_NONE = 0, ERGO_PIN_CORES = 1 };
@@ -171,6 +196,11 @@ void ergo_wake(ErgoFiber *f);
 extern _Atomic(void (*)(ErgoFiber *f)) ergo_sched_park_hook;
 void ergo_yield(void);
 ErgoFiber *ergo_fiber_self(void);
+/* Doubles the running fiber's writable stack in place, toward its slot's
+   low end, and lowers its stack limit to match: 0; -1 when the fiber's
+   stack is whole already (its slot's low end, Main's region, no fiber:
+   an overflow); -2 when the kernel refuses the pages (RLIMIT_DATA). */
+int ergo_fiber_stack_grow(void);
 uint64_t ergo_fiber_id(const ErgoFiber *f);
 /* Reductions the running fiber has used. */
 uint64_t ergo_fiber_steps_used(void);

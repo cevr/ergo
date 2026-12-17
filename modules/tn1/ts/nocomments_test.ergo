@@ -247,7 +247,10 @@ law FixPreservesCodeTokensTSX(seed int) {
 	sameStrings(tsxCodeTokens(s), tsxCodeTokens(Fix(s)))
 }
 
-test EveryDirectiveFormPreserved {
+// EveryDirectiveFormPreserved: every opening of every directive form, as a
+// line comment and (but for triple-slash) a block comment, is that form and
+// Fix keeps it; the same opening inside prose is Prose and Fix removes it.
+law EveryDirectiveFormPreserved() {
 	let shebang = "#!/usr/bin/env bun\nconst x = 1\n"
 	let sc = Comments(shebang)
 	assert sc.Len() == 1 && sc[0].Form == 0 && Fix(shebang) == shebang
@@ -266,6 +269,7 @@ test EveryDirectiveFormPreserved {
 			assert pc.Len() == 1 && pc[0].Form == Prose && Fix(proseSrc) == "const x = 1\n"
 		}
 	}
+	true
 }
 
 test BlockCommentAndInlineSpacing {

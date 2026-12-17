@@ -25,6 +25,7 @@ import cmp
 import collections
 import core
 import option
+import testing/allocs
 
 // WithCapacity is an empty slice with room for n elements. It makes no
 // element; a negative n is a defect, as Go's make panics.
@@ -385,6 +386,18 @@ func IndexFunc[T, E, R](xs []T, f func(x T) bool fails E needs R) int fails E ne
 	-1
 }
 
+// IndexFuncFindsFirstMatch: IndexFunc is the index of the first element f
+// accepts, or -1 when it accepts none.
+law IndexFuncFindsFirstMatch(xs []int, target int) {
+	let mut want = -1
+	for i, x in xs {
+		if want < 0 && x == target {
+			want = i
+		}
+	}
+	IndexFunc(xs, func(x int) bool { x == target }) == want
+}
+
 // Reverse is a copy of xs in the reverse order. Where no binding reads xs
 // after the call (a fresh slice, a local read no more), it reverses xs's
 // own array with no copy, as Go's Reverse does (types.md, Bindings 2,
@@ -682,6 +695,38 @@ law CollectInvertsValues(xs []int) { Equal(Collect(Values(xs)), xs) }
 func Sorted[T cmp.Ordered](s core.Seq[T]) []T {
 	Sort(Collect(s))
 }
+
+// counted states Sorted's one-slice rule as an allocation law over std
+// testing/allocs' counter, the heap's one counter: std testing imports
+// std slices, so this package counts through allocs, not testing.
+type counted {
+	// perRun is allocs.Allocs.PerRun: the mean heap allocations of one call
+	// of f, over runs calls after one warm-up call.
+	perRun(runs int, f func()) int,
+
+	// SortedMakesOneSlice: Sorted is Sort(Collect(s)) with one slice, not
+	// two: it allocates no more than Sort(Collect(s)) on the same Seq.
+	law SortedMakesOneSlice(xs []int) {
+		let s = Values(xs)
+		let mut sorted = []int{}
+		let mut direct = []int{}
+		let mut got = 0
+		let mut want = 0
+		got = perRun(16, func() { sorted = Sorted(s) })
+		want = perRun(16, func() { direct = Sort(Collect(s)) })
+		Equal(sorted, direct) && got <= want
+	},
+}
+
+// counter is allocs' counter as counted's provider: only allocs.New, under
+// the test's ambient, makes the counter it holds.
+type counter { c allocs.Counter } implements counted
+
+func perRun(h counter, runs int, f func()) int { allocs.PerRun(h.c, runs, f) }
+
+// counts is the context counted's law runs under (types.md, Laws 10): only
+// the test's ambient makes the counter.
+let counts = context needs TestAmbient { counted: counter{c: allocs.New()} }
 
 // Values is xs as a Seq: each element, in order.
 func Values[T](xs []T) core.Seq[T] { collections.FromSlice(xs) }

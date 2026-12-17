@@ -56,6 +56,14 @@
       "to": "",
       "rule": "Generate writes the closing ']\\n' of the JSON array so Generate(n) reads back as []Event (law GenerateReadsBack).",
       "killers": ["examples/events/conn:law:GenerateReadsBack"]
+    },
+    {
+      "name": "events-main-parse-accepts-negative-gen", "origin": "SWARM-STDX",
+      "file": "examples/events/cmd/events/main.ergo",
+      "from": "\t\tif n >= 0 {\n",
+      "to": "\t\tif n >= -1 {\n",
+      "rule": "Parse rejects a negative gen count with exit 2, so gen -1 fails os.Exit Code 2 (law ParseModesAndStreamingTalliesAgree).",
+      "killers": ["examples/events/cmd/events:law:ParseModesAndStreamingTalliesAgree"]
     }
   ]
 }

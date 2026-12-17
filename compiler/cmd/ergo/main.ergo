@@ -1,4 +1,3 @@
-import core
 import exec
 import fs
 import io
@@ -14,12 +13,11 @@ import compiler/lint/copystore
 import filepath
 import hex
 import sha256
-import go runtime
 
 // RunHost runs the self-hosted ergo CLI against ambient host capabilities,
 // on a machine of cores cores; its store writers evict on files, the
 // host's file system.
-func RunHost(cores int, files fs.Host) fails os.Exit needs os.Process | os.Self | exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {
+func RunHost(cores int, files fs.Host) fails os.Exit needs os.Process | os.Self | exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin | Ambient {
 	let args = os.Process.Args()
 	let workDir = os.Process.Getwd() catch { case os.NoWorkdir: "." }
 	let envMap = os.Process.Environ()
@@ -28,15 +26,8 @@ func RunHost(cores int, files fs.Host) fails os.Exit needs os.Process | os.Self 
 		envList = envList.Append(k + "=" + v)
 	}
 	envList = slices.Sort(envList)
-	let code = DispatchExec(args, workDir, envList, HostTooling(envMap, cores, files))
-	if code == 0 {
-		return
-	}
-	let parsed = os.ParseCode(code) catch {
-	case core.Unsatisfied:
-		return os.Exit{Code: 1, Message: ""}
-	}
-	os.Exit{Code: parsed, Message: ""}
+	let code = DispatchHost(args, workDir, envList, HostTooling(envMap, cores, files))
+	try os.ExitStatus(code)
 }
 
 // HostTooling is the running ergo's tooling: its identity is the digest of
@@ -69,14 +60,8 @@ func main() fails os.Exit needs os.Ambient {
 			io.Stderr.Eprint(out[2])
 		}
 		let code = strconv.Atoi(out[0]) catch { case strconv.Malformed | strconv.OutOfRange: 1 }
-		if code == 0 {
-			return
-		}
-		let parsed = os.ParseCode(code) catch {
-		case core.Unsatisfied:
-			return os.Exit{Code: 1, Message: ""}
-		}
-		return os.Exit{Code: parsed, Message: ""}
+		try os.ExitStatus(code)
+		return
 	}
 	let envMap = with context { os.Process: proc } { os.Process.Environ() }
 	with context {
@@ -89,6 +74,6 @@ func main() fails os.Exit needs os.Ambient {
 		io.Stderr:   io.NewErrors(),
 		io.Stdin:    io.NewStdin(),
 	} {
-		try RunHost(runtime.NumCPU(), fs.NewHost())
+		try RunHost(os.NumCPU(), fs.NewHost())
 	}
 }

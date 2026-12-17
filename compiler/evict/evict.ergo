@@ -883,8 +883,9 @@ func seededStore(seed uint64) model {
 	// A snapshot is one content file under std/content, with a name in the
 	// tag of each tool that wrote it (WriteShared): the first two snapshots
 	// are two tools sharing one content's inode, and the first toolchain
-	// copy's work folder holds a third name of it, so an entry listed before
-	// std claims that inode and std must not count it again.
+	// copy's work folder holds a third name of it and the flat std/flat0.snap
+	// a fourth, so an entry listed before std claims that inode and std must
+	// not count it again.
 	let firstAt = r.IntN(tools.Len())
 	let first = tools[firstAt]
 	let second = tools[(firstAt+1)%tools.Len()]
@@ -921,6 +922,7 @@ func seededStore(seed uint64) model {
 			texts = texts.Append(text)
 			if i == 0 {
 				PutFile(d, root+"/irc/toolchain/go1.27.4.linux-amd64/work/patched-0/gocache/shared.snap", n, text, at(), ino)
+				PutFile(d, root+"/std/flat0.snap", n, text, at(), ino)
 			}
 		} else {
 			let at2 = if i == 1 { 0 } else { r.IntN(contents.Len()) }

@@ -1,4 +1,4 @@
-# scripts/opcount: `llmbench bench fold N` folds N text deltas, in replies
+# ergo record of the native-route binary: `llmbench bench fold N` folds N text deltas, in replies
 # of 64, with llm.Fold (wf10 L1); the cost of one delta is the slope
 # between the two sizes. The control is hand Go: the same deltas as a
 # tagged struct, folded by a switch that appends each text to one buffer.

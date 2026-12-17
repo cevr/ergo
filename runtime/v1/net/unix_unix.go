@@ -9,9 +9,157 @@ import (
 	gonet "net"
 	"os"
 	"syscall"
+	"unsafe"
 
 	"github.com/cevr/ergo/runtime/rt"
 )
+
+// errnoOf is err's errno, 0 for none.
+func errnoOf(err error) int {
+	e, _ := err.(syscall.Errno)
+	return int(e)
+}
+
+// The NetHost* system calls (net.go), one each.
+func rawSocket(family, typ int) (int, int) {
+	fd, err := syscall.Socket(family, typ, 0)
+	return fd, errnoOf(err)
+}
+
+func rawSetsockopt(fd, level, opt, value int) int {
+	return errnoOf(syscall.SetsockoptInt(fd, level, opt, value))
+}
+
+func rawBind(fd int, sa string) int {
+	_, _, e := syscall.Syscall(syscall.SYS_BIND, uintptr(fd), uintptr(unsafe.Pointer(unsafe.StringData(sa))), uintptr(len(sa)))
+	return int(e)
+}
+
+func rawListen(fd, backlog int) int { return errnoOf(syscall.Listen(fd, backlog)) }
+
+func rawAccept(fd int) (int, int) {
+	r, _, e := syscall.Syscall(syscall.SYS_ACCEPT, uintptr(fd), 0, 0)
+	return int(r), int(e)
+}
+
+func rawConnect(fd int, sa string) int {
+	_, _, e := syscall.Syscall(syscall.SYS_CONNECT, uintptr(fd), uintptr(unsafe.Pointer(unsafe.StringData(sa))), uintptr(len(sa)))
+	return int(e)
+}
+
+func rawRead(fd, most int) (string, int) {
+	b := make([]byte, most)
+	n, err := syscall.Read(fd, b)
+	return string(b[:max(n, 0)]), errnoOf(err)
+}
+
+func rawWrite(fd int, data string) (int, int) {
+	n, err := syscall.Write(fd, []byte(data))
+	return n, errnoOf(err)
+}
+
+func rawClose(fd int) int { return errnoOf(syscall.Close(fd)) }
+
+// rawDup is fcntl(fd, F_DUPFD_CLOEXEC, 0) as dupCloseOnExec makes it:
+// the duplicate's descriptor and the errno.
+func rawDup(fd int) (int, int) {
+	syscall.ForkLock.RLock()
+	n, err := syscall.Dup(fd)
+	if err == nil {
+		syscall.CloseOnExec(n)
+	}
+	syscall.ForkLock.RUnlock()
+	if err != nil {
+		return -1, errnoOf(err)
+	}
+	return n, 0
+}
+
+// rawKind is getsockopt(fd, SOL_SOCKET, SO_TYPE): the socket's type and
+// the errno.
+func rawKind(fd int) (int, int) {
+	t, err := syscall.GetsockoptInt(fd, syscall.SOL_SOCKET, syscall.SO_TYPE)
+	return t, errnoOf(err)
+}
+
+// rawOpenFile opens path read-only and close-on-exec as os.Open does,
+// then fstat: the descriptor (-1 when the open failed), the errno of the
+// open or else of the fstat, and 1 when the file is a regular one.
+func rawOpenFile(path string) (int, int, int) {
+	var fd int
+	var err error
+	for {
+		fd, err = syscall.Open(path, syscall.O_RDONLY|syscall.O_CLOEXEC, 0)
+		if err != syscall.EINTR {
+			break
+		}
+	}
+	if err != nil {
+		return -1, errnoOf(err), 0
+	}
+	var st syscall.Stat_t
+	if err := syscall.Fstat(fd, &st); err != nil {
+		return fd, errnoOf(err), 0
+	}
+	if st.Mode&syscall.S_IFMT == syscall.S_IFREG {
+		return fd, 0, 1
+	}
+	return fd, 0, 0
+}
+
+// rawName is getsockname or getpeername (nr) of fd as the kernel's bytes.
+func rawName(nr uintptr, fd int) (string, int) {
+	var b [128]byte
+	n := uint32(len(b))
+	_, _, e := syscall.Syscall(nr, uintptr(fd), uintptr(unsafe.Pointer(&b[0])), uintptr(unsafe.Pointer(&n)))
+	return string(b[:min(int(n), len(b))]), int(e)
+}
+
+func rawSockname(fd int) (string, int) { return rawName(syscall.SYS_GETSOCKNAME, fd) }
+
+func rawPeername(fd int) (string, int) { return rawName(syscall.SYS_GETPEERNAME, fd) }
+
+// rawSendFDs is one sendmsg of data with the descriptors fds names (4
+// bytes each, little-endian) as one SCM_RIGHTS message.
+func rawSendFDs(fd int, data, fds string) (int, int) {
+	if len(fds)%4 != 0 || len(fds)/4 > MaxControlFDs {
+		return 0, int(syscall.EINVAL)
+	}
+	var oob []byte
+	if len(fds) > 0 {
+		raw := make([]int, len(fds)/4)
+		for i := range raw {
+			raw[i] = int(int32(binary.LittleEndian.Uint32([]byte(fds[4*i : 4*i+4]))))
+		}
+		oob = syscall.UnixRights(raw...)
+	}
+	n, err := syscall.SendmsgN(fd, []byte(data), oob, nil, 0)
+	return n, errnoOf(err)
+}
+
+// rawRecvFDs is one recvmsg of at most most bytes with room for maxFDs
+// descriptors (at least one), each received set close-on-exec.
+func rawRecvFDs(fd, most, maxFDs int) (string, string, int, int) {
+	if most <= 0 || most > readMax || maxFDs < 0 || maxFDs > MaxControlFDs {
+		return "", "", 0, int(syscall.EINVAL)
+	}
+	b := make([]byte, most)
+	oob := make([]byte, syscall.CmsgSpace(max(maxFDs, 1)*4))
+	n, oobn, flags, _, err := syscall.Recvmsg(fd, b, oob, 0)
+	if err != nil {
+		return "", "", 0, errnoOf(err)
+	}
+	var got []byte
+	scms, _ := syscall.ParseSocketControlMessage(oob[:oobn])
+	for i := range scms {
+		raw, _ := syscall.ParseUnixRights(&scms[i])
+		for _, r := range raw {
+			syscall.CloseOnExec(r)
+			got = binary.LittleEndian.AppendUint32(got, uint32(int32(r)))
+		}
+	}
+	return string(b[:n]), string(got), flags, 0
+}
 
 type osUnixListener struct {
 	*gonet.UnixListener

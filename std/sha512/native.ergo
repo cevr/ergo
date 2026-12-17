@@ -105,10 +105,23 @@ func sum512(s string) string {
 	strings.FromBytes(out[:])
 }
 
-// SumAgreesWithGo: sum512 is Go's Sum512, on texts of every length across
-// the padding's block boundaries (111, 112, 127, 128 bytes).
+// SumAgreesWithGo: sum512 and the Sum512 row's sum512Of are Go's Sum512,
+// on texts of every length across the padding's block boundaries (111,
+// 112, 127, 128 bytes).
 law SumAgreesWithGo(s string, k int) {
 	let pad = strings.Repeat("x", ((k%300)+300)%300)
 	let b = strings.Bytes(s + pad)
-	sum512(s+pad) == strings.FromBytes(sha512.Sum512(b)[:])
+	let want = strings.FromBytes(sha512.Sum512(b)[:])
+	sum512(s+pad) == want && strings.FromBytes(sum512Of(b)[:]) == want
+}
+
+// sum512Of is the function crypto/sha512.Sum512's row names (std's
+// native.externs): the extern's own shape, []byte to [64]byte, over sum512.
+func sum512Of(b []byte) [64]byte {
+	let d = sum512(strings.FromBytes(b))
+	let mut out = [64]byte{}
+	for i in 0..64 {
+		out[i] = d[i]
+	}
+	out
 }

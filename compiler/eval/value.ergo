@@ -1,8 +1,8 @@
 import bits
-import go math
+import math
 import option
 import slices
-import go strconv
+import strconv
 import strings
 import utf8
 
@@ -966,7 +966,10 @@ func Int64FromBits(bits uint64) int64 {
 }
 
 func formatFloat(f float64, width uint8) string {
-	strconv.FormatFloat(f, 'g', -1, int(width))
+	if width == uint8(32) {
+		return strconv.FormatFloat32(float32(f), 'g', -1)
+	}
+	strconv.FormatFloat(f, 'g', -1)
 }
 
 // StringifyVal formats a runtime value for string interpolation and user printing.
@@ -1153,11 +1156,24 @@ func ConvertVal(tp mut TypePool, arena mut ValArena, targetType uint32, v Val) (
 	}
 	if tk == KindSlice {
 		let elemT = tp.Elem[int(UnwrapType(*tp, targetType))]
-		if elemT == TypeUint8 && v.Tag == TagStr {
+		let elemBase = UnwrapType(*tp, elemT)
+		if elemBase == TypeUint8 && v.Tag == TagStr {
 			let s = ReadStr(*arena, v)
 			let mut elems = slices.WithCapacity[Val](s.Len())
 			for i in 0..s.Len() {
-				elems = elems.Append(MakeIntVal(*tp, TypeUint8, uint64(s[i])))
+				elems = elems.Append(MakeIntVal(*tp, elemT, uint64(s[i])))
+			}
+			return (MakeSliceVal(arena, targetType, elems, uint32(elems.Len())), "")
+		}
+		if elemBase == TypeInt32 && v.Tag == TagStr {
+			let s = ReadStr(*arena, v)
+			let mut elems = slices.WithCapacity[Val](s.Len())
+			let mut pos = 0
+			for pos < s.Len() {
+				let dec = utf8.DecodeRuneInString(s[pos:s.Len()])
+				let size = if dec.Size > 0 { dec.Size } else { 1 }
+				elems = elems.Append(MakeIntVal(*tp, elemT, bits.Unsigned64(int64(dec.Rune))))
+				pos = pos + size
 			}
 			return (MakeSliceVal(arena, targetType, elems, uint32(elems.Len())), "")
 		}
@@ -1178,10 +1194,17 @@ func ConvertVal(tp mut TypePool, arena mut ValArena, targetType uint32, v Val) (
 		}
 		if v.Tag == TagSlice || v.Tag == TagArray {
 			let n = int(ReadSliceLen(*arena, v))
+			let srcElem = UnwrapType(*tp, tp.Elem[int(UnwrapType(*tp, v.Type))])
 			let mut out = strings.NewBuilder()
 			for i in 0..n {
 				let e = ReadSliceElem(*arena, v, uint32(i))
-				out.WriteByte(byte(e.Data & uint64(0xff)))
+				if srcElem == TypeInt32 {
+					let r = Int64FromBits(e.Data)
+					let text = if r < 0 || r > 0x10ffff || (r >= 0xd800 && r <= 0xdfff) { "\uFFFD" } else { utf8.RuneText(rune(r)) }
+					out.WriteString(text)
+				} else {
+					out.WriteByte(byte(e.Data & uint64(0xff)))
+				}
 			}
 			return (AllocStrVal(arena, targetType, out.String()), "")
 		}
@@ -1218,6 +1241,21 @@ func ConvertVal(tp mut TypePool, arena mut ValArena, targetType uint32, v Val) (
 			elems = elems.Append(ReadPackElem(*arena, v, uint32(i)))
 		}
 		return (MakeRecordVal(arena, targetType, elems), "")
+	}
+	if tk == KindArray && v.Tag == TagArray {
+		return (MakeArrayVal(arena, targetType, cloneSliceElems(*arena, v)), "")
+	}
+	if tk == KindTuple && v.Tag == TagTuple {
+		let n = int(PackLen(*arena, v))
+		let mut elems = slices.WithCapacity[Val](n)
+		for i in 0..n {
+			elems = elems.Append(ReadPackElem(*arena, v, uint32(i)))
+		}
+		return (MakeTupleVal(arena, targetType, elems), "")
+	}
+	if (tk == KindMap && v.Tag == TagMap) || (tk == KindFunc && v.Tag == TagFunc) {
+		RetainVal(arena, v)
+		return (Val{Tag: v.Tag, Type: targetType, Aux: v.Aux, Data: v.Data}, "")
 	}
 	(UnitVal(), "cannot convert \(DescribeVal(*tp, *arena, v)) to \(tp.Name[int(targetType)])")
 }
@@ -1265,4 +1303,116 @@ law SliceAppendLeavesOriginalUntouched(xs []int) {
 	let c = WriteSliceElemCOW(&arena, b, uint32(0), MakeIntVal(tp, TypeInt, uint64(777)))
 	let sizesOk = ReadSliceLen(arena, a) == uint32(xs.Len()) && ReadSliceLen(arena, b) == uint32(xs.Len()+1) && ReadSliceLen(arena, c) == uint32(xs.Len()+1)
 	sizesOk && ReadSliceElem(arena, b, uint32(0)).Data != uint64(777) && ReadSliceElem(arena, c, uint32(0)).Data == uint64(777)
+}
+
+law CompareValsNaNIsUnordered() {
+	let tp = NewTypePool()
+	let arena = NewValArena()
+	let nanVal = Val{Tag: TagFloat, Type: TypeFloat64, Aux: uint32(0), Data: uint64(0x7ff8000000000000)}
+	let oneVal = Val{Tag: TagFloat, Type: TypeFloat64, Aux: uint32(0), Data: math.Float64bits(1.0)}
+	let (cNaNOne, okNaNOne) = CompareVals(tp, arena, nanVal, oneVal)
+	let (cOneNaN, okOneNaN) = CompareVals(tp, arena, oneVal, nanVal)
+	let (cNaNNaN, okNaNNaN) = CompareVals(tp, arena, nanVal, nanVal)
+	!okNaNOne && cNaNOne == -1 && !okOneNaN && cOneNaN == 1 && !okNaNNaN && cNaNNaN == 0
+}
+
+law ConvertValRoundTripsRuneSlicesAndCompositeNewtypes(s string) {
+	let mut tp = NewTypePool()
+	let mut arena = NewValArena()
+	let text = "hé🎉" + s
+	let strVal = AllocStrVal(&arena, TypeString, text)
+	let runeSliceT = InternSlice(&tp, TypeInt32)
+	let (runes, errR) = ConvertVal(&tp, &arena, runeSliceT, strVal)
+	let mut ok = errR == "" && ReadSliceLen(arena, runes) >= uint32(3)
+	let r0 = ReadSliceElem(arena, runes, uint32(0))
+	let r1 = ReadSliceElem(arena, runes, uint32(1))
+	let r2 = ReadSliceElem(arena, runes, uint32(2))
+	ok = ok && r0.Data == uint64(0x68) && r1.Data == uint64(0xe9) && r2.Data == uint64(0x1f389)
+	let mut pos = 0
+	let mut count = 0
+	let mut canon = strings.NewBuilder()
+	let mut refOk = true
+	for pos < text.Len() {
+		let dec = utf8.DecodeRuneInString(text[pos:text.Len()])
+		let size = if dec.Size > 0 { dec.Size } else { 1 }
+		let got = ReadSliceElem(arena, runes, uint32(count))
+		refOk = refOk && got.Data == bits.Unsigned64(int64(dec.Rune))
+		let rt = if dec.Rune < 0 || dec.Rune > 0x10ffff || (dec.Rune >= 0xd800 && dec.Rune <= 0xdfff) { "\uFFFD" } else { utf8.RuneText(dec.Rune) }
+		canon.WriteString(rt)
+		count = count + 1
+		pos = pos + size
+	}
+	ok = ok && refOk && count == int(ReadSliceLen(arena, runes)) && count >= 3
+	let (back, errB) = ConvertVal(&tp, &arena, TypeString, runes)
+	let backText = ReadStr(arena, back)
+	ok = ok && errB == "" && backText == canon.String()
+
+	let myRune = AllocNamedType(&tp, KindDefined, uint32(1), "MyRune", TypeInt32)
+	let myRuneSlice = InternSlice(&tp, myRune)
+	let (dRunes, errDR) = ConvertVal(&tp, &arena, myRuneSlice, strVal)
+	let dElem = ReadSliceElem(arena, dRunes, uint32(1))
+	let (backD, errBDR) = ConvertVal(&tp, &arena, TypeString, dRunes)
+	ok = ok && errDR == "" && errBDR == "" && ReadStr(arena, backD) == canon.String() && dElem.Type == myRune && dElem.Data == uint64(0xe9)
+
+	let myByte = AllocNamedType(&tp, KindDefined, uint32(1), "MyByte", TypeUint8)
+	let myByteSlice = InternSlice(&tp, myByte)
+	let (dBytes, errDB) = ConvertVal(&tp, &arena, myByteSlice, strVal)
+	let (backDB, errBDB) = ConvertVal(&tp, &arena, TypeString, dBytes)
+	ok = ok && errDB == "" && errBDB == "" && ReadStr(arena, backDB) == text
+
+	let badElems = []Val{
+		MakeIntVal(tp, TypeInt32, bits.Unsigned64(int64(0xd800))),
+		MakeIntVal(tp, TypeInt32, bits.Unsigned64(int64(-1))),
+		MakeIntVal(tp, TypeInt32, bits.Unsigned64(int64(0x110000))),
+		MakeIntVal(tp, TypeInt32, bits.Unsigned64(int64(0x1f389))),
+	}
+	let badSlice = MakeSliceVal(&arena, runeSliceT, badElems, uint32(badElems.Len()))
+	let (badStr, errBad) = ConvertVal(&tp, &arena, TypeString, badSlice)
+	ok = ok && errBad == "" && ReadStr(arena, badStr) == "\uFFFD\uFFFD\uFFFD🎉"
+
+	let arrT = InternArray(&tp, uint32(2), TypeInt)
+	let myArr = AllocNamedType(&tp, KindDefined, uint32(1), "MyArr", arrT)
+	let arrElems = []Val{MakeIntVal(tp, TypeInt, uint64(3)), MakeIntVal(tp, TypeInt, uint64(4))}
+	let arrVal = MakeArrayVal(&arena, arrT, arrElems)
+	let (arrConv, errArr) = ConvertVal(&tp, &arena, myArr, arrVal)
+	let arrLast = ReadSliceElem(arena, arrConv, uint32(1))
+	ok = ok && errArr == "" && arrConv.Tag == TagArray && arrConv.Type == myArr && ReadSliceLen(arena, arrConv) == uint32(2) && arrLast.Data == uint64(4)
+
+	let mapT = InternMap(&tp, TypeString, TypeInt)
+	let myMap = AllocNamedType(&tp, KindDefined, uint32(1), "MyMap", mapT)
+	let keyV = AllocStrVal(&arena, TypeString, "k")
+	let valV = MakeIntVal(tp, TypeInt, uint64(42))
+	let emptyMap = MakeEmptyMap(&arena, mapT)
+	let mapVal = MapPutValCOW(&tp, &arena, emptyMap, keyV, valV)
+	let (mapConv, errMap) = ConvertVal(&tp, &arena, myMap, mapVal)
+	let (gotMapVal, foundMap) = MapGetVal(tp, arena, mapConv, keyV)
+	ok = ok && errMap == "" && mapConv.Tag == TagMap && mapConv.Type == myMap && ReadMapLen(arena, mapConv) == uint32(1) && foundMap && gotMapVal.Data == uint64(42)
+
+	let tupT = InternTuple(&tp, []uint32{TypeInt, TypeString})
+	let myTup = AllocNamedType(&tp, KindDefined, uint32(1), "MyTuple", tupT)
+	let tupElems = []Val{MakeIntVal(tp, TypeInt, uint64(9)), AllocStrVal(&arena, TypeString, "t")}
+	let tupVal = MakeTupleVal(&arena, tupT, tupElems)
+	let (tupConv, errTup) = ConvertVal(&tp, &arena, myTup, tupVal)
+	let tupLast = ReadPackElem(arena, tupConv, uint32(1))
+	ok = ok && errTup == "" && tupConv.Tag == TagTuple && tupConv.Type == myTup && PackLen(arena, tupConv) == uint32(2) && tupLast.Tag == TagStr && ReadStr(arena, tupLast) == "t"
+
+	let fnT = InternFunc(&tp, []uint32{TypeInt}, TypeInt, uint32(0))
+	let myFn = AllocNamedType(&tp, KindDefined, uint32(1), "MyFunc", fnT)
+	let clIdx = uint32(arena.Closures.Len())
+	arena.Closures = arena.Closures.Append(ClosureObj{
+		FnIdx:        uint32(0),
+		CapStart:     uint32(0),
+		CapCount:     uint32(0),
+		TypeArgStart: uint32(0),
+		TypeArgCount: uint32(0),
+		BoundRecv:    uint32(0),
+		HasRecv:      false,
+		NativeName:   "",
+		IsNative:     false,
+		IsMethodVal:  false,
+	})
+	let fnVal = Val{Tag: TagFunc, Type: fnT, Aux: clIdx, Data: uint64(0)}
+	let (fnConv, errFn) = ConvertVal(&tp, &arena, myFn, fnVal)
+	ok = ok && errFn == "" && fnConv.Tag == TagFunc && fnConv.Type == myFn && fnConv.Aux == clIdx && fnConv.Data == uint64(0) && arena.Closures.Len() > int(clIdx)
+	ok
 }

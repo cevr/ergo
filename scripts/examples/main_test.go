@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io/fs"
 	"math/rand/v2"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/cevr/ergo/internal/cases"
+	"github.com/cevr/ergo/internal/opcount"
 	"github.com/cevr/ergo/internal/testinputs"
 	"github.com/cevr/ergo/internal/testwait"
 )
@@ -366,45 +368,68 @@ func TestCaseProcessGroupIsStopped(t *testing.T) {
 	}
 }
 
-// A case of a default program whose CPU time passes -budget fails naming
-// the budget; one that only waits as long passes, since the budget charges
-// work and never wall time, which the host's load stretches. A slow
-// program runs only when selected by tag or by name.
+// A case of a default program whose retired user instructions pass
+// -max-instructions fails naming the budget; one that only sleeps passes,
+// since the budget charges retired user instructions and never CPU seconds
+// or wall time, which the host's load stretches. When instruction counters
+// are unavailable (InstructionsMeasured is false), it never falls back to
+// CPU seconds. A slow program runs only when selected by tag or by name.
 //
-// Mutant: the budget compares the case's wall time (runCase).
+// Why a Go test: scripts/examples is the Go examples runner itself; an Ergo
+// test cannot drive its CLI flags, case runner, or internal/cases.Outcome.
+//
+// Mutants: examples-budget-instructions-ignored,
+// examples-budget-instructions-no-cpu-fallback, ert-budget-wall-time,
+// gtcb-budget-ignored (scripts/examples/testdata/mutants.json).
 func TestBudgetAndSelection(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	slow := map[string]map[string]string{"basic": {"expected.out": "done\n"}}
-	// slowpoke burns CPU (a shell loop of 200,000 steps); dozer sleeps a
-	// second and does almost nothing. No bound sits near what a case uses:
-	// a budget of 1ns fails any case that ran on a CPU, and dozer's few
-	// milliseconds of CPU stay far under 500ms while its second of wall
-	// time is over it (ert-budget-wall-time); 1h selects without judging.
-	// Each run names only the programs whose verdict it reads, so no
-	// verdict rests on how long the loop takes. A 10ms budget failed dozer
-	// once at load 80+, where sh and sleep alone took more (GT-CPUBUDGET).
+	// slowpoke burns ~2.2B user instructions (a shell loop of 200,000 steps);
+	// dozer sleeps a second (~2.2M user instructions). No bound sits near
+	// what a case uses: 100M instructions fails slowpoke cleanly, while
+	// dozer's ~2.2M stays far under 50M (whose nanosecond count, 50ms, is far
+	// below dozer's 1s wall time, catching ert-budget-wall-time); 0 disables
+	// the instruction budget.
 	f.program("slowpoke", "#!/bin/sh\ni=0\nwhile [ $i -lt 200000 ]; do i=$((i+1)); done\necho done\n", "default\n", slow, nil)
 	f.program("dozer", "#!/bin/sh\nsleep 1\necho done\n", "default\n", slow, nil)
 	f.program("lazy", "#!/bin/sh\nsleep 1\necho done\n", "slow net\n", slow, nil)
-	code, out := f.run("-budget", "1ns", "slowpoke")
-	if _, fails := verdicts(out); code != 1 || !strings.Contains(fails["slowpoke/basic"], "budget") {
-		t.Fatalf("a budget of 1ns: want FAIL slowpoke/basic budget; exit %d\n%s", code, out)
+	if opcount.Available() == nil {
+		code, out := f.run("-max-instructions", "100000000", "slowpoke")
+		if _, fails := verdicts(out); code != 1 || !strings.Contains(fails["slowpoke/basic"], "budget") || !strings.Contains(fails["slowpoke/basic"], "user instructions") {
+			t.Fatalf("a budget of 100000000 instructions: want FAIL slowpoke/basic user-instructions budget; exit %d\n%s", code, out)
+		}
+		code, out = f.run("-max-instructions", "50000000", "dozer")
+		if oks, _ := verdicts(out); code != 0 || !oks["dozer/basic"] {
+			t.Fatalf("a budget of 50000000 instructions: want ok dozer/basic; exit %d\n%s", code, out)
+		}
 	}
-	code, out = f.run("-budget", "500ms", "dozer")
-	if oks, _ := verdicts(out); code != 0 || !oks["dozer/basic"] {
-		t.Fatalf("a budget of 500ms: want ok dozer/basic; exit %d\n%s", code, out)
+	defaultProg := &program{name: "p", tags: []string{"default"}}
+	if msg := overWorkBudget(defaultProg, outcome{InstructionsMeasured: true, Instructions: 200}, true, 100); !strings.Contains(msg, "user instructions") {
+		t.Fatalf("measured over budget: want user-instructions message, got %q", msg)
 	}
-	code, out = f.run("-budget", "1h")
+	if msg := overWorkBudget(defaultProg, outcome{InstructionsMeasured: true, Instructions: 100, CPU: 100 * time.Second, Elapsed: 100 * time.Second}, true, 100); msg != "" {
+		t.Fatalf("measured within budget with large CPU/elapsed: want empty, got %q", msg)
+	}
+	if msg := overWorkBudget(defaultProg, outcome{InstructionsMeasured: false, CPU: 100 * time.Second, Elapsed: 100 * time.Second}, true, 100); msg != "" {
+		t.Fatalf("unmeasured instruction counter must not fall back to CPU/elapsed: got %q", msg)
+	}
+	code, out := f.run("-max-instructions", "0")
 	oks, _ := verdicts(out)
 	if code != 0 || !oks["slowpoke/basic"] || !oks["dozer/basic"] || strings.Contains(out, "lazy") {
 		t.Fatalf("default selection: want ok slowpoke/basic and dozer/basic and no lazy; exit %d\n%s", code, out)
 	}
-	for _, args := range [][]string{{"-tags", "slow", "-budget", "1ns"}, {"-tags", "cc,net"}, {"lazy"}} {
+	for _, args := range [][]string{{"-tags", "slow", "-max-instructions", "1"}, {"-tags", "cc,net"}, {"lazy"}, {"-budget", "1h", "dozer"}} {
 		code, out = f.run(args...)
 		oks, _ := verdicts(out)
-		if code != 0 || !oks["lazy/basic"] || strings.Contains(out, "slowpoke") || strings.Contains(out, "dozer") {
-			t.Fatalf("%q: want only ok lazy/basic; exit %d\n%s", args, code, out)
+		want := "lazy/basic"
+		notA := "slowpoke"
+		notB := "dozer"
+		if args[0] == "-budget" {
+			want, notA, notB = "dozer/basic", "slowpoke", "lazy"
+		}
+		if code != 0 || !oks[want] || strings.Contains(out, notA) || strings.Contains(out, notB) {
+			t.Fatalf("%q: want only ok %s; exit %d\n%s", args, want, code, out)
 		}
 	}
 	for _, args := range [][]string{{"nosuch"}, {"-tags", "fast"}, {"-check"}} {
@@ -807,6 +832,31 @@ func TestTestLegFailsAStaleLedger(t *testing.T) {
 	}
 }
 
+// A checked-in ergo.cases tape that the program's ergo test changes is
+// stale: the tape leg fails, the file is put back as it was, and the cases
+// still run; a tape the run writes where none was checked in is removed,
+// not failed (Ruling 38). Mutants examples-cases-tape-unchecked,
+// examples-cases-tape-not-restored.
+func TestTestLegFailsAStaleTape(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	hi := map[string]map[string]string{"basic": {"expected.out": "hi\n"}}
+	const entry = "law Counter.Joins (x = 0)\n"
+	stale := f.program("stale", "#!/bin/sh\necho hi\nexit 0\n# TESTCASES\ntest Fixture {\n}\n", "default\n", hi, map[string]string{"ergo.cases": entry})
+	fresh := f.program("fresh", "#!/bin/sh\necho hi\nexit 0\n# TESTCASES\ntest Fixture {\n}\n", "default\n", hi, nil)
+	code, out := f.run()
+	oks, fails := verdicts(out)
+	if code != 1 || !strings.Contains(fails["stale"], " tape: ergo test changed the checked-in ergo.cases") || fails["fresh"] != "" || !oks["stale/basic"] || !oks["fresh/basic"] {
+		t.Fatalf("want exit 1, FAIL stale: tape, no FAIL fresh, and both cases ok; exit %d\n%s", code, out)
+	}
+	if got, err := os.ReadFile(filepath.Join(stale, "ergo.cases")); err != nil || string(got) != entry {
+		t.Fatalf("the stale tape was not put back: %q, %v", got, err)
+	}
+	if _, err := os.Stat(filepath.Join(fresh, "ergo.cases")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("a tape the run wrote where none was checked in was not removed: %v", err)
+	}
+}
+
 // An ergo test that cannot start fails the test leg and the run, as any
 // other failure of the leg does; the cases still run (apps-1 G1 r2 m2).
 func TestTestLegThatCannotStartFails(t *testing.T) {
@@ -822,6 +872,47 @@ func TestTestLegThatCannotStartFails(t *testing.T) {
 	}
 	if !strings.Contains(out, "examples: FAILED: gone: check, gone: test\n") {
 		t.Fatalf("the start failure is not counted\n%s", out)
+	}
+}
+
+// A batch `ergo test DIR/...` that passes but leaves a file in its
+// private TMPDIR is no verdict for its packages: testModule falls back to
+// the per-package runs, where testTarget names the package that left its
+// folder (rows.md, Test's ambient). The fake here is a wrapper over
+// testdata/fake-ergo: the batch test leaves stray-batch, a single-package
+// test leaves stray-b only for package b, and every other call delegates.
+// Mutant examples-batch-tmpdir-unchecked (testdata/mutants.json): the
+// batch TMPDIR unchecked, so both packages pass in one run.
+func TestBatchModuleFallsBackOnNonEmptyTmpdir(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	dir := "examples/walker"
+	f.write(dir+"/ergo.mod", "module walker\n")
+	f.write(dir+"/README.md", "# walker\n")
+	f.write(dir+"/tags", "default\n")
+	f.write(dir+"/cmd/walker/main.ergo", "#!/bin/sh\necho hi\n")
+	f.write(dir+"/a/a.ergo", "func a() {}\n")
+	f.write(dir+"/b/b.ergo", "func b() {}\n")
+	f.write(dir+"/cases/basic/expected.out", "hi\n")
+	fake, err := filepath.EvalSymlinks(f.ergo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tools := filepath.Dir(f.ergo)
+	wrapper := fmt.Sprintf("#!/bin/sh\nexport FAKE_ERGO_TOOLS=%q\nif [ \"$1\" = test ] && [ -n \"${TMPDIR:-}\" ]; then\n  case \"$2\" in\n  */...) : > \"$TMPDIR/stray-batch\" ;;\n  */b) : > \"$TMPDIR/stray-b\" ;;\n  esac\nfi\nexec %q \"$@\"\n", tools, fake)
+	installExecutable(t, filepath.Join(tools, "ergo-tmpdir"), wrapper)
+	pointTo(t, f.ergo, filepath.Join(tools, "ergo-tmpdir"))
+	code, out := f.run()
+	oks, _ := verdicts(out)
+	if code != 1 || !strings.Contains(out, "ok walker: test a (") || !strings.Contains(out, "FAIL walker: test b: ergo test left stray-b in its TMPDIR") || strings.Contains(out, "ok walker: test b") || strings.Contains(out, "(in one run") || !oks["walker/basic"] {
+		t.Fatalf("want exit 1, ok walker: test a, FAIL walker: test b naming stray-b in its TMPDIR, no in-one-run leg, and ok walker/basic; exit %d\n%s", code, out)
+	}
+	root := filepath.Join(f.root, dir)
+	calls := readCalls(t, f)
+	for _, want := range []string{"test " + filepath.Join(root, "..."), "test " + filepath.Join(root, "a"), "test " + filepath.Join(root, "b")} {
+		if !slices.Contains(calls, want) {
+			t.Errorf("no call %q in\n%q", want, calls)
+		}
 	}
 }
 
@@ -863,4 +954,56 @@ func TestUnifiedDiff(t *testing.T) {
 	if got := cases.Diff(nil, []byte("new\n")); got != "--- want\n+++ got\n@@ -0,0 +1,1 @@\n+new\n" {
 		t.Fatalf("diff from empty:\n%s", got)
 	}
+}
+
+// TestCaseSubprocessInOwnGroupIsStopped: a case's child that leaves the
+// case's process group (setsid, or a Go program's Setpgid) is stopped with
+// the case, both when the case hangs and -timeout stops the leader and when
+// the case exits non-zero first, leaving the child reparented.
+//
+// Why a Go test: scripts/examples is the Go verification driver; a case
+// cannot observe the runner's cleanup of its own process tree.
+//
+// Mutant: cases-own-group-child-survives (the internal/cases ledger).
+func TestCaseSubprocessInOwnGroupIsStopped(t *testing.T) {
+	t.Parallel()
+	if _, err := os.Stat("/usr/bin/setsid"); err != nil {
+		t.Skip("no /usr/bin/setsid on this host")
+	}
+	f := newFixture(t)
+	ticks := t.TempDir()
+	f.program("hanger", "#!/bin/sh\n"+ownTicker()+caseSleep, "slow\n", map[string]map[string]string{
+		"slow": {"env": "TICKS=" + filepath.Join(ticks, "hang") + "\n", "expected.out": ""},
+	}, nil)
+	f.program("leaver", "#!/bin/sh\n"+ownTicker()+"exit 3\n", "slow\n", map[string]map[string]string{
+		"quick": {"env": "TICKS=" + filepath.Join(ticks, "exit") + "\n", "expected.out": "", "expected.status": "3"},
+	}, nil)
+	// A short timeout is the subject: the case and its child sleep caseLife,
+	// so only the runner can end them first. The value is not a literal
+	// because the residue guard reads a literal -timeout as a fixed wait.
+	short := 10 * time.Second
+	code, out := f.run("-timeout", short.String(), "hanger")
+	if code != 1 || !strings.Contains(out, "FAIL hanger/slow: hung: no end after "+short.String()) {
+		t.Fatalf("want FAIL hanger/slow: hung; exit %d\n%s", code, out)
+	}
+	if grows(t, filepath.Join(ticks, "hang")) {
+		t.Fatal("the timed-out case's own-group child still runs")
+	}
+	code, out = f.run("-timeout", caseTimeout(t), "leaver")
+	if code != 0 {
+		t.Fatalf("a case that exits after leaving an own-group child: exit %d\n%s", code, out)
+	}
+	if grows(t, filepath.Join(ticks, "exit")) {
+		t.Fatal("the own-group child of a finished case still runs")
+	}
+}
+
+// ownTicker starts a background ticker in a session of its own (setsid
+// leaves the case's process group) that appends a tick every 50 ms for
+// caseLife, and waits until it ticked once: a slow host only lengthens that
+// wait. Like ticker, it ends by itself, so a failed stop cannot leak it.
+func ownTicker() string {
+	return `/usr/bin/setsid sh -c 'end=$(( $(date +%s) + ` + fmt.Sprint(int(caseLife/time.Second)) +
+		` )); while [ "$(date +%s)" -lt "$end" ]; do echo tick >> "$TICKS"; sleep 0.05; done' &` + "\n" +
+		`until [ -s "$TICKS" ]; do sleep 0.01; done` + "\n"
 }

@@ -1,0 +1,238 @@
+import exec
+import fs
+import hex
+import option
+import os
+import sync
+
+let hostFsSrcNames = []string{
+	"ergo_sys.c",
+	"ergo_thread.c",
+	"ergo_alloc.c",
+	"ergo_rc.c",
+	"ergo_rc_alloc.c",
+	"ergo_io.c",
+	"ergo_sys_fs.c",
+	"ergo_fs.c",
+	"ergo_os.c",
+	"ergo_exec.c",
+	"ergo_net.c",
+	"ergo_queue.c",
+	"ergo_desc.c",
+	"ergo_task.c",
+	"ergo_ref.c",
+	"ergo_map.c",
+	"ergo_std.c",
+}
+
+type hostFsBinCache {
+	ready bool,
+	bin   string,
+	err   string,
+}
+
+let hostFsCache = sync.NewRef(hostFsBinCache{ready: false, bin: "", err: ""})
+
+func compileHostTestBin() (string, string) needs fs.Files | fs.Writes | exec.Runner {
+	for h in Headers() {
+		fs.Writes.WriteFile(h.Name, h.Bytes.Text()) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return ("", "write \(h.Name)")
+		}
+	}
+	let mut srcMap = Map[string, []byte]{}
+	for s in Freestanding() {
+		srcMap[s.Name] = s.Bytes
+	}
+	let mut ccArgs = []string{"-std=c11", "-Wall", "-Wextra", "-Werror", "-O2", "-o", "host_test_bin_build"}
+	for name in hostFsSrcNames {
+		match srcMap.Get(name) {
+		case option.Some[[]byte] as b:
+			fs.Writes.WriteFile(name, b.Value.Text()) catch {
+			case fs.NotFound | fs.Denied | fs.Failed:
+				return ("", "write \(name)")
+			}
+			ccArgs = ccArgs.Append(name)
+		case option.None:
+			return ("", "missing host source \(name)")
+		}
+	}
+	fs.Writes.WriteFile("host_test.c", hostTestC) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return ("", "write host_test.c")
+	}
+	ccArgs = ccArgs.Append("host_test.c")
+	let cr = runHostTool("/usr/bin/cc", ccArgs) catch {
+	case exec.NotFound | exec.Denied | exec.Failed:
+		return ("", "cc host_test_bin")
+	}
+	if cr.Status != 0 {
+		return ("", "cc host_test_bin status \(cr.Status): \(cr.Stderr)")
+	}
+	let bin = fs.Files.ReadFile("host_test_bin_build") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return ("", "read host_test_bin")
+	}
+	(bin, "")
+}
+
+func ensureHostTestBin() (string, string) needs fs.Files | fs.Writes | exec.Runner {
+	let cur = hostFsCache.Get()
+	if cur.ready {
+		return (cur.bin, cur.err)
+	}
+	let (bin, err) = compileHostTestBin()
+	sync.Modify(hostFsCache, func(st hostFsBinCache) (bool, hostFsBinCache) {
+		if st.ready {
+			(false, st)
+		} else {
+			(true, hostFsBinCache{ready: true, bin: bin, err: err})
+		}
+	})
+	let after = hostFsCache.Get()
+	(after.bin, after.err)
+}
+
+func runHostFsSuite(seed int) string needs fs.Files | fs.Writes | exec.Runner | os.Self {
+	let dir = os.Self.HomeDir() catch { case os.NoDir: return "no home dir" }
+	let (bin, berr) = ensureHostTestBin()
+	if berr != "" {
+		return berr
+	}
+	let execMode = fs.Mode{Owner: fs.ReadWriteExecute, Group: fs.ReadExecute, Other: fs.ReadExecute}
+	fs.Writes.WriteFileMode("host_test_bin", bin, execMode) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return "write host_test_bin"
+	}
+	let norm = ((seed % 1000000) + 1000000) % 1000000
+	let tag = "\(norm)"
+	let rootName = "root-" + tag
+	let sibName = rootName + "x"
+	let deniedName = "denied-" + tag
+	let plainName = "plain-" + tag
+	let subName = "sub-" + tag
+	let sibFileName = "file-" + tag
+	fs.Writes.MkdirAll(rootName + "/" + subName) catch {
+	case fs.Denied | fs.Failed:
+		return "mkdir root/sub"
+	}
+	fs.Writes.MkdirAll(sibName) catch {
+	case fs.Denied | fs.Failed:
+		return "mkdir sib"
+	}
+	fs.Writes.WriteFile(rootName+"/"+plainName, "plain\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return "write plain"
+	}
+	let noAccess = fs.Mode{Owner: fs.NoAccess, Group: fs.NoAccess, Other: fs.NoAccess}
+	fs.Writes.WriteFileMode(rootName+"/"+deniedName, "", noAccess) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return "write denied"
+	}
+	fs.Writes.WriteFile(sibName+"/"+sibFileName, "sib\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return "write sib file"
+	}
+	let root = dir + "/" + rootName
+	let plain = root + "/" + plainName
+	let denied = root + "/" + deniedName
+	let sub = root + "/" + subName
+	let sib = root + "x"
+	let sibFile = sib + "/" + sibFileName
+	let sibRel = "../" + sibName
+	let hRoot = hex.Encode(root)
+	let batchIn = "readdir " + hex.Encode(plain) + "\n" +
+		"readdir " + hex.Encode(denied) + "\n" +
+		"readdir " + hRoot + "\n" +
+		"confine " + hRoot + " " + hex.Encode(sib) + "\n" +
+		"confinelast " + hRoot + " " + hex.Encode(sib) + "\n" +
+		"confine " + hRoot + " " + hex.Encode(sibFile) + "\n" +
+		"confinelast " + hRoot + " " + hex.Encode(sibFile) + "\n" +
+		"confine " + hRoot + " " + hex.Encode(sibRel) + "\n" +
+		"confinelast " + hRoot + " " + hex.Encode(sibRel) + "\n" +
+		"confine " + hRoot + " " + hex.Encode("..") + "\n" +
+		"confinelast " + hRoot + " " + hex.Encode("..") + "\n" +
+		"confine " + hRoot + " " + hex.Encode(subName) + "\n" +
+		"confinelast " + hRoot + " " + hex.Encode(subName) + "\n" +
+		"confine " + hRoot + " " + hex.Encode(sub) + "\n" +
+		"confinelast " + hRoot + " " + hex.Encode(sub) + "\n"
+	let okSub = "C 1 \(sub.Len()):\(sub)\n"
+	let wantOut = "D 20 0\n" +
+		"D 20 0\n" +
+		"D 0 3\n\(deniedName.Len()):\(deniedName)\n\(plainName.Len()):\(plainName)\n\(subName.Len()):\(subName)\n" +
+		"C 0 0:\n" +
+		"C 0 0:\n" +
+		"C 0 0:\n" +
+		"C 0 0:\n" +
+		"C 0 0:\n" +
+		"C 0 0:\n" +
+		"C 0 0:\n" +
+		"C 0 0:\n" +
+		okSub +
+		okSub +
+		okSub +
+		okSub
+	let cmd = exec.New("/usr/bin/prlimit", []string{"--as=268435456", "--", dir + "/host_test_bin", "batch"}).WithEnv("PATH", "/usr/bin:/bin").WithDir(dir).WithStdin(batchIn)
+	let rr = exec.Runner.Run(cmd) catch {
+	case exec.NotFound | exec.Denied | exec.Failed:
+		return "run host_test_bin"
+	}
+	if rr.Status != 0 {
+		return "run host_test_bin status \(rr.Status) stdout=\(rr.Stdout) stderr=\(rr.Stderr)"
+	}
+	if rr.Stdout != wantOut {
+		return "batch output mismatch:\ngot:\n\(rr.Stdout)\nwant:\n\(wantOut)"
+	}
+	""
+}
+
+// hostFsSuite runs host_test.c's filesystem laws under the test ambient
+// (onHostFs), compiling host_test_bin once per suite build.
+type hostFsSuite {
+	IsActive() bool,
+	Run(seed int) string,
+
+	// HostReadDirAndConfineBoundary builds C because the prebuilt objects
+	// hide a source mutant: it compiles host_test.c with HOST_SRCS once
+	// via /usr/bin/cc and runs host_test_bin in batch mode under a
+	// kernel-enforced memory bound waiting for process exit, verifying
+	// readdir ENOTDIR on regular files, readdir entries on a directory,
+	// and confine/confinelast sibling-prefix rejection and child admission.
+	law HostReadDirAndConfineBoundary(seed int) {
+		if !IsActive() {
+			return true
+		}
+		let plat = os.Current()
+		if plat.OS != "linux" || (plat.Arch != "amd64" && plat.Arch != "arm64") {
+			return true
+		}
+		assert Run(seed) == ""
+		true
+	},
+}
+
+type hostFsRunner {
+	valid  bool,
+	files  fs.Host,
+	writes fs.Host,
+	runner exec.Host,
+	self   os.Host,
+} implements hostFsSuite
+
+func IsActive(h hostFsRunner) bool { h.valid }
+
+func Run(h hostFsRunner, seed int) string {
+	with context { fs.Files: h.files, fs.Writes: h.writes, exec.Runner: h.runner, os.Self: h.self } {
+		runHostFsSuite(seed)
+	}
+}
+
+let onHostFs = context needs os.TestAmbient {
+	hostFsSuite: hostFsRunner{
+		valid:  true,
+		files:  fs.NewTestHost(),
+		writes: fs.NewTestHost(),
+		runner: exec.NewTestHost(),
+		self:   os.NewTestHost(),
+	},
+}

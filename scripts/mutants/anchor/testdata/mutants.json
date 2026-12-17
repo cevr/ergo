@@ -15,7 +15,7 @@
       "name": "anchor-file-wide-count",
       "origin": "wf10 MN0",
       "file": "scripts/mutants/anchor/anchor.go",
-      "decl": "Locate",
+      "decl": "LocateSpan",
       "from": "if n := strings.Count(text, from); n != 1 {",
       "to": "if n := strings.Count(string(src), from); n != 1 {",
       "rule": "With a declaration, from must be unique in the declaration, not in the file: a copy elsewhere does not break the row.",
@@ -66,8 +66,8 @@
       "origin": "wf10 MN0",
       "file": "scripts/mutants/anchor/anchor.go",
       "decl": "Apply",
-      "from": "\tat, err := Locate(file, src, decl, from)\n",
-      "to": "\t_, err := Locate(file, src, decl, from)\n\tat := strings.Index(string(src), from)\n",
+      "from": "\tstart, end, err := LocateSpan(file, src, decl, from)\n",
+      "to": "\t_, _, err := LocateSpan(file, src, decl, from)\n\tstart := strings.Index(string(src), from)\n\tend := start + len(from)\n",
       "rule": "The edit is made at the located occurrence, not the first in the file.",
       "killers": ["scripts/mutants/anchor:TestApply"]
     },
@@ -80,6 +80,26 @@
       "to": "\t\tif n := len(stack); n > 0 && false && (stack[n-1] == 'r' || stack[n-1] == 'b') {",
       "rule": "A declaration keyword on a line inside a raw string is the string's text, not a declaration.",
       "killers": ["internal/residue:TestErgoDeclSpansMatchTheParser"]
+    },
+    {
+      "name": "anchor-respaced-picks-first-match",
+      "origin": "wf10 MUTANTS-ANCHOR-LOCATE-RESPACED-UNIQUE-IN-DECL",
+      "file": "scripts/mutants/anchor/anchor.go",
+      "decl": "LocateSpan",
+      "from": "\t\tif len(matches) != 1 {",
+      "to": "\t\tif len(matches) < 1 {",
+      "rule": "A from whose lexemes match twice inside the declaration is ambiguous and refused, never anchored on its first match.",
+      "killers": ["scripts/mutants/anchor:TestLocateSpanRespacedRefusesAmbiguousMatchInDecl"]
+    },
+    {
+      "name": "anchor-respaced-relaxes-string-literal",
+      "origin": "wf10 MUTANTS-ANCHOR-LOCATE-RESPACED-UNIQUE-IN-DECL",
+      "file": "scripts/mutants/anchor/anchor.go",
+      "decl": "lexemes",
+      "from": "\t\t\tcase '\"':\n\t\t\t\ti = quotedEnd(text, i)\n",
+      "to": "\t\t\tcase '\"':\n\t\t\t\ti++\n",
+      "rule": "A literal's own spacing is its text: whitespace is relaxed only between lexemes, never inside an interpreted string.",
+      "killers": ["scripts/mutants/anchor:TestLocateSpanRespacedRefusesAmbiguousMatchInDecl"]
     }
   ]
 }

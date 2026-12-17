@@ -108,7 +108,31 @@ func (c *Configuration) Run(in Input) Result {
 		}
 		return strings.Compare(a.Message, b.Message)
 	})
+	res.Findings = dedupeFindings(res.Findings)
 	return res
+}
+
+// dedupeFindings keeps the first of each finding that stands and says
+// the same: the same file (module-relative, so one module's findings),
+// line, column, code and message is one finding, however many rules,
+// passes or units reported it. A finding has no module of its own here:
+// its diagnostic origin downstream is the constant "lint".
+func dedupeFindings(fs []Finding) []Finding {
+	type key struct {
+		file, code, message string
+		line, column        int
+	}
+	seen := make(map[key]bool, len(fs))
+	out := fs[:0]
+	for _, f := range fs {
+		k := key{f.File, f.Code, f.Message, f.Line, f.Column}
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
+		out = append(out, f)
+	}
+	return out
 }
 
 // suppress decides one directive: it records the status of an admitted

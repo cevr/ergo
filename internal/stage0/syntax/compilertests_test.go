@@ -17,6 +17,9 @@ import (
 // Ergo tests until scripts/mutants and the gate run `ergo test` of a
 // compiler package themselves (ST-0). The laws of the package are not
 // required here: ten of them use the whole step budget at check time.
+// Each obligation therefore gets its own budget (Budget.HandsOn): on the
+// shared package pool the laws, which run first, spend it, and every test
+// after them is incomplete instead of judged.
 // Its first tests were TestLexicalErrorInLookahead's rows (wf10 TP-DIAG),
 // so it kills that family's mutants: the diag-* rows of
 // compiler/syntax/testdata/mutants.json.
@@ -32,7 +35,9 @@ func TestCompilerSyntaxTestsPass(t *testing.T) {
 	if len(a.Diagnostics) != 0 {
 		t.Fatalf("compiler/syntax does not check: %v", a.Diagnostics)
 	}
-	rep, err := a.Evaluate(eval.DefaultBudget())
+	budget := eval.DefaultBudget()
+	budget.HandsOn = true
+	rep, err := a.Evaluate(budget)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,0 +1,1034 @@
+import compiler/bindc
+import code
+import codegraph
+import compiler/driver
+import compiler/lint
+import compiler/lint/copystore
+import filepath
+import fs
+import fstest
+import hex
+import io
+import json
+import option
+import rpc
+import sha256
+import slices
+import strconv
+import strings
+
+// codeCmdUsage is the usage of ergo code, as stage 0's code.go prints it.
+let codeCmdUsage = "usage: ergo code [--in DIR] [--json] COMMAND [ARGS...]\n\n" +
+	"ergo code answers questions about the code of the program in DIR (the\n" +
+	"current folder by default) from its fact tables: std code's Reader, as\n" +
+	"ergo gen cli makes its command line (docs/spec/code.md). The commands:\n\n" +
+	"  describe                 the revision, the packages, and whether they check\n" +
+	"  symbols [--name N] [--match exact|prefix|part] [--kind K] [--package P]\n" +
+	"                           declarations by name, kind and package\n" +
+	"  symbol ADDRESS           the declaration at a handle, a position or a short name\n" +
+	"  references --of ADDRESS [--kinds K]...\n" +
+	"                           the sites that name the declaration\n" +
+	"  calls --of ADDRESS [--direction out|in] [--depth N]\n" +
+	"                           the calls out of, or into, the declaration\n" +
+	"  api [--package P]        the contracts of a package's exported functions\n" +
+	"  reach --of ADDRESS       the functions whose row holds the declaration\n" +
+	"  machine-of ADDRESS       the machine graph of the declaration\n" +
+	"  diff BASE [HEAD]         the semantic diff from BASE (a folder) to HEAD\n" +
+	"                           (a folder; DIR by default), as text or with --json\n" +
+	"  plan CHANGE              plan a change (pending backend cutover; see below)\n" +
+	"  apply ID                 write a kept, ready plan (pending backend cutover)\n" +
+	"  recover                  undo or finish an apply (pending backend cutover)\n\n" +
+	"Lists are paged with --offset and --limit (100 by default, at most 1000).\n" +
+	"With --json a failure is its tagged JSON on standard output; without it\n" +
+	"the failure is on standard error. Answers are JSON either way, as stage 0\n" +
+	"prints them. Exit status: 0 answered; 1 a typed failure, or the program\n" +
+	"cannot be read; 2 invalid invocation.\n"
+
+// RunCode executes ergo code: it checks the program in the folder --in
+// names (the working folder by default) with the Ergo checker as lint
+// loads it, builds std code's Tables from the checked program's graph
+// (compiler/lint's ProgramGraph rows: declarations, sites, calls, needs
+// and fails), and routes each subcommand to its std/code Reader function
+// over an Index of those tables, printing the answer as stage 0's
+// generated command line does (its JSON, then a newline; a typed failure
+// as tagged JSON, on standard output with --json).
+//
+// Subcommands and the std/code function each calls: describe ->
+// Reader.Describe, symbols -> Reader.Symbols, symbol -> Reader.Symbol,
+// references -> Reader.References, calls -> Reader.Calls, api ->
+// Reader.Api, reach -> Reader.Reach, machine-of -> Reader.MachineOf,
+// diff -> code.Diff over the tables of BASE and HEAD folders.
+//
+// plan, apply and recover have no Ergo source in this checker: their
+// product Checker is the stage 0 Go checker and formatter asked through
+// an io.ReadWriter (internal/linked/code/ergo/plan.ergo's GoChecker,
+// needs go.Foreign), which the self-hosted checker does not have, so
+// they keep the pending-backend-cutover refusal (status 2) until that
+// bridge is ported. A diff BASE that is a git revision, not a folder,
+// likewise keeps a refusal (status 1): unpacking a revision's tree is
+// stage 0 Go code (git archive and untar in cmd/ergo) with no Ergo
+// source here.
+func RunCode(args []string, workDir string, environ []string, tooling Tooling) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr {
+	let mut dir = workDir
+	let mut rest = args
+	if rest.Len() > 0 && (rest[0] == "--in" || strings.HasPrefix(rest[0], "--in=")) {
+		if strings.HasPrefix(rest[0], "--in=") {
+			let v = rest[0][5:rest[0].Len()]
+			if v == "" {
+				io.Stderr.Eprintln("ergo code: --in takes a folder")
+				return 2
+			}
+			dir = filepath.AbsFrom(workDir, v)
+			rest = rest[1:rest.Len()]
+		} else if rest.Len() < 2 {
+			io.Stderr.Eprintln("ergo code: --in takes a folder")
+			return 2
+		} else {
+			dir = filepath.AbsFrom(workDir, rest[1])
+			rest = rest[2:rest.Len()]
+		}
+	}
+	// Before COMMAND the usage takes only --json: an unknown option is an
+	// invalid invocation, refused before the check, as stage 0 refuses it.
+	let mut asJSON = false
+	let mut i = 0
+	for i < rest.Len() && strings.HasPrefix(rest[i], "-") && rest[i] != "-" {
+		if rest[i] == "--json" {
+			asJSON = true
+			i = i + 1
+			continue
+		}
+		io.Stderr.Eprintln("ergo code: unknown option " + rest[i])
+		return 2
+	}
+	rest = rest[i:rest.Len()]
+	// The generated command line takes --json (and --yes) anywhere before
+	// a "--", so a flag after the command word counts too.
+	let mut kept = []string{}
+	let mut pastDashDash = false
+	for a in rest {
+		if !pastDashDash && a == "--" {
+			pastDashDash = true
+			kept = kept.Append(a)
+			continue
+		}
+		if !pastDashDash && a == "--json" {
+			asJSON = true
+			continue
+		}
+		if !pastDashDash && a == "--yes" {
+			continue
+		}
+		kept = kept.Append(a)
+	}
+	rest = kept
+	if rest.Len() == 0 {
+		io.Stderr.Eprint(codeCmdUsage)
+		return 2
+	}
+	let cmd = rest[0]
+	let cargs = rest[1:rest.Len()]
+	if cmd == "plan" || cmd == "apply" || cmd == "recover" {
+		if asJSON {
+			io.Stdout.Println("{\"status\":\"pending\",\"command\":" + jsonQuote("code "+cmd) + ",\"target\":" + jsonQuote(dir) + "}")
+		} else {
+			io.Stderr.Eprintln("ergo code " + cmd + ": pending backend cutover (target=" + dir + ")")
+		}
+		return 2
+	}
+	if cmd == "diff" {
+		return runCodeDiff(cargs, dir, workDir, environ, tooling, asJSON)
+	}
+	let known = cmd == "describe" || cmd == "symbols" || cmd == "symbol" || cmd == "references" || cmd == "calls" || cmd == "api" || cmd == "reach" || cmd == "machine-of"
+	if !known {
+		io.Stderr.Eprintln("ergo code: unknown command " + cmd)
+		io.Stderr.Eprint(codeCmdUsage)
+		return 2
+	}
+	let tables = codeTablesOfDir(dir, environ, tooling) catch {
+	case driver.DiscoverError as de:
+		io.Stderr.Eprintln("ergo code: " + de.Path + ": " + de.Reason)
+		return 1
+	case driver.ParseError as pe:
+		io.Stderr.Eprintln("ergo code: " + driver.FormatParseError(pe))
+		return 1
+	case driver.CycleError as ce:
+		io.Stderr.Eprintln("ergo code: " + driver.FormatCycle(ce))
+		return 1
+	case fs.NotFound as nf:
+		io.Stderr.Eprintln("ergo code: " + nf.Path + ": not found")
+		return 1
+	case fs.Denied as dn:
+		io.Stderr.Eprintln("ergo code: " + dn.Path + ": permission denied")
+		return 1
+	case fs.Failed as ff:
+		io.Stderr.Eprintln("ergo code: " + ff.Path + ": " + ff.Reason)
+		return 1
+	}
+	with context { code.Reader: code.IndexOf(tables) } {
+		match cmd {
+		case "describe":
+			let f = parseCodeFlags(cargs, []string{}, []string{}, []string{})
+			if f.err != "" {
+				io.Stderr.Eprintln(f.err)
+				return 2
+			}
+			if f.bools.Get("help") != option.None {
+				io.Stdout.Print(codeCmdUsage)
+				return 0
+			}
+			if f.pos.Len() > 0 {
+				io.Stderr.Eprintln("ergo code describe: unexpected argument " + f.pos[0])
+				return 2
+			}
+			let v = code.Reader.Describe()
+			io.Stdout.Println(json.Encode(json.Codec[code.Summary]{MaxBytes: 1 << 40, MaxDepth: 16}, v))
+			return 0
+		case "symbols":
+			let f = parseCodeFlags(cargs, []string{"name", "match", "kind", "package"}, []string{"offset", "limit"}, []string{})
+			if f.err != "" {
+				io.Stderr.Eprintln(f.err)
+				return 2
+			}
+			if f.bools.Get("help") != option.None {
+				io.Stdout.Print("usage: ergo code symbols [--name N] [--match exact|prefix|part] [--kind K] [--package P] [--offset N] [--limit N]\n")
+				return 0
+			}
+			if f.pos.Len() > 0 {
+				io.Stderr.Eprintln("ergo code symbols: unexpected argument " + f.pos[0])
+				return 2
+			}
+			let v = code.Reader.Symbols(code.SymbolQuery{Name: codeFlagStr(f, "name"), Match: codeFlagStr(f, "match"), Kind: codeFlagStr(f, "kind"), Package: codeFlagStr(f, "package"), Offset: codeFlagInt(f, "offset"), Limit: codeFlagInt(f, "limit")})
+			io.Stdout.Println(json.Encode(json.Codec[code.SymbolPage]{MaxBytes: 1 << 40, MaxDepth: 16}, v))
+			return 0
+		case "symbol":
+			let f = parseCodeFlags(cargs, []string{}, []string{}, []string{})
+			if f.err != "" {
+				io.Stderr.Eprintln(f.err)
+				return 2
+			}
+			if f.bools.Get("help") != option.None {
+				io.Stdout.Print("usage: ergo code symbol ADDRESS\n")
+				return 0
+			}
+			if f.pos.Len() != 1 {
+				io.Stderr.Eprintln("ergo code symbol: supply ADDRESS")
+				return 2
+			}
+			let v = code.Reader.Symbol(f.pos[0]) catch {
+			case code.NoSymbol as e:
+				return codeFailPrint("NoSymbol", rpc.Encode(e), asJSON)
+			case code.Ambiguous as e:
+				return codeFailPrint("Ambiguous", rpc.Encode(e), asJSON)
+			}
+			io.Stdout.Println(json.Encode(json.Codec[code.Decl]{MaxBytes: 1 << 40, MaxDepth: 16}, v))
+			return 0
+		case "references":
+			let f = parseCodeFlags(cargs, []string{"of", "kinds"}, []string{"offset", "limit"}, []string{})
+			if f.err != "" {
+				io.Stderr.Eprintln(f.err)
+				return 2
+			}
+			if f.bools.Get("help") != option.None {
+				io.Stdout.Print("usage: ergo code references --of ADDRESS [--kinds K]... [--offset N] [--limit N]\n")
+				return 0
+			}
+			let of = codeFlagStr(f, "of")
+			match of {
+			case option.None:
+				io.Stderr.Eprintln("ergo code references: --of is required")
+				return 2
+			case option.Some[string] as _:
+			}
+			if f.pos.Len() > 0 {
+				io.Stderr.Eprintln("ergo code references: unexpected argument " + f.pos[0])
+				return 2
+			}
+			let addr = match of {
+			case option.Some[string] as s:
+				s.Value
+			case option.None:
+				""
+			}
+			let v = code.Reader.References(code.RefQuery{Of: addr, Kinds: codeFlagList(f, "kinds"), Offset: codeFlagInt(f, "offset"), Limit: codeFlagInt(f, "limit")}) catch {
+			case code.NoSymbol as e:
+				return codeFailPrint("NoSymbol", rpc.Encode(e), asJSON)
+			case code.Ambiguous as e:
+				return codeFailPrint("Ambiguous", rpc.Encode(e), asJSON)
+			}
+			io.Stdout.Println(json.Encode(json.Codec[code.SitePage]{MaxBytes: 1 << 40, MaxDepth: 16}, v))
+			return 0
+		case "calls":
+			let f = parseCodeFlags(cargs, []string{"of", "direction"}, []string{"depth", "offset", "limit"}, []string{})
+			if f.err != "" {
+				io.Stderr.Eprintln(f.err)
+				return 2
+			}
+			if f.bools.Get("help") != option.None {
+				io.Stdout.Print("usage: ergo code calls --of ADDRESS [--direction out|in] [--depth N] [--offset N] [--limit N]\n")
+				return 0
+			}
+			let of = codeFlagStr(f, "of")
+			match of {
+			case option.None:
+				io.Stderr.Eprintln("ergo code calls: --of is required")
+				return 2
+			case option.Some[string] as _:
+			}
+			if f.pos.Len() > 0 {
+				io.Stderr.Eprintln("ergo code calls: unexpected argument " + f.pos[0])
+				return 2
+			}
+			let addr = match of {
+			case option.Some[string] as s:
+				s.Value
+			case option.None:
+				""
+			}
+			let v = code.Reader.Calls(code.CallQuery{Of: addr, Direction: codeFlagStr(f, "direction"), Depth: codeFlagInt(f, "depth"), Offset: codeFlagInt(f, "offset"), Limit: codeFlagInt(f, "limit")}) catch {
+			case code.NoSymbol as e:
+				return codeFailPrint("NoSymbol", rpc.Encode(e), asJSON)
+			case code.Ambiguous as e:
+				return codeFailPrint("Ambiguous", rpc.Encode(e), asJSON)
+			case code.NotCallable as e:
+				return codeFailPrint("NotCallable", rpc.Encode(e), asJSON)
+			}
+			io.Stdout.Println(json.Encode(json.Codec[code.CallPage]{MaxBytes: 1 << 40, MaxDepth: 16}, v))
+			return 0
+		case "api":
+			let f = parseCodeFlags(cargs, []string{"package"}, []string{}, []string{})
+			if f.err != "" {
+				io.Stderr.Eprintln(f.err)
+				return 2
+			}
+			if f.bools.Get("help") != option.None {
+				io.Stdout.Print("usage: ergo code api [--package P]\n")
+				return 0
+			}
+			if f.pos.Len() > 0 {
+				io.Stderr.Eprintln("ergo code api: unexpected argument " + f.pos[0])
+				return 2
+			}
+			let v = code.Reader.Api(code.ApiQuery{Package: codeFlagStr(f, "package")}) catch {
+			case code.NoPackage as e:
+				return codeFailPrint("NoPackage", rpc.Encode(e), asJSON)
+			}
+			io.Stdout.Println(json.Encode(json.Codec[code.ApiView]{MaxBytes: 1 << 40, MaxDepth: 16}, v))
+			return 0
+		case "reach":
+			let f = parseCodeFlags(cargs, []string{"of"}, []string{"offset", "limit"}, []string{})
+			if f.err != "" {
+				io.Stderr.Eprintln(f.err)
+				return 2
+			}
+			if f.bools.Get("help") != option.None {
+				io.Stdout.Print("usage: ergo code reach --of ADDRESS [--offset N] [--limit N]\n")
+				return 0
+			}
+			let of = codeFlagStr(f, "of")
+			match of {
+			case option.None:
+				io.Stderr.Eprintln("ergo code reach: --of is required")
+				return 2
+			case option.Some[string] as _:
+			}
+			if f.pos.Len() > 0 {
+				io.Stderr.Eprintln("ergo code reach: unexpected argument " + f.pos[0])
+				return 2
+			}
+			let addr = match of {
+			case option.Some[string] as s:
+				s.Value
+			case option.None:
+				""
+			}
+			let v = code.Reader.Reach(code.ReachQuery{Of: addr, Offset: codeFlagInt(f, "offset"), Limit: codeFlagInt(f, "limit")}) catch {
+			case code.NoSymbol as e:
+				return codeFailPrint("NoSymbol", rpc.Encode(e), asJSON)
+			case code.Ambiguous as e:
+				return codeFailPrint("Ambiguous", rpc.Encode(e), asJSON)
+			}
+			io.Stdout.Println(json.Encode(json.Codec[code.ReachPage]{MaxBytes: 1 << 40, MaxDepth: 16}, v))
+			return 0
+		case "machine-of":
+			let f = parseCodeFlags(cargs, []string{}, []string{}, []string{})
+			if f.err != "" {
+				io.Stderr.Eprintln(f.err)
+				return 2
+			}
+			if f.bools.Get("help") != option.None {
+				io.Stdout.Print("usage: ergo code machine-of ADDRESS\n")
+				return 0
+			}
+			if f.pos.Len() != 1 {
+				io.Stderr.Eprintln("ergo code machine-of: supply ADDRESS")
+				return 2
+			}
+			let v = code.Reader.MachineOf(f.pos[0]) catch {
+			case code.NoSymbol as e:
+				return codeFailPrint("NoSymbol", rpc.Encode(e), asJSON)
+			case code.Ambiguous as e:
+				return codeFailPrint("Ambiguous", rpc.Encode(e), asJSON)
+			case code.NotMachine as e:
+				return codeFailPrint("NotMachine", rpc.Encode(e), asJSON)
+			}
+			io.Stdout.Println(json.Encode(json.Codec[code.MachineView]{MaxBytes: 1 << 40, MaxDepth: 16}, v))
+			return 0
+		case _:
+			io.Stderr.Eprintln("ergo code: unknown command " + cmd)
+			return 2
+		}
+	}
+	2
+}
+
+// runCodeDiff is ergo code diff BASE [HEAD]: the semantic diff (std
+// code's Diff) from the tables of BASE, a folder, to HEAD, a folder
+// (DIR by default). A BASE that is not a folder is a git revision to
+// stage 0, whose tree unpacking has no Ergo source here; it is refused.
+func runCodeDiff(args []string, dir string, workDir string, environ []string, tooling Tooling, asJSON bool) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr {
+	let mut jsonFlag = asJSON
+	let mut pos = []string{}
+	for a in args {
+		if a == "--json" {
+			jsonFlag = true
+			continue
+		}
+		if strings.HasPrefix(a, "-") && a != "-" {
+			io.Stderr.Eprintln("ergo code diff: unknown option " + a)
+			return 2
+		}
+		pos = pos.Append(a)
+	}
+	if pos.Len() == 0 || pos.Len() > 2 {
+		io.Stderr.Eprintln("ergo code diff: supply BASE [HEAD]")
+		return 2
+	}
+	let basePath = filepath.AbsFrom(workDir, pos[0])
+	let isFolder = fs.Files.Stat(basePath) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		fs.Info{Name: "", Size: 0, Dir: false, Perm: 0}
+	}
+	if !isFolder.Dir {
+		io.Stderr.Eprintln("ergo code diff: " + pos[0] + " is not a folder (a git revision is not read by the Ergo checker yet)")
+		return 1
+	}
+	let head = if pos.Len() == 2 { filepath.AbsFrom(workDir, pos[1]) } else { dir }
+	let oldT = codeTablesOfDir(basePath, environ, tooling) catch {
+	case driver.DiscoverError as de:
+		io.Stderr.Eprintln("ergo code diff: " + de.Path + ": " + de.Reason)
+		return 1
+	case driver.ParseError as pe:
+		io.Stderr.Eprintln("ergo code diff: " + driver.FormatParseError(pe))
+		return 1
+	case driver.CycleError as ce:
+		io.Stderr.Eprintln("ergo code diff: " + driver.FormatCycle(ce))
+		return 1
+	case fs.NotFound as nf:
+		io.Stderr.Eprintln("ergo code diff: " + nf.Path + ": not found")
+		return 1
+	case fs.Denied as dn:
+		io.Stderr.Eprintln("ergo code diff: " + dn.Path + ": permission denied")
+		return 1
+	case fs.Failed as ff:
+		io.Stderr.Eprintln("ergo code diff: " + ff.Path + ": " + ff.Reason)
+		return 1
+	}
+	let newT = codeTablesOfDir(head, environ, tooling) catch {
+	case driver.DiscoverError as de:
+		io.Stderr.Eprintln("ergo code diff: " + de.Path + ": " + de.Reason)
+		return 1
+	case driver.ParseError as pe:
+		io.Stderr.Eprintln("ergo code diff: " + driver.FormatParseError(pe))
+		return 1
+	case driver.CycleError as ce:
+		io.Stderr.Eprintln("ergo code diff: " + driver.FormatCycle(ce))
+		return 1
+	case fs.NotFound as nf:
+		io.Stderr.Eprintln("ergo code diff: " + nf.Path + ": not found")
+		return 1
+	case fs.Denied as dn:
+		io.Stderr.Eprintln("ergo code diff: " + dn.Path + ": permission denied")
+		return 1
+	case fs.Failed as ff:
+		io.Stderr.Eprintln("ergo code diff: " + ff.Path + ": " + ff.Reason)
+		return 1
+	}
+	let d = code.Diff(oldT, newT)
+	if jsonFlag {
+		io.Stdout.Print(json.Encode(json.Codec[code.SemanticDiff]{MaxBytes: 1 << 40, MaxDepth: 16}, d))
+	} else {
+		io.Stdout.Print(code.DiffText(d))
+	}
+	0
+}
+
+// codeFailPrint prints a typed failure of a Reader question as stage 0's
+// command line does: its tagged JSON on standard output with --json,
+// else "Tag: <tagged JSON>" on standard error; the status is 1.
+func codeFailPrint(tag string, encoded string, asJSON bool) int needs io.Stdout | io.Stderr {
+	let tagged = rpc.Tagged(tag, encoded)
+	if asJSON {
+		io.Stdout.Println(tagged)
+	} else {
+		io.Stderr.Eprintln(tag + ": " + tagged)
+	}
+	1
+}
+
+// codeTablesOfDir is the fact tables of the program in dir: lint loads
+// the checked program there (its typed units), and the tables are built
+// from that program once.
+func codeTablesOfDir(dir string, environ []string, tooling Tooling) code.Tables fails driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files | fs.Writes {
+	let opts = LintOptions{Paths: []string{}, Presets: []string{}, LintConfig: "", LintConfigSet: false, Rules: []string{}, Gate: 0.0, GateSet: false, Strict: false, Json: false, Fresh: false, Jobs: 1, StdDir: "", Help: false, HelpAll: false, SelfExe: tooling.Self.Exe}
+	let loaded = try loadLintWorkspace(opts, dir, environ, Map[string, string]{}, true, false, false, copystore.None(), Map[string, lintPackageRead]{})
+	codeTablesOfProgram(loaded.Input, loaded.CheckDiags)
+}
+
+// codeTablesOfProgram builds code.Tables from a checked (or partly
+// checked) program: compiler/lint's ProgramGraph rows of inp, grouped
+// by the program's own packages in unit (dependency) order, the last
+// the root. Declarations are the graph's decl nodes (kind, name, package,
+// position; digest and shape "" as the rows hold none), sites and calls
+// its uses edges (a def site per declaration), needs and fails its
+// needs and fails uses, at the edge's position in its file. Contracts
+// and machine graphs are empty: the rows carry no signatures or machine
+// graphs. The revision is stage 0's: the first 16 hex chars of the
+// sha256 of each file's rel path, length and text, in package order.
+func codeTablesOfProgram(inp lint.Input, diags []CheckFinding) code.Tables {
+	let g = lint.BuildProgramGraph(inp)
+	let rows = g.Rows
+	let mut pkgIndex = Map[string, int]{}
+	let mut paths = []string{}
+	for i, u in inp.Units {
+		let p = if u.Path != "" { u.Path } else { u.Name }
+		pkgIndex[p] = i
+		paths = paths.Append(p)
+	}
+	let mut declsBy = [][]code.Decl{}
+	let mut sitesBy = [][]code.Site{}
+	let mut callsBy = [][]code.Call{}
+	let mut needsBy = [][]code.Need{}
+	let mut failsBy = [][]code.Failing{}
+	for _ in inp.Units {
+		declsBy = declsBy.Append([]code.Decl{})
+		sitesBy = sitesBy.Append([]code.Site{})
+		callsBy = callsBy.Append([]code.Call{})
+		needsBy = needsBy.Append([]code.Need{})
+		failsBy = failsBy.Append([]code.Failing{})
+	}
+	let mut seen = Map[string, bool]{}
+	for id, n in rows.Nodes {
+		if n.Kind != "decl" {
+			continue
+		}
+		let pi = codePkgIndexOf(rows, g.NodePkg, id, pkgIndex)
+		if pi < 0 {
+			continue
+		}
+		let h = codeHandleOfNode(rows, g.NodePkg, id)
+		if h == "" {
+			continue
+		}
+		let name = n.Name
+		let file = if n.File >= 0 && n.File < rows.Nodes.Len() { rows.Nodes[n.File].Name } else { "" }
+		declsBy[pi] = declsBy[pi].Append(code.Decl{Handle: h, Kind: n.Sub, Name: name, Package: paths[pi], Exported: codeExportedName(name), File: file, Line: n.Line, Column: n.Column, Digest: "", Shape: ""})
+		let mut inH = ""
+		if n.Parent >= 0 && n.Parent < rows.Nodes.Len() && rows.Nodes[n.Parent].Kind == "decl" {
+			inH = codeHandleOfNode(rows, g.NodePkg, n.Parent)
+		}
+		let dkey = "def\x00" + h
+		if seen.Get(dkey) == option.None {
+			seen[dkey] = true
+			sitesBy[pi] = sitesBy[pi].Append(code.Site{Symbol: h, Kind: "def", Package: paths[pi], File: file, Line: n.Line, Column: n.Column, In: inH})
+		}
+	}
+	for e in rows.Edges {
+		if e.Kind != "uses" {
+			continue
+		}
+		if e.File < 0 || e.File >= rows.Nodes.Len() {
+			continue
+		}
+		let pi = codePkgIndexOf(rows, g.NodePkg, e.File, pkgIndex)
+		if pi < 0 {
+			continue
+		}
+		let toH = codeHandleOfNode(rows, g.NodePkg, e.To)
+		if toH == "" {
+			continue
+		}
+		let fromH = codeHandleOfNode(rows, g.NodePkg, e.From)
+		let file = rows.Nodes[e.File].Name
+		let key = toH + "\x00" + e.How + "\x00" + file + "\x00" + strconv.Itoa(e.Line) + "\x00" + strconv.Itoa(e.Column) + "\x00" + fromH
+		if seen.Get(key) != option.None {
+			continue
+		}
+		seen[key] = true
+		sitesBy[pi] = sitesBy[pi].Append(code.Site{Symbol: toH, Kind: e.How, Package: paths[pi], File: file, Line: e.Line, Column: e.Column, In: fromH})
+		if e.How == "call" {
+			callsBy[pi] = callsBy[pi].Append(code.Call{From: fromH, To: toH, File: file, Line: e.Line, Column: e.Column, Brings: []string{}, Discharged: []string{}, Bound: []code.Binding{}, Raises: []string{}, Caught: []string{}})
+		} else if e.How == "needs" {
+			needsBy[pi] = needsBy[pi].Append(code.Need{Of: fromH, Capability: toH})
+		} else if e.How == "fails" {
+			failsBy[pi] = failsBy[pi].Append(code.Failing{Of: fromH, Failure: toH})
+		}
+	}
+	let mut pkgs = []code.Package{}
+	let mut revText = ""
+	for i, u in inp.Units {
+		for f in u.Files {
+			revText = revText + f.Rel + "\x00" + strconv.Itoa(f.Src.Len()) + "\x00" + f.Src
+		}
+		pkgs = pkgs.Append(code.Package{Path: paths[i], Complete: option.IsSome(u.Typed), Diagnostics: codeDiagCount(u, diags), Decls: declsBy[i], Sites: sitesBy[i], Contracts: []code.Contract{}, Calls: callsBy[i], Needs: needsBy[i], Fails: failsBy[i], Machines: []code.MachineGraph{}})
+	}
+	let root = if paths.Len() > 0 { paths[paths.Len()-1] } else { "" }
+	code.Tables{Revision: hex.Encode(sha256.Sum(revText))[0:16], Root: root, Packages: pkgs}
+}
+
+// codePkgIndexOf is the index in pkgIndex of the package holding node
+// id, or -1 when the rows hold no such subject package.
+func codePkgIndexOf(rows codegraph.Rows, nodePkg []uint32, id int, pkgIndex Map[string, int]) int {
+	if id < 0 || id >= rows.Nodes.Len() || id >= nodePkg.Len() {
+		return -1
+	}
+	let pkgId = int(nodePkg[id])
+	if pkgId < 0 || pkgId >= rows.Nodes.Len() {
+		return -1
+	}
+	match pkgIndex.Get(rows.Nodes[pkgId].Name) {
+	case option.Some[int] as s:
+		s.Value
+	case option.None:
+		-1
+	}
+}
+
+// codeHandleOfNode is the handle of decl node id: its package's path, a
+// dot and its name (a member node's name is already Owner.Member).
+func codeHandleOfNode(rows codegraph.Rows, nodePkg []uint32, id int) string {
+	if id < 0 || id >= rows.Nodes.Len() || rows.Nodes[id].Kind != "decl" {
+		return ""
+	}
+	if id >= nodePkg.Len() {
+		return ""
+	}
+	let pkgId = int(nodePkg[id])
+	if pkgId < 0 || pkgId >= rows.Nodes.Len() {
+		return ""
+	}
+	let pkg = rows.Nodes[pkgId].Name
+	if pkg == "" {
+		return ""
+	}
+	pkg + "." + rows.Nodes[id].Name
+}
+
+// codeExportedName is whether a decl name (Owner.Member, or Name with a
+// #law or #test suffix) is exported: its last segment begins uppercase.
+func codeExportedName(name string) bool {
+	let bare = strings.TrimSuffix(strings.TrimSuffix(name, "#law"), "#test")
+	let at = strings.LastIndex(bare, ".")
+	let seg = if at < 0 { bare } else { bare[at+1 : bare.Len()] }
+	bindc.IsExportedIdent(seg)
+}
+
+// codeDiagCount is how many of diags name a file of u.
+func codeDiagCount(u lint.UnitInput, diags []CheckFinding) int {
+	let mut n = 0
+	for d in diags {
+		for f in u.Files {
+			if d.File == f.Rel || strings.HasSuffix(d.File, "/"+f.Rel) || strings.HasSuffix(f.Rel, "/"+d.File) {
+				n = n + 1
+				break
+			}
+		}
+	}
+	n
+}
+
+// codeFlags is one subcommand's parsed flags: string and int values by
+// name, every string value in order by name (a repeated flag), the
+// positional arguments, and the first parse error's message ("" for none).
+type codeFlags {
+	strs  Map[string, string],
+	lists Map[string, []string],
+	ints  Map[string, int],
+	bools Map[string, bool],
+	pos   []string,
+	err   string,
+}
+
+// parseCodeFlags reads args as one ergo code subcommand's flags: -name,
+// --name, -name=value and --name value for the string and int flags it
+// names, -h and --help as help, -- ending flags. An unknown flag, a
+// missing value or a bad integer is the err, as an invalid invocation.
+func parseCodeFlags(args []string, strFlags []string, intFlags []string, boolFlags []string) codeFlags {
+	let mut f = codeFlags{strs: Map[string, string]{}, lists: Map[string, []string]{}, ints: Map[string, int]{}, bools: Map[string, bool]{}, pos: []string{}, err: ""}
+	let mut endFlags = false
+	let mut i = 0
+	for i < args.Len() {
+		let arg = args[i]
+		i = i + 1
+		if !endFlags && arg == "--" {
+			endFlags = true
+			continue
+		}
+		if !endFlags && strings.HasPrefix(arg, "-") && arg != "-" && arg != "" {
+			let body = if strings.HasPrefix(arg, "--") { arg[2:arg.Len()] } else { arg[1:arg.Len()] }
+			let mut name = body
+			let mut val = ""
+			let mut hasVal = false
+			match strings.Cut(body, "=") {
+			case option.Some[strings.Halves] as h:
+				name = h.Value.Before
+				val = h.Value.After
+				hasVal = true
+			case option.None:
+			}
+			if name == "help" || name == "h" {
+				f.bools["help"] = true
+				continue
+			}
+			if slices.Contains(boolFlags, name) {
+				f.bools[name] = true
+				continue
+			}
+			if slices.Contains(strFlags, name) {
+				if !hasVal {
+					if i < args.Len() {
+						val = args[i]
+						i = i + 1
+						hasVal = true
+					} else {
+						f.err = "ergo code: -" + name + " needs a value"
+						return f
+					}
+				}
+				f.strs[name] = val
+				let cur = match f.lists.Get(name) {
+				case option.Some[[]string] as s:
+					s.Value
+				case option.None:
+					[]string{}
+				}
+				f.lists[name] = cur.Append(val)
+				continue
+			}
+			if slices.Contains(intFlags, name) {
+				if !hasVal {
+					if i < args.Len() {
+						val = args[i]
+						i = i + 1
+						hasVal = true
+					} else {
+						f.err = "ergo code: -" + name + " needs a value"
+						return f
+					}
+				}
+				match codeAtoi(val) {
+				case option.Some[int] as n:
+					f.ints[name] = n.Value
+				case option.None:
+					f.err = "ergo code: -" + name + " needs an integer, not " + val
+					return f
+				}
+				continue
+			}
+			f.err = "ergo code: unknown option -" + name
+			return f
+		}
+		f.pos = f.pos.Append(arg)
+	}
+	f
+}
+
+// codeAtoi is strconv.Atoi's answer as an option.
+func codeAtoi(s string) option.Option[int] {
+	let n = strconv.Atoi(s) catch {
+	case _:
+		return option.None
+	}
+	option.Some[int]{Value: n}
+}
+
+// codeFlagStr is flag name's string value as an option.
+func codeFlagStr(f codeFlags, name string) option.Option[string] {
+	match f.strs.Get(name) {
+	case option.Some[string] as s:
+		option.Some[string]{Value: s.Value}
+	case option.None:
+		option.None
+	}
+}
+
+// codeFlagList is every value of flag name, in order.
+func codeFlagList(f codeFlags, name string) []string {
+	match f.lists.Get(name) {
+	case option.Some[[]string] as s:
+		s.Value
+	case option.None:
+		[]string{}
+	}
+}
+
+// codeFlagInt is flag name's int value as an option.
+func codeFlagInt(f codeFlags, name string) option.Option[int] {
+	match f.ints.Get(name) {
+	case option.Some[int] as s:
+		option.Some[int]{Value: s.Value}
+	case option.None:
+		option.None
+	}
+}
+
+// codeQueryRun is a RunCode run of args over mem at /ws with a recorder
+// for both streams: its status and everything it printed. Catches
+// mutant cmd-ergo-code-callers-empty (an empty calls table answers the
+// calls question with no hops).
+func codeQueryRun(mem fstest.Memory, args []string) (int, string) {
+	let rec = io.NewRecorder()
+	let rc = with context {
+		fs.Files:  mem,
+		fs.Writes: mem,
+		io.Stdout: rec,
+		io.Stderr: rec,
+		io.Stdin:  io.NewInput(""),
+	} {
+		RunCode(args, "/ws", []string{}, MemoryTooling("process:code"))
+	}
+	(rc, rec.Text())
+}
+
+// codeHandleIn is the Handle member of a symbols answer's JSON text, or
+// "" when it holds none.
+func codeHandleIn(out string) string {
+	let key = "\"handle\":\""
+	let at = strings.Index(out, key)
+	if at < 0 {
+		return ""
+	}
+	let start = at + key.Len()
+	let rest = out[start:out.Len()]
+	let end = strings.Index(rest, "\"")
+	if end < 0 {
+		return ""
+	}
+	rest[0:end]
+}
+
+// CodeAnswersQueriesOverCheckedSource: over a drawn chain of functions
+// in one checked package (each calling the next), every declared
+// function is found by name through RunCode's symbols question, and
+// every drawn call appears in its caller's calls answer (the drawn
+// chain is the reference). Catches mutant
+// cmd-ergo-code-callers-empty, which no other law kills: with the call
+// rows dropped, the caller's answer holds no hop to its callee.
+law CodeAnswersQueriesOverCheckedSource(seed int) {
+	let names = []string{"Alpha", "Beta", "Gamma", "Delta", "Epsilon"}
+	let n = 2 + ((seed%4)+4)%4
+	let mut src = ""
+	for i in 0..n {
+		if i+1 < n {
+			src = src + "func " + names[i] + "(x int) int { " + names[i+1] + "(x) }\n"
+		} else {
+			src = src + "func " + names[i] + "(x int) int { x }\n"
+		}
+	}
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/pkg") catch { case fs.Denied | fs.Failed: assert false }
+	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+	mem.WriteFile("/ws/pkg/a.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+	let mut handles = []string{}
+	let mut ok = true
+	for i in 0..n {
+		let (rc, out) = codeQueryRun(mem, []string{"symbols", "--name", names[i], "--json"})
+		ok = ok && rc == 0 && strings.Contains(out, "\"name\":\""+names[i]+"\"")
+		handles = handles.Append(codeHandleIn(out))
+	}
+	for i in 0..n {
+		ok = ok && handles[i] != ""
+	}
+	for i in 0..n-1 {
+		let (rc, out) = codeQueryRun(mem, []string{"calls", "--of", handles[i], "--json"})
+		ok = ok && rc == 0 && strings.Contains(out, "\"to\":\""+handles[i+1]+"\"")
+	}
+	ok
+}
+
+// codeDispatchQuery runs one "ergo code" command through Dispatch over
+// the memory filesystem mem at /ws and returns its status and combined
+// output.
+func codeDispatchQuery(mem fstest.Memory, args []string) (int, string) {
+	let rec = io.NewRecorder()
+	let mut argv = []string{"code"}
+	for a in args {
+		argv = argv.Append(a)
+	}
+	let rc = with context {
+		fs.Files:  mem,
+		fs.Writes: mem,
+		io.Stdout: rec,
+		io.Stderr: rec,
+		io.Stdin:  io.NewInput(""),
+	} {
+		Dispatch(argv, "/ws", []string{})
+	}
+	(rc, rec.Text())
+}
+
+// codeReadsJSON is whether text is one JSON value.
+func codeReadsJSON(text string) bool {
+	let c = json.Codec[json.Value]{MaxBytes: 1 << 40, MaxDepth: 16}
+	let v = json.Decode(c, text) catch {
+	case _:
+		return false
+	}
+	match v {
+	case json.Null:
+		false
+	case json.Boolean, json.Num, json.Str, json.Array, json.Object:
+		true
+	}
+}
+
+// CodeAnswersItsQueries: ergo code routed through Dispatch answers its
+// queries over the checked source of a memory module with a function, a
+// call of it and a type: each subcommand that names a symbol prints the
+// declaration's file and line, --json answers parse as JSON, and a name
+// that does not exist exits 1 with stage 0's NoSymbol message. Catches
+// mutant cmd-ergo-code-queries-still-a-stub: with the DispatchExec route
+// removed, code reaches the stub and prints pending backend cutover
+// (exit 2) instead of these answers.
+test CodeAnswersItsQueries {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/pkg") catch { case fs.Denied | fs.Failed: assert false }
+	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+	mem.WriteFile("/ws/pkg/a.ergo", "type Point { X int, Y int }\n\nfunc Add(a int, b int) int { a + b }\n\nfunc Use() int { Add(1, 2) }\n") catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+
+	let (rcDescribe, outDescribe) = codeDispatchQuery(mem, []string{"describe"})
+	assert rcDescribe == 0
+	assert codeReadsJSON(outDescribe)
+	let summary = json.Decode(json.Codec[code.Summary]{MaxBytes: 1 << 40, MaxDepth: 16}, outDescribe) catch {
+	case _:
+		assert false
+		return
+	}
+	assert summary.Complete && summary.Diagnostics == 0
+	assert summary.Packages.Len() == 1 && summary.Packages[0] == "sample/pkg"
+
+	let (rcSymbols, outSymbols) = codeDispatchQuery(mem, []string{"--json", "symbols", "--name", "Add"})
+	assert rcSymbols == 0
+	assert codeReadsJSON(outSymbols)
+	let page = json.Decode(json.Codec[code.SymbolPage]{MaxBytes: 1 << 40, MaxDepth: 16}, outSymbols) catch {
+	case _:
+		assert false
+		return
+	}
+	assert page.Total == 1 && page.Decls.Len() == 1
+	assert page.Decls[0].Handle == "sample/pkg.Add" && page.Decls[0].Name == "Add"
+	assert page.Decls[0].File == "pkg/a.ergo" && page.Decls[0].Line == 3
+
+	let (rcSymbol, outSymbol) = codeDispatchQuery(mem, []string{"symbol", "Add"})
+	assert rcSymbol == 0
+	let add = json.Decode(json.Codec[code.Decl]{MaxBytes: 1 << 40, MaxDepth: 16}, outSymbol) catch {
+	case _:
+		assert false
+		return
+	}
+	assert add.Handle == "sample/pkg.Add" && add.Kind == "func"
+	assert add.File == "pkg/a.ergo" && add.Line == 3
+
+	let (rcPoint, outPoint) = codeDispatchQuery(mem, []string{"--json", "symbol", "Point"})
+	assert rcPoint == 0
+	let point = json.Decode(json.Codec[code.Decl]{MaxBytes: 1 << 40, MaxDepth: 16}, outPoint) catch {
+	case _:
+		assert false
+		return
+	}
+	assert point.Handle == "sample/pkg.Point" && point.Kind == "type"
+	assert point.File == "pkg/a.ergo" && point.Line == 1
+
+	let (rcRefs, outRefs) = codeDispatchQuery(mem, []string{"references", "--of", "Add"})
+	assert rcRefs == 0
+	let refs = json.Decode(json.Codec[code.SitePage]{MaxBytes: 1 << 40, MaxDepth: 16}, outRefs) catch {
+	case _:
+		assert false
+		return
+	}
+	let mut refDef = false
+	let mut refCall = false
+	for s in refs.Sites {
+		if s.Symbol == "sample/pkg.Add" && s.File == "pkg/a.ergo" && s.Line == 3 && s.Kind == "def" {
+			refDef = true
+		}
+		if s.Symbol == "sample/pkg.Add" && s.File == "pkg/a.ergo" && s.Line == 5 && s.Kind == "call" {
+			refCall = true
+		}
+	}
+	assert refDef && refCall
+
+	let (rcCalls, outCalls) = codeDispatchQuery(mem, []string{"--json", "calls", "--of", "Use"})
+	assert rcCalls == 0
+	let calls = json.Decode(json.Codec[code.CallPage]{MaxBytes: 1 << 40, MaxDepth: 16}, outCalls) catch {
+	case _:
+		assert false
+		return
+	}
+	assert calls.Total == 1 && calls.Hops.Len() == 1
+	assert calls.Hops[0].Call.From == "sample/pkg.Use" && calls.Hops[0].Call.To == "sample/pkg.Add"
+	assert calls.Hops[0].Call.File == "pkg/a.ergo" && calls.Hops[0].Call.Line == 5
+
+	let (rcCallsIn, outCallsIn) = codeDispatchQuery(mem, []string{"calls", "--of", "Add", "--direction", "in"})
+	assert rcCallsIn == 0
+	let callsIn = json.Decode(json.Codec[code.CallPage]{MaxBytes: 1 << 40, MaxDepth: 16}, outCallsIn) catch {
+	case _:
+		assert false
+		return
+	}
+	assert callsIn.Total == 1 && callsIn.Hops.Len() == 1
+	assert callsIn.Hops[0].Call.From == "sample/pkg.Use" && callsIn.Hops[0].Call.To == "sample/pkg.Add"
+
+	let (rcApi, outApi) = codeDispatchQuery(mem, []string{"--json", "api", "--package", "sample/pkg"})
+	assert rcApi == 0
+	assert codeReadsJSON(outApi)
+	let api = json.Decode(json.Codec[code.ApiView]{MaxBytes: 1 << 40, MaxDepth: 16}, outApi) catch {
+	case _:
+		assert false
+		return
+	}
+	assert api.Package == "sample/pkg"
+
+	let (rcReach, outReach) = codeDispatchQuery(mem, []string{"reach", "--of", "Add"})
+	assert rcReach == 0
+	let reach = json.Decode(json.Codec[code.ReachPage]{MaxBytes: 1 << 40, MaxDepth: 16}, outReach) catch {
+	case _:
+		assert false
+		return
+	}
+	assert reach.Of == "sample/pkg.Add" && reach.Kind == "capability"
+
+	let (rcMachine, outMachine) = codeDispatchQuery(mem, []string{"machine-of", "Point"})
+	assert rcMachine == 1
+	assert outMachine == "NotMachine: {\"_tag\":\"NotMachine\",\"address\":\"Point\",\"kind\":\"type\"}\n"
+
+	let missing = "NoSymbol: {\"_tag\":\"NoSymbol\",\"address\":\"NoSuch\"}\n"
+	let cases = [][]string{[]string{"symbol", "NoSuch"}, []string{"references", "--of", "NoSuch"}, []string{"calls", "--of", "NoSuch"}, []string{"reach", "--of", "NoSuch"}, []string{"machine-of", "NoSuch"}}
+	for args in cases {
+		let (rc, out) = codeDispatchQuery(mem, args)
+		assert rc == 1
+		assert out == missing
+		let mut jargs = []string{"--json"}
+		for a in args {
+			jargs = jargs.Append(a)
+		}
+		let (rcJ, outJ) = codeDispatchQuery(mem, jargs)
+		assert rcJ == 1
+		assert outJ == "{\"_tag\":\"NoSymbol\",\"address\":\"NoSuch\"}\n"
+		assert codeReadsJSON(outJ)
+	}
+
+	let (rcNoPkg, outNoPkg) = codeDispatchQuery(mem, []string{"api", "--package", "sample/nope"})
+	assert rcNoPkg == 1
+	assert outNoPkg == "NoPackage: {\"_tag\":\"NoPackage\",\"package\":\"sample/nope\"}\n"
+}

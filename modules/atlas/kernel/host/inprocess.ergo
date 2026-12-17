@@ -1,0 +1,104 @@
+import github.com/cevr/ergo/modules/atlas/kernel
+import github.com/cevr/ergo/modules/atlas/kernel/worker
+import option
+import slices
+import sync
+
+// InProcess is a worker in the host's own process: each frame it is sent is
+// written as its line (worker.HostLine), read as the worker reads it,
+// answered by worker.OnHost under its VM, and its answers written (Line)
+// and read back (ReadFrame) as a worker process's would be. With
+// worker.Scripted it is the reference every law of the host runs on; no
+// binary binds it.
+type InProcess {
+	vm     worker.VM,
+	state  sync.Ref[worker.State],
+	lines  sync.Ref[[]string],
+	closed sync.Ref[bool],
+} implements kernel.WorkerLink
+
+// NewInProcess is a fresh worker over vm, before its first frame.
+func NewInProcess(vm worker.VM) InProcess {
+	InProcess{vm: vm, state: sync.NewRef(worker.NewState()), lines: sync.NewRef([]string{}), closed: sync.NewRef(false)}
+}
+
+// Send answers f as the worker would; a closed link, or a worker the host
+// let go, takes it and answers nothing.
+func Send(l InProcess, f worker.HostFrame) {
+	if l.closed.Get() {
+		return
+	}
+	let mut out = []string{}
+	let mut quit = false
+	with context { worker.VM: l.vm } {
+		let (n, frames, q) = worker.OnHost(l.state.Get(), worker.ReadHost(worker.HostLine(f)))
+		l.state.Set(n)
+		for fr in frames {
+			out = out.Append(worker.Line(fr))
+		}
+		quit = q
+	}
+	// One step of the lines: a reader on another task (a wired engine's)
+	// takes from them while the host sends.
+	l.lines.Update(func(lines []string) []string { lines.Concat(out) })
+	if quit {
+		l.closed.Set(true)
+	}
+}
+
+// Next is the first frame the worker wrote that the host has not read;
+// none when it has read every one or the link is closed.
+func Next(l InProcess) option.Option[worker.Frame] {
+	let first = sync.Modify(l.lines, func(lines []string) (option.Option[string], []string) {
+		if lines.Len() == 0 {
+			return (option.None, lines)
+		}
+		(option.Some[string]{Value: lines[0]}, slices.Slice(lines, 1, lines.Len()))
+	})
+	match first {
+	case option.Some[string] as line:
+		option.Some[worker.Frame]{Value: worker.ReadFrame(line.Value)}
+	case option.None:
+		option.None
+	}
+}
+
+// Close frees the worker's VM and drops what it wrote.
+func Close(l InProcess) {
+	if !l.closed.Get() {
+		l.vm.Close()
+	}
+	l.closed.Set(true)
+	l.lines.Set([]string{})
+}
+
+// onScripted runs the link's laws on a fresh in-process worker over the
+// scripted VM.
+let onScripted = context { kernel.WorkerLink: NewInProcess(worker.NewScripted()) }
+
+// ScriptedWorkers starts in-process workers, each over a fresh scripted VM,
+// and keeps each link it started, so a law can kill the last (KillLast) as
+// a worker that dies does: its link gives no frame after. No binary binds
+// it.
+type ScriptedWorkers { started sync.Ref[[]InProcess] } implements kernel.WorkerStarter
+
+// NewScriptedWorkers has started no worker.
+func NewScriptedWorkers() ScriptedWorkers { ScriptedWorkers{started: sync.NewRef([]InProcess{})} }
+
+// Start is a fresh in-process worker over a fresh scripted VM.
+func Start(w ScriptedWorkers) kernel.WorkerLink fails kernel.WorkerNotStarted {
+	let l = NewInProcess(worker.NewScripted())
+	w.started.Update(func(ls []InProcess) []InProcess { ls.Append(l) })
+	l
+}
+
+// KillLast kills the last worker w started, if any.
+func KillLast(w ScriptedWorkers) {
+	let ls = w.started.Get()
+	if ls.Len() > 0 {
+		ls[ls.Len()-1].Close()
+	}
+}
+
+// onScriptedWorkers runs the starter's laws on scripted workers.
+let onScriptedWorkers = context { kernel.WorkerStarter: NewScriptedWorkers() }

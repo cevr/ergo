@@ -26,10 +26,11 @@ test OpNamesFollowMir {
 func emitFunc[E objfmt.Emitter](c mut Ctx, e mut E, fi int) fails NotEmitted {
 	let f = c.P.Funcs[fi]
 	c.fn = fi
+	linePos(e, f.Pos)
 	let (_, bytes) = frameOf(c.P.Types, f)
 	let (code, skip) = maskFolds(c.P, f)
 	c.homes = homesOf(c.P, f, code, skip, c.regs.homes, c.rcMode, retNeedsCall(*c))
-	let saved = savedUse(c.homes)
+	let saved = savedUse(c.homes, c.regs.homes.saved)
 	let saveBytes = savedFrame(saved)
 	c.shape = objfmt.FrameShape{Bytes: uint32(bytes + saveBytes), Calls: true}
 	let mut ls = []uint32{}
@@ -37,17 +38,31 @@ func emitFunc[E objfmt.Emitter](c mut Ctx, e mut E, fi int) fails NotEmitted {
 		ls = ls.Append(e.Label())
 	}
 	c.labels = ls
+	c.placed = []bool{false}.Repeat(f.Labels)
 	// touched for E1: boxed edges (mir.Boxed / mir.VariantBoxed) are emitted by E2.
 	if !exempt(c.P, f) {
 		stackGuard(c, e, funcUse(c.P, f)+saveBytes)
+		countStep(c, e)
 	}
 	objfmt.Open(e, c.shape)
 	saveCallee(*c, e, saved, bytes)
 	try arrive(c, e, f)
 	pinSlots(c, e, f) // touched for CALL: captured frame slots start at their zero value
+	// A row takes effect at the next instruction: the frame's own code
+	// carries the declaration (linePos above), and each instruction whose
+	// statement is another line carries that one (mir.InsPos), so a PC
+	// resolves to the Ergo line its instruction was lowered from.
+	let mut rowFile = f.Pos.File
+	let mut rowLine = f.Pos.Line
 	for at, ins in code {
 		if skip[at] {
 			continue
+		}
+		let pos = mir.InsPos(f, at)
+		if pos.File != rowFile || pos.Line != rowLine {
+			linePos(e, pos)
+			rowFile = pos.File
+			rowLine = pos.Line
 		}
 		if endsCallee(ins) {
 			restoreCallee(*c, e, saved, bytes)

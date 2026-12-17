@@ -1,0 +1,332 @@
+import compiler/cases
+import exec
+import filepath
+import fs
+import fstest
+import io
+import option
+import strconv
+import strings
+
+// runVerifyCases executes `ergo verify cases [TARGET] --cases DIR [--record]`:
+// it builds TARGET (default ".") to a scratch binary through exec.Runner,
+// runs every golden case under DIR against it, and judges each by stdout,
+// stderr and status. It returns 0 when every case passes, 1 on any failed
+// case or layout problem, and 2 on a flag error.
+func runVerifyCases(args []string, workDir string, environ []string, exe string) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr {
+	if isSingleHelpArg(args) {
+		io.Stdout.Print(WorkspaceSubHelp("verify cases", "verify cases [FILE|DIR] --cases CASES_DIR [--record]", "Run recorded golden I/O cases against the built program."))
+		return 0
+	}
+	let mut casesDir = ""
+	let mut record = false
+	let mut target = ""
+	let mut consumedNext = false
+	for i in 0..args.Len() {
+		if consumedNext {
+			consumedNext = false
+			continue
+		}
+		let a = args[i]
+		if strings.HasPrefix(a, "--cases=") {
+			let v = strings.TrimPrefix(a, "--cases=")
+			if v == "" {
+				io.Stderr.Eprintln("ergo verify cases: --cases requires a directory")
+				return 2
+			}
+			if casesDir != "" {
+				io.Stderr.Eprintln("ergo verify cases: --cases is given twice")
+				return 2
+			}
+			casesDir = v
+			continue
+		}
+		if a == "--cases" {
+			if i+1 >= args.Len() || args[i+1] == "" {
+				io.Stderr.Eprintln("ergo verify cases: --cases requires a directory")
+				return 2
+			}
+			if casesDir != "" {
+				io.Stderr.Eprintln("ergo verify cases: --cases is given twice")
+				return 2
+			}
+			casesDir = args[i+1]
+			consumedNext = true
+			continue
+		}
+		if a == "--record" {
+			record = true
+			continue
+		}
+		if strings.HasPrefix(a, "-") {
+			io.Stderr.Eprintln("ergo verify cases: unknown option " + a)
+			return 2
+		}
+		if target != "" {
+			io.Stderr.Eprintln("ergo verify cases: takes one main package")
+			return 2
+		}
+		target = a
+	}
+	if casesDir == "" {
+		io.Stderr.Eprintln("ergo verify cases: --cases DIR is required")
+		return 2
+	}
+	if target == "" {
+		target = "."
+	}
+	let mut memory = cases.DefaultMemoryLimit
+	memory = cases.LimitFromEnv(environ, cases.DefaultMemoryLimit) catch {
+	case cases.ParseLimitFailure as e:
+		io.Stderr.Eprintln("ergo verify cases: " + e.Message)
+		return 2
+	}
+	let absCasesDir = if filepath.IsAbs(casesDir) { filepath.Clean(casesDir) } else { filepath.Join([]string{workDir, casesDir}) }
+	let (loaded, problems) = cases.LoadDir(absCasesDir, workDir, record)
+	let (probText, probCode) = cases.FormatProblems(problems)
+	if problems.Len() > 0 {
+		io.Stderr.Eprint(probText)
+		return probCode
+	}
+	let builder = if exe == "" { "ergo" } else { exe }
+	let scratchBin = filepath.Join([]string{workDir, ".ergo-cases-bin"})
+	let buildCmd = exec.New(builder, []string{"build", "-o", scratchBin, target}).WithDir(workDir).WithEnvFrom(envListToMap(environ))
+	let buildRes = exec.Runner.Run(buildCmd) catch {
+	case exec.NotFound as nf:
+		io.Stderr.Eprintln("ergo verify cases: " + nf.Name + ": not found")
+		return 2
+	case exec.Denied as dn:
+		io.Stderr.Eprintln("ergo verify cases: " + dn.Name + ": permission denied")
+		return 2
+	case exec.Failed as ff:
+		io.Stderr.Eprintln("ergo verify cases: " + ff.Name + ": " + ff.Reason)
+		return 2
+	}
+	if buildRes.Status != 0 {
+		if buildRes.Stdout != "" {
+			io.Stderr.Eprint(buildRes.Stdout)
+		}
+		if buildRes.Stderr != "" {
+			io.Stderr.Eprint(buildRes.Stderr)
+		}
+		removeQuietly(scratchBin)
+		return 1
+	}
+	let mut allPassed = true
+	for c in loaded {
+		let stdinText = if c.Stdin == "" {
+			""
+		} else {
+			fs.Files.ReadFile(c.Stdin) catch {
+			case fs.NotFound | fs.Denied | fs.Failed:
+				""
+			}
+		}
+		let mut envMap = envListToMap(environ)
+		for kv in c.Env {
+			match strings.Cut(kv, "=") {
+			case option.Some[strings.Halves] as h:
+				envMap = envMap.Put(h.Value.Before, h.Value.After)
+			case option.None:
+			}
+		}
+		let runCmd = exec.New(scratchBin, c.Args).WithDir(workDir).WithEnvFrom(envMap).WithStdin(stdinText)
+		let res = exec.Runner.Run(runCmd) catch {
+		case exec.NotFound as nf:
+			exec.Result{Status: 1, Stdout: "", Stderr: nf.Name + ": not found"}
+		case exec.Denied as dn:
+			exec.Result{Status: 1, Stdout: "", Stderr: dn.Name + ": permission denied"}
+		case exec.Failed as ff:
+			exec.Result{Status: 1, Stdout: "", Stderr: ff.Name + ": " + ff.Reason}
+		}
+		let o = cases.ClassifyLimit(cases.Outcome{Stdout: res.Stdout, Stderr: res.Stderr, StdoutOver: false, StderrOver: false, Status: uint32(res.Status), Signaled: false, Signal: "", TimedOut: false, Limited: false}, memory)
+		if record {
+			recordCase(c, o)
+			io.Stdout.Print("ok " + c.Name + "\n")
+			continue
+		}
+		let v = cases.Judge(c, o, scratchBin, memory, 5s)
+		io.Stdout.Print(cases.FormatVerdictLine(c, o, v))
+		if !cases.VerdictPassed(v) {
+			allPassed = false
+		}
+	}
+	removeQuietly(scratchBin)
+	if allPassed {
+		return 0
+	}
+	return 1
+}
+
+func removeQuietly(path string) needs fs.Writes {
+	fs.Writes.Remove(path) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+	}
+}
+
+func recordCase(c cases.Case, o cases.Outcome) needs fs.Writes {
+	writeQuietly(filepath.Join([]string{c.Dir, "expected.out"}), o.Stdout)
+	if o.Stderr != "" {
+		writeQuietly(filepath.Join([]string{c.Dir, "expected.err"}), o.Stderr)
+	} else {
+		removeQuietly(filepath.Join([]string{c.Dir, "expected.err"}))
+	}
+	if o.Status != uint32(0) {
+		writeQuietly(filepath.Join([]string{c.Dir, "expected.status"}), strconv.Itoa(int(o.Status))+"\n")
+	} else {
+		removeQuietly(filepath.Join([]string{c.Dir, "expected.status"}))
+	}
+}
+
+func writeQuietly(path string, text string) needs fs.Writes {
+	fs.Writes.WriteFile(path, text) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+	}
+}
+
+// VerifyCasesJudgesStdoutStderrAndStatus exercises `ergo verify cases` flag errors, a passing golden run, and stdout, stderr and status mismatches through a scripted runner.
+law VerifyCasesJudgesStdoutStderrAndStatus(seed int) {
+	let _ = seed
+	let mem = fstest.NewMemory()
+	let setupOK = writeCasesFixture(mem)
+	if !setupOK {
+		return false
+	}
+	let scratchBin = "/ws/.ergo-cases-bin"
+	let mut results = Map[string, exec.Result]{}
+	results = results.Put(exec.Key(exec.New("ergo", []string{"build", "-o", scratchBin, "."})), exec.Result{Status: 0, Stdout: "", Stderr: ""})
+	results = results.Put(exec.Key(exec.New(scratchBin, []string{"good"})), exec.Result{Status: 0, Stdout: "hello\n", Stderr: ""})
+	results = results.Put(exec.Key(exec.New(scratchBin, []string{"badout"})), exec.Result{Status: 0, Stdout: "got\n", Stderr: ""})
+	results = results.Put(exec.Key(exec.New(scratchBin, []string{"baderr"})), exec.Result{Status: 0, Stdout: "hello\n", Stderr: "got err\n"})
+	results = results.Put(exec.Key(exec.New(scratchBin, []string{"badstatus"})), exec.Result{Status: 3, Stdout: "hello\n", Stderr: ""})
+	let script = exec.Script{Results: results}
+
+	let recFlags = io.NewRecorder()
+	let codeMissing = with context {
+		exec.Runner: script,
+		fs.Files:    mem,
+		fs.Writes:   mem,
+		io.Stdout:   recFlags,
+		io.Stderr:   recFlags,
+	} {
+		RunVerifyExec([]string{"cases"}, "/ws", []string{}, "ergo")
+	}
+	if codeMissing != 2 || !strings.Contains(recFlags.Text(), "ergo verify cases: --cases DIR is required") {
+		return false
+	}
+
+	let recDup = io.NewRecorder()
+	let codeDup = with context {
+		exec.Runner: script,
+		fs.Files:    mem,
+		fs.Writes:   mem,
+		io.Stdout:   recDup,
+		io.Stderr:   recDup,
+	} {
+		RunVerifyExec([]string{"cases", "--cases", "cases", "--cases=cases"}, "/ws", []string{}, "ergo")
+	}
+	if codeDup != 2 || !strings.Contains(recDup.Text(), "ergo verify cases: --cases is given twice") {
+		return false
+	}
+
+	let recMixed = io.NewRecorder()
+	let codeMixed = with context {
+		exec.Runner: script,
+		fs.Files:    mem,
+		fs.Writes:   mem,
+		io.Stdout:   recMixed,
+		io.Stderr:   recMixed,
+	} {
+		RunVerifyExec([]string{"cases", "--cases", "cases"}, "/ws", []string{}, "ergo")
+	}
+	let mixed = recMixed.Text()
+	if codeMixed != 1 {
+		return false
+	}
+	if !strings.Contains(mixed, "ok good") {
+		return false
+	}
+	if !strings.Contains(mixed, "FAIL badout: stdout differs") {
+		return false
+	}
+	if !strings.Contains(mixed, "FAIL baderr: stderr differs") {
+		return false
+	}
+	if !strings.Contains(mixed, "status differs: got 3, want 0") {
+		return false
+	}
+
+	let memGood = fstest.NewMemory()
+	if !writeOneCaseFixture(memGood) {
+		return false
+	}
+	let recGood = io.NewRecorder()
+	let codeGood = with context {
+		exec.Runner: script,
+		fs.Files:    memGood,
+		fs.Writes:   memGood,
+		io.Stdout:   recGood,
+		io.Stderr:   recGood,
+	} {
+		RunVerifyExec([]string{"cases", "--cases=cases"}, "/ws", []string{}, "ergo")
+	}
+	codeGood == 0 && strings.Contains(recGood.Text(), "ok good")
+}
+
+func writeCasesFixture(mem fstest.Memory) bool {
+	if !writeCaseFixture(mem, "good", "hello\n", "", "") {
+		return false
+	}
+	if !writeCaseFixture(mem, "badout", "want\n", "", "") {
+		return false
+	}
+	if !writeCaseFixture(mem, "baderr", "hello\n", "want err\n", "") {
+		return false
+	}
+	writeCaseFixture(mem, "badstatus", "hello\n", "", "")
+}
+
+func writeCaseFixture(mem fstest.Memory, name string, out string, err string, status string) bool {
+	let dir = "/ws/cases/" + name
+	mem.MkdirAll(dir) catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile(dir+"/expected.out", out) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile(dir+"/args", name+"\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	if err != "" {
+		mem.WriteFile(dir+"/expected.err", err) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	if status != "" {
+		mem.WriteFile(dir+"/expected.status", status) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	true
+}
+
+func writeOneCaseFixture(mem fstest.Memory) bool {
+	mem.MkdirAll("/ws/cases/good") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/cases/good/expected.out", "hello\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/cases/good/args", "good\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	true
+}

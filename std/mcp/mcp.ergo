@@ -282,6 +282,210 @@ func Conforms(schema json.Value, v json.Value) bool {
 	jsonschema.Conforms(s, v)
 }
 
+// OptionalSchema is schema, the JSON schema of a tool's arguments whose
+// members keys hold an option.Option, with each of them left out of
+// "required" and described by the schema of its present value, as an
+// MCP client writes an optional argument: left out when absent, the value
+// itself when present (TagOptions reads that back); a "required" left
+// empty is dropped. A key whose property is not Option's tagged schema
+// stays as it is.
+func OptionalSchema(schema json.Value, keys []string) json.Value {
+	match schema {
+	case json.Object as o:
+		let mut members = []json.Member{}
+		for m in o.Members {
+			if m.Key == "properties" {
+				members = members.Append(json.Member{Key: m.Key, Value: plainProperties(m.Value, keys)})
+			} else if m.Key == "required" {
+				let rest = withoutKeys(m.Value, keys)
+				if rest != (json.Array{Items: []json.Value{}}) {
+					members = members.Append(json.Member{Key: m.Key, Value: rest})
+				}
+			} else {
+				members = members.Append(m)
+			}
+		}
+		json.Object{Members: members}
+	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+		schema
+	}
+}
+
+// plainProperties is props with the property of each of keys written as
+// its present value's schema (plainOption).
+func plainProperties(props json.Value, keys []string) json.Value {
+	match props {
+	case json.Object as o:
+		let mut members = []json.Member{}
+		for m in o.Members {
+			if hasKey(keys, m.Key) {
+				members = members.Append(json.Member{Key: m.Key, Value: plainOption(m.Value)})
+			} else {
+				members = members.Append(m)
+			}
+		}
+		json.Object{Members: members}
+	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+		props
+	}
+}
+
+// plainOption is the schema of the value of the Some variant of p, an
+// Option's tagged schema, carrying p's description; p itself when it is
+// no such schema.
+func plainOption(p json.Value) json.Value {
+	let some = match Field(p, "anyOf") {
+	case option.Some[json.Value] as a:
+		someValue(a.Value)
+	case option.None:
+		option.None
+	}
+	match some {
+	case option.Some[json.Value] as s:
+		match Field(p, "description") {
+		case option.Some[json.Value] as d:
+			match s.Value {
+			case json.Object as vo:
+				let mut members = []json.Member{}
+				for m in vo.Members {
+					if m.Key != "description" {
+						members = members.Append(m)
+					}
+				}
+				json.Object{Members: members.Append(json.Member{Key: "description", Value: d.Value})}
+			case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+				s.Value
+			}
+		case option.None:
+			s.Value
+		}
+	case option.None:
+		p
+	}
+}
+
+// someValue is the schema of "value" of the variant of variants whose
+// "_tag" is the const "Some".
+func someValue(variants json.Value) option.Option[json.Value] {
+	match variants {
+	case json.Array as a:
+		for v in a.Items {
+			let tag = match Field(v, "properties") {
+			case option.Some[json.Value] as ps:
+				match Field(ps.Value, "_tag") {
+				case option.Some[json.Value] as t:
+					text(Field(t.Value, "const"))
+				case option.None:
+					option.None
+				}
+			case option.None:
+				option.None
+			}
+			if tag == (option.Some[string]{Value: "Some"}) {
+				match Field(v, "properties") {
+				case option.Some[json.Value] as ps:
+					return Field(ps.Value, "value")
+				case option.None:
+				}
+			}
+		}
+		option.None
+	case json.Null, json.Boolean, json.Num, json.Str, json.Object:
+		option.None
+	}
+}
+
+// withoutKeys is the array required without the names in keys.
+func withoutKeys(required json.Value, keys []string) json.Value {
+	match required {
+	case json.Array as a:
+		let mut items = []json.Value{}
+		for it in a.Items {
+			match it {
+			case json.Str as s:
+				if !hasKey(keys, s.Value) {
+					items = items.Append(it)
+				}
+			case json.Null, json.Boolean, json.Num, json.Array, json.Object:
+				items = items.Append(it)
+			}
+		}
+		json.Array{Items: items}
+	case json.Null, json.Boolean, json.Num, json.Str, json.Object:
+		required
+	}
+}
+
+func hasKey(keys []string, key string) bool {
+	for k in keys {
+		if k == key {
+			return true
+		}
+	}
+	false
+}
+
+// TagOptions is arguments with the member of each of keys in the tagged
+// form an option.Option decodes from: a member left out or null as None,
+// any other value v as Some of v. Arguments that are no object stay as
+// they are, for the decoder to refuse.
+func TagOptions(arguments json.Value, keys []string) json.Value {
+	match arguments {
+	case json.Object as o:
+		let mut members = []json.Member{}
+		for m in o.Members {
+			if !hasKey(keys, m.Key) {
+				members = members.Append(m)
+			}
+		}
+		for k in keys {
+			let tagged = match Field(arguments, k) {
+			case option.Some[json.Value] as v:
+				match v.Value {
+				case json.Null:
+					noneValue()
+				case json.Boolean, json.Num, json.Str, json.Array, json.Object:
+					json.Object{Members: []json.Member{json.Member{Key: "_tag", Value: json.Str{Value: "Some"}}, json.Member{Key: "value", Value: v.Value}}}
+				}
+			case option.None:
+				noneValue()
+			}
+			members = members.Append(json.Member{Key: k, Value: tagged})
+		}
+		json.Object{Members: members}
+	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+		arguments
+	}
+}
+
+func noneValue() json.Value { json.Object{Members: []json.Member{json.Member{Key: "_tag", Value: json.Str{Value: "None"}}}} }
+
+// UntagOptions is TagOptions' other half: arguments with the member of
+// each of keys written as an MCP client writes it, None left out and Some
+// as its value.
+func UntagOptions(arguments json.Value, keys []string) json.Value {
+	match arguments {
+	case json.Object as o:
+		let mut members = []json.Member{}
+		for m in o.Members {
+			if !hasKey(keys, m.Key) {
+				members = members.Append(m)
+				continue
+			}
+			if text(Field(m.Value, "_tag")) == (option.Some[string]{Value: "Some"}) {
+				match Field(m.Value, "value") {
+				case option.Some[json.Value] as v:
+					members = members.Append(json.Member{Key: m.Key, Value: v.Value})
+				case option.None:
+				}
+			}
+		}
+		json.Object{Members: members}
+	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+		arguments
+	}
+}
+
 // valueCodec is the codec of an untyped JSON value.
 func valueCodec() json.Codec[json.Value] { json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0} }
 
@@ -858,8 +1062,8 @@ func CloseStreams(n Notifier) {
 	}
 }
 
-// Close closes n and all active subscriptions on n.
-func Close(n Notifier) {
+// End ends n and all active subscriptions on n.
+func End(n Notifier) {
 	let st = sync.Modify(n.state, func(st notifierState) (notifierState, notifierState) {
 		(st, notifierState{..st, subs: Map[int, subEntry]{}, closed: true})
 	})

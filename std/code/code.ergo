@@ -38,7 +38,11 @@ type Ambiguous { Address string, Candidates []string }
 // package), its name, its package, whether its package exports it, and
 // the position of its name. A local whose declaration binds its name more
 // than once has no handle; its Handle is its position, the one address it
-// has.
+// has. Digest is the declaration's token digest (the graph rows' digest:
+// its tokens, no comment, space or position), and Shape the same digest
+// with its own name blanked, so a rename keeps its shape; both are ""
+// when the tables hold none (a member, a local), and Diff then reads no
+// body change and pairs no rename from them.
 type Decl {
 	Handle   string,
 	Kind     string,
@@ -48,6 +52,8 @@ type Decl {
 	File     string,
 	Line     int,
 	Column   int,
+	Digest   string,
+	Shape    string,
 }
 
 // Site is one place that names a declaration: the declaration's handle,

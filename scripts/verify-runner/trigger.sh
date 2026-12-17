@@ -1,6 +1,6 @@
 #!/bin/sh
 # trigger.sh [--print] [--local] <full main hash>: install the runner's files (run.sh, backlog.sh, steps.txt,
-# void.txt) in the runner box's ~/.cache/ergo-verify/bin and queue the hash there. The runner fetches origin, so
+# void.txt, and scripts/bound's bound.sh, which bounds each step's memory) in the runner box's ~/.cache/ergo-verify/bin and queue the hash there. The runner fetches origin, so
 # only a landed hash verifies. Returns at once; one run at a time on the box, and a newer hash replaces a queued
 # one, never the running one. Results: pull.sh <hash>.
 #
@@ -26,22 +26,25 @@ H=${1:-}
 echo "$H" | grep -Eq '^[0-9a-f]{40}$' || { echo "usage: sh trigger.sh [--print] [--local [--from REV]] <full 40-hex hash>" >&2; exit 2; }
 [ -z "$FROM" ] || [ $LOCAL -eq 1 ] || { echo "trigger.sh: --from goes with --local" >&2; exit 2; }
 REV=${FROM:-$H}
-FILES="run.sh backlog.sh steps.txt void.txt"
+# FILES are paths under scripts/; each is installed in bin under its base name (NAMES).
+FILES="verify-runner/run.sh verify-runner/backlog.sh verify-runner/steps.txt verify-runner/void.txt bound/bound.sh"
+NAMES=
+for f in $FILES; do NAMES="$NAMES ${f##*/}"; done
 if [ $LOCAL -eq 1 ]; then
 	HUB=${ERGO_VERIFY_HUB:-/home/exedev/Developer/personal/ergo}
 	V=${ERGO_VERIFY_HOME:-$HOME/.cache/ergo-verify}
 	B=$V/bin
 	if [ $P -eq 1 ]; then
-		echo "for f in $FILES: git -C $HUB show $REV:scripts/verify-runner/\$f > $B.new/\$f, then mv -f $B.new/\$f $B/\$f; sh $B/run.sh enqueue $H"
+		echo "for f in $FILES: git -C $HUB show $REV:scripts/\$f > $B.new/\$(basename \$f), then mv -f $B.new/\$(basename \$f) $B/; sh $B/run.sh enqueue $H"
 		exit 0
 	fi
 	mkdir -p "$B" "$B.new" || exit 1
 	have=1
 	for f in $FILES; do
-		git -C "$HUB" show "$REV:scripts/verify-runner/$f" > "$B.new/$f" 2>/dev/null || { have=0; break; }
+		git -C "$HUB" show "$REV:scripts/$f" > "$B.new/${f##*/}" 2>/dev/null || { have=0; break; }
 	done
 	if [ $have -eq 1 ]; then
-		for f in $FILES; do mv -f "$B.new/$f" "$B/$f" || exit 1; done
+		for f in $NAMES; do mv -f "$B.new/$f" "$B/$f" || exit 1; done
 		echo "hel: installed the runner of $REV"
 	else
 		[ -z "$FROM" ] || { echo "hel: $REV has no scripts/verify-runner in $HUB" >&2; exit 1; }
@@ -51,9 +54,9 @@ if [ $LOCAL -eq 1 ]; then
 	exec sh "$B/run.sh" enqueue "$H"
 fi
 BOX=${ERGO_VERIFY_BOX:-bite-hel}
-here=$(cd "$(dirname "$0")" && pwd)
+here=$(cd "$(dirname "$0")/.." && pwd)
 B='.cache/ergo-verify/bin'
-remote="mkdir -p $B $B.new && tar -xf - -C $B.new && for f in $FILES; do mv -f $B.new/\$f $B/\$f; done && sh $B/run.sh enqueue $H"
+remote="mkdir -p $B $B.new && tar -xf - -C $B.new --strip-components=1 && for f in$NAMES; do mv -f $B.new/\$f $B/\$f; done && sh $B/run.sh enqueue $H"
 if [ $P -eq 1 ]; then
 	echo "tar -cf - -C $here $FILES | ssh -o BatchMode=yes -o ConnectTimeout=5 $BOX '$remote'"
 	exit 0

@@ -1,0 +1,17 @@
+{
+  "about": "Mutants of std/semver, each killed only by an Ergo law in the package (OFF-GO-STD-SEMVER-STD-SEMVER).",
+  "mutants": [
+    {
+      "name": "sq4-word-prefix-equal",
+      "origin": "wf10 SQ4 (NS lane)",
+      "file": "std/semver/semver.ergo",
+      "from": "\tif a.Len() < b.Len() { -1 } else { 0 }",
+      "to": "\t0",
+      "rule": "stdlib.md semver 2: of two pre-release words, a prefix comes first.",
+      "anchor": {
+        "tests": ["std/semver:law:CompareIsAntisymmetric"]
+      },
+      "killers": ["std/semver:law:CompareIsAntisymmetric"]
+    }
+  ]
+}

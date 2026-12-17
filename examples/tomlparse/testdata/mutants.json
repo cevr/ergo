@@ -1,5 +1,5 @@
 {
-  "about": "tomlparse's mutants (wf10 corpus wave 1, PA2): each law's mutant, killed by `ergo test` of its package, and the edits no law or case sees, which TestTOMLParseAgreesWithControl in cmd/ergo (toml-test, documents written from generated trees, and the workload, against the hand Go control) kills.",
+  "about": "tomlparse's mutants (wf10 corpus wave 1, PA2): each law's mutant, killed by `ergo test` of its package, and the edits no law sees are killed by the toml tests DottedKeysCannotExtendHeaderTable, ClosingQuotesKeepTheirText, LeadingZeroIsRefused, SurrogateEscapeIsRefused and NonUTF8TextIsRefused, and by the tomlparse example's cases.",
   "mutants": [
     {
       "name": "tomlparse-set-twice-is-a-clash",
@@ -86,8 +86,13 @@
       "to": "\tcase (Header, Dot):\n\t\ts",
       "rule": "Dotted keys cannot extend a table a header defined (toml-test invalid/table/append-with-dotted-keys-*).",
       "killers": [
-        "cmd/ergo:TestTOMLParseAgreesWithControl"
-      ]
+        "examples/tomlparse/toml:DottedKeysCannotExtendHeaderTable"
+      ],
+      "anchor": {
+        "tests": [
+          "examples/tomlparse/toml:DottedKeysCannotExtendHeaderTable"
+        ]
+      }
     },
     {
       "name": "tomlparse-closing-quotes-keep-one-too-few",
@@ -97,8 +102,13 @@
       "to": "for _ in 0..q-4 {\n\t\t\t\t\tout.WriteByte('\"')",
       "rule": "Up to two quotes before a multi-line basic string's closing quotes are its text (toml-test valid/string/multiline-quotes).",
       "killers": [
-        "cmd/ergo:TestTOMLParseAgreesWithControl"
-      ]
+        "examples/tomlparse/toml:ClosingQuotesKeepTheirText"
+      ],
+      "anchor": {
+        "tests": [
+          "examples/tomlparse/toml:ClosingQuotesKeepTheirText"
+        ]
+      }
     },
     {
       "name": "tomlparse-leading-zero-accepted",
@@ -108,8 +118,13 @@
       "to": "i > whole+2 {",
       "rule": "A decimal integer has no leading zero (toml-test invalid/integer/leading-zero-*).",
       "killers": [
-        "cmd/ergo:TestTOMLParseAgreesWithControl"
-      ]
+        "examples/tomlparse/toml:LeadingZeroIsRefused"
+      ],
+      "anchor": {
+        "tests": [
+          "examples/tomlparse/toml:LeadingZeroIsRefused"
+        ]
+      }
     },
     {
       "name": "tomlparse-tagged-keys-in-reverse",
@@ -130,8 +145,13 @@
       "to": "(r >= 0xD800 && r < 0xD800)",
       "rule": "An escape names a Unicode scalar value, never a surrogate (toml-test invalid/string/bad-uni-esc-*).",
       "killers": [
-        "cmd/ergo:TestTOMLParseAgreesWithControl"
-      ]
+        "examples/tomlparse/toml:SurrogateEscapeIsRefused"
+      ],
+      "anchor": {
+        "tests": [
+          "examples/tomlparse/toml:SurrogateEscapeIsRefused"
+        ]
+      }
     },
     {
       "name": "tomlparse-utf8-unchecked",
@@ -141,7 +161,34 @@
       "to": "if d.Size == 0 {",
       "rule": "The text must be UTF-8 (toml-test invalid/encoding/*).",
       "killers": [
-        "cmd/ergo:TestTOMLParseAgreesWithControl"
+        "examples/tomlparse/toml:NonUTF8TextIsRefused"
+      ],
+      "anchor": {
+        "tests": [
+          "examples/tomlparse/toml:NonUTF8TextIsRefused"
+        ]
+      }
+    },
+    {
+      "name": "tomlparse-files-a-missing-file-reads-as-empty",
+      "origin": "wf10 W1215S",
+      "file": "examples/tomlparse/files/files.ergo",
+      "from": "\t\treturn app.Unreadable{Path: path, Reason: \"no such file\"}",
+      "to": "\t\treturn \"\"",
+      "rule": "A missing file is unreadable, never empty (law ReadAnswersAWrittenFileAndNamesAMissingOne).",
+      "killers": [
+        "examples/tomlparse/files:law:ReadAnswersAWrittenFileAndNamesAMissingOne"
+      ]
+    },
+    {
+      "name": "tomlparse-define-step-enters-unchanged-shape",
+      "origin": "TESTS-SMALL-TREES-4-EACH-KILL-A-ROW-OR-GO r1",
+      "file": "examples/tomlparse/toml/define.ergo",
+      "from": "return machines.Stay[Shape]{Next: next}",
+      "to": "return machines.Enter[Shape]{Next: next}",
+      "rule": "DefineSeparatesTransitionAndRefusal: a use that leaves a key's shape as it was ([a.b] after [a.c] passes a) is a Stay of the Definition machine, never an Enter of the shape it is already in.",
+      "killers": [
+        "examples/tomlparse/toml:law:DefineSeparatesTransitionAndRefusal"
       ]
     }
   ]

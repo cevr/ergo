@@ -7,6 +7,7 @@
 // route a user's check takes.
 
 import compiler/check/diag
+import compiler/check/expr
 import compiler/check/facts
 import compiler/check/footprint
 import compiler/check/load
@@ -189,7 +190,8 @@ func Diags(d load.Typed, x Expanded, miss []string, deps Map[string, Map[string,
 	for g in diag.NeverReassigned(d.K.Files, d.K.U, d.K.Ps) {
 		ds = ds.Append(g)
 	}
-	for g in diag.Overloaded(d.K.Files, d.K.U, d.K.Ps) {
+	let mut opS = d.S
+	for g in diag.Overloaded(d.K.Files, d.K.U, d.K.Ps, expr.MemberLawOperations(&opS, d.K, d.T)) {
 		ds = ds.Append(g)
 	}
 	for g in diag.ContextUses(d.K.Files, d.K.U, d.K.Ps) {
@@ -199,6 +201,9 @@ func Diags(d load.Typed, x Expanded, miss []string, deps Map[string, Map[string,
 		ds = ds.Append(g)
 	}
 	for g in diag.UnionVariants(d.K.Parsed) {
+		ds = ds.Append(g)
+	}
+	for g in diag.TypeTerms(d.K.Parsed) {
 		ds = ds.Append(g)
 	}
 	for g in diag.Shadowed(d.K.Files, d.K.U, d.K.Ps) {
@@ -248,7 +253,7 @@ func Diags(d load.Typed, x Expanded, miss []string, deps Map[string, Map[string,
 	for g in diag.UnusedWithDiags(d.K.Files, d.S, d.K.U, d.K.Ps, miss, providing.Quiet(d.S, d.K, held), d.T.UsedImports, ds) {
 		ds = ds.Append(g)
 	}
-	for g in diag.Flow(d.S, d.K, d.T, srcs) {
+	for g in diag.Flow(d.S, d.K, d.T, srcs, deps) {
 		ds = ds.Append(g)
 	}
 	for g in diag.Dropped(d.S, d.K, d.T, footprint.Of(d.S, d.K, d.T), deps) {

@@ -32,6 +32,8 @@ An entry defines a term and carries no status; a construct's status is in [docs/
 
 **Provider**: A value bound to a capability by a `context`, whose type implements the capability's operation type: its `implements` clause names it, directly or through an include (EXC1). A provider may fail less than its capability, never more.
 
+**Call derive**: The derive `type Calls[S] derive Calls(Of[S]())`, which gives, for a capability `X`, its calls as data: the union `Calls[X]` with one variant per operation (its parameters as fields), the union `Returns[X]` of their answers, `ApplyCall`, which plays a call on a provider, and `DrawCall`, which draws a call with `gen`. A model-based test plays drawn calls on two providers and compares the answers. It is the dual of a derived provider, which answers calls. See [patterns](docs/spec/patterns.md#call-derives).
+
 **Value provider**: A named record whose own value is its state, with operation functions on `P` or `*P`. A law run owns a fresh record and lends it to pointer operations; a conversion of `P` to an operation-type value moves it into a provider cell. A rewrite proof compares the entire keyed state after both sides, not a separately written model or only the provider's public reads. See [types, Laws 14](docs/spec/types.md#laws).
 
 **Provider cell**: The place a value provider's value moves to when it converts to its operation type: the operations on `*P` write it, and nothing else sees it. Only an operation type sealed in the provider's package (an unexported operation) takes a cell, and only in that package. A cell is confined to the task that made it: an escaping frame never captures it, and no type argument, package `let` or other operation type holds it. See [types, Interface assignability 6](docs/spec/types.md#interface-assignability).
@@ -186,6 +188,10 @@ An entry defines a term and carries no status; a construct's status is in [docs/
 
 **Secure source**: The operation type std `rand.Secure`, whose `Bytes(n)` is random bytes no one can predict, for keys, tokens and ids. `rand.NewSecureHost()` reads Go's `crypto/rand` and needs `Ambient`; `rand.NewSeededSecure(seed)` replays a stream for tests. It is apart from `Random`, whose draws are fast and replayable and so predictable. `uuid.V4` and `uuid.V7` draw from it. See [stdlib](docs/spec/stdlib.md#keyed-digests).
 
+**Durable store**: The operation type std `fs.Durable` (`..fs.Files`, `..fs.Writes`), and under an open root `fs.RootDurable` (`..fs.Root`, `..fs.RootWrites`), whose operations create a file exclusively (`CreateNew`, `WriteNewFile`, failing `fs.Exists`) and flush file bytes and directory entries to permanent storage (`File.Sync`, `File.SyncData`, `SyncFile`, `SyncDir`, `WriteDurable`, `WriteDurableMode`). Code whose row says `needs fs.Durable` states in its signature that its writes must survive a crash. See [stdlib](docs/spec/stdlib.md#fs) 27 and 28.
+
+**Simulated crash**: `fstest.Crash(m, cut)` on an `fstest.Memory`, which closes open `fs.File` handles and rolls unsynced file bytes and unsynced directory entries back (all of them for `cut == 0`, a drawn subset and write prefix otherwise) while keeping everything `Sync`, `SyncData`, `SyncFile`, `SyncDir` or `WriteDurable` flushed. It makes durability checkable in process by a law. See [stdlib](docs/spec/stdlib.md#fs) 29.
+
 **Interruption**: A request that a task stop. It is cooperative and is not a typed error: no error row names it.
 
 **Interruption point**: A place where a task checks for interruption: a capability call, a channel operation, `Wait`, `Sleep` or a loop back-edge in a function with a footprint (I1).
@@ -194,7 +200,7 @@ An entry defines a term and carries no status; a construct's status is in [docs/
 
 **Exit cause**: How a task ended when it did not succeed: one or more typed failures, defects and interruptions, all kept.
 
-**Defect**: A failure outside every row, such as a Go panic in Ergo code or a crash in `Close`. It re-raises in the parent at the join. Source raises one with the prelude function `Unreachable(reason)`, whose call has the bottom type: it takes the type its position expects (owner q29; [types](docs/spec/types.md#unreachable)).
+**Defect**: A failure outside every row, such as `die payload` in a `defects` function, a failed `assert` or refinement check, a bounds or division-by-zero fault, or a crash in `Close`. `catch` passes it through; `task.ExitOf`, `task.OutcomeOf`, and `tasks.Set`'s `LogFailures` and `Restart` policies contain it at the task fiber boundary, while every other join re-raises it in the parent and an uncontained defect on `main` exits with status 2 ([runtime](docs/spec/runtime.md#exit-causes)).
 
 **Span**: A named trace region, scoped by `with(trace.Span(…))`, keyed to a checked definition identity.
 
@@ -344,6 +350,8 @@ An entry defines a term and carries no status; a construct's status is in [docs/
 
 **`native.externs`**: A module-root file of tab-separated rows, in the shape `compiler/nativert.ParseRows` reads. Each row sends one Go-bound extern to its native body (an Ergo function) or to a C symbol of the runtime. Its companion `native.laws` names the law that holds each one equal to the Go binding. A row exists only while the two routes must differ. Any module that declares Go-bound externs may ship one.
 
+**Slot table**: A non-generic runtime handle of `native.externs` kind `slots` (`ErgoSlots`, `compiler/nativert/ergo_slots.c`) that holds values of arbitrary per-call plain-data types `A` indexed by sequential integer slot ids, packing each distinct `ErgoTypeDesc`'s values unboxed into its own contiguous byte column with a LIFO free list and Perceus `dup`/`drop` accounting. It backs `ui.GroupArgs` without heap-boxing slots or adding a dynamic type to the language. See [stdlib](docs/spec/stdlib.md#ui), UI 13.
+
 **Lookup in flight**: In std `cache`, the call of a Get's lookup for a key while it runs. The cache holds one per key; every other Get of that key waits for it to end and then reads the entry it left, or, when it failed or its task stopped, runs its own. Go's `singleflight` call, Effect's pending `Deferred` of a `Cache` entry. See [stdlib](docs/spec/stdlib.md#cache).
 
 **Loose reader**: Std `json`'s `DecodeLoose`, which reads text that is nearly JSON, as a model writes it, into a typed value and returns every repair it made as a `Fix`. The repairs are syntax only (prose and fences around the value, trailing commas, bare and single-quoted keys and strings, comments, what the text's end left open, the first of several values); no value changes its kind. See [stdlib](docs/spec/stdlib.md#json), json 9.
@@ -355,6 +363,8 @@ An entry defines a term and carries no status; a construct's status is in [docs/
 **Lawful runtime contract**: The host operations and laws an effect runtime provider must satisfy, with each obligation's evidence classified as nominally checked, trusted decision, tested law, refuted or unresolved/unavailable.
 
 **Fiber** (native): The native runtime's unit of scheduled execution (`ErgoFiber`, `compiler/nativert/sched.h`): a function on its own pooled stack slot, with its record at the slot's top, run by one worker thread at a time and moved between workers only while it is not running. A task or a turn that parks mid-function is a fiber; an idle actor is not one.
+
+**Unwind table** (native): The read-only `.rodata` tables (`ErgoUnwindFunc`, `ErgoUnwindSite`, `ErgoDropSlot`) that map each non-leaf return program counter to the bitset of Perceus-counted stack slots live across that call. `ergo_unwind` walks the fiber's frame-pointer chain up to the enclosing task or exit-action `ErgoUnwindFrame`, running each frame's `ErgoExits` releases LIFO before dropping its live counted slots, for defects, cooperative `Stop`, and step or byte budget overruns alike.
 
 **Reduction**: One count of the native scheduler's preemption: a non-leaf prologue or a loop back-edge, counted by the instruction pair of `compiler/nativeabi/sched.ergo` against the thread's `steps_remaining`. A fiber yields when its quantum of reductions runs out, and `Limits.Steps` is a number of reductions.
 
@@ -377,6 +387,10 @@ An entry defines a term and carries no status; a construct's status is in [docs/
 **Await (ui)**: `ui.Await(a)`, which reads an `Async[T, F]` as `T fails F | ui.Pending`: the value, `Pending` while loading, or the held failure. A view reads a load's value with `try ui.Await(…)` under a boundary. See [stdlib](docs/spec/stdlib.md#ui), UI 19.
 
 **Crash (ui)**: An app's actor that ended with a defect or its step's typed failure (`ui.Crash[F]`). The app's session reports it once and shows the app's crash view instead of a view of the dead state; a signal of the crash view is a reload, a fresh actor from the machine's initial state. A Done or a stop is an end, not a crash. See [stdlib](docs/spec/stdlib.md#ui), UI 20.
+
+**Screen session (term)**: An owned resource (`implements Closer`) returned by `cells/session.Open` (over `term.Enter`) that enters raw `termios` and enables the requested terminal screen protocols (alternate screen `?1049`, hidden cursor `?25`, SGR mouse `?1000/?1002/?1006`, focus `?1004`, bracketed paste `?2004`, Kitty keyboard stack `CSI > 1 u`). Its `Close` writes the reverse escape teardown once and restores `termios` on every exit of its owning scope.
+
+**Screen (ui)**: The window contract (`modules/desktop/driver.Screen`) below the pure-Ergo desktop driver: an owned window resource (`implements Closer`) supplying input events (`Next`, `Poll`, `Wake`), surface geometry and frame pacing (`Size`, `Frames`), and damaged scene presentation (`PresentScene` over `std/ui/scene.Scene`, `scene.Assets`, and `scene.Damage`). Implemented in memory by `MemoryScreen`, on Linux by `modules/wayland` (`WaylandWindow`), and on macOS by `modules/appkit` (`AppKitWindow`).
 
 **Zone (ui)**: A container that marks its body with a key for the pointer events of the Area around it (`ui.Zone`). The host names the topmost zone under the pointer and its box; the composer gives the Area's function the keys of the zones from the Area down to it, its box and the pointer's offset in it (`ui.ZoneHit`). See [stdlib](docs/spec/stdlib.md#ui), UI 22.
 

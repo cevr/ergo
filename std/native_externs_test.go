@@ -26,8 +26,10 @@ func TestNativeExternRowsResolve(t *testing.T) {
 	pkgText := map[string]string{}
 	externRe := regexp.MustCompile(`(?m)^extern go (\S+) func `)
 	// An extern go type is declared too, and so is each of its operations
-	// (TYPE.Op): a t row names the type, a handle's c row an operation.
-	typeRe := regexp.MustCompile(`(?m)^extern go (\S+) type (\w+)(?:\[[^\]]*\])? \{([^}]*)`)
+	// (TYPE.Op): a t row names the type, a handle's c row an operation. A
+	// type may give its fields or, as the binder writes a basic or array
+	// type, its representation on the same line.
+	typeRe := regexp.MustCompile(`(?m)^extern go (\S+) type (\w+)(?:\[[^\]]*\])?(?: \{([^}]*)\}| \S)`)
 	// A type's operations are its own and those of each type of its
 	// package it embeds (fs.HostRoot's ..Root).
 	localRe := regexp.MustCompile(`(?m)^type (\w+)(?:\[[^\]]*\])? \{([^}]*)`)
@@ -36,7 +38,7 @@ func TestNativeExternRowsResolve(t *testing.T) {
 	// An acquire row's extern gives a handle: its result type's t row.
 	resultRe := regexp.MustCompile(`(?m)^extern go (\S+) func \w+(?:\[[^\]]*\])?\([^)]*\) (?:\w+\.)?(\w+)`)
 	resultOf, typeTarget := map[string]string{}, map[string]string{}
-	opRe := regexp.MustCompile(`(?m)^\t([A-Z]\w*)\(`)
+	opRe := regexp.MustCompile(`(?m)^\t(?:own )?([A-Z]\w*)\(`)
 	err := filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".ergo") {
 			return err
@@ -121,7 +123,7 @@ func TestNativeExternRowsResolve(t *testing.T) {
 		switch {
 		case len(f) == 2 && f[0] == "t":
 			kinds[ext] = f[1]
-			if !map[string]bool{"cell": true, "secret": true, "queue": true, "openqueue": true, "exit": true, "taskset": true, "timeline": true, "mapped": true, "alarms": true, "testdir": true, "root": true}[f[1]] {
+			if !map[string]bool{"cell": true, "secret": true, "queue": true, "openqueue": true, "exit": true, "taskset": true, "timeline": true, "mapped": true, "alarms": true, "testdir": true, "root": true, "deadline": true, "running": true, "actor": true}[f[1]] {
 				t.Errorf("native.externs:%d: t row kind %q is no runtime kind", r.line, f[1])
 			}
 		case len(f) == 4 && f[0] == "c":
@@ -223,7 +225,7 @@ func TestNativeExternRowsResolve(t *testing.T) {
 
 // nativeCFiles are compiler/nativert's files whose symbols a c row names:
 // std's primitives and the host's.
-var nativeCFiles = []string{"ergo_std.c", "ergo_fs.c", "ergo_os.c", "ergo_io.c", "ergo_exec.c", "ergo_ref.c", "ergo_atomic.c", "ergo_queue.c", "ergo_timeline.c", "ergo_mapped.c", "ergo_tokens.c"}
+var nativeCFiles = []string{"ergo_std.c", "ergo_fs.c", "ergo_os.c", "ergo_io.c", "ergo_exec.c", "ergo_net.c", "ergo_ref.c", "ergo_atomic.c", "ergo_queue.c", "ergo_timeline.c", "ergo_mapped.c", "ergo_tokens.c", "ergo_task.c", "ergo_alloc.c", "actor.c"}
 
 // goTestExists reports whether a _test.go file of dir declares the Go test
 // name.

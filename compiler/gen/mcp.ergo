@@ -1,3 +1,4 @@
+import option
 import slices
 import strings
 
@@ -17,6 +18,93 @@ func mcpCheckImports(opName string, impNames []string) fails GenError {
 		if isMCPReservedName(nm) {
 			return GenError{Reason: opName + ": the package " + nm + " is one the generated code names as a local; rename it"}
 		}
+	}
+}
+
+// mcpOptionKeys is the Ergo expression of the keys of the properties of
+// schema, an operation's argument schema, whose wire form is an
+// option.Option's (mcpIsTaggedOption), as a []string; "" when it has
+// none. internal/mcpgen's optionKeys is its twin.
+func mcpOptionKeys(schema string) string fails GenError {
+	let mut p = newJsonPool()
+	let (root, _) = try parseJsonValue(schema, 0, &p)
+	let mut keys = []string{}
+	match objGet(p, root, "properties") {
+	case option.Some{Value: props}:
+		if p.Kind[props] == jObj {
+			let st = int(p.ItemStart[props])
+			for i in st..(st + int(p.ItemLen[props])) {
+				if mcpIsTaggedOption(p, p.MemberVals[i]) {
+					keys = keys.Append(Lit(p.MemberKeys[i]))
+				}
+			}
+		}
+	case option.None:
+	}
+	if keys.Len() == 0 {
+		return ""
+	}
+	"[]string{" + strings.Join(keys, ", ") + "}"
+}
+
+// mcpIsTaggedOption is whether node nid is the schema of an Option's
+// tagged wire form: anyOf two variants, one whose "_tag" is the const
+// "Some" with a "value", one whose "_tag" is the const "None".
+func mcpIsTaggedOption(p jsonPool, nid uint32) bool {
+	if p.Kind[nid] != jObj {
+		return false
+	}
+	match objGet(p, nid, "anyOf") {
+	case option.Some{Value: aid}:
+		if p.Kind[aid] != jArr || p.ItemLen[aid] != uint32(2) {
+			return false
+		}
+		let st = int(p.ItemStart[aid])
+		let a = p.ArrItems[st]
+		let b = p.ArrItems[st+1]
+		(mcpVariantTag(p, a) == "Some" && mcpHasValue(p, a) && mcpVariantTag(p, b) == "None") || (mcpVariantTag(p, b) == "Some" && mcpHasValue(p, b) && mcpVariantTag(p, a) == "None")
+	case option.None:
+		false
+	}
+}
+
+// mcpVariantTag is the const of the "_tag" property of the variant
+// schema vid; "" when it has none.
+func mcpVariantTag(p jsonPool, vid uint32) string {
+	if p.Kind[vid] != jObj {
+		return ""
+	}
+	match objGet(p, vid, "properties") {
+	case option.Some{Value: props}:
+		if p.Kind[props] != jObj {
+			return ""
+		}
+		match objGet(p, props, "_tag") {
+		case option.Some{Value: tag}:
+			if p.Kind[tag] != jObj {
+				return ""
+			}
+			match objGet(p, tag, "const") {
+			case option.Some{Value: c}:
+				if p.Kind[c] == jStr { p.Text[c] } else { "" }
+			case option.None:
+				""
+			}
+		case option.None:
+			""
+		}
+	case option.None:
+		""
+	}
+}
+
+// mcpHasValue is whether the variant schema vid has a "value" property.
+func mcpHasValue(p jsonPool, vid uint32) bool {
+	match objGet(p, vid, "properties") {
+	case option.Some{Value: props}:
+		p.Kind[props] == jObj && objGet(p, props, "value") != option.None
+	case option.None:
+		false
 	}
 }
 
@@ -94,9 +182,22 @@ func GenerateMCP(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint3
 	}
 	(*b).WriteString("case _:\n\"\"\n}\n}\n\n")
 
+	let mut tOpts = []string{}
+	for ti in 0..tOps.Len() {
+		let mut keys = ""
+		if ot.ParamLen[tOps[ti]] != uint32(0) {
+			keys = try mcpOptionKeys(try ArgumentSchema(tp, ot, ft, st, sid, uint32(tOps[ti])))
+		}
+		tOpts = tOpts.Append(keys)
+	}
 	(*b).WriteString("// Input is the JSON schema of the tool name's arguments (the hub's\n// Schema; an object schema with no properties for a name that is no\n// tool's).\nfunc Input(name string) json.Value {\nmatch name {\n")
 	for ti in 0..tOps.Len() {
-		(*b).WriteString("case " + Lit(tNames[ti]) + ":\n" + rq + "Schema(" + rq + ot.Name[tOps[ti]] + "Op)\n")
+		let hub = rq + "Schema(" + rq + ot.Name[tOps[ti]] + "Op)"
+		if tOpts[ti] == "" {
+			(*b).WriteString("case " + Lit(tNames[ti]) + ":\n" + hub + "\n")
+		} else {
+			(*b).WriteString("case " + Lit(tNames[ti]) + ":\nmcp.OptionalSchema(" + hub + ", " + tOpts[ti] + ")\n")
+		}
 	}
 	(*b).WriteString("case _:\njson.Literal(\"{\\\"type\\\":\\\"object\\\",\\\"properties\\\":{}}\")\n}\n}\n\n")
 
@@ -104,10 +205,11 @@ func GenerateMCP(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint3
 	for ti in 0..tOps.Len() {
 		let oi = tOps[ti]
 		let flat = tFlats[ti]
+		let args = if tOpts[ti] == "" { "textOf(arguments)" } else { "textOf(mcp.TagOptions(arguments, " + tOpts[ti] + "))" }
 		let payload = if flat != "" {
-			Lit("{"+JsonQuote(flat)+":") + " + textOf(arguments) + \"}\""
+			Lit("{"+JsonQuote(flat)+":") + " + " + args + " + \"}\""
 		} else {
-			"textOf(arguments)"
+			args
 		}
 		(*b).WriteString("case " + Lit(tNames[ti]) + ":\nrpc.Tagged(" + Quote(ot.Name[oi]+"Request") + ", " + payload + ")\n")
 	}
@@ -120,11 +222,13 @@ func GenerateMCP(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint3
 		let v = rq + ot.Name[oi] + "Request"
 		if ot.ParamLen[oi] == uint32(0) {
 			(*b).WriteString("case " + v + ":\n(" + Lit(tNames[ti]) + ", json.Object{Members: []json.Member{}})\n")
-		} else if tFlats[ti] != "" {
-			let p0 = int(ot.ParamStart[oi])
-			(*b).WriteString("case " + v + " as x:\n(" + Lit(tNames[ti]) + ", json.Omit(json.Literal(rpc.Encode(x." + ft.FieldName[p0] + ")), \"_tag\"))\n")
 		} else {
-			(*b).WriteString("case " + v + " as x:\n(" + Lit(tNames[ti]) + ", json.Omit(json.Literal(rpc.Encode(x)), \"_tag\"))\n")
+			let enc = if tFlats[ti] != "" { "rpc.Encode(x." + ft.FieldName[int(ot.ParamStart[oi])] + ")" } else { "rpc.Encode(x)" }
+			let mut written = "json.Omit(json.Literal(" + enc + "), \"_tag\")"
+			if tOpts[ti] != "" {
+				written = "mcp.UntagOptions(" + written + ", " + tOpts[ti] + ")"
+			}
+			(*b).WriteString("case " + v + " as x:\n(" + Lit(tNames[ti]) + ", " + written + ")\n")
 		}
 	}
 	(*b).WriteString("}\n}\n\n")
@@ -230,7 +334,7 @@ func GenerateMCP(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint3
 	}
 }
 
-test McpGeneratesToolsAndLaws {
+law McpGeneratesToolsAndLaws(seed bool) {
 	let mut st = NewSpecTable()
 	let mut ot = NewOpTable()
 	let mut ft = NewFieldTable()
@@ -276,4 +380,5 @@ test McpGeneratesToolsAndLaws {
 	}
 	assert g.Dir == "svcmcp" && strings.Contains(g.FileTexts[0], "law ArgumentsRoundTrip")
 	assert strings.Contains(g.FileTexts[0], "json.Omit(json.Literal(rpc.Encode(x.Box)), \"_tag\")")
+	seed == seed
 }

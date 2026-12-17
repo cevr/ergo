@@ -1,7 +1,11 @@
 import machines
 import option
+import queue
+import schedule
+import scope
 import supervise
 import sync
+import task
 import time
 
 // RestartMode determines when a supervised child is restarted upon exit.
@@ -43,6 +47,91 @@ func TransientChild[R](name string, start own func() Target needs R | time.Sched
 // ergo:was ScopedTemporaryChild
 func TemporaryChild[R](name string, start own func() Target needs R | time.Scheduler) ChildSpec[R] {
 	ChildSpec[R]{Name: name, Restart: Temporary, Start: start}
+}
+
+// TemporaryTask constructs a ChildSpec whose child is the task start
+// starts, adapted by FromTask: it is never restarted, is dropped from the
+// children when it ends, and is stopped when its supervisor stops.
+func TemporaryTask[T, E, R](name string, start own func() task.Task[T, E] needs R | time.Scheduler) ChildSpec[R] {
+	TemporaryChild(name, func() Target needs R | time.Scheduler { FromTask(start) })
+}
+
+// SupervisedTemporaryTaskDropsOnExitAndStopsWithSupervisor: a
+// TemporaryTask child that returns, or fails when crash is set, leaves the
+// supervisor's children and is not started again, its sibling keeps
+// running; a TemporaryTask child still running when the supervisor shuts
+// down is stopped in reverse startup order, before the sibling started
+// earlier.
+law SupervisedTemporaryTaskDropsOnExitAndStopsWithSupervisor(crash bool) {
+	let clk = time.NewManual(0)
+	with context { time.Scheduler: clk, time.Clock: clk } {
+		superviseTaskDrops(clk, crash)
+	}
+}
+
+// superviseTaskQuit is the typed failure a supervised test task ends with
+// when its law asks it to crash.
+type superviseTaskQuit {}
+
+// superviseTaskBody logs its stop under name when it ends, waits for a
+// value on gate, and fails superviseTaskQuit when crash is set.
+func superviseTaskBody(name string, log sync.Ref[[]string], gate queue.Queue[int], crash bool) int fails superviseTaskQuit {
+	scope.OnExit() {
+		log.Update(func(xs []string) []string { xs.Append("stop:" + name) })
+	}
+	let n = gate.Pop() catch {
+	case queue.Closed:
+		return 0
+	}
+	if crash {
+		return superviseTaskQuit
+	}
+	n
+}
+
+// superviseTaskChild is the TemporaryTask named name that counts its
+// starts in starts and runs superviseTaskBody.
+func superviseTaskChild(name string, log sync.Ref[[]string], gate queue.Queue[int], crash bool, starts sync.Ref[int]) ChildSpec {
+	TemporaryTask(name, func() task.Task[int, superviseTaskQuit] needs time.Scheduler {
+		starts.Update(func(n int) int { n + 1 })
+		task.Go() { superviseTaskBody(name, log, gate, crash) }
+	})
+}
+
+func superviseTaskDrops(clk time.Manual, crash bool) bool needs time.Scheduler | time.Clock {
+	let log = sync.NewRef[[]string]([]string{})
+	let addrA = sync.NewRef[option.Option[Address[linkMsg]]](option.None)
+	let starts = sync.NewRef(0)
+	let gate = queue.New[int](1)
+	let pol = supervise.Supervision{Strategy: supervise.OneForOne, Intensity: supervise.Intensity{Max: 5, Period: 60s}, Backoff: schedule.Spaced(0s)}
+	let sup = SuperviseSet([]ChildSpec{
+		PermanentChild("A", func() Target needs time.Scheduler { supWorker("A", log, addrA) }),
+		superviseTaskChild("T", log, gate, crash, starts),
+	}, pol) catch {
+	case _:
+		return false
+	}
+	let ids = Children(sup)
+	gate.Push(1) catch {
+	case queue.Closed:
+		return false
+	}
+	clk.Advance(0s)
+	let left = Children(sup)
+	let dropped = ids.Len() == 2 && left.Len() == 1 && left[0] == ids[0] && starts.Get() == 1 && RestartsOf(sup, ids[0]) == 0 && log.Get() == []string{"start:A", "stop:T"}
+	let gate2 = queue.New[int](1)
+	let _ = AddChild(sup, superviseTaskChild("U", log, gate2, crash, starts)) catch {
+	case _:
+		return false
+	}
+	log.Set([]string{})
+	Shutdown(sup) catch {
+	case _:
+		let _ = 0
+	}
+	let stopped = log.Get().Len() >= 1 && log.Get()[0] == "stop:U" && log.Get().Len() == 2 && log.Get()[1] == "stop:A"
+	gate2.End()
+	dropped && stopped && starts.Get() == 2
 }
 
 type supEntry[R] {
@@ -249,6 +338,180 @@ func Shutdown[R](sup DynamicSupervisor[R]) fails supervise.GaveUp {
 		}
 	}
 	try sup.raw.Stop()
+}
+
+// supWorker starts a linkWorker child that logs its start under name and
+// its stop when it ends, and records its latest address.
+func supWorker(name string, log sync.Ref[[]string], latest sync.Ref[option.Option[Address[linkMsg]]]) Target needs time.Scheduler {
+	log.Update(func(xs []string) []string { xs.Append("start:" + name) })
+	let p = linkWorker(name)
+	latest.Set(option.Some[Address[linkMsg]]{Value: Addr(p)})
+	OnPeerEnd(p, func() {
+		log.Update(func(xs []string) []string { xs.Append("stop:" + name) })
+	}) catch {
+	case Stopped:
+		let _ = 0
+	}
+	p
+}
+
+// crashLatest sends LinkCrash to the worker latest records, if any.
+func crashLatest(latest sync.Ref[option.Option[Address[linkMsg]]]) bool {
+	match latest.Get() {
+	case option.Some[Address[linkMsg]] as ab:
+		Send(ab.Value, LinkCrash) catch {
+		case Stopped:
+			return false
+		}
+		true
+	case option.None:
+		false
+	}
+}
+
+// SupervisorStrategyRestartsItsRange: under RestForOne a crash restarts
+// the crashed child and those started after it and leaves earlier
+// siblings running; under AllForOne it restarts every permanent sibling
+// and drops a temporary one, siblings stopping in reverse order and
+// starting in startup order.
+test SupervisorStrategyRestartsItsRange {
+	let clk = time.NewManual(0)
+	with context { time.Scheduler: clk, time.Clock: clk } {
+		assert supStrategyRestarts(clk)
+	}
+}
+
+func supStrategyRestarts(clk time.Manual) bool needs time.Scheduler | time.Clock {
+	let log = sync.NewRef[[]string]([]string{})
+	let addrA = sync.NewRef[option.Option[Address[linkMsg]]](option.None)
+	let addrB = sync.NewRef[option.Option[Address[linkMsg]]](option.None)
+	let addrC = sync.NewRef[option.Option[Address[linkMsg]]](option.None)
+	let polRest = supervise.Supervision{Strategy: supervise.RestForOne, Intensity: supervise.Intensity{Max: 5, Period: 60s}, Backoff: schedule.Spaced(0s)}
+	let supRest = SuperviseSet([]ChildSpec{
+		PermanentChild("A", func() Target needs time.Scheduler { supWorker("A", log, addrA) }),
+		PermanentChild("B", func() Target needs time.Scheduler { supWorker("B", log, addrB) }),
+		PermanentChild("C", func() Target needs time.Scheduler { supWorker("C", log, addrC) }),
+	}, polRest) catch {
+	case _:
+		return false
+	}
+	let ids = Children(supRest)
+	if ids.Len() != 3 {
+		return false
+	}
+	log.Set([]string{})
+	if !crashLatest(addrB) {
+		return false
+	}
+	clk.Advance(0s)
+	let ev = log.Get()
+	let okRest = RestartsOf(supRest, ids[0]) == 0 && RestartsOf(supRest, ids[1]) == 1 && RestartsOf(supRest, ids[2]) == 1 && ev == []string{"stop:B", "stop:C", "start:B", "start:C"}
+	Shutdown(supRest) catch {
+	case _:
+		return false
+	}
+	if !okRest {
+		return false
+	}
+	let allLog = sync.NewRef[[]string]([]string{})
+	let aA = sync.NewRef[option.Option[Address[linkMsg]]](option.None)
+	let aB = sync.NewRef[option.Option[Address[linkMsg]]](option.None)
+	let aC = sync.NewRef[option.Option[Address[linkMsg]]](option.None)
+	let polAll = supervise.Supervision{Strategy: supervise.AllForOne, Intensity: supervise.Intensity{Max: 5, Period: 60s}, Backoff: schedule.Spaced(0s)}
+	let supAll = SuperviseSet([]ChildSpec{
+		PermanentChild("A", func() Target needs time.Scheduler { supWorker("A", allLog, aA) }),
+		PermanentChild("B", func() Target needs time.Scheduler { supWorker("B", allLog, aB) }),
+		TemporaryChild("C", func() Target needs time.Scheduler { supWorker("C", allLog, aC) }),
+	}, polAll) catch {
+	case _:
+		return false
+	}
+	let allIDs = Children(supAll)
+	allLog.Set([]string{})
+	if !crashLatest(aB) {
+		return false
+	}
+	clk.Advance(0s)
+	let allEv = allLog.Get()
+	let remaining = Children(supAll)
+	let okAll = remaining.Len() == 2 && RestartsOf(supAll, allIDs[0]) == 1 && RestartsOf(supAll, allIDs[1]) == 1 && allEv == []string{"stop:B", "stop:C", "stop:A", "start:A", "start:B"}
+	Shutdown(supAll) catch {
+	case _:
+		let _ = 0
+	}
+	okAll
+}
+
+// SupervisorDropsStaleChildExit: the exit of a sibling's earlier
+// incarnation, stopped for the restart and reported after its new
+// incarnation started, does not restart it again: each sibling restarts
+// exactly once for the crash that stopped it.
+test SupervisorDropsStaleChildExit {
+	let clk = time.NewManual(0)
+	with context { time.Scheduler: clk, time.Clock: clk } {
+		assert supStaleExitDropped(clk)
+	}
+}
+
+func supStaleExitDropped(clk time.Manual) bool needs time.Scheduler | time.Clock {
+	let log = sync.NewRef[[]string]([]string{})
+	let addrA = sync.NewRef[option.Option[Address[linkMsg]]](option.None)
+	let addrB = sync.NewRef[option.Option[Address[linkMsg]]](option.None)
+	let addrC = sync.NewRef[option.Option[Address[linkMsg]]](option.None)
+	let polAll = supervise.Supervision{Strategy: supervise.AllForOne, Intensity: supervise.Intensity{Max: 5, Period: 60s}, Backoff: schedule.Spaced(0s)}
+	let sup = SuperviseSet([]ChildSpec{
+		PermanentChild("A", func() Target needs time.Scheduler { supWorker("A", log, addrA) }),
+		PermanentChild("B", func() Target needs time.Scheduler { supWorker("B", log, addrB) }),
+		TemporaryChild("C", func() Target needs time.Scheduler { supWorker("C", log, addrC) }),
+	}, polAll) catch {
+	case _:
+		return false
+	}
+	let ids = Children(sup)
+	log.Set([]string{})
+	if !crashLatest(addrB) {
+		return false
+	}
+	clk.Advance(0s)
+	clk.Advance(0s)
+	let ev = log.Get()
+	let ok = Children(sup).Len() == 2 && RestartsOf(sup, ids[0]) == 1 && RestartsOf(sup, ids[1]) == 1 && ev == []string{"stop:B", "stop:C", "stop:A", "start:A", "start:B"}
+	Shutdown(sup) catch {
+	case _:
+		let _ = 0
+	}
+	ok
+}
+
+// SupervisorShutdownStopsReverseOrder: Shutdown stops the children in
+// reverse startup order.
+test SupervisorShutdownStopsReverseOrder {
+	let clk = time.NewManual(0)
+	with context { time.Scheduler: clk, time.Clock: clk } {
+		assert supShutdownReverse()
+	}
+}
+
+func supShutdownReverse() bool needs time.Scheduler | time.Clock {
+	let log = sync.NewRef[[]string]([]string{})
+	let addrA = sync.NewRef[option.Option[Address[linkMsg]]](option.None)
+	let addrB = sync.NewRef[option.Option[Address[linkMsg]]](option.None)
+	let addrC = sync.NewRef[option.Option[Address[linkMsg]]](option.None)
+	let pol = supervise.Supervision{Strategy: supervise.OneForOne, Intensity: supervise.Intensity{Max: 5, Period: 60s}, Backoff: schedule.Spaced(0s)}
+	let sup = SuperviseSet([]ChildSpec{
+		PermanentChild("A", func() Target needs time.Scheduler { supWorker("A", log, addrA) }),
+		PermanentChild("B", func() Target needs time.Scheduler { supWorker("B", log, addrB) }),
+		PermanentChild("C", func() Target needs time.Scheduler { supWorker("C", log, addrC) }),
+	}, pol) catch {
+	case _:
+		return false
+	}
+	log.Set([]string{})
+	Shutdown(sup) catch {
+	case _:
+		return false
+	}
+	log.Get() == []string{"stop:C", "stop:B", "stop:A"}
 }
 
 func sendShutdownAsk[R](sup DynamicSupervisor[R], ack sync.Deferred[bool]) bool {

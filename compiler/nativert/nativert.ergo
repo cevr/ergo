@@ -14,7 +14,9 @@ let Header = embed.File[[]byte]("ergo_rt.h")
 let osH = embed.File[[]byte]("ergo_os.h")
 let sysnoH = embed.File[[]byte]("ergo_sysno.h")
 let threadC = embed.File[[]byte]("ergo_thread.c")
+let osAllocC = embed.File[[]byte]("ergo_os_alloc.c")
 let sysC = embed.File[[]byte]("ergo_sys.c")
+let sysDarwinC = embed.File[[]byte]("ergo_sys_darwin.c")
 let allocC = embed.File[[]byte]("ergo_alloc.c")
 let memC = embed.File[[]byte]("ergo_mem.c")
 let rcC = embed.File[[]byte]("ergo_rc.c")
@@ -46,6 +48,8 @@ let queueC = embed.File[[]byte]("ergo_queue.c")
 let timelineC = embed.File[[]byte]("ergo_timeline.c")
 let mappedC = embed.File[[]byte]("ergo_mapped.c")
 let tokensC = embed.File[[]byte]("ergo_tokens.c")
+let nativertUnwindH = embed.File[[]byte]("ergo_unwind.h")
+let nativertUnwindC = embed.File[[]byte]("ergo_unwind.c")
 let taskC = embed.File[[]byte]("ergo_task.c")
 let taskFiberC = embed.File[[]byte]("ergo_task_fiber.c")
 let stackC = embed.File[[]byte]("ergo_stack.c")
@@ -54,6 +58,13 @@ let sysFsC = embed.File[[]byte]("ergo_sys_fs.c")
 let fsC = embed.File[[]byte]("ergo_fs.c")
 let osC = embed.File[[]byte]("ergo_os.c")
 let execC = embed.File[[]byte]("ergo_exec.c")
+let scriptUnitC = embed.File[[]byte]("ergo_script.c")
+let execPipeUnitC = embed.File[[]byte]("ergo_exec_pipe.c")
+let execDetachUnitC = embed.File[[]byte]("ergo_exec_detach.c")
+let execWaitforUnitC = embed.File[[]byte]("ergo_exec_waitfor.c")
+let execPtyprocUnitC = embed.File[[]byte]("ergo_exec_ptyproc.c")
+let netC = embed.File[[]byte]("ergo_net.c")
+let slotsUnitC = embed.File[[]byte]("ergo_slots.c")
 
 // Source is one C file of the runtime: its file name and its bytes.
 type Source { Name string, Bytes []byte }
@@ -62,44 +73,60 @@ type Source { Name string, Bytes []byte }
 // a build writes each beside them (and a cache keys on them too).
 // ergo_os.h is the operating-system seam and the thread block
 // (compiler/nativeabi/thread.ergo); ergo_sysno.h the system-call numbers;
+// ergo_unwind.h the defect boundaries' frame and defect cell (ergo_unwind.c,
+// which ergo_task.c's exit stack raises through);
 // ergo_rc_check.h the block layout ergo_rc.c and ergo_rc_alloc.c share;
 // sched.h and fiber.h the fiber scheduler's (Freestanding's fiber.c and
-// sched.c, and FreeScheduler's layers over them).
+// sched.c, and FreeScheduler's layers over them); actor.h the actors'
+// (Freestanding's actor.c and sup.c).
 func Headers() []Source {
 	[]Source{
 		Source{Name: "ergo_rt.h", Bytes: Header},
 		Source{Name: "ergo_os.h", Bytes: osH},
 		Source{Name: "ergo_sysno.h", Bytes: sysnoH},
+		Source{Name: "ergo_unwind.h", Bytes: nativertUnwindH},
 		Source{Name: "ergo_rc_check.h", Bytes: rcCheckH},
 		Source{Name: "sched.h", Bytes: schedH},
 		Source{Name: "fiber.h", Bytes: fiberH},
+		Source{Name: "actor.h", Bytes: actorH},
 	}
 }
 
 // Freestanding is the runtime that links with no libc: the system layer
-// (direct system calls, amd64 and arm64 Linux), the thread block, threads
-// and locks (ergo_thread.c), the allocator (thread-safe: a heap per
+// (direct system calls, amd64 and arm64 Linux; ergo_sys_darwin.c is its
+// Darwin arm over libSystem, empty on Linux), the thread block, threads
+// and locks (ergo_thread.c), the runtime's own blocks the scheduler and
+// its layers take (ergo_os_alloc.c; a program that spawns no fiber links
+// none of them), the allocator (thread-safe: a heap per
 // thread), the memory routines a C compiler may call, reference counting,
 // arenas, output and the defect report's frame walk, type descriptors,
 // maps and slices of any element type (ergo_desc.c, ergo_map.c), sync.Ref's,
 // std/atomic's and std/queue's cells and the closure call (ergo_ref.c,
-// ergo_atomic.c, ergo_queue.c), time.Manual's timeline (ergo_timeline.c), std/fs's Mapped (ergo_mapped.c), the prelude's AlarmClock and TestDirectory (ergo_tokens.c), std/tasks' Set inline (ergo_task.c), and std profile's
+// ergo_atomic.c, ergo_queue.c), time.Manual's timeline (ergo_timeline.c), std/fs's Mapped (ergo_mapped.c), the prelude's AlarmClock and TestDirectory (ergo_tokens.c), the defect boundaries' frame unwinder and defect cells (ergo_unwind.c), std/tasks' Set inline (ergo_task.c), and std profile's
 // counter tree and regions (ergo_profile.c), and the host's arguments,
 // environment, working directory, standard input and files (ergo_os.c,
 // ergo_fs.c over ergo_sys_fs.c's system calls, std exec's Run in
-// ergo_exec.c; a program that calls no
+// ergo_exec.c, its Pipe, DetachedRun, WaitFor and PTY child primitives in
+// ergo_exec_pipe.c, ergo_exec_detach.c, ergo_exec_waitfor.c and
+// ergo_exec_ptyproc.c, std testing's Script operations in ergo_script.c,
+// std net's TCP calls in ergo_net.c; a program that calls no
 // host extern links none of them, objfmt's archive rule), and the M:N
 // fiber scheduler (NB-5A): pooled 256 KiB fiber stacks, reduction
 // counting through the thread block's %fs:8 and the stack limit at
 // %fs:16 (fiber.c, sched.c), the io_uring reactor and the deterministic
 // mode's fake (io_linux_uring.c, io_fake.c), and a std/task Task on a
 // fiber of its own over them (ergo_task_fiber.c); a program that spawns no
-// fiber links none of them either. Its entry needs
+// fiber links none of them either, and ui.GroupArgs's typed-slot handle and
+// step trace (ergo_slots.c), and std actor's actors and their supervisors
+// (actor.c, sup.c; the handle std/native.externs's actor rows name). Its
+// entry needs
 // ergo_rt_init(argc, argv, envp) before main: objfmt's start calls it.
 func Freestanding() []Source {
 	[]Source{
 		Source{Name: "ergo_sys.c", Bytes: sysC},
+		Source{Name: "ergo_sys_darwin.c", Bytes: sysDarwinC},
 		Source{Name: "ergo_thread.c", Bytes: threadC},
+		Source{Name: "ergo_os_alloc.c", Bytes: osAllocC},
 		Source{Name: "ergo_alloc.c", Bytes: allocC},
 		Source{Name: "ergo_mem.c", Bytes: memC},
 		Source{Name: "ergo_rc.c", Bytes: rcC},
@@ -116,6 +143,7 @@ func Freestanding() []Source {
 		Source{Name: "ergo_timeline.c", Bytes: timelineC},
 		Source{Name: "ergo_mapped.c", Bytes: mappedC},
 		Source{Name: "ergo_tokens.c", Bytes: tokensC},
+		Source{Name: "ergo_unwind.c", Bytes: nativertUnwindC},
 		Source{Name: "ergo_task.c", Bytes: taskC},
 		Source{Name: "ergo_stack.c", Bytes: stackC},
 		Source{Name: "ergo_profile.c", Bytes: profileC},
@@ -123,11 +151,58 @@ func Freestanding() []Source {
 		Source{Name: "ergo_fs.c", Bytes: fsC},
 		Source{Name: "ergo_os.c", Bytes: osC},
 		Source{Name: "ergo_exec.c", Bytes: execC},
+		Source{Name: "ergo_script.c", Bytes: scriptUnitC},
+		Source{Name: "ergo_exec_pipe.c", Bytes: execPipeUnitC},
+		Source{Name: "ergo_exec_detach.c", Bytes: execDetachUnitC},
+		Source{Name: "ergo_exec_waitfor.c", Bytes: execWaitforUnitC},
+		Source{Name: "ergo_exec_ptyproc.c", Bytes: execPtyprocUnitC},
+		Source{Name: "ergo_net.c", Bytes: netC},
 		Source{Name: "fiber.c", Bytes: fiberC},
 		Source{Name: "sched.c", Bytes: schedC},
 		Source{Name: "io_linux_uring.c", Bytes: uringC},
 		Source{Name: "io_fake.c", Bytes: fakeC},
 		Source{Name: "ergo_task_fiber.c", Bytes: taskFiberC},
+		Source{Name: "ergo_slots.c", Bytes: slotsUnitC},
+		Source{Name: "actor.c", Bytes: actorRtC},
+		Source{Name: "sup.c", Bytes: supC},
+	}
+}
+
+// DarwinAbsent names the Freestanding() units the darwin/arm64 runtime
+// does not hold: ergo_mem.c by design, libSystem's memory routines serve on
+// darwin (the Makefile's DARWIN_FREE_SRCS drops it the same way), and the
+// pipe, detach, waitfor and ptyproc exec units
+// (NB2-DERIVED-SCRIPT-PROVIDER-AND-OP-HANDLE-LOWER-P4), whose direct Linux
+// system calls have no darwin arm yet. scripts/nativert-prebuilt keeps the
+// same list in darwinAbsent and compiler/nativert/prebuilt.sh derives
+// darwin/arm64's unit list from Freestanding() through DarwinArms() and
+// DarwinAbsent().
+func DarwinAbsent() []string {
+	[]string{
+		"ergo_mem.c",
+		"ergo_exec_pipe.c",
+		"ergo_exec_detach.c",
+		"ergo_exec_waitfor.c",
+		"ergo_exec_ptyproc.c",
+	}
+}
+
+// DarwinArms maps each Freestanding() unit whose Linux body is direct
+// system calls to its darwin arm over libSystem, which takes its place in
+// the darwin/arm64 unit list: io_darwin_kqueue.c is the reactor sched.c
+// links on darwin (the uring unit is an empty object there, so no empty
+// object is stored), and the host units' Linux files hold no darwin body.
+// ergo_fs.c stays itself: it compiles under __APPLE__ over
+// ergo_sys_fs_darwin.c.
+type DarwinArm { Linux string, Darwin string }
+
+func DarwinArms() []DarwinArm {
+	[]DarwinArm{
+		DarwinArm{Linux: "io_linux_uring.c", Darwin: "io_darwin_kqueue.c"},
+		DarwinArm{Linux: "ergo_sys_fs.c", Darwin: "ergo_sys_fs_darwin.c"},
+		DarwinArm{Linux: "ergo_os.c", Darwin: "ergo_os_darwin.c"},
+		DarwinArm{Linux: "ergo_exec.c", Darwin: "ergo_exec_darwin.c"},
+		DarwinArm{Linux: "ergo_net.c", Darwin: "ergo_net_darwin.c"},
 	}
 }
 
@@ -190,8 +265,8 @@ func Scheduler() []Source {
 }
 
 // FreeScheduler is Scheduler's layers with no libc (NB-5A r7): the frame
-// scopes and actors over the scheduler, their headers and C files,
-// compiled with FreestandingFlags and linked with Freestanding (which
+// scopes over the scheduler, their headers and C file (the actors are
+// Freestanding's), compiled with FreestandingFlags and linked with Freestanding (which
 // holds the scheduler itself, fiber.c, sched.c and the Linux reactors, and
 // ergo_thread.c, the threads, futex locks and thread block they run on)
 // by nativelower.LinkProgram, so no symbol is defined twice. Linux only,
@@ -201,8 +276,6 @@ func FreeScheduler() []Source {
 		Source{Name: "scope.h", Bytes: scopeH},
 		Source{Name: "actor.h", Bytes: actorH},
 		Source{Name: "scope.c", Bytes: scopeC},
-		Source{Name: "actor.c", Bytes: actorRtC},
-		Source{Name: "sup.c", Bytes: supC},
 	}
 }
 

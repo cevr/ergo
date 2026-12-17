@@ -406,26 +406,6 @@ test EmitAggSliceEqAgreeWithInterp {
 		MutArgs: []bool{false},
 	}
 	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"ab", "ac"}, Entry: 0, Globals: []int{}, Inits: []int{}}
-	// Also verify []Map[int,int] == []Map[int,int] is refused.
-	let mut tBad = mir.NewTable()
-	let slMap = mir.SliceOf(&tBad, mir.MapOf(&tBad, mir.TInt, mir.TInt))
-	let badF = mir.Func{
-		..mir.NewFunc("Main", 1, []int{mir.TInt, slMap, slMap, mir.TBool}, mir.TInt, []int{}, []mir.Ins{}, 0),
-		Code: []mir.Ins{
-			mkIns(mir.OSlice, 1, -1, -1, -1),
-			mkIns(mir.OSlice, 2, -1, -1, -1),
-			mkIns(mir.OBin, 3, 1, 2, mir.BEq),
-			mkIns(mir.ORet, -1, 0, -1, -1),
-		},
-		MutArgs: []bool{false},
-	}
-	let mut refused = false
-	let _ = Executable(mir.Program{Types: tBad, Funcs: []mir.Func{badF}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}) catch {
-	case NotEmitted:
-		refused = true
-		[]byte{}
-	}
-	assert refused
 	let want = interpObs(p)
 	with onEmitHost {
 		let rt = try nativert.CompileRuntime()
@@ -508,5 +488,153 @@ test EmitAggCyclicEqDoesNotOverflow {
 		assert nativeObs(st, out, err, false) == want
 		let (rcSt, rcOut, rcErr) = try runNativeRC("agg_cyclic_eq_rc", rc.Insert(p), rt, true)
 		assert nativeObs(rcSt, rcOut, rcErr, false) == want
+	}
+}
+
+// mapEqProg compares, by ==, records, unions and slices holding
+// Map[string, []int] values built from the drawn a, b and key k: the same
+// entries put in another order, an empty literal and a map emptied by
+// delete, a missing key at equal length, a differing value under equal
+// keys, and a strict subset. Main returns the bits of the comparisons that
+// held; mapEqWant is the answer.
+func mapEqProg(a int, b int, k string) mir.Program {
+	let mut t = mir.NewTable()
+	let u8 = mir.Int(&t, 1, false)
+	let bsT = mir.SliceOf(&t, u8)
+	let iS = mir.SliceOf(&t, mir.TInt)
+	let mT = mir.MapOf(&t, mir.TString, iS)
+	let rT = mkRecType(&t, "MapBox", []mir.Field{mir.Field{Name: "M", T: mT, Off: 0}})
+	let uT = mkUnionType(&t, "MapU", []int{mir.TUnit, mT})
+	let slT = mir.SliceOf(&t, mT)
+	let locals = []int{
+		mir.TInt, mir.TInt, mir.TInt, mir.TInt, // 0: argc, 1: a, 2: b, 3: b ^ 1
+		iS, iS, iS,                             // 4: [a, b], 5: [a, b ^ 1], 6: [b]
+		mir.TString, mir.TString, mir.TString, bsT, bsT, bsT, mir.TString, mir.TString, mir.TString, // 7..15: keys k, kx, ky
+		mT, mT, mT, mT, mT, mT, mT, mT, // 16: m1, 17: m2, 18: m3, 19: m4, 20: mS, 21: e1, 22: e0, 23: e2
+		rT, rT, rT, rT, rT, rT, rT,     // 24..30: boxes of m1, m2, m3, m4, mS, e1, e2
+		uT, uT, uT,                     // 31..33: unions of m1, m2, m3
+		slT, slT, slT,                  // 34: [m1, e1], 35: [m2, e2], 36: [m4, e2]
+		mir.TBool, mir.TInt, mir.TInt, mir.TUnit, // 37: cmp, 38: acc, 39: bit, 40: unit
+	}
+	let mut code = []mir.Ins{
+		mir.Ins{..mkIns(mir.OConst, 1, -1, -1, -1), K: a},
+		mir.Ins{..mkIns(mir.OConst, 2, -1, -1, -1), K: b},
+		mir.Ins{..mkIns(mir.OConst, 3, -1, -1, -1), K: b ^ 1},
+		mir.Ins{..mkIns(mir.OSlice, 4, -1, -1, -1), Xs: []int{1, 2}},
+		mir.Ins{..mkIns(mir.OSlice, 5, -1, -1, -1), Xs: []int{1, 3}},
+		mir.Ins{..mkIns(mir.OSlice, 6, -1, -1, -1), Xs: []int{2}},
+		mkIns(mir.OStr, 7, 0, -1, -1),
+		mkIns(mir.OStr, 8, 1, -1, -1),
+		mkIns(mir.OStr, 9, 2, -1, -1),
+		mkIns(mir.OStringBytes, 10, 7, -1, -1),
+		mkIns(mir.OStringBytes, 11, 8, -1, -1),
+		mkIns(mir.OStringBytes, 12, 9, -1, -1),
+		mkIns(mir.OBytesText, 13, 10, -1, -1),
+		mkIns(mir.OBytesText, 14, 11, -1, -1),
+		mkIns(mir.OBytesText, 15, 12, -1, -1),
+		mir.Ins{..mkIns(mir.OMapLit, 16, -1, -1, -1), Xs: []int{13, 4, 14, 6}},
+		mir.Ins{..mkIns(mir.OMapLit, 17, -1, -1, -1), Xs: []int{14, 6, 13, 4}},
+		mir.Ins{..mkIns(mir.OMapLit, 18, -1, -1, -1), Xs: []int{13, 4, 15, 6}},
+		mir.Ins{..mkIns(mir.OMapLit, 19, -1, -1, -1), Xs: []int{13, 5, 14, 6}},
+		mir.Ins{..mkIns(mir.OMapLit, 20, -1, -1, -1), Xs: []int{13, 4}},
+		mkIns(mir.OMapLit, 21, -1, -1, -1),
+		mir.Ins{..mkIns(mir.OMapLit, 22, -1, -1, -1), Xs: []int{13, 4}},
+		mkIns(mir.OMapDelete, 23, 22, 13, -1),
+		mir.Ins{..mkIns(mir.ORec, 24, -1, -1, -1), Xs: []int{16}},
+		mir.Ins{..mkIns(mir.ORec, 25, -1, -1, -1), Xs: []int{17}},
+		mir.Ins{..mkIns(mir.ORec, 26, -1, -1, -1), Xs: []int{18}},
+		mir.Ins{..mkIns(mir.ORec, 27, -1, -1, -1), Xs: []int{19}},
+		mir.Ins{..mkIns(mir.ORec, 28, -1, -1, -1), Xs: []int{20}},
+		mir.Ins{..mkIns(mir.ORec, 29, -1, -1, -1), Xs: []int{21}},
+		mir.Ins{..mkIns(mir.ORec, 30, -1, -1, -1), Xs: []int{23}},
+		mkIns(mir.OVariant, 31, 16, 1, -1),
+		mkIns(mir.OVariant, 32, 17, 1, -1),
+		mkIns(mir.OVariant, 33, 18, 1, -1),
+		mir.Ins{..mkIns(mir.OSlice, 34, -1, -1, -1), Xs: []int{16, 21}},
+		mir.Ins{..mkIns(mir.OSlice, 35, -1, -1, -1), Xs: []int{17, 23}},
+		mir.Ins{..mkIns(mir.OSlice, 36, -1, -1, -1), Xs: []int{19, 23}},
+		mir.Ins{..mkIns(mir.OConst, 38, -1, -1, -1), K: 0},
+	}
+	for i, cmp in mapEqCmps() {
+		code = code.Append(mkIns(mir.OBin, 37, cmp[0], cmp[1], cmp[2]))
+		code = code.Append(mkIns(mir.OBranch, -1, 37, 2*i, 2*i+1))
+		code = code.Append(mkIns(mir.OLabel, -1, 2*i, -1, -1))
+		code = code.Append(mir.Ins{..mkIns(mir.OConst, 39, -1, -1, -1), K: 1 << i})
+		code = code.Append(mkIns(mir.OBin, 38, 38, 39, mir.BOr))
+		code = code.Append(mkIns(mir.OLabel, -1, 2*i+1, -1, -1))
+	}
+	code = code.Append(mkIns(mir.ORet, -1, 38, -1, -1))
+	let f = mir.Func{..mir.NewFunc("Main", 1, locals, mir.TInt, []int{}, []mir.Ins{}, 2*mapEqCmps().Len()), Code: code, MutArgs: []bool{false}}
+	mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{k, k + "x", k + "y"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// mapEqCmps are mapEqProg's comparisons (left, right, operator) with
+// whether each holds (1) or not (0).
+func mapEqCmps() [][]int {
+	[][]int{
+		[]int{24, 25, mir.BEq, 1}, // other insertion order
+		[]int{24, 26, mir.BEq, 0}, // a missing key at equal length
+		[]int{24, 27, mir.BEq, 0}, // a differing value under equal keys
+		[]int{29, 30, mir.BEq, 1}, // empty literal vs emptied by delete
+		[]int{25, 27, mir.BNe, 1},
+		[]int{28, 24, mir.BEq, 0}, // a strict subset
+		[]int{24, 28, mir.BEq, 0}, // a strict superset
+		[]int{31, 32, mir.BEq, 1}, // union payloads
+		[]int{31, 33, mir.BEq, 0},
+		[]int{34, 35, mir.BEq, 1}, // slices of maps
+		[]int{34, 36, mir.BEq, 0},
+		[]int{30, 29, mir.BEq, 1},
+	}
+}
+
+func mapEqWant() int {
+	let mut w = 0
+	for i, cmp in mapEqCmps() {
+		if cmp[3] == 1 {
+			w = w | (1 << i)
+		}
+	}
+	w
+}
+
+func mapEqRun(name string, p mir.Program, counted bool) string needs fs.Writes | exec.Runner | os.Self {
+	let rt = nativert.PrebuiltLinuxAmd64()
+	let (st, out, err) = if counted {
+		runNativeRC(name, rc.Insert(p), rt, true) catch {
+		case _:
+			return "refused or failed"
+		}
+	} else {
+		runNativeRt(name, p, rt) catch {
+		case _:
+			return "refused or failed"
+		}
+	}
+	nativeObs(st, out, err, false)
+}
+
+// MapAggregateEqualityAgrees: == on records, unions and slices holding
+// maps compares the maps by length and by each key's value, whatever the
+// insertion order (an empty literal equals a map emptied by delete; a
+// missing key at equal length, a subset or a differing value is unequal),
+// in the uncounted and the counted (leak-checked) native image alike. It
+// is a test over a spread of inputs, not a law: it runs native images, and
+// only a test may build a context that needs the test's ambient.
+test MapAggregateEqualityAgrees {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let want = "int:\(mapEqWant())"
+	let inputs = []int{0, 1, -1, 7, 9223372036854775807, -9223372036854775807 - 1}
+	let keys = []string{"", "k", "héllo", "a longer key than one word"}
+	with onEmitHost {
+		for i, a in inputs {
+			let b = inputs[(i+1)%inputs.Len()]
+			let k = keys[i%keys.Len()]
+			let p = mapEqProg(a, b, k)
+			assert mapEqRun("map_eq_\(i)", p, false) == want
+			assert mapEqRun("map_eq_rc_\(i)", p, true) == want
+		}
 	}
 }

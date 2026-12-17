@@ -18,13 +18,40 @@
    The pair (int, T) is written at out: the status at byte 0, T at t_off
    (T's zero bytes when no value comes out).
 
-   INTERIM LIMIT (not a difference from Go on purpose): one task runs, so
-   nothing can wake a Push on a full queue or a Pop on an open, empty one;
-   each is a defect where the Go route parks, MIR's text. It goes away with
-   the task runtime. */
+   On a fiber a Push on a full queue and a Pop on an open, empty one park
+   until the other side or End wakes them (runtime/v1 queue.go, rule for
+   rule): a waiting Push (a sender) and a waiting Pop (a taker) are records
+   on their own fibers' stacks, listed oldest first. A Pop that takes from
+   the ring moves the oldest sender's value in; one that finds the ring
+   empty takes the oldest sender's value itself (capacity 0, a rendezvous;
+   front, popSender). A Push that finds a taker hands it its value
+   (handTaker). End fails every waiter Closed. Off a fiber (a program with
+   no task) nothing can wake the caller, so a wait is the run's deadlock:
+   Go's report, exit status 2. The scheduler's routines are named weakly,
+   as ergo_os.c names its read's: a program with queues and no task links
+   no scheduler. */
 
 #include "ergo_rt.h"
 #include "ergo_os.h"
+
+typedef struct ErgoFiber ErgoFiber;
+__attribute__((weak)) ErgoFiber *ergo_fiber_self(void);
+__attribute__((weak)) void ergo_park(void);
+__attribute__((weak)) void ergo_wake(ErgoFiber *f);
+__attribute__((weak)) bool ergo_fiber_stopping(void);
+
+/* A waiting Push or Pop, on its fiber's stack. val is the Push's value
+   (borrowed: the caller's until it is taken) or the Pop's slot (o +
+   t_off). state: Q_WAITING, Q_TAKEN (the value moved), Q_CLOSED (End),
+   Q_STOPPED (the waiter was stopped and unlinked before either). */
+enum { Q_WAITING = 0, Q_TAKEN = 1, Q_CLOSED = 2, Q_STOPPED = 3 };
+
+typedef struct QWaiter {
+    ErgoFiber *fiber;
+    uint8_t *val;
+    struct QWaiter *next;
+    uint32_t state;
+} QWaiter;
 
 typedef struct ErgoQueue {
     ErgoDropFn drop;
@@ -36,6 +63,10 @@ typedef struct ErgoQueue {
     int64_t slots;
     int64_t head;
     int64_t len;
+    QWaiter *senders;
+    QWaiter *senders_tail;
+    QWaiter *takers;
+    QWaiter *takers_tail;
 } ErgoQueue;
 
 static void q_copy(uint8_t *to, const uint8_t *from, uint64_t n) {
@@ -126,7 +157,159 @@ void *ergo_queue_new(const ErgoTypeDesc *desc, int64_t cap) {
     q->slots = 0;
     q->head = 0;
     q->len = 0;
+    q->senders = NULL;
+    q->senders_tail = NULL;
+    q->takers = NULL;
+    q->takers_tail = NULL;
     return q;
+}
+
+static const char q_deadlock[] = "fatal error: all goroutines are asleep - deadlock!\n";
+
+/* The running fiber, NULL off a scheduler (or with none linked). */
+static ErgoFiber *q_fiber(void) {
+    return ergo_fiber_self != NULL ? ergo_fiber_self() : NULL;
+}
+
+static void q_enlist(QWaiter **head, QWaiter **tail, QWaiter *w) {
+    w->next = NULL;
+    if (*tail != NULL) {
+        (*tail)->next = w;
+    } else {
+        *head = w;
+    }
+    *tail = w;
+}
+
+static QWaiter *q_delist(QWaiter **head, QWaiter **tail) {
+    QWaiter *w = *head;
+    *head = w->next;
+    if (*head == NULL) {
+        *tail = NULL;
+    }
+    return w;
+}
+
+/* Removes w from list (head, tail) while q->lock is held: a waiter
+   stopped while parked leaves its stack node out of the list before its
+   frame returns, so no later Push, Pop or End touches that stack. */
+static void q_unlink(QWaiter **head, QWaiter **tail, QWaiter *w) {
+    QWaiter *prev = NULL;
+    QWaiter **pp = head;
+    while (*pp != NULL) {
+        if (*pp == w) {
+            *pp = w->next;
+            if (*tail == w) {
+                *tail = prev;
+            }
+            return;
+        }
+        prev = *pp;
+        pp = &(*pp)->next;
+    }
+}
+
+/* Ends w's wait with state; the lock is held. */
+static void q_release(QWaiter *w, uint32_t state) {
+    w->state = state;
+    ergo_wake(w->fiber);
+}
+
+/* Parks the running fiber f as w on list (head, tail) until another side
+   ends its wait; the lock is held on entry and on return. A wake may be
+   an older one (park keeps one permit), so the state is read again. Out
+   of line: w leaves the list (its waker takes it out) before this
+   returns, which a caller that inlined it could not show the compiler. */
+__attribute__((noinline)) static uint32_t q_wait(ErgoQueue *q, QWaiter **head, QWaiter **tail, QWaiter *w) {
+    q_enlist(head, tail, w);
+    while (w->state == Q_WAITING) {
+        if (ergo_fiber_stopping != NULL && ergo_fiber_stopping()) {
+            q_unlink(head, tail, w);
+            w->state = Q_STOPPED;
+            break;
+        }
+        ergo_unlock(&q->lock);
+        ergo_park();
+        ergo_lock(&q->lock);
+    }
+    return w->state;
+}
+
+/* Hands v to the oldest waiting Pop and wakes it (handTaker); unlocks.
+   Push's status: 0. */
+__attribute__((noinline)) static int64_t q_hand(ErgoQueue *q, const void *v) {
+    QWaiter *t = q_delist(&q->takers, &q->takers_tail);
+    q_copy(t->val, (const uint8_t *)v, q->desc->size);
+    ergo_desc_dup(q->desc, t->val);
+    (void)ergo_desc_share(q->desc, t->val);
+    q_release(t, Q_TAKEN);
+    ergo_unlock(&q->lock);
+    return 0;
+}
+
+/* v enters: to the oldest waiting Pop when one waits (the ring is then
+   empty), else into the ring, which has room. Inlined: a path that does
+   not wait pays one test of the takers. */
+__attribute__((always_inline)) static inline void q_enter(ErgoQueue *q, const void *v) {
+    if (q->takers != NULL) {
+        (void)q_hand(q, v);
+        ergo_lock(&q->lock);
+        return;
+    }
+    q_put(q, v);
+}
+
+/* A Push that must wait: until a Pop takes its value (0) or End (1). The
+   lock is held and is released. Kept out of line: a Push that does not
+   wait saves no register for it. */
+__attribute__((noinline, cold)) static int64_t q_push_wait(ErgoQueue *q, const void *v) {
+    ErgoFiber *f = q_fiber();
+    if (f == NULL) {
+        Q_DEFECT(q, q_deadlock);
+    }
+    QWaiter me = { f, (uint8_t *)v, NULL, Q_WAITING };
+    uint32_t st = q_wait(q, &q->senders, &q->senders_tail, &me);
+    ergo_unlock(&q->lock);
+    return st == Q_TAKEN ? 0 : 1;
+}
+
+/* The room a Pop made goes to the oldest waiting Push (front); unlocks. */
+__attribute__((noinline)) static void q_admit(ErgoQueue *q) {
+    QWaiter *s = q_delist(&q->senders, &q->senders_tail);
+    q_put(q, s->val);
+    q_release(s, Q_TAKEN);
+    ergo_unlock(&q->lock);
+}
+
+/* An empty ring with a waiting Push: capacity 0, a rendezvous; the
+   oldest Push's value is the Pop's, its pair written at o; unlocks. */
+__attribute__((noinline)) static void q_from_sender(ErgoQueue *q, uint8_t *o, uint64_t t_off) {
+    QWaiter *s = q_delist(&q->senders, &q->senders_tail);
+    uint8_t *to = o + t_off;
+    q_copy(to, s->val, q->desc->size);
+    ergo_desc_dup(q->desc, to);
+    (void)ergo_desc_share(q->desc, to);
+    q_release(s, Q_TAKEN);
+    *(int64_t *)o = 0;
+    ergo_unlock(&q->lock);
+}
+
+/* A Pop on an open, empty queue: waits until a Push hands it a value or
+   End closes the queue; writes the pair at o. The lock is held and is
+   released. */
+__attribute__((noinline, cold)) static void q_pop_wait(ErgoQueue *q, uint8_t *o, uint64_t t_off) {
+    ErgoFiber *f = q_fiber();
+    if (f == NULL) {
+        Q_DEFECT(q, q_deadlock);
+    }
+    QWaiter me = { f, o + t_off, NULL, Q_WAITING };
+    if (q_wait(q, &q->takers, &q->takers_tail, &me) == Q_TAKEN) {
+        *(int64_t *)o = 0;
+    } else {
+        q_zero(o + t_off, q->desc->size);
+        *(int64_t *)o = 1;
+    }
+    ergo_unlock(&q->lock);
 }
 
 static int64_t q_in(void *h, const void *v, int offer) {
@@ -136,22 +319,30 @@ static int64_t q_in(void *h, const void *v, int offer) {
         ergo_unlock(&q->lock);
         return 1;
     }
-    if (q->len >= q->cap) {
-        if (offer) {
+    if (q->senders == NULL) {
+        if (q->takers != NULL) {
+            if (!offer || q->len < q->cap) {
+                return q_hand(q, v);
+            }
+        } else if (q->len < q->cap) {
+            q_put(q, v);
             ergo_unlock(&q->lock);
-            return 2;
+            return 0;
         }
-        Q_DEFECT(q, "fatal error: all goroutines are asleep - deadlock! (nb2 interp: Push on a full queue would park; interim limit until tasks)\n");
     }
-    q_put(q, v);
-    ergo_unlock(&q->lock);
-    return 0;
+    if (offer) {
+        ergo_unlock(&q->lock);
+        return 2;
+    }
+    return q_push_wait(q, v);
 }
 
 int64_t ergo_queue_push(void *h, const void *v) { return q_in(h, v, 0); }
 
 int64_t ergo_queue_offer(void *h, const void *v) { return q_in(h, v, 1); }
 
+/* The paths that move a waiter's value or wait are out of line and end
+   with the unlock, so the ones that do not save no register for them. */
 static void q_out(void *out, void *h, uint64_t t_off, int poll) {
     ErgoQueue *q = (ErgoQueue *)h;
     uint8_t *o = (uint8_t *)out;
@@ -159,11 +350,20 @@ static void q_out(void *out, void *h, uint64_t t_off, int poll) {
     if (q->len > 0) {
         q_take(q, o + t_off);
         *(int64_t *)o = 0;
+        if (q->senders != NULL) {
+            /* The room goes to the oldest waiting Push. */
+            q_admit(q);
+            return;
+        }
+    } else if (q->senders != NULL) {
+        q_from_sender(q, o, t_off);
+        return;
     } else if (q->ended != 0u || poll) {
         q_zero(o + t_off, q->desc->size);
         *(int64_t *)o = 1;
     } else {
-        Q_DEFECT(q, "fatal error: all goroutines are asleep - deadlock! (nb2 interp: Pop on an open, empty queue would park; interim limit until tasks)\n");
+        q_pop_wait(q, o, t_off);
+        return;
     }
     ergo_unlock(&q->lock);
 }
@@ -186,17 +386,30 @@ void ergo_queue_slide(void *out, void *h, const void *v, uint64_t t_off) {
         q_put(q, v);
         *(int64_t *)o = 1;
     } else {
-        q_put(q, v);
+        q_enter(q, v);
         q_zero(o + t_off, q->desc->size);
         *(int64_t *)o = 0;
     }
     ergo_unlock(&q->lock);
 }
 
+/* Closes admission and fails every waiter Closed: a waiting Push's value
+   never entered (its caller keeps it); a Pop waits only on an empty ring.
+   The lock is held. */
+static void q_close(ErgoQueue *q) {
+    q->ended = 1u;
+    while (q->senders != NULL) {
+        q_release(q_delist(&q->senders, &q->senders_tail), Q_CLOSED);
+    }
+    while (q->takers != NULL) {
+        q_release(q_delist(&q->takers, &q->takers_tail), Q_CLOSED);
+    }
+}
+
 void ergo_queue_end(void *h) {
     ErgoQueue *q = (ErgoQueue *)h;
     ergo_lock(&q->lock);
-    q->ended = 1u;
+    q_close(q);
     ergo_unlock(&q->lock);
 }
 
@@ -210,11 +423,22 @@ int64_t ergo_queue_len(void *h) {
     return n;
 }
 
+/* Ended(h): 1 when End closed admission. timeout's PopBefore and
+   PopWithin read it to order Closed before a fired deadline, as Go's
+   popBefore checks the close before the fire. It never waits. */
+int64_t ergo_qended(void *h) {
+    ErgoQueue *q = (ErgoQueue *)h;
+    ergo_lock(&q->lock);
+    int64_t ended = q->ended != 0u ? 1 : 0;
+    ergo_unlock(&q->lock);
+    return ended;
+}
+
 /* Ends the queue and moves its values, first to last, into a new slice. */
 void ergo_queue_drain(ErgoSlice *out, void *h) {
     ErgoQueue *q = (ErgoQueue *)h;
     ergo_lock(&q->lock);
-    q->ended = 1u;
+    q_close(q);
     ErgoSlice s;
     s.ptr = NULL;
     s.len = 0;

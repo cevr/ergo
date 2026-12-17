@@ -45,7 +45,7 @@ const templateRounds = 24
 // template is the call x built as its template and the statements that
 // evaluate its holes, or nil when x is no candidate or makes none.
 func (b *irBuilder) template(x *syntax.CallExpr) (pre []*irStmt, out *irExpr) {
-	if constTemplateLowering == "off" || constFoldLowering == "off" || !foldGoPinned() || b.decl == nil || b.pkg == nil || b.law != nil {
+	if constTemplateLowering == "off" || constFoldLowering == "off" || !b.foldGoPinned() || b.decl == nil || b.pkg == nil || b.law != nil {
 		return nil, nil
 	}
 	info := b.l.info
@@ -69,6 +69,9 @@ func (b *irBuilder) template(x *syntax.CallExpr) (pre []*irStmt, out *irExpr) {
 	for round := 0; round < templateRounds; round++ {
 		v, culprits, why, _ := eval.FoldTemplate(b.pkg, b.decl, x, holes, constFoldBudget)
 		if why == "" {
+			if !constWithinLimit(v, constFoldMaxNodes) {
+				break
+			}
 			pre, out = b.emitTemplate(v, t, x, holes)
 			if out == nil {
 				counts.TemplateRefused++

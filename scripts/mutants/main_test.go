@@ -5,10 +5,12 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/cevr/ergo/internal/proclimit"
 	"github.com/cevr/ergo/internal/testinputs"
 )
 
@@ -34,12 +36,39 @@ func TestUnjudgedFailsTheRun(t *testing.T) {
 		m := &Mutant{Name: "row", Origin: "o", File: "f.go", Killers: []string{"s:TestRed"}}
 		jobs := []Job{{Path: "l.json", Ledger: &Ledger{Mutants: []*Mutant{m}}}}
 		results := []Result{{Ledger: "l.json", Name: "row", Status: c.status, Detail: c.detail}}
-		cov := &coverage{Tests: []*covTest{{ID: "s:TestRed", Failed: c.status == Unjudged, Detail: "fail"}}}
+		// The test is not marked red here: a red test fails the run on its
+		// own (TestKillerRedInTheCoveragePassLeavesItsRowUnjudged), and the
+		// row's status alone must fail it.
+		cov := &coverage{Tests: []*covTest{{ID: "s:TestRed", Detail: "fail"}}}
 		cov.Reindex()
 		var out strings.Builder
 		if code := report(&out, jobs, results, cov); code != 1 || !strings.Contains(out.String(), c.list) {
 			t.Errorf("a row %s: exit %d, want 1, and %q listed:\n%s", c.status, code, c.list, out.String())
 		}
+	}
+}
+
+// TestKillerRedInTheCoveragePassLeavesItsRowUnjudged is the smallest
+// repro of compiler/nb2/fromcheck's ledger runs of 2026-12-11: a named
+// Ergo killer passed phase A's plain baseline, ran on the mutant and
+// passed, then failed in the coverage pass (its coverage build did not
+// build); phase B dropped it as already run and called the row survived.
+// A row a red test ran on is unjudged, and a red test fails the run even
+// when no row lists it. Mutants (testdata/mutants.json):
+// redopen-ignores-phase-a-runs, red-test-exits-zero.
+func TestKillerRedInTheCoveragePassLeavesItsRowUnjudged(t *testing.T) {
+	cov := &coverage{Tests: []*covTest{{ID: "s:Red", Failed: true, Detail: "s:Red: Go build failed"}, {ID: "s:Green"}}}
+	cov.Reindex()
+	e := &engine{cov: cov}
+	if got := e.redOpen([]string{"s:Green"}, Result{Ran: []string{"s:Red"}}); !slices.Equal(got, []string{"s:Red"}) {
+		t.Errorf("redOpen with s:Red run in phase A = %v, want [s:Red]", got)
+	}
+	m := &Mutant{Name: "row", Origin: "o", File: "f.go", Killers: []string{"s:Green"}}
+	jobs := []Job{{Path: "l.json", Ledger: &Ledger{Mutants: []*Mutant{m}}}}
+	results := []Result{{Ledger: "l.json", Name: "row", Status: Killed, Killer: "s:Green"}}
+	var out strings.Builder
+	if code := report(&out, jobs, results, cov); code != 1 || !strings.Contains(out.String(), "s:Red: s:Red: Go build failed") {
+		t.Errorf("a red test, its rows killed: exit %d, want 1, and the test listed:\n%s", code, out.String())
 	}
 }
 
@@ -335,5 +364,54 @@ func TestExampleCaseKillerResolves(t *testing.T) {
 		if found, _ := hasTest(root, &s, test); found != want {
 			t.Errorf("hasTest(%q) = %v, want %v", test, found, want)
 		}
+	}
+}
+
+// TestRunnerPropagatesProgramMemoryBound: every child of the runner gets the
+// runner's -memory as ERGO_PROGRAM_MEMORY, in bytes, and the value it
+// inherited is dropped: a binary a test starts reads the variable
+// (internal/selfhostcheck's runDump calls proclimit.Limit(os.Environ(),
+// proclimit.DefaultLimit)), so without it a -memory 8GiB run bounded its own
+// children and the test's program fell back to 2 GiB. 0 is no limit, as -memory
+// 0 is. A Go test because scripts/mutants is a Go command.
+//
+// Mutants (testdata/mutants.json): mutants-env-drops-program-memory.
+func TestRunnerPropagatesProgramMemoryBound(t *testing.T) {
+	t.Setenv(proclimit.Variable, "123")
+	for _, c := range []uint64{8 << 30, 0} {
+		e := &engine{cfg: Config{Memory: c}}
+		var got []string
+		for _, kv := range e.env() {
+			if strings.HasPrefix(kv, proclimit.Variable+"=") {
+				got = append(got, kv)
+			}
+		}
+		want := proclimit.Variable + "=" + strconv.FormatUint(c, 10)
+		if !slices.Equal(got, []string{want}) {
+			t.Errorf("-memory %d: the child's %s is %q; want only %q", c, proclimit.Variable, got, want)
+		}
+		if limit, err := proclimit.Limit(e.env(), proclimit.DefaultLimit); err != nil || limit != c {
+			t.Errorf("-memory %d: a child parses %d, %v; want %d", c, limit, err, c)
+		}
+	}
+}
+
+// TestErgoOnlyLedgerRefusedForTheErgoRunner: the Go runner judges only a
+// ledger with a .go row; a ledger none of whose rows names a .go file is
+// refused with one line naming bin/ergo-self verify mutants, and the usage
+// names it too. Mutant: mutants-ergo-ledger-without-go-row-accepted.
+func TestErgoOnlyLedgerRefusedForTheErgoRunner(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "go.mod"), "module fake.test/m\n\ngo 1.27\n")
+	writeFile(t, filepath.Join(root, "pkg", "main.ergo"), "func f(n int) int { n }\n")
+	writeFile(t, filepath.Join(root, "pkg", "testdata", "mutants.json"), "{\"about\":\"ergo only\",\"mutants\":[{\"name\":\"f-edit\",\"file\":\"pkg/main.ergo\",\"from\":\"{ n }\",\"to\":\"{ n + 1 }\",\"killers\":[]}]}")
+	var stdout, stderr strings.Builder
+	code := run([]string{"-root", root, "-fresh", "-work", t.TempDir(), filepath.Join(root, "pkg")}, &stdout, &stderr)
+	if code != 2 || !strings.Contains(stderr.String(), "bin/ergo-self verify mutants --fresh") {
+		t.Errorf("an Ergo-only ledger: exit %d, stderr %q; want exit 2 naming bin/ergo-self verify mutants --fresh", code, stderr.String())
+	}
+	var helpOut, helpErr strings.Builder
+	if code := run([]string{"-h"}, &helpOut, &helpErr); code != 0 || !strings.Contains(helpErr.String(), "bin/ergo-self verify mutants --fresh PATH") {
+		t.Errorf("usage: exit %d, stderr %q; want the Ergo runner named", code, helpErr.String())
 	}
 }

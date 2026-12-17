@@ -1,5 +1,5 @@
 {
-  "about": "stars-gui's application mutants (wf10 corpus wave GP1a, GP1b, GP1x): edits of the example, each with the law or the test that kills it. A killer examples/stars-gui/PKG:law L is `ergo test examples/stars-gui/PKG --law L`; scripts/examples:stars-gui is the program's cases (`go run ./scripts/examples stars-gui`), killed when a case's output differs; cmd/ergo:TestStarsGuiAgreesWithControl is the seeded agreement property against the reference model and the hand Go control, which kills the mutants no law sees.",
+  "about": "stars-gui's application mutants (wf10 corpus wave GP1a, GP1b, GP1x): edits of the example, each with the law or the test that kills it. A killer examples/stars-gui/PKG:law L is `ergo test examples/stars-gui/PKG --law L`; scripts/examples:stars-gui is the program's cases (`go run ./scripts/examples stars-gui`), killed when a case's output differs.",
   "mutants": [
     {
       "name": "stars-fold-not-refreshed",
@@ -31,8 +31,7 @@
       "to": "Fold{Name: s.Name,",
       "rule": "A row's kept fold is its name case folded, as the filter is.",
       "killers": [
-        "examples:stars-gui",
-        "cmd/ergo:TestStarsGuiAgreesWithControl"
+        "examples:stars-gui"
       ]
     },
     {
@@ -98,8 +97,7 @@
       "to": "case catalog.Refused:\n\t\t\treturn machines.Stay[catalog.State]{Next: s}",
       "rule": "A refused edit is the app's output, which the window shows.",
       "killers": [
-        "examples:stars-gui",
-        "cmd/ergo:TestStarsGuiAgreesWithControl"
+        "examples:stars-gui"
       ]
     },
     {
@@ -110,7 +108,7 @@
       "to": "Some{Value: Do{Signal: catalog.Page{Down: true}}}",
       "rule": "The page-up key pages up.",
       "killers": [
-        "cmd/ergo:TestStarsGuiAgreesWithControl"
+        "examples:stars-gui law screen.PageKeysPageTheWindow"
       ]
     },
     {
@@ -121,8 +119,7 @@
       "to": "for i in w.Top-x.First..w.Top-x.First+w.Height+1 {",
       "rule": "A window shows the rows of its viewport, not the rows a list writes past its edges.",
       "killers": [
-        "examples:stars-gui",
-        "cmd/ergo:TestStarsGuiAgreesWithControl"
+        "examples:stars-gui"
       ]
     },
     {
@@ -133,8 +130,7 @@
       "to": "\tif now != was {\n\t\treturn was\n\t}",
       "rule": "The host scrolls the list to the table's window when it moves.",
       "killers": [
-        "examples:stars-gui",
-        "cmd/ergo:TestStarsGuiAgreesWithControl"
+        "examples:stars-gui"
       ]
     },
     {
@@ -145,8 +141,7 @@
       "to": "for _ in 1..n {",
       "rule": "down N is N presses of the down arrow.",
       "killers": [
-        "examples:stars-gui",
-        "cmd/ergo:TestStarsGuiAgreesWithControl"
+        "examples:stars-gui"
       ]
     },
     {
@@ -278,7 +273,7 @@
       "to": "if at == g.Top { \">\" }",
       "rule": "A frame marks the row under the cursor.",
       "killers": [
-        "cmd/ergo:TestStarsGuiAgreesWithControl"
+        "examples:stars-gui law catalog.FrameMarksTheCursor"
       ]
     },
     {
@@ -289,7 +284,7 @@
       "to": "Cursor: g.Cursor",
       "rule": "After an edit moves a row, the cursor stays on that row.",
       "killers": [
-        "cmd/ergo:TestStarsGuiAgreesWithControl"
+        "examples:stars-gui law catalog.Table.EditCursorFollows"
       ]
     },
     {
@@ -300,7 +295,7 @@
       "to": "Enter[State]{Next: Browsing{G: refilter(g, \"\")}}",
       "rule": "Cancel of a filter restores the filter it started from.",
       "killers": [
-        "cmd/ergo:TestStarsGuiAgreesWithControl"
+        "examples:stars-gui law catalog.Table.CancelRestoresTheFilter"
       ]
     },
     {
@@ -311,7 +306,7 @@
       "to": "for i in lo..hi {",
       "rule": "A selection runs from the anchor to the cursor, both included.",
       "killers": [
-        "cmd/ergo:TestStarsGuiAgreesWithControl"
+        "examples:stars-gui law catalog.Table.SelectionReachesTheCursor"
       ]
     },
     {
@@ -322,7 +317,7 @@
       "to": "if n > 9999 {",
       "rule": "The planets column takes 0 to 999.",
       "killers": [
-        "cmd/ergo:TestStarsGuiAgreesWithControl"
+        "examples:stars-gui law catalog.PlanetsTakeAtMost999"
       ]
     }
   ]

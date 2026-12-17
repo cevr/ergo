@@ -178,6 +178,90 @@
       "killers": [
         "scripts/buildcost:TestOOMTableReadsCountersAndToolRefusalText"
       ]
+    },
+    {
+      "name": "buildcost-oom-ratio-ignores-unit",
+      "origin": "wf10 BUILDCOST-OOM-UNIT-GUARD-AND-EXEC-PEAK-RSS",
+      "file": "scripts/buildcost/oom.go",
+      "decl": "ratio",
+      "from": "\tif g.Value == nil || n.Value == nil || *n.Value == 0 || g.Unit == \"\" || g.Unit != n.Unit {",
+      "to": "\tif g.Value == nil || n.Value == nil || *n.Value == 0 {",
+      "rule": "Counts of different units (or of none) have no ratio: the table prints -, never a cross-unit number such as objects against ops.",
+      "killers": [
+        "scripts/buildcost:TestOOMRatioRefusesMismatchedUnitsAndMeasuresChildRSS"
+      ]
+    },
+    {
+      "name": "opcount-peak-rss-from-wait4",
+      "origin": "wf10 BUILDCOST-OOM-UNIT-GUARD-AND-EXEC-PEAK-RSS",
+      "file": "internal/opcount/peak_linux.go",
+      "decl": "tracePeak",
+      "from": "\t\t\tpeak := readPeak(pid)",
+      "to": "\t\t\tpeak := int64(ru.Maxrss)",
+      "rule": "A program's peak resident set is its own post-exec VmHWM, not wait4's Maxrss, which still carries the peak of the pre-exec image (the Go parent's).",
+      "killers": [
+        "scripts/buildcost:TestOOMRatioRefusesMismatchedUnitsAndMeasuresChildRSS"
+      ]
+    },
+    {
+      "name": "opcount-peak-rss-no-trace",
+      "origin": "wf10 BUILDCOST-OOM-UNIT-GUARD-AND-EXEC-PEAK-RSS",
+      "file": "internal/opcount/peak_linux.go",
+      "decl": "peakExec",
+      "from": "\tif _, _, errno := syscall.Syscall6(syscall.SYS_PTRACE, ptraceTraceMe, 0, 0, 0, 0, 0); errno != 0 {",
+      "to": "\tif _, _, errno := syscall.Syscall6(syscall.SYS_PTRACE, ptraceDetach, 0, 0, 0, 0, 0); errno != 0 {",
+      "rule": "The program is traced from its exec (PTRACE_TRACEME): without the exec stop there is no place to read VmHWM, and the run must report no peak rather than a contaminated one.",
+      "killers": [
+        "scripts/buildcost:TestOOMRatioRefusesMismatchedUnitsAndMeasuresChildRSS"
+      ]
+    },
+    {
+      "name": "buildcost-oom-stdin-dropped",
+      "origin": "wf10 BUILDCOST-OOM-FEEDS-THE-WORKLOAD-STDIN",
+      "file": "scripts/buildcost/oom.go",
+      "decl": "oomExecute",
+      "from": "\t\tcmd.Stdin = inFile",
+      "to": "\t\t_ = inFile",
+      "rule": "When a stdin file is given, every workload execution feeds it as cmd.Stdin (opened per run and closed after).",
+      "killers": [
+        "scripts/buildcost:TestOOMWorkloadReadsStdin"
+      ]
+    },
+    {
+      "name": "buildcost-relative-ergo-left-relative",
+      "origin": "wf10 BUILDCOST-OOM-RESOLVES-RELATIVE-ERGO-AND-NB2-PATHS",
+      "file": "scripts/buildcost/main.go",
+      "decl": "setUp",
+      "from": "\t\tr.ergo = abs",
+      "to": "\t\t_ = abs",
+      "rule": "setUp resolves a caller-supplied relative -ergo path via filepath.Abs before any command runs in another directory.",
+      "killers": [
+        "scripts/buildcost:TestOOMResolvesRelativeToolPaths"
+      ]
+    },
+    {
+      "name": "buildcost-relative-ergo-oom-ergo-left-relative",
+      "origin": "wf10 BUILDCOST-OOM-RESOLVES-RELATIVE-ERGO-AND-NB2-PATHS",
+      "file": "scripts/buildcost/oom.go",
+      "decl": "oomMeasure",
+      "from": "\t\tr.ergo = abs",
+      "to": "\t\t_ = abs",
+      "rule": "oomMeasure resolves a relative r.ergo path via filepath.Abs before opcount executes in the subject's module directory.",
+      "killers": [
+        "scripts/buildcost:TestOOMResolvesRelativeToolPaths"
+      ]
+    },
+    {
+      "name": "buildcost-relative-ergo-nb2-left-relative",
+      "origin": "wf10 BUILDCOST-OOM-RESOLVES-RELATIVE-ERGO-AND-NB2-PATHS",
+      "file": "scripts/buildcost/oom.go",
+      "decl": "oomMeasure",
+      "from": "\t\topts.NB2Bin = abs",
+      "to": "\t\t_ = abs",
+      "rule": "oomMeasure resolves a relative -nb2-bin path via filepath.Abs before opcount executes in the subject's tree directory.",
+      "killers": [
+        "scripts/buildcost:TestOOMResolvesRelativeToolPaths"
+      ]
     }
   ]
 }

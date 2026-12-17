@@ -30,10 +30,15 @@ import "github.com/cevr/ergo/internal/stage0/syntax"
 //  5. TestAmbient in the needs row is the test runner's (testambient.go):
 //     no with site provides it, so it is not charged there.
 //
-// A law case provides no capability from a with site, so a law does not
-// run under a context whose needs row is not empty; under one whose fails
-// row is not empty it runs, and a case whose build fails is a failed case
-// (lower's lawContextRun; a rewrite law's run is a skip, lawcontexts.go).
+// A law case provides to the build of the context its law runs under
+// exactly what the test binary's harness holds: TestAmbient and
+// TestLoopback (the runner's) and go.Foreign (rows.md, Capability rows 4; owner
+// q277), so a provider that holds a value and calls Go runs under the
+// context that builds it (README Gap 17; lawCaseProvides). A law does
+// not run under a context whose needs row lists any other capability:
+// the skip names what is left. Under one whose fails row is not empty
+// it runs, and a case whose build fails is a failed case (lower's
+// lawContextRun; a rewrite law's run is a skip, lawcontexts.go).
 //
 // Prior art: Effect's Layer<ROut, E, RIn> and ZIO's ZLayer[RIn, E, ROut]:
 // providing a layer charges its RIn to the effect that provides it and adds
@@ -76,6 +81,27 @@ func (c *checker) readContextHeader(w *Context) {
 			w.needs = w.needs.with(c.types, e)
 		}
 	}
+}
+
+// lawCaseProvides reports whether a law case provides the capability t to
+// the build of the named context its law runs under: the runner's
+// TestAmbient and TestLoopback, and go.Foreign, which the harness's
+// generated function for the law's binding holds (rows.md, Capability rows 4).
+func lawCaseProvides(t Type) bool {
+	n, ok := t.(*Named)
+	return ok && (isTestAmbient(t) || isTestLoopback(t) || IsGoForeign(n))
+}
+
+// lawCaseLeft is the part of the needs row that a law case does not
+// provide (lawCaseProvides): a law under the context runs iff it is empty.
+func (c *checker) lawCaseLeft(needs *Row) *Row {
+	var left *Row
+	for _, e := range needs.Elems() {
+		if !lawCaseProvides(e) {
+			left = left.with(c.types, e)
+		}
+	}
+	return left
 }
 
 // chargeContextNeeds charges, at n, the needs row of the named context w

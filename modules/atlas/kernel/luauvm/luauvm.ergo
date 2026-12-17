@@ -7,7 +7,9 @@
 import go github.com/cevr/ergo/modules/atlas/kernel/luauvm/shim
 import github.com/cevr/ergo/modules/atlas/kernel/worker
 import json
+import option
 import strconv
+import strings
 
 // Luau is the process's one Luau VM.
 type Luau {} implements worker.VM
@@ -15,45 +17,193 @@ type Luau {} implements worker.VM
 // New is the process's Luau VM; Open makes its session.
 func New() Luau { Luau }
 
-func Open(_ Luau, session string, clock int64, seed int64) needs go.Foreign { shim.Open(session, clock, seed) }
+func Open(_ Luau, session string, clock int64, seed int64, heapBytes int64) needs go.Foreign { shim.Open(session, clock, seed, heapBytes) }
 
-func Start(_ Luau, cell string, code string) worker.Stop needs go.Foreign { ReadStop(shim.Start(cell, code)) }
+func Start(_ Luau, cell string, code string, given worker.Given) worker.Stop needs go.Foreign {
+	ReadStop(shim.Start(cell, code, GivenText(given)))
+}
+
+// GivenText is what the host gives a cell, as the ABI's JSON text: its
+// compute, its listing (each tool's input as the text it came in), the
+// tools its agent is denied, the host's clock (0: none given) and the last
+// cut's record (as it came in).
+func GivenText(given worker.Given) string {
+	let mut tools = []string{}
+	for t in given.Tools {
+		let input = match t.Input {
+		case option.Some[json.Raw] as raw:
+			",\"input\":" + raw.Value.String()
+		case option.None:
+			""
+		}
+		tools = tools.Append("{\"id\":" + worker.Quote(t.ID) + ",\"description\":" + worker.Quote(t.Description) + input + "}")
+	}
+	let mut withheld = []string{}
+	for w in given.Withheld {
+		withheld = withheld.Append("{\"id\":" + worker.Quote(w.ID) + ",\"reason\":" + worker.Quote(w.Reason) + "}")
+	}
+	let cut = match given.Cut {
+	case option.Some[json.Raw] as raw:
+		",\"cut\":" + raw.Value.String()
+	case option.None:
+		""
+	}
+	"{\"computeMs\":" + strconv.Itoa(given.ComputeMs) + ",\"outputChars\":" + strconv.Itoa(given.OutputChars) + ",\"tools\":[" + strings.Join(tools, ",") + "],\"withheld\":[" + strings.Join(withheld, ",") + "],\"clock\":" + strconv.FormatInt(given.Clock, 10) + cut + "}"
+}
 
 func Settle(_ Luau, n int, ok bool, value json.Value) needs go.Foreign {
 	shim.Settle(int64(n), ok, worker.Raw(value))
 }
 
-func Resume(_ Luau, cell string) worker.Stop needs go.Foreign { ReadStop(shim.Resume(cell)) }
-
-func Cut(_ Luau, cell string) needs go.Foreign {
-	let _ = shim.Cut(cell)
+func SettleHeld(_ Luau, n int, handle string, tool string, message string) needs go.Foreign {
+	shim.SettleHeld(int64(n), handle, tool, message)
 }
 
+func Resume(_ Luau, cell string) worker.Stop needs go.Foreign { ReadStop(shim.Resume(cell)) }
+
+// Cut drops the cell and returns its maps in flight, as the ABI's cut
+// answer writes them: each record's text, none when it reads no list.
+func Cut(_ Luau, cell string) []json.Raw needs go.Foreign {
+	let t = json.Decode(json.Codec[cutText]{MaxBytes: 0, MaxDepth: 0}, shim.Cut(cell)) catch {
+	case _:
+		return []json.Raw{}
+	}
+	t.Maps
+}
+
+func Interrupt(_ Luau, cell string) needs go.Foreign { shim.Interrupt(cell) }
+
+// cutText is the ABI's cut answer: each map record as its text.
+type cutText { Maps []json.Raw }
+
 func Close(_ Luau) needs go.Foreign { shim.Close() }
+
+func Snapshot(_ Luau, delta bool) worker.Snapshot needs go.Foreign { ReadSnapshot(shim.Snapshot(delta)) }
+
+func Restore(_ Luau, bindings []worker.Binding) []string needs go.Foreign {
+	texts(member(object(shim.Restore(restoreBindingsText(bindings))), "names"))
+}
+
+// restoreBindingsText encodes bindings as the JSON array text the shim's
+// Restore expects: each value goes as the text it came in, and the list is
+// joined once (one copy of the values' text, no tree).
+func restoreBindingsText(bindings []worker.Binding) string {
+	let mut parts = []string{"["}
+	for i, b in bindings {
+		let sep = if i == 0 { "" } else { "," }
+		parts = parts.Append(sep + "{\"name\":" + worker.Quote(b.Name) + ",\"value\":").Append(b.Value.String()).Append("}")
+	}
+	strings.Join(parts.Append("]"), "")
+}
+
+// restoreValueTextAllocs is the heap allocation count of encoding a restore
+// call's bindings argument for the shim: its Count is the test's counter,
+// which only the test's ambient makes (testing/allocs.ergo).
+type restoreValueTextAllocs {
+	// Count is the mean number of heap allocations of one
+	// restoreBindingsText of bs, over runs calls after one warm-up call.
+	Count(runs int, bs []worker.Binding) int,
+
+	// RestoreValueTextAllocationsDoNotScaleWithValueMembers: a restore hands
+	// each binding's value to the shim as the text it came in (Binding.Value
+	// is a json.Raw), so encoding the shim's bindings argument allocates the
+	// same objects however many members one binding's value holds; rebuilding
+	// each value as a json.Value tree and writing it back
+	// (worker.Raw(b.Value.Wire())) allocates per member, and the count grows
+	// with the value. The law draws seed so both inputs are fresh, and the
+	// threshold leaves room for the outer array's few allocations.
+	law RestoreValueTextAllocationsDoNotScaleWithValueMembers(seed int) {
+		let a10 = Count(5, sampleBindings(seed, 10))
+		let a250 = Count(5, sampleBindings(seed, 250))
+		a250 <= a10+16
+	},
+}
+
+// sampleBindings is a binding list holding one global whose value's text is
+// an object of members members, named and numbered from seed.
+func sampleBindings(seed int, members int) []worker.Binding {
+	let mut ms = []json.Member{}
+	for i in 0..members {
+		ms = ms.Append(json.Member{Key: "k" + strconv.Itoa(seed) + "_" + strconv.Itoa(i), Value: json.IntNumber(int64(i))})
+	}
+	[]worker.Binding{worker.Binding{Name: "v", Value: json.ParseRaw(json.Object{Members: ms})}}
+}
+
+// ReadSnapshot is the snapshot the ABI's JSON text reports; a text it cannot
+// read is an empty one. It decodes the names and reasons and builds no tree
+// of a value: each binding's value is the span of body that spells it.
+func ReadSnapshot(body string) worker.Snapshot {
+	let t = json.Decode(json.Codec[snapshotText]{MaxBytes: 0, MaxDepth: 0}, body) catch {
+	case _:
+		return worker.Snapshot{Bindings: []worker.Binding{}, Omitted: []worker.Omission{}, Same: []string{}}
+	}
+	let mut omitted = []worker.Omission{}
+	for o in t.Omitted {
+		omitted = omitted.Append(worker.Omission{Name: o.Name, Reason: worker.ReasonOf(o.Reason)})
+	}
+	worker.Snapshot{Bindings: t.Bindings, Omitted: omitted, Same: t.Same}
+}
+
+// snapshotText is the ABI's snapshot answer: the bindings it kept, each
+// value as its text, the globals it omitted, each with its reason's word,
+// and the kept globals a delta answer names as unchanged.
+type snapshotText { Bindings []worker.Binding, Omitted []omittedText, Same []string }
+
+// omittedText is one omitted global as the ABI spells it.
+type omittedText { Name string, Reason string }
+
+// object is the JSON object body spells, or an empty one.
+func object(body string) json.Object {
+	let v = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, body) catch {
+	case _:
+		return json.Object{Members: []json.Member{}}
+	}
+	match v {
+	case json.Object as o:
+		o
+	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+		json.Object{Members: []json.Member{}}
+	}
+}
+
+func items(v json.Value) []json.Value {
+	match v {
+	case json.Array as a:
+		a.Items
+	case json.Null, json.Boolean, json.Num, json.Str, json.Object:
+		[]json.Value{}
+	}
+}
 
 // ReadStop is the stop the ABI's JSON text reports.
 func ReadStop(body string) worker.Stop {
 	let v = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, body) catch {
 	case _:
-		return worker.Stop{Output: []string{}, How: worker.StopFault{State: "unreadable"}}
+		return worker.Stop{Output: []string{}, Omitted: 0, OmittedAt: 0, How: worker.StopFault{State: "unreadable"}}
 	}
 	match v {
 	case json.Object as o:
 		let state = text(member(o, "state"))
 		let out = texts(member(o, "output"))
 		let bound = texts(member(o, "bindings"))
+		let attached = texts(member(o, "attached"))
+		let omitted = number(member(o, "omitted"))
+		let at = number(member(o, "omittedAt"))
 		if state == "waiting" {
-			return worker.Stop{Output: out, How: worker.StopWaiting{Calls: callsOf(member(o, "calls"))}}
+			return worker.Stop{Output: out, Omitted: omitted, OmittedAt: at, How: worker.StopWaiting{Calls: callsOf(member(o, "calls"))}}
 		}
 		if state == "ended" && text(member(o, "status")) == "ok" {
-			return worker.Stop{Output: out, How: worker.StopEnded{Value: member(o, "value"), Bindings: bound}}
+			return worker.Stop{Output: out, Omitted: omitted, OmittedAt: at, How: worker.StopEnded{Values: items(member(o, "values")), Bindings: bound, Attached: attached}}
 		}
 		if state == "ended" {
-			return worker.Stop{Output: out, How: worker.StopFailed{Message: text(member(o, "message")), Bindings: bound}}
+			return worker.Stop{Output: out, Omitted: omitted, OmittedAt: at, How: worker.StopFailed{Message: text(member(o, "message")), Bindings: bound, Attached: attached}}
 		}
-		worker.Stop{Output: out, How: worker.StopFault{State: state}}
+		if state == "interrupted" {
+			return worker.Stop{Output: out, Omitted: omitted, OmittedAt: at, How: worker.StopInterrupted}
+		}
+		worker.Stop{Output: out, Omitted: omitted, OmittedAt: at, How: worker.StopFault{State: state}}
 	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
-		worker.Stop{Output: []string{}, How: worker.StopFault{State: "unreadable"}}
+		worker.Stop{Output: []string{}, Omitted: 0, OmittedAt: 0, How: worker.StopFault{State: "unreadable"}}
 	}
 }
 

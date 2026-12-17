@@ -371,29 +371,65 @@ func mutantsTestCommand(opts fileOptions, stdout, stderr io.Writer) error {
 	defer runner.close()
 	defer boundLaws(runner.store)
 	rep := mutantReport{Results: []mutantVerdict{}}
+	// selected reports whether --run/--skip and the target's file or
+	// folder pick the row, with the row's resolved file.
+	selected := func(j ledgerJob, row *mutantRow) (absFile, baseRoot string, resolveErr error, ok bool) {
+		if nameRe != nil && !nameRe.MatchString(row.Name) {
+			return "", "", nil, false
+		}
+		if skipRe != nil && skipRe.MatchString(row.Name) {
+			return "", "", nil, false
+		}
+		absFile, baseRoot, resolveErr = resolveMutantFile(j, row.File)
+		if j.filterFile != "" && filepath.Clean(absFile) != filepath.Clean(j.filterFile) {
+			return "", "", nil, false
+		}
+		if j.filterDir != "" && !pathWithin(absFile, j.filterDir) {
+			return "", "", nil, false
+		}
+		return absFile, baseRoot, resolveErr, true
+	}
+	// A run that --run narrows indexes only the packages its rows name
+	// (the row's own package and its killers' packages); the folder under
+	// the ledger is indexed only for a row the narrow index cannot judge.
+	narrow := nameRe != nil && !opts.derived
+	wide := map[string]bool{}
+	picked := map[string][]*mutantRow{}
 	for _, j := range jobs {
 		rep.Ledgers = append(rep.Ledgers, j.path)
-		runner.indexPackagesForJob(j)
+		var rows []*mutantRow
+		for _, row := range j.ledger.Mutants {
+			if _, _, _, ok := selected(j, row); ok {
+				rows = append(rows, row)
+			}
+		}
+		picked[j.path] = rows
+		if narrow && runner.indexSelectedRows(j, rows) {
+			continue
+		}
+		wide[j.path] = true
+		runner.indexPackagesForJob(j, rows)
 	}
 	if opts.derived {
 		runner.indexPackagesForDerivedTargets(derivedTargets)
 	}
 	for _, j := range jobs {
 		for _, row := range j.ledger.Mutants {
-			if nameRe != nil && !nameRe.MatchString(row.Name) {
-				continue
-			}
-			if skipRe != nil && skipRe.MatchString(row.Name) {
-				continue
-			}
-			absFile, baseRoot, resolveErr := resolveMutantFile(j, row.File)
-			if j.filterFile != "" && filepath.Clean(absFile) != filepath.Clean(j.filterFile) {
-				continue
-			}
-			if j.filterDir != "" && !pathWithin(absFile, j.filterDir) {
+			absFile, baseRoot, resolveErr, ok := selected(j, row)
+			if !ok {
 				continue
 			}
 			v := runner.judgeRow(j, row, absFile, baseRoot, resolveErr)
+			if !wide[j.path] && needsReach(row) && (v.Status == mutantSurvived || v.Status == mutantUnjudged) {
+				// The narrow index did not kill a row only reach can judge
+				// (no named killer, no gap): a test in another package under
+				// the ledger may reach it, so judge it again on the whole
+				// folder, as a run without --run does. A row with named
+				// killers is judged by them alone, and a gap row by none.
+				wide[j.path] = true
+				runner.indexPackagesForJob(j, picked[j.path])
+				v = runner.judgeRow(j, row, absFile, baseRoot, resolveErr)
+			}
 			rep.Results = append(rep.Results, v)
 			switch v.Status {
 			case mutantKilled:
@@ -689,7 +725,16 @@ func resolveMutantFile(j ledgerJob, rel string) (absFile, baseRoot string, err e
 	return filepath.Clean(slash), "", fmt.Errorf("file %s not found", rel)
 }
 
-func (r *mutantRunner) indexPackagesForJob(j ledgerJob) {
+// needsReach reports whether only reach can judge row: it names no
+// killer and records no gap.
+func needsReach(row *mutantRow) bool {
+	return row.Gap == "" && len(allKillerIDs(row)) == 0
+}
+
+// indexPackagesForJob indexes the folder under j's ledger and the
+// packages the selected rows name; a row --run or the target did not
+// pick names nothing here.
+func (r *mutantRunner) indexPackagesForJob(j ledgerJob, rows []*mutantRow) {
 	ledgerParent := filepath.Dir(filepath.Dir(j.path))
 	root := j.repoRoot
 	if root == "" {
@@ -699,8 +744,9 @@ func (r *mutantRunner) indexPackagesForJob(j ledgerJob) {
 		root = ledgerParent
 	}
 	r.discoverAndIndexDir(ledgerParent, root)
-	// Also index any explicit Ergo package named in row killers or anchor tests.
-	for _, row := range j.ledger.Mutants {
+	// Also index any explicit Ergo package named in the selected rows'
+	// killers or anchor tests.
+	for _, row := range rows {
 		if !strings.HasSuffix(row.File, ".ergo") {
 			continue
 		}
@@ -726,6 +772,70 @@ func (r *mutantRunner) indexPackagesForJob(j ledgerJob) {
 			}
 		}
 	}
+}
+
+// indexSelectedRows indexes the packages the rows name: each .ergo row's
+// own package and the packages of its named killers (a killer
+// examples:modules/<m> indexes that module, as indexPackagesForJob
+// does). A gap row that names no killer adds no package: nothing but
+// its own package, which judging loads, can judge it. It reports false,
+// and indexes nothing more, when a row needs the folder index: it names
+// no killer and no gap (only reach can judge it), or a killer names a
+// package that does not load.
+func (r *mutantRunner) indexSelectedRows(j ledgerJob, rows []*mutantRow) bool {
+	root := j.repoRoot
+	if root == "" {
+		root = j.modRoot
+	}
+	if root == "" {
+		root = filepath.Dir(filepath.Dir(j.path))
+	}
+	var dirs, killerDirs, modDirs []string
+	for _, row := range rows {
+		if !strings.HasSuffix(row.File, ".ergo") {
+			continue
+		}
+		killers := allKillerIDs(row)
+		if len(killers) == 0 {
+			if row.Gap != "" {
+				continue
+			}
+			return false
+		}
+		abs, _, err := resolveMutantFile(j, row.File)
+		if err != nil {
+			continue
+		}
+		dirs = append(dirs, filepath.Dir(abs))
+		for _, k := range killers {
+			suite, rest := splitKillerID(k)
+			if suite == "" {
+				return false
+			}
+			if suite == "examples" {
+				if mod, ok := strings.CutPrefix(rest, "modules/"); ok {
+					modDirs = append(modDirs, filepath.Join(root, "modules", filepath.FromSlash(mod)))
+				}
+				continue
+			}
+			cand := filepath.Join(root, filepath.FromSlash(suite))
+			dirs = append(dirs, cand)
+			killerDirs = append(killerDirs, cand)
+		}
+	}
+	for _, d := range dirs {
+		r.loadPkgDir(d, root)
+	}
+	for _, d := range killerDirs {
+		abs, err := absClean(d)
+		if err != nil || r.pkgLoaded[abs] == nil {
+			return false
+		}
+	}
+	for _, d := range modDirs {
+		r.discoverAndIndexDir(d, root)
+	}
+	return true
 }
 
 func (r *mutantRunner) discoverAndIndexDir(dir, repoRoot string) {
@@ -1035,7 +1145,7 @@ candidateLoop:
 			if outcome == "passed" {
 				delete(unrun, ob.id)
 			} else {
-				unrun[ob.id] = "ended " + outcome + " on the mutant"
+				unrun[ob.id] = endedOnMutant(outcome, runnerKind)
 			}
 		}
 		switch outcome {
@@ -1073,14 +1183,14 @@ candidateLoop:
 			continue
 		}
 		ranAny = true
-		outcome, mutDigest := r.runExampleOnMutant(ex, overlay, base.duration)
+		outcome, cause, mutDigest := r.runExampleOnMutant(ex, overlay, base.duration)
 		if outcome == "killed" || outcome == "passed" {
 			v.KillerRuns++
 		}
 		if outcome == "passed" {
 			delete(unrun, "examples:"+ex.name)
 		} else {
-			unrun["examples:"+ex.name] = "ended " + outcome + " on the mutant"
+			unrun["examples:"+ex.name] = endedOnMutant(outcome, cause)
 		}
 		switch outcome {
 		case "killed":
@@ -1131,6 +1241,27 @@ candidateLoop:
 		v.Status = mutantSurvived
 	}
 	return v
+}
+
+// endedOnMutant says how a named killer ended on the mutant when it did not
+// pass: the outcome and, past "killed", its cause (the check diagnostic, build
+// error or skip line), cut to its first line and at most 300 bytes.
+func endedOnMutant(outcome, cause string) string {
+	msg := "ended " + outcome + " on the mutant"
+	if outcome == "killed" {
+		return msg
+	}
+	cause = strings.TrimSpace(cause)
+	if i := strings.IndexByte(cause, '\n'); i >= 0 {
+		cause = strings.TrimSpace(cause[:i])
+	}
+	if len(cause) > 300 {
+		cause = strings.ToValidUTF8(cause[:300], "")
+	}
+	if cause == "" {
+		cause = "no cause given"
+	}
+	return msg + ": " + cause
 }
 
 // namedUnrun lists the named killers that did not run to a pass, sorted,
@@ -1482,17 +1613,25 @@ func (r *mutantRunner) checkBaseline(ob *mutantObligation) baselineOutcome {
 	return out
 }
 
-func (r *mutantRunner) runObligationOnMutant(ob *mutantObligation, overlay stage0front.FS, sess *rowSession, baseDur time.Duration, allowRefusal, skipEval bool) (outcome, runnerKind, mutDigest string, extraDecls []string) {
+// runObligationOnMutant runs one obligation on the mutated tree. On "killed"
+// or "passed", runnerOrCause names the runner; on any other outcome it is the
+// cause (the check error, build error or skip line), never empty.
+func (r *mutantRunner) runObligationOnMutant(ob *mutantObligation, overlay stage0front.FS, sess *rowSession, baseDur time.Duration, allowRefusal, skipEval bool) (outcome, runnerOrCause, mutDigest string, extraDecls []string) {
 	a, err := sess.checkPkg(overlay, ob.pkgDir, r.platform)
 	if err != nil {
-		return "unjudged", "", "", nil
+		return "unjudged", "check of the mutated tree failed: " + err.Error(), "", nil
 	}
 	if len(a.Diagnostics) > 0 || a.Root().Package == nil {
 		// Dependent package failed to type-check against the mutant (e.g. signature break or refused row).
 		if allowRefusal || ob.pkgDir != "" {
 			return "killed", "check", "", nil
 		}
-		return "unjudged", "", "", nil
+		cause := "the mutated tree has no package"
+		if len(a.Diagnostics) > 0 {
+			d := a.Diagnostics[0]
+			cause = "check of the mutated tree: " + string(d.Code) + " " + d.Message
+		}
+		return "unjudged", cause, "", nil
 	}
 	timeout := r.timeout
 	if !r.timeoutExplicit && baseDur > 0 {
@@ -1529,7 +1668,13 @@ func (r *mutantRunner) runObligationAnalysisWithRunner(ob *mutantObligation, a s
 		hasBin = sess.bins[ob.pkgDir] != ""
 	}
 	if !r.opts.native {
-		if !skipEval && !hasBin {
+		// skipEval: the unmutated tree's run of this obligation went native
+		// (eval left it undecided there). The mutant is still evaluated, for
+		// a kill only: a law the evaluator refutes on the mutant failed, as
+		// ergo test's evaluated tier counts it (the interp run-queue rows
+		// stayed unjudged when their native build failed though eval refuted
+		// the law at seed 1); a pass still goes to the native run.
+		if !hasBin {
 			b := eval.DefaultBudget()
 			b.Seed = r.seed
 			b.States = r.states
@@ -1544,6 +1689,9 @@ func (r *mutantRunner) runObligationAnalysisWithRunner(ob *mutantObligation, a s
 					}
 					switch res.Status {
 					case eval.Passed:
+						if skipEval {
+							break
+						}
 						return "passed", "eval"
 					case eval.Refuted, eval.Defect:
 						if isBaseline {
@@ -1586,19 +1734,23 @@ func (r *mutantRunner) buildNativeTestBinary(pkgDir string, a stage0front.Analys
 		return "", err
 	}
 	binary := filepath.Join(tmp, filepath.Base(pkgDir)+".test")
+	var stderr bytes.Buffer
 	req := stage0front.BuildRequest{
 		Mode:       build.ModeTest,
 		Source:     pkgDir,
 		Output:     binary,
 		Cache:      build.Cache{Root: root},
 		Toolchain:  tc,
-		IR:         true,
+		IR:         irLowering(tc),
 		NoViews:    r.opts.noViews,
 		NoFallback: fallbackOff(r.opts),
-		Stderr:     io.Discard,
+		Stderr:     &stderr,
 	}
 	if _, err := stage0front.Build(a, req); err != nil {
 		_ = os.RemoveAll(tmp)
+		if line := firstErrorLine(stderr.String()); line != "" {
+			return "", fmt.Errorf("%w: %s", err, line)
+		}
 		return "", err
 	}
 	if sess == nil {
@@ -1611,6 +1763,17 @@ func (r *mutantRunner) buildNativeTestBinary(pkgDir string, a stage0front.Analys
 		sess.bins[pkgDir] = binary
 	}
 	return binary, nil
+}
+
+// firstErrorLine is the first line of a build's stderr that says something:
+// not blank and not a Go "# package" header.
+func firstErrorLine(stderr string) string {
+	for _, line := range strings.Split(stderr, "\n") {
+		if t := strings.TrimSpace(line); t != "" && !strings.HasPrefix(t, "# ") {
+			return t
+		}
+	}
+	return ""
 }
 
 func (r *mutantRunner) runObligationNative(ob *mutantObligation, a stage0front.Analysis, sess *rowSession, timeout time.Duration, isBaseline bool) (status, detail string) {
@@ -1643,19 +1806,21 @@ func (r *mutantRunner) runObligationNative(ob *mutantObligation, a stage0front.A
 		}
 		return "killed", "native"
 	}
-	if hasSkipLine(out.String()) {
-		return "unjudged", "skipped"
+	if line := skipLine(out.String()); line != "" {
+		return "unjudged", line
 	}
 	return "passed", "native"
 }
 
-func hasSkipLine(out string) bool {
+// skipLine is the test binary's first "skip " line, or "" when it skipped
+// nothing.
+func skipLine(out string) string {
 	for _, line := range strings.Split(out, "\n") {
-		if strings.HasPrefix(strings.TrimSpace(line), "skip ") {
-			return true
+		if t := strings.TrimSpace(line); strings.HasPrefix(t, "skip ") {
+			return t
 		}
 	}
-	return false
+	return ""
 }
 
 func (r *mutantRunner) loadExampleTarget(baseRoot, name string) *exampleCaseTarget {
@@ -1758,14 +1923,16 @@ func (r *mutantRunner) checkExampleBaseline(ex *exampleCaseTarget) baselineOutco
 	return out
 }
 
-func (r *mutantRunner) runExampleOnMutant(ex *exampleCaseTarget, overlay stage0front.FS, baseDur time.Duration) (string, string) {
+// runExampleOnMutant runs an example's cases on the mutated tree: the
+// outcome, the runner or cause runExample gives, and the mutated digest.
+func (r *mutantRunner) runExampleOnMutant(ex *exampleCaseTarget, overlay stage0front.FS, baseDur time.Duration) (outcome, runnerOrCause, mutDigest string) {
 	timeout := r.timeout
 	if baseDur > 0 && 10*baseDur > timeout {
 		timeout = 10 * baseDur
 	}
-	mutDigest := r.exampleDigest(ex.mainDir, ex.casesDir, overlay)
-	st, _ := r.runExample(ex, overlay, timeout, false)
-	return st, mutDigest
+	mutDigest = r.exampleDigest(ex.mainDir, ex.casesDir, overlay)
+	outcome, runnerOrCause = r.runExample(ex, overlay, timeout, false)
+	return outcome, runnerOrCause, mutDigest
 }
 
 func (r *mutantRunner) runExample(ex *exampleCaseTarget, overlay stage0front.FS, timeout time.Duration, isBaseline bool) (string, string) {
@@ -1802,7 +1969,7 @@ func (r *mutantRunner) runExample(ex *exampleCaseTarget, overlay stage0front.FS,
 		Output:     bin,
 		Cache:      build.Cache{Root: root},
 		Toolchain:  tc,
-		IR:         true,
+		IR:         irLowering(tc),
 		NoViews:    r.opts.noViews,
 		NoFallback: fallbackOff(r.opts),
 		Stderr:     io.Discard,

@@ -171,49 +171,6 @@ func ReplayFromFixture[S, E any, V, O, Err comparable, OpenErr, DriveErr](
 	ReplayPath(model, fixture.StartIdx, fixture.Start, fixture.Inputs, open)
 }
 
-func isShellSafeByte(c byte) bool {
-	if c >= byte('a') && c <= byte('z') {
-		return true
-	}
-	if c >= byte('A') && c <= byte('Z') {
-		return true
-	}
-	if c >= byte('0') && c <= byte('9') {
-		return true
-	}
-	c == byte('.') || c == byte('/') || c == byte('_') || c == byte('-') || c == byte(':') || c == byte('=') || c == byte('+')
-}
-
-// ShellQuote quotes s for safe POSIX shell execution, leaving plain safe
-// tokens unquoted and single-quoting tokens containing whitespace, globs, or
-// shell metacharacters.
-func ShellQuote(s string) string {
-	if s.Len() == 0 {
-		return "''"
-	}
-	let mut safe = true
-	for i in 0..s.Len() {
-		if !isShellSafeByte(s[i]) {
-			safe = false
-			break
-		}
-	}
-	if safe {
-		return s
-	}
-	let mut b = strings.NewBuilder()
-	b.WriteByte(byte('\''))
-	for i in 0..s.Len() {
-		if s[i] == byte('\'') {
-			b.WriteString("'\\''")
-		} else {
-			b.WriteByte(s[i])
-		}
-	}
-	b.WriteByte(byte('\''))
-	b.String()
-}
-
 func formatUint64(n uint64) string {
 	if n == uint64(0) {
 		return "0"
@@ -239,20 +196,20 @@ func formatUint64(n uint64) string {
 func FormatReplayCommand(spec ReplayDiagnosticSpec) string {
 	let mut b = strings.NewBuilder()
 	b.WriteString("ergo test ")
-	b.WriteString(ShellQuote(spec.Package))
+	b.WriteString(strings.ShellQuote(spec.Package))
 	if spec.ExecutionMode == "native" {
 		b.WriteString(" --native")
 	}
 	if spec.QualifiedLaw != "" {
 		b.WriteString(" --law ")
-		b.WriteString(ShellQuote(spec.QualifiedLaw))
+		b.WriteString(strings.ShellQuote(spec.QualifiedLaw))
 	}
 	b.WriteString(" --seed ")
 	b.WriteString(formatUint64(spec.Seed))
 	b.WriteString(" --count 1")
 	if spec.ScheduleToken != "" {
 		b.WriteString(" --schedule ")
-		b.WriteString(ShellQuote(spec.ScheduleToken))
+		b.WriteString(strings.ShellQuote(spec.ScheduleToken))
 	}
 	b.String()
 }

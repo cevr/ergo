@@ -1,0 +1,36 @@
+// rand.Host and rand.SecureHost on the native route: deterministic facts
+// over non-deterministic draws: IntN(1) == 0, IntN(n) in 0..n-1 across a
+// spread of bounds including powers of two, Float64 in [0, 1),
+// SecureBytes(n) has n bytes for n = 0, 1, 255, 256, 257, 4096, two
+// SecureBytes(32) differ, and 64 draws of Uint64 are not all equal.
+import io
+import rand
+
+type Stop { Code int }
+
+func main() fails Stop needs Ambient {
+	with context { io.Stdout: io.NewHost(), rand.Random: rand.NewHost(), rand.Secure: rand.NewSecureHost() } {
+		let mut ok = rand.Random.IntN(1) == 0
+		for n in []int{2, 3, 7, 8, 16, 100, 256, 1000, 1 << 20, 1 << 30, 1 << 62} {
+			let v = rand.Random.IntN(n)
+			ok = ok && v >= 0 && v < n
+		}
+		for _ in 0..16 {
+			let f = rand.Random.Float64()
+			ok = ok && f >= 0.0 && f < 1.0
+		}
+		let mut lensOk = true
+		for n in []int{0, 1, 255, 256, 257, 4096} {
+			lensOk = lensOk && rand.Secure.Bytes(n).Len() == n
+		}
+		let diffBytes = rand.Secure.Bytes(32) != rand.Secure.Bytes(32)
+		let firstU = rand.Random.Uint64()
+		let mut diffU = false
+		for _ in 0..63 {
+			if rand.Random.Uint64() != firstU {
+				diffU = true
+			}
+		}
+		io.Stdout.Print("ok \(ok) lens \(lensOk) diffBytes \(diffBytes) diffU \(diffU)\n")
+	}
+}

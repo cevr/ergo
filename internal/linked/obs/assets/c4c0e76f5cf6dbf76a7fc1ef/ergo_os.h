@@ -6,11 +6,15 @@
    scheduler, the reactors, scopes and actors call only these, so the
    same sources build twice:
 
-   - freestanding (ERGO_FREESTANDING; ergo_thread.c over ergo_sys.c): no
-     libc and no pthreads. Threads by clone, locks by futex, the thread
-     block behind the thread pointer (%fs on amd64, TPIDR_EL0 on arm64),
-     memory from ergo_alloc. Linux only: Darwin has no stable system-call
-     ABI. This is what nativelower.LinkProgram links;
+   - freestanding (ERGO_FREESTANDING; ergo_thread.c over ergo_sys.c on
+     Linux, ergo_sys_darwin.c on Darwin): on Linux no libc and no
+     pthreads at all (threads by clone, locks by futex, the thread block
+     behind the thread pointer, %fs on amd64 and TPIDR_EL0 on arm64,
+     memory from ergo_alloc); on Darwin the same sources over
+     libSystem, which is the only system layer macOS offers (threads by
+     pthread_create, the futex pair by a mutex and condition, the
+     thread block by a thread-local pointer). This is what
+     nativelower.LinkProgram links;
    - hosted (the default): libc and pthreads, so ASan and TSan, which need
      libc, check the same code; it also runs on macOS.
 
@@ -20,7 +24,7 @@
 
 #include "ergo_rt.h"
 
-#if defined(ERGO_FREESTANDING)
+#if defined(ERGO_FREESTANDING) && !defined(__APPLE__)
 #include <linux/errno.h>
 #else
 #include <errno.h>
@@ -32,8 +36,10 @@
 extern "C" {
 #endif
 
-#if defined(ERGO_FREESTANDING)
-/* ergo_mem.c's; no libc header declares them here. */
+#if defined(ERGO_FREESTANDING) && !defined(__APPLE__)
+/* ergo_mem.c's; no libc header declares them here. On Darwin the
+   string.h included above declares them, and its fortify macros would
+   rewrite these declarations out of shape. */
 void *memcpy(void *restrict dst, const void *restrict src, size_t n);
 void *memmove(void *dst, const void *src, size_t n);
 void *memset(void *dst, int c, size_t n);
@@ -94,7 +100,28 @@ _Static_assert(offsetof(ErgoThreadBlock, heap) % 64 == 0, "the heap starts a cac
 _Static_assert(sizeof(ErgoThreadBlock) < 4096, "every field is below page one");
 
 #if defined(ERGO_FREESTANDING)
-#if defined(__x86_64__)
+#if defined(__APPLE__)
+/* Darwin reserves the thread pointer (TPIDR_EL0 is libSystem's) and a
+   freestanding program sets no %fs base of its own: the block is a
+   pooled one a thread-local pointer names, taken at a thread's first
+   use, as in the hosted arm below. A lowered prologue therefore reads
+   the sched words through that pointer (ergo_tb_cur, then +8/+16),
+   never through the thread pointer. */
+ErgoThreadBlock *ergo_tb_slow(void);
+extern _Thread_local ErgoThreadBlock *ergo_tb_cur;
+/* The byte offset of ergo_tb_slow's pthread TSD slot in libpthread's
+   TSD array (TPIDRRO_EL0 & ~7), published once by ergo_darwin_tb_init
+   before any emitted code runs: emitted prologues read the sched
+   words by loading this offset and indexing the array, as Go's
+   load_g indexes runtime.tls_g on darwin/arm64. */
+extern uint64_t ergo_darwin_tb_offset;
+void ergo_darwin_tb_init(void);
+static inline ErgoThreadBlock *ergo_tb(void) {
+    ErgoThreadBlock *b = ergo_tb_cur;
+    return b != NULL ? b : ergo_tb_slow();
+}
+#define ERGO_TB_FIELD(f) (ergo_tb()->f)
+#elif defined(__x86_64__)
 #if defined(__SEG_FS)
 /* A field of the running thread's block in one %fs-relative access (GNU C's
    named address space; nativert.FreestandingFlags is -std=gnu11). A call
@@ -124,7 +151,7 @@ static inline ErgoThreadBlock *ergo_tb(void) {
 }
 #define ERGO_TB_FIELD(f) (ergo_tb()->f)
 #else
-#error "ergo_os: the freestanding runtime is amd64 and arm64 Linux"
+#error "ergo_os: the freestanding runtime is amd64 and arm64 Linux, or arm64 Darwin"
 #endif
 #else
 /* Hosted: libc owns the thread pointer; the block is a pooled one a
@@ -180,7 +207,7 @@ static inline void ergo_unlock(ErgoLock *l) { pthread_mutex_unlock(&l->m); }
 /* ---- Threads ---- */
 
 typedef struct ErgoThread {
-#if defined(ERGO_FREESTANDING)
+#if defined(ERGO_FREESTANDING) && !defined(__APPLE__)
     /* The kernel clears it, and wakes its futex, when the thread is gone
        (CLONE_CHILD_CLEARTID). */
     _Atomic uint32_t tid;
@@ -223,11 +250,22 @@ void *ergo_os_realloc(void *p, size_t n);
 void ergo_os_free(void *p);
 /* n bytes at a 64-byte boundary, freed by ergo_os_free; NULL when none. */
 void *ergo_os_alloc64(size_t n);
+/* The blocks ergo_os_alloc and its kin hold (freestanding: kept out of
+   ergo_alloc_stats' live_blocks, the program's count). */
+int64_t ergo_os_live_blocks(void);
 
 /* Anonymous private memory: committed on touch (noreserve: no commit
    charge either); NULL when none. */
 void *ergo_os_map(size_t len, bool noreserve);
 void ergo_os_unmap(void *p, size_t len);
+/* Address space no page of which may be touched (PROT_NONE): no commit
+   charge, and on Linux outside RLIMIT_DATA, which counts writable private
+   mappings only (RLIMIT_AS counts it); NULL when none, and on Darwin,
+   whose stacks do not grow (ergo_task_fiber.c). */
+void *ergo_os_reserve(size_t len);
+/* [p, p+len) becomes readable and writable (rw), or untouchable again;
+   0, else a negated errno: -ENOMEM past RLIMIT_DATA. */
+int64_t ergo_os_protect(void *p, size_t len, bool rw);
 /* The pages of [p, p+len) are dropped; they read as zero again. */
 void ergo_os_drop_pages(void *p, size_t len);
 

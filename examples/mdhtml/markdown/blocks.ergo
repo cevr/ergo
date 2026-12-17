@@ -805,6 +805,15 @@ func finalize(p mut parser, id int, line int) {
 	p.tip = above
 }
 
+// BlankLineInsideAnItemMakesTheListLoose: an item whose two blocks a blank
+// line separates puts each block in a paragraph, so the list is loose even
+// when the item is the only one; items on successive lines stay tight
+// (spec example 256).
+test BlankLineInsideAnItemMakesTheListLoose {
+	assert md("- one\n\n  two") == "<ul>\n<li>\n<p>one</p>\n<p>two</p>\n</li>\n</ul>\n"
+	assert md("- one\n- two") == "<ul>\n<li>one</li>\n<li>two</li>\n</ul>\n"
+}
+
 // Definitions is what readDefinitions leaves of a text, and whether it
 // read a definition.
 type Definitions { Rest string, Read bool }

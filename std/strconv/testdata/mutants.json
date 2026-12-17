@@ -23,24 +23,20 @@
       "to": "\tlet dmin = unCeil(uscale(lo, pmHi, pmLo, s))",
       "rule": "An odd mantissa's interval excludes its lower end, so the shortest digits never read back as the neighbour.",
       "killers": [
-        "std/strconv:law:FormatFloatAgreesWithGo",
-        "std/strconv:law:ShortestFormatsReadBack"
-      ],
-      "gap": "not-run-crunch"
+        "std/strconv:OddMantissaShortestExcludesLowerEnd"
+      ]
     },
     {
       "name": "sft-uscale-sticky-dropped",
       "origin": "wf10 STD-FLOAT-TEXT",
       "file": "std/strconv/uscale.ergo",
       "decl": "uscale",
-      "from": "\t((hi - below) >> s) | sticky",
-      "to": "\t(hi - below) >> s",
+      "from": "\tlet (_, sticky) = gobits.Sub64(uint64(1), diff, uint64(0))\n\t((hi - below) >> s) | sticky",
+      "to": "\tlet (_, _) = gobits.Sub64(uint64(1), diff, uint64(0))\n\t(hi - below) >> s",
       "rule": "The scaled value keeps a sticky bit for any nonzero part shifted out, so an inexact product never rounds as an exact half.",
       "killers": [
-        "std/strconv:law:FormatFloatAgreesWithGo",
-        "std/strconv:law:ParseFloatAgreesWithGo"
-      ],
-      "gap": "not-run-crunch"
+        "std/strconv:UscaleStickyKeepsLastDigit"
+      ]
     },
     {
       "name": "sft-putdigits-keeps-zeros",
@@ -120,9 +116,8 @@
       "to": "\t\tmant = mant",
       "rule": "Hex digits dropped past the mantissa count as a sticky bit in rounding.",
       "killers": [
-        "std/strconv:law:ParseFloatAgreesWithGo"
-      ],
-      "gap": "not-run-crunch"
+        "std/strconv:ParseHexDroppedDigitsCountAsSticky"
+      ]
     },
     {
       "name": "formatfloat32-b-exponent",
@@ -146,6 +141,66 @@
       "rule": "The shortest float32 text uses float32's least normal exponent (-189), as Go's shortFloat[float32].",
       "killers": [
         "std/strconv:law:FormatFloat32AgreesWithGo"
+      ]
+    },
+    {
+      "name": "strconv-format-uint-quote-rune-formatint",
+      "origin": "wf10 STD-STRCONV-EXPORTS-FORMAT-UINT-AND-QUOTE-RUNE",
+      "file": "std/strconv/strconv.ergo",
+      "decl": "FormatUint",
+      "from": "func FormatUint(n uint64, base Base) string { strconv.FormatUint(n, int(base)) }",
+      "to": "func FormatUint(n uint64, base Base) string { strconv.FormatInt(int64(n), int(base)) }",
+      "rule": "FormatUint writes n as an unsigned value, so the top bit carries no minus sign.",
+      "killers": [
+        "std/strconv:law:FormatUintAndQuoteRuneAreGos"
+      ]
+    },
+    {
+      "name": "strconv-format-uint-quote-rune-quote",
+      "origin": "wf10 STD-STRCONV-EXPORTS-FORMAT-UINT-AND-QUOTE-RUNE",
+      "file": "std/strconv/strconv.ergo",
+      "decl": "QuoteRune",
+      "from": "func QuoteRune(r rune) string { strconv.QuoteRune(r) }",
+      "to": "func QuoteRune(r rune) string { Quote(r.RuneText()) }",
+      "rule": "QuoteRune writes a single-quoted character literal, not a double-quoted string.",
+      "killers": [
+        "std/strconv:law:FormatUintAndQuoteRuneAreGos"
+      ]
+    },
+    {
+      "name": "appendint-drops-shared-prefix",
+      "origin": "CATALOG-RECEIPT-ENCODE-ALLOCATES-TWO",
+      "file": "std/strconv/strconv.ergo",
+      "decl": "AppendInt",
+      "from": "\tlet mut out = out0\n\tout = appendInt64(out, n, int(base))",
+      "to": "\tlet mut out = out0[0:0]\n\tout = appendInt64(out, n, int(base))",
+      "rule": "AppendInt appends after what out holds: AppendsFormat's chained appenders keep the text each earlier appender wrote.",
+      "killers": [
+        "std/strconv:law:AppendsFormat"
+      ]
+    },
+    {
+      "name": "sft-pow10-row-zero-hi-plus-one",
+      "origin": "STD-STRCONV-POW10-TABLE-IS-HELD-BY-A-LAW-NOT-A-GO-TOOL",
+      "file": "std/strconv/pow10.ergo",
+      "decl": "pow10Hi",
+      "from": "\t0xfa8fd5a0081c0289, // 1e-348 * 2**1284",
+      "to": "\t0xfa8fd5a0081c028a, // 1e-348 * 2**1284",
+      "rule": "Row 0's high word is the exact mantissa hi of 10^-348; one more is above the ceil of the scaled power, so Pow10RowsAreTheExactPowersRounded fails at that row.",
+      "killers": [
+        "std/strconv:law:Pow10RowsAreTheExactPowersRounded"
+      ]
+    },
+    {
+      "name": "sft-pow10-row-zero-lo-plus-one",
+      "origin": "STD-STRCONV-POW10-HAS-A-LO-WORD-ROW",
+      "file": "std/strconv/pow10.ergo",
+      "decl": "pow10Lo",
+      "from": "\t0xe8cd3796329f1bac,",
+      "to": "\t0xe8cd3796329f1bad,",
+      "rule": "Row 0's low word is the negated low word of 10^-348's rounded mantissa; one more moves the mantissa by one ulp, so Pow10RowsAreTheExactPowersRounded fails at that row (twin of the deleted sft-pow10-lo-ones-complement, now held by the law).",
+      "killers": [
+        "std/strconv:law:Pow10RowsAreTheExactPowersRounded"
       ]
     }
   ]

@@ -33,11 +33,25 @@ func uiNode[E](f mut ui.Frame[E], id ui.Id[E]) []Tree {
 		case ui.SemanticNode as s:
 			let a = s.Access
 			let role = roleOfUI(a.Role, a.Level)
-			let inner = kids
+			let mut inner = []Tree{}
+			for k in ui.Kids(f, id) {
+				match ui.NodeOf(f, k) {
+				case option.Some as m:
+					match m.Value {
+					case ui.InputNode:
+					case _:
+						for t in uiNode[E](f, k) {
+							inner = inner.Append(t)
+						}
+					}
+				case option.None:
+				}
+			}
+			inner = joined(inner)
 			let t = Tree{..box(role), Name: if a.Name != "" { a.Name } else if FromContent(role) { textOf(inner) } else { "" }, States: statesOfUI(a), Kids: inner}
 			if spliced(t) { inner } else { []Tree{t} }
-		case ui.InputNode:
-			[]Tree{}
+		case ui.InputNode as x:
+			[]Tree{Tree{..box(part.TextBox), Name: x.Label, States: if x.Invalid { []part.State{part.Invalid} } else { []part.State{} }, Kids: []Tree{}}}
 		case _:
 			kids
 		}
@@ -76,6 +90,11 @@ func statesOfUI(a ui.Access) []part.State {
 	match a.Pressed {
 	case option.Some as c:
 		out = out.Append(part.Pressed{Yes: c.Value})
+	case option.None:
+	}
+	match a.Current {
+	case option.Some as c:
+		out = out.Append(part.Current{Kind: c.Value})
 	case option.None:
 	}
 	out
@@ -128,6 +147,22 @@ func UIRole(r part.Role) option.Option[ui.Role] {
 		option.Some[ui.Role]{Value: ui.Image}
 	case part.Heading:
 		option.Some[ui.Role]{Value: ui.Heading}
+	case part.ColumnHeader:
+		option.Some[ui.Role]{Value: ui.ColumnHeader}
+	case part.RowHeader:
+		option.Some[ui.Role]{Value: ui.RowHeader}
+	case part.Navigation:
+		option.Some[ui.Role]{Value: ui.Navigation}
+	case part.ListItem:
+		option.Some[ui.Role]{Value: ui.ListItem}
+	case part.Separator:
+		option.Some[ui.Role]{Value: ui.Separator}
+	case part.Grid:
+		option.Some[ui.Role]{Value: ui.Grid}
+	case part.SearchBox:
+		option.Some[ui.Role]{Value: ui.SearchBox}
+	case part.Tooltip:
+		option.Some[ui.Role]{Value: ui.Tooltip}
 	case _:
 		option.None
 	}
@@ -223,7 +258,7 @@ func roleOfUI(r ui.Role, level option.Option[int]) part.Role {
 }
 
 // Narrow is t as far as std ui carries it: no keys, relations or reach, and only the states ui
-// has (disabled, busy, invalid, checked on or off, selected, expanded, pressed); a node left
+// has (disabled, busy, invalid, checked on or off, selected, expanded, pressed, current); a node left
 // stating nothing is spliced again.
 func Narrow(t Tree) Tree { Tree{..box(part.Generic), Kids: narrowKids(t.Kids)} }
 
@@ -251,7 +286,7 @@ func carried(states []part.State) []part.State {
 	let mut out = []part.State{}
 	for s in states {
 		match s {
-		case part.Disabled, part.Busy, part.Invalid, part.Selected, part.Expanded, part.Pressed:
+		case part.Disabled, part.Busy, part.Invalid, part.Selected, part.Expanded, part.Pressed, part.Current:
 			out = out.Append(s)
 		case part.Checked as c:
 			match c.Value {
@@ -259,7 +294,7 @@ func carried(states []part.State) []part.State {
 			case part.On, part.Off:
 				out = out.Append(s)
 			}
-		case part.Current, part.Modal, part.MultiSelectable, part.Value:
+		case part.Modal, part.MultiSelectable, part.Value:
 		}
 	}
 	out

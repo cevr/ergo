@@ -3,6 +3,7 @@ import compiler/syntax
 // PackageLets is S108 at the mut of each package-level let mut (the Go
 // checker's mutPackageLet, internal/stage0/check/bindings.go): Ergo has no
 // mutable package state.
+
 func PackageLets(k []syntax.Parsed) []Diag {
 	let mut out = []Diag{}
 	for f, p in k {
@@ -20,4 +21,25 @@ func PackageLets(k []syntax.Parsed) []Diag {
 		}
 	}
 	out
+}
+
+// PackageLevelLetMutIsRefused: a package-level let mut is S108 at its
+// mut, since Ergo has no mutable package state; a plain package let is
+// no diagnostic. Seed n picks the name, the value and whether it is mut.
+law PackageLevelLetMutIsRefused(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let isMut = m%2 == 0
+	let name = []string{"total", "count", "seed"}[m/2%3]
+	let value = []string{"1", "2"}[m/6%2]
+	let src = if isMut {
+		"let mut \(name) = \(value)\n\nfunc F() int { \(name) }\n"
+	} else {
+		"let \(name) = \(value)\n\nfunc F() int { \(name) }\n"
+	}
+	let got = PackageLets([]syntax.Parsed{syntax.Parse(src)})
+	let mut ok = got.Len() == (if isMut { 1 } else { 0 })
+	for g in got {
+		ok = ok && g.Code == CodeType && g.Length == 3 && g.Message == "a package-level let cannot be mut: Ergo has no mutable package state; pass the value as a parameter, or keep it in a let mut local"
+	}
+	ok
 }

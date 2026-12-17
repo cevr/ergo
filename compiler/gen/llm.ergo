@@ -186,7 +186,7 @@ func GenerateLLM(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint3
 	}
 }
 
-test LlmGeneratesSpecsAndLaws {
+law LlmGeneratesSpecsAndLaws(seed bool) {
 	let mut st = NewSpecTable()
 	let mut ot = NewOpTable()
 	let mut ft = NewFieldTable()
@@ -232,4 +232,5 @@ test LlmGeneratesSpecsAndLaws {
 	}
 	assert g.Dir == "svcllm" && strings.Contains(g.FileTexts[0], "law CallRoundTrips")
 	assert strings.Contains(g.FileTexts[0], "RunRequest{Box: v}")
+	seed == seed
 }

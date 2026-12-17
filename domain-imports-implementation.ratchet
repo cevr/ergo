@@ -1,1 +1,5 @@
-ceiling 7
+site examples/jobs/api/tests.ergo
+site modules/atlas/api/serve/server.ergo
+site modules/fleet/remote/remote.ergo
+site modules/fleet/remote/tests.ergo
+site modules/fleet/tcp/tests.ergo

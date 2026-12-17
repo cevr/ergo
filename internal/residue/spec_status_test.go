@@ -4,7 +4,11 @@ import (
 	"testing"
 )
 
-// TestSpecStatusRules pins the generator on fixed text.
+// TestSpecStatusRules pins the generator on fixed text: an edited Status
+// paragraph is rewritten (spec1a-status-by-hand-passes), a designed entry
+// that names a witness is a problem (spec1a-designed-with-witness), and a
+// construct's witness is checked though no table renders it
+// (spec1a-construct-witness-unchecked).
 func TestSpecStatusRules(t *testing.T) {
 	ledger := statusLedger{
 		Paragraphs: []statusParagraph{{File: "a.md", Heading: "A", Status: "implemented", Text: ": the rule runs.", Witnesses: []string{"p:TestA"}}},
@@ -49,12 +53,16 @@ func TestSpecStatusRules(t *testing.T) {
 			t.Errorf("%s %v: %v, want %d problems", c.status, c.witnesses, got, c.problems)
 		}
 	}
-	readme := "# R\n\n" + statusTableHead + "\n| X | Implemented | [a](a.md) |\n\nAfter.\n"
-	got, _ := generateStatus("README.md", readme, ledger, false)
-	if want := "# R\n\n" + statusTableMark + "\n\n" + statusTableHead + "\n| X | Designed | [a](a.md) |\n\nAfter.\n"; got != want {
-		t.Errorf("README table:\n%s\nwant\n%s", got, want)
+	readme := "# R\n\nThe constructs' status is in status.json.\n"
+	got, ps := generateStatus("README.md", readme, ledger, false)
+	if len(ps) != 0 || got != readme {
+		t.Errorf("README with no status table: %q, problems %v", got, ps)
 	}
-	if again, _ := generateStatus("README.md", got, ledger, false); again != got {
-		t.Errorf("README table is not stable:\n%s", again)
+	if _, ps := statusProblems(ledger, map[string]string{"a.md": "# A\n\nStatus: **implemented**: the rule runs.\n", "README.md": readme}, nil, exists); len(ps) != 0 {
+		t.Errorf("README with no status table: %v", ps)
+	}
+	bad := statusLedger{Constructs: []statusConstruct{{Construct: "X", Status: "designed", Cell: "Designed", Section: "a", Witnesses: []string{"p:TestA"}}}}
+	if _, ps := statusProblems(bad, map[string]string{}, nil, exists); len(ps) != 1 {
+		t.Errorf("a designed construct naming a witness: %v, want one problem", ps)
 	}
 }

@@ -5,6 +5,7 @@ import compiler/syntax
 import dense
 import option
 import slices
+import strings
 
 // chargeContext charges, at the with operand a, what the providers of the
 // local context a names need (the Go checker's chargeLocal; rows.md,
@@ -13,14 +14,34 @@ import slices
 // site at the operand. A capability a call inside a function literal of
 // the providers needs is not read.
 func chargeContext(env rowEnv, w mut walker, s store.Store, k expr.Pkg, a dense.ID[syntax.Node]) {
-	if !w.known[kUses] {
+	if !w.known[kUses] && w.frames.Len() == 0 {
 		return
 	}
 	let p = k.Parsed[w.file]
-	if syntax.KindOf(p.Tree, a) != syntax.KIdent {
+	let ua = un(p.Tree, a)
+	if syntax.KindOf(p.Tree, ua) == syntax.KContextLit {
+		match syntax.ViewOf(p.Tree, syntax.ContextLitOf(p.Tree, ua).Body) {
+		case syntax.ContextBody as cb:
+			for i in 0..syntax.Len(cb.Entries) {
+				let e = syntax.ContextEntryOf(p.Tree, syntax.Item(p.Tree, cb.Entries, i))
+				match dense.Unpack(e.Value) {
+				case option.Some{Value: v}:
+					walk(env, w, s, k, v)
+				case option.None:
+					chargeContext(env, w, s, k, e.Key)
+				}
+				if w.meter.Out {
+					return
+				}
+			}
+		case _:
+		}
 		return
 	}
-	let lit = match localContext(k, w.file, a) {
+	if syntax.KindOf(p.Tree, ua) != syntax.KIdent {
+		return
+	}
+	let lit = match localContext(k, w.file, ua) {
 	case option.Some{Value: l}:
 		l
 	case option.None:
@@ -31,27 +52,103 @@ func chargeContext(env rowEnv, w mut walker, s store.Store, k expr.Pkg, a dense.
 		if !step(w, uint32(1)) {
 			return
 		}
-		match sigOf(env, w, s, k, x, syntax.CallExprOf(p.Tree, x).Fun) {
+		let ce = syntax.CallExprOf(p.Tree, x)
+		let mut uses = []dense.ID[store.TKey]{}
+		match sigOf(env, w, s, k, x, ce.Fun) {
 		case option.Some{Value: sig}:
 			let ops = store.OperandsOf(s, sig)
-			if ops.Len() < 3 {
-				continue
+			if ops.Len() >= 3 {
+				uses = store.OperandsOf(s, ops[ops.Len()-1])
 			}
-			let uses = store.OperandsOf(s, ops[ops.Len()-1])
-			if !checkSimple(w, s, uses) {
-				return
+		case option.None:
+		}
+		let pn = bind.PNodeOf(k.Ps, w.file, x)
+		if dense.In(env.caps, pn) {
+			match dense.Unpack(dense.Of(env.caps, pn)) {
+			case option.Some{Value: cap}:
+				uses = uses.Append(cap)
+			case option.None:
 			}
-			for u in uses {
+		}
+		if dense.In(env.wiredNeeds, pn) && dense.Of(env.wiredNeeds, pn) >= 0 {
+			uses = env.wiredNeedsRows[dense.Of(env.wiredNeeds, pn)].Errs
+		}
+		if !checkSimple(w, s, uses) {
+			return
+		}
+		for u in uses {
+			if w.frames.Len() > 0 {
+				addCharge(w, u)
+			}
+			if w.known[kUses] {
 				if !hasRowID(w.useIDs, u) && !slices.Contains(need, u) {
 					need = need.Append(u)
 				}
 			}
-		case option.None:
 		}
 	}
-	if need.Len() > 0 {
-		w.sites = w.sites.Append(site{at: a, kind: kUsesAt, extra: need, lit: w.lit, block: w.block, depth: w.depth, decl: w.uses, what: ""})
+	if w.known[kUses] && need.Len() > 0 {
+		w.sites = w.sites.Append(site{at: ua, kind: kUsesAt, extra: need, lit: w.lit, block: w.block, depth: w.depth, decl: w.uses, what: ""})
 	}
+}
+
+// KnownRowCapabilityChargedSilently: a capability a local context's
+// providers need that the function's row declares is charged silently.
+law KnownRowCapabilityChargedSilently(n int) {
+	let m = (n%2 + 2) % 2
+	let head = "type Cap { M() }\ntype S { G() int }\ntype M {} implements S\nfunc G(m M) int { 1 }\nfunc makeM() M needs Cap { M }\n"
+	let src = head + if m == 0 { "func F() int needs Cap {\n\tlet c = context { S: makeM() }\n\twith c { S.G() }\n}\n" } else { "func F() int {\n\tlet c = context { S: makeM() }\n\twith c { S.G() }\n}\n" }
+	let lines = rowsLines(src)
+	if m == 0 {
+		return lines.Len() == 0
+	}
+	lines.Len() == 1 && strings.Contains(lines[0], "requires Cap")
+}
+
+// LocalContextProvidersChargedAtWith: a local context's providers are
+// charged at the with that names it.
+law LocalContextProvidersChargedAtWith(n int) {
+	let m = (n%2 + 2) % 2
+	let head = "type Cap { M() }\ntype S { G() int }\ntype M {} implements S\nfunc G(m M) int { 1 }\nfunc makeM() M needs Cap { M }\n"
+	let src = head + if m == 0 { "func F() int {\n\tlet c = context { S: makeM() }\n\twith c { S.G() }\n}\n" } else { "func F() int needs Cap {\n\tlet c = context { S: makeM() }\n\twith c { S.G() }\n}\n" }
+	let lines = rowsLines(src)
+	let at = strings.Index(src, "with c") + 5
+	if m == 0 {
+		return lines.Len() == 1 && strings.HasPrefix(lines[0], "\(at) S102") && strings.Contains(lines[0], "this expression requires Cap")
+	}
+	lines.Len() == 0
+}
+
+// InlineAndNestedWithContextProvidersChargeAndRecordFacts: an inline
+// context's entry values are walked at the with (their capability charges
+// and failures), a local context's direct capability operation call is
+// charged at the with naming it, and a local context built inside an
+// outer with forwards its provider capabilities to that outer with's fact
+// (rows.md, Context 9; D-E5).
+law InlineAndNestedWithContextProvidersChargeAndRecordFacts(n int) {
+	let m = (n%3 + 3) % 3
+	let head = "type Cap { M() int }\ntype S { G() int }\ntype M { v int } implements S\nfunc G(m M) int { m.v }\nfunc makeM() M needs Cap { M{v: 1} }\ntype P {} implements Cap\nfunc M(p P) int { 1 }\n"
+	if m == 0 {
+		let loud = rowsLines(head + "func F() int {\n\twith context { S: makeM() } { S.G() }\n}\n")
+		let quiet = rowsLines(head + "func F() int needs Cap {\n\twith context { S: makeM() } { S.G() }\n}\n")
+		return loud.Len() == 1 && strings.Contains(loud[0], "S102") && strings.Contains(loud[0], "requires Cap") && quiet.Len() == 0
+	}
+	if m == 1 {
+		let src = head + "func F() int {\n\tlet c = context { S: M{v: Cap.M()} }\n\twith c { S.G() }\n}\n"
+		let lines = rowsLines(src)
+		let at = strings.Index(src, "with c") + 5
+		return lines.Len() == 1 && strings.HasPrefix(lines[0], "\(at) S102") && strings.Contains(lines[0], "this expression requires Cap")
+	}
+	let src = head + "func F() int {\n\tlet c = context { S: makeM() }\n\twith context { Cap: P } {\n\t\twith c { S.G() }\n\t}\n}\n"
+	let facts = runFactsSrc(src)
+	let inner = EntryRef{Context: "", Index: 0}
+	let mut ok = false
+	for f in facts {
+		if f.Entries.Len() == 1 && f.Entries[0] == inner && f.Caps.Len() == 1 {
+			ok = true
+		}
+	}
+	ok
 }
 
 func localContext(k expr.Pkg, file int, a dense.ID[syntax.Node]) option.Option[dense.ID[syntax.Node]] {
@@ -89,7 +186,21 @@ func providerCalls(p syntax.Parsed, x dense.ID[syntax.Node], acc []dense.ID[synt
 		return acc
 	}
 	let mut out = if kd == syntax.KCallExpr { acc.Append(x) } else { acc }
+	let mut skip = -1
+	if kd == syntax.KCallExpr {
+		let ce = syntax.CallExprOf(p.Tree, x)
+		if isWith(p, ce.Fun) {
+			match dense.Unpack(ce.Trailing) {
+			case option.Some{Value: b}:
+				skip = dense.Index(b)
+			case option.None:
+			}
+		}
+	}
 	for c in syntax.Children(p.Tree, x, []uint32{}) {
+		if int(c) == skip {
+			continue
+		}
 		out = providerCalls(p, syntax.NodeAt(p.Tree, int(c)), out)
 	}
 	out

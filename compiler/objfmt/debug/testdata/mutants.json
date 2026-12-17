@@ -57,7 +57,7 @@
       "file": "compiler/objfmt/debug/line.ergo",
       "decl": "infoTable",
       "from": "\t\t\tname = obs.DefId[int(d)]\n",
-      "to": "\t\t\tname = sym\n",
+      "to": "\t\t\tname = sym + obs.DefId[int(d)][0:0]\n",
       "rule": "A subprogram is named by its definition id, whatever its symbol is called (not-run-crunch).",
       "killers": ["compiler/objfmt/debug:ElfToolsAgree"]
     },
@@ -87,7 +87,7 @@
       "file": "compiler/objfmt/debug/obs.ergo",
       "decl": "decodeOneObs",
       "from": "\to.SiteDef = try getU32s(c, ns, o.SiteDef, defBase)\n",
-      "to": "\to.SiteDef = try getU32s(c, ns, o.SiteDef, uint32(0))\n",
+      "to": "\to.SiteDef = try getU32s(c, ns, o.SiteDef, defBase-defBase)\n",
       "rule": "A later blob's sites name its own definitions, shifted past the rows before it (not-run-crunch).",
       "killers": ["compiler/objfmt/debug:law:ObsRoundTrips"]
     },
@@ -97,7 +97,7 @@
       "file": "compiler/objfmt/debug/obs.ergo",
       "decl": "decodeOneObs",
       "from": "\to.LayoutFirst = try getU32s(c, nl, o.LayoutFirst, fieldBase)\n",
-      "to": "\to.LayoutFirst = try getU32s(c, nl, o.LayoutFirst, uint32(0))\n",
+      "to": "\to.LayoutFirst = try getU32s(c, nl, o.LayoutFirst, fieldBase-fieldBase)\n",
       "rule": "A later blob's layouts name their own fields, shifted past the fields before them (not-run-crunch).",
       "killers": ["compiler/objfmt/debug:law:ObsRoundTrips"]
     },

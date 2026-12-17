@@ -148,6 +148,54 @@
       "killers": [
         "modules/sqlite/sqlitetest:law:failedCommitChecks.FailedCommitLeavesNoTransaction"
       ]
+    },
+    {
+      "name": "sqlite-held-journal-kept",
+      "origin": "wf10 MODULES-SQLITE-FILES-USE-STD-FS-ROOT-NOT-GO-OS",
+      "file": "modules/sqlite/sqlite/held.ergo",
+      "from": "\tfor f in []string{name, name + \"-wal\", name + \"-shm\", name + \"-journal\"} {",
+      "to": "\tfor f in []string{name, name + \"-wal\", name + \"-shm\"} {",
+      "rule": "HeldFiles.RemoveDatabase removes all four names of a database (name, -wal, -shm, -journal): sqlite law HeldFilesRemoveBelowTheirRoot.",
+      "anchor": {
+        "tests": [
+          "modules/sqlite/sqlite:law:heldFilesChecks.HeldFilesRemoveBelowTheirRoot"
+        ]
+      },
+      "killers": [
+        "modules/sqlite/sqlite:law:heldFilesChecks.HeldFilesRemoveBelowTheirRoot"
+      ]
+    },
+    {
+      "name": "sqlite-held-missing-on-any-failure",
+      "origin": "wf10 MODULES-SQLITE-FILES-USE-STD-FS-ROOT-NOT-GO-OS",
+      "file": "modules/sqlite/sqlite/held.ergo",
+      "from": "\tcase fs.NotFound:\n\t\treturn true\n\tcase fs.Denied, fs.Failed, fs.Escapes:\n\t\treturn false",
+      "to": "\tcase fs.NotFound:\n\t\treturn true\n\tcase fs.Denied, fs.Failed, fs.Escapes:\n\t\treturn true",
+      "rule": "HeldFiles.TempDirMissing is true only for a look-up that fails NotFound, false for any other failure (a file taken as a folder, a path out of the folder): sqlite law HeldFilesRemoveBelowTheirRoot.",
+      "anchor": {
+        "tests": [
+          "modules/sqlite/sqlite:law:heldFilesChecks.HeldFilesRemoveBelowTheirRoot"
+        ]
+      },
+      "killers": [
+        "modules/sqlite/sqlite:law:heldFilesChecks.HeldFilesRemoveBelowTheirRoot"
+      ]
+    },
+    {
+      "name": "sqlite-held-tempdir-not-removed",
+      "origin": "wf10 MODULES-SQLITE-FILES-USE-STD-FS-ROOT-NOT-GO-OS",
+      "file": "modules/sqlite/sqlite/held.ergo",
+      "from": "\th.removes.RemoveAll(dir) catch {",
+      "to": "\th.removes.RemoveAll(dir + \"/none\") catch {",
+      "rule": "HeldFiles.RemoveTempDir removes the folder and everything below it: sqlite law HeldFilesRemoveBelowTheirRoot.",
+      "anchor": {
+        "tests": [
+          "modules/sqlite/sqlite:law:heldFilesChecks.HeldFilesRemoveBelowTheirRoot"
+        ]
+      },
+      "killers": [
+        "modules/sqlite/sqlite:law:heldFilesChecks.HeldFilesRemoveBelowTheirRoot"
+      ]
     }
   ]
 }

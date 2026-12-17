@@ -57,7 +57,7 @@
       "file": "compiler/regalloc/alloc.ergo",
       "decl": "occupancy",
       "from": "\t\t\t\tfor t in f.Succs[i] {\n",
-      "to": "\t\t\t\tfor t in succs[i][0:0] {\n",
+      "to": "\t\t\t\tfor t in f.Succs[i][0:0] {\n",
       "rule": "A slot is live out of an op when a successor reads it before writing it, across jumps both ways.",
       "killers": ["compiler/regalloc:law:AllocationRespectsInterference"]
     },

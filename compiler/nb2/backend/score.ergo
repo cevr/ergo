@@ -99,6 +99,10 @@ type declMeta {
 	InBuild     bool,
 	IsExtern    bool,
 	IsBuiltin   bool,
+	IsPrelude   bool,
+	// InlineIntrinsic marks a generic declaration fromcheck lowers inline
+	// at every call site and never queues a mir.Func body for.
+	InlineIntrinsic bool,
 }
 
 type memberOpSpec {
@@ -266,7 +270,7 @@ func emptyClosure() ClosureFilter {
 }
 
 func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter, hasCl bool) (Scoreboard, Scoreboard) {
-	let mut pb = fromcheck.NewPb(p, true)
+	let mut pb = fromcheck.NewPb(scoreUnownGenericRoleLaws(p), true)
 	let mut pkgErrs = []string{}
 	if externsText != "" {
 		let rows = fromcheck.Rows(externsText) catch {
@@ -289,24 +293,30 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 		}
 	}
 	for at in 0..p.Loaded.Len() {
-		if p.Loaded[at].Path == "prelude" {
-			continue
-		}
 		let dep = p.Loaded[at]
-		pkgOrder = pkgOrder.Append(dep.Path)
+		let isPrelude = dep.Path == "prelude"
+		if !isPrelude {
+			pkgOrder = pkgOrder.Append(dep.Path)
+		}
 		for fi, fnDecl in dep.K.Fns {
+			// An alias of a prelude function is the prelude's: not this
+			// package's to lower or count.
+			if fromcheck.IsPreludeAlias(&pb, at, fi) {
+				continue
+			}
 			let name = syntax.NameText(dep.K.Parsed[fnDecl.File], fnDecl.Name)
 			let isFunc = isNonExternFunc(dep.K.Parsed[fnDecl.File].Tree, fnDecl.Decl)
 			let isExtern = isExternFunc(dep.K.Parsed[fnDecl.File].Tree, fnDecl.Decl)
 			let isBuiltin = isBuiltinWrapper(dep.K.Parsed[fnDecl.File], fnDecl.Decl)
+			let inlineIntrinsic = isInlineIntrinsic(dep, fnDecl, name)
 			let isGeneric = fnDecl.Params.Len() > 0
-			let (roleIdx, roleName, isMemberLaw) = scoreMemberLawOwner(dep, fnDecl)
+			let (roleIdx, roleName, isMemberLaw) = if isPrelude { (-1, "", false) } else { scoreMemberLawOwner(dep, fnDecl) }
 			let roleKey = if isMemberLaw { dep.Path + "." + roleName } else { "" }
 			if isMemberLaw && roleByKey.Get(roleKey) == option.None {
 				roleByKey = roleByKey.Put(roleKey, dep.K.Roles[roleIdx])
 			}
 			let mut inBuild = false
-			if hasCl && isFunc {
+			if hasCl && isFunc && !isPrelude {
 				if cl.ByFunc {
 					let key = dep.Path + "\t" + name
 					let want = maps.GetOr(cl.FuncWant, key, 0)
@@ -321,7 +331,7 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 			}
 			let dKey = "\(at)#\(fi)"
 			metaByKey = metaByKey.Put(dKey, metas.Len())
-			metas = metas.Append(declMeta{At: at, Fi: fi, Pkg: dep.Path, Name: name, DeclKey: dKey, IsFunc: isFunc, IsGeneric: isGeneric, IsMemberLaw: isMemberLaw, RoleKey: roleKey, InBuild: inBuild, IsExtern: isExtern, IsBuiltin: isBuiltin})
+			metas = metas.Append(declMeta{At: at, Fi: fi, Pkg: dep.Path, Name: name, DeclKey: dKey, IsFunc: isFunc, IsGeneric: isGeneric, IsMemberLaw: isMemberLaw, RoleKey: roleKey, InBuild: inBuild, IsExtern: isExtern, IsBuiltin: isBuiltin, IsPrelude: isPrelude, InlineIntrinsic: inlineIntrinsic})
 		}
 	}
 	let providersByRole = collectMemberProviders(p, byPath, roleByKey)
@@ -348,8 +358,13 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 			if phase == 1 && hasCl && m.InBuild {
 				continue
 			}
-			if m.IsGeneric {
+			if m.IsPrelude && !(m.IsFunc || m.IsExtern) {
+				outcomes[mi] = fnOutcome{Pkg: m.Pkg, Name: m.Name, DeclKey: m.DeclKey, IsFunc: m.IsFunc, IsGeneric: m.IsGeneric, InBuild: false, Lowered: false, Emitted: false, HasRef: false, Ref: noRef}
+				continue
+			}
+			if m.IsGeneric && !m.IsMemberLaw && isTopLawDecl(p, m.At, m.Fi) {
 				outcomes[mi] = fnOutcome{Pkg: m.Pkg, Name: m.Name, DeclKey: m.DeclKey, IsFunc: m.IsFunc, IsGeneric: true, InBuild: m.InBuild, Lowered: false, Emitted: false, HasRef: false, Ref: noRef}
+				insts = insts.Append(lawAtInt(&pb, metas, metaByKey, m))
 				continue
 			}
 			if m.IsMemberLaw {
@@ -379,7 +394,16 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 					for sp in prov.ops {
 						opsMap = opsMap.Put(sp.name, fromcheck.OpImpl{Pkg: sp.pkg, Fn: sp.fn, Targs: sp.targs})
 					}
-					let f = LawAtProvider(&pb, m.At, m.Fi, []int{}, selfTy, opsMap) catch {
+					// A law of a parameterized role (Functor[T]) is lowered at
+					// int for each of the role's type parameters, as Go's
+					// licence run instantiates a generic law.
+					let lawTargs = fromcheck.IntTargs(&pb, m.At, m.Fi) catch {
+					case fromcheck.Refused as rf:
+						let item = Refusal{Func: disp, Stage: "lower", Node: NodeOfLower(rf.Why), Lane: LaneOfLower(rf.Why), Why: rf.Why}
+						insts = insts.Append(instOutcome{DeclKey: m.DeclKey, InstKey: instKey, Display: disp, InBuild: false, Lowered: false, Emitted: false, HasRef: true, Ref: item, Func: emptyMirFunc()})
+						continue
+					}
+					let f = LawAtProvider(&pb, m.At, m.Fi, lawTargs, selfTy, opsMap) catch {
 					case fromcheck.Refused as rf:
 						let item = Refusal{Func: disp, Stage: "lower", Node: NodeOfLower(rf.Why), Lane: LaneOfLower(rf.Why), Why: rf.Why}
 						insts = insts.Append(instOutcome{DeclKey: m.DeclKey, InstKey: instKey, Display: disp, InBuild: false, Lowered: false, Emitted: false, HasRef: true, Ref: item, Func: emptyMirFunc()})
@@ -387,6 +411,10 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 					}
 					insts = insts.Append(instOutcome{DeclKey: m.DeclKey, InstKey: instKey, Display: disp, InBuild: false, Lowered: true, Emitted: false, HasRef: false, Ref: noRef, Func: f})
 				}
+				continue
+			}
+			if m.IsGeneric {
+				outcomes[mi] = fnOutcome{Pkg: m.Pkg, Name: m.Name, DeclKey: m.DeclKey, IsFunc: m.IsFunc, IsGeneric: true, InBuild: m.InBuild, Lowered: false, Emitted: false, HasRef: false, Ref: noRef}
 				continue
 			}
 			let f = fromcheck.Func(&pb, m.At, m.Fi, []int{}) catch {
@@ -466,11 +494,13 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 				emittedByName = emittedByName.Put(mKey, f)
 				match probeCountedOne(&linkSnap, f) {
 				case option.Some as cr:
-					counted = counted.Append(countedRow{ref: Refusal{..cr.Value, Func: metas[oi].Pkg + "." + metas[oi].Name}, inBuild: outcomes[oi].InBuild})
+					if !metas[oi].IsPrelude {
+						counted = counted.Append(countedRow{ref: Refusal{..cr.Value, Func: metas[oi].Pkg + "." + metas[oi].Name}, inBuild: outcomes[oi].InBuild})
+					}
 				case option.None:
 					countedOK = countedOK.Put(mKey, true)
 				}
-				if !hasCl || outcomes[oi].InBuild {
+				if (!hasCl && !metas[oi].IsPrelude) || outcomes[oi].InBuild {
 					emittedBuildFuncs = emittedBuildFuncs.Append(f)
 				}
 			}
@@ -490,11 +520,13 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 				}
 				match probeCountedOne(&linkSnap, inst.Func) {
 				case option.Some as cr:
-					counted = counted.Append(countedRow{ref: Refusal{..cr.Value, Func: inst.Display}, inBuild: inst.InBuild && !declIsExtern(metas, metaByKey, inst.DeclKey)})
+					if !declIsPrelude(metas, metaByKey, inst.DeclKey) {
+						counted = counted.Append(countedRow{ref: Refusal{..cr.Value, Func: inst.Display}, inBuild: inst.InBuild && !declIsExtern(metas, metaByKey, inst.DeclKey)})
+					}
 				case option.None:
 					countedOK = countedOK.Put(inst.InstKey, true)
 				}
-				if !hasCl || inst.InBuild {
+				if (!hasCl && !declIsPrelude(metas, metaByKey, inst.DeclKey)) || inst.InBuild {
 					emittedBuildFuncs = emittedBuildFuncs.Append(inst.Func)
 				}
 			}
@@ -522,7 +554,10 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 	let mut pkgLow = Map[string, int]{}
 	let mut pkgEm = Map[string, int]{}
 	let mut pkgRf = Map[string, []Refusal]{}
-	for o in outcomes {
+	for oi, o in outcomes {
+		if metas[oi].IsPrelude {
+			continue
+		}
 		if o.IsGeneric {
 			let is = match instByDecl.Get(o.DeclKey) {
 			case option.Some as xs:
@@ -531,7 +566,9 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 				[]int{}
 			}
 			if is.Len() == 0 {
-				uninst = uninst.Append(o.Pkg + "." + o.Name)
+				if !metas[oi].InlineIntrinsic {
+					uninst = uninst.Append(o.Pkg + "." + o.Name)
+				}
 				continue
 			}
 			total = total + 1
@@ -607,8 +644,14 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 		Reach:          emptyReach(),
 		Tier:           emptyTier(),
 	}
+	let mut inlineKeys = Map[string, bool]{}
+	for m in metas {
+		if m.IsGeneric && m.InlineIntrinsic {
+			inlineKeys = inlineKeys.Put(m.DeclKey, true)
+		}
+	}
 	let mut build = if hasCl {
-		filterScoreboard(outcomes, insts, instByDecl, cl, pkgErrs)
+		filterScoreboard(outcomes, insts, instByDecl, cl, pkgErrs, inlineKeys)
 	} else {
 		wide
 	}
@@ -641,7 +684,7 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 					bodies = bodies.Put(key, f)
 				}
 			}
-			build = Scoreboard{..build, Tier: wholeTier(p, root, externsText, &linkSnap, bodies, build.Refusals.Len(), build.Reach, globalsRefusal(linkSnap), buildCounted, hiddenDecls(metas, outcomes))}
+			build = Scoreboard{..build, Tier: wholeTier(p, root, externsText, &linkSnap, bodies, build.Refusals.Len(), build.Reach, globalsRefusal(linkSnap), buildCounted, scoreHiddenDecls(metas, outcomes))}
 			return (build, Scoreboard{..wide, Tier: wideTier})
 		}
 		build = Scoreboard{..build, Tier: wideTier}
@@ -743,7 +786,7 @@ func instDisplayName(pb mut fromcheck.Pb, metas []declMeta, metaByKey Map[string
 	base + "[" + strings.Join(parts, ", ") + "]"
 }
 
-func filterScoreboard(outcomes []fnOutcome, insts []instOutcome, instByDecl Map[string, []int], cl ClosureFilter, pkgErrs []string) Scoreboard {
+func filterScoreboard(outcomes []fnOutcome, insts []instOutcome, instByDecl Map[string, []int], cl ClosureFilter, pkgErrs []string, inline Map[string, bool]) Scoreboard {
 	let mut bTotal = 0
 	let mut bLowered = 0
 	let mut bEmitted = 0
@@ -754,6 +797,9 @@ func filterScoreboard(outcomes []fnOutcome, insts []instOutcome, instByDecl Map[
 	let mut bUninst = []string{}
 	let mut seenFunc = Map[string, int]{}
 	for o in outcomes {
+		if o.Pkg == "prelude" {
+			continue
+		}
 		if !o.IsFunc {
 			continue
 		}
@@ -784,7 +830,9 @@ func filterScoreboard(outcomes []fnOutcome, insts []instOutcome, instByDecl Map[
 				}
 			}
 			if buildIs.Len() == 0 {
-				bUninst = bUninst.Append(o.Pkg + "." + o.Name)
+				if inline.Get(o.DeclKey) == option.None {
+					bUninst = bUninst.Append(o.Pkg + "." + o.Name)
+				}
 				continue
 			}
 			bTotal = bTotal + 1
@@ -1281,6 +1329,106 @@ func isBuiltinWrapper(p syntax.Parsed, d dense.ID[syntax.Node]) bool {
 	}
 }
 
+// builtinKindText is the NAME of the declaration d's "// ergo:builtin
+// NAME" doc line, "" when it carries none.
+func builtinKindText(p syntax.Parsed, d dense.ID[syntax.Node]) string {
+	match syntax.ViewOf(p.Tree, d) {
+	case syntax.FuncDecl as fd:
+		if fd.Doc < 0 {
+			return ""
+		}
+		let text = syntax.SourceOf(p)[syntax.GroupPos(p, fd.Doc):syntax.GroupEnd(p, fd.Doc)]
+		for l in strings.Split(text, "\n") {
+			let t = strings.TrimSpace(l)
+			if strings.HasPrefix(t, "// ergo:builtin ") {
+				return strings.TrimSpace(t[16:])
+			}
+		}
+		""
+	case _:
+		""
+	}
+}
+
+// isCoreIntrinsic reports the name of one of core's generic slice and map
+// functions: fromcheck's seqs.ergo lowers every call of them to a MIR
+// OSlice*/OMap* instruction and never queues a mir.Func body.
+func isCoreIntrinsic(name string) bool {
+	match name {
+	case "Append" | "Clone" | "Delete" | "Get" | "Put" | "Reserve" | "Slice" | "Take" | "TakeAt":
+		true
+	case "mapClone" | "mapGet" | "mapPut" | "mapTake" | "reserveSlice" | "sliceConcat" | "sliceRepeat" | "sliceTakeAt" | "sliceWindow":
+		true
+	case _:
+		false
+	}
+}
+
+// isWireMarker reports d as a WireForm claim whose single result is
+// WireOmittable or WireNullable: the checker's codec protocol reads it for
+// the type it is declared on, and fromcheck encodes and decodes that type
+// from its wire facts, so no call ever reaches the marker.
+func isWireMarker(p syntax.Parsed, d dense.ID[syntax.Node]) bool {
+	if syntax.KindOf(p.Tree, d) != syntax.KFuncDecl {
+		return false
+	}
+	match syntax.ViewOf(p.Tree, d) {
+	case syntax.FuncDecl as fd:
+		if syntax.KindOf(p.Tree, fd.Type) != syntax.KFuncType {
+			return false
+		}
+		let ft = syntax.FuncTypeOf(p.Tree, fd.Type)
+		match dense.Unpack(ft.Results) {
+		case option.Some{Value: rs}:
+			if syntax.KindOf(p.Tree, rs) != syntax.KFieldList {
+				return false
+			}
+			let fields = syntax.FieldListOf(p.Tree, rs).List
+			if syntax.Len(fields) != 1 {
+				return false
+			}
+			let f0 = syntax.Item(p.Tree, fields, 0)
+			if syntax.KindOf(p.Tree, f0) != syntax.KField {
+				return false
+			}
+			match dense.Unpack(syntax.FieldOf(p.Tree, f0).Type) {
+			case option.Some{Value: rt}:
+				let nm = match syntax.ViewOf(p.Tree, rt) {
+				case syntax.SelectorExpr as se:
+					syntax.NameText(p, se.Sel)
+				case syntax.Name:
+					syntax.NameText(p, rt)
+				case _:
+					""
+				}
+				nm == "WireOmittable" || nm == "WireNullable"
+			case option.None:
+				false
+			}
+		case option.None:
+			false
+		}
+	case _:
+		false
+	}
+}
+
+// isInlineIntrinsic reports a generic declaration fromcheck lowers inline
+// at every call site and never queues a mir.Func body for: core's slice
+// and map intrinsics, the hash and embedded builtins, and the WireForm
+// claim markers. It has no instance to count, so it is not an
+// uninstantiated generic.
+func isInlineIntrinsic(dep expr.Dep, fnDecl expr.Fn, name string) bool {
+	if dep.Path == "core" && isCoreIntrinsic(name) {
+		return true
+	}
+	let kind = builtinKindText(dep.K.Parsed[fnDecl.File], fnDecl.Decl)
+	if kind == "hash" || kind == "embedded" {
+		return true
+	}
+	name == "WireForm" && isWireMarker(dep.K.Parsed[fnDecl.File], fnDecl.Decl)
+}
+
 // builtinBody is r, or when the refused function is a builtin wrapper
 // (isBuiltinWrapper) its own row: the wrapper's body was lowered, which
 // is the front end's builtin-call unit's to bind, whatever the body's
@@ -1290,6 +1438,30 @@ func builtinBody(builtin bool, r Refusal) Refusal {
 		return r
 	}
 	Refusal{..r, Node: "builtin", Lane: "NB2-BUILTIN-CALLS", Why: "builtin wrapper body lowered: " + r.Why}
+}
+
+func declIsPrelude(metas []declMeta, metaByKey Map[string, int], dKey string) bool {
+	match metaByKey.Get(dKey) {
+	case option.Some as mi:
+		metas[mi.Value].IsPrelude
+	case option.None:
+		false
+	}
+}
+
+func scoreHiddenDecls(metas []declMeta, outcomes []fnOutcome) Map[string, hiddenDecl] {
+	let mut decls = hiddenDecls(metas, outcomes)
+	for m in metas {
+		if m.IsPrelude && (m.IsFunc || m.IsExtern) {
+			let k = m.Pkg + "#\(m.Fi)"
+			match decls.Get(k) {
+			case option.Some as hd:
+				decls = decls.Put(k, hiddenDecl{..hd.Value, generic: true})
+			case option.None:
+			}
+		}
+	}
+	decls
 }
 
 func declIsBuiltin(metas []declMeta, metaByKey Map[string, int], dKey string) bool {
@@ -1546,6 +1718,40 @@ func scoreMemberLawOwner(d expr.Dep, f expr.Fn) (int, string, bool) {
 	}
 }
 
+// scoreUnownGenericRoleLaws is p with the owner role cleared from each
+// member law of a parameterized operation type (Functor[T]). Such a law's
+// SelfRole is a local instance, which lowering cannot bind as a capability
+// ("capability: a type of kind 10"); the law's checked Self types stay, so
+// its Self operation calls still lower against the provider bound by
+// LawAtProvider. A package with no such law is p's own.
+func scoreUnownGenericRoleLaws(p load.Program) load.Program {
+	let mut out = p
+	for at, d in p.Loaded {
+		if d.Path == "prelude" {
+			continue
+		}
+		let mut changed = false
+		let mut fns = []expr.Fn{}
+		for f0 in d.K.Fns {
+			let (idx, _, ok) = scoreMemberLawOwner(d, f0)
+			if ok && d.K.Roles[idx].Params.Len() > 0 {
+				let mut f = f0
+				f.SelfRole = dense.NoID[store.TKey]()
+				fns = fns.Append(f)
+				changed = true
+			} else {
+				fns = fns.Append(f0)
+			}
+		}
+		if changed {
+			let mut k = d.K
+			k.Fns = fns
+			out.Loaded[at] = expr.Dep{..d, K: k}
+		}
+	}
+	out
+}
+
 func scoreHasSelfParam(s store.Store, sig dense.ID[store.TKey]) bool {
 	if store.KindOfType(s, sig) != store.KSig {
 		return false
@@ -1709,32 +1915,40 @@ func scoreRoleSlotKey(s store.Store, ifaces []types.Iface, pkgPath string, t den
 	}
 }
 
+// scoreExpandClaimRoles is the role keys a claim of rootT provides: rootT's
+// own and every role it embeds, followed through each embedded role's own
+// embeddings (Leaf embeds Mid embeds Root), each key once. The checker
+// flattens a role's embeddings where it reads the embedded role; one it
+// could not read keeps only its name, so the walk reads each embedded role
+// again and goes on from it, a visited set ending a cycle.
 func scoreExpandClaimRoles(d expr.Dep, pkgPath string, rootT dense.ID[store.TKey]) []string {
 	let mut sm = d.S
 	let mut out = []string{}
-	let mut seen = Map[string, bool]{}
-	match scoreRoleSlotKey(sm, d.K.Ifaces, pkgPath, rootT) {
-	case option.Some as rk:
-		seen = seen.Put(rk.Value, true)
-		out = out.Append(rk.Value)
-	case option.None:
-		return out
-	}
-	match types.ReadRole(&sm, d.K.Ifaces, d.K.Foreign, d.K.Roles, rootT) {
-	case option.Some as r:
-		let rootArgs = store.OperandsOf(sm, rootT)
-		for inc in r.Value.Includes {
-			let sub = store.TSubst(&sm, inc, rootArgs)
-			match scoreRoleSlotKey(sm, d.K.Ifaces, pkgPath, sub) {
-			case option.Some as rk:
-				if seen.Get(rk.Value) == option.None {
-					seen = seen.Put(rk.Value, true)
-					out = out.Append(rk.Value)
-				}
-			case option.None:
-			}
+	let mut visited = Map[string, bool]{}
+	let mut stack = []dense.ID[store.TKey]{rootT}
+	for stack.Len() > 0 {
+		let t = stack[stack.Len()-1]
+		stack = stack[0 : stack.Len()-1]
+		let rk = match scoreRoleSlotKey(sm, d.K.Ifaces, pkgPath, t) {
+		case option.Some as k:
+			k.Value
+		case option.None:
+			continue
 		}
-	case option.None:
+		if visited.Get(rk) != option.None {
+			continue
+		}
+		visited = visited.Put(rk, true)
+		out = out.Append(rk)
+		match types.ReadRole(&sm, d.K.Ifaces, d.K.Foreign, d.K.Roles, t) {
+		case option.Some as r:
+			let args = store.OperandsOf(sm, t)
+			let incs = r.Value.Includes
+			for i in 0..incs.Len() {
+				stack = stack.Append(store.TSubst(&sm, incs[incs.Len()-1-i], args))
+			}
+		case option.None:
+		}
 	}
 	out
 }
@@ -1742,9 +1956,6 @@ func scoreExpandClaimRoles(d expr.Dep, pkgPath string, rootT dense.ID[store.TKey
 func scoreTypeClaimOps(d expr.Dep, pkgIdx int, typeName string, ownerRole types.Role) ([]memberOpSpec, string) {
 	let mut specs = []memberOpSpec{}
 	for m in ownerRole.Members {
-		if m.Own.Len() > 0 {
-			return ([]memberOpSpec{}, "law: generic operation \(ownerRole.Name).\(m.Name) on Self")
-		}
 		let fi = scoreFindTypeClaimOp(d, typeName, m.Name)
 		if fi < 0 {
 			return ([]memberOpSpec{}, "law: provider \(typeName) has no operation \(m.Name)")
@@ -1766,9 +1977,6 @@ func scoreFunctionClaimOps(p load.Program, byPath Map[string, int], ownerRole ty
 	let mut specs = []memberOpSpec{}
 	let mut firstParams = []string{}
 	for j, m in ownerRole.Members {
-		if m.Own.Len() > 0 {
-			return ([]memberOpSpec{}, []string{}, "law: generic operation \(ownerRole.Name).\(m.Name) on Self")
-		}
 		let fm = g.Members[j]
 		let opPkgIdx = match byPath.Get(fm.Path) {
 		case option.Some as idx:
@@ -2078,4 +2286,57 @@ test GenericScoredByInstancesAndUninstantiated {
 	assert wide.InstTotal == 3 && wide.InstLowered == 3 && wide.InstEmitted == 2
 	assert BuildInstancesLine(build) == "self build: needed instances lowered 3 of 3, emitted 2 of 3"
 	assert InstancesLine(wide) == "self: needed instances lowered 3 of 3, emitted 2 of 3"
+}
+
+// ScoreResolvesPreludeAliasCallees proves that non-extern prelude functions
+// are lowered into buildReach and probe-link objects without distorting
+// non-prelude package totals, so a closure call to a prelude function
+// produces 0 "no function of this road lowers prelude#" refusals and links.
+law ScoreResolvesPreludeAliasCallees(seed int) {
+	let c = (seed%97 + 97) % 97
+	let preludeSrc = if c%2 == 0 {
+		"func Helper() int { 7 }\n"
+	} else {
+		"func Helper() int { 7 }\nfunc Alias() int { Helper() }\n"
+	}
+	let callExpr = if c%2 == 0 { "Helper()" } else { "Alias()" }
+	let appSrc = "func Main(argc int) int { \(callExpr) + argc + \(c) }\n"
+	let uPrelude = load.UnitOf(load.TablesOf("", "@pkg prelude prelude 1\n"), []bind.File{bind.File{Name: "prelude.ergo", Parsed: syntax.Parse(preludeSrc)}}, []string{"std/prelude/prelude.ergo"})
+	let uApp = load.UnitOf(load.TablesOf("", "@pkg app app 1\n"), []bind.File{bind.File{Name: "app.ergo", Parsed: syntax.Parse(appSrc)}}, []string{"app/app.ergo"})
+	let prog = load.LoadAll([]load.Unit{uPrelude, uApp}, []types.Iface{}, 1)
+	let cl = BuildClosureOf(prog, "app")
+	let (build, wide) = SelfScorePair(prog, "", cl)
+	let md = FormatByCausePair(build, wide)
+	let single = FormatByCause(build)
+	build.Total == 1 && build.Lowered == 1 && build.Emitted == 1 && wide.Total == 1 && wide.Lowered == 1 && wide.Emitted == 1 && wide.ByPkg.Len() == 1 && wide.ByPkg[0].Path == "app" && build.Reach.Checked && build.Reach.Refused.Len() == 0 && build.Link.Checked && build.Link.Links && build.Link.Missing.Len() == 0 && build.Link.Undefined.Len() == 0 && build.Tier.Real && build.Tier.Links && !Unsound(build) && !strings.Contains(md, "no function of this road lowers prelude#") && !strings.Contains(md, "ergo_missing.prelude#") && !strings.Contains(single, "no function of this road lowers prelude#")
+}
+
+// isTopLawDecl reports whether function fi of loaded package at is a
+// top-level law declaration: generic, it has type parameters of its own
+// (a rewrite law over functions), which no call instantiates.
+func isTopLawDecl(p load.Program, at int, fi int) bool {
+	let dep = p.Loaded[at]
+	let f = dep.K.Fns[fi]
+	syntax.KindOf(dep.K.Parsed[f.File].Tree, f.Decl) == syntax.KLawDecl
+}
+
+// lawAtInt is the generic top-level law m instantiated at int, each of
+// its type parameters (fromcheck.IntTargs), as Go's licence run
+// instantiates it; the generic functions its sides call are queued on pb
+// and drained with the phase's other instances.
+func lawAtInt(pb mut fromcheck.Pb, metas []declMeta, metaByKey Map[string, int], m declMeta) instOutcome {
+	let noRef = Refusal{Func: "", Stage: "", Node: "", Lane: "", Why: ""}
+	let instKey = "law:" + m.DeclKey + ":int"
+	let targs = fromcheck.IntTargs(pb, m.At, m.Fi) catch {
+	case fromcheck.Refused as rf:
+		let item = Refusal{Func: m.Pkg + "." + m.Name, Stage: "lower", Node: NodeOfLower(rf.Why), Lane: LaneOfLower(rf.Why), Why: rf.Why}
+		return instOutcome{DeclKey: m.DeclKey, InstKey: instKey, Display: m.Pkg + "." + m.Name, InBuild: false, Lowered: false, Emitted: false, HasRef: true, Ref: item, Func: emptyMirFunc()}
+	}
+	let disp = instDisplayName(pb, metas, metaByKey, m.DeclKey, targs)
+	let f = fromcheck.Func(pb, m.At, m.Fi, targs) catch {
+	case fromcheck.Refused as rf:
+		let item = Refusal{Func: disp, Stage: "lower", Node: NodeOfLower(rf.Why), Lane: LaneOfLower(rf.Why), Why: rf.Why}
+		return instOutcome{DeclKey: m.DeclKey, InstKey: instKey, Display: disp, InBuild: false, Lowered: false, Emitted: false, HasRef: true, Ref: item, Func: emptyMirFunc()}
+	}
+	instOutcome{DeclKey: m.DeclKey, InstKey: instKey, Display: disp, InBuild: false, Lowered: true, Emitted: false, HasRef: false, Ref: noRef, Func: f}
 }

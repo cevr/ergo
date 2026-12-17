@@ -1,0 +1,236 @@
+import slices
+
+// The fate model: how a supervisor receives its children's exits and how
+// it stops a child, against the two old shapes of compiler/nativert/sup.c.
+// Three members: M0, a member the supervisor stops whose end is slow, and
+// M1 and M2, which crash at most once each. The actions, and the C that
+// keeps each (compiler/nativert/sup.c, compiler/nativert/actor.c):
+//
+//   - Crash1, Crash2: a running member crashes and its end posts its exit. In C,
+//     exit_notify, the monitor attach set up (sup.c, attach), run on the
+//     fiber that ended the child (actor.c, finish's monitors) or at once on
+//     the supervisor's own fiber when the child had ended before the
+//     monitor (actor.c, ergo_actor_monitor).
+//   - StopReq: the supervisor decides to stop M0 (sup_step's M_STOP, and
+//     prepare's siblings: stop_start).
+//   - End: the stopping M0 ends and its end posts its exit (exit_notify
+//     again).
+//   - Take: the supervisor takes one exit (sup_step's M_EXITED: handle_exit,
+//     or stop_done for a child it was stopping): a stopping member's exit
+//     completes its stop; a crashed member's waits for its restart.
+//   - Restart: the supervisor restarts a crashed member (execute_restarts,
+//     start_child).
+//
+// The design: the exit record is the child's from its attach (an ExitRec)
+// and its post never waits and never fails while the supervisor lives (the
+// supervisor's mailbox is unbounded: sup_spec's capacity 0, so ergo_actor_send
+// never reserves a slot, actor.c push); a stop is a state of the child
+// (sup.c, stop_start marks it, stop_done completes it when its exit comes),
+// so the supervisor goes on taking exits and restarting while M0 stops.
+//
+// Laws of FateDesign:
+//   - ExitsOnce (always): every exit a member posts is taken by the
+//     supervisor at most once, and none is dropped;
+//   - RestartPastStop (leadsto, weak fairness on End, Take and Restart):
+//     M1's crash while M0 is stopping is followed by M1's restart, whether
+//     or not M0 has ended.
+//
+// Faults, each a machine whose law shows the break, on a supervisor
+// mailbox of bound 1 (sup.c had 1024: the bound is what matters, not its
+// size):
+//   - DropOnFull: an exit that finds the mailbox full is dropped (exit_notify
+//     freed its message when ergo_actor_send did not answer OK); law Breaks
+//     sometimes not exitsOnce;
+//   - InlineStop: the supervisor waits inside its step for the stopping
+//     member (stop_peer's ergo_actor_wait), and an exit that finds the
+//     mailbox full waits for a slot (actor.c reserve parks the sender): M1's
+//     exit fills the mailbox, M0's end waits for a slot only the waiting
+//     supervisor frees; law Starves never leadsto (M1's restart).
+//
+// The scope: three members, one stop, one crash each for M1 and M2.
+
+// The member states (Down: ended, its exit posted or waiting to post).
+let Up = 0
+let Stopping = 1
+let Down = 2
+let Awaiting = 3
+let Gone = 4
+
+// The faults.
+let FateSound = 0
+let DropFault = 1
+let InlineFault = 2
+
+let FateMembers = 3
+
+// FateWorld is each member's state, whether M1 and M2 have crashed, the
+// supervisor's mailbox of exits (member indices, in order), whether the
+// supervisor's step is waiting for M0 (InlineStop only), the exits each
+// member posted and the supervisor took, the exits dropped, and two sticky
+// ghosts: M1 crashed while M0 was stopping, and M1 restarted after that.
+type FateWorld {
+	St        []int,
+	Crashed   []bool,
+	Q         []int,
+	InStop    bool,
+	Posted    []int,
+	Taken     []int,
+	Dropped   int,
+	Overlap   bool,
+	Restarted bool,
+}
+
+// FateAct is the actions.
+type FateAct = Crash1{} | Crash2{} | StopReq{} | End{} | Take{} | Restart{}
+
+func fateStart() FateWorld {
+	FateWorld{
+		St:        []int{Up, Up, Up},
+		Crashed:   []bool{false, false, false},
+		Q:         []int{},
+		InStop:    false,
+		Posted:    []int{0, 0, 0},
+		Taken:     []int{0, 0, 0},
+		Dropped:   0,
+		Overlap:   false,
+		Restarted: false,
+	}
+}
+
+// full: the fault's mailbox of bound 1 holds an exit; the design's is
+// unbounded.
+func mailFull(f int, w FateWorld) bool { f != FateSound && len(w.Q) >= 1 }
+
+// post is a member's end posting its exit: None when the post waits for a
+// slot (InlineStop: the ending fiber parks), else the world after it.
+func post(f int, w FateWorld, m int) Option[FateWorld] {
+	let ended = FateWorld{..w, St: slices.With(w.St, m, Down), Posted: slices.With(w.Posted, m, w.Posted[m]+1)}
+	if mailFull(f, w) {
+		if f == InlineFault {
+			return None
+		}
+		return Some{Value: FateWorld{..ended, Dropped: w.Dropped + 1}}
+	}
+	Some{Value: FateWorld{..ended, Q: w.Q.Append(m)}}
+}
+
+// crash is member m's crash: its end posts its exit; M1's crash while M0
+// is stopping marks the overlap.
+func crash(f int, w FateWorld, m int) Option[FateWorld] {
+	if w.St[m] != Up || w.Crashed[m] {
+		return None
+	}
+	let ov = w.Overlap || (m == 1 && w.St[0] == Stopping)
+	post(f, FateWorld{..w, Crashed: slices.With(w.Crashed, m, true), Overlap: ov}, m)
+}
+
+func firstAwaiting(w FateWorld) int {
+	let mut i = -1
+	for k in 0..FateMembers {
+		if i < 0 && w.St[k] == Awaiting {
+			i = k
+		}
+	}
+	i
+}
+
+func fateNext(f int, w FateWorld, a FateAct) Option[FateWorld] {
+	match a {
+	case Crash1:
+		crash(f, w, 1)
+	case Crash2:
+		crash(f, w, 2)
+	case StopReq:
+		if w.St[0] != Up || w.InStop {
+			return None
+		}
+		Some{Value: FateWorld{..w, St: slices.With(w.St, 0, Stopping), InStop: f == InlineFault}}
+	case End:
+		if w.St[0] != Stopping {
+			return None
+		}
+		match post(f, w, 0) {
+		case None:
+			None
+		case Some[FateWorld] as n:
+			Some{Value: FateWorld{..n.Value, InStop: false}}
+		}
+	case Take:
+		if w.InStop || len(w.Q) == 0 {
+			return None
+		}
+		let m = w.Q[0]
+		let next = if m == 0 { Gone } else { Awaiting }
+		Some{Value: FateWorld{..w, Q: w.Q[1:], St: slices.With(w.St, m, next), Taken: slices.With(w.Taken, m, w.Taken[m]+1)}}
+	case Restart:
+		let i = firstAwaiting(w)
+		if w.InStop || i < 0 {
+			return None
+		}
+		Some{Value: FateWorld{..w, St: slices.With(w.St, i, Up), Restarted: w.Restarted || (i == 1 && w.Overlap)}}
+	}
+}
+
+func fateStep(f int, w FateWorld, a FateAct) Decision[FateWorld, string] {
+	match fateNext(f, w, a) {
+	case None:
+		Ignore
+	case Some[FateWorld] as n:
+		Enter[FateWorld]{Next: n.Value}
+	}
+}
+
+func stepFate(s FateWorld, a FateAct) Decision[FateWorld, string]   { fateStep(FateSound, s, a) }
+func stepDrop(s FateWorld, a FateAct) Decision[FateWorld, string]   { fateStep(DropFault, s, a) }
+func stepInline(s FateWorld, a FateAct) Decision[FateWorld, string] { fateStep(InlineFault, s, a) }
+
+func exitsOnce(w FateWorld) bool {
+	let mut ok = w.Dropped == 0
+	for k in 0..FateMembers {
+		ok = ok && w.Taken[k] <= w.Posted[k]
+	}
+	ok
+}
+
+func exitLost(w FateWorld) bool { !exitsOnce(w) }
+
+func overlap(w FateWorld) bool { w.Overlap }
+
+func restartedPastStop(w FateWorld) bool { w.Restarted }
+
+// The witness that the stop and the crash overlap and the restart still
+// comes before M0 ends, so RestartPastStop is not vacuous.
+func restartBeforeEnd(w FateWorld) bool { w.Restarted && w.St[0] == Stopping }
+
+// FateDesign takes every exit once and restarts past a stop.
+type FateDesign machine[FateWorld, FateAct] {
+	initial: fateStart(),
+	step:    stepFate,
+	fair weak End,
+	fair weak Take,
+	fair weak Restart,
+
+	law ExitsOnce always exitsOnce,
+	law RestartPastStop leadsto overlap restartedPastStop,
+	law RestartsBeforeEnd sometimes restartBeforeEnd,
+}
+
+type DropOnFull machine[FateWorld, FateAct] {
+	initial: fateStart(),
+	step:    stepDrop,
+	fair weak End,
+	fair weak Take,
+	fair weak Restart,
+
+	law Breaks sometimes exitLost,
+}
+
+type InlineStop machine[FateWorld, FateAct] {
+	initial: fateStart(),
+	step:    stepInline,
+	fair weak End,
+	fair weak Take,
+	fair weak Restart,
+
+	law Starves never leadsto overlap restartedPastStop,
+}

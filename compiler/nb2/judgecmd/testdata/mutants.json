@@ -30,8 +30,8 @@
       "origin": "NB2-JUDGECMD-RUNS-AGREEJUDGE-FLAGS-AND-FILES-IN-ERGO",
       "file": "compiler/nb2/judgecmd/run.ergo",
       "decl": "Run",
-      "from": "\tio.Stdout.Print(verdict)\n\tif ok {\n\t\treturn 0\n\t}\n\treturn 1\n",
-      "to": "\tio.Stdout.Print(verdict)\n\tif ok {\n\t\treturn 0\n\t}\n\treturn 0\n",
+      "from": "\t\tio.Stdout.Print(f.Report)\n\t\t1\n",
+      "to": "\t\tio.Stdout.Print(f.Report)\n\t\t0\n",
       "rule": "A run judge.Judge fails exits 1, not 0: the taskheap rcnative crash counts and fails the run.",
       "killers": [
         "compiler/nb2/judgecmd:law:JudgeCommandExitsAndPrintsAsGo",
@@ -49,6 +49,140 @@
       "killers": [
         "compiler/nb2/judgecmd:law:JudgeCommandExitsAndPrintsAsGo",
         "compiler/nb2/judgecmd:JudgeCommandMatchesGoCases"
+      ]
+    },
+    {
+      "name": "judgecmd-usage-line-text",
+      "origin": "AGREEJUDGE-ERGO-BINARY-AGREES-WITH-SCRIPTS-AGREEJUDGE",
+      "file": "compiler/nb2/judgecmd/run.ergo",
+      "decl": "usageLine",
+      "from": "let usageLine = \"usage: agreejudge [-laws] -outcomes FILE [-wrong FILE] [-known FILE] [-interp-bound FILE] [-oracle TEXT]\\n\"",
+      "to": "let usageLine = \"usage: agreejudge [-laws] -outcomes FILE [-wrong FILE] [-interp-bound FILE] [-oracle TEXT]\\n\"",
+      "rule": "The usage line is scripts/agreejudge's exact text: the built command prints what the Go command prints, byte for byte, as scripts/agreejudge/ergo_parity_test.go compares them. The Ergo law compares the printed line to usageLine itself, so only the built binary against the Go command kills a text change.",
+      "killers": [
+        "compiler/nb2/judgecmd:JudgeCommandUsageLineText"
+      ]
+    },
+    {
+      "name": "judgecmd-pass-exits-one",
+      "origin": "AGREEJUDGE-ERGO-BINARY-AGREES-WITH-SCRIPTS-AGREEJUDGE",
+      "file": "compiler/nb2/judgecmd/run.ergo",
+      "decl": "Run",
+      "from": "\t\tio.Stdout.Print(p.Report)\n\t\t0\n",
+      "to": "\t\tio.Stdout.Print(p.Report)\n\t\t1\n",
+      "rule": "A run judge.Judge passes exits 0, not 1: the full real tables with every row excused and every interpreter-bound program pinned pass with no stale row.",
+      "killers": [
+        "compiler/nb2/judgecmd:JudgeCommandMatchesGoCases"
+      ]
+    },
+    {
+      "name": "judgecmd-known-rows-dropped",
+      "origin": "AGREEJUDGE-ERGO-BINARY-AGREES-WITH-SCRIPTS-AGREEJUDGE",
+      "file": "compiler/nb2/judgecmd/run.ergo",
+      "decl": "Run",
+      "from": "\t\tseen = seenAfterKnown\n\t\tfor row in knownRows {\n\t\t\tallRows = allRows.Append(row)\n\t\t}\n",
+      "to": "\t\tseen = seenAfterKnown\n\t\tfor row in knownRows {\n\t\t\tlet _ = row\n\t\t}\n",
+      "rule": "The -known rows reach judge.Judge: a known row whose tier agrees is stale and fails the run (exit 1), not dropped.",
+      "killers": [
+        "compiler/nb2/judgecmd:JudgeCommandMatchesGoCases"
+      ]
+    },
+    {
+      "name": "judgecmd-laws-flag-dropped",
+      "origin": "AGREEJUDGE-ERGO-BINARY-AGREES-WITH-SCRIPTS-AGREEJUDGE",
+      "file": "compiler/nb2/judgecmd/run.ergo",
+      "decl": "Run",
+      "from": "\tlet v = judge.ParseOutcomes(outcomeData, flags.Laws) catch {\n",
+      "to": "\tlet v = judge.ParseOutcomes(outcomeData, false) catch {\n",
+      "rule": "The -laws flag selects the laws outcome shape: laws counts and law rows pass when excused (exit 0) and fail when unexcused (exit 1), instead of being refused as program outcomes.",
+      "killers": [
+        "compiler/nb2/judgecmd:law:JudgeCommandExitsAndPrintsAsGo",
+        "compiler/nb2/judgecmd:JudgeCommandMatchesGoCases"
+      ]
+    },
+    {
+      "name": "judgecmd-malformed-outcomes-exits-one",
+      "origin": "AGREEJUDGE-ERGO-BINARY-AGREES-WITH-SCRIPTS-AGREEJUDGE",
+      "file": "compiler/nb2/judgecmd/run.ergo",
+      "decl": "Run",
+      "from": "\tlet v = judge.ParseOutcomes(outcomeData, flags.Laws) catch {\n\tcase judge.BadInput as e:\n\t\tio.Stderr.Eprint(\"agreejudge: \" + e.Message + \"\\n\")\n\t\treturn 2\n\t}\n",
+      "to": "\tlet v = judge.ParseOutcomes(outcomeData, flags.Laws) catch {\n\tcase judge.BadInput as e:\n\t\tio.Stderr.Eprint(\"agreejudge: \" + e.Message + \"\\n\")\n\t\treturn 1\n\t}\n",
+      "rule": "A malformed outcomes text exits 2 with an agreejudge: line, not 1.",
+      "killers": [
+        "compiler/nb2/judgecmd:law:JudgeCommandExitsAndPrintsAsGo",
+        "compiler/nb2/judgecmd:JudgeCommandMatchesGoCases"
+      ]
+    },
+    {
+      "name": "judgecmd-missing-wrong-exits-one",
+      "origin": "AGREEJUDGE-ERGO-BINARY-AGREES-WITH-SCRIPTS-AGREEJUDGE",
+      "file": "compiler/nb2/judgecmd/run.ergo",
+      "decl": "Run",
+      "from": "\t\tlet (wrongData, okWrong) = readText(flags.Wrong)\n\t\tif !okWrong {\n\t\t\treturn 2\n\t\t}\n",
+      "to": "\t\tlet (wrongData, okWrong) = readText(flags.Wrong)\n\t\tif !okWrong {\n\t\t\treturn 1\n\t\t}\n",
+      "rule": "An unreadable -wrong list file exits 2 with an agreejudge: line, not 1.",
+      "killers": [
+        "compiler/nb2/judgecmd:JudgeCommandMatchesGoCases"
+      ]
+    },
+    {
+      "name": "judgecmd-bad-flags-exit-one",
+      "origin": "AGREEJUDGE-ERGO-BINARY-AGREES-WITH-SCRIPTS-AGREEJUDGE",
+      "file": "compiler/nb2/judgecmd/run.ergo",
+      "decl": "Run",
+      "from": "\t\tio.Stderr.Eprint(usageLine)\n\t\treturn 2\n",
+      "to": "\t\tio.Stderr.Eprint(usageLine)\n\t\treturn 1\n",
+      "rule": "A refused flag set (no flags, an unknown flag, a missing flag value, an invalid boolean, bad flag syntax, or -h) exits 2 with the flag package's lines and the usage line, not 1.",
+      "killers": [
+        "compiler/nb2/judgecmd:JudgeCommandMatchesGoCases"
+      ]
+    },
+    {
+      "name": "judgecmd-disagree-not-a-failure",
+      "origin": "AGREEJUDGE-ERGO-BINARY-AGREES-WITH-SCRIPTS-AGREEJUDGE",
+      "file": "compiler/nb2/judgecmd/run.ergo",
+      "decl": "Run",
+      "from": "\tcase judge.Failed as f:\n\t\tio.Stdout.Print(f.Report)\n\t\t1\n",
+      "to": "\tcase judge.Failed as f:\n\t\tio.Stdout.Print(f.Report)\n\t\tif strings.Contains(f.Report, \"DISAGREE \") && !strings.Contains(f.Report, \"RC NATIVE LEAK \") && !strings.Contains(f.Report, \"RC NATIVE CRASH \") {\n\t\t\t0\n\t\t} else {\n\t\t\t1\n\t\t}\n",
+      "rule": "A disagreement alone is a failure: an unexcused disagreement exits 1 and the report names it (DISAGREE), even though no leak or crash is present.",
+      "killers": [
+        "compiler/nb2/judgecmd:JudgeCommandUnexcusedDisagreeFails"
+      ]
+    },
+    {
+      "name": "judgecmd-leak-not-a-failure",
+      "origin": "AGREEJUDGE-ERGO-BINARY-AGREES-WITH-SCRIPTS-AGREEJUDGE",
+      "file": "compiler/nb2/judgecmd/run.ergo",
+      "decl": "Run",
+      "from": "\tcase judge.Failed as f:\n\t\tio.Stdout.Print(f.Report)\n\t\t1\n",
+      "to": "\tcase judge.Failed as f:\n\t\tio.Stdout.Print(f.Report)\n\t\tif strings.Contains(f.Report, \"RC NATIVE LEAK \") && !strings.Contains(f.Report, \"DISAGREE \") && !strings.Contains(f.Report, \"RC NATIVE CRASH \") {\n\t\t\t0\n\t\t} else {\n\t\t\t1\n\t\t}\n",
+      "rule": "A leak alone is a failure: an unexcused rcnative leak exits 1 and the report names it (RC NATIVE LEAK), even though no disagreement or crash is present.",
+      "killers": [
+        "compiler/nb2/judgecmd:JudgeCommandUnexcusedLeakFails"
+      ]
+    },
+    {
+      "name": "judgecmd-crash-not-a-failure",
+      "origin": "AGREEJUDGE-ERGO-BINARY-AGREES-WITH-SCRIPTS-AGREEJUDGE",
+      "file": "compiler/nb2/judgecmd/run.ergo",
+      "decl": "Run",
+      "from": "\tcase judge.Failed as f:\n\t\tio.Stdout.Print(f.Report)\n\t\t1\n",
+      "to": "\tcase judge.Failed as f:\n\t\tio.Stdout.Print(f.Report)\n\t\tif strings.Contains(f.Report, \"RC NATIVE CRASH \") && !strings.Contains(f.Report, \"DISAGREE \") && !strings.Contains(f.Report, \"RC NATIVE LEAK \") {\n\t\t\t0\n\t\t} else {\n\t\t\t1\n\t\t}\n",
+      "rule": "A crash alone is a failure: an unexcused rcnative crash exits 1 and the report names it (RC NATIVE CRASH), even though no disagreement or leak is present.",
+      "killers": [
+        "compiler/nb2/judgecmd:JudgeCommandUnexcusedCrashFails"
+      ]
+    },
+    {
+      "name": "judgecmd-positional-not-stopping",
+      "origin": "AGREEJUDGE-ERGO-BINARY-AGREES-WITH-SCRIPTS-AGREEJUDGE",
+      "file": "compiler/nb2/judgecmd/run.ergo",
+      "decl": "parseFlags",
+      "from": "\t\tif !strings.HasPrefix(arg, \"-\") || arg == \"-\" || arg == \"--\" {\n",
+      "to": "\t\tif arg == \"-\" || arg == \"--\" {\n",
+      "rule": "Flag parsing stops at the first positional argument and ignores what follows (including -bogus after a positional or after --): the run proceeds and exits as the judge decides.",
+      "killers": [
+        "compiler/nb2/judgecmd:JudgeCommandPositionalArgumentsIgnored"
       ]
     }
   ]

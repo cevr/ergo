@@ -137,12 +137,45 @@ extern go github.com/cevr/ergo/runtime/v1.Deadline type Deadline {
 // AlarmClock.
 extern go github.com/cevr/ergo/runtime/v1.NewDeadline func NewDeadline() Deadline needs time.Scheduler
 
+// alarmsOf is the Scheduler's AlarmClock: NewDeadline's native lowering
+// (compiler/nb2/fromcheck timeoutFunc) calls it to capture the token its
+// Deadline cell reads, as a body needing time.Scheduler cannot be an
+// Ergo row body (tokenCaps refuses it).
+func alarmsOf() time.AlarmClock needs time.Scheduler { time.Scheduler.Alarms() }
+
 // PopBefore takes the value at the front of q, waiting for one until dl
 // fires. It fails Expired when dl has fired, taking the fire, so dl is no
 // longer armed; Closed when q is closed and empty. A value there now is
 // taken first, even after the fire. On a deadline that is not armed it
 // waits as Pop does.
 extern go github.com/cevr/ergo/runtime/v1.PopBefore func PopBefore[T](q queue.Queue[T], dl Deadline) T fails queue.Closed | Expired
+
+// StopDisarms: Stop disarms a Deadline and drops the fire PopBefore has
+// not taken, so Armed reports it not armed and PopBefore on an ended,
+// empty queue fails Closed, not Expired; a second Stop does nothing. The
+// deadline fires on a time.Manual moved past it before the Stops.
+law StopDisarms(w int) {
+	let m = time.NewManual(0)
+	let d = ((w%59)+59)%59 + 1
+	with context { time.Scheduler: m } {
+		let q = queue.New[int](1)
+		q.End()
+		let dl = NewDeadline()
+		dl.Arm(time.Times(1ms, d))
+		let armed = dl.Armed()
+		m.Advance(time.Times(1ms, d+1))
+		let fired = dl.Armed()
+		dl.Stop()
+		dl.Stop()
+		let got = PopBefore(q, dl) catch {
+		case Expired:
+			-1
+		case queue.Closed:
+			-2
+		}
+		armed && fired && !dl.Armed() && got == -2
+	}
+}
 
 // PopWithinWaitsUpToD: a value pushed gap ms after the call is taken at
 // gap when gap is less than d, and no deadline sleeps on after it; when d

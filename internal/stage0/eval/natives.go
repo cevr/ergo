@@ -47,11 +47,12 @@ type native func(in *interp, fr *frame, at syntax.Node, fn *check.Func, args []V
 // uint8, sliceV, mapV, *record), func/N for a function it calls with N
 // arguments, T for a value it only passes on or reads whatever its type,
 // host:<pkg>.<Type> for a std host type's value (an actor, a listener),
-// and mut:<word> for a borrow. TestEveryNativeReadsItsDeclaration holds it
-// to the std declaration the native runs for, so a declaration that adds,
-// drops or moves a parameter fails the fast tier, not a run (EVAL-RAWPATH:
-// serve passed 8 arguments to a 9-parameter handler, send read a list
-// where the declaration had come to put a string).
+// and mut:<word> for a borrow. std http's test
+// RequestPartsReachTheirDeclaredPositions holds its serve and send
+// declarations to what their natives read, so a part moved under an
+// unchanged native fails there, not a run (EVAL-RAWPATH: serve passed 8
+// arguments to a 9-parameter handler, send read a list where the
+// declaration had come to put a string).
 type nativeTables struct {
 	std     map[string]native
 	goLib   map[string]native

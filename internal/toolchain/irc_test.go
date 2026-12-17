@@ -394,6 +394,230 @@ func TestSharedRootKeepsTheUsedLast(t *testing.T) {
 	}
 }
 
+// TestPatchedWorkTrimBoundsBytesAndOrphans checks that cache trim removes
+// orphaned work/<name> directories (whose dir/<name> is gone), preserves
+// held entries' work/<name>, and evicts oldest unlocked work/<name> trees by
+// used/<name> mtime until total work/ bytes are at or below the cap.
+//
+// This is a Go test rather than an Ergo test because it exercises
+// internal/toolchain's unexported trim pass (evict, evictWithWorkCap) and
+// OS flock holds (acquireHold), which are internal compiler-cache mechanics
+// outside Ergo language semantics.
+//
+// Mutant it catches: toolchain-patched-work-keeps-orphans.
+func TestPatchedWorkTrimBoundsBytesAndOrphans(t *testing.T) {
+	if !holds {
+		t.Skip("eviction needs a hold on this system")
+	}
+
+	// Default evict (4 GiB cap) sweeps orphaned work/<name> immediately.
+	t.Run("evict-sweeps-orphan", func(t *testing.T) {
+		dir := ircDir(t)
+		for _, name := range []string{"patched-keep", "patched-live"} {
+			entry := filepath.Join(dir, name, "goroot")
+			if err := os.MkdirAll(entry, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, name, holdName), nil, 0o444); err != nil {
+				t.Fatal(err)
+			}
+			if err := readOnly(filepath.Join(dir, name)); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(filepath.Join(PatchedWork(entry), "gocache"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(PatchedWork(entry), "gocache", "obj"), make([]byte, 64), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		orphanWork := filepath.Join(dir, "work", "patched-orphan")
+		if err := os.MkdirAll(filepath.Join(orphanWork, "sub"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(orphanWork, "sub", "stale.bin"), make([]byte, 128), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := evict(dir, "patched-keep", ircKeep); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Lstat(orphanWork); !os.IsNotExist(err) {
+			t.Fatalf("orphan work folder %s still exists (err=%v)", orphanWork, err)
+		}
+		for _, name := range []string{"patched-keep", "patched-live"} {
+			if _, err := os.Stat(filepath.Join(dir, "work", name, "gocache", "obj")); err != nil {
+				t.Fatalf("live work folder for %s was removed: %v", name, err)
+			}
+		}
+	})
+
+	// Seeded property against reference model: orphans, held locks, and LRU byte cap.
+	for seed := uint64(1); seed <= 20; seed++ {
+		r := rand.New(rand.NewPCG(seed, 19))
+		dir := ircDir(t)
+		count := 2 + r.IntN(8)
+		base := time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC)
+
+		at := map[string]time.Time{}
+		sizes := map[string]int64{}
+		heldMap := map[string]bool{}
+		var names []string
+		var releases []*entryHold
+		var liveTotal int64
+
+		for i := range count {
+			name := "patched-" + strconv.Itoa(i)
+			names = append(names, name)
+			entryDir := filepath.Join(dir, name)
+			goroot := filepath.Join(entryDir, "goroot")
+			if err := os.MkdirAll(goroot, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(entryDir, holdName), nil, 0o444); err != nil {
+				t.Fatal(err)
+			}
+			if err := readOnly(entryDir); err != nil {
+				t.Fatal(err)
+			}
+
+			workSub := filepath.Join(PatchedWork(goroot), "sub")
+			if err := os.MkdirAll(workSub, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			var sz int64
+			nfiles := 1 + r.IntN(3)
+			for f := range nfiles {
+				nbytes := 64 + r.IntN(512)
+				sz += int64(nbytes)
+				if err := os.WriteFile(filepath.Join(workSub, "f"+strconv.Itoa(f)), make([]byte, nbytes), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			sizes[name] = sz
+			liveTotal += sz
+
+			at[name] = base.Add(time.Duration(r.IntN(1000)) * time.Minute)
+			if r.IntN(4) == 0 {
+				os.Chtimes(entryDir, at[name], at[name]) // no used mark
+			} else {
+				os.MkdirAll(filepath.Join(dir, "used"), 0o755)
+				mark := filepath.Join(dir, "used", name)
+				if err := os.WriteFile(mark, nil, 0o644); err != nil {
+					t.Fatal(err)
+				}
+				os.Chtimes(mark, at[name], at[name])
+			}
+
+			if r.IntN(3) == 0 {
+				h, err := acquireHold(dir, name)
+				if err != nil {
+					t.Fatal(err)
+				}
+				releases = append(releases, h)
+				heldMap[name] = true
+			}
+		}
+
+		// Add 1..3 orphaned work/<name> trees with no matching dir/<name>.
+		nOrphans := 1 + r.IntN(3)
+		for j := range nOrphans {
+			oName := "patched-orphan-" + strconv.Itoa(j)
+			oDir := filepath.Join(dir, "work", oName, "nested")
+			if err := os.MkdirAll(oDir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(oDir, "blob"), make([]byte, 128+r.IntN(256)), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		keep := names[r.IntN(count)]
+		var capBytes int64
+		switch r.IntN(3) {
+		case 0:
+			capBytes = 0
+		case 1:
+			capBytes = liveTotal / 2
+		default:
+			capBytes = liveTotal + 100
+		}
+
+		// Reference model.
+		type cand struct {
+			name string
+			at   time.Time
+		}
+		var cands []cand
+		for _, name := range names {
+			if name == keep {
+				continue
+			}
+			cands = append(cands, cand{name, at[name]})
+		}
+		slices.SortFunc(cands, func(a, b cand) int {
+			if c := a.at.Compare(b.at); c != 0 {
+				return c
+			}
+			return strings.Compare(b.name, a.name)
+		})
+		want := map[string]bool{}
+		for _, name := range names {
+			want[name] = true
+		}
+		wantTotal := liveTotal
+		for _, c := range cands {
+			if wantTotal <= capBytes {
+				break
+			}
+			if heldMap[c.name] {
+				continue
+			}
+			delete(want, c.name)
+			wantTotal -= sizes[c.name]
+		}
+
+		err := evictWithWorkCap(dir, keep, count+1, capBytes)
+		for _, h := range releases {
+			h.release()
+		}
+		if err != nil {
+			t.Fatalf("seed %d: evictWithWorkCap: %v", seed, err)
+		}
+
+		workEntries, err := os.ReadDir(filepath.Join(dir, "work"))
+		if err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		var gotNames []string
+		for _, we := range workEntries {
+			gotNames = append(gotNames, we.Name())
+		}
+		slices.Sort(gotNames)
+		var wantNames []string
+		for name := range want {
+			wantNames = append(wantNames, name)
+		}
+		slices.Sort(wantNames)
+		if !slices.Equal(gotNames, wantNames) {
+			t.Fatalf("seed %d (keep=%s cap=%d live=%d): got work %q, want %q", seed, keep, capBytes, liveTotal, gotNames, wantNames)
+		}
+
+		gotTotal, err := dirBytes(filepath.Join(dir, "work"))
+		if err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		if gotTotal != wantTotal {
+			t.Fatalf("seed %d: got work bytes %d, want %d", seed, gotTotal, wantTotal)
+		}
+		// Live dir/<name> entries must remain untouched by work-only trim.
+		for _, name := range names {
+			if _, err := os.Lstat(filepath.Join(dir, name)); err != nil {
+				t.Fatalf("seed %d: live entry %s disappeared: %v", seed, name, err)
+			}
+		}
+	}
+}
+
 // raceChild is the variable that makes this test binary one of the two
 // processes of TestSharedRootRaceBuildsOnce.
 const raceChild = "ERGO_TOOLCHAIN_RACE_CHILD"

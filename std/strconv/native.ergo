@@ -186,6 +186,136 @@ func parseDecimal(s string, bits int) int64 fails Malformed | OutOfRange {
 	int64(n)
 }
 
+// parseCutoffTexts are the texts at and beside ParseInt's 64-bit cutoff:
+// MaxUint64's digits and their neighbours, each sign, and a non-digit
+// after them, which a read that stops a digit early answers OutOfRange
+// where Go answers Malformed.
+let parseCutoffTexts = []string{
+	"1844674407370955161",
+	"+1844674407370955161",
+	"-1844674407370955161",
+	"18446744073709551614",
+	"18446744073709551615",
+	"18446744073709551616",
+	"+18446744073709551615",
+	"-18446744073709551615",
+	"18446744073709551615a",
+	"-18446744073709551615a",
+	"18446744073709551610a",
+	"184467440737095516150x",
+}
+
+// ParseCutoffAgreesWithGo: every text at the cutoff reads as Go's ParseInt
+// reads it and as the reference does: MaxUint64's digits, the value below
+// them, each sign, and a digit and a non-digit after them, where an
+// overflow stops the read before the non-digit. A draw starts the walk,
+// and each case runs the whole table.
+law ParseCutoffAgreesWithGo(k int) {
+	let n = parseCutoffTexts.Len()
+	let start = ((k % n) + n) % n
+	for j in 0..n {
+		let s = parseCutoffTexts[(start+j)%n]
+		let want = referenceOutcome(s)
+		assert outcome(func() int64 fails Malformed | OutOfRange { try parseDecimal(s, 64) }) == want
+		assert want+" "+want == parseGo(s, 10, 64)
+	}
+	true
+}
+
+// maxUint64Text and int64LimitText are MaxUint64 and 2^63 in decimal, the
+// reference's bounds.
+let maxUint64Text = "18446744073709551615"
+let int64LimitText = "9223372036854775808"
+
+// parseDecimalReference is parseDecimal at 64 bits written from MaxUint64's
+// decimal text: a digit prefix past it is out of range at that digit and
+// stops the read, so later text goes unseen, and a prefix within it takes
+// the sign check. It shares no cutoff arithmetic with the body.
+func parseDecimalReference(s string) int64 fails Malformed | OutOfRange {
+	let mut i = 0
+	let mut neg = false
+	if s.Len() > 0 && (s[0] == '+' || s[0] == '-') {
+		neg = s[0] == '-'
+		i = 1
+	}
+	if i == s.Len() {
+		return Malformed{Text: s}
+	}
+	let mut prefix = ""
+	let mut over = false
+	for i < s.Len() && !over {
+		let c = s[i]
+		if c < '0' || c > '9' {
+			return Malformed{Text: s}
+		}
+		prefix = prefix + s.Slice(i, i+1)
+		if decimalCompare(prefix, maxUint64Text) > 0 {
+			over = true
+		} else {
+			i = i + 1
+		}
+	}
+	if over {
+		return OutOfRange{Text: s}
+	}
+	let cmp = decimalCompare(prefix, int64LimitText)
+	if (!neg && cmp >= 0) || (neg && cmp > 0) {
+		return OutOfRange{Text: s}
+	}
+	let mut u = uint64(0)
+	for j in 0..prefix.Len() {
+		u = u*uint64(10) + uint64(prefix[j]-'0')
+	}
+	if neg {
+		return signedOf(uint64(0) - u)
+	}
+	signedOf(u)
+}
+
+// referenceOutcome is parseDecimalReference's result as text, as outcome
+// writes it.
+func referenceOutcome(s string) string {
+	let n = parseDecimalReference(s) catch {
+	case Malformed as m:
+		return "Malformed " + m.Text
+	case OutOfRange as o:
+		return "OutOfRange " + o.Text
+	}
+	"ok " + formatInt(n, 10)
+}
+
+// decimalCompare orders non-negative decimal texts by value: -1, 0 or 1.
+func decimalCompare(a string, b string) int {
+	let x = trimDecimalZeros(a)
+	let y = trimDecimalZeros(b)
+	if x.Len() != y.Len() {
+		if x.Len() < y.Len() {
+			return -1
+		}
+		return 1
+	}
+	let mut i = 0
+	for i < x.Len() {
+		if x[i] != y[i] {
+			if x[i] < y[i] {
+				return -1
+			}
+			return 1
+		}
+		i = i + 1
+	}
+	0
+}
+
+// trimDecimalZeros is s without leading zeros (all zeros become empty).
+func trimDecimalZeros(s string) string {
+	let mut i = 0
+	for i < s.Len() && s[i] == '0' {
+		i = i + 1
+	}
+	s.Slice(i, s.Len())
+}
+
 // atoi is Go's Atoi. A text of fewer than 19 bytes holds at most 18
 // digits, which cannot overflow an int, so it takes one subtract and
 // compare per digit, as Go's own fast path; a longer one goes through
@@ -414,6 +544,14 @@ func litOf(s string, kind int) string {
 law ParseAgreesWithGo(s string, kind int, base int, bits int) {
 	assert parseBody(litOf(s, kind), parseBase(base), ((bits%65)+65)%65) == parseGo(litOf(s, kind), parseBase(base), ((bits%65)+65)%65)
 	true
+}
+
+// ParseIntOneBitNegativeOverflowClamps: "-77" at 1 bit overflows the
+// unsigned read, which clamps to the largest 1-bit value 1; the sign
+// check then reads it as -1, as Go does. Clamping to 2^63 instead
+// fails OutOfRange.
+test ParseIntOneBitNegativeOverflowClamps {
+	assert outcome(func() int64 fails Malformed | OutOfRange { try parseInt("-77", 0, 1) }) == "ok -1"
 }
 
 func parseBase(base int) int {
@@ -757,7 +895,7 @@ func quoteGo(t string, r rune, k int) string {
 
 // QuoteAgreesWithGo: quote, quoteRune and unquote equal Go's strconv on
 // texts of every escape branch and on literals in each quote, the
-// unprintable runes of this toolchain's tables (TestUnicodeTablesAreCurrent)
+// unprintable runes of the tables std/utf8/cmd/unicodegen writes
 // included.
 law QuoteAgreesWithGo(s string, ks []int, r rune, k int) {
 	assert quoteBody(quoteText(s, ks), r, k) == quoteGo(quoteText(s, ks), r, k)

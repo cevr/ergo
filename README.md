@@ -93,26 +93,27 @@ Instructions per unit of work, Ergo's against Go written by hand with the same a
 
 ## Go is the platform
 
-Ergo compiles to Go: Go's runtime, Go's garbage collector, one Go binary. A Go module stays a Go module: `go.mod` and `go.sum` sit beside `ergo.mod`, `ergo get` runs `go get`, and `import go` makes a Go package's exported declarations callable, its errors arriving as failures the signature must list. [admit](examples/admit) uses `golang.org/x/sync/semaphore`:
+Ergo compiles to Go: Go's runtime, Go's garbage collector, one Go binary. A Go module stays a Go module: `go.mod` and `go.sum` sit beside `ergo.mod`, `ergo get` runs `go get`, and `import go` makes a Go package's exported declarations callable, its errors arriving as failures the signature must list. Go's standard-library bindings are embedded, and `ergo bind go` writes a module's.
 
-<!-- quote examples/admit/semaphore/semaphore.ergo 9,47-52 -->
+[admit](examples/admit)'s gate has `golang.org/x/sync/semaphore`'s shape (`TryAcquire`, `Acquire`, `Release`) and needs no Go package: it is an Ergo machine:
+
+<!-- quote examples/admit/semaphore/semaphore.ergo 6-7,26-29 -->
 ```go
-import go golang.org/x/sync/semaphore
+// golang.org/x/sync/semaphore.Weighted (TryAcquire, Acquire, Release) is the
+// shape; this gate is Ergo alone.
 …
-func Wait(g Gate, n int) fails jobs.Stopped needs go.Foreign {
-	g.w.Acquire(int64(n)) catch {
-	case go.Error:
-		return jobs.Stopped
-	}
-}
+// Signal is one step of the gate, named after Go's semaphore: TryAcquire for a
+// Take, Acquire for a Wait, Release for a Give, Claim by the waiter a Release
+// woke, and Cancel for a stopped waiter.
+type Signal = TryAcquire{N int} | Acquire{N int, Wake sync.Latch} | Release{N int} | Claim{ID int} | Cancel{ID int}
 ```
 
-`ergo bind go golang.org/x/sync/semaphore` writes the binding the checker reads. Drop the `catch`, and Go's error is caught at build time:
+When a Go package is what you need, `import go strconv` makes `strconv.Atoi` callable, and a `go.Error` the row does not list is refused at build time:
 
 <!-- shows site/examples/testdata/refused/go-error -->
 ```console
-$ ergo diagnostics semaphore
-semaphore/semaphore.ergo:48:2: error S101: {go.Error} escapes function Wait, whose error row {jobs.Stopped} does not list it; write: func Wait(g Gate, n int) fails jobs.Stopped | go.Error needs go.Foreign
+$ ergo diagnostics parse.ergo
+parse.ergo:5:2: error S101: {go.Error} escapes function Parse, whose error row {} does not list it; write: func Parse(s string) int fails go.Error
 ```
 
 ## TypeScript reads Ergo types

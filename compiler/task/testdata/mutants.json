@@ -1,0 +1,53 @@
+{
+  "about": "compiler/task: the generator graph of a workspace, Node reads/writes and Order with a typed Cycle failure, ported from internal/task/task.go and gen.go edgesOf/orderOf (TASK-GRAPH-AND-KEYS-ARE-AN-ERGO-PACKAGE-P1).",
+  "mutants": [
+    {
+      "name": "task-order-folder-prefix-edge-dropped",
+      "origin": "TASK-GRAPH-AND-KEYS-ARE-AN-ERGO-PACKAGE-P1",
+      "file": "compiler/task/order.ergo",
+      "decl": "matchesRead",
+      "from": "\t\treturn strings.HasPrefix(w, dir+\"/\")\n",
+      "to": "\t\treturn false\n",
+      "rule": "A writer of a file in a folder a reader reads runs before that reader: dropping the folder-prefix edge lets a gen/-reader declared first run before the writer of gen/x.txt.",
+      "killers": [
+        "compiler/task:law:TaskOrderRunsAWriterBeforeItsReader"
+      ]
+    },
+    {
+      "name": "task-order-cycle-returns-the-partial-order",
+      "origin": "TASK-GRAPH-AND-KEYS-ARE-AN-ERGO-PACKAGE-P1",
+      "file": "compiler/task/order.ergo",
+      "decl": "Order",
+      "from": "\t\t\treturn Cycle{Names: cycleNames(nodes, adj)}\n",
+      "to": "\t\t\treturn out\n",
+      "rule": "A cyclic graph fails Cycle naming exactly the nodes on a cycle: returning the partial order built so far instead of failing hides the cycle.",
+      "killers": [
+        "compiler/task:law:TaskOrderRunsAWriterBeforeItsReader"
+      ]
+    },
+    {
+      "name": "task-key-argv-left-out",
+      "origin": "TASK-GRAPH-AND-KEYS-ARE-AN-ERGO-PACKAGE-P2",
+      "file": "compiler/task/key.ergo",
+      "decl": "Key",
+      "from": "\t\tparts = parts.Append(\"arg \" + a)\n",
+      "to": "\t\tlet _ = a\n",
+      "rule": "A node's argv is the command it runs: leaving the arguments out of the key serves a rebuilt command the result of an old one.",
+      "killers": [
+        "compiler/task:law:TaskKeyChangesExactlyWhenAReadChanges"
+      ]
+    },
+    {
+      "name": "task-affected-skips-downstream-readers",
+      "origin": "SELFHOST-TASK-LIST-READS-THE-TASK-TREE-P1",
+      "file": "compiler/task/affected.ergo",
+      "decl": "Affected",
+      "from": "\tlet mut changed = true\n",
+      "to": "\tlet mut changed = false\n",
+      "rule": "What runs after an affected node is affected: skipping the edge-propagation fixed point marks only the directly moved node and leaves its downstream readers out.",
+      "killers": [
+        "compiler/task:law:AffectedPropagatesAlongWriteToReadEdges"
+      ]
+    }
+  ]
+}

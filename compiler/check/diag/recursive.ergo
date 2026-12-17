@@ -91,6 +91,42 @@ func RecursiveRecords(k []syntax.Parsed) []Diag {
 	out
 }
 
+func recursiveOf(src string) []Diag {
+	RecursiveRecords([]syntax.Parsed{syntax.Parse(src)})
+}
+
+// RecursiveRecordByValueIsRefused: records that contain each other by
+// value have no finite size (S108); a slice of itself adds no edge and
+// is clean. Seed n picks the shape and the self-record's name.
+law RecursiveRecordByValueIsRefused(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let shape = m % 3
+	let name = []string{"Node", "Tree", "List"}[m/3%3]
+	let src = if shape == 0 {
+		"type \(name) { next \(name), v int }\n"
+	} else if shape == 1 {
+		"type A { b B }\n\ntype B { a A }\n"
+	} else {
+		"type \(name) { kids []\(name) }\n"
+	}
+	let got = recursiveOf(src)
+	if shape == 0 {
+		let mut ok = got.Len() == 1
+		for g in got {
+			ok = ok && g.Code == CodeType && g.Message == "\(name) contains itself by value, through its fields or tuple elements; its size would be infinite (types.md, Structs 4)"
+		}
+		ok
+	} else if shape == 1 {
+		let mut ok = got.Len() == 1
+		for g in got {
+			ok = ok && g.Code == CodeType && g.Message == "A contains itself by value with B, through its fields or tuple elements; its size would be infinite (types.md, Structs 4)"
+		}
+		ok
+	} else {
+		got.Len() == 0
+	}
+}
+
 func valueEdges(p syntax.Parsed, index Map[string, int], ty dense.ID[syntax.Node], out mut []int) {
 	match syntax.ViewOf(p.Tree, ty) {
 	case syntax.Name:

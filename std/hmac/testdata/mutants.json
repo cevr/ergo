@@ -1,0 +1,17 @@
+{
+  "about": "Mutants of std hmac, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "hmac-sha1-and-sha1-uses-a-128-byte-block",
+      "origin": "wf10 STD-HMAC-SHA1-AND-KEYED-SUMS-HAVE-ERGO-ROWS r1",
+      "file": "std/hmac/native.ergo",
+      "decl": "block1",
+      "from": "let block1 = 64",
+      "to": "let block1 = 128",
+      "rule": "SHA-1's block is 64 bytes, as RFC 3174 section 4 and Go's crypto/sha1.",
+      "killers": [
+        "std/hmac:law:KeyedFormsAgreeWithGo"
+      ]
+    }
+  ]
+}

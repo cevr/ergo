@@ -1374,7 +1374,7 @@
       "name": "v9-note-long-body",
       "file": "modules/orchestrate/orchestrate/note.ergo",
       "from": "\tif utf8.RuneCount(c.Body) > MaxNoteRunes {",
-      "to": "\tif c.Body.Len() > MaxNoteRunes * 4 {",
+      "to": "\tif c.Body.Len()+utf8.RuneCount(\"\") > MaxNoteRunes*4 {",
       "rule": "A note's body is at most 400 characters, counted as characters: NoteChecks.",
       "killers": [
         "modules/orchestrate/orchestrate:law:NoteChecks"
@@ -1390,7 +1390,7 @@
       "name": "v9-decision-no-default-review",
       "file": "modules/orchestrate/orchestrate/decide.ergo",
       "from": "\t\t\t\tReviewBy:   json.Present[string]{reviewBy},",
-      "to": "\t\t\t\tReviewBy:   json.Absent,",
+      "to": "\t\t\t\tReviewBy:   if reviewBy == reviewBy { json.Absent } else { json.Present[string]{reviewBy} },",
       "rule": "A decision recorded without a review time is looked at seven days on: NoteChecks.",
       "killers": [
         "modules/orchestrate/orchestrate:law:NoteChecks"
@@ -1502,7 +1502,7 @@
       "name": "v10-review-never-past",
       "file": "modules/orchestrate/orchestrate/leftover.ergo",
       "from": "\t\tif time.UnixSeconds(at) <= now { \"past review\" } else { \"\" }\n",
-      "to": "\t\tif false { \"past review\" } else { \"\" }\n",
+      "to": "\t\tif false && time.UnixSeconds(at) <= now { \"past review\" } else { \"\" }\n",
       "rule": "A thing whose review time is not ahead is left over: NothingIsLeftOverUnseen against the model.",
       "killers": [
         "modules/orchestrate/orchestrate:law:NothingIsLeftOverUnseen"
@@ -2019,6 +2019,42 @@
           "examples:modules/orchestrate"
         ]
       }
+    },
+    {
+      "name": "orch-memory-seq-before-append",
+      "origin": "wf10 TESTS-SMALL-TREES-1-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/orchestrate/memory/store.ergo",
+      "decl": "Execute",
+      "from": "(execOK{Result: orchestrate.ExecuteResult{Seq: nextLog.Len(), Events: events, Duplicate: false}}, book{state: nextState, log: nextLog})",
+      "to": "(execOK{Result: orchestrate.ExecuteResult{Seq: b.log.Len(), Events: events, Duplicate: false}}, book{state: nextState, log: nextLog})",
+      "rule": "Concurrent commands on the memory store answer as some sequential order of the story does: each accepted command's Seq is the log's length after its events.",
+      "killers": [
+        "modules/orchestrate/memory:OrchestrateStoreConcurrentLinearizable"
+      ]
+    },
+    {
+      "name": "orch-service-bare-host-malformed",
+      "origin": "wf10 TESTS-SMALL-TREES-1-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/orchestrate/orchestrate/api.ergo",
+      "decl": "NewService",
+      "from": "Service{store: store, clock: clock, host: unconfiguredHost, git: unconfiguredGit,",
+      "to": "Service{store: store, clock: clock, host: failingHost{failMalformed: true, target: \"host\", reason: \"x\"}, git: unconfiguredGit,",
+      "rule": "A service built with no host answers host queries as Unavailable, not as a malformed reading.",
+      "killers": [
+        "modules/orchestrate/memory:ServiceHostTelemetryWiring"
+      ]
+    },
+    {
+      "name": "orch-host-limit-unbounded",
+      "origin": "wf10 TESTS-SMALL-TREES-1-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/orchestrate/orchestrate/service_host.ergo",
+      "decl": "parseProcessLimit",
+      "from": "if n.Value < 1 || n.Value > maxProcessLimit {",
+      "to": "if n.Value < 1 {",
+      "rule": "A process limit above maxProcessLimit is refused as InvalidInput on the field limit.",
+      "killers": [
+        "modules/orchestrate/orchestrate:HostTelemetryQueriesAndErrors"
+      ]
     }
   ]
 }

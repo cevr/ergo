@@ -31,6 +31,15 @@ func Clone[K comparable, V](m Map[K, V]) Map[K, V] { m.Clone() }
 // Rust's HashMap::with_hasher.
 func Using[K comparable, V any, H Hashing[K]](by H) Map[K, V, H] { MakeMap[K, V, H](by) }
 
+// UsingCustomEqAndHashFindsKey: a Map made by Using names its provider,
+// and it keeps each key it put with its value, under that provider's
+// equality and hash, and holds no other key.
+law UsingCustomEqAndHashFindsKey(a string, v int) {
+	let mut m = Using[string, int, Structural[string]](Structural[string])
+	m = m.Put(a, v)
+	m.Get(a) == option.Some[int]{Value: v} && m.Get(a+"x") != option.Some[int]{Value: v} && m.Len() == 1
+}
+
 // GetOr is the value of k in m, or def when m has no key k: Effect's
 // HashMap.get then Option.getOrElse, and Go's comma-ok read with a
 // default.

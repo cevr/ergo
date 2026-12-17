@@ -1,0 +1,64 @@
+// Lanes is queue.Lanes over scripts/lanework/lanework.sh: create makes a
+// copy-on-write workspace of the main checkout, checked to stand at its
+// base, and remove takes one away only when its tree is clean.
+
+import exec
+import landqueue/queue
+import strings
+
+// Lanes runs script (lanework.sh) with sh through run, keeps its
+// workspaces at dir/<name>, and reads them with git.
+type Lanes { git Git, run exec.Runner, script string, dir string } implements queue.Lanes
+
+// NewLanes is the workspaces script makes in dir, read with g.
+func NewLanes(g Git, run exec.Runner, script string, dir string) Lanes {
+	Lanes{git: g, run: run, script: script, dir: strings.TrimSuffix(dir, "/")}
+}
+
+// LaneDir is where l keeps the workspace name.
+func LaneDir(l Lanes, name string) string { l.dir + "/" + name }
+
+func script(l Lanes, args []string) exec.Result fails queue.GitFailed {
+	l.run.Run(exec.New("sh", []string{l.script}.Concat(args))) catch {
+	case exec.NotFound:
+		return queue.GitFailed{Reason: "sh is not on PATH"}
+	case exec.Denied as d:
+		return queue.GitFailed{Reason: "\(l.script) may not run: \(d.Name)"}
+	case exec.Failed as f:
+		return queue.GitFailed{Reason: "\(l.script): \(f.Reason)"}
+	}
+}
+
+// Create runs lanework.sh create name base, and is the workspace's path
+// once its HEAD is base's commit: a workspace somewhere else, or at
+// another commit, fails GitFailed (v5/myrunC.sh's check).
+func Create(l Lanes, name string, base string) queue.Workspace fails queue.GitFailed {
+	let r = try script(l, []string{"create", name, base})
+	if r.Status != 0 {
+		return queue.GitFailed{Reason: "\(l.script) create \(name) \(base): exit \(r.Status): \(strings.TrimSpace(r.Stderr))"}
+	}
+	let out = lines(r.Stdout)
+	let path = if out.Len() == 0 { "" } else { strings.TrimSpace(out[out.Len()-1]) }
+	if path != LaneDir(l, name) {
+		return queue.GitFailed{Reason: "\(l.script) made \(path), not \(LaneDir(l, name))"}
+	}
+	let want = try resolve(l.git, path, base)
+	let head = try Head(l.git, path)
+	if head != want {
+		return queue.GitFailed{Reason: "the workspace \(path) is at \(head), not at its base \(base) (\(want))"}
+	}
+	queue.Workspace{Name: name, Dir: path}
+}
+
+// RemoveIfClean runs lanework.sh remove name --force only when the
+// workspace is clean (but for ?? bin); a dirty one stays and is false.
+func RemoveIfClean(l Lanes, name string) bool fails queue.GitFailed {
+	if !try IsClean(l.git, LaneDir(l, name)) {
+		return false
+	}
+	let r = try script(l, []string{"remove", name, "--force"})
+	if r.Status != 0 {
+		return queue.GitFailed{Reason: "\(l.script) remove \(name): exit \(r.Status): \(strings.TrimSpace(r.Stderr))"}
+	}
+	true
+}

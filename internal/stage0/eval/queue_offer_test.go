@@ -10,8 +10,8 @@ import (
 // offerProbe holds queue's send strategies (stdlib.md, PubSub and send
 // strategies) as tests the evaluator runs: Offer keeps the oldest values
 // and fails Full past the capacity, and Slide keeps the newest. The same
-// laws run in a test build in lower's TestStdPubsubLawsRun; this is the
-// check-time evaluator's Offer (tasks.go) against them.
+// laws run in std/queue; this is the check-time evaluator's Offer
+// (tasks.go) against them.
 const offerProbe = `import queue
 
 test Dropping(xs []int, c int) {

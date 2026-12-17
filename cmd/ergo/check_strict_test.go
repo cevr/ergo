@@ -85,3 +85,69 @@ type Counter machine[Count, Signal] {
 		t.Fatalf("check --strict of a sampled always law: %v, want exit 1 naming law Counter.Small alone", err)
 	}
 }
+
+// TestCheckStrictGivesEachLawItsOwnStepBudget: under --strict each law
+// has its own step budget, so a decidable law after a heavy one is
+// decided, and a law no budget decides does not stop the laws after it:
+// --strict names only the undecided law. Plain check keeps the shared
+// package pool and exits 0. The smallest repro of 2026-12-10: check
+// --strict named law SecondLight not decided, the package's evaluation
+// used its step pool. Kills check-strict-shares-package-step-pool and
+// check-strict-own-budget-keeps-the-pool.
+func TestCheckStrictGivesEachLawItsOwnStepBudget(t *testing.T) {
+	t.Setenv("ERGO_DEV", "off")
+	t.Setenv("ERGO_LAWCACHE", "off")
+	// Each case of Heavy spends less than the 5000 steps and its cases
+	// together far more.
+	decidable := `func spin(n int) int {
+	let mut s = 0
+	for i in 0..200 {
+		s = s + i
+	}
+	return s
+}
+
+law Heavy(n int) { spin(n) >= 0 }
+
+law Light(n int) { n+0 == n }
+`
+	endless := `
+func forever(n int) bool {
+	let mut i = n
+	for i >= 0 {
+		i = i + 1
+	}
+	return true
+}
+
+law Endless(n int) { forever(n) }
+
+law LightToo(n int) { n*1 == n }
+`
+	dir := t.TempDir()
+	two := filepath.Join(dir, "two.ergo")
+	four := filepath.Join(t.TempDir(), "four.ergo")
+	if err := os.WriteFile(two, []byte(decidable), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(four, []byte(decidable+endless), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	steps := []string{"--eval-steps", "5000"}
+	if err := checkCommand(append([]string{two, "--strict"}, steps...)); err != nil {
+		t.Fatalf("check --strict of two decidable laws: %v, want exit 0", err)
+	}
+	err := checkCommand(append([]string{four, "--strict"}, steps...))
+	var exit exitStatusError
+	if !errors.As(err, &exit) || exit.code != 1 || !strings.Contains(exit.message, "law Endless (incomplete") {
+		t.Fatalf("check --strict with a never-ending law: %v, want exit 1 naming law Endless", err)
+	}
+	for _, decided := range []string{"law Light ", "law LightToo "} {
+		if strings.Contains(exit.message, decided) {
+			t.Errorf("check --strict named a decidable law %q: %s", strings.TrimSpace(decided), exit.message)
+		}
+	}
+	if err := checkCommand(append([]string{four}, steps...)); err != nil {
+		t.Fatalf("plain check: %v, want exit 0", err)
+	}
+}

@@ -10,7 +10,7 @@
       "to": "\t\t\tif true {\n",
       "rule": "OffersIn excludes disabled controls under disabled Fieldsets or disabled Semantic nodes (OffersArePlayable).",
       "killers": [
-        "internal/stage0/stdlib/pkgs:TestStdUIExploreOffersArePlayable"
+        "std/ui:law:OffersArePlayable"
       ]
     },
     {
@@ -22,7 +22,7 @@
       "to": "\ttry Play(h, []Act{act})\n",
       "rule": "Explore calls Settle(h) after playing each act before snapshotting state and stepping temporal properties (ExploreSettlesBeforeChecking).",
       "killers": [
-        "internal/stage0/stdlib/pkgs:TestStdUIExploreSettlesBeforeChecking"
+        "std/ui:law:ExploreSettlesBeforeChecking"
       ]
     },
     {
@@ -32,9 +32,9 @@
       "decl": "exploreEnd",
       "from": "\t\treturn temporal.Idle\n",
       "to": "\t\treturn temporal.Cut\n",
-      "rule": "When no offers remain and nothing is pending, Explore closes temporal residuals with temporal.Idle rather than temporal.Cut (ExploreEndsIdleWhenExhausted).",
+      "rule": "When no offers remain and nothing is pending, Explore closes temporal residuals with temporal.Idle rather than temporal.Cut (IdleEndIsNotReportedAsCut).",
       "killers": [
-        "internal/stage0/stdlib/pkgs:TestStdUIExploreEndsIdleWhenExhausted"
+        "std/ui:IdleEndIsNotReportedAsCut"
       ]
     },
     {
@@ -46,7 +46,7 @@
       "to": "\t\tFillIn{At: x.At, Text: \"\"}\n",
       "rule": "Found.Script preserves the exact drawn Text of every played FillIn act so findings replay identically (FindingsReplay).",
       "killers": [
-        "internal/stage0/stdlib/pkgs:TestStdUIExploreFindingsReplay"
+        "std/ui:law:FindingsReplay"
       ]
     },
     {
@@ -55,10 +55,10 @@
       "file": "std/ui/explore.ergo",
       "decl": "filterSwarm",
       "from": "\tif out.Len() == 0 {\n\t\treturn offersOfKind(offers, offers[0].Kind)\n\t}\n",
-      "to": "\tlet _ = offersOfKind(offers, offers[0].Kind)\n",
-      "rule": "Swarm subsetting never leaves zero offers when the screen has at least one actionable offer (SwarmNeverLeavesNone).",
+      "to": "\tif out.Len() == 0 {\n\t\treturn out\n\t}\n",
+      "rule": "Swarm subsetting never leaves zero offers when the screen has at least one actionable offer: the mask-0 draw takes the fallback pick of 1 offer, not the empty subset (SwarmNeverLeavesEmptyOffers).",
       "killers": [
-        "internal/stage0/stdlib/pkgs:TestStdUIExploreSwarmNeverLeavesNone"
+        "std/ui:law:SwarmNeverLeavesEmptyOffers"
       ]
     },
     {
@@ -70,7 +70,7 @@
       "to": "\t\tif existing == \"\" {\n\t\t\treturn seen\n\t\t}\n",
       "rule": "Covered (state, act) pairs are deduplicated so repeated transitions never overcount Clean.Covered (CoveredPairsNeverOvercount).",
       "killers": [
-        "internal/stage0/stdlib/pkgs:TestStdUIExploreCoveredPairsNeverOvercount"
+        "std/ui:law:CoveredPairsNeverOvercount"
       ]
     },
     {
@@ -121,6 +121,40 @@
       "rule": "Runes advances by each decoded rune's UTF-8 byte length so multi-byte code points are not split (BoxStyleAndRunesAgree).",
       "killers": [
         "std/ui:law:BoxStyleAndRunesAgree"
+      ]
+    },
+    {
+      "name": "ui-block-committed-specs",
+      "origin": "wf10 corpus NS2c fix 5",
+      "file": "std/ui/stats.ergo",
+      "from": "\t\tc = c + nodesOf(f, f.specs[i])\n",
+      "to": "\t\tlet _ = i\n\t\tc = c + 1\n",
+      "rule": "Committed counts each node a block spec stands for.",
+      "killers": [
+        "std/ui:law:CommittedCountsSkippedComponentSubtreeNodes"
+      ]
+    },
+    {
+      "name": "ui-group-args-kept-returns-zero",
+      "origin": "W1214D UI-GROUP-ARGS-SPEC",
+      "file": "std/ui/group.ergo",
+      "from": "func GroupsKept[E](f mut Frame[E]) int { argsHeld(f.args) }\n",
+      "to": "func GroupsKept[E](f mut Frame[E]) int { 0 }\n",
+      "rule": "GroupsKept is how many argument slots the frame's GroupArgs holds, one per kept group (GroupArgsAgreeWithGo).",
+      "killers": [
+        "std/ui:law:GroupArgs.GroupArgsAgreeWithGo"
+      ]
+    },
+    {
+      "name": "ui-group-args-free-leaks-fresh-impure-slot",
+      "origin": "W1214D UI-GROUP-ARGS-SPEC",
+      "file": "std/ui/group.ergo",
+      "decl": "keepGroups",
+      "from": "\t\t} else if g.fresh {\n\t\t\targsFree(f.args, g.slot)\n\t\t}\n",
+      "to": "\t\t} else if g.fresh {\n\t\t}\n",
+      "rule": "Commit frees the slot of a fresh group that read state, so it is not kept (GroupArgsAgreeWithGo).",
+      "killers": [
+        "std/ui:law:GroupArgs.GroupArgsAgreeWithGo"
       ]
     }
   ]

@@ -74,6 +74,27 @@ func Parse(unit string) Command {
 	}
 }
 
+// ParseReadsEachHubWordAsItsOwnSignal: each hub command word parses to its
+// own hub signal, and an empty line is unknown.
+law ParseReadsEachHubWordAsItsOwnSignal(pick uint8) {
+	match pick {
+	case 0:
+		Parse("next") == ToHub{S: stack.Next}
+	case 1:
+		Parse("prev") == ToHub{S: stack.Prev}
+	case 2:
+		Parse("search") == ToHub{S: stack.Search}
+	case 3:
+		Parse("close") == ToHub{S: stack.Close}
+	case 4:
+		Parse("deploy") == ToHub{S: stack.Deploy}
+	case 5:
+		Parse("type abc") == ToHub{S: stack.Type{Text: "abc"}}
+	case 6, _:
+		Parse("") == Unknown{Line: ""}
+	}
+}
+
 func names(parts []stack.Part) string {
 	let mut out = []string{}
 	for i, it in parts {

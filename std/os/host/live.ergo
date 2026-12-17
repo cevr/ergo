@@ -31,24 +31,21 @@ func NewHost() Host needs Ambient {
 		live:     hostOnly,
 		cores:    if c > 0 { c } else { 1 },
 		pageSize: ps,
-		readFile: func(path string) string fails fs.NotFound | fs.Denied | fs.Failed { try fs.ReadFile(f, path) },
-		readDir:  func(path string) []string fails fs.NotFound | fs.Denied | fs.Failed { try fs.ReadDir(f, path) },
+		readFile: func(path string) string fails fs.NotFound | fs.Denied | fs.Failed { try f.ReadFile(path) },
+		readDir:  func(path string) []string fails fs.NotFound | fs.Denied | fs.Failed { try f.ReadDir(path) },
 	}
 }
 
 // Status collects CPU core count, /proc/loadavg averages, /proc/meminfo
 // physical memory metrics, and capacity statistics for every path in volumes.
 func Status(h Host, volumes []string) Status fails Unavailable | Malformed needs Ambient {
-	let loadRaw = try readHostFile(h, "/proc/loadavg")
+	let loadRaw = try h.readHostFile("/proc/loadavg")
 	let load = try ParseLoadAvg(loadRaw)
-	let memRaw = try readHostFile(h, "/proc/meminfo")
+	let memRaw = try h.readHostFile("/proc/meminfo")
 	let mem = try ParseMeminfo(memRaw)
 	let mut vols = slices.WithCapacity[Volume](volumes.Len())
 	for path in volumes {
-		let info = hostfs.Statfs(path) catch {
-		case go.Error as err:
-			return Unavailable{Target: path, Reason: err.Text}
-		}
+		let info = try statfsBody(path)
 		if info.Total < int64(0) || info.Free < int64(0) || info.Available < int64(0) || info.Free > info.Total || info.Available > info.Total {
 			return Malformed{Source: "statfs:" + path, Reason: "filesystem free or available bytes exceed total"}
 		}
@@ -85,7 +82,7 @@ func Processes(h Host) []Process fails Unavailable | Malformed {
 			continue
 		}
 		let dir = "/proc/" + name
-		match try readOneProcess(h, dir) {
+		match try h.readOneProcess(dir) {
 		case option.Some[Process] as p:
 			out = out.Append(p.Value)
 		case option.None:
@@ -186,8 +183,8 @@ func noVolume() option.Option[Volume] {
 }
 
 func probeMountVolume(mountPoint string) option.Option[Volume] fails Malformed needs Ambient {
-	let info = hostfs.Statfs(mountPoint) catch {
-	case go.Error:
+	let info = statfsBody(mountPoint) catch {
+	case Unavailable:
 		return noVolume()
 	}
 	if info.Total < int64(0) || info.Free < int64(0) || info.Available < int64(0) || info.Free > info.Total || info.Available > info.Total {
@@ -206,7 +203,7 @@ func probeMountVolume(mountPoint string) option.Option[Volume] fails Malformed n
 }
 
 func readMountinfos(h Host) []MountInfo fails Unavailable | Malformed needs Ambient {
-	let raw = try readHostFile(h, "/proc/self/mountinfo")
+	let raw = try h.readHostFile("/proc/self/mountinfo")
 	try ParseMountinfo(raw)
 }
 
@@ -267,7 +264,7 @@ func Mounts(h Host) []Mount fails Unavailable | Malformed needs Ambient {
 	if hostos.Current().OS == "darwin" {
 		return try readDarwinMounts()
 	}
-	let infos = try readMountinfos(h)
+	let infos = try h.readMountinfos()
 	let mut out = slices.WithCapacity[Mount](infos.Len())
 	for info in infos {
 		let vol = try probeMountVolume(info.MountPoint)
@@ -298,7 +295,7 @@ func MountForPath(h Host, path string) Mount fails Unavailable | NotFound | Malf
 		let mounts = try readDarwinMounts()
 		return try ResolveMount(mounts, target)
 	}
-	let infos = try readMountinfos(h)
+	let infos = try h.readMountinfos()
 	let mut stubs = slices.WithCapacity[Mount](infos.Len())
 	for info in infos {
 		stubs = stubs.Append(Mount{Info: info, Volume: noVolume()})

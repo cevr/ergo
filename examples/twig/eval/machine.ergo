@@ -167,14 +167,61 @@ func model(e syntax.Expr) Model {
 				if b.N == 0 { ByZero } else { Folded{N: a.N / b.N} }
 			case syntax.Mod:
 				if b.N == 0 { ByZero } else { Folded{N: a.N % b.N} }
-			case _:
+			case syntax.Lt, syntax.Le, syntax.Gt, syntax.Ge, syntax.Eq, syntax.Ne, syntax.And, syntax.Or:
 				ByZero
 			}
 		case (_, _):
 			ByZero
 		}
-	case _:
+	case syntax.FloatLit, syntax.StrLit, syntax.BoolLit, syntax.NilLit, syntax.Name, syntax.Call, syntax.Index, syntax.Field, syntax.ListLit, syntax.RecLit, syntax.FnLit:
 		ByZero
+	}
+}
+
+// runSource is what src prints and whether it finished: a source that
+// does not parse or resolve prints nothing and did not finish.
+func runSource(src string) (string, bool) {
+	let stmts = syntax.Parse(src) catch {
+	case syntax.LexError, syntax.ParseError:
+		return ("", false)
+	}
+	let p = resolve.Resolve(stmts) catch {
+	case resolve.ResolveError:
+		return ("", false)
+	}
+	let r = Run(p)
+	(r.Out, r.End == Finished)
+}
+
+// boolText is the text print writes for b.
+func boolText(b bool) string {
+	if b { "true" } else { "false" }
+}
+
+// pickString is a drawn string of plain bytes.
+func pickString() string needs rand.Random {
+	let xs = []string{"", "a", "ab", "b", "zz"}
+	xs[rand.Random.IntN(xs.Len())]
+}
+
+// ReusedFramesStartNil: a call prints what the model computes for its
+// arguments and then nil, for a function of a block that calls a function
+// the block binds before the let of the name it reads. Its frame reuses
+// the freed frame of the first call: the name it reads was not yet let,
+// so it is nil, never the earlier call's value in that slot.
+law ReusedFramesStartNil(seed int) {
+	with context { rand.Random: rand.Seeded(bits.Unsigned64(int64(seed))) } {
+		for _ in 0..5 {
+			let x = rand.Random.IntN(50)
+			let y = rand.Random.IntN(50)
+			let want = (x + y) * 2
+			let src = "fn g(aa, bb) {\n\tlet cc = aa + bb\n\tlet kk = cc * 2\n\treturn kk\n}\nfn h(pp) {\n\tlet rr = ii()\n\tlet ww = pp\n\tfn ii() {\n\t\treturn ww\n\t}\n\treturn rr\n}\nprint(g(\(x), \(y)))\nprint(h(40))\n"
+			let (out, finished) = runSource(src)
+			if !finished || out != "\(want)\nnil\n" {
+				return false
+			}
+		}
+		true
 	}
 }
 

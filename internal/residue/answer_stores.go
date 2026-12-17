@@ -2,8 +2,8 @@ package residue
 
 import (
 	"bytes"
+	"fmt"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"strings"
 )
@@ -13,7 +13,7 @@ import (
 // test result cache.
 var answerStoreCall = regexp.MustCompile(`lawcache\.(Open|Memory)\(|WarmLookup\(|[cC]ache\.Result\(`)
 
-// AnswerStoresHaveARow is the guard of docs/testing.md's table, "Every
+// AnswerStoresHaveARow is the guard of testdata/answer-stores.txt, "Every
 // store an answer can come from" (AFFECTED-BY-DEFAULT r6): every Go file
 // outside the tests that opens a store of kept answers or reads a kept
 // result is named in that table, so a new store gets a row, its key and
@@ -24,16 +24,11 @@ func AnswerStoresHaveARow(t TB) {
 		t.Fatalf("git rev-parse: %v", err)
 	}
 	repo := strings.TrimSpace(string(root))
-	doc, err := readFile(filepath.Join(repo, "docs", "testing.md"))
+	table, err := readFile("testdata/answer-stores.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, table, ok := strings.Cut(string(doc), "### Every store an answer can come from")
-	if !ok {
-		t.Fatal(`docs/testing.md has no section "Every store an answer can come from"`)
-	}
-	table, _, _ = strings.Cut(table, "\n## ")
-	found := 0
+	var stores []string
 	for _, name := range worktreeFiles(t, repo, "*.go") {
 		if name == "" || strings.HasSuffix(name, "_test.go") || strings.HasPrefix(name, "internal/linked/") || strings.HasPrefix(name, Dir+"/") {
 			continue
@@ -44,15 +39,25 @@ func AnswerStoresHaveARow(t TB) {
 			}
 			return []string{name}
 		})
-		if len(calls) == 0 {
-			continue
-		}
-		found++
-		if !strings.Contains(table, "`"+name+"`") {
-			t.Errorf("%s opens a store of kept answers or reads a kept result, and docs/testing.md's table of stores names no row for it: add its store, key and what --fresh does", name)
-		}
+		stores = append(stores, calls...)
 	}
-	if found == 0 {
+	if len(stores) == 0 {
 		t.Error("no store call found: the guard's pattern no longer matches the code")
 	}
+	for _, problem := range answerStoreRowsProblems(string(table), stores) {
+		t.Error(problem)
+	}
+}
+
+// answerStoreRowsProblems reports each store-opening file that the answer
+// store table does not name. A store with no row could answer a request
+// with its store, its key and what --fresh does with it recorded nowhere.
+func answerStoreRowsProblems(table string, stores []string) []string {
+	var problems []string
+	for _, name := range stores {
+		if !strings.Contains(table, "`"+name+"`") {
+			problems = append(problems, fmt.Sprintf("%s opens a store of kept answers or reads a kept result, and internal/residue/testdata/answer-stores.txt names no row for it: add its store, key and what --fresh does", name))
+		}
+	}
+	return problems
 }

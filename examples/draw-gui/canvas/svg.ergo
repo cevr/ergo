@@ -101,6 +101,25 @@ func Parse(text string) Picture fails BadSvg {
 	pic
 }
 
+// ParseRejectsARepeatedId: a picture's text that names a shape twice,
+// on one layer or on two, is rejected at the second naming.
+law ParseRejectsARepeatedId(id int) {
+	let n = 1 + ((id%8)+8)%8
+	let line = "<line data-id=\"\(n)\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"0\"/>"
+	let same = Header + "\n<g id=\"layer0\">\n" + line + "\n" + line + "\n</g>\n</svg>\n"
+	let cross = Header + "\n<g id=\"layer0\">\n" + line + "\n</g>\n<g id=\"layer1\">\n" + line + "\n</g>\n</svg>\n"
+	rejectedAs(same, 4, "a new data-id of 1 or more") && rejectedAs(cross, 6, "a new data-id of 1 or more")
+}
+
+// rejectedAs is whether text is rejected at line, wanting want.
+func rejectedAs(text string, line int, want string) bool {
+	Parse(text) catch {
+	case BadSvg as e:
+		return e.Line == line && e.Want == want
+	}
+	false
+}
+
 // groupOf is the layer of a group's opening line, or -1.
 func groupOf(line string) int {
 	for l in 0..Layers {

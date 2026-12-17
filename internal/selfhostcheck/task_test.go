@@ -37,9 +37,11 @@ func TestCompilerTaskLawsRun(t *testing.T) {
 // TestReadyQueueBeatsWavesOnTheCompiler models the check of the
 // compiler's own package graph (binddump -model: each package weighted by
 // its source bytes) at four slots: the ready queue leaves no slot idle
-// while a package is ready, and its run is at most the research's
-// ready-queue run against the wave form's (PRIOR_ART.md, Parcel: 96,153
-// against 129,588 by lines). Mutant it alone catches:
+// while a package is ready, and its run is either at the critical path
+// (the bound no schedule on any number of slots beats: ready == path) or
+// at most the research's ready-queue run against the wave form's
+// (PRIOR_ART.md, Parcel: 96,153 against 129,588 by lines). Mutant it
+// alone catches:
 // ready-ignores-rank (the lowest ready index first: 0.77 of the waves).
 //
 // It builds Go because the model reads the compiler's folders, which no
@@ -59,7 +61,7 @@ func TestReadyQueueBeatsWavesOnTheCompiler(t *testing.T) {
 		&packages, &threads, &ready, &idle, &waves, &wavesIdle, &path, &total); err != nil {
 		t.Fatalf("binddump -model printed %q: %v", out, err)
 	}
-	if packages < 100 || idle != 0 || ready < path || ready*129588 > waves*96153 {
-		t.Fatalf("the ready queue's modelled run of the compiler at 4 slots: %s (want idle 0 and ready/waves <= 96153/129588)", line)
+	if packages < 100 || idle != 0 || ready < path || ready > path && ready*129588 > waves*96153 {
+		t.Fatalf("the ready queue's modelled run of the compiler at 4 slots: %s (want idle 0 and ready == path or ready/waves <= 96153/129588)", line)
 	}
 }

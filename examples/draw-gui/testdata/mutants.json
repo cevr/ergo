@@ -1,5 +1,5 @@
 {
-  "about": "draw-gui's application mutants (wf10 corpus wave GP3a): edits of the example, each with the law or the test that kills it. A killer examples/draw-gui/PKG:law L is `ergo test examples/draw-gui/PKG --law L`; cmd/ergo:TestDrawGuiAgreesWithControl is the seeded agreement property against the plain reference model and the hand Go control, which kills the mutants no law sees.",
+  "about": "draw-gui's application mutants (wf10 corpus wave GP3a): edits of the example, each with the law or the test that kills it. A killer examples/draw-gui/PKG:law L is `ergo test examples/draw-gui/PKG --law L`.",
   "mutants": [
     {
       "name": "draw-line-indexes-its-box",
@@ -127,7 +127,7 @@
       "origin": "wf10 GP3a",
       "file": "examples/draw-gui/memory/memory.ergo",
       "from": "m.Put(name, text)",
-      "to": "m.Put(name, text + \"\\n\")",
+      "to": "m.Put(name, text+\"\\n\")",
       "rule": "A saved text is the text that loads.",
       "killers": [
         "examples:draw-gui"
@@ -141,7 +141,7 @@
       "to": "Grid:   out.Grid,",
       "rule": "A moved shape is found where it now is.",
       "killers": [
-        "cmd/ergo:TestDrawGuiAgreesWithControl"
+        "examples/draw-gui/canvas:law:MovedShapeIsFoundWhereItNowIs"
       ]
     },
     {
@@ -152,7 +152,7 @@
       "to": "a.Layer == b.Layer && a.Id < b.Id",
       "rule": "Of two shapes on one layer, the later is on top.",
       "killers": [
-        "cmd/ergo:TestDrawGuiAgreesWithControl"
+        "examples/draw-gui/canvas:law:LaterShapeOnSameLayerIsOnTop"
       ]
     },
     {
@@ -163,7 +163,7 @@
       "to": "Rect{..r, At: add(r.At, Point{X: d.X, Y: 0})}",
       "rule": "A dragged rectangle moves with the pointer.",
       "killers": [
-        "cmd/ergo:TestDrawGuiAgreesWithControl"
+        "examples/draw-gui/canvas:law:ShiftMovesEveryShapeByTheDelta"
       ]
     },
     {
@@ -174,7 +174,7 @@
       "to": "if Overlaps(b, BoxOf(p.Shape)) {",
       "rule": "A band selects the shapes wholly inside it.",
       "killers": [
-        "cmd/ergo:TestDrawGuiAgreesWithControl"
+        "examples/draw-gui/canvas:law:BandSelectsOnlyWhatItWhollyContains"
       ]
     },
     {
@@ -185,7 +185,7 @@
       "to": "if Overlaps(on, screen) || on.Lo.X < 0 {",
       "rule": "A frame's paint list holds only what the screen shows.",
       "killers": [
-        "cmd/ergo:TestDrawGuiAgreesWithControl"
+        "examples:draw-gui law canvas.FrameShowsOnlyOnScreen"
       ]
     },
     {
@@ -196,7 +196,7 @@
       "to": "dx*dx*a*a+dy*dy*b*b <= a*a*b*b",
       "rule": "An ellipse is hit inside its own radii.",
       "killers": [
-        "cmd/ergo:TestDrawGuiAgreesWithControl"
+        "examples/draw-gui/canvas:law:EllipseHitsItsOwnRadii"
       ]
     },
     {
@@ -218,7 +218,7 @@
       "to": "if p.Id < 1 {",
       "rule": "A picture's text names each shape once.",
       "killers": [
-        "cmd/ergo:TestDrawGuiAgreesWithControl"
+        "examples:draw-gui law canvas.ParseRejectsARepeatedId"
       ]
     },
     {
@@ -229,7 +229,7 @@
       "to": "X: s.X*v.Zoom/100 + v.Pan.X",
       "rule": "A press lands on the world point the frame shows under it.",
       "killers": [
-        "cmd/ergo:TestDrawGuiAgreesWithControl"
+        "examples:draw-gui law canvas.WorldUndoesScreenOf"
       ]
     },
     {
@@ -240,18 +240,18 @@
       "to": "Some{Value: canvas.Down{At: at}}",
       "rule": "A pointer moving on the picture drags; it does not press.",
       "killers": [
-        "cmd/ergo:TestDrawGuiAgreesWithControl"
+        "examples/draw-gui/window:law:MovingPointerDrags"
       ]
     },
     {
       "name": "draw-view-escape-key-ignored",
       "origin": "wf10 GP3b",
       "file": "examples/draw-gui/window/view.ergo",
-      "from": "case \"Escape\":\n\t\t\toption.Some{Value: canvas.Escape}",
-      "to": "case \"Escape\":\n\t\t\toption.None",
+      "from": "case \"Escape\":\n\t\toption.Some{Value: canvas.Escape}",
+      "to": "case \"Escape\":\n\t\toption.None",
       "rule": "The Escape key escapes the tool's gesture.",
       "killers": [
-        "cmd/ergo:TestDrawGuiAgreesWithControl"
+        "examples/draw-gui/window:law:EscapeKeyEscapes"
       ]
     },
     {
@@ -262,7 +262,7 @@
       "to": "for i in 2..lines.Len() {",
       "rule": "The window shows a line for every shape on the screen.",
       "killers": [
-        "cmd/ergo:TestDrawGuiAgreesWithControl"
+        "examples/draw-gui/window:law:WindowShowsEveryPaintLine"
       ]
     },
     {
@@ -273,7 +273,7 @@
       "to": "[]int{25, 50, 100, 200}",
       "rule": "The toolbar has a button for each zoom it offers.",
       "killers": [
-        "cmd/ergo:TestDrawGuiAgreesWithControl"
+        "examples/draw-gui/window:law:ZoomButtonsCoverTheRange"
       ]
     },
     {
@@ -284,7 +284,7 @@
       "to": "ui.TapOn{Label: \"pan \\(p.By.Y) \\(p.By.X)\"}",
       "rule": "A pan line presses the button of its own move.",
       "killers": [
-        "cmd/ergo:TestDrawGuiAgreesWithControl"
+        "examples/draw-gui/script:law:PanMovesByItsOwnAxes"
       ]
     },
     {
@@ -292,7 +292,7 @@
       "origin": "wf10 GP3b",
       "file": "examples/draw-gui/window/draw.ergo",
       "from": "if slices.Contains(c.Selected, placed.Id) { selection } else",
-      "to": "if false { selection } else",
+      "to": "if slices.Contains(c.Selected, placed.Id) && false { selection } else",
       "rule": "A selected shape is painted in the selection's colour.",
       "killers": [
         "examples:draw-gui"

@@ -14,7 +14,7 @@
 
 import actor
 import bits
-import github.com/cevr/ergo/examples/cells/host
+import github.com/cevr/ergo/modules/cells/host
 import github.com/cevr/ergo/examples/countergui/counter
 import github.com/cevr/ergo/examples/countergui/script
 import github.com/cevr/ergo/examples/countergui/view

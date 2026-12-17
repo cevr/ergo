@@ -54,3 +54,37 @@ let fnValMain = "import m/lib\n\nfunc Main(argc int) int {\n\tlet f = lib.Twice\
 test ImportedFunctionIsAValue {
 	assert packagesRunTo([]string{".", "./lib"}, []string{fnValMain, fnValLib}, 42)
 }
+
+// InitReachingAProvidersOperationsLowers: 2026-12-13, a package let whose
+// initializer calls a function that makes a provider's interface value
+// (with context { Clock: Fixed{..} } { .. }) crashed the lowering with a
+// negative index (ergo-nb2 test ./mcp/memory, through json.Decode in a
+// let: "index out of range [-146]"): initOrder read an operation's
+// placeholder reference (slotRef's -2 - slot) as a function index. Drawn:
+// which operations the function calls (an operation it calls is followed,
+// so the let its provider reads runs first, as Go orders it), the base,
+// and whether that let is declared after the one that reads it.
+law InitReachingAProvidersOperationsLowers(mask int, base int, later bool) {
+	let m = mask & 3
+	let b = base % 1000
+	ctxRunsTo(opInitSrc(m, b, later), opInitWant(m, b))
+}
+
+// opInitSrc is the program InitReachingAProvidersOperationsLowers draws:
+// bit 0 of m calls Clock.Now, bit 1 Clock.Tick.
+func opInitSrc(m int, b int, later bool) string {
+	let off = "let off = seed(\(b))\n\n"
+	let early = "let early = probe()\n\n"
+	let lets = if later { early + off } else { off + early }
+	let now = if m&1 != 0 { "Clock.Now()" } else { "0" }
+	let tick = if m&2 != 0 { "Clock.Tick()" } else { "0" }
+	"type Clock {\n\tNow() int,\n\tTick() int,\n}\n\ntype Fixed { Base int } implements Clock\n\nfunc Now(f Fixed) int { f.Base + off }\n\nfunc Tick(f Fixed) int { f.Base * 100 + off }\n\nfunc seed(n int) int { n + 1 }\n\nfunc probe() int {\n\twith context { Clock: Fixed{Base: 2} } { \(now) + \(tick) }\n}\n\n" + lets + "func Main(argc int) int { early + argc }\n"
+}
+
+// opInitWant is the model's Main(1) of opInitSrc(m, b, _).
+func opInitWant(m int, b int) int {
+	let off = b + 1
+	let now = if m&1 != 0 { 2 + off } else { 0 }
+	let tick = if m&2 != 0 { 200 + off } else { 0 }
+	now + tick + 1
+}

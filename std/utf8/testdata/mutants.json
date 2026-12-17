@@ -1,0 +1,29 @@
+{
+  "about": "Mutants of std utf8, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "utf8-is-punct-symbol-punct-calls-symbol",
+      "origin": "wf10 STD-UTF8-EXPORTS-IS-PUNCT-AND-IS-SYMBOL",
+      "file": "std/utf8/utf8.ergo",
+      "decl": "IsPunct",
+      "from": "func IsPunct(r rune) bool { unicode.IsPunct(r) }",
+      "to": "func IsPunct(r rune) bool { unicode.IsSymbol(r) }",
+      "rule": "IsPunct is Go's unicode.IsPunct (category P), not IsSymbol.",
+      "killers": [
+        "std/utf8:law:IsPunctAndIsSymbolAreGos"
+      ]
+    },
+    {
+      "name": "utf8-is-punct-symbol-symbol-calls-punct",
+      "origin": "wf10 STD-UTF8-EXPORTS-IS-PUNCT-AND-IS-SYMBOL",
+      "file": "std/utf8/utf8.ergo",
+      "decl": "IsSymbol",
+      "from": "func IsSymbol(r rune) bool { unicode.IsSymbol(r) }",
+      "to": "func IsSymbol(r rune) bool { unicode.IsPunct(r) }",
+      "rule": "IsSymbol is Go's unicode.IsSymbol (category S), not IsPunct.",
+      "killers": [
+        "std/utf8:law:IsPunctAndIsSymbolAreGos"
+      ]
+    }
+  ]
+}

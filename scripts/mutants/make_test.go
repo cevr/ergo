@@ -13,7 +13,9 @@ import (
 // makeRepoFiles is a checkout with C code and a Makefile: test fails when
 // add is wrong, spin loops forever when it is, and test first fails
 // unless it runs in a scope whose memory the kernel caps at the run's
-// limit (where systemd-run is on PATH).
+// limit (on Linux, by either route of scripts/bound/bound.sh: a user-manager
+// scope, or a child cgroup of the runner's own where no user manager is
+// reachable, as in a gate step).
 var makeRepoFiles = map[string]string{
 	"go.mod":        "module make.test/repo\n\ngo 1.27\n",
 	"rt/add.c":      "int add(int a, int b) {\n    return a + b;\n}\n",
@@ -22,7 +24,7 @@ var makeRepoFiles = map[string]string{
 CFLAGS ?= -std=c11 -Wall -Wextra -Werror -O0
 
 test: add.c add_test.c
-	if command -v systemd-run >/dev/null 2>&1; then test "$$(cat /sys/fs/cgroup$$(cut -d: -f3 /proc/self/cgroup)/memory.max)" = 536870912; fi
+	if [ "$$(uname -s)" = Linux ]; then test "$$(cat /sys/fs/cgroup$$(cut -d: -f3 /proc/self/cgroup)/memory.max)" = 536870912; fi
 	$(CC) $(CFLAGS) add.c add_test.c -o add_test_bin
 	./add_test_bin
 	rm -f add_test_bin

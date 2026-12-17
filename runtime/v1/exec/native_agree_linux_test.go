@@ -39,7 +39,7 @@ import (
 
 // nativeHostSources are the C files of host_test.c's driver
 // (compiler/nativert's Makefile, HOST_SRCS and host_test.c).
-var nativeHostSources = []string{"ergo_sys.c", "ergo_thread.c", "ergo_alloc.c", "ergo_rc.c", "ergo_rc_alloc.c", "ergo_io.c", "ergo_sys_fs.c", "ergo_fs.c", "ergo_os.c", "ergo_exec.c", "host_test.c"}
+var nativeHostSources = []string{"ergo_sys.c", "ergo_thread.c", "ergo_alloc.c", "ergo_rc.c", "ergo_rc_alloc.c", "ergo_io.c", "ergo_sys_fs.c", "ergo_fs.c", "ergo_os.c", "ergo_exec.c", "ergo_queue.c", "ergo_desc.c", "ergo_unwind.c", "ergo_task.c", "ergo_ref.c", "ergo_map.c", "ergo_std.c", "host_test.c"}
 
 // nativeHostDriver builds host_test.c's driver. It builds C because the
 // primitives make direct system calls: no in-process check reaches them.
@@ -337,6 +337,8 @@ func TestNativeExecOracle(t *testing.T) {
 	switch mode {
 	case "batch":
 		oracleBatch(t, task)
+	case "running":
+		oracleRunning(t, task)
 	case "replace":
 		b, err := hex.DecodeString(args[0])
 		if err != nil {
@@ -412,6 +414,219 @@ func oracleBatch(t *testing.T, task *rt.Task) {
 				kind, status, sig, notChild, reason = ExecHostPollDetached(p, s)
 			}
 			fmt.Printf("O %d %d %d %d %s\n", kind, status, sig, b2i(notChild), text(reason))
+		default:
+			t.Fatalf("no op %s", f[0])
+		}
+	}
+}
+
+// nativeRunningDriver builds ergo_exec_test.c's driver: the host driver's
+// sources with ergo_exec_test.c for host_test.c. It builds C because the
+// Running primitives start programs and wait on them with direct system
+// calls: no in-process check reaches them.
+func nativeRunningDriver(t *testing.T, ctx context.Context) string {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("full tier: builds C")
+	}
+	if runtime.GOARCH != "amd64" {
+		t.Skip("the host primitives make x86-64 Linux system calls")
+	}
+	if _, err := os.Stat("/usr/bin/cc"); err != nil {
+		t.Skip("no /usr/bin/cc")
+	}
+	drv := filepath.Join(t.TempDir(), "exec_test_bin")
+	args := []string{"-std=c11", "-Wall", "-Wextra", "-Werror", "-O2", "-o", drv}
+	for _, s := range nativeHostSources {
+		if s == "host_test.c" {
+			s = "ergo_exec_test.c"
+		}
+		args = append(args, filepath.Join("..", "..", "..", "compiler", "nativert", s))
+	}
+	if out, err := exec.CommandContext(ctx, "/usr/bin/cc", args...).CombinedOutput(); err != nil {
+		t.Fatalf("cc ergo_exec_test.c: %v\n%s", err, out)
+	}
+	return drv
+}
+
+// TestNativeExecRunningAgreesWithGo holds ergo_exec.c's Running
+// primitives (the t row kind running) to their Go twins (ExecHostStart,
+// ExecHostRunningNext, ExecHostRunningReader, ExecHostRunningUnread,
+// ExecHostRunningWriteStdin, ExecHostRunningCloseStdin, ExecHostReplay
+// and Running's Pid, Wait, Stop and Close): a program's two streams to the
+// caller, merged, discarded and in a file (its text after the script);
+// an interactive cat written, closed, read through a reader with a chunk
+// put back, and written and closed again after its end; a stop with a
+// grace of a program that ends on SIGTERM and of one that ignores it; a
+// second Stop and a Close after a Stop; a start in a test folder's
+// sandbox; a replay with and without the caller's chunks; and the start's
+// failures (lookup, a file that is no program, a sink's file, ToStdout
+// for standard output, an argument with a NUL). Go's failure reasons
+// (kind 9) are the texts the C primitive gives as kinds 1 and 4; the
+// oracle prints them the C way. A stream read to its end prints each
+// stream's bytes joined (drain): how a pipe's bytes fall into chunks is
+// the kernel's and the reader's timing, not the primitive's answer.
+func TestNativeExecRunningAgreesWithGo(t *testing.T) {
+	ctx, cancel := testwait.Context(t, context.Background())
+	defer cancel()
+	drv := nativeRunningDriver(t, ctx)
+	dir := t.TempDir()
+	sink := filepath.Join(dir, "sink")
+	ready := filepath.Join(dir, "ready")
+	if err := syscall.Mkfifo(ready, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	start := func(root, ia, grace, out, errK, outPath, run string) string {
+		return line("start", root, ia, grace, spawnReq(out, outPath, "", errK, "", "", run))
+	}
+	var s strings.Builder
+	s.WriteString(start("", "0", "0", "3", "3", "", runReq("sh", "", "", "-c", "echo out; echo err >&2; exit 3")))
+	s.WriteString("pid\ndrain\nwait\nnext\nwait\n")
+	s.WriteString(start("", "0", "0", "3", "4", "", runReq("sh", "", "in text", "-c", "cat; echo err >&2")))
+	s.WriteString("drain\nstop\n")
+	s.WriteString(start("", "0", "0", "2", "1", sink, runReq("sh", "", "", "-c", "echo to file; exit 2")))
+	s.WriteString("next\nwait\nclose\n")
+	// standard error discarded: the order of two streams' chunks is the
+	// readers' timing in Go, not the primitive's answer.
+	s.WriteString(start("", "1", "0", "3", "1", "", runReq("cat", "", "")))
+	s.WriteString(line("write", "hello\nworld"))
+	s.WriteString("closein\nreader\nnext\n")
+	s.WriteString(line("unread", "x", "1"))
+	s.WriteString("next\nnext\nnext\nnext\nclosein\n")
+	s.WriteString(line("write", "y"))
+	s.WriteString("stop\nstop\nclose\npid\n")
+	s.WriteString(start("", "0", "1000000000", "1", "1", "", runReq("sleep", "", "", "5")))
+	s.WriteString("pid\nstop\n")
+	s.WriteString(start("", "0", "50000000", "1", "1", "", runReq("sh", "", "", "-c", "trap '' TERM; echo > "+ready+"; exec sleep 5")))
+	s.WriteString(line("await", ready))
+	s.WriteString("close\nwait\n")
+	s.WriteString(start("", "0", "0", "3", "3", "", runReq("sleep", "", "", "5")))
+	s.WriteString("close\nnext\nwait\n")
+	s.WriteString(line("write", "z"))
+	s.WriteString(start(root, "0", "0", "3", "4", "", runReq("sh", "", "", "-c", "echo in > in.txt && cat in.txt; touch /etc/loop-probe-x 2>&1; pwd; exit 4")))
+	s.WriteString("drain\nwait\n")
+	s.WriteString(line("replay", "7", "1", "a", "0", "b\n", "1", "", "0", "", "1"))
+	s.WriteString("pid\nnext\n")
+	s.WriteString(line("unread", "c", "0"))
+	s.WriteString("next\nnext\nwait\nnext\nstop\n")
+	s.WriteString(line("replay", "5", "0", "a", "0"))
+	s.WriteString("next\nwait\n")
+	for _, r := range []string{
+		spawnReq("3", "", "", "3", "", "", runReq("no-such-program-x", "", "")),
+		spawnReq("3", "", "", "3", "", "", runReq("/etc/hostname", "", "")),
+		spawnReq("2", "/nonexistent/loop-probe-x/y", "", "3", "", "", runReq("true", "", "")),
+		spawnReq("4", "", "", "3", "", "", runReq("true", "", "")),
+		spawnReq("3", "", "", "3", "", "", runReq("echo", "", "", "a\x00b")),
+	} {
+		s.WriteString(line("start", "", "0", "0", r))
+	}
+	script := s.String()
+	run := func(cmd *exec.Cmd) string {
+		_ = os.Remove(sink)
+		cmd.Dir = root
+		cmd.Stdin = strings.NewReader(script)
+		out := nativeRun(t, ctx, cmd)
+		b, err := os.ReadFile(sink)
+		return out + fmt.Sprintf("F %q %v\n", b, err == nil)
+	}
+	got := run(exec.CommandContext(ctx, drv))
+	want := run(oracle(ctx, "running"))
+	if got != want {
+		t.Errorf("ergo_exec.c's Running primitives differ from Go's twins\nC:\n%s\nGo:\n%s", got, want)
+	}
+}
+
+// oracleRunning is ergo_exec_test.c's twin over the Go twins.
+func oracleRunning(t *testing.T, task *rt.Task) {
+	in, err := io.ReadAll(os.Stdin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := func(s string) string { return " " + strconv.Itoa(len(s)) + ":" + s }
+	b2i := func(b bool) int {
+		if b {
+			return 1
+		}
+		return 0
+	}
+	var cur *Running
+	var rd *RunningReader
+	stdin := func(kind, e int, name, reason string) {
+		if kind == 9 && (reason == "process has no writable stdin pipe" || reason == "process has no open stdin pipe") {
+			kind, reason = 1, ""
+		}
+		fmt.Printf("I %d %d%s%s\n", kind, e, text(name), text(reason))
+	}
+	for _, l := range strings.Split(strings.TrimSuffix(string(in), "\n"), "\n") {
+		f := strings.Split(l, " ") // an empty argument is an empty field
+		a := make([]string, len(f)-1)
+		for i, h := range f[1:] {
+			b, err := hex.DecodeString(h)
+			if err != nil {
+				t.Fatal(err)
+			}
+			a[i] = string(b)
+		}
+		switch f[0] {
+		case "start":
+			grace, _ := strconv.ParseInt(a[2], 10, 64)
+			r, kind, e, which, reason := ExecHostStart(task, a[0], a[1] == "1", time.Duration(grace), a[3])
+			cur, rd = r, (*RunningReader)(r)
+			for n := syscall.Errno(1); kind == 9 && n < 134; n++ {
+				if n.Error() == reason {
+					kind, e, reason = 4, int(n), ""
+				}
+			}
+			fmt.Printf("S %d %d %d%s\n", kind, e, which, text(reason))
+		case "replay":
+			var texts []string
+			var errs []int
+			for i := 2; i+1 < len(a); i += 2 {
+				texts = append(texts, a[i])
+				errs = append(errs, b2i(a[i+1] == "1"))
+			}
+			status, _ := strconv.Atoi(a[0])
+			cur = ExecHostReplay(texts, errs, status, a[1] == "1")
+			rd = (*RunningReader)(cur)
+			fmt.Printf("R\n")
+		case "reader":
+			rd = ExecHostRunningReader(cur)
+			fmt.Printf("V\n")
+		case "next":
+			c, stderr, ok := ExecHostRunningNext(task, rd)
+			fmt.Printf("C %d %d%s\n", b2i(ok), b2i(stderr), text(c))
+		case "drain":
+			var got [2]string
+			ends := 0
+			for {
+				c, stderr, ok := ExecHostRunningNext(task, rd)
+				if !ok {
+					break
+				}
+				got[b2i(stderr)] += c
+				ends += b2i(c == "")
+			}
+			fmt.Printf("D%s%s %d\n", text(got[0]), text(got[1]), ends)
+		case "unread":
+			ExecHostRunningUnread(rd, a[0], a[1] == "1")
+			fmt.Printf("U\n")
+		case "pid":
+			fmt.Printf("P %d\n", b2i(cur.Pid() > 0))
+		case "wait":
+			fmt.Printf("W %d\n", cur.Wait(task))
+		case "stop":
+			fmt.Printf("W %d\n", cur.Stop(task))
+		case "close":
+			cur.Close(task)
+			fmt.Printf("Z\n")
+		case "write":
+			stdin(ExecHostRunningWriteStdin(cur, a[0]))
+		case "closein":
+			stdin(ExecHostRunningCloseStdin(cur))
+		case "await":
+			_, err := os.ReadFile(a[0])
+			fmt.Printf("R %d\n", b2i(err == nil))
 		default:
 			t.Fatalf("no op %s", f[0])
 		}

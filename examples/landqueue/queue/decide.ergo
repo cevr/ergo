@@ -1,0 +1,709 @@
+import core
+import machines
+import maps
+import option
+import slices
+
+// IntakeMerge merges the head into the trial.
+type IntakeMerge {}
+
+// IntakeHandled marks the head handled without a merge (already in the trial or on main).
+type IntakeHandled {}
+
+// IntakeRetry leaves the head unrecorded, for a retry after a fetch.
+type IntakeRetry {}
+
+// IntakeStep is what intake does with a head after its ancestry question.
+type IntakeStep = IntakeMerge | IntakeHandled | IntakeRetry
+
+// IntakeOnMembership is intake's step for the answer to "is the head
+// already in the trial (or on main)?": yes is handled, no merges, and an
+// unknown answer leaves the head for a retry after a fetch.
+func IntakeOnMembership(m Membership) IntakeStep {
+	match m {
+	case MemberYes:
+		IntakeHandled
+	case MemberNo:
+		IntakeMerge
+	case MemberUnknown:
+		IntakeRetry
+	}
+}
+
+// HoldAbsent certifies a held commit is in neither the trial nor main.
+type HoldAbsent {}
+
+// HoldPresent is a held commit found in the trial or on main: the trial rebuilds.
+type HoldPresent {}
+
+// HoldRefetch is an audit git could not answer: fetch and rebuild the trial.
+type HoldRefetch {}
+
+// HoldAudit is the hold reconciliation's verdict.
+type HoldAudit = HoldAbsent | HoldPresent | HoldRefetch
+
+// AuditHold is the verdict of a hold from the held commit's membership in
+// the trial and in main: either answer unknown refetches, either yes
+// rebuilds, and only two known noes certify the hold.
+func AuditHold(inTrial Membership, onMain Membership) HoldAudit {
+	match (inTrial, onMain) {
+	case (MemberUnknown, _) | (_, MemberUnknown):
+		HoldRefetch
+	case (MemberYes, _) | (_, MemberYes):
+		HoldPresent
+	case (MemberNo, MemberNo):
+		HoldAbsent
+	}
+}
+
+// PruneKeep keeps a head in the rebuilt trial.
+type PruneKeep {}
+
+// PruneWithhold withholds a head that may stack on a dropped one.
+type PruneWithhold {}
+
+// Prune is the trial rebuild's choice for a head.
+type Prune = PruneKeep | PruneWithhold
+
+// PruneOnDrop is the rebuild's choice for a head x given whether a dropped
+// head is an ancestor of x: only a known no keeps x.
+func PruneOnDrop(m Membership) Prune {
+	match m {
+	case MemberNo:
+		PruneKeep
+	case MemberYes | MemberUnknown:
+		PruneWithhold
+	}
+}
+
+// UnknownMembershipNeverAdvancesOrClears: an unknown ancestry answer never
+// merges or marks a head handled, never certifies a hold absent, and
+// withholds the head from a rebuilt trial; a known answer acts on its
+// value. Past error refused: wf10-hel/state.md:5546, rules.md:265, an exit
+// 128 read as "no" certified ce33a43161 "not in the trial", and Landing
+// 516 deleted TestCompilerFactsAgree on main.
+law UnknownMembershipNeverAdvancesOrClears(a Membership, b Membership) {
+	let intake = match a {
+	case MemberYes:
+		IntakeOnMembership(a) == IntakeHandled
+	case MemberNo:
+		IntakeOnMembership(a) == IntakeMerge
+	case MemberUnknown:
+		IntakeOnMembership(a) == IntakeRetry
+	}
+	let audit = AuditHold(a, b)
+	let unknown = match (a, b) {
+	case (MemberUnknown, _) | (_, MemberUnknown):
+		true
+	case _:
+		false
+	}
+	let present = match (a, b) {
+	case (MemberYes, _) | (_, MemberYes):
+		true
+	case _:
+		false
+	}
+	let audited = if unknown { audit == HoldRefetch } else if present { audit == HoldPresent } else { audit == HoldAbsent }
+	let pruned = match a {
+	case MemberNo:
+		PruneOnDrop(a) == PruneKeep
+	case MemberYes | MemberUnknown:
+		PruneOnDrop(a) == PruneWithhold
+	}
+	intake && audited && pruned
+}
+
+// UnitGreen is a head whose batch steps passed (base reds subtracted).
+type UnitGreen {}
+
+// UnitRed is a head with a red step the base does not explain.
+type UnitRed {}
+
+// UnitVerdict is a batch's verdict for one head (UNIT GREEN or RED).
+type UnitVerdict = UnitGreen | UnitRed
+
+// VerdictForHead is the batch verdict of a head from its done.cmd, its
+// accept lines and the batch's shared steps: green only when every step
+// passed or is known at the base.
+func VerdictForHead(done StepVerdict, accept StepVerdict, shared StepVerdict) UnitVerdict {
+	if explained(done) && explained(accept) && explained(shared) { UnitGreen } else { UnitRed }
+}
+
+func explained(v StepVerdict) bool {
+	v == StepPass || v == StepKnownAtBase
+}
+
+func entersHead(d machines.Decision[HeadState, core.Never], want HeadState) bool {
+	match d {
+	case machines.Enter[HeadState] as e:
+		e.Next == want
+	case machines.Stay[HeadState] | machines.Ignore | machines.Reject:
+		false
+	}
+}
+
+// NoHeadLandsUnverifiedAndRedBatchNeverLands: a head enters Landed only
+// from Verified by LandedMain and Verified only from InBatch by BatchGreen,
+// and a batch is green for a head only when done.cmd, its accept lines and
+// every shared step pass or are known at the base. Past error refused:
+// wf10-hel/state.md:5546 (unverified trial heads on main 510..516), 1349
+// (conv-eval-bits broke main 454 without scripts/linked), 5271 (fixverify3.sh
+// skipped the shared checks and burnt Landing 505).
+law NoHeadLandsUnverifiedAndRedBatchNeverLands(s HeadState, e HeadEvent, done StepVerdict, accept StepVerdict, shared StepVerdict) {
+	let d = StepHead(s, e)
+	let toLanded = entersHead(d, Landed) && s != Landed
+	let toVerified = entersHead(d, Verified) && s != Verified
+	let green = VerdictForHead(done, accept, shared) == UnitGreen
+	(toLanded == (s == Verified && e == LandedMain)) && (toVerified == (s == InBatch && e == BatchGreen)) && (green == (explained(done) && explained(accept) && explained(shared)))
+}
+
+// WriteIntake records a head's intake state.
+type WriteIntake {}
+
+// WriteDequeue moves pending heads into a batch.
+type WriteDequeue {}
+
+// WriteAfterMain moves the after-landing table's cursor.
+type WriteAfterMain {}
+
+// WriteAgreed marks a main's agreement run done.
+type WriteAgreed {}
+
+// WriteResults appends a verdict to results.txt.
+type WriteResults {}
+
+// WriteLanding records a landing's end: its group spent, its heads
+// Landed or land.hold set.
+type WriteLanding {}
+
+// StoreWrite is a mutation of the queue's store.
+type StoreWrite = WriteIntake | WriteDequeue | WriteAfterMain | WriteAgreed | WriteResults | WriteLanding
+
+// WriteAdmitted is a store write the store takes.
+type WriteAdmitted {}
+
+// WriteAdmission is the store's answer to a write.
+type WriteAdmission = WriteAdmitted | Unlocked
+
+// AdmitStoreWrite is the store's answer to a write by a caller in lock
+// state l: every write, of any kind, needs the lock held by its caller.
+func AdmitStoreWrite(l LockState, w StoreWrite) WriteAdmission {
+	match l {
+	case LockHeld:
+		WriteAdmitted
+	case LockFree | LockHeldByOther:
+		Unlocked
+	}
+}
+
+// StoreLockSerializesAllStateAndVerdictWrites: every store mutation fails
+// Unlocked unless its caller holds the store's lock. Past error refused:
+// mq.sh:9,31,36, mac-feed.sh:9, after-watch2.sh:7,15, agree-watch.sh:6
+// (unlocked appends to pending.txt racing its mv, three unlocked writers of
+// results.txt, two of after-main.txt).
+law StoreLockSerializesAllStateAndVerdictWrites(l LockState, w StoreWrite) {
+	(AdmitStoreWrite(l, w) == WriteAdmitted) == (l == LockHeld)
+}
+
+// WorkTrialMerge is a trial merge in lq-trial.
+type WorkTrialMerge {}
+
+// WorkBatchRun is a batch run in acc-qN.
+type WorkBatchRun {}
+
+// WorkBaseRedRun is a base run in acc-qN-base.
+type WorkBaseRedRun {}
+
+// WorkLandingBuild is a landing candidate's build in land-N.
+type WorkLandingBuild {}
+
+// WorkKind is the work a workspace is about to do.
+type WorkKind = WorkTrialMerge | WorkBatchRun | WorkBaseRedRun | WorkLandingBuild
+
+// TreeClean is a clean worktree.
+type TreeClean {}
+
+// TreeOnlyBin is a worktree whose only change is ?? bin.
+type TreeOnlyBin {}
+
+// TreeDirty is a worktree with any other change.
+type TreeDirty {}
+
+// TreeState is git status of a workspace.
+type TreeState = TreeClean | TreeOnlyBin | TreeDirty
+
+// AtBase is a workspace whose HEAD is the expected commit.
+type AtBase {}
+
+// OffBase is a workspace whose HEAD is another commit.
+type OffBase {}
+
+// BaseMatch is whether HEAD is the expected commit.
+type BaseMatch = AtBase | OffBase
+
+// WorkAdmitted is work that may start.
+type WorkAdmitted {}
+
+// WorkLockBusy is work whose workspace lock another holder keeps.
+type WorkLockBusy {}
+
+// WorkAdmission is the answer to work about to start.
+type WorkAdmission = WorkAdmitted | WorkLockBusy | DirtyWorkspace | WrongBase
+
+// AdmitWork is the answer to work of kind k in a workspace with lock
+// state l, tree t and base b: the lock first, then the tree (?? bin is
+// clean), then the base.
+func AdmitWork(k WorkKind, l LockState, t TreeState, b BaseMatch) WorkAdmission {
+	if l != LockHeld {
+		return WorkLockBusy
+	}
+	if t == TreeDirty {
+		return DirtyWorkspace{Lane: LaneOf(k)}
+	}
+	match b {
+	case AtBase:
+		WorkAdmitted
+	case OffBase:
+		WrongBase{Lane: LaneOf(k), Want: "", Got: ""}
+	}
+}
+
+// LaneOf is the workspace work of kind k runs in (lq-trial, lq-acc-qN,
+// lq-acc-qN-base, lq-land-N; the batch's or landing's number is the caller's).
+func LaneOf(k WorkKind) string {
+	match k {
+	case WorkTrialMerge:
+		"lq-trial"
+	case WorkBatchRun:
+		"lq-acc"
+	case WorkBaseRedRun:
+		"lq-acc-base"
+	case WorkLandingBuild:
+		"lq-land"
+	}
+}
+
+// CleanLockedWorkspaceAtExpectedBaseBeforeWork: work starts only in a
+// workspace whose lock the caller holds, whose tree is clean but for ?? bin,
+// and whose HEAD is the expected commit; a held lock on a dirty tree fails
+// DirtyWorkspace and on a clean tree off base fails WrongBase. Past error
+// refused: land509f.sh:15-18, mac-intake.sh:22 (the landing committed in
+// pf-trial505 without trial505.lock: dirty-lane aborts).
+law CleanLockedWorkspaceAtExpectedBaseBeforeWork(k WorkKind, l LockState, t TreeState, b BaseMatch) {
+	let a = AdmitWork(k, l, t, b)
+	let clean = t != TreeDirty
+	let admitted = match a {
+	case WorkAdmitted:
+		true
+	case WorkLockBusy | DirtyWorkspace | WrongBase:
+		false
+	}
+	let dirty = match a {
+	case DirtyWorkspace:
+		true
+	case WorkAdmitted | WorkLockBusy | WrongBase:
+		false
+	}
+	let wrong = match a {
+	case WrongBase:
+		true
+	case WorkAdmitted | WorkLockBusy | DirtyWorkspace:
+		false
+	}
+	let held = l == LockHeld
+	(admitted == (held && clean && b == AtBase)) && (dirty == (held && !clean)) && (wrong == (held && clean && b == OffBase))
+}
+
+// LogTestFailures is a log whose failures are named tests or residue rules.
+type LogTestFailures {}
+
+// LogBuildFailure is a log with a build failure.
+type LogBuildFailure {}
+
+// LogPanic is a log with a panic or fatal error.
+type LogPanic {}
+
+// LogTimeout is a log of a step stopped at its deadline.
+type LogTimeout {}
+
+// LogEmpty is an empty or masked log (| tail, a crash before output).
+type LogEmpty {}
+
+// HeadLog is what a red step's log at the head holds.
+type HeadLog = LogTestFailures | LogBuildFailure | LogPanic | LogTimeout | LogEmpty
+
+// NamesNone is a log that names no failing test or rule.
+type NamesNone {}
+
+// NamesSome is a log that names at least one failing test or rule.
+type NamesSome {}
+
+// Named is whether a red log names its failures.
+type Named = NamesNone | NamesSome
+
+// AllAtBase is every named failure failing at the base too.
+type AllAtBase {}
+
+// SomeNew is a named failure the base log does not have.
+type SomeNew {}
+
+// BaseMissing is a base run that did not run or left no log.
+type BaseMissing {}
+
+// AtBaseState is the named failures' standing in the base run's log.
+type AtBaseState = AllAtBase | SomeNew | BaseMissing
+
+// ClassifyRed is a red step's verdict from its head log, its names and the
+// base run: a log of anything but named test failures (a build failure,
+// a panic, a timeout, an empty log) or one that names nothing is unnamed;
+// named failures are known at the base only when every one fails there,
+// and new at the head when one does not or the base run left no log.
+func ClassifyRed(log HeadLog, n Named, base AtBaseState) StepVerdict {
+	if log != LogTestFailures || n == NamesNone {
+		return StepUnnamedRed
+	}
+	match base {
+	case AllAtBase:
+		StepKnownAtBase
+	case SomeNew | BaseMissing:
+		StepNewAtHead
+	}
+}
+
+// BaseRedSubtractionRequiresNamedFailuresAllAtBase: a red step is known at
+// the base exactly when its head log holds no build failure, panic, fatal
+// error or timeout, names at least one failing test or rule, and every name
+// fails at the base too; a red step is never a pass, and one that names
+// nothing is unnamed. Past error refused: mq/results.txt:9-17 (q1, q2, q5,
+// q6 held 41 green units on reds main had) and rules.md:122,163 (vacuous
+// passes on empty, crashed or | tail-masked logs).
+law BaseRedSubtractionRequiresNamedFailuresAllAtBase(log HeadLog, n Named, base AtBaseState) {
+	let v = ClassifyRed(log, n, base)
+	let known = v == StepKnownAtBase
+	(known == (log == LogTestFailures && n == NamesSome && base == AllAtBase)) && v != StepPass && (n == NamesSome || v == StepUnnamedRed)
+}
+
+// ClaimNow is a watcher that claims the newest unclaimed main now.
+type ClaimNow {}
+
+// NotNow is a watcher that does not claim.
+type NotNow {}
+
+// WatcherGo is a watcher's claim decision.
+type WatcherGo = ClaimNow | NotNow
+
+// WatcherMayClaim is whether a watcher slot in state self claims a new
+// main while the queue is in q and the other watcher is in other: an
+// idle slot of a running daemon claims, whatever the landing, the hold and
+// the other slot do.
+func WatcherMayClaim(q QueueState, self WatcherState, other WatcherState) WatcherGo {
+	if q != Stopped && self == WatcherIdle { ClaimNow } else { NotNow }
+}
+
+// RunFinished is a watcher run that ended with at least one line.
+type RunFinished {}
+
+// RunAborted is a run stopped before its end (Sabbath, a crash).
+type RunAborted {}
+
+// RunZeroLines is a run that ended with no line.
+type RunZeroLines {}
+
+// RunEnd is how a watcher run ended.
+type RunEnd = RunFinished | RunAborted | RunZeroLines
+
+// CommitsCursor is whether a run's end moves lastTabledMain (or marks
+// agreed[N]): only a finished run with lines does.
+func CommitsCursor(r RunEnd) bool {
+	r == RunFinished
+}
+
+// PostLandingTableAndAgreeNeverWaitOnLandingOrEachOther: an idle watcher
+// claims a new main in every queue state but Stopped, whatever the other
+// watcher does, and its cursor moves only on a finished run with lines.
+// Past error refused: wf10-hel/state.md:5506 (mains 511-513 got no table
+// during back-to-back landings, mq.sh:36), agree-watch.sh:15 (agreed-N
+// touched before its run) and mq/results.txt:39-41 (a Sabbath-killed
+// "0 red of 0 lines" recorded as done).
+law PostLandingTableAndAgreeNeverWaitOnLandingOrEachOther(q QueueState, self WatcherState, other WatcherState, r RunEnd) {
+	let claims = WatcherMayClaim(q, self, other) == ClaimNow
+	(claims == (q != Stopped && self == WatcherIdle)) && (CommitsCursor(r) == (r == RunFinished))
+}
+
+// NotStartedLockBusy is a landing that found the land lock busy.
+type NotStartedLockBusy {}
+
+// NotStartedDirty is a landing that found its workspace dirty.
+type NotStartedDirty {}
+
+// NotStartedDiverged is a landing that found origin/main != hub/main.
+type NotStartedDiverged {}
+
+// NotStartedNoVerified is a landing with no verified head.
+type NotStartedNoVerified {}
+
+// ClaimedFailed is a landing that failed after its claim.
+type ClaimedFailed {}
+
+// ClaimedLanded is a landing that moved main.
+type ClaimedLanded {}
+
+// LandingExit is how a landing ended.
+type LandingExit = NotStartedLockBusy | NotStartedDirty | NotStartedDiverged | NotStartedNoVerified | ClaimedFailed | ClaimedLanded
+
+// GroupKept is a group number a later landing reuses.
+type GroupKept {}
+
+// GroupBurned is a group number spent.
+type GroupBurned {}
+
+// GroupMove is what a landing's end does to NextGroup.
+type GroupMove = GroupKept | GroupBurned
+
+// GroupAfter is NextGroup's move at a landing's end: only a landing past
+// its claim spends its number.
+func GroupAfter(e LandingExit) GroupMove {
+	if claimedExit(e) { GroupBurned } else { GroupKept }
+}
+
+func claimedExit(e LandingExit) bool {
+	match e {
+	case ClaimedFailed | ClaimedLanded:
+		true
+	case NotStartedLockBusy | NotStartedDirty | NotStartedDiverged | NotStartedNoVerified:
+		false
+	}
+}
+
+// QueueAfterLanding is the queue event at a landing's end with batches
+// running or not: a failure past the claim holds; every other end frees
+// the lander for the next landing.
+func QueueAfterLanding(e LandingExit, batches bool) QueueEvent {
+	if e == ClaimedFailed {
+		return LandingRefusedHold
+	}
+	if batches { LandingDoneToBatch } else { LandingDoneToIdle }
+}
+
+// PreClaimRefusalPreservesGroupNumberAndHold: a landing that ends at a
+// pre-claim guard keeps NextGroup and leaves the queue out of Held; one
+// that fails after its claim spends the number and holds. Past error
+// refused: mq.sh:19-21, land509f.sh:8-17, wf10-hel/state.md:1656,3856 (a
+// busy lock or a dirty lane burnt group numbers and stopped the queue).
+law PreClaimRefusalPreservesGroupNumberAndHold(e LandingExit, batches bool) {
+	let claimed = e == ClaimedFailed || e == ClaimedLanded
+	let burned = GroupAfter(e) == GroupBurned
+	let next = machines.Next(Landing, StepQueue(Landing, QueueAfterLanding(e, batches)))
+	let held = next == QueueHeld
+	let busy = if batches { next == Batching } else { next == Idle }
+	(burned == claimed) && (held == (e == ClaimedFailed)) && (held || busy)
+}
+
+// HeadMoved is a head event the store records for one head.
+type HeadMoved { Head string, Event HeadEvent }
+
+// HoldMoved is land.hold set or cleared.
+type HoldMoved { Hold HoldFlag }
+
+// GroupSpent is a landing's group number spent (its claim made).
+type GroupSpent {}
+
+// MainTabled is lastTabledMain moved to Main.
+type MainTabled { Main string }
+
+// MainAgreed is the agreement run of landing N finished.
+type MainAgreed { Landing int }
+
+// HeadRecorded is a head's record kept as intake admitted it.
+type HeadRecorded { Head string, Record HeadRecord }
+
+// Fact is one change the store's journal records; Apply folds it into a
+// snapshot.
+type Fact = HeadMoved | HeadRecorded | HoldMoved | GroupSpent | MainTabled | MainAgreed
+
+// IntakeHead is intake's verdict on a head: its class, for an IN head
+// git's answer to "is it already in the trial (or on main)?", and its
+// record, kept when the verdict moves the head.
+type IntakeHead { Head string, Class IntakeClass, Member Membership, Record HeadRecord }
+
+// PlaceHold is the root holding a head.
+type PlaceHold { Head string }
+
+// LiftHold is the root lifting a head's hold.
+type LiftHold { Head string }
+
+// StartBatch is a batch claiming heads.
+type StartBatch { Heads []string }
+
+// EndBatch is a batch's verdicts, one per head it claimed.
+type EndBatch { Verdicts Map[string, UnitVerdict] }
+
+// AbortBatch is a batch the stop or a crash ended.
+type AbortBatch { Heads []string }
+
+// EndLanding is a landing's end and the heads it claimed.
+type EndLanding { Exit LandingExit, Heads []string }
+
+// ChangeHold is the operator setting or clearing land.hold.
+type ChangeHold { Hold HoldFlag }
+
+// EndTable is the after-landing table's run up to Main ending.
+type EndTable { Main string, End RunEnd }
+
+// EndAgree is the agreement run on landing N ending.
+type EndAgree { Landing int, End RunEnd }
+
+// Command is what the daemon asks the queue to decide.
+type Command = IntakeHead | PlaceHold | LiftHold | StartBatch | EndBatch | AbortBatch | EndLanding | ChangeHold | EndTable | EndAgree
+
+// Fresh is the snapshot of a queue that never ran: no head, no hold,
+// group 1, nothing tabled or agreed.
+func Fresh() Snapshot {
+	Snapshot{Heads: Map[string, HeadState]{}, Records: Map[string, HeadRecord]{}, Hold: HoldClear, NextGroup: 1, LastTabledMain: "", Agreed: []int{}}
+}
+
+// HeadOf is a head's state in a snapshot: Pushed for a head it has not seen.
+func HeadOf(s Snapshot, head string) HeadState {
+	match s.Heads.Get(head) {
+	case option.Some[HeadState] as h:
+		h.Value
+	case option.None:
+		Pushed
+	}
+}
+
+// headFacts is the facts of e for each head whose machine takes it.
+func headFacts(s Snapshot, heads []string, e HeadEvent) []Fact {
+	let mut out = []Fact{}
+	for h in heads {
+		if admitted(StepHead(HeadOf(s, h), e)) {
+			out = out.Append(HeadMoved{Head: h, Event: e})
+		}
+	}
+	out
+}
+
+// Decide is the facts a command records, by the machines and decisions
+// above (LandQueue.tla's actions): a head event only where StepHead takes
+// it, an unknown ancestry answer nothing, a landing past its claim a spent
+// group (and land.hold when it failed), a watcher's cursor only on a
+// finished run.
+func Decide(s Snapshot, c Command) []Fact {
+	match c {
+	case IntakeHead as i:
+		let e = match i.Class {
+		case IntakeIn:
+			match IntakeOnMembership(i.Member) {
+			case IntakeRetry:
+				return []Fact{}
+			case IntakeMerge | IntakeHandled:
+				TrialMerged
+			}
+		case IntakeHold | IntakeEmpty | IntakeConflict | IntakeOutsidePaths:
+			IntakeEvent(i.Class)
+		}
+		let moved = headFacts(s, []string{i.Head}, e)
+		if moved.Len() == 0 { moved } else { []Fact{HeadRecorded{Head: i.Head, Record: i.Record}}.Concat(moved) }
+	case PlaceHold as p:
+		headFacts(s, []string{p.Head}, HoldHead)
+	case LiftHold as l:
+		headFacts(s, []string{l.Head}, ReleaseHold)
+	case StartBatch as b:
+		headFacts(s, b.Heads, TakeBatch)
+	case EndBatch as b:
+		let mut out = []Fact{}
+		for h in slices.Sorted(maps.Keys(b.Verdicts)) {
+			let e = if b.Verdicts.Get(h) == (option.Some[UnitVerdict]{Value: UnitGreen}) { BatchGreen } else { RefuseHead }
+			out = out.Concat(headFacts(s, []string{h}, e))
+		}
+		out
+	case AbortBatch as b:
+		headFacts(s, b.Heads, BatchAborted)
+	case EndLanding as l:
+		if GroupAfter(l.Exit) == GroupKept {
+			return []Fact{}
+		}
+		if l.Exit == ClaimedFailed {
+			return []Fact{GroupSpent, HoldMoved{Hold: HoldSet}}
+		}
+		[]Fact{GroupSpent}.Concat(headFacts(s, l.Heads, LandedMain))
+	case ChangeHold as h:
+		[]Fact{HoldMoved{Hold: h.Hold}}
+	case EndTable as t:
+		if CommitsCursor(t.End) { []Fact{MainTabled{Main: t.Main}} } else { []Fact{} }
+	case EndAgree as a:
+		if CommitsCursor(a.End) { []Fact{MainAgreed{Landing: a.Landing}} } else { []Fact{} }
+	}
+}
+
+// Apply is the snapshot after one fact; a head event StepHead refuses
+// changes nothing.
+func Apply(s Snapshot, f Fact) Snapshot {
+	match f {
+	case HeadMoved as m:
+		let mut heads = s.Heads
+		heads[m.Head] = machines.Next(HeadOf(s, m.Head), StepHead(HeadOf(s, m.Head), m.Event))
+		Snapshot{..s, Heads: heads}
+	case HeadRecorded as r:
+		let mut records = s.Records
+		records[r.Head] = r.Record
+		Snapshot{..s, Records: records}
+	case HoldMoved as h:
+		Snapshot{..s, Hold: h.Hold}
+	case GroupSpent:
+		Snapshot{..s, NextGroup: s.NextGroup + 1}
+	case MainTabled as t:
+		Snapshot{..s, LastTabledMain: t.Main}
+	case MainAgreed as a:
+		let agreed = if slices.Contains(s.Agreed, a.Landing) { s.Agreed } else { s.Agreed.Append(a.Landing) }
+		Snapshot{..s, Agreed: agreed}
+	}
+}
+
+// ApplyAll folds facts into s in order.
+func ApplyAll(s Snapshot, facts []Fact) Snapshot {
+	let mut out = s
+	for f in facts {
+		out = Apply(out, f)
+	}
+	out
+}
+
+// Replay is the snapshot a restart resumes from (LandQueue.tla Restart):
+// every InBatch head is back InTrial, every other head, the records, the hold, the
+// group number and the cursors are kept. A run the stop cut short left
+// no fact, so its watcher slot is idle (ReplayWatcher).
+func Replay(s Snapshot) Snapshot {
+	let mut heads = s.Heads
+	for h, st in s.Heads {
+		heads[h] = ReplayHead(st)
+	}
+	Snapshot{Heads: heads, Hold: s.Hold, NextGroup: s.NextGroup, LastTabledMain: s.LastTabledMain, Agreed: s.Agreed, Records: s.Records}
+}
+
+// LandingLandsOnlyVerifiedHeads: a landing's facts land exactly the
+// claimed Verified heads and only when it moved main, spend a group
+// exactly when it got past its claim, and set land.hold exactly when it
+// failed after it.
+law LandingLandsOnlyVerifiedHeads(heads Map[string, HeadState], e LandingExit, claimed []string) {
+	let s = Snapshot{..Fresh(), Heads: heads}
+	let after = ApplyAll(s, Decide(s, EndLanding{Exit: e, Heads: claimed}))
+	let mut ok = (after.NextGroup == 2) == claimedExit(e) && (after.Hold == HoldSet) == (e == ClaimedFailed)
+	for h, st in heads {
+		let landed = HeadOf(after, h) == Landed
+		ok = ok && landed == (st == Landed || (st == Verified && e == ClaimedLanded && slices.Contains(claimed, h)))
+	}
+	ok
+}
+
+// ReplayRollsBackBatchesAndKeepsTheRest: a restart's snapshot is the
+// stopped one with every head through ReplayHead and nothing else changed.
+law ReplayRollsBackBatchesAndKeepsTheRest(s Snapshot) {
+	let r = Replay(s)
+	let mut ok = r.Records == s.Records && r.Hold == s.Hold && r.NextGroup == s.NextGroup && r.LastTabledMain == s.LastTabledMain && r.Agreed == s.Agreed && r.Heads.Len() == s.Heads.Len()
+	for h, st in s.Heads {
+		ok = ok && HeadOf(r, h) == ReplayHead(st)
+	}
+	ok
+}

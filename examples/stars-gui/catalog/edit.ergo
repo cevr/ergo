@@ -4,6 +4,7 @@
 // texts.
 
 import option
+import strconv
 import strings
 
 // Refused is a text that a column does not take, with the reason.
@@ -201,6 +202,26 @@ law SetShowsTheCell(s Star, t Star, n int) {
 		}
 	}
 	true
+}
+
+// PlanetsTakeAtMost999: the planets column takes three digits at
+// most: "999" is a count, and every four-digit count is refused for
+// being out of range.
+law PlanetsTakeAtMost999(n int) {
+	let top = ParseCell(Planets, "999") catch {
+	case Refused:
+		return false
+	}
+	let want = Count{Value: 999}
+	if top != want {
+		return false
+	}
+	let four = 1000 + ((n%9000)+9000)%9000
+	let _ = ParseCell(Planets, strconv.Itoa(four)) catch {
+	case Refused:
+		return true
+	}
+	false
 }
 
 // normal is s made valid: each number brought into its column's range,

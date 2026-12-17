@@ -5,7 +5,7 @@ import compiler/syntax
 import dense
 import option
 import slices
-import go strconv
+import strconv
 import strings
 
 // LawRunConfig controls law and test execution, seeding, replay source naming, and budgets.
@@ -17,6 +17,8 @@ type LawRunConfig {
 	RunAdmit    bool,
 	RunRewrites bool,
 	PruneCases  bool,
+	StoredCases Map[string, []StoredCase],
+	Bound       uint32,
 }
 
 // DefaultLawRunConfig returns the standard deterministic property-testing configuration.
@@ -29,6 +31,8 @@ func DefaultLawRunConfig(b Budget, seed uint64) LawRunConfig {
 		RunAdmit:    false,
 		RunRewrites: false,
 		PruneCases:  false,
+		StoredCases: Map[string, []StoredCase]{},
+		Bound:       uint32(0),
 	}
 }
 
@@ -53,6 +57,18 @@ func lawArgsEqual(a []LawArg, b []LawArg) bool {
 		}
 	}
 	true
+}
+
+// storedCaseNote is why the stored case sc (stored case si of qualName in
+// ergo.cases) does not replay: the law's parameters changed since the tape
+// was recorded, so its words no longer draw a case.
+func storedCaseNote(qualName string, si int, sc StoredCase) string {
+	let at = if sc.Line > uint32(0) {
+		"ergo.cases:" + strconv.Itoa(int(sc.Line))
+	} else {
+		"stored case " + strconv.Itoa(si+1) + " of its tapes"
+	}
+	"the stored case at " + at + " of " + qualName + " does not replay: the law's parameters changed since it was recorded (delete the line)"
 }
 
 func declStartOf(prog Program, fnIdx uint32, fm FnMeta) Site {
@@ -278,6 +294,7 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 		Escaped:         false,
 		BodyFalse:       false,
 		InitFault:       false,
+		Bound:           uint32(0),
 	}
 	if skipWhy != "" {
 		out.Status = StatusSkipped
@@ -296,7 +313,7 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 			}
 		}
 	}
-	let plan = MakeLawPlan(*prog, refTab, paramNames, paramTypes, hasWhere, cfg.CaseLimit)
+	let plan = MakeLawPlan(*prog, refTab, paramNames, paramTypes, hasWhere, cfg.CaseLimit, cfg.Bound)
 	out.TotalCases = plan.Count
 	if plan.Reason != "" {
 		out.Status = StatusSkipped
@@ -306,6 +323,10 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 	if plan.Listed {
 		out.Evidence = "proved"
 		out.Form = CaseFormListed
+	} else if plan.Bounded {
+		out.Evidence = "bounded"
+		out.Form = CaseFormBounded
+		out.Bound = plan.Bound
 	} else {
 		out.Evidence = "tested"
 		out.Form = CaseFormDrawn
@@ -329,9 +350,64 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 			})
 		}
 	}
+	// Replay ergo.cases' stored shrunk tapes BEFORE the seeded draws
+	// (PROPERTY-TESTING P8), as bin/ergo replays them: a tape that refutes the
+	// law is its refutation at case 0, and each tape that passes is run (a
+	// stale one counted as an extra case) before the drawer's own cases.
+	if !plan.Listed && !isExistential && paramNames.Len() > 0 {
+		match cfg.StoredCases.Get(qualName) {
+		case option.Some{tapes}:
+			for si, sc in tapes {
+				StreamStart(&r, uint32(0))
+				StreamReplay(&r, sc.Tape)
+				let (svals, okS) = drawLawCaseArgs(prog, plan, refTab, &r, paramTypes)
+				StreamEndReplay(&r)
+				if !okS {
+					out.Status = StatusSkipped
+					out.Reason = storedCaseNote(qualName, si, sc)
+					out.Evidence = ""
+					out.Steps = totalSteps
+					return out
+				}
+				let (svm, spass, sesc, sbf, sreason, smsg, ssite, sinit) = runSingleLawCase(prog, fm, fnIdx, cfg.Budget, svals, isLaw, false)
+				totalSteps = totalSteps + svm.StepsUsed
+				for sNode in svm.SometimesNodes {
+					RecordSometimesHit(&smState, sNode)
+				}
+				if spass {
+					if sc.Stale {
+						out.ExtraStaleCases = out.ExtraStaleCases + uint32(1)
+					}
+					continue
+				}
+				out.Status = if isLaw && sbf { StatusRefuted } else { caseStatusFromVM(svm.Ctl) }
+				out.Evidence = ""
+				out.CaseIdx = uint32(0)
+				out.Reason = sreason
+				out.Message = smsg
+				out.Site = ssite
+				out.Escaped = sesc
+				out.InitFault = sinit
+				out.BodyFalse = sbf
+				out.Arguments = formatLawArguments(*prog, paramNames, paramTypes, svals)
+				out.CasesRun = uint32(0)
+				out.Steps = totalSteps
+				if out.Status == StatusRefuted {
+					out.Form = CaseFormDrawn
+					out.StoredCaseHit = true
+					out.StoredStale = sc.Stale
+					out.ShrunkTape = sc.Tape
+				}
+				let (line, _) = FormatVerdictLine(out, cfg.Source)
+				out.VerdictLine = line
+				return out
+			}
+		case option.None:
+		}
+	}
 	for k in uint32(0)..plan.Count {
 		let mut vals = []Val{}
-		if plan.Listed {
+		if plan.Listed || plan.Bounded {
 			vals = PlanAt(prog, plan, k)
 		} else {
 			StreamStart(&r, k+uint32(1))
@@ -390,7 +466,7 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 			out.BodyFalse = bodyFalse
 			let drawnArgs = formatLawArguments(*prog, paramNames, paramTypes, vals)
 			let mut bestArgs = drawnArgs
-			if st == StatusRefuted && !plan.Listed && paramNames.Len() > 0 {
+			if st == StatusRefuted && !plan.Listed && !plan.Bounded && paramNames.Len() > 0 {
 				let drawnTape = StreamTape(r)
 				out.ShrunkTape = drawnTape
 				let mut sit = NewShrinkIter(drawnTape, ShrinkBudget)
@@ -484,6 +560,55 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 	let (line, _) = FormatVerdictLine(out, cfg.Source)
 	out.VerdictLine = line
 	out
+}
+
+// boundRunOf compiles src and runs its law name with Bound b.
+func boundRunOf(src string, name string, b uint32) LawVerdict {
+	let unit = load.Unit{
+		Tab:   load.TablesOf("", ""),
+		Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}},
+		Paths: []string{"p.ergo"},
+		Path:  "main",
+		Dir:   ".",
+	}
+	let (prog0, _) = CompileProgram(load.LoadAll([]load.Unit{unit}, []types.Iface{}, 1))
+	let mut prog = prog0
+	let mut fnIdx = uint32(0)
+	for i, fm in prog.Fns {
+		if fm.Kind == FnKindLaw && fm.Name == name {
+			fnIdx = uint32(i)
+		}
+	}
+	let cfg = LawRunConfig{..DefaultLawRunConfig(DefaultBudget(), uint64(1)), Bound: b}
+	RunPropertyTarget(&prog, prog.Witnesses, prog.RefSpecs, fnIdx, cfg)
+}
+
+// A bounded run is labelled bounded, never proved: its evidence and its
+// line read "bounded", so every reader that takes a text starting with
+// "proved" as proved reads it as tested. A false law refutes at the first
+// listed value that breaks it; a law that lists every value stays proved.
+law BoundedRunIsLabelledBounded(n uint8) {
+	let b = uint32(n%4) + uint32(1)
+	let bs = strconv.FormatUint(uint64(b), 10)
+	let mut total = uint32(0)
+	let mut before = uint32(0)
+	let mut term = uint32(1)
+	for k in 0..int(b)+1 {
+		if k < int(b) {
+			before = before + term
+		}
+		total = total + term
+		term = term * (uint32(2)*b - uint32(1))
+	}
+	let ok = boundRunOf("law Holds(xs []int) {\n\txs.Len() >= 0\n}\n", "Holds", b)
+	assert ok.Status == StatusPassed && ok.Evidence == "bounded" && ok.Form == CaseFormBounded && ok.Bound == b
+	assert ok.CasesRun == total && ok.TotalCases == total
+	assert ok.VerdictLine == "ok "+ok.Name+" (bounded: proved to size "+bs+", all "+strconv.FormatUint(uint64(total), 10)+" cases)"
+	let bad = boundRunOf("law Short(xs []int) {\n\txs.Len() < "+bs+"\n}\n", "Short", b)
+	assert bad.Status == StatusRefuted && bad.CaseIdx == before+uint32(1)
+	assert strings.HasPrefix(bad.VerdictLine, "FAIL "+bad.Name+" (case "+strconv.FormatUint(uint64(before+uint32(1)), 10)+" of "+strconv.FormatUint(uint64(total), 10)+", every value to size "+bs+": xs = ")
+	let pr = boundRunOf("law Both(a bool) {\n\ta || !a\n}\n", "Both", b)
+	pr.Evidence == "proved" && pr.VerdictLine == "ok "+pr.Name+" (proved: all 2 cases)"
 }
 
 test LawRunnerFormatsProvedAndShrunkVerdictsCleanly {
@@ -640,7 +765,7 @@ law ReachCountIsExact(n int) {
 	assert res.CasesRun == res.TotalCases && res.CasesRun > uint32(0)
 	let fm = prog.Fns[int(fnIdx)]
 	let (names, ptypes, hasWhere) = makeLawParamArrays(prog, fm)
-	let plan = MakeLawPlan(prog, prog.RefSpecs, names, ptypes, hasWhere, cfg.CaseLimit)
+	let plan = MakeLawPlan(prog, prog.RefSpecs, names, ptypes, hasWhere, cfg.CaseLimit, cfg.Bound)
 	let mut r = NewGenStream(cfg.Seed, res.Name, cfg.Budget.Steps)
 	let mut through = uint32(0)
 	for c in uint32(0)..res.CasesRun {

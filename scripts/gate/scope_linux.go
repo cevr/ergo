@@ -556,7 +556,9 @@ func (s *scopeStep) finish() usage {
 	if err := s.handle.Close(); err != nil {
 		addProcessIssue(&u, "could not close step cgroup handle: "+err.Error())
 	}
-	_ = os.Remove(s.dir)
+	if err := removeStepCgroup(s.dir); err != nil && !u.stopFailed {
+		addProcessIssue(&u, "could not remove step cgroup: "+err.Error())
+	}
 	return u
 }
 
@@ -616,6 +618,33 @@ func stepCgroupPopulated(dir string) (bool, error) {
 	default:
 		return false, fmt.Errorf("%s has invalid populated value %d", path, populated)
 	}
+}
+
+// removeStepCgroup removes a step's cgroup and every empty cgroup beneath
+// it, deepest first: a step's own cgroup cannot be rmdir'd while a child
+// cgroup exists, and scripts/bound/bound.sh leaves its leaf cgroup (and a
+// child of that when the leaf's wrapper was killed) inside the step. It runs
+// after stopStepCgroup has read the tree's population 0, so no process holds
+// a child. Cgroupfs refuses to unlink its control files, so only directories
+// are removed; the kernel takes the files with their directory.
+func removeStepCgroup(dir string) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		if err := removeStepCgroup(filepath.Join(dir, entry.Name())); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if err := os.Remove(dir); err != nil {
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
 }
 
 func stepCgroupPIDs(dir string) ([]int, error) {

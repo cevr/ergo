@@ -42,7 +42,7 @@ func TransportErrorReason(err TransportError) string {
 type Transport {
 	Read() option.Option[string] fails TransportError,
 	Send(payload string) fails TransportError,
-	Close(),
+	End(),
 
 	law DrainsToEOF() {
 		Send("{}") catch {
@@ -117,8 +117,8 @@ func Send(t MemoryTransport, payload string) fails TransportError {
 	}
 }
 
-// Close marks t closed so subsequent Reads return None and Sends fail TransportClosed.
-func Close(t MemoryTransport) {
+// End marks t closed so subsequent Reads return None and Sends fail TransportClosed.
+func End(t MemoryTransport) {
 	t.state.Update(func(st memoryState) memoryState {
 		memoryState{inbox: st.inbox, cursor: st.cursor, outbox: st.outbox, closed: true}
 	})
@@ -202,8 +202,8 @@ func Send(t StdioTransport, payload string) fails TransportError {
 	}
 }
 
-// Close marks t closed, rejecting any further Send calls.
-func Close(t StdioTransport) {
+// End marks t closed, rejecting any further Send calls.
+func End(t StdioTransport) {
 	t.closed.Set(true)
 }
 
@@ -247,7 +247,7 @@ func TryNextServer(t LiveTransport) option.Option[string] {
 	t.serverOut.Poll()
 }
 
-// ServerMessages drains all messages sent by the server until Close is called.
+// ServerMessages drains all messages sent by the server until End is called.
 func ServerMessages(t LiveTransport) []string {
 	let mut out = []string{}
 	for msg in t.serverOut.Values() {
@@ -279,8 +279,8 @@ func Send(t LiveTransport, payload string) fails TransportError {
 	}
 }
 
-// Close closes both directions of t.
-func Close(t LiveTransport) {
+// End ends both directions of t.
+func End(t LiveTransport) {
 	t.closed.Set(true)
 	t.clientIn.End()
 	t.serverOut.End()
@@ -343,7 +343,7 @@ law StdioFramesChunkInvariant(a string, b string, cut1 int, cut2 int) {
 	case MalformedHeader | InvalidLength | HeaderTooLarge | BodyTooLarge | TruncatedFrame | TransportReadError | TransportWriteError | TransportClosed:
 		return false
 	}
-	st.Close()
+	st.End()
 	let sentWire = rec.Text()
 	let parsed1 = ParseFrame(sentWire, DefaultLimits()) catch {
 	case MalformedHeader | InvalidLength | HeaderTooLarge | BodyTooLarge | TruncatedFrame:

@@ -184,7 +184,8 @@ func lintScopeFlags(args []string) (scope lintScope, rest []string, err error) {
 
 // lintCommand lints one source or package folder, or with DIR/... every
 // package DiscoverPackages selects there, each as alone; at a workspace
-// root it first reports the workspace's rows (lintWorkspace).
+// root it first reports the workspace's rows (lintWorkspace). Given several
+// targets it lints each in the order given (manyLintCommand).
 func lintCommand(args []string) error {
 	scope, args, err := lintScopeFlags(args)
 	if err != nil {
@@ -203,18 +204,51 @@ func lintCommand(args []string) error {
 		defer boundLaws(proofs.store)
 		defer proofs.report(os.Stderr, "lint")
 	}
+	if len(opts.more) > 0 {
+		return manyLintCommand(opts, scope, presets, sel, proofs)
+	}
+	return lintTarget(opts, scope, presets, sel, proofs)
+}
+
+// manyLintCommand is `ergo lint A B ...`: each target in the order given,
+// a file or folder as `ergo lint A` lints it, a DIR/... pattern as
+// `ergo lint DIR/...` does (its workspace rows first, then each package).
+// A target with a finding does not stop the later ones; a defect, a signal
+// or a usage error does. The run exits 1 when a target had a finding.
+func manyLintCommand(opts fileOptions, scope lintScope, presets []string, sel packSelection, proofs *lintProofs) error {
+	failed := false
+	for _, target := range append([]string{opts.file}, opts.more...) {
+		one := opts
+		one.file, one.more = target, nil
+		stop, fail := packageOutcome(target, lintTarget(one, scope, presets, sel, proofs))
+		if stop != nil {
+			return stop
+		}
+		failed = failed || fail
+	}
+	if failed {
+		return exitStatusError{code: 1, handled: true}
+	}
+	return nil
+}
+
+// lintTarget lints one target: one source or package folder, or with DIR/...
+// every package DiscoverPackages selects there, each as alone; at a
+// workspace root it first reports the workspace's rows (lintWorkspace).
+func lintTarget(opts fileOptions, scope lintScope, presets []string, sel packSelection, proofs *lintProofs) error {
 	if recursivePattern(opts.file) {
 		failed, err := lintWorkspace(opts)
 		if err != nil {
 			return err
 		}
-		err = recursiveCommand(opts, nil, func(one fileOptions) error { return lintPackage(one, scope, presets, sel, proofs) })
+		seen := newLintWalkSeen()
+		err = recursiveCommand(opts, nil, func(one fileOptions) error { return lintPackage(one, scope, presets, sel, proofs, seen) })
 		if err == nil && failed {
 			err = exitStatusError{code: 1, handled: true}
 		}
 		return err
 	}
-	return lintPackage(opts, scope, presets, sel, proofs)
+	return lintPackage(opts, scope, presets, sel, proofs, nil)
 }
 
 // workspaceDivergentRequire is the rule of a member that requires another
@@ -274,8 +308,59 @@ func lintWorkspace(opts fileOptions) (failed bool, err error) {
 	return len(ws.Divergences) > 0, nil
 }
 
-// lintPackage lints the one source or package folder opts names.
-func lintPackage(opts fileOptions, scope lintScope, presets []string, sel packSelection, proofs *lintProofs) error {
+// lintWalkSeen is what a recursive lint walk (DIR/...) has already
+// printed: a finding its walk prints once never prints again from a
+// later package's run over the same program. Nil outside a walk (one
+// folder or file, whose program lints whole).
+type lintWalkSeen struct {
+	diag map[lintDiagKey]bool
+}
+
+// lintDiagKey is one printed finding's identity across the walk: where
+// it stands and what it says.
+type lintDiagKey struct {
+	Origin, File, Code, Message string
+	Line, Column                int
+}
+
+func newLintWalkSeen() *lintWalkSeen {
+	return &lintWalkSeen{diag: map[lintDiagKey]bool{}}
+}
+
+// keepReport drops the findings of rep the walk already printed in an
+// earlier package's report and recounts what remains, so the counts and
+// the printed lines describe the same findings.
+func (s *lintWalkSeen) keepReport(rep report.DiagnosticReport) report.DiagnosticReport {
+	kept := rep.Diagnostics[:0]
+	for _, d := range rep.Diagnostics {
+		key := lintDiagKey{d.Origin, d.File, d.Code, d.Message, d.Span.Line, d.Span.Column}
+		if s.diag[key] {
+			continue
+		}
+		s.diag[key] = true
+		kept = append(kept, d)
+	}
+	rep.Diagnostics = kept
+	rep.TotalCounts = report.DiagnosticCounts{}
+	for _, d := range kept {
+		switch d.Severity {
+		case "warning":
+			rep.TotalCounts.Warnings++
+		case "information":
+			rep.TotalCounts.Information++
+		case "hint":
+			rep.TotalCounts.Hints++
+		default:
+			rep.TotalCounts.Errors++
+		}
+	}
+	rep.ReturnedCount = len(kept)
+	return rep
+}
+
+// lintPackage lints the one source or package folder opts names. Seen is
+// the recursive walk's printed findings, nil for one folder or file.
+func lintPackage(opts fileOptions, scope lintScope, presets []string, sel packSelection, proofs *lintProofs, seen *lintWalkSeen) error {
 	l, err := loadForPlatform(opts.file, opts.target, opts.platform)
 	if err != nil {
 		return err
@@ -286,6 +371,20 @@ func lintPackage(opts fileOptions, scope lintScope, presets []string, sel packSe
 	}
 	proofs.attach(conf)
 	in := lintInput(l)
+	if seen != nil {
+		// A recursive walk lints every discovered package as root in its
+		// own turn, so the same-module packages this program imports are
+		// dependencies here: per-package rules run over the root alone
+		// instead of re-linting the whole import closure, and the walk
+		// prints each package's findings from its own run. One folder
+		// (seen nil) still lints its whole program.
+		root := l.analysis.Root().Package
+		for i := range in.Units {
+			if in.Units[i].Package != root {
+				in.Units[i].Dependency = true
+			}
+		}
+	}
 	if scope.diffSet {
 		if in.Change, err = changeSetOf(l.source.Admitted(), scope.diff, scope.purpose); err != nil {
 			return err
@@ -299,6 +398,12 @@ func lintPackage(opts fileOptions, scope lintScope, presets []string, sel packSe
 		return err
 	}
 	findings := l.result.ReportWithLint(l.snapshot, opts.strict, run.Advice())
+	if seen != nil {
+		// Cross-package and graph findings a rule reports on the whole
+		// program (and a compiler diagnostic of an imported package) can
+		// recur in a later package's run: the walk prints each once.
+		findings = seen.keepReport(findings)
+	}
 	var gate *lintGate
 	if scope.gateSet {
 		gate = &lintGate{Precision: scope.gate, Passed: !lint.GateFails(run.Findings, scope.gate)}

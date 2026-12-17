@@ -133,17 +133,22 @@ func rewriteTryParens(text string, lowered func(string) (string, bool)) (string,
 // lowered Go, which move with any edit of a line; column and columnText
 // match the columns of the call-site tables and of position texts
 // (file.ergo:line:column), which move with an edit before them on their
-// line. A removal on one line keeps every line number, which stays
-// compared. assertText matches the source text an assert's report
-// quotes (lower: assert), the one place where the spelling of the source,
-// not its meaning, reaches the Go; the rest of the report (the operands
-// it shows) stays compared.
+// line, and the column an inlined call's site key names after an @
+// (lower: inlineTable, file.ergo@line.column). A removal on one line
+// keeps every line number, which stays compared. assertText matches the
+// source text an assert's report quotes (lower: assert), the one place
+// where the spelling of the source, not its meaning, reaches the Go; the
+// rest of the report (the operands it shows) stays compared. The helper
+// is named with the package's prefix between ergo and AssertFail
+// (ergo__AssertFail for a program's own assert), so the name is matched
+// by its parts.
 var (
 	lineDirective = regexp.MustCompile(`(?m)^//line .*\n|/\*line [^*]*\*/`)
 	column        = regexp.MustCompile(`Column: \d+`)
 	columnText    = regexp.MustCompile(`(\.ergo:\d+):\d+`)
-	inlineCall    = regexp.MustCompile(`\{Call: (\d+),`)
-	assertText    = regexp.MustCompile(`(ergoAssertFail\("[^"]*", )"(?:[^"\\]|\\.)*"`)
+	columnKey     = regexp.MustCompile(`(Key: "[^"]*@\d+)\.\d+"`)
+	inlineCall    = regexp.MustCompile(`Call: (\d+),`)
+	assertText    = regexp.MustCompile(`(ergo\w*AssertFail\("[^"]*", )"(?:[^"\\]|\\.)*"`)
 )
 
 // positionless is lowered Go without what an edit of a line's columns
@@ -160,6 +165,7 @@ func positionless(goText string) string {
 	goText = column.ReplaceAllString(goText, "Column: _")
 	goText = assertText.ReplaceAllString(goText, `$1"_"`)
 	goText = columnText.ReplaceAllString(goText, "$1:_")
+	goText = columnKey.ReplaceAllString(goText, `$1._"`)
 	lines := strings.Split(goText, "\n")
 	// moved maps a call row's index to its index in the sorted run; the
 	// inline table (lower: ergoInlines) names a call by that index, and is
@@ -189,7 +195,7 @@ func positionless(goText string) string {
 		if m := inlineCall.FindStringSubmatch(l); m != nil && moved != nil {
 			n, _ := strconv.Atoi(m[1])
 			if to, ok := moved[n]; ok {
-				lines[i] = strings.Replace(l, m[0], "{Call: "+strconv.Itoa(to)+",", 1)
+				lines[i] = strings.Replace(l, m[0], "Call: "+strconv.Itoa(to)+",", 1)
 			}
 		}
 	}

@@ -1,0 +1,17 @@
+{
+  "about": "Mutants of std sha512, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "sha512-oracle-row-names-the-256-body",
+      "origin": "wf10 STD-SHA512-GO-ORACLE-HAS-A-ROW r1",
+      "file": "std/sha512/native.ergo",
+      "decl": "sum512Of",
+      "from": "\tfor i in 0..64 {\n\t\tout[i] = d[i]\n\t}",
+      "to": "\tfor i in 0..32 {\n\t\tout[i] = d[i]\n\t}",
+      "rule": "The function crypto/sha512.Sum512's row names emits all 64 digest bytes, as Go's Sum512; a body cut at the 256-bit half fails SumAgreesWithGo.",
+      "killers": [
+        "std/sha512:law:SumAgreesWithGo"
+      ]
+    }
+  ]
+}

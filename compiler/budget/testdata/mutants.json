@@ -52,6 +52,32 @@
       "anchor": {
         "tests": ["compiler/budget:TestOpcountClassifyAndReceipt"]
       }
+    },
+    {
+      "name": "budget-store-release-keeps-the-entry",
+      "origin": "wf10 SELFHOST-BUDGET-RUNS-A-COMMAND-UNDER-ITS-BUDGET-P1",
+      "file": "compiler/budget/store.ergo",
+      "decl": "Release",
+      "from": "\tRemove(&st, rules, g.ID)",
+      "to": "\tRemove(&st, rules, \"\")",
+      "rule": "Release must remove the grant's entry from the persisted state; keeping it strands the grant's cores and memory with no holder.",
+      "killers": ["compiler/budget:law:TakeThenReleaseLeavesTheStateAsItWas"],
+      "anchor": {
+        "tests": ["compiler/budget:law:TakeThenReleaseLeavesTheStateAsItWas"]
+      }
+    },
+    {
+      "name": "budget-run-argv-before-the-scope",
+      "origin": "wf10 SELFHOST-BUDGET-RUNS-A-COMMAND-UNDER-ITS-BUDGET-P2",
+      "file": "compiler/budget/run.ergo",
+      "decl": "Run",
+      "from": "\t\trun = slices.Concat(scope, argv)\n",
+      "to": "\t\trun = slices.Concat(argv, scope)\n",
+      "rule": "A budgeted command runs inside its scope: the systemd-run flags lead and the command's own words follow them; the other order runs the flags as the program.",
+      "killers": ["compiler/budget:law:RunPrefixesTheScopeAndKeepsTheExit"],
+      "anchor": {
+        "tests": ["compiler/budget:law:RunPrefixesTheScopeAndKeepsTheExit"]
+      }
     }
   ]
 }

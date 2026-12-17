@@ -20,26 +20,30 @@ func Radii() []token.Radius { []token.Radius{token.Square, token.Small, token.Me
 // follows the box's state, so the box is a group.
 type Control { Root Look, Plate Look, Content Look, Label Look }
 
+// side is a control's padding on one side at density d: a word's, or a glyph's (one step
+// narrower) when that side starts or ends with a glyph.
+func side(d token.Density, glyph bool) token.SpaceStep {
+	match d {
+	case token.Comfortable:
+		if glyph { token.P12 } else { token.P16 }
+	case token.Compact:
+		if glyph { token.P8 } else { token.P12 }
+	}
+}
+
 // ControlLook is the look of a control of tone t at density d with corner radius r; lead and
 // trail say whether the content starts or ends with a glyph (the padding on that side is a
 // glyph's, narrower than a word's).
 func ControlLook(t Tone, d token.Density, r token.Radius, lead bool, trail bool) Control {
 	let height = token.ControlPx(d)
-	let word = match d {
-	case token.Comfortable:
-		16
-	case token.Compact:
-		12
-	}
-	let glyph = word - 4
-	let mut root = []Decl{Display{V: InlineFlex}, Items{V: Center}, Content{V: Center}, Position{V: Relative}, Isolate, Height{V: Px{N: height}}, PadLeft{Px: if lead { glyph } else { word }}, PadRight{Px: if trail { glyph } else { word }}, Nowrap, NoOutline}
-	for x in Gap(6) {
+	let mut root = []Decl{Display{V: InlineFlex}, Items{V: Center}, Content{V: Center}, Position{V: Relative}, Isolate, Height{V: Px{N: height}}, PadLeft{V: side(d, lead)}, PadRight{V: side(d, trail)}, Nowrap, NoOutline}
+	for x in Gap(token.P8) {
 		root = root.Append(x)
 	}
 	for x in Round(Outer{R: r}) {
 		root = root.Append(x)
 	}
-	for x in Text(token.Body, d, 14, 400) {
+	for x in Text(token.Body, d, token.Regular) {
 		root = root.Append(x)
 	}
 	match ink(t) {
@@ -55,7 +59,7 @@ func ControlLook(t Tone, d token.Density, r token.Radius, lead bool, trail bool)
 		plate = plate.Append(x)
 	}
 	let mut content = []Decl{Display{V: Flex}, Items{V: Center}, Content{V: Center}, Position{V: Relative}}
-	for x in Gap(6) {
+	for x in Gap(token.P8) {
 		content = content.Append(x)
 	}
 	Control{

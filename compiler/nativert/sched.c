@@ -211,6 +211,15 @@ struct ErgoSched {
     uint64_t vnow;
     uint64_t tick_ns;
     uint32_t pin;
+    /* ErgoSchedConfig's root_stack (never pooled) and its size, and the
+       margin of every fiber's limit above its stack's low end. */
+    uint8_t *root_stack;
+    size_t root_size;
+    size_t margin;
+    void (*all_asleep)(void);
+    /* The fake reactor whose wait refuses to sleep with nothing to wake
+       it (ErgoSchedConfig.fake_reactor). */
+    ErgoReactorOps idle_rx;
 };
 
 static uint64_t rng_next(uint64_t *s) {
@@ -234,7 +243,7 @@ static void emit(ErgoSched *s, uint32_t kind, const ErgoFiber *f, uint64_t other
 
 static void switch_to_fiber(ErgoWorker *w, ErgoFiber *f) {
 #if defined(ERGO_ASAN)
-    __sanitizer_start_switch_fiber(&w->fake_stack, f->slot, w->s->pool.reserve);
+    __sanitizer_start_switch_fiber(&w->fake_stack, f->slot, f->slot == w->s->root_stack ? w->s->root_size : w->s->pool.reserve);
 #endif
 #if defined(ERGO_TSAN)
     __tsan_switch_to_fiber(f->tsan_fiber, 0);
@@ -388,15 +397,19 @@ static void free_fiber(ErgoWorker *w, ErgoFiber *f) {
 #if defined(ERGO_TSAN)
     __tsan_destroy_fiber(f->tsan_fiber);
 #endif
-    ergo_slot_put(&f->sched->pool, w != NULL ? &w->cache : NULL, f->slot);
+    if (f->slot != f->sched->root_stack) {
+        ergo_slot_put(&f->sched->pool, w != NULL ? &w->cache : NULL, f->slot, f->stack_lo);
+    }
 }
 
-static ErgoFiber *new_fiber(ErgoSched *s, ErgoWorker *w, ErgoFiberFn fn, void *arg, uint64_t limit) {
-    uint8_t *slot = ergo_slot_get(&s->pool, w != NULL ? &w->cache : NULL);
+/* A fiber on a pooled slot, or on stack (stack_size bytes) when it is not
+   NULL: the root's region (ErgoSchedConfig.root_stack). */
+static ErgoFiber *new_fiber(ErgoSched *s, ErgoWorker *w, ErgoFiberFn fn, void *arg, uint64_t limit, uint8_t *stack, size_t stack_size) {
+    uint8_t *slot = stack != NULL ? stack : ergo_slot_get(&s->pool, w != NULL ? &w->cache : NULL);
     if (slot == NULL) {
         return NULL;
     }
-    ErgoFiber *f = ergo_slot_fiber(&s->pool, slot);
+    ErgoFiber *f = stack != NULL ? ergo_region_fiber(stack, stack_size) : ergo_slot_fiber(&s->pool, slot);
     f->fn = fn;
     f->arg = arg;
     f->sched = s;
@@ -417,6 +430,7 @@ static ErgoFiber *new_fiber(ErgoSched *s, ErgoWorker *w, ErgoFiberFn fn, void *a
     f->result._pad = 0u;
     f->result.limit = 0u;
     f->slot = slot;
+    f->stack_lo = stack != NULL ? stack : slot + (s->pool.reserve - s->pool.commit);
     f->tsan_fiber = NULL;
     atomic_init(&f->stop, 0u);
     atomic_init(&f->wait_state, ERGO_WAIT_NONE);
@@ -440,7 +454,7 @@ static ErgoFiber *create_limited(ErgoFiberFn fn, void *arg, uint64_t limit_steps
     if (w == NULL) {
         return NULL;
     }
-    return new_fiber(w->s, w, fn, arg, limit_steps);
+    return new_fiber(w->s, w, fn, arg, limit_steps, NULL, 0u);
 }
 
 ErgoFiber *ergo_fiber_create(ErgoFiberFn fn, void *arg) {
@@ -580,6 +594,27 @@ void ergo_steps_slow(void) {
     f->worker->yields++;
     emit(f->sched, ERGO_EV_YIELD, f, 0u, 0u);
     switch_to_worker(f, AFTER_YIELD);
+}
+
+int ergo_fiber_stack_grow(void) {
+    ErgoSchedTLS *t = tls_now();
+    ErgoFiber *f = t->fiber;
+    if (f == NULL || f->slot == f->sched->root_stack) {
+        return -1;
+    }
+    uintptr_t slot = (uintptr_t)f->slot;
+    uintptr_t lo = (uintptr_t)f->stack_lo;
+    if (lo <= slot) {
+        return -1;
+    }
+    uintptr_t have = slot + f->sched->pool.reserve - lo;
+    uintptr_t nlo = lo - slot < have ? slot : lo - have;
+    if (ergo_os_protect((void *)nlo, (size_t)(lo - nlo), true) != 0) {
+        return -2;
+    }
+    f->stack_lo = (uint8_t *)nlo;
+    t->stack_limit = nlo + f->sched->margin;
+    return 0;
 }
 
 _Noreturn void ergo_stack_trap(void) {
@@ -1076,7 +1111,7 @@ static void run_fiber(ErgoWorker *w, ErgoFiber *f) {
     f->worker = w;
     t->fiber = f;
     t->steps_remaining = f->steps_saved;
-    t->stack_limit = (uintptr_t)f->slot + ERGO_STACK_RED_ZONE;
+    t->stack_limit = (uintptr_t)f->stack_lo + w->s->margin;
     w->switches++;
     emit(w->s, ERGO_EV_RUN, f, w->index, 0u);
     switch_to_fiber(w, f);
@@ -1215,6 +1250,18 @@ static ErgoFiber *find_work(ErgoWorker *w) {
             counted = true;
             continue;
         }
+        /* One worker, no fiber ready (any_work), nothing in flight, no
+           request in its inbox, no timer armed, and fibers live: every
+           fiber is parked and nothing can wake one. With more workers the
+           same end needs every worker here at once, which this does not
+           decide; it stays a sleep. Go's end is fatal: nothing runs after
+           the report, so its return is a defect. */
+        if (s->all_asleep != NULL && s->n == 1u && w->inflight == 0u && atomic_load_explicit(&w->inbox_len, memory_order_seq_cst) == 0u && w->nheap == 0u && atomic_load_explicit(&s->live, memory_order_seq_cst) > 0) {
+            s->all_asleep();
+            static const char returned[] = "ergo: the all-asleep report returned\n";
+            (void)ergo_os_write(2, returned, sizeof returned - 1u);
+            ergo_os_abort();
+        }
         w->sleeps++;
         w->rx->wait(w->rxs, timer_timeout(w));
         if (atomic_load_explicit(&s->stop, memory_order_seq_cst) != 0u) {
@@ -1287,6 +1334,18 @@ static ErgoFiber *find_work_det(ErgoWorker *w) {
         w->sleeps++;
         w->rx->wait(w->rxs, -1);
     }
+}
+
+/* The fake reactor's wait under the native finder (fake_reactor): with no
+   operation armed and no timer nothing can end it, since no outside waker
+   runs there, so it ends the run where it would sleep for ever. */
+static void fake_idle_wait(void *state, int64_t timeout_ns) {
+    if (timeout_ns < 0 && ergo_fake_pending(state) == 0u) {
+        static const char idle[] = "ergo: slept with nothing to wake it\n";
+        (void)ergo_os_write(2, idle, sizeof idle - 1u);
+        ergo_os_abort();
+    }
+    ergo_reactor_fake.wait(state, timeout_ns);
 }
 
 static void worker_loop(ErgoWorker *w) {
@@ -1401,9 +1460,13 @@ int ergo_sched_run(const ErgoSchedConfig *cfg, ErgoFiberFn main_fn, void *arg, E
     s->det_rng = cfg->seed != 0u ? cfg->seed : 0x9E3779B97F4A7C15ull;
     s->tick_ns = cfg->tick_ns;
     s->pin = cfg->pin;
+    s->root_stack = cfg->root_stack;
+    s->root_size = cfg->root_stack_size;
+    s->margin = cfg->stack_margin != 0u ? cfg->stack_margin : (size_t)ERGO_STACK_RED_ZONE;
+    s->all_asleep = cfg->all_asleep;
     atomic_init(&s->next_id, 1u);
     ergo_lock_init(&s->inj_mu);
-    int rc = ergo_stack_pool_init(&s->pool, cfg->stack_reserve != 0u ? cfg->stack_reserve : (size_t)ERGO_STACK_RESERVE);
+    int rc = ergo_stack_pool_init(&s->pool, cfg->stack_reserve != 0u ? cfg->stack_reserve : (size_t)ERGO_STACK_RESERVE, cfg->stack_commit);
     if (rc != 0) {
         ergo_os_free(s);
         return rc;
@@ -1414,7 +1477,9 @@ int ergo_sched_run(const ErgoSchedConfig *cfg, ErgoFiberFn main_fn, void *arg, E
         ergo_os_free(s);
         return -ENOMEM;
     }
-    const ErgoReactorOps *rx = s->det ? &ergo_reactor_fake : ergo_reactor_native();
+    s->idle_rx = ergo_reactor_fake;
+    s->idle_rx.wait = fake_idle_wait;
+    const ErgoReactorOps *rx = s->det ? &ergo_reactor_fake : cfg->fake_reactor ? &s->idle_rx : ergo_reactor_native();
     for (uint32_t i = 0; i < s->n; i++) {
         ErgoWorker *w = &s->workers[i];
         *w = (ErgoWorker){0};
@@ -1440,7 +1505,7 @@ int ergo_sched_run(const ErgoSchedConfig *cfg, ErgoFiberFn main_fn, void *arg, E
        the caller's again when the run ends, so code that called the
        scheduler keeps its own stack limit and grant. */
     ErgoSchedTLS outer = *ERGO_SCHED_TLS_PTR();
-    ErgoFiber *root = new_fiber(s, NULL, main_fn, arg, 0u);
+    ErgoFiber *root = new_fiber(s, NULL, main_fn, arg, 0u, cfg->root_stack, cfg->root_stack_size);
     if (root == NULL) {
         ergo_os_abort();
     }

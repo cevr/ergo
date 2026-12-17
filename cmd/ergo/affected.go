@@ -396,8 +396,9 @@ func partialTestRun(opts fileOptions, l loaded, runs []proofItem, outW, errW io.
 			natives = append(natives, it.ob.Native)
 		}
 	}
-	pkg := l.analysis.Root().Package
-	storedCases, err := loadStoredCasesForPkg(opts.file, pkg)
+	root := l.analysis.Root()
+	pkg := root.Package
+	storedCases, err := loadStoredCasesForPkg(opts.file, root.Path, pkg)
 	if err != nil {
 		return err
 	}
@@ -415,7 +416,7 @@ func partialTestRun(opts fileOptions, l loaded, runs []proofItem, outW, errW io.
 		}
 		if len(answer.RefutedTapes) > 0 || len(answer.PassedStored) > 0 {
 			ledgerWriteMu.Lock()
-			_, _, rerr := updateCasesStore(opts.file, pkg, answer.RefutedTapes, answer.PassedStored, false)
+			_, _, rerr := updateCasesStore(opts.file, root.Path, pkg, answer.RefutedTapes, answer.PassedStored, false)
 			ledgerWriteMu.Unlock()
 			if rerr != nil {
 				fmt.Fprintf(errW, "ergo.cases: %v\n", rerr)

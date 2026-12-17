@@ -28,6 +28,10 @@ type Pos = Relative{} | Absolute{}
 // Size is a length: pixels, a percentage, a percentage plus pixels, or the browser's choice.
 type Size = Px{N int} | Pct{N int} | PctPlus{Pct int, Px int} | Vh{N int} | Auto{}
 
+// Margin is a margin: a space step out from the box (At), a space step pulled back over its
+// neighbour (Pull, a negative margin), or the browser's choice (Free).
+type Margin = At{S token.SpaceStep} | Pull{S token.SpaceStep} | Free{}
+
 // Ov is what a box does with content past its edge.
 type Ov = Visible{} | Hidden{} | Scroll{}
 
@@ -39,7 +43,7 @@ type Lift = Ring{Px int, Color token.Ref} | Surface{L token.Level}
 
 // Decl is one declaration. Each variant is one CSS property (Key), so a Style that holds one
 // declaration per variant holds one per property.
-type Decl = Display{V Disp} | Direction{V Axis} | Wrap{} | Items{V Place} | Content{V Place} | GapX{Px int} | GapY{Px int} | Shrink{V int} | Grow{V int} | Position{V Pos} | Top{Px int} | Right{Px int} | Bottom{Px int} | Left{Px int} | Z{V int} | Isolate{} | Width{V Size} | Height{V Size} | MinHeight{V Size} | MaxWidth{V Size} | PadTop{Px int} | PadRight{Px int} | PadBottom{Px int} | PadLeft{Px int} | MarTop{V Size} | MarRight{V Size} | MarBottom{V Size} | MarLeft{V Size} | OverflowX{V Ov} | OverflowY{V Ov} | NoScrollbar{} | Gutter{} | MinWidth{V Size} | RowStart{V int} | ColStart{V int} | Fill{V token.Ref} | Ink{V token.Ref} | EdgeColor{V token.Ref} | EdgeTop{Px int} | EdgeRight{Px int} | EdgeBottom{Px int} | EdgeLeft{Px int} | RoundTL{V Corner} | RoundTR{V Corner} | RoundBR{V Corner} | RoundBL{V Corner} | Shadow{V Lift} | Opacity{Pct int} | NoOutline{} | Translate{X int, Y int} | FontPx{V int} | LinePx{V int} | Axes{Opsz int, Wght int} | Nowrap{} | Mono{} | FadeX{Px int} | Trim{} | Invisible{}
+type Decl = Display{V Disp} | Direction{V Axis} | Wrap{} | Items{V Place} | Content{V Place} | GapX{V token.SpaceStep} | GapY{V token.SpaceStep} | Shrink{V int} | Grow{V int} | Position{V Pos} | Top{Px int} | Right{Px int} | Bottom{Px int} | Left{Px int} | Z{V int} | Isolate{} | Width{V Size} | Height{V Size} | MinHeight{V Size} | MaxWidth{V Size} | PadTop{V token.SpaceStep} | PadRight{V token.SpaceStep} | PadBottom{V token.SpaceStep} | PadLeft{V token.SpaceStep} | MarTop{V Margin} | MarRight{V Margin} | MarBottom{V Margin} | MarLeft{V Margin} | OverflowX{V Ov} | OverflowY{V Ov} | NoScrollbar{} | Gutter{} | MinWidth{V Size} | RowStart{V int} | ColStart{V int} | Fill{V token.Ref} | Ink{V token.Ref} | EdgeColor{V token.Ref} | EdgeTop{Px int} | EdgeRight{Px int} | EdgeBottom{Px int} | EdgeLeft{Px int} | RoundTL{V Corner} | RoundTR{V Corner} | RoundBR{V Corner} | RoundBL{V Corner} | Shadow{V Lift} | Opacity{Pct int} | NoOutline{} | Translate{X int, Y int} | FontPx{V int} | LinePx{V int} | Axes{Opsz int, Wght token.Weight} | Nowrap{} | Mono{} | FadeX{Px int} | Trim{} | Invisible{}
 
 // Key is the CSS property a declaration sets.
 func Key(d Decl) string {
@@ -194,9 +198,9 @@ func Value(d Decl) string {
 	case Content as x:
 		place(x.V)
 	case GapX as x:
-		px(x.Px)
+		px(token.SpacePx(x.V))
 	case GapY as x:
-		px(x.Px)
+		px(token.SpacePx(x.V))
 	case Shrink as x:
 		strconv.Itoa(x.V)
 	case Grow as x:
@@ -229,21 +233,21 @@ func Value(d Decl) string {
 	case MaxWidth as x:
 		size(x.V)
 	case PadTop as x:
-		px(x.Px)
+		px(token.SpacePx(x.V))
 	case PadRight as x:
-		px(x.Px)
+		px(token.SpacePx(x.V))
 	case PadBottom as x:
-		px(x.Px)
+		px(token.SpacePx(x.V))
 	case PadLeft as x:
-		px(x.Px)
+		px(token.SpacePx(x.V))
 	case MarTop as x:
-		size(x.V)
+		margin(x.V)
 	case MarRight as x:
-		size(x.V)
+		margin(x.V)
 	case MarBottom as x:
-		size(x.V)
+		margin(x.V)
 	case MarLeft as x:
-		size(x.V)
+		margin(x.V)
 	case OverflowX as x:
 		overflow(x.V)
 	case OverflowY as x:
@@ -298,7 +302,7 @@ func Value(d Decl) string {
 	case LinePx as x:
 		px(x.V)
 	case Axes as x:
-		"\"opsz\" \(x.Opsz), \"wght\" \(x.Wght)"
+		"\"opsz\" \(x.Opsz), \"wght\" \(token.WeightOf(x.Wght))"
 	case Nowrap:
 		"nowrap"
 	case Mono:
@@ -351,6 +355,17 @@ func size(s Size) string {
 	case Vh as v:
 		"\(v.N)vh"
 	case Auto:
+		"auto"
+	}
+}
+
+func margin(m Margin) string {
+	match m {
+	case At as a:
+		px(token.SpacePx(a.S))
+	case Pull as p:
+		px(-token.SpacePx(p.S))
+	case Free:
 		"auto"
 	}
 }
@@ -452,10 +467,10 @@ func Same(a Style, b Style) bool {
 // Helpers that set a group of longhands at once.
 
 // Pad sets the four paddings: vertical v, horizontal h.
-func Pad(v int, h int) []Decl { []Decl{PadTop{Px: v}, PadBottom{Px: v}, PadLeft{Px: h}, PadRight{Px: h}} }
+func Pad(v token.SpaceStep, h token.SpaceStep) []Decl { []Decl{PadTop{V: v}, PadBottom{V: v}, PadLeft{V: h}, PadRight{V: h}} }
 
 // Gap sets both gaps.
-func Gap(n int) []Decl { []Decl{GapX{Px: n}, GapY{Px: n}} }
+func Gap(n token.SpaceStep) []Decl { []Decl{GapX{V: n}, GapY{V: n}} }
 
 // Edge sets a border of width w on every side, in colour c.
 func Edge(w int, c token.Ref) []Decl {
@@ -468,10 +483,10 @@ func Round(c Corner) []Decl { []Decl{RoundTL{V: c}, RoundTR{V: c}, RoundBR{V: c}
 // Inset places an absolute box at n pixels inside each edge of its container.
 func Inset(n int) []Decl { []Decl{Position{V: Absolute}, Top{Px: n}, Right{Px: n}, Bottom{Px: n}, Left{Px: n}} }
 
-// Text sets a type step at a density, with its optical size and weight.
-func Text(s token.Step, d token.Density, opsz int, wght int) []Decl {
-	let (size, line) = token.TextPx(s, d)
-	[]Decl{FontPx{V: size}, LinePx{V: line}, Axes{Opsz: opsz, Wght: wght}}
+// Text sets a type step at a density, at its optical size, in weight w.
+func Text(s token.Step, d token.Density, w token.Weight) []Decl {
+	let t = token.TextPx(s, d)
+	[]Decl{FontPx{V: t.Size}, LinePx{V: t.Line}, Axes{Opsz: t.Opsz, Wght: w}}
 }
 
 // State is an interaction state of a box: at rest, under the pointer, holding the focus

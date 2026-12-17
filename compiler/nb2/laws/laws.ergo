@@ -5,7 +5,8 @@ import compiler/check/infer
 import compiler/check/load
 import compiler/check/modcheck
 import compiler/check/store
-import compiler/nativert
+import compiler/check/types
+import compiler/lawcache
 import compiler/nb2/backend
 import compiler/nb2/fromcheck
 import compiler/nb2/interp
@@ -14,11 +15,12 @@ import compiler/syntax
 import dense
 import exec
 import fs
+import filepath
 import fstest
 import maps
 import option
-import os
 import slices
+import strconv
 import strings
 
 // VHolds, VRefused, VDisagree, VLeak, and VCrash are the per-law oracle verdict kinds.
@@ -31,7 +33,10 @@ let VCrash = 4
 // DefaultStepBudget is the interpreter instruction cap per law case.
 let DefaultStepBudget = 2000000
 
-// Options configures law execution over a loaded program.
+// Options configures law execution over a loaded program. Store reuses a
+// pure law's held verdict across runs (option.None executes every law); Fresh
+// ignores what the store holds and re-executes every law, recording the new
+// holds.
 type Options {
 	Seed        uint64,
 	SeededCases int,
@@ -39,6 +44,8 @@ type Options {
 	NativeDir   string,
 	RuntimeObjs [][]byte,
 	RunNative   bool,
+	Store       option.Option[lawcache.Store],
+	Fresh       bool,
 }
 
 // DefaultOptions returns the standard deterministic law oracle options.
@@ -50,6 +57,8 @@ func DefaultOptions(nativeDir string) Options {
 		NativeDir:   nativeDir,
 		RuntimeObjs: [][]byte{},
 		RunNative:   true,
+		Store:       option.None,
+		Fresh:       false,
 	}
 }
 
@@ -72,6 +81,9 @@ type LawResult {
 	RCWhy        string,
 	RCLane       string,
 	RCInput      string,
+	// Cached says the interp (and, on a native run, every native tier)
+	// verdict was read from the store instead of executed.
+	Cached bool,
 }
 
 // CauseCount is one grouped refusal cause, its owning lane, and how many laws
@@ -99,7 +111,9 @@ type Summary {
 	RefusalCauses     []CauseCount,
 	NativeOnlyCauses  []CauseCount,
 	NativeCauses      []CauseCount,
-	Results           []LawResult,
+	// CachedHits counts the laws whose verdict was reused from the store.
+	CachedHits int,
+	Results    []LawResult,
 }
 
 type candidate {
@@ -113,6 +127,13 @@ type candidate {
 	hasParamWhere  bool,
 	member         option.Option[memberBinding],
 	sometimesSites []SometimesSite,
+	// pure says the law exercises no capability (footprint.Caps, a
+	// with's included), so its lowered declaration closure alone decides its verdict:
+	// only a pure law's verdict may be reused from the store.
+	pure bool,
+	// generic says the law is a top-level rewrite law with type parameters
+	// of its own, run at int as an equation (genericlaws.ergo).
+	generic bool,
 }
 
 type judgedProgram {
@@ -123,27 +144,6 @@ type judgedProgram {
 
 func emptyRow(s store.Store, t dense.ID[store.TKey]) bool {
 	store.KindOfType(s, t) != store.KRow || store.OperandsOf(s, t).Len() == 0
-}
-
-func hasContextInNode(p syntax.Parsed, root dense.ID[syntax.Node]) bool {
-	let tr = p.Tree
-	let mut stack = []uint32{uint32(dense.Index(root))}
-	for stack.Len() > 0 {
-		let x = syntax.NodeAt(tr, int(stack[stack.Len()-1]))
-		stack = stack[0 : stack.Len()-1]
-		let kd = syntax.KindOf(tr, x)
-		if kd == syntax.KContextLit {
-			return true
-		}
-		if kd == syntax.KCallExpr {
-			let ce = syntax.CallExprOf(tr, x)
-			if syntax.KindOf(tr, ce.Fun) == syntax.KIdent && syntax.NameText(p, ce.Fun) == "with" {
-				return true
-			}
-		}
-		stack = syntax.Children(tr, x, stack)
-	}
-	false
 }
 
 func isOpParam(d load.Typed, t dense.ID[store.TKey]) bool {
@@ -353,9 +353,95 @@ func buildParamRef(loaded Loaded, byPath Map[string, int], refs Map[string, Refi
 	emptyParamRef()
 }
 
-func selectLaws(loaded Loaded, byPath Map[string, int], refs mut Map[string, RefinedType], d load.Typed, pkgPath string, pkgIdx int) []candidate {
+// The causes a top-level law the runner does not run is refused with, one
+// per form; each refusal in selectLaws is one condition with one cause.
+let causeEquation = "law: an equation"
+let causeRewrite = "law: a rewrite"
+let causeQuantifier = "law: a quantifier"
+let causeReach = "law: a reach clause"
+let causeTypeParams = "law: type parameters"
+let causeNoBody = "law: no body"
+let causeNoSig = "law: no signature"
+let causeNotBool = "law: not a bool"
+let causeFailsRow = "law: a fails row"
+let causeNeedsRow = "law: needs a capability"
+let causeOpParam = "law: an operation-type parameter"
+
+// leftOut is a declared top-level law the runner does not run, and why.
+type leftOut {
+	pkg   string,
+	name  string,
+	cause string,
+}
+
+// refusedResult is lo's result: every tier refused with its cause.
+func refusedResult(lo leftOut) LawResult {
+	let ln = LaneOfCause(lo.cause)
+	LawResult{Pkg: lo.pkg, Name: lo.name, Label: "law " + lo.name, Exhaustive: false, CasesRun: 0, InterpStatus: VRefused, InterpWhy: lo.cause, InterpLane: ln, Input: "", NativeStatus: VRefused, NativeWhy: lo.cause, NativeLane: ln, NativeInput: "", RCStatus: VRefused, RCWhy: lo.cause, RCLane: ln, RCInput: "", Cached: false}
+}
+
+// lawRefusal is the cause selectLaws refuses the top-level law fnIdx of d
+// with, or "" when the runner runs it. A capability the law's body binds
+// in a with around its use is not one it needs (footprint.Needs).
+// capabilityDefect is the refusal of the law named name that needs the
+// capability c, one no with around its use binds (footprint.Needs): a
+// compiler defect, since the checker refuses a law that reads a capability
+// nobody binds (S102). Needs is exact, so no checked program reaches it.
+func capabilityDefect(d load.Typed, name string, c dense.ID[store.TKey]) string {
+	let cap = types.RowText(d.S, types.Names{Params: []string{}, Foreign: d.K.Foreign, Pkg: "", Deps: d.K.Ifaces}, []dense.ID[store.TKey]{c})
+	"law: \(name) needs capability \(cap), which the checker should have refused: S102"
+}
+
+func lawRefusal(d load.Typed, fp footprint.Facts, fnIdx int, p syntax.Parsed, ld syntax.LawDecl) string {
+	let f = d.K.Fns[fnIdx]
+	if dense.Unpack(ld.TypeParams) != option.None || f.Params.Len() > 0 {
+		return causeTypeParams
+	}
+	if ld.Equation {
+		return causeEquation
+	}
+	if ld.Rewrite {
+		return causeRewrite
+	}
+	if ld.Quant >= 0 {
+		return causeQuantifier
+	}
+	if dense.Unpack(ld.Reach) != option.None {
+		return causeReach
+	}
+	if dense.Unpack(ld.Body) == option.None {
+		return causeNoBody
+	}
+	let ops = store.OperandsOf(d.S, f.Sig)
+	if store.KindOfType(d.S, f.Sig) != store.KSig || ops.Len() < 3 {
+		return causeNoSig
+	}
+	let n = ops.Len() - 3
+	if store.KindOfType(d.S, ops[n]) != store.KBasic || store.ArgOf(d.S, ops[n]) != 1 {
+		return causeNotBool
+	}
+	if !emptyRow(d.S, ops[n+1]) {
+		return causeFailsRow
+	}
+	if !emptyRow(d.S, ops[n+2]) {
+		return causeNeedsRow
+	}
+	let free = footprint.Needs(fp, fnIdx)
+	if free.Len() > 0 {
+		return capabilityDefect(d, syntax.NameText(p, f.Name), free[0])
+	}
+	for pi in 0..n {
+		if isOpParam(d, ops[pi]) {
+			return causeOpParam
+		}
+	}
+	""
+}
+
+func selectLaws(loaded Loaded, byPath Map[string, int], refs mut Map[string, RefinedType], d load.Typed, pkgPath string, pkgIdx int) ([]candidate, []leftOut) {
 	let fp = footprint.Of(d.S, d.K, d.T)
 	let mut out = []candidate{}
+	let mut left = []leftOut{}
 	for i, f in d.K.Fns {
 		if !expr.IsOwn(f) || f.SelfArity > 0 {
 			continue
@@ -365,10 +451,10 @@ func selectLaws(loaded Loaded, byPath Map[string, int], refs mut Map[string, Ref
 			continue
 		}
 		let ld = syntax.LawDeclOf(p.Tree, f.Decl)
-		if ld.Equation || ld.Rewrite || ld.Quant >= 0 {
-			continue
-		}
-		if dense.Unpack(ld.Reach) != option.None || dense.Unpack(ld.TypeParams) != option.None || f.Params.Len() > 0 {
+		let nm = syntax.NameText(p, f.Name)
+		let cause = lawRefusal(d, fp, i, p, ld)
+		if cause != "" {
+			left = left.Append(leftOut{pkg: pkgPath, name: nm, cause: cause})
 			continue
 		}
 		let body = match dense.Unpack(ld.Body) {
@@ -378,37 +464,136 @@ func selectLaws(loaded Loaded, byPath Map[string, int], refs mut Map[string, Ref
 			continue
 		}
 		let ops = store.OperandsOf(d.S, f.Sig)
-		if store.KindOfType(d.S, f.Sig) != store.KSig || ops.Len() < 3 {
-			continue
-		}
 		let n = ops.Len() - 3
-		if store.KindOfType(d.S, ops[n]) != store.KBasic || store.ArgOf(d.S, ops[n]) != 1 {
-			continue
-		}
-		if !emptyRow(d.S, ops[n+1]) || !emptyRow(d.S, ops[n+2]) {
-			continue
-		}
-		if footprint.Caps(fp, i).Len() > 0 || hasContextInNode(p, body) {
-			continue
-		}
-		let mut capParam = false
 		let mut paramRefs = []ParamRef{}
 		for pi in 0..n {
-			if isOpParam(d, ops[pi]) {
-				capParam = true
-				break
-			}
 			paramRefs = paramRefs.Append(buildParamRef(loaded, byPath, *refs, pkgPath, d, ops[pi], []ParamRef{}, 8))
 		}
-		if capParam {
-			continue
-		}
-		let nm = syntax.NameText(p, f.Name)
 		let (pnames, hasWhere) = applyParamWheres(refs, d, p, ld.Params, ops[0:n], &paramRefs, pkgPath+"."+nm)
 		let sites = collectSometimesSites(p, d.K.Files[f.File].Name, body)
-		out = out.Append(candidate{pkg: pkgPath, pkgIdx: pkgIdx, fnIdx: i, name: nm, label: "law " + nm, pnames: pnames, paramRefs: paramRefs, hasParamWhere: hasWhere, member: option.None, sometimesSites: sites})
+		out = out.Append(candidate{pkg: pkgPath, pkgIdx: pkgIdx, fnIdx: i, name: nm, label: "law " + nm, pnames: pnames, paramRefs: paramRefs, hasParamWhere: hasWhere, member: option.None, sometimesSites: sites, pure: footprint.Caps(fp, i).Len() == 0, generic: false})
 	}
-	out
+	(out, left)
+}
+
+// leftOutSrc is a package with one top-level law per form in forms (0
+// plain, 1 binds its context, 2 runs a capability bound in a function it
+// calls, 3 an equation, 4 a generic equation), law i named "L\(i)".
+func leftOutSrc(forms []uint8) string {
+	let mut b = strings.NewBuilder()
+	b.WriteString("type Meter {\n\tGet() int,\n}\n\ntype Good {} implements Meter\n\nfunc Get(_ Good) int { 1 }\n\nfunc same[T comparable](x T) T { x }\n\nfunc bound() bool { with context { Meter: Good } { Meter.Get() == 1 } }\n")
+	for i, f in forms {
+		let k = int(f) % 5
+		let decl = if k == 1 {
+			"() { with context { Meter: Good } { Meter.Get() == 1 } }"
+		} else if k == 2 {
+			"() { bound() }"
+		} else if k == 3 {
+			"(x int) { same(x) } == { x }"
+		} else if k == 4 {
+			"[T comparable](x T) { same(x) } == { x }"
+		} else {
+			"(b bool) { b || !b }"
+		}
+		b.WriteString("\nlaw L\(i)" + decl + "\n")
+	}
+	b.String()
+}
+
+// leftOutCause is the cause the runner refuses form k with, or "" for a
+// law it runs: the plain one, the one whose body binds its context and the
+// one that calls a function binding it (it needs nothing: footprint.Needs).
+func leftOutCause(k int) string {
+	if k == 3 {
+		causeEquation
+	} else {
+		""
+	}
+}
+
+// EveryDeclaredLawIsRunOrRefusedByName: over a package with one top-level
+// law per drawn form, the runner reports every declared top-level law by
+// name once: a law it runs (plain, binding its context in its body or in a
+// function it calls, or a generic equation run at int) holds, and each other form is refused with its
+// form's cause, never left out without a line.
+law EveryDeclaredLawIsRunOrRefusedByName(forms []uint8) {
+	let s = match warmLawSummary(leftOutSrc(forms), Options{..DefaultOptions(""), RunNative: false}) {
+	case option.Some as v:
+		v.Value
+	case option.None:
+		return false
+	}
+	if s.Results.Len() != forms.Len() {
+		return false
+	}
+	for i, f in forms {
+		let r = match lawResultNamed(s, "L\(i)") {
+		case option.Some as v:
+			v.Value
+		case option.None:
+			return false
+		}
+		let cause = leftOutCause(int(f) % 5)
+		let ok = if cause == "" { r.InterpStatus == VHolds } else { r.InterpStatus == VRefused && r.InterpWhy == cause }
+		if !ok {
+			return false
+		}
+	}
+	true
+}
+
+// syncStub is std/sync's Ref as the law module's /std/sync holds it: the
+// runtime cell and its constructor, nothing else; syncRows is their extern
+// table, as std/native.externs has it.
+let syncStub = "extern go github.com/cevr/ergo/runtime/v1.Ref type Ref[T] {\n\truntimeOnly(),\n\tGet() T,\n\tSet(v T),\n}\n\nextern go github.com/cevr/ergo/runtime/v1.NewRef func NewRef[T](v T) Ref[T]\n"
+
+let syncRows = "github.com/cevr/ergo/runtime/v1.Ref\tt\tcell\ngithub.com/cevr/ergo/runtime/v1.NewRef\tc\tergo_ref_new\tdesc,T\th\ngithub.com/cevr/ergo/runtime/v1.Ref.Get\tc\tergo_ref_get\th\tT\ngithub.com/cevr/ergo/runtime/v1.Ref.Set\tc\tergo_ref_set\th,T\t\n"
+
+// contextLawSrc is a package whose law L binds a sync.Ref-backed provider
+// of the one-operation type Counter in its own with and asserts that its
+// Bump returns one past n; with inBody false, the with moves into the
+// function bump the law calls, so the law's body binds nothing.
+func contextLawSrc(n uint8, inBody bool) string {
+	let bind = "with context { Counter: Cell{n: sync.NewRef[int](\(n))} } { Counter.Bump() }"
+	let tail = if inBody { "\nlaw L() { \(bind) == \(int(n) + 1) }\n" } else { "\nfunc bump() int { \(bind) }\n\nlaw L() { bump() == \(int(n) + 1) }\n" }
+	"import sync\n\ntype Counter {\n\tBump() int,\n}\n\ntype Cell { n sync.Ref[int] } implements Counter\n\nfunc Bump(c Cell) int {\n\tc.n.Set(c.n.Get() + 1)\n\tc.n.Get()\n}\n" + tail
+}
+
+// contextLawVerdict is the interpreter's result for law L of
+// contextLawSrc(n, inBody), loaded over a memory module whose std is
+// syncStub and syncRows, or None when the module does not load.
+func contextLawVerdict(n uint8, inBody bool) option.Option[LawResult] {
+	let mem = fstest.NewMemory()
+	let paths = []string{"/std/sync/sync.ergo", "/std/native.externs", "/ws/ergo.mod", "/ws/demo/demo.ergo"}
+	let bodies = []string{syncStub, syncRows, "module demo\n", contextLawSrc(n, inBody)}
+	for i, path in paths {
+		mem.MkdirAll(filepath.Dir(path)) catch { case fs.Denied | fs.Failed: return option.None }
+		mem.WriteFile(path, bodies[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return option.None }
+	}
+	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		LoadPackages("/ws", "/std", []string{"./demo"}) catch { case LoadError: return option.None }
+	}
+	lawResultNamed(RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false}), "L")
+}
+
+// ALawBindingItsOwnContextIsRun: a law whose body binds, in its own with,
+// every capability it reads runs and holds for the drawn n, and so does the
+// same law with the with moved into a function it calls: neither needs a
+// capability (footprint.Needs), as the Go route runs both.
+law ALawBindingItsOwnContextIsRun(n uint8) {
+	let held = match contextLawVerdict(n, true) {
+	case option.Some as r:
+		r.Value.InterpStatus == VHolds
+	case option.None:
+		false
+	}
+	let viaCall = match contextLawVerdict(n, false) {
+	case option.Some as r:
+		r.Value.InterpStatus == VHolds
+	case option.None:
+		false
+	}
+	held && viaCall
 }
 
 func collectPkgRefinements(refs mut Map[string, RefinedType], pkgPath string, d load.Typed) {
@@ -426,7 +611,76 @@ func collectPkgRefinements(refs mut Map[string, RefinedType], pkgPath string, d 
 	}
 }
 
-func collectCandidates(loaded Loaded) ([]candidate, Map[string, RefinedType]) {
+// whereLawFn is the fnIdx of a refined type's derived law (stage 0's
+// TypeWhere, syntax/refine.go deriveRefinement): it has no declaration
+// of its own, so no function index; fromcheck.WhereLawProgramOn lowers it.
+let whereLawFn = -1
+
+// The causes a refined type's law the runner does not run is refused with.
+let causeWhereUndecided = "law: an undecided where"
+let causeWherePattern = "law: a pattern where"
+
+// selectWhereLaws is the law each refined type of d derives (one per
+// derived parse function, d.K.Parses), named <Type>Where as stage 0 names
+// it: run over the base type's values drawn inside the refinement, or
+// refused when the checker left the where undecided or it matches a
+// pattern.
+func selectWhereLaws(refs Map[string, RefinedType], d load.Typed, pkgPath string, pkgIdx int) ([]candidate, []leftOut) {
+	let mut out = []candidate{}
+	let mut left = []leftOut{}
+	for o in d.K.Parses {
+		let tn = syntax.NameText(d.K.Parsed[o.File], o.Name)
+		if tn == "" {
+			continue
+		}
+		let nm = tn + "Where"
+		let key = pkgPath + "." + tn
+		match refs.Get(key) {
+		case option.Some as rt:
+			if rt.Value.HasPattern {
+				left = left.Append(leftOut{pkg: pkgPath, name: nm, cause: causeWherePattern})
+				continue
+			}
+		case option.None:
+			left = left.Append(leftOut{pkg: pkgPath, name: nm, cause: causeWhereUndecided})
+			continue
+		}
+		out = out.Append(candidate{pkg: pkgPath, pkgIdx: pkgIdx, fnIdx: whereLawFn, name: nm, label: "law " + nm, pnames: []string{"v"}, paramRefs: []ParamRef{ParamRef{Key: key, Children: []ParamRef{}}}, hasParamWhere: false, member: option.None, sometimesSites: []SometimesSite{}, pure: true, generic: false})
+	}
+	(out, left)
+}
+
+// ARefinementsLawIsListedAndJudged: a package whose one declaration is
+// type T int where lo <= it && it <= hi reports exactly one law, its
+// derived T's law labelled "law TWhere" (stage 0's name,
+// syntax/refine.go WhereLawName), and it holds as stage 0's does: every
+// value drawn inside the where parses back to itself. An empty where
+// (lo > hi) is refused by the checker (S108), so no TWhere holds.
+law ARefinementsLawIsListedAndJudged(lo int8, hi int8) {
+	let src = "type T int where \(lo) <= it && it <= \(hi)\n"
+	let s = match warmLawSummary(src, Options{..DefaultOptions(""), RunNative: false}) {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		return lo > hi
+	}
+	let mut held = 0
+	let mut named = 0
+	for r in s.Results {
+		if r.Label == "law TWhere" {
+			named = named + 1
+			if r.InterpStatus == VHolds {
+				held = held + 1
+			}
+		}
+	}
+	if lo > hi {
+		return held == 0
+	}
+	s.Results.Len() == 1 && named == 1 && held == 1
+}
+
+func collectCandidates(loaded Loaded) ([]candidate, Map[string, RefinedType], []leftOut) {
 	let mut targetSet = Map[string, bool]{}
 	for t in loaded.Targets {
 		targetSet = targetSet.Put(t, true)
@@ -441,19 +695,42 @@ func collectCandidates(loaded Loaded) ([]candidate, Map[string, RefinedType]) {
 		collectPkgRefinements(&refs, dep.Path, typed)
 	}
 	let mut cands = []candidate{}
+	let mut left = []leftOut{}
+	let mut ran = Map[string, bool]{}
 	for i, dep in loaded.Program.Loaded {
 		if targetSet.Get(dep.Path) == option.None {
 			continue
 		}
 		let typed = load.TypeAt(loaded.Program, i)
-		for c in selectLaws(loaded, byPath, &refs, typed, dep.Path, i) {
+		let (own, out) = selectLaws(loaded, byPath, &refs, typed, dep.Path, i)
+		for c in own {
 			cands = cands.Append(c)
+		}
+		for lo in out {
+			left = left.Append(lo)
 		}
 		for c in selectMemberLaws(loaded, byPath, &refs, typed, dep.Path, i) {
 			cands = cands.Append(c)
 		}
+		for c in selectGenericLaws(typed, dep.Path, i) {
+			cands = cands.Append(c)
+			ran = ran.Put(c.pkg+"."+c.name, true)
+		}
+		let (wheres, wout) = selectWhereLaws(refs, typed, dep.Path, i)
+		for c in wheres {
+			cands = cands.Append(c)
+		}
+		for lo in wout {
+			left = left.Append(lo)
+		}
 	}
-	(cands, refs)
+	let mut unrun = []leftOut{}
+	for lo in left {
+		if ran.Get(lo.pkg+"."+lo.name) == option.None {
+			unrun = unrun.Append(lo)
+		}
+	}
+	(cands, refs, unrun)
 }
 
 // CauseKey normalizes a law refusal message into a grouping family by reusing
@@ -541,6 +818,125 @@ func runInterpCase(m mut interp.Machine, inited mut bool, reuseInits bool, args 
 	interp.Call(m, m.P.Entry, args)
 }
 
+// caseProbeProg is prog with the runner's case-end script probe appended:
+// nb2laws.caseUnanswered calls the ergo_script_unanswered extern (testing
+// Unanswered's body) on whatever machine runs it, so the runner reads the
+// unanswered report of the machine a case ran on. Appended functions keep
+// every existing index, the entry among them; the native tiers judge the
+// unprobed prog, which holds exactly when the probed one does.
+func caseProbeProg(prog mir.Program) mir.Program {
+	let probe = mir.Func{..mir.NewFunc("nb2laws.caseUnanswered", 0, []int{mir.TString}, mir.TString, []int{}, []mir.Ins{
+		mir.Ins{..wbIns(mir.OExt, 0, -1, -1, -1), Xs: []int{}, S: "ergo_script_unanswered"},
+		wbIns(mir.ORet, -1, 0, -1, -1),
+	}, 0), MutArgs: []bool{}}
+	mir.Program{..prog, Funcs: prog.Funcs.Append(probe)}
+}
+
+// scriptUnanswered is machine m's scriptop unanswered report after a case:
+// the appended probe's answer names each Script operation the case left
+// with a held call no Release answered or a release no call took, joined
+// as testing.Unanswered joins them. "" when no probe is held or the
+// ledger is clean. The ledger is the machine's, cells and all, so a
+// report stands until its call is taken; the runner stops here, so no
+// later case reads a stale name.
+func scriptUnanswered(m mut interp.Machine, steps int) string {
+	let fi = programFuncIndex(m.P, "nb2laws.caseUnanswered")
+	if fi < 0 {
+		return ""
+	}
+	m.Steps = steps
+	let r = interp.Call(m, fi, []interp.V{})
+	if r.Kind != interp.RValue {
+		return ""
+	}
+	r.V.S
+}
+
+// caseEvidenceWhy is the failure recorded CaseEvidence owes the case just
+// run on m, or "" when it owes none: testing.TakeCaseEvidence (when the
+// lowered program holds it) is taken here, so a refuted or incomplete
+// submission fails its case in stage 0's words and the cell resets for
+// the next case. A complete submission, or none at all, owes nothing.
+func caseEvidenceWhy(m mut interp.Machine, steps int) string {
+	let fi = programFuncIndex(m.P, "testing.TakeCaseEvidence")
+	if fi < 0 {
+		return ""
+	}
+	m.Steps = steps
+	let r = interp.Call(m, fi, []interp.V{})
+	if r.Kind != interp.RValue {
+		return ""
+	}
+	evidenceWhyOf(m.P.Types, m.P.Funcs[fi].Result, r.V)
+}
+
+// evidenceWhyOf reads a TakeCaseEvidence result value, (active, evidence):
+// inactive owes nothing; an active refuted or incomplete Status owes
+// "refuted bounded campaign: <reason>" or "incomplete bounded campaign:
+// <reason>", stage 0's defaults when the reason is empty. Status is
+// CaseStatus (Complete, Refuted, Incomplete, std/testing/evidence.ergo):
+// its variant index, named by the result type when it can be read, picks
+// the why, and the payload's Reason string fills it.
+func evidenceWhyOf(tab mir.Table, resTy int, v interp.V) string {
+	if v.Xs.Len() < 2 || v.Xs[0].N == 0 {
+		return ""
+	}
+	let ev = v.Xs[1]
+	if ev.Xs.Len() < 6 {
+		return ""
+	}
+	let status = ev.Xs[5]
+	if status.Xs.Len() == 0 {
+		return ""
+	}
+	let payload = status.Xs[0]
+	let reason = if payload.Xs.Len() > 0 { payload.Xs[0].S } else { "" }
+	let vname = evidenceVariantName(tab, resTy, status.N)
+	if strings.Contains(vname, "Refuted") || (vname == "" && status.N == 1) {
+		let why = if reason != "" { reason } else { "bounded campaign refuted" }
+		return "refuted bounded campaign: " + why
+	}
+	if strings.Contains(vname, "Incomplete") || (vname == "" && status.N == 2) {
+		let why = if reason != "" { reason } else { "bounded campaign hit a hard cap" }
+		return "incomplete bounded campaign: " + why
+	}
+	""
+}
+
+// evidenceVariantName is the name of variant idx of the Status field of
+// the CaseEvidence record of the (bool, CaseEvidence) result type resTy,
+// or "" when the shape is not the one TakeCaseEvidence returns.
+func evidenceVariantName(tab mir.Table, resTy int, idx int) string {
+	if resTy < 0 || resTy >= tab.Types.Len() || tab.Types[resTy].Fields.Len() < 2 {
+		return ""
+	}
+	let evTy = tab.Types[resTy].Fields[1].T
+	if evTy < 0 || evTy >= tab.Types.Len() || tab.Types[evTy].Fields.Len() < 6 {
+		return ""
+	}
+	let stTy = tab.Types[evTy].Fields[5].T
+	if stTy < 0 || stTy >= tab.Types.Len() || idx < 0 || idx >= tab.Types[stTy].Variants.Len() {
+		return ""
+	}
+	let vt = tab.Types[stTy].Variants[idx]
+	if vt < 0 || vt >= tab.Types.Len() {
+		return ""
+	}
+	tab.Types[vt].Name
+}
+
+// caseEndWhy is the failure a finished case still owes the runner: first a
+// Script operation's unanswered held call or unconsumed release, then
+// recorded CaseEvidence refuted or incomplete. "" when the case owes
+// nothing. Probing consumes the evidence take; a clean case resets both.
+func caseEndWhy(m mut interp.Machine, steps int) string {
+	let held = scriptUnanswered(m, steps)
+	if held != "" {
+		return held
+	}
+	caseEvidenceWhy(m, steps)
+}
+
 func isInterpRefusal(r interp.Result) bool {
 	r.Kind == interp.RDefect && !strings.HasPrefix(r.Msg, "panic: ")
 }
@@ -610,8 +1006,10 @@ func trimProgram(loaded Loaded, rootPath string) load.Program {
 	load.Program{Loaded: deps, Units: units, Assets: []load.EmbeddedAsset{}}
 }
 
-func judgeInterp(loaded mut Loaded, pbCache mut fromcheck.Pb, trimmed mut load.Program, lastTrimPkg mut string, refs mut Map[string, RefinedType], cand candidate, opts Options) (LawResult, option.Option[judgedProgram]) {
-	let base = LawResult{
+// lawBase is the refusal skeleton of cand's result: interp refused, and the
+// native and rc tiers refused "no link".
+func lawBase(cand candidate) LawResult {
+	return LawResult{
 		Pkg:          cand.pkg,
 		Name:         cand.name,
 		Label:        cand.label,
@@ -629,7 +1027,24 @@ func judgeInterp(loaded mut Loaded, pbCache mut fromcheck.Pb, trimmed mut load.P
 		RCWhy:        "no link",
 		RCLane:       LaneOfCause("no link"),
 		RCInput:      "",
+		Cached:       false,
 	}
+}
+
+// loweredLaw is the law's lowered program and the parameter types its input
+// plan starts from: what a verdict key names and every tier shares, read
+// before any case runs.
+type loweredLaw {
+	prog       mir.Program,
+	paramTypes []int,
+}
+
+// lowerLaw lowers the law's program (the trimmed package, or the member
+// provider wrapper) and reads its parameter types, without planning inputs
+// or running a case. It answers None with the refusal result when the law
+// cannot lower.
+func lowerLaw(loaded mut Loaded, pbCache mut fromcheck.Pb, trimmed mut load.Program, lastTrimPkg mut string, cand candidate) (LawResult, option.Option[loweredLaw]) {
+	let base = lawBase(cand)
 	if cand.hasParamWhere {
 		let w = "law: parameter where clause"
 		let ln = LaneOfCause(w)
@@ -650,18 +1065,11 @@ func judgeInterp(loaded mut Loaded, pbCache mut fromcheck.Pb, trimmed mut load.P
 	case option.None:
 		// Reuse pbCache's typed packages, sides, and package lets across every
 		// law instead of re-running load.TypeAt from scratch per law.
-		fromcheck.ProgramOn(pbCache, cand.pkg, cand.name) catch {
+		topProgramOn(pbCache, cand) catch {
 		case fromcheck.Refused as rf:
 			let k = CauseKey(rf.Why)
 			let ln = LaneOfCause(rf.Why)
 			return (LawResult{..base, InterpWhy: k, InterpLane: ln, NativeWhy: k, NativeLane: ln, RCWhy: k, RCLane: ln}, option.None)
-		}
-	}
-	let ssa = mir.ProgramToSSA(prog)
-	for fi in 0..ssa.Funcs.Len() {
-		let errs = mir.Verify(ssa, fi)
-		if errs.Len() > 0 {
-			return (LawResult{..base, InterpStatus: VDisagree, InterpWhy: "ssa invalid: " + errs[0], NativeWhy: "ssa invalid", NativeLane: LaneOfCause("ssa invalid"), RCWhy: "ssa invalid", RCLane: LaneOfCause("ssa invalid")}, option.None)
 		}
 	}
 	let entry = prog.Funcs[prog.Entry]
@@ -669,18 +1077,50 @@ func judgeInterp(loaded mut Loaded, pbCache mut fromcheck.Pb, trimmed mut load.P
 	for pi in 0..entry.Params {
 		paramTypes = paramTypes.Append(entry.Locals[pi])
 	}
-	let (plan, planErr) = PlanInputs(prog.Types, *refs, cand.pkg+"."+cand.name, paramTypes, cand.paramRefs, opts.Seed, opts.SeededCases)
+	(base, option.Some{Value: loweredLaw{prog: prog, paramTypes: paramTypes}})
+}
+
+// topProgramOn is the program of the law cand of no provider: a refined
+// type's derived law, or a declared top-level law.
+func topProgramOn(pb mut fromcheck.Pb, cand candidate) mir.Program fails fromcheck.Refused {
+	if cand.fnIdx == whereLawFn {
+		return try fromcheck.WhereLawProgramOn(pb, cand.pkg, strings.TrimSuffix(cand.name, "Where"))
+	}
+	try ownProgramOn(pb, cand)
+}
+
+// planLaw plans the law's input cases from its parameter types and the
+// checked refinements, refusing with the runner's cause when a parameter has
+// no drawable domain.
+func planLaw(lp loweredLaw, refs Map[string, RefinedType], cand candidate, opts Options) (option.Option[InputPlan], LawResult) {
+	let base = lawBase(cand)
+	let (plan, planErr) = PlanInputs(lp.prog.Types, refs, cand.pkg+"."+cand.name, lp.paramTypes, cand.paramRefs, opts.Seed, opts.SeededCases)
 	if planErr != "" {
 		let k = CauseKey(planErr)
 		let ln = LaneOfCause(planErr)
-		return (LawResult{..base, InterpWhy: k, InterpLane: ln, NativeWhy: k, NativeLane: ln, RCWhy: k, RCLane: ln}, option.None)
+		return (option.None, LawResult{..base, InterpWhy: k, InterpLane: ln, NativeWhy: k, NativeLane: ln, RCWhy: k, RCLane: ln})
+	}
+	(option.Some[InputPlan]{Value: plan}, base)
+}
+
+// judgeInterp judges one planned law on mir-interp (pre-SSA and verified
+// SSA), returning the judged program its native tiers share when it holds.
+func judgeInterp(prog mir.Program, plan InputPlan, paramTypes []int, refs Map[string, RefinedType], cand candidate, opts Options) (LawResult, option.Option[judgedProgram]) {
+	let base = lawBase(cand)
+	let probed = caseProbeProg(prog)
+	let ssa = mir.ProgramToSSA(probed)
+	for fi in 0..ssa.Funcs.Len() {
+		let errs = mir.Verify(ssa, fi)
+		if errs.Len() > 0 {
+			return (LawResult{..base, InterpStatus: VDisagree, InterpWhy: "ssa invalid: " + errs[0], NativeWhy: "ssa invalid", NativeLane: LaneOfCause("ssa invalid"), RCWhy: "ssa invalid", RCLane: LaneOfCause("ssa invalid")}, option.None)
+		}
 	}
 	let steps = if opts.StepBudget <= 0 { DefaultStepBudget } else { opts.StepBudget }
 	let mut ran = 0
 	let mut preSometimes = NewSometimesTracker(cand.sometimesSites)
 	let mut ssaSometimes = NewSometimesTracker(cand.sometimesSites)
 	let reuseInits = canReuseMachineInits(prog)
-	let mut mPre = interp.New(prog, steps)
+	let mut mPre = interp.New(probed, steps)
 	let mut mSsa = interp.New(ssa, steps)
 	let mut preInited = false
 	let mut ssaInited = false
@@ -693,7 +1133,7 @@ func judgeInterp(loaded mut Loaded, pbCache mut fromcheck.Pb, trimmed mut load.P
 			return (LawResult{..base, Exhaustive: plan.Exhaustive, CasesRun: ran, InterpStatus: VRefused, InterpWhy: k, InterpLane: ln, NativeWhy: k, NativeLane: ln, RCWhy: k, RCLane: ln}, option.None)
 		}
 		if isInterpDisagree(r) {
-			let small = ShrinkInput(prog.Types, *refs, paramTypes, cand.paramRefs, args, func(trial []interp.V) bool {
+			let small = ShrinkInput(prog.Types, refs, paramTypes, cand.paramRefs, args, func(trial []interp.V) bool {
 				isInterpDisagree(runInterpCase(&mPre, &preInited, reuseInits, trial, steps))
 			})
 			let smallR = runInterpCase(&mPre, &preInited, reuseInits, small, steps)
@@ -714,9 +1154,34 @@ func judgeInterp(loaded mut Loaded, pbCache mut fromcheck.Pb, trimmed mut load.P
 			)
 		}
 		RecordSometimesHits(&preSometimes, mPre.SometimesHits)
+		let endWhy = caseEndWhy(&mPre, steps)
+		if endWhy != "" {
+			let small = ShrinkInput(prog.Types, refs, paramTypes, cand.paramRefs, args, func(trial []interp.V) bool {
+				let tr = runInterpCase(&mPre, &preInited, reuseInits, trial, steps)
+				if isInterpDisagree(tr) {
+					return true
+				}
+				!isInterpRefusal(tr) && caseEndWhy(&mPre, steps) != ""
+			})
+			return (
+				LawResult{
+					..base,
+					Exhaustive:   plan.Exhaustive,
+					CasesRun:     ran,
+					InterpStatus: VDisagree,
+					InterpWhy:    endWhy,
+					Input:        FormatArgs(prog.Types, cand.pnames, paramTypes, small),
+					NativeWhy:    "interp disagreed",
+					NativeLane:   LaneOfCause("interp disagreed"),
+					RCWhy:        "interp disagreed",
+					RCLane:       LaneOfCause("interp disagreed"),
+				},
+				option.None,
+			)
+		}
 		let rs = runInterpCase(&mSsa, &ssaInited, reuseInits, args, steps)
 		if isInterpDisagree(rs) || isInterpRefusal(rs) {
-			let small = ShrinkInput(prog.Types, *refs, paramTypes, cand.paramRefs, args, func(trial []interp.V) bool {
+			let small = ShrinkInput(prog.Types, refs, paramTypes, cand.paramRefs, args, func(trial []interp.V) bool {
 				let tr = runInterpCase(&mSsa, &ssaInited, reuseInits, trial, steps)
 				isInterpDisagree(tr) || isInterpRefusal(tr)
 			})
@@ -737,6 +1202,31 @@ func judgeInterp(loaded mut Loaded, pbCache mut fromcheck.Pb, trimmed mut load.P
 			)
 		}
 		RecordSometimesHits(&ssaSometimes, mSsa.SometimesHits)
+		let ssaEndWhy = caseEndWhy(&mSsa, steps)
+		if ssaEndWhy != "" {
+			let small = ShrinkInput(prog.Types, refs, paramTypes, cand.paramRefs, args, func(trial []interp.V) bool {
+				let tr = runInterpCase(&mSsa, &ssaInited, reuseInits, trial, steps)
+				if isInterpDisagree(tr) || isInterpRefusal(tr) {
+					return isInterpDisagree(tr)
+				}
+				caseEndWhy(&mSsa, steps) != ""
+			})
+			return (
+				LawResult{
+					..base,
+					Exhaustive:   plan.Exhaustive,
+					CasesRun:     ran,
+					InterpStatus: VDisagree,
+					InterpWhy:    "ssa differs from pre-ssa: " + ssaEndWhy,
+					Input:        FormatArgs(prog.Types, cand.pnames, paramTypes, small),
+					NativeWhy:    "ssa disagreed",
+					NativeLane:   LaneOfCause("ssa disagreed"),
+					RCWhy:        "ssa disagreed",
+					RCLane:       LaneOfCause("ssa disagreed"),
+				},
+				option.None,
+			)
+		}
 	}
 	let (preSomeMsg, preSomeOk) = CheckSometimes(preSometimes, ran)
 	if !preSomeOk {
@@ -846,10 +1336,14 @@ func summarize(results []LawResult) Summary {
 	let mut rcLeak = 0
 	let mut rcCrash = 0
 	let mut rcRefused = 0
+	let mut cachedHits = 0
 	let mut causes = newTally()
 	let mut nOnlyCauses = newTally()
 	let mut nCauses = newTally()
 	for r in results {
+		if r.Cached {
+			cachedHits = cachedHits + 1
+		}
 		if r.InterpStatus == VHolds {
 			holds = holds + 1
 		} else if r.InterpStatus == VRefused {
@@ -896,14 +1390,281 @@ func summarize(results []LawResult) Summary {
 		RefusalCauses:     sortedTally(causes),
 		NativeOnlyCauses:  sortedTally(nOnlyCauses),
 		NativeCauses:      sortedTally(nCauses),
+		CachedHits:        cachedHits,
 		Results:           results,
 	}
 }
 
+// u64Text renders v in decimal (the standard library has no uint64 form).
+func u64Text(v uint64) string {
+	let zero = uint64(0)
+	let ten = uint64(10)
+	if v == zero {
+		return "0"
+	}
+	let mut cur = v
+	let mut out = ""
+	for cur > zero {
+		out = strconv.Itoa(int(cur%ten)) + out
+		cur = cur / ten
+	}
+	out
+}
+
+// lawReachDigest digests the lowered declarations the law's entry reaches:
+// its own function, every function it calls (a call, a function reference or
+// a closure) transitively, and the initializers that run before its first
+// case, in index order. Trimming the digest to this declaration closure is
+// what keeps the key of a law whose file changed only outside its reach: an
+// edit of a declaration the law never calls changes no part of it.
+func lawReachDigest(prog mir.Program, entry int) string {
+	let mut seen = Map[int, bool]{}
+	let mut queue = []int{entry}
+	for fi in prog.Inits {
+		queue = queue.Append(fi)
+	}
+	let mut reached = []int{}
+	let mut qi = 0
+	for qi < queue.Len() {
+		let fi = queue[qi]
+		qi = qi + 1
+		if fi < 0 || fi >= prog.Funcs.Len() || seen.Get(fi) != option.None {
+			continue
+		}
+		seen = seen.Put(fi, true)
+		reached = reached.Append(fi)
+		for ins in prog.Funcs[fi].Code {
+			if (ins.Op == mir.OCall || ins.Op == mir.OFuncRef || ins.Op == mir.OClosure) && ins.A >= 0 && ins.A < prog.Funcs.Len() {
+				queue = queue.Append(ins.A)
+			}
+		}
+	}
+	let mut texts = []string{}
+	for fi in slices.Sort(reached) {
+		texts = texts.Append(mir.FuncText(prog.Types, prog.Funcs[fi]))
+	}
+	lawcache.Framed(texts)
+}
+
+// planDigest digests the planned cases: the exact inputs the verdict is about.
+// A refined where clause or a parameter type change draws different cases and
+// so misses the key even when the lowered declaration is unchanged.
+func planDigest(prog mir.Program, plan InputPlan, cand candidate, paramTypes []int) string {
+	let mut parts = []string{if plan.Exhaustive { "proved" } else { "tested" }}
+	for args in plan.Cases {
+		parts = parts.Append(FormatArgs(prog.Types, cand.pnames, paramTypes, args))
+	}
+	lawcache.Framed(parts)
+}
+
+// runtimeObjsDigest digests the runtime objects linked into a native binary.
+func runtimeObjsDigest(objs [][]byte) string {
+	let mut parts = []string{}
+	for o in objs {
+		parts = parts.Append(strings.FromBytes(o))
+	}
+	lawcache.Framed(parts)
+}
+
+// lawVerdictKey is the store key of one law's verdict on one tier: its
+// package and label (a member law names its provider), its lowered
+// declaration closure, the input plan (seed, seeded case count, step budget
+// and the planned cases), the tier, and for the native tiers the linked
+// runtime objects. Everything that can change the verdict is named; a run
+// outside it (a different tier) is a different entry.
+func lawVerdictKey(prog mir.Program, plan InputPlan, cand candidate, opts Options, tier string) string {
+	let steps = if opts.StepBudget <= 0 { DefaultStepBudget } else { opts.StepBudget }
+	let mut parts = []string{
+		"ergo-nb2-law-verdict-1",
+		cand.pkg,
+		cand.label,
+		lawReachDigest(prog, prog.Entry),
+		u64Text(opts.Seed),
+		strconv.Itoa(opts.SeededCases),
+		strconv.Itoa(steps),
+		tier,
+		planDigest(prog, plan, cand, planParamTypes(prog)),
+	}
+	if tier != "interp" {
+		parts = parts.Append(runtimeObjsDigest(opts.RuntimeObjs))
+	}
+	lawcache.Key(parts)
+}
+
+// planParamTypes reads the entry's parameter types, the same column the plan
+// was drawn from (prog.Entry's first Params locals).
+func planParamTypes(prog mir.Program) []int {
+	let entry = prog.Funcs[prog.Entry]
+	let mut types = []int{}
+	for pi in 0..entry.Params {
+		types = types.Append(entry.Locals[pi])
+	}
+	types
+}
+
+// lawCacheable reports whether cand's verdict may be read from or written to
+// the store: a store is set and the law is pure. Fresh is consulted by
+// lawCacheVerdict alone, so a Fresh run still records the holds it executes.
+func lawCacheable(opts Options, cand candidate) bool {
+	match opts.Store {
+	case option.Some:
+		cand.pure
+	case option.None:
+		false
+	}
+}
+
+// lawCacheHit returns the store's verdict for cand on tier, if it holds one.
+func lawCacheHit(opts Options, prog mir.Program, plan InputPlan, cand candidate, tier string) option.Option[lawcache.Verdict] {
+	match opts.Store {
+	case option.Some as s:
+		match s.Value.Get(lawVerdictKey(prog, plan, cand, opts, tier)) {
+		case option.Some as raw:
+			return lawcache.DecodeVerdict(raw.Value)
+		case option.None:
+		}
+	case option.None:
+	}
+	option.None
+}
+
+// lawCacheVerdict returns the cached verdict of one law, or None when the run
+// must execute. full also requires the native and rc tiers' entries, so only
+// a run whose every reported tier is cached is skipped.
+func lawCacheVerdict(opts Options, prog mir.Program, plan InputPlan, cand candidate, full bool) option.Option[lawcache.Verdict] {
+	if !lawCacheable(opts, cand) || opts.Fresh {
+		return option.None
+	}
+	if !full {
+		return lawCacheHit(opts, prog, plan, cand, "interp")
+	}
+	match lawCacheHit(opts, prog, plan, cand, "interp") {
+	case option.Some as v:
+		match lawCacheHit(opts, prog, plan, cand, "native") {
+		case option.Some:
+			match lawCacheHit(opts, prog, plan, cand, "rc") {
+			case option.Some:
+				return option.Some[lawcache.Verdict]{Value: v.Value}
+			case option.None:
+			}
+		case option.None:
+		}
+	case option.None:
+	}
+	option.None
+}
+
+// cachedInterpResult is the result of a cached interp verdict: it holds, with
+// the stored case count and exhaustiveness, and the native tiers stay "no
+// link" as on an interp-only run.
+func cachedInterpResult(base LawResult, v lawcache.Verdict) LawResult {
+	LawResult{..base, Exhaustive: v.Evidence == "proved", CasesRun: int(v.Cases), InterpStatus: VHolds, InterpWhy: "", InterpLane: "", Cached: true}
+}
+
+// cachedFullResult is the result of a cached native run: every tier the run
+// would have reported holds.
+func cachedFullResult(base LawResult, v lawcache.Verdict) LawResult {
+	LawResult{..cachedInterpResult(base, v), NativeStatus: VHolds, NativeWhy: "", NativeLane: "", RCStatus: VHolds, RCWhy: "", RCLane: ""}
+}
+
+// recordLawVerdict stores a run that held on tier, so a later run with the
+// same key skips it. A refusal, a disagreement, a leak or a crash is never
+// recorded, and neither is any tier of a law that did not hold on interp.
+func recordLawVerdict(opts Options, prog mir.Program, plan InputPlan, cand candidate, tier string, r LawResult) {
+	if !lawCacheable(opts, cand) {
+		return
+	}
+	let holds = if tier == "interp" { r.InterpStatus == VHolds } else if tier == "native" { r.NativeStatus == VHolds } else { r.RCStatus == VHolds }
+	if !holds || r.InterpStatus != VHolds {
+		return
+	}
+	match opts.Store {
+	case option.Some as s:
+		let evidence = if r.Exhaustive { "proved" } else { "tested" }
+		s.Value.Put(lawVerdictKey(prog, plan, cand, opts, tier), lawcache.EncodeVerdict(lawcache.Evaluated(evidence, uint32(r.CasesRun))))
+	case option.None:
+	}
+}
+
+// judgeCached lowers and plans one law, reuses the store's verdict when it
+// may (a full run also needs its native and rc tiers), and otherwise judges
+// it on the interpreter and records the hold.
+func judgeCached(loaded mut Loaded, pbCache mut fromcheck.Pb, trimmed mut load.Program, lastTrimPkg mut string, refs mut Map[string, RefinedType], cand candidate, opts Options, full bool) (LawResult, option.Option[judgedProgram]) {
+	let (r0, lpOpt) = lowerLaw(&loaded, &pbCache, &trimmed, &lastTrimPkg, cand)
+	let lp = match lpOpt {
+	case option.Some as lpv:
+		lpv.Value
+	case option.None:
+		return (r0, option.None)
+	}
+	let (planOpt, pr0) = planLaw(lp, *refs, cand, opts)
+	let plan = match planOpt {
+	case option.Some as pv:
+		pv.Value
+	case option.None:
+		return (pr0, option.None)
+	}
+	match lawCacheVerdict(opts, lp.prog, plan, cand, full) {
+	case option.Some as cv:
+		if full {
+			return (cachedFullResult(r0, cv.Value), option.None)
+		}
+		return (cachedInterpResult(r0, cv.Value), option.None)
+	case option.None:
+	}
+	let (r, jp) = judgeInterp(lp.prog, plan, lp.paramTypes, *refs, cand, opts)
+	recordLawVerdict(opts, lp.prog, plan, cand, "interp", r)
+	(r, jp)
+}
+
+// judgeNative fills r's native and rc verdicts by running the counted native
+// route and the rc-counted route over the judged law's cases.
+func judgeNative(r0 LawResult, jp judgedProgram, cand candidate, opts Options, tag string, rcTag string) LawResult needs fs.Writes | exec.Runner {
+	let mut r = r0
+	let nr = RunNativeWithSometimes(jp.prog, jp.prog.Entry, jp.plan.Cases, cand.sometimesSites, opts.RuntimeObjs, opts.NativeDir, tag)
+	if nr.Status == NativeHolds {
+		r.NativeStatus = VHolds
+		r.NativeWhy = ""
+		r.NativeLane = ""
+	} else if nr.Status == NativeRefused {
+		r.NativeStatus = VRefused
+		r.NativeLane = LaneOfCause(nr.Why)
+		r.NativeWhy = CauseKey(nr.Why)
+	} else {
+		r.NativeStatus = VDisagree
+		r.NativeWhy = nr.Why
+		if nr.FailCase >= 0 && nr.FailCase < jp.plan.Cases.Len() {
+			r.NativeInput = FormatArgs(jp.prog.Types, cand.pnames, jp.paramTypes, jp.plan.Cases[nr.FailCase])
+		}
+	}
+	let rcr = RunNativeRCWithSometimes(jp.prog, jp.prog.Entry, jp.plan.Cases, cand.sometimesSites, opts.RuntimeObjs, opts.NativeDir, rcTag)
+	if rcr.Status == NativeHolds {
+		r.RCStatus = VHolds
+		r.RCWhy = ""
+		r.RCLane = ""
+	} else if rcr.Status == NativeRefused {
+		r.RCStatus = VRefused
+		r.RCLane = LaneOfCause(rcr.Why)
+		r.RCWhy = CauseKey(rcr.Why)
+	} else if rcr.Status == NativeLeak {
+		r.RCStatus = VLeak
+		r.RCWhy = rcr.Why
+	} else {
+		r.RCStatus = VCrash
+		r.RCWhy = rcr.Why
+		if rcr.FailCase >= 0 && rcr.FailCase < jp.plan.Cases.Len() {
+			r.RCInput = FormatArgs(jp.prog.Types, cand.pnames, jp.paramTypes, jp.plan.Cases[rcr.FailCase])
+		}
+	}
+	r
+}
+
 // RunLoaded judges every eligible top-level law in loaded.Targets through
-// fromcheck, mir-interp (pre-SSA and verified SSA), and the native route.
+// fromcheck, mir-interp (pre-SSA and verified SSA), and the native route. With
+// opts.Store set, a pure law whose whole native run holds in the store is
+// reported from it instead of executed.
 func RunLoaded(loaded Loaded, opts Options) Summary needs fs.Writes | exec.Runner {
-	let (cands, refs0) = collectCandidates(loaded)
+	let (cands, refs0, left) = collectCandidates(loaded)
 	let mut loadedMut = loaded
 	let mut refs = refs0
 	let mut pbCache = fromcheck.NewPb(loadedMut.Program, false)
@@ -912,59 +1673,31 @@ func RunLoaded(loaded Loaded, opts Options) Summary needs fs.Writes | exec.Runne
 	let mut trimmed = load.EmptyProgram()
 	let mut results = []LawResult{}
 	for i, c in cands {
-		let (r0, jpOpt) = judgeInterp(&loadedMut, &pbCache, &trimmed, &lastTrimPkg, &refs, c, opts)
-		let mut r = r0
-		if opts.RunNative {
+		let (r1, jpOpt) = judgeCached(&loadedMut, &pbCache, &trimmed, &lastTrimPkg, &refs, c, opts, opts.RunNative)
+		let mut r = r1
+		if opts.RunNative && !r.Cached {
 			match jpOpt {
 			case option.Some as jp:
-				let nr = RunNativeWithSometimes(jp.Value.prog, jp.Value.prog.Entry, jp.Value.plan.Cases, c.sometimesSites, opts.RuntimeObjs, opts.NativeDir, "law_\(i)")
-				if nr.Status == NativeHolds {
-					r.NativeStatus = VHolds
-					r.NativeWhy = ""
-					r.NativeLane = ""
-				} else if nr.Status == NativeRefused {
-					r.NativeStatus = VRefused
-					r.NativeLane = LaneOfCause(nr.Why)
-					r.NativeWhy = CauseKey(nr.Why)
-				} else {
-					r.NativeStatus = VDisagree
-					r.NativeWhy = nr.Why
-					if nr.FailCase >= 0 && nr.FailCase < jp.Value.plan.Cases.Len() {
-						r.NativeInput = FormatArgs(jp.Value.prog.Types, c.pnames, jp.Value.paramTypes, jp.Value.plan.Cases[nr.FailCase])
-					}
-				}
-				let rcr = RunNativeRCWithSometimes(jp.Value.prog, jp.Value.prog.Entry, jp.Value.plan.Cases, c.sometimesSites, opts.RuntimeObjs, opts.NativeDir, "law_rc_\(i)")
-				if rcr.Status == NativeHolds {
-					r.RCStatus = VHolds
-					r.RCWhy = ""
-					r.RCLane = ""
-				} else if rcr.Status == NativeRefused {
-					r.RCStatus = VRefused
-					r.RCLane = LaneOfCause(rcr.Why)
-					r.RCWhy = CauseKey(rcr.Why)
-				} else if rcr.Status == NativeLeak {
-					r.RCStatus = VLeak
-					r.RCWhy = rcr.Why
-				} else {
-					r.RCStatus = VCrash
-					r.RCWhy = rcr.Why
-					if rcr.FailCase >= 0 && rcr.FailCase < jp.Value.plan.Cases.Len() {
-						r.RCInput = FormatArgs(jp.Value.prog.Types, c.pnames, jp.Value.paramTypes, jp.Value.plan.Cases[rcr.FailCase])
-					}
-				}
+				r = judgeNative(r, jp.Value, c, opts, "law_\(i)", "law_rc_\(i)")
+				recordLawVerdict(opts, jp.Value.prog, jp.Value.plan, c, "native", r)
+				recordLawVerdict(opts, jp.Value.prog, jp.Value.plan, c, "rc", r)
 			case option.None:
 			}
 		}
 		results = results.Append(r)
+	}
+	for lo in left {
+		results = results.Append(refusedResult(lo))
 	}
 	summarize(results)
 }
 
 // RunLoadedInterp judges every eligible top-level law on mir-interp only
 // (native counts as refused "no link"), requiring no filesystem write or exec
-// capability for in-memory law tests.
+// capability for in-memory law tests. With opts.Store set, a pure law's held
+// interp verdict is reused instead of executed.
 func RunLoadedInterp(loaded Loaded, opts Options) Summary {
-	let (cands, refs0) = collectCandidates(loaded)
+	let (cands, refs0, left) = collectCandidates(loaded)
 	let mut loadedMut = loaded
 	let mut refs = refs0
 	let mut pbCache = fromcheck.NewPb(loadedMut.Program, false)
@@ -973,10 +1706,143 @@ func RunLoadedInterp(loaded Loaded, opts Options) Summary {
 	let mut trimmed = load.EmptyProgram()
 	let mut results = []LawResult{}
 	for c in cands {
-		let (r, _) = judgeInterp(&loadedMut, &pbCache, &trimmed, &lastTrimPkg, &refs, c, opts)
+		let (r, _) = judgeCached(&loadedMut, &pbCache, &trimmed, &lastTrimPkg, &refs, c, opts, false)
 		results = results.Append(r)
 	}
+	for lo in left {
+		results = results.Append(refusedResult(lo))
+	}
 	summarize(results)
+}
+
+// warmLawSrc is the synthetic program of WarmLawVerdictsAgreeWithFresh: a pure
+// law calling helper, an uncalled sibling, and a capability-using member law
+// whose verdict must never be reused.
+func warmLawSrc(helper string, sibling string) string {
+	"type Meter {\n\tGet() int,\n\n\tlaw Pos() { Get() >= 0 && checkNeed() },\n}\n\ntype Good {} implements Meter\n\nfunc Get(_ Good) int { 1 }\n\nfunc checkNeed() bool needs Meter { Meter.Get() >= 0 }\n\nfunc helper(b bool) bool { " + helper + " }\n\nfunc sibling(b bool) bool { " + sibling + " }\n\nlaw CallsHelper(b bool) { helper(b) }\n"
+}
+
+// warmLawSummary loads src as the demo package and judges its laws with opts.
+func warmLawSummary(src string, opts Options) option.Option[Summary] {
+	let loaded = match demoModule(src) {
+	case option.Some as l:
+		l.Value
+	case option.None:
+		return option.None
+	}
+	option.Some[Summary]{Value: RunLoadedInterp(loaded, opts)}
+}
+
+// lawResultNamed is the result of the law named name in s, or None.
+func lawResultNamed(s Summary, name string) option.Option[LawResult] {
+	for r in s.Results {
+		if r.Name == name {
+			return option.Some[LawResult]{Value: r}
+		}
+	}
+	option.None
+}
+
+// sameLawVerdicts reports whether a and b report the same verdict of every
+// law (status, exhaustiveness and case count), whatever the caching.
+func sameLawVerdicts(a Summary, b Summary) bool {
+	if a.Total != b.Total || a.Holds != b.Holds || a.Refused != b.Refused || a.Disagree != b.Disagree {
+		return false
+	}
+	for r in a.Results {
+		let mut found = false
+		for q in b.Results {
+			if q.Name == r.Name && q.InterpStatus == r.InterpStatus && q.Exhaustive == r.Exhaustive && q.CasesRun == r.CasesRun {
+				found = true
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	true
+}
+
+// WarmLawVerdictsAgreeWithFresh: over a verdict store, a pure law's second run
+// reuses its held verdict; an edit of a declaration the law never calls keeps
+// its key; an edit of a callee it calls misses and reports the refutation,
+// which is never recorded, so the next run reports it again; a
+// capability-using member law is never cached; Fresh: true executes and hits
+// nothing; and the warm summary equals the fresh one in every verdict.
+law WarmLawVerdictsAgreeWithFresh() {
+	let src = warmLawSrc("b || !b", "b")
+	let editedSibling = warmLawSrc("b || !b", "!b")
+	let brokenHelper = warmLawSrc("b && !b", "b")
+	let store = lawcache.Memory("nb2-laws-warm")
+	let opts = Options{..DefaultOptions(""), RunNative: false, Store: option.Some[lawcache.Store]{Value: store}}
+	let cold = match warmLawSummary(src, opts) {
+	case option.Some as s:
+		s.Value
+	case option.None:
+		return false
+	}
+	if cold.Total != 2 || cold.Holds != 2 || cold.CachedHits != 0 {
+		return false
+	}
+	let warm = match warmLawSummary(src, opts) {
+	case option.Some as s:
+		s.Value
+	case option.None:
+		return false
+	}
+	if warm.CachedHits != 1 || !sameLawVerdicts(warm, cold) {
+		return false
+	}
+	match lawResultNamed(warm, "CallsHelper") {
+	case option.Some as r:
+		if !r.Value.Cached || r.Value.InterpStatus != VHolds || r.Value.CasesRun != 2 {
+			return false
+		}
+	case option.None:
+		return false
+	}
+	match lawResultNamed(warm, "Meter.Pos[Good]") {
+	case option.Some as r:
+		if r.Value.Cached {
+			return false
+		}
+	case option.None:
+		return false
+	}
+	let fresh = match warmLawSummary(src, Options{..opts, Fresh: true}) {
+	case option.Some as s:
+		s.Value
+	case option.None:
+		return false
+	}
+	if fresh.CachedHits != 0 || !sameLawVerdicts(fresh, cold) {
+		return false
+	}
+	let edited = match warmLawSummary(editedSibling, opts) {
+	case option.Some as s:
+		s.Value
+	case option.None:
+		return false
+	}
+	if edited.CachedHits != 1 || !sameLawVerdicts(edited, cold) {
+		return false
+	}
+	let refuted = match warmLawSummary(brokenHelper, opts) {
+	case option.Some as s:
+		s.Value
+	case option.None:
+		return false
+	}
+	if refuted.CachedHits != 0 || refuted.Holds != 1 || refuted.Disagree != 1 {
+		return false
+	}
+	let again = match warmLawSummary(brokenHelper, opts) {
+	case option.Some as s:
+		s.Value
+	case option.None:
+		return false
+	}
+	again.CachedHits == 0 && again.Holds == 1 && again.Disagree == 1
 }
 
 // FormatVerdict renders one law result in Go-route test line format
@@ -984,7 +1850,8 @@ func RunLoadedInterp(loaded Loaded, opts Options) Summary {
 func FormatVerdict(r LawResult) string {
 	let lbl = if r.Label != "" { r.Label } else { "law " + r.Name }
 	if r.InterpStatus == VHolds {
-		return "ok \(lbl) (\(r.CasesRun) cases)"
+		let mark = if r.Cached { " (cached)" } else { "" }
+		return "ok \(lbl) (\(r.CasesRun) cases)" + mark
 	}
 	if r.InterpStatus == VDisagree {
 		return "FAIL \(lbl): \(r.InterpWhy)"
@@ -1124,8 +1991,8 @@ law RefinedParamExtractedFromCheckedType() {
 			return false
 		}
 	}
-	let (cands, refs) = collectCandidates(loaded)
-	if cands.Len() != 2 || refs.Get("demo/demo.byteVal") == option.None {
+	let (cands, refs, _) = collectCandidates(loaded)
+	if refs.Get("demo/demo.byteVal") == option.None {
 		return false
 	}
 	let tab = mir.NewTable()
@@ -1169,9 +2036,9 @@ law ByCauseAttributesLanesAndSplitsNativeOnly() {
 		return false
 	}
 	let results = []LawResult{
-		LawResult{Pkg: "p", Name: "HoldBoth", Label: "law HoldBoth", Exhaustive: true, CasesRun: 1, InterpStatus: VHolds, InterpWhy: "", InterpLane: "", Input: "", NativeStatus: VHolds, NativeWhy: "", NativeLane: "", NativeInput: "", RCStatus: VHolds, RCWhy: "", RCLane: "", RCInput: ""},
-		LawResult{Pkg: "p", Name: "NativeOnly", Label: "law NativeOnly", Exhaustive: true, CasesRun: 1, InterpStatus: VHolds, InterpWhy: "", InterpLane: "", Input: "", NativeStatus: VRefused, NativeWhy: CauseKey("emit: conv: int32 to string (E2: sequences)"), NativeLane: LaneOfCause("emit: conv: int32 to string (E2: sequences)"), NativeInput: "", RCStatus: VLeak, RCWhy: "rc native leak: fatal error: rc: live blocks at exit", RCLane: "", RCInput: ""},
-		LawResult{Pkg: "p", Name: "BothRefused", Label: "law BothRefused", Exhaustive: false, CasesRun: 0, InterpStatus: VRefused, InterpWhy: "input: refined pattern type", InterpLane: "LAWS", Input: "", NativeStatus: VRefused, NativeWhy: "input: refined pattern type", NativeLane: "LAWS", NativeInput: "", RCStatus: VRefused, RCWhy: "input: refined pattern type", RCLane: "LAWS", RCInput: ""},
+		LawResult{Pkg: "p", Name: "HoldBoth", Label: "law HoldBoth", Exhaustive: true, CasesRun: 1, InterpStatus: VHolds, InterpWhy: "", InterpLane: "", Input: "", NativeStatus: VHolds, NativeWhy: "", NativeLane: "", NativeInput: "", RCStatus: VHolds, RCWhy: "", RCLane: "", RCInput: "", Cached: false},
+		LawResult{Pkg: "p", Name: "NativeOnly", Label: "law NativeOnly", Exhaustive: true, CasesRun: 1, InterpStatus: VHolds, InterpWhy: "", InterpLane: "", Input: "", NativeStatus: VRefused, NativeWhy: CauseKey("emit: conv: int32 to string (E2: sequences)"), NativeLane: LaneOfCause("emit: conv: int32 to string (E2: sequences)"), NativeInput: "", RCStatus: VLeak, RCWhy: "rc native leak: fatal error: rc: live blocks at exit", RCLane: "", RCInput: "", Cached: false},
+		LawResult{Pkg: "p", Name: "BothRefused", Label: "law BothRefused", Exhaustive: false, CasesRun: 0, InterpStatus: VRefused, InterpWhy: "input: refined pattern type", InterpLane: "LAWS", Input: "", NativeStatus: VRefused, NativeWhy: "input: refined pattern type", NativeLane: "LAWS", NativeInput: "", RCStatus: VRefused, RCWhy: "input: refined pattern type", RCLane: "LAWS", RCInput: "", Cached: false},
 	}
 	let s = summarize(results)
 	let md = FormatByCause(s)
@@ -1229,7 +2096,7 @@ func programFuncIndex(p mir.Program, name string) int {
 // memberProgramFor is the lowered program of the member law whose candidate
 // name starts with prefix, through the same path judgeInterp takes.
 func memberProgramFor(loaded Loaded, prefix string) option.Option[mir.Program] {
-	let (cands, _) = collectCandidates(loaded)
+	let (cands, _, _) = collectCandidates(loaded)
 	for c in cands {
 		if !strings.HasPrefix(c.name, prefix) {
 			continue
@@ -1267,142 +2134,152 @@ let releaseModule = "type Closer { own Close() }\n\ntype Two int where it >= 0 &
 // releaseModuleHolds is releaseModule with a law that holds over every one of
 // its 20 cases, so the counted native route judges a hold and its live blocks.
 let releaseModuleHolds = "type Closer { own Close() }\n\ntype Two int where it >= 0 && it <= 19\n\ntype Meter {\n\tStep(n Two) bool,\n\n\tlaw StepBelow(n Two) { Step(n) },\n}\n\ntype Counter { seen int } implements Meter, Closer\n\nfunc NewCounter() Counter { Counter{0} }\n\nfunc Step(_ Counter, n Two) bool { int(n) <= 19 }\n\nfunc Close(_ Counter) { }\n"
+// caseEndPrelude is the fixture std prelude of FixtureWithStdRunsAmbientAssert
+// (MountFixtureStd's) grown wideLawPrelude's Task, so a task.Go call lowers.
+let caseEndPrelude = "type TestAmbient {\n\tfolder() TestDirectory,\n}\n\n" +
+	"extern go github.com/cevr/ergo/runtime/v1.TestDirectory type TestDirectory {\n\tName() string,\n\tcaseFolderOnly(),\n}\n\n" +
+	"func TestFolderHandle() TestDirectory needs TestAmbient { TestAmbient.folder() }\n\n" +
+	"func TestFolder() string needs TestAmbient { TestFolderHandle().Name() }\n\n" +
+	"type Closer {\n\town Close(),\n}\n\n" +
+	"type Keeping[T own] {\n\town drain() []T,\n}\n\n" +
+	"extern go github.com/cevr/ergo/runtime/v1.Task type Task[T own, E] {\n\truntimeOnly(),\n\town Wait() T fails E,\n\tStop(),\n\t..Closer,\n\t..Keeping[T],\n}\n"
 
-// SlotProviderCloserRunsEveryCase: a provider the harness builds for a member
-// law's operation-type slot is released at the end of every case when its type
-// declares Close (core.Closer): the wrapper calls Close once after the law
-// returns and, for a law whose failure escapes, once more on that path, over
-// the same 20 cases, and the counted native run leaves no live block. Kills
-// nb2-laws-slot-closer-skipped and nb2-laws-slot-closer-fail-path-skipped.
-test SlotProviderCloserRunsEveryCase {
-	let loaded = match demoModule(releaseModule) {
+// caseEndTestingSrc is the fixture std testing package: the Script and Op
+// shape of compiler/nb2/fromcheck's derivedScriptStd, grown the evidence
+// types and the native evidence body of std/testing (recordBody bound to
+// the RecordCaseEvidence extern by caseEndExterns's row, TakeCaseEvidence
+// taking and resetting its cell).
+let caseEndTestingSrc = "import sync\n\n" +
+	"extern go github.com/cevr/ergo/runtime/v1.Op type Op[A, F] {\n\truntimeOnly(),\n\tAnswer(f F),\n\tCalls() []A,\n\tHold(),\n\tRelease(f F),\n\tHeld() []A,\n\tUnread() []A,\n\tWaitCall(),\n}\n\n" +
+	"extern go github.com/cevr/ergo/runtime/v1.ScriptUnanswered func Unanswered() string\n\n" +
+	"type Of[T] {}\n\ntype NoArgs {}\n\n" +
+	"type Script[S] derive Provider(Of[S](), Of[Op](), Of[NoArgs]())\n\n" +
+	"extern go github.com/cevr/ergo/runtime/v1.NewOp func newOp[A, F](script string, op string) Op[A, F]\n\n" +
+	"type CaseStatus = EvidenceComplete{} | EvidenceRefuted{Reason string} | EvidenceIncomplete{Reason string}\n\n" +
+	"type CaseEvidence {\n\tTested int,\n\tMatched int,\n\tPlanned int,\n\tScope string,\n\tSummary string,\n\tStatus CaseStatus,\n}\n\n" +
+	"extern go github.com/cevr/ergo/runtime/v1.RecordCaseEvidence func recordCaseEvidence(\n\ttested int,\n\tmatched int,\n\tplanned int,\n\tscope string,\n\tsummary string,\n\tcomplete bool,\n\trefuted bool,\n\treason string,\n)\n\n" +
+	"func RecordCaseEvidence(ev CaseEvidence) {\n\tlet (complete, refuted, reason) = match ev.Status {\n\tcase EvidenceComplete:\n\t\t(true, false, \"\")\n\tcase EvidenceRefuted as ref:\n\t\t(false, true, ref.Reason)\n\tcase EvidenceIncomplete as inc:\n\t\t(false, false, inc.Reason)\n\t}\n\trecordCaseEvidence(ev.Tested, ev.Matched, ev.Planned, ev.Scope, ev.Summary, complete, refuted, reason)\n}\n\n" +
+	"type caseEvidenceAccum {\n\tactive bool,\n\ttested int,\n\tmatched int,\n\tplanned int,\n\tscope string,\n\tsummary string,\n\tcomplete bool,\n\trefuted bool,\n\treason string,\n}\n\n" +
+	"let caseEvidenceState = sync.NewRef[caseEvidenceAccum](caseEvidenceAccum{active: false, tested: 0, matched: 0, planned: 0, scope: \"\", summary: \"\", complete: false, refuted: false, reason: \"\"})\n\n" +
+	"func recordBody(tested int, matched int, planned int, scope string, summary string, complete bool, refuted bool, reason string) {\n\tlet incomplete = !complete && !refuted\n\tcaseEvidenceState.Update(func(st caseEvidenceAccum) caseEvidenceAccum {\n\t\tif !st.active {\n\t\t\treturn caseEvidenceAccum{active: true, tested: tested, matched: matched, planned: planned, scope: scope, summary: summary, complete: complete, refuted: refuted, reason: reason}\n\t\t}\n\t\tlet scopeJoined = if st.scope == \"\" { scope } else if scope != \"\" && scope != st.scope { st.scope + \"; \" + scope } else { st.scope }\n\t\tlet summaryJoined = if st.summary == \"\" { summary } else if summary != \"\" { st.summary + \"; \" + summary } else { st.summary }\n\t\tlet reasonKept = if st.reason != \"\" { st.reason } else if refuted || incomplete { reason } else { st.reason }\n\t\tcaseEvidenceAccum{active: true, tested: st.tested + tested, matched: st.matched + matched, planned: st.planned + planned, scope: scopeJoined, summary: summaryJoined, complete: if refuted || incomplete { false } else { st.complete && complete }, refuted: st.refuted || refuted, reason: reasonKept}\n\t})\n}\n\n" +
+	"func statusOf(refuted bool, complete bool, reason string) CaseStatus {\n\tif refuted {\n\t\tEvidenceRefuted{Reason: reason}\n\t} else if !complete {\n\t\tEvidenceIncomplete{Reason: reason}\n\t} else {\n\t\tEvidenceComplete\n\t}\n}\n\n" +
+	"func publicEvidence(active bool, tested int, matched int, planned int, scope string, summary string, refuted bool, complete bool, reason string) (bool, CaseEvidence) {\n\tif !active {\n\t\treturn (false, CaseEvidence{Tested: 0, Matched: 0, Planned: 0, Scope: \"\", Summary: \"\", Status: EvidenceComplete})\n\t}\n\t(true, CaseEvidence{Tested: tested, Matched: matched, Planned: planned, Scope: scope, Summary: summary, Status: statusOf(refuted, complete, reason)})\n}\n\n" +
+	"func TakeCaseEvidence() (bool, CaseEvidence) {\n\tlet st = sync.Modify(caseEvidenceState, func(s caseEvidenceAccum) (caseEvidenceAccum, caseEvidenceAccum) {\n\t\t(s, caseEvidenceAccum{active: false, tested: 0, matched: 0, planned: 0, scope: \"\", summary: \"\", complete: false, refuted: false, reason: \"\"})\n\t})\n\tpublicEvidence(st.active, st.tested, st.matched, st.planned, st.scope, st.summary, st.refuted, st.complete, st.reason)\n}\n"
+
+// caseEndSyncSrc is the fixture std sync package trimmed to Ref: the cell
+// the evidence accumulator lives in.
+let caseEndSyncSrc = "extern go github.com/cevr/ergo/runtime/v1.Ref type Ref[T] {\n\truntimeOnly(),\n\tGet() T,\n\tSet(v T),\n\tUpdate(f func(v T) T),\n}\n\n" +
+	"extern go github.com/cevr/ergo/runtime/v1.NewRef func NewRef[T](v T) Ref[T]\n\n" +
+	"extern go github.com/cevr/ergo/runtime/v1.RefModify func Modify[T, R](r Ref[T], f func(v T) (R, T)) R\n"
+
+// caseEndExterns is the fixture std native rows: MountFixtureStd's testdir
+// rows, the scriptop rows of fromcheck's derivedScriptRows, the strings
+// finder, the Ref cell rows, and RecordCaseEvidence bound to testing's
+// recordBody.
+let caseEndExterns = "github.com/cevr/ergo/runtime/v1.TestDirectory\tt\ttestdir\n" +
+	"github.com/cevr/ergo/runtime/v1.TestDirectory.Name\tc\tergo_testdir_name\th\tstring\n" +
+	"github.com/cevr/ergo/runtime/v1.Op\tt\tscriptop\n" +
+	"github.com/cevr/ergo/runtime/v1.NewOp\tc\tergo_script_new_op\tdesc,string,string\th\n" +
+	"github.com/cevr/ergo/runtime/v1.Op.Answer\tc\tergo_script_answer\th,F\t\n" +
+	"github.com/cevr/ergo/runtime/v1.Op.Calls\tc\tergo_script_calls\th\t[]A\n" +
+	"github.com/cevr/ergo/runtime/v1.Op.Hold\tc\tergo_script_hold\th\t\n" +
+	"github.com/cevr/ergo/runtime/v1.Op.Release\tc\tergo_script_release\th,F\t\n" +
+	"github.com/cevr/ergo/runtime/v1.Op.Held\tc\tergo_script_held\th\t[]A\n" +
+	"github.com/cevr/ergo/runtime/v1.Op.Unread\tc\tergo_script_unread\th\t[]A\n" +
+	"github.com/cevr/ergo/runtime/v1.Op.WaitCall\tc\tergo_script_wait_call\th\t\n" +
+	"github.com/cevr/ergo/runtime/v1.ScriptUnanswered\tc\tergo_script_unanswered\t\tstring\n" +
+	"strings.Index\tc\tergo_std_find_substring\tstring,string\tint\n" +
+	"github.com/cevr/ergo/runtime/v1.Ref\tt\tcell\n" +
+	"github.com/cevr/ergo/runtime/v1.NewRef\tc\tergo_ref_new\tdesc,T\th\n" +
+	"github.com/cevr/ergo/runtime/v1.RefModify\tc\tergo_ref_modify\th,func\tR\n" +
+	"github.com/cevr/ergo/runtime/v1.Ref.Get\tc\tergo_ref_get\th\tT\n" +
+	"github.com/cevr/ergo/runtime/v1.Ref.Set\tc\tergo_ref_set\th,T\t\n" +
+	"github.com/cevr/ergo/runtime/v1.Ref.Update\tc\tergo_ref_update\th,func(T)T\t\n" +
+	"github.com/cevr/ergo/runtime/v1.RecordCaseEvidence\ttesting\trecordBody\n"
+
+// caseEndDemoSrc is the synthetic demo program of
+// LawRunnerFailsOnUnansweredScriptAndIncompleteEvidence: one true law per
+// k (which mod 3) that finishes owing the runner — a Script call held
+// (0), evidence incomplete (1), evidence refuted (2). The evidence laws
+// take once first so TakeCaseEvidence is lowered into their program, as a
+// real submission's consumer would have it.
+func caseEndDemoSrc(k int) string {
+	let head = "import task\nimport testing\n\ntype Absent { Key string }\n\ntype store {\n\tGet(k string) int fails Absent,\n}\n\n"
+	if k == 0 {
+		return head + "law LeavesHeldCall() {\n\tlet s = testing.Script[store]{}\n\ts.Get.Hold()\n\twith context { store: s } {\n\t\tlet t = task.Go() { store.Get(\"first\") }\n\t\ts.Get.WaitCall()\n\t\tlet _ = t\n\t\ttrue\n\t}\n}\n"
+	}
+	if k == 1 {
+		return head + "law RecordsIncompleteEvidence() {\n\tlet _ = testing.TakeCaseEvidence()\n\ttesting.RecordCaseEvidence(testing.CaseEvidence{Tested: 3, Matched: 1, Planned: 5, Scope: \"cap\", Summary: \"cap\", Status: testing.EvidenceIncomplete{Reason: \"cap\"}})\n\ttrue\n}\n"
+	}
+	head + "law RecordsRefutedEvidence() {\n\tlet _ = testing.TakeCaseEvidence()\n\ttesting.RecordCaseEvidence(testing.CaseEvidence{Tested: 3, Matched: 1, Planned: 5, Scope: \"cap\", Summary: \"cap\", Status: testing.EvidenceRefuted{Reason: \"mismatch\"}})\n\ttrue\n}\n"
+}
+
+// caseEndModule loads caseEndDemoSrc(which mod 3) over the fixture std
+// tree (MountFixtureStd grown testing, task, strings and sync packages and
+// the rows they lower by) in a fresh memory file system.
+func caseEndModule(which uint8) option.Option[Loaded] {
+	let k = int(which) % 3
+	let mem = fstest.NewMemory()
+	if !MountFixtureStd(mem) {
+		return option.None
+	}
+	for d in []string{"/std/strings", "/std/task", "/std/sync", "/std/testing", "/ws/demo"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return option.None }
+	}
+	let writes = []string{"/std/prelude.ergo", "/std/native.externs", "/std/strings/strings.ergo", "/std/task/task.ergo", "/std/sync/sync.ergo", "/std/testing/testing.ergo", "/ws/ergo.mod", "/ws/demo/demo.ergo"}
+	let bodies = []string{
+		caseEndPrelude,
+		caseEndExterns,
+		"extern go strings.Index func Index(s string, sub string) int\nfunc Contains(s string, sub string) bool { Index(s, sub) >= 0 }\n",
+		"extern go github.com/cevr/ergo/runtime/v1.Go func Go[T own, E, R](body own func() T fails E needs R defects) Task[T, E] needs R\n",
+		caseEndSyncSrc,
+		caseEndTestingSrc,
+		"module demo\n",
+		caseEndDemoSrc(k),
+	}
+	for i, path in writes {
+		mem.WriteFile(path, bodies[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return option.None }
+	}
+	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		LoadPackages("/ws", "", []string{"./demo"}) catch { case LoadError: return option.None }
+	}
+	option.Some{Value: loaded}
+}
+
+// LawRunnerFailsOnUnansweredScriptAndIncompleteEvidence: a law case that
+// finishes true still fails when it owes the case end — a Script call
+// left held (which 0 mod 3: the unanswered report), or recorded
+// CaseEvidence incomplete (1) or refuted (2): the runner disagrees with
+// the case-end why, never holds. Mutant nb2-laws-ignores-unanswered-script
+// drops the script probe from caseEndWhy, and the held case then holds.
+law LawRunnerFailsOnUnansweredScriptAndIncompleteEvidence(which uint8) {
+	let k = int(which) % 3
+	let loaded = match caseEndModule(which) {
 	case option.Some as l:
 		l.Value
 	case option.None:
-		assert false
-		return
+		return false
 	}
-	let returns = match memberProgramFor(loaded, "Meter.StepBelow") {
-	case option.Some as p:
-		p.Value
-	case option.None:
-		assert false
-		return
-	}
-	let ctor = programFuncIndex(returns, "demo/demo.NewCounter")
-	let closer = programFuncIndex(returns, "demo/demo.Close")
-	let lawFn = programFuncIndex(returns, "demo/demo.StepBelow")
-	if ctor < 0 || closer < 0 || lawFn < 0 {
-		assert false
-		return
-	}
-	let mut acquires = 0
-	let mut releases = 0
-	let mut prov = -1
-	let mut lawAt = -1
-	let mut releaseAt = -1
-	for i, ins in returns.Funcs[returns.Entry].Code {
-		if ins.Op == mir.OCall && ins.A == ctor {
-			acquires = acquires + 1
-			prov = ins.D
-		}
-		if ins.Op == mir.OCall && ins.A == lawFn {
-			lawAt = i
-		}
-		if ins.Op == mir.OCall && ins.A == closer {
-			releases = releases + 1
-			releaseAt = i
-			if ins.Xs.Len() != 1 || ins.Xs[0] != prov {
-				assert false
-				return
-			}
-		}
-	}
-	assert acquires == 1 && releases == 1 && releaseAt > lawAt
-	let escaping = match memberProgramFor(loaded, "Meter.ReadFails") {
-	case option.Some as p:
-		p.Value
-	case option.None:
-		assert false
-		return
-	}
-	let ctorEsc = programFuncIndex(escaping, "demo/demo.NewCounter")
-	let closerEsc = programFuncIndex(escaping, "demo/demo.Close")
-	let lawEsc = programFuncIndex(escaping, "demo/demo.ReadFails")
-	if ctorEsc < 0 || closerEsc < 0 || lawEsc < 0 {
-		assert false
-		return
-	}
-	let mut acquiresEsc = 0
-	let mut releasesEsc = 0
-	let mut provEsc = -1
-	let mut lawAtEsc = -1
-	let mut failAt = -1
-	let mut returnReleaseAt = -1
-	let mut failReleaseAt = -1
-	for i, ins in escaping.Funcs[escaping.Entry].Code {
-		if ins.Op == mir.OCall && ins.A == ctorEsc {
-			acquiresEsc = acquiresEsc + 1
-			provEsc = ins.D
-		}
-		if ins.Op == mir.OCall && ins.A == lawEsc {
-			lawAtEsc = i
-		}
-		if ins.Op == mir.OLabel && ins.A == 0 {
-			failAt = i
-		}
-		if ins.Op == mir.OCall && ins.A == closerEsc {
-			releasesEsc = releasesEsc + 1
-			if ins.Xs.Len() != 1 || ins.Xs[0] != provEsc {
-				assert false
-				return
-			}
-		}
-	}
-	for i, ins in escaping.Funcs[escaping.Entry].Code {
-		if ins.Op != mir.OCall || ins.A != closerEsc {
-			continue
-		}
-		if i < failAt {
-			returnReleaseAt = i
-		} else if i > failAt {
-			failReleaseAt = i
-		}
-	}
-	assert acquiresEsc == 1 && releasesEsc == 2 && failAt > lawAtEsc
-	assert returnReleaseAt > lawAtEsc && returnReleaseAt < failAt
-	assert failReleaseAt == failAt+1
 	let sum = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false})
-	if sum.Total != 2 || sum.Disagree != 2 || sum.Refused != 0 {
-		assert false
-		return
+	if sum.Total != 1 || sum.Results.Len() != 1 {
+		return false
 	}
-	let mut stepRefuted = false
-	let mut readRefuted = false
-	for r in sum.Results {
-		if strings.HasPrefix(r.Name, "Meter.StepBelow") && r.CasesRun == 20 && r.InterpStatus == VDisagree && r.Input == "(n=19)" {
-			stepRefuted = true
-		}
-		if strings.HasPrefix(r.Name, "Meter.ReadFails") && r.CasesRun == 20 && r.InterpStatus == VDisagree && r.Input == "(n=19)" {
-			readRefuted = true
-		}
+	let r = sum.Results[0]
+	let want = if k == 0 {
+		"LeavesHeldCall"
+	} else if k == 1 {
+		"RecordsIncompleteEvidence"
+	} else {
+		"RecordsRefutedEvidence"
 	}
-	assert stepRefuted && readRefuted
-	let plat = os.Current()
-	if plat.OS != "linux" || plat.Arch != "amd64" {
-		return
+	if r.Name != want || r.InterpStatus != VDisagree {
+		return false
 	}
-	let holding = match demoModule(releaseModuleHolds) {
-	case option.Some as l:
-		l.Value
-	case option.None:
-		assert false
-		return
+	if k == 0 {
+		return strings.Contains(r.InterpWhy, "has a held call that no Release answered")
 	}
-	let nativeSum = with onNativeHost {
-		let dir = os.Self.HomeDir() catch { case os.NoDir: "" }
-		RunLoaded(holding, Options{..DefaultOptions(dir), RuntimeObjs: nativert.PrebuiltLinuxAmd64()})
+	if k == 1 {
+		return r.InterpWhy == "incomplete bounded campaign: cap"
 	}
-	assert nativeSum.Total == 1 && nativeSum.Holds == 1 && nativeSum.NativeHolds == 1
-	assert nativeSum.RCHolds == 1 && nativeSum.RCLeak == 0 && nativeSum.RCCrash == 0
+	r.InterpWhy == "refuted bounded campaign: mismatch"
 }

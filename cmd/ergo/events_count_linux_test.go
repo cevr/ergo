@@ -38,25 +38,28 @@ import (
 // program built again with internal/opcount's exit hook reports the
 // runtime's Mallocs at each size, and the slope is at most eventsAllocs.
 //
-// The bounds are 1.6 and 2.1 (SJ2s, 2026-11-12: 10,927 instructions per
-// event to the control's 7,436, 1.47, and 2.07 allocations to its 1.00;
-// 34,274 and 43.8 before). The rest is the lowering's: each Reader
-// operation is a sync.Ref Modify that copies the Stream's state in and
-// out, each element's decode converts the Stream to a Reader (one
-// adapter), and an event is a union value (one box)
-// (corpus-wave/ST/sj2-speed-gaps.md); the bounds come down as they land.
+// The bounds are 0.9 and 1.1 (2026-12-13: 6,039 instructions per event
+// to the control's 7,435, 0.812, and 1.03 allocations; 10,927, 1.47 and
+// 2.07 on 2026-11-12, when the bounds were 1.6 and 2.1; 34,274 and 43.8
+// before SJ2s). Below 1 the events stream costs less than the hand Go
+// control; the bounds come down as the lowering does.
 //
-// Mutants (std ledger): sj2s-read-marks-shared and sj2s-queue-regrows put
-// events above both bounds; sj2s-number-built and sj2s-string-built above
-// the allocation bound. Mutant (cmd/ergo ledger): opc-hooked-build-host-goroot
-// builds the hooked program with the host GOROOT's compile, which refuses
-// the IR bodies.
+// The four sj2s mutants live in std/json's ledger, where the member law
+// allocs.StreamAllocatesAtMostPerEvent is their named killer (the
+// allocation slope of the std law, not of this program). This test stays
+// for what no Ergo test can read yet: the instruction count of the built
+// program beside the hand Go control (Go is the floor, and the ratio is
+// how far above it json.Elements stands), and the allocation count of
+// that same machine code. The cmd/ergo ledger row
+// opc-hooked-build-host-goroot (the hooked program built with the host
+// GOROOT's compile) is a gap row: on a host whose go is ergo's patched
+// release the mutant changes nothing, and this test passes under it.
 func TestEventsStreamCounts(t *testing.T) {
 	needsBuild(t)
 	if err := opcount.Available(); err != nil {
 		t.Skipf("no hardware counter of user-space instructions: %v", err)
 	}
-	const eventsBound, eventsAllocs = 1.6, 2.1
+	const eventsBound, eventsAllocs = 0.9, 1.1
 	program := filepath.Join(smokeWorkspace(t, "examples/events"), "examples", "events", "cmd", "events")
 	work := t.TempDir()
 	ergoBin := filepath.Join(work, "events")

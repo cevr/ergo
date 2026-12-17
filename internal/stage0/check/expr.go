@@ -1035,7 +1035,7 @@ func (c *checker) structLit(x *syntax.CompositeLit, t Type, s *Struct, mark int)
 	}
 	// A keyed literal names every field: no field takes Go's zero value
 	// in silence (types.md, Zero values 2; owner q44). go.Error{} is not
-	// such a zero: it is the nil Go error (interop.md, Errors 1 and 3),
+	// such a zero: it is the nil Go error (interop.md, Go errors 1 to 3),
 	// whose Text is read from Go and never stored.
 	if n, isNamed := t.(*Named); isNamed && len(x.Elts) == 0 && IsGoError(n) {
 		return true

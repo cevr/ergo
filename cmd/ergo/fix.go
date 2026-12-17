@@ -14,11 +14,25 @@ import (
 
 	"github.com/cevr/ergo/internal/linked/code"
 	"github.com/cevr/ergo/internal/report"
+	"github.com/cevr/ergo/internal/stage"
 	ckpkg "github.com/cevr/ergo/internal/stage0/check"
 	"github.com/cevr/ergo/internal/stage0/fix"
 	"github.com/cevr/ergo/internal/stage0/lint"
 	"github.com/cevr/ergo/internal/stage0front"
 )
+
+// fixPassTrace, when set (cmd/ergo's law test), sees the name of each
+// check pass and the process's packages_checked after it: the law that a
+// fix run checks each package once prints the passes on failure. It is
+// nil in the command.
+var fixPassTrace func(pass string, packagesChecked int64)
+
+// noteFixPass reports the work after a check pass.
+func noteFixPass(pass string) {
+	if fixPassTrace != nil {
+		fixPassTrace(pass, stage.Get(stage.PackagesChecked))
+	}
+}
 
 const fixUsage = "usage: ergo fix [--check] [--json] [--fresh] [PATH...]"
 
@@ -124,23 +138,27 @@ func fixCommand(args []string) error {
 		paths = []string{defaultTargetFor("fix")}
 	}
 	write := !check && !dry
+	// One check session for the run: every pass takes a package it
+	// already checked with the same texts and options instead of
+	// checking it again.
+	session := stage0front.NewCheckSession()
 	if comments {
-		return fixComments(respellRoots(fixFolders(paths), stdRoot), write, check, asJSON)
+		return fixComments(respellRoots(fixFolders(paths), stdRoot), write, check, asJSON, session)
 	}
 	if rewriteLen {
-		return fixLen(fixFolders(paths), stdRoot, write, check, asJSON)
+		return fixLen(fixFolders(paths), stdRoot, write, check, asJSON, session)
 	}
 	if globalFuncs {
-		return fixGlobalFuncs(fixFolders(paths), stdRoot, write, check, asJSON)
+		return fixGlobalFuncs(fixFolders(paths), stdRoot, write, check, asJSON, session)
 	}
 	if stdTypes {
-		return fixStdTypes(fixFolders(paths), stdRoot, write, check, asJSON)
+		return fixStdTypes(fixFolders(paths), stdRoot, write, check, asJSON, session)
 	}
 	if machinesFlag {
-		return fixMachines(fixFolders(paths), stdRoot, write, check, asJSON)
+		return fixMachines(fixFolders(paths), stdRoot, write, check, asJSON, session)
 	}
 	if optionFlag {
-		return fixOption(fixFolders(paths), stdRoot, write, check, asJSON)
+		return fixOption(fixFolders(paths), stdRoot, write, check, asJSON, session)
 	}
 	// The respells come first: they are syntactic, so they read a file
 	// that does not check, and every checked pass below reads the new
@@ -150,6 +168,7 @@ func fixCommand(args []string) error {
 	if err != nil {
 		return exitStatusError{code: 1, message: "ergo fix: " + err.Error()}
 	}
+	noteFixPass("respell")
 	refused := func(err error) error {
 		msg := "ergo fix: " + err.Error()
 		if stdRespelled {
@@ -171,7 +190,7 @@ func fixCommand(args []string) error {
 		return nil
 	}
 	lawPaths, paths := paths, fixFolders(paths)
-	impl, err := fix.Run(fix.Options{Paths: paths, StdRoot: stdRoot, Write: write, Go: goLits})
+	impl, err := fix.Run(fix.Options{Paths: paths, StdRoot: stdRoot, Write: write, Go: goLits, Session: session})
 	if err != nil {
 		return refused(err)
 	}
@@ -188,8 +207,9 @@ func fixCommand(args []string) error {
 	for round := 0; write && round < 8 && impl.WroteOwn(); round++ {
 		if stdRoot != "" {
 			ckpkg.ResetStdForTest() // std is checked again from the rewritten sources
+			session.Reset()
 		}
-		if impl, err = fix.Run(fix.Options{Paths: paths, StdRoot: stdRoot, Write: true, Go: goLits}); err != nil {
+		if impl, err = fix.Run(fix.Options{Paths: paths, StdRoot: stdRoot, Write: true, Go: goLits, Session: session}); err != nil {
 			return exitStatusError{code: 1, message: "ergo fix: " + err.Error()}
 		}
 		if len(impl.Written) > 0 || len(impl.Unwritten) > 0 {
@@ -200,10 +220,11 @@ func fixCommand(args []string) error {
 			fmt.Fprint(out, impl.Text(write))
 		}
 	}
+	noteFixPass("implements")
 	// A sub-union re-listed and rebuilt arm by arm becomes the union
 	// listed and widened (DECL-VALUES §6 unit 2; types.md, Unions 1),
 	// kept per package only when its check verdict is unchanged.
-	flat, err := fix.RunUnionFlat(fix.Options{Paths: paths, Write: write})
+	flat, err := fix.RunUnionFlat(fix.Options{Paths: paths, Write: write, Session: session})
 	if err != nil {
 		return exitStatusError{code: 1, message: "ergo fix: " + err.Error()}
 	}
@@ -214,6 +235,7 @@ func fixCommand(args []string) error {
 		}
 		fmt.Fprint(out, text)
 	}
+	noteFixPass("unionflat")
 	// The law and test placement pass (LAWLOC); --check skips it while S115 is off.
 	if !check {
 		text, err := fixLaws(lawPaths, stdRoot, write)
@@ -228,6 +250,7 @@ func fixCommand(args []string) error {
 			fmt.Fprint(out, text)
 		}
 	}
+	noteFixPass("laws")
 	proofs := startLintProofs(fileOptions{fresh: fresh, target: report.Target})
 	if proofs != nil {
 		defer boundLaws(proofs.store)
@@ -241,11 +264,11 @@ func fixCommand(args []string) error {
 	if rep.Unwritten == nil {
 		rep.Unwritten = []fix.Unwritten{}
 	}
-	targetPaths := expandFixTargets(lawPaths, withLint)
+	targetPaths := expandFixTargets(session, lawPaths, withLint)
 	seenChanged := map[string]bool{}
 	seenLinted := map[fix.Linted]bool{}
 	for _, path := range targetPaths {
-		texts, chk, err := fix.Load(path)
+		texts, chk, err := fix.LoadWith(session, path)
 		if err != nil {
 			return err
 		}
@@ -261,7 +284,7 @@ func fixCommand(args []string) error {
 				return invalidInvocation(fmt.Errorf("%s: %w", lint.ConfigFile, err))
 			}
 			proofs.attach(conf)
-			if linter, err = fix.LintOf(path, conf); err != nil {
+			if linter, err = fix.LintOfWith(session, path, conf); err != nil {
 				return err
 			}
 		}
@@ -291,8 +314,9 @@ func fixCommand(args []string) error {
 			}
 		}
 	}
+	noteFixPass("rows+lint")
 	if withLint && len(rep.Remaining) == 0 {
-		fcRep, err := fix.RunFileCase(fix.FileCaseOptions{Paths: lawPaths, Write: write})
+		fcRep, err := fix.RunFileCase(fix.FileCaseOptions{Paths: lawPaths, Write: write, Session: session})
 		if err != nil {
 			var cfgErr *fix.ConfigError
 			if errors.As(err, &cfgErr) {
@@ -317,6 +341,7 @@ func fixCommand(args []string) error {
 			rep.Written = true
 		}
 	}
+	noteFixPass("filecase")
 	if asJSON {
 		if err := printJSON(rep); err != nil {
 			return err
@@ -337,7 +362,7 @@ func fixCommand(args []string) error {
 	return nil
 }
 
-func expandFixTargets(paths []string, withLint bool) []string {
+func expandFixTargets(session *stage0front.CheckSession, paths []string, withLint bool) []string {
 	var out []string
 	seen := map[string]bool{}
 	add := func(p string) {
@@ -354,7 +379,7 @@ func expandFixTargets(paths []string, withLint bool) []string {
 		if recursivePattern(path) {
 			// DIR/... is every package DiscoverPackages selects there:
 			// at a workspace root, every member's.
-			if targets, err := stage0front.DiscoverPackages(filepath.Dir(filepath.Clean(path))); err == nil {
+			if targets, err := discoverFixPackages(session, filepath.Dir(filepath.Clean(path))); err == nil {
 				for _, tgt := range targets {
 					add(tgt.Dir)
 				}
@@ -372,13 +397,23 @@ func expandFixTargets(paths []string, withLint bool) []string {
 		if err != nil || !info.IsDir() {
 			continue
 		}
-		if targets, err := stage0front.DiscoverPackages(path); err == nil {
+		if targets, err := discoverFixPackages(session, path); err == nil {
 			for _, tgt := range targets {
 				add(tgt.Dir)
 			}
 		}
 	}
 	return out
+}
+
+// discoverFixPackages is stage0front.DiscoverPackages through the run's
+// session when there is one: the discovery reads the trees the session
+// parsed (ergo fix parses each file once).
+func discoverFixPackages(session *stage0front.CheckSession, dir string) ([]stage0front.PackageTarget, error) {
+	if session != nil {
+		return session.DiscoverPackages(dir)
+	}
+	return stage0front.DiscoverPackages(dir)
 }
 
 // fixProgram reports whether path is a program the clause pass reads: a
@@ -506,8 +541,8 @@ func fixState(root string) (string, error) {
 // (fix.RunComments). With asJSON it prints the comments it took out, the
 // rows of the refactor worklist; with check it writes nothing and exits 1
 // when a comment would go.
-func fixComments(roots []string, write, check, asJSON bool) error {
-	rep, err := fix.RunComments(fix.Options{Paths: roots, Write: write})
+func fixComments(roots []string, write, check, asJSON bool, session *stage0front.CheckSession) error {
+	rep, err := fix.RunComments(fix.Options{Paths: roots, Write: write, Session: session})
 	if err != nil {
 		return exitStatusError{code: 1, message: "ergo fix: " + err.Error()}
 	}
@@ -538,8 +573,8 @@ func fixComments(roots []string, write, check, asJSON bool) error {
 // fixLen is `ergo fix --len`: rewrites universe len(e) calls to e.Len()
 // (fix.RunLen). With asJSON it prints every rewritten site; with check it
 // writes nothing and exits 1 when any len(e) call would be rewritten.
-func fixLen(paths []string, stdRoot string, write, check, asJSON bool) error {
-	rep, err := fix.RunLen(fix.Options{Paths: paths, StdRoot: stdRoot, Write: write})
+func fixLen(paths []string, stdRoot string, write, check, asJSON bool, session *stage0front.CheckSession) error {
+	rep, err := fix.RunLen(fix.Options{Paths: paths, StdRoot: stdRoot, Write: write, Session: session})
 	if err != nil {
 		return exitStatusError{code: 1, message: "ergo fix: " + err.Error()}
 	}
@@ -571,8 +606,8 @@ func fixLen(paths []string, stdRoot string, write, check, asJSON bool) error {
 // global function calls to their std-package forms (fix.RunGlobalFuncs). With
 // asJSON it prints every rewritten site; with check it writes nothing and
 // exits 1 when any call would be rewritten.
-func fixGlobalFuncs(paths []string, stdRoot string, write, check, asJSON bool) error {
-	rep, err := fix.RunGlobalFuncs(fix.Options{Paths: paths, StdRoot: stdRoot, Write: write})
+func fixGlobalFuncs(paths []string, stdRoot string, write, check, asJSON bool, session *stage0front.CheckSession) error {
+	rep, err := fix.RunGlobalFuncs(fix.Options{Paths: paths, StdRoot: stdRoot, Write: write, Session: session})
 	if err != nil {
 		return exitStatusError{code: 1, message: "ergo fix: " + err.Error()}
 	}
@@ -606,20 +641,20 @@ type fixStdTypesReport struct {
 	Errors   []string             `json:"errors,omitempty"`
 }
 
-func fixStdTypes(paths []string, stdRoot string, write, check, asJSON bool) error {
-	return runTypeFix(fix.RunStdTypes, "std type", paths, stdRoot, write, check, asJSON)
+func fixStdTypes(paths []string, stdRoot string, write, check, asJSON bool, session *stage0front.CheckSession) error {
+	return runTypeFix(fix.RunStdTypes, "std type", paths, stdRoot, write, check, asJSON, session)
 }
 
-func fixMachines(paths []string, stdRoot string, write, check, asJSON bool) error {
-	return runTypeFix(fix.RunMachines, "machine type", paths, stdRoot, write, check, asJSON)
+func fixMachines(paths []string, stdRoot string, write, check, asJSON bool, session *stage0front.CheckSession) error {
+	return runTypeFix(fix.RunMachines, "machine type", paths, stdRoot, write, check, asJSON, session)
 }
 
-func fixOption(paths []string, stdRoot string, write, check, asJSON bool) error {
-	return runTypeFix(fix.RunOption, "option type", paths, stdRoot, write, check, asJSON)
+func fixOption(paths []string, stdRoot string, write, check, asJSON bool, session *stage0front.CheckSession) error {
+	return runTypeFix(fix.RunOption, "option type", paths, stdRoot, write, check, asJSON, session)
 }
 
-func runTypeFix(runner func(fix.Options) (fix.StdTypesReport, error), kind string, paths []string, stdRoot string, write, check, asJSON bool) error {
-	rep, err := runner(fix.Options{Paths: paths, StdRoot: stdRoot, Write: write})
+func runTypeFix(runner func(fix.Options) (fix.StdTypesReport, error), kind string, paths []string, stdRoot string, write, check, asJSON bool, session *stage0front.CheckSession) error {
+	rep, err := runner(fix.Options{Paths: paths, StdRoot: stdRoot, Write: write, Session: session})
 	if err != nil {
 		return exitStatusError{code: 1, message: "ergo fix: " + err.Error()}
 	}

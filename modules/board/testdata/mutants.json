@@ -471,6 +471,74 @@
       ]
     },
     {
+      "name": "board-serve-listener-skips-writer-await",
+      "origin": "BOARD-SERVE-CONFORMANCE-SCENARIO-HOLDS-UNDER-LOAD",
+      "file": "modules/board/serve/server.ergo",
+      "decl": "Serve",
+      "from": "\t\tawaitUp(s, false)\n\t\tawaitUp(s, true)\n",
+      "to": "\t\tawaitUp(s, true)\n",
+      "rule": "The HTTP listener opens only once the current writer incarnation runs.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:law:ListenerOpensOnlyAfterAHeldStart"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:law:ListenerOpensOnlyAfterAHeldStart"
+      ]
+    },
+    {
+      "name": "board-serve-listener-skips-hub-await",
+      "origin": "BOARD-SERVE-CONFORMANCE-SCENARIO-HOLDS-UNDER-LOAD",
+      "file": "modules/board/serve/server.ergo",
+      "decl": "Serve",
+      "from": "\t\tawaitUp(s, true)\n\t\tlet l = ListenAllowed(netw, addr) catch {\n",
+      "to": "\t\tlet l = ListenAllowed(netw, addr) catch {\n",
+      "rule": "The HTTP listener opens only once the current wait hub incarnation runs.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:law:ListenerOpensOnlyAfterAHeldStart"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:law:ListenerOpensOnlyAfterAHeldStart"
+      ]
+    },
+    {
+      "name": "board-serve-writer-keeps-open-latch-at-exit",
+      "origin": "BOARD-SERVE-CONFORMANCE-SCENARIO-HOLDS-UNDER-LOAD",
+      "file": "modules/board/serve/writer.ergo",
+      "decl": "RunWriter",
+      "from": "\t\t})\n\t\tw.state.Update(func(st writerState) writerState { writerState{..st, up: sync.NewLatch()} })\n",
+      "to": "\t\t})\n",
+      "rule": "An ending writer incarnation puts a fresh readiness latch in, so a restarted listener waits for the next writer instead of finding the old one open.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:law:ListenerOpensOnlyAfterAHeldStart"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:law:ListenerOpensOnlyAfterAHeldStart"
+      ]
+    },
+    {
+      "name": "board-serve-hub-keeps-open-latch-at-exit",
+      "origin": "BOARD-SERVE-CONFORMANCE-SCENARIO-HOLDS-UNDER-LOAD",
+      "file": "modules/board/serve/waithub.ergo",
+      "decl": "RunWaitHub",
+      "from": "\t\tstopAllWaiters(h)\n\t\th.state.Update(func(st hubState) hubState { hubState{..st, up: sync.NewLatch()} })\n",
+      "to": "\t\tstopAllWaiters(h)\n",
+      "rule": "An ending wait hub incarnation puts a fresh readiness latch in, so a restarted listener waits for the next hub instead of finding the old one open.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:law:ListenerOpensOnlyAfterAHeldStart"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:law:ListenerOpensOnlyAfterAHeldStart"
+      ]
+    },
+    {
       "name": "board-serve-mcp-dispatch-404",
       "origin": "BOARD-6",
       "file": "modules/board/serve/server.ergo",
@@ -558,7 +626,7 @@
       "origin": "BOARD-PILOT-BLOCKERS",
       "file": "modules/board/serve/server.ergo",
       "from": "\t\tProfile:   profile,\n",
-      "to": "\t\tProfile:   \"\",\n",
+      "to": "\t\tProfile:   profile[:0],\n",
       "rule": "A Board-Profile header narrows the identified person to that agent profile; it never leaves the person's full rights.",
       "anchor": {
         "tests": [
@@ -658,7 +726,7 @@
       "origin": "BOARD-PILOT-BLOCKERS",
       "file": "modules/board/serve/waithub.ergo",
       "from": "\t\trecordWaitLine(rec, FormatEventLogTimeout(from))\n\t\treturn WaitTimeout{Cursor: from}\n",
-      "to": "\t\trecordWaitLine(rec, FormatEventLogTimeout(from + 1))\n\t\treturn WaitTimeout{Cursor: from}\n",
+      "to": "\t\trecordWaitLine(rec, FormatEventLogTimeout(from+1))\n\t\treturn WaitTimeout{Cursor: from}\n",
       "rule": "The wait trace the server records is a behaviour of models/eventlog.Design: a timeout is observed at the cursor the wait returns.",
       "anchor": {
         "tests": [
@@ -715,6 +783,510 @@
       },
       "killers": [
         "modules/board/sqlite:law:board.Store.SnapshotAgreesWithFold"
+      ]
+    },
+    {
+      "name": "board-query-grant-check-skipped",
+      "origin": "BOARD-QUERY-AND-EVENTS",
+      "file": "modules/board/board/api.ergo",
+      "from": "\t\tif ch == \"\" || !Can(gs, s.caller, ch, PermRead) {\n",
+      "to": "\t\tif ch == \"\" || (false && !Can(gs, s.caller, ch, PermRead)) {\n",
+      "rule": "Events returns a row only if the caller may read its channel by the grants at the call.",
+      "anchor": {
+        "tests": [
+          "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+        ]
+      },
+      "killers": [
+        "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+      ]
+    },
+    {
+      "name": "board-query-phrase-dropped",
+      "origin": "BOARD-QUERY-AND-EVENTS",
+      "file": "modules/board/board/query.ergo",
+      "from": "\t\tstrings.Contains(lower, strings.ToLower(p.Text))\n",
+      "to": "\t\tstrings.Contains(lower, strings.ToLower(p.Text)) || true\n",
+      "rule": "A quoted phrase holds only on an event whose text contains it.",
+      "anchor": {
+        "tests": [
+          "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+        ]
+      },
+      "killers": [
+        "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+      ]
+    },
+    {
+      "name": "board-query-thread-judged-on-whole-log",
+      "origin": "BOARD-QUERY-AND-EVENTS",
+      "file": "modules/board/board/api.ergo",
+      "from": "\tlet mut log = NewQueryLog()\n",
+      "to": "\tlet mut log = NewQueryLog()\n\tfor e0 in evts {\n\t\tlog = Observe(log, redactGone(snap, e0))\n\t}\n",
+      "rule": "thread:me is judged on the log up to the event: a later reply does not make earlier messages of the thread match.",
+      "anchor": {
+        "tests": [
+          "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+        ]
+      },
+      "killers": [
+        "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+      ]
+    },
+    {
+      "name": "board-query-cursor-not-advanced",
+      "origin": "BOARD-QUERY-AND-EVENTS",
+      "file": "modules/board/board/api.ergo",
+      "from": "\t\tnext = e.Seq\n",
+      "to": "\t\tnext = after\n",
+      "rule": "Events' reply cursor advances past what it scanned, so pages concatenated equal the one answer.",
+      "anchor": {
+        "tests": [
+          "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+        ]
+      },
+      "killers": [
+        "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+      ]
+    },
+    {
+      "name": "board-query-label-kind-ignored",
+      "origin": "BOARD-QUERY-AND-EVENTS",
+      "file": "modules/board/board/query.ergo",
+      "from": "\t\t\tv.Value == k\n",
+      "to": "\t\t\tv.Value == k && false\n",
+      "rule": "kind:V for a name outside the event table holds on a post, reply or label change whose message carries board.kind=V (question).",
+      "anchor": {
+        "tests": [
+          "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+        ]
+      },
+      "killers": [
+        "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+      ]
+    },
+    {
+      "name": "board-query-task-kind-not-grouped",
+      "origin": "BOARD-QUERY-AND-EVENTS",
+      "file": "modules/board/board/query.ergo",
+      "from": "\tif name == k || (k == \"task\" && isTaskKind(name)) {\n",
+      "to": "\tif name == k {\n",
+      "rule": "kind:task holds on every task state change.",
+      "anchor": {
+        "tests": [
+          "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+        ]
+      },
+      "killers": [
+        "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+      ]
+    },
+    {
+      "name": "board-query-reply-named-post",
+      "origin": "BOARD-QUERY-AND-EVENTS",
+      "file": "modules/board/board/query.ergo",
+      "from": "\t\tif p.Message.Re == \"\" { \"post\" } else { \"reply\" }\n",
+      "to": "\t\tif p.Message.Re == \"\" { \"post\" } else { \"post\" }\n",
+      "rule": "A reply in a thread is kind reply, a root message kind post.",
+      "anchor": {
+        "tests": [
+          "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+        ]
+      },
+      "killers": [
+        "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+      ]
+    },
+    {
+      "name": "board-query-completed-named-claimed",
+      "origin": "BOARD-QUERY-AND-EVENTS",
+      "file": "modules/board/board/query.ergo",
+      "from": "\t\t\"task-completed\"\n",
+      "to": "\t\t\"task-claimed\"\n",
+      "rule": "A task's completion is kind task-completed.",
+      "anchor": {
+        "tests": [
+          "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+        ]
+      },
+      "killers": [
+        "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+      ]
+    },
+    {
+      "name": "board-query-answer-misnamed",
+      "origin": "BOARD-QUERY-AND-EVENTS",
+      "file": "modules/board/board/query.ergo",
+      "from": "\t\t\"answer\"\n",
+      "to": "\t\t\"ask-answered\"\n",
+      "rule": "A question's answer is kind answer.",
+      "anchor": {
+        "tests": [
+          "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+        ]
+      },
+      "killers": [
+        "modules/board/surfaces:law:board.Api.EventsMatchesReferenceFilter"
+      ]
+    },
+    {
+      "name": "board-query-format-drops-alternative",
+      "origin": "BOARD-QUERY-AND-EVENTS",
+      "file": "modules/board/board/query.ergo",
+      "from": "\t\t\"kind:\\(strings.Join(k.Kinds, \",\"))\"\n",
+      "to": "\t\t\"kind:\\(k.Kinds[0])\"\n",
+      "rule": "FormatQuery writes every alternative of a clause.",
+      "anchor": {
+        "tests": [
+          "modules/board/board:law:QueryParseRoundTrips"
+        ]
+      },
+      "killers": [
+        "modules/board/board:law:QueryParseRoundTrips"
+      ]
+    },
+    {
+      "name": "board-query-split-ignores-quotes",
+      "origin": "BOARD-QUERY-AND-EVENTS",
+      "file": "modules/board/board/query.ergo",
+      "from": "\t\t} else if bs[i] == 44 && !quoted {\n",
+      "to": "\t\t} else if bs[i] == 44 {\n",
+      "rule": "A comma inside a quoted phrase does not split a clause's alternatives.",
+      "anchor": {
+        "tests": [
+          "modules/board/board:law:QueryParseRoundTrips"
+        ]
+      },
+      "killers": [
+        "modules/board/board:law:QueryParseRoundTrips"
+      ]
+    },
+    {
+      "name": "board-wait-timeout-cursor-is-head",
+      "origin": "BOARD-WAIT-ON-THE-API",
+      "file": "modules/board/board/api.ergo",
+      "from": "\t\t\treturn WaitReply{Board: page.Board, Cursor: cur, TimedOut: true, Rows: []EventRow{}}\n",
+      "to": "\t\t\treturn WaitReply{Board: page.Board, Cursor: boardHead(try s.store.Snapshot(), page.Board), TimedOut: true, Rows: []EventRow{}}\n",
+      "rule": "Wait times out at the last event it judged, never the board's head: an event committed after its last scan is answered by the next Wait.",
+      "anchor": {
+        "tests": [
+          "modules/board/surfaces:law:board.Api.WaitCursorStreamMatchesEvents"
+        ]
+      },
+      "killers": [
+        "modules/board/surfaces:law:board.Api.WaitCursorStreamMatchesEvents"
+      ]
+    },
+    {
+      "name": "board-wait-row-twice",
+      "origin": "BOARD-WAIT-ON-THE-API",
+      "file": "modules/board/board/api.ergo",
+      "from": "After: option.Some[int]{Value: cur}, Since: option.None, Until: option.None, WithinMs: option.None, Limit: option.None})\n",
+      "to": "After: option.Some[int]{Value: cur - 1}, Since: option.None, Until: option.None, WithinMs: option.None, Limit: option.None})\n",
+      "rule": "Wait continues strictly after the cursor it is given: the cursor's own event is never answered twice.",
+      "anchor": {
+        "tests": [
+          "modules/board/surfaces:law:board.Api.WaitCursorStreamMatchesEvents"
+        ]
+      },
+      "killers": [
+        "modules/board/surfaces:law:board.Api.WaitCursorStreamMatchesEvents"
+      ]
+    },
+    {
+      "name": "board-wait-answers-on-any-wake",
+      "origin": "BOARD-WAIT-ON-THE-API",
+      "file": "modules/board/board/api.ergo",
+      "from": "\t\tif reached <= cur {\n",
+      "to": "\t\tif reached > cur {\n\t\t\treturn WaitReply{Board: page.Board, Cursor: reached, TimedOut: false, Rows: []EventRow{}}\n\t\t}\n\t\tif reached <= cur {\n",
+      "rule": "Wait answers only once a row matches: a wake for an event that does not match scans again and waits on.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:ApiWaitWakesOnAMatchingPost"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:ApiWaitWakesOnAMatchingPost"
+      ]
+    },
+    {
+      "name": "board-wait-server-never-blocks",
+      "origin": "BOARD-WAIT-ON-THE-API",
+      "file": "modules/board/serve/server.ergo",
+      "from": "newHubWaiter(s.hub, s.store, s.trace))\n",
+      "to": "board.NewScanWaiter(s.store))\n",
+      "rule": "The server's Handler waits on the wait hub, so Wait over /rpc and /mcp blocks until a matching post.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:ApiWaitWakesOnAMatchingPost"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:ApiWaitWakesOnAMatchingPost"
+      ]
+    },
+    {
+      "name": "board-wait-scan-waiter-never-moves",
+      "origin": "BOARD-WAIT-ON-THE-API",
+      "file": "modules/board/board/api.ergo",
+      "decl": "Await",
+      "from": "\t\t\treturn e.Seq\n",
+      "to": "\t\t\treturn after\n",
+      "rule": "ScanWaiter answers past the cursor when the log holds an event past it.",
+      "anchor": {
+        "tests": [
+          "modules/board/surfaces:law:board.Waiter.AnswersPastTheCursorAtOnce"
+        ]
+      },
+      "killers": [
+        "modules/board/surfaces:law:board.Waiter.AnswersPastTheCursorAtOnce"
+      ]
+    },
+    {
+      "name": "board-serve-gate-offer-blocks",
+      "origin": "BOARD-SERVE-STARTHOLD-OFFER-NEVER-WAITS-HAS-A-ROW",
+      "file": "modules/board/serve/server.ergo",
+      "from": "\th.events.Offer(ev) catch {\n\tcase queue.Full, queue.Closed:\n\t}",
+      "to": "\th.events.Push(ev) catch {\n\tcase queue.Closed:\n\t}",
+      "rule": "gateAwaiting never waits: offerGateEvent offers a gate event to the startHold's bounded queue non-blockingly, dropping it when the queue is full, so a matching armed hold leaves the listener's latch wait to the listener alone.",
+      "hangs": "Push blocks on the ninth gateAwaiting call: the queue (capacity 8) is full and nothing pops it or opens the hold's release, so GateAwaitingNeverWaits never returns and the runner's deadline kills the row.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:law:GateAwaitingNeverWaits"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:law:GateAwaitingNeverWaits"
+      ]
+    },
+    {
+      "name": "board-mcp-omitted-required",
+      "origin": "wf10 BOARD-MCP-OPTIONAL-FIELDS-MAY-BE-LEFT-OUT",
+      "file": "modules/board/board/boardmcp/mcp.ergo",
+      "decl": "Input",
+      "from": "\t\tmcp.OptionalSchema(boardapi.Schema(boardapi.WhoamiOp), []string{\"board\"})\n",
+      "to": "\t\tboardapi.Schema(boardapi.WhoamiOp)\n",
+      "rule": "An option.Option argument of a board MCP tool is not in its input schema's required list and is described by its value's plain schema, so a call that leaves it out is not refused -32602.",
+      "anchor": {
+        "tests": [
+          "modules/board/surfaces:law:OmittedOptionIsNone"
+        ]
+      },
+      "killers": [
+        "modules/board/surfaces:law:OmittedOptionIsNone"
+      ]
+    },
+    {
+      "name": "board-mcp-omitted-absent-fails",
+      "origin": "wf10 BOARD-MCP-OPTIONAL-FIELDS-MAY-BE-LEFT-OUT",
+      "file": "modules/board/board/boardmcp/mcp.ergo",
+      "decl": "Call",
+      "from": "\t\trpc.Tagged(\"WhoamiRequest\", \"{\\\"input\\\":\"+textOf(mcp.TagOptions(arguments, []string{\"board\"}))+\"}\")\n",
+      "to": "\t\trpc.Tagged(\"WhoamiRequest\", \"{\\\"input\\\":\"+textOf(arguments)+\"}\")\n",
+      "rule": "A board MCP call that leaves an option.Option argument out decodes it as None, not as a failure.",
+      "anchor": {
+        "tests": [
+          "modules/board/surfaces:law:OmittedOptionIsNone"
+        ]
+      },
+      "killers": [
+        "modules/board/surfaces:law:OmittedOptionIsNone"
+      ]
+    },
+    {
+      "name": "board-steps-sqlite-snapshot-reloads",
+      "origin": "BOARD-STEPS-DO-NOT-GROW-WITH-THE-LOG",
+      "file": "modules/board/sqlite/store.ergo",
+      "from": "\t\tif c.Value.Version == version {\n",
+      "to": "\t\tif c.Value.Version == version && version < 0 {\n",
+      "rule": "Snapshot answers from the store's cached State while the file's workspace version is the cache's, reading one row, not every projection row: a request's steps do not grow with the log on SQLite.",
+      "anchor": {
+        "tests": [
+          "modules/board/sqlite:law:serve.StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnSqlite"
+        ]
+      },
+      "killers": [
+        "modules/board/sqlite:law:serve.StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnSqlite"
+      ]
+    },
+    {
+      "name": "board-steps-memory-search-scans-messages",
+      "origin": "BOARD-STEPS-DO-NOT-GROW-WITH-THE-LOG",
+      "file": "modules/board/memory/store.ergo",
+      "from": "\tlet ids = match candidates(book.Grams, strings.Fields(strings.ToLower(q.Query))) {\n\tcase option.Some[[]board.MessageID] as xs:\n\t\txs.Value\n",
+      "to": "\tlet ids = match candidates(book.Grams, strings.Fields(strings.ToLower(q.Query))) {\n\tcase option.Some[[]board.MessageID]:\n\t\tslices.Sorted(maps.Keys(st.Messages))\n",
+      "rule": "The memory store's Search visits only the messages its three-byte piece index lists for the query, never every message of the log.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:law:StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnMemory"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:law:StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnMemory"
+      ]
+    },
+    {
+      "name": "board-steps-read-thread-scans-messages",
+      "origin": "BOARD-STEPS-DO-NOT-GROW-WITH-THE-LOG",
+      "file": "modules/board/board/api.ergo",
+      "from": "\t\tfor mid in repliesOf(snap.ThreadReplies, rootID) {\n",
+      "to": "\t\tfor mid in slices.Sorted(maps.Keys(snap.Messages)) {\n",
+      "rule": "Read of one thread lists the root's replies from the thread index, not by visiting every message of the log.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:law:StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnMemory",
+          "modules/board/sqlite:law:serve.StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnSqlite"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:law:StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnMemory",
+        "modules/board/sqlite:law:serve.StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnSqlite"
+      ]
+    },
+    {
+      "name": "board-steps-read-channel-counts-by-scan",
+      "origin": "BOARD-STEPS-DO-NOT-GROW-WITH-THE-LOG",
+      "file": "modules/board/board/api.ergo",
+      "from": "\t\t\t\t\tReplies: repliesOf(snap.ThreadReplies, id).Len(),\n",
+      "to": "\t\t\t\t\tReplies: repliesOf(snap.ThreadReplies, id).Len() + slices.Sorted(maps.Keys(snap.Messages)).Len() - snap.Messages.Len(),\n",
+      "rule": "Read of a channel takes each listed thread's reply count from the thread index, not from a pass over every message of the log.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:law:StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnMemory",
+          "modules/board/sqlite:law:serve.StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnSqlite"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:law:StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnMemory",
+        "modules/board/sqlite:law:serve.StepsFixture.StepsPerRequestDoNotGrowWithTheLog under OnSqlite"
+      ]
+    },
+    {
+      "name": "board-steps-index-reply-keeps-root-place",
+      "origin": "BOARD-STEPS-DO-NOT-GROW-WITH-THE-LOG",
+      "file": "modules/board/board/decide.ergo",
+      "from": "\tif m.CreatedAt <= old {\n",
+      "to": "\tif true {\n",
+      "rule": "A reply later than its thread's last activity moves the root's last activity and its place in its channel's threads, so the thread index Apply keeps equals the one IndexThreads builds from the messages.",
+      "anchor": {
+        "tests": [
+          "modules/board/board:law:ThreadIndexIsItsMessages"
+        ]
+      },
+      "killers": [
+        "modules/board/board:law:ThreadIndexIsItsMessages"
+      ]
+    },
+    {
+      "name": "board-serve-429-after-writer-commit",
+      "origin": "BOARD-REFUSAL-NEVER-AFTER-COMMIT",
+      "file": "modules/board/serve/server.ergo",
+      "from": "\t\tstate.serverExceededResponse(429, \"{\\\"_tag\\\":\\\"RateLimited\\\",\\\"reason\\\":\\\"step_budget_exceeded\\\"}\")",
+      "to": "\t\thttp.JSON(429, \"{\\\"_tag\\\":\\\"RateLimited\\\",\\\"reason\\\":\\\"step_budget_exceeded\\\"}\")",
+      "rule": "Once the serialized writer committed an over-budget request, HandleHTTP answers the committed response cell instead of 429: an over-budget write commits and answers its committed outcome, or commits nothing and answers 429.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:law:OverBudgetWriteIsAnsweredOrUnwritten"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:law:OverBudgetWriteIsAnsweredOrUnwritten"
+      ]
+    },
+    {
+      "name": "board-tailnet-name-first-word",
+      "origin": "TESTS-MODULES-BOARD-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/board/tailnet/tailnet.ergo",
+      "from": "\tlet name = if fields.Len() > 5 { strings.Join(fields[5:], \" \") } else { fields[2] }\n",
+      "to": "\tlet name = if fields.Len() > 5 { fields[5] } else { fields[2] }\n",
+      "rule": "A login list entry's name is every NAME word after ROLE joined by one space, else its handle.",
+      "anchor": {
+        "tests": [
+          "modules/board/tailnet:law:TestParseLoginList"
+        ]
+      },
+      "killers": [
+        "modules/board/tailnet:law:TestParseLoginList"
+      ]
+    },
+    {
+      "name": "board-serve-tree-all-for-one",
+      "origin": "TESTS-MODULES-BOARD-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/board/serve/server.ergo",
+      "from": "\t\tStrategy:  supervise.RestForOne,\n",
+      "to": "\t\tStrategy:  supervise.AllForOne,\n",
+      "rule": "A crashed HTTP worker restarts alone: the writer and the wait hub started before it keep their generation and their parked waits.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:TestServeWaitConformsToTheEventLogModel"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:TestServeWaitConformsToTheEventLogModel"
+      ]
+    },
+    {
+      "name": "board-r2-memory-commit-checks-a-stale-read",
+      "origin": "TESTS-MODULES-BOARD-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/board/memory/store.ergo",
+      "from": "\ttesting.Point(\"memory.Commit\")\n\tlet res = sync.Modify(s.ref, func(b memBook) (commitResult, memBook) {\n",
+      "to": "\tlet checked = s.ref.Get()\n\ttesting.Point(\"memory.Commit\")\n\tlet res = sync.Modify(s.ref, func(_ memBook) (commitResult, memBook) {\n\t\tlet b = checked\n",
+      "rule": "Commit checks the version and writes in one atomic step: a commit that read a version another commit has since moved past is StalePosition, never a write over the other's answered commit.",
+      "anchor": {
+        "tests": [
+          "modules/board/memory:law:CommitLandsNoUpdateOverAnother"
+        ]
+      },
+      "killers": [
+        "modules/board/memory:law:CommitLandsNoUpdateOverAnother"
+      ]
+    },
+    {
+      "name": "board-r2-waitloop-drops-the-rest-of-a-coalesced-wake",
+      "origin": "TESTS-MODULES-BOARD-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/board/serve/waithub.ergo",
+      "from": "\t\t\tfrom = ev.Seq\n\t\t\trecordWaitLine(rec, FormatEventLogNotify(after, 2))\n\t\t}\n\t\tif timedOut.Get() {\n",
+      "to": "\t\t\tfrom = ev.Seq\n\t\t\trecordWaitLine(rec, FormatEventLogNotify(after, 2))\n\t\t\tbreak\n\t\t}\n\t\tif timedOut.Get() {\n",
+      "rule": "A parked wait judges every event its one wake covers: when a post that matches none of it and one that matches land before it wakes (their wakes coalesce), it answers the matching one at once, never parks past it.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:law:TestWaitHubExploreNothingMissedNothingTwice"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:law:TestWaitHubExploreNothingMissedNothingTwice"
+      ]
+    },
+    {
+      "name": "board-r2-writer-stale-told-won",
+      "origin": "TESTS-MODULES-BOARD-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/board/serve/writer.ergo",
+      "from": "\tcase board.StalePosition as sp:\n\t\treturn WriterStale{sp}\n",
+      "to": "\tcase board.StalePosition:\n\t\treturn WriterCommitted{Head: otherwise, Events: []board.Event{}}\n",
+      "rule": "A commit through the writer at a version another commit has moved past is answered stale, so of two claimers that read one version only the first to write is told it won.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:law:TestClaimRaceExploreOneWinner"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:law:TestClaimRaceExploreOneWinner"
+      ]
+    },
+    {
+      "name": "board-r2-waitloop-timeout-at-cursor",
+      "origin": "TESTS-MODULES-BOARD-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/board/serve/waithub.ergo",
+      "from": "\t\t\trecordWaitLine(rec, FormatEventLogTimeout(from))\n\t\t\treturn WaitTimeout{Cursor: from}\n",
+      "to": "\t\t\trecordWaitLine(rec, FormatEventLogTimeout(after))\n\t\t\treturn WaitTimeout{Cursor: after}\n",
+      "rule": "A blocking wait that times out ends at the position its subscription reached past the non-matching events, never back at the client's cursor (models/eventlog.Design, Timeout).",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:law:TestServeAgreesWithModel"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:law:TestServeAgreesWithModel"
       ]
     }
   ]

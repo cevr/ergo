@@ -6,26 +6,174 @@
 // is the operation type VM (vm.ergo), which a binary binds.
 
 import json
+import option
+import os
 import strconv
 import strings
+import testing
 
 // HostFrame is one line the host writes: open a session, eval a cell, the
-// result of a host call, cut a cell, close; or a line the worker cannot read.
-type HostFrame = OpenFrame{Session string, Clock int64, Seed int64} | EvalFrame{Cell string, Code string, Tools []string} | ResultFrame{Call string, Ok bool, Value json.Value, Error string} | CutFrame{Cell string, Reason string} | CloseFrame{} | BadFrame{Reason string}
+// result of a host call (a failure may name the handle the host keeps the
+// call running as; "" when it names none), cut a cell, replay a recorded log, ask for the
+// session's globals (since: the seq of the last stored frame the host kept
+// from this worker, 0 when it names none), give a fresh worker the globals
+// another stored, close; or a line the worker cannot read.
+type HostFrame = OpenFrame{Session string, Clock int64, Seed int64, HeapBytes int64} | EvalFrame{Cell string, Code string, Tools []string, Given Given} | ResultFrame{Call string, Ok bool, Value json.Value, Error string, Handle string} | CutFrame{Cell string, Reason string} | ReplayFrame{Frames []HostFrame} | SnapshotFrame{Since int} | RestoreFrame{Bindings []Binding} | CloseFrame{} | BadFrame{Reason string}
 
 // Event is what one frame the worker writes says about its cell (or, for
-// ready and a session error, the session): it is ready to serve the session,
-// it started, it printed text, it made a host call, a call settled, it waits on
-// its open calls, it ended (with its value or its error message, and the
-// bindings it wrote), it was cut, or the worker refused a frame.
-type Event = Ready{Session string} | Started{} | Output{Text string} | CallOut{ID string, Name string, Args json.Value, Mode string} | Settled{ID string} | Yielded{Open []string} | Ended{Ok bool, Value json.Value, Bindings []string, Lost []string} | CutOut{Open []string} | Refused{Kind string, Message string}
+// ready, replayed, stored, restored, and a session error, the session): it
+// is ready to serve the session (and keeps its globals across a restart), it
+// replayed a log, it started, it printed text, it made a host call, a call
+// settled, it waits on its open calls, it ended (with its first value, every
+// value it returned, or its error message, the bindings it wrote, and the
+// files it attached, each an absolute path), it
+// was cut, it stored the session's globals (bindings: those new or changed
+// since the stored frame the host named, every one when it named none; same:
+// the other kept ones, unchanged since then), it restored globals, or the
+// worker refused a frame.
+type Event = Ready{Session string} | Replayed{Session string, Bindings []string, Open []string} | Started{} | Output{Text string, Omitted int} | CallOut{ID string, Name string, Args json.Value, Mode string} | Settled{ID string} | Yielded{Open []string} | Ended{Ok bool, Value json.Value, Values []json.Value, Bindings []string, Lost []string, Attached []string} | CutOut{Open []string, Maps []json.Raw} | Stored{Bindings []Binding, Omitted []Omission, Same []string} | Restored{Names []string} | Refused{Kind string, Message string}
 
 // Frame is one frame the worker writes: its sequence number (1, 2, 3, ... per
 // process, no gaps), its cell, and its event.
 type Frame { Seq int, Cell string, Event Event }
 
-// ReadHost is the host frame a line spells.
+// snapshotFrameAllocs is the heap allocation count of writing a stored
+// frame: its Count is the test's counter, which only the test's ambient
+// makes (testing/allocs.ergo).
+type snapshotFrameAllocs {
+	// Count is the mean number of heap allocations of one Line of f, over
+	// runs calls after one warm-up call.
+	Count(runs int, f Frame) int,
+
+	// SnapshotFrameAllocationsDoNotScaleWithValueMembers: a stored frame
+	// writes each binding's value as the text it carries (Binding.Value is a
+	// json.Raw), so writing a snapshot allocates the same objects however
+	// many members one global's value holds; encoding each value's
+	// json.Value tree again (Raw(b.Value.Wire())) builds one object per
+	// member, and the count grows with the value. The law draws seed so both
+	// of its globals are fresh, and the threshold leaves room for the
+	// frame's own few allocations.
+	law SnapshotFrameAllocationsDoNotScaleWithValueMembers(seed int) {
+		let a10 = Count(5, storedFrame(seed, 10))
+		let a250 = Count(5, storedFrame(seed, 250))
+		a250 <= a10+16
+	},
+}
+
+// storedFrame is a stored frame holding one global whose value's text is an
+// object of members members, named and numbered from seed.
+func storedFrame(seed int, members int) Frame {
+	let mut ms = []json.Member{}
+	for i in 0..members {
+		ms = ms.Append(json.Member{Key: "k" + strconv.Itoa(seed) + "_" + strconv.Itoa(i), Value: json.IntNumber(int64(i))})
+	}
+	let b = Binding{Name: "v", Value: json.ParseRaw(json.Object{Members: ms})}
+	Frame{Seq: 2, Cell: "c", Event: Stored{Bindings: []Binding{b}, Omitted: []Omission{}, Same: []string{}}}
+}
+
+// snapshotAllocHost is snapshotFrameAllocs' provider: the test's counter.
+type snapshotAllocHost { allocs testing.AllocCounter } implements snapshotFrameAllocs
+
+// Count is the mean heap allocations of one Line of f.
+func Count(h snapshotAllocHost, runs int, f Frame) int {
+	h.allocs.PerRun(runs, func() { let _ = Line(f) })
+}
+
+// newSnapshotAllocHost is the provider, made under the test's ambient, as
+// testing.NewAllocCounter is.
+func newSnapshotAllocHost() snapshotAllocHost needs os.TestAmbient {
+	snapshotAllocHost{allocs: testing.NewAllocCounter()}
+}
+
+// onSnapshotFrameAllocs runs the law with the test's allocation counter.
+let onSnapshotFrameAllocs = context needs os.TestAmbient { snapshotFrameAllocs: newSnapshotAllocHost() }
+
+// ReadHost is the host frame a line spells. A restore's values are read
+// as the text they came in (restoreText), not built as trees; a restore
+// that does not read so, and every other frame, is read as a tree.
 func ReadHost(line string) HostFrame {
+	if frameType(line) == "restore" {
+		let r = json.Decode(json.Codec[restoreText]{MaxBytes: 0, MaxDepth: 0}, line) catch {
+		case _:
+			return readTree(line)
+		}
+		return RestoreFrame{Bindings: r.Bindings}
+	}
+	readTree(line)
+}
+
+// frameKind is a frame's type alone: a decode of it skips the other
+// members and builds none of them.
+type frameKind { Type string }
+
+// restoreText is a restore frame whose bindings' values are their texts.
+type restoreText { Bindings []Binding }
+
+// restoreFrameAllocs is the heap allocation count of reading a restore
+// frame: its Count is the test's counter, which only the test's ambient
+// makes (testing/allocs.ergo).
+type restoreFrameAllocs {
+	// Count is the mean number of heap allocations of one ReadHost of
+	// line, over runs calls after one warm-up call.
+	Count(runs int, line string) int,
+
+	// RestoreFrameAllocationsDoNotScaleWithValueMembers: a restore's values
+	// are read as the text they came in (restoreText), so reading a restore
+	// frame allocates the same objects however many members one binding's
+	// value holds; a decode of the whole line as a json.Value tree
+	// (readTree) builds one object per member, and the count grows with
+	// the value. The law draws seed so both of its frames are fresh, and
+	// the threshold leaves room for the outer frame's own few allocations.
+	law RestoreFrameAllocationsDoNotScaleWithValueMembers(seed int) {
+		let small = restoreLine(seed, 10)
+		let big = restoreLine(seed, 250)
+		let a10 = Count(5, small)
+		let a250 = Count(5, big)
+		a250 <= a10+16
+	},
+}
+
+// restoreLine is one restore frame whose one binding's value is an object of
+// members members, named and numbered from seed.
+func restoreLine(seed int, members int) string {
+	let mut body = ""
+	for i in 0..members {
+		if i > 0 {
+			body += ","
+		}
+		body += "\"k" + strconv.Itoa(seed) + "_" + strconv.Itoa(i) + "\":" + strconv.Itoa(i)
+	}
+	"{\"type\":\"restore\",\"bindings\":[{\"name\":\"v\",\"value\":{" + body + "}}]}"
+}
+
+// restoreAllocHost is restoreFrameAllocs' provider: the test's counter.
+type restoreAllocHost { allocs testing.AllocCounter } implements restoreFrameAllocs
+
+// Count is the mean heap allocations of one ReadHost of line.
+func Count(h restoreAllocHost, runs int, line string) int {
+	h.allocs.PerRun(runs, func() { let _ = ReadHost(line) })
+}
+
+// newRestoreAllocHost is the provider, made under the test's ambient, as
+// testing.NewAllocCounter is.
+func newRestoreAllocHost() restoreAllocHost needs os.TestAmbient {
+	restoreAllocHost{allocs: testing.NewAllocCounter()}
+}
+
+// onRestoreFrameAllocs runs the law with the test's allocation counter.
+let onRestoreFrameAllocs = context needs os.TestAmbient { restoreFrameAllocs: newRestoreAllocHost() }
+
+// frameType is the type a line's frame names, or "" when the line names none.
+func frameType(line string) string {
+	let k = json.Decode(json.Codec[frameKind]{MaxBytes: 0, MaxDepth: 0}, line) catch {
+	case _:
+		return ""
+	}
+	k.Type
+}
+
+// readTree is the host frame a line spells, read as a tree.
+func readTree(line string) HostFrame {
 	let v = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, line) catch {
 	case _:
 		return BadFrame{Reason: "the line is not one JSON value"}
@@ -39,19 +187,65 @@ func ReadHost(line string) HostFrame {
 }
 
 func hostOf(o json.Object) HostFrame {
+	hostOfDepth(o, true)
+}
+
+func hostOfDepth(o json.Object, allowReplay bool) HostFrame {
 	let t = text(member(o, "type"))
 	let cell = text(member(o, "cell"))
 	if t == "open" {
-		return OpenFrame{Session: text(member(o, "session")), Clock: integer(member(o, "clock")), Seed: integer(member(o, "seed"))}
+		return OpenFrame{Session: text(member(o, "session")), Clock: integer(member(o, "clock")), Seed: integer(member(o, "seed")), HeapBytes: heapLimit(member(o, "limits"))}
 	}
 	if t == "eval" {
-		return EvalFrame{Cell: cell, Code: text(member(o, "code")), Tools: toolIDs(member(o, "tools"))}
+		return EvalFrame{Cell: cell, Code: text(member(o, "code")), Tools: toolIDs(member(o, "tools")), Given: Given{ComputeMs: computeLimit(member(o, "limits")), OutputChars: outputLimit(member(o, "limits")), Tools: listingOf(member(o, "tools")), Withheld: withheldOf(member(o, "withheld")), Clock: clockOf(member(o, "clock")), Cut: cutOf(o)}}
 	}
 	if t == "result" {
-		return ResultFrame{Call: text(member(o, "call")), Ok: truth(member(o, "ok")), Value: member(o, "value"), Error: text(member(o, "error"))}
+		return ResultFrame{Call: text(member(o, "call")), Ok: truth(member(o, "ok")), Value: member(o, "value"), Error: text(member(o, "error")), Handle: text(member(o, "handle"))}
 	}
 	if t == "cut" {
 		return CutFrame{Cell: cell, Reason: text(member(o, "reason"))}
+	}
+	if t == "replay" {
+		if !allowReplay {
+			return BadFrame{Reason: "nested replay frame"}
+		}
+		match member(o, "frames") {
+		case json.Array as a:
+			let mut fs = []HostFrame{}
+			for item in a.Items {
+				match item {
+				case json.Object as fo:
+					fs = fs.Append(hostOfDepth(fo, false))
+				case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+					fs = fs.Append(BadFrame{Reason: "the line is not a JSON object"})
+				}
+			}
+			return ReplayFrame{Frames: fs}
+		case json.Null, json.Boolean, json.Num, json.Str, json.Object:
+			return BadFrame{Reason: "replay frames must be an array"}
+		}
+	}
+	if t == "snapshot" {
+		return SnapshotFrame{Since: int(integer(member(o, "since")))}
+	}
+	if t == "restore" {
+		match member(o, "bindings") {
+		case json.Array as a:
+			let mut bs = []Binding{}
+			for item in a.Items {
+				match item {
+				case json.Object as bo:
+					// A restore ReadHost could not read as text: its values are
+					// written back from the tree.
+					bs = bs.Append(Binding{Name: text(member(bo, "name")), Value: json.ParseRaw(member(bo, "value"))})
+				case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+					return BadFrame{Reason: "a restore binding must be an object"}
+				}
+			}
+			return RestoreFrame{Bindings: bs}
+		case json.Null, json.Boolean, json.Num, json.Str, json.Object:
+			return BadFrame{Reason: "restore bindings must be an array"}
+		}
 	}
 	if t == "close" {
 		return CloseFrame
@@ -59,16 +253,97 @@ func hostOf(o json.Object) HostFrame {
 	BadFrame{Reason: "unknown frame type: " + t}
 }
 
+// computeLimit is the milliseconds of compute an eval's limits give its cell
+// (limits.computeMs, a whole number above 0); 0, no bound, for any other.
+func computeLimit(limits json.Value) int {
+	match limits {
+	case json.Object as o:
+		let ms = integer(member(o, "computeMs"))
+		if ms > 0 { int(ms) } else { 0 }
+	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+		0
+	}
+}
+
+// outputLimit is the characters of output an eval's limits let the host
+// show of its cell (limits.outputChars, a whole number above 0); 0, no
+// bound, for any other.
+func outputLimit(limits json.Value) int {
+	match limits {
+	case json.Object as o:
+		let n = integer(member(o, "outputChars"))
+		if n > 0 { int(n) } else { 0 }
+	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+		0
+	}
+}
+
+// clockOf is the host's clock an eval carries (clock, milliseconds since
+// the epoch, a whole number above 0); 0, none given, for any other.
+func clockOf(v json.Value) int64 {
+	let ms = integer(v)
+	if ms > 0 { ms } else { int64(0) }
+}
+
+// AnEvalCarriesItsClock: an eval line's clock reaches its frame, and an eval
+// without one gives none (0), so the cell keeps the clock it had.
+law AnEvalCarriesItsClock(ms int where 1 <= ms, given bool) {
+	let clock = if given { ",\"clock\":" + strconv.Itoa(ms) } else { "" }
+	match ReadHost("{\"type\":\"eval\",\"cell\":\"c\",\"code\":\"return kernel.clock\",\"tools\":[]" + clock + "}") {
+	case EvalFrame as e:
+		e.Given.Clock == (if given { int64(ms) } else { int64(0) })
+	case OpenFrame, ResultFrame, CutFrame, ReplayFrame, SnapshotFrame, RestoreFrame, CloseFrame, BadFrame:
+		false
+	}
+}
+
+// heapLimit is the most bytes an open's limits give the session's VM
+// (limits.heapBytes, a whole number above 0); 0, the VM's default, for any
+// other. It is the session's, for its life, never one eval's.
+func heapLimit(limits json.Value) int64 {
+	match limits {
+	case json.Object as o:
+		let n = integer(member(o, "heapBytes"))
+		if n > 0 { n } else { int64(0) }
+	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+		int64(0)
+	}
+}
+
+// AnEvalCarriesItsComputeLimit: an eval line's limits.computeMs reaches its
+// frame, and an eval without limits has no bound.
+law AnEvalCarriesItsComputeLimit(ms int where 0 <= ms && ms <= 86400000, withLimits bool) {
+	let limits = if withLimits { ",\"limits\":{\"computeMs\":" + strconv.Itoa(ms) + ",\"outputChars\":65536}" } else { "" }
+	match ReadHost("{\"type\":\"eval\",\"cell\":\"c\",\"code\":\"return 1\",\"tools\":[]" + limits + "}") {
+	case EvalFrame as e:
+		e.Given.ComputeMs == (if withLimits { ms } else { 0 })
+	case OpenFrame, ResultFrame, CutFrame, ReplayFrame, SnapshotFrame, RestoreFrame, CloseFrame, BadFrame:
+		false
+	}
+}
+
+// attachedMember is an ended frame's `attached` member: the absolute paths
+// the cell attached, written only when it attached one, so every other
+// ended line is as it was.
+func attachedMember(paths []string) string {
+	if paths.Len() == 0 {
+		return ""
+	}
+	",\"attached\":" + quoteAll(paths)
+}
+
 // Line is the frame's text: one JSON object, its members in a fixed order.
 func Line(f Frame) string {
 	let head = "{\"seq\":" + strconv.Itoa(f.Seq) + ",\"cell\":" + Quote(f.Cell) + ",\"type\":"
 	match f.Event {
 	case Ready as r:
-		head + "\"ready\",\"session\":" + Quote(r.Session) + "}"
+		head + "\"ready\",\"session\":" + Quote(r.Session) + ",\"snapshot\":true,\"attach\":true}"
+	case Replayed as r:
+		head + "\"replayed\",\"session\":" + Quote(r.Session) + ",\"bindings\":" + quoteAll(r.Bindings) + ",\"open\":" + quoteAll(r.Open) + "}"
 	case Started:
 		head + "\"started\"}"
 	case Output as o:
-		head + "\"output\",\"text\":" + Quote(o.Text) + "}"
+		head + "\"output\",\"text\":" + Quote(o.Text) + (if o.Omitted > 0 { ",\"omitted\":" + strconv.Itoa(o.Omitted) } else { "" }) + "}"
 	case CallOut as c:
 		head + "\"call\",\"call\":" + Quote(c.ID) + ",\"name\":" + Quote(c.Name) + ",\"args\":" + Raw(c.Args) + ",\"mode\":" + Quote(c.Mode) + "}"
 	case Settled as s:
@@ -77,9 +352,24 @@ func Line(f Frame) string {
 		head + "\"yielded\",\"open\":" + quoteAll(y.Open) + "}"
 	case Ended as e:
 		let status = if e.Ok { "ok" } else { "error" }
-		head + "\"ended\",\"status\":" + Quote(status) + ",\"value\":" + Raw(e.Value) + ",\"bindings\":" + quoteAll(e.Bindings) + ",\"lost\":" + quoteAll(e.Lost) + "}"
+		head + "\"ended\",\"status\":" + Quote(status) + ",\"value\":" + Raw(e.Value) + ",\"values\":" + rawAll(e.Values) + ",\"bindings\":" + quoteAll(e.Bindings) + ",\"lost\":" + quoteAll(e.Lost) + attachedMember(e.Attached) + "}"
 	case CutOut as c:
-		head + "\"cut\",\"open\":" + quoteAll(c.Open) + ",\"maps\":[]}"
+		head + "\"cut\",\"open\":" + quoteAll(c.Open) + ",\"maps\":[" + strings.Join(rawTexts(c.Maps), ",") + "]}"
+	case Stored as st:
+		let mut kept = []string{}
+		for b in st.Bindings {
+			kept = kept.Append("{\"name\":" + Quote(b.Name) + ",\"value\":" + b.Value.String() + "}")
+		}
+		let mut omitted = []string{}
+		for o in st.Omitted {
+			omitted = omitted.Append("{\"name\":" + Quote(o.Name) + ",\"reason\":" + Quote(ReasonWord(o.Reason)) + "}")
+		}
+		// The names come first, so the frame's text is one concatenation:
+		// a call after the kept values would copy them once more.
+		let same = quoteAll(st.Same)
+		head + "\"stored\",\"bindings\":[" + strings.Join(kept, ",") + "],\"omitted\":[" + strings.Join(omitted, ",") + "],\"same\":" + same + "}"
+	case Restored as r:
+		head + "\"restored\",\"names\":" + quoteAll(r.Names) + "}"
 	case Refused as r:
 		head + "\"error\",\"kind\":" + Quote(r.Kind) + ",\"message\":" + Quote(r.Message) + "}"
 	}
@@ -91,6 +381,14 @@ func Quote(s string) string { json.Encode(json.Codec[string]{MaxBytes: 0, MaxDep
 // Raw is v's JSON text.
 func Raw(v json.Value) string { json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, v) }
 
+func rawAll(list []json.Value) string {
+	let mut parts = []string{}
+	for v in list {
+		parts = parts.Append(Raw(v))
+	}
+	"[" + strings.Join(parts, ",") + "]"
+}
+
 func quoteAll(list []string) string {
 	let mut parts = []string{}
 	for s in list {
@@ -100,6 +398,27 @@ func quoteAll(list []string) string {
 }
 
 // member is the value of o's last member named key, or null.
+// cutOf is the record of the last cut an eval gives, as its text; none
+// when the eval has no cut member or a null one.
+func cutOf(o json.Object) option.Option[json.Raw] {
+	let v = member(o, "cut")
+	match v {
+	case json.Null:
+		option.None
+	case json.Boolean, json.Num, json.Str, json.Array, json.Object:
+		option.Some[json.Raw]{Value: json.ParseRaw(v)}
+	}
+}
+
+// rawTexts is the text of each raw value, in order.
+func rawTexts(rs []json.Raw) []string {
+	let mut out = []string{}
+	for r in rs {
+		out = out.Append(r.String())
+	}
+	out
+}
+
 func member(o json.Object, key string) json.Value {
 	let mut out json.Value = json.Null
 	for m in o.Members {
@@ -136,6 +455,49 @@ func toolIDs(v json.Value) []string {
 	out
 }
 
+// listingOf is a tool listing ([{id, description, input?}]) as the host
+// sent it, in its order; an input that is absent or null is none.
+func listingOf(v json.Value) []Tool {
+	let mut out = []Tool{}
+	for o in objects(v) {
+		let raw = member(o, "input")
+		let input = match raw {
+		case json.Null:
+			option.None
+		case json.Boolean, json.Num, json.Str, json.Array, json.Object:
+			option.Some[json.Raw]{Value: json.ParseRaw(raw)}
+		}
+		out = out.Append(Tool{ID: text(member(o, "id")), Description: text(member(o, "description")), Input: input})
+	}
+	out
+}
+
+// withheldOf is the tools an eval says its agent is denied ([{id, reason}]).
+func withheldOf(v json.Value) []Withheld {
+	let mut out = []Withheld{}
+	for o in objects(v) {
+		out = out.Append(Withheld{ID: text(member(o, "id")), Reason: text(member(o, "reason"))})
+	}
+	out
+}
+
+// objects is the objects of a JSON array, in order; anything else has none.
+func objects(v json.Value) []json.Object {
+	let mut out = []json.Object{}
+	match v {
+	case json.Array as a:
+		for item in a.Items {
+			match item {
+			case json.Object as o:
+				out = out.Append(o)
+			case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+			}
+		}
+	case json.Null, json.Boolean, json.Num, json.Str, json.Object:
+	}
+	out
+}
+
 func truth(v json.Value) bool {
 	match v {
 	case json.Boolean as b:
@@ -154,5 +516,426 @@ func integer(v json.Value) int64 {
 		}
 	case json.Null, json.Boolean, json.Str, json.Array, json.Object:
 		0
+	}
+}
+
+// HostLine is the host frame's text, the line ReadHost reads back as f: one
+// JSON object. An eval writes its given listing as its tools (a frame's
+// Tools are its listing's ids), each limit and its clock, and its cut when
+// it gives one; a bad frame, which no host sends, writes a line ReadHost
+// reads as a bad frame.
+func HostLine(f HostFrame) string {
+	match f {
+	case OpenFrame as o:
+		"{\"type\":\"open\",\"session\":" + Quote(o.Session) + ",\"clock\":" + strconv.Itoa(int(o.Clock)) + ",\"seed\":" + strconv.Itoa(int(o.Seed)) + ",\"limits\":{\"heapBytes\":" + strconv.Itoa(int(o.HeapBytes)) + "}}"
+	case EvalFrame as e:
+		let cut = match e.Given.Cut {
+		case option.Some[json.Raw] as c:
+			",\"cut\":" + c.Value.String()
+		case option.None:
+			""
+		}
+		"{\"type\":\"eval\",\"cell\":" + Quote(e.Cell) + ",\"code\":" + Quote(e.Code) + ",\"tools\":" + listingText(e.Given.Tools) + ",\"withheld\":" + withheldText(e.Given.Withheld) + ",\"limits\":{\"computeMs\":" + strconv.Itoa(e.Given.ComputeMs) + ",\"outputChars\":" + strconv.Itoa(e.Given.OutputChars) + "},\"clock\":" + strconv.Itoa(int(e.Given.Clock)) + cut + "}"
+	case ResultFrame as r:
+		"{\"type\":\"result\",\"call\":" + Quote(r.Call) + ",\"ok\":" + (if r.Ok { "true" } else { "false" }) + ",\"value\":" + Raw(r.Value) + ",\"error\":" + Quote(r.Error) + ",\"handle\":" + Quote(r.Handle) + "}"
+	case CutFrame as c:
+		"{\"type\":\"cut\",\"cell\":" + Quote(c.Cell) + ",\"reason\":" + Quote(c.Reason) + "}"
+	case ReplayFrame as r:
+		let mut parts = []string{}
+		for h in r.Frames {
+			parts = parts.Append(HostLine(h))
+		}
+		"{\"type\":\"replay\",\"frames\":[" + strings.Join(parts, ",") + "]}"
+	case SnapshotFrame as s:
+		"{\"type\":\"snapshot\",\"since\":" + strconv.Itoa(s.Since) + "}"
+	case RestoreFrame as r:
+		"{\"type\":\"restore\",\"bindings\":" + bindingsText(r.Bindings) + "}"
+	case CloseFrame:
+		"{\"type\":\"close\"}"
+	case BadFrame as b:
+		"{\"type\":\"bad\",\"reason\":" + Quote(b.Reason) + "}"
+	}
+}
+
+// listingText is a tool listing as an eval carries it ([{id, description,
+// input?}]), the input written only when the tool has one.
+func listingText(tools []Tool) string {
+	let mut parts = []string{}
+	for t in tools {
+		let input = match t.Input {
+		case option.Some[json.Raw] as i:
+			",\"input\":" + i.Value.String()
+		case option.None:
+			""
+		}
+		parts = parts.Append("{\"id\":" + Quote(t.ID) + ",\"description\":" + Quote(t.Description) + input + "}")
+	}
+	"[" + strings.Join(parts, ",") + "]"
+}
+
+// withheldText is the tools an eval denies its agent ([{id, reason}]).
+func withheldText(list []Withheld) string {
+	let mut parts = []string{}
+	for w in list {
+		parts = parts.Append("{\"id\":" + Quote(w.ID) + ",\"reason\":" + Quote(w.Reason) + "}")
+	}
+	"[" + strings.Join(parts, ",") + "]"
+}
+
+// bindingsText is globals as a restore carries them ([{name, value}]), each
+// value the text it came in.
+func bindingsText(list []Binding) string {
+	let mut parts = []string{}
+	for b in list {
+		parts = parts.Append("{\"name\":" + Quote(b.Name) + ",\"value\":" + b.Value.String() + "}")
+	}
+	"[" + strings.Join(parts, ",") + "]"
+}
+
+// BadLine is the kind of the refusal ReadFrame reads a line as when the
+// line is not a frame the worker writes; its frame has seq 0, which no
+// worker writes.
+func BadLine() string { "bad-line" }
+
+// ReadFrame is the worker frame a line spells: Line's inverse, the host's
+// reading of what its worker writes. A line that is not one (not a JSON
+// object, or one of a type no worker writes) is a frame of seq 0 and no
+// cell whose event refuses it, of kind BadLine, with why.
+func ReadFrame(line string) Frame {
+	let v = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, line) catch {
+	case _:
+		return badLine("the line is not one JSON value")
+	}
+	match v {
+	case json.Object as o:
+		match eventOf(o) {
+		case option.Some[Event] as e:
+			Frame{Seq: int(integer(member(o, "seq"))), Cell: text(member(o, "cell")), Event: e.Value}
+		case option.None:
+			badLine("unknown frame type: " + text(member(o, "type")))
+		}
+	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+		badLine("the line is not a JSON object")
+	}
+}
+
+func badLine(why string) Frame { Frame{Seq: 0, Cell: "", Event: Refused{Kind: BadLine(), Message: why}} }
+
+// eventOf is the event a worker frame's object says; none for a type no
+// worker writes.
+func eventOf(o json.Object) option.Option[Event] {
+	let t = text(member(o, "type"))
+	let e Event = if t == "ready" {
+		Ready{Session: text(member(o, "session"))}
+	} else if t == "replayed" {
+		Replayed{Session: text(member(o, "session")), Bindings: texts(member(o, "bindings")), Open: texts(member(o, "open"))}
+	} else if t == "started" {
+		Started
+	} else if t == "output" {
+		Output{Text: text(member(o, "text")), Omitted: int(integer(member(o, "omitted")))}
+	} else if t == "call" {
+		CallOut{ID: text(member(o, "call")), Name: text(member(o, "name")), Args: member(o, "args"), Mode: text(member(o, "mode"))}
+	} else if t == "settled" {
+		Settled{ID: text(member(o, "call"))}
+	} else if t == "yielded" {
+		Yielded{Open: texts(member(o, "open"))}
+	} else if t == "ended" {
+		Ended{Ok: text(member(o, "status")) == "ok", Value: member(o, "value"), Values: items(member(o, "values")), Bindings: texts(member(o, "bindings")), Lost: texts(member(o, "lost")), Attached: texts(member(o, "attached"))}
+	} else if t == "cut" {
+		let mut maps = []json.Raw{}
+		for m in items(member(o, "maps")) {
+			maps = maps.Append(json.ParseRaw(m))
+		}
+		CutOut{Open: texts(member(o, "open")), Maps: maps}
+	} else if t == "stored" {
+		let mut kept = []Binding{}
+		for b in objects(member(o, "bindings")) {
+			kept = kept.Append(Binding{Name: text(member(b, "name")), Value: json.ParseRaw(member(b, "value"))})
+		}
+		let mut omitted = []Omission{}
+		for m in objects(member(o, "omitted")) {
+			omitted = omitted.Append(Omission{Name: text(member(m, "name")), Reason: ReasonOf(text(member(m, "reason")))})
+		}
+		Stored{Bindings: kept, Omitted: omitted, Same: texts(member(o, "same"))}
+	} else if t == "restored" {
+		Restored{Names: texts(member(o, "names"))}
+	} else if t == "error" {
+		Refused{Kind: text(member(o, "kind")), Message: text(member(o, "message"))}
+	} else {
+		return option.None
+	}
+	option.Some[Event]{Value: e}
+}
+
+// items is the items of a JSON array; anything else has none.
+func items(v json.Value) []json.Value {
+	match v {
+	case json.Array as a:
+		a.Items
+	case json.Null, json.Boolean, json.Num, json.Str, json.Object:
+		[]json.Value{}
+	}
+}
+
+// texts is the strings of a JSON array, in order (any other item as "").
+func texts(v json.Value) []string {
+	let mut out = []string{}
+	for item in items(v) {
+		out = out.Append(text(item))
+	}
+	out
+}
+
+// HostFramesRoundTrip: the line HostLine writes for a host frame reads back
+// (ReadHost) as that frame, member for member, for a drawn frame of every
+// kind; a bad frame, which no host sends, reads back as a bad frame.
+law HostFramesRoundTrip(pick int, s string, n int, ok bool) {
+	let f = drawnHost(pick, s, n, ok, true)
+	let back = ReadHost(HostLine(f))
+	match f {
+	case BadFrame:
+		match back {
+		case BadFrame:
+			true
+		case OpenFrame, EvalFrame, ResultFrame, CutFrame, ReplayFrame, SnapshotFrame, RestoreFrame, CloseFrame:
+			false
+		}
+	case OpenFrame, EvalFrame, ResultFrame, CutFrame, ReplayFrame, SnapshotFrame, RestoreFrame, CloseFrame:
+		sameHost(back, f)
+	}
+}
+
+// WorkerFramesRoundTrip: a frame the worker writes (Line) reads back
+// (ReadFrame) as that frame, for a drawn frame of every event; Line is
+// the worker's fixed spelling, so the two frames are the same when their
+// lines are.
+law WorkerFramesRoundTrip(pick int, s string, n int, ok bool) {
+	let fr = drawnFrame(pick, s, n, ok)
+	let back = ReadFrame(Line(fr))
+	back.Seq == fr.Seq && back.Cell == fr.Cell && Line(back) == Line(fr)
+}
+
+// drawnValue is a JSON value drawn from s and n, of a kind n picks.
+func drawnValue(s string, n int) json.Value {
+	match ((n % 5) + 5) % 5 {
+	case 0:
+		json.Null
+	case 1:
+		json.IntNumber(int64(n))
+	case 2:
+		json.Str{Value: s}
+	case 3:
+		json.Array{Items: []json.Value{json.Boolean{Value: n%2 == 0}, json.Str{Value: s}}}
+	case _:
+		json.Object{Members: []json.Member{json.Member{Key: s, Value: json.IntNumber(int64(n))}}}
+	}
+}
+
+// drawnHost is a host frame of the kind pick names (each of the nine),
+// its members drawn from s, n and ok; nested says a replay may hold one
+// frame of each kind a host sends but replay.
+func drawnHost(pick int, s string, n int, ok bool, nested bool) HostFrame {
+	let pos = if n < 0 { -(n + 1) } else { n }
+	let raw = json.ParseRaw(drawnValue(s, n))
+	match ((pick % 9) + 9) % 9 {
+	case 0:
+		OpenFrame{Session: s, Clock: int64(n), Seed: int64(n) * 7, HeapBytes: int64(pos)}
+	case 1:
+		let input = if ok { option.Some[json.Raw]{Value: raw} } else { option.None }
+		let cut = if ok { option.None } else { option.Some[json.Raw]{Value: json.ParseRaw(json.Object{Members: []json.Member{json.Member{Key: "reason", Value: json.Str{Value: s}}}})} }
+		let tools = []Tool{Tool{ID: s, Description: s + " d", Input: input}, Tool{ID: "t" + strconv.Itoa(pos), Description: "", Input: option.None}}
+		let given = Given{ComputeMs: pos, OutputChars: pos / 2, Tools: tools, Withheld: []Withheld{Withheld{ID: "w", Reason: s}}, Clock: int64(pos), Cut: cut}
+		EvalFrame{Cell: "c" + s, Code: s, Tools: []string{s, "t" + strconv.Itoa(pos)}, Given: given}
+	case 2:
+		ResultFrame{Call: "k" + strconv.Itoa(n), Ok: ok, Value: drawnValue(s, n), Error: if ok { "" } else { s }, Handle: if ok { "" } else { "h" + s }}
+	case 3:
+		CutFrame{Cell: s, Reason: "r" + s}
+	case 4:
+		if !nested {
+			return CloseFrame
+		}
+		let mut fs = []HostFrame{}
+		for k in 0..9 {
+			if k != 4 && k != 8 {
+				fs = fs.Append(drawnHost(k, s, n+k, ok, false))
+			}
+		}
+		ReplayFrame{Frames: fs}
+	case 5:
+		SnapshotFrame{Since: n}
+	case 6:
+		RestoreFrame{Bindings: []Binding{Binding{Name: s, Value: raw}, Binding{Name: "b", Value: json.ParseRaw(json.IntNumber(int64(n)))}}}
+	case 7:
+		CloseFrame
+	case _:
+		BadFrame{Reason: s}
+	}
+}
+
+// drawnFrame is a worker frame of the event pick names (each of the
+// twelve), its members drawn from s, n and ok.
+func drawnFrame(pick int, s string, n int, ok bool) Frame {
+	let pos = if n < 0 { -(n + 1) } else { n }
+	let names = []string{s, "n" + strconv.Itoa(pos)}
+	let e Event = match ((pick % 12) + 12) % 12 {
+	case 0:
+		Ready{Session: s}
+	case 1:
+		Replayed{Session: s, Bindings: names, Open: []string{"k" + strconv.Itoa(pos)}}
+	case 2:
+		Started
+	case 3:
+		Output{Text: s, Omitted: if ok { pos } else { 0 }}
+	case 4:
+		CallOut{ID: "k" + strconv.Itoa(pos), Name: s, Args: drawnValue(s, n), Mode: if ok { "await" } else { "start" }}
+	case 5:
+		Settled{ID: s}
+	case 6:
+		Yielded{Open: names}
+	case 7:
+		Ended{Ok: ok, Value: drawnValue(s, n), Values: []json.Value{drawnValue(s, n), drawnValue(s, n+1)}, Bindings: names, Lost: []string{s}, Attached: if ok { []string{"/" + s} } else { []string{} }}
+	case 8:
+		CutOut{Open: names, Maps: []json.Raw{json.ParseRaw(drawnValue(s, n))}}
+	case 9:
+		Stored{Bindings: []Binding{Binding{Name: s, Value: json.ParseRaw(drawnValue(s, n))}}, Omitted: []Omission{Omission{Name: "f", Reason: OmitFunction}, Omission{Name: "g", Reason: OmitTooLarge}}, Same: names}
+	case 10:
+		Restored{Names: names}
+	case _:
+		Refused{Kind: s, Message: "m" + s}
+	}
+	Frame{Seq: pos + 1, Cell: s, Event: e}
+}
+
+// sameHost is whether two host frames are the same frame, member for
+// member; JSON members are the same when their texts are.
+func sameHost(a HostFrame, b HostFrame) bool {
+	match a {
+	case OpenFrame as x:
+		match b {
+		case OpenFrame as y:
+			x.Session == y.Session && x.Clock == y.Clock && x.Seed == y.Seed && x.HeapBytes == y.HeapBytes
+		case EvalFrame, ResultFrame, CutFrame, ReplayFrame, SnapshotFrame, RestoreFrame, CloseFrame, BadFrame:
+			false
+		}
+	case EvalFrame as x:
+		match b {
+		case EvalFrame as y:
+			x.Cell == y.Cell && x.Code == y.Code && sameTexts(x.Tools, y.Tools) && sameGiven(x.Given, y.Given)
+		case OpenFrame, ResultFrame, CutFrame, ReplayFrame, SnapshotFrame, RestoreFrame, CloseFrame, BadFrame:
+			false
+		}
+	case ResultFrame as x:
+		match b {
+		case ResultFrame as y:
+			x.Call == y.Call && x.Ok == y.Ok && Raw(x.Value) == Raw(y.Value) && x.Error == y.Error && x.Handle == y.Handle
+		case OpenFrame, EvalFrame, CutFrame, ReplayFrame, SnapshotFrame, RestoreFrame, CloseFrame, BadFrame:
+			false
+		}
+	case CutFrame as x:
+		match b {
+		case CutFrame as y:
+			x.Cell == y.Cell && x.Reason == y.Reason
+		case OpenFrame, EvalFrame, ResultFrame, ReplayFrame, SnapshotFrame, RestoreFrame, CloseFrame, BadFrame:
+			false
+		}
+	case ReplayFrame as x:
+		match b {
+		case ReplayFrame as y:
+			if x.Frames.Len() != y.Frames.Len() {
+				return false
+			}
+			for i in 0..x.Frames.Len() {
+				if !sameHost(x.Frames[i], y.Frames[i]) {
+					return false
+				}
+			}
+			true
+		case OpenFrame, EvalFrame, ResultFrame, CutFrame, SnapshotFrame, RestoreFrame, CloseFrame, BadFrame:
+			false
+		}
+	case SnapshotFrame as x:
+		match b {
+		case SnapshotFrame as y:
+			x.Since == y.Since
+		case OpenFrame, EvalFrame, ResultFrame, CutFrame, ReplayFrame, RestoreFrame, CloseFrame, BadFrame:
+			false
+		}
+	case RestoreFrame as x:
+		match b {
+		case RestoreFrame as y:
+			sameBindings(x.Bindings, y.Bindings)
+		case OpenFrame, EvalFrame, ResultFrame, CutFrame, ReplayFrame, SnapshotFrame, CloseFrame, BadFrame:
+			false
+		}
+	case CloseFrame:
+		match b {
+		case CloseFrame:
+			true
+		case OpenFrame, EvalFrame, ResultFrame, CutFrame, ReplayFrame, SnapshotFrame, RestoreFrame, BadFrame:
+			false
+		}
+	case BadFrame as x:
+		match b {
+		case BadFrame as y:
+			x.Reason == y.Reason
+		case OpenFrame, EvalFrame, ResultFrame, CutFrame, ReplayFrame, SnapshotFrame, RestoreFrame, CloseFrame:
+			false
+		}
+	}
+}
+
+func sameGiven(a Given, b Given) bool {
+	if a.ComputeMs != b.ComputeMs || a.OutputChars != b.OutputChars || a.Clock != b.Clock || rawOr(a.Cut) != rawOr(b.Cut) {
+		return false
+	}
+	if a.Tools.Len() != b.Tools.Len() || a.Withheld.Len() != b.Withheld.Len() {
+		return false
+	}
+	for i in 0..a.Tools.Len() {
+		let x = a.Tools[i]
+		let y = b.Tools[i]
+		if x.ID != y.ID || x.Description != y.Description || rawOr(x.Input) != rawOr(y.Input) {
+			return false
+		}
+	}
+	for i in 0..a.Withheld.Len() {
+		if a.Withheld[i].ID != b.Withheld[i].ID || a.Withheld[i].Reason != b.Withheld[i].Reason {
+			return false
+		}
+	}
+	true
+}
+
+func sameTexts(a []string, b []string) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i in 0..a.Len() {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	true
+}
+
+func sameBindings(a []Binding, b []Binding) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i in 0..a.Len() {
+		if a[i].Name != b[i].Name || a[i].Value.String() != b[i].Value.String() {
+			return false
+		}
+	}
+	true
+}
+
+// rawOr is an optional JSON text, or "" when there is none.
+func rawOr(r option.Option[json.Raw]) string {
+	match r {
+	case option.Some[json.Raw] as x:
+		x.Value.String()
+	case option.None:
+		""
 	}
 }

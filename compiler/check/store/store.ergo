@@ -68,6 +68,18 @@ func Declare(s mut Store, n dense.ID[dense.Str], file int, node int, o Object) d
 	d
 }
 
+// TypeTakesNameFromEarlierFunc: a type declared after a function of
+// the same name takes the name in the package scope from it, so Lookup
+// finds the type, not the earlier function.
+law TypeTakesNameFromEarlierFunc() {
+	let mut s = New("a", []string{})
+	let t = Basic(&s.pool, 1)
+	let n = Name(&s, "Thing")
+	let _ = Declare(&s, n, 0, 0, FuncObj{Row: Func{Name: n, Sig: t}})
+	let ty = Declare(&s, n, 0, 1, TypeNameObj{Row: TypeName{Name: n, Type: t}})
+	Lookup(s, "Thing") == option.Some{Value: ty}
+}
+
 // KindOfName is the object kind the package scope binds text to, or 0.
 func KindOfName(s Store, text string) int {
 	match Lookup(s, text) {

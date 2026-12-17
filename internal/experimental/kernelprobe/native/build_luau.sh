@@ -66,7 +66,7 @@ echo "==> compiler $("$CXX" --version | head -n 1)"
 
 SHIM_OBJ=$OUT/obj/luau_c.o
 echo "==> compiling the kernelprobe shim"
-"$CXX" -std=c++17 -O2 -DNDEBUG -fPIC -I"$SCRIPT_DIR/include" $INC \
+"$CXX" -std=c++17 -O2 -DNDEBUG -fPIC -I"$SCRIPT_DIR/include" $INC -I"$LUAU_DIR/VM/src" \
   -c "$SCRIPT_DIR/luau_c/luau_c.cpp" -o "$SHIM_OBJ"
 
 LOG=$OUT/obj/compile.log

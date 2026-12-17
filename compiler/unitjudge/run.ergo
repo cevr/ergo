@@ -1,0 +1,616 @@
+// Package unitjudge command entry: LoadUnit and Run, the caller the pure
+// judges in accept.ergo were waiting for. It reads a swarm units.json
+// (both the string schema and the array schema), and dispatches plan,
+// done and accept the way scripts/unitcheck does, through the host
+// capabilities it is given: exec.Runner runs git and sh, fs.Files reads
+// the unit file, fs.Writes writes a done -out log, and io.Stdout and
+// io.Stderr carry the reports.
+
+import exec
+import fs
+import fstest
+import io
+import json
+import option
+import slices
+import strconv
+import strings
+
+// UnitSpec is one swarm unit, as plan, done and accept need it. AcceptCmds
+// are the top-level ; segments of the accept commands, however the file
+// spelled them.
+type UnitSpec { Id string, Base string, Bump bool, Writable []string, DoneCmd string, AcceptCmds []string, Method string, Ask string, Red string }
+
+// UnitLoadError is a units.json that is not the unit asked for, or that
+// carries a base, writable_paths or bump no plan could accept.
+type UnitLoadError { Reason string }
+
+func emptySpec() UnitSpec {
+	UnitSpec{Id: "", Base: "", Bump: false, Writable: []string{}, DoneCmd: "", AcceptCmds: []string{}, Method: "", Ask: "", Red: ""}
+}
+
+func is40Hex(s string) bool {
+	if s.Len() != 40 {
+		return false
+	}
+	let mut i = 0
+	for i < s.Len() {
+		let c = s[i]
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return false
+		}
+		i = i + 1
+	}
+	true
+}
+
+// anyWritableLags says whether any writable pattern itself lags the
+// generation, by LinkedLags on the pattern text (compiler/** lags,
+// modules/** does not).
+func anyWritableLags(writable []string) bool {
+	for p in writable {
+		if LinkedLags(p) {
+			return true
+		}
+	}
+	false
+}
+
+func memberValue(obj json.Object, key string) (json.Value, bool) {
+	for m in obj.Members {
+		if m.Key == key {
+			return (m.Value, true)
+		}
+	}
+	(json.Null, false)
+}
+
+func textField(obj json.Object, key string) (string, bool) {
+	let (v, found) = memberValue(obj, key)
+	if !found {
+		return ("", false)
+	}
+	match v {
+	case json.Str as s:
+		(s.Value, true)
+	case json.Null, json.Boolean, json.Num, json.Array, json.Object:
+		("", false)
+	}
+}
+
+func boolField(obj json.Object, key string) (bool, bool) {
+	let (v, found) = memberValue(obj, key)
+	if !found {
+		return (false, false)
+	}
+	match v {
+	case json.Boolean as b:
+		(b.Value, true)
+	case json.Null, json.Num, json.Str, json.Array, json.Object:
+		(false, false)
+	}
+}
+
+// listField reads key as either schema's shape: a joined string split on
+// sep, or an array of strings. Top-level ; splitting for accept_cmds
+// keeps a quoted separator inside one segment.
+func listField(obj json.Object, key string, sep string) ([]string, bool) {
+	let (v, found) = memberValue(obj, key)
+	if !found {
+		return ([]string{}, false)
+	}
+	match v {
+	case json.Str as s:
+		if sep == ";" {
+			let mut out = []string{}
+			for seg in SplitTopShell(s.Value, ";") {
+				if seg != "" {
+					out = out.Append(seg)
+				}
+			}
+			return (out, true)
+		}
+		let mut out = []string{}
+		for p in strings.Split(s.Value, sep) {
+			let t = strings.TrimSpace(p)
+			if t != "" {
+				out = out.Append(t)
+			}
+		}
+		(out, true)
+	case json.Array as a:
+		let mut out = []string{}
+		for item in a.Items {
+			match item {
+			case json.Str as s:
+				let t = strings.TrimSpace(s.Value)
+				if t != "" {
+					out = out.Append(t)
+				}
+			case json.Null, json.Boolean, json.Num, json.Array, json.Object:
+				return ([]string{}, false)
+			}
+		}
+		(out, true)
+	case json.Null, json.Boolean, json.Num, json.Object:
+		([]string{}, false)
+	}
+}
+
+func specFromObject(obj json.Object) UnitSpec fails UnitLoadError {
+	let (base, okBase) = textField(obj, "base")
+	if !okBase {
+		return UnitLoadError{Reason: "missing base"}
+	}
+	if !is40Hex(base) {
+		return UnitLoadError{Reason: "base is not a 40-hex commit"}
+	}
+	let (doneCmd, okDone) = textField(obj, "done_cmd")
+	if !okDone {
+		return UnitLoadError{Reason: "missing done_cmd"}
+	}
+	let (bump, okBump) = boolField(obj, "bump")
+	if !okBump {
+		return UnitLoadError{Reason: "missing bump"}
+	}
+	let (writable, okWritable) = listField(obj, "writable_paths", ",")
+	if !okWritable || writable.Len() == 0 {
+		return UnitLoadError{Reason: "writable_paths is empty"}
+	}
+	let needLags = anyWritableLags(writable)
+	if bump != needLags {
+		return UnitLoadError{Reason: "bump disagrees with writable_paths"}
+	}
+	let (accepts, okAccepts) = listField(obj, "accept_cmds", ";")
+	if !okAccepts {
+		return UnitLoadError{Reason: "missing accept_cmds"}
+	}
+	let (method, _) = textField(obj, "method")
+	let (ask, _) = textField(obj, "ask")
+	let (red, _) = textField(obj, "red")
+	UnitSpec{Id: "", Base: base, Bump: bump, Writable: writable, DoneCmd: doneCmd, AcceptCmds: accepts, Method: method, Ask: ask, Red: red}
+}
+
+// LoadUnit finds id in the swarm unit array jsonText spells, in either
+// schema, checking its base, writable_paths and bump as specFromObject
+// does.
+func LoadUnit(jsonText string, id string) UnitSpec fails UnitLoadError {
+	let codec = json.Codec[[]json.Value]{MaxBytes: 0, MaxDepth: 0}
+	let elems = json.Decode(codec, jsonText) catch {
+	case json.Malformed as e:
+		return UnitLoadError{Reason: e.Reason}
+	case _:
+		return UnitLoadError{Reason: "not a swarm unit array"}
+	}
+	for elem in elems {
+		match elem {
+		case json.Object as obj:
+			let (oid, hasId) = textField(obj, "id")
+			if hasId && oid == id {
+				let spec = try specFromObject(obj)
+				return UnitSpec{..spec, Id: id}
+			}
+		case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+		}
+	}
+	UnitLoadError{Reason: "unit " + id + " not found"}
+}
+
+func usageText() string {
+	"usage: unitjudge plan|done|accept -units FILE -id ID [-repo DIR]\n  plan   [-skip-run]      base, syntax, refusals and bump checks, then the red at the base unless skipped\n  done   [-out FILE]      run the done line and tee its output\n  accept -head HASH [-merge REF]   diff, bump and case _ checks, then the lines\n"
+}
+
+func parseFlags(args []string, bools []string) Map[string, string] {
+	let mut flags = Map[string, string]{}
+	let mut i = 0
+	for i < args.Len() {
+		let a = args[i]
+		if a == "--" {
+			break
+		}
+		if !strings.HasPrefix(a, "-") {
+			i = i + 1
+			continue
+		}
+		let mut name = a
+		for strings.HasPrefix(name, "-") {
+			name = name.Slice(1, name.Len())
+		}
+		let eq = strings.Index(name, "=")
+		if eq >= 0 {
+			flags[name.Slice(0, eq)] = name.Slice(eq+1, name.Len())
+			i = i + 1
+			continue
+		}
+		if slices.Contains(bools, name) {
+			flags[name] = "true"
+			i = i + 1
+			continue
+		}
+		if i+1 < args.Len() {
+			flags[name] = args[i+1]
+			i = i + 2
+			continue
+		}
+		flags[name] = ""
+		i = i + 1
+	}
+	flags
+}
+
+func flagText(flags Map[string, string], key string, def string) string {
+	match flags.Get(key) {
+	case option.Some[string] as s:
+		s.Value
+	case option.None:
+		def
+	}
+}
+
+func flagHas(flags Map[string, string], key string) bool {
+	match flags.Get(key) {
+	case option.Some[string]:
+		true
+	case option.None:
+		false
+	}
+}
+
+func loadForRun(units string, id string) (UnitSpec, bool) needs fs.Files | io.Stderr {
+	let text = fs.Files.ReadFile(units) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		io.Stderr.Eprintln("unitjudge: cannot read " + units)
+		return (emptySpec(), false)
+	}
+	let spec = LoadUnit(text, id) catch {
+	case UnitLoadError as e:
+		io.Stderr.Eprintln("unitjudge: " + e.Reason)
+		return (emptySpec(), false)
+	}
+	(spec, true)
+}
+
+func runProgram(name string, args []string, dir string, stdin string) exec.Result needs exec.Runner {
+	let base = exec.New(name, args)
+	let withDir = if dir == "" { base } else { base.WithDir(dir) }
+	let c = if stdin == "" { withDir } else { withDir.WithStdin(stdin) }
+	exec.Runner.Run(c) catch {
+	case exec.NotFound | exec.Denied | exec.Failed:
+		exec.Result{Status: 127, Stdout: "", Stderr: "cannot run " + name + "\n"}
+	}
+}
+
+func runGit(repo string, args []string) exec.Result needs exec.Runner {
+	let mut full = []string{"--no-optional-locks", "-C", repo}
+	for a in args {
+		full = full.Append(a)
+	}
+	runProgram("git", full, repo, "")
+}
+
+func shellSyntaxOk(cmd string, repo string) bool needs exec.Runner {
+	runProgram("sh", []string{"-n"}, repo, cmd).Status == 0
+}
+
+// refusedCommand says whether a unit line carries a shape plan refuses:
+// a pipe to tail, whose exit replaces the checked command's and whose
+// cut hides the failure text, or a pinned count (a wc through a pipe, or
+// a -eq against a literal), which breaks the moment the count legitimately
+// moves.
+func refusedCommand(cmd string) bool {
+	if strings.Contains(cmd, "| tail") {
+		return true
+	}
+	if strings.Contains(cmd, "| wc") {
+		return true
+	}
+	strings.Contains(cmd, "-eq ")
+}
+
+func printResult(r exec.Result) needs io.Stdout {
+	io.Stdout.Print(r.Stdout)
+	io.Stdout.Print(r.Stderr)
+}
+
+// Run dispatches plan, done and accept over a units file; help prints
+// usage to stdout and exits 0, and a missing -units/-id or an unknown
+// command exits 2.
+func Run(args []string) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr {
+	if args.Len() == 0 {
+		io.Stderr.Eprint(usageText())
+		return 2
+	}
+	match args[0] {
+	case "plan":
+		runPlan(args[1:args.Len()])
+	case "done":
+		runDoneSub(args[1:args.Len()])
+	case "accept":
+		runAcceptSub(args[1:args.Len()])
+	case "help", "-h", "--help":
+		io.Stdout.Print(usageText())
+		0
+	case _:
+		io.Stderr.Eprintln("unitjudge: unknown command " + args[0])
+		io.Stderr.Eprint(usageText())
+		2
+	}
+}
+
+func runPlan(args []string) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr {
+	let flags = parseFlags(args, []string{"skip-run", "help", "h"})
+	if flagHas(flags, "help") || flagHas(flags, "h") {
+		io.Stdout.Print(usageText())
+		return 0
+	}
+	let units = flagText(flags, "units", "")
+	let id = flagText(flags, "id", "")
+	let repo = flagText(flags, "repo", ".")
+	let skipRun = flagHas(flags, "skip-run")
+	if units == "" || id == "" {
+		io.Stderr.Eprintln("unitjudge: plan: -units and -id are required")
+		return 2
+	}
+	let (spec, loaded) = loadForRun(units, id)
+	if !loaded {
+		return 2
+	}
+	let mut failCount = 0
+	if !is40Hex(spec.Base) {
+		io.Stdout.Println("FAIL base-commit: base is not 40-hex")
+		failCount = failCount + 1
+	} else {
+		let r = runGit(repo, []string{"cat-file", "-e", spec.Base + "^{commit}"})
+		if r.Status != 0 {
+			io.Stdout.Println("FAIL base-commit: base is not a commit in " + repo)
+			failCount = failCount + 1
+		} else {
+			io.Stdout.Println("OK base-commit: " + spec.Base + " exists")
+		}
+	}
+	let mut allCmds = []string{spec.DoneCmd}
+	for seg in spec.AcceptCmds {
+		allCmds = allCmds.Append(seg)
+	}
+	let mut syntaxBad = false
+	for cmd in allCmds {
+		if strings.TrimSpace(cmd) != "" && !shellSyntaxOk(cmd, repo) {
+			syntaxBad = true
+		}
+	}
+	if syntaxBad {
+		io.Stdout.Println("FAIL syntax: sh -n is not clean on a unit line")
+		failCount = failCount + 1
+	} else {
+		io.Stdout.Println("OK syntax: sh -n is clean")
+	}
+	let mut refused = false
+	for cmd in allCmds {
+		if refusedCommand(cmd) {
+			refused = true
+		}
+	}
+	if refused {
+		io.Stdout.Println("FAIL refusals: a unit line pipes to tail or pins a count")
+		failCount = failCount + 1
+	} else {
+		io.Stdout.Println("OK refusals: no tail pipe, no pinned count")
+	}
+	if anyWritableLags(spec.Writable) != spec.Bump {
+		io.Stdout.Println("FAIL bump: bump disagrees with writable_paths")
+		failCount = failCount + 1
+	} else {
+		io.Stdout.Println("OK bump: matches writable_paths")
+	}
+	if !skipRun {
+		let r = runProgram("sh", []string{"-c", spec.DoneCmd}, repo, "")
+		printResult(r)
+		if r.Status == 0 {
+			io.Stdout.Println("FAIL done-at-base: exit 0 at the base, not a red")
+			failCount = failCount + 1
+		} else {
+			io.Stdout.Println("OK done-at-base: exit " + strconv.Itoa(r.Status) + ", a red")
+		}
+	}
+	if failCount > 0 {
+		io.Stdout.Println("plan: BLOCKED " + spec.Id)
+		return 1
+	}
+	io.Stdout.Println("plan: OK " + spec.Id)
+	0
+}
+
+func runDoneSub(args []string) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr {
+	let flags = parseFlags(args, []string{"help", "h"})
+	if flagHas(flags, "help") || flagHas(flags, "h") {
+		io.Stdout.Print(usageText())
+		return 0
+	}
+	let units = flagText(flags, "units", "")
+	let id = flagText(flags, "id", "")
+	let repo = flagText(flags, "repo", ".")
+	let outPath = flagText(flags, "out", "")
+	if units == "" || id == "" {
+		io.Stderr.Eprintln("unitjudge: done: -units and -id are required")
+		return 2
+	}
+	let (spec, loaded) = loadForRun(units, id)
+	if !loaded {
+		return 2
+	}
+	let doneResult = runProgram("sh", []string{"-c", spec.DoneCmd}, repo, "")
+	printResult(doneResult)
+	if outPath != "" {
+		let text = doneResult.Stdout + doneResult.Stderr + "\ndone: exit " + strconv.Itoa(doneResult.Status) + "\n"
+		fs.Writes.WriteFile(outPath, text) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			io.Stderr.Eprintln("unitjudge: done: cannot write " + outPath)
+			return 2
+		}
+	}
+	return doneResult.Status
+}
+
+func runAcceptSub(args []string) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr {
+	let flags = parseFlags(args, []string{"help", "h"})
+	if flagHas(flags, "help") || flagHas(flags, "h") {
+		io.Stdout.Print(usageText())
+		return 0
+	}
+	let units = flagText(flags, "units", "")
+	let id = flagText(flags, "id", "")
+	let repo = flagText(flags, "repo", ".")
+	let head = flagText(flags, "head", "")
+	if units == "" || id == "" {
+		io.Stderr.Eprintln("unitjudge: accept: -units and -id are required")
+		return 2
+	}
+	if head == "" {
+		io.Stderr.Eprintln("unitjudge: accept: -head is required")
+		return 2
+	}
+	let (spec, loaded) = loadForRun(units, id)
+	if !loaded {
+		return 2
+	}
+	if !is40Hex(head) {
+		io.Stdout.Println("accept: BLOCKED " + spec.Id + " head is not 40-hex")
+		return 1
+	}
+	let names = runGit(repo, []string{"diff", "--name-only", spec.Base + ".." + head})
+	if names.Status != 0 {
+		io.Stdout.Println("accept: BLOCKED " + spec.Id + " git diff --name-only failed")
+		return 1
+	}
+	let mut changed = []string{}
+	for line in strings.Split(names.Stdout, "\n") {
+		let t = strings.TrimSpace(line)
+		if t != "" {
+			changed = changed.Append(t)
+		}
+	}
+	let diffRes = runGit(repo, []string{"diff", spec.Base + ".." + head})
+	if diffRes.Status != 0 {
+		io.Stdout.Println("accept: BLOCKED " + spec.Id + " git diff failed")
+		return 1
+	}
+	let excuses = strings.Contains(spec.Method, "case _") || strings.Contains(spec.Ask, "case _") || strings.Contains(spec.Red, "case _")
+	let reasons = JudgeDiff(spec.Writable, spec.Bump, excuses, changed, diffRes.Stdout)
+	if reasons.Len() > 0 {
+		io.Stdout.Println("accept: BLOCKED " + spec.Id + " " + strings.Join(reasons, "; "))
+		return 1
+	}
+	let doneResult = runProgram("sh", []string{"-c", spec.DoneCmd}, repo, "")
+	printResult(doneResult)
+	if doneResult.Status != 0 {
+		io.Stdout.Println("accept: BLOCKED " + spec.Id + " done exit " + strconv.Itoa(doneResult.Status))
+		return 1
+	}
+	if NoTestsRan(doneResult.Stdout + doneResult.Stderr) {
+		io.Stdout.Println("accept: BLOCKED " + spec.Id + " done exit 0 but no test or law ran")
+		return 1
+	}
+	for seg in spec.AcceptCmds {
+		if strings.TrimSpace(seg) == "" {
+			continue
+		}
+		let r = runProgram("sh", []string{"-c", seg}, repo, "")
+		printResult(r)
+		let segReasons = JudgeAcceptOutput(seg, r.Status, r.Stdout+r.Stderr)
+		if segReasons.Len() > 0 {
+			io.Stdout.Println("accept: BLOCKED " + spec.Id + " " + strings.Join(segReasons, "; "))
+			return 1
+		}
+	}
+	io.Stdout.Println("accept: OK " + spec.Id)
+	0
+}
+
+func loadFailed(jsonText string, id string) bool {
+	let _ = LoadUnit(jsonText, id) catch {
+	case UnitLoadError:
+		return true
+	}
+	false
+}
+
+// UnitJudgeCommandRunsPlanDoneAndAccept: both units.json schemas load
+// (a bump that disagrees with writable_paths does not), plan -skip-run
+// is green on a lagging-writable unit, done returns its line's exit and
+// tees -out, and accept is OK on a writable diff and BLOCKED outside
+// writable_paths. The mutants unitjudge-run-* rows name the four lines
+// this law alone kills.
+law UnitJudgeCommandRunsPlanDoneAndAccept(seed uint64) {
+	let tag = strconv.Itoa(int(seed % 997))
+	let base = strings.Repeat("a", 40)
+	let head1 = strings.Repeat("b", 40)
+	let head2 = strings.Repeat("c", 40)
+	let done1 = "g1-done-" + tag
+	let acc1 = "g1-acc1-" + tag
+	let acc2 = "g1-acc2-" + tag
+	let done2 = "g2-done-" + tag
+	let acc3 = "g2-acc-" + tag
+	let done3 = "g3-done-" + tag
+	let doneStatus = int(seed%5) + 3
+	let u1 = "{\"id\":\"U1\",\"base\":\"" + base + "\",\"bump\":true,\"writable_paths\":\"compiler/unitjudge/**\",\"done_cmd\":\"" + done1 + "\",\"accept_cmds\":\"" + acc1 + "; " + acc2 + "\",\"method\":\"\",\"ask\":\"\",\"red\":\"\"}"
+	let u2 = "{\"id\":\"U2\",\"base\":\"" + base + "\",\"bump\":true,\"writable_paths\":[\"compiler/unitjudge/**\"],\"done_cmd\":\"" + done2 + "\",\"accept_cmds\":[\"" + acc3 + "\"],\"host\":\"mac\",\"opus_grade\":\"x\",\"overlaps\":[],\"frees\":[],\"method\":\"\",\"ask\":\"\",\"red\":\"\"}"
+	let u3 = "{\"id\":\"U3\",\"base\":\"" + base + "\",\"bump\":true,\"writable_paths\":\"compiler/unitjudge/**\",\"done_cmd\":\"" + done3 + "\",\"accept_cmds\":\"" + acc3 + "\",\"method\":\"\",\"ask\":\"\",\"red\":\"\"}"
+	let u4 = "{\"id\":\"U4\",\"base\":\"" + base + "\",\"bump\":false,\"writable_paths\":\"compiler/unitjudge/**\",\"done_cmd\":\"" + done3 + "\",\"accept_cmds\":\"" + acc3 + "\",\"method\":\"\",\"ask\":\"\",\"red\":\"\"}"
+	let unitsText = "[" + u1 + "," + u2 + "," + u3 + "," + u4 + "]"
+	let spec1 = LoadUnit(unitsText, "U1") catch {
+	case UnitLoadError:
+		return false
+	}
+	let loadOk = spec1.Id == "U1" && spec1.Base == base && spec1.Bump && spec1.Writable.Len() == 1 && spec1.DoneCmd == done1 && spec1.AcceptCmds.Len() == 2 && loadFailed(unitsText, "U4")
+	let mem = fstest.MemoryWith(Map[string, string]{"units.json": unitsText}) catch {
+	case fstest.BadFixture:
+		return false
+	}
+	let mut results = Map[string, exec.Result]{}
+	results[exec.Key(exec.New("git", []string{"--no-optional-locks", "-C", "repo", "cat-file", "-e", base + "^{commit}"}))] = exec.Result{Status: 0, Stdout: "", Stderr: ""}
+	results[exec.Key(exec.New("sh", []string{"-n"}))] = exec.Result{Status: 0, Stdout: "", Stderr: ""}
+	results[exec.Key(exec.New("sh", []string{"-c", done1}))] = exec.Result{Status: 0, Stdout: "ok law U1\n", Stderr: ""}
+	results[exec.Key(exec.New("sh", []string{"-c", acc1}))] = exec.Result{Status: 0, Stdout: "ok acc1\n", Stderr: ""}
+	results[exec.Key(exec.New("sh", []string{"-c", acc2}))] = exec.Result{Status: 0, Stdout: "ok acc2\n", Stderr: ""}
+	results[exec.Key(exec.New("sh", []string{"-c", done3}))] = exec.Result{Status: doneStatus, Stdout: "g3-out\n", Stderr: ""}
+	results[exec.Key(exec.New("git", []string{"--no-optional-locks", "-C", "repo", "diff", "--name-only", base + ".." + head1}))] = exec.Result{Status: 0, Stdout: "compiler/unitjudge/run.ergo\n", Stderr: ""}
+	results[exec.Key(exec.New("git", []string{"--no-optional-locks", "-C", "repo", "diff", base + ".." + head1}))] = exec.Result{Status: 0, Stdout: "+package x\n", Stderr: ""}
+	results[exec.Key(exec.New("git", []string{"--no-optional-locks", "-C", "repo", "diff", "--name-only", base + ".." + head2}))] = exec.Result{Status: 0, Stdout: "outside/x.ergo\n", Stderr: ""}
+	results[exec.Key(exec.New("git", []string{"--no-optional-locks", "-C", "repo", "diff", base + ".." + head2}))] = exec.Result{Status: 0, Stdout: "+package x\n", Stderr: ""}
+	let rec = io.NewRecorder()
+	let script = exec.Script{Results: results}
+	let runOk = with context { exec.Runner: script, fs.Files: mem, fs.Writes: mem, io.Stdout: rec, io.Stderr: rec } {
+		let mut ok = true
+		let planCode = Run([]string{"plan", "-units", "units.json", "-id", "U1", "-repo", "repo", "-skip-run"})
+		if planCode != 0 {
+			ok = false
+		}
+		let acceptCode = Run([]string{"accept", "-units", "units.json", "-id", "U1", "-repo", "repo", "-head", head1})
+		if acceptCode != 0 {
+			ok = false
+		}
+		let blockedCode = Run([]string{"accept", "-units", "units.json", "-id", "U2", "-repo", "repo", "-head", head2})
+		if blockedCode != 1 {
+			ok = false
+		}
+		let doneCode = Run([]string{"done", "-units", "units.json", "-id", "U3", "-repo", "repo", "-out", "out.log"})
+		if doneCode != doneStatus {
+			ok = false
+		}
+		let missingCode = Run([]string{"plan", "-id", "U1"})
+		if missingCode != 2 {
+			ok = false
+		}
+		let unknownCode = Run([]string{"frobnicate"})
+		if unknownCode != 2 {
+			ok = false
+		}
+		ok
+	}
+	let outText = mem.ReadFile("out.log") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let said = io.Text(rec)
+	loadOk && runOk && strings.Contains(outText, "g3-out") && strings.Contains(said, "plan: OK U1") && strings.Contains(said, "accept: OK U1") && strings.Contains(said, "accept: BLOCKED U2")
+}

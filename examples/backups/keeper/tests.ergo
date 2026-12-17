@@ -1,71 +1,15 @@
-// The saga's stories, on the desk over the memory store, and its law as
-// a property test. A law can bind a context, but a law in package keeper
+// The saga's law on the desk over the memory store. A law in desk.ergo
 // that binds memory.NewLog() would make the domain import its provider, so
-// EveryBackupSettles is a test only.
+// EveryBackupSettlesHolds lives here, beside the desk's other law against
+// the store.
 
 import backups/memory
 import backups/backup
 
-let small = backup.File{Path: "a.txt", Count: 2, Size: 150}
-
-func plan(id string) backup.Command {
-	backup.Plan{Backup: id, Host: "alpha", Files: []backup.File{small}}
-}
-
-// verified reports whether the outcomes record a verify.
-func verified(outcomes []Outcome) bool {
-	for o in outcomes {
-		match o {
-		case Recorded as r:
-			for e in r.Events {
-				match e {
-				case backup.Verified:
-					return true
-				case backup.Planned, backup.FileAdded, backup.Stored, backup.Aborted:
-				}
-			}
-		case Refused:
-		}
-	}
-	false
-}
-
-test AStoredBackupIsVerifiedAtOnce {
-	with context { backup.Backups: memory.NewLog() } {
-		let d, _ = Submit(Open(), plan("a"))
-		assert d.Running.Len() == 1
-		let d2, outcomes = Submit(d, backup.Store{Backup: "a", Size: 300})
-		assert outcomes.Len() == 2 && verified(outcomes)
-		assert d2.Running.Len() == 0
-		assert backup.Backups.Current("a") == backup.Sound{S: backup.Summary{Host: "alpha", Total: 300, Files: 2}}
-	}
-}
-
-test AnUnstoredBackupIsAbortedAtItsDeadline {
-	with context { backup.Backups: memory.NewLog() } {
-		let d, _ = Submit(Open(), plan("a"))
-		let d2, early = Advance(d, StoreWithin-1)
-		assert early.Len() == 0 && d2.Running.Len() == 1
-		let d3, late = Advance(d2, 1)
-		assert late.Len() == 1 && d3.Running.Len() == 0
-		assert backup.Backups.Current("a") == backup.Void{S: backup.Summary{Host: "alpha", Total: 300, Files: 2}, Reason: "not stored after 30 minutes"}
-	}
-}
-
-test AnAbortedBackupEndsItsSaga {
-	with context { backup.Backups: memory.NewLog() } {
-		let d, _ = Submit(Open(), plan("a"))
-		let d2, _ = Submit(d, backup.Abort{Backup: "a", Reason: "no longer needed"})
-		assert d2.Running.Len() == 0
-		let _, later = Advance(d2, StoreWithin)
-		assert later.Len() == 0
-	}
-}
-
-// EveryBackupSettles: run a drawn script a minute per command, then let
-// every deadline pass. No backup is left open or stored: each is verified,
-// aborted, or never planned.
-test EveryBackupSettlesHolds(seed int) {
+// EveryBackupSettlesHolds: run a drawn script a minute per command, then
+// let every deadline pass. No saga is left running and no backup is left
+// open or stored: each is verified, aborted, or never planned.
+law EveryBackupSettlesHolds(seed int) {
 	with context { backup.Backups: memory.NewLog() } {
 		let mut d = Open()
 		for c in backup.Script(seed, 40) {
@@ -74,13 +18,16 @@ test EveryBackupSettlesHolds(seed int) {
 			d = later
 		}
 		let last, _ = Advance(d, StoreWithin)
-		assert last.Running.Len() == 0
+		if last.Running.Len() != 0 {
+			return false
+		}
 		for id in []string{"a", "b"} {
 			match backup.Backups.Current(id) {
 			case backup.Open, backup.Held:
-				assert false
+				return false
 			case backup.Absent, backup.Sound, backup.Void:
 			}
 		}
+		true
 	}
 }

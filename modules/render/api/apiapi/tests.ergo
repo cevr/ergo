@@ -1,0 +1,14 @@
+// Exercise the hub's generated Client over Call and the Engine over the
+// reference Renderer, so the Api's laws run at the Client too.
+import github.com/cevr/ergo/modules/render/api
+import github.com/cevr/ergo/modules/render/raster
+
+func apiOver() Client needs api.Api {
+	ClientInForce()
+}
+
+let overEngine = context {
+	api.Api: with context { raster.Renderer: raster.CpuRef } { api.New() },
+}
+
+let overHub = context { overEngine, replace api.Api: apiOver() }

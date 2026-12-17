@@ -1,5 +1,5 @@
 {
-  "about": "Mutants of the limiter's generated RPC client, held to the limits.Limiter laws under the named contexts of loopback/tests.ergo (HUB-CLIENT-UNFED). Killers are the examples suite (examples:limiter). A hub Client that drops a field is refuted by the hub's own laws (ClientIsCall), so it has no row here.",
+  "about": "Mutants of the limiter's generated RPC client, held to the limits.Limiter laws under the named contexts of loopback/tests.ergo (HUB-CLIENT-UNFED). Killers are the examples suite (examples:limiter). A hub Client that drops a field is refuted by the hub's own laws (ClientIsCall), so it has no row here. The suite's gen --check leg fails any edit of the checked-in generated folder (rpc-checked-in-edited, wf10 ATLAS-SERVE-CORE r8), and the package's own law Agrees (server.ergo) kills a body edit of the client (rpc-peek-checked-returns-none).",
   "mutants": [
     {
       "name": "hcu-rpc-drops-retry-after",
@@ -15,6 +15,52 @@
       },
       "killers": [
         "examples:limiter"
+      ]
+    },
+    {
+      "name": "rpc-checked-in-edited",
+      "origin": "wf10 ATLAS-SERVE-CORE r8",
+      "file": "examples/limiter/limits/limitsrpc/client.ergo",
+      "decl": "PeekChecked",
+      "from": "// PeekChecked calls limits.Limiter's Peek on the server; the wire's failures are\n",
+      "to": "// PeekChecked calls limits.Limiter's Peek on the server; the wire's faults are\n",
+      "rule": "A checked-in rpc folder is what rpcgen writes for its subject now; an edit or a generator change not written again by ergo task gen is stale.",
+      "anchor": {
+        "tests": [
+          "examples:limiter"
+        ]
+      },
+      "killers": [
+        "examples:limiter"
+      ]
+    },
+    {
+      "name": "rpc-peek-checked-returns-none",
+      "origin": "wf10 ATLAS-SERVE-CORE r8",
+      "file": "examples/limiter/limits/limitsrpc/client.ergo",
+      "decl": "PeekChecked",
+      "from": "\ttry exactOptionOptionLimitsLevel(v)\n\tv\n",
+      "to": "\ttry exactOptionOptionLimitsLevel(v)\n\toption.None\n",
+      "rule": "A checked-in rpc folder is what rpcgen writes for its subject now; an edit or a generator change not written again by ergo task gen is stale.",
+      "anchor": {
+        "tests": [
+          "examples/limiter/limits/limitsrpc:law:Agrees"
+        ]
+      },
+      "killers": [
+        "examples/limiter/limits/limitsrpc:law:Agrees"
+      ]
+    },
+    {
+      "name": "tsk5-limiter-take-steps-every-key",
+      "origin": "wf10 TESTS-SMALL-TREES-5-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/limiter/memory/memory.ergo",
+      "decl": "Take",
+      "from": "\t\tnext[key] = machines.Next(b, d)\n",
+      "to": "\t\tfor k in maps.Keys(bs) {\n\t\t\tnext[k] = machines.Next(b, d)\n\t\t}\n",
+      "rule": "A take steps only its own key's bucket: a Memory that writes the stepped bucket under every key empties slow when fast is taken from, which the one-key model law MemoryMatchesBucketModel cannot see (test LimiterConcurrentLinearizable, over the two keys fast and slow).",
+      "killers": [
+        "examples/limiter/memory:LimiterConcurrentLinearizable"
       ]
     }
   ]

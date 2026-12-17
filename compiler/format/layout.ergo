@@ -9,8 +9,10 @@
 // the cells were strings, each built in a builder of its own and copied
 // when it closed).
 
+import cmp
 import slices
 import strings
+import utf8
 
 // Layout is the state of the output.
 type Layout {
@@ -304,4 +306,401 @@ func write(l mut Layout, text string) {
 		l.addLine(-1)
 		rest = strings.Slice(rest, i+1, rest.Len())
 	}
+}
+
+// ------------------------------------------------- the plain-column model
+//
+// The model is the independent reference the layout's laws below are held
+// to: lines of cells and the whitespace pending before the next item, with
+// no buffer offsets or byte tails. A cell is a string, so the model says
+// what a line is, not how the layout stores it. It is the same model
+// internal/selfhostcheck's Go test carried (modelRender, modelRun) while
+// the layout's laws lived there.
+
+// plainCmd is one command of the model: its kind (the letter the drawn ops
+// select) and its text or number.
+type plainCmd {
+	kind byte,
+	text string,
+	n    int,
+}
+
+// plainLine is a line of the model: its indentation (0 for a line the
+// printer starts, -1 for a continuation line) and its cells.
+type plainLine {
+	indent int,
+	cells  []string,
+}
+
+// plainState is the model's state: the finished lines, the current line's
+// cells (the last one open), and the pending whitespace.
+type plainState {
+	lines        []plainLine,
+	open         bool,
+	pendingNL    bool,
+	pendingSpace bool,
+	noBlank      bool,
+	indent       int,
+}
+
+// plainTexts are the texts the model's Write commands draw. A raw string
+// holds a line break, and a text of several runes fills aligned columns.
+let plainTexts = []string{"a", "bc", "-", "=", "/", "*", "x\ny", "é", "日本", "", " ", "long_cell_of_thirty_runes_xxxxx", ":", "`a\nb`"}
+
+// plainPutTexts are the texts its Put commands draw: put writes them as
+// they are, so a line break does not end a line for the layout either.
+let plainPutTexts = []string{"a", "bc", "-", "=", "/", "*", "x\ny", "é", "日本", "", " ", "long_cell_of_thirty_runes_xxxxx"}
+
+// plainCommandsOf is the command list the model laws draw: the three
+// shapes the layout's whitespace bookkeeping turns on (a never-blank line
+// break, a separator inside a merging pair, a separator after blanks), so
+// every case covers them, then one command per op. The ops draw every other
+// command the printer makes: a space, a line break, a blank line, an emit,
+// a write, a put, a separator, an indent and an end of line.
+func plainCommandsOf(ops []uint8) []Command {
+	let mut out = []Command{
+		Emit{Blank: false},
+		Write{Text: "a "},
+		Separator,
+		Write{Text: "="},
+		Newline,
+		NoBlank,
+		Emit{Blank: true},
+		Write{Text: "-"},
+		Separator,
+		Write{Text: "-"},
+		EndLine,
+	}
+	for b in ops {
+		let k = int(b) % 12
+		match k {
+		case 0:
+			out = out.Append(Space)
+		case 1:
+			out = out.Append(Newline)
+		case 2:
+			out = out.Append(NoBlank)
+		case 3:
+			out = out.Append(Emit{Blank: int(b)%2 == 1})
+		case 4, 5:
+			out = out.Append(Emit{Blank: int(b)%2 == 1})
+			out = out.Append(Write{Text: plainTexts[int(b)%plainTexts.Len()]})
+		case 6:
+			out = out.Append(Emit{Blank: int(b)%2 == 1})
+			out = out.Append(Put{Text: plainPutTexts[int(b)%plainPutTexts.Len()]})
+		case 7, 8:
+			out = out.Append(Emit{Blank: int(b)%2 == 1})
+			out = out.Append(Separator)
+		case 9:
+			out = out.Append(Indent{By: 1 - 2*(int(b)%2)})
+		case 10:
+			out = out.Append(SetIndent{To: int(b) % 3})
+		case _:
+			out = out.Append(EndLine)
+		}
+	}
+	out
+}
+
+// plainOfCommands is the model's command for each command.
+func plainOfCommands(commands []Command) []plainCmd {
+	let mut out = []plainCmd{}
+	for c in commands {
+		match c {
+		case Space:
+			out = out.Append(plainCmd{kind: 's', text: "", n: 0})
+		case Newline:
+			out = out.Append(plainCmd{kind: 'n', text: "", n: 0})
+		case NoBlank:
+			out = out.Append(plainCmd{kind: 'b', text: "", n: 0})
+		case Emit as e:
+			out = out.Append(plainCmd{kind: 'e', text: "", n: if e.Blank { 1 } else { 0 }})
+		case Write as w:
+			out = out.Append(plainCmd{kind: 'w', text: w.Text, n: 0})
+		case Put as p:
+			out = out.Append(plainCmd{kind: 'p', text: p.Text, n: 0})
+		case Separator:
+			out = out.Append(plainCmd{kind: '|', text: "", n: 0})
+		case Indent as i:
+			out = out.Append(plainCmd{kind: 'i', text: "", n: i.By})
+		case SetIndent as s:
+			out = out.Append(plainCmd{kind: 't', text: "", n: s.To})
+		case EndLine:
+			out = out.Append(plainCmd{kind: 'l', text: "", n: 0})
+		}
+	}
+	out
+}
+
+// plainLastByte is the last byte the model's current line holds, or 0.
+func plainLastByte(m mut plainState) byte {
+	if !m.open || m.lines.Len() == 0 {
+		return 0
+	}
+	let cells = m.lines[m.lines.Len()-1].cells
+	let mut i = cells.Len() - 1
+	for i >= 0 {
+		if cells[i].Len() > 0 {
+			return cells[i][cells[i].Len()-1]
+		}
+		i -= 1
+	}
+	0
+}
+
+// plainAppendText appends s to the model's open cell.
+func plainAppendText(m mut plainState, s string) {
+	let li = m.lines.Len() - 1
+	let ci = m.lines[li].cells.Len() - 1
+	m.lines[li].cells[ci] = m.lines[li].cells[ci] + s
+}
+
+// plainClose ends the model's current line, dropping its trailing empty
+// cells.
+func plainClose(m mut plainState) {
+	if !m.open {
+		return
+	}
+	let li = m.lines.Len() - 1
+	for m.lines[li].cells.Len() > 1 && m.lines[li].cells[m.lines[li].cells.Len()-1] == "" {
+		m.lines[li].cells = slices.Slice(m.lines[li].cells, 0, m.lines[li].cells.Len()-1)
+	}
+	m.open = false
+}
+
+// plainApply applies c to the model.
+func plainApply(m mut plainState, c plainCmd) {
+	match c.kind {
+	case 's':
+		m.pendingSpace = true
+	case 'n':
+		m.pendingNL = true
+	case 'b':
+		m.noBlank = true
+	case 'e':
+		if m.pendingNL && (m.open || m.lines.Len() > 0) {
+			plainClose(m)
+			if c.n == 1 && !m.noBlank {
+				m.lines = m.lines.Append(plainLine{indent: 0, cells: []string{""}})
+			}
+		}
+		m.pendingNL = false
+		m.noBlank = false
+		if !m.open {
+			m.open = true
+			m.pendingSpace = false
+			m.lines = m.lines.Append(plainLine{indent: m.indent, cells: []string{""}})
+		} else if m.pendingSpace {
+			plainAppendText(m, " ")
+			m.pendingSpace = false
+		}
+	case 'w':
+		if c.text == "" {
+			return
+		}
+		let last = plainLastByte(m)
+		if last != 0 && merges(last, c.text[0]) {
+			plainAppendText(m, " ")
+		}
+		let parts = strings.Split(c.text, "\n")
+		for i in 0..parts.Len() {
+			if i > 0 {
+				plainClose(m)
+				m.open = true
+				m.lines = m.lines.Append(plainLine{indent: -1, cells: []string{""}})
+			}
+			plainAppendText(m, parts[i])
+		}
+	case 'p':
+		plainAppendText(m, c.text)
+	case '|':
+		let li = m.lines.Len() - 1
+		let ci = m.lines[li].cells.Len() - 1
+		m.lines[li].cells[ci] = strings.TrimRight(m.lines[li].cells[ci], " ")
+		m.lines[li].cells = m.lines[li].cells.Append("")
+	case 'i':
+		m.indent += c.n
+	case 't':
+		m.indent = c.n
+	case 'l':
+		plainClose(m)
+	case _:
+		return
+	}
+}
+
+// plainRender is the model's text for cmds, and whether every cell it pads
+// is at most alignSmall (40) runes wide: the domain where the layout's
+// section rules collapse to plain column blocks.
+func plainRender(cmds []plainCmd) (string, bool) {
+	let mut m = plainState{lines: []plainLine{}, open: false, pendingNL: false, pendingSpace: false, noBlank: false, indent: 0}
+	for c in cmds {
+		plainApply(&m, c)
+	}
+	plainClose(&m)
+	let lines = m.lines
+	let mut plain = true
+	for l in lines {
+		for j in 0..l.cells.Len() {
+			if j < l.cells.Len()-1 && utf8.RuneCount(l.cells[j]) > alignSmall {
+				plain = false
+			}
+		}
+	}
+	let mut maxCells = 0
+	for l in lines {
+		maxCells = cmp.Max(maxCells, l.cells.Len())
+	}
+	let mut widths = slices.WithCapacity[[]int](lines.Len())
+	for l in lines {
+		let mut row = slices.WithCapacity[int](l.cells.Len())
+		for _ in l.cells {
+			row = row.Append(0)
+		}
+		widths = widths.Append(row)
+	}
+	for col in 0..maxCells {
+		let mut i = 0
+		for i < lines.Len() {
+			if lines[i].cells.Len() <= col+1 {
+				i += 1
+				continue
+			}
+			let mut j = i + 1
+			for j < lines.Len() && lines[j].cells.Len() > col+1 && cmp.Max(lines[j].indent, -1) == cmp.Max(lines[i].indent, -1) {
+				j += 1
+			}
+			let mut w = 0
+			for k in i..j {
+				w = cmp.Max(w, utf8.RuneCount(lines[k].cells[col]))
+			}
+			if w > 0 {
+				w += 1
+			}
+			for k in i..j {
+				widths[k][col] = w
+			}
+			i = j
+		}
+	}
+	let mut out = []string{}
+	for i in 0..lines.Len() {
+		let mut b = strings.NewBuilder()
+		if lines[i].indent > 0 {
+			b.WriteString(strings.Repeat("\t", lines[i].indent))
+		}
+		for j in 0..lines[i].cells.Len() {
+			b.WriteString(lines[i].cells[j])
+			if j < lines[i].cells.Len()-1 && widths[i][j] > 0 {
+				let pad = widths[i][j] - utf8.RuneCount(lines[i].cells[j])
+				if pad > 0 {
+					b.WriteString(strings.Repeat(" ", pad))
+				}
+			}
+		}
+		out = out.Append(b.String())
+	}
+	let mut first = 0
+	for first < out.Len() && out[first] == "" {
+		first += 1
+	}
+	let mut text = strings.NewBuilder()
+	for i in first..out.Len() {
+		text.WriteString(out[i])
+		text.WriteByte('\n')
+	}
+	(text.String(), plain)
+}
+
+// plainLimit is the limit a case tries, from the model's text size and the
+// drawn pick: none, exactly the size, one byte more, one byte less, or a
+// byte inside the text.
+func plainLimit(size int, pick int) int {
+	let k = (pick%5 + 5) % 5
+	match k {
+	case 0:
+		0
+	case 1:
+		size
+	case 2:
+		size + 1
+	case 3:
+		if size > 0 { size - 1 } else { 1 }
+	case _:
+		if size > 0 { 1 + (pick%size+size)%size } else { 1 }
+	}
+}
+
+// LayoutStepsMatchPlainModel: Steps gives the plain-column model's text for
+// a drawn command list, a positive limit one byte below the model's size
+// refuses with that limit and builds nothing, and any other limit gives the
+// same text. The model says what every cell is; a layout that duplicates a
+// blank line, loses the line's last byte or keeps a cell's trailing blanks
+// pads or breaks the text differently. The law holds vacuously where a
+// padded cell is wider than alignSmall, where the layout's section rules
+// (align.ergo) apply.
+law LayoutStepsMatchPlainModel(ops []uint8, limitPick int) {
+	let commands = plainCommandsOf(ops)
+	let (want, plain) = plainRender(plainOfCommands(commands))
+	if !plain {
+		return true
+	}
+	let full = Steps(commands, 0) catch {
+	case OutputLimit:
+		return false
+	}
+	if full.Text != want || full.Built != want.Len() {
+		return false
+	}
+	let limit = plainLimit(want.Len(), limitPick)
+	let got = Steps(commands, limit) catch {
+	case OutputLimit as o:
+		return limit > 0 && want.Len() > limit && o.Limit == limit && o.Built == 0
+	}
+	!(limit > 0 && want.Len() > limit) && got.Text == want
+}
+
+// layoutTokens renders commands as the printer does: a Write is a text
+// token the printer writes with writeToken (printer.ergo), and every other
+// command is a step.
+func layoutTokens(commands []Command, limit int) Rendered fails OutputLimit {
+	let mut l = NewLayout()
+	for c in commands {
+		match c {
+		case Write as w:
+			l.writeToken(w.Text)
+		case _:
+			l.step(c)
+		}
+	}
+	l.Finish(limit)
+}
+
+// RawStringTokensSplitTheirLines: a raw string written as a token still
+// splits at its line breaks, as the same text written by write does: every
+// continuation is a line of its own (indent -1), so the line that opens the
+// string is not padded with the cells of its last line, and the last line's
+// cells align with the line breaks' column blocks. A writeToken that puts
+// the whole raw string as one cell pads the opening line by the last line's
+// block and writes the continuation unaligned.
+law RawStringTokensSplitTheirLines(n int) {
+	let long = strings.Repeat("r", 2+(n%9+9)%9)
+	let commands = []Command{
+		Emit{Blank: false},
+		Write{Text: "`a\n" + long + "`"},
+		Separator,
+		Write{Text: "`c\nd`"},
+		Separator,
+		Write{Text: "z"},
+		EndLine,
+	}
+	let (want, plain) = plainRender(plainOfCommands(commands))
+	if !plain {
+		return true
+	}
+	let got = layoutTokens(commands, 0) catch {
+	case OutputLimit:
+		return false
+	}
+	got.Text == want && got.Built == want.Len()
 }

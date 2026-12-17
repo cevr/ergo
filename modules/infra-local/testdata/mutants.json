@@ -10,11 +10,11 @@
       "rule": "An Apply of a file writes it whole every time, so a changed text replaces the old: ChangedFileHoldsTheNewText.",
       "anchor": {
         "tests": [
-          "examples:modules/infra-local"
+          "modules/infra-local/local:law:ChangedFileHoldsTheNewText"
         ]
       },
       "killers": [
-        "examples:modules/infra-local"
+        "modules/infra-local/local:law:ChangedFileHoldsTheNewText"
       ]
     },
     {
@@ -26,11 +26,11 @@
       "rule": "Delete ends the program's process group before it forgets the program: DeleteEndsTheProgram (Driver.DeleteIsIdempotent reads only the ledger, so it does not see this).",
       "anchor": {
         "tests": [
-          "examples:modules/infra-local"
+          "modules/infra-local/local:law:DeleteEndsTheProgram"
         ]
       },
       "killers": [
-        "examples:modules/infra-local"
+        "modules/infra-local/local:law:DeleteEndsTheProgram"
       ]
     },
     {
@@ -42,11 +42,11 @@
       "rule": "An Apply of the props a program runs with keeps it, so a resumed run starts nothing twice: SecondApplyKeepsTheProgram (Driver.RetrySafe compares only the attributes, which a new start gives too).",
       "anchor": {
         "tests": [
-          "examples:modules/infra-local"
+          "modules/infra-local/local:law:SecondApplyKeepsTheProgram"
         ]
       },
       "killers": [
-        "examples:modules/infra-local"
+        "modules/infra-local/local:law:SecondApplyKeepsTheProgram"
       ]
     },
     {
@@ -58,11 +58,11 @@
       "rule": "An Apply of changed props ends the old program and starts the new one: ChangedProgramRestarts.",
       "anchor": {
         "tests": [
-          "examples:modules/infra-local"
+          "modules/infra-local/local:law:ChangedProgramRestarts"
         ]
       },
       "killers": [
-        "examples:modules/infra-local"
+        "modules/infra-local/local:law:ChangedProgramRestarts"
       ]
     },
     {
@@ -74,11 +74,11 @@
       "rule": "A program that does not answer its health check is ended and forgotten when its Apply fails: UnansweredLeavesNothing.",
       "anchor": {
         "tests": [
-          "examples:modules/infra-local"
+          "modules/infra-local/local:law:UnansweredLeavesNothing"
         ]
       },
       "killers": [
-        "examples:modules/infra-local"
+        "modules/infra-local/local:law:UnansweredLeavesNothing"
       ]
     },
     {

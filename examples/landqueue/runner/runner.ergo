@@ -1,0 +1,110 @@
+import exec
+import fs
+import landqueue/queue
+import option
+import strconv
+import time
+import timeout
+
+// LoadAvgPath is where the host gives its load.
+let LoadAvgPath = "/proc/loadavg"
+
+// SlotRunner is queue.BoundedRunner on the host. A run waits for a slot
+// of its bounds' pool while the load (LoadAvgPath) is under the gate (the
+// file gate, DefaultGate when it is missing), polling every poll; then it
+// starts systemd-run --user --scope with MemoryMax and MemorySwapMax=0,
+// nice and GOMAXPROCS around argv in dir, its standard output and error
+// in the bounds' log, waits for its end or its deadline, stops its group
+// at the deadline, and gives the slot back.
+type SlotRunner { programs exec.Runner, files fs.Files, lock queue.Lock, sched time.Scheduler, gate string, poll duration, env Map[string, string], grace duration } implements queue.BoundedRunner
+
+// NewSlotRunner is the runner of programs over files' load and gate and
+// lock's slots, polling every poll while it waits for a slot; each child
+// sees env and is given grace between SIGTERM and SIGKILL at a stop.
+func NewSlotRunner(programs exec.Runner, files fs.Files, lock queue.Lock, sched time.Scheduler, gate string, poll duration, env Map[string, string], grace duration) SlotRunner {
+	SlotRunner{programs: programs, files: files, lock: lock, sched: sched, gate: gate, poll: poll, env: env, grace: grace}
+}
+
+// Wrapped is argv under its bounds' kernel scope: systemd-run's memory
+// bound (and no swap when NoSwap), GOMAXPROCS when MaxProcs is set, and
+// nice.
+func Wrapped(argv []string, b queue.Bounds) []string {
+	let mut out = []string{"systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=" + strconv.Itoa(b.MemoryMaxBytes)}
+	if b.NoSwap {
+		out = out.Append("-p").Append("MemorySwapMax=0")
+	}
+	if b.MaxProcs > 0 {
+		out = out.Append("-E").Append("GOMAXPROCS=" + strconv.Itoa(b.MaxProcs))
+	}
+	out = out.Append("--").Append("nice").Append("-n").Append(strconv.Itoa(b.Nice))
+	out.Concat(argv)
+}
+
+// Run runs argv in dir under bounds in a slot of bounds.Slots.
+func Run(r SlotRunner, dir string, argv []string, bounds queue.Bounds) queue.RunResult fails queue.GitFailed {
+	if argv.Len() == 0 {
+		return queue.GitFailed{Reason: "no program to run"}
+	}
+	if bounds.Slots.Len() == 0 {
+		return queue.GitFailed{Reason: "no slot to run in: the bounds name no slot"}
+	}
+	let slot = try admitted(r, bounds.Slots)
+	let w = Wrapped(argv, bounds)
+	let c = exec.New(w[0], w.Slice(1, w.Len())).WithDir(dir).WithEnvFrom(r.env).WithGrace(r.grace)
+	let p = r.programs.Start(c, exec.Streams{Stdout: exec.ToFile{Path: bounds.LogPath, Append: false}, Stderr: exec.ToStdout}) catch {
+	case exec.NotFound as n:
+		r.lock.Release(slot.Token)
+		return queue.GitFailed{Reason: "no program " + n.Name}
+	case exec.Denied as d:
+		r.lock.Release(slot.Token)
+		return queue.GitFailed{Reason: "may not run " + d.Name}
+	case exec.Failed as f:
+		r.lock.Release(slot.Token)
+		return queue.GitFailed{Reason: f.Name + ": " + f.Reason}
+	}
+	let (status, timedOut) = ended(r, p, bounds.Deadline)
+	r.lock.Release(slot.Token)
+	queue.RunResult{Status: status, TimedOut: timedOut, LogPath: bounds.LogPath}
+}
+
+// ended is p's status, waited for at most deadline (no deadline when it
+// is not positive), and whether the deadline stopped it.
+func ended(r SlotRunner, p own exec.Running, deadline duration) (int, bool) {
+	if deadline <= 0s {
+		return (p.Wait(), false)
+	}
+	with context { time.Scheduler: r.sched } {
+		let status = exec.WaitFor(p, deadline) catch {
+		case timeout.Expired:
+			return (p.Stop(), true)
+		}
+		(status, false)
+	}
+}
+
+// admitted waits for a slot: it reads the load and the gate, asks the
+// pool, and sleeps poll when the load is high or every slot is busy.
+func admitted(r SlotRunner, slots []int) Admitted fails queue.GitFailed {
+	for {
+		let text = r.files.ReadFile(LoadAvgPath) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return queue.GitFailed{Reason: LoadAvgPath + " cannot be read"}
+		}
+		let load = match LoadOf(text) {
+		case option.Some[int] as n:
+			n.Value
+		case option.None:
+			return queue.GitFailed{Reason: LoadAvgPath + " holds no load: " + text}
+		}
+		let gate = r.files.ReadFile(r.gate) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			""
+		}
+		match try Admit(r.lock, load, GateOf(gate), slots) {
+		case Admitted as a:
+			return a
+		case LoadHigh | AllBusy:
+			r.sched.Sleep(r.poll)
+		}
+	}
+}

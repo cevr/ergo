@@ -1,5 +1,5 @@
 # scripts/land/reach.tsv: the cross-tree guards a landing's trial diff reaches,
-# one GLOB<TAB>COMMAND row each. scripts/land/reach reads it with preflight,
+# one GLOB<TAB>COMMAND row each. bin/landreach reads it with preflight,
 # myrun and land.sh alike: a changed path that matches GLOB makes the row's
 # COMMAND part of the pre-check. A '*' in GLOB captures, and {1} in COMMAND is
 # that capture (modules/*/** -> the module name); '**' matches zero or more
@@ -7,14 +7,22 @@
 #
 # compiler/nb2 emit, mir and cmd/nb2: the copy report of emit.Ctx must hold
 # no per-element copy (Landing 478's 219 copies of emit.Ctx).
-compiler/nb2/emit/**	go test -count=1 -timeout 600s -run '^TestNb2EmitCopiesNoContext$' ./internal/stage0front
-compiler/nb2/mir/**	go test -count=1 -timeout 600s -run '^TestNb2EmitCopiesNoContext$' ./internal/stage0front
-compiler/nb2/cmd/nb2/**	go test -count=1 -timeout 600s -run '^TestNb2EmitCopiesNoContext$' ./internal/stage0front
+compiler/nb2/emit/**	bin/ergo test --run emitCopiesCount.EmitCopiesNoContext ./compiler/nb2/emit
+compiler/nb2/mir/**	bin/ergo test --run emitCopiesCount.EmitCopiesNoContext ./compiler/nb2/emit
+compiler/nb2/cmd/nb2/**	bin/ergo test --run emitCopiesCount.EmitCopiesNoContext ./compiler/nb2/emit
 # fromcheck: Fb shares its package and the transitive clone walk (Landing 477's
 # ergoTypeIn regression).
 compiler/nb2/fromcheck/**	go test -count=1 -timeout 1800s -run '^(TestNb2FbSharesItsPackage|TestNb2FbTransitiveCloneReach)$' ./internal/selfhostcheck
 # std: every law of std source has its ledger line (Landing 475's runners.txt).
 std/**	go test -count=1 -timeout 600s -run '^TestStdLawLedger$' ./internal/stage0/stdlib
+# the std law ledger's other inputs: TestStdLawLedger reads the runner file of
+# the std laws, the test files that declare their runners, and std's source.
+# A merge that only edited internal/lawledger/testdata/runners.txt matched no
+# row and left main 508 red (Landing 518).
+internal/lawledger/**	go test -count=1 -timeout 600s -run '^TestStdLawLedger$' ./internal/stage0/stdlib
+internal/stage0/lower/*_test.go	go test -count=1 -timeout 600s -run '^TestStdLawLedger$' ./internal/stage0/stdlib
+internal/stage0/stdlib/**	go test -count=1 -timeout 600s -run '^TestStdLawLedger$' ./internal/stage0/stdlib
+runtime/v1/**	go test -count=1 -timeout 600s -run '^TestStdLawLedger$' ./internal/stage0/stdlib
 # a module's layout and laws (Landing 471's modules/git/locks).
 modules/*/**	go run ./scripts/examples -modules {1}
 # any checked mutant ledger: its rows still apply once (residue).
@@ -23,3 +31,18 @@ modules/*/**	go run ./scripts/examples -modules {1}
 cmd/ergo/test*	go test -count=1 -timeout 600s -run '^TestTestCommand$' ./cmd/ergo
 compiler/testexec/**	go test -count=1 -timeout 600s -run '^TestTestCommand$' ./cmd/ergo
 runtime/v1/**	go test -count=1 -timeout 600s -run '^TestTestCommand$' ./cmd/ergo
+# native-green: hold all natively-green examples equal to the Go route.
+compiler/nb2/emit/**	sh scripts/examples/native-green.sh
+compiler/nb2/fromcheck/**	sh scripts/examples/native-green.sh
+compiler/nativert/**	sh scripts/examples/native-green.sh
+scripts/examples/native-green*	sh scripts/examples/native-green.sh
+compiler/objfmt/arm64*	sh scripts/examples/native-green.sh --platform linux/arm64
+# test-agree: no std or example obligation gets a different verdict from
+# the self-hosted ergo test than from stage 0.
+std/**	sh scripts/examples/test-agree.sh
+compiler/cmd/ergo/**	sh scripts/examples/test-agree.sh
+compiler/testexec/**	sh scripts/examples/test-agree.sh
+scripts/examples/test-agree*	sh scripts/examples/test-agree.sh
+scripts/examples/native-green.txt	sh scripts/examples/test-agree.sh
+# gofree: compiler/cmd/ergo builds a Go-free prefix and its rows cover ergo help.
+compiler/cmd/ergo/**	d=$(mktemp -d /tmp/ergo-gofree.XXXXXX) && { sh scripts/gofree/install.sh "$d/prefix" && sh scripts/gofree/rows.sh --coverage --prefix "$d/prefix"; rc=$?; rm -rf "$d"; exit $rc; }

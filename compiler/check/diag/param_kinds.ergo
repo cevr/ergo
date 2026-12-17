@@ -35,6 +35,58 @@ func ParamKinds(k []syntax.Parsed) []Diag {
 	out
 }
 
+// kindLines is the messages ParamKinds reports for the one file src.
+func kindLines(src string) []string {
+	let mut out = []string{}
+	for d in ParamKinds([]syntax.Parsed{syntax.Parse(src)}) {
+		out = out.Append(d.Message)
+	}
+	out
+}
+
+// ANameAfterNeedsIsACapabilityRow: a bracket parameter used as a type
+// before and after needs is S108 (types.md, Generics 1), and one used only
+// after needs is a capability row alone. Seed n picks the use.
+law ANameAfterNeedsIsACapabilityRow(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let typed = m%2 == 0
+	let src = if typed {
+		"func pass[E](e E) needs E { }\n"
+	} else {
+		"func pass[E](e int) needs E { }\n"
+	}
+	kindLines(src).Len() == (if typed { 1 } else { 0 })
+}
+
+// ATypeAndAnErrorRowJoin: a bracket parameter used as a type and in an
+// error row is the error row, not a conflict (types.go joinKinds), while
+// one used in an error row and after needs is a conflict. Seed n picks the
+// uses.
+law ATypeAndAnErrorRowJoin(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let err = m%2 == 0
+	let src = if err {
+		"func pass[E](e E) fails E { }\n"
+	} else {
+		"func pass[E](e int) fails E needs E { }\n"
+	}
+	kindLines(src).Len() == (if err { 0 } else { 1 })
+}
+
+// ParameterKindConflictIsReported: a bracket parameter used as a type and
+// as a capability row is S108, and one used as one kind alone is not.
+// Seed n picks the function.
+law ParameterKindConflictIsReported(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let conflict = m%2 == 0
+	let src = if conflict {
+		"func pass[E](e E) needs E { }\n"
+	} else {
+		"func pass[E](e E) { }\n"
+	}
+	kindLines(src).Len() == (if conflict { 1 } else { 0 })
+}
+
 func freeParams(p syntax.Parsed, tps dense.Opt[syntax.Node]) Map[string, bool] {
 	let mut out = Map[string, bool]{}
 	match dense.Unpack(tps) {

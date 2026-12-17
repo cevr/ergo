@@ -39,7 +39,10 @@ func normalizeDigest(d string) string {
 	return "h1:" + d
 }
 
-func propertyMetas(pkg *check.Package) map[string]propertyMeta {
+// propertyMetas is pkg's properties keyed for ergo.cases under pkgPath,
+// the package's module-qualified import path: two sibling packages in one
+// module with same-named properties keep distinct stored cases.
+func propertyMetas(pkg *check.Package, pkgPath string) map[string]propertyMeta {
 	out := map[string]propertyMeta{}
 	if pkg == nil {
 		return out
@@ -49,20 +52,49 @@ func propertyMetas(pkg *check.Package) map[string]propertyMeta {
 			continue
 		}
 		out[t.Name] = propertyMeta{
-			Key:    lawledger.PropertyKey(pkg.Path, t.Name),
+			Key:    lawledger.PropertyKey(pkgPath, t.Name),
 			Digest: normalizeDigest(lower.TestDigest(pkg, t)),
 		}
 	}
 	for _, rt := range lower.RunTargets(pkg) {
 		out[rt.Label] = propertyMeta{
-			Key:    lawledger.PropertyKey(pkg.Path, rt.Label),
+			Key:    lawledger.PropertyKey(pkgPath, rt.Label),
 			Digest: normalizeDigest(rt.Digest(pkg)),
 		}
 	}
 	return out
 }
 
-func loadStoredCasesForPkg(target string, pkg *check.Package) (map[string][]eval.StoredCase, error) {
+// casesPath is the key prefix this package's stored cases carry: the
+// module-qualified import path of the analyzed package, or the checked
+// package's own path ("main") for a caller that has none.
+func casesPath(pkgPath string, pkg *check.Package) string {
+	if pkgPath != "" {
+		return pkgPath
+	}
+	if pkg != nil {
+		return pkg.Path
+	}
+	return ""
+}
+
+// storedPropertyKey is the key label's stored cases are read from, and a
+// passing stored case is removed from: the package's own key, or the
+// legacy "main.<label>" key a bin/ergo before keys carried the package
+// path wrote for the package it tested, which still replays.
+func storedPropertyKey(store *lawledger.CaseStore, pkgPath, label string) string {
+	key := lawledger.PropertyKey(pkgPath, label)
+	if pkgPath == "main" || len(store.ForProperty(key)) > 0 {
+		return key
+	}
+	legacy := lawledger.PropertyKey("main", label)
+	if len(store.ForProperty(legacy)) > 0 {
+		return legacy
+	}
+	return key
+}
+
+func loadStoredCasesForPkg(target, pkgPath string, pkg *check.Package) (map[string][]eval.StoredCase, error) {
 	if isStdTarget(target) || pkg == nil {
 		return nil, nil
 	}
@@ -77,10 +109,11 @@ func loadStoredCasesForPkg(target string, pkg *check.Package) (map[string][]eval
 	if len(store.Property) == 0 {
 		return nil, nil
 	}
-	metas := propertyMetas(pkg)
+	pkgPath = casesPath(pkgPath, pkg)
+	metas := propertyMetas(pkg, pkgPath)
 	out := map[string][]eval.StoredCase{}
 	for label, meta := range metas {
-		entries := store.ForProperty(meta.Key)
+		entries := store.ForProperty(storedPropertyKey(store, pkgPath, label))
 		if len(entries) == 0 {
 			continue
 		}
@@ -104,7 +137,7 @@ func loadStoredCasesForPkg(target string, pkg *check.Package) (map[string][]eval
 // updateCasesStore records any newly refuted shrunk tapes into ergo.cases and,
 // only when prune is true (`ergo test --prune-cases`), removes stored cases
 // that passed and orphaned entries for deleted properties.
-func updateCasesStore(target string, pkg *check.Package, tapes []stage0front.RefutedTape, passed map[string][]int, prune bool) (pruned, kept int, err error) {
+func updateCasesStore(target, pkgPath string, pkg *check.Package, tapes []stage0front.RefutedTape, passed map[string][]int, prune bool) (pruned, kept int, err error) {
 	if isStdTarget(target) || pkg == nil {
 		return 0, 0, nil
 	}
@@ -119,7 +152,8 @@ func updateCasesStore(target string, pkg *check.Package, tapes []stage0front.Ref
 	if err != nil {
 		return 0, 0, err
 	}
-	metas := propertyMetas(pkg)
+	pkgPath = casesPath(pkgPath, pkg)
+	metas := propertyMetas(pkg, pkgPath)
 	changed := false
 	for _, rt := range tapes {
 		meta, ok := metas[rt.Name]
@@ -136,8 +170,7 @@ func updateCasesStore(target string, pkg *check.Package, tapes []stage0front.Ref
 	}
 	if prune && len(passed) > 0 {
 		for label, passedIdxs := range passed {
-			meta, ok := metas[label]
-			if !ok || len(passedIdxs) == 0 {
+			if _, ok := metas[label]; !ok || len(passedIdxs) == 0 {
 				continue
 			}
 			passSet := map[int]bool{}
@@ -145,19 +178,19 @@ func updateCasesStore(target string, pkg *check.Package, tapes []stage0front.Ref
 				passSet[idx] = true
 			}
 			curIdx := 0
-			pruned += store.RemoveProperty(meta.Key, func(lawledger.PropertyCase) bool {
+			pruned += store.RemoveProperty(storedPropertyKey(store, pkgPath, label), func(lawledger.PropertyCase) bool {
 				hit := passSet[curIdx]
 				curIdx++
 				return hit
 			})
 		}
 	}
-	if prune && pkg.Path != "" {
+	if prune && pkgPath != "" {
 		liveKeys := map[string]bool{}
 		for _, meta := range metas {
 			liveKeys[meta.Key] = true
 		}
-		pruned += store.PruneOrphans(pkg.Path+".", liveKeys)
+		pruned += store.PruneOrphans(pkgPath+".", liveKeys)
 	}
 	if changed || pruned > 0 {
 		if err := lawledger.WriteCasesFile(path, store); err != nil {
@@ -169,8 +202,8 @@ func updateCasesStore(target string, pkg *check.Package, tapes []stage0front.Ref
 
 // recordRefutedTapes appends shrunk tapes of refuted properties to ergo.cases.
 // Existing passing entries are kept untouched until `ergo test --prune-cases`.
-func recordRefutedTapes(target string, pkg *check.Package, tapes []stage0front.RefutedTape) error {
-	_, _, err := updateCasesStore(target, pkg, tapes, nil, false)
+func recordRefutedTapes(target, pkgPath string, pkg *check.Package, tapes []stage0front.RefutedTape) error {
+	_, _, err := updateCasesStore(target, pkgPath, pkg, tapes, nil, false)
 	return err
 }
 
@@ -277,11 +310,12 @@ func filterCachedForStored(text string, stored map[string][]eval.StoredCase) str
 }
 
 func pruneCasesForLoaded(opts fileOptions, l loaded, stdout, stderr io.Writer) error {
-	pkg := l.analysis.Root().Package
+	root := l.analysis.Root()
+	pkg := root.Package
 	if pkg == nil || isStdTarget(opts.file) {
 		return nil
 	}
-	storedCases, err := loadStoredCasesForPkg(opts.file, pkg)
+	storedCases, err := loadStoredCasesForPkg(opts.file, root.Path, pkg)
 	if err != nil {
 		return err
 	}
@@ -311,7 +345,7 @@ func pruneCasesForLoaded(opts fileOptions, l loaded, stdout, stderr io.Writer) e
 		}
 	}
 
-	pruned, kept, err := updateCasesStore(opts.file, pkg, nil, passedByLabel, true)
+	pruned, kept, err := updateCasesStore(opts.file, root.Path, pkg, nil, passedByLabel, true)
 	if err != nil {
 		return err
 	}

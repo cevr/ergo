@@ -113,6 +113,25 @@ func imported(s mut store.Store, k Pkg, path string, name string, args []dense.I
 	if f >= 0 { some(store.TForeign(s, f)) } else { option.None }
 }
 
+// ImportedPortsTypeArguments: a dependency's instance of an Ergo
+// import's generic type ports with its type arguments (imported).
+test ImportedPortsTypeArguments {
+	let (s0, k0) = loadSrc("import a\nfunc f() int { 1 }\n")
+	let mut s = s0
+	let mut k = k0
+	k.Ifaces = []types.Iface{types.Iface{Name: "", Path: "a", Decls: []types.IfaceDecl{types.IfaceDecl{Name: "Box", Type: true, Kinds: []int{}, Variants: []int{}, Alias: false, Print: "", Key: "", Harness: "", Extern: false, Generic: false, VarArgs: [][]int{}}}, Types: s0, Roles: []types.Role{}, Claims: [][]store.ClaimLayout{}, Foreign: []types.Foreign{}, Refs: []types.RoleRef{}, Reexports: []types.Reexport{}, Reach: []types.Foreign{}, ReachRoles: []string{}}}
+	k.Deps = []Dep{}
+	let t = store.TBasic(&s, bBool)
+	let args = []dense.ID[store.TKey]{t, t}
+	let got = match imported(&s, k, "a", "Box", args) {
+	case option.Some[dense.ID[store.TKey]] as v:
+		store.OperandsOf(s, v.Value)
+	case option.None:
+		[]dense.ID[store.TKey]{}
+	}
+	assert got == args
+}
+
 // port is the type dt of the dependency d's pool as a type of s's pool:
 // a type d declares, or reads from one of its Ergo imports, is k's
 // reference into that package's interface (imported); one d reads from
@@ -276,6 +295,32 @@ func importedField(s mut store.Store, k Pkg, ty dense.ID[store.TKey], name strin
 	option.None
 }
 
+// ImportedFieldSubstitutesArgs: an import's generic record's field has
+// its type with the record's type arguments (importedField).
+test ImportedFieldSubstitutesArgs {
+	let (ds, ka) = loadSrc("type Box[T] { v T }\n")
+	let (s0, k0) = loadSrc("import a\nfunc f() int { 1 }\n")
+	let mut s = s0
+	let mut k = k0
+	k.Ifaces = []types.Iface{types.Iface{Name: "", Path: "a", Decls: []types.IfaceDecl{types.IfaceDecl{Name: "Box", Type: true, Kinds: []int{}, Variants: []int{}, Alias: false, Print: "", Key: "", Harness: "", Extern: false, Generic: false, VarArgs: [][]int{}}}, Types: s0, Roles: []types.Role{}, Claims: [][]store.ClaimLayout{}, Foreign: []types.Foreign{}, Refs: []types.RoleRef{}, Reexports: []types.Reexport{}, Reach: []types.Foreign{}, ReachRoles: []string{}}}
+	k.Deps = []Dep{Dep{Path: "a", S: ds, K: ka}}
+	let t = store.TBasic(&s, bBool)
+	let sentinel = store.TParam(&s, 0)
+	let ty = match imported(&s, k, "a", "Box", []dense.ID[store.TKey]{t}) {
+	case option.Some[dense.ID[store.TKey]] as v:
+		v.Value
+	case option.None:
+		sentinel
+	}
+	let got = match importedField(&s, k, ty, "v", -1) {
+	case option.Some[dense.ID[store.TKey]] as v:
+		v.Value
+	case option.None:
+		sentinel
+	}
+	assert got == t
+}
+
 // portFn is fn, a function of k's dep di, with its signature and its
 // self bounds read in k's store (port); none when one does not port.
 func portFn(s mut store.Store, k Pkg, di int, fn Fn) option.Option[Fn] {
@@ -306,10 +351,29 @@ func portFn(s mut store.Store, k Pkg, di int, fn Fn) option.Option[Fn] {
 	}
 }
 
+// aliasDirectiveTarget is the prelude function name an "// ergo:alias"
+// function fn re-exports: its directive's argument (the spelling the
+// declaration's doc group names), or its own name when the directive has
+// no argument or none is read.
+func aliasDirectiveTarget(p syntax.Parsed, fn Fn) string {
+	match syntax.DirectiveAbove(p, syntax.NodePos(p, fn.Decl), "ergo:alias") {
+	case option.Some{t}:
+		if t != "" {
+			return t
+		}
+	case option.None:
+	}
+	types.NameText(p, fn.Name)
+}
+
 // aliasTarget is the function a call of f calls: the prelude's function
-// of its name when f is an alias function (Fn.Alias; a re-export whose
-// body may call its own name, which as its own would recurse), else f.
-// None when the prelude has no such plain function to port.
+// of the name f's "// ergo:alias" directive writes (its own name when the
+// directive names none) when f is an alias function (Fn.Alias; a
+// re-export whose body may call its own name, which as its own would
+// recurse), else f. Receiver operations of the prelude's builtin.ergo
+// share names with prelude functions and are skipped; several plain
+// candidates are narrowed by signature operand count. None when the
+// prelude has no unique such plain function to port.
 func aliasTarget(s mut store.Store, k Pkg, t mut Typer, f option.Option[Fn]) option.Option[Fn] {
 	let fn = match f {
 	case option.Some{Value: v}:
@@ -326,12 +390,81 @@ func aliasTarget(s mut store.Store, k Pkg, t mut Typer, f option.Option[Fn]) opt
 	}
 	let fp = if fn.fromDep < 0 { k.Parsed[fn.File] } else { k.Deps[fn.fromDep].K.Parsed[fn.File] }
 	let d = k.Deps[di]
-	let i = fnNamed(d.S, d.K, types.NameText(fp, fn.Name))
-	if i < 0 || d.K.sameName[i] >= 0 {
+	let target = aliasDirectiveTarget(fp, fn)
+	let wantOps = store.OperandsOf(*s, fn.Sig).Len()
+	let mut plain = []int{}
+	let mut arity = []int{}
+	let mut cur = fnNamed(d.S, d.K, target)
+	for cur >= 0 {
+		let cand = d.K.Fns[cur]
+		if !operation(d.K.Files, cand) {
+			plain = plain.Append(cur)
+			if store.OperandsOf(d.S, cand.Sig).Len() == wantOps {
+				arity = arity.Append(cur)
+			}
+		}
+		cur = d.K.sameName[cur]
+	}
+	let found = if plain.Len() == 1 {
+		plain[0]
+	} else if plain.Len() > 1 && arity.Len() == 1 {
+		arity[0]
+	} else {
+		-1
+	}
+	if found < 0 {
 		return f
 	}
 	t.steps = t.steps + 1
-	portFn(s, k, di, d.K.Fns[i])
+	portFn(s, k, di, d.K.Fns[found])
+}
+
+// AliasTargetResolvesDirectiveNameAndSkipsPreludeOps: an ergo:alias
+// function calls the prelude function its directive names, even when the
+// package's own name differs, and skips a prelude builtin.ergo receiver
+// operation of the same name to reach the plain function.
+law AliasTargetResolvesDirectiveNameAndSkipsPreludeOps(n int) {
+	let pfiles = []bind.File{bind.File{Name: "prelude.ergo", Parsed: syntax.Parse("func PreludeTwice(x int) int { x * 2 }\n\nfunc Twice(x int) int { x + x }\n")}, bind.File{Name: "builtin.ergo", Parsed: syntax.Parse("func Twice(xs []int, x int) []int { xs }\n")}}
+	let pps = bind.BuildParents(pfiles)
+	let (pbound, pu) = bind.Bind(bind.Collect("prelude", pfiles), []store.Frozen{}, pps, pfiles, 1)
+	let mut ps = pbound
+	let pk = Load(&ps, pfiles, pu, pps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let m = (n%1000 + 1000) % 1000
+	let src = "// ergo:alias PreludeTwice\nfunc Double(x int) int { x * 2 }\n\n// ergo:alias Twice\nfunc Twice(x int) int { x + x }\n\nfunc use(x int) int { Double(x) + Twice(x) + \(m) }\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let pqs = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{store.Freeze(pbound)}, pqs, files, 1)
+	let mut s = bound
+	let k0 = Load(&s, files, u, pqs, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let k = WithDeps(k0, []Dep{Dep{Path: "prelude", S: ps, K: pk}})
+	let mut dbl = -1
+	let mut twice = -1
+	for i, f in pk.Fns {
+		let name = types.NameText(pk.Parsed[f.File], f.Name)
+		if name == "PreludeTwice" {
+			dbl = i
+		}
+		if name == "Twice" && !operation(pk.Files, f) {
+			twice = i
+		}
+	}
+	let t = Check(&s, k)
+	let mut gotDouble = false
+	let mut gotTwice = false
+	let mut wrong = false
+	for c in t.Calls {
+		let f = c.Callee
+		if f.fromDep != 0 || dbl < 0 || twice < 0 {
+			wrong = true
+		} else if f.Decl == pk.Fns[dbl].Decl && types.NameText(pk.Parsed[f.File], f.Name) == "PreludeTwice" {
+			gotDouble = true
+		} else if f.Decl == pk.Fns[twice].Decl && !operation(pk.Files, f) {
+			gotTwice = true
+		} else {
+			wrong = true
+		}
+	}
+	!wrong && gotDouble && gotTwice
 }
 
 // preludeFn is the function of the prelude that the bare name x calls

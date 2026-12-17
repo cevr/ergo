@@ -33,7 +33,8 @@ enum {
     H_O_RDONLY_CLOEXEC = 02000000,
     H_O_DIRECTORY = 0200000,
     HOST_CWD_MAX = 4096,
-    HOST_READ_CHUNK = 65536
+    HOST_READ_CHUNK = 65536,
+    HOST_CPU_MASK_BYTES = 128
 };
 
 typedef struct ErgoHostStat {
@@ -66,6 +67,7 @@ char **ergo_rt_argv(void);
 char **ergo_rt_envp(void);
 int64_t ergo_sys_getcwd(char *buf, size_t n);
 int64_t ergo_sys_readlinkat(int32_t dirfd, const char *path, char *buf, size_t n);
+int64_t ergo_sys_getrandom(void *buf, size_t n, uint32_t flags);
 uint8_t *ergo_host_block(int64_t cap);
 ErgoStr ergo_host_text(const uint8_t *p, int64_t n);
 
@@ -77,6 +79,8 @@ ErgoHostText ergo_os_getcwd(void);
 ErgoHostText ergo_io_read_all(void);
 ErgoHostLine ergo_io_line(void);
 ErgoHostText ergo_io_read_chunk(int64_t max);
+uint64_t ergo_rand_u64(void);
+ErgoStr ergo_rand_bytes(int64_t n);
 
 static _Noreturn void os_oom(void) {
     static const char msg[] = "fatal error: runtime: out of memory\n";
@@ -792,6 +796,26 @@ ErgoTermPeek ergo_term_peek(int64_t have) {
 /* Go's os.Getpid (std os's hostPid; touched for CALL: POLY's rows). */
 int64_t ergo_os_getpid(void) { return ergo_sys_call6(ERGO_NR_GETPID, 0, 0, 0, 0, 0, 0); }
 
+/* The count of processors this process may run on, as std os's NumCPU
+   reads it: the set bits of the affinity mask sched_getaffinity writes,
+   which returns the mask's bytes. A failed call answers 0; std os's
+   numCPUFloor makes NumCPU's answer at least 1. */
+int64_t ergo_os_num_cpu(void) {
+    uint64_t m[HOST_CPU_MASK_BYTES / 8] = {0};
+    int64_t r = ergo_sys_call6(ERGO_NR_SCHED_GETAFFINITY, 0, HOST_CPU_MASK_BYTES, (int64_t)(uintptr_t)m, 0, 0, 0);
+    if (r <= 0) {
+        return 0;
+    }
+    int64_t n = 0;
+    for (int64_t i = 0; i < r / 8; i++) {
+        /* No __builtin_popcountll: without -mpopcnt it calls libgcc. */
+        for (uint64_t x = m[i]; x != 0u; x &= x - 1u) {
+            n++;
+        }
+    }
+    return n;
+}
+
 /* Go's os.Executable on Linux, raw, as runtime/v1's OSHostExecutable
    answers it for std os's executableBody: os.Readlink("/proc/self/exe")
    with a " (deleted)" suffix trimmed; a failure's v is the operation and
@@ -864,4 +888,266 @@ ErgoReading ergo_time_host_now(void) {
     r.sec = ts[0];
     r.nsec = ts[1];
     return r;
+}
+
+static void rand_fill(uint8_t *buf, int64_t n) {
+    int64_t done = 0;
+    while (done < n) {
+        int64_t chunk = n - done;
+        if (chunk > 256) {
+            chunk = 256;
+        }
+        int64_t r = ergo_sys_getrandom(buf + done, (size_t)chunk, 0u);
+        if (r == -H_EINTR) {
+            continue;
+        }
+        if (r <= 0) {
+            static const char msg[] = "fatal error: crypto/rand: failed to read random data (see https://go.dev/issue/66821)\n";
+            (void)ergo_write(2, (const uint8_t *)msg, (int64_t)(sizeof(msg) - 1u));
+            ergo_sys_exit(2);
+        }
+        done += r;
+    }
+}
+
+/* rand.Host's 64-bit kernel draw (runtime/v1/rand RandHostUint64). */
+uint64_t ergo_rand_u64(void) {
+    uint64_t v = 0;
+    rand_fill((uint8_t *)&v, (int64_t)sizeof v);
+    return v;
+}
+
+/* rand.SecureHost's n bytes of kernel randomness (runtime/v1/rand
+   RandSecureBytes): filled in chunks of at most 256 bytes, matching Go's
+   makeslice panic on a negative count. */
+ErgoStr ergo_rand_bytes(int64_t n) {
+    if (n < 0) {
+        static const char msg[] = "panic: runtime error: makeslice: len out of range\n";
+        (void)ergo_write(2, (const uint8_t *)msg, (int64_t)(sizeof(msg) - 1u));
+        ergo_sys_exit(2);
+    }
+    if (n == 0) {
+        return ergo_host_text((const uint8_t *)"", 0);
+    }
+    uint8_t *q = ergo_host_block(n);
+    rand_fill(q, n);
+    ErgoStr s;
+    s.ptr = q;
+    s.len = n;
+    return s;
+}
+
+/* ---- std signal's host provider (runtime/v1/signal SignalNumber,
+   SignalWatch and SignalUnwatch) ----
+
+   A code names a stop: 1 SIGINT, 2 SIGTERM, 3 SIGHUP, 4 SIGUSR1, any
+   other SIGUSR2 (std signal's codeOf, Go's signalOfCode). A watch is a
+   queue (std signal's OpenQueue[int], a reference this table holds until
+   the unwatch) and the codes it takes. The first watch of a signal
+   installs sig_caught, which writes the signal's code, one byte, to the
+   write end of a non-blocking pipe and nothing else: one system call, no
+   lock and no allocation, so it is async-signal-safe; a full pipe drops
+   the byte, as the host coalesces pending signals of one kind. One
+   forwarding thread, started at the first watch, reads the pipe and
+   offers each code to every watch that takes it (Go's forwarding
+   goroutine's q.Offer): an Offer never waits, and a stop that finds a
+   queue full is dropped. The last unwatch of a signal gives it the action
+   Go's os/signal leaves after signal.Stop: the default, ending the
+   process, for SIGINT, SIGTERM and SIGHUP; caught and dropped for SIGUSR1
+   and SIGUSR2 (Go's runtime catches them and takes no action), with a
+   handler rather than SIG_IGN so an exec'd child starts with the default,
+   as Go's does. */
+
+enum {
+    SIG_HUP = 1, SIG_INT = 2, SIG_USR1 = 10, SIG_USR2 = 12, SIG_TERM = 15,
+    SIG_SA_RESTORER = 0x04000000, SIG_SA_RESTART = 0x10000000,
+    SIG_O_NONBLOCK = 04000, SIG_O_CLOEXEC = 02000000,
+    SIG_F_GETFL = 3, SIG_F_SETFL = 4
+};
+
+/* The kernel's struct sigaction (amd64 and arm64 alike). */
+typedef struct {
+    void (*handler)(int);
+    uint64_t flags;
+    void (*restorer)(void);
+    uint64_t mask;
+} SigAction;
+
+#if defined(__x86_64__)
+/* The return from a handler (amd64 needs SA_RESTORER: no libc gives it). */
+void ergo_signal_restorer(void);
+__asm__(
+    ".text\n"
+    ".globl ergo_signal_restorer\n"
+    ".hidden ergo_signal_restorer\n"
+    ".type ergo_signal_restorer,@function\n"
+    "ergo_signal_restorer:\n"
+    "\tmovq $15, %rax\n"
+    "\tsyscall\n"
+    "\thlt\n");
+#endif
+
+typedef struct SigWatch {
+    struct SigWatch *next;
+    int64_t id;
+    void *q;
+    uint32_t codes;
+} SigWatch;
+
+static struct {
+    ErgoLock lock;
+    SigWatch *watches;
+    int64_t next;
+    int64_t held[6];
+    bool started;
+    ErgoThread thread;
+    int32_t rd;
+} sig = {ERGO_LOCK_INIT, NULL, 0, {0}, false, {0}, -1};
+
+/* The write end sig_caught writes; set before any handler is. */
+static _Atomic int32_t sig_wr = -1;
+
+static int64_t sig_of_code(int64_t code) {
+    switch (code) {
+    case 1:
+        return SIG_INT;
+    case 2:
+        return SIG_TERM;
+    case 3:
+        return SIG_HUP;
+    case 4:
+        return SIG_USR1;
+    default:
+        return SIG_USR2;
+    }
+}
+
+static int64_t code_of_sig(int64_t s) {
+    switch (s) {
+    case SIG_INT:
+        return 1;
+    case SIG_TERM:
+        return 2;
+    case SIG_HUP:
+        return 3;
+    case SIG_USR1:
+        return 4;
+    default:
+        return 5;
+    }
+}
+
+static void sig_caught(int s) {
+    uint8_t c = (uint8_t)code_of_sig(s);
+    (void)ergo_sys_call6(ERGO_NR_WRITE, atomic_load_explicit(&sig_wr, memory_order_relaxed), (int64_t)(uintptr_t)&c, 1, 0, 0, 0);
+}
+
+static void sig_set(int64_t code, void (*h)(int)) {
+    SigAction a;
+    a.handler = h;
+    a.flags = SIG_SA_RESTART;
+    a.restorer = NULL;
+    a.mask = 0u;
+#if defined(__x86_64__)
+    a.flags |= SIG_SA_RESTORER;
+    a.restorer = ergo_signal_restorer;
+#endif
+    (void)ergo_sys_call6(ERGO_NR_RT_SIGACTION, sig_of_code(code), (int64_t)(uintptr_t)&a, 0, 8, 0, 0);
+}
+
+/* The forwarding thread: each code the pipe gives goes to every watch of
+   it, by Offer. Under the table's lock, so an unwatch that returned has
+   no Offer to its queue left. */
+static void sig_forward(void *arg) {
+    (void)arg;
+    uint8_t buf[64];
+    for (;;) {
+        int64_t n = ergo_sys_read(sig.rd, buf, sizeof buf);
+        if (n <= 0) {
+            continue;
+        }
+        ergo_lock(&sig.lock);
+        for (int64_t i = 0; i < n; i++) {
+            int64_t code = (int64_t)buf[i];
+            for (SigWatch *w = sig.watches; w != NULL; w = w->next) {
+                if ((w->codes & (1u << code)) != 0u) {
+                    (void)ergo_queue_offer(w->q, &code);
+                }
+            }
+        }
+        ergo_unlock(&sig.lock);
+    }
+}
+
+#define SIG_DEFECT(lit) ergo_exit_defect((const uint8_t *)(lit), (int64_t)(sizeof(lit) - 1u))
+
+/* The pipe and the forwarding thread, at the first watch (the lock held). */
+static void sig_start(void) {
+    int32_t fds[2];
+    if (ergo_sys_call6(ERGO_NR_PIPE2, (int64_t)(uintptr_t)fds, SIG_O_CLOEXEC, 0, 0, 0, 0) != 0) {
+        SIG_DEFECT("fatal error: signal: no pipe for the signal watch\n");
+    }
+    int64_t fl = ergo_sys_call6(ERGO_NR_FCNTL, fds[1], SIG_F_GETFL, 0, 0, 0, 0);
+    (void)ergo_sys_call6(ERGO_NR_FCNTL, fds[1], SIG_F_SETFL, (fl < 0 ? 0 : fl) | SIG_O_NONBLOCK, 0, 0, 0);
+    sig.rd = fds[0];
+    atomic_store_explicit(&sig_wr, fds[1], memory_order_release);
+    if (ergo_thread_start(&sig.thread, sig_forward, NULL) != 0) {
+        SIG_DEFECT("fatal error: signal: no thread for the signal watch\n");
+    }
+    sig.started = true;
+}
+
+/* The host number of a stop code's signal (Go's SignalNumber). */
+int64_t ergo_signal_number(int64_t code) { return sig_of_code(code); }
+
+/* std signal's Watch (Go's SignalWatch): from now until
+   ergo_signal_unwatch of the number it returns, each signal of kinds
+   (codes) is offered to q as its code instead of taking its action. */
+int64_t ergo_signal_watch(void *q, const int64_t *kinds, int64_t n, int64_t cap) {
+    (void)cap;
+    SigWatch *w = (SigWatch *)ergo_alloc(sizeof *w);
+    w->q = ergo_rc_dup(q);
+    w->codes = 0u;
+    for (int64_t i = 0; i < n; i++) {
+        w->codes |= 1u << code_of_sig(sig_of_code(kinds[i]));
+    }
+    ergo_lock(&sig.lock);
+    if (!sig.started) {
+        sig_start();
+    }
+    w->id = ++sig.next;
+    w->next = sig.watches;
+    sig.watches = w;
+    for (int64_t c = 1; c <= 5; c++) {
+        if ((w->codes & (1u << c)) != 0u && sig.held[c]++ == 0) {
+            sig_set(c, sig_caught);
+        }
+    }
+    ergo_unlock(&sig.lock);
+    return w->id;
+}
+
+/* std signal's Unwatch (Go's SignalUnwatch): the kinds watch id took get
+   back Go's action after signal.Stop unless another watch still takes
+   them, and its queue gets no more stops. A second call does nothing. */
+void ergo_signal_unwatch(int64_t id) {
+    ergo_lock(&sig.lock);
+    SigWatch **at = &sig.watches;
+    while (*at != NULL && (*at)->id != id) {
+        at = &(*at)->next;
+    }
+    SigWatch *w = *at;
+    if (w != NULL) {
+        *at = w->next;
+        for (int64_t c = 1; c <= 5; c++) {
+            if ((w->codes & (1u << c)) != 0u && --sig.held[c] == 0 && c <= 3) {
+                sig_set(c, NULL);
+            }
+        }
+    }
+    ergo_unlock(&sig.lock);
+    if (w != NULL) {
+        ergo_handle_drop(w->q);
+        ergo_free(w);
+    }
 }

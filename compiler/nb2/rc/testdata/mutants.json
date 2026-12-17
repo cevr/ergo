@@ -5,7 +5,7 @@
       "name": "nb2-rc-unique-ignores-dup",
       "origin": "wf10 NB2-RC-SETS r1 (daily riff 2026-12-03 E2)",
       "file": "compiler/nb2/rc/unique.ergo",
-      "decl": "UniqueSites",
+      "decl": "uniqueLocals",
       "from": "if (op == mir.ODup || op == mir.OLocalRef) && ins.A >= 0 && ins.A < nl {",
       "to": "if op == mir.OLocalRef && ins.A >= 0 && ins.A < nl {",
       "rule": "A receiver an ODup names is shared (read after the append, or copied around a loop): it is not counted unique.",
@@ -53,7 +53,7 @@
       "file": "compiler/nb2/rc/insert.ergo",
       "decl": "insertFuncWork",
       "from": "\t\t\t\t\tlet need = c + (if keep { 1 } else { 0 })\n",
-      "to": "\t\t\t\t\tlet need = c\n",
+      "to": "\t\t\t\t\tlet need = c + (if keep { 0 } else { 0 })\n",
       "rule": "A consumed operand that remains live after an instruction must be duplicated before consumption.",
       "killers": ["compiler/nb2/rc:law:PerceusBalancesBranchLoopAndMap", "compiler/nb2/rc:law:PerceusPreservesValueAndBalancesSeeded"]
     },

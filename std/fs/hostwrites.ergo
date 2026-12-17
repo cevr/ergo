@@ -157,6 +157,68 @@ func renameVia(from string, to string, o writeOps) fails NotFound | Denied | Fai
 	try errnoFails(from, e)
 }
 
+// pairOps are the path-pair primitives linkVia and exchangeVia run
+// over: each answers the host's errno (0 for none); lstat as rawLstat.
+type pairOps {
+	link     func(string, string) int,
+	exchange func(string, string) int,
+	lstat    func(string) (int, int, int, int, int),
+}
+
+func rawPairOps() pairOps needs os.Ambient {
+	pairOps{
+		link:     func(p string, q string) int { rawLink(p, q) },
+		exchange: func(p string, q string) int { rawExchange(p, q) },
+		lstat:    func(p string) (int, int, int, int, int) { rawLstat(p) },
+	}
+}
+
+// linkHost is Link's body (native.externs: the row for FSLink), and
+// exchangeHost is Exchange's.
+func linkHost(from string, to string) fails NotFound | Denied | Failed | CrossDevice needs os.Ambient {
+	try linkVia(from, to, rawPairOps())
+}
+
+func exchangeHost(a string, b string) fails NotFound | Denied | Failed needs os.Ambient {
+	try exchangeVia(a, b, rawPairOps())
+}
+
+// linkVia is runtime/v1's FSLink: EXDEV is CrossDevice; a name missing is
+// from when something is at from, else to; any other failure names to.
+func linkVia(from string, to string, o pairOps) fails NotFound | Denied | Failed | CrossDevice {
+	let e = o.link(from, to)
+	if e == 18 {
+		fail CrossDevice{From: from, To: to}
+	}
+	if e == 2 {
+		let (_, _, _, _, le) = o.lstat(from)
+		if le == 0 {
+			fail NotFound{Path: to}
+		}
+		fail NotFound{Path: from}
+	}
+	try errnoFails(to, e)
+}
+
+// exchangeVia is runtime/v1's FSExchange: a host with no atomic exchange
+// is Failed "no atomic exchange on this host" (the raw call's ENOSYS); a
+// name missing is a when nothing is at a, else b; any other failure names
+// a.
+func exchangeVia(a string, b string, o pairOps) fails NotFound | Denied | Failed {
+	let e = o.exchange(a, b)
+	if e == 38 {
+		fail Failed{Path: a, Reason: "no atomic exchange on this host"}
+	}
+	if e == 2 {
+		let (_, _, _, _, le) = o.lstat(a)
+		if le == 0 {
+			fail NotFound{Path: b}
+		}
+		fail NotFound{Path: a}
+	}
+	try errnoFails(a, e)
+}
+
 // mkdirAllVia is the errno of Go's os.MkdirAll(path, perm) (exact
 // false: each parent found by the path's text, the umask left to narrow
 // perm) or of runtime/v1's mkdirAllExact (exact: each parent by
@@ -219,6 +281,8 @@ extern go github.com/cevr/ergo/runtime/v1.FSHostMkdir func rawMkdir(path string,
 extern go github.com/cevr/ergo/runtime/v1.FSHostChmod func rawChmod(path string, perm int) int
 extern go github.com/cevr/ergo/runtime/v1.FSHostRename func rawRename(from string, to string) int
 extern go github.com/cevr/ergo/runtime/v1.FSHostRemove func rawRemove(path string) int
+extern go github.com/cevr/ergo/runtime/v1.FSHostLink func rawLink(from string, to string) int
+extern go github.com/cevr/ergo/runtime/v1.FSHostExchange func rawExchange(a string, b string) int
 extern go github.com/cevr/ergo/runtime/v1.FSHostCloneFile func rawCloneFile(from string, to string) (int, int)
 
 // cloneOps are the primitives cloneVia runs over: stat as rawStat, clone
@@ -337,6 +401,128 @@ law WriteBodiesAgreeWithGo(k int) {
 		assert viaGo == viaBody
 	}
 	true
+}
+
+// LinkAndExchangeAgreeWithGo: each of Link's and Exchange's bodies gives
+// what its Go binding gives, failures and the tree they leave included,
+// from an empty folder of a fresh name in /tmp (seed k picks the texts
+// and which of a pair's names is missing). A law holds no Host, so it
+// gives the bodies the primitives itself, and Go's bindings, as a
+// linkExchange.
+law LinkAndExchangeAgreeWithGo(k int) {
+	let (id, e) = rawReadFile("/proc/sys/kernel/random/uuid")
+	if e == 0 {
+		let base = "/tmp/ergo-fs-link-" + strings.TrimSpace(id)
+		let _ = rawMkdir(base, 448)
+		let o = pairOps{
+			link:     func(p string, q string) int { rawLink(p, q) },
+			exchange: func(p string, q string) int { rawExchange(p, q) },
+			lstat:    func(p string) (int, int, int, int, int) { rawLstat(p) },
+		}
+		let look = func(p string) string {
+			let (names, re) = rawReadDir(p)
+			let (_, mode, _, _, se) = rawStat(p)
+			let (t, te) = rawReadFile(p)
+			"\(re) \(strings.Join(names, ",")) \(se) \(mode & 4095) \(te) \(t)"
+		}
+		let same = func(p string, q string) string {
+			let (_, _, pd, pi, pe) = rawStat(p)
+			let (_, _, qd, qi, qe) = rawStat(q)
+			if pe == 0 && qe == 0 && pd == qd && pi == qi {
+				return "same"
+			}
+			"differ"
+		}
+		let viaGo = linkExchangeScript(base+"/go", k, linkExchange{
+			mkdir:    func(p string, perm int) int { rawMkdir(p, perm) },
+			write:    func(p string, t string, perm int, how int) int { rawWriteFile(p, t, perm, how) },
+			link:     func(p string, q string) fails NotFound | Denied | Failed | CrossDevice { try hostLink(p, q) },
+			exchange: func(p string, q string) fails NotFound | Denied | Failed { try hostExchange(p, q) },
+			look:     look,
+			same:     same,
+		})
+		let viaBody = linkExchangeScript(base+"/body", k, linkExchange{
+			mkdir:    func(p string, perm int) int { rawMkdir(p, perm) },
+			write:    func(p string, t string, perm int, how int) int { rawWriteFile(p, t, perm, how) },
+			link:     func(p string, q string) fails NotFound | Denied | Failed | CrossDevice { try linkVia(p, q, o) },
+			exchange: func(p string, q string) fails NotFound | Denied | Failed { try exchangeVia(p, q, o) },
+			look:     look,
+			same:     same,
+		})
+		for r in []string{base + "/go", base + "/body"} {
+			for n in []string{"d", "f", "g", "h", "t", "u", "z"} {
+				let _ = rawRemove(r + "/" + n)
+			}
+			let _ = rawRemove(r)
+		}
+		let _ = rawRemove(base)
+		assert viaGo == viaBody
+	}
+	true
+}
+
+// linkExchange is Link and Exchange, the bodies' or Go's bindings', with
+// the primitives the law's script sets its folder up by (mkdir and write,
+// as rawMkdir and rawWriteFile) and look and same: the listing, mode and
+// text at a path, and whether two paths name one file. A law holds no
+// Host, so it gives the script the primitives itself.
+type linkExchange {
+	mkdir    func(string, int) int,
+	write    func(string, string, int, int) int,
+	link     func(string, string) fails NotFound | Denied | Failed | CrossDevice,
+	exchange func(string, string) fails NotFound | Denied | Failed,
+	look     func(string) string,
+	same     func(string, string) string,
+}
+
+// linkExchangeScript runs the law's link and exchange steps in root by l
+// and gives each step's outcome with the names, texts and modes the steps
+// leave, root cut from its paths.
+func linkExchangeScript(root string, k int, l linkExchange) string {
+	let text = "t\(k)"
+	let other = "u\(k % 7)"
+	let at = func(n string) string { root + "/" + n }
+	let mut out = []string{}
+	let _ = l.mkdir(root, 448)
+	let _ = l.mkdir(at("d"), 448)
+	let _ = l.write(at("f"), text, 420, 0)
+	let _ = l.write(at("g"), other, 420, 0)
+	let _ = l.write(at("h"), text+other, 420, 0)
+	let _ = l.write(at("u"), text, 420, 0)
+	out = out.Append(stepRn(func() string fails NotFound | Denied | Failed | CrossDevice {
+		try l.link(at("f"), at("t"))
+		"ok"
+	}))
+	out = out.Append("t: " + l.look(at("t")) + " same ft: " + l.same(at("f"), at("t")))
+	let _ = l.write(at("t"), "w\(k)", 0, 2)
+	out = out.Append("f after append t: " + l.look(at("f")) + " t: " + l.look(at("t")))
+	out = out.Append(stepRn(func() string fails NotFound | Denied | Failed | CrossDevice {
+		try l.link(at("f"), at("u"))
+		"ok"
+	}))
+	out = out.Append(stepRn(func() string fails NotFound | Denied | Failed | CrossDevice {
+		try l.link(at("m"+text), at("z"))
+		"ok"
+	}))
+	out = out.Append(stepOf(func() string fails NotFound | Denied | Failed {
+		try l.exchange(at("g"), at("h"))
+		"ok"
+	}))
+	out = out.Append("g: " + l.look(at("g")) + " h: " + l.look(at("h")))
+	let ca = if k%2 == 0 { "g" } else { "mg" }
+	let cb = if k%2 == 0 { "mg" } else { "g" }
+	out = out.Append(stepOf(func() string fails NotFound | Denied | Failed {
+		try l.exchange(at(ca), at(cb))
+		"ok"
+	}))
+	out = out.Append(stepOf(func() string fails NotFound | Denied | Failed {
+		try l.exchange(at("g"), at("d"))
+		"ok"
+	}))
+	for n in []string{"", "d", "f", "g", "h", "t", "u", "z"} {
+		out = out.Append("\(n): " + l.look(at(n)))
+	}
+	strings.ReplaceAll(strings.Join(out, "\n"), root, "R")
 }
 
 // writer is the writes the law's script runs: the bodies' or Go's

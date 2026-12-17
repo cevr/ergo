@@ -1,0 +1,306 @@
+// One file per rule (see allow.ergo): this file is the compiler
+// map-key rule, the Ergo twin of internal/residue/compiler_maps.go's
+// CompilerHasNoPointerKeyedMaps (compile-speed plan §5.2, capstone §3a
+// amendment 3). The Go rule stays the reference and keeps judging the
+// tree at `ergo verify hygiene`: CheckRepoHygiene
+// (compiler/cmd/ergo/hygiene_cmd.ergo) still calls the Go residue rule,
+// so nothing calls PointerKeyedMapFindings yet and the Go twin cannot be
+// deleted in this unit.
+//
+// The rule: no Map in the Ergo module `compiler/` is keyed by a node, a
+// type or a symbol. A key is a builtin or std type, or a type compiler/
+// defines over string (a path, a name); never a borrow, never a record,
+// union, operation type or machine compiler/ declares, and never a dense
+// id: a defined integer compiler/ declares, or std dense's ID[K] or
+// Opt[K]. Per-node, per-type and per-symbol results are dense side
+// tables indexed by dense ids, as Zig's InternPool and
+// cranelift-entity's SecondaryMap do.
+
+import compiler/syntax
+import dense
+import option
+import rand
+import slices
+import strconv
+import strings
+
+// pointerMapFile is one parsed file of the module: its path as the
+// caller names it and the folder its imports resolve against.
+type pointerMapFile { path string, folder string, parsed syntax.Parsed }
+
+// PointerKeyedMapFindings reports one line per Map of the module at
+// modulePath whose key the rule refuses:
+// `file:line:col: Map keyed by K (what K is)`, sorted by file, line and
+// column. files are the module's .ergo files as (path, source) pairs,
+// each path the module path and folder then the file's name
+// ("compiler/syntax/node.ergo" for module "compiler"), so an import of
+// modulePath + "/types" names the folder modulePath + "/types" the
+// declarations there are keyed by. A file that does not parse is one
+// finding, since a rule that cannot read a file cannot judge it.
+func PointerKeyedMapFindings(modulePath string, files [](string, string)) []string {
+	let mut parsed = []pointerMapFile{}
+	// kinds names each declared type by its folder and name: what it is,
+	// or "" for a type defined over string, which may key a map.
+	let mut kinds = Map[string, string]{}
+	for i in 0..files.Len() {
+		let (path, src) = files[i]
+		let p = syntax.Parse(src)
+		parsed = parsed.Append(pointerMapFile{path: path, folder: pointerMapFolder(path), parsed: p})
+		if p.Failed {
+			continue
+		}
+		for d in syntax.TopDecls(p) {
+			if syntax.KindOf(p.Tree, d) != syntax.KTypeDecl {
+				continue
+			}
+			let td = syntax.TypeDeclOf(p.Tree, d)
+			match dense.Unpack(td.Spec) {
+			case option.Some{Value: spec}:
+				kinds[pointerMapTableKey(pointerMapFolder(path), syntax.NodeText(p, td.Name))] = pointerMapDeclaredKind(p, spec)
+			case option.None:
+			}
+		}
+	}
+	let mut findings = []string{}
+	for i in 0..parsed.Len() {
+		let f = parsed[i]
+		let p = f.parsed
+		if p.Failed {
+			findings = findings.Append("\(f.path):1:1: cannot parse: \(p.Message)")
+			continue
+		}
+		let (folders, stdDense) = pointerMapImports(p, modulePath)
+		let lines = syntax.LinesOf(syntax.SourceOf(p))
+		for n in 0..syntax.NumNodes(p.Tree) {
+			let id = syntax.NodeAt(p.Tree, n)
+			if syntax.KindOf(p.Tree, id) != syntax.KMapType {
+				continue
+			}
+			let m = syntax.MapTypeOf(p.Tree, id)
+			let what = pointerMapKeyKind(p, f.folder, m.Key, folders, stdDense, kinds)
+			if what == "" {
+				continue
+			}
+			let at = syntax.PositionOf(lines, syntax.NodePos(p, m.Key))
+			findings = findings.Append("\(f.path):\(at.Line):\(at.Column): Map keyed by \(pointerMapText(p, m.Key)) (\(what))")
+		}
+	}
+	let sorted = slices.Sort(findings)
+	sorted
+}
+
+// pointerMapText is node id's source text, as Go's
+// f.ast.Src[m.Key.Pos():m.Key.End()] reads the key: a star or an index
+// spans more than one token.
+func pointerMapText(p syntax.Parsed, id dense.ID[syntax.Node]) string {
+	syntax.SourceOf(p)[syntax.NodePos(p, id):syntax.NodeEnd(p, id)]
+}
+
+// pointerMapFolder is the folder of a module file path: every segment
+// before the last "/", "" for a file at the module root.
+func pointerMapFolder(path string) string {
+	let at = strings.LastIndex(path, "/")
+	if at < 0 { "" } else { path[0:at] }
+}
+
+// pointerMapTableKey joins a folder and a name into one string key: a
+// tab, which no path segment or identifier holds.
+func pointerMapTableKey(folder string, name string) string {
+	folder + "\t" + name
+}
+
+// pointerMapImports reads p's imports as Go's compilerMapKeys reads
+// them: the folder each Ergo qualifier resolves to, keyed by qualifier,
+// and the qualifier std dense is imported as ("" when it is not). An
+// import of modulePath + "/rest" names the folder modulePath + "/rest"
+// under its last segment or its alias; an import of any other module,
+// and a Go import (`import go [ALIAS] PATH`), names no folder.
+func pointerMapImports(p syntax.Parsed, modulePath string) (Map[string, string], string) {
+	let mut folders = Map[string, string]{}
+	let mut stdDense = ""
+	for d in syntax.TopDecls(p) {
+		if syntax.KindOf(p.Tree, d) != syntax.KImportDecl {
+			continue
+		}
+		let spec = syntax.ImportDeclOf(p.Tree, d).Spec
+		if syntax.KindOf(p.Tree, spec) != syntax.KImportSpec {
+			continue
+		}
+		let is = syntax.ImportSpecOf(p.Tree, spec)
+		let mut alias = ""
+		match dense.Unpack(is.Name) {
+		case option.Some{Value: n}:
+			alias = syntax.NodeText(p, n)
+		case option.None:
+		}
+		// import go PATH writes go where the alias would be, and import
+		// go ALIAS PATH writes both: neither binds an Ergo package.
+		if alias == "go" || (is.NamePos >= 0 && syntax.TokKind(p, is.NamePos) == syntax.Go) {
+			continue
+		}
+		let path = pointerMapImportPath(p, is)
+		if path == "dense" {
+			stdDense = if alias == "" { "dense" } else { alias }
+			continue
+		}
+		if modulePath == "" {
+			continue
+		}
+		let prefix = modulePath + "/"
+		if !strings.HasPrefix(path, prefix) {
+			continue
+		}
+		let rest = path[prefix.Len():]
+		let at = strings.LastIndex(rest, "/")
+		let qualifier = if alias != "" { alias } else if at < 0 { rest } else { rest[at+1:] }
+		folders[qualifier] = prefix + rest
+	}
+	(folders, stdDense)
+}
+
+// pointerMapImportPath is an import's path text without its surrounding
+// quotes: an older import spells the path as a string.
+func pointerMapImportPath(p syntax.Parsed, is syntax.ImportSpec) string {
+	let raw = syntax.NodeText(p, is.Path)
+	strings.TrimRight(strings.TrimLeft(raw, "\""), "\"")
+}
+
+// pointerMapDeclaredKind is what a declared type is as a map key: ""
+// for a type defined over string, else the reason a map may not be
+// keyed by it.
+func pointerMapDeclaredKind(p syntax.Parsed, spec dense.ID[syntax.Node]) string {
+	match syntax.ViewOf(p.Tree, spec) {
+	case syntax.Name:
+		match syntax.NodeText(p, spec) {
+		case "string":
+			""
+		case "int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64", "uintptr", "byte", "rune":
+			"a dense id"
+		case _:
+			"a defined type"
+		}
+	case syntax.StructType:
+		"a record"
+	case syntax.InterfaceType as it:
+		// A union's members are its variants; an operation type's are
+		// operations, laws and its type-set terms.
+		if syntax.Len(it.Members) > 0 && syntax.KindOf(p.Tree, syntax.Item(p.Tree, it.Members, 0)) == syntax.KVariantSpec {
+			"a union"
+		} else {
+			"an operation type"
+		}
+	case _:
+		"a defined type"
+	}
+}
+
+// pointerMapKeyKind is the reason the rule refuses key, or "" when it
+// keeps it: a borrow; a name declared in the file's own folder; a
+// selector of an Ergo package the file imports; or std dense's ID[K] or
+// Opt[K], a dense id of any kind.
+func pointerMapKeyKind(p syntax.Parsed, folder string, key dense.ID[syntax.Node], folders Map[string, string], stdDense string, kinds Map[string, string]) string {
+	match syntax.ViewOf(p.Tree, key) {
+	case syntax.StarExpr:
+		"a borrow"
+	case syntax.Name:
+		pointerMapLookup(kinds, folder, syntax.NodeText(p, key))
+	case syntax.SelectorExpr as s:
+		let mut what = ""
+		if syntax.KindOf(p.Tree, s.X) == syntax.KIdent {
+			match folders.Get(syntax.NodeText(p, s.X)) {
+			case option.Some{Value: to}:
+				what = pointerMapLookup(kinds, to, syntax.NodeText(p, s.Sel))
+			case option.None:
+			}
+		}
+		what
+	case syntax.IndexExpr as ix:
+		if pointerMapIsDenseIndex(p, ix, stdDense) { "a dense id" } else { "" }
+	case _:
+		""
+	}
+}
+
+// pointerMapLookup is what kinds says of the type name of folder, "" when
+// the module declares no such type there (a builtin or a std type).
+func pointerMapLookup(kinds Map[string, string], folder string, name string) string {
+	match kinds.Get(pointerMapTableKey(folder, name)) {
+	case option.Some{Value: what}:
+		what
+	case option.None:
+		""
+	}
+}
+
+// pointerMapIsDenseIndex reports whether ix is std dense's ID[K] or
+// Opt[K] under the qualifier stdDense imports it as.
+func pointerMapIsDenseIndex(p syntax.Parsed, ix syntax.IndexExpr, stdDense string) bool {
+	if stdDense == "" || syntax.KindOf(p.Tree, ix.X) != syntax.KSelectorExpr {
+		return false
+	}
+	let s = syntax.SelectorExprOf(p.Tree, ix.X)
+	let sel = syntax.NodeText(p, s.Sel)
+	if sel != "ID" && sel != "Opt" {
+		return false
+	}
+	syntax.KindOf(p.Tree, s.X) == syntax.KIdent && syntax.NodeText(p, s.X) == stdDense
+}
+
+// pointerMapTypesSrc is the planted module's shared package: a defined
+// integer, a defined unsigned integer, a type over string, a record, a
+// union and an operation type.
+func pointerMapTypesSrc(alias string, record string) string {
+		"type NodeID int\n" +
+		"type TypeID uint32\n" +
+		"type " + alias + " string\n" +
+		"type " + record + " { ID NodeID }\n" +
+		"type Type { ID TypeID, Name string }\n" +
+		"type Expr = Num{V int} | Name{Text string}\n" +
+		"type Op { Get() int }\n"
+}
+
+// CompilerMapsAreNotPointerKeyed: on a seeded module, each Map keyed by
+// a record, a union, an operation type, a borrow, a defined integer or
+// std dense's ID[K] or Opt[K] is one finding in the rule's words at its
+// line and column, and each key the rule keeps (a string alias, string,
+// int, dense.Run[K]) is no finding. The seed draws the module path, the
+// alias and record names, and the one case it leaves out, so the
+// resolution by folder and name is what the seeds vary; the verdicts do
+// not.
+law CompilerMapsAreNotPointerKeyed(seed uint64) {
+	let r = rand.Seeded(seed)
+	let modulePath = []string{"compiler", "mod", "example.com/m"}[r.IntN(3)]
+	let suffix = strconv.Itoa(r.IntN(1000))
+	let alias = "Path" + suffix
+	let record = "Node" + suffix
+	let typesPath = modulePath + "/types/types.ergo"
+	let cases = [](string, string){
+		("types." + record, "a record"),
+		("types.Expr", "a union"),
+		("types.Op", "an operation type"),
+		("*types." + record, "a borrow"),
+		("types.NodeID", "a dense id"),
+		("types.TypeID", "a dense id"),
+		("dense.ID[types." + record + "]", "a dense id"),
+		("dense.Opt[types.Type]", "a dense id"),
+		("types." + alias, ""),
+		("string", ""),
+		("int", ""),
+		("dense.Run[int]", ""),
+	}
+	let skipped = r.IntN(cases.Len())
+	let mut files = [](string, string){(typesPath, pointerMapTypesSrc(alias, record))}
+	let mut want = []string{}
+	for i in 0..cases.Len() {
+		if i == skipped {
+			continue
+		}
+		let (key, what) = cases[i]
+		let path = modulePath + "/syntax/case-" + strconv.Itoa(i) + ".ergo"
+		files = files.Append((path, "import " + modulePath + "/types\nimport dense\n\ntype t { m Map[" + key + ", int] }\n"))
+		if what != "" {
+			want = want.Append(path + ":4:16: Map keyed by " + key + " (" + what + ")")
+		}
+	}
+	slices.Equal(PointerKeyedMapFindings(modulePath, files), want)
+}

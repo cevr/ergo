@@ -3,11 +3,12 @@ package main
 // Validate the selected Effect behavior mapping. Each case records where its
 // behavior is specified upstream (file, line and test label at the pinned
 // commit) as provenance text; Ergo keeps no copy of the upstream corpus, so
-// the record is checked for shape, and its evidence must be an existing Go
-// test in a *_test.go file that Git tracks in the repository. The test
-// proves its case in a subtest named after the case id: the test's body
-// holds t.Run("<id>", ...), and check --run requires that subtest to run
-// and pass.
+// the record is checked for shape, and its evidence must be a test Git
+// tracks in the repository: a Go test in a *_test.go file, which proves its
+// case in a subtest named after the case id (the test's body holds
+// t.Run("<id>", ...), and check --run requires that subtest to run and
+// pass), or an Ergo test or law in a .ergo file of an Ergo module, which
+// check --run runs with ergo test and requires to print its ok line.
 
 import (
 	"encoding/json"
@@ -17,6 +18,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -28,10 +30,20 @@ import (
 
 const mappingRelative = "conformance/effect-cases.json"
 
+// ergoEvidenceTimeout bounds one Ergo evidence run; a run that hits it is
+// reported as hung.
+const ergoEvidenceTimeout = "300s"
+
 var (
 	mappingStatuses = []string{"covered", "difference", "pending", "unsupported"}
 	mappingCaseID   = regexp.MustCompile(`^effect\.[a-z0-9.-]+$`)
 	mappingTestName = regexp.MustCompile(`^Test[A-Za-z0-9_]+$`)
+	// ergoEvidenceName is an Ergo test or law name, optionally qualified by
+	// the type or machine that declares it: law [<Type>.]<Name>.
+	ergoEvidenceName = regexp.MustCompile(`^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*$`)
+	// ergoDeclaration matches a test or law declaration line; a member law
+	// writes its own name, and the evidence may qualify it with its type.
+	ergoDeclaration = regexp.MustCompile(`^\s*(?:test|law)\s+([A-Za-z0-9_]+)`)
 )
 
 // upstreamTestComponents are the path components that mark an upstream file
@@ -85,21 +97,49 @@ func positiveLine(value any) (int, bool) {
 	return int(line.Int64()), true
 }
 
+// evidenceKind is how an evidence test runs: as a Go test, or as an Ergo
+// test or law.
+type evidenceKind int
+
+const (
+	goEvidence evidenceKind = iota
+	ergoEvidence
+)
+
 // evidenceTest is one evidence test: its Go package, as a ./-relative
-// directory of the repository, and its name.
+// directory of the repository, and its name, or its Ergo package pattern and
+// test or law name in a module.
 type evidenceTest struct {
+	kind      evidenceKind
 	pkg, name string
+	module    string // Ergo only: the module root, repository-relative
 }
 
-// evidenceClaim is one case an evidence test claims to prove: the test must
-// run the subtest named caseID, and it must pass.
+// key is the test's identity in its runner: the Go package, or the Ergo
+// module's package.
+func (t evidenceTest) key() string {
+	if t.kind == ergoEvidence {
+		return filepath.ToSlash(filepath.Join(t.module, t.pkg))
+	}
+	return t.pkg
+}
+
+// evidenceClaim is one case an evidence test claims to prove: a Go test must
+// run the subtest named caseID and pass, and an Ergo test or law must print
+// its ok line.
 type evidenceClaim struct {
 	test   evidenceTest
 	caseID string
 }
 
-// subtest is the name go test gives the claim's subtest.
-func (c evidenceClaim) subtest() string { return c.test.name + "/" + c.caseID }
+// subtest is the name go test gives the claim's subtest; an Ergo test or law
+// prints its own name for every case it claims.
+func (c evidenceClaim) subtest() string {
+	if c.test.kind == ergoEvidence {
+		return c.test.name
+	}
+	return c.test.name + "/" + c.caseID
+}
 
 // runsSubtest reports whether the top-level function test of the Go file
 // contents calls <x>.Run with the string literal id as its first argument
@@ -204,24 +244,51 @@ func validateMapping(mapping map[string]any, root string) ([]evidenceTest, []evi
 				return nil, nil, err
 			}
 			test, testOK := pointer["test"].(string)
-			if !strings.HasSuffix(file, "_test.go") || !testOK || !mappingTestName.MatchString(test) || !isGoTargets(pointer["targets"]) {
-				return nil, nil, fmt.Errorf("evidence must name an existing Go test for %s", identity)
+			if strings.HasSuffix(file, "_test.go") {
+				if !testOK || !mappingTestName.MatchString(test) || !isGoTargets(pointer["targets"]) {
+					return nil, nil, fmt.Errorf("evidence must name an existing Go test for %s", identity)
+				}
+				if err := requireTracked(root, file); err != nil {
+					return nil, nil, fmt.Errorf("evidence file is not tracked for %s: %v", identity, err)
+				}
+				contents, err := readText(filepath.Join(root, file))
+				if err != nil {
+					return nil, nil, fmt.Errorf("evidence file is unavailable for %s", identity)
+				}
+				declaration := regexp.MustCompile(`(?m)^func ` + regexp.QuoteMeta(test) + `\(t \*testing\.T\) \{`)
+				if !declaration.MatchString(contents) {
+					return nil, nil, fmt.Errorf("evidence test is unavailable for %s", identity)
+				}
+				if !runsSubtest(contents, test, identity) {
+					return nil, nil, fmt.Errorf("evidence test %s runs no subtest %q for %s", test, identity, identity)
+				}
+				named := evidenceTest{kind: goEvidence, pkg: packageOf(file), name: test}
+				tests[named] = true
+				claims[evidenceClaim{test: named, caseID: identity}] = true
+				continue
+			}
+			if !strings.HasSuffix(file, ".ergo") || !testOK || !ergoEvidenceName.MatchString(test) || !isErgoTargets(pointer["targets"]) {
+				return nil, nil, fmt.Errorf("evidence must name an existing Go test or Ergo test or law for %s", identity)
 			}
 			if err := requireTracked(root, file); err != nil {
 				return nil, nil, fmt.Errorf("evidence file is not tracked for %s: %v", identity, err)
 			}
-			contents, err := readText(filepath.Join(root, file))
+			module, pattern, err := ergoModuleOf(root, file)
+			if err != nil {
+				return nil, nil, fmt.Errorf("evidence file is not in an Ergo module for %s: %v", identity, err)
+			}
+			declared, err := ergoDeclarations(filepath.Join(root, file))
 			if err != nil {
 				return nil, nil, fmt.Errorf("evidence file is unavailable for %s", identity)
 			}
-			declaration := regexp.MustCompile(`(?m)^func ` + regexp.QuoteMeta(test) + `\(t \*testing\.T\) \{`)
-			if !declaration.MatchString(contents) {
-				return nil, nil, fmt.Errorf("evidence test is unavailable for %s", identity)
+			name := test
+			if dot := strings.LastIndex(name, "."); dot >= 0 {
+				name = name[dot+1:]
 			}
-			if !runsSubtest(contents, test, identity) {
-				return nil, nil, fmt.Errorf("evidence test %s runs no subtest %q for %s", test, identity, identity)
+			if !declared[name] {
+				return nil, nil, fmt.Errorf("evidence file %s declares no test or law %q for %s", file, name, identity)
 			}
-			named := evidenceTest{pkg: packageOf(file), name: test}
+			named := evidenceTest{kind: ergoEvidence, pkg: pattern, name: test, module: module}
 			tests[named] = true
 			claims[evidenceClaim{test: named, caseID: identity}] = true
 		}
@@ -230,12 +297,7 @@ func validateMapping(mapping map[string]any, root string) ([]evidenceTest, []evi
 	for test := range tests {
 		selected = append(selected, test)
 	}
-	sort.Slice(selected, func(i, j int) bool {
-		if selected[i].pkg != selected[j].pkg {
-			return selected[i].pkg < selected[j].pkg
-		}
-		return selected[i].name < selected[j].name
-	})
+	sort.Slice(selected, func(i, j int) bool { return evidenceTestLess(selected[i], selected[j]) })
 	claimed := make([]evidenceClaim, 0, len(claims))
 	for claim := range claims {
 		claimed = append(claimed, claim)
@@ -243,11 +305,80 @@ func validateMapping(mapping map[string]any, root string) ([]evidenceTest, []evi
 	sort.Slice(claimed, func(i, j int) bool {
 		a, b := claimed[i], claimed[j]
 		if a.test != b.test {
-			return a.test.pkg < b.test.pkg || a.test.pkg == b.test.pkg && a.test.name < b.test.name
+			return evidenceTestLess(a.test, b.test)
 		}
 		return a.caseID < b.caseID
 	})
 	return selected, claimed, nil
+}
+
+// evidenceTestLess orders evidence tests by their runner's package and name.
+func evidenceTestLess(a, b evidenceTest) bool {
+	if a.key() != b.key() {
+		return a.key() < b.key()
+	}
+	return a.name < b.name
+}
+
+// isErgoTargets reports whether value is ["ergo"] or ["go", "ergo"].
+func isErgoTargets(value any) bool {
+	targets, ok := value.([]any)
+	if !ok || len(targets) == 0 || len(targets) > 2 {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, target := range targets {
+		name, ok := target.(string)
+		if !ok || (name != "go" && name != "ergo") || seen[name] {
+			return false
+		}
+		seen[name] = true
+	}
+	return seen["ergo"]
+}
+
+// ergoModuleOf is the module root holding file, repository-relative, and the
+// package pattern the Ergo runner names: the directory's path from the module
+// root.
+func ergoModuleOf(root, file string) (module, pattern string, err error) {
+	dir := filepath.Dir(filepath.FromSlash(file))
+	for candidate := dir; ; candidate = filepath.Dir(candidate) {
+		if _, statErr := os.Stat(filepath.Join(root, candidate, "ergo.mod")); statErr == nil {
+			relative, relErr := filepath.Rel(candidate, dir)
+			if relErr != nil {
+				return "", "", relErr
+			}
+			pattern = "./" + filepath.ToSlash(relative)
+			if pattern == "./." {
+				pattern = "."
+			}
+			return filepath.ToSlash(candidate), pattern, nil
+		}
+		if candidate == "." || candidate == ".." || strings.HasPrefix(candidate, ".."+string(filepath.Separator)) {
+			break
+		}
+	}
+	return "", "", fmt.Errorf("no ergo.mod above %s", file)
+}
+
+// ergoDeclarations is the tests and laws the file declares, by name. The
+// declaration's own name is enough: a member law writes it unqualified, and
+// an evidence name may qualify it with its type.
+func ergoDeclarations(path string) (map[string]bool, error) {
+	text, err := readText(path)
+	if err != nil {
+		return nil, err
+	}
+	declared := map[string]bool{}
+	for _, line := range strings.Split(text, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "//") {
+			continue
+		}
+		if match := ergoDeclaration.FindStringSubmatch(line); match != nil {
+			declared[match[1]] = true
+		}
+	}
+	return declared, nil
 }
 
 // requireTracked refuses a repository-relative file that Git does not track
@@ -300,7 +431,7 @@ func checkClaimsRan(events io.Reader, pkg string, claims []evidenceClaim, out io
 	}
 	var missing []string
 	for _, claim := range claims {
-		if claim.test.pkg == pkg && !passed[claim.subtest()] {
+		if claim.test.kind == goEvidence && claim.test.pkg == pkg && !passed[claim.subtest()] {
 			missing = append(missing, claim.subtest())
 		}
 	}
@@ -310,22 +441,90 @@ func checkClaimsRan(events io.Reader, pkg string, claims []evidenceClaim, out io
 	return nil
 }
 
-// evidenceCommands is one go test -json command line per package of the
+// evidenceCommands is one go test -json command line per package of the Go
 // evidence tests, in package order, each selecting only that package's
 // tests.
 func evidenceCommands(tests []evidenceTest) [][]string {
+	var goTests []evidenceTest
+	for _, test := range tests {
+		if test.kind == goEvidence {
+			goTests = append(goTests, test)
+		}
+	}
 	var commands [][]string
-	for start := 0; start < len(tests); {
+	for start := 0; start < len(goTests); {
 		end := start
 		var names []string
-		for end < len(tests) && tests[end].pkg == tests[start].pkg {
-			names = append(names, tests[end].name)
+		for end < len(goTests) && goTests[end].pkg == goTests[start].pkg {
+			names = append(names, goTests[end].name)
 			end++
 		}
-		commands = append(commands, []string{"go", "test", "-json", tests[start].pkg, "-run", "^(" + strings.Join(names, "|") + ")$", "-count=1"})
+		commands = append(commands, []string{"go", "test", "-json", goTests[start].pkg, "-run", "^(" + strings.Join(names, "|") + ")$", "-count=1"})
 		start = end
 	}
 	return commands
+}
+
+// ergoCommand is one Ergo evidence run: the module root to run it in, the
+// package it names and its command line.
+type ergoCommand struct {
+	dir, pkg, name string
+	argv           []string
+}
+
+// ergoCommands is one ergo test command per Ergo evidence test, in test
+// order, run in the module root beside bin/ergo. The filter matches the
+// test's own name or a law's name under its type (Timeline.AdvanceMovesRead
+// under atEpoch); timeout's 124 is a hung run.
+func ergoCommands(root string, tests []evidenceTest) []ergoCommand {
+	bin := filepath.Join(root, "bin", "ergo")
+	var commands []ergoCommand
+	for _, test := range tests {
+		if test.kind != ergoEvidence {
+			continue
+		}
+		filter := `(^|[. ])` + regexp.QuoteMeta(test.name) + `( |$)`
+		commands = append(commands, ergoCommand{
+			dir:  filepath.Join(root, filepath.FromSlash(test.module)),
+			pkg:  test.pkg,
+			name: test.name,
+			argv: []string{"timeout", ergoEvidenceTimeout, bin, "test", "--fresh", "-k", filter, test.pkg},
+		})
+	}
+	return commands
+}
+
+// checkErgoClaimsRan writes one Ergo evidence run's output to out and fails
+// unless every claim of its package (pkg) printed an ok line naming the test
+// or law. A failed, skipped or absent line fails its claim.
+func checkErgoClaimsRan(output io.Reader, out io.Writer, pkg, name string, claims []evidenceClaim) error {
+	text, err := io.ReadAll(output)
+	if err != nil {
+		return err
+	}
+	if _, err := out.Write(text); err != nil {
+		return err
+	}
+	seen := string(text)
+	var missing []string
+	for _, claim := range claims {
+		if claim.test.kind != ergoEvidence || claim.test.pkg != pkg || claim.test.name != name {
+			continue
+		}
+		if !ergoOkLine(claim.test.name).MatchString(seen) && !slices.Contains(missing, claim.test.name) {
+			missing = append(missing, claim.test.name)
+		}
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("evidence tests of %s did not print ok: %s", pkg, strings.Join(missing, ", "))
+	}
+	return nil
+}
+
+// ergoOkLine matches "ok NAME", "ok test NAME" or "ok law NAME" (the law may
+// be qualified by its type) as ergo test prints it for a passing obligation.
+func ergoOkLine(name string) *regexp.Regexp {
+	return regexp.MustCompile(`(?m)^ok (law |test )?([A-Za-z0-9_]+\.)*` + regexp.QuoteMeta(name) + `([[:space:]]|$)`)
 }
 
 // isUpstreamTest reports whether an upstream path names a test file: a path

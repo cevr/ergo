@@ -5,10 +5,18 @@
    step for step: supStep, supHandleExit, executeRestarts,
    prepareStrategyRestart and rearmState, with tasks.NextRestart for the
    intensity. A supervisor is an actor whose state word points to its
-   SupState, which only its step touches. A child's exit comes to it as a
-   message from a monitor, tagged with the child's generation, so the exit
-   of a child it stopped or restarted is ignored. A restart that waits a
-   backoff arms the actor's entry timer (After), as rearmState does. */
+   SupState, which only its step touches. A child's exit comes to it as
+   the child's exit record (ExitRec), made when the child is attached and
+   posted by its monitor into the supervisor's mailbox, which is unbounded:
+   the post never waits for a slot and never fails while the supervisor
+   lives, so each exit is taken exactly once. The record is tagged with the
+   child's generation, so the exit of a child it restarted is ignored. A
+   stop is a state (Stop): the step asks the child to stop and goes on, and
+   the child's exit completes it, so the supervisor serves its other
+   children meanwhile. Only its own end (a give up, a shutdown) waits for
+   its children inline. models/supervise/fate.ergo (FateDesign) is the
+   model. A restart that waits a backoff arms the actor's entry timer
+   (After), as rearmState does. */
 
 enum { M_ADD = 0, M_STOP = 1, M_EXITED = 2, M_TICK = 3, M_CHILDREN = 4, M_RESTARTS = 5, M_SHUTDOWN = 6 };
 
@@ -25,6 +33,9 @@ typedef struct SupMsg {
     uint64_t *ids;
     uint32_t cap;
     uint32_t n;
+    /* M_STOP's answer: the child it stopped, one reference, whose end the
+       caller waits for. */
+    ErgoActor *t;
 } SupMsg;
 
 typedef struct Entry {
@@ -37,9 +48,23 @@ typedef struct Entry {
     uint64_t due;
     uint32_t restart;
     uint32_t restarts;
+    /* The restart (prepare's) whose siblings' stops hold this awaiting
+       entry back: 0 for none. */
+    uint64_t hold;
     bool running;
     bool awaiting;
 } Entry;
+
+/* A child the supervisor is stopping: its exit (seq, gen) completes the
+   stop. A restart's siblings (hold, nonzero) stop one at a time, last
+   started first, and hold that restart until the last has ended. */
+typedef struct Stop {
+    ErgoActor *t;
+    uint64_t seq;
+    uint64_t gen;
+    uint64_t hold;
+    bool sent;
+} Stop;
 
 typedef struct SupState {
     ErgoSupPolicy policy;
@@ -53,6 +78,9 @@ typedef struct SupState {
     uint64_t next_seq;
     uint64_t next_gen;
     Entry *e;
+    Stop *stops;
+    uint32_t nstops;
+    uint32_t capstops;
     ErgoActor *self;
 } SupState;
 
@@ -83,47 +111,47 @@ static uint64_t elapsed(SupState *s) {
     return ergo_now() - s->origin;
 }
 
-/* A child's exit, on the fiber that ended it: a message to the supervisor,
-   dropped once the supervisor has ended. */
-typedef struct ExitCtx {
+/* A child's exit record, made when the supervisor attaches the child: the
+   message its monitor posts, on the fiber that ended the child (or at once
+   on the supervisor's own fiber when the child had already ended). The
+   supervisor's mailbox is unbounded (sup_spec), so the post neither
+   allocates, nor waits for a slot, nor fails while the supervisor lives;
+   once the supervisor has ended, nobody takes it and it is freed here. m
+   comes first: the mailbox carries &m, and sup_drop frees the record. */
+typedef struct ExitRec {
+    SupMsg m;
     ErgoActor *sup;
-    uint64_t seq;
-    uint64_t gen;
-} ExitCtx;
+} ExitRec;
 
 static void exit_notify(void *ctx, ErgoActor *ended, uint32_t kind, void *value) {
     (void)ended;
     (void)value;
-    ExitCtx *c = (ExitCtx *)ctx;
-    SupMsg *m = (SupMsg *)ergo_os_calloc(1u, sizeof *m);
-    if (m == NULL) {
-        ergo_os_abort();
+    ExitRec *r = (ExitRec *)ctx;
+    ErgoActor *sup = r->sup;
+    r->m.abnormal = kind == ERGO_EXIT_FAILED || kind == ERGO_EXIT_DEFECTED;
+    if (ergo_actor_send(sup, &r->m) != ERGO_SEND_OK) {
+        ergo_os_free(r);
     }
-    m->kind = M_EXITED;
-    m->heap = 1u;
-    m->seq = c->seq;
-    m->gen = c->gen;
-    m->abnormal = kind == ERGO_EXIT_FAILED || kind == ERGO_EXIT_DEFECTED;
-    if (ergo_actor_send(c->sup, m) != ERGO_SEND_OK) {
-        ergo_os_free(m);
-    }
-    ergo_actor_release(c->sup);
-    ergo_os_free(c);
+    ergo_actor_release(sup);
 }
 
 static void attach(SupState *s, ErgoActor *t, uint64_t seq, uint64_t gen) {
-    ExitCtx *c = (ExitCtx *)ergo_os_alloc(sizeof *c);
-    if (c == NULL) {
+    ExitRec *r = (ExitRec *)ergo_os_calloc(1u, sizeof *r);
+    if (r == NULL) {
         ergo_os_abort();
     }
+    r->m.kind = M_EXITED;
+    r->m.heap = 1u;
+    r->m.seq = seq;
+    r->m.gen = gen;
     ergo_actor_retain(s->self);
-    c->sup = s->self;
-    c->seq = seq;
-    c->gen = gen;
-    (void)ergo_actor_monitor(t, exit_notify, c);
+    r->sup = s->self;
+    (void)ergo_actor_monitor(t, exit_notify, r);
 }
 
-/* StopPeer: a child's Stop, which waits for its end. */
+/* StopPeer at the supervisor's own end: a child's Stop, which waits for
+   its end. The wait cannot wait on the supervisor: the child's exit record
+   needs no slot of its mailbox. */
 static void stop_peer(Entry *e) {
     if (e->target == NULL) {
         return;
@@ -132,6 +160,65 @@ static void stop_peer(Entry *e) {
     (void)ergo_actor_wait(e->target, NULL);
     ergo_actor_release(e->target);
     e->target = NULL;
+}
+
+static bool held(const SupState *s, uint64_t hold) {
+    if (hold == 0u) {
+        return false;
+    }
+    for (uint32_t i = 0; i < s->nstops; i++) {
+        if (s->stops[i].hold == hold) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* Asks the stops that may begin to begin: each one alone, and in a
+   restart's siblings the first not yet ended. */
+static void pump(SupState *s) {
+    for (uint32_t i = 0; i < s->nstops; i++) {
+        Stop *st = &s->stops[i];
+        if (st->sent) {
+            continue;
+        }
+        bool first = true;
+        for (uint32_t j = 0; j < i && st->hold != 0u; j++) {
+            first = first && s->stops[j].hold != st->hold;
+        }
+        if (first) {
+            st->sent = true;
+            ergo_actor_stop(st->t);
+        }
+    }
+}
+
+/* A child's stop as a state: the entry's reference moves to a Stop, which
+   the child's exit (gen, the generation it was attached with) completes. */
+static void stop_start(SupState *s, Entry *e, uint64_t gen, uint64_t hold) {
+    if (e->target == NULL) {
+        return;
+    }
+    if (s->nstops == s->capstops) {
+        s->capstops = s->capstops == 0u ? 8u : s->capstops * 2u;
+        s->stops = (Stop *)ergo_os_realloc(s->stops, s->capstops * sizeof(Stop));
+        if (s->stops == NULL) {
+            ergo_os_abort();
+        }
+    }
+    s->stops[s->nstops++] = (Stop){.t = e->target, .seq = e->seq, .gen = gen, .hold = hold};
+    e->target = NULL;
+    pump(s);
+}
+
+/* The supervisor's end: every child it is stopping has ended. */
+static void stops_wait(SupState *s) {
+    for (uint32_t i = 0; i < s->nstops; i++) {
+        ergo_actor_stop(s->stops[i].t);
+        (void)ergo_actor_wait(s->stops[i].t, NULL);
+        ergo_actor_release(s->stops[i].t);
+    }
+    s->nstops = 0u;
 }
 
 static void forget(Entry *e) {
@@ -161,7 +248,7 @@ static uint32_t rearm(SupState *s) {
     bool found = false;
     uint64_t min = 0u;
     for (uint32_t i = 0; i < s->n; i++) {
-        if (s->e[i].awaiting && (!found || s->e[i].due < min)) {
+        if (s->e[i].awaiting && !held(s, s->e[i].hold) && (!found || s->e[i].due < min)) {
             found = true;
             min = s->e[i].due;
         }
@@ -225,7 +312,8 @@ static bool start_child(SupState *s, Entry *e) {
 static uint32_t execute_restarts(SupState *s, uint64_t now) {
     for (uint32_t i = 0; i < s->n; i++) {
         Entry *e = &s->e[i];
-        if (e->awaiting && e->due <= now) {
+        if (e->awaiting && e->due <= now && !held(s, e->hold)) {
+            e->hold = 0u;
             e->gen = ++s->next_gen;
             e->restarts++;
             if (!start_child(s, e)) {
@@ -249,26 +337,31 @@ static bool restarted(uint32_t strategy, uint32_t idx, uint32_t k) {
 
 /* prepareStrategyRestart: the crashed child and the others its strategy
    restarts wait for due; those others are stopped, last started first,
-   and a Temporary one among them is dropped. */
+   and a Temporary one among them is dropped. The stops are states: the
+   restart waits (hold) until the last of them has ended. */
 static void prepare(SupState *s, uint32_t idx, uint64_t due) {
     Entry *e = &s->e[idx];
+    uint64_t hold = ++s->next_gen;
     e->gen = ++s->next_gen;
     forget(e);
     e->running = false;
     e->awaiting = true;
     e->due = due;
+    e->hold = hold;
     for (uint32_t k = s->n; k-- > 0u;) {
         if (k == idx || !restarted(s->policy.strategy, idx, k)) {
             continue;
         }
         Entry *c = &s->e[k];
+        uint64_t gen = c->gen;
         c->gen = ++s->next_gen;
         bool was = c->running;
         c->running = false;
         c->awaiting = c->restart != ERGO_TEMPORARY;
         c->due = due;
+        c->hold = hold;
         if (was) {
-            stop_peer(c);
+            stop_start(s, c, gen, hold);
         }
         forget(c);
     }
@@ -282,7 +375,10 @@ static void prepare(SupState *s, uint32_t idx, uint64_t due) {
     s->n = j;
 }
 
+/* The supervisor's end: the children it was stopping, then the running
+   ones, last started first, each ended before the next. */
 static void stop_others_reverse(SupState *s, int skip) {
+    stops_wait(s);
     for (uint32_t i = s->n; i-- > 0u;) {
         if ((int)i != skip && s->e[i].running) {
             stop_peer(&s->e[i]);
@@ -290,7 +386,22 @@ static void stop_others_reverse(SupState *s, int skip) {
     }
 }
 
+/* A child the supervisor was stopping has ended: its stop is complete,
+   and a restart it held may start. */
+static uint32_t stop_done(SupState *s, uint32_t j) {
+    ergo_actor_release(s->stops[j].t);
+    memmove(&s->stops[j], &s->stops[j + 1u], (size_t)(s->nstops - j - 1u) * sizeof(Stop));
+    s->nstops--;
+    pump(s);
+    return execute_restarts(s, elapsed(s));
+}
+
 static uint32_t handle_exit(SupState *s, SupMsg *m, void **out) {
+    for (uint32_t j = 0; j < s->nstops; j++) {
+        if (s->stops[j].seq == m->seq && s->stops[j].gen == m->gen) {
+            return stop_done(s, j);
+        }
+    }
     int i = find(s, m->seq);
     if (i < 0) {
         return ERGO_STEP_CONTINUE;
@@ -355,9 +466,12 @@ static uint32_t sup_step(ErgoActor *self, uint64_t *state, void *msg, void **out
     case M_STOP: {
         int i = find(s, m->seq);
         if (i >= 0) {
-            if (s->e[i].running) {
+            Entry *e = &s->e[i];
+            if (e->running && e->target != NULL) {
                 s->next_gen++;
-                stop_peer(&s->e[i]);
+                ergo_actor_retain(e->target);
+                m->t = e->target;
+                stop_start(s, e, e->gen, 0u);
             }
             remove_at(s, (uint32_t)i);
         }
@@ -391,7 +505,10 @@ static uint32_t sup_step(ErgoActor *self, uint64_t *state, void *msg, void **out
 static const ErgoActorSpec sup_spec = {
     .step = sup_step,
     .drop = sup_drop,
-    .capacity = 1024u,
+    /* Unbounded: every sender but a child's exit record asks and waits for
+       its answer, so the queue holds at most an ask for each fiber and an
+       exit for each child, and an exit never waits for a slot. */
+    .capacity = 0u,
     .after = sup_after,
 };
 
@@ -426,9 +543,16 @@ uint32_t ergo_sup_add(ErgoSup *s, const char *name, uint32_t restart, ErgoChildS
     return r;
 }
 
+/* The supervisor asks the child to stop and goes on; the caller waits
+   here for the child's end. */
 uint32_t ergo_sup_stop_child(ErgoSup *s, uint64_t id) {
     SupMsg m = {.kind = M_STOP, .seq = id};
-    return ergo_actor_ask(s->a, &m, NULL);
+    uint32_t r = ergo_actor_ask(s->a, &m, NULL);
+    if (r == ERGO_SEND_OK && m.t != NULL) {
+        (void)ergo_actor_wait(m.t, NULL);
+        ergo_actor_release(m.t);
+    }
+    return r;
 }
 
 uint32_t ergo_sup_children(ErgoSup *s, uint64_t *ids, uint32_t cap) {
@@ -469,6 +593,10 @@ void ergo_sup_release(ErgoSup *s) {
     for (uint32_t i = 0; i < st->n; i++) {
         forget(&st->e[i]);
     }
+    for (uint32_t i = 0; i < st->nstops; i++) {
+        ergo_actor_release(st->stops[i].t);
+    }
+    ergo_os_free(st->stops);
     ergo_os_free(st->e);
     ergo_os_free(st->past);
     ergo_os_free(st);

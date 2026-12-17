@@ -1,7 +1,7 @@
 {
   "about": "The mutant ledger of package runtime (runtimefiles): edits of the core runtime packages that a runtime test must kill. Run it with go run ./scripts/mutants ./runtime (docs/tooling.md, \"Mutant ledger\"). Seeded by binsize BS1.",
   "mutants": [
-    {"name":"fusion-embed-drops-fuse","origin":"wf10 FUSION-EVIDENCE","file":"runtime/embed.go","from":"\"explore_on.go\", \"fuse.go\", \"goarg.go\",","to":"\"explore_on.go\", \"goarg.go\",","rule":"The emitted module holds runtime/v1/fuse.go.","killers":["runtime:TestPackagesMatchTheirDirectories"]},
+    {"name":"fusion-embed-drops-fuse","origin":"wf10 FUSION-EVIDENCE","file":"runtime/embed.go","from":"\"fuse.go\", ","to":"","rule":"The emitted module holds runtime/v1/fuse.go.","killers":["runtime:TestPackagesMatchTheirDirectories"]},
     {
       "name": "bs1-core-imports-crypto",
       "origin": "wf10 binsize BS1",
@@ -22,8 +22,8 @@
       "name": "bs1-core-init",
       "origin": "wf10 binsize BS1",
       "file": "runtime/v1/runtime.go",
-      "from": "import (\n",
-      "to": "func init() {}\n\nimport (\n",
+      "from": ")\n\n// Console is the host's Console provider, which main binds",
+      "to": ")\n\nfunc init() {}\n\n// Console is the host's Console provider, which main binds",
       "rule": "stdlib.md Types 4 (binsize BS1): no core runtime package declares an init function.",
       "killers": [
         "runtime:TestCoreHasNoInitRoots"
@@ -67,7 +67,7 @@
       }
     },
     {"name":"obs-imports-fmt","origin":"wf10 RT-OBS-FMT","file":"runtime/obs/obs.go","from":"import (\n\t\"context\"\n","to":"import (\n\t\"context\"\n\t_ \"fmt\"\n","rule":"A package a shipped program links under a tag ergo build sets is held as the core is: runtime/obs, which a --go-trace build links, imports no fmt.","killers":["runtime:TestCoreHasNoInitRoots"],"anchor":{"tests":["runtime:TestCoreHasNoInitRoots"]}},
-    {"name":"bs1-missing-import","origin":"wf10 binsize BS1","file":"runtime/embed.go","from":"\t\t\tfiles:   []string{\"exec.go\", \"exec_confine.go\", \"exec_exit_kqueue.go\", \"exec_exit_linux.go\", \"exec_replace_unix.go\", \"exec_sandbox_linux.go\", \"exec_sandbox_other.go\", \"exec_spawn.go\", \"exec_spawn_darwin.go\", \"exec_spawn_linux.go\", \"exec_spawn_other.go\", \"exec_start.go\", \"exec_unix.go\"},\n\t\t\timports: []string{\"runtime/rt\", \"runtime/v1\"},","to":"\t\t\tfiles:   []string{\"exec.go\", \"exec_confine.go\", \"exec_exit_kqueue.go\", \"exec_exit_linux.go\", \"exec_replace_unix.go\", \"exec_sandbox_linux.go\", \"exec_sandbox_other.go\", \"exec_spawn.go\", \"exec_spawn_darwin.go\", \"exec_spawn_linux.go\", \"exec_spawn_other.go\", \"exec_start.go\", \"exec_unix.go\"},\n\t\t\timports: []string{\"runtime/v1\"},","rule":"Files copies each package a leaf imports: the exec leaf imports runtime/rt.","killers":["runtime:TestPackagesMatchTheirDirectories"],"anchor":{"tests":["runtime:TestPackagesMatchTheirDirectories"]}},
+    {"name":"bs1-missing-import","origin":"wf10 binsize BS1","file":"runtime/embed.go","from":"\"exec_start.go\", \"exec_unix.go\"},\n\t\t\timports: []string{\"runtime/rt\", \"runtime/v1\"},","to":"\"exec_start.go\", \"exec_unix.go\"},\n\t\t\timports: []string{\"runtime/v1\"},","rule":"Files copies each package a leaf imports: the exec leaf imports runtime/rt.","killers":["runtime:TestPackagesMatchTheirDirectories"],"anchor":{"tests":["runtime:TestPackagesMatchTheirDirectories"]}},
     {
       "name": "bs2-core-imports-fmt",
       "origin": "wf10 binsize BS2",

@@ -53,7 +53,7 @@ store: it parses, checks, lowers, compiles, links and starts nothing
    (missing, a folder, a file). It holds the answer: the digest of the
    executable's blob in the direct path's store, the bytes `check`
    printed, or a passing test run's output (the test result cache's
-   record, [testing](../testing.md)), which `test` replays with the
+   record, [testing](runtime.md#tests)), which `test` replays with the
    replay note. For `ergo test ./...` it is each package's result in
    order, written only when every package passed and printed nothing on
    stderr, and its inputs include every folder discovery listed, so an
@@ -86,7 +86,7 @@ store: it parses, checks, lowers, compiles, links and starts nothing
    build -work`, `ergo test` with `--count 1`, `--explore`, a schedule
    search or `--receipt`, `ergo test ./...` with `--law` or `--receipt`
    (each package then replays the test result cache,
-   [testing](../testing.md)), a compiler with a process-scoped identity, a
+   [testing](runtime.md#tests)), a compiler with a process-scoped identity, a
    managed Go release not yet installed, and every request with
    `ERGO_BUILD=full`, the reference path, which neither reads nor writes a
    manifest.

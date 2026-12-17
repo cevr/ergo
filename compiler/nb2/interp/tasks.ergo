@@ -1,57 +1,529 @@
 import compiler/nb2/mir
+import option
 import strconv
 
 // touched for MIR (POLY, the task runtime's cells; NB2-TASKS call-abi.md):
-// std/tasks' Set and std/task's Task on the single-task runtime, as
-// compiler/nativert/ergo_task.c runs them: a body runs where it is
-// started, as a frame of the starting fiber (fiber.ergo, extStep: Go, a
-// Set's Go and Transform), to completion, and a defect in it ends the run at once
-// with its own text. INTERIM LIMIT until the scheduler after NB-7a.
+// std/tasks' Set and std/task's Task. On the run queue (fiber.ergo,
+// startTask) ergo_task_spawn's and ergo_set_spawn's body runs first, on a
+// fiber of its own, and a join waits until it has ended; elsewhere (Call,
+// ergo_task_go, ergo_set_go, Transform) a body runs where it is started,
+// as a frame of the starting fiber (extStep), to completion. A defect in
+// a body is contained in its Task cell (status 2, a DefectRecord in the
+// cell) or handled by its Set's policy (FailFast, LogFailures, Restart).
 //
 // A Set's cell (plain interpreter): N 1 once closed, Xs the first failure
-// once one closed it. A Task's cell: N its tag (0 the value, 1 the
-// failure), Xs that value or failure, F 1.0 once its value moved out.
-//   ergo_set_new(descE, kind) h      ergo_set_go(h, body) int: 0 ran, 1 Closed
+// once one closed it; the policy, limit, decide and restarts are Box keys.
+// A Task's cell: N its tag (0 the value, 1 the failure, 2 a defect, 3 the
+// stop, 4 over steps, taskRunning while its fiber runs), Xs that value or
+// failure, a defect's record Box keys. F 1.0 once its value moved out.
+//   ergo_set_new(descE, kind[, limit[, decide]]) h
+//   ergo_set_go(h, body) int: 0 ran, 1 Closed
 //   ergo_set_wait(h) (int, E)        ergo_set_stop(h)     ergo_set_len(h) int
 //   ergo_task_go(body, descT, descE) h
+//   ergo_task_spawn and ergo_set_spawn: ergo_task_go's and ergo_set_go's
+//   words, the body on a fiber of its own; ergo_task_join(h) and
+//   ergo_set_join(h) wait for it on the run queue (waitOn) and do
+//   nothing here, where every body has ended.
 //   ergo_task_exit(h) (int, E)       ergo_task_value(h) T
 //   ergo_tasks_transform(descA, descB, xs, limit, f) (int, []B, E)
 
-// setPolicyDefect is the defect of a Set of another policy than FailFast.
-let setPolicyDefect = "fatal error: nb2: a tasks.Set policy other than FailFast (interim limit until tasks)"
+// setPolicyDefect is the defect of a Set of another policy than FailFast,
+// LogFailures or Restart.
+let setPolicyDefect = "fatal error: nb2: a tasks.Set policy other than FailFast, LogFailures or Restart"
 
 // taskValueDefect is the defect of a second value of a Task, or of one
-// that failed.
+// that failed or defected.
 let taskValueDefect = "fatal error: nb2: task value of a task that did not end with one"
 
 // transformLimit is tasks.Transform's defect for a limit below 1.
 func transformLimit(limit int) string { "panic: tasks.Transform: limit " + strconv.Itoa(limit) + " is less than 1" }
 
+// The status tags of a Task cell are TaskExit's statuses: 0 the value,
+// 1 the typed failure, 2 the contained defect, 3 a stop, 4 over steps.
+let tasksStatusValue = 0
+let tasksStatusFailed = 1
+let tasksStatusDefect = 2
+let tasksStatusStopped = 3
+let tasksStatusOverSteps = 4
+
+// Set policies: tasks.FailFast, tasks.LogFailures, tasks.Restart.
+let tasksPolicyFailFast = 0
+let tasksPolicyLogFailures = 1
+let tasksPolicyRestart = 2
+
+// DefectRecord is a contained defect's report and metadata: the first
+// defect's text and site, the task's site, whether the first defect arose
+// in an exit action, the defect and cause counts, a monotonic occurrence,
+// and an optional typed die payload.
+type DefectRecord {
+	reason       string,
+	site         string,
+	taskSite     string,
+	inExitAction bool,
+	defectCount  int,
+	causeCount   int,
+	occurrence   int,
+	payloadType  int,
+	payload      V,
+}
+
+// RCDefectRecord is DefectRecord under reference counting, its payload a
+// counted rv.
+type RCDefectRecord {
+	reason       string,
+	site         string,
+	taskSite     string,
+	inExitAction bool,
+	defectCount  int,
+	causeCount   int,
+	occurrence   int,
+	payloadType  int,
+	payload      rv,
+}
+
+func tasksNoDefectRecord() DefectRecord {
+	DefectRecord{reason: "", site: "", taskSite: "", inExitAction: false, defectCount: 0, causeCount: 0, occurrence: 0, payloadType: -1, payload: unit()}
+}
+
+func tasksNoRCDefectRecord() RCDefectRecord {
+	RCDefectRecord{reason: "", site: "", taskSite: "", inExitAction: false, defectCount: 0, causeCount: 0, occurrence: 0, payloadType: -1, payload: rvZero()}
+}
+
+// tasksPosText renders a source position as file:line:col, or its
+// declaration name when no file was recorded.
+func tasksPosText(p mir.Pos) string {
+	if p.File == "" {
+		p.Def
+	} else {
+		p.File + ":" + strconv.Itoa(p.Line) + ":" + strconv.Itoa(p.Col)
+	}
+}
+
+// tasksOccPlain and tasksOccRC are the monotonic occurrence numbers of a
+// contained defect; they advance the machine's generation word.
+func tasksOccPlain(m mut Machine) int {
+	m.gen = m.gen + 1
+	m.gen
+}
+
+func tasksOccRC(h mut rcHeap) int {
+	h.gen = h.gen + 1
+	h.gen
+}
+
+func tasksPlainRecordFrom(m mut Machine, reason string, site string, taskSite string, inAction bool, secondaries int, baseSec int) DefectRecord {
+	let n = 1 + secondaries - baseSec
+	let count = if n < 1 { 1 } else { n }
+	DefectRecord{reason: reason, site: site, taskSite: taskSite, inExitAction: inAction, defectCount: count, causeCount: count, occurrence: tasksOccPlain(m), payloadType: -1, payload: unit()}
+}
+
+func tasksRCRecordFrom(h mut rcHeap, reason string, site string, taskSite string, inAction bool, secondaries int, baseSec int) RCDefectRecord {
+	let n = 1 + secondaries - baseSec
+	let count = if n < 1 { 1 } else { n }
+	RCDefectRecord{reason: reason, site: site, taskSite: taskSite, inExitAction: inAction, defectCount: count, causeCount: count, occurrence: tasksOccRC(h), payloadType: -1, payload: rvZero()}
+}
+
+// Box keys of a plain Task's or Set's cell V (past the value keys 0, 1).
+let tasksPlainKeyOutcome = 100
+let tasksPlainKeyPolicy = 101
+let tasksPlainKeyLimit = 102
+let tasksPlainKeyDecide = 103
+let tasksPlainKeyHasDecide = 104
+let tasksPlainKeyRestarts = 105
+let tasksPlainKeyNextMember = 106
+let tasksPlainKeyReason = 110
+let tasksPlainKeySite = 111
+let tasksPlainKeyTaskSite = 112
+let tasksPlainKeyInAction = 113
+let tasksPlainKeyDefectCount = 114
+let tasksPlainKeyCauseCount = 115
+let tasksPlainKeyOccurrence = 116
+let tasksPlainKeyPayloadType = 117
+let tasksPlainKeyPayload = 118
+
+func tasksVInt(n int) V { V{..unit(), N: n} }
+
+func tasksVStr(s string) V { V{..unit(), S: s} }
+
+func tasksBoxGet(v V, key int) V {
+	match v.Box.Get(key) {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		unit()
+	}
+}
+
+func tasksBoxPut(v V, key int, x V) V { V{..v, Box: v.Box.Put(key, x)} }
+
+func tasksPlainRecordPut(v V, rec DefectRecord) V {
+	let mut x = v
+	x = tasksBoxPut(x, tasksPlainKeyReason, tasksVStr(rec.reason))
+	x = tasksBoxPut(x, tasksPlainKeySite, tasksVStr(rec.site))
+	x = tasksBoxPut(x, tasksPlainKeyTaskSite, tasksVStr(rec.taskSite))
+	x = tasksBoxPut(x, tasksPlainKeyInAction, tasksVInt(if rec.inExitAction { 1 } else { 0 }))
+	x = tasksBoxPut(x, tasksPlainKeyDefectCount, tasksVInt(rec.defectCount))
+	x = tasksBoxPut(x, tasksPlainKeyCauseCount, tasksVInt(rec.causeCount))
+	x = tasksBoxPut(x, tasksPlainKeyOccurrence, tasksVInt(rec.occurrence))
+	x = tasksBoxPut(x, tasksPlainKeyPayloadType, tasksVInt(rec.payloadType))
+	x = tasksBoxPut(x, tasksPlainKeyPayload, rec.payload)
+	x
+}
+
+func tasksPlainRecordGet(v V) DefectRecord {
+	DefectRecord{reason: tasksBoxGet(v, tasksPlainKeyReason).S, site: tasksBoxGet(v, tasksPlainKeySite).S, taskSite: tasksBoxGet(v, tasksPlainKeyTaskSite).S, inExitAction: tasksBoxGet(v, tasksPlainKeyInAction).N != 0, defectCount: tasksBoxGet(v, tasksPlainKeyDefectCount).N, causeCount: tasksBoxGet(v, tasksPlainKeyCauseCount).N, occurrence: tasksBoxGet(v, tasksPlainKeyOccurrence).N, payloadType: tasksBoxGet(v, tasksPlainKeyPayloadType).N, payload: tasksBoxGet(v, tasksPlainKeyPayload)}
+}
+
+func tasksTaskPlainCell(status int, payload V, rec DefectRecord) V {
+	if status == tasksStatusValue || status == tasksStatusFailed {
+		return V{..unit(), N: status, Xs: []V{payload}}
+	}
+	let mut v = V{..unit(), N: status, Xs: []V{}}
+	if status == tasksStatusDefect {
+		v = tasksPlainRecordPut(v, rec)
+	}
+	v
+}
+
+func tasksNewTaskCellPlain(m mut Machine, descT int, status int, payload V, rec DefectRecord) V {
+	newCell(m, descT, tasksTaskPlainCell(status, payload, rec))
+}
+
+func tasksStoreTaskCellPlain(m mut Machine, cell int, status int, payload V, rec DefectRecord) {
+	m.cells[cell] = tasksTaskPlainCell(status, payload, rec)
+}
+
+func tasksPlainSetCell(policy int, limit int, decide V, hasDecide bool) V {
+	let mut v = V{..unit(), N: 0, Xs: []V{}}
+	v = tasksBoxPut(v, tasksPlainKeyOutcome, tasksVInt(0))
+	v = tasksBoxPut(v, tasksPlainKeyPolicy, tasksVInt(policy))
+	v = tasksBoxPut(v, tasksPlainKeyLimit, tasksVInt(limit))
+	v = tasksBoxPut(v, tasksPlainKeyDecide, decide)
+	v = tasksBoxPut(v, tasksPlainKeyHasDecide, tasksVInt(if hasDecide { 1 } else { 0 }))
+	v = tasksBoxPut(v, tasksPlainKeyRestarts, tasksVInt(0))
+	v = tasksBoxPut(v, tasksPlainKeyNextMember, tasksVInt(0))
+	v
+}
+
+func tasksNewSetCellPlain(m mut Machine, descE int, policy int, limit int, decide V, hasDecide bool) V {
+	newCell(m, descE, tasksPlainSetCell(policy, limit, decide, hasDecide))
+}
+
+func tasksPlainSetPolicy(m mut Machine, cell int) int { tasksBoxGet(m.cells[cell], tasksPlainKeyPolicy).N }
+
+func tasksPlainSetLimit(m mut Machine, cell int) int { tasksBoxGet(m.cells[cell], tasksPlainKeyLimit).N }
+
+func tasksPlainSetRestarts(m mut Machine, cell int) int { tasksBoxGet(m.cells[cell], tasksPlainKeyRestarts).N }
+
+func tasksPlainSetDecide(m mut Machine, cell int) V { tasksBoxGet(m.cells[cell], tasksPlainKeyDecide) }
+
+func tasksPlainSetHasDecide(m mut Machine, cell int) bool { tasksBoxGet(m.cells[cell], tasksPlainKeyHasDecide).N != 0 }
+
+func tasksPlainSetClosed(m mut Machine, cell int) bool { m.cells[cell].N != 0 }
+
+func tasksPlainSetClose(m mut Machine, cell int) {
+	m.cells[cell] = V{..m.cells[cell], N: 1}
+}
+
+func tasksPlainSetOutcome(m mut Machine, cell int) int { tasksBoxGet(m.cells[cell], tasksPlainKeyOutcome).N }
+
+func tasksPlainSetIncrementRestarts(m mut Machine, cell int) {
+	let v = m.cells[cell]
+	let n = tasksBoxGet(v, tasksPlainKeyRestarts).N + 1
+	m.cells[cell] = tasksBoxPut(v, tasksPlainKeyRestarts, tasksVInt(n))
+}
+
+func tasksPlainSetNextMember(m mut Machine, cell int) int {
+	let v = m.cells[cell]
+	let n = tasksBoxGet(v, tasksPlainKeyNextMember).N
+	m.cells[cell] = tasksBoxPut(v, tasksPlainKeyNextMember, tasksVInt(n+1))
+	n
+}
+
+func tasksPlainSetRecordFailure(m mut Machine, cell int, val V) {
+	let v = m.cells[cell]
+	if tasksBoxGet(v, tasksPlainKeyOutcome).N == 0 {
+		let mut x = V{..v, N: 1, Xs: []V{val}}
+		x = tasksBoxPut(x, tasksPlainKeyOutcome, tasksVInt(1))
+		m.cells[cell] = x
+	}
+}
+
+func tasksPlainSetRecordDefect(m mut Machine, cell int, rec DefectRecord) {
+	let v = m.cells[cell]
+	if tasksBoxGet(v, tasksPlainKeyOutcome).N == 0 {
+		let mut x = tasksPlainRecordPut(v, rec)
+		x = V{..x, N: 1}
+		x = tasksBoxPut(x, tasksPlainKeyOutcome, tasksVInt(2))
+		m.cells[cell] = x
+	}
+}
+
+func tasksPlainSetFailureValue(m mut Machine, cell int) V {
+	let k = m.cells[cell]
+	if xsOf(k).Len() > 0 { xsOf(k)[0] } else { unit() }
+}
+
+func tasksPlainSetDefectRecord(m mut Machine, cell int) DefectRecord {
+	tasksPlainRecordGet(m.cells[cell])
+}
+
+// Entry keys of a counted Task's or Set's cell (entries hold integers).
+let tasksRCKeyOutcome = 0
+let tasksRCKeyLimit = 1
+let tasksRCKeyRestarts = 2
+let tasksRCKeyInAction = 3
+let tasksRCKeyDefectCount = 4
+let tasksRCKeyCauseCount = 5
+let tasksRCKeyOccurrence = 6
+let tasksRCKeyPayloadType = 7
+let tasksRCKeyNextMember = 8
+
+func tasksRCEntryGet(c rcCell, key int) int {
+	for e in c.entries {
+		if e.live && e.k.n == key {
+			return e.v.n
+		}
+	}
+	-1
+}
+
+func tasksRCEntryPut(c rcCell, key int, val int) rcCell {
+	let mut out = []rcMapEntry{}
+	let mut found = false
+	for e in c.entries {
+		if e.live && e.k.n == key {
+			out = out.Append(rcMapEntry{k: rvInt(key), v: rvInt(val), live: true})
+			found = true
+		} else if e.live {
+			out = out.Append(e)
+		}
+	}
+	if !found {
+		out = out.Append(rcMapEntry{k: rvInt(key), v: rvInt(val), live: true})
+	}
+	rcCell{..c, entries: out}
+}
+
+func tasksRCStr(h rcHeap, v rv) string {
+	if v.cell > 0 && v.cell < h.cells.Len() && !h.cells[v.cell].freed {
+		h.cells[v.cell].str
+	} else {
+		""
+	}
+}
+
+func tasksRCFuncType(h rcHeap) int {
+	for i, t in h.p.Types.Types {
+		if t.Kind == mir.KFunc && t.Desc.Drop {
+			return i
+		}
+	}
+	0
+}
+
+func tasksNewTaskCellRC(h mut rcHeap, descT int, descE int, status int, payload rv, rec RCDefectRecord) rv {
+	let mut c = rcCell{kind: rcKindTask, str: "", elems: []rv{}, capTys: []int{}, entries: []rcMapEntry{}, elemTy: status, keyTy: descT, valTy: descE, rc: 1, shared: true, freed: false}
+	if status == tasksStatusValue || status == tasksStatusFailed {
+		let ty = if status == tasksStatusValue { descT } else { descE }
+		c = rcCell{..c, elems: []rv{payload}, capTys: []int{ty}}
+	} else if status == tasksStatusDefect {
+		let rr = allocStr(h, rec.reason)
+		let rs = allocStr(h, rec.site)
+		let rt = allocStr(h, rec.taskSite)
+		let mut es = []rv{rr, rs, rt}
+		let mut ts = []int{mir.TString, mir.TString, mir.TString}
+		if rec.payloadType >= 0 {
+			es = es.Append(rec.payload)
+			ts = ts.Append(rec.payloadType)
+		}
+		c = rcCell{..c, elems: es, capTys: ts}
+		c = tasksRCEntryPut(c, tasksRCKeyInAction, if rec.inExitAction { 1 } else { 0 })
+		c = tasksRCEntryPut(c, tasksRCKeyDefectCount, rec.defectCount)
+		c = tasksRCEntryPut(c, tasksRCKeyCauseCount, rec.causeCount)
+		c = tasksRCEntryPut(c, tasksRCKeyOccurrence, rec.occurrence)
+		c = tasksRCEntryPut(c, tasksRCKeyPayloadType, rec.payloadType)
+	}
+	let id = allocCell(h, c)
+	rv{..rvZero(), cell: id}
+}
+
+func tasksTaskDefectRecordRC(h rcHeap, c rcCell) RCDefectRecord {
+	let reason = if c.elems.Len() > 0 { tasksRCStr(h, c.elems[0]) } else { "" }
+	let site = if c.elems.Len() > 1 { tasksRCStr(h, c.elems[1]) } else { "" }
+	let taskSite = if c.elems.Len() > 2 { tasksRCStr(h, c.elems[2]) } else { "" }
+	let pt = tasksRCEntryGet(c, tasksRCKeyPayloadType)
+	let pay = if pt >= 0 && c.elems.Len() > 3 { c.elems[3] } else { rvZero() }
+	RCDefectRecord{reason: reason, site: site, taskSite: taskSite, inExitAction: tasksRCEntryGet(c, tasksRCKeyInAction) == 1, defectCount: tasksRCEntryGet(c, tasksRCKeyDefectCount), causeCount: tasksRCEntryGet(c, tasksRCKeyCauseCount), occurrence: tasksRCEntryGet(c, tasksRCKeyOccurrence), payloadType: pt, payload: pay}
+}
+
+func tasksNewSetCellRC(h mut rcHeap, descE int, policy int, limit int, decide rv, hasDecide bool) rv {
+	let mut dv = rvZero()
+	let ft = if hasDecide { tasksRCFuncType(*h) } else { mir.TUnit }
+	if hasDecide && decide.cell != 0 {
+		dupCell(h, decide.cell, "set:decide")
+		dv = decide
+	}
+	let mut c = rcCell{kind: rcKindSet, str: "", elems: []rv{rvZero(), dv, rvZero(), rvZero(), rvZero()}, capTys: []int{descE, ft, mir.TString, mir.TString, mir.TString}, entries: []rcMapEntry{}, elemTy: descE, keyTy: 0, valTy: policy, rc: 1, shared: true, freed: false}
+	c = tasksRCEntryPut(c, tasksRCKeyLimit, limit)
+	c = tasksRCEntryPut(c, tasksRCKeyRestarts, 0)
+	c = tasksRCEntryPut(c, tasksRCKeyOutcome, 0)
+	c = tasksRCEntryPut(c, tasksRCKeyNextMember, 0)
+	let id = allocCell(h, c)
+	rv{..rvZero(), cell: id}
+}
+
+func tasksSetPolicyRC(h rcHeap, id int) int { h.cells[id].valTy }
+
+func tasksSetClosedRC(h rcHeap, id int) bool { h.cells[id].keyTy != 0 }
+
+func tasksSetCloseRC(h mut rcHeap, id int) {
+	let c = h.cells[id]
+	h.cells[id] = rcCell{..c, keyTy: 1}
+}
+
+func tasksSetRestartsRC(h rcHeap, id int) int {
+	let n = tasksRCEntryGet(h.cells[id], tasksRCKeyRestarts)
+	if n < 0 { 0 } else { n }
+}
+
+func tasksSetLimitRC(h rcHeap, id int) int {
+	let n = tasksRCEntryGet(h.cells[id], tasksRCKeyLimit)
+	if n < 0 { 0 } else { n }
+}
+
+func tasksSetOutcomeRC(h rcHeap, id int) int {
+	let n = tasksRCEntryGet(h.cells[id], tasksRCKeyOutcome)
+	if n < 0 { 0 } else { n }
+}
+
+func tasksSetIncrementRestartsRC(h mut rcHeap, id int) {
+	let c = h.cells[id]
+	let n = tasksSetRestartsRC(*h, id) + 1
+	h.cells[id] = tasksRCEntryPut(c, tasksRCKeyRestarts, n)
+}
+
+func tasksSetNextMemberRC(h mut rcHeap, id int) int {
+	let c = h.cells[id]
+	let n0 = tasksRCEntryGet(c, tasksRCKeyNextMember)
+	let n = if n0 < 0 { 0 } else { n0 }
+	h.cells[id] = tasksRCEntryPut(c, tasksRCKeyNextMember, n+1)
+	n
+}
+
+func tasksSetRecordFailureRC(h mut rcHeap, id int, ty int, val rv) {
+	if tasksSetOutcomeRC(*h, id) == 0 {
+		let c = h.cells[id]
+		let mut es = c.elems
+		let mut ts = c.capTys
+		if es.Len() == 0 {
+			es = []rv{val}
+			ts = []int{ty}
+		} else {
+			es[0] = val
+			ts[0] = ty
+		}
+		let mut x = rcCell{..c, elems: es, capTys: ts}
+		x = tasksRCEntryPut(x, tasksRCKeyOutcome, 1)
+		h.cells[id] = x
+	} else {
+		dropVal(h, ty, val, "set:first")
+	}
+}
+
+func tasksSetRecordDefectRC(h mut rcHeap, id int, rec RCDefectRecord) {
+	if tasksSetOutcomeRC(*h, id) == 0 {
+		let rr = allocStr(h, rec.reason)
+		let rs = allocStr(h, rec.site)
+		let rt = allocStr(h, rec.taskSite)
+		let c = h.cells[id]
+		let mut es = c.elems
+		if es.Len() < 5 {
+			es = []rv{rvZero(), rvZero(), rvZero(), rvZero(), rvZero()}
+		}
+		es[2] = rr
+		es[3] = rs
+		es[4] = rt
+		let mut x = rcCell{..c, elems: es, keyTy: 1}
+		x = tasksRCEntryPut(x, tasksRCKeyOutcome, 2)
+		x = tasksRCEntryPut(x, tasksRCKeyInAction, if rec.inExitAction { 1 } else { 0 })
+		x = tasksRCEntryPut(x, tasksRCKeyDefectCount, rec.defectCount)
+		x = tasksRCEntryPut(x, tasksRCKeyCauseCount, rec.causeCount)
+		x = tasksRCEntryPut(x, tasksRCKeyOccurrence, rec.occurrence)
+		x = tasksRCEntryPut(x, tasksRCKeyPayloadType, rec.payloadType)
+		h.cells[id] = x
+	} else if rec.payloadType >= 0 {
+		dropVal(h, rec.payloadType, rec.payload, "set:defect")
+	}
+}
+
+func tasksSetDefectRecordRC(h rcHeap, c rcCell) RCDefectRecord {
+	let reason = if c.elems.Len() > 2 { tasksRCStr(h, c.elems[2]) } else { "" }
+	let site = if c.elems.Len() > 3 { tasksRCStr(h, c.elems[3]) } else { "" }
+	let taskSite = if c.elems.Len() > 4 { tasksRCStr(h, c.elems[4]) } else { "" }
+	let pt = tasksRCEntryGet(c, tasksRCKeyPayloadType)
+	RCDefectRecord{reason: reason, site: site, taskSite: taskSite, inExitAction: tasksRCEntryGet(c, tasksRCKeyInAction) == 1, defectCount: tasksRCEntryGet(c, tasksRCKeyDefectCount), causeCount: tasksRCEntryGet(c, tasksRCKeyCauseCount), occurrence: tasksRCEntryGet(c, tasksRCKeyOccurrence), payloadType: pt, payload: rvZero()}
+}
+
+func tasksFailTextRC(h mut rcHeap, ty int, v rv) string {
+	if ty < 0 || ty >= h.p.Types.Types.Len() {
+		return ""
+	}
+	TextOf(h.p.Types, ty, fromRV(h, ty, v), "tasks.Set fail")
+}
+
 func taskExtern(m mut Machine, name string, args []V) V fails Defect {
 	let pair = func(s int, v V) V { V{..unit(), Xs: []V{IntV(s), v}} }
+	if name == "ergo_task_ctx_set" {
+		m.ctx = args[0]
+		return unit()
+	}
+	if name == "ergo_task_ctx_get" {
+		return if m.ctx.N == 0 { unit() } else { try refExtern(m, "ergo_ref_get", []V{m.ctx}) }
+	}
 	if name == "ergo_set_new" {
-		if args[1].N != 0 {
+		let kind = args[1].N
+		if kind < 0 || kind > 2 {
 			fail Defect{Msg: setPolicyDefect}
 		}
-		return newCell(m, args[0].N, V{..unit(), N: 0, Xs: []V{}})
+		let limit = if args.Len() > 2 { args[2].N } else { 0 }
+		let decide = if args.Len() > 3 { args[3] } else { unit() }
+		let hasDecide = args.Len() > 3
+		return tasksNewSetCellPlain(m, args[0].N, kind, limit, decide, hasDecide)
 	}
-	let c = try refCell(*m, args[0], name)
-	let k = m.cells[c]
+	let c = try handleRefCell(m, args[0], name)
+	if name == "ergo_task_join" || name == "ergo_set_join" {
+		return unit()
+	}
 	if name == "ergo_set_wait" {
-		return if xsOf(k).Len() == 0 { pair(0, unit()) } else { pair(1, xsOf(k)[0]) }
+		let outcome = tasksPlainSetOutcome(m, c)
+		if outcome == 2 {
+			let rec = tasksPlainSetDefectRecord(m, c)
+			fail Defect{Msg: rec.reason}
+		}
+		return if outcome == 1 { pair(1, tasksPlainSetFailureValue(m, c)) } else { pair(0, unit()) }
 	}
 	if name == "ergo_set_stop" {
-		m.cells[c] = V{..k, N: 1}
+		tasksPlainSetClose(m, c)
+		fiberStopSet(m, c)
 		return unit()
 	}
 	if name == "ergo_set_len" {
-		return IntV(0)
+		return IntV(if c < m.running.Len() { m.running[c] } else { 0 })
 	}
 	if name == "ergo_task_exit" {
-		return if k.N == 0 { pair(0, unit()) } else { pair(1, xsOf(k)[0]) }
+		let k = m.cells[c]
+		if k.N == tasksStatusValue {
+			return pair(tasksStatusValue, unit())
+		}
+		if k.N == tasksStatusFailed {
+			return pair(tasksStatusFailed, xsOf(k)[0])
+		}
+		return pair(k.N, unit())
 	}
 	if name == "ergo_task_value" {
-		if k.N != 0 || k.F != 0.0 {
+		let k = m.cells[c]
+		if k.N != tasksStatusValue || k.F != 0.0 {
 			fail Defect{Msg: taskValueDefect}
 		}
 		m.cells[c] = V{..k, F: 1.0}
@@ -61,46 +533,261 @@ func taskExtern(m mut Machine, name string, args []V) V fails Defect {
 }
 
 // taskExternRC is the task runtime's operations under reference counting
-// (CheckRC). A Set's cell (rcKindSet): keyTy 1 once closed, elems the
-// first failure (capTys its type) once one closed it. A Task's cell
-// (rcKindTask): elemTy its tag, elems the value or failure it ended with
-// (capTys its type), empty once the value moved out. A body's closure is
-// borrowed: its captures are dup'd for the call, as a Ref's Update does.
+// (CheckRC). A Set's cell (rcKindSet): elemTy the failure type, keyTy 1
+// once closed, valTy the policy, elems [failure, decide, reason, site,
+// taskSite], entries its limit, restarts, outcome and member count. A
+// Task's cell (rcKindTask): elemTy its status, elems its payload or its
+// defect's reason/site/taskSite strings. A body's closure is borrowed:
+// its captures are dup'd for the call, as a Ref's Update does.
 func taskExternRC(h mut rcHeap, name string, args []rv, resTy int) rv fails Defect {
 	let fields = if resTy >= 0 { typeAt(h, resTy).Fields } else { []mir.Field{} }
 	let field = func(i int) int { if fields.Len() > i { fields[i].T } else { mir.TUnit } }
 	let pair = func(s int, v rv) rv { rv{..rvZero(), xs: []rv{rvInt(s), v}} }
+	if name == "ergo_task_ctx_set" {
+		if args[0].cell > 0 {
+			dupCell(h, args[0].cell, "task:ctx")
+		}
+		let old = h.ctx.cell
+		h.ctx = args[0]
+		if old > 0 {
+			dropCell(h, old, "task:ctx")
+		}
+		return rvZero()
+	}
+	if name == "ergo_task_ctx_get" {
+		return if h.ctx.cell == 0 { zeroRV(h.p.Types, resTy) } else { try refExternRC(h, "ergo_ref_get", []rv{h.ctx}, []int{}, resTy) }
+	}
 	if name == "ergo_set_new" {
-		if args[1].n != 0 {
+		let kind = args[1].n
+		if kind < 0 || kind > 2 {
 			fail Defect{Msg: setPolicyDefect}
 		}
-		let id = allocCell(h, rcCell{kind: rcKindSet, str: "", elems: []rv{}, capTys: []int{}, entries: []rcMapEntry{}, elemTy: args[0].n, keyTy: 0, valTy: -1, rc: 1, shared: true, freed: false})
-		return rv{..rvZero(), cell: id}
+		let limit = if args.Len() > 2 { args[2].n } else { 0 }
+		let decide = if args.Len() > 3 { args[3] } else { rvZero() }
+		let hasDecide = args.Len() > 3
+		return tasksNewSetCellRC(h, args[0].n, kind, limit, decide, hasDecide)
 	}
 	let id = args[0].cell
 	if id <= 0 || id >= h.cells.Len() || !checkCellLive(h, id, name) || h.cells[id].kind != rcKindSet && h.cells[id].kind != rcKindTask {
 		fail Defect{Msg: "nb2 interp: \(name) of no task cell"}
 	}
 	let c = h.cells[id]
+	if name == "ergo_task_join" || name == "ergo_set_join" {
+		return rvZero()
+	}
 	if name == "ergo_set_wait" {
-		return if c.elems.Len() == 0 { pair(0, zeroRV(h.p.Types, field(1))) } else { pair(1, dupVal(h, c.elemTy, c.elems[0], name)) }
+		let outcome = tasksSetOutcomeRC(*h, id)
+		if outcome == 2 {
+			let rec = tasksSetDefectRecordRC(*h, c)
+			fail Defect{Msg: rec.reason}
+		}
+		if outcome == 1 {
+			return pair(1, dupVal(h, c.elemTy, c.elems[0], name))
+		}
+		return pair(0, zeroRV(h.p.Types, field(1)))
 	}
 	if name == "ergo_set_stop" {
-		h.cells[id] = rcCell{..c, keyTy: 1}
+		tasksSetCloseRC(h, id)
 		return rvZero()
 	}
 	if name == "ergo_set_len" {
 		return rvInt(0)
 	}
 	if name == "ergo_task_exit" {
-		return if c.elemTy == 0 { pair(0, zeroRV(h.p.Types, field(1))) } else { pair(1, dupVal(h, c.valTy, c.elems[0], name)) }
+		if c.elemTy == tasksStatusFailed {
+			return pair(tasksStatusFailed, dupVal(h, c.valTy, c.elems[0], name))
+		}
+		return pair(c.elemTy, zeroRV(h.p.Types, field(1)))
 	}
 	if name == "ergo_task_value" {
-		if c.elemTy != 0 || c.elems.Len() == 0 {
+		if c.elemTy != tasksStatusValue || c.elems.Len() == 0 {
 			fail Defect{Msg: taskValueDefect}
 		}
 		h.cells[id] = rcCell{..c, elems: []rv{}, capTys: []int{}}
 		return c.elems[0]
 	}
 	fail Defect{Msg: "nb2 interp: no task operation " + name}
+}
+
+// The two programs of InterpContainsFiberDefectWithZeroRCLeak.
+func tasksIns(op uint8, d int, a int, b int, c int, k int, xs []int) mir.Ins {
+	mir.Ins{Op: op, D: d, A: a, B: b, C: c, K: k, F: 0.0, Xs: xs, S: ""}
+}
+
+func tasksExt(name string, d int, xs []int) mir.Ins {
+	mir.Ins{Op: mir.OExt, D: d, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: xs, S: name}
+}
+
+// tasksLawTaskProgram builds Main: a task whose body recurses d frames,
+// each holding live strings and three exit actions (two printing g, the
+// middle printing b then defecting), and the deepest frame raising a
+// defect. Main exits the task (status 2) and returns that status.
+func tasksLawTaskProgram(d int) mir.Program {
+	let mut t = mir.NewTable()
+	let actTy = mir.FuncOf(&t, []int{}, mir.TUnit, false)
+	let bodyTy = mir.FuncOf(&t, []int{}, mir.TInt, false)
+	let taskTy = mir.Handle(&t, "task", mir.TInt)
+	let pairTy = mir.TupleOf(&t, []int{mir.TInt, mir.TUnit})
+	let strs = []string{"x", "g", "b", "die"}
+	let good = mir.NewFunc("good", 0, []int{mir.TString}, mir.TUnit, []int{}, []mir.Ins{
+		tasksIns(mir.OStr, 0, 1, -1, -1, 0, []int{}),
+		tasksExt("println", -1, []int{0}),
+		tasksIns(mir.ODrop, -1, 0, -1, -1, 0, []int{}),
+		tasksIns(mir.ORet, -1, -1, -1, -1, 0, []int{}),
+	}, 0)
+	let bad = mir.NewFunc("bad", 0, []int{mir.TString}, mir.TUnit, []int{}, []mir.Ins{
+		tasksIns(mir.OStr, 0, 2, -1, -1, 0, []int{}),
+		tasksExt("println", -1, []int{0}),
+		tasksIns(mir.ODrop, -1, 0, -1, -1, 0, []int{}),
+		tasksIns(mir.ODefect, -1, 3, -1, -1, 0, []int{}),
+	}, 0)
+	let deep = mir.NewFunc("deep", 2, []int{mir.TInt, mir.TString, mir.TString, mir.TInt, mir.TInt, mir.TInt, actTy, actTy, actTy}, mir.TInt, []int{}, []mir.Ins{
+		tasksExt("ergo_exit_enter", -1, []int{}),
+		tasksIns(mir.OClosure, 6, 0, -1, -1, 0, []int{}),
+		tasksExt("ergo_on_exit", -1, []int{6}),
+		tasksIns(mir.ODrop, -1, 6, -1, -1, 0, []int{}),
+		tasksIns(mir.OClosure, 7, 1, -1, -1, 0, []int{}),
+		tasksExt("ergo_on_exit", -1, []int{7}),
+		tasksIns(mir.ODrop, -1, 7, -1, -1, 0, []int{}),
+		tasksIns(mir.OClosure, 8, 0, -1, -1, 0, []int{}),
+		tasksExt("ergo_on_exit", -1, []int{8}),
+		tasksIns(mir.ODrop, -1, 8, -1, -1, 0, []int{}),
+		tasksIns(mir.OStr, 2, 0, -1, -1, 0, []int{}),
+		tasksIns(mir.OConst, 3, -1, -1, -1, 0, []int{}),
+		tasksIns(mir.OBin, 4, 0, 3, mir.BEq, 0, []int{}),
+		tasksIns(mir.OBranch, -1, 4, 0, 1, 0, []int{}),
+		tasksIns(mir.OLabel, -1, 0, -1, -1, 0, []int{}),
+		tasksIns(mir.ODrop, -1, 1, -1, -1, 0, []int{}),
+		tasksIns(mir.ODrop, -1, 2, -1, -1, 0, []int{}),
+		tasksIns(mir.ODefect, -1, 3, -1, -1, 0, []int{}),
+		tasksIns(mir.OLabel, -1, 1, -1, -1, 0, []int{}),
+		tasksIns(mir.OConst, 3, -1, -1, -1, 1, []int{}),
+		tasksIns(mir.OBin, 5, 0, 3, mir.BSub, 0, []int{}),
+		tasksIns(mir.OCall, 4, 2, -1, -1, 0, []int{5, 1}),
+		tasksIns(mir.ODrop, -1, 2, -1, -1, 0, []int{}),
+		tasksIns(mir.ORet, -1, 4, -1, -1, 0, []int{}),
+	}, 2)
+	let body = mir.NewFunc("body", 0, []int{mir.TString, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		tasksIns(mir.OStr, 0, 0, -1, -1, 0, []int{}),
+		tasksIns(mir.OConst, 1, -1, -1, -1, d, []int{}),
+		tasksIns(mir.OCall, 2, 2, -1, -1, 0, []int{1, 0}),
+		tasksIns(mir.ORet, -1, 2, -1, -1, 0, []int{}),
+	}, 0)
+	let main = mir.NewFunc("Main", 0, []int{mir.TInt, mir.TInt, bodyTy, taskTy, pairTy, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		tasksIns(mir.OTypeDesc, 0, -1, -1, -1, mir.TInt, []int{}),
+		tasksIns(mir.OTypeDesc, 1, -1, -1, -1, mir.TUnit, []int{}),
+		tasksIns(mir.OClosure, 2, 3, -1, -1, 0, []int{}),
+		tasksExt("ergo_task_go", 3, []int{2, 0, 1}),
+		tasksExt("ergo_task_exit", 4, []int{3}),
+		tasksIns(mir.OField, 5, 4, 0, -1, 0, []int{}),
+		tasksIns(mir.ODrop, -1, 3, -1, -1, 0, []int{}),
+		tasksIns(mir.ODrop, -1, 2, -1, -1, 0, []int{}),
+		tasksIns(mir.ORet, -1, 5, -1, -1, 0, []int{}),
+	}, 0)
+	mir.Program{Types: t, Funcs: []mir.Func{good, bad, deep, body, main}, Strs: strs, Entry: 4, Globals: []int{}, Inits: []int{}}
+}
+
+// tasksLawSetProgram builds Main: a task running setDriver, which makes a
+// Set of policy p (0 FailFast, 1 LogFailures, 2 Restart with limit 1, 3
+// Restart with a decide closure that gives up), runs one member that
+// prints m and defects, and waits on the Set. Main exits the task and
+// returns its status.
+func tasksLawSetProgram(p int) mir.Program {
+	let mut t = mir.NewTable()
+	let decideTy = mir.FuncOf(&t, []int{mir.TInt}, mir.TInt, false)
+	let setTy = mir.Handle(&t, "taskset", mir.TUnit)
+	let pairTy = mir.TupleOf(&t, []int{mir.TInt, mir.TUnit})
+	let memTy = mir.FuncOf(&t, []int{}, mir.TUnit, false)
+	let driverTy = mir.FuncOf(&t, []int{}, mir.TInt, false)
+	let taskTy = mir.Handle(&t, "task", mir.TInt)
+	let strs = []string{"m", "die"}
+	let mem = mir.NewFunc("mem", 0, []int{mir.TString}, mir.TUnit, []int{}, []mir.Ins{
+		tasksIns(mir.OStr, 0, 0, -1, -1, 0, []int{}),
+		tasksExt("println", -1, []int{0}),
+		tasksIns(mir.ODrop, -1, 0, -1, -1, 0, []int{}),
+		tasksIns(mir.ODefect, -1, 1, -1, -1, 0, []int{}),
+	}, 0)
+	let decide = mir.NewFunc("decide", 1, []int{mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		tasksIns(mir.OConst, 1, -1, -1, -1, -1, []int{}),
+		tasksIns(mir.ORet, -1, 1, -1, -1, 0, []int{}),
+	}, 0)
+	let mut dcode = []mir.Ins{
+		tasksIns(mir.OTypeDesc, 0, -1, -1, -1, mir.TUnit, []int{}),
+		tasksIns(mir.OConst, 1, -1, -1, -1, if p == 3 { 2 } else { p }, []int{}),
+		tasksIns(mir.OConst, 2, -1, -1, -1, if p == 2 { 1 } else { 0 }, []int{}),
+	}
+	if p == 3 {
+		dcode = dcode.Append(tasksIns(mir.OClosure, 3, 1, -1, -1, 0, []int{}))
+		dcode = dcode.Append(tasksExt("ergo_set_new", 4, []int{0, 1, 2, 3}))
+		dcode = dcode.Append(tasksIns(mir.ODrop, -1, 3, -1, -1, 0, []int{}))
+	} else {
+		dcode = dcode.Append(tasksExt("ergo_set_new", 4, []int{0, 1, 2}))
+	}
+	dcode = dcode.Append(tasksIns(mir.OClosure, 8, 0, -1, -1, 0, []int{}))
+	dcode = dcode.Append(tasksExt("ergo_set_go", 6, []int{4, 8}))
+	dcode = dcode.Append(tasksIns(mir.ODrop, -1, 8, -1, -1, 0, []int{}))
+	dcode = dcode.Append(tasksExt("ergo_set_wait", 5, []int{4}))
+	if p == 1 {
+		dcode = dcode.Append(tasksIns(mir.ODrop, -1, 4, -1, -1, 0, []int{}))
+		dcode = dcode.Append(tasksIns(mir.OConst, 7, -1, -1, -1, 0, []int{}))
+		dcode = dcode.Append(tasksIns(mir.ORet, -1, 7, -1, -1, 0, []int{}))
+	} else {
+		dcode = dcode.Append(tasksIns(mir.OField, 7, 5, 0, -1, 0, []int{}))
+		dcode = dcode.Append(tasksIns(mir.ODrop, -1, 4, -1, -1, 0, []int{}))
+		dcode = dcode.Append(tasksIns(mir.ORet, -1, 7, -1, -1, 0, []int{}))
+	}
+	let driver = mir.Func{..mir.NewFunc("driver", 0, []int{mir.TInt, mir.TInt, mir.TInt, decideTy, setTy, pairTy, mir.TInt, mir.TInt, memTy}, mir.TInt, []int{}, dcode, 0), Code: dcode}
+	let main = mir.NewFunc("Main", 0, []int{mir.TInt, mir.TInt, driverTy, taskTy, pairTy, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		tasksIns(mir.OTypeDesc, 0, -1, -1, -1, mir.TInt, []int{}),
+		tasksIns(mir.OTypeDesc, 1, -1, -1, -1, mir.TUnit, []int{}),
+		tasksIns(mir.OClosure, 2, 2, -1, -1, 0, []int{}),
+		tasksExt("ergo_task_go", 3, []int{2, 0, 1}),
+		tasksExt("ergo_task_exit", 4, []int{3}),
+		tasksIns(mir.OField, 5, 4, 0, -1, 0, []int{}),
+		tasksIns(mir.ODrop, -1, 3, -1, -1, 0, []int{}),
+		tasksIns(mir.ODrop, -1, 2, -1, -1, 0, []int{}),
+		tasksIns(mir.ORet, -1, 5, -1, -1, 0, []int{}),
+	}, 0)
+	mir.Program{Types: t, Funcs: []mir.Func{mem, decide, driver, main}, Strs: strs, Entry: 3, Globals: []int{}, Inits: []int{}}
+}
+
+// InterpContainsFiberDefectWithZeroRCLeak: the counted interpreter
+// contains a defect raised deep in a task's recursion (with live counted
+// locals and exit actions that raise secondary defects while the others
+// still run LIFO), dropping every unwound frame's live local slots and
+// every exit action's cells, so CheckRC ends with 0 live cells and no
+// counting error; the plain interpreter agrees on the status and output.
+// A Set under FailFast, LogFailures, Restart with a limit, and Restart
+// with a giving-up decide contains its member's defect the same way with
+// 0 live cells. Mutants interp-rc-defect-skips-frame-drops.
+law InterpContainsFiberDefectWithZeroRCLeak(depth uint8, policy uint8) {
+	let d = 1 + int(depth%4)
+	let p = int(policy % 4)
+	let progA = tasksLawTaskProgram(d)
+	let mut wantOutA = ""
+	for _ in 0..(d + 1) {
+		wantOutA = wantOutA + "g\nb\ng\n"
+	}
+	let mut ma = New(progA, 2000000)
+	let plainA = Call(&ma, progA.Entry, []V{})
+	let errA = CheckRC(progA, []V{}, valueOf(IntV(2)), wantOutA)
+	assert errA == ""
+	assert plainA.Kind == RValue
+	assert plainA.V.N == 2
+	assert ma.Out.String() == wantOutA
+	assert ma.stackSlots == 0
+	let progB = tasksLawSetProgram(p)
+	let wantStatusB = if p == 1 { 0 } else { 2 }
+	let wantOutB = if p == 2 { "m\nm\n" } else { "m\n" }
+	let mut mb = New(progB, 2000000)
+	let plainB = Call(&mb, progB.Entry, []V{})
+	let logOk = if p == 1 { mb.Err.String() != "" } else { true }
+	let errB = CheckRC(progB, []V{}, valueOf(IntV(wantStatusB)), wantOutB)
+	assert logOk
+	assert errB == ""
+	assert plainB.Kind == RValue
+	assert plainB.V.N == wantStatusB
+	assert mb.Out.String() == wantOutB
+	assert mb.stackSlots == 0
+	true
 }

@@ -40,7 +40,7 @@
       "file": "compiler/obs/memory/memory.ergo",
       "decl": "Append",
       "from": "segments: o.Value.segments + text}",
-      "to": "segments: o.Value.segments}",
+      "to": "segments: o.Value.segments + text[0:0]}",
       "rule": "An appended segment reads back after the object's others.",
       "anchor": {"tests": ["compiler/obs/memory:law:obs.Store.SegmentsReadBack"]},
       "killers": ["compiler/obs/memory:law:obs.Store.SegmentsReadBack"]
@@ -50,8 +50,8 @@
       "origin": "wf10 OBS-API",
       "file": "compiler/obs/file/file.ergo",
       "decl": "Append",
-      "from": "\tfs.AppendFile(s.files, s.dir+\"/\"+string(id)+\"/segments\", obs.Encode(seg)) catch {\n",
-      "to": "\tfs.WriteFile(s.files, s.dir+\"/\"+string(id)+\"/segments\", obs.Encode(seg)) catch {\n",
+      "from": "\ts.files.AppendFile(s.dir+\"/\"+string(id)+\"/segments\", seg.Encode()) catch {\n",
+      "to": "\ts.files.WriteFile(s.dir+\"/\"+string(id)+\"/segments\", seg.Encode()) catch {\n",
       "rule": "A writer appends segments and never rewrites one: every appended segment reads back from the disk.",
       "anchor": {"tests": ["compiler/obs/file:law:obs.Store.SegmentsReadBack"]},
       "killers": ["compiler/obs/file:law:obs.Store.SegmentsReadBack"]
@@ -73,7 +73,7 @@
       "file": "compiler/obs/hostview.ergo",
       "decl": "host",
       "from": "\t\trows = rows.Append(StoreRow{..u, Cap: cap})\n",
-      "to": "",
+      "to": "\t\tlet _ = u\n",
       "rule": "The view host names the store's bytes by kind.",
       "anchor": {"tests": ["compiler/obs/memory:law:obs.Observe.HostAnswersAlone"]},
       "killers": ["compiler/obs/memory:law:obs.Observe.HostAnswersAlone"]
@@ -95,7 +95,7 @@
       "file": "compiler/obs/host/host.ergo",
       "decl": "Globals",
       "from": "\t\tif !words && (a == \"--json\" || a == \"--yes\") {\n",
-      "to": "\t\tif a == \"--json\" || a == \"--yes\" {\n",
+      "to": "\t\tif (!words || true) && (a == \"--json\" || a == \"--yes\") {\n",
       "rule": "A --json after \"--\" is a word of the command, not the global flag.",
       "anchor": {"tests": ["compiler/obs/host:law:GlobalsKeepTheWords"]},
       "killers": ["compiler/obs/host:law:GlobalsKeepTheWords"]
@@ -108,8 +108,7 @@
       "from": "\t\tlet leaf = slot(s.Chain[0].Fn, n)\n",
       "to": "\t\tlet leaf = slot(s.Chain[s.Chain.Len()-1].Fn, n)\n",
       "rule": "A sample's instructions are its leaf's own (Self), so hotspots names the function that ran them, never the entry that called it.",
-      "killers": ["cmd/ergo:TestRecordExportsPprof"],
-      "gap": "not-run-crunch"
+      "killers": ["compiler/obs:law:HotspotsAttributesSelfToChainLeaf"]
     },
     {
       "name": "obs-hotspots-least-first",
@@ -140,9 +139,8 @@
       "decl": "PprofProto",
       "from": "\tout = msg(out, 1, field(field([]byte{}, 1, instrId), 2, countId))\n",
       "to": "\tout = msg(out, 1, field(field([]byte{}, 1, samplesId), 2, countId))\n",
-      "rule": "The export's second sample value is instructions, as pprof readers name it; compiler/obs's own reader skips the types, so only profmd's read catches it.",
-      "killers": ["cmd/ergo:TestRecordExportsPprof"],
-      "gap": "not-run-crunch"
+      "rule": "The export's second sample value is instructions, as pprof readers name it; compiler/obs's own reader skips the types, so the law reads the sample_type names from the string table.",
+      "killers": ["compiler/obs:law:PprofProtoDeclaresSamplesAndInstructionsValueTypes"]
     },
     {
       "name": "obs-regions-count-backwards",
@@ -231,6 +229,17 @@
       "rule": "A string cell's k-th byte is its eight bits at 8k, never a fault.",
       "anchor": {"tests": ["compiler/obs:law:ProfileSegmentsRoundTrip"]},
       "killers": ["compiler/obs:law:ProfileSegmentsRoundTrip"]
+    },
+    {
+      "name": "obs-record-split-args",
+      "origin": "BENCH-EVIDENCE-TOOLS-RUN-WITHOUT-GO",
+      "file": "compiler/obs/recordview.ergo",
+      "decl": "recordviewSplit",
+      "from": "\t\t\targs = args.Append(w)\n",
+      "to": "\t\t\targs = args.Append(\"\")\n",
+      "rule": "record keeps each word after the program as one of its arguments, with or without --.",
+      "anchor": {"tests": ["compiler/obs:law:RecordviewSplitKeepsTheProgramAndArguments"]},
+      "killers": ["compiler/obs:law:RecordviewSplitKeepsTheProgramAndArguments"]
     }
   ]
 }

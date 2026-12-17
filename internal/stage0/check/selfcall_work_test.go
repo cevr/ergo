@@ -562,6 +562,40 @@ func checkWithTypeBudget(t *testing.T, src string, limit *int, infer bool) ([]Di
 	return c.sorted(), c
 }
 
+// TestTypeBudgetSameUnderFix is the smallest repro of a fix-only refusal:
+// ergo fix's old-rule probe (lawProvider, legacyRecord set) was charged to
+// the checked package's type budget, so std tasks, within its budget under
+// ergo check, gave S108 under ergo fix --check of examples/pipeline
+// (main 522, 523). A package checked at exactly its budget passes with the
+// probe on.
+//
+// Mutant it alone kills (ledger: internal/stage0/check):
+// check-fix-probe-charges-no-budget.
+func TestTypeBudgetSameUnderFix(t *testing.T) {
+	const src = `type Op {
+	Get() int,
+	law Ok() { Get() >= 0 },
+}
+
+type A { n int }
+type B { s string }
+type C { a A, b B }
+
+func Get(c C) int { c.a.n }
+`
+	diags, c := checkWithTypeBudget(t, src, nil, false)
+	if len(diags) != 0 {
+		t.Fatalf("diags: %v", diags)
+	}
+	limit := c.types.work
+	restore := RecordLegacyWithSite(func(LegacyPair, string) {})
+	diags, _ = checkWithTypeBudget(t, src, &limit, false)
+	restore()
+	if n := typeRefusals(diags); n != 0 {
+		t.Fatalf("under ergo fix, a package checked within its type budget (%d) was refused: %v", limit, diags)
+	}
+}
+
 func typeRefusals(diags []Diagnostic) int {
 	n := 0
 	for _, d := range diags {
@@ -575,14 +609,16 @@ func typeRefusals(diags []Diagnostic) int {
 func TestTypeBudgetHeadroom(t *testing.T) {
 	var files []string
 	for _, pattern := range []string{
-		"testdata/fixtures/*/*.ergo",
-		"testdata/classf/*.ergo",
-		"testdata/totality/*.ergo",
-		"../testdata/*.ergo",
-		"../testdata/*/*.ergo",
-		"../syntax/testdata/corpus/*/*.ergo",
-		"../syntax/testdata/corpus/*/*/*.ergo",
-		"../fixtures/testdata/migrated/*.ergo",
+		"../../../conformance/check/accept/check/fixtures/*/*.ergo",
+		"../../../conformance/check/reject/negative/*.ergo",
+		"../../../conformance/check/accept/check/classf/*.ergo",
+		"../../../conformance/check/accept/check/totality/*.ergo",
+		"../../../conformance/check/accept/stage0/*.ergo",
+		"../../../conformance/check/probes/*.ergo",
+		"../../../conformance/check/reject/*.ergo",
+		"../../../conformance/check/syntax/corpus/*/*.ergo",
+		"../../../conformance/check/syntax/corpus/*/*/*.ergo",
+		"../../../conformance/check/accept/fixtures/migrated/*.ergo",
 	} {
 		m, _ := filepath.Glob(pattern)
 		files = append(files, m...)

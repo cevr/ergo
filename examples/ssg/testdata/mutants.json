@@ -1,0 +1,125 @@
+{
+  "about": "ssg's mutant ledger: template if, loop scope, failure lines and include cycles, front matter, markup escaping, the escape oracle, and writing pages.",
+  "mutants": [
+    {
+      "name": "site-if-shows-empty-list",
+      "origin": "wf10 TESTS-EXAMPLES-SSG-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/ssg/site/render.ergo",
+      "decl": "truthy",
+      "from": "l.Items.Len() > 0",
+      "to": "l.Items.Len() >= 0",
+      "rule": "An if hides its body for an empty list (law IfShowsItsBodyForText).",
+      "killers": [
+        "examples/ssg/site:law:IfShowsItsBodyForText"
+      ]
+    },
+    {
+      "name": "site-loop-variable-never-hides",
+      "origin": "wf10 TESTS-EXAMPLES-SSG-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/ssg/site/render.ergo",
+      "decl": "find",
+      "from": "if b.Name == name {",
+      "to": "if b.Name == name && false {",
+      "rule": "A for's variable hides an outer one of its name inside the body (law LoopVariableHidesAndEnds).",
+      "killers": [
+        "examples/ssg/site:law:LoopVariableHidesAndEnds"
+      ]
+    },
+    {
+      "name": "site-tag-line-skips-text-lines",
+      "origin": "wf10 TESTS-EXAMPLES-SSG-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/ssg/site/template.ergo",
+      "decl": "tokens",
+      "from": "line = line + strings.Count(before, \"\\n\")",
+      "to": "line = line + strings.Count(before, \"\\r\")",
+      "rule": "A failure names the line of its tag, counting the lines of the text before it (law FailuresNameTheirLine).",
+      "killers": [
+        "examples/ssg/site:law:FailuresNameTheirLine"
+      ]
+    },
+    {
+      "name": "site-include-cycle-drops-repeat",
+      "origin": "wf10 TESTS-EXAMPLES-SSG-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/ssg/site/render.ergo",
+      "decl": "nodes",
+      "from": "return IncludeCycle{Chain: chain.Append(inc.Name)}",
+      "to": "return IncludeCycle{Chain: chain}",
+      "rule": "An include cycle names the chain from main to the template included again (law IncludeCycleNamesTheChain).",
+      "killers": [
+        "examples/ssg/site:law:IncludeCycleNamesTheChain"
+      ]
+    },
+    {
+      "name": "site-title-of-plain-page-empty",
+      "origin": "wf10 TESTS-EXAMPLES-SSG-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/ssg/site/build.ergo",
+      "decl": "TitleOf",
+      "from": "p.Path",
+      "to": "\"\"",
+      "rule": "A page with no title in its front matter is titled by its path (law FrontMatterIsRead).",
+      "killers": [
+        "examples/ssg/site:law:FrontMatterIsRead"
+      ]
+    },
+    {
+      "name": "site-bad-front-matter-line-off-by-one",
+      "origin": "wf10 TESTS-EXAMPLES-SSG-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/ssg/site/page.ergo",
+      "decl": "ParsePage",
+      "from": "return BadFrontMatter{Path: path, Line: i + 1, Text: line}",
+      "to": "return BadFrontMatter{Path: path, Line: i, Text: line}",
+      "rule": "A line of front matter that is not key: value fails with its own line, from 1 (law BadFrontMatterNamesTheLine).",
+      "killers": [
+        "examples/ssg/site:law:BadFrontMatterNamesTheLine"
+      ]
+    },
+    {
+      "name": "site-markup-heading-unescaped",
+      "origin": "wf10 TESTS-EXAMPLES-SSG-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/ssg/site/page.ergo",
+      "decl": "Markup",
+      "from": "out = out.Append(\"<h1>\" + html.Escape(strings.TrimPrefix(block[0], \"# \")) + \"</h1>\")",
+      "to": "out = out.Append(\"<h1>\" + strings.TrimPrefix(block[0], \"# \") + \"</h1>\")",
+      "rule": "Markup escapes the text of every block, a heading's too (law MarkupEscapesAndBlocks).",
+      "killers": [
+        "examples/ssg/site:law:MarkupEscapesAndBlocks"
+      ]
+    },
+    {
+      "name": "site-inert-lets-lt-through",
+      "origin": "wf10 TESTS-EXAMPLES-SSG-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/ssg/site/escape.ergo",
+      "decl": "Inert",
+      "from": "if strings.Contains(s, \"<\") || strings.Contains(s, \">\")",
+      "to": "if strings.Contains(s, \">\")",
+      "rule": "Inert refuses every markup byte, so EscapingIsTotal cannot pass a check that lets one through (law SpiceReachesEveryMarkupByte).",
+      "killers": [
+        "examples/ssg/site:law:SpiceReachesEveryMarkupByte"
+      ]
+    },
+    {
+      "name": "files-write-drops-text",
+      "origin": "wf10 TESTS-EXAMPLES-SSG-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/ssg/files/files.ergo",
+      "decl": "Write",
+      "from": "fs.Writes.WriteFile(path, o.Text)",
+      "to": "fs.Writes.WriteFile(path, \"\")",
+      "rule": "Write writes each output's text whole under its path (law WriteMakesFolders); the recorded case write reads stdout only.",
+      "killers": [
+        "examples/ssg/files:law:WriteMakesFolders"
+      ]
+    },
+    {
+      "name": "files-write-blocked-folder-names-file",
+      "origin": "wf10 TESTS-EXAMPLES-SSG-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/ssg/files/files.ergo",
+      "decl": "Write",
+      "from": "return Unwritable{Path: dir, Reason: f.Reason}",
+      "to": "return Unwritable{Path: path, Reason: f.Reason}",
+      "rule": "A folder that cannot be made fails Unwritable naming that folder, not the file under it (test WriteOverAFileFails).",
+      "killers": [
+        "examples/ssg/files:WriteOverAFileFails"
+      ]
+    }
+  ]
+}

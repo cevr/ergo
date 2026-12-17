@@ -1,7 +1,7 @@
 // schemabench holds std jsonschema's counted probe (wf10 JS0), with a hand
 // Go twin in ../../testdata/control and a floor in ../../testdata/floor;
-// the workload is ../../conforms (go run ./scripts/opcount -control
-// -rounds 5 benchmarks/jsonschema/conforms).
+// the workload is ../../conforms (ergo record of the native-route binary on
+// benchmarks/jsonschema/conforms).
 //
 //	schemabench bench conforms N
 //

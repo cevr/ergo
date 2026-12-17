@@ -5,9 +5,9 @@
       "name": "kmeans-mean-rounds-down", "origin": "corpus wave HP1",
       "file": "examples/kmeans/cluster/assign.ergo",
       "from": "math.FloorDiv(2*s.Total[j*Dims+d]+n, 2*n)",
-      "to": "floorDiv(s.Total[j*Dims+d], n)",
+      "to": "math.FloorDiv(s.Total[j*Dims+d], n)",
       "rule": "A mean rounds to the nearest integer, half up; rounding down can leave a centroid farther from its points than the old one.",
-      "anchor": {"tests": ["examples:kmeans"]}, "killers": ["cmd/ergo:TestKmeansAgreesWithControl"]
+      "anchor": {"tests": ["examples/kmeans/cluster:UpdateRoundsHalfUp"]}, "killers": ["examples/kmeans/cluster:UpdateRoundsHalfUp"]
     },
     {
       "name": "kmeans-last-of-equals-wins", "origin": "corpus wave HP1",
@@ -15,7 +15,7 @@
       "from": "\t\tif d < bestDist {\n\t\t\tbest = j",
       "to": "\t\tif d <= bestDist {\n\t\t\tbest = j",
       "rule": "Of equally near centroids, a point goes to the first.",
-      "anchor": {"tests": ["examples:kmeans"]}, "killers": ["examples:kmeans", "cmd/ergo:TestKmeansAgreesWithControl"]
+      "anchor": {"tests": ["examples:kmeans"]}, "killers": ["examples:kmeans"]
     },
     {
       "name": "kmeans-merge-drops-inertia", "origin": "corpus wave HP1",
@@ -31,7 +31,7 @@
       "from": "if acc > u {",
       "to": "if acc >= u {",
       "rule": "The draw u is below the total weight, and the point picked is the first whose running weight passes u: a point of weight 0 is never picked.",
-      "anchor": {"tests": ["examples:kmeans"]}, "killers": ["cmd/ergo:TestKmeansAgreesWithControl"]
+      "anchor": {"tests": ["examples/kmeans/cluster:SeedPicksFirstPastTheDraw"]}, "killers": ["examples/kmeans/cluster:SeedPicksFirstPastTheDraw"]
     },
     {
       "name": "kmeans-one-round-too-many", "origin": "corpus wave HP1",
@@ -39,7 +39,7 @@
       "from": "} else if it.Round >= it.Max {",
       "to": "} else if it.Round > it.Max {",
       "rule": "A run stops after at most ROUNDS rounds.",
-      "anchor": {"tests": ["examples:kmeans"]}, "killers": ["examples:kmeans", "cmd/ergo:TestKmeansAgreesWithControl"]
+      "anchor": {"tests": ["examples:kmeans"]}, "killers": ["examples:kmeans"]
     },
     {
       "name": "kmeans-empty-cluster-resets", "origin": "corpus wave HP1",
@@ -47,7 +47,7 @@
       "from": "\t\t\tnext = next.Append(cents[j])",
       "to": "\t\t\tnext = next.Append(Point{})",
       "rule": "A centroid with no point stays where it is.",
-      "anchor": {"tests": ["examples:kmeans"]}, "killers": ["cmd/ergo:TestKmeansAgreesWithControl"]
+      "anchor": {"tests": ["examples/kmeans/cluster:UpdateKeepsEmptyCentroid"]}, "killers": ["examples/kmeans/cluster:UpdateKeepsEmptyCentroid"]
     },
     {
       "name": "kmeans-split-drops-last-chunk", "origin": "corpus wave HP1",
@@ -55,7 +55,7 @@
       "from": "\tfor i in 0..parts {",
       "to": "\tfor i in 0..parts-1 {",
       "rule": "The chunks cover every point once.",
-      "anchor": {"tests": ["examples:kmeans"]}, "killers": ["examples:kmeans", "cmd/ergo:TestKmeansAgreesWithControl"]
+      "anchor": {"tests": ["examples:kmeans"]}, "killers": ["examples:kmeans"]
     }
   ]
 }

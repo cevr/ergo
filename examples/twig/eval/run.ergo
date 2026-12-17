@@ -1,4 +1,6 @@
+import bits
 import math
+import rand
 import strings
 import twig/resolve
 import twig/syntax
@@ -284,6 +286,48 @@ func Binary(op syntax.BinOp, l Value, r Value, at Pos) Value fails RunError {
 		}
 	case (_, _):
 		mismatch(op, l, r, at)
+	}
+}
+
+// StringLeAgreesWithModel: print prints the host's <= for two drawn
+// strings, true for equal ones: the first draw compares a string with
+// itself.
+law StringLeAgreesWithModel(seed int) {
+	with context { rand.Random: rand.Seeded(bits.Unsigned64(int64(seed))) } {
+		for i in 0..20 {
+			let a = pickString()
+			let mut b = pickString()
+			if i == 0 {
+				b = a
+			}
+			let (out, finished) = runSource("print(\"\(a)\" <= \"\(b)\")\n")
+			if !finished || out != boolText(a <= b)+"\n" {
+				return false
+			}
+		}
+		true
+	}
+}
+
+// OrShortCircuits: print prints its left side when it is true, without
+// running its right side: the first draw's left side is true, and its
+// right side is a call that prints before it returns.
+law OrShortCircuits(seed int) {
+	with context { rand.Random: rand.Seeded(bits.Unsigned64(int64(seed))) } {
+		for i in 0..20 {
+			let mut l = rand.Random.IntN(2) == 0
+			let r = rand.Random.IntN(2) == 0
+			if i == 0 {
+				l = true
+			}
+			let src = "fn boom() {\n\tprint(\"ran\")\n\treturn \(boolText(r))\n}\nprint(\(boolText(l)) or boom())\n"
+			let (out, finished) = runSource(src)
+			let want = if l { "true\n" } else { "ran\n" + boolText(r) + "\n" }
+			if !finished || out != want {
+				return false
+			}
+		}
+		true
 	}
 }
 

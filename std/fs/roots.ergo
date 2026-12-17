@@ -2,7 +2,8 @@ import os
 import strings
 
 // The native rows of fs's HostRoot (native.externs: FSOpenRoot, whose row
-// carries the acquire attribute, and HostRoot.ReadFile, ReadDir and Stat;
+// carries the acquire attribute, and HostRoot.ReadFile, ReadDir, Stat,
+// Lstat, Remove and RemoveAll;
 // HostRoot.Name is a c row): Ergo bodies over the host primitives, each
 // answering what its Go binding answers. A step out of the root comes from
 // the primitive as -1 with os.Root's own text, "path escapes from parent",
@@ -38,9 +39,40 @@ func rootReadDir(r HostRoot, path string) []string fails NotFound | Denied | Fai
 
 // rootStat is r.Stat(path): Info named by path's last element.
 func rootStat(r HostRoot, path string) Info fails NotFound | Denied | Failed | Escapes {
-	let (size, mode, e, reason) = rawRootStat(r, path)
+	let (size, mode, e, reason) = rawRootStat(r, path, true)
 	try rootFails(path, e, reason)
 	try statOf(path, size, mode, 0)
+}
+
+// rootLstat is r.Lstat(path): Info of path itself, named by its last
+// element.
+func rootLstat(r HostRoot, path string) Info fails NotFound | Denied | Failed | Escapes {
+	let (size, mode, e, reason) = rawRootStat(r, path, false)
+	try rootFails(path, e, reason)
+	try statOf(path, size, mode, 0)
+}
+
+// rootRemove is r.Remove(path).
+func rootRemove(r HostRoot, path string) fails NotFound | Denied | Failed | Escapes {
+	let (e, reason) = rawRootRemove(r, path)
+	try rootFails(path, e, reason)
+}
+
+// rootRemoveAll is r.RemoveAll(path). The primitive answers nothing at
+// path as no failure already, as Go's os.Root.RemoveAll does; a NotFound
+// is no failure here either.
+func rootRemoveAll(r HostRoot, path string) fails Denied | Failed | Escapes {
+	let (e, reason) = rawRootRemoveAll(r, path)
+	rootFails(path, e, reason) catch {
+	case NotFound:
+		return
+	case Denied as d:
+		return d
+	case Failed as f:
+		return f
+	case Escapes as x:
+		return x
+	}
 }
 
 // rootFails is a root primitive's failure e and reason at path: Escapes
@@ -56,7 +88,9 @@ extern go github.com/cevr/ergo/runtime/v1.FSHostOpenRoot func rawOpenRoot(dir st
 extern go github.com/cevr/ergo/runtime/v1.FSHostRootOpenRoot func rawRootOpenRoot(parent HostRoot, dir string) (HostRoot, int, string)
 extern go github.com/cevr/ergo/runtime/v1.FSHostRootReadFile func rawRootReadFile(r HostRoot, path string) (string, int, string)
 extern go github.com/cevr/ergo/runtime/v1.FSHostRootReadDir func rawRootReadDir(r HostRoot, path string) ([]string, int, string)
-extern go github.com/cevr/ergo/runtime/v1.FSHostRootStat func rawRootStat(r HostRoot, path string) (int, int, int, string)
+extern go github.com/cevr/ergo/runtime/v1.FSHostRootStat func rawRootStat(r HostRoot, path string, follow bool) (int, int, int, string)
+extern go github.com/cevr/ergo/runtime/v1.FSHostRootRemove func rawRootRemove(r HostRoot, path string) (int, string)
+extern go github.com/cevr/ergo/runtime/v1.FSHostRootRemoveAll func rawRootRemoveAll(r HostRoot, path string) (int, string)
 
 // rootAgreement is RootAgreesWithGo's verdict: what HostRoot's Go
 // bindings and its bodies answered over the same tree, as text. Its work
@@ -73,7 +107,10 @@ type rootAgreement {
 	// longer than a name. Opening, as openRootOf gives it, agrees for a
 	// file, nothing, a link to a folder, a folder, the empty path and a
 	// folder removed between the open and the first read; Name is the
-	// folder opened.
+	// folder opened. Lstat agrees on every read path; Remove and RemoveAll
+	// agree, the tree they leave included, over twin trees with links in,
+	// up, out, absolute and to nowhere, by paths that leave, that are
+	// empty, ".", or end in "." or "/", through a link, and on a link.
 	law RootAgreesWithGo() {
 		let (viaGo, viaBody) = rootAgreement.RootTexts()
 		assert viaGo == viaBody
@@ -84,6 +121,13 @@ type rootAgreement {
 type rootVerdict { viaGo string, viaBody string } implements rootAgreement
 
 func RootTexts(v rootVerdict) (string, string) { (v.viaGo, v.viaBody) }
+
+// onTestRootWrites binds RootWrites to the case folder's HostRoot, so
+// RootWrites' laws run on the host's remover: a removal that leaves the
+// root touches the folders beside the case's, which the law forbids.
+let onTestRootWrites = context fails NotFound | Denied | Failed needs TestAmbient {
+	RootWrites: try OpenTestRoot(TestRootFolder(), "."),
+}
 
 let onRootAgreement = context fails NotFound | Denied | Failed | Escapes | Exists needs TestAmbient {
 	rootAgreement: try checkRootAgreement(),
@@ -130,7 +174,7 @@ func checkRootAgreement() rootVerdict fails NotFound | Denied | Failed | Escapes
 			"open \(g.Name())"
 		})
 		if dir == "gone" && oe == 0 {
-			try Remove(h, dir)
+			try h.Remove(dir)
 			viaGo = viaGo + "\n" + rootOutcome(func() string fails NotFound | Denied | Failed | Escapes { strings.Join(try sub.ReadDir("."), ",") })
 			viaBody = viaBody + "\n" + rootOutcome(func() string fails NotFound | Denied | Failed | Escapes { strings.Join(try rootReadDir(sub, "."), ",") })
 		}
@@ -144,8 +188,126 @@ func checkRootAgreement() rootVerdict fails NotFound | Denied | Failed | Escapes
 		viaBody = viaBody + "\n" + rootOutcome(func() string fails NotFound | Denied | Failed | Escapes { strings.Join(try rootReadDir(root, p), ",") })
 		viaGo = viaGo + "\n" + rootOutcome(func() string fails NotFound | Denied | Failed | Escapes { infoText(try root.Stat(p)) })
 		viaBody = viaBody + "\n" + rootOutcome(func() string fails NotFound | Denied | Failed | Escapes { infoText(try rootStat(root, p)) })
+		viaGo = viaGo + "\n" + rootOutcome(func() string fails NotFound | Denied | Failed | Escapes { infoText(try root.Lstat(p)) })
+		viaBody = viaBody + "\n" + rootOutcome(func() string fails NotFound | Denied | Failed | Escapes { infoText(try rootLstat(root, p)) })
+	}
+	// Removal: twin trees a and b, each a root r with links in, up, out
+	// and to nowhere, beside a file outside it. Go's bindings remove
+	// below a's root and the bodies below b's, in one order; after each
+	// removal both trees, the outside included, read the same.
+	for side in []string{"a", "b"} {
+		for d in []string{side, side + "/r", side + "/r/d", side + "/r/e", side + "/r/e/f"} {
+			try Mkdir(h, d, PrivateDir())
+		}
+		try WriteFile(h, side+"/outside", "secret")
+		try WriteFile(h, side+"/r/f", "inside")
+		try WriteFile(h, side+"/r/d/g", "deep")
+		try WriteFile(h, side+"/r/e/f/h", "deeper")
+		let sideLinks = [][]string{[]string{"f", "r/l"}, []string{"d", "r/ld"}, []string{"../outside", "r/out"}, []string{TestFolder() + "/" + side + "/outside", "r/abs"}, []string{"loop", "r/loop"}, []string{"nope", "r/dang"}, []string{"..", "r/e/up"}, []string{"../../../outside", "r/e/f/out"}, []string{"../..", "r/e/f/top"}}
+		for link in sideLinks {
+			try Symlink(h, link[0], side+"/"+link[1])
+		}
+	}
+	let (ra, _, _) = rawRootOpenRoot(base, "a/r")
+	let (rb, _, _) = rawRootOpenRoot(base, "b/r")
+	let removals = [][]string{[]string{"Remove", "../outside"}, []string{"RemoveAll", "../outside"}, []string{"Remove", "/f"}, []string{"RemoveAll", "/f"}, []string{"RemoveAll", "abs/x"}, []string{"Remove", "out/x"}, []string{"Remove", ""}, []string{"RemoveAll", ""}, []string{"RemoveAll", "/"}, []string{"Remove", "."}, []string{"RemoveAll", "."}, []string{"RemoveAll", "d/."}, []string{"Remove", "nope"}, []string{"RemoveAll", "nope"}, []string{"RemoveAll", "nope/x"}, []string{"Remove", "f/"}, []string{"RemoveAll", "f/x"}, []string{"Remove", "dang/"}, []string{"Remove", "d"}, []string{"Remove", "out"}, []string{"Remove", "abs"}, []string{"Remove", "ld/g"}, []string{"RemoveAll", "ld/"}, []string{"Remove", "l"}, []string{"Remove", "loop"}, []string{"RemoveAll", "e/f/out"}, []string{"RemoveAll", "e"}, []string{"Remove", "f"}, []string{"RemoveAll", "dang"}, []string{"RemoveAll", "d/.."}}
+	for op in removals {
+		let p = op[1]
+		viaGo = viaGo + "\n" + op[0] + " " + rootOutcome(func() string fails NotFound | Denied | Failed | Escapes {
+			if op[0] == "Remove" {
+				try ra.Remove(p)
+			} else {
+				try ra.RemoveAll(p)
+			}
+			"removed"
+		}) + "\n" + try treeText(h, "a", "")
+		viaBody = viaBody + "\n" + op[0] + " " + rootOutcome(func() string fails NotFound | Denied | Failed | Escapes {
+			if op[0] == "Remove" {
+				try rootRemove(rb, p)
+			} else {
+				try rootRemoveAll(rb, p)
+			}
+			"removed"
+		}) + "\n" + try treeText(h, "b", "")
 	}
 	rootVerdict{viaGo: viaGo, viaBody: viaBody}
+}
+
+// treeText is what is below dir/rel, links not followed: each entry's
+// path below dir, a directory's with a final "/" and its own entries
+// after it.
+func treeText(h Host, dir string, rel string) string fails NotFound | Denied | Failed {
+	let mut text = ""
+	let at = if rel == "" { dir } else { dir + "/" + rel }
+	for name in try h.ReadDir(at) {
+		let p = if rel == "" { name } else { rel + "/" + name }
+		let info = try h.Lstat(dir + "/" + p)
+		if info.Dir {
+			text = text + " " + p + "/" + try treeText(h, dir, p)
+		} else {
+			text = text + " " + p
+		}
+	}
+	text
+}
+
+// rootRemoveCases is RootRemoveAllCases' verdict: what HostRoot's
+// RemoveAll did to six trees below the case folder, and what Go 1.27's
+// os.Root.RemoveAll was measured to do to them, as text.
+type rootRemoveCases {
+	RemoveTexts() (string, string),
+	// RootRemoveAllCases: RemoveAll resolves its path once and removes
+	// below the descriptor it reached, as Go's does, so on a root r with
+	// x/d/f, a/b/g, d, the links ld -> a/b, x/ld -> ../a/b and lx -> x,
+	// and e holding a link to a file and one to a folder outside r:
+	// "d/.." empties r and is Failed "invalid argument"; "x/d/.." and
+	// "lx/d/.." remove x (lx stays); "ld/.." and "x/ld/.." remove a (the
+	// links stay, dangling); "e" removes e and its links, and the file
+	// and the folder outside, which they named, stay. A body that walked
+	// the path again for each entry would leave x after "x/d/..".
+	law RootRemoveAllCases() {
+		let (got, want) = rootRemoveCases.RemoveTexts()
+		assert got == want
+		true
+	},
+}
+
+type removeVerdict { got string, want string } implements rootRemoveCases
+
+func RemoveTexts(v removeVerdict) (string, string) { (v.got, v.want) }
+
+let onRootRemoveCases = context fails NotFound | Denied | Failed | Escapes | Exists needs TestAmbient {
+	rootRemoveCases: try checkRootRemoveCases(),
+}
+
+// checkRootRemoveCases builds the tree once per case, below the case
+// folder, and removes the case's path below its root.
+func checkRootRemoveCases() removeVerdict fails NotFound | Denied | Failed | Escapes | Exists needs TestAmbient {
+	let h = NewTestHost()
+	let cases = []string{"d/..", "x/d/..", "lx/d/..", "ld/..", "x/ld/..", "e"}
+	let mut got = ""
+	for i, path in cases {
+		let c = "c\(i)"
+		for d in []string{c, c + "/od", c + "/r", c + "/r/x", c + "/r/x/d", c + "/r/a", c + "/r/a/b", c + "/r/d", c + "/r/e"} {
+			try Mkdir(h, d, PrivateDir())
+		}
+		try WriteFile(h, c+"/outside", "secret")
+		try WriteFile(h, c+"/od/k", "kept")
+		try WriteFile(h, c+"/r/x/d/f", "1")
+		try WriteFile(h, c+"/r/a/b/g", "1")
+		for link in [][]string{[]string{"a/b", "ld"}, []string{"../a/b", "x/ld"}, []string{"x", "lx"}, []string{"../../outside", "e/out"}, []string{"../../od", "e/od"}} {
+			try Symlink(h, link[0], c+"/r/"+link[1])
+		}
+		let root = try OpenTestRoot(TestRootFolder(), c+"/r")
+		got = got + "\n" + path + ": " + rootOutcome(func() string fails NotFound | Denied | Failed | Escapes {
+			try root.RemoveAll(path)
+			"removed"
+		}) + " |" + try treeText(h, c, "")
+	}
+	// Go 1.27's os.Root.RemoveAll on the same trees, measured: each case's
+	// outcome and every path left below the case folder.
+	let want = []string{"d/..: Failed d/.. invalid argument | od/ od/k outside r/", "x/d/..: removed | od/ od/k outside r/ r/a/ r/a/b/ r/a/b/g r/d/ r/e/ r/e/od r/e/out r/ld r/lx", "lx/d/..: removed | od/ od/k outside r/ r/a/ r/a/b/ r/a/b/g r/d/ r/e/ r/e/od r/e/out r/ld r/lx", "ld/..: removed | od/ od/k outside r/ r/d/ r/e/ r/e/od r/e/out r/ld r/lx r/x/ r/x/d/ r/x/d/f r/x/ld", "x/ld/..: removed | od/ od/k outside r/ r/d/ r/e/ r/e/od r/e/out r/ld r/lx r/x/ r/x/d/ r/x/d/f r/x/ld", "e: removed | od/ od/k outside r/ r/a/ r/a/b/ r/a/b/g r/d/ r/ld r/lx r/x/ r/x/d/ r/x/d/f r/x/ld"}
+	removeVerdict{got: got, want: "\n" + strings.Join(want, "\n")}
 }
 
 // rootOutcome is f's text, or its failure's.

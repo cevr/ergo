@@ -1,0 +1,1 @@
+[{"id":"panel","kind":{"_tag":"Fill","color":"#1e1e2e"},"depth":0,"shown":{"x0":0,"y0":0,"x1":16,"y1":16}},{"id":"card","kind":{"_tag":"Clip"},"depth":0,"shown":{"x0":4,"y0":4,"x1":12,"y1":12}},{"id":"button","kind":{"_tag":"Fill","color":"#89b4fa"},"depth":1,"shown":{"x0":4,"y0":4,"x1":12,"y1":12}}]

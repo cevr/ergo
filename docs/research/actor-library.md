@@ -19,7 +19,7 @@
 The evidence is in three classes. Each claim below carries one of these labels:
 
 - **Measured (Go lowering).** Go's own type checker or a `-race` test in `prototypes/actorlib` shows it. Typed Ask is in this class: a wrong reply type does not compile (Q1).
-- **Designed (awaits #196/#197).** A spec rule gives it in checked source. Thirteen of those rules are not in `docs/spec` yet. They are general rules, and each serves clients other than actors: Gaps A1 to A13 below, which are spec README Gaps 35 to 47. One of them, A13, is a runtime rule for #13 and #207. Without them the guarantee falls back to its runtime form.
+- **Designed (awaits #196/#197).** A spec rule gives it in checked source. Thirteen of those rules are not in `docs/spec` yet. They are general rules, and each serves clients other than actors: Gaps A1 to A13 below, which the specification states in [resources.md](../spec/resources.md), [types.md](../spec/types.md) and [runtime.md](../spec/runtime.md). One of them, A13, is a runtime rule for #13 and #207. Without them the guarantee falls back to its runtime form.
 - **Runtime.** The library code checks it at run time, and a test shows it.
 
 Three findings change the plan:
@@ -142,7 +142,7 @@ For a handler to answer a reply that arrived in a message, these rules must exis
 
 - **A1. Consuming parameters and receivers.** A method whose body consumes its receiver (`Reply.Send` ends with `r.Close()`) consumes it at the call. R19 lists `Close`, `Task.Wait`, `Task.Stop` and an actor's `Stop` by name; the general rule replaces that list. *Prior art:* Rust by-value `self`; Swift `consuming` methods.
 - **A2. Resource unions.** A union with a resource variant is a resource, and a type switch moves the variant out.
-- **A3. Channels of resources.** README Gap 30's recommended rule: a send moves the value, the buffer owns values in flight, and releasing the channel's last owner releases them. `Address.Send` moves the message; on failure Send's own scope releases it. The receiving half covers the detached caller above.
+- **A3. Channels of resources.** The [resources.md channel rule](../spec/resources.md#channels): a send moves the value, the buffer owns values in flight, and releasing the channel's last owner releases them. `Address.Send` moves the message; on failure Send's own scope releases it. The receiving half covers the detached caller above.
 - **A4. Consuming a resource field.** `m.Reply.Send(v)` consumes one field of an owned message. R39 forbids moving a field out; consuming one in place is a relaxation, and the generated `Close` (R3) then skips that field. *Prior art:* Rust partial moves.
 - **A5. Owned parameters in function types.** The handler `func(S, M)` must own `m` to consume the reply inside it. A function type has no body to infer from, so it spells the mode. *Prior art:* Swift `(consuming T) -> U`.
 
@@ -150,7 +150,7 @@ For a handler to answer a reply that arrived in a message, these rules must exis
 
 **Yes, by ordinary row polymorphism. Designed (#196); the lowering shows the capture.**
 
-- `Start(…, handle func(S, M) (Next[S], error[E]) needs R) Actor[M, E] needs R`. The handler's requirements `R` are captured at `Start` and charged there, the constructor-capture rule of README Gap 17. Lowering: the breaker's step captures its `Probe` environment where the machine value is built ([breaker.go:110](../../prototypes/actorlib/examples/breaker.go)).
+- `Start(…, handle func(S, M) (Next[S], error[E]) needs R) Actor[M, E] needs R`. The handler's requirements `R` are captured at `Start` and charged there, the constructor-capture rule of [types.md, Capabilities 4](../spec/types.md#capabilities). Lowering: the breaker's step captures its `Probe` environment where the machine value is built ([breaker.go:110](../../prototypes/actorlib/examples/breaker.go)).
 - The handler's failure row `E` becomes the owner handle's row: `Actor[M, E].Stop() error[E]`, as `Task[T, E]` carries its body's row.
 - `Ask`'s row is `E | Stopped | NoReply`, with `E` from the request's reply type. `Send`'s row is `Stopped`. `Send` waits while the mailbox is full (runtime.md item 6), so there is no `Full`. A non-waiting `TrySend` with `error[Full]` is a later addition.
 - Footprints rule 5 already keeps an actor whose handler uses a `with`-bound capability inside that `with`: the actor is a resource the block owns.
@@ -324,12 +324,12 @@ Every feature the library uses, and where the spec has it.
 | Resources, automatic release, consume | `Reply`, `Actor` | [resources.md](../spec/resources.md) R1, R5, R19, R20 | Designed |
 | Consuming parameters and receivers | `Reply.Send`, `Address.Send` | R19 lists names only | **Gap A1** (#197) |
 | Resource unions | message unions with a reply | none | **Gap A2** (#197) |
-| Channels of resources, both halves | mailbox of messages with a reply; release of an unreceivable answer | README Gap 30 (later version) | **Gap A3** (#197, #64) |
+| Channels of resources, both halves | mailbox of messages with a reply; release of an unreceivable answer | [resources.md, Channels](../spec/resources.md#channels) | **Gap A3** (#197, #64) |
 | Consuming a resource field in place | `m.Reply.Send(v)` | R39 forbids moving a field | **Gap A4** (#197) |
 | Owned parameters in function types | the handler owns `m` | none | **Gap A5** (#196, #197) |
 | Failures as values | the reply slot | none | **Gap A7** (#196) |
 | Release of a value typed by a type parameter, and generated drop glue for an aggregate that holds a resource | the drain, a generic state, a `Done[S, O]` output, a slice, array or map state | R1, R34, R37 state the rule; nothing generates the release | **Gap A8** (#197; lowering #190) |
-| Capture of requirements at construction | `Start ... needs R`, a machine's step | README Gap 17 | Designed |
+| Capture of requirements at construction | `Start ... needs R`, a machine's step | [types.md, Capabilities](../spec/types.md#capabilities) 4 | Designed |
 | Value semantics of messages | snapshots | [types.md Structs rule 6](../spec/types.md#structs) | Designed |
 | The copy at every task boundary, and its lowering for slices and maps | messages, replies, agent results, machine snapshots | runtime.md Tasks rule 6 covers `go` captures | **Gap A11** (#196, #81, #211) |
 | Shared handles by structure | `Address` copies into tasks | runtime.md Tasks rule 6 names actor handles | **Gap A10** (#196) |
@@ -367,7 +367,7 @@ Route 2's only unique gain is brevity for handler actors. Under construct admiss
 
 ## Gaps handed on
 
-A1 to A13 are spec README Gaps 35 to 47 ([README](../spec/README.md#gaps)).
+A1 to A13 are stated in [resources.md](../spec/resources.md), [types.md](../spec/types.md) and [runtime.md](../spec/runtime.md).
 
 - **#197 (linearity):** A1 consuming parameters and receivers, A2 resource unions, A3 channels of resources with both halves, A4 consuming a resource field in place, A5 owned parameters in function types (with #196), A8 release of a type-parameter value and the drop glue of an aggregate that holds a resource (a struct field, a slice, array or map element), whose generator is #190's lowering work; the rule for copying a resource-bearing value (a machine's resource state snapshot shares the state's handle).
 - **#196 (checker):** A6 generic types with row parameters and empty-row elision (with #135), A7 failures as values (`Exit[T, E]`), A10 the escaping function-parameter spelling and the structural shared-handle rule, A11 the copy at every task boundary (with #81 and #211 for its cost), A12 the type of a machine value (with #57).

@@ -16,8 +16,8 @@
       "name": "conf-check-run-ignores-missing-claim",
       "origin": "wf10 H-LEDGER-SCRIPTS-CONFORMANCE",
       "file": "scripts/conformance/main.go",
-      "from": "\t\t\tif claimErr != nil {\n\t\t\t\treturn fail(claimErr)\n\t\t\t}\n",
-      "to": "\t\t\tif claimErr != nil && false {\n\t\t\t\treturn fail(claimErr)\n\t\t\t}\n",
+      "from": "\t\t\tif exit != nil {\n\t\t\t\treturn exit.ExitCode()\n\t\t\t}\n\t\t\tif claimErr != nil {\n",
+      "to": "\t\t\tif exit != nil {\n\t\t\t\treturn exit.ExitCode()\n\t\t\t}\n\t\t\tif claimErr != nil && false {\n",
       "rule": "conformance check --run fails when an evidence subtest did not run and pass, even if go test exited 0.",
       "killers": [
         "scripts/conformance:TestCheckRunNeedsTheCaseSubtestToPass"
@@ -38,8 +38,8 @@
       "name": "conf-mapping-untracked-evidence-accepted",
       "origin": "wf10 H-LEDGER-SCRIPTS-CONFORMANCE",
       "file": "scripts/conformance/mapping.go",
-      "from": "\t\t\tif err := requireTracked(root, file); err != nil {\n",
-      "to": "\t\t\tif err := requireTracked(root, file); err != nil && false {\n",
+      "from": "\t\t\t\tif !testOK || !mappingTestName.MatchString(test) || !isGoTargets(pointer[\"targets\"]) {\n\t\t\t\t\treturn nil, nil, fmt.Errorf(\"evidence must name an existing Go test for %s\", identity)\n\t\t\t\t}\n\t\t\t\tif err := requireTracked(root, file); err != nil {\n",
+      "to": "\t\t\t\tif !testOK || !mappingTestName.MatchString(test) || !isGoTargets(pointer[\"targets\"]) {\n\t\t\t\t\treturn nil, nil, fmt.Errorf(\"evidence must name an existing Go test for %s\", identity)\n\t\t\t\t}\n\t\t\t\tif err := requireTracked(root, file); err != nil && false {\n",
       "rule": "An evidence file must be tracked by Git in the repository root; untracked test files are refused.",
       "killers": [
         "scripts/conformance:TestUntrackedEvidenceFails"
@@ -71,8 +71,8 @@
       "name": "conf-mapping-claims-check-other-package",
       "origin": "wf10 H-LEDGER-SCRIPTS-CONFORMANCE",
       "file": "scripts/conformance/mapping.go",
-      "from": "\t\tif claim.test.pkg == pkg && !passed[claim.subtest()] {\n",
-      "to": "\t\tif !passed[claim.subtest()] {\n",
+      "from": "\t\tif claim.test.kind == goEvidence && claim.test.pkg == pkg && !passed[claim.subtest()] {\n",
+      "to": "\t\tif claim.test.kind == goEvidence && !passed[claim.subtest()] {\n",
       "rule": "checkClaimsRan checks only claims belonging to the package whose go test -json output is read.",
       "killers": [
         "scripts/conformance:TestClaimsMustRunAndPass"
@@ -104,8 +104,8 @@
       "name": "conf-mapping-evidence-commands-merge-packages",
       "origin": "wf10 H-LEDGER-SCRIPTS-CONFORMANCE",
       "file": "scripts/conformance/mapping.go",
-      "from": "\t\tfor end < len(tests) && tests[end].pkg == tests[start].pkg {\n",
-      "to": "\t\tfor end < len(tests) {\n",
+      "from": "\t\tfor end < len(goTests) && goTests[end].pkg == goTests[start].pkg {\n",
+      "to": "\t\tfor end < len(goTests) {\n",
       "rule": "evidenceCommands builds one go test -json command per distinct Go package of the evidence tests.",
       "killers": [
         "scripts/conformance:TestEvidenceInAnyPackageRunsPerPackage"
@@ -285,6 +285,17 @@
       "rule": "hasExactKeys rejects objects with extra undocumented keys such as passedUpstreamSuite.",
       "killers": [
         "scripts/conformance:TestBehaviorLimitsAndClosedSchemaAreRequired"
+      ]
+    },
+    {
+      "name": "conformance-ergo-evidence-missing-refused",
+      "origin": "wf10 CONFORMANCE-EVIDENCE-NAMES-AN-ERGO-TEST-OR-LAW",
+      "file": "scripts/conformance/mapping.go",
+      "from": "\t\t\tif !declared[name] {\n",
+      "to": "\t\t\tif !declared[name] && false {\n",
+      "rule": "An Ergo evidence entry must name a test or law its .ergo file declares; a missing declaration is refused.",
+      "killers": [
+        "scripts/conformance:TestErgoEvidenceMustBeDeclared"
       ]
     }
   ]

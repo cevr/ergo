@@ -5,14 +5,20 @@ import option
 import strings
 import task
 
-// ProviderUsage is one turn as its provider's adapter reports it: the provider, its input split cached and uncached, its output, the cache window the request asked for, and what a cached input token costs per 1000 uncached ones.
+// ProviderUsage is one turn as its provider's adapter reports it: the provider, its input split into cached, cache-written and plain, its output and the reasoning billed outside it, how long it took and the gap since the previous turn, the cache slot it used, the cache window the request asked for, and what a read and a write of a cached input token cost per 1000 uncached ones.
 type ProviderUsage {
-	Provider          string,
-	Cached            memory.MeterReading,
-	Uncached          memory.MeterReading,
-	Output            memory.MeterReading,
-	CacheWindowMs     memory.MeterReading,
-	CacheReadPermille memory.MeterReading,
+	Provider           string,
+	Cached             memory.MeterReading,
+	CacheWrite         memory.MeterReading,
+	Uncached           memory.MeterReading,
+	Output             memory.MeterReading,
+	Reasoning          memory.MeterReading,
+	DurationMs         memory.MeterReading,
+	PrevGapMs          memory.MeterReading,
+	CacheWindowMs      memory.MeterReading,
+	CacheReadPermille  memory.MeterReading,
+	CacheWritePermille memory.MeterReading,
+	SlotID             string,
 }
 
 // TurnSample is one model turn to record: the unit and session it ran in, when, on which model, and what its provider reported.
@@ -92,7 +98,7 @@ func put(s memory.Store, id string, atMs int64, input memory.MeterInput) memory.
 
 // RecordTurn has the ledger number t as its session's next turn (under the ledger's own lock, so two writers never share a number), with what became of the cache since the session's previous turn and the gap since it, and gives the line it stored. id names the command; it is the caller's, once per turn.
 func RecordTurn(s memory.Store, id string, t TurnSample) memory.TurnMeterRecord fails memory.StoreFailed | memory.InvalidInput {
-	let input memory.MeterInput = memory.MeterTurnInput{Unit: t.Unit, Session: t.Session, AtMs: t.AtMs, Provider: t.Usage.Provider, Model: t.Model, Cached: t.Usage.Cached, Uncached: t.Usage.Uncached, Output: t.Usage.Output, CacheWindowMs: t.Usage.CacheWindowMs, CacheReadPermille: t.Usage.CacheReadPermille}
+	let input memory.MeterInput = memory.MeterTurnInput{Unit: t.Unit, Session: t.Session, AtMs: t.AtMs, Provider: t.Usage.Provider, Model: t.Model, Cached: t.Usage.Cached, CacheWrite: t.Usage.CacheWrite, Uncached: t.Usage.Uncached, Output: t.Usage.Output, Reasoning: t.Usage.Reasoning, DurationMs: t.Usage.DurationMs, PrevGapMs: t.Usage.PrevGapMs, CacheWindowMs: t.Usage.CacheWindowMs, CacheReadPermille: t.Usage.CacheReadPermille, CacheWritePermille: t.Usage.CacheWritePermille, SlotID: t.Usage.SlotID}
 	let e = try put(s, id, t.AtMs, input)
 	match e {
 	case memory.TurnMeterRecord as r:
@@ -143,7 +149,7 @@ func play(s memory.Store, seed int) bool {
 		at = at + int64(x%400000)
 		let session = "s\(x % 3)"
 		let unit = if x%3 == 2 { "u2" } else { "u1" }
-		let usage = ProviderUsage{Provider: "anthropic", Cached: readingOf(x/3, 0), Uncached: readingOf(x/5, 10), Output: readingOf(x/11, 1), CacheWindowMs: if x%2 == 0 { memory.MeterReported{N: 300000} } else { memory.MeterUnreported{Why: "no window"} }, CacheReadPermille: if x%9 == 0 { memory.MeterUnreported{Why: "no price"} } else { memory.MeterReported{N: 100} }}
+		let usage = ProviderUsage{Provider: "anthropic", Cached: readingOf(x/3, 0), CacheWrite: readingOf(x/7, 0), Uncached: readingOf(x/5, 10), Output: readingOf(x/11, 1), Reasoning: readingOf(x/13, 0), DurationMs: readingOf(x/17, 0), PrevGapMs: readingOf(x/19, 0), CacheWindowMs: if x%2 == 0 { memory.MeterReported{N: 300000} } else { memory.MeterUnreported{Why: "no window"} }, CacheReadPermille: if x%9 == 0 { memory.MeterUnreported{Why: "no price"} } else { memory.MeterReported{N: 100} }, CacheWritePermille: if x%6 == 0 { memory.MeterUnreported{Why: "no write price"} } else { memory.MeterReported{N: 1250} }, SlotID: if x%2 == 0 { "end" } else { "" }}
 		let _ = RecordTurn(s, "p-turn-\(i)", TurnSample{Unit: unit, Session: session, AtMs: at, Model: "m", Usage: usage}) catch {
 		case memory.StoreFailed | memory.InvalidInput:
 			return false
@@ -265,7 +271,7 @@ func boundHolds(seed int) bool {
 	memory.MeterIndexOf(st, "big").Hashes.Len() == memory.MeterHashBound()
 }
 
-// ALineIsNumberedAgainstItsSession: over a seeded run, each turn is its session's next, with its resident context its cached plus uncached input and its re-read its cached input at the provider's price (unreported when a part is); each tool result and compaction is linked to its session's latest turn; and a session's delivered-line hashes never exceed MeterHashBound.
+// ALineIsNumberedAgainstItsSession: over a seeded run, each turn is its session's next, with its resident context its cached, cache-written and uncached input and its output total its output plus its reasoning (unreported when a part is), and its re-read its cached input at the provider's price (unreported when a part is); each tool result and compaction is linked to its session's latest turn; and a session's delivered-line hashes never exceed MeterHashBound.
 law ALineIsNumberedAgainstItsSession(seed int) {
 	let s = memory.NewMemStore()
 	if !play(s, seed) {
@@ -287,7 +293,7 @@ law ALineIsNumberedAgainstItsSession(seed int) {
 			case memory.MeterUnreported:
 				sameReading(r.ReRead, r.CachedInput)
 			}
-			ok = ok && r.Turn == maps.GetOr(last, r.Session, 0)+1 && sameReading(r.Resident, sumOf(r.CachedInput, r.UncachedInput)) && price
+			ok = ok && r.Turn == maps.GetOr(last, r.Session, 0)+1 && sameReading(r.Resident, sumOf(sumOf(r.CachedInput, r.CacheWriteInput), r.UncachedInput)) && sameReading(r.OutputTotal, sumOf(r.Output, r.Reasoning)) && price
 			last = last.Put(r.Session, r.Turn)
 		case memory.ToolMeterRecord as r:
 			ok = ok && r.Turn == maps.GetOr(last, r.Session, 0)
@@ -301,7 +307,7 @@ law ALineIsNumberedAgainstItsSession(seed int) {
 func writerTurns(s memory.Store, writer string, n int, gap int) bool {
 	let mut i = 0
 	for i < n {
-		let usage = ProviderUsage{Provider: "anthropic", Cached: memory.MeterReported{N: i}, Uncached: memory.MeterReported{N: 1}, Output: memory.MeterReported{N: 1}, CacheWindowMs: memory.MeterReported{N: 300000}, CacheReadPermille: memory.MeterReported{N: 100}}
+		let usage = ProviderUsage{Provider: "anthropic", Cached: memory.MeterReported{N: i}, CacheWrite: memory.MeterReported{N: 0}, Uncached: memory.MeterReported{N: 1}, Output: memory.MeterReported{N: 1}, Reasoning: memory.MeterReported{N: 0}, DurationMs: memory.MeterReported{N: 10}, PrevGapMs: memory.MeterReported{N: 0}, CacheWindowMs: memory.MeterReported{N: 300000}, CacheReadPermille: memory.MeterReported{N: 100}, CacheWritePermille: memory.MeterReported{N: 1250}, SlotID: ""}
 		let _ = RecordTurn(s, "\(writer)-\(i)", TurnSample{Unit: "u", Session: "shared", AtMs: int64(1000), Model: "m", Usage: usage}) catch {
 		case memory.StoreFailed | memory.InvalidInput:
 			return false

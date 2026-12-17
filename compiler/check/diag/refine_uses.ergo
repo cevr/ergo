@@ -501,6 +501,146 @@ func RefinementUses(s store.Store, k expr.Pkg, t expr.Typer, refs []RefinedType)
 	out
 }
 
+// refineLines is the messages RefinementUses reports for the one file src
+// and the refined types refs.
+func refineLines(src string, refs []RefinedType) []string {
+	let files = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = expr.Check(&s, k)
+	let mut out = []string{}
+	for d in RefinementUses(s, k, t, refs) {
+		out = out.Append(d.Message)
+	}
+	out
+}
+
+// smallRef is a refined int type Small: 1 to 9 when its where excludes
+// zero, 0 to 9 when it holds zero.
+func smallRef(zeroOk bool) RefinedType {
+	let lo = if zeroOk { uint64(0) } else { uint64(1) }
+	let where = if zeroOk { "0 <= it && it < 10" } else { "0 < it && it < 10" }
+	RefinedType{Name: "Small", ParseName: "ParseSmall", BaseText: "int", WhereText: where, IsLen: false, ZeroOk: zeroOk, Spans: []RefinedSpan{RefinedSpan{LoKind: 0, LoNeg: false, LoMag: lo, HiKind: 0, HiNeg: false, HiMag: 9}}}
+}
+
+// listRef is a refined slice type Small whose where is a length below 4.
+func listRef() RefinedType {
+	RefinedType{Name: "Small", ParseName: "ParseSmall", BaseText: "[]int", WhereText: "len(it) < 4", IsLen: true, ZeroOk: false, Spans: []RefinedSpan{RefinedSpan{LoKind: 0, LoNeg: false, LoMag: 0, HiKind: 0, HiNeg: false, HiMag: 3}}}
+}
+
+// namesRef is a refined slice type Names whose where is a length above 0.
+func namesRef() RefinedType {
+	RefinedType{Name: "Names", ParseName: "ParseNames", BaseText: "[]string", WhereText: "len(it) > 0", IsLen: true, ZeroOk: false, Spans: []RefinedSpan{RefinedSpan{LoKind: 0, LoNeg: false, LoMag: 1, HiKind: 1, HiNeg: false, HiMag: 0}}}
+}
+
+// RefinedTypeWithoutZeroNeedsAValue: a let of a refined type whose where
+// excludes zero needs a value (S108, types.md Zero values 3); one whose
+// where holds zero does not. Seed n picks the where.
+law RefinedTypeWithoutZeroNeedsAValue(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let zeroOk = m%2 == 1
+	let clamp = if zeroOk { "0 <= it" } else { "0 < it" }
+	let src = "type Small int where " + clamp + " && it < 10\n\nfunc F() {\n\tlet x Small\n}\n"
+	refineLines(src, []RefinedType{smallRef(zeroOk)}).Len() == (if zeroOk { 0 } else { 1 })
+}
+
+// ConversionIntoARefinedTypeNeedsAConstant: a conversion into a refined
+// type is S108 for a non-constant argument (types.md Refinements 6), while
+// a constant is checked against the where: inside it is fine, outside is
+// S108. Seed n picks the argument.
+law ConversionIntoARefinedTypeNeedsAConstant(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let w = m % 3
+	let src = if w == 0 {
+		"type Small int where 0 < it && it < 10\n\nfunc F(n int) {\n\tSmall(n)\n}\n"
+	} else if w == 1 {
+		"type Small int where 0 < it && it < 10\n\nfunc F() {\n\tSmall(5)\n}\n"
+	} else {
+		"type Small int where 0 < it && it < 10\n\nfunc F() {\n\tSmall(20)\n}\n"
+	}
+	refineLines(src, []RefinedType{smallRef(false)}).Len() == (if w == 1 { 0 } else { 1 })
+}
+
+// LiteralOfARefinedTypeIsRefused: a composite literal of a refined type is
+// S108 (types.md Refinements 6), and a literal of another named type is
+// not. Seed n picks the type.
+law LiteralOfARefinedTypeIsRefused(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let refined = m%2 == 0
+	let src = if refined {
+		"type Small []int where len(it) < 4\n\nfunc F() {\n\tSmall{1, 2}\n}\n"
+	} else {
+		"type Small []int where len(it) < 4\n\ntype Other []int\n\nfunc F() {\n\tOther{1, 2}\n}\n"
+	}
+	refineLines(src, []RefinedType{listRef()}).Len() == (if refined { 1 } else { 0 })
+}
+
+// OperatorOnARefinedTypeIsRefused: an arithmetic operator on a value of a
+// refined type could leave its where, S108 (types.md Refinements 7), and
+// one on basic values is not. Seed n picks the operands.
+law OperatorOnARefinedTypeIsRefused(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let refined = m%2 == 0
+	let src = if refined {
+		"type Small int where 0 < it && it < 10\n\nfunc F(a Small, b Small) {\n\ta + b\n}\n"
+	} else {
+		"func F(a int, b int) {\n\ta + b\n}\n"
+	}
+	refineLines(src, []RefinedType{smallRef(false)}).Len() == (if refined { 1 } else { 0 })
+}
+
+// SliceOfARefinedTypeIsRefused: a slice of a value of a refined type could
+// leave its where, S108 (types.md Refinements 7), and a slice of a plain
+// slice is not. Seed n picks the operand.
+law SliceOfARefinedTypeIsRefused(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let refined = m%2 == 0
+	let src = if refined {
+		"type Names []string where len(it) > 0\n\nfunc F(n Names) {\n\tn[0:1]\n}\n"
+	} else {
+		"func F(n []string) {\n\tn[0:1]\n}\n"
+	}
+	refineLines(src, []RefinedType{namesRef()}).Len() == (if refined { 1 } else { 0 })
+}
+
+// RefinedTailConstantMustHoldWhere: the constant that ends a body with a
+// refined result enters the refined type when it is inside the where and
+// is S108 outside (types.md Refinements 6). Seed n picks the constant.
+law RefinedTailConstantMustHoldWhere(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let inside = m%2 == 1
+	let c = if inside { "5" } else { "20" }
+	let src = "type Small int where 0 < it && it < 10\n\nfunc F() Small {\n\t" + c + "\n}\n"
+	refineLines(src, []RefinedType{smallRef(false)}).Len() == (if inside { 0 } else { 1 })
+}
+
+// RefinedTailLiteralIsChecked: a body whose refined result ends in a basic
+// literal is checked against the where (types.md Refinements 6), and one
+// that ends in a name is not. Seed n picks the tail.
+law RefinedTailLiteralIsChecked(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let lit = m%2 == 0
+	let src = if lit {
+		"type Small int where 0 < it && it < 10\n\nfunc F() Small {\n\t20\n}\n"
+	} else {
+		"type Small int where 0 < it && it < 10\n\nfunc F(q Small) Small {\n\tq\n}\n"
+	}
+	refineLines(src, []RefinedType{smallRef(false)}).Len() == (if lit { 1 } else { 0 })
+}
+
+// UnnamedRefinedResultIsChecked: the one unnamed result of a function is
+// the refined type, so its constant tail is checked, while a named result
+// is not (types.md Refinements 6). Seed n picks the spelling.
+law UnnamedRefinedResultIsChecked(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let unnamed = m%2 == 0
+	let res = if unnamed { "Small" } else { "(v Small)" }
+	let src = "type Small int where 0 < it && it < 10\n\nfunc F() " + res + " {\n\t20\n}\n"
+	refineLines(src, []RefinedType{smallRef(false)}).Len() == (if unnamed { 1 } else { 0 })
+}
+
 // constTail is the refined result type (its index in byName) and the
 // literal that ends the body of the function fd, when its one result is
 // written as the refined type's name and its body ends in a basic literal.

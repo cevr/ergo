@@ -2,6 +2,7 @@ package residue
 
 import (
 	"bufio"
+	"bytes"
 	"crypto/sha256"
 	"encoding/gob"
 	"encoding/hex"
@@ -11,6 +12,7 @@ import (
 	"go/parser"
 	"go/token"
 	"hash/fnv"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -34,6 +36,14 @@ import (
 // sharedFset holds the positions of every file parseGo keeps.
 var sharedFset = token.NewFileSet()
 
+const (
+	// maxCachedFileBytes bounds the raw file bytes pinned in reads so
+	// large generated files (like internal/linked) are released to GC.
+	maxCachedFileBytes = 256 << 10
+	// maxCachedParseBytes bounds the ASTs pinned in parses.
+	maxCachedParseBytes = 512 << 10
+)
+
 type readEntry struct {
 	once sync.Once
 	data []byte
@@ -42,8 +52,8 @@ type readEntry struct {
 
 var reads sync.Map // absolute path -> *readEntry
 
-// readFile is os.ReadFile, read once per run. The bytes are shared: a
-// caller never writes them.
+// readFile is os.ReadFile, read once per run for ordinary files. The
+// bytes are shared: a caller never writes them.
 func readFile(name string) ([]byte, error) {
 	abs, err := filepath.Abs(name)
 	if err != nil {
@@ -52,18 +62,23 @@ func readFile(name string) ([]byte, error) {
 	noteRead(abs)
 	v, _ := reads.LoadOrStore(abs, &readEntry{})
 	e := v.(*readEntry)
-	e.once.Do(func() { e.data, e.err = os.ReadFile(abs) })
+	e.once.Do(func() {
+		e.data, e.err = os.ReadFile(abs)
+		if len(e.data) > maxCachedFileBytes {
+			reads.Delete(abs)
+		}
+	})
 	return e.data, e.err
 }
 
 // openFile is os.Open of a file whose bytes a rule reads; it reads them
 // through readFile.
-func openFile(name string) (*strings.Reader, error) {
+func openFile(name string) (*bytes.Reader, error) {
 	data, err := readFile(name)
 	if err != nil {
 		return nil, err
 	}
-	return strings.NewReader(string(data)), nil
+	return bytes.NewReader(data), nil
 }
 
 // forget drops what readFile kept of name, after a rule rewrote it.
@@ -82,26 +97,31 @@ func forget(name string) {
 
 type parseEntry struct {
 	once sync.Once
-	src  string
+	sum  [32]byte
 	file *ast.File
 	err  error
 }
 
 var parses sync.Map // mode and name -> *parseEntry
 
-// parseGo is parser.ParseFile. On sharedFset it parses a name once per
-// run in one mode for every rule: with comments and object resolution
-// (what any of the modes the rules ask for reads), or imports only. A
-// cached tree whose source differs from src (a fixture of the same name)
-// is parsed anew. The trees are shared: a caller never writes them.
+// parseGo is parser.ParseFile. On sharedFset it skips object resolution
+// (no rule reads ast.Object or Scope) and keeps comments only for test
+// files or callers that ask for them, caching ordinary files once per
+// run. A cached tree whose source differs from src (a fixture of the
+// same name) is parsed anew. The trees are shared: a caller never writes
+// them.
 func parseGo(fset *token.FileSet, name string, src []byte, mode parser.Mode) (*ast.File, error) {
 	if fset != sharedFset {
 		return parser.ParseFile(fset, name, src, mode)
 	}
-	if mode&parser.ImportsOnly == 0 {
-		mode = parser.ParseComments
+	comments := mode&parser.ParseComments != 0 || strings.HasSuffix(name, "_test.go")
+	if mode&parser.ImportsOnly != 0 {
+		mode = parser.ImportsOnly | parser.SkipObjectResolution
 	} else {
-		mode = parser.ImportsOnly | parser.ParseComments
+		mode = parser.SkipObjectResolution
+	}
+	if comments {
+		mode |= parser.ParseComments
 	}
 	if src == nil {
 		data, err := readFile(name)
@@ -110,17 +130,50 @@ func parseGo(fset *token.FileSet, name string, src []byte, mode parser.Mode) (*a
 		}
 		src = data
 	}
+	if len(src) > maxCachedParseBytes {
+		return parser.ParseFile(sharedFset, name, src, mode)
+	}
+	sum := sha256.Sum256(src)
 	key := strconv.Itoa(int(mode)) + "\x00" + name
 	v, _ := parses.LoadOrStore(key, &parseEntry{})
 	e := v.(*parseEntry)
 	e.once.Do(func() {
-		e.src = string(src)
+		e.sum = sum
 		e.file, e.err = parser.ParseFile(sharedFset, name, src, mode)
 	})
-	if e.src != string(src) {
+	if e.sum != sum {
 		return parser.ParseFile(sharedFset, name, src, mode)
 	}
 	return e.file, e.err
+}
+
+// resetRunCaches releases per-run cached file bytes, ASTs, FileSet and
+// memo maps so consecutive runs (such as tests in one process) do not
+// keep whole-repository state alive.
+func resetRunCaches() {
+	reads.Clear()
+	parses.Clear()
+	runAnswers.Clear()
+	sharedFset = token.NewFileSet()
+	m := &memoState
+	m.mu.Lock()
+	m.stats = nil
+	m.answers = nil
+	m.used = nil
+	m.kept = storeFile{}
+	m.work = [workShards]workShard{}
+	m.listing = nil
+	m.watch = nil
+	m.fresh = nil
+	m.seen = nil
+	m.inputs = nil
+	m.mu.Unlock()
+	c := &codeState
+	c.mu.Lock()
+	c.graph = codeGraph{}
+	c.files = nil
+	c.keys = nil
+	c.mu.Unlock()
 }
 
 // The memo: what a rule or a rule's work on one file answered, kept by
@@ -425,10 +478,36 @@ func memoReadWork(i int) {
 	s.answers, s.gen = answers, kept.Gen+1
 }
 
+var digestBufPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, 32<<10)
+		return &b
+	},
+}
+
+// streamDigest computes the SHA-256 of abs by streaming without pinning
+// the file's bytes in reads.
+func streamDigest(abs string) ([32]byte, error) {
+	f, err := os.Open(abs)
+	if err != nil {
+		return [32]byte{}, err
+	}
+	defer f.Close()
+	h := sha256.New()
+	bp := digestBufPool.Get().(*[]byte)
+	_, err = io.CopyBuffer(h, f, *bp)
+	digestBufPool.Put(bp)
+	if err != nil {
+		return [32]byte{}, err
+	}
+	var sum [32]byte
+	h.Sum(sum[:0])
+	return sum, nil
+}
+
 // digest is the content digest of rel, a path from the repository root:
 // the kept one while its stat is the same and older than the kept file,
-// else its bytes' (read through readFile). A missing file has the digest
-// "-".
+// else its bytes' streamed SHA-256. A missing file has the digest "-".
 func digest(rel string) string {
 	m := &memoState
 	m.mu.Lock()
@@ -452,11 +531,10 @@ func digest(rel string) string {
 	kept, ok := m.stats[rel]
 	m.mu.Unlock()
 	if !ok || kept.Stat != key || !time.Unix(0, max(key.Mtime, key.Ctime)).Before(m.written.Add(-2*time.Second)) {
-		data, err := readFile(abs)
+		sum, err := streamDigest(abs)
 		if err != nil {
 			return "-"
 		}
-		sum := sha256.Sum256(data)
 		fresh := fileSum{Stat: key, Digest: hex.EncodeToString(sum[:])}
 		if fresh != kept {
 			m.mu.Lock()

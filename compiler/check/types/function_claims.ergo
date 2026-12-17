@@ -1,7 +1,9 @@
+import compiler/check/bind
 import compiler/check/store
 import compiler/syntax
 import dense
 import option
+import strings
 
 type ClaimIssue { File int, At dense.ID[syntax.Node], Code string, Message string }
 
@@ -327,6 +329,84 @@ func FunctionClaimFacts(s mut store.Store, e Env, roles []Role, fns []FuncKinds)
 		out = out.Concat(publishFunctionGroup(s, e, roles, g, groups))
 	}
 	out
+}
+
+// claimIssuesOf is the FunctionClaimFacts issues of src as a package
+// importing deps, one "CODE message" line per issue, as Interface runs
+// it: roles read, layouts and imported claims in the pool first.
+func claimIssuesOf(src string, deps []Iface) string {
+	let p = syntax.Parse(src)
+	let files = []syntax.Parsed{p}
+	let mut s = bind.Collect("main", []bind.File{bind.File{Name: "a.ergo", Parsed: p}})
+	let kinds = SolveKinds(s, files, []Ext{})
+	let ext = ExtOf(s, deps)
+	let table = WithAliases([]Foreign{}, s, deps)
+	let env = NewEnv(s, files, p, []string{}, kinds, ext, table, deps)
+	let roles = Roles(&s, env)
+	let _ = LocalClaimLayouts(&s, env, roles)
+	ImportFunctionClaims(&s, deps, table)
+	let issues = FunctionClaimFacts(&s, env, roles, SolveFuncKinds(s, files, ext, kinds))
+	let mut out = []string{}
+	for d in issues {
+		out = out.Append("\(d.Code) \(d.Message)")
+	}
+	strings.Join(out, "\n")
+}
+
+// FunctionClaimOutsideContractsPackageIsRefused: a function clause for a
+// contract of another package is refused where it is written.
+test FunctionClaimOutsideContractsPackageIsRefused {
+	let depP = syntax.Parse("type Sized { Size() int }\n")
+	assert !depP.Failed
+	let depFiles = []syntax.Parsed{depP}
+	let depS = bind.Collect("roles/p", []bind.File{bind.File{Name: "roles.ergo", Parsed: depP}})
+	let depKinds = SolveKinds(depS, depFiles, []Ext{})
+	let dep = Interface(depS, depFiles, depKinds, []Ext{}, []Foreign{}, []Iface{})
+	let out = claimIssuesOf("import roles/p\nfunc Size(xs []int) int implements p.Sized { len(xs) }\n", []Iface{dep})
+	assert strings.Contains(out, "contract's package")
+}
+
+// FunctionClaimIncompatibleSignatureIsRefused: a matching operation name
+// does not admit an incompatible function signature.
+test FunctionClaimIncompatibleSignatureIsRefused {
+	let out = claimIssuesOf("type Sized { Size() int }\nfunc Size(xs []string) bool implements Sized { len(xs) != 0 }\n", []Iface{})
+	assert strings.Contains(out, "has signature")
+}
+
+// FunctionClaimExtraAuthorityIsRefused: a direct function claim has no
+// provider-build site that can hide an extra authority requirement.
+test FunctionClaimExtraAuthorityIsRefused {
+	let out = claimIssuesOf("type Sized { Size() int }\ntype Output { Println(message string) }\nfunc Size(xs []int) int needs Output implements Sized { len(xs) }\n", []Iface{})
+	assert strings.Contains(out, "requires {Output}")
+}
+
+// FunctionClaimIntersectingClausesAreRefused: two intersecting receiver
+// patterns for the same contract instance are refused.
+test FunctionClaimIntersectingClausesAreRefused {
+	let out = claimIssuesOf("type Sized { Size() int }\nfunc Size[T](xs []T) int implements Sized { len(xs) }\nfunc Size(xs []int) int implements Sized { len(xs) }\n", []Iface{})
+	assert strings.Contains(out, "overlaps")
+}
+
+// FunctionClaimCrossingReceiversAreRefused: crossing receiver binders
+// are independent, so [](T, int) and [](string, U) intersect and the
+// second clause is refused as overlapping the first.
+test FunctionClaimCrossingReceiversAreRefused {
+	let out = claimIssuesOf("type Sized { Size() int }\nfunc Size[T](xs [](T, int)) int implements Sized { len(xs) }\nfunc Size[U](xs [](string, U)) int implements Sized { len(xs) }\n", []Iface{})
+	assert strings.Contains(out, "overlaps")
+}
+
+// FunctionClaimDisjointBoundsCoexist: identical structural shapes may
+// coexist when their bound type sets are disjoint.
+test FunctionClaimDisjointBoundsCoexist {
+	let out = claimIssuesOf("type Words { ~string }\ntype Integers { ~int }\ntype Sized { Size() int }\nfunc Size[T Words](xs []T) int implements Sized { len(xs) }\nfunc Size[T Integers](xs []T) int implements Sized { len(xs) }\n", []Iface{})
+	assert out == ""
+}
+
+// FunctionClaimProjectedCollisionIsRefused: different parent roles
+// cannot install different functions for one projected slot.
+test FunctionClaimProjectedCollisionIsRefused {
+	let out = claimIssuesOf("type Base { Count() int }\ntype Left { ..Base, A() bool }\ntype Right { ..Base, B() bool }\nfunc Count(xs []int) int implements Left { len(xs) }\nfunc A(xs []int) bool implements Left { len(xs) != 0 }\nfunc Count(xs []int) int implements Right { 1 + len(xs) }\nfunc B(xs []int) bool implements Right { len(xs) == 0 }\n", []Iface{})
+	assert strings.Contains(out, "overlaps")
 }
 
 func projectedHeads(s mut store.Store, e Env, roles []Role, h functionHead) []functionHead {

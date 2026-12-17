@@ -3144,6 +3144,7 @@ func (e *encoder) encFieldstypeTable(v *check.Codec_typeTable) {
 	e.encT1(*f.F_sigBuilds)
 	e.encT1(*f.F_sortCmps)
 	e.encT1(*f.F_work)
+	e.encT1(*f.F_free)
 }
 
 func (e *encoder) enctypeTable(v check.Codec_typeTable) { e.encFieldstypeTable(&v) }
@@ -5405,548 +5406,566 @@ func (e *encoder) encT185(v any) {
 	case *check.Codec_callbackDiagKey:
 		e.uint(124)
 		e.encPtrcallbackDiagKey(x)
-	case *check.Codec_capBinding:
+	case *check.Codec_callsExpansion:
 		e.uint(125)
+		e.encPtrcallsExpansion(x)
+	case *check.Codec_callsInst:
+		e.uint(126)
+		e.encPtrcallsInst(x)
+	case *check.Codec_callsOp:
+		e.uint(127)
+		e.encPtrcallsOp(x)
+	case *check.Codec_callsParam:
+		e.uint(128)
+		e.encPtrcallsParam(x)
+	case *check.Codec_callsSite:
+		e.uint(129)
+		e.encPtrcallsSite(x)
+	case *check.Codec_callsUndo:
+		e.uint(130)
+		e.encPtrcallsUndo(x)
+	case *check.Codec_capBinding:
+		e.uint(131)
 		e.encPtrcapBinding(x)
 	case *check.Codec_capCall:
-		e.uint(126)
+		e.uint(132)
 		e.encPtrcapCall(x)
 	case *check.Codec_capKey:
-		e.uint(127)
+		e.uint(133)
 		e.encPtrcapKey(x)
 	case *check.Codec_capNode:
-		e.uint(128)
+		e.uint(134)
 		e.encPtrcapNode(x)
 	case *check.Codec_capSet:
-		e.uint(129)
+		e.uint(135)
 		e.encPtrcapSet(x)
 	case *check.Codec_captured:
-		e.uint(130)
+		e.uint(136)
 		e.encPtrcaptured(x)
 	case *check.Codec_catchItem:
-		e.uint(131)
+		e.uint(137)
 		e.encPtrcatchItem(x)
 	case *check.Codec_catchMatrix:
-		e.uint(132)
+		e.uint(138)
 		e.encPtrcatchMatrix(x)
 	case *check.Codec_catchSpace:
-		e.uint(133)
+		e.uint(139)
 		e.encPtrcatchSpace(x)
 	case *check.Codec_caughtCall:
-		e.uint(134)
+		e.uint(140)
 		e.encPtrcaughtCall(x)
 	case *check.Codec_cell:
-		e.uint(135)
+		e.uint(141)
 		e.encPtrcell(x)
 	case *check.Codec_cellSite:
-		e.uint(136)
+		e.uint(142)
 		e.encPtrcellSite(x)
 	case *check.Codec_checker:
-		e.uint(137)
+		e.uint(143)
 		e.encPtrchecker(x)
 	case *check.Codec_claimCandidate:
-		e.uint(138)
+		e.uint(144)
 		e.encPtrclaimCandidate(x)
 	case *check.Codec_claimUnification:
-		e.uint(139)
+		e.uint(145)
 		e.encPtrclaimUnification(x)
 	case *check.Codec_colInfo:
-		e.uint(140)
+		e.uint(146)
 		e.encPtrcolInfo(x)
 	case *check.Codec_collision:
-		e.uint(141)
+		e.uint(147)
 		e.encPtrcollision(x)
 	case *check.Codec_column:
-		e.uint(142)
+		e.uint(148)
 		e.encPtrcolumn(x)
 	case *check.Codec_contextComp:
-		e.uint(143)
+		e.uint(149)
 		e.encPtrcontextComp(x)
 	case *check.Codec_contextFinding:
-		e.uint(144)
+		e.uint(150)
 		e.encPtrcontextFinding(x)
 	case *check.Codec_contextGroup:
-		e.uint(145)
+		e.uint(151)
 		e.encPtrcontextGroup(x)
 	case *check.Codec_contextMeter:
-		e.uint(146)
+		e.uint(152)
 		e.encPtrcontextMeter(x)
 	case *check.Codec_contextNode:
-		e.uint(147)
+		e.uint(153)
 		e.encPtrcontextNode(x)
 	case *check.Codec_contextOwners:
-		e.uint(148)
+		e.uint(154)
 		e.encPtrcontextOwners(x)
 	case *check.Codec_contextPass:
-		e.uint(149)
+		e.uint(155)
 		e.encPtrcontextPass(x)
 	case *check.Codec_contextValueSite:
-		e.uint(150)
+		e.uint(156)
 		e.encPtrcontextValueSite(x)
 	case *check.Codec_declKinds:
-		e.uint(151)
+		e.uint(157)
 		e.encPtrdeclKinds(x)
 	case *check.Codec_deriveExpanderState:
-		e.uint(152)
+		e.uint(158)
 		e.encPtrderiveExpanderState(x)
 	case *check.Codec_dropWalk:
-		e.uint(153)
+		e.uint(159)
 		e.encPtrdropWalk(x)
 	case *check.Codec_droppedCall:
-		e.uint(154)
+		e.uint(160)
 		e.encPtrdroppedCall(x)
 	case *check.Codec_escWalk:
-		e.uint(155)
+		e.uint(161)
 		e.encPtrescWalk(x)
 	case *check.Codec_explicitArgs:
-		e.uint(156)
+		e.uint(162)
 		e.encPtrexplicitArgs(x)
 	case *check.Codec_fedBinding:
-		e.uint(157)
+		e.uint(163)
 		e.encPtrfedBinding(x)
 	case *check.Codec_fileInfo:
-		e.uint(158)
+		e.uint(164)
 		e.encPtrfileInfo(x)
 	case *check.Codec_footprinter:
-		e.uint(159)
+		e.uint(165)
 		e.encPtrfootprinter(x)
 	case *check.Codec_fpArg:
-		e.uint(160)
+		e.uint(166)
 		e.encPtrfpArg(x)
 	case *check.Codec_fpCall:
-		e.uint(161)
+		e.uint(167)
 		e.encPtrfpCall(x)
 	case *check.Codec_fpNode:
-		e.uint(162)
+		e.uint(168)
 		e.encPtrfpNode(x)
 	case *check.Codec_fpTArg:
-		e.uint(163)
+		e.uint(169)
 		e.encPtrfpTArg(x)
 	case *check.Codec_frameVerdict:
-		e.uint(164)
+		e.uint(170)
 		e.encPtrframeVerdict(x)
 	case *check.Codec_funcCtx:
-		e.uint(165)
+		e.uint(171)
 		e.encPtrfuncCtx(x)
 	case *check.Codec_functionClaim:
-		e.uint(166)
+		e.uint(172)
 		e.encPtrfunctionClaim(x)
 	case *check.Codec_goImp:
-		e.uint(167)
+		e.uint(173)
 		e.encPtrgoImp(x)
 	case *check.Codec_groupSite:
-		e.uint(168)
+		e.uint(174)
 		e.encPtrgroupSite(x)
 	case *check.Codec_guardNode:
-		e.uint(169)
+		e.uint(175)
 		e.encPtrguardNode(x)
 	case *check.Codec_guardedUse:
-		e.uint(170)
+		e.uint(176)
 		e.encPtrguardedUse(x)
 	case *check.Codec_hand:
-		e.uint(171)
+		e.uint(177)
 		e.encPtrhand(x)
 	case *check.Codec_harnessUse:
-		e.uint(172)
+		e.uint(178)
 		e.encPtrharnessUse(x)
 	case *check.Codec_heldWalk:
-		e.uint(173)
+		e.uint(179)
 		e.encPtrheldWalk(x)
 	case *check.Codec_hostPkg:
-		e.uint(174)
+		e.uint(180)
 		e.encPtrhostPkg(x)
 	case *check.Codec_importAlias:
-		e.uint(175)
+		e.uint(181)
 		e.encPtrimportAlias(x)
 	case *check.Codec_include:
-		e.uint(176)
+		e.uint(182)
 		e.encPtrinclude(x)
 	case *check.Codec_inferer:
-		e.uint(177)
+		e.uint(183)
 		e.encPtrinferer(x)
 	case *check.Codec_initDeps:
-		e.uint(178)
+		e.uint(184)
 		e.encPtrinitDeps(x)
 	case *check.Codec_keyShape:
-		e.uint(179)
+		e.uint(185)
 		e.encPtrkeyShape(x)
 	case *check.Codec_kindVar:
-		e.uint(180)
+		e.uint(186)
 		e.encPtrkindVar(x)
 	case *check.Codec_lawDecls:
-		e.uint(181)
+		e.uint(187)
 		e.encPtrlawDecls(x)
 	case *check.Codec_lawRef:
-		e.uint(182)
+		e.uint(188)
 		e.encPtrlawRef(x)
 	case *check.Codec_lendPoint:
-		e.uint(183)
+		e.uint(189)
 		e.encPtrlendPoint(x)
 	case *check.Codec_lendWalk:
-		e.uint(184)
+		e.uint(190)
 		e.encPtrlendWalk(x)
 	case *check.Codec_litFrame:
-		e.uint(185)
+		e.uint(191)
 		e.encPtrlitFrame(x)
 	case *check.Codec_litParams:
-		e.uint(186)
+		e.uint(192)
 		e.encPtrlitParams(x)
 	case *check.Codec_litType:
-		e.uint(187)
+		e.uint(193)
 		e.encPtrlitType(x)
 	case *check.Codec_litUse:
-		e.uint(188)
+		e.uint(194)
 		e.encPtrlitUse(x)
 	case *check.Codec_localBinding:
-		e.uint(189)
+		e.uint(195)
 		e.encPtrlocalBinding(x)
 	case *check.Codec_lookupSteps:
-		e.uint(190)
+		e.uint(196)
 		e.encPtrlookupSteps(x)
 	case *check.Codec_machineEntryKey:
-		e.uint(191)
+		e.uint(197)
 		e.encPtrmachineEntryKey(x)
 	case *check.Codec_mapSite:
-		e.uint(192)
+		e.uint(198)
 		e.encPtrmapSite(x)
 	case *check.Codec_matrixSolver:
-		e.uint(193)
+		e.uint(199)
 		e.encPtrmatrixSolver(x)
 	case *check.Codec_mentioner:
-		e.uint(194)
+		e.uint(200)
 		e.encPtrmentioner(x)
 	case *check.Codec_minter:
-		e.uint(195)
+		e.uint(201)
 		e.encPtrminter(x)
 	case *check.Codec_missingResult:
-		e.uint(196)
+		e.uint(202)
 		e.encPtrmissingResult(x)
 	case *check.Codec_moduleImporter:
-		e.uint(197)
+		e.uint(203)
 		e.encPtrmoduleImporter(x)
 	case *check.Codec_monoEdge:
-		e.uint(198)
+		e.uint(204)
 		e.encPtrmonoEdge(x)
 	case *check.Codec_monoState:
-		e.uint(199)
+		e.uint(205)
 		e.encPtrmonoState(x)
 	case *check.Codec_mutEvent:
-		e.uint(200)
+		e.uint(206)
 		e.encPtrmutEvent(x)
 	case *check.Codec_nfaBuilder:
-		e.uint(201)
+		e.uint(207)
 		e.encPtrnfaBuilder(x)
 	case *check.Codec_nfaState:
-		e.uint(202)
+		e.uint(208)
 		e.encPtrnfaState(x)
 	case *check.Codec_noValue:
-		e.uint(203)
+		e.uint(209)
 		e.encPtrnoValue(x)
 	case *check.Codec_nodeKey:
-		e.uint(204)
+		e.uint(210)
 		e.encPtrnodeKey(x)
 	case *check.Codec_operand:
-		e.uint(205)
+		e.uint(211)
 		e.encPtroperand(x)
 	case *check.Codec_ownCatch:
-		e.uint(206)
+		e.uint(212)
 		e.encPtrownCatch(x)
 	case *check.Codec_ownDiag:
-		e.uint(207)
+		e.uint(213)
 		e.encPtrownDiag(x)
 	case *check.Codec_ownFrameSave:
-		e.uint(208)
+		e.uint(214)
 		e.encPtrownFrameSave(x)
 	case *check.Codec_ownLoan:
-		e.uint(209)
+		e.uint(215)
 		e.encPtrownLoan(x)
 	case *check.Codec_ownLoanCall:
-		e.uint(210)
+		e.uint(216)
 		e.encPtrownLoanCall(x)
 	case *check.Codec_ownLocal:
-		e.uint(211)
+		e.uint(217)
 		e.encPtrownLocal(x)
 	case *check.Codec_ownLoop:
-		e.uint(212)
+		e.uint(218)
 		e.encPtrownLoop(x)
 	case *check.Codec_ownLoopMemo:
-		e.uint(213)
+		e.uint(219)
 		e.encPtrownLoopMemo(x)
 	case *check.Codec_ownMarkSite:
-		e.uint(214)
+		e.uint(220)
 		e.encPtrownMarkSite(x)
 	case *check.Codec_ownScope:
-		e.uint(215)
+		e.uint(221)
 		e.encPtrownScope(x)
 	case *check.Codec_ownSlot:
-		e.uint(216)
+		e.uint(222)
 		e.encPtrownSlot(x)
 	case *check.Codec_ownState:
-		e.uint(217)
+		e.uint(223)
 		e.encPtrownState(x)
 	case *check.Codec_ownTail:
-		e.uint(218)
+		e.uint(224)
 		e.encPtrownTail(x)
 	case *check.Codec_ownWalk:
-		e.uint(219)
+		e.uint(225)
 		e.encPtrownWalk(x)
 	case *check.Codec_ownershipKey:
-		e.uint(220)
+		e.uint(226)
 		e.encPtrownershipKey(x)
 	case *check.Codec_ownershipSite:
-		e.uint(221)
+		e.uint(227)
 		e.encPtrownershipSite(x)
 	case *check.Codec_patBinding:
-		e.uint(222)
+		e.uint(228)
 		e.encPtrpatBinding(x)
 	case *check.Codec_patNode:
-		e.uint(223)
+		e.uint(229)
 		e.encPtrpatNode(x)
 	case *check.Codec_patParser:
-		e.uint(224)
+		e.uint(230)
 		e.encPtrpatParser(x)
 	case *check.Codec_patResolver:
-		e.uint(225)
+		e.uint(231)
 		e.encPtrpatResolver(x)
 	case *check.Codec_patSpace:
-		e.uint(226)
+		e.uint(232)
 		e.encPtrpatSpace(x)
 	case *check.Codec_patternCost:
-		e.uint(227)
+		e.uint(233)
 		e.encPtrpatternCost(x)
 	case *check.Codec_patternMeter:
-		e.uint(228)
+		e.uint(234)
 		e.encPtrpatternMeter(x)
 	case *check.Codec_patternPart:
-		e.uint(229)
+		e.uint(235)
 		e.encPtrpatternPart(x)
 	case *check.Codec_pendingClause:
-		e.uint(230)
+		e.uint(236)
 		e.encPtrpendingClause(x)
 	case *check.Codec_pendingSelf:
-		e.uint(231)
+		e.uint(237)
 		e.encPtrpendingSelf(x)
 	case *check.Codec_pkgPattern:
-		e.uint(232)
+		e.uint(238)
 		e.encPtrpkgPattern(x)
 	case *check.Codec_pkgVar:
-		e.uint(233)
+		e.uint(239)
 		e.encPtrpkgVar(x)
 	case *check.Codec_place:
-		e.uint(234)
+		e.uint(240)
 		e.encPtrplace(x)
 	case *check.Codec_placeStep:
-		e.uint(235)
+		e.uint(241)
 		e.encPtrplaceStep(x)
 	case *check.Codec_pnode:
-		e.uint(236)
+		e.uint(242)
 		e.encPtrpnode(x)
 	case *check.Codec_preludeResult:
-		e.uint(237)
+		e.uint(243)
 		e.encPtrpreludeResult(x)
 	case *check.Codec_preludeState:
-		e.uint(238)
+		e.uint(244)
 		e.encPtrpreludeState(x)
 	case *check.Codec_pureArg:
-		e.uint(239)
+		e.uint(245)
 		e.encPtrpureArg(x)
 	case *check.Codec_pureBinding:
-		e.uint(240)
+		e.uint(246)
 		e.encPtrpureBinding(x)
 	case *check.Codec_pureSeer:
-		e.uint(241)
+		e.uint(247)
 		e.encPtrpureSeer(x)
 	case *check.Codec_reachNode:
-		e.uint(242)
+		e.uint(248)
 		e.encPtrreachNode(x)
 	case *check.Codec_readKey:
-		e.uint(243)
+		e.uint(249)
 		e.encPtrreadKey(x)
 	case *check.Codec_readNode:
-		e.uint(244)
+		e.uint(250)
 		e.encPtrreadNode(x)
 	case *check.Codec_refWalker:
-		e.uint(245)
+		e.uint(251)
 		e.encPtrrefWalker(x)
 	case *check.Codec_refiner:
-		e.uint(246)
+		e.uint(252)
 		e.encPtrrefiner(x)
 	case *check.Codec_relCap:
-		e.uint(247)
+		e.uint(253)
 		e.encPtrrelCap(x)
 	case *check.Codec_relNeed:
-		e.uint(248)
+		e.uint(254)
 		e.encPtrrelNeed(x)
 	case *check.Codec_relSeed:
-		e.uint(249)
+		e.uint(255)
 		e.encPtrrelSeed(x)
 	case *check.Codec_resWalk:
-		e.uint(250)
+		e.uint(256)
 		e.encPtrresWalk(x)
 	case *check.Codec_resolved:
-		e.uint(251)
+		e.uint(257)
 		e.encPtrresolved(x)
 	case *check.Codec_resourceLoan:
-		e.uint(252)
+		e.uint(258)
 		e.encPtrresourceLoan(x)
 	case *check.Codec_resourceSite:
-		e.uint(253)
+		e.uint(259)
 		e.encPtrresourceSite(x)
 	case *check.Codec_rowNode:
-		e.uint(254)
+		e.uint(260)
 		e.encPtrrowNode(x)
 	case *check.Codec_rowRef:
-		e.uint(255)
+		e.uint(261)
 		e.encPtrrowRef(x)
 	case *check.Codec_rowSet:
-		e.uint(256)
+		e.uint(262)
 		e.encPtrrowSet(x)
 	case *check.Codec_rowTreeEntry:
-		e.uint(257)
+		e.uint(263)
 		e.encPtrrowTreeEntry(x)
 	case *check.Codec_scopeNode:
-		e.uint(258)
+		e.uint(264)
 		e.encPtrscopeNode(x)
 	case *check.Codec_sink:
-		e.uint(259)
+		e.uint(265)
 		e.encPtrsink(x)
 	case *check.Codec_speller:
-		e.uint(260)
+		e.uint(266)
 		e.encPtrspeller(x)
 	case *check.Codec_stdBase:
-		e.uint(261)
+		e.uint(267)
 		e.encPtrstdBase(x)
 	case *check.Codec_stdEntry:
-		e.uint(262)
+		e.uint(268)
 		e.encPtrstdEntry(x)
 	case *check.Codec_stdImporter:
-		e.uint(263)
+		e.uint(269)
 		e.encPtrstdImporter(x)
 	case *check.Codec_switchGroup:
-		e.uint(264)
+		e.uint(270)
 		e.encPtrswitchGroup(x)
 	case *check.Codec_switchUnion:
-		e.uint(265)
+		e.uint(271)
 		e.encPtrswitchUnion(x)
 	case *check.Codec_target:
-		e.uint(266)
+		e.uint(272)
 		e.encPtrtarget(x)
 	case *check.Codec_taskNode:
-		e.uint(267)
+		e.uint(273)
 		e.encPtrtaskNode(x)
 	case *check.Codec_testState:
-		e.uint(268)
+		e.uint(274)
 		e.encPtrtestState(x)
 	case *check.Codec_trimmedNode:
-		e.uint(269)
+		e.uint(275)
 		e.encPtrtrimmedNode(x)
 	case *check.Codec_tryCover:
-		e.uint(270)
+		e.uint(276)
 		e.encPtrtryCover(x)
 	case *check.Codec_typeCtx:
-		e.uint(271)
+		e.uint(277)
 		e.encPtrtypeCtx(x)
 	case *check.Codec_typeEnv:
-		e.uint(272)
+		e.uint(278)
 		e.encPtrtypeEnv(x)
 	case *check.Codec_typeTable:
-		e.uint(273)
+		e.uint(279)
 		e.encPtrtypeTable(x)
 	case *check.Codec_typeWalker:
-		e.uint(274)
+		e.uint(280)
 		e.encPtrtypeWalker(x)
 	case *check.Codec_unassignedLocal:
-		e.uint(275)
+		e.uint(281)
 		e.encPtrunassignedLocal(x)
 	case *check.Codec_unfedBinding:
-		e.uint(276)
+		e.uint(282)
 		e.encPtrunfedBinding(x)
 	case *check.Codec_universeState:
-		e.uint(277)
+		e.uint(283)
 		e.encPtruniverseState(x)
 	case *check.Codec_useAt:
-		e.uint(278)
+		e.uint(284)
 		e.encPtruseAt(x)
 	case *check.Codec_useSite:
-		e.uint(279)
+		e.uint(285)
 		e.encPtruseSite(x)
 	case *check.Codec_valueFrame:
-		e.uint(280)
+		e.uint(286)
 		e.encPtrvalueFrame(x)
 	case *check.Codec_variantIndex:
-		e.uint(281)
+		e.uint(287)
 		e.encPtrvariantIndex(x)
 	case *check.Codec_vcand:
-		e.uint(282)
+		e.uint(288)
 		e.encPtrvcand(x)
 	case *check.Codec_vnode:
-		e.uint(283)
+		e.uint(289)
 		e.encPtrvnode(x)
 	case *check.Codec_vouch:
-		e.uint(284)
+		e.uint(290)
 		e.encPtrvouch(x)
 	case *check.Codec_vrow:
-		e.uint(285)
+		e.uint(291)
 		e.encPtrvrow(x)
 	case *check.Codec_vsym:
-		e.uint(286)
+		e.uint(292)
 		e.encPtrvsym(x)
 	case *check.Codec_vterms:
-		e.uint(287)
+		e.uint(293)
 		e.encPtrvterms(x)
 	case *check.Codec_wireFault:
-		e.uint(288)
+		e.uint(294)
 		e.encPtrwireFault(x)
 	case *check.Codec_wireNeed:
-		e.uint(289)
+		e.uint(295)
 		e.encPtrwireNeed(x)
 	case *check.Codec_withFrame:
-		e.uint(290)
+		e.uint(296)
 		e.encPtrwithFrame(x)
 	case *check.Codec_withLend:
-		e.uint(291)
+		e.uint(297)
 		e.encPtrwithLend(x)
 	case *check.Codec_withNeedKey:
-		e.uint(292)
+		e.uint(298)
 		e.encPtrwithNeedKey(x)
 	case *check.Codec_withOperand:
-		e.uint(293)
+		e.uint(299)
 		e.encPtrwithOperand(x)
 	case *check.Codec_withRefusal:
-		e.uint(294)
+		e.uint(300)
 		e.encPtrwithRefusal(x)
 	case *check.Codec_withScope:
-		e.uint(295)
+		e.uint(301)
 		e.encPtrwithScope(x)
 	case *check.Codec_withSite:
-		e.uint(296)
+		e.uint(302)
 		e.encPtrwithSite(x)
 	case *check.Codec_worklist:
-		e.uint(297)
+		e.uint(303)
 		e.encPtrworklist(x)
 	case bool:
-		e.uint(298)
+		e.uint(304)
 		e.encT15(x)
 	case int:
-		e.uint(299)
+		e.uint(305)
 		e.encT1(x)
 	case int32:
-		e.uint(300)
+		e.uint(306)
 		e.encT184(x)
 	case int64:
-		e.uint(301)
+		e.uint(307)
 		e.encT204(x)
 	case string:
-		e.uint(302)
+		e.uint(308)
 		e.encT2(x)
 	default:
 		if syntax.IsObject(x) {
-			e.uint(303)
+			e.uint(309)
 			e.node(x)
 			return
 		}
 		if i, ok := e.external(x); ok {
-			e.uint(304)
+			e.uint(310)
 			e.uint(i)
 			return
 		}
@@ -8076,6 +8095,104 @@ func (e *encoder) encPtrcallbackDiagKey(v *check.Codec_callbackDiagKey) {
 	e.encFieldscallbackDiagKey(v)
 }
 
+func (e *encoder) encFieldscallsExpansion(v *check.Codec_callsExpansion) {
+	f := check.CodecFieldsOf_callsExpansion(v)
+	e.encT263(*f.F_undo)
+}
+
+func (e *encoder) enccallsExpansion(v check.Codec_callsExpansion) { e.encFieldscallsExpansion(&v) }
+
+func (e *encoder) encPtrcallsExpansion(v *check.Codec_callsExpansion) {
+	if e.ref(v, v == nil) {
+		return
+	}
+	e.encFieldscallsExpansion(v)
+}
+
+func (e *encoder) encFieldscallsInst(v *check.Codec_callsInst) {
+	f := check.CodecFieldsOf_callsInst(v)
+	e.encT2(*f.F_x)
+	e.encT264(*f.F_ops)
+	e.encT2(*f.F_want)
+	e.encT15(*f.F_drawable)
+}
+
+func (e *encoder) enccallsInst(v check.Codec_callsInst) { e.encFieldscallsInst(&v) }
+
+func (e *encoder) encPtrcallsInst(v *check.Codec_callsInst) {
+	if e.ref(v, v == nil) {
+		return
+	}
+	e.encFieldscallsInst(v)
+}
+
+func (e *encoder) encFieldscallsOp(v *check.Codec_callsOp) {
+	f := check.CodecFieldsOf_callsOp(v)
+	e.encT2(*f.F_name)
+	e.encT265(*f.F_params)
+	e.encT2(*f.F_result)
+	e.encT31(*f.F_errs)
+}
+
+func (e *encoder) enccallsOp(v check.Codec_callsOp) { e.encFieldscallsOp(&v) }
+
+func (e *encoder) encPtrcallsOp(v *check.Codec_callsOp) {
+	if e.ref(v, v == nil) {
+		return
+	}
+	e.encFieldscallsOp(v)
+}
+
+func (e *encoder) encFieldscallsParam(v *check.Codec_callsParam) {
+	f := check.CodecFieldsOf_callsParam(v)
+	e.encT2(*f.F_name)
+	e.encT2(*f.F_text)
+	e.encT2(*f.F_draw)
+}
+
+func (e *encoder) enccallsParam(v check.Codec_callsParam) { e.encFieldscallsParam(&v) }
+
+func (e *encoder) encPtrcallsParam(v *check.Codec_callsParam) {
+	if e.ref(v, v == nil) {
+		return
+	}
+	e.encFieldscallsParam(v)
+}
+
+func (e *encoder) encFieldscallsSite(v *check.Codec_callsSite) {
+	f := check.CodecFieldsOf_callsSite(v)
+	e.encT1(*f.F_file)
+	e.encSyntax_Node(*f.F_node)
+	e.encT2(*f.F_role)
+	e.encT2(*f.F_x)
+	e.encType(*f.F_t)
+}
+
+func (e *encoder) enccallsSite(v check.Codec_callsSite) { e.encFieldscallsSite(&v) }
+
+func (e *encoder) encPtrcallsSite(v *check.Codec_callsSite) {
+	if e.ref(v, v == nil) {
+		return
+	}
+	e.encFieldscallsSite(v)
+}
+
+func (e *encoder) encFieldscallsUndo(v *check.Codec_callsUndo) {
+	f := check.CodecFieldsOf_callsUndo(v)
+	e.encPtrSyntax_Ident(*f.F_ident)
+	e.encSyntax_Expr(*f.F_orig)
+	e.encT2(*f.F_name)
+}
+
+func (e *encoder) enccallsUndo(v check.Codec_callsUndo) { e.encFieldscallsUndo(&v) }
+
+func (e *encoder) encPtrcallsUndo(v *check.Codec_callsUndo) {
+	if e.ref(v, v == nil) {
+		return
+	}
+	e.encFieldscallsUndo(v)
+}
+
 func (e *encoder) encFieldscapCall(v *check.Codec_capCall) {
 	f := check.CodecFieldsOf_capCall(v)
 	e.encPtrNamed(*f.F_cap)
@@ -8123,8 +8240,8 @@ func (e *encoder) encFieldscatchItem(v *check.Codec_catchItem) {
 	e.encsolverRow(*f.F_row)
 	e.encT15(*f.F_whole)
 	e.encT24(*f.F_variants)
-	e.encT263(*f.F_binds)
-	e.encT264(*f.F_placeholders)
+	e.encT266(*f.F_binds)
+	e.encT267(*f.F_placeholders)
 	e.encT15(*f.F_restRefused)
 }
 
@@ -8156,8 +8273,8 @@ func (e *encoder) encFieldscatchSpace(v *check.Codec_catchSpace) {
 	f := check.CodecFieldsOf_catchSpace(v)
 	e.encPtrchecker(*f.F_c)
 	e.encPtrpatResolver(*f.F_r)
-	e.encT265(*f.F_cols)
-	e.encT266(*f.F_mats)
+	e.encT268(*f.F_cols)
+	e.encT269(*f.F_mats)
 	e.encPtrmatrixSolver(*f.F_solver)
 	e.encT113(*f.F_wholeSeen)
 }
@@ -8268,9 +8385,9 @@ func (e *encoder) encFieldscolumn(v *check.Codec_column) {
 	e.encT1(*f.F_parent)
 	e.encT1(*f.F_ctor)
 	e.encT1(*f.F_field)
-	e.encT267(*f.F_consts)
-	e.encT268(*f.F_label)
-	e.encT269(*f.F_children)
+	e.encT270(*f.F_consts)
+	e.encT271(*f.F_label)
+	e.encT272(*f.F_children)
 }
 
 func (e *encoder) enccolumn(v check.Codec_column) { e.encFieldscolumn(&v) }
@@ -8301,7 +8418,7 @@ func (e *encoder) encPtrcontextFinding(v *check.Codec_contextFinding) {
 func (e *encoder) encFieldscontextGroup(v *check.Codec_contextGroup) {
 	f := check.CodecFieldsOf_contextGroup(v)
 	e.encT2(*f.F_key)
-	e.encT270(*f.F_lits)
+	e.encT273(*f.F_lits)
 	e.encT218(*f.F_locals)
 	e.encT232(*f.F_embeds)
 	e.encT17(*f.F_files)
@@ -8346,7 +8463,7 @@ func (e *encoder) encFieldscontextPass(v *check.Codec_contextPass) {
 	e.encPtrchecker(*f.F_c)
 	e.encPtrcontextMeter(*f.F_m)
 	e.encT15(*f.F_stopped)
-	e.encT271(*f.F_nodes)
+	e.encT274(*f.F_nodes)
 }
 
 func (e *encoder) enccontextPass(v check.Codec_contextPass) { e.encFieldscontextPass(&v) }
@@ -8374,7 +8491,7 @@ func (e *encoder) encPtrdeclKinds(v *check.Codec_declKinds) {
 
 func (e *encoder) encFieldsderiveExpanderState(v *check.Codec_deriveExpanderState) {
 	f := check.CodecFieldsOf_deriveExpanderState(v)
-	e.encT272(*f.F_expander)
+	e.encT275(*f.F_expander)
 }
 
 func (e *encoder) encPtrderiveExpanderState(v *check.Codec_deriveExpanderState) {
@@ -8387,7 +8504,7 @@ func (e *encoder) encPtrderiveExpanderState(v *check.Codec_deriveExpanderState) 
 func (e *encoder) encFieldsdropWalk(v *check.Codec_dropWalk) {
 	f := check.CodecFieldsOf_dropWalk(v)
 	e.encPtrchecker(*f.F_c)
-	e.encT273(*f.F_seen)
+	e.encT276(*f.F_seen)
 	e.encType(*f.F_bad)
 }
 
@@ -8418,16 +8535,16 @@ func (e *encoder) encFieldsescWalk(v *check.Codec_escWalk) {
 	e.encT257(*f.F_regions)
 	e.encT258(*f.F_declDepth)
 	e.encT137(*f.F_writes)
-	e.encT274(*f.F_events)
+	e.encT277(*f.F_events)
 	e.encT149(*f.F_order)
 	e.encT262(*f.F_aliases)
-	e.encT275(*f.F_addressed)
-	e.encT276(*f.F_borrowHolders)
-	e.encT277(*f.F_scopedVars)
+	e.encT278(*f.F_addressed)
+	e.encT279(*f.F_borrowHolders)
+	e.encT280(*f.F_scopedVars)
 	e.encT15(*f.F_collecting)
-	e.encT278(*f.F_litVar)
-	e.encT279(*f.F_litUses)
-	e.encT274(*f.F_localUses)
+	e.encT281(*f.F_litVar)
+	e.encT282(*f.F_litUses)
+	e.encT277(*f.F_localUses)
 }
 
 func (e *encoder) encescWalk(v check.Codec_escWalk) { e.encFieldsescWalk(&v) }
@@ -8459,12 +8576,12 @@ func (e *encoder) encFieldsfootprinter(v *check.Codec_footprinter) {
 	f := check.CodecFieldsOf_footprinter(v)
 	e.encPtrPackage(*f.F_pkg)
 	e.encPtrInfo(*f.F_info)
-	e.encT280(*f.F_nodes)
-	e.encT281(*f.F_list)
+	e.encT283(*f.F_nodes)
+	e.encT284(*f.F_list)
 	e.encPtrcontextOwners(*f.F_owners)
-	e.encT282(*f.F_trimmed)
+	e.encT285(*f.F_trimmed)
 	e.encT15(*f.F_foreign)
-	e.encT275(*f.F_holeVars)
+	e.encT278(*f.F_holeVars)
 }
 
 func (e *encoder) encfootprinter(v check.Codec_footprinter) { e.encFieldsfootprinter(&v) }
@@ -8494,8 +8611,8 @@ func (e *encoder) encPtrfpArg(v *check.Codec_fpArg) {
 func (e *encoder) encFieldsfpCall(v *check.Codec_fpCall) {
 	f := check.CodecFieldsOf_fpCall(v)
 	e.encPtrfpNode(*f.F_to)
-	e.encT283(*f.F_args)
-	e.encT284(*f.F_targs)
+	e.encT286(*f.F_args)
+	e.encT287(*f.F_targs)
 }
 
 func (e *encoder) encfpCall(v check.Codec_fpCall) { e.encFieldsfpCall(&v) }
@@ -8510,13 +8627,13 @@ func (e *encoder) encPtrfpCall(v *check.Codec_fpCall) {
 func (e *encoder) encFieldsfpNode(v *check.Codec_fpNode) {
 	f := check.CodecFieldsOf_fpNode(v)
 	e.encSyntax_Node(*f.F_key)
-	e.encT285(*f.F_caps)
+	e.encT288(*f.F_caps)
 	e.encT15(*f.F_tasks)
 	e.encT15(*f.F_opaque)
-	e.encT281(*f.F_edges)
+	e.encT284(*f.F_edges)
 	e.encT15(*f.F_walked)
-	e.encT275(*f.F_holes)
-	e.encT286(*f.F_calls)
+	e.encT278(*f.F_holes)
+	e.encT289(*f.F_calls)
 	e.encT149(*f.F_params)
 	e.encT200(*f.F_tholes)
 	e.encT25(*f.F_tparams)
@@ -8525,7 +8642,7 @@ func (e *encoder) encFieldsfpNode(v *check.Codec_fpNode) {
 	e.encT15(*f.F_onStack)
 	e.encPtrfpNode(*f.F_comp)
 	e.encFootprint(*f.F_final)
-	e.encT275(*f.F_cur)
+	e.encT278(*f.F_cur)
 	e.encT200(*f.F_tcur)
 }
 
@@ -8612,9 +8729,9 @@ func (e *encoder) encFieldshand(v *check.Codec_hand) {
 	f := check.CodecFieldsOf_hand(v)
 	e.encSyntax_Node(*f.F_at)
 	e.encT2(*f.F_how)
-	e.encT287(*f.F_lend)
+	e.encT290(*f.F_lend)
 	e.encT15(*f.F_yieldRoot)
-	e.encT288(*f.F_failed)
+	e.encT291(*f.F_failed)
 	e.encT15(*f.F_provider)
 	e.encT15(*f.F_root)
 	e.encT15(*f.F_endLoans)
@@ -8652,7 +8769,7 @@ func (e *encoder) encFieldsheldWalk(v *check.Codec_heldWalk) {
 	f := check.CodecFieldsOf_heldWalk(v)
 	e.encPtrchecker(*f.F_c)
 	e.encPtrSyntax_CallExpr(*f.F_with)
-	e.encT275(*f.F_held)
+	e.encT278(*f.F_held)
 }
 
 func (e *encoder) encheldWalk(v check.Codec_heldWalk) { e.encFieldsheldWalk(&v) }
@@ -8745,15 +8862,15 @@ func (e *encoder) encPtrkindVar(v *check.Codec_kindVar) {
 
 func (e *encoder) encFieldslawDecls(v *check.Codec_lawDecls) {
 	f := check.CodecFieldsOf_lawDecls(v)
-	e.encT289(*f.F_decl)
-	e.encT290(*f.F_top)
-	e.encT291(*f.F_dotted)
-	e.encT292(*f.F_owner)
-	e.encT293(*f.F_methods)
-	e.encT294(*f.F_memberLaws)
-	e.encT295(*f.F_file)
-	e.encT296(*f.F_refs)
-	e.encT293(*f.F_users)
+	e.encT292(*f.F_decl)
+	e.encT293(*f.F_top)
+	e.encT294(*f.F_dotted)
+	e.encT295(*f.F_owner)
+	e.encT296(*f.F_methods)
+	e.encT297(*f.F_memberLaws)
+	e.encT298(*f.F_file)
+	e.encT299(*f.F_refs)
+	e.encT296(*f.F_users)
 	e.encT157(*f.F_order)
 }
 
@@ -8802,8 +8919,8 @@ func (e *encoder) encPtrlendPoint(v *check.Codec_lendPoint) {
 func (e *encoder) encFieldslendWalk(v *check.Codec_lendWalk) {
 	f := check.CodecFieldsOf_lendWalk(v)
 	e.encT104(*f.F_parent)
-	e.encT297(*f.F_points)
-	e.encT298(*f.F_loans)
+	e.encT300(*f.F_points)
+	e.encT301(*f.F_loans)
 }
 
 func (e *encoder) enclendWalk(v check.Codec_lendWalk) { e.encFieldslendWalk(&v) }
@@ -8898,9 +9015,9 @@ func (e *encoder) encPtrmapSite(v *check.Codec_mapSite) {
 func (e *encoder) encFieldsmatrixSolver(v *check.Codec_matrixSolver) {
 	f := check.CodecFieldsOf_matrixSolver(v)
 	e.encPtrpatSpace(*f.F_patSpace)
-	e.encT299(*f.F_memo)
-	e.encT267(*f.F_rowIDs)
-	e.encT300(*f.F_rowRefs)
+	e.encT302(*f.F_memo)
+	e.encT270(*f.F_rowIDs)
+	e.encT303(*f.F_rowRefs)
 	e.encT1(*f.F_steps)
 	e.encT1(*f.F_cells)
 	e.encT1(*f.F_budget)
@@ -8921,7 +9038,7 @@ func (e *encoder) encFieldsmentioner(v *check.Codec_mentioner) {
 	f := check.CodecFieldsOf_mentioner(v)
 	e.encPtrPackage(*f.F_from)
 	e.encT6(*f.F_out)
-	e.encT301(*f.F_seen)
+	e.encT304(*f.F_seen)
 }
 
 func (e *encoder) encmentioner(v check.Codec_mentioner) { e.encFieldsmentioner(&v) }
@@ -8936,7 +9053,7 @@ func (e *encoder) encPtrmentioner(v *check.Codec_mentioner) {
 func (e *encoder) encFieldsminter(v *check.Codec_minter) {
 	f := check.CodecFieldsOf_minter(v)
 	e.encPtrPackage(*f.F_pkg)
-	e.encT302(*f.F_out)
+	e.encT305(*f.F_out)
 }
 
 func (e *encoder) encminter(v check.Codec_minter) { e.encFieldsminter(&v) }
@@ -9009,7 +9126,7 @@ func (e *encoder) encPtrmutEvent(v *check.Codec_mutEvent) {
 
 func (e *encoder) encFieldsnfaBuilder(v *check.Codec_nfaBuilder) {
 	f := check.CodecFieldsOf_nfaBuilder(v)
-	e.encT303(*f.F_states)
+	e.encT306(*f.F_states)
 }
 
 func (e *encoder) encnfaBuilder(v check.Codec_nfaBuilder) { e.encFieldsnfaBuilder(&v) }
@@ -9039,7 +9156,7 @@ func (e *encoder) encPtrnfaState(v *check.Codec_nfaState) {
 
 func (e *encoder) encFieldsnodeKey(v *check.Codec_nodeKey) {
 	f := check.CodecFieldsOf_nodeKey(v)
-	e.encT304(*f.F_kind)
+	e.encT307(*f.F_kind)
 	e.encT185(*f.F_ref)
 	e.encT204(*f.F_n)
 	e.encT2(*f.F_s)
@@ -9085,7 +9202,7 @@ func (e *encoder) encPtroperand(v *check.Codec_operand) {
 func (e *encoder) encFieldsownCatch(v *check.Codec_ownCatch) {
 	f := check.CodecFieldsOf_ownCatch(v)
 	e.encT1(*f.F_first)
-	e.encT305(*f.F_fails)
+	e.encT308(*f.F_fails)
 }
 
 func (e *encoder) encownCatch(v check.Codec_ownCatch) { e.encFieldsownCatch(&v) }
@@ -9116,13 +9233,13 @@ func (e *encoder) encPtrownDiag(v *check.Codec_ownDiag) {
 
 func (e *encoder) encFieldsownFrameSave(v *check.Codec_ownFrameSave) {
 	f := check.CodecFieldsOf_ownFrameSave(v)
-	e.encT306(*f.F_loops)
-	e.encT307(*f.F_catches)
+	e.encT309(*f.F_loops)
+	e.encT310(*f.F_catches)
 	e.encT1(*f.F_first)
 	e.encT2(*f.F_name)
 	e.encT2(*f.F_nested)
 	e.encownTail(*f.F_tail)
-	e.encT288(*f.F_onFailure)
+	e.encT291(*f.F_onFailure)
 }
 
 func (e *encoder) encownFrameSave(v check.Codec_ownFrameSave) { e.encFieldsownFrameSave(&v) }
@@ -9191,8 +9308,8 @@ func (e *encoder) encPtrownLocal(v *check.Codec_ownLocal) {
 func (e *encoder) encFieldsownLoop(v *check.Codec_ownLoop) {
 	f := check.CodecFieldsOf_ownLoop(v)
 	e.encT1(*f.F_first)
-	e.encT305(*f.F_breaks)
-	e.encT305(*f.F_cont)
+	e.encT308(*f.F_breaks)
+	e.encT308(*f.F_cont)
 }
 
 func (e *encoder) encownLoop(v check.Codec_ownLoop) { e.encFieldsownLoop(&v) }
@@ -9208,7 +9325,7 @@ func (e *encoder) encFieldsownLoopMemo(v *check.Codec_ownLoopMemo) {
 	f := check.CodecFieldsOf_ownLoopMemo(v)
 	e.encownState(*f.F_entry)
 	e.encownState(*f.F_out)
-	e.encT308(*f.F_diags)
+	e.encT311(*f.F_diags)
 }
 
 func (e *encoder) encownLoopMemo(v check.Codec_ownLoopMemo) { e.encFieldsownLoopMemo(&v) }
@@ -9247,11 +9364,11 @@ func (e *encoder) encFieldsownSlot(v *check.Codec_ownSlot) {
 	e.encownSt(*f.F_st)
 	e.encSyntax_Node(*f.F_at)
 	e.encT2(*f.F_how)
-	e.encT309(*f.F_callLoans)
+	e.encT312(*f.F_callLoans)
 	e.encT242(*f.F_fields)
 	e.encT242(*f.F_maybe)
 	e.encSyntax_Node(*f.F_fieldAt)
-	e.encT310(*f.F_loans)
+	e.encT313(*f.F_loans)
 	e.encT15(*f.F_paramFree)
 }
 
@@ -9267,7 +9384,7 @@ func (e *encoder) encPtrownSlot(v *check.Codec_ownSlot) {
 func (e *encoder) encFieldsownState(v *check.Codec_ownState) {
 	f := check.CodecFieldsOf_ownState(v)
 	e.encT15(*f.F_reached)
-	e.encT311(*f.F_slots)
+	e.encT314(*f.F_slots)
 }
 
 func (e *encoder) encownState(v check.Codec_ownState) { e.encFieldsownState(&v) }
@@ -9285,9 +9402,9 @@ func (e *encoder) encFieldsownTail(v *check.Codec_ownTail) {
 	e.encT2(*f.F_how)
 	e.encT1(*f.F_slot)
 	e.encT1(*f.F_first)
-	e.encT287(*f.F_lend)
+	e.encT290(*f.F_lend)
 	e.encT15(*f.F_yieldRoot)
-	e.encT288(*f.F_failed)
+	e.encT291(*f.F_failed)
 	e.encT15(*f.F_frame)
 	e.encSyntax_Expr(*f.F_form)
 }
@@ -9306,28 +9423,28 @@ func (e *encoder) encFieldsownWalk(v *check.Codec_ownWalk) {
 	e.encPtrchecker(*f.F_c)
 	e.encPtrInfo(*f.F_info)
 	e.encownState(*f.F_st)
-	e.encT312(*f.F_withLends)
+	e.encT315(*f.F_withLends)
 	e.encSyntax_Expr(*f.F_fresh)
-	e.encT313(*f.F_vars)
+	e.encT316(*f.F_vars)
 	e.encT258(*f.F_slot)
 	e.encT1(*f.F_depth)
 	e.encT2(*f.F_writeBack)
 	e.encT1(*f.F_first)
 	e.encT2(*f.F_name)
 	e.encT2(*f.F_nested)
-	e.encT314(*f.F_scopes)
-	e.encT306(*f.F_loops)
-	e.encT307(*f.F_catches)
-	e.encT315(*f.F_loopMemo)
-	e.encT308(*f.F_diags)
+	e.encT317(*f.F_scopes)
+	e.encT309(*f.F_loops)
+	e.encT310(*f.F_catches)
+	e.encT318(*f.F_loopMemo)
+	e.encT311(*f.F_diags)
 	e.encownTail(*f.F_tail)
-	e.encT288(*f.F_onFailure)
+	e.encT291(*f.F_onFailure)
 	e.encT15(*f.F_infer)
 	e.encPtrFunc(*f.F_fn)
 	e.encPtrSyntax_BlockStmt(*f.F_top)
 	e.encT222(*f.F_promote)
-	e.encT316(*f.F_borrow)
-	e.encT316(*f.F_textRoots)
+	e.encT319(*f.F_borrow)
+	e.encT319(*f.F_textRoots)
 	e.encPtrlendWalk(*f.F_lending)
 	e.encSyntax_Node(*f.F_lendFrame)
 	e.encSyntax_Expr(*f.F_ranged)
@@ -9408,9 +9525,9 @@ func (e *encoder) encFieldspatResolver(v *check.Codec_patResolver) {
 	f := check.CodecFieldsOf_patResolver(v)
 	e.encPtrchecker(*f.F_c)
 	e.encPtrpatSpace(*f.F_sp)
-	e.encT317(*f.F_info)
+	e.encT320(*f.F_info)
 	e.encPtrlookupSteps(*f.F_resolve)
-	e.encT263(*f.F_binds)
+	e.encT266(*f.F_binds)
 	e.encT86(*f.F_bound)
 	e.encT15(*f.F_bad)
 	e.encT15(*f.F_bindings)
@@ -9419,7 +9536,7 @@ func (e *encoder) encFieldspatResolver(v *check.Codec_patResolver) {
 	e.encT15(*f.F_local)
 	e.encT137(*f.F_own)
 	e.encT1(*f.F_nested)
-	e.encT318(*f.F_more)
+	e.encT321(*f.F_more)
 }
 
 func (e *encoder) encpatResolver(v check.Codec_patResolver) { e.encFieldspatResolver(&v) }
@@ -9433,10 +9550,10 @@ func (e *encoder) encPtrpatResolver(v *check.Codec_patResolver) {
 
 func (e *encoder) encFieldspatSpace(v *check.Codec_patSpace) {
 	f := check.CodecFieldsOf_patSpace(v)
-	e.encT319(*f.F_cols)
-	e.encT320(*f.F_child)
-	e.encT321(*f.F_pats)
-	e.encT267(*f.F_patKey)
+	e.encT322(*f.F_cols)
+	e.encT323(*f.F_child)
+	e.encT324(*f.F_pats)
+	e.encT270(*f.F_patKey)
 	e.encT1(*f.F_work)
 	e.encT1(*f.F_cells)
 	e.encT1(*f.F_written)
@@ -9529,7 +9646,7 @@ func (e *encoder) encFieldsplace(v *check.Codec_place) {
 	f := check.CodecFieldsOf_place(v)
 	e.encSyntax_Expr(*f.F_expr)
 	e.encObject(*f.F_root)
-	e.encT322(*f.F_steps)
+	e.encT325(*f.F_steps)
 }
 
 func (e *encoder) encplace(v check.Codec_place) { e.encFieldsplace(&v) }
@@ -9560,7 +9677,7 @@ func (e *encoder) encFieldspnode(v *check.Codec_pnode) {
 	f := check.CodecFieldsOf_pnode(v)
 	e.encpkind(*f.F_kind)
 	e.encT253(*f.F_ranges)
-	e.encT323(*f.F_subs)
+	e.encT326(*f.F_subs)
 	e.encT1(*f.F_min)
 	e.encT1(*f.F_max)
 }
@@ -9604,7 +9721,7 @@ func (e *encoder) encFieldspureBinding(v *check.Codec_pureBinding) {
 	f := check.CodecFieldsOf_pureBinding(v)
 	e.encPtrInfo(*f.F_info)
 	e.encSyntax_Expr(*f.F_x)
-	e.encT324(*f.F_env)
+	e.encT327(*f.F_env)
 }
 
 func (e *encoder) encpureBinding(v check.Codec_pureBinding) { e.encFieldspureBinding(&v) }
@@ -9650,7 +9767,7 @@ func (e *encoder) encFieldsreadNode(v *check.Codec_readNode) {
 	f := check.CodecFieldsOf_readNode(v)
 	e.encT15(*f.F_all)
 	e.encT86(*f.F_fields)
-	e.encT325(*f.F_callers)
+	e.encT328(*f.F_callers)
 }
 
 func (e *encoder) encreadNode(v check.Codec_readNode) { e.encFieldsreadNode(&v) }
@@ -9665,17 +9782,17 @@ func (e *encoder) encPtrreadNode(v *check.Codec_readNode) {
 func (e *encoder) encFieldsrefWalker(v *check.Codec_refWalker) {
 	f := check.CodecFieldsOf_refWalker(v)
 	e.encPtrchecker(*f.F_c)
-	e.encT326(*f.F_scopes)
+	e.encT329(*f.F_scopes)
 	e.encT186(*f.F_refs)
 	e.encT187(*f.F_values)
-	e.encT327(*f.F_frames)
+	e.encT330(*f.F_frames)
 	e.encT88(*f.F_callees)
-	e.encT328(*f.F_argRows)
+	e.encT331(*f.F_argRows)
 	e.encT86(*f.F_tparams)
 	e.encT1(*f.F_ops)
-	e.encT329(*f.F_pending)
-	e.encT330(*f.F_retired)
-	e.encT331(*f.F_idents)
+	e.encT332(*f.F_pending)
+	e.encT333(*f.F_retired)
+	e.encT334(*f.F_idents)
 	e.encT137(*f.F_nameIdents)
 	e.encT137(*f.F_binders)
 	e.encT137(*f.F_undecided)
@@ -9748,7 +9865,7 @@ func (e *encoder) encFieldsresWalk(v *check.Codec_resWalk) {
 	f := check.CodecFieldsOf_resWalk(v)
 	e.encPtrchecker(*f.F_c)
 	e.encT1(*f.F_mode)
-	e.encT332(*f.F_nodes)
+	e.encT335(*f.F_nodes)
 	e.encT195(*f.F_stack)
 	e.encT1(*f.F_next)
 	e.encT113(*f.F_local)
@@ -9843,11 +9960,11 @@ func (e *encoder) encPtrrowRef(v *check.Codec_rowRef) {
 func (e *encoder) encFieldsrowSet(v *check.Codec_rowSet) {
 	f := check.CodecFieldsOf_rowSet(v)
 	e.encPtrmatrixSolver(*f.F_s)
-	e.encT318(*f.F_rows)
+	e.encT321(*f.F_rows)
 	e.encT213(*f.F_dead)
-	e.encT333(*f.F_byCell)
-	e.encT333(*f.F_byFirst)
-	e.encT334(*f.F_byColumn)
+	e.encT336(*f.F_byCell)
+	e.encT336(*f.F_byFirst)
+	e.encT337(*f.F_byColumn)
 	e.encT124(*f.F_empty)
 	e.encT1(*f.F_cover)
 }
@@ -9903,10 +10020,10 @@ func (e *encoder) encFieldssink(v *check.Codec_sink) {
 	e.encT24(*f.F_tuple)
 	e.encT15(*f.F_discard)
 	e.encT15(*f.F_ret)
-	e.encT335(*f.F_pass)
+	e.encT338(*f.F_pass)
 	e.encT2(*f.F_what)
-	e.encT336(*f.F_missing)
-	e.encT337(*f.F_noElse)
+	e.encT339(*f.F_missing)
+	e.encT340(*f.F_noElse)
 	e.encT15(*f.F_optional)
 	e.encT15(*f.F_none)
 	e.encType(*f.F_hint)
@@ -10005,7 +10122,7 @@ func (e *encoder) encPtrtryCover(v *check.Codec_tryCover) {
 
 func (e *encoder) encFieldstypeCtx(v *check.Codec_typeCtx) {
 	f := check.CodecFieldsOf_typeCtx(v)
-	e.encT338(*f.F_params)
+	e.encT341(*f.F_params)
 	e.encT15(*f.F_method)
 	e.encT2(*f.F_hostRecv)
 	e.encT15(*f.F_decl)
@@ -10016,7 +10133,7 @@ func (e *encoder) encFieldstypeCtx(v *check.Codec_typeCtx) {
 	e.encPtrScope(*f.F_scope)
 	e.encPtrlitParams(*f.F_lit)
 	e.encPtrNamed(*f.F_self)
-	e.encT339(*f.F_selfUses)
+	e.encT342(*f.F_selfUses)
 	e.encT2(*f.F_selfSource)
 }
 
@@ -10033,7 +10150,7 @@ func (e *encoder) encFieldstypeEnv(v *check.Codec_typeEnv) {
 	f := check.CodecFieldsOf_typeEnv(v)
 	e.encPtrfileInfo(*f.F_file)
 	e.encT86(*f.F_params)
-	e.encT340(*f.F_local)
+	e.encT343(*f.F_local)
 }
 
 func (e *encoder) enctypeEnv(v check.Codec_typeEnv) { e.encFieldstypeEnv(&v) }
@@ -10047,10 +10164,10 @@ func (e *encoder) encPtrtypeEnv(v *check.Codec_typeEnv) {
 
 func (e *encoder) encFieldstypeWalker(v *check.Codec_typeWalker) {
 	f := check.CodecFieldsOf_typeWalker(v)
-	e.encT341(*f.F_f)
-	e.encT342(*f.F_slots)
-	e.encT343(*f.F_index)
-	e.encT344(*f.F_maps)
+	e.encT344(*f.F_f)
+	e.encT345(*f.F_slots)
+	e.encT346(*f.F_index)
+	e.encT347(*f.F_maps)
 }
 
 func (e *encoder) enctypeWalker(v check.Codec_typeWalker) { e.encFieldstypeWalker(&v) }
@@ -10127,7 +10244,7 @@ func (e *encoder) encPtruseSite(v *check.Codec_useSite) {
 
 func (e *encoder) encFieldsvalueFrame(v *check.Codec_valueFrame) {
 	f := check.CodecFieldsOf_valueFrame(v)
-	e.encT345(*f.F_mode)
+	e.encT348(*f.F_mode)
 	e.encSyntax_Pos(*f.F_at)
 	e.encT2(*f.F_via)
 }
@@ -10158,10 +10275,10 @@ func (e *encoder) encPtrvcand(v *check.Codec_vcand) {
 
 func (e *encoder) encFieldsvnode(v *check.Codec_vnode) {
 	f := check.CodecFieldsOf_vnode(v)
-	e.encT346(*f.F_next)
-	e.encT347(*f.F_vars)
-	e.encT348(*f.F_rows)
-	e.encT349(*f.F_rowList)
+	e.encT349(*f.F_next)
+	e.encT350(*f.F_vars)
+	e.encT351(*f.F_rows)
+	e.encT352(*f.F_rowList)
 	e.encPtrvnode(*f.F_wild)
 	e.encT124(*f.F_leaves)
 }
@@ -10199,7 +10316,7 @@ func (e *encoder) encPtrvrow(v *check.Codec_vrow) {
 
 func (e *encoder) encFieldsvsym(v *check.Codec_vsym) {
 	f := check.CodecFieldsOf_vsym(v)
-	e.encT304(*f.F_kind)
+	e.encT307(*f.F_kind)
 	e.encT185(*f.F_ref)
 	e.encT204(*f.F_n)
 	e.encT2(*f.F_s)
@@ -10261,7 +10378,7 @@ func (e *encoder) encFieldswithFrame(v *check.Codec_withFrame) {
 	e.encT15(*f.F_unknown)
 	e.encwithScope(*f.F_outer)
 	e.encT1(*f.F_depth)
-	e.encT350(*f.F_at)
+	e.encT353(*f.F_at)
 	e.encT24(*f.F_caps)
 	e.encT147(*f.F_entries)
 }
@@ -10321,7 +10438,7 @@ func (e *encoder) encPtrwithSite(v *check.Codec_withSite) {
 func (e *encoder) encFieldsworklist(v *check.Codec_worklist) {
 	f := check.CodecFieldsOf_worklist(v)
 	e.encbodyHeap(*f.F_h)
-	e.encT351(*f.F_member)
+	e.encT354(*f.F_member)
 	e.encT1(*f.F_steps)
 }
 
@@ -10387,7 +10504,7 @@ func (e *encoder) encT228(v map[*check.Codec_vnode]map[int32][]*check.Codec_vnod
 		return &keys[i], &x
 	}) {
 		e.encPtrvnode(keys[i])
-		e.encT352(v[keys[i]])
+		e.encT355(v[keys[i]])
 	}
 }
 
@@ -10612,7 +10729,7 @@ func (e *encoder) encT248(v []byte) {
 	}
 	e.uint(uint64(len(v)) + 1)
 	for _, x := range v {
-		e.encT304(x)
+		e.encT307(x)
 	}
 }
 
@@ -10773,7 +10890,7 @@ func (e *encoder) encT260(v map[*check.Var][]check.Codec_place) {
 		return &keys[i], &x
 	}) {
 		e.encPtrVar(keys[i])
-		e.encT353(v[keys[i]])
+		e.encT356(v[keys[i]])
 	}
 }
 
@@ -10792,7 +10909,7 @@ func (e *encoder) encT261(v map[*check.Var][]*syntax.FuncLit) {
 		return &keys[i], &x
 	}) {
 		e.encPtrVar(keys[i])
-		e.encT354(v[keys[i]])
+		e.encT357(v[keys[i]])
 	}
 }
 
@@ -10817,9 +10934,42 @@ func (e *encoder) encT262(v map[*check.Var][]*check.Var) {
 
 func (e *encoder) encbranchKind(v check.Codec_branchKind) { e.int(int64(v)) }
 
-func (e *encoder) encsolverRow(v check.Codec_solverRow) { e.encT355([]check.Codec_cell(v)) }
+func (e *encoder) encT263(v []check.Codec_callsUndo) {
+	if v == nil {
+		e.uint(0)
+		return
+	}
+	e.uint(uint64(len(v)) + 1)
+	for _, x := range v {
+		e.enccallsUndo(x)
+	}
+}
 
-func (e *encoder) encT263(v []check.Codec_patBinding) {
+func (e *encoder) encT264(v []check.Codec_callsOp) {
+	if v == nil {
+		e.uint(0)
+		return
+	}
+	e.uint(uint64(len(v)) + 1)
+	for _, x := range v {
+		e.enccallsOp(x)
+	}
+}
+
+func (e *encoder) encT265(v []check.Codec_callsParam) {
+	if v == nil {
+		e.uint(0)
+		return
+	}
+	e.uint(uint64(len(v)) + 1)
+	for _, x := range v {
+		e.enccallsParam(x)
+	}
+}
+
+func (e *encoder) encsolverRow(v check.Codec_solverRow) { e.encT358([]check.Codec_cell(v)) }
+
+func (e *encoder) encT266(v []check.Codec_patBinding) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -10830,7 +10980,7 @@ func (e *encoder) encT263(v []check.Codec_patBinding) {
 	}
 }
 
-func (e *encoder) encT264(v []*syntax.Ident) {
+func (e *encoder) encT267(v []*syntax.Ident) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -10841,7 +10991,7 @@ func (e *encoder) encT264(v []*syntax.Ident) {
 	}
 }
 
-func (e *encoder) encT265(v map[int32]int) {
+func (e *encoder) encT268(v map[int32]int) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -10860,7 +11010,7 @@ func (e *encoder) encT265(v map[int32]int) {
 	}
 }
 
-func (e *encoder) encT266(v map[int32]*check.Codec_catchMatrix) {
+func (e *encoder) encT269(v map[int32]*check.Codec_catchMatrix) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -10881,7 +11031,7 @@ func (e *encoder) encT266(v map[int32]*check.Codec_catchMatrix) {
 
 func (e *encoder) encdomain(v check.Codec_domain) { e.int(int64(v)) }
 
-func (e *encoder) encT267(v map[string]int) {
+func (e *encoder) encT270(v map[string]int) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -10900,13 +11050,13 @@ func (e *encoder) encT267(v map[string]int) {
 	}
 }
 
-func (e *encoder) encT268(v func(check.Codec_witness, int, *strings.Builder)) {
+func (e *encoder) encT271(v func(check.Codec_witness, int, *strings.Builder)) {
 	if v != nil {
 		e.failf("a function value of type %T is not exported", v)
 	}
 }
 
-func (e *encoder) encT269(v map[int][]int) {
+func (e *encoder) encT272(v map[int][]int) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -10925,7 +11075,7 @@ func (e *encoder) encT269(v map[int][]int) {
 	}
 }
 
-func (e *encoder) encT270(v []*syntax.ContextLit) {
+func (e *encoder) encT273(v []*syntax.ContextLit) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -10936,7 +11086,7 @@ func (e *encoder) encT270(v []*syntax.ContextLit) {
 	}
 }
 
-func (e *encoder) encT271(v map[*check.Context]*check.Codec_contextNode) {
+func (e *encoder) encT274(v map[*check.Context]*check.Codec_contextNode) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -10955,13 +11105,13 @@ func (e *encoder) encT271(v map[*check.Context]*check.Codec_contextNode) {
 	}
 }
 
-func (e *encoder) encT272(v func(check.DeriveExpandRequest) check.DeriveExpandResult) {
+func (e *encoder) encT275(v func(check.DeriveExpandRequest) check.DeriveExpandResult) {
 	if v != nil {
 		e.failf("a function value of type %T is not exported", v)
 	}
 }
 
-func (e *encoder) encT273(v map[int32]*check.Drop) {
+func (e *encoder) encT276(v map[int32]*check.Drop) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -10980,7 +11130,7 @@ func (e *encoder) encT273(v map[int32]*check.Drop) {
 	}
 }
 
-func (e *encoder) encT274(v map[*check.Var][]check.Codec_mutEvent) {
+func (e *encoder) encT277(v map[*check.Var][]check.Codec_mutEvent) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -10995,11 +11145,11 @@ func (e *encoder) encT274(v map[*check.Var][]check.Codec_mutEvent) {
 		return &keys[i], &x
 	}) {
 		e.encPtrVar(keys[i])
-		e.encT356(v[keys[i]])
+		e.encT359(v[keys[i]])
 	}
 }
 
-func (e *encoder) encT275(v map[*check.Var]bool) {
+func (e *encoder) encT278(v map[*check.Var]bool) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11018,7 +11168,7 @@ func (e *encoder) encT275(v map[*check.Var]bool) {
 	}
 }
 
-func (e *encoder) encT276(v map[*check.Var]check.Type) {
+func (e *encoder) encT279(v map[*check.Var]check.Type) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11037,7 +11187,7 @@ func (e *encoder) encT276(v map[*check.Var]check.Type) {
 	}
 }
 
-func (e *encoder) encT277(v map[*check.Var]string) {
+func (e *encoder) encT280(v map[*check.Var]string) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11056,7 +11206,7 @@ func (e *encoder) encT277(v map[*check.Var]string) {
 	}
 }
 
-func (e *encoder) encT278(v map[*syntax.FuncLit]*check.Var) {
+func (e *encoder) encT281(v map[*syntax.FuncLit]*check.Var) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11075,7 +11225,7 @@ func (e *encoder) encT278(v map[*syntax.FuncLit]*check.Var) {
 	}
 }
 
-func (e *encoder) encT279(v map[*check.Var][]check.Codec_litUse) {
+func (e *encoder) encT282(v map[*check.Var][]check.Codec_litUse) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11090,11 +11240,11 @@ func (e *encoder) encT279(v map[*check.Var][]check.Codec_litUse) {
 		return &keys[i], &x
 	}) {
 		e.encPtrVar(keys[i])
-		e.encT357(v[keys[i]])
+		e.encT360(v[keys[i]])
 	}
 }
 
-func (e *encoder) encT280(v map[any]*check.Codec_fpNode) {
+func (e *encoder) encT283(v map[any]*check.Codec_fpNode) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11113,7 +11263,7 @@ func (e *encoder) encT280(v map[any]*check.Codec_fpNode) {
 	}
 }
 
-func (e *encoder) encT281(v []*check.Codec_fpNode) {
+func (e *encoder) encT284(v []*check.Codec_fpNode) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11124,7 +11274,7 @@ func (e *encoder) encT281(v []*check.Codec_fpNode) {
 	}
 }
 
-func (e *encoder) encT282(v map[*check.Context][]check.Codec_trimmedNode) {
+func (e *encoder) encT285(v map[*check.Context][]check.Codec_trimmedNode) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11139,11 +11289,11 @@ func (e *encoder) encT282(v map[*check.Context][]check.Codec_trimmedNode) {
 		return &keys[i], &x
 	}) {
 		e.encPtrContext(keys[i])
-		e.encT358(v[keys[i]])
+		e.encT361(v[keys[i]])
 	}
 }
 
-func (e *encoder) encT283(v []*check.Codec_fpArg) {
+func (e *encoder) encT286(v []*check.Codec_fpArg) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11154,7 +11304,7 @@ func (e *encoder) encT283(v []*check.Codec_fpArg) {
 	}
 }
 
-func (e *encoder) encT284(v []*check.Codec_fpTArg) {
+func (e *encoder) encT287(v []*check.Codec_fpTArg) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11165,7 +11315,7 @@ func (e *encoder) encT284(v []*check.Codec_fpTArg) {
 	}
 }
 
-func (e *encoder) encT285(v map[*check.TypeName]check.Type) {
+func (e *encoder) encT288(v map[*check.TypeName]check.Type) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11184,7 +11334,7 @@ func (e *encoder) encT285(v map[*check.TypeName]check.Type) {
 	}
 }
 
-func (e *encoder) encT286(v []check.Codec_fpCall) {
+func (e *encoder) encT289(v []check.Codec_fpCall) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11195,19 +11345,19 @@ func (e *encoder) encT286(v []check.Codec_fpCall) {
 	}
 }
 
-func (e *encoder) encT287(v func(int, *syntax.Ident)) {
+func (e *encoder) encT290(v func(int, *syntax.Ident)) {
 	if v != nil {
 		e.failf("a function value of type %T is not exported", v)
 	}
 }
 
-func (e *encoder) encT288(v func()) {
+func (e *encoder) encT291(v func()) {
 	if v != nil {
 		e.failf("a function value of type %T is not exported", v)
 	}
 }
 
-func (e *encoder) encT289(v map[check.Object]syntax.Decl) {
+func (e *encoder) encT292(v map[check.Object]syntax.Decl) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11226,7 +11376,7 @@ func (e *encoder) encT289(v map[check.Object]syntax.Decl) {
 	}
 }
 
-func (e *encoder) encT290(v map[syntax.Node]syntax.Decl) {
+func (e *encoder) encT293(v map[syntax.Node]syntax.Decl) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11245,7 +11395,7 @@ func (e *encoder) encT290(v map[syntax.Node]syntax.Decl) {
 	}
 }
 
-func (e *encoder) encT291(v map[syntax.Decl]bool) {
+func (e *encoder) encT294(v map[syntax.Decl]bool) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11264,7 +11414,7 @@ func (e *encoder) encT291(v map[syntax.Decl]bool) {
 	}
 }
 
-func (e *encoder) encT292(v map[syntax.Decl]syntax.Decl) {
+func (e *encoder) encT295(v map[syntax.Decl]syntax.Decl) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11283,7 +11433,7 @@ func (e *encoder) encT292(v map[syntax.Decl]syntax.Decl) {
 	}
 }
 
-func (e *encoder) encT293(v map[syntax.Decl][]syntax.Decl) {
+func (e *encoder) encT296(v map[syntax.Decl][]syntax.Decl) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11302,7 +11452,7 @@ func (e *encoder) encT293(v map[syntax.Decl][]syntax.Decl) {
 	}
 }
 
-func (e *encoder) encT294(v map[syntax.Decl][]*syntax.LawDecl) {
+func (e *encoder) encT297(v map[syntax.Decl][]*syntax.LawDecl) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11317,11 +11467,11 @@ func (e *encoder) encT294(v map[syntax.Decl][]*syntax.LawDecl) {
 		return &keys[i], &x
 	}) {
 		e.encSyntax_Decl(keys[i])
-		e.encT359(v[keys[i]])
+		e.encT362(v[keys[i]])
 	}
 }
 
-func (e *encoder) encT295(v map[syntax.Decl]*check.Codec_fileInfo) {
+func (e *encoder) encT298(v map[syntax.Decl]*check.Codec_fileInfo) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11340,7 +11490,7 @@ func (e *encoder) encT295(v map[syntax.Decl]*check.Codec_fileInfo) {
 	}
 }
 
-func (e *encoder) encT296(v map[syntax.Decl][]check.Codec_lawRef) {
+func (e *encoder) encT299(v map[syntax.Decl][]check.Codec_lawRef) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11355,11 +11505,11 @@ func (e *encoder) encT296(v map[syntax.Decl][]check.Codec_lawRef) {
 		return &keys[i], &x
 	}) {
 		e.encSyntax_Decl(keys[i])
-		e.encT360(v[keys[i]])
+		e.encT363(v[keys[i]])
 	}
 }
 
-func (e *encoder) encT297(v map[*check.Var]check.Codec_lendPoint) {
+func (e *encoder) encT300(v map[*check.Var]check.Codec_lendPoint) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11378,7 +11528,7 @@ func (e *encoder) encT297(v map[*check.Var]check.Codec_lendPoint) {
 	}
 }
 
-func (e *encoder) encT298(v map[syntax.Node][]check.Codec_resourceLoan) {
+func (e *encoder) encT301(v map[syntax.Node][]check.Codec_resourceLoan) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11393,13 +11543,13 @@ func (e *encoder) encT298(v map[syntax.Node][]check.Codec_resourceLoan) {
 		return &keys[i], &x
 	}) {
 		e.encSyntax_Node(keys[i])
-		e.encT310(v[keys[i]])
+		e.encT313(v[keys[i]])
 	}
 }
 
 func (e *encoder) enclitKind(v check.Codec_litKind) { e.uint(uint64(v)) }
 
-func (e *encoder) encT299(v map[string]check.Codec_missingResult) {
+func (e *encoder) encT302(v map[string]check.Codec_missingResult) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11418,7 +11568,7 @@ func (e *encoder) encT299(v map[string]check.Codec_missingResult) {
 	}
 }
 
-func (e *encoder) encT300(v map[check.Codec_rowRef]int) {
+func (e *encoder) encT303(v map[check.Codec_rowRef]int) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11437,7 +11587,7 @@ func (e *encoder) encT300(v map[check.Codec_rowRef]int) {
 	}
 }
 
-func (e *encoder) encT301(v map[check.Type]bool) {
+func (e *encoder) encT304(v map[check.Type]bool) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11456,7 +11606,7 @@ func (e *encoder) encT301(v map[check.Type]bool) {
 	}
 }
 
-func (e *encoder) encT302(v []check.Mint) {
+func (e *encoder) encT305(v []check.Mint) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11467,9 +11617,9 @@ func (e *encoder) encT302(v []check.Mint) {
 	}
 }
 
-func (e *encoder) encwitness(v check.Codec_witness) { e.encT334(map[int]int(v)) }
+func (e *encoder) encwitness(v check.Codec_witness) { e.encT337(map[int]int(v)) }
 
-func (e *encoder) encT303(v []check.Codec_nfaState) {
+func (e *encoder) encT306(v []check.Codec_nfaState) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11480,11 +11630,11 @@ func (e *encoder) encT303(v []check.Codec_nfaState) {
 	}
 }
 
-func (e *encoder) encT304(v byte) { e.uint(uint64(v)) }
+func (e *encoder) encT307(v byte) { e.uint(uint64(v)) }
 
 func (e *encoder) encopMode(v check.Codec_opMode) { e.int(int64(v)) }
 
-func (e *encoder) encT305(v []check.Codec_ownState) {
+func (e *encoder) encT308(v []check.Codec_ownState) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11495,7 +11645,7 @@ func (e *encoder) encT305(v []check.Codec_ownState) {
 	}
 }
 
-func (e *encoder) encT306(v []*check.Codec_ownLoop) {
+func (e *encoder) encT309(v []*check.Codec_ownLoop) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11506,7 +11656,7 @@ func (e *encoder) encT306(v []*check.Codec_ownLoop) {
 	}
 }
 
-func (e *encoder) encT307(v []*check.Codec_ownCatch) {
+func (e *encoder) encT310(v []*check.Codec_ownCatch) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11517,7 +11667,7 @@ func (e *encoder) encT307(v []*check.Codec_ownCatch) {
 	}
 }
 
-func (e *encoder) encT308(v []check.Codec_ownDiag) {
+func (e *encoder) encT311(v []check.Codec_ownDiag) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11530,7 +11680,7 @@ func (e *encoder) encT308(v []check.Codec_ownDiag) {
 
 func (e *encoder) encownSt(v check.Codec_ownSt) { e.uint(uint64(v)) }
 
-func (e *encoder) encT309(v []check.Codec_ownLoan) {
+func (e *encoder) encT312(v []check.Codec_ownLoan) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11541,7 +11691,7 @@ func (e *encoder) encT309(v []check.Codec_ownLoan) {
 	}
 }
 
-func (e *encoder) encT310(v []check.Codec_resourceLoan) {
+func (e *encoder) encT313(v []check.Codec_resourceLoan) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11552,7 +11702,7 @@ func (e *encoder) encT310(v []check.Codec_resourceLoan) {
 	}
 }
 
-func (e *encoder) encT311(v []check.Codec_ownSlot) {
+func (e *encoder) encT314(v []check.Codec_ownSlot) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11565,7 +11715,7 @@ func (e *encoder) encT311(v []check.Codec_ownSlot) {
 
 func (e *encoder) encownMode(v check.Codec_ownMode) { e.uint(uint64(v)) }
 
-func (e *encoder) encT312(v []check.Codec_withLend) {
+func (e *encoder) encT315(v []check.Codec_withLend) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11576,7 +11726,7 @@ func (e *encoder) encT312(v []check.Codec_withLend) {
 	}
 }
 
-func (e *encoder) encT313(v []check.Codec_ownLocal) {
+func (e *encoder) encT316(v []check.Codec_ownLocal) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11587,7 +11737,7 @@ func (e *encoder) encT313(v []check.Codec_ownLocal) {
 	}
 }
 
-func (e *encoder) encT314(v []check.Codec_ownScope) {
+func (e *encoder) encT317(v []check.Codec_ownScope) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11598,7 +11748,7 @@ func (e *encoder) encT314(v []check.Codec_ownScope) {
 	}
 }
 
-func (e *encoder) encT315(v map[syntax.Node]*check.Codec_ownLoopMemo) {
+func (e *encoder) encT318(v map[syntax.Node]*check.Codec_ownLoopMemo) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11617,7 +11767,7 @@ func (e *encoder) encT315(v map[syntax.Node]*check.Codec_ownLoopMemo) {
 	}
 }
 
-func (e *encoder) encT316(v map[*check.Var]*check.Var) {
+func (e *encoder) encT319(v map[*check.Var]*check.Var) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11636,7 +11786,7 @@ func (e *encoder) encT316(v map[*check.Var]*check.Var) {
 	}
 }
 
-func (e *encoder) encT317(v []check.Codec_colInfo) {
+func (e *encoder) encT320(v []check.Codec_colInfo) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11647,7 +11797,7 @@ func (e *encoder) encT317(v []check.Codec_colInfo) {
 	}
 }
 
-func (e *encoder) encT318(v []check.Codec_solverRow) {
+func (e *encoder) encT321(v []check.Codec_solverRow) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11658,7 +11808,7 @@ func (e *encoder) encT318(v []check.Codec_solverRow) {
 	}
 }
 
-func (e *encoder) encT319(v []check.Codec_column) {
+func (e *encoder) encT322(v []check.Codec_column) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11669,7 +11819,7 @@ func (e *encoder) encT319(v []check.Codec_column) {
 	}
 }
 
-func (e *encoder) encT320(v map[[3]int]int) {
+func (e *encoder) encT323(v map[[3]int]int) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11683,12 +11833,12 @@ func (e *encoder) encT320(v map[[3]int]int) {
 		x := v[keys[i]]
 		return &keys[i], &x
 	}) {
-		e.encT361(keys[i])
+		e.encT364(keys[i])
 		e.encT1(v[keys[i]])
 	}
 }
 
-func (e *encoder) encT321(v []check.Codec_patNode) {
+func (e *encoder) encT324(v []check.Codec_patNode) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11699,7 +11849,7 @@ func (e *encoder) encT321(v []check.Codec_patNode) {
 	}
 }
 
-func (e *encoder) encT322(v []check.Codec_placeStep) {
+func (e *encoder) encT325(v []check.Codec_placeStep) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11712,7 +11862,7 @@ func (e *encoder) encT322(v []check.Codec_placeStep) {
 
 func (e *encoder) encpkind(v check.Codec_pkind) { e.int(int64(v)) }
 
-func (e *encoder) encT323(v []*check.Codec_pnode) {
+func (e *encoder) encT326(v []*check.Codec_pnode) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11723,7 +11873,7 @@ func (e *encoder) encT323(v []*check.Codec_pnode) {
 	}
 }
 
-func (e *encoder) encT324(v map[string]*check.Codec_pureBinding) {
+func (e *encoder) encT327(v map[string]*check.Codec_pureBinding) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11742,7 +11892,7 @@ func (e *encoder) encT324(v map[string]*check.Codec_pureBinding) {
 	}
 }
 
-func (e *encoder) encT325(v []check.Codec_readKey) {
+func (e *encoder) encT328(v []check.Codec_readKey) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11753,18 +11903,18 @@ func (e *encoder) encT325(v []check.Codec_readKey) {
 	}
 }
 
-func (e *encoder) encT326(v []map[string]*check.Codec_localBinding) {
+func (e *encoder) encT329(v []map[string]*check.Codec_localBinding) {
 	if v == nil {
 		e.uint(0)
 		return
 	}
 	e.uint(uint64(len(v)) + 1)
 	for _, x := range v {
-		e.encT362(x)
+		e.encT365(x)
 	}
 }
 
-func (e *encoder) encT327(v []check.Codec_valueFrame) {
+func (e *encoder) encT330(v []check.Codec_valueFrame) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11775,7 +11925,7 @@ func (e *encoder) encT327(v []check.Codec_valueFrame) {
 	}
 }
 
-func (e *encoder) encT328(v map[syntax.Node][2]bool) {
+func (e *encoder) encT331(v map[syntax.Node][2]bool) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11794,7 +11944,7 @@ func (e *encoder) encT328(v map[syntax.Node][2]bool) {
 	}
 }
 
-func (e *encoder) encT329(v []check.Codec_pendingSelf) {
+func (e *encoder) encT332(v []check.Codec_pendingSelf) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11805,7 +11955,7 @@ func (e *encoder) encT329(v []check.Codec_pendingSelf) {
 	}
 }
 
-func (e *encoder) encT330(v []*syntax.SelectorExpr) {
+func (e *encoder) encT333(v []*syntax.SelectorExpr) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11816,7 +11966,7 @@ func (e *encoder) encT330(v []*syntax.SelectorExpr) {
 	}
 }
 
-func (e *encoder) encT331(v map[*syntax.Ident]any) {
+func (e *encoder) encT334(v map[*syntax.Ident]any) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11835,7 +11985,7 @@ func (e *encoder) encT331(v map[*syntax.Ident]any) {
 	}
 }
 
-func (e *encoder) encT332(v map[int32]*check.Codec_taskNode) {
+func (e *encoder) encT335(v map[int32]*check.Codec_taskNode) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11854,7 +12004,7 @@ func (e *encoder) encT332(v map[int32]*check.Codec_taskNode) {
 	}
 }
 
-func (e *encoder) encT333(v map[[2]int][]int) {
+func (e *encoder) encT336(v map[[2]int][]int) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11868,12 +12018,12 @@ func (e *encoder) encT333(v map[[2]int][]int) {
 		x := v[keys[i]]
 		return &keys[i], &x
 	}) {
-		e.encT363(keys[i])
+		e.encT366(keys[i])
 		e.encT124(v[keys[i]])
 	}
 }
 
-func (e *encoder) encT334(v map[int]int) {
+func (e *encoder) encT337(v map[int]int) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11892,19 +12042,19 @@ func (e *encoder) encT334(v map[int]int) {
 	}
 }
 
-func (e *encoder) encT335(v func(*check.Codec_operand)) {
+func (e *encoder) encT338(v func(*check.Codec_operand)) {
 	if v != nil {
 		e.failf("a function value of type %T is not exported", v)
 	}
 }
 
-func (e *encoder) encT336(v func(syntax.Pos)) {
+func (e *encoder) encT339(v func(syntax.Pos)) {
 	if v != nil {
 		e.failf("a function value of type %T is not exported", v)
 	}
 }
 
-func (e *encoder) encT337(v func(*syntax.IfStmt)) {
+func (e *encoder) encT340(v func(*syntax.IfStmt)) {
 	if v != nil {
 		e.failf("a function value of type %T is not exported", v)
 	}
@@ -11916,7 +12066,7 @@ func (e *encoder) encBuiltin_error(v error) {
 	}
 }
 
-func (e *encoder) encT338(v map[string]*check.TypeParam) {
+func (e *encoder) encT341(v map[string]*check.TypeParam) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11935,50 +12085,50 @@ func (e *encoder) encT338(v map[string]*check.TypeParam) {
 	}
 }
 
-func (e *encoder) encT339(v *[]*check.SelfType) {
+func (e *encoder) encT342(v *[]*check.SelfType) {
 	if e.ref(v, v == nil) {
 		return
 	}
 	e.encT153(*v)
 }
 
-func (e *encoder) encT340(v func(string) bool) {
+func (e *encoder) encT343(v func(string) bool) {
 	if v != nil {
 		e.failf("a function value of type %T is not exported", v)
 	}
 }
 
-func (e *encoder) encT341(v func(*syntax.Ident, check.Kind)) {
+func (e *encoder) encT344(v func(*syntax.Ident, check.Kind)) {
 	if v != nil {
 		e.failf("a function value of type %T is not exported", v)
 	}
 }
 
-func (e *encoder) encT342(v func(syntax.Expr) []check.Kind) {
+func (e *encoder) encT345(v func(syntax.Expr) []check.Kind) {
 	if v != nil {
 		e.failf("a function value of type %T is not exported", v)
 	}
 }
 
-func (e *encoder) encT343(v func(*syntax.IndexExpr) bool) {
+func (e *encoder) encT346(v func(*syntax.IndexExpr) bool) {
 	if v != nil {
 		e.failf("a function value of type %T is not exported", v)
 	}
 }
 
-func (e *encoder) encT344(v func(*syntax.MapType) syntax.Expr) {
+func (e *encoder) encT347(v func(*syntax.MapType) syntax.Expr) {
 	if v != nil {
 		e.failf("a function value of type %T is not exported", v)
 	}
 }
 
-func (e *encoder) encT345(v [2]check.Codec_frameMode) {
+func (e *encoder) encT348(v [2]check.Codec_frameMode) {
 	for _, x := range v {
 		e.encframeMode(x)
 	}
 }
 
-func (e *encoder) encT346(v map[check.Codec_vsym]*check.Codec_vnode) {
+func (e *encoder) encT349(v map[check.Codec_vsym]*check.Codec_vnode) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -11997,7 +12147,7 @@ func (e *encoder) encT346(v map[check.Codec_vsym]*check.Codec_vnode) {
 	}
 }
 
-func (e *encoder) encT347(v map[*check.TypeParam]*check.Codec_vnode) {
+func (e *encoder) encT350(v map[*check.TypeParam]*check.Codec_vnode) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -12016,7 +12166,7 @@ func (e *encoder) encT347(v map[*check.TypeParam]*check.Codec_vnode) {
 	}
 }
 
-func (e *encoder) encT348(v map[int32]*check.Codec_vrow) {
+func (e *encoder) encT351(v map[int32]*check.Codec_vrow) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -12035,7 +12185,7 @@ func (e *encoder) encT348(v map[int32]*check.Codec_vrow) {
 	}
 }
 
-func (e *encoder) encT349(v []*check.Codec_vrow) {
+func (e *encoder) encT352(v []*check.Codec_vrow) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -12046,7 +12196,7 @@ func (e *encoder) encT349(v []*check.Codec_vrow) {
 	}
 }
 
-func (e *encoder) encT350(v map[check.Codec_capKey]int) {
+func (e *encoder) encT353(v map[check.Codec_capKey]int) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -12067,13 +12217,13 @@ func (e *encoder) encT350(v map[check.Codec_capKey]int) {
 
 func (e *encoder) encbodyHeap(v check.Codec_bodyHeap) { e.encT256([]*check.Codec_bodyNode(v)) }
 
-func (e *encoder) encT351(v func(*check.Codec_bodyNode) bool) {
+func (e *encoder) encT354(v func(*check.Codec_bodyNode) bool) {
 	if v != nil {
 		e.failf("a function value of type %T is not exported", v)
 	}
 }
 
-func (e *encoder) encT352(v map[int32][]*check.Codec_vnode) {
+func (e *encoder) encT355(v map[int32][]*check.Codec_vnode) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -12088,11 +12238,11 @@ func (e *encoder) encT352(v map[int32][]*check.Codec_vnode) {
 		return &keys[i], &x
 	}) {
 		e.encT184(keys[i])
-		e.encT364(v[keys[i]])
+		e.encT367(v[keys[i]])
 	}
 }
 
-func (e *encoder) encT353(v []check.Codec_place) {
+func (e *encoder) encT356(v []check.Codec_place) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -12103,7 +12253,7 @@ func (e *encoder) encT353(v []check.Codec_place) {
 	}
 }
 
-func (e *encoder) encT354(v []*syntax.FuncLit) {
+func (e *encoder) encT357(v []*syntax.FuncLit) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -12114,7 +12264,7 @@ func (e *encoder) encT354(v []*syntax.FuncLit) {
 	}
 }
 
-func (e *encoder) encT355(v []check.Codec_cell) {
+func (e *encoder) encT358(v []check.Codec_cell) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -12125,7 +12275,7 @@ func (e *encoder) encT355(v []check.Codec_cell) {
 	}
 }
 
-func (e *encoder) encT356(v []check.Codec_mutEvent) {
+func (e *encoder) encT359(v []check.Codec_mutEvent) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -12136,7 +12286,7 @@ func (e *encoder) encT356(v []check.Codec_mutEvent) {
 	}
 }
 
-func (e *encoder) encT357(v []check.Codec_litUse) {
+func (e *encoder) encT360(v []check.Codec_litUse) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -12147,7 +12297,7 @@ func (e *encoder) encT357(v []check.Codec_litUse) {
 	}
 }
 
-func (e *encoder) encT358(v []check.Codec_trimmedNode) {
+func (e *encoder) encT361(v []check.Codec_trimmedNode) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -12158,7 +12308,7 @@ func (e *encoder) encT358(v []check.Codec_trimmedNode) {
 	}
 }
 
-func (e *encoder) encT359(v []*syntax.LawDecl) {
+func (e *encoder) encT362(v []*syntax.LawDecl) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -12169,7 +12319,7 @@ func (e *encoder) encT359(v []*syntax.LawDecl) {
 	}
 }
 
-func (e *encoder) encT360(v []check.Codec_lawRef) {
+func (e *encoder) encT363(v []check.Codec_lawRef) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -12180,13 +12330,13 @@ func (e *encoder) encT360(v []check.Codec_lawRef) {
 	}
 }
 
-func (e *encoder) encT361(v [3]int) {
+func (e *encoder) encT364(v [3]int) {
 	for _, x := range v {
 		e.encT1(x)
 	}
 }
 
-func (e *encoder) encT362(v map[string]*check.Codec_localBinding) {
+func (e *encoder) encT365(v map[string]*check.Codec_localBinding) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -12205,7 +12355,7 @@ func (e *encoder) encT362(v map[string]*check.Codec_localBinding) {
 	}
 }
 
-func (e *encoder) encT363(v [2]int) {
+func (e *encoder) encT366(v [2]int) {
 	for _, x := range v {
 		e.encT1(x)
 	}
@@ -12213,7 +12363,7 @@ func (e *encoder) encT363(v [2]int) {
 
 func (e *encoder) encframeMode(v check.Codec_frameMode) { e.uint(uint64(v)) }
 
-func (e *encoder) encT364(v []*check.Codec_vnode) {
+func (e *encoder) encT367(v []*check.Codec_vnode) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -15031,6 +15181,7 @@ func (d *decoder) decFieldstypeTable(v *check.Codec_typeTable) {
 	*f.F_sigBuilds = d.decT1()
 	*f.F_sortCmps = d.decT1()
 	*f.F_work = d.decT1()
+	*f.F_free = d.decT1()
 }
 
 func (d *decoder) dectypeTable() (v check.Codec_typeTable) {
@@ -17516,364 +17667,376 @@ func (d *decoder) decT185() any {
 	case 124:
 		return d.decPtrcallbackDiagKey()
 	case 125:
-		return d.decPtrcapBinding()
+		return d.decPtrcallsExpansion()
 	case 126:
-		return d.decPtrcapCall()
+		return d.decPtrcallsInst()
 	case 127:
-		return d.decPtrcapKey()
+		return d.decPtrcallsOp()
 	case 128:
-		return d.decPtrcapNode()
+		return d.decPtrcallsParam()
 	case 129:
-		return d.decPtrcapSet()
+		return d.decPtrcallsSite()
 	case 130:
-		return d.decPtrcaptured()
+		return d.decPtrcallsUndo()
 	case 131:
-		return d.decPtrcatchItem()
+		return d.decPtrcapBinding()
 	case 132:
-		return d.decPtrcatchMatrix()
+		return d.decPtrcapCall()
 	case 133:
-		return d.decPtrcatchSpace()
+		return d.decPtrcapKey()
 	case 134:
-		return d.decPtrcaughtCall()
+		return d.decPtrcapNode()
 	case 135:
-		return d.decPtrcell()
+		return d.decPtrcapSet()
 	case 136:
-		return d.decPtrcellSite()
+		return d.decPtrcaptured()
 	case 137:
-		return d.decPtrchecker()
+		return d.decPtrcatchItem()
 	case 138:
-		return d.decPtrclaimCandidate()
+		return d.decPtrcatchMatrix()
 	case 139:
-		return d.decPtrclaimUnification()
+		return d.decPtrcatchSpace()
 	case 140:
-		return d.decPtrcolInfo()
+		return d.decPtrcaughtCall()
 	case 141:
-		return d.decPtrcollision()
+		return d.decPtrcell()
 	case 142:
-		return d.decPtrcolumn()
+		return d.decPtrcellSite()
 	case 143:
-		return d.decPtrcontextComp()
+		return d.decPtrchecker()
 	case 144:
-		return d.decPtrcontextFinding()
+		return d.decPtrclaimCandidate()
 	case 145:
-		return d.decPtrcontextGroup()
+		return d.decPtrclaimUnification()
 	case 146:
-		return d.decPtrcontextMeter()
+		return d.decPtrcolInfo()
 	case 147:
-		return d.decPtrcontextNode()
+		return d.decPtrcollision()
 	case 148:
-		return d.decPtrcontextOwners()
+		return d.decPtrcolumn()
 	case 149:
-		return d.decPtrcontextPass()
+		return d.decPtrcontextComp()
 	case 150:
-		return d.decPtrcontextValueSite()
+		return d.decPtrcontextFinding()
 	case 151:
-		return d.decPtrdeclKinds()
+		return d.decPtrcontextGroup()
 	case 152:
-		return d.decPtrderiveExpanderState()
+		return d.decPtrcontextMeter()
 	case 153:
-		return d.decPtrdropWalk()
+		return d.decPtrcontextNode()
 	case 154:
-		return d.decPtrdroppedCall()
+		return d.decPtrcontextOwners()
 	case 155:
-		return d.decPtrescWalk()
+		return d.decPtrcontextPass()
 	case 156:
-		return d.decPtrexplicitArgs()
+		return d.decPtrcontextValueSite()
 	case 157:
-		return d.decPtrfedBinding()
+		return d.decPtrdeclKinds()
 	case 158:
-		return d.decPtrfileInfo()
+		return d.decPtrderiveExpanderState()
 	case 159:
-		return d.decPtrfootprinter()
+		return d.decPtrdropWalk()
 	case 160:
-		return d.decPtrfpArg()
+		return d.decPtrdroppedCall()
 	case 161:
-		return d.decPtrfpCall()
+		return d.decPtrescWalk()
 	case 162:
-		return d.decPtrfpNode()
+		return d.decPtrexplicitArgs()
 	case 163:
-		return d.decPtrfpTArg()
+		return d.decPtrfedBinding()
 	case 164:
-		return d.decPtrframeVerdict()
+		return d.decPtrfileInfo()
 	case 165:
-		return d.decPtrfuncCtx()
+		return d.decPtrfootprinter()
 	case 166:
-		return d.decPtrfunctionClaim()
+		return d.decPtrfpArg()
 	case 167:
-		return d.decPtrgoImp()
+		return d.decPtrfpCall()
 	case 168:
-		return d.decPtrgroupSite()
+		return d.decPtrfpNode()
 	case 169:
-		return d.decPtrguardNode()
+		return d.decPtrfpTArg()
 	case 170:
-		return d.decPtrguardedUse()
+		return d.decPtrframeVerdict()
 	case 171:
-		return d.decPtrhand()
+		return d.decPtrfuncCtx()
 	case 172:
-		return d.decPtrharnessUse()
+		return d.decPtrfunctionClaim()
 	case 173:
-		return d.decPtrheldWalk()
+		return d.decPtrgoImp()
 	case 174:
-		return d.decPtrhostPkg()
+		return d.decPtrgroupSite()
 	case 175:
-		return d.decPtrimportAlias()
+		return d.decPtrguardNode()
 	case 176:
-		return d.decPtrinclude()
+		return d.decPtrguardedUse()
 	case 177:
-		return d.decPtrinferer()
+		return d.decPtrhand()
 	case 178:
-		return d.decPtrinitDeps()
+		return d.decPtrharnessUse()
 	case 179:
-		return d.decPtrkeyShape()
+		return d.decPtrheldWalk()
 	case 180:
-		return d.decPtrkindVar()
+		return d.decPtrhostPkg()
 	case 181:
-		return d.decPtrlawDecls()
+		return d.decPtrimportAlias()
 	case 182:
-		return d.decPtrlawRef()
+		return d.decPtrinclude()
 	case 183:
-		return d.decPtrlendPoint()
+		return d.decPtrinferer()
 	case 184:
-		return d.decPtrlendWalk()
+		return d.decPtrinitDeps()
 	case 185:
-		return d.decPtrlitFrame()
+		return d.decPtrkeyShape()
 	case 186:
-		return d.decPtrlitParams()
+		return d.decPtrkindVar()
 	case 187:
-		return d.decPtrlitType()
+		return d.decPtrlawDecls()
 	case 188:
-		return d.decPtrlitUse()
+		return d.decPtrlawRef()
 	case 189:
-		return d.decPtrlocalBinding()
+		return d.decPtrlendPoint()
 	case 190:
-		return d.decPtrlookupSteps()
+		return d.decPtrlendWalk()
 	case 191:
-		return d.decPtrmachineEntryKey()
+		return d.decPtrlitFrame()
 	case 192:
-		return d.decPtrmapSite()
+		return d.decPtrlitParams()
 	case 193:
-		return d.decPtrmatrixSolver()
+		return d.decPtrlitType()
 	case 194:
-		return d.decPtrmentioner()
+		return d.decPtrlitUse()
 	case 195:
-		return d.decPtrminter()
+		return d.decPtrlocalBinding()
 	case 196:
-		return d.decPtrmissingResult()
+		return d.decPtrlookupSteps()
 	case 197:
-		return d.decPtrmoduleImporter()
+		return d.decPtrmachineEntryKey()
 	case 198:
-		return d.decPtrmonoEdge()
+		return d.decPtrmapSite()
 	case 199:
-		return d.decPtrmonoState()
+		return d.decPtrmatrixSolver()
 	case 200:
-		return d.decPtrmutEvent()
+		return d.decPtrmentioner()
 	case 201:
-		return d.decPtrnfaBuilder()
+		return d.decPtrminter()
 	case 202:
-		return d.decPtrnfaState()
+		return d.decPtrmissingResult()
 	case 203:
-		return d.decPtrnoValue()
+		return d.decPtrmoduleImporter()
 	case 204:
-		return d.decPtrnodeKey()
+		return d.decPtrmonoEdge()
 	case 205:
-		return d.decPtroperand()
+		return d.decPtrmonoState()
 	case 206:
-		return d.decPtrownCatch()
+		return d.decPtrmutEvent()
 	case 207:
-		return d.decPtrownDiag()
+		return d.decPtrnfaBuilder()
 	case 208:
-		return d.decPtrownFrameSave()
+		return d.decPtrnfaState()
 	case 209:
-		return d.decPtrownLoan()
+		return d.decPtrnoValue()
 	case 210:
-		return d.decPtrownLoanCall()
+		return d.decPtrnodeKey()
 	case 211:
-		return d.decPtrownLocal()
+		return d.decPtroperand()
 	case 212:
-		return d.decPtrownLoop()
+		return d.decPtrownCatch()
 	case 213:
-		return d.decPtrownLoopMemo()
+		return d.decPtrownDiag()
 	case 214:
-		return d.decPtrownMarkSite()
+		return d.decPtrownFrameSave()
 	case 215:
-		return d.decPtrownScope()
+		return d.decPtrownLoan()
 	case 216:
-		return d.decPtrownSlot()
+		return d.decPtrownLoanCall()
 	case 217:
-		return d.decPtrownState()
+		return d.decPtrownLocal()
 	case 218:
-		return d.decPtrownTail()
+		return d.decPtrownLoop()
 	case 219:
-		return d.decPtrownWalk()
+		return d.decPtrownLoopMemo()
 	case 220:
-		return d.decPtrownershipKey()
+		return d.decPtrownMarkSite()
 	case 221:
-		return d.decPtrownershipSite()
+		return d.decPtrownScope()
 	case 222:
-		return d.decPtrpatBinding()
+		return d.decPtrownSlot()
 	case 223:
-		return d.decPtrpatNode()
+		return d.decPtrownState()
 	case 224:
-		return d.decPtrpatParser()
+		return d.decPtrownTail()
 	case 225:
-		return d.decPtrpatResolver()
+		return d.decPtrownWalk()
 	case 226:
-		return d.decPtrpatSpace()
+		return d.decPtrownershipKey()
 	case 227:
-		return d.decPtrpatternCost()
+		return d.decPtrownershipSite()
 	case 228:
-		return d.decPtrpatternMeter()
+		return d.decPtrpatBinding()
 	case 229:
-		return d.decPtrpatternPart()
+		return d.decPtrpatNode()
 	case 230:
-		return d.decPtrpendingClause()
+		return d.decPtrpatParser()
 	case 231:
-		return d.decPtrpendingSelf()
+		return d.decPtrpatResolver()
 	case 232:
-		return d.decPtrpkgPattern()
+		return d.decPtrpatSpace()
 	case 233:
-		return d.decPtrpkgVar()
+		return d.decPtrpatternCost()
 	case 234:
-		return d.decPtrplace()
+		return d.decPtrpatternMeter()
 	case 235:
-		return d.decPtrplaceStep()
+		return d.decPtrpatternPart()
 	case 236:
-		return d.decPtrpnode()
+		return d.decPtrpendingClause()
 	case 237:
-		return d.decPtrpreludeResult()
+		return d.decPtrpendingSelf()
 	case 238:
-		return d.decPtrpreludeState()
+		return d.decPtrpkgPattern()
 	case 239:
-		return d.decPtrpureArg()
+		return d.decPtrpkgVar()
 	case 240:
-		return d.decPtrpureBinding()
+		return d.decPtrplace()
 	case 241:
-		return d.decPtrpureSeer()
+		return d.decPtrplaceStep()
 	case 242:
-		return d.decPtrreachNode()
+		return d.decPtrpnode()
 	case 243:
-		return d.decPtrreadKey()
+		return d.decPtrpreludeResult()
 	case 244:
-		return d.decPtrreadNode()
+		return d.decPtrpreludeState()
 	case 245:
-		return d.decPtrrefWalker()
+		return d.decPtrpureArg()
 	case 246:
-		return d.decPtrrefiner()
+		return d.decPtrpureBinding()
 	case 247:
-		return d.decPtrrelCap()
+		return d.decPtrpureSeer()
 	case 248:
-		return d.decPtrrelNeed()
+		return d.decPtrreachNode()
 	case 249:
-		return d.decPtrrelSeed()
+		return d.decPtrreadKey()
 	case 250:
-		return d.decPtrresWalk()
+		return d.decPtrreadNode()
 	case 251:
-		return d.decPtrresolved()
+		return d.decPtrrefWalker()
 	case 252:
-		return d.decPtrresourceLoan()
+		return d.decPtrrefiner()
 	case 253:
-		return d.decPtrresourceSite()
+		return d.decPtrrelCap()
 	case 254:
-		return d.decPtrrowNode()
+		return d.decPtrrelNeed()
 	case 255:
-		return d.decPtrrowRef()
+		return d.decPtrrelSeed()
 	case 256:
-		return d.decPtrrowSet()
+		return d.decPtrresWalk()
 	case 257:
-		return d.decPtrrowTreeEntry()
+		return d.decPtrresolved()
 	case 258:
-		return d.decPtrscopeNode()
+		return d.decPtrresourceLoan()
 	case 259:
-		return d.decPtrsink()
+		return d.decPtrresourceSite()
 	case 260:
-		return d.decPtrspeller()
+		return d.decPtrrowNode()
 	case 261:
-		return d.decPtrstdBase()
+		return d.decPtrrowRef()
 	case 262:
-		return d.decPtrstdEntry()
+		return d.decPtrrowSet()
 	case 263:
-		return d.decPtrstdImporter()
+		return d.decPtrrowTreeEntry()
 	case 264:
-		return d.decPtrswitchGroup()
+		return d.decPtrscopeNode()
 	case 265:
-		return d.decPtrswitchUnion()
+		return d.decPtrsink()
 	case 266:
-		return d.decPtrtarget()
+		return d.decPtrspeller()
 	case 267:
-		return d.decPtrtaskNode()
+		return d.decPtrstdBase()
 	case 268:
-		return d.decPtrtestState()
+		return d.decPtrstdEntry()
 	case 269:
-		return d.decPtrtrimmedNode()
+		return d.decPtrstdImporter()
 	case 270:
-		return d.decPtrtryCover()
+		return d.decPtrswitchGroup()
 	case 271:
-		return d.decPtrtypeCtx()
+		return d.decPtrswitchUnion()
 	case 272:
-		return d.decPtrtypeEnv()
+		return d.decPtrtarget()
 	case 273:
-		return d.decPtrtypeTable()
+		return d.decPtrtaskNode()
 	case 274:
-		return d.decPtrtypeWalker()
+		return d.decPtrtestState()
 	case 275:
-		return d.decPtrunassignedLocal()
+		return d.decPtrtrimmedNode()
 	case 276:
-		return d.decPtrunfedBinding()
+		return d.decPtrtryCover()
 	case 277:
-		return d.decPtruniverseState()
+		return d.decPtrtypeCtx()
 	case 278:
-		return d.decPtruseAt()
+		return d.decPtrtypeEnv()
 	case 279:
-		return d.decPtruseSite()
+		return d.decPtrtypeTable()
 	case 280:
-		return d.decPtrvalueFrame()
+		return d.decPtrtypeWalker()
 	case 281:
-		return d.decPtrvariantIndex()
+		return d.decPtrunassignedLocal()
 	case 282:
-		return d.decPtrvcand()
+		return d.decPtrunfedBinding()
 	case 283:
-		return d.decPtrvnode()
+		return d.decPtruniverseState()
 	case 284:
-		return d.decPtrvouch()
+		return d.decPtruseAt()
 	case 285:
-		return d.decPtrvrow()
+		return d.decPtruseSite()
 	case 286:
-		return d.decPtrvsym()
+		return d.decPtrvalueFrame()
 	case 287:
-		return d.decPtrvterms()
+		return d.decPtrvariantIndex()
 	case 288:
-		return d.decPtrwireFault()
+		return d.decPtrvcand()
 	case 289:
-		return d.decPtrwireNeed()
+		return d.decPtrvnode()
 	case 290:
-		return d.decPtrwithFrame()
+		return d.decPtrvouch()
 	case 291:
-		return d.decPtrwithLend()
+		return d.decPtrvrow()
 	case 292:
-		return d.decPtrwithNeedKey()
+		return d.decPtrvsym()
 	case 293:
-		return d.decPtrwithOperand()
+		return d.decPtrvterms()
 	case 294:
-		return d.decPtrwithRefusal()
+		return d.decPtrwireFault()
 	case 295:
-		return d.decPtrwithScope()
+		return d.decPtrwireNeed()
 	case 296:
-		return d.decPtrwithSite()
+		return d.decPtrwithFrame()
 	case 297:
-		return d.decPtrworklist()
+		return d.decPtrwithLend()
 	case 298:
-		return d.decT15()
+		return d.decPtrwithNeedKey()
 	case 299:
-		return d.decT1()
+		return d.decPtrwithOperand()
 	case 300:
-		return d.decT184()
+		return d.decPtrwithRefusal()
 	case 301:
-		return d.decT204()
+		return d.decPtrwithScope()
 	case 302:
-		return d.decT2()
+		return d.decPtrwithSite()
 	case 303:
-		return d.node().(any)
+		return d.decPtrworklist()
 	case 304:
+		return d.decT15()
+	case 305:
+		return d.decT1()
+	case 306:
+		return d.decT184()
+	case 307:
+		return d.decT204()
+	case 308:
+		return d.decT2()
+	case 309:
+		return d.node().(any)
+	case 310:
 		return d.external().(any)
 	}
 	d.failf("bad tag in any")
@@ -20777,6 +20940,164 @@ func (d *decoder) decPtrcallbackDiagKey() *check.Codec_callbackDiagKey {
 	return v
 }
 
+func (d *decoder) decFieldscallsExpansion(v *check.Codec_callsExpansion) {
+	f := check.CodecFieldsOf_callsExpansion(v)
+	*f.F_undo = d.decT263()
+}
+
+func (d *decoder) deccallsExpansion() (v check.Codec_callsExpansion) {
+	d.decFieldscallsExpansion(&v)
+	return v
+}
+
+func (d *decoder) decPtrcallsExpansion() *check.Codec_callsExpansion {
+	x, fresh := d.ref()
+	if !fresh {
+		if x == nil {
+			return nil
+		}
+		return x.(*check.Codec_callsExpansion)
+	}
+	v := new(check.Codec_callsExpansion)
+	d.add(v)
+	d.decFieldscallsExpansion(v)
+	return v
+}
+
+func (d *decoder) decFieldscallsInst(v *check.Codec_callsInst) {
+	f := check.CodecFieldsOf_callsInst(v)
+	*f.F_x = d.decT2()
+	*f.F_ops = d.decT264()
+	*f.F_want = d.decT2()
+	*f.F_drawable = d.decT15()
+}
+
+func (d *decoder) deccallsInst() (v check.Codec_callsInst) {
+	d.decFieldscallsInst(&v)
+	return v
+}
+
+func (d *decoder) decPtrcallsInst() *check.Codec_callsInst {
+	x, fresh := d.ref()
+	if !fresh {
+		if x == nil {
+			return nil
+		}
+		return x.(*check.Codec_callsInst)
+	}
+	v := new(check.Codec_callsInst)
+	d.add(v)
+	d.decFieldscallsInst(v)
+	return v
+}
+
+func (d *decoder) decFieldscallsOp(v *check.Codec_callsOp) {
+	f := check.CodecFieldsOf_callsOp(v)
+	*f.F_name = d.decT2()
+	*f.F_params = d.decT265()
+	*f.F_result = d.decT2()
+	*f.F_errs = d.decT31()
+}
+
+func (d *decoder) deccallsOp() (v check.Codec_callsOp) {
+	d.decFieldscallsOp(&v)
+	return v
+}
+
+func (d *decoder) decPtrcallsOp() *check.Codec_callsOp {
+	x, fresh := d.ref()
+	if !fresh {
+		if x == nil {
+			return nil
+		}
+		return x.(*check.Codec_callsOp)
+	}
+	v := new(check.Codec_callsOp)
+	d.add(v)
+	d.decFieldscallsOp(v)
+	return v
+}
+
+func (d *decoder) decFieldscallsParam(v *check.Codec_callsParam) {
+	f := check.CodecFieldsOf_callsParam(v)
+	*f.F_name = d.decT2()
+	*f.F_text = d.decT2()
+	*f.F_draw = d.decT2()
+}
+
+func (d *decoder) deccallsParam() (v check.Codec_callsParam) {
+	d.decFieldscallsParam(&v)
+	return v
+}
+
+func (d *decoder) decPtrcallsParam() *check.Codec_callsParam {
+	x, fresh := d.ref()
+	if !fresh {
+		if x == nil {
+			return nil
+		}
+		return x.(*check.Codec_callsParam)
+	}
+	v := new(check.Codec_callsParam)
+	d.add(v)
+	d.decFieldscallsParam(v)
+	return v
+}
+
+func (d *decoder) decFieldscallsSite(v *check.Codec_callsSite) {
+	f := check.CodecFieldsOf_callsSite(v)
+	*f.F_file = d.decT1()
+	*f.F_node = d.decSyntax_Node()
+	*f.F_role = d.decT2()
+	*f.F_x = d.decT2()
+	*f.F_t = d.decType()
+}
+
+func (d *decoder) deccallsSite() (v check.Codec_callsSite) {
+	d.decFieldscallsSite(&v)
+	return v
+}
+
+func (d *decoder) decPtrcallsSite() *check.Codec_callsSite {
+	x, fresh := d.ref()
+	if !fresh {
+		if x == nil {
+			return nil
+		}
+		return x.(*check.Codec_callsSite)
+	}
+	v := new(check.Codec_callsSite)
+	d.add(v)
+	d.decFieldscallsSite(v)
+	return v
+}
+
+func (d *decoder) decFieldscallsUndo(v *check.Codec_callsUndo) {
+	f := check.CodecFieldsOf_callsUndo(v)
+	*f.F_ident = d.decPtrSyntax_Ident()
+	*f.F_orig = d.decSyntax_Expr()
+	*f.F_name = d.decT2()
+}
+
+func (d *decoder) deccallsUndo() (v check.Codec_callsUndo) {
+	d.decFieldscallsUndo(&v)
+	return v
+}
+
+func (d *decoder) decPtrcallsUndo() *check.Codec_callsUndo {
+	x, fresh := d.ref()
+	if !fresh {
+		if x == nil {
+			return nil
+		}
+		return x.(*check.Codec_callsUndo)
+	}
+	v := new(check.Codec_callsUndo)
+	d.add(v)
+	d.decFieldscallsUndo(v)
+	return v
+}
+
 func (d *decoder) decFieldscapCall(v *check.Codec_capCall) {
 	f := check.CodecFieldsOf_capCall(v)
 	*f.F_cap = d.decPtrNamed()
@@ -20851,8 +21172,8 @@ func (d *decoder) decFieldscatchItem(v *check.Codec_catchItem) {
 	*f.F_row = d.decsolverRow()
 	*f.F_whole = d.decT15()
 	*f.F_variants = d.decT24()
-	*f.F_binds = d.decT263()
-	*f.F_placeholders = d.decT264()
+	*f.F_binds = d.decT266()
+	*f.F_placeholders = d.decT267()
 	*f.F_restRefused = d.decT15()
 }
 
@@ -20904,8 +21225,8 @@ func (d *decoder) decFieldscatchSpace(v *check.Codec_catchSpace) {
 	f := check.CodecFieldsOf_catchSpace(v)
 	*f.F_c = d.decPtrchecker()
 	*f.F_r = d.decPtrpatResolver()
-	*f.F_cols = d.decT265()
-	*f.F_mats = d.decT266()
+	*f.F_cols = d.decT268()
+	*f.F_mats = d.decT269()
 	*f.F_solver = d.decPtrmatrixSolver()
 	*f.F_wholeSeen = d.decT113()
 }
@@ -21081,9 +21402,9 @@ func (d *decoder) decFieldscolumn(v *check.Codec_column) {
 	*f.F_parent = d.decT1()
 	*f.F_ctor = d.decT1()
 	*f.F_field = d.decT1()
-	*f.F_consts = d.decT267()
-	*f.F_label = d.decT268()
-	*f.F_children = d.decT269()
+	*f.F_consts = d.decT270()
+	*f.F_label = d.decT271()
+	*f.F_children = d.decT272()
 }
 
 func (d *decoder) deccolumn() (v check.Codec_column) {
@@ -21134,7 +21455,7 @@ func (d *decoder) decPtrcontextFinding() *check.Codec_contextFinding {
 func (d *decoder) decFieldscontextGroup(v *check.Codec_contextGroup) {
 	f := check.CodecFieldsOf_contextGroup(v)
 	*f.F_key = d.decT2()
-	*f.F_lits = d.decT270()
+	*f.F_lits = d.decT273()
 	*f.F_locals = d.decT218()
 	*f.F_embeds = d.decT232()
 	*f.F_files = d.decT17()
@@ -21206,7 +21527,7 @@ func (d *decoder) decFieldscontextPass(v *check.Codec_contextPass) {
 	*f.F_c = d.decPtrchecker()
 	*f.F_m = d.decPtrcontextMeter()
 	*f.F_stopped = d.decT15()
-	*f.F_nodes = d.decT271()
+	*f.F_nodes = d.decT274()
 }
 
 func (d *decoder) deccontextPass() (v check.Codec_contextPass) {
@@ -21258,7 +21579,7 @@ func (d *decoder) decPtrdeclKinds() *check.Codec_declKinds {
 
 func (d *decoder) decFieldsderiveExpanderState(v *check.Codec_deriveExpanderState) {
 	f := check.CodecFieldsOf_deriveExpanderState(v)
-	*f.F_expander = d.decT272()
+	*f.F_expander = d.decT275()
 }
 
 func (d *decoder) decPtrderiveExpanderState() *check.Codec_deriveExpanderState {
@@ -21278,7 +21599,7 @@ func (d *decoder) decPtrderiveExpanderState() *check.Codec_deriveExpanderState {
 func (d *decoder) decFieldsdropWalk(v *check.Codec_dropWalk) {
 	f := check.CodecFieldsOf_dropWalk(v)
 	*f.F_c = d.decPtrchecker()
-	*f.F_seen = d.decT273()
+	*f.F_seen = d.decT276()
 	*f.F_bad = d.decType()
 }
 
@@ -21326,16 +21647,16 @@ func (d *decoder) decFieldsescWalk(v *check.Codec_escWalk) {
 	*f.F_regions = d.decT257()
 	*f.F_declDepth = d.decT258()
 	*f.F_writes = d.decT137()
-	*f.F_events = d.decT274()
+	*f.F_events = d.decT277()
 	*f.F_order = d.decT149()
 	*f.F_aliases = d.decT262()
-	*f.F_addressed = d.decT275()
-	*f.F_borrowHolders = d.decT276()
-	*f.F_scopedVars = d.decT277()
+	*f.F_addressed = d.decT278()
+	*f.F_borrowHolders = d.decT279()
+	*f.F_scopedVars = d.decT280()
 	*f.F_collecting = d.decT15()
-	*f.F_litVar = d.decT278()
-	*f.F_litUses = d.decT279()
-	*f.F_localUses = d.decT274()
+	*f.F_litVar = d.decT281()
+	*f.F_litUses = d.decT282()
+	*f.F_localUses = d.decT277()
 }
 
 func (d *decoder) decescWalk() (v check.Codec_escWalk) {
@@ -21387,12 +21708,12 @@ func (d *decoder) decFieldsfootprinter(v *check.Codec_footprinter) {
 	f := check.CodecFieldsOf_footprinter(v)
 	*f.F_pkg = d.decPtrPackage()
 	*f.F_info = d.decPtrInfo()
-	*f.F_nodes = d.decT280()
-	*f.F_list = d.decT281()
+	*f.F_nodes = d.decT283()
+	*f.F_list = d.decT284()
 	*f.F_owners = d.decPtrcontextOwners()
-	*f.F_trimmed = d.decT282()
+	*f.F_trimmed = d.decT285()
 	*f.F_foreign = d.decT15()
-	*f.F_holeVars = d.decT275()
+	*f.F_holeVars = d.decT278()
 }
 
 func (d *decoder) decfootprinter() (v check.Codec_footprinter) {
@@ -21442,8 +21763,8 @@ func (d *decoder) decPtrfpArg() *check.Codec_fpArg {
 func (d *decoder) decFieldsfpCall(v *check.Codec_fpCall) {
 	f := check.CodecFieldsOf_fpCall(v)
 	*f.F_to = d.decPtrfpNode()
-	*f.F_args = d.decT283()
-	*f.F_targs = d.decT284()
+	*f.F_args = d.decT286()
+	*f.F_targs = d.decT287()
 }
 
 func (d *decoder) decfpCall() (v check.Codec_fpCall) {
@@ -21468,13 +21789,13 @@ func (d *decoder) decPtrfpCall() *check.Codec_fpCall {
 func (d *decoder) decFieldsfpNode(v *check.Codec_fpNode) {
 	f := check.CodecFieldsOf_fpNode(v)
 	*f.F_key = d.decSyntax_Node()
-	*f.F_caps = d.decT285()
+	*f.F_caps = d.decT288()
 	*f.F_tasks = d.decT15()
 	*f.F_opaque = d.decT15()
-	*f.F_edges = d.decT281()
+	*f.F_edges = d.decT284()
 	*f.F_walked = d.decT15()
-	*f.F_holes = d.decT275()
-	*f.F_calls = d.decT286()
+	*f.F_holes = d.decT278()
+	*f.F_calls = d.decT289()
 	*f.F_params = d.decT149()
 	*f.F_tholes = d.decT200()
 	*f.F_tparams = d.decT25()
@@ -21483,7 +21804,7 @@ func (d *decoder) decFieldsfpNode(v *check.Codec_fpNode) {
 	*f.F_onStack = d.decT15()
 	*f.F_comp = d.decPtrfpNode()
 	*f.F_final = d.decFootprint()
-	*f.F_cur = d.decT275()
+	*f.F_cur = d.decT278()
 	*f.F_tcur = d.decT200()
 }
 
@@ -21627,9 +21948,9 @@ func (d *decoder) decFieldshand(v *check.Codec_hand) {
 	f := check.CodecFieldsOf_hand(v)
 	*f.F_at = d.decSyntax_Node()
 	*f.F_how = d.decT2()
-	*f.F_lend = d.decT287()
+	*f.F_lend = d.decT290()
 	*f.F_yieldRoot = d.decT15()
-	*f.F_failed = d.decT288()
+	*f.F_failed = d.decT291()
 	*f.F_provider = d.decT15()
 	*f.F_root = d.decT15()
 	*f.F_endLoans = d.decT15()
@@ -21687,7 +22008,7 @@ func (d *decoder) decFieldsheldWalk(v *check.Codec_heldWalk) {
 	f := check.CodecFieldsOf_heldWalk(v)
 	*f.F_c = d.decPtrchecker()
 	*f.F_with = d.decPtrSyntax_CallExpr()
-	*f.F_held = d.decT275()
+	*f.F_held = d.decT278()
 }
 
 func (d *decoder) decheldWalk() (v check.Codec_heldWalk) {
@@ -21844,15 +22165,15 @@ func (d *decoder) decPtrkindVar() *check.Codec_kindVar {
 
 func (d *decoder) decFieldslawDecls(v *check.Codec_lawDecls) {
 	f := check.CodecFieldsOf_lawDecls(v)
-	*f.F_decl = d.decT289()
-	*f.F_top = d.decT290()
-	*f.F_dotted = d.decT291()
-	*f.F_owner = d.decT292()
-	*f.F_methods = d.decT293()
-	*f.F_memberLaws = d.decT294()
-	*f.F_file = d.decT295()
-	*f.F_refs = d.decT296()
-	*f.F_users = d.decT293()
+	*f.F_decl = d.decT292()
+	*f.F_top = d.decT293()
+	*f.F_dotted = d.decT294()
+	*f.F_owner = d.decT295()
+	*f.F_methods = d.decT296()
+	*f.F_memberLaws = d.decT297()
+	*f.F_file = d.decT298()
+	*f.F_refs = d.decT299()
+	*f.F_users = d.decT296()
 	*f.F_order = d.decT157()
 }
 
@@ -21931,8 +22252,8 @@ func (d *decoder) decPtrlendPoint() *check.Codec_lendPoint {
 func (d *decoder) decFieldslendWalk(v *check.Codec_lendWalk) {
 	f := check.CodecFieldsOf_lendWalk(v)
 	*f.F_parent = d.decT104()
-	*f.F_points = d.decT297()
-	*f.F_loans = d.decT298()
+	*f.F_points = d.decT300()
+	*f.F_loans = d.decT301()
 }
 
 func (d *decoder) declendWalk() (v check.Codec_lendWalk) {
@@ -22091,9 +22412,9 @@ func (d *decoder) decPtrmapSite() *check.Codec_mapSite {
 func (d *decoder) decFieldsmatrixSolver(v *check.Codec_matrixSolver) {
 	f := check.CodecFieldsOf_matrixSolver(v)
 	*f.F_patSpace = d.decPtrpatSpace()
-	*f.F_memo = d.decT299()
-	*f.F_rowIDs = d.decT267()
-	*f.F_rowRefs = d.decT300()
+	*f.F_memo = d.decT302()
+	*f.F_rowIDs = d.decT270()
+	*f.F_rowRefs = d.decT303()
 	*f.F_steps = d.decT1()
 	*f.F_cells = d.decT1()
 	*f.F_budget = d.decT1()
@@ -22124,7 +22445,7 @@ func (d *decoder) decFieldsmentioner(v *check.Codec_mentioner) {
 	f := check.CodecFieldsOf_mentioner(v)
 	*f.F_from = d.decPtrPackage()
 	*f.F_out = d.decT6()
-	*f.F_seen = d.decT301()
+	*f.F_seen = d.decT304()
 }
 
 func (d *decoder) decmentioner() (v check.Codec_mentioner) {
@@ -22149,7 +22470,7 @@ func (d *decoder) decPtrmentioner() *check.Codec_mentioner {
 func (d *decoder) decFieldsminter(v *check.Codec_minter) {
 	f := check.CodecFieldsOf_minter(v)
 	*f.F_pkg = d.decPtrPackage()
-	*f.F_out = d.decT302()
+	*f.F_out = d.decT305()
 }
 
 func (d *decoder) decminter() (v check.Codec_minter) {
@@ -22269,7 +22590,7 @@ func (d *decoder) decPtrmutEvent() *check.Codec_mutEvent {
 
 func (d *decoder) decFieldsnfaBuilder(v *check.Codec_nfaBuilder) {
 	f := check.CodecFieldsOf_nfaBuilder(v)
-	*f.F_states = d.decT303()
+	*f.F_states = d.decT306()
 }
 
 func (d *decoder) decnfaBuilder() (v check.Codec_nfaBuilder) {
@@ -22319,7 +22640,7 @@ func (d *decoder) decPtrnfaState() *check.Codec_nfaState {
 
 func (d *decoder) decFieldsnodeKey(v *check.Codec_nodeKey) {
 	f := check.CodecFieldsOf_nodeKey(v)
-	*f.F_kind = d.decT304()
+	*f.F_kind = d.decT307()
 	*f.F_ref = d.decT185()
 	*f.F_n = d.decT204()
 	*f.F_s = d.decT2()
@@ -22385,7 +22706,7 @@ func (d *decoder) decPtroperand() *check.Codec_operand {
 func (d *decoder) decFieldsownCatch(v *check.Codec_ownCatch) {
 	f := check.CodecFieldsOf_ownCatch(v)
 	*f.F_first = d.decT1()
-	*f.F_fails = d.decT305()
+	*f.F_fails = d.decT308()
 }
 
 func (d *decoder) decownCatch() (v check.Codec_ownCatch) {
@@ -22436,13 +22757,13 @@ func (d *decoder) decPtrownDiag() *check.Codec_ownDiag {
 
 func (d *decoder) decFieldsownFrameSave(v *check.Codec_ownFrameSave) {
 	f := check.CodecFieldsOf_ownFrameSave(v)
-	*f.F_loops = d.decT306()
-	*f.F_catches = d.decT307()
+	*f.F_loops = d.decT309()
+	*f.F_catches = d.decT310()
 	*f.F_first = d.decT1()
 	*f.F_name = d.decT2()
 	*f.F_nested = d.decT2()
 	*f.F_tail = d.decownTail()
-	*f.F_onFailure = d.decT288()
+	*f.F_onFailure = d.decT291()
 }
 
 func (d *decoder) decownFrameSave() (v check.Codec_ownFrameSave) {
@@ -22551,8 +22872,8 @@ func (d *decoder) decPtrownLocal() *check.Codec_ownLocal {
 func (d *decoder) decFieldsownLoop(v *check.Codec_ownLoop) {
 	f := check.CodecFieldsOf_ownLoop(v)
 	*f.F_first = d.decT1()
-	*f.F_breaks = d.decT305()
-	*f.F_cont = d.decT305()
+	*f.F_breaks = d.decT308()
+	*f.F_cont = d.decT308()
 }
 
 func (d *decoder) decownLoop() (v check.Codec_ownLoop) {
@@ -22578,7 +22899,7 @@ func (d *decoder) decFieldsownLoopMemo(v *check.Codec_ownLoopMemo) {
 	f := check.CodecFieldsOf_ownLoopMemo(v)
 	*f.F_entry = d.decownState()
 	*f.F_out = d.decownState()
-	*f.F_diags = d.decT308()
+	*f.F_diags = d.decT311()
 }
 
 func (d *decoder) decownLoopMemo() (v check.Codec_ownLoopMemo) {
@@ -22644,11 +22965,11 @@ func (d *decoder) decFieldsownSlot(v *check.Codec_ownSlot) {
 	*f.F_st = d.decownSt()
 	*f.F_at = d.decSyntax_Node()
 	*f.F_how = d.decT2()
-	*f.F_callLoans = d.decT309()
+	*f.F_callLoans = d.decT312()
 	*f.F_fields = d.decT242()
 	*f.F_maybe = d.decT242()
 	*f.F_fieldAt = d.decSyntax_Node()
-	*f.F_loans = d.decT310()
+	*f.F_loans = d.decT313()
 	*f.F_paramFree = d.decT15()
 }
 
@@ -22674,7 +22995,7 @@ func (d *decoder) decPtrownSlot() *check.Codec_ownSlot {
 func (d *decoder) decFieldsownState(v *check.Codec_ownState) {
 	f := check.CodecFieldsOf_ownState(v)
 	*f.F_reached = d.decT15()
-	*f.F_slots = d.decT311()
+	*f.F_slots = d.decT314()
 }
 
 func (d *decoder) decownState() (v check.Codec_ownState) {
@@ -22702,9 +23023,9 @@ func (d *decoder) decFieldsownTail(v *check.Codec_ownTail) {
 	*f.F_how = d.decT2()
 	*f.F_slot = d.decT1()
 	*f.F_first = d.decT1()
-	*f.F_lend = d.decT287()
+	*f.F_lend = d.decT290()
 	*f.F_yieldRoot = d.decT15()
-	*f.F_failed = d.decT288()
+	*f.F_failed = d.decT291()
 	*f.F_frame = d.decT15()
 	*f.F_form = d.decSyntax_Expr()
 }
@@ -22733,28 +23054,28 @@ func (d *decoder) decFieldsownWalk(v *check.Codec_ownWalk) {
 	*f.F_c = d.decPtrchecker()
 	*f.F_info = d.decPtrInfo()
 	*f.F_st = d.decownState()
-	*f.F_withLends = d.decT312()
+	*f.F_withLends = d.decT315()
 	*f.F_fresh = d.decSyntax_Expr()
-	*f.F_vars = d.decT313()
+	*f.F_vars = d.decT316()
 	*f.F_slot = d.decT258()
 	*f.F_depth = d.decT1()
 	*f.F_writeBack = d.decT2()
 	*f.F_first = d.decT1()
 	*f.F_name = d.decT2()
 	*f.F_nested = d.decT2()
-	*f.F_scopes = d.decT314()
-	*f.F_loops = d.decT306()
-	*f.F_catches = d.decT307()
-	*f.F_loopMemo = d.decT315()
-	*f.F_diags = d.decT308()
+	*f.F_scopes = d.decT317()
+	*f.F_loops = d.decT309()
+	*f.F_catches = d.decT310()
+	*f.F_loopMemo = d.decT318()
+	*f.F_diags = d.decT311()
 	*f.F_tail = d.decownTail()
-	*f.F_onFailure = d.decT288()
+	*f.F_onFailure = d.decT291()
 	*f.F_infer = d.decT15()
 	*f.F_fn = d.decPtrFunc()
 	*f.F_top = d.decPtrSyntax_BlockStmt()
 	*f.F_promote = d.decT222()
-	*f.F_borrow = d.decT316()
-	*f.F_textRoots = d.decT316()
+	*f.F_borrow = d.decT319()
+	*f.F_textRoots = d.decT319()
 	*f.F_lending = d.decPtrlendWalk()
 	*f.F_lendFrame = d.decSyntax_Node()
 	*f.F_ranged = d.decSyntax_Expr()
@@ -22889,9 +23210,9 @@ func (d *decoder) decFieldspatResolver(v *check.Codec_patResolver) {
 	f := check.CodecFieldsOf_patResolver(v)
 	*f.F_c = d.decPtrchecker()
 	*f.F_sp = d.decPtrpatSpace()
-	*f.F_info = d.decT317()
+	*f.F_info = d.decT320()
 	*f.F_resolve = d.decPtrlookupSteps()
-	*f.F_binds = d.decT263()
+	*f.F_binds = d.decT266()
 	*f.F_bound = d.decT86()
 	*f.F_bad = d.decT15()
 	*f.F_bindings = d.decT15()
@@ -22900,7 +23221,7 @@ func (d *decoder) decFieldspatResolver(v *check.Codec_patResolver) {
 	*f.F_local = d.decT15()
 	*f.F_own = d.decT137()
 	*f.F_nested = d.decT1()
-	*f.F_more = d.decT318()
+	*f.F_more = d.decT321()
 }
 
 func (d *decoder) decpatResolver() (v check.Codec_patResolver) {
@@ -22924,10 +23245,10 @@ func (d *decoder) decPtrpatResolver() *check.Codec_patResolver {
 
 func (d *decoder) decFieldspatSpace(v *check.Codec_patSpace) {
 	f := check.CodecFieldsOf_patSpace(v)
-	*f.F_cols = d.decT319()
-	*f.F_child = d.decT320()
-	*f.F_pats = d.decT321()
-	*f.F_patKey = d.decT267()
+	*f.F_cols = d.decT322()
+	*f.F_child = d.decT323()
+	*f.F_pats = d.decT324()
+	*f.F_patKey = d.decT270()
 	*f.F_work = d.decT1()
 	*f.F_cells = d.decT1()
 	*f.F_written = d.decT1()
@@ -23077,7 +23398,7 @@ func (d *decoder) decFieldsplace(v *check.Codec_place) {
 	f := check.CodecFieldsOf_place(v)
 	*f.F_expr = d.decSyntax_Expr()
 	*f.F_root = d.decObject()
-	*f.F_steps = d.decT322()
+	*f.F_steps = d.decT325()
 }
 
 func (d *decoder) decplace() (v check.Codec_place) {
@@ -23128,7 +23449,7 @@ func (d *decoder) decFieldspnode(v *check.Codec_pnode) {
 	f := check.CodecFieldsOf_pnode(v)
 	*f.F_kind = d.decpkind()
 	*f.F_ranges = d.decT253()
-	*f.F_subs = d.decT323()
+	*f.F_subs = d.decT326()
 	*f.F_min = d.decT1()
 	*f.F_max = d.decT1()
 }
@@ -23203,7 +23524,7 @@ func (d *decoder) decFieldspureBinding(v *check.Codec_pureBinding) {
 	f := check.CodecFieldsOf_pureBinding(v)
 	*f.F_info = d.decPtrInfo()
 	*f.F_x = d.decSyntax_Expr()
-	*f.F_env = d.decT324()
+	*f.F_env = d.decT327()
 }
 
 func (d *decoder) decpureBinding() (v check.Codec_pureBinding) {
@@ -23279,7 +23600,7 @@ func (d *decoder) decFieldsreadNode(v *check.Codec_readNode) {
 	f := check.CodecFieldsOf_readNode(v)
 	*f.F_all = d.decT15()
 	*f.F_fields = d.decT86()
-	*f.F_callers = d.decT325()
+	*f.F_callers = d.decT328()
 }
 
 func (d *decoder) decreadNode() (v check.Codec_readNode) {
@@ -23304,17 +23625,17 @@ func (d *decoder) decPtrreadNode() *check.Codec_readNode {
 func (d *decoder) decFieldsrefWalker(v *check.Codec_refWalker) {
 	f := check.CodecFieldsOf_refWalker(v)
 	*f.F_c = d.decPtrchecker()
-	*f.F_scopes = d.decT326()
+	*f.F_scopes = d.decT329()
 	*f.F_refs = d.decT186()
 	*f.F_values = d.decT187()
-	*f.F_frames = d.decT327()
+	*f.F_frames = d.decT330()
 	*f.F_callees = d.decT88()
-	*f.F_argRows = d.decT328()
+	*f.F_argRows = d.decT331()
 	*f.F_tparams = d.decT86()
 	*f.F_ops = d.decT1()
-	*f.F_pending = d.decT329()
-	*f.F_retired = d.decT330()
-	*f.F_idents = d.decT331()
+	*f.F_pending = d.decT332()
+	*f.F_retired = d.decT333()
+	*f.F_idents = d.decT334()
 	*f.F_nameIdents = d.decT137()
 	*f.F_binders = d.decT137()
 	*f.F_undecided = d.decT137()
@@ -23431,7 +23752,7 @@ func (d *decoder) decFieldsresWalk(v *check.Codec_resWalk) {
 	f := check.CodecFieldsOf_resWalk(v)
 	*f.F_c = d.decPtrchecker()
 	*f.F_mode = d.decT1()
-	*f.F_nodes = d.decT332()
+	*f.F_nodes = d.decT335()
 	*f.F_stack = d.decT195()
 	*f.F_next = d.decT1()
 	*f.F_local = d.decT113()
@@ -23583,11 +23904,11 @@ func (d *decoder) decPtrrowRef() *check.Codec_rowRef {
 func (d *decoder) decFieldsrowSet(v *check.Codec_rowSet) {
 	f := check.CodecFieldsOf_rowSet(v)
 	*f.F_s = d.decPtrmatrixSolver()
-	*f.F_rows = d.decT318()
+	*f.F_rows = d.decT321()
 	*f.F_dead = d.decT213()
-	*f.F_byCell = d.decT333()
-	*f.F_byFirst = d.decT333()
-	*f.F_byColumn = d.decT334()
+	*f.F_byCell = d.decT336()
+	*f.F_byFirst = d.decT336()
+	*f.F_byColumn = d.decT337()
 	*f.F_empty = d.decT124()
 	*f.F_cover = d.decT1()
 }
@@ -23670,10 +23991,10 @@ func (d *decoder) decFieldssink(v *check.Codec_sink) {
 	*f.F_tuple = d.decT24()
 	*f.F_discard = d.decT15()
 	*f.F_ret = d.decT15()
-	*f.F_pass = d.decT335()
+	*f.F_pass = d.decT338()
 	*f.F_what = d.decT2()
-	*f.F_missing = d.decT336()
-	*f.F_noElse = d.decT337()
+	*f.F_missing = d.decT339()
+	*f.F_noElse = d.decT340()
 	*f.F_optional = d.decT15()
 	*f.F_none = d.decT15()
 	*f.F_hint = d.decType()
@@ -23833,7 +24154,7 @@ func (d *decoder) decPtrtryCover() *check.Codec_tryCover {
 
 func (d *decoder) decFieldstypeCtx(v *check.Codec_typeCtx) {
 	f := check.CodecFieldsOf_typeCtx(v)
-	*f.F_params = d.decT338()
+	*f.F_params = d.decT341()
 	*f.F_method = d.decT15()
 	*f.F_hostRecv = d.decT2()
 	*f.F_decl = d.decT15()
@@ -23844,7 +24165,7 @@ func (d *decoder) decFieldstypeCtx(v *check.Codec_typeCtx) {
 	*f.F_scope = d.decPtrScope()
 	*f.F_lit = d.decPtrlitParams()
 	*f.F_self = d.decPtrNamed()
-	*f.F_selfUses = d.decT339()
+	*f.F_selfUses = d.decT342()
 	*f.F_selfSource = d.decT2()
 }
 
@@ -23871,7 +24192,7 @@ func (d *decoder) decFieldstypeEnv(v *check.Codec_typeEnv) {
 	f := check.CodecFieldsOf_typeEnv(v)
 	*f.F_file = d.decPtrfileInfo()
 	*f.F_params = d.decT86()
-	*f.F_local = d.decT340()
+	*f.F_local = d.decT343()
 }
 
 func (d *decoder) dectypeEnv() (v check.Codec_typeEnv) {
@@ -23895,10 +24216,10 @@ func (d *decoder) decPtrtypeEnv() *check.Codec_typeEnv {
 
 func (d *decoder) decFieldstypeWalker(v *check.Codec_typeWalker) {
 	f := check.CodecFieldsOf_typeWalker(v)
-	*f.F_f = d.decT341()
-	*f.F_slots = d.decT342()
-	*f.F_index = d.decT343()
-	*f.F_maps = d.decT344()
+	*f.F_f = d.decT344()
+	*f.F_slots = d.decT345()
+	*f.F_index = d.decT346()
+	*f.F_maps = d.decT347()
 }
 
 func (d *decoder) dectypeWalker() (v check.Codec_typeWalker) {
@@ -24026,7 +24347,7 @@ func (d *decoder) decPtruseSite() *check.Codec_useSite {
 
 func (d *decoder) decFieldsvalueFrame(v *check.Codec_valueFrame) {
 	f := check.CodecFieldsOf_valueFrame(v)
-	*f.F_mode = d.decT345()
+	*f.F_mode = d.decT348()
 	*f.F_at = d.decSyntax_Pos()
 	*f.F_via = d.decT2()
 }
@@ -24077,10 +24398,10 @@ func (d *decoder) decPtrvcand() *check.Codec_vcand {
 
 func (d *decoder) decFieldsvnode(v *check.Codec_vnode) {
 	f := check.CodecFieldsOf_vnode(v)
-	*f.F_next = d.decT346()
-	*f.F_vars = d.decT347()
-	*f.F_rows = d.decT348()
-	*f.F_rowList = d.decT349()
+	*f.F_next = d.decT349()
+	*f.F_vars = d.decT350()
+	*f.F_rows = d.decT351()
+	*f.F_rowList = d.decT352()
 	*f.F_wild = d.decPtrvnode()
 	*f.F_leaves = d.decT124()
 }
@@ -24145,7 +24466,7 @@ func (d *decoder) decPtrvrow() *check.Codec_vrow {
 
 func (d *decoder) decFieldsvsym(v *check.Codec_vsym) {
 	f := check.CodecFieldsOf_vsym(v)
-	*f.F_kind = d.decT304()
+	*f.F_kind = d.decT307()
 	*f.F_ref = d.decT185()
 	*f.F_n = d.decT204()
 	*f.F_s = d.decT2()
@@ -24244,7 +24565,7 @@ func (d *decoder) decFieldswithFrame(v *check.Codec_withFrame) {
 	*f.F_unknown = d.decT15()
 	*f.F_outer = d.decwithScope()
 	*f.F_depth = d.decT1()
-	*f.F_at = d.decT350()
+	*f.F_at = d.decT353()
 	*f.F_caps = d.decT24()
 	*f.F_entries = d.decT147()
 }
@@ -24352,7 +24673,7 @@ func (d *decoder) decPtrwithSite() *check.Codec_withSite {
 func (d *decoder) decFieldsworklist(v *check.Codec_worklist) {
 	f := check.CodecFieldsOf_worklist(v)
 	*f.F_h = d.decbodyHeap()
-	*f.F_member = d.decT351()
+	*f.F_member = d.decT354()
 	*f.F_steps = d.decT1()
 }
 
@@ -24409,7 +24730,7 @@ func (d *decoder) decT228() map[*check.Codec_vnode]map[int32][]*check.Codec_vnod
 	v := make(map[*check.Codec_vnode]map[int32][]*check.Codec_vnode, n-1)
 	for range n - 1 {
 		k := d.decPtrvnode()
-		v[k] = d.decT352()
+		v[k] = d.decT355()
 	}
 	return v
 }
@@ -24628,7 +24949,7 @@ func (d *decoder) decT248() []byte {
 	}
 	v := make([]byte, n-1)
 	for i := range v {
-		v[i] = d.decT304()
+		v[i] = d.decT307()
 	}
 	return v
 }
@@ -24781,7 +25102,7 @@ func (d *decoder) decT260() map[*check.Var][]check.Codec_place {
 	v := make(map[*check.Var][]check.Codec_place, n-1)
 	for range n - 1 {
 		k := d.decPtrVar()
-		v[k] = d.decT353()
+		v[k] = d.decT356()
 	}
 	return v
 }
@@ -24794,7 +25115,7 @@ func (d *decoder) decT261() map[*check.Var][]*syntax.FuncLit {
 	v := make(map[*check.Var][]*syntax.FuncLit, n-1)
 	for range n - 1 {
 		k := d.decPtrVar()
-		v[k] = d.decT354()
+		v[k] = d.decT357()
 	}
 	return v
 }
@@ -24814,9 +25135,45 @@ func (d *decoder) decT262() map[*check.Var][]*check.Var {
 
 func (d *decoder) decbranchKind() check.Codec_branchKind { return check.Codec_branchKind(d.int()) }
 
-func (d *decoder) decsolverRow() check.Codec_solverRow { return check.Codec_solverRow(d.decT355()) }
+func (d *decoder) decT263() []check.Codec_callsUndo {
+	n := d.uint()
+	if n == 0 {
+		return nil
+	}
+	v := make([]check.Codec_callsUndo, n-1)
+	for i := range v {
+		v[i] = d.deccallsUndo()
+	}
+	return v
+}
 
-func (d *decoder) decT263() []check.Codec_patBinding {
+func (d *decoder) decT264() []check.Codec_callsOp {
+	n := d.uint()
+	if n == 0 {
+		return nil
+	}
+	v := make([]check.Codec_callsOp, n-1)
+	for i := range v {
+		v[i] = d.deccallsOp()
+	}
+	return v
+}
+
+func (d *decoder) decT265() []check.Codec_callsParam {
+	n := d.uint()
+	if n == 0 {
+		return nil
+	}
+	v := make([]check.Codec_callsParam, n-1)
+	for i := range v {
+		v[i] = d.deccallsParam()
+	}
+	return v
+}
+
+func (d *decoder) decsolverRow() check.Codec_solverRow { return check.Codec_solverRow(d.decT358()) }
+
+func (d *decoder) decT266() []check.Codec_patBinding {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -24828,7 +25185,7 @@ func (d *decoder) decT263() []check.Codec_patBinding {
 	return v
 }
 
-func (d *decoder) decT264() []*syntax.Ident {
+func (d *decoder) decT267() []*syntax.Ident {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -24840,7 +25197,7 @@ func (d *decoder) decT264() []*syntax.Ident {
 	return v
 }
 
-func (d *decoder) decT265() map[int32]int {
+func (d *decoder) decT268() map[int32]int {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -24853,7 +25210,7 @@ func (d *decoder) decT265() map[int32]int {
 	return v
 }
 
-func (d *decoder) decT266() map[int32]*check.Codec_catchMatrix {
+func (d *decoder) decT269() map[int32]*check.Codec_catchMatrix {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -24868,7 +25225,7 @@ func (d *decoder) decT266() map[int32]*check.Codec_catchMatrix {
 
 func (d *decoder) decdomain() check.Codec_domain { return check.Codec_domain(d.int()) }
 
-func (d *decoder) decT267() map[string]int {
+func (d *decoder) decT270() map[string]int {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -24881,9 +25238,9 @@ func (d *decoder) decT267() map[string]int {
 	return v
 }
 
-func (d *decoder) decT268() func(check.Codec_witness, int, *strings.Builder) { return nil }
+func (d *decoder) decT271() func(check.Codec_witness, int, *strings.Builder) { return nil }
 
-func (d *decoder) decT269() map[int][]int {
+func (d *decoder) decT272() map[int][]int {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -24896,7 +25253,7 @@ func (d *decoder) decT269() map[int][]int {
 	return v
 }
 
-func (d *decoder) decT270() []*syntax.ContextLit {
+func (d *decoder) decT273() []*syntax.ContextLit {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -24908,7 +25265,7 @@ func (d *decoder) decT270() []*syntax.ContextLit {
 	return v
 }
 
-func (d *decoder) decT271() map[*check.Context]*check.Codec_contextNode {
+func (d *decoder) decT274() map[*check.Context]*check.Codec_contextNode {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -24921,9 +25278,9 @@ func (d *decoder) decT271() map[*check.Context]*check.Codec_contextNode {
 	return v
 }
 
-func (d *decoder) decT272() func(check.DeriveExpandRequest) check.DeriveExpandResult { return nil }
+func (d *decoder) decT275() func(check.DeriveExpandRequest) check.DeriveExpandResult { return nil }
 
-func (d *decoder) decT273() map[int32]*check.Drop {
+func (d *decoder) decT276() map[int32]*check.Drop {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -24936,7 +25293,7 @@ func (d *decoder) decT273() map[int32]*check.Drop {
 	return v
 }
 
-func (d *decoder) decT274() map[*check.Var][]check.Codec_mutEvent {
+func (d *decoder) decT277() map[*check.Var][]check.Codec_mutEvent {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -24944,12 +25301,12 @@ func (d *decoder) decT274() map[*check.Var][]check.Codec_mutEvent {
 	v := make(map[*check.Var][]check.Codec_mutEvent, n-1)
 	for range n - 1 {
 		k := d.decPtrVar()
-		v[k] = d.decT356()
+		v[k] = d.decT359()
 	}
 	return v
 }
 
-func (d *decoder) decT275() map[*check.Var]bool {
+func (d *decoder) decT278() map[*check.Var]bool {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -24962,7 +25319,7 @@ func (d *decoder) decT275() map[*check.Var]bool {
 	return v
 }
 
-func (d *decoder) decT276() map[*check.Var]check.Type {
+func (d *decoder) decT279() map[*check.Var]check.Type {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -24975,7 +25332,7 @@ func (d *decoder) decT276() map[*check.Var]check.Type {
 	return v
 }
 
-func (d *decoder) decT277() map[*check.Var]string {
+func (d *decoder) decT280() map[*check.Var]string {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -24988,7 +25345,7 @@ func (d *decoder) decT277() map[*check.Var]string {
 	return v
 }
 
-func (d *decoder) decT278() map[*syntax.FuncLit]*check.Var {
+func (d *decoder) decT281() map[*syntax.FuncLit]*check.Var {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25001,7 +25358,7 @@ func (d *decoder) decT278() map[*syntax.FuncLit]*check.Var {
 	return v
 }
 
-func (d *decoder) decT279() map[*check.Var][]check.Codec_litUse {
+func (d *decoder) decT282() map[*check.Var][]check.Codec_litUse {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25009,12 +25366,12 @@ func (d *decoder) decT279() map[*check.Var][]check.Codec_litUse {
 	v := make(map[*check.Var][]check.Codec_litUse, n-1)
 	for range n - 1 {
 		k := d.decPtrVar()
-		v[k] = d.decT357()
+		v[k] = d.decT360()
 	}
 	return v
 }
 
-func (d *decoder) decT280() map[any]*check.Codec_fpNode {
+func (d *decoder) decT283() map[any]*check.Codec_fpNode {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25027,7 +25384,7 @@ func (d *decoder) decT280() map[any]*check.Codec_fpNode {
 	return v
 }
 
-func (d *decoder) decT281() []*check.Codec_fpNode {
+func (d *decoder) decT284() []*check.Codec_fpNode {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25039,7 +25396,7 @@ func (d *decoder) decT281() []*check.Codec_fpNode {
 	return v
 }
 
-func (d *decoder) decT282() map[*check.Context][]check.Codec_trimmedNode {
+func (d *decoder) decT285() map[*check.Context][]check.Codec_trimmedNode {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25047,12 +25404,12 @@ func (d *decoder) decT282() map[*check.Context][]check.Codec_trimmedNode {
 	v := make(map[*check.Context][]check.Codec_trimmedNode, n-1)
 	for range n - 1 {
 		k := d.decPtrContext()
-		v[k] = d.decT358()
+		v[k] = d.decT361()
 	}
 	return v
 }
 
-func (d *decoder) decT283() []*check.Codec_fpArg {
+func (d *decoder) decT286() []*check.Codec_fpArg {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25064,7 +25421,7 @@ func (d *decoder) decT283() []*check.Codec_fpArg {
 	return v
 }
 
-func (d *decoder) decT284() []*check.Codec_fpTArg {
+func (d *decoder) decT287() []*check.Codec_fpTArg {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25076,7 +25433,7 @@ func (d *decoder) decT284() []*check.Codec_fpTArg {
 	return v
 }
 
-func (d *decoder) decT285() map[*check.TypeName]check.Type {
+func (d *decoder) decT288() map[*check.TypeName]check.Type {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25089,7 +25446,7 @@ func (d *decoder) decT285() map[*check.TypeName]check.Type {
 	return v
 }
 
-func (d *decoder) decT286() []check.Codec_fpCall {
+func (d *decoder) decT289() []check.Codec_fpCall {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25101,11 +25458,11 @@ func (d *decoder) decT286() []check.Codec_fpCall {
 	return v
 }
 
-func (d *decoder) decT287() func(int, *syntax.Ident) { return nil }
+func (d *decoder) decT290() func(int, *syntax.Ident) { return nil }
 
-func (d *decoder) decT288() func() { return nil }
+func (d *decoder) decT291() func() { return nil }
 
-func (d *decoder) decT289() map[check.Object]syntax.Decl {
+func (d *decoder) decT292() map[check.Object]syntax.Decl {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25118,7 +25475,7 @@ func (d *decoder) decT289() map[check.Object]syntax.Decl {
 	return v
 }
 
-func (d *decoder) decT290() map[syntax.Node]syntax.Decl {
+func (d *decoder) decT293() map[syntax.Node]syntax.Decl {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25131,7 +25488,7 @@ func (d *decoder) decT290() map[syntax.Node]syntax.Decl {
 	return v
 }
 
-func (d *decoder) decT291() map[syntax.Decl]bool {
+func (d *decoder) decT294() map[syntax.Decl]bool {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25144,7 +25501,7 @@ func (d *decoder) decT291() map[syntax.Decl]bool {
 	return v
 }
 
-func (d *decoder) decT292() map[syntax.Decl]syntax.Decl {
+func (d *decoder) decT295() map[syntax.Decl]syntax.Decl {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25157,7 +25514,7 @@ func (d *decoder) decT292() map[syntax.Decl]syntax.Decl {
 	return v
 }
 
-func (d *decoder) decT293() map[syntax.Decl][]syntax.Decl {
+func (d *decoder) decT296() map[syntax.Decl][]syntax.Decl {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25170,7 +25527,7 @@ func (d *decoder) decT293() map[syntax.Decl][]syntax.Decl {
 	return v
 }
 
-func (d *decoder) decT294() map[syntax.Decl][]*syntax.LawDecl {
+func (d *decoder) decT297() map[syntax.Decl][]*syntax.LawDecl {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25178,12 +25535,12 @@ func (d *decoder) decT294() map[syntax.Decl][]*syntax.LawDecl {
 	v := make(map[syntax.Decl][]*syntax.LawDecl, n-1)
 	for range n - 1 {
 		k := d.decSyntax_Decl()
-		v[k] = d.decT359()
+		v[k] = d.decT362()
 	}
 	return v
 }
 
-func (d *decoder) decT295() map[syntax.Decl]*check.Codec_fileInfo {
+func (d *decoder) decT298() map[syntax.Decl]*check.Codec_fileInfo {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25196,7 +25553,7 @@ func (d *decoder) decT295() map[syntax.Decl]*check.Codec_fileInfo {
 	return v
 }
 
-func (d *decoder) decT296() map[syntax.Decl][]check.Codec_lawRef {
+func (d *decoder) decT299() map[syntax.Decl][]check.Codec_lawRef {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25204,12 +25561,12 @@ func (d *decoder) decT296() map[syntax.Decl][]check.Codec_lawRef {
 	v := make(map[syntax.Decl][]check.Codec_lawRef, n-1)
 	for range n - 1 {
 		k := d.decSyntax_Decl()
-		v[k] = d.decT360()
+		v[k] = d.decT363()
 	}
 	return v
 }
 
-func (d *decoder) decT297() map[*check.Var]check.Codec_lendPoint {
+func (d *decoder) decT300() map[*check.Var]check.Codec_lendPoint {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25222,7 +25579,7 @@ func (d *decoder) decT297() map[*check.Var]check.Codec_lendPoint {
 	return v
 }
 
-func (d *decoder) decT298() map[syntax.Node][]check.Codec_resourceLoan {
+func (d *decoder) decT301() map[syntax.Node][]check.Codec_resourceLoan {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25230,14 +25587,14 @@ func (d *decoder) decT298() map[syntax.Node][]check.Codec_resourceLoan {
 	v := make(map[syntax.Node][]check.Codec_resourceLoan, n-1)
 	for range n - 1 {
 		k := d.decSyntax_Node()
-		v[k] = d.decT310()
+		v[k] = d.decT313()
 	}
 	return v
 }
 
 func (d *decoder) declitKind() check.Codec_litKind { return check.Codec_litKind(d.uint()) }
 
-func (d *decoder) decT299() map[string]check.Codec_missingResult {
+func (d *decoder) decT302() map[string]check.Codec_missingResult {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25250,7 +25607,7 @@ func (d *decoder) decT299() map[string]check.Codec_missingResult {
 	return v
 }
 
-func (d *decoder) decT300() map[check.Codec_rowRef]int {
+func (d *decoder) decT303() map[check.Codec_rowRef]int {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25263,7 +25620,7 @@ func (d *decoder) decT300() map[check.Codec_rowRef]int {
 	return v
 }
 
-func (d *decoder) decT301() map[check.Type]bool {
+func (d *decoder) decT304() map[check.Type]bool {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25276,7 +25633,7 @@ func (d *decoder) decT301() map[check.Type]bool {
 	return v
 }
 
-func (d *decoder) decT302() []check.Mint {
+func (d *decoder) decT305() []check.Mint {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25288,9 +25645,9 @@ func (d *decoder) decT302() []check.Mint {
 	return v
 }
 
-func (d *decoder) decwitness() check.Codec_witness { return check.Codec_witness(d.decT334()) }
+func (d *decoder) decwitness() check.Codec_witness { return check.Codec_witness(d.decT337()) }
 
-func (d *decoder) decT303() []check.Codec_nfaState {
+func (d *decoder) decT306() []check.Codec_nfaState {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25302,11 +25659,11 @@ func (d *decoder) decT303() []check.Codec_nfaState {
 	return v
 }
 
-func (d *decoder) decT304() byte { return byte(d.uint()) }
+func (d *decoder) decT307() byte { return byte(d.uint()) }
 
 func (d *decoder) decopMode() check.Codec_opMode { return check.Codec_opMode(d.int()) }
 
-func (d *decoder) decT305() []check.Codec_ownState {
+func (d *decoder) decT308() []check.Codec_ownState {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25318,7 +25675,7 @@ func (d *decoder) decT305() []check.Codec_ownState {
 	return v
 }
 
-func (d *decoder) decT306() []*check.Codec_ownLoop {
+func (d *decoder) decT309() []*check.Codec_ownLoop {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25330,7 +25687,7 @@ func (d *decoder) decT306() []*check.Codec_ownLoop {
 	return v
 }
 
-func (d *decoder) decT307() []*check.Codec_ownCatch {
+func (d *decoder) decT310() []*check.Codec_ownCatch {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25342,7 +25699,7 @@ func (d *decoder) decT307() []*check.Codec_ownCatch {
 	return v
 }
 
-func (d *decoder) decT308() []check.Codec_ownDiag {
+func (d *decoder) decT311() []check.Codec_ownDiag {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25356,7 +25713,7 @@ func (d *decoder) decT308() []check.Codec_ownDiag {
 
 func (d *decoder) decownSt() check.Codec_ownSt { return check.Codec_ownSt(d.uint()) }
 
-func (d *decoder) decT309() []check.Codec_ownLoan {
+func (d *decoder) decT312() []check.Codec_ownLoan {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25368,7 +25725,7 @@ func (d *decoder) decT309() []check.Codec_ownLoan {
 	return v
 }
 
-func (d *decoder) decT310() []check.Codec_resourceLoan {
+func (d *decoder) decT313() []check.Codec_resourceLoan {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25380,7 +25737,7 @@ func (d *decoder) decT310() []check.Codec_resourceLoan {
 	return v
 }
 
-func (d *decoder) decT311() []check.Codec_ownSlot {
+func (d *decoder) decT314() []check.Codec_ownSlot {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25394,7 +25751,7 @@ func (d *decoder) decT311() []check.Codec_ownSlot {
 
 func (d *decoder) decownMode() check.Codec_ownMode { return check.Codec_ownMode(d.uint()) }
 
-func (d *decoder) decT312() []check.Codec_withLend {
+func (d *decoder) decT315() []check.Codec_withLend {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25406,7 +25763,7 @@ func (d *decoder) decT312() []check.Codec_withLend {
 	return v
 }
 
-func (d *decoder) decT313() []check.Codec_ownLocal {
+func (d *decoder) decT316() []check.Codec_ownLocal {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25418,7 +25775,7 @@ func (d *decoder) decT313() []check.Codec_ownLocal {
 	return v
 }
 
-func (d *decoder) decT314() []check.Codec_ownScope {
+func (d *decoder) decT317() []check.Codec_ownScope {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25430,7 +25787,7 @@ func (d *decoder) decT314() []check.Codec_ownScope {
 	return v
 }
 
-func (d *decoder) decT315() map[syntax.Node]*check.Codec_ownLoopMemo {
+func (d *decoder) decT318() map[syntax.Node]*check.Codec_ownLoopMemo {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25443,7 +25800,7 @@ func (d *decoder) decT315() map[syntax.Node]*check.Codec_ownLoopMemo {
 	return v
 }
 
-func (d *decoder) decT316() map[*check.Var]*check.Var {
+func (d *decoder) decT319() map[*check.Var]*check.Var {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25456,7 +25813,7 @@ func (d *decoder) decT316() map[*check.Var]*check.Var {
 	return v
 }
 
-func (d *decoder) decT317() []check.Codec_colInfo {
+func (d *decoder) decT320() []check.Codec_colInfo {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25468,7 +25825,7 @@ func (d *decoder) decT317() []check.Codec_colInfo {
 	return v
 }
 
-func (d *decoder) decT318() []check.Codec_solverRow {
+func (d *decoder) decT321() []check.Codec_solverRow {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25480,7 +25837,7 @@ func (d *decoder) decT318() []check.Codec_solverRow {
 	return v
 }
 
-func (d *decoder) decT319() []check.Codec_column {
+func (d *decoder) decT322() []check.Codec_column {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25492,20 +25849,20 @@ func (d *decoder) decT319() []check.Codec_column {
 	return v
 }
 
-func (d *decoder) decT320() map[[3]int]int {
+func (d *decoder) decT323() map[[3]int]int {
 	n := d.uint()
 	if n == 0 {
 		return nil
 	}
 	v := make(map[[3]int]int, n-1)
 	for range n - 1 {
-		k := d.decT361()
+		k := d.decT364()
 		v[k] = d.decT1()
 	}
 	return v
 }
 
-func (d *decoder) decT321() []check.Codec_patNode {
+func (d *decoder) decT324() []check.Codec_patNode {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25517,7 +25874,7 @@ func (d *decoder) decT321() []check.Codec_patNode {
 	return v
 }
 
-func (d *decoder) decT322() []check.Codec_placeStep {
+func (d *decoder) decT325() []check.Codec_placeStep {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25531,7 +25888,7 @@ func (d *decoder) decT322() []check.Codec_placeStep {
 
 func (d *decoder) decpkind() check.Codec_pkind { return check.Codec_pkind(d.int()) }
 
-func (d *decoder) decT323() []*check.Codec_pnode {
+func (d *decoder) decT326() []*check.Codec_pnode {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25543,7 +25900,7 @@ func (d *decoder) decT323() []*check.Codec_pnode {
 	return v
 }
 
-func (d *decoder) decT324() map[string]*check.Codec_pureBinding {
+func (d *decoder) decT327() map[string]*check.Codec_pureBinding {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25556,7 +25913,7 @@ func (d *decoder) decT324() map[string]*check.Codec_pureBinding {
 	return v
 }
 
-func (d *decoder) decT325() []check.Codec_readKey {
+func (d *decoder) decT328() []check.Codec_readKey {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25568,19 +25925,19 @@ func (d *decoder) decT325() []check.Codec_readKey {
 	return v
 }
 
-func (d *decoder) decT326() []map[string]*check.Codec_localBinding {
+func (d *decoder) decT329() []map[string]*check.Codec_localBinding {
 	n := d.uint()
 	if n == 0 {
 		return nil
 	}
 	v := make([]map[string]*check.Codec_localBinding, n-1)
 	for i := range v {
-		v[i] = d.decT362()
+		v[i] = d.decT365()
 	}
 	return v
 }
 
-func (d *decoder) decT327() []check.Codec_valueFrame {
+func (d *decoder) decT330() []check.Codec_valueFrame {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25592,7 +25949,7 @@ func (d *decoder) decT327() []check.Codec_valueFrame {
 	return v
 }
 
-func (d *decoder) decT328() map[syntax.Node][2]bool {
+func (d *decoder) decT331() map[syntax.Node][2]bool {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25605,7 +25962,7 @@ func (d *decoder) decT328() map[syntax.Node][2]bool {
 	return v
 }
 
-func (d *decoder) decT329() []check.Codec_pendingSelf {
+func (d *decoder) decT332() []check.Codec_pendingSelf {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25617,7 +25974,7 @@ func (d *decoder) decT329() []check.Codec_pendingSelf {
 	return v
 }
 
-func (d *decoder) decT330() []*syntax.SelectorExpr {
+func (d *decoder) decT333() []*syntax.SelectorExpr {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25629,7 +25986,7 @@ func (d *decoder) decT330() []*syntax.SelectorExpr {
 	return v
 }
 
-func (d *decoder) decT331() map[*syntax.Ident]any {
+func (d *decoder) decT334() map[*syntax.Ident]any {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25642,7 +25999,7 @@ func (d *decoder) decT331() map[*syntax.Ident]any {
 	return v
 }
 
-func (d *decoder) decT332() map[int32]*check.Codec_taskNode {
+func (d *decoder) decT335() map[int32]*check.Codec_taskNode {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25655,20 +26012,20 @@ func (d *decoder) decT332() map[int32]*check.Codec_taskNode {
 	return v
 }
 
-func (d *decoder) decT333() map[[2]int][]int {
+func (d *decoder) decT336() map[[2]int][]int {
 	n := d.uint()
 	if n == 0 {
 		return nil
 	}
 	v := make(map[[2]int][]int, n-1)
 	for range n - 1 {
-		k := d.decT363()
+		k := d.decT366()
 		v[k] = d.decT124()
 	}
 	return v
 }
 
-func (d *decoder) decT334() map[int]int {
+func (d *decoder) decT337() map[int]int {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25681,15 +26038,15 @@ func (d *decoder) decT334() map[int]int {
 	return v
 }
 
-func (d *decoder) decT335() func(*check.Codec_operand) { return nil }
+func (d *decoder) decT338() func(*check.Codec_operand) { return nil }
 
-func (d *decoder) decT336() func(syntax.Pos) { return nil }
+func (d *decoder) decT339() func(syntax.Pos) { return nil }
 
-func (d *decoder) decT337() func(*syntax.IfStmt) { return nil }
+func (d *decoder) decT340() func(*syntax.IfStmt) { return nil }
 
 func (d *decoder) decBuiltin_error() error { return nil }
 
-func (d *decoder) decT338() map[string]*check.TypeParam {
+func (d *decoder) decT341() map[string]*check.TypeParam {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25702,7 +26059,7 @@ func (d *decoder) decT338() map[string]*check.TypeParam {
 	return v
 }
 
-func (d *decoder) decT339() *[]*check.SelfType {
+func (d *decoder) decT342() *[]*check.SelfType {
 	x, fresh := d.ref()
 	if !fresh {
 		if x == nil {
@@ -25716,24 +26073,24 @@ func (d *decoder) decT339() *[]*check.SelfType {
 	return v
 }
 
-func (d *decoder) decT340() func(string) bool { return nil }
+func (d *decoder) decT343() func(string) bool { return nil }
 
-func (d *decoder) decT341() func(*syntax.Ident, check.Kind) { return nil }
+func (d *decoder) decT344() func(*syntax.Ident, check.Kind) { return nil }
 
-func (d *decoder) decT342() func(syntax.Expr) []check.Kind { return nil }
+func (d *decoder) decT345() func(syntax.Expr) []check.Kind { return nil }
 
-func (d *decoder) decT343() func(*syntax.IndexExpr) bool { return nil }
+func (d *decoder) decT346() func(*syntax.IndexExpr) bool { return nil }
 
-func (d *decoder) decT344() func(*syntax.MapType) syntax.Expr { return nil }
+func (d *decoder) decT347() func(*syntax.MapType) syntax.Expr { return nil }
 
-func (d *decoder) decT345() (v [2]check.Codec_frameMode) {
+func (d *decoder) decT348() (v [2]check.Codec_frameMode) {
 	for i := range v {
 		v[i] = d.decframeMode()
 	}
 	return v
 }
 
-func (d *decoder) decT346() map[check.Codec_vsym]*check.Codec_vnode {
+func (d *decoder) decT349() map[check.Codec_vsym]*check.Codec_vnode {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25746,7 +26103,7 @@ func (d *decoder) decT346() map[check.Codec_vsym]*check.Codec_vnode {
 	return v
 }
 
-func (d *decoder) decT347() map[*check.TypeParam]*check.Codec_vnode {
+func (d *decoder) decT350() map[*check.TypeParam]*check.Codec_vnode {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25759,7 +26116,7 @@ func (d *decoder) decT347() map[*check.TypeParam]*check.Codec_vnode {
 	return v
 }
 
-func (d *decoder) decT348() map[int32]*check.Codec_vrow {
+func (d *decoder) decT351() map[int32]*check.Codec_vrow {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25772,7 +26129,7 @@ func (d *decoder) decT348() map[int32]*check.Codec_vrow {
 	return v
 }
 
-func (d *decoder) decT349() []*check.Codec_vrow {
+func (d *decoder) decT352() []*check.Codec_vrow {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25784,7 +26141,7 @@ func (d *decoder) decT349() []*check.Codec_vrow {
 	return v
 }
 
-func (d *decoder) decT350() map[check.Codec_capKey]int {
+func (d *decoder) decT353() map[check.Codec_capKey]int {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25799,9 +26156,9 @@ func (d *decoder) decT350() map[check.Codec_capKey]int {
 
 func (d *decoder) decbodyHeap() check.Codec_bodyHeap { return check.Codec_bodyHeap(d.decT256()) }
 
-func (d *decoder) decT351() func(*check.Codec_bodyNode) bool { return nil }
+func (d *decoder) decT354() func(*check.Codec_bodyNode) bool { return nil }
 
-func (d *decoder) decT352() map[int32][]*check.Codec_vnode {
+func (d *decoder) decT355() map[int32][]*check.Codec_vnode {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25809,12 +26166,12 @@ func (d *decoder) decT352() map[int32][]*check.Codec_vnode {
 	v := make(map[int32][]*check.Codec_vnode, n-1)
 	for range n - 1 {
 		k := d.decT184()
-		v[k] = d.decT364()
+		v[k] = d.decT367()
 	}
 	return v
 }
 
-func (d *decoder) decT353() []check.Codec_place {
+func (d *decoder) decT356() []check.Codec_place {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25826,7 +26183,7 @@ func (d *decoder) decT353() []check.Codec_place {
 	return v
 }
 
-func (d *decoder) decT354() []*syntax.FuncLit {
+func (d *decoder) decT357() []*syntax.FuncLit {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25838,7 +26195,7 @@ func (d *decoder) decT354() []*syntax.FuncLit {
 	return v
 }
 
-func (d *decoder) decT355() []check.Codec_cell {
+func (d *decoder) decT358() []check.Codec_cell {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25850,7 +26207,7 @@ func (d *decoder) decT355() []check.Codec_cell {
 	return v
 }
 
-func (d *decoder) decT356() []check.Codec_mutEvent {
+func (d *decoder) decT359() []check.Codec_mutEvent {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25862,7 +26219,7 @@ func (d *decoder) decT356() []check.Codec_mutEvent {
 	return v
 }
 
-func (d *decoder) decT357() []check.Codec_litUse {
+func (d *decoder) decT360() []check.Codec_litUse {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25874,7 +26231,7 @@ func (d *decoder) decT357() []check.Codec_litUse {
 	return v
 }
 
-func (d *decoder) decT358() []check.Codec_trimmedNode {
+func (d *decoder) decT361() []check.Codec_trimmedNode {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25886,7 +26243,7 @@ func (d *decoder) decT358() []check.Codec_trimmedNode {
 	return v
 }
 
-func (d *decoder) decT359() []*syntax.LawDecl {
+func (d *decoder) decT362() []*syntax.LawDecl {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25898,7 +26255,7 @@ func (d *decoder) decT359() []*syntax.LawDecl {
 	return v
 }
 
-func (d *decoder) decT360() []check.Codec_lawRef {
+func (d *decoder) decT363() []check.Codec_lawRef {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25910,14 +26267,14 @@ func (d *decoder) decT360() []check.Codec_lawRef {
 	return v
 }
 
-func (d *decoder) decT361() (v [3]int) {
+func (d *decoder) decT364() (v [3]int) {
 	for i := range v {
 		v[i] = d.decT1()
 	}
 	return v
 }
 
-func (d *decoder) decT362() map[string]*check.Codec_localBinding {
+func (d *decoder) decT365() map[string]*check.Codec_localBinding {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -25930,7 +26287,7 @@ func (d *decoder) decT362() map[string]*check.Codec_localBinding {
 	return v
 }
 
-func (d *decoder) decT363() (v [2]int) {
+func (d *decoder) decT366() (v [2]int) {
 	for i := range v {
 		v[i] = d.decT1()
 	}
@@ -25939,7 +26296,7 @@ func (d *decoder) decT363() (v [2]int) {
 
 func (d *decoder) decframeMode() check.Codec_frameMode { return check.Codec_frameMode(d.uint()) }
 
-func (d *decoder) decT364() []*check.Codec_vnode {
+func (d *decoder) decT367() []*check.Codec_vnode {
 	n := d.uint()
 	if n == 0 {
 		return nil

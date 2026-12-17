@@ -1,5 +1,6 @@
 #define _DEFAULT_SOURCE
 #include "ergo_rt.h"
+#include "ergo_os.h"
 
 #include <inttypes.h>
 #include <stdio.h>
@@ -34,8 +35,9 @@ int main(void) {
     uint64_t hi = (uint64_t)(uintptr_t)top;
     uint64_t low = hi - reserve;
     int failures = 0;
-    if (ergo_stack_limit < low + 2u * DEEPEST_C_PATH || ergo_stack_limit >= hi) {
-        fprintf(stderr, "FAIL limit %" PRIu64 " bytes above the region's low end, want at least %u\n", ergo_stack_limit - low, 2u * DEEPEST_C_PATH);
+    uint64_t limit = (uint64_t)ERGO_TB_FIELD(sched).stack_limit;
+    if (limit < low + 2u * DEEPEST_C_PATH || limit >= hi) {
+        fprintf(stderr, "FAIL limit %" PRIu64 " bytes above the region's low end, want at least %u\n", limit - low, 2u * DEEPEST_C_PATH);
         failures++;
     }
     FILE *maps = fopen("/proc/self/maps", "r");
@@ -55,7 +57,7 @@ int main(void) {
         failures++;
     }
     if (failures == 0) {
-        printf("stack: reserve %" PRIu64 " bytes, limit %" PRIu64 " above its low end\n", reserve, ergo_stack_limit - low);
+        printf("stack: reserve %" PRIu64 " bytes, limit %" PRIu64 " above its low end\n", reserve, limit - low);
     }
     return failures == 0 ? 0 : 1;
 }

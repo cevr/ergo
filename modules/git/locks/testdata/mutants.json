@@ -1,0 +1,103 @@
+{
+  "about": "modules/git/locks: the mutants of package locks. Each test declaration of the package is the named killer of a row here (rule 12, 2026-12-16); the rows came from the module ledger modules/git/testdata/mutants.json, split by package so the ledger sits beside the tests that kill it.",
+  "mutants": [
+    {
+      "name": "git-locks-publishes-before-sync",
+      "origin": "STD-GIT G-LOCKS",
+      "file": "modules/git/locks/locks.ergo",
+      "from": "\t\tif l.phase != PhaseSynced {\n\t\t\ttry LockOps.SyncFile(l.LockPath)\n\t\t\tl.phase = PhaseSynced\n\t\t}",
+      "to": "\t\tif false && l.phase != PhaseSynced {\n\t\t\ttry LockOps.SyncFile(l.LockPath)\n\t\t\tl.phase = PhaseSynced\n\t\t}",
+      "rule": "In Durable mode, Commit calls SyncFile before RenamePublish (NoPublishBeforeSync).",
+      "anchor": {
+        "tests": [
+          "modules/git/locks:CrashAtEveryEdgePreservesInvariant"
+        ]
+      },
+      "killers": [
+        "modules/git/locks:CrashAtEveryEdgePreservesInvariant"
+      ]
+    },
+    {
+      "name": "git-locks-unlinks-unowned-lock",
+      "origin": "STD-GIT G-LOCKS",
+      "file": "modules/git/locks/locks.ergo",
+      "from": "\tLockOps.CreateExclusive(lockPath) catch {\n\tcase LockHeld as e:\n\t\treturn e",
+      "to": "\tLockOps.CreateExclusive(lockPath) catch {\n\tcase LockHeld as e:\n\t\tLockOps.RemoveLock(lockPath) catch {\n\t\tcase NotHeld:\n\t\t}\n\t\treturn e",
+      "rule": "When Acquire fails with LockHeld, the loser never unlinks the winner's lock file.",
+      "anchor": {
+        "tests": [
+          "modules/git/locks:CrashAtEveryEdgePreservesInvariant"
+        ]
+      },
+      "killers": [
+        "modules/git/locks:CrashAtEveryEdgePreservesInvariant"
+      ]
+    },
+    {
+      "name": "git-locks-swallows-dirsync-error",
+      "origin": "STD-GIT G-LOCKS",
+      "file": "modules/git/locks/locks.ergo",
+      "from": "\t\tLockOps.SyncDir(filepath.Dir(l.TargetPath)) catch {\n\t\tcase DirSyncUncertain as e:\n\t\t\tl.phase = PhaseUncertain\n\t\t\treturn e\n\t\t}",
+      "to": "\t\tLockOps.SyncDir(filepath.Dir(l.TargetPath)) catch {\n\t\tcase DirSyncUncertain:\n\t\t}",
+      "rule": "When SyncDir fails after RenamePublish in Durable mode, Commit surfaces DirSyncUncertain instead of reporting success.",
+      "anchor": {
+        "tests": [
+          "modules/git/locks:CrashAtEveryEdgePreservesInvariant"
+        ]
+      },
+      "killers": [
+        "modules/git/locks:CrashAtEveryEdgePreservesInvariant"
+      ]
+    },
+    {
+      "name": "git-locks-allows-overwrite-acquire",
+      "origin": "STD-GIT G-LOCKS",
+      "file": "modules/git/locks/host.ergo",
+      "from": "\tlet f = h.files.CreateNew(abs, fs.Shared()) catch {",
+      "to": "\th.files.Remove(abs) catch { case fs.NotFound | fs.Denied | fs.Failed: }\n\tlet f = h.files.CreateNew(abs, fs.Shared()) catch {",
+      "rule": "HostLockOps.CreateExclusive uses fs.Durable.CreateNew (O_CREAT|O_EXCL) rather than a create that opens what is there so rival holders cannot overwrite a live lock.",
+      "anchor": {
+        "tests": [
+          "modules/git/locks:law:RivalLockSuite.RivalCGitLockInterop"
+        ]
+      },
+      "killers": [
+        "modules/git/locks:law:RivalLockSuite.RivalCGitLockInterop"
+      ]
+    },
+    {
+      "name": "git-locks-tempdir-leaked",
+      "origin": "wf10 U-STORE-GIT-LOCKS-TMP-CLEAN",
+      "file": "modules/git/locks/host.ergo",
+      "decl": "removeLockTree",
+      "from": "\tfiles.Remove(dir) catch { case fs.NotFound | fs.Denied | fs.Failed: }",
+      "to": "\tlet _ = dir",
+      "rule": "Release removes the temporary root HostLockOps made, with the lock files in it, so the law's Present check sees it gone; HostLockOpsCleansTempDir.",
+      "anchor": {
+        "tests": [
+          "modules/git/locks:law:HostLockRoot.HostLockOpsCleansTempDir"
+        ]
+      },
+      "killers": [
+        "modules/git/locks:law:HostLockRoot.HostLockOpsCleansTempDir"
+      ]
+    },
+    {
+      "name": "git-locks-durable-commit-stays-published",
+      "origin": "wf10 TESTS-MODULES-GIT-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/git/locks/locks.ergo",
+      "decl": "Commit",
+      "from": "\t\tl.phase = PhaseDurable\n",
+      "to": "",
+      "rule": "A Durable Commit whose directory sync succeeds ends in PhaseDurable, the phase the LockProtocol model reaches on every path.",
+      "anchor": {
+        "tests": [
+          "modules/git/locks:LockProtocolPathsAgree"
+        ]
+      },
+      "killers": [
+        "modules/git/locks:LockProtocolPathsAgree"
+      ]
+    }
+  ]
+}

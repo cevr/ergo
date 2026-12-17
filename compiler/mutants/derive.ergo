@@ -412,7 +412,7 @@ func collectDiagKeys(s mut store.Store, k expr.Pkg, t expr.Typer, srcs []string)
 	for g in diag.Shadowed(k.Files, k.U, k.Ps) {
 		ds = ds.Append(g)
 	}
-	for g in diag.Flow(*s, k, t, srcs) {
+	for g in diag.Flow(*s, k, t, srcs, emptyDeps) {
 		ds = ds.Append(g)
 	}
 	for g in diag.OwnMarks(*s, k, t) {
@@ -1971,8 +1971,8 @@ test TestDeriveOperatorsDuplicatesAndStrict {
 		Killers:    []string{},
 		Gap:        "",
 		Hangs:      "",
-		Anchor:     AnchorSpec{Files: []string{}, Decls: []string{}, Tests: []string{}},
-		Refused:    false,
+		Anchor:     AnchorSpec{File: "", Text: "", Tests: []string{}},
+		Refused:    "",
 		Regenerate: option.None,
 	}
 	let dups = DetectHandDuplicates([]MutantRow{hand}, cands, []string{"sample.ergo"}, []string{src})

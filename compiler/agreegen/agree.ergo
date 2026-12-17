@@ -191,7 +191,7 @@ func MainSource(k int) string {
 
 // Contexts are the corpus kinds of func main programs the native route
 // builds from the Go IR builder's IR file (NativeOfIR): they provide
-// capabilities with "with context", which compiler/lower does not lower.
+// capabilities with "with context".
 func Contexts() []string { []string{"context"} }
 
 // ContextSource is the seeded func main() fails Stop of seed k: an

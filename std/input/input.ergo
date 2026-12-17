@@ -1,0 +1,25 @@
+// Package input holds the modifier keys held with a key press, the one
+// declaration std term, std ui and the desktop driver's contracts share.
+// Neither std ui nor std term can import the other (std ui importing std
+// term trips L157, and std term importing std ui pulls actor and machines
+// externs into CLI programs), so the leaf names no package imports.
+//
+// The terminal's key bytes and names stay in std/term; a widget's pointer
+// and key events stay in std/ui. This leaf only names the modifiers.
+
+// Mods is the modifier keys held with a key.
+type Mods { Shift bool, Ctrl bool, Alt bool, Meta bool }
+
+// NoMods is a key's modifiers when it has none.
+func NoMods() Mods {
+	Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}
+}
+
+// HasAny reports whether any modifier is held.
+func HasAny(m Mods) bool { m.Shift || m.Ctrl || m.Alt || m.Meta }
+
+// NoModsHasNoModifier: NoMods holds none, and HasAny is true exactly when
+// a modifier field of m is set.
+law NoModsHasNoModifier(m Mods) {
+	!HasAny(NoMods()) && (HasAny(m) == (m.Shift || m.Ctrl || m.Alt || m.Meta))
+}

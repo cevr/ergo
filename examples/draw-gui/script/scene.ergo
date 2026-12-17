@@ -10,6 +10,7 @@
 import actor
 import core
 import github.com/cevr/ergo/examples/drawgui/canvas
+import github.com/cevr/ergo/examples/drawgui/memory
 import github.com/cevr/ergo/examples/drawgui/window
 import io
 import machines
@@ -68,6 +69,25 @@ func Scene(pic canvas.Picture, name string, lines core.Seq[string], clock time.M
 		}
 	}
 	a.Stop()
+}
+
+// PanMovesByItsOwnAxes: a pan line presses the pan button of its own
+// move, so the window the scene shows has panned by that move: X by
+// the move's X, Y by its Y. The drawn move is one of the toolbar's
+// pans (window.Pans) -- one axis zero, the other 100 or -100 -- so its
+// axes differ, and pressing the other axis's button would show the
+// swapped pan in the status line instead.
+law PanMovesByItsOwnAxes(pick int) {
+	let d = window.Pans()[((pick%4)+4)%4]
+	let clock = time.NewManual(0)
+	let out = io.NewRecorder()
+	with context { canvas.Store: memory.NewShelf(), time.Scheduler: clock, io.Stdout: out } {
+		Scene(canvas.Empty(), "pic", slices.Values([]string{"pan \(d.X) \(d.Y)", "show"}), clock) catch {
+		case ui.BadPatch | actor.Stopped:
+			return false
+		}
+	}
+	strings.Contains(out.Text(), "pan=\(d.X),\(d.Y) ")
 }
 
 // Act is the window's step of a tool signal: a pointer event on the

@@ -755,3 +755,36 @@ func applyIsSafe(seed int, mode int, at int, out int) bool {
 	}
 	kept && whole && untouched && clean(disk)
 }
+
+// ApplyKeepsOutsideWriteAtAnyCall: an outside write that lands before
+// any one call of Apply is kept at the end, and nothing of the apply is
+// left: between the read of a file and its write in one call there is
+// no call at which the outside write can be lost, because the new text
+// takes the path by exchanging it with the temporary file in one call.
+law ApplyKeepsOutsideWriteAtAnyCall(seed int, pick int, word int) { applyKeepsOutsideWriteAtAnyCall(seed, pick, word) }
+
+func applyKeepsOutsideWriteAtAnyCall(seed int, pick int, word int) bool {
+	let t = readyTrial(seed, pick, word)
+	if !t.Ok {
+		return true
+	}
+	let outFile = t.Plan.Files[0].File
+	let mut ok = true
+	for at in 1..41 {
+		let disk = DiskOf(t.Sources)
+		let h = Faulty(disk, 0, 0, at, outFile)
+		let _ = ApplierOf(h, t.Store).Apply(t.Plan.ID) catch {
+		case Stale:
+			Receipt{ID: "", Files: []FileRead{}}
+		case IOFailed:
+			return false
+		case _:
+			return false
+		}
+		if h.Calls() >= at {
+			ok = ok && strings.HasPrefix(maps.GetOr(Contents(disk), outFile, ""), "OUT ")
+		}
+		ok = ok && clean(disk)
+	}
+	ok
+}

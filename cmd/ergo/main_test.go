@@ -803,3 +803,27 @@ func TestReplaceFormattedFileUsesResolvedParentForRawPath(t *testing.T) {
 		t.Fatalf("temporary was created in lexical rather than resolved parent: temp=%s resolved=%s", temporaryParent, filepath.Dir(resolved))
 	}
 }
+
+// silentCatchSource has one lint finding under a configuration that makes
+// silent-catch an error: the catch arm drops the failure it binds.
+const silentCatchSource = "type Bad { Reason string }\n\nfunc parse(s string) int fails Bad {\n\tif s == \"\" {\n\t\treturn Bad{Reason: \"empty\"}\n\t}\n\t1\n}\n\nfunc main() {\n\tlet n = parse(\"\") catch {\n\tcase Bad:\n\t\t0\n\t}\n\tlet _ = n + 1\n}\n"
+
+// TestLintCommandTakesSeveralTargets is ERGO-LINT-TAKES-SEVERAL-PATHS's
+// acceptance: `ergo lint A B` lints both targets in the order given and
+// exits 1 when a later one has a finding. Mutant
+// cmd-ergo-lint-drops-later-targets (testdata/mutants.json): lint reads
+// opts.file only, so B's finding never prints. An Ergo test cannot do it:
+// the subject is the CLI's argument list, which no Ergo program sees.
+func TestLintCommandTakesSeveralTargets(t *testing.T) {
+	dir := physicalTempDir(t)
+	smokeWrite(t, dir, "ergo.mod", "module app\n")
+	smokeWrite(t, dir, "ergo.lint.json", `{"version": 1, "rules": {"silent-catch": "error"}}`)
+	first := smokeWrite(t, dir, "a/a.ergo", silentCatchSource)
+	second := smokeWrite(t, dir, "b/b.ergo", silentCatchSource)
+	out, code := commandInProcess(t, "lint", filepath.Dir(first), filepath.Dir(second))
+	text := string(out)
+	a, b := strings.Index(text, "a/a.ergo:"), strings.Index(text, "b/b.ergo:")
+	if code != 1 || a < 0 || b < 0 || a > b || !strings.Contains(text, "b/b.ergo:12:2: error L101:") {
+		t.Fatalf("ergo lint of two folders: exit %d, stdout %q; want each target's finding in argument order and exit 1", code, text)
+	}
+}

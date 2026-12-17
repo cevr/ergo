@@ -1,7 +1,6 @@
 import github.com/cevr/ergo/modules/board/board
 import github.com/cevr/ergo/modules/board/memory
 import github.com/cevr/ergo/modules/sqlite/sqlite
-import go os
 import sql
 import strconv
 import sync
@@ -553,7 +552,7 @@ type SqliteSuite {
 		let _ = OpenAt("fence", admins, 100) catch {
 		case board.StoreFailed:
 			fenced = true
-			Store{failedDB{"fenced"}}
+			storeOver(failedDB{"fenced"})
 		}
 		CleanUp()
 		fenced
@@ -568,14 +567,27 @@ type FileSuite {
 	files   sync.Ref[[]string],
 } implements SqliteSuite
 
-// NewFileSuite builds a fresh FileSuite with a unique run tag inside TMPDIR.
+// NewFileSuite builds a fresh FileSuite with a unique run tag inside a new
+// directory under the host's temporary directory, which CleanUp removes.
+// The directory is made here and not per file: a suite's files then name no
+// path of the host that another suite could hold.
 func NewFileSuite() FileSuite needs go.Foreign {
 	let n = sync.Modify(suiteRunCounter, func(cur int) (int, int) { (cur + 1, cur + 1) })
 	FileSuite{
-		dir:     os.TempDir(),
+		dir:     suiteDir(),
 		runTag:  "ergo-board-r\(n)",
 		handles: sync.NewRef([]sqlite.DB{}),
 		files:   sync.NewRef([]string{}),
+	}
+}
+
+// suiteDir is a new temporary directory for one suite. A host whose
+// temporary directory cannot be made falls back to /tmp, where the files
+// of Go's os.TempDir live too, so a suite still runs.
+func suiteDir() string needs go.Foreign {
+	sqlite.TempDir("ergo-board-*") catch {
+	case sql.Other:
+		"/tmp"
 	}
 }
 
@@ -619,7 +631,7 @@ func OpenFaultingAt(s FileSuite, name string, failExecAt int, failCommit bool) S
 		failCommit: sync.NewRef(failCommit),
 		execCount:  sync.NewRef(0),
 	}
-	Store{db: fdb}
+	storeOver(fdb)
 }
 
 // SetSchemaVersion updates schema_meta.schema_version directly on name's DB.
@@ -646,13 +658,12 @@ func CloseHandles(s FileSuite) needs go.Foreign {
 	}
 }
 
-// CleanUp closes every SQLite pool opened by s and removes all database, WAL,
-// and SHM files created during this run.
+// CleanUp closes every SQLite pool opened by s and removes the suite's
+// directory with every database, WAL, SHM and journal file in it.
 func CleanUp(s FileSuite) needs go.Foreign {
 	CloseHandles(s)
-	let fs = s.files.Get()
 	s.files.Set([]string{})
-	for fname in fs {
-		sqlite.RemoveDatabase(s.dir, fname)
+	if s.dir != "" {
+		sqlite.RemoveTempDir(s.dir)
 	}
 }

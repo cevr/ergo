@@ -3,14 +3,17 @@ import compiler/nb2/mir
 // A timeline (the t row kind timeline: time.Manual's Timeline) is a cell
 // holding its start and the time now, Unix nanoseconds, as ergo_timeline.c
 // does. The runtime operations are the native.externs c rows' symbols:
-//   ergo_timeline_new(sec, nsec) handle   ergo_timeline_read(h) Reading
+//   ergo_timeline_new(sec, nsec) handle   ergo_vtimeline_new(sec, nsec) handle
+//   ergo_timeline_read(h) Reading
 // Read gives the record {Sec, Nsec, Mono}: now split by floor division,
 // and the time passed since the start. Alarms (ergo_timeline_alarms)
 // gives the timeline's AlarmClock (tokens.ergo). Wait, Advance and
 // Sleepers run on the single-task runtime (touched for POLY): no task is
-// ever asleep on a timeline, so a Wait that would park is the interim
-// defect (wouldPark), Advance moves the time with no sleeper to wake, and
-// Sleepers is 0.
+// ever asleep on a timeline, so a Manual's Wait that would park is the
+// interim defect (wouldPark) while a virtual timeline's Wait moves its
+// time by d (ergo_timeline.c), Advance moves the time with no sleeper to
+// wake, and Sleepers is 0. A deadline cell (below) reads its AlarmClock's
+// now for Arm and TakeFired, as ergo_timeline.c's deadline does.
 //   ergo_timeline_wait(h, d)   ergo_timeline_advance(h, d)   ergo_timeline_sleepers(h) int
 
 // timelineStart is time.Unix(sec, nsec)'s UnixNano, wrapping as Go's int64
@@ -30,16 +33,17 @@ func timelineReading(start int, now int) []int {
 }
 
 func timelineExtern(m mut Machine, name string, args []V) V fails Defect {
-	if name == "ergo_timeline_new" {
+	if name == "ergo_timeline_new" || name == "ergo_vtimeline_new" {
 		let s = timelineStart(args[0].N, args[1].N)
-		return newCell(m, mir.TUnit, V{..unit(), Xs: []V{IntV(s), IntV(s)}})
+		let virtual = if name == "ergo_vtimeline_new" { 1 } else { 0 }
+		return newCell(m, mir.TUnit, V{..unit(), Xs: []V{IntV(s), IntV(s), IntV(virtual)}})
 	}
 	let c = args[0].N - 1
 	if c < 0 || c >= m.cells.Len() {
 		return Defect{Msg: "nb2 interp: \(name) of no timeline cell"}
 	}
 	if name == "ergo_timeline_alarms" {
-		return newCell(m, mir.TUnit, IntV(alarmsTimeline))
+		return newCell(m, mir.TUnit, IntV(c+1))
 	}
 	if name == "ergo_timeline_read" {
 		let r = timelineReading(xsOf(m.cells[c])[0].N, xsOf(m.cells[c])[1].N)
@@ -47,20 +51,27 @@ func timelineExtern(m mut Machine, name string, args []V) V fails Defect {
 	}
 	if name == "ergo_timeline_advance" {
 		let now = try timelineAdvance(xsOf(m.cells[c])[1].N, args[1].N)
-		m.cells[c] = withXs(m.cells[c], []V{xsOf(m.cells[c])[0], IntV(now)})
+		let xs = xsOf(m.cells[c])
+		m.cells[c] = withXs(m.cells[c], []V{xs[0], IntV(now), xs[2]})
+		return unit()
+	}
+	if name == "ergo_timeline_wait" && xsOf(m.cells[c])[2].N != 0 && args[1].N > 0 {
+		let xs = xsOf(m.cells[c])
+		m.cells[c] = withXs(m.cells[c], []V{xs[0], IntV(xs[1].N + args[1].N), xs[2]})
 		return unit()
 	}
 	IntV(try timelineIdle(name, args))
 }
 
-// rcKindTimeline is a timeline's cell: capTys [start, now]. Its number is
+// rcKindTimeline is a timeline's cell: capTys [start, now, virtual]. Its number is
 // its own among the cell kinds (seq.ergo's 0..11 and rcKindMapped).
 let rcKindTimeline = uint8(12)
 
 func timelineExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
-	if name == "ergo_timeline_new" {
+	if name == "ergo_timeline_new" || name == "ergo_vtimeline_new" {
 		let s = timelineStart(args[0].n, args[1].n)
-		let id = allocCell(h, rcCell{kind: rcKindTimeline, str: "", elems: []rv{}, capTys: []int{s, s}, entries: []rcMapEntry{}, elemTy: -1, keyTy: -1, valTy: -1, rc: 1, shared: true, freed: false})
+		let virtual = if name == "ergo_vtimeline_new" { 1 } else { 0 }
+		let id = allocCell(h, rcCell{kind: rcKindTimeline, str: "", elems: []rv{}, capTys: []int{s, s, virtual}, entries: []rcMapEntry{}, elemTy: -1, keyTy: -1, valTy: -1, rc: 1, shared: true, freed: false})
 		return rv{..rvZero(), cell: id}
 	}
 	let id = args[0].cell
@@ -68,7 +79,8 @@ func timelineExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
 		return Defect{Msg: "nb2 interp: \(name) of no timeline cell"}
 	}
 	if name == "ergo_timeline_alarms" {
-		return alarmsCellRC(h, alarmsTimeline)
+		dupCell(h, id, name)
+		return alarmsCellRC(h, alarmsTimeline, id)
 	}
 	if name == "ergo_timeline_read" {
 		let r = timelineReading(h.cells[id].capTys[0], h.cells[id].capTys[1])
@@ -76,11 +88,101 @@ func timelineExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
 	}
 	if name == "ergo_timeline_advance" {
 		let now = try timelineAdvance(h.cells[id].capTys[1], args[1].n)
-		h.cells[id] = rcCell{..h.cells[id], capTys: []int{h.cells[id].capTys[0], now}}
+		h.cells[id] = rcCell{..h.cells[id], capTys: []int{h.cells[id].capTys[0], now, h.cells[id].capTys[2]}}
+		return rvZero()
+	}
+	if name == "ergo_timeline_wait" && h.cells[id].capTys[2] != 0 && args[1].n > 0 {
+		h.cells[id] = rcCell{..h.cells[id], capTys: []int{h.cells[id].capTys[0], h.cells[id].capTys[1] + args[1].n, h.cells[id].capTys[2]}}
 		return rvZero()
 	}
 	let n = try timelineIdle(name, []V{unit(), IntV(if args.Len() > 1 { args[1].n } else { 0 })})
 	if name == "ergo_timeline_sleepers" { rvInt(n) } else { rvZero() }
+}
+
+// A deadline (std/timeout's Deadline, the t row kind deadline as
+// ergo_timeline.c holds it) is one re-armable deadline on an AlarmClock:
+// the plain cell's Xs are [alarms handle, fire, armed], the counted
+// cell's elems[0] is its dup'd AlarmClock reference and its capTys are
+// [fire, armed]. Arm sets fire to the token's now plus d and arms it;
+// Stop disarms it; TakeFired, when armed and now >= fire, disarms and
+// gives 1, else 0. The operations are the c rows' symbols:
+//   ergo_deadline_new(alarms) handle   ergo_deadline_arm(h, d)
+//   ergo_deadline_armed(h) bool        ergo_deadline_stop(h)
+//   ergo_deadline_take_fired(h) bool
+
+// rcKindDeadline is a deadline's cell. Its number is its own among the
+// cell kinds (seq.ergo's 0..11, timeline 12, mapped 13, alarms 14,
+// testdir 15).
+let rcKindDeadline = uint8(17)
+
+func deadlineExtern(m mut Machine, name string, args []V) V fails Defect {
+	if name == "ergo_deadline_new" {
+		return newCell(m, mir.TUnit, V{..unit(), Xs: []V{args[0], IntV(0), IntV(0)}})
+	}
+	let c = args[0].N - 1
+	if c < 0 || c >= m.cells.Len() || xsOf(m.cells[c]).Len() != 3 {
+		return Defect{Msg: "nb2 interp: \(name) of no deadline cell"}
+	}
+	let dl = xsOf(m.cells[c])
+	if name == "ergo_deadline_arm" {
+		let now = try alarmsNow(m, dl[0])
+		m.cells[c] = withXs(m.cells[c], []V{dl[0], IntV(now + args[1].N), IntV(1)})
+		return unit()
+	}
+	if name == "ergo_deadline_armed" {
+		return boolV(dl[2].N != 0)
+	}
+	if name == "ergo_deadline_stop" {
+		m.cells[c] = withXs(m.cells[c], []V{dl[0], dl[1], IntV(0)})
+		return unit()
+	}
+	if name == "ergo_deadline_take_fired" {
+		if dl[2].N != 0 {
+			let now = try alarmsNow(m, dl[0])
+			if now >= dl[1].N {
+				m.cells[c] = withXs(m.cells[c], []V{dl[0], dl[1], IntV(0)})
+				return IntV(1)
+			}
+		}
+		return IntV(0)
+	}
+	Defect{Msg: "nb2 interp: no deadline operation " + name}
+}
+
+func deadlineExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
+	if name == "ergo_deadline_new" {
+		dupCell(h, args[0].cell, name)
+		let id = allocCell(h, rcCell{kind: rcKindDeadline, str: "", elems: []rv{args[0]}, capTys: []int{0, 0}, entries: []rcMapEntry{}, elemTy: -1, keyTy: -1, valTy: -1, rc: 1, shared: true, freed: false})
+		return rv{..rvZero(), cell: id}
+	}
+	let id = args[0].cell
+	if id <= 0 || id >= h.cells.Len() || !checkCellLive(h, id, name) || h.cells[id].kind != rcKindDeadline {
+		return Defect{Msg: "nb2 interp: \(name) of no deadline cell"}
+	}
+	let dl = h.cells[id]
+	if name == "ergo_deadline_arm" {
+		let now = try alarmsNowRC(h, dl.elems[0])
+		h.cells[id] = rcCell{..dl, capTys: []int{now + args[1].n, 1}}
+		return rvZero()
+	}
+	if name == "ergo_deadline_armed" {
+		return rvInt(if dl.capTys[1] != 0 { 1 } else { 0 })
+	}
+	if name == "ergo_deadline_stop" {
+		h.cells[id] = rcCell{..dl, capTys: []int{dl.capTys[0], 0}}
+		return rvZero()
+	}
+	if name == "ergo_deadline_take_fired" {
+		if dl.capTys[1] != 0 {
+			let now = try alarmsNowRC(h, dl.elems[0])
+			if now >= dl.capTys[0] {
+				h.cells[id] = rcCell{..dl, capTys: []int{dl.capTys[0], 0}}
+				return rvInt(1)
+			}
+		}
+		return rvInt(0)
+	}
+	Defect{Msg: "nb2 interp: no deadline operation " + name}
 }
 
 // timelineAdvance is the time now+d after Advance(d), wrapping as Go's
@@ -134,6 +236,98 @@ law ManualOnOneTask(a int32, b int32, w int32) {
 	let r = timelineExtern(&m, "ergo_timeline_read", []V{h}) catch { case Defect: return false }
 	let n = timelineExtern(&m, "ergo_timeline_sleepers", []V{copy}) catch { case Defect: return false }
 	(int(w) > 0) == (waited.N == -5) && r.Xs[2].N == x+y && backwards.N == -7 && n.N == 0
+}
+
+// DeadlineAndVirtualTimelineCellsAgree: the plain and counted cells for
+// a queue's ended flag, a virtual timeline's AlarmClock now and a
+// deadline on it agree as ergo_timeline.c, ergo_tokens.c and
+// ergo_qended do: qended reads ended without draining, alarms_now is
+// now - start after Advance and a virtual Wait, Arm fires at now + d so
+// advancing exactly to the fire makes TakeFired take it (and disarm),
+// and a stopped deadline never fires even at its fire reading.
+law DeadlineAndVirtualTimelineCellsAgree(start int32, step1 int32, step2 int32) {
+	let p = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let x = if int(step1) < 0 { -int(step1) } else { int(step1) }
+	let y = if int(step2) < 0 { -int(step2) } else { int(step2) }
+	let mut m = New(p, 1000)
+	let qop = func(mm mut Machine, name string, args []V) V {
+		queueExtern(mm, name, args) catch { case Defect: IntV(-99) }
+	}
+	let applied = func(mm mut Machine, name string, args []V) V {
+		timelineExtern(mm, name, args) catch { case Defect: IntV(-99) }
+	}
+	let tok = func(mm mut Machine, name string, args []V) V {
+		tokenExtern(mm, name, args) catch { case Defect: IntV(-99) }
+	}
+	let dop = func(mm mut Machine, name string, args []V) V {
+		deadlineExtern(mm, name, args) catch { case Defect: IntV(-99) }
+	}
+	let q = qop(&m, "ergo_queue_new", []V{IntV(mir.TInt), IntV(1)})
+	let pushed = qop(&m, "ergo_queue_push", []V{q, IntV(7)}).N
+	let qended0 = qop(&m, "ergo_qended", []V{q}).N
+	let qlen0 = qop(&m, "ergo_queue_len", []V{q}).N
+	let _ = qop(&m, "ergo_queue_end", []V{q})
+	let qended1 = qop(&m, "ergo_qended", []V{q}).N
+	let qlen1 = qop(&m, "ergo_queue_len", []V{q}).N
+	let tl = applied(&m, "ergo_vtimeline_new", []V{IntV(int(start)), IntV(0)})
+	let al = applied(&m, "ergo_timeline_alarms", []V{tl})
+	let now0 = tok(&m, "ergo_alarms_now", []V{al}).N
+	let _ = applied(&m, "ergo_timeline_advance", []V{tl, IntV(x)})
+	let _ = applied(&m, "ergo_timeline_wait", []V{tl, IntV(y)})
+	let now1 = tok(&m, "ergo_alarms_now", []V{al}).N
+	let dl = dop(&m, "ergo_deadline_new", []V{al})
+	let armed0 = dop(&m, "ergo_deadline_armed", []V{dl}).N
+	let fired0 = dop(&m, "ergo_deadline_take_fired", []V{dl}).N
+	let _ = dop(&m, "ergo_deadline_arm", []V{dl, IntV(y)})
+	let armed1 = dop(&m, "ergo_deadline_armed", []V{dl}).N
+	let _ = applied(&m, "ergo_timeline_advance", []V{tl, IntV(y)})
+	let fired1 = dop(&m, "ergo_deadline_take_fired", []V{dl}).N
+	let armed2 = dop(&m, "ergo_deadline_armed", []V{dl}).N
+	let fired2 = dop(&m, "ergo_deadline_take_fired", []V{dl}).N
+	let _ = dop(&m, "ergo_deadline_arm", []V{dl, IntV(0)})
+	let _ = dop(&m, "ergo_deadline_stop", []V{dl})
+	let fired3 = dop(&m, "ergo_deadline_take_fired", []V{dl}).N
+	let now2 = tok(&m, "ergo_alarms_now", []V{al}).N
+	let mut h = newRCHeap(p, 1000)
+	let rqop = func(hh mut rcHeap, name string, args []rv) rv {
+		queueExternRC(hh, name, args) catch { case Defect: rvInt(-99) }
+	}
+	let rapplied = func(hh mut rcHeap, name string, args []rv) rv {
+		timelineExternRC(hh, name, args) catch { case Defect: rvInt(-99) }
+	}
+	let rtok = func(hh mut rcHeap, name string, args []rv) rv {
+		tokenExternRC(hh, name, args) catch { case Defect: rvInt(-99) }
+	}
+	let rdop = func(hh mut rcHeap, name string, args []rv) rv {
+		deadlineExternRC(hh, name, args) catch { case Defect: rvInt(-99) }
+	}
+	let rq = rqop(&h, "ergo_queue_new", []rv{rvInt(mir.TInt), rvInt(1)})
+	let rpushed = rqop(&h, "ergo_queue_push", []rv{rq, rvInt(7)}).n
+	let rqended0 = rqop(&h, "ergo_qended", []rv{rq}).n
+	let rqlen0 = rqop(&h, "ergo_queue_len", []rv{rq}).n
+	let _ = rqop(&h, "ergo_queue_end", []rv{rq})
+	let rqended1 = rqop(&h, "ergo_qended", []rv{rq}).n
+	let rqlen1 = rqop(&h, "ergo_queue_len", []rv{rq}).n
+	let rtl = rapplied(&h, "ergo_vtimeline_new", []rv{rvInt(int(start)), rvInt(0)})
+	let ral = rapplied(&h, "ergo_timeline_alarms", []rv{rtl})
+	let rnow0 = rtok(&h, "ergo_alarms_now", []rv{ral}).n
+	let _ = rapplied(&h, "ergo_timeline_advance", []rv{rtl, rvInt(x)})
+	let _ = rapplied(&h, "ergo_timeline_wait", []rv{rtl, rvInt(y)})
+	let rnow1 = rtok(&h, "ergo_alarms_now", []rv{ral}).n
+	let rdl = rdop(&h, "ergo_deadline_new", []rv{ral})
+	let rarmed0 = rdop(&h, "ergo_deadline_armed", []rv{rdl}).n
+	let rfired0 = rdop(&h, "ergo_deadline_take_fired", []rv{rdl}).n
+	let _ = rdop(&h, "ergo_deadline_arm", []rv{rdl, rvInt(y)})
+	let rarmed1 = rdop(&h, "ergo_deadline_armed", []rv{rdl}).n
+	let _ = rapplied(&h, "ergo_timeline_advance", []rv{rtl, rvInt(y)})
+	let rfired1 = rdop(&h, "ergo_deadline_take_fired", []rv{rdl}).n
+	let rarmed2 = rdop(&h, "ergo_deadline_armed", []rv{rdl}).n
+	let rfired2 = rdop(&h, "ergo_deadline_take_fired", []rv{rdl}).n
+	let _ = rdop(&h, "ergo_deadline_arm", []rv{rdl, rvInt(0)})
+	let _ = rdop(&h, "ergo_deadline_stop", []rv{rdl})
+	let rfired3 = rdop(&h, "ergo_deadline_take_fired", []rv{rdl}).n
+	let rnow2 = rtok(&h, "ergo_alarms_now", []rv{ral}).n
+	pushed == 0 && qended0 == 0 && qlen0 == 1 && qended1 == 1 && qlen1 == 1 && now0 == 0 && now1 == x+y && armed0 == 0 && fired0 == 0 && armed1 == 1 && fired1 == 1 && armed2 == 0 && fired2 == 0 && fired3 == 0 && now2 == x+2*y && rpushed == pushed && rqended0 == qended0 && rqlen0 == qlen0 && rqended1 == qended1 && rqlen1 == qlen1 && rnow0 == now0 && rnow1 == now1 && rarmed0 == armed0 && rfired0 == fired0 && rarmed1 == armed1 && rfired1 == fired1 && rarmed2 == armed2 && rfired2 == fired2 && rfired3 == fired3 && rnow2 == now2
 }
 
 law TimelineReadsItsStart(sec int32, nsec int32) {

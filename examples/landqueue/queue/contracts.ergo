@@ -1,0 +1,414 @@
+import option
+import strings
+
+// MatchesDerived is whether path matches one of globs: a sh case pattern
+// where '*' is any run of bytes (across folders), '?' one byte, any other
+// byte itself.
+func MatchesDerived(globs []string, path string) bool {
+	for g in globs {
+		if derivedGlobMatches(g, path) {
+			return true
+		}
+	}
+	false
+}
+
+func derivedGlobMatches(p string, s string) bool {
+	if p == "" {
+		return s == ""
+	}
+	let c = strings.Slice(p, 0, 1)
+	let rest = strings.Slice(p, 1, p.Len())
+	if c == "*" {
+		let mut i = 0
+		for i <= s.Len() {
+			if derivedGlobMatches(rest, strings.Slice(s, i, s.Len())) {
+				return true
+			}
+			i = i + 1
+		}
+		return false
+	}
+	if s == "" {
+		return false
+	}
+	(c == "?" || c == strings.Slice(s, 0, 1)) && derivedGlobMatches(rest, strings.Slice(s, 1, s.Len()))
+}
+
+// LockToken is a held lock, given back to Release.
+type LockToken { Key string, Holder string }
+
+// Lock is the queue's exclusive locks: the store's, trial.lock, land.lock
+// and each workspace's. Acquire waits at most wait and is None when
+// another holder keeps the key; a dead holder holds nothing.
+type Lock {
+	// Acquire takes the lock of key.
+	Acquire(key string, wait duration) Option[LockToken] fails GitFailed,
+	// Release gives a held lock back.
+	Release(token LockToken),
+
+	// AcquireExcludes: a key one take holds refuses a second take, and is
+	// free again after its release.
+	law AcquireExcludes(key string) {
+		let first = Acquire(key, 0s) catch {
+		case GitFailed:
+			return true
+		}
+		match first {
+		case option.Some[LockToken] as t:
+			let second = Acquire(key, 0s) catch {
+			case GitFailed:
+				return false
+			}
+			Release(t.Value)
+			let again = Acquire(key, 0s) catch {
+			case GitFailed:
+				return false
+			}
+			match again {
+			case option.Some[LockToken] as u:
+				Release(u.Value)
+				second == option.None
+			case option.None:
+				false
+			}
+		case option.None:
+			true
+		}
+	},
+}
+
+// Git is the queue's git: three-valued ancestry, and the reads and writes
+// of the trial, batch and landing workspaces.
+type Git {
+	// IsAncestor is git merge-base --is-ancestor: exit 0 MemberYes, 1
+	// MemberNo, anything else MemberUnknown.
+	IsAncestor(repo string, ancestor string, tip string) Membership,
+	// Fetch fetches remote into repo.
+	Fetch(repo string, remote string) fails GitFailed,
+	// FetchCommit fetches commit and its ancestry from fromRepo into repo.
+	FetchCommit(repo string, fromRepo string, commit string) fails GitFailed,
+	// DiffNames is the files a head changes against base.
+	DiffNames(repo string, base string, head string) []string fails GitFailed,
+	// ShowFile is a file at a commit.
+	ShowFile(repo string, commit string, path string) string fails GitFailed,
+	// IsClean is whether a workspace's tree is clean but for ?? bin.
+	IsClean(lane string) bool fails GitFailed,
+	// Head is a workspace's HEAD.
+	Head(lane string) string fails GitFailed,
+	// MergeHead merges commit into the workspace with work merge-file's drivers.
+	MergeHead(lane string, commit string) string fails GitFailed | DirtyWorkspace | WrongBase,
+	// MergeCandidate stages the merge of commit and the workspace's HEAD as
+	// the candidate commit without moving HEAD, and is its hash. Between
+	// the merge and its commit it runs commands to rewrite the files matching
+	// derived paths (sh case patterns), stages their output, and refuses
+	// GitFailed naming every tracked file left unstaged; a conflict in a path
+	// outside derived is refused and aborted as before.
+	MergeCandidate(lane string, commit string, derived []string, commands []string) string fails GitFailed | DirtyWorkspace | WrongBase,
+	// DropCandidate discards a staged candidate, leaving the workspace
+	// clean at its HEAD.
+	DropCandidate(lane string) fails GitFailed,
+	// UpdateRef moves a ref from old to new.
+	UpdateRef(repo string, ref string, old string, new string) fails GitFailed,
+
+	// AncestryIsReflexive: a commit is its own ancestor, or git cannot
+	// answer; never MemberNo.
+	law AncestryIsReflexive(repo string, commit string) {
+		match IsAncestor(repo, commit, commit) {
+		case MemberYes | MemberUnknown:
+			true
+		case MemberNo:
+			false
+		}
+	},
+
+	// MergeCandidateLeavesHead: a candidate merge leaves the workspace's
+	// HEAD where it was, and dropping it leaves the workspace clean there.
+	law MergeCandidateLeavesHead(lane string, commit string) {
+		let before = Head(lane) catch {
+		case GitFailed:
+			return true
+		}
+		let c = MergeCandidate(lane, commit, []string{}, []string{}) catch {
+		case GitFailed | DirtyWorkspace | WrongBase:
+			return true
+		}
+		let kept = Head(lane) catch {
+		case GitFailed:
+			return false
+		}
+		DropCandidate(lane) catch {
+		case GitFailed:
+			return false
+		}
+		let _ = c
+		kept == before
+	},
+
+	// DropCandidateLeavesCleanTip: dropping a candidate leaves the
+	// workspace clean at the HEAD it had before the candidate.
+	law DropCandidateLeavesCleanTip(lane string, commit string) {
+		let before = Head(lane) catch {
+		case GitFailed:
+			return true
+		}
+		let c = MergeCandidate(lane, commit, []string{}, []string{}) catch {
+		case GitFailed | DirtyWorkspace | WrongBase:
+			return true
+		}
+		DropCandidate(lane) catch {
+		case GitFailed:
+			return false
+		}
+		let after = Head(lane) catch {
+		case GitFailed:
+			return false
+		}
+		let clean = IsClean(lane) catch {
+		case GitFailed:
+			return false
+		}
+		let _ = c
+		after == before && clean
+	},
+
+	// UpdateRefPublishesCandidate: moving a workspace's HEAD to its
+	// candidate from old to new publishes it clean at the candidate.
+	law UpdateRefPublishesCandidate(lane string, commit string) {
+		let before = Head(lane) catch {
+		case GitFailed:
+			return true
+		}
+		let c = MergeCandidate(lane, commit, []string{}, []string{}) catch {
+		case GitFailed | DirtyWorkspace | WrongBase:
+			return true
+		}
+		UpdateRef(lane, "HEAD", before, c) catch {
+		case GitFailed:
+			return false
+		}
+		let after = Head(lane) catch {
+		case GitFailed:
+			return false
+		}
+		let clean = IsClean(lane) catch {
+		case GitFailed:
+			return false
+		}
+		after == c && clean
+	},
+}
+
+// Ancestry is the merge base git computes for two commits.
+type Ancestry {
+	// MergeBase is the best common ancestor of a and b in repo.
+	MergeBase(repo string, a string, b string) string fails GitFailed,
+
+	// MergeBaseIsAFixedPoint: the merge base of a and b is its own merge
+	// base with a, which holds it.
+	law MergeBaseIsAFixedPoint(repo string, a string, b string) {
+		let m = MergeBase(repo, a, b) catch {
+		case GitFailed:
+			return true
+		}
+		let again = MergeBase(repo, m, a) catch {
+		case GitFailed:
+			return false
+		}
+		again == m
+	},
+}
+
+// Workspace is one workspace: Name is what Lanes knows it by (create,
+// remove, the queue's messages), Dir the directory its tree is in, which
+// Git, BoundedRunner and MergeCheck read. Dir is never Name unless the
+// workspaces live in ".".
+type Workspace { Name string, Dir string }
+
+// Lanes is the queue's copy-on-write workspaces (lanework, work).
+type Lanes {
+	// Create makes a workspace at base.
+	Create(name string, base string) Workspace fails GitFailed,
+	// RemoveIfClean removes a clean workspace, and is false for a dirty one.
+	RemoveIfClean(name string) bool fails GitFailed,
+
+	// AFreshLaneIsClean: a workspace just made is clean, so it removes.
+	law AFreshLaneIsClean(name string, base string) {
+		let ws = Create(name, base) catch {
+		case GitFailed:
+			return true
+		}
+		ws.Name == name && (RemoveIfClean(name) catch {
+		case GitFailed:
+			return false
+		})
+	},
+}
+
+// Bounds is a child run's kernel bounds and slot.
+type Bounds { MemoryMaxBytes int, NoSwap bool, Deadline duration, Nice int, MaxProcs int, Slots []int, LogPath string }
+
+// RunResult is a child run's end.
+type RunResult { Status int, TimedOut bool, LogPath string }
+
+// BoundedRunner runs a check of the target tree as a child process under
+// a memory bound with no swap, a deadline, a nice level and a load slot.
+type BoundedRunner {
+	// Run runs argv in dir under bounds.
+	Run(dir string, argv []string, bounds Bounds) RunResult fails GitFailed,
+
+	// RunLogsWhereAsked: a run's log is at its bounds' LogPath.
+	law RunLogsWhereAsked(dir string, argv []string, bounds Bounds) {
+		let r = Run(dir, argv, bounds) catch {
+		case GitFailed:
+			return true
+		}
+		r.LogPath == bounds.LogPath
+	},
+}
+
+// StoreKey is the key of the store's lock: every write takes its token.
+let StoreKey = "store"
+
+// LandKey is the key of land.lock: one landing at a time holds it.
+let LandKey = "land"
+
+// PushRefused is a push the remote refused because its main was not at
+// the push's old: Want is the old the push named, Got where main is.
+type PushRefused { Remote string, Want string, Got string }
+
+// Remote is the remote the queue lands on (origin): its main, and the
+// compare-and-swap push that moves it.
+type Remote {
+	// Main is the remote's refs/heads/main; a remote with no main, or one
+	// that cannot be read, fails GitFailed, never "".
+	Main(remote string) string fails GitFailed,
+	// Push moves the remote's main from old to new; a main that is not at
+	// old fails PushRefused and stays where it is.
+	Push(remote string, old string, new string) fails PushRefused | GitFailed,
+
+	// PushMovesMainOnlyFromWhereItWas: a push whose old is not the
+	// remote's main is refused, even one of the commit main is at, and
+	// moves nothing; a push from main moves it to new, or fails GitFailed
+	// and moves nothing.
+	law PushMovesMainOnlyFromWhereItWas(remote string, new string) {
+		let before = Main(remote) catch {
+		case GitFailed:
+			return true
+		}
+		Push(remote, staleOf(before), before) catch {
+		case PushRefused as p:
+			let kept = Main(remote) catch {
+			case GitFailed:
+				return false
+			}
+			if kept != before || p.Want != staleOf(before) || p.Got != before {
+				return false
+			}
+			Push(remote, before, new) catch {
+			case PushRefused:
+				return false
+			case GitFailed:
+				let still = Main(remote) catch {
+				case GitFailed:
+					return false
+				}
+				return still == before
+			}
+			let after = Main(remote) catch {
+			case GitFailed:
+				return false
+			}
+			return after == new
+		case GitFailed:
+			return false
+		}
+		false
+	},
+}
+
+// ZeroCommit is the commit id no commit has.
+let ZeroCommit = "0000000000000000000000000000000000000000"
+
+// staleOf is a commit id that is not main: a lease no push from main holds.
+func staleOf(main string) string {
+	if main == ZeroCommit { "1111111111111111111111111111111111111111" } else { ZeroCommit }
+}
+
+// CheckEnd is a merge check's end: the lines that failed, by their text.
+// No failed line is a pass.
+type CheckEnd { Failed []string }
+
+// NoLane is a workspace that does not exist: no check can run in it.
+let NoLane = "/nonexistent/lq-check-lane"
+
+// MergeCheck is the check a landing's candidate passes before main moves:
+// its lines run in the landing's workspace at the candidate.
+type MergeCheck {
+	// Check runs the check on candidate in lane; a line that cannot run
+	// (no lane, no program, the lane not at candidate) is a failed line
+	// naming why.
+	Check(lane string, candidate string) CheckEnd,
+
+	// CheckPassesExactlyWhenNoLineFailed: a check passes only when no line
+	// failed, and a check that cannot run never passes: in a workspace that
+	// does not exist it names at least one failed line, none of them empty.
+	law CheckPassesExactlyWhenNoLineFailed(candidate string) {
+		let end = Check(NoLane, candidate)
+		let mut ok = end.Failed.Len() > 0
+		for l in end.Failed {
+			ok = ok && l != ""
+		}
+		ok
+	},
+}
+
+// HeadRecord is what intake knew of a head when it admitted it: its unit,
+// its branch and the paths it may touch. A later pass batches a stored
+// head by it, though no pass lists the head again.
+type HeadRecord { Unit string, Branch string, Paths []string }
+
+// Snapshot is the store's persisted queue: every head's state and record,
+// the hold, the next group and the watchers' cursors.
+type Snapshot { Heads Map[string, HeadState], Records Map[string, HeadRecord], Hold HoldFlag, NextGroup int, LastTabledMain string, Agreed []int }
+
+// StoreFailed is a store whose journal, snapshot or results.txt could not
+// be read, parsed or written: Reason names the path and the cause.
+type StoreFailed { Reason string }
+
+// Store is the queue's durable state: a journal of events and an atomic
+// snapshot. Every write takes the token of the store's lock and fails
+// Unlocked without it; a store it cannot read or write fails StoreFailed,
+// never an empty or partial answer.
+type Store {
+	// Load replays the journal.
+	Load() Snapshot fails StoreFailed,
+	// Write records a mutation under the store's lock.
+	Write(token LockToken, w StoreWrite, s Snapshot) fails Unlocked | StoreFailed,
+	// AppendResult appends a line to results.txt under the store's lock.
+	AppendResult(token LockToken, line string) fails Unlocked | StoreFailed,
+
+	// WriteIsLoadedOrChangesNothing: Load after a write is its snapshot;
+	// after a write refused Unlocked, what it was.
+	law WriteIsLoadedOrChangesNothing(token LockToken, w StoreWrite, s Snapshot) {
+		let before = Load() catch {
+		case StoreFailed:
+			return true
+		}
+		Write(token, w, s) catch {
+		case Unlocked:
+			let kept = Load() catch {
+			case StoreFailed:
+				return false
+			}
+			return kept == before
+		case StoreFailed:
+			return true
+		}
+		let after = Load() catch {
+		case StoreFailed:
+			return false
+		}
+		after == s
+	},
+}

@@ -117,9 +117,9 @@
       "file": "examples/dash-gui/script/script.ergo",
       "from": "if n < 0 || strings.HasPrefix(word, \"+\") {",
       "to": "if n < 0 {",
-      "rule": "A number in a script is digits only.",
+      "rule": "A number in a script is digits only (law ParseTakesDigitsOnly).",
       "killers": [
-        "cmd/ergo:TestDashGuiAgreesWithControl"
+        "examples/dash-gui/script:law:ParseTakesDigitsOnly"
       ]
     },
     {
@@ -130,7 +130,7 @@
       "to": "GaugeView{From: g.To,",
       "rule": "A gauge eases from where it is shown, not from its last target.",
       "killers": [
-        "cmd/ergo:TestDashGuiAgreesWithControl"
+        "examples/dash-gui/panel:law:Feed.GaugeEasesFromShown"
       ]
     },
     {
@@ -141,7 +141,7 @@
       "to": "if x >= p.Alarm {",
       "rule": "The log writes the samples above the alarm level.",
       "killers": [
-        "cmd/ergo:TestDashGuiAgreesWithControl"
+        "examples/dash-gui/panel:law:Feed.LogWritesAboveAlarm"
       ]
     },
     {
@@ -152,7 +152,7 @@
       "to": "[]panel.Event{panel.Tick{Frame: f}, panel.Samples{Frame: f, Values: values}}",
       "rule": "A panel takes a frame's samples before the frame's tick, so samples that come on the stale bound keep it live.",
       "killers": [
-        "cmd/ergo:TestDashGuiAgreesWithControl"
+        "examples/dash-gui/feed:law:SamplesComeBeforeTheClock"
       ]
     },
     {
@@ -163,7 +163,7 @@
       "to": "Reject",
       "rule": "A stale panel can be paused.",
       "killers": [
-        "cmd/ergo:TestDashGuiAgreesWithControl"
+        "examples/dash-gui/panel:law:Feed.StaleCanPause"
       ]
     },
     {
@@ -174,7 +174,7 @@
       "to": "gauge at=\\(g.From)",
       "rule": "A gauge shows its eased value at the frame.",
       "killers": [
-        "cmd/ergo:TestDashGuiAgreesWithControl"
+        "examples/dash-gui/panel:law:GaugeLineShowsItsFrame"
       ]
     },
     {
@@ -185,7 +185,7 @@
       "to": "let b = (c - lo) * (Bins - 1) / span",
       "rule": "A heat strip's bins are even.",
       "killers": [
-        "cmd/ergo:TestDashGuiAgreesWithControl"
+        "examples/dash-gui/panel:law:HeatKeepsItsTopBin"
       ]
     },
     {
@@ -196,7 +196,7 @@
       "to": "\tpolicies[i] = DropOldest\n",
       "rule": "A policy command sets what the source's queue drops.",
       "killers": [
-        "cmd/ergo:TestDashGuiAgreesWithControl"
+        "examples/dash-gui/feed:law:NextFrameKeepsThePolicy"
       ]
     },
     {
@@ -207,7 +207,7 @@
       "to": "dropped[r.Source] + 0",
       "rule": "The board counts every sample a queue dropped.",
       "killers": [
-        "cmd/ergo:TestDashGuiAgreesWithControl"
+        "examples/dash-gui/feed:law:AdvanceCountsEveryDrop"
       ]
     },
     {
@@ -226,10 +226,10 @@
       "origin": "wf10 GP4b",
       "file": "examples/dash-gui/screen/view.ergo",
       "from": "\tui.Animate(f, func(at duration) Signal { Next })\n",
-      "to": "\n",
+      "to": "",
       "rule": "The view asks the host for frames, so the clock moves the board.",
       "killers": [
-        "cmd/ergo:TestDashGuiAgreesWithControl"
+        "examples/dash-gui/screen:law:ViewAsksForFrames"
       ]
     },
     {
@@ -240,7 +240,7 @@
       "to": "Dash{Board: feed.Swap(d.Board, t.Panel)}",
       "rule": "A panel's pause button pauses or resumes it.",
       "killers": [
-        "cmd/ergo:TestDashGuiAgreesWithControl"
+        "examples/dash-gui/screen:law:App.PauseKeepsThePolicy"
       ]
     },
     {
@@ -251,7 +251,7 @@
       "to": "if true {",
       "rule": "A frame's notes reach the app's output.",
       "killers": [
-        "cmd/ergo:TestDashGuiAgreesWithControl"
+        "examples/dash-gui/screen:law:App.NotesReachTheOutput"
       ]
     },
     {
@@ -262,7 +262,7 @@
       "to": "Offer(q, Capacity, DropOldest, Sensors.Read(i, f, k))",
       "rule": "The tasks-free frame drops by each source's policy, as the tasks do.",
       "killers": [
-        "cmd/ergo:TestDashGuiAgreesWithControl"
+        "examples/dash-gui/feed:law:NextFrameKeepsThePolicy"
       ]
     },
     {
@@ -271,9 +271,9 @@
       "file": "examples/dash-gui/script/scene.ergo",
       "from": "\t\tcase ui.PressableNode:\n\t\t\tcontinue\n",
       "to": "\t\tcase ui.PressableNode:\n",
-      "rule": "A scene's show writes the panels' lines, not the buttons' captions.",
+      "rule": "A scene's show writes the panels' lines, not the buttons' captions (law TextsLeavesOutButtonCaptions).",
       "killers": [
-        "cmd/ergo:TestDashGuiAgreesWithControl"
+        "examples/dash-gui/script:law:TextsLeavesOutButtonCaptions"
       ]
     },
     {
@@ -346,11 +346,11 @@
       "name": "dash-main-ignores-pace",
       "origin": "wf10 RT-SPIKE PACE1",
       "file": "examples/dash-gui/cmd/dash-gui/main.ergo",
-      "from": "\tcase _:\n\t\tpace.NewAtEdges(PaceLimit)\n",
-      "to": "\tcase _:\n\t\tpace.Default\n",
+      "from": "\tcase _:\n\t\tAtEdges\n",
+      "to": "\tcase _:\n\t\tDefault\n",
       "rule": "play's -pace edges, the default, binds pace.NewAtEdges: Go collects between frames.",
       "killers": [
-        "cmd/ergo:TestDashGuiAgreesWithControl"
+        "examples/dash-gui/cmd/dash-gui:law:PaceOfNamesTheProvider"
       ]
     },
     {
@@ -368,11 +368,22 @@
       "name": "dash-main-ignores-hold",
       "origin": "wf10 RT-SPIKE PACE2",
       "file": "examples/dash-gui/cmd/dash-gui/main.ergo",
-      "from": "holdFlag.Get(v))",
-      "to": "0)",
+      "from": "hold: holdFlag.Get(v),",
+      "to": "hold: 0,",
       "rule": "play's -hold N holds each run of at most N frames: one forced collection after a held run.",
       "killers": [
-        "cmd/ergo:TestDashGuiAgreesWithControl"
+        "examples/dash-gui/cmd/dash-gui:law:PlayKeepsItsFlags"
+      ]
+    },
+    {
+      "name": "dash-synth-count-answers-the-unreduced-hash",
+      "origin": "wf10 W1215S",
+      "file": "examples/dash-gui/synth/synth.ergo",
+      "from": "int(h % 3)",
+      "to": "int(h)",
+      "rule": "A frame sends zero, one or two samples, or a burst (law CountIsZeroOneTwoOrABurst).",
+      "killers": [
+        "examples/dash-gui/synth:law:CountIsZeroOneTwoOrABurst"
       ]
     }
   ]

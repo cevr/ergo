@@ -1,0 +1,77 @@
+// The native body of rpc's Request id generator
+// (docs/specs/native-backend/std-externs.md): a process-wide counter from
+// 0, as runtime/v1's RPCNextID counts (runtime/v1/rpc/rpc.go).
+// NextIDCountsSequentiallyWithoutDuplicates holds it to sequential decimal
+// ids with no duplicates across tasks.
+
+import slices
+import strconv
+import sync
+import task
+
+// rpcNextIDSeq numbers this process's Requests from 0.
+let rpcNextIDSeq = sync.NewRef[int64](0)
+
+// nextIDFrom is the id seq holds next: it advances seq once and formats
+// the value before the increment in decimal.
+func nextIDFrom(seq sync.Ref[int64]) string {
+	let prev = sync.Modify(seq, func(v int64) (int64, int64) { (v, v + int64(1)) })
+	strconv.AppendUint(MakeSlice[byte](20), uint64(prev), 10).Text()
+}
+
+// nextIDBody is nextID: the id of this process's next Request.
+func nextIDBody() string {
+	nextIDFrom(rpcNextIDSeq)
+}
+
+// idCount is how many of ids equal s.
+func idCount(ids []string, s string) int {
+	let mut n = 0
+	for id in ids {
+		if id == s {
+			n = n + 1
+		}
+	}
+	n
+}
+
+// NextIDCountsSequentiallyWithoutDuplicates: on a fresh counter the first
+// id is "0"; k concurrent callers take every decimal id in 1..k once, so
+// all k+1 calls take 0..k once; and nextIDBody advances on each
+// consecutive call of the process counter.
+law NextIDCountsSequentiallyWithoutDuplicates(n uint8) {
+	let k = int(n%16) + 4
+	let seq = sync.NewRef[int64](0)
+	let first = nextIDFrom(seq)
+	let got = sync.NewRef[[]string]([]string{})
+	let mut workers = []task.Task[bool]{}
+	for _ in 0..k {
+		workers = workers.Append(task.Go() {
+			let id = nextIDFrom(seq)
+			got.Update(func(v []string) []string { v.Append(id) })
+			true
+		})
+	}
+	for workers.Len() > 0 {
+		let last = workers.Len() - 1
+		let t, rest = slices.Take(workers, last)
+		workers = rest
+		let _ = t.Wait()
+	}
+	let ids = got.Get()
+	let mut ok = first == "0" && ids.Len() == k
+	for i in 0..k {
+		ok = ok && idCount(ids, strconv.Itoa(i+1)) == 1
+	}
+	let before = nextIDBody()
+	let after = nextIDBody()
+	let a = strconv.ParseInt(before, 10, 64) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return false
+	}
+	let b = strconv.ParseInt(after, 10, 64) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return false
+	}
+	ok && b > a
+}

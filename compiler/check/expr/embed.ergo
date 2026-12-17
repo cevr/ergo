@@ -135,7 +135,7 @@ func embedTypeTableHolds() bool {
 	let ps = bind.BuildParents(files)
 	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
 	let mut s = bound
-	let table = []types.Foreign{types.Foreign{Qual: "embed", Name: "FS", Arity: 0, Path: "embed", Print: "embed.FS", Key: "embed.FS", Variants: []int{}}}
+	let table = []types.Foreign{types.Foreign{Qual: "embed", Name: "FS", Arity: 0, Path: "embed", Print: "embed.FS", Key: "embed.FS", Variants: []int{}, VarArgs: [][]int{}}}
 	let k = Load(&s, files, u, ps, []types.Ext{}, table, []types.Iface{}, false)
 	let mut at = -1
 	for i, f in k.Foreign {
@@ -144,7 +144,7 @@ func embedTypeTableHolds() bool {
 		}
 	}
 	let mut dep = types.EmptyIface("embed")
-	dep.Decls = []types.IfaceDecl{types.IfaceDecl{Name: "FS", Type: true, Kinds: []int{}, Variants: []int{}, Alias: false, Print: "", Key: "", Harness: "", Extern: false, Generic: false}}
+	dep.Decls = []types.IfaceDecl{types.IfaceDecl{Name: "FS", Type: true, Kinds: []int{}, Variants: []int{}, VarArgs: [][]int{}, Alias: false, Print: "", Key: "", Harness: "", Extern: false, Generic: false}}
 	let imported = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{dep}, false)
 	let inst = store.TInstance(&s, store.XRef{Import: 1, Decl: 0}, []dense.ID[store.TKey]{})
 	at >= 0 && embedTypeIsAsset(&s, k, store.TForeign(&s, at)) && embedTypeIsAsset(&s, imported, inst) && embedTypeIsAsset(&s, k, store.TBasic(&s, 2)) && embedTypeIsAsset(&s, k, store.TSlice(&s, store.TBasic(&s, 9))) && !embedTypeIsAsset(&s, k, store.TBasic(&s, 3))

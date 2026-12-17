@@ -2,7 +2,6 @@
 // inlines, held in one slice and linked by ids, with CommonMark's
 // delimiter stack for emphasis and its bracket stack for links.
 
-import go unicode
 import option
 import slices
 import strings
@@ -298,7 +297,18 @@ func UnicodeSpace(r rune) bool {
 }
 
 // Punctuation is CommonMark's Unicode punctuation: categories P and S.
-func Punctuation(r rune) bool { unicode.IsPunct(r) || unicode.IsSymbol(r) }
+func Punctuation(r rune) bool { utf8.IsPunct(r) || utf8.IsSymbol(r) }
+
+// PunctuationCoversUnicodePunctAndSymbol: a mark of category P and one of
+// category S both count as punctuation, and a letter and a space do not
+// (0.31; spec example 354).
+test PunctuationCoversUnicodePunctAndSymbol {
+	assert Punctuation('!')
+	assert Punctuation('+')
+	assert Punctuation('\u20ac')
+	assert !Punctuation('a')
+	assert !Punctuation(' ')
+}
 
 // Flanks is what a run of * or _ may do, from the characters around it.
 type Flanks { Open bool, Close bool }
@@ -419,6 +429,16 @@ func processEmphasis(q mut inlines, bottom int) {
 	for q.top >= 0 && q.top != bottom {
 		removeDelim(q, q.top)
 	}
+}
+
+// RuleOfThreeKeepsTheRunsApart: a run that can both open and close keeps
+// apart from another when their lengths sum to a multiple of three and one
+// of them is not a multiple (rule 9; spec examples 411 to 414).
+test RuleOfThreeKeepsTheRunsApart {
+	assert md("*foo**bar**baz*") == "<p><em>foo<strong>bar</strong>baz</em></p>\n"
+	assert md("*foo**bar*") == "<p><em>foo**bar</em></p>\n"
+	assert md("***foo** bar*") == "<p><em><strong>foo</strong> bar</em></p>\n"
+	assert md("*foo **bar***") == "<p><em>foo <strong>bar</strong></em></p>\n"
 }
 
 func addBracket(q mut inlines, node int, index int, image bool) {
@@ -672,6 +692,15 @@ func NormalizeLabel(label string) string {
 		b.WriteByte(c)
 	}
 	strings.ReplaceAll(strings.ToUpper(strings.ToLower(b.String())), "ß", "SS")
+}
+
+// LabelsFoldTheSharpS: a link label folds with Unicode case folding, so a
+// label written ẞ or ß matches a definition written SS, and the link
+// keeps the label as written (spec example 540).
+test LabelsFoldTheSharpS {
+	assert md("[ẞ]\n\n[SS]: /url") == "<p><a href=\"/url\">ẞ</a></p>\n"
+	assert md("[ß]\n\n[ss]: /url") == "<p><a href=\"/url\">ß</a></p>\n"
+	assert md("[ẞ]\n\n[ẞ]: /url") == "<p><a href=\"/url\">ẞ</a></p>\n"
 }
 
 func autolink(q mut inlines, root int) bool {

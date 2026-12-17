@@ -257,3 +257,303 @@ test CheckAndCompileRefuseDiscoverAndExternErrors {
 	let wBadExt = compileRefusal(mem, "/m", "/std", []string{"./app"}, "m/app", "Main")
 	assert strings.Contains(wBadExt, "extern: native.externs line 1:")
 }
+
+// tmsProgramSrc exercises timeout.After (completing, advancing past the
+// deadline and returning, and failing), PopWithin (ready, closed,
+// expired), NewDeadline / PopBefore, and scope.OnExit LIFO.
+func tmsProgramSrc() string {
+	strings.Join([]string{
+		"import queue",
+		"import scope",
+		"import time",
+		"import timeout",
+		"",
+		"type Boom {}",
+		"",
+		"func boom() int fails Boom { fail Boom }",
+		"",
+		"func caseAfterQuick() bool {",
+		"let m = time.NewManual(0)",
+		"with context { time.Scheduler: m } {",
+		"let v = timeout.After(1h) { 7 } catch {",
+		"case timeout.Expired:",
+		"-1",
+		"}",
+		"v == 7",
+		"}",
+		"}",
+		"",
+		"func caseAfterAdvanceReturns() bool {",
+		"let m = time.NewManual(0)",
+		"with context { time.Scheduler: m } {",
+		"let v = timeout.After(1ms) {",
+		"m.Advance(2ms)",
+		"7",
+		"} catch {",
+		"case timeout.Expired:",
+		"-1",
+		"}",
+		"v == 7",
+		"}",
+		"}",
+		"",
+		"func caseAfterBodyFails() bool {",
+		"let m = time.NewManual(0)",
+		"with context { time.Scheduler: m } {",
+		"let v = timeout.After(1h) { try boom() } catch {",
+		"case Boom:",
+		"5",
+		"case timeout.Expired:",
+		"-1",
+		"}",
+		"v == 5",
+		"}",
+		"}",
+		"",
+		"func casePopWithinReady() bool {",
+		"let m = time.NewManual(0)",
+		"with context { time.Scheduler: m } {",
+		"let q = queue.New[int](1)",
+		"q.Push(42) catch {",
+		"case queue.Closed:",
+		"}",
+		"let v = timeout.PopWithin(q, 0ns) catch {",
+		"case timeout.Expired:",
+		"-1",
+		"case queue.Closed:",
+		"-2",
+		"}",
+		"v == 42",
+		"}",
+		"}",
+		"",
+		"func casePopWithinClosed() bool {",
+		"let m = time.NewManual(0)",
+		"with context { time.Scheduler: m } {",
+		"let q = queue.New[int](1)",
+		"q.End()",
+		"let v = timeout.PopWithin(q, 0ns) catch {",
+		"case timeout.Expired:",
+		"-2",
+		"case queue.Closed:",
+		"-1",
+		"}",
+		"v == -1",
+		"}",
+		"}",
+		"",
+		"func casePopWithinExpires() bool {",
+		"let m = time.NewManual(0)",
+		"with context { time.Scheduler: m } {",
+		"let q = queue.New[int](1)",
+		"let v = timeout.PopWithin(q, 0ns) catch {",
+		"case timeout.Expired:",
+		"-1",
+		"case queue.Closed:",
+		"-2",
+		"}",
+		"v == -1",
+		"}",
+		"}",
+		"",
+		"func caseDeadlineValue() bool {",
+		"let m = time.NewManual(0)",
+		"with context { time.Scheduler: m } {",
+		"let q = queue.New[int](1)",
+		"let dl = timeout.NewDeadline()",
+		"dl.Arm(5ms)",
+		"if !dl.Armed() {",
+		"return false",
+		"}",
+		"q.Push(42) catch {",
+		"case queue.Closed:",
+		"}",
+		"let v = timeout.PopBefore(q, dl) catch {",
+		"case timeout.Expired:",
+		"-1",
+		"case queue.Closed:",
+		"-2",
+		"}",
+		"if v != 42 || !dl.Armed() {",
+		"return false",
+		"}",
+		"dl.Stop()",
+		"!dl.Armed()",
+		"}",
+		"}",
+		"",
+		"func caseDeadlineFired() bool {",
+		"let m = time.NewManual(0)",
+		"with context { time.Scheduler: m } {",
+		"let q = queue.New[int](1)",
+		"let dl = timeout.NewDeadline()",
+		"dl.Arm(5ms)",
+		"m.Advance(10ms)",
+		"let v = timeout.PopBefore(q, dl) catch {",
+		"case timeout.Expired:",
+		"-1",
+		"case queue.Closed:",
+		"-2",
+		"}",
+		"v == -1 && !dl.Armed()",
+		"}",
+		"}",
+		"",
+		"func caseScopeLifo() bool {",
+		"let mut order = \"\"",
+		"let f = func() {",
+		"scope.OnExit() { order = order + \"a\" }",
+		"scope.OnExit() { order = order + \"b\" }",
+		"}",
+		"f()",
+		"order == \"ba\"",
+		"}",
+		"",
+		"func Main(argc int) int {",
+		"if !caseAfterQuick() { return 11 }",
+		"if !caseAfterAdvanceReturns() { return 12 }",
+		"if !caseAfterBodyFails() { return 13 }",
+		"if !casePopWithinReady() { return 14 }",
+		"if !casePopWithinClosed() { return 15 }",
+		"if !casePopWithinExpires() { return 16 }",
+		"if !caseDeadlineValue() { return 17 }",
+		"if !caseDeadlineFired() { return 18 }",
+		"if !caseScopeLifo() { return 19 }",
+		"0",
+		"}",
+	}, "\n")
+}
+
+// tmsStandinStdMem builds minimal stand-in declarations (signatures only)
+// in an in-memory fs.Files: tests receive only os.TestAmbient, so
+// std/fs/confined.ergo:18 (rawConfine(h.root, path)) confines fs.NewTestHost
+// to the empty temporary test folder and refuses paths to the real std tree.
+func tmsStandinStdMem() (fstest.Memory, bool) {
+	let optionSrc = "type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n"
+	let preludeSrc = strings.Join([]string{
+		"type Console {",
+		"\tPrintln(line string),",
+		"}",
+		"extern go github.com/cevr/ergo/runtime/v1.AlarmClock type AlarmClock {",
+		"\truntimeOnly(),",
+		"}",
+		"type Scheduler {",
+		"\tSleep(d duration),",
+		"\tAlarms() AlarmClock,",
+		"}",
+	}, "\n") + "\n"
+	let timeSrc = strings.Join([]string{
+		"// ergo:alias Scheduler",
+		"type Scheduler {}",
+		"// ergo:alias AlarmClock",
+		"type AlarmClock {}",
+		"extern go github.com/cevr/ergo/runtime/v1.Timeline type timeline {",
+		"\truntimeOnly(),",
+		"\tAlarms() AlarmClock,",
+		"\tWait(d duration),",
+		"\tAdvance(d duration),",
+		"}",
+		"extern go github.com/cevr/ergo/runtime/v1.NewTimeline func newTimeline(sec int64, nsec int64) timeline",
+		"type Manual { tl timeline } implements Scheduler",
+		"func NewManual(sec int64) Manual { Manual{tl: newTimeline(sec, int64(0))} }",
+		"func Sleep(m Manual, d duration) { m.tl.Wait(d) }",
+		"func Alarms(m Manual) AlarmClock { m.tl.Alarms() }",
+		"func Advance(m Manual, d duration) { m.tl.Advance(d) }",
+	}, "\n") + "\n"
+	let queueSrc = strings.Join([]string{
+		"import option",
+		"extern go github.com/cevr/ergo/runtime/v1.Closed type Closed {}",
+		"extern go github.com/cevr/ergo/runtime/v1.Queue type Queue[T own] {",
+		"\truntimeOnly(),",
+		"\tPush(v own T) fails Closed,",
+		"\tPop() T fails Closed,",
+		"\tPoll() option.Option[T],",
+		"\tEnd(),",
+		"}",
+		"extern go github.com/cevr/ergo/runtime/v1.New func New[T own](cap int) Queue[T]",
+	}, "\n") + "\n"
+	let scopeSrc = "extern go github.com/cevr/ergo/runtime/v1.OnExit func OnExit[R](body func() needs R) needs R\n"
+	let timeoutSrc = strings.Join([]string{
+		"import queue",
+		"import time",
+		"extern go github.com/cevr/ergo/runtime/v1.Expired type Expired {}",
+		"extern go github.com/cevr/ergo/runtime/v1.After func After[A own, E, R](d duration, f own func() A fails E needs R) A fails E | Expired needs R | time.Scheduler",
+		"extern go github.com/cevr/ergo/runtime/v1.PopWithin func PopWithin[T](q queue.Queue[T], d duration) T fails queue.Closed | Expired needs time.Scheduler",
+		"extern go github.com/cevr/ergo/runtime/v1.Deadline type Deadline {",
+		"\truntimeOnly(),",
+		"\tArm(d duration),",
+		"\tArmed() bool,",
+		"\tStop(),",
+		"}",
+		"extern go github.com/cevr/ergo/runtime/v1.NewDeadline func NewDeadline() Deadline needs time.Scheduler",
+		"extern go github.com/cevr/ergo/runtime/v1.PopBefore func PopBefore[T](q queue.Queue[T], dl Deadline) T fails queue.Closed | Expired",
+		"func alarmsOf(s time.Scheduler) AlarmClock { s.Alarms() }",
+	}, "\n") + "\n"
+	let externsText = strings.Join([]string{
+		"github.com/cevr/ergo/runtime/v1.Queue\tt\tqueue",
+		"github.com/cevr/ergo/runtime/v1.Timeline\tt\ttimeline",
+		"github.com/cevr/ergo/runtime/v1.AlarmClock\tt\talarms",
+		"github.com/cevr/ergo/runtime/v1.Deadline\tt\tdeadline",
+		"github.com/cevr/ergo/runtime/v1.New\tc\tergo_queue_new\tdesc,int\th",
+		"github.com/cevr/ergo/runtime/v1.Queue.Push\tc\tergo_queue_push\th,T\tstatus:ok/Closed",
+		"github.com/cevr/ergo/runtime/v1.Queue.Pop\tc\tergo_queue_pop\th\tstatus:ok/Closed,T",
+		"github.com/cevr/ergo/runtime/v1.Queue.Poll\tc\tergo_queue_poll\th\tstatus:Some/None,T",
+		"github.com/cevr/ergo/runtime/v1.Queue.End\tc\tergo_queue_end\th\t",
+		"github.com/cevr/ergo/runtime/v1.NewTimeline\tc\tergo_timeline_new\tint64,int64\th",
+		"github.com/cevr/ergo/runtime/v1.Timeline.Alarms\tc\tergo_timeline_alarms\th\th",
+		"github.com/cevr/ergo/runtime/v1.Timeline.Wait\tc\tergo_timeline_wait\th,int64\t",
+		"github.com/cevr/ergo/runtime/v1.Timeline.Advance\tc\tergo_timeline_advance\th,int64\t",
+		"github.com/cevr/ergo/runtime/v1.Deadline.Arm\tc\tergo_deadline_arm\th,int64\t",
+		"github.com/cevr/ergo/runtime/v1.Deadline.Armed\tc\tergo_deadline_armed\th\tbool",
+		"github.com/cevr/ergo/runtime/v1.Deadline.Stop\tc\tergo_deadline_stop\th\t",
+	}, "\n") + "\n"
+	memWith(
+		[]string{"/std/option", "/std/queue", "/std/scope", "/std/time", "/std/timeout", "/m"},
+		[]string{
+			"/std/option/option.ergo",
+			"/std/queue/queue.ergo",
+			"/std/scope/scope.ergo",
+			"/std/time/time.ergo",
+			"/std/timeout/timeout.ergo",
+			"/std/builtin.ergo",
+			"/std/prelude.ergo",
+			"/std/native.externs",
+			"/m/ergo.mod",
+		},
+		[]string{optionSrc, queueSrc, scopeSrc, timeSrc, timeoutSrc, "", preludeSrc, externsText, "module m\n"},
+	)
+}
+
+// TimeoutDeadlineScopeLowers: timeout.After, PopWithin, Deadline /
+// PopBefore and scope.OnExit lower through fromcheck and verify across
+// every function in SSA form.
+func tmsLowerAndVerify() string {
+	let (mem, ok) = tmsStandinStdMem()
+	if !ok {
+		return "mem"
+	}
+	mem.WriteFile("/m/app.ergo", tmsProgramSrc()) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return "write"
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let prog = Compile("/m", "/std", []string{"."}, "m", "Main") catch {
+		case fromcheck.Refused as r:
+			return "refused: " + r.Why
+		case CheckFailed as cf:
+			return checkerDiagnostic(cf)
+		}
+		let ssa = mir.ProgramToSSA(prog)
+		for fi in 0..ssa.Funcs.Len() {
+			let errs = mir.Verify(ssa, fi)
+			if errs.Len() > 0 {
+				return "verify: " + errs[0]
+			}
+		}
+		"ok"
+	}
+}
+
+test TimeoutDeadlineScopeLowers {
+	assert tmsLowerAndVerify() == "ok"
+}

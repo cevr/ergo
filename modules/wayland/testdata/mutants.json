@@ -1,0 +1,165 @@
+{
+  "about": "modules/wayland wire mutants: message size alignment, wire string NUL checks, argument padding, and client object id reuse before delete_id.",
+  "mutants": [
+    {
+      "name": "wayland-wire-bad-size-unaligned",
+      "origin": "WAYLAND-WIRE-CODEC-AND-OBJECT-IDS",
+      "file": "modules/wayland/wire/codec.ergo",
+      "from": "\tsize >= headerSize && size%4 == 0",
+      "to": "\tsize >= headerSize",
+      "rule": "A message header size below 8 or not a multiple of 4 is refused with BadSize.",
+      "anchor": {
+        "tests": [
+          "modules/wayland/wire:law:Codec.BadHeaderSizeRejected"
+        ]
+      },
+      "killers": [
+        "modules/wayland/wire:law:Codec.BadHeaderSizeRejected"
+      ]
+    },
+    {
+      "name": "wayland-wire-no-nul-check",
+      "origin": "WAYLAND-WIRE-CODEC-AND-OBJECT-IDS",
+      "file": "modules/wayland/wire/codec.ergo",
+      "from": "\tif n < 1 || payload[start+n-1] != byte(0) {",
+      "to": "\tif n < 1 {",
+      "rule": "A wire string must end in its NUL; DecodeArgs refuses one without with BadString.",
+      "anchor": {
+        "tests": [
+          "modules/wayland/wire:MalformedStringsRejected"
+        ]
+      },
+      "killers": [
+        "modules/wayland/wire:MalformedStringsRejected"
+      ]
+    },
+    {
+      "name": "wayland-wire-padding-skipped",
+      "origin": "WAYLAND-WIRE-CODEC-AND-OBJECT-IDS",
+      "file": "modules/wayland/wire/codec.ergo",
+      "from": "\t((n + 3) / 4) * 4",
+      "to": "\tn",
+      "rule": "Wire strings and arrays pad their bytes to a multiple of four.",
+      "anchor": {
+        "tests": [
+          "modules/wayland/wire:law:Codec.ArgsRoundTrip"
+        ]
+      },
+      "killers": [
+        "modules/wayland/wire:law:Codec.ArgsRoundTrip"
+      ]
+    },
+    {
+      "name": "wayland-wire-id-reused-before-delete",
+      "origin": "WAYLAND-WIRE-CODEC-AND-OBJECT-IDS",
+      "file": "modules/wayland/wire/objects.ergo",
+      "from": "\t\t\tclientIdState{next: s.next, retired: s.retired.Append(id), free: s.free}",
+      "to": "\t\t\tclientIdState{next: s.next, retired: s.retired, free: s.free.Append(id)}",
+      "rule": "A retired client id is not free for Alloc before wl_display.delete_id.",
+      "anchor": {
+        "tests": [
+          "modules/wayland/wire:law:IdAlloc.IdDeletedOnlyAfterAck"
+        ]
+      },
+      "killers": [
+        "modules/wayland/wire:law:IdAlloc.IdDeletedOnlyAfterAck"
+      ]
+    },
+    {
+      "name": "wayland-xdg-attach-before-ack",
+      "origin": "WAYLAND-PROTO-MACHINES-XDG-SHM-SEAT",
+      "file": "modules/wayland/proto/xdg.ergo",
+      "from": "\t\t} else if !s.acked {",
+      "to": "\t\t} else if !s.acked && s.closed {",
+      "rule": "An attach and commit before the first configure is acked is refused with NotConfigured.",
+      "anchor": {
+        "tests": [
+          "modules/wayland/proto:law:SurfaceProtocol.ConfigureBeforeAttach"
+        ]
+      },
+      "killers": [
+        "modules/wayland/proto:law:SurfaceProtocol.ConfigureBeforeAttach"
+      ]
+    },
+    {
+      "name": "wayland-shm-reuse-busy-buffer",
+      "origin": "WAYLAND-PROTO-MACHINES-XDG-SHM-SEAT",
+      "file": "modules/wayland/proto/shm.ergo",
+      "from": "\t\tif !holds(busy, id) {",
+      "to": "\t\tif !holds(busy[0:0], id) {",
+      "rule": "Acquire never hands out a buffer the compositor holds before its wl_buffer.release.",
+      "anchor": {
+        "tests": [
+          "modules/wayland/proto:law:ShmPoolProtocol.ShmBufferReleasedOnce"
+        ]
+      },
+      "killers": [
+        "modules/wayland/proto:law:ShmPoolProtocol.ShmBufferReleasedOnce"
+      ]
+    },
+    {
+      "name": "wayland-xdg-pong-wrong-serial",
+      "origin": "WAYLAND-FAKE-COMPOSITOR-AND-MEMORY-TRANSPORT",
+      "file": "modules/wayland/fake/compositor.ergo",
+      "from": "lastPing: v.Serial, pingPend: true",
+      "to": "lastPing: v.Serial + uint32(1), pingPend: true",
+      "rule": "A pong must carry the serial of the ping it answers; the fake compositor records the ping serial and refuses any other pong serial with wl_display.error.",
+      "anchor": {
+        "tests": [
+          "modules/wayland/fake:PingPongAlwaysReplies"
+        ]
+      },
+      "killers": [
+        "modules/wayland/fake:PingPongAlwaysReplies"
+      ]
+    },
+    {
+      "name": "wayland-xdg-size-opcodes-swapped",
+      "origin": "WAYLAND-FAKE-COMPOSITOR-AND-MEMORY-TRANSPORT",
+      "file": "modules/wayland/fake/compositor.ergo",
+      "from": "\tif m.Opcode == opToplevelSetMaxSize {",
+      "to": "\tif m.Opcode == opToplevelSetMinSize {",
+      "rule": "set_max_size (7) and set_min_size (8) share an arity, so the fake must decode them by opcode alone; swapping the two in its decode records the maximum as the minimum.",
+      "anchor": {
+        "tests": [
+          "modules/wayland/fake:ToplevelLimitsKept"
+        ]
+      },
+      "killers": [
+        "modules/wayland/fake:ToplevelLimitsKept"
+      ]
+    },
+    {
+      "name": "wayland-xdg-set-fullscreen-unhandled",
+      "origin": "WAYLAND-FAKE-COMPOSITOR-AND-MEMORY-TRANSPORT",
+      "file": "modules/wayland/fake/compositor.ergo",
+      "from": "\tif m.Opcode == opToplevelSetFullscreen {",
+      "to": "\tif m.Opcode == uint16(99) {",
+      "rule": "set_fullscreen (11) is a declared xdg_toplevel request with one nullable output object; a fake that drops its branch answers a correct client with the unknown-request violation.",
+      "anchor": {
+        "tests": [
+          "modules/wayland/fake:AllDeclaredRequestsAccepted"
+        ]
+      },
+      "killers": [
+        "modules/wayland/fake:AllDeclaredRequestsAccepted"
+      ]
+    },
+    {
+      "name": "wayland-shm-resize-off-by-one",
+      "origin": "WAYLAND-FAKE-COMPOSITOR-AND-MEMORY-TRANSPORT",
+      "file": "modules/wayland/client/memory.ergo",
+      "from": "\t\tlet mut out = []byte{0}.Repeat(size)",
+      "to": "\t\tlet mut out = []byte{0}.Repeat(size + 1)",
+      "rule": "a Resize(n) that succeeds leaves the shared memory n bytes (ShmBuffer's law): Size after Resize is the size asked for.",
+      "anchor": {
+        "tests": [
+          "modules/wayland/client:law:ShmBuffer.ResizedSizeKeptAndClosedGivesNoDescriptor"
+        ]
+      },
+      "killers": [
+        "modules/wayland/client:law:ShmBuffer.ResizedSizeKeptAndClosedGivesNoDescriptor"
+      ]
+    }
+  ]
+}

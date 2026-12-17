@@ -74,6 +74,15 @@ law ColumnsSayWhenTheParseFailed() {
 	bad.Failed && !good.Failed && Columns(bad)[6] == uint32(1) && Columns(good)[6] == uint32(0)
 }
 
+// ColumnsGroupCarriesItsLast: a doc group of two lines carries its first
+// and its last comment, so its span is every line.
+test ColumnsGroupCarriesItsLast {
+	let p = Parse("// one\n// two\nfunc f() {}\n")
+	let c = Columns(p)
+	assert !p.Failed && NumGroups(p) == 1 && GroupLen(p, 0) == 2
+	assert c[c.Len()-2] == uint32(p.gFirst[0]) && c[c.Len()-1] == uint32(p.gLast[0])
+}
+
 // ColumnsVersion is the first word of Columns: a host that reads another
 // layout refuses it. 3: a law's row gains TypeParams, its word 2. 4: a
 // context declaration's and literal's rows gain Fails, before Needs

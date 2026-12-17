@@ -52,6 +52,55 @@ func Ask[S, O, F, R, W](m machines.Machine[S, term.Key, option.Option[O], F, R, 
 	}
 }
 
+// detached is a terminal that is not one: SetMode and Size fail
+// NotTerminal, as the host's do on a pipe.
+type detached {} implements term.Terminal
+
+func SetMode(_ detached, _ term.Mode) fails term.NotTerminal { return term.NotTerminal }
+func Restore(_ detached)                                 {}
+func ReadKey(_ detached) term.Key fails io.ReadFailed    { term.EndOfInput }
+func Size(_ detached) term.Window fails term.NotTerminal { return term.NotTerminal }
+
+// confirmText is Confirm's answer as text, for the test below.
+func confirmText() string fails NotInteractive | Cancelled | io.ReadFailed needs term.Terminal | io.Stderr {
+	if try Confirm("ok", true) {
+		"yes"
+	} else {
+		"no"
+	}
+}
+
+// NotTerminalFailsNotInteractive: on a terminal that is not one, a prompt
+// fails NotInteractive, not Cancelled.
+test NotTerminalFailsNotInteractive {
+	let r = io.NewRecorder()
+	let got = with context { term.Terminal: detached, io.Stderr: r } {
+		confirmText()
+	} catch {
+	case NotInteractive:
+		"not interactive"
+	case _:
+		"other"
+	}
+	assert got == "not interactive"
+}
+
+// AskDrawsEachNewFrame: Ask on a script draws the frame of each new state
+// and restores the terminal's mode.
+test AskDrawsEachNewFrame {
+	let r = io.NewRecorder()
+	let s = term.NewScript([]term.Key{term.Char{Text: "a"}, term.Char{Text: "b"}, term.Return}, term.Window{Cols: 80, Rows: 24})
+	let got = with context { term.Terminal: s, io.Stderr: r } {
+		Line("name", "x")
+	} catch {
+	case _:
+		"failed"
+	}
+	assert got == "ab"
+	assert strings.Contains(r.Text(), "? name (x) ab")
+	assert s.Modes().Len() == 0
+}
+
 // run is Ask's loop in raw mode: it ends with Done's output.
 func run[S, O, F, R, W](m machines.Machine[S, term.Key, option.Option[O], F, R, W], frame func(s S) string) option.Option[O] fails io.ReadFailed | F needs term.Terminal | io.Stderr | R {
 	let mut now = m.Initial

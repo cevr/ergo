@@ -7,6 +7,7 @@
 // when not on linux/amd64) into the store, and run. Both run under std
 // profile's counter tree and sampler.
 
+import compiler/cmd/ergo/stdroot
 import compiler/check/load
 import compiler/check/modcheck
 import compiler/nativert
@@ -14,16 +15,19 @@ import compiler/nb2
 import compiler/nb2/emit
 import compiler/nb2/fromcheck
 import compiler/nb2/rc
+import compiler/objfmt
 import compiler/obs
 import compiler/syntax
 import exec
 import fs
 import fstest
 import hex
+import option
 import os
 import profile
 import sha256
 import strings
+import sync
 
 // Recorder records programs of this host, writing what it builds under
 // the store root.
@@ -43,17 +47,17 @@ let fixNative = "the direct backend builds a package with func main() or func Ma
 let exeMode = fs.Mode{Owner: fs.ReadWriteExecute, Group: fs.NoAccess, Other: fs.NoAccess}
 
 func Record(n Recorder, path string, args []string) obs.Recorded fails obs.Refused {
-	let cwd = os.Getwd(n.process) catch {
+	let cwd = n.process.Getwd() catch {
 	case os.NoWorkdir as w:
 		return refuse(path, obs.NoObject{Id: path, Reason: "no working folder: " + w.Message, Fix: "give an absolute PATH"})
 	}
 	let abs = if strings.HasPrefix(path, "/") { clean(path) } else { clean(cwd + "/" + path) }
-	let info = fs.Stat(n.files, abs) catch {
+	let info = n.files.Stat(abs) catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return refuse(path, obs.NoObject{Id: path, Reason: "no file or folder at " + abs, Fix: "ergo record PATH, where PATH is an executable, a package or a module"})
 	}
-	let (exe, image, route, warnings) = if info.Dir { try build(n, path, abs, cwd) } else { try given(n, path, abs) }
-	let run = profile.Sample(n.sampler, exe, args, os.Environ(n.process), cwd) catch {
+	let (exe, image, route, warnings) = if info.Dir { try n.build(path, abs, cwd) } else { try n.given(path, abs) }
+	let run = n.sampler.Sample(exe, args, n.process.Environ(), cwd) catch {
 	case profile.NoCounter as c:
 		return refuse(path, obs.NoCounter{Event: c.Event, Reason: c.Reason, Fix: "ergo query host says which counters this host opens"})
 	case profile.NotOnThisOs as o:
@@ -69,7 +73,7 @@ func refuse(path string, r obs.Refusal) obs.Refused {
 }
 
 func given(n Recorder, path string, abs string) (string, []byte, string, []string) fails obs.Refused {
-	let text = fs.ReadFile(n.files, abs) catch {
+	let text = n.files.ReadFile(abs) catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return refuse(path, obs.NoObject{Id: path, Reason: "cannot read " + abs, Fix: "ergo record PATH, where PATH is an executable you may read"})
 	}
@@ -82,25 +86,74 @@ func build(n Recorder, path string, abs string, cwd string) (string, []byte, str
 	// The executable is run by path, and profile.Sample stats it from the
 	// test process's folder, not the run's: resolve a relative root now.
 	let storeRoot = if strings.HasPrefix(n.root, "/") { clean(n.root) } else { clean(cwd + "/" + n.root) }
-	let stdDir = resolveStd(n, abs, cwd, storeRoot)
+	let stdDir = n.resolveStd(cwd, storeRoot)
 	let plat = os.Current()
-	let rt = if plat.OS == "linux" && plat.Arch == "amd64" { nativert.PrebuiltLinuxAmd64() } else { try runtimeObjects(n, path, nativert.Freestanding()) }
-	let (dir, image) = with context { fs.Files: n.files, modcheck.Expander: modcheck.NoDerives } { try buildDirect(path, abs, stdDir, rt) }
+	let target = try targetFor(path, plat)
+	let rt = with context { fs.Files: n.files, fs.Writes: n.files } { try runtimeFor(n.runner, n.root, path, pathsOf(n.process), plat) }
+	let (dir, image) = with context { fs.Files: n.files, modcheck.Expander: modcheck.NoDerives } { try buildDirect(path, abs, stdDir, target, rt) }
 	let text = strings.FromBytes(image)
 	let at = storeRoot + "/obs-bin/" + hex.Encode(sha256.Sum(text)).Slice(0, 16)
-	fs.MkdirAllMode(n.files, at, fs.PrivateDir()) catch {
+	n.files.MkdirAllMode(at, fs.PrivateDir()) catch {
 	case fs.Denied | fs.Failed:
 		return refuse(path, obs.StoreFailed{Path: at, Reason: "cannot make the folder"})
 	}
 	let exe = at + "/" + base(dir)
-	fs.WriteFileMode(n.files, exe, text, exeMode) catch {
+	n.files.WriteFileMode(exe, text, exeMode) catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return refuse(path, obs.StoreFailed{Path: exe, Reason: "cannot write the executable for " + dir})
 	}
 	(exe, image, "native", []string{})
 }
 
-func buildDirect(path string, abs string, stdDir string, rt [][]byte) (string, []byte) fails obs.Refused needs fs.Files | modcheck.Expander {
+// targetFor is the Target the direct backend builds for on plat, or a
+// refusal: it builds linux/amd64, linux/arm64 and darwin/arm64
+// executables only, and refuses any other platform before a runtime is
+// compiled for it.
+func targetFor(path string, plat os.Platform) emit.Target fails obs.Refused {
+	match emit.TargetOf(plat.OS + "/" + plat.Arch) {
+	case option.Some as t:
+		t.Value
+	case option.None:
+		return refuse(path, obs.NotLowered{Path: path, Reason: "the direct backend builds linux/amd64, linux/arm64 and darwin/arm64 executables, not \(plat.OS)/\(plat.Arch)", Fix: fixNative})
+	}
+}
+
+// RecordBuildsOnlyForANamedTarget: for every platform the Recorder builds
+// for the Target emit.TargetOf names (linux/amd64, linux/arm64,
+// darwin/arm64) or refuses it as NotLowered; it never falls back to
+// linux/amd64.
+law RecordBuildsOnlyForANamedTarget(k uint8) {
+	let plats = []os.Platform{
+		os.Platform{OS: "linux", Arch: "amd64"},
+		os.Platform{OS: "linux", Arch: "arm64"},
+		os.Platform{OS: "linux", Arch: "386"},
+		os.Platform{OS: "darwin", Arch: "arm64"},
+		os.Platform{OS: "windows", Arch: "amd64"},
+		os.Platform{OS: "freebsd", Arch: "amd64"},
+		os.Platform{OS: "darwin", Arch: "amd64"},
+	}
+	let plat = plats[int(k)%plats.Len()]
+	let named = plat.OS == "linux" && (plat.Arch == "amd64" || plat.Arch == "arm64") || plat.OS == "darwin" && plat.Arch == "arm64"
+	let t = targetFor("app", plat) catch {
+	case obs.Refused as f:
+		match f.Refusal {
+		case obs.NotLowered as l:
+			return !named && strings.Contains(l.Reason, plat.OS+"/"+plat.Arch)
+		case obs.NoCounter | obs.Multiplexed | obs.ClockUnsynced | obs.PtraceDenied | obs.NotOnThisOs | obs.NoDebugFile | obs.ReplayDiverged | obs.ReplayForeignThread | obs.Lossy | obs.DifferentInputs | obs.DifferentToolchain | obs.NotEquivalent | obs.NotRecorded | obs.Ambiguous | obs.NoObject | obs.StoreFailed:
+			return false
+		}
+	}
+	match t {
+	case emit.LinuxAmd64:
+		plat.OS == "linux" && plat.Arch == "amd64"
+	case emit.LinuxArm64:
+		plat.OS == "linux" && plat.Arch == "arm64"
+	case emit.DarwinArm64:
+		plat.OS == "darwin" && plat.Arch == "arm64"
+	}
+}
+
+func buildDirect(path string, abs string, stdDir string, platform emit.Target, rt [][]byte) (string, []byte) fails obs.Refused needs fs.Files | modcheck.Expander {
 	let (root, module) = moduleOf(abs)
 	if root == "" {
 		return refuse(path, obs.NotLowered{Path: path, Reason: "no ergo.mod at or above " + abs, Fix: fixNative})
@@ -120,7 +173,25 @@ func buildDirect(path string, abs string, stdDir string, rt [][]byte) (string, [
 	case fromcheck.Refused as r:
 		return refuse(path, obs.NotLowered{Path: path, Reason: r.Why, Fix: fixNative})
 	}
-	let image = emit.LinkedRC(rc.Insert(mp), rt, false) catch {
+	let rcP = rc.Insert(mp)
+	if isDarwinArm64(platform) {
+		try darwinTableIsFresh(nativert.PrebuiltDarwinArm64IsFresh(), path)
+		// The darwin/arm64 table holds only the units with a darwin arm:
+		// a program needing a symbol of ergo_sys_fs.c, ergo_fs.c,
+		// ergo_os.c, ergo_exec.c or ergo_net.c is refused naming the
+		// unit, never linked short (ergo_mem.c is absent by design;
+		// libSystem serves its symbols).
+		let obj = emit.ObjectRC(rcP, true) catch {
+		case emit.NotEmitted as e:
+			let who = if e.Func == "" { "" } else { e.Func + ": " }
+			return refuse(path, obs.NotLowered{Path: path, Reason: who + e.Op + ": " + e.Why, Fix: fixNative})
+		}
+		let (unit, sym) = absentUnitOf(obj)
+		if unit != "" {
+			return refuse(path, obs.NotLowered{Path: path, Reason: "the darwin/arm64 prebuilt runtime has no " + unit + " arm yet, and this program needs " + sym, Fix: "ergo_sys_fs.c, ergo_fs.c, ergo_os.c, ergo_exec.c and ergo_net.c have no darwin arm yet; darwin/arm64 links the prebuilt runtime only for programs needing none of them"})
+		}
+	}
+	let image = platform.LinkedRCFor(rcP, rt, false) catch {
 	case emit.NotEmitted as e:
 		let who = if e.Func == "" { "" } else { e.Func + ": " }
 		return refuse(path, obs.NotLowered{Path: path, Reason: who + e.Op + ": " + e.Why, Fix: fixNative})
@@ -128,6 +199,96 @@ func buildDirect(path string, abs string, stdDir string, rt [][]byte) (string, [
 	(dir, image)
 }
 
+// elfSyms are obj's defined (defined true) or undefined symbol names:
+// an ELF64 relocatable's symtab, decoded; a corrupt object names none.
+func elfSyms(obj []byte, defined bool) []string {
+	let d = objfmt.DecodeELF64(obj) catch {
+	case objfmt.DecodeError:
+		return []string{}
+	}
+	let mut out = []string{}
+	for j, sym in d.SymNames {
+		if sym != "" && (d.SymShndx[j] != uint32(0)) == defined {
+			out = out.Append(sym)
+		}
+	}
+	out
+}
+
+// darwinTableIsFresh refuses a darwin/arm64 build when fresh is false:
+// the prebuilt darwin/arm64 objects were built from older runtime sources
+// than the ones on disk (only a Mac rebuilds them, ruling 44), so no stale
+// object ever links.
+func darwinTableIsFresh(fresh bool, path string) fails obs.Refused {
+	if !fresh {
+		return refuse(path, obs.NotLowered{Path: path, Reason: "the darwin/arm64 runtime objects are older than the runtime's sources (compiler/nativert's prebuilt_darwin_arm64.ergo records another SHA-256 than its declared C sources have)", Fix: "rebuild them on a darwin/arm64 Mac: go run ./scripts/nativert-prebuilt -target darwin/arm64"})
+	}
+}
+
+// DarwinBuildRefusesAStaleRuntimeTable: a darwin/arm64 build whose
+// prebuilt table is stale is refused as NotLowered naming the staleness;
+// a fresh table passes this check.
+law DarwinBuildRefusesAStaleRuntimeTable(fresh bool) {
+	darwinTableIsFresh(fresh, "app") catch {
+	case obs.Refused as r:
+		match r.Refusal {
+		case obs.NotLowered as l:
+			return !fresh && strings.Contains(l.Reason, "older than the runtime")
+		case obs.NoCounter | obs.Multiplexed | obs.ClockUnsynced | obs.PtraceDenied | obs.NotOnThisOs | obs.NoDebugFile | obs.ReplayDiverged | obs.ReplayForeignThread | obs.Lossy | obs.DifferentInputs | obs.DifferentToolchain | obs.NotEquivalent | obs.NotRecorded | obs.Ambiguous | obs.NoObject | obs.StoreFailed:
+			return false
+		}
+	}
+	fresh
+}
+
+// isDarwinArm64 says whether t is the darwin/arm64 target: the one whose
+// prebuilt runtime table lacks units (buildDirect refuses a program that
+// needs one of them by name).
+func isDarwinArm64(t emit.Target) bool {
+	match t {
+	case emit.DarwinArm64:
+		true
+	case emit.LinuxAmd64 | emit.LinuxArm64:
+		false
+	}
+}
+
+// absentUnitOf is (unit, symbol) when the emitted program object obj
+// needs a symbol that one of the five units with no darwin arm
+// (ergo_sys_fs.c, ergo_fs.c, ergo_os.c, ergo_exec.c, ergo_net.c) defines
+// in the linux/amd64 table, else ("", ""): obj's undefined symbols
+// against those units' defined symbols. ergo_mem.c is absent from the
+// darwin table by design and not refused here: libSystem serves its
+// symbols (memcpy and friends) on darwin.
+func absentUnitOf(obj []byte) (string, string) {
+	let absent = []string{"ergo_sys_fs.c", "ergo_fs.c", "ergo_os.c", "ergo_exec.c", "ergo_net.c"}
+	let mut defSyms = []string{}
+	let mut defUnits = []string{}
+	let names = nativert.PrebuiltLinuxAmd64Names()
+	let objs = nativert.PrebuiltLinuxAmd64()
+	for i, name in names {
+		let mut isAbsent = false
+		for a in absent {
+			if a == name {
+				isAbsent = true
+			}
+		}
+		if isAbsent {
+			for sym in elfSyms(objs[i], true) {
+				defSyms = defSyms.Append(sym)
+				defUnits = defUnits.Append(name)
+			}
+		}
+	}
+	for sym in elfSyms(obj, false) {
+		for j, ds in defSyms {
+			if ds == sym {
+				return (defUnits[j], sym)
+			}
+		}
+	}
+	("", "")
+}
 // RecorderBuildsAPackage: buildDirect compiles and links a valid Ergo
 // package (at the module root with func Main or in a subpackage with
 // func main) into an ELF64 x86-64 executable through nb2, fromcheck,
@@ -142,7 +303,7 @@ law RecorderBuildsAPackage(useSubPkg bool) {
 	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
 	mem.WriteFile(srcPath, src) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
 	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		let (builtDir, image) = buildDirect(dir, dir, "", nativert.PrebuiltLinuxAmd64()) catch {
+		let (builtDir, image) = buildDirect(dir, dir, "", emit.LinuxAmd64, nativert.PrebuiltLinuxAmd64()) catch {
 		case obs.Refused:
 			return false
 		}
@@ -156,7 +317,7 @@ law RecorderBuildsAPackage(useSubPkg bool) {
 			return false
 		}
 		mem.WriteFile(srcPath, "func Main(argc int) int { unknownName }\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
-		let _ = buildDirect(dir, dir, "", nativert.PrebuiltLinuxAmd64()) catch {
+		let _ = buildDirect(dir, dir, "", emit.LinuxAmd64, nativert.PrebuiltLinuxAmd64()) catch {
 		case obs.Refused as r:
 			match r.Refusal {
 			case obs.NotLowered as l:
@@ -219,46 +380,63 @@ func externRows(path string, stdDir string) []nativert.Row fails obs.Refused nee
 	}
 }
 
-func resolveStd(n Recorder, abs string, cwd string, storeRoot string) string {
-	match os.Getenv(n.process, "ERGO_STD") {
-	case Some[string] as s:
-		let cand = clean(s.Value)
-		if isStdDir(n, cand) {
-			return cand
-		}
-	case None:
-	}
-	let mut starts = []string{abs, cwd, storeRoot}
-	let exe = os.Executable(n.process) catch { case os.NoDir: "" }
-	if exe != "" {
-		let i = strings.LastIndex(exe, "/")
-		if i > 0 {
-			starts = starts.Append(exe.Slice(0, i))
-		}
-	}
-	for s in starts {
-		if !strings.HasPrefix(s, "/") {
-			continue
-		}
-		let mut cur = clean(s)
-		for true {
-			let cand = if cur == "/" { "/std" } else { cur + "/std" }
-			if isStdDir(n, cand) {
-				return cand
-			}
-			if cur == "/" {
-				break
-			}
-			let i = strings.LastIndex(cur, "/")
-			cur = if i <= 0 { "/" } else { cur.Slice(0, i) }
-		}
-	}
-	""
+// resolveStd is the std folder a build from cwd reads, as stdroot.Find
+// names it: record takes no --std flag, so it is ERGO_STD, else the std
+// installed beside this executable, else the nearest marked std at or
+// above cwd, then at or above storeRoot; "" when there is none.
+func resolveStd(n Recorder, cwd string, storeRoot string) string {
+	let exe = n.process.Executable() catch { case os.NoDir: "" }
+	resolveStdWith(n.files, n.process.Environ(), exe, storeRoot, cwd)
 }
 
-func isStdDir(n Recorder, dir string) bool {
-	let info = fs.Stat(n.files, dir+"/builtin.ergo") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
-	!info.Dir
+// resolveStdWith is resolveStd's folder from files, env and exe, so a law
+// draws the layout: stdroot.Find with no --std flag.
+func resolveStdWith(files fs.Files, env Map[string, string], exe string, root string, workDir string) string {
+	with context { fs.Files: files } { stdroot.Find("", env, exe, root, workDir) }
+}
+
+// RecordFindsStdWhereCheckFindsIt: over a drawn layout of places std can
+// be (ERGO_STD, <exe dir>/../share/ergo/std, <exe dir>/std, a marked std
+// above the working folder, and a nearer folder named std without the
+// module line), the recorder resolves the folder stdroot.Find names, and
+// never the unmarked one: record and check find one std.
+law RecordFindsStdWhereCheckFindsIt(layout uint8) {
+	let exe = "/opt/ergo/bin/ergo"
+	let work = "/home/u/proj"
+	let places = []string{"/env/std", "/opt/ergo/share/ergo/std", "/opt/ergo/bin/std", "/home/std"}
+	let mem = fstest.NewMemory()
+	let mut env = Map[string, string]{}
+	let mut want = ""
+	for i, dir in places {
+		if (int(layout)>>i)&1 == 0 {
+			continue
+		}
+		if !stdAt(mem, dir, true) {
+			return false
+		}
+		if i == 0 {
+			env[stdroot.Variable] = dir
+		}
+		if want == "" {
+			want = dir
+		}
+	}
+	if (int(layout)>>4)&1 == 1 && !stdAt(mem, "/home/u/std", false) {
+		return false
+	}
+	let found = with context { fs.Files: mem } { stdroot.Find("", env, exe, "/store", work) }
+	found == want && resolveStdWith(mem, env, exe, "/store", work) == found
+}
+
+// stdAt writes at dir a std of one package, greet, whose Where is dir;
+// marked gives it std's ergo.mod.
+func stdAt(mem fstest.Memory, dir string, marked bool) bool {
+	mem.MkdirAll(dir) catch { case fs.Denied | fs.Failed: return false }
+	if marked {
+		mem.WriteFile(dir+"/ergo.mod", "module \(stdroot.Module)\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	mem.WriteFile(dir+"/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	true
 }
 
 // moduleOf is the folder of the ergo.mod at or above dir and its module
@@ -358,11 +536,130 @@ func clean(path string) string {
 	"/" + strings.Join(parts, "/")
 }
 
+// pathsOf is the PATH the C compiler is looked up on for process: the
+// host's, else /usr/bin:/bin.
+func pathsOf(process os.Host) string {
+	match process.Getenv("PATH") {
+	case Some[string] as p:
+		p.Value
+	case None:
+		"/usr/bin:/bin"
+	}
+}
+
+// runtimeFor is the runtime objects a program built for plat links:
+// compiler/nativert's prebuilt table where it has one, so that build needs
+// no C compiler, else its freestanding C compiled once through runner, the
+// lookup of cc going by paths.
+func runtimeFor(runner exec.Runner, root string, path string, paths string, plat os.Platform) [][]byte fails obs.Refused needs fs.Files | fs.Writes {
+	match (plat.OS, plat.Arch) {
+	case ("linux", "amd64"):
+		nativert.PrebuiltLinuxAmd64()
+	case ("linux", "arm64"):
+		nativert.PrebuiltLinuxArm64()
+	case ("darwin", "arm64"):
+		nativert.PrebuiltDarwinArm64()
+	case (_, _):
+		try runtimeObjects(runner, root, path, paths, nativert.Freestanding())
+	}
+}
+
+// RecordTakesThePrebuiltRuntimeWhereOneExists: a build for linux/amd64,
+// linux/arm64 or darwin/arm64 links compiler/nativert's prebuilt objects
+// for that platform and runs no command, while a platform with no table
+// compiles the freestanding C runtime, and with no C compiler refuses and
+// names the platforms that need none.
+law RecordTakesThePrebuiltRuntimeWhereOneExists(os uint8, arch uint8) {
+	prebuiltCase((int(os) + int(arch)) % 4)
+}
+
+// prebuiltCase is RecordTakesThePrebuiltRuntimeWhereOneExists's check of
+// the three prebuilt platforms and of drawn no-table platform k: the
+// tables link with no command run, and the drawn one reaches cc, which
+// the law's runner has no result for, so the refusal names the platforms
+// without a compiler.
+func prebuiltCase(k int) bool {
+	let files = fstest.NewMemory()
+	let runner = lawRunner{seen: sync.NewRef([]string{})}
+	let drawn = []os.Platform{
+		os.Platform{OS: "linux", Arch: "386"},
+		os.Platform{OS: "darwin", Arch: "amd64"},
+		os.Platform{OS: "windows", Arch: "amd64"},
+		os.Platform{OS: "freebsd", Arch: "amd64"},
+	}
+	with context { fs.Files: files, fs.Writes: files } {
+		let (amd, okAmd) = prebuiltObjects(runner, os.Platform{OS: "linux", Arch: "amd64"})
+		if !okAmd || !sameObjects(amd, nativert.PrebuiltLinuxAmd64()) {
+			return false
+		}
+		let (arm, okArm) = prebuiltObjects(runner, os.Platform{OS: "linux", Arch: "arm64"})
+		if !okArm || !sameObjects(arm, nativert.PrebuiltLinuxArm64()) {
+			return false
+		}
+		let (dar, okDar) = prebuiltObjects(runner, os.Platform{OS: "darwin", Arch: "arm64"})
+		if !okDar || !sameObjects(dar, nativert.PrebuiltDarwinArm64()) {
+			return false
+		}
+		if runner.seen.Get().Len() != 0 {
+			return false
+		}
+		let _ = runtimeFor(runner, "/store", "app", "/usr/bin:/bin", drawn[k%drawn.Len()]) catch {
+		case obs.Refused as f:
+			match f.Refusal {
+			case obs.NotLowered as l:
+				return runner.seen.Get().Len() == 1 && runner.seen.Get()[0] == "cc" && strings.Contains(l.Reason, "no C compiler (cc) on the PATH") && strings.Contains(l.Fix, "linux/amd64") && strings.Contains(l.Fix, "linux/arm64") && strings.Contains(l.Fix, "darwin/arm64")
+			case obs.NoCounter | obs.Multiplexed | obs.ClockUnsynced | obs.PtraceDenied | obs.NotOnThisOs | obs.NoDebugFile | obs.ReplayDiverged | obs.ReplayForeignThread | obs.Lossy | obs.DifferentInputs | obs.DifferentToolchain | obs.NotEquivalent | obs.NotRecorded | obs.Ambiguous | obs.NoObject | obs.StoreFailed:
+				return false
+			}
+		}
+		false
+	}
+}
+
+// prebuiltObjects is runtimeFor's objects for plat, or false when it
+// refused: a platform with a prebuilt table never does.
+func prebuiltObjects(runner exec.Runner, plat os.Platform) ([][]byte, bool) needs fs.Files | fs.Writes {
+	let rt = runtimeFor(runner, "/store", "app", "/usr/bin:/bin", plat) catch {
+	case obs.Refused:
+		return ([][]byte{}, false)
+	}
+	(rt, true)
+}
+
+// sameObjects reports whether a and b hold the same objects, byte for byte.
+func sameObjects(a [][]byte, b [][]byte) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i, x in a {
+		if x.Len() != b[i].Len() || strings.FromBytes(x) != strings.FromBytes(b[i]) {
+			return false
+		}
+	}
+	true
+}
+
+// lawRunner is the law's exec.Runner: it runs no command, records the name
+// of each one it is given, so a law sees the prebuilt platforms run none,
+// and fails NotFound as a host with no cc does.
+type lawRunner { seen sync.Ref[[]string] } implements exec.Runner
+
+func Run(r lawRunner, c exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
+	r.seen.Set(r.seen.Get().Append(c.Name))
+	exec.NotFound{Name: c.Name}
+}
+
+func Start(_ lawRunner, c exec.Command, _ exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed {
+	exec.NotFound{Name: c.Name}
+}
+
+func Env(_ lawRunner) Map[string, string] { Map[string, string]{} }
+
 // runtimeObjects is srcs, compiler/nativert's freestanding runtime, as
 // objects: each C file compiled with nativert.FreestandingFlags beside
-// the headers, kept under the store root by the digest of the sources
-// and flags, so the C compiler runs once a runtime.
-func runtimeObjects(n Recorder, path string, srcs []nativert.Source) [][]byte fails obs.Refused {
+// the headers, kept under root by the digest of the sources and flags, so
+// the C compiler runs once a runtime.
+func runtimeObjects(runner exec.Runner, root string, path string, paths string, srcs []nativert.Source) [][]byte fails obs.Refused needs fs.Files | fs.Writes {
 	let mut key = strings.Join(nativert.FreestandingFlags(), " ")
 	for h in nativert.Headers() {
 		key = key + h.Name + h.Bytes.Text()
@@ -370,7 +667,7 @@ func runtimeObjects(n Recorder, path string, srcs []nativert.Source) [][]byte fa
 	for s in srcs {
 		key = key + s.Name + s.Bytes.Text()
 	}
-	let dir = n.root + "/nativert/" + hex.Encode(sha256.Sum(key)).Slice(0, 16)
+	let dir = root + "/nativert/" + hex.Encode(sha256.Sum(key)).Slice(0, 16)
 	let mut headers = nativert.Headers()
 	for s in srcs {
 		if strings.HasSuffix(s.Name, ".h") {
@@ -383,10 +680,10 @@ func runtimeObjects(n Recorder, path string, srcs []nativert.Source) [][]byte fa
 			continue
 		}
 		let obj = dir + "/" + s.Name + ".o"
-		let have = fs.ReadFile(n.files, obj) catch {
+		let have = fs.Files.ReadFile(obj) catch {
 		case fs.NotFound | fs.Denied | fs.Failed:
-			try compile(n, path, dir, headers, s)
-			fs.ReadFile(n.files, obj) catch {
+			try compile(runner, path, paths, dir, headers, s)
+			fs.Files.ReadFile(obj) catch {
 			case fs.NotFound | fs.Denied | fs.Failed:
 				return refuse(path, obs.StoreFailed{Path: obj, Reason: "the C compiler wrote no object"})
 			}
@@ -396,27 +693,21 @@ func runtimeObjects(n Recorder, path string, srcs []nativert.Source) [][]byte fa
 	objs
 }
 
-func compile(n Recorder, path string, dir string, headers []nativert.Source, s nativert.Source) fails obs.Refused {
-	fs.MkdirAllMode(n.files, dir, fs.PrivateDir()) catch {
+func compile(runner exec.Runner, path string, paths string, dir string, headers []nativert.Source, s nativert.Source) fails obs.Refused needs fs.Files | fs.Writes {
+	fs.Writes.MkdirAllMode(dir, fs.PrivateDir()) catch {
 	case fs.Denied | fs.Failed:
 		return refuse(path, obs.StoreFailed{Path: dir, Reason: "cannot make the folder"})
 	}
 	for f in headers.Append(s) {
-		fs.WriteFileMode(n.files, dir+"/"+f.Name, f.Bytes.Text(), fs.Private()) catch {
+		fs.Writes.WriteFileMode(dir+"/"+f.Name, f.Bytes.Text(), fs.Private()) catch {
 		case fs.NotFound | fs.Denied | fs.Failed:
 			return refuse(path, obs.StoreFailed{Path: dir + "/" + f.Name, Reason: "cannot write it"})
 		}
 	}
-	let paths = match os.Getenv(n.process, "PATH") {
-	case Some[string] as p:
-		p.Value
-	case None:
-		"/usr/bin:/bin"
-	}
 	let cmd = exec.New("cc", nativert.FreestandingFlags().Append("-c").Append("-o").Append(s.Name+".o").Append(s.Name)).WithEnv("PATH", paths).WithDir(dir)
-	let r = n.runner.Run(cmd) catch {
+	let r = runner.Run(cmd) catch {
 	case exec.NotFound | exec.Denied | exec.Failed:
-		return refuse(path, obs.NotLowered{Path: path, Reason: "no C compiler (cc) on the PATH to compile compiler/nativert's " + s.Name, Fix: "install a C compiler; the native route compiles its runtime once"})
+		return refuse(path, obs.NotLowered{Path: path, Reason: "no C compiler (cc) on the PATH to compile compiler/nativert's " + s.Name, Fix: "linux/amd64, linux/arm64 and darwin/arm64 link compiler/nativert's prebuilt runtime and need none; elsewhere install a C compiler, which compiles the runtime once"})
 	}
 	if r.Status != 0 {
 		return refuse(path, obs.NotLowered{Path: path, Reason: "cc " + s.Name + ": " + r.Stderr, Fix: "the runtime's C must compile with this host's cc"})

@@ -336,6 +336,22 @@
       "killers": [
         "examples:signup-form"
       ]
+    },
+    {
+      "name": "signup-form-checked-overwrites-invalid-email",
+      "origin": "wf10 EXAMPLES-SIGNUP-FORM-EXHAUSTIVE-VERDICT-AND-SIGNAL-LAW",
+      "file": "examples/signup-form/subscribe/form.ergo",
+      "from": "\t\tcase Unchecked, Valid[Email], Invalid[EmailWhy]:\n\t\t\tmachines.Ignore\n",
+      "to": "\t\tcase Unchecked, Valid[Email], Invalid[EmailWhy]:\n\t\t\tmachines.Stay[Form]{Next: Form{..f, Stage: Refused}}\n",
+      "rule": "A check's answer settles only a Checking email; for any other verdict it is ignored (law StaleCheckedSignalIsIgnoredWhenNotChecking).",
+      "anchor": {
+        "tests": [
+          "examples:signup-form"
+        ]
+      },
+      "killers": [
+        "examples:signup-form"
+      ]
     }
   ]
 }

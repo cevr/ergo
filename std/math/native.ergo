@@ -1111,15 +1111,68 @@ func pureGo(x float64, y float64) string {
 	"\(bitText(math.Sin(x))) \(bitText(math.Cos(x))) \(bitText(math.Tan(x))) \(bitText(math.Atan(x))) \(bitText(math.Asin(x))) \(bitText(math.Acos(x))) \(bitText(math.Atan2(x, y))) \(bitText(math.Cbrt(x))) \(bitText(math.Mod(x, y)))"
 }
 
+// goFuses is the witness for PureElementaryAgreesWithGo's halves: Go's
+// Tan at a fixed input, read from Go alone (never from a pure body, so a
+// mutant of tanBody cannot switch halves). At 0.7853981633974483 the
+// unfused final z + z*(zz*(num/den)) gives Tan bits 4607182418800017408
+// and arm64 Go's fused form (one rounding in that multiply-add) gives a
+// different number.
+func goFuses() bool { bitsOf(math.Tan(0.7853981633974483)) != uint64(4607182418800017408) }
+
+// withinUlps is ulps(a, b) <= limit (both NaN is 0 ulps, one NaN is not).
+func withinUlps(a float64, b float64, limit uint64) bool { ulps(a, b) <= limit }
+
+// withinAbs is |a - b| <= 1e-8, both NaN passing and one NaN failing.
+func withinAbs(a float64, b float64) bool {
+	if isNaN(a) || isNaN(b) {
+		return isNaN(a) && isNaN(b)
+	}
+	abs(a-b) <= 1.0e-8
+}
+
 // PureElementaryAgreesWithGo: Sin, Cos, Tan, Atan, Asin, Acos, Atan2,
-// Cbrt and Mod, which Go computes in portable Go on every target, equal
-// Go's bit for bit (any NaN is NaN), at the edges above, the infinities,
-// NaN and drawn values of every scale.
+// Cbrt and Mod, which Go computes in portable Go on every target, at the
+// edges above, the infinities, NaN and drawn values of every scale (any
+// NaN is NaN). Go's spec lets a compiler fuse x*y + z into one rounding;
+// arm64's does (FMADDD everywhere), amd64 below v3 does not, so Go's own
+// bits for seven of the nine depend on the machine while the pure bodies
+// are the unfused IEEE evaluation, the same bits on every architecture.
+// The law therefore has two halves, chosen by goFuses() reading Go alone:
+// where Go is unfused, bit equality for all nine, as before; where Go
+// fuses, Cbrt and Mod stay bit-equal and Sin, Cos, Atan, Atan2 and Tan
+// are within 4 ulp (measured over 120000 drawn-scale inputs and 400000
+// targeted near +-1 and the pi/4 multiples: at most 1 ulp for Sin, Cos,
+// Atan and Atan2 and 2 for Tan, the margin stated here), and Asin and
+// Acos are within an absolute 1e-8: Go's sqrt(1 - x*x) rounds the
+// product (error at most 2^-54 in 1 - x*x), which cancels into a result
+// error of at most 2^-54 / (2 sqrt(1 - x*x)), about 3e-9 at the worst
+// argument, where the fused form computes the same root with one
+// rounding (measured at most about 1.3e-13 on the probes above).
 law PureElementaryAgreesWithGo(f float64, k int, g float64, m int) {
 	let x = drawn(f, k)
 	let y = drawn(g, m)
-	assert pureBody(x, y) == pureGo(x, y)
+	if goFuses() {
+		assert "\(withinUlps(sinBody(x), math.Sin(x), uint64(4))) \(withinUlps(cosBody(x), math.Cos(x), uint64(4))) \(withinUlps(tanBody(x), math.Tan(x), uint64(4))) \(withinUlps(atanBody(x), math.Atan(x), uint64(4))) \(withinAbs(asinBody(x), math.Asin(x))) \(withinAbs(acosBody(x), math.Acos(x))) \(withinUlps(atan2Body(x, y), math.Atan2(x, y), uint64(4)))" == "true true true true true true true"
+		assert "\(bitText(cbrtBody(x))) \(bitText(modBody(x, y)))" == "\(bitText(math.Cbrt(x))) \(bitText(math.Mod(x, y)))"
+	} else {
+		assert pureBody(x, y) == pureGo(x, y)
+	}
 	true
+}
+
+// PureBodiesKeepTheirUnfusedBits: the pure bodies' exact bits at inputs
+// where Go's fused form parts from them, the same numbers on arm64 and
+// amd64 (measured on arm64; the unfused half of the law above is what
+// linux/amd64 still owes a run of).
+test PureBodiesKeepTheirUnfusedBits {
+	assert bitText(tanBody(0.7853981633974483)) == "4607182418800017408"
+	assert bitText(tanBody(-2.356194490192345)) == "4607182418800017408"
+	assert bitText(asinBody(-0.9999999776357867)) == "13833124141308837527"
+	assert bitText(acosBody(0.9999999801691731)) == "4551479448446558208"
+	assert bitText(sinBody(-745.1332191019412)) == "4603079392638113726"
+	assert bitText(cosBody(-1.2184809261461712e+283)) == "13827764726040896754"
+	assert bitText(atanBody(0.315599)) == "4599178723511342068"
+	assert bitText(atan2Body(0.612604, 0.939342)) == "4603380427826382398"
 }
 
 // ulpOf is the spacing of the floats at f's binade (2^-1074 in the

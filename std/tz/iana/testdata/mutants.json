@@ -1,0 +1,15 @@
+{
+  "about": "Mutants of std tz/iana, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "tz-iana-law-draws-law-zone-reads-another-name",
+      "origin": "wf10 STD-TZ-LAW-ORACLE-HAS-ERGO-ROWS",
+      "file": "std/tz/iana/iana.ergo",
+      "decl": "LawDrawsAreIanas#law",
+      "from": "\tTZif(name) == tzif(name)\n",
+      "to": "\tTZif(name) == tzif(copy[(int(pick)+1)%copy.Len()])\n",
+      "rule": "LawDrawsAreIanas holds a drawn name's TZif bytes equal on std's copy (TZif) and on the Ergo body both rows name (tzif); a body that reads another name's zone breaks it.",
+      "killers": ["std/tz/iana:law:LawDrawsAreIanas"]
+    }
+  ]
+}

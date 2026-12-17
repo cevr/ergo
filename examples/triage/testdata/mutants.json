@@ -54,7 +54,7 @@
       "origin": "wf10 CONSTRAINTS C5b",
       "file": "examples/triage/entry/host.ergo",
       "from": "func Hash(_ HostCase, host string) uint64 { maps.Hash(strings.ToLower(host)) }",
-      "to": "func maps.Hash(_ HostCase, host string) uint64 { hash(host) }",
+      "to": "func Hash(_ HostCase, host string) uint64 { maps.Hash(hash(host)) }",
       "rule": "HostCase hashes the form its Equal compares (law Hashing.EqualKeysHashEqual; case count).",
       "anchor": {
         "tests": [
@@ -79,6 +79,17 @@
       },
       "killers": [
         "examples:triage"
+      ]
+    },
+    {
+      "name": "triage-entry-parse-accepts-three-fields",
+      "origin": "wf10 W1215S",
+      "file": "examples/triage/entry/entry.ergo",
+      "from": "\tif fields.Len() != 2 {",
+      "to": "\tif fields.Len() < 2 {",
+      "rule": "Parse refuses a line of more than two fields, a known severity first, as Bad (law ParseReadsASeverityAndAHostAndRefusesAnyOtherShape).",
+      "killers": [
+        "examples/triage/entry:law:ParseReadsASeverityAndAHostAndRefusesAnyOtherShape"
       ]
     }
   ]

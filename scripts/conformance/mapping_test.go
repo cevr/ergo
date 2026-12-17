@@ -143,12 +143,6 @@ var committedClaims = []string{
 	"./internal/stage0/lower TestFilepathRuns effect.path.join-posix",
 	"./internal/stage0/lower TestFlagMatchesGo effect.cli.options-interleaved-with-operands",
 	"./internal/stage0/lower TestQueuePollRuns effect.queue.poll-option",
-	"./internal/stage0/lower TestRandEffectCases effect.random.choice-empty",
-	"./internal/stage0/lower TestRandEffectCases effect.random.choice-seed",
-	"./internal/stage0/lower TestRandEffectCases effect.random.next-boolean-seed",
-	"./internal/stage0/lower TestRandEffectCases effect.random.next-in-unit",
-	"./internal/stage0/lower TestRandEffectCases effect.random.shuffle-copy",
-	"./internal/stage0/lower TestRandEffectCases effect.random.shuffle-seed",
 	"./internal/stage0/lower TestStdSlicesEffectCases effect.array.filter",
 	"./internal/stage0/lower TestStdSlicesEffectCases effect.array.map",
 	"./internal/stage0/lower TestStdSlicesEffectCases effect.array.reduce",
@@ -156,9 +150,20 @@ var committedClaims = []string{
 	"./internal/stage0/lower TestStdTextRuns2 effect.number.parse",
 	"./internal/stage0/lower TestStdTextRuns2 effect.string.lines-with-separators",
 	"./internal/stage0/lower TestStdTextRuns2 effect.string.replace-all",
-	"./internal/stage0/lower TestTimeEffectCases effect.test-clock.admitted-fork",
-	"./internal/stage0/lower TestTimeEffectCases effect.test-clock.delays-until-adjusted",
-	"./internal/stage0/lower TestTimeEffectCases effect.test-clock.multiple-sleeps",
+	"std/rand BooleansDrawAsGo effect.random.next-boolean-seed",
+	"std/rand ChoiceDrawsAsGo effect.random.choice-empty",
+	"std/rand ChoiceDrawsAsGo effect.random.choice-seed",
+	"std/rand DrawsAreInUnit effect.random.next-in-unit",
+	"std/rand ShuffleDrawsAsGo effect.random.shuffle-copy",
+	"std/rand ShuffleDrawsAsGo effect.random.shuffle-seed",
+	"std/task SleepAdvancesNow effect.test-clock.admitted-fork",
+	"std/task SleepAdvancesNow effect.test-clock.delays-until-adjusted",
+	"std/task SleepAdvancesNow effect.test-clock.multiple-sleeps",
+	"std/testing StopAfterStopsAtD effect.test-clock.delays-until-adjusted",
+	"std/testing StopAfterStopsAtD effect.test-clock.multiple-sleeps",
+	"std/time AdvanceSumsItsSteps effect.test-clock.multiple-sleeps",
+	"std/time Timeline.AdvanceMovesRead effect.test-clock.admitted-fork",
+	"std/time Timeline.AdvanceMovesRead effect.test-clock.delays-until-adjusted",
 }
 
 // The committed mapping is valid at the repository, and its claims are
@@ -173,7 +178,7 @@ func TestCommittedMappingClaims(t *testing.T) {
 	}
 	var got []string
 	for _, claim := range claims {
-		got = append(got, claim.test.pkg+" "+claim.test.name+" "+claim.caseID)
+		got = append(got, claim.test.key()+" "+claim.test.name+" "+claim.caseID)
 	}
 	if !slices.Equal(got, committedClaims) {
 		t.Fatalf("claims = %q, want %q", got, committedClaims)
@@ -210,8 +215,8 @@ func TestEvidenceTestMustNameItsCase(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []evidenceClaim{
-		{evidenceTest{"./alpha", "TestOne"}, first}, {evidenceTest{"./alpha", "TestOne"}, second},
-		{evidenceTest{"./alpha", "TestTwo"}, first}, {evidenceTest{"./beta/deep", "TestThree"}, second},
+		{evidenceTest{kind: goEvidence, pkg: "./alpha", name: "TestOne"}, first}, {evidenceTest{kind: goEvidence, pkg: "./alpha", name: "TestOne"}, second},
+		{evidenceTest{kind: goEvidence, pkg: "./alpha", name: "TestTwo"}, first}, {evidenceTest{kind: goEvidence, pkg: "./beta/deep", name: "TestThree"}, second},
 	}
 	slices.SortFunc(want, func(a, b evidenceClaim) int {
 		if a.test != b.test {
@@ -229,8 +234,8 @@ func TestEvidenceTestMustNameItsCase(t *testing.T) {
 // one of another test, fails; claims of other packages are not its.
 func TestClaimsMustRunAndPass(t *testing.T) {
 	t.Parallel()
-	claim := evidenceClaim{evidenceTest{"./alpha", "TestOne"}, "effect.a"}
-	elsewhere := evidenceClaim{evidenceTest{"./beta", "TestOne"}, "effect.b"}
+	claim := evidenceClaim{evidenceTest{kind: goEvidence, pkg: "./alpha", name: "TestOne"}, "effect.a"}
+	elsewhere := evidenceClaim{evidenceTest{kind: goEvidence, pkg: "./beta", name: "TestOne"}, "effect.b"}
 	event := func(action, test string) string {
 		return `{"Action":"` + action + `","Test":"` + test + `","Output":"` + action + ` ` + test + `\n"}` + "\n"
 	}
@@ -253,6 +258,115 @@ func TestClaimsMustRunAndPass(t *testing.T) {
 		if c.name == "pass" && out.String() != "output TestOne/effect.a\n" {
 			t.Errorf("output text = %q", out.String())
 		}
+	}
+}
+
+// ergoEntry is one Ergo evidence pointer with its targets; the name is the
+// Ergo test or law the .ergo file declares.
+func ergoEntry(file, test string, targets ...string) any {
+	values := make([]any, len(targets))
+	for i, target := range targets {
+		values[i] = target
+	}
+	return map[string]any{"file": file, "test": test, "targets": values}
+}
+
+// ergoEvidenceFixture is the pending mapping with its first case backed by a
+// test and a member law of a tracked .ergo file in a std module of a
+// temporary Git repository.
+func ergoEvidenceFixture(t *testing.T) (map[string]any, string) {
+	t.Helper()
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{
+		"std/ergo.mod": "module std\n",
+		"outside.ergo": "test ManualRuns {\n\tassert true\n}\n",
+		"std/time/clock.ergo": "test ManualRuns {\n\tassert true\n}\n\n" +
+			"type Timeline {\n\tRead() int,\n\n\tlaw AdvanceMovesRead(n int) {\n\t\tn == n\n\t},\n}\n",
+	})
+	fixtureGit(t, root, "init", "-q")
+	fixtureGit(t, root, "add", ".")
+	return pendingMapping(t), root
+}
+
+// An Ergo evidence entry names a test or law the .ergo file declares, as a
+// tracked file of an Ergo module. A missing declaration, an untracked file, a
+// file in no module and the wrong targets are refused, while ["go", "ergo"]
+// and a law qualified by its type are accepted.
+func TestErgoEvidenceMustBeDeclared(t *testing.T) {
+	t.Parallel()
+	value, root := ergoEvidenceFixture(t)
+	for _, c := range []struct {
+		name, file, test string
+		targets          []string
+		ok               bool
+	}{
+		{"test", "std/time/clock.ergo", "ManualRuns", []string{"ergo"}, true},
+		{"qualified law", "std/time/clock.ergo", "Timeline.AdvanceMovesRead", []string{"go", "ergo"}, true},
+		{"missing declaration", "std/time/clock.ergo", "ManualDies", []string{"ergo"}, false},
+		{"go targets only", "std/time/clock.ergo", "ManualRuns", []string{"go"}, false},
+		{"extra target", "std/time/clock.ergo", "ManualRuns", []string{"go", "ergo", "other"}, false},
+		{"not a module", "outside.ergo", "ManualRuns", []string{"ergo"}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			backed := copyMapping(value)
+			mappingCase(backed, 0)["status"] = "covered"
+			mappingCase(backed, 0)["evidence"] = []any{ergoEntry(c.file, c.test, c.targets...)}
+			_, claims, err := validateMapping(backed, root)
+			if (err == nil) != c.ok {
+				t.Fatalf("validate = %v, want ok %t", err, c.ok)
+			}
+			if !c.ok {
+				return
+			}
+			want := evidenceClaim{evidenceTest{kind: ergoEvidence, pkg: "./time", name: c.test, module: "std"}, caseID(backed, 0)}
+			if !slices.Contains(claims, want) {
+				t.Fatalf("claims = %v, want %v", claims, want)
+			}
+		})
+	}
+	untracked := "std/time/extra.ergo"
+	writeFiles(t, root, map[string]string{untracked: "test ManualExtra {\n\tassert true\n}\n"})
+	backed := copyMapping(value)
+	mappingCase(backed, 0)["status"] = "covered"
+	mappingCase(backed, 0)["evidence"] = []any{ergoEntry(untracked, "ManualExtra", "ergo")}
+	if _, _, err := validateMapping(backed, root); err == nil {
+		t.Fatal("an untracked .ergo evidence file was accepted")
+	}
+}
+
+// checkErgoClaimsRan passes a run only when an ok line names the claimed test
+// or law: a failed, skipped or absent line, or one whose name only starts
+// with the claimed name, fails it; output reaches the caller as it ran.
+func TestErgoClaimsMustRunAndPass(t *testing.T) {
+	t.Parallel()
+	claim := func(name string) evidenceClaim {
+		return evidenceClaim{evidenceTest{kind: ergoEvidence, pkg: "./time", name: name, module: "std"}, "effect.test-clock.admitted-fork"}
+	}
+	elsewhere := evidenceClaim{evidenceTest{kind: ergoEvidence, pkg: "./rand", name: "ShufflePermutes", module: "std"}, "effect.random.shuffle-seed"}
+	for _, c := range []struct {
+		name, claimed, output string
+		ok                    bool
+	}{
+		{"law", "AdvanceMovesRead", "ok law Timeline.AdvanceMovesRead under atEpoch (100 cases)\nPASS (1 tests)\n", true},
+		{"test", "ManualRuns", "ok test ManualRuns (100 cases)\nPASS (1 tests)\n", true},
+		{"proved", "AdvanceMovesRead", "ok law Timeline.AdvanceMovesRead (proved: 1 case)\n", true},
+		{"fail", "AdvanceMovesRead", "FAIL law Timeline.AdvanceMovesRead: assert failed\nFAIL (1 of 1 tests)\n", false},
+		{"absent", "AdvanceMovesRead", "ok law Timeline.AdvanceMovesReadExtra (100 cases)\n", false},
+		{"skipped", "AdvanceMovesRead", "skip law Timeline.AdvanceMovesRead: later\nPASS (1 tests)\n", false},
+	} {
+		var out strings.Builder
+		err := checkErgoClaimsRan(strings.NewReader(c.output), &out, "./time", c.claimed, []evidenceClaim{claim(c.claimed), elsewhere})
+		if (err == nil) != c.ok {
+			t.Errorf("%s: err = %v, want ok %t", c.name, err, c.ok)
+		}
+		if out.String() != c.output {
+			t.Errorf("%s: output = %q, want %q", c.name, out.String(), c.output)
+		}
+	}
+	// A claim of another package is not satisfied by this package's run.
+	var out strings.Builder
+	if err := checkErgoClaimsRan(strings.NewReader("ok law Timeline.AdvanceMovesRead (1 cases)\n"), &out, "./rand", "ShufflePermutes", []evidenceClaim{elsewhere}); err == nil {
+		t.Fatal("a claim of ./rand passed on a run that never printed it")
 	}
 }
 
@@ -312,7 +426,7 @@ func TestEvidenceInAnyPackageRunsPerPackage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []evidenceTest{{"./alpha", "TestOne"}, {"./alpha", "TestTwo"}, {"./beta/deep", "TestThree"}}
+	want := []evidenceTest{{kind: goEvidence, pkg: "./alpha", name: "TestOne"}, {kind: goEvidence, pkg: "./alpha", name: "TestTwo"}, {kind: goEvidence, pkg: "./beta/deep", name: "TestThree"}}
 	if !slices.Equal(tests, want) {
 		t.Fatalf("evidence tests = %v, want %v", tests, want)
 	}

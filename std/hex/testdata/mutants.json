@@ -20,7 +20,7 @@
       "file": "std/hex/hex.ergo",
       "decl": "Digit",
       "from": "\t\tint(c-'a') + 10",
-      "to": "\t\tint(c-'a')",
+      "to": "\t\tint(c - 'a')",
       "rule": "a is ten.",
       "killers": [
         "std/hex:law:DigitReadsEncode"

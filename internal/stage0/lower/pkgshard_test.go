@@ -145,8 +145,11 @@ func (f importerFunc) Import(path string) (*types.Package, error) { return f(pat
 // names only exported names of another package (a law of the root, run
 // from main in the test build, calls a function of the root returning its
 // unexported record: JL's looseRepair, SHARD-PRIVATE).
+// The root's main.go declares func main though a record field named main
+// crosses packages (the interp package's Machine.main: the shards test
+// build declared Xmain, and its link failed).
 // TestSplitLoweringAgrees runs the same shards. Mutants:
-// ft9-shard-scc-split, ft9-shard-order-source,
+// shard-renames-the-go-main, ft9-shard-scc-split, ft9-shard-order-source,
 // ft9-shard-root-reach-dropped, split-forward-signature-private.
 func TestShardsTypecheck(t *testing.T) {
 	for _, seed := range []uint64{1, 2, 3, 4, 5, 6} {
@@ -181,8 +184,33 @@ func TestShardsTypecheck(t *testing.T) {
 				}
 				t.Fatalf("seed %d tests=%v shards=%v: the split module does not type-check:\n%s\n%s", seed, tests, c.sh != nil, firstLines(strings.Join(errs, "\n"), 20), src.String())
 			}
+			if !declaresGoMain(t, files) {
+				t.Fatalf("seed %d tests=%v shards=%v: the root main.go declares no func main (a record field named main crossed packages and renamed the entry)", seed, tests, c.sh != nil)
+			}
 		}
 	}
+}
+
+// declaresGoMain reports whether the module's root main.go declares the
+// Go entry, func main with no receiver, which go/types does not ask of a
+// package main.
+func declaresGoMain(t *testing.T, files []File) bool {
+	t.Helper()
+	for _, f := range files {
+		if f.Path != "main.go" {
+			continue
+		}
+		af, err := parser.ParseFile(token.NewFileSet(), f.Path, f.Data, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatalf("main.go does not parse: %v", err)
+		}
+		for _, d := range af.Decls {
+			if fd, ok := d.(*ast.FuncDecl); ok && fd.Recv == nil && fd.Name.Name == "main" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // TestShardCutFollowsCost counts the shards of a synthetic package: 20

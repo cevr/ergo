@@ -1,0 +1,27 @@
+{
+  "about": "The heap's one allocation counter (std testing/allocs, MX-P3 F6): its authority and its count.",
+  "mutants": [
+    {
+      "name": "f6-counter-ambient-free",
+      "origin": "wf10 lawffi MX-P3 F6; moved by STD-ALLOCATION-COUNTER-HAS-ONE-HOME r1",
+      "file": "std/testing/allocs/allocs.ergo",
+      "decl": "New",
+      "from": "func New() Counter needs TestAmbient { Counter{folder: TestFolder()} }",
+      "to": "func New() Counter { Counter{folder: \"\"} }",
+      "rule": "rows.md Test's ambient (F6): the allocation counter reads the host's heap counters, so only the test's ambient makes it; a main that makes one is S102.",
+      "anchor": {"tests": ["std/testing/allocs:law:made.CarriesTheTestFolder"]},
+      "killers": ["std/testing/allocs:law:made.CarriesTheTestFolder"]
+    },
+    {
+      "name": "testing-allocs-always-zero",
+      "origin": "wf10 STD-TESTING-ALLOCS-PER-RUN-HAS-A-NATIVE-ROW r1; moved by STD-ALLOCATION-COUNTER-HAS-ONE-HOME r1",
+      "file": "std/testing/allocs/allocs.ergo",
+      "decl": "PerRun",
+      "from": "func PerRun(c Counter, runs int, f func()) int { allocsPerRun(runs, f) }",
+      "to": "func PerRun(c Counter, runs int, f func()) int { 0 }",
+      "rule": "allocs.Allocs.PerRun counts allocations (not a constant 0, which Allocs.EmptyCallIsZero alone would admit).",
+      "anchor": {"tests": ["std/testing/allocs:AllocatingCallIsCounted"]},
+      "killers": ["std/testing/allocs:AllocatingCallIsCounted"]
+    }
+  ]
+}

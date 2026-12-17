@@ -1,0 +1,68 @@
+// The native route's bodies of the context reads (runtime/v1, context.go;
+// std/native.externs). nb2 passes them the running task's context values
+// as one chain, package, key, text, … outermost first, and the reading
+// package, ahead of the extern's own arguments, as the Go bodies take the
+// task and the package (compiler/nb2/fromcheck, context.ergo).
+
+// contextBoundBody is ContextBound over chain: whether key is bound in pkg.
+func contextBoundBody(chain []string, pkg string, key string) bool { contextAt(chain, pkg, key) >= 0 }
+
+// contextValueBody is ContextValue over chain: the innermost text of key
+// in pkg, or "".
+func contextValueBody(chain []string, pkg string, key string) string {
+	let i = contextAt(chain, pkg, key)
+	if i < 0 { "" } else { chain[i+2] }
+}
+
+// contextPairsBody is ContextPairs over chain: key, text, … of pkg's
+// bindings, outermost first, a shadowed one left out (each key at its
+// innermost binding's place, as contextOf orders them).
+func contextPairsBody(chain []string, pkg string) []string {
+	let mut out = []string{}
+	let mut i = 0
+	for i+2 < chain.Len() {
+		if chain[i] == pkg && contextAt(chain, pkg, chain[i+1]) == i {
+			out = out.Append(chain[i+1])
+			out = out.Append(chain[i+2])
+		}
+		i = i + 3
+	}
+	out
+}
+
+// contextAt is the index of the innermost triple of key in pkg, or -1.
+func contextAt(chain []string, pkg string, key string) int {
+	let mut i = chain.Len() - 3
+	for i >= 0 {
+		if chain[i] == pkg && chain[i+1] == key {
+			return i
+		}
+		i = i - 3
+	}
+	-1
+}
+
+// ContextBodiesReadTheTask: over a chain that holds the annotations in
+// force here (as package here) and a binding of another package, the
+// bodies give what the task's own context reads give.
+law ContextBodiesReadTheTask(key string, other string, a string, b string) {
+	with Annotate(key, a) {
+		with Annotate(other, b) {
+			let chain = []string{"here", key, a, "there", key, "elsewhere", "here", other, b}
+			let unbound = key + other + "#"
+			contextBoundBody(chain, "here", key) == contextBound(key) && contextValueBody(chain, "here", key) == contextValue(key) && contextValueBody(chain, "here", other) == contextValue(other) && samePairs(contextPairsBody(chain, "here"), contextPairs()) && contextBoundBody(chain, "here", unbound) == contextBound(unbound) && contextValueBody(chain, "here", unbound) == contextValue(unbound)
+		}
+	}
+}
+
+func samePairs(a []string, b []string) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i, x in a {
+		if x != b[i] {
+			return false
+		}
+	}
+	true
+}

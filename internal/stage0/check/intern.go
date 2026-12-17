@@ -92,6 +92,9 @@ type typeTable struct {
 	// work counts every step charged, with or without a counter attached
 	// (the tests' measure of a catch's row work, round 14 review M1).
 	work int
+	// free counts the open unbudgeted spans: work an observer does
+	// (ergo fix's old-rule probe) is charged to the running lookup only.
+	free int
 }
 
 // nodeKey is one node of a type: its constructor and its children's ids.
@@ -189,6 +192,12 @@ func (tab *typeTable) charge(w int) {
 	if !tab.limitSet {
 		tab.start()
 	}
+	if tab.free > 0 {
+		if !tab.out && tab.b != nil {
+			tab.b.charge(w)
+		}
+		return
+	}
 	if tab.c != nil && tab.c.fn != nil && tab.c.fn.fn != nil {
 		f := tab.c.fn.fn
 		if tab.lastFn != nil && tab.lastFn != f && fnBefore(f, tab.lastFn) {
@@ -224,6 +233,15 @@ func (tab *typeTable) charge(w int) {
 			tab.refusedCur = tab.c.cur
 		}
 	}
+}
+
+// unbudgeted opens a span whose work is charged to no type budget (only to
+// the running lookup), and returns the function that closes it. A
+// package's verdict is the same whether ergo fix observes its check or
+// not.
+func (tab *typeTable) unbudgeted() func() {
+	tab.free++
+	return func() { tab.free-- }
 }
 
 // attach makes b the counter of the identity work that follows, and returns

@@ -285,10 +285,12 @@ func (c *checker) lawContext(law *Law, w *Context, cap *Named) (LawContext, bool
 	fact.Acquired = c.acquire(w, fact.Entries, c.contextOwners.of)
 	lc := LawContext{Context: w, With: fact, Params: params}
 	lc.Unrun = c.lawRelease(fact)
-	if c.readContextHeader(w); lc.Unrun == "" && !w.needs.Empty() {
-		// A case provides no capability from a with site
-		// (contextneeds.go): only TestAmbient, the runner's.
-		lc.Unrun = "context " + w.Name + " needs " + rowText(w.needs) + " from the with site that builds it, which a law case does not provide"
+	if c.readContextHeader(w); lc.Unrun == "" {
+		// A case provides the harness's capabilities to the build and
+		// nothing from a with site (contextneeds.go, lawCaseProvides).
+		if left := c.lawCaseLeft(w.needs); !left.Empty() {
+			lc.Unrun = "context " + w.Name + " needs " + rowText(left) + " from the with site that builds it, which a law case does not provide"
+		}
 	}
 	if lc.Unrun == "" && !w.fails.Empty() && law.Decl.Rewrite != nil {
 		// A case whose build fails is a failed case (FALLIBLE-CONTEXT,

@@ -110,9 +110,9 @@ func TestFormatIdempotent(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, dir := range []string{"decided", "edge"} {
-		paths, _ := filepath.Glob(filepath.Join("..", "stage0", "syntax", "testdata", dir, "*.ergo"))
+		paths, _ := filepath.Glob(filepath.Join("..", "..", "conformance", "check", "syntax", dir, "*.ergo"))
 		if len(paths) == 0 {
-			t.Fatalf("no syntax/testdata/%s fixtures", dir)
+			t.Fatalf("no conformance/check/syntax/%s fixtures", dir)
 		}
 		for _, p := range paths {
 			data, err := os.ReadFile(p)

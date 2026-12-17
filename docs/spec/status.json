@@ -16,7 +16,7 @@
       "file": "diagnostics.md",
       "heading": "Diagnostics",
       "status": "implemented",
-      "text": ": S001 by the parser `internal/stage0/syntax`, and the other codes by the checker `internal/stage0/check`, which `ergo check` and `ergo diagnostics` run. The checker's code table (`internal/stage0/check/codes.go`) mirrors this page; a test keeps the table, the emitted codes and the rows below in step. `ergo build` and `ergo run` run the checker first, then lower the checked program from the checker's output (`internal/stage0/lower`, check-v1); a form the lowering does not lower yet is refused at build with S109 naming the ticket or stage that owns it, at its position, and nothing is written (`internal/stage0front`). The checker's fixtures are in `internal/stage0/check/testdata/fixtures`; the prototype's fixtures (first line `// want CODE`) keep their outcome except the changes [the parity table](../../internal/stage0/check/testdata/parity.overrides) lists. The main compiler maps each rule to a code in its EF registry (README Gap 18).",
+      "text": ": S001 by the parser `internal/stage0/syntax`, and the other codes by the checker `internal/stage0/check`, which `ergo check` and `ergo diagnostics` run. The checker's code table (`internal/stage0/check/codes.go`) mirrors this page; a test keeps the table, the emitted codes and the rows below in step. `ergo build` and `ergo run` run the checker first, then lower the checked program from the checker's output (`internal/stage0/lower`, check-v1); a form the lowering does not lower yet is refused at build with S109 naming the ticket or stage that owns it, at its position, and nothing is written (`internal/stage0front`). The checker's fixtures are in `conformance/check/accept/check/fixtures`; the prototype's fixtures (first line `// want CODE`) keep their outcome except the changes [the parity table](../../internal/stage0/check/testdata/parity.overrides) lists. The main compiler maps each rule to a code in its EF registry (README Gap 18).",
       "witnesses": [
         "cmd/ergo:TestCheckAndDiagnosticsReportLocatedSketchCodes",
         "cmd/ergo:TestCheckerFixtures"
@@ -28,7 +28,6 @@
       "status": "partly implemented",
       "text": ": the clauses `given`, `gives` and `keeps`, and a `where` after a record type, parse and format cleanly (`internal/stage0/syntax/facts_syntax_test.go`), and the checker refuses each with S109 (`internal/stage0/check/facts_syntax_test.go`).",
       "witnesses": [
-        "internal/stage0/syntax:TestFactClausesParseAndFormatRoundTrip",
         "internal/stage0/check:TestFactsSyntaxS109Gate"
       ]
     },
@@ -137,7 +136,6 @@
       "text": ": the fact tables (SEMTOOLS SEM0), `Reader` (`Describe`, `Symbols`, `Symbol`, `References`), its providers `Index` and `Scan`, and `ergo code` (SEM1); `Planner`, `Writer` and the `Checker` and `Files` seams with their memory providers `Model` and `Disk` (SEM4a); `Rename` with the proof `Alpha` and the refusals `NameTaken`, `OutsideWorkspace` and `Capture`, over `Model` (SEM5's core); `Calls` and `Api`, a plan's contract impact, `ergo code calls|api`, and `ergo inspect api` as a view of `Api` (SEM2a); `Reach` and `MachineOf`, `ergo code reach|machine-of`, and `ergo inspect machine` as a view of `MachineOf` (SEM2b); `Reach` of a failure and of a provider, and `ergo inspect machine --json` (SEM2c, SEM2d, SEM2e). The server on `ergo dev`, MCP and HTTP (SEM3), the product `Checker` and `Files`, `ergo code plan|apply` and `ergo fix` on plans (SEM4b, after README Gap 17; with them rename covers parameters, locals, variants, laws and tests), patterns (SEM6) and rewrites (SEM7) are designed (`semtools/plan.md` of the wf10 run).",
       "witnesses": [
         "cmd/ergo:TestCodeAnswersAgreeWithTheTables",
-        "internal/stage0/lower:TestStdCodeLawsRun",
         "internal/stage0/facts:TestTablesAgreeWithScan"
       ]
     }
@@ -641,7 +639,6 @@
       "cell": "Partly implemented: the clauses and a `where` after a record type parse and format cleanly (`internal/stage0/syntax/facts_syntax_test.go`); the checker refuses each with S109 (`internal/stage0/check/facts_syntax_test.go`)",
       "section": "[facts](facts.md)",
       "witnesses": [
-        "internal/stage0/syntax:TestFactClausesParseAndFormatRoundTrip",
         "internal/stage0/check:TestFactsSyntaxS109Gate"
       ]
     },

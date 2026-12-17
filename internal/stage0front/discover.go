@@ -35,6 +35,13 @@ func DiscoverPackages(dir string) ([]PackageTarget, error) { return DiscoverPack
 // request's Recorder, so a new or removed package folder is an input);
 // nil reads the host. It lists folders in name order.
 func DiscoverPackagesThrough(fsys FS, dir string) ([]PackageTarget, error) {
+	return discoverPackages(fsys, dir, nil)
+}
+
+// discoverPackages is DiscoverPackagesThrough reading each file's tree
+// through parsed, the parsed files of a session (CheckSession.
+// DiscoverPackages), or parsing it with nil.
+func discoverPackages(fsys FS, dir string, parsed *CheckCache) ([]PackageTarget, error) {
 	if fsys == nil {
 		fsys = hostFS{}
 	}
@@ -49,9 +56,9 @@ func DiscoverPackagesThrough(fsys FS, dir string) ([]PackageTarget, error) {
 	if root, err := IsWorkspaceRoot(fsys, abs); err != nil {
 		return nil, err
 	} else if root {
-		return discoverWorkspacePackages(fsys, dir, abs)
+		return discoverWorkspacePackages(fsys, dir, abs, parsed)
 	}
-	return discoverModulePackages(fsys, dir, abs)
+	return discoverModulePackagesIn(fsys, dir, abs, parsed)
 }
 
 // discoverWorkspacePackages is DiscoverPackages at the workspace root abs:
@@ -59,7 +66,7 @@ func DiscoverPackagesThrough(fsys FS, dir string) ([]PackageTarget, error) {
 // Workspace.Order. A member with no package of its own adds none; a
 // member whose ergo.mod does not read fails the selection, as one module
 // does.
-func discoverWorkspacePackages(fsys FS, dir, abs string) ([]PackageTarget, error) {
+func discoverWorkspacePackages(fsys FS, dir, abs string, parsed *CheckCache) ([]PackageTarget, error) {
 	ws, err := DiscoverWorkspace(fsys, abs)
 	if err != nil {
 		return nil, err
@@ -73,7 +80,7 @@ func discoverWorkspacePackages(fsys FS, dir, abs string) ([]PackageTarget, error
 		if m.Problem != "" {
 			return nil, errors.New(m.Problem)
 		}
-		pkgs, err := discoverModulePackages(fsys, m.Dir, m.Dir)
+		pkgs, err := discoverModulePackagesIn(fsys, m.Dir, m.Dir, parsed)
 		if errors.Is(err, errNoPackages) {
 			continue
 		}
@@ -94,11 +101,18 @@ var errNoPackages = errors.New("no Ergo packages below this directory")
 // discoverModulePackages is DiscoverPackages in the module that holds abs
 // (dir as the command named it); a nil fsys reads the host.
 func discoverModulePackages(fsys FS, dir, abs string) ([]PackageTarget, error) {
+	return discoverModulePackagesIn(fsys, dir, abs, nil)
+}
+
+// discoverModulePackagesIn is discoverModulePackages reading each file's
+// tree through parsed, a session's parsed files, or parsing it with nil.
+func discoverModulePackagesIn(fsys FS, dir, abs string, parsed *CheckCache) ([]PackageTarget, error) {
 	if fsys == nil {
 		fsys = hostFS{}
 	}
 	l := newLoader(fsys, gobind.Platform{}, abs, "")
 	l.localOnly = true
+	l.parsed = parsed
 	found, err := l.findModule(abs)
 	if err != nil {
 		return nil, err

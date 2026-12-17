@@ -164,3 +164,84 @@ law CmpIsSubSign(x int64, i int, y int64, j int) {
 	let b = dec(y, j)
 	Cmp(a, b) == Sign(try Sub(a, b)) && Cmp(b, a) == -Cmp(a, b)
 }
+
+// parsed is s parsed, or Zero when s is no Decimal: the tests' way to
+// write a coefficient past 64 bits, which New cannot spell.
+func parsed(s string) Decimal {
+	Parse(s) catch {
+	case Malformed, Overflow:
+		Zero()
+	}
+}
+
+func addText(a Decimal, b Decimal) string {
+	let v = Add(a, b) catch {
+	case Overflow:
+		return ""
+	}
+	Text(v)
+}
+
+func subText(a Decimal, b Decimal) string {
+	let v = Sub(a, b) catch {
+	case Overflow:
+		return ""
+	}
+	Text(v)
+}
+
+func mulText(a Decimal, b Decimal) string {
+	let v = Mul(a, b) catch {
+	case Overflow:
+		return ""
+	}
+	Text(v)
+}
+
+func mulOverflows(a Decimal, b Decimal) bool {
+	let _ = Mul(a, b) catch {
+	case Overflow:
+		return true
+	}
+	false
+}
+
+func divText(a Decimal, b Decimal, scale int, mode RoundingMode) string {
+	let v = Div(a, b, scale, mode) catch {
+	case DivideByZero, Overflow:
+		return ""
+	}
+	Text(v)
+}
+
+// AddCarriesIntoHighHalf: (2^64 - 1) + 1 is 2^64: the low half's carry
+// reaches the high half.
+test AddCarriesIntoHighHalf {
+	assert addText(parsed("18446744073709551615"), FromInt(1)) == "18446744073709551616"
+}
+
+// SubBorrowsFromHighHalf: 2^64 - 1 is 2^64 - 1: the low half's borrow
+// reaches the high half.
+test SubBorrowsFromHighHalf {
+	assert subText(parsed("18446744073709551616"), FromInt(1)) == "18446744073709551615"
+}
+
+// AddTakesSignOfLargerMagnitude: 2 + -5 is -3 and -2 + 5 is 3: Add of
+// opposite signs takes the sign of the larger magnitude.
+test AddTakesSignOfLargerMagnitude {
+	assert addText(FromInt(2), FromInt(-5)) == "-3" && addText(FromInt(-2), FromInt(5)) == "3"
+}
+
+// MulCrossTermReachesHighHalf: 10^12 · (2^64 + 10^12) is exact: the
+// cross product of the high half of one coefficient with the low half
+// of the other reaches the high half of the product.
+test MulCrossTermReachesHighHalf {
+	assert mulText(parsed("1000000000000"), parsed("18446745073709551616")) == "18446745073709551616000000000000"
+}
+
+// MulPast128BitsOverflows: (2^64 - 1) · (2^65 - 1) is over 128 bits
+// only through the carry out of the high half, and is Overflow, never
+// the wrapped product.
+test MulPast128BitsOverflows {
+	assert mulOverflows(parsed("18446744073709551615"), parsed("36893488147419103231"))
+}

@@ -182,7 +182,7 @@ func emitCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitte
 	} else if op == mir.OCall {
 		let pts = paramTypes(c.P.Funcs[ins.A])
 		let shape = shapeOf(c.P.Types, c.P.Funcs[ins.A].Result, c.P.Funcs[ins.A].Fails)
-		try callInternal(c, e, ins, pts, shape, false, -1)
+		try callInternal(c, e, ins, pts, shape, false, -1, []int{})
 	} else if op == mir.OFail {
 		if c.P.Funcs[c.fn].Fails.Len() == 0 {
 			return refuse(*c, "fail", "a failure from a function that cannot fail")
@@ -207,8 +207,10 @@ func emitCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitte
 // callInternal calls by the internal convention: the function ins.A, or
 // with clo the closure in local env (its code at word 0, the closure as a
 // hidden first argument), on ins.Xs of types ps; its value lands in ins.D,
-// a failure in ins.C's union and control at label ins.B.
-func callInternal[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, ps []int, s RetShape, clo bool, env int) fails NotEmitted {
+// a failure in ins.C's union and control at label ins.B. When have names
+// the callee's failset (a closure answering by its type's, callClosure),
+// its failure tag i+1 becomes the union's tag of have[i].
+func callInternal[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, ps []int, s RetShape, clo bool, env int, have []int) fails NotEmitted {
 	if ins.Xs.Len() != ps.Len() {
 		return refuse(*c, "call", "\(ins.Xs.Len()) arguments for \(ps.Len()) parameters")
 	}
@@ -275,9 +277,32 @@ func callInternal[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, ps []int, s
 			let u = typeOf(*c, ins.C)
 			e.ArithImm(objfmt.ArithSub, c.regs.rets[0], 1)
 			let reg = c.regs.rets[0]
+			let mut mapped = false
+			for i, x in have {
+				let j = slices.Index(u.Variants, x)
+				if j != i {
+					mapped = true
+				}
+			}
+			if mapped {
+				let tagDone = e.Label()
+				for i, x in have {
+					let j = slices.Index(u.Variants, x)
+					if j != i {
+						let next = e.Label()
+						e.CompareImm(reg, i)
+						e.JumpIf(objfmt.CondNe, next)
+						e.MoveImm(reg, uint64(j))
+						e.Jump(tagDone)
+						e.Place(next)
+					}
+				}
+				e.Place(tagDone)
+			}
 			storeFrom(*c, e, ins.C, 0, reg, 1)
 			let mut cap = 0
-			for v in u.Variants {
+			let comes = if have.Len() > 0 { have } else { u.Variants }
+			for v in comes {
 				let vs = c.P.Types.Types[v].Size
 				if vs > cap {
 					cap = vs
@@ -446,12 +471,23 @@ func closureDropSym(c mut Ctx) uint32 fails NotEmitted {
 			return uint32(i)
 		}
 	}
+	match c.arch {
+	case objfmt.ArchX86_64:
+		let mut a = objfmt.NewAmd64Asm()
+		try closureDropSymIn(c, &a)
+	case objfmt.ArchARM64:
+		let mut a = objfmt.NewArm64Asm()
+		try closureDropSymIn(c, &a)
+	}
+}
+
+// closureDropSymIn is closureDropSym's code, emitted through a (the assembler of c.arch).
+func closureDropSymIn[E objfmt.Emitter](c mut Ctx, a mut E) uint32 fails NotEmitted {
 	let sym = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.closure.drop", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
 	let shape = objfmt.FrameShape{Bytes: uint32(16), Calls: true}
-	let mut a = objfmt.NewAmd64Asm()
 	let r = c.regs
-	stackGuard(c, &a, 16+16+helperArea)
-	objfmt.Open(&a, shape)
+	stackGuard(c, a, 16+16+helperArea)
+	objfmt.Open(a, shape)
 	let done = a.Label()
 	a.Load(r.args[1], r.args[0], cloDesc, 8, false)
 	a.CompareImm(r.args[1], 0)
@@ -462,8 +498,8 @@ func closureDropSym(c mut Ctx) uint32 fails NotEmitted {
 	a.ArithImm(objfmt.ArithAdd, r.args[1], cloCaps)
 	a.Call(rtSym(c, "ergo_desc_drop"))
 	a.Place(done)
-	objfmt.Close(&a, shape)
-	try place(c, &a, sym)
+	objfmt.Close(a, shape)
+	try place(c, a, sym)
 	sym
 }
 
@@ -472,8 +508,8 @@ func makeClosure[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmi
 	let fFails = c.P.Funcs[ins.A].Fails
 	let ft = c.P.Funcs[c.fn].Locals[ins.D]
 	if fFails.Len() > 0 || c.P.Types.Types[ft].Variants.Len() > 0 || strings.HasSuffix(c.P.Types.Types[ft].Key, "!") {
-		let (want, ok) = callsExpect(c.P, ft, fFails)
-		if !ok || !adapts(fFails, want) && calledThrough(c.P, ft) {
+		let (want, ok) = valueFails(c.P, ft, fFails)
+		if !ok || calledThrough(c.P, ft) && (!adapts(fFails, want) || thunkFails(c.P, ins.A) != want) {
 			return refuse(*c, "closure", "function failset differs from the value's type")
 		}
 	}
@@ -519,15 +555,26 @@ func makeClosure[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmi
 }
 
 // callClosure calls the closure in ins.A on ins.Xs: its parameters' types
-// are the arguments', its failures ins.C's union's variants.
+// are the arguments'. It answers by its type's failset (mir.FuncFails'
+// Variants, every closure of the type answering alike: makeClosure,
+// thunkOf), each failure's tag mapped into ins.C's union, which holds
+// them all; a type naming none (mir.FuncOf's) answers by ins.C's union's
+// variants (callsExpect).
 func callClosure[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
 	let mut ps = []int{}
 	for x in ins.Xs {
 		ps = ps.Append(c.P.Funcs[c.fn].Locals[x])
 	}
 	let ft = typeOf(*c, ins.A)
-	let failset = if ins.C >= 0 { typeOf(*c, ins.C).Variants } else { []int{} }
-	try callInternal(c, e, ins, ps, shapeOf(c.P.Types, ft.Elem, failset), true, ins.A)
+	let handler = if ins.C >= 0 { typeOf(*c, ins.C).Variants } else { []int{} }
+	if ft.Variants.Len() == 0 {
+		try callInternal(c, e, ins, ps, shapeOf(c.P.Types, ft.Elem, handler), true, ins.A, []int{})
+		return
+	}
+	if ins.C >= 0 && !adapts(ft.Variants, handler) {
+		return refuse(*c, "closure", "a failure of the closure's type its call's handler does not hold")
+	}
+	try callInternal(c, e, ins, ps, shapeOf(c.P.Types, ft.Elem, ft.Variants), true, ins.A, ft.Variants)
 }
 
 // thunkOf writes the thunk of function fi taking n captures: it takes the
@@ -535,6 +582,7 @@ func callClosure[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmi
 // fi with the closure's captures ahead of them, its result and failure
 // passed back as they came.
 func thunkOf[E objfmt.Emitter](c mut Ctx, e mut E, fi int, n int) fails NotEmitted {
+	linePos(e, c.P.Funcs[fi].Pos)
 	let tab = c.P.Types
 	let all = paramTypes(c.P.Funcs[fi])
 	if n > all.Len() {
@@ -684,6 +732,7 @@ func boxable(f mir.Func, n int) bool { n >= 0 && f.Params-n <= 1 }
 // the value. The runtime calls closures this way, knowing the values
 // only by address (ergo_call_closure).
 func boxedOf[E objfmt.Emitter](c mut Ctx, e mut E, fi int, n int) fails NotEmitted {
+	linePos(e, c.P.Funcs[fi].Pos)
 	// fi's record is read in place, field by field: binding it would copy
 	// its blocks and locals whole (the value rule's V2), once per thunk.
 	let tab = c.P.Types
@@ -779,9 +828,6 @@ func callsExpect(p mir.Program, ft int, own []int) ([]int, bool) {
 	(want, true)
 }
 
-// adapts is whether a function failing with own can answer a call that
-// expects want: each of its failures is one of want's (the thunk maps the
-// tags, failTags), and it fails at all only if want does.
 // calledThrough is whether any OCallClo of the program calls through a
 // local of function type ft: a value no call reads (one an interface's
 // table takes, OIfaceMake, which translates by its own thunk) needs no
@@ -797,10 +843,10 @@ func calledThrough(p mir.Program, ft int) bool {
 	false
 }
 
+// adapts is whether a function failing with own can answer a call that
+// expects want: each of its failures is one of want's (the thunk maps the
+// tags, emitAdaptReturn; one that cannot fail answers tag 0).
 func adapts(own []int, want []int) bool {
-	if own.Len() == 0 {
-		return want.Len() == 0
-	}
 	for x in own {
 		if slices.Index(want, x) < 0 {
 			return false
@@ -809,23 +855,50 @@ func adapts(own []int, want []int) bool {
 	true
 }
 
-// thunkFails is the failure set function fi's thunk answers with: what
-// the calls through the values fi is bound to expect (callsExpect), fi's
-// own when it cannot fail (makeClosure refuses a fallible value then).
+// valueFails is the failure set a value of function type ft answers by:
+// ft's own (mir.FuncFails' Variants), the one ABI of every closure of
+// the type, whatever its calls' handlers hold (callClosure maps the
+// tags); for a type naming none, what its calls expect (callsExpect).
+func valueFails(p mir.Program, ft int, own []int) ([]int, bool) {
+	let vs = p.Types.Types[ft].Variants
+	if vs.Len() > 0 {
+		return (vs, true)
+	}
+	callsExpect(p, ft, own)
+}
+
+// thunkFails is the failure set function fi's thunk answers with: the
+// one the values fi is bound to answer by (valueFails), when each value
+// called through agrees and fi's failures adapt to it, else the first
+// value's; fi's own when none does (makeClosure refuses a value called
+// through whose set differs).
 func thunkFails(p mir.Program, fi int) []int {
 	let own = p.Funcs[fi].Fails
-	if own.Len() == 0 {
-		return own
-	}
+	let mut first = own
+	let mut called = own
+	let mut seen = false
+	let mut seenCalled = false
 	for g in p.Funcs {
 		for ins in g.Code {
 			if (ins.Op == mir.OClosure || ins.Op == mir.OFuncRef) && ins.A == fi && ins.D >= 0 {
-				let (want, ok) = callsExpect(p, g.Locals[ins.D], own)
-				return if ok && adapts(own, want) { want } else { own }
+				let ft = g.Locals[ins.D]
+				let (want, ok) = valueFails(p, ft, own)
+				let w = if ok && adapts(own, want) { want } else { own }
+				if !seen {
+					first = w
+					seen = true
+				}
+				if calledThrough(p, ft) {
+					if seenCalled && w != called {
+						return own
+					}
+					called = w
+					seenCalled = true
+				}
 			}
 		}
 	}
-	own
+	if seenCalled { called } else { first }
 }
 // moveKeepsFails is whether OMove ins keeps a function value's failure
 // convention: a value moved into a function type of another failset
@@ -883,6 +956,18 @@ func coerceThunk(c mut Ctx, from int, to int) uint32 fails NotEmitted {
 			return uint32(i)
 		}
 	}
+	match c.arch {
+	case objfmt.ArchX86_64:
+		let mut a = objfmt.NewAmd64Asm()
+		try coerceThunkIn(c, &a, from, to, nm)
+	case objfmt.ArchARM64:
+		let mut a = objfmt.NewArm64Asm()
+		try coerceThunkIn(c, &a, from, to, nm)
+	}
+}
+
+// coerceThunkIn is coerceThunk's code, emitted through a (the assembler of c.arch).
+func coerceThunkIn[E objfmt.Emitter](c mut Ctx, a mut E, from int, to int, nm string) uint32 fails NotEmitted {
 	let sym = c.Obj.AddSym(objfmt.SymSpec{Name: nm, Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
 	let tab = c.P.Types
 	let ft = tab.Types[to]
@@ -892,14 +977,13 @@ func coerceThunk(c mut Ctx, from int, to int) uint32 fails NotEmitted {
 	let s = shapeOf(tab, ft.Elem, have)
 	let ws = shapeOf(tab, ft.Elem, want)
 	let shape = objfmt.FrameShape{Bytes: uint32(16), Calls: true}
-	let mut a = objfmt.NewAmd64Asm()
 	let fr = c.regs.frame
-	let sp = stackOf(a)
+	let sp = stackOf(*a)
 	let t = scratch(*c, 0)
 	let total = area + bufBytes(s)
-	stackGuard(c, &a, 16+16+total+spillBytes)
-	objfmt.Open(&a, shape)
-	subArea(*c, &a, total)
+	stackGuard(c, a, 16+16+total+spillBytes)
+	objfmt.Open(a, shape)
+	subArea(*c, a, total)
 	let mut off = 0
 	for off < area {
 		a.Load(t, fr, 16+off, 8, false)
@@ -910,13 +994,160 @@ func coerceThunk(c mut Ctx, from int, to int) uint32 fails NotEmitted {
 	a.Load(t, c.regs.args[0], cloThunk, 8, false)
 	a.CallReg(t)
 	// touched for CALL: share failset/shape return adaptation with ifaceMethodThunk.
-	emitAdaptReturn[objfmt.Amd64Asm](*c, &a, s, ws, have, want, area, area)
+	emitAdaptReturn[E](*c, a, s, ws, have, want, area, area)
 	if total > 0 {
 		a.ArithImm(objfmt.ArithAdd, sp, total)
 	}
-	objfmt.Close(&a, shape)
-	try place(c, &a, sym)
+	objfmt.Close(a, shape)
+	try place(c, a, sym)
 	sym
+}
+
+// HelpersEncodeOnEveryEmitter: on every architecture, each helper emitted
+// as an object function of its own (the closure drop, the coerce thunk,
+// the interface method thunk, the equality, hash and drop helpers, the
+// fault helpers) builds through that architecture's assembler: its entry,
+// with Ctx's arch set, writes the text its generic body writes with the
+// arch's assembler, and Finish refuses none. The seed draws the helpers'
+// type, the thunks' parameters and result, and the failures they adapt.
+law HelpersEncodeOnEveryEmitter(seed int) {
+	let m = seed % 1000
+	let pick = if m < 0 { 0 - m } else { m }
+	for arch in []objfmt.Arch{objfmt.ArchX86_64, objfmt.ArchARM64} {
+		for h in 0..helperKinds {
+			let (viaEntryCtx, d) = helperCtx(arch, pick)
+			let mut viaEntry = viaEntryCtx
+			let (viaBodyCtx, _) = helperCtx(arch, pick)
+			let mut viaBody = viaBodyCtx
+			helperByEntry(&viaEntry, h, d) catch {
+			case NotEmitted:
+				return false
+			}
+			match arch {
+			case objfmt.ArchX86_64:
+				let mut a = objfmt.NewAmd64Asm()
+				helperByBody(&viaBody, &a, h, d) catch {
+				case NotEmitted:
+					return false
+				}
+			case objfmt.ArchARM64:
+				let mut a = objfmt.NewArm64Asm()
+				helperByBody(&viaBody, &a, h, d) catch {
+				case NotEmitted:
+					return false
+				}
+			}
+			if viaEntry.Obj.Text.Len() == 0 || viaEntry.Obj.Text != viaBody.Obj.Text {
+				return false
+			}
+		}
+	}
+	true
+}
+
+// helperKinds is the number of helpers HelpersEncodeOnEveryEmitter builds.
+let helperKinds = 11
+
+// helperDraw is what one seed of HelpersEncodeOnEveryEmitter draws: the
+// helpers' type, the coerce thunk's function types, the interface
+// method's receiver and the failures its operation answers, and the
+// conversion fault's signedness.
+type helperDraw { ty int, from int, to int, recv int, opFails []int, signed bool }
+
+// helperCtx is the program HelpersEncodeOnEveryEmitter's helpers are
+// emitted for, its Ctx set to arch: function 0 the caller, function 1 an
+// interface method on an Add receiver with pick's parameters, result and
+// failures.
+func helperCtx(arch objfmt.Arch, pick int) (Ctx, helperDraw) {
+	let mut t = mir.NewTable()
+	let slStr = mir.SliceOf(&t, mir.TString)
+	let mp = mir.MapOf(&t, mir.TString, mir.TInt)
+	let vNum = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "Num", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "N", T: mir.TInt, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "p.Num"})
+	let vTxt = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "Txt", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "S", T: mir.TString, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "p.Txt"})
+	let ovU = mir.Intern(&t, mir.Type{Kind: mir.KUnion, Name: "Ov", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{}, Variants: []int{vNum, vTxt}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "p.Ov"})
+	let errA = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "ErrA", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "Code", T: mir.TInt, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "p.ErrA"})
+	let errB = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "ErrB", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "Why", T: mir.TString, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "p.ErrB"})
+	let recT = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "Add", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "Base", T: mir.TInt, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "p.Add"})
+	let tys = []int{mir.TString, slStr, mp, vTxt, ovU}
+	let paramTys = []int{mir.TInt, mir.TString, slStr, vTxt}
+	let results = []int{mir.TInt, mir.TString, mir.TUnit, vTxt}
+	let failsets = [][]int{[]int{}, []int{errA}, []int{errB}, []int{errA, errB}}
+	let mut params = []int{}
+	let mut muts = []bool{false}
+	for i in 0..pick%4+1 {
+		params = params.Append(paramTys[(pick/4+i)%paramTys.Len()])
+		muts = muts.Append(false)
+	}
+	let result = results[(pick/16)%results.Len()]
+	let fromFails = failsets[(pick/64)%failsets.Len()]
+	let wide = []int{errA, errB}
+	let fMain = mir.NewFunc("F", 0, []int{}, mir.TUnit, []int{}, []mir.Ins{}, 0)
+	let fMeth = mir.Func{..mir.NewFunc("Apply", params.Len()+1, []int{recT}.Concat(params), result, fromFails, []mir.Ins{}, 0), MutArgs: muts}
+	let from = mir.FuncFails(&t, params, result, fromFails)
+	let to = mir.FuncFails(&t, params, result, wide)
+	let mut c = newCtx(mir.Program{Types: t, Funcs: []mir.Func{fMain, fMeth}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}})
+	let sMain = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.0.F", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	let sMeth = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.1.Apply", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	c.fnSyms = []uint32{sMain, sMeth}
+	c.arch = arch
+	c.regs = archRegs(arch)
+	(c, helperDraw{ty: tys[pick%tys.Len()], from: from, to: to, recv: recT, opFails: wide, signed: pick%2 == 0})
+}
+
+// helperByEntry emits helper h of d through its entry, which picks the
+// assembler of c.arch.
+func helperByEntry(c mut Ctx, h int, d helperDraw) fails NotEmitted {
+	let _ = if h == 0 {
+		try closureDropSym(c)
+	} else if h == 1 {
+		try coerceThunk(c, d.from, d.to)
+	} else if h == 2 {
+		try ifaceMethodThunk(c, d.recv, -1, 1, d.opFails)
+	} else if h == 3 {
+		try ensureEqFn(c, d.ty)
+	} else if h == 4 {
+		try ensureBoxEqFn(c, d.ty)
+	} else if h == 5 {
+		try ensureValDropFn(c, d.ty)
+	} else if h == 6 {
+		try ensureBoxDropFn(c, d.ty)
+	} else if h == 7 {
+		try ensureConvFaultSym(c, d.signed)
+	} else if h == 8 {
+		try ensureIndexOobSym(c)
+	} else if h == 9 {
+		try tdEmitHashFn(c, d.ty, "law")
+	} else {
+		try tdEmitEqFn(c, d.ty, "law")
+	}
+}
+
+// helperByBody emits helper h of d through its generic body with a, under
+// the symbol name its entry gives it.
+func helperByBody[E objfmt.Emitter](c mut Ctx, a mut E, h int, d helperDraw) fails NotEmitted {
+	let _ = if h == 0 {
+		try closureDropSymIn(c, a)
+	} else if h == 1 {
+		try coerceThunkIn(c, a, d.from, d.to, "nb2.coerce.\(d.from).\(d.to)")
+	} else if h == 2 {
+		try ifaceMethodThunkIn(c, a, d.recv, 1, d.opFails, ".L.ithunk.1.\(tdHex64(c.P.Types.Types[d.recv].Desc.Hash)).0")
+	} else if h == 3 {
+		try ensureEqFnIn(c, a, d.ty, ".L.nb2.eq.t\(d.ty)")
+	} else if h == 4 {
+		try ensureBoxEqFnIn(c, a, d.ty, ".L.nb2.boxeq.t\(d.ty)")
+	} else if h == 5 {
+		try ensureValDropFnIn(c, a, d.ty, ".L.nb2.valdrop.t\(d.ty)")
+	} else if h == 6 {
+		try ensureBoxDropFnIn(c, a, d.ty, ".L.nb2.boxdrop.t\(d.ty)")
+	} else if h == 7 {
+		try ensureConvFaultSymIn(c, a, d.signed, if d.signed { ".L.nb2.conv_fault" } else { ".L.nb2.conv_fault_u" })
+	} else if h == 8 {
+		try ensureIndexOobSymIn(c, a)
+	} else if h == 9 {
+		try tdEmitHashFnIn(c, a, d.ty, "law")
+	} else {
+		try tdEmitEqFnIn(c, a, d.ty, "law")
+	}
 }
 
 // The captured frame slots (POLY's NEW OPS, mir-announce.md): a let mut

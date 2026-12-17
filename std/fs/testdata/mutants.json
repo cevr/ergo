@@ -150,7 +150,7 @@
       "file": "std/fs/trees.ergo",
       "decl": "IsDir",
       "from": "\tinfo.Dir\n}",
-      "to": "\ttrue\n}",
+      "to": "\tif info.Dir { true } else { true }\n}",
       "rule": "IsDir is false at a file: only a directory is one.",
       "killers": [
         "std/fstest:law:IsDirOnlyForDirectories"
@@ -243,6 +243,302 @@
       "rule": "CloneFile never replaces: anything at to is Exists and stays as it was.",
       "killers": [
         "std/fs:law:CloneFileMatchesCopyOrUnsupported"
+      ]
+    },
+    {
+     "name": "fs-link-exchange-link-names-to-for-a-missing-from",
+     "origin": "wf10 STD-FS-LINK-AND-EXCHANGE-HAVE-NATIVE-ROWS",
+     "file": "std/fs/hostwrites.ergo",
+     "decl": "linkVia",
+     "from": "\tif e == 2 {\n\t\tlet (_, _, _, _, le) = o.lstat(from)\n\t\tif le == 0 {\n\t\t\tfail NotFound{Path: to}\n\t\t}\n\t\tfail NotFound{Path: from}\n\t}",
+     "to": "",
+     "rule": "Link's missing name is from when something is at from, else to (runtime/v1 FSLink checks from's Lstat), never always to. (law LinkAndExchangeAgreeWithGo)",
+     "killers": [
+      "std/fs:law:LinkAndExchangeAgreeWithGo"
+     ]
+    },
+    {
+     "name": "fs-link-exchange-exchange-names-the-wrong-path",
+     "origin": "wf10 STD-FS-LINK-AND-EXCHANGE-HAVE-NATIVE-ROWS",
+     "file": "std/fs/hostwrites.ergo",
+     "decl": "exchangeVia",
+     "from": "\tif e == 2 {\n\t\tlet (_, _, _, _, le) = o.lstat(a)\n\t\tif le == 0 {\n\t\t\tfail NotFound{Path: b}\n\t\t}\n\t\tfail NotFound{Path: a}\n\t}",
+     "to": "\tif e == 2 {\n\t\tlet (_, _, _, _, le) = o.lstat(a)\n\t\tif le == 0 {\n\t\t\tfail NotFound{Path: a}\n\t\t}\n\t\tfail NotFound{Path: b}\n\t}",
+     "rule": "Exchange's missing name is a when nothing is at a, else b (runtime/v1 FSExchange checks a's Lstat); a swap names the present path instead. (law LinkAndExchangeAgreeWithGo)",
+     "killers": [
+      "std/fs:law:LinkAndExchangeAgreeWithGo"
+     ]
+    },
+    {
+      "name": "fs-ownership-dir-measured-true",
+      "origin": "wf10 STD-FS-OWNERSHIP-HAS-A-NATIVE-ROW",
+      "file": "std/fs/ownership.ergo",
+      "decl": "ownershipOf",
+      "from": "\t\tMeasured:  measured,\n",
+      "to": "\t\tMeasured:  true,\n",
+      "rule": "A directory, symlink or non-regular entry is Unmeasured (Measured false), never Measured true. (law OwnershipAgreesWithGo)",
+      "killers": [
+        "std/fs:law:OwnershipAgreesWithGo"
+      ]
+    },
+    {
+      "name": "fs-ownership-missing-is-failed",
+      "origin": "wf10 STD-FS-OWNERSHIP-HAS-A-NATIVE-ROW",
+      "file": "std/fs/ownership.ergo",
+      "decl": "ownershipOf",
+      "from": "\ttry errnoFails(path, e)\n",
+      "to": "\tif e != 0 {\n\t\tfail Failed{Path: path, Reason: os.ErrnoText(e)}\n\t}\n",
+      "rule": "A missing path (ENOENT) fails NotFound via errnoFails, never Failed. (law OwnershipAgreesWithGo)",
+      "killers": [
+        "std/fs:law:OwnershipAgreesWithGo"
+      ]
+    },
+    {
+      "name": "g6-link-arguments-swapped",
+      "origin": "wf10 lawffi G6",
+      "file": "std/fs/fs.ergo",
+      "from": "func Link(h Host, from string, to string) fails NotFound | Denied | Failed | CrossDevice {\n\ttry hostLink(try at(h, from), try at(h, to))\n",
+      "to": "func Link(h Host, from string, to string) fails NotFound | Denied | Failed | CrossDevice {\n\ttry hostLink(try at(h, to), try at(h, from))\n",
+      "rule": "stdlib.md fs Link (G6): a linker places by a hard link with std fs alone, no trusted Go. (law linkClauses.LinkMakesOneFile)",
+      "killers": [
+        "std/fs:law:linkClauses.LinkMakesOneFile"
+      ],
+      "anchor": {
+        "tests": [
+          "std/fs:law:linkClauses.LinkMakesOneFile"
+        ]
+      }
+    },
+    {
+      "name": "g6-crossdevice-caught-as-failed",
+      "origin": "wf10 lawffi G6",
+      "file": "std/fs/hostwrites.ergo",
+      "decl": "linkVia",
+      "from": "\tif e == 18 {\n\t\tfail CrossDevice{From: from, To: to}\n\t}\n",
+      "to": "\tif e == 18 {\n\t\tfail Failed{Path: to, Reason: \"cross device\"}\n\t}\n",
+      "rule": "stdlib.md fs Link (G6): two file systems are CrossDevice, which Link's row lists, so a caller tells a second file system from a failure and never a Failed. (law LinkFailureOfErrno)",
+      "killers": [
+        "std/fs:law:LinkFailureOfErrno"
+      ],
+      "anchor": {
+        "tests": [
+          "std/fs:law:LinkFailureOfErrno"
+        ]
+      }
+    },
+    {
+      "name": "map-fd-limit-unchecked",
+      "origin": "wf10/ATLAS-SERVE-CORE",
+      "file": "std/fs/fs.ergo",
+      "from": "\thostMapBounded(path, limit) catch {\n",
+      "to": "\thostMapBounded(path, limit+1) catch {\n",
+      "rule": "fs.MapFD checks the descriptor's file against its limit as MapBounded does: one byte over is TooLarge (DescriptorMapsTheFile).",
+      "killers": [
+        "std/fs/mapped:law:Maps.DescriptorMapsTheFile"
+      ]
+    },
+    {
+      "name": "fs-root-lstat-follows",
+      "origin": "wf10 STD-FS-ROOT-HAS-REMOVE-REMOVEALL-AND-LSTAT r1",
+      "file": "std/fs/roots.ergo",
+      "decl": "rootLstat",
+      "from": "rawRootStat(r, path, false)",
+      "to": "rawRootStat(r, path, true)",
+      "rule": "A root's Lstat describes a link that is the path's last element itself, as os.Root.Lstat; it never follows it. (law RootAgreesWithGo.)",
+      "killers": [
+        "std/fs:law:rootAgreement.RootAgreesWithGo"
+      ]
+    },
+    {
+      "name": "fs-root-remove-escapes-as-failed",
+      "origin": "wf10 STD-FS-ROOT-HAS-REMOVE-REMOVEALL-AND-LSTAT r1",
+      "file": "std/fs/roots.ergo",
+      "decl": "rootRemove",
+      "from": "\tlet (e, reason) = rawRootRemove(r, path)\n\ttry rootFails(path, e, reason)",
+      "to": "\tlet (e, reason) = rawRootRemove(r, path)\n\ttry rawFails(path, e, reason)",
+      "rule": "A Remove that steps out of the root is Escapes, as os.Root.Remove's errPathEscapes. (law RootAgreesWithGo.)",
+      "killers": [
+        "std/fs:law:rootAgreement.RootAgreesWithGo"
+      ]
+    },
+    {
+      "name": "fs-root-removeall-escapes-as-failed",
+      "origin": "wf10 STD-FS-ROOT-HAS-REMOVE-REMOVEALL-AND-LSTAT r1",
+      "file": "std/fs/roots.ergo",
+      "decl": "rootRemoveAll",
+      "from": "\tcase Escapes as x:\n\t\treturn x",
+      "to": "\tcase Escapes as x:\n\t\treturn Failed{Path: x.Path, Reason: \"escapes\"}",
+      "rule": "A RemoveAll that steps out of the root is Escapes, as os.Root.RemoveAll's errPathEscapes. (law RootAgreesWithGo.)",
+      "killers": [
+        "std/fs:law:rootAgreement.RootAgreesWithGo"
+      ]
+    },
+    {
+      "name": "fs-root-removeall-is-remove",
+      "origin": "wf10 STD-FS-ROOT-HAS-REMOVE-REMOVEALL-AND-LSTAT r1",
+      "file": "std/fs/roots.ergo",
+      "decl": "rootRemoveAll",
+      "from": "rawRootRemoveAll(r, path)",
+      "to": "rawRootRemove(r, path)",
+      "rule": "A root's RemoveAll removes a folder with everything below it and is no failure at nothing, as os.Root.RemoveAll. (law RootAgreesWithGo.)",
+      "killers": [
+        "std/fs:law:rootAgreement.RootAgreesWithGo"
+      ]
+    },
+    {
+      "name": "fs-test-std-unconfined",
+      "origin": "wf10 NB2-CODEC-LAW-FIXTURES-LOAD-REAL-STD",
+      "file": "std/fs/confined.ergo",
+      "decl": "NewTestStd",
+      "from": "\tHost{root: if found == \"\" { TestFolder() } else { found }}\n",
+      "to": "\tHost{root: if found == \"\" { \"\" } else { \"\" }}\n",
+      "rule": "NewTestStd is confined to std's folder: a Host with no root is the unconfined host, which reads \"..\" and every path outside std instead of refusing it with Denied. (law TestStdConfinesToStdAndRefusesEscape)",
+      "killers": [
+        "std/fs:law:testStdCheck.TestStdConfinesToStdAndRefusesEscape"
+      ]
+    },
+    {
+      "name": "fs-test-std-marker",
+      "origin": "wf10 NB2-CODEC-LAW-FIXTURES-LOAD-REAL-STD",
+      "file": "std/fs/confined.ergo",
+      "decl": "isStdFolder",
+      "from": "\t\t\treturn fields[1] == \"github.com/cevr/ergo/std\"\n",
+      "to": "\t\t\treturn fields[1] != \"github.com/cevr/ergo/std\"\n",
+      "rule": "A folder is std only when its ergo.mod names std's module; refusing the real std leaves NewTestStd on the case's empty folder, where std's ergo.mod is NotFound. (law TestStdConfinesToStdAndRefusesEscape)",
+      "killers": [
+        "std/fs:law:testStdCheck.TestStdConfinesToStdAndRefusesEscape"
+      ]
+    },
+    {
+      "name": "fs-test-std-walks-up",
+      "origin": "wf10 NB2-CODEC-LAW-FIXTURES-LOAD-REAL-STD",
+      "file": "std/fs/confined.ergo",
+      "decl": "testStdAbove",
+      "from": "\t\tlet cand = filepath.Clean(up + \"/std\")\n",
+      "to": "\t\tlet cand = filepath.Clean(src + \"/std\")\n",
+      "rule": "NewTestStd looks for std at and above the source folder the runner named, not only beside it: a package below std's folder (std/fs) finds std. (law TestStdConfinesToStdAndRefusesEscape)",
+      "killers": [
+        "std/fs:law:testStdCheck.TestStdConfinesToStdAndRefusesEscape"
+      ]
+    },
+    {
+      "name": "fs-test-std-import-path-source",
+      "origin": "wf10 STD-FS-TESTSTD-CONFINES-LAW-HOLDS-ON-MAIN",
+      "file": "std/fs/confined.ergo",
+      "decl": "testStdAbove",
+      "from": "\tlet mut up = if strings.HasPrefix(src, \"std:\") { \".\" } else { filepath.Clean(src) }",
+      "to": "\tlet mut up = filepath.Clean(src)",
+      "rule": "A source named by import path (ergo test std:fs) is no folder: NewTestStd climbs from the work directory, so it finds std instead of falling to the case's empty folder (e987e6e849 climbed from \"std:fs\" and found none). (law TestStdConfinesToStdAndRefusesEscape as ergo test std:fs runs it)",
+      "killers": [
+        "internal/stage0/stdlib/pkgs:TestStdFSScanLawsRun"
+      ]
+    },
+    {
+      "name": "fs2-walk-follows",
+      "origin": "wf10/std/CAP-FS2",
+      "file": "std/fs/trees.ergo",
+      "from": "\t\tlet info = try Files.Lstat(p)\n",
+      "to": "\t\tlet info = try Files.Stat(p)\n",
+      "rule": "fs.Walk lists a symbolic link and does not go through it (Lstat), so a walk ends on a tree with a cycle of links.",
+      "anchor": {
+        "tests": [
+          "std/fs:WalkDoesNotFollowALink"
+        ]
+      },
+      "killers": [
+        "std/fs:WalkDoesNotFollowALink"
+      ]
+    },
+    {
+      "name": "fs2-removeall-reads-first",
+      "origin": "wf10/std/CAP-FS2",
+      "file": "std/fs/trees.ergo",
+      "from": "\tWrites.Remove(path) catch {\n\tcase NotFound:\n\t\treturn\n\tcase Denied as d:\n\t\treturn d\n\tcase Failed as f:\n",
+      "to": "\tlet first = Files.ReadDir(path) catch {\n\tcase NotFound, Denied, Failed:\n\t\t[]string{}\n\t}\n\tfor name in first {\n\t\ttry RemoveAll(filepath.Join([]string{path, name}))\n\t}\n\tWrites.Remove(path) catch {\n\tcase NotFound:\n\t\treturn\n\tcase Denied as d:\n\t\treturn d\n\tcase Failed as f:\n",
+      "rule": "fs.RemoveAll removes a path before it reads it as a directory, so a symbolic link is removed and what it leads to is never touched.",
+      "anchor": {
+        "tests": [
+          "std/fs:RemoveAllKeepsWhatALinkLeadsTo"
+        ]
+      },
+      "killers": [
+        "std/fs:RemoveAllKeepsWhatALinkLeadsTo"
+      ]
+    },
+    {
+      "name": "fs2-walk-push-forward",
+      "origin": "wf10/std/CAP-FS2",
+      "file": "std/fs/trees.ergo",
+      "from": "\t\t\tlet q = filepath.Join([]string{p, names[i]})\n",
+      "to": "\t\t\tlet q = filepath.Join([]string{p, names[len(names)-1-i]})\n",
+      "rule": "fs.Walk visits a directory's entries in ReadDir's order, depth first, as the recursive walk does (law WalkIsTheRecursiveWalk).",
+      "anchor": {
+        "tests": [
+          "std/fstest:law:WalkIsTheRecursiveWalk"
+        ]
+      },
+      "killers": [
+        "std/fstest:law:WalkIsTheRecursiveWalk"
+      ]
+    },
+    {
+      "name": "fs-linker-writes-a-file",
+      "origin": "wf10 STD-FS-LINKER-HAS-A-LAW",
+      "file": "std/fs/trees.ergo",
+      "decl": "newPlantHost",
+      "from": "\tplantHost{link: func(target string, path string) fails NotFound | Denied | Failed { try Symlink(h, target, path) }}",
+      "to": "\tplantHost{link: func(target string, path string) fails NotFound | Denied | Failed { try WriteFile(h, path, target) }}",
+      "rule": "A plant makes a symbolic link at path whose target is target (Symlink), never a regular file: a new entry asked for through path lands where target names. (law linker.PlantMakesALink.)",
+      "killers": [
+        "std/fs:law:linker.PlantMakesALink"
+      ]
+    },
+    {
+      "name": "fs-shm-write-bgra-skips-rb-swap",
+      "origin": "STD-HOST-EXTERNS-TERM-POLL-UNIX-RAW-AND-SHM r1",
+      "file": "runtime/v1/mapped.go",
+      "decl": "FSHostShm.WriteBGRA",
+      "from": "\t\t\trow[c*4+0] = rgba[at+2]\n\t\t\trow[c*4+1] = rgba[at+1]\n\t\t\trow[c*4+2] = rgba[at]\n",
+      "to": "\t\t\trow[c*4+0] = rgba[at]\n\t\t\trow[c*4+1] = rgba[at+1]\n\t\t\trow[c*4+2] = rgba[at+2]\n",
+      "rule": "WriteBGRA swaps R and B into little-endian ARGB8888 [B,G,R,A] (ShmPassOverUnixSocketSharesWritesAndSwizzlesBGRA).",
+      "killers": [
+        "std/net:law:unixCase.ShmPassOverUnixSocketSharesWritesAndSwizzlesBGRA"
+      ]
+    },
+    {
+      "name": "fs-host-writedurable-uses-plain-how",
+      "origin": "wf10 STD-FS-HOST-AND-ROOT-DURABLE-ROWS r1",
+      "file": "std/fs/hostdurable.ergo",
+      "decl": "hostdurableWriteDurableAt",
+      "from": "\ttry errnoFails(path, o.write(p, text, 0, 3))",
+      "to": "\ttry errnoFails(path, o.write(p, text, 0, 0))",
+      "rule": "WriteDurable writes the whole file and syncs its parent directory with rawWriteFile how 3, never the plain write how 0: a parent directory that allows writing but not reading (mode 0300) refuses the sync as Denied, where a plain write would return ok. (law hostdurableAgreement.DurableAgreesWithGo.)",
+      "killers": [
+        "std/fs:law:hostdurableAgreement.DurableAgreesWithGo"
+      ]
+    },
+    {
+      "name": "fs-host-syncdata-uses-full-sync",
+      "origin": "wf10 STD-FS-HOST-AND-ROOT-DURABLE-ROWS r1",
+      "file": "std/fs/hostdurable.ergo",
+      "decl": "hostdurableFileSync",
+      "from": "\tlet how = if dataOnly { 5 } else { 4 }",
+      "to": "\tlet how = if dataOnly { 4 } else { 4 }",
+      "rule": "SyncData asks rawFileOp how 5 (fdatasync) and Sync asks how 4 (fsync); the agreement law's checking wrapper refuses any other how. (law hostdurableAgreement.DurableAgreesWithGo.)",
+      "killers": [
+        "std/fs:law:hostdurableAgreement.DurableAgreesWithGo"
+      ]
+    },
+    {
+      "name": "fs-root-durable-syncdir-dot-opens-parent",
+      "origin": "wf10 STD-FS-HOST-AND-ROOT-DURABLE-ROWS r1",
+      "file": "std/fs/hostdurable.ergo",
+      "decl": "hostdurableRootSyncDir",
+      "from": "\tlet (_, e, reason) = o.rootWrite(root, path, \"\", 0, 7)",
+      "to": "\tlet (_, e, reason) = o.rootWrite(root, if path == \".\" { \"..\" } else { path }, \"\", 0, 7)",
+      "rule": "RootDurable SyncDir of \".\" syncs the root's own directory descriptor through rawRootWrite how 7, never by stepping to its parent: opening \"..\" escapes the root. (law hostdurableAgreement.DurableAgreesWithGo.)",
+      "killers": [
+        "std/fs:law:hostdurableAgreement.DurableAgreesWithGo"
       ]
     }
   ]

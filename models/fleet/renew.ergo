@@ -135,3 +135,113 @@ type RenewalBehindWriteLock machine[RenewWorld, RenewAct] {
 	law Breaks never leadsto due notDue,
 	law Lapses sometimes lapsed,
 }
+
+// WatchdogRenewDesign is RenewDesign with the renewal watchdog: a write
+// holds the node's write lock while another write waits behind it, and
+// the holder reports progress by a heartbeat step (Heartbeat in the
+// code). A renewal third (Third) in which a waiter waits, the lock is
+// held and no heartbeat arrived since the last third increments the
+// stall counter, capped at StallThirds (9 thirds, three times to live);
+// a heartbeat third resets it. At the bound the renewer refuses the
+// renewal and the node fences itself (WedgedLoopFences). A store
+// response whose timestamp disagrees with the local clock by more than
+// the configured skew (ObserveSkew; owner.SkewExceeded on the code)
+// likewise fences at once (SkewedClockFences). A slow write with no
+// waiter, or one still heartbeating, never reaches the bound, so
+// KeepsItsLease's single-holder schedule stays a lease holder.
+// BlindRenewerHoldsWedgedCells is the fault: the same steps with a
+// renewer that never fences, holding the wedged lock past the bound.
+
+let StallThirds = 9
+let WatchdogSound = 0
+let WatchdogBlind = 1
+
+// WatchdogWorld is the write lock (0 free, 1 held), whether the node
+// fenced itself, whether a write waits behind the lock, the consecutive
+// thirds with a waiter and no heartbeat (capped at StallThirds), whether
+// a heartbeat arrived this third, and whether a store response's skew
+// exceeded the configured bound.
+type WatchdogWorld { Lock int, Fenced bool, Waiter bool, Stall int, Progress bool, Skewed bool }
+
+type WatchdogAct = TakeLock{} | DropLock{} | WaiterArrives{} | Heartbeat{} | ThirdPasses{} | ObserveSkew{}
+
+func watchdogStart() WatchdogWorld {
+	WatchdogWorld{Lock: 0, Fenced: false, Waiter: false, Stall: 0, Progress: false, Skewed: false}
+}
+
+func watchdogNext(f int, w WatchdogWorld, a WatchdogAct) Option[WatchdogWorld] {
+	match a {
+	case TakeLock:
+		if w.Fenced || w.Lock != 0 {
+			return None
+		}
+		Some{Value: WatchdogWorld{..w, Lock: 1, Waiter: false, Stall: 0, Progress: false}}
+	case DropLock:
+		if w.Lock != 1 {
+			return None
+		}
+		Some{Value: WatchdogWorld{..w, Lock: 0, Waiter: false, Stall: 0, Progress: false}}
+	case WaiterArrives:
+		if w.Fenced || w.Lock != 1 || w.Waiter {
+			return None
+		}
+		Some{Value: WatchdogWorld{..w, Waiter: true}}
+	case Heartbeat:
+		if w.Fenced || w.Lock != 1 {
+			return None
+		}
+		Some{Value: WatchdogWorld{..w, Progress: true}}
+	case ThirdPasses:
+		if w.Fenced {
+			return None
+		}
+		if w.Lock == 1 && w.Waiter && !w.Progress {
+			let stall = if w.Stall < StallThirds { w.Stall + 1 } else { StallThirds }
+			let fences = f != WatchdogBlind && stall >= StallThirds
+			return Some{Value: WatchdogWorld{..w, Stall: stall, Progress: false, Fenced: w.Fenced || fences}}
+		}
+		Some{Value: WatchdogWorld{..w, Stall: 0, Progress: false}}
+	case ObserveSkew:
+		if w.Fenced {
+			return None
+		}
+		Some{Value: WatchdogWorld{..w, Skewed: true, Fenced: f != WatchdogBlind}}
+	}
+}
+
+func watchdogStep(f int, w WatchdogWorld, a WatchdogAct) Decision[WatchdogWorld, string] {
+	match watchdogNext(f, w, a) {
+	case None:
+		Ignore
+	case Some[WatchdogWorld] as n:
+		Enter[WatchdogWorld]{Next: n.Value}
+	}
+}
+
+func stepWatchdog(s WatchdogWorld, a WatchdogAct) Decision[WatchdogWorld, string]      { watchdogStep(WatchdogSound, s, a) }
+func stepBlindWatchdog(s WatchdogWorld, a WatchdogAct) Decision[WatchdogWorld, string] { watchdogStep(WatchdogBlind, s, a) }
+
+func wedgedFenced(w WatchdogWorld) bool { !(w.Lock == 1 && w.Waiter && w.Stall >= StallThirds) || w.Fenced }
+func skewedFenced(w WatchdogWorld) bool { !w.Skewed || w.Fenced }
+func wedgedHeld(w WatchdogWorld) bool   { w.Lock == 1 && w.Waiter && w.Stall >= StallThirds && !w.Fenced }
+func skewedHeld(w WatchdogWorld) bool   { w.Skewed && !w.Fenced }
+
+// WatchdogRenewDesign fences a wedged lock holder with a waiter behind
+// it, and a store response skewed past the bound, at the renewal.
+type WatchdogRenewDesign machine[WatchdogWorld, WatchdogAct] {
+	initial: watchdogStart(),
+	step:    stepWatchdog,
+
+	law WedgedLoopFences always wedgedFenced,
+	law SkewedClockFences always skewedFenced,
+}
+
+// BlindRenewerHoldsWedgedCells never fences: it holds the wedged lock
+// and the skewed clock past their bounds.
+type BlindRenewerHoldsWedgedCells machine[WatchdogWorld, WatchdogAct] {
+	initial: watchdogStart(),
+	step:    stepBlindWatchdog,
+
+	law HoldsWedged sometimes wedgedHeld,
+	law HoldsSkewed sometimes skewedHeld,
+}

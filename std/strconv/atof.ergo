@@ -573,6 +573,14 @@ law ParseFloatAgreesAtTheEdges(k int) {
 	true
 }
 
+// ParseHexDroppedDigitsCountAsSticky: the dropped hex digit past the
+// 64-bit mantissa is a sticky bit: this text rounds up to the float
+// with bits 4024fc91494040ef, and dropping the sticky bit gives the
+// neighbour below.
+test ParseHexDroppedDigitsCountAsSticky {
+	assert readOutcome(func() float64 fails Malformed | OutOfRange { try ParseFloat("0xa.7e48a4a020774008p0") }) == "ok 4024fc91494040ef"
+}
+
 // FormatOfParseIsCanonical: the shortest text of what a text reads as
 // reads back as the same float and formats to itself, so it is the one
 // canonical spelling.

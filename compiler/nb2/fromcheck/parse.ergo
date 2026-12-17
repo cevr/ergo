@@ -1,10 +1,16 @@
+import bits
 import compiler/check/bind
 import compiler/check/expr
 import compiler/check/facts
+import compiler/check/modcheck
 import compiler/check/store
+import compiler/driver
+import compiler/nb2/interp
 import compiler/nb2/mir
 import compiler/syntax
 import dense
+import fs
+import fstest
 import option
 import strings
 
@@ -21,25 +27,7 @@ func parseCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], f expr.Fn, argNode
 	let dep = expr.DepOf(f)
 	// touched for CORE: read extracted depPaths (K.Deps stripped in typedAt).
 	let pkg = if dep < 0 { fb.pkg } else { try pkgIndex(pb, pb.depPaths[fb.pkg][dep]) }
-	let cd = try typedAt(pb, pkg)
-	if expr.FnAt(cd.K, bind.PNodeOf(cd.K.Ps, f.File, f.Name)) >= 0 {
-		return -1
-	}
-	let mut sm = cd.S
-	let mut found = false
-	let mut r = facts.Refinement{Len: false, Spans: []facts.Span{}}
-	for x in facts.Refinements(&sm, cd.K) {
-		if x.File == f.File && x.Name == f.Name {
-			match x.R {
-			case option.Some as d:
-				r = d.Value
-				found = true
-			case option.None:
-				fail refuse("parse: the refinement of \(syntax.NameText(cd.K.Parsed[f.File], f.Name)) is not decided")
-			}
-		}
-	}
-	if !found {
+	if !(try isParseFunc(pb, pkg, f.File, f.Name)) {
 		return -1
 	}
 	let s = (try typedOf(pb, fb)).S
@@ -50,26 +38,198 @@ func parseCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], f expr.Fn, argNode
 	let pt = try typeIn(pb, fb.pkg, ops[0], fb.subst)
 	let rt = try typeIn(pb, fb.pkg, ops[1], fb.subst)
 	let failset = try failsOf(pb, fb.pkg, ops[2], fb.subst)
-	if failset.Len() != 1 {
-		fail refuse("parse: a parse function failing with \(failset.Len()) types")
+	let pf = try parseFuncOf(pb, fb.pkg, pkg, f.File, f.Name, parsed{fi: -1, pt: pt, rt: rt, failset: failset})
+	let mark = fb.backs.Len()
+	let a = try exprTo(pb, fb, argNodes[0], pf.pt)
+	let d = newLocal(fb, pf.rt)
+	try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, d, pf.fi, -1, -1), Xs: []int{a}}, pf.failset, mark)
+	d
+}
+
+// parsed is a refined type's lowered parse function: its index fi (-1
+// before it is lowered), its parameter's type pt (the base), its
+// result's rt (the refined type) and its failures.
+type parsed { fi int, pt int, rt int, failset []int }
+
+// refinementsAt is the refined types of package pkg, decided once when
+// typedAt loads the package and kept beside its typing in pb.sides.
+func refinementsAt(pb mut Pb, pkg int) []facts.Refined fails Refused {
+	let _ = try typedAt(pb, pkg)
+	match pb.sides.Get(pkg) {
+	case option.Some as sd:
+		sd.Value.refs
+	case option.None:
+		[]facts.Refined{}
 	}
-	let name = syntax.NameText(cd.K.Parsed[f.File], f.Name)
+}
+
+// isParseFunc is whether the function named at the name node fname of
+// file file of package pkg is a refined type's derived parse function: it
+// stands at a type's name, where no declared function does.
+func isParseFunc(pb mut Pb, pkg int, file int, fname dense.ID[syntax.Node]) bool fails Refused {
+	let cd = try typedAt(pb, pkg)
+	if expr.FnAt(cd.K, bind.PNodeOf(cd.K.Ps, file, fname)) >= 0 {
+		return false
+	}
+	for x in try refinementsAt(pb, pkg) {
+		if x.File == file && x.Name == fname {
+			return true
+		}
+	}
+	false
+}
+
+// parseFuncOf is sig (its fi unset) with fi the parse function of the
+// refined type named at fname of file file of package pkg, lowered once
+// per program from package at: the function a call of ParseT calls, and
+// the one a refinement's law runs (WhereLawProgramOn).
+func parseFuncOf(pb mut Pb, at int, pkg int, file int, fname dense.ID[syntax.Node], sig parsed) parsed fails Refused {
+	let cd = try typedAt(pb, pkg)
+	let mut found = false
+	let mut r = facts.Refinement{Len: false, Spans: []facts.Span{}}
+	for x in try refinementsAt(pb, pkg) {
+		if x.File == file && x.Name == fname {
+			match x.R {
+			case option.Some as d:
+				r = d.Value
+				found = true
+			case option.None:
+				fail refuse("parse: the refinement of \(syntax.NameText(cd.K.Parsed[file], fname)) is not decided")
+			}
+		}
+	}
+	if !found {
+		fail refuse("parse: \(syntax.NameText(cd.K.Parsed[file], fname)) has no refinement")
+	}
+	if sig.failset.Len() != 1 {
+		fail refuse("parse: a parse function failing with \(sig.failset.Len()) types")
+	}
+	let name = syntax.NameText(cd.K.Parsed[file], fname)
 	let key = "nb2.parse." + pb.paths[pkg] + "." + name
 	let fi = match pb.byKey.Get(key) {
 	case option.Some as i:
 		i.Value
 	case option.None:
-		let pos = try declPos(pb, pkg, f.File, f.Decl, pb.paths[pkg]+"."+name)
-		let i = try parseFunc(pb, pos, fb.pkg, key, r, pt, rt, failset, name, whereOf(cd.K.Parsed[f.File], f.Name))
+		let pos = try declPos(pb, pkg, file, fname, pb.paths[pkg]+"."+name)
+		let i = try parseFunc(pb, pos, at, key, r, sig.pt, sig.rt, sig.failset, name, whereOf(cd.K.Parsed[file], fname))
 		pb.keys = pb.keys.Append(key)
 		pb.byKey = pb.byKey.Put(key, i)
 		i
 	}
-	let mark = fb.backs.Len()
-	let a = try exprTo(pb, fb, argNodes[0], pt)
-	let d = newLocal(fb, rt)
-	try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, d, fi, -1, -1), Xs: []int{a}}, failset, mark)
-	d
+	parsed{..sig, fi: fi}
+}
+
+// unsatisfied is the prelude's Unsatisfied { Type string, Where string },
+// the failure of every derived parse function (std/prelude.ergo), as a
+// type of pb's table: the record recordOf makes of it, built here as a
+// program may hold no prelude package to read it from.
+func unsatisfied(pb mut Pb) int fails Refused {
+	let key = "prelude.Unsatisfied"
+	match try known(pb, key) {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	let i = mir.Reserve(&pb.tab, key)
+	mir.Fill(&pb.tab, i, mir.Type{..unitType(), Kind: mir.KRecord, Name: "Unsatisfied", Fields: []mir.Field{mir.Field{Name: "Type", T: mir.TString, Off: 0}, mir.Field{Name: "Where", T: mir.TString, Off: 0}}})
+	i
+}
+
+// WhereLawProgramOn is the program of the law the refined type named
+// typeName in root derives (stage 0's TypeWhere, syntax/refine.go
+// deriveRefinement: "(pred) && try ParseT(it) == v"), entered at a
+// function of the base value v: it holds when the lowered ParseT(v)
+// succeeds and gives v back, and is false when it fails. ParseT tests
+// the where as the checker decided it (facts.Refinements), so the where
+// conjunct is the test ParseT makes: the program runs the one parse
+// function every call of ParseT runs. Refused when root has no such
+// refined type or its where is not decided.
+func WhereLawProgramOn(pb mut Pb, root string, typeName string) mir.Program fails Refused {
+	let savedFollow = pb.follow
+	let savedLazy = pb.lazy
+	let prog = whereLawProgram(pb, root, typeName) catch {
+	case Refused as rf:
+		pb.follow = savedFollow
+		pb.lazy = savedLazy
+		fail rf
+	}
+	pb.follow = savedFollow
+	pb.lazy = savedLazy
+	prog
+}
+
+func whereLawProgram(pb mut Pb, root string, typeName string) mir.Program fails Refused {
+	pb.follow = true
+	pb.lazy = true
+	pb.tab = mir.NewTable()
+	pb.funcs = []mir.Func{}
+	pb.keys = []string{}
+	pb.byKey = Map[string, int]{}
+	pb.pending = []want{}
+	pb.strs = []string{}
+	pb.strAt = Map[string, int]{}
+	pb.bad = Map[string, string]{}
+	pb.gslot = Map[string, int]{}
+	pb.gtypes = []int{}
+	pb.gdecls = []letDecl{}
+	pb.owed = 0
+	pb.self = -1
+	pb.ops = Map[string, OpImpl]{}
+	pb.handles = Map[string, handleDecl]{}
+	pb.called = Map[string, bool]{}
+	pb.slots = []slot{}
+	pb.unheld = Map[string, string]{}
+	let at = try pkgIndex(pb, root)
+	let d = try typedAt(pb, at)
+	let mut oi = -1
+	for i, o in d.K.Parses {
+		if syntax.NameText(d.K.Parsed[o.File], o.Name) == typeName {
+			oi = i
+		}
+	}
+	if oi < 0 {
+		fail refuse("parse: no refined type \(typeName) in \(root)")
+	}
+	let o = d.K.Parses[oi]
+	// The derived signature's parameter and result (types.RefinedParse);
+	// its failure is the prelude's Unsatisfied, read from the prelude, as
+	// a package that names no Unsatisfied resolves it to no type there.
+	let ops = store.OperandsOf(d.S, o.T)
+	if store.KindOfType(d.S, o.T) != store.KSig || ops.Len() != 4 {
+		fail refuse("parse: \(typeName) in \(root) derives no parse function")
+	}
+	let pt = try typeIn(pb, at, ops[0], []int{})
+	let rt = try typeIn(pb, at, ops[1], []int{})
+	let pf = try parseFuncOf(pb, at, at, o.File, o.Name, parsed{fi: -1, pt: pt, rt: rt, failset: []int{try unsatisfied(pb)}})
+	let lawName = typeName + "Where"
+	let mut fb = try newFb(pb, at, o.File, []int{}, 1)
+	fb.pos = try declPos(pb, at, o.File, o.Name, root+"."+lawName)
+	let v = newLocal(&fb, pf.pt)
+	fb.result = mir.TBool
+	let u = newLocal(&fb, failUnion(pb, pf.failset))
+	let got = newLocal(&fb, pf.rt)
+	let bad = newLabel(&fb)
+	emit(&fb, mir.Ins{..ins(mir.OCall, got, pf.fi, bad, u), Xs: []int{v}})
+	let back = if pf.rt == pf.pt {
+		got
+	} else {
+		let x = newLocal(&fb, pf.pt)
+		emit(&fb, ins(mir.OField, x, got, 0, -1))
+		x
+	}
+	let same = newLocal(&fb, mir.TBool)
+	emit(&fb, ins(mir.OBin, same, back, v, mir.BEq))
+	emit(&fb, ins(mir.ORet, -1, same, -1, -1))
+	label(&fb, bad)
+	let no = newLocal(&fb, mir.TBool)
+	emit(&fb, mir.Ins{..ins(mir.OConst, no, -1, -1, -1), K: 0})
+	emit(&fb, ins(mir.ORet, -1, no, -1, -1))
+	let e = pb.funcs.Len()
+	pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(root+"."+lawName, 1, fb.locals, fb.result, []int{}, fb.code, fb.labels), MutArgs: []bool{false}, Pos: fb.pos, CodePos: fb.codePos})
+	let entry = try drainEntry(pb, e)
+	let inits = try initFuncs(pb)
+	try dropUncalled(pb)
+	finishProgram(pb, entry, inits)
 }
 
 // parseFunc adds the parse function of refinement r from pt to rt, failing
@@ -83,7 +243,7 @@ func parseFunc(pb mut Pb, pos mir.Pos, at int, key string, r facts.Refinement, p
 	fb.failset = failset
 	let pk = pb.tab.Types[pt].Kind
 	let subject = if r.Len {
-		if pk != mir.KString && pk != mir.KSlice {
+		if pk != mir.KString && pk != mir.KSlice && pk != mir.KMap {
 			fail refuse("parse: len of a \(pb.tab.Types[pt].Name)")
 		}
 		let l = newLocal(&fb, mir.TInt)
@@ -106,8 +266,12 @@ func parseFunc(pb mut Pb, pos mir.Pos, at int, key string, r facts.Refinement, p
 		fail refuse("parse: \(pb.tab.Types[pt].Name) to \(pb.tab.Types[rt].Name)")
 	}
 	let ok = newLabel(&fb)
+	let unsigned64 = pb.tab.Types[st].Kind == mir.KUint && pb.tab.Types[st].Width == 8
+	let signed64 = pb.tab.Types[st].Kind == mir.KInt && pb.tab.Types[st].Width == 8
 	for sp in r.Spans {
 		let next = newLabel(&fb)
+		try checkBound(sp.Lo, unsigned64, signed64)
+		try checkBound(sp.Hi, unsigned64, signed64)
 		try bound(&fb, subject, st, sp.Lo, mir.BGe, next)
 		try bound(&fb, subject, st, sp.Hi, mir.BLe, next)
 		jump(&fb, ok)
@@ -123,15 +287,36 @@ func parseFunc(pb mut Pb, pos mir.Pos, at int, key string, r facts.Refinement, p
 	i
 }
 
+// minInt64Mag is the magnitude of int64's least value (facts.maxNeg).
+let minInt64Mag uint64 = 9223372036854775808
+
+// checkBound refuses a bound past int64 except a uint64 type's non-negative
+// bound (any value of uint64) and int64's least value.
+func checkBound(k facts.Num, unsigned64 bool, signed64 bool) fails Refused {
+	match k {
+	case facts.At as a:
+		if a.Mag > uint64(9223372036854775807) {
+			if (!a.Neg && unsigned64) || (a.Neg && signed64 && a.Mag == minInt64Mag) {
+				return
+			}
+			fail refuse("parse: a bound past int64")
+		}
+	case _:
+	}
+}
+
 // bound goes on when x (of type t) op k holds, else jumps to no; an
 // unbounded end (Below, Above) always holds.
 func bound(fb mut Fb, x int, t int, k facts.Num, op int, no int) fails Refused {
 	let c = match k {
 	case facts.At as a:
 		if a.Mag > uint64(9223372036854775807) {
-			fail refuse("parse: a bound past int64")
+			int(bits.Signed64(a.Mag))
+		} else if a.Neg {
+			-int(a.Mag)
+		} else {
+			int(a.Mag)
 		}
-		if a.Neg { -int(a.Mag) } else { int(a.Mag) }
 	case _:
 		return
 	}
@@ -144,7 +329,7 @@ func bound(fb mut Fb, x int, t int, k facts.Num, op int, no int) fails Refused {
 }
 
 // whereOf is the where of the type declaration named by the node name of
-// p, as one line (whereText); "" when it has none.
+// p, as one line (WhereText); "" when it has none.
 func whereOf(p syntax.Parsed, name dense.ID[syntax.Node]) string {
 	let decls = syntax.FileOf(p.Tree, syntax.Root(p.Tree)).Decls
 	for i in 0..syntax.Len(decls) {
@@ -159,17 +344,19 @@ func whereOf(p syntax.Parsed, name dense.ID[syntax.Node]) string {
 		match dense.Unpack(td.Where) {
 		case option.Some as w:
 			let src = syntax.SourceOf(p)
-			return whereText(src[syntax.NodePos(p, w.Value):syntax.NodeEnd(p, w.Value)])
+			return WhereText(src[syntax.NodePos(p, w.Value):syntax.NodeEnd(p, w.Value)])
 		case option.None:
 		}
 	}
 	""
 }
 
-// whereText is the predicate sub as one line, as the Go route's derived
-// parse function states it (stage 0's tokenText): its tokens one space
-// apart, none inside parentheses or after a unary operator.
-func whereText(sub string) string {
+// WhereText is the predicate sub as one line, as the Go route's derived
+// parse function states it (stage 0's tokenText rule,
+// internal/stage0/syntax/refine.go): its tokens one space apart, none
+// inside parentheses or after a unary operator. whereOf here and
+// cmd/ergo's inspectWhereText (ergo inspect facts) read it.
+func WhereText(sub string) string {
 	let sc = syntax.Scan(sub)
 	let n = syntax.NumToks(sc.Toks)
 	let mut b = strings.NewBuilder()
@@ -206,4 +393,68 @@ func unaryAt(kinds []uint8) bool {
 	}
 	let before = kinds[kinds.Len()-2]
 	before == syntax.LParen || before == syntax.Not || before == syntax.Land || before == syntax.Lor || before == syntax.Eql || before == syntax.Neq || before == syntax.Lss || before == syntax.Leq || before == syntax.Gtr || before == syntax.Geq || before == syntax.Add || before == syntax.Sub || before == syntax.Mul || before == syntax.Quo || before == syntax.Rem
+}
+
+// ParseUint64HighBoundAndMapLenRefinementsRun: the checker accepts a
+// uint64 refinement bound past int64 and lowering's parse function compares
+// it unsigned, so ParseHighU accepts 1<<63 and MaxUint64 and rejects
+// MaxInt64; lowering's parse function for a len(it) refinement over a Map
+// reads the map's length, so ParseNonEmptyMap rejects an empty Map with
+// Unsatisfied and accepts a non-empty one. The Map declaration is checked,
+// then its parse function is lowered directly because the checker's facts
+// do not yet admit Map as a len base (facts/refine.ergo domainOf).
+// Kills mutant 'fromcheck-parse-uint64-high-bound-clamped'.
+law ParseUint64HighBoundAndMapLenRefinementsRun(x int) {
+	assert parseUint64MapReport((x%2+2)%2) == ""
+	true
+}
+
+let parseRefinePrelude = "type Unsatisfied { Type string, Where string }\n\nfunc unsatisfied(u Unsatisfied) fails Unsatisfied { u }\n\ntype hashTable[K, H, V] { by H, norm int, slots int, count int }\n"
+
+func parseUint64MapReport(seed int) string {
+	let pad = if seed == 0 { "" } else { "// seeded\n" }
+	let src = pad + "type HighU uint64 where it >= 9223372036854775808\n\ntype NonEmptyMap Map[string, int]\n\nfunc HighProbe(v uint64) int {\n\tlet h = ParseHighU(v) catch {\n\tcase Unsatisfied:\n\t\treturn 0\n\t}\n\tif uint64(h) == v { 1 } else { 2 }\n}\n\nfunc Main(argc int) int {\n\tlet high uint64 = 9223372036854775808\n\tlet top uint64 = 18446744073709551615\n\tif argc == 0 {\n\t\treturn HighProbe(uint64(9223372036854775807))\n\t}\n\tif argc == 1 {\n\t\treturn HighProbe(high)\n\t}\n\tHighProbe(top)\n}\n"
+	let mem = fstest.NewMemory()
+	let paths = []string{"/m/ergo.mod", "/m/p.ergo", "/std/builtin.ergo", "/std/prelude.ergo"}
+	let bodies = []string{"module m\n", src, "", parseRefinePrelude}
+	for i, path in paths {
+		mem.MkdirAll(path[0:strings.LastIndex(path, "/")]) catch { case fs.Denied | fs.Failed: return "mkdir \(path)" }
+		mem.WriteFile(path, bodies[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write \(path)" }
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return "discover" }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return "check" }
+		if !r.Checked {
+			return "diag: \(r.Diagnostics[0].Message)"
+		}
+		let mut pb = NewPb(p, false)
+		let hiProg = ProgramOn(&pb, "m", "Main") catch { case Refused as rf: return "refused high: \(rf.Why)" }
+		let wants = []int{0, 1, 1}
+		for sel, want in wants {
+			let mut im = interp.New(hiProg, 100000)
+			let res = interp.Call(&im, hiProg.Entry, []interp.V{interp.IntV(sel)})
+			if res.Kind != interp.RValue || res.V.N != want {
+				return "high sel \(sel): kind \(res.Kind) got \(res.V.N) msg \(res.Msg), want \(want)"
+			}
+		}
+		let pt = mir.MapOf(&pb.tab, mir.TString, mir.TInt)
+		let un = unsatisfied(&pb) catch { case Refused as rf: return "unsatisfied: \(rf.Why)" }
+		let spans = []facts.Span{facts.Span{Lo: facts.At{Neg: false, Mag: uint64(1)}, Hi: facts.At{Neg: false, Mag: uint64(9223372036854775807)}}}
+		let fi = parseFunc(&pb, mir.Pos{Def: "NonEmptyMap", File: "p.ergo", Line: 1, Col: 1}, 0, "test.nb2.parse.NonEmptyMap", facts.Refinement{Len: true, Spans: spans}, pt, pt, []int{un}, "NonEmptyMap", "len(it) >= 1") catch { case Refused as rf: return "refused map: \(rf.Why)" }
+		let prog = mir.Program{Types: pb.tab, Funcs: pb.funcs[fi : fi+1], Strs: pb.strs, Entry: 0, Globals: []int{}, Inits: []int{}}
+		let empty = interp.V{..interp.IntV(0), Xs: []interp.V{}}
+		let entry = interp.V{..interp.IntV(0), Xs: []interp.V{interp.V{..interp.IntV(0), S: "a"}, interp.IntV(1)}}
+		let nonempty = interp.V{..interp.IntV(0), Xs: []interp.V{entry}}
+		let mut me = interp.New(prog, 100000)
+		let re = interp.Call(&me, 0, []interp.V{empty})
+		if re.Kind != interp.RFail || re.Fail != 0 || re.V.Xs.Len() != 2 || re.V.Xs[0].S != "NonEmptyMap" {
+			return "map empty: kind \(re.Kind) fail \(re.Fail) msg \(re.Msg)"
+		}
+		let mut mn = interp.New(prog, 100000)
+		let rn = interp.Call(&mn, 0, []interp.V{nonempty})
+		if rn.Kind != interp.RValue || rn.V.Xs.Len() != 1 {
+			return "map nonempty: kind \(rn.Kind) fail \(rn.Fail) msg \(rn.Msg) len \(rn.V.Xs.Len())"
+		}
+		""
+	}
 }

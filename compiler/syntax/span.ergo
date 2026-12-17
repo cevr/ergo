@@ -351,3 +351,17 @@ law SkipEndsAtItsReason() {
 	}
 	seen && ok
 }
+
+// IfEndsAtItsElse: an if statement ends where its else block ends, not
+// where its then block ends, however long the then arm is drawn.
+law IfEndsAtItsElse(n int) {
+	let lit = []string{"1", "22", "333", "4444"}[((n%4)+4)%4]
+	let src = "func f(b bool) int { if b { " + lit + " } else { 2 } }\n"
+	let want = "if b { " + lit + " } else { 2 }"
+	let p = Parse(src)
+	if p.Failed {
+		return false
+	}
+	let i = firstRowOf(p, KIfStmt)
+	i >= 0 && src[NodePos(p, NodeAt(p.Tree, i)):NodeEnd(p, NodeAt(p.Tree, i))] == want
+}

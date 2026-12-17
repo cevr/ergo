@@ -1,0 +1,3 @@
+func FromB(xs []int) int {
+	xs.Sum() // want S104 "has no field or method Sum"
+}

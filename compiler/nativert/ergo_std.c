@@ -51,6 +51,9 @@ ErgoU64Pair ergo_std_mul64(uint64_t x, uint64_t y);
 ErgoU64Pair ergo_std_div64(uint64_t hi, uint64_t lo, uint64_t y);
 int64_t ergo_std_find_substring(const uint8_t *s, int64_t n, const uint8_t *sub, int64_t m);
 int64_t ergo_std_count_substring(const uint8_t *s, int64_t n, const uint8_t *sub, int64_t m);
+uint64_t ergo_std_allocs_now(void);
+int64_t ergo_std_allocs_per_run(int64_t runs, void *f);
+void ergo_std_sleep(int64_t d);
 
 /* Defects: Go's report, exit 2. */
 
@@ -72,32 +75,36 @@ static int std_itoa(int64_t v, uint8_t out[24]) {
     return n;
 }
 
-/* A panic's report is built in std_text (touched for CALL) and ended by
-   ergo_exit_defect, which runs the pending exit actions first; a fatal
-   error is written at once and runs none, as Go's. */
-static uint8_t std_text[192];
-static int64_t std_len;
+/* A panic's report is built in a StdText on the raising frame's stack
+   (touched for CALL) and ended by ergo_exit_defect, which copies it into
+   the fiber's defect cell at once and runs the pending exit actions; a
+   fatal error is written at once and runs none, as Go's. A stack buffer,
+   never a shared one: two fibers on two threads defect at once. */
+typedef struct StdText {
+    uint8_t b[192];
+    int64_t n;
+} StdText;
 
-static void std_put(const char *s) {
-    for (int64_t k = 0; s[k] != '\0' && std_len < (int64_t)sizeof(std_text); k++) {
-        std_text[std_len++] = (uint8_t)s[k];
+static void std_put(StdText *t, const char *s) {
+    for (int64_t k = 0; s[k] != '\0' && t->n < (int64_t)sizeof(t->b); k++) {
+        t->b[t->n++] = (uint8_t)s[k];
     }
 }
 
 /* std_report starts a panic's report; a panic inside an exit action that
-   a defect runs is not reported (the first one is). */
-static void std_report(void) {
+   a defect runs is not reported (the first one is: it only counts). */
+static void std_report(StdText *t) {
+    t->n = 0;
     if (ergo_exit_unwinding()) {
-        ergo_exit_defect(std_text, 0);
+        ergo_exit_defect(t->b, 0);
     }
-    std_len = 0;
 }
 
-static void std_put_int(int64_t v) {
+static void std_put_int(StdText *t, int64_t v) {
     uint8_t b[25];
     int n = std_itoa(v, b);
     b[n] = 0u;
-    std_put((const char *)b);
+    std_put(t, (const char *)b);
 }
 
 _Noreturn static void std_defect(const char *text) {
@@ -110,9 +117,10 @@ _Noreturn static void std_defect(const char *text) {
         (void)ergo_write(2, (const uint8_t *)text, n);
         ergo_sys_exit(2);
     }
-    std_report();
-    std_put(text);
-    ergo_exit_defect(std_text, std_len);
+    StdText t;
+    std_report(&t);
+    std_put(&t, text);
+    ergo_exit_defect(t.b, t.n);
 }
 
 _Noreturn void ergo_assert_failed(const uint8_t *msg, int64_t n) {
@@ -142,21 +150,22 @@ _Noreturn void ergo_io_lines_failed(const uint8_t *p, int64_t n) { ergo_assert_f
 /* "slice bounds out of range [:j] with length n", or "[i:j]" when i > j,
    Go's runtime/error.go boundsError texts for s[i:j]. */
 _Noreturn static void std_bounds(int64_t i, int64_t j, int64_t n) {
-    std_report();
-    std_put("panic: runtime error: slice bounds out of range [");
+    StdText t;
+    std_report(&t);
+    std_put(&t, "panic: runtime error: slice bounds out of range [");
     if (j < 0 || j > n) {
-        std_put(":");
-        std_put_int(j);
-        std_put("] with length ");
-        std_put_int(n);
+        std_put(&t, ":");
+        std_put_int(&t, j);
+        std_put(&t, "] with length ");
+        std_put_int(&t, n);
     } else {
-        std_put_int(i);
-        std_put(":");
-        std_put_int(j);
-        std_put("]");
+        std_put_int(&t, i);
+        std_put(&t, ":");
+        std_put_int(&t, j);
+        std_put(&t, "]");
     }
-    std_put("\n");
-    ergo_exit_defect(std_text, std_len);
+    std_put(&t, "\n");
+    ergo_exit_defect(t.b, t.n);
 }
 
 /* A buffer of cap bytes: as large as memory allows, as in Go; a size the
@@ -319,13 +328,14 @@ ErgoBytes ergo_std_append_bytes(uint8_t *p, int64_t len, int64_t cap, const uint
 ErgoBytes ergo_std_append_from(uint8_t *p, int64_t len, int64_t cap, int64_t start, int64_t n) {
     if (start < 0 || start >= len || n < 0) {
         if (!(n == 0 && start >= 0 && start <= len)) {
-            std_report();
-            std_put("panic: runtime error: index out of range [");
-            std_put_int(start);
-            std_put("] with length ");
-            std_put_int(len);
-            std_put("\n");
-            ergo_exit_defect(std_text, std_len);
+            StdText t;
+            std_report(&t);
+            std_put(&t, "panic: runtime error: index out of range [");
+            std_put_int(&t, start);
+            std_put(&t, "] with length ");
+            std_put_int(&t, len);
+            std_put(&t, "\n");
+            ergo_exit_defect(t.b, t.n);
         }
     }
     ErgoBytes b = std_room(p, len, cap, n);
@@ -795,4 +805,79 @@ int64_t ergo_std_count_substring(const uint8_t *s, int64_t n, const uint8_t *sub
         s += at + m;
         n -= at + m;
     }
+}
+
+/* testing.Allocs.PerRun (runtime/v1 AllocsPerRun): the mean heap allocation
+   count of one call of f over runs calls after one warm-up call, read from
+   ergo_alloc_stats. Runs below 1 is the defect Go raises. */
+uint64_t ergo_std_allocs_now(void) { return ergo_alloc_stats().allocs; }
+
+int64_t ergo_std_allocs_per_run(int64_t runs, void *f) {
+    if (runs < 1) {
+        StdText t;
+        std_report(&t);
+        std_put(&t, "panic: testing.AllocCounter.PerRun: runs ");
+        std_put_int(&t, runs);
+        std_put(&t, " is below 1\n");
+        ergo_exit_defect(t.b, t.n);
+    }
+    uint64_t out[2] = {0u, 0u};
+    ergo_call_closure1(f, NULL, out);
+    uint64_t before = ergo_std_allocs_now();
+    for (int64_t i = 0; i < runs; i++) {
+        ergo_call_closure1(f, NULL, out);
+    }
+    uint64_t after = ergo_std_allocs_now();
+    return (int64_t)((after - before) / (uint64_t)runs);
+}
+
+/* Prelude Sleep (runtime/rt.Sleep): parks a running fiber via ergo_sleep
+   so a stop interrupts a long sleep, and falls back to nanosleep outside
+   a fiber. Weak declarations keep single-fiber programs (which link no
+   scheduler) from pulling sched.c out of the runtime archive. */
+typedef struct ErgoFiber ErgoFiber;
+typedef struct ErgoIoResult {
+    int64_t res;
+    uint32_t status;
+    uint32_t _pad;
+} ErgoIoResult;
+enum { STD_IO_UNSUPPORTED = 2 };
+__attribute__((weak)) ErgoFiber *ergo_fiber_self(void);
+__attribute__((weak)) ErgoIoResult ergo_sleep(uint64_t ns);
+#if defined(__APPLE__)
+typedef struct StdTimespec {
+    int64_t tv_sec;
+    int64_t tv_nsec;
+} StdTimespec;
+int nanosleep(const StdTimespec *req, StdTimespec *rem);
+int *__error(void);
+#endif
+
+void ergo_std_sleep(int64_t d) {
+    if (d <= 0) {
+        return;
+    }
+    if (ergo_sleep != NULL && ergo_fiber_self != NULL && ergo_fiber_self() != NULL) {
+        ErgoIoResult r = ergo_sleep((uint64_t)d);
+        if (r.status != STD_IO_UNSUPPORTED) {
+            return;
+        }
+    }
+#if defined(__APPLE__)
+    StdTimespec ts = { d / 1000000000, d % 1000000000 };
+    while (nanosleep(&ts, &ts) != 0 && (*__error()) == ERGO_SYS_EINTR) {
+    }
+#elif defined(__linux__) && (defined(__x86_64__) || defined(__aarch64__))
+#if defined(__x86_64__)
+    enum { STD_NR_NANOSLEEP = 35 };
+#else
+    enum { STD_NR_NANOSLEEP = 101 };
+#endif
+    struct {
+        int64_t sec;
+        int64_t nsec;
+    } ts = { d / 1000000000, d % 1000000000 };
+    while (ergo_sys_call6(STD_NR_NANOSLEEP, (int64_t)(uintptr_t)&ts, (int64_t)(uintptr_t)&ts, 0, 0, 0, 0) == -ERGO_SYS_EINTR) {
+    }
+#endif
 }

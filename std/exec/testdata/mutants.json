@@ -1,0 +1,285 @@
+{
+  "about": "Mutants of std exec, each killed by a law beside the code it changes (the native bodies of hostrun.ergo by the laws that hold each equal to its Go binding on the Go route).",
+  "mutants": [
+    {
+      "name": "exec-withenvfrom-inherited-wins",
+      "origin": "wf10 STD-EXEC-ENV",
+      "file": "std/exec/exec.ergo",
+      "from": "\tfor k, v in env {\n\t\tout[k] = v\n\t}\n\tfor k, v in c.Env {\n\t\tout[k] = v\n\t}\n\tCommand{..c, Env: out}",
+      "to": "\tfor k, v in c.Env {\n\t\tout[k] = v\n\t}\n\tfor k, v in env {\n\t\tout[k] = v\n\t}\n\tCommand{..c, Env: out}",
+      "rule": "WithEnvFrom keeps a Command's own entry over an inherited one (law WithEnvFromKeepsOwn, run in place by the std laws step).",
+      "killers": [
+        "std/exec:law:WithEnvFromKeepsOwn"
+      ],
+      "anchor": {
+        "tests": [
+          "std/exec:law:WithEnvFromKeepsOwn"
+        ]
+      }
+    },
+    {
+      "name": "exec-start-body-sink-label-swapped",
+      "origin": "wf10 NB2-EXEC-RUNNING-IS-A-NATIVE-HANDLE r1",
+      "file": "std/exec/hostrun.ergo",
+      "decl": "startVia",
+      "from": "let label = if which == 0 { \"stdout\" } else { \"stderr\" }",
+      "to": "let label = if which == 0 { \"stderr\" } else { \"stdout\" }",
+      "rule": "A sink's file that will not open fails naming its stream as Go's execStartCore does (\"stdout PATH: errno text\").",
+      "killers": [
+        "std/exec:law:StartBodiesAgreeWithGo"
+      ]
+    },
+    {
+      "name": "exec-lines-body-break-drops-rest",
+      "origin": "wf10 NB2-EXEC-RUNNING-IS-A-NATIVE-HANDLE r1",
+      "file": "std/exec/hostrun.ergo",
+      "decl": "linesBody",
+      "from": "\t\t\t\t\theld[s] = t\n\t\t\t\t\tputBack(rd, held)",
+      "to": "\t\t\t\t\tputBack(rd, held)",
+      "rule": "A break out of Lines puts back the bytes read and not given, so the next Chunks gives them, as Go's Lines does.",
+      "killers": [
+        "std/exec:law:RunningBodiesAgreeWithGo"
+      ]
+    },
+    {
+      "name": "exec-stdin-body-no-pipe-reason",
+      "origin": "wf10 NB2-EXEC-RUNNING-IS-A-NATIVE-HANDLE r1",
+      "file": "std/exec/hostrun.ergo",
+      "decl": "stdinFailed",
+      "from": "\t\tfail Failed{Name: name, Reason: none}",
+      "to": "\t\tfail Failed{Name: name, Reason: \"\"}",
+      "rule": "A write or close of a standard input that is not open fails with Go's text (\"process has no writable stdin pipe\", \"process has no open stdin pipe\").",
+      "killers": [
+        "std/exec:law:RunningBodiesAgreeWithGo"
+      ]
+    },
+    {
+      "name": "exec-replay-body-stderr-lost",
+      "origin": "wf10 NB2-EXEC-RUNNING-IS-A-NATIVE-HANDLE r1",
+      "file": "std/exec/hostrun.ergo",
+      "decl": "replayBody",
+      "from": "errs = errs.Append(if c.Stderr { 1 } else { 0 })",
+      "to": "errs = errs.Append(0)",
+      "rule": "A replayed chunk keeps the stream it came from, as Go's ExecReplay does.",
+      "killers": [
+        "std/exec:law:ReplayBodyAgreesWithGo"
+      ]
+    },
+    {
+      "name": "exec-mem-sessions-reattach-accepts-closed-fd",
+      "origin": "wf10 STD-EXEC-MEM-SESSIONS-TYPE-AND-STREAMS-HAVE-ERGO-ROWS-P1",
+      "file": "std/exec/memnative.ergo",
+      "decl": "memReattachPTY",
+      "from": "\t\tif e.Closed || e.Kind != memKindPTY || e.Pty < 0 {\n\t\t\tfail Failed{Name: \"pty\", Reason: \"invalid or closed PTY descriptor\"}",
+      "to": "\t\tif e.Kind != memKindPTY || e.Pty < 0 {\n\t\t\tfail Failed{Name: \"pty\", Reason: \"invalid or closed PTY descriptor\"}",
+      "rule": "Reattaching a closed PTY descriptor fails as Go's ReattachPTY does (invalid or closed PTY descriptor), instead of handing back a live descriptor on the closed terminal.",
+      "killers": [
+        "std/exec:law:MemTerminalsAndPipesAgreeWithGo"
+      ]
+    },
+    {
+      "name": "exec-mem-detached-ignores-start-mismatch",
+      "origin": "wf10 STD-EXEC-MEM-DETACHED-HAS-ERGO-ROWS",
+      "file": "std/exec/memdetachednative.ergo",
+      "decl": "memPollDetachedOn",
+      "from": "\t\tif e.Start != start {\n\t\t\treturn (2, 0, 0, true, \"start time mismatch\")\n\t\t}",
+      "to": "\t\tif e.Start == start {\n\t\t\treturn (2, 0, 0, true, \"start time mismatch\")\n\t\t}",
+      "rule": "Polling or waiting on a detached pid with a Start that is not the entry's start answers StatusUnavailable (start time mismatch), as Go's PollDetached does, instead of the entry's own outcome.",
+      "killers": [
+        "std/exec:law:MemDetachedOutcomesAgreeWithGo"
+      ],
+      "anchor": {
+        "tests": [
+          "std/exec:law:MemDetachedOutcomesAgreeWithGo"
+        ]
+      }
+    },
+    {
+      "name": "exec-detached-body-close-closes-taken-pipe",
+      "origin": "wf10 STD-EXEC-DETACHED-RUN-HAS-ERGO-ROWS",
+      "file": "std/exec/detachednative.ergo",
+      "decl": "detachedRunTakeStdout",
+      "from": "\tif d.state.Get().Closed {\n\t\treturn option.None\n\t}\n\td.stdout.Poll()",
+      "to": "\tif d.state.Get().Closed {\n\t\treturn option.None\n\t}\n\tmatch d.stdout.Poll() {\n\tcase option.Some[P]{Value: p}:\n\t\td.closePipe(p)\n\t\toption.None\n\tcase option.None:\n\t\toption.None\n\t}",
+      "rule": "A pipe handed out by TakeStdout stays open: taking it does not close it, and Close closes only untaken pipes, as Go's DetachedRun does.",
+      "killers": [
+        "std/exec:law:DetachedRunBodyAgreesWithGo"
+      ],
+      "anchor": {
+        "tests": [
+          "std/exec:law:DetachedRunBodyAgreesWithGo"
+        ]
+      }
+    },
+    {
+      "name": "exec-waitfor-via-expires-already-exited-at-zero-deadline",
+      "origin": "wf10 STD-EXEC-WAIT-FOR-HAS-AN-ERGO-ROW r1",
+      "file": "std/exec/waitfornative.ergo",
+      "decl": "waitForVia",
+      "from": "\tif exited() {\n\t\treturn wait()\n\t}",
+      "to": "\tif exited() && d > 0s {\n\t\treturn wait()\n\t}\n\tif exited() {\n\t\tfail timeout.Expired\n\t}",
+      "rule": "An already-ended process gives its status and arms no deadline whatever the deadline is, even zero or negative, as Go's ExecWaitFor does, instead of failing Expired when the deadline is zero or less.",
+      "killers": [
+        "std/exec:law:WaitForViaAgreesWithGoUnderVirtualClock"
+      ]
+    },
+    {
+      "name": "exec-mem-interactive-detach-allows-exited",
+      "origin": "wf10 STD-EXEC-MEM-INTERACTIVE-AND-DETACH-HAVE-ERGO-ROWS r1",
+      "file": "std/exec/meminteractivenative.ergo",
+      "decl": "meminteractivenativeDetach",
+      "from": "\t\tif r.Exited {\n\t\t\tfail Failed{Name: r.Name, Reason: \"process has already exited\"}\n\t\t}",
+      "to": "\t\tif false {\n\t\t\tfail Failed{Name: r.Name, Reason: \"process has already exited\"}\n\t\t}",
+      "rule": "Detaching an interactive run whose stdin was closed (so the simulated process already exited) fails Failed with \"process has already exited\" as Go's Running.Detach does, instead of handing back a detached handle.",
+      "killers": [
+        "std/exec:law:MemInteractiveDetachAgreesWithGo"
+      ],
+      "anchor": {
+        "tests": [
+          "std/exec:law:MemInteractiveDetachAgreesWithGo"
+        ]
+      }
+    },
+    {
+      "name": "exec-ptyproc-via-allows-buffered-stdin",
+      "origin": "wf10 STD-EXEC-PTY-START-AND-SPAWN-HAVE-ERGO-ROWS r1",
+      "file": "std/exec/ptyprocnative.ergo",
+      "decl": "ptyprocnativeCheck",
+      "from": "\tif stdin != \"\" {\n\t\tfail Failed{Name: name, Reason: \"PTY command cannot specify buffered Stdin; write to PTY directly\"}\n\t}",
+      "to": "",
+      "rule": "A PTY start or spawn with a buffered standard input fails before the launch, as Go's exec_pty_mem.go and exec_pty_unix.go refuse it (\"PTY command cannot specify buffered Stdin; write to PTY directly\"), instead of running with it.",
+      "killers": [
+        "std/exec:law:PTYStartAndSpawnViaAgreeWithGo"
+      ]
+    },
+    {
+      "name": "exec-pipe-close-leaves-fd-visible",
+      "origin": "wf10 STD-EXEC-PIPE-HAS-ERGO-ROWS r1",
+      "file": "std/exec/pipenative.ergo",
+      "decl": "Fd",
+      "from": "\tif s.Closed {\n\t\treturn -1\n\t}",
+      "to": "\tif s.Closed {\n\t\treturn s.Fd\n\t}",
+      "rule": "Fd answers -1 once a pipeBody is closed, as Go's Pipe.Fd does, instead of leaving the descriptor number visible.",
+      "killers": [
+        "std/exec:law:PipeViaAgreesWithGo"
+      ],
+      "anchor": {
+        "tests": [
+          "std/exec:law:PipeViaAgreesWithGo"
+        ]
+      }
+    },
+    {
+      "name": "exec-mem-ptyproc-accepts-nonempty-stdin",
+      "origin": "wf10 STD-EXEC-MEM-PTY-PROCS-HAVE-ERGO-ROWS",
+      "file": "std/exec/memptyprocnative.ergo",
+      "decl": "memPTYProcAttach",
+      "from": "\tif c.Stdin != \"\" {\n\t\treturn Failed{Name: c.Name, Reason: \"PTY command cannot specify buffered Stdin; write to PTY directly\"}\n\t}",
+      "to": "\tif false && c.Stdin != \"\" {\n\t\treturn Failed{Name: c.Name, Reason: \"PTY command cannot specify buffered Stdin; write to PTY directly\"}\n\t}",
+      "rule": "StartWithPTY and SpawnWithPTY refuse a command with non-empty Stdin as Go's MemSessions does (PTY command cannot specify buffered Stdin; write to PTY directly), instead of accepting it and attaching the program to the terminal.",
+      "killers": [
+        "std/exec:law:MemPTYProcsAgreeWithGo"
+      ]
+    },
+    {
+      "name": "exec-mem-detached-kill-reports-exited-zero",
+      "origin": "wf10 STD-EXEC-MEM-DETACHED-OUTCOMES-HAVE-ERGO-ROWS r1",
+      "file": "std/exec/memdetachednative.ergo",
+      "decl": "memDetachedKill",
+      "from": "\t\t\tmemDetachedComplete(t, pid, start, 137, 9)",
+      "to": "\t\t\tmemDetachedComplete(t, pid, start, 0, 0)",
+      "rule": "Kill ends a live memory process with status 137 and signal 9, as Go's MemSessions.Kill does, so a poll after it reports Exited(137, 9), not Exited(0, 0).",
+      "killers": [
+        "std/exec:law:MemDetachedOutcomesAgreeWithGo",
+        "std/exec:law:MemNativeSessionsAgreeWithGo"
+      ]
+    },
+    {
+      "name": "exec-mem-detached-native-spawn-admits-tocaller",
+      "origin": "wf10 STD-EXEC-MEM-DETACHED-OUTCOMES-HAVE-ERGO-ROWS r1",
+      "file": "std/exec/memnative.ergo",
+      "decl": "spawn",
+      "from": "\tif outKind == 3 || errKind == 3 {",
+      "to": "\tif errKind == 3 {",
+      "rule": "memSessions.Spawn's native body refuses a ToCaller standard output (Failed, no caller to read it) as Go's MemSessions.Spawn does, instead of spawning the process.",
+      "killers": [
+        "std/exec:law:MemNativeSessionsAgreeWithGo"
+      ]
+    },
+    {
+      "name": "exec-pty-open-resize-swaps-rows-and-cols",
+      "origin": "wf10 STD-EXEC-PTY-OPEN-AND-REATTACH-HAVE-NATIVE-ROWS-P2 r1",
+      "file": "std/exec/ptynative.ergo",
+      "decl": "Resize",
+      "from": "\tlet e = p.ops.resize(s.fd, ws.Rows, ws.Cols, ws.XPixels, ws.YPixels)",
+      "to": "\tlet e = p.ops.resize(s.fd, ws.Cols, ws.Rows, ws.XPixels, ws.YPixels)",
+      "rule": "Resize passes rows and columns to the kernel in their own order as Go's PTY.Resize does, instead of swapping them.",
+      "killers": [
+        "std/exec:law:PTYViaAgreesWithGo"
+      ],
+      "anchor": {
+        "tests": [
+          "std/exec:law:PTYViaAgreesWithGo"
+        ]
+      }
+    },
+    {
+      "name": "exec-sessions-switch-drops-detach-fd",
+      "origin": "wf10 STD-EXEC-SESSIONS-TYPES-HAVE-ERGO-BODIES-AND-NATIVE-ROWS r1",
+      "file": "std/exec/sessionsnative.ergo",
+      "decl": "Detach",
+      "from": "\t\t\tlet errOpt = ref.mem.sessionsnativeTakeStderr(ref.pid)",
+      "to": "\t\t\tlet errOpt = option.None",
+      "rule": "Detach hands out the detached child's stderr pipe descriptor through TakeStderr, as Go's DetachedRun does, instead of dropping it.",
+      "killers": [
+        "std/exec:law:HostAndMemorySessionsRoundTripPipeAndPTY"
+      ]
+    },
+    {
+      "name": "exec-pipe-open-read-drops-last-byte",
+      "origin": "wf10 STD-EXEC-PIPE-OPEN-AND-REATTACH-HAVE-NATIVE-ROWS r1",
+      "file": "std/exec/ptynative.ergo",
+      "decl": "ptynativeReadText",
+      "from": "\tlet mut end = n",
+      "to": "\tlet mut end = if n > 0 { n - 1 } else { 0 }",
+      "rule": "A pipe read returns every byte read, as Go's Pipe.Read does, instead of dropping the last byte.",
+      "killers": [
+        "std/exec:law:PipeCarriesBytesAsGo"
+      ],
+      "anchor": {
+        "tests": [
+          "std/exec:law:PipeCarriesBytesAsGo"
+        ]
+      }
+    },
+    {
+      "name": "exec-start-interactive-stderr-goes-to-stdout",
+      "origin": "wf10 STD-EXEC-START-INTERACTIVE-HAS-NATIVE-ROWS r1",
+      "file": "std/exec/hostrun.ergo",
+      "decl": "startVia",
+      "from": "let req = sinkRequest(outKind, outPath, outAppend, errKind, errPath, errAppend) + try hostRequest(name, args, env, dir, stdin)",
+      "to": "let req = sinkRequest(outKind, outPath, outAppend, if interactive && errKind == 2 { outKind } else { errKind }, if interactive && errKind == 2 { outPath } else { errPath }, errAppend) + try hostRequest(name, args, env, dir, stdin)",
+      "rule": "An interactive start's stderr file sink goes to its own file path and sink kind, as Go's ExecStartInteractive does, instead of standard output's sink.",
+      "killers": [
+        "std/exec:law:StartInteractiveRoutesStreamsAsGo"
+      ]
+    },
+    {
+      "name": "exec-start-with-child-keeps-parent-stdout",
+      "origin": "wf10 STD-EXEC-START-WITH-PTY-HAS-NATIVE-ROWS r1",
+      "file": "std/exec/ptynative.ergo",
+      "decl": "ptynativeStartWithPTY",
+      "from": "\tlet path = p.SlavePath()",
+      "to": "\tlet path = \"\"",
+      "rule": "A PTY start hands the launch the terminal's slave path, so the child's standard streams are the slave, as Go's ExecStartWithPTY attaches them; without it the child never reaches the terminal.",
+      "killers": [
+        "std/exec:law:StartWithPTYEchoesAsGo"
+      ],
+      "anchor": {
+        "tests": [
+          "std/exec:law:StartWithPTYEchoesAsGo"
+        ]
+      }
+    }
+  ]
+}

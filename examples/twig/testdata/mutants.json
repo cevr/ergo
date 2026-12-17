@@ -1,5 +1,5 @@
 {
-  "about": "twig's mutants (wf10 corpus wave 1, PA4): each law's mutant, killed by `ergo test` of its package, and the edits no law or case sees, which TestTwigAgreesWithControl in cmd/ergo (generated programs against the reference model and the hand Go control) kills.",
+  "about": "twig's mutants (wf10 corpus wave 1, PA4): each law's mutant, killed by `ergo test` of its package, and the edits no law or case saw, which the laws of examples/twig/eval and examples/twig/syntax and TestTwigAgreesWithControl in cmd/ergo (generated programs against the reference model and the hand Go control) kill.",
   "mutants": [
     {
       "name": "twig-infix-binds-right",
@@ -95,9 +95,9 @@
       "file": "examples/twig/eval/machine.ergo",
       "from": "m.frames[id].Slots[i] = Nil",
       "to": "let _ = i",
-      "rule": "A call's variables start nil: a function a block binds, called before the let of a name it reads, reads nil, never a value of an earlier call whose frame was reused.",
+      "rule": "A call's variables start nil: a function a block binds, called before the let of a name it reads, reads nil, never a value of an earlier call whose frame was reused (law eval.ReusedFramesStartNil).",
       "killers": [
-        "cmd/ergo:TestTwigAgreesWithControl"
+        "examples/twig/eval:law:ReusedFramesStartNil"
       ]
     },
     {
@@ -106,9 +106,9 @@
       "file": "examples/twig/eval/run.ergo",
       "from": "Bool{B: a.S <= b.S}",
       "to": "Bool{B: a.S < b.S}",
-      "rule": "<= on strings is true for equal strings.",
+      "rule": "<= on strings is true for equal strings (law eval.StringLeAgreesWithModel).",
       "killers": [
-        "cmd/ergo:TestTwigAgreesWithControl"
+        "examples/twig/eval:law:StringLeAgreesWithModel"
       ]
     },
     {
@@ -117,9 +117,9 @@
       "file": "examples/twig/eval/run.ergo",
       "from": "if x.B {",
       "to": "if x.B && false {",
-      "rule": "or is true when its left side is, and does not run its right side then.",
+      "rule": "or is true when its left side is, and does not run its right side then (law eval.OrShortCircuits).",
       "killers": [
-        "cmd/ergo:TestTwigAgreesWithControl"
+        "examples/twig/eval:law:OrShortCircuits"
       ]
     },
     {
@@ -128,9 +128,20 @@
       "file": "examples/twig/syntax/parse.ergo",
       "from": "if is(v, \"}\") || ended(v) || v.Fresh {",
       "to": "if is(v, \"}\") || ended(v) {",
-      "rule": "A return's value starts on the return's line: a bare return before another statement returns nil and runs nothing more.",
+      "rule": "A return's value starts on the return's line: a bare return before another statement returns nil and runs nothing more (law syntax.ReturnValueStaysOnItsLine).",
       "killers": [
-        "cmd/ergo:TestTwigAgreesWithControl"
+        "examples/twig/syntax:law:ReturnValueStaysOnItsLine"
+      ]
+    },
+    {
+      "name": "twig-files-a-missing-source-reads-as-empty",
+      "origin": "wf10 W1215S",
+      "file": "examples/twig/files/files.ergo",
+      "from": "return script.Unreadable{Path: path, Reason: \"no such file\"}",
+      "to": "return \"\"",
+      "rule": "A source that is not there fails Unreadable with its path and reason, never reads as empty (law files.ReadAnswersAWrittenSourceAndNamesAMissingOne).",
+      "killers": [
+        "examples/twig/files:law:ReadAnswersAWrittenSourceAndNamesAMissingOne"
       ]
     }
   ]

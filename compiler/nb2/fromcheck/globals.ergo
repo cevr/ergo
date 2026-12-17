@@ -1,8 +1,13 @@
 import compiler/check/bind
+import compiler/check/modcheck
 import compiler/check/store
+import compiler/driver
+import compiler/nb2/interp
 import compiler/nb2/mir
 import compiler/syntax
 import dense
+import fs
+import fstest
 import option
 
 // letDecl is a package let: its package, its file, its name node and its
@@ -177,6 +182,18 @@ func initFuncs(pb mut Pb) []int fails Refused {
 	let mut inits = []int{}
 	let mut s = 0
 	for s < pb.gdecls.Len() {
+		if isContextChainSlot(pb, s) {
+			// The context chain's slot has no let (context.ergo).
+			inits = inits.Append(try contextChainInit(pb))
+			s = s + 1
+			continue
+		}
+		if isWideSlot(pb, s) {
+			// A wide slot has no let either (externs.ergo, wideSlot).
+			inits = inits.Append(try wideSlotInit(pb, s))
+			s = s + 1
+			continue
+		}
 		let g = pb.gdecls[s]
 		let mut gfb = try letFb(pb, g)
 		gfb.result = pb.gtypes[s]
@@ -189,7 +206,7 @@ func initFuncs(pb mut Pb) []int fails Refused {
 		try drain(pb)
 		s = s + 1
 	}
-	let order = initOrder(pb, inits)
+	let order = try initOrder(pb, inits)
 	let mut fb = try newFb(pb, pb.gdecls[0].pkg, pb.gdecls[0].file, []int{}, 0)
 	for k in order {
 		let d = newLocal(&fb, pb.gtypes[k])
@@ -202,14 +219,100 @@ func initFuncs(pb mut Pb) []int fails Refused {
 	[]int{pb.funcs.Len() - 1}
 }
 
+// SnapshotWithInits is Snapshot with the program's Inits: the package
+// lets pb holds, each initializer lowered as a function of its own and
+// ordered so that each runs after every global it reads (initFuncs), so a
+// program a partial lowering makes (a law's, a cost probe's) initialises
+// its globals as the Go route does. Entry is Snapshot's 0: a caller whose
+// entry is another function sets it.
+func SnapshotWithInits(pb mut Pb) mir.Program fails Refused {
+	let inits = try initFuncs(pb)
+	mir.Program{Types: pb.tab, Funcs: pb.funcs, Strs: pb.strs, Entry: 0, Globals: pb.gtypes, Inits: inits}
+}
+
+// snapshotLetsSrc is the program SnapshotWithInitsOrdersPackageLets
+// draws: combined is declared first but reads base and offset, both
+// declared after it, through a call (so none is a literal read in place
+// and each is a slot of its own).
+func snapshotLetsSrc(x int, y int) string {
+	"func seed(n int) int { n }\n\nfunc bump(n int) int { n + 1 }\n\nlet combined = base*10 + bump(offset)\n\nlet base = seed(\(x))\n\nlet offset = seed(\(y))\n\nfunc Main(argc int) int { combined }\n"
+}
+
+// SnapshotWithInitsOrdersPackageLets: SnapshotWithInits's Inits fill the
+// slots of package lets declared out of order in the order their reads
+// need (Go's initialization order), so combined's initializer runs last
+// and Main sees x*10 + (y + 1). Kills mutant
+// 'fromcheck-globals-snapshot-drops-inits' (SnapshotWithInits returns
+// Inits: []int{}): every slot keeps its zero value and Main is 0.
+law SnapshotWithInitsOrdersPackageLets(a int, b int) {
+	let x = (a & 63) + 2
+	let y = (b & 63) + 3
+	let p = snapshotProgram(snapshotLetsSrc(x, y)) catch {
+	case Refused:
+		return false
+	}
+	let mut m = interp.New(p, 100000)
+	let res = interp.Run(&m, []interp.V{interp.IntV(1)})
+	res.Kind == interp.RValue && res.V.N == x*10+y+1
+}
+
+// snapshotProgram is the program src makes, lowered the way a partial
+// lowering (a law's, a cost probe's) lowers one: Main is reserved and
+// lowered with Func, the functions that queues are lowered beside it
+// (DrainPending), and the Inits come from SnapshotWithInits.
+func snapshotProgram(src string) mir.Program fails Refused {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return Refused{"mkdir /m"} }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return Refused{"write ergo.mod"} }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return Refused{"write p.ergo"} }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return Refused{"discover"} }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return Refused{"check"} }
+		if !r.Checked {
+			return Refused{"not checked"}
+		}
+		let mut at = -1
+		for i, d in p.Loaded {
+			if d.Path == "m" {
+				at = i
+			}
+		}
+		if at < 0 {
+			return Refused{"no package m"}
+		}
+		let mut fi = -1
+		for i, f in p.Loaded[at].K.Fns {
+			if syntax.NameText(p.Loaded[at].K.Parsed[f.File], f.Name) == "Main" {
+				fi = i
+			}
+		}
+		if fi < 0 {
+			return Refused{"no func Main"}
+		}
+		let mut pb = NewPb(p, true)
+		let e = try funcRef(&pb, at, fi, []int{})
+		let ef = try Func(&pb, at, fi, []int{})
+		pb.funcs[e] = ef
+		for w in DrainPending(&pb) {
+			if w.At != e {
+				let f = try Func(&pb, w.Pkg, w.Fn, w.Targs)
+				pb.funcs[w.At] = f
+			}
+		}
+		let mut prog = try SnapshotWithInits(&pb)
+		prog.Entry = e
+		prog
+	}
+}
+
 // initOrder is the slots in the order their initializers run: repeatedly
 // the first slot in package and declaration order whose reads are all
 // done.
-func initOrder(pb mut Pb, inits []int) []int {
+func initOrder(pb mut Pb, inits []int) []int fails Refused {
 	let n = inits.Len()
 	let mut reads = [][]int{}
 	for k in 0..n {
-		reads = reads.Append(globalsRead(pb, inits[k]))
+		reads = reads.Append(try globalsRead(pb, inits[k]))
 	}
 	let mut byDecl = []int{}
 	for k in 0..n {
@@ -276,8 +379,9 @@ func declBefore(a letDecl, b letDecl) bool {
 // globalsRead is the slots function fi reads, itself or through the
 // functions it calls, names or makes a closure of (a func literal's body
 // is its own function, which Go's initialization order follows as the
-// literal's references).
-func globalsRead(pb mut Pb, fi int) []int {
+// literal's references). A placeholder reference to a provider's
+// function (slotFunc) is followed as the function it stands for.
+func globalsRead(pb mut Pb, fi int) []int fails Refused {
 	let mut seen = Map[int, bool]{}
 	let mut stack = []int{fi}
 	let mut out = []int{}
@@ -294,10 +398,28 @@ func globalsRead(pb mut Pb, fi int) []int {
 				got = got.Put(i.A, true)
 				out = out.Append(i.A)
 			}
-			if i.Op == mir.OCall || i.Op == mir.OFuncRef || i.Op == mir.OClosure {
+			if i.Op == mir.OFuncRef && i.A <= -2 {
+				match try slotFunc(pb, i.A) {
+				case option.Some as g:
+					stack = stack.Append(g.Value)
+				case option.None:
+				}
+			} else if i.Op == mir.OCall || i.Op == mir.OFuncRef || i.Op == mir.OClosure {
 				stack = stack.Append(i.A)
 			}
 		}
 	}
 	out
+}
+
+// slotFunc is the function a placeholder reference stands for: a, an
+// OFuncRef's A of -2 - a slot's index (slotRef), is the slot's provider
+// function once a call names its operation, else none (no code can call
+// it, and dropUncalled drops the reference).
+func slotFunc(pb mut Pb, a int) option.Option[int] fails Refused {
+	let s = pb.slots[-2-a]
+	if pb.called.Get(s.op) == option.None {
+		return option.None
+	}
+	option.Some{try funcRef(pb, s.pkg, s.fn, []int{})}
 }

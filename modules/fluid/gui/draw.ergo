@@ -1,22 +1,32 @@
 // Package gui is the window's side of the library: Draw writes a part tree on a std ui frame,
 // and Paint resolves a look's style, in a state and a scheme, to the complete paint a GUI host
-// draws (spec §2.2, §4.1). Draw projects what ui has today: structure, text, presses, fields and
-// keys. Box looks wait for ui.Paint (UG1), glyphs for path fills (UG6), layers for ui.Layer (UG4)
-// and the roles past ui's for UG2; until then a glyph draws nothing and a role ui lacks draws as
-// a generic box (a11y.UIRole says which).
+// draws (spec §2.2, §4.1). Draw projects the whole tree: structure, text, presses, fields and
+// keys, each skin's look and layout (UG1) and the roles and current states ui carries (UG2:
+// a11y.UIRole says which roles those are; a role ui lacks draws as a generic box). Glyphs wait
+// for path fills (UG6) and layers are flattened until ui.Layer (UG4).
 
 import ergo.dev/fluid/a11y
+import ergo.dev/fluid/look
 import ergo.dev/fluid/part
+import ergo.dev/fluid/token
+import color
 import option
+import strings
 import ui
 import html
 
 // Draw writes n on f. A press is a ui Semantic node that sends its signal (none while disabled);
-// a box that states something a reader is told is a Semantic node too, else a plain Box; a
-// box's keyboard map is an OnKey over its bindings (ui answers a key with the first map a pass
-// wrote: focus scopes come with UG3); while a modal layer is shown, the branches beside it are
-// not drawn (as they are inert on the web).
+// a box that states something a reader is told is a Semantic node too, else a Row, Column or Box
+// by its look's direction; a box's keyboard map is an OnKey over its bindings (ui answers a key
+// with the first map a pass wrote: focus scopes come with UG3); while a modal layer is shown,
+// the branches beside it are not drawn (as they are inert on the web). Every skin's look is
+// projected (styleOf): its five ui looks interned, its layout in the node's Style, and its ink
+// inherited by bare text under it (ui ink is not inherited, so Draw threads it down).
 func Draw[E](f mut ui.Frame[E], n part.Node[E]) {
+	draw[E](f, n, ui.PlainInk())
+}
+
+func draw[E](f mut ui.Frame[E], n part.Node[E], ink ui.Ink) {
 	match n {
 	case part.Box as b:
 		if b.Sem.Hidden {
@@ -26,18 +36,38 @@ func Draw[E](f mut ui.Frame[E], n part.Node[E]) {
 			let keys = b.Keys
 			ui.OnKey(f, func(k ui.KeyPress) option.Option[E] { Bound[E](keys, k) })
 		}
+		let st = styleOf[E](f, b.Skin)
+		let kidInk = inkOf(b.Skin, ink)
 		if states(b.Sem) {
-			ui.Semantic(f, accessOf(b.Sem, b.Sem.Role, false), option.None, ui.Plain()) {
-				drawKids[E](f, b.Kids)
+			ui.Semantic(f, accessOf(b.Sem, b.Sem.Role, false), option.None, st) {
+				drawKids[E](f, b.Kids, kidInk)
+			}
+		} else if acrossOf(b.Skin.Look) {
+			ui.Row(f, st) {
+				drawKids[E](f, b.Kids, kidInk)
+			}
+		} else if downOf(b.Skin.Look) {
+			ui.Column(f, st) {
+				drawKids[E](f, b.Kids, kidInk)
 			}
 		} else {
-			ui.Box(f, ui.Plain()) {
-				drawKids[E](f, b.Kids)
+			ui.Box(f, st) {
+				drawKids[E](f, b.Kids, kidInk)
 			}
 		}
 	case part.Text as t:
 		if t.Value != "" {
-			ui.Text(f, t.Value)
+			if isBare(t.Skin.Look) {
+				if ink == ui.PlainInk() {
+					ui.Text(f, t.Value)
+				} else {
+					let mut st = ui.Plain()
+					st.Look = ui.LookFor(f, ui.Steady(ui.Inked(ink)))
+					ui.TextStyled(f, t.Value, st)
+				}
+			} else {
+				ui.TextStyled(f, t.Value, styleOf[E](f, t.Skin))
+			}
 		}
 	case part.Glyph:
 	case part.Press as p:
@@ -58,27 +88,48 @@ func Draw[E](f mut ui.Frame[E], n part.Node[E]) {
 		case _:
 			p.Sem.Role
 		}
-		ui.Semantic(f, accessOf(p.Sem, role, !enabled), on, ui.Plain()) {
-			drawKids[E](f, p.Kids)
+		let st = styleOf[E](f, p.Skin.Root)
+		let kidInk = inkOf(p.Skin.Content, inkOf(p.Skin.Root, ink))
+		ui.Semantic(f, accessOf(p.Sem, role, !enabled), on, st) {
+			if !isBare(p.Skin.Plate.Look) {
+				ui.Box(f, styleOf[E](f, p.Skin.Plate)) {}
+			}
+			if isBare(p.Skin.Content.Look) {
+				drawKids[E](f, p.Kids, kidInk)
+			} else {
+				ui.Box(f, styleOf[E](f, p.Skin.Content)) {
+					drawKids[E](f, p.Kids, kidInk)
+				}
+			}
 		}
 	case part.Field as x:
 		if x.Sem.Hidden {
 			return
 		}
 		let on = x.On
-		ui.Semantic(f, ui.Access{..accessOf(x.Sem, part.TextBox, false), Value: option.Some[string]{Value: x.Value}}, option.None, ui.Plain()) {
-			ui.Input(f, x.Value, x.Hint, func(text string) E { on(text) })
+		let role = match x.Sem.Role {
+		case part.Generic:
+			part.TextBox
+		case _:
+			x.Sem.Role
+		}
+		ui.Semantic(f, ui.Access{..accessOf(x.Sem, role, false), Value: option.Some[string]{Value: x.Value}}, option.None, styleOf[E](f, x.Skin)) {
+			if x.Lines > 1 {
+				ui.InputLines(f, x.Value, x.Hint, x.Lines, func(text string) E { on(text) })
+			} else {
+				ui.LabelledInput(f, ui.FieldLabel{Text: x.Sem.Name, Description: "", Invalid: invalid(x.Sem.States)}, x.Value, x.Hint, func(text string) E { on(text) })
+			}
 		}
 	case part.Scale as s:
 		if s.Sem.Hidden {
 			return
 		}
-		ui.Semantic(f, accessOf(s.Sem, part.Slider, false), option.None, ui.Plain()) {}
+		ui.Semantic(f, accessOf(s.Sem, part.Slider, false), option.None, styleOf[E](f, s.Skin)) {}
 	case part.Layer as l:
-		drawKids[E](f, l.Kids)
+		drawKids[E](f, l.Kids, ink)
 	case part.Keyed as k:
 		ui.Zone(f, ui.TextKey{Value: k.Key}, ui.Plain()) {
-			Draw[E](f, k.Node)
+			draw[E](f, k.Node, ink)
 		}
 	case part.Live as l:
 		if l.Assertive {
@@ -90,6 +141,262 @@ func Draw[E](f mut ui.Frame[E], n part.Node[E]) {
 		}
 	case part.Host as h:
 		h.Gui(f)
+	}
+}
+
+// styleOf is a skin as a ui Style: the look's layout (gaps, padding, margin, grow, shrink,
+// written sizes, alignment) in the Style, and its five looks (rest, hover, focus, active,
+// disabled) interned in the frame. A bare skin is Plain: Bare in every state. Sizes a ui Size
+// cannot state (per cent, viewport heights) read as Auto; the main-axis gap is the gap of the
+// look's direction (column-gap across, row-gap down).
+func styleOf[E](f mut ui.Frame[E], skin part.Skin) ui.Style {
+	if isBare(skin.Look) {
+		return ui.Plain()
+	}
+	let mut st = ui.Plain()
+	st.Look = ui.LookFor(f, looksOf(skin.Look))
+	let mut gapX = ui.Length(float64(0))
+	let mut gapY = ui.Length(float64(0))
+	let mut across = false
+	for d in look.Decls(look.In(skin.Look, look.Rest)) {
+		match d {
+		case look.Direction as x:
+			match x.V {
+			case look.Across:
+				across = true
+			case look.Down:
+				across = false
+			}
+		case look.GapX as x:
+			gapX = ui.Length(float64(token.SpacePx(x.V)))
+		case look.GapY as x:
+			gapY = ui.Length(float64(token.SpacePx(x.V)))
+		case look.PadTop as x:
+			st.Padding.Top = ui.Length(float64(token.SpacePx(x.V)))
+		case look.PadRight as x:
+			st.Padding.Right = ui.Length(float64(token.SpacePx(x.V)))
+		case look.PadBottom as x:
+			st.Padding.Bottom = ui.Length(float64(token.SpacePx(x.V)))
+		case look.PadLeft as x:
+			st.Padding.Left = ui.Length(float64(token.SpacePx(x.V)))
+		case look.MarTop as x:
+			st.Margin.Top = marginOf(x.V)
+		case look.MarRight as x:
+			st.Margin.Right = marginOf(x.V)
+		case look.MarBottom as x:
+			st.Margin.Bottom = marginOf(x.V)
+		case look.MarLeft as x:
+			st.Margin.Left = marginOf(x.V)
+		case look.Shrink as x:
+			st.Shrink = float64(x.V)
+		case look.Grow as x:
+			st.Grow = float64(x.V)
+		case look.Width as x:
+			st.Width = sizeOf(x.V)
+		case look.Height as x:
+			st.Height = sizeOf(x.V)
+		case look.Items as x:
+			st.Align = alignOf(x.V)
+		case look.Content as x:
+			st.Justify = justifyOf(x.V)
+		case _:
+		}
+	}
+	st.Gap = if across { gapX } else { gapY }
+	st
+}
+
+// looksOf is a look's five ui looks: its paint In each state (rest, hover, focus-visible,
+// active, disabled), resolved in the default theme, light scheme.
+func looksOf(l look.Look) ui.Looks {
+	ui.Looks{Rest: lookAt(l, look.Rest), Hover: lookAt(l, look.Hover), Focus: lookAt(l, look.FocusVisible), Active: lookAt(l, look.Active), Disabled: lookAt(l, look.Disabled)}
+}
+
+// lookAt is a look's ui Look in one state: its paint's fill, border (the widest edge, the one
+// width ui states), corners, shadows and opacity, and its ink, bold when the state's weight
+// is above regular.
+func lookAt(l look.Look, st look.State) ui.Look {
+	let p = In(l, st, token.Default, false)
+	let w = maxEdge(p.Top, p.Right, p.Bottom, p.Left)
+	ui.Look{Fill: tintOf(p.Fill), Border: ui.Border{Width: ui.Length(float64(w)), Color: tintOf(p.Edge)}, Corners: ui.Corners{TopLeft: cornerLen(p.TL), TopRight: cornerLen(p.TR), BottomRight: cornerLen(p.BR), BottomLeft: cornerLen(p.BL)}, Shadows: shadowsOf(p.Lift), Opacity: float64(p.Opacity) / 100.0, Ink: ui.Ink{Color: tintOf(p.Ink), Bold: boldOf(look.In(l, st)), Italic: false, Underline: false}}
+}
+
+func maxEdge(a int, b int, c int, d int) int {
+	let m = if a > b { a } else { b }
+	let n = if c > d { c } else { d }
+	if m > n { m } else { n }
+}
+
+// tintOf is a paint tint as a ui colour: clear is transparent, a shade is
+// its RGBA or OKLCH colour (gamut mapped), and a blend mixes its tints
+// (color.Mix interpolates in OKLab, whatever space the blend names).
+func tintOf(t Tint) ui.Color {
+	match t {
+	case Clear:
+		ui.Clear()
+	case Solid as s:
+		match s.S {
+		case token.Rgba as c:
+			color.FromRGBA32(uint32(c.V))
+		case token.Oklch as c:
+			color.FromOKLCH(color.OKLCH{L: c.L / 100.0, C: c.C, H: c.H, Alpha: 1.0})
+		case token.Mix as m:
+			tintOf(Blend{A: TintOf(token.Default, m.A, false), Percent: m.Percent, Into: match m.Toward {
+			case token.Clear:
+				Clear
+			case token.Into as i:
+				TintOf(token.Default, i.B, false)
+			}, Space: m.Space})
+		}
+	case Blend as b:
+		color.Mix(tintOf(b.A), tintOf(b.Into), 1.0-b.Percent/100.0)
+	}
+}
+
+// cornerLen is a resolved corner as a radius: its pixels, or a saturating
+// length for a pill or half corner (a host clamps a radius to half the box).
+func cornerLen(c Corner) ui.Length {
+	match c {
+	case Px as p:
+		ui.Length(float64(p.N))
+	case Pill, Half:
+		ui.Length(1000000000.0)
+	}
+}
+
+// shadowsOf is a resolved lift as ui shadows: a ring is a spread shadow, a
+// surface's layers are its shadows in order (the first four), flat is none.
+func shadowsOf(l Lift) [4]ui.Shadow {
+	let mut out = [4]ui.Shadow{ui.NoShadow(), ui.NoShadow(), ui.NoShadow(), ui.NoShadow()}
+	match l {
+	case Flat:
+	case Ring as r:
+		out[0] = ui.Shadow{X: 0, Y: 0, Blur: 0, Spread: ui.Length(float64(r.Px)), Color: tintOf(r.Color), Inset: false}
+	case Layers as ls:
+		for i in 0..ls.Of.Len() {
+			if i < 4 {
+				let s = ls.Of[i]
+				out[i] = ui.Shadow{X: 0, Y: ui.Length(float64(s.Y)), Blur: ui.Length(float64(s.Blur)), Spread: ui.Length(float64(s.Spread)), Color: color.FromRGBA32(uint32(s.Color)), Inset: false}
+			}
+		}
+	}
+	out
+}
+
+// boldOf reports whether style's weight is above regular (emphasis or semibold).
+func boldOf(s look.Style) bool {
+	let mut bold = false
+	for d in look.Decls(s) {
+		match d {
+		case look.Axes as x:
+			bold = token.WeightOf(x.Wght) > 400
+		case _:
+		}
+	}
+	bold
+}
+
+// inkOf is the ink bare children of a box with skin inherit: the skin's
+// rest ink when it states a look, else the ink already inherited.
+func inkOf(skin part.Skin, fallback ui.Ink) ui.Ink {
+	if isBare(skin.Look) {
+		return fallback
+	}
+	looksOf(skin.Look).Rest.Ink
+}
+
+// isBare reports whether a look states nothing in any state or width.
+func isBare(l look.Look) bool {
+	if look.Decls(l.Rest).Len() > 0 || look.Decls(l.Hover).Len() > 0 || look.Decls(l.Within).Len() > 0 || look.Decls(l.Focus).Len() > 0 || look.Decls(l.Active).Len() > 0 || look.Decls(l.Disabled).Len() > 0 {
+		return false
+	}
+	for w in l.Wide {
+		if look.Decls(w.Style).Len() > 0 {
+			return false
+		}
+	}
+	true
+}
+
+// acrossOf reports whether a look's direction is across (a row).
+func acrossOf(l look.Look) bool {
+	directionOf(l, true)
+}
+
+// downOf reports whether a look's direction is down (a column).
+func downOf(l look.Look) bool {
+	directionOf(l, false)
+}
+
+func directionOf(l look.Look, across bool) bool {
+	for d in look.Decls(l.Rest) {
+		match d {
+		case look.Direction as x:
+			match x.V {
+			case look.Across:
+				if across {
+					return true
+				}
+			case look.Down:
+				if !across {
+					return true
+				}
+			}
+		case _:
+		}
+	}
+	false
+}
+
+// sizeOf is a written size as a ui Size: pixels fixed, all else auto.
+func sizeOf(s look.Size) ui.Size {
+	match s {
+	case look.Px as x:
+		ui.Fixed{Value: ui.Length(float64(x.N))}
+	case _:
+		ui.Auto
+	}
+}
+
+// marginOf is a margin as a length: at its step, pulled back by it, or free (0).
+func marginOf(m look.Margin) ui.Length {
+	match m {
+	case look.At as x:
+		ui.Length(float64(token.SpacePx(x.S)))
+	case look.Pull as x:
+		-ui.Length(float64(token.SpacePx(x.S)))
+	case look.Free:
+		ui.Length(float64(0))
+	}
+}
+
+func alignOf(p look.Place) ui.Align {
+	match p {
+	case look.Start:
+		ui.AlignStart
+	case look.Center:
+		ui.AlignCenter
+	case look.End:
+		ui.AlignEnd
+	case look.Stretch:
+		ui.AlignStretch
+	case look.Between:
+		ui.AlignStart
+	}
+}
+
+func justifyOf(p look.Place) ui.Justify {
+	match p {
+	case look.Start:
+		ui.JustifyStart
+	case look.Center:
+		ui.JustifyCenter
+	case look.End:
+		ui.JustifyEnd
+	case look.Between:
+		ui.JustifyBetween
+	case look.Stretch:
+		ui.JustifyStart
 	}
 }
 
@@ -171,6 +478,129 @@ func presses(f mut ui.Frame[int], id ui.Id[int]) []ui.Id[int] {
 law AccessOfGuiIsAccessOfPart(seed []int) {
 	let (gui, want) = Case(seed)
 	gui == want
+}
+
+// DrawProjectsLooksAndLayout: drawing a styled tree projects every part of the skin: the row
+// box across its look's direction is a ui Row (not a plain Box) whose Style holds the gap (its
+// main-axis gap), padding, margin-free grow/shrink, written width and alignment, and whose
+// interned looks hold the fill, ink, border, corners, shadow and opacity the look resolves to
+// in the default theme; bare text under it is TextStyled in the box's inherited ink; a
+// ColumnHeader box with Current state is a ui ColumnHeader carrying current=page through
+// gui.Draw and a11y.OfUI; and a Field of 3 lines is an InputNode of 3 lines.
+law DrawProjectsLooksAndLayout() {
+	let skin = part.Skin{Look: look.Plain([]look.Decl{
+		look.Direction{V: look.Across},
+		look.GapX{V: token.P8},
+		look.GapY{V: token.P16},
+		look.PadTop{V: token.P4},
+		look.PadRight{V: token.P8},
+		look.PadBottom{V: token.P12},
+		look.PadLeft{V: token.P16},
+		look.Fill{V: token.Strong},
+		look.Ink{V: token.Accent},
+		look.EdgeTop{Px: 1},
+		look.EdgeRight{Px: 1},
+		look.EdgeBottom{Px: 1},
+		look.EdgeLeft{Px: 1},
+		look.EdgeColor{V: token.Line},
+		look.RoundTL{V: look.Outer{R: token.Small}},
+		look.RoundTR{V: look.Outer{R: token.Small}},
+		look.RoundBR{V: look.Outer{R: token.Small}},
+		look.RoundBL{V: look.Outer{R: token.Small}},
+		look.Shadow{V: look.Ring{Px: 2, Color: token.EdgeFocus}},
+		look.Opacity{Pct: 50},
+		look.Width{V: look.Px{N: 120}},
+		look.Grow{V: 1},
+		look.Shrink{V: 0},
+		look.Items{V: look.Center},
+		look.Content{V: look.Between},
+	}), Class: ""}
+	let header = part.Box{Sem: part.Sem{..part.Of(part.ColumnHeader), Name: "col", States: []part.State{part.Current{Kind: "page"}}}, Skin: part.Bare(), Inline: false, Keys: []part.Binding[int]{}, Kids: []part.Node[int]{part.Text{Value: "h", Skin: part.Bare()}}}
+	let field = part.Field{Sem: part.Plain(), Skin: part.Bare(), Name: "f", Value: "v", Hint: "hint", Lines: 3, On: func(s string) int { s.Len() }}
+	let tree part.Node[int] = part.Box{Sem: part.Plain(), Skin: skin, Inline: false, Keys: []part.Binding[int]{}, Kids: []part.Node[int]{part.Text{Value: "hi", Skin: part.Bare()}, header, field}}
+	let mut f = ui.NewFrame[int]()
+	let ops = ui.Render(&f, func(fr mut ui.Frame[int], t part.Node[int]) { Draw(fr, t) }, tree)
+	let top = ui.Kids(&f, ui.Root(&f))
+	let mut isRow = false
+	let mut rowStyle = ui.Plain()
+	let mut rowLooks = ui.Steady(ui.Bare())
+	if top.Len() == 1 {
+		match ui.NodeOf(&f, top[0]) {
+		case option.Some as n:
+			match n.Value {
+			case ui.RowNode as r:
+				isRow = true
+				rowStyle = r.Style
+				rowLooks = looksInOps(ops, r.Style.Look)
+			case _:
+			}
+		case option.None:
+		}
+	}
+	let kids = if top.Len() == 1 { ui.Kids(&f, top[0]) } else { []ui.Id[int]{} }
+	let mut textInk = ui.PlainInk()
+	let mut textStyled = false
+	if kids.Len() == 3 {
+		match ui.NodeOf(&f, kids[0]) {
+		case option.Some as n:
+			match n.Value {
+			case ui.TextNode as t:
+				textStyled = t.Style.Look != ui.BareId()
+				textInk = looksInOps(ops, t.Style.Look).Rest.Ink
+			case _:
+			}
+		case option.None:
+		}
+	}
+	let mut headerRole ui.Role = ui.Generic
+	let mut headerCurrent = false
+	if kids.Len() == 3 {
+		match ui.NodeOf(&f, kids[1]) {
+		case option.Some as n:
+			match n.Value {
+			case ui.SemanticNode as s:
+				headerRole = s.Access.Role
+				match s.Access.Current {
+				case option.Some as c:
+					headerCurrent = c.Value == "page"
+				case option.None:
+				}
+			case _:
+			}
+		case option.None:
+		}
+	}
+	let mut fieldLines = 0
+	if kids.Len() == 3 {
+		for k in ui.Kids(&f, kids[2]) {
+			match ui.NodeOf(&f, k) {
+			case option.Some as n:
+				match n.Value {
+				case ui.InputNode as x:
+					fieldLines = x.Lines
+				case _:
+				}
+			case option.None:
+			}
+		}
+	}
+	let printed = a11y.Print(a11y.OfUI(&f))
+	let accent = color.RGBA{R: 0x6b, G: 0x97, B: 0xff, A: 255}
+	isRow && rowStyle.Look != ui.BareId() && rowStyle.Gap == ui.Length(float64(8)) && rowStyle.Padding == ui.Edges{Top: ui.Length(float64(4)), Right: ui.Length(float64(8)), Bottom: ui.Length(float64(12)), Left: ui.Length(float64(16))} && rowStyle.Grow == 1 && rowStyle.Shrink == 0 && rowStyle.Width == ui.Fixed{Value: ui.Length(float64(120))} && rowStyle.Align == ui.AlignCenter && rowStyle.Justify == ui.JustifyBetween && rowLooks.Rest.Fill == color.RGBA{R: 23, G: 23, B: 23, A: 255} && rowLooks.Rest.Ink.Color == accent && !rowLooks.Rest.Ink.Bold && rowLooks.Rest.Border.Width == ui.Length(float64(1)) && rowLooks.Rest.Corners == ui.Round(ui.Length(float64(6))) && rowLooks.Rest.Opacity == 0.5 && rowLooks.Rest.Shadows[0].Spread == ui.Length(float64(2)) && textStyled && textInk.Color == accent && headerRole == ui.ColumnHeader && headerCurrent && fieldLines == 3 && strings.Contains(printed, "columnheader") && strings.Contains(printed, "current=page")
+}
+
+// looksInOps is the Looks a Define op in ops interns for id (Bare's when none does). (a law's helper)
+func looksInOps(ops []ui.Op[int], id ui.LookId) ui.Looks {
+	for op in ops {
+		match op {
+		case ui.Define as d:
+			if d.Id == id {
+				return d.Looks
+			}
+		case _:
+		}
+	}
+	ui.Steady(ui.Bare())
 }
 
 // Case is what a seed of AccessOfGuiIsAccessOfPart draws: the print of the frame's access tree
@@ -269,13 +699,25 @@ func drawNode(g mut part.Gen, depth int) part.Node[int] {
 }
 
 // drawKids draws kids; while one branch shows a modal layer, only the branches that hold one.
-func drawKids[E](f mut ui.Frame[E], kids []part.Node[E]) {
+func drawKids[E](f mut ui.Frame[E], kids []part.Node[E], ink ui.Ink) {
 	let shown = part.Shown[E](kids)
 	for i in 0..kids.Len() {
 		if shown[i] {
-			Draw[E](f, kids[i])
+			draw[E](f, kids[i], ink)
 		}
 	}
+}
+
+// invalid reports whether ss states Invalid.
+func invalid(ss []part.State) bool {
+	for s in ss {
+		match s {
+		case part.Invalid:
+			return true
+		case _:
+		}
+	}
+	false
 }
 
 // Bound is the signal bindings send for key k: the first binding of its name, if any.
@@ -347,7 +789,9 @@ func accessOf(s part.Sem, role part.Role, off bool) ui.Access {
 			a.Expanded = option.Some[bool]{Value: x.Yes}
 		case part.Pressed as x:
 			a.Pressed = option.Some[bool]{Value: x.Yes}
-		case part.Current, part.Modal, part.MultiSelectable, part.Value:
+		case part.Current as c:
+			a.Current = option.Some[string]{Value: c.Kind}
+		case part.Modal, part.MultiSelectable, part.Value:
 		}
 	}
 	for r in s.Rels {

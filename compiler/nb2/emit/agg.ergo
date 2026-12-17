@@ -381,22 +381,12 @@ func emitEqAt[E objfmt.Emitter](c mut Ctx, e mut E, a int, offA int, b int, offB
 	if k == mir.KUnit {
 		return
 	}
+	if k == mir.KMap {
+		try emitEqByHelper(c, e, a, offA, b, offB, ty, ne)
+		return
+	}
 	if k == mir.KSlice || slices.Contains(visiting, ty) {
-		let eqSym = try ensureEqFn(c, ty)
-		if lt.Size == 0 {
-			return
-		}
-		addrTo(c, e, c.regs.args[0], a)
-		if offA > 0 {
-			e.ArithImm(objfmt.ArithAdd, c.regs.args[0], offA)
-		}
-		addrTo(c, e, c.regs.args[1], b)
-		if offB > 0 {
-			e.ArithImm(objfmt.ArithAdd, c.regs.args[1], offB)
-		}
-		e.Call(eqSym)
-		e.CompareImm(c.regs.rets[0], 0)
-		e.JumpIf(objfmt.CondEq, ne)
+		try emitEqByHelper(c, e, a, offA, b, offB, ty, ne)
 		return
 	}
 	if k == mir.KBool || k == mir.KInt || k == mir.KUint {
@@ -495,6 +485,26 @@ func emitEqAt[E objfmt.Emitter](c mut Ctx, e mut E, a int, offA int, b int, offB
 	refuse(*c, "eq", "equality on \(lt.Name) (kind \(lt.Kind))")
 }
 
+// emitEqByHelper compares the values of type ty at a+offA and b+offB
+// through ensureEqFn's helper, jumping to ne when they differ.
+func emitEqByHelper[E objfmt.Emitter](c mut Ctx, e mut E, a int, offA int, b int, offB int, ty int, ne uint32) fails NotEmitted {
+	let eqSym = try ensureEqFn(c, ty)
+	if c.P.Types.Types[ty].Size == 0 {
+		return
+	}
+	addrTo(c, e, c.regs.args[0], a)
+	if offA > 0 {
+		e.ArithImm(objfmt.ArithAdd, c.regs.args[0], offA)
+	}
+	addrTo(c, e, c.regs.args[1], b)
+	if offB > 0 {
+		e.ArithImm(objfmt.ArithAdd, c.regs.args[1], offB)
+	}
+	e.Call(eqSym)
+	e.CompareImm(c.regs.rets[0], 0)
+	e.JumpIf(objfmt.CondEq, ne)
+}
+
 // ensureBoxEqFn emits (once per object per held MIR type) a local helper
 // .L.nb2.boxeq.t<eTy>(ptrA, ptrB) -> uint64 (1 if equal, 0 otherwise) that
 // short-circuits identical pointers (including NULL == NULL), treats a NULL
@@ -505,13 +515,24 @@ func ensureBoxEqFn(c mut Ctx, eTy int) uint32 fails NotEmitted {
 	if prev >= 0 {
 		return uint32(prev)
 	}
+	match c.arch {
+	case objfmt.ArchX86_64:
+		let mut a = objfmt.NewAmd64Asm()
+		try ensureBoxEqFnIn(c, &a, eTy, name)
+	case objfmt.ArchARM64:
+		let mut a = objfmt.NewArm64Asm()
+		try ensureBoxEqFnIn(c, &a, eTy, name)
+	}
+}
+
+// ensureBoxEqFnIn is ensureBoxEqFn's code, emitted through a (the assembler of c.arch).
+func ensureBoxEqFnIn[E objfmt.Emitter](c mut Ctx, a mut E, eTy int, name string) uint32 fails NotEmitted {
 	let et = c.P.Types.Types[eTy]
 	let sym = c.Obj.AddSym(objfmt.SymSpec{Name: name, Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
 	tdRemember(c, name, sym)
-	let mut a = objfmt.NewAmd64Asm()
 	let retTrue = a.Label()
 	let done = a.Label()
-	stackGuard(c, &a, 16+16+helperArea)
+	stackGuard(c, a, 16+16+helperArea)
 	a.Enter(uint32(16))
 	a.Compare(c.regs.args[0], c.regs.args[1])
 	a.JumpIf(objfmt.CondEq, retTrue)
@@ -537,7 +558,7 @@ func ensureBoxEqFn(c mut Ctx, eTy int) uint32 fails NotEmitted {
 	a.MoveImm(c.regs.rets[0], uint64(1))
 	a.Place(done)
 	a.Leave(uint32(16))
-	try place(c, &a, sym)
+	try place(c, a, sym)
 	sym
 }
 
@@ -601,29 +622,42 @@ func emitPtrEqField[E objfmt.Emitter](c mut Ctx, e mut E, fTy int, off int, boxe
 
 // ensureEqFn emits (once per object per MIR type) a local helper
 // .L.nb2.eq.t<ty>(ptrA, ptrB) -> uint64 (1 if equal, 0 otherwise) supporting
-// slices, strings, floats (with NaN != NaN), records, tuples, unions, and
-// recursive slice-bearing types without needing external runtime symbols.
+// slices, strings, floats (with NaN != NaN), records, tuples, unions,
+// recursive slice-bearing types, and maps (through the nativert map
+// routines: equal lengths, and each key of one held by the other with an
+// equal value, whatever the insertion order).
 func ensureEqFn(c mut Ctx, ty int) uint32 fails NotEmitted {
 	let name = ".L.nb2.eq.t\(ty)"
 	let prev = tdLookup(*c, name)
 	if prev >= 0 {
 		return uint32(prev)
 	}
+	match c.arch {
+	case objfmt.ArchX86_64:
+		let mut a = objfmt.NewAmd64Asm()
+		try ensureEqFnIn(c, &a, ty, name)
+	case objfmt.ArchARM64:
+		let mut a = objfmt.NewArm64Asm()
+		try ensureEqFnIn(c, &a, ty, name)
+	}
+}
+
+// ensureEqFnIn is ensureEqFn's code, emitted through a (the assembler of c.arch).
+func ensureEqFnIn[E objfmt.Emitter](c mut Ctx, a mut E, ty int, name string) uint32 fails NotEmitted {
 	let lt = c.P.Types.Types[ty]
 	let k = lt.Kind
-	if k != mir.KUnit && k != mir.KBool && k != mir.KInt && k != mir.KUint && k != mir.KFloat && k != mir.KString && k != mir.KSlice && k != mir.KRecord && k != mir.KTuple && k != mir.KUnion {
+	if k != mir.KUnit && k != mir.KBool && k != mir.KInt && k != mir.KUint && k != mir.KFloat && k != mir.KString && k != mir.KSlice && k != mir.KRecord && k != mir.KTuple && k != mir.KUnion && k != mir.KMap {
 		return refuse(*c, "eq", "equality on \(lt.Name) (kind \(k))")
 	}
 	let sym = c.Obj.AddSym(objfmt.SymSpec{Name: name, Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
 	tdRemember(c, name, sym)
-	let mut a = objfmt.NewAmd64Asm()
 	let fp = c.regs.frame
 	let t0 = scratch(*c, 0)
 	let t1 = scratch(*c, 1)
 	let retTrue = a.Label()
 	let retFalse = a.Label()
 	let done = a.Label()
-	stackGuard(c, &a, 16+32+helperArea)
+	stackGuard(c, a, 16+32+helperArea)
 	a.Enter(uint32(32))
 	if k == mir.KUnit {
 		a.Jump(retTrue)
@@ -724,11 +758,13 @@ func ensureEqFn(c mut Ctx, ty int) uint32 fails NotEmitted {
 				a.Jump(loop)
 			}
 		}
+	} else if k == mir.KMap {
+		try emitMapEqBody(c, a, lt.Value, retTrue, retFalse)
 	} else if k == mir.KRecord || k == mir.KTuple {
 		a.Store(c.regs.args[0], fp, -8, 8)
 		a.Store(c.regs.args[1], fp, -16, 8)
 		for j, f in lt.Fields {
-			try emitPtrEqField(c, &a, f.T, f.Off, mir.Boxed(c.P.Types, ty, j), retFalse)
+			try emitPtrEqField(c, a, f.T, f.Off, mir.Boxed(c.P.Types, ty, j), retFalse)
 		}
 		a.Jump(retTrue)
 	} else if k == mir.KUnion {
@@ -744,7 +780,7 @@ func ensureEqFn(c mut Ctx, ty int) uint32 fails NotEmitted {
 			a.Load(t0, t0, 0, 1, false)
 			a.CompareImm(t0, vi)
 			a.JumpIf(objfmt.CondNe, nextV)
-			try emitPtrEqField(c, &a, vTy, lt.PayloadOff, mir.VariantBoxed(c.P.Types, ty, vi), retFalse)
+			try emitPtrEqField(c, a, vTy, lt.PayloadOff, mir.VariantBoxed(c.P.Types, ty, vi), retFalse)
 			a.Jump(retTrue)
 			a.Place(nextV)
 		}
@@ -757,8 +793,70 @@ func ensureEqFn(c mut Ctx, ty int) uint32 fails NotEmitted {
 	a.MoveImm(c.regs.rets[0], uint64(0))
 	a.Place(done)
 	a.Leave(uint32(32))
-	try place(c, &a, sym)
+	try place(c, a, sym)
 	sym
+}
+
+// emitMapEqBody is ensureEqFn's body for a map of value type vTy, given
+// pointers to the two map words: the same map (NULL == NULL included) is
+// equal; else the lengths must agree, and every live entry of the first
+// must find its key in the second (ergo_map_find, through the key's
+// descriptor) with a value vTy's helper calls equal. The frame holds the
+// two maps (-8, -16), the cursor (-24) and the second's value (-32) across
+// the calls; every routine called borrows, so nothing is counted.
+func emitMapEqBody[E objfmt.Emitter](c mut Ctx, a mut E, vTy int, retTrue uint32, retFalse uint32) fails NotEmitted {
+	let valEq = try ensureEqFn(c, vTy)
+	let fp = c.regs.frame
+	let t0 = scratch(*c, 0)
+	let a0 = c.regs.args[0]
+	let a1 = c.regs.args[1]
+	let r0 = c.regs.rets[0]
+	a.Load(a0, a0, 0, 8, false)
+	a.Load(a1, a1, 0, 8, false)
+	a.Compare(a0, a1)
+	a.JumpIf(objfmt.CondEq, retTrue)
+	a.Store(a0, fp, -8, 8)
+	a.Store(a1, fp, -16, 8)
+	a.Call(rtSym(c, "ergo_map_len"))
+	a.Store(r0, fp, -24, 8)
+	a.Load(a0, fp, -16, 8, false)
+	a.Call(rtSym(c, "ergo_map_len"))
+	a.Load(t0, fp, -24, 8, false)
+	a.Compare(r0, t0)
+	a.JumpIf(objfmt.CondNe, retFalse)
+	a.CompareImm(t0, 0)
+	a.JumpIf(objfmt.CondEq, retTrue)
+	a.MoveImm(t0, uint64(0))
+	a.Store(t0, fp, -24, 8)
+	let loop = a.Label()
+	a.Place(loop)
+	a.Load(a0, fp, -8, 8, false)
+	a.Load(a1, fp, -24, 8, false)
+	a.Call(rtSym(c, "ergo_map_next"))
+	a.CompareImm(r0, 0)
+	a.JumpIf(objfmt.CondLt, retTrue)
+	a.Store(r0, fp, -24, 8)
+	a.Load(a0, fp, -8, 8, false)
+	a.Move(a1, r0)
+	a.Call(rtSym(c, "ergo_map_key_at"))
+	a.Load(a0, fp, -16, 8, false)
+	a.Move(a1, r0)
+	a.Call(rtSym(c, "ergo_map_find"))
+	a.CompareImm(r0, 0)
+	a.JumpIf(objfmt.CondEq, retFalse)
+	a.Store(r0, fp, -32, 8)
+	a.Load(a0, fp, -8, 8, false)
+	a.Load(a1, fp, -24, 8, false)
+	a.Call(rtSym(c, "ergo_map_val_at"))
+	a.Move(a0, r0)
+	a.Load(a1, fp, -32, 8, false)
+	a.Call(valEq)
+	a.CompareImm(r0, 0)
+	a.JumpIf(objfmt.CondEq, retFalse)
+	a.Load(t0, fp, -24, 8, false)
+	a.ArithImm(objfmt.ArithAdd, t0, 1)
+	a.Store(t0, fp, -24, 8)
+	a.Jump(loop)
 }
 
 // AggRefusesInvalidIndices: emitAgg refuses out-of-range field and variant

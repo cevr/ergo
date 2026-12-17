@@ -332,3 +332,30 @@ law ObservedClientPropagatesTraceAcrossTwoHops(pathSeg string, downstream5xx boo
 	always outsideResp.Status == 204
 	true
 }
+
+// ObserveRequestRecordsSpanAndStatus: ObserveRequest runs the handler in
+// exactly one span recording the drawn status and path, marks 5xx as an
+// error, and echoes the span's traceparent on the response.
+law ObserveRequestRecordsSpanAndStatus(path string, code int) {
+	let p = if path == "" { "/items" } else { "/" + path }
+	let status = 100 + ((code%500)+500)%500
+	let rec = trace.NewRecorder()
+	let clk = time.NewManual(1000)
+	let req = Request{Method: "GET", Path: p, RawPath: p, Query: []Field{}, Header: []Field{}, Body: Buffered{Text: ""}}
+	let resp = with context { trace.Sink: rec, time.Clock: clk } {
+		ObserveRequest("orders", req, func(r Request) Response {
+			Response{Status: status, Header: []Field{}, Body: "ok"}
+		})
+	}
+	let events = rec.Events()
+	sometimes status >= 500
+	sometimes status < 500
+	always resp.Status == status
+	always events.Len() == 1
+	always events[0].Service.Service == "orders"
+	always trace.FieldText(events[0], "http.status") == option.Some[string]{Value: strconv.Itoa(status)}
+	always trace.FieldText(events[0], "http.path") == option.Some[string]{Value: p}
+	always trace.IsError(events[0]) == (status >= 500)
+	always Header(resp.Header, "traceparent") == option.Some[string]{Value: trace.FormatTraceparent(trace.TraceContext{TraceID: events[0].TraceID, SpanID: events[0].SpanID, Sampled: true})}
+	true
+}

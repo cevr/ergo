@@ -11,13 +11,13 @@ import (
 )
 
 // A module of modules/ (MK0) is an Ergo library of this repository: its
-// own ergo.mod and go.mod, which an example requires and points at by a
+// own ergo.mod (and go.mod when it holds Go), which an example requires and points at by a
 // replace to the local folder (grammar.md, Source files 1, Required
 // modules). It is a program of packages with no binary and no cases: the
 // runner formats its .ergo files, checks its generated files, and runs
 // `ergo test` on every package folder, so its tests and laws run in the
-// test leg as an example's do. Its layout: ergo.mod and go.mod naming one
-// module path, README.md, package folders and top-level .ergo files, and
+// test leg as an example's do. Its layout: ergo.mod, and go.mod naming
+// the same module path when the module holds a Go package, README.md, package folders and top-level .ergo files, and
 // optionally go.sum, expected-skips, full-tier and testdata/.
 //
 // full-tier names package folders whose tests are too costly for the fast
@@ -115,10 +115,17 @@ func loadModule(dir, name string) (*program, []string) {
 		case entry.IsDir():
 			problems = append(problems, packageSources(p, filepath.Join(dir, file), file)...)
 		default:
-			problem("unexpected %s; a module holds ergo.mod, go.mod, README.md and package folders, and may hold ergo.laws, go.sum, NOTICE, expected-skips, full-tier, origin/ and testdata/", file)
+			problem("unexpected %s; a module holds ergo.mod, README.md and package folders (and go.mod when it holds Go), and may hold ergo.laws, ergo.cases, go.sum, NOTICE, expected-skips, full-tier, origin/ and testdata/", file)
 		}
 	}
-	for _, required := range []string{"ergo.mod", "go.mod", "README.md"} {
+	// go.mod is the module path of the module's own Go packages: a module
+	// that holds no Go file (modules/simd since its kernels became Ergo)
+	// is whole without one.
+	required := []string{"ergo.mod", "README.md"}
+	if len(p.goFiles) > 0 {
+		required = append(required, "go.mod")
+	}
+	for _, required := range required {
 		if !present[required] {
 			problem("no %s", required)
 		}

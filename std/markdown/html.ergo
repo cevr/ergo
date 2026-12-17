@@ -70,6 +70,23 @@ func rawText(out []byte, d Doc, from int, to int) []byte {
 	b.AppendString(strings.Slice(d.text, start, to))
 }
 
+// TagFilterEscapesDisallowed: with TagFilter on, a disallowed raw tag has
+// its leading < escaped as &lt;, while an allowed tag is written raw.
+law TagFilterEscapesDisallowed(pick int) {
+	let tags = []string{"title", "style", "xmp", "script", "iframe", "textarea"}
+	let i = (pick%tags.Len() + tags.Len()) % tags.Len()
+	let tag = tags[i]
+	let src = "a <" + tag + "> b <" + tag + " class=\"x\"> c <em>ok</em>\n"
+	let out = HTML(src, Options{..CommonMark(), TagFilter: true}) catch {
+	case TooLarge:
+		return false
+	}
+	let ok = strings.Contains(out, "&lt;"+tag+">") && strings.Contains(out, "&lt;"+tag+" ") && !strings.Contains(out, "<"+tag+">") && !strings.Contains(out, "<"+tag+" ") && strings.Contains(out, "<em>ok</em>")
+	always ok
+	sometimes i == 0 && ok
+	ok
+}
+
 func safeURL(u string) bool {
 	let _ = html.ParseURL(u) catch {
 	case html.UnsafeURL:

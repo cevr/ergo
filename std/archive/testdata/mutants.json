@@ -1,0 +1,22 @@
+{
+  "about": "Mutants of std archive, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "archive-tar-gnu-long-name-ignored",
+      "origin": "STD-ARCHIVE",
+      "file": "std/archive/tar.ergo",
+      "decl": "readTar",
+      "from": "\t\t\tif longName != \"\" {",
+      "to": "\t\t\tif false && longName != \"\" {",
+      "rule": "A GNU long-name record (type L) names the entry after it, so a GNU tar Go writes reads back with its full paths.",
+      "killers": [
+        "std/archive:law:GnuLongNameIsRead"
+      ],
+      "anchor": {
+        "tests": [
+          "std/archive:law:GnuLongNameIsRead"
+        ]
+      }
+    }
+  ]
+}

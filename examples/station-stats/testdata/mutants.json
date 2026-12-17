@@ -1,5 +1,5 @@
 {
-  "about": "station-stats's application mutants (wf10 1BRC): edits of the example that its laws do not see; TestStationStatsAgrees in cmd/ergo (the seeded property against the reference and the hand Go control) kills each.",
+  "about": "station-stats's application mutants (wf10 1BRC): edits of the example that its laws do not see; the law SummarizeMatchesReference (weather, the parallel scan against a sequential reference model) kills each row of the weather package, TestStationStatsAgrees in cmd/ergo remains the whole-program property; the cmd package's law ParseDefaultsToCores kills the parse.",
   "mutants": [
     {
       "name": "station-stats-fast-path-accepts-bad-temperature",
@@ -9,7 +9,7 @@
       "to": "fast = bad == 0 && n >= 1 && n <= MaxName",
       "rule": "The fast path takes a line only when its temperature has the form -?d?d.d; any other line goes to the byte parser, which reports it.",
       "killers": [
-        "cmd/ergo:TestStationStatsAgrees"
+        "examples/station-stats/weather:law:SummarizeMatchesReference"
       ]
     },
     {
@@ -20,7 +20,7 @@
       "to": "(true || text[",
       "rule": "Two stations longer than 16 bytes with the same first 16 bytes and length are one station only when all their bytes agree.",
       "killers": [
-        "cmd/ergo:TestStationStatsAgrees"
+        "examples/station-stats/weather:law:SummarizeMatchesReference"
       ]
     },
     {
@@ -31,7 +31,7 @@
       "to": "for false && at < text.Len() && at > 0 && text[at-1] != '\\n' {",
       "rule": "Every chunk starts at a line start, so no line is split between two workers.",
       "killers": [
-        "cmd/ergo:TestStationStatsAgrees"
+        "examples/station-stats/weather:law:SummarizeMatchesReference"
       ]
     },
     {
@@ -39,10 +39,22 @@
       "origin": "wf10 1BRC",
       "file": "examples/station-stats/weather/summary.ergo",
       "from": "total[name] = Merge(had, StatsOf(s))",
-      "to": "total[name] = StatsOf(s)",
+      "to": "let _ = had\n\t\t\t\ttotal[name] = StatsOf(s)",
       "rule": "A station's Stats is the Merge of its Stats in every chunk.",
       "killers": [
-        "cmd/ergo:TestStationStatsAgrees"
+        "examples/station-stats/weather:law:SummarizeMatchesReference"
+      ]
+    },
+    {
+      "name": "station-stats-parse-ignores-cores",
+      "origin": "wf10 EXAMPLES-STATION-STATS-DROPS-IMPORT-GO-RUNTIME",
+      "file": "examples/station-stats/cmd/station-stats/main.ergo",
+      "decl": "Parse",
+      "from": "\t\tCommand{Path: args[0], Workers: cores}\n",
+      "to": "\t\tCommand{Path: args[0], Workers: 1}\n",
+      "rule": "Parse uses the caller's default core count when WORKERS is omitted.",
+      "killers": [
+        "examples/station-stats/cmd/station-stats:law:ParseDefaultsToCores"
       ]
     }
   ]

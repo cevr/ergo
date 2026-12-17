@@ -46,6 +46,55 @@ law UnpackOfPackIsInput(s string, k int) {
 	back == input
 }
 
+// CopyPastBlockIsOverrun: a stream whose copy runs past its block's
+// raw length is refused with Overrun at the sequence's token, for
+// drawn literal lengths (past the 15 extension included), room
+// left in the block after the literals, overshoot and a valid
+// offset back into those literals.
+law CopyPastBlockIsOverrun(lits int, room int, over int, pick int) {
+	let l = 1 + ((lits%40)+40)%40
+	let spare = 1 + ((room%20)+20)%20
+	let m = MinMatch + spare + ((over%40)+40)%40
+	let n = l + spare
+	let mut b = strings.NewBuilder()
+	b.WriteString(Magic)
+	writeUvarint(&b, n)
+	let t = b.Len()
+	let mRaw = m - MinMatch
+	b.WriteByte(byte(lo(l, 15)<<4 | lo(mRaw, 15)))
+	if l >= 15 {
+		writeExt(&b, l-15)
+	}
+	for i in 0..l {
+		b.WriteByte(byte((i*37 + 11) % 251))
+	}
+	let off = 1 + ((pick%l)+l)%l
+	b.WriteByte(byte(off & 255))
+	b.WriteByte(byte((off >> 8) & 255))
+	if mRaw >= 15 {
+		writeExt(&b, mRaw-15)
+	}
+	writeUvarint(&b, 0)
+	let _ = Unpack(b.String()) catch {
+	case Corrupt as e:
+		return e == Corrupt{Offset: t, Reason: Overrun}
+	}
+	false
+}
+
+// TrailingBytesAreRefused: bytes after the end mark of a stream
+// Pack wrote are Corrupt with the Trailing reason at the first
+// extra byte, for any input and any extra bytes (the drawn extra
+// made non-empty with one more byte).
+law TrailingBytesAreRefused(s string, k int, extra string) {
+	let packed = Pack(sample(s, k))
+	let _ = Unpack(packed + extra + "x") catch {
+	case Corrupt as e:
+		return e == Corrupt{Offset: packed.Len(), Reason: Trailing}
+	}
+	false
+}
+
 // filler is n bytes that repeat no four-byte run of each other within
 // the window: a counter in base 251, three digits at a time.
 func filler(n int) string {

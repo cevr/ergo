@@ -2,7 +2,7 @@
 // compiler/check loaded and typed) to mir: each function straight from its
 // syntax tree, the types check/expr gave its expressions, the calls it
 // resolved and the instances it inferred. Nothing passes through
-// compiler/lower or compiler/ir. A form it does not lower
+// compiler/ir. A form it does not lower
 // yet is a typed refusal (Refused), never a guess.
 //
 // Files by construct family: types.ergo (checker types to layouts),
@@ -13,15 +13,9 @@
 // (fails rows, try, catch, return), handles.ergo (runtime handles:
 // handles of std's t rows: a cell, a secret, a queue and an open queue).
 //
-// Types the checker owes. fromcheck never infers a type; two named
-// interims do, so the self-build is not held:
+// Types the checker owes. fromcheck never infers a type; one named
+// interim does, so the self-build is not held:
 //
-//   - checker ask 13: the checker leaves a call of a generic operation
-//     type's method untyped (q.Poll(), s.Get().Len()). handleCallType
-//     (handles.ergo) gives such a call on a runtime handle the result its
-//     handle type fixes exactly, and refuses by name any other method. Each
-//     use counts in Owed; the test CheckerStillOwesHandleCalls fails the
-//     day the checker types the node, and then handleCallType is deleted.
 //   - checker ask 10: the checker records no type at the uses of a local
 //     bound by a pattern (case option.Some{Value: v}, case Rec{Xs: xs}) or
 //     by a let of a match expression. localType (expr.ergo) gives such a
@@ -35,12 +29,18 @@
 
 import compiler/check/bind
 import compiler/check/expr
+import compiler/check/facts
 import compiler/check/load
+import compiler/check/modcheck
 import compiler/check/store
+import compiler/check/types
+import compiler/driver
 import compiler/nativert
 import compiler/nb2/mir
 import compiler/syntax
 import dense
+import fs
+import fstest
 import option
 import strings
 
@@ -72,8 +72,7 @@ type Pb {
 	gtypes  []int,
 	gdecls  []letDecl,
 	rows    Map[string, nativert.Row],
-	// owed counts the nodes handleCallType and localType typed (Types the
-	// checker owes).
+	// owed counts the nodes localType typed (Types the checker owes).
 	owed int,
 	// self is the provider type a member law runs at (BindSelf), -1 when
 	// none; ops are the provider's function for each operation name.
@@ -90,6 +89,10 @@ type Pb {
 	lazy   bool,
 	called Map[string, bool],
 	slots  []slot,
+	// unheld is each operation, "cap:<key>\t<op>", whose type this tier
+	// cannot hold, with why (capType in lazy mode): its slot is a
+	// placeholder no code may call, and every call of it refuses with why.
+	unheld Map[string, string],
 	// touched for CORE: dep paths extracted from load.Typed before stripping K.Deps.
 	depPaths [][]string,
 	// opsOf is capOps of each capability key read so far.
@@ -100,6 +103,10 @@ type Pb {
 	// lines is each source file's line table, by file name, for the
 	// positions of the defects a checked conversion names.
 	lines Map[string, syntax.Lines],
+	// instArgs is the type arguments (mir types) of each instance of a
+	// generic named type, by its mir type: the vector its key spells, for
+	// a constraint member's function at the instance (memberFunc).
+	instArgs Map[int, []int],
 }
 
 // slot is a provider's function fn of package pkg implementing the
@@ -147,8 +154,9 @@ type Fb {
 	loops   []loop,
 	result  int,
 	failset []int,
-	// open is whether failset is unbounded (a law's, types.md Laws 7): a
-	// failure that escapes the body joins it and refutes the law.
+	// open is whether failset is unbounded (a law's or a test's, types.md
+	// Laws 7): a failure that escapes the body joins it, refuting a law or
+	// failing a test.
 	open     bool,
 	params   int,
 	handlers []handler,
@@ -175,6 +183,18 @@ type Fb {
 	// the function's own declaration, and for a function the lowering
 	// makes from this one's body, the declaration that body is in.
 	pos mir.Pos,
+	// codePos is the position of each instruction of code
+	// (mir.Func.CodePos): curPos as it stood when emit appended it, or
+	// pos while no statement or expression has set one.
+	codePos []mir.Pos,
+	// curPos is the source position of the statement or expression being
+	// lowered (stmt, lowerExpr): every instruction emitted from here to
+	// the next carries it.
+	curPos mir.Pos,
+	// harnessFail is the failure type of the test harness the test being
+	// lowered runs under (bindTestHarness), whose value a failed assert
+	// fails with; -1 for any other function.
+	harnessFail int,
 }
 
 // Snapshot is pb's type table, referenced function slots, strings, and
@@ -220,7 +240,7 @@ func NewPb(p load.Program, follow bool) Pb {
 		ls = ls.Append(option.None)
 		dp = dp.Append([]string{})
 	}
-	Pb{prog: p, paths: paths, index: index, typed: Map[int, load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: follow, bad: Map[string, string]{}, sides: Map[int, sides]{}, lets: ls, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: false, called: Map[string, bool]{}, slots: []slot{}, depPaths: dp, opsOf: Map[string, []capOp]{}, wired: Map[string, []int]{}, lines: Map[string, syntax.Lines]{}}
+	Pb{prog: p, paths: paths, index: index, typed: Map[int, load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: follow, bad: Map[string, string]{}, sides: Map[int, sides]{}, lets: ls, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: false, called: Map[string, bool]{}, slots: []slot{}, unheld: Map[string, string]{}, depPaths: dp, opsOf: Map[string, []capOp]{}, wired: Map[string, []int]{}, lines: Map[string, syntax.Lines]{}, instArgs: Map[int, []int]{}}
 }
 
 // Program lowers the program's entry: the function named entry (Main or
@@ -238,7 +258,7 @@ func Program(p load.Program, root string, entry string, rows []nativert.Row) mir
 		ls = ls.Append(option.None)
 		dp = dp.Append([]string{})
 	}
-	let mut pb = Pb{prog: p, paths: paths, index: index, typed: Map[int, load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: true, bad: Map[string, string]{}, sides: Map[int, sides]{}, lets: ls, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: true, called: Map[string, bool]{}, slots: []slot{}, depPaths: dp, opsOf: Map[string, []capOp]{}, wired: Map[string, []int]{}, lines: Map[string, syntax.Lines]{}}
+	let mut pb = Pb{prog: p, paths: paths, index: index, typed: Map[int, load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: true, bad: Map[string, string]{}, sides: Map[int, sides]{}, lets: ls, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: true, called: Map[string, bool]{}, slots: []slot{}, unheld: Map[string, string]{}, depPaths: dp, opsOf: Map[string, []capOp]{}, wired: Map[string, []int]{}, lines: Map[string, syntax.Lines]{}, instArgs: Map[int, []int]{}}
 	SetRows(&pb, rows)
 	let at = try pkgIndex(&pb, root)
 	let d = try typedAt(&pb, at)
@@ -251,10 +271,17 @@ func Program(p load.Program, root string, entry string, rows []nativert.Row) mir
 	if fi < 0 {
 		return refuse("no func \(entry) in \(root)")
 	}
-	let e = try funcRef(&pb, at, fi, []int{})
-	try drain(&pb)
+	let e = try drainEntry(&pb, try funcRef(&pb, at, fi, []int{}))
 	let inits = try initFuncs(&pb)
 	try dropUncalled(&pb)
+	finishProgram(&pb, e, inits)
+}
+
+// finishProgram is the program pb lowered, entered at e after inits: every
+// route (Program, ProgramOn, EquationProgramOn) ends here, so the exit
+// frames scope.OnExit needs (exitFrames) bracket a law's program as they
+// do a binary's.
+func finishProgram(pb mut Pb, e int, inits []int) mir.Program {
 	mir.Program{Types: pb.tab, Funcs: exitFrames(pb.funcs), Strs: pb.strs, Entry: e, Globals: pb.gtypes, Inits: inits}
 }
 
@@ -266,6 +293,9 @@ func ProgramOn(pb mut Pb, root string, entry string) mir.Program fails Refused {
 	pb.follow = true
 	pb.lazy = true
 	pb.tab = mir.NewTable()
+	pb.opsOf = Map[string, []capOp]{}
+	pb.wired = Map[string, []int]{}
+	pb.instArgs = Map[int, []int]{}
 	pb.funcs = []mir.Func{}
 	pb.keys = []string{}
 	pb.byKey = Map[string, int]{}
@@ -282,6 +312,7 @@ func ProgramOn(pb mut Pb, root string, entry string) mir.Program fails Refused {
 	pb.handles = Map[string, handleDecl]{}
 	pb.called = Map[string, bool]{}
 	pb.slots = []slot{}
+	pb.unheld = Map[string, string]{}
 	let at = pkgIndex(pb, root) catch {
 	case Refused as rf:
 		pb.follow = savedFollow
@@ -305,13 +336,13 @@ func ProgramOn(pb mut Pb, root string, entry string) mir.Program fails Refused {
 		pb.lazy = savedLazy
 		fail refuse("no func \(entry) in \(root)")
 	}
-	let e = funcRef(pb, at, fi, []int{}) catch {
+	let e0 = funcRef(pb, at, fi, []int{}) catch {
 	case Refused as rf:
 		pb.follow = savedFollow
 		pb.lazy = savedLazy
 		fail rf
 	}
-	drain(pb) catch {
+	let e = drainEntry(pb, e0) catch {
 	case Refused as rf:
 		pb.follow = savedFollow
 		pb.lazy = savedLazy
@@ -331,7 +362,86 @@ func ProgramOn(pb mut Pb, root string, entry string) mir.Program fails Refused {
 	}
 	pb.follow = savedFollow
 	pb.lazy = savedLazy
-	mir.Program{Types: pb.tab, Funcs: pb.funcs, Strs: pb.strs, Entry: e, Globals: pb.gtypes, Inits: inits}
+	finishProgram(pb, e, inits)
+}
+
+// SharedPbResetsWiredAndInstArgs: ProgramOn replaces pb.tab for every entry
+// it lowers on a shared Pb, so it must drop every cache that holds type ids
+// into the old table: wired (a type key to its decode row's failure ids),
+// instArgs (a generic type's argument ids) and opsOf (a generic operation
+// type's argument ids). Left over, the next entry reads the old ids as new
+// table indexes; ergo-nb2 test panicked (index out of range [28] with
+// length 28) judging std once a later test read a stale row. Two
+// consecutive ProgramOn calls on one Pb, the first recording wired[Pair]
+// and instancing Box[int], leave the second's program with no entry from
+// the first.
+//
+// Kills fromcheck-programon-resets-wired and
+// fromcheck-programon-resets-instargs.
+test SharedPbResetsWiredAndInstArgs {
+	let src = "type Pair { A int, B string }\n\ntype Box[T own] { V T }\n\nfunc dec[T wire](n int) int fails wired[T] needs wired[T] { n }\n\nfunc g[T wire](n int) int needs wired[T] {\n\tdec[T](n) catch {\n\tcase _:\n\t\t-1\n\t}\n}\n\nfunc First(argc int) int {\n\tlet b = Box[int]{V: argc}\n\tg[Pair](argc) + b.V\n}\n\nfunc Second(argc int) int { argc + 1 }\n"
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch {
+	case fs.Denied, fs.Failed:
+		assert false
+		return
+	}
+	mem.MkdirAll("/std") catch {
+	case fs.Denied, fs.Failed:
+		assert false
+		return
+	}
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		assert false
+		return
+	}
+	mem.WriteFile("/m/p.ergo", src) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		assert false
+		return
+	}
+	mem.WriteFile("/std/builtin.ergo", "") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		assert false
+		return
+	}
+	mem.WriteFile("/std/prelude.ergo", wiredNeedsPrelude) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		assert false
+		return
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch {
+		case driver.DiscoverError, driver.ParseError, fs.NotFound, fs.Denied, fs.Failed:
+			assert false
+			return
+		}
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch {
+		case driver.CycleError, fs.NotFound, fs.Denied, fs.Failed:
+			assert false
+			return
+		}
+		if !r.Checked {
+			assert r.Diagnostics[0].Message == ""
+			return
+		}
+		let mut pb = NewPb(p, true)
+		ProgramOn(&pb, "m", "First") catch {
+		case Refused as rf:
+			assert rf.Why == ""
+			return
+		}
+		assert pb.wired.Len() > 0
+		assert pb.instArgs.Len() > 0
+		ProgramOn(&pb, "m", "Second") catch {
+		case Refused as rf:
+			assert rf.Why == ""
+			return
+		}
+		assert pb.wired.Len() == 0
+		assert pb.instArgs.Len() == 0
+	}
 }
 
 // drain lowers the functions still to lower.
@@ -370,7 +480,8 @@ func Package(pb mut Pb, at int) Counts fails Refused {
 // targs, keyed by its type arguments' layouts (so two newtypes of one
 // layout share an instance), queued to lower when new.
 func funcRef(pb mut Pb, pkg int, fn int, targs []int) int fails Refused {
-	let key = instanceKey(pb.tab, pb.paths[pkg], fn, targs)
+	let rows = try sigRows(pb, pkg, fn, targs.Len())
+	let key = instanceKey(pb.tab, pb.paths[pkg], fn, targs, rows)
 	match pb.byKey.Get(key) {
 	case option.Some as i:
 		return i.Value
@@ -385,6 +496,33 @@ func funcRef(pb mut Pb, pkg int, fn int, targs []int) int fails Refused {
 		pb.pending = pb.pending.Append(want{pkg: pkg, fn: fn, targs: targs, at: at})
 	}
 	at
+}
+
+// sigRows marks which of fn's first n type parameters are fails/needs row
+// parameters (rowParam), so instanceKey keeps their exact type identity
+// rather than collapsing distinct empty or same-layout failures by layout.
+func sigRows(pb mut Pb, pkg int, fn int, n int) []bool fails Refused {
+	let mut out = []bool{}
+	for _ in 0..n {
+		out = out.Append(false)
+	}
+	if pkg < 0 || pkg >= pb.prog.Loaded.Len() || n == 0 {
+		return out
+	}
+	let d = try typedAt(pb, pkg)
+	let f = d.K.Fns[fn]
+	let s = d.S
+	if store.KindOfType(s, f.Sig) != store.KSig {
+		return out
+	}
+	let ops = store.OperandsOf(s, f.Sig)
+	if ops.Len() < 3 {
+		return out
+	}
+	for i in 0..n {
+		out[i] = rowParam(s, ops, i)
+	}
+	out
 }
 
 // sigMuts is the mut mask of function fn of package pkg read from its
@@ -448,6 +586,20 @@ func Func(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused {
 		return refuse("signature: none")
 	}
 	let n = ops.Len() - 3
+	let testKind = syntax.KindOf(p.Tree, f.Decl) == syntax.KTestDecl
+	let body = match dense.Unpack(f.Body) {
+	case option.Some as b:
+		b.Value
+	case option.None:
+		return try externFunc(pb, pkg, fn, targs)
+	}
+	// A test body that withs a context whose header row lists the runner's
+	// TestAmbient keeps it as one more parameter, bound to the case's folder
+	// (rows.md, Capability rows: "TestAmbient in the row is the test
+	// runner's"; Test's ambient), and a body that withs no such context
+	// keeps its signature. The checker resolves each context's header row at
+	// its declaration and records it (expr/values.ergo, Typer.Provides), so
+	// the decision is read before the body lowers and the body lowers once.
 	let mut fb = try newFb(pb, pkg, f.File, targs, n)
 	fb.pos = try declPos(pb, pkg, f.File, f.Decl, pb.paths[pkg]+"."+syntax.NameText(p, f.Name))
 	let extra = bindBareSelf(pb.self, p, f, s, ops[0:n], &fb)
@@ -466,15 +618,29 @@ func Func(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused {
 		}
 	}
 	try capParams(pb, &fb, ops[n+2])
+	if testKind {
+		if try testAmbientUsed(pb, &fb, body) {
+			try bindTestAmbient(pb, &fb)
+		}
+		// A test of no parameters runs a body that charges a capability
+		// with a harness under it (runtime.md, Tests: harnesses 2).
+		if n == 0 {
+			match try testHarnessCap(pb, &fb, body) {
+			case option.Some as hc:
+				try bindTestHarness(pb, &fb, hc.Value)
+			case option.None:
+			}
+		}
+	}
 	try bindOwnerCap(pb, pkg, fn, f, &fb)
 	fb.result = try typeIn(pb, pkg, ops[n], targs)
 	fb.failset = try failsOf(pb, pkg, ops[n+1], targs)
-	fb.open = syntax.KindOf(p.Tree, f.Decl) == syntax.KLawDecl
-	let body = match dense.Unpack(f.Body) {
-	case option.Some as b:
-		b.Value
-	case option.None:
-		return try externFunc(pb, pkg, fn, targs)
+	fb.open = syntax.KindOf(p.Tree, f.Decl) == syntax.KLawDecl || syntax.KindOf(p.Tree, f.Decl) == syntax.KTestDecl
+	if fb.harnessFail >= 0 {
+		// The harnessed body is the harness's func() fails F: F is its one
+		// failure, as the Go route's rewritten literal declares.
+		fb.failset = []int{fb.harnessFail}
+		fb.open = false
 	}
 	try lowerBody(pb, &fb, body)
 	mutsBack(&fb)
@@ -482,12 +648,12 @@ func Func(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused {
 	for i in 0..fb.params {
 		muts = muts.Append(i >= extra && i-extra < n && store.KindOfType(s, ops[i-extra]) == store.KPointer)
 	}
-	mir.Func{..mir.NewFunc(pb.paths[pkg]+"."+syntax.NameText(p, f.Name), fb.params, fb.locals, fb.result, fb.failset, fb.code, fb.labels), MutArgs: muts, Pos: fb.pos}
+	mir.Func{..mir.NewFunc(pb.paths[pkg]+"."+syntax.NameText(p, f.Name), fb.params, fb.locals, fb.result, fb.failset, fb.code, fb.labels), MutArgs: muts, Pos: fb.pos, CodePos: fb.codePos}
 }
 
 // sides is a package's typing by node: each expression's type, and the
 // index (1-based) of each resolved call, inferred instance and
-// capability call.
+// capability call, together with its decided refinements (facts.Refinements).
 type sides {
 	types  dense.Side[store.PNode, dense.Opt[store.TKey]],
 	callAt dense.Side[store.PNode, int],
@@ -496,16 +662,40 @@ type sides {
 	// narrowAt is, at each integer conversion that narrows, its proof
 	// plus one (the checker's Narrows; types.md, Conversions 5).
 	narrowAt dense.Side[store.PNode, int],
+	// refs is the package's refined types, decided once in typedAt so
+	// isParseFunc and parseFuncOf read them without copying the store.
+	refs  []facts.Refined,
+	built bool,
+}
+
+func emptySides(refs []facts.Refined) sides {
+	sides{
+		types:    dense.NewSide[store.PNode, dense.Opt[store.TKey]](dense.NoID[store.TKey]()),
+		callAt:   dense.NewSide[store.PNode, int](0),
+		instAt:   dense.NewSide[store.PNode, int](0),
+		capAt:    dense.NewSide[store.PNode, int](0),
+		narrowAt: dense.NewSide[store.PNode, int](0),
+		refs:     refs,
+		built:    false,
+	}
 }
 
 // sidesOf is the sides of the loaded package at, built once.
 func sidesOf(pb mut Pb, at int) sides fails Refused {
 	match pb.sides.Get(at) {
 	case option.Some as sd:
-		return sd.Value
+		if sd.Value.built {
+			return sd.Value
+		}
 	case option.None:
 	}
 	let d = try typedAt(pb, at)
+	let refs = match pb.sides.Get(at) {
+	case option.Some as sd:
+		sd.Value.refs
+	case option.None:
+		[]facts.Refined{}
+	}
 	let mut types = dense.NewSide[store.PNode, dense.Opt[store.TKey]](dense.NoID[store.TKey]())
 	for e in d.T.Entries {
 		dense.SideSet(&types, e.At, dense.OptOf(e.T))
@@ -526,7 +716,7 @@ func sidesOf(pb mut Pb, at int) sides fails Refused {
 	for c in d.T.Narrows {
 		dense.SideSet(&narrowAt, c.At, int(c.Proof)+1)
 	}
-	let sd = sides{types: types, callAt: callAt, instAt: instAt, capAt: capAt, narrowAt: narrowAt}
+	let sd = sides{types: types, callAt: callAt, instAt: instAt, capAt: capAt, narrowAt: narrowAt, refs: refs, built: true}
 	pb.sides[at] = sd
 	sd
 }
@@ -535,7 +725,7 @@ func sidesOf(pb mut Pb, at int) sides fails Refused {
 // standing for subst, whose first params locals are its parameters.
 func newFb(pb mut Pb, pkg int, file int, subst []int, params int) Fb fails Refused {
 	let _ = try sidesOf(pb, pkg)
-	Fb{pkg: pkg, file: file, subst: subst, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: mir.TUnit, failset: []int{}, open: false, params: params, handlers: []handler{}, backs: []back{}, caps: Map[string, int]{}, refs: Map[int, int]{}, pins: Map[int, bool]{}, stays: Map[int, bool]{}, muts: Map[int, bool]{}, mutSlots: Map[int, int]{}, selfLoc: -1, take: noTake, pos: mir.Pos{Def: "", File: "", Line: 0, Col: 0}}
+	Fb{pkg: pkg, file: file, subst: subst, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: mir.TUnit, failset: []int{}, open: false, params: params, handlers: []handler{}, backs: []back{}, caps: Map[string, int]{}, refs: Map[int, int]{}, pins: Map[int, bool]{}, stays: Map[int, bool]{}, muts: Map[int, bool]{}, mutSlots: Map[int, int]{}, selfLoc: -1, take: noTake, pos: mir.Pos{Def: "", File: "", Line: 0, Col: 0}, codePos: []mir.Pos{}, curPos: mir.Pos{Def: "", File: "", Line: 0, Col: 0}, harnessFail: -1}
 }
 
 // typedOf is the checker's typing of fb's package.
@@ -557,7 +747,12 @@ func newLabel(fb mut Fb) int {
 	fb.labels - 1
 }
 
-func emit(fb mut Fb, i mir.Ins) { fb.code = fb.code.Append(i) }
+// emit appends i, and its position: the statement curPos names, else the
+// function's declaration (a prologue, a synthesized close, an exit).
+func emit(fb mut Fb, i mir.Ins) {
+	fb.code = fb.code.Append(i)
+	fb.codePos = fb.codePos.Append(if fb.curPos.File != "" { fb.curPos } else { fb.pos })
+}
 
 func ins(op uint8, d int, a int, b int, c int) mir.Ins { mir.Ins{Op: op, D: d, A: a, B: b, C: c, K: 0, F: 0.0, Xs: []int{}, S: ""} }
 
@@ -602,3 +797,89 @@ func strIndex(pb mut Pb, s string) int {
 func text(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) string fails Refused { syntax.NameText(try parsedOf(pb, fb), n) }
 
 func depOf(d load.Typed, f expr.Fn) int { expr.DepOf(f) }
+
+// drainEntry lowers the functions still to lower, the entry e among them,
+// and is the program's entry: e, or the harness's call of e when e is a
+// test that runs under a harness (harnessEntry).
+func drainEntry(pb mut Pb, e int) int fails Refused {
+	try drain(pb)
+	let h = try harnessEntry(pb, e)
+	if h != e {
+		try drain(pb)
+	}
+	h
+}
+
+// harnessEntry is, for a lowered test e that runs under a harness (its
+// one parameter the harnessed capability D, bindTestHarness), a function
+// of no parameters running it as the Go route's rewrite does (check
+// harness.go rewriteHarnessed; runtime.md, Tests: harnesses 3):
+// H(R{Name, Seed, Site, Source}, e), the seed the runner's default 1 (the
+// Go harness's $Seed), the site the test's file:line and the source its
+// file (the binary run alone). A failure F of H stops the run with its
+// Message as the report ($Reported), through the runtime's assert
+// failure, as a failed assert of a test of no harness does. e itself for
+// any other entry.
+func harnessEntry(pb mut Pb, e int) int fails Refused {
+	let t = pb.funcs[e]
+	if t.Params != 1 || t.Fails.Len() != 1 || t.Locals.Len() == 0 {
+		return e
+	}
+	let key = pb.tab.Types[t.Locals[0]].Key
+	if !strings.HasPrefix(key, "cap:") {
+		return e
+	}
+	let ck = key[4:key.Len()]
+	let dot = strings.LastIndex(ck, ".")
+	if dot < 0 {
+		return e
+	}
+	let at = match pb.index.Get(ck[0:dot]) {
+	case option.Some as i:
+		i.Value
+	case option.None:
+		return e
+	}
+	let c = capRef{key: ck, at: at, name: ck[dot+1 : ck.Len()], args: []int{}}
+	if types.Harness((try typedAt(pb, at)).K.Parsed, c.name) == "" {
+		return e
+	}
+	let (hd, hf) = try harnessFn(pb, c)
+	let hops = store.OperandsOf(hd.S, hd.K.Fns[hf].Sig)
+	let runTy = try typeIn(pb, at, hops[0], []int{})
+	let bodyTy = try typeIn(pb, at, hops[1], []int{})
+	let hfails = try failsOf(pb, at, hops[3], []int{})
+	let hr = try funcRef(pb, at, hf, []int{})
+	let mut af = try newFb(pb, at, hd.K.Fns[hf].File, []int{}, 0)
+	af.pos = t.Pos
+	let name = t.Pos.Def[strings.LastIndex(t.Pos.Def, ".")+1 : t.Pos.Def.Len()]
+	let mut xs = []int{}
+	for f in pb.tab.Types[runTy].Fields {
+		xs = xs.Append(if f.Name == "Name" {
+			constStr(pb, &af, name)
+		} else if f.Name == "Seed" {
+			constInt(&af, f.T, 1)
+		} else if f.Name == "Site" {
+			constStr(pb, &af, "\(t.Pos.File):\(t.Pos.Line)")
+		} else {
+			constStr(pb, &af, t.Pos.File)
+		})
+	}
+	let run = newLocal(&af, runTy)
+	emit(&af, mir.Ins{..ins(mir.ORec, run, -1, -1, -1), Xs: xs})
+	let body = newLocal(&af, bodyTy)
+	emit(&af, ins(mir.OFuncRef, body, e, -1, -1))
+	let u = newLocal(&af, failUnion(pb, hfails))
+	let bad = newLabel(&af)
+	let d = newLocal(&af, mir.TUnit)
+	emit(&af, mir.Ins{..ins(mir.OCall, d, hr, -1, -1), Xs: []int{run, body}, B: bad, C: u})
+	emit(&af, ins(mir.ORet, -1, -1, -1, -1))
+	label(&af, bad)
+	let failed = newLocal(&af, hfails[0])
+	emit(&af, ins(mir.OPayload, failed, u, -1, -1))
+	let msg = newLocal(&af, mir.TString)
+	emit(&af, ins(mir.OField, msg, failed, 0, -1))
+	emit(&af, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{msg}, S: "ergo_assert_failed"})
+	emit(&af, ins(mir.ODefect, -1, strIndex(pb, "nb2: a harnessed test failed"), -1, -1))
+	derivedFunc(pb, af, "nb2.harness["+t.Name+"]", 0, mir.TUnit, []int{})
+}

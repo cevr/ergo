@@ -12,7 +12,7 @@ type Request = boardapi.Request
 func textOf(v json.Value) string { json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, v) }
 
 // Names are the tools' names, one per operation of board.Api, in its order.
-let Names = []string{"whoami", "boards", "channels", "channel-create", "actors", "read", "search", "post", "thread-reply", "edit", "delete", "react", "label", "ask", "ask-withdraw", "tasks-list", "tasks-create", "tasks-plan", "tasks-claim", "tasks-renew", "tasks-release", "tasks-complete", "tasks-fail", "tasks-block", "tasks-unblock", "tasks-reopen", "tasks-assign", "tasks-needs", "tasks-cancel", "grants", "grant-explain", "grant-create", "grant-revoke", "board-create", "board-rename", "board-archive", "trust-update"}
+let Names = []string{"whoami", "boards", "channels", "channel-create", "actors", "read", "search", "events", "wait", "post", "thread-reply", "edit", "delete", "react", "label", "ask", "ask-withdraw", "tasks-list", "tasks-create", "tasks-plan", "tasks-claim", "tasks-renew", "tasks-release", "tasks-complete", "tasks-fail", "tasks-block", "tasks-unblock", "tasks-reopen", "tasks-assign", "tasks-needs", "tasks-cancel", "grants", "grant-explain", "grant-create", "grant-revoke", "board-create", "board-rename", "board-archive", "trust-update"}
 
 // Description is what the tool name does: its operation's doc comment,
 // or its signature (the hub's Doc).
@@ -32,6 +32,10 @@ func Description(name string) string {
 		boardapi.Doc(boardapi.ReadOp)
 	case "search":
 		boardapi.Doc(boardapi.SearchOp)
+	case "events":
+		boardapi.Doc(boardapi.EventsOp)
+	case "wait":
+		boardapi.Doc(boardapi.WaitOp)
 	case "post":
 		boardapi.Doc(boardapi.PostOp)
 	case "thread-reply":
@@ -103,71 +107,75 @@ func Description(name string) string {
 func Input(name string) json.Value {
 	match name {
 	case "whoami":
-		boardapi.Schema(boardapi.WhoamiOp)
+		mcp.OptionalSchema(boardapi.Schema(boardapi.WhoamiOp), []string{"board"})
 	case "boards":
 		boardapi.Schema(boardapi.BoardsOp)
 	case "channels":
-		boardapi.Schema(boardapi.ChannelsOp)
+		mcp.OptionalSchema(boardapi.Schema(boardapi.ChannelsOp), []string{"board", "prefix"})
 	case "channel-create":
-		boardapi.Schema(boardapi.ChannelCreateOp)
+		mcp.OptionalSchema(boardapi.Schema(boardapi.ChannelCreateOp), []string{"board"})
 	case "actors":
-		boardapi.Schema(boardapi.ActorsOp)
+		mcp.OptionalSchema(boardapi.Schema(boardapi.ActorsOp), []string{"query"})
 	case "read":
-		boardapi.Schema(boardapi.ReadOp)
+		mcp.OptionalSchema(boardapi.Schema(boardapi.ReadOp), []string{"board", "channel", "id", "by", "mentions", "text", "after", "limit"})
 	case "search":
-		boardapi.Schema(boardapi.SearchOp)
+		mcp.OptionalSchema(boardapi.Schema(boardapi.SearchOp), []string{"board", "channel", "limit"})
+	case "events":
+		mcp.OptionalSchema(boardapi.Schema(boardapi.EventsOp), []string{"board", "after", "since", "until", "withinMs", "limit"})
+	case "wait":
+		mcp.OptionalSchema(boardapi.Schema(boardapi.WaitOp), []string{"board", "after", "timeoutMs"})
 	case "post":
-		boardapi.Schema(boardapi.PostOp)
+		mcp.OptionalSchema(boardapi.Schema(boardapi.PostOp), []string{"board", "idempotencyKey"})
 	case "thread-reply":
-		boardapi.Schema(boardapi.ThreadReplyOp)
+		mcp.OptionalSchema(boardapi.Schema(boardapi.ThreadReplyOp), []string{"board", "after", "idempotencyKey"})
 	case "edit":
-		boardapi.Schema(boardapi.EditOp)
+		mcp.OptionalSchema(boardapi.Schema(boardapi.EditOp), []string{"board", "ifRevision"})
 	case "delete":
-		boardapi.Schema(boardapi.DeleteOp)
+		mcp.OptionalSchema(boardapi.Schema(boardapi.DeleteOp), []string{"board", "ifRevision"})
 	case "react":
-		boardapi.Schema(boardapi.ReactOp)
+		mcp.OptionalSchema(boardapi.Schema(boardapi.ReactOp), []string{"board"})
 	case "label":
-		boardapi.Schema(boardapi.LabelOp)
+		mcp.OptionalSchema(boardapi.Schema(boardapi.LabelOp), []string{"board"})
 	case "ask":
-		boardapi.Schema(boardapi.AskOp)
+		mcp.OptionalSchema(boardapi.Schema(boardapi.AskOp), []string{"board", "channel", "thread", "expiresInMs", "idempotencyKey"})
 	case "ask-withdraw":
-		boardapi.Schema(boardapi.AskWithdrawOp)
+		mcp.OptionalSchema(boardapi.Schema(boardapi.AskWithdrawOp), []string{"board"})
 	case "tasks-list":
-		boardapi.Schema(boardapi.TasksListOp)
+		mcp.OptionalSchema(boardapi.Schema(boardapi.TasksListOp), []string{"board", "channel", "state", "by", "for", "limit"})
 	case "tasks-create":
-		boardapi.Schema(boardapi.TasksCreateOp)
+		mcp.OptionalSchema(boardapi.Schema(boardapi.TasksCreateOp), []string{"board", "channel", "id", "text", "for", "leaseMs", "idempotencyKey"})
 	case "tasks-plan":
-		boardapi.Schema(boardapi.TasksPlanOp)
+		mcp.OptionalSchema(boardapi.Schema(boardapi.TasksPlanOp), []string{"board", "idempotencyKey"})
 	case "tasks-claim":
-		boardapi.Schema(boardapi.TasksClaimOp)
+		mcp.OptionalSchema(boardapi.Schema(boardapi.TasksClaimOp), []string{"board", "id", "ready", "leaseMs"})
 	case "tasks-renew":
-		boardapi.Schema(boardapi.TasksRenewOp)
+		mcp.OptionalSchema(boardapi.Schema(boardapi.TasksRenewOp), []string{"board", "leaseMs"})
 	case "tasks-release":
-		boardapi.Schema(boardapi.TasksReleaseOp)
+		mcp.OptionalSchema(boardapi.Schema(boardapi.TasksReleaseOp), []string{"board"})
 	case "tasks-complete":
-		boardapi.Schema(boardapi.TasksCompleteOp)
+		mcp.OptionalSchema(boardapi.Schema(boardapi.TasksCompleteOp), []string{"board", "result"})
 	case "tasks-fail":
-		boardapi.Schema(boardapi.TasksFailOp)
+		mcp.OptionalSchema(boardapi.Schema(boardapi.TasksFailOp), []string{"board"})
 	case "tasks-block":
-		boardapi.Schema(boardapi.TasksBlockOp)
+		mcp.OptionalSchema(boardapi.Schema(boardapi.TasksBlockOp), []string{"board", "kind", "token"})
 	case "tasks-unblock":
-		boardapi.Schema(boardapi.TasksUnblockOp)
+		mcp.OptionalSchema(boardapi.Schema(boardapi.TasksUnblockOp), []string{"board"})
 	case "tasks-reopen":
-		boardapi.Schema(boardapi.TasksReopenOp)
+		mcp.OptionalSchema(boardapi.Schema(boardapi.TasksReopenOp), []string{"board"})
 	case "tasks-assign":
-		boardapi.Schema(boardapi.TasksAssignOp)
+		mcp.OptionalSchema(boardapi.Schema(boardapi.TasksAssignOp), []string{"board", "for"})
 	case "tasks-needs":
-		boardapi.Schema(boardapi.TasksNeedsOp)
+		mcp.OptionalSchema(boardapi.Schema(boardapi.TasksNeedsOp), []string{"board"})
 	case "tasks-cancel":
-		boardapi.Schema(boardapi.TasksCancelOp)
+		mcp.OptionalSchema(boardapi.Schema(boardapi.TasksCancelOp), []string{"board"})
 	case "grants":
-		boardapi.Schema(boardapi.GrantsOp)
+		mcp.OptionalSchema(boardapi.Schema(boardapi.GrantsOp), []string{"board"})
 	case "grant-explain":
-		boardapi.Schema(boardapi.GrantExplainOp)
+		mcp.OptionalSchema(boardapi.Schema(boardapi.GrantExplainOp), []string{"board", "principal"})
 	case "grant-create":
-		boardapi.Schema(boardapi.GrantCreateOp)
+		mcp.OptionalSchema(boardapi.Schema(boardapi.GrantCreateOp), []string{"board"})
 	case "grant-revoke":
-		boardapi.Schema(boardapi.GrantRevokeOp)
+		mcp.OptionalSchema(boardapi.Schema(boardapi.GrantRevokeOp), []string{"board"})
 	case "board-create":
 		boardapi.Schema(boardapi.BoardCreateOp)
 	case "board-rename":
@@ -187,71 +195,75 @@ func Input(name string) json.Value {
 func Call(name string, arguments json.Value) Request fails mcp.ToolError | mcp.UnknownTool {
 	let text = match name {
 	case "whoami":
-		rpc.Tagged("WhoamiRequest", "{\"input\":"+textOf(arguments)+"}")
+		rpc.Tagged("WhoamiRequest", "{\"input\":"+textOf(mcp.TagOptions(arguments, []string{"board"}))+"}")
 	case "boards":
 		rpc.Tagged("BoardsRequest", textOf(arguments))
 	case "channels":
-		rpc.Tagged("ChannelsRequest", "{\"input\":"+textOf(arguments)+"}")
+		rpc.Tagged("ChannelsRequest", "{\"input\":"+textOf(mcp.TagOptions(arguments, []string{"board", "prefix"}))+"}")
 	case "channel-create":
-		rpc.Tagged("ChannelCreateRequest", "{\"input\":"+textOf(arguments)+"}")
+		rpc.Tagged("ChannelCreateRequest", "{\"input\":"+textOf(mcp.TagOptions(arguments, []string{"board"}))+"}")
 	case "actors":
-		rpc.Tagged("ActorsRequest", "{\"input\":"+textOf(arguments)+"}")
+		rpc.Tagged("ActorsRequest", "{\"input\":"+textOf(mcp.TagOptions(arguments, []string{"query"}))+"}")
 	case "read":
-		rpc.Tagged("ReadRequest", "{\"input\":"+textOf(arguments)+"}")
+		rpc.Tagged("ReadRequest", "{\"input\":"+textOf(mcp.TagOptions(arguments, []string{"board", "channel", "id", "by", "mentions", "text", "after", "limit"}))+"}")
 	case "search":
-		rpc.Tagged("SearchRequest", "{\"input\":"+textOf(arguments)+"}")
+		rpc.Tagged("SearchRequest", "{\"input\":"+textOf(mcp.TagOptions(arguments, []string{"board", "channel", "limit"}))+"}")
+	case "events":
+		rpc.Tagged("EventsRequest", "{\"input\":"+textOf(mcp.TagOptions(arguments, []string{"board", "after", "since", "until", "withinMs", "limit"}))+"}")
+	case "wait":
+		rpc.Tagged("WaitRequest", "{\"input\":"+textOf(mcp.TagOptions(arguments, []string{"board", "after", "timeoutMs"}))+"}")
 	case "post":
-		rpc.Tagged("PostRequest", "{\"input\":"+textOf(arguments)+"}")
+		rpc.Tagged("PostRequest", "{\"input\":"+textOf(mcp.TagOptions(arguments, []string{"board", "idempotencyKey"}))+"}")
 	case "thread-reply":
-		rpc.Tagged("ThreadReplyRequest", "{\"input\":"+textOf(arguments)+"}")
+		rpc.Tagged("ThreadReplyRequest", "{\"input\":"+textOf(mcp.TagOptions(arguments, []string{"board", "after", "idempotencyKey"}))+"}")
 	case "edit":
-		rpc.Tagged("EditRequest", "{\"input\":"+textOf(arguments)+"}")
+		rpc.Tagged("EditRequest", "{\"input\":"+textOf(mcp.TagOptions(arguments, []string{"board", "ifRevision"}))+"}")
 	case "delete":
-		rpc.Tagged("DeleteRequest", "{\"input\":"+textOf(arguments)+"}")
+		rpc.Tagged("DeleteRequest", "{\"input\":"+textOf(mcp.TagOptions(arguments, []string{"board", "ifRevision"}))+"}")
 	case "react":
-		rpc.Tagged("ReactRequest", "{\"input\":"+textOf(arguments)+"}")
+		rpc.Tagged("ReactRequest", "{\"input\":"+textOf(mcp.TagOptions(arguments, []string{"board"}))+"}")
 	case "label":
-		rpc.Tagged("LabelRequest", "{\"input\":"+textOf(arguments)+"}")
+		rpc.Tagged("LabelRequest", "{\"input\":"+textOf(mcp.TagOptions(arguments, []string{"board"}))+"}")
 	case "ask":
-		rpc.Tagged("AskRequest", "{\"input\":"+textOf(arguments)+"}")
+		rpc.Tagged("AskRequest", "{\"input\":"+textOf(mcp.TagOptions(arguments, []string{"board", "channel", "thread", "expiresInMs", "idempotencyKey"}))+"}")
 	case "ask-withdraw":
-		rpc.Tagged("AskWithdrawRequest", "{\"input\":"+textOf(arguments)+"}")
+		rpc.Tagged("AskWithdrawRequest", "{\"input\":"+textOf(mcp.TagOptions(arguments, []string{"board"}))+"}")
 	case "tasks-list":
-		rpc.Tagged("TasksListRequest", "{\"input\":"+textOf(arguments)+"}")
+		rpc.Tagged("TasksListRequest", "{\"input\":"+textOf(mcp.TagOptions(arguments, []string{"board", "channel", "state", "by", "for", "limit"}))+"}")
 	case "tasks-create":
-		rpc.Tagged("TasksCreateRequest", "{\"input\":"+textOf(arguments)+"}")
+		rpc.Tagged("TasksCreateRequest", "{\"input\":"+textOf(mcp.TagOptions(arguments, []string{"board", "channel", "id", "text", "for", "leaseMs", "idempotencyKey"}))+"}")
 	case "tasks-plan":
-		rpc.Tagged("TasksPlanRequest", "{\"input\":"+textOf(arguments)+"}")
+		rpc.Tagged("TasksPlanRequest", "{\"input\":"+textOf(mcp.TagOptions(arguments, []string{"board", "idempotencyKey"}))+"}")
 	case "tasks-claim":
-		rpc.Tagged("TasksClaimRequest", "{\"input\":"+textOf(arguments)+"}")
+		rpc.Tagged("TasksClaimRequest", "{\"input\":"+textOf(mcp.TagOptions(arguments, []string{"board", "id", "ready", "leaseMs"}))+"}")
 	case "tasks-renew":
-		rpc.Tagged("TasksRenewRequest", "{\"input\":"+textOf(arguments)+"}")
+		rpc.Tagged("TasksRenewRequest", "{\"input\":"+textOf(mcp.TagOptions(arguments, []string{"board", "leaseMs"}))+"}")
 	case "tasks-release":
-		rpc.Tagged("TasksReleaseRequest", "{\"input\":"+textOf(arguments)+"}")
+		rpc.Tagged("TasksReleaseRequest", "{\"input\":"+textOf(mcp.TagOptions(arguments, []string{"board"}))+"}")
 	case "tasks-complete":
-		rpc.Tagged("TasksCompleteRequest", "{\"input\":"+textOf(arguments)+"}")
+		rpc.Tagged("TasksCompleteRequest", "{\"input\":"+textOf(mcp.TagOptions(arguments, []string{"board", "result"}))+"}")
 	case "tasks-fail":
-		rpc.Tagged("TasksFailRequest", "{\"input\":"+textOf(arguments)+"}")
+		rpc.Tagged("TasksFailRequest", "{\"input\":"+textOf(mcp.TagOptions(arguments, []string{"board"}))+"}")
 	case "tasks-block":
-		rpc.Tagged("TasksBlockRequest", "{\"input\":"+textOf(arguments)+"}")
+		rpc.Tagged("TasksBlockRequest", "{\"input\":"+textOf(mcp.TagOptions(arguments, []string{"board", "kind", "token"}))+"}")
 	case "tasks-unblock":
-		rpc.Tagged("TasksUnblockRequest", "{\"input\":"+textOf(arguments)+"}")
+		rpc.Tagged("TasksUnblockRequest", "{\"input\":"+textOf(mcp.TagOptions(arguments, []string{"board"}))+"}")
 	case "tasks-reopen":
-		rpc.Tagged("TasksReopenRequest", "{\"input\":"+textOf(arguments)+"}")
+		rpc.Tagged("TasksReopenRequest", "{\"input\":"+textOf(mcp.TagOptions(arguments, []string{"board"}))+"}")
 	case "tasks-assign":
-		rpc.Tagged("TasksAssignRequest", "{\"input\":"+textOf(arguments)+"}")
+		rpc.Tagged("TasksAssignRequest", "{\"input\":"+textOf(mcp.TagOptions(arguments, []string{"board", "for"}))+"}")
 	case "tasks-needs":
-		rpc.Tagged("TasksNeedsRequest", "{\"input\":"+textOf(arguments)+"}")
+		rpc.Tagged("TasksNeedsRequest", "{\"input\":"+textOf(mcp.TagOptions(arguments, []string{"board"}))+"}")
 	case "tasks-cancel":
-		rpc.Tagged("TasksCancelRequest", "{\"input\":"+textOf(arguments)+"}")
+		rpc.Tagged("TasksCancelRequest", "{\"input\":"+textOf(mcp.TagOptions(arguments, []string{"board"}))+"}")
 	case "grants":
-		rpc.Tagged("GrantsRequest", "{\"input\":"+textOf(arguments)+"}")
+		rpc.Tagged("GrantsRequest", "{\"input\":"+textOf(mcp.TagOptions(arguments, []string{"board"}))+"}")
 	case "grant-explain":
-		rpc.Tagged("GrantExplainRequest", "{\"input\":"+textOf(arguments)+"}")
+		rpc.Tagged("GrantExplainRequest", "{\"input\":"+textOf(mcp.TagOptions(arguments, []string{"board", "principal"}))+"}")
 	case "grant-create":
-		rpc.Tagged("GrantCreateRequest", "{\"input\":"+textOf(arguments)+"}")
+		rpc.Tagged("GrantCreateRequest", "{\"input\":"+textOf(mcp.TagOptions(arguments, []string{"board"}))+"}")
 	case "grant-revoke":
-		rpc.Tagged("GrantRevokeRequest", "{\"input\":"+textOf(arguments)+"}")
+		rpc.Tagged("GrantRevokeRequest", "{\"input\":"+textOf(mcp.TagOptions(arguments, []string{"board"}))+"}")
 	case "board-create":
 		rpc.Tagged("BoardCreateRequest", "{\"input\":"+textOf(arguments)+"}")
 	case "board-rename":
@@ -274,71 +286,75 @@ func Call(name string, arguments json.Value) Request fails mcp.ToolError | mcp.U
 func Arguments(r Request) (string, json.Value) {
 	match r {
 	case boardapi.WhoamiRequest as x:
-		("whoami", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+		("whoami", mcp.UntagOptions(json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"), []string{"board"}))
 	case boardapi.BoardsRequest:
 		("boards", json.Object{Members: []json.Member{}})
 	case boardapi.ChannelsRequest as x:
-		("channels", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+		("channels", mcp.UntagOptions(json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"), []string{"board", "prefix"}))
 	case boardapi.ChannelCreateRequest as x:
-		("channel-create", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+		("channel-create", mcp.UntagOptions(json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"), []string{"board"}))
 	case boardapi.ActorsRequest as x:
-		("actors", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+		("actors", mcp.UntagOptions(json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"), []string{"query"}))
 	case boardapi.ReadRequest as x:
-		("read", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+		("read", mcp.UntagOptions(json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"), []string{"board", "channel", "id", "by", "mentions", "text", "after", "limit"}))
 	case boardapi.SearchRequest as x:
-		("search", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+		("search", mcp.UntagOptions(json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"), []string{"board", "channel", "limit"}))
+	case boardapi.EventsRequest as x:
+		("events", mcp.UntagOptions(json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"), []string{"board", "after", "since", "until", "withinMs", "limit"}))
+	case boardapi.WaitRequest as x:
+		("wait", mcp.UntagOptions(json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"), []string{"board", "after", "timeoutMs"}))
 	case boardapi.PostRequest as x:
-		("post", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+		("post", mcp.UntagOptions(json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"), []string{"board", "idempotencyKey"}))
 	case boardapi.ThreadReplyRequest as x:
-		("thread-reply", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+		("thread-reply", mcp.UntagOptions(json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"), []string{"board", "after", "idempotencyKey"}))
 	case boardapi.EditRequest as x:
-		("edit", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+		("edit", mcp.UntagOptions(json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"), []string{"board", "ifRevision"}))
 	case boardapi.DeleteRequest as x:
-		("delete", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+		("delete", mcp.UntagOptions(json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"), []string{"board", "ifRevision"}))
 	case boardapi.ReactRequest as x:
-		("react", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+		("react", mcp.UntagOptions(json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"), []string{"board"}))
 	case boardapi.LabelRequest as x:
-		("label", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+		("label", mcp.UntagOptions(json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"), []string{"board"}))
 	case boardapi.AskRequest as x:
-		("ask", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+		("ask", mcp.UntagOptions(json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"), []string{"board", "channel", "thread", "expiresInMs", "idempotencyKey"}))
 	case boardapi.AskWithdrawRequest as x:
-		("ask-withdraw", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+		("ask-withdraw", mcp.UntagOptions(json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"), []string{"board"}))
 	case boardapi.TasksListRequest as x:
-		("tasks-list", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+		("tasks-list", mcp.UntagOptions(json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"), []string{"board", "channel", "state", "by", "for", "limit"}))
 	case boardapi.TasksCreateRequest as x:
-		("tasks-create", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+		("tasks-create", mcp.UntagOptions(json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"), []string{"board", "channel", "id", "text", "for", "leaseMs", "idempotencyKey"}))
 	case boardapi.TasksPlanRequest as x:
-		("tasks-plan", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+		("tasks-plan", mcp.UntagOptions(json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"), []string{"board", "idempotencyKey"}))
 	case boardapi.TasksClaimRequest as x:
-		("tasks-claim", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+		("tasks-claim", mcp.UntagOptions(json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"), []string{"board", "id", "ready", "leaseMs"}))
 	case boardapi.TasksRenewRequest as x:
-		("tasks-renew", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+		("tasks-renew", mcp.UntagOptions(json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"), []string{"board", "leaseMs"}))
 	case boardapi.TasksReleaseRequest as x:
-		("tasks-release", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+		("tasks-release", mcp.UntagOptions(json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"), []string{"board"}))
 	case boardapi.TasksCompleteRequest as x:
-		("tasks-complete", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+		("tasks-complete", mcp.UntagOptions(json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"), []string{"board", "result"}))
 	case boardapi.TasksFailRequest as x:
-		("tasks-fail", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+		("tasks-fail", mcp.UntagOptions(json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"), []string{"board"}))
 	case boardapi.TasksBlockRequest as x:
-		("tasks-block", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+		("tasks-block", mcp.UntagOptions(json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"), []string{"board", "kind", "token"}))
 	case boardapi.TasksUnblockRequest as x:
-		("tasks-unblock", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+		("tasks-unblock", mcp.UntagOptions(json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"), []string{"board"}))
 	case boardapi.TasksReopenRequest as x:
-		("tasks-reopen", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+		("tasks-reopen", mcp.UntagOptions(json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"), []string{"board"}))
 	case boardapi.TasksAssignRequest as x:
-		("tasks-assign", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+		("tasks-assign", mcp.UntagOptions(json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"), []string{"board", "for"}))
 	case boardapi.TasksNeedsRequest as x:
-		("tasks-needs", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+		("tasks-needs", mcp.UntagOptions(json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"), []string{"board"}))
 	case boardapi.TasksCancelRequest as x:
-		("tasks-cancel", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+		("tasks-cancel", mcp.UntagOptions(json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"), []string{"board"}))
 	case boardapi.GrantsRequest as x:
-		("grants", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+		("grants", mcp.UntagOptions(json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"), []string{"board"}))
 	case boardapi.GrantExplainRequest as x:
-		("grant-explain", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+		("grant-explain", mcp.UntagOptions(json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"), []string{"board", "principal"}))
 	case boardapi.GrantCreateRequest as x:
-		("grant-create", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+		("grant-create", mcp.UntagOptions(json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"), []string{"board"}))
 	case boardapi.GrantRevokeRequest as x:
-		("grant-revoke", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+		("grant-revoke", mcp.UntagOptions(json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"), []string{"board"}))
 	case boardapi.BoardCreateRequest as x:
 		("board-create", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case boardapi.BoardRenameRequest as x:
@@ -370,6 +386,10 @@ func Show(o boardapi.Outcome) json.Value fails mcp.ToolError {
 		case boardapi.ReadReply as reply:
 			json.Literal(rpc.Encode(reply.Value))
 		case boardapi.SearchReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case boardapi.EventsReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case boardapi.WaitReply as reply:
 			json.Literal(rpc.Encode(reply.Value))
 		case boardapi.PostReply as reply:
 			json.Literal(rpc.Encode(reply.Value))
@@ -544,6 +564,12 @@ func ReadAnswer(r Request, result mcp.Called) boardapi.Outcome fails rpc.Transpo
 		case boardapi.SearchRequest:
 			let v = try rpc.Decode[board.SearchReply]("value", text)
 			boardapi.Done{Reply: boardapi.SearchReply{Value: v}}
+		case boardapi.EventsRequest:
+			let v = try rpc.Decode[board.EventsReply]("value", text)
+			boardapi.Done{Reply: boardapi.EventsReply{Value: v}}
+		case boardapi.WaitRequest:
+			let v = try rpc.Decode[board.WaitReply]("value", text)
+			boardapi.Done{Reply: boardapi.WaitReply{Value: v}}
 		case boardapi.PostRequest:
 			let v = try rpc.Decode[board.PostReply]("value", text)
 			boardapi.Done{Reply: boardapi.PostReply{Value: v}}
@@ -773,6 +799,46 @@ func ReadAnswer(r Request, result mcp.Called) boardapi.Outcome fails rpc.Transpo
 				boardapi.Rejected{Failure: boardapi.Invalid{E: e}}
 			case _:
 				return rpc.Transport{Reason: "the tool search answered an undeclared failure: " + text}
+			}
+		case boardapi.EventsRequest:
+			match rpc.TagOf(text) {
+			case "Unauthenticated":
+				let e = try rpc.Decode[board.Unauthenticated]("failure", text)
+				boardapi.Rejected{Failure: boardapi.Unauthenticated{E: e}}
+			case "Gone":
+				let e = try rpc.Decode[board.Gone]("failure", text)
+				boardapi.Rejected{Failure: boardapi.Gone{E: e}}
+			case "BoardNotFound":
+				let e = try rpc.Decode[board.BoardNotFound]("failure", text)
+				boardapi.Rejected{Failure: boardapi.BoardNotFound{E: e}}
+			case "StoreFailed":
+				let e = try rpc.Decode[board.StoreFailed]("failure", text)
+				boardapi.Rejected{Failure: boardapi.StoreFailed{E: e}}
+			case "Invalid":
+				let e = try rpc.Decode[board.Invalid]("failure", text)
+				boardapi.Rejected{Failure: boardapi.Invalid{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool events answered an undeclared failure: " + text}
+			}
+		case boardapi.WaitRequest:
+			match rpc.TagOf(text) {
+			case "Unauthenticated":
+				let e = try rpc.Decode[board.Unauthenticated]("failure", text)
+				boardapi.Rejected{Failure: boardapi.Unauthenticated{E: e}}
+			case "Gone":
+				let e = try rpc.Decode[board.Gone]("failure", text)
+				boardapi.Rejected{Failure: boardapi.Gone{E: e}}
+			case "BoardNotFound":
+				let e = try rpc.Decode[board.BoardNotFound]("failure", text)
+				boardapi.Rejected{Failure: boardapi.BoardNotFound{E: e}}
+			case "StoreFailed":
+				let e = try rpc.Decode[board.StoreFailed]("failure", text)
+				boardapi.Rejected{Failure: boardapi.StoreFailed{E: e}}
+			case "Invalid":
+				let e = try rpc.Decode[board.Invalid]("failure", text)
+				boardapi.Rejected{Failure: boardapi.Invalid{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool wait answered an undeclared failure: " + text}
 			}
 		case boardapi.PostRequest:
 			match rpc.TagOf(text) {

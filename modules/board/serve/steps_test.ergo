@@ -1,0 +1,13 @@
+import github.com/cevr/ergo/modules/board/board
+import github.com/cevr/ergo/modules/board/memory
+
+// MemorySteps is the memory store's StepsFixture.
+type MemorySteps {
+	store memory.Store,
+} implements StepsFixture
+
+func memoryStepsOf(admins []board.Principal) MemorySteps { MemorySteps{store: memory.NewWithAdmins(admins, 100)} }
+
+func Store(m MemorySteps) board.Store { m.store }
+
+let OnMemory = context { StepsFixture: memoryStepsOf(board.SamplePrincipals()) }

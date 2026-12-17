@@ -2,6 +2,16 @@
   "about": "compiler/lawledger: runners, normalized statement extraction and comparison, ergo.laws ledger & freshness, ergo.cases tapes, killer resolution, and parsed derived laws (SELFHOST-LEDGER-RECEIPT).",
   "mutants": [
     {
+      "name": "ledger-no-line-ergo-none-read",
+      "origin": "wf10 STD-LAW-LEDGER-LISTS-ONLY-LAWS-A-GO-TEST-RUNS",
+      "file": "compiler/lawledger/table.ergo",
+      "decl": "ParseRunners",
+      "from": "\t\tif runner == \"none\" {\n",
+      "to": "\t\tif false {\n",
+      "rule": "The Ergo reader of runners.txt refuses a line whose runner is none by its line number, as the Go reader does (stdlib.md, Std laws 3).",
+      "killers": ["compiler/lawledger:TestRunnerAndLedgerTables"]
+    },
+    {
       "name": "selfhost-ledger-parse-u64-overflow",
       "origin": "wf10 SELFHOST-LEDGER-RECEIPT",
       "file": "compiler/lawledger/scratch.ergo",

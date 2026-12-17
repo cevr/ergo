@@ -46,7 +46,7 @@ func Press(w World, s Signal) World {
 				u = machines.Next(u, Step(u, answer))
 			}
 		}
-	case _:
+	case machines.Enter[Uploads], machines.Stay[Uploads], machines.Tell[Uploads, []Command], machines.Ignore, machines.Reject, machines.Done[[]Command]:
 	}
 	World{Uploads: u, Registry: r}
 }
@@ -77,6 +77,33 @@ func Wait(w World, d duration) World {
 		jobs = rest
 	}
 	World{Uploads: u, Registry: Registry{Jobs: jobs, Now: now}}
+}
+
+// WaitCompletesDueJobsInDeadlineThenStartOrder: Wait completes a due job
+// at the exact instant it is due, an earlier deadline before a larger job
+// started before it, and the rest once their time comes.
+law WaitCompletesDueJobsInDeadlineThenStartOrder(aMB uint8, bMB uint8) {
+	let m1 = int(aMB%8) + 2
+	let m2 = 1
+	let largeFirst = int(bMB)%2 == 0
+	let firstMB = if largeFirst { m1 } else { m2 }
+	let secondMB = if largeFirst { m2 } else { m1 }
+	let items = []Entry{
+		Entry{ID: 0, File: transfer.File{Name: "first", MB: firstMB}, Status: Uploading},
+		Entry{ID: 1, File: transfer.File{Name: "second", MB: secondMB}, Status: Uploading},
+	}
+	let jobs = []Job{
+		Job{ID: 0, Due: transfer.Took(firstMB)},
+		Job{ID: 1, Due: transfer.Took(secondMB)},
+	}
+	let w = World{Uploads: Uploads{Items: items, Next: 2}, Registry: Registry{Jobs: jobs, Now: 0s}}
+	let small = if largeFirst { 1 } else { 0 }
+	let large = if largeFirst { 0 } else { 1 }
+	let at = Wait(w, transfer.Took(m2))
+	let rest = at.Registry.Jobs
+	let boundary = rest.Len() == 1 && rest[0].ID == large && rest[0].Due == transfer.Took(m1) && at.Uploads.Items[small].Status == Complete && at.Uploads.Items[large].Status == Uploading
+	let done = Wait(at, transfer.Took(m1)-transfer.Took(m2))
+	boundary && done.Registry.Jobs.Len() == 0 && done.Uploads.Items[0].Status == Complete && done.Uploads.Items[1].Status == Complete
 }
 
 // Lines is the board as it shows: `ID NAME WORD` per transfer, in order.

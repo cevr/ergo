@@ -85,10 +85,11 @@ func genDirErrMsg(kind string, dir string, op string, std string) string needs f
 	""
 }
 
-test DriverRejectsUnknownKind {
+law DriverRejectsUnknownKind(seed bool) {
 	let mem = fstest.NewMemory()
 	let got = with context { fs.Files: mem } {
 		genDirErrMsg("bogus", ".", "Api", "")
 	}
 	assert strings.Contains(got, "unknown generator kind")
+	seed == seed
 }

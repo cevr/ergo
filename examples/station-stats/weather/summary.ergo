@@ -105,6 +105,35 @@ func Summarize(text fs.Text, workers int) []Station fails Malformed | TooManySta
 	slices.SortFunc(out, func(a Station, b Station) int { strings.Compare(a.Name, b.Name) })
 }
 
+// summarizeOutcome is Summarize's result as data, for the law.
+func summarizeOutcome(text fs.Text, workers int) modelOutcome {
+	let stations = Summarize(text, workers) catch {
+	case Malformed as m:
+		return ModelMalformed{Fault: m}
+	case TooManyStations:
+		return ModelCrowded
+	}
+	ModelStations{Stations: stations}
+}
+
+// SummarizeMatchesReference: the summary of a drawn case is the reference
+// model's, for the scripts the whole-program property TestStationStatsAgrees
+// (cmd/ergo) draws: 1 to 10,001 stations and up to 40,000 rows, names of 1
+// and 100 bytes, multibyte, and pairs that share their first 8 or 16 bytes
+// and their length, temperatures at -99.9, 99.9 and -0.0, 1 to 17 workers
+// so a chunk boundary falls anywhere, and every kind of malformed line,
+// beside the fast path and the byte parser, or none. A refuted case prints
+// its seed; `ergo test --seed N` replays it, and drawCase(N) is its text
+// and worker count.
+law SummarizeMatchesReference(seed int) {
+	let c = drawCase(seed)
+	let mapped = fs.MapText(c.Text)
+	let got = summarizeOutcome(mapped.Text(), c.Workers)
+	let want = reference(mapped.Text())
+	mapped.Close()
+	got == want
+}
+
 // Report is the challenge's output: "{a=min/mean/max, b=...}".
 func Report(stations []Station) string {
 	let mut lines = []string{}

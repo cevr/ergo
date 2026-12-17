@@ -87,3 +87,41 @@ law TextRoundTrips(x int64, i int, y int64) {
 	}
 	true
 }
+
+// TextWritesZeroBeforeThePoint: a one-digit coefficient at scale 1
+// writes 0 before the point, as Text(0.5) is "0.5".
+law TextWritesZeroBeforeThePoint(x int64, i int) {
+	let u = (x%10 + 10) % 10
+	let s = (i%3+3)%3 + 1
+	let t = Text(try New(u, s))
+	t[0] == '0'
+}
+
+// WideTextRoundTrips: 2·10^19 + a drawn small number writes every
+// digit of its low 19 digits, leading zeros included, and Parse reads
+// it back.
+law WideTextRoundTrips(x int64) {
+	let d = try Add(parsed("20000000000000000000"), FromInt((x%1000+1000)%1000))
+	let back = Parse(Text(d)) catch {
+	case Malformed, Overflow:
+		return false
+	}
+	back == d && Text(back) == Text(d)
+}
+
+// isMalformed is whether Parse refuses s as Malformed.
+func isMalformed(s string) bool {
+	let _ = Parse(s) catch {
+	case Malformed:
+		return true
+	case Overflow:
+		return false
+	}
+	false
+}
+
+// ParseRefusesATrailingPoint: "1." and "-2." are Malformed, a point
+// with no digit after it.
+test ParseRefusesATrailingPoint {
+	assert isMalformed("1.") && isMalformed("-2.")
+}

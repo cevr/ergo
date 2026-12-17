@@ -53,8 +53,10 @@ func Parse(args []string) Mode fails os.Exit {
 	os.Exit{Code: 2, Message: Usage}
 }
 
-// Tally reads the log from in as m says.
-func Tally(m Mode, stdin io.In) conn.Tally fails os.Exit {
+// Tally reads the log from stdin as a Source (streaming modes) or as a
+// Stdin (whole) as m says: the host's one standard input is both, a test's
+// are one text made a Source and a Stdin.
+func Tally(m Mode, stdin io.Source, input io.Stdin) conn.Tally fails os.Exit {
 	let read = func() conn.Tally fails json.Malformed | io.ReadFailed | codec.WireWrongKind | codec.WireMissingField | codec.WireUnknownTag {
 		match m {
 		case Stream:
@@ -62,7 +64,7 @@ func Tally(m Mode, stdin io.In) conn.Tally fails os.Exit {
 		case Lines:
 			conn.Count(json.NewElements[conn.Event](json.NewSequenceStream(stdin, 0, 0)))
 		case Whole, Gen:
-			let text = try stdin.ReadAll()
+			let text = try input.ReadAll()
 			conn.Of(try json.Decode(json.Codec[[]conn.Event]{MaxBytes: 0, MaxDepth: 0}, text))
 		}
 	}
@@ -78,6 +80,91 @@ func Tally(m Mode, stdin io.In) conn.Tally fails os.Exit {
 	case codec.WireUnknownTag as w:
 		return os.Exit{Code: 1, Message: "events: \(place(w.Path)): no event kind \(w.Tag)"}
 	}
+}
+
+// ParseModesAndStreamingTalliesAgree: Parse reads each mode name and a
+// drawn count as that gen count, a negative gen count and any other single
+// word fail with exit 2, and streaming and whole tallies of a generated log
+// agree.
+law ParseModesAndStreamingTalliesAgree(count uint8, bad string) {
+	let stream = Parse([]string{"stream"}) catch {
+	case os.Exit:
+		return false
+	}
+	if stream != Stream {
+		return false
+	}
+	let lines = Parse([]string{"lines"}) catch {
+	case os.Exit:
+		return false
+	}
+	if lines != Lines {
+		return false
+	}
+	let whole = Parse([]string{"whole"}) catch {
+	case os.Exit:
+		return false
+	}
+	if whole != Whole {
+		return false
+	}
+	let gen = Parse([]string{"gen", "\(int(count))"}) catch {
+	case os.Exit:
+		return false
+	}
+	let wantGen = Gen{N: int(count)}
+	if gen != wantGen {
+		return false
+	}
+	if exitOf([]string{"gen", "-1"}) != 2 {
+		return false
+	}
+	if bad == "stream" {
+		let m = Parse([]string{bad}) catch {
+		case os.Exit:
+			return false
+		}
+		if m != Stream {
+			return false
+		}
+	} else if bad == "lines" {
+		let m = Parse([]string{bad}) catch {
+		case os.Exit:
+			return false
+		}
+		if m != Lines {
+			return false
+		}
+	} else if bad == "whole" {
+		let m = Parse([]string{bad}) catch {
+		case os.Exit:
+			return false
+		}
+		if m != Whole {
+			return false
+		}
+	} else if exitOf([]string{bad}) != 2 {
+		return false
+	}
+	let log = conn.Generate(int(count % 12))
+	let streamed = Tally(Stream, io.CutAt(log, []int{}), io.Input{Text: log}) catch {
+	case os.Exit:
+		return false
+	}
+	let wholeTally = Tally(Whole, io.CutAt(log, []int{}), io.Input{Text: log}) catch {
+	case os.Exit:
+		return false
+	}
+	streamed == wholeTally
+}
+
+// exitOf is the exit code Parse(args) fails with, or 0.
+func exitOf(args []string) int {
+	Parse(args) catch {
+	case os.Exit as e:
+		return int(e.Code)
+	}
+	0
 }
 
 // place names a path in the log for a person: an element of the array
@@ -96,10 +183,11 @@ func place(path string) string {
 func main() fails os.Exit needs os.Ambient {
 	let host = os.NewHost()
 	let m = try Parse(host.Args())
+	let stdin = io.NewStdin()
 	match m {
 	case Gen as g:
 		io.NewHost().Print(conn.Generate(g.N))
-	case _:
-		io.NewHost().Print(conn.Report(try Tally(m, io.NewStdin())))
+	case Stream, Lines, Whole:
+		io.NewHost().Print(conn.Report(try Tally(m, stdin, stdin)))
 	}
 }

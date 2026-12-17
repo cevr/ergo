@@ -35,6 +35,25 @@ func timed(trace []machines.Timed[Signal], end duration) Run needs time.Clock | 
 	}
 }
 
+// DisplayRun: an admin screen left unused closes AdminFor after it opened,
+// and not before: five quick corner taps open it, and with nothing more
+// pressed the display tells AdminClosed and suspends once AdminFor has
+// passed, and still shows the admin screen up to then.
+law DisplayRun(n int) {
+	let mut trace = []machines.Timed[Signal]{at(0s, Touch)}
+	for i in 0..AdminTaps {
+		trace = trace.Append(at(time.Times(1ms, 1000+500*i), CornerTap))
+	}
+	let opened = time.Times(1ms, 1000+500*(AdminTaps-1))
+	let off = pick(n, 4000) - 2000
+	if off == 0 {
+		return true
+	}
+	let r = run(trace, opened+Standard().AdminFor+time.Times(1ms, off))
+	let closed = Count(r.Told, "admin closed") == 1
+	if off < 0 { !closed && Name(r.Last) == "admin" } else { closed && Name(r.Last) == "suspended" }
+}
+
 func pick(n int, count int) int { ((n % count) + count) % count }
 
 func at(t duration, s Signal) machines.Timed[Signal] { machines.Timed[Signal]{At: t, Signal: s} }

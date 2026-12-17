@@ -128,6 +128,38 @@ func Shift(s Shape, d Point) Shape {
 	}
 }
 
+// ShiftMovesEveryShapeByTheDelta: a shift moves every point of a shape by
+// the delta on both axes: a stroke's points, a rectangle's corner, an
+// ellipse's centre and a line's ends keep their places, and the reference
+// model, which adds d to each point, agrees. It kills the ledger's
+// draw-rect-moves-across-only.
+law ShiftMovesEveryShapeByTheDelta(shapes []Shape, d Point) {
+	let mut moved = true
+	for s in shapes {
+		moved = moved && Shift(s, d) == shiftModel(s, d)
+	}
+	moved
+}
+
+// shiftModel is the reference for Shift: every point of a shape plus d,
+// field by field.
+func shiftModel(s Shape, d Point) Shape {
+	match s {
+	case Stroke as k:
+		let mut points = []Point{}
+		for p in k.Points {
+			points = points.Append(Point{X: p.X + d.X, Y: p.Y + d.Y})
+		}
+		Stroke{Points: points}
+	case Rect as r:
+		Rect{At: Point{X: r.At.X + d.X, Y: r.At.Y + d.Y}, W: r.W, H: r.H}
+	case Ellipse as e:
+		Ellipse{Center: Point{X: e.Center.X + d.X, Y: e.Center.Y + d.Y}, RX: e.RX, RY: e.RY}
+	case Line as l:
+		Line{From: Point{X: l.From.X + d.X, Y: l.From.Y + d.Y}, To: Point{X: l.To.X + d.X, Y: l.To.Y + d.Y}}
+	}
+}
+
 func add(p Point, d Point) Point { Point{X: p.X + d.X, Y: p.Y + d.Y} }
 
 // least is the smaller of a and b.
@@ -169,6 +201,39 @@ func Hits(s Shape, p Point) bool {
 	case Line as l:
 		near(l.From, l.To, p)
 	}
+}
+
+// EllipseHitsItsOwnRadii: an ellipse is hit inside its own radii grown by
+// Tolerance: the point each own radius reaches is hit and the point one
+// unit past it is not, and the reference's scaled squared distance, with
+// each half's radii grouped, agrees at a drawn point. It kills the
+// ledger's draw-ellipse-axes-swapped.
+law EllipseHitsItsOwnRadii(e Ellipse, at Point) {
+	let rx = ((e.RX%40)+40)%40 + 1
+	let ry = ((e.RY%40)+40)%40 + 1
+	let center = Point{X: ((e.Center.X%4000)+4000)%4000 - 2000, Y: ((e.Center.Y%4000)+4000)%4000 - 2000}
+	let shape = Ellipse{Center: center, RX: rx, RY: ry}
+	let a = rx + Tolerance
+	let b = ry + Tolerance
+	let dx = ((at.X%4000)+4000)%4000 - 2000
+	let dy = ((at.Y%4000)+4000)%4000 - 2000
+	let model = dx*dx*(b*b)+dy*dy*(a*a) <= (a*b)*(a*b)
+	if Hits(shape, Point{X: center.X + dx, Y: center.Y + dy}) != model {
+		return false
+	}
+	if !Hits(shape, Point{X: center.X + a, Y: center.Y}) || !Hits(shape, Point{X: center.X - a, Y: center.Y}) {
+		return false
+	}
+	if !Hits(shape, Point{X: center.X, Y: center.Y + b}) || !Hits(shape, Point{X: center.X, Y: center.Y - b}) {
+		return false
+	}
+	if !Hits(shape, Point{X: center.X + a/2, Y: center.Y + b/2}) {
+		return false
+	}
+	if Hits(shape, Point{X: center.X + a + 1, Y: center.Y}) || Hits(shape, Point{X: center.X, Y: center.Y + b + 1}) {
+		return false
+	}
+	true
 }
 
 // near reports whether p is within Tolerance of the segment a b, in

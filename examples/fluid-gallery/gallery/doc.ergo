@@ -45,27 +45,27 @@ type DocKit {
 
 // docLooks is the docs page's looks, in DocKit's field order.
 func docLooks() []look.Look {
-	let heading = []look.Decl{look.FontPx{V: 16}, look.LinePx{V: 16}, look.Axes{Opsz: 18, Wght: 550}}
+	let heading = []look.Decl{look.FontPx{V: 16}, look.LinePx{V: 16}, look.Axes{Opsz: 18, Wght: token.Semibold}}
 	let lead = []look.Decl{look.FontPx{V: 13}, look.LinePx{V: 20}, look.Ink{V: token.Muted}}
 	[]look.Look{
-		look.Plain(join([][]look.Decl{[]look.Decl{look.Display{V: look.Flex}, look.Items{V: look.Center}, look.Content{V: look.Between}}, look.Gap(16)})),
-		look.Look{..look.Plain([]look.Decl{look.FontPx{V: 22}, look.LinePx{V: 22}, look.Axes{Opsz: 25, Wght: 700}}), Wide: []look.Above{look.Above{Min: 640, Style: look.Of([]look.Decl{look.FontPx{V: 28}, look.LinePx{V: 28}})}}},
-		look.Plain(join([][]look.Decl{[]look.Decl{look.Display{V: look.Flex}, look.Items{V: look.Center}, look.Shrink{V: 0}, look.MarTop{V: look.Px{N: -8}}, look.MarBottom{V: look.Px{N: -8}}}, look.Gap(4)})),
+		look.Plain(join([][]look.Decl{[]look.Decl{look.Display{V: look.Flex}, look.Items{V: look.Center}, look.Content{V: look.Between}}, look.Gap(token.P16)})),
+		look.Look{..look.Plain([]look.Decl{look.FontPx{V: 22}, look.LinePx{V: 22}, look.Axes{Opsz: 25, Wght: token.Semibold}}), Wide: []look.Above{look.Above{Min: 640, Style: look.Of([]look.Decl{look.FontPx{V: 28}, look.LinePx{V: 28}})}}},
+		look.Plain(join([][]look.Decl{[]look.Decl{look.Display{V: look.Flex}, look.Items{V: look.Center}, look.Shrink{V: 0}, look.MarTop{V: look.Pull{S: token.P8}}, look.MarBottom{V: look.Pull{S: token.P8}}}, look.Gap(token.P4)})),
 		look.Plain(join([][]look.Decl{[]look.Decl{look.Display{V: look.InlineFlex}, look.Items{V: look.Center}, look.Content{V: look.Center}, look.Position{V: look.Relative}, look.Isolate, look.Width{V: look.Px{N: 36}}, look.Height{V: look.Px{N: 36}}, look.Ink{V: token.Muted}, look.NoOutline}, look.Round(look.Outer{R: token.Medium})})),
-		look.Plain(join([][]look.Decl{[]look.Decl{look.MarTop{V: look.Px{N: 8}}}, lead})),
-		look.Plain(join([][]look.Decl{[]look.Decl{look.Display{V: look.Flex}, look.Items{V: look.Center}, look.Content{V: look.Between}}, look.Gap(16)})),
-		look.Plain(join([][]look.Decl{[]look.Decl{look.Display{V: look.Flex}, look.Direction{V: look.Down}, look.MinWidth{V: look.Px{N: 0}}}, look.Gap(8)})),
+		look.Plain(join([][]look.Decl{[]look.Decl{look.MarTop{V: look.At{S: token.P8}}}, lead})),
+		look.Plain(join([][]look.Decl{[]look.Decl{look.Display{V: look.Flex}, look.Items{V: look.Center}, look.Content{V: look.Between}}, look.Gap(token.P16)})),
+		look.Plain(join([][]look.Decl{[]look.Decl{look.Display{V: look.Flex}, look.Direction{V: look.Down}, look.MinWidth{V: look.Px{N: 0}}}, look.Gap(token.P8)})),
 		look.Plain(heading),
 		look.Plain(lead),
-		look.Plain(join([][]look.Decl{[]look.Decl{look.Display{V: look.Flex}, look.Direction{V: look.Down}, look.PadTop{Px: 24}}, look.Gap(16)})),
-		look.Plain(join([][]look.Decl{[]look.Decl{look.MarBottom{V: look.Px{N: -8}}}, heading})),
-		look.Plain(join([][]look.Decl{[]look.Decl{look.Mono, look.FontPx{V: 12}, look.LinePx{V: 20}, look.Ink{V: token.Ink}, look.Fill{V: token.CodeFill}, look.PadTop{Px: 1}, look.PadBottom{Px: 1}, look.PadLeft{Px: 4}, look.PadRight{Px: 4}}, look.Round(look.Outer{R: token.Small})})),
-		look.Look{..look.Plain([]look.Decl{look.Display{V: look.Block}, look.MarTop{V: look.Px{N: 12}}, look.Height{V: look.Px{N: 434}}}), Wide: []look.Above{look.Above{Min: 1280, Style: look.Of([]look.Decl{look.Display{V: look.Gone}})}}},
-		look.Plain(join([][]look.Decl{[]look.Decl{look.Display{V: look.Flex}, look.Direction{V: look.Down}, look.PadTop{Px: 24}}, look.Gap(16)})),
+		look.Plain(join([][]look.Decl{[]look.Decl{look.Display{V: look.Flex}, look.Direction{V: look.Down}, look.PadTop{V: token.P24}}, look.Gap(token.P16)})),
+		look.Plain(join([][]look.Decl{[]look.Decl{look.MarBottom{V: look.Pull{S: token.P8}}}, heading})),
+		look.Plain(join([][]look.Decl{[]look.Decl{look.Mono, look.FontPx{V: 12}, look.LinePx{V: 20}, look.Ink{V: token.Ink}, look.Fill{V: token.CodeFill}, look.PadTop{V: token.P0}, look.PadBottom{V: token.P0}, look.PadLeft{V: token.P4}, look.PadRight{V: token.P4}}, look.Round(look.Outer{R: token.Small})})),
+		look.Look{..look.Plain([]look.Decl{look.Display{V: look.Block}, look.MarTop{V: look.At{S: token.P12}}, look.Height{V: look.Px{N: 434}}}), Wide: []look.Above{look.Above{Min: 1280, Style: look.Of([]look.Decl{look.Display{V: look.Gone}})}}},
+		look.Plain(join([][]look.Decl{[]look.Decl{look.Display{V: look.Flex}, look.Direction{V: look.Down}, look.PadTop{V: token.P24}}, look.Gap(token.P16)})),
 		look.Plain([]look.Decl{look.OverflowX{V: look.Scroll}, look.FadeX{Px: 48}}),
 		look.Plain([]look.Decl{look.FontPx{V: 13}, look.LinePx{V: 20}, look.Width{V: look.Pct{N: 100}}}),
-		look.Plain([]look.Decl{look.PadTop{Px: 8}, look.PadBottom{Px: 8}, look.PadRight{Px: 16}, look.Axes{Opsz: 18, Wght: 550}, look.Nowrap}),
-		look.Plain([]look.Decl{look.PadTop{Px: 8}, look.PadBottom{Px: 8}, look.PadRight{Px: 16}, look.Mono, look.FontPx{V: 12}, look.LinePx{V: 16}, look.Nowrap}),
+		look.Plain([]look.Decl{look.PadTop{V: token.P8}, look.PadBottom{V: token.P8}, look.PadRight{V: token.P16}, look.Axes{Opsz: 18, Wght: token.Semibold}, look.Nowrap}),
+		look.Plain([]look.Decl{look.PadTop{V: token.P8}, look.PadBottom{V: token.P8}, look.PadRight{V: token.P16}, look.Mono, look.FontPx{V: 12}, look.LinePx{V: 16}, look.Nowrap}),
 	}
 }
 

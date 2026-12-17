@@ -1,0 +1,19 @@
+// Exercise the generated RPC Client over an in-process wire and the Engine
+// over the reference Renderer, so the Api's laws run at the Client too.
+import github.com/cevr/ergo/modules/render/api
+import github.com/cevr/ergo/modules/render/raster
+import rpc
+import scope
+
+func rpcOver() Client needs api.Api {
+	let held = scope.InForce[api.Api]()
+	NewClient(rpc.Loopback(func(tag string, payload string) string fails rpc.Failed {
+		with held { try Handle(tag, payload) }
+	}))
+}
+
+let overEngine = context {
+	api.Api: with context { raster.Renderer: raster.CpuRef } { api.New() },
+}
+
+let overWire = context { overEngine, replace api.Api: rpcOver() }

@@ -82,15 +82,27 @@ func SetBuildGo(v string) (restore func()) {
 	return func() { buildGoSet = saved }
 }
 
-// buildGo is the Go release that builds the program, as toolchain.Select
-// chooses it from ERGO_GO: the pinned release when ergo manages Go (unset
-// or "managed"), else the release the chosen go command reports (`go env
-// GOVERSION` of the go on PATH for "system", of the path given otherwise),
-// asked once per choice; "" when it cannot say.
-func buildGo() string {
+// buildGo is the Go release that builds the program: the test hook
+// (SetBuildGo), else the release the build handed the lowering
+// (Unit.BuildGo: build.Toolchain.Release, the direct plan's Version), else
+// the release the chosen go command reports (probeBuildGo); "" when it
+// cannot say.
+func (b *irBuilder) buildGo() string {
 	if buildGoSet != nil {
 		return *buildGoSet
 	}
+	if b.l.canon.buildGo != "" {
+		return b.l.canon.buildGo
+	}
+	return probeBuildGo()
+}
+
+// probeBuildGo asks the go command that builds the program for its release,
+// as toolchain.Select chooses it from ERGO_GO: the pinned release when ergo
+// manages Go (unset or "managed"), else the release the chosen go command
+// reports (`go env GOVERSION` of the go on PATH for "system", of the path
+// given otherwise), asked once per choice; "" when it cannot say.
+func probeBuildGo() string {
 	choice := os.Getenv("ERGO_GO")
 	switch choice {
 	case "", "managed":
@@ -118,8 +130,8 @@ var buildGoAsked sync.Map
 
 // foldGoAgrees reports that the Go that builds the program is the pinned
 // release and the compiler runs on it, so a native's value is the run's.
-func foldGoAgrees() bool {
-	return buildGo() == toolchain.Version && compilerGo == toolchain.Version
+func (b *irBuilder) foldGoAgrees() bool {
+	return b.buildGo() == toolchain.Version && compilerGo == toolchain.Version
 }
 
 // The fold pass's reasons (ir_forms_report.go). Only a pure Go call that
@@ -143,7 +155,7 @@ func (b *irBuilder) foldable(f *check.Func, x *syntax.CallExpr) bool {
 // foldableIn is foldable for a call x checked in info.
 func (b *irBuilder) foldableIn(info *check.Info, f *check.Func, x *syntax.CallExpr) bool {
 	// The release check comes last: it may ask a go command (buildGo).
-	if pureFold == "off" || f == nil || !f.Pkg.Host() || !eval.HasGoFold(f.Pkg.Path, f.Name) || !foldGoAgrees() {
+	if pureFold == "off" || f == nil || !f.Pkg.Host() || !eval.HasGoFold(f.Pkg.Path, f.Name) || !b.foldGoAgrees() {
 		return false
 	}
 	for _, a := range x.Args {
@@ -248,7 +260,7 @@ func (b *irBuilder) foldCall(x *irExpr, consts map[int]*irExpr) *irExpr {
 			return nil
 		}
 	}
-	if !foldGoAgrees() {
+	if !b.foldGoAgrees() {
 		b.formSite(x.C.site, foldOtherGo)
 		return nil
 	}

@@ -1,5 +1,5 @@
-import go math
-import go strconv
+import math
+import strconv
 import slices
 import strings
 
@@ -14,6 +14,10 @@ let CaseFormListed = uint8(2)
 
 // CaseFormDrawn marks a random seeded property run.
 let CaseFormDrawn = uint8(3)
+
+// CaseFormBounded marks a run that listed every value up to a size bound
+// (--bound N): evidence "bounded", never "proved".
+let CaseFormBounded = uint8(4)
 
 // DefectMessage is the summary string printed on a FAIL line when evaluation hits a defect.
 let DefectMessage = "a defect, which stops the run"
@@ -53,6 +57,7 @@ type LawVerdict {
 	Escaped         bool,
 	BodyFalse       bool,
 	InitFault       bool,
+	Bound           uint32,
 }
 
 // DefectStopsRun is the one decision of whether r stops its package's run:
@@ -64,6 +69,14 @@ type LawVerdict {
 func DefectStopsRun(r LawVerdict) bool {
 	r.Status == StatusIncomplete || (r.Status == StatusDefect && r.InitFault)
 }
+
+// ownGapExternPrefix is the VM fault reason prefix for an extern function the
+// evaluator has no native for.
+let ownGapExternPrefix = "the evaluator has no native for extern "
+
+// ownGapContextPrefix is the VM fault reason prefix for a `with context`
+// provider call the evaluator does not implement yet.
+let ownGapContextPrefix = "the evaluator does not support with context: "
 
 // OutcomeStopsRun is DefectStopsRun for a plain run's Outcome: a run out of
 // budget, or a defect raised while the package initialized (initFault, from
@@ -80,6 +93,100 @@ func OutcomeStopsRun(out Outcome, initFault bool) bool {
 // that lets the run go on, and that makes the run exit 2.
 func isBodyDefect(r LawVerdict) bool {
 	r.Status == StatusDefect && !DefectStopsRun(r)
+}
+
+// NonFuncCallDefectReason is the defect message for a call on a value that is
+// not a function, such as an operation of a provider bound via with context:
+// a limit of the evaluator, not a failure of the tested body.
+func NonFuncCallDefectReason() string {
+	"runtime error: attempt to call non-function value"
+}
+
+// NoNativeExternDefectPrefix begins the defect message for an extern the
+// evaluator has no native for: a limit of the evaluator, not a failure of the
+// tested body.
+func NoNativeExternDefectPrefix() string {
+	ownGapExternPrefix
+}
+
+// OwnGap reports whether r is a defect of the evaluator itself (a call on a
+// non-function context value, including the prefixed `with context` form, or
+// a call to an extern the evaluator has no native for) in a body that ran,
+// rather than a defect in the tested body.
+func OwnGap(r LawVerdict) bool {
+	let text = if r.Reason != "" { r.Reason } else { r.Message }
+	r.Status == StatusDefect && !DefectStopsRun(r) && (text == NonFuncCallDefectReason() || strings.HasPrefix(text, NoNativeExternDefectPrefix()) || strings.HasPrefix(text, ownGapContextPrefix))
+}
+
+// OwnGap holds exclusively for non-init body defects carrying one of the two
+// evaluator-gap reasons, never for user body defects, init faults, or
+// non-defect statuses.
+law OwnGapSeparatesEvaluatorLimitsFromBodyDefects(which uint8, initFault bool) {
+	let k = int(which % 10)
+	let mut status = StatusDefect
+	let mut reason = ""
+	let mut message = ""
+	let mut expect = false
+	if k == 0 {
+		reason = NonFuncCallDefectReason()
+		expect = true
+	} else if k == 1 {
+		message = NonFuncCallDefectReason()
+		expect = true
+	} else if k == 2 {
+		reason = NoNativeExternDefectPrefix() + "pkg.Fn"
+		expect = true
+	} else if k == 3 {
+		message = NoNativeExternDefectPrefix() + "pkg.Fn"
+		expect = true
+	} else if k == 4 {
+		reason = "runtime error: index out of range"
+	} else if k == 5 {
+		reason = "runtime error: integer divide by zero"
+	} else if k == 6 {
+		status = StatusPassed
+	} else if k == 7 {
+		status = StatusRefuted
+		reason = "assertion failed"
+	} else if k == 8 {
+		status = StatusIncomplete
+		reason = "run out of budget"
+	} else if k == 9 {
+		reason = ownGapContextPrefix + NonFuncCallDefectReason()
+		expect = true
+	}
+	let r = LawVerdict{
+		Name:            "law OwnGapCase",
+		Title:           "OwnGapCase",
+		Kind:            "law",
+		Status:          status,
+		Reason:          reason,
+		Message:         message,
+		Evidence:        "",
+		Form:            CaseFormSingle,
+		CaseIdx:         uint32(0),
+		TotalCases:      uint32(1),
+		CasesRun:        uint32(1),
+		CasesReached:    uint32(1),
+		Seed:            uint64(1),
+		Arguments:       []LawArg{},
+		Drawn:           []LawArg{},
+		HasDrawn:        false,
+		ShrunkTape:      []uint64{},
+		StoredCaseHit:   false,
+		StoredStale:     false,
+		ExtraStaleCases: uint32(0),
+		Site:            Site{File: "pkg/a.ergo", Line: uint32(1), Col: uint32(1)},
+		DeclSite:        Site{File: "pkg/a.ergo", Line: uint32(1), Col: uint32(1)},
+		Steps:           uint64(1),
+		VerdictLine:     "",
+		Escaped:         false,
+		BodyFalse:       false,
+		InitFault:       initFault,
+		Bound:           uint32(0),
+	}
+	assert OwnGap(r) == (!initFault && expect)
+	true
 }
 
 // SometimesState tracks per-statement hit counts for `sometimes` assertions in one law body.
@@ -151,11 +258,45 @@ func NativeSiteText(s Site) string {
 }
 
 func formatFloatLiteral(f float64, bits int) string {
-	let s = strconv.FormatFloat(f, 'g', -1, bits)
+	let s = if bits == 32 { strconv.FormatFloat32(float32(f), 'g', -1) } else { strconv.FormatFloat(f, 'g', -1) }
 	if !strings.Contains(s, ".") && !strings.Contains(s, "e") && !strings.Contains(s, "E") && !strings.Contains(s, "n") && !strings.Contains(s, "N") {
 		return s + ".0"
 	}
 	s
+}
+
+// EvalFloatTextKeepsItsWidth: the text formatFloatLiteral gives for a
+// float32 at 32 bits reads back as that float32 (the float32 nearest
+// 0.1 prints "0.1", not its widening's text) and is no longer than the
+// 64-bit text of the widened value, and a uint64 above the int64 range
+// formats unsigned through FormatArgument. The 64-bit text reads back
+// as its float64.
+law EvalFloatTextKeepsItsWidth(b uint32, c uint64) {
+	assert formatFloatLiteral(float64(float32(0.1)), 32) == "0.1"
+	let prog = NewProgram()
+	let arena = NewValArena()
+	let f32 = math.Float32frombits(b)
+	if !math.IsNaN(float64(f32)) {
+		let t32 = formatFloatLiteral(float64(f32), 32)
+		let back32 = strconv.ParseFloat(t32) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			return false
+		}
+		assert math.Float32bits(float32(back32)) == b
+		assert t32.Len() <= formatFloatLiteral(float64(f32), 64).Len()
+	}
+	if !math.IsNaN(Float64FromBits(c)) {
+		let t64 = formatFloatLiteral(Float64FromBits(c), 64)
+		let back64 = strconv.ParseFloat(t64) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			return false
+		}
+		assert math.Float64bits(back64) == c
+	}
+	let big = c | u64SignBit
+	let uv = MakeIntVal(prog.Types, TypeUint, big)
+	assert FormatArgument(prog, arena, TypeUint, uv) == strconv.FormatUint(big, 10)
+	true
 }
 
 func formatDurationLiteral(v int64) string {
@@ -238,7 +379,7 @@ func FormatArgument(prog Program, arena ValArena, typeIdx uint32, v Val) string 
 	}
 	if kd == KindFloat {
 		let bits = if prog.Types.Width[int(tid)] == uint8(32) { 32 } else { 64 }
-		let f = if bits == 32 { float64(math.Float32frombits(uint32(v.Data))) } else { Float64FromBits(v.Data) }
+		let f = Float64FromBits(v.Data)
 		return formatFloatLiteral(f, bits)
 	}
 	if kd == KindInt {
@@ -410,6 +551,17 @@ func writeLawArgsText(args []LawArg) string {
 	": " + strings.Join(parts, ", ")
 }
 
+// boundedCaseText is a bounded run's evidence text. It begins "bounded",
+// never "proved": the law-cache and rewrite readers take any text that
+// begins "proved" as proved, so they read this one as tested.
+func boundedCaseText(bound uint32, cases uint32) string {
+	let head = "bounded: proved to size " + strconv.FormatUint(uint64(bound), 10) + ", "
+	if cases == uint32(1) {
+		return head + "1 case"
+	}
+	head + "all " + strconv.FormatUint(uint64(cases), 10) + " cases"
+}
+
 func provedCaseText(cases uint32) string {
 	if cases == uint32(1) {
 		return "proved: 1 case"
@@ -428,6 +580,9 @@ func FormatVerdictLine(r LawVerdict, source string) (string, bool) {
 		}
 		if r.Evidence == "proved" {
 			return ("ok " + r.Name + " (" + provedCaseText(r.CasesRun) + ")", true)
+		}
+		if r.Evidence == "bounded" {
+			return ("ok " + r.Name + " (" + boundedCaseText(r.Bound, r.CasesRun) + ")", true)
 		}
 		if r.Evidence == "tested" {
 			if r.Reason != "" {
@@ -448,6 +603,8 @@ func FormatVerdictLine(r LawVerdict, source string) (string, bool) {
 	let mut out = "FAIL " + r.Name
 	if r.Form == CaseFormListed {
 		out = out + " (case " + strconv.FormatUint(uint64(r.CaseIdx), 10) + " of " + strconv.FormatUint(uint64(r.TotalCases), 10) + ", every value" + writeLawArgsText(r.Arguments) + ")"
+	} else if r.Form == CaseFormBounded {
+		out = out + " (case " + strconv.FormatUint(uint64(r.CaseIdx), 10) + " of " + strconv.FormatUint(uint64(r.TotalCases), 10) + ", every value to size " + strconv.FormatUint(uint64(r.Bound), 10) + writeLawArgsText(r.Arguments) + ")"
 	} else if r.Form == CaseFormDrawn {
 		if r.StoredCaseHit {
 			let mut head = " (case 0, stored case"
@@ -570,6 +727,7 @@ test VerdictLineAndSummaryFormatMatchesNativeRunner {
 		Escaped:         false,
 		BodyFalse:       false,
 		InitFault:       false,
+		Bound:           uint32(0),
 	}
 	let failDrawn = LawVerdict{
 		Name:            "law Broken",
@@ -599,6 +757,7 @@ test VerdictLineAndSummaryFormatMatchesNativeRunner {
 		Escaped:         false,
 		BodyFalse:       false,
 		InitFault:       false,
+		Bound:           uint32(0),
 	}
 	let (l1, ok1) = FormatVerdictLine(passProved, "")
 	assert ok1

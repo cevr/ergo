@@ -114,8 +114,8 @@
       "origin": "wf10 H-LEDGER-SCRIPTS-DODFLOOR",
       "file": "scripts/dodfloor/static/static.go",
       "decl": "isFloorOwnedFile",
-      "from": "\t\tstrings.HasPrefix(rel, \"compiler/format/\") ||\n",
-      "to": "",
+      "from": "\t\tstrings.HasPrefix(rel, \"compiler/format/\")\n",
+      "to": "\t\tfalse\n",
       "rule": "isFloorOwnedFile treats compiler/format/ as floor-owned for column width and scratch-alloc checks.",
       "killers": [
         "scripts/dodfloor:TestStaticCheckerCatchesDoDViolations"

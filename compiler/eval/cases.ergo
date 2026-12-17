@@ -1,6 +1,10 @@
 import bits
+import compiler/check/bind
 import compiler/check/facts
-import go strconv
+import compiler/check/load
+import compiler/check/types
+import compiler/syntax
+import strconv
 import option
 import slices
 import strings
@@ -14,6 +18,10 @@ let TestPlanTypeCap = uint32(256)
 
 // TestPlanCaseCap is the maximum Cartesian product of a finitely proved plan.
 let TestPlanCaseCap = uint32(4096)
+
+// BoundCaseCap is the most cases a bounded plan (--bound N) lists: a larger
+// product refuses by its count, before any value is built.
+let BoundCaseCap = uint32(65536)
 
 // TestPlanDefaultCases is the default number of drawn cases per law.
 let TestPlanDefaultCases = uint32(100)
@@ -31,6 +39,8 @@ let finTuple = uint8(3)
 let finRecord = uint8(4)
 let finUnion = uint8(5)
 let finWrapper = uint8(6)
+let finSlice = uint8(7)
+let finString = uint8(8)
 
 // RefinementTable stores flat unsigned range/length bounds for refined types and where clauses.
 type RefinementTable {
@@ -102,6 +112,17 @@ func findRefinementByType(tab RefinementTable, typeIdx uint32) (uint32, bool) {
 		}
 	}
 	(uint32(0), false)
+}
+
+// StoredCase is one persisted shrunk draw tape from ergo.cases to replay
+// before a law's seeded draws (PROPERTY-TESTING P8): its choice words,
+// whether its reach digest differs from the law's (Stale: the law's body
+// changed since the tape was recorded), and the ergo.cases line it came
+// from (0 for a tape a caller supplies directly).
+type StoredCase {
+	Tape  []uint64,
+	Stale bool,
+	Line  uint32,
 }
 
 // GenStream implements deterministic splitmix64 case generation with tape recording and replay.
@@ -516,6 +537,19 @@ func addFinNum(pool mut FinPool, typeIdx uint32, neg bool, mag uint64, text stri
 	id
 }
 
+func addFinStr(pool mut FinPool, typeIdx uint32, text string) uint32 {
+	let id = uint32(pool.Tag.Len())
+	pool.Tag = pool.Tag.Append(finString)
+	pool.TypeIdx = pool.TypeIdx.Append(typeIdx)
+	pool.BoolVal = pool.BoolVal.Append(false)
+	pool.NumText = pool.NumText.Append(text)
+	pool.NumNeg = pool.NumNeg.Append(false)
+	pool.NumMag = pool.NumMag.Append(uint64(0))
+	pool.ChildStart = pool.ChildStart.Append(uint32(0))
+	pool.ChildCount = pool.ChildCount.Append(uint32(0))
+	id
+}
+
 func addFinComposite(pool mut FinPool, tag uint8, typeIdx uint32, kids []uint32) uint32 {
 	let id = uint32(pool.Tag.Len())
 	let start = uint32(pool.Children.Len())
@@ -693,6 +727,487 @@ func FinDomain(prog Program, tab RefinementTable, pool mut FinPool, typeIdx uint
 	finDomainRec(prog, tab, pool, typeIdx, &seen)
 }
 
+// boundSat is the saturation point of a bounded plan's count: any count at
+// or past it is far over BoundCaseCap, so the arithmetic never wraps.
+let boundSat = uint64(0x4000000000000000)
+
+func boundSatAdd(a uint64, b uint64) uint64 {
+	let s = a + b
+	if s > boundSat { boundSat } else { s }
+}
+
+func boundSatMul(a uint64, b uint64) uint64 {
+	if a == uint64(0) || b == uint64(0) {
+		return uint64(0)
+	}
+	if a > boundSat/b {
+		return boundSat
+	}
+	let p = a * b
+	if p > boundSat { boundSat } else { p }
+}
+
+// boundPowerSum is the number of sequences of length 0..n over c values:
+// the sum over k of c^k, saturating.
+func boundPowerSum(c uint64, n uint32) uint64 {
+	if c == uint64(1) {
+		return boundSatAdd(uint64(n), uint64(1))
+	}
+	let mut total = uint64(0)
+	let mut term = uint64(1)
+	let mut k = uint32(0)
+	for {
+		total = boundSatAdd(total, term)
+		if k == n || total == boundSat {
+			break
+		}
+		term = boundSatMul(term, c)
+		k = k + uint32(1)
+	}
+	total
+}
+
+// boundIntLimits is the range lo..hi the integer series of baseType covers
+// at size n: -n..n signed, 0..n unsigned, clamped to the type's range.
+func boundIntLimits(tp TypePool, baseType uint32, n uint32) (int64, int64, bool) {
+	let (w0, signed0, isInt) = IntShape(tp, baseType)
+	if !isInt {
+		return (int64(0), int64(0), false)
+	}
+	let name = tp.Name[int(baseType)]
+	let w = if name == "byte" { uint32(8) } else if name == "rune" { uint32(32) } else { w0 }
+	let signed = if name == "byte" { false } else { signed0 }
+	let mut hi = int64(n)
+	let mut lo = if signed { int64(0) - int64(n) } else { int64(0) }
+	if w > uint32(0) && w < uint32(40) {
+		let mut span = int64(1)
+		for i in 0..int(w) {
+			let _ = i
+			span = span * int64(2)
+		}
+		let tmax = if signed { span/int64(2) - int64(1) } else { span - int64(1) }
+		let tmin = if signed { int64(0) - span/int64(2) } else { int64(0) }
+		if hi > tmax {
+			hi = tmax
+		}
+		if lo < tmin {
+			lo = tmin
+		}
+	}
+	(lo, hi, true)
+}
+
+// boundSpanLimit clamps a refinement bound to +-2^40, past any size a
+// uint32 bound reaches.
+func boundSpanLimit(neg bool, mag uint64, inf bool) int64 {
+	let far = int64(0x10000000000)
+	if inf || mag > uint64(far) {
+		return if neg { int64(0) - far } else { far }
+	}
+	if neg { int64(0) - int64(mag) } else { int64(mag) }
+}
+
+// boundIntCount counts the integers in lo..hi that the refinement refIdx
+// admits (every one when hasRef is false), without listing them.
+func boundIntCount(tab RefinementTable, hasRef bool, refIdx uint32, lo int64, hi int64) uint64 {
+	if !hasRef {
+		return if hi < lo { uint64(0) } else { uint64(hi-lo) + uint64(1) }
+	}
+	let start = int(tab.SpanStart[int(refIdx)])
+	let cnt = int(tab.SpanCount[int(refIdx)])
+	let mut total = uint64(0)
+	for i in 0..cnt {
+		let si = start + i
+		let slo = boundSpanLimit(tab.SpanLoNeg[si], tab.SpanLoMag[si], tab.SpanLoInf[si])
+		let shi = boundSpanLimit(tab.SpanHiNeg[si], tab.SpanHiMag[si], tab.SpanHiInf[si])
+		let a = if slo > lo { slo } else { lo }
+		let b = if shi < hi { shi } else { hi }
+		if a <= b {
+			total = boundSatAdd(total, uint64(b-a)+uint64(1))
+		}
+	}
+	total
+}
+
+func boundIntAdmits(tab RefinementTable, hasRef bool, refIdx uint32, v int64) bool {
+	if !hasRef {
+		return true
+	}
+	let start = int(tab.SpanStart[int(refIdx)])
+	let cnt = int(tab.SpanCount[int(refIdx)])
+	for i in 0..cnt {
+		let si = start + i
+		let slo = boundSpanLimit(tab.SpanLoNeg[si], tab.SpanLoMag[si], tab.SpanLoInf[si])
+		let shi = boundSpanLimit(tab.SpanHiNeg[si], tab.SpanHiMag[si], tab.SpanHiInf[si])
+		if v >= slo && v <= shi {
+			return true
+		}
+	}
+	false
+}
+
+func boundIntShape(prog Program, tab RefinementTable, typeIdx uint32) (uint32, bool, uint32, bool) {
+	let (refIdx, hasRef) = findRefinementByType(tab, typeIdx)
+	if hasRef {
+		if tab.IsLen[int(refIdx)] {
+			return (uint32(0), false, uint32(0), false)
+		}
+		return (tab.BaseType[int(refIdx)], true, refIdx, true)
+	}
+	(typeIdx, true, uint32(0), false)
+}
+
+// boundCountRec is the number of values boundSeriesRec lists for typeIdx at
+// size n, saturating, computed without building any; false when the type
+// has no series (a recursive type, Map, function, provider, float, array,
+// pointer, type parameter, length refinement or an empty union).
+func boundCountRec(prog Program, tab RefinementTable, typeIdx uint32, n uint32, seen mut []bool) (uint64, bool) {
+	if int(typeIdx) >= prog.Types.Kind.Len() || (*seen)[int(typeIdx)] {
+		return (uint64(0), false)
+	}
+	let (base, okShape, refIdx, hasRef) = boundIntShape(prog, tab, typeIdx)
+	if !okShape {
+		return (uint64(0), false)
+	}
+	let (lo, hi, isInt) = boundIntLimits(prog.Types, base, n)
+	if isInt {
+		let c = boundIntCount(tab, hasRef, refIdx, lo, hi)
+		return (c, c > uint64(0))
+	}
+	if hasRef {
+		return (uint64(0), false)
+	}
+	let kd = prog.Types.Kind[int(typeIdx)]
+	if kd == KindBool {
+		return (uint64(2), true)
+	}
+	if kd == KindString {
+		return (boundPowerSum(uint64(2), n), true)
+	}
+	if kd == KindSlice {
+		let en = if n == uint32(0) { uint32(0) } else { n - uint32(1) }
+		let (c, ok) = boundCountRec(prog, tab, prog.Types.Elem[int(typeIdx)], en, seen)
+		if !ok {
+			return (uint64(0), false)
+		}
+		return (boundPowerSum(c, n), true)
+	}
+	if kd == KindTuple || kd == KindRecord || kd == KindUnion {
+		(*seen)[int(typeIdx)] = true
+		let start = int(prog.Types.Aux[int(typeIdx)])
+		let cnt = int(prog.Types.Count[int(typeIdx)])
+		let mut total = if kd == KindUnion { uint64(0) } else { uint64(1) }
+		let mut ok = true
+		for i in 0..cnt {
+			let (c, okF) = boundCountRec(prog, tab, prog.Types.FieldType[start+i], n, seen)
+			if !okF {
+				ok = false
+				break
+			}
+			total = if kd == KindUnion { boundSatAdd(total, c) } else { boundSatMul(total, c) }
+		}
+		(*seen)[int(typeIdx)] = false
+		return (total, ok && total > uint64(0))
+	}
+	if kd == KindDefined {
+		let elem = prog.Types.Elem[int(typeIdx)]
+		if elem != TypeVoid {
+			(*seen)[int(typeIdx)] = true
+			let (c, ok) = boundCountRec(prog, tab, elem, n, seen)
+			(*seen)[int(typeIdx)] = false
+			return (c, ok)
+		}
+	}
+	(uint64(0), false)
+}
+
+// boundSeqs lists every sequence of length 0..n over vals, shortest first and
+// in lexicographic order within a length, as entries tagged tag.
+func boundSeqs(pool mut FinPool, tag uint8, typeIdx uint32, vals []uint32, n uint32) []uint32 {
+	let mut out = []uint32{}
+	for ln in 0..int(n)+1 {
+		let mut idx = slices.WithCapacity[int](ln)
+		for i in 0..ln {
+			let _ = i
+			idx = idx.Append(0)
+		}
+		for {
+			let mut kids = slices.WithCapacity[uint32](ln)
+			for j in idx {
+				kids = kids.Append(vals[j])
+			}
+			out = out.Append(addFinComposite(pool, tag, typeIdx, kids))
+			let mut p = ln - 1
+			for p >= 0 && idx[p] == vals.Len()-1 {
+				idx[p] = 0
+				p = p - 1
+			}
+			if p < 0 {
+				break
+			}
+			idx[p] = idx[p] + 1
+		}
+	}
+	out
+}
+
+// boundSeriesRec lists the SmallCheck depth series of typeIdx at size n
+// (BoundSeries); it builds exactly boundCountRec's count of entries.
+func boundSeriesRec(prog Program, tab RefinementTable, pool mut FinPool, typeIdx uint32, n uint32, seen mut []bool) ([]uint32, bool) {
+	if int(typeIdx) >= prog.Types.Kind.Len() || (*seen)[int(typeIdx)] {
+		return ([]uint32{}, false)
+	}
+	let (base, okShape, refIdx, hasRef) = boundIntShape(prog, tab, typeIdx)
+	if !okShape {
+		return ([]uint32{}, false)
+	}
+	let (lo, hi, isInt) = boundIntLimits(prog.Types, base, n)
+	if isInt {
+		let mut out = []uint32{}
+		if lo <= int64(0) && hi >= int64(0) && boundIntAdmits(tab, hasRef, refIdx, int64(0)) {
+			out = out.Append(addFinNum(pool, typeIdx, false, uint64(0), "0"))
+		}
+		let top = if hi > int64(0)-lo { hi } else { int64(0) - lo }
+		let mut m = int64(1)
+		for m <= top {
+			if m <= hi && boundIntAdmits(tab, hasRef, refIdx, m) {
+				out = out.Append(addFinNum(pool, typeIdx, false, uint64(m), strconv.FormatInt(m, 10)))
+			}
+			if int64(0)-m >= lo && boundIntAdmits(tab, hasRef, refIdx, int64(0)-m) {
+				out = out.Append(addFinNum(pool, typeIdx, true, uint64(m), strconv.FormatInt(int64(0)-m, 10)))
+			}
+			m = m + int64(1)
+		}
+		return (out, out.Len() > 0)
+	}
+	if hasRef {
+		return ([]uint32{}, false)
+	}
+	let kd = prog.Types.Kind[int(typeIdx)]
+	if kd == KindBool {
+		return ([]uint32{
+			addFinBool(pool, typeIdx, false),
+			addFinBool(pool, typeIdx, true),
+		}, true)
+	}
+	if kd == KindString {
+		let letters = []uint32{addFinStr(pool, typeIdx, "a"), addFinStr(pool, typeIdx, "b")}
+		return (boundSeqs(pool, finString, typeIdx, letters, n), true)
+	}
+	if kd == KindSlice {
+		let en = if n == uint32(0) { uint32(0) } else { n - uint32(1) }
+		let (es, ok) = boundSeriesRec(prog, tab, pool, prog.Types.Elem[int(typeIdx)], en, seen)
+		if !ok {
+			return ([]uint32{}, false)
+		}
+		return (boundSeqs(pool, finSlice, typeIdx, es, n), true)
+	}
+	if kd == KindTuple || kd == KindRecord || kd == KindUnion {
+		(*seen)[int(typeIdx)] = true
+		let start = int(prog.Types.Aux[int(typeIdx)])
+		let cnt = int(prog.Types.Count[int(typeIdx)])
+		let mut cur = [][]uint32{[]uint32{}}
+		let mut out = []uint32{}
+		let mut ok = true
+		for i in 0..cnt {
+			let (vs, okF) = boundSeriesRec(prog, tab, pool, prog.Types.FieldType[start+i], n, seen)
+			if !okF {
+				ok = false
+				break
+			}
+			if kd == KindUnion {
+				for v in vs {
+					out = out.Append(addFinComposite(pool, finUnion, typeIdx, []uint32{v}))
+				}
+				continue
+			}
+			let mut next = slices.WithCapacity[[]uint32](cur.Len() * vs.Len())
+			for prefix in cur {
+				for v in vs {
+					let mut kids = slices.WithCapacity[uint32](prefix.Len() + 1)
+					for p in prefix {
+						kids = kids.Append(p)
+					}
+					next = next.Append(kids.Append(v))
+				}
+			}
+			cur = next
+		}
+		(*seen)[int(typeIdx)] = false
+		if !ok {
+			return ([]uint32{}, false)
+		}
+		if kd != KindUnion {
+			let tag = if kd == KindTuple { finTuple } else { finRecord }
+			for kids in cur {
+				out = out.Append(addFinComposite(pool, tag, typeIdx, kids))
+			}
+		}
+		return (out, out.Len() > 0)
+	}
+	if kd == KindDefined {
+		let elem = prog.Types.Elem[int(typeIdx)]
+		if elem != TypeVoid {
+			(*seen)[int(typeIdx)] = true
+			let (vs, ok) = boundSeriesRec(prog, tab, pool, elem, n, seen)
+			(*seen)[int(typeIdx)] = false
+			if !ok {
+				return ([]uint32{}, false)
+			}
+			let mut out = slices.WithCapacity[uint32](vs.Len())
+			for v in vs {
+				out = out.Append(addFinComposite(pool, finWrapper, typeIdx, []uint32{v}))
+			}
+			return (out, true)
+		}
+	}
+	([]uint32{}, false)
+}
+
+func boundSeen(prog Program) []bool {
+	let mut seen = slices.WithCapacity[bool](prog.Types.Kind.Len())
+	for i in 0..prog.Types.Kind.Len() {
+		let _ = i
+		seen = seen.Append(false)
+	}
+	seen
+}
+
+// boundCount is the size of typeIdx's bounded series at size n, built from
+// nothing (a saturating count); false when the type has no series.
+func boundCount(prog Program, tab RefinementTable, typeIdx uint32, n uint32) (uint64, bool) {
+	let mut seen = boundSeen(prog)
+	boundCountRec(prog, tab, typeIdx, n, &seen)
+}
+
+// boundSeries lists typeIdx's SmallCheck depth series at size n (--bound n):
+// bool every value; a signed integer -n..n as 0, 1, -1, 2, -2, ...; an
+// unsigned one 0..n; a refined integer those of its spans; a string every
+// string of length 0..n over "ab"; a slice every length 0..n with elements
+// from the series at n-1 (only the empty slice at n = 0); a record or tuple
+// the product of its fields' series at n; a union the sum of its variants';
+// a defined type its underlying series. A type outside that list has none.
+func boundSeries(prog Program, tab RefinementTable, pool mut FinPool, typeIdx uint32, n uint32) ([]uint32, bool) {
+	let mut seen = boundSeen(prog)
+	boundSeriesRec(prog, tab, pool, typeIdx, n, &seen)
+}
+
+// boundShapeSource declares one parameter of each shape the bounded series
+// law lists: bool, int, uint8, []int, []uint8, string, a record {bool, int}
+// and a union of a bool and a uint8 variant.
+let boundShapeSource = "type R { A bool, B int }\n\ntype B { V bool }\n\ntype N { V uint8 }\n\ntype U = B | N\n\nlaw S(a bool, b int, c uint8, d []int, e []uint8, f string, g R, h U) {\n\ttrue\n}\n"
+
+// boundLawParams compiles src and returns the parameter types of its law name.
+func boundLawParams(src string, name string) (Program, []uint32) {
+	let unit = load.Unit{
+		Tab:   load.TablesOf("", ""),
+		Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}},
+		Paths: []string{"p.ergo"},
+		Path:  "main",
+		Dir:   ".",
+	}
+	let (prog, _) = CompileProgram(load.LoadAll([]load.Unit{unit}, []types.Iface{}, 1))
+	for fm in prog.Fns {
+		if fm.Kind == FnKindLaw && fm.Name == name {
+			let (_, ptypes, _) = makeLawParamArrays(prog, fm)
+			return (prog, ptypes)
+		}
+	}
+	(prog, []uint32{})
+}
+
+// boundValSize is a value's SmallCheck size, read from the value alone: an
+// integer's magnitude, a string's length, a slice's length or one more than
+// its largest element's size, a record's largest field; 0 otherwise.
+func boundValSize(arena ValArena, v Val) uint64 {
+	if v.Tag == TagInt {
+		let x = Int64FromBits(v.Data)
+		return if x < int64(0) { uint64(0) - v.Data } else { v.Data }
+	}
+	if v.Tag == TagUint {
+		return v.Data
+	}
+	if v.Tag == TagStr {
+		return uint64(ReadStr(arena, v).Len())
+	}
+	let mut size = uint64(0)
+	if v.Tag == TagSlice {
+		size = uint64(ReadSliceLen(arena, v))
+		for i in 0..int(ReadSliceLen(arena, v)) {
+			let e = boundValSize(arena, ReadSliceElem(arena, v, uint32(i))) + uint64(1)
+			if e > size {
+				size = e
+			}
+		}
+	}
+	if v.Tag == TagRecord || v.Tag == TagTuple {
+		for i in 0..int(PackLen(arena, v)) {
+			let e = boundValSize(arena, ReadPackElem(arena, v, uint32(i)))
+			if e > size {
+				size = e
+			}
+		}
+	}
+	size
+}
+
+// boundRefSum is the sum over k = 0..b of c^k, written apart from the lister.
+func boundRefSum(c uint64, b uint32) uint64 {
+	let mut total = uint64(0)
+	let mut term = uint64(1)
+	for k in 0..int(b)+1 {
+		let _ = k
+		total = total + term
+		term = term * c
+	}
+	total
+}
+
+// The series lists each value of size at most b once, and as many values as
+// the closed form counts: count, distinctness and the size bound pin the set.
+law BoundedSeriesListsEachValueOnce(n uint8, shape uint8) {
+	let b = uint32(n%4) + uint32(1)
+	let bb = uint64(b)
+	let s = int(shape % 8)
+	let (prog0, ptypes) = boundLawParams(boundShapeSource, "S")
+	let mut prog = prog0
+	assert ptypes.Len() == 8
+	let tid = ptypes[s]
+	let mut pool = NewFinPool()
+	let (ids, ok) = boundSeries(prog, prog.RefSpecs, &pool, tid, b)
+	let (c, okC) = boundCount(prog, prog.RefSpecs, tid, b)
+	assert ok && okC && c == uint64(ids.Len())
+	let want = if s == 0 {
+		uint64(2)
+	} else if s == 1 {
+		uint64(2)*bb + uint64(1)
+	} else if s == 2 {
+		bb + uint64(1)
+	} else if s == 3 {
+		boundRefSum(uint64(2)*bb-uint64(1), b)
+	} else if s == 4 {
+		boundRefSum(bb, b)
+	} else if s == 5 {
+		boundRefSum(uint64(2), b)
+	} else if s == 6 {
+		uint64(2) * (uint64(2)*bb + uint64(1))
+	} else {
+		uint64(2) + bb + uint64(1)
+	}
+	assert uint64(ids.Len()) == want
+	let mut vals = slices.WithCapacity[Val](ids.Len())
+	for id in ids {
+		vals = vals.Append(EvalFinVal(&prog, pool, id))
+	}
+	for i, v in vals {
+		assert boundValSize(prog.Arena, v) <= bb
+		for j in 0..i {
+			assert !EqualVals(prog.Types, prog.Arena, vals[j], v)
+		}
+	}
+	true
+}
+
 // EvalFinVal materializes finite-domain entry id into a runtime Val.
 func EvalFinVal(prog mut Program, pool FinPool, id uint32) Val {
 	let tag = pool.Tag[int(id)]
@@ -706,6 +1221,14 @@ func EvalFinVal(prog mut Program, pool FinPool, id uint32) Val {
 		let bits = if neg { uint64(0) - mag } else { mag }
 		return MakeIntVal(prog.Types, tid, bits)
 	}
+	if tag == finString {
+		let cs = int(pool.ChildStart[int(id)])
+		let mut text = pool.NumText[int(id)]
+		for i in 0..int(pool.ChildCount[int(id)]) {
+			text = text + pool.NumText[int(pool.Children[cs+i])]
+		}
+		return AllocStrVal(&prog.Arena, tid, text)
+	}
 	let start = int(pool.ChildStart[int(id)])
 	let cnt = int(pool.ChildCount[int(id)])
 	let mut kids = slices.WithCapacity[Val](cnt)
@@ -717,6 +1240,9 @@ func EvalFinVal(prog mut Program, pool FinPool, id uint32) Val {
 	}
 	if tag == finRecord {
 		return MakeRecordVal(&prog.Arena, tid, kids)
+	}
+	if tag == finSlice {
+		return MakeSliceVal(&prog.Arena, tid, kids, uint32(kids.Len()))
 	}
 	if kids.Len() > 0 {
 		let inner = kids[0]
@@ -745,6 +1271,8 @@ type LawPlan {
 	TieCount         []uint32,
 	Count            uint32,
 	Listed           bool,
+	Bounded          bool,
+	Bound            uint32,
 	Reason           string,
 	NativeName       string,
 	Pool             FinPool,
@@ -769,8 +1297,11 @@ func ComputeParamTies(paramTypes []uint32) ([]int, []uint32, []uint32) {
 	(flat, starts, counts)
 }
 
-// MakeLawPlan constructs a finite-proved or random-drawn test plan for the given parameters.
-func MakeLawPlan(prog Program, tab RefinementTable, paramNames []string, paramTypes []uint32, hasWhere []bool, caseLimit uint32) LawPlan {
+// MakeLawPlan constructs a finite-proved, bounded or random-drawn test plan for the given parameters.
+// A plan that lists every value is Listed whatever the bound; otherwise, with bound > 0 and a series
+// for every parameter (no where-parameter), it is Bounded: every value to size bound, refused by its
+// count past BoundCaseCap before any value is built.
+func MakeLawPlan(prog Program, tab RefinementTable, paramNames []string, paramTypes []uint32, hasWhere []bool, caseLimit uint32, bound uint32) LawPlan {
 	let mut pool = NewFinPool()
 	let mut listsFlat = []uint32{}
 	let mut listStart = slices.WithCapacity[uint32](paramTypes.Len())
@@ -823,6 +1354,40 @@ func MakeLawPlan(prog Program, tab RefinementTable, paramNames []string, paramTy
 			listCount[i] = uint32(0)
 		}
 	}
+	let mut bounded = false
+	let mut reason = ""
+	if !listed && bound > uint32(0) {
+		let mut total = uint64(1)
+		let mut every = true
+		for i, tid in paramTypes {
+			if i < hasWhere.Len() && hasWhere[i] {
+				every = false
+				break
+			}
+			let (c, ok) = boundCount(prog, tab, tid, bound)
+			if !ok {
+				every = false
+				break
+			}
+			total = boundSatMul(total, c)
+		}
+		if every && total > uint64(BoundCaseCap) {
+			reason = "--bound " + strconv.FormatUint(uint64(bound), 10) + " lists more than " + strconv.FormatUint(uint64(BoundCaseCap), 10) + " cases (BoundCaseCap)"
+		} else if every {
+			pool = NewFinPool()
+			listsFlat = []uint32{}
+			for i, tid in paramTypes {
+				let (vs, _) = boundSeries(prog, tab, &pool, tid, bound)
+				listStart[i] = uint32(listsFlat.Len())
+				listCount[i] = uint32(vs.Len())
+				for v in vs {
+					listsFlat = listsFlat.Append(v)
+				}
+			}
+			count = uint32(total)
+			bounded = true
+		}
+	}
 	let (tiesFlat, tieStart, tieCount) = ComputeParamTies(paramTypes)
 	LawPlan{
 		InputName:        paramNames,
@@ -840,10 +1405,44 @@ func MakeLawPlan(prog Program, tab RefinementTable, paramNames []string, paramTy
 		TieCount:         tieCount,
 		Count:            count,
 		Listed:           listed,
-		Reason:           "",
+		Bounded:          bounded,
+		Bound:            if bounded { bound } else { uint32(0) },
+		Reason:           reason,
 		NativeName:       "",
 		Pool:             pool,
 	}
+}
+
+// boundPlanSource declares the parameter lists the bounded plan laws plan.
+let boundPlanSource = "law P(xs []int, x int) {\n\ttrue\n}\n\nlaw C(xs []int, f func(x int) int) {\n\ttrue\n}\n\nlaw Q(a bool, c bool) {\n\ttrue\n}\n\nlaw O(xs []int, ys []int, x int) {\n\ttrue\n}\n"
+
+// A plan is Bounded only when every parameter has a series and none has a
+// where clause; a plan that lists every value stays Listed at any bound.
+law BoundedNeedsEveryParameterListable(n uint8) {
+	let b = uint32(n%4) + uint32(1)
+	let bb = uint64(b)
+	let (prog, pt) = boundLawParams(boundPlanSource, "P")
+	let tab = prog.RefSpecs
+	let p = MakeLawPlan(prog, tab, []string{"xs", "x"}, pt, []bool{false, false}, uint32(0), b)
+	assert p.Bounded && !p.Listed && p.Bound == b && p.Reason == ""
+	assert uint64(p.Count) == boundRefSum(uint64(2)*bb-uint64(1), b)*(uint64(2)*bb+uint64(1))
+	let w = MakeLawPlan(prog, tab, []string{"xs", "x"}, pt, []bool{false, true}, uint32(0), b)
+	assert !w.Bounded && !w.Listed && w.Count == TestPlanDefaultCases
+	let (_, ct) = boundLawParams(boundPlanSource, "C")
+	let cb = MakeLawPlan(prog, tab, []string{"xs", "f"}, ct, []bool{false, false}, uint32(0), b)
+	assert !cb.Bounded && !cb.Listed && cb.Count == TestPlanDefaultCases
+	let (_, qt) = boundLawParams(boundPlanSource, "Q")
+	let q = MakeLawPlan(prog, tab, []string{"a", "c"}, qt, []bool{false, false}, uint32(0), b)
+	q.Listed && !q.Bounded && q.Count == uint32(4)
+}
+
+// Past BoundCaseCap the plan refuses by its count and builds no value.
+law BoundOverLimitRefusesBeforeListing(n uint8) {
+	let b = uint32(4) + uint32(n%4)
+	let (prog, ot) = boundLawParams(boundPlanSource, "O")
+	let p = MakeLawPlan(prog, prog.RefSpecs, []string{"xs", "ys", "x"}, ot, []bool{false, false, false}, uint32(0), b)
+	assert p.Reason == "--bound "+strconv.FormatUint(uint64(b), 10)+" lists more than 65536 cases (BoundCaseCap)"
+	!p.Bounded && p.Pool.Tag.Len() == 0 && p.ListsFlat.Len() == 0
 }
 
 func isSimpleCallback(tp TypePool, sigIdx uint32) bool {
@@ -1428,7 +2027,7 @@ law SignedIntegerReplayClampsMonotonically(seed uint64, mag uint64) {
 test PlanAtEnumeratesCartesianProductLastInputFastest {
 	let mut prog = NewProgram()
 	let tab = NewRefinementTable()
-	let plan = MakeLawPlan(prog, tab, []string{"a", "b"}, []uint32{TypeBool, TypeBool}, []bool{false, false}, uint32(0))
+	let plan = MakeLawPlan(prog, tab, []string{"a", "b"}, []uint32{TypeBool, TypeBool}, []bool{false, false}, uint32(0), uint32(0))
 	assert plan.Listed
 	assert plan.Count == uint32(4)
 	let c0 = PlanAt(&prog, plan, uint32(0))
@@ -1494,4 +2093,78 @@ test NearVariantsFlipsBitsAndDropsDoublesBytes {
 	}
 	assert hasDropA && hasDropB
 	assert hasDblA && hasDblB
+}
+
+law FinSpanNumTextIsDecimal() {
+	let mut tab = NewRefinementTable()
+	tab.SpanStart = tab.SpanStart.Append(uint32(0))
+	tab.SpanCount = tab.SpanCount.Append(uint32(1))
+	tab.SpanLoMag = tab.SpanLoMag.Append(uint64(0))
+	tab.SpanLoNeg = tab.SpanLoNeg.Append(false)
+	tab.SpanLoInf = tab.SpanLoInf.Append(false)
+	tab.SpanHiMag = tab.SpanHiMag.Append(uint64(10))
+	tab.SpanHiNeg = tab.SpanHiNeg.Append(false)
+	tab.SpanHiInf = tab.SpanHiInf.Append(false)
+	let mut pool = NewFinPool()
+	let (ids, ok) = finSpansFiniteValues(&pool, tab, uint32(0), uint32(0))
+	assert ok && ids.Len() == 11
+	assert pool.NumText[int(ids[10])] == "10"
+	assert pool.NumText[int(ids[9])] == "9"
+	true
+}
+
+// StoredCaseRunsBeforeDrawnCases: ergo.cases' stored tapes for a law replay
+// before its seeded draws, as bin/ergo replays them (PROPERTY-TESTING P8). A
+// tape that refutes the needle law is its refutation at case 0, before any
+// draw (CasesRun 0, StoredCaseHit, the stored-case verdict line); each tape
+// that passes is run (a stale one counted as an extra case) and the law's
+// seeded draws run after them and pass; with no stored case the drawer's 100
+// cases pass.
+law StoredCaseRunsBeforeDrawnCases(seed uint64) {
+	let unit = load.Unit{
+		Tab:   load.TablesOf("", ""),
+		Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse("law Needle(x int) {\n\tx != 0x51f2a3b4\n}\n")}},
+		Paths: []string{"p.ergo"},
+		Path:  "main",
+		Dir:   ".",
+	}
+	let (prog0, errs) = CompileProgram(load.LoadAll([]load.Unit{unit}, []types.Iface{}, 1))
+	if errs.Len() > 0 {
+		return false
+	}
+	let mut prog = prog0
+	let mut fnIdx = uint32(0)
+	for i, fm in prog.Fns {
+		if fm.Kind == FnKindLaw && fm.Name == "Needle" {
+			fnIdx = uint32(i)
+		}
+	}
+	let budget = DefaultBudget()
+	let drawn = RunPropertyTarget(&prog, prog.Witnesses, prog.RefSpecs, fnIdx, DefaultLawRunConfig(budget, uint64(1)))
+	assert drawn.Status == StatusPassed
+	assert !drawn.StoredCaseHit
+	assert drawn.CasesRun == TestPlanDefaultCases
+	let mut hitCfg = DefaultLawRunConfig(budget, uint64(1))
+	let mut hitTapes = Map[string, []StoredCase]{}
+	hitTapes = hitTapes.Put("law Needle", []StoredCase{StoredCase{Tape: []uint64{uint64(0), uint64(0x51f2a3b4)}, Stale: false, Line: uint32(12)}})
+	hitCfg.StoredCases = hitTapes
+	let hit = RunPropertyTarget(&prog, prog.Witnesses, prog.RefSpecs, fnIdx, hitCfg)
+	assert hit.Status == StatusRefuted
+	assert hit.StoredCaseHit
+	assert hit.CaseIdx == uint32(0)
+	assert hit.CasesRun == uint32(0)
+	assert strings.Contains(hit.VerdictLine, "case 0, stored case: x = ")
+	let mut passCfg = DefaultLawRunConfig(budget, uint64(1))
+	let mut passTapes = Map[string, []StoredCase]{}
+	passTapes = passTapes.Put("law Needle", []StoredCase{
+		StoredCase{Tape: []uint64{uint64(0), seed % uint64(99)}, Stale: true, Line: uint32(12)},
+		StoredCase{Tape: []uint64{uint64(0), (seed + uint64(1)) % uint64(99)}, Stale: true, Line: uint32(12)},
+	})
+	passCfg.StoredCases = passTapes
+	let passed = RunPropertyTarget(&prog, prog.Witnesses, prog.RefSpecs, fnIdx, passCfg)
+	assert passed.Status == StatusPassed
+	assert passed.CasesRun == TestPlanDefaultCases
+	assert passed.ExtraStaleCases == uint32(2)
+	assert strings.Contains(passed.VerdictLine, "2 extra case(s): digest changed")
+	true
 }

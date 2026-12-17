@@ -1,12 +1,23 @@
+import compiler/check/load
 import compiler/cmd/ergo/stdroot
 import compiler/driver
 import compiler/eval
+import compiler/lawledger
+import compiler/nativert
+import compiler/nb2/backend
+import compiler/nb2/laws
+import compiler/obs/host
 import compiler/testexec
+import compiler/testplan
+import exec
 import filepath
 import fs
 import fstest
 import io
+import json
 import option
+import os
+import slices
 import strconv
 import strings
 
@@ -15,6 +26,7 @@ type TestOptions {
 	Paths     []string,
 	Filter    string,
 	Skip      string,
+	StdDir    string,
 	Law       string,
 	SkipLaw   string,
 	Run       string,
@@ -43,6 +55,7 @@ func ParseTestOptions(args []string) TestOptions fails FlagError {
 		Paths:     []string{},
 		Filter:    "",
 		Skip:      "",
+		StdDir:    "",
 		Law:       "",
 		SkipLaw:   "",
 		Run:       "",
@@ -140,7 +153,7 @@ func ParseTestOptions(args []string) TestOptions fails FlagError {
 				continue
 			}
 			let valNames = []string{
-				"-k", "--filter", "--skip", "--law", "--skip-law", "--run",
+				"-k", "--filter", "--skip", "--std", "--law", "--skip-law", "--run",
 				"-j", "--jobs", "--seed", "--states", "--receipt",
 			}
 			let valOpt = try consumeFlagValue(args, &i, arg, valNames)
@@ -152,6 +165,8 @@ func ParseTestOptions(args []string) TestOptions fails FlagError {
 					opts.Filter = val
 				} else if name == "--skip" {
 					opts.Skip = val
+				} else if name == "--std" {
+					opts.StdDir = val
 				} else if name == "--law" {
 					opts.Law = val
 				} else if name == "--skip-law" {
@@ -224,8 +239,8 @@ func envListToMap(environ []string) Map[string, string] {
 	out
 }
 
-// RunTestExec executes `ergo test`: driver discovery, selection, LPT sharding, the check, and each selected package's tests and laws run by the evaluator (bin/ergo's evaluated tier); a package the evaluator does not decide is refused (exit 2), never given a verdict.
-func RunTestExec(args []string, workDir string, environ []string, exe string) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr {
+// RunTestExec executes `ergo test`: driver discovery, selection, LPT sharding, the check, and each selected package's tests and laws run by the evaluator (bin/ergo's evaluated tier); the obligations the evaluator leaves undecided are asked of the nb2 runner, and the package is refused (exit 2) only when the runner refuses them too.
+func RunTestExec(args []string, workDir string, environ []string, exe string) int needs fs.Files | fs.Writes | exec.Runner | io.Stdout | io.Stderr {
 	let opts = ParseTestOptions(args) catch {
 	case FlagError as fe:
 		emitTestError(hasJSONFlag(args), fe.Code, fe.Message)
@@ -243,7 +258,7 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 	// ERGO_STD, else the std installed beside it, else the marked std above
 	// the work directory (stdroot.Find); with none, every method of a
 	// builtin is unknown, so a failed check refuses.
-	let stdDir = stdroot.Find("", envListToMap(environ), exe, workDir, workDir)
+	let stdDir = stdroot.Find(opts.StdDir, envListToMap(environ), exe, workDir, workDir)
 
 	let effTargets = if opts.Paths.Len() == 0 {
 		[]string{driver.ResolveTargetDefault(workDir)}
@@ -251,7 +266,33 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 		opts.Paths
 	}
 
-	let pkgStore = driver.Discover(workDir, effTargets) catch {
+	let targetPlan = testexec.PlanTreeTargets(workDir, effTargets) catch {
+	case driver.DiscoverError as de:
+		emitTestError(opts.Json, 2, de.Path+": "+de.Reason)
+		return 2
+	case driver.ParseError as pe:
+		emitTestError(opts.Json, 1, driver.FormatParseError(pe))
+		return 1
+	case fs.NotFound as nf:
+		emitTestError(opts.Json, 2, nf.Path+": not found")
+		return 2
+	case fs.Denied as dn:
+		emitTestError(opts.Json, 2, dn.Path+": permission denied")
+		return 2
+	case fs.Failed as ff:
+		emitTestError(opts.Json, 2, ff.Path+": "+ff.Reason)
+		return 2
+	}
+	if targetPlan.EmptyPatterns.Len() > 0 {
+		let mut named = targetPlan.EmptyPatterns[0]
+		for i in 1..targetPlan.EmptyPatterns.Len() {
+			named = named + ", " + targetPlan.EmptyPatterns[i]
+		}
+		emitTestError(opts.Json, 2, named+": pattern selected no package")
+		return 2
+	}
+
+	let pkgStore = driver.Discover(workDir, targetPlan.Targets) catch {
 	case driver.DiscoverError as de:
 		emitTestError(opts.Json, 2, de.Path+": "+de.Reason)
 		return 2
@@ -305,7 +346,7 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 	}
 
 	let (checkRep, loaded) = executeCheckLoaded(CheckOptions{
-		Paths:     effTargets,
+		Paths:     targetPlan.Targets,
 		Strict:    false,
 		Json:      opts.Json,
 		Fresh:     opts.Fresh,
@@ -370,7 +411,7 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 		let label = targetTbl.Labels[int(tid)]
 		pkgLabels = pkgLabels.Append(label)
 		let sel = testexec.SelectObligations(obStore, pkgID, selSpec) catch {
-		case testexec.PatternError as pe:
+		case testplan.PatternError as pe:
 			emitTestError(opts.Json, 2, "invalid regex for "+pe.Flag+": "+pe.Reason)
 			return 2
 		}
@@ -397,19 +438,27 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 		emitTestError(opts.Json, 2, compiledOnly+" needs the compiled test runner, which is not self-hosted yet (the evaluator answers a run without it)")
 		return 2
 	}
+	let imageCacheRoot = if opts.Emitted { testCmdCacheRoot(environ) } else { "" }
+	if opts.Emitted && imageCacheRoot == "" {
+		emitTestError(opts.Json, 2, "--emitted: no cache directory: set ERGO_CACHE, XDG_CACHE_HOME or HOME")
+		return 2
+	}
 
 	let effSeed = uint64(if opts.Seed <= 0 { 1 } else { opts.Seed })
 	let (evalProg0, compileErrs) = eval.CompileProgram(loaded)
 	let mut evalProg = evalProg0
 	let evalSel = testexec.EvalSelection{Law: opts.Law, Run: opts.Run}
-	let stored = storedCaseNames(filepath.Join([]string{pkgStore.Root, "ergo.cases"}))
+	let evalPats = testexec.EvalPatterns{Filter: opts.Filter, Skip: opts.Skip, SkipLaw: opts.SkipLaw}
+	let casesPath = filepath.Join([]string{pkgStore.Root, "ergo.cases"})
 	let mut outcomes = []testexec.PackageOutcome{}
 	for idx, tid in selectedTargetIDs {
 		let sel = selections[idx]
 		let label = pkgLabels[idx]
 		let tKey = targetTbl.TimingKeys[int(tid)]
+		let pkgPath = driver.PackagePath(pkgStore, targetTbl.PkgIndices[int(tid)])
+		let receiptPath = receiptPathOf(opts.Receipt, selectedTargetIDs.Len(), pkgPath)
 		if sel.Empty || sel.HasError {
-			let emptyOut = testexec.ExecuteEmptyTestTarget(label, tKey, checkRep.Revision, sel, effSeed, opts.Receipt) catch {
+			let emptyOut = testexec.ExecuteEmptyTestTarget(label, tKey, checkRep.Revision, sel, effSeed, receiptPath, testReceiptTarget) catch {
 			case fs.NotFound as nf:
 				emitTestError(opts.Json, 2, nf.Path+": not found")
 				return 2
@@ -427,8 +476,22 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 			outcomes = outcomes.Append(emptyOut)
 			continue
 		}
-		let pkgPath = driver.PackagePath(pkgStore, targetTbl.PkgIndices[int(tid)])
 		let source = if effTargets.Len() == 1 { effTargets[0] } else { label }
+		let pkgPats = testexec.EvalPatterns{
+			Filter:  evalPats.Filter,
+			Skip:    if sel.ResolvedSkipLaw != "" && opts.SkipLaw == "" { "" } else { evalPats.Skip },
+			SkipLaw: sel.ResolvedSkipLaw,
+		}
+		let want = declaredVerdictNames(obStore, targetTbl.PkgIndices[int(tid)], evalSel, pkgPats)
+		if opts.Emitted {
+			let emittedOutcome = testCmdEmittedPackage(opts, label, tKey, pkgPath, source, imageCacheRoot, loaded, stdDir, want, effSeed, checkRep.Revision, receiptPath) catch {
+			case testCmdEmitError as e:
+				emitTestError(opts.Json, 2, e.Message)
+				return 2
+			}
+			outcomes = outcomes.Append(emittedOutcome)
+			continue
+		}
 		if compileErrs.Len() > 0 {
 			outcomes = outcomes.Append(refusedOutcome(label, tKey, testexec.RefusalOf(pkgPath, "", "the evaluator cannot compile the program: "+compileErrs[0].Reason)))
 			continue
@@ -439,19 +502,53 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 				io.Stderr.Eprintln("ergo test: evaluator compiled " + pkgPath + ": " + eval.KindsCompiled(evalProg, uint32(at)))
 			}
 		}
-		let want = declaredVerdictNames(obStore, targetTbl.PkgIndices[int(tid)], evalSel)
-		let replayed = firstStored(stored, want)
-		if replayed != "" {
-			outcomes = outcomes.Append(refusedOutcome(label, tKey, testexec.RefusalOf(pkgPath, replayed, "ergo.cases holds a stored case for it, and the evaluator does not replay stored cases yet")))
+		let (stored, badStored) = storedCasesOf(casesPath, pkgPath, want)
+		if badStored != "" {
+			outcomes = outcomes.Append(refusedOutcome(label, tKey, testexec.RefusalOf(pkgPath, "", badStored)))
 			continue
 		}
-		let a = testexec.EvaluatePackage(&evalProg, pkgPath, want, evalSel, effSeed, source) catch {
+		let a = testexec.EvaluatePackage(&evalProg, pkgPath, want, evalSel, pkgPats, effSeed, source, stored) catch {
 		case testexec.Undecided as u:
-			outcomes = outcomes.Append(refusedOutcome(label, tKey, u))
+			let names = secondTierNames(u)
+			if names.Len() == 0 {
+				outcomes = outcomes.Append(refusedOutcome(label, tKey, u))
+				continue
+			}
+			let ran = backend.Direct.Test(loaded, pkgPath, nativeExterns(stdDir), secondTierFilter(names), laws.NativeRunner) catch {
+			case backend.Refused as r:
+				outcomes = outcomes.Append(secondTierRefusedOutcome(label, tKey, u, r.Why))
+				continue
+			}
+			let body = secondTierMerge(u.Decided, ran.Output)
+			let (passed, failed, skipped) = secondTierCounts(body)
+			let stdout = body + secondTierSummary(passed, failed, skipped) + "\n"
+			let stderr = if failed > 0 {
+				"error: " + strconv.Itoa(failed) + " of " + strconv.Itoa(passed+failed) + " tests failed\n"
+			} else {
+				""
+			}
+			let exit = if failed > 0 { 1 } else { 0 }
+			if receiptPath != "" {
+				let text = testexec.FormatLawReceiptJSON(source, checkRep.Revision, effSeed, testReceiptTarget, receiptEntriesOf(stdout))
+				let writeFailed = writeReceipt(receiptPath, text)
+				if writeFailed != "" {
+					emitTestError(opts.Json, 2, writeFailed)
+					return 2
+				}
+			}
+			outcomes = outcomes.Append(testexec.ParseChildTestOutput(label, tKey, stdout, stderr, exit, int64(0)))
 			continue
 		}
 		if opts.Reach {
 			io.Stderr.Eprint(a.Reach)
+		}
+		if receiptPath != "" {
+			let text = testexec.FormatLawReceiptJSON(source, checkRep.Revision, effSeed, testReceiptTarget, receiptEntriesOf(a.Stdout))
+			let failed = writeReceipt(receiptPath, text)
+			if failed != "" {
+				emitTestError(opts.Json, 2, failed)
+				return 2
+			}
 		}
 		outcomes = outcomes.Append(testexec.ParseChildTestOutput(label, tKey, a.Stdout, a.Stderr, a.Exit, int64(0)))
 	}
@@ -470,31 +567,349 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 	summary.ExitCode
 }
 
+// testCmdEmitError is a failure of the --emitted native test image run
+// before a package's verdict is available: no work folder, or a receipt
+// that cannot be written.
+type testCmdEmitError { Message string }
+
+// testCmdCasesOutput prints a package's judged cases as backend.Direct.Test
+// does: filter keeps names matching the -k pattern, each case prints its ok,
+// FAIL, REFUSED or DISAGREE line, and the PASS or FAIL summary follows. A
+// refused case with no failed case is itself a refusal. It mirrors the direct
+// backend's printer because its TestRunner interface carries a law over
+// implementer values, which a precomputed-case wrapper cannot satisfy, and
+// the native judge needs ambient fs and exec rows that the interface's Judge
+// signature has no row for.
+func testCmdCasesOutput(cases []backend.TestCase, filter string) backend.Tested fails backend.Refused {
+	let keep = testplan.CompileRegex("-k", filter) catch {
+	case testplan.PatternError as e:
+		return backend.Refused{"bad -k pattern \(e.Pattern): \(e.Reason)"}
+	}
+	let mut lines = []string{}
+	let mut total = 0
+	let mut passed = 0
+	let mut failed = 0
+	let mut refused = 0
+	for c in cases {
+		if filter != "" && !testplan.MatchRegex(keep, c.Name) && !testplan.MatchRegex(keep, c.Label) {
+			continue
+		}
+		total = total + 1
+		match c.Outcome {
+		case backend.CasePass as p:
+			passed = passed + 1
+			lines = lines.Append(if p.Note == "" { "ok \(c.Label)" } else { "ok \(c.Label) (\(p.Note))" })
+		case backend.CaseFail as f:
+			failed = failed + 1
+			lines = lines.Append(if f.At == "" { "FAIL \(c.Label): \(f.Why)" } else { "FAIL \(c.Label) \(f.At): \(f.Why)" })
+		case backend.CaseRefused as r:
+			refused = refused + 1
+			lines = lines.Append("REFUSED \(c.Label): \(r.Why)")
+		case backend.CaseDisagree as g:
+			failed = failed + 1
+			lines = lines.Append("DISAGREE \(c.Label): \(g.Why)")
+		}
+	}
+	if refused > 0 && failed == 0 {
+		lines = lines.Append("nb2 refused \(refused) of \(total) tests")
+		return backend.Refused{strings.Join(lines, "\n")}
+	}
+	let ok = failed == 0 && refused == 0
+	lines = lines.Append(if ok { "PASS (\(total) tests)" } else { "FAIL (\(total - passed) of \(total) tests)" })
+	backend.Tested{Output: strings.Join(lines, "\n") + "\n", Passed: ok}
+}
+
+// testCmdCacheRoot is the command's cache root from environ: ERGO_CACHE when
+// absolute, else XDG_CACHE_HOME/ergo, else the user's cache folder (the
+// host.Root rule).
+func testCmdCacheRoot(environ []string) string {
+	let env = envListToMap(environ)
+	host.Root(env.Get("ERGO_CACHE"), env.Get("XDG_CACHE_HOME"), env.Get("HOME"), os.Current().OS)
+}
+
+// testCmdRuntime is the prebuilt freestanding runtime of this platform's
+// native test images (linux/amd64's when none of the others).
+func testCmdRuntime() [][]byte {
+	let p = os.Current()
+	if p.OS == "darwin" && p.Arch == "arm64" {
+		return nativert.PrebuiltDarwinArm64()
+	}
+	if p.OS == "linux" && p.Arch == "arm64" {
+		return nativert.PrebuiltLinuxArm64()
+	}
+	nativert.PrebuiltLinuxAmd64()
+}
+
+// testCmdRemoveWork removes a package's image work folder unless -work
+// keeps it.
+func testCmdRemoveWork(dir string, keep bool) needs fs.Files | fs.Writes {
+	if keep {
+		return
+	}
+	fs.RemoveAll(dir) catch {
+	case fs.Denied:
+	case fs.Failed:
+	}
+}
+
+// testCmdImageRefused is a package the native test image path refused, as a
+// package outcome with the refusal on standard error.
+func testCmdImageRefused(label string, timingKey string, why string) testexec.PackageOutcome {
+	testexec.PackageOutcome{
+		Label:      label,
+		TimingKey:  timingKey,
+		Passed:     0,
+		Failed:     0,
+		Skipped:    0,
+		ExitCode:   2,
+		DurationMs: int64(0),
+		Replays:    []string{},
+		Stdout:     "",
+		Stderr:     "ergo test: " + label + ": refused: " + why + "\n",
+	}
+}
+
+// testCmdEmittedPackage runs one package's selected tests and laws on the
+// native test image route: image work folder under the cache root,
+// RunAssertsNative for tests and RunLoaded's native law path for laws, the
+// verdict lines backend.Direct.Test prints, -work printing and keeping
+// the folder.
+func testCmdEmittedPackage(opts TestOptions, label string, timingKey string, pkgPath string, source string, cacheRoot string, loaded load.Program, stdDir string, want []string, seed uint64, revision string, receiptPath string) testexec.PackageOutcome fails testCmdEmitError needs fs.Files | fs.Writes | exec.Runner | io.Stderr {
+	fs.Writes.MkdirAll(cacheRoot) catch {
+	case fs.Denied | fs.Failed:
+		fail testCmdEmitError{Message: "--emitted: cannot make cache directory " + cacheRoot}
+	}
+	let imageDir = fs.MkdirTemp(cacheRoot, "ergo-test-") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		fail testCmdEmitError{Message: "--emitted: cannot make work folder under " + cacheRoot}
+	}
+	if opts.Work {
+		io.Stderr.Eprintln("WORK=" + imageDir)
+	}
+	let externs = nativeExterns(stdDir)
+	let runner = laws.NativeImageRunner{NativeDir: imageDir, RuntimeObjs: testCmdRuntime(), Seed: seed}
+	let cases = laws.JudgeNative(runner, loaded, pkgPath, externs) catch {
+	case backend.Refused as r:
+		testCmdRemoveWork(imageDir, opts.Work)
+		return testCmdImageRefused(label, timingKey, r.Why)
+	}
+	let filter = if want.Len() == 0 { "" } else { secondTierFilter(want) }
+	let ran = testCmdCasesOutput(cases, filter) catch {
+	case backend.Refused as r:
+		testCmdRemoveWork(imageDir, opts.Work)
+		return testCmdImageRefused(label, timingKey, r.Why)
+	}
+	testCmdRemoveWork(imageDir, opts.Work)
+	let exit = if ran.Passed { 0 } else { 1 }
+	let parsed = testexec.ParseChildTestOutput(label, timingKey, ran.Output, "", exit, int64(0))
+	let stderr = if parsed.Failed > 0 {
+		"error: " + strconv.Itoa(parsed.Failed) + " of " + strconv.Itoa(parsed.Passed+parsed.Failed) + " tests failed\n"
+	} else {
+		""
+	}
+	if receiptPath != "" {
+		let text = testexec.FormatLawReceiptJSON(source, revision, seed, testCmdImageReceiptTarget, receiptEntriesOf(ran.Output))
+		let writeFailed = writeReceipt(receiptPath, text)
+		if writeFailed != "" {
+			fail testCmdEmitError{Message: writeFailed}
+		}
+	}
+	testexec.ParseChildTestOutput(label, timingKey, ran.Output, stderr, exit, int64(0))
+}
+
+// testReceiptTarget is the route a self-hosted run's receipt names as the
+// judge of its laws: the evaluator, spelled as its verdict lines mark it
+// (testexec.EvaluatedMark). Stage 0's compiled runner writes "go"; a second
+// self-hosted route (the native test image, ERGO-TEST-EMITTED-RUNS-ONE-NATIVE-TEST-IMAGE)
+// names itself here when it judges laws.
+let testReceiptTarget = "evaluated"
+
+// testCmdImageReceiptTarget is the route a --emitted run's receipt names as
+// the judge of its laws: the native test image.
+let testCmdImageReceiptTarget = "native"
+
+// receiptPathOf is where a run of n packages writes pkgPath's receipt, as
+// stage 0 places it: the --receipt path itself for one package, else
+// <path>/<package path>.json; "" when no receipt is asked for.
+func receiptPathOf(receipt string, n int, pkgPath string) string {
+	if receipt == "" || n == 1 {
+		return receipt
+	}
+	filepath.Join([]string{receipt, pkgPath + ".json"})
+}
+
+// writeReceipt writes text at path, its folder made first; it is the
+// failure's message, or "" when the receipt is written.
+func writeReceipt(path string, text string) string needs fs.Writes {
+	let dir = filepath.Dir(path)
+	if dir != "" && dir != "." {
+		fs.Writes.MkdirAll(dir) catch {
+		case fs.Denied | fs.Failed:
+			return dir + ": cannot create receipt directory"
+		}
+	}
+	fs.Writes.WriteFile(path, text) catch {
+	case fs.NotFound as nf:
+		return nf.Path + ": not found"
+	case fs.Denied as dn:
+		return dn.Path + ": permission denied"
+	case fs.Failed as ff:
+		return ff.Path + ": " + ff.Reason
+	}
+	""
+}
+
+// receiptEntriesOf is the receipt entry of each law verdict line of a
+// package's evaluated output, in the order printed: "ok law X (N cases)" is
+// tested with N cases, "ok law X (proved: ...)" proved with its cases, and
+// "FAIL law X (C): ..." refuted at C's case with C, its shrunk-from part
+// dropped, as its counterexample (stage 0's $Record). A test's line and a
+// continuation line are no law run's.
+func receiptEntriesOf(stdout string) []testexec.LawReceiptEntry {
+	let mut out = []testexec.LawReceiptEntry{}
+	for raw in strings.Split(stdout, "\n") {
+		let line = strings.TrimSuffix(raw, testexec.EvaluatedMark())
+		if strings.HasPrefix(line, "ok law ") {
+			out = out.Append(okReceiptEntry(line[3:line.Len()]))
+		} else if strings.HasPrefix(line, "FAIL law ") {
+			out = out.Append(failReceiptEntry(line[5:line.Len()]))
+		} else if strings.HasPrefix(line, "skip law ") {
+			out = out.Append(skipReceiptEntry(line[5:line.Len()]))
+		}
+	}
+	out
+}
+
+func skipReceiptEntry(rest string) testexec.LawReceiptEntry {
+	match strings.Cut(rest, ": ") {
+	case option.Some[strings.Halves] as h:
+		testexec.LawReceiptEntry{Run: h.Value.Before, Status: "skipped", Cases: -1, Why: h.Value.After, Counterexample: ""}
+	case option.None:
+		testexec.LawReceiptEntry{Run: rest, Status: "skipped", Cases: -1, Why: "", Counterexample: ""}
+	}
+}
+
+// okReceiptEntry is the entry of a held law's line after "ok ".
+func okReceiptEntry(rest string) testexec.LawReceiptEntry {
+	let open = strings.Index(rest, " (")
+	if open < 0 || !strings.HasSuffix(rest, ")") {
+		return testexec.LawReceiptEntry{Run: rest, Status: "tested", Cases: 1, Why: "", Counterexample: ""}
+	}
+	let run = rest[0:open]
+	let paren = rest[open+2 : rest.Len()-1]
+	if strings.HasPrefix(paren, "proved: ") {
+		let n = strings.TrimSuffix(strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(paren, "proved: "), "all "), " cases"), " case")
+		return testexec.LawReceiptEntry{Run: run, Status: "proved", Cases: leadingCount(n), Why: "", Counterexample: ""}
+	}
+	if strings.HasPrefix(paren, "tested: ") {
+		return testexec.LawReceiptEntry{Run: run, Status: "tested", Cases: -1, Why: "", Counterexample: ""}
+	}
+	testexec.LawReceiptEntry{Run: run, Status: "tested", Cases: leadingCount(paren), Why: "", Counterexample: ""}
+}
+
+// failReceiptEntry is the entry of a refuted law's line after "FAIL ".
+func failReceiptEntry(rest string) testexec.LawReceiptEntry {
+	let open = strings.Index(rest, " (")
+	let colon = strings.Index(rest, ": ")
+	if open < 0 || (colon >= 0 && colon < open) {
+		let run = if colon < 0 { rest } else { rest[0:colon] }
+		return testexec.LawReceiptEntry{Run: run, Status: "refuted", Cases: -1, Why: "", Counterexample: ""}
+	}
+	let close = strings.Index(rest, "): ")
+	let end = if close > open { close } else { rest.Len() - 1 }
+	let mut ce = rest[open+2 : end]
+	let shrunk = strings.Index(ce, "; shrunk from")
+	if shrunk >= 0 {
+		ce = ce[0:shrunk]
+	}
+	testexec.LawReceiptEntry{Run: rest[0:open], Status: "refuted", Cases: leadingCount(strings.TrimPrefix(ce, "case ")), Why: "", Counterexample: ce}
+}
+
+// leadingCount is the decimal number s starts with, or -1 when it starts
+// with none.
+func leadingCount(s string) int {
+	let mut n = 0
+	let mut i = 0
+	for i < s.Len() && s[i] >= '0' && s[i] <= '9' {
+		n = n*10 + int(s[i]-'0')
+		i = i + 1
+	}
+	if i == 0 { -1 } else { n }
+}
+
+// receiptRead is a test receipt as std/json reads it back.
+type receiptRead {
+	Schema   int,
+	Source   string,
+	Revision string,
+	Seed     uint64,
+	Target   string,
+	Laws     []receiptLawRead,
+}
+
+// receiptLawRead is one law run of a receiptRead.
+type receiptLawRead {
+	Run            string,
+	Status         string,
+	Cases          json.Optional[int],
+	Counterexample json.Optional[string],
+}
+
+// TestReceiptRecordsTheRunsVerdicts: the receipt "ergo test --receipt FILE"
+// writes from a run's printed output (receiptEntriesOf, then
+// testexec.FormatLawReceiptJSON, as runTests does) is stage 0's schema-1
+// receipt: the source and seed the run was given, the evaluator as its
+// target, and one entry for each law the run judged, in the order it
+// printed them, keyed by the printed label with the printed verdict (a
+// FAIL line is refuted, with its counterexample); a test's line and a
+// continuation line add none. The printed lines are the evaluator's
+// (compiler/eval/verdict.ergo pins their text), so the law is decided at
+// check time: driving Dispatch here ran the self-hosted compiler inside
+// the check-time evaluator, past its step budget, and only a cold build of
+// this package with a Go toolchain could decide it.
+law TestReceiptRecordsTheRunsVerdicts(fail bool, held uint8) {
+	let n = 1 + int(held%uint8(3))
+	let mark = testexec.EvaluatedMark()
+	let mut printed = "ok TestSetup" + mark + "\n"
+	let mut names = []string{}
+	for k in 0..n {
+		let name = "Holds" + strconv.Itoa(k)
+		names = names.Append(name)
+		printed = printed + "ok law " + name + " (100 cases)" + mark + "\n"
+	}
+	if fail {
+		names = names.Append("Small")
+		printed = printed + "FAIL law Small (case 3 of 100, seed 7, size 0: x = 250; shrunk from: x = 900)" + mark + "\n    x < 250 is false\n"
+	}
+	printed = printed + "FAIL\n"
+	let text = testexec.FormatLawReceiptJSON("./pkg", "rev", uint64(7), testReceiptTarget, receiptEntriesOf(printed))
+	let r = json.Decode(json.Codec[receiptRead]{MaxBytes: 0, MaxDepth: 0}, text) catch {
+	case _:
+		return false
+	}
+	if r.Schema != 1 || r.Source != "./pkg" || r.Seed != uint64(7) || r.Target != testReceiptTarget || r.Revision != "rev" || r.Laws.Len() != names.Len() {
+		return false
+	}
+	for i, name in names {
+		let e = r.Laws[i]
+		let refuted = fail && i == names.Len()-1
+		if e.Run != "law "+name {
+			return false
+		}
+		if refuted && (e.Status != "refuted" || json.OptionOf(e.Counterexample) == option.None) {
+			return false
+		}
+		if !refuted && (e.Status != "tested" || json.OptionOf(e.Cases) != option.Some{Value: 100}) {
+			return false
+		}
+	}
+	true
+}
+
 // compiledTierFlag is the first flag of opts that bin/ergo answers only
 // with its compiled test binary (cmd/ergo/evaluated.go evaluatedTestRun),
 // or "".
 func compiledTierFlag(opts TestOptions) string {
-	if opts.Emitted {
-		return "--emitted"
-	}
-	if opts.SkipLaw != "" {
-		return "--skip-law"
-	}
-	if opts.Filter != "" {
-		return "--filter"
-	}
-	if opts.Skip != "" {
-		return "--skip"
-	}
-	if opts.Debug {
-		return "--debug"
-	}
-	if opts.Receipt != "" {
-		return "--receipt"
-	}
-	if opts.Work {
-		return "-work"
-	}
 	if opts.States > 0 {
 		return "--states"
 	}
@@ -507,44 +922,260 @@ func compiledTierFlag(opts TestOptions) string {
 	""
 }
 
-func declaredVerdictNames(obs testexec.ObligationStore, pkgID uint32, sel testexec.EvalSelection) []string {
+func declaredVerdictNames(obs testexec.ObligationStore, pkgID uint32, sel testexec.EvalSelection, pats testexec.EvalPatterns) []string {
 	let mut out = []string{}
 	for id in testexec.PackageObligationIDs(obs, pkgID) {
 		let name = testexec.LabelAt(obs, id)
-		if testexec.SelectsLine(sel, name) {
+		if testexec.SelectsLine(sel, pats, name) {
 			out = out.Append(name)
 		}
 	}
 	out
 }
 
-func storedCaseNames(path string) Map[string, bool] needs fs.Files {
-	let text = fs.Files.ReadFile(path) catch {
-	case fs.NotFound | fs.Denied | fs.Failed:
-		return Map[string, bool]{}
+// storedName is the ergo.cases key name of an obligation's verdict name w: a
+// law's "law " prefix dropped and each space of its label as "/", as the case
+// ledger writes it ("law Store.Put for Mem" is "Store.Put/for/Mem").
+func storedName(w string) string {
+	strings.ReplaceAll(strings.TrimPrefix(w, "law "), " ", "/")
+}
+
+// storedCasesOf reads the stored property tapes of ergo.cases at path for the
+// obligations want names, keyed by their verdict names, in stored order, with
+// the case ledger's own parser (a malformed line is its CaseFormatError; a
+// missing file is no store and has no tapes, but a file that exists and cannot
+// be read refuses, naming its path and the failure). A tape is the obligation's only
+// under an exact key: the package under test's PropertyKey(pkgPath, name), or
+// failing that PropertyKey("main", name), the key bin/ergo's writer gives
+// every tape it stores for the package it tests. No other name's tape is read.
+func storedCasesOf(path string, pkgPath string, want []string) (Map[string, []eval.StoredCase], string) needs fs.Files {
+	let mut out = Map[string, []eval.StoredCase]{}
+	let mut sc = lawledger.NewScratch()
+	let table = lawledger.ReadCasesFile(path, &sc) catch {
+	case lawledger.CaseFormatError as ce:
+		return (out, ce.Message)
+	case fs.NotFound:
+		return (out, "")
+	case fs.Denied as dn:
+		return (out, "ergo.cases: cannot read " + dn.Path + ": permission denied")
+	case fs.Failed as ff:
+		return (out, "ergo.cases: cannot read " + ff.Path + ": " + ff.Reason)
 	}
-	let mut out = Map[string, bool]{}
-	for line in strings.Split(text, "\n") {
-		let words = strings.Fields(line)
-		if words.Len() >= 2 && words[0] == "property" {
-			let key = words[1]
-			let dot = strings.Index(key, ".")
-			out[if dot >= 0 { key[dot+1 : key.Len()] } else { key }] = true
+	for w in want {
+		let name = storedName(w)
+		let mut samples = lawledger.ForProperty(table, lawledger.PropertyKey(pkgPath, name))
+		if samples.Len() == 0 {
+			samples = lawledger.ForProperty(table, lawledger.PropertyKey("main", name))
+		}
+		if samples.Len() == 0 {
+			continue
+		}
+		let mut list = []eval.StoredCase{}
+		for s in samples {
+			// Stale is bin/ergo's "stored digest != the obligation's digest";
+			// with no reach digest here a stale tape's text differs, not its verdict.
+			list = list.Append(eval.StoredCase{Tape: s.Tape, Stale: false, Line: s.Line})
+		}
+		out[w] = list
+	}
+	(out, "")
+}
+
+// storedTapeName is a drawn string as a case-key name: its letters, digits and
+// underscores, after "L" (an empty draw is still a name, and no drawn space or
+// dot can split an ergo.cases line's fields).
+func storedTapeName(drawn string) string {
+	let mut b = strings.NewBuilder()
+	b.WriteString("L")
+	for i in 0..drawn.Len() {
+		let c = drawn[i]
+		if (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 95 {
+			b.WriteString(drawn[i : i+1])
+		}
+	}
+	b.String()
+}
+
+// storedTapeIs reports whether cases is exactly the one stored case whose tape
+// is tape.
+func storedTapeIs(cases []eval.StoredCase, tape []uint64) bool {
+	cases.Len() == 1 && slices.Equal(cases[0].Tape, tape)
+}
+
+// StoredTapesBelongToTheirObligation: storedCasesOf reads a tape only under the
+// obligation's own exact key, so a file holding tapes for a top-level law N, a
+// suite member S.N and another package q's N hands each obligation its own tape
+// and never another's (a bare <name> or a .<name> suffix would).
+law StoredTapesBelongToTheirObligation(drawn string) {
+	let n = storedTapeName(drawn)
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws") catch {
+	case fs.Denied | fs.Failed:
+		assert false
+	}
+	let text = "property main." + n + " tape h1:AAAA 0,1\n" + "property main.S." + n + " tape h1:AAAA 0,2\n" + "property q." + n + " tape h1:AAAA 0,3\n"
+	mem.WriteFile("/ws/ergo.cases", text) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+	}
+	let (top, member, other, q, fallback, bad) = with context {
+		fs.Files:  mem,
+		fs.Writes: mem,
+	} {
+		let (t, bt) = storedCasesOf("/ws/ergo.cases", "main", []string{"law " + n})
+		let (m, bm) = storedCasesOf("/ws/ergo.cases", "main", []string{"law S." + n})
+		let (o, bo) = storedCasesOf("/ws/ergo.cases", "main", []string{"law q." + n})
+		let (qq, bq) = storedCasesOf("/ws/ergo.cases", "q", []string{"law " + n})
+		let (f, bf) = storedCasesOf("/ws/ergo.cases", "sample/stored", []string{"law " + n})
+		(t, m, o, qq, f, bt + bm + bo + bq + bf)
+	}
+	assert bad == ""
+	assert storedTapeIs(storedCasesFor(top, "law "+n), []uint64{uint64(0), uint64(1)})
+	assert storedTapeIs(storedCasesFor(member, "law S."+n), []uint64{uint64(0), uint64(2)})
+	assert storedCasesFor(other, "law q."+n).Len() == 0
+	assert storedTapeIs(storedCasesFor(q, "law "+n), []uint64{uint64(0), uint64(3)})
+	assert storedTapeIs(storedCasesFor(fallback, "law "+n), []uint64{uint64(0), uint64(1)})
+	true
+}
+
+// UnreadableStoredCasesRefuse: only a missing ergo.cases is "no store" (no
+// tapes, no refusal); a store that exists and cannot be read refuses, naming
+// the path and the failure, so its stored counterexamples are never passed
+// over as if it held none.
+law UnreadableStoredCasesRefuse(denied bool) {
+	let path = "/ws/ergo.cases"
+	let kind = if denied { "permission denied" } else { "is a directory" }
+	let (tapes, bad) = with context {
+		fs.Files: unreadableCases{denied: denied, reason: "is a directory"},
+	} {
+		storedCasesOf(path, "main", []string{"law Small"})
+	}
+	let (missing, none) = with context {
+		fs.Files: fstest.NewMemory(),
+	} {
+		storedCasesOf(path, "main", []string{"law Small"})
+	}
+	strings.Contains(bad, path) && strings.Contains(bad, kind) && storedCasesFor(tapes, "law Small").Len() == 0 && none == "" && storedCasesFor(missing, "law Small").Len() == 0
+}
+
+// storedCasesFor is the stored cases m keeps for the obligation w, none when it
+// keeps none.
+func storedCasesFor(m Map[string, []eval.StoredCase], w string) []eval.StoredCase {
+	match m.Get(w) {
+	case option.Some{Value: list}:
+		list
+	case option.None:
+		[]eval.StoredCase{}
+	}
+}
+
+// secondTierNames is the verdict line names of the obligations u leaves
+// undecided: u.Name and the name before ": " in each of u.Others.
+func secondTierNames(u testexec.Undecided) []string {
+	let mut out = []string{}
+	if u.Name != "" {
+		out = out.Append(u.Name)
+	}
+	for o in u.Others {
+		match strings.Cut(o, ": ") {
+		case option.Some[strings.Halves] as h:
+			if h.Value.Before != "" {
+				out = out.Append(h.Value.Before)
+			}
+		case option.None:
+			out = out.Append(o)
 		}
 	}
 	out
 }
 
-func firstStored(stored Map[string, bool], want []string) string {
-	for w in want {
-		let title = if strings.HasPrefix(w, "law ") { w[4:w.Len()] } else { w }
-		let sp = strings.Index(title, " ")
-		let bare = if sp >= 0 { title[0:sp] } else { title }
-		if stored.Get(bare) != option.None || stored.Get(title) != option.None {
-			return w
+// secondTierFilter is the -k pattern that selects exactly names.
+func secondTierFilter(names []string) string {
+	let mut parts = []string{}
+	for n in names {
+		parts = parts.Append(secondTierEscape(n))
+	}
+	"^(?:" + strings.Join(parts, "|") + ")$"
+}
+
+// secondTierEscape escapes the regular-expression metacharacters of s.
+func secondTierEscape(s string) string {
+	let special = "\\\\.+*?()|[]{}^$"
+	let mut b = strings.NewBuilder()
+	for i in 0..s.Len() {
+		let c = s[i : i+1]
+		if strings.Contains(special, c) {
+			b.WriteString("\\")
+		}
+		b.WriteString(c)
+	}
+	b.String()
+}
+
+// secondTierMerge is the evaluated decided lines followed by the runner's
+// verdict lines, without the runner's own summary line.
+func secondTierMerge(decided string, runnerOut string) string {
+	let trimmed = strings.TrimSuffix(runnerOut, "\n")
+	let lines = strings.Split(trimmed, "\n")
+	let last = if lines.Len() > 0 { lines[lines.Len()-1] } else { "" }
+	let hasSummary = strings.HasPrefix(last, "PASS (") || strings.HasPrefix(last, "FAIL (")
+	let n = if hasSummary { lines.Len() - 1 } else { lines.Len() }
+	let mut out = decided
+	for i in 0..n {
+		out = out + lines[i] + "\n"
+	}
+	out
+}
+
+// secondTierCounts counts the passed, failed (including refused or
+// disagreeing) and skipped verdict lines of body.
+func secondTierCounts(body string) (int, int, int) {
+	let mut passed = 0
+	let mut failed = 0
+	let mut skipped = 0
+	for line in strings.Split(body, "\n") {
+		if strings.HasPrefix(line, "ok ") {
+			passed = passed + 1
+		} else if strings.HasPrefix(line, "FAIL ") || strings.HasPrefix(line, "DISAGREE ") || strings.HasPrefix(line, "REFUSED ") {
+			failed = failed + 1
+		} else if strings.HasPrefix(line, "skip law ") {
+			skipped = skipped + 1
 		}
 	}
-	""
+	(passed, failed, skipped)
+}
+
+// secondTierSummary is the run's PASS or FAIL summary line.
+func secondTierSummary(passed int, failed int, skipped int) string {
+	let total = passed + failed
+	let skipSuffix = if skipped > 0 { ", " + strconv.Itoa(skipped) + " skipped" } else { "" }
+	if failed > 0 {
+		"FAIL (" + strconv.Itoa(failed) + " of " + strconv.Itoa(total) + " tests" + skipSuffix + ")"
+	} else {
+		"PASS (" + strconv.Itoa(total) + " tests" + skipSuffix + ")"
+	}
+}
+
+// secondTierRefusedOutcome is the refusal of a package the evaluator left
+// undecided and the nb2 runner refused too, with the runner's reason.
+func secondTierRefusedOutcome(label string, timingKey string, u testexec.Undecided, why string) testexec.PackageOutcome {
+	let what = if u.Name != "" { u.Name + ": " } else { "" }
+	let mut more = ""
+	for o in u.Others {
+		more = more + "ergo test: " + label + ": refused: " + o + "\n"
+	}
+	testexec.PackageOutcome{
+		Label:      label,
+		TimingKey:  timingKey,
+		Passed:     0,
+		Failed:     0,
+		Skipped:    0,
+		ExitCode:   2,
+		DurationMs: int64(0),
+		Replays:    []string{},
+		Stdout:     u.Decided,
+		Stderr:     "ergo test: " + label + ": refused: " + what + u.Reason + "; the nb2 runner also refused: " + why + "\n" + more,
+	}
 }
 
 func refusedOutcome(label string, timingKey string, u testexec.Undecided) testexec.PackageOutcome {
@@ -601,10 +1232,11 @@ func runTestIn(mem fstest.Memory, args []string) (int, string, string) {
 	let out = io.NewRecorder()
 	let errs = io.NewRecorder()
 	let code = with context {
-		fs.Files:  mem,
-		fs.Writes: mem,
-		io.Stdout: out,
-		io.Stderr: errs,
+		fs.Files:    mem,
+		fs.Writes:   mem,
+		exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
+		io.Stdout:   out,
+		io.Stderr:   errs,
 	} {
 		RunTestExec(args, "/ws", []string{}, "")
 	}
@@ -671,25 +1303,366 @@ test TestCmdRunsBodiesAndRefusesTheCompiledTier {
 	assert errNoLaw == "error: no law Nope\n"
 
 	mem.MkdirAll("/ws/stored") catch { case fs.Denied | fs.Failed: assert false }
-	mem.WriteFile("/ws/stored/s.ergo", "law Small(x uint8) {\n\tx < uint8(250)\n}\n") catch {
+	mem.WriteFile("/ws/stored/s.ergo", "law Small(x int) {\n\tx < 250\n}\n") catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 	}
-	mem.WriteFile("/ws/ergo.cases", "property main.Small tape h1:AAAA fa\n") catch {
+	mem.WriteFile("/ws/ergo.cases", "property main.Small tape h1:AAAA 0,fa\n") catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 	}
 	let (codeStored, outStored, errStored) = runTestIn(mem, []string{"./stored"})
-	assert codeStored == 2 && outStored == ""
-	assert strings.Contains(errStored, "refused: law Small: ergo.cases holds a stored case for it")
+	assert codeStored == 1
+	assert strings.Contains(outStored, "FAIL law Small (case 0, stored case: x = 250)")
+	assert errStored == "error: 1 of 1 tests failed\n"
 
-	let (codeEmit, _, errEmit) = runTestIn(mem, []string{"./pkg", "--emitted"})
-	assert codeEmit == 2
-	assert strings.Contains(errEmit, "--emitted needs the compiled test runner")
+	let (codeStates, _, errStates) = runTestIn(mem, []string{"./pkg", "--states", "2"})
+	assert codeStates == 2
+	assert strings.Contains(errStates, "--states needs the compiled test runner")
 
 	let (codeBadFilter, _, _) = runTestIn(mem, []string{"./pkg", "-k", "[invalid"})
 	assert codeBadFilter == 2
 
 	let (codeUnmatched, _, _) = runTestIn(mem, []string{"./pkg", "--filter", "Nope"})
 	assert codeUnmatched == 1
+}
+
+let testCmdImageHost = context needs os.TestAmbient {
+	fs.Files:    fs.NewTestHost(),
+	fs.Writes:   fs.NewTestHost(),
+	exec.Runner: exec.NewTestHost(),
+	os.Self:     os.NewTestHost(),
+}
+
+// testCmdEmittedProbe writes a package of a passing test, a failing
+// assert and a holding law and runs the self-hosted `ergo test ./pkg
+// --emitted` over it in the test's folder: "" when it exits 1 with stage
+// 0's three verdict lines and its FAIL summary, else what differed.
+func testCmdEmittedProbe() string needs fs.Files | fs.Writes | exec.Runner | os.Self {
+	let dir = os.Self.HomeDir() catch {
+	case os.NoDir:
+		return "no home dir"
+	}
+	let ws = dir + "/ws"
+	fs.Writes.MkdirAll(ws + "/pkg") catch {
+	case fs.Denied | fs.Failed:
+		return "mkdir " + ws
+	}
+	fs.Writes.WriteFile(ws+"/ergo.mod", "module sample\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return "write ergo.mod"
+	}
+	let src = "func two() int {\n\t2\n}\n\ntest Passes {\n\tassert 1 == 1\n}\n\ntest Fails {\n\tassert two() == 1\n}\n\nlaw Holds(b bool) {\n\tb || !b\n}\n"
+	fs.Writes.WriteFile(ws+"/pkg/p.ergo", src) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return "write p.ergo"
+	}
+	let out = io.NewRecorder()
+	let errs = io.NewRecorder()
+	let environ = []string{"ERGO_CACHE=" + dir + "/cache", "HOME=" + dir, "PATH=/usr/bin:/bin"}
+	let code = with context { io.Stdout: out, io.Stderr: errs } {
+		RunTestExec([]string{"./pkg", "--emitted", "-work"}, ws, environ, "")
+	}
+	let stdout = out.Text()
+	let lines = strings.Split(strings.TrimSuffix(stdout, "\n"), "\n")
+	if code != 1 {
+		return "exit \(code), want 1; stdout \(strconv.Quote(stdout)) stderr \(strconv.Quote(errs.Text()))"
+	}
+	if lines.Len() != 4 || lines[0] != "ok Passes" || !strings.HasPrefix(lines[1], "FAIL Fails: assert failed at ") || lines[2] != "ok law Holds (proved: all 2 cases)" || lines[3] != "FAIL (1 of 3 tests)" {
+		return "stdout \(strconv.Quote(stdout)) stderr \(strconv.Quote(errs.Text()))"
+	}
+	let stderr = errs.Text()
+	if !strings.Contains(stderr, "error: 1 of 3 tests failed") {
+		return "stderr \(strconv.Quote(stderr))"
+	}
+	let work = testCmdWorkFolder(stderr)
+	if work == "" {
+		return "stderr has no WORK= line: \(strconv.Quote(stderr))"
+	}
+	let names = fs.Files.ReadDir(work) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return "cannot read work folder \(work)"
+	}
+	if names.Len() == 0 {
+		return "work folder \(work) holds no test image"
+	}
+	""
+}
+
+// testCmdWorkFolder is the folder -work prints on standard error, or "" when
+// no line names one.
+func testCmdWorkFolder(stderr string) string {
+	for raw in strings.Split(stderr, "\n") {
+		if strings.HasPrefix(raw, "WORK=") {
+			return strings.TrimPrefix(raw, "WORK=")
+		}
+	}
+	""
+}
+
+// EmittedRunsOneNativeTestImage: `ergo test ./pkg --emitted -work` links
+// the package's tests and laws into native test images under its cache
+// root, runs each through the command's exec.Runner, prints stage 0's
+// verdict lines for a passing test, a failing assert and a holding law
+// (the three lines unmarked and its FAIL summary) with exit 1, and keeps
+// the work folder, which holds the test images the link wrote. It builds
+// and runs a native image, so it is a full-tier test: the in-process
+// check cannot lower and run the image (the claim is the image's exit
+// status and first stderr line as the verdict), and every image runs
+// under RunAssertsNative's and RunNative's 256 MiB kernel prlimit bound.
+test EmittedRunsOneNativeTestImage {
+	let rep = with testCmdImageHost { testCmdEmittedProbe() }
+	assert rep == ""
+}
+
+// runTestDispatchIn runs one ergo command through Dispatch in memory workDir
+// /ws, returning its exit and standard output and error.
+func runTestDispatchIn(mem fstest.Memory, args []string) (int, string, string) {
+	let out = io.NewRecorder()
+	let errs = io.NewRecorder()
+	let code = with context {
+		fs.Files:  mem,
+		fs.Writes: mem,
+		io.Stdout: out,
+		io.Stderr: errs,
+		io.Stdin:  io.NewInput(""),
+	} {
+		Dispatch(args, "/ws", []string{})
+	}
+	(code, out.Text(), errs.Text())
+}
+
+// WhatTheEvaluatorRefusesTheNb2RunnerAnswers: ergo test answers through
+// the nb2 runner the obligations the evaluator leaves undecided - a member
+// law on an operation type and a law calling an effectful function - while
+// the evaluator's decided plain test is not run again; every obligation
+// gets exactly one verdict line and the run exits 0.
+law WhatTheEvaluatorRefusesTheNb2RunnerAnswers(shape uint8) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/pkg") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let k = strconv.Itoa(int(shape) % 8)
+	let src = "type Box {\n\tSize() int,\n\n\tlaw SizeIsPositive() { Size() > 0 },\n}\n\ntype One {} implements Box\n\nfunc Size(_ One) int { 1 }\n\nfunc Touch() int needs Box { Box.Size() }\n\nlaw TouchKeepsPositive() {\n\twith context { Box: One } {\n\t\tTouch() > 0\n\t}\n}\n\ntest Plain {\n\tassert " + k + " == " + k + "\n}\n"
+	mem.WriteFile("/ws/pkg/p.ergo", src) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let (code, out, _) = runTestDispatchIn(mem, []string{"test", "./pkg"})
+	if code != 0 {
+		return false
+	}
+	let lines = topVerdictLines(out)
+	if lines.Len() != 4 {
+		return false
+	}
+	let mut plain = 0
+	let mut member = 0
+	let mut eff = 0
+	let mut summary = ""
+	for line in lines {
+		if line == "ok Plain (evaluated)" {
+			plain = plain + 1
+		} else if strings.HasPrefix(line, "ok law Box.SizeIsPositive") && !strings.Contains(line, "(evaluated)") {
+			member = member + 1
+		} else if strings.HasPrefix(line, "ok law TouchKeepsPositive") && !strings.Contains(line, "(evaluated)") {
+			eff = eff + 1
+		} else if strings.HasPrefix(line, "PASS (") {
+			summary = line
+		}
+	}
+	plain == 1 && member == 1 && eff == 1 && summary == "PASS (3 tests)"
+}
+
+// ARefinementsLawIsAnsweredByName: a refinement `type Count int where P`
+// declares the law CountWhere, and ergo test answers it under that name, as
+// stage 0 does: "ok law CountWhere (100 cases)" (the evaluator's tier mark
+// after it), exit 0.
+test ARefinementsLawIsAnsweredByName {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/pkg") catch {
+	case fs.Denied | fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/ws/pkg/p.ergo", "type Count int where 0 <= it && it <= 1000\n\ntest One {\n\tassert 1 == 1\n}\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+	}
+	let (code, out, _) = runTestDispatchIn(mem, []string{"test", "./pkg"})
+	assert strings.Contains("\n"+out, "\nok law CountWhere (100 cases)")
+	assert code == 0
+}
+
+// okVerdictNames is the name of each passing verdict line of out, the
+// "(evaluated)"/"(proved: ...)" suffix dropped.
+func okVerdictNames(out string) []string {
+	let mut names = []string{}
+	for line in strings.Split(out, "\n") {
+		if !strings.HasPrefix(line, "ok ") {
+			continue
+		}
+		let mut name = line[3:line.Len()]
+		let sp = strings.Index(name, " (")
+		if sp >= 0 {
+			name = name[0:sp]
+		}
+		names = names.Append(name)
+	}
+	names
+}
+
+// FilterFlagsSelectWhatTheEvaluatorRuns: -k, --skip and --skip-law select the
+// tests and laws the evaluator runs, by a regular-expression match in the
+// qualified title or the "test Name"/"law Title" selection string (an exact
+// title also selects), and the run exits 0: -k and test-skipping --skip print
+// only the selected verdict lines, while --skip-law (and --skip when it names
+// one law) also prints "skip law <Title>: --skip-law" and ", 1 skipped" in the
+// summary. --skip-law never skips a test.
+law FilterFlagsSelectWhatTheEvaluatorRuns(pick uint8) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/pkg") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/pkg/p.ergo", "test Alpha {\n\tassert 1 == 1\n}\n\ntest Beta {\n\tassert 2 == 2\n}\n\nlaw Gamma(x bool) {\n\tx == x\n}\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let names = []string{"Alpha", "Beta", "Gamma"}
+	let name = names[int(pick)%names.Len()]
+	let one = if name == "Gamma" { []string{"law Gamma"} } else { []string{name} }
+	let without = if name == "Alpha" {
+		[]string{"Beta", "law Gamma"}
+	} else if name == "Beta" {
+		[]string{"Alpha", "law Gamma"}
+	} else {
+		[]string{"Alpha", "Beta"}
+	}
+	let skipLaw = if name == "Gamma" { without } else { []string{"Alpha", "Beta", "law Gamma"} }
+	let cases = [][]string{
+		[]string{"test", "./pkg", "-k", name},
+		[]string{"test", "./pkg", "--skip", name},
+		[]string{"test", "./pkg", "--skip-law", name},
+	}
+	let want = [][]string{one, without, skipLaw}
+	let mut i = 0
+	for args in cases {
+		let (code, out, _) = runTestDispatchIn(mem, args)
+		if code != 0 {
+			return false
+		}
+		if strings.Join(okVerdictNames(out), ",") != strings.Join(want[i], ",") {
+			return false
+		}
+		let expectSkip = name == "Gamma" && i > 0
+		if expectSkip {
+			if !strings.Contains(out, "skip law Gamma: --skip-law\n") || !strings.Contains(out, ", 1 skipped)\n") {
+				return false
+			}
+		} else if strings.Contains(out, "skip law ") || strings.Contains(out, " skipped") {
+			return false
+		}
+		i = i + 1
+	}
+	true
+}
+
+// topVerdictLines returns the non-empty, non-indented lines of out (verdicts,
+// skip lines, and summary line).
+func topVerdictLines(out string) []string {
+	let mut lines = []string{}
+	for line in strings.Split(out, "\n") {
+		if line == "" || strings.HasPrefix(line, "\t") {
+			continue
+		}
+		lines = lines.Append(line)
+	}
+	lines
+}
+
+// SkipLawReportsItsSkip: --skip-law NAME prints "skip law NAME: --skip-law"
+// in that law's place among the verdict lines and adds ", 1 skipped" to the
+// summary on both PASS and FAIL; a run without --skip-law prints neither.
+law SkipLawReportsItsSkip(testFail bool, failFirst bool, pick uint8) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/pkg") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let testBody = if testFail { "\tassert 1 == 2\n" } else { "\tassert 1 == 1\n" }
+	let firstBody = if failFirst { "\tx && !x\n" } else { "\tx == x\n" }
+	let secondBody = if failFirst { "\tx == x\n" } else { "\tx && !x\n" }
+	let src = "test Alpha {\n" + testBody + "}\n\nlaw FirstLaw(x bool) {\n" + firstBody + "}\n\nlaw SecondLaw(x bool) {\n" + secondBody + "}\n\nlaw ThirdLaw(x bool) {\n\tx || !x\n}\n"
+	mem.WriteFile("/ws/pkg/p.ergo", src) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let names = []string{"FirstLaw", "SecondLaw", "ThirdLaw"}
+	let skipName = names[int(pick)%names.Len()]
+	let (code, out, errs) = runTestIn(mem, []string{"./pkg", "--fresh", "--skip-law", skipName})
+	let failingLaw = if failFirst { "FirstLaw" } else { "SecondLaw" }
+	let failCount = (if testFail { 1 } else { 0 }) + (if skipName != failingLaw { 1 } else { 0 })
+	let wantCode = if failCount > 0 { 1 } else { 0 }
+	if code != wantCode {
+		return false
+	}
+	let lines = topVerdictLines(out)
+	if lines.Len() != 5 {
+		return false
+	}
+	let alphaPrefix = if testFail { "FAIL Alpha: " } else { "ok Alpha " }
+	if !strings.HasPrefix(lines[0], alphaPrefix) {
+		return false
+	}
+	for idx in 0..names.Len() {
+		let lname = names[idx]
+		let line = lines[1+idx]
+		if lname == skipName {
+			if line != "skip law "+lname+": --skip-law" {
+				return false
+			}
+		} else if lname == failingLaw {
+			if !strings.HasPrefix(line, "FAIL law "+lname+" ") {
+				return false
+			}
+		} else {
+			if !strings.HasPrefix(line, "ok law "+lname+" ") {
+				return false
+			}
+		}
+	}
+	let wantSummary = if failCount > 0 {
+		"FAIL (" + strconv.Itoa(failCount) + " of 3 tests, 1 skipped)"
+	} else {
+		"PASS (3 tests, 1 skipped)"
+	}
+	if lines[4] != wantSummary {
+		return false
+	}
+	if failCount > 0 && !strings.Contains(errs, "error: "+strconv.Itoa(failCount)+" of 3 tests failed") {
+		return false
+	}
+	let (codeFull, outFull, _) = runTestIn(mem, []string{"./pkg", "--fresh"})
+	if codeFull != 1 || strings.Contains(outFull, "skip law ") || strings.Contains(outFull, " skipped") {
+		return false
+	}
+	let fullFail = (if testFail { 1 } else { 0 }) + 1
+	strings.Contains(outFull, "\nFAIL ("+strconv.Itoa(fullFail)+" of 4 tests)\n")
 }

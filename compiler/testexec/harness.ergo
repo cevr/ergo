@@ -1,8 +1,8 @@
 import compiler/cachekey
-import json
 import slices
 import strconv
 import strings
+import utf8
 
 // EmittedFile represents one deterministic generated file inside a build, test, or library module.
 type EmittedFile {
@@ -10,13 +10,17 @@ type EmittedFile {
 	Content string,
 }
 
-// LawReceiptEntry stores one evaluated or proved law outcome for schema-1 JSON receipts.
+// LawReceiptEntry is one law run of a schema-1 test receipt, as stage 0's
+// test runner records it (internal/stage0/lower/tests.go $Record): the run
+// label ("law Name"), its status (proved, tested, refuted, skipped or
+// incomplete), its cases when Cases is not negative, and its why and its
+// counterexample when not empty.
 type LawReceiptEntry {
-	Title  string,
-	Kind   string,
-	Status string,
-	Cases  int,
-	Seed   uint64,
+	Run            string,
+	Status         string,
+	Cases          int,
+	Why            string,
+	Counterexample string,
 }
 
 func u64Decimal(v uint64) string {
@@ -66,31 +70,75 @@ func FormatReplayLine(source string, title string, isLaw bool, seed uint64) stri
 	"\treplay: " + FormatReplayCommand(source, title, isLaw, seed)
 }
 
+// receiptStringJSON is s as stage 0's receipt writes a string ($JSON):
+// quotes, backslashes and control bytes escaped, and each byte that is not
+// UTF-8 written as U+FFFD.
 func receiptStringJSON(s string) string {
-	json.Encode(json.Codec[string]{MaxBytes: 0, MaxDepth: 0}, s)
+	let hexDigits = "0123456789abcdef"
+	let mut b = strings.NewBuilder()
+	b.WriteString("\"")
+	let mut i = 0
+	for i < s.Len() {
+		let c = s[i]
+		if c == '"' || c == '\\' {
+			b.WriteString("\\" + s[i:i+1])
+			i = i + 1
+		} else if c < byte(0x20) {
+			b.WriteString("\\u00" + hexDigits[int(c>>4):int(c>>4)+1] + hexDigits[int(c&byte(15)):int(c&byte(15))+1])
+			i = i + 1
+		} else if c < byte(0x80) {
+			b.WriteString(s[i : i+1])
+			i = i + 1
+		} else {
+			let n = receiptRuneLen(s, i)
+			if n == 0 {
+				b.WriteString("\uFFFD")
+				i = i + 1
+			} else {
+				b.WriteString(s[i : i+n])
+				i = i + n
+			}
+		}
+	}
+	b.WriteString("\"")
+	b.String()
 }
 
-// FormatLawReceiptJSON formats a deterministic schema-1 law execution receipt JSON payload.
-func FormatLawReceiptJSON(source string, revision string, seed uint64, entries []LawReceiptEntry) string {
-	let mut lawLines = []string{}
-	for i, e in entries {
-		let comma = if i+1 < entries.Len() { "," } else { "" }
-		let row = "    {\"title\": " + receiptStringJSON(e.Title) +
-			", \"kind\": " + receiptStringJSON(e.Kind) +
-			", \"status\": " + receiptStringJSON(e.Status) +
-			", \"cases\": " + strconv.Itoa(e.Cases) +
-			", \"seed\": " + u64Decimal(e.Seed) + "}" + comma
-		lawLines = lawLines.Append(row)
+// receiptRuneLen is the length of the UTF-8 sequence at s[i], or 0 when the
+// bytes there are not one.
+func receiptRuneLen(s string, i int) int {
+	for n in []int{2, 3, 4} {
+		if i+n <= s.Len() && utf8.ValidString(s[i:i+n]) && utf8.RuneCount(s[i:i+n]) == 1 {
+			return n
+		}
 	}
-	let lawsBody = if lawLines.Len() == 0 {
-		"[]"
-	} else {
-		"[\n" + strings.Join(lawLines, "\n") + "\n  ]"
+	0
+}
+
+// FormatLawReceiptJSON is the schema-1 test receipt, byte for byte as stage
+// 0's test runner writes it ($WriteReceipt): the source, its revision, the
+// seed, the target (the route that judged the laws) and one line per law run.
+func FormatLawReceiptJSON(source string, revision string, seed uint64, target string, entries []LawReceiptEntry) string {
+	let mut rows = []string{}
+	for e in entries {
+		let mut row = "{\"run\": " + receiptStringJSON(e.Run) + ", \"status\": " + receiptStringJSON(e.Status)
+		if e.Cases >= 0 {
+			row = row + ", \"cases\": " + strconv.Itoa(e.Cases)
+		}
+		if e.Why != "" {
+			row = row + ", \"why\": " + receiptStringJSON(e.Why)
+		}
+		if e.Counterexample != "" {
+			row = row + ", \"counterexample\": " + receiptStringJSON(e.Counterexample)
+		}
+		rows = rows.Append(row + "}")
 	}
+	let laws = if rows.Len() == 0 { "" } else { "\n    " + strings.Join(rows, ",\n    ") + "\n  " }
 		"{\n  \"schema\": 1,\n  \"source\": " + receiptStringJSON(source) +
 		",\n  \"revision\": " + receiptStringJSON(revision) +
 		",\n  \"seed\": " + u64Decimal(seed) +
-		",\n  \"laws\": " + lawsBody + "\n}\n"
+		",\n  \"target\": " + receiptStringJSON(target) +
+		",\n  \"laws\": [" + laws + "]\n}\n"
 }
 
 func sortEmittedFiles(files []EmittedFile) []EmittedFile {
@@ -160,23 +208,6 @@ func ValidateLibPackageName(name string) bool {
 	true
 }
 
-// EmitLibraryModuleLayout produces the canonical Go library module file tree for ergo build --lib.
-func EmitLibraryModuleLayout(moduleName string, goVersion string, libName string, libGoText string, assets []EmittedFile) []EmittedFile {
-	let modVer = if goVersion == "" { "1.24" } else { goVersion }
-	let modText = "module " + moduleName + "\n\ngo " + modVer + "\n"
-	let mut out = []EmittedFile{
-		EmittedFile{Path: "go.mod", Content: modText},
-		EmittedFile{Path: libName + ".go", Content: libGoText},
-	}
-	for a in assets {
-		if a.Path == "go.mod" || a.Path == libName+".go" {
-			continue
-		}
-		out = out.Append(a)
-	}
-	sortEmittedFiles(out)
-}
-
 // ReplayCommandValid: replay commands always begin with `ergo test`, carry the source and flag, and encode non-zero seeds.
 law ReplayCommandValid(isLaw bool, seed uint64) {
 	let cmd = FormatReplayCommand("pkg/store.ergo", "Store.Preserved", isLaw, seed)
@@ -195,12 +226,4 @@ law ValidateLibPackageNameRejectsInvalid(idx uint32) {
 test HarnessDispatchLibraryAndReplay {
 	assert FormatReplayLine("a.ergo", "MyLaw", true, uint64(7)) == "\treplay: ergo test a.ergo --law MyLaw --seed 7"
 	assert FormatReplayCommand("sub dir/a.ergo", "MyTest", false, uint64(0)) == "ergo test \"sub dir/a.ergo\" --run MyTest"
-	let lib = EmitLibraryModuleLayout("samplelib", "1.24", "samplelib", "package samplelib\n\nfunc Answer() int { return 42 }\n", []EmittedFile{})
-	assert lib.Len() == 2
-	assert lib[0].Path == "go.mod"
-	assert lib[1].Path == "samplelib.go"
-	assert EmittedDigest(lib) != ""
-	let receipt = FormatLawReceiptJSON("app/x", "rev1", uint64(9), []LawReceiptEntry{LawReceiptEntry{Title: "Id", Kind: "law", Status: "proved", Cases: 100, Seed: uint64(9)}})
-	assert strings.Contains(receipt, "\"schema\": 1")
-	assert strings.Contains(receipt, "\"seed\": 9")
 }

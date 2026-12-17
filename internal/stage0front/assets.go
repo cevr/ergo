@@ -122,6 +122,27 @@ func (l *loader) mapperImportDiagnostic(meta *assetMeta, impErr error) report.Di
 	return *d
 }
 
+// FileAssetSources returns the absolute paths of the sources a file asset's
+// mapper generated, keyed like SourcePaths' values: the interpreter's text
+// of the package an asset import made (visitAssetImport), under the asset's
+// path with ".ergo" appended. No file holds them on disk, so a reader of the
+// files, ergo fix's, reads none of them: they hold nothing it rewrites.
+func (a Analysis) FileAssetSources() map[string]bool {
+	out := map[string]bool{}
+	if a.program == nil {
+		return out
+	}
+	for _, p := range append([]*loadedPackage{a.program.root}, a.program.imports...) {
+		if p == nil || !p.isAsset {
+			continue
+		}
+		for _, f := range p.files {
+			out[f.abs] = true
+		}
+	}
+	return out
+}
+
 // inModule reports whether path names a package of the program's own module.
 func (l *loader) inModule(path string) bool {
 	return l.module != "" && (path == l.module || strings.HasPrefix(path, l.module+"/"))
@@ -505,8 +526,8 @@ func (l *loader) checkAssetPackage(p *loadedPackage) {
 		syntax: res.GenFile,
 	}}
 	if l.cache != nil {
-		if ckey, cacheable := l.cache.key(l, p, p.path); cacheable {
-			if pkg, ok := l.cache.reuse(l, p, ckey); ok {
+		if ckey, cacheable := l.cache.key(l, p, p.path, checkMode(l.opts, l.cache.legacyOn())); cacheable {
+			if pkg, _, ok := l.cache.reuse(l, p, ckey); ok {
 				pkg.Name = syntax.AssetStem(meta.relPath)
 				if pkg.Derive == nil {
 					pkg.Derive = &check.DeriveRecord{}

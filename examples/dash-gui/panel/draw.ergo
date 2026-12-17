@@ -149,6 +149,17 @@ func Heat(xs []int, lo int, hi int) []int {
 	out
 }
 
+// HeatKeepsItsTopBin: a heat strip's least sample is in its first bin
+// and its greatest in its last: its Bins bins are even, none squeezed
+// away.
+law HeatKeepsItsTopBin(lo int, span int) {
+	let l = lo % 100000
+	let h = l + Bins + ((span%100000)+100000)%100000
+	let top = Heat([]int{h}, l, h)
+	let bottom = Heat([]int{l}, l, h)
+	top[Bins-1] == 1 && bottom[0] == 1
+}
+
 // HeatCountsEverySample: a heat strip's bins add up to its samples.
 law HeatCountsEverySample(xs []int, lo int, span int) {
 	let l = lo % 100000

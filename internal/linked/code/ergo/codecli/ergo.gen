@@ -1,5 +1,5 @@
 kind cli
 generator ergo gen cli
 subject code.Reader
-contract sha256:cbe75f5db457d71f71e9bd831a06cdb2b9f4ab49a5b50745178ebd752e86927e
+contract sha256:34937fbf3d5633eb49ffe6e0721a7d4ef5451dc5368d36ec1b59280eec8dabb1
 digest sha256:61a65b9ba462a5463e0c02243b351ec9f241e8be202ad9afd297ddd2367ff7fa

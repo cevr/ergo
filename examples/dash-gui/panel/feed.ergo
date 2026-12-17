@@ -197,6 +197,62 @@ type Feed machine[State, Event] {
 			true
 		}
 	},
+
+	// GaugeEasesFromShown: a gauge that takes a new sample before
+	// reaching its last target eases from where it is shown at that
+	// frame, not from its last target: the reference model retargets
+	// a gauge at ease(from, to, frame-start) on each frame's samples
+	// (dash-gauge-jumps).
+	law GaugeEasesFromShown(seed int, other int, gap int) {
+		let f = 100 + ((seed%1000)+1000)%1000
+		let v1 = 1000 + ((seed%900)+900)%900
+		let v2 = 2000 + ((other%1000)+1000)%1000
+		let g = 1 + ((gap%29)+29)%29
+		let s = After(Open(Gauge, 0), Samples{Frame: f, Values: []int{v1}})
+		let s2 = After(s, Samples{Frame: f + g, Values: []int{v2}})
+		match PanelOf(s2).View {
+		case GaugeView as v:
+			v.From == Ease(0, v1, g, EaseFrames) && v.To == v2 && v.Start == f+g
+		case _:
+			false
+		}
+	},
+
+	// LogWritesAboveAlarm: a log panel writes the samples above its
+	// alarm level and no others, at the frame they came in: the
+	// reference model writes a sample only when it is over the alarm
+	// (dash-log-takes-the-alarm-level).
+	law LogWritesAboveAlarm(alarm int, seed int) {
+		let a = ((alarm % 900) + 900) % 900
+		let f = 100 + ((seed%1000)+1000)%1000
+		let s = After(Open(Log, a), Samples{Frame: f, Values: []int{a - 1, a, a + 1, a + 2}})
+		let s2 = After(s, Samples{Frame: f + 1, Values: []int{a, a + 1}})
+		match PanelOf(s2).View {
+		case LogView as l:
+			Items(l.Entries) == []Entry{Entry{Frame: f, Value: a + 1}, Entry{Frame: f, Value: a + 2}, Entry{Frame: f + 1, Value: a + 1}}
+		case _:
+			false
+		}
+	},
+
+	// StaleCanPause: a stale panel can be paused, keeping its panel:
+	// the reference model pauses any panel that is not already paused,
+	// stale ones included, after a silence past StaleAfter
+	// (dash-stale-cannot-pause).
+	law StaleCanPause(seed int, over int) {
+		let f = 100 + ((seed%1000)+1000)%1000
+		let late = StaleAfter + 1 + ((over%3)+3)%3
+		let s = After(Begin(0), Samples{Frame: f, Values: []int{42}})
+		let quiet = After(s, Tick{Frame: f + StaleAfter})
+		let stale = After(quiet, Tick{Frame: f + late})
+		let paused = After(stale, Pause)
+		match (quiet, stale, paused) {
+		case (Live, Stale, Paused):
+			PanelOf(paused).Seen == f && PanelOf(paused).Got == 1
+		case _:
+			false
+		}
+	},
 }
 
 // After is the state after e: an ignored or rejected event leaves it.

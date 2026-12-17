@@ -1,0 +1,179 @@
+// Package intake takes pushed heads into the queue: the hold list, the
+// empty diff, ruling 23's oracle rows, a unit's paths.txt and the trial
+// merge sort each head (Classify), under the trial's lock (Admit); a
+// held head drops out of a rebuilt trial with every head that may stack
+// on it (Rebuild); and a unit's brief gives its done.cmd and accept
+// lines (ReadBrief). It replaces the sh queue's mac-intake.sh,
+// mac-feed.sh, oracle-rows.py, mac-units.py, pathcheck.sh and
+// trial-add.sh.
+
+import json
+import landqueue/queue
+import option
+import slices
+import strings
+
+// OracleFolders is the oracle ruling 23 guards: a ledger row whose mutant
+// sits in a non-test file under them keeps its killers.
+let OracleFolders = []string{"internal/stage0/lower/", "internal/stage0/check/"}
+
+// LedgerSuffix ends the path of every mutant ledger.
+let LedgerSuffix = "testdata/mutants.json"
+
+type ledgerRow { Name json.Optional[string], File json.Optional[string], Killers json.Optional[[]string] }
+
+type ledgerDoc { Mutants json.Optional[[]ledgerRow] }
+
+// row is a ledger row's name, mutated file and killers.
+type row { Name string, File string, Killers []string }
+
+func text(o json.Optional[string]) string {
+	match o {
+	case json.Present[string] as p:
+		p.Value
+	case json.Absent:
+		""
+	}
+}
+
+// rowsOf is a ledger's rows, from its object form ({"mutants": [...]})
+// or its list form; None when the text is neither. An empty text (no
+// ledger) has none.
+func rowsOf(t string) option.Option[[]row] {
+	if strings.TrimSpace(t) == "" {
+		return option.Some{Value: []row{}}
+	}
+	let raw = json.Decode(json.Codec[ledgerDoc]{MaxBytes: 0, MaxDepth: 0}, t) catch {
+	case _:
+		let list = json.Decode(json.Codec[[]ledgerRow]{MaxBytes: 0, MaxDepth: 0}, t) catch {
+		case _:
+			return option.None
+		}
+		return option.Some[[]row]{Value: rowsFrom(list)}
+	}
+	match raw.Mutants {
+	case json.Present[[]ledgerRow] as m:
+		option.Some[[]row]{Value: rowsFrom(m.Value)}
+	case json.Absent:
+		option.Some{Value: []row{}}
+	}
+}
+
+func rowsFrom(list []ledgerRow) []row {
+	let mut out = []row{}
+	for r in list {
+		let killers = match r.Killers {
+		case json.Present[[]string] as k:
+			k.Value
+		case json.Absent:
+			[]string{}
+		}
+		out = out.Append(row{Name: text(r.Name), File: text(r.File), Killers: killers})
+	}
+	out
+}
+
+func find(rows []row, name string) option.Option[row] {
+	for r in rows {
+		if r.Name == name {
+			return option.Some[row]{Value: r}
+		}
+	}
+	option.None
+}
+
+func inOracle(file string) bool {
+	if strings.HasSuffix(file, "_test.go") {
+		return false
+	}
+	for f in OracleFolders {
+		if strings.HasPrefix(file, f) {
+			return true
+		}
+	}
+	false
+}
+
+// ledgerAt is a ledger's text at commit: "" when git shows none there,
+// as oracle-rows.py reads a missing ledger.
+func ledgerAt(repo string, commit string, path string) string needs queue.Git {
+	queue.Git.ShowFile(repo, commit, path) catch {
+	case queue.GitFailed:
+		""
+	}
+}
+
+// OracleLosses is ruling 23's exception (oracle-rows.py): one line per
+// ledger row whose mutant sits in the oracle and which, from the merge
+// base of base and head to head, lost a killer ("NAME lost K (FILE)") or
+// is gone from every ledger the head changes ("NAME gone (FILE)"); a
+// ledger that does not parse is "UNREADABLE-LEDGER PATH", and two commits
+// with no merge base "NO-MERGE-BASE". None is a head that may pass. A row
+// a head moves to another ledger moves into a ledger the head changes, so
+// those are the ledgers it is looked for in.
+func OracleLosses(repo string, base string, head string) []string fails queue.GitFailed needs queue.Git | queue.Ancestry {
+	let mb = queue.Ancestry.MergeBase(repo, base, head) catch {
+	case queue.GitFailed:
+		return []string{"NO-MERGE-BASE"}
+	}
+	let mut ledgers = []string{}
+	for p in try queue.Git.DiffNames(repo, mb, head) {
+		if strings.HasSuffix(p, LedgerSuffix) {
+			ledgers = ledgers.Append(p)
+		}
+	}
+	let mut out = []string{}
+	let mut before = Map[string, []row]{}
+	let mut after = Map[string, []row]{}
+	let mut everyAfter = []string{}
+	for p in ledgers {
+		let b = rowsOf(ledgerAt(repo, mb, p))
+		let h = rowsOf(ledgerAt(repo, head, p))
+		match (b, h) {
+		case (option.Some[[]row] as x, option.Some[[]row] as y):
+			before[p] = x.Value
+			after[p] = y.Value
+			for r in y.Value {
+				everyAfter = everyAfter.Append(r.Name)
+			}
+		case _:
+			out = out.Append("UNREADABLE-LEDGER " + p)
+		}
+	}
+	for p in ledgers {
+		let rows = match before.Get(p) {
+		case option.Some[[]row] as x:
+			x.Value
+		case option.None:
+			continue
+		}
+		let now = match after.Get(p) {
+		case option.Some[[]row] as y:
+			y.Value
+		case option.None:
+			continue
+		}
+		for x in rows {
+			if !inOracle(x.File) {
+				continue
+			}
+			match find(now, x.Name) {
+			case option.Some[row] as y:
+				let mut lost = []string{}
+				for k in x.Killers {
+					if !slices.Contains(y.Value.Killers, k) {
+						lost = lost.Append(k)
+					}
+				}
+				if lost.Len() > 0 {
+					out = out.Append("\(x.Name) lost \(strings.Join(lost, ",")) (\(x.File))")
+				}
+			case option.None:
+				if !slices.Contains(everyAfter, x.Name) {
+					out = out.Append("\(x.Name) gone (\(x.File))")
+				}
+			}
+		}
+	}
+	out
+}

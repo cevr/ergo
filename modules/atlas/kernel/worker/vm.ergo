@@ -1,5 +1,7 @@
 import json
+import maps
 import option
+import slices
 import strconv
 import strings
 import sync
@@ -11,16 +13,41 @@ import sync
 // anything; Resume runs the cell again. Nothing a cell observes comes from
 // outside these operations.
 type VM {
-	// Open makes the session's VM with its clock and its random seed.
-	Open(session string, clock int64, seed int64),
-	// Start compiles code as the cell's chunk and runs it until it stops.
-	Start(cell string, code string) Stop,
+	// Open makes the session's VM with its clock, its random seed and its
+	// heap limit (the most bytes the VM may hold; 0: the VM's default).
+	Open(session string, clock int64, seed int64, heapBytes int64),
+	// Start compiles code as the cell's chunk and runs it until it stops,
+	// with what the host gives the cell.
+	Start(cell string, code string, given Given) Stop,
 	// Settle records call n's value (ok) or its error message (a json.Str).
 	Settle(n int, ok bool, value json.Value),
+	// SettleHeld records that call n of tool failed as still running: the
+	// host keeps it going as handle, and message is what it answered.
+	SettleHeld(n int, handle string, tool string, message string),
 	// Resume runs a cell that waits on its calls until it stops again.
 	Resume(cell string) Stop,
-	// Cut drops the cell: it is never resumed.
-	Cut(cell string),
+	// Cut drops the cell: it is never resumed. It returns the record of
+	// each tools.map of the cell that had not returned, one JSON text each
+	// (the cut frame's maps): its items, the indexes (from 1) finished with
+	// their values, pending, started with their handles and not started,
+	// and the items left to run, in order.
+	Cut(cell string) []json.Raw,
+	// Interrupt asks the VM to stop cell at its next interrupt point: a cell
+	// that can stop there stops as StopInterrupted, open, until its Cut, and
+	// one that cannot ends with an error; an empty cell means any cell and
+	// that the host is gone, and the process ends there. Each cut it hears
+	// stands until a Cut of that cell. It is safe to call from another task
+	// while Start or Resume runs: the worker's reader calls it.
+	Interrupt(cell string),
+	// Snapshot is every global of the session, each once: data by value in
+	// the VM's own encoding, anything else omitted with why. With delta, a
+	// kept global whose encoding equals the one this VM last answered (in a
+	// snapshot of either kind, since the last Open or Restore) is named in
+	// Same and its value is left out; without, Same is empty.
+	Snapshot(delta bool) Snapshot,
+	// Restore defines each binding whose value it can read and returns the
+	// names it defined, in order.
+	Restore(bindings []Binding) []string,
 	// Close frees the VM.
 	Close(),
 
@@ -29,20 +56,104 @@ type VM {
 	law AResumeOfAnUnknownCellIsAFault(k int where 0 <= k && k <= 3) {
 		let cell = "c" + strconv.Itoa(k)
 		let before = isFault(Resume(cell))
-		let _ = Start(cell, "call t")
-		Cut(cell)
+		let _ = Start(cell, "call t", NothingGiven())
+		let _ = Cut(cell)
 		before && isFault(Resume(cell))
+	},
+
+	// ReplayDeterminism: two fresh VM sessions fed the same Open, Start,
+	// Settle, Resume, and Cut sequence produce identical Stop values,
+	// bindings, and function results.
+	law ReplayDeterminism(k int where 0 <= k && k <= 3, v int) {
+		let sess = "det-" + strconv.Itoa(k)
+		let val json.Value = json.IntNumber(int64(v))
+		let run1 = runVMSequence(sess, int64(k), int64(v), val)
+		let run2 = runVMSequence(sess, int64(k), int64(v), val)
+		sameStops(run1, run2)
 	},
 }
 
-// Stop is how a cell stopped and the text it printed before.
-type Stop { Output []string, How Stopped }
+// Given is what the host gives a cell with its eval, one record so that a
+// later bound is a member, never a parameter: the milliseconds of compute it
+// may use (0: no bound), charged only while it runs; the characters of its
+// output the host shows (0: no bound; the VM keeps a head and a tail of what
+// it prints, each 4 bytes a character, and counts what it drops between);
+// the tools it may call, in the host's order; the tools its agent is
+// denied, each with why; the host's clock at the cell's start, in
+// milliseconds since the epoch (0: none given, the clock stays the one the
+// session had); and the host's record of the session's last cut, as its
+// eval gave it, which the cell reads as kernel.cut (none: the eval gave
+// none).
+type Given { ComputeMs int, OutputChars int, Tools []Tool, Withheld []Withheld, Clock int64, Cut option.Option[json.Raw] }
 
-// Stopped is how a cell stopped in the VM: it ended with a value or an
-// error message (with the globals it wrote), or it waits on its calls (with
-// the calls it started since it last stopped); Fault is any other answer
-// (the VM has no such cell, or refused).
-type Stopped = StopEnded{Value json.Value, Bindings []string} | StopFailed{Message string, Bindings []string} | StopWaiting{Calls []VMCall} | StopFault{State string}
+// Tool is one tool of a cell's listing: its id, its words and, when the host
+// gave it, its input's JSON Schema as the text it came in.
+type Tool { ID string, Description string, Input option.Option[json.Raw] }
+
+// Withheld is a tool the cell's agent is denied, and the reason its rules
+// give.
+type Withheld { ID string, Reason string }
+
+// NothingGiven is a cell given no bound and no tool.
+func NothingGiven() Given { Given{ComputeMs: 0, OutputChars: 0, Tools: []Tool{}, Withheld: []Withheld{}, Clock: 0, Cut: option.None} }
+
+// Stop is how a cell stopped and the text it printed before. A cell that
+// ended under an output bound may have dropped Omitted bytes (0: none) of
+// that text before Output[OmittedAt], the first line of its tail.
+type Stop { Output []string, Omitted int, OmittedAt int, How Stopped }
+
+// Stopped is how a cell stopped in the VM: it ended with every value it
+// returned, in order (nil as null), or an error message (with the globals it
+// wrote), or it waits on its calls (with the calls it started since it last
+// stopped); Interrupted is a cell the host cut while it ran, stopped and
+// open until its cut (Interrupt); Fault is any other answer (the VM has no
+// such cell, or refused). An ended or failed cell names the files it
+// attached, as the cell named them, in the order first named.
+type Stopped = StopEnded{Values []json.Value, Bindings []string, Attached []string} | StopFailed{Message string, Bindings []string, Attached []string} | StopWaiting{Calls []VMCall} | StopFault{State string} | StopInterrupted{}
+
+// Snapshot is the session's globals: those that hold data, by value, and
+// every other one with why it is not kept; Same names the kept ones a delta
+// snapshot leaves out, unchanged since the VM's last answer.
+type Snapshot { Bindings []Binding, Omitted []Omission, Same []string }
+
+// Binding is a global and its value in the VM's own encoding, as the text
+// it came in (a snapshot writes it on as it is and builds no tree of it).
+type Binding { Name string, Value json.Raw }
+
+// Omission is a global a snapshot cannot keep, and why.
+type Omission { Name string, Reason Omitted }
+
+// Omitted is why a global is not kept: it holds a function; something live
+// (a thread, a userdata, a call handle); a table with a metatable; nesting
+// past the VM's depth; or a value too large to store.
+type Omitted = OmitFunction{} | OmitLive{} | OmitUnsupported{} | OmitTooDeep{} | OmitTooLarge{}
+
+// ReasonWord is the contract's word for why.
+func ReasonWord(why Omitted) string {
+	match why {
+	case OmitFunction:
+		"function"
+	case OmitLive:
+		"live"
+	case OmitUnsupported:
+		"unsupported"
+	case OmitTooDeep:
+		"too-deep"
+	case OmitTooLarge:
+		"too-large"
+	}
+}
+
+// ReasonOf is the reason a word names; a word it does not know is
+// unsupported.
+func ReasonOf(word string) Omitted {
+	for why in []Omitted{OmitFunction, OmitLive, OmitTooDeep, OmitTooLarge} {
+		if ReasonWord(why) == word {
+			return why
+		}
+	}
+	OmitUnsupported
+}
 
 // VMCall is a host call a cell started: the VM's number for it, the tool, its
 // arguments, and whether the cell awaited it at once ("await") or holds its
@@ -53,31 +164,189 @@ func isFault(st Stop) bool {
 	match st.How {
 	case StopFault:
 		true
-	case StopEnded, StopFailed, StopWaiting:
+	case StopEnded, StopFailed, StopWaiting, StopInterrupted:
 		false
 	}
+}
+
+func firstCallN(st Stop) int {
+	match st.How {
+	case StopWaiting as w:
+		if w.Calls.Len() > 0 {
+			return w.Calls[0].N
+		}
+		0
+	case StopEnded, StopFailed, StopFault, StopInterrupted:
+		0
+	}
+}
+
+func runVMSequence(sess string, clock int64, seed int64, val json.Value) []Stop needs VM {
+	VM.Close()
+	VM.Open(sess, clock, seed, 0)
+	let mut stops = []Stop{}
+	// Before any set or defun, reading them must fail on a fresh VM.
+	stops = stops.Append(VM.Start("c0", "get x", NothingGiven()))
+	stops = stops.Append(VM.Start("c1", "apply fn", NothingGiven()))
+	// Bind a data global and a callable function, then read and call both.
+	stops = stops.Append(VM.Start("c2", "set x "+Raw(val), NothingGiven()))
+	stops = stops.Append(VM.Start("c3", "defun fn", NothingGiven()))
+	stops = stops.Append(VM.Start("c4", "get x", NothingGiven()))
+	stops = stops.Append(VM.Start("c5", "apply fn", NothingGiven()))
+	// Start a host call, settle it, and resume.
+	let s6 = VM.Start("c6", "call t", NothingGiven())
+	stops = stops.Append(s6)
+	let n6 = firstCallN(s6)
+	if n6 > 0 {
+		VM.Settle(n6, true, val)
+	}
+	stops = stops.Append(VM.Resume("c6"))
+	// Start another call, cut it, and confirm resuming it faults.
+	let s7 = VM.Start("c7", "call u", NothingGiven())
+	stops = stops.Append(s7)
+	let _ = VM.Cut("c7")
+	stops = stops.Append(VM.Resume("c7"))
+	VM.Close()
+	stops
+}
+
+func sameStops(a []Stop, b []Stop) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i in 0..a.Len() {
+		if !sameStop(a[i], b[i]) {
+			return false
+		}
+	}
+	true
+}
+
+func sameStop(a Stop, b Stop) bool {
+	if !slices.Equal(a.Output, b.Output) {
+		return false
+	}
+	match a.How {
+	case StopEnded as ea:
+		match b.How {
+		case StopEnded as eb:
+			rawAll(ea.Values) == rawAll(eb.Values) && slices.Equal(ea.Bindings, eb.Bindings)
+		case StopFailed, StopWaiting, StopFault, StopInterrupted:
+			false
+		}
+	case StopFailed as fa:
+		match b.How {
+		case StopFailed as fb:
+			fa.Message == fb.Message && slices.Equal(fa.Bindings, fb.Bindings)
+		case StopEnded, StopWaiting, StopFault, StopInterrupted:
+			false
+		}
+	case StopWaiting as wa:
+		match b.How {
+		case StopWaiting as wb:
+			sameVMCalls(wa.Calls, wb.Calls)
+		case StopEnded, StopFailed, StopFault, StopInterrupted:
+			false
+		}
+	case StopFault as fa:
+		match b.How {
+		case StopFault as fb:
+			fa.State == fb.State
+		case StopEnded, StopFailed, StopWaiting, StopInterrupted:
+			false
+		}
+	case StopInterrupted:
+		match b.How {
+		case StopInterrupted:
+			true
+		case StopEnded, StopFailed, StopWaiting, StopFault:
+			false
+		}
+	}
+}
+
+func sameVMCalls(a []VMCall, b []VMCall) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i in 0..a.Len() {
+		if a[i].N != b[i].N || a[i].Name != b[i].Name || Raw(a[i].Args) != Raw(b[i].Args) || a[i].Mode != b[i].Mode {
+			return false
+		}
+	}
+	true
 }
 
 // Scripted is a VM for the laws, whose cell language is one statement:
 // "call NAME" awaits a call of NAME and ends on its value, "start NAME K"
 // starts K calls of NAME and ends on their count once all settle, "fail M"
-// fails with M, "set NAME" binds NAME and ends on null; any other code ends
-// on itself as a string.
+// fails with M, "set NAME [VALUE]" binds data global NAME (to VALUE or
+// null), "get NAME" returns global NAME, "defun NAME [BODY]" binds a
+// callable function NAME, "apply NAME [ARG]" calls function NAME, "hold
+// NAME" binds NAME to a live handle, "return LIST" ends on the values of a
+// JSON list, "map K F" runs a map of the K items 1..K one at a time that
+// finished F of them (F at most K) and waits on a call of t; "spin"
+// computes until the host cuts it: it stops interrupted, and so does each
+// Resume of it until its Cut (the reader that interrupts it is not
+// modelled: a law gives the frames in the order the worker's queue
+// would); any other code ends on itself as a string. Its snapshot keeps a
+// data global as {"v": VALUE} and omits a function, a live handle, a value
+// nested deeper than ScriptedDepth, and one whose text is over
+// ScriptedBytes.
 type Scripted {
-	Next  sync.Ref[int],
-	Cells sync.Ref[Map[string, []int]],
-	Done  sync.Ref[Map[int, (bool, json.Value)]],
+	Session sync.Ref[(string, int64, int64)],
+	Next    sync.Ref[int],
+	Cells   sync.Ref[Map[string, []int]],
+	Done    sync.Ref[Map[int, (bool, json.Value)]],
+	Globals sync.Ref[Map[string, json.Value]],
+	Funcs   sync.Ref[Map[string, string]],
+	Held    sync.Ref[[]string],
+	Kept    sync.Ref[[]string],
+	Maps    sync.Ref[Map[string, (int, int)]],
+	// Answered is the text of each global the last snapshot kept.
+	Answered sync.Ref[Map[string, string]],
+	Spun     sync.Ref[[]string],
 } implements VM
 
 // NewScripted is a scripted VM with no cell.
 func NewScripted() Scripted {
-	Scripted{Next: sync.NewRef(0), Cells: sync.NewRef(Map[string, []int]{}), Done: sync.NewRef(Map[int, (bool, json.Value)]{})}
+	Scripted{
+		Session:  sync.NewRef(("", int64(0), int64(0))),
+		Next:     sync.NewRef(0),
+		Cells:    sync.NewRef(Map[string, []int]{}),
+		Done:     sync.NewRef(Map[int, (bool, json.Value)]{}),
+		Globals:  sync.NewRef(Map[string, json.Value]{}),
+		Funcs:    sync.NewRef(Map[string, string]{}),
+		Held:     sync.NewRef([]string{}),
+		Kept:     sync.NewRef([]string{}),
+		Answered: sync.NewRef(Map[string, string]{}),
+		Maps:     sync.NewRef(Map[string, (int, int)]{}),
+		Spun:     sync.NewRef([]string{}),
+	}
 }
 
-func Open(_ Scripted, _ string, _ int64, _ int64) {}
+func Open(v Scripted, session string, clock int64, seed int64, _ int64) {
+	v.Session.Set((session, clock, seed))
+	v.Next.Set(0)
+	v.Cells.Set(Map[string, []int]{})
+	v.Done.Set(Map[int, (bool, json.Value)]{})
+	v.Globals.Set(Map[string, json.Value]{})
+	v.Funcs.Set(Map[string, string]{})
+	v.Held.Set([]string{})
+	v.Kept.Set([]string{})
+	v.Spun.Set([]string{})
+	v.Maps.Set(Map[string, (int, int)]{})
+	v.Answered.Set(Map[string, string]{})
+}
 
-func Start(v Scripted, cell string, code string) Stop {
+// Start runs the script's cell; it ignores given: a script does no compute
+// to bound.
+func Start(v Scripted, cell string, code string, _ Given) Stop {
 	let words = strings.Fields(code)
+	if code == "spin" {
+		v.Spun.Set(v.Spun.Get().Append(cell))
+		return Stop{Output: []string{}, Omitted: 0, OmittedAt: 0, How: StopInterrupted}
+	}
 	if words.Len() == 2 && words[0] == "call" {
 		return v.begin(cell, words[1], 1, "await")
 	}
@@ -88,13 +357,106 @@ func Start(v Scripted, cell string, code string) Stop {
 		}
 		return v.begin(cell, words[1], k, "start")
 	}
+	if words.Len() == 3 && words[0] == "map" {
+		let k = strconv.Atoi(words[1]) catch {
+		case _:
+			0
+		}
+		let f = strconv.Atoi(words[2]) catch {
+		case _:
+			0
+		}
+		v.Maps.Set(v.Maps.Get().Put(cell, (k, if f > k { k } else { f })))
+		return v.begin(cell, "t", 1, "await")
+	}
+	if words.Len() >= 2 && words[0] == "attach" {
+		return Stop{Output: []string{}, Omitted: 0, OmittedAt: 0, How: StopEnded{Values: []json.Value{}, Bindings: []string{}, Attached: slices.Slice(words, 1, words.Len())}}
+	}
 	if words.Len() == 2 && words[0] == "fail" {
-		return Stop{Output: []string{}, How: StopFailed{Message: words[1], Bindings: []string{}}}
+		return Stop{Output: []string{}, Omitted: 0, OmittedAt: 0, How: StopFailed{Message: words[1], Bindings: []string{}, Attached: []string{}}}
 	}
-	if words.Len() == 2 && words[0] == "set" {
-		return Stop{Output: []string{}, How: StopEnded{Value: json.Null, Bindings: []string{words[1]}}}
+	if words.Len() >= 2 && words[0] == "set" {
+		let name = words[1]
+		let val json.Value = if words.Len() == 2 {
+			json.Null
+		} else {
+			let raw = strings.Join(slices.Slice(words, 2, words.Len()), " ")
+			json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, raw) catch {
+			case _:
+				json.Str{Value: raw}
+			}
+		}
+		v.forget(name)
+		v.Globals.Set(v.Globals.Get().Put(name, val))
+		return Stop{Output: []string{}, Omitted: 0, OmittedAt: 0, How: StopEnded{Values: []json.Value{val}, Bindings: []string{name}, Attached: []string{}}}
 	}
-	Stop{Output: []string{}, How: StopEnded{Value: json.Str{Value: code}, Bindings: []string{}}}
+	if words.Len() == 2 && words[0] == "hold" {
+		let name = words[1]
+		v.forget(name)
+		v.Held.Set(v.Held.Get().Append(name))
+		return Stop{Output: []string{}, Omitted: 0, OmittedAt: 0, How: StopEnded{Values: []json.Value{}, Bindings: []string{name}, Attached: []string{}}}
+	}
+	if words.Len() >= 2 && words[0] == "return" {
+		let raw = strings.Join(slices.Slice(words, 1, words.Len()), " ")
+		let vals = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, raw) catch {
+		case _:
+			json.Null
+		}
+		match vals {
+		case json.Array as a:
+			return Stop{Output: []string{}, Omitted: 0, OmittedAt: 0, How: StopEnded{Values: a.Items, Bindings: []string{}, Attached: []string{}}}
+		case json.Null, json.Boolean, json.Num, json.Str, json.Object:
+			return Stop{Output: []string{}, Omitted: 0, OmittedAt: 0, How: StopFailed{Message: "return takes a JSON list", Bindings: []string{}, Attached: []string{}}}
+		}
+	}
+	if words.Len() == 2 && words[0] == "get" {
+		let name = words[1]
+		match v.Globals.Get().Get(name) {
+		case option.Some[json.Value] as g:
+			return Stop{Output: []string{}, Omitted: 0, OmittedAt: 0, How: StopEnded{Values: []json.Value{g.Value}, Bindings: []string{}, Attached: []string{}}}
+		case option.None:
+			return Stop{Output: []string{}, Omitted: 0, OmittedAt: 0, How: StopFailed{Message: "missing global: " + name, Bindings: []string{}, Attached: []string{}}}
+		}
+	}
+	if words.Len() >= 2 && words[0] == "defun" {
+		let name = words[1]
+		let body = if words.Len() == 2 {
+			"fn:" + name
+		} else {
+			strings.Join(slices.Slice(words, 2, words.Len()), " ")
+		}
+		v.forget(name)
+		v.Funcs.Set(v.Funcs.Get().Put(name, body))
+		return Stop{Output: []string{}, Omitted: 0, OmittedAt: 0, How: StopEnded{Values: []json.Value{json.Null}, Bindings: []string{name}, Attached: []string{}}}
+	}
+	if words.Len() >= 2 && words[0] == "apply" {
+		let name = words[1]
+		match v.Funcs.Get().Get(name) {
+		case option.Some[string] as fn:
+			let body = fn.Value
+			let bwords = strings.Fields(body)
+			if bwords.Len() == 2 && bwords[0] == "get" {
+				match v.Globals.Get().Get(bwords[1]) {
+				case option.Some[json.Value] as g:
+					return Stop{Output: []string{}, Omitted: 0, OmittedAt: 0, How: StopEnded{Values: []json.Value{g.Value}, Bindings: []string{}, Attached: []string{}}}
+				case option.None:
+					return Stop{Output: []string{}, Omitted: 0, OmittedAt: 0, How: StopFailed{Message: "missing global: " + bwords[1], Bindings: []string{}, Attached: []string{}}}
+				}
+			}
+			if bwords.Len() == 2 && bwords[0] == "call" {
+				return v.begin(cell, bwords[1], 1, "await")
+			}
+			let out = if words.Len() == 2 {
+				body
+			} else {
+				body + "(" + strings.Join(slices.Slice(words, 2, words.Len()), " ") + ")"
+			}
+			return Stop{Output: []string{}, Omitted: 0, OmittedAt: 0, How: StopEnded{Values: []json.Value{json.Str{Value: out}}, Bindings: []string{}, Attached: []string{}}}
+		case option.None:
+			return Stop{Output: []string{}, Omitted: 0, OmittedAt: 0, How: StopFailed{Message: "undefined function: " + name, Bindings: []string{}, Attached: []string{}}}
+		}
+	}
+	Stop{Output: []string{}, Omitted: 0, OmittedAt: 0, How: StopEnded{Values: []json.Value{json.Str{Value: code}}, Bindings: []string{}, Attached: []string{}}}
 }
 
 func begin(v Scripted, cell string, tool string, k int, mode string) Stop {
@@ -107,14 +469,24 @@ func begin(v Scripted, cell string, tool string, k int, mode string) Stop {
 		calls = calls.Append(VMCall{N: n, Name: tool, Args: json.Null, Mode: mode})
 	}
 	v.Cells.Set(v.Cells.Get().Put(cell, ns))
-	Stop{Output: []string{}, How: StopWaiting{Calls: calls}}
+	Stop{Output: []string{}, Omitted: 0, OmittedAt: 0, How: StopWaiting{Calls: calls}}
 }
 
 func Settle(v Scripted, n int, ok bool, value json.Value) {
 	v.Done.Set(v.Done.Get().Put(n, (ok, value)))
 }
 
+// SettleHeld records a held call as a failure whose value is its handle, and
+// keeps "HANDLE TOOL" in Kept.
+func SettleHeld(v Scripted, n int, handle string, tool string, _ string) {
+	v.Done.Set(v.Done.Get().Put(n, (false, json.Str{Value: handle})))
+	v.Kept.Set(v.Kept.Get().Append(handle + " " + tool))
+}
+
 func Resume(v Scripted, cell string) Stop {
+	if slices.Contains(v.Spun.Get(), cell) {
+		return Stop{Output: []string{}, Omitted: 0, OmittedAt: 0, How: StopInterrupted}
+	}
 	match v.Cells.Get().Get(cell) {
 	case option.Some[[]int] as ns:
 		let done = v.Done.Get()
@@ -125,26 +497,172 @@ func Resume(v Scripted, cell string) Stop {
 				let (ok, value) = r.Value
 				if !ok {
 					v.Cells.Set(v.Cells.Get().Delete(cell))
-					return Stop{Output: []string{}, How: StopFailed{Message: text(value), Bindings: []string{}}}
+					return Stop{Output: []string{}, Omitted: 0, OmittedAt: 0, How: StopFailed{Message: text(value), Bindings: []string{}, Attached: []string{}}}
 				}
 				last = value
 			case option.None:
-				return Stop{Output: []string{}, How: StopWaiting{Calls: []VMCall{}}}
+				return Stop{Output: []string{}, Omitted: 0, OmittedAt: 0, How: StopWaiting{Calls: []VMCall{}}}
 			}
 		}
 		v.Cells.Set(v.Cells.Get().Delete(cell))
 		if ns.Value.Len() == 1 {
-			return Stop{Output: []string{}, How: StopEnded{Value: last, Bindings: []string{}}}
+			return Stop{Output: []string{}, Omitted: 0, OmittedAt: 0, How: StopEnded{Values: []json.Value{last}, Bindings: []string{}, Attached: []string{}}}
 		}
 		let count json.Value = json.IntNumber(int64(ns.Value.Len()))
-		Stop{Output: []string{}, How: StopEnded{Value: count, Bindings: []string{}}}
+		Stop{Output: []string{}, Omitted: 0, OmittedAt: 0, How: StopEnded{Values: []json.Value{count}, Bindings: []string{}, Attached: []string{}}}
 	case option.None:
-		Stop{Output: []string{}, How: StopFault{State: "unknown"}}
+		Stop{Output: []string{}, Omitted: 0, OmittedAt: 0, How: StopFault{State: "unknown"}}
 	}
 }
 
-func Cut(v Scripted, cell string) {
+// Cut drops the cell and returns the record of its map, if it ran one:
+// items 1..K, F finished (each with its item as value), the next one
+// pending, the rest not started.
+func Cut(v Scripted, cell string) []json.Raw {
 	v.Cells.Set(v.Cells.Get().Delete(cell))
+	v.Spun.Set(slices.Filter(v.Spun.Get(), func(c string) bool { c != cell }))
+	let m = v.Maps.Get().Get(cell)
+	v.Maps.Set(v.Maps.Get().Delete(cell))
+	match m {
+	case option.Some[(int, int)] as kf:
+		let (k, f) = kf.Value
+		let mut finished = []string{}
+		let mut pending = []string{}
+		let mut notStarted = []string{}
+		let mut remaining = []string{}
+		for i in 1..k+1 {
+			let n = strconv.Itoa(i)
+			if i <= f {
+				finished = finished.Append("{\"index\":" + n + ",\"value\":" + n + "}")
+			} else if i == f+1 {
+				pending = pending.Append(n)
+				remaining = remaining.Append(n)
+			} else {
+				notStarted = notStarted.Append(n)
+				remaining = remaining.Append(n)
+			}
+		}
+		let text = "{\"items\":" + strconv.Itoa(k) + ",\"finished\":[" + strings.Join(finished, ",") + "],\"pending\":[" + strings.Join(pending, ",") + "],\"started\":[],\"notStarted\":[" + strings.Join(notStarted, ",") + "],\"remaining\":[" + strings.Join(remaining, ",") + "]}"
+		let raw = json.RawOf(text) catch {
+		case _:
+			return []json.Raw{}
+		}
+		[]json.Raw{raw}
+	case option.None:
+		[]json.Raw{}
+	}
 }
 
-func Close(_ Scripted) {}
+// Interrupt does nothing: a script computes nothing to stop.
+func Interrupt(_ Scripted, _ string) {}
+
+func Close(v Scripted) {
+	v.Session.Set(("", int64(0), int64(0)))
+	v.Next.Set(0)
+	v.Cells.Set(Map[string, []int]{})
+	v.Done.Set(Map[int, (bool, json.Value)]{})
+	v.Globals.Set(Map[string, json.Value]{})
+	v.Funcs.Set(Map[string, string]{})
+	v.Held.Set([]string{})
+	v.Spun.Set([]string{})
+	v.Maps.Set(Map[string, (int, int)]{})
+	v.Answered.Set(Map[string, string]{})
+}
+
+// ScriptedDepth is the deepest nesting of a value the scripted VM keeps.
+func ScriptedDepth() int { 8 }
+
+// ScriptedBytes is the longest text of a value the scripted VM keeps.
+func ScriptedBytes() int { 4096 }
+
+// forget drops name from every kind of global, so a name is one global.
+func forget(v Scripted, name string) {
+	v.Globals.Set(v.Globals.Get().Delete(name))
+	v.Funcs.Set(v.Funcs.Get().Delete(name))
+	let mut held = []string{}
+	for h in v.Held.Get() {
+		if h != name {
+			held = held.Append(h)
+		}
+	}
+	v.Held.Set(held)
+}
+
+func Snapshot(v Scripted, delta bool) Snapshot {
+	let mut kept = []Binding{}
+	let mut same = []string{}
+	let mut omitted = []Omission{}
+	let mut answered = Map[string, string]{}
+	let last = v.Answered.Get()
+	let globals = v.Globals.Get()
+	for name in slices.Sorted(maps.Keys(globals)) {
+		let val = maps.GetOr(globals, name, json.Null)
+		if depthOf(val) > ScriptedDepth() {
+			omitted = omitted.Append(Omission{Name: name, Reason: OmitTooDeep})
+		} else if Raw(val).Len() > ScriptedBytes() {
+			omitted = omitted.Append(Omission{Name: name, Reason: OmitTooLarge})
+		} else {
+			let value = json.ParseRaw(json.Object{Members: []json.Member{json.Member{Key: "v", Value: val}}})
+			let text = value.String()
+			answered = answered.Put(name, text)
+			if delta && maps.GetOr(last, name, "") == text {
+				same = same.Append(name)
+			} else {
+				kept = kept.Append(Binding{Name: name, Value: value})
+			}
+		}
+	}
+	for name in slices.Sorted(maps.Keys(v.Funcs.Get())) {
+		omitted = omitted.Append(Omission{Name: name, Reason: OmitFunction})
+	}
+	for name in v.Held.Get() {
+		omitted = omitted.Append(Omission{Name: name, Reason: OmitLive})
+	}
+	v.Answered.Set(answered)
+	Snapshot{Bindings: kept, Omitted: omitted, Same: same}
+}
+
+func Restore(v Scripted, bindings []Binding) []string {
+	// A restored VM's next snapshot is whole: it forgets what it answered.
+	v.Answered.Set(Map[string, string]{})
+	let mut names = []string{}
+	for b in bindings {
+		match b.Value.Wire() {
+		case json.Object as o:
+			if o.Members.Len() == 1 && o.Members[0].Key == "v" {
+				v.forget(b.Name)
+				v.Globals.Set(v.Globals.Get().Put(b.Name, o.Members[0].Value))
+				if !slices.Contains(names, b.Name) {
+					names = names.Append(b.Name)
+				}
+			}
+		case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+		}
+	}
+	names
+}
+
+func depthOf(val json.Value) int {
+	match val {
+	case json.Array as a:
+		let mut d = 0
+		for item in a.Items {
+			let n = depthOf(item)
+			if n > d {
+				d = n
+			}
+		}
+		d + 1
+	case json.Object as o:
+		let mut d = 0
+		for m in o.Members {
+			let n = depthOf(m.Value)
+			if n > d {
+				d = n
+			}
+		}
+		d + 1
+	case json.Null, json.Boolean, json.Num, json.Str:
+		0
+	}
+}

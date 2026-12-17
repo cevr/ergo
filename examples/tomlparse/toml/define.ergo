@@ -90,6 +90,12 @@ func Define(s Shape, u Use) Shape fails Refusal {
 	}
 }
 
+// DottedKeysCannotExtendHeaderTable: dotted keys cannot extend a table
+// a header defined.
+test DottedKeysCannotExtendHeaderTable {
+	assert parseRefused("[a.b]\n[a]\nb.c = 1\n")
+}
+
 func DefineStep(s Shape, u Use) machines.Decision[Shape, Refusal] {
 	let next = Define(s, u) catch {
 	case Refusal as r:
@@ -137,27 +143,28 @@ type Definition machine[Shape, Use] {
 	},
 }
 
-test DefineSeparatesTransitionAndRefusal {
-	let a Shape = try Define(Absent, Pass)
-	assert a == Implicit
-	let b Shape = try Define(a, Open)
-	assert b == Header
-	let c Shape = try Define(b, Pass)
-	assert c == Header
-	assert DefineStep(b, Pass) == machines.Stay[Shape]{Next: Header}
-	assert DefineStep(Absent, Open) == machines.Enter[Shape]{Next: Header}
-	let dup = Define(b, Open) catch {
-	case Twice:
-		Absent
-	case Conflict:
-		Closed
+// DefineSeparatesTransitionAndRefusal: for every shape and use, the
+// machine's step is Define's answer: a refusal ends it with that refusal, a
+// use that leaves the shape as it was stays, and one that changes it enters
+// the new shape.
+law DefineSeparatesTransitionAndRefusal() {
+	for s in []Shape{Absent, Implicit, Header, Dotted, Tables, Closed} {
+		for u in []Use{Pass, Open, Append, Dot, Set} {
+			let d = DefineStep(s, u)
+			let next = Define(s, u) catch {
+			case Refusal as r:
+				if d != (machines.Done[Refusal]{Output: r}) {
+					return false
+				}
+				continue
+			}
+			if next == s && d != (machines.Stay[Shape]{Next: next}) {
+				return false
+			}
+			if next != s && d != (machines.Enter[Shape]{Next: next}) {
+				return false
+			}
+		}
 	}
-	assert dup == Absent
-	let clash = Define(b, Dot) catch {
-	case Twice:
-		Absent
-	case Conflict:
-		Closed
-	}
-	assert clash == Closed
+	true
 }

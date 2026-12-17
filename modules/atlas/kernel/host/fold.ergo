@@ -1,0 +1,576 @@
+// Package host is Atlas's side of the kernel worker: the host's decisions
+// about the frames its worker writes (OnWorker, a pure fold beside the
+// worker's own, worker.OnHost) and about the answers to the calls its cells
+// make (OnAnswer) and the cuts it decides (OnCut), the engine that drives
+// one worker through a kernel.WorkerLink and answers its calls through a
+// kernel.CallHost (Engine), and the in-process link and call host every law
+// runs on (InProcess, ScriptedCalls).
+import github.com/cevr/ergo/modules/atlas/handle
+import github.com/cevr/ergo/modules/atlas/kernel
+import github.com/cevr/ergo/modules/atlas/kernel/worker
+import json
+import option
+import maps
+import slices
+import strconv
+import strings
+
+// HostState is what the host knows of its worker between frames: the seq
+// of the last frame it read (0 before any), the session it is ready to
+// serve ("" before ready), the cell open in it ("" none), why the host
+// decided to cut that cell ("" when it has not), the text the cell printed
+// so far, the handle table (each call a cell made, by its ID), and why the
+// host killed the worker ("" while it lives); the waiting clock of the open
+// cell (the milliseconds of waiting it has left, spent only while a call of
+// it is in flight), whether the cell is an automation's (its spent clock
+// kills the worker, it is never cut), and how many result frames the
+// worker has not yet settled; and what a restart needs (Restart): the log
+// of the frames the host sent since the worker's last stored frame (Sent),
+// the globals that stored frame kept, the names the worker has bound,
+// whether the open cell has begun (its started frame came), the worker's
+// call number at its last stored frame (Base) and the highest it has named
+// (Named), and the names the last restart could not bring back (Lost).
+type HostState { Seq int, Session string, Ready bool, Cell string, Cutting string, Output []string, Calls Map[string, HostCall], Killed string, WaitLeft int, Automation bool, Unsettled int, Log []Logged, Stored []worker.Binding, Bound []string, Begun bool, Base int, Named int, Lost []string }
+
+// Logged is one frame of the host's log and the cell it belongs to.
+type Logged { Cell string, Frame worker.HostFrame }
+
+// HostCall is one call in the handle table: the cell that made it, the tool
+// it calls, and where it stands.
+type HostCall { Cell string, Tool string, State CallState }
+
+// CallState is where a call stands: the host has not answered it, it sent
+// its one result, it sent the result that holds it as a handle, which the
+// call goes on as, or the host cut its cell while it was in flight and the
+// cut kept it, so it goes on as its handle.
+type CallState = CallPending{} | CallAnswered{} | CallHeld{Handle string} | CallKept{Handle string}
+
+// HeldCall is a call of a cell that goes on as its handle.
+type HeldCall { Call string, Tool string, Handle string }
+
+// NewHostState is the host before its worker's first frame.
+func NewHostState() HostState {
+	HostState{Seq: 0, Session: "", Ready: false, Cell: "", Cutting: "", Output: []string{}, Calls: Map[string, HostCall]{}, Killed: "", WaitLeft: 0, Automation: false, Unsettled: 0, Log: []Logged{}, Stored: []worker.Binding{}, Bound: []string{}, Begun: false, Base: 0, Named: 0, Lost: []string{}}
+}
+
+// Evaluating is s with cell open and nothing printed or cut yet: the host
+// sent the cell's eval. The table keeps only the calls still unanswered.
+func Evaluating(s HostState, cell string) HostState {
+	let mut calls = Map[string, HostCall]{}
+	for id in slices.Sorted(maps.Keys(s.Calls)) {
+		match s.Calls.Get(id) {
+		case option.Some[HostCall] as c:
+			if isPending(c.Value.State) {
+				calls = calls.Put(id, c.Value)
+			}
+		case option.None:
+		}
+	}
+	HostState{..s, Cell: cell, Cutting: "", Output: []string{}, Calls: calls, Begun: false}
+}
+
+// heldOf is every call of cell that goes on as its handle, by call ID.
+func heldOf(s HostState, cell string) []HeldCall {
+	let mut out = []HeldCall{}
+	for id in slices.Sorted(maps.Keys(s.Calls)) {
+		match s.Calls.Get(id) {
+		case option.Some[HostCall] as found:
+			match found.Value.State {
+			case CallHeld as h:
+				if found.Value.Cell == cell {
+					out = out.Append(HeldCall{Call: id, Tool: found.Value.Tool, Handle: h.Handle})
+				}
+			case CallKept as k:
+				if found.Value.Cell == cell {
+					out = out.Append(HeldCall{Call: id, Tool: found.Value.Tool, Handle: k.Handle})
+				}
+			case CallPending, CallAnswered:
+			}
+		case option.None:
+		}
+	}
+	out
+}
+
+// Act is what the host does after a frame or an answer: send a frame to the
+// worker, ask its call host for the answer to a call, kill the worker (with
+// why), or take a cell's end.
+type Act = SendFrame{Frame worker.HostFrame} | AskHost{Call string, Name string, Args json.Value} | KillWorker{Reason string} | CellDone{End CellEnd}
+
+// CellEnd is how a cell ended: ok with its first value, or not, with the
+// kind of its failure ("error" its own, "cut" the host's, a worker
+// refusal's kind) and its message; the text it printed, the globals it
+// wrote, and for a cut, the cut's account of the cell's calls.
+type CellEnd { Cell string, Ok bool, Value json.Value, Kind string, Message string, Output []string, Bindings []string, Cut option.Option[kernel.CutReport] }
+
+// OnWorker is the host's answer to one frame its worker wrote: its next
+// state and its acts. A frame whose seq is not one past the last (a gap or a
+// repeat), or a line that is not a frame, kills the worker; after a kill,
+// no frame gives an act. A call of the open cell goes into the handle table
+// as pending and is asked of the call host, unless the host decided to cut
+// the cell.
+func OnWorker(s HostState, f worker.Frame) (HostState, []Act) {
+	if s.Killed != "" {
+		return (s, []Act{})
+	}
+	match f.Event {
+	case worker.Refused as r:
+		if f.Seq == 0 && r.Kind == worker.BadLine() {
+			return kill(s, "the worker wrote a line that is not a frame: "+r.Message)
+		}
+	case worker.Replayed as r:
+		// A restarted worker's first frame: its seq counts the frames the
+		// replay wrote, which the host never reads.
+		if s.Seq == 0 && !s.Ready {
+			return (HostState{..s, Seq: f.Seq, Ready: true, Session: r.Session, Lost: missing(s.Bound, r.Bindings), Bound: r.Bindings}, []Act{})
+		}
+	case worker.Ready, worker.Started, worker.Output, worker.CallOut, worker.Settled, worker.Yielded, worker.Ended, worker.CutOut, worker.Stored, worker.Restored:
+	}
+	if f.Seq != s.Seq+1 {
+		return kill(s, "the worker wrote frame "+strconv.Itoa(f.Seq)+" after frame "+strconv.Itoa(s.Seq)+": its frames skip or repeat")
+	}
+	let n = HostState{..s, Seq: f.Seq}
+	let mine = n.Cell != "" && f.Cell == n.Cell
+	match f.Event {
+	case worker.Ready as r:
+		(HostState{..n, Ready: true, Session: r.Session}, []Act{})
+	case worker.Output as o:
+		if mine { (HostState{..n, Output: n.Output.Append(o.Text)}, []Act{}) } else { (n, []Act{}) }
+	case worker.CallOut as c:
+		let named = callNumber(c.ID)
+		let counted = HostState{..n, Named: if named > n.Named { named } else { n.Named }}
+		if !mine || n.Cutting != "" || known(n.Calls, c.ID) {
+			return (counted, []Act{})
+		}
+		(HostState{..counted, Calls: n.Calls.Put(c.ID, HostCall{Cell: f.Cell, Tool: c.Name, State: CallPending})}, []Act{AskHost{Call: c.ID, Name: c.Name, Args: c.Args}})
+	case worker.CutOut:
+		if !mine {
+			return (n, []Act{})
+		}
+		let why = if n.Cutting != "" { n.Cutting } else { "the worker cut it" }
+		let kept = keep(n, f.Cell)
+		done(kept, CellEnd{Cell: f.Cell, Ok: false, Value: json.Null, Kind: "cut", Message: "the cell was cut: " + why, Output: n.Output, Bindings: []string{}, Cut: option.Some[kernel.CutReport]{Value: TallyCut(kept, f.Cell, why)}})
+	case worker.Ended as e:
+		if !mine {
+			return (n, []Act{})
+		}
+		let message = if e.Ok { "" } else { textOf(e.Value) }
+		done(HostState{..n, Bound: union(n.Bound, e.Bindings)}, CellEnd{Cell: f.Cell, Ok: e.Ok, Value: e.Value, Kind: if e.Ok { "" } else { "error" }, Message: message, Output: n.Output, Bindings: e.Bindings, Cut: option.None})
+	case worker.Refused as r:
+		if mine {
+			return done(n, CellEnd{Cell: f.Cell, Ok: false, Value: json.Null, Kind: r.Kind, Message: r.Message, Output: n.Output, Bindings: []string{}, Cut: option.None})
+		}
+		kill(n, "the worker refused a frame of the host: "+r.Kind+": "+r.Message)
+	case worker.Settled:
+		(HostState{..n, Unsettled: if n.Unsettled > 0 { n.Unsettled - 1 } else { 0 }}, []Act{})
+	case worker.Started:
+		(HostState{..n, Begun: n.Begun || mine}, []Act{})
+	case worker.Stored as st:
+		// Asked whole (Since 0), it is every global the worker could keep:
+		// the log starts again after it.
+		(HostState{..n, Log: []Logged{}, Stored: st.Bindings, Base: n.Named}, []Act{})
+	case worker.Replayed, worker.Yielded, worker.Restored:
+		(n, []Act{})
+	}
+}
+
+// OnAnswer is the host's answer to its call host's answer to call: the one
+// result frame of a pending call (a held answer's carries its handle, and
+// the call goes on as it), and nothing for a call the host does not hold
+// pending: one it answered or holds (an answer after a held result is the
+// handle's, not the cell's), one it never saw, one of a cell that is not
+// open (the worker dropped it), or any after a kill. A call of the cell
+// the host decided to cut stays in flight: the cut keeps it as its handle
+// (keep), and no result reaches the worker after the decision.
+func OnAnswer(s HostState, call string, a kernel.CallAnswer) (HostState, []Act) {
+	if s.Killed != "" {
+		return (s, []Act{})
+	}
+	match s.Calls.Get(call) {
+	case option.None:
+		(s, []Act{})
+	case option.Some[HostCall] as found:
+		let c = found.Value
+		if !isPending(c.State) {
+			return (s, []Act{})
+		}
+		if s.Cutting != "" || c.Cell != s.Cell {
+			if c.Cell == s.Cell {
+				// The host decided to cut the cell: the call stays in
+				// flight, and the cut keeps it as its handle.
+				return (s, []Act{})
+			}
+			return (HostState{..s, Calls: s.Calls.Put(call, HostCall{..c, State: CallAnswered})}, []Act{})
+		}
+		let (n, acts) = match a {
+		case kernel.Answered as v:
+			(HostState{..s, Calls: s.Calls.Put(call, HostCall{..c, State: CallAnswered})}, []Act{SendFrame{Frame: worker.ResultFrame{Call: call, Ok: true, Value: v.Value, Error: "", Handle: ""}}})
+		case kernel.Failed as f:
+			(HostState{..s, Calls: s.Calls.Put(call, HostCall{..c, State: CallAnswered})}, []Act{SendFrame{Frame: worker.ResultFrame{Call: call, Ok: false, Value: json.Null, Error: f.Message, Handle: ""}}})
+		case kernel.Held as h:
+			(HostState{..s, Calls: s.Calls.Put(call, HostCall{..c, State: CallHeld{Handle: h.Handle}})}, []Act{SendFrame{Frame: worker.ResultFrame{Call: call, Ok: false, Value: json.Null, Error: StillRunningText(c.Tool, h.Handle), Handle: h.Handle}}})
+		}
+		(HostState{..n, Unsettled: n.Unsettled + acts.Len()}, acts)
+	}
+}
+
+// StillRunningText is the message of the result that holds a call of tool
+// as handle.
+func StillRunningText(tool string, handle string) string {
+	tool + " is still running as handle " + handle
+}
+
+// OnCut is the host's decision to cut cell for why: a cut frame for the
+// open cell, after which no call of it is answered; nothing for a cell that
+// is not open or that it decided to cut already.
+func OnCut(s HostState, cell string, why string) (HostState, []Act) {
+	if s.Killed != "" || cell == "" || cell != s.Cell || s.Cutting != "" {
+		return (s, []Act{})
+	}
+	(HostState{..s, Cutting: why}, []Act{SendFrame{Frame: worker.CutFrame{Cell: cell, Reason: why}}})
+}
+
+// KeptHandle is the handle a call of cell that a cut kept goes on as.
+func KeptHandle(cell string, call string) string { "h-" + cell + "-" + call }
+
+// keep is s with every call of cell still in flight kept by the cut, each
+// as its handle (KeptHandle).
+func keep(s HostState, cell string) HostState {
+	let mut calls = s.Calls
+	for id in slices.Sorted(maps.Keys(s.Calls)) {
+		match s.Calls.Get(id) {
+		case option.Some[HostCall] as c:
+			if c.Value.Cell == cell && isPending(c.Value.State) {
+				calls = calls.Put(id, HostCall{..c.Value, State: CallKept{Handle: KeptHandle(cell, id)}})
+			}
+		case option.None:
+		}
+	}
+	HostState{..s, Calls: calls}
+}
+
+// TallyCut is the cut's account of cell's calls (kernel.BuildCutReport),
+// each as it stood when the cut ended it: one answered is finished, one the
+// cut kept is pending as its handle, one held is started as its handle,
+// and one still in flight that the cut did not keep is interrupted (it may
+// have run). why is the host's reason for the cut.
+func TallyCut(s HostState, cell string, why string) kernel.CutReport {
+	let mut calls = []kernel.CallJournalEntry{}
+	let mut started = false
+	for id in slices.Sorted(maps.Keys(s.Calls)) {
+		match s.Calls.Get(id) {
+		case option.Some[HostCall] as found:
+			let c = found.Value
+			if c.Cell == cell {
+				let entry = match c.State {
+				case CallAnswered:
+					kernel.CallJournalEntry{HandleID: "", Tool: c.Tool, Action: id, Status: kernel.CallFinished, Summary: c.Tool + " answered"}
+				case CallKept as k:
+					kernel.CallJournalEntry{HandleID: handle.HandleID(k.Handle), Tool: c.Tool, Action: id, Status: kernel.CallPending, Summary: c.Tool + " goes on as handle " + k.Handle}
+				case CallHeld as h:
+					kernel.CallJournalEntry{HandleID: handle.HandleID(h.Handle), Tool: c.Tool, Action: id, Status: kernel.CallStarted, Summary: StillRunningText(c.Tool, h.Handle)}
+				case CallPending:
+					kernel.CallJournalEntry{HandleID: "", Tool: c.Tool, Action: id, Status: kernel.CallInterrupted, Summary: c.Tool + " was interrupted and may have run"}
+				}
+				started = started || entry.HandleID != ""
+				calls = calls.Append(entry)
+			}
+		case option.None:
+		}
+	}
+	kernel.BuildCutReport(kernel.CutJournalInput{Started: started, Reason: cutReasonOf(why), Calls: calls, Maps: option.None, Sleeps: []kernel.SleepCutEntry{}, LostBindings: []string{}})
+}
+
+// cutReasonOf is the cut reason the host's why names; a cut the host did
+// not decide is the worker's own, at its compute limit.
+func cutReasonOf(why string) kernel.CutReason {
+	if why == "waiting" {
+		return kernel.CutWaiting
+	}
+	if why == "asking" {
+		return kernel.CutAsking
+	}
+	if why == "idle" {
+		return kernel.CutIdle
+	}
+	kernel.CutCompute
+}
+
+// within is s with the open cell's waiting clock set: waitMs clamped to
+// kernel.DefaultWaitMs() (0 is the default), and whether the cell is an
+// automation's.
+func within(s HostState, waitMs int, automation bool) HostState {
+	HostState{..s, WaitLeft: kernel.ClampWaitMs(waitMs, kernel.DefaultWaitMs()), Automation: automation}
+}
+
+// waiting is whether the open cell's waiting clock runs: the host has not
+// decided to cut it and a call of it is in flight.
+func waiting(s HostState) bool {
+	if s.Killed != "" || s.Cell == "" || s.Cutting != "" {
+		return false
+	}
+	for id in maps.Keys(s.Calls) {
+		match s.Calls.Get(id) {
+		case option.Some[HostCall] as c:
+			if c.Value.Cell == s.Cell && isPending(c.Value.State) {
+				return true
+			}
+		case option.None:
+		}
+	}
+	false
+}
+
+// hearing is whether the worker owes the host a frame, so the host reads
+// one: before its ready, while the host cuts the open cell, while a result
+// it was sent is unsettled, and while no call of the open cell is in flight
+// (the cell computes). A worker whose every call is in flight writes
+// nothing until an answer reaches it, so the host does not read then.
+func hearing(s HostState) bool {
+	if s.Killed != "" {
+		return false
+	}
+	if !s.Ready {
+		return true
+	}
+	s.Cell != "" && (s.Cutting != "" || s.Unsettled > 0 || !waiting(s))
+}
+
+// spent is s with ms more of the open cell's waiting clock spent.
+func spent(s HostState, ms int) HostState {
+	HostState{..s, WaitLeft: if ms >= s.WaitLeft { 0 } else { s.WaitLeft - ms }}
+}
+
+// onWaitSpent is the host's decision when the open cell's waiting clock is
+// spent with a call in flight: it cuts the cell for "waiting" (OnCut), or,
+// for an automation's cell, which is never cut, it kills the worker.
+// Nothing while the clock does not run or has time left.
+func onWaitSpent(s HostState) (HostState, []Act) {
+	if !waiting(s) || s.WaitLeft > 0 {
+		return (s, []Act{})
+	}
+	if s.Automation {
+		return kill(s, "the waiting clock of automation cell "+s.Cell+" is spent")
+	}
+	OnCut(s, s.Cell, "waiting")
+}
+
+// onGraceSpent is the host's decision when the cut's grace
+// (kernel.DefaultCutGraceMs) passed with no answer to the cut: it kills the
+// worker. Nothing once the cut was answered.
+func onGraceSpent(s HostState) (HostState, []Act) {
+	if s.Killed != "" || s.Cell == "" || s.Cutting == "" {
+		return (s, []Act{})
+	}
+	kill(s, "the worker did not answer the cut of cell "+s.Cell+" within "+strconv.Itoa(kernel.DefaultCutGraceMs())+" ms")
+}
+
+func known(calls Map[string, HostCall], id string) bool {
+	match calls.Get(id) {
+	case option.Some[HostCall]:
+		true
+	case option.None:
+		false
+	}
+}
+
+func isPending(c CallState) bool {
+	match c {
+	case CallPending:
+		true
+	case CallAnswered, CallHeld:
+		false
+	case CallKept:
+		false
+	}
+}
+
+func kill(s HostState, why string) (HostState, []Act) {
+	(HostState{..s, Killed: why}, []Act{KillWorker{Reason: why}})
+}
+
+func done(s HostState, end CellEnd) (HostState, []Act) {
+	(HostState{..s, Cell: "", Cutting: "", Output: []string{}}, []Act{CellDone{End: end}})
+}
+
+func textOf(v json.Value) string {
+	match v {
+	case json.Str as s:
+		s.Value
+	case json.Null, json.Boolean, json.Num, json.Array, json.Object:
+		worker.Raw(v)
+	}
+}
+
+// Sent is s with f, a frame the host sent its worker, in its log: an
+// eval, a result or a cut, by its cell. A result's call is logged by its
+// number since the worker's last stored frame, the number a worker that
+// replays the log from that frame gives it (worker.callID numbers a
+// session's calls 1, 2, 3, ... as they are made). The other frames change
+// nothing a replay must make again.
+func Sent(s HostState, f worker.HostFrame) HostState {
+	match f {
+	case worker.EvalFrame as e:
+		logged(s, e.Cell, f)
+	case worker.ResultFrame as r:
+		let cell = match s.Calls.Get(r.Call) {
+		case option.Some[HostCall] as c:
+			c.Value.Cell
+		case option.None:
+			""
+		}
+		logged(s, cell, worker.ResultFrame{Call: "k" + strconv.Itoa(callNumber(r.Call)-s.Base), Ok: r.Ok, Value: r.Value, Error: r.Error, Handle: r.Handle})
+	case worker.CutFrame as c:
+		logged(s, c.Cell, f)
+	case worker.OpenFrame, worker.ReplayFrame, worker.SnapshotFrame, worker.RestoreFrame, worker.CloseFrame, worker.BadFrame:
+		s
+	}
+}
+
+func logged(s HostState, cell string, f worker.HostFrame) HostState {
+	HostState{..s, Log: s.Log.Append(Logged{Cell: cell, Frame: f})}
+}
+
+// OpenOf is the open frame of session: the one a session's first cell
+// sends and the one a restart's replay begins with.
+func OpenOf(session string) worker.HostFrame {
+	worker.OpenFrame{Session: session, Clock: int64(0), Seed: int64(1), HeapBytes: int64(0)}
+}
+
+// Restart is the host of a fresh worker that takes the place of s's dead
+// one, and the one frame that rebuilds the session in it: a replay of the
+// open, a restore of the globals the last stored frame kept, then the log
+// since that frame. It is one frame because the worker takes a replay only
+// before its open and a restore only after it (worker.OnHost), so no
+// worker is ever restored and not replayed. The cell open when the worker
+// died is dropped from the log: it failed (or, when it had not begun, it
+// is sent again), and its calls are never asked again. The host keeps the
+// names the dead worker had bound, so the replayed frame tells what was
+// lost (Lost).
+func Restart(s HostState) (HostState, worker.HostFrame) {
+	let dead = s.Cell
+	let mut log = []Logged{}
+	for l in s.Log {
+		if dead == "" || l.Cell != dead {
+			log = log.Append(l)
+		}
+	}
+	let mut deadCalls = 0
+	for id in slices.Sorted(maps.Keys(s.Calls)) {
+		match s.Calls.Get(id) {
+		case option.Some[HostCall] as c:
+			if dead != "" && c.Value.Cell == dead && callNumber(id) > s.Base {
+				deadCalls = deadCalls + 1
+			}
+		case option.None:
+		}
+	}
+	let mut frames = []worker.HostFrame{OpenOf(s.Session)}
+	if s.Stored.Len() > 0 {
+		frames = frames.Append(worker.RestoreFrame{Bindings: s.Stored})
+	}
+	for l in log {
+		frames = frames.Append(l.Frame)
+	}
+	(HostState{..NewHostState(), Session: s.Session, Log: log, Stored: s.Stored, Bound: s.Bound, Named: s.Named - s.Base - deadCalls}, worker.ReplayFrame{Frames: frames})
+}
+
+// Unbegun is whether s's worker died with a cell open that had not begun:
+// no frame of it came, so it made no call and nothing of it was seen, and
+// a fresh worker may take it again.
+func Unbegun(s HostState) bool { s.Killed != "" && s.Cell != "" && !s.Begun }
+
+// callNumber is the number of call id ("k<number>"); 0 for any other.
+func callNumber(id string) int {
+	if !strings.HasPrefix(id, "k") {
+		return 0
+	}
+	strconv.Atoi(strings.TrimPrefix(id, "k")) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		0
+	}
+}
+
+// missing is each name of before that after does not have.
+func missing(before []string, after []string) []string {
+	slices.Filter(before, func(b string) bool { !slices.Contains(after, b) })
+}
+
+// union is a with each name of b it lacks.
+func union(a []string, b []string) []string {
+	let mut out = a
+	for n in b {
+		if !slices.Contains(out, n) {
+			out = out.Append(n)
+		}
+	}
+	out
+}
+
+// SeqGapKillsTheWorker: frames numbered 1, 2, 3, ... give no kill; the same
+// frames with a gap or a repeat drawn at one of them give exactly one kill
+// act, at that frame, and no act after it.
+law SeqGapKillsTheWorker(picks []int, at int, repeat bool) {
+	let m = 2 + picks.Len()%6
+	let g = 1 + ((at%(m-1))+(m-1))%(m-1)
+	let mut clean = []worker.Frame{}
+	let mut broken = []worker.Frame{}
+	let mut shift = 0
+	for i in 0..m {
+		let p = if picks.Len() > 0 { picks[i%picks.Len()] } else { i }
+		if i == g {
+			shift = if repeat { -1 } else { 1 }
+		}
+		clean = clean.Append(worker.Frame{Seq: i + 1, Cell: "c", Event: drawnEvent(p)})
+		broken = broken.Append(worker.Frame{Seq: i + 1 + shift, Cell: "c", Event: drawnEvent(p)})
+	}
+	let (_, _, cleanKills) = foldAll(clean)
+	let (acts, killAt, kills) = foldAll(broken)
+	cleanKills == 0 && kills == 1 && killAt == g && isKill(acts[acts.Len()-1])
+}
+
+// drawnEvent is one of the events a cell's frames carry, picked by p.
+func drawnEvent(p int) worker.Event {
+	match ((p % 5) + 5) % 5 {
+	case 0:
+		worker.Started
+	case 1:
+		worker.Output{Text: "o" + strconv.Itoa(p), Omitted: 0}
+	case 2:
+		worker.Settled{ID: "k1"}
+	case 3:
+		worker.Yielded{Open: []string{"k1"}}
+	case _:
+		worker.Ended{Ok: true, Value: json.IntNumber(int64(p)), Values: []json.Value{}, Bindings: []string{}, Lost: []string{}, Attached: []string{}}
+	}
+}
+
+// foldAll folds frames into a host with cell c open: every act, the index
+// of the frame that gave the last kill (-1: none) and the number of kills.
+func foldAll(frames []worker.Frame) ([]Act, int, int) {
+	let mut s = Evaluating(NewHostState(), "c")
+	let mut acts = []Act{}
+	let mut at = -1
+	let mut kills = 0
+	for i in 0..frames.Len() {
+		let (n, out) = OnWorker(s, frames[i])
+		s = n
+		for a in out {
+			if isKill(a) {
+				at = i
+				kills = kills + 1
+			}
+			acts = acts.Append(a)
+		}
+	}
+	(acts, at, kills)
+}
+
+func isKill(a Act) bool {
+	match a {
+	case KillWorker:
+		true
+	case SendFrame, AskHost, CellDone:
+		false
+	}
+}

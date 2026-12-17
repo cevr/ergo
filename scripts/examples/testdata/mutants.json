@@ -7,7 +7,7 @@
     {"name":"findings-match-any-package","origin":"wf10 LAW-UNFED (878 r4)","file":"scripts/examples/findings.go","from":"\tif f.example != example || f.pkg != label || f.code != code {\n","to":"\tif f.example != example || f.code != code {\n","rule":"A finding excuses only the law in its own package.","killers":["scripts/examples:TestFindingExcusesOnlyItsOwnAndGoesStale"]},
     {"name":"findings-hide-independent-tests","origin":"wf10 PIPELINE-VIEW-LAW-REFUTED","file":"scripts/examples/findings.go","from":"\tif !r.cfg.record {\n\t\tr.testProgram(p)\n\t}\n","to":"","rule":"A recorded checker error does not hide a native refutation in another package of the same example.","killers":["scripts/examples:TestRecordedFindingDoesNotHideALawRefutation"]},
     {"name":"gs30-key-check-stores","origin":"wf10 GS30","file":"scripts/examples/main.go","from":"\t\tenv = append(slices.Clip(env), lawCacheOff)\n","to":"\t\t_ = lawCacheOff\n","rule":"Every check the runner makes, the key's included, runs with the law-verdict store off.","killers":["scripts/examples:TestEarlyCutoffKeysWhatTheCompilerChanges"]},
-    {"name":"gs30-check-leg-own","origin":"wf10 GS30","file":"scripts/examples/evaluation.go","from":"\to, err := r.tool(r.cfg.testTimeout, \"check\", target)\n","to":"\to, err := r.live.execute([]string{r.cfg.ergo, \"check\", target}, r.cfg.root, append(r.toolEnv[:len(r.toolEnv):len(r.toolEnv)], lawCacheOff), \"\", r.cfg.testTimeout, 0)\n","rule":"A missed program's check leg takes the key's check result; it does not check again.","killers":["scripts/examples:TestEarlyCutoffKeysWhatTheCompilerChanges"]},
+    {"name":"gs30-check-leg-own","origin":"wf10 GS30","file":"scripts/examples/evaluation.go","from":"\to, err := r.tool(r.cfg.testTimeout, \"check\", target)\n","to":"\to, err := r.live.Execute([]string{r.cfg.ergo, \"check\", target}, r.cfg.root, append(r.toolEnv[:len(r.toolEnv):len(r.toolEnv)], lawCacheOff), \"\", r.cfg.testTimeout, 0)\n","rule":"A missed program's check leg takes the key's check result; it does not check again.","killers":["scripts/examples:TestEarlyCutoffKeysWhatTheCompilerChanges"]},
     {"name":"gs27-coverage-unchecked","origin":"wf10 GS27","file":"scripts/examples/cache.go","from":"\t\t\t\twhy = coveredPackages(p, targets, lines)\n","to":"\t\t\t\t_ = coveredPackages(p, targets, lines)\n","rule":"A pattern's key holds only when it names every target, and no other package.","killers":["scripts/examples:TestPatternReachingAnotherPackageIsNotCached"]},
     {"name":"gs27-coverage-subset","origin":"wf10 GS27","file":"scripts/examples/cache.go","from":"\tif !slices.Equal(slices.Compact(want), got) {\n","to":"\tif len(got) == 0 {\n","rule":"The packages a pattern names are exactly the program's targets.","killers":["scripts/examples:TestPatternKeyCoversEveryTarget"]},
     {"name":"gs27-stream-kept-whole","origin":"wf10 GS27","file":"scripts/examples/cache.go","from":"\tif len(out) == 0 {\n\t\treturn stdout\n\t}\n\treturn bytes.Join(out, []byte(\"\\n\"))\n","to":"\tif len(out) != 1 {\n\t\treturn stdout\n\t}\n\treturn bytes.Join(out, []byte(\"\\n\"))\n","rule":"Each envelope of a pattern's check loses its producer.","killers":["scripts/examples:TestPatternCheckKeyDropsEveryProducer"]},
@@ -16,7 +16,7 @@
       "origin": "wf10 CU5",
       "file": "examples/download/network/download.ergo",
       "from": "d.net.SendURL(request(url)) catch {\n\tcase http.OriginRefused as o:\n\t\treturn domain.Denied{Origin: o.Origin}",
-      "to": "d.net.SendURL(request(url)) catch {\n\tcase http.OriginRefused as o:\n\t\treturn domain.Denied{Origin: \"\"}",
+      "to": "d.net.SendURL(request(url)) catch {\n\tcase http.OriginRefused:\n\t\treturn domain.Denied{Origin: \"\"}",
       "rule": "The worked provider preserves the refused origin in its domain failure.",
       "killers": [
         "examples:download"
@@ -32,7 +32,7 @@
       "origin": "wf10 CU6",
       "file": "examples/download/network/download.ergo",
       "from": "request(url)) } catch {\n\tcase http.OriginRefused as o:\n\t\treturn domain.Denied{Origin: o.Origin}",
-      "to": "request(url)) } catch {\n\tcase http.OriginRefused as o:\n\t\treturn domain.Denied{Origin: \"\"}",
+      "to": "request(url)) } catch {\n\tcase http.OriginRefused:\n\t\treturn domain.Denied{Origin: \"\"}",
       "rule": "The worked provider's Save preserves the refused origin in its domain failure.",
       "killers": [
         "examples:download"
@@ -47,7 +47,7 @@
       "name": "e3b-law-missing",
       "origin": "E3b",
       "file": "examples/jobs/api/failure.ergo",
-      "from": "http.FailureStatus{Tag: \"Conflict\", Status: 409},",
+      "from": "\thttp.FailureStatus{Tag: \"Conflict\", Status: 409},\n",
       "to": "",
       "rule": "The failure coverage law refuses a missing status.",
       "killers": [
@@ -244,7 +244,7 @@
     },
     {"name":"ert-explore-leg-case-timeout","origin":"wf10 EXPLORE-rt","file":"scripts/examples/explored.go","from":"\t\to, err := r.tool(r.cfg.testTimeout, append(","to":"\t\to, err := r.tool(r.cfg.timeout, append(","rule":"An explore search ends by itself; only -test-timeout, the safety net for a hung one, stops it, never a case's -timeout (batch 18: a healthy search failed 30 s at load 50).","killers":["scripts/examples:TestExploreLegOutlastsTheCaseTimeout"]},
     {"name":"ert-case-timeout-fixed","origin":"wf10 EXPLORE-rt r2","file":"scripts/examples/main.go","from":"flags.DurationVar(&cfg.timeout, \"timeout\", hangNet,","to":"flags.DurationVar(&cfg.timeout, \"timeout\", 30*time.Second,","rule":"A case is stopped only when it hangs: -timeout's default is the test legs' safety net, never a time limit that fails a slow case under load (AGENTS.md, Tests).","killers":["scripts/examples:TestCaseStopsOnlyAHang"]},
-    {"name":"ert-budget-wall-time","origin":"wf10 EXPLORE-rt r3 (owner q1)","file":"scripts/examples/main.go","from":"r.cfg.budget > 0 && o.CPU > r.cfg.budget","to":"r.cfg.budget > 0 && o.Elapsed > r.cfg.budget","rule":"The default budget charges a case's CPU time, never its wall time: the host's load does not fail a healthy case (owner, 2026-11-12).","killers":["scripts/examples:TestBudgetAndSelection"]},
+    {"name":"ert-budget-wall-time","origin":"wf10 EXPLORE-rt r3 (owner q1)","file":"scripts/examples/main.go","from":"maxInstructions > 0 && o.InstructionsMeasured && o.Instructions > maxInstructions","to":"maxInstructions > 0 && o.Elapsed > time.Duration(maxInstructions)","rule":"The default budget charges retired user instructions, never wall time: the host's load does not fail a healthy case (owner, 2026-11-12).","killers":["scripts/examples:TestBudgetAndSelection"]},
     {
       "name": "fk0-each-table-is-title", "origin": "wf10 FK0", "file": "scripts/examples/origin.go",
       "from": "each: m[1] == \".each\"", "to": "each: false",
@@ -326,8 +326,8 @@
       "name": "ex-ledger-unchecked",
       "origin": "wf10 batch-18 fix-laws (verify laws I1)",
       "file": "scripts/examples/main.go",
-      "from": "if now, err := os.ReadFile(ledger); err == nil && bytes.Equal(now, kept) {",
-      "to": "if now, err := os.ReadFile(ledger); true || err == nil && bytes.Equal(now, kept) {",
+      "from": "if now, err := os.ReadFile(f.path); err == nil && bytes.Equal(now, f.kept) {",
+      "to": "if now, err := os.ReadFile(f.path); true || err == nil && bytes.Equal(now, f.kept) {",
       "rule": "A checked-in ergo.laws that the program's ergo test changes fails the ledger leg.",
       "killers": ["scripts/examples:TestTestLegFailsAStaleLedger"]
     },
@@ -335,10 +335,37 @@
       "name": "ex-ledger-not-restored",
       "origin": "wf10 batch-18 fix-laws (verify laws I1)",
       "file": "scripts/examples/main.go",
-      "from": "if err := os.WriteFile(ledger, kept, 0o644); err != nil {",
+      "from": "if err := os.WriteFile(f.path, f.kept, 0o644); err != nil {",
       "to": "if err := error(nil); err != nil {",
       "rule": "The runner puts a checked-in ergo.laws back as it was: a run leaves the tree unchanged.",
       "killers": ["scripts/examples:TestTestLegFailsAStaleLedger"]
+    },
+    {
+      "name": "examples-cases-tape-layout",
+      "origin": "wf10 EXAMPLES-LAYOUT-ALLOWS-ERGO-CASES-BESIDE-ERGO-LAWS",
+      "file": "scripts/examples/layout.go",
+      "from": "case \"ergo.mod\", \"go.mod\", \"go.sum\", \"ergo.laws\", \"ergo.cases\", \"README.md\", expectedSkipsFile:",
+      "to": "case \"ergo.mod\", \"go.mod\", \"go.sum\", \"ergo.laws\", \"README.md\", expectedSkipsFile:",
+      "rule": "The layout admits the stored-cases tape ergo.cases at a module root, wherever it admits ergo.laws.",
+      "killers": ["scripts/examples:TestLayoutAdmitsMappedAssets"]
+    },
+    {
+      "name": "examples-cases-tape-unchecked",
+      "origin": "wf10 EXAMPLES-LAYOUT-ALLOWS-ERGO-CASES-BESIDE-ERGO-LAWS",
+      "file": "scripts/examples/main.go",
+      "from": "tape := keepCheckedIn(filepath.Join(p.dir, \"ergo.cases\"))",
+      "to": "tape := keepCheckedIn(filepath.Join(p.dir, \"ergo.laws\"))",
+      "rule": "A checked-in ergo.cases that the program's ergo test changes fails the tape leg.",
+      "killers": ["scripts/examples:TestTestLegFailsAStaleTape"]
+    },
+    {
+      "name": "examples-cases-tape-not-restored",
+      "origin": "wf10 EXAMPLES-LAYOUT-ALLOWS-ERGO-CASES-BESIDE-ERGO-LAWS",
+      "file": "scripts/examples/main.go",
+      "from": "r.restoreCheckedIn(p, tape, \"tape\")",
+      "to": "r.restoreCheckedIn(p, ledger, \"ledger\")",
+      "rule": "The runner puts a checked-in ergo.cases back as it was: a run leaves the tree unchanged.",
+      "killers": ["scripts/examples:TestTestLegFailsAStaleTape"]
     },
     {
       "name": "one-module-per-package",
@@ -464,6 +491,7 @@
     {"name":"dk1-doc-drift","origin":"wf10 DK1","file":"docs/domain.md","from":"\t\t[]Event{Retried{Stage: k.Stage}}","to":"\t\t[]Event{Retried{Stage: f.Stage}}","rule":"Every code block of docs/domain.md is the current text of the examples/ declarations its marker names.","killers":["scripts/examples:TestDomainDocQuotesResolve"]},
     {"name":"px2-gen-check-skipped","origin":"wf10 PX2","file":"scripts/examples/main.go","from":"\tif !r.genProgram(p) {\n\t\treturn\n\t}\n","to":"","rule":"A program of packages with generated files runs ergo gen KIND --check on each contract, and a stale file fails it.","killers":["scripts/examples:TestModuleProgramGenCheck"]},
     {"name":"px2-cmd-folder-unchecked","origin":"wf10 PX2","file":"scripts/examples/main.go","from":"\t\tif info, err := os.Stat(filepath.Join(dir, name, \"main.ergo\")); err != nil || !info.Mode().IsRegular() {","to":"\t\tif info, err := os.Stat(filepath.Join(dir, name, \"main.ergo\")); false && (err != nil || !info.Mode().IsRegular()) {","rule":"Every folder of a program's cmd is a binary with its main.ergo.","killers":["scripts/examples:TestModuleProgramLayout"]},
+    {"name":"examples-batch-tmpdir-unchecked","origin":"EXAMPLES-BATCH-PATH-SKIPS-THE-TMPDIR-RULE","file":"scripts/examples/main.go","from":"\tif left := testTmpdirLeft(tmp); len(left) > 0 {\n","to":"\tif left := testTmpdirLeft(tmp); false && len(left) > 0 {\n","rule":"A batch ergo test DIR/... gets a private TMPDIR, and a passing run that leaves files in it falls back to per-package runs, which name the leaking package.","killers":["scripts/examples:TestBatchModuleFallsBackOnNonEmptyTmpdir"]},
     {"name":"mk0-module-tests-skipped","origin":"wf10 MK0","file":"scripts/examples/modules.go","from":"\tif !r.genProgram(p) {\n\t\treturn\n\t}\n\tr.testProgram(p)\n","to":"\tif !r.genProgram(p) {\n\t\treturn\n\t}\n","rule":"A module of modules/ runs ergo test on every package folder, so a failing law fails it.","killers":["scripts/examples:TestModulesLeg"]},
     {"name":"mk0-default-run-skips-modules","origin":"wf10 MK0","file":"scripts/examples/main.go","from":"\t\tselected = append(selected, modules...)\n","to":"","rule":"A run of the tags (the gate's examples step) runs every module of modules/ too.","killers":["scripts/examples:TestModulesLeg"]},
     {"name":"mk0-module-binary-admitted","origin":"wf10 MK0","file":"scripts/examples/modules.go","from":"\t\tcase entry.IsDir() && (file == \"cmd\" || file == \"cases\"):","to":"\t\tcase false && entry.IsDir() && (file == \"cmd\" || file == \"cases\"):","rule":"A module is a library: a cmd/ or cases/ folder in it is a layout error.","killers":["scripts/examples:TestModulesLeg"]},
@@ -536,7 +564,7 @@
       "rule": "A package folder named workload is a package, not opcount's workload file (examples/vt).",
       "killers": ["scripts/examples:TestModuleProgramWorkloadPackage"]
     },
-    {"name":"gtcb-budget-ignored","origin":"wf10 GATE2 GT-CPUBUDGET","file":"scripts/examples/main.go","from":"r.cfg.budget > 0 && o.CPU > r.cfg.budget","to":"r.cfg.budget > 0 && o.CPU < 0","rule":"A case of a default program that uses more CPU time than -budget fails.","killers":["scripts/examples:TestBudgetAndSelection"]},
+    {"name":"gtcb-budget-ignored","origin":"wf10 GATE2 GT-CPUBUDGET","file":"scripts/examples/main.go","from":"maxInstructions > 0 && o.InstructionsMeasured && o.Instructions > maxInstructions","to":"maxInstructions == 0 && o.InstructionsMeasured && o.Instructions > maxInstructions","rule":"A case of a default program whose retired user instructions exceed -max-instructions fails.","killers":["scripts/examples:TestBudgetAndSelection"]},
     {"name":"gs32a-path-ignored","origin":"wf10 GS32a′","file":"scripts/examples/main.go","from":"\t\tif why := linkedPerPackage(report); why != \"\" {\n","to":"\t\tif why := linkedPerPackage(report); false {\n","rule":"A keyed program whose test leg linked the shared test module, which its key does not hash, fails and is not kept.","killers":["scripts/examples:TestPatternKeyIsOneCall"]},
     {"name":"gs32a-warm-variable-kept","origin":"wf10 GS32a′","file":"scripts/examples/main.go","from":"name == emissionCacheVariable || name == warmVariable || name == stageReportVariable","to":"name == emissionCacheVariable || name == stageReportVariable","rule":"No compiler call gets the caller's ERGO_BUILD, which would make ergo test DIR/... link the shared test module.","killers":["scripts/examples:TestToolEnvironmentKeepsTheKeyedTestPath"]},
     {"name":"gs31b-key-calls-three","origin":"wf10 GS31b","file":"scripts/examples/cache.go","from":"calls = append(calls, []string{\"test\", \"--emitted\", \"--json\", pattern})","to":"calls = append(calls, []string{\"check\", pattern}, []string{\"test\", \"--emitted\", \"--json\", pattern}, []string{\"build\", \"--emitted\", p.main})","rule":"A program of packages is keyed by one compiler call beside fmt.","killers":["scripts/examples:TestPatternKeyIsOneCall"]},
@@ -552,10 +580,14 @@
     {"name":"examples-layout-programs-skipped","origin":"wf10 LAYOUT-RED","file":"scripts/examples/main.go","from":"\tproblems = append(append(append(problems, programProblems...), moduleProblems...), expected.stale()...)\n","to":"\t_ = programProblems\n\tproblems = append(append(problems, moduleProblems...), expected.stale()...)\n","rule":"A layout error of a program or a port stops the runner and fails the fast tier.","killers":["scripts/examples:TestRepoLayoutIsClean"]},
     {"name":"examples-layout-go-unclaimed","origin":"wf10 LAYOUT-SIMD","file":"scripts/examples/modules.go","from":"\t\tcase goModule == \"\" || !claimed[importPath]:\n","to":"\t\tcase goModule == \"\":\n","rule":"A module holds only the Go packages its own extern go declarations bind (interop.md, Trusted Go 3).","killers":["scripts/examples:TestRepoLayoutIsClean"]},
     {"name":"examples-layout-ledger-anywhere","origin":"wf10 LAYOUT-SIMD","file":"scripts/examples/main.go","from":"\t\tcase assets[filepath.Join(dir, name)] && entry.Type().IsRegular():\n","to":"\t\tcase (assets[filepath.Join(dir, name)] || name == \"ergo.laws\") && entry.Type().IsRegular():\n","rule":"A module's law ledger sits beside ergo.mod (facts.md 3), never in a package folder.","killers":["scripts/examples:TestRepoLayoutIsClean"]},
+    {"name":"examples-layout-gomod-without-go","origin":"wf10 EXAMPLES-LAYOUT-ADMITS-A-MODULE-WITH-NO-GO","file":"scripts/examples/modules.go","from":"\tif len(p.goFiles) > 0 {\n\t\trequired = append(required, \"go.mod\")","to":"\tif true {\n\t\trequired = append(required, \"go.mod\")","rule":"go.mod is required only of a module that holds Go: a module with ergo.mod, README.md and .ergo sources and no Go file loads clean.","killers":["scripts/examples:TestRepoLayoutIsClean"]},
     {"name":"examples-case-name-not-split","origin":"wf10 MUTANTS-TEST-KILLER-FALLBACK","file":"scripts/examples/main.go","from":"cfg.names[i], cfg.only[prog] = prog, one","to":"cfg.names[i], cfg.only[prog] = name, one","rule":"A name PROGRAM:case:CASE selects PROGRAM and runs its case CASE alone (the mutant runner's killer examples/PROGRAM:case:CASE).","killers":["examples/qualify:case:infra-memory"]},
     {"name":"examples-layout-mapped-admits-unselected","origin":"wf10 SQL-LAYOUT-MAPPED-ASSETS","file":"scripts/examples/main.go","from":"\t\tcase assets[filepath.Join(dir, name)] && entry.Type().IsRegular():\n","to":"\t\tcase (assets[filepath.Join(dir, name)] || !slices.ContainsFunc(entries, func(f os.DirEntry) bool { return strings.HasSuffix(f.Name(), \".ergo\") })) && entry.Type().IsRegular():\n","rule":"A package folder with no .ergo file admits only the mapped assets the checks selected (Analysis.MappedPaths); a stray file stays a layout error.","killers":["scripts/examples:TestLayoutAdmitsMappedAssets"]},
     {"name":"examples-layout-mapped-skips-companions","origin":"wf10 SQL-LAYOUT-MAPPED-ASSETS","file":"internal/stage0front/embed.go","from":"\t\tout = append(out, p.assetMeta.companionPaths...)\n","to":"\t\t_ = p.assetMeta.companionPaths\n","rule":"MappedPaths lists every companion a map rule gave a mapped asset, so the layout admits a companion folder with no .ergo file.","killers":["scripts/examples:TestLayoutAdmitsMappedAssets"]},
     {"name":"ex-neutral-record-without-provenance","origin":"wf10 SCRIPTS-EXAMPLES-THREE-REDS","file":"scripts/examples/main.go","from":"\tif p.port && !hasPortProvenance(filepath.Dir(filepath.Dir(dir)), p.name) {\n","to":"\tif false && p.port && !hasPortProvenance(filepath.Dir(filepath.Dir(dir)), p.name) {\n","rule":"A port holding record.sh must have provenance under conformance/upstream/<source>/ports/<name>/.","killers":["scripts/examples:TestLayoutErrorsNameTheFolder"]},
-    {"name":"examples-sometimes-witness-cases","origin":"wf10 EXAMPLES-WORK-SOMETIMES-LAW-CASE-COUNT","file":"scripts/examples/evaluation.go","from":"\tfor _, re := range []*regexp.Regexp{nativeCases, nativeWitnessCases} {","to":"\tfor _, re := range []*regexp.Regexp{nativeCases} {","rule":"A native sometimes law's witness line names one case of N, and the runner counts all N (nativeWitnessCases), not its default one.","killers":["scripts/examples:TestParseNativeSometimesWitnessCases"]}
+    {"name":"examples-sometimes-witness-cases","origin":"wf10 EXAMPLES-WORK-SOMETIMES-LAW-CASE-COUNT","file":"scripts/examples/evaluation.go","from":"\tfor _, re := range []*regexp.Regexp{nativeCases, nativeWitnessCases} {","to":"\tfor _, re := range []*regexp.Regexp{nativeCases} {","rule":"A native sometimes law's witness line names one case of N, and the runner counts all N (nativeWitnessCases), not its default one.","killers":["scripts/examples:TestParseNativeSometimesWitnessCases"]},
+    {"name":"examples-budget-instructions-ignored","origin":"wf10 EXAMPLES-RUNNER-BUDGETS-INSTRUCTIONS-NOT-CPU-SECONDS","file":"scripts/examples/main.go","from":"if budgeted && p.tagged(\"default\") && maxInstructions > 0 && o.InstructionsMeasured && o.Instructions > maxInstructions {\n","to":"if false {\n","rule":"A case of a default program whose retired user instructions exceed -max-instructions fails.","killers":["scripts/examples:TestBudgetAndSelection"]},
+    {"name":"examples-budget-instructions-no-cpu-fallback","origin":"wf10 EXAMPLES-RUNNER-BUDGETS-INSTRUCTIONS-NOT-CPU-SECONDS","file":"scripts/examples/main.go","from":"\tif budgeted && p.tagged(\"default\") && maxInstructions > 0 && o.InstructionsMeasured && o.Instructions > maxInstructions {\n\t\treturn fmt.Sprintf(\"over the default budget %d user instructions (used %d); tag the program slow\", maxInstructions, o.Instructions)\n\t}\n","to":"\tif budgeted && p.tagged(\"default\") && maxInstructions > 0 && ((o.InstructionsMeasured && o.Instructions > maxInstructions) || (!o.InstructionsMeasured && o.CPU > 5*time.Second)) {\n\t\treturn fmt.Sprintf(\"over the default budget %d user instructions (used %d); tag the program slow\", maxInstructions, o.Instructions)\n\t}\n","rule":"When hardware instruction counters are unavailable (InstructionsMeasured is false), the runner does not fall back to o.CPU seconds; only the safety-net hang timeout applies.","killers":["scripts/examples:TestBudgetAndSelection"]},
+    {"name":"examples-package-testdata-unexpected","origin":"wf10 REDS-AT-THE-TIP-1216","file":"scripts/examples/main.go","from":"case entry.IsDir() && name == \"testdata\":","to":"case entry.IsDir() && name == \"no testdata\":","rule":"A package folder may hold testdata/ (its mutant ledger and fixtures), as the program's root may: modules/git and examples/domain-search keep a ledger per package.","killers":["scripts/examples:TestRepoLayoutIsClean"]}
   ]
 }

@@ -231,7 +231,31 @@ func Path(r mut reader) string {
 	"/" + strings.Join(names, "/")
 }
 
+// pathShape is a record whose second field fails as an int, for
+// PathCountsSiblingsFromZero.
+type pathShape { A int, B int }
+
+// pathShapeFailure is the shape failure of Decode on text, shown.
+func pathShapeFailure(text string) string {
+	let _ = Decode(Codec[pathShape]{Root: "root", MaxBytes: 0, MaxDepth: 0}, text) catch {
+	case Malformed as m:
+		return "malformed " + m.Reason
+	case codec.WireWrongKind as w:
+		return "want " + w.Want + " at " + w.Path
+	case _:
+		return "failed"
+	}
+	"decoded"
+}
+
+// PathCountsSiblingsFromZero: a path's index counts a parent's elements
+// from 0, so the second field is at [1] under a root at [0].
+test PathCountsSiblingsFromZero {
+	assert pathShapeFailure("<root><a>1</a><b>x</b></root>") == "want int at /root[0]/b[1]"
+}
+
 // nameAtTag is the name of the start tag at i.
+
 func nameAtTag(text string, i int) string { strings.Slice(text, i+1, nameAt(text, i+1)) }
 
 func TakeNull(r mut reader) bool {
@@ -327,6 +351,30 @@ func Uint(r mut reader) uint64 fails codec.WireWrongKind {
 		n = n*10 + v
 	}
 	n
+}
+
+// bigShape is a record holding one uint64, for UintRefusesPastTheLargest.
+type bigShape { N uint64 }
+
+// bigShapeOf is the N that Decode reads from text, or what it failed with.
+func bigShapeOf(text string) string {
+	let b = Decode(Codec[bigShape]{Root: "big", MaxBytes: 0, MaxDepth: 0}, "<big><n>"+text+"</n></big>") catch {
+	case codec.WireWrongKind as w:
+		return "want " + w.Want
+	case _:
+		return "failed"
+	}
+	if b.N == 18446744073709551615 {
+		return "largest"
+	}
+	"other"
+}
+
+// UintRefusesPastTheLargest: Uint reads the largest uint64 and refuses the
+// first decimal past it as wrong kind; it never wraps.
+test UintRefusesPastTheLargest {
+	assert bigShapeOf("18446744073709551615") == "largest"
+	assert bigShapeOf("18446744073709551616") == "want uint"
 }
 
 func Float(r mut reader) float64 fails codec.WireWrongKind {

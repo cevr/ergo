@@ -1,0 +1,150 @@
+// The narration probe (testdata/narration-refutation-probe.md): rows of
+// real comments a person labelled, each carrying the record lines of its
+// window, and the counts of a network and of a lexical baseline on them.
+
+import bits
+import json
+import strings
+
+// Row is one labelled line of a source file. Label is narration (the
+// comment says what the code under it does and nothing more),
+// load_bearing (it says why, a contract, an invariant or a fact the code
+// does not show) or code_line (a line with code, which no rule may flag).
+// Window is the record's L items for the lines around it, i-1 to i+2 as
+// far as the file goes, which is all a network reads of line i; At is
+// the line's 1-based place in Window. Source is FILE:LINE.
+type Row {
+	Id     string,
+	Split  string,
+	Source string,
+	Label  string,
+	Text   string,
+	Window []string,
+	At     int,
+}
+
+// BadRow is a line of a rows file that is not a row.
+type BadRow { Line int, Reason string }
+
+// ParseRows reads a rows file: one JSON object per line, empty lines
+// skipped.
+func ParseRows(text string) []Row fails BadRow {
+	let mut out = []Row{}
+	let lines = strings.Split(text, "\n")
+	for i in 0..lines.Len() {
+		if strings.TrimSpace(lines[i]) == "" {
+			continue
+		}
+		let r = json.Decode(json.Codec[Row]{MaxBytes: 0, MaxDepth: 0}, lines[i]) catch {
+		case _:
+			return BadRow{Line: i + 1, Reason: "not a JSON row"}
+		}
+		if r.Label != "narration" && r.Label != "load_bearing" && r.Label != "code_line" {
+			return BadRow{Line: i + 1, Reason: "label \(r.Label), want narration, load_bearing or code_line"}
+		}
+		if r.At < 1 || r.At > r.Window.Len() {
+			return BadRow{Line: i + 1, Reason: "at \(r.At) is outside its window of \(r.Window.Len())"}
+		}
+		out = out.Append(r)
+	}
+	out
+}
+
+// RowFeatures is the record of a row's window.
+func RowFeatures(r Row) Features fails BadRow {
+	ParseRecord(RecordHeader + "ergo\n" + strings.Join(r.Window, "\n")) catch {
+	case Malformed as m:
+		return BadRow{Line: m.Line, Reason: "\(r.Id): \(m.Reason)"}
+	}
+}
+
+// Confusion is what a rule did on rows: the narration rows it flagged
+// (TP) and missed (FN), the load-bearing rows it flagged (FP) and let be
+// (TN), and of the CodeRows code lines, the ones it flagged (OnCode).
+type Confusion { TP int, FP int, TN int, FN int, OnCode int, CodeRows int }
+
+// Precision is TP over the comment rows flagged, in thousandths; 1000
+// when none is flagged.
+func Precision(c Confusion) int {
+	if c.TP+c.FP == 0 {
+		return 1000
+	}
+	c.TP * 1000 / (c.TP + c.FP)
+}
+
+// Recall is TP over the narration rows, in thousandths.
+func Recall(c Confusion) int {
+	if c.TP+c.FN == 0 {
+		return 0
+	}
+	c.TP * 1000 / (c.TP + c.FN)
+}
+
+func tally(c mut Confusion, label string, hit bool) {
+	match label {
+	case "narration":
+		if hit {
+			c.TP += 1
+		} else {
+			c.FN += 1
+		}
+	case "code_line":
+		c.CodeRows += 1
+		if hit {
+			c.OnCode += 1
+		}
+	case _:
+		if hit {
+			c.FP += 1
+		} else {
+			c.TN += 1
+		}
+	}
+}
+
+func flags(fs []Finding, line int) bool {
+	for f in fs {
+		if f.Line == line {
+			return true
+		}
+	}
+	false
+}
+
+// Probe is the counts of n on rows.
+func Probe(n Net, rows []Row) Confusion fails BadRow {
+	let mut c = Confusion{TP: 0, FP: 0, TN: 0, FN: 0, OnCode: 0, CodeRows: 0}
+	for r in rows {
+		tally(&c, r.Label, flags(Run(n, try RowFeatures(r)), r.At))
+	}
+	c
+}
+
+// Lexical is the baseline, a rule of tokens alone: a comment-only line
+// is flagged when its content words (StopWords left out) and the first
+// code line under its comment block in the window share at least two
+// word bits and at least half of the comment's.
+func Lexical(rows []Row) Confusion fails BadRow {
+	let mut c = Confusion{TP: 0, FP: 0, TN: 0, FN: 0, OnCode: 0, CodeRows: 0}
+	for r in rows {
+		tally(&c, r.Label, lexicalFlags(try RowFeatures(r), r.At))
+	}
+	c
+}
+
+func lexicalFlags(f Features, at int) bool {
+	let l = f.Lines[at-1]
+	if kindIndex(l.Kind) != planeComment {
+		return false
+	}
+	let mut j = at
+	for j < f.Lines.Len() && kindIndex(f.Lines[j].Kind) == planeComment {
+		j += 1
+	}
+	if j == f.Lines.Len() || kindIndex(f.Lines[j].Kind) != planeCode {
+		return false
+	}
+	let words = ContentSketchOf(l.CommentText)
+	let shared = bits.OnesCount64(words & f.Lines[j].CodeWords)
+	shared >= 2 && 2*shared >= bits.OnesCount64(words)
+}

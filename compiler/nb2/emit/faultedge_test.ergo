@@ -748,6 +748,14 @@ func genDefectPairs(kind int, trigger bool) mir.Program {
 	mir.Program{Types: t, Funcs: []mir.Func{failRegF, failBufF, mainF}, Strs: strs, Entry: 2, Globals: []int{}, Inits: []int{}}
 }
 
+// goAllAsleep is Go's line for a run whose tasks all wait.
+let goAllAsleep = "fatal error: all goroutines are asleep - deadlock!"
+
+// interpWouldPark is the tail the interpreter's wouldPark adds to Go's
+// line (compiler/nb2/interp/handle.ergo:264; its interim limit until
+// tasks, the ruling of 2026-12-02).
+func interpWouldPark(what string) string { " (nb2 interp: \(what) would park; interim limit until tasks)" }
+
 test EmitFaultEdgeDefectPairsAgreeAndSiblingLeaksZero {
 	let plat = os.Current()
 	if plat.OS != "linux" || plat.Arch != "amd64" {
@@ -768,6 +776,13 @@ test EmitFaultEdgeDefectPairsAgreeAndSiblingLeaksZero {
 				let wantErr = interpDefectLine(pDef)
 				assert firstStderrLine(derr) == "panic: unhandled failure"
 				assert strings.Contains(wantErr, "unhandled failure")
+			} else if kind == 8 || kind == 9 {
+				// A queue parked for good: native prints Go's line; the
+				// interpreter, Go's line or it with its interim suffix.
+				let interpLine = interpDefectLine(pDef)
+				let what = if kind == 8 { "Push on a full queue" } else { "Pop on an open, empty queue" }
+				assert firstStderrLine(derr) == goAllAsleep
+				assert interpLine == goAllAsleep || interpLine == goAllAsleep+interpWouldPark(what)
 			} else {
 				let wantErr = interpDefectLine(pDef)
 				assert wantErr != ""

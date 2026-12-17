@@ -162,7 +162,7 @@
       "origin": "wf10 NB2-SPIKE r12 (box)",
       "file": "compiler/nb2/mir/mir.ergo",
       "decl": "Seal",
-      "from": "sealEdges(t, from, n, true)\n",
+      "from": "\tsealEdges(t, from, n, true)\n",
       "to": "",
       "rule": "Seal boxes the field edges inside a component: a self-holding record or union lays out.",
       "killers": [
@@ -174,7 +174,7 @@
       "origin": "wf10 NB2-SPIKE r12 (box)",
       "file": "compiler/nb2/mir/mir.ergo",
       "decl": "Seal",
-      "from": "sealEdges(t, from, n, false)\n",
+      "from": "\tsealEdges(t, from, n, false)\n",
       "to": "",
       "rule": "Seal boxes the variant edges of a cycle through variants alone.",
       "killers": [

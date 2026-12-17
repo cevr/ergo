@@ -80,6 +80,17 @@
       "killers": [
         "examples:todo-gui"
       ]
+    },
+    {
+      "name": "todo-gui-shown-open-lists-the-done",
+      "origin": "wf10 W1215S",
+      "file": "examples/todo-gui/todo/todo.ergo",
+      "from": "\t\tcase Open:\n\t\t\t!it.Done",
+      "to": "\t\tcase Open:\n\t\t\tit.Done",
+      "rule": "ShownSplitsTheItemsByDone: the Open filter shows only the items not done, so the done ones are left out.",
+      "killers": [
+        "examples/todo-gui/todo:law:ShownSplitsTheItemsByDone"
+      ]
     }
   ]
 }

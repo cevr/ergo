@@ -1,0 +1,278 @@
+import option
+import slices
+import strings
+import github.com/cevr/ergo/modules/git/oid
+import github.com/cevr/ergo/modules/git/pack
+import github.com/cevr/ergo/modules/git/source
+import github.com/cevr/ergo/modules/git/tree
+
+// changeOID is the commit id a change name holds, refusing a name that is not
+// a hex object id.
+func changeOID(s Store, id source.ChangeID) oid.OID fails source.Unknown {
+	oid.ParseHex(s.policy.Format, string(id)) catch {
+	case oid.BadHex, oid.WrongLength:
+		return source.Unknown{ID: id}
+	}
+}
+
+// commitAt reads and parses the commit id of the repository, failing Unknown
+// for an absent object or one that is not a commit.
+func commitAt(s Store, id oid.OID) tree.Commit fails source.Unknown | source.StoreFailed {
+	let obj = s.objects.Read(id, maxObjectBytes) catch {
+	case pack.Missing:
+		return source.Unknown{ID: source.ChangeID(oid.Hex(id))}
+	case pack.Corrupt as e:
+		return source.StoreFailed{Why: "object " + oid.Hex(id) + ": " + e.Why}
+	case pack.MismatchedPair as e:
+		return source.StoreFailed{Why: "mismatched pack pair " + e.PackPath}
+	case pack.Collision as e:
+		return source.StoreFailed{Why: "sha1 collision " + e.Digest}
+	case pack.LimitExceeded:
+		return source.StoreFailed{Why: "object " + oid.Hex(id) + " exceeds the read limit"}
+	case pack.DepthExceeded:
+		return source.StoreFailed{Why: "object " + oid.Hex(id) + " exceeds the delta depth"}
+	case pack.IOFailed as e:
+		return source.StoreFailed{Why: e.Op + ": " + e.Detail}
+	}
+	if obj.Kind != oid.Commit {
+		return source.Unknown{ID: source.ChangeID(oid.Hex(id))}
+	}
+	tree.ParseCommit(s.policy.Format, obj.Data) catch {
+	case tree.CorruptCommit as e:
+		return source.StoreFailed{Why: "commit " + oid.Hex(id) + ": " + e.Reason}
+	case tree.CorruptSignature as e:
+		return source.StoreFailed{Why: "commit " + oid.Hex(id) + ": " + e.Reason}
+	}
+}
+
+// changeOIDAt is the commit id of a change, failing Unknown when the object is
+// absent, is not a commit, or does not parse.
+func changeOIDAt(s Store, id source.ChangeID) oid.OID fails source.Unknown | source.StoreFailed {
+	let oid = try changeOID(s, id)
+	let _ = try commitAt(s, oid)
+	oid
+}
+
+// filesAt walks the tree root and returns every leaf, by path.
+func filesAt(s Store, root oid.OID) Map[string, file] fails source.StoreFailed {
+	let mut out = Map[string, file]{}
+	let mut pending = [](string, oid.OID){("", root)}
+	let mut next = 0
+	for next < pending.Len() {
+		let (prefix, id) = pending[next]
+		next = next + 1
+		let obj = s.objects.Read(id, maxObjectBytes) catch {
+		case pack.Missing:
+			return source.StoreFailed{Why: "tree " + oid.Hex(id) + " is not stored"}
+		case pack.Corrupt as e:
+			return source.StoreFailed{Why: "tree " + oid.Hex(id) + ": " + e.Why}
+		case pack.MismatchedPair as e:
+			return source.StoreFailed{Why: "mismatched pack pair " + e.PackPath}
+		case pack.Collision as e:
+			return source.StoreFailed{Why: "sha1 collision " + e.Digest}
+		case pack.LimitExceeded:
+			return source.StoreFailed{Why: "tree " + oid.Hex(id) + " exceeds the read limit"}
+		case pack.DepthExceeded:
+			return source.StoreFailed{Why: "tree " + oid.Hex(id) + " exceeds the delta depth"}
+		case pack.IOFailed as e:
+			return source.StoreFailed{Why: e.Op + ": " + e.Detail}
+		}
+		if obj.Kind != oid.Tree {
+			return source.StoreFailed{Why: oid.Hex(id) + " is not a tree"}
+		}
+		let entries = tree.ParseTree(s.policy.Format, obj.Data) catch {
+		case tree.CorruptTree as e:
+			return source.StoreFailed{Why: "tree " + oid.Hex(id) + ": " + e.Reason}
+		case tree.InvalidEntryName as e:
+			return source.StoreFailed{Why: "tree " + oid.Hex(id) + ": " + e.Reason}
+		case tree.UnsortedTree:
+			return source.StoreFailed{Why: "tree " + oid.Hex(id) + " is unsorted"}
+		case tree.DuplicateEntry as e:
+			return source.StoreFailed{Why: "tree " + oid.Hex(id) + " repeats " + e.Name}
+		}
+		for e in entries {
+			let path = prefix + e.Name
+			match e.Mode {
+			case tree.ModeTree:
+				pending = pending.Append((path + "/", e.OID))
+			case tree.ModeRegular:
+				out[path] = file{blob: e.OID, mode: source.Regular}
+			case tree.ModeExecutable:
+				out[path] = file{blob: e.OID, mode: source.Executable}
+			case tree.ModeSymlink:
+				out[path] = file{blob: e.OID, mode: source.Symlink}
+			case tree.ModeGitlink:
+				return source.StoreFailed{Why: "gitlink at " + path}
+			}
+		}
+	}
+	out
+}
+
+// diffFiles lists what changed from base to files, sorted by path, with one
+// entry per path that changed and none for a path that did not.
+func diffFiles(base Map[string, file], files Map[string, file]) []source.FileChange {
+	let mut paths = []string{}
+	for path, _ in base {
+		if files.Get(path) == option.None {
+			paths = paths.Append(path)
+		}
+	}
+	for path, _ in files {
+		paths = paths.Append(path)
+	}
+	let mut out = []source.FileChange{}
+	for path in slices.Sort(paths) {
+		match files.Get(path) {
+		case option.Some[file] as f:
+			if differs(base.Get(path), f.Value) {
+				out = out.Append(source.Put{Path: path, Blob: f.Value.blob, Mode: f.Value.mode})
+			}
+		case option.None:
+			out = out.Append(source.Delete{Path: path})
+		}
+	}
+	out
+}
+
+func differs(before option.Option[file], after file) bool {
+	match before {
+	case option.Some[file] as b:
+		!oid.Equal(b.Value.blob, after.blob) || b.Value.mode != after.mode
+	case option.None:
+		true
+	}
+}
+
+// apply is the file map at a change whose first parent holds base: every
+// change applied in order, a file taking a folder's path removing its files.
+func apply(base Map[string, file], changes []source.FileChange) Map[string, file] {
+	let mut out = base
+	for c in changes {
+		match c {
+		case source.Delete as d:
+			out = out.Delete(d.Path)
+		case source.Put as p:
+			for path, _ in base {
+				if clash(path, p.Path) {
+					out = out.Delete(path)
+				}
+			}
+			out[p.Path] = file{blob: p.Blob, mode: p.Mode}
+		}
+	}
+	out
+}
+
+// writeTree installs the trees for files under prefix and returns their root.
+func writeTree(s Store, files Map[string, file], prefix string) oid.OID fails source.StoreFailed {
+	let mut entries = []tree.Entry{}
+	let mut folders = []string{}
+	for path, f in files {
+		if strings.HasPrefix(path, prefix) {
+			let rest = path.Slice(prefix.Len(), path.Len())
+			let slash = strings.Index(rest, "/")
+			if slash < 0 {
+				entries = entries.Append(tree.Entry{Mode: treeMode(f.mode), Name: rest, OID: f.blob})
+			} else {
+				let name = rest.Slice(0, slash)
+				if !slices.Contains(folders, name) {
+					folders = folders.Append(name)
+				}
+			}
+		}
+	}
+	for name in folders {
+		let sub = try writeTree(s, files, prefix+name+"/")
+		entries = entries.Append(tree.Entry{Mode: tree.ModeTree, Name: name, OID: sub})
+	}
+	let data = tree.EncodeTree(s.policy.Format, entries) catch {
+	case tree.InvalidEntryName as e:
+		return source.StoreFailed{Why: e.Reason}
+	case tree.DuplicateEntry as e:
+		return source.StoreFailed{Why: "duplicate tree entry " + e.Name}
+	}
+	s.objects.Install(oid.Tree, data) catch {
+	case pack.Collision as e:
+		return source.StoreFailed{Why: "tree collides: " + e.Digest}
+	case pack.IOFailed as e:
+		return source.StoreFailed{Why: e.Op + ": " + e.Detail}
+	}
+}
+
+// commitBytes is the canonical Git commit payload of a change.
+func commitBytes(root oid.OID, parents []source.ChangeID, meta source.Meta) []byte {
+	let mut text = "tree " + oid.Hex(root) + "\n"
+	for p in parents {
+		text = text + "parent " + string(p) + "\n"
+	}
+	text = text + "author " + signature(meta.Author) + "\n"
+	text = text + "committer " + signature(meta.Committer) + "\n\n"
+	(text + meta.Message).Bytes()
+}
+
+func signature(who source.Identity) string {
+	"\(who.Name) <\(who.Email)> \(who.When) \(who.Zone)"
+}
+
+func identityOf(sig tree.Signature) source.Identity {
+	source.Identity{Name: sig.Name, Email: sig.Email, When: sig.Epoch, Zone: sig.Offset}
+}
+
+func treeMode(m source.Mode) tree.Mode {
+	match m {
+	case source.Regular:
+		tree.ModeRegular
+	case source.Executable:
+		tree.ModeExecutable
+	case source.Symlink:
+		tree.ModeSymlink
+	}
+}
+
+func pathOf(c source.FileChange) string {
+	match c {
+	case source.Put as p:
+		p.Path
+	case source.Delete as d:
+		d.Path
+	}
+}
+
+func clash(a string, b string) bool {
+	a == b || strings.HasPrefix(a, b+"/") || strings.HasPrefix(b, a+"/")
+}
+
+func checkPath(path string) fails source.Invalid {
+	if path == "" || strings.HasPrefix(path, "/") || strings.HasSuffix(path, "/") {
+		return source.Invalid{Why: "path \(path) is not a relative file path"}
+	}
+	for part in strings.Split(path, "/") {
+		tree.ValidateEntryName(part) catch {
+		case tree.InvalidEntryName as e:
+			return source.Invalid{Why: "path \(path): " + e.Reason}
+		}
+	}
+}
+
+func checkIdentity(who source.Identity) fails source.Invalid {
+	for text in []string{who.Name, who.Email} {
+		if strings.IndexAny(text, "<>\n") >= 0 {
+			return source.Invalid{Why: "identity \(text) holds <, > or a line break"}
+		}
+	}
+	let zone = who.Zone.Bytes()
+	if zone.Len() != 5 || (zone[0] != byte('+') && zone[0] != byte('-')) {
+		return source.Invalid{Why: "zone \(who.Zone) is not +hhmm"}
+	}
+	for i in 1..5 {
+		if zone[i] < byte('0') || zone[i] > byte('9') {
+			return source.Invalid{Why: "zone \(who.Zone) is not +hhmm"}
+		}
+	}
+}
+
+func checkMeta(meta source.Meta) fails source.Invalid {
+	try checkIdentity(meta.Author)
+	try checkIdentity(meta.Committer)
+}

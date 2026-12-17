@@ -214,7 +214,7 @@
       "origin": "wf10/domain PX2",
       "file": "examples/pipeline/pipeline/pipelinerpc/server.ergo",
       "from": "\t\tcase pipelineapi.WrongState as failure:\n\t\t\tlet e = failure.E\n\t\t\treturn rpc.Failed{Text: rpc.Tagged(\"WrongState\", rpc.Encode(e))}\n",
-      "to": "\t\tcase pipelineapi.WrongState as failure:\n\t\t\tlet e = failure.E\n\t\t\treturn rpc.Failed{Text: rpc.Tagged(\"Closed\", \"{\\\"status\\\":\" + rpc.Encode(e.Status) + \"}\")}\n",
+      "to": "\t\tcase pipelineapi.WrongState as failure:\n\t\t\tlet e = failure.E\n\t\t\treturn rpc.Failed{Text: rpc.Tagged(\"Closed\", \"{\\\"status\\\":\"+rpc.Encode(e.Status)+\"}\")}\n",
       "rule": "The wire answers each rejection as itself: pipelinerpc's law Agrees (AF1; it was SurfacesAgree's wire arm).",
       "anchor": {
         "tests": [
@@ -326,7 +326,7 @@
       "origin": "wf10/domain PX-log",
       "file": "examples/pipeline/pipeline/projection.ergo",
       "from": "\t\tif d.Record.Position <= s.At {\n",
-      "to": "\t\tif d.Record.Position <= s.At + 1 {\n",
+      "to": "\t\tif d.Record.Position <= s.At+1 {\n",
       "rule": "The board takes every record the follower delivers: BoardFollowsTheLog.",
       "anchor": {
         "tests": [
@@ -342,7 +342,7 @@
       "origin": "wf10/domain PX-log",
       "file": "examples/pipeline/cmd/pipeline/main.ergo",
       "from": "\t\tfor l in told(log, cursor) {\n",
-      "to": "\t\tfor l in told(log, memory.NewCursor()) {\n",
+      "to": "\t\tfor l in told(log, memory.NewCursor()) {\n\t\t\t\t\tlet _ = cursor\n",
       "rule": "The notices' follower tells each record once, from its saved cursor: the cases' recorded output.",
       "anchor": {
         "tests": [
@@ -504,6 +504,7 @@
       "from": "\twith context { pipeline.Pipeline: m } {\n\t\tlet a = actor.StartMachine(screen.Life, 8, func(r screen.Reply) {})\n\t\tlet mut h = ui.NewTestHost(a, view.View, clock, 8) catch {\n\t\tcase ui.BadPatch:\n\t\t\treturn []string{\"the screen did not start\"}\n\t\t}\n",
       "to": "\tlet a = actor.StartMachine(screen.Life, 8, func(r screen.Reply) {})\n\tlet mut h = with context { pipeline.Pipeline: m } { ui.NewTestHost(a, view.View, clock, 8) } catch {\n\tcase ui.BadPatch:\n\t\treturn []string{\"the screen did not start\"}\n\t}\n\twith context { pipeline.Pipeline: m } {\n",
       "rule": "A view holds the Model a with lends no longer than the block: a screen played after that with ended is the held-context defect, so SurfacesAgree fails (and, once LEND-ESCAPES-CHECKED lands, the checker refuses the host leaving the block).",
+      "refused": "S108 is the point: the host built inside the short with holds a Task that keeps running past its provider close, so the checker refuses it with S108, and examples:pipeline fails on that refusal.",
       "anchor": {
         "tests": [
           "examples:pipeline"
@@ -517,9 +518,20 @@
       "name": "pipeline-scene-minint-seed",
       "origin": "wf10/conv V-CONV-PIPELINE-SCENE-MININT",
       "file": "examples/pipeline/pipeline/scene.ergo",
-      "from": "\tlet cfg = gen.Config{Seed: bits.Unsigned64(int64(seed)) + uint64(1), Cases: 1, Shrinks: 0, MaxDraws: 4096, MaxRejected: 10}\n",
-      "to": "\tlet rawSeed = if seed < 0 { -seed } else { seed }\n\tlet _ = bits.Unsigned64(int64(seed))\n\tlet cfg = gen.Config{Seed: uint64(rawSeed) + uint64(1), Cases: 1, Shrinks: 0, MaxDraws: 4096, MaxRejected: 10}\n",
+      "from": "\tlet cfg = gen.Config{..gen.Defaults(), Seed: bits.Unsigned64(int64(seed)) + uint64(1), Cases: 1, MaxDraws: 4096, MaxRejected: 10}\n",
+      "to": "\tlet rawSeed = if seed < 0 { -seed } else { seed }\n\tlet _ = bits.Unsigned64(int64(seed))\n\tlet cfg = gen.Config{..gen.Defaults(), Seed: uint64(rawSeed) + uint64(1), Cases: 1, MaxDraws: 4096, MaxRejected: 10}\n",
       "rule": "A seed's bits, MinInt's included, are read without a conversion of a negation that leaves them negative: the old rawSeed form panics at MinInt (the 459 deep runner's 'does not fit uint64'), so SceneAgreesWithStoryMinIntSeed fails. The let _ keeps the import a compilable tree needs while the row restores the old form.",
+      "killers": [
+        "examples/pipeline/pipeline:SceneAgreesWithStoryMinIntSeed"
+      ]
+    },
+    {
+      "name": "pipeline-run-forward-queued-resubmits",
+      "origin": "SWARM-STDX",
+      "file": "examples/pipeline/run/run.ergo",
+      "from": "\tcase Queued:\n\t\tStart\n",
+      "to": "\tcase Queued:\n\t\tCancel{Why: \"late\"}\n",
+      "rule": "Forward starts a queued run, so driving a run with Forward ends Passed when pass is true and GaveUp at stage 0 when it is false, never Cancelled, within n+3 steps, and then fails Closed: ForwardAdvancesToTerminalAndThenFailsClosed.",
       "anchor": {
         "tests": [
           "examples:pipeline"

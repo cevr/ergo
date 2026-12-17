@@ -332,6 +332,42 @@
       "killers": [
         "examples/chat/cmd/chat:ReplaysAScript"
       ]
+    },
+    {
+      "name": "chat-server-owns-allows-impersonated-shut",
+      "origin": "examples-chat-server-exhaustive-signal-ownership-law",
+      "file": "examples/chat/server/server.ergo",
+      "decl": "owns",
+      "from": "\tcase room.Leave, room.Say, room.Shut:\n\t\tmatch owners.Get(speaker(env.Signal)) {",
+      "to": "\tcase room.Shut:\n\t\ttrue\n\tcase room.Leave, room.Say:\n\t\tmatch owners.Get(speaker(env.Signal)) {",
+      "rule": "owns refuses a Shut naming a member from any other client (law OwnsAllowsJoinAndRefusesImpersonatedSignals).",
+      "killers": [
+        "examples/chat/server:law:OwnsAllowsJoinAndRefusesImpersonatedSignals"
+      ]
+    },
+    {
+      "name": "chat-memory-end-drops-a-pending-line",
+      "origin": "wf10 TESTS-SMALL-TREES-2",
+      "file": "examples/chat/memory/conn.ergo",
+      "decl": "End",
+      "from": "func End(s Server) { s.inbound.End() }",
+      "to": "func End(s Server) {\n\tlet _ = s.inbound.Poll()\n\ts.inbound.End()\n}",
+      "rule": "Ending the server's end keeps the lines already sent: they are read first, then Hangup (law LinesBeforeHangup).",
+      "killers": [
+        "examples/chat/memory:law:LinesBeforeHangup"
+      ]
+    },
+    {
+      "name": "chat-memory-replay-skips-final-left",
+      "origin": "wf10 TESTS-SMALL-TREES-2",
+      "file": "examples/chat/memory/replay.ergo",
+      "decl": "Replay",
+      "from": "\t\t\tif !hung[k] {\n\t\t\t\tc.Hang()\n\t\t\t\tseen = seen.Append(try log.Pop())\n",
+      "to": "\t\t\tif !hung[k] {\n\t\t\t\tc.Hang()\n",
+      "rule": "Replay hangs up every client still connected at the end and logs each one's leaving, in order (law ManyClients).",
+      "killers": [
+        "examples/chat/memory:law:ManyClients"
+      ]
     }
   ]
 }

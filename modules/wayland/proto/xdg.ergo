@@ -1,0 +1,282 @@
+import bits
+import sync
+import github.com/cevr/ergo/modules/wayland/wire
+
+// xdg_wm_base requests and events (xdg-shell.xml, stable).
+let OpWmBaseDestroy = uint16(0)
+let OpWmBaseCreatePositioner = uint16(1)
+let OpWmBaseGetXdgSurface = uint16(2)
+let OpWmBasePong = uint16(3)
+let EvWmBasePing = uint16(0)
+
+// xdg_surface requests and events.
+let OpXdgSurfaceDestroy = uint16(0)
+let OpXdgSurfaceGetToplevel = uint16(1)
+let OpXdgSurfaceGetPopup = uint16(2)
+let OpXdgSurfaceSetWindowGeometry = uint16(3)
+let OpXdgSurfaceAckConfigure = uint16(4)
+let EvXdgSurfaceConfigure = uint16(0)
+
+// xdg_toplevel requests.
+let OpToplevelDestroy = uint16(0)
+let OpToplevelSetParent = uint16(1)
+let OpToplevelSetTitle = uint16(2)
+let OpToplevelSetAppId = uint16(3)
+let OpToplevelShowWindowMenu = uint16(4)
+let OpToplevelMove = uint16(5)
+let OpToplevelResize = uint16(6)
+let OpToplevelSetMaxSize = uint16(7)
+let OpToplevelSetMinSize = uint16(8)
+let OpToplevelSetMaximized = uint16(9)
+let OpToplevelUnsetMaximized = uint16(10)
+let OpToplevelSetFullscreen = uint16(11)
+let OpToplevelUnsetFullscreen = uint16(12)
+let OpToplevelSetMinimized = uint16(13)
+
+// xdg_toplevel events.
+let EvToplevelConfigure = uint16(0)
+let EvToplevelClose = uint16(1)
+let EvToplevelConfigureBounds = uint16(2)
+let EvToplevelWmCapabilities = uint16(3)
+
+// WmPing is xdg_wm_base.ping: answer with a pong of Serial.
+type WmPing { Serial uint32 }
+
+// XdgConfigure is xdg_surface.configure: the end of a configure sequence,
+// to be acked with Serial.
+type XdgConfigure { Serial uint32 }
+
+// ToplevelEvent is an event an xdg_toplevel sent: a suggested size (0 is
+// the client's choice) and its states, a close request, the bounds a
+// window should fit in, or the window manager's capabilities.
+type ToplevelEvent =
+	| ToplevelConfigure{Width int32, Height int32, States []uint32}
+	| ToplevelClose{}
+	| ToplevelBounds{Width int32, Height int32}
+	| WmCapabilities{Capabilities []uint32}
+
+// GetXdgSurface is xdg_wm_base.get_xdg_surface of surface into id xdgSurface.
+func GetXdgSurface(wmBase uint32, xdgSurface uint32, surface uint32) wire.Message {
+	words(wmBase, OpWmBaseGetXdgSurface, []uint32{xdgSurface, surface})
+}
+
+// PongRequest is xdg_wm_base.pong of a ping's serial.
+func PongRequest(wmBase uint32, p Pong) wire.Message { words(wmBase, OpWmBasePong, []uint32{p.Serial}) }
+
+// GetToplevel is xdg_surface.get_toplevel into id toplevel.
+func GetToplevel(xdgSurface uint32, toplevel uint32) wire.Message {
+	words(xdgSurface, OpXdgSurfaceGetToplevel, []uint32{toplevel})
+}
+
+// AckConfigure is xdg_surface.ack_configure of serial.
+func AckConfigure(xdgSurface uint32, serial uint32) wire.Message {
+	words(xdgSurface, OpXdgSurfaceAckConfigure, []uint32{serial})
+}
+
+// SetWindowGeometry is xdg_surface.set_window_geometry.
+func SetWindowGeometry(xdgSurface uint32, x int32, y int32, width int32, height int32) wire.Message {
+	words(xdgSurface, OpXdgSurfaceSetWindowGeometry, []uint32{bits.Unsigned32(x), bits.Unsigned32(y), bits.Unsigned32(width), bits.Unsigned32(height)})
+}
+
+// SetTitle is xdg_toplevel.set_title.
+func SetTitle(toplevel uint32, title string) wire.Message fails wire.BadString | wire.ArgMismatch {
+	stringRequest(toplevel, OpToplevelSetTitle, title)
+}
+
+// SetAppId is xdg_toplevel.set_app_id.
+func SetAppId(toplevel uint32, appId string) wire.Message fails wire.BadString | wire.ArgMismatch {
+	stringRequest(toplevel, OpToplevelSetAppId, appId)
+}
+
+// SetMinSize is xdg_toplevel.set_min_size (0 is no minimum).
+func SetMinSize(toplevel uint32, width int32, height int32) wire.Message {
+	words(toplevel, OpToplevelSetMinSize, []uint32{bits.Unsigned32(width), bits.Unsigned32(height)})
+}
+
+// SetMaxSize is xdg_toplevel.set_max_size (0 is no maximum).
+func SetMaxSize(toplevel uint32, width int32, height int32) wire.Message {
+	words(toplevel, OpToplevelSetMaxSize, []uint32{bits.Unsigned32(width), bits.Unsigned32(height)})
+}
+
+// Move is xdg_toplevel.move: an interactive move started by the input
+// event of serial on seat.
+func Move(toplevel uint32, seat uint32, serial uint32) wire.Message {
+	words(toplevel, OpToplevelMove, []uint32{seat, serial})
+}
+
+// ToplevelDestroy is xdg_toplevel.destroy.
+func ToplevelDestroy(toplevel uint32) wire.Message { words(toplevel, OpToplevelDestroy, []uint32{}) }
+
+// XdgSurfaceDestroy is xdg_surface.destroy.
+func XdgSurfaceDestroy(xdgSurface uint32) wire.Message { words(xdgSurface, OpXdgSurfaceDestroy, []uint32{}) }
+
+// ParseWmBaseEvent reads xdg_wm_base.ping.
+func ParseWmBaseEvent(m wire.Message) WmPing fails UnknownEvent | wire.Truncated | wire.BadString | wire.MissingFD | wire.TrailingBytes {
+	if m.Opcode != EvWmBasePing {
+		return UnknownEvent{Object: m.Object, Opcode: m.Opcode}
+	}
+	let a = try decode(m, []wire.ArgKind{wire.UintKind}, 0)
+	WmPing{Serial: uintAt(a, 0)}
+}
+
+// ParseXdgSurfaceEvent reads xdg_surface.configure.
+func ParseXdgSurfaceEvent(m wire.Message) XdgConfigure fails UnknownEvent | wire.Truncated | wire.BadString | wire.MissingFD | wire.TrailingBytes {
+	if m.Opcode != EvXdgSurfaceConfigure {
+		return UnknownEvent{Object: m.Object, Opcode: m.Opcode}
+	}
+	let a = try decode(m, []wire.ArgKind{wire.UintKind}, 0)
+	XdgConfigure{Serial: uintAt(a, 0)}
+}
+
+// ParseToplevelEvent reads an event an xdg_toplevel sent.
+func ParseToplevelEvent(m wire.Message) ToplevelEvent fails UnknownEvent | wire.Truncated | wire.BadString | wire.MissingFD | wire.TrailingBytes {
+	if m.Opcode == EvToplevelConfigure {
+		let a = try decode(m, []wire.ArgKind{wire.IntKind, wire.IntKind, wire.ArrayKind}, 0)
+		return ToplevelConfigure{Width: intAt(a, 0), Height: intAt(a, 1), States: wordsAt(a, 2)}
+	}
+	if m.Opcode == EvToplevelClose {
+		let _ = try decode(m, []wire.ArgKind{}, 0)
+		return ToplevelClose
+	}
+	if m.Opcode == EvToplevelConfigureBounds {
+		let a = try decode(m, []wire.ArgKind{wire.IntKind, wire.IntKind}, 0)
+		return ToplevelBounds{Width: intAt(a, 0), Height: intAt(a, 1)}
+	}
+	if m.Opcode == EvToplevelWmCapabilities {
+		let a = try decode(m, []wire.ArgKind{wire.ArrayKind}, 0)
+		return WmCapabilities{Capabilities: wordsAt(a, 0)}
+	}
+	UnknownEvent{Object: m.Object, Opcode: m.Opcode}
+}
+
+// stringRequest is a request whose one argument is a string.
+func stringRequest(object uint32, opcode uint16, s string) wire.Message fails wire.BadString | wire.ArgMismatch {
+	let e = try codec.EncodeArgs([]wire.ArgKind{wire.StringKind}, []wire.Arg{wire.StrArg{V: s}})
+	wire.Message{Object: object, Opcode: opcode, Payload: e.Bytes}
+}
+
+// SurfaceMachine implements SurfaceProtocol: an xdg toplevel's life from
+// its first configure through ack_configure, the first attach and commit,
+// to its close. A configure not yet acked is pending beside the size last
+// acked, which stays the one shown until the next ack.
+type SurfaceMachine {
+	state sync.Ref[surfaceState],
+} implements SurfaceProtocol
+
+// surfaceState is the configure waiting for its ack, the size last acked,
+// the buffer shown, and whether the toplevel closed.
+type surfaceState {
+	pending   bool,
+	pSerial   uint32,
+	pWidth    int,
+	pHeight   int,
+	acked     bool,
+	aSerial   uint32,
+	aWidth    int,
+	aHeight   int,
+	presented bool,
+	buffer    uint32,
+	closed    bool,
+}
+
+// NewSurfaceMachine is a surface with no configure yet.
+func NewSurfaceMachine() SurfaceMachine {
+	SurfaceMachine{state: sync.NewRef(surfaceState{
+		pending:   false,
+		pSerial:   uint32(0),
+		pWidth:    0,
+		pHeight:   0,
+		acked:     false,
+		aSerial:   uint32(0),
+		aWidth:    0,
+		aHeight:   0,
+		presented: false,
+		buffer:    uint32(0),
+		closed:    false,
+	})}
+}
+
+// State implements SurfaceProtocol.State.
+func State(m SurfaceMachine) SurfaceState {
+	let s = m.state.Get()
+	if s.closed {
+		Closed
+	} else if s.pending {
+		Configured{Serial: s.pSerial, Width: s.pWidth, Height: s.pHeight}
+	} else if s.presented {
+		Presented{Serial: s.aSerial, Width: s.aWidth, Height: s.aHeight, Buffer: s.buffer}
+	} else if s.acked {
+		Acked{Serial: s.aSerial, Width: s.aWidth, Height: s.aHeight}
+	} else {
+		Unconfigured
+	}
+}
+
+// Configure implements SurfaceProtocol.Configure; a closed surface takes
+// no configure.
+func Configure(m SurfaceMachine, serial uint32, width int, height int) {
+	m.state.Update(func(s surfaceState) surfaceState {
+		if s.closed {
+			s
+		} else {
+			surfaceState{..s, pending: true, pSerial: serial, pWidth: width, pHeight: height}
+		}
+	})
+}
+
+// surfaceRefusal is why a request on a surface was refused, if it was.
+type surfaceRefusal =
+	| Taken{}
+	| RefusedClosed{}
+	| RefusedStale{}
+	| RefusedUnconfigured{}
+
+// Ack implements SurfaceProtocol.Ack: only the pending configure's serial
+// is acked, and its size becomes the acked one.
+func Ack(m SurfaceMachine, serial uint32) fails StaleSerial | SurfaceClosed {
+	let r = sync.Modify(m.state, func(s surfaceState) (surfaceRefusal, surfaceState) {
+		if s.closed {
+			(RefusedClosed, s)
+		} else if !s.pending || s.pSerial != serial {
+			(RefusedStale, s)
+		} else {
+			(Taken, surfaceState{..s, pending: false, acked: true, aSerial: s.pSerial, aWidth: s.pWidth, aHeight: s.pHeight, presented: false})
+		}
+	})
+	match r {
+	case RefusedClosed:
+		return SurfaceClosed
+	case RefusedStale, RefusedUnconfigured:
+		return StaleSerial{Serial: serial}
+	case Taken:
+	}
+}
+
+// Commit implements SurfaceProtocol.Commit: an attach and commit before
+// any configure was acked is NotConfigured.
+func Commit(m SurfaceMachine, buffer uint32) fails NotConfigured | SurfaceClosed {
+	let r = sync.Modify(m.state, func(s surfaceState) (surfaceRefusal, surfaceState) {
+		if s.closed {
+			(RefusedClosed, s)
+		} else if !s.acked {
+			(RefusedUnconfigured, s)
+		} else {
+			(Taken, surfaceState{..s, presented: true, buffer: buffer})
+		}
+	})
+	match r {
+	case RefusedClosed:
+		return SurfaceClosed
+	case RefusedUnconfigured, RefusedStale:
+		return NotConfigured
+	case Taken:
+	}
+}
+
+// Ping implements SurfaceProtocol.Ping: the pong carries the ping's serial.
+func Ping(_ SurfaceMachine, serial uint32) Pong { Pong{Serial: serial} }
+
+// Close implements SurfaceProtocol.Close.
+func Close(m SurfaceMachine) {
+	m.state.Update(func(s surfaceState) surfaceState { surfaceState{..s, pending: false, closed: true} })
+}

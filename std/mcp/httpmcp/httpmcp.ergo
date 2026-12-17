@@ -114,7 +114,7 @@ func Delete(s Sessions, id string) bool {
 	})
 	match removed {
 	case option.Some[sessionEntry] as entry:
-		mcp.Close(entry.Value.notifier)
+		mcp.End(entry.Value.notifier)
 		true
 	case option.None:
 		false

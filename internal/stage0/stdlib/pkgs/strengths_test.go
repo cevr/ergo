@@ -169,8 +169,9 @@ func moduleRootDir(t *testing.T) string {
 }
 
 // stdPackageDirs are the std packages of the source tree at root: each
-// directory below root that holds an .ergo file, by its slash path, and
-// "prelude" when root holds prelude.ergo. Sorted.
+// directory below root that holds an .ergo file, except Go's gostd bindings
+// and a cmd/<name> program directory, by its slash path, and "prelude" when
+// root holds prelude.ergo. Sorted.
 func stdPackageDirs(root string) ([]string, error) {
 	var out []string
 	if _, err := os.Stat(filepath.Join(root, "prelude.ergo")); err == nil {
@@ -182,6 +183,9 @@ func stdPackageDirs(root string) ([]string, error) {
 		}
 		if p == filepath.Join(root, "gostd") {
 			return filepath.SkipDir // Go's bindings, not std packages (interop.md)
+		}
+		if d.Name() == "cmd" {
+			return filepath.SkipDir // a cmd/<name> directory is a program, not a std package (AGENTS.md); std's embed holds none
 		}
 		matches, err := filepath.Glob(filepath.Join(p, "*.ergo"))
 		if err != nil {

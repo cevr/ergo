@@ -1,4 +1,6 @@
+import compiler/cmd/ergo/stdroot
 import compiler/driver
+import compiler/ergoversion
 import compiler/evict
 import exec
 import fs
@@ -25,6 +27,7 @@ type UnifiedOptions {
 	Paths         []string,
 	Filter        string,
 	Skip          string,
+	StdDir        string,
 	Fresh         bool,
 	Jobs          int,
 	Seed          int,
@@ -32,6 +35,8 @@ type UnifiedOptions {
 	Strict        bool,
 	Json          bool,
 	Check         bool,
+	CheckApply    bool,
+	CheckTouched  string,
 	DryRun        bool,
 	Output        string,
 	Locked        bool,
@@ -111,6 +116,7 @@ func ParseUnifiedOptions(cmd string, args []string) UnifiedOptions fails FlagErr
 		Paths:         []string{},
 		Filter:        "",
 		Skip:          "",
+		StdDir:        "",
 		Fresh:         false,
 		Jobs:          1,
 		Seed:          1,
@@ -118,6 +124,8 @@ func ParseUnifiedOptions(cmd string, args []string) UnifiedOptions fails FlagErr
 		Strict:        false,
 		Json:          false,
 		Check:         false,
+		CheckApply:    false,
+		CheckTouched:  "",
 		DryRun:        false,
 		Output:        "",
 		Locked:        false,
@@ -179,6 +187,13 @@ func ParseUnifiedOptions(cmd string, args []string) UnifiedOptions fails FlagErr
 				i = i + 1
 				continue
 			}
+			if arg == "--check-apply" {
+				if cmd == "mutants" {
+					opts.CheckApply = true
+					i = i + 1
+					continue
+				}
+			}
 			if arg == "--dry-run" {
 				opts.DryRun = true
 				i = i + 1
@@ -229,7 +244,7 @@ func ParseUnifiedOptions(cmd string, args []string) UnifiedOptions fails FlagErr
 				i = i + 1
 				continue
 			}
-			let valNames = []string{"-k", "--filter", "--skip", "-j", "--jobs", "--seed", "--states", "-o", "--platform", "--lint-config", "--rules", "--preset", "--gate"}
+			let valNames = []string{"-k", "--filter", "--skip", "--std", "-j", "--jobs", "--seed", "--states", "-o", "--platform", "--lint-config", "--rules", "--preset", "--gate", "--check-touched"}
 			let valOpt = try consumeFlagValue(args, &i, arg, valNames)
 			match valOpt {
 			case option.Some[FlagVal] as fv:
@@ -239,6 +254,8 @@ func ParseUnifiedOptions(cmd string, args []string) UnifiedOptions fails FlagErr
 					opts.Filter = val
 				} else if name == "--skip" {
 					opts.Skip = val
+				} else if name == "--std" {
+					opts.StdDir = val
 				} else if name == "-j" || name == "--jobs" {
 					opts.Jobs = try parsePositiveFlagInt(cmd, name, val)
 				} else if name == "--seed" {
@@ -271,6 +288,11 @@ func ParseUnifiedOptions(cmd string, args []string) UnifiedOptions fails FlagErr
 					}
 					opts.Gate = val
 					opts.GateSet = true
+				} else if name == "--check-touched" {
+					if cmd != "mutants" {
+						return FlagError{Code: 2, Message: "ergo " + cmd + ": unknown option " + arg}
+					}
+					opts.CheckTouched = val
 				}
 				continue
 			case option.None:
@@ -303,6 +325,19 @@ func saySaid(said []evict.Said, asJSON bool) needs io.Stderr {
 // in-process test or a scripted host.
 func NoHostSelf() HostSelf { HostSelf{Exe: "", UnderGoTest: true, Pid: 0, Disk: evict.NewMemoryDisk()} }
 
+// DispatchHost is the entry's routing: dev goes to RunDev, whose host
+// providers need Ambient, which only the entry chain holds (a test or
+// law never holds Ambient, so Dispatch and DispatchExec keep their
+// rows and route everything else); every other command delegates to
+// DispatchExec.
+func DispatchHost(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin | Ambient {
+	let first = if args.Len() > 0 { args[0] } else { "" }
+	if first == "dev" {
+		return RunDev(args[1:args.Len()], workDir, environ, tooling)
+	}
+	DispatchExec(args, workDir, environ, tooling)
+}
+
 // Dispatch routes a complete CLI argument vector (excluding argv[0]) to the matching command handler.
 func Dispatch(args []string, workDir string, environ []string) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {
 	with context { exec.Runner: exec.Script{Results: Map[string, exec.Result]{}} } {
@@ -334,6 +369,9 @@ func DispatchExec(args []string, workDir string, environ []string, tooling Tooli
 	if first == "check" {
 		return RunCheckWith(args[1:args.Len()], workDir, environ, tooling)
 	}
+	if first == "diagnostics" {
+		return RunDiagnostics(args[1:args.Len()], workDir, environ, tooling)
+	}
 	if first == "test" {
 		return RunTestExec(args[1:args.Len()], workDir, environ, tooling.Self.Exe)
 	}
@@ -347,7 +385,7 @@ func DispatchExec(args []string, workDir string, environ []string, tooling Tooli
 		return RunLibExec(args[1:args.Len()], workDir, environ, tooling.Self)
 	}
 	if first == "lint" && !(args.Len() >= 2 && args[1] == "receipt") {
-		return RunLint(args[1:args.Len()], workDir, environ, tooling)
+		return RunLintExec(args[1:args.Len()], workDir, environ, tooling)
 	}
 	if first == "fix" {
 		return RunFix(args[1:args.Len()], workDir, environ, tooling.Self.Exe)
@@ -358,8 +396,38 @@ func DispatchExec(args []string, workDir string, environ []string, tooling Tooli
 	if first == "verify" {
 		return RunVerifyExec(args[1:args.Len()], workDir, environ, tooling.Self.Exe)
 	}
+	if first == "gen" {
+		return RunGen(args[1:args.Len()], workDir, environ, tooling.Self.Exe)
+	}
 	if first == "version" {
 		return runVersion(args[1:args.Len()])
+	}
+	if first == "bind" {
+		return RunBind(args[1:args.Len()], workDir)
+	}
+	if first == "work" {
+		return RunWork(args[1:args.Len()], workDir, tooling.Self.Exe)
+	}
+	if first == "graph" {
+		return RunGraph(args[1:args.Len()], workDir, environ, tooling)
+	}
+	if first == "inspect" {
+		return RunInspect(args[1:args.Len()], workDir, environ, tooling)
+	}
+	if first == "code" {
+		return RunCode(args[1:args.Len()], workDir, environ, tooling)
+	}
+	if first == "task" {
+		return RunTask(args[1:args.Len()], workDir, environ, tooling)
+	}
+	if first == "get" {
+		return RunGet(args[1:args.Len()], workDir, environ)
+	}
+	if first == "budget" {
+		return RunBudget(args[1:args.Len()], workDir, environ)
+	}
+	if first == "tsmap" {
+		return RunTsmap(args[1:args.Len()], workDir, environ, tooling)
 	}
 	match LookupCommand(args) {
 	case option.Some[CommandDesc] as found:
@@ -396,10 +464,14 @@ func runVersion(args []string) int needs io.Stdout | io.Stderr {
 		io.Stdout.Print(WorkspaceSubHelp("version", "version [--json]", "Print ergo driver and toolchain version."))
 		return 0
 	}
+	// The version this build carries: compiler/ergoversion derives it from the
+	// build metadata (a tag, a pseudo-version, else devel). A native image has
+	// no stamp yet, so Of sees an empty BuildInfo and answers devel.
+	let v = ergoversion.Of(ergoversion.BuildInfo{MainVersion: "", Settings: []ergoversion.BuildSetting{}})
 	if opts.Json {
-		io.Stdout.Println("{\"version\":\"selfhost\",\"driver\":\"s6\"}")
+		io.Stdout.Println("{\"version\":" + jsonQuote(v) + "}")
 	} else {
-		io.Stdout.Println("ergo selfhost (driver s6)")
+		io.Stdout.Println("ergo " + v)
 	}
 	0
 }
@@ -460,6 +532,59 @@ law RetiredLeakageFlagsRejected(idx uint32, cmdIdx uint32) {
 	code == 2 && strings.Contains(rec.Text(), "unknown option")
 }
 
+// UnifiedSubcommandsHonorStdFlagAndInstalledLayout: check, test, build and
+// lint each take --std DIR and each find the std installed beside the
+// running executable when no flag is given: with std only at the flag's
+// folder or only at <exe dir>/../share/ergo/std, a program outside any
+// repository that imports std's greet passes; with neither, the run reports
+// stdroot.Missing once.
+law UnifiedSubcommandsHonorStdFlagAndInstalledLayout(cmdIdx int, mode int) {
+	let cmds = []string{"check", "test", "build", "lint"}
+	let cmd = cmds[((cmdIdx%cmds.Len())+cmds.Len())%cmds.Len()]
+	let work = "/home/u/proj"
+	let exe = "/opt/ergo/bin/ergo"
+	let flagDir = "/custom/std"
+	let installedDir = "/opt/ergo/share/ergo/std"
+	let m = ((mode % 3) + 3) % 3
+	let mem = fstest.NewMemory()
+	let mut want = ""
+	let mut args = []string{cmd}
+	if m == 0 {
+		if !stdResolutionStd(mem, flagDir, true) {
+			return false
+		}
+		want = flagDir
+		args = args.Append("--std")
+		args = args.Append(flagDir)
+	} else if m == 1 {
+		if !stdResolutionStd(mem, installedDir, true) {
+			return false
+		}
+		want = installedDir
+	}
+	mem.MkdirAll(work + "/app") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile(work+"/ergo.mod", "module sample\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	let probe = if want == "" { "" } else { "\ntest Where {\n\tassert greet.Where() == \"\(want)\"\n}\n" }
+	mem.WriteFile(work+"/app/main.ergo", "import greet\n\nfunc main() {\n\tif greet.Where() == \"\" {\n\t\treturn\n\t}\n}\n"+probe) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	args = args.Append("./app")
+	let self = HostSelf{..NoHostSelf(), Exe: exe}
+	let rec = io.NewRecorder()
+	let code = with context {
+		exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
+		fs.Files:    mem,
+		fs.Writes:   mem,
+		io.Stdout:   rec,
+		io.Stderr:   rec,
+		io.Stdin:    io.NewInput(""),
+	} {
+		DispatchExec(args, work, []string{}, Tooling{..MemoryTooling("process:dispatch"), Self: self})
+	}
+	if want == "" {
+		return code != 0 && strings.Count(rec.Text(), stdroot.Missing(exe)) == 1
+	}
+	code == 0
+}
+
 test DispatchRoutesFmtCheckHelpAndStubs {
 	let mem = fstest.NewMemory()
 	mem.MkdirAll("/single") catch {
@@ -514,7 +639,7 @@ test DispatchRoutesFmtCheckHelpAndStubs {
 		Dispatch([]string{"version", "--json"}, "/single", []string{})
 	}
 	assert codeVer == 0
-	assert strings.Contains(recVer.Text(), "\"driver\":\"s6\"")
+	assert strings.Contains(recVer.Text(), "\"version\":\"")
 
 	let recLint = io.NewRecorder()
 	let codeLint = with context {
@@ -580,6 +705,80 @@ test DispatchRoutesFmtCheckHelpAndStubs {
 	}
 	assert codeInspect == 2
 	assert strings.Contains(recInspect.Text(), "target=./...")
+
+	// A subcommand goes through RunInspect, not the stub: the memory
+	// module's only package answers its exported function.
+	let recInspectApi = io.NewRecorder()
+	let codeInspectApi = with context {
+		fs.Files:  mem,
+		fs.Writes: mem,
+		io.Stdout: recInspectApi,
+		io.Stderr: recInspectApi,
+		io.Stdin:  io.NewInput(""),
+	} {
+		Dispatch([]string{"inspect", "api", "./sub"}, "/mod", []string{})
+	}
+	assert codeInspectApi == 0
+	assert strings.Contains(recInspectApi.Text(), "Sub")
+
+	// graph and code route to their entries: a missing subcommand is that
+	// entry's usage refusal, not the backend cutover stub.
+	let recGraph = io.NewRecorder()
+	let codeGraph = with context {
+		fs.Files:  mem,
+		fs.Writes: mem,
+		io.Stdout: recGraph,
+		io.Stderr: recGraph,
+		io.Stdin:  io.NewInput(""),
+	} {
+		Dispatch([]string{"graph"}, "/mod", []string{})
+	}
+	assert codeGraph == 2
+	assert strings.Contains(recGraph.Text(), "supply a command")
+
+	let recCode = io.NewRecorder()
+	let codeCode = with context {
+		fs.Files:  mem,
+		fs.Writes: mem,
+		io.Stdout: recCode,
+		io.Stderr: recCode,
+		io.Stdin:  io.NewInput(""),
+	} {
+		Dispatch([]string{"code"}, "/mod", []string{})
+	}
+	assert codeCode == 2
+	assert strings.Contains(recCode.Text(), "usage: ergo code")
+
+	let recBudget = io.NewRecorder()
+	let codeBudget = with context {
+		fs.Files:  mem,
+		fs.Writes: mem,
+		io.Stdout: recBudget,
+		io.Stderr: recBudget,
+		io.Stdin:  io.NewInput(""),
+	} {
+		Dispatch([]string{"budget"}, "/mod", []string{})
+	}
+	assert codeBudget == 2
+	assert strings.Contains(recBudget.Text(), "no command")
+
+	// task routes to RunTask: --list --json answers the (empty) graph,
+	// not the backend cutover stub. dev routes in DispatchHost, the
+	// entry chain holding Ambient (RunDev's host providers), which a
+	// test never holds; the command:dev-route mutant killer proves it.
+	let recTask = io.NewRecorder()
+	let codeTask = with context {
+		fs.Files:  mem,
+		fs.Writes: mem,
+		io.Stdout: recTask,
+		io.Stderr: recTask,
+		io.Stdin:  io.NewInput(""),
+	} {
+		Dispatch([]string{"task", "--list", "--json"}, "/mod", []string{})
+	}
+	assert codeTask == 0
+	assert strings.Contains(recTask.Text(), "\"gens\": []")
+	assert !strings.Contains(recTask.Text(), "pending backend cutover")
 
 	let parsedU = ParseUnifiedOptions("lint", []string{"--lint-config", "a.json", "--preset", "strict", "--rules", "pack.json", "--gate", "0.8", "--list", "--derived", "./pkg"}) catch {
 	case FlagError:
@@ -652,4 +851,45 @@ test DispatchRoutesFmtCheckHelpAndStubs {
 	}
 	assert codeRun == 0
 	assert strings.Contains(recRun.Text(), "ergo run")
+}
+
+// VersionPrintsTheBuildsVersion checks that ergo version names the build's
+// version from compiler/ergoversion (devel for a native image that carries no
+// stamp) and that --json carries the same version string: neither names the s6
+// driver nor a Go toolchain.
+test VersionPrintsTheBuildsVersion {
+	let mem = fstest.NewMemory()
+	let recText = io.NewRecorder()
+	let codeText = with context {
+		fs.Files:  mem,
+		fs.Writes: mem,
+		io.Stdout: recText,
+		io.Stderr: recText,
+		io.Stdin:  io.NewInput(""),
+	} {
+		Dispatch([]string{"version"}, "/single", []string{})
+	}
+	assert codeText == 0
+	let lines = strings.Split(recText.Text(), "\n")
+	assert lines.Len() == 2
+	let line = lines[0]
+	assert strings.HasPrefix(line, "ergo ")
+	assert !strings.Contains(line, "s6")
+	assert !strings.Contains(line, "Go ")
+	let words = strings.Split(line, " ")
+	assert words.Len() == 2
+	let version = words[1]
+
+	let recJson = io.NewRecorder()
+	let codeJson = with context {
+		fs.Files:  mem,
+		fs.Writes: mem,
+		io.Stdout: recJson,
+		io.Stderr: recJson,
+		io.Stdin:  io.NewInput(""),
+	} {
+		Dispatch([]string{"version", "--json"}, "/single", []string{})
+	}
+	assert codeJson == 0
+	assert recJson.Text() == "{\"version\":\""+version+"\"}\n"
 }

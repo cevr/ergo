@@ -1,0 +1,14 @@
+# Every store an answer can come from: one row per store, tab-separated.
+# store<TAB>where<TAB>key<TAB>under --fresh
+law verdicts (lawcache, `law run`)	`internal/stage0front/lawverdicts.go`, opened by `cmd/ergo/test.go` (`lawStoreOf`)	the run's label, its digest (`lower.RunTarget`), seed and states; a machine's runner; the toolchain for a test binary's verdict; under the compiler's identity	`Store.Fresh`: Get reads only what this process Put since the call
+test verdicts and route notes (lawcache, `test`, `route`)	`internal/stage0front/storedtests.go`	the test's name, reach digest (`lower.TestDigest`) and seed	`Store.Fresh`, as above
+test and law proofs (`ProofKey`, test/law)	`cmd/ergo/affected.go`	`stage0front.ProofKey` over `Analysis.ProofPlan`	every obligation runs (`opts.fresh`)
+check proofs (`ProofKey`, check)	`cmd/ergo/checkcut.go`	`stage0front.CheckProof` and the check tree's entries	`checkTree.freshRun` reads none
+fmt proofs	`cmd/ergo/fmtproof.go`	`stage0front.FormatProof`	`fmtProofs.fresh` reads none
+lint and fix proofs	`internal/stage0/lint/reach.go`	each rule's reach piece (`ProofKey`, lint)	`lint.Proofs.Fresh` reads none
+warm answers	`cmd/ergo/warm.go`, `internal/stage0front/warm.go`	the request's warm key and the bytes it read	`startWarm` does no lookup; `ergo dev` serves no `--fresh` request
+test result cache	`cmd/ergo/test.go` (`req.Reuse`)	the test binary's result key	`req.Reuse` returns false
+mutant verdicts	`cmd/ergo/mutants.go`, `cmd/ergo/mutants_derived.go`	`mutantRowKey`	`!r.opts.fresh`
+task results (`ergo task`, `ergo gen`; not a test/check/fmt/lint/fix answer)	`cmd/ergo/task.go`, `internal/task/gen.go`	the task's key under `task.StoreIdentity`	`task.Mode.Fresh`
+observability objects (`ergo record`, `query`, `replay`, `bench`; never a test, check, fmt, lint or fix answer)	`compiler/obs/file` (Ergo; the Go ergo links it as `internal/linked/obs`), listed by `internal/store` as the kind `obs object`	the object's store id (`rec_`, `exp_`, `pt_` and the digest of its header)	not read: an object is asked for by its id, and only `ergo query` answers from it
+derived facts, never an answer: the checked std snapshot, foreign keys, content-mapper outputs, `scripts/stdlaws`	`internal/stage0front/stdcache.go`, `internal/stage0front/assets.go`, `scripts/stdlaws/main.go`	the full inputs of the fact	read; each is a pure function of its key

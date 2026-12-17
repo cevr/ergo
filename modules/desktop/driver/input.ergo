@@ -1,0 +1,976 @@
+// Input routing, text editing, touch helpers and scripted Play over the
+// driver.Screen seam.
+
+import actor
+import option
+import strings
+import ui
+import ui/layout
+import utf8
+
+// ---- Input routing ----
+
+// toUiMods is m as std ui's modifiers.
+func toUiMods(m Mods) ui.Mods { ui.Mods{Shift: m.Shift, Ctrl: m.Ctrl, Alt: m.Alt, Meta: m.Meta} }
+
+// Feed takes one input of the screen. A press and a release on the same
+// node press it; the node a press went down on takes the pointer's moves
+// and its release, and a move or release with no press goes to the node
+// under it; Tab moves the focus; Enter and space press the focused node;
+// typing goes to the focused Input; other keys go to the view's OnKey.
+// It fails ui.Closed when the screen closed.
+func Feed[E comparable, W own Screen, S, D, F](d mut Driver[W, S, E, D, F], input Input) fails ui.Closed | actor.Stopped | ui.BadPatch {
+	match input {
+	case Closed:
+		return ui.Closed
+	case Down as p:
+		let x = float32(p.X)
+		let y = float32(p.Y)
+		let hit = hitAt(d, x, y)
+		d.pressed = option.None
+		let back = match hit {
+		case option.Some[spot[E]] as s:
+			s.Value.id == d.root
+		case option.None:
+			true
+		}
+		if back {
+			try nowhere(d)
+			d.pressed = option.Some{Value: d.root}
+			if ui.SessionFocus(&d.session) != option.None {
+				ui.FocusSession(&d.session, option.None)
+			}
+			try step(d, ui.Point[E]{Id: d.root, Pointer: ui.PointerEvent{Pointer: ui.MousePointer, Phase: ui.Down, X: 0, Y: 0, Zone: option.None}, Over: option.None})
+			paint(d)
+			return
+		}
+		match hit {
+		case option.Some[spot[E]] as s:
+			d.pressed = option.Some{Value: s.Value.id}
+			if focusable(s.Value.node) && ui.SessionFocus(&d.session) != (option.Some{Value: s.Value.id}) {
+				ui.FocusSession(&d.session, option.Some{Value: s.Value.id})
+				paint(d)
+			}
+			try pointed(d, s.Value, ui.Down, x, y)
+			paint(d)
+		case option.None:
+		}
+	case Up as p:
+		let x = float32(p.X)
+		let y = float32(p.Y)
+		match d.pressed {
+		case option.Some[ui.Id[E]] as pr:
+			d.pressed = option.None
+			if pr.Value == d.root {
+				try step(d, ui.Point[E]{Id: d.root, Pointer: ui.PointerEvent{Pointer: ui.MousePointer, Phase: ui.Up, X: 0, Y: 0, Zone: option.None}, Over: option.None})
+				paint(d)
+				return
+			}
+			match spotOf(d, pr.Value) {
+			case option.Some[spot[E]] as s:
+				try pointed(d, s.Value, ui.Up, x, y)
+				if pressable(s.Value.node) && inside(s.Value, x, y) {
+					try step(d, ui.Press[E]{Id: pr.Value})
+				}
+				paint(d)
+			case option.None:
+			}
+		case option.None:
+			match hitAt(d, x, y) {
+			case option.Some[spot[E]] as s:
+				try pointed(d, s.Value, ui.Up, x, y)
+			case option.None:
+			}
+		}
+	case Move as p:
+		let x = float32(p.X)
+		let y = float32(p.Y)
+		let was = ui.SessionHovered(&d.session)
+		let held = match d.pressed {
+		case option.Some[ui.Id[E]] as pr:
+			spotOf(d, pr.Value)
+		case option.None:
+			option.None
+		}
+		match held {
+		case option.Some[spot[E]] as s:
+			try pointed(d, s.Value, ui.Moved, x, y)
+		case option.None:
+			match hitAt(d, x, y) {
+			case option.Some[spot[E]] as s:
+				try pointed(d, s.Value, ui.Moved, x, y)
+			case option.None:
+				try nowhere(d)
+			}
+		}
+		if ui.SessionHovered(&d.session) != was {
+			paint(d)
+		}
+	case Scroll as p:
+		try scroll(d, float32(p.X), float32(p.Y), float32(p.DX), float32(p.DY))
+	case Key as k:
+		let mods = toUiMods(k.Mods)
+		if k.Text != "" {
+			try typed(d, k.Text, mods)
+		} else if k.Name != "" {
+			try key(d, ui.KeyPress{Name: k.Name, Mods: mods})
+		}
+	case Resize as r:
+		d.width = float32(r.Width)
+		d.height = float32(r.Height)
+		paint(d)
+		try report(d)
+	case FrameDue as f:
+		d.now = f.At
+		try touchFrame(d, duration(f.At))
+		try step(d, ui.Tick{At: duration(f.At)})
+		trackFrame(d)
+	case Woken:
+	}
+}
+
+// PointAway moves the pointer to the bottom-right corner, over no node.
+func PointAway[E comparable, W own Screen, S, D, F](d mut Driver[W, S, E, D, F]) fails actor.Stopped | ui.BadPatch | ui.Closed {
+	try Feed(d, Move{X: float64(d.width - 1), Y: float64(d.height - 1)})
+	try Drain(d)
+}
+
+// scroll moves the innermost Scroll under x, y by dy, within its content,
+// and sends the wheel to an Area under it.
+func scroll[E comparable, W own Screen, S, D, F](d mut Driver[W, S, E, D, F], x float32, y float32, dx float32, dy float32) fails actor.Stopped | ui.BadPatch {
+	let mut target option.Option[spot[E]] = option.None
+	let mut area option.Option[spot[E]] = option.None
+	for s in d.spots {
+		if s.id == d.root {
+			target = option.None
+			area = option.None
+			continue
+		}
+		if inside(s, x, y) {
+			match s.node {
+			case ui.ScrollNode, ui.RowsNode:
+				target = option.Some{Value: s}
+			case ui.AreaNode:
+				area = option.Some{Value: s}
+			case _:
+			}
+		}
+	}
+	match area {
+	case option.Some[spot[E]] as a:
+		try pointed(d, a.Value, ui.Wheel{DX: float64(dx), DY: float64(dy)}, x, y)
+	case option.None:
+	}
+	match target {
+	case option.Some[spot[E]] as s:
+		let at = scrolledBy(d, s.Value.id)
+		let most = fmax(contentHeight(d, s.Value.id)-s.Value.box.H, 0)
+		let next = fmin(fmax(at+dy, 0), most)
+		if next != at {
+			d.scrolled[s.Value.id] = next
+			d.soiled[s.Value.id] = true
+			paint(d)
+			try report(d)
+		}
+	case option.None:
+	}
+}
+
+// key handles a key press.
+func key[E comparable, W own Screen, S, D, F](d mut Driver[W, S, E, D, F], k ui.KeyPress) fails actor.Stopped | ui.BadPatch {
+	if k.Name == "Tab" {
+		try step(d, ui.KeyDown{Press: k})
+		paint(d)
+		return
+	}
+	match focused(d) {
+	case option.Some[spot[E]] as s:
+		match s.Value.node {
+		case ui.InputNode as x:
+			let was = ui.EditingOf(x)
+			match ui.KeyEdit(was, k, x.Lines) {
+			case option.Some[ui.Editing] as e:
+				if e.Value != was {
+					try step(d, ui.Edit[E]{Id: s.Value.id, Text: e.Value.Text, Caret: e.Value.Caret, Anchor: e.Value.Anchor})
+				}
+				return
+			case option.None:
+			}
+		case _:
+			if pressable(s.Value.node) && (k.Name == "Enter" || k.Name == " ") {
+				try step(d, ui.Press[E]{Id: s.Value.id})
+				return
+			}
+		}
+	case option.None:
+	}
+	let was = ui.SessionFocus(&d.session)
+	try step(d, ui.KeyDown{Press: k})
+	if ui.SessionFocus(&d.session) != was {
+		paint(d)
+	}
+}
+
+// typed types text into the focused Input, else gives each rune to OnKey as
+// a key of that name.
+func typed[E comparable, W own Screen, S, D, F](d mut Driver[W, S, E, D, F], text string, mods ui.Mods) fails actor.Stopped | ui.BadPatch {
+	match focused(d) {
+	case option.Some[spot[E]] as s:
+		match s.Value.node {
+		case ui.InputNode as x:
+			let e = ui.InsertText(ui.EditingOf(x), text)
+			try step(d, ui.Edit[E]{Id: s.Value.id, Text: e.Text, Caret: e.Caret, Anchor: e.Anchor})
+			return
+		case _:
+		}
+	case option.None:
+	}
+	for r in runesOf(text) {
+		try key(d, ui.KeyPress{Name: r, Mods: mods})
+	}
+}
+
+// focused is the spot of the focused node.
+func focused[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F]) option.Option[spot[E]] {
+	match ui.SessionFocus(&d.session) {
+	case option.Some[ui.Id[E]] as f:
+		spotOf(d, f.Value)
+	case option.None:
+		option.None
+	}
+}
+
+// spotOf is id's spot, when it takes input.
+func spotOf[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], id ui.Id[E]) option.Option[spot[E]] {
+	for s in d.spots {
+		if s.id == id {
+			return option.Some{Value: s}
+		}
+	}
+	option.None
+}
+
+// holder is the Area spot that holds the pointer.
+func holder[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F]) option.Option[spot[E]] {
+	match d.pressed {
+	case option.Some[ui.Id[E]] as p:
+		match spotOf(d, p.Value) {
+		case option.Some[spot[E]] as s:
+			match s.Value.node {
+			case ui.AreaNode:
+				return option.Some{Value: s.Value}
+			case _:
+			}
+		case option.None:
+		}
+	case option.None:
+	}
+	option.None
+}
+
+// hitAt is the spot on top at x, y: the last painted whose visible box
+// holds the point, Scrolls left out.
+func hitAt[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], x float32, y float32) option.Option[spot[E]] {
+	let mut hit option.Option[spot[E]] = option.None
+	for s in d.spots {
+		match s.node {
+		case ui.ScrollNode, ui.RowsNode:
+		case _:
+			if inside(s, x, y) {
+				hit = option.Some{Value: s}
+			}
+		}
+	}
+	hit
+}
+
+// inside is whether x, y is in s's visible box.
+func inside[E](s spot[E], x float32, y float32) bool {
+	let b = s.box
+	let c = s.clip
+	x >= b.X && y >= b.Y && x < b.X+b.W && y < b.Y+b.H && x >= c.X && y >= c.Y && x < c.X+c.W && y < c.Y+c.H
+}
+
+// pressable is whether a press of the node sends its signal.
+func pressable[E](n ui.Node[E]) bool {
+	match n {
+	case ui.InputNode:
+		false
+	case _:
+		ui.Focusable(n)
+	}
+}
+
+// focusable is whether the node takes the keyboard focus.
+func focusable[E](n ui.Node[E]) bool { ui.Focusable(n) }
+
+// scrolledBy is how far id's Scroll is scrolled.
+func scrolledBy[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], id ui.Id[E]) float32 {
+	match d.scrolled.Get(id) {
+	case option.Some[float32] as v:
+		v.Value
+	case option.None:
+		0
+	}
+}
+
+// pointed sends a pointer event to a spot, at a place in its box.
+func pointed[E comparable, W own Screen, S, D, F](d mut Driver[W, S, E, D, F], s spot[E], phase ui.Phase, x float32, y float32) fails actor.Stopped | ui.BadPatch {
+	try step(d, ui.Point[E]{Id: s.id, Pointer: ui.PointerEvent{Pointer: ui.MousePointer, Phase: phase, X: float64(x - s.box.X), Y: float64(y - s.box.Y), Zone: option.None}, Over: option.None})
+}
+
+// nowhere tells the frame the pointer is over no node.
+func nowhere[E comparable, W own Screen, S, D, F](d mut Driver[W, S, E, D, F]) fails actor.Stopped | ui.BadPatch {
+	if ui.SessionHovered(&d.session) != option.None {
+		try step(d, ui.Point[E]{Id: ui.SessionRoot(&d.session), Pointer: ui.PointerEvent{Pointer: ui.MousePointer, Phase: ui.Moved, X: 0, Y: 0, Zone: option.None}, Over: option.None})
+	}
+}
+
+// ---- Text editing ----
+
+// runesOf is the text of each rune of s, in order.
+func runesOf(s string) []string {
+	let mut out = []string{}
+	let mut at = 0
+	for at < s.Len() {
+		let r = utf8.DecodeRuneInString(strings.Slice(s, at, s.Len()))
+		out = out.Append(strings.Slice(s, at, at+r.Size))
+		at = at + r.Size
+	}
+	out
+}
+
+// takeEdited takes the screen's Edited input number n.
+func takeEdited[E comparable, W own Screen, S, D, F](d mut Driver[W, S, E, D, F], n int, text string) fails actor.Stopped | ui.BadPatch {
+	d.edited = n
+	match focused(d) {
+	case option.Some[spot[E]] as s:
+		match s.Value.node {
+		case ui.InputNode as x:
+			if x.Value != text {
+				let was = d.painted
+				try step(d, ui.Type[E]{Id: s.Value.id, Text: text})
+				if d.painted != was {
+					return
+				}
+			}
+		case _:
+		}
+	case option.None:
+	}
+	paint(d)
+}
+
+// ComposeOn focuses the field labelled label.
+func ComposeOn[E comparable, W own Screen, S, D, F](d mut Driver[W, S, E, D, F], label string, text string) fails ui.NoNode | ui.Ambiguous | ui.Closed | actor.Stopped | ui.BadPatch {
+	let b = try scriptAt(d, label)
+	try scriptTap(d, b)
+	try Drain(d)
+}
+
+// CommitComposition commits the input method's composition.
+func CommitComposition[E comparable, W own Screen, S, D, F](d mut Driver[W, S, E, D, F]) fails ui.Closed | actor.Stopped | ui.BadPatch {
+	try Drain(d)
+}
+
+// Keyboard is the keyboard the window was told the focused field asks for
+// ("" with none focused), and the one its hints name.
+func Keyboard[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F]) (string, string) {
+	let want = match focused(d) {
+	case option.Some[spot[E]] as s:
+		match s.Value.node {
+		case ui.InputNode as x:
+			ui.KeyboardName(x.Hints.Keyboard)
+		case _:
+			""
+		}
+	case option.None:
+		""
+	}
+	(d.keyboard, want)
+}
+
+// ---- Touch helpers (insets, reach, finger scripts) ----
+
+type fingered[E] { touch ui.Touch, scrolls option.Option[ui.Id[E]], target option.Option[ui.Id[E]] }
+
+let TheFinger = ui.Pointer{Id: 0, Kind: ui.Finger}
+
+// SetInsets lays the root out inside insets from now on, and repaints.
+func SetInsets[E comparable, W own Screen, S, D, F](d mut Driver[W, S, E, D, F], insets ui.Insets) fails actor.Stopped | ui.BadPatch {
+	d.insets = insets
+	paint(d)
+	try report(d)
+}
+
+// RootBox is where the root lies in the window, and the part the insets leave.
+func RootBox[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F]) (option.Option[layout.Box], ui.Rect) {
+	(d.boxes.Get(d.root), ui.InsetRect(ui.Rect{X: 0, Y: 0, W: ui.Length(float64(d.width)), H: ui.Length(float64(d.height))}, d.insets))
+}
+
+// fingerMoving is whether a fling or a return is under way.
+func fingerMoving[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F]) bool {
+	match d.finger {
+	case option.Some[fingered[E]] as f:
+		ui.TouchMoving(f.Value.touch)
+	case option.None:
+		false
+	}
+}
+
+// reachAt is the spot a finger at x, y hits.
+func reachAt[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], x float32, y float32) option.Option[spot[E]] {
+	let mut ts = []ui.Reachable{}
+	let mut ss = []spot[E]{}
+	for s in d.spots {
+		match s.node {
+		case ui.ScrollNode, ui.RowsNode:
+		case _:
+			let v = visible(s)
+			ts = ts.Append(ui.Reachable{Box: ui.Rect{X: ui.Length(float64(v.X)), Y: ui.Length(float64(v.Y)), W: ui.Length(float64(v.W)), H: ui.Length(float64(v.H))}, Enabled: pressable(s.node)})
+			ss = ss.Append(s)
+		}
+	}
+	match ui.Reach(ts, float64(x), float64(y), ui.ReachMargin) {
+	case option.Some[int] as i:
+		option.Some{Value: ss[i.Value]}
+	case option.None:
+		option.None
+	}
+}
+
+// visible is the part of s's box its clip leaves.
+func visible[E](s spot[E]) layout.Box {
+	let x0 = if s.box.X > s.clip.X { s.box.X } else { s.clip.X }
+	let y0 = if s.box.Y > s.clip.Y { s.box.Y } else { s.clip.Y }
+	let x1 = fmin(s.box.X+s.box.W, s.clip.X+s.clip.W)
+	let y1 = fmin(s.box.Y+s.box.H, s.clip.Y+s.clip.H)
+	layout.Box{X: x0, Y: y0, W: fmax(x1-x0, 0), H: fmax(y1-y0, 0)}
+}
+
+// scrollsAt is the innermost Scroll or list under x, y.
+func scrollsAt[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], x float32, y float32) option.Option[spot[E]] {
+	let mut out option.Option[spot[E]] = option.None
+	for s in d.spots {
+		match s.node {
+		case ui.ScrollNode, ui.RowsNode:
+			if inside(s, x, y) {
+				out = option.Some{Value: s}
+			}
+		case _:
+		}
+	}
+	out
+}
+
+// fingerPointed sends a finger's pointer event to a spot.
+func fingerPointed[E comparable, W own Screen, S, D, F](d mut Driver[W, S, E, D, F], s spot[E], phase ui.Phase, x float32, y float32) fails actor.Stopped | ui.BadPatch {
+	try step(d, ui.Point[E]{Id: s.id, Pointer: ui.PointerEvent{Pointer: TheFinger, Phase: phase, X: float64(x - s.box.X), Y: float64(y - s.box.Y), Zone: option.None}, Over: option.None})
+}
+
+// touched takes a finger's input: kind 0 Down, 1 Move, 2 Up.
+func touched[E comparable, W own Screen, S, D, F](d mut Driver[W, S, E, D, F], kind int, fx float64, fy float64, atNs int64) fails actor.Stopped | ui.BadPatch {
+	let x = float32(fx)
+	let y = float32(fy)
+	let at = duration(atNs)
+	if kind == 0 {
+		d.pressed = option.None
+		match hitAt(d, x, y) {
+		case option.Some[spot[E]] as s:
+			match s.Value.node {
+			case ui.AreaNode:
+				d.finger = option.None
+				d.pressed = option.Some{Value: s.Value.id}
+				try fingerPointed(d, s.Value, ui.Down, x, y)
+				paint(d)
+				return
+			case _:
+			}
+		case option.None:
+		}
+		let target = reachAt(d, x, y)
+		let under = scrollsAt(d, x, y)
+		let mut t = match under {
+		case option.Some[spot[E]] as s:
+			ui.NewTouch(0, float64(fmax(contentHeight(d, s.Value.id)-s.Value.box.H, 0)))
+		case option.None:
+			ui.NewTouch(0, 0)
+		}
+		match under {
+		case option.Some[spot[E]] as s:
+			t.Y = float64(scrolledBy(d, s.Value.id))
+		case option.None:
+		}
+		let (n, _) = ui.TouchStep(t, ui.FingerDown{Id: TheFinger.Id, X: fx, Y: fy, At: at}, d.look)
+		d.finger = option.Some{Value: fingered[E]{touch: n, scrolls: match under {
+		case option.Some[spot[E]] as s:
+			option.Some{Value: s.Value.id}
+		case option.None:
+			option.None
+		}, target: match target {
+		case option.Some[spot[E]] as s:
+			option.Some{Value: s.Value.id}
+		case option.None:
+			option.None
+		}}}
+		match target {
+		case option.Some[spot[E]] as s:
+			try fingerPointed(d, s.Value, ui.Down, x, y)
+		case option.None:
+		}
+		return
+	}
+	match holder(d) {
+	case option.Some[spot[E]] as s:
+		if kind == 2 {
+			d.pressed = option.None
+			try fingerPointed(d, s.Value, ui.Up, x, y)
+		} else {
+			try fingerPointed(d, s.Value, ui.Moved, x, y)
+		}
+		return
+	case option.None:
+	}
+	match d.finger {
+	case option.Some[fingered[E]] as f:
+		let ev = if kind == 2 { ui.FingerUp{Id: TheFinger.Id, X: fx, Y: fy, At: at} } else { ui.FingerMove{Id: TheFinger.Id, X: fx, Y: fy, At: at} }
+		let (n, sig) = ui.TouchStep(f.Value.touch, ev, d.look)
+		try fingerTo(d, fingered[E]{touch: n, scrolls: f.Value.scrolls, target: f.Value.target})
+		let pressed = match f.Value.touch.Phase {
+		case ui.TouchPressed:
+			true
+		case _:
+			false
+		}
+		if kind == 2 && pressed {
+			match f.Value.target {
+			case option.Some[ui.Id[E]] as id:
+				match spotOf(d, id.Value) {
+				case option.Some[spot[E]] as sp:
+					try fingerPointed(d, sp.Value, ui.Up, x, y)
+					let tapped = match sig {
+					case option.Some[ui.TouchSignal] as s:
+						match s.Value {
+						case ui.Tapped:
+							true
+						case _:
+							false
+						}
+					case option.None:
+						false
+					}
+					if tapped && pressable(sp.Value.node) {
+						if focusable(sp.Value.node) && ui.SessionFocus(&d.session) != (option.Some{Value: id.Value}) {
+							ui.FocusSession(&d.session, option.Some{Value: id.Value})
+						}
+						try step(d, ui.Press[E]{Id: id.Value})
+					}
+					paint(d)
+				case option.None:
+				}
+			case option.None:
+			}
+		}
+	case option.None:
+	}
+}
+
+// fingerTo keeps f and shows the offset its machine gives.
+func fingerTo[E comparable, W own Screen, S, D, F](d mut Driver[W, S, E, D, F], g fingered[E]) fails actor.Stopped | ui.BadPatch {
+	let dragged = match g.touch.Phase {
+	case ui.TouchDragging, ui.TouchFlinging, ui.TouchSettling:
+		true
+	case _:
+		false
+	}
+	let mut f = g
+	if dragged {
+		match g.target {
+		case option.Some[ui.Id[E]] as id:
+			try step(d, ui.Point[E]{Id: id.Value, Pointer: ui.PointerEvent{Pointer: TheFinger, Phase: ui.Up, X: 0, Y: 0, Zone: option.None}, Over: option.None})
+			f = fingered[E]{touch: g.touch, scrolls: g.scrolls, target: option.None}
+		case option.None:
+		}
+	}
+	let rested = match f.touch.Phase {
+	case ui.TouchIdle:
+		true
+	case _:
+		false
+	}
+	d.finger = if rested { option.None } else { option.Some{Value: f} }
+	d.w.Frames(d.frames || fingerMoving(d))
+	match f.scrolls {
+	case option.Some[ui.Id[E]] as id:
+		let v = float32(f.touch.Y)
+		if v != scrolledBy(d, id.Value) {
+			d.scrolled[id.Value] = v
+			d.soiled[id.Value] = true
+			paint(d)
+			try report(d)
+		}
+	case option.None:
+	}
+}
+
+// touchFrame moves a fling or a return to the frame's time.
+func touchFrame[E comparable, W own Screen, S, D, F](d mut Driver[W, S, E, D, F], at duration) fails actor.Stopped | ui.BadPatch {
+	match d.finger {
+	case option.Some[fingered[E]] as f:
+		if ui.TouchMoving(f.Value.touch) {
+			let (n, _) = ui.TouchStep(f.Value.touch, ui.TouchFrame{At: at}, d.look)
+			try fingerTo(d, fingered[E]{touch: n, scrolls: f.Value.scrolls, target: option.None})
+		}
+	case option.None:
+	}
+}
+
+// fingerStep moves the window's clock by ms and plays a finger's input there.
+func fingerStep[E comparable, W own Screen, S, D, F](d mut Driver[W, S, E, D, F], ms int, kind int, x float32, y float32) fails ui.Closed | actor.Stopped | ui.BadPatch {
+	d.fingerAt = d.fingerAt + int64(ms)*int64(1000000)
+	d.now = d.fingerAt
+	try touched(d, kind, float64(x), float64(y), d.fingerAt)
+	try Drain(d)
+}
+
+// FingerScroll drags a finger on the list or Scroll labelled label by dy.
+func FingerScroll[E comparable, W own Screen, S, D, F](d mut Driver[W, S, E, D, F], label string, dy float32) fails ui.NoNode | ui.Ambiguous | ui.Closed | actor.Stopped | ui.BadPatch {
+	let id = try found(d, label)
+	match spotOf(d, id) {
+	case option.Some[spot[E]] as s:
+		let x = s.Value.box.X + s.Value.box.W/2
+		let y = s.Value.box.Y + s.Value.box.H/2
+		let from = y - float32(d.look.Slop) - 1
+		try fingerStep(d, 1000, 0, x, y)
+		try fingerStep(d, 10, 1, x, from)
+		for k in 1..5 {
+			try fingerStep(d, 10, 1, x, from-dy*float32(k)/4)
+		}
+		try fingerStep(d, 200, 1, x, from-dy)
+		try fingerStep(d, 0, 2, x, from-dy)
+	case option.None:
+		return ui.NoNode{Label: label}
+	}
+}
+
+// FingerTap taps a finger on the node labelled label.
+func FingerTap[E comparable, W own Screen, S, D, F](d mut Driver[W, S, E, D, F], label string, beyond float32) fails ui.NoNode | ui.Ambiguous | ui.Closed | actor.Stopped | ui.BadPatch {
+	let id = try found(d, label)
+	try scriptReveal(d, id)
+	match spotOf(d, id) {
+	case option.Some[spot[E]] as s:
+		let v = visible(s.Value)
+		let x = if beyond > 0 { v.X + v.W + beyond } else { v.X + v.W/2 }
+		let y = v.Y + v.H/2
+		try fingerStep(d, 1000, 0, x, y)
+		try fingerStep(d, 50, 2, x, y)
+	case option.None:
+		return ui.NoNode{Label: label}
+	}
+}
+
+// ---- Play ----
+
+// Drain feeds the queued screen input to d, and pumps after a frame.
+func Drain[E comparable, W own Screen, S, D, F](d mut Driver[W, S, E, D, F]) fails ui.Closed | actor.Stopped | ui.BadPatch {
+	for {
+		let next = d.w.Poll() catch {
+		case ScreenLost:
+			return
+		}
+		match next {
+		case option.Some[Input] as it:
+			try Feed(d, it.Value)
+			match it.Value {
+			case FrameDue:
+				try Pump(d)
+			case _:
+			}
+		case option.None:
+			return
+		}
+	}
+}
+
+// Find is the first node of the tree, in tree order, whose label is label.
+func Find[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], label string) option.Option[ui.Id[E]] { findIn[W, S, E, D, F](d, d.root, label) }
+
+func findIn[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], id ui.Id[E], label string) option.Option[ui.Id[E]] {
+	for k in kidsOf(d, id) {
+		match d.nodes.Get(k) {
+		case option.Some[held[E]] as h:
+			if labelOf(h.Value.node) == (option.Some{Value: label}) {
+				return option.Some{Value: k}
+			}
+		case option.None:
+		}
+		match findIn[W, S, E, D, F](d, k, label) {
+		case option.Some[ui.Id[E]] as found:
+			return found
+		case option.None:
+		}
+	}
+	option.None
+}
+
+// found is the one node whose label is label.
+func found[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], label string) ui.Id[E] fails ui.NoNode | ui.Ambiguous {
+	let ids = labelsIn[E](d.nodes, d.root, label, []ui.Id[E]{})
+	if ids.Len() == 0 {
+		return ui.NoNode{Label: label}
+	}
+	if ids.Len() > 1 {
+		return ui.Ambiguous{At: "label \"\(label)\"", Count: ids.Len()}
+	}
+	ids[0]
+}
+
+func labelledIn[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], id ui.Id[E], label string, acc []ui.Id[E]) []ui.Id[E] {
+	labelsIn[E](d.nodes, id, label, acc)
+}
+
+// labelsIn is the labelled nodes at or under id, in tree order, onto acc.
+func labelsIn[E](nodes Map[ui.Id[E], held[E]], id ui.Id[E], label string, acc []ui.Id[E]) []ui.Id[E] {
+	let mut out = acc
+	match nodes.Get(id) {
+	case option.Some[held[E]] as h:
+		for k in h.Value.kids {
+			match nodes.Get(k) {
+			case option.Some[held[E]] as c:
+				if labelOf(c.Value.node) == (option.Some{Value: label}) {
+					out = out.Append(k)
+					continue
+				}
+			case option.None:
+			}
+			out = labelsIn[E](nodes, k, label, out)
+		}
+	case option.None:
+	}
+	out
+}
+
+// Focusables are the nodes that take the focus, in tree order.
+func Focusables[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F]) []ui.Id[E] { focusablesIn[W, S, E, D, F](d, d.root, []ui.Id[E]{}) }
+
+func focusablesIn[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], id ui.Id[E], into []ui.Id[E]) []ui.Id[E] {
+	let mut out = into
+	for k in kidsOf(d, id) {
+		match d.nodes.Get(k) {
+		case option.Some[held[E]] as h:
+			if focusable(h.Value.node) {
+				out = out.Append(k)
+			}
+		case option.None:
+		}
+		out = focusablesIn[W, S, E, D, F](d, k, out)
+	}
+	out
+}
+
+// BoxOf is where the node labelled label shows.
+func BoxOf[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], label string) option.Option[layout.Box] {
+	match Find(d, label) {
+	case option.Some[ui.Id[E]] as id:
+		d.boxes.Get(id.Value)
+	case option.None:
+		option.None
+	}
+}
+
+// LaidOf is the box the kept tree lays the node labelled label out in.
+func LaidOf[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], label string) option.Option[layout.Box] {
+	match Find(d, label) {
+	case option.Some[ui.Id[E]] as id:
+		match d.lids.Get(id.Value) {
+		case option.Some[layout.Id] as l:
+			option.Some{Value: boxOf(&d.tree, l.Value)}
+		case option.None:
+			option.None
+		}
+	case option.None:
+		option.None
+	}
+}
+
+// scriptFeed sends one input and takes what it caused.
+func scriptFeed[E comparable, W own Screen, S, D, F](d mut Driver[W, S, E, D, F], input Input) fails ui.Closed | actor.Stopped | ui.BadPatch {
+	try Feed(d, input)
+	try Pump(d)
+}
+
+// scriptTap presses and releases at b's centre.
+func scriptTap[E comparable, W own Screen, S, D, F](d mut Driver[W, S, E, D, F], b layout.Box) fails ui.Closed | actor.Stopped | ui.BadPatch {
+	let x = float64(b.X + b.W/2)
+	let y = float64(b.Y + b.H/2)
+	try scriptFeed(d, Down{X: x, Y: y})
+	try scriptFeed(d, Up{X: x, Y: y})
+}
+
+// scriptAt is the box of the node labelled label, revealed if needed.
+func scriptAt[E comparable, W own Screen, S, D, F](d mut Driver[W, S, E, D, F], label string) layout.Box fails ui.NoNode | ui.Ambiguous | ui.Closed | actor.Stopped | ui.BadPatch {
+	let id = try found(d, label)
+	try scriptBoxAt(d, id, label)
+}
+
+// scriptBoxAt is where id shows after reveal.
+func scriptBoxAt[E comparable, W own Screen, S, D, F](d mut Driver[W, S, E, D, F], id ui.Id[E], label string) layout.Box fails ui.NoNode | ui.Closed | actor.Stopped | ui.BadPatch {
+	try scriptReveal(d, id)
+	match d.boxes.Get(id) {
+	case option.Some[layout.Box] as b:
+		b.Value
+	case option.None:
+		ui.NoNode{Label: label}
+	}
+}
+
+// scriptReveal wheels each Scroll that holds id until id shows.
+func scriptReveal[E comparable, W own Screen, S, D, F](d mut Driver[W, S, E, D, F], id ui.Id[E]) fails ui.Closed | actor.Stopped | ui.BadPatch {
+	for sc in d.spots {
+		match sc.node {
+		case ui.ScrollNode, ui.RowsNode:
+			if sc.id != id && scriptHolds[W, S, E, D, F](d, sc.id, id) {
+				match d.boxes.Get(id) {
+				case option.Some[layout.Box] as b:
+					let mid = b.Value.Y + b.Value.H/2
+					let top = sc.box.Y
+					let bottom = sc.box.Y + sc.box.H
+					let mut dy = float32(0)
+					if mid >= bottom {
+						dy = mid - bottom + b.Value.H/2 + 1
+					} else if mid < top {
+						dy = mid - top - b.Value.H/2 - 1
+					}
+					if dy != 0 {
+						try scriptFeed(d, Scroll{X: float64(sc.box.X + sc.box.W/2), Y: float64(sc.box.Y + sc.box.H/2), DX: 0, DY: float64(dy)})
+					}
+				case option.None:
+				}
+			}
+		case _:
+		}
+	}
+}
+
+// scriptHolds is whether id is below top in tree.
+func scriptHolds[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], top ui.Id[E], id ui.Id[E]) bool {
+	for k in kidsOf(d, top) {
+		if k == id || scriptHolds[W, S, E, D, F](d, k, id) {
+			return true
+		}
+	}
+	false
+}
+
+// Play runs a script through the driver, in order.
+func Play[E comparable, W own Screen, S, D, F](d mut Driver[W, S, E, D, F], script []ui.Act) fails ui.NoNode | ui.Ambiguous | ui.Mismatch | ui.Closed | actor.Stopped | ui.BadPatch {
+	for act in script {
+		match act {
+		case ui.TapOn as x:
+			let b = try scriptAt(d, x.Label)
+			try scriptTap(d, b)
+		case ui.TypeInto as x:
+			let b = try scriptAt(d, x.Label)
+			try scriptTap(d, b)
+			let id = try found(d, x.Label)
+			let old = match d.nodes.Get(id) {
+			case option.Some[held[E]] as h:
+				match h.Value.node {
+				case ui.InputNode as f:
+					f.Value
+				case _:
+					""
+				}
+			case option.None:
+				""
+			}
+			for _ in 0..utf8.RuneCount(old) {
+				try scriptFeed(d, Key{Name: "Backspace", Text: "", Mods: Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}})
+			}
+			try scriptFeed(d, Key{Name: "", Text: x.Text, Mods: Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}})
+		case ui.KeyIn as x:
+			let m = x.Press.Mods
+			let dm = Mods{Shift: m.Shift, Ctrl: m.Ctrl, Alt: m.Alt, Meta: m.Meta}
+			if m.Ctrl || m.Alt || m.Meta {
+				try scriptFeed(d, Key{Name: x.Press.Name, Text: "", Mods: dm})
+			} else if utf8.RuneCount(x.Press.Name) == 1 && x.Press.Name != " " {
+				try scriptFeed(d, Key{Name: "", Text: x.Press.Name, Mods: dm})
+			} else {
+				try scriptFeed(d, Key{Name: x.Press.Name, Text: "", Mods: dm})
+			}
+		case ui.PointOn as x:
+			let b = try scriptAt(d, x.Label)
+			let px = float64(b.X) + x.Pointer.X
+			let py = float64(b.Y) + x.Pointer.Y
+			match x.Pointer.Phase {
+			case ui.Down:
+				try scriptFeed(d, Down{X: px, Y: py})
+			case ui.Moved, ui.Drag, ui.PointerEnter, ui.PointerLeave:
+				try scriptFeed(d, Move{X: px, Y: py})
+			case ui.Up:
+				try scriptFeed(d, Up{X: px, Y: py})
+			case ui.Wheel as wh:
+				try scriptFeed(d, Scroll{X: px, Y: py, DX: wh.DX, DY: wh.DY})
+			}
+		case ui.ScrollOn as x:
+			let id = try found(d, x.Label)
+			match spotOf(d, id) {
+			case option.Some[spot[E]] as s:
+				let dy = dips(x.Offset) - scrolledBy(d, id)
+				if dy != 0 {
+					let b = s.Value.box
+					try scriptFeed(d, Scroll{X: float64(b.X + b.W/2), Y: float64(b.Y + b.H/2), DX: 0, DY: float64(dy)})
+				}
+			case option.None:
+				return ui.NoNode{Label: x.Label}
+			}
+		case ui.SettleAll:
+			try Settle(d)
+		case ui.AdvanceBy:
+		case ui.ClickOn as x:
+			let b = try scriptBoxAt(d, try scriptLocated(d, x.At), "a located node")
+			try scriptTap(d, b)
+		case ui.FillIn as x:
+			let id = try scriptLocated(d, x.At)
+			let b = try scriptBoxAt(d, id, "a located node")
+			try scriptTap(d, b)
+			let old = match d.nodes.Get(id) {
+			case option.Some[held[E]] as h:
+				match h.Value.node {
+				case ui.InputNode as f:
+					f.Value
+				case _:
+					""
+				}
+			case option.None:
+				""
+			}
+			for _ in 0..utf8.RuneCount(old) {
+				try scriptFeed(d, Key{Name: "Backspace", Text: "", Mods: Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}})
+			}
+			try scriptFeed(d, Key{Name: "", Text: x.Text, Mods: Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}})
+		case ui.ExpectOn as x:
+			try ui.ExpectIn(&d.mirror, x.At, x.Is)
+		case ui.NavigateTo as x:
+			let u = ui.ParseURL(x.Href)
+			ui.Push(d.history, u)
+			try step(d, ui.URLChanged{URL: u})
+		case ui.GoBack:
+			if ui.Back(d.history) {
+				try step(d, ui.URLChanged{URL: ui.Current(d.history)})
+			}
+		}
+	}
+}
+
+// scriptLocated is the one node of the tree loc finds.
+func scriptLocated[W own Screen, S, E, D, F](d mut Driver[W, S, E, D, F], loc ui.Locator) ui.Id[E] fails ui.NoNode | ui.Ambiguous {
+	let ids = ui.LocateIn(&d.mirror, loc)
+	if ids.Len() == 0 {
+		return ui.NoNode{Label: "a locator"}
+	}
+	if ids.Len() > 1 {
+		return ui.Ambiguous{At: "a locator", Count: ids.Len()}
+	}
+	ids[0]
+}

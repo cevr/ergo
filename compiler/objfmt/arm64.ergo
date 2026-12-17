@@ -986,6 +986,278 @@ law A64EncodeDecodeRoundTrip(seed uint64) {
 	true
 }
 
+// a64ReferenceWord is the ARMv8-A C6.2 bit layout of instruction i, built
+// field by field from the manual's encoding diagrams (fixed bits, Rd
+// [4:0], Rn [9:5], Rm [20:16], Ra [14:10], hw [22:21], imm16 [20:5],
+// sh [22] and imm12 [21:10], immr [21:16] and imms [15:10] with N=1 [22],
+// size [31:30], imm7 [21:15], imm26 [25:0], imm19 [23:5] and cond [3:0],
+// immlo [30:29] and immhi [23:5], option [15:13] and imm3 [12:10]) rather
+// than from A64Encode's base tables, so a bit-offset error shared by the
+// encoder and DecodeA64 cannot pass both. It refuses the same operands
+// A64Encode refuses.
+func a64ReferenceWord(i A64Inst) uint32 fails Unencodable {
+	let f = i.Form
+	let op = a64Name(f)
+	if f == A64Movz || f == A64Movk || f == A64Movn {
+		let refOpc = if f == A64Movz { uint32(2) } else if f == A64Movk { uint32(3) } else { uint32(0) }
+		return (uint32(1) << uint32(31)) | (refOpc << uint32(29)) | (uint32(37) << uint32(23)) | (try a64U(op, "hw", i.Imm2, 2) << uint32(21)) | (try a64U(op, "imm16", i.Imm, 16) << uint32(5)) | try a64Reg(op, "Rd", i.Rd)
+	}
+	if f >= A64AddReg && f <= A64SubsReg {
+		let refK = int(f - A64AddReg)
+		let refOpBit = if refK == 1 || refK == 3 { uint32(1) } else { uint32(0) }
+		let refSBit = if refK >= 2 { uint32(1) } else { uint32(0) }
+		return (uint32(1) << uint32(31)) | (refOpBit << uint32(30)) | (refSBit << uint32(29)) | (uint32(11) << uint32(24)) | (try a64Reg(op, "Rm", i.Rm) << uint32(16)) | (try a64Reg(op, "Rn", i.Rn) << uint32(5)) | try a64Reg(op, "Rd", i.Rd)
+	}
+	if f >= A64AddImm && f <= A64SubsImm {
+		let refK = int(f - A64AddImm)
+		let refOpBit = if refK == 1 || refK == 3 { uint32(1) } else { uint32(0) }
+		let refSBit = if refK >= 2 { uint32(1) } else { uint32(0) }
+		return (uint32(1) << uint32(31)) | (refOpBit << uint32(30)) | (refSBit << uint32(29)) | (uint32(34) << uint32(23)) | (try a64U(op, "sh", i.Imm2, 1) << uint32(22)) | (try a64U(op, "imm12", i.Imm, 12) << uint32(10)) | (try a64Reg(op, "Rn", i.Rn) << uint32(5)) | try a64Reg(op, "Rd", i.Rd)
+	}
+	if f >= A64And && f <= A64Orn {
+		let refK = int(f - A64And)
+		let refOpc = if refK == 1 || refK == 4 { uint32(1) } else if refK == 2 { uint32(2) } else { uint32(0) }
+		let refN = if refK >= 3 { uint32(1) } else { uint32(0) }
+		return (uint32(1) << uint32(31)) | (refOpc << uint32(29)) | (uint32(10) << uint32(24)) | (refN << uint32(21)) | (try a64Reg(op, "Rm", i.Rm) << uint32(16)) | (try a64Reg(op, "Rn", i.Rn) << uint32(5)) | try a64Reg(op, "Rd", i.Rd)
+	}
+	if f == A64Madd || f == A64Msub {
+		let refO0 = if f == A64Msub { uint32(1) } else { uint32(0) }
+		return (uint32(1) << uint32(31)) | (uint32(27) << uint32(24)) | (try a64Reg(op, "Rm", i.Rm) << uint32(16)) | (refO0 << uint32(15)) | (try a64Reg(op, "Ra", i.Ra) << uint32(10)) | (try a64Reg(op, "Rn", i.Rn) << uint32(5)) | try a64Reg(op, "Rd", i.Rd)
+	}
+	if f >= A64Sdiv && f <= A64Asrv {
+		let refOpcode = if f == A64Sdiv { uint32(3) } else if f == A64Udiv { uint32(2) } else if f == A64Lslv { uint32(8) } else if f == A64Lsrv { uint32(9) } else { uint32(10) }
+		return (uint32(1) << uint32(31)) | (uint32(214) << uint32(21)) | (try a64Reg(op, "Rm", i.Rm) << uint32(16)) | (refOpcode << uint32(10)) | (try a64Reg(op, "Rn", i.Rn) << uint32(5)) | try a64Reg(op, "Rd", i.Rd)
+	}
+	if f == A64Ubfm || f == A64Sbfm {
+		let refOpc = if f == A64Ubfm { uint32(2) } else { uint32(0) }
+		let refN = uint32(1) << uint32(22)
+		return (uint32(1) << uint32(31)) | (refOpc << uint32(29)) | (uint32(38) << uint32(23)) | refN | (try a64U(op, "immr", i.Imm, 6) << uint32(16)) | (try a64U(op, "imms", i.Imm2, 6) << uint32(10)) | (try a64Reg(op, "Rn", i.Rn) << uint32(5)) | try a64Reg(op, "Rd", i.Rd)
+	}
+	if f == A64LdrOff || f == A64LdrsOff || f == A64StrOff {
+		let refSize = try a64MemSize(op, i, f == A64LdrsOff)
+		let refScale = 1 << int(refSize)
+		if i.Imm < 0 || i.Imm%refScale != 0 {
+			return a64Refuse(op, "offset", i.Imm)
+		}
+		let refOpc = if f == A64StrOff { uint32(0) } else if f == A64LdrOff { uint32(1) } else { uint32(2) }
+		return (refSize << uint32(30)) | (uint32(57) << uint32(24)) | (refOpc << uint32(22)) | (try a64U(op, "offset", i.Imm/refScale, 12) << uint32(10)) | (try a64Reg(op, "Rn", i.Rn) << uint32(5)) | try a64Reg(op, "Rd", i.Rd)
+	}
+	if f == A64Ldur || f == A64Ldurs || f == A64Stur {
+		let refSize = try a64MemSize(op, i, f == A64Ldurs)
+		let refOpc = if f == A64Stur { uint32(0) } else if f == A64Ldur { uint32(1) } else { uint32(2) }
+		return (refSize << uint32(30)) | (uint32(56) << uint32(24)) | (refOpc << uint32(22)) | (try a64S(op, "imm9", i.Imm, 9) << uint32(12)) | (try a64Reg(op, "Rn", i.Rn) << uint32(5)) | try a64Reg(op, "Rd", i.Rd)
+	}
+	if f == A64LdrReg || f == A64StrReg || f == A64LdrsReg {
+		let refSize = try a64MemSize(op, i, f == A64LdrsReg)
+		let refOpc = if f == A64StrReg { uint32(0) } else if f == A64LdrReg { uint32(1) } else { uint32(2) }
+		return (refSize << uint32(30)) | (uint32(56) << uint32(24)) | (refOpc << uint32(22)) | (uint32(1) << uint32(21)) | (try a64Reg(op, "Rm", i.Rm) << uint32(16)) | (uint32(3) << uint32(13)) | (try a64U(op, "scaled", i.Imm, 1) << uint32(12)) | (uint32(2) << uint32(10)) | (try a64Reg(op, "Rn", i.Rn) << uint32(5)) | try a64Reg(op, "Rd", i.Rd)
+	}
+	if f == A64StpPre || f == A64LdpPost {
+		if i.Imm%8 != 0 {
+			return a64Refuse(op, "offset", i.Imm)
+		}
+		let refImm7 = try a64S(op, "offset", i.Imm/8, 7)
+		let refMode = if f == A64StpPre { uint32(3) } else { uint32(1) }
+		let refL = if f == A64StpPre { uint32(0) } else { uint32(1) }
+		return (uint32(2) << uint32(30)) | (uint32(5) << uint32(27)) | (refMode << uint32(23)) | (refL << uint32(22)) | (refImm7 << uint32(15)) | (try a64Reg(op, "Ra", i.Ra) << uint32(10)) | (try a64Reg(op, "Rn", i.Rn) << uint32(5)) | try a64Reg(op, "Rd", i.Rd)
+	}
+	if f == A64B || f == A64Bl {
+		if i.Imm%4 != 0 {
+			return a64Refuse(op, "disp", i.Imm)
+		}
+		let refOp31 = if f == A64Bl { uint32(1) } else { uint32(0) }
+		return (refOp31 << uint32(31)) | (uint32(5) << uint32(26)) | try a64S(op, "disp", i.Imm/4, 26)
+	}
+	if f == A64BCond {
+		if i.Imm%4 != 0 {
+			return a64Refuse(op, "disp", i.Imm)
+		}
+		let refImm19 = try a64S(op, "disp", i.Imm/4, 19)
+		let refCond = try a64U(op, "cond", int(i.Cond), 4)
+		return (uint32(84) << uint32(24)) | (refImm19 << uint32(5)) | refCond
+	}
+	if f == A64Ret || f == A64Blr || f == A64Br {
+		let refBranchOpc = if f == A64Ret { uint32(2) } else if f == A64Blr { uint32(1) } else { uint32(0) }
+		return (uint32(107) << uint32(25)) | (refBranchOpc << uint32(21)) | (uint32(31) << uint32(16)) | (try a64Reg(op, "Rn", i.Rn) << uint32(5))
+	}
+	if f == A64Adrp {
+		let refPages = try a64S(op, "pages", i.Imm, 21)
+		let refImmLo = refPages & uint32(3)
+		let refImmHi = refPages >> uint32(2)
+		return (uint32(1) << uint32(31)) | (refImmLo << uint32(29)) | (uint32(16) << uint32(24)) | (refImmHi << uint32(5)) | try a64Reg(op, "Rd", i.Rd)
+	}
+	if f == A64Csinc {
+		let refCond = try a64U(op, "cond", int(i.Cond), 4)
+		return (uint32(1236) << uint32(21)) | (try a64Reg(op, "Rm", i.Rm) << uint32(16)) | (refCond << uint32(12)) | (uint32(1) << uint32(10)) | (try a64Reg(op, "Rn", i.Rn) << uint32(5)) | try a64Reg(op, "Rd", i.Rd)
+	}
+	if f == A64Brk || f == A64Svc {
+		let refImm16 = try a64U(op, "imm16", i.Imm, 16)
+		if f == A64Brk {
+			return (uint32(1697) << uint32(21)) | (refImm16 << uint32(5))
+		}
+		return (uint32(1696) << uint32(21)) | (refImm16 << uint32(5)) | uint32(1)
+	}
+	if f == A64AddExt || f == A64SubExt {
+		let refOpBit = if f == A64SubExt { uint32(1) } else { uint32(0) }
+		return (uint32(1) << uint32(31)) | (refOpBit << uint32(30)) | (uint32(11) << uint32(24)) | (uint32(1) << uint32(21)) | (try a64Reg(op, "Rm", i.Rm) << uint32(16)) | (uint32(3) << uint32(13)) | (try a64Reg(op, "Rn", i.Rn) << uint32(5)) | try a64Reg(op, "Rd", i.Rd)
+	}
+	a64Refuse("encode", "form", int(f))
+}
+
+// A64FormsMatchArchitecturalWords: A64Encode agrees with the independent
+// ARMv8-A bitfield reference a64ReferenceWord and with pinned assembled
+// words across all 48 forms and their bounds, both refuse operands one
+// step past their fields, and Arm64Asm's little-endian bytes (Enter,
+// MoveImm, Arith, JumpIf and Jump fixups forward and backward, Leave and
+// Return) decode word by word to the reference word of the decoded
+// instruction, with each branch's displacement the distance to its label.
+law A64FormsMatchArchitecturalWords(seed uint64) {
+	let pinnedInst = []A64Inst{
+		A64Inst{Form: A64Ret, Rd: uint8(0), Rn: uint8(30), Rm: uint8(0), Ra: uint8(0), Imm: 0, Imm2: 0, Cond: uint8(0)},
+		A64Inst{Form: A64Svc, Rd: uint8(0), Rn: uint8(0), Rm: uint8(0), Ra: uint8(0), Imm: 0, Imm2: 0, Cond: uint8(0)},
+		A64Inst{Form: A64Brk, Rd: uint8(0), Rn: uint8(0), Rm: uint8(0), Ra: uint8(0), Imm: 1, Imm2: 0, Cond: uint8(0)},
+		A64Inst{Form: A64Movz, Rd: uint8(0), Rn: uint8(0), Rm: uint8(0), Ra: uint8(0), Imm: 4660, Imm2: 1, Cond: uint8(0)},
+		A64Inst{Form: A64StpPre, Rd: uint8(29), Rn: uint8(31), Rm: uint8(0), Ra: uint8(30), Imm: -16, Imm2: 0, Cond: uint8(0)},
+		A64Inst{Form: A64LdpPost, Rd: uint8(29), Rn: uint8(31), Rm: uint8(0), Ra: uint8(30), Imm: 16, Imm2: 0, Cond: uint8(0)},
+		A64Inst{Form: A64AddReg, Rd: uint8(0), Rn: uint8(1), Rm: uint8(2), Ra: uint8(0), Imm: 0, Imm2: 0, Cond: uint8(0)},
+		A64Inst{Form: A64SubImm, Rd: uint8(31), Rn: uint8(31), Rm: uint8(0), Ra: uint8(0), Imm: 32, Imm2: 0, Cond: uint8(0)},
+		A64Inst{Form: A64B, Rd: uint8(0), Rn: uint8(0), Rm: uint8(0), Ra: uint8(0), Imm: -4, Imm2: 0, Cond: uint8(0)},
+		A64Inst{Form: A64Adrp, Rd: uint8(0), Rn: uint8(0), Rm: uint8(0), Ra: uint8(0), Imm: 1, Imm2: 0, Cond: uint8(0)},
+		A64Inst{Form: A64Adrp, Rd: uint8(5), Rn: uint8(0), Rm: uint8(0), Ra: uint8(0), Imm: 74565, Imm2: 0, Cond: uint8(0)},
+		A64Inst{Form: A64BCond, Rd: uint8(0), Rn: uint8(0), Rm: uint8(0), Ra: uint8(0), Imm: 8, Imm2: 0, Cond: uint8(1)},
+		A64Inst{Form: A64Ubfm, Rd: uint8(0), Rn: uint8(1), Rm: uint8(0), Ra: uint8(0), Imm: 16, Imm2: 31, Cond: uint8(0)},
+		A64Inst{Form: A64Sbfm, Rd: uint8(2), Rn: uint8(3), Rm: uint8(0), Ra: uint8(0), Imm: 0, Imm2: 7, Cond: uint8(0)},
+		A64Inst{Form: A64AddExt, Rd: uint8(0), Rn: uint8(1), Rm: uint8(2), Ra: uint8(0), Imm: 0, Imm2: 0, Cond: uint8(0)},
+		A64Inst{Form: A64LdrOff, Rd: uint8(0), Rn: uint8(31), Rm: uint8(0), Ra: uint8(0), Imm: 8, Imm2: 3, Cond: uint8(0)},
+		A64Inst{Form: A64Madd, Rd: uint8(0), Rn: uint8(1), Rm: uint8(2), Ra: uint8(3), Imm: 0, Imm2: 0, Cond: uint8(0)},
+		A64Inst{Form: A64Csinc, Rd: uint8(0), Rn: uint8(1), Rm: uint8(2), Ra: uint8(0), Imm: 0, Imm2: 0, Cond: uint8(1)},
+	}
+	let pinnedWord = []uint32{
+		uint32(0xD65F03C0), uint32(0xD4000001), uint32(0xD4200020), uint32(0xD2A24680),
+		uint32(0xA9BF7BFD), uint32(0xA8C17BFD), uint32(0x8B020020), uint32(0xD10083FF),
+		uint32(0x17FFFFFF), uint32(0xB0000000), uint32(0xB0091A25), uint32(0x54000041),
+		uint32(0xD3507C20), uint32(0x93401C62), uint32(0x8B226020), uint32(0xF94007E0),
+		uint32(0x9B020C20), uint32(0x9A821420),
+	}
+	for k in 0..pinnedInst.Len() {
+		let inst = pinnedInst[k]
+		let enc = A64Encode(inst) catch {
+		case Unencodable:
+			return false
+		}
+		let refr = a64ReferenceWord(inst) catch {
+		case Unencodable:
+			return false
+		}
+		if enc != pinnedWord[k] {
+			return false
+		}
+		if refr != pinnedWord[k] {
+			return false
+		}
+	}
+	let mut r = a64Rng{s: seed | uint64(1)}
+	for f in 0..A64Forms {
+		for _ in 0..3 {
+			let inst = a64Sample(uint8(f), &r)
+			let enc = A64Encode(inst) catch {
+			case Unencodable:
+				return false
+			}
+			let refr = a64ReferenceWord(inst) catch {
+			case Unencodable:
+				return false
+			}
+			if enc != refr {
+				return false
+			}
+			let back = DecodeA64(enc) catch {
+			case NotA64:
+				return false
+			}
+			if back != inst {
+				return false
+			}
+		}
+	}
+	for f in 0..A64Forms {
+		let (spoiled, _) = a64Spoil(uint8(f), &r)
+		let encRefused = A64Encode(spoiled) catch {
+		case Unencodable:
+			uint32(0xFFFFFFFF)
+		}
+		if encRefused != uint32(0xFFFFFFFF) {
+			return false
+		}
+		let refRefused = a64ReferenceWord(spoiled) catch {
+		case Unencodable:
+			uint32(0xFFFFFFFF)
+		}
+		if refRefused != uint32(0xFFFFFFFF) {
+			return false
+		}
+	}
+	let mut a = NewArm64Asm()
+	let back = a.Label()
+	let fwd = a.Label()
+	a.Place(back)
+	a.Enter(uint32(32))
+	a.MoveImm(A64X0, uint64(4660))
+	a.Arith(ArithAdd, A64X0, A64X1)
+	let backPc = int(a.Pc())
+	a.JumpIf(CondLt, back)
+	let fwdPc = int(a.Pc())
+	a.Jump(fwd)
+	a.Place(fwd)
+	let tailPc = int(a.Pc())
+	a.JumpIf(CondEq, back)
+	a.Leave(uint32(32))
+	let backPos = int(a.Labels[int(back)])
+	let fwdPos = int(a.Labels[int(fwd)])
+	let (code, _) = a.Finish() catch {
+	case UndefinedLabel:
+		return false
+	case Unencodable:
+		return false
+	}
+	if code.Len()%4 != 0 {
+		return false
+	}
+	for off in 0..code.Len()/4 {
+		let w = ReadU32At(code, 4*off) catch {
+		case Short:
+			return false
+		}
+		let inst = DecodeA64(w) catch {
+		case NotA64:
+			return false
+		}
+		let rw = a64ReferenceWord(inst) catch {
+		case Unencodable:
+			return false
+		}
+		if rw != w {
+			return false
+		}
+		if off == 0 && w != uint32(0xA9BF7BFD) {
+			return false
+		}
+		if off == code.Len()/4-1 && inst.Form != A64Ret {
+			return false
+		}
+		if 4*off == backPc && inst.Imm != backPos-backPc {
+			return false
+		}
+		if 4*off == fwdPc && inst.Imm != fwdPos-fwdPc {
+			return false
+		}
+		if 4*off == tailPc && inst.Imm != backPos-tailPc {
+			return false
+		}
+	}
+	true
+}
+
 // A64RefusesOutOfRange: an operand one step past its field (an immediate
 // one over its bits, a displacement past a branch's reach or off its
 // scale, a register above 31) is refused with Unencodable naming that

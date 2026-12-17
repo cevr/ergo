@@ -10,6 +10,8 @@
 //	tn1 vectors DIR                     the findings of DIR/nets/*.tn1 on DIR/records/*.record
 //	tn1 score WEIGHTS RECORDS EXPECTED [train|holdout]
 //	                                    the network on a suite's records; exit 1 below the bar
+//	tn1 probe TRAIN CALIBRATION HOLDOUT the narration probe: a network fitted on TRAIN, its
+//	                                    threshold on CALIBRATION, scored on HOLDOUT (rows files)
 //
 // A record is made by a host's parser (Ergo's: go run ./scripts/tn1record);
 // this program never reads source.
@@ -23,7 +25,7 @@ import strings
 import tn1/suite
 
 // Usage is the text of a usage failure.
-let Usage = "usage: tn1 gen control | tn1 gen control-stop | tn1 gen seeded SEED D F K H | tn1 id WEIGHTS | tn1 run WEIGHTS RECORD | tn1 vectors DIR | tn1 score WEIGHTS RECORDS EXPECTED [train|holdout]"
+let Usage = "usage: tn1 gen control | tn1 gen control-stop | tn1 gen seeded SEED D F K H | tn1 id WEIGHTS | tn1 run WEIGHTS RECORD | tn1 vectors DIR | tn1 score WEIGHTS RECORDS EXPECTED [train|holdout] | tn1 probe TRAIN CALIBRATION HOLDOUT"
 
 type GenControl {}
 type GenControlStop {}
@@ -32,7 +34,8 @@ type Identify { Weights string }
 type RunOne { Weights string, Record string }
 type Vectors { Dir string }
 type Score { Weights string, Records string, Expected string, Bar suite.Bar }
-type Command = GenControl | GenControlStop | GenSeeded | Identify | RunOne | Vectors | Score
+type Probe { Train string, Calibration string, Holdout string }
+type Command = GenControl | GenControlStop | GenSeeded | Identify | RunOne | Vectors | Score | Probe
 
 func usage() os.Exit { os.Exit{Code: 2, Message: Usage} }
 
@@ -77,6 +80,9 @@ func Parse(args []string) Command fails os.Exit {
 		}
 		return Score{Weights: args[1], Records: args[2], Expected: args[3], Bar: bar}
 	}
+	if args.Len() == 4 && args[0] == "probe" {
+		return Probe{Train: args[1], Calibration: args[2], Holdout: args[3]}
+	}
 	return usage()
 }
 
@@ -111,6 +117,52 @@ func net(path string) tn1.Net fails os.Exit needs fs.Files {
 	case tn1.Malformed as m:
 		return os.Exit{Code: 1, Message: "tn1: \(path):\(m.Line): \(m.Reason)"}
 	}
+}
+
+// rows is the rows file at path.
+func rows(path string) []tn1.Row fails os.Exit needs fs.Files {
+	tn1.ParseRows(try read(path)) catch {
+	case tn1.BadRow as b:
+		return os.Exit{Code: 1, Message: "tn1: \(path):\(b.Line): \(b.Reason)"}
+	}
+}
+
+func badRow(b tn1.BadRow) os.Exit { os.Exit{Code: 1, Message: "tn1: row \(b.Line): \(b.Reason)"} }
+
+// probe is the narration probe's report.
+func probe(p Probe) string fails tn1.BadRow | os.Exit needs fs.Files {
+	let train = try rows(p.Train)
+	let calibration = try rows(p.Calibration)
+	let holdout = try rows(p.Holdout)
+	let n = tn1.ParseNet(try tn1.Fit(train, calibration)) catch {
+	case tn1.Malformed as m:
+		return os.Exit{Code: 1, Message: "tn1: the fitted weights:\(m.Line): \(m.Reason)"}
+	}
+	let control = tn1.ParseNet(tn1.NarrationControlStop()) catch {
+	case tn1.Malformed as m:
+		return os.Exit{Code: 1, Message: "tn1: the control:\(m.Line): \(m.Reason)"}
+	}
+	let raw = tn1.ParseNet(try tn1.FitUncalibrated(train)) catch {
+	case tn1.Malformed as m:
+		return os.Exit{Code: 1, Message: "tn1: the uncalibrated weights:\(m.Line): \(m.Reason)"}
+	}
+	let model = try tn1.Probe(n, holdout)
+	let baseline = try tn1.Lexical(holdout)
+	let mut out = strings.NewBuilder()
+	out.WriteString("model \(tn1.ID(n)): \(tn1.Packed(n).Len()) bytes packed, budget \(tn1.Budget)\n")
+	out.WriteString(suite.ConfusionLine("fitted", "train", try tn1.Probe(n, train)))
+	out.WriteString(suite.ConfusionLine("fitted", "calibration", try tn1.Probe(n, calibration)))
+	out.WriteString(suite.ConfusionLine("fitted", "holdout", model))
+	out.WriteString(suite.ConfusionLine("uncalibrated", "train", try tn1.Probe(raw, train)))
+	out.WriteString(suite.ConfusionLine("uncalibrated", "holdout", try tn1.Probe(raw, holdout)))
+	out.WriteString(suite.ConfusionLine("lexical", "holdout", baseline))
+	out.WriteString(suite.ConfusionLine("control-stop", "holdout", try tn1.Probe(control, holdout)))
+	if suite.ProbePasses(model, baseline) {
+		out.WriteString("verdict PASS\n")
+	} else {
+		out.WriteString("verdict REFUTED:\(suite.Shortfall(model, baseline))\n")
+	}
+	out.String()
 }
 
 func bad(b tn1.BadFile) os.Exit { os.Exit{Code: 1, Message: "tn1: \(b.Name):\(b.Line): \(b.Reason)"} }
@@ -159,6 +211,13 @@ func Run(c Command) string fails os.Exit needs fs.Files {
 			return os.Exit{Code: 1, Message: strings.TrimSuffix(head+suite.Report(r, s.Bar), "\n")}
 		}
 		head + suite.Report(r, s.Bar)
+	case Probe as p:
+		probe(p) catch {
+		case tn1.BadRow as b:
+			return badRow(b)
+		case os.Exit as e:
+			return e
+		}
 	}
 }
 

@@ -96,6 +96,54 @@
       "killers": [
         "examples/lint-policy/policy:law:PackManifestAndSelection"
       ]
+    },
+    {
+      "name": "lint4-policy-allow-ignored",
+      "origin": "wf10 LINT4",
+      "file": "examples/lint-policy/policy/provider.ergo",
+      "decl": "providerBoundary",
+      "from": "\tif slices.Contains(allowed, w.Callable) {\n",
+      "to": "\tif slices.Contains(allowed, w.Callable) && false {\n",
+      "rule": "ProviderBoundary lets an allowed composition function bind the configured provider without a finding.",
+      "killers": [
+        "examples/lint-policy/policy:law:ProviderBoundaryEnforcesAllowAndSpan"
+      ]
+    },
+    {
+      "name": "lint4-policy-inline-entry-related",
+      "origin": "wf10 LINT4",
+      "file": "examples/lint-policy/policy/provider.ergo",
+      "decl": "entryPlace",
+      "from": "if within(s.Value, outer) {",
+      "to": "if within(s.Value, outer) && false {",
+      "rule": "entryPlace names the binding entry as a related place only when its span lies outside the with span.",
+      "killers": [
+        "examples/lint-policy/policy:law:ProviderBoundaryEnforcesAllowAndSpan"
+      ]
+    },
+    {
+      "name": "lint4-policy-list-format",
+      "origin": "wf10 LINT4",
+      "file": "examples/lint-policy/policy/pack.ergo",
+      "decl": "listed",
+      "from": "\t\t\tout = out + \" \"\n",
+      "to": "\t\t\tout = out + \", \"\n",
+      "rule": "listed formats names space-separated inside brackets, as [a b].",
+      "killers": [
+        "examples/lint-policy/policy:law:PackManifestAndSelection"
+      ]
+    },
+    {
+      "name": "lint4-policy-recovered-reported",
+      "origin": "wf10 LINT4",
+      "file": "examples/lint-policy/policy/failure.ergo",
+      "decl": "forbiddenFailure",
+      "from": "\tif !slices.Contains(chosen, c.Identity) || !slices.Contains(c.Fails, failure) {\n",
+      "to": "\tif !slices.Contains(chosen, c.Identity) {\n",
+      "rule": "ForbiddenFailure reports a chosen function only when its checked Fails row holds the configured failure.",
+      "killers": [
+        "examples/lint-policy/policy:law:ForbiddenFailureChecksEscapingRowAndCapsRelated"
+      ]
     }
   ]
 }

@@ -118,6 +118,42 @@ func TestCLIPackagesRunTheCLIThisRunBuilt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// needs reports whether the step named name reaches target through Needs.
+	needs := func(steps []*Step, name, target string) bool {
+		index := map[string]*Step{}
+		for _, step := range steps {
+			index[step.Name] = step
+		}
+		seen := map[string]bool{}
+		var walk func(string) bool
+		walk = func(current string) bool {
+			if current == target {
+				return true
+			}
+			if seen[current] {
+				return false
+			}
+			seen[current] = true
+			step := index[current]
+			if step == nil {
+				return false
+			}
+			for _, need := range step.Needs {
+				if walk(need) {
+					return true
+				}
+			}
+			return false
+		}
+		return walk(name)
+	}
+	readsOutput := func(step *Step, path string) bool {
+		if slices.ContainsFunc(step.Argv, func(arg string) bool { return strings.Contains(arg, path) }) ||
+			slices.ContainsFunc(step.Env, func(entry string) bool { return strings.Contains(entry, path) }) {
+			return true
+		}
+		return step.Inputs != nil && slices.Contains(step.Inputs.Built, path)
+	}
 	for tier, steps := range map[string][]*Step{fullTier: full, fastTier: fast} {
 		build := slices.IndexFunc(steps, func(s *Step) bool { return s.Name == buildCLIStep })
 		if build < 0 {
@@ -125,6 +161,27 @@ func TestCLIPackagesRunTheCLIThisRunBuilt(t *testing.T) {
 		}
 		if argv := steps[build].Argv; !slices.Contains(argv, value) || !slices.Contains(argv, "./cmd/ergo") {
 			t.Errorf("%s tier: %q does not build ./cmd/ergo into %s: %q", tier, buildCLIStep, value, argv)
+		}
+		self := slices.IndexFunc(steps, func(s *Step) bool { return s.Name == buildSelfStep })
+		if self < 0 {
+			t.Fatalf("%s tier: no %q step", tier, buildSelfStep)
+		}
+		if !runsScript(steps[self].Argv, buildErgoScript.text) {
+			t.Errorf("%s tier: %q does not run scripts/build-ergo.sh: %q", tier, buildSelfStep, steps[self].Argv)
+		}
+		if !slices.Contains(steps[self].Writes, "bin/") {
+			t.Errorf("%s tier: %q writes bin/ergo-self and declares Writes %v; want bin/", tier, buildSelfStep, steps[self].Writes)
+		}
+		if !needs(steps, buildSelfStep, buildCLIStep) {
+			t.Errorf("%s tier: %q does not run after %q, though both write bin/ergo", tier, buildSelfStep, buildCLIStep)
+		}
+		for _, step := range steps {
+			if step.Name == buildSelfStep || !readsOutput(step, "bin/ergo-self") {
+				continue
+			}
+			if !needs(steps, step.Name, buildSelfStep) {
+				t.Errorf("%s tier: %s reads bin/ergo-self but does not need %q (needs %q)", tier, step.Name, buildSelfStep, step.Needs)
+			}
 		}
 		for _, relative := range cliTestPackages {
 			found := 0

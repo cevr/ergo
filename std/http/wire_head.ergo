@@ -1,0 +1,433 @@
+// The HTTP/1.1 message head codec: the start line and the fields of one
+// request or response, as wire text, bounded by a byte limit. There is
+// no socket here: a reader gives the next line of the head (with its
+// ending, as the wire had it, or without one on the last line) and ""
+// at the end of the input, and a writer takes the whole head as one
+// text. A transport binds a buffered connection to those two: its line
+// reader keeps any bytes past the head for the body, and its writer
+// sends what it is given. Limits.MaxHeaderBytes is the limit the
+// readers take: a head whose lines, endings included, total more than
+// the limit fails HeadTooLarge, and a head of exactly the limit is
+// within it, as Go's server reads it. Field names are canonical MIME
+// header names (textproto.CanonicalMIMEHeaderKey's rule) on the wire
+// and in a Head read from it, so a name compares with ==.
+
+import strconv
+import strings
+
+// Head is one HTTP/1.1 message head. A request head fills Method and
+// Target and leaves Status 0; a response head fills Status and leaves
+// Method and Target empty. Fields are the head's fields in wire order,
+// repeated names keeping every value, each name in canonical form.
+// The reason phrase of a response's start line is not carried: the
+// writer writes the standard text for Status, and the reader drops
+// whatever reason the wire held.
+type Head { Method string, Target string, Status int, Fields []Field }
+
+// HeadTooLarge is a head past its byte limit: Limit is the
+// MaxHeaderBytes budget the head exceeded, as BodyTooLarge's is the
+// body budget.
+type HeadTooLarge { Limit int }
+
+// readRequestHead reads one request head through read, the next line
+// of the wire ("" at the end of the input), and gives it with canonical
+// field names. The start line is a method token, a target and an
+// HTTP/1.0 or HTTP/1.1 version; a head with no blank line before the
+// input ends, a field with no name or an invalid one, or a start line
+// of another shape fails Malformed. A head whose lines total more
+// than limit bytes fails HeadTooLarge.
+func readRequestHead(read func() string, limit int) Head fails HeadTooLarge | Malformed {
+	let lines = try readHeadLines(read, limit)
+	if lines.Len() == 0 {
+		return Malformed{Reason: "an empty request head"}
+	}
+	let parts = strings.Split(lines[0], " ")
+	if parts.Len() != 3 || !validToken(parts[0]) || parts[1] == "" || !isHTTP1Version(parts[2]) {
+		return Malformed{Reason: "a request head whose start line is not a method, a target and a version: " + lines[0]}
+	}
+	Head{Method: parts[0], Target: parts[1], Status: 0, Fields: try parseHeadFields(lines)}
+}
+
+// readResponseHead reads one response head through read and gives it
+// with canonical field names, as readRequestHead does. The start line
+// is an HTTP/1.0 or HTTP/1.1 version and a three-digit status; any
+// reason phrase after it is dropped. A head past limit fails
+// HeadTooLarge, and a malformed one fails Malformed.
+func readResponseHead(read func() string, limit int) Head fails HeadTooLarge | Malformed {
+	let lines = try readHeadLines(read, limit)
+	if lines.Len() == 0 {
+		return Malformed{Reason: "an empty response head"}
+	}
+	let parts = strings.SplitN(lines[0], " ", 3)
+	if parts.Len() < 2 || !isHTTP1Version(parts[0]) || !validStatus(parts[1]) {
+		return Malformed{Reason: "a response head whose start line is not a version and a status: " + lines[0]}
+	}
+	let status = strconv.Atoi(parts[1]) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return Malformed{Reason: "a response head whose status is not a number: " + lines[0]}
+	}
+	Head{Method: "", Target: "", Status: status, Fields: try parseHeadFields(lines)}
+}
+
+// writeRequestHead writes head as a request head in one text through
+// write: the start line with HTTP/1.1, one "Name: Value" line per
+// field with the name in canonical form, and the blank line. Field
+// values go as they are given; a value holding a line ending would
+// write a second line, so callers keep values to one line, as HTTP
+// requires.
+func writeRequestHead(write func(string), head Head) {
+	write(head.Method + " " + head.Target + " HTTP/1.1\r\n" + headFieldsText(head.Fields) + "\r\n")
+}
+
+// writeResponseHead writes head as a response head in one text through
+// write, as writeRequestHead writes a request: the start line carries
+// the standard reason text for its status (empty for a status Go does
+// not name), then the fields and the blank line.
+func writeResponseHead(write func(string), head Head) {
+	write("HTTP/1.1 " + strconv.Itoa(head.Status) + " " + statusText(head.Status) + "\r\n" + headFieldsText(head.Fields) + "\r\n")
+}
+
+// readHeadLines reads lines through read until the blank line that
+// ends a head, giving them without their endings. The running total
+// counts every line as read, ending included: one past limit fails
+// HeadTooLarge before the line is kept, so a head of exactly limit
+// bytes is read whole. The input ending before the blank line fails
+// Malformed.
+func readHeadLines(read func() string, limit int) []string fails HeadTooLarge | Malformed {
+	let mut lines = []string{}
+	let mut total = 0
+	for {
+		let raw = read()
+		if raw == "" {
+			return Malformed{Reason: "the input ended inside a head, before its blank line"}
+		}
+		total = total + raw.Len()
+		if total > limit {
+			return HeadTooLarge{Limit: limit}
+		}
+		let line = trimLineEnding(raw)
+		if line == "" {
+			return lines
+		}
+		lines = lines.Append(line)
+	}
+}
+
+// parseHeadFields reads lines[1:] as fields: each carries a colon
+// after a valid token name, which is canonicalized, and a value with
+// its leading and trailing blanks dropped, as Go's header reader
+// drops them. A line of another shape fails Malformed.
+func parseHeadFields(lines []string) []Field fails Malformed {
+	let mut fields = []Field{}
+	for i in 1..lines.Len() {
+		let line = lines[i]
+		let colon = strings.IndexByte(line, byte(':'))
+		if colon <= 0 {
+			return Malformed{Reason: "a head field with no name before its colon: " + line}
+		}
+		let rawName = line[0:colon]
+		if !validToken(rawName) {
+			return Malformed{Reason: "a head field whose name is not a token: " + line}
+		}
+		let value = trimFieldValue(line[colon+1:])
+		fields = fields.Append(Field{Name: canonicalHeadName(rawName), Value: value})
+	}
+	fields
+}
+
+// headFieldsText is fields as wire lines, each name canonicalized.
+func headFieldsText(fields []Field) string {
+	let mut b = strings.NewBuilder()
+	for f in fields {
+		b.WriteString(canonicalHeadName(f.Name) + ": " + f.Value + "\r\n")
+	}
+	b.String()
+}
+
+// trimLineEnding is one line without its ending: a trailing "\n" and
+// then a trailing "\r", so CRLF and bare LF endings both come off.
+func trimLineEnding(line string) string {
+	strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
+}
+
+// trimFieldValue is a field value with leading and trailing spaces
+// and tabs dropped, the blanks HTTP puts around a value.
+func trimFieldValue(value string) string {
+	strings.TrimRight(strings.TrimLeft(value, " \t"), " \t")
+}
+
+// isHTTP1Version says whether version is an HTTP/1.0 or 1.1 version
+// text, the two versions this head codec writes and reads.
+func isHTTP1Version(version string) bool {
+	version == "HTTP/1.1" || version == "HTTP/1.0"
+}
+
+// validStatus says whether text is a three-digit status, the shape a
+// response start line carries.
+func validStatus(text string) bool {
+	if text.Len() != 3 {
+		return false
+	}
+	for i in 0..text.Len() {
+		let c = text[i]
+		if c < byte('0') || c > byte('9') {
+			return false
+		}
+	}
+	true
+}
+
+// validToken says whether text is a non-empty HTTP token: tchar bytes
+// only, as Go's validHeaderFieldByte admits for a name or a method.
+func validToken(text string) bool {
+	if text.Len() == 0 {
+		return false
+	}
+	for i in 0..text.Len() {
+		if !isTokenByte(text[i]) {
+			return false
+		}
+	}
+	true
+}
+
+// isTokenByte says whether c is a tchar: an alphanumeric or one of
+// "!#$%&'*+-.^_`|~".
+func isTokenByte(c byte) bool {
+	(c >= byte('0') && c <= byte('9')) || (c >= byte('a') && c <= byte('z')) || (c >= byte('A') && c <= byte('Z')) || strings.IndexByte("!#$%&'*+-.^_`|~", c) >= 0
+}
+
+// canonicalHeadName is name in canonical MIME header form, Go's
+// textproto.CanonicalMIMEHeaderKey: first letter and each letter
+// after a "-" upper case, the rest of the letters lower case. A name
+// holding a byte that is not a tchar is not a token, and goes as it
+// came, as Go's does.
+func canonicalHeadName(name string) string {
+	let mut b = strings.NewBuilder()
+	let mut upper = true
+	for i in 0..name.Len() {
+		let c = name[i]
+		if !isTokenByte(c) {
+			return name
+		}
+		let mut out = c
+		if upper && c >= byte('a') && c <= byte('z') {
+			out = c - (byte('a') - byte('A'))
+		} else if !upper && c >= byte('A') && c <= byte('Z') {
+			out = c + (byte('a') - byte('A'))
+		}
+		b.WriteByte(out)
+		upper = c == byte('-')
+	}
+	b.String()
+}
+
+// statusText is the standard reason phrase for a status, as Go's
+// http.StatusText gives it, and "" for a status Go does not name.
+func statusText(status int) string {
+	match status {
+	case 100:
+		"Continue"
+	case 101:
+		"Switching Protocols"
+	case 200:
+		"OK"
+	case 201:
+		"Created"
+	case 202:
+		"Accepted"
+	case 204:
+		"No Content"
+	case 206:
+		"Partial Content"
+	case 301:
+		"Moved Permanently"
+	case 302:
+		"Found"
+	case 304:
+		"Not Modified"
+	case 307:
+		"Temporary Redirect"
+	case 308:
+		"Permanent Redirect"
+	case 400:
+		"Bad Request"
+	case 401:
+		"Unauthorized"
+	case 403:
+		"Forbidden"
+	case 404:
+		"Not Found"
+	case 405:
+		"Method Not Allowed"
+	case 408:
+		"Request Timeout"
+	case 409:
+		"Conflict"
+	case 410:
+		"Gone"
+	case 413:
+		"Content Too Large"
+	case 414:
+		"URI Too Long"
+	case 429:
+		"Too Many Requests"
+	case 431:
+		"Request Header Fields Too Large"
+	case 500:
+		"Internal Server Error"
+	case 501:
+		"Not Implemented"
+	case 502:
+		"Bad Gateway"
+	case 503:
+		"Service Unavailable"
+	case 504:
+		"Gateway Timeout"
+	case _:
+		""
+	}
+}
+
+// headPipe is the laws' in-memory wire: the text written so far and
+// the offset of the next line in it.
+type headPipe { text string, at int }
+
+// nextHeadLine is a read over p: each call gives the next line of
+// p.text, ending included, and "" once p.text is read.
+func nextHeadLine(p mut headPipe) string {
+	if p.at >= p.text.Len() {
+		return ""
+	}
+	let nl = strings.IndexByte(p.text[p.at:], byte('\n'))
+	if nl < 0 {
+		let line = p.text[p.at:]
+		p.at = p.text.Len()
+		return line
+	}
+	let end = p.at + nl + 1
+	let line = p.text[p.at:end]
+	p.at = end
+	line
+}
+
+// requestHeadOf reads the request head in text through a line reader
+// over text, as the laws read a written head back.
+func requestHeadOf(text string, limit int) Head fails HeadTooLarge | Malformed {
+	let mut pipe = headPipe{text: text, at: 0}
+	readRequestHead(func() string { nextHeadLine(&pipe) }, limit)
+}
+
+// responseHeadOf reads the response head in text through a line
+// reader over text, as requestHeadOf reads a request.
+func responseHeadOf(text string, limit int) Head fails HeadTooLarge | Malformed {
+	let mut pipe = headPipe{text: text, at: 0}
+	readResponseHead(func() string { nextHeadLine(&pipe) }, limit)
+}
+
+// headFailureText is one head reader's outcome as text: "large:" and
+// the limit a HeadTooLarge carries, "bad:" and a Malformed's reason,
+// or "ok", so a law compares outcomes with ==.
+func headFailureText(f func() Head fails HeadTooLarge | Malformed) string {
+	let h = f() catch {
+	case HeadTooLarge as e:
+		return "large:" + strconv.Itoa(e.Limit)
+	case Malformed as e:
+		return "bad:" + e.Reason
+	}
+	_ = h
+	"ok"
+}
+
+// wireHeadMod is v mod m, in 0..m-1 for which ever sign v has.
+func wireHeadMod(v int, m int) int {
+	((v % m) + m) % m
+}
+
+// drawnField is the i-th drawn field: canonical names and one-line
+// values from fixed tables, so a drawn head is a head the wire can
+// carry.
+func drawnField(i int, namePick int, valuePick int) Field {
+	let names = []string{"Host", "Content-Type", "X-Custom-Header", "Accept", "User-Agent", "Connection", "Content-Length"}
+	let values = []string{"example.com", "text/plain", "text/html; charset=utf-8", "application/json", "ergo/1", "close", "42", ""}
+	Field{Name: names[wireHeadMod(namePick+i, names.Len())], Value: values[wireHeadMod(valuePick+i*3, values.Len())]}
+}
+
+// WireHeadRoundTrips: a drawn request or response head, with canonical
+// field names, written then read back through a line reader is the
+// same head. A field name the wire spells in another case reads back
+// canonical, and a written name is canonicalized too, so neither
+// direction keeps a spelling Go's header names do not have.
+law WireHeadRoundTrips(methodPick int, targetPick int, statusPick int, namePick int, valuePick int, count int) {
+	let methods = []string{"GET", "POST", "PUT", "DELETE", "HEAD", "PATCH", "OPTIONS"}
+	let targets = []string{"/", "/index.html", "/a/b?x=1&y=2", "/search?q=ergo", "/caf%C3%A9"}
+	let mut fields = []Field{}
+	for i in 0..wireHeadMod(count, 4) {
+		fields = fields.Append(drawnField(i, namePick, valuePick))
+	}
+	let request = Head{Method: methods[wireHeadMod(methodPick, methods.Len())], Target: targets[wireHeadMod(targetPick, targets.Len())], Status: 0, Fields: fields}
+	let mut wireReq = ""
+	writeRequestHead(func(s string) { wireReq = s }, request)
+	let gotRequest = requestHeadOf(wireReq, 65536) catch {
+	case HeadTooLarge, Malformed:
+		return false
+	}
+	if gotRequest != request {
+		return false
+	}
+	let response = Head{Method: "", Target: "", Status: 100 + wireHeadMod(statusPick, 500), Fields: fields}
+	let mut wireResp = ""
+	writeResponseHead(func(s string) { wireResp = s }, response)
+	let gotResponse = responseHeadOf(wireResp, 65536) catch {
+	case HeadTooLarge, Malformed:
+		return false
+	}
+	if gotResponse != response {
+		return false
+	}
+	let spelled = requestHeadOf("GET / HTTP/1.1\r\nx-cUsToM-hEaDeR: v\r\n\r\n", 65536) catch {
+	case HeadTooLarge, Malformed:
+		return false
+	}
+	if spelled.Fields.Len() != 1 || spelled.Fields[0].Name != "X-Custom-Header" {
+		return false
+	}
+	let mut written = ""
+	writeRequestHead(func(s string) { written = s }, Head{Method: "GET", Target: "/", Status: 0, Fields: []Field{Field{Name: "x-custom", Value: "v"}}})
+	strings.Contains(written, "X-Custom: v\r\n")
+}
+
+// WireHeadPastTheLimitFails: a head one byte past its limit fails
+// HeadTooLarge carrying that limit, for a request and a response
+// alike, and the same head at exactly the limit is read whole: the
+// limit bills the ending blank line too, ending included, so the
+// budget is the wire bytes of the head and no more.
+law WireHeadPastTheLimitFails(statusPick int, padPick int) {
+	let pad = strings.Repeat("x", 1+wireHeadMod(padPick, 32))
+	let request = Head{Method: "GET", Target: "/" + pad, Status: 0, Fields: []Field{Field{Name: "Host", Value: "example.com"}}}
+	let response = Head{Method: "", Target: "", Status: 100 + wireHeadMod(statusPick, 500), Fields: []Field{Field{Name: "Host", Value: "example.com"}}}
+	let mut wireReq = ""
+	writeRequestHead(func(s string) { wireReq = s }, request)
+	let atReq = requestHeadOf(wireReq, wireReq.Len()) catch {
+	case HeadTooLarge, Malformed:
+		return false
+	}
+	if atReq != request {
+		return false
+	}
+	let pastReq = headFailureText(func() Head fails HeadTooLarge | Malformed { try requestHeadOf(wireReq, wireReq.Len()-1) })
+	if pastReq != "large:"+strconv.Itoa(wireReq.Len()-1) {
+		return false
+	}
+	let mut wireResp = ""
+	writeResponseHead(func(s string) { wireResp = s }, response)
+	let atResp = responseHeadOf(wireResp, wireResp.Len()) catch {
+	case HeadTooLarge, Malformed:
+		return false
+	}
+	if atResp != response {
+		return false
+	}
+	let pastResp = headFailureText(func() Head fails HeadTooLarge | Malformed { try responseHeadOf(wireResp, wireResp.Len()-1) })
+	pastResp == "large:"+strconv.Itoa(wireResp.Len()-1)
+}

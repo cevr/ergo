@@ -392,6 +392,14 @@ func IsAncestor(ancestor oid.OID, descendant oid.OID) bool fails NotFound | NotA
 	false
 }
 
+// IsAncestorOn reports whether ancestor is an ancestor of (or equal to)
+// descendant over the explicitly passed dag, bound lexically at entry.
+func IsAncestorOn(dag CommitDAG, ancestor oid.OID, descendant oid.OID) bool fails NotFound | NotACommit | StoreError {
+	with context { CommitDAG: dag } {
+		IsAncestor(ancestor, descendant)
+	}
+}
+
 func compareCommitTimeDesc(a CommitNode, b CommitNode) int {
 	if a.CommitTime > b.CommitTime {
 		return -1
@@ -463,6 +471,14 @@ func MergeBases(a oid.OID, b oid.OID) []oid.OID fails NotFound | NotACommit | St
 	}
 	let dominated = try markStrictAncestors(common)
 	selectBestBases(common, dominated)
+}
+
+// MergeBasesOn computes all maximal (best) common ancestors of a and b over
+// the explicitly passed dag, bound lexically at entry.
+func MergeBasesOn(dag CommitDAG, a oid.OID, b oid.OID) []oid.OID fails NotFound | NotACommit | StoreError {
+	with context { CommitDAG: dag } {
+		MergeBases(a, b)
+	}
 }
 
 // MergeBasesMany computes all maximal (best) common ancestors shared by every

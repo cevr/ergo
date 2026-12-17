@@ -6,8 +6,8 @@
       "origin": "wf10 STD-HOIST-DUPLICATES-R2",
       "file": "std/option/option.ergo",
       "decl": "GetOr",
-      "from": "\tcase Some[T] as s:\n\t\ts.Value\n\tcase None:\n\t\tfallback\n\t}\n}\n\n// GetOrIsMatch",
-      "to": "\tcase Some[T]:\n\t\tfallback\n\tcase None:\n\t\tfallback\n\t}\n}\n\n// GetOrIsMatch",
+      "from": "\tcase Some[T] as s:\n\t\ts.Value",
+      "to": "\tcase Some[T]:\n\t\tfallback",
       "rule": "GetOr is Some's value; the fallback is for None alone.",
       "killers": [
         "std/option:law:GetOrIsMatch"

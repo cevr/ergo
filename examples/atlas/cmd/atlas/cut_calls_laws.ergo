@@ -1,0 +1,27 @@
+import github.com/cevr/ergo/modules/atlas/handle
+import github.com/cevr/ergo/modules/atlas/kernel
+import option
+import strconv
+import strings
+
+// CutCallsTextFormatsContinuedHandles: cutCallsText prints each call of a cut
+// as "<tool>: <state>", adding " as handle <id>" only for a call that goes
+// on; a call that goes on with its handle dropped loses the way back to it.
+law CutCallsTextFormatsContinuedHandles(k int where 1 <= k && k <= 5) {
+	let hid = "h-" + strconv.Itoa(k)
+	let kept = kernel.CallJournalEntry{HandleID: handle.HandleID(hid), Tool: "read", Action: "read", Status: kernel.CallFinished, Summary: "read"}
+	let ended = kernel.CallJournalEntry{HandleID: "", Tool: "search", Action: "search", Status: kernel.CallStarted, Summary: "search"}
+	let report = kernel.CutReport{
+		Started:               true,
+		Reason:                kernel.CutWaiting,
+		Calls:                 []kernel.CallJournalEntry{kept, ended},
+		Maps:                  option.None,
+		Sleeps:                []kernel.SleepCutEntry{},
+		InterruptedMayHaveRun: false,
+		LostBindings:          []string{},
+		Notice:                "",
+	}
+	let text = cutCallsText(option.Some[kernel.CutReport]{Value: report})
+	let want = "; read: finished as handle " + hid + "; search: started"
+	text == want && strings.Count(text, " as handle "+hid) == 1 && cutCallsText(option.None) == ""
+}

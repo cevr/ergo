@@ -47,3 +47,32 @@ func RowLine(g Grid, at int) string {
 	}
 	b.String()
 }
+
+// FrameMarksTheCursor: the row under the cursor is the one a frame
+// marks, whatever the window's top row is. The drawn script is followed
+// by two moves down, so the cursor stands below the top row whenever
+// the catalogue has rows to move to.
+law FrameMarksTheCursor(rows []Star, signals []Signal) {
+	let mut s = Open(rows, 4)
+	for sig in signals {
+		s = After(s, sig)
+	}
+	s = After(s, Cancel)
+	s = After(s, Move{By: 2})
+	let g = GridOf(s)
+	if g.View.Len() == 0 {
+		return true
+	}
+	let lines = Frame(s)
+	let end = if g.Top+g.Height < g.View.Len() { g.Top + g.Height } else { g.View.Len() }
+	for at in g.Top..end {
+		let marked = strings.HasPrefix(lines[1+at-g.Top], ">")
+		if marked && at != g.Cursor {
+			return false
+		}
+		if !marked && at == g.Cursor {
+			return false
+		}
+	}
+	true
+}

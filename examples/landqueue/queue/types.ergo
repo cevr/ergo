@@ -1,0 +1,66 @@
+// Package queue is the batch merge queue's domain: the machines of a head,
+// the queue and a post-landing watcher, the decisions that move them, and
+// the contracts (operation types) of what it needs from the host. The
+// spec is testdata/tla/LandQueue.tla; the nine laws beside the decisions
+// are each tied to a past error of the sh queue (README.md).
+
+// MemberYes is a commit that is an ancestor of the tip.
+type MemberYes { Commit string }
+
+// MemberNo is a commit that is not an ancestor of the tip.
+type MemberNo {}
+
+// MemberUnknown is an ancestry question git could not answer (exit 128, a
+// missing repository or ref): never read as MemberNo.
+type MemberUnknown { Reason string }
+
+// Membership is git merge-base --is-ancestor's answer, three-valued.
+type Membership = MemberYes | MemberNo | MemberUnknown
+
+// LockHeld is a lock the caller holds.
+type LockHeld {}
+
+// LockFree is a lock nobody holds.
+type LockFree {}
+
+// LockHeldByOther is a lock another holder keeps.
+type LockHeldByOther {}
+
+// LockState is who holds a lock, as the caller sees it.
+type LockState = LockHeld | LockFree | LockHeldByOther
+
+// StepPass is a step (done.cmd, an accept line, a shared batch step) that exited 0.
+type StepPass {}
+
+// StepKnownAtBase is a red step whose named failures all fail at the base too.
+type StepKnownAtBase {}
+
+// StepNewAtHead is a red step with a named failure the base does not have.
+type StepNewAtHead {}
+
+// StepUnnamedRed is a red step that names no failure (a crash, a timeout, an empty log).
+type StepUnnamedRed {}
+
+// StepVerdict is one step's verdict after base-red subtraction.
+type StepVerdict = StepPass | StepKnownAtBase | StepNewAtHead | StepUnnamedRed
+
+// HoldSet is land.hold set.
+type HoldSet {}
+
+// HoldClear is land.hold not set.
+type HoldClear {}
+
+// HoldFlag is the persisted land.hold.
+type HoldFlag = HoldSet | HoldClear
+
+// Unlocked is a store write made without the store's lock.
+type Unlocked {}
+
+// DirtyWorkspace is a workspace with changes other than ?? bin.
+type DirtyWorkspace { Lane string }
+
+// WrongBase is a workspace whose HEAD is not the expected commit.
+type WrongBase { Lane string, Want string, Got string }
+
+// GitFailed is a git command that failed.
+type GitFailed { Reason string }

@@ -112,13 +112,6 @@ func PlaceGlobals(o mut objfmt.Object, specs []GlobalSpec) []uint32 fails NotEmi
 	syms
 }
 
-// EmitGlobalAddr writes the address of global symbol sym into local dst.
-func EmitGlobalAddr[E objfmt.Emitter](c Ctx, e mut E, dst int, sym uint32) {
-	let t = scratch(c, 0)
-	e.AddrSym(t, sym, uint64(0))
-	storeFrom(c, e, dst, 0, t, 8)
-}
-
 // EmitGlobalLoad copies size bytes from global symbol sym into local dst.
 func EmitGlobalLoad[E objfmt.Emitter](c Ctx, e mut E, dst int, sym uint32, size int) {
 	if size <= 0 {

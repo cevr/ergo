@@ -1,0 +1,342 @@
+// Package daemon is the queue's pass: one intake into the trial, one
+// verification batch of its InTrial heads, one landing of its Verified
+// heads, each step's facts decided by queue.Decide and written to the
+// store under its lock. The thresholds, the loop, two batches at once and
+// the stop file are not here yet.
+
+import landqueue/batch
+import landqueue/intake
+import landqueue/land
+import landqueue/memory
+import landqueue/queue
+import maps
+import option
+import slices
+import strings
+import time
+
+// Config is a pass's settings: intake's, the batch's (its Name, Base,
+// Heads and Units are filled per pass), the landing's, and how long the
+// pass waits for the store's lock.
+type Config { Intake intake.Config, Batch batch.Plan, Land land.Config, Wait duration }
+
+// Report is a pass's end: the lines it printed, the facts it decided, in
+// order, and the store's snapshot after it.
+type Report { Lines []string, Facts []queue.Fact, Snapshot queue.Snapshot }
+
+// Pass is one pass over heads: (1) intake.Admit, each outcome recorded as
+// queue.IntakeHead decides (a head left for later writes nothing); (2)
+// when a head is InTrial (given now, or stored with its record by an
+// earlier pass), one batch of them on the hub's main,
+// numbered by the next group: BATCH qN STARTED, StartBatch, batch.Verify,
+// then EndBatch of the GREEN and RED heads, PlaceHold of the HELD ones
+// and AbortBatch of those it did not run, each UNIT line appended to
+// results.txt; (3) land.Land of the Verified heads. A head's unit is its
+// branch: the batch plan's Units is keyed by branch.
+func Pass(c Config, heads []intake.Head, read own func(path string) string) Report fails queue.StoreFailed needs queue.Git | queue.Ancestry | queue.Lanes | queue.BoundedRunner | queue.Lock | queue.Store | queue.Remote | queue.MergeCheck | time.Clock {
+	let mut lines = []string{}
+	let mut facts = []queue.Fact{}
+	for o in intake.Admit(c.Intake, heads, c.Wait) {
+		match o {
+		case intake.Classified as k:
+			lines = lines.Append("INTAKE \(k.Head.Branch) \(k.Head.Commit) \(className(k.Class))" + (if k.Why == "" { "" } else { ": " + k.Why }))
+			facts = facts.Concat(try decide(c, queue.WriteIntake, queue.IntakeHead{Head: k.Head.Commit, Class: k.Class, Member: queue.MemberNo, Record: recordOf(k.Head)}, []string{}))
+		case intake.AlreadyIn as a:
+			lines = lines.Append("INTAKE \(a.Head.Branch) \(a.Head.Commit) ALREADY IN")
+			facts = facts.Concat(try decide(c, queue.WriteIntake, queue.IntakeHead{Head: a.Head.Commit, Class: queue.IntakeIn, Member: queue.MemberYes{Commit: a.Head.Commit}, Record: recordOf(a.Head)}, []string{}))
+		case intake.Later as l:
+			lines = lines.Append("INTAKE \(l.Head.Branch) \(l.Head.Commit) LATER: \(l.Why)")
+		}
+	}
+	let (batchLines, batchFacts) = try batchOf(c, heads, read)
+	lines = lines.Concat(batchLines)
+	facts = facts.Concat(batchFacts)
+	let before = try queue.Store.Load()
+	let landing = land.Land(c.Land) catch {
+	case land.Held as h:
+		land.Landing{Group: h.Group, Exit: queue.NotStartedLockBusy, Heads: []string{}, Candidate: "", Lines: []string{"LANDING \(h.Group) not started: land.hold is set"}}
+	case queue.StoreFailed as f:
+		return f
+	}
+	lines = lines.Concat(landing.Lines)
+	facts = facts.Concat(queue.Decide(before, queue.EndLanding{Exit: landing.Exit, Heads: landing.Heads}))
+	Report{Lines: lines, Facts: facts, Snapshot: try queue.Store.Load()}
+}
+
+// OnePassLosesNoHeadAndRecordsWhatItDecided: over two heads, one on the
+// hold list or not, one whose done.cmd fails or not, a merge check that
+// fails or passes, and trial.lock held by another or free, every head
+// given to the pass is in the store's snapshot after it, but a head
+// intake left for later (trial.lock held), which is absent; and the
+// snapshot the store loads is ApplyAll of the facts the pass decided, on
+// a fresh queue's. (LandQueue.tla RestartLosesNoAcceptedHead, over the
+// pass that writes the store.)
+law OnePassLosesNoHeadAndRecordsWhatItDecided(trialHeld bool, held bool, red bool, checkFails bool) {
+	let (r, loaded, ok) = passOnce(trialHeld, held, red, checkFails)
+	let mut good = ok && loaded == r.Snapshot && loaded == queue.ApplyAll(queue.Fresh(), r.Facts)
+	for h in passHeads() {
+		good = good && (r.Snapshot.Heads.Get(h.Commit) != option.None) == !trialHeld
+	}
+	good
+}
+
+// recordOf is the record intake keeps of a head: its unit is its branch.
+func recordOf(h intake.Head) queue.HeadRecord {
+	queue.HeadRecord{Unit: h.Branch, Branch: h.Branch, Paths: h.Paths}
+}
+
+// batchOf is the pass's batch of its InTrial heads: the given ones in
+// order, then those an earlier pass stored, by commit, each by its
+// record. Its lines and facts.
+func batchOf(c Config, heads []intake.Head, read own func(path string) string) ([]string, []queue.Fact) fails queue.StoreFailed needs queue.Git | queue.Lanes | queue.BoundedRunner | queue.Lock | queue.Store | queue.Remote | time.Clock {
+	let s = try queue.Store.Load()
+	let mut taken = []batch.Head{}
+	let mut commits = []string{}
+	for h in heads {
+		if queue.HeadOf(s, h.Commit) == queue.InTrial && !slices.Contains(commits, h.Commit) {
+			taken = taken.Append(batch.Head{Commit: h.Commit, Unit: h.Branch})
+			commits = commits.Append(h.Commit)
+		}
+	}
+	for h in slices.Sorted(maps.Keys(s.Records)) {
+		match s.Records.Get(h) {
+		case option.Some[queue.HeadRecord] as r:
+			if queue.HeadOf(s, h) == queue.InTrial && !slices.Contains(commits, h) {
+				taken = taken.Append(batch.Head{Commit: h, Unit: r.Value.Unit})
+				commits = commits.Append(h)
+			}
+		case option.None:
+		}
+	}
+	if taken.Len() == 0 {
+		return ([]string{}, []queue.Fact{})
+	}
+	let n = s.NextGroup
+	let base = queue.Remote.Main(c.Land.Hub) catch {
+	case queue.GitFailed as f:
+		return ([]string{"BATCH q\(n) not started: the hub's main: " + f.Reason}, []queue.Fact{})
+	}
+	let started = stamped(queue.BatchStartedLine{Batch: n}, "")
+	let mut lines = []string{started}
+	let mut facts = try decide(c, queue.WriteDequeue, queue.StartBatch{Heads: commits}, []string{started})
+	let p = batch.Plan{..c.Batch, Name: "q\(n)", Base: base, Heads: taken}
+	let report = batch.Verify(p, read) catch {
+	case batch.NotRun as r:
+		let why = "BATCH q\(n) not run: " + r.Reason
+		lines = lines.Append(why)
+		facts = facts.Concat(try decide(c, queue.WriteDequeue, queue.AbortBatch{Heads: commits}, []string{}))
+		return (lines, facts)
+	}
+	lines = lines.Concat(report.Lines)
+	let mut verdicts = Map[string, queue.UnitVerdict]{}
+	let mut held = []string{}
+	for o in report.Outcomes {
+		match o.Verdict {
+		case batch.Green:
+			verdicts[o.Head.Commit] = queue.UnitGreen
+		case batch.Red:
+			verdicts[o.Head.Commit] = queue.UnitRed
+		case batch.Held:
+			held = held.Append(o.Head.Commit)
+		}
+	}
+	let mut left = []string{}
+	for l in report.Left {
+		left = left.Append(l.Head.Commit)
+	}
+	facts = facts.Concat(try decide(c, queue.WriteResults, queue.EndBatch{Verdicts: verdicts}, unitLines(report.Lines)))
+	for h in held {
+		facts = facts.Concat(try decide(c, queue.WriteResults, queue.PlaceHold{Head: h}, []string{}))
+	}
+	if left.Len() > 0 {
+		facts = facts.Concat(try decide(c, queue.WriteDequeue, queue.AbortBatch{Heads: left}, []string{}))
+	}
+	(lines, facts)
+}
+
+// unitLines is the UNIT lines of a batch's lines.
+func unitLines(lines []string) []string {
+	let mut out = []string{}
+	for l in lines {
+		if strings.HasPrefix(l, "UNIT ") {
+			out = out.Append(l)
+		}
+	}
+	out
+}
+
+// decide writes cmd's facts on the store as it is now, then appends
+// results, all under the store's lock, and is the facts it wrote.
+func decide(c Config, w queue.StoreWrite, cmd queue.Command, results []string) []queue.Fact fails queue.StoreFailed needs queue.Lock | queue.Store {
+	let got = queue.Lock.Acquire(queue.StoreKey, c.Wait) catch {
+	case queue.GitFailed as f:
+		return queue.StoreFailed{Reason: "the store's lock: " + f.Reason}
+	}
+	let token = match got {
+	case option.Some[queue.LockToken] as t:
+		t.Value
+	case option.None:
+		return queue.StoreFailed{Reason: "the store's lock is held"}
+	}
+	let facts = written(token, w, cmd, results) catch {
+	case queue.StoreFailed as f:
+		queue.Lock.Release(token)
+		return f
+	}
+	queue.Lock.Release(token)
+	facts
+}
+
+func written(token queue.LockToken, w queue.StoreWrite, cmd queue.Command, results []string) []queue.Fact fails queue.StoreFailed needs queue.Store {
+	let now = try queue.Store.Load()
+	let facts = queue.Decide(now, cmd)
+	queue.Store.Write(token, w, queue.ApplyAll(now, facts)) catch {
+	case queue.Unlocked:
+		return queue.StoreFailed{Reason: "the store refused the write: unlocked"}
+	case queue.StoreFailed as f:
+		return f
+	}
+	for l in results {
+		queue.Store.AppendResult(token, l) catch {
+		case queue.Unlocked:
+			return queue.StoreFailed{Reason: "the store refused " + l + ": unlocked"}
+		case queue.StoreFailed as f:
+			return f
+		}
+	}
+	facts
+}
+
+// stamped is a results.txt line of event at the clock's minute.
+func stamped(event queue.ResultEvent, detail string) string needs time.Clock {
+	let t = time.Calendar(time.Clock.Now())
+	queue.FormatResult(queue.ResultLine{At: queue.Clock{Hour: t.Hour, Minute: t.Minute}, Event: event, Detail: detail})
+}
+
+func className(k queue.IntakeClass) string {
+	match k {
+	case queue.IntakeIn:
+		"IN"
+	case queue.IntakeHold:
+		"HOLD"
+	case queue.IntakeEmpty:
+		"EMPTY"
+	case queue.IntakeConflict:
+		"CONFLICT"
+	case queue.IntakeOutsidePaths:
+		"OUTSIDE PATHS"
+	}
+}
+
+// The memory world of a pass: its providers in memory, bound in one
+// context, the same values handed to batch.Verify.
+
+// fixedBase is queue.Ancestry over a DAG whose every head stands on base:
+// the merge base of any two of its commits is base.
+type fixedBase { base string } implements queue.Ancestry
+
+func MergeBase(f fixedBase, repo string, a string, b string) string fails queue.GitFailed { f.base }
+
+// passHeads is the heads given to the pass: u0 and u1, each a commit off b.
+func passHeads() []intake.Head {
+	[]intake.Head{intake.Head{Branch: "u0", Commit: "h0", Paths: []string{}}, intake.Head{Branch: "u1", Commit: "h1", Paths: []string{}}}
+}
+
+// passWorld is a pass's providers in memory, one store across its passes.
+type passWorld { git memory.Git, lanes memory.Lanes, lock memory.Lock, store memory.Store, runner memory.Runner, remote memory.Remote, check memory.ScriptedCheck, trial string }
+
+// worldOf is the memory world of a pass: b the hub's and origin's main,
+// h0 and h1 off it, the trial at b. The DAG has no symbolic HEAD, so a
+// commit named HEAD with no parent stands for the trial's: no head is in
+// it yet. u1's done.cmd fails when red, the merge check fails when
+// checkFails, and trial.lock is held by another when trialHeld. It is
+// None when the world cannot be made.
+func worldOf(trialHeld bool, red bool, checkFails bool) Option[passWorld] {
+	let mut commits = Map[string, memory.Commit]{"b": memory.Commit{Parents: []string{}, Files: Map[string, string]{"README": "x"}}}
+	commits["HEAD"] = memory.Commit{Parents: []string{}, Files: Map[string, string]{}}
+	commits["h0"] = memory.Commit{Parents: []string{"b"}, Files: Map[string, string]{"README": "x", "u0.txt": "0"}}
+	commits["h1"] = memory.Commit{Parents: []string{"b"}, Files: Map[string, string]{"README": "x", "u1.txt": "1"}}
+	let g = memory.NewGit(commits, Map[string, string]{"refs/heads/main": "b", "refs/remotes/origin/main": "b"})
+	let lanes = memory.LanesOf(g)
+	let lock = memory.NewLock("lq")
+	let trial = lanes.Create("trial", "b") catch {
+	case queue.GitFailed:
+		return option.None
+	}
+	if trialHeld {
+		let _ = memory.Acquire(memory.As(lock, "other"), intake.TrialLock, 0s) catch {
+		case queue.GitFailed:
+			return option.None
+		}
+	}
+	let dir = "/lanes/acc-q1"
+	let mut script = Map[string, queue.RunResult]{}
+	script[memory.RunKey(dir, []string{"build"})] = queue.RunResult{Status: 0, TimedOut: false, LogPath: ""}
+	script[memory.RunKey(dir, []string{"sh", "done-u0"})] = queue.RunResult{Status: 0, TimedOut: false, LogPath: ""}
+	script[memory.RunKey(dir, []string{"sh", "done-u1"})] = queue.RunResult{Status: if red { 1 } else { 0 }, TimedOut: false, LogPath: ""}
+	let check = memory.NewCheck(g, Map[string, []string]{}, if checkFails { []string{"go vet ./..."} } else { []string{} })
+	option.Some[passWorld]{Value: passWorld{git: g, lanes: lanes, lock: lock, store: memory.NewStore(lock), runner: memory.NewRunner(script), remote: memory.NewRemote(g, "/hub", ""), check: check, trial: trial.Dir}}
+}
+
+// configOf is a pass's settings in w: u0 on the hold list when held, the
+// hub hub (a hub the world has no main of stops the batch before it
+// starts).
+func configOf(w passWorld, held bool, hub string) Config {
+	let units = Map[string, batch.UnitChecks]{"u0": batch.UnitChecks{Done: []string{"sh", "done-u0"}, Accept: []string{}}, "u1": batch.UnitChecks{Done: []string{"sh", "done-u1"}, Accept: []string{}}}
+	Config{
+		Intake: intake.Config{Repo: "/hub", Remote: "", Main: "b", Floor: "", OracleBase: "b", Trial: w.trial, Hold: if held { []string{"u0"} } else { []string{} }, BaselineReds: []string{}, Derived: []string{}, Commands: []string{}, CheckTrial: false},
+		Batch:  batch.Plan{Name: "", Repo: "/hub", Base: "", Heads: []batch.Head{}, Units: units, Build: []string{"build"}, Shared: []batch.Step{}, Fixpoint: []string{}, Module: "m", Bounds: queue.Bounds{MemoryMaxBytes: 8589934592, NoSwap: true, Deadline: 1800s, Nice: 19, MaxProcs: 6, Slots: []int{15}, LogPath: ""}, Logs: "logs"},
+		Land:   land.Config{Hub: hub, Remote: "origin", Lanes: "lq-land", LockWait: 0s},
+		Wait:   0s,
+	}
+}
+
+// passIn runs one pass over heads in w and is its report, the snapshot
+// the store loads after it, and whether the pass ended without a store
+// failure.
+func passIn(w passWorld, c Config, heads []intake.Head) (Report, queue.Snapshot, bool) {
+	let read = func(path string) string { "" }
+	with context { queue.Git: w.git, queue.Ancestry: fixedBase{base: "b"}, queue.Lanes: w.lanes, queue.BoundedRunner: w.runner, queue.Lock: w.lock, queue.Store: w.store, queue.Remote: w.remote, queue.MergeCheck: w.check, time.Clock: time.NewManual(0) } {
+		let r = Pass(c, heads, read) catch {
+		case queue.StoreFailed:
+			return (Report{Lines: []string{}, Facts: []queue.Fact{}, Snapshot: queue.Fresh()}, queue.Fresh(), false)
+		}
+		let after = w.store.Load() catch {
+		case queue.StoreFailed:
+			return (r, queue.Fresh(), false)
+		}
+		(r, after, true)
+	}
+}
+
+// passOnce runs one pass over passHeads in a fresh world (worldOf, with
+// u0 on the hold list when held).
+func passOnce(trialHeld bool, held bool, red bool, checkFails bool) (Report, queue.Snapshot, bool) {
+	match worldOf(trialHeld, red, checkFails) {
+	case option.Some[passWorld] as w:
+		passIn(w.Value, configOf(w.Value, held, "/hub"), passHeads())
+	case option.None:
+		(Report{Lines: []string{}, Facts: []queue.Fact{}, Snapshot: queue.Fresh()}, queue.Fresh(), false)
+	}
+}
+
+// RestartPassBatchesStoredInTrialHeads: a pass that admits two heads but
+// cannot reach the hub leaves them InTrial with intake's records in the
+// store; a later pass (a restart's) given no head batches them by those
+// records and lands the green ones: u0 lands, u1 lands unless its
+// done.cmd fails, when it is refused.
+law RestartPassBatchesStoredInTrialHeads(red bool) {
+	let w = match worldOf(false, red, false) {
+	case option.Some[passWorld] as got:
+		got.Value
+	case option.None:
+		return false
+	}
+	let (_, first, ok1) = passIn(w, configOf(w, false, "/nonexistent/lq-hub"), passHeads())
+	let (_, second, ok2) = passIn(w, configOf(w, false, "/hub"), []intake.Head{})
+	let mut ok = ok1 && ok2
+	for h in passHeads() {
+		ok = ok && queue.HeadOf(first, h.Commit) == queue.InTrial && first.Records.Get(h.Commit) == option.Some[queue.HeadRecord]{Value: recordOf(h)}
+	}
+	ok && queue.HeadOf(second, "h0") == queue.Landed && queue.HeadOf(second, "h1") == (if red { queue.Refused } else { queue.Landed })
+}

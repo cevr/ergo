@@ -1,0 +1,227 @@
+import ergoapi api
+import json
+import mcp
+import option
+import rpc
+import scope
+import github.com/cevr/ergo/modules/render/api
+import github.com/cevr/ergo/modules/render/api/apiapi
+import github.com/cevr/ergo/modules/render/query
+import github.com/cevr/ergo/modules/render/raster
+
+// Request is one call of api.Api: the hub's Request.
+type Request = apiapi.Request
+
+func textOf(v json.Value) string { json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, v) }
+
+// Names are the tools' names, one per operation of api.Api, in its order.
+let Names = []string{"frame", "hit-test", "tree"}
+
+// Description is what the tool name does: its operation's doc comment,
+// or its signature (the hub's Doc).
+func Description(name string) string {
+	match name {
+	case "frame":
+		apiapi.Doc(apiapi.FrameOp)
+	case "hit-test":
+		apiapi.Doc(apiapi.HitTestOp)
+	case "tree":
+		apiapi.Doc(apiapi.TreeOp)
+	case _:
+		""
+	}
+}
+
+// Input is the JSON schema of the tool name's arguments (the hub's
+// Schema; an object schema with no properties for a name that is no
+// tool's).
+func Input(name string) json.Value {
+	match name {
+	case "frame":
+		apiapi.Schema(apiapi.FrameOp)
+	case "hit-test":
+		apiapi.Schema(apiapi.HitTestOp)
+	case "tree":
+		apiapi.Schema(apiapi.TreeOp)
+	case _:
+		json.Literal("{\"type\":\"object\",\"properties\":{}}")
+	}
+}
+
+// Call is the Request that a call of the tool name with arguments asks
+// for: arguments that are not the tool's fail ToolError, a name that is
+// no tool's UnknownTool.
+func Call(name string, arguments json.Value) Request fails mcp.ToolError | mcp.UnknownTool {
+	let text = match name {
+	case "frame":
+		rpc.Tagged("FrameRequest", "{\"draw\":"+textOf(arguments)+"}")
+	case "hit-test":
+		rpc.Tagged("HitTestRequest", "{\"pixel\":"+textOf(arguments)+"}")
+	case "tree":
+		rpc.Tagged("TreeRequest", "{\"draw\":"+textOf(arguments)+"}")
+	case _:
+		return mcp.UnknownTool{Name: name}
+	}
+	rpc.Decode[Request]("arguments of "+name, text) catch {
+	case rpc.Transport as e:
+		return mcp.ToolError{Message: e.Reason}
+	}
+}
+
+// Arguments is the tool and the arguments that ask for r: Call reads
+// them as r again.
+func Arguments(r Request) (string, json.Value) {
+	match r {
+	case apiapi.FrameRequest as x:
+		("frame", json.Omit(json.Literal(rpc.Encode(x.Draw)), "_tag"))
+	case apiapi.HitTestRequest as x:
+		("hit-test", json.Omit(json.Literal(rpc.Encode(x.Pixel)), "_tag"))
+	case apiapi.TreeRequest as x:
+		("tree", json.Omit(json.Literal(rpc.Encode(x.Draw)), "_tag"))
+	}
+}
+
+// Show is the outcome o as a tool's answer: its value as JSON (null for
+// none), or its typed failure as a ToolError whose message is the
+// failure's tagged JSON.
+func Show(o apiapi.Outcome) json.Value fails mcp.ToolError {
+	match o {
+	case apiapi.Done as done:
+		match done.Reply {
+		case apiapi.FrameReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case apiapi.HitTestReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case apiapi.TreeReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		}
+	case apiapi.Rejected as rejected:
+		match rejected.Failure {
+		case apiapi.InvalidSize as failure:
+			return mcp.ToolError{Message: rpc.Tagged("InvalidSize", rpc.Encode(failure.E))}
+		}
+	}
+}
+
+// Answer answers r through the hub's Call on the bound api.Api (Show).
+func Answer(r Request) json.Value fails mcp.ToolError needs api.Api {
+	try Show(apiapi.Call(r))
+}
+
+// ReadAnswer is the outcome of r that a tool's result says: its value's
+// JSON, or, when it is an error, an admitted failure's tagged JSON.
+// Invalid or missing replies fail Transport, outside the operation's own row.
+func ReadAnswer(r Request, result mcp.Called) apiapi.Outcome fails rpc.Transport {
+	if result.Content.Len() != 1 {
+		return rpc.Transport{Reason: "a tool answered \(result.Content.Len()) blocks, not one"}
+	}
+	let text = result.Content[0].Text
+	if !result.IsError {
+		match r {
+		case apiapi.FrameRequest:
+			let v = try rpc.Decode[api.Picture]("value", text)
+			apiapi.Done{Reply: apiapi.FrameReply{Value: v}}
+		case apiapi.HitTestRequest:
+			let v = try rpc.Decode[option.Option[query.Hit]]("value", text)
+			apiapi.Done{Reply: apiapi.HitTestReply{Value: v}}
+		case apiapi.TreeRequest:
+			let v = try rpc.Decode[[]api.Shown]("value", text)
+			apiapi.Done{Reply: apiapi.TreeReply{Value: v}}
+		}
+	} else {
+		match r {
+		case apiapi.FrameRequest:
+			match rpc.TagOf(text) {
+			case "InvalidSize":
+				let e = try rpc.Decode[raster.InvalidSize]("failure", text)
+				apiapi.Rejected{Failure: apiapi.InvalidSize{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool frame answered an undeclared failure: " + text}
+			}
+		case apiapi.HitTestRequest:
+			match rpc.TagOf(text) {
+			case "InvalidSize":
+				let e = try rpc.Decode[raster.InvalidSize]("failure", text)
+				apiapi.Rejected{Failure: apiapi.InvalidSize{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool hit-test answered an undeclared failure: " + text}
+			}
+		case apiapi.TreeRequest:
+			match rpc.TagOf(text) {
+			case "InvalidSize":
+				let e = try rpc.Decode[raster.InvalidSize]("failure", text)
+				apiapi.Rejected{Failure: apiapi.InvalidSize{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool tree answered an undeclared failure: " + text}
+			}
+		}
+	}
+}
+
+func toolOver(name string, answer own func(r Request) apiapi.Outcome) mcp.Tool {
+	mcp.Tool{Name: name, Description: Description(name), Input: Input(name), Call: func(arguments json.Value) json.Value fails mcp.ToolError {
+		let r = Call(name, arguments) catch {
+		case mcp.ToolError as e:
+			return e
+		case mcp.UnknownTool as e:
+			return mcp.ToolError{Message: "no tool is named " + e.Name}
+		}
+		try Show(answer(r))
+	}}
+}
+
+func toolsOver(answer own func(r Request) apiapi.Outcome) []mcp.Tool {
+	let mut out = []mcp.Tool{}
+	for name in Names {
+		out = out.Append(toolOver(name, answer))
+	}
+	out
+}
+
+// Tools are the tools of the api.Api in force, one per operation, in its order.
+func Tools() []mcp.Tool needs api.Api {
+	let held = scope.InForce[api.Api]()
+	toolsOver(func(r Request) apiapi.Outcome {
+		with held { apiapi.Call(r) }
+	})
+}
+
+func carry(c Request, answer own func(c Request) apiapi.Outcome) apiapi.Outcome fails rpc.Transport {
+	let (name, arguments) = Arguments(c)
+	let result = try mcp.CallThrough(mcp.Server{Name: "carry", Version: "1", Tools: toolsOver(answer)}, name, arguments)
+	try ReadAnswer(c, result)
+}
+
+// Wire is the protocol as a transport of the hub's calls.
+type Wire {} implements ergoapi.Transport[Request, apiapi.Outcome, rpc.Transport]
+
+// Carry is carry.
+func Carry(w Wire, c Request, answer own func(c Request) apiapi.Outcome) apiapi.Outcome fails rpc.Transport { try carry(c, answer) }
+
+// Agrees: the protocol carries every call and every outcome the call
+// can have unchanged.
+law Agrees(r Request, g apiapi.Given) { ergoapi.Agrees[Request, apiapi.Outcome, rpc.Transport](Wire, r, apiapi.OutcomeOf(r, g)) }
+
+// RoundTrips reports whether Call reads what Arguments writes of r as r.
+func RoundTrips(r Request) bool {
+	let (name, arguments) = Arguments(r)
+	let back = Call(name, arguments) catch {
+	case mcp.ToolError, mcp.UnknownTool:
+		return false
+	}
+	back == r
+}
+
+// FitsSchema reports whether the arguments that ask for r fit the
+// schema their tool lists.
+func FitsSchema(r Request) bool {
+	let (name, arguments) = Arguments(r)
+	mcp.Conforms(Input(name), arguments)
+}
+
+// ArgumentsRoundTrip: Call reads what Arguments writes as the same Request.
+law ArgumentsRoundTrip(r Request) { RoundTrips(r) }
+
+// ArgumentsFitTheSchema: the arguments of every Request fit the schema
+// of their tool.
+law ArgumentsFitTheSchema(r Request) { FitsSchema(r) }

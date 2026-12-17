@@ -5,8 +5,9 @@
 //	go run ./scripts/conformance foldkit [SOURCE] (--capture | --check | --self-check) [--root DIR]
 //
 // check validates the selected Effect behavior mapping and its evidence tests
-// and, with --run, executes those tests and requires the subtest of each
-// case they claim to run and pass. foldkit verifies the committed
+// and, with --run, executes those tests: a Go test must run and pass the
+// subtest of each case it claims, and an Ergo test or law must print its ok
+// line. foldkit verifies the committed
 // Foldkit snapshot offline (--self-check), verifies it against a read-only
 // pinned Foldkit checkout (--check), or captures it from one into an empty
 // root (--capture).
@@ -24,10 +25,10 @@ import (
 	"strings"
 )
 
-const usage = `usage: conformance <command> [flags]
+const usage = `usage: conformance [<command>] [flags]
 
-commands:
-  check [--mapping FILE] [--run]    validate conformance/effect-cases.json; --run executes its evidence tests
+commands (check when none is named):
+  check [--mapping FILE] [--run]    validate conformance/effect-cases.json; --run executes its Go and Ergo evidence tests
   foldkit [SOURCE] (--capture | --check | --self-check) [--root DIR]
                                     capture or verify the pinned Foldkit snapshot
 `
@@ -37,18 +38,20 @@ func main() {
 }
 
 func run(args []string, stdout, stderr io.Writer) int {
-	if len(args) == 0 {
-		fmt.Fprint(stderr, usage)
-		return 2
+	switch {
+	case len(args) > 0 && (args[0] == "-h" || args[0] == "-help" || args[0] == "--help" || args[0] == "help"):
+		fmt.Fprint(stdout, usage)
+		return 0
+	case len(args) == 0 || strings.HasPrefix(args[0], "-"):
+		// check is the command, so `conformance` and `conformance --run`
+		// mean `conformance check` and `conformance check --run`.
+		args = append([]string{"check"}, args...)
 	}
 	switch args[0] {
 	case "check":
 		return runCheck(args[1:], stdout, stderr)
 	case "foldkit":
 		return runFoldkit(args[1:], stdout, stderr)
-	case "-h", "-help", "--help", "help":
-		fmt.Fprint(stdout, usage)
-		return 0
 	}
 	fmt.Fprintf(stderr, "conformance: unknown command %q\n%s", args[0], usage)
 	return 2
@@ -129,9 +132,39 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 				return fail(claimErr)
 			}
 		}
+		for _, run := range ergoCommands(root, tests) {
+			command := exec.Command(run.argv[0], run.argv[1:]...)
+			var output bytes.Buffer
+			command.Dir, command.Stdout, command.Stderr = run.dir, &output, stderr
+			runErr := command.Run()
+			var exit *exec.ExitError
+			if runErr != nil && !errors.As(runErr, &exit) {
+				return fail(fmt.Errorf("cannot execute Ergo evidence runner: %v", runErr))
+			}
+			code := 0
+			if exit != nil {
+				code = exit.ExitCode()
+			}
+			if code == 124 {
+				return fail(fmt.Errorf("hung: conformance %s", run.pkg))
+			}
+			claimErr := checkErgoClaimsRan(&output, stdout, run.pkg, run.name, claims)
+			if claimErr != nil {
+				return fail(claimErr)
+			}
+			if code != 0 {
+				return code
+			}
+		}
 	}
 	cases := mapping["cases"].([]any)
-	fmt.Fprintf(stdout, "effect mapping: %d selected behaviors at %s; %d Go evidence tests\n", len(cases), pinnedCommit[:12], len(tests))
+	goTests := 0
+	for _, test := range tests {
+		if test.kind == goEvidence {
+			goTests++
+		}
+	}
+	fmt.Fprintf(stdout, "effect mapping: %d selected behaviors at %s; %d Go evidence tests, %d Ergo evidence tests\n", len(cases), pinnedCommit[:12], goTests, len(tests)-goTests)
 	return 0
 }
 

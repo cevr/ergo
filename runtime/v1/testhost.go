@@ -199,11 +199,30 @@ func FSConfine(root string, path string) (string, error) {
 	if path == "" {
 		return "", nil // the host's own failure of the empty path
 	}
+	root = absRoot(root)
 	p, ok := Confine(root, "", path)
 	if !ok {
 		return "", Denied{Path: path}
 	}
 	return p, nil
+}
+
+// absRoot is root as Confine takes it, an absolute folder with its links
+// resolved: a relative root is the folder of that name under the work
+// directory, so a Host over it confines as the Host over its absolute
+// path. An absolute or empty root is itself.
+func absRoot(root string) string {
+	if root == "" || filepath.IsAbs(root) {
+		return root
+	}
+	a, err := filepath.Abs(root)
+	if err != nil {
+		return root
+	}
+	if r, err := filepath.EvalSymlinks(a); err == nil {
+		return r
+	}
+	return a
 }
 
 // FSConfineLast is FSConfine for an operation on path itself, which Go
@@ -218,6 +237,7 @@ func FSConfineLast(root string, path string) (string, error) {
 	if path == "" {
 		return "", nil // the host's own failure of the empty path
 	}
+	root = absRoot(root)
 	p := path
 	if !filepath.IsAbs(p) {
 		p = filepath.Join(root, p)

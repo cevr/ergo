@@ -23,24 +23,24 @@
       "status": "covered",
       "upstream": {"file": "packages/effect/test/TestClock.test.ts", "line": 8, "label": "sleep - does not require passage of wall time"},
       "behavior": "Advancing test program time admits an already-forked sleeper and allows its join without waiting for the requested wall-clock delay.",
-      "limits": "Ergo's TestClock is std time's Manual (std-align S2b), which provides Scheduler and time.Clock. TestTimeEffectCases's subtest of this case (internal/stage0/lower/std_time_test.go) starts a task that sleeps 10 hours on a Manual, advances the Manual 11 hours, and waits for the task; the Go test bounds the run to 30 seconds of wall time. Effect's adjust also runs the woken fibers before it returns; Advance wakes the sleepers, and the program reads the task's result with Wait. The program waits until the task is asleep (Sleepers) before it advances. The case lost its earlier evidence with the .ef compiler.",
-      "evidence": [{"file": "internal/stage0/lower/std_time_test.go", "test": "TestTimeEffectCases", "targets": ["go"]}]
+      "limits": "Ergo's TestClock is std time's Manual (std-align S2b), which provides Scheduler and time.Clock. The clock half is std time's law Timeline.AdvanceMovesRead: Advance moves the reading by its step. The sleeper half is std task's law SleepAdvancesNow: a task that sleeps 10 hours on a Manual is admitted only after Advance moves the Manual, and Wait takes its value, in virtual time with no wall-clock bound. std time cannot fork a task, because task imports time, so the sleeper laws live in std/task. Effect's adjust also runs the woken fibers before it returns; Advance wakes the sleepers, and the program reads the task's result with Wait.",
+      "evidence": [{"file": "std/time/clock.ergo", "test": "Timeline.AdvanceMovesRead", "targets": ["ergo"]}, {"file": "std/task/task.ergo", "test": "SleepAdvancesNow", "targets": ["ergo"]}]
     },
     {
       "id": "effect.test-clock.delays-until-adjusted",
       "status": "covered",
       "upstream": {"file": "packages/effect/test/TestClock.test.ts", "line": 18, "label": "sleep - delays effects until time is adjusted"},
       "behavior": "A sleeper of 10 hours is still asleep after the test clock moves 9 hours, and it ends after the clock moves 11 hours more.",
-      "limits": "On std time's Manual (std-align S2b). Effect polls the fiber; Ergo reads Sleepers (1 after 9 hours) and then waits for the task, and Sleepers is 0 after it ends. TestTimeEffectCases's subtest of this case (internal/stage0/lower/std_time_test.go) checks it.",
-      "evidence": [{"file": "internal/stage0/lower/std_time_test.go", "test": "TestTimeEffectCases", "targets": ["go"]}]
+      "limits": "On std time's Manual (std-align S2b). std testing's StopAfterStopsAtD moves a Manual in 1 ms steps and holds a sleeper to waking exactly at its deadline (Done when the wait is at or below the deadline, Stopped when above it); std task's SleepAdvancesNow holds that a sleep of d ends only after Advance reaches d. The Sleepers count (1 after 9 of 10 hours, 0 after the task ends) is the runtime timeline's, which std time's ManualAlarmsArmNothing holds at zero. Effect polls the fiber; Ergo reads Sleepers and then waits for the task.",
+      "evidence": [{"file": "std/time/clock.ergo", "test": "Timeline.AdvanceMovesRead", "targets": ["ergo"]}, {"file": "std/task/task.ergo", "test": "SleepAdvancesNow", "targets": ["ergo"]}, {"file": "std/testing/virtual.ergo", "test": "StopAfterStopsAtD", "targets": ["ergo"]}]
     },
     {
       "id": "effect.test-clock.multiple-sleeps",
       "status": "covered",
       "upstream": {"file": "packages/effect/test/TestClock.test.ts", "line": 31, "label": "sleep - handles multiple sleeps"},
       "behavior": "Two sleepers of 3 hours and 1 hour wake in deadline order: after the clock moves 1 hour only the shorter one has run, and after 4 hours more both have.",
-      "limits": "On std time's Manual (std-align S2b). Effect's sleepers append to one shared string; Ergo's tasks return their parts, and the program joins them in the order the tasks end. TestTimeEffectCases's subtest of this case (internal/stage0/lower/std_time_test.go) checks it.",
-      "evidence": [{"file": "internal/stage0/lower/std_time_test.go", "test": "TestTimeEffectCases", "targets": ["go"]}]
+      "limits": "On std time's Manual (std-align S2b). std time's AdvanceSumsItsSteps holds the 1-hour and 4-hour steps as one sum, and std task's SleepAdvancesNow holds that a sleeper wakes only when Advance reaches its deadline; std testing's StopAfterStopsAtD holds the exact wake instant on a Manual moved in 1 ms steps: the 1-hour sleeper runs after one hour and the 3-hour sleeper does not, and both have after four hours more. The pairwise deadline order across two sleepers is the runtime timeline's documented order; runtime/v1's TestManualClockModel checks it. std time cannot fork a task, because task imports time. Effect's sleepers append to one shared string; Ergo's tasks return their parts, and the program joins them in the order the tasks end.",
+      "evidence": [{"file": "std/time/clock.ergo", "test": "AdvanceSumsItsSteps", "targets": ["ergo"]}, {"file": "std/task/task.ergo", "test": "SleepAdvancesNow", "targets": ["ergo"]}, {"file": "std/testing/virtual.ergo", "test": "StopAfterStopsAtD", "targets": ["ergo"]}]
     },
     {
       "id": "effect.timeout.typed-error-policy",
@@ -111,48 +111,48 @@
       "status": "covered",
       "upstream": {"file": "packages/effect/test/Random.test.ts", "line": 8, "label": "next - generates a number between 0 inclusive and 1 exclusive"},
       "behavior": "A draw of the next random number is at least 0 and below 1.",
-      "limits": "Ergo's name is Random.Float64 (std-align S2c), after Go's math/rand/v2. TestRandEffectCases's subtest of this case (internal/stage0/lower/std_rand_test.go) draws 1000 numbers from the host provider rand.NewHost() and 1000 from rand.Seeded(8), where Effect draws one from its default provider.",
-      "evidence": [{"file": "internal/stage0/lower/std_rand_test.go", "test": "TestRandEffectCases", "targets": ["go"]}]
+      "limits": "Ergo's name is Random.Float64 (std-align S2c), after Go's math/rand/v2. DrawsAreInUnit draws 1000 numbers from the test's host provider, rand.NewHost's test twin under TestAmbient, and 1000 from rand.Seeded(8), where Effect draws one from its default provider.",
+      "evidence": [{"file": "std/rand/rand.ergo", "test": "DrawsAreInUnit", "targets": ["ergo"]}]
     },
     {
       "id": "effect.random.next-boolean-seed",
       "status": "covered",
       "upstream": {"file": "packages/effect/test/Random.test.ts", "line": 25, "label": "nextBoolean - is deterministic with the same seed"},
       "behavior": "Three random booleans drawn under one seed are the same three booleans when the same seed is drawn again.",
-      "limits": "Ergo's Random has no Boolean draw, as Go's math/rand/v2 has none; the program draws Effect's nextBoolean, Random.Float64() > 0.5. Ergo's seed is a uint64 (rand.Seeded(25)), not a string. TestRandEffectCases's subtest of this case (internal/stage0/lower/std_rand_test.go) also holds the booleans equal to the reference model, Go's r.Float64() > 0.5 on rand.New(rand.NewPCG(25, v1.RandSeedHi)).",
-      "evidence": [{"file": "internal/stage0/lower/std_rand_test.go", "test": "TestRandEffectCases", "targets": ["go"]}]
+      "limits": "Ergo's Random has no Boolean draw, as Go's math/rand/v2 has none; the program draws Effect's nextBoolean, Random.Float64() > 0.5. Ergo's seed is a uint64 (rand.Seeded(25)), not a string. BooleansDrawAsGo holds two runs of three draws equal, and both equal to the reference model, Go's r.Float64() > 0.5 on the same PCG stream.",
+      "evidence": [{"file": "std/rand/rand.ergo", "test": "BooleansDrawAsGo", "targets": ["ergo"]}]
     },
     {
       "id": "effect.random.shuffle-copy",
       "status": "covered",
       "upstream": {"file": "packages/effect/test/Random.test.ts", "line": 175, "label": "shuffle - returns a shuffled copy of all values"},
       "behavior": "Shuffling 1, 2, 3, 4, 5 gives the same values in some order, and the input keeps its order.",
-      "limits": "Ergo's rand.Shuffle (std-align S2c) returns a new slice, as Effect's shuffle does. Ergo slices have no reference identity to compare, so Effect's notStrictEqual has no port; the subtest checks that the input is unchanged. TestRandEffectCases's subtest of this case (internal/stage0/lower/std_rand_test.go) checks it under rand.Seeded(175) and sorts the output with slices.Sort.",
-      "evidence": [{"file": "internal/stage0/lower/std_rand_test.go", "test": "TestRandEffectCases", "targets": ["go"]}]
+      "limits": "Ergo's rand.Shuffle (std-align S2c) returns a new slice, as Effect's shuffle does. Ergo slices have no reference identity to compare, so Effect's notStrictEqual has no port; ShuffleDrawsAsGo checks that the input is unchanged and, under rand.Seeded(175), that the copy holds every value of the input.",
+      "evidence": [{"file": "std/rand/rand.ergo", "test": "ShuffleDrawsAsGo", "targets": ["ergo"]}]
     },
     {
       "id": "effect.random.shuffle-seed",
       "status": "covered",
       "upstream": {"file": "packages/effect/test/Random.test.ts", "line": 185, "label": "shuffle - is deterministic with the same seed"},
       "behavior": "Shuffling 1, 2, 3, 4, 5 under one seed gives the same order when the same seed is used again.",
-      "limits": "Ergo's seed is a uint64 (rand.Seeded(185)), not a string. TestRandEffectCases's subtest of this case (internal/stage0/lower/std_rand_test.go) also holds the order equal to the reference model, Go's r.Shuffle on rand.New(rand.NewPCG(185, v1.RandSeedHi)).",
-      "evidence": [{"file": "internal/stage0/lower/std_rand_test.go", "test": "TestRandEffectCases", "targets": ["go"]}]
+      "limits": "Ergo's seed is a uint64 (rand.Seeded(185)), not a string. ShuffleDrawsAsGo holds two shuffles of 1..5 under one seed equal, and equal to the reference model, Go's r.Shuffle on the same PCG stream.",
+      "evidence": [{"file": "std/rand/rand.ergo", "test": "ShuffleDrawsAsGo", "targets": ["ergo"]}]
     },
     {
       "id": "effect.random.choice-empty",
       "status": "difference",
       "upstream": {"file": "packages/effect/test/Random.test.ts", "line": 209, "label": "choice - fails with NoSuchElementError for an empty iterable"},
       "behavior": "A random choice from an empty collection has no element to give.",
-      "limits": "Difference: Effect's choice fails with NoSuchElementError; Ergo's rand.Choice (std-align S2c) returns Option, and an empty slice gives None, with no failure in its row, as Ergo's slices.Min does. The caller must match None, so the empty case is still handled. TestRandEffectCases's subtest of this case (internal/stage0/lower/std_rand_test.go) checks the None, and that the choice draws nothing from the stream.",
-      "evidence": [{"file": "internal/stage0/lower/std_rand_test.go", "test": "TestRandEffectCases", "targets": ["go"]}]
+      "limits": "Difference: Effect's choice fails with NoSuchElementError; Ergo's rand.Choice (std-align S2c) returns Option, and an empty slice gives None, with no failure in its row, as Ergo's slices.Min does. The caller must match None, so the empty case is still handled. ChoiceDrawsAsGo checks the None, and that the choice draws nothing from the stream: the pick that follows it is still the model's.",
+      "evidence": [{"file": "std/rand/rand.ergo", "test": "ChoiceDrawsAsGo", "targets": ["ergo"]}]
     },
     {
       "id": "effect.random.choice-seed",
       "status": "covered",
       "upstream": {"file": "packages/effect/test/Random.test.ts", "line": 217, "label": "choice - is deterministic with the same seed"},
       "behavior": "Three random choices from 1, 2, 3, 4, 5 under one seed are the same three values when the same seed is used again.",
-      "limits": "Ergo's seed is a uint64 (rand.Seeded(217)), not a string. TestRandEffectCases's subtest of this case (internal/stage0/lower/std_rand_test.go) also holds the values equal to the reference model, Go's r.IntN(5) on rand.New(rand.NewPCG(217, v1.RandSeedHi)).",
-      "evidence": [{"file": "internal/stage0/lower/std_rand_test.go", "test": "TestRandEffectCases", "targets": ["go"]}]
+      "limits": "Ergo's seed is a uint64 (rand.Seeded(217)), not a string. ChoiceDrawsAsGo holds three picks twice equal, and equal to the model's three IntN(5) values on the same PCG stream.",
+      "evidence": [{"file": "std/rand/rand.ergo", "test": "ChoiceDrawsAsGo", "targets": ["ergo"]}]
     },
     {
       "id": "effect.semaphore.cancelled-permit",

@@ -12,7 +12,7 @@
 # computation or language row names the unit that moves it. The test reads
 # the checked std packages: every such extern has a row and every row an
 # extern, and no class may hold more rows than its ceiling in
-# stdGoShareCeiling, which only falls.
+# testdata/goshare.ratchet, which only falls.
 
 actor	Actor	type
 actor	Ended	provider
@@ -43,6 +43,9 @@ actor	pin	provider
 actor	recovering	provider
 actor	shown	provider
 actor	start	provider
+actor	wideGet	provider
+actor	widePush	provider
+allocs	allocsPerRun	provider
 arena	stored	type
 arena	takeValue	language	PRIM
 atomic	Bool	type
@@ -91,31 +94,38 @@ embed	NewEmpty	provider
 exec	Chunk	type
 exec	Denied	type
 exec	Detached	type
-exec	DetachedRun	type
 exec	Failed	type
 exec	Line	type
 exec	NotFound	type
-exec	PTY	type
-exec	Pipe	type
 exec	Result	type
 exec	Unsupported	type
 exec	Winsize	type
 exec	goRun	oracle
+exec	hostCloseFD	host
 exec	hostOpenPTY	host
 exec	hostOpenPipe	host
+exec	hostPTYRead	host
+exec	hostPTYResize	host
+exec	hostPTYSize	host
+exec	hostPTYWrite	host
+exec	hostPipeRead	host
+exec	hostPipeWrite	host
 exec	hostPollDetached	host
 exec	hostReattachPTY	host
 exec	hostReattachPipe	host
+exec	hostRunningDetach	host
 exec	hostSpawnWithPTY	host
 exec	hostStartInteractive	host
 exec	hostStartInteractiveIn	host
 exec	hostStartWithPTY	host
 exec	hostWaitDetached	host
-exec	memNewSessions	provider
-exec	memOpenPipe	provider
-exec	memPollDetached	provider
-exec	memWaitDetached	provider
-exec	memSessions	type
+exec	ptynativeGoOpenPTY	host
+exec	ptynativeGoOpenPipe	host
+exec	ptynativeGoPTY	type
+exec	ptynativeGoPipe	type
+exec	ptynativeGoReattachPipe	host
+exec	ptynativeGoSpawnWithPTY	host
+exec	ptynativeGoStartWithPTY	host
 exec	Running	type
 exec	confine	provider
 exec	confineSink	provider
@@ -133,6 +143,21 @@ exec	rawReplace	host
 exec	rawRunIn	host
 exec	rawSpawn	host
 exec	rawWait	host
+# exec.Running as a native handle (NB2-EXEC-RUNNING-IS-A-NATIVE-HANDLE): each row below is the Go-route twin of a native c row of std/native.externs (the C primitive in compiler/nativert ergo_exec.c), forwarding to a Go body that already existed under another name; NB-7b deletes them with the Go route.
+exec	rawStart	host
+exec	rawNext	host
+exec	rawUnread	host
+exec	rawReader	host
+exec	rawWriteStdin	host
+exec	sessionsnativeMemCarrier	provider
+exec	sessionsnativeMemCarrierComplete	provider
+exec	sessionsnativeMemCarrierDetach	host
+exec	sessionsnativeMemCarrierIsDetached	host
+exec	sessionsnativeMemCarrierState	provider
+exec	sessionsnativeMemCarrierToken	host
+exec	rawCloseStdin	host
+exec	rawReplay	computation	R2 (np4f-plan §8.4): ExecHostReplay is ExecReplay (exec.replay's body) over texts and stream words, the Go twin of ergo_exec_replay
+exec	reader	type
 exec	replay	computation	R2 (np4f-plan §8.4): it builds the runtime's Running (a replay process, channels and a filler goroutine), provider code
 exec	waitFor	provider
 explore	Replay	provider
@@ -154,6 +179,8 @@ fs	NotFound	type
 fs	NotRegular	type
 fs	OpenRoot	library	a scoped resource: the body acquires Go's *os.Root into the caller's Scope with its release route (rt.AcquireInto), the runtime's provider boundary, plus HOST-ROW for os.OpenRoot
 fs	OpenTestRoot	host
+fs	Shm	type
+fs	ShmFailed	type
 fs	Text	type
 fs	TooLarge	type
 fs	goAppendFile	oracle
@@ -202,6 +229,8 @@ fs	rawOpenBounded	host
 fs	rawReadDir	host
 fs	rawReadFile	host
 fs	rawCloneFile	host
+fs	rawLink	host
+fs	rawExchange	host
 fs	rawRemove	host
 fs	rawRename	host
 fs	rawStat	host
@@ -213,10 +242,19 @@ fs	rawResolve	host
 fs	rawSymlink	host
 fs	rawLockFile	host
 fs	rawOpenRoot	host
+fs	rawFileOp	host
+fs	rawRootWrite	host
+fs	rawOwnership4	host
 fs	rawRootOpenRoot	host
 fs	rawRootReadFile	host
 fs	rawRootReadDir	host
 fs	rawRootStat	host
+fs	rawRootRemove	host
+fs	rawRootRemoveAll	host
+fs	shmCloseFD	host
+fs	shmCreate	host
+fs	shmRaw	type
+fs	shmRawCreate	host
 hex	Decode	library	LF2b (FK2): the string is copied for DecodeString and the result copied back (strings.FromBytes), 1.495x the body
 hex	Encode	library	LF2b (FK2): the string's bytes are copied for EncodeToString (strings.Bytes), 1.038x the body; a view of a string as []byte removes the copy
 hex	Malformed	type
@@ -229,6 +267,8 @@ hmac	sum512	library	I22-B22CLASS: crypto/hmac with sha512 through import go (bat
 host	hostEnv	host
 host	hostLocal	host
 host	hostZone	host
+host	rawGetfsstat	host
+host	rawStatfs	host
 http	BadEscape	type
 http	BodyFile	type
 http	DecodePath	computation	NP4f-7
@@ -253,6 +293,7 @@ http	fetch	library	GB3, GB4 (stores, not on this base) and HOST-ROW, as send; pl
 http	fetchInto	library	GB3, GB4 (stores, not on this base) and HOST-ROW, as fetch
 http	fetchLocal	library	GB3, GB4 (stores, not on this base) and HOST-ROW, as fetch
 http	fetchLocalInto	library	GB3, GB4 (stores, not on this base) and HOST-ROW, as fetch
+http	hostListen	oracle
 http	send	library	GB3, GB4 (stores, not on this base) and HOST-ROW: net/http's client charges go.Foreign, its Request a struct literal with omitted fields (GB3c), and gostd net/http refuses 38 bindings, Go variables among them (GBX3)
 http	sendInto	library	GB3, GB4 (stores, not on this base) and HOST-ROW, as send
 http	serve	host
@@ -315,6 +356,22 @@ net	hostDial	host
 net	hostDialUnix	host
 net	hostListen	host
 net	hostListenUnix	host
+net	rawAccept	host
+net	rawBind	host
+net	rawClose	host
+net	rawConnect	host
+net	rawDup	host
+net	rawKind	host
+net	rawListen	host
+net	rawOpenFile	host
+net	rawPeername	host
+net	rawRead	host
+net	rawRecvFDs	host
+net	rawSendFDs	host
+net	rawSetsockopt	host
+net	rawSocket	host
+net	rawSockname	host
+net	rawWrite	host
 net	loopbackAddress	computation	NET-LOOPBACK: IP loopback classification in runtime/v1/net
 nettest	PipeNet	type
 nettest	newPipeNet	provider
@@ -329,6 +386,7 @@ os	hostExecutable	library	HOST-ROW: os.Executable through import go charges go.F
 os	hostGetenv	library	HOST-ROW: os.Getenv through import go charges go.Foreign, and NP4e charges it where the provider is built (probe pj6: "building Real as Env, whose operations call Go, requires go.Foreign"), so every program that builds the host provider would add go.Foreign to its row; needs a reviewed fact row that charges the provider's own capability (Ambient) instead
 os	hostHasEnv	library	HOST-ROW: os.LookupEnv through import go charges go.Foreign, and NP4e charges it where the provider is built (probe pj6: "building Real as Env, whose operations call Go, requires go.Foreign"), so every program that builds the host provider would add go.Foreign to its row; needs a reviewed fact row that charges the provider's own capability (Ambient) instead
 os	hostHomeDir	library	HOST-ROW: os.UserHomeDir through import go charges go.Foreign, and NP4e charges it where the provider is built (probe pj6: "building Real as Env, whose operations call Go, requires go.Foreign"), so every program that builds the host provider would add go.Foreign to its row; the CAP stack's host leaf (917) waits with fs's and os's others
+os	hostNumCPU	host
 os	hostPid	library	HOST-ROW: os.Getpid through import go charges go.Foreign, and NP4e charges it where the provider is built (probe pj6: "building Real as Env, whose operations call Go, requires go.Foreign"), so every program that builds the host provider would add go.Foreign to its row; the CAP stack's host leaf (917) waits with fs's and os's others
 os	goEnviron	oracle
 os	goErrnoText	oracle
@@ -337,6 +395,8 @@ os	hostEnvEntries	host
 os	hostRawExecutable	host
 os	rawGetwd	host
 os	rawStat	host
+pace	hostGiveBack	provider
+pace	hostReading	provider
 prelude	AlarmClock	type
 prelude	InForce	provider
 prelude	Sleep	provider
@@ -429,6 +489,7 @@ strings	Give	provider
 strings	Hint	provider
 strings	Join	library	LF2 (FK2): a []string argument to import go is cloned before the call, 1.659x the body
 supervise	newSupervisedSet	provider
+supervise	supervisedSetPolicy	provider
 sync	Modify	provider
 sync	NewRef	provider
 sync	Ref	type
@@ -457,6 +518,8 @@ term	hostEnterRaw	host
 term	hostLeave	host
 term	hostPeek	host
 term	hostSize	host
+term	pollHostPoll	host
+term	pollHostWake	host
 term	rawEnter	host
 term	rawPeek	host
 term	rawSize	host
@@ -465,7 +528,6 @@ testing	At	provider
 testing	Op	type
 testing	Point	provider
 testing	Unanswered	provider
-testing	allocsPerRun	provider
 testing	newLine	provider
 testing	newOp	provider
 testing	recordCaseEvidence	provider

@@ -1,5 +1,5 @@
 {
-  "about": "lzpack's application mutants (corpus wave HP2): edits of the example that its laws and cases judge, and edits that keep every stream valid, which only TestLzpackAgreesWithControl in cmd/ergo (the seeded property against the plain reference and the hand Go control) sees.",
+  "about": "lzpack's application mutants (corpus wave HP2): edits of the example that its laws and cases judge, and edits that keep every stream valid, which only the reference laws of lz (PackAgreesWithReference against the plain reference parse, CopyPastBlockIsOverrun) see.",
   "mutants": [
     {
       "name": "lzpack-match-reaches-past-window",
@@ -46,8 +46,7 @@
         ]
       },
       "killers": [
-        "examples:lzpack",
-        "cmd/ergo:TestLzpackAgreesWithControl"
+        "examples:lzpack"
       ]
     },
     {
@@ -59,11 +58,11 @@
       "rule": "A copy that runs past its block's raw length is Overrun.",
       "anchor": {
         "tests": [
-          "examples:lzpack"
+          "examples/lzpack/lz:law:CopyPastBlockIsOverrun"
         ]
       },
       "killers": [
-        "cmd/ergo:TestLzpackAgreesWithControl"
+        "examples/lzpack/lz:law:CopyPastBlockIsOverrun"
       ]
     },
     {
@@ -75,11 +74,11 @@
       "rule": "Every earlier position whose four bytes are in the input is in a chain, so the parse is the format's: a stream that skips them is valid but not the one the control and the reference write.",
       "anchor": {
         "tests": [
-          "examples:lzpack"
+          "examples/lzpack/lz:law:PackAgreesWithReference"
         ]
       },
       "killers": [
-        "cmd/ergo:TestLzpackAgreesWithControl"
+        "examples/lzpack/lz:law:PackAgreesWithReference"
       ]
     },
     {
@@ -91,11 +90,11 @@
       "rule": "Of equal matches the newest wins (the shortest offset).",
       "anchor": {
         "tests": [
-          "examples:lzpack"
+          "examples/lzpack/lz:law:PackAgreesWithReference"
         ]
       },
       "killers": [
-        "cmd/ergo:TestLzpackAgreesWithControl"
+        "examples/lzpack/lz:law:PackAgreesWithReference"
       ]
     },
     {
@@ -111,8 +110,7 @@
         ]
       },
       "killers": [
-        "examples:lzpack",
-        "cmd/ergo:TestLzpackAgreesWithControl"
+        "examples:lzpack"
       ]
     },
     {
@@ -124,12 +122,11 @@
       "rule": "Unpack rejects bytes after the end mark as Trailing through the typed Ended transition.",
       "anchor": {
         "tests": [
-          "examples:lzpack"
+          "examples/lzpack/lz:law:TrailingBytesAreRefused"
         ]
       },
       "killers": [
-        "examples:lzpack",
-        "cmd/ergo:TestLzpackAgreesWithControl"
+        "examples/lzpack/lz:law:TrailingBytesAreRefused"
       ]
     }
   ]

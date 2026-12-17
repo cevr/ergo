@@ -110,6 +110,52 @@ func entryKeys(env rowEnv, k expr.Pkg, f int, key dense.ID[syntax.Node]) []dense
 	[]dense.ID[store.TKey]{}
 }
 
+// HeaderUnionListsEntryFailure: the header's row is the typer's,
+// unions by their members, so a union member listed in the header.
+law HeaderUnionListsEntryFailure(n int) {
+	let m = (n%3 + 3) % 3
+	let head = "type Ea {}\ntype Eb {}\ntype Eab = Ea | Eb\ntype S { G() int }\ntype M {} implements S\nfunc G(m M) int { 1 }\nfunc makeA() M fails Ea { M }\n"
+	let src = head + match m {
+	case 1:
+		"let listed = context fails Ea { S: try makeA() }\nfunc useIt() int fails Ea { with try listed { 1 } }\n"
+	case 2:
+		"let unlisted = context { S: try makeA() }\n"
+	case _:
+		"let byUnion = context fails Eab { S: try makeA() }\nfunc useIt() int fails Eab { with try byUnion { 1 } }\n"
+	}
+	let lines = rowsLines(src)
+	if m == 2 {
+		return lines.Len() == 1 && strings.Contains(lines[0], "S101")
+	}
+	lines.Len() == 0
+}
+
+// EntryListedInHeaderIsNoS101: an entry's failure the header's fails
+// row lists is no S101; one it does not is.
+law EntryListedInHeaderIsNoS101(n int) {
+	let m = (n%2 + 2) % 2
+	let head = "type Ea {}\ntype S { G() int }\ntype M {} implements S\nfunc G(m M) int { 1 }\nfunc makeA() M fails Ea { M }\n"
+	let src = head + if m == 0 { "let listed = context fails Ea { S: try makeA() }\n" } else { "let unlisted = context { S: try makeA() }\n" }
+	let lines = rowsLines(src)
+	if m == 0 {
+		return lines.Len() == 0
+	}
+	lines.Len() == 1 && strings.Contains(lines[0], "can fail with {Ea} while it is built, which its header's fails row does not list")
+}
+
+// NeedsHeaderListsBuildCharges: a capability a named context's build
+// charges that its header's needs row does not list is S102.
+law NeedsHeaderListsBuildCharges(n int) {
+	let m = (n%2 + 2) % 2
+	let head = "type Cap { M() }\ntype S { G() int }\ntype M {} implements S\nfunc G(m M) int { 1 }\nfunc loud() M needs Cap { M }\n"
+	let src = head + if m == 0 { "let noisy = context { S: loud() }\n" } else { "let quiet = context needs Cap { S: loud() }\n" }
+	let lines = rowsLines(src)
+	if m == 0 {
+		return lines.Len() == 1 && strings.Contains(lines[0], "S102") && strings.Contains(lines[0], "context noisy requires Cap while it is built, which its header's needs row does not list")
+	}
+	lines.Len() == 0
+}
+
 // entryFails walks the entries of the named context cd as its build: a
 // try there escapes to the context, whose header's fails row must list
 // what it raises; and the capabilities a provider charges are those its
@@ -193,6 +239,19 @@ func entryFails(env rowEnv, s store.Store, k expr.Pkg, names types.Names, f int,
 // provides itself is built over the embedded context's entry (context.go
 // wrapped), so it is no use here.
 type built { keys []dense.ID[store.TKey], at dense.ID[syntax.Node], uses []dense.ID[store.TKey] }
+
+// EntryCycleIsS108: entries of a named context that need each other
+// are S108; entries built in order are not.
+law EntryCycleIsS108(n int) {
+	let m = (n%2 + 2) % 2
+	let head = "type S { G() int }\ntype T { H() int }\ntype M {} implements S\ntype N {} implements T\nfunc G(m M) int { 1 }\nfunc H(n N) int { 1 }\nfunc makeM() M needs T { M }\nfunc makeN() N needs S { N }\nfunc makeN2() N { N }\n"
+	let src = head + if m == 0 { "let tangled = context { S: makeM(), T: makeN() }\n" } else { "let ordered = context { S: makeM(), T: makeN2() }\n" }
+	let lines = rowsLines(src)
+	if m == 0 {
+		return lines.Len() == 1 && strings.Contains(lines[0], "S108") && strings.Contains(lines[0], "the entries of context tangled need each other")
+	}
+	lines.Len() == 0
+}
 
 // entryCycle is the S108 of a named context whose entries need each other
 // (context.go checkContextCycles): from each entry in order not yet seen,
@@ -294,6 +353,32 @@ func visitBuilt(es []built, colour mut []int, stack []int, vias []dense.ID[store
 	}
 	(*colour)[i] = 2
 	[]dense.ID[store.TKey]{}
+}
+
+// UntriedWithFailingBuildIsS105: a with naming a context whose build
+// can fail, without try, is S105.
+law UntriedWithFailingBuildIsS105(n int) {
+	let m = (n%2 + 2) % 2
+	let head = "type Ea {}\ntype S { G() int }\ntype M {} implements S\nfunc G(m M) int { 1 }\nfunc makeA() M fails Ea { M }\nlet failing = context fails Ea { S: try makeA() }\n"
+	let src = head + if m == 0 { "func useIt() int {\n\twith failing { 1 }\n}\n" } else { "func useIt() int fails Ea {\n\twith try failing { 1 }\n}\n" }
+	let lines = rowsLines(src)
+	if m == 0 {
+		return lines.Len() == 1 && strings.Contains(lines[0], "S105") && strings.Contains(lines[0], "context failing can fail with {Ea} while it is built, and this with does not handle it: write with try failing")
+	}
+	lines.Len() == 0
+}
+
+// NeedlessTryOnInfallibleBuildIsS108: try on a with naming a context
+// whose build cannot fail is S108.
+law NeedlessTryOnInfallibleBuildIsS108(n int) {
+	let m = (n%2 + 2) % 2
+	let head = "type S { G() int }\ntype M {} implements S\nfunc G(m M) int { 1 }\nlet plain = context { S: M }\n"
+	let src = head + if m == 0 { "func useIt() int {\n\twith try plain { 1 }\n}\n" } else { "func useIt() int {\n\twith plain { 1 }\n}\n" }
+	let lines = rowsLines(src)
+	if m == 0 {
+		return lines.Len() == 1 && strings.Contains(lines[0], "S108") && strings.Contains(lines[0], "try on a context whose build cannot fail: drop the try")
+	}
+	lines.Len() == 0
 }
 
 // withBuild is the with operand a's rule on the build of the named

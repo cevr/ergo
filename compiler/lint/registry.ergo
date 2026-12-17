@@ -60,7 +60,7 @@ func PrecisionOf(rule string) (int, bool) {
 	if rule == "halstead-difficulty" {
 		return (0, true)
 	}
-	if rule == "one-field-key" || rule == "redundant-type-args" || rule == "compact-catch" || rule == "worthless-test" || rule == "case-commas" {
+	if rule == "one-field-key" || rule == "redundant-type-args" || rule == "compact-catch" || rule == "worthless-test" || rule == "case-commas" || rule == "prefer-option-combinator" {
 		return (100, true)
 	}
 	if rule == "known-value-widening" {
@@ -75,10 +75,11 @@ func PrecisionOf(rule string) (int, bool) {
 	(0, false)
 }
 
-// BuiltinRules returns all 73 built-in rules ordered by rule name.
+// BuiltinRules returns all built-in rules ordered by rule name.
 func BuiltinRules() []RuleMeta {
 	[]RuleMeta{
 		ruleDef("added-clone", "L130", SeverityWarning, "call the existing function", false, false),
+		ruleDef("bare-call-on-type", "L192", SeverityWarning, "call it in the dot form x.f(…), as types.md Methods 3 rules (owner, q70)", true, false),
 		ruleDef("banned-words", "L111", SeverityWarning, "name what the thing is, or what the function does to what", false, true),
 		ruleDef("capability-outside-owner", "L133", SeverityWarning, "call a function of the owner package that runs the operation, and keep the capability's operations in the packages the owners option names", false, true),
 		ruleDef("cause-dropped", "L136", SeverityWarning, "name the failures the arm expects, or bind the failure and carry what the caller needs of it into the new failure's fields", false, false),
@@ -117,20 +118,26 @@ func BuiltinRules() []RuleMeta {
 		ruleDef("independent-waits", "L152", SeverityHint, "start the first with task.Go and wait for it after the second, if their order does not matter", false, false),
 		ruleDef("known-value-widening", "L110", SeverityWarning, "write no type, so the binding keeps the variant", false, false),
 		ruleDef("large-value-copy", "L148", SeverityHint, "loop over the indices and read the fields you need through the collection, or keep the large part behind a handle", false, true),
+		ruleDef("law-ignores-parameter", "L191", SeverityError, "use the drawn input, or write it as a test (a parameterless law inside an operation type)", false, false),
 		ruleDef("law-names-test-decl", "L183", SeverityError, "declare the name in a file of the program beside the law, or move the law into a test file", false, false),
 		ruleDef("layer", "L156", SeverityWarning, "move what the lower package needs from the upper one down, or pass it in", false, true),
 		ruleDef("lone-provider", "L122", SeverityWarning, "use the provider directly, or state the operation type's laws so a second provider is held to them", false, false),
 		ruleDef("long-file", "L165", SeverityHint, "split the file along concept boundaries rather than by line count", false, true),
 		ruleDef("long-parameter-list", "L141", SeverityWarning, "group the parameters that travel together into a record and pass it", false, true),
+		ruleDef("member-traversal-depth", "L187", SeverityWarning, "delegate the operation to the owning record or pass only the needed sub-value instead of chaining field traversals", false, true),
 		ruleDef("mode-parameter", "L123", SeverityWarning, "split the function into one per mode, and let each caller call the one it means", false, false),
 		ruleDef("narration-comment", "L142", SeverityHint, "delete the comment, or replace it with why the line is there", false, false),
+		ruleDef("nesting-depth", "L186", SeverityWarning, "invert guard conditions into early returns or continue statements to flatten control-flow nesting", false, true),
 		ruleDef("no-comments", "L163", SeverityError, "say it in the code: a name, a function or type that carries it, a refinement or a law that makes it true; ergo fix removes the comment", true, false),
+		ruleDef("npath-complexity", "L185", SeverityWarning, "extract independent sequential branches into focused helper functions or early returns", false, true),
 		ruleDef("one-field-key", "L178", SeverityWarning, "write the value alone: T{v}, case T{v}", true, false),
 		ruleDef("orphan-package", "L184", SeverityWarning, "delete the package, or name it as a root", false, true),
 		ruleDef("redundant-type-args", "L179", SeverityWarning, "write the literal without its type arguments: T{v}", true, false),
 		ruleDef("option-fields-follow-variant", "L150", SeverityHint, "move the field into that variant's record and drop the Option", false, false),
 		ruleDef("parameter-clump", "L139", SeverityWarning, "name the group as a record and pass it, or pass the record that already holds these fields", false, false),
+		ruleDef("polling-sleep-in-loop", "L189", SeverityWarning, "wait on a channel, event, or timeout.After deadline instead of polling with Sleep inside a loop", false, false),
 		ruleDef("production-uses-test-support", "L168", SeverityHint, "move the fixture use into a test or law, or pass a capability provider bound at entry", false, true),
+		ruleDef("prefer-option-combinator", "L188", SeverityWarning, "use opt.IsSome() or opt.GetOr(default) instead of a two-arm match over Some and None", true, false),
 		ruleDef("quadratic-scan", "L146", SeverityHint, "build a map (or a set) from the collection once, before the loop, and look each value up in it", false, false),
 		ruleDef("race-for-timeout", "L106", SeverityHint, "write timeout.After(d, block) and catch timeout.Expired with the fallback", false, false),
 		ruleDef("repeated-case", "L154", SeverityHint, "delete the repeat, or assert the case it was meant to be", false, false),
@@ -144,6 +151,7 @@ func BuiltinRules() []RuleMeta {
 		ruleDef("sign-decided-comparison", "L160", SeverityWarning, "compare with a value it can take, or delete the comparison", false, false),
 		ruleDef("silent-catch", "L101", SeverityWarning, "handle it, or say why with // ergo-lint-disable-next-line silent-catch -- REASON", false, false),
 		ruleDef("snapshot-argument", "L144", SeverityHint, "bind the later argument with let before the call, then pass *s", false, false),
+		ruleDef("stringly-error-branch", "L190", SeverityWarning, "split the failure into distinct typed variants in fails and match them by type instead of branching on error message text", false, false),
 		ruleDef("stringly-state", "L124", SeverityWarning, "declare a union with one variant per value, and match on it", false, false),
 		ruleDef("subsumed-law", "L176", SeverityWarning, "delete the narrower law: the wider law states it", false, false),
 		ruleDef("table-rows", "L175", SeverityWarning, "make them rows of one table or one seeded property", true, false),
@@ -204,18 +212,19 @@ let builtinPresetMap = Map[string, []string]{
 	},
 	Strict: []string{
 		"cognitive-complexity", "cyclomatic-complexity", "halstead-difficulty",
+		"npath-complexity", "nesting-depth", "member-traversal-depth",
 		"known-value-widening", "banned-words",
 		"unused-declaration", "unused-type-parameter", "duplicate-test",
 		"duplicate-shape", "identical-arms", "unbuilt-variant",
 		"forwarding-func", "lone-provider", "mode-parameter", "stringly-state",
-		"eta-method-value", "test-waits-on-time",
+		"eta-method-value", "test-waits-on-time", "polling-sleep-in-loop",
 		"default-on-failure", "repeated-pure-call", "guard-the-type-proves",
-		"repeated-guard",
+		"repeated-guard", "stringly-error-branch",
 		"cause-dropped", "failure-as-variant", "vacuous-test", "parameter-clump",
 		"constant-argument", "long-parameter-list",
 		"derived-field", "option-fields-follow-variant", "constant-restated",
 		"repeated-case",
-		"self-assignment", "sign-decided-comparison", "wire-key-quote",
+		"self-assignment", "sign-decided-comparison", "wire-key-quote", "prefer-option-combinator",
 	},
 	Layout: []string{
 		"with-at-entry", "concept-file-names", "file-name-case",
@@ -245,11 +254,18 @@ func PresetRuleNames(name string) ([]string, bool) {
 	}
 }
 
-test RegistryHasAll73BuiltinsAnd7Presets {
+test RegistryBuiltinsAndPresetsAreConsistent {
 	let mut codes = Map[string, bool]{}
+	let mut names = Map[string, bool]{}
 	for r in allRulesList {
 		assert ValidKebabName(r.Name)
 		assert r.Instead != ""
+		match names.Get(r.Name) {
+		case option.Some:
+			assert false
+		case option.None:
+			names[r.Name] = true
+		}
 		match codes.Get(r.Code) {
 		case option.Some:
 			assert false

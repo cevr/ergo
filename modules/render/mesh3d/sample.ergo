@@ -1,0 +1,213 @@
+// Exact integer texture sampling and Lambert shading over
+// premultiplied RGBA8 textures: Q16.16 coordinates, Q8 blend
+// weights, no floating point anywhere.
+
+func clampInt(v int, lo int, hi int) int {
+	if v < lo { lo } else if v > hi { hi } else { v }
+}
+
+func wrapCoord(u int, size int, wrap Wrap) int {
+	match wrap {
+	case Repeat:
+		posMod(u, size*65536)
+	case ClampToEdge:
+		clampInt(u, 0, size*65536-1)
+	}
+}
+
+func wrapIndex(i int, size int, wrap Wrap) int {
+	match wrap {
+	case Repeat:
+		posMod(i, size)
+	case ClampToEdge:
+		clampInt(i, 0, size-1)
+	}
+}
+
+func floorDiv(a int, b int) int {
+	let q = a / b
+	if a%b != 0 && a < 0 { q - 1 } else { q }
+}
+
+func texelAt(tex Texture, x int, y int) RGBA {
+	let o = (y*tex.Width + x) * 4
+	RGBA{R: int(tex.Pix[o]), G: int(tex.Pix[o+1]), B: int(tex.Pix[o+2]), A: int(tex.Pix[o+3])}
+}
+
+func blend(w00 int, w10 int, w01 int, w11 int, c00 int, c10 int, c01 int, c11 int) int {
+	(w00*c00 + w10*c10 + w01*c01 + w11*c11 + 32768) >> 16
+}
+
+// Sample is tex at Q16.16 (uQ16, vQ16) under filter and wrap.
+// Nearest takes texel (uCoord*Width)>>16 after wrapping or clamping
+// the coordinate. Bilinear is half-texel centred: sx = uQ16*Width -
+// 32768, the fractional part in Q8 weights wx0 = 256-fx and wx1 = fx
+// summing to 256 per axis, every channel blended as
+// (w00*c00 + w10*c10 + w01*c01 + w11*c11 + 32768) >> 16. A texture
+// whose Pix is not its shape's size samples as transparent black.
+func Sample(tex Texture, uQ16 int, vQ16 int, filter Filter, wrap Wrap) RGBA {
+	if tex.Width < 1 || tex.Height < 1 || tex.Pix.Len() < 4*tex.Width*tex.Height {
+		return RGBA{R: 0, G: 0, B: 0, A: 0}
+	}
+	let u = wrapCoord(uQ16, tex.Width, wrap)
+	let v = wrapCoord(vQ16, tex.Height, wrap)
+	match filter {
+	case Nearest:
+		let x = clampInt((u*tex.Width)>>16, 0, tex.Width-1)
+		let y = clampInt((v*tex.Height)>>16, 0, tex.Height-1)
+		texelAt(tex, x, y)
+	case Bilinear:
+		let sx = u*tex.Width - 32768
+		let sy = v*tex.Height - 32768
+		let x0 = floorDiv(sx, 65536)
+		let y0 = floorDiv(sy, 65536)
+		let fx = (sx - x0*65536) >> 8
+		let fy = (sy - y0*65536) >> 8
+		let wx0 = 256 - fx
+		let wx1 = fx
+		let wy0 = 256 - fy
+		let wy1 = fy
+		let xi0 = wrapIndex(x0, tex.Width, wrap)
+		let xi1 = wrapIndex(x0+1, tex.Width, wrap)
+		let yi0 = wrapIndex(y0, tex.Height, wrap)
+		let yi1 = wrapIndex(y0+1, tex.Height, wrap)
+		let c00 = texelAt(tex, xi0, yi0)
+		let c10 = texelAt(tex, xi1, yi0)
+		let c01 = texelAt(tex, xi0, yi1)
+		let c11 = texelAt(tex, xi1, yi1)
+		let w00 = wx0 * wy0
+		let w10 = wx1 * wy0
+		let w01 = wx0 * wy1
+		let w11 = wx1 * wy1
+		RGBA{
+			R: blend(w00, w10, w01, w11, c00.R, c10.R, c01.R, c11.R),
+			G: blend(w00, w10, w01, w11, c00.G, c10.G, c01.G, c11.G),
+			B: blend(w00, w10, w01, w11, c00.B, c10.B, c01.B, c11.B),
+			A: blend(w00, w10, w01, w11, c00.A, c10.A, c01.A, c11.A),
+		}
+	}
+}
+
+func isqrt(n int) int {
+	if n <= 0 {
+		return 0
+	}
+	let mut x = n
+	let mut y = (x + 1) / 2
+	for y < x {
+		x = y
+		y = (x + n/x) / 2
+	}
+	x
+}
+
+// CosineQ16 is the cosine between n and l in Q16.16, clamped to
+// [-1, 1]; a zero vector has cosine 0.
+func CosineQ16(n Vec3, l Vec3) int {
+	let normN = isqrt(n.X*n.X + n.Y*n.Y + n.Z*n.Z)
+	let normL = isqrt(l.X*l.X + l.Y*l.Y + l.Z*l.Z)
+	if normN == 0 || normL == 0 {
+		return 0
+	}
+	let dot = n.X*l.X + n.Y*l.Y + n.Z*l.Z
+	clampInt((dot*65536)/(normN*normL), -65536, 65536)
+}
+
+func shadeChannel(b int, l int, factorQ16 int) int {
+	let lit = (b*l + 127) / 255
+	clampInt((lit*factorQ16+32768)>>16, 0, 255)
+}
+
+// ShadeLambert is base lit by light at cosineQ16 (the CosineQ16 of
+// the surface normal and the direction to the light, taken against
+// the light's travel direction by the caller): factor starts at
+// ambientQ16 and grows by intensityQ16 times the clamped cosine, the
+// factor clamped to [0, 65536], each channel base times light over
+// 255 scaled by the factor. Alpha is base's alpha, untouched.
+func ShadeLambert(base RGBA, light RGBA, cosineQ16 int, ambientQ16 int, intensityQ16 int) RGBA {
+	let cos = clampInt(cosineQ16, 0, 65536)
+	let amb = clampInt(ambientQ16, 0, 65536)
+	let inten = clampInt(intensityQ16, 0, 65536)
+	let factor = clampInt(amb+((inten*cos)>>16), 0, 65536)
+	RGBA{R: shadeChannel(base.R, light.R, factor), G: shadeChannel(base.G, light.G, factor), B: shadeChannel(base.B, light.B, factor), A: clampInt(base.A, 0, 255)}
+}
+
+func constantTexture(w int, h int, px RGBA) Texture {
+	let mut pix = []byte{}
+	for _ in 0..w*h {
+		pix = pix.Append(byte(px.R))
+		pix = pix.Append(byte(px.G))
+		pix = pix.Append(byte(px.B))
+		pix = pix.Append(byte(px.A))
+	}
+	Texture{Width: w, Height: h, Pix: pix}
+}
+
+func patternTexture(w int, h int, seed int) Texture {
+	let mut pix = []byte{}
+	for y in 0..h {
+		for x in 0..w {
+			pix = pix.Append(byte(chanOf(seed + x*37 + y*17)))
+			pix = pix.Append(byte(chanOf(seed*3 + x*91 + y*53)))
+			pix = pix.Append(byte(chanOf(seed*7 + x*53 + y*29)))
+			pix = pix.Append(255)
+		}
+	}
+	Texture{Width: w, Height: h, Pix: pix}
+}
+
+// ConstantTextureIsFilterAndUvInvariant: a texture whose every texel
+// is one colour samples as that colour at every coordinate, under
+// either filter and either wrap, because the weights sum to 65536
+// and the rounding term is below one unit.
+law ConstantTextureIsFilterAndUvInvariant(a int, b int, c int, u int, v int) {
+	let px = RGBA{R: chanOf(c), G: chanOf(a + b), B: chanOf(b + c), A: chanOf(a + c)}
+	let tex = constantTexture(posMod(a, 4)+1, posMod(b, 4)+1, px)
+	for f in filtersAll() {
+		for wmode in wrapsAll() {
+			if Sample(tex, u, v, f, wmode) != px {
+				return false
+			}
+		}
+	}
+	true
+}
+
+// BilinearMatchesNearestAtTexelCenters: at a texel centre the blend
+// fraction is zero, so Bilinear returns that texel, as Nearest does,
+// under either wrap. Sizes are powers of two so centres are exact
+// in Q16.16.
+law BilinearMatchesNearestAtTexelCenters(seed int, pickU int, pickV int) {
+	let sizes = []int{1, 2, 4, 8}
+	let w = sizes[posMod(seed, 4)]
+	let h = sizes[posMod(pickV, 4)]
+	let tex = patternTexture(w, h, seed)
+	let i = posMod(pickU, w)
+	let j = posMod(pickV, h)
+	let u = (i*65536 + 32768) / w
+	let v = (j*65536 + 32768) / h
+	let centre = texelAt(tex, i, j)
+	for wmode in wrapsAll() {
+		if Sample(tex, u, v, Bilinear, wmode) != centre {
+			return false
+		}
+		if Sample(tex, u, v, Nearest, wmode) != centre {
+			return false
+		}
+	}
+	true
+}
+
+// LambertMonotoneInCosineAndBounded: shading never leaves the byte
+// range, and a larger cosine never darkens a channel.
+law LambertMonotoneInCosineAndBounded(a int, b int, c int, d int, e int, f int) {
+	let base = RGBA{R: chanOf(a), G: chanOf(b), B: chanOf(c), A: 255}
+	let light = RGBA{R: chanOf(d), G: chanOf(e), B: chanOf(f), A: 255}
+	let amb = posMod(a+b, 3) * 32768
+	let inten = posMod(c+d, 3) * 32768
+	let cos0 = posMod(e, 131072) - 65536
+	let cos1 = cos0 + posMod(f, 70000)
+	let lo = ShadeLambert(base, light, cos0, amb, inten)
+	let hi = ShadeLambert(base, light, cos1, amb, inten)
+	lo.R >= 0 && lo.R <= 255 && lo.G >= 0 && lo.G <= 255 && lo.B >= 0 && lo.B <= 255 && lo.R <= hi.R && lo.G <= hi.G && lo.B <= hi.B
+}

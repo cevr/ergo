@@ -1,0 +1,24 @@
+{
+  "about": "tz mutants and their Ergo killers (or gaps).",
+  "mutants": [
+    {
+      "name": "t3-resolve-lists-changes",
+      "origin": "wf10 std-spike T3",
+      "file": "std/tz/resolve.ergo",
+      "from": "\t\tmore = b > from\n",
+      "to": "\t\tmore = len(changes(z, from, hi, true)) > 0\n",
+      "rule": "stdlib.md tz 5: Resolve walks its window's changes one at a time and allocates nothing but its result.",
+      "killers": [],
+      "gap": "On the Ergo build the mutant measures 0 heap allocations, as the unmutated Resolve does, so an allocation test cannot see it; a work counter the code exposes would. It is not equivalent: it still does the listing's work."
+    },
+    {
+      "name": "t3-resolve-concats-changes",
+      "origin": "OFF-GO-STD-TZ-STD-TZ-ALLOCS round 2 (ruling 28)",
+      "file": "std/tz/resolve.ergo",
+      "from": "\t\tmore = b > from\n",
+      "to": "\t\tmore = len(core.Concat(changes(z, from, hi, true), changes(z, from, hi, true))) > 0\n",
+      "rule": "stdlib.md tz 5: Resolve walks its window's changes one at a time and allocates nothing but its result (counted by ResolveAllocatesOnlyItsResult).",
+      "killers": ["std/tz:ResolveAllocatesOnlyItsResult"]
+    }
+  ]
+}

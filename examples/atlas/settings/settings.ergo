@@ -183,22 +183,27 @@ func BuildCapacityFromStatic(raw string) api.HostCapacity fails ConfigError {
 	}
 }
 
-test ConfigParsingAndStaticHost {
-	let p1 = try ParseTopArgs([]string{"--store", ":memory:", "serve", "--http=127.0.0.1:9090"}, []string{"serve"})
-	assert p1.HasStoreFlag && p1.StorePath == ":memory:" && p1.Head == "serve" && p1.HTTPAddr == "127.0.0.1:9090"
-
-	let p2 = try ParseTopArgs([]string{"thread-get", "--store=:memory:", "-thread-id=t1"}, []string{"serve"})
-	assert p2.HasStoreFlag && p2.StorePath == ":memory:" && p2.Head == "" && p2.Rest.Len() == 2
-
-	let nowOpt = try ParseNowEnv(option.Some[string]{Value: "1764145200000"})
-	assert nowOpt == option.Some[int64]{Value: int64(1764145200000)}
-
-	let sample = "{\"status\":{\"cores\":8,\"load\":{\"one\":1.0,\"five\":0.8,\"fifteen\":0.5,\"running\":2,\"entities\":50},\"memory\":{\"totalBytes\":17179869184,\"availableBytes\":10737418240,\"freeBytes\":4294967296,\"usedBytes\":6442450944},\"volumes\":[{\"path\":\"/\",\"totalBytes\":107374182400,\"freeBytes\":53687091200,\"availableBytes\":42949672960,\"usedBytes\":53687091200}]}}"
-	let cap = try BuildCapacityFromStatic(sample)
-	let rep = cap.Measure([]string{"/"}) catch {
-	case api.HostCapacityFailed:
-		assert false
-		return
+// ConfigParsingAndStaticHost: --store P and --store=P, before or after
+// the head, select store P; after a head that names a command, --http A
+// and --http=A set the listen address and leave no rest; a head no command
+// names is the generated CLI's (Head ""), its rest kept. ATLAS_NOW and a
+// wrapped ATLAS_HOST_STATIC are the case host-capacity's.
+law ConfigParsingAndStaticHost(p int where 0 <= p && p <= 99, port int where 1 <= port && port <= 65535, joined bool, after bool, served bool) {
+	let path = "s\(p).db"
+	let addr = "127.0.0.1:\(port)"
+	let store = if joined { []string{"--store=\(path)"} } else { []string{"--store", path} }
+	let http = if joined { []string{"--http=\(addr)"} } else { []string{"--http", addr} }
+	let head = if served { "serve" } else { "thread-get" }
+	let tail = if served { http } else { []string{"-thread-id=t1"} }
+	let args = if after { []string{head}.Concat(store).Concat(tail) } else { store.Concat([]string{head}).Concat(tail) }
+	let parsed = ParseTopArgs(args, []string{"serve"}) catch {
+	case ConfigError:
+		return false
 	}
-	assert rep.Cores == 8 && rep.MemAvailGiB == 10.0 && rep.Volumes.Len() == 1
+	let rest = if served {
+		parsed.Head == "serve" && parsed.HTTPAddr == addr && parsed.Rest.Len() == 0
+	} else {
+		parsed.Head == "" && parsed.Rest.Len() == 2 && parsed.Rest[0] == "thread-get" && parsed.Rest[1] == "-thread-id=t1"
+	}
+	parsed.StorePath == path && parsed.HasStoreFlag && rest
 }

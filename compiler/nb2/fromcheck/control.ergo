@@ -159,8 +159,122 @@ func armInto(pb mut Pb, fb mut Fb, d int, arm dense.ID[syntax.Node]) fails Refus
 	emit(fb, ins(mir.OMove, d, c, -1, -1))
 }
 
+// openJoinArm is one non-diverging arm of an open join (fb.locals[d] < 0):
+// its lowered local v and its wrap trampoline label wrap.
+type openJoinArm { v int, wrap int }
+
+// openJoinUnion finds the unique union containing both a and b (preferring
+// hint when hint >= 0 is a union containing both), or -1 if none/ambiguous.
+func openJoinUnion(pb mut Pb, a int, b int, hint int) int {
+	if a < 0 || b < 0 || a == b {
+		return -1
+	}
+	if hint >= 0 && pb.tab.Types[hint].Kind == mir.KUnion &&
+		slices.Contains(pb.tab.Types[hint].Variants, a) &&
+		slices.Contains(pb.tab.Types[hint].Variants, b) {
+		return hint
+	}
+	let mut found = -1
+	for i, tt in pb.tab.Types {
+		if tt.Kind == mir.KUnion && slices.Contains(tt.Variants, a) && slices.Contains(tt.Variants, b) {
+			if found >= 0 {
+				return -1
+			}
+			found = i
+		}
+	}
+	found
+}
+
+// openJoinType computes the joined mir type across non-diverging open-join
+// arms, widening a variant to its enclosing union (or sibling variants to
+// their enclosing union) when later arms require it.
+func openJoinType(pb mut Pb, fb mut Fb, arms []openJoinArm, hint int) int {
+	if arms.Len() == 0 {
+		return mir.TUnit
+	}
+	let mut jt = fb.locals[arms[0].v]
+	for i in 1..arms.Len() {
+		let t = fb.locals[arms[i].v]
+		if t == jt {
+			continue
+		}
+		let w = widerOf(pb, jt, t)
+		if w >= 0 {
+			jt = w
+			continue
+		}
+		let u = openJoinUnion(pb, jt, t, hint)
+		if u >= 0 {
+			jt = u
+			continue
+		}
+		for j in i..arms.Len() {
+			let cand = fb.locals[arms[j].v]
+			if widerOf(pb, cand, jt) >= 0 && widerOf(pb, cand, t) >= 0 {
+				jt = cand
+				break
+			}
+		}
+	}
+	if jt < 0 { mir.TUnit } else { jt }
+}
+
+// openJoinEmit sets d's joined type from arms, emits each arm's wrap
+// trampoline (coercing v_i to jt and moving into d before jumping to end),
+// and places end.
+func openJoinEmit(pb mut Pb, fb mut Fb, d int, arms []openJoinArm, hint int, end int) fails Refused {
+	let jt = openJoinType(pb, fb, arms, hint)
+	fb.locals[d] = jt
+	for a in arms {
+		label(fb, a.wrap)
+		if jt != mir.TUnit {
+			let c = try coerce(pb, fb, a.v, jt)
+			emit(fb, ins(mir.OMove, d, c, -1, -1))
+		}
+		jump(fb, end)
+	}
+	label(fb, end)
+}
+
+func ifValueOpen(pb mut Pb, fb mut Fb, is syntax.IfStmt, d int) int fails Refused {
+	let c = try exprTo(pb, fb, is.Cond, mir.TBool)
+	let th = newLabel(fb)
+	let el = newLabel(fb)
+	let end = newLabel(fb)
+	let mut arms = []openJoinArm{}
+	emit(fb, ins(mir.OBranch, -1, c, th, el))
+	label(fb, th)
+	let vTh = try valueOf(pb, fb, is.Body, -1)
+	if !diverged(fb) {
+		let wTh = newLabel(fb)
+		arms = arms.Append(openJoinArm{v: vTh, wrap: wTh})
+		jump(fb, wTh)
+	}
+	label(fb, el)
+	match dense.Unpack(is.Else) {
+	case option.Some as e:
+		let vEl = try valueOf(pb, fb, e.Value, -1)
+		if !diverged(fb) {
+			let wEl = newLabel(fb)
+			arms = arms.Append(openJoinArm{v: vEl, wrap: wEl})
+			jump(fb, wEl)
+		}
+	case option.None:
+		if arms.Len() > 0 && fb.locals[arms[0].v] != mir.TUnit {
+			return refuse("if: a value with no else")
+		}
+		jump(fb, end)
+	}
+	try openJoinEmit(pb, fb, d, arms, -1, end)
+	d
+}
+
 func ifValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], is syntax.IfStmt, want int) int fails Refused {
 	let d = try joinLocal(pb, fb, n, want)
+	if fb.locals[d] < 0 {
+		return try ifValueOpen(pb, fb, is, d)
+	}
 	let c = try exprTo(pb, fb, is.Cond, mir.TBool)
 	let th = newLabel(fb)
 	let el = newLabel(fb)
@@ -199,9 +313,19 @@ func discardedWant(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node]) int fails Refu
 	}
 }
 
+// nodePos is n's source position in the file fb lowers: its Def (the
+// function's), the file's base name, and the line and byte column n
+// starts at. It is the row every instruction emitted from that statement
+// or expression carries (Fb.curPos, mir.Func.CodePos).
+func nodePos(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) mir.Pos fails Refused {
+	try declPos(pb, fb.pkg, fb.file, n, fb.pos.Def)
+}
+
 // stmt lowers the statement n, for its effect.
 func stmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) fails Refused {
 	let tr = (try parsedOf(pb, fb)).Tree
+	let np = try nodePos(pb, fb, n)
+	fb.curPos = np
 	match syntax.ViewOf(tr, n) {
 	case syntax.BlockStmt as b:
 		for i in 0..syntax.Len(b.List) {
@@ -373,6 +497,15 @@ func blockClosers(pb mut Pb, fb mut Fb, block dense.ID[syntax.Node]) []int fails
 			}
 			match try closerClose(pb, fb.locals[l]) {
 			case option.None:
+				// A queue of Closer values is a resource too (R1, R13): its
+				// block drains it when every use lends it.
+				match try queueCloser(pb, fb.locals[l]) {
+				case option.Some:
+					if try localLent(pb, fb, block, pn) {
+						out = out.Append(l)
+					}
+				case option.None:
+				}
 				continue
 			case option.Some:
 			}
@@ -425,6 +558,71 @@ func localReadOnly(pb mut Pb, fb mut Fb, pn dense.ID[store.PNode]) bool fails Re
 	true
 }
 
+// localLent is whether every use of the binding of block whose
+// declaration name has row pn lends it: the receiver of a method call
+// (q.Push(v), q.End()), outside every function literal (a capture may
+// outlive the block). A use the walk cannot prove a lend is a no.
+func localLent(pb mut Pb, fb mut Fb, block dense.ID[syntax.Node], pn dense.ID[store.PNode]) bool fails Refused {
+	let d = try typedOf(pb, fb)
+	let tr = (try parsedOf(pb, fb)).Tree
+	let mut stack = []dense.ID[syntax.Node]{block}
+	let mut inLit = []bool{false}
+	for stack.Len() > 0 {
+		let x = stack[stack.Len()-1]
+		let lit = inLit[inLit.Len()-1]
+		stack = stack[0 : stack.Len()-1]
+		inLit = inLit[0 : inLit.Len()-1]
+		match syntax.ViewOf(tr, x) {
+		case syntax.Name:
+			match bind.ResolutionOf(d.K.U, d.K.Ps, try pnode(pb, fb, x)) {
+			case bind.Declared as dc:
+				if dense.Index(dc.At) == dense.Index(pn) && (lit || !(try receiverUse(pb, fb, x))) {
+					return false
+				}
+			case _:
+			}
+		case _:
+		}
+		let under = lit || syntax.KindOf(tr, x) == syntax.KFuncLit
+		for kid in syntax.Children(tr, x, []uint32{}) {
+			stack = stack.Append(syntax.NodeAt(tr, int(kid)))
+			inLit = inLit.Append(under)
+		}
+	}
+	true
+}
+
+// receiverUse is whether the name x is the receiver of a method call: the
+// X of a selector that is a call's function.
+func receiverUse(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node]) bool fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let par = match try parentOf(pb, fb, x) {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	match syntax.ViewOf(tr, par) {
+	case syntax.SelectorExpr as se:
+		if se.X != x {
+			return false
+		}
+	case _:
+		return false
+	}
+	match try parentOf(pb, fb, par) {
+	case option.Some as gp:
+		match syntax.ViewOf(tr, gp.Value) {
+		case syntax.CallExpr as ce:
+			ce.Fun == par
+		case _:
+			false
+		}
+	case option.None:
+		false
+	}
+}
+
 // readOnlyUse is whether the name x is read: the X of a field selector
 // that is no call's function.
 func readOnlyUse(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node]) bool fails Refused {
@@ -470,15 +668,62 @@ func closeOwned(pb mut Pb, fb mut Fb, block dense.ID[syntax.Node]) fails Refused
 		let l = ls[i]
 		match try closerClose(pb, fb.locals[l]) {
 		case option.Some as c:
-			let r = try funcRef(pb, c.Value.pkg, c.Value.fn, []int{})
-			let cd = try typedAt(pb, c.Value.pkg)
-			let ops = store.OperandsOf(cd.S, cd.K.Fns[c.Value.fn].Sig)
-			let caps = try capArgs(pb, fb, ops[ops.Len()-1], []dense.ID[store.TKey]{}) // the release's needs are the caller's (R5)
-			let u = newLocal(fb, mir.TUnit)
-			emit(fb, mir.Ins{..ins(mir.OCall, u, r, -1, -1), Xs: []int{l}.Concat(caps)})
+			try callClose(pb, fb, c.Value, l)
 		case option.None:
+			match try queueCloser(pb, fb.locals[l]) {
+			case option.Some as c:
+				try drainQueue(pb, fb, c.Value, l)
+			case option.None:
+			}
 		}
 	}
+	try contextWithEnd(pb, fb, block) // a with of a context value restores its chain (context.ergo)
+}
+
+// callClose emits c's Close of the local l; its needs are the caller's (R5).
+func callClose(pb mut Pb, fb mut Fb, c closerCall, l int) fails Refused {
+	let r = try funcRef(pb, c.pkg, c.fn, []int{})
+	let cd = try typedAt(pb, c.pkg)
+	let ops = store.OperandsOf(cd.S, cd.K.Fns[c.fn].Sig)
+	let caps = try capArgs(pb, fb, ops[ops.Len()-1], []dense.ID[store.TKey]{})
+	let u = newLocal(fb, mir.TUnit)
+	emit(fb, mir.Ins{..ins(mir.OCall, u, r, -1, -1), Xs: []int{l}.Concat(caps)})
+}
+
+// queueCloser is the Close of the elements of t when t is a Queue (not an
+// OpenQueue, which keeps nothing: it includes no Keeping) of Closer
+// records, none for any other type.
+func queueCloser(pb mut Pb, t int) option.Option[closerCall] fails Refused {
+	let tt = pb.tab.Types[t]
+	if tt.Kind != mir.KHandle || !strings.HasPrefix(tt.Name, "queue:") {
+		return option.None
+	}
+	try closerClose(pb, tt.Elem)
+}
+
+// drainQueue emits the release of the queue q whose elements c closes,
+// the Go route's (lower/release.go, d.Drain): Drain ends admission and
+// gives the values left, oldest first; each is closed, last entered first.
+func drainQueue(pb mut Pb, fb mut Fb, c closerCall, q int) fails Refused {
+	let e = pb.tab.Types[fb.locals[q]].Elem
+	let left = newLocal(fb, mir.SliceOf(&pb.tab, e))
+	emit(fb, mir.Ins{..ins(mir.OExt, left, -1, -1, -1), Xs: []int{q}, S: "ergo_queue_drain"})
+	let i = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OLen, i, left, -1, -1))
+	let top = newLabel(fb)
+	let body = newLabel(fb)
+	let end = newLabel(fb)
+	label(fb, top)
+	emit(fb, ins(mir.OBranch, -1, cmpTo(fb, i, constInt(fb, mir.TInt, 0), mir.BGt), body, end))
+	label(fb, body)
+	let j = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OBin, j, i, constInt(fb, mir.TInt, 1), mir.BSub))
+	emit(fb, ins(mir.OMove, i, j, -1, -1))
+	let x = newLocal(fb, e)
+	emit(fb, ins(mir.OIndex, x, left, i, -1))
+	try callClose(pb, fb, c, x)
+	jump(fb, top)
+	label(fb, end)
 }
 
 // closeEnclosing emits what the blocks that a return or fail at site
@@ -657,6 +902,10 @@ func assertStmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], x dense.ID[syntax
 	let base = file[strings.LastIndex(file, "/")+1 : file.Len()]
 	let head = what + " at \(base):\(pos.Line):\(pos.Column): " + src[syntax.NodePos(try parsedOf(pb, fb), x):syntax.NodeEnd(try parsedOf(pb, fb), x)]
 	let cmp = try shownCompare(pb, fb, x)
+	if fb.harnessFail >= 0 && fb.failset.Len() == 1 && fb.failset[0] == fb.harnessFail {
+		try harnessedAssert(pb, fb, n, x, head, cmp)
+		return
+	}
 	let ok = newLabel(fb)
 	let bad = newLabel(fb)
 	match cmp {
@@ -790,8 +1039,10 @@ func cat(fb mut Fb, a int, b int) int {
 }
 
 // litText is the Ergo literal of the value l, as the Go route's harness
-// writes an operand (literal.go litExpr): an integer's digits, a bool, a
-// string quoted by strconv.Quote, a record as T{F: v, …}.
+// writes an operand (literal.go litExpr): an integer's digits, a float's
+// literal, a bool, a string quoted by strconv.Quote, a slice as
+// []E{e0, e1, …}, a tuple as (e0, e1, …), a record as T{F: v, …}, a
+// union as its variant's literal.
 func litText(pb mut Pb, fb mut Fb, l int) int fails Refused {
 	let t = pb.tab.Types[fb.locals[l]]
 	if t.Name == "duration" {
@@ -799,6 +1050,9 @@ func litText(pb mut Pb, fb mut Fb, l int) int fails Refused {
 	}
 	if t.Kind == mir.KInt || t.Kind == mir.KUint || t.Kind == mir.KBool {
 		return try textOf(pb, fb, l)
+	}
+	if t.Kind == mir.KFloat {
+		return try floatLitText(pb, fb, l, t.Width)
 	}
 	if t.Kind == mir.KString {
 		let at = try pkgIndex(pb, "strconv")
@@ -809,6 +1063,42 @@ func litText(pb mut Pb, fb mut Fb, l int) int fails Refused {
 	}
 	if t.Kind == mir.KSlice {
 		return try sliceLitText(pb, fb, l, t)
+	}
+	// A union: its variant's literal, as the Go route's type switch names
+	// the member a row value holds (literal.go litExpr, *check.Union); the
+	// tag says which variant the value is.
+	if t.Kind == mir.KUnion && t.Variants.Len() > 0 {
+		let tag = newLocal(fb, mir.TInt)
+		emit(fb, ins(mir.OTag, tag, l, -1, -1))
+		let s = newLocal(fb, mir.TString)
+		emit(fb, ins(mir.OMove, s, constStr(pb, fb, ""), -1, -1))
+		let end = newLabel(fb)
+		for i, vt in t.Variants {
+			let miss = newLabel(fb)
+			try tagIs(fb, tag, i, miss)
+			let p = newLocal(fb, vt)
+			emit(fb, ins(mir.OPayload, p, l, -1, -1))
+			emit(fb, ins(mir.OMove, s, try litText(pb, fb, p), -1, -1))
+			jump(fb, end)
+			label(fb, miss)
+		}
+		emit(fb, ins(mir.ODefect, -1, strIndex(pb, "nb2: assert: a union value with no variant"), -1, -1))
+		label(fb, end)
+		return s
+	}
+	// A tuple: its elements' literals in field order inside parentheses,
+	// as the Go route writes them (literal.go litExpr, tuple case).
+	if t.Kind == mir.KTuple {
+		let mut s = constStr(pb, fb, "(")
+		for i, f in t.Fields {
+			let v = newLocal(fb, f.T)
+			emit(fb, ins(mir.OField, v, l, i, -1))
+			if i > 0 {
+				s = cat(fb, s, constStr(pb, fb, ", "))
+			}
+			s = cat(fb, s, try litText(pb, fb, v))
+		}
+		return cat(fb, s, constStr(pb, fb, ")"))
 	}
 	// A record of this package and no type arguments: the Go route names an
 	// imported or generic one with its package and arguments.
@@ -826,6 +1116,58 @@ func litText(pb mut Pb, fb mut Fb, l int) int fails Refused {
 		return cat(fb, s, constStr(pb, fb, "}"))
 	}
 	refuse("assert: an operand of \(t.Name), whose literal nb2 does not write yet")
+}
+
+// floatLitText is the Ergo float literal of l, as the Go route's harness
+// writes an operand (literal.go litExpr, $LitFloat): floatText's shortest
+// round-trip text, with ".0" appended when it holds no '.', 'e', 'E', 'n'
+// or 'N' — so 2 writes "2.0", 1.5 stays "1.5", 1e+20 stays, and NaN and
+// the infinities keep their names. The five bytes are compared here, so a
+// program asserting on a float needs no strings import.
+func floatLitText(pb mut Pb, fb mut Fb, l int, width int) int fails Refused {
+	let raw = try floatText(pb, fb, l, width)
+	let res = newLocal(fb, mir.TString)
+	emit(fb, ins(mir.OMove, res, raw, -1, -1))
+	let bt = mir.Int(&pb.tab, 1, false)
+	let n = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OLen, n, raw, -1, -1))
+	let i = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OMove, i, constInt(fb, mir.TInt, 0), -1, -1))
+	let mark = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OMove, mark, constInt(fb, mir.TInt, 0), -1, -1))
+	let top = newLabel(fb)
+	let body = newLabel(fb)
+	let end = newLabel(fb)
+	label(fb, top)
+	let more = newLocal(fb, mir.TBool)
+	emit(fb, ins(mir.OBin, more, i, n, mir.BLt))
+	emit(fb, ins(mir.OBranch, -1, more, body, end))
+	label(fb, body)
+	let b = newLocal(fb, bt)
+	emit(fb, ins(mir.OIndex, b, raw, i, -1))
+	for ch in []int{46, 69, 78, 101, 110} {
+		let hit = newLocal(fb, mir.TBool)
+		emit(fb, ins(mir.OBin, hit, b, constInt(fb, bt, ch), mir.BEq))
+		let yes = newLabel(fb)
+		let next = newLabel(fb)
+		emit(fb, ins(mir.OBranch, -1, hit, yes, next))
+		label(fb, yes)
+		emit(fb, ins(mir.OMove, mark, constInt(fb, mir.TInt, 1), -1, -1))
+		jump(fb, next)
+		label(fb, next)
+	}
+	emit(fb, ins(mir.OBin, i, i, constInt(fb, mir.TInt, 1), mir.BAdd))
+	jump(fb, top)
+	label(fb, end)
+	let plain = newLocal(fb, mir.TBool)
+	emit(fb, ins(mir.OBin, plain, mark, constInt(fb, mir.TInt, 0), mir.BEq))
+	let add = newLabel(fb)
+	let done = newLabel(fb)
+	emit(fb, ins(mir.OBranch, -1, plain, add, done))
+	label(fb, add)
+	emit(fb, ins(mir.OMove, res, cat(fb, raw, constStr(pb, fb, ".0")), -1, -1))
+	label(fb, done)
+	res
 }
 
 // durationLitText is the literal of the duration l, as the Go route's
@@ -895,18 +1237,41 @@ func itoaOf(fb mut Fb, n int) int {
 	d
 }
 
+// litElemSpelling is the Ergo spelling of the slice element type t, as
+// the Go route's ergoType writes it: a basic's name, a nested slice as
+// []E, and a record or union of this package by its name. An imported or
+// generic element is named with its package and arguments, which nb2 does
+// not write yet.
+func litElemSpelling(pb mut Pb, fb mut Fb, t int) string fails Refused {
+	let e = pb.tab.Types[t]
+	if e.Kind == mir.KSlice {
+		return "[]" + try litElemSpelling(pb, fb, e.Elem)
+	}
+	if e.Kind == mir.KTuple {
+		let mut s = "("
+		for i, f in e.Fields {
+			if i > 0 {
+				s = s + ", "
+			}
+			s = s + try litElemSpelling(pb, fb, f.T)
+		}
+		return s + ")"
+	}
+	if e.Kind == mir.KInt || e.Kind == mir.KUint || e.Kind == mir.KFloat || e.Name == "string" || e.Name == "bool" {
+		return e.Name
+	}
+	if (e.Kind == mir.KRecord || e.Kind == mir.KUnion) && e.Name != "" && e.Key == pb.paths[fb.pkg]+"."+e.Name {
+		return e.Name
+	}
+	return refuse("assert: a slice of \(e.Name), whose literal nb2 does not write yet")
+}
+
 // sliceLitText is the literal of the slice l of type t, as the Go route
 // writes it: []E{e0, e1, …}, each element's literal (litText), E the
 // element type's Ergo spelling.
 func sliceLitText(pb mut Pb, fb mut Fb, l int, t mir.Type) int fails Refused {
-	let e = pb.tab.Types[t.Elem]
-	let own = e.Kind == mir.KRecord && e.Key == pb.paths[fb.pkg]+"."+e.Name
-	let basic = e.Name == "int" || e.Name == "string" || e.Name == "bool"
-	if !own && !basic {
-		return refuse("assert: a slice of \(e.Name), whose literal nb2 does not write yet")
-	}
 	let s = newLocal(fb, mir.TString)
-	emit(fb, ins(mir.OMove, s, constStr(pb, fb, "[]"+e.Name+"{"), -1, -1))
+	emit(fb, ins(mir.OMove, s, constStr(pb, fb, "[]"+try litElemSpelling(pb, fb, t.Elem)+"{"), -1, -1))
 	let sep = newLocal(fb, mir.TString)
 	emit(fb, ins(mir.OMove, sep, constStr(pb, fb, ""), -1, -1))
 	let n = newLocal(fb, mir.TInt)
@@ -1130,18 +1495,21 @@ func assign(pb mut Pb, fb mut Fb, a syntax.AssignStmt) fails Refused {
 	let tr = (try parsedOf(pb, fb)).Tree
 	let tk = syntax.TokKind(try parsedOf(pb, fb), a.Tok)
 	let op = if tk == syntax.Assign { 0 } else { binOp(tk) }
-	match syntax.ViewOf(tr, a.Lhs) {
+	// A parenthesized target, (*list) = ..., is its inner place (Go's
+	// ast.Unparen): lower it as that place.
+	let lhs = try unparen(pb, fb, a.Lhs)
+	match syntax.ViewOf(tr, lhs) {
 	case syntax.Name:
-		if try text(pb, fb, a.Lhs) == "_" {
+		if try text(pb, fb, lhs) == "_" {
 			let _ = try lowerExpr(pb, fb, a.Rhs, -1)
 			return
 		}
 		let mark = fb.backs.Len()
-		try assignLocal(pb, fb, try varOf(pb, fb, a.Lhs), a.Rhs, op)
+		try assignLocal(pb, fb, try varOf(pb, fb, lhs), a.Rhs, op)
 		storeBacks(fb, mark)
 	case syntax.StarExpr:
 		let mark = fb.backs.Len()
-		try assignLocal(pb, fb, try placeRead(pb, fb, a.Lhs), a.Rhs, op)
+		try assignLocal(pb, fb, try placeRead(pb, fb, lhs), a.Rhs, op)
 		storeBacks(fb, mark)
 	case syntax.SelectorExpr as se:
 		let mark = fb.backs.Len()
@@ -1149,7 +1517,7 @@ func assign(pb mut Pb, fb mut Fb, a syntax.AssignStmt) fails Refused {
 		let fi = try fieldIndex(pb, fb, fb.locals[base], try text(pb, fb, se.Sel))
 		let ft = pb.tab.Types[fb.locals[base]].Fields[fi].T
 		if op == 0 {
-			fb.take = take{node: (try selfUpdate(pb, fb, a.Lhs, a.Rhs)), base: base, field: fi, cur: -1}
+			fb.take = take{node: (try selfUpdate(pb, fb, lhs, a.Rhs)), base: base, field: fi, cur: -1}
 		}
 		let mut v = try exprTo(pb, fb, a.Rhs, ft)
 		takeOut(fb, mark, v)
@@ -1827,7 +2195,11 @@ func bindName(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], l int) fails Refuse
 	}
 }
 
-func lowerMemProg(src string) mir.Program fails Refused {
+func lowerMemProg(src string) mir.Program fails Refused { try lowerMemEntry(src, "Main") }
+
+// lowerMemEntry is lowerMemProg for the entry function named entry, which a
+// test declaration names too.
+func lowerMemEntry(src string, entry string) mir.Program fails Refused {
 	let mem = fstest.NewMemory()
 	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return Refused{"mkdir /m"} }
 	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return Refused{"write ergo.mod"} }
@@ -1838,7 +2210,7 @@ func lowerMemProg(src string) mir.Program fails Refused {
 		if !r.Checked {
 			return Refused{if r.Diagnostics.Len() > 0 { "check: " + r.Diagnostics[0].Message } else { "not checked" }}
 		}
-		try Program(p, "m", "Main", []nativert.Row{})
+		try Program(p, "m", entry, []nativert.Row{})
 	}
 }
 
@@ -1907,4 +2279,71 @@ test LetZeroArray {
 		"func Main(argc int) int {\n\tlet xs = [0]int{}\n\tlet mut n = argc\n\tfor x in xs {\n\t\tn = n + x\n\t}\n\tn\n}\n",
 		1,
 	) == ""
+}
+
+let tryInTestSrc = "type E { N int }\n\nfunc boom(n int) int fails E {\n\tif n > 0 {\n\t\tfail E{N: n}\n\t}\n\tn\n}\n\ntest TryInBody {\n\tlet v = try boom(3)\n\tassert v == 0\n}\n"
+
+// TryInTestDeclEscapes: an uncaught try in a test declaration's body was
+// refused "try: failure E is not in the function's fails row", one of the
+// self-build's 26 such refusals (compiler/objfmt's
+// DecodeAndLinkUnalignedElfSectionOffset among them): only a law's body had
+// an open failure set. A test's body is a failure target too (testexec), so
+// the escaping failure joins the test's fails row and the interpreter
+// returns it (Go's test body returns the error, and the harness reports
+// FAIL).
+law TryInTestDeclEscapes() {
+	let p = lowerMemEntry(tryInTestSrc, "TryInBody") catch {
+	case Refused:
+		return false
+	}
+	let mut m = interp.New(p, 100000)
+	let res = interp.Run(&m, []interp.V{})
+	if res.Kind != interp.RFail || res.Fail < 0 {
+		return false
+	}
+	p.Types.Types[p.Funcs[p.Entry].Fails[res.Fail]].Name == "E"
+}
+
+// harnessedAssert is assert x in a test that runs under a harness
+// (bindTestHarness), as the Go route rewrites it (check harness.go
+// rewriteHarnessed): when x is false the body fails with the harness's
+// F{Message: head}, the message adding ": left L, right R" for a shown
+// comparison. A shown comparison's operands are read once, left to
+// right, before it compares them (the rewrite's hidden locals): an
+// operand may draw, and a second read would draw again.
+func harnessedAssert(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], x dense.ID[syntax.Node], head string, cmp option.Option[syntax.BinaryExpr]) fails Refused {
+	let ok = newLabel(fb)
+	let bad = newLabel(fb)
+	let mut msg = -1
+	match cmp {
+	case option.Some as b:
+		let xt = try optType(pb, fb, b.Value.X)
+		let yt = try optType(pb, fb, b.Value.Y)
+		let l = try exprTo(pb, fb, b.Value.X, if xt >= 0 { xt } else { yt })
+		let r = try exprTo(pb, fb, b.Value.Y, if yt >= 0 { yt } else { fb.locals[l] })
+		if fb.locals[l] != fb.locals[r] || pb.tab.Types[fb.locals[l]].Kind == mir.KUnion {
+			return refuse("assert: a harnessed test's comparison of \(pb.tab.Types[fb.locals[l]].Name) and \(pb.tab.Types[fb.locals[r]].Name)")
+		}
+		if pb.tab.Types[fb.locals[l]].Kind == mir.KString {
+			try refuseMultiline(pb, fb, l, r)
+		}
+		let c = newLocal(fb, mir.TBool)
+		emit(fb, ins(mir.OBin, c, l, r, binOp(syntax.TokKind(try parsedOf(pb, fb), b.Value.Op))))
+		emit(fb, ins(mir.OBranch, -1, c, ok, bad))
+		label(fb, bad)
+		msg = constStr(pb, fb, head+": left ")
+		msg = cat(fb, msg, try litText(pb, fb, l))
+		msg = cat(fb, msg, constStr(pb, fb, ", right "))
+		msg = cat(fb, msg, try litText(pb, fb, r))
+	case option.None:
+		let c = try exprTo(pb, fb, x, mir.TBool)
+		emit(fb, ins(mir.OBranch, -1, c, ok, bad))
+		label(fb, bad)
+		msg = constStr(pb, fb, head)
+	}
+	let f = newLocal(fb, fb.harnessFail)
+	emit(fb, mir.Ins{..ins(mir.ORec, f, -1, -1, -1), Xs: []int{msg}})
+	try closeEnclosing(pb, fb, n) // the blocks the failure leaves release (R5)
+	emit(fb, ins(mir.OFail, -1, f, 0, -1))
+	label(fb, ok)
 }

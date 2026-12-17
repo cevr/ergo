@@ -5,6 +5,7 @@ import option
 import strings
 import toml
 import strconv
+import utf8
 
 // Source is where a value came from, or where Load looked for a key.
 type FromFlag { Name string }
@@ -56,6 +57,27 @@ func DefaultsOf[D wire](d D) Defaults needs wired[D] {
 }
 
 func NoDefaults() Defaults { Defaults{root: option.None} }
+
+// DefaultsRoundTrip: a value's stated defaults are a layer like any
+// other: encoded as a tree and read back by Load, they are the value
+// itself, its unions and lists included.
+law DefaultsRoundTrip(v settings) {
+	let mut texts = utf8.ValidString(v.Name) && utf8.ValidString(v.Server.Host)
+	for t in v.Tags {
+		texts = texts && utf8.ValidString(t)
+	}
+	if !texts {
+		return true
+	}
+	let spec = Spec{Prefix: "", Flags: NoFlags(), Files: []File{}, Defaults: DefaultsOf(v)}
+	let got = with context { Config: NewMemory(Map[string, string]{}, Map[string, string]{}) } {
+		Load[settings](spec)
+	} catch {
+	case _:
+		return false
+	}
+	got == v
+}
 
 // HigherLayerWins: a key that several layers set has the value of the
 // highest: the flag, then the variable, then the file, then the default;
@@ -160,6 +182,22 @@ func Load[T wire](s Spec) T fails Unreadable | Malformed | wired[T] needs Config
 
 func LoadSecret[T wire](s Spec) Redacted[T] fails Unreadable | Malformed | wired[T] needs Config | wired[T] {
 	NewRedacted(try Load[T](s))
+}
+
+// lawSecret is the record LoadSecretRedactsValue loads.
+type lawSecret { Token string }
+
+// LoadSecretRedactsValue: LoadSecret loads the value its defaults layer
+// holds, and Reveal, the one read of a secret, gives exactly it.
+law LoadSecretRedactsValue(raw string) {
+	let spec = Spec{Prefix: "T", Flags: NoFlags(), Files: []File{}, Defaults: DefaultsOf(lawSecret{Token: raw})}
+	let got = with context { Config: NewMemory(Map[string, string]{}, Map[string, string]{}) } {
+		LoadSecret[lawSecret](spec)
+	} catch {
+	case _:
+		return false
+	}
+	got.Reveal() == lawSecret{Token: raw}
 }
 
 func parseFile(f File, text string) node fails Malformed {

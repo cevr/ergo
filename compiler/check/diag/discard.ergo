@@ -397,6 +397,101 @@ law DiscardedConversionAndNamedValueAreRefused(n int) {
 	if errTail || used || shape == 6 { ok && got == 0 } else { ok && got == 1 }
 }
 
+func droppedOf(src string) []Diag {
+	let files = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = expr.Check(&s, k)
+	Dropped(s, k, t, footprint.Of(s, k, t), Map[string, Map[string, bool]]{})
+}
+
+// DiscardedTailCallInDiscardedListIsRefused: a pure call that is the last
+// statement of a list whose value nothing reads (a loop body, the body of
+// a function with no result, or an arm of its final if) has its result
+// discarded, so it is S110. Seed n picks where the call stands and the
+// name it is given.
+law DiscardedTailCallInDiscardedListIsRefused(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let w = m % 3
+	let name = []string{"x", "y"}[m/3%2]
+	let call = "Pure(\(name))"
+	let body = if w == 0 {
+		"for _ in xs {\n\t\t\(call)\n\t}"
+	} else if w == 1 {
+		call
+	} else {
+		"if c {\n\t\t\(call)\n\t} else {\n\t}"
+	}
+	let src = "func Pure(v int) int { v + 1 }\n\nfunc F(c bool, xs []int, x int, y int) {\n\t\(body)\n}\n"
+	let got = droppedOf(src)
+	let mut ok = got.Len() == 1
+	for g in got {
+		ok = ok && g.Code == CodeUnused && g.Message == "the result of Pure is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call"
+	}
+	ok
+}
+
+// DiscardedImpureCalleeResultIsKept: S110 drops a result only when the
+// callee's footprint is empty; a callee that runs a function value has an
+// opaque footprint, so discarding its result is no S110, while the same
+// call to a pure callee is. Seed n picks the callee.
+law DiscardedImpureCalleeResultIsKept(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let impure = m%2 == 0
+	let callee = if impure { "Impure" } else { "Pure" }
+	let src = "func Pure(v int) int { v + 1 }\n\nfunc Impure(v int) int {\n\tlet g = func(y int) int { y }\n\tg(v)\n}\n\nfunc F(x int) int {\n\t\(callee)(x)\n\tx\n}\n"
+	let got = droppedOf(src)
+	let mut ok = got.Len() == (if impure { 0 } else { 1 })
+	for g in got {
+		ok = ok && g.Code == CodeUnused && g.Message == "the result of "+callee+" is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call"
+	}
+	ok
+}
+
+// FailedCallDiscardedResultIsNotAlsoRefused: a call the typer refused for
+// an unsatisfied constraint is already reported, so its discarded result
+// is not also S110; the same call satisfied is S110 when discarded. Seed
+// n picks whether the call satisfies its constraint and the argument.
+law FailedCallDiscardedResultIsNotAlsoRefused(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let valid = m%2 == 1
+	let arg = []string{"x", "y"}[m/2%2]
+	let src = if valid {
+		"func same[T comparable](a T, b T) bool { a == b }\n\nfunc F(x int, y int) int {\n\tsame(\(arg), \(arg))\n\t1\n}\n"
+	} else {
+		"func same[T comparable](a T, b T) bool { a == b }\n\nfunc F(xs []int) int {\n\tsame(xs, xs)\n\t1\n}\n"
+	}
+	let got = droppedOf(src)
+	let mut ok = got.Len() == (if valid { 1 } else { 0 })
+	for g in got {
+		ok = ok && g.Code == CodeUnused && g.Message == "the result of same is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call"
+	}
+	ok
+}
+
+// TailCallThatFailsTheFunctionIsNotDropped: a tail call in a function with
+// no result whose value is an error type fails the function, as
+// return e does (Error rows 4), so nothing drops its result. Seed n picks
+// where the call stands and the argument it is given.
+law TailCallThatFailsTheFunctionIsNotDropped(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let w = m % 3
+	let name = []string{"x", "y"}[m/3%2]
+	let call = "Make(\(name))"
+	let body = if w == 0 {
+		call
+	} else if w == 1 {
+		"if c {\n\t\t\(call)\n\t} else {\n\t\t\(call)\n\t}"
+	} else {
+		"{\n\t\t\(call)\n\t}"
+	}
+	let src = "type E { code int }\n\nfunc Make(v int) E { E{code: v} }\n\nfunc F(c bool, x int, y int) fails E {\n\t\(body)\n}\n"
+	let got = droppedOf(src)
+	got.Len() == 0
+}
+
 // valueKind is whether x's type is known and can hold no error value: a
 // basic type, a slice, a map, an array, a function or a tuple, or a named
 // type or instance that is no error type (a name of an error type that

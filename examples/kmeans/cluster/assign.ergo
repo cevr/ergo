@@ -65,6 +65,34 @@ func Update(cents []Point, s Sums) []Point {
 	next
 }
 
+// UpdateRoundsHalfUp: two points of coordinate 1 and 0 against one
+// centroid have mean 1/2 there, and the update is that coordinate
+// rounded to the nearest integer, half up: 1, not the floor, 0.
+test UpdateRoundsHalfUp {
+	let mut s = Empty(2)
+	let mut a = Point{}
+	a[0] = 1
+	s.Add(a, 0, 0)
+	s.Add(Point{}, 0, 0)
+	let next = Update([]Point{Point{}, Point{}}, s)
+	assert next[0][0] == 1
+}
+
+// UpdateKeepsEmptyCentroid: a centroid no point was assigned to stays
+// where it is, here (7, 9, 0, ...) against a Sums holding only the
+// other centroid's point.
+test UpdateKeepsEmptyCentroid {
+	let mut s = Empty(2)
+	let mut a = Point{}
+	a[0] = 4
+	s.Add(a, 0, 0)
+	let mut kept = Point{}
+	kept[0] = 7
+	kept[1] = 9
+	let next = Update([]Point{Point{}, kept}, s)
+	assert next[1] == kept
+}
+
 // SplitDoesNotMatter: the Sums of the points are the same for every
 // number of workers, the law that lets Assign run in parallel.
 law SplitDoesNotMatter(xs []int, ys []int, w int) {

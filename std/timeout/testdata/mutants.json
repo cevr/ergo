@@ -1,0 +1,23 @@
+{
+  "about": "Mutants of std timeout, each killed by a law beside the code it changes.",
+  "commands": {
+    "stopdisarms": [
+      "sh",
+      "-c",
+      "cd {root} && CGO_ENABLED=0 go build -trimpath -buildvcs=false -o bin/ergo ./cmd/ergo && cd std/timeout && ../../bin/ergo test --fresh . --law StopDisarms"
+    ]
+  },
+  "mutants": [
+    {
+      "name": "timeout-deadline-stop-keeps-the-fire",
+      "origin": "wf10 FIX503-TIMEOUT-NATIVE-EXTERN-ROWS-RESOLVE",
+      "file": "runtime/v1/deadline.go",
+      "from": "\tdl.gen++\n\tdl.fired = nil\n\tdl.armed.Store(false)\n",
+      "to": "\tdl.gen++\n",
+      "rule": "Deadline.Stop disarms the deadline and drops a fire PopBefore has not taken (the Go binding the native ergo_deadline_stop row agrees with).",
+      "killers": [
+        "command:stopdisarms"
+      ]
+    }
+  ]
+}

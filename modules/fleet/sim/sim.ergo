@@ -1,0 +1,612 @@
+// Package sim runs N fleet nodes (2 to 5) in one process over one shared
+// object store, one manual clock and one seeded draw of fault events:
+// reads, claims, restores, routed writes, renewals, partitions, pauses,
+// crashes and restarts. Reads and claims are separate steps, so a claim
+// can land on a read another node has since superseded, as on the wire.
+// A claim does not restore: restore is its own step, so two claims at one
+// epoch can interleave their restores, as they would on the wire. The race
+// step reads at two nodes, claims at the second and then at the first, so a
+// claim on a superseded read is drawn as often as a claimable record arises. It is the fleet's end-to-end schedule in miniature: the
+// same owner and route steps the wire runs, with the faults a fleet
+// meets, drawn from the seed. Run(cfg) records a canonical trace, the
+// acknowledged writes and the committed chain of every cell, and checks
+// after every step that no two nodes hold live confirmed ownership of
+// one cell at once, that no cell's epoch ever falls, and that every
+// acknowledged write is in the chain a restorer would read. A violation
+// names its replay command (fleet sim SEED, examples/fleet), which
+// reruns this schedule. The laws hold the schedule honest: same seed,
+// same trace (SimSameSeedSameTrace), and across faults every acked
+// write survives (SimLinearizableCommitsAcrossFaults). Nothing here
+// reads a socket or a wall clock: the store is memory behind a per-node
+// fault.Gate (modules/fleet/objstore/fault) a partition closes, and time is time.Manual.
+
+import bits
+import core
+import github.com/cevr/ergo/modules/fleet/bucket
+import github.com/cevr/ergo/modules/fleet/objstore/fault
+import github.com/cevr/ergo/modules/fleet/owner
+import github.com/cevr/ergo/modules/fleet/route
+import github.com/cevr/ergo/modules/objstore/memory
+import github.com/cevr/ergo/modules/objstore/objstore
+import option
+import rand
+import slices
+import strconv
+import strings
+import time
+
+let leaseCfg = owner.Config{TTL: 3s, Skew: 1s}
+let third = 1s
+let skewMs = int64(1s) / 1000000
+
+let kAdvance = 0
+let kClaim = 1
+let kRoute = 2
+let kRenew = 3
+let kPartition = 4
+let kHeal = 5
+let kCrash = 6
+let kRestart = 7
+let kPause = 8
+let kRestore = 9
+let kRead = 10
+let kRace = 11
+
+// kinds is the event draw: routed writes, reads and claims are the
+// common steps, advance moves every lease, and each fault is rare. The first
+// entry is advance, the step a draw that lost its seed would always
+// take (fleet-sim-unseeded-step).
+let kinds = []int{kAdvance, kAdvance, kAdvance, kRead, kRead, kClaim, kClaim, kClaim, kRestore, kRoute, kRoute, kRoute, kRoute, kRoute, kRenew, kRenew, kPartition, kHeal, kHeal, kCrash, kRestart, kRestart, kPause, kRace, kRace}
+
+let nodeNames = []string{"a", "b", "c", "d", "e"}
+
+// SimConfig is one simulation: its seed and the fleet it runs, Nodes
+// in 2..5, Cells cells, for Steps drawn events.
+type SimConfig { Seed int, Nodes int, Cells int, Steps int }
+
+// AckedWrite is a write a node acknowledged (route.Settle Done): its
+// cell, its id and the epoch it was put in.
+type AckedWrite { Cell owner.Cell, Id string, Epoch int }
+
+// SimResult is a run's record: the canonical trace lines, each cell's
+// committed chain as "cell=id,id", every acknowledged write in ack
+// order, the invariant violations, and the replay command when there
+// is one ("" when the run held).
+type SimResult { Trace string, Committed []string, Acked []AckedWrite, Violations []string, ReplayCmd string }
+
+type simNode { Name owner.Name, Gate fault.Gate, Up bool, Paused bool, PauseLeft int, H owner.Holder, Rt route.Router }
+
+type simW {
+	Nodes      []simNode,
+	Cells      []owner.Cell,
+	Clock      time.Manual,
+	Inner      memory.Store,
+	Acked      []AckedWrite,
+	Violations []string,
+	MaxEpoch   []int,
+	NextW      int,
+	Tick       int,
+}
+
+func setNode(w simW, i int, n simNode) simW {
+	let mut nodes = []simNode{}
+	for j, m in w.Nodes {
+		nodes = nodes.Append(if j == i { n } else { m })
+	}
+	simW{..w, Nodes: nodes}
+}
+
+func setEpoch(xs []int, ci int, e int) []int {
+	let mut out = []int{}
+	for j, x in xs {
+		out = out.Append(if j == ci { e } else { x })
+	}
+	out
+}
+
+func nodeBucket(n simNode) bucket.Bucket { bucket.New(n.Gate) }
+
+func nowOf(w simW) int64 {
+	with context { time.Clock: w.Clock } {
+		time.Clock.Now().Milliseconds()
+	}
+}
+
+func epochOfStamped(s owner.Stamped) int {
+	match s {
+	case owner.Absent:
+		0
+	case owner.Present as p:
+		p.Record.Epoch
+	}
+}
+
+func recordOf(w simW, cell owner.Cell) owner.Stamped {
+	with context { owner.Ownership: bucket.New(w.Inner) } {
+		owner.Ownership.Record(cell) catch {
+		case objstore.Unavailable:
+			owner.Absent
+		}
+	}
+}
+
+func chainIds(w simW, cell owner.Cell, epoch int) []string {
+	with context { owner.Ownership: bucket.New(w.Inner) } {
+		let s = owner.Chain(cell, epoch) catch {
+		case objstore.Unavailable:
+			return []string{}
+		}
+		s.Ids
+	}
+}
+
+func kindName(k int) string {
+	if k == kAdvance {
+		return "advance"
+	}
+	if k == kRead {
+		return "read"
+	}
+	if k == kRace {
+		return "race"
+	}
+	if k == kClaim {
+		return "claim"
+	}
+	if k == kRestore {
+		return "restore"
+	}
+	if k == kRoute {
+		return "route"
+	}
+	if k == kRenew {
+		return "renew"
+	}
+	if k == kPartition {
+		return "partition"
+	}
+	if k == kHeal {
+		return "heal"
+	}
+	if k == kCrash {
+		return "crash"
+	}
+	if k == kRestart {
+		return "restart"
+	}
+	if k == kPause {
+		return "pause"
+	}
+	"?"
+}
+
+func pad8(s string) string {
+	if s.Len() >= 8 {
+		s[0:8]
+	} else {
+		s + strings.Repeat(".", 8-s.Len())
+	}
+}
+
+func writeOf(id string) owner.Write {
+	owner.Write{Id: id, Bytes: owner.EncodePages(owner.Pages{Size: 8, Count: 2, List: []owner.Page{owner.Page{No: 1, Bytes: "hdr....."}, owner.Page{No: 2, Bytes: pad8("p-" + id)}}})}
+}
+
+func indexOfName(w simW, name owner.Name) int {
+	for j, n in w.Nodes {
+		if n.Name == name {
+			return j
+		}
+	}
+	-1
+}
+
+func placeholder(name owner.Name) owner.Holder {
+	owner.Holder{Name: name, Inc: 0, Config: leaseCfg, Lease: owner.Leased{Lease: owner.Lease{Inc: 0, Until: 0}, Tag: objstore.Tag("")}, Seen: Map[owner.Cell, owner.Stamped]{}, Cells: Map[owner.Cell, owner.Held]{}}
+}
+
+func startNode(name owner.Name, g fault.Gate, clock time.Manual, cells []owner.Cell) simNode {
+	let h = with context { owner.Ownership: bucket.New(g), time.Clock: clock } {
+		owner.Start(name, leaseCfg) catch {
+		case owner.StillLeased:
+			return simNode{Name: name, Gate: g, Up: false, Paused: false, PauseLeft: 0, H: placeholder(name), Rt: route.NewRouter(cells)}
+		case objstore.Unavailable:
+			return simNode{Name: name, Gate: g, Up: false, Paused: false, PauseLeft: 0, H: placeholder(name), Rt: route.NewRouter(cells)}
+		}
+	}
+	simNode{Name: name, Gate: g, Up: true, Paused: false, PauseLeft: 0, H: h, Rt: route.NewRouter(cells)}
+}
+
+// tryRenew is one node's renewal under its own gate: a lapsed lease
+// self-fences the node down; a partition leaves it up and unrenewed.
+func tryRenew(w simW, i int) (simW, string) {
+	let n = w.Nodes[i]
+	let h = with context { owner.Ownership: nodeBucket(n), time.Clock: w.Clock } {
+		owner.Renew(n.H) catch {
+		case owner.LeaseExpired:
+			return (setNode(w, i, simNode{..n, Up: false}), "fenced")
+		case objstore.Unavailable:
+			return (w, "unavailable")
+		}
+	}
+	(setNode(w, i, simNode{..n, H: h}), "renewed")
+}
+
+// settleAt is the owner's steps on a routed write: Admit, then Settle
+// for a fresh id. A Done appends the ack the invariants then guard.
+func settleAt(cur simW, i int, cell owner.Cell) (simW, string) {
+	let n = cur.Nodes[i]
+	let id = "w" + strconv.Itoa(cur.NextW)
+	let cur1 = simW{..cur, NextW: cur.NextW + 1}
+	let (h, adm) = with context { owner.Ownership: nodeBucket(n), time.Clock: cur1.Clock } {
+		route.Admit(n.Rt, n.H, cell, id, true) catch {
+		case objstore.Unavailable:
+			return (cur1, "unavailable")
+		}
+	}
+	let cur2 = setNode(cur1, i, simNode{..n, H: h})
+	match adm {
+	case route.NotOwner:
+		(cur2, "not-owner " + id)
+	case route.Dup:
+		(cur2, "dup " + id)
+	case route.Fresh:
+		let (rt, h2, served) = with context { owner.Ownership: nodeBucket(cur2.Nodes[i]), time.Clock: cur2.Clock } {
+			route.Settle(n.Rt, h, cell, writeOf(id)) catch {
+			case owner.NotServing:
+				return (cur2, "not-serving " + id)
+			case objstore.Unavailable:
+				return (cur2, "unavailable " + id)
+			}
+		}
+		match served {
+		case route.Done as d:
+			let w2 = simW{..cur2, Acked: cur2.Acked.Append(AckedWrite{Cell: cell, Id: id, Epoch: d.Epoch})}
+			(setNode(w2, i, simNode{..cur2.Nodes[i], H: h2, Rt: rt}), "ack " + id + " e" + strconv.Itoa(d.Epoch))
+		case route.Fenced:
+			(setNode(cur2, i, simNode{..cur2.Nodes[i], H: h2, Rt: rt}), "fenced " + id)
+		}
+	}
+}
+
+func step(w simW, k int, i int, j int, r rand.PCG) (simW, string) {
+	let n = w.Nodes[i]
+	let cell = w.Cells[j]
+	if k == kAdvance {
+		w.Clock.Advance(third)
+		let mut cur = w
+		let mut renewed = 0
+		for idx, nd in cur.Nodes {
+			if nd.Paused {
+				let left = nd.PauseLeft - 1
+				cur = setNode(cur, idx, simNode{..nd, Paused: left > 0, PauseLeft: if left < 0 { 0 } else { left }})
+			} else if nd.Up {
+				let (next, out) = tryRenew(cur, idx)
+				cur = next
+				if out == "renewed" {
+					renewed = renewed + 1
+				}
+			}
+		}
+		return (cur, "renewed " + strconv.Itoa(renewed))
+	}
+	if k == kRestart {
+		if n.Up {
+			return (w, "already-up")
+		}
+		let started = startNode(n.Name, n.Gate, w.Clock, w.Cells)
+		if !started.Up {
+			return (w, "still-down")
+		}
+		return (setNode(w, i, started), "started inc " + strconv.Itoa(started.H.Inc))
+	}
+	if k == kPartition {
+		fault.Partition(n.Gate)
+		return (w, "partitioned")
+	}
+	if k == kHeal {
+		fault.Heal(n.Gate)
+		return (w, "healed")
+	}
+	if !n.Up {
+		return (w, "down")
+	}
+	if k == kCrash {
+		return (setNode(w, i, simNode{..n, Up: false, Paused: false, PauseLeft: 0}), "crashed")
+	}
+	if k == kPause {
+		let left = 2 + r.IntN(3)
+		return (setNode(w, i, simNode{..n, Paused: true, PauseLeft: left}), "paused " + strconv.Itoa(left))
+	}
+	if n.Paused {
+		return (w, "paused")
+	}
+	if k == kRenew {
+		tryRenew(w, i)
+	}
+	if k == kRead {
+		let h = with context { owner.Ownership: nodeBucket(n), time.Clock: w.Clock } {
+			owner.Read(n.H, cell) catch {
+			case objstore.Unavailable:
+				return (w, "unavailable")
+			}
+		}
+		return (setNode(w, i, simNode{..n, H: h}), "read")
+	}
+	if k == kRace {
+		let bi = if i+1 < w.Nodes.Len() { i + 1 } else { 0 }
+		let b = w.Nodes[bi]
+		if b.Paused || !b.Up {
+			return (w, "race peer-down")
+		}
+		let ha = with context { owner.Ownership: nodeBucket(n), time.Clock: w.Clock } {
+			owner.Read(n.H, cell) catch {
+			case objstore.Unavailable:
+				return (w, "unavailable")
+			}
+		}
+		let hb = with context { owner.Ownership: nodeBucket(b), time.Clock: w.Clock } {
+			owner.Read(b.H, cell) catch {
+			case objstore.Unavailable:
+				return (w, "unavailable")
+			}
+		}
+		let hb2 = with context { owner.Ownership: nodeBucket(b), time.Clock: w.Clock } {
+			owner.Claim(hb, cell) catch {
+			case objstore.Unavailable:
+				return (w, "unavailable")
+			}
+		}
+		let ha2 = with context { owner.Ownership: nodeBucket(n), time.Clock: w.Clock } {
+			owner.Claim(ha, cell) catch {
+			case objstore.Unavailable:
+				return (w, "unavailable")
+			}
+		}
+		let cur = setNode(w, i, simNode{..n, H: ha2})
+		return (setNode(cur, bi, simNode{..cur.Nodes[bi], H: hb2}), "raced e" + strconv.Itoa(owner.EpochOf(ha2, cell)))
+	}
+	if k == kClaim {
+		let claimed = with context { owner.Ownership: nodeBucket(n), time.Clock: w.Clock } {
+			owner.Claim(n.H, cell) catch {
+			case objstore.Unavailable:
+				return (w, "unavailable")
+			}
+		}
+		if !owner.Holds(claimed, cell) {
+			return (setNode(w, i, simNode{..n, H: claimed}), "not-claimed")
+		}
+		return (setNode(w, i, simNode{..n, H: claimed}), "claimed e" + strconv.Itoa(owner.EpochOf(claimed, cell)))
+	}
+	if k == kRestore {
+		if !owner.Holds(n.H, cell) {
+			return (w, "holds-nothing")
+		}
+		let h = with context { owner.Ownership: nodeBucket(n), time.Clock: w.Clock } {
+			owner.Restore(n.H, cell) catch {
+			case objstore.Unavailable:
+				return (w, "unavailable")
+			}
+		}
+		let rt = match h.Cells.Get(cell) {
+		case option.Some{x}:
+			route.Restored(n.Rt, cell, x.Base)
+		case option.None:
+			n.Rt
+		}
+		return (setNode(w, i, simNode{..n, H: h, Rt: rt}), "restored e" + strconv.Itoa(owner.EpochOf(h, cell)))
+	}
+	// kRoute: the ingress routes the request; a forward delivers it to
+	// the owner node in this process, as the wire would over Peers.
+	let (rt, h, way) = with context { owner.Ownership: nodeBucket(n), time.Clock: w.Clock } {
+		route.Route(n.Rt, n.H, cell) catch {
+		case objstore.Unavailable:
+			return (w, "unavailable")
+		}
+	}
+	let w2 = setNode(w, i, simNode{..n, H: h, Rt: rt})
+	match way {
+	case route.Local, route.Claimed:
+		settleAt(w2, i, cell)
+	case route.Via as v:
+		let idx = indexOfName(w2, v.To)
+		if idx < 0 {
+			(w2, "via ?")
+		} else if !w2.Nodes[idx].Up {
+			(w2, "forward " + string(v.To) + " owner-down")
+		} else {
+			let (w3, out) = settleAt(w2, idx, cell)
+			(w3, "forward " + string(v.To) + " " + out)
+		}
+	case route.NoOwner:
+		(w2, "no-owner")
+	}
+}
+
+func confirmedLive(n simNode, cell owner.Cell, s owner.Stamped, now int64) bool {
+	if !n.Up || !owner.Serves(n.H, cell) {
+		return false
+	}
+	if now >= n.H.Lease.Lease.Until+skewMs {
+		return false
+	}
+	match s {
+	case owner.Absent:
+		false
+	case owner.Present as p:
+		p.Record.Owner == n.Name && p.Record.Inc == n.H.Inc && p.Record.Epoch == owner.EpochOf(n.H, cell)
+	}
+}
+
+// checkInvariants is the guard after every step: no split-brain (two
+// live confirmed owners of one cell), no epoch regression, and no lost
+// ack (every acknowledged write in the chain a restorer would read).
+func checkInvariants(w simW) simW {
+	let mut out = w
+	let now = nowOf(out)
+	for ci, cell in out.Cells {
+		let s = recordOf(out, cell)
+		let e = epochOfStamped(s)
+		if e < out.MaxEpoch[ci] {
+			out = simW{..out, Violations: out.Violations.Append("epoch-regression " + string(cell) + " " + strconv.Itoa(e) + " after " + strconv.Itoa(out.MaxEpoch[ci]) + " at s" + strconv.Itoa(out.Tick))}
+		} else {
+			out = simW{..out, MaxEpoch: setEpoch(out.MaxEpoch, ci, e)}
+		}
+		let mut live = []string{}
+		for _, n in out.Nodes {
+			if confirmedLive(n, cell, s, now) {
+				live = live.Append(string(n.Name))
+			}
+		}
+		if live.Len() > 1 {
+			out = simW{..out, Violations: out.Violations.Append("split-brain " + string(cell) + " " + strings.Join(live, "+") + " at s" + strconv.Itoa(out.Tick))}
+		}
+		for ai, a in out.Nodes {
+			for bi, b in out.Nodes {
+				if bi > ai && a.Up && b.Up && owner.Holds(a.H, cell) && owner.Holds(b.H, cell) && owner.EpochOf(a.H, cell) == owner.EpochOf(b.H, cell) {
+					out = simW{..out, Violations: out.Violations.Append("split-brain " + string(cell) + " " + string(a.Name) + "+" + string(b.Name) + " epoch " + strconv.Itoa(owner.EpochOf(a.H, cell)) + " at s" + strconv.Itoa(out.Tick))}
+				}
+			}
+		}
+	}
+	for _, a in out.Acked {
+		let e = epochOfStamped(recordOf(out, a.Cell))
+		let ids = chainIds(out, a.Cell, e)
+		let lost = !slices.Contains(ids, a.Id)
+		if lost {
+			out = simW{..out, Violations: out.Violations.Append("lost-ack " + string(a.Cell) + " " + a.Id + " at s" + strconv.Itoa(out.Tick))}
+		}
+	}
+	out
+}
+
+func clampNodes(n int) int {
+	if n < 2 {
+		2
+	} else if n > 5 {
+		5
+	} else {
+		n
+	}
+}
+
+func clampCells(n int) int {
+	if n < 1 {
+		1
+	} else if n > 3 {
+		3
+	} else {
+		n
+	}
+}
+
+// Run drives cfg.Steps seeded events over the fleet and returns the
+// trace, the committed chains and the acked writes, with the replay
+// command set when an invariant fell.
+func Run(cfg SimConfig) SimResult {
+	let nodes = clampNodes(cfg.Nodes)
+	let ncells = clampCells(cfg.Cells)
+	let steps = if cfg.Steps < 1 { 150 } else { cfg.Steps }
+	let replay = "fleet sim " + strconv.Itoa(cfg.Seed)
+	let mut cells = []owner.Cell{}
+	for ci in 0..ncells {
+		let cell = owner.ParseCell("c" + strconv.Itoa(ci)) catch {
+		case core.Unsatisfied:
+			return SimResult{Trace: "", Committed: []string{}, Acked: []AckedWrite{}, Violations: []string{"bad cell"}, ReplayCmd: replay}
+		}
+		cells = cells.Append(cell)
+	}
+	let inner = memory.New()
+	let clock = time.NewManual(0)
+	let mut snodes = []simNode{}
+	for i in 0..nodes {
+		let name = owner.ParseName(nodeNames[i]) catch {
+		case core.Unsatisfied:
+			return SimResult{Trace: "", Committed: []string{}, Acked: []AckedWrite{}, Violations: []string{"bad node"}, ReplayCmd: replay}
+		}
+		let g = fault.New(inner)
+		snodes = snodes.Append(startNode(name, g, clock, cells))
+	}
+	let mut w = simW{Nodes: snodes, Cells: cells, Clock: clock, Inner: inner, Acked: []AckedWrite{}, Violations: []string{}, MaxEpoch: []int{}, NextW: 1, Tick: -1}
+	for _ in cells {
+		w = simW{..w, MaxEpoch: w.MaxEpoch.Append(0)}
+	}
+	let mut lines = []string{"sim seed=" + strconv.Itoa(cfg.Seed) + " nodes=" + strconv.Itoa(nodes) + " cells=" + strconv.Itoa(ncells) + " steps=" + strconv.Itoa(steps)}
+	let r = rand.Seeded(bits.Unsigned64(int64(cfg.Seed)))
+	for t in 0..steps {
+		w = simW{..w, Tick: t}
+		let k = kinds[r.IntN(kinds.Len())]
+		let i = r.IntN(nodes)
+		let j = r.IntN(ncells)
+		let (next, out) = step(w, k, i, j, r)
+		w = checkInvariants(next)
+		lines = lines.Append("s" + strconv.Itoa(t) + " " + kindName(k) + " n" + strconv.Itoa(i) + " c" + strconv.Itoa(j) + " " + out)
+	}
+	let mut committed = []string{}
+	for _, cell in w.Cells {
+		let e = epochOfStamped(recordOf(w, cell))
+		committed = committed.Append(string(cell) + "=" + strings.Join(chainIds(w, cell, e), ","))
+	}
+	lines = lines.Append("done acked=" + strconv.Itoa(w.Acked.Len()) + " violations=" + strconv.Itoa(w.Violations.Len()))
+	let cmd = if w.Violations.Len() > 0 { replay } else { "" }
+	SimResult{Trace: strings.Join(lines, "\n") + "\n", Committed: committed, Acked: w.Acked, Violations: w.Violations, ReplayCmd: cmd}
+}
+
+func equalStrings(a []string, b []string) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i, x in a {
+		if x != b[i] {
+			return false
+		}
+	}
+	true
+}
+
+func committedHas(res SimResult, cell owner.Cell, id string) bool {
+	let prefix = string(cell) + "="
+	for _, line in res.Committed {
+		if strings.HasPrefix(line, prefix) {
+			let at = strings.Index(line, "=")
+			for _, x in strings.Split(line[at+1:], ",") {
+				if x == id {
+					return true
+				}
+			}
+			return false
+		}
+	}
+	false
+}
+
+func ackedAllCommitted(res SimResult) bool {
+	for _, a in res.Acked {
+		if !committedHas(res, a.Cell, a.Id) {
+			return false
+		}
+	}
+	true
+}
+
+func nodesFor(seed int) int { 2 + (((seed % 3) + 3) % 3) }
+
+// SimSameSeedSameTrace: Run twice on one seed gives byte-equal Trace
+// and Committed state.
+law SimSameSeedSameTrace(seed int) {
+	let cfg = SimConfig{Seed: seed, Nodes: nodesFor(seed), Cells: 2, Steps: 200}
+	let a = Run(cfg)
+	let b = Run(cfg)
+	a.Trace == b.Trace && equalStrings(a.Committed, b.Committed)
+}
+
+// SimLinearizableCommitsAcrossFaults: across 2..4 nodes and 3 cells,
+// with partitions and crashes drawn in, every acknowledged write is
+// in its cell's final committed chain and no invariant fell (zero
+// split-brain, zero epoch regression, zero lost acks). The acked count
+// is asserted non-zero so the law cannot pass on an empty schedule.
+law SimLinearizableCommitsAcrossFaults(seed int) {
+	let cfg = SimConfig{Seed: seed, Nodes: nodesFor(seed), Cells: 3, Steps: 240}
+	let res = Run(cfg)
+	res.Violations.Len() == 0 && res.Acked.Len() > 0 && ackedAllCommitted(res)
+}

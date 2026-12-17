@@ -65,6 +65,52 @@ law StylingTakesNoCells(xs []int, k int) {
 	Cells(open+t+"\x1b[0m") == Cells(t) && Cells(open+t+"\x1b]8;;\x07") == Cells(t)
 }
 
+// ZwjJoinsTheNextPictograph: a rune a ZWJ joins to a pictograph adds
+// no cells (a recorded ZWJ row is one picture of 2).
+test ZwjJoinsTheNextPictograph {
+	assert Cells("\u26be\u200d\U0001F5A5") == 2
+}
+
+// Vs16MakesANarrowEmojiWide: U+FE0F after a narrow emoji makes it
+// 2 cells (a recorded row).
+test Vs16MakesANarrowEmojiWide {
+	assert Cells("\u203c\ufe0f") == 2
+}
+
+// SkinToneAddsNoCells: a skin tone after an emoji that takes 2 adds
+// none, the darkest tone included.
+test SkinToneAddsNoCells {
+	assert Cells("\U0001F44D\U0001F3FF") == 2
+}
+
+// TwoRegionalIndicatorsMakeOneFlag: two regional indicators are one
+// flag of 2 cells.
+test TwoRegionalIndicatorsMakeOneFlag {
+	assert Cells("\U0001F1FA\U0001F1F8") == 2
+}
+
+// KeycapMakesItsRuneWide: U+20E3 after a rune makes it 2 cells (a
+// recorded keycap row).
+test KeycapMakesItsRuneWide {
+	assert Cells("#\ufe0f\u20e3") == 2
+}
+
+// OscEndsAtBel: an OSC sequence ends at BEL and takes no cells; the
+// letter printed between the OSC 8 escapes is 1 (a recorded row).
+test OscEndsAtBel {
+	assert Cells("\x1b]8;;https://x.example/a\x07a\x1b]8;;\x07") == 1
+}
+
+// TheLastRangeOfATableCounts: every range of the recorded tables
+// counts, the last too (its first rune takes no cells).
+test TheLastRangeOfATableCounts {
+	assert Cells("\U000E0100") == 0
+}
+
+// WideRunesTakeTwoCells: an East Asian Wide rune takes 2 cells.
+test WideRunesTakeTwoCells {
+	assert Cells("\u65e5") == 2
+}
 // cellState is the count so far and what the next rune may join: n is
 // the columns counted; esc is where an escape sequence stands (0 outside
 // one, 1 after ESC, 2 in a CSI, 3 in an OSC, 4 after ESC in an OSC); base

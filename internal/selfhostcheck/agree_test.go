@@ -38,21 +38,24 @@ const ratchetCommand = "ERGO_WRITE_RATCHET=1 go test -count=1 -run '^TestCompile
 const checkdumpParallelThreads = 4
 
 // ratchetCount is a code's disagreements: Go lines the Ergo side lacks,
-// Ergo lines the Go side lacks, and the listed Stage-0 divergences
-// (stage0Only), counted apart from the missing.
+// Ergo lines the Go side lacks, and any listed Stage-0 divergences,
+// counted apart from the missing.
 type ratchetCount struct {
 	Missing, Extra, Stage0 int
 }
 
-// stage0Only lists the cases whose missing sites are a known Stage-0-only
-// difference, by case, with the reason the tool writes into each site
-// ("site CODE stage0-only in CASE: DIAG [REASON]"). A site of one is no
-// missing work: the Go route checks a feature the Ergo-written checker
-// never ports, since it is deleted with Go (docs/specs/native-backend/
-// architecture.md, Stage-0 Go Interop Disposition; the Go route as the
-// compliance oracle). The list may only shrink.
-var stage0Only = map[string]string{
-	"internal/stage0/check/testdata/v1/G9-extern-allowlist.neg.ergo": "go binding: the pure list, host rows and refusals of internal/gofacts and internal/gobind are Stage-0 only, deleted with Go at NB-7",
+// agreeGoWrong lists the agreement cases where the Go checker is wrong,
+// by case, with the marked fixture under conformance/check/reject (or the
+// rule's record) that decides the disagreement. The Go test's expectation
+// for a case is dropped: the Ergo checker is held to the rule, not to the
+// Go checker's older answer (docs/decisions.md, q81; the fixtures carry
+// their // want markers).
+var agreeGoWrong = map[string]string{
+	"unused std/codec/codec.ergo":                                        "the Go checker does not refuse a builtin directive outside BuiltinWrappers; fixture reject/negative/builtin-encode-outside-list.ergo and builtin-decode-outside-list.ergo hold the rule",
+	"unused std/maps/maps.ergo":                                          "the Go checker does not refuse a builtin directive outside BuiltinWrappers; fixture reject/negative/builtin-hash-outside-list.ergo holds the rule",
+	"conformance/check/reject/negative/builtin-encode-outside-list.ergo": "the Go checker does not refuse a builtin directive outside BuiltinWrappers; the // want marker is the decision",
+	"conformance/check/reject/negative/builtin-decode-outside-list.ergo": "the Go checker does not refuse a builtin directive outside BuiltinWrappers; the // want marker is the decision",
+	"conformance/check/reject/negative/builtin-hash-outside-list.ergo":   "the Go checker does not refuse a builtin directive outside BuiltinWrappers; the // want marker is the decision",
 }
 
 // siteHeader is the ratchet's generated comment and the programs left out
@@ -157,8 +160,9 @@ func goCheckLines(ds []check.Diagnostic, names []string) []checkLine {
 //   - every real program of the repository (programTargets), checked as
 //     `ergo check` checks it (checkdump -program; no tables).
 //
-// checkdump runs once serially and once in parallel; the two outputs
-// must be the same bytes (a hard failure, never ratcheted). The disagreements are
+// checkdump runs once, on checkdumpParallelThreads threads (the
+// ModcheckParallelAgreesWithSerial law holds its diagnostics identical at
+// 1, 2 and 4 threads). The disagreements are
 // counted per code, a Go line the Ergo side lacks (missing) and an Ergo
 // line the Go side lacks (extra), and held against the ratchet file: a
 // site the file lacks fails, printed in full, and so does a case the file
@@ -188,7 +192,7 @@ func TestCompilerCheckAgrees(t *testing.T) {
 	// A folder with a .neg.ergo file is checked with its real imports,
 	// unlike the single-file negative fixtures below.
 	dirs := corpusDirs(t)
-	err := filepath.WalkDir(filepath.Join(repoRoot(), "internal", "selfhostcheck", "testdata", "agree"), func(p string, d os.DirEntry, err error) error {
+	err := filepath.WalkDir(filepath.Join(repoRoot(), "conformance", "check", "agree"), func(p string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -313,14 +317,11 @@ func TestCompilerCheckAgrees(t *testing.T) {
 	if o, err := runCompiler(t, ctx, ergo, "build", "-o", bin, "./cmd/checkdump"); err != nil {
 		t.Fatalf("ergo build ./cmd/checkdump: %v\n%s", err, o)
 	}
-	one := runDump(t, ctx, bin, "-std", stdDir(), "-threads", "1", "-corpus", m)
-	parallel := runDump(t, ctx, bin, "-std", stdDir(), "-threads", strconv.Itoa(checkdumpParallelThreads), "-corpus", m)
-	if a, b := strings.Join(one, "\n"), strings.Join(parallel, "\n"); a != b {
-		t.Fatalf("checkdump -threads 1 and -threads %d differ:\n%s", checkdumpParallelThreads, firstDifference(one, parallel))
-	}
+	limit := corpusDumpLimit(t)
+	parallel := runDumpWithLimit(t, ctx, bin, limit, "-std", stdDir(), "-threads", strconv.Itoa(checkdumpParallelThreads), "-corpus", m)
 	got := make([][]checkLine, len(cases))
 	at := -1
-	for _, l := range one {
+	for _, l := range parallel {
 		if strings.HasPrefix(l, "@pkg ") {
 			at++
 			continue
@@ -346,10 +347,14 @@ func TestCompilerCheckAgrees(t *testing.T) {
 	}
 	progGot := map[string][]checkLine{}
 	if len(targets) > 0 {
-		progGot = programLines(t, runDump(t, ctx, bin, append([]string{"-std", stdDir(), "-threads", strconv.Itoa(checkdumpParallelThreads), "-program", repoRoot()}, targets...)...))
+		progGot = programLines(t, runDumpWithLimit(t, ctx, bin, limit, append([]string{"-std", stdDir(), "-threads", strconv.Itoa(checkdumpParallelThreads), "-program", repoRoot()}, targets...)...))
+	}
+	goProg := map[string][]checkLine{}
+	if len(targets) > 0 {
+		goProg = goProgramLinesBatch(t, ctx, ergo, targets, programBatchSize)
 	}
 	for _, tg := range targets {
-		w := goProgramLines(t, ctx, ergo, tg)
+		w := goProg[tg]
 		cases = append(cases, agreeCase{name: "program " + tg, want: w})
 		got = append(got, progGot[tg])
 		goLines += len(w)
@@ -357,8 +362,13 @@ func TestCompilerCheckAgrees(t *testing.T) {
 	// The disagreements, each named by its case and its diagnostic.
 	var names []string
 	var sites []sitesratchet.Site
+	skipped := 0
 	for i, c := range cases {
 		names = append(names, c.name)
+		if _, wrong := agreeGoWrong[c.name]; wrong {
+			skipped++
+			continue
+		}
 		have := map[string]int{}
 		for _, l := range got[i] {
 			have[l.String()]++
@@ -366,10 +376,6 @@ func TestCompilerCheckAgrees(t *testing.T) {
 		for _, w := range c.want {
 			if have[w.String()] > 0 {
 				have[w.String()]--
-				continue
-			}
-			if why, ok := stage0Only[c.name]; ok {
-				sites = append(sites, sitesratchet.Site{Code: w.Code, Kind: "stage0-only", Case: c.name, Detail: fmt.Sprintf("%s [%s]", w, why)})
 				continue
 			}
 			sites = append(sites, sitesratchet.Site{Code: w.Code, Kind: "missing", Case: c.name, Detail: w.String()})
@@ -380,6 +386,9 @@ func TestCompilerCheckAgrees(t *testing.T) {
 				sites = append(sites, sitesratchet.Site{Code: l.Code, Kind: "extra", Case: c.name, Detail: l.String()})
 			}
 		}
+	}
+	if skipped > 0 {
+		t.Logf("%d cases where the Go checker is wrong skipped: agreeGoWrong names each marked fixture that decides it", skipped)
 	}
 	if os.Getenv(silentMissVariable) != "" {
 		srcs := map[string]string{}
@@ -569,7 +578,7 @@ type singleDraw struct {
 func singleDraws(t *testing.T, base uint32) []singleDraw {
 	t.Helper()
 	var out []singleDraw
-	for _, glob := range []string{"internal/stage0/check/testdata/fixtures/negative/*.ergo", "internal/stage0/check/testdata/v1/*.neg.ergo"} {
+	for _, glob := range []string{"conformance/check/reject/negative/*.ergo", "conformance/check/accept/check/v1/*.neg.ergo"} {
 		paths, err := filepath.Glob(filepath.Join(repoRoot(), glob))
 		if err != nil {
 			t.Fatal(err)
@@ -652,21 +661,4 @@ func negativePackage(files []string) bool {
 		}
 	}
 	return false
-}
-
-// firstDifference is the first line where a and b differ, with its index.
-func firstDifference(a, b []string) string {
-	for i := 0; i < len(a) || i < len(b); i++ {
-		var x, y string
-		if i < len(a) {
-			x = a[i]
-		}
-		if i < len(b) {
-			y = b[i]
-		}
-		if x != y {
-			return fmt.Sprintf("line %d:\n-threads 1: %s\n-threads %d: %s", i+1, x, checkdumpParallelThreads, y)
-		}
-	}
-	return "(same lines)"
 }

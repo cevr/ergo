@@ -64,9 +64,8 @@ func main() needs Console {
 // (ergoRead*, a witness's Read field), never one over the prelude's
 // Reader interface (ergoDecode*, a witness's Dec), while a decode on a
 // Reader-typed value takes the interface path, the reference. The program
-// type-checks in process (typecheckGo). The two paths' equal results on
-// valid and broken texts are the probe test JsonDirectReadAgreesWithReader
-// (TestJSONStreamAgrees). Mutants: jvd-direct-none, jvd-direct-witness-dec.
+// type-checks in process (typecheckGo). Mutants: jvd-direct-none,
+// jvd-direct-witness-dec.
 func TestDecodeOnADirectReaderCallsItsFunctions(t *testing.T) {
 	o := lowerSource("reader", directReaderSource, true)
 	if o.err != nil || o.panicked != nil || len(o.diags) > 0 || len(o.refused) > 0 {

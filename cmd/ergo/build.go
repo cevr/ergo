@@ -145,7 +145,7 @@ func buildPhone(opts fileOptions) error {
 		Source:    l.source.Admitted(),
 		Cache:     build.Cache{Root: root},
 		Toolchain: tc,
-		IR:        true,
+		IR:        irLowering(tc),
 		Stderr:    os.Stderr,
 		Ledger:    ledgerPath(opts.file),
 		Locked:    opts.locked,
@@ -365,6 +365,7 @@ func buildAction(opts fileOptions) (build.Toolchain, error) {
 	}
 	tc := actionFor(opts, selected)
 	tc.Go, tc.Root = patched.Go, patched.Root
+	tc.Release = patched.Release
 	tc.Pins = build.Pins{Source: pins, Patch: patched.Digest}
 	return tc, nil
 }

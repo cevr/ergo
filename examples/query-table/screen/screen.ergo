@@ -237,6 +237,15 @@ func Metres(tenths int) string {
 	if tenths%10 == 0 { whole } else { whole + "." + strconv.Itoa(tenths%10) }
 }
 
+// MetresPrintsATenthOnlyWhenThereIsOne: Metres prints a whole number of
+// metres with no decimal, and otherwise exactly one tenth digit.
+law MetresPrintsATenthOnlyWhenThereIsOne(tenths uint16) {
+	let n = int(tenths)
+	let whole = strconv.Itoa(n / 10)
+	let want = if n%10 == 0 { whole } else { whole + "." + strconv.Itoa(n%10) }
+	Metres(n) == want
+}
+
 // Kilograms is a weight with thousands grouped, as toLocaleString does.
 func Kilograms(kg int) string {
 	let s = strconv.Itoa(kg)

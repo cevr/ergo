@@ -2,6 +2,7 @@ package eval
 
 import (
 	"crypto/sha256"
+	"crypto/sha512"
 	"hash/crc32"
 	"math"
 	"strconv"
@@ -83,11 +84,16 @@ func registerNativesgo(t nativeTables) {
 		}
 		return int64(strings.IndexByte(args[0].(string), args[1].(uint8))), nil
 	}
-	// std sha256 and crc32 bind Go's digests on the bytes of a string
-	// (NP4f-5); std strings' Bytes gives them.
+	// std sha256, sha512 and crc32 bind Go's digests on the bytes of a
+	// string (NP4f-5); std strings' Bytes gives them.
 	t.reads["crypto/sha256.Sum256"] = "sliceV"
 	goNatives["crypto/sha256.Sum256"] = goBytes(func(b []byte) Value {
 		d := sha256.Sum256(b)
+		return byteArray(d[:])
+	})
+	t.reads["crypto/sha512.Sum512"] = "sliceV"
+	goNatives["crypto/sha512.Sum512"] = goBytes(func(b []byte) Value {
+		d := sha512.Sum512(b)
 		return byteArray(d[:])
 	})
 	t.reads["hash/crc32.ChecksumIEEE"] = "sliceV"

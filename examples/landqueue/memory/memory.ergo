@@ -1,0 +1,775 @@
+// Package memory is the queue's providers in memory: the laws' and the
+// tests' values. Lock is a table of keys shared by holders; Store keeps
+// the snapshot and checks the store's lock as the disk's store does; Git
+// is an algebraic DAG of commits with files, refs and workspaces; Lanes
+// makes and removes those workspaces; Runner answers each run from a
+// script. None of them fails but where the contract says the host would.
+
+import landqueue/queue
+import option
+import slices
+import strconv
+import strings
+import sync
+
+// StoreKey is the key of the store's lock.
+let StoreKey = "store"
+
+// Lock is one holder's view of a table of locks other holders share.
+type Lock { keys sync.Ref[Map[string, string]], holder string } implements queue.Lock
+
+// NewLock is a fresh table of locks, seen by holder.
+func NewLock(holder string) Lock { Lock{keys: sync.NewRef(Map[string, string]{}), holder: holder} }
+
+// As is the same table seen by another holder.
+func As(l Lock, holder string) Lock { Lock{keys: l.keys, holder: holder} }
+
+// Acquire takes key when no holder keeps it; a memory lock never waits.
+func Acquire(l Lock, key string, wait duration) option.Option[queue.LockToken] fails queue.GitFailed {
+	if l.keys.Get().Get(key) != option.None {
+		return option.None
+	}
+	let mut next = l.keys.Get()
+	next[key] = l.holder
+	l.keys.Set(next)
+	option.Some{Value: queue.LockToken{Key: key, Holder: l.holder}}
+}
+
+// Release frees the token's key when the token's holder keeps it.
+func Release(l Lock, token queue.LockToken) {
+	if holds(l, token) {
+		l.keys.Set(l.keys.Get().Delete(token.Key))
+	}
+}
+
+func holds(l Lock, token queue.LockToken) bool {
+	l.keys.Get().Get(token.Key) == (option.Some[string]{Value: token.Holder})
+}
+
+// Store is queue.Store in memory: the snapshot, the writes' kinds and
+// results.txt's lines, each write checked against the store's lock.
+type Store { lock Lock, snap sync.Ref[queue.Snapshot], writes sync.Ref[[]queue.StoreWrite], results sync.Ref[[]string] } implements queue.Store
+
+// NewStore is a fresh queue's store, its writes checked against lock.
+func NewStore(lock Lock) Store {
+	Store{lock: lock, snap: sync.NewRef(queue.Fresh()), writes: sync.NewRef([]queue.StoreWrite{}), results: sync.NewRef([]string{})}
+}
+
+// Load is the last snapshot written; memory never fails to read it.
+func Load(s Store) queue.Snapshot fails queue.StoreFailed { s.snap.Get() }
+
+// Write records the snapshot when the token holds the store's lock.
+func Write(s Store, token queue.LockToken, w queue.StoreWrite, snap queue.Snapshot) fails queue.Unlocked | queue.StoreFailed {
+	if token.Key != StoreKey || !holds(s.lock, token) {
+		return queue.Unlocked
+	}
+	s.snap.Set(snap)
+	s.writes.Set(s.writes.Get().Append(w))
+}
+
+// AppendResult appends line when the token holds the store's lock.
+func AppendResult(s Store, token queue.LockToken, line string) fails queue.Unlocked | queue.StoreFailed {
+	if token.Key != StoreKey || !holds(s.lock, token) {
+		return queue.Unlocked
+	}
+	s.results.Set(s.results.Get().Append(line))
+}
+
+// Results is the lines results.txt holds.
+func Results(s Store) []string { s.results.Get() }
+
+// Commit is a commit of the DAG: its parents and its files.
+type Commit { Parents []string, Files Map[string, string] }
+
+// Lane is a workspace: its HEAD, whether its tree is clean, and a
+// candidate merge staged in it (a commit hash, "" none).
+type Lane { Head string, Clean bool, Pending string }
+
+// world's lanes are keyed by a workspace's Dir, as git reads them.
+// Every repository has the commits the world was seeded with; copies are
+// the commits a repository has beyond that seed, from a merge it made or
+// a fetch from another repository.
+type world { commits Map[string, Commit], refs Map[string, string], lanes Map[string, Lane], seed Map[string, bool], copies Map[string, Map[string, bool]] }
+
+// mergeScript scripts a merge's conflicts and a generator's writes for a
+// law: Conflicts are the paths the merge leaves conflicted, and Writes maps
+// each generator command to the files it writes.
+type mergeScript { Conflicts []string, Writes Map[string, Map[string, string]] }
+
+// Git is queue.Git over a DAG of commits; ancestry of a commit the DAG
+// does not have is MemberUnknown, as git's exit 128 is.
+type Git { w sync.Ref[world], script option.Option[mergeScript] } implements queue.Git
+
+// Lanes is queue.Lanes over the same DAG's workspaces.
+type Lanes { w sync.Ref[world] } implements queue.Lanes
+
+// NewGit is a DAG of commits with refs.
+func NewGit(commits Map[string, Commit], refs Map[string, string]) Git {
+	let mut seed = Map[string, bool]{}
+	for c, _ in commits {
+		seed[c] = true
+	}
+	Git{w: sync.NewRef(world{commits: commits, refs: refs, lanes: Map[string, Lane]{}, seed: seed, copies: Map[string, Map[string, bool]]{}}), script: option.None}
+}
+
+// scriptedGit is the memory Git of a scripted merge outcome.
+func scriptedGit(commits Map[string, Commit], refs Map[string, string], script mergeScript) Git {
+	let g = NewGit(commits, refs)
+	Git{w: g.w, script: option.Some{Value: script}}
+}
+
+// overChain is the workspaces of a chain of commits, for queue.Lanes's laws.
+let overChain = context { queue.Lanes: LanesOf(NewGit(chain(4), Map[string, string]{})) }
+
+// LanesOf is the workspaces of g's DAG.
+func LanesOf(g Git) Lanes { Lanes{w: g.w} }
+
+// Ref is a ref's commit, or "".
+func Ref(g Git, ref string) string {
+	match g.w.Get().refs.Get(ref) {
+	case option.Some[string] as c:
+		c.Value
+	case option.None:
+		""
+	}
+}
+
+// Edit changes a workspace's tree (it is dirty until a merge commits).
+func Edit(l Lanes, name string) {
+	let dir = dirOf(name)
+	let w = l.w.Get()
+	match w.lanes.Get(dir) {
+	case option.Some[Lane] as ln:
+		let mut lanes = w.lanes
+		lanes[dir] = Lane{Head: ln.Value.Head, Clean: false, Pending: ""}
+		l.w.Set(world{commits: w.commits, refs: w.refs, lanes: lanes, seed: w.seed, copies: w.copies})
+	case option.None:
+	}
+}
+
+func commitOf(w world, c string) option.Option[Commit] { w.commits.Get(c) }
+
+func IsAncestor(g Git, repo string, ancestor string, tip string) queue.Membership {
+	let w = g.w.Get()
+	if commitOf(w, ancestor) == option.None {
+		return queue.MemberUnknown{Reason: "fatal: Not a valid commit name " + ancestor}
+	}
+	if commitOf(w, tip) == option.None {
+		return queue.MemberUnknown{Reason: "fatal: Not a valid commit name " + tip}
+	}
+	let mut seen = []string{}
+	let mut todo = []string{tip}
+	for todo.Len() > 0 {
+		let c = todo[todo.Len()-1]
+		todo = todo.Slice(0, todo.Len()-1)
+		if c == ancestor {
+			return queue.MemberYes{Commit: ancestor}
+		}
+		if slices.Contains(seen, c) {
+			continue
+		}
+		seen = seen.Append(c)
+		match commitOf(w, c) {
+		case option.Some[Commit] as k:
+			todo = todo.Concat(k.Value.Parents)
+		case option.None:
+			return queue.MemberUnknown{Reason: "fatal: missing parent " + c}
+		}
+	}
+	queue.MemberNo
+}
+
+// Fetch has nothing to fetch: the DAG is every remote's.
+func Fetch(g Git, repo string, remote string) fails queue.GitFailed {}
+
+// hasCommit is whether repo has commit c: a seed commit, or one copied
+// into repo by a merge or a fetch.
+func hasCommit(w world, repo string, c string) bool {
+	if commitOf(w, c) == option.None {
+		return false
+	}
+	if w.seed.Get(c) != option.None {
+		return true
+	}
+	match w.copies.Get(repo) {
+	case option.Some[Map[string, bool]] as m:
+		m.Value.Get(c) != option.None
+	case option.None:
+		false
+	}
+}
+
+// keep copies commit c into repo.
+func keep(w world, repo string, c string) world {
+	let mut copies = w.copies
+	let mut have = match copies.Get(repo) {
+	case option.Some[Map[string, bool]] as m:
+		m.Value
+	case option.None:
+		Map[string, bool]{}
+	}
+	have[c] = true
+	copies[repo] = have
+	world{commits: w.commits, refs: w.refs, lanes: w.lanes, seed: w.seed, copies: copies}
+}
+
+// FetchCommit copies commit and its ancestry from fromRepo into repo.
+func FetchCommit(g Git, repo string, fromRepo string, commit string) fails queue.GitFailed {
+	let w = g.w.Get()
+	if !hasCommit(w, fromRepo, commit) {
+		return queue.GitFailed{Reason: "fatal: bad revision " + commit}
+	}
+	let mut next = w
+	let mut todo = []string{commit}
+	let mut seen = Map[string, bool]{}
+	for todo.Len() > 0 {
+		let c = todo[todo.Len()-1]
+		todo = todo.Slice(0, todo.Len()-1)
+		if seen.Get(c) != option.None {
+			continue
+		}
+		seen[c] = true
+		next = keep(next, repo, c)
+		match commitOf(next, c) {
+		case option.Some[Commit] as k:
+			for p in k.Value.Parents {
+				if !hasCommit(w, fromRepo, p) {
+					return queue.GitFailed{Reason: "fatal: missing parent " + p}
+				}
+				todo = todo.Append(p)
+			}
+		case option.None:
+			return queue.GitFailed{Reason: "fatal: bad revision " + c}
+		}
+	}
+	g.w.Set(next)
+}
+
+func filesOf(g Git, c string) Map[string, string] fails queue.GitFailed {
+	match commitOf(g.w.Get(), c) {
+	case option.Some[Commit] as k:
+		k.Value.Files
+	case option.None:
+		queue.GitFailed{Reason: "fatal: bad revision " + c}
+	}
+}
+
+func DiffNames(g Git, repo string, base string, head string) []string fails queue.GitFailed {
+	let a = try filesOf(g, base)
+	let b = try filesOf(g, head)
+	let mut names = []string{}
+	for p, t in b {
+		if a.Get(p) != (option.Some[string]{Value: t}) {
+			names = names.Append(p)
+		}
+	}
+	for p, _ in a {
+		if b.Get(p) == option.None {
+			names = names.Append(p)
+		}
+	}
+	slices.Sort(names)
+}
+
+func ShowFile(g Git, repo string, commit string, path string) string fails queue.GitFailed {
+	match try filesOf(g, commit).Get(path) {
+	case option.Some[string] as t:
+		t.Value
+	case option.None:
+		queue.GitFailed{Reason: "fatal: path " + path + " does not exist in " + commit}
+	}
+}
+
+func laneOf(w world, lane string) Lane fails queue.GitFailed {
+	match w.lanes.Get(lane) {
+	case option.Some[Lane] as l:
+		l.Value
+	case option.None:
+		queue.GitFailed{Reason: "no workspace " + lane}
+	}
+}
+
+func IsClean(g Git, lane string) bool fails queue.GitFailed {
+	let l = try laneOf(g.w.Get(), lane)
+	l.Clean && l.Pending == ""
+}
+
+func Head(g Git, lane string) string fails queue.GitFailed { try laneOf(g.w.Get(), lane).Head }
+
+// MergeHead commits the merge of commit into a clean workspace: its
+// parents are the HEAD and commit, its files the HEAD's with commit's
+// over them.
+func MergeHead(g Git, lane string, commit string) string fails queue.GitFailed | queue.DirtyWorkspace | queue.WrongBase {
+	let w = g.w.Get()
+	let l = try laneOf(w, lane)
+	if !l.Clean {
+		return queue.DirtyWorkspace{Lane: lane}
+	}
+	if l.Pending != "" {
+		return queue.DirtyWorkspace{Lane: lane}
+	}
+	let mut files = try filesOf(g, l.Head)
+	for p, t in try filesOf(g, commit) {
+		files[p] = t
+	}
+	let m = "merge(" + l.Head + "," + commit + ")"
+	let mut commits = w.commits
+	commits[m] = Commit{Parents: []string{l.Head, commit}, Files: files}
+	let mut lanes = w.lanes
+	lanes[lane] = Lane{Head: m, Clean: true, Pending: ""}
+	g.w.Set(keep(world{commits: commits, refs: w.refs, lanes: lanes, seed: w.seed, copies: w.copies}, lane, m))
+	m
+}
+
+// MergeCandidate stages the merge of commit into a clean workspace as the
+// candidate commit without moving its HEAD: its parents are the HEAD and
+// commit, its files the HEAD's with commit's over them. Like git's
+// MergeCandidate it takes the derived paths and generator commands: a
+// conflict only in derived paths is resolved by the commands' scripted
+// writes, staged when derived, and fails naming every tracked file left
+// unstaged; a conflict in any other path fails as source.
+func MergeCandidate(g Git, lane string, commit string, derived []string, commands []string) string fails queue.GitFailed | queue.DirtyWorkspace | queue.WrongBase {
+	let w = g.w.Get()
+	let l = try laneOf(w, lane)
+	if !l.Clean || l.Pending != "" {
+		return queue.DirtyWorkspace{Lane: lane}
+	}
+	let headFiles = try filesOf(g, l.Head)
+	let commitFiles = try filesOf(g, commit)
+	let mut files = headFiles
+	for p, t in commitFiles {
+		files[p] = t
+	}
+	let mut conflicts = []string{}
+	let mut scriptWrites = Map[string, Map[string, string]]{}
+	match g.script {
+	case option.Some[mergeScript] as s:
+		conflicts = s.Value.Conflicts
+		scriptWrites = s.Value.Writes
+	case option.None:
+	}
+	let mut sources = []string{}
+	for p in conflicts {
+		if !queue.MatchesDerived(derived, p) {
+			sources = sources.Append(p)
+		}
+	}
+	if sources.Len() > 0 {
+		return queue.GitFailed{Reason: "source conflict merging \(commit): \(strings.Join(sources, " "))"}
+	}
+	let mut resolved = Map[string, bool]{}
+	let mut written = Map[string, bool]{}
+	for cmd in commands {
+		match scriptWrites.Get(cmd) {
+		case option.Some[Map[string, string]] as writes:
+			for p, t in writes.Value {
+				written[p] = true
+				if queue.MatchesDerived(derived, p) {
+					files[p] = t
+					resolved[p] = true
+				}
+			}
+		case option.None:
+		}
+	}
+	let mut left = []string{}
+	for p in conflicts {
+		if resolved.Get(p) == option.None {
+			left = left.Append(p)
+		}
+	}
+	for p, _ in written {
+		if !queue.MatchesDerived(derived, p) && (headFiles.Get(p) != option.None || commitFiles.Get(p) != option.None) && !slices.Contains(left, p) {
+			left = left.Append(p)
+		}
+	}
+	if left.Len() > 0 {
+		let _ = slices.Sort(left)
+		return queue.GitFailed{Reason: "tracked file left unstaged after the generators: " + strings.Join(left, " ")}
+	}
+	let m = "merge(" + l.Head + "," + commit + ")"
+	let mut commits = w.commits
+	commits[m] = Commit{Parents: []string{l.Head, commit}, Files: files}
+	let mut lanes = w.lanes
+	lanes[lane] = Lane{Head: l.Head, Clean: true, Pending: m}
+	g.w.Set(keep(world{commits: commits, refs: w.refs, lanes: lanes, seed: w.seed, copies: w.copies}, lane, m))
+	m
+}
+
+// DropCandidate discards a staged candidate and leaves the workspace
+// clean at its HEAD.
+func DropCandidate(g Git, lane string) fails queue.GitFailed {
+	let w = g.w.Get()
+	let l = try laneOf(w, lane)
+	let mut lanes = w.lanes
+	lanes[lane] = Lane{Head: l.Head, Clean: true, Pending: ""}
+	g.w.Set(world{commits: w.commits, refs: w.refs, lanes: lanes, seed: w.seed, copies: w.copies})
+}
+
+// UpdateRef moves ref from old to new, and fails when ref is not at old:
+// HEAD of a workspace moves the workspace's HEAD.
+func UpdateRef(g Git, repo string, ref string, old string, new string) fails queue.GitFailed {
+	let w = g.w.Get()
+	if ref == "HEAD" {
+		match w.lanes.Get(repo) {
+		case option.Some[Lane] as l:
+			if l.Value.Head != old {
+				return queue.GitFailed{Reason: "cannot lock ref " + ref + ": is at " + l.Value.Head + " but expected " + old}
+			}
+			if !hasCommit(w, repo, new) {
+				return queue.GitFailed{Reason: "fatal: bad revision " + new}
+			}
+			let mut lanes = w.lanes
+			lanes[repo] = Lane{Head: new, Clean: true, Pending: ""}
+			g.w.Set(world{commits: w.commits, refs: w.refs, lanes: lanes, seed: w.seed, copies: w.copies})
+			return
+		case option.None:
+		}
+	}
+	if Ref(g, ref) != old {
+		return queue.GitFailed{Reason: "cannot lock ref " + ref + ": is at " + Ref(g, ref) + " but expected " + old}
+	}
+	if !hasCommit(w, repo, new) {
+		return queue.GitFailed{Reason: "fatal: bad revision " + new}
+	}
+	let mut refs = w.refs
+	refs[ref] = new
+	g.w.Set(world{commits: w.commits, refs: refs, lanes: w.lanes, seed: w.seed, copies: w.copies})
+}
+
+// dirOf is the directory of the workspace name: never name itself, so a
+// caller that hands Git a workspace's name where its Dir is meant fails.
+func dirOf(name string) string { "/lanes/" + name }
+
+// Create makes a clean workspace at base; Git reads it at its Dir.
+func Create(l Lanes, name string, base string) queue.Workspace fails queue.GitFailed {
+	let w = l.w.Get()
+	if commitOf(w, base) == option.None {
+		return queue.GitFailed{Reason: "fatal: bad revision " + base}
+	}
+	let dir = dirOf(name)
+	if w.lanes.Get(dir) != option.None {
+		return queue.GitFailed{Reason: "workspace " + name + " exists"}
+	}
+	let mut lanes = w.lanes
+	lanes[dir] = Lane{Head: base, Clean: true, Pending: ""}
+	l.w.Set(world{commits: w.commits, refs: w.refs, lanes: lanes, seed: w.seed, copies: w.copies})
+	queue.Workspace{Name: name, Dir: dir}
+}
+
+// RemoveIfClean removes a clean workspace; a dirty one stays.
+func RemoveIfClean(l Lanes, name string) bool fails queue.GitFailed {
+	let w = l.w.Get()
+	let dir = dirOf(name)
+	let ln = try laneOf(w, dir)
+	if !ln.Clean || ln.Pending != "" {
+		return false
+	}
+	l.w.Set(world{commits: w.commits, refs: w.refs, lanes: w.lanes.Delete(dir), seed: w.seed, copies: w.copies})
+	true
+}
+
+// Runner is queue.BoundedRunner from a script: each run's end by its
+// directory and argv; it records the bounds of every run.
+type Runner { script Map[string, queue.RunResult], runs sync.Ref[[]queue.Bounds] } implements queue.BoundedRunner
+
+// NewRunner is a runner of script (keys by RunKey).
+func NewRunner(script Map[string, queue.RunResult]) Runner { Runner{script: script, runs: sync.NewRef([]queue.Bounds{})} }
+
+// RunKey is a run's key in a script.
+func RunKey(dir string, argv []string) string { dir + "\t" + strings.Join(argv, " ") }
+
+// Run answers a scripted run, its log at the bounds' LogPath; a run the
+// script lacks fails, as a command not found does.
+func Run(r Runner, dir string, argv []string, bounds queue.Bounds) queue.RunResult fails queue.GitFailed {
+	match r.script.Get(RunKey(dir, argv)) {
+	case option.Some[queue.RunResult] as s:
+		r.runs.Set(r.runs.Get().Append(bounds))
+		queue.RunResult{Status: s.Value.Status, TimedOut: s.Value.TimedOut, LogPath: bounds.LogPath}
+	case option.None:
+		queue.GitFailed{Reason: "no script for " + RunKey(dir, argv)}
+	}
+}
+
+// Runs is the bounds of every run, in order.
+func Runs(r Runner) []queue.Bounds { r.runs.Get() }
+
+// MemoryLockExcludes: one holder at a time keeps a key; a second take, by
+// anyone, is refused; a token of another holder releases nothing; after
+// its holder's release another holder takes it.
+law MemoryLockExcludes(key string) {
+	let a = NewLock("a")
+	let b = As(a, "b")
+	let first = Acquire(a, key, 0s) catch {
+	case queue.GitFailed:
+		return false
+	}
+	let refused = Acquire(b, key, 0s) catch {
+	case queue.GitFailed:
+		return false
+	}
+	let again = Acquire(a, key, 0s) catch {
+	case queue.GitFailed:
+		return false
+	}
+	Release(b, queue.LockToken{Key: key, Holder: "b"})
+	let stillHeld = Acquire(b, key, 0s) catch {
+	case queue.GitFailed:
+		return false
+	}
+	Release(a, queue.LockToken{Key: key, Holder: "a"})
+	let taken = Acquire(b, key, 0s) catch {
+	case queue.GitFailed:
+		return false
+	}
+	first == (option.Some{Value: queue.LockToken{Key: key, Holder: "a"}}) && refused == option.None && again == option.None && stillHeld == option.None && taken == (option.Some{Value: queue.LockToken{Key: key, Holder: "b"}})
+}
+
+// MemoryStoreWritesOnlyUnderItsLock: a write or a result needs the token
+// of the store's lock, held by its holder now; a refused one changes
+// nothing, and Load is the last locked write.
+law MemoryStoreWritesOnlyUnderItsLock(s queue.Snapshot, line string) {
+	let lock = NewLock("lq")
+	let store = NewStore(lock)
+	let token = queue.LockToken{Key: StoreKey, Holder: "lq"}
+	let early = refused(store, token, s, line)
+	Acquire(lock, StoreKey, 0s) catch {
+	case queue.GitFailed:
+		return false
+	}
+	let other = refused(store, queue.LockToken{Key: StoreKey, Holder: "x"}, s, line)
+	let wrongKey = refused(store, queue.LockToken{Key: "trial", Holder: "lq"}, s, line)
+	store.Write(token, queue.WriteIntake, s) catch {
+	case queue.Unlocked | queue.StoreFailed:
+		return false
+	}
+	store.AppendResult(token, line) catch {
+	case queue.Unlocked | queue.StoreFailed:
+		return false
+	}
+	Release(lock, token)
+	let late = refused(store, token, queue.Fresh(), line)
+	let got = store.Load() catch {
+	case queue.StoreFailed:
+		return false
+	}
+	early && other && wrongKey && late && got == s && Results(store) == []string{line}
+}
+
+func refused(store Store, token queue.LockToken, s queue.Snapshot, line string) bool {
+	writeRefused(store, token, s) && resultRefused(store, token, line)
+}
+
+func writeRefused(store Store, token queue.LockToken, s queue.Snapshot) bool {
+	store.Write(token, queue.WriteIntake, s) catch {
+	case queue.Unlocked:
+		return true
+	case queue.StoreFailed:
+		return false
+	}
+	false
+}
+
+func resultRefused(store Store, token queue.LockToken, line string) bool {
+	store.AppendResult(token, line) catch {
+	case queue.Unlocked:
+		return true
+	case queue.StoreFailed:
+		return false
+	}
+	false
+}
+
+// chain is the commits c0..c(n-1), each the parent of the next, and a
+// side commit s off c0 that no chain commit descends from.
+func chain(n int) Map[string, Commit] {
+	let mut commits = Map[string, Commit]{"c0": Commit{Parents: []string{}, Files: Map[string, string]{"a": "0"}}}
+	for i in 1..n {
+		commits["c"+strconv.Itoa(i)] = Commit{Parents: []string{"c" + strconv.Itoa(i-1)}, Files: Map[string, string]{"a": strconv.Itoa(i)}}
+	}
+	commits["s"] = Commit{Parents: []string{"c0"}, Files: Map[string, string]{"a": "0", "b": "s"}}
+	commits
+}
+
+// AncestryIsReachabilityOrUnknown: on a chain, ci is an ancestor of cj
+// exactly when i <= j, the side commit of neither later one, and a commit
+// the DAG lacks is MemberUnknown, never MemberNo.
+law AncestryIsReachabilityOrUnknown(n int, i int, j int) {
+	let size = (((n % 6) + 6) % 6) + 2
+	let a = ((i % size) + size) % size
+	let b = ((j % size) + size) % size
+	let g = NewGit(chain(size), Map[string, string]{})
+	let ca = "c" + strconv.Itoa(a)
+	let cb = "c" + strconv.Itoa(b)
+	let known = match IsAncestor(g, "hub", ca, cb) {
+	case queue.MemberYes as y:
+		a <= b && y.Commit == ca
+	case queue.MemberNo:
+		a > b
+	case queue.MemberUnknown:
+		false
+	}
+	let side = IsAncestor(g, "hub", "s", cb) == queue.MemberNo
+	let unknown = match IsAncestor(g, "hub", "gone", cb) {
+	case queue.MemberUnknown:
+		true
+	case queue.MemberYes | queue.MemberNo:
+		false
+	}
+	known && side && unknown
+}
+
+// MergeTakesOnlyACleanLane: a merge into a clean workspace commits a
+// child of its HEAD and the head with the head's files; a dirty
+// workspace fails DirtyWorkspace and stays, and RemoveIfClean keeps it.
+law MergeTakesOnlyACleanLane(n int) {
+	let size = (((n % 6) + 6) % 6) + 2
+	let g = NewGit(chain(size), Map[string, string]{"main": "c0"})
+	let lanes = LanesOf(g)
+	let top = "c" + strconv.Itoa(size-1)
+	let ws = lanes.Create("lq-trial", "c0") catch {
+	case queue.GitFailed:
+		return false
+	}
+	let m = g.MergeHead(ws.Dir, "s") catch {
+	case queue.GitFailed | queue.DirtyWorkspace | queue.WrongBase:
+		return false
+	}
+	let merged = IsAncestor(g, "hub", "s", m) == (queue.MemberYes{Commit: "s"}) && (g.ShowFile("hub", m, "b") catch {
+	case queue.GitFailed:
+		return false
+	}) == "s"
+	Edit(lanes, "lq-trial")
+	let dirty = g.MergeHead(ws.Dir, top) catch {
+	case queue.DirtyWorkspace:
+		"dirty"
+	case queue.GitFailed | queue.WrongBase:
+		return false
+	}
+	let kept = lanes.RemoveIfClean("lq-trial") catch {
+	case queue.GitFailed:
+		return false
+	}
+	let head = g.Head(ws.Dir) catch {
+	case queue.GitFailed:
+		return false
+	}
+	merged && dirty == "dirty" && !kept && head == m
+}
+
+// ScriptedRunAnswersItsScript: a run answers its script's status and
+// timeout with its log at the bounds' path, and records its bounds; a
+// run the script lacks fails.
+law ScriptedRunAnswersItsScript(status int, timedOut bool, bounds queue.Bounds) {
+	let argv = []string{"sh", "done.cmd"}
+	let r = NewRunner(Map[string, queue.RunResult]{RunKey("/lanes/acc", argv): queue.RunResult{Status: status, TimedOut: timedOut, LogPath: ""}})
+	let got = r.Run("/lanes/acc", argv, bounds) catch {
+	case queue.GitFailed:
+		return false
+	}
+	got == queue.RunResult{Status: status, TimedOut: timedOut, LogPath: bounds.LogPath} && runMissing(r, argv, bounds) && Runs(r) == []queue.Bounds{bounds}
+}
+
+func runMissing(r Runner, argv []string, bounds queue.Bounds) bool {
+	r.Run("/lanes/other", argv, bounds) catch {
+	case queue.GitFailed:
+		return true
+	}
+	false
+}
+
+// MergeStagesWhatTheGeneratorsRewriteOrRefusesTheHeadByName: over
+// scripted merge outcomes (clean, a conflict only in derived paths, a
+// source conflict) and scripted generator outputs (rewriting a derived
+// file, rewriting a tracked source file, writing nothing), a candidate
+// merge stages what the generators rewrite for derived paths and refuses
+// GitFailed naming the tracked file left unstaged: a source conflict names
+// its source file, a generator that writes a tracked non-derived file
+// names that file, and a derived conflict no generator rewrote names the
+// conflicted derived file; every refusal leaves the workspace clean at its
+// HEAD.
+law MergeStagesWhatTheGeneratorsRewriteOrRefusesTheHeadByName(derivedConflict bool, sourceConflict bool, writesDerived bool, writesSource bool) {
+	let mut conflicts = []string{}
+	if derivedConflict {
+		conflicts = conflicts.Append("gen/out.txt")
+	}
+	if sourceConflict {
+		conflicts = conflicts.Append("src.txt")
+	}
+	let mut writes = Map[string, string]{}
+	if writesDerived {
+		writes["gen/out.txt"] = "made"
+	}
+	if writesSource {
+		writes["src.txt"] = "clobbered"
+	}
+	let g = scriptedGit(Map[string, Commit]{
+		"b": Commit{Parents: []string{}, Files: Map[string, string]{"src.txt": "base", "gen/out.txt": "base"}},
+		"h": Commit{Parents: []string{"b"}, Files: Map[string, string]{"src.txt": "head", "gen/out.txt": "head"}},
+	}, Map[string, string]{}, mergeScript{Conflicts: conflicts, Writes: Map[string, Map[string, string]]{"gen": writes}})
+	let lanes = LanesOf(g)
+	let ws = lanes.Create("t", "b") catch {
+	case queue.GitFailed:
+		return false
+	}
+	let before = g.Head(ws.Dir) catch {
+	case queue.GitFailed:
+		return false
+	}
+	let wantFail = sourceConflict || writesSource || (derivedConflict && !writesDerived)
+	let got = g.MergeCandidate(ws.Dir, "h", []string{"gen/**"}, []string{"gen"}) catch {
+	case queue.GitFailed as f:
+		"!" + f.Reason
+	case queue.DirtyWorkspace | queue.WrongBase:
+		"!refused"
+	}
+	if strings.HasPrefix(got, "!") {
+		if !wantFail {
+			return false
+		}
+		let reason = strings.TrimPrefix(got, "!")
+		let clean = g.IsClean(ws.Dir) catch {
+		case queue.GitFailed:
+			return false
+		}
+		let head = g.Head(ws.Dir) catch {
+		case queue.GitFailed:
+			return false
+		}
+		let named = if sourceConflict {
+			strings.HasPrefix(reason, "source conflict merging h:") && strings.Contains(reason, "src.txt")
+		} else if writesSource {
+			strings.Contains(reason, "src.txt")
+		} else if derivedConflict && !writesDerived {
+			strings.Contains(reason, "gen/out.txt")
+		} else {
+			false
+		}
+		return named && clean && head == before
+	}
+	if wantFail {
+		return false
+	}
+	let want = if writesDerived { "made" } else { "head" }
+	let gotGen = g.ShowFile("t", got, "gen/out.txt") catch {
+	case queue.GitFailed:
+		""
+	}
+	let gotSrc = g.ShowFile("t", got, "src.txt") catch {
+	case queue.GitFailed:
+		""
+	}
+	let headKept = (g.Head(ws.Dir) catch {
+	case queue.GitFailed:
+		return false
+	}) == before
+	g.DropCandidate(ws.Dir) catch {
+	case queue.GitFailed:
+		return false
+	}
+	let clean = g.IsClean(ws.Dir) catch {
+	case queue.GitFailed:
+		return false
+	}
+	gotGen == want && gotSrc == "head" && headKept && clean
+}

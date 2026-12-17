@@ -61,6 +61,23 @@ func Intersect(s Shape, r Ray, lo float64, hi float64) float64 {
 	}
 }
 
+// InsideRayHitsFarSide: a ray whose origin lies inside a sphere meets the
+// sphere's far side, past the near bound and on the surface, never at the
+// bound itself: light that enters glass also leaves it.
+law InsideRayHitsFarSide(cx int, cy int, cz int, rad int, dx int, dy int, dz int) {
+	let radius = 1.0 + float64((rad%8+8)%8)
+	let center = V(coord(cx), coord(cy), coord(cz))
+	let dir = V(float64((dx%3+3)%3)+1.0, coord(dy), coord(dz))
+	let lo = 1e-4
+	let hi = 4.0 * radius * Length(dir)
+	let ray = Ray{Origin: Add(center, Scale(Unit(dir), 0.25*radius)), Dir: dir}
+	let t = Intersect(Sphere{Center: center, Radius: radius, Mat: 0}, ray, lo, hi)
+	if t <= lo+1e-3 {
+		return false
+	}
+	math.Abs(Length(Sub(At(ray, t), center))-radius) < 1e-7
+}
+
 // Normal is the outward normal of s at its point p, of length 1.
 func Normal(s Shape, p Vec) Vec {
 	match s {

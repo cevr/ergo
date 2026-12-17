@@ -13,7 +13,7 @@ import (
 // The driver's other cache keys, as pure functions of their parts: the
 // host reads (the go command's identity, the ledger file, the environment)
 // are the caller's. compiler/cachekey is their port to Ergo, and
-// TestKeysAgreeWithErgo holds the two together until the S5 swap.
+// The Ergo law FramedMatchesFraming (compiler/cachekey) holds them together.
 
 // Framed is the hex SHA-256 of parts, each written "<len>:<part>\x00".
 func Framed(parts ...string) string {

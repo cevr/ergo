@@ -1,12 +1,12 @@
 import bits
 import filepath
-import go math
+import math
 import slices
-import go strconv
+import strconv
 import strings
-import go crypto/sha256
-import go hash/crc32
-import go unicode
+import crc32
+import sha256
+import utf8
 
 // NatMathToInt8 converts float64 to checked int8 or OutOfRange.
 let NatMathToInt8 = uint32(240)
@@ -190,6 +190,18 @@ let NatUnicodeIsDigit = uint32(326)
 let NatUnicodeIsSpace = uint32(327)
 // NatUnicodeIsUpper wraps unicode.IsUpper.
 let NatUnicodeIsUpper = uint32(328)
+// NatBase64GoEncodeStd encodes a string as Go's base64.StdEncoding.
+let NatBase64GoEncodeStd = uint32(329)
+// NatBase64GoEncodeURL encodes a string as Go's base64.URLEncoding.
+let NatBase64GoEncodeURL = uint32(330)
+// NatBase64GoDecodeStd decodes Go's base64.StdEncoding text or fails Malformed.
+let NatBase64GoDecodeStd = uint32(331)
+// NatBase64GoDecodeURL decodes Go's base64.URLEncoding text or fails Malformed.
+let NatBase64GoDecodeURL = uint32(332)
+// NatTimeDivide divides a duration by an int, saturating the one overflow.
+let NatTimeDivide = uint32(333)
+// NatTimeCount counts whole units in a duration, saturating the one overflow.
+let NatTimeCount = uint32(334)
 
 // GoReadOnlyVarVal creates a tagged string marker representing a supported Go stdlib read-only variable.
 func GoReadOnlyVarVal(arena mut ValArena, fullName string) Val {
@@ -1187,12 +1199,31 @@ func sha512SumBytes(msg []byte) []byte {
 }
 
 func sha256SumBytes(msg []byte) []byte {
-	let arr = sha256.Sum256(msg)
-	let mut out = slices.WithCapacity[byte](32)
-	for i in 0..32 {
-		out = out.Append(arr[i])
-	}
-	out
+	strings.Bytes(sha256.Sum(strings.FromBytes(msg)))
+}
+
+func crc32UpdateBytes(crc uint32, bs []byte) uint32 {
+	crc32.UpdateBytes(crc, bs)
+}
+
+func crc32ChecksumBytes(bs []byte) uint32 {
+	crc32.ChecksumBytes(bs)
+}
+
+// EvalDigestNativesAgreeWithStd: the evaluator's digest helpers agree with
+// the std digests they wrap, on generated text and starting checksums.
+law EvalDigestNativesAgreeWithStd(s string, crc uint32) {
+	let bs = strings.Bytes(s)
+	let digest = sha256SumBytes(bs)
+	let empty = sha256SumBytes(strings.Bytes(""))
+	assert digest.Len() == 32
+	assert strings.FromBytes(digest) == sha256.Sum(s)
+	assert empty[0] == byte(0xe3) && empty[1] == byte(0xb0) && empty[2] == byte(0xc4) && empty[3] == byte(0x42)
+	assert crc32ChecksumBytes(bs) == crc32.Checksum(s)
+	assert crc32ChecksumBytes(bs) == crc32UpdateBytes(uint32(0), bs)
+	assert crc32UpdateBytes(crc, bs) == crc32.Update(crc, s)
+	assert crc32ChecksumBytes(strings.Bytes("123456789")) == uint32(0xCBF43926)
+	true
 }
 
 func hashByAlg(alg int64, msg []byte) []byte {
@@ -1295,53 +1326,83 @@ func base64Lookup(alpha string, c byte) int {
 	-1
 }
 
+func base64MalformedError(prog mut Program, off int) Val {
+	makeStdRecordVal(prog, "Malformed", []string{"Offset"}, []Val{MakeIntVal(prog.Types, TypeInt, uint64(off))})
+}
+
 func base64DecodeChecked(prog mut Program, std bool, s string) (Val, Val) {
 	let alpha = base64Alphabet(std)
-	let mut toks = []int{}
-	let mut eqOffs = []int{}
-	let mut eqCount = 0
-	for i in 0..s.Len() {
-		let c = s[i]
-		if c == byte('\r') || c == byte('\n') {
-			continue
-		}
-		if c == byte('=') {
-			eqOffs = eqOffs.Append(i)
-			eqCount = eqCount + 1
-			if eqCount > 2 {
-				return (UnitVal(), makeStdRecordVal(prog, "Malformed", []string{"Offset"}, []Val{MakeIntVal(prog.Types, TypeInt, uint64(i))}))
-			}
-			continue
-		}
-		if eqCount > 0 {
-			return (UnitVal(), makeStdRecordVal(prog, "Malformed", []string{"Offset"}, []Val{MakeIntVal(prog.Types, TypeInt, uint64(i))}))
-		}
-		let v = base64Lookup(alpha, c)
-		if v < 0 {
-			return (UnitVal(), makeStdRecordVal(prog, "Malformed", []string{"Offset"}, []Val{MakeIntVal(prog.Types, TypeInt, uint64(i))}))
-		}
-		toks = toks.Append(v)
-	}
-	if (toks.Len()+eqCount)%4 != 0 || toks.Len()%4 == 1 {
-		let errAt = if eqOffs.Len() > 0 { eqOffs[0] } else { toks.Len() }
-		return (UnitVal(), makeStdRecordVal(prog, "Malformed", []string{"Offset"}, []Val{MakeIntVal(prog.Types, TypeInt, uint64(errAt))}))
-	}
+	let n = s.Len()
 	let mut out = []byte{}
-	let mut idx = 0
-	for idx < toks.Len() {
-		let rem = toks.Len() - idx
-		let v0 = toks[idx]
-		let v1 = toks[idx+1]
-		out = out.Append(byte((v0 << 2) | (v1 >> 4)))
-		if rem > 2 {
-			let v2 = toks[idx+2]
-			out = out.Append(byte(((v1 & 15) << 4) | (v2 >> 2)))
-			if rem > 3 {
-				let v3 = toks[idx+3]
-				out = out.Append(byte(((v2 & 3) << 6) | v3))
+	let mut si = 0
+	for si < n {
+		let mut q0 = 0
+		let mut q1 = 0
+		let mut q2 = 0
+		let mut q3 = 0
+		let mut j = 0
+		let mut dlen = 4
+		for j < 4 {
+			if si == n {
+				if j == 0 {
+					return (AllocStrVal(&prog.Arena, TypeString, strings.FromBytes(out)), UnitVal())
+				}
+				return (UnitVal(), base64MalformedError(prog, si-j))
 			}
+			let c = s[si]
+			si = si + 1
+			if c == byte('\n') || c == byte('\r') {
+				continue
+			}
+			let d = base64Lookup(alpha, c)
+			if d >= 0 {
+				if j == 0 {
+					q0 = d
+				} else if j == 1 {
+					q1 = d
+				} else if j == 2 {
+					q2 = d
+				} else {
+					q3 = d
+				}
+				j = j + 1
+				continue
+			}
+			if c != byte('=') {
+				return (UnitVal(), base64MalformedError(prog, si-1))
+			}
+			if j == 0 || j == 1 {
+				return (UnitVal(), base64MalformedError(prog, si-1))
+			}
+			if j == 2 {
+				for si < n && (s[si] == byte('\n') || s[si] == byte('\r')) {
+					si = si + 1
+				}
+				if si == n {
+					return (UnitVal(), base64MalformedError(prog, n))
+				}
+				if s[si] != byte('=') {
+					return (UnitVal(), base64MalformedError(prog, si-1))
+				}
+				si = si + 1
+			}
+			for si < n && (s[si] == byte('\n') || s[si] == byte('\r')) {
+				si = si + 1
+			}
+			if si < n {
+				return (UnitVal(), base64MalformedError(prog, si))
+			}
+			dlen = j
+			break
 		}
-		idx = idx + 4
+		let v = (q0 << 18) | (q1 << 12) | (q2 << 6) | q3
+		out = out.Append(byte((v >> 16) & 0xff))
+		if dlen >= 3 {
+			out = out.Append(byte((v >> 8) & 0xff))
+		}
+		if dlen == 4 {
+			out = out.Append(byte(v & 0xff))
+		}
 	}
 	(AllocStrVal(&prog.Arena, TypeString, strings.FromBytes(out)), UnitVal())
 }
@@ -1391,6 +1452,10 @@ func ResolveRound2PureNativeID(fullName string) uint32 {
 	if fullName == "totp.hotpNumber" { return NatTotpHotpNumber }
 	if fullName == "base64.decodeStd" { return NatBase64DecodeStd }
 	if fullName == "base64.decodeURL" { return NatBase64DecodeURL }
+	if fullName == "base64.goEncodeStd" { return NatBase64GoEncodeStd }
+	if fullName == "base64.goEncodeURL" { return NatBase64GoEncodeURL }
+	if fullName == "base64.goDecodeStd" { return NatBase64GoDecodeStd }
+	if fullName == "base64.goDecodeURL" { return NatBase64GoDecodeURL }
 	if fullName == "encoding/base64.Encoding.EncodeToString" { return NatBase64EncodeToString }
 	if fullName == "hash/crc32.Update" { return NatCrc32Update }
 	if fullName == "hash/crc32.ChecksumIEEE" { return NatCrc32ChecksumIEEE }
@@ -1412,6 +1477,8 @@ func ResolveRound2PureNativeID(fullName string) uint32 {
 	if fullName == "time.appendUTC" { return NatTimeAppendUTC }
 	if fullName == "time.format" { return NatTimeFormat }
 	if fullName == "time.parse" { return NatTimeParse }
+	if fullName == "time.Divide" { return NatTimeDivide }
+	if fullName == "time.Count" { return NatTimeCount }
 	if fullName == "civil.buffer" { return NatCivilBuffer }
 	if fullName == "civil.bytesText" { return NatCivilBytesText }
 	if fullName == "json.appendQuoted" { return NatJsonAppendQuoted }
@@ -1419,7 +1486,7 @@ func ResolveRound2PureNativeID(fullName string) uint32 {
 	if fullName == "json.appendInt" { return NatJsonAppendInt }
 	if fullName == "json.appendUint" { return NatJsonAppendUint }
 	if fullName == "json.appendBool" { return NatJsonAppendBool }
-	if fullName == "json.appendFloat" { return NatJsonAppendFloat }
+	if fullName == "json.appendFloat" || fullName == "json.goAppendFloat" { return NatJsonAppendFloat }
 	if fullName == "json.bytesText" { return NatJsonBytesText }
 	if fullName == "json.isNumber" { return NatJsonIsNumber }
 	if fullName == "json.open" { return NatJsonOpen }
@@ -1530,16 +1597,16 @@ func InvokeRound2PureNative(prog mut Program, na mut NativeObjArena, inFold bool
 		return (MakeFloatVal(prog.Types, TypeFloat32, float64(f32)), UnitVal(), "", uint64(1))
 	}
 	if id == NatUnicodeIsLetter {
-		return (BoolVal(TypeBool, unicode.IsLetter(bits.Signed32(uint32(args[0].Data&0xffffffff)))), UnitVal(), "", uint64(1))
+		return (BoolVal(TypeBool, utf8.IsLetter(bits.Signed32(uint32(args[0].Data&0xffffffff)))), UnitVal(), "", uint64(1))
 	}
 	if id == NatUnicodeIsDigit {
-		return (BoolVal(TypeBool, unicode.IsDigit(bits.Signed32(uint32(args[0].Data&0xffffffff)))), UnitVal(), "", uint64(1))
+		return (BoolVal(TypeBool, utf8.IsDigit(bits.Signed32(uint32(args[0].Data&0xffffffff)))), UnitVal(), "", uint64(1))
 	}
 	if id == NatUnicodeIsSpace {
-		return (BoolVal(TypeBool, unicode.IsSpace(bits.Signed32(uint32(args[0].Data&0xffffffff)))), UnitVal(), "", uint64(1))
+		return (BoolVal(TypeBool, utf8.IsSpace(bits.Signed32(uint32(args[0].Data&0xffffffff)))), UnitVal(), "", uint64(1))
 	}
 	if id == NatUnicodeIsUpper {
-		return (BoolVal(TypeBool, unicode.IsUpper(bits.Signed32(uint32(args[0].Data&0xffffffff)))), UnitVal(), "", uint64(1))
+		return (BoolVal(TypeBool, utf8.IsUpper(bits.Signed32(uint32(args[0].Data&0xffffffff)))), UnitVal(), "", uint64(1))
 	}
 	if id == NatStrconvQuoteRune {
 		return (AllocStrVal(&prog.Arena, TypeString, strconv.QuoteRune(bits.Signed32(uint32(args[0].Data&0xffffffff)))), UnitVal(), "", uint64(1))
@@ -1645,7 +1712,7 @@ func InvokeRound2PureNative(prog mut Program, na mut NativeObjArena, inFold bool
 		if !ok {
 			return (UnitVal(), UnitVal(), "crypto/sha256.Sum256 of bytes the evaluator does not hold", uint64(1))
 		}
-		let arr = sha256.Sum256(bs)
+		let arr = strings.Bytes(sha256.Sum(strings.FromBytes(bs)))
 		let mut elems = slices.WithCapacity[Val](32)
 		for i in 0..32 {
 			elems = elems.Append(MakeIntVal(prog.Types, TypeUint8, uint64(arr[i])))
@@ -1721,13 +1788,23 @@ func InvokeRound2PureNative(prog mut Program, na mut NativeObjArena, inFold bool
 		}
 		return (AllocStrVal(&prog.Arena, TypeString, base64EncodePure(isStd, padded, bs)), UnitVal(), "", uint64(1 + bs.Len()))
 	}
+	if id == NatBase64GoEncodeStd || id == NatBase64GoEncodeURL {
+		let s = ReadStr(prog.Arena, args[0])
+		let isStd = id == NatBase64GoEncodeStd
+		return (AllocStrVal(&prog.Arena, TypeString, base64EncodePure(isStd, true, strings.Bytes(s))), UnitVal(), "", uint64(1 + s.Len()))
+	}
+	if id == NatBase64GoDecodeStd || id == NatBase64GoDecodeURL {
+		let s = ReadStr(prog.Arena, args[0])
+		let (v, fl) = base64DecodeChecked(prog, id == NatBase64GoDecodeStd, s)
+		return (v, fl, "", uint64(1 + s.Len()))
+	}
 	if id == NatCrc32Update {
 		let crc = uint32(args[0].Data)
 		let (bs, _, ok) = readBytesFromSlice(prog.Arena, args[2])
 		if !ok {
 			return (UnitVal(), UnitVal(), "hash/crc32.Update of unsupported table or bytes", uint64(1))
 		}
-		let next = crc32.Update(crc, crc32.IEEETable, bs)
+		let next = crc32UpdateBytes(crc, bs)
 		return (MakeIntVal(prog.Types, TypeUint32, uint64(next)), UnitVal(), "", uint64(1 + bs.Len()))
 	}
 	if id == NatCrc32ChecksumIEEE {
@@ -1735,7 +1812,7 @@ func InvokeRound2PureNative(prog mut Program, na mut NativeObjArena, inFold bool
 		if !ok {
 			return (UnitVal(), UnitVal(), "hash/crc32.ChecksumIEEE of unsupported bytes", uint64(1))
 		}
-		return (MakeIntVal(prog.Types, TypeUint32, uint64(crc32.ChecksumIEEE(bs))), UnitVal(), "", uint64(1 + bs.Len()))
+		return (MakeIntVal(prog.Types, TypeUint32, uint64(crc32ChecksumBytes(bs))), UnitVal(), "", uint64(1 + bs.Len()))
 	}
 	if id == NatFilepathJoin {
 		let n = int(ReadSliceLen(prog.Arena, args[0]))
@@ -1817,6 +1894,26 @@ func InvokeRound2PureNative(prog mut Program, na mut NativeObjArena, inFold bool
 			return (UnitVal(), makeStdRecordVal(prog, "ParseError", []string{"Layout", "Value", "Message"}, []Val{AllocStrVal(&prog.Arena, TypeString, "ISO 8601 duration"), args[0], AllocStrVal(&prog.Arena, TypeString, err)}), "", uint64(1 + s.Len()))
 		}
 		return (MakeIntVal(prog.Types, TypeDuration, bits.Unsigned64(d)), UnitVal(), "", uint64(1 + s.Len()))
+	}
+	if id == NatTimeDivide {
+		let d = Int64FromBits(args[0].Data)
+		let n = Int64FromBits(args[1].Data)
+		if n == int64(0) {
+			return (UnitVal(), UnitVal(), "time.Divide: integer divide by zero", uint64(1))
+		}
+		let minI64 = int64(-9223372036854775807) - int64(1)
+		let q = if n == int64(-1) && d == minI64 { int64(9223372036854775807) } else { d / n }
+		return (MakeIntVal(prog.Types, TypeDuration, bits.Unsigned64(q)), UnitVal(), "", uint64(1))
+	}
+	if id == NatTimeCount {
+		let d = Int64FromBits(args[0].Data)
+		let unit = Int64FromBits(args[1].Data)
+		if unit == int64(0) {
+			return (UnitVal(), UnitVal(), "time.Count: integer divide by zero", uint64(1))
+		}
+		let minI64 = int64(-9223372036854775807) - int64(1)
+		let q = if unit == int64(-1) && d == minI64 { int64(9223372036854775807) } else { d / unit }
+		return (MakeIntVal(prog.Types, TypeInt, bits.Unsigned64(q)), UnitVal(), "", uint64(1))
 	}
 	if id == NatTimeTruncate || id == NatTimeRound {
 		let s = Int64FromBits(args[0].Data)
@@ -1980,4 +2077,126 @@ test CsvAndTimeFormatParseRoundtrip {
 	let (sec, ns, perr) = parseTimeUTC("2006-01-02T15:04:05.999999999Z07:00", formatted)
 	assert perr == ""
 	assert sec == int64(1700000000) && ns == int64(123000000)
+}
+
+func pureNativeStrOutcome(prog mut Program, na mut NativeObjArena, id uint32, s string) string {
+	let arg = AllocStrVal(&prog.Arena, TypeString, s)
+	let (res, fl, defect, _) = InvokePureNativeWithEnv(prog, na, false, id, []uint32{}, []Val{arg})
+	if defect != "" {
+		return "defect:" + defect
+	}
+	if fl.Tag == TagUnit {
+		return "ok:" + ReadStr(prog.Arena, res)
+	}
+	let off = Int64FromBits(ReadPackElem(prog.Arena, fl, uint32(0)).Data)
+	"malformed:\(off)"
+}
+
+func pureNativeAppendFloat(prog mut Program, na mut NativeObjArena, id uint32, prefix string, f float64) string {
+	let buf = makeBytesSlice(prog, strings.Bytes(prefix))
+	let (res, fl, defect, _) = InvokePureNativeWithEnv(prog, na, false, id, []uint32{}, []Val{buf, MakeFloatVal(prog.Types, TypeFloat64, f)})
+	if defect != "" || fl.Tag != TagUnit {
+		return "bad"
+	}
+	let (_, txt, ok) = readBytesFromSlice(prog.Arena, res)
+	if !ok {
+		return "bad"
+	}
+	txt
+}
+
+func pureNativeDivide(prog mut Program, na mut NativeObjArena, id uint32, d int64, n int64) (int64, string) {
+	let dVal = MakeIntVal(prog.Types, TypeDuration, bits.Unsigned64(d))
+	let nVal = if id == NatTimeCount {
+		MakeIntVal(prog.Types, TypeDuration, bits.Unsigned64(n))
+	} else {
+		MakeIntVal(prog.Types, TypeInt, bits.Unsigned64(n))
+	}
+	let (res, fl, defect, _) = InvokePureNativeWithEnv(prog, na, false, id, []uint32{}, []Val{dVal, nVal})
+	if defect != "" {
+		return (int64(0), defect)
+	}
+	if fl.Tag != TagUnit {
+		return (int64(0), "fail")
+	}
+	(Int64FromBits(res.Data), "")
+}
+
+law PureNativesJsonFloatBase64AndDurationDivideAgree(a int, b int) {
+	let mut prog = NewProgram()
+	let mut na = NewNativeObjArena()
+	let minI64 = int64(-9223372036854775807) - int64(1)
+	let maxI64 = int64(9223372036854775807)
+	assert ResolveRound2PureNativeID("json.goAppendFloat") == NatJsonAppendFloat
+	assert ResolveRound2PureNativeID("base64.goEncodeStd") == NatBase64GoEncodeStd
+	assert ResolveRound2PureNativeID("base64.goEncodeURL") == NatBase64GoEncodeURL
+	assert ResolveRound2PureNativeID("base64.goDecodeStd") == NatBase64GoDecodeStd
+	assert ResolveRound2PureNativeID("base64.goDecodeURL") == NatBase64GoDecodeURL
+	assert ResolveRound2PureNativeID("time.Divide") == NatTimeDivide
+	assert ResolveRound2PureNativeID("time.Count") == NatTimeCount
+	assert ResolveStdNativeID("std/base64", "goEncodeStd") == NatBase64GoEncodeStd
+	assert ResolveStdNativeID("std/time", "Divide") == NatTimeDivide
+	let jid = ResolveRound2PureNativeID("json.goAppendFloat")
+	assert pureNativeAppendFloat(&prog, &na, jid, "", 123.456) == "123.456"
+	assert pureNativeAppendFloat(&prog, &na, jid, "", 0.0) == "0"
+	assert pureNativeAppendFloat(&prog, &na, jid, "", 1e-7) == "1e-7"
+	assert pureNativeAppendFloat(&prog, &na, jid, "", 1e21) == "1e+21"
+	assert pureNativeAppendFloat(&prog, &na, jid, "x", 1.5) == "x1.5"
+	assert pureNativeAppendFloat(&prog, &na, jid, "", math.Inf(1)) == "\"Infinity\""
+	assert pureNativeAppendFloat(&prog, &na, jid, "", math.Inf(-1)) == "\"-Infinity\""
+	assert pureNativeAppendFloat(&prog, &na, jid, "", math.NaN()) == "\"NaN\""
+	let eidStd = ResolveRound2PureNativeID("base64.goEncodeStd")
+	let eidUrl = ResolveRound2PureNativeID("base64.goEncodeURL")
+	let didStd = ResolveRound2PureNativeID("base64.goDecodeStd")
+	let didUrl = ResolveRound2PureNativeID("base64.goDecodeURL")
+	assert pureNativeStrOutcome(&prog, &na, eidStd, "") == "ok:"
+	assert pureNativeStrOutcome(&prog, &na, eidStd, "f") == "ok:Zg=="
+	assert pureNativeStrOutcome(&prog, &na, eidStd, "fo") == "ok:Zm8="
+	assert pureNativeStrOutcome(&prog, &na, eidStd, "foo") == "ok:Zm9v"
+	assert pureNativeStrOutcome(&prog, &na, eidStd, "foobar") == "ok:Zm9vYmFy"
+	let raw = strings.FromBytes([]byte{byte(0xfb), byte(0xff), byte(0xfe)})
+	assert pureNativeStrOutcome(&prog, &na, eidStd, raw) == "ok:+//+"
+	assert pureNativeStrOutcome(&prog, &na, eidUrl, raw) == "ok:-__-"
+	assert pureNativeStrOutcome(&prog, &na, didStd, "Zm9vYmFy") == "ok:foobar"
+	assert pureNativeStrOutcome(&prog, &na, didStd, "Zm9v\n") == "ok:foo"
+	assert pureNativeStrOutcome(&prog, &na, didUrl, "-__-") == "ok:"+raw
+	assert pureNativeStrOutcome(&prog, &na, didStd, "-__-") == "malformed:0"
+	assert pureNativeStrOutcome(&prog, &na, didUrl, "+//+") == "malformed:0"
+	assert pureNativeStrOutcome(&prog, &na, didStd, "Zm9!") == "malformed:3"
+	assert pureNativeStrOutcome(&prog, &na, didStd, "Zm9v!") == "malformed:4"
+	assert pureNativeStrOutcome(&prog, &na, didStd, "!!") == "malformed:0"
+	assert pureNativeStrOutcome(&prog, &na, didStd, "Zg=") == "malformed:3"
+	assert pureNativeStrOutcome(&prog, &na, didStd, "Zg") == "malformed:0"
+	assert pureNativeStrOutcome(&prog, &na, didStd, "AAA") == "malformed:0"
+	assert pureNativeStrOutcome(&prog, &na, didStd, "Zm9v=") == "malformed:4"
+	assert pureNativeStrOutcome(&prog, &na, didStd, "====") == "malformed:0"
+	assert pureNativeStrOutcome(&prog, &na, didStd, "A===") == "malformed:1"
+	assert pureNativeStrOutcome(&prog, &na, didStd, "AB=C") == "malformed:2"
+	assert pureNativeStrOutcome(&prog, &na, didStd, "Zg==x") == "malformed:4"
+	let drawn = strconv.FormatInt(int64(a), 10) + ":" + strconv.FormatInt(int64(b), 10)
+	let encStd = pureNativeStrOutcome(&prog, &na, eidStd, drawn)
+	assert strings.HasPrefix(encStd, "ok:")
+	assert pureNativeStrOutcome(&prog, &na, didStd, encStd[3:]) == "ok:"+drawn
+	let encUrl = pureNativeStrOutcome(&prog, &na, eidUrl, drawn)
+	assert strings.HasPrefix(encUrl, "ok:")
+	assert pureNativeStrOutcome(&prog, &na, didUrl, encUrl[3:]) == "ok:"+drawn
+	let did = ResolveRound2PureNativeID("time.Divide")
+	let cid = ResolveRound2PureNativeID("time.Count")
+	let (minD, minDDef) = pureNativeDivide(&prog, &na, did, minI64, int64(-1))
+	assert minDDef == "" && minD == maxI64
+	let (minC, minCDef) = pureNativeDivide(&prog, &na, cid, minI64, int64(-1))
+	assert minCDef == "" && minC == maxI64
+	if b == int(0) {
+		let (_, ddef) = pureNativeDivide(&prog, &na, did, int64(a), int64(0))
+		let (_, cdef) = pureNativeDivide(&prog, &na, cid, int64(a), int64(0))
+		assert ddef == "time.Divide: integer divide by zero"
+		assert cdef == "time.Count: integer divide by zero"
+	} else {
+		let expected = if int64(b) == int64(-1) && int64(a) == minI64 { maxI64 } else { int64(a) / int64(b) }
+		let (q, ddef) = pureNativeDivide(&prog, &na, did, int64(a), int64(b))
+		assert ddef == "" && q == expected
+		let (cq, cdef) = pureNativeDivide(&prog, &na, cid, int64(a), int64(b))
+		assert cdef == "" && cq == expected
+	}
+	true
 }

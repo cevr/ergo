@@ -58,6 +58,18 @@ var ArgClauses = []ArgClause{
 	{"actor.changesOf", "changed", "escaping", "ActorChanges keeps it in the Seq it returns and calls it on the iterating task for each state, after changesOf returned"},
 	{"actor.changesOf", "overflowed", "escaping", "ActorChanges keeps it in the Seq it returns and calls it on the iterating task before a state an overflow dropped others for, after changesOf returned"},
 	{"actor.feed", "run", "escaping", "ActorFeed admits it as a source that the actor's runner starts on a task of its own, after feed returned"},
+	// actor's reply hold: gated runs a durable step under ActorHeld, and
+	// pin arms one reply's gate with ActorHoldPin. The step's hold is bound
+	// to the step's task and inherited by the task it started, and the
+	// step's end on the step's task releases or refuses the pins.
+	{"actor.gated", "body", "non-escaping", "ActorHeld calls body(t) once, on the task it was given (the caller's), before it ends the hold by defer and returns; it keeps nothing"},
+	{"actor.pin", "mark", "escaping", "ActorHoldPin runs mark(t) under the hold's lock on the calling task before it returns and keeps nothing, but the hold's lock is shared by the step's end and by pins from tasks the step started, so a mark can run while the step's body runs on the actor's task"},
+	{"actor.pin", "release", "escaping", "ActorHoldPin keeps release in the hold's pins, and ActorHeld's defer runs it on the step's task after body returned, including a pin a task the step started took"},
+	{"actor.pin", "refuse", "escaping", "ActorHoldPin keeps refuse in the hold's pins, and ActorHeld's defer runs it on the step's task after body returned when the step failed, raised or its save failed, including a pin a task the step started took"},
+	// allocs: the heap's one counter (std testing/allocs); std testing,
+	// std slices and std json count through it.
+	{"allocs.Allocs.PerRun", "f", "non-escaping", "its one provider, Counter, hands f to allocsPerRun, whose Go body AllocsPerRun calls f runs+1 times on the task it was given (the caller's), one call at a time, before it returns; it keeps nothing"},
+	{"allocs.allocsPerRun", "f", "non-escaping", "AllocsPerRun calls f runs+1 times on the task it was given (the caller's), one call at a time, before it returns; it keeps nothing"},
 	// api: Transport is an operation type with no Go body; its providers
 	// are generated Ergo (each transport package's Wire). The clause is the
 	// declaration's own: a transport may hand answer to a server it starts
@@ -74,15 +86,19 @@ var ArgClauses = []ArgClause{
 	{"collections.MapFold.Fold", "f", "non-escaping", "no Go body: included from Foldable; Fold invokes f synchronously during the call and never retains it"},
 	{"csv.scan", "each", "non-escaping", "CSVScan calls each in a loop over Go's csv.Reader on the caller's goroutine, one record at a time, and keeps nothing"},
 	{"exec.waitFor", "p", "lent", "ExecWaitFor calls p's Wait on the caller's task, or through After on a child that After stops and joins on every exit before it returns; Wait waits on channels and finish runs once, so the child's Wait is sound while the caller owns p; it keeps nothing and never releases p"},
-	{"exec.hostStartWithPTY", "p", "lent", "ExecStartWithPTY acquires p's slave FD or path to attach to the spawned child on the caller's task before closing parent's slave handle and returning; it never closes p's master FD or retains p past the return"},
-	{"exec.hostSpawnWithPTY", "p", "lent", "ExecSpawnWithPTY acquires p's slave FD or path to attach to the detached child on the caller's task before closing parent's slave handle and returning; it never closes p's master FD or retains p past the return"},
+	{"exec.rawReader", "r", "lent", "ExecHostRunningReader gives r back as its view (RunningReader, the same Running): Lines's and Chunks's sequences keep the view, as Running.Chunks's iterator kept its receiver; the view owns nothing and releases nothing, and once r's owner releases r (Wait, Stop, Close) it reads no chunk"},
+	{"exec.rawWriteStdin", "r", "lent", "ExecHostRunningWriteStdin calls r.WriteStdin(data) on the caller's task and reads r's name before it returns; it keeps nothing"},
+	{"exec.rawCloseStdin", "r", "lent", "ExecHostRunningCloseStdin calls r.CloseStdin() on the caller's task and reads r's name before it returns; it keeps nothing"},
+	{"exec.hostRunningDetach", "r", "lent", "ExecHostRunningDetach calls r.Detach() on the caller's task and returns the durable identity, buffered bytes and duplicated raw pipe descriptors before it returns; it keeps no pointer to r"},
+	{"exec.sessionsnativeMemCarrierToken", "r", "lent", "ExecHostMemCarrierToken reads r's token from the carrier table under its lock on the caller's task and keeps nothing"},
+	{"exec.sessionsnativeMemCarrierDetach", "r", "lent", "ExecHostMemCarrierDetach sets r's detached flag on the caller's task before returning; it keeps nothing"},
+	{"exec.sessionsnativeMemCarrierIsDetached", "r", "lent", "ExecHostMemCarrierIsDetached reads r's detached flag on the caller's task and keeps nothing"},
 	{"exec.Sessions.StartWithPTY", "p", "lent", "an operation: Host.StartWithPTY delegates to hostStartWithPTY and MemorySessions.StartWithPTY reads p's ID without retaining p past the return"},
 	{"exec.Sessions.SpawnWithPTY", "p", "lent", "an operation: Host.SpawnWithPTY delegates to hostSpawnWithPTY and MemorySessions.SpawnWithPTY reads p's ID without retaining p past the return"},
-	{"exec.memSessions.StartWithPTY", "p", "lent", "MemSessions.StartWithPTY inspects p under lock synchronously and never retains p past the return"},
-	{"exec.memSessions.SpawnWithPTY", "p", "lent", "MemSessions.SpawnWithPTY inspects p under lock synchronously and never retains p past the return"},
 	// fs: SameAs reads only the identity m kept when it was mapped.
 	{"fs.rawMappedID", "m", "lent", "FSHostMappedID reads m's kept device and inode (m.known, m.dev, m.ino) on the caller's goroutine and keeps nothing; it never unmaps m"},
 	{"fs.hostSameAs", "m", "lent", "FSSameAs reads m's kept device and inode (m.known, m.dev, m.ino) on the caller's goroutine to compare them with os.Stat's, and keeps nothing; it never unmaps m"},
+	{"json.counted.perRun", "f", "non-escaping", "its one provider, counter, hands f to allocs.PerRun (allocs.Allocs.PerRun's row): AllocsPerRun calls f runs+1 times on the caller's task, one call at a time, before it returns; it keeps nothing"},
 	{"mapped.Maps.SameAs", "m", "lent", "no Go body: Host's SameAs is fs.SameAs over its fs.Host, whose body FSSameAs only reads m's kept identity and keeps nothing; an implementation reads m before it returns and never releases it"},
 	// http: a streamed client body (httpStreamURL) is read by a goroutine
 	// of its own, which hands each part over an unbuffered channel to the
@@ -107,6 +123,7 @@ var ArgClauses = []ArgClause{
 	{"llm.Model.StreamEach", "put", "non-escaping", "an operation: its std providers (llm/memory's Scripted, Sequence, ScriptedModel and Held, llm/recorded's Record and Replay, the Retry, Fallback and Metered policies, and ObservedModel) are Ergo bodies the checker holds to the clause, each calling put on the caller's task before it returns the turn; a user's provider is checked the same way"},
 	// net: UnixConn's body reads each FD, never keeps it.
 	{"net.UnixConn.SendFDs", "fds", "lent", "UnixConn.SendFDs reads each FD under its lock on the caller's task: the host path sends dups it closes before it returns (osUnixConnSendFDs), the pipe path retains the pipe's handle of each FD, not the FD (pipeConnEnd.sendFDs); it never closes an FD or keeps one, so the caller still owns fds"},
+	{"net.UnixConn.SendMsg", "fds", "lent", "UnixConn.SendMsg reads each FD on the caller's task: the host path duplicates each FD and closes the duplicate before it returns, and the pipe path retains the pipe's handle of each FD, not the FD (pipeConnEnd.sendMsg); it never closes an FD or keeps one, so the caller still owns fds"},
 	// prelude: the Task law's provider binds task.Go's body (liveTaskForLaws).
 	{"prelude.startLawTask", "body", "escaping", "v1.Go, task.Go's body: it starts body on a task of its own that runs after the call returned, until Wait, Stop or Close"},
 	// rpc: rpcCalls starts each Request's handle on a child task of its
@@ -117,6 +134,7 @@ var ArgClauses = []ArgClause{
 	{"scope.OnExit", "body", "non-escaping", "OnExit registers body on the caller's frame, which runs it masked when that frame ends, on the same task, before the frame returns (runtime.md, Exit actions); the checker's frame rules (frames.go, withown.go) hold its captures to that frame"},
 	{"slices.SortFunc", "compare", "non-escaping", "SlicesSortFunc calls Go's slices.SortFunc on the caller's goroutine, which calls compare only during the call (v1.GoSyncCallbacks lists it)"},
 	{"slices.SortStableFunc", "compare", "non-escaping", "SlicesSortStableFunc calls Go's slices.SortStableFunc on the caller's goroutine, which calls compare only during the call (v1.GoSyncCallbacks lists it)"},
+	{"slices.counted.perRun", "f", "non-escaping", "its one provider, counter, hands f to allocs.PerRun (allocs.Allocs.PerRun's row): AllocsPerRun calls f runs+1 times on the caller's task, one call at a time, before it returns; it keeps nothing"},
 	{"sync.Modify", "f", "non-escaping", "RefModify calls f once, under r's lock, on the caller's goroutine, and keeps nothing"},
 	{"sync.Ref.Update", "f", "non-escaping", "Ref.Update (and RefUpdateOwned) call f once, under the Ref's lock, on the caller's goroutine, and keep nothing"},
 	{"task.Go", "body", "escaping", "Go starts body on a task of its own that runs after Go returned, until Wait, Stop or Close"},
@@ -130,8 +148,6 @@ var ArgClauses = []ArgClause{
 	{"tasks.Transform", "f", "escaping", "TasksTransform calls f on child tasks, up to limit of them at once (lang audit B, F1, probes race and race2); it waits for every call before it returns, but the calls run at the same time"},
 	{"tasks.Go", "set", "lent", "TasksGo adds a member to set under its lock and keeps set only in that member's task, which set's own Wait, Stop or Close drains (v1.DrainsLends) before set is released"},
 	{"tasks.Go", "body", "escaping", "TasksGo runs body as a member of set, on a task of its own, after Go returned"},
-	{"testing.Allocs.PerRun", "f", "non-escaping", "its one provider, AllocCounter, hands f to allocsPerRun, whose Go body AllocsPerRun calls f runs+1 times on the task it was given (the caller's), one call at a time, before it returns; it keeps nothing"},
-	{"testing.allocsPerRun", "f", "non-escaping", "AllocsPerRun calls f runs+1 times on the task it was given (the caller's), one call at a time, before it returns; it keeps nothing"},
 	{"testing.At", "f", "escaping", "HookAt keeps f in the process's table of armed points after At returns, and the next task to reach Point(name) runs it on that task (RT-HOOK); a stall of the caller's domain while it is armed stops the run; only a test build calls it"},
 	{"time.timeAsleep", "t", "lent", "TimeAsleep reads t's task pointer to compare it with the clock's sleepers, under the clock's lock, on the caller's goroutine, and keeps nothing (FK4-g2-g1)"},
 	{"timeout.After", "f", "escaping", "After runs f on a child task (rt.AfterSpan); joining it orders the runs but does not make a caller-owned resource's task-affine operations safe on that child"},

@@ -43,7 +43,8 @@ func evaluatedTestRun(opts fileOptions, l loaded, stdout, stderr io.Writer, keep
 	}
 	store := lawStore()
 	defer boundLaws(store)
-	storedCases, err := loadStoredCasesForPkg(opts.file, l.analysis.Root().Package)
+	root := l.analysis.Root()
+	storedCases, err := loadStoredCasesForPkg(opts.file, root.Path, root.Package)
 	if err != nil {
 		return true, err
 	}
@@ -65,7 +66,7 @@ func evaluatedTestRun(opts fileOptions, l loaded, stdout, stderr io.Writer, keep
 	}
 	if !selected && (len(answer.RefutedTapes) > 0 || len(answer.PassedStored) > 0) {
 		ledgerWriteMu.Lock()
-		_, _, rerr := updateCasesStore(opts.file, l.analysis.Root().Package, answer.RefutedTapes, answer.PassedStored, false)
+		_, _, rerr := updateCasesStore(opts.file, root.Path, root.Package, answer.RefutedTapes, answer.PassedStored, false)
 		ledgerWriteMu.Unlock()
 		if rerr != nil {
 			fmt.Fprintf(stderr, "ergo.cases: %v\n", rerr)

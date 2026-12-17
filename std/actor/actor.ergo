@@ -875,8 +875,7 @@ func SuperviseDurableLiveWith[S, E, O, F, R, W, G](m LiveMachine[S, E, O, F, R, 
 	})
 }
 
-law SuperviseWithWindowAndBackoff(k int) {
-	let _ = k
+test SuperviseWithWindowAndBackoff {
 	let policy = supervise.Supervision{Strategy: supervise.OneForOne, Intensity: supervise.Intensity{Max: 2, Period: 10s}, Backoff: schedule.Exponential(1s, 2.0, 10s)}
 	let c1 = testing.NewVirtualClock(0)
 	let slid = with context { time.Scheduler: c1, time.Clock: c1 } {
@@ -950,15 +949,14 @@ law SuperviseWithWindowAndBackoff(k int) {
 			false
 		}
 	}
-	slid && gaveUp
+	assert slid && gaveUp
 }
 
-law SuperviseDurableWithRecoversAndBacksOff(k int) {
-	let _ = k
+test SuperviseDurableWithRecoversAndBacksOff {
 	let policy = supervise.Supervision{Strategy: supervise.OneForOne, Intensity: supervise.Intensity{Max: 2, Period: 10s}, Backoff: schedule.Exponential(1s, 2.0, 10s)}
 	let c = testing.NewVirtualClock(0)
 	let cell = sync.NewRef[option.Option[int]](option.None)
-	with context { time.Scheduler: c, time.Clock: c } {
+	let ok = with context { time.Scheduler: c, time.Clock: c } {
 		let start = time.Clock.Now()
 		let a = SuperviseDurableLiveWith(crashy(), 1, func(o int) {}, policy, func() option.Option[int] { cell.Get() }, func(prev int, next int, sig int) {
 			cell.Set(option.Some[int]{Value: next})
@@ -998,6 +996,7 @@ law SuperviseDurableWithRecoversAndBacksOff(k int) {
 			false
 		}
 	}
+	assert ok
 }
 
 // RestartRecovers: under SuperviseDurable, each restart starts in the
@@ -1022,10 +1021,10 @@ func recoveredRun(signals []int, n int) bool needs time.Scheduler {
 // Feed's value that arrive meanwhile wait in the inbox until the save
 // returns (the input gate of workerd's io/io-gate.h; models/durable's
 // Take needs an idle runner).
-law SaveParkedAdmitsNoSignal(n int) {
+test SaveParkedAdmitsNoSignal {
 	let clock = time.NewManual(0)
 	with context { time.Scheduler: clock } {
-		parkedSave(clock)
+		assert parkedSave(clock)
 	}
 }
 

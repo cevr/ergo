@@ -793,8 +793,8 @@ func caseText(s string, ks []int) string {
 }
 
 // CaseAgreesWithGo: toLower, toUpper and equalFold equal Go's strings on
-// texts of every case branch (the tables are this toolchain's, held by
-// TestUnicodeTablesAreCurrent).
+// texts of every case branch (the tables are Unicode 17.0.0's, written
+// by std/utf8/cmd/unicodegen).
 law CaseAgreesWithGo(s string, ks []int, js []int) {
 	assert caseBody(caseText(s, ks), caseText(s, js)) == caseGo(caseText(s, ks), caseText(s, js))
 	true

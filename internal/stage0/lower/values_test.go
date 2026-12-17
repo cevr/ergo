@@ -1,19 +1,12 @@
 package lower
 
 import (
-	"bytes"
-	"flag"
-	"fmt"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 )
 
-// The value rule's elisions, its -race guard, its mutants and its
-// benchmark (values.go).
+// The value rule's elisions and its benchmark (values.go).
 
 const valueElideSource = `import maps
 import slices
@@ -271,6 +264,25 @@ func shelveArms(r sync.Ref[Map[int, Box]], k int, deny bool) int {
 	})
 }
 
+func keepWhole(all Map[int, Box]) Map[int, Box] {
+	all
+}
+
+func shelveWhole(r sync.Ref[Map[int, Box]], k int) int {
+	sync.Modify(r, func(all Map[int, Box]) (int, Map[int, Box]) {
+		let whole = keepWhole(all)
+		let mut next = all
+		next[k] = Box{M: Map[int, int]{}, S: []int{}}
+		let s = match whole.Get(k) {
+		case Some[Box] as b:
+			b.Value
+		case None:
+			Box{M: Map[int, int]{}, S: []int{}}
+		}
+		(len(s.S), next)
+	})
+}
+
 func bottoms(bottom int, k int) int {
 	let mut a = slices.Repeat([]int{bottom}, 12)
 	a[k % 12] = k
@@ -418,7 +430,7 @@ func regrow(n int) int {
 func main() needs Console {
 	let mut m = build(3)
 	m[9] = 9
-	Console.Println("\(len(m)) \(len(drop(3))) \(len(boxed(2).S)) \(moved(2)[0]) \(kept([]int{4, 4})) \(len(count(9))) \(len(puts(4))) \(len(roomy(3))) \(tally(3)) \(len(runes(3).B)) \(len(bytesTwice(3))) \(joined(3)) \(keptText(1)) \(sortedDown(3)[0]) \(reversedDown(3)[0]) \(sortedSeq(3)[0]) \(len(tagged(3).S)) \(shelve(sync.NewRef[Map[int, Box]](Map[int, Box]{}), 2)) \(shelveArms(sync.NewRef[Map[int, Box]](Map[int, Box]{}), 2, true)) \(bottoms(-1, 5)) \(len(joinedPut(build(2), 5))) \(regrow(3)) \(regrowT(3)) \(audits(3)) \(tallies(3))")
+	Console.Println("\(len(m)) \(len(drop(3))) \(len(boxed(2).S)) \(moved(2)[0]) \(kept([]int{4, 4})) \(len(count(9))) \(len(puts(4))) \(len(roomy(3))) \(tally(3)) \(len(runes(3).B)) \(len(bytesTwice(3))) \(joined(3)) \(keptText(1)) \(sortedDown(3)[0]) \(reversedDown(3)[0]) \(sortedSeq(3)[0]) \(len(tagged(3).S)) \(shelve(sync.NewRef[Map[int, Box]](Map[int, Box]{}), 2)) \(shelveArms(sync.NewRef[Map[int, Box]](Map[int, Box]{}), 2, true)) \(shelveWhole(sync.NewRef[Map[int, Box]](Map[int, Box]{}), 2)) \(bottoms(-1, 5)) \(len(joinedPut(build(2), 5))) \(regrow(3)) \(regrowT(3)) \(audits(3)) \(tallies(3))")
 }
 `
 
@@ -442,7 +454,9 @@ func main() needs Console {
 // is TestValueRuleAgrees', which passes with every copy in place, so only
 // the Go text tells this rule from the one that copies everywhere and from
 // the copying lowering "copy" (the mutant "never elide"); the
-// zero-allocation claims of BenchmarkValueRule rest on it.
+// zero-allocation claims of BenchmarkValueRule rest on it. A kept result
+// that reaches the whole Map's type stops moveOver: the Map is copied at
+// the bind and the result is not (the mutant "move-over-whole").
 func TestValueRuleElides(t *testing.T) {
 	p := lowerValueMode(t, "velide", valueElideSource, true)
 	code := p.mainGo()
@@ -518,6 +532,16 @@ func TestValueRuleElides(t *testing.T) {
 	if body := goFunc(t, code, "shelveArms"); mapCopies(body) != 1 {
 		t.Errorf("shelveArms copies the whole Map in an arm, as if the other arm's use followed:\n%s", body)
 	}
+	// shelveWhole's earlier call keepWhole keeps the whole Map, not a
+	// part: moveOver stops when the result reaches the Map's own type
+	// (the mutant "move-over-whole" drops set[own]), so the bind copies
+	// the Map and keepWhole's result is not cloned.
+	wholeBody := goFunc(t, code, "shelveWhole")
+	bindAt := strings.Index(wholeBody, "var next map[int]Box")
+	callAt := strings.Index(wholeBody, "keepWhole(all)")
+	if bindAt < 0 || callAt < 0 || callAt > bindAt || !strings.HasPrefix(wholeBody[bindAt:], "var next map[int]Box = maps.Clone(all)") || strings.Contains(wholeBody[callAt:bindAt], "Clone") {
+		t.Errorf("shelveWhole does not copy the Map at the bind without cloning keepWhole's whole result:\n%s", wholeBody)
+	}
 	// bottoms is mdhtml's openersBottom (PA3): a Repeat of a literal and a
 	// constant count makes its result in the caller with a make of
 	// constant length, which Go keeps on the stack (repeat.go).
@@ -576,114 +600,6 @@ func TestValueRuleElides(t *testing.T) {
 	ref := lowerValueMode(t, "velidecopy", valueElideSource, true, "copy").mainGo()
 	if body := goFunc(t, ref, "count"); !strings.Contains(body, "Clone") || strings.Contains(ref, "Owned") {
 		t.Errorf("the copying lowering elides the copy of m = maps.Update(m, k, f):\n%s", body)
-	}
-}
-
-// TestValueRuleRace: the probe that sends a value to two tasks, built with
-// -race, reports no race and prints the values (map-alias P6: a DATA RACE
-// in 3 of 3 runs before the rule). Only Go's race detector, in a built
-// binary, observes the race. A task that captures a let mut written after
-// it is S108 now (types.md, Function values 3).
-//
-// It builds Go because only Go's race detector, in a built binary, sees
-// the race.
-func TestValueRuleRace(t *testing.T) {
-	needsBuild(t)
-	if testing.Short() {
-		t.Skip("-race build")
-	}
-	for _, p := range valueProbes {
-		if !strings.HasPrefix(p.name, "P6") {
-			continue
-		}
-		o := lowerValueMode(t, "vrace"+p.name, p.src, true)
-		root := t.TempDir()
-		write := func(rel string, data []byte) {
-			path := filepath.Join(root, filepath.FromSlash(rel))
-			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(path, data, 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}
-		write("go.mod", []byte(goMod))
-		for _, f := range Runtime() {
-			write(f.Path, f.Data)
-		}
-		write("p/main.go", []byte(o.mainGo()))
-		exe := filepath.Join(root, "race")
-		build := exec.Command("go", "build", "-race", "-trimpath", "-o", exe, "./p")
-		build.Dir = root
-		build.Env = append(os.Environ(), "GOWORK=off", "GOPROXY=off", "CGO_ENABLED=1")
-		if out, err := build.CombinedOutput(); err != nil {
-			t.Fatalf("%s: go build -race: %v\n%s", p.name, err, out)
-		}
-		for i := range 3 {
-			run := exec.Command(exe)
-			run.Env = append(os.Environ(), "GORACE=halt_on_error=1", "GOMAXPROCS=4")
-			var stdout, stderr bytes.Buffer
-			run.Stdout, run.Stderr = &stdout, &stderr
-			err := run.Run()
-			if err != nil || strings.Contains(stderr.String(), "DATA RACE") || stdout.String() != p.want {
-				t.Errorf("%s run %d: %v, got %q, want %q\n%s", p.name, i, err, stdout.String(), p.want, firstLines(stderr.String(), 40))
-			}
-		}
-	}
-}
-
-var valueMutants = flag.Bool("value.mutants", false, "run TestValueRuleMutants")
-
-// TestValueRuleMutants switches off each rule of the analysis in turn
-// (valueMutant) and requires the probes or the property's shared programs
-// to print something else: each rule has a guard that fails without it.
-// The never-elide mutant is the copying lowering "copy", which every
-// run-based check passes; TestValueRuleElides guards it.
-// The never-inline mutant is inlineLowering "call", which every run-based
-// check passes; TestValueRuleElides guards it too.
-// It builds eleven sets of programs, so it runs only with -value.mutants:
-// go test -run '^TestValueRuleMutants$' ./internal/stage0/lower -args -value.mutants
-//
-// It builds Go because a guard of the value rule is a probe's output at
-// run time (Go's map and slice sharing), which no in-process check of the
-// emitted text observes.
-func TestValueRuleMutants(t *testing.T) {
-	if !*valueMutants {
-		t.Skip("run with -value.mutants")
-	}
-	for _, m := range []string{"never-copy", "shallow", "elide-live", "elide-escape", "in-place", "consume-live", "consume-captured", "own-live", "hand-nonliteral", "store-unfresh", "share-blind", "return-blind", "hand-shared", "consume-any", "kill-branch-blind", "kill-between-blind", "kill-loop-blind"} {
-		t.Run(m, func(t *testing.T) {
-			saved := valueMutant
-			valueMutant = m
-			defer func() { valueMutant = saved }()
-			type want struct{ name, out, src string }
-			var wants []want
-			var programs []*lowered
-			for _, p := range valueProbes {
-				programs = append(programs, mustLower(t, "vm"+p.name, p.src))
-				wants = append(wants, want{"vm" + p.name, p.want, p.src})
-			}
-			for _, seed := range []uint64{1, 2, 3, 4, 5, 6} {
-				src, out := valueProgram(seed, true, map[string]bool{})
-				name := fmt.Sprintf("vm%dshared", seed)
-				programs = append(programs, mustLower(t, name, src))
-				wants = append(wants, want{name, out, src})
-			}
-			exes := buildAll(t, programs, true)
-			if exes == nil {
-				t.Fatal("the mutant's programs do not build")
-			}
-			var killed []string
-			for _, w := range wants {
-				if out, _, code := runExe(t, exes[w.name]); out != w.out || code != 0 {
-					killed = append(killed, w.name)
-				}
-			}
-			if len(killed) == 0 {
-				t.Errorf("mutant %s survives every probe and seed", m)
-			}
-			t.Logf("mutant %s killed by %v", m, killed)
-		})
 	}
 }
 

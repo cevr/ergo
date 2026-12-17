@@ -1,14 +1,22 @@
 import exec
+import fs
+import fstest
+import github.com/cevr/ergo/modules/atlas/adapter
 import github.com/cevr/ergo/modules/atlas/handle
 import github.com/cevr/ergo/modules/atlas/handles
 import github.com/cevr/ergo/modules/atlas/kernel
+import github.com/cevr/ergo/modules/atlas/kernel/host
+import github.com/cevr/ergo/modules/atlas/kernel/worker
 import github.com/cevr/ergo/modules/atlas/memory
 import github.com/cevr/ergo/modules/atlas/questions
 import github.com/cevr/ergo/modules/atlas/subagent
 import github.com/cevr/ergo/modules/atlas/turn
+import json
+import llm
 import option
 import strconv
 import strings
+import sync
 
 func allocHandleID(state ToolState, prefix string) (ToolState, handle.HandleID) {
 	let seq = state.NextSeq
@@ -211,36 +219,122 @@ func KillCell(p ScriptedKernelPort, cellID string) fails kernel.KernelError {
 	p.Engine.Kill(cellID)
 }
 
-// LuauKernelPort adapts kernel.LuauEngine to the KernelPort capability.
-type LuauKernelPort {
-	Engine kernel.LuauEngine,
+// HostedKernelPort adapts host.Engine, a kernel worker Atlas hosts, to the
+// KernelPort capability; the binary that binds it chooses the worker's link.
+type HostedKernelPort {
+	Engine host.Engine,
 } implements KernelPort
 
-// Name returns the underlying Luau engine name.
-func Name(p LuauKernelPort) string { p.Engine.EngineName() }
+// Name returns the hosted engine's name.
+func Name(p HostedKernelPort) string { p.Engine.EngineName() }
 
-// RunCell executes one cell via kernel.RunCellWithEngine on the Luau engine.
-func RunCell(p LuauKernelPort, reg handles.Registry, req kernel.EvalRequest) (handles.Registry, kernel.EvalResult) fails kernel.KernelError {
-	kernel.RunCellWithEngine(p.Engine, reg, req)
+// RunCell executes one cell via kernel.RunCellWithEngine on the hosted
+// engine; each call of the cell its call host held goes on as its handle,
+// which the registry it gives carries open.
+func RunCell(p HostedKernelPort, reg handles.Registry, req kernel.EvalRequest) (handles.Registry, kernel.EvalResult) fails kernel.KernelError {
+	let (next, res) = try kernel.RunCellWithEngine(p.Engine, reg, req)
+	let mut out = next
+	for h in p.Engine.HeldCalls(req.CellID) {
+		let spec = handle.OpenHandleSpec{ID: handle.HandleID(h.Handle), Kind: handle.KindCall, Owner: req.Owner, Session: req.SessionID, Summary: "\(h.Tool) (call \(h.Call) of cell \(req.CellID))"}
+		out = handles.OpenCallOrLand(out, spec, req.ThreadID, "") catch {
+		case handles.HandleServiceError as hs:
+			return kernel.HandleBridgeFailure{hs}
+		}
+	}
+	(out, res)
 }
 
-// SnapshotSession captures bindings from the Luau engine.
-func SnapshotSession(p LuauKernelPort, sessionID handle.SessionID) kernel.SnapshotBlob fails kernel.KernelError {
+// HostedRunCellCarriesHeldCalls: a cell whose call its call host holds
+// gives a registry where that call's handle is open, as a call.
+law HostedRunCellCarriesHeldCalls(k int where 0 <= k && k <= 3) {
+	let port = HostedKernelPort{Engine: host.NewEngine(host.NewInProcess(worker.NewScripted()), host.NewScriptedCalls())}
+	let req = kernel.EvalRequest{CellID: "c" + strconv.Itoa(k), SessionID: "s", ThreadID: "t", RootThreadID: "t", Owner: handle.OwnerID{ServerID: "srv", Location: "host", Epoch: 1}, Role: subagent.RoleWorker, Code: "call slow", ComputeMs: 0, WaitMs: 0, AskMs: 0, IsAutomation: false, ToolNames: []string{"slow"}, ActiveHandles: []handle.HandleID{}, MaxCallWaitSteps: 0, CallWaitSteps: 0}
+	let (reg, _) = port.RunCell(handles.NewRegistry(), req) catch {
+	case kernel.KernelError:
+		return false
+	}
+	port.Engine.Close() catch {
+	case kernel.KernelError:
+		return false
+	}
+	match handles.GetUnified(reg, handle.HandleID("h-k1")) {
+	case option.Some[handles.UnifiedHandle] as h:
+		h.Value.Kind == handle.KindCall && handle.IsOpen(h.Value.Disposition)
+	case option.None:
+		false
+	}
+}
+
+// ToolCallHost answers a kernel cell's calls with Atlas's tools: each call
+// is one tool call (ExecuteToolCalls) of the cell's thread, its arguments
+// the call's JSON, run against the tool state the host keeps, with the
+// files, runner, approver and kernel port it was built with. A failed tool
+// call is a failed answer carrying its text; a call is answered once (by
+// session, cell and call); it holds no call.
+type ToolCallHost {
+	files    fs.Files,
+	writes   fs.Writes,
+	runner   exec.Runner,
+	approver Approver,
+	port     KernelPort,
+	base     ToolContext,
+	state    sync.Ref[ToolState],
+	answered sync.Ref[Map[string, bool]],
+} implements kernel.CallHost
+
+// NewToolCallHost is a call host over Atlas's tools that answered no call:
+// base is the context each call's thread and role overwrite, state the tool
+// state the first call runs against.
+func NewToolCallHost(files fs.Files, writes fs.Writes, runner exec.Runner, approver Approver, port KernelPort, base ToolContext, state ToolState) ToolCallHost {
+	ToolCallHost{files: files, writes: writes, runner: runner, approver: approver, port: port, base: base, state: sync.NewRef(state), answered: sync.NewRef(Map[string, bool]{})}
+}
+
+// Answer runs call as one tool call of req's thread, once.
+func Answer(h ToolCallHost, req kernel.EvalRequest, call string, name string, args json.Value) kernel.CallAnswer {
+	let key = string(req.SessionID) + "/" + req.CellID + "/" + call
+	match h.answered.Get().Get(key) {
+	case option.Some[bool]:
+		return kernel.AnsweredBefore(call)
+	case option.None:
+	}
+	h.answered.Set(h.answered.Get().Put(key, true))
+	let ctx = ToolContext{..h.base, SessionID: req.SessionID, ThreadID: req.ThreadID, RootThreadID: req.RootThreadID, Owner: req.Owner, Role: req.Role}
+	let one = llm.Call{Id: call, Name: name, Arguments: worker.Raw(args)}
+	let (next, outs) = with context { fs.Files: h.files, fs.Writes: h.writes, exec.Runner: h.runner, Approver: h.approver, KernelPort: h.port } {
+		ExecuteToolCalls(DispatchRequest{Calls: []llm.Call{one}, MaxParallel: 1}, h.state.Get(), ctx)
+	}
+	h.state.Set(next)
+	if outs.Len() != 1 {
+		return kernel.Failed{Message: name + " gave no outcome"}
+	}
+	if outs[0].Failed {
+		return kernel.Failed{Message: outs[0].Text}
+	}
+	kernel.Answered{Value: json.Str{Value: outs[0].Text}}
+}
+
+// onToolCalls runs the call host's laws on Atlas's tools over an empty
+// memory file system, a runner that runs nothing and an approver that
+// approves nothing.
+let onToolCalls = context { kernel.CallHost: NewToolCallHost(fstest.NewMemory(), fstest.NewMemory(), exec.Script{Results: Map[string, exec.Result]{}}, AlwaysDeny{Reason: "law"}, ScriptedKernelPort{Engine: kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})}, DefaultToolContext("/repo", adapter.ModeAutoEdit, adapter.CapabilitiesFor(adapter.CodexDirect, false)), NewToolState("t", subagent.TreeBounds{MaxDepth: 1, MaxFanOut: 1, MaxBudget: 1}, 0)) }
+
+// SnapshotSession captures the session from the hosted engine.
+func SnapshotSession(p HostedKernelPort, sessionID handle.SessionID) kernel.SnapshotBlob fails kernel.KernelError {
 	p.Engine.Snapshot(sessionID)
 }
 
-// RestoreSession restores a snapshot on the Luau engine.
-func RestoreSession(p LuauKernelPort, sessionID handle.SessionID, blob kernel.SnapshotBlob) kernel.RestoreResult fails kernel.KernelError {
+// RestoreSession restores a snapshot on the hosted engine.
+func RestoreSession(p HostedKernelPort, sessionID handle.SessionID, blob kernel.SnapshotBlob) kernel.RestoreResult fails kernel.KernelError {
 	p.Engine.Restore(sessionID, blob)
 }
 
-// CutCell triggers a cut on the Luau engine.
-func CutCell(p LuauKernelPort, cellID string, reason kernel.CutReason) kernel.CutReport fails kernel.KernelError {
+// CutCell cuts a cell on the hosted engine.
+func CutCell(p HostedKernelPort, cellID string, reason kernel.CutReason) kernel.CutReport fails kernel.KernelError {
 	p.Engine.Cut(cellID, reason)
 }
 
-// KillCell kills a running cell on the Luau engine.
-func KillCell(p LuauKernelPort, cellID string) fails kernel.KernelError {
+// KillCell kills a running cell on the hosted engine.
+func KillCell(p HostedKernelPort, cellID string) fails kernel.KernelError {
 	p.Engine.Kill(cellID)
 }
 

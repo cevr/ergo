@@ -191,6 +191,21 @@ func Parse(src string) Parsed {
 	}
 }
 
+// FailureReportsItsOwnPosition: a failed parse's line and column are the
+// position of its own offset, however deep in the file the error stands,
+// not the file's start.
+law FailureReportsItsOwnPosition(n int) {
+	let k = 1 + ((n%4)+4)%4
+	let mut src = "func f() int {\n"
+	for i in 0..k {
+		src = src + "\tlet v" + itoa(i) + " = " + itoa(i) + "\n"
+	}
+	src = src + "\tlet x = (\n}\n"
+	let p = Parse(src)
+	let at = PositionOf(LinesOf(src), p.Offset)
+	p.Failed && p.Offset > 0 && p.Line == at.Line && p.Column == at.Column
+}
+
 // ChildrenBeforeParent: every child row comes before its parent, so a walk
 // of the rows in order meets each node after its children.
 law ChildrenBeforeParent(picks []int) {
@@ -840,6 +855,34 @@ func errorCode(p mut parser, code string, at int, length int, message string) {
 
 func errorAt(p mut parser, at int, length int, message string) { errorCode(p, CodeSyntax, at, length, message) }
 
+// LookaheadStopsAtTheLexicalError: a source that ends in a lexical error
+// right after a header whose parse looks ahead (a match, with or context
+// body's elements, a member's brackets, a for header and its patterns, an
+// index's type reading) keeps the token stream's invariant (lexStream), and
+// its parse fails with S001 at the scanner's offset, the end of the header,
+// with the scanner's message: the lookahead stops at the error token and
+// reports no earlier error of its own (#226; before it, each panicked on a
+// slice of the source or scanned without end). n puts that many
+// declarations before the header, so the offsets are the source's.
+law LookaheadStopsAtTheLexicalError(n int) {
+	let mut lead = ""
+	for _ in 0..((n%3)+3)%3 {
+		lead = lead + "func B() {}\n"
+	}
+	let heads = []string{"func A(){match A{", "func A(){with A{", "func A(){with context{A, ", "type A{F[", "type A{Items [", "func A(){for ", "func A(){for x in ", "func A(){for i, x", "func A(){for i, x ", "func A(){let y = f[func("}
+	let tails = []string{"\"", "\"0", "`0", "'", "\xff", "\"\\(b", "\"\\(b\n", "\"\\(b)c", "\u00a0in xs {\n}}", "@ in xs {\n}}"}
+	let mut ok = true
+	for h in 0..heads.Len() {
+		for t in 0..tails.Len() {
+			let src = lead + heads[h] + tails[t]
+			let s = Scan(src)
+			let p = Parse(src)
+			ok = ok && lexStream(src) == "" && s.Failed && s.Offset == lead.Len()+heads[h].Len() && p.Failed && p.Code == CodeSyntax && p.Offset == s.Offset && p.Message == s.Message
+		}
+	}
+	ok
+}
+
 // loud reports whether an error now would keep its message: no error yet
 // and no attempt under way. A message that loud does not keep is never
 // built (an attempt that fails allocates nothing).
@@ -975,6 +1018,32 @@ func newlines(p mut parser, a int, b int) int {
 		return 0
 	}
 	if strings.IndexByte(p.src[a+k+1:b], '\n') < 0 { 1 } else { 2 }
+}
+
+// BlankLineEndsACommentGroup: two comments with a blank line between them
+// are never one group, and two on adjacent lines are one (go/parser's
+// grouping, which a declaration's Doc reads).
+law BlankLineEndsACommentGroup(n int) {
+	let k = 3 + ((n%3)+3)%3
+	let mut src = "// c0\n"
+	let mut groups = 1
+	for i in 1..k {
+		if i%2 == 0 || ((n>>i)&1) == 1 {
+			src = src + "\n"
+			groups = groups + 1
+		}
+		src = src + "// c" + itoa(i) + "\n"
+	}
+	src = src + "let a = 1\n"
+	let p = Parse(src)
+	if p.Failed || NumGroups(p) != groups {
+		return false
+	}
+	let mut inGroups = 0
+	for g in 0..NumGroups(p) {
+		inGroups = inGroups + GroupLen(p, g)
+	}
+	inGroups == k
 }
 
 func cmtStart(p mut parser, c int) int { CommentStart(p.cmts, CommentAt(p.cmts, c)) }

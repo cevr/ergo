@@ -13,7 +13,7 @@ func NewFSLockOps(host fs.Host) FSLockOps {
 
 // CreateExclusive creates lockPath if absent, failing LockHeld if already present.
 func CreateExclusive(l FSLockOps, lockPath string) fails LockHeld | PathInvalid {
-	let exists = fs.Lstat(l.host, lockPath) catch {
+	let exists = l.host.Lstat(lockPath) catch {
 	case fs.NotFound:
 		fs.Info{Name: "", Size: 0, Dir: false, Perm: 0}
 	case fs.Denied as e:
@@ -24,7 +24,7 @@ func CreateExclusive(l FSLockOps, lockPath string) fails LockHeld | PathInvalid 
 	if exists.Name != "" {
 		return LockHeld{Path: lockPath}
 	}
-	fs.WriteFile(l.host, lockPath, "") catch {
+	l.host.WriteFile(lockPath, "") catch {
 	case fs.NotFound as e:
 		return PathInvalid{Path: lockPath, Reason: e.Path}
 	case fs.Denied as e:
@@ -36,7 +36,7 @@ func CreateExclusive(l FSLockOps, lockPath string) fails LockHeld | PathInvalid 
 
 // WriteLock writes staged payload bytes into lockPath.
 func WriteLock(l FSLockOps, lockPath string, data string) fails NotHeld | PathInvalid {
-	let _ = fs.Lstat(l.host, lockPath) catch {
+	let _ = l.host.Lstat(lockPath) catch {
 	case fs.NotFound:
 		return NotHeld{Path: lockPath}
 	case fs.Denied as e:
@@ -44,7 +44,7 @@ func WriteLock(l FSLockOps, lockPath string, data string) fails NotHeld | PathIn
 	case fs.Failed as e:
 		return PathInvalid{Path: lockPath, Reason: e.Reason}
 	}
-	fs.WriteFile(l.host, lockPath, data) catch {
+	l.host.WriteFile(lockPath, data) catch {
 	case fs.NotFound:
 		return NotHeld{Path: lockPath}
 	case fs.Denied as e:
@@ -60,7 +60,7 @@ func SyncFile(_ FSLockOps, _ string) fails SyncFailed {
 
 // RenamePublish atomically renames lockPath onto targetPath via fs.Rename.
 func RenamePublish(l FSLockOps, lockPath string, targetPath string) fails PublishFailed {
-	fs.Rename(l.host, lockPath, targetPath) catch {
+	l.host.Rename(lockPath, targetPath) catch {
 	case fs.NotFound as e:
 		return PublishFailed{Path: targetPath, Reason: e.Path}
 	case fs.Denied as e:
@@ -74,7 +74,7 @@ func RenamePublish(l FSLockOps, lockPath string, targetPath string) fails Publis
 
 // RemoveLock unlinks lockPath via fs.Remove.
 func RemoveLock(l FSLockOps, lockPath string) fails NotHeld {
-	fs.Remove(l.host, lockPath) catch {
+	l.host.Remove(lockPath) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return NotHeld{Path: lockPath}
 	}
@@ -86,7 +86,7 @@ func SyncDir(_ FSLockOps, _ string) fails DirSyncUncertain {
 
 // ReadTarget reads targetPath if present.
 func ReadTarget(l FSLockOps, targetPath string) option.Option[string] {
-	let data = fs.ReadFile(l.host, targetPath) catch {
+	let data = l.host.ReadFile(targetPath) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return option.None
 	}
@@ -95,7 +95,7 @@ func ReadTarget(l FSLockOps, targetPath string) option.Option[string] {
 
 // LockExists reports whether lockPath exists on disk.
 func LockExists(l FSLockOps, lockPath string) bool {
-	let _ = fs.Lstat(l.host, lockPath) catch {
+	let _ = l.host.Lstat(lockPath) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return false
 	}

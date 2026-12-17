@@ -492,11 +492,7 @@ func (t *Named) String() string {
 	// A trailing row argument left empty is not written (machines.Machine[S,
 	// E, O] has its F, R and W rows empty): the text is the source's.
 	args := t.TArgs
-	for len(args) > 0 {
-		r, ok := args[len(args)-1].(*RowArg)
-		if !ok || !r.Row.Empty() {
-			break
-		}
+	for len(args) > 0 && isEmptyRowArg(args[len(args)-1]) {
 		args = args[:len(args)-1]
 	}
 	if len(args) > 0 {
@@ -507,6 +503,18 @@ func (t *Named) String() string {
 		name += "[" + strings.Join(parts, ", ") + "]"
 	}
 	return name
+}
+
+func isEmptyRowArg(t Type) bool {
+	switch r := t.(type) {
+	case *RowArg:
+		return r.String() == ""
+	case *RowVar:
+		return r.String() == ""
+	case *Union:
+		return r.Row != nil && r.Row.String() == ""
+	}
+	return false
 }
 func (t *Struct) String() string {
 	parts := make([]string, len(t.Fields))

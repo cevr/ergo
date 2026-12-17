@@ -1,0 +1,28 @@
+{
+  "about": "idle-timer's application mutants; each is judged by the example's laws and cases (scripts/examples), not by a compiler test.",
+  "mutants": [
+    {
+      "name": "idle-timer-seconds-rounds-down",
+      "origin": "wf10 W1215S",
+      "file": "examples/idle-timer/display/machine.ergo",
+      "from": "(int64(d) + 999999999)",
+      "to": "(int64(d) + 0)",
+      "rule": "Seconds rounds a started second up, so 1 ms to 1000 ms is 1 second and 1001 ms is 2 seconds (law SecondsRoundsAStartedSecondUp).",
+      "killers": [
+        "examples/idle-timer/display:law:SecondsRoundsAStartedSecondUp"
+      ]
+    },
+    {
+      "name": "idle-timer-admin-stays-twice-as-long",
+      "origin": "wf10 TESTS-SMALL-TREES-2",
+      "file": "examples/idle-timer/display/machine.ergo",
+      "decl": "Timer",
+      "from": "In: a.P.AdminFor, Signal: AdminIdle",
+      "to": "In: a.P.AdminFor + a.P.AdminFor, Signal: AdminIdle",
+      "rule": "An unused admin screen closes AdminFor after it opened (law DisplayRun).",
+      "killers": [
+        "examples/idle-timer/display:law:DisplayRun"
+      ]
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 {
   "about": "Mutants of std http, each killed by a law beside the code it changes.",
   "mutants": [
-    {
+{
       "name": "sh2-json-no-type",
       "origin": "wf10 STD-HOIST-DUPLICATES-R2",
       "file": "std/http/http.ergo",
@@ -14,7 +14,7 @@
       ],
       "gap": "not-run-crunch"
     },
-    {
+{
       "name": "http-origin-ipv6-not-canonical",
       "origin": "wf10 W-STD-HTTP-ORIGIN-OFF-GOSTD",
       "file": "std/http/origin.ergo",
@@ -25,6 +25,539 @@
       "killers": [
         "std/http:law:CanonicalOriginNormalizesIPv6"
       ]
+    },
+{
+      "name": "http-decode-path-plus-is-space",
+      "origin": "wf10 STD-HTTP-DECODE-PATH-HAS-AN-ERGO-ROW",
+      "file": "std/http/decodepath.ergo",
+      "decl": "decodePathBody",
+      "from": "\t\t} else {\n\t\t\tb.WriteByte(c)\n\t\t\ti = i + 1\n\t\t}",
+      "to": "\t\t} else if c == byte('+') {\n\t\t\tb.WriteByte(byte(' '))\n\t\t\ti = i + 1\n\t\t} else {\n\t\t\tb.WriteByte(c)\n\t\t\ti = i + 1\n\t\t}",
+      "rule": "A '+' in a path stays '+': decodePathBody decodes only %XX escapes, as Go's url.PathUnescape does.",
+      "killers": [
+        "std/http:law:DecodePathAgreesWithGo"
+      ]
+    },
+{
+      "name": "http-decode-path-upper-hex-refused",
+      "origin": "wf10 STD-HTTP-DECODE-PATH-HAS-AN-ERGO-ROW",
+      "file": "std/http/decodepath.ergo",
+      "decl": "isHexByte",
+      "from": "\t(c >= byte('0') && c <= byte('9')) || (c >= byte('a') && c <= byte('f')) || (c >= byte('A') && c <= byte('F'))",
+      "to": "\t(c >= byte('0') && c <= byte('9')) || (c >= byte('a') && c <= byte('f'))",
+      "rule": "A hex digit after '%' is either case, as Go's ishex admits.",
+      "killers": [
+        "std/http:law:DecodePathAgreesWithGo"
+      ]
+    },
+{
+      "name": "http-decode-path-broken-escape-copied",
+      "origin": "wf10 STD-HTTP-DECODE-PATH-HAS-AN-ERGO-ROW",
+      "file": "std/http/decodepath.ergo",
+      "decl": "decodePathBody",
+      "from": "\t\t} else if c == byte('%') {\n\t\t\treturn BadEscape{Raw: raw}\n\t\t} else {",
+      "to": "\t\t} else {",
+      "rule": "A '%' that two hex digits do not follow is BadEscape, not a copied byte.",
+      "killers": [
+        "std/http:law:DecodePathAgreesWithGo"
+      ]
+    },
+{
+      "name": "http-observe-request-status-zero",
+      "origin": "std-concurrency-and-wire-generics-have-in-package-laws",
+      "file": "std/http/observed.ergo",
+      "decl": "observeRequestWithGen",
+      "from": "\t\ttrace.SetInt(\"http.status\", resp.Status)\n",
+      "to": "\t\ttrace.SetInt(\"http.status\", 0)\n",
+      "rule": "ObserveRequest records the handler's actual status on the span.",
+      "killers": [
+        "std/http:law:ObserveRequestRecordsSpanAndStatus"
+      ]
+    },
+{
+      "name": "arity-serve-handler-short",
+      "origin": "wf10 NATIVES-ARITY (NS lane)",
+      "file": "std/http/http.ergo",
+      "decl": "Serve",
+      "from": "Method: method, Path: path, RawPath: rawPath,",
+      "to": "Method: method, Path: rawPath, RawPath: path,",
+      "rule": "Every evaluator native reads the arguments its std declaration gives, by count and kind, and calls a callback with the declared arity (EVAL-RAWPATH: serve called an 8-parameter handler with 9).",
+      "killers": [
+        "std/http:law:serveCheck.RequestPartsReachTheirDeclaredPositions"
+      ]
+    },
+{
+      "name": "arity-send-moved",
+      "origin": "wf10 NATIVES-ARITY (NS lane)",
+      "file": "std/http/client.ergo",
+      "from": "send(c.origin, c.limits, r.Method, r.Path, r.RawPath, r.Query,",
+      "to": "send(c.origin, c.limits, r.Method, r.RawPath, r.Path, r.Query,",
+      "rule": "Every evaluator native reads the arguments its std declaration gives, by count and kind: a parameter moved under an unchanged native fails the fast tier.",
+      "killers": [
+        "std/http:law:serveCheck.RequestPartsReachTheirDeclaredPositions"
+      ]
+    },
+{
+      "name": "cu6-into-hops-lost",
+      "origin": "wf10 CU6",
+      "file": "std/http/network.ergo",
+      "from": "try fetchInto(n.origins, n.anyOrigin, n.loopback, n.limits, n.hops,",
+      "to": "try fetchInto(n.origins, n.anyOrigin, n.loopback, n.limits, -1,",
+      "rule": "The streamed provider keeps the Network's redirect policy.",
+      "killers": [
+        "std/http:law:RemoteStreamKeepsRedirectPolicy"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:law:RemoteStreamKeepsRedirectPolicy"
+        ]
+      }
+    },
+{
+      "name": "cu6-file-parts-dropped",
+      "origin": "wf10 CU6",
+      "file": "std/http/network.ergo",
+      "from": "{ try file.Put(part) }",
+      "to": "{}",
+      "rule": "FetchFile writes every part of the body to its file.",
+      "killers": [
+        "std/http:law:RemoteFetchFileWritesEveryPart"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:law:RemoteFetchFileWritesEveryPart"
+        ]
+      }
+    },
+{
+      "name": "cu6b-success-wide",
+      "origin": "wf10 CU6b",
+      "file": "std/http/client.ergo",
+      "from": "status >= 200 && status < 300\n\tc",
+      "to": "status >= 200 && status < 500\n\tc",
+      "rule": "The default rule takes exactly 200 to 299.",
+      "killers": [
+        "std/http:AcceptTakesExactlySuccess"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:AcceptTakesExactlySuccess"
+        ]
+      }
+    },
+{
+      "name": "cu6b-remote-accept-lost",
+      "origin": "wf10 CU6b",
+      "file": "std/http/network.ergo",
+      "from": "func(status int) bool { Accepts(accept, status) }, put)",
+      "to": "func(status int) bool { true }, put)",
+      "rule": "Remote hands the caller's rule to the streamed exchange.",
+      "killers": [
+        "std/http:law:RemoteStreamUsesThe2xxRule"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:law:RemoteStreamUsesThe2xxRule"
+        ]
+      }
+    },
+{
+      "name": "cu6b-client-accept-lost",
+      "origin": "wf10 CU6b",
+      "file": "std/http/client.ergo",
+      "from": "func(status int) bool { Accepts(accept, status) }, put)",
+      "to": "func(status int) bool { true }, put)",
+      "rule": "Client hands the caller's rule to the streamed exchange.",
+      "killers": [
+        "std/http:law:ClientStreamUsesThe2xxRule"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:law:ClientStreamUsesThe2xxRule"
+        ]
+      }
+    },
+{
+      "name": "hs-client-send-plain",
+      "origin": "wf10 CASSETTE HTTP-SECRET",
+      "file": "std/http/client.ergo",
+      "from": "r.Query, sent(r.Header, c.credentials), text) catch {",
+      "to": "r.Query, r.Header, text) catch {",
+      "rule": "stdlib.md http 10: Client's Send sends its credentials after the request's header.",
+      "killers": [
+        "std/http:law:ClientSendsItsCredential"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:law:ClientSendsItsCredential"
+        ]
+      }
+    },
+{
+      "name": "hs-client-into-plain",
+      "origin": "wf10 CASSETTE HTTP-SECRET",
+      "file": "std/http/client.ergo",
+      "from": "sent(r.Header, c.credentials), text, func(status int)",
+      "to": "r.Header, text, func(status int)",
+      "rule": "stdlib.md http 10: Client's SendInto sends its credentials after the request's header.",
+      "killers": [
+        "std/http:law:ClientStreamSendsItsCredential"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:law:ClientStreamSendsItsCredential"
+        ]
+      }
+    },
+{
+      "name": "cu6b-dofile-parts-dropped",
+      "origin": "wf10 CU6b",
+      "file": "std/http/client.ergo",
+      "from": "{ try file.Put(part) }",
+      "to": "{}",
+      "rule": "DoFile writes every part of an accepted body to its file.",
+      "killers": [
+        "std/http:law:ClientDoFileWritesEveryPart"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:law:ClientDoFileWritesEveryPart"
+        ]
+      }
+    },
+{
+      "name": "cu5-credential-owner-lost",
+      "origin": "wf10 CU5",
+      "file": "std/http/network.ergo",
+      "from": "owners = owners.Append(c.origin)\n\t\tfields = fields.Append(revealed(c))\n\t}\n\ttry fetch(",
+      "to": "owners = owners.Append(r.URL)\n\t\tfields = fields.Append(revealed(c))\n\t}\n\ttry fetch(",
+      "rule": "The std provider passes each credential's declared owner to the runtime, not the request URL.",
+      "killers": [
+        "std/http:law:RemoteSendsEachCredentialToItsOwner"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:law:RemoteSendsEachCredentialToItsOwner"
+        ]
+      }
+    },
+{
+      "name": "np4furl-origin-limits-timeouts",
+      "origin": "wf10 NP4f-URL (NS lane)",
+      "file": "std/http/origin.ergo",
+      "from": "limits.MaxBodyBytes > 0 && limits.MaxHeaderBytes > 0 && limits.IdleTimeout > 0s && limits.ReadHeaderTimeout > 0s && limits.ReadBodyTimeout > 0s",
+      "to": "limits.MaxBodyBytes > 0 && limits.MaxHeaderBytes > 0",
+      "rule": "stdlib.md http: shared Limits reject a non-positive timeout at NewClient and for a Network policy too (was e4b-client/network-timeouts-unchecked).",
+      "anchor": {
+        "tests": [
+          "std/http:law:EveryLimitIsPositive"
+        ]
+      },
+      "killers": [
+        "std/http:law:EveryLimitIsPositive"
+      ]
+    },
+{
+      "name": "np4furl-origin-user-allowed",
+      "origin": "wf10 NP4f-URL (NS lane)",
+      "file": "std/http/origin.ergo",
+      "from": "\tif host == \"\" || user {\n",
+      "to": "\tif host == \"\" {\n",
+      "rule": "stdlib.md http: an origin with user information is not a host and port.",
+      "anchor": {
+        "tests": [
+          "std/http:law:NetworkOriginIsCanonicalOrRefused"
+        ]
+      },
+      "killers": [
+        "std/http:law:NetworkOriginIsCanonicalOrRefused"
+      ]
+    },
+{
+      "name": "np4furl-origin-force-query",
+      "origin": "wf10 NP4f-URL (NS lane)",
+      "file": "std/http/origin.ergo",
+      "from": "rawQuery != \"\" || fragment != \"\" || forceQuery {",
+      "to": "rawQuery != \"\" || fragment != \"\" {",
+      "rule": "stdlib.md http: an origin ending in a bare \"?\" has a query.",
+      "anchor": {
+        "tests": [
+          "std/http:law:NetworkOriginIsCanonicalOrRefused"
+        ]
+      },
+      "killers": [
+        "std/http:law:NetworkOriginIsCanonicalOrRefused"
+      ]
+    },
+{
+      "name": "np4furl-origin-default-port-kept",
+      "origin": "wf10 NP4f-URL (NS lane)",
+      "file": "std/http/origin.ergo",
+      "from": "\tif port == \"80\" && scheme == \"http\" || port == \"443\" && scheme == \"https\" {\n",
+      "to": "\tif port == \"80\" && scheme == \"https\" || port == \"443\" && scheme == \"http\" {\n",
+      "rule": "stdlib.md http: the canonical origin drops the scheme's own default port.",
+      "anchor": {
+        "tests": [
+          "std/http:law:NetworkOriginIsCanonicalOrRefused"
+        ]
+      },
+      "killers": [
+        "std/http:law:NetworkOriginIsCanonicalOrRefused"
+      ]
+    },
+{
+      "name": "np4furl-origin-port-unparsed",
+      "origin": "wf10 NP4f-URL (NS lane)",
+      "file": "std/http/origin.ergo",
+      "from": "\t\tport = strconv.FormatUint(n, 10)\n",
+      "to": "\t\tlet _ = n\n",
+      "rule": "stdlib.md http: a zero-padded port is the number's canonical form.",
+      "anchor": {
+        "tests": [
+          "std/http:law:NetworkOriginIsCanonicalOrRefused"
+        ]
+      },
+      "killers": [
+        "std/http:law:NetworkOriginIsCanonicalOrRefused"
+      ]
+    },
+{
+      "name": "http-wire-head-name-not-canonical",
+      "origin": "wf10 STD-HTTP1-WIRE-CODEC-IS-ERGO-P1",
+      "file": "std/http/wire_head.ergo",
+      "decl": "parseHeadFields",
+      "from": "\t\tfields = fields.Append(Field{Name: canonicalHeadName(rawName), Value: value})\n",
+      "to": "\t\tfields = fields.Append(Field{Name: rawName, Value: value})\n",
+      "rule": "A field name read off the wire takes canonical form: a name spelled x-cUsToM-hEaDeR reads back X-Custom-Header.",
+      "killers": [
+        "std/http:law:WireHeadRoundTrips"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:law:WireHeadRoundTrips"
+        ]
+      }
+    },
+{
+      "name": "http-wire-head-limit-off-by-one",
+      "origin": "wf10 STD-HTTP1-WIRE-CODEC-IS-ERGO-P1",
+      "file": "std/http/wire_head.ergo",
+      "decl": "readHeadLines",
+      "from": "\t\tif total > limit {\n",
+      "to": "\t\tif total >= limit {\n",
+      "rule": "A head of exactly MaxHeaderBytes is within the limit and one byte past it fails HeadTooLarge: the test is >, not >=.",
+      "killers": [
+        "std/http:law:WireHeadPastTheLimitFails"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:law:WireHeadPastTheLimitFails"
+        ]
+      }
+    },
+{
+      "name": "http-listen-has-failure-drops-the-address",
+      "origin": "wf10 STD-HTTP-LISTEN-HAS-AN-ERGO-ROW-P1",
+      "file": "std/http/native.ergo",
+      "decl": "listenVia",
+      "from": "\t\treturn ListenFailed{Addr: f.Addr, Reason: f.Reason}",
+      "to": "\t\treturn ListenFailed{Addr: \"\", Reason: f.Reason}",
+      "rule": "Listen's failure names the address that could not be bound, as the Go binding's does.",
+      "killers": [
+        "std/http:law:ListenAgreesWithGo"
+      ]
+    },
+{
+      "name": "http-wire-body-last-chunk-dropped",
+      "origin": "wf10 STD-HTTP1-WIRE-CODEC-IS-ERGO-P2",
+      "file": "std/http/wire_body.ergo",
+      "decl": "writeLastChunk",
+      "from": "write(\"0\\r\\n\\r\\n\")",
+      "to": "write(\"0\\r\\n\")",
+      "rule": "A chunked body ends with the zero-size chunk and the blank line that ends the trailer section; a body without that blank line is truncated.",
+      "killers": [
+        "std/http:law:WireBodyChunkedRoundTrips"
+      ]
+    },
+{
+      "name": "http-wire-body-limit-off-by-one",
+      "origin": "wf10 STD-HTTP1-WIRE-CODEC-IS-ERGO-P2",
+      "file": "std/http/wire_body.ergo",
+      "decl": "readChunked",
+      "from": "if s.Value > max-b.Len() {",
+      "to": "if s.Value > max-b.Len()+1 {",
+      "rule": "A chunked body may total MaxBodyBytes bytes and no more: one byte past the limit fails BodyTooLarge with the limit.",
+      "killers": [
+        "std/http:law:WireBodyPastTheLimitFails"
+      ]
+    },
+{
+      "name": "http-serve-exchange-allows-second-begin",
+      "origin": "wf10 STD-HTTP-SERVE-AND-EXCHANGE-HAVE-ERGO-ROWS",
+      "file": "std/http/servenative.ergo",
+      "decl": "Begin",
+      "from": "\tif x.state.Get() != 0 {\n\t\tfail Started\n\t}\n",
+      "to": "\tif x.state.Get() < 0 {\n\t\tfail Started\n\t}\n",
+      "rule": "Begin answers once per response: a second Begin, or a Begin after Send, fails Started and writes nothing, so a double answer observes Started.",
+      "killers": [
+        "std/http:law:serveNativeCheck.ServeAndExchangeAgreeWithGoOverLoopback"
+      ]
+    },
+{
+      "name": "http-send-has-query-is-not-escaped",
+      "origin": "wf10 STD-HTTP-SEND-HAS-AN-ERGO-ROW-P1",
+      "file": "std/http/sendnative.ergo",
+      "decl": "queryTextOf",
+      "from": "\tEncodeQuery(query)\n",
+      "to": "\tlet mut b = strings.NewBuilder()\n\tfor i, f in query {\n\t\tif i > 0 {\n\t\t\tb.WriteByte('&')\n\t\t}\n\t\tb.WriteString(f.Name + \"=\" + f.Value)\n\t}\n\tb.String()\n",
+      "rule": "Query names and values reach the request target escaped as Go's url.QueryEscape writes them (std http EncodeQuery); raw name=value leaves a space and '&' unescaped in the start line.",
+      "killers": [
+        "std/http:law:SendAgreesWithGoOverLoopback"
+      ]
+    },
+{
+      "name": "http-fetch-remote-into-ignores-max-body-bytes",
+      "origin": "ember STD-HTTP-FETCH-REMOTE-INTO-HAS-AN-ERGO-ROW",
+      "file": "std/http/fetchremoteintonative.ergo",
+      "decl": "friOver",
+      "from": "\ttotal+size > limits.MaxBodyBytes",
+      "to": "\ttotal+size > limits.MaxBodyBytes+1000000",
+      "rule": "A streamed body may total MaxBodyBytes bytes and no more: friOver is the one budget check every part goes through before put, so ignoring it streams an oversized body whole instead of failing TooLarge.",
+      "killers": [
+        "std/http:law:FetchRemoteIntoStreamsAndRedirectsAsGo"
+      ]
+    },
+{
+      "name": "http-fetch-remote-skips-loopback-check-on-redirect",
+      "origin": "wf10 STD-HTTP-FETCH-REMOTE-HAS-AN-ERGO-ROW",
+      "file": "std/http/fetchremotenative.ergo",
+      "decl": "fetchRemoteVia",
+      "from": "\t\tif loopback && !fetchLiteralLoopback(url.Hostname(u)) {\n",
+      "to": "\t\tif loopback && followed == 0 && !fetchLiteralLoopback(url.Hostname(u)) {\n",
+      "rule": "A loopback-confined fetch checks the literal-loopback confinement on every hop, the initial URL and every redirect target: a redirect off loopback is Denied, never dialed.",
+      "killers": [
+        "std/http:law:FetchRemotePolicyAndRedirectsAgreeWithGo"
+      ]
+    },
+{
+      "name": "http-fetch-local-into-calls-put-on-redirect-body",
+      "origin": "ember STD-HTTP-FETCH-LOCAL-INTO-HAS-AN-ERGO-ROW",
+      "file": "std/http/fetchlocalintonative.ergo",
+      "decl": "fetchLocalIntoBody",
+      "from": "\t\tlet location = intoLocation(resp)\n\t\tif location == \"\" || hops == -1 {",
+      "to": "\t\tlet location = intoLocation(resp)\n\t\tif location != \"\" && hops != -1 && resp.Body != \"\" {\n\t\t\ttry put(resp.Body)\n\t\t}\n\t\tif location == \"\" || hops == -1 {",
+      "rule": "A redirect hop's body reaches no sink: fetchLocalIntoBody follows the redirect without putting the hop's body, and only the final accepted body is streamed.",
+      "killers": [
+        "std/http:law:FetchLocalIntoStreamsFinalAcceptedBodyAsGo"
+      ]
+    },
+{
+      "name": "http-fetch-local-leaks-credentials-across-origin-redirect",
+      "origin": "wf10 STD-HTTP-FETCH-LOCAL-HAS-AN-ERGO-ROW",
+      "file": "std/http/fetchlocalnative.ergo",
+      "decl": "fetchLocalBody",
+      "from": "\t\t\tif bound[i] == origin {\n",
+      "to": "\t\t\tif bound[i] != \"\" {\n",
+      "rule": "A credential is attached only when its owner's origin is the current hop's origin: attaching every credential on every hop leaks it across an origin redirect.",
+      "killers": [
+        "std/http:law:FetchLocalRedirectsAndCredentialsAgreeWithGo"
+      ]
+    },
+{
+      "name": "http-bodyfile-commits-on-fetch-failure",
+      "origin": "wf10 STD-HTTP-BODY-FILE-HAS-AN-ERGO-ROW",
+      "file": "std/http/bodyfilenative.ergo",
+      "decl": "intoFileBody",
+      "from": "\tlet res = fetch(body) catch {\n\tcase err:\n\t\tlet st = body.state.Get()\n\t\tbodyFileAbort(root, body)\n",
+      "to": "\tlet res = fetch(body) catch {\n\tcase err:\n\t\tlet st = body.state.Get()\n\t\twith body.held {\n\t\t\tfs.Writes.Rename(st.tmpAbs, st.targetAbs) catch {\n\t\t\tcase fs.NotFound, fs.Denied, fs.Failed, fs.CrossDevice:\n\t\t\t}\n\t\t}\n",
+      "rule": "A failed fetch leaves the target as it was and removes its new file: a failed fetch must not rename its new file over the target.",
+      "killers": [
+        "std/http:law:IntoFileAgreesWithGo"
+      ]
+    },
+{
+      "name": "http-send-into-streams-before-accepts-check",
+      "origin": "wf10 STD-HTTP-SEND-INTO-HAS-AN-ERGO-ROW",
+      "file": "std/http/sendintonative.ergo",
+      "decl": "sendIntoVia",
+      "from": "\tif !accepts(head.Status) {",
+      "to": "\tif !accepts(head.Status) && false {",
+      "rule": "sendIntoVia checks accepts before it streams: a refused status fails StatusRefused without calling put, while skipping the check streams a 404 body into put and returns a success.",
+      "killers": [
+        "std/http:law:SendIntoAgreesWithGoOverLoopback"
+      ]
+    },
+{
+      "name": "http-send-into-failed-sink-leaves-the-temporary-file",
+      "origin": "wf10 STD-HTTP-SEND-INTO-AND-BODY-FILE-HAVE-ERGO-ROWS",
+      "file": "std/http/bodyfilenative.ergo",
+      "decl": "intoFileBody",
+      "from": "\tlet res = fetch(body) catch {\n\tcase err:\n\t\tlet st = body.state.Get()\n\t\tbodyFileAbort(root, body)\n\t\tif st.failed {\n",
+      "to": "\tlet res = fetch(body) catch {\n\tcase err:\n\t\tlet st = body.state.Get()\n\t\tif st.failed {\n",
+      "rule": "A streamed fetch whose sink fails SinkFailed after a part reached the new file removes that file: nothing of the body stays under the root.",
+      "killers": [
+        "std/http:law:SendIntoDeliversTheBodyInOrderAsGo"
+      ]
+    },
+    {
+      "name": "http-fetch-rows-credential-follows-a-cross-origin-redirect",
+      "origin": "wf10 STD-HTTP-FETCH-ROWS-FOLLOW-REDIRECTS-IN-ERGO",
+      "file": "std/http/fetchnative.ergo",
+      "decl": "fetchnativeHopAt",
+      "from": "\t\tif bound[i] == origin {",
+      "to": "\t\tif bound[i] != \"\" {",
+      "rule": "A credential is sent only to the origin it was made for: sending every credential at every hop leaks one across a cross-origin redirect.",
+      "killers": [
+        "std/http:law:FetchPolicyAgreesWithGoOnTheLocalNetwork"
+      ]
+    },
+{
+      "name": "http-serve-has-stream-end-omits-the-last-chunk",
+      "origin": "wf10 STD-HTTP-SERVE-HAS-AN-ERGO-ROW",
+      "file": "std/http/servenative.ergo",
+      "decl": "End",
+      "from": "\tif x.state.Get() == 1 {\n",
+      "to": "\tif false && x.state.Get() == 1 {\n",
+      "rule": "End writes the last chunk of a stream once: omitting it leaves the chunked body unterminated, so a raw client cannot read the body whole.",
+      "killers": [
+        "std/http:law:ServeAnswersAsGoOverThePipeNetwork"
+      ]
+    },
+{
+      "name": "http-wire-chunk-size-decimal",
+      "origin": "wf10 STD-HTTP1-WIRE-CODEC-IS-ERGO",
+      "file": "std/http/wire_body.ergo",
+      "decl": "chunkSize",
+      "from": "n = n*16 + int(hexByte(c))",
+      "to": "n = n*10 + int(hexByte(c))",
+      "rule": "A chunk size is hexadecimal (RFC 9112 7.1): a size read as decimal takes too few bytes of a chunk of sixteen or more, and the message reads back wrong.",
+      "killers": [
+        "std/http:law:WireReadsWhatItWrites"
+      ]
+    },
+{
+      "name": "http-wire-limit-off-by-one",
+      "origin": "wf10 STD-HTTP1-WIRE-CODEC-IS-ERGO",
+      "file": "std/http/wire.ergo",
+      "decl": "wireReadRequest",
+      "from": "limits.MaxHeaderBytes-used+1)",
+      "to": "limits.MaxHeaderBytes-used+2)",
+      "rule": "A head past MaxHeaderBytes fails having read at most one byte past the limit: the request reader reads no further.",
+      "killers": [
+        "std/http:law:WireRefusesOverLimits"
+      ]
+    },
+{
+      "name": "http-wire-head-line-split",
+      "origin": "wf10 STD-HTTP1-WIRE-CODEC-IS-ERGO",
+      "file": "std/http/wire.ergo",
+      "decl": "wireHeadLine",
+      "from": "if nl >= 0 && n == want {",
+      "to": "if n == want {",
+      "rule": "A head line cut across the connection's reads is one line: the reader gives it only once its line feed has come.",
+      "killers": [
+        "std/http:law:WireChunkingDoesNotMatter"
+      ]
     }
-  ]
+]
 }

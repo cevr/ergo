@@ -160,17 +160,42 @@ func LineBounds(src string, pos int) (int, int) {
 	(start, end)
 }
 
-// IsEntryFile reports whether rel names a cmd/NAME/main.ergo entry file or single-file input.
+// IsEntryFile reports whether rel names a cmd/NAME/main.ergo entry file or
+// single-file input: its clean path is the three segments cmd, NAME and
+// main.ergo. cmd/main.ergo names no binary (no NAME segment), so it is not
+// an entry file, as the Go lint's path.Match("cmd/*/*.ergo", …) answers.
 func IsEntryFile(rel string) bool {
 	if rel == "" {
 		return true
 	}
-	let clean = CleanSlashPath(rel)
-	if !strings.HasPrefix(clean, "cmd/") || !strings.HasSuffix(clean, "/main.ergo") {
-		return false
+	let parts = strings.Split(CleanSlashPath(rel), "/")
+	parts.Len() == 3 && parts[0] == "cmd" && parts[2] == "main.ergo"
+}
+
+// indexEntrySegs is the segments the law below draws its slash paths from.
+let indexEntrySegs = []string{"cmd", "main.ergo", "x", "", ".", "..", "a.ergo", "cmd/x"}
+
+// indexEntryRef is the law's reference: rel is empty, or its clean path is
+// cmd/NAME/main.ergo for a NAME of the segments that is one path segment.
+func indexEntryRef(rel string) bool {
+	if rel == "" {
+		return true
 	}
-	let mid = clean[4 : clean.Len()-10]
-	mid.Len() > 0 && !strings.Contains(mid, "/")
+	let clean = CleanSlashPath(rel)
+	slices.Any(indexEntrySegs, func(name string) bool {
+		name != "" && name != "." && name != ".." && !strings.Contains(name, "/") && clean == "cmd/"+name+"/main.ergo"
+	})
+}
+
+// IsEntryFileAgreesOnEverySlashPath: for every slash path drawn from the
+// segments (rooted or not, empty segments, dot segments, a short cmd/main.ergo)
+// IsEntryFile answers without a defect and agrees with the reference; the
+// spec line: cmd/main.ergo is not an entry file.
+law IsEntryFileAgreesOnEverySlashPath(picks []int, rooted bool) {
+	let n = indexEntrySegs.Len()
+	let segs = slices.Transform(picks, func(p int) string { indexEntrySegs[((p%n)+n)%n] })
+	let rel = (if rooted { "/" } else { "" }) + strings.Join(segs, "/")
+	IsEntryFile(rel) == indexEntryRef(rel) && !IsEntryFile("cmd/main.ergo")
 }
 
 // IsBinaryFile reports whether rel names a file of a binary's package, a

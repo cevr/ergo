@@ -4,6 +4,7 @@ import http
 import net
 import nettest
 import option
+import slices
 import strconv
 import strings
 import sync
@@ -86,11 +87,11 @@ func advanceManualClock(c manualClock, d duration) {
 let onManualClock = context { time.Clock: newManualClock(1000) }
 
 func mcpPostBody(id string, channel string, text string) string {
-	"{\"jsonrpc\":\"2.0\",\"id\":\"" + id + "\",\"method\":\"tools/call\",\"params\":{\"name\":\"post\",\"arguments\":{\"board\":{\"_tag\":\"None\"},\"channel\":\"" + channel + "\",\"text\":\"" + text + "\",\"labels\":[],\"noSync\":false,\"idempotencyKey\":{\"_tag\":\"None\"}}}}"
+	"{\"jsonrpc\":\"2.0\",\"id\":\"" + id + "\",\"method\":\"tools/call\",\"params\":{\"name\":\"post\",\"arguments\":{\"channel\":\"" + channel + "\",\"text\":\"" + text + "\",\"labels\":[],\"noSync\":false}}}"
 }
 
 func mcpReadBody(id string, channel string) string {
-	"{\"jsonrpc\":\"2.0\",\"id\":\"" + id + "\",\"method\":\"tools/call\",\"params\":{\"name\":\"read\",\"arguments\":{\"board\":{\"_tag\":\"None\"},\"channel\":{\"_tag\":\"Some\",\"value\":\"" + channel + "\"},\"id\":{\"_tag\":\"None\"},\"by\":{\"_tag\":\"None\"},\"mentions\":{\"_tag\":\"None\"},\"label\":[],\"text\":{\"_tag\":\"None\"},\"after\":{\"_tag\":\"None\"},\"limit\":{\"_tag\":\"None\"}}}}"
+	"{\"jsonrpc\":\"2.0\",\"id\":\"" + id + "\",\"method\":\"tools/call\",\"params\":{\"name\":\"read\",\"arguments\":{\"channel\":\"" + channel + "\",\"label\":[]}}}"
 }
 
 func rpcPostBody(id string, channel string, text string) string {
@@ -99,6 +100,14 @@ func rpcPostBody(id string, channel string, text string) string {
 
 func rpcReadBody(id string, channel string) string {
 	"{\"_tag\":\"Request\",\"id\":\"" + id + "\",\"tag\":\"Read\",\"payload\":{\"input\":{\"board\":{\"_tag\":\"None\"},\"channel\":{\"_tag\":\"Some\",\"value\":\"" + channel + "\"},\"id\":{\"_tag\":\"None\"},\"by\":{\"_tag\":\"None\"},\"mentions\":{\"_tag\":\"None\"},\"label\":[],\"text\":{\"_tag\":\"None\"},\"after\":{\"_tag\":\"None\"},\"limit\":{\"_tag\":\"None\"}}}}"
+}
+
+func rpcWaitBody(id string, query string) string {
+	"{\"_tag\":\"Request\",\"id\":\"" + id + "\",\"tag\":\"Wait\",\"payload\":{\"input\":{\"board\":{\"_tag\":\"None\"},\"query\":\"" + query + "\",\"after\":{\"_tag\":\"None\"},\"timeoutMs\":{\"_tag\":\"Some\",\"value\":60000}}}}"
+}
+
+func mcpWaitBody(id string, query string) string {
+	"{\"jsonrpc\":\"2.0\",\"id\":\"" + id + "\",\"method\":\"tools/call\",\"params\":{\"name\":\"wait\",\"arguments\":{\"query\":\"" + query + "\",\"timeoutMs\":60000}}}"
 }
 
 type workerBoom { Reason string }
@@ -176,107 +185,6 @@ test TestBindGuardRefusesNonTailnet {
 	}
 }
 
-test TestWaitHubExploreNothingMissedNothingTwice {
-	let clock = time.NewManual(1000)
-	let store = memory.NewWithAdmins(board.SamplePrincipals(), 100)
-	let hub = NewWaitHub()
-	let writer = NewWriter(store, hub, option.None)
-	let writerReady = sync.NewLatch()
-	let hubReady = sync.NewLatch()
-
-	with context { time.Scheduler: clock, time.Clock: clock } {
-		let wt = task.Go() {
-			RunWriter(writer, writerReady)
-			0
-		}
-		let ht = task.Go() {
-			RunWaitHub(hub, hubReady)
-			0
-		}
-		sync.Await(writerReady)
-		sync.Await(hubReady)
-
-		let waiterA = task.Go() {
-			let res = WaitFor(hub, store, board.DefaultBoard, 0, -1ns, func(_ board.State, ev board.Event) bool {
-				isMatchText(ev, "match")
-			}, option.None) catch {
-			case board.StoreFailed:
-				WaitStopped{Cursor: 0}
-			}
-			match res {
-			case WaitEvent as we:
-				we.Cursor
-			case WaitTimeout | WaitStopped:
-				0
-			}
-		}
-
-		let waiterB = task.Go() {
-			let res = WaitFor(hub, store, board.DefaultBoard, 0, -1ns, func(_ board.State, ev board.Event) bool {
-				isMatchText(ev, "match")
-			}, option.None) catch {
-			case board.StoreFailed:
-				WaitStopped{Cursor: 0}
-			}
-			match res {
-			case WaitEvent as we:
-				we.Cursor
-			case WaitTimeout | WaitStopped:
-				0
-			}
-		}
-
-		let appender = task.Go() {
-			let out = WriterExecute(writer, board.PostMessage{
-				Caller:         testAlice(),
-				Board:          board.DefaultBoard,
-				Channel:        "dev",
-				Text:           "match-1",
-				Labels:         Map[string, string]{},
-				NoSync:         false,
-				From:           "",
-				IdempotencyKey: "",
-			}, 200)
-			match out {
-			case WriterCommitted:
-			case _:
-				assert false
-			}
-			0
-		}
-
-		let _ = appender.Wait()
-		let curA = waiterA.Wait()
-		let curB = waiterB.Wait()
-		assert curA > 0 && curA == curB
-
-		let evts = try store.ReadEvents(board.DefaultBoard, 0)
-		let mut expected = []board.Cursor{}
-		for ev in evts {
-			if isMatchText(ev, "match") {
-				expected = expected.Append(ev.Seq)
-			}
-		}
-		assert expected.Len() == 1 && curA == expected[0]
-
-		let second = WaitFor(hub, store, board.DefaultBoard, curA, 0ns, func(_ board.State, ev board.Event) bool {
-			isMatchText(ev, "match")
-		}, option.None) catch {
-		case board.StoreFailed:
-			WaitStopped{Cursor: curA}
-		}
-		match second {
-		case WaitTimeout as wtRes:
-			assert wtRes.Cursor == curA
-		case WaitEvent | WaitStopped:
-			assert false
-		}
-
-		ht.Stop()
-		wt.Stop()
-	}
-}
-
 test TestWaitHubScanRegisterRace {
 	let clock = time.NewManual(1000)
 	let raceStoreMem = memory.NewWithAdmins(board.SamplePrincipals(), 100)
@@ -330,110 +238,6 @@ test TestWaitHubScanRegisterRace {
 		}
 		assert gotRaceMatch
 		rht.Stop()
-	}
-}
-
-test TestClaimRaceExploreOneWinner {
-	let clock = time.NewManual(1000)
-	let store = memory.NewWithAdmins(board.SamplePrincipals(), 100)
-	let hub = NewWaitHub()
-	let writer = NewWriter(store, hub, option.None)
-	let writerReady = sync.NewLatch()
-	let hubReady = sync.NewLatch()
-
-	with context { time.Scheduler: clock, time.Clock: clock } {
-		let wt = task.Go() {
-			RunWriter(writer, writerReady)
-			0
-		}
-		let ht = task.Go() {
-			RunWaitHub(hub, hubReady)
-			0
-		}
-		sync.Await(writerReady)
-		sync.Await(hubReady)
-
-		let created = WriterExecute(writer, board.CreateTask{
-			Caller:         testAlice(),
-			Board:          board.DefaultBoard,
-			Channel:        "dev",
-			Thread:         "",
-			Text:           "race task",
-			Labels:         Map[string, string]{},
-			Needs:          []board.MessageID{},
-			For:            "",
-			Claim:          false,
-			LeaseMs:        0,
-			NoSync:         false,
-			IdempotencyKey: "",
-		}, 200)
-		match created {
-		case WriterCommitted:
-		case _:
-			assert false
-		}
-
-		let claimA = task.Go() {
-			WriterExecute(writer, board.ClaimTask{
-				Caller:  testWorker("a"),
-				Board:   board.DefaultBoard,
-				ID:      "msg_1",
-				LeaseMs: 60000,
-			}, 210)
-		}
-		let claimB = task.Go() {
-			WriterExecute(writer, board.ClaimTask{
-				Caller:  testWorker("b"),
-				Board:   board.DefaultBoard,
-				ID:      "msg_1",
-				LeaseMs: 60000,
-			}, 210)
-		}
-
-		let resA = claimA.Wait()
-		let resB = claimB.Wait()
-		let aWon = match resA {
-		case WriterCommitted:
-			true
-		case _:
-			false
-		}
-		let bWon = match resB {
-		case WriterCommitted:
-			true
-		case _:
-			false
-		}
-		let aRefused = match resA {
-		case WriterRefused as r:
-			r.Err == board.TaskClaimedRefusal
-		case _:
-			false
-		}
-		let bRefused = match resB {
-		case WriterRefused as r:
-			r.Err == board.TaskClaimedRefusal
-		case _:
-			false
-		}
-		assert (aWon && bRefused) || (bWon && aRefused)
-
-		let winner = if aWon { testWorker("a") } else { testWorker("b") }
-		let done = WriterExecute(writer, board.CompleteTask{
-			Caller: winner,
-			Board:  board.DefaultBoard,
-			ID:     "msg_1",
-			Token:  1,
-			Result: "finished",
-		}, 220)
-		match done {
-		case WriterCommitted:
-		case _:
-			assert false
-		}
-
-		ht.Stop()
-		wt.Stop()
 	}
 }
 
@@ -529,84 +333,73 @@ law WriterDieAndRestForOneRecovery() {
 	}
 }
 
-test TestWorkerCrashKeepsWaitsAndWriter {
+// ApiWaitWakesOnAMatchingPost: a Wait over /rpc and one over /mcp, started
+// with nothing matching, park on the server's wait hub (read from its own
+// counters, WaiterCount and the registrations, not from a sleep); a post
+// that does not match wakes them, and they register again without
+// answering; a matching post answers both with its row. Every wait for a
+// counter also ends once a Wait answers, so no mutant hangs it.
+test ApiWaitWakesOnAMatchingPost {
 	let clock = time.NewManual(1000)
 	let store = memory.NewWithAdmins(board.SamplePrincipals(), 100)
 	let pipe = nettest.NewPipe()
 	let srv = NewServer(DefaultConfig("127.0.0.1:0"), store, testIdentity(), clock, option.None)
 	let ready = sync.NewLatch()
-	let crashNow = sync.NewLatch()
-	let workerRuns = sync.NewRef(0)
-	let restarted = sync.NewLatch()
-
-	let flakyWorker = func() needs time.Scheduler {
-		let run = sync.Modify(workerRuns, func(n int) (int, int) { (n + 1, n + 1) })
-		if run == 1 {
-			sync.Await(crashNow)
-			let t = task.Go() {
-				crashWorker("simulated worker crash")
-				0
-			}
-			let _ = t.Wait()
-			return
-		}
-		let _ = sync.Open(restarted)
-		let park = sync.NewLatch()
-		sync.Await(park)
-	}
-
 	with context { time.Scheduler: clock, time.Clock: clock } {
 		let st = task.Go() {
-			Serve(srv, pipe, ready, []func() needs time.Scheduler{flakyWorker}) catch {
+			Serve(srv, pipe, ready, []func() needs time.Scheduler{}) catch {
 			case ServeBindRefused | ServeListenFailed | ServeInvalidLimits | ServeGaveUp:
 			}
 			0
 		}
 		assert WaitServerGeneration(srv, 1)
-
-		let waiterParked = sync.NewLatch()
-		let waiter = task.Go() {
-			let _ = sync.Open(waiterParked)
-			WaitFor(ServerWaitHub(srv), store, board.DefaultBoard, 0, -1ns, func(_ board.State, ev board.Event) bool {
-				isMatchText(ev, "survives-worker-crash")
-			}, option.None) catch {
-			case board.StoreFailed:
-				WaitStopped{Cursor: 0}
+		let addr = ServerBoundAddr(srv)
+		let hub = ServerWaitHub(srv)
+		let rpcHdr = "Content-Type: application/json\r\nTailscale-User-Login: alice@example.com\r\n"
+		let mcpHdr = "Content-Type: application/json\r\nAccept: application/json\r\nTailscale-User-Login: alice@example.com\r\n"
+		let answered = sync.NewRef(0)
+		let viaRpc = task.Go() {
+			let (code, body) = sendPipeHTTP(pipe, addr, "POST", "/rpc", rpcHdr, rpcWaitBody("w1", "in:ops")) catch {
+			case net.DialFailed | net.Failed:
+				(0, "")
 			}
+			answered.Update(func(n int) int { n + 1 })
+			"\(code) \(body)"
 		}
-		sync.Await(waiterParked)
-
-		let _ = sync.Open(crashNow)
-		sync.Await(restarted)
-		assert workerRuns.Get() == 2
-		assert WriterGeneration(ServerWriter(srv)) == 1
-		assert HubGeneration(ServerWaitHub(srv)) == 1
-
-		let pub = WriterExecute(ServerWriter(srv), board.PostMessage{
-			Caller:         testAlice(),
-			Board:          board.DefaultBoard,
-			Channel:        "dev",
-			Text:           "survives-worker-crash",
-			Labels:         Map[string, string]{},
-			NoSync:         false,
-			From:           "",
-			IdempotencyKey: "",
-		}, 400)
-		match pub {
-		case WriterCommitted:
-		case _:
-			assert false
+		let viaMcp = task.Go() {
+			let (code, body) = sendPipeHTTP(pipe, addr, "POST", "/mcp", mcpHdr, mcpWaitBody("w2", "in:ops")) catch {
+			case net.DialFailed | net.Failed:
+				(0, "")
+			}
+			answered.Update(func(n int) int { n + 1 })
+			"\(code) \(body)"
 		}
-
-		let got = waiter.Wait()
-		match got {
-		case WaitEvent as we:
-			assert isMatchText(we.Event, "survives-worker-crash")
-		case WaitTimeout | WaitStopped:
-			assert false
+		for WaiterCount(hub) < 2 && answered.Get() == 0 {
 		}
+		assert WaiterCount(hub) == 2
+		assert answered.Get() == 0
+		let parked = waiterRegistrations(hub)
 
+		let (pc, pb) = sendPipeHTTP(pipe, addr, "POST", "/rpc", rpcHdr, rpcPostBody("p1", "dev", "not for the waits")) catch {
+		case net.DialFailed | net.Failed:
+			(0, "")
+		}
+		assert pc == 200 && strings.Contains(pb, "msg_1")
+		for (waiterRegistrations(hub) < parked+2 || WaiterCount(hub) < 2) && answered.Get() == 0 {
+		}
+		assert WaiterCount(hub) == 2
+		assert answered.Get() == 0
+
+		let (mc, mb) = sendPipeHTTP(pipe, addr, "POST", "/rpc", rpcHdr, rpcPostBody("p2", "ops", "wakes the waits")) catch {
+		case net.DialFailed | net.Failed:
+			(0, "")
+		}
+		assert mc == 200 && strings.Contains(mb, "msg_2")
+		let rb = viaRpc.Wait()
+		let mcb = viaMcp.Wait()
 		st.Stop()
+		assert strings.HasPrefix(rb, "200 ") && strings.Contains(rb, "wakes the waits") && !strings.Contains(rb, "not for the waits")
+		assert strings.HasPrefix(mcb, "200 ") && strings.Contains(mcb, "wakes the waits") && !strings.Contains(mcb, "not for the waits")
 	}
 }
 
@@ -733,9 +526,27 @@ law HttpMcpAndRpcOverPipe() {
 	}
 }
 
+// outcomeText names a writer outcome for a scenario step's failure line.
+func outcomeText(o WriterOutcome) string {
+	match o {
+	case WriterCommitted as c:
+		"committed at head \(c.Head)"
+	case WriterRefused:
+		"refused"
+	case WriterStale:
+		"stale position"
+	case WriterStoreErr as e:
+		"store failed: \(e.Err.Reason)"
+	case WriterClosed as c:
+		"writer closed: \(c.Reason)"
+	}
+}
+
 // RunServeConformanceScenario drives a supervised Server through task, ask,
 // wait, and crash-recovery operations while recording conformance traces.
-func RunServeConformanceScenario(trace TraceRecorder) bool {
+// It answers "" when every step holds, else the step that refused and
+// what it saw.
+func RunServeConformanceScenario(trace TraceRecorder) string {
 	let boardClock = newManualClock(1000)
 	let sched = time.NewManual(1000)
 	let admins = board.SamplePrincipals()
@@ -773,7 +584,7 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 		}
 		if !WaitServerGeneration(srv, 1) {
 			st.Stop()
-			return false
+			return "serve gen 1: listener closed"
 		}
 		let mut ackedCursors = []board.Cursor{}
 		let w = ServerWriter(srv)
@@ -793,7 +604,7 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 			ackedCursors = ackedCursors.Append(c.Head)
 		case _:
 			st.Stop()
-			return false
+			return "planOut: " + outcomeText(planOut)
 		}
 		let claimA = WriterExecute(w, board.ClaimTask{Caller: testWorker("a"), Board: board.DefaultBoard, ID: "msg_1", LeaseMs: board.MaxLeaseMs}, 100)
 		match claimA {
@@ -801,25 +612,25 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 			ackedCursors = ackedCursors.Append(c.Head)
 		case _:
 			st.Stop()
-			return false
+			return "claimA: " + outcomeText(claimA)
 		}
 		let claimB = WriterExecute(w, board.ClaimTask{Caller: testWorker("b"), Board: board.DefaultBoard, ID: "msg_1", LeaseMs: board.MaxLeaseMs}, 100)
 		match claimB {
 		case WriterRefused as r:
 			if r.Err != board.TaskClaimedRefusal {
 				st.Stop()
-				return false
+				return "claimB: refused, not TaskClaimedRefusal"
 			}
 		case _:
 			st.Stop()
-			return false
+			return "claimB: " + outcomeText(claimB)
 		}
 
 		let _ = sync.Open(workerCrash)
 		sync.Await(workerBack)
 		if WriterGeneration(w) != 1 || HubGeneration(h) != 1 {
 			st.Stop()
-			return false
+			return "after worker crash: writer gen \(WriterGeneration(w)), hub gen \(HubGeneration(h))"
 		}
 
 		InjectInvariantFault(w)
@@ -835,7 +646,7 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 		}, 120)
 		if !WaitServerGeneration(srv, 2) {
 			st.Stop()
-			return false
+			return "serve gen 2: listener closed"
 		}
 
 		advanceManualClock(boardClock, 3601s)
@@ -845,7 +656,7 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 			ackedCursors = ackedCursors.Append(c.Head)
 		case _:
 			st.Stop()
-			return false
+			return "expOut: " + outcomeText(expOut)
 		}
 
 		let staleOut = WriterExecute(w, board.CompleteTask{Caller: testWorker("a"), Board: board.DefaultBoard, ID: "msg_1", Token: 1, Result: "stale"}, 100+board.MaxLeaseMs+2)
@@ -853,11 +664,11 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 		case WriterRefused as r:
 			if r.Err != board.ClaimLost {
 				st.Stop()
-				return false
+				return "staleOut: refused, not ClaimLost"
 			}
 		case _:
 			st.Stop()
-			return false
+			return "staleOut: " + outcomeText(staleOut)
 		}
 		let claimB2 = WriterExecute(w, board.ClaimTask{Caller: testWorker("b"), Board: board.DefaultBoard, ID: "msg_1", LeaseMs: board.MaxLeaseMs}, 100+board.MaxLeaseMs+3)
 		match claimB2 {
@@ -865,7 +676,7 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 			ackedCursors = ackedCursors.Append(c.Head)
 		case _:
 			st.Stop()
-			return false
+			return "claimB2: " + outcomeText(claimB2)
 		}
 		let comp0 = WriterExecute(w, board.CompleteTask{Caller: testWorker("b"), Board: board.DefaultBoard, ID: "msg_1", Token: 2, Result: "ok"}, 100+board.MaxLeaseMs+4)
 		match comp0 {
@@ -873,7 +684,7 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 			ackedCursors = ackedCursors.Append(c.Head)
 		case _:
 			st.Stop()
-			return false
+			return "comp0: " + outcomeText(comp0)
 		}
 		let claim1 = WriterExecute(w, board.ClaimTask{Caller: testWorker("a"), Board: board.DefaultBoard, ID: "msg_2", LeaseMs: board.MaxLeaseMs}, 100+board.MaxLeaseMs+5)
 		match claim1 {
@@ -881,7 +692,7 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 			ackedCursors = ackedCursors.Append(c.Head)
 		case _:
 			st.Stop()
-			return false
+			return "claim1: " + outcomeText(claim1)
 		}
 		let comp1 = WriterExecute(w, board.CompleteTask{Caller: testWorker("a"), Board: board.DefaultBoard, ID: "msg_2", Token: 1, Result: "ok"}, 100+board.MaxLeaseMs+6)
 		match comp1 {
@@ -889,18 +700,18 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 			ackedCursors = ackedCursors.Append(c.Head)
 		case _:
 			st.Stop()
-			return false
+			return "comp1: " + outcomeText(comp1)
 		}
 
 		let writerBeforeHubCrash = WriterGeneration(w)
 		CrashWaitHub(h)
 		if !WaitServerGeneration(srv, 3) {
 			st.Stop()
-			return false
+			return "serve gen 3: listener closed"
 		}
 		if WriterGeneration(w) != writerBeforeHubCrash || HubGeneration(h) < 3 {
 			st.Stop()
-			return false
+			return "after hub crash: writer gen \(WriterGeneration(w)) (was \(writerBeforeHubCrash)), hub gen \(HubGeneration(h))"
 		}
 
 		let openAsk = WriterExecute(w, board.OpenAsk{
@@ -928,11 +739,11 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 			found
 		case _:
 			st.Stop()
-			return false
+			return "openAsk: " + outcomeText(openAsk)
 		}
 		if askID == "" {
 			st.Stop()
-			return false
+			return "openAsk: no AskOpened event"
 		}
 		let rep1 = WriterExecute(w, board.ReplyMessage{
 			Caller:         testBob(),
@@ -950,7 +761,7 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 			ackedCursors = ackedCursors.Append(c.Head)
 		case _:
 			st.Stop()
-			return false
+			return "rep1: " + outcomeText(rep1)
 		}
 		let adminCaller = board.Caller{Principal: "google:admin", Profile: "", Role: board.Admin, Kind: board.Person, Email: "admin@example.com", Narrowing: board.NotNarrowed, Origin: board.NoOrigin, Auth: ""}
 		let rep2 = WriterExecute(w, board.ReplyMessage{
@@ -969,7 +780,7 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 			ackedCursors = ackedCursors.Append(c.Head)
 		case _:
 			st.Stop()
-			return false
+			return "rep2: " + outcomeText(rep2)
 		}
 		let addr3 = ServerBoundAddr(srv)
 		let (rc, rb) = sendPipeHTTP(pipe, addr3, "POST", "/mcp", "Content-Type: application/json\r\nAccept: application/json\r\nTailscale-User-Login: alice@example.com\r\n", mcpReadBody("rask", "dev")) catch {
@@ -978,7 +789,7 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 		}
 		if rc != 200 || !strings.Contains(rb, "Ship release?") {
 			st.Stop()
-			return false
+			return "read over http: status \(rc)"
 		}
 
 		let mkBoard = WriterExecute(w, board.CreateBoard{Caller: adminCaller, Name: "waitlog"}, 100+board.MaxLeaseMs+20)
@@ -991,7 +802,7 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 			}
 		case _:
 			st.Stop()
-			return false
+			return "mkBoard: " + outcomeText(mkBoard)
 		}
 		let firstWaitPost = WriterExecute(w, board.PostMessage{
 			Caller:         adminCaller,
@@ -1011,7 +822,7 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 			c.Head
 		case _:
 			st.Stop()
-			return false
+			return "firstWaitPost: " + outcomeText(firstWaitPost)
 		}
 		let beforeWaitLen = EventLogLineCount(trace)
 		let waitStep = task.Go() {
@@ -1022,10 +833,7 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 				WaitStopped{Cursor: 0}
 			}
 		}
-		for EventLogLineCount(trace) < beforeWaitLen+2 {
-			let yield = task.Go() { 0 }
-			let _ = yield.Wait()
-		}
+		AwaitEventLogLines(trace, beforeWaitLen+2)
 		let mut wantCursor = initialWaitHead + 1
 		if initialWaitHead <= 2 {
 			RecordEventLogLine(trace, FormatEventLogAppend(false))
@@ -1040,10 +848,7 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 				From:           "",
 				IdempotencyKey: "",
 			}, 100+board.MaxLeaseMs+22)
-			for EventLogLineCount(trace) < beforeNotify1+1 {
-				let yield = task.Go() { 0 }
-				let _ = yield.Wait()
-			}
+			AwaitEventLogLines(trace, beforeNotify1+1)
 			wantCursor = initialWaitHead + 2
 		}
 		RecordEventLogLine(trace, FormatEventLogAppend(true))
@@ -1066,7 +871,7 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 		}
 		if hitCursor != wantCursor {
 			st.Stop()
-			return false
+			return "wait hit at cursor \(hitCursor), want \(wantCursor)"
 		}
 
 		let toRes = WaitFor(h, store, "waitlog", hitCursor, 0ns, func(_ board.State, ev board.Event) bool {
@@ -1083,28 +888,28 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 		}
 		if !toOK {
 			st.Stop()
-			return false
+			return "zero-timeout wait did not time out at \(hitCursor)"
 		}
 
 		let snap = store.Snapshot() catch {
 		case board.StoreFailed:
 			st.Stop()
-			return false
+			return "snapshot: store failed"
 		}
 		let genEvts = store.ReadEvents(board.DefaultBoard, 0) catch {
 		case board.StoreFailed:
 			st.Stop()
-			return false
+			return "read default board: store failed"
 		}
 		let waitEvts = store.ReadEvents("waitlog", 0) catch {
 		case board.StoreFailed:
 			st.Stop()
-			return false
+			return "read waitlog: store failed"
 		}
 		for cur in ackedCursors {
 			if cur > genEvts.Len() {
 				st.Stop()
-				return false
+				return "acked cursor \(cur) past the log (\(genEvts.Len()))"
 			}
 		}
 		let mut all = []board.Event{}
@@ -1116,13 +921,239 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 		}
 		let folded = board.Fold(initial, all)
 		st.Stop()
-		snap == folded
+		if snap == folded { "" } else { "fold of the logs differs from the snapshot" }
 	}
 	ok
 }
 
-test TestServeAgreesWithModel {
+// serveClaimOf is the claim of msg_1 that the worker with profile decides
+// on snap, with a lease drawn into 1..board.MaxLeaseMs.
+func serveClaimOf(snap board.State, profile string, lease int) []board.Event {
+	let ms = 1 + ((lease%board.MaxLeaseMs)+board.MaxLeaseMs)%board.MaxLeaseMs
+	board.Decide(snap, board.ClaimTask{Caller: testWorker(profile), Board: board.DefaultBoard, ID: "msg_1", LeaseMs: ms}, 210) catch {
+	case _:
+		[]board.Event{}
+	}
+}
+
+// TestClaimRaceExploreOneWinner: two claimers read one version of the
+// board through the server's store (WriterStore) and each decides a claim
+// of the same task; the first to write wins, and the second, which
+// arrived between the first's read and its write, is told StalePosition,
+// never that it won, whatever leases they ask.
+law TestClaimRaceExploreOneWinner(leaseA int, leaseB int) {
+	let store = memory.NewWithAdmins(board.SamplePrincipals(), 100)
+	let writer = NewWriter(store, NewWaitHub(), option.None)
+	let writerReady = sync.NewLatch()
+	let wt = task.Go() {
+		RunWriter(writer, writerReady)
+		0
+	}
+	sync.Await(writerReady)
+	let created = match WriterExecute(writer, board.CreateTask{
+		Caller:         testAlice(),
+		Board:          board.DefaultBoard,
+		Channel:        "dev",
+		Thread:         "",
+		Text:           "race task",
+		Labels:         Map[string, string]{},
+		Needs:          []board.MessageID{},
+		For:            "",
+		Claim:          false,
+		LeaseMs:        0,
+		NoSync:         false,
+		IdempotencyKey: "",
+	}, 200) {
+	case WriterCommitted:
+		true
+	case _:
+		false
+	}
+	let ws = NewWriterStore(writer)
+	let snap = ws.Snapshot() catch {
+	case board.StoreFailed:
+		wt.Stop()
+		return false
+	}
+	let claimA = serveClaimOf(snap, "a", leaseA)
+	let claimB = serveClaimOf(snap, "b", leaseB)
+	let mut aWon = true
+	let _ = ws.Commit(snap.Version, claimA) catch {
+	case board.StalePosition | board.StoreFailed:
+		aWon = false
+		[]board.Event{}
+	}
+	let mut bStale = false
+	let _ = ws.Commit(snap.Version, claimB) catch {
+	case board.StalePosition:
+		bStale = true
+		[]board.Event{}
+	case board.StoreFailed:
+		[]board.Event{}
+	}
+	wt.Stop()
+	created && claimA.Len() > 0 && claimB.Len() > 0 && aWon && bStale
+}
+
+// servePostOther posts a message that matches no wait of
+// TestServeAgreesWithModel and publishes its head on hub; it answers the
+// head.
+func servePostOther(store memory.Store, hub WaitHub, i int) board.Cursor {
+	let (_, head) = board.Execute(store, board.PostMessage{
+		Caller:         testAlice(),
+		Board:          board.DefaultBoard,
+		Channel:        "dev",
+		Text:           "other \(i)",
+		Labels:         Map[string, string]{},
+		NoSync:         false,
+		From:           "",
+		IdempotencyKey: "",
+	}, 300) catch {
+	case _:
+		([]board.Event{}, 0)
+	}
+	Publish(hub, board.DefaultBoard, head)
+	head
+}
+
+// TestServeAgreesWithModel: a wait on the hub with a timeout, over a log
+// whose events match none of it (some there before it scanned, some
+// appended while it waits), times out at the position it reached, the
+// last of those events, never back at its cursor: the Timeout step of
+// models/eventlog.Design, on the blocking path the recorded scenario of
+// TestServeWaitConformsToTheEventLogModel never times out on.
+law TestServeAgreesWithModel(before int, during int) {
+	let nBefore = ((before % 3) + 3) % 3
+	let nDuring = ((during % 3) + 3) % 3
+	let store = memory.NewWithAdmins(board.SamplePrincipals(), 100)
+	let hub = NewWaitHub()
+	let hubReady = sync.NewLatch()
+	let ht = task.Go() {
+		RunWaitHub(hub, hubReady)
+		0
+	}
+	sync.Await(hubReady)
+	let mut last = 0
+	for i in 0..nBefore {
+		last = servePostOther(store, hub, i)
+	}
+	let clock = time.NewManual(1000)
 	let trace = NewTraceRecorder()
-	assert RunServeConformanceScenario(trace)
-	assert EventLogLineCount(trace) >= 8
+	let got = with context { time.Scheduler: clock, time.Clock: clock } {
+		let waiter = task.Go() {
+			WaitFor(hub, store, board.DefaultBoard, 0, 5s, func(_ board.State, ev board.Event) bool {
+				isMatchText(ev, "needle")
+			}, option.Some[TraceRecorder]{Value: trace}) catch {
+			case board.StoreFailed:
+				WaitStopped{Cursor: -1}
+			}
+		}
+		AwaitEventLogLines(trace, 2)
+		for i in 0..nDuring {
+			last = servePostOther(store, hub, nBefore+i)
+		}
+		clock.Advance(5s)
+		match waiter.Wait() {
+		case WaitTimeout as t:
+			t.Cursor
+		case WaitEvent | WaitStopped:
+			-1
+		}
+	}
+	ht.Stop()
+	got == last
+}
+
+// servePostText posts text on the default board and publishes its head on
+// hub; it answers the head.
+func servePostText(store memory.Store, hub WaitHub, text string) board.Cursor {
+	let (_, head) = board.Execute(store, board.PostMessage{
+		Caller:         testAlice(),
+		Board:          board.DefaultBoard,
+		Channel:        "dev",
+		Text:           text,
+		Labels:         Map[string, string]{},
+		NoSync:         false,
+		From:           "",
+		IdempotencyKey: "",
+	}, 300) catch {
+	case _:
+		([]board.Event{}, 0)
+	}
+	Publish(hub, board.DefaultBoard, head)
+	head
+}
+
+// TestWaitHubExploreNothingMissedNothingTwice: two to four waits parked on
+// the hub at one cursor (each settled on its wake before anything is
+// appended), then k posts that match none of them and one that matches:
+// every wait answers that post as soon as it is published (no time
+// passes), none times out, and a wait from the cursor
+// it answered finds nothing more. So no parked waiter misses the post and
+// none gets it twice (models/eventlog.Design, NothingMissedNothingTwice).
+law TestWaitHubExploreNothingMissedNothingTwice(waiters int, others int) {
+	let n = 2 + ((waiters%3)+3)%3
+	let k = ((others % 3) + 3) % 3
+	let store = memory.NewWithAdmins(board.SamplePrincipals(), 100)
+	let hub = NewWaitHub()
+	let hubReady = sync.NewLatch()
+	let ht = task.Go() {
+		RunWaitHub(hub, hubReady)
+		0
+	}
+	sync.Await(hubReady)
+	let clock = time.NewManual(1000)
+	let trace = NewTraceRecorder()
+	let answers = sync.NewRef([]board.Cursor{})
+	let needle = func(_ board.State, ev board.Event) bool { isMatchText(ev, "needle") }
+	let ok = with context { time.Scheduler: clock, time.Clock: clock } {
+		let mut parked = []task.Task[int]{}
+		for _ in 0..n {
+			let w = task.Go() {
+				let c = match WaitFor(hub, store, board.DefaultBoard, 0, 5s, needle, option.Some[TraceRecorder]{Value: trace}) catch {
+				case board.StoreFailed:
+					WaitStopped{Cursor: -1}
+				} {
+				case WaitEvent as e:
+					e.Cursor
+				case WaitTimeout | WaitStopped:
+					-1
+				}
+				answers.Update(func(xs []board.Cursor) []board.Cursor { xs.Append(c) })
+				0
+			}
+			parked = parked.Append(w)
+		}
+		AwaitEventLogLines(trace, 2*n)
+		clock.Advance(0s)
+		for i in 0..k {
+			let _ = servePostText(store, hub, "other \(i)")
+		}
+		let head = servePostText(store, hub, "needle")
+		clock.Advance(0s)
+		let answeredAtOnce = answers.Get().Len()
+		clock.Advance(5s)
+		for parked.Len() > 0 {
+			let last = parked.Len() - 1
+			let w, rest = slices.Take(parked, last)
+			parked = rest
+			let _ = w.Wait()
+		}
+		let mut all = answeredAtOnce == n && answers.Get().Len() == n
+		for c in answers.Get() {
+			all = all && c == head
+		}
+		let again = WaitFor(hub, store, board.DefaultBoard, head, 0ns, needle, option.None) catch {
+		case board.StoreFailed:
+			WaitStopped{Cursor: -1}
+		}
+		match again {
+		case WaitTimeout as t:
+			all && t.Cursor == head
+		case WaitEvent | WaitStopped:
+			false
+		}
+	}
+	ht.Stop()
+	ok
 }

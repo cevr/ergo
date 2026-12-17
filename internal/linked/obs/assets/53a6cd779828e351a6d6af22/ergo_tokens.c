@@ -15,7 +15,8 @@
    it names: 0 for the host, 1 for a timeline.
 
    A TestDirectory is the test runner's folder (prelude.TestAmbient's
-   folder()): only the runner makes one, so no row here makes one and a
+   folder()): only the runner makes one (ergo_testdir_open, which the
+   native test runner's case folder calls), so no row makes one and a
    native program holds one only where a runner gives it; Name is its
    absolute path. */
 
@@ -25,26 +26,50 @@ ErgoStr ergo_host_text(const uint8_t *p, int64_t n);
 
 typedef struct ErgoAlarms {
     ErgoDropFn drop;
-    int64_t time;
+    void *tl; /* the timeline cell, or NULL for the host's timers */
 } ErgoAlarms;
 
-/* An AlarmClock's cell owns no block. */
-void ergo_alarms_drop_payload(void *h) { (void)h; }
+/* The timeline cell's head (ergo_timeline.c): drop, start, now. */
+typedef struct ErgoTimelineHead {
+    ErgoDropFn drop;
+    int64_t start;
+    int64_t now;
+} ErgoTimelineHead;
 
-static void *alarms_new(int64_t time) {
+int64_t ergo_time_host_mono(void);
+
+/* An AlarmClock's cell owns its timeline reference, if any. */
+void ergo_alarms_drop_payload(void *h) {
+    ErgoAlarms *a = (ErgoAlarms *)h;
+    if (a->tl != NULL) {
+        ergo_handle_drop(a->tl);
+    }
+}
+
+static void *alarms_new(void *tl) {
     ErgoAlarms *a = (ErgoAlarms *)ergo_rc_alloc((uint64_t)sizeof(ErgoAlarms), 0u, ERGO_RC_FLAG_SHARED);
     a->drop = ergo_alarms_drop_payload;
-    a->time = time;
+    a->tl = tl == NULL ? NULL : ergo_rc_dup(tl);
     return a;
 }
 
 /* HostAlarms(): the host's timers. */
-void *ergo_alarms_host(void) { return alarms_new(0); }
+void *ergo_alarms_host(void) { return alarms_new(NULL); }
 
 /* Timeline.Alarms(): the timeline as the runtime's waits use it. */
-void *ergo_timeline_alarms(void *tl) {
-    (void)tl;
-    return alarms_new(1);
+void *ergo_timeline_alarms(void *tl) { return alarms_new(tl); }
+
+/* ergo_alarms_now(alarms): the monotonic reading of the time the token
+   names, nanoseconds on the token's own origin (a timeline's start, the
+   host mono's first read): readings compare and subtract within one
+   token, as the Go route's AlarmClock.Now readings do. */
+int64_t ergo_alarms_now(void *h) {
+    ErgoAlarms *a = (ErgoAlarms *)h;
+    if (a->tl == NULL) {
+        return ergo_time_host_mono();
+    }
+    ErgoTimelineHead *t = (ErgoTimelineHead *)a->tl;
+    return (int64_t)((uint64_t)t->now - (uint64_t)t->start);
 }
 
 typedef struct ErgoTestDir {
@@ -57,6 +82,19 @@ typedef struct ErgoTestDir {
 void ergo_testdir_drop_payload(void *h) {
     ErgoTestDir *d = (ErgoTestDir *)h;
     ergo_rc_drop((void *)d->dir, NULL);
+}
+
+/* ergo_testdir_open(path): a TestDirectory naming the folder at path, as
+   the test runner makes one for a case (runtime/v1.OpenTestDirectory).
+   The cell owns a counted copy of path's bytes, so a path that is a
+   static literal (the native runner's) is never dropped as a block. */
+void *ergo_testdir_open(ErgoStr path) {
+    ErgoStr own = ergo_host_text(path.ptr, path.len);
+    ErgoTestDir *d = (ErgoTestDir *)ergo_rc_alloc((uint64_t)sizeof(ErgoTestDir), 0u, ERGO_RC_FLAG_SHARED);
+    d->drop = ergo_testdir_drop_payload;
+    d->dir = own.ptr;
+    d->len = own.len;
+    return d;
 }
 
 /* TestDirectory.Name(): the folder's absolute path, as a string of its

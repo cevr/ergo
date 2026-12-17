@@ -120,6 +120,9 @@ void ergo_slot_drain(ErgoStackPool *p, ErgoSlotCache *c);
 
 /* The fiber record of a slot, at its top, 64-byte aligned. */
 ErgoFiber *ergo_slot_fiber(const ErgoStackPool *p, uint8_t *slot);
+/* The fiber record of a stack the pool does not own (low end, size), at
+   its top as a slot's is. */
+ErgoFiber *ergo_region_fiber(uint8_t *low, size_t size);
 
 /* Saves the callee-saved registers on the current stack, stores its
    stack pointer in *save and resumes the context whose stack pointer is to. */

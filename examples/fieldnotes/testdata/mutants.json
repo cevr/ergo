@@ -182,15 +182,26 @@
       "origin": "wf10 SSR WEB2",
       "file": "modules/web/static/static.ergo",
       "from": "\t\ttry fs.Writes.MkdirAll(strings.Slice(at, 0, slash))\n",
-      "to": "",
+      "to": "\t\tlet _ = slash\n",
       "rule": "Build makes the folders a file needs (BuildWritesWhatPrintPrints; the build case).",
+      "killers": [
+        "examples/fieldnotes/cmd/fieldnotes:BuildWritesWhatPrintPrints"
+      ]
+    },
+    {
+      "name": "fieldnotes-page-load-skips-missing-related",
+      "origin": "wf10 EXAMPLES-FIELDNOTES-PAGE-TYPED-CATCH-AND-RELATED-LAW",
+      "file": "examples/fieldnotes/site/page.ergo",
+      "from": "\t\tfor slug in entry.Related {\n\t\t\trelated = related.Append(try journal.Journal.Read(slug))\n\t\t}",
+      "to": "\t\tfor slug in entry.Related {\n\t\t\tlet got = journal.Journal.Read(slug) catch {\n\t\t\tcase journal.Missing:\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\trelated = related.Append(got)\n\t\t}",
+      "rule": "Load fails as journal.Missing with the dangling related slug instead of skipping it (law LoadFailsMissingOnDanglingRelatedSlug).",
       "anchor": {
         "tests": [
           "examples:fieldnotes"
         ]
       },
       "killers": [
-        "examples:fieldnotes"
+        "examples/fieldnotes/site:law:LoadFailsMissingOnDanglingRelatedSlug"
       ]
     }
   ]

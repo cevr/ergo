@@ -1,0 +1,20 @@
+// Reassignment of an immutable binder is refused by the typer in its
+// own words (typer.ergo's KAssignStmt, rules.ergo's immutableMessage
+// and packageLetAssigned): an immutable local names itself and the
+// let mut remedy, a parameter names the copy into a local, and a
+// package-level let is immutable; a let mut local may be reassigned.
+// This kills r3b-reassign-message-dropped and
+// r3b-package-let-assign-dropped (testdata/mutants.json), off Go's
+// internal/selfhostcheck:TestCompilerCheckAgrees.
+
+import strings
+
+test ImmutableLocalAndPackageLetRejectAssignment {
+	let local = "func f() int { let x = 1; x = 2; x }\n"
+	let param = "func f(x int) int { x = 2; x }\n"
+	let pkg = "let g = 1\nfunc f() int { g = 2; g }\n"
+	assert typerDiags(local) == "\(strings.Index(local, "x = 2")) S108 x cannot be reassigned; declare x with let mut"
+	assert typerDiags(param) == "\(strings.Index(param, "x = 2")) S108 the parameter x cannot be reassigned; copy it into a local: let mut x2 = x"
+	assert typerDiags(pkg) == "\(strings.Index(pkg, "g = 2")) S108 the package-level let g is immutable; Ergo has no mutable package state"
+	assert typerDiags("func f() int { let mut x = 1; x = 2; x }\n") == ""
+}

@@ -2,14 +2,15 @@
   "about": "compiler/api: in-process self-hosted compiler API.",
   "mutants": [
     {
-      "name": "conv-api-ir-version-checked-int64",
-      "origin": "wf10 CONV-COMPILER-BITS-A",
-      "file": "compiler/api/ir.ergo",
-      "decl": "replay",
-      "from": "\tlet mut b = ir.NewBuilder(bits.Signed64(uint64(lo) | uint64(hi)<<uint64(32)))\n",
-      "to": "\tlet mut b = ir.NewBuilder(int64(uint64(lo) | uint64(hi)<<uint64(32)))\n",
-      "rule": "replay unpacks a 64-bit IR version from two uint32 words with bits.Signed64 so bit 63 set does not fault.",
-      "killers": ["compiler/api:law:IRWriteSignedVersionRoundTrips"]
+      "name": "sh-steps-reads-emit-inverted",
+      "origin": "wf10/selfhost/SH1",
+      "file": "compiler/api/format.ergo",
+      "from": "format.Emit{Blank: w[at+1] == '1'}",
+      "to": "format.Emit{Blank: w[at+1] == '0'}",
+      "rule": "Steps reads the command list the model writes.",
+      "killers": [
+        "compiler/api:law:StepsDecodesCommandsAsFormatSteps"
+      ]
     }
   ]
 }

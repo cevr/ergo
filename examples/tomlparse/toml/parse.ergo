@@ -77,6 +77,15 @@ func Parse(src string) Value fails text.Malformed | Duplicate | Clash {
 	tree(&b)
 }
 
+// parseRefused says whether Parse refuses src, as a test reads it.
+func parseRefused(src string) bool {
+	let _ = Parse(src) catch {
+	case text.Malformed, Duplicate, Clash:
+		return true
+	}
+	false
+}
+
 func fail(b mut builder, at int, reason string) text.Malformed { text.Locate(b.src, at, reason) }
 
 // found is how a failure names the byte at offset at.
@@ -101,6 +110,16 @@ func checkUTF8(b mut builder) fails text.Malformed {
 		}
 		i += d.Size
 	}
+}
+
+// NonUTF8TextIsRefused: a byte that is not UTF-8, even inside a string
+// the rest of the grammar would read, is refused.
+test NonUTF8TextIsRefused {
+	let mut b = strings.NewBuilder()
+	b.WriteString("a = \"")
+	b.WriteByte(0xC3)
+	b.WriteString("\"\n")
+	assert parseRefused(b.String())
 }
 
 // blank moves past spaces and tabs.

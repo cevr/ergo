@@ -98,6 +98,18 @@ func Framed(parts []string) string {
 	hex.Encode(sha256.Sum(strings.Join(b, "")))
 }
 
+// FramedMatchesFraming: Framed(parts) is the hex SHA-256 of each part
+// written "<len>:<part>\x00" in order, computed here by streaming the
+// same bytes through a digest instead of joining them first, so the
+// length prefix and the trailing NUL of every part are load-bearing.
+law FramedMatchesFraming(parts []string) {
+	let h = sha256.New()
+	for p in parts {
+		h.Write("\(p.Len()):" + p + "\x00")
+	}
+	Framed(parts) == hex.Encode(h.Digest())
+}
+
 // Environ is the part of an environment (KEY=value entries) that can
 // change a build or a verdict: the GO*, CGO_* and ERGO_* entries, sorted,
 // leaving out skip (the variable naming where a stage report goes, which

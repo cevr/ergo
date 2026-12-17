@@ -200,6 +200,12 @@ func applyLint(texts map[string]string, ds []Diagnostic) (map[string]string, []L
 // LintOf is the Linter of the program at path, a source file or a package
 // folder, as Load reads it, under the configuration conf.
 func LintOf(path string, conf *lint.Configuration) (Linter, error) {
+	return LintOfWith(nil, path, conf)
+}
+
+// LintOfWith is LintOf reading a folder through the run's shared session
+// (Options.Session) when there is one.
+func LintOfWith(s *stage0front.CheckSession, path string, conf *lint.Configuration) (Linter, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return nil, err
@@ -212,7 +218,7 @@ func LintOf(path string, conf *lint.Configuration) (Linter, error) {
 		return LintSource(abs, conf), nil
 	}
 	return func(texts map[string]string) ([]Diagnostic, error) {
-		a, err := stage0front.CheckDirOptions(abs, texts, check.Options{})
+		a, err := checkDirOptions(s, abs, texts, check.Options{})
 		if err != nil {
 			return nil, err
 		}

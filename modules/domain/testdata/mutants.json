@@ -10,11 +10,11 @@
       "rule": "A resend is answered with the first receipt and keeps nothing (sync-spike L1): Log.ResendGivesFirstReceipt for memory's and file's Ints.",
       "anchor": {
         "tests": [
-          "examples:modules/domain"
+          "modules/domain/memory:law:domain.Log.ResendGivesFirstReceipt"
         ]
       },
       "killers": [
-        "examples:modules/domain"
+        "modules/domain/memory:law:domain.Log.ResendGivesFirstReceipt"
       ]
     },
     {
@@ -26,11 +26,13 @@
       "rule": "A stream's positions are 1, 2, … with no gap: Log.PositionsAreDense and Log.AppendThenRead.",
       "anchor": {
         "tests": [
-          "examples:modules/domain"
+          "modules/domain/memory:law:domain.Log.PositionsAreDense",
+          "modules/domain/memory:law:domain.Log.AppendThenRead"
         ]
       },
       "killers": [
-        "examples:modules/domain"
+        "modules/domain/memory:law:domain.Log.PositionsAreDense",
+        "modules/domain/memory:law:domain.Log.AppendThenRead"
       ]
     },
     {
@@ -42,11 +44,11 @@
       "rule": "An id kept with another stream or other events is refused (sync-spike L2): Log.SameIdOtherPayloadIsRefused.",
       "anchor": {
         "tests": [
-          "examples:modules/domain"
+          "modules/domain/memory:law:domain.Log.SameIdOtherPayloadIsRefused"
         ]
       },
       "killers": [
-        "examples:modules/domain"
+        "modules/domain/memory:law:domain.Log.SameIdOtherPayloadIsRefused"
       ]
     },
     {
@@ -58,11 +60,11 @@
       "rule": "An Append with a stale expected position fails Conflict and keeps nothing: Log.ConflictOnStaleExpected.",
       "anchor": {
         "tests": [
-          "examples:modules/domain"
+          "modules/domain/memory:law:domain.Log.ConflictOnStaleExpected"
         ]
       },
       "killers": [
-        "examples:modules/domain"
+        "modules/domain/memory:law:domain.Log.ConflictOnStaleExpected"
       ]
     },
     {
@@ -74,11 +76,11 @@
       "rule": "A restart folds every record of the stream (sync-spike L3): memory's SourcedSurvivesCrashes.",
       "anchor": {
         "tests": [
-          "examples:modules/domain"
+          "modules/domain/memory:law:SourcedSurvivesCrashes"
         ]
       },
       "killers": [
-        "examples:modules/domain"
+        "modules/domain/memory:law:SourcedSurvivesCrashes"
       ]
     },
     {
@@ -90,11 +92,11 @@
       "rule": "The save appends every committed step's record before the actor commits it, so no answered command is lost: SourcedSurvivesCrashes.",
       "anchor": {
         "tests": [
-          "examples:modules/domain"
+          "modules/domain/memory:law:SourcedSurvivesCrashes"
         ]
       },
       "killers": [
-        "examples:modules/domain"
+        "modules/domain/memory:law:SourcedSurvivesCrashes"
       ]
     },
     {
@@ -106,11 +108,11 @@
       "rule": "A command the stream kept is not decided again: its resend gets the first receipt, and the decider counts one decision per kept command (SourcedSurvivesCrashes).",
       "anchor": {
         "tests": [
-          "examples:modules/domain"
+          "modules/domain/memory:law:SourcedSurvivesCrashes"
         ]
       },
       "killers": [
-        "examples:modules/domain"
+        "modules/domain/memory:law:SourcedSurvivesCrashes"
       ]
     },
     {
@@ -122,11 +124,11 @@
       "rule": "Open drops a torn last record from the file, so the next record follows the last whole one: file's ReopenedLogReads.",
       "anchor": {
         "tests": [
-          "examples:modules/domain"
+          "modules/domain/file:law:ReopenedLogReads"
         ]
       },
       "killers": [
-        "examples:modules/domain"
+        "modules/domain/file:law:ReopenedLogReads"
       ]
     },
     {
@@ -138,11 +140,11 @@
       "rule": "Every record the file log answers is in its file: ReopenedLogReads.",
       "anchor": {
         "tests": [
-          "examples:modules/domain"
+          "modules/domain/file:law:ReopenedLogReads"
         ]
       },
       "killers": [
-        "examples:modules/domain"
+        "modules/domain/file:law:ReopenedLogReads"
       ]
     },
     {
@@ -154,11 +156,11 @@
       "rule": "A follower saves its cursor only after its handle returned, so a crash between them delivers the record again: memory's RedeliveryAddsNothing.",
       "anchor": {
         "tests": [
-          "examples:modules/domain"
+          "modules/domain/memory:law:RedeliveryAddsNothing"
         ]
       },
       "killers": [
-        "examples:modules/domain"
+        "modules/domain/memory:law:RedeliveryAddsNothing"
       ]
     },
     {
@@ -170,11 +172,11 @@
       "rule": "A command a follower sends is named by the record's position too, so two records' commands are two commands: memory's RedeliveryAddsNothing.",
       "anchor": {
         "tests": [
-          "examples:modules/domain"
+          "modules/domain/memory:law:RedeliveryAddsNothing"
         ]
       },
       "killers": [
-        "examples:modules/domain"
+        "modules/domain/memory:law:RedeliveryAddsNothing"
       ]
     },
     {
@@ -186,11 +188,11 @@
       "rule": "The last save wins, behind the one before too (a projection rebuilt from the start): Cursor.LastSaveWins. Follow only moves forward, so RedeliveryAddsNothing does not see it.",
       "anchor": {
         "tests": [
-          "examples:modules/domain"
+          "modules/domain/memory:law:domain.Cursor.LastSaveWins"
         ]
       },
       "killers": [
-        "examples:modules/domain"
+        "modules/domain/memory:law:domain.Cursor.LastSaveWins"
       ]
     },
     {
@@ -202,11 +204,11 @@
       "rule": "A follower's cursor is its own: Cursor.CursorsAreApart. One follower alone, as in RedeliveryAddsNothing, does not see it.",
       "anchor": {
         "tests": [
-          "examples:modules/domain"
+          "modules/domain/memory:law:domain.Cursor.CursorsAreApart"
         ]
       },
       "killers": [
-        "examples:modules/domain"
+        "modules/domain/memory:law:domain.Cursor.CursorsAreApart"
       ]
     },
     {
@@ -218,11 +220,11 @@
       "rule": "Keep keeps the entry, so the state's timer is not started again (runtime.md 9.2): KeepKeepsTheTimer.",
       "anchor": {
         "tests": [
-          "examples:modules/domain"
+          "modules/domain:law:KeepKeepsTheTimer"
         ]
       },
       "killers": [
-        "examples:modules/domain"
+        "modules/domain:law:KeepKeepsTheTimer"
       ]
     },
     {
@@ -234,11 +236,11 @@
       "rule": "Keep gives the step's receipt as its Tell output, which Send returns: KeepKeepsTheTimer.",
       "anchor": {
         "tests": [
-          "examples:modules/domain"
+          "modules/domain:law:KeepKeepsTheTimer"
         ]
       },
       "killers": [
-        "examples:modules/domain"
+        "modules/domain:law:KeepKeepsTheTimer"
       ]
     },
     {
@@ -250,11 +252,11 @@
       "rule": "Each record a StepID names has its own id, so the log keeps every step: StepIDsReplay.",
       "anchor": {
         "tests": [
-          "examples:modules/domain"
+          "modules/domain/memory:law:StepIDsReplay"
         ]
       },
       "killers": [
-        "examples:modules/domain"
+        "modules/domain/memory:law:StepIDsReplay"
       ]
     }
   ]

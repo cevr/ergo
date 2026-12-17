@@ -13,6 +13,7 @@ import (
 
 	"github.com/cevr/ergo/internal/stage0/check"
 	"github.com/cevr/ergo/internal/stage0/check/snapshot"
+	"github.com/cevr/ergo/internal/stage0/lower"
 )
 
 // TestPathsRoundTrip (CS5b-2, CS5b-4, compile-speed/cs5b.md §3, §7): every
@@ -261,3 +262,63 @@ func (probeInfo) Mode() fs.FileMode  { return 0o644 }
 func (probeInfo) ModTime() time.Time { return time.Time{} }
 func (probeInfo) IsDir() bool        { return false }
 func (probeInfo) Sys() any           { return nil }
+
+// TestPathsRoundTripAfterGoBindingStdCompletion: std is process-wide, so a
+// check that imports a Go package and claims a std contract leaves its Go
+// bindings (whose Stale is a closure over that check's loader) on the std
+// package it completed. A later check's export meets that *check.GoBindings,
+// which it does not name, and writes it as the check's own Go bindings slot
+// (the value a decoded checker holds), not its fields: a closure has no
+// codec. The bug: TestPathsRoundTrip failed every program with "a function
+// value of type func(string) string is not exported" after
+// TestCoverMarksOnlyAddComments ran in the same process. Mutant:
+// snap-user-export-misses-prior-gobindings.
+func TestPathsRoundTripAfterGoBindingStdCompletion(t *testing.T) {
+	t.Cleanup(func() { freshProcess(t) })
+	freshProcess(t)
+	claim := writeTree(t, map[string]string{
+		"ergo.mod": "module gobag\n",
+		"go.mod":   "module gobag\n\ngo 1.27\n",
+		"bag.ergo": strings.Replace(claimSrc, "import core\n", "import core\nimport go strings\n\nfunc Count(s string) int { strings.Count(s, \"a\") }\n\nfunc main() {\n}\n", 1),
+	})
+	a, err := CheckDir(claim)
+	if err != nil || len(a.Diagnostics) > 0 || a.program == nil {
+		t.Fatalf("the Go-binding claimant must check cleanly: %v\n%s", err, diagnosticLines(a))
+	}
+	unit := a.program.unit()
+	unit.CoverMarks = true
+	if _, err := lower.Lower(unit); err != nil {
+		t.Fatalf("the Go-binding claimant must lower: %v", err)
+	}
+	var u *snapshot.UserExport
+	var exportErr error
+	var loader check.Importer
+	var path string
+	checkedHook = func(imp check.Importer, _ string, pkg *check.Package) {
+		if pkg == nil || exportErr != nil {
+			return
+		}
+		loader, path = imp, pkg.Path
+		if u == nil {
+			if u, exportErr = snapshot.NewUserExport(imp); exportErr != nil {
+				return
+			}
+		}
+		_, exportErr = u.Add(pkg)
+	}
+	b, err := CheckDir(writePlainPackage(t))
+	checkedHook = nil
+	if err != nil || len(b.Diagnostics) > 0 {
+		t.Fatalf("the second package must check cleanly: %v\n%s", err, diagnosticLines(b))
+	}
+	if exportErr != nil {
+		t.Fatalf("an export after a Go-binding std claim must name the stale Go bindings as the check's own: %v", exportErr)
+	}
+	if u == nil {
+		t.Fatal("the second check exported nothing")
+	}
+	got, err := u.Decode(path, func(string) *check.Package { return nil }, loader)
+	if err != nil || got == nil {
+		t.Fatalf("the segment must decode: %v", err)
+	}
+}

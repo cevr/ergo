@@ -1,4 +1,4 @@
-# scripts/opcount: `urlbench bench parse N` parses N URLs with no escape
+# ergo record of the native-route binary: `urlbench bench parse N` parses N URLs with no escape
 # (STD-SURVEY SM2), eight forms in turn; the cost of one URL is the slope
 # between the two sizes. The control is Go's url.Parse.
 unit url

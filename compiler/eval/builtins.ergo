@@ -484,6 +484,9 @@ let NatCbStrFieldsFunc = uint32(230)
 // NatCbStrTrimFunc identifies callback-invoking strings.TrimFunc executed in VM.
 let NatCbStrTrimFunc = uint32(231)
 
+// NatRoom implements dense.room: Go's cap on a slice.
+let NatRoom = uint32(232)
+
 // ResolveBuiltinName maps a predeclared or core function name to its NativeID.
 func ResolveBuiltinName(name string) uint32 {
 	if name == "len" || name == "Len" { return NatLen }
@@ -533,6 +536,13 @@ func NativePackage(path string) bool {
 	p == "" || p == "prelude" || p == "core" || p == "collections" || p == "option" || p == "cmp" || p == "slices" || p == "strings" || p == "utf8" || p == "unicode/utf8" || p == "strconv" || p == "math" || p == "bits" || p == "math/bits" || p == "hex"
 }
 
+// NativePackageNamesOnlyVMBackedStdlib states what NativePackage answers: a
+// stdlib package the VM backs with natives (slices) is served, and one it
+// does not (regex) compiles with its bodies.
+law NativePackageNamesOnlyVMBackedStdlib() {
+	NativePackage("std/slices") && !NativePackage("std/regex")
+}
+
 // ResolveStdNativeID maps a standard library package path and symbol name to its NativeID.
 func ResolveStdNativeID(pkgPath string, name string) uint32 {
 	let basePkg = if strings.HasPrefix(pkgPath, "std/") { pkgPath[4:pkgPath.Len()] } else { pkgPath }
@@ -556,7 +566,7 @@ func ResolveStdNativeID(pkgPath string, name string) uint32 {
 		if name == "OrFail" { return NatOptionOrFail }
 		return NatNone
 	}
-	if pkgPath == "cmp" {
+	if normPkg == "cmp" {
 		if name == "Compare" { return NatCmpCompare }
 		if name == "Less" { return NatCmpLess }
 		if name == "Max" { return NatCmpMax }
@@ -656,6 +666,9 @@ func ResolveStdNativeID(pkgPath string, name string) uint32 {
 		if name == "FormatFloat" { return NatStrconvFormatFloat }
 		if name == "AppendInt" { return NatStrconvAppendInt }
 		if name == "AppendUint" { return NatStrconvAppendUint }
+		if name == "appendInt64" { return NatStrconvAppendInt }
+		if name == "appendUint64" { return NatStrconvAppendUint }
+		if name == "goParseFloat" { return NatStrconvParseFloat }
 		if name == "AppendFloat" { return NatStrconvAppendFloat }
 		if name == "Quote" { return NatStrconvQuote }
 		if name == "Unquote" { return NatStrconvUnquote }
@@ -719,6 +732,20 @@ func ResolveStdNativeID(pkgPath string, name string) uint32 {
 	if normPkg == "hex" {
 		if name == "Encode" { return NatHexEncode }
 		if name == "Decode" { return NatHexDecode }
+		return NatNone
+	}
+	if normPkg == "dense" {
+		if name == "room" { return NatRoom }
+		return NatNone
+	}
+	if normPkg == "collections" {
+		if name == "appendElem" { return NatAppend }
+		if name == "appendSlice" { return NatConcat }
+		if name == "sliceLen" { return NatLen }
+		return NatNone
+	}
+	if normPkg == "builtin" {
+		if name == "MakeSlice" { return NatMakeSlice }
 		return NatNone
 	}
 	let r2 = ResolveRound2PureNativeID(basePkg + "." + name)
@@ -1031,6 +1058,9 @@ func InvokePureNativeWithEnv(prog mut Program, na mut NativeObjArena, inFold boo
 
 // InvokePureNative executes pure builtin/std native function id and returns (result, errVal, defectMsg, extraWork).
 func InvokePureNative(prog mut Program, id uint32, targs []uint32, args []Val) (Val, Val, string, uint64) {
+	if id == NatRoom {
+		return (MakeIntVal(prog.Types, TypeInt, uint64(ReadSliceCap(prog.Arena, args[0]))), UnitVal(), "", uint64(1))
+	}
 	if id == NatLen {
 		let v = args[0]
 		if v.Tag == TagStr {
@@ -1268,7 +1298,7 @@ func InvokePureNative(prog mut Program, id uint32, targs []uint32, args []Val) (
 				if math.IsNaN(fc) || math.IsNaN(fb) {
 					return (MakeFloatVal(prog.Types, best.Type, math.NaN()), UnitVal(), "", uint64(1))
 				}
-				if fc < fb {
+				if fc < fb || (fc == fb && fc == 0.0 && (cur.Data>>uint64(63)) > (best.Data>>uint64(63))) {
 					best = cur
 				}
 			} else {
@@ -1291,7 +1321,7 @@ func InvokePureNative(prog mut Program, id uint32, targs []uint32, args []Val) (
 				if math.IsNaN(fc) || math.IsNaN(fb) {
 					return (MakeFloatVal(prog.Types, best.Type, math.NaN()), UnitVal(), "", uint64(1))
 				}
-				if fc > fb {
+				if fc > fb || (fc == fb && fc == 0.0 && (cur.Data>>uint64(63)) < (best.Data>>uint64(63))) {
 					best = cur
 				}
 			} else {
@@ -1848,5 +1878,87 @@ func invokeBitsNative(prog mut Program, id uint32, args []Val) (Val, Val, string
 }
 
 law StdNativeLookupRecognizesCoreAndStdlib() {
-	ResolveStdNativeID("strings", "Split") == NatStrSplit && ResolveStdNativeID("slices", "Sort") == NatSlicesSort && ResolveStdNativeID("math", "Sqrt") == NatMathSqrt && ResolveStdNativeID("strconv", "Atoi") == NatStrconvAtoi && ResolveStdNativeID("option", "Map") == NatCbOptionMap && ResolveStdNativeID("core", "Append") == NatAppend
+	ResolveStdNativeID("strings", "Split") == NatStrSplit && ResolveStdNativeID("slices", "Sort") == NatSlicesSort && ResolveStdNativeID("math", "Sqrt") == NatMathSqrt && ResolveStdNativeID("strconv", "Atoi") == NatStrconvAtoi && ResolveStdNativeID("option", "Map") == NatCbOptionMap && ResolveStdNativeID("core", "Append") == NatAppend && ResolveStdNativeID("strings", "FromBytes") == NatText
+}
+
+// BuiltinExternsStrconvCmpAndMakeSliceAgree: the evaluator resolves and runs
+// the pure externs strconv.appendInt64/appendUint64/goParseFloat,
+// cmp.Max/Min (with NaN and -0/+0 sign bits), dense.room, MakeSlice, and
+// collections.appendElem/appendSlice/sliceLen.
+law BuiltinExternsStrconvCmpAndMakeSliceAgree(a int, b int) {
+	assert ResolveStdNativeID("strconv", "appendInt64") == NatStrconvAppendInt
+	assert ResolveStdNativeID("std/strconv", "appendUint64") == NatStrconvAppendUint
+	assert ResolveStdNativeID("strconv", "goParseFloat") == NatStrconvParseFloat
+	assert ResolveStdNativeID("cmp", "Max") == NatCmpMax
+	assert ResolveStdNativeID("std/cmp", "Min") == NatCmpMin
+	assert ResolveStdNativeID("dense", "room") == NatRoom
+	assert ResolveStdNativeID("prelude", "MakeSlice") == NatMakeSlice
+	assert ResolveStdNativeID("builtin", "MakeSlice") == NatMakeSlice
+	assert ResolveStdNativeID("collections", "appendElem") == NatAppend
+	assert ResolveStdNativeID("collections", "appendSlice") == NatConcat
+	assert ResolveStdNativeID("collections", "sliceLen") == NatLen
+	let mut prog = NewProgram()
+	let xByte = MakeIntVal(prog.Types, TypeUint8, uint64(120))
+	let out0 = MakeSliceVal(&prog.Arena, TypeBytes, []Val{xByte}, uint32(1))
+	let nNeg = MakeIntVal(prog.Types, TypeInt64, bits.Unsigned64(int64(-255)))
+	let n255 = MakeIntVal(prog.Types, TypeUint64, uint64(255))
+	let base10 = MakeIntVal(prog.Types, TypeInt, uint64(10))
+	let base16 = MakeIntVal(prog.Types, TypeInt, uint64(16))
+	let (ai, _, aiDef, _) = InvokePureNative(&prog, NatStrconvAppendInt, []uint32{}, []Val{out0, nNeg, base10})
+	assert aiDef == ""
+	assert strings.FromBytes(readValBytes(prog.Arena, ai)) == "x-255"
+	let (au, _, auDef, _) = InvokePureNative(&prog, NatStrconvAppendUint, []uint32{}, []Val{out0, n255, base16})
+	assert auDef == ""
+	assert strings.FromBytes(readValBytes(prog.Arena, au)) == "xff"
+	let s15 = AllocStrVal(&prog.Arena, TypeString, "1.5")
+	let (pf, _, pfDef, _) = InvokePureNative(&prog, NatStrconvParseFloat, []uint32{}, []Val{s15})
+	assert pfDef == ""
+	assert Float64FromBits(pf.Data) == 1.5
+	let va = MakeIntVal(prog.Types, TypeInt, bits.Unsigned64(int64(a)))
+	let vb = MakeIntVal(prog.Types, TypeInt, bits.Unsigned64(int64(b)))
+	let (imax, _, _, _) = InvokePureNative(&prog, NatCmpMax, []uint32{}, []Val{va, vb})
+	let (imin, _, _, _) = InvokePureNative(&prog, NatCmpMin, []uint32{}, []Val{va, vb})
+	let wantMax = if a > b { int64(a) } else { int64(b) }
+	let wantMin = if a < b { int64(a) } else { int64(b) }
+	assert Int64FromBits(imax.Data) == wantMax
+	assert Int64FromBits(imin.Data) == wantMin
+	let sa = AllocStrVal(&prog.Arena, TypeString, "apple")
+	let sb = AllocStrVal(&prog.Arena, TypeString, "banana")
+	let (smax, _, _, _) = InvokePureNative(&prog, NatCmpMax, []uint32{}, []Val{sa, sb})
+	let (smin, _, _, _) = InvokePureNative(&prog, NatCmpMin, []uint32{}, []Val{sa, sb})
+	assert ReadStr(prog.Arena, smax) == "banana"
+	assert ReadStr(prog.Arena, smin) == "apple"
+	let signBit uint64 = 0x8000000000000000
+	let posZero = Val{Tag: TagFloat, Type: TypeFloat64, Aux: uint32(0), Data: uint64(0)}
+	let negZero = Val{Tag: TagFloat, Type: TypeFloat64, Aux: uint32(0), Data: signBit}
+	let nanV = Val{Tag: TagFloat, Type: TypeFloat64, Aux: uint32(0), Data: uint64(0x7ff8000000000000)}
+	let one = MakeFloatVal(prog.Types, TypeFloat64, 1.0)
+	let (zpMax, _, _, _) = InvokePureNative(&prog, NatCmpMax, []uint32{}, []Val{negZero, posZero})
+	let (zpMax2, _, _, _) = InvokePureNative(&prog, NatCmpMax, []uint32{}, []Val{posZero, negZero})
+	assert zpMax.Data == uint64(0) && zpMax2.Data == uint64(0)
+	let (znMin, _, _, _) = InvokePureNative(&prog, NatCmpMin, []uint32{}, []Val{posZero, negZero})
+	let (znMin2, _, _, _) = InvokePureNative(&prog, NatCmpMin, []uint32{}, []Val{negZero, posZero})
+	assert znMin.Data == signBit && znMin2.Data == signBit
+	let (nanMax, _, _, _) = InvokePureNative(&prog, NatCmpMax, []uint32{}, []Val{nanV, one})
+	let (nanMax2, _, _, _) = InvokePureNative(&prog, NatCmpMax, []uint32{}, []Val{one, nanV})
+	assert math.IsNaN(Float64FromBits(nanMax.Data)) && math.IsNaN(Float64FromBits(nanMax2.Data))
+	let (nanMin, _, _, _) = InvokePureNative(&prog, NatCmpMin, []uint32{}, []Val{nanV, one})
+	let (nanMin2, _, _, _) = InvokePureNative(&prog, NatCmpMin, []uint32{}, []Val{one, nanV})
+	assert math.IsNaN(Float64FromBits(nanMin.Data)) && math.IsNaN(Float64FromBits(nanMin2.Data))
+	let capArg = MakeIntVal(prog.Types, TypeInt, uint64(5))
+	let (ms, _, msDef, _) = InvokePureNative(&prog, NatMakeSlice, []uint32{TypeInt}, []Val{capArg})
+	assert msDef == "" && ms.Tag == TagSlice && ReadSliceLen(prog.Arena, ms) == uint32(0)
+	let (rm, _, _, _) = InvokePureNative(&prog, NatRoom, []uint32{}, []Val{ms})
+	assert Int64FromBits(rm.Data) == int64(5) && ReadSliceCap(prog.Arena, ms) == uint32(5)
+	let sliceT = InternSlice(&prog.Types, TypeInt)
+	let e2 = MakeIntVal(prog.Types, TypeInt, uint64(2))
+	let xs = MakeSliceVal(&prog.Arena, sliceT, []Val{e2}, uint32(1))
+	let e3 = MakeIntVal(prog.Types, TypeInt, uint64(3))
+	let (ap, _, _, _) = InvokePureNative(&prog, NatAppend, []uint32{TypeInt}, []Val{xs, e3})
+	assert ReadSliceLen(prog.Arena, ap) == uint32(2)
+	let (cat, _, _, _) = InvokePureNative(&prog, NatConcat, []uint32{TypeInt}, []Val{xs, xs})
+	assert ReadSliceLen(prog.Arena, cat) == uint32(2)
+	let (ln, _, _, _) = InvokePureNative(&prog, NatLen, []uint32{TypeInt}, []Val{xs})
+	assert Int64FromBits(ln.Data) == int64(1)
+	true
 }

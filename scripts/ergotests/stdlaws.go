@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/cevr/ergo/internal/lawledger"
+	"github.com/cevr/ergo/internal/lawledger/parsed"
 	"github.com/cevr/ergo/internal/stage0/check"
 	"github.com/cevr/ergo/internal/stage0/eval"
 	"github.com/cevr/ergo/internal/stage0/stdlib"
@@ -61,13 +62,53 @@ func unqualifiedMembers(pkg *check.Package, declared map[string]string) map[stri
 	return out
 }
 
-// memberLaws maps each member law of the ledger, "q T.L" with q the last
-// element of its package's path, to that package.
-func memberLaws(rows []lawledger.Row) map[string]string {
-	out := map[string]string{}
+// stdLaws are the keys of every law of the source of the std roots the
+// test plan gives (stage0front.StdTestPlan: each package in place and the
+// native-only prelude), "pkg Law" or "pkg Type.Law" for a member, in key
+// order.
+func stdLaws(roots []string) ([]string, error) {
+	var out []string
+	for _, pkg := range roots {
+		files, err := parsed.Parse(pkg)
+		if err != nil {
+			return nil, err
+		}
+		laws, problems := parsed.Laws(pkg, files)
+		if len(problems) > 0 {
+			return nil, fmt.Errorf("%s", strings.Join(problems, "\n"))
+		}
+		for key := range laws {
+			out = append(out, key)
+		}
+	}
+	slices.Sort(out)
+	return out, nil
+}
+
+// unlisted are the laws of laws that no line of the runner file names: no
+// Go test runs them, so they run on their own source.
+func unlisted(laws []string, rows []lawledger.Row) []string {
+	listed := map[string]bool{}
 	for _, r := range rows {
-		if strings.Contains(r.Law, ".") {
-			out[path.Base(r.Pkg)+" "+r.Law] = r.Pkg
+		listed[r.Key()] = true
+	}
+	var out []string
+	for _, key := range laws {
+		if !listed[key] {
+			out = append(out, key)
+		}
+	}
+	return out
+}
+
+// memberLaws maps each member law of std source, "q T.L" with q the last
+// element of its package's path, to that package.
+func memberLaws(laws []string) map[string]string {
+	out := map[string]string{}
+	for _, key := range laws {
+		pkg, law, _ := strings.Cut(key, " ")
+		if strings.Contains(law, ".") {
+			out[path.Base(pkg)+" "+law] = pkg
 		}
 	}
 	return out
@@ -124,9 +165,18 @@ func runStd(w io.Writer, root, ergo string) int {
 		fmt.Fprintln(w, "FAIL the std law ledger:", err)
 		return 1
 	}
-	declared := memberLaws(rows)
-	run := stdRun{verdicts: map[string][]eval.Status{}, failed: map[string]string{}, native: map[string][]bool{}, nativeMissing: map[string]string{}, declared: declared, unqualified: unqualifiedMembers(check.PreludePackage(), declared), bindings: map[string][]string{}}
 	inPlace, nativeOnly := stage0front.StdTestPlan()
+	roots := slices.Clone(inPlace)
+	for _, r := range nativeOnly {
+		roots = append(roots, r.Path)
+	}
+	laws, err := stdLaws(roots)
+	if err != nil {
+		fmt.Fprintln(w, "FAIL the std laws:", err)
+		return 1
+	}
+	declared := memberLaws(laws)
+	run := stdRun{verdicts: map[string][]eval.Status{}, failed: map[string]string{}, native: map[string][]bool{}, nativeMissing: map[string]string{}, declared: declared, unqualified: unqualifiedMembers(check.PreludePackage(), declared), bindings: map[string][]string{}}
 	for _, pkg := range inPlace {
 		dir := filepath.Join(root, filepath.FromSlash(stdRoot), filepath.FromSlash(pkg))
 		p, rep, err := evaluatePkg(dir, nil)
@@ -159,12 +209,7 @@ func runStd(w io.Writer, root, ergo string) int {
 			run.failed[key] = string(r.Status)
 		}
 	}
-	var bare []string
-	for _, r := range rows {
-		if r.Runner == lawledger.NoRunner {
-			bare = append(bare, r.Key())
-		}
-	}
+	bare := unlisted(laws, rows)
 	if code := runStdNative(w, root, ergo, nativeOnly, bare, &run); code != 0 {
 		return code
 	}

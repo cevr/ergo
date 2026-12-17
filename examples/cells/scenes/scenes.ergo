@@ -7,8 +7,8 @@
 
 import actor
 import bits
-import github.com/cevr/ergo/examples/cells/grid
-import github.com/cevr/ergo/examples/cells/host
+import github.com/cevr/ergo/modules/cells/grid
+import github.com/cevr/ergo/modules/cells/host
 import github.com/cevr/ergo/examples/countergui/counter
 import github.com/cevr/ergo/examples/countergui/view
 import github.com/cevr/ergo/examples/countergui/script

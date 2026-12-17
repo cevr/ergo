@@ -126,6 +126,17 @@ func EntityAt(s string) option.Option[Entity] {
 	}
 }
 
+// NumericReferencesOutsideTheRangeAreTheReplacement: a number reference of
+// 0, of a surrogate or past U+10FFFF is U+FFFD, and one in range is its
+// character (spec example 26).
+test NumericReferencesOutsideTheRangeAreTheReplacement {
+	assert md("&#0;") == "<p>\uFFFD</p>\n"
+	assert md("&#xD800;") == "<p>\uFFFD</p>\n"
+	assert md("&#x110000;") == "<p>\uFFFD</p>\n"
+	assert md("&#65;") == "<p>A</p>\n"
+	assert md("&#35; &#1234; &#992; &#0;") == "<p># Ӓ Ϡ \uFFFD</p>\n"
+}
+
 func hexValue(c byte) int {
 	if c >= '0' && c <= '9' {
 		return int(c - '0')

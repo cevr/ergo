@@ -1,0 +1,487 @@
+// Package land is the queue's landing as one step of its machines: under
+// land.lock, past the pre-claim guards, it claims the store's Verified
+// heads, merges them into a candidate in lq-land-N, runs the merge check
+// on it, pushes it as the remote's main from where main was, moves the
+// hub's main, and records the end as queue.Decide says.
+
+import landqueue/memory
+import landqueue/queue
+import option
+import slices
+import strconv
+import strings
+import time
+
+// Config is where a landing reads and lands: the hub repository, the
+// remote it pushes (origin), the prefix of its workspace (lq-land: the
+// workspace of group N is lq-land-N), and how long it waits for a lock.
+type Config { Hub string, Remote string, Lanes string, LockWait duration }
+
+// Landing is a landing's end: its group, how it ended, the heads it
+// claimed, the candidate it built ("" none) and the lines it gave (the
+// results.txt lines it wrote, and why it did not start).
+type Landing { Group int, Exit queue.LandingExit, Heads []string, Candidate string, Lines []string }
+
+// Held is a landing land.hold refused: it started nothing.
+type Held { Group int }
+
+// LaneName is the workspace of group n.
+func LaneName(c Config, n int) string { c.Lanes + "-" + strconv.Itoa(n) }
+
+// VerifiedHeads is the snapshot's Verified heads, sorted.
+func VerifiedHeads(s queue.Snapshot) []string {
+	let mut out = []string{}
+	for h, st in s.Heads {
+		if st == queue.Verified {
+			out = out.Append(h)
+		}
+	}
+	slices.Sort(out)
+}
+
+// Land is one landing of the store's next group (LandQueue.tla LandStart,
+// LandPreRefuse, LandRefuseHold, LandCommit). Under land.hold it starts
+// nothing. The pre-claim guards, in order: land.lock busy, the remote's
+// main not the hub's, no Verified head, lq-land-N not made clean at main;
+// none of them writes. Past them it claims (LANDING N STARTED), merges
+// each Verified head into the candidate, checks it, pushes it from the
+// old main and moves the hub's main; a failed merge, check or push ends
+// ClaimedFailed, a hub that will not move after the push took a CRITICAL
+// line and ClaimedLanded. The end is queue.Decide's facts written under
+// the store's lock with LANDED N or LANDING N REFUSED.
+func Land(c Config) Landing fails Held | queue.StoreFailed needs queue.Git | queue.Lanes | queue.Lock | queue.Store | queue.Remote | queue.MergeCheck | time.Clock {
+	let s = try queue.Store.Load()
+	let n = s.NextGroup
+	if s.Hold == queue.HoldSet {
+		return Held{Group: n}
+	}
+	let got = queue.Lock.Acquire(queue.LandKey, c.LockWait) catch {
+	case queue.GitFailed as f:
+		return notStarted(n, queue.NotStartedLockBusy, "land.lock: "+f.Reason)
+	}
+	let token = match got {
+	case option.Some[queue.LockToken] as t:
+		t.Value
+	case option.None:
+		return notStarted(n, queue.NotStartedLockBusy, "land.lock is held")
+	}
+	let l = underLock(c, s)
+	queue.Lock.Release(token)
+	l
+}
+
+func notStarted(n int, e queue.LandingExit, why string) Landing {
+	Landing{Group: n, Exit: e, Heads: []string{}, Candidate: "", Lines: []string{"LANDING \(n) not started: " + why}}
+}
+
+// underLock is the landing once it holds land.lock.
+func underLock(c Config, s queue.Snapshot) Landing needs queue.Git | queue.Lanes | queue.Lock | queue.Store | queue.Remote | queue.MergeCheck | time.Clock {
+	let n = s.NextGroup
+	let main = queue.Remote.Main(c.Hub) catch {
+	case queue.GitFailed as f:
+		return notStarted(n, queue.NotStartedDiverged, "the hub's main: "+f.Reason)
+	}
+	let origin = queue.Remote.Main(c.Remote) catch {
+	case queue.GitFailed as f:
+		return notStarted(n, queue.NotStartedDiverged, c.Remote+"'s main: "+f.Reason)
+	}
+	if origin != main {
+		return notStarted(n, queue.NotStartedDiverged, c.Remote+"'s main is "+origin+", the hub's "+main)
+	}
+	let heads = VerifiedHeads(s)
+	if heads.Len() == 0 {
+		return notStarted(n, queue.NotStartedNoVerified, "no Verified head")
+	}
+	let name = LaneName(c, n)
+	let ws = queue.Lanes.Create(name, main) catch {
+	case queue.GitFailed as f:
+		return notStarted(n, queue.NotStartedDirty, name+": "+f.Reason)
+	}
+	let why = admitLane(ws, main)
+	if why != "" {
+		return notStarted(n, queue.NotStartedDirty, why)
+	}
+	let started = stamped(queue.LandingStartedLine{Group: n}, "")
+	let refused = record(c, []string{started})
+	if refused != "" {
+		dropLane(name)
+		return notStarted(n, queue.NotStartedLockBusy, refused)
+	}
+	let b = built{c: c, n: n, name: name, heads: heads, main: main, started: started}
+	let mut candidate = main
+	for h in heads {
+		let next = queue.Git.MergeHead(ws.Dir, h) catch {
+		case queue.GitFailed as f:
+			return end(b, candidate, queue.ClaimedFailed, "merge of "+h+": "+f.Reason, "")
+		case queue.DirtyWorkspace as d:
+			return end(b, candidate, queue.ClaimedFailed, "merge of "+h+": "+d.Lane+" is dirty", "")
+		case queue.WrongBase as w:
+			return end(b, candidate, queue.ClaimedFailed, "merge of "+h+": "+w.Lane+" is at "+w.Got, "")
+		}
+		candidate = next
+	}
+	let checked = queue.MergeCheck.Check(ws.Dir, candidate)
+	if checked.Failed.Len() > 0 {
+		return end(b, candidate, queue.ClaimedFailed, "check: "+strings.Join(checked.Failed, "; "), "")
+	}
+	queue.Git.FetchCommit(c.Hub, ws.Dir, candidate) catch {
+	case queue.GitFailed as f:
+		return end(b, candidate, queue.ClaimedFailed, "fetch: "+f.Reason, "")
+	}
+	queue.Remote.Push(c.Remote, main, candidate) catch {
+	case queue.PushRefused as p:
+		return end(b, candidate, queue.ClaimedFailed, "push refused: "+p.Remote+"'s main is "+p.Got+", not "+p.Want, "")
+	case queue.GitFailed as f:
+		return end(b, candidate, queue.ClaimedFailed, "push: "+f.Reason, "")
+	}
+	let critical = hubMoved(c, main, candidate)
+	end(b, candidate, queue.ClaimedLanded, "", critical)
+}
+
+// hubMoved moves the hub's main to candidate after the push took, and is
+// "" or the CRITICAL text when it did not move.
+func hubMoved(c Config, main string, candidate string) string needs queue.Git {
+	queue.Git.UpdateRef(c.Hub, "refs/heads/main", main, candidate) catch {
+	case queue.GitFailed as f:
+		return ": main is " + candidate + " on " + c.Remote + ", not on the hub (" + f.Reason + ")"
+	}
+	""
+}
+
+// admitLane is "" for a workspace clean at main (queue.AdmitWork), else why not.
+func admitLane(ws queue.Workspace, main string) string needs queue.Git {
+	let name = ws.Name
+	let clean = queue.Git.IsClean(ws.Dir) catch {
+	case queue.GitFailed as f:
+		return name + ": " + f.Reason
+	}
+	let head = queue.Git.Head(ws.Dir) catch {
+	case queue.GitFailed as f:
+		return name + ": " + f.Reason
+	}
+	let tree queue.TreeState = if clean { queue.TreeClean } else { queue.TreeDirty }
+	let base queue.BaseMatch = if head == main { queue.AtBase } else { queue.OffBase }
+	match queue.AdmitWork(queue.WorkLandingBuild, queue.LockHeld, tree, base) {
+	case queue.WorkAdmitted:
+		""
+	case queue.WorkLockBusy:
+		name + "'s lock is held"
+	case queue.DirtyWorkspace:
+		name + " is dirty"
+	case queue.WrongBase:
+		name + " is at " + head + ", not " + main
+	}
+}
+
+func dropLane(name string) needs queue.Lanes {
+	let _ = queue.Lanes.RemoveIfClean(name) catch {
+	case queue.GitFailed:
+		false
+	}
+}
+
+// built is a claimed landing: what its end records.
+type built { c Config, n int, name string, heads []string, main string, started string }
+
+// end records a claimed landing's end: queue.Decide's facts on the store
+// as it is now, a CRITICAL line when critical is not "", then LANDED N or
+// LANDING N REFUSED; then the workspace goes when it is clean.
+func end(b built, candidate string, e queue.LandingExit, why string, critical string) Landing needs queue.Lanes | queue.Lock | queue.Store | time.Clock {
+	let mut lines = []string{}
+	if critical != "" {
+		lines = lines.Append(stamped(queue.CriticalLine, critical))
+	}
+	if e == queue.ClaimedLanded {
+		lines = lines.Append(stamped(queue.LandedLine{Group: b.n}, ": main "+candidate))
+	} else {
+		lines = lines.Append(stamped(queue.LandingRefusedLine{Group: b.n}, ": "+why))
+	}
+	let failed = write(b.c, queue.EndLanding{Exit: e, Heads: b.heads}, lines)
+	dropLane(b.name)
+	let mut all = []string{b.started}.Concat(lines)
+	if failed != "" {
+		all = all.Append("CRITICAL (not written): " + failed)
+	}
+	Landing{Group: b.n, Exit: e, Heads: b.heads, Candidate: if e == queue.ClaimedLanded { candidate } else { "" }, Lines: all}
+}
+
+// stamped is a results.txt line of event at the clock's minute.
+func stamped(event queue.ResultEvent, detail string) string needs time.Clock {
+	let t = time.Calendar(time.Clock.Now())
+	queue.FormatResult(queue.ResultLine{At: queue.Clock{Hour: t.Hour, Minute: t.Minute}, Event: event, Detail: detail})
+}
+
+// record appends lines to results.txt under the store's lock, and is ""
+// or why it could not.
+func record(c Config, lines []string) string needs queue.Lock | queue.Store {
+	let token = match locked(c) {
+	case option.Some[queue.LockToken] as t:
+		t.Value
+	case option.None:
+		return "the store's lock is held"
+	}
+	let why = appendAll(token, lines)
+	queue.Lock.Release(token)
+	why
+}
+
+// write applies a landing's end to the store as it is now and appends
+// lines, all under the store's lock, and is "" or why it could not.
+func write(c Config, cmd queue.EndLanding, lines []string) string needs queue.Lock | queue.Store {
+	let token = match locked(c) {
+	case option.Some[queue.LockToken] as t:
+		t.Value
+	case option.None:
+		return "the store's lock is held"
+	}
+	let why = writeUnder(token, cmd, lines)
+	queue.Lock.Release(token)
+	why
+}
+
+func writeUnder(token queue.LockToken, cmd queue.EndLanding, lines []string) string needs queue.Store {
+	let now = queue.Store.Load() catch {
+	case queue.StoreFailed as f:
+		return f.Reason
+	}
+	queue.Store.Write(token, queue.WriteLanding, queue.ApplyAll(now, queue.Decide(now, cmd))) catch {
+	case queue.Unlocked:
+		return "the store refused the write: unlocked"
+	case queue.StoreFailed as f:
+		return f.Reason
+	}
+	appendAll(token, lines)
+}
+
+func appendAll(token queue.LockToken, lines []string) string needs queue.Store {
+	for l in lines {
+		queue.Store.AppendResult(token, l) catch {
+		case queue.Unlocked:
+			return "the store refused " + l + ": unlocked"
+		case queue.StoreFailed as f:
+			return f.Reason
+		}
+	}
+	""
+}
+
+func locked(c Config) option.Option[queue.LockToken] needs queue.Lock {
+	queue.Lock.Acquire(queue.StoreKey, c.LockWait) catch {
+	case queue.GitFailed:
+		return option.None
+	}
+}
+
+// world is a landing's providers in memory: a DAG with a base b, a commit
+// o beside main, and heads h0, h1, h2 each off b; the hub /hub and the
+// remote origin both at b; a store whose heads are in the given states.
+type world { git memory.Git, lanes memory.Lanes, lock memory.Lock, store memory.Store, remote memory.Remote, check memory.ScriptedCheck }
+
+func cfg() Config { Config{Hub: "/hub", Remote: "origin", Lanes: "lq-land", LockWait: 0s} }
+
+func worldOf(states Map[string, queue.HeadState], failed []string) world {
+	let mut commits = Map[string, memory.Commit]{"b": memory.Commit{Parents: []string{}, Files: Map[string, string]{"README": "x"}}}
+	commits["o"] = memory.Commit{Parents: []string{"b"}, Files: Map[string, string]{"README": "o"}}
+	for i in 0..3 {
+		commits["h\(i)"] = memory.Commit{Parents: []string{"b"}, Files: Map[string, string]{"h\(i).txt": "\(i)"}}
+	}
+	let g = memory.NewGit(commits, Map[string, string]{"refs/heads/main": "b", "refs/remotes/origin/main": "b"})
+	let lock = memory.NewLock("lq")
+	let store = memory.NewStore(lock)
+	let w = world{git: g, lanes: memory.LanesOf(g), lock: lock, store: store, remote: memory.NewRemote(g, "/hub", ""), check: memory.NewCheck(g, Map[string, []string]{}, failed)}
+	seed(w, queue.Snapshot{..queue.Fresh(), Heads: states})
+	w
+}
+
+// seed writes s as the store's snapshot.
+func seed(w world, s queue.Snapshot) {
+	let token = queue.LockToken{Key: memory.StoreKey, Holder: "lq"}
+	let _ = memory.Acquire(w.lock, memory.StoreKey, 0s) catch {
+	case queue.GitFailed:
+		option.None
+	}
+	w.store.Write(token, queue.WriteIntake, s) catch {
+	case queue.Unlocked | queue.StoreFailed:
+	}
+	memory.Release(w.lock, token)
+}
+
+func statesOf(a int, b int, c int) Map[string, queue.HeadState] {
+	Map[string, queue.HeadState]{"h0": stateOf(a), "h1": stateOf(b), "h2": stateOf(c)}
+}
+
+func stateOf(k int) queue.HeadState {
+	let all = []queue.HeadState{queue.InTrial, queue.Verified, queue.Held, queue.Landed}
+	all[((k%4)+4)%4]
+}
+
+// landIn is Land in w at the clock's 00:00Z, and whether the hold refused it.
+func landIn(w world) (Landing, bool) {
+	with context { queue.Git: w.git, queue.Lanes: w.lanes, queue.Lock: w.lock, queue.Store: w.store, queue.Remote: w.remote, queue.MergeCheck: w.check, time.Clock: time.NewManual(0) } {
+		let l = Land(cfg()) catch {
+		case Held as h:
+			return (Landing{Group: h.Group, Exit: queue.NotStartedLockBusy, Heads: []string{}, Candidate: "", Lines: []string{}}, true)
+		case queue.StoreFailed as f:
+			return (Landing{Group: 0, Exit: queue.NotStartedLockBusy, Heads: []string{}, Candidate: "", Lines: []string{f.Reason}}, false)
+		}
+		(l, false)
+	}
+}
+
+func mainOf(w world) string { memory.Ref(w.git, "refs/heads/main") }
+
+func originOf(w world) string { memory.Ref(w.git, "refs/remotes/origin/main") }
+
+func loaded(w world) queue.Snapshot {
+	w.store.Load() catch {
+	case queue.StoreFailed:
+		return queue.Snapshot{..queue.Fresh(), NextGroup: -1}
+	}
+}
+
+func holds(w world, ancestor string, tip string) bool {
+	w.git.IsAncestor("/hub", ancestor, tip) == (queue.MemberYes{Commit: ancestor})
+}
+
+// LandingMovesMainOnlyToACheckedCandidateOfClaimedVerifiedHeads: over
+// three heads in any state, a check that passes or fails and a push the
+// remote takes or refuses, the hub's main and the remote's end both where
+// they were, or both at a candidate a passing check ran on that holds
+// exactly the Verified heads; they move exactly when a head is Verified
+// and neither the check nor the push fails. (LandQueue.tla
+// NoHeadLandsUnverified, RedBatchNeverLands.)
+law LandingMovesMainOnlyToACheckedCandidateOfClaimedVerifiedHeads(a int, b int, c int, checkFails bool, pushFails bool) {
+	let states = statesOf(a, b, c)
+	let w = worldOf(states, if checkFails { []string{"go vet ./..."} } else { []string{} })
+	if pushFails {
+		memory.RefusePushes(w.remote, "pre-receive hook declined")
+	}
+	let (l, _) = landIn(w)
+	let main = mainOf(w)
+	let any = VerifiedHeads(queue.Snapshot{..queue.Fresh(), Heads: states}).Len() > 0
+	let moves = any && !checkFails && !pushFails
+	if main == "b" {
+		return originOf(w) == "b" && !moves
+	}
+	let mut ok = moves && originOf(w) == main && l.Candidate == main
+	let mut passed = false
+	for k in memory.Checks(w.check) {
+		passed = passed || (k.Candidate == main && k.End.Failed.Len() == 0)
+	}
+	ok = ok && passed
+	for h, st in states {
+		ok = ok && holds(w, h, main) == (st == queue.Verified)
+	}
+	ok
+}
+
+// PreClaimGuardOrHoldMovesNothing: land.hold, a busy land.lock, a remote
+// whose main is not the hub's, no Verified head, and a dirty lq-land-N
+// each end the landing before its claim with their own exit, and leave
+// the store (NextGroup, the hold, the heads), results.txt, the hub's main
+// and the remote's as they were. (LandQueue.tla LandPreRefuse,
+// PreClaimKeepsGroup.)
+law PreClaimGuardOrHoldMovesNothing(guard int, a int, b int) {
+	let g = ((guard % 5) + 5) % 5
+	let mut states = statesOf(a, b, 0)
+	states["h2"] = if g == 3 { queue.InTrial } else { queue.Verified }
+	if g == 3 {
+		for h, st in states {
+			if st == queue.Verified {
+				states[h] = queue.Held
+			}
+		}
+	}
+	let w = worldOf(states, []string{})
+	if g == 0 {
+		seed(w, queue.Snapshot{..queue.Fresh(), Heads: states, Hold: queue.HoldSet})
+	} else if g == 1 {
+		let _ = memory.Acquire(memory.As(w.lock, "other"), queue.LandKey, 0s) catch {
+		case queue.GitFailed:
+			return false
+		}
+	} else if g == 2 {
+		w.git.UpdateRef("/hub", "refs/remotes/origin/main", "b", "o") catch {
+		case queue.GitFailed:
+			return false
+		}
+	} else if g == 4 {
+		w.lanes.Create("lq-land-1", "b") catch {
+		case queue.GitFailed:
+			return false
+		}
+		memory.Edit(w.lanes, "lq-land-1")
+	}
+	let before = loaded(w)
+	let origin = originOf(w)
+	let (l, held) = landIn(w)
+	let want = []queue.LandingExit{queue.NotStartedLockBusy, queue.NotStartedLockBusy, queue.NotStartedDiverged, queue.NotStartedNoVerified, queue.NotStartedDirty}[g]
+	held == (g == 0) && l.Exit == want && loaded(w) == before && memory.Results(w.store).Len() == 0 && mainOf(w) == "b" && originOf(w) == origin
+}
+
+// FailureAfterClaimHoldsAndKeepsItsHeadsVerified: a landing whose merge
+// (a Verified head the hub does not have), check or push fails after its
+// claim ends ClaimedFailed: land.hold set, its group spent, every head in
+// the state it had, main and the remote unmoved, and results.txt its
+// claim and its refusal. (LandQueue.tla LandRefuseHold.)
+law FailureAfterClaimHoldsAndKeepsItsHeadsVerified(step int, a int, b int) {
+	let k = ((step % 3) + 3) % 3
+	let mut states = statesOf(a, b, 1)
+	if k == 0 {
+		states["gone"] = queue.Verified
+	}
+	let w = worldOf(states, if k == 1 { []string{"go vet ./..."} } else { []string{} })
+	if k == 2 {
+		memory.RefusePushes(w.remote, "pre-receive hook declined")
+	}
+	let (l, _) = landIn(w)
+	let after = loaded(w)
+	let results = memory.Results(w.store)
+	let mut ok = l.Exit == queue.ClaimedFailed && after.Hold == queue.HoldSet && after.NextGroup == 2 && mainOf(w) == "b" && originOf(w) == "b"
+	ok = ok && results.Len() == 2 && strings.Contains(results[0], "LANDING 1 STARTED") && strings.Contains(results[1], "LANDING 1 REFUSED")
+	for h, st in states {
+		ok = ok && queue.HeadOf(after, h) == st
+	}
+	ok
+}
+
+// LandingWorksOnlyUnderLandLockInACleanLaneAtMain: a landing while
+// another holder keeps land.lock is NotStartedLockBusy and writes
+// nothing; after a landing that lands, fails its check or fails its
+// push, land.lock is free, the check ran in lq-land-1 at a candidate on
+// the hub's old main, and the workspace is gone. (LandQueue.tla
+// SingleWriterLock, CleanLanePrecondition.)
+law LandingWorksOnlyUnderLandLockInACleanLaneAtMain(outcome int, a int) {
+	let k = ((outcome % 3) + 3) % 3
+	let w = worldOf(statesOf(a, 1, 0), if k == 1 { []string{"go vet ./..."} } else { []string{} })
+	if k == 2 {
+		memory.RefusePushes(w.remote, "pre-receive hook declined")
+	}
+	let other = memory.As(w.lock, "other")
+	let taken = memory.Acquire(other, queue.LandKey, 0s) catch {
+	case queue.GitFailed:
+		return false
+	}
+	let (busy, _) = landIn(w)
+	let wrote = memory.Results(w.store).Len()
+	memory.Release(other, queue.LockToken{Key: queue.LandKey, Holder: "other"})
+	let _ = landIn(w)
+	let free = memory.Acquire(other, queue.LandKey, 0s) catch {
+	case queue.GitFailed:
+		return false
+	}
+	let mut ok = taken != option.None && busy.Exit == queue.NotStartedLockBusy && busy.Group == 1 && wrote == 0 && free != option.None
+	ok = ok && laneGone(w, "lq-land-1")
+	for c in memory.Checks(w.check) {
+		ok = ok && holds(w, "b", c.Candidate)
+	}
+	ok && memory.Checks(w.check).Len() == 1
+}
+
+func laneGone(w world, name string) bool {
+	w.git.Head(name) catch {
+	case queue.GitFailed:
+		return true
+	}
+	false
+}

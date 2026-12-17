@@ -30,9 +30,12 @@ func genRefinedSampleVal(prog mut Program, rng mut uint64, typeIdx uint32, parse
 	let baseT = prog.ParamTypes[int(prog.Fns[int(parseFn)].ParamStart)]
 	let baseK = UnderlyingKind(prog.Types, baseT)
 	let seeds = []int64{1, 2, 0, -1, 5, 10, 42, 100, 1000}
+	let strSeeds = []string{"a", "hello", "x"}
 	for attempt in 0..32 {
 		let cand = if baseK == KindInt && attempt < seeds.Len() {
 			MakeIntVal(prog.Types, baseT, bits.Unsigned64(seeds[attempt]))
+		} else if baseK == KindString && attempt < strSeeds.Len() {
+			AllocStrVal(&prog.Arena, baseT, strSeeds[attempt])
 		} else {
 			genSampleVal(prog, rng, baseT, depth)
 		}
@@ -42,7 +45,38 @@ func genRefinedSampleVal(prog mut Program, rng mut uint64, typeIdx uint32, parse
 			return parsed
 		}
 	}
+	if baseK != KindInt && baseK != KindDuration {
+		let z = ZeroVal(&prog.Types, &prog.Arena, baseT)
+		return Val{Tag: z.Tag, Type: typeIdx, Aux: z.Aux, Data: z.Data}
+	}
 	MakeIntVal(prog.Types, typeIdx, uint64(1))
+}
+
+// variantMentionsUnion reports whether variantT is unionU or directly holds
+// unionU in a field or element, so depth<=0 can avoid recursing into it.
+func variantMentionsUnion(tp TypePool, variantT uint32, unionU uint32) bool {
+	if variantT == unionU {
+		return true
+	}
+	let u = UnwrapType(tp, variantT)
+	if int(u) >= tp.Kind.Len() {
+		return false
+	}
+	let k = tp.Kind[int(u)]
+	if k == KindRecord || k == KindTuple {
+		let start = int(tp.Aux[int(u)])
+		let cnt = int(tp.Count[int(u)])
+		for i in 0..cnt {
+			if UnwrapType(tp, tp.FieldType[start+i]) == unionU {
+				return true
+			}
+		}
+		return false
+	}
+	if k == KindArray {
+		return UnwrapType(tp, tp.Elem[int(u)]) == unionU
+	}
+	false
 }
 
 func genSampleVal(prog mut Program, rng mut uint64, typeIdx uint32, depth int) Val {
@@ -151,6 +185,38 @@ func genSampleVal(prog mut Program, rng mut uint64, typeIdx uint32, depth int) V
 		let cnt = int(prog.Types.Count[int(u)])
 		if cnt > 0 {
 			let start = int(prog.Types.Aux[int(u)])
+			if depth <= 0 {
+				let mut leafIdx = []int{}
+				for i in 0..cnt {
+					let vt = prog.Types.FieldType[start+i]
+					if !variantMentionsUnion(prog.Types, vt, u) {
+						leafIdx = leafIdx.Append(i)
+					}
+				}
+				if leafIdx.Len() > 0 {
+					let pick = leafIdx[int(nextSeedU64(rng)%uint64(leafIdx.Len()))]
+					return genSampleVal(prog, rng, prog.Types.FieldType[start+pick], depth-1)
+				}
+				let mut bestI = 0
+				let mut bestCnt = -1
+				for i in 0..cnt {
+					let vt = prog.Types.FieldType[start+i]
+					let vu = UnwrapType(prog.Types, vt)
+					let vk = if int(vu) < prog.Types.Kind.Len() { prog.Types.Kind[int(vu)] } else { KindVoid }
+					let fc = if vk == KindRecord || vk == KindTuple {
+						int(prog.Types.Count[int(vu)])
+					} else if vk == KindArray {
+						int(prog.Types.Aux[int(vu)])
+					} else {
+						1000000
+					}
+					if bestCnt < 0 || fc < bestCnt {
+						bestCnt = fc
+						bestI = i
+					}
+				}
+				return genSampleVal(prog, rng, prog.Types.FieldType[start+bestI], depth-1)
+			}
 			let pick = int(nextSeedU64(rng) % uint64(cnt))
 			return genSampleVal(prog, rng, prog.Types.FieldType[start+pick], depth-1)
 		}
@@ -425,6 +491,7 @@ func EvalPackageLaws(prog mut Program, pkgIdx uint32, cfg LawRunConfig) ([]LawVe
 				Escaped:         false,
 				BodyFalse:       false,
 				InitFault:       false,
+				Bound:           uint32(0),
 			})
 			continue
 		}
@@ -443,6 +510,8 @@ func EvalPackageLaws(prog mut Program, pkgIdx uint32, cfg LawRunConfig) ([]LawVe
 			RunAdmit:    cfg.RunAdmit,
 			RunRewrites: cfg.RunRewrites,
 			PruneCases:  cfg.PruneCases,
+			StoredCases: cfg.StoredCases,
+			Bound:       cfg.Bound,
 		}
 		let lv = RunPropertyTarget(prog, prog.Witnesses, prog.RefSpecs, fnIdx, curCfg)
 		out = out.Append(lv)
@@ -678,4 +747,74 @@ test BodyDefectDoesNotStopThePackage {
 	assert atInit.Outcomes.Len() == 2
 	assert atInit.Outcomes[0].Status == StatusDefect
 	assert atInit.Outcomes[1].Status == StatusNotRun
+}
+
+// GenSampleValTerminatesOnRecursiveUnionsAndPreservesRefinedTag: a
+// recursive union sampled at depth <= 0 picks a leaf variant instead of
+// recursing without bound, and a refined non-int type whose parse never
+// succeeds falls back to a base-representation zero (TagStr for a refined
+// string), never an ill-typed integer. Mutant:
+// eval-runner-union-ignores-depth.
+law GenSampleValTerminatesOnRecursiveUnionsAndPreservesRefinedTag(seed uint64) {
+	let src = "type Expr = Add{a Expr, b Expr} | Mul{a Expr, b Expr} | Sub{a Expr, b Expr} | Lit{n int}\n\ntype Never string where len(it) > 100\n\nlaw Probe(e Expr, s Never) {\n\ttrue\n}\n"
+	let unit = load.Unit{
+		Tab:   load.TablesOf("", ""),
+		Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}},
+		Paths: []string{"p.ergo"},
+		Path:  "main",
+		Dir:   ".",
+	}
+	let (p0, _) = CompileProgram(load.LoadAll([]load.Unit{unit}, []types.Iface{}, 1))
+	let mut prog = p0
+	let mut exprT = TypeVoid
+	let mut neverT = TypeVoid
+	for fm in prog.Fns {
+		if fm.Kind == FnKindLaw && fm.Name == "Probe" {
+			let (_, ptypes, _) = makeLawParamArrays(prog, fm)
+			if ptypes.Len() == 2 {
+				exprT = ptypes[0]
+				neverT = ptypes[1]
+			}
+		}
+	}
+	let eu = UnwrapType(prog.Types, exprT)
+	let mut litT = TypeVoid
+	let mut variantT = []uint32{}
+	if int(eu) < prog.Types.Kind.Len() && prog.Types.Kind[int(eu)] == KindUnion {
+		let start = int(prog.Types.Aux[int(eu)])
+		let cnt = int(prog.Types.Count[int(eu)])
+		for i in 0..cnt {
+			let vt = prog.Types.FieldType[start+i]
+			variantT = variantT.Append(vt)
+			if int(vt) < prog.Types.Name.Len() && prog.Types.Name[int(vt)] == "Lit" {
+				litT = vt
+			}
+		}
+	}
+	let mut depthZeroLeaf = exprT != TypeVoid && litT != TypeVoid
+	for s in 0..16 {
+		let mut rng = seed + uint64(s)
+		let v = genSampleVal(&prog, &rng, exprT, 0)
+		if v.Type != litT {
+			depthZeroLeaf = false
+		}
+	}
+	let mut depthTwoTerminates = exprT != TypeVoid && variantT.Len() == 4
+	for s in 0..8 {
+		let mut rng2 = seed + uint64(s)*uint64(17)
+		let v2 = genSampleVal(&prog, &rng2, exprT, 2)
+		let mut seen = false
+		for vt in variantT {
+			if v2.Type == vt {
+				seen = true
+			}
+		}
+		if !seen {
+			depthTwoTerminates = false
+		}
+	}
+	let mut rng3 = seed
+	let rv = genSampleVal(&prog, &rng3, neverT, 2)
+	let refinedOk = neverT != TypeVoid && rv.Tag == TagStr && rv.Type == neverT
+	depthZeroLeaf && depthTwoTerminates && refinedOk
 }

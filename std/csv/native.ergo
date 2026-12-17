@@ -1,15 +1,18 @@
-// The native body of Go's encoding/csv reader, runtime/v1's CSVReadAll
-// (std/native.externs): every record of text with its fields, or the first
-// error as ParseError, as csv.NewReader(strings.NewReader(text)).ReadAll()
-// reads it with the defaults (a comma, RFC 4180 quotes, LazyQuotes off,
-// and every record holding as many fields as the first). It reads no host
-// state: text is all the input. Rule by rule it is encoding/csv's
-// readRecord (reader.go): a \r\n is a \n, a blank line is no record, a
-// quoted field may span lines, "" in a quoted field is a quote, and a
-// record of the wrong field count is an error.
+// The native bodies of Go's encoding/csv reader and writer, runtime/v1's
+// CSVReadAll, CSVScan and CSVFormat (std/native.externs). The reader: every
+// record of text with its fields, or the first error as ParseError, as
+// csv.NewReader(strings.NewReader(text)).ReadAll() reads it with the
+// defaults (a comma, RFC 4180 quotes, LazyQuotes off, and every record
+// holding as many fields as the first). It reads no host state: text is all
+// the input. Rule by rule it is encoding/csv's readRecord (reader.go): a
+// \r\n is a \n, a blank line is no record, a quoted field may span lines,
+// "" in a quoted field is a quote, and a record of the wrong field count
+// is an error. The writer: the text Go's csv.Writer writes for the rows.
 
 import option
+import slices
 import strings
+import utf8
 
 // csvLine is one line as readLine gives it: Text with its newline (\r\n
 // as \n, a trailing \r dropped at the end of the text), Next the position
@@ -195,4 +198,141 @@ func readAllBody(text string) [][]string fails ParseError {
 		}
 	}
 	rows
+}
+
+// scanBody is CSVScan's body: each record of text with where each of its
+// fields starts, in order, until each returns false or the text ends, and
+// the error the read stopped at, or a ParseError with no Reason when there
+// was none or each stopped. A stop reads no further record, so a text that
+// breaks the format after the stop gives no error.
+func scanBody(text string, each func(fields []string, at []Position) bool) ParseError {
+	let mut at = 0
+	let mut line = 0
+	let mut per = -1
+	for {
+		let rec = readRecord(text, at, line, per) catch {
+		case ParseError as e:
+			return e
+		}
+		match rec {
+		case option.None:
+			break
+		case option.Some as s:
+			if !each(s.Value.Fields, s.Value.At) {
+				break
+			}
+			at = s.Value.Next
+			line = s.Value.Line
+			per = s.Value.Per
+		}
+	}
+	ParseError{Line: 0, Column: 0, Reason: "", Message: ""}
+}
+
+// ScanAgreesWithGo: scanBody gives the records scan does, each field's
+// position with them, and the same ParseError, for the same stop and text.
+// The text is rows as ReadAll can give them, formatted; for k mod 4 == 3 it
+// ends in a bare quote in a field, which breaks the format, so a stop
+// before it reports the stop, not the error.
+law ScanAgreesWithGo(rows [][]string, stop int, k int) {
+	let kept = sample(rows)
+	let mut text = Format(kept)
+	if ((k%4)+4)%4 == 3 {
+		text = text + "x\"y\n"
+	}
+	let width = kept.Len() + 2
+	let limit = ((stop % width) + width) % width
+	let mut bodyFields = [][]string{}
+	let mut bodyAt = [][]Position{}
+	let mut goFields = [][]string{}
+	let mut goAt = [][]Position{}
+	let bodyErr = scanBody(text, func(fields []string, at []Position) bool {
+		bodyFields = bodyFields.Append(fields)
+		bodyAt = bodyAt.Append(at)
+		bodyFields.Len() < limit
+	})
+	let goErr = scan(text, func(fields []string, at []Position) bool {
+		goFields = goFields.Append(fields)
+		goAt = goAt.Append(at)
+		goFields.Len() < limit
+	})
+	if bodyErr != goErr || bodyFields.Len() != goFields.Len() || bodyAt.Len() != goAt.Len() {
+		return false
+	}
+	for i in 0..bodyFields.Len() {
+		if !slices.Equal(bodyFields[i], goFields[i]) {
+			return false
+		}
+	}
+	for i in 0..bodyAt.Len() {
+		if bodyAt[i] != goAt[i] {
+			return false
+		}
+	}
+	true
+}
+
+// fieldNeedsQuotes reports whether Go's csv.Writer quotes field: a field is
+// written bare when it is empty or holds nothing to quote, and quoted when
+// it is Go's \. guard (the field a Postgres COPY would read as the end of
+// data), holds the delimiter, a quote, a CR or a LF, or starts with a white
+// space rune.
+func fieldNeedsQuotes(field string) bool {
+	if field.Len() == 0 {
+		return false
+	}
+	if field == "\\." {
+		return true
+	}
+	if strings.IndexByte(field, byte(',')) >= 0 || strings.IndexByte(field, byte('"')) >= 0 || strings.IndexByte(field, byte('\r')) >= 0 || strings.IndexByte(field, byte('\n')) >= 0 {
+		return true
+	}
+	utf8.IsSpace(utf8.DecodeRuneInString(field).Rune)
+}
+
+// formatBody is CSVFormat's body: rows as Go's csv.Writer writes them, each
+// record ended by a LF, a field that needs quotes between quotes with each
+// quote written twice, but a row of one empty field as "" (Go writes an
+// empty line, which a reader skips), so every row with a field reads back
+// (law RoundTrip).
+func formatBody(rows [][]string) string {
+	let mut b = []byte{}
+	for rec in rows {
+		if rec.Len() == 1 && rec[0] == "" {
+			b = b.AppendString("\"\"\n")
+			continue
+		}
+		for i, field in rec {
+			if i > 0 {
+				b = b.Append(byte(','))
+			}
+			if !fieldNeedsQuotes(field) {
+				b = b.AppendString(field)
+				continue
+			}
+			b = b.Append(byte('"'))
+			for j in 0..field.Len() {
+				let c = field[j]
+				if c == byte('"') {
+					b = b.AppendString("\"\"")
+				} else {
+					b = b.Append(c)
+				}
+			}
+			b = b.Append(byte('"'))
+		}
+		b = b.Append(byte('\n'))
+	}
+	b.Text()
+}
+
+// FormatAgreesWithGo: formatBody writes the text Format writes for rows as
+// ReadAll can give them, and for the fields each quote class starts at
+// (leading white space, the \. guard, the delimiter, a quote, a CR and a LF).
+law FormatAgreesWithGo(rows [][]string) {
+	let kept = sample(rows)
+	let edge = [][]string{[]string{" a", "a,b", "q\"r", "l\nf", "c\rr", "\\."}, []string{""}}
+	assert formatBody(edge) == Format(edge)
+	assert formatBody(kept) == Format(kept)
+	true
 }

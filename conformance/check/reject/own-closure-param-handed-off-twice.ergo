@@ -1,0 +1,20 @@
+// An own parameter of a function literal is handed off by its first
+// consuming call; a second is R20 (resources.md).
+import core
+
+type Res { n int } implements core.Closer
+
+func Close(_ Res) {}
+
+type Sink { n int }
+
+func Take(_ Sink, r own Res) { r.Close() }
+
+func run(f func(r own Res)) {}
+
+func twice(s Sink) {
+	run(func(r own Res) {
+		s.Take(r)
+		s.Take(r) // want S108 "r was handed off at"
+	})
+}

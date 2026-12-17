@@ -63,27 +63,48 @@ func runCommentRules(conf Configuration, p syntax.Parsed, fi FileIndex, rel stri
 	}
 }
 
-func runComplexityRules(conf Configuration, p syntax.Parsed, b Bindings, fi FileIndex, rel string, out mut []Finding) {
-	let rules = []string{"cognitive-complexity", "cyclomatic-complexity", "halstead-difficulty"}
-	for rule in rules {
-		match RuleIndex(rule) {
+func runComplexityRules(conf Configuration, p syntax.Parsed, b Bindings, fi FileIndex, rel string, module string, out mut []Finding, readings mut []MetricReading) {
+	let mut measured = []Finding{}
+	let mut found = []MetricReading{}
+	CheckBodyMetrics(conf, p, b, fi, rel, &measured, &found)
+	for r in found {
+		*readings = (*readings).Append(MetricReading{..r, Module: module})
+	}
+	for f in measured {
+		match RuleIndex(f.Rule) {
 		case option.Some{Value: idx}:
-			let sev = conf.Severities[idx]
-			if sev != SeverityOff {
-				let maxVal = match conf.Options[idx] {
-				case OptMax as m:
-					m.V.Max
-				case _:
-					defaultCapVal(rule)
-				}
-				let mut tmp = []Finding{}
-				CheckComplexity(p, b, fi, rel, rule, maxVal, &tmp)
-				for f in tmp {
-					*out = (*out).Append(stampFinding(rule, sev, f))
-				}
-			}
+			*out = (*out).Append(stampFinding(f.Rule, conf.Severities[idx], f))
 		case option.None:
 		}
+	}
+	match RuleIndex("halstead-difficulty") {
+	case option.Some{Value: idx}:
+		let sev = conf.Severities[idx]
+		if sev != SeverityOff {
+			let maxVal = match conf.Options[idx] {
+			case OptMax as m:
+				m.V.Max
+			case _:
+				defaultCapVal("halstead-difficulty")
+			}
+			let mut tmp = []Finding{}
+			CheckComplexity(p, b, fi, rel, "halstead-difficulty", maxVal, &tmp)
+			for f in tmp {
+				*out = (*out).Append(stampFinding("halstead-difficulty", sev, f))
+			}
+		}
+	case option.None:
+	}
+}
+
+func runStringlyErrorRules(conf Configuration, p syntax.Parsed, fi FileIndex, rel string, out mut []Finding) {
+	match RuleIndex("stringly-error-branch") {
+	case option.Some{Value: idx}:
+		let sev = conf.Severities[idx]
+		if sev != SeverityOff {
+			CheckStringlyErrorBranch(p, fi, rel, sev, out)
+		}
+	case option.None:
 	}
 }
 
@@ -164,14 +185,20 @@ func ruleHasRunner(name string) bool {
 		name == "layer" ||
 		name == "long-file" ||
 		name == "long-parameter-list" ||
+		name == "member-traversal-depth" ||
 		name == "narration-comment" ||
+		name == "nesting-depth" ||
 		name == "no-comments" ||
+		name == "npath-complexity" ||
 		name == "orphan-package" ||
+		name == "polling-sleep-in-loop" ||
 		name == "production-uses-test-support" ||
+		name == "prefer-option-combinator" ||
 		name == "seam-entrypoints" ||
 		name == "self-assignment" ||
 		name == "sibling-folder-cycle" ||
 		name == "silent-catch" ||
+		name == "stringly-error-branch" ||
 		name == "test-reads-unexported" ||
 		name == "unbuilt-variant" ||
 		name == "unused-declaration" ||
@@ -411,11 +438,12 @@ func RunWithWorkspace(conf Configuration, inp Input, ws Workspace) Result {
 		let raw = workspaceFindings(conf, inp, ws)
 		let (kept, supps) = applySuppressions(statuses, inp, option.None, raw, wsNamesOf(inp, option.Some[Workspace]{Value: ws}))
 		return Result{
-			Checked:      inp.Checked,
-			Complete:     true,
-			Findings:     SortFindings(kept),
-			Rules:        statuses,
-			Suppressions: supps,
+			Checked:        inp.Checked,
+			Complete:       true,
+			Findings:       dedupeFindings(SortFindings(kept)),
+			Rules:          statuses,
+			Suppressions:   supps,
+			MetricReadings: []MetricReading{},
 		}
 	}
 	runWith(conf, inp, BuildProgramGraph(inp), option.Some[Workspace]{Value: ws})
@@ -480,6 +508,24 @@ func workspaceFindings(conf Configuration, inp Input, w Workspace) []Finding {
 	raw
 }
 
+// dedupeFindings keeps the first of each finding that stands and says
+// the same: the same module, file, line, column, code and message is one
+// finding, however many rules or units reported it.
+func dedupeFindings(fs []Finding) []Finding {
+	let mut out = []Finding{}
+	let mut seen = Map[string, bool]{}
+	for f in fs {
+		let key = "\(f.Module)|\(f.File)|\(f.Line)|\(f.Column)|\(f.Code)|\(f.Message)"
+		match seen.Get(key) {
+		case option.Some:
+		case option.None:
+			seen[key] = true
+			out = out.Append(f)
+		}
+	}
+	out
+}
+
 func runWith(conf Configuration, inp Input, g ProgramGraph, ws option.Option[Workspace]) Result {
 	let hasWs = match ws {
 	case option.Some:
@@ -495,14 +541,16 @@ func runWith(conf Configuration, inp Input, g ProgramGraph, ws option.Option[Wor
 	case option.None:
 		[]Finding{}
 	}
+	let mut readings = []MetricReading{}
 	if !inp.Checked {
 		let (kept, supps) = applySuppressions(statuses, inp, option.Some[ProgramGraph]{Value: g}, raw, wsNames)
 		return Result{
-			Checked:      false,
-			Complete:     true,
-			Findings:     SortFindings(kept),
-			Rules:        statuses,
-			Suppressions: supps,
+			Checked:        false,
+			Complete:       true,
+			Findings:       dedupeFindings(SortFindings(kept)),
+			Rules:          statuses,
+			Suppressions:   supps,
+			MetricReadings: []MetricReading{},
 		}
 	}
 	for uIdx, u in inp.Units {
@@ -526,7 +574,8 @@ func runWith(conf Configuration, inp Input, g ProgramGraph, ws option.Option[Wor
 			let mut fileFinds = []Finding{}
 			runFileCaseRules(conf, inp, f, fi, &fileFinds)
 			runCommentRules(conf, f.Parsed, fi, f.Rel, &fileFinds)
-			runComplexityRules(conf, f.Parsed, Bindings{..unitBindings, File: fIdx}, fi, f.Rel, &fileFinds)
+			runComplexityRules(conf, f.Parsed, Bindings{..unitBindings, File: fIdx}, fi, f.Rel, u.Module, &fileFinds, &readings)
+			runStringlyErrorRules(conf, f.Parsed, fi, f.Rel, &fileFinds)
 			for ff in fileFinds {
 				raw = raw.Append(Finding{..ff, Module: u.Module})
 			}
@@ -548,19 +597,30 @@ func runWith(conf Configuration, inp Input, g ProgramGraph, ws option.Option[Wor
 		CheckIdenticalArms(inp, g, conf.Severities[idx], &raw)
 	case option.None:
 	}
+	match RuleIndex("prefer-option-combinator") {
+	case option.Some{Value: idx}:
+		CheckPreferOptionCombinator(inp, g, conf.Severities[idx], &raw)
+	case option.None:
+	}
 	match RuleIndex("unbuilt-variant") {
 	case option.Some{Value: idx}:
 		CheckUnbuiltVariant(inp, g, conf.Severities[idx], &raw)
 	case option.None:
 	}
+	match RuleIndex("polling-sleep-in-loop") {
+	case option.Some{Value: idx}:
+		CheckPollingSleepInLoop(inp, g, conf.Severities[idx], &raw)
+	case option.None:
+	}
 	RunSemanticRules(conf, inp, g, &raw)
 	let (kept, supps) = applySuppressions(statuses, inp, option.Some[ProgramGraph]{Value: g}, raw, wsNames)
 	Result{
-		Checked:      inp.Checked,
-		Complete:     true,
-		Findings:     SortFindings(kept),
-		Rules:        statuses,
-		Suppressions: supps,
+		Checked:        inp.Checked,
+		Complete:       true,
+		Findings:       dedupeFindings(SortFindings(kept)),
+		Rules:          statuses,
+		Suppressions:   supps,
+		MetricReadings: readings,
 	}
 }
 
@@ -696,6 +756,33 @@ test RunnerProducesSortedFindingsAndAppliesSuppressions {
 	}
 	let j = FormatResultJSON(res)
 	assert strings.Contains(j, `"findings"`) && strings.Contains(j, `"complete":true`)
+}
+
+// RunEmitsEachFindingOnce: a run whose input holds one file twice (and
+// another package's file besides) emits each finding once: no two of a
+// Result's findings stand and say the same, so a walk that lints a
+// package and its imports never prints a finding twice.
+law RunEmitsEachFindingOnce(a int, b int) {
+	let conf = Configure(fileReachDoc(), []string{}, Map[string, string]{}) catch {
+	case BadConfig:
+		return false
+	}
+	let inp = reachInput([]UnitInput{
+		reachUnit("m/p", []FileInput{reachFile("p/a.ergo", pickSrc(a)), reachFile("p/a.ergo", pickSrc(a))}),
+		reachUnit("m/q", []FileInput{reachFile("q/a.ergo", pickSrc(b))}),
+	})
+	let res = Run(conf, inp)
+	let mut seen = Map[string, bool]{}
+	for f in res.Findings {
+		let key = "\(f.Module)|\(f.File)|\(f.Line)|\(f.Column)|\(f.Code)|\(f.Message)"
+		match seen.Get(key) {
+		case option.Some:
+			return false
+		case option.None:
+			seen[key] = true
+		}
+	}
+	true
 }
 
 // FormatResultJSON encodes Result as canonical JSON text.

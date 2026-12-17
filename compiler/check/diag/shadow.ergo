@@ -63,6 +63,63 @@ func Shadowed(files []bind.File, u bind.Uses, ps bind.Parents) []Diag {
 	out
 }
 
+func shadowedOf(src string) []Diag {
+	let files = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (_, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	Shadowed(files, u, ps)
+}
+
+// InnerBinderShadowingAnEnclosingLocalIsRefused: an inner binder that
+// reuses the name of a parameter of an enclosing scope is S108. Seed n
+// picks the name.
+law InnerBinderShadowingAnEnclosingLocalIsRefused(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let name = []string{"x", "n", "v"}[m%3]
+	let src = "func F(c bool, \(name) int) int {\n\tif c {\n\t\tlet \(name) = 2\n\t\t\(name)\n\t} else {\n\t\t\(name)\n\t}\n}\n"
+	let got = shadowedOf(src)
+	let mut ok = got.Len() == 1
+	for g in got {
+		ok = ok && g.Code == CodeType && g.Message == "\(name) is already a parameter of an enclosing scope in this function; choose another name (no shadowing)"
+	}
+	ok
+}
+
+// BinderInsideItsLetsValueShadowsNothing: a let's name binds after its
+// value, so a function literal's parameter of the same name inside the
+// value shadows nothing. Seed n picks the name.
+law BinderInsideItsLetsValueShadowsNothing(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let name = []string{"x", "n", "v"}[m%3]
+	let src = "func F() int {\n\tlet \(name) = func(\(name) int) int { \(name) + 1 }\n\t\(name)(1)\n}\n"
+	shadowedOf(src).Len() == 0
+}
+
+// FunctionTypeParameterBindsNothing: a function type's parameter names
+// bind nothing, so one named like an enclosing parameter is no shadow.
+// Seed n picks the name.
+law FunctionTypeParameterBindsNothing(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let name = []string{"x", "n", "v"}[m%3]
+	let src = "func F(\(name) int, g func(\(name) int) int) int {\n\t\(name) + g(1)\n}\n"
+	shadowedOf(src).Len() == 0
+}
+
+// InnerBinderNamedForACapabilityIsRefused: an inner binder named like a
+// capability the function's needs row writes is S108. Seed n picks the
+// capability name.
+law InnerBinderNamedForACapabilityIsRefused(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let cap = []string{"Console", "Store"}[m%2]
+	let src = "func F(c bool, x int) int needs \(cap) {\n\tif c {\n\t\tlet \(cap) = 1\n\t\t\(cap)\n\t} else {\n\t\t0\n\t}\n}\n"
+	let got = shadowedOf(src)
+	let mut ok = got.Len() == 1
+	for g in got {
+		ok = ok && g.Code == CodeType && g.Message == "\(cap) is in this function's capability row, so an inner binder cannot reuse the name; choose another name (no shadowing)"
+	}
+	ok
+}
+
 type shadowAt { from int, scope dense.ID[syntax.Node], top dense.ID[syntax.Node], param bool }
 
 func shadowScope(p syntax.Parsed, ps bind.Parents, f int, n dense.ID[store.PNode]) option.Option[shadowAt] {

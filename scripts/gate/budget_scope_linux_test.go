@@ -870,6 +870,46 @@ func TestStopStepCgroupWaitsForKernelPopulationZero(t *testing.T) {
 	}
 }
 
+// TestStepCgroupFinishRemovesEmptyChildCgroups plants the tree
+// scripts/bound/bound.sh leaves inside a step's cgroup (its leaf cgroup, and
+// a child of that when the leaf's wrapper was killed) and checks that a
+// step's finish removes every empty child cgroup, deepest first, so no empty
+// cgroup leaks until the outer scope ends. The fixture keeps real files
+// where cgroupfs keeps virtual control files, so the last os.Remove of the
+// step's own directory fails here as it would not in cgroupfs; the children
+// it removes must go.
+func TestStepCgroupFinishRemovesEmptyChildCgroups(t *testing.T) {
+	t.Parallel()
+	slice := t.TempDir()
+	step := filepath.Join(slice, "step-1")
+	leaf := filepath.Join(step, "ergo-bound-leaf")
+	child := filepath.Join(leaf, "bound-child")
+	if err := os.MkdirAll(child, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, step, "memory.events", "oom 0\noom_kill 0\n")
+	write(t, step, "cgroup.procs", "")
+	write(t, step, "cgroup.kill", "")
+	write(t, step, "cgroup.events", "populated 0\nfrozen 0\n")
+	handle, err := os.Open(step)
+	if err != nil {
+		t.Fatal(err)
+	}
+	watch := &scopeStep{
+		limiter: &scopeLimiter{budget: memoryBudget{step: 1 << 20, gate: 1 << 20}, dir: slice, steps: slice, slice: slice},
+		dir:     step,
+		handle:  handle,
+		gateOOM: -1,
+		hostOOM: -1,
+	}
+	watch.finish()
+	for _, dir := range []string{leaf, child} {
+		if _, err := os.Stat(dir); !os.IsNotExist(err) {
+			t.Errorf("finish left the empty child cgroup %s (stat: %v)", dir, err)
+		}
+	}
+}
+
 func TestStepCgroupPopulatedRequiresKernelField(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

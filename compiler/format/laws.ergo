@@ -112,6 +112,34 @@ func Comments(p syntax.Parsed) []string {
 	out
 }
 
+// WrittenFormsRoundTrip: a top-level rewrite law prints as its two
+// blocks joined by ==, a type set's terms keep their ~ and join with |,
+// and a Map's hashing (third type) argument prints, however the source
+// spaces them; every source law holds.
+law WrittenFormsRoundTrip(n int) {
+	let plain = []string{
+		"law Twice(n int) { n + n } == { 2 * n }\n",
+		"type Count { ~int | ~int64 }\n",
+		"type K[T] { ~int | pkg.T, Label() string }\n",
+		"type H { m Map[string, int, Fnv] }\n",
+	}
+	let tight = []string{
+		"law Twice(n int){n+n}=={2*n}\n",
+		"type Count{~int|~int64}\n",
+		"type K[T]{~int|pkg.T,Label() string}\n",
+		"type H{m Map[string,int,Fnv]}\n",
+	}
+	let src = if n%2 == 1 { tight } else { plain }
+	let mut ok = true
+	for i in 0..plain.Len() {
+		let got = Source(src[i], 0) catch { case SyntaxFailure | OutputLimit: return false }
+		if got != plain[i] || CheckLaws(src[i]) != "ok\n" {
+			ok = false
+		}
+	}
+	ok
+}
+
 // DocStringsRoundTrip: on a generated source with comments in every
 // placement a doc string can take (genDocSource), format.Source and the
 // canonical form each keep every comment group's text, its kind (a doc

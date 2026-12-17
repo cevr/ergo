@@ -172,7 +172,7 @@ func main() needs Console {
 	// writes the let mut it gets in place only when every run of the use
 	// runs the rebinding next. A break between them, a read between them
 	// and a use in a loop's condition with the rebinding after the loop
-	// each keep the copy (TestValueRuleMutants' switches kill-branch-blind,
+	// each keep the copy (the value rule's switches kill-branch-blind,
 	// kill-between-blind and kill-loop-blind).
 	{"PKbreak", `import go slices
 

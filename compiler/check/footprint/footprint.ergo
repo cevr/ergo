@@ -1,10 +1,12 @@
 import compiler/check/bind
 import compiler/check/expr
 import compiler/check/store
+import compiler/check/types
 import compiler/syntax
 import dense
 import option
 import slices
+import strings
 
 // Facts is each frame's footprint, a frame being one declaration of the
 // package with a body (expr.Pkg's Fns, by index): what its body runs when
@@ -14,12 +16,18 @@ import slices
 // and those of every frame it runs; it is opaque when it runs code whose
 // footprint is unknown here; it dies when it declares defects or runs a
 // frame that does. Only an empty footprint is purity: no capability and not opaque.
+// A frame's needs are the caps it exercises that no with binds around the
+// use, in its own body or on the call path to it: a with exercises what its
+// block calls (caps, as the Go checker's footprint.go keeps them) but the
+// frame's caller provides only its needs. Needs are each frame's own, the
+// least fixed point over the call edges, never joined over a component.
 type Facts {
 	comp     []int,
 	opaque   []bool,
 	dies     []bool,
 	capStart []int,
 	caps     []dense.ID[store.TKey],
+	need     [][]dense.ID[store.TKey],
 }
 
 // Empty is whether frame f runs nothing a footprint counts.
@@ -49,13 +57,104 @@ func Caps(fs Facts, f int) []dense.ID[store.TKey] {
 	fs.caps[fs.capStart[c]:fs.capStart[c+1]]
 }
 
+// Needs is the capabilities frame f exercises that no with binds around
+// their use, in f's body or on the call path from f to the frame that
+// uses them, each once: what a caller of f must provide. It is f's own,
+// not its component's: in recursive frames a with around one call masks
+// that call only.
+func Needs(fs Facts, f int) []dense.ID[store.TKey] {
+	if fs.comp[f] < 0 {
+		return []dense.ID[store.TKey]{}
+	}
+	fs.need[f]
+}
+
+// WithBlockMasksBoundCapability: a capability a with binds around every
+// use, a direct call of its operation or a call of a helper that uses it, is in
+// the frame's caps (it is exercised) and not in its needs; a use outside
+// the with, before or after it, keeps it in the needs, and a capability
+// no with binds is in both. Seed n picks the with's context (a literal, a
+// local let of one, a named context), the use inside (direct or through a
+// helper) and the use outside (none, before, after).
+law WithBlockMasksBoundCapability(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let form = m % 3
+	let viaHelper = m/3%2 == 1
+	let outside = m / 6 % 3
+	let mut src = "type Log { Put(s string) }\n\ntype Clock { Now() int }\n\ntype Quiet {} implements Log\n\nfunc Put(_ Quiet, s string) {}\n\nlet Ctx = context { Log: Quiet }\n\nfunc helper() needs Log {\n\tLog.Put(\"h\")\n}\n\nfunc clock() int needs Clock {\n\tClock.Now()\n}\n\nfunc f() needs Log | Clock {\n"
+	if outside == 1 {
+		src = src + "\tLog.Put(\"o\")\n"
+	}
+	src = src + "\tlet _ = Clock.Now()\n"
+	let operand = if form == 0 { "context { Log: Quiet }" } else if form == 1 { "c" } else { "Ctx" }
+	if form == 1 {
+		src = src + "\tlet c = context { Log: Quiet }\n"
+	}
+	let inside = if viaHelper { "helper()" } else { "Log.Put(\"x\")" }
+	src = src + "\twith " + operand + " {\n\t\t" + inside + "\n\t}\n"
+	if outside == 2 {
+		src = src + "\tLog.Put(\"o\")\n"
+	}
+	src = src + "}\n"
+	let (fs, k) = lawFacts(src)
+	let f = lawFn(k, "f")
+	let helper = lawFn(k, "helper")
+	let clock = lawFn(k, "clock")
+	if f < 0 || helper < 0 || clock < 0 || Caps(fs, helper).Len() != 1 || Caps(fs, clock).Len() != 1 {
+		return false
+	}
+	let log = Caps(fs, helper)[0]
+	let clk = Caps(fs, clock)[0]
+	let caps = Caps(fs, f)
+	let need = Needs(fs, f)
+	sameOneCap(Needs(fs, helper), Caps(fs, helper)) && slices.Contains(caps, log) && slices.Contains(caps, clk) && slices.Contains(need, clk) && slices.Contains(need, log) == (outside != 0)
+}
+
+// NeedsAreEachFramesOwnInARecursivePair: in two frames that call each
+// other, f binding a capability in a with around its call of g and g
+// using it and calling f back outside any with, the capability is in
+// g's needs and not in f's, while both exercise it (their component's caps). Seed n
+// picks f's context (a literal, a named one) and whether g calls f before
+// or after its use.
+law NeedsAreEachFramesOwnInARecursivePair(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let operand = if m%2 == 0 { "context { Log: Quiet }" } else { "Ctx" }
+	let back = "\tif n > 0 {\n\t\tf(n - 1)\n\t}\n"
+	let use = "\tLog.Put(\"g\")\n"
+	let body = if m/2%2 == 0 { back + use } else { use + back }
+	let src = "type Log { Put(s string) }\n\ntype Quiet {} implements Log\n\nfunc Put(_ Quiet, s string) {}\n\nlet Ctx = context { Log: Quiet }\n\nfunc f(n int) {\n\twith " + operand + " {\n\t\tg(n)\n\t}\n}\n\nfunc g(n int) needs Log {\n" + body + "}\n"
+	let (fs, k) = lawFacts(src)
+	let f = lawFn(k, "f")
+	let g = lawFn(k, "g")
+	if f < 0 || g < 0 {
+		return false
+	}
+	let gn = Needs(fs, g)
+	gn.Len() == 1 && Needs(fs, f).Len() == 0 && sameOneCap(Caps(fs, f), gn) && sameOneCap(Caps(fs, g), gn)
+}
+
+// graph is the call graph a walk builds: each frame's own caps, its own
+// needs (the caps no with around the use binds) and its edges, each edge
+// with the with scope it is made in (edgeScope, -1 outside every with).
+// A scope is the block of one with: what its operands bind by name
+// (scopeNames from scopeNameStart to scopeNameEnd), or everything left
+// (scopeAll: an operand whose context the walk does not resolve, D3), and
+// the scope around it (scopeParent).
 type graph {
-	edgeStart []int,
-	edges     []int,
-	capStart  []int,
-	caps      []dense.ID[store.TKey],
-	opaque    []bool,
-	dies      []bool,
+	edgeStart      []int,
+	edges          []int,
+	edgeScope      []int,
+	capStart       []int,
+	caps           []dense.ID[store.TKey],
+	needStart      []int,
+	needCaps       []dense.ID[store.TKey],
+	opaque         []bool,
+	dies           []bool,
+	scopeParent    []int,
+	scopeAll       []bool,
+	scopeNameStart []int,
+	scopeNameEnd   []int,
+	scopeNames     []string,
 }
 
 // Of is the footprint of every frame of the typed package k: each body
@@ -91,11 +190,12 @@ func Of(s store.Store, k expr.Pkg, t expr.Typer) Facts {
 		}
 	}
 	let n = k.Fns.Len()
-	let mut g = graph{edgeStart: slices.WithCapacity[int](n + 1), edges: []int{}, capStart: slices.WithCapacity[int](n + 1), caps: []dense.ID[store.TKey]{}, opaque: slices.WithCapacity[bool](n), dies: slices.WithCapacity[bool](n)}
+	let mut g = graph{edgeStart: slices.WithCapacity[int](n + 1), edges: []int{}, edgeScope: []int{}, capStart: slices.WithCapacity[int](n + 1), caps: []dense.ID[store.TKey]{}, needStart: slices.WithCapacity[int](n + 1), needCaps: []dense.ID[store.TKey]{}, opaque: slices.WithCapacity[bool](n), dies: slices.WithCapacity[bool](n), scopeParent: []int{}, scopeAll: []bool{}, scopeNameStart: []int{}, scopeNameEnd: []int{}, scopeNames: []string{}}
 	let mut work = []uint32{}
 	for f in k.Fns {
 		g.edgeStart = g.edgeStart.Append(g.edges.Len())
 		g.capStart = g.capStart.Append(g.caps.Len())
+		g.needStart = g.needStart.Append(g.needCaps.Len())
 		g.opaque = g.opaque.Append(false)
 		let p = k.Parsed[f.File]
 		g.dies = g.dies.Append(declaresDefects(p, f.Decl))
@@ -112,7 +212,171 @@ func Of(s store.Store, k expr.Pkg, t expr.Typer) Facts {
 	}
 	g.edgeStart = g.edgeStart.Append(g.edges.Len())
 	g.capStart = g.capStart.Append(g.caps.Len())
-	solve(g)
+	g.needStart = g.needStart.Append(g.needCaps.Len())
+	solve(g, s, k)
+}
+
+// lawFacts is Of's answer for the one-file package src, with the package
+// it read.
+func lawFacts(src string) (Facts, expr.Pkg) {
+	let files = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = expr.Check(&s, k)
+	(Of(s, k, t), k)
+}
+
+// lawFn is the index in k.Fns of the function named name, -1 for none.
+func lawFn(k expr.Pkg, name string) int {
+	for i in 0..k.Fns.Len() {
+		let f = k.Fns[i]
+		if syntax.NameText(k.Parsed[f.File], f.Name) == name {
+			return i
+		}
+	}
+	-1
+}
+
+// sameOneCap is whether a and b are each the same one capability: a
+// frame's footprint holds it exactly once, and both frames hold it.
+func sameOneCap(a []dense.ID[store.TKey], b []dense.ID[store.TKey]) bool {
+	a.Len() == 1 && b.Len() == 1 && a[0] == b[0]
+}
+
+// CapsAreTheFramesOwnAndThoseOfItsCallees: calling a capability's
+// operation puts that capability in the frame's footprint, and a caller's
+// footprint is its own capabilities and every cap of the frames it runs,
+// each once. Seed n picks the chain's length and whether its middle frames
+// charge a capability of their own.
+law CapsAreTheFramesOwnAndThoseOfItsCallees(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let depth = m%3 + 2
+	let middle = m/3%2 == 0
+	let mut src = "type Log { Put(s string) }\n\ntype Clock { Now() int }\n\n"
+	for i in 0..depth {
+		src = src + "func f\(i)() needs Log | Clock {\n"
+		if i == 0 {
+			src = src + "\tLog.Put(\"x\")\n"
+		} else if i < depth-1 && middle {
+			src = src + "\tlet _ = Clock.Now()\n"
+		}
+		if i < depth-1 {
+			src = src + "\tf\(i + 1)()\n"
+		} else {
+			src = src + "\tlet _ = Clock.Now()\n"
+		}
+		src = src + "}\n\n"
+	}
+	let (fs, k) = lawFacts(src)
+	let mut ids = []int{}
+	let mut found = true
+	for i in 0..depth {
+		ids = ids.Append(lawFn(k, "f\(i)"))
+		found = found && ids[i] >= 0
+	}
+	if !found {
+		false
+	} else {
+		let tailCaps = Caps(fs, ids[depth-1])
+		if tailCaps.Len() != 1 {
+			false
+		} else {
+			let tailCap = tailCaps[0]
+			let mut every = true
+			for i in 1..depth {
+				every = every && sameOneCap(Caps(fs, ids[i]), tailCaps)
+			}
+			let own = Caps(fs, ids[0])
+			every && !Empty(fs, ids[0]) && own.Len() == 2 && own[0] != own[1] && (own[0] == tailCap || own[1] == tailCap)
+		}
+	}
+}
+
+// MutuallyRecursiveFramesReadOneFootprint: frames that call each other are one
+// component and read one footprint, so a capability any member charges is
+// in every member's footprint once and a capability none charges is in no
+// member's. Seed n picks the cycle's length and which member charges which
+// capability.
+law MutuallyRecursiveFramesReadOneFootprint(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let k = m%4 + 2
+	let mut src = "type Log { Put(s string) }\n\ntype Clock { Now() int }\n\n"
+	for i in 0..k {
+		let next = (i + 1) % k
+		src = src + "func f\(i)() needs Log | Clock {\n"
+		if i%2 == 0 {
+			src = src + "\tlet _ = Clock.Now()\n"
+		} else {
+			src = src + "\tLog.Put(\"x\")\n"
+		}
+		src = src + "\tf\(next)()\n}\n\n"
+	}
+	let (fs, kp) = lawFacts(src)
+	let mut ids = []int{}
+	let mut found = true
+	for i in 0..k {
+		ids = ids.Append(lawFn(kp, "f\(i)"))
+		found = found && ids[i] >= 0
+	}
+	if !found {
+		false
+	} else {
+		let head = Caps(fs, ids[0])
+		let mut ok = head.Len() == 2 && head[0] != head[1] && !Empty(fs, ids[0])
+		for i in 1..k {
+			let ci = Caps(fs, ids[i])
+			ok = ok && ci.Len() == 2 && slices.Contains(ci, head[0]) && slices.Contains(ci, head[1]) && !Empty(fs, ids[i])
+		}
+		ok
+	}
+}
+
+// UnknownCodeMakesTheFramesThatRunItOpaque: a body that calls code whose
+// footprint is unknown (here a value of a function type) is opaque, and so
+// is every frame that runs one; a frame that runs only declared frames with
+// a body is neither. Seed n picks the chain's length.
+law UnknownCodeMakesTheFramesThatRunItOpaque(n int) {
+	let depth = (n%3+3)%3 + 1
+	let mut src = "func plain() int {\n\t1\n}\n\nfunc unknown() int {\n\tlet g = func() int { 1 }\n\tg()\n}\n\nfunc known() int {\n\tplain()\n}\n\n"
+	for i in 0..depth {
+		let prev = i - 1
+		let call = if i == 0 { "unknown()" } else { "f\(prev)()" }
+		src = src + "func f\(i)() int {\n\t" + call + "\n}\n\n"
+	}
+	let (fs, k) = lawFacts(src)
+	let unknown = lawFn(k, "unknown")
+	let plain = lawFn(k, "plain")
+	let known = lawFn(k, "known")
+	let mut ok = unknown >= 0 && plain >= 0 && known >= 0 && Opaque(fs, unknown) && !Empty(fs, unknown)
+	for i in 0..depth {
+		let fi = lawFn(k, "f\(i)")
+		ok = ok && fi >= 0 && Opaque(fs, fi) && !Empty(fs, fi)
+	}
+	ok && !Opaque(fs, plain) && Empty(fs, plain) && !Opaque(fs, known) && Empty(fs, known)
+}
+
+// DeclaredDefectsAndTheFramesThatRunThemDie: a frame that declares defects
+// dies, and so does a frame that runs one; a frame that declares none and
+// runs none does not. Seed n picks the chain's length.
+law DeclaredDefectsAndTheFramesThatRunThemDie(n int) {
+	let depth = (n%3+3)%3 + 1
+	let mut src = "type Bad { msg string }\n\nfunc must(x int) int defects {\n\tif x < 0 {\n\t\tdie Bad{msg: \"neg\"}\n\t}\n\tx\n}\n\nfunc plain(x int) int {\n\tx\n}\n\n"
+	for i in 0..depth {
+		let prev = i - 1
+		let call = if i == 0 { "must(x)" } else { "f\(prev)(x)" }
+		src = src + "func f\(i)(x int) int defects {\n\t" + call + "\n}\n\n"
+	}
+	let (fs, k) = lawFacts(src)
+	let must = lawFn(k, "must")
+	let plain = lawFn(k, "plain")
+	let mut ok = must >= 0 && plain >= 0 && Dies(fs, must)
+	for i in 0..depth {
+		let fi = lawFn(k, "f\(i)")
+		ok = ok && fi >= 0 && Dies(fs, fi)
+	}
+	ok && !Dies(fs, plain)
 }
 
 func declaresDefects(p syntax.Parsed, decl dense.ID[syntax.Node]) bool {
@@ -154,12 +418,27 @@ func walk(g mut graph, s store.Store, k expr.Pkg, typed dense.Col[store.PNode, b
 	let tr = k.Parsed[file].Tree
 	let me = g.opaque.Len() - 1
 	let mut stack = work0[0:0].Append(uint32(dense.Index(b)))
+	let mut scopes = []int{-1}
 	for stack.Len() > 0 {
 		let x = syntax.NodeAt(tr, int(stack[stack.Len()-1]))
+		let sc = scopes[scopes.Len()-1]
 		stack = stack[0 : stack.Len()-1]
+		scopes = scopes[0 : scopes.Len()-1]
 		let kind = syntax.KindOf(tr, x)
+		let from = stack.Len()
+		let mut inner = -1
+		let mut block = -1
 		if kind == syntax.KCallExpr {
-			call(g, s, k, typed, capOf, file, x, me)
+			call(g, s, k, typed, capOf, file, x, me, sc)
+			let c = syntax.CallExprOf(tr, x)
+			match dense.Unpack(c.Trailing) {
+			case option.Some{Value: t}:
+				if isWith(k.Parsed[file], c) {
+					inner = withScope(g, k, file, c, sc)
+					block = dense.Index(t)
+				}
+			case option.None:
+			}
 		} else if kind == syntax.KRangeStmt {
 			if seqRange(s, k, types, file, syntax.RangeStmtOf(tr, x).X) {
 				g.opaque[me] = true
@@ -168,11 +447,212 @@ func walk(g mut graph, s store.Store, k expr.Pkg, typed dense.Col[store.PNode, b
 			g.opaque[me] = true
 		}
 		stack = syntax.Children(tr, x, stack)
+		for i in from..stack.Len() {
+			scopes = scopes.Append(if int(stack[i]) == block { inner } else { sc })
+		}
 	}
 	stack
 }
 
-func call(g mut graph, s store.Store, k expr.Pkg, typed dense.Col[store.PNode, bool], capOf dense.Col[store.PNode, dense.Opt[store.TKey]], file int, x dense.ID[syntax.Node], me int) {
+// isWith is whether the call c, in p, is a with: its function the name
+// with (the builtin; a with block's operands bind its block's caps).
+func isWith(p syntax.Parsed, c syntax.CallExpr) bool {
+	let f = unparen(p.Tree, c.Fun)
+	syntax.KindOf(p.Tree, f) == syntax.KIdent && syntax.NameText(p, f) == "with"
+}
+
+// withScope adds the scope of the with c's block, inside scope sc: the
+// names its operands bind, or everything when an operand's context is
+// not one the walk resolves (a context value: D3).
+func withScope(g mut graph, k expr.Pkg, file int, c syntax.CallExpr, sc int) int {
+	let p = k.Parsed[file]
+	let at = g.scopeParent.Len()
+	g.scopeParent = g.scopeParent.Append(sc)
+	g.scopeNameStart = g.scopeNameStart.Append(g.scopeNames.Len())
+	let mut all = false
+	for i in 0..syntax.Len(c.Args) {
+		match operandNames(k, file, syntax.Item(p.Tree, c.Args, i)) {
+		case option.Some{Value: ns}:
+			for nm in ns {
+				g.scopeNames = g.scopeNames.Append(nm)
+			}
+		case option.None:
+			all = true
+		}
+	}
+	g.scopeAll = g.scopeAll.Append(all)
+	g.scopeNameEnd = g.scopeNameEnd.Append(g.scopeNames.Len())
+	at
+}
+
+// masked is whether a with of scope sc or around it binds the capability
+// named name.
+func masked(g graph, sc int, name string) bool {
+	let mut at = sc
+	for at >= 0 {
+		if g.scopeAll[at] || slices.Contains(g.scopeNames[g.scopeNameStart[at]:g.scopeNameEnd[at]], name) {
+			return true
+		}
+		at = g.scopeParent[at]
+	}
+	false
+}
+
+// capName is the name a context entry binds the capability op by: the
+// last name of its text, without its type arguments (rows' capName).
+func capName(s store.Store, k expr.Pkg, op dense.ID[store.TKey]) string {
+	let t = types.RowText(s, types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}, []dense.ID[store.TKey]{op})
+	lastName(t)
+}
+
+func lastName(text string) string {
+	let mut t = text
+	let b = strings.Index(t, "[")
+	if b >= 0 {
+		t = t[0:b]
+	}
+	let dot = strings.LastIndex(t, ".")
+	if dot >= 0 { t[dot+1 : t.Len()] } else { t }
+}
+
+// operandNames is the names of the capabilities the with operand a, in
+// file, binds: a context literal's, a local let's context literal's, or
+// a named context's of the package or of an import, or none for a
+// context the walk does not resolve (rows' operandBinds, by name only).
+func operandNames(k expr.Pkg, file int, a dense.ID[syntax.Node]) option.Option[[]string] {
+	let p = k.Parsed[file]
+	let mut x = unparen(p.Tree, a)
+	if syntax.KindOf(p.Tree, x) == syntax.KTryExpr {
+		x = unparen(p.Tree, syntax.TryExprOf(p.Tree, x).X)
+	}
+	let kind = syntax.KindOf(p.Tree, x)
+	if kind == syntax.KContextLit {
+		return bodyNames(k, p, syntax.ContextLitOf(p.Tree, x).Body, 0)
+	}
+	if kind == syntax.KIdent {
+		match localContext(k, file, x) {
+		case option.Some{Value: lit}:
+			return bodyNames(k, p, syntax.ContextLitOf(p.Tree, lit).Body, 0)
+		case option.None:
+		}
+		return declNames(k, types.NameText(p, x), 0)
+	}
+	if kind == syntax.KSelectorExpr {
+		return selectorNames(k, p, x, 0)
+	}
+	option.None
+}
+
+// selectorNames is the names the context an import's selector x names binds.
+func selectorNames(k expr.Pkg, p syntax.Parsed, x dense.ID[syntax.Node], depth int) option.Option[[]string] {
+	let sel = syntax.SelectorExprOf(p.Tree, x)
+	if syntax.KindOf(p.Tree, sel.X) != syntax.KIdent {
+		return option.None
+	}
+	let path = types.ImportPath(p, types.NameText(p, sel.X))
+	for d in k.Deps {
+		if d.Path == path {
+			return declNames(d.K, types.NameText(p, sel.Sel), depth+1)
+		}
+	}
+	option.None
+}
+
+// localContext is the context literal the local let the identifier a
+// names is bound to.
+func localContext(k expr.Pkg, file int, a dense.ID[syntax.Node]) option.Option[dense.ID[syntax.Node]] {
+	match bind.ResolutionOf(k.U, k.Ps, bind.PNodeOf(k.Ps, file, a)) {
+	case bind.Declared as d:
+		match dense.Unpack(bind.ParentOf(k.Ps, d.At)) {
+		case option.Some{Value: up}:
+			let (f, row) = bind.RowOf(k.Ps, up)
+			if f != file {
+				return option.None
+			}
+			let q = k.Parsed[f]
+			match syntax.ViewOf(q.Tree, syntax.NodeAt(q.Tree, row)) {
+			case syntax.VarSpec as sp:
+				match dense.Unpack(sp.Value) {
+				case option.Some{Value: v}:
+					if syntax.KindOf(q.Tree, v) == syntax.KContextLit { option.Some{Value: v} } else { option.None }
+				case option.None:
+					option.None
+				}
+			case _:
+				option.None
+			}
+		case option.None:
+			option.None
+		}
+	case _:
+		option.None
+	}
+}
+
+// declNames is the names the context named name that k declares binds.
+func declNames(k expr.Pkg, name string, depth int) option.Option[[]string] {
+	for p in k.Parsed {
+		if p.Failed {
+			continue
+		}
+		match syntax.ViewOf(p.Tree, syntax.Root(p.Tree)) {
+		case syntax.File as root:
+			for i in 0..syntax.Len(root.Decls) {
+				match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, root.Decls, i)) {
+				case syntax.ContextDecl as cd:
+					if types.NameText(p, cd.Name) == name {
+						return bodyNames(k, p, cd.Body, depth)
+					}
+				case _:
+				}
+			}
+		case _:
+		}
+	}
+	option.None
+}
+
+// bodyNames is the names the context body b binds: each entry's keys and
+// each embedded context's names (Context 7).
+func bodyNames(k expr.Pkg, p syntax.Parsed, b dense.ID[syntax.Node], depth int) option.Option[[]string] {
+	if depth > 16 {
+		return option.None
+	}
+	let mut out = []string{}
+	match syntax.ViewOf(p.Tree, b) {
+	case syntax.ContextBody as cb:
+		for i in 0..syntax.Len(cb.Entries) {
+			match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, cb.Entries, i)) {
+			case syntax.ContextEntry as e:
+				match dense.Unpack(e.Value) {
+				case option.Some:
+					let mut keys = []dense.ID[syntax.Node]{e.Key}
+					for j in 0..syntax.Len(e.Keys) {
+						keys = keys.Append(syntax.Item(p.Tree, e.Keys, j))
+					}
+					for kn in keys {
+						out = out.Append(lastName(syntax.SourceOf(p)[syntax.NodePos(p, kn):syntax.NodeEnd(p, kn)]))
+					}
+				case option.None:
+					let kind = syntax.KindOf(p.Tree, e.Key)
+					let embedded = if kind == syntax.KIdent { declNames(k, types.NameText(p, e.Key), depth+1) } else if kind == syntax.KSelectorExpr { selectorNames(k, p, e.Key, depth) } else { option.None }
+					match embedded {
+					case option.Some{Value: ns}:
+						out = out.Concat(ns)
+					case option.None:
+						return option.None
+					}
+				}
+			case _:
+			}
+		}
+	case _:
+		return option.None
+	}
+	option.Some{Value: out}
+}
+
+func call(g mut graph, s store.Store, k expr.Pkg, typed dense.Col[store.PNode, bool], capOf dense.Col[store.PNode, dense.Opt[store.TKey]], file int, x dense.ID[syntax.Node], me int, sc int) {
 	let tr = k.Parsed[file].Tree
 	let c = syntax.CallExprOf(tr, x)
 	if c.Trailing != dense.NoID[syntax.Node]() {
@@ -187,6 +667,9 @@ func call(g mut graph, s store.Store, k expr.Pkg, typed dense.Col[store.PNode, b
 				if !slices.Contains(g.caps[g.capStart[me]:g.caps.Len()], op) {
 					g.caps = g.caps.Append(op)
 				}
+				if !slices.Contains(g.needCaps[g.needStart[me]:g.needCaps.Len()], op) && (sc < 0 || !masked(*g, sc, capName(s, k, op))) {
+					g.needCaps = g.needCaps.Append(op)
+				}
 			} else {
 				g.opaque[me] = true
 			}
@@ -200,6 +683,7 @@ func call(g mut graph, s store.Store, k expr.Pkg, typed dense.Col[store.PNode, b
 		return
 	}
 	g.edges = g.edges.Append(j)
+	g.edgeScope = g.edgeScope.Append(sc)
 }
 
 func seqRange(s store.Store, k expr.Pkg, types dense.Col[store.PNode, dense.Opt[store.TKey]], file int, x dense.ID[syntax.Node]) bool {
@@ -223,9 +707,9 @@ func seqRange(s store.Store, k expr.Pkg, types dense.Col[store.PNode, dense.Opt[
 
 type tarjan { index []int, low []int, on []bool, stack []int, next int, calls []int, at []int }
 
-func solve(g graph) Facts {
+func solve(g graph, s store.Store, k expr.Pkg) Facts {
 	let n = g.opaque.Len()
-	let mut fs = Facts{comp: slices.Repeat([]int{-1}, n), opaque: []bool{}, dies: []bool{}, capStart: []int{0}, caps: []dense.ID[store.TKey]{}}
+	let mut fs = Facts{comp: slices.Repeat([]int{-1}, n), opaque: []bool{}, dies: []bool{}, capStart: []int{0}, caps: []dense.ID[store.TKey]{}, need: slices.Repeat([][]dense.ID[store.TKey]{[]dense.ID[store.TKey]{}}, n)}
 	let mut tj = tarjan{index: slices.Repeat([]int{-1}, n), low: slices.Repeat([]int{0}, n), on: slices.Repeat([]bool{false}, n), stack: []int{}, next: 0, calls: []int{}, at: []int{}}
 	for root in 0..n {
 		if tj.index[root] >= 0 {
@@ -256,7 +740,7 @@ func solve(g graph) Facts {
 				}
 			}
 			if tj.low[v] == tj.index[v] {
-				component(&fs, &tj, g, v)
+				component(&fs, &tj, g, s, k, v)
 			}
 		}
 	}
@@ -273,7 +757,7 @@ func enter(tj mut tarjan, g graph, v int) {
 	tj.at = tj.at.Append(g.edgeStart[v])
 }
 
-func component(fs mut Facts, tj mut tarjan, g graph, root int) {
+func component(fs mut Facts, tj mut tarjan, g graph, s store.Store, k expr.Pkg, root int) {
 	let c = fs.opaque.Len()
 	let mut top = tj.stack.Len()
 	for {
@@ -315,4 +799,31 @@ func component(fs mut Facts, tj mut tarjan, g graph, root int) {
 	fs.opaque = fs.opaque.Append(opaque)
 	fs.dies = fs.dies.Append(dies)
 	fs.capStart = fs.capStart.Append(fs.caps.Len())
+	solveNeeds(fs, g, s, k, members)
+}
+
+// solveNeeds solves the needs of a component's members, each its own: its own
+// uses no with around them binds, and over each call edge the callee's
+// needs the edge's with scope does not bind, iterated to the least fixed
+// point (callees outside the component are solved already).
+func solveNeeds(fs mut Facts, g graph, s store.Store, k expr.Pkg, members []int) {
+	for w in members {
+		fs.need[w] = []dense.ID[store.TKey]{}.Concat(g.needCaps[g.needStart[w]:g.needStart[w+1]])
+	}
+	let mut changed = true
+	for changed {
+		changed = false
+		for w in members {
+			for e in g.edgeStart[w]..g.edgeStart[w+1] {
+				let d = g.edges[e]
+				let sc = g.edgeScope[e]
+				for x in fs.need[d] {
+					if !slices.Contains(fs.need[w], x) && (sc < 0 || !masked(g, sc, capName(s, k, x))) {
+						fs.need[w] = fs.need[w].Append(x)
+						changed = true
+					}
+				}
+			}
+		}
+	}
 }

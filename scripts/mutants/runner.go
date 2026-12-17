@@ -24,6 +24,9 @@ import (
 
 	"github.com/cevr/ergo/internal/proclimit"
 	"github.com/cevr/ergo/internal/schemata"
+	"github.com/cevr/ergo/internal/stage0/build"
+	"github.com/cevr/ergo/internal/toolchain"
+	"github.com/cevr/ergo/scripts/bound"
 	"github.com/cevr/ergo/scripts/mutants/suitename"
 )
 
@@ -86,6 +89,12 @@ type Config struct {
 	KillSets bool
 	// Builds, when set, counts the run's suite builds.
 	Builds *Builds
+	// GoCacheMax is the byte ceiling of the runner's private Go build
+	// cache: after a mutant finishes, a cache larger than this rotates
+	// to a fresh directory (0: no ceiling). GoCacheKeep keeps the cache
+	// directory after the engine closes (default: removed).
+	GoCacheMax  uint64
+	GoCacheKeep bool
 }
 
 // SourceCheck validates the mutants of one kind of source file. A mutated
@@ -142,10 +151,15 @@ type Suite struct {
 	// checkout's packages, which another module cannot cover, so only its
 	// named tests judge a mutant (killerIDs).
 	Module string
-	// Commands, set for the suite named command alone, are the ledgers'
-	// commands by name (Ledger.Commands): its tests, which run only where
-	// a row names them.
+	// Commands are the words of each test of a suite whose tests run
+	// only where a row names them: the ledgers' commands by name
+	// (Ledger.Commands) for the suite named command, the make targets
+	// (makeWords), and a std package's Ergo tests and laws (stdWords).
 	Commands map[string][]string
+	// ErgoTest, set for a std package's suite, says its tests are ergo
+	// test runs: one started its test when its summary counts a run
+	// (startLine).
+	ErgoTest bool
 	// Scoped, set for the make suite, runs each test in a memory scope
 	// rather than under RLIMIT_DATA (execTest).
 	Scoped bool
@@ -185,6 +199,21 @@ const commandSuite = "command"
 // make -C DIR TARGET in the copy, in a scope (Suite.Scoped).
 const makeSuite = "make"
 
+// stdWords are the words of test of the std package dir (std/PKG): ergo
+// test in the std module on the package, selected to the test, the law
+// L for law:L (--law), else the Ergo test NAME alone (-k ^NAME$), as
+// scripts/ergotests asks ergo of a compiler package's law. --fresh:
+// without it a pass ergo kept in the tree's cache could answer for the
+// law on a mutated tree whose input key misses the mutant (the schemata
+// tree's ERGO_MUTANT).
+func stdWords(dir, test string) []string {
+	sel := []string{"-k", "^" + regexp.QuoteMeta(test) + "$"}
+	if law, ok := strings.CutPrefix(test, "law:"); ok {
+		sel = []string{"--law", law}
+	}
+	return append(append([]string{"{bin:ergo}", "test", "--fresh"}, sel...), "{root}/"+dir)
+}
+
 // makeWords are the words of the make suite's test DIR:TARGET.
 func makeWords(test string) []string {
 	dir, target, _ := strings.Cut(test, ":")
@@ -213,14 +242,18 @@ func makeTarget(root, test string) string {
 	return "no Makefile in " + dir
 }
 
-// scopeWords bound a scoped suite's command: a cgroup scope whose memory
-// the kernel caps at limit, swap off, where systemd-run is on PATH; else
-// none, and the command runs under RLIMIT_DATA as every other child.
-func scopeWords(limit uint64, env []string) []string {
-	if limit == 0 || lookPathIn("systemd-run", env) == "systemd-run" {
+// scopeWords bound a scoped suite's command on Linux: bound.sh's text
+// (package bound) runs it in a cgroup whose memory the kernel caps at
+// limit, swap off: a user-manager scope where the child's environment
+// reaches the user manager, else a child cgroup of the runner's own (a gate
+// step gives no XDG_RUNTIME_DIR, and its cgroup is the runner's to write);
+// with neither it fails, and the suite's rows are unjudged. Elsewhere none,
+// and the command runs under RLIMIT_DATA as every other child.
+func scopeWords(limit uint64, _ []string) []string {
+	if limit == 0 || runtime.GOOS != "linux" {
 		return nil
 	}
-	return []string{"systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=" + strconv.FormatUint(limit, 10), "-p", "MemorySwapMax=0", "--"}
+	return []string{"sh", "-c", bound.Script, "bound.sh", "run", strconv.FormatUint(limit, 10), "--"}
 }
 
 // Deadlines of the mutant pass, derived from the coverage pass: a child may
@@ -289,6 +322,7 @@ func Run(ctx context.Context, cfg Config, jobs []Job) ([]Result, *coverage, erro
 	if err != nil {
 		return nil, nil, err
 	}
+	defer e.rotateGoCacheClose()
 	var ledgers []string
 	for _, j := range jobs {
 		ledgers = append(ledgers, j.Path)
@@ -311,15 +345,21 @@ func Measure(ctx context.Context, cfg Config, jobs []Job) (*coverage, error) {
 	if err != nil {
 		return nil, err
 	}
+	defer e.rotateGoCacheClose()
 	return e.cov, nil
 }
 
 // covered is the engine of the jobs with its coverage prepared.
-func covered(ctx context.Context, cfg Config, jobs []Job) (*engine, error) {
+func covered(ctx context.Context, cfg Config, jobs []Job) (_ *engine, err error) {
 	e, err := newEngine(cfg)
 	if err != nil {
 		return nil, err
 	}
+	defer func() {
+		if err != nil {
+			_ = e.rotateGoCacheClose()
+		}
+	}()
 	var ledgers []string
 	for _, j := range jobs {
 		ledgers = append(ledgers, j.Path)
@@ -354,11 +394,15 @@ type engine struct {
 	// enabled (prepareSchemata), the same program, which judges the rows
 	// the tree holds. A row on the isolated path still runs its tests'
 	// baselines on the unmutated tree first (judgeAll).
-	plainBase map[string]bool
-	buildMu   sync.Mutex
-	builds    map[string]float64
-	workers   []*worker
-	schema    *schemaTree
+	plainBase   map[string]bool
+	buildMu     sync.Mutex
+	builds      map[string]float64
+	workers     []*worker
+	schema      *schemaTree
+	goCacheMu   sync.RWMutex
+	goCacheRoot string
+	goCachePath string
+	goCacheGen  int
 }
 
 type plainBuild struct {
@@ -430,7 +474,108 @@ func newEngine(cfg Config) (*engine, error) {
 			e.goRoot = strings.TrimSpace(string(out))
 		}
 	}
-	return e, os.MkdirAll(cfg.Work, 0o755)
+	if err := os.MkdirAll(cfg.Work, 0o755); err != nil {
+		return nil, err
+	}
+	e.goCacheRoot = filepath.Join(cfg.Work, "gocache")
+	e.goCachePath = filepath.Join(e.goCacheRoot, "current")
+	if err := os.MkdirAll(e.goCacheRoot, 0o755); err != nil {
+		return nil, err
+	}
+	e.goCacheMu.Lock()
+	err = e.rotateGoCache()
+	e.goCacheMu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	return e, nil
+}
+
+// rotateGoCache swaps the private GOCACHE to a fresh empty sibling
+// directory and removes the old one. The current path is a symbolic link
+// renamed over atomically, so every child gets a fresh target on its next
+// start without a gap. The caller holds goCacheMu for writing.
+func (e *engine) rotateGoCache() error {
+	next := filepath.Join(e.goCacheRoot, "gen-"+strconv.Itoa(e.goCacheGen))
+	e.goCacheGen++
+	if err := os.MkdirAll(next, 0o755); err != nil {
+		return err
+	}
+	tmp := filepath.Join(e.goCacheRoot, ".current-"+strconv.Itoa(e.goCacheGen))
+	_ = os.Remove(tmp)
+	if err := os.Symlink(filepath.Base(next), tmp); err != nil {
+		return err
+	}
+	old, oldErr := os.Readlink(e.goCachePath)
+	if err := os.Rename(tmp, e.goCachePath); err != nil {
+		_ = os.Remove(tmp)
+		_ = os.RemoveAll(next)
+		return err
+	}
+	if oldErr == nil {
+		if err := os.RemoveAll(filepath.Join(e.goCacheRoot, old)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// rotateGoCacheIfOver rotates the private GOCACHE once its bytes exceed
+// GoCacheMax. It runs after a mutant finishes, while no child is using an
+// old directory: execution holds goCacheMu for reading, so the swap waits
+// for running children and the old directory is not removed under them.
+func (e *engine) rotateGoCacheIfOver() {
+	if e.goCacheRoot == "" || e.cfg.GoCacheMax == 0 {
+		return
+	}
+	e.goCacheMu.RLock()
+	n, err := goCacheBytes(e.goCachePath)
+	e.goCacheMu.RUnlock()
+	if err != nil || n <= e.cfg.GoCacheMax {
+		return
+	}
+	e.goCacheMu.Lock()
+	defer e.goCacheMu.Unlock()
+	if err := e.rotateGoCache(); err != nil {
+		e.logf("gocache: rotate: %v", err)
+	}
+}
+
+// rotateGoCacheClose removes the private GOCACHE root at engine close,
+// unless -gocache-keep asked to keep it.
+func (e *engine) rotateGoCacheClose() error {
+	if e.goCacheRoot == "" || e.cfg.GoCacheKeep {
+		return nil
+	}
+	e.goCacheMu.Lock()
+	defer e.goCacheMu.Unlock()
+	err := os.RemoveAll(e.goCacheRoot)
+	e.goCacheRoot = ""
+	return err
+}
+
+// goCacheBytes is the total size of the regular files under dir, with a
+// symbolic link dir resolved to its target.
+func goCacheBytes(dir string) (uint64, error) {
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = resolved
+	}
+	var total uint64
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		total += uint64(info.Size())
+		return nil
+	})
+	return total, err
 }
 
 func inside(path, dir string) bool {
@@ -640,8 +785,9 @@ func firstDiff(want, got []byte, err error) string {
 }
 
 // env is the environment of every child: the runner's own, with the
-// thread share, and extra. GOFLAGS is empty: a go command's default -p is
-// GOMAXPROCS, and a set GOFLAGS makes ergo build refuse its direct path,
+// thread share, the runner's program memory bound, and extra. GOFLAGS is
+// empty: a go command's default -p is GOMAXPROCS, and a set GOFLAGS makes
+// ergo build refuse its direct path,
 // which failed the cmd/ergo tests that require it on the unmutated tree
 // (FT11b: TestDirectBuildStartsNoGoCommand, TestBuildGoesThroughIR). The
 // module's toolchain is first on PATH, as go test puts it: a test binary
@@ -650,11 +796,14 @@ func firstDiff(want, got []byte, err error) string {
 // port of the IR compiler patch"), so opt9-fail-around-noresult was
 // unjudged (GT-BOUND).
 func (e *engine) env(extra ...string) []string {
+	explicitGoCache := slices.ContainsFunc(extra, func(kv string) bool { return strings.HasPrefix(kv, goCacheVariable+"=") })
 	var out []string
 	for _, kv := range os.Environ() {
 		name, value, _ := strings.Cut(kv, "=")
 		switch name {
-		case "GOCOVERDIR", "GOMAXPROCS", "GOFLAGS", "GOWORK", MutantVariable, schemata.TraceEnv, schemata.SpecEnv, coverGoVariable, embedObserveVariable:
+		case "GOCACHE":
+			continue
+		case "GOCOVERDIR", "GOMAXPROCS", "GOFLAGS", "GOWORK", MutantVariable, schemata.TraceEnv, schemata.SpecEnv, coverGoVariable, embedObserveVariable, proclimit.Variable:
 			continue
 		case "PATH":
 			if e.goRoot != "" {
@@ -669,8 +818,15 @@ func (e *engine) env(extra ...string) []string {
 		out = append(out, kv)
 	}
 	procs := strconv.Itoa(e.cfg.Procs)
+	// The children's program bound is the runner's own: a test that starts a
+	// program (internal/selfhostcheck's runDump) reads it, and 0 is no limit,
+	// as -memory 0 is.
 	out = append(out, "GOMAXPROCS="+procs, "GOWORK=off")
+	out = append(out, proclimit.Variable+"="+strconv.FormatUint(e.cfg.Memory, 10))
 	out = append(out, noMaintenance...)
+	if e.goCachePath != "" && !explicitGoCache {
+		out = append(out, goCacheVariable+"="+e.goCachePath)
+	}
 	return append(out, extra...)
 }
 
@@ -712,6 +868,29 @@ func goCommand() string {
 	return "go"
 }
 
+// callerToolchainGo is the go command a command suite's ergo CLI builds
+// with, when neither its ledger nor the caller names ERGO_GO: the caller's
+// own toolchain, read from the caller's emission cache (ERGO_CACHE, else
+// build.DefaultRoot), when its managed release is installed there; else the
+// go this runner runs (goCommand). A command suite gets a fresh ERGO_CACHE
+// under the worker's bin (argv), where no managed release lives, so left
+// without ERGO_GO the stage-0 ergo it starts downloads go1.27.4 under the
+// run's memory bound and the row is unjudged (RECEIPT-LAW, wf10).
+func callerToolchainGo() string {
+	cache := os.Getenv(ergoCacheVariable)
+	if cache == "" {
+		root, err := build.DefaultRoot()
+		if err != nil {
+			return goCommand()
+		}
+		cache = root
+	}
+	if t, installed := toolchain.Status(os.Getenv, cache); installed {
+		return t.Go
+	}
+	return goCommand()
+}
+
 // goEnviron is this process's environment without GOROOT, for the go
 // commands the runner starts itself: goCommand finds its own root, and an
 // inherited GOROOT of another toolchain would make it refuse to run (as
@@ -747,7 +926,7 @@ func lookPathIn(name string, env []string) string {
 // exec runs argv in dir as the leader of its own process group, under the
 // memory limit and the deadline, and stops the whole group when it ends.
 func (e *engine) exec(ctx context.Context, dir string, argv, env []string, deadline time.Duration) outcome {
-	return e.execStarted(ctx, dir, argv, env, deadline, "")
+	return e.execStarted(ctx, dir, argv, env, deadline, startCue{})
 }
 
 // execTokenVariable carries, to every process a child of exec starts, the
@@ -757,10 +936,13 @@ const execTokenVariable = "ERGO_MUTANTS_EXEC"
 
 var execTokens atomic.Uint64
 
-// execStarted is exec of a child that prints startLine when the test it
-// runs starts ("" for none): outcome.started says whether it did.
-func (e *engine) execStarted(ctx context.Context, dir string, argv, env []string, deadline time.Duration, startLine string) outcome {
-	return e.execLimited(ctx, dir, argv, env, deadline, startLine, e.cfg.Memory)
+// execStarted is exec of a child that shows by cue (startLine; the zero
+// cue for none) that the test it runs started: outcome.started says
+// whether it did.
+func (e *engine) execStarted(ctx context.Context, dir string, argv, env []string, deadline time.Duration, cue startCue) outcome {
+	o := e.execLimited(ctx, dir, argv, env, deadline, cue, e.cfg.Memory)
+	e.rotateGoCacheIfOver()
+	return o
 }
 
 // execTest runs test of suite s as execStarted does. A scoped suite's
@@ -771,22 +953,28 @@ func (e *engine) execStarted(ctx context.Context, dir string, argv, env []string
 // "ReserveShadowMemoryRange failed"). Where no scope can be made it runs
 // under RLIMIT_DATA, and a sanitizer target fails on the unmutated tree:
 // its rows are unjudged, never judged unbounded.
-func (e *engine) execTest(ctx context.Context, s *Suite, dir string, argv, env []string, deadline time.Duration, startLine string) outcome {
+func (e *engine) execTest(ctx context.Context, s *Suite, dir string, argv, env []string, deadline time.Duration, cue startCue) outcome {
 	if !s.Scoped {
-		return e.execStarted(ctx, dir, argv, env, deadline, startLine)
+		return e.execStarted(ctx, dir, argv, env, deadline, cue)
 	}
 	scope := scopeWords(e.cfg.Memory, env)
 	if scope == nil {
-		return e.execStarted(ctx, dir, argv, env, deadline, startLine)
+		return e.execStarted(ctx, dir, argv, env, deadline, cue)
 	}
-	return e.execLimited(ctx, dir, append(scope, argv...), env, deadline, startLine, 0)
+	o := e.execLimited(ctx, dir, append(scope, argv...), env, deadline, cue, 0)
+	e.rotateGoCacheIfOver()
+	return o
 }
 
 // execLimited is execStarted with the RLIMIT_DATA limit of the child (0:
 // none).
-func (e *engine) execLimited(ctx context.Context, dir string, argv, env []string, deadline time.Duration, startLine string, limit uint64) outcome {
+func (e *engine) execLimited(ctx context.Context, dir string, argv, env []string, deadline time.Duration, cue startCue, limit uint64) outcome {
+	if e.goCacheRoot != "" {
+		e.goCacheMu.RLock()
+		defer e.goCacheMu.RUnlock()
+	}
 	start := time.Now()
-	out := &tail{needles: []string{timeoutPanic, startLine}}
+	out := &tail{needles: []string{timeoutPanic, cue.line}}
 	cmd := exec.Command(lookPathIn(argv[0], env), argv[1:]...)
 	cmd.Dir = dir
 	// The token marks every process the child starts, for reapAfter.
@@ -862,7 +1050,10 @@ func (e *engine) execLimited(ctx context.Context, dir string, argv, env []string
 		// and the runner's deadline race under load (MUTANTS-MODEL-TIMING).
 		o.reason = "timeout"
 	}
-	o.started = startLine == "" || out.saw(1)
+	o.started = cue.line == "" || out.saw(1)
+	if cue.summary {
+		o.started = ergoRan(o.tail)
+	}
 	if ctx.Err() != nil && o.reason != "" {
 		o.reason, o.timeout = "interrupted", false
 	}
@@ -910,18 +1101,42 @@ func keepRed(id string, o outcome) string {
 	return path
 }
 
-// startLine is what a test binary run with -test.v prints when the
-// top-level test starts: a Go test that fails without it never ran (a
-// usage error, a binary that died in its init, no test of that name), so
-// its failure kills nothing (GT-NOTESTS). A command suite prints none.
-func startLine(s *Suite, test string) string {
+// startCue is how a run shows that its test started. line is what a test
+// binary run with -test.v prints when the top-level test starts: a Go test
+// that fails without it never ran (a usage error, a binary that died in
+// its init, no test of that name), so its failure kills nothing
+// (GT-NOTESTS). summary is set for ergo test (Suite.ErgoTest), which
+// started its test when its last summary line counts one run: a law it
+// does not run (no provider of its operation type, a host law) prints
+// its reason and "PASS (0 tests)", which is no pass of the law. Another
+// command suite has no cue.
+type startCue struct {
+	line    string
+	summary bool
+}
+
+func startLine(s *Suite, test string) startCue {
+	if s.ErgoTest {
+		return startCue{summary: true}
+	}
 	if s.Package == "" {
-		return ""
+		return startCue{}
 	}
 	if slices.Contains(s.Families, test) {
-		return "=== RUN   " + test + "Part" // any part
+		return startCue{line: "=== RUN   " + test + "Part"} // any part
 	}
-	return "=== RUN   " + test + "\n"
+	return startCue{line: "=== RUN   " + test + "\n"}
+}
+
+// ergoSummary is ergo test's last line: PASS (N tests) or FAIL (K of N
+// tests).
+var ergoSummary = regexp.MustCompile(`(?m)^(?:PASS|FAIL) \((?:[0-9]+ of )?([0-9]+) tests?\)`)
+
+// ergoRan says whether the ergo test output out ends with a summary that
+// counts a test or law run.
+func ergoRan(out string) bool {
+	all := ergoSummary.FindAllStringSubmatch(out, -1)
+	return len(all) > 0 && all[len(all)-1][1] != "0"
 }
 
 // tail keeps the first and the last bytes a child wrote: a crash names its
@@ -1098,8 +1313,13 @@ func (e *engine) buildSuite(ctx context.Context, root, bin string, s *Suite, cov
 // TestReapEndedLeavesTheHelperAndRunningChildren) fails at once without
 // it, so it judged nothing (MUT-names r2). Its own timeout also names the
 // stuck test before the runner stops the run.
-// ergoCacheVariable is the ergo CLI's emission cache root (build.RootVariable).
-const ergoCacheVariable = "ERGO_CACHE"
+// ergoCacheVariable is the ergo CLI's emission cache root (build.RootVariable),
+// and ergoGoVariable its Go toolchain choice (toolchain.Status).
+const (
+	ergoCacheVariable = "ERGO_CACHE"
+	ergoGoVariable    = "ERGO_GO"
+	goCacheVariable   = "GOCACHE"
+)
 
 func (e *engine) argv(s *Suite, root, bin, test string, deadline time.Duration) ([]string, string, []string) {
 	var env []string
@@ -1124,6 +1344,23 @@ func (e *engine) argv(s *Suite, root, bin, test string, deadline time.Duration) 
 	// another (MUTANT-RUN-COST); a ledger's ERGO_CACHE still wins.
 	if s.Package == "" && !slices.ContainsFunc(env, func(kv string) bool { return strings.HasPrefix(kv, ergoCacheVariable+"=") }) {
 		env = append(env, ergoCacheVariable+"="+filepath.Join(bin, "ergo-suite-cache", filepath.FromSlash(s.Name)))
+	}
+	// A private Go build cache under the runner's work directory keeps
+	// every mutated Go build's objects out of the caller's shared GOCACHE
+	// (MUTANTS-RUNNER-ROTATES-A-BOUNDED-GOCACHE); the runner rotates it past
+	// -gocache-max, the engine removes it at close, and a ledger's GOCACHE
+	// still wins.
+	if e.goCachePath != "" && !slices.ContainsFunc(env, func(kv string) bool { return strings.HasPrefix(kv, goCacheVariable+"=") }) {
+		env = append(env, goCacheVariable+"="+e.goCachePath)
+	}
+	// That fresh cache holds no managed Go release, so left to choose, the
+	// ergo CLI the suite starts would download one for every undecided
+	// killer under the run's memory bound. The suite keeps the caller's
+	// toolchain instead: the go the caller builds with, or the go this
+	// runner runs, as callerToolchainGo reads it. A ledger's ERGO_GO, or the
+	// caller's own, still wins.
+	if s.Package == "" && os.Getenv(ergoGoVariable) == "" && !slices.ContainsFunc(env, func(kv string) bool { return strings.HasPrefix(kv, ergoGoVariable+"=") }) {
+		env = append(env, ergoGoVariable+"="+callerToolchainGo())
 	}
 	if s.Package != "" {
 		run := "^" + regexp.QuoteMeta(test) + "$"

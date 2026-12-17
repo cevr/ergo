@@ -262,3 +262,16 @@ func trues(xs []bool) int {
 	}
 	n
 }
+
+// ProjectReexportAndDefaultExport: a default export is the declaration
+// an `import x from` uses, whatever its name, and `export { a } from`
+// is a use of a in the exporting file.
+test ProjectReexportAndDefaultExport {
+	let util = "export default function utilFn(n: number): number { return n + 1; }\nexport function named(n: number): number { return n; }\n"
+	let main = "import utilFn from \"../core/util.js\";\nimport { named } from \"../core/util\";\nexport { named } from \"../core/util\";\nconst a = utilFn(1);\nconst b = named(2);\n"
+	let records = Project([]tn1.Named{tn1.Named{Name: "core/util.ts", Text: util}, tn1.Named{Name: "app/main.ts", Text: main}})
+	assert records.Len() == 2
+	assert records[1].Files[0].UsesOut == 3
+	assert records[0].Nodes[1].CallersOut == 1
+	assert records[0].Nodes[2].CallersOut == 2
+}

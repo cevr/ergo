@@ -89,6 +89,22 @@
       "killers": [
         "std/slices:law:InsertBodyAgrees"
       ]
+    },
+    {
+      "name": "sb4-sorted-copies",
+      "origin": "wf10 SB4",
+      "file": "std/slices/slices.ergo",
+      "from": "\tSort(Collect(s))\n",
+      "to": "\tSort(Clone(Collect(s)))\n",
+      "rule": "stdlib.md Slices and Maps 1: Sorted sorts the slice it collects in place, with no copy.",
+      "anchor": {
+        "tests": [
+          "std/slices:law:counted.SortedMakesOneSlice"
+        ]
+      },
+      "killers": [
+        "std/slices:law:counted.SortedMakesOneSlice"
+      ]
     }
   ]
 }

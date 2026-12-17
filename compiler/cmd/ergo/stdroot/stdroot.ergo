@@ -94,5 +94,5 @@ func IsStd(dir string) bool needs fs.Files {
 func Missing(exe string) string {
 	let ins = Installed(exe)
 	let beside = if ins.Len() > 0 { ins[0] } else { "<ergo's folder>/../share/ergo/std" }
-	"no standard library found: set \(Variable)=DIR, pass --std DIR (ergo check), or install std at \(beside)"
+	"no standard library found: set \(Variable)=DIR, pass --std DIR, or install std at \(beside)"
 }

@@ -1,6 +1,7 @@
 package selfhostcheck
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -36,7 +37,8 @@ type snapAgree struct {
 // TestStdSnapshotAgrees is S3-SNAP's agreement: the check snapshot of std
 // the Ergo checker gives (compiler/check/types through cmd/typedump, its
 // imports loaded from std source) against CHK1b's, the Go checker's export
-// (snapshot.ExportStd) decoded back (snapshot.Decode), compared package by
+// (snapshot.ExportStd) installed back as this process's std
+// (snapshot.InstallStd; snapshot.Decode names its segments), compared package by
 // package as decoded content, never bytes. The fields compared, per
 // package, are what an importer's IR build reads of it: the kinds of each
 // generic type's and function's bracket parameters (typedump -kinds), each
@@ -69,6 +71,18 @@ func TestStdSnapshotAgrees(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The packages compared are the export installed as this process's
+	// std, as the compiler reads its std snapshot (snapshot.InstallStd),
+	// not dec's free-standing copies: a type the prelude re-exports
+	// (option.Option, collections.Seq) prints bare only by the identity of
+	// the installed prelude's (check.IsTransitionalPreludeType), so a
+	// decode beside the live prelude printed it qualified where every
+	// check prints it bare. dec names the segments and those that fail.
+	check.ResetStdForTest()
+	t.Cleanup(check.ResetStdForTest)
+	if err := snapshot.InstallStd(bytes.NewReader(data), int64(len(data))); err != nil {
+		t.Fatal(err)
+	}
 	td := typesDump(t, ctx)
 	tmp := t.TempDir()
 	e, f := filepath.Join(tmp, "ext"), filepath.Join(tmp, "foreign")
@@ -98,10 +112,15 @@ func TestStdSnapshotAgrees(t *testing.T) {
 		path string
 		pkg  *check.Package
 	}
-	all := []pkgAt{{"prelude", dec.Prelude}}
-	for i, p := range dec.Paths {
-		all = append(all, pkgAt{p, dec.Packages[i]})
+	all := []pkgAt{{"prelude", check.PreludePackage()}}
+	for _, p := range dec.Paths {
+		pkg, err := check.Std.Import(p)
+		if err != nil {
+			t.Fatalf("%s: the installed export does not import: %v", p, err)
+		}
+		all = append(all, pkgAt{p, pkg})
 	}
+	dec.Packages = nil
 	for _, p := range all {
 		dir := stdDir()
 		if p.path != "prelude" {

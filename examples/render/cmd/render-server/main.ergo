@@ -1,0 +1,107 @@
+// render-server serves modules/render's Api over HTTP: Effect RPC at
+// /rpc (the generated server, modules/render/api/apirpc) and a health
+// answer at /health, on one listener whose address it prints first. This
+// binary is the only place that chooses the provider: the Engine over the
+// reference renderer CpuRef.
+
+import flag
+import http
+import io
+import github.com/cevr/ergo/modules/render/api
+import github.com/cevr/ergo/modules/render/api/apirpc
+import github.com/cevr/ergo/modules/render/raster
+import github.com/cevr/ergo/modules/render/scene
+import os
+import rpc
+import strings
+import time
+import uiscene ui/scene
+
+let addrFlag = flag.String("addr", "127.0.0.1:0", "the address to listen on (port 0 picks a free one)")
+
+let set = flag.Set{
+	Name:  "render-server",
+	Usage: "render-server serves the render Api: Effect RPC at /rpc, a health answer at /health.",
+	Flags: []flag.Flag{addrFlag},
+	Args:  []flag.ArgSpec{},
+}
+
+// limits are the server's budgets: a scene is a few kilobytes, a frame's
+// answer up to some megabytes.
+let limits = http.Limits{MaxBodyBytes: 1048576, MaxHeaderBytes: 16384, IdleTimeout: 1m, ReadHeaderTimeout: 10s, ReadBodyTimeout: 30s}
+
+// Route answers r: /health with 200 "ok", and every other path as the
+// Effect RPC server mounted at /rpc.
+func Route(r http.Request) http.Response fails http.Started needs api.Api | http.Streaming {
+	if r.Path == "/health" {
+		return http.Response{Status: 200, Header: []http.Field{http.Field{Name: "Content-Type", Value: "text/plain; charset=utf-8"}}, Body: "ok\n"}
+	}
+	rpc.Answer(r, "/rpc", apirpc.Handle)
+}
+
+// carried is nodes with each side of each rectangle cut to within
+// +-(2^53-1): Effect RPC's JSON numbers carry no int beyond, so no client
+// posts one.
+func carried(nodes []scene.Node) []scene.Node {
+	let mut out = []scene.Node{}
+	for n in nodes {
+		match n.Prim {
+		case scene.Fill as f:
+			out = out.Append(scene.Node{..n, Prim: scene.Fill{..f, Bounds: exact(f.Bounds)}})
+		case scene.Clip as c:
+			out = out.Append(scene.Node{..n, Prim: scene.Clip{Bounds: exact(c.Bounds), Children: carried(c.Children)}})
+		}
+	}
+	out
+}
+
+func exact(r uiscene.Rect) uiscene.Rect {
+	let m = 9007199254740991
+	uiscene.Rect{X0: r.X0 % m, Y0: r.Y0 % m, X1: r.X1 % m, Y1: r.Y1 % m}
+}
+
+// RouteServesTheTree: a Tree call posted to /rpc answers 200 with the
+// tree the Api in process gives, as Effect RPC's Success.
+law RouteServesTheTree(d api.Draw) {
+	let small = api.Draw{Scene: scene.Scene{..d.Scene, Nodes: carried(d.Scene.Nodes)}, W: (d.W%9+9)%9 + 1, H: (d.H%9+9)%9 + 1}
+	let e = with context { raster.Renderer: raster.CpuRef } { api.New() }
+	with context { api.Api: e } {
+		let want = api.Api.Tree(small) catch {
+		case raster.InvalidSize:
+			return false
+		}
+		let body = "{\"_tag\":\"Request\",\"id\":\"0\",\"tag\":\"Tree\",\"payload\":{\"draw\":" + rpc.Encode(small) + "},\"headers\":[]}"
+		let r = http.Request{Method: "POST", Path: "/rpc", RawPath: "/rpc", Query: []http.Field{}, Header: []http.Field{http.Field{Name: "Content-Type", Value: "application/json"}}, Body: http.Buffered{Text: body}}
+		let answer = with context { http.Streaming: http.NewRecorder() } {
+			Route(r) catch {
+			case http.Started:
+				return false
+			}
+		}
+		answer.Status == 200 && strings.Contains(answer.Body, "\"_tag\":\"Success\"") && strings.Contains(answer.Body, rpc.Encode(want))
+	}
+}
+
+func main() fails os.Exit needs os.Ambient {
+	let v = with context { os.Process: os.NewHost(), io.Stdout: io.NewHost(), io.Stderr: io.NewErrors() } {
+		flag.Parse(set, os.Process.Args()) catch {
+		case err:
+			try flag.Exit(err, flag.UsageText(set))
+			return
+		}
+	}
+	let l = http.Listen(addrFlag.Get(v)) catch {
+	case http.ListenFailed as f:
+		return os.Exit{Code: 1, Message: "render-server: cannot listen on \(f.Addr): \(f.Reason)"}
+	}
+	with context { io.Stdout: io.NewHost() } {
+		io.Stdout.Println("listening \(l.Addr())")
+	}
+	let e = with context { raster.Renderer: raster.CpuRef } { api.New() }
+	with context { api.Api: e, time.Scheduler: time.NewLiveScheduler() } {
+		http.Serve(l, limits, Route) catch {
+		case http.InvalidLimits:
+			return os.Exit{Code: 2, Message: "render-server: the server's limits are not positive"}
+		}
+	}
+}

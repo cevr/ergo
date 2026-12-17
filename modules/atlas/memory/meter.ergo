@@ -7,18 +7,24 @@ type MeterReading = MeterReported{N int} | MeterUnreported{Why string}
 // CacheBreak is what became of a session's prompt cache between its previous turn and this one: no previous turn, kept (its cached input did not shrink), broken (it shrank), or unknown (a cached input was not reported).
 type CacheBreak = CacheFirstTurn{} | CacheKept{} | CacheBroken{} | CacheUnknown{Why string}
 
-// MeterTurnInput is one model turn as its provider's adapter reports it: the unit and session it ran in, when, the provider and model, input cached and uncached, output, the cache window the request asked for, and what a cached input token costs per 1000 uncached ones.
+// MeterTurnInput is one model turn as its provider's adapter reports it: the unit and session it ran in, when, the provider and model, its input split into cached, cache-written and plain, its output and the reasoning tokens billed outside it, how long the turn took and the gap since the session's previous turn, the cache slot it used, the cache window the request asked for, and what a read and a write of a cached input token cost per 1000 uncached ones.
 type MeterTurnInput {
-	Unit              string,
-	Session           string,
-	AtMs              int64,
-	Provider          string,
-	Model             string,
-	Cached            MeterReading,
-	Uncached          MeterReading,
-	Output            MeterReading,
-	CacheWindowMs     MeterReading,
-	CacheReadPermille MeterReading,
+	Unit               string,
+	Session            string,
+	AtMs               int64,
+	Provider           string,
+	Model              string,
+	Cached             MeterReading,
+	CacheWrite         MeterReading,
+	Uncached           MeterReading,
+	Output             MeterReading,
+	Reasoning          MeterReading,
+	DurationMs         MeterReading,
+	PrevGapMs          MeterReading,
+	CacheWindowMs      MeterReading,
+	CacheReadPermille  MeterReading,
+	CacheWritePermille MeterReading,
+	SlotID             string,
 }
 
 // MeterLine is one line of a delivered tool result: its hash and its bytes (with its newline).
@@ -55,22 +61,30 @@ type MeterCompactionInput {
 // MeterInput is one line the context meter sends to the ledger, before the ledger numbers it.
 type MeterInput = MeterTurnInput | MeterToolInput | MeterCompactionInput
 
-// TurnMeterRecord is one model turn in the ledger: its number within its session, what its provider reported, what became of the cache since the session's previous turn, the gap since it, the resident context (cached plus uncached input) and the input-equivalents it re-read (its cached input at the provider's cache-read price).
+// TurnMeterRecord is one model turn in the ledger: its number within its session, what its provider reported, what became of the cache since the session's previous turn, the gap since it and the one its provider reported, the resident context (cached, cache-written and plain input), the output split into plain and reasoning with their total, the input-equivalents it re-read (its cached input at the provider's cache-read price), how long it took, and the cache slot it used.
 type TurnMeterRecord {
-	Unit          string,
-	Session       string,
-	Turn          int,
-	AtMs          int64,
-	Provider      string,
-	Model         string,
-	CachedInput   MeterReading,
-	UncachedInput MeterReading,
-	Output        MeterReading,
-	Break         CacheBreak,
-	GapMs         MeterReading,
-	CacheWindowMs MeterReading,
-	Resident      MeterReading,
-	ReRead        MeterReading,
+	Unit               string,
+	Session            string,
+	Turn               int,
+	AtMs               int64,
+	Provider           string,
+	Model              string,
+	CachedInput        MeterReading,
+	CacheWriteInput    MeterReading,
+	UncachedInput      MeterReading,
+	Output             MeterReading,
+	Reasoning          MeterReading,
+	OutputTotal        MeterReading,
+	Break              CacheBreak,
+	GapMs              MeterReading,
+	PrevGapMs          MeterReading,
+	CacheWindowMs      MeterReading,
+	CacheReadPermille  MeterReading,
+	CacheWritePermille MeterReading,
+	Resident           MeterReading,
+	ReRead             MeterReading,
+	DurationMs         MeterReading,
+	SlotID             string,
 }
 
 // ToolMeterRecord is one tool result in the ledger: the session's turn whose call it answers, its call, tool and kind, the bytes delivered and whole, the delivered bytes whose lines the session had already been delivered, and for a read the lines asked for, the declaration around them and the bytes asked for outside it.
@@ -216,15 +230,20 @@ func breakOf(prev option.Option[TurnMeterRecord], cached MeterReading) CacheBrea
 	}
 }
 
-func residentOf(cached MeterReading, uncached MeterReading) MeterReading {
-	match (cached, uncached) {
-	case (MeterReported as c, MeterReported as u):
-		MeterReported{N: c.N + u.N}
-	case (MeterUnreported as c, _):
-		MeterUnreported{Why: c.Why}
+// sumReadings is a plus b, or why one of them was not reported.
+func sumReadings(a MeterReading, b MeterReading) MeterReading {
+	match (a, b) {
+	case (MeterReported as x, MeterReported as y):
+		MeterReported{N: x.N + y.N}
+	case (MeterUnreported as u, _):
+		MeterUnreported{Why: u.Why}
 	case (_, MeterUnreported as u):
 		MeterUnreported{Why: u.Why}
 	}
+}
+
+func residentOf(cached MeterReading, cacheWrite MeterReading, uncached MeterReading) MeterReading {
+	sumReadings(sumReadings(cached, cacheWrite), uncached)
 }
 
 func reReadOf(cached MeterReading, permille MeterReading) MeterReading {
@@ -255,20 +274,28 @@ func turnRecordOf(idx MeterSessionIndex, t MeterTurnInput) TurnMeterRecord {
 		MeterReported{N: int(t.AtMs - p.Value.AtMs)}
 	}
 	TurnMeterRecord{
-		Unit:          t.Unit,
-		Session:       t.Session,
-		Turn:          lastTurnNumber(idx) + 1,
-		AtMs:          t.AtMs,
-		Provider:      t.Provider,
-		Model:         t.Model,
-		CachedInput:   t.Cached,
-		UncachedInput: t.Uncached,
-		Output:        t.Output,
-		Break:         breakOf(idx.LastTurn, t.Cached),
-		GapMs:         gap,
-		CacheWindowMs: t.CacheWindowMs,
-		Resident:      residentOf(t.Cached, t.Uncached),
-		ReRead:        reReadOf(t.Cached, t.CacheReadPermille),
+		Unit:               t.Unit,
+		Session:            t.Session,
+		Turn:               lastTurnNumber(idx) + 1,
+		AtMs:               t.AtMs,
+		Provider:           t.Provider,
+		Model:              t.Model,
+		CachedInput:        t.Cached,
+		CacheWriteInput:    t.CacheWrite,
+		UncachedInput:      t.Uncached,
+		Output:             t.Output,
+		Reasoning:          t.Reasoning,
+		OutputTotal:        sumReadings(t.Output, t.Reasoning),
+		Break:              breakOf(idx.LastTurn, t.Cached),
+		GapMs:              gap,
+		PrevGapMs:          t.PrevGapMs,
+		CacheWindowMs:      t.CacheWindowMs,
+		CacheReadPermille:  t.CacheReadPermille,
+		CacheWritePermille: t.CacheWritePermille,
+		Resident:           residentOf(t.Cached, t.CacheWrite, t.Uncached),
+		ReRead:             reReadOf(t.Cached, t.CacheReadPermille),
+		DurationMs:         t.DurationMs,
+		SlotID:             t.SlotID,
 	}
 }
 
@@ -391,7 +418,7 @@ law ACompactionForgetsTheDeliveredLines(seed int) {
 func decideMeterCmd(s State, cmd CmdRecordMeter) []Event fails Refusal {
 	match cmd.Input {
 	case MeterTurnInput as t:
-		if t.Session == "" || !readingValid(t.Cached) || !readingValid(t.Uncached) || !readingValid(t.Output) || !readingValid(t.CacheWindowMs) || !readingValid(t.CacheReadPermille) {
+		if t.Session == "" || !readingValid(t.Cached) || !readingValid(t.CacheWrite) || !readingValid(t.Uncached) || !readingValid(t.Output) || !readingValid(t.Reasoning) || !readingValid(t.DurationMs) || !readingValid(t.PrevGapMs) || !readingValid(t.CacheWindowMs) || !readingValid(t.CacheReadPermille) || !readingValid(t.CacheWritePermille) {
 			return InvalidInput{Field: "turn_meter", Reason: "empty session, a negative count or an unreported count without its reason"}
 		}
 		let idx = MeterIndexOf(s, t.Session)

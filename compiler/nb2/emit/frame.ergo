@@ -1,4 +1,5 @@
 import bits
+import compiler/nativeabi
 import compiler/nb2/mir
 import compiler/objfmt
 
@@ -132,6 +133,16 @@ type StackUse { Frame int, Area int }
 // (seq.ergo, extern.ergo), nested under a C call's stack words.
 let spillBytes = 64
 
+// fewestArgRegs is the fewest integer argument registers of any target's
+// assembler: an area planned with fewer registers passes more on the
+// stack, so StackUseOf's bound holds on every target (amd64 has the
+// fewest, so its bound is exact there).
+func fewestArgRegs() int {
+	let x = archRegs(objfmt.ArchX86_64).args.Len()
+	let y = archRegs(objfmt.ArchARM64).args.Len()
+	if x < y { x } else { y }
+}
+
 // StackUseOf is f's StackUse in p, as emitFunc lays it out: an internal,
 // closure or interface call's area exactly (callInternal,
 // emitIfaceCallWithFail), and for any other instruction a bound on the C
@@ -139,7 +150,7 @@ let spillBytes = 64
 // bytes of constants and addresses), each with spillBytes added.
 func StackUseOf(p mir.Program, f mir.Func) StackUse {
 	let (_, frame) = frameOf(p.Types, f)
-	let nregs = objfmt.NewAmd64Asm().ArgCount()
+	let nregs = fewestArgRegs()
 	let mut area = 0
 	for ins in f.Code {
 		let mut ps = []int{}
@@ -235,8 +246,13 @@ func exempt(p mir.Program, f mir.Func) bool {
 
 // stackGuard is the limit compare at the head of a routine that takes
 // use bytes below the sp it was called with: when sp - use is below
-// ergo_stack_limit (ergo_stack.c) the run ends with the stack-overflow
+// the running thread's stack limit (limitInto) the run ends with the stack-overflow
 // defect (ergo_stack_overflow), before any byte of the frame is written.
+// In a program that spawns (Ctx.steps) a task's stack grows in place, as
+// a goroutine's does: the slow path calls ergo_stack_grow_trap, which
+// keeps every register, doubles the fiber's writable stack and lowers
+// the limit (or ends the run with Go's stack overflow at its slot's low
+// end), and the compare runs again.
 // The limit's operand comes from limitInto alone. Scratch 0 and 1 hold
 // nothing at a routine's head.
 func stackGuard[E objfmt.Emitter](c mut Ctx, e mut E, use int) {
@@ -244,24 +260,61 @@ func stackGuard[E objfmt.Emitter](c mut Ctx, e mut E, use int) {
 		return
 	}
 	let ok = e.Label()
+	let again = if c.steps { e.Label() } else { ok }
+	if c.steps {
+		e.Place(again)
+	}
 	let t0 = scratch(*c, 0)
 	let t1 = scratch(*c, 1)
 	e.AddrOf(t0, stackOf(*e), -use)
 	limitInto(c, e, t1)
 	e.Compare(t0, t1)
 	e.JumpIf(objfmt.CondHs, ok)
-	e.ArithImm(objfmt.ArithSub, stackOf(*e), 8)
-	e.Call(rtSym(c, "ergo_stack_overflow"))
-	e.Trap()
+	if c.steps {
+		e.Call(rtSym(c, "ergo_stack_grow_trap"))
+		e.Jump(again)
+	} else {
+		e.ArithImm(objfmt.ArithSub, stackOf(*e), 8)
+		e.Call(rtSym(c, "ergo_stack_overflow"))
+		e.Trap()
+	}
 	e.Place(ok)
 }
 
-// limitInto loads the stack limit into dst: the runtime's global
-// ergo_stack_limit, through its address (NB2-SCHEDULER changes this one
-// place when the limit moves to a task's context).
+// limitInto loads the stack limit into dst: the running thread block's
+// ErgoSchedTLS.stack_limit (compiler/nativeabi/thread.ergo; %fs:16 on
+// amd64), in one thread-pointer load. ergo_stack_start sets Main's, the
+// scheduler a fiber's at each switch (sched.c run_fiber), so a routine
+// compares against the limit of the stack it runs on.
 func limitInto[E objfmt.Emitter](c mut Ctx, e mut E, dst uint8) {
-	e.AddrSym(dst, rtSym(c, "ergo_stack_limit"), uint64(0))
-	e.Load(dst, dst, 0, 8, false)
+	if c.target == DarwinArm64 {
+		e.LoadThreadTSD(dst, int(nativeabi.ThreadBlockSchedOff+nativeabi.SchedTLSStackLimitOff), rtSym(c, nativeabi.DarwinThreadBlockSymbol))
+		return
+	}
+	e.LoadThread(dst, int(nativeabi.ThreadBlockSchedOff+nativeabi.SchedTLSStackLimitOff))
+}
+
+// backEdge is whether a jump to label l goes back: l is placed already
+// in the function being emitted (Ctx.placed), so the jump closes a loop.
+func backEdge(c Ctx, l int) bool { c.placed[l] }
+
+// countStep counts one reduction in a program that spawns (Ctx.steps):
+// the running thread block's steps_remaining (nativeabi.SchedTLSStepsOff,
+// %fs:8) loses 1, and below zero ergo_steps_trap (nativeabi.
+// StepsTrapSymbol) keeps every register and calls ergo_steps_slow, which
+// yields when the fiber's grant (nativeabi.SchedQuantum) is spent. A
+// loop's back-edge and a non-leaf prologue count (docs/decisions.md,
+// q12), so a fiber that neither parks nor returns still lets the others
+// run. A program that spawns nothing emits no count and names no trap.
+func countStep[E objfmt.Emitter](c mut Ctx, e mut E) {
+	if !c.steps {
+		return
+	}
+	if c.target == DarwinArm64 {
+		e.CountStepTSD(int(nativeabi.ThreadBlockSchedOff+nativeabi.SchedTLSStepsOff), rtSym(c, nativeabi.DarwinThreadBlockSymbol), rtSym(c, nativeabi.StepsTrapSymbol))
+		return
+	}
+	e.CountStep(int(nativeabi.ThreadBlockSchedOff+nativeabi.SchedTLSStepsOff), rtSym(c, nativeabi.StepsTrapSymbol))
 }
 
 // funcUse is the bytes function f's code takes below the sp it is

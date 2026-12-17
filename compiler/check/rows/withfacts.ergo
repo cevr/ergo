@@ -3,6 +3,7 @@
 // the capabilities its block charges that the operand's context binds,
 // each with the context entry that binds it.
 
+import compiler/check/bind
 import compiler/check/expr
 import compiler/check/store
 import compiler/check/types
@@ -22,8 +23,8 @@ type WithFact { File int, At dense.ID[syntax.Node], Operand int, Caps []dense.ID
 // context's own entries.
 type EntryRef { Context string, Index int }
 
-// binding is a capability a context binds, by its name, and its entry.
-type binding { name string, entry EntryRef }
+// binding is a capability a context binds, by its normalized key, and its entry.
+type binding { key string, entry EntryRef }
 
 // capName is the name of a capability as a key or a row writes it: the
 // last name of a qualified one, without its type arguments.
@@ -37,6 +38,42 @@ func capName(text string) string {
 	if dot >= 0 { t[dot+1 : t.Len()] } else { t }
 }
 
+// capKey is a capability as a key or a row writes it, normalized so a key
+// and a row's capability of the same type match: its operation type's
+// name, then its type arguments with package qualifiers dropped and no
+// whitespace. Generic Op[A] and Op[B] are different keys; a plain Store is
+// just Store.
+func capKey(text string) string {
+	let compact = strings.Join(strings.Fields(text), "")
+	let head = capName(compact)
+	let i = strings.Index(compact, "[")
+	if i < 0 { return head }
+	head + dropQualifiers(compact[i:compact.Len()])
+}
+
+// dropQualifiers drops each package qualifier, the identifier before a
+// dot, from a type text: dep.Note is Note, pkg.Op[dep.A] is Op[A].
+func dropQualifiers(t string) string {
+	let mut out = ""
+	for i in 0..t.Len() {
+		if t[i] == '.' {
+			let mut j = out.Len()
+			for _ in 0..out.Len() {
+				if j <= 0 || !isIdentByte(out[j-1]) { break }
+				j = j - 1
+			}
+			out = out[0:j]
+		} else {
+			out = out + t[i:i+1]
+		}
+	}
+	out
+}
+
+func isIdentByte(c byte) bool {
+	c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+}
+
 // withFacts walks the with x's block b, its call c, collecting what the
 // block charges (charge), and finds a fact for each of its operands:
 // the last operand binds first (With 7), what an operand does not bind
@@ -46,9 +83,10 @@ func capName(text string) string {
 // facts are recorded when the pass records them (env.facts); the entries
 // they reach are the providers the with builds, whose releases it charges
 // (withReleases).
-func withFacts(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node], c syntax.CallExpr, b dense.ID[syntax.Node]) {
+func withFacts(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node], c syntax.CallExpr, b dense.ID[syntax.Node], esc option.Option[dense.ID[syntax.Node]]) {
 	w.frames = w.frames.Append([]dense.ID[store.TKey]{})
-	withBlock(env, w, s, k, b)
+	let from = w.sites.Len()
+	withBlock(env, w, s, k, b, esc)
 	let top = w.frames.Len() - 1
 	let mut left = w.frames[top]
 	w.frames = w.frames[0:top]
@@ -69,10 +107,10 @@ func withFacts(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[s
 		let mut entries = []EntryRef{}
 		let mut rest = []dense.ID[store.TKey]{}
 		for cap in left {
-			let name = capName(types.RowText(s, names, []dense.ID[store.TKey]{cap}))
+			let key = capKey(types.RowText(s, names, []dense.ID[store.TKey]{cap}))
 			let mut found = false
 			for bd in binds {
-				if bd.name == name {
+				if bd.key == key {
 					caps = caps.Append(cap)
 					entries = entries.Append(bd.entry)
 					found = true
@@ -91,12 +129,50 @@ func withFacts(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[s
 			w.withs = w.withs.Append(f)
 		}
 	}
+	// What an operand binds is discharged: its sites in the block go.
+	// What none binds stays charged where the block charged it, against
+	// the function's row, and goes on to the with around it (With 2).
+	w.withfactsDropBound(from, left)
 	if w.frames.Len() > 0 {
 		for cap in left {
 			addCharge(w, cap)
 		}
 	}
 	withReleases(env, w, s, k, x, c, facts)
+}
+
+// withfactsDropBound keeps, of each capability site from from on, the
+// capabilities in left: a with's operands bind the others; a site left
+// with none goes.
+func withfactsDropBound(w mut walker, from int, left []dense.ID[store.TKey]) {
+	let mut kept = w.sites[0:from]
+	for i in from..w.sites.Len() {
+		let mut st = w.sites[i]
+		if st.kind == kUses || st.kind == kUsesAt {
+			let mut need = []dense.ID[store.TKey]{}
+			for c in st.extra {
+				if withfactsHas(left, c) {
+					need = need.Append(c)
+				}
+			}
+			if need.Len() == 0 {
+				continue
+			}
+			st.extra = need
+		}
+		kept = kept.Append(st)
+	}
+	w.sites = kept
+}
+
+// withfactsHas is whether row holds cap.
+func withfactsHas(row []dense.ID[store.TKey], cap dense.ID[store.TKey]) bool {
+	for c in row {
+		if c == cap {
+			return true
+		}
+	}
+	false
 }
 
 // addCharge adds cap to what the innermost with's block charges.
@@ -108,6 +184,42 @@ func addCharge(w mut walker, cap dense.ID[store.TKey]) {
 		}
 	}
 	w.frames[top] = w.frames[top].Append(cap)
+}
+
+// runFactsSrc is the with facts of src, as RowsAndWiths records them.
+func runFactsSrc(src string) []WithFact {
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = expr.Check(&s, k)
+	let (_, _, facts) = RowsAndWiths(s, k, t, uint32(4294967295), 1)
+	facts
+}
+
+// LastOperandBindsFirst: the last operand of a with binds first; what
+// it does not bind goes on to the operand before it.
+law LastOperandBindsFirst(n int) {
+	let m = (n%3 + 3) % 3
+	let head = "type S { G() int }\ntype M1 {} implements S\ntype M2 {} implements S\ntype M3 {} implements S\nfunc G(m M1) int { 1 }\nlet A = context { S: M1 }\nlet B = context { S: M2 }\nlet C = context { S: M3 }\n"
+	let (ops, last) = match m {
+	case 1:
+		("A, B", "B")
+	case 2:
+		("A, B, C", "C")
+	case _:
+		("A", "A")
+	}
+	let src = head + "func F() int {\n\twith \(ops) { S.G() }\n}\n"
+	let facts = runFactsSrc(src)
+	let mut ok = false
+	for f in facts {
+		if f.Operand == m && f.Caps.Len() == 1 && f.Entries.Len() == 1 {
+			ok = f.Entries[0] == EntryRef{Context: last, Index: 0}
+		}
+	}
+	ok && facts.Len() == m+1
 }
 
 // operandBinds is what the context the with operand a names binds: an
@@ -167,6 +279,22 @@ func declBinds(k expr.Pkg, name string, depth int) option.Option[[]binding] {
 	option.None
 }
 
+// ReplaceEntryBindsOverEmbedded: a replace entry binds over the
+// binding it replaces, an embedded context entry or an own entry.
+law ReplaceEntryBindsOverEmbedded(n int) {
+	let m = (n%2 + 2) % 2
+	let head = "type S { G() int }\ntype M1 {} implements S\ntype M2 {} implements S\nfunc G(m M1) int { 1 }\nlet A = context { S: M1 }\n"
+	let src = head + if m == 0 { "let W = context { S: M1, replace S: M2 }\nfunc F() int {\n\twith W { S.G() }\n}\n" } else { "let W = context { A, replace S: M2 }\nfunc F() int {\n\twith W { S.G() }\n}\n" }
+	let facts = runFactsSrc(src)
+	let mut ok = false
+	for f in facts {
+		if f.Entries.Len() == 1 {
+			ok = f.Entries[0] == EntryRef{Context: "W", Index: 1}
+		}
+	}
+	ok
+}
+
 // bodyBinds is what the context body b, the context named name of k,
 // binds: each entry's capabilities, a replace entry's over the binding it
 // replaces, and an embedded context's bindings that no entry of its own
@@ -190,16 +318,16 @@ func bodyBinds(k expr.Pkg, p syntax.Parsed, name string, b dense.ID[syntax.Node]
 						keys = keys.Append(syntax.Item(p.Tree, e.Keys, j))
 					}
 					for kn in keys {
-						let cn = capName(syntax.SourceOf(p)[syntax.NodePos(p, kn):syntax.NodeEnd(p, kn)])
+						let cn = capKey(syntax.SourceOf(p)[syntax.NodePos(p, kn):syntax.NodeEnd(p, kn)])
 						let mut replaced = false
 						for bi, bd in out {
-							if bd.name == cn {
-								out[bi] = binding{name: cn, entry: ref}
+							if bd.key == cn {
+								out[bi] = binding{key: cn, entry: ref}
 								replaced = true
 							}
 						}
 						if !replaced {
-							out = out.Append(binding{name: cn, entry: ref})
+							out = out.Append(binding{key: cn, entry: ref})
 						}
 					}
 				case option.None:
@@ -219,7 +347,7 @@ func bodyBinds(k expr.Pkg, p syntax.Parsed, name string, b dense.ID[syntax.Node]
 	for bd in embedded {
 		let mut own = false
 		for o in out {
-			if o.name == bd.name {
+			if o.key == bd.key {
 				own = true
 				break
 			}
@@ -250,4 +378,29 @@ func embeddedBinds(k expr.Pkg, p syntax.Parsed, kn dense.ID[syntax.Node], depth 
 		}
 	}
 	option.None
+}
+
+// WithOfANamedContextInALawRecordsItsProviderFacts: a law body's with of a
+// named context, or its inline form, records one with fact with a fact for
+// each generic capability its block charges (Op[A] and Op[B]), each bound
+// by its own context entry. The bug: a non-simple needs row (here the
+// generic capabilities Op[A] | Op[B]) charged no capabilities, so the
+// fact had none and no entry.
+law WithOfANamedContextInALawRecordsItsProviderFacts(n int) {
+	let m = (n%2 + 2) % 2
+	let head = "type Op[T comparable] { M(v T) T }\ntype A int\ntype B int\ntype PA {} implements Op[A]\nfunc M(_ PA, v A) A { v }\ntype PB {} implements Op[B]\nfunc M(_ PB, v B) B { v }\nfunc Use(x A, y B) (A, B) needs Op[A] | Op[B] {\n\t(Op[A].M(x), Op[B].M(y))\n}\n"
+	let pre = if m == 0 { "let g = context { Op[A]: PA, Op[B]: PB }\n" } else { "" }
+	let w = if m == 0 { "with g" } else { "with context { Op[A]: PA, Op[B]: PB }" }
+	let src = head + pre + "law L(x int) {\n\t" + w + " {\n\t\tlet (a, b) = Use(A(x), B(x))\n\t\ta == A(x) && b == B(x)\n\t}\n}\n"
+	let facts = runFactsSrc(src)
+	let ctx = if m == 0 { "g" } else { "" }
+	let mut ok = false
+	for f in facts {
+		if f.Caps.Len() == 2 && f.Entries.Len() == 2 {
+			let e = f.Entries
+			let pair = (e[0] == EntryRef{Context: ctx, Index: 0} && e[1] == EntryRef{Context: ctx, Index: 1}) || (e[0] == EntryRef{Context: ctx, Index: 1} && e[1] == EntryRef{Context: ctx, Index: 0})
+			ok = facts.Len() == 1 && f.Operand == 0 && pair
+		}
+	}
+	ok
 }

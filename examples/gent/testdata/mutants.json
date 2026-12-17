@@ -582,7 +582,7 @@
       "origin": "wf10/gent-e4",
       "file": "examples/gent/screen/keys.ergo",
       "from": "\t\ttyped(l.Text, at, strings.ReplaceAll(strings.ReplaceAll(p.Text, \"\\r\\n\", \" \"), \"\\n\", \" \"))\n",
-      "to": "\t\ttyped(l.Text, at, strings.ReplaceAll(p.Text, \"\\r\\n\", \" \") + \"!\")\n",
+      "to": "\t\ttyped(l.Text, at, strings.ReplaceAll(p.Text, \"\\r\\n\", \" \")+\"!\")\n",
       "rule": "A paste is the text typed (law Composer.PasteIsTyping).",
       "anchor": {
         "tests": [
@@ -623,6 +623,46 @@
       },
       "killers": [
         "examples:gent"
+      ]
+    },
+    {
+      "name": "gent-chat-began-always-overwrites-since",
+      "origin": "wf10/gent-stdx",
+      "file": "examples/gent/cmd/gent/chat.ergo",
+      "from": "let since = if working(st) && !working(v.State) { now } else { v.Since }",
+      "to": "let since = if working(st) { now } else { v.Since }",
+      "rule": "Began resets the work's start only when entering work from rest (law BeganResetsSinceOnlyWhenEnteringWork).",
+      "anchor": {
+        "tests": [
+          "examples:gent"
+        ]
+      },
+      "killers": [
+        "examples:gent"
+      ]
+    },
+    {
+      "name": "gent-running-times-out",
+      "origin": "wf10 TESTS-SMALL-TREES-2",
+      "file": "examples/gent/agent/loop.ergo",
+      "decl": "timer",
+      "from": "\t\toption.Some{machines.Timeout[Signal]{In: Wait(w.Ms), Signal: Retry}}\n\tcase Idle, Asking, Approving, Running, Ended:\n\t\toption.None\n",
+      "to": "\t\toption.Some{machines.Timeout[Signal]{In: Wait(w.Ms), Signal: Retry}}\n\tcase Running:\n\t\toption.Some{machines.Timeout[Signal]{In: 1ms, Signal: Interrupt}}\n\tcase Idle, Asking, Approving, Ended:\n\t\toption.None\n",
+      "rule": "Only Waiting has a timer: how long a tool call took is no signal of the agent, so its journal does not depend on elapsed time (law JournalIgnoresElapsedTime).",
+      "killers": [
+        "examples/gent/memory:law:JournalIgnoresElapsedTime"
+      ]
+    },
+    {
+      "name": "gent-chat-last-state-unpainted",
+      "origin": "wf10 TESTS-SMALL-TREES-2",
+      "file": "examples/gent/cmd/gent/chat.ergo",
+      "decl": "Chat",
+      "from": "\t\tshown = paint(shown, view)\n\t\tif view.State.Phase == agent.Ended {\n\t\t\tbreak\n\t\t}\n",
+      "to": "\t\tif view.State.Phase == agent.Ended {\n\t\t\tbreak\n\t\t}\n\t\tshown = paint(shown, view)\n",
+      "rule": "The draw loop paints the frame of the run's last state before it ends (test DrawsOnlyStatesThatExisted).",
+      "killers": [
+        "examples/gent/cmd/gent:DrawsOnlyStatesThatExisted"
       ]
     }
   ]

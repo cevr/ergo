@@ -1,0 +1,418 @@
+// The intake subcommand: run only the intake over the heads given and
+// record what a pass would record for them, without a batch or a landing.
+
+import exec
+import filepath
+import fs
+import io
+import landqueue/git
+import landqueue/intake
+import landqueue/memory
+import landqueue/queue
+import landqueue/runner
+import landqueue/store
+import option
+import os
+import strings
+import time
+
+// intakeWait is how long the command waits for the store's lock.
+let intakeWait = 10s
+
+// intakeCmd is landqueue intake: the hub, the store's folder, the trial
+// workspace (or the lanes folder its default trial is in), the trial
+// check and the baseline reds file, the check lines, and the heads from
+// ID=HASH arguments or a list file (one ID HASH per line).
+type intakeCmd { hub string, store string, lanes string, trial string, checkTrial bool, baselineReds string, checks []string, list string, heads []intake.Head, unscoped bool }
+
+// intakeResult is what an intake command printed and whether every head
+// is in: whether every head was admitted or already in.
+type intakeResult { lines []string, allIn bool }
+
+func intakeFlagName(a string) string {
+	if strings.HasPrefix(a, "--") {
+		strings.TrimPrefix(a, "--")
+	} else {
+		strings.TrimPrefix(a, "-")
+	}
+}
+
+func intakeParseArgs(args []string) intakeCmd fails usageError {
+	let mut one = Map[string, string]{}
+	let mut checks = []string{}
+	let mut heads = []intake.Head{}
+	let mut checkTrial = false
+	let mut unscoped = false
+	let mut i = 0
+	for i < args.Len() {
+		let a = args[i]
+		if a == "--check-trial" || a == "-check-trial" {
+			checkTrial = true
+			i = i + 1
+			continue
+		}
+		if a == "-unscoped" || a == "--unscoped" {
+			unscoped = true
+			i = i + 1
+			continue
+		}
+		if strings.HasPrefix(a, "-") && a != "-" {
+			let name = intakeFlagName(a)
+			if name == "" {
+				return usageError{why: "unexpected " + a}
+			}
+			if i+1 >= args.Len() {
+				return usageError{why: a + " needs a value"}
+			}
+			let v = args[i+1]
+			if name == "check" {
+				checks = checks.Append(v)
+			} else if one.Get(name) != option.None {
+				return usageError{why: a + " given twice"}
+			} else {
+				one[name] = v
+			}
+			i = i + 2
+			continue
+		}
+		let at = strings.Index(a, "=")
+		if at <= 0 || at >= a.Len()-1 {
+			return usageError{why: "a head is ID=HASH, not " + a}
+		}
+		let id = strings.Slice(a, 0, at)
+		let hash = strings.Slice(a, at+1, a.Len())
+		heads = heads.Append(intake.Head{Branch: id, Commit: hash, Paths: []string{}})
+		i = i + 1
+	}
+	for k, _ in one {
+		if k != "hub" && k != "store" && k != "lanes" && k != "trial" && k != "baseline-reds" && k != "list" {
+			return usageError{why: "intake takes no -" + k}
+		}
+	}
+	let hub = valueOr(one, "hub", "")
+	if hub == "" {
+		return usageError{why: "intake needs -hub"}
+	}
+	let storePath = valueOr(one, "store", "")
+	if storePath == "" {
+		return usageError{why: "intake needs -store"}
+	}
+	let trial = valueOr(one, "trial", "")
+	let lanes = valueOr(one, "lanes", "")
+	if trial == "" && lanes == "" {
+		return usageError{why: "intake needs -trial or -lanes"}
+	}
+	let list = valueOr(one, "list", "")
+	if list != "" && heads.Len() > 0 {
+		return usageError{why: "give heads by ID=HASH or --list, not both"}
+	}
+	if list == "" && heads.Len() == 0 {
+		return usageError{why: "intake needs heads: ID=HASH or --list FILE"}
+	}
+	intakeCmd{
+		hub:          hub,
+		store:        storePath,
+		lanes:        lanes,
+		trial:        trial,
+		checkTrial:   checkTrial,
+		baselineReds: valueOr(one, "baseline-reds", ""),
+		checks:       checks,
+		list:         list,
+		heads:        heads,
+		unscoped:     unscoped,
+	}
+}
+
+// intakeConfigOf is intake's config from the common paths and the trial
+// check's settings.
+func intakeConfigOf(repo string, trial string, checkTrial bool, baselineReds []string) intake.Config {
+	intake.Config{Repo: repo, Remote: "", Main: "main", Floor: "", OracleBase: "main", Trial: trial, Hold: []string{}, BaselineReds: baselineReds, Derived: git.DerivedGlobs, Commands: []string{}, CheckTrial: checkTrial}
+}
+
+// intakeRecordOf is the record intake keeps of a head: its unit is its
+// branch.
+func intakeRecordOf(h intake.Head) queue.HeadRecord {
+	queue.HeadRecord{Unit: h.Branch, Branch: h.Branch, Paths: h.Paths}
+}
+
+// intakeStore writes one intake decision under the store's lock, as a
+// pass does: queue.Decide on the loaded snapshot, then ApplyAll.
+func intakeStore(w queue.StoreWrite, cmd queue.Command, wait duration) fails queue.StoreFailed needs queue.Lock | queue.Store {
+	let got = queue.Lock.Acquire(queue.StoreKey, wait) catch {
+	case queue.GitFailed as f:
+		return queue.StoreFailed{Reason: "the store's lock: " + f.Reason}
+	}
+	let token = match got {
+	case option.Some[queue.LockToken] as t:
+		t.Value
+	case option.None:
+		return queue.StoreFailed{Reason: "the store's lock is held"}
+	}
+	let now = queue.Store.Load() catch {
+	case queue.StoreFailed as f:
+		queue.Lock.Release(token)
+		return f
+	}
+	let facts = queue.Decide(now, cmd)
+	queue.Store.Write(token, w, queue.ApplyAll(now, facts)) catch {
+	case queue.Unlocked:
+		queue.Lock.Release(token)
+		return queue.StoreFailed{Reason: "the store refused the write: unlocked"}
+	case queue.StoreFailed as f:
+		queue.Lock.Release(token)
+		return f
+	}
+	queue.Lock.Release(token)
+}
+
+// intakeRunCommand runs intake over heads and records each decision as a
+// pass would, printing IN for a head that is in (admitted or already in)
+// and REFUSED with intake's cause for every other outcome. It returns the
+// lines and whether every head is in.
+func intakeRunCommand(c intake.Config, heads []intake.Head, wait duration) intakeResult fails queue.StoreFailed needs queue.Git | queue.Ancestry | queue.Lock | queue.Store | queue.MergeCheck {
+	let mut lines = []string{}
+	let mut allIn = true
+	for o in intake.Admit(c, heads, wait) {
+		match o {
+		case intake.Classified as k:
+			if k.Class == queue.IntakeIn {
+				lines = lines.Append("IN " + k.Head.Branch + " " + k.Head.Commit)
+			} else {
+				allIn = false
+				lines = lines.Append("REFUSED " + k.Head.Branch + " " + k.Head.Commit + ": " + k.Why)
+			}
+			try intakeStore(queue.WriteIntake, queue.IntakeHead{Head: k.Head.Commit, Class: k.Class, Member: queue.MemberNo, Record: intakeRecordOf(k.Head)}, wait)
+		case intake.AlreadyIn as a:
+			lines = lines.Append("IN " + a.Head.Branch + " " + a.Head.Commit)
+			try intakeStore(queue.WriteIntake, queue.IntakeHead{Head: a.Head.Commit, Class: queue.IntakeIn, Member: queue.MemberYes{Commit: a.Head.Commit}, Record: intakeRecordOf(a.Head)}, wait)
+		case intake.Later as l:
+			allIn = false
+			lines = lines.Append("REFUSED " + l.Head.Branch + " " + l.Head.Commit + ": " + l.Why)
+		}
+	}
+	intakeResult{lines: lines, allIn: allIn}
+}
+
+// intakeHeadsFile reads a list file: one ID HASH per line.
+func intakeHeadsFile(files fs.Files, path string) []intake.Head fails os.Exit {
+	let text = files.ReadFile(path) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return os.Exit{Code: 1, Message: "landqueue: cannot read the head list " + path}
+	}
+	let mut out = []intake.Head{}
+	for line in strings.Split(text, "\n") {
+		let f = strings.Fields(line)
+		if f.Len() == 0 || strings.HasPrefix(f[0], "#") {
+			continue
+		}
+		if f.Len() != 2 {
+			return os.Exit{Code: 1, Message: "landqueue: " + path + ": a head is ID HASH, not " + line}
+		}
+		out = out.Append(intake.Head{Branch: f[0], Commit: f[1], Paths: []string{}})
+	}
+	out
+}
+
+// intakeBaselineReds reads a baseline reds file: one failed check line per
+// line, blank lines and # comments skipped.
+func intakeBaselineReds(files fs.Files, path string) []string fails os.Exit {
+	if path == "" {
+		return []string{}
+	}
+	let text = files.ReadFile(path) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return os.Exit{Code: 1, Message: "landqueue: cannot read the baseline reds " + path}
+	}
+	let mut out = []string{}
+	for line in strings.Split(text, "\n") {
+		let t = strings.TrimSpace(line)
+		if t == "" || strings.HasPrefix(t, "#") {
+			continue
+		}
+		out = out.Append(t)
+	}
+	out
+}
+
+// intakeCommand binds the host providers and runs the intake command's
+// core: only intake, its store writes, and the lines it prints.
+func intakeCommand(p intakeCmd) fails os.Exit needs io.Console | os.Ambient {
+	let process = os.NewHost()
+	let cwd = process.Getwd() catch {
+	case os.NoWorkdir as n:
+		return os.Exit{Code: 1, Message: "landqueue: " + n.Message}
+	}
+	let files = fs.NewHost()
+	let logs = filepath.Join([]string{p.store, "logs"})
+	files.MkdirAll(logs) catch {
+	case fs.Denied | fs.Failed:
+		return os.Exit{Code: 1, Message: "landqueue: cannot make " + logs}
+	}
+	let mut heads = p.heads
+	if p.list != "" {
+		heads = try intakeHeadsFile(files, p.list)
+	}
+	let baseline = try intakeBaselineReds(files, p.baselineReds)
+	let run = exec.NewHost().InheritEnv(process.Environ())
+	let sched = time.NewLiveScheduler()
+	let locks = store.NewLock(files, p.store, holder)
+	let journal = store.Open(files, files, p.store, locks)
+	let g = git.New(run, "work", holder, holder+"@ergo.invalid")
+	let hub = absolute(cwd, p.hub)
+	let bounded queue.BoundedRunner = if p.unscoped { runner.NewPlain(run, sched, 10s) } else { runner.NewSlotRunner(run, files, locks, sched, "/tmp/opencode/loadgate", 20s, Map[string, string]{}, 10s) }
+	let check = runner.NewLineCheck(bounded, p.checks, queue.Bounds{..bounds, LogPath: filepath.Join([]string{logs, "check"})})
+	let trial = if p.trial != "" { p.trial } else { filepath.Join([]string{p.lanes, "trial"}) }
+	let cfg = intakeConfigOf(hub, trial, p.checkTrial, baseline)
+	let result = with context { queue.Git: g, queue.Ancestry: g, queue.Lock: locks, queue.Store: journal, queue.MergeCheck: check } {
+		intakeRunCommand(cfg, heads, intakeWait) catch {
+		case queue.StoreFailed as f:
+			return os.Exit{Code: 1, Message: "landqueue: the store: " + f.Reason}
+		}
+	}
+	for l in result.lines {
+		io.Console.Println(l)
+	}
+	if !result.allIn {
+		return os.Exit{Code: 1, Message: ""}
+	}
+}
+
+// The memory world of the intake command's law: a hub with main b, a
+// trial workspace at b, scripted check outcomes, and a list of heads.
+
+// intakeLawAncestry is queue.Ancestry at the fixed base b.
+type intakeLawAncestry { base string } implements queue.Ancestry
+
+func MergeBase(f intakeLawAncestry, repo string, a string, b string) string fails queue.GitFailed { f.base }
+
+type intakeLawWorld {
+	git    memory.Git,
+	lanes  memory.Lanes,
+	lock   memory.Lock,
+	store  memory.Store,
+	check  memory.ScriptedCheck,
+	remote memory.Remote,
+	runner memory.Runner,
+	trial  string,
+	config intake.Config,
+	heads  []intake.Head,
+}
+
+func intakeWorldOf(listPick int, trialHeld bool, dirty bool, held bool, checkPick int) Option[intakeLawWorld] {
+	let mut commits = Map[string, memory.Commit]{}
+	commits["b"] = memory.Commit{Parents: []string{}, Files: Map[string, string]{"README": "x"}}
+	commits["h0"] = memory.Commit{Parents: []string{"b"}, Files: Map[string, string]{"README": "x", "a.txt": "a"}}
+	commits["h1"] = memory.Commit{Parents: []string{"b"}, Files: Map[string, string]{"README": "x"}}
+	let g = memory.NewGit(commits, Map[string, string]{"refs/heads/main": "b"})
+	let lanes = memory.LanesOf(g)
+	let lock = memory.NewLock("lq")
+	let trialWs = lanes.Create("trial", "b") catch {
+	case queue.GitFailed:
+		return option.None
+	}
+	if trialHeld {
+		let _ = memory.Acquire(memory.As(lock, "other"), intake.TrialLock, 0s) catch {
+		case queue.GitFailed:
+			return option.None
+		}
+	}
+	if dirty {
+		memory.Edit(lanes, "trial")
+	}
+	let others = if checkPick == 2 || checkPick == 3 { []string{"new-red"} } else { []string{} }
+	let baseline = if checkPick == 3 { []string{"new-red"} } else { []string{} }
+	let checkTrial = checkPick != 0
+	let check = memory.NewCheck(g, Map[string, []string]{}, others)
+	let remote = memory.NewRemote(g, "/hub", "b")
+	let runner = memory.NewRunner(Map[string, queue.RunResult]{})
+	let mut heads = []intake.Head{}
+	if listPick == 1 {
+		heads = []intake.Head{intake.Head{Branch: "a", Commit: "h0", Paths: []string{}}, intake.Head{Branch: "a2", Commit: "h0", Paths: []string{}}}
+	} else if listPick == 2 {
+		heads = []intake.Head{intake.Head{Branch: "a", Commit: "h0", Paths: []string{}}, intake.Head{Branch: "b", Commit: "h1", Paths: []string{}}}
+	} else if listPick == 3 {
+		heads = []intake.Head{intake.Head{Branch: "a", Commit: "h0", Paths: []string{}}, intake.Head{Branch: "m", Commit: "missing", Paths: []string{}}}
+	} else if listPick == 4 {
+		heads = []intake.Head{intake.Head{Branch: "b", Commit: "h1", Paths: []string{}}}
+	}
+	let config = intake.Config{Repo: "/hub", Remote: "", Main: "b", Floor: "", OracleBase: "b", Trial: trialWs.Dir, Hold: if held { []string{"a"} } else { []string{} }, BaselineReds: baseline, Derived: []string{}, Commands: []string{}, CheckTrial: checkTrial}
+	option.Some[intakeLawWorld]{Value: intakeLawWorld{git: g, lanes: lanes, lock: lock, store: memory.NewStore(lock), check: check, remote: remote, runner: runner, trial: trialWs.Dir, config: config, heads: heads}}
+}
+
+// IntakeCommandTakesHeadsAndRunsNoBatchOrLanding: over any list of heads
+// (none, two commits, one already in, an empty diff, a commit the hub
+// lacks) and any scripted merge outcome (trial lock held or free, dirty
+// trial, hold list, no trial check, or a trial check that passes, fails,
+// or fails only a baseline red), the lines are exactly intake's decisions
+// with IN for an in head and REFUSED with its cause for every other, the
+// exit agrees with whether every head is in, the store holds exactly the
+// facts of those intake decisions, the trial tip is intake's, and no
+// batch or landing operation runs: results.txt is empty, no bounded run
+// is made and the remote's main is unmoved.
+law IntakeCommandTakesHeadsAndRunsNoBatchOrLanding(listPick int, trialHeld bool, dirty bool, held bool, checkPick int) {
+	let li = ((listPick % 5) + 5) % 5
+	let ci = ((checkPick % 4) + 4) % 4
+	let w1 = match intakeWorldOf(li, trialHeld, dirty, held, ci) {
+	case option.Some[intakeLawWorld] as w:
+		w.Value
+	case option.None:
+		return true
+	}
+	let w2 = match intakeWorldOf(li, trialHeld, dirty, held, ci) {
+	case option.Some[intakeLawWorld] as w:
+		w.Value
+	case option.None:
+		return false
+	}
+	let outs = with context { queue.Git: w1.git, queue.Ancestry: intakeLawAncestry{base: "b"}, queue.Lock: w1.lock, queue.MergeCheck: w1.check } {
+		intake.Admit(w1.config, w1.heads, 0s)
+	}
+	let res = with context { queue.Git: w2.git, queue.Ancestry: intakeLawAncestry{base: "b"}, queue.Lock: w2.lock, queue.Store: w2.store, queue.MergeCheck: w2.check, queue.Lanes: w2.lanes, queue.BoundedRunner: w2.runner, queue.Remote: w2.remote } {
+		intakeRunCommand(w2.config, w2.heads, 0s) catch {
+		case queue.StoreFailed:
+			return false
+		}
+	}
+	let mut wantLines = []string{}
+	let mut wantAllIn = true
+	let mut expected = queue.Fresh()
+	for o in outs {
+		match o {
+		case intake.Classified as k:
+			if k.Class == queue.IntakeIn {
+				wantLines = wantLines.Append("IN " + k.Head.Branch + " " + k.Head.Commit)
+			} else {
+				wantAllIn = false
+				wantLines = wantLines.Append("REFUSED " + k.Head.Branch + " " + k.Head.Commit + ": " + k.Why)
+			}
+			expected = queue.ApplyAll(expected, queue.Decide(expected, queue.IntakeHead{Head: k.Head.Commit, Class: k.Class, Member: queue.MemberNo, Record: queue.HeadRecord{Unit: k.Head.Branch, Branch: k.Head.Branch, Paths: k.Head.Paths}}))
+		case intake.AlreadyIn as a:
+			wantLines = wantLines.Append("IN " + a.Head.Branch + " " + a.Head.Commit)
+			expected = queue.ApplyAll(expected, queue.Decide(expected, queue.IntakeHead{Head: a.Head.Commit, Class: queue.IntakeIn, Member: queue.MemberYes{Commit: a.Head.Commit}, Record: queue.HeadRecord{Unit: a.Head.Branch, Branch: a.Head.Branch, Paths: a.Head.Paths}}))
+		case intake.Later as l:
+			wantAllIn = false
+			wantLines = wantLines.Append("REFUSED " + l.Head.Branch + " " + l.Head.Commit + ": " + l.Why)
+		}
+	}
+	let got = memory.Load(w2.store) catch {
+	case queue.StoreFailed:
+		return false
+	}
+	let tip1 = memory.Head(w1.git, w1.trial) catch {
+	case queue.GitFailed:
+		return false
+	}
+	let tip2 = memory.Head(w2.git, w2.trial) catch {
+	case queue.GitFailed:
+		return false
+	}
+	let remoteMain = memory.Main(w2.remote, "/hub") catch {
+	case queue.GitFailed:
+		return false
+	}
+	let mut ok = res.lines == wantLines && res.allIn == wantAllIn && got == expected && tip1 == tip2 && remoteMain == "b" && memory.Results(w2.store).Len() == 0 && memory.Runs(w2.runner).Len() == 0
+	for _, st in got.Heads {
+		ok = ok && st != queue.InBatch && st != queue.Verified && st != queue.Landed
+	}
+	ok
+}

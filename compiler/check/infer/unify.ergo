@@ -22,6 +22,7 @@
 import compiler/check/store
 import dense
 import option
+import slices
 
 // depthLimit stops unification on a recursive type, as unify.go's
 // unifyDepthLimit does.
@@ -44,11 +45,69 @@ func elemMode(mode int) int { if mode&assign != 0 { mode | exact } else { mode }
 // (its origin), with each variant as a template over the union's
 // parameters, Param(0) to Param(n-1): an instance's variants are the
 // templates at its arguments, as under(Option[int]) is Some[int] | None.
-type Unions { at dense.Side[store.TKey, int], variants [][]dense.ID[store.TKey], origins []store.XRef, templates [][]dense.ID[store.TKey] }
+// It also holds each named type's claims (its implements clause, in
+// declaration order), keyed by the type: an operation type's instance
+// matches a provider through its claim of that operation type. A generic
+// provider's claims are templates over its declaration's parameters, keyed
+// by its origin and substituted at an instance's arguments.
+type Unions { at dense.Side[store.TKey, int], variants [][]dense.ID[store.TKey], origins []store.XRef, templates [][]dense.ID[store.TKey], claimAt dense.Side[store.TKey, int], claims [][]dense.ID[store.TKey], claimOrigins []store.XRef, claimTemplates [][]dense.ID[store.TKey] }
 
 // NoUnions is the table of no union.
 func NoUnions() Unions {
-	Unions{at: dense.NewSide[store.TKey, int](-1), variants: [][]dense.ID[store.TKey]{}, origins: []store.XRef{}, templates: [][]dense.ID[store.TKey]{}}
+	Unions{at: dense.NewSide[store.TKey, int](-1), variants: [][]dense.ID[store.TKey]{}, origins: []store.XRef{}, templates: [][]dense.ID[store.TKey]{}, claimAt: dense.NewSide[store.TKey, int](-1), claims: [][]dense.ID[store.TKey]{}, claimOrigins: []store.XRef{}, claimTemplates: [][]dense.ID[store.TKey]{}}
+}
+
+// AddClaim records that the named type t claims the operation type
+// instance op (type t implements op).
+func AddClaim(u mut Unions, t dense.ID[store.TKey], op dense.ID[store.TKey]) {
+	let i = dense.SideOf(u.claimAt, t)
+	if i >= 0 {
+		u.claims[i] = u.claims[i].Append(op)
+		return
+	}
+	dense.SideSet(&u.claimAt, t, u.claims.Len())
+	u.claims = u.claims.Append([]dense.ID[store.TKey]{op})
+}
+
+// AddGenericClaim records that the generic declaration origin claims the
+// operation type template op (its implements clause over its parameters).
+func AddGenericClaim(u mut Unions, origin store.XRef, op dense.ID[store.TKey]) {
+	for j, g in u.claimOrigins {
+		if g == origin {
+			u.claimTemplates[j] = u.claimTemplates[j].Append(op)
+			return
+		}
+	}
+	u.claimOrigins = u.claimOrigins.Append(origin)
+	u.claimTemplates = u.claimTemplates.Append([]dense.ID[store.TKey]{op})
+}
+
+// claimOf is t's first claim of origin o, as the Go checker's
+// declaredInstance reads a provider's declared operation types in order.
+// A generic provider instance matches a claim template at its declaration's
+// origin; the caller substitutes the template at the instance's arguments.
+func claimOf(s store.Store, u Unions, t dense.ID[store.TKey], o store.XRef) option.Option[dense.ID[store.TKey]] {
+	let i = dense.SideOf(u.claimAt, t)
+	if i >= 0 {
+		for cl in u.claims[i] {
+			if store.KindOfType(s, cl) == store.KInstance && store.OriginOfType(s, cl) == o {
+				return option.Some{Value: cl}
+			}
+		}
+	}
+	if store.KindOfType(s, t) == store.KInstance {
+		let to = store.OriginOfType(s, t)
+		for j, g in u.claimOrigins {
+			if g == to {
+				for tmpl in u.claimTemplates[j] {
+					if store.KindOfType(s, tmpl) == store.KInstance && store.OriginOfType(s, tmpl) == o {
+						return option.Some{Value: tmpl}
+					}
+				}
+			}
+		}
+	}
+	option.None
 }
 
 // AddUnion records t, a union with no type parameters, as a union of the
@@ -124,6 +183,53 @@ func unionMatch(s mut store.Store, f mut Frame, u Unions, c Call, x dense.ID[sto
 // NoValue is the binding of a result parameter matched against a function
 // with no result: the empty tuple, a signature's absent result.
 func NoValue(s mut store.Store) dense.ID[store.TKey] { store.TTuple(s, []dense.ID[store.TKey]{}) }
+
+// InferBindsAbsentResultsToNoValue: a result parameter matched against
+// a signature with no result binds to no value (the empty tuple).
+law InferBindsAbsentResultsToNoValue(picks []int) {
+	let mut s = store.New("p", []string{})
+	let mut f = NewFrame()
+	let base = 1 + at(picks, 0)%3
+	let c = Begin(&f, []bool{false}, base)
+	let t = Param(&s, c, 0)
+	End(&f, c)
+	let none = store.TRow(&s, []dense.ID[store.TKey]{})
+	let paramSig = store.TSig(&s, []dense.ID[store.TKey]{}, t, none, none)
+	let got = Infer(&s, &f, NoUnions(), Callee{Params: []dense.ID[store.TKey]{paramSig}, Rows: []bool{false}, Base: base}, []dense.ID[store.TKey]{}, []Arg{Typed{T: store.TSig(&s, []dense.ID[store.TKey]{}, store.TTuple(&s, []dense.ID[store.TKey]{}), none, none)}})
+	infers(got, NoValue(&s)) && Depth(f) == 0
+}
+
+// TupleResultFuncArgBindsSingleTypeParam: a result parameter U of
+// func(T) U matched against a function of several results binds U to
+// their tuple (types.md Tuples: a tuple is one type), as
+// slices.Transform(xs, func(int) (string, int)) does; a concrete single
+// result still refuses several.
+law TupleResultFuncArgBindsSingleTypeParam(picks []int) {
+	let mut s = store.New("p", []string{})
+	let mut f = NewFrame()
+	let a = store.TBasic(&s, 2+at(picks, 0)%5)
+	let b = store.TBasic(&s, 8+at(picks, 1)%5)
+	let n = store.TBasic(&s, 14)
+	let base = 1 + at(picks, 2)%3
+	let c = Begin(&f, []bool{false, false}, base)
+	let t = Param(&s, c, 0)
+	let r = Param(&s, c, 1)
+	End(&f, c)
+	let none = store.TRow(&s, []dense.ID[store.TKey]{})
+	let pair = store.TTuple(&s, []dense.ID[store.TKey]{a, b})
+	let arg = Typed{T: store.TSig(&s, []dense.ID[store.TKey]{n}, pair, none, none)}
+	let xs = Typed{T: store.TSlice(&s, n)}
+	let rows = []bool{false, false}
+	let got = Infer(&s, &f, NoUnions(), Callee{Params: []dense.ID[store.TKey]{store.TSlice(&s, t), store.TSig(&s, []dense.ID[store.TKey]{t}, r, none, none)}, Rows: rows, Base: base}, []dense.ID[store.TKey]{}, []Arg{xs, arg})
+	let concrete = Infer(&s, &f, NoUnions(), Callee{Params: []dense.ID[store.TKey]{store.TSlice(&s, t), store.TSig(&s, []dense.ID[store.TKey]{t}, a, none, none)}, Rows: []bool{false}, Base: base}, []dense.ID[store.TKey]{}, []Arg{xs, arg})
+	let bound = match got {
+	case option.Some[[]dense.ID[store.TKey]] as g:
+		g.Value.Len() == 2 && g.Value[0] == n && g.Value[1] == pair
+	case option.None:
+		false
+	}
+	bound && isNone(concrete) && Depth(f) == 0
+}
 
 // Unmarked is t without an own or entry mark: the Go checker's signature
 // unification reads a parameter's type with its marks ignored.
@@ -282,22 +388,44 @@ func nify(s mut store.Store, f mut Frame, u Unions, c Call, x0 dense.ID[store.TK
 	let ky = store.KindOfType(*s, y)
 	if kx == store.KInstance {
 		if ky != store.KInstance || store.OriginOfType(*s, x) != store.OriginOfType(*s, y) {
+			// A provider matches an operation type it claims, through that
+			// claim, outside exact mode (unify.go declaredInstance).
+			if mode&exact == 0 {
+				match claimOf(*s, u, y, store.OriginOfType(*s, x)) {
+				case option.Some{Value: cl}:
+					let claim = if store.KindOfType(*s, y) == store.KInstance { store.TSubst(s, cl, store.OperandsOf(*s, y)) } else { cl }
+					return nify(s, f, u, c, x, claim, mode, d)
+				case option.None:
+				}
+			}
 			return false
 		}
 		let xs = store.OperandsOf(*s, x)
 		let ys = store.OperandsOf(*s, y)
-		if xs.Len() != ys.Len() {
+		if xs.Len() < ys.Len() {
 			return false
 		}
 		for i in 0..xs.Len() {
-			if store.KindOfType(*s, xs[i]) == store.KRow {
-				if store.KindOfType(*s, ys[i]) != store.KRow {
-					return false
-				}
-				unifyRow(s, f, c, xs[i], ys[i])
-				continue
+			// An omitted trailing row argument is the empty row
+			// (rows.md): Transport[string, int] is Transport[string,
+			// int, ] where the parameter's third argument is a row.
+			let rowAt = store.KindOfType(*s, xs[i]) == store.KRow || rowSlot(*f, c, slotOf(*s, c, xs[i]))
+			if i >= ys.Len() && !rowAt {
+				return false
 			}
-			if !nify(s, f, u, c, xs[i], ys[i], mode, d) {
+			let yi = if i < ys.Len() { ys[i] } else { store.TRow(s, []dense.ID[store.TKey]{}) }
+			if rowAt {
+				if store.KindOfType(*s, yi) != store.KRow {
+					if store.KindOfType(*s, xs[i]) == store.KRow {
+						return false
+					}
+				} else {
+					let p = if store.KindOfType(*s, xs[i]) == store.KRow { xs[i] } else { store.TRow(s, []dense.ID[store.TKey]{xs[i]}) }
+					unifyRow(s, f, c, p, yi)
+					continue
+				}
+			}
+			if !nify(s, f, u, c, xs[i], yi, mode, d) {
 				return false
 			}
 		}
@@ -345,7 +473,7 @@ func results(s store.Store, r dense.ID[store.TKey]) int {
 
 // nifySig unifies two signatures: parameters and results, then the rows by
 // the row rule. A result parameter matched against no result binds to no
-// value (unify.go nifySig).
+// value; one matched against several results binds to their tuple.
 func nifySig(s mut store.Store, f mut Frame, u Unions, c Call, x dense.ID[store.TKey], y dense.ID[store.TKey], mode int, d int) bool {
 	let xs = store.OperandsOf(*s, x)
 	let ys = store.OperandsOf(*s, y)
@@ -372,6 +500,12 @@ func nifySig(s mut store.Store, f mut Frame, u Unions, c Call, x dense.ID[store.
 			return false
 		}
 		Bind(f, c, k, NoValue(s))
+	} else if (rx == 1 && slotOf(*s, c, xr) >= 0) || (ry == 1 && slotOf(*s, c, yr) >= 0) {
+		// A tuple is one type (types.md Tuples): a result parameter
+		// matched against several results binds to their tuple.
+		if !nify(s, f, u, c, xr, yr, mode, d) {
+			return false
+		}
 	} else {
 		return false
 	}
@@ -386,6 +520,118 @@ func nifySig(s mut store.Store, f mut Frame, u Unions, c Call, x dense.ID[store.
 	unifyRow(s, f, c, xs[n+2], ys[n+2])
 	true
 }
+
+// ElidedRowArgumentInGenericClaimInfersEmptyRow: a parameter
+// Transport[C, O, F], F a row parameter, matched against
+// Transport[string, int] (its trailing row argument omitted, rows.md),
+// or a provider claiming it,
+// binds C and O and binds F to the empty row; against a written row
+// argument F binds to that row, F written bare or as a row of itself.
+law ElidedRowArgumentInGenericClaimInfersEmptyRow(n int) {
+	let mut s = store.New("p", []string{})
+	let mut f = NewFrame()
+	// Stand-in: Transport, declaration 9 of the package.
+	let tr = store.XRef{Import: uint32(0), Decl: uint32(9)}
+	let base = 1 + (if n < 0 { -n } else { n })%3
+	let cv = store.TBasic(&s, 2+(if n < 0 { -n } else { n })%5)
+	let ov = store.TBasic(&s, 8)
+	let e = store.TBasic(&s, 9)
+	let c0 = Begin(&f, []bool{false, false, true}, base)
+	let cp = Param(&s, c0, 0)
+	let op = Param(&s, c0, 1)
+	let fp = Param(&s, c0, 2)
+	End(&f, c0)
+	let empty = store.TRow(&s, []dense.ID[store.TKey]{})
+	let one = store.TRow(&s, []dense.ID[store.TKey]{e})
+	let bare = store.TInstance(&s, tr, []dense.ID[store.TKey]{cp, op, fp})
+	let wrapped = store.TInstance(&s, tr, []dense.ID[store.TKey]{cp, op, store.TRow(&s, []dense.ID[store.TKey]{fp})})
+	let elided = store.TInstance(&s, tr, []dense.ID[store.TKey]{cv, ov})
+	let written = store.TInstance(&s, tr, []dense.ID[store.TKey]{cv, ov, one})
+	let none = []dense.ID[store.TKey]{}
+	let rows = []bool{false, false, true}
+	let mut ok = true
+	for p in []dense.ID[store.TKey]{bare, wrapped} {
+		let callee = Callee{Params: []dense.ID[store.TKey]{p}, Rows: rows, Base: base}
+		ok = ok && binds(Infer(&s, &f, NoUnions(), callee, none, []Arg{Typed{T: elided}}), []dense.ID[store.TKey]{cv, ov, empty})
+		ok = ok && binds(Infer(&s, &f, NoUnions(), callee, none, []Arg{Typed{T: written}}), []dense.ID[store.TKey]{cv, ov, one})
+	}
+	// A provider claiming Transport[string, int] infers as its claim.
+	let mut u = NoUnions()
+	let provider = store.TBasic(&s, 40)
+	AddClaim(&u, provider, store.TBasic(&s, 41))
+	AddClaim(&u, provider, elided)
+	let callee = Callee{Params: []dense.ID[store.TKey]{bare}, Rows: rows, Base: base}
+	ok = ok && binds(Infer(&s, &f, u, callee, none, []Arg{Typed{T: provider}}), []dense.ID[store.TKey]{cv, ov, empty})
+	ok && isNone(Infer(&s, &f, NoUnions(), callee, none, []Arg{Typed{T: provider}})) && Depth(f) == 0
+}
+
+// InferMatchesGenericProviderClaims: an argument that is an instance of a
+// generic provider matches an operation type parameter through the
+// provider's claim template at its own type arguments: Natural[P] claiming
+// Order[P], By[K, T] claiming Order[T] (its second parameter), and
+// Provider[C] claiming Transport[C, int] with its trailing row elided; an
+// instance of a generic provider with no claim of that operation type does
+// not match.
+law InferMatchesGenericProviderClaims(n int) {
+	let mut s = store.New("p", []string{})
+	let mut f = NewFrame()
+	// Stand-in declarations of the package.
+	let order = store.XRef{Import: uint32(0), Decl: uint32(20)}
+	let natural = store.XRef{Import: uint32(0), Decl: uint32(21)}
+	let by = store.XRef{Import: uint32(0), Decl: uint32(22)}
+	let other = store.XRef{Import: uint32(0), Decl: uint32(23)}
+	let tr = store.XRef{Import: uint32(0), Decl: uint32(24)}
+	let provider = store.XRef{Import: uint32(0), Decl: uint32(25)}
+	let base = 1 + (if n < 0 { -n } else { n })%3
+	let cv = store.TBasic(&s, 2+(if n < 0 { -n } else { n })%5)
+	let ov = store.TBasic(&s, 8)
+	let mut u = NoUnions()
+	AddGenericClaim(&u, natural, store.TInstance(&s, order, []dense.ID[store.TKey]{store.TParam(&s, 0)}))
+	AddGenericClaim(&u, by, store.TInstance(&s, order, []dense.ID[store.TKey]{store.TParam(&s, 1)}))
+	AddGenericClaim(&u, provider, store.TInstance(&s, tr, []dense.ID[store.TKey]{store.TParam(&s, 0), ov}))
+	AddGenericClaim(&u, other, store.TInstance(&s, tr, []dense.ID[store.TKey]{store.TParam(&s, 0), ov}))
+	let c0 = Begin(&f, []bool{false}, base)
+	let t = Param(&s, c0, 0)
+	End(&f, c0)
+	let none = []dense.ID[store.TKey]{}
+	let one = []bool{false}
+	let orderCal = Callee{Params: []dense.ID[store.TKey]{store.TInstance(&s, order, []dense.ID[store.TKey]{t})}, Rows: one, Base: base}
+	let naturalArg = store.TInstance(&s, natural, []dense.ID[store.TKey]{cv})
+	let byArg = store.TInstance(&s, by, []dense.ID[store.TKey]{cv, ov})
+	let swappedArg = store.TInstance(&s, by, []dense.ID[store.TKey]{ov, cv})
+	let otherArg = store.TInstance(&s, other, []dense.ID[store.TKey]{cv})
+	let mut ok = true
+	ok = ok && binds(Infer(&s, &f, u, orderCal, none, []Arg{Typed{T: naturalArg}}), []dense.ID[store.TKey]{cv})
+	ok = ok && binds(Infer(&s, &f, u, orderCal, none, []Arg{Typed{T: byArg}}), []dense.ID[store.TKey]{ov})
+	ok = ok && binds(Infer(&s, &f, u, orderCal, none, []Arg{Typed{T: swappedArg}}), []dense.ID[store.TKey]{cv})
+	ok = ok && isNone(Infer(&s, &f, u, orderCal, none, []Arg{Typed{T: otherArg}}))
+	ok = ok && isNone(Infer(&s, &f, NoUnions(), orderCal, none, []Arg{Typed{T: naturalArg}}))
+	// Provider[cv] claims Transport[cv, ov], its trailing row omitted.
+	let c1 = Begin(&f, []bool{false, false, true}, base)
+	let cp = Param(&s, c1, 0)
+	let op = Param(&s, c1, 1)
+	let fp = Param(&s, c1, 2)
+	End(&f, c1)
+	let rows3 = []bool{false, false, true}
+	let trCal = Callee{Params: []dense.ID[store.TKey]{store.TInstance(&s, tr, []dense.ID[store.TKey]{cp, op, fp})}, Rows: rows3, Base: base}
+	let provArg = store.TInstance(&s, provider, []dense.ID[store.TKey]{cv})
+	let empty = store.TRow(&s, []dense.ID[store.TKey]{})
+	ok = ok && binds(Infer(&s, &f, u, trCal, none, []Arg{Typed{T: provArg}}), []dense.ID[store.TKey]{cv, ov, empty})
+	ok && Depth(f) == 0
+}
+
+// binds is whether o is the type arguments ts.
+func binds(o option.Option[[]dense.ID[store.TKey]], ts []dense.ID[store.TKey]) bool {
+	match o {
+	case option.Some[[]dense.ID[store.TKey]] as got:
+		got.Value == ts
+	case option.None:
+		false
+	}
+}
+
+// rowSlot is whether k is a row parameter's position in c.
+func rowSlot(f Frame, c Call, k int) bool { k >= 0 && f.slots[c.at+k].row }
 
 // unifyRow binds the free row parameter of the row p to the elements of
 // the row a that p's other elements do not cover. A row parameter an
@@ -443,6 +689,27 @@ func unifyRow(s mut store.Store, f mut Frame, c Call, p dense.ID[store.TKey], a 
 	}
 }
 
+// InferWidensJoinedRowParameters: a row parameter an earlier argument
+// bound is widened to the union of every argument's row, never narrowed
+// to the latest alone.
+law InferWidensJoinedRowParameters(picks []int) {
+	let mut s = store.New("p", []string{})
+	let mut f = NewFrame()
+	let e1 = store.TBasic(&s, 30+at(picks, 0)%3)
+	let e2 = store.TBasic(&s, 34+at(picks, 1)%2)
+	let b = store.TBasic(&s, 2+at(picks, 2)%5)
+	let origin = store.XRef{Import: uint32(0), Decl: uint32(7)}
+	let base = 1 + at(picks, 3)%3
+	let c = Begin(&f, []bool{true}, base)
+	let rowParam = Param(&s, c, 0)
+	End(&f, c)
+	let p = store.TInstance(&s, origin, []dense.ID[store.TKey]{b, store.TRow(&s, []dense.ID[store.TKey]{rowParam})})
+	let a1 = store.TInstance(&s, origin, []dense.ID[store.TKey]{b, store.TRow(&s, []dense.ID[store.TKey]{e1})})
+	let a2 = store.TInstance(&s, origin, []dense.ID[store.TKey]{b, store.TRow(&s, []dense.ID[store.TKey]{e2})})
+	let got = Infer(&s, &f, NoUnions(), Callee{Params: []dense.ID[store.TKey]{p, p}, Rows: []bool{true}, Base: base}, []dense.ID[store.TKey]{}, []Arg{Typed{T: a1}, Typed{T: a2}})
+	infers(got, store.TRow(&s, []dense.ID[store.TKey]{e1, e2})) && Depth(f) == 0
+}
+
 // union is the sorted union of two sorted runs of ids.
 func union(s store.Store, a []dense.ID[store.TKey], b []dense.ID[store.TKey]) []dense.ID[store.TKey] {
 	let mut out = []dense.ID[store.TKey]{}
@@ -478,6 +745,59 @@ func minus(s store.Store, a []dense.ID[store.TKey], b []dense.ID[store.TKey]) []
 		out = out.Append(x)
 	}
 	out
+}
+
+// RowUnionAndMinusAreSetOps: over sorted runs drawn from a universe of 16
+// ids, union and minus answer strictly ascending runs holding exactly the
+// ids of a or b, and of a and not b; and minus of the union by b is minus
+// of a by b (Lynx L2).
+law RowUnionAndMinusAreSetOps(a []uint8, b []uint8) {
+	let s = store.New("p", []string{})
+	let mut c = dense.NewCount[store.TKey]()
+	let mut u = []dense.ID[store.TKey]{}
+	for _ in 0..16 {
+		u = u.Append(dense.Next(&c))
+	}
+	let ra = drawnRun(u, a)
+	let rb = drawnRun(u, b)
+	let un = union(s, ra, rb)
+	let mi = minus(s, ra, rb)
+	if !ascending(un) || !ascending(mi) || minus(s, un, rb) != mi {
+		return false
+	}
+	for id in u {
+		let ia = slices.Contains(ra, id)
+		let ib = slices.Contains(rb, id)
+		if slices.Contains(un, id) != (ia || ib) || slices.Contains(mi, id) != (ia && !ib) {
+			return false
+		}
+	}
+	true
+}
+
+// drawnRun is the sorted run of the ids of u that some byte of xs picks.
+func drawnRun(u []dense.ID[store.TKey], xs []uint8) []dense.ID[store.TKey] {
+	let mut out = []dense.ID[store.TKey]{}
+	for id in u {
+		let mut hit = false
+		for x in xs {
+			hit = hit || int(x)%u.Len() == dense.Index(id)
+		}
+		if hit {
+			out = out.Append(id)
+		}
+	}
+	out
+}
+
+// ascending is whether the ids of xs rise strictly.
+func ascending(xs []dense.ID[store.TKey]) bool {
+	for i in 1..xs.Len() {
+		if dense.Index(xs[i-1]) >= dense.Index(xs[i]) {
+			return false
+		}
+	}
+	true
 }
 
 // mentions is whether t mentions a parameter of c, bound or free (go/types

@@ -30,8 +30,25 @@ func judgeOutcomeAt(v Outcomes, name string, tier string) Outcome {
 	out
 }
 
-// judgeRanAt reports whether the run holds a (name, tier) line.
+// judgeRecordOracleAt reports whether name's record row is an oracle row
+// (kind oracle): a record agree or disagree row is not an oracle.
+func judgeRecordOracleAt(v Outcomes, name string) bool {
+	let mut out = false
+	match v.Got.Get(name + " record") {
+	case option.Some as o:
+		out = o.Value.Kind == "oracle"
+	case option.None:
+	}
+	out
+}
+
+// judgeRanAt reports whether the run holds a (name, tier) line; for the
+// record tier it holds only when the row is an oracle row (kind oracle),
+// since record agree and disagree rows are not oracles.
 func judgeRanAt(v Outcomes, name string, tier string) bool {
+	if tier == "record" {
+		return judgeRecordOracleAt(v, name)
+	}
 	v.Got.Get(name+" "+tier) != option.None
 }
 
@@ -87,11 +104,57 @@ func judgeFailLine(laws bool, name string, tier string, o Outcome, g Outcome) st
 	"RC NATIVE DISAGREE \(name): rc [\(o.Detail)] go [\(g.Detail)]"
 }
 
-// Judge judges one parsed run against its excuse rows and bound names,
-// returning the verdict text and whether the run passes (no counted
-// failure and no stale row), as Go's judge returns its bool. oracle is
+// judgePairLine is the no-oracle disagreement line for (name, tier):
+// the tier's observation named against the baseline tier's, both
+// observations in the text.
+func judgePairLine(name string, tier string, o Outcome, baseTier string, baseDetail string) string {
+	if tier == "interp" {
+		return "DISAGREE \(name): \(tier) [\(o.Detail)] \(baseTier) [\(baseDetail)]"
+	}
+	if tier == "native" {
+		return "NATIVE DISAGREE \(name): \(tier) [\(o.Detail)] \(baseTier) [\(baseDetail)]"
+	}
+	"RC NATIVE DISAGREE \(name): \(tier) [\(o.Detail)] \(baseTier) [\(baseDetail)]"
+}
+
+// Verdict is a judged run: Passed when no failure counts and no row is
+// stale, Failed otherwise; each carries the report text Go's judge prints.
+type Verdict = Passed{Report string} | Failed{Report string}
+
+// reportOf is the report text v carries.
+func reportOf(v Verdict) string {
+	match v {
+	case Passed as p:
+		p.Report
+	case Failed as f:
+		f.Report
+	}
+}
+
+// passed reports whether v is Passed.
+func passed(v Verdict) bool {
+	match v {
+	case Passed:
+		true
+	case Failed:
+		false
+	}
+}
+
+// Judge judges one parsed run against its excuse rows and bound names:
+// Passed when the run has no counted failure and no stale row, as Go's
+// judge returns true, else Failed; both carry the report text. oracle is
 // the text of the program-mode count lines' parenthetical.
-func Judge(v Outcomes, rows []Row, bound []string, oracle string) (string, bool) {
+//
+// A program with no go and no record oracle row (program mode) is
+// judged across its own tiers: the first non-refused obs or agree
+// observation is the baseline, a later non-refused observation that
+// differs counts in its tier (printed naming both observations), a
+// matching or only observation counts agree, and refused tiers count
+// as refused, never as observations. An obs row beside an oracle row
+// counts agree when its observation is the oracle's and disagrees
+// otherwise. Leak and crash keep their counts in both shapes.
+func Judge(v Outcomes, rows []Row, bound []string, oracle string) Verdict {
 	let mut out = ""
 	let mut agreeI = 0
 	let mut agreeN = 0
@@ -104,6 +167,8 @@ func Judge(v Outcomes, rows []Row, bound []string, oracle string) (string, bool)
 	let mut leak = 0
 	let mut crash = 0
 	let mut rcdis = 0
+	let mut recAgree = 0
+	let mut recDisagree = 0
 	let mut wrongC = 0
 	let mut foundC = 0
 	let mut staleC = 0
@@ -114,7 +179,14 @@ func Judge(v Outcomes, rows []Row, bound []string, oracle string) (string, bool)
 				byName = byName.Append(r)
 			}
 		}
-		let g = judgeOutcomeAt(v, name, "go")
+		let mut g = judgeOutcomeAt(v, name, "go")
+		if !judgeRanAt(v, name, "go") && judgeRecordOracleAt(v, name) {
+			g = judgeOutcomeAt(v, name, "record")
+		}
+		let noOracle = !v.Laws && !judgeRanAt(v, name, "go") && !judgeRanAt(v, name, "record")
+		let mut haveBase = false
+		let mut baseTier = ""
+		let mut baseDetail = ""
 		let pin = InterpBound(judgeOutcomeAt(v, name, "interp")) && hasStr(bound, name)
 		let mut excused = [][]string{}
 		for tier in judgeTiers {
@@ -126,6 +198,101 @@ func Judge(v Outcomes, rows []Row, bound []string, oracle string) (string, bool)
 				if !hasStr(bound, name) {
 					failI += 1
 					out = out + "FOUND \(name) interp: unlisted interpreter bound refusal: \(o.Detail)\n"
+				}
+				continue
+			}
+			if noOracle && (o.Kind == "obs" || o.Kind == "agree") {
+				if !haveBase {
+					haveBase = true
+					baseTier = tier
+					baseDetail = o.Detail
+					if tier == "interp" {
+						agreeI += 1
+					} else if tier == "native" {
+						agreeN += 1
+					} else {
+						agreeRC += 1
+					}
+					continue
+				}
+				if o.Detail == baseDetail {
+					if tier == "interp" {
+						agreeI += 1
+					} else if tier == "native" {
+						agreeN += 1
+					} else {
+						agreeRC += 1
+					}
+					continue
+				}
+				let syn = Outcome{Kind: "disagree", Detail: o.Detail}
+				let mut by = -1
+				for i, r in byName {
+					if judgeExcuses(r, tier, syn) {
+						by = i
+					}
+				}
+				if by >= 0 {
+					for excused.Len() <= by {
+						excused = excused.Append([]string{})
+					}
+					excused[by] = excused[by].Append(tier)
+					continue
+				}
+				if pin {
+					continue
+				}
+				if tier == "interp" {
+					failI += 1
+				} else if tier == "native" {
+					failN += 1
+				} else {
+					rcdis += 1
+				}
+				out = out + judgePairLine(name, tier, o, baseTier, baseDetail) + "\n"
+				for r in byName {
+					out = out + "  row \(r.List) excuses only \(strings.Join(r.Tiers, ",")) \(r.Kind) \(strconv.Quote(r.Text)): \(r.Line)\n"
+				}
+				continue
+			}
+			if o.Kind == "obs" {
+				if o.Detail == g.Detail {
+					if tier == "interp" {
+						agreeI += 1
+					} else if tier == "native" {
+						agreeN += 1
+					} else {
+						agreeRC += 1
+					}
+					continue
+				}
+				let syn = Outcome{Kind: "disagree", Detail: o.Detail}
+				let mut by = -1
+				for i, r in byName {
+					if judgeExcuses(r, tier, syn) {
+						by = i
+					}
+				}
+				if by >= 0 {
+					for excused.Len() <= by {
+						excused = excused.Append([]string{})
+					}
+					excused[by] = excused[by].Append(tier)
+					continue
+				}
+				if pin {
+					continue
+				}
+				if tier == "interp" {
+					failI += 1
+				} else if tier == "native" {
+					failN += 1
+				} else {
+					rcdis += 1
+				}
+				out = out + judgeFailLine(v.Laws, name, tier, o, g) + "\n"
+				for r in byName {
+					out = out + "  row \(r.List) excuses only \(strings.Join(r.Tiers, ",")) \(r.Kind) \(strconv.Quote(r.Text)): \(r.Line)\n"
 				}
 				continue
 			}
@@ -185,6 +352,15 @@ func Judge(v Outcomes, rows []Row, bound []string, oracle string) (string, bool)
 				out = out + "  row \(r.List) excuses only \(strings.Join(r.Tiers, ",")) \(r.Kind) \(strconv.Quote(r.Text)): \(r.Line)\n"
 			}
 		}
+		if v.Got.Get(name+" record") != option.None {
+			let rec = judgeOutcomeAt(v, name, "record")
+			if rec.Kind == "agree" {
+				recAgree += 1
+			} else if rec.Kind == "disagree" {
+				recDisagree += 1
+				out = out + "FOUND \(name) record: \(rec.Detail)\n"
+			}
+		}
 		let mut wrong = false
 		let mut found = false
 		for i, r in byName {
@@ -230,7 +406,7 @@ func Judge(v Outcomes, rows []Row, bound []string, oracle string) (string, bool)
 				continue
 			}
 			let t = judgeOutcomeAt(v, name, tier)
-			if t.Kind == "agree" || judgeExcusedWrong(rows, name, tier, t) {
+			if t.Kind == "agree" || t.Kind == "obs" || judgeExcusedWrong(rows, name, tier, t) {
 				continue
 			}
 			let mut state = t.Kind
@@ -275,6 +451,9 @@ func Judge(v Outcomes, rows []Row, bound []string, oracle string) (string, bool)
 		out = out + "agree \(agreeI) refused \(refI) disagree \(failI) of \(n) (\(oracle))\n"
 		out = out + "native agree \(agreeN) refused \(refN) disagree \(failN) of \(n) (\(oracle))\n"
 		out = out + "rc native agree \(agreeRC) leak \(leak) crash \(crash)\(rcfail) refused \(refRC) of \(n) (\(oracle))\n"
+		if recAgree+recDisagree > 0 {
+			out = out + "record agree \(recAgree) disagree \(recDisagree) of \(recAgree + recDisagree)\n"
+		}
 		out = out + "oracle wrong \(wrongC) known found \(foundC) stale rows \(staleC)\n"
 		if v.Costs.Len() > 0 {
 			let mut dups = 0
@@ -288,28 +467,34 @@ func Judge(v Outcomes, rows []Row, bound []string, oracle string) (string, bool)
 			out = out + "rc cost dups \(dups) drops \(drops) ins \(ins)\n"
 		}
 	}
-	(out, failI == 0 && failN == 0 && leak == 0 && crash == 0 && rcdis == 0 && staleC == 0)
+	if recDisagree > 0 {
+		return Failed{Report: out}
+	}
+	if failI == 0 && failN == 0 && leak == 0 && crash == 0 && rcdis == 0 && staleC == 0 {
+		return Passed{Report: out}
+	}
+	Failed{Report: out}
 }
 
 // judgeByText parses the four input texts as the Go program's run does
 // (oracle-wrong list first, so the seen pairs carry into known-found)
-// and judges them with oracle "o"; a refused parse yields ("", false).
-func judgeByText(outcomesData string, wrongData string, knownData string, boundData string, laws bool) (string, bool) {
+// and judges them with oracle "o"; a refused parse yields an empty Failed.
+func judgeByText(outcomesData string, wrongData string, knownData string, boundData string, laws bool) Verdict {
 	let v = ParseOutcomes(outcomesData, laws) catch {
 	case BadInput:
-		return ("", false)
+		return Failed{Report: ""}
 	}
 	let (wrongRows, seen1) = ParseRows("oracle-wrong.txt", wrongData, true, Map[string, bool]{}) catch {
 	case BadRow:
-		return ("", false)
+		return Failed{Report: ""}
 	}
 	let (knownRows, _) = ParseRows("known-found.txt", knownData, false, seen1) catch {
 	case BadRow:
-		return ("", false)
+		return Failed{Report: ""}
 	}
 	let boundList = ParseBound("interp-bound.txt", boundData) catch {
 	case BadRow:
-		return ("", false)
+		return Failed{Report: ""}
 	}
 	let mut allRows = wrongRows
 	for r in knownRows {
@@ -324,61 +509,298 @@ func judgeByText(outcomesData string, wrongData string, knownData string, boundD
 // rc cost line, the stale row on an agreeing tier, and the six
 // interpreter-bound cases).
 test JudgeMatchesTheGoCases {
-	let (out1, pass1) = judgeByText(
+	let out1V = judgeByText(
 		"taskheap go oracle value p4\ntaskheap interp disagree overwrite live local\ntaskheap native agree \ntaskheap rcnative crash exit 139\n",
 		"",
 		"taskheap interp disagree overwrite live local -- found-task-rc-interp.md\n",
 		"", false)
+	let out1 = reportOf(out1V)
+	let pass1 = passed(out1V)
 	assert !pass1 && strings.Contains(out1, "RC NATIVE CRASH taskheap: exit 139\n  row known-found.txt excuses only interp disagree")
 
 	let baseCost = "a go oracle value \na interp agree \na native agree \na rcnative agree \nb go oracle value \nb interp agree \nb native agree \nb rcnative agree \n"
-	let (out2, pass2) = judgeByText(baseCost+"a rccost dups=3 drops=7 ins=11\nb rccost dups=4 drops=5 ins=6\n", "", "", "", false)
+	let out2V = judgeByText(baseCost+"a rccost dups=3 drops=7 ins=11\nb rccost dups=4 drops=5 ins=6\n", "", "", "", false)
+	let out2 = reportOf(out2V)
+	let pass2 = passed(out2V)
 	assert pass2 && strings.Contains(out2, "rc cost dups 7 drops 12 ins 17\n")
-	let (out2b, pass2b) = judgeByText(baseCost, "", "", "", false)
+	let out2bV = judgeByText(baseCost, "", "", "", false)
+	let out2b = reportOf(out2bV)
+	let pass2b = passed(out2bV)
 	assert pass2b && !strings.Contains(out2b, "rc cost")
 
-	let (out3, pass3) = judgeByText(
+	let out3V = judgeByText(
 		"taskheap go oracle value p4\ntaskheap interp agree \ntaskheap native agree \ntaskheap rcnative crash exit 139\n",
 		"",
 		"taskheap interp disagree overwrite live local -- found-task-rc-interp.md\ntaskheap rcnative crash exit 139 -- found-taskheap-rc-native-crash.md\n",
 		"", false)
+	let out3 = reportOf(out3V)
+	let pass3 = passed(out3V)
 	assert !pass3 && strings.Contains(out3, "STALE ROW taskheap interp:")
 	assert strings.Contains(out3, "stale rows 1\n")
 
-	let (out4, pass4) = judgeByText(
+	let out4V = judgeByText(
 		"deep go oracle value g\ndeep interp refused refused interp: the call stack passes the interpreter's bound\ndeep native agree \ndeep rcnative agree \nslow go oracle value g\nslow interp refused refused nb2 interp: step budget spent\nslow native agree \nslow rcnative agree \nplain go oracle value g\nplain interp agree \nplain native agree \nplain rcnative agree \n",
 		"", "", "# the interpreter's bounds\nslow\ndeep\n", false)
+	let out4 = reportOf(out4V)
+	let pass4 = passed(out4V)
 	assert pass4
 	assert strings.Contains(out4, "INTERP BOUND deep: refused interp: the call stack passes the interpreter's bound\n")
 	assert strings.Contains(out4, "INTERP BOUND slow: refused nb2 interp: step budget spent\n")
 	assert strings.Count(out4, "INTERP BOUND ") == 2
 	assert strings.Contains(out4, "agree 1 refused 0 disagree 0 of 3 (o)\n")
 
-	let (out5, pass5) = judgeByText(
+	let out5V = judgeByText(
 		"deep go oracle value g\ndeep interp refused refused interp: the call stack passes the interpreter's bound\ndeep native agree \ndeep rcnative agree \n",
 		"", "", "# no programs yet\n", false)
+	let out5 = reportOf(out5V)
+	let pass5 = passed(out5V)
 	assert !pass5 && strings.Contains(out5, "FOUND deep interp: unlisted interpreter bound refusal:")
 
-	let (out6, pass6) = judgeByText(
+	let out6V = judgeByText(
 		"deep go oracle value g\ndeep interp agree \ndeep native agree \ndeep rcnative agree \n",
 		"", "", "deep\n", false)
+	let out6 = reportOf(out6V)
+	let pass6 = passed(out6V)
 	assert !pass6 && strings.Contains(out6, "STALE ROW interp-bound deep: its interp is agree")
 	assert !strings.Contains(out6, "INTERP BOUND ")
 
-	let (out7, pass7) = judgeByText(
+	let out7V = judgeByText(
 		"deep go oracle value g\ndeep interp refused refused interp: the call stack passes the interpreter's bound\ndeep native disagree value x\ndeep rcnative agree \n",
 		"", "", "deep\n", false)
+	let out7 = reportOf(out7V)
+	let pass7 = passed(out7V)
 	assert !pass7 && strings.Contains(out7, "STALE ROW interp-bound deep: native is disagree value x")
 
-	let (out8, pass8) = judgeByText(
+	let out8V = judgeByText(
 		"deep go oracle value g\ndeep interp refused refused interp: the call stack passes the interpreter's bound\ndeep native agree \ndeep rcnative crash exit 139\n",
 		"", "", "deep\n", false)
+	let out8 = reportOf(out8V)
+	let pass8 = passed(out8V)
 	assert !pass8 && strings.Contains(out8, "STALE ROW interp-bound deep: rcnative is crash exit 139")
 
-	let (out9, pass9) = judgeByText(
+	let out9V = judgeByText(
 		"deep go oracle value g\ndeep interp refused refused interp: the call stack passes the interpreter's bound\ndeep native disagree value x\ndeep rcnative agree \n",
 		"deep native disagree value x -- the Go route prints x; the language prints g\n", "", "deep\n", false)
+	let out9 = reportOf(out9V)
+	let pass9 = passed(out9V)
 	assert pass9 && strings.Contains(out9, "INTERP BOUND deep:")
+}
+
+// TiersWithNoOracleMustAgreeWithEachOther: a seeded program-mode run
+// mixing names with no go or record oracle row and names with one,
+// over drawn observations. The verdict's pass flag, count lines and
+// the pairwise disagreement line are the model's: with no oracle the
+// first non-refused obs or agree observation is the baseline, a later
+// differing observation disagrees in its tier (a single non-refused
+// tier passes), refused tiers count refused and are never compared,
+// and leak and crash keep their counts; with an oracle row the tiers
+// count as before (agree rows count agree whatever their detail, obs
+// rows against the oracle's detail) with no second pairwise pass.
+// Kills judge-no-oracle-single-tier-fails (the baseline tier counted
+// as a disagreement), judge-no-oracle-double-counts-with-oracle (the
+// pairwise pass also under an oracle row) and
+// judge-no-oracle-compares-refused (a refused tier compared as an
+// observation), which no earlier law draws.
+law TiersWithNoOracleMustAgreeWithEachOther(seed uint64) {
+	let r = rand.Seeded(seed)
+	let pool = []string{"value a", "value b", "value c"}
+	let mut outs = ""
+	let mut agreeI = 0
+	let mut agreeN = 0
+	let mut agreeRC = 0
+	let mut refI = 0
+	let mut refN = 0
+	let mut refRC = 0
+	let mut failI = 0
+	let mut failN = 0
+	let mut leak = 0
+	let mut crash = 0
+	let mut rcdis = 0
+	let mut n = 0
+	let x = pool[r.IntN(pool.Len())]
+	let y = if x == "value a" {
+		"value b"
+	} else {
+		"value a"
+	}
+	outs = outs + "solo interp obs \(x)\n"
+	agreeI += 1
+	n += 1
+	outs = outs + "pairmatch interp agree \(x)\n"
+	outs = outs + "pairmatch native obs \(x)\n"
+	outs = outs + "pairmatch rcnative agree \(x)\n"
+	agreeI += 1
+	agreeN += 1
+	agreeRC += 1
+	n += 1
+	outs = outs + "pairdiff interp obs \(x)\n"
+	outs = outs + "pairdiff native obs \(y)\n"
+	outs = outs + "pairdiff rcnative obs \(x)\n"
+	agreeI += 1
+	failN += 1
+	agreeRC += 1
+	n += 1
+	outs = outs + "refmix interp refused no interp \(r.IntN(1000))\n"
+	outs = outs + "refmix native obs \(x)\n"
+	outs = outs + "refmix rcnative obs \(x)\n"
+	refI += 1
+	agreeN += 1
+	agreeRC += 1
+	n += 1
+	outs = outs + "solonative native obs \(y)\n"
+	agreeN += 1
+	n += 1
+	outs = outs + "oraclediff go oracle value g\n"
+	outs = outs + "oraclediff interp agree value a\n"
+	outs = outs + "oraclediff native agree value b\n"
+	outs = outs + "oraclediff rcnative agree value c\n"
+	agreeI += 1
+	agreeN += 1
+	agreeRC += 1
+	n += 1
+	outs = outs + "recorddiff record oracle value g\n"
+	outs = outs + "recorddiff interp agree value a\n"
+	outs = outs + "recorddiff native agree value b\n"
+	outs = outs + "recorddiff rcnative agree value c\n"
+	agreeI += 1
+	agreeN += 1
+	agreeRC += 1
+	n += 1
+	outs = outs + "oracleobs go oracle \(x)\n"
+	outs = outs + "oracleobs interp obs \(x)\n"
+	outs = outs + "oracleobs native obs \(y)\n"
+	outs = outs + "oracleobs rcnative obs \(x)\n"
+	agreeI += 1
+	failN += 1
+	agreeRC += 1
+	n += 1
+	outs = outs + "oracledis go oracle value g\n"
+	outs = outs + "oracledis interp disagree bad \(r.IntN(1000))\n"
+	outs = outs + "oracledis native agree value a\n"
+	outs = outs + "oracledis rcnative agree value a\n"
+	failI += 1
+	agreeN += 1
+	agreeRC += 1
+	n += 1
+	outs = outs + "leakmix interp obs \(x)\n"
+	outs = outs + "leakmix native obs \(x)\n"
+	outs = outs + "leakmix rcnative leak live blocks \(r.IntN(1000))\n"
+	agreeI += 1
+	agreeN += 1
+	leak += 1
+	n += 1
+	outs = outs + "crashmix interp obs \(x)\n"
+	outs = outs + "crashmix native refused no native \(r.IntN(1000))\n"
+	outs = outs + "crashmix rcnative crash exit 139\n"
+	agreeI += 1
+	refN += 1
+	crash += 1
+	n += 1
+	for i in 0..1+r.IntN(3) {
+		let name = "rnd\(i)"
+		n += 1
+		let oracleDetail = pool[r.IntN(pool.Len())]
+		let hasOracleRnd = r.IntN(2) == 0
+		if hasOracleRnd {
+			outs = outs + "\(name) go oracle \(oracleDetail)\n"
+		}
+		let mut haveBase = false
+		let mut baseDetail = ""
+		for tier in judgeTiers {
+			if !hasOracleRnd && tier != "interp" && r.IntN(4) == 0 {
+				continue
+			}
+			let detail = pool[r.IntN(pool.Len())]
+			let mut kind = "obs"
+			if hasOracleRnd {
+				kind = []string{"agree", "obs", "refused", "disagree"}[r.IntN(4)]
+			} else {
+				kind = []string{"obs", "agree", "refused", "disagree"}[r.IntN(4)]
+			}
+			if tier == "rcnative" && r.IntN(4) == 0 {
+				kind = []string{"leak", "crash"}[r.IntN(2)]
+			}
+			outs = outs + "\(name) \(tier) \(kind) \(detail)\n"
+			if kind == "refused" {
+				if tier == "interp" {
+					refI += 1
+				} else if tier == "native" {
+					refN += 1
+				} else {
+					refRC += 1
+				}
+			} else if kind == "leak" {
+				leak += 1
+			} else if kind == "crash" {
+				crash += 1
+			} else if hasOracleRnd {
+				if kind == "agree" || (kind == "obs" && detail == oracleDetail) {
+					if tier == "interp" {
+						agreeI += 1
+					} else if tier == "native" {
+						agreeN += 1
+					} else {
+						agreeRC += 1
+					}
+				} else if tier == "interp" {
+					failI += 1
+				} else if tier == "native" {
+					failN += 1
+				} else {
+					rcdis += 1
+				}
+			} else if kind == "disagree" {
+				if tier == "interp" {
+					failI += 1
+				} else if tier == "native" {
+					failN += 1
+				} else {
+					rcdis += 1
+				}
+			} else if !haveBase {
+				haveBase = true
+				baseDetail = detail
+				if tier == "interp" {
+					agreeI += 1
+				} else if tier == "native" {
+					agreeN += 1
+				} else {
+					agreeRC += 1
+				}
+			} else if detail == baseDetail {
+				if tier == "interp" {
+					agreeI += 1
+				} else if tier == "native" {
+					agreeN += 1
+				} else {
+					agreeRC += 1
+				}
+			} else if tier == "interp" {
+				failI += 1
+			} else if tier == "native" {
+				failN += 1
+			} else {
+				rcdis += 1
+			}
+		}
+	}
+	let v = ParseOutcomes(outs, false) catch {
+	case BadInput:
+		return false
+	}
+	let verdict = Judge(v, []Row{}, []string{}, "o")
+	let out = reportOf(verdict)
+	let pass = passed(verdict)
+	let mut rcfail = ""
+	if rcdis > 0 {
+		rcfail = " disagree \(rcdis)"
+	}
+	let wantLines = "agree \(agreeI) refused \(refI) disagree \(failI) of \(n) (o)\n" +
+		"native agree \(agreeN) refused \(refN) disagree \(failN) of \(n) (o)\n" +
+		"rc native agree \(agreeRC) leak \(leak) crash \(crash)\(rcfail) refused \(refRC) of \(n) (o)\n" +
+		"oracle wrong 0 known found 0 stale rows 0\n"
+	let wantPass = failI+failN+leak+crash+rcdis == 0
+	pass == wantPass && strings.HasSuffix(out, wantLines) && strings.Contains(out, "NATIVE DISAGREE pairdiff: native [\(y)] interp [\(x)]\n") && !strings.Contains(out, "DISAGREE oraclediff") && !strings.Contains(out, "DISAGREE recorddiff")
 }
 
 // judgeLawKinds are the kinds a tier's outcome may hold in the laws
@@ -409,7 +831,7 @@ func judgeLawPkg(name string) string {
 // scripts/agreejudge/main_test.go, draws the same shapes from its seed.)
 law JudgeExcusesOnlyWhatARowNames(seed uint64) {
 	let r = rand.Seeded(seed)
-	let details = []string{"exit 139", "value a", "value b exit 2"}
+	let details = []string{"exit 139", "value a", "value b\\nexit 2 x|y"}
 	let texts = []string{"139", "a", "b", "value"}
 	let mut outs = ""
 	let k = 1 + r.IntN(4)
@@ -551,7 +973,9 @@ law JudgeExcusesOnlyWhatARowNames(seed uint64) {
 			}
 		}
 	}
-	let (out, pass) = Judge(v, allRows, []string{}, "o")
+	let verdict = Judge(v, allRows, []string{}, "o")
+	let out = reportOf(verdict)
+	let pass = passed(verdict)
 	let n = v.Names.Len()
 	let mut rcfail = ""
 	if rcdis > 0 {
@@ -572,8 +996,8 @@ law JudgeExcusesOnlyWhatARowNames(seed uint64) {
 // is stale only on a tier of a law the run covered that did not fail.
 law JudgeLawsScopesStaleToTheRun(seed uint64) {
 	let r = rand.Seeded(seed)
-	let details = []string{"exit 139", "value a", "value b exit 2"}
-	let texts = []string{"139", "a", "b", "value"}
+	let details = []string{"interp returned false input=(n=5)", "rc native leak: fatal error: rc: live blocks at exit input=", "rc native crash: exit 139 input=(s=\"a\")"}
+	let texts = []string{"false", "leak", "139", "input="}
 	let pkgs = []string{"json", "bits", "compiler/syntax"}
 	let mut outs = ""
 	let mut covered = []string{}
@@ -677,7 +1101,9 @@ law JudgeLawsScopesStaleToTheRun(seed uint64) {
 			}
 		}
 	}
-	let (out, pass) = Judge(v, knownRows, []string{}, "o")
+	let verdict = Judge(v, knownRows, []string{}, "o")
+	let out = reportOf(verdict)
+	let pass = passed(verdict)
 	let mut rcfail = ""
 	if rcdis > 0 {
 		rcfail = " disagree \(rcdis)"
@@ -688,4 +1114,136 @@ law JudgeLawsScopesStaleToTheRun(seed uint64) {
 		"known found \(foundC) stale rows \(staleC)\n"
 	let wantPass = failI+failN+leak+crash+rcdis+staleC == 0
 	pass == wantPass && strings.HasSuffix(out, wantLines)
+}
+
+// RecordTierSummaryCountsAndFailsOnDisagree: a seeded program-mode run
+// whose programs carry optional record outcomes beside the judged tiers.
+// A record agree counts into "record agree A disagree D of A + D"; a
+// record disagree prints FOUND NAME record and fails the run. A run with
+// no record line keeps the report byte-identical and prints no record
+// summary line. A drawn name with no go row and a record agree row is
+// judged pairwise exactly as the same name without the record row, plus
+// the record count: a record row is the oracle only when its kind is
+// oracle.
+law RecordTierSummaryCountsAndFailsOnDisagree(seed uint64) {
+	let r = rand.Seeded(seed)
+	let details = []string{"value a", "value b", "exit 2"}
+	let tierKinds = []string{"agree", "refused"}
+	let mixedKinds = []string{"absent", "agree", "disagree"}
+	let k = 1 + r.IntN(4)
+	let mut dataNoRec = ""
+	let mut dataAgree = ""
+	let mut dataMixed = ""
+	let mut linesNoRec = ""
+	let mut linesAgree = ""
+	let mut linesMixed = ""
+	let mut agreeI = 0
+	let mut refI = 0
+	let mut agreeN = 0
+	let mut refN = 0
+	let mut agreeRC = 0
+	let mut refRC = 0
+	let mut recAgreeOnly = 0
+	let mut recA = 0
+	let mut recD = 0
+	for i in 0..k {
+		let name = "p\(i)"
+		let mut rowOut = "\(name) go oracle value g\n"
+		let mut tierLines = ""
+		for tier in judgeTiers {
+			let kind = tierKinds[r.IntN(tierKinds.Len())]
+			let d = details[r.IntN(details.Len())]
+			rowOut = rowOut + "\(name) \(tier) \(kind) \(d)\n"
+			if kind == "agree" {
+				if tier == "interp" {
+					agreeI += 1
+				} else if tier == "native" {
+					agreeN += 1
+				} else {
+					agreeRC += 1
+				}
+			} else if tier == "interp" {
+				refI += 1
+				tierLines = tierLines + "REFUSED \(name): \(d)\n"
+			} else if tier == "native" {
+				refN += 1
+			} else {
+				refRC += 1
+			}
+		}
+		let recDetail = details[r.IntN(details.Len())]
+		let agreeOnly = i == 0 || r.IntN(2) == 0
+		let mixedKind = if i == 0 {
+			"disagree"
+		} else {
+			mixedKinds[r.IntN(mixedKinds.Len())]
+		}
+		dataNoRec = dataNoRec + rowOut
+		linesNoRec = linesNoRec + tierLines
+		let mut rowAgree = rowOut
+		if agreeOnly {
+			rowAgree = rowAgree + "\(name) record agree \(recDetail)\n"
+			recAgreeOnly += 1
+		}
+		dataAgree = dataAgree + rowAgree
+		linesAgree = linesAgree + tierLines
+		let mut rowMixed = rowOut
+		let mut foundLine = ""
+		if mixedKind == "agree" {
+			rowMixed = rowMixed + "\(name) record agree \(recDetail)\n"
+			recA += 1
+		} else if mixedKind == "disagree" {
+			rowMixed = rowMixed + "\(name) record disagree \(recDetail)\n"
+			recD += 1
+			foundLine = "FOUND \(name) record: \(recDetail)\n"
+		}
+		dataMixed = dataMixed + rowMixed
+		linesMixed = linesMixed + tierLines + foundLine
+	}
+	let summary = "agree \(agreeI) refused \(refI) disagree 0 of \(k) (o)\n" +
+		"native agree \(agreeN) refused \(refN) disagree 0 of \(k) (o)\n" +
+		"rc native agree \(agreeRC) leak 0 crash 0 refused \(refRC) of \(k) (o)\n"
+	let wantNoRec = linesNoRec + summary + "oracle wrong 0 known found 0 stale rows 0\n"
+	let wantAgree = linesAgree + summary +
+		"record agree \(recAgreeOnly) disagree 0 of \(recAgreeOnly)\n" +
+		"oracle wrong 0 known found 0 stale rows 0\n"
+	let wantMixed = linesMixed + summary +
+		"record agree \(recA) disagree \(recD) of \(recA + recD)\n" +
+		"oracle wrong 0 known found 0 stale rows 0\n"
+	let noRecV = judgeByText(dataNoRec, "", "", "", false)
+	let agreeV = judgeByText(dataAgree, "", "", "", false)
+	let mixedV = judgeByText(dataMixed, "", "", "", false)
+	let noRecOut = reportOf(noRecV)
+	let agreeOut = reportOf(agreeV)
+	let mixedOut = reportOf(mixedV)
+	let noRecOk = passed(noRecV) && noRecOut == wantNoRec && !strings.Contains(noRecOut, "record")
+	let agreeOk = passed(agreeV) && agreeOut == wantAgree
+	let mixedOk = !passed(mixedV) && mixedOut == wantMixed
+	let pool = []string{"value a", "value b", "value c"}
+	let x = pool[r.IntN(pool.Len())]
+	let y = if x == "value a" {
+		"value b"
+	} else {
+		"value a"
+	}
+	let z = pool[r.IntN(pool.Len())]
+	let pairBaseData = "pairrec interp obs \(x)\npairrec native obs \(y)\n"
+	let pairRecData = pairBaseData + "pairrec record agree \(z)\n"
+	let pairBaseV = judgeByText(pairBaseData, "", "", "", false)
+	let pairRecV = judgeByText(pairRecData, "", "", "", false)
+	let pairBaseOut = reportOf(pairBaseV)
+	let pairRecOut = reportOf(pairRecV)
+	let pairBaseWant = "NATIVE DISAGREE pairrec: native [\(y)] interp [\(x)]\n" +
+		"agree 1 refused 0 disagree 0 of 1 (o)\n" +
+		"native agree 0 refused 0 disagree 1 of 1 (o)\n" +
+		"rc native agree 0 leak 0 crash 0 refused 0 of 1 (o)\n" +
+		"oracle wrong 0 known found 0 stale rows 0\n"
+	let pairRecWant = "NATIVE DISAGREE pairrec: native [\(y)] interp [\(x)]\n" +
+		"agree 1 refused 0 disagree 0 of 1 (o)\n" +
+		"native agree 0 refused 0 disagree 1 of 1 (o)\n" +
+		"rc native agree 0 leak 0 crash 0 refused 0 of 1 (o)\n" +
+		"record agree 1 disagree 0 of 1\n" +
+		"oracle wrong 0 known found 0 stale rows 0\n"
+	let pairOk = !passed(pairBaseV) && pairBaseOut == pairBaseWant && !passed(pairRecV) && pairRecOut == pairRecWant
+	noRecOk && agreeOk && mixedOk && pairOk
 }

@@ -17,7 +17,7 @@
 internal/stage0/lower/entry_scheduler_test.go	main needs Scheduler, and the host provides only Console and Ambient
 # Comments: a verb or pronoun after needs, then a clause.
 compiler/check/rows/rows.ergo	signature needs it, or of an
-internal/selfhostcheck/testdata/rows/needs.ergo	needs it, or an operation
+conformance/check/accept/selfhostcheck/rows/needs.ergo	needs it, or an operation
 # A comment naming Go packages a test imports, not capabilities.
 internal/stage0/lower/json_value_test.go	It needs json, strconv and strings.
 # Diagnostic text: "needs evaluating" is a verb phrase.
@@ -29,7 +29,6 @@ docs/spec/types.md	provides Store, so no case runs it
 internal/stage0/check/stdunfed_test.go	provides Counter, so no case runs it
 internal/stage0front/unfedmodule_test.go	provides Shape, so no case runs it
 # CTX-ROWS-2: "a written needs row, charged at each with": a noun, then a participle clause
-docs/spec/README.md	a written needs row, charged at each with
 docs/spec/status.json	a written needs row, charged at each with
 # contextneeds.go (CTX-ROWS-2): "no with site provides it, so it is not charged there": prose
 internal/stage0/check/contextneeds.go	no with site provides it, so it is not charged there
@@ -57,7 +56,6 @@ internal/hostsyntax/rows_test.go	needs ROW, Put()
 # guard's samples, and the README mutant and the malformed fixtures that prove it refused
 docs/spec/grammar.md	so `func(func() needs A, B)` takes two parameters
 docs/spec/grammar.md	A parenthesised row, `needs (A, B)` or
-docs/spec/diagnostics.md	(`needs A, B`, `needs (A | B)`; 196n)
 compiler/syntax/parse_type.ergo	`f func() needs A, B`: the entries
 internal/residue/row_residue.go	writes `needs A, B` or
 internal/residue/row_residue.go	// `provides A, B` is prose
@@ -81,30 +79,30 @@ conformance/upstream/foldkit-d21db423/skills/generate-program/conventions.md	If 
 
 # the superseded pre-v0 corpus: frozen old-syntax inputs that no current parse accepts
 # (TestSupersededCorpus: each parses or fails with a located error)
-internal/stage0/syntax/testdata/corpus/sketch-eval-4/checkout.go.sketch	*
-internal/stage0/syntax/testdata/corpus/sketch-eval-4/concurrency.go.sketch	*
-internal/stage0/syntax/testdata/corpus/sketch-eval-4/layers.go.sketch	*
-internal/stage0/syntax/testdata/corpus/sketch-eval-6/five/checkout.go.sketch	*
-internal/stage0/syntax/testdata/corpus/sketch-eval-6/five/concurrency.go.sketch	*
-internal/stage0/syntax/testdata/corpus/sketch-eval-6/five/layers.go.sketch	*
-internal/stage0/syntax/testdata/corpus/sketch-eval-6/loops/fetchall.go.sketch	*
-internal/stage0/syntax/testdata/corpus/sketch-eval-6/loops/poller.go.sketch	*
-internal/stage0/syntax/testdata/corpus/sketch-eval-6/loops/wordcount.go.sketch	*
-internal/stage0/syntax/testdata/corpus/sketch-eval-7/five/checkout.go.sketch	*
-internal/stage0/syntax/testdata/corpus/sketch-eval-7/five/concurrency.go.sketch	*
-internal/stage0/syntax/testdata/corpus/sketch-eval-7/five/layers.go.sketch	*
-internal/stage0/syntax/testdata/corpus/sketch-eval-7/loops/fetchall.go.sketch	*
-internal/stage0/syntax/testdata/corpus/sketch-eval-7/loops/poller.go.sketch	*
-internal/stage0/syntax/testdata/corpus/sketch-eval-7/loops/wordcount.go.sketch	*
-internal/stage0/syntax/testdata/corpus/sketch-eval/checkout-explicit.go.sketch	*
-internal/stage0/syntax/testdata/corpus/sketch-eval/concurrency-explicit.go.sketch	*
-internal/stage0/syntax/testdata/corpus/sketch-eval/layers-explicit.go.sketch	*
-internal/stage0/syntax/testdata/corpus/sketch-eval/review4-work/host/checkout.go.sketch	*
-internal/stage0/syntax/testdata/corpus/sketch-eval/review4-work/host/concurrency.go.sketch	*
-internal/stage0/syntax/testdata/corpus/sketch-eval/review4-work/host/layers.go.sketch	*
-internal/stage0/syntax/testdata/corpus/sketch-eval/review4-work/rerun/checkout.go.sketch	*
-internal/stage0/syntax/testdata/corpus/sketch-eval/review4-work/rerun/concurrency.go.sketch	*
-internal/stage0/syntax/testdata/corpus/sketch-eval/review4-work/rerun/layers.go.sketch	*
+conformance/check/syntax/corpus/sketch-eval-4/checkout.go.sketch	*
+conformance/check/syntax/corpus/sketch-eval-4/concurrency.go.sketch	*
+conformance/check/syntax/corpus/sketch-eval-4/layers.go.sketch	*
+conformance/check/syntax/corpus/sketch-eval-6/five/checkout.go.sketch	*
+conformance/check/syntax/corpus/sketch-eval-6/five/concurrency.go.sketch	*
+conformance/check/syntax/corpus/sketch-eval-6/five/layers.go.sketch	*
+conformance/check/syntax/corpus/sketch-eval-6/loops/fetchall.go.sketch	*
+conformance/check/syntax/corpus/sketch-eval-6/loops/poller.go.sketch	*
+conformance/check/syntax/corpus/sketch-eval-6/loops/wordcount.go.sketch	*
+conformance/check/syntax/corpus/sketch-eval-7/five/checkout.go.sketch	*
+conformance/check/syntax/corpus/sketch-eval-7/five/concurrency.go.sketch	*
+conformance/check/syntax/corpus/sketch-eval-7/five/layers.go.sketch	*
+conformance/check/syntax/corpus/sketch-eval-7/loops/fetchall.go.sketch	*
+conformance/check/syntax/corpus/sketch-eval-7/loops/poller.go.sketch	*
+conformance/check/syntax/corpus/sketch-eval-7/loops/wordcount.go.sketch	*
+conformance/check/syntax/corpus/sketch-eval/checkout-explicit.go.sketch	*
+conformance/check/syntax/corpus/sketch-eval/concurrency-explicit.go.sketch	*
+conformance/check/syntax/corpus/sketch-eval/layers-explicit.go.sketch	*
+conformance/check/syntax/corpus/sketch-eval/review4-work/host/checkout.go.sketch	*
+conformance/check/syntax/corpus/sketch-eval/review4-work/host/concurrency.go.sketch	*
+conformance/check/syntax/corpus/sketch-eval/review4-work/host/layers.go.sketch	*
+conformance/check/syntax/corpus/sketch-eval/review4-work/rerun/checkout.go.sketch	*
+conformance/check/syntax/corpus/sketch-eval/review4-work/rerun/concurrency.go.sketch	*
+conformance/check/syntax/corpus/sketch-eval/review4-work/rerun/layers.go.sketch	*
 
 # the checker's corpus (test-speed T6): the frozen candidates that the corpus rule
 # enumerated from the check tests on 2026-11-09, as those tests wrote them; here a
@@ -122,3 +120,6 @@ internal/stage0/check/cbind_test.go	needs go.Foreign, got %v", ds)
 modules/board/models/tasks/tasks.ergo	needs T0, at most MaxEpoch claims a
 # the generated code hub quotes std code's Site doc, whose list of site kinds reads like a row
 internal/linked/code/ergo/codeapi/api.ergo	*
+
+# the Ergo twin of this rule: its law plants comma rows to judge them
+compiler/hygiene/row_residue.ergo	*

@@ -93,7 +93,7 @@ func specItemsOf(specs map[string]string) map[specItemKey]map[string]bool {
 type specCite struct{ spec, title, number string }
 
 // specSourceCitationLines is the citations SpecCitationsResolve reads from
-// one source text: specCitation's submatches, over each line that holds
+// one source text: extractSpecCitations' tuples, over each line that holds
 // ".md, " (a citation lies inside one line, and the pattern takes no
 // newline).
 func specSourceCitationLines(text string) [][]string {
@@ -103,7 +103,7 @@ func specSourceCitationLines(text string) [][]string {
 	var out [][]string
 	for line := range strings.SplitSeq(text, "\n") {
 		if strings.Contains(line, ".md, ") {
-			out = append(out, specCitation.FindAllStringSubmatch(line, -1)...)
+			out = append(out, extractSpecCitations(line)...)
 		}
 	}
 	return out

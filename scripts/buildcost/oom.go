@@ -11,7 +11,7 @@ package main
 // ratio is "-": the table writes no refusal of its own, and a refusal is
 // never a zero.
 //
-//	go run ./scripts/buildcost oom -subject PKG [-ergo BIN] [-nb2-bin BIN] [-args "..."] [-rounds 5] [-json]
+//	go run ./scripts/buildcost oom -subject PKG [-ergo BIN] [-nb2-bin BIN] [-args "..."] [-stdin FILE] [-rounds 5] [-json]
 
 import (
 	"bytes"
@@ -78,19 +78,22 @@ type oomOptions struct {
 	Subject string
 	NB2Bin  string
 	Args    []string
+	Stdin   string
 	Rounds  int
 }
 
 // oomCell is one box of the table. Exactly one of Value (a counted
 // number), Refused (a tool's stderr, verbatim, with its Summary line) and
 // Missing (the host has no counter, or the programs disagreed) is set. A
-// refused cell has no Value, so its ratio is "-" and never 0.
+// refused cell has no Value, so its ratio is "-" and never 0. Note marks
+// a measured cell (such as "workload ~ startup").
 type oomCell struct {
 	Value   *uint64
 	Unit    string
 	Refused string
 	Summary string
 	Missing string
+	Note    string
 }
 
 // counted is a measured cell.
@@ -106,7 +109,11 @@ func (c oomCell) text() string {
 		}
 		return "REFUSED (" + oneLine(c.Refused) + ")"
 	case c.Value != nil:
-		return groupDigits(*c.Value)
+		s := groupDigits(*c.Value)
+		if c.Note != "" {
+			s += " (" + c.Note + ")"
+		}
+		return s
 	}
 	return "-"
 }
@@ -130,14 +137,18 @@ type oomRow struct {
 type oomTable struct {
 	Subject        string
 	NativeCompiler string
+	Args           []string
+	Stdin          string
 	Rows           []oomRow
 	Notes          []string
 }
 
 // ratio is Go / native: how many times the native number is smaller. It is
-// "-" whenever either side has no number, so a refusal is never a zero.
+// "-" whenever either side has no number or the sides count different
+// units (an objects cell against an ops cell), so a refusal is never a zero
+// and two counts of different things are never divided.
 func ratio(g, n oomCell) string {
-	if g.Value == nil || n.Value == nil || *n.Value == 0 {
+	if g.Value == nil || n.Value == nil || *n.Value == 0 || g.Unit == "" || g.Unit != n.Unit {
 		return "-"
 	}
 	return fmt.Sprintf("%.2fx", float64(*g.Value)/float64(*n.Value))
@@ -150,6 +161,15 @@ func (t oomTable) render() string {
 	if t.NativeCompiler != "" {
 		fmt.Fprintf(&b, "# native compiler: %s\n", t.NativeCompiler)
 	}
+	argsText := "(none)"
+	if len(t.Args) > 0 {
+		argsText = fmt.Sprintf("%q", strings.Join(t.Args, " "))
+	}
+	stdinText := "(none)"
+	if t.Stdin != "" {
+		stdinText = fmt.Sprintf("%q", t.Stdin)
+	}
+	fmt.Fprintf(&b, "# workload: -args %s -stdin %s\n", argsText, stdinText)
 	b.WriteString("\n| # | dimension | Go | native | Go/native |\n|---:|---|---:|---:|---:|\n")
 	for _, r := range t.Rows {
 		fmt.Fprintf(&b, "| %d | %s | %s | %s | %s |\n", r.Number, r.Dimension, tableCell(r.Go), tableCell(r.Native), r.Ratio)
@@ -219,10 +239,11 @@ func (c oomCommand) exit() int { return exitOf(c.run.Wait) }
 // ok reports a run that exited 0 and left no process behind.
 func (c oomCommand) ok() bool { return c.run.Incomplete == "" }
 
-// oomRun starts argv in dir with env, its output on files under scratch
-// (never pipes: a left process could hold one), under the instruction
+// oomExecute starts argv in dir with env, its output on files under scratch
+// (never pipes: a left process could hold one) and optional stdinPath fed as
+// standard input (opened per run and closed after), under the instruction
 // counter and oomLimit, and reads what it wrote.
-func oomExecute(argv []string, dir string, env []string, scratch string) (oomCommand, error) {
+func oomExecute(argv []string, dir string, env []string, scratch, stdinPath string) (oomCommand, error) {
 	if err := os.MkdirAll(scratch, 0o755); err != nil {
 		return oomCommand{}, err
 	}
@@ -242,6 +263,14 @@ func oomExecute(argv []string, dir string, env []string, scratch string) (oomCom
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), env...)
 	cmd.Stdout, cmd.Stderr = out, errFile
+	if stdinPath != "" {
+		inFile, err := os.Open(stdinPath)
+		if err != nil {
+			return oomCommand{}, err
+		}
+		defer inFile.Close()
+		cmd.Stdin = inFile
+	}
 	run, err := opcount.Count(cmd, oomBound())
 	if err != nil {
 		return oomCommand{}, err
@@ -259,10 +288,11 @@ func instructionCell(c oomCommand) oomCell {
 	return measuredCell(c.run.Instructions, "instructions")
 }
 
-// peakCell is a run's largest resident set (wait4 Maxrss, in bytes).
+// peakCell is a run's largest resident set (the program's own VmHWM after
+// its exec, in bytes; 0 when the host could not trace it).
 func peakCell(c oomCommand) oomCell {
 	if c.run.MaxRSSKiB <= 0 {
-		return oomCell{Missing: "the run has no peak RSS"}
+		return oomCell{Missing: "the run's peak RSS was not measured"}
 	}
 	return measuredCell(uint64(c.run.MaxRSSKiB)*1024, "bytes")
 }
@@ -289,7 +319,7 @@ func buildCell(b oomBuild, counter func(oomCommand) oomCell) oomCell {
 // oomCompile runs one build with a private cache root and XDG_CACHE_HOME,
 // so the cache it leaves is the build's own.
 func oomCompile(argv []string, dir, xdg, cache, scratch string) (oomBuild, error) {
-	c, err := oomExecute(argv, dir, []string{"ERGO_CACHE=" + cache, "XDG_CACHE_HOME=" + xdg}, scratch)
+	c, err := oomExecute(argv, dir, []string{"ERGO_CACHE=" + cache, "XDG_CACHE_HOME=" + xdg}, scratch, "")
 	if err != nil {
 		return oomBuild{}, err
 	}
@@ -426,12 +456,12 @@ func oomStat(path string) oomCell {
 
 // oomEquivalent reports whether the two programs print the same stdout and
 // exit with the same status on the workload.
-func oomEquivalent(a, b string, args []string, scratch string) bool {
-	ar, err := oomExecute(append([]string{a}, args...), "", nil, filepath.Join(scratch, "eq-a"))
+func oomEquivalent(a, b string, args []string, stdinPath, scratch string) bool {
+	ar, err := oomExecute(append([]string{a}, args...), "", nil, filepath.Join(scratch, "eq-a"), stdinPath)
 	if err != nil {
 		return false
 	}
-	br, err := oomExecute(append([]string{b}, args...), "", nil, filepath.Join(scratch, "eq-b"))
+	br, err := oomExecute(append([]string{b}, args...), "", nil, filepath.Join(scratch, "eq-b"), stdinPath)
 	if err != nil {
 		return false
 	}
@@ -457,10 +487,10 @@ func peakAnswer(peak uint64) oomCell {
 	return measuredCell(peak, "bytes")
 }
 
-// oomWorkload runs the programs with args on alternating sides, rounds
-// times, and answers each side's least instructions and largest peak RSS.
-// A side with no binary yields "-".
-func oomWorkload(goBin, nativeBin string, args []string, rounds int, scratch string) (goInstr, goPeak, nativeInstr, nativePeak oomCell) {
+// oomWorkload runs the programs with args and stdinPath on alternating
+// sides, rounds times, and answers each side's least instructions and
+// largest peak RSS. A side with no binary yields "-".
+func oomWorkload(goBin, nativeBin string, args []string, stdinPath string, rounds int, scratch string) (goInstr, goPeak, nativeInstr, nativePeak oomCell) {
 	bins := []string{goBin}
 	if nativeBin != "" {
 		bins = append(bins, nativeBin)
@@ -477,9 +507,13 @@ func oomWorkload(goBin, nativeBin string, args []string, rounds int, scratch str
 			}
 		}
 		for _, side := range order {
-			c, err := oomExecute(append([]string{bins[side]}, args...), "", nil, filepath.Join(scratch, "run"))
+			c, err := oomExecute(append([]string{bins[side]}, args...), "", nil, filepath.Join(scratch, "run"), stdinPath)
 			if err != nil {
 				why[side] = err.Error()
+				continue
+			}
+			if c.run.Incomplete != "" {
+				why[side] = string(opcount.RunIncomplete) + ": " + c.run.Incomplete
 				continue
 			}
 			if c.run.Uncounted != "" {
@@ -507,7 +541,7 @@ func startupCell(bin string, rounds int, scratch string) oomCell {
 	var least uint64
 	var why string
 	for i := 0; i < rounds; i++ {
-		c, err := oomExecute([]string{bin}, "", nil, filepath.Join(scratch, "start"))
+		c, err := oomExecute([]string{bin}, "", nil, filepath.Join(scratch, "start"), "")
 		if err != nil {
 			why = err.Error()
 			continue
@@ -521,6 +555,15 @@ func startupCell(bin string, rounds int, scratch string) oomCell {
 		}
 	}
 	return instructionAnswer(least, why)
+}
+
+// withinStartup reports whether run's least instructions do not exceed
+// startup's by more than 5%, indicating an empty workload.
+func withinStartup(run, startup oomCell) bool {
+	if run.Value == nil || startup.Value == nil || *startup.Value == 0 {
+		return false
+	}
+	return *run.Value <= *startup.Value || *run.Value-*startup.Value <= *startup.Value/20
 }
 
 // allocObjects is a heap profile's total alloc_objects: the Go runtime's
@@ -593,7 +636,7 @@ func oomSelfCompiler(r runner, opts oomOptions, repo, tree, root string) (string
 	out := filepath.Join(root, "ergo-nb2")
 	c, err := oomExecute([]string{r.ergo, "run", tool, "--", "build", "-o", out, tool}, tree,
 		[]string{"ERGO_CACHE=" + filepath.Join(root, "self-cache"), "XDG_CACHE_HOME=" + filepath.Join(root, "self-xdg")},
-		filepath.Join(root, "self"))
+		filepath.Join(root, "self"), "")
 	if err != nil {
 		return "", oomCell{}, err
 	}
@@ -610,9 +653,32 @@ func oomSelfCompiler(r runner, opts oomOptions, repo, tree, root string) (string
 // rows. It is the table's one authority: a cell is a counted run, or the
 // refusing tool's own stderr.
 func oomMeasure(r runner, opts oomOptions) (oomTable, error) {
-	t := oomTable{Subject: opts.Subject}
+	t := oomTable{Subject: opts.Subject, Args: slices.Clone(opts.Args), Stdin: opts.Stdin}
+	if r.ergo != "" {
+		abs, err := filepath.Abs(r.ergo)
+		if err != nil {
+			return t, fmt.Errorf("resolve ergo %s: %w", r.ergo, err)
+		}
+		r.ergo = abs
+	}
+	if opts.NB2Bin != "" {
+		abs, err := filepath.Abs(opts.NB2Bin)
+		if err != nil {
+			return t, fmt.Errorf("resolve nb2-bin %s: %w", opts.NB2Bin, err)
+		}
+		opts.NB2Bin = abs
+	}
 	if opts.Rounds <= 0 {
 		opts.Rounds = 5
+	}
+	if opts.Stdin != "" {
+		info, err := os.Stat(opts.Stdin)
+		if err != nil {
+			return t, fmt.Errorf("stdin %s: %w", opts.Stdin, err)
+		}
+		if info.IsDir() {
+			return t, fmt.Errorf("stdin %s: is a directory", opts.Stdin)
+		}
 	}
 	repo, err := oomRepoRoot()
 	if err != nil {
@@ -725,9 +791,9 @@ func oomMeasure(r runner, opts oomOptions) (oomTable, error) {
 	goInstr, goPeak := oomCell{}, oomCell{}
 	nativeInstr, nativePeak, nativeSize, nativeStart := programCell, programCell, programCell, programCell
 	if program == "" {
-		goInstr, goPeak, _, _ = oomWorkload(goOut, "", opts.Args, opts.Rounds, root)
-	} else if oomEquivalent(goOut, program, opts.Args, root) {
-		goInstr, goPeak, nativeInstr, nativePeak = oomWorkload(goOut, program, opts.Args, opts.Rounds, root)
+		goInstr, goPeak, _, _ = oomWorkload(goOut, "", opts.Args, opts.Stdin, opts.Rounds, root)
+	} else if oomEquivalent(goOut, program, opts.Args, opts.Stdin, root) {
+		goInstr, goPeak, nativeInstr, nativePeak = oomWorkload(goOut, program, opts.Args, opts.Stdin, opts.Rounds, root)
 	} else {
 		notEquivalent := oomCell{Missing: "NotEquivalent: the programs' stdout or exit differs"}
 		goInstr, goPeak, nativeInstr, nativePeak = notEquivalent, notEquivalent, notEquivalent, notEquivalent
@@ -735,6 +801,12 @@ func oomMeasure(r runner, opts oomOptions) (oomTable, error) {
 	goStart := startupCell(goOut, opts.Rounds, root)
 	if program != "" {
 		nativeStart, nativeSize = startupCell(program, opts.Rounds, root), oomStat(program)
+	}
+	if withinStartup(goInstr, goStart) {
+		goInstr.Note = "workload ~ startup"
+	}
+	if withinStartup(nativeInstr, nativeStart) {
+		nativeInstr.Note = "workload ~ startup"
 	}
 
 	// Row 9's Go side: the build's heap profile (alloc objects). Its own
@@ -755,7 +827,7 @@ func oomMeasure(r runner, opts oomOptions) (oomTable, error) {
 	// Row 9's native side: nb2rccost's static rc ops for the same subject.
 	rc, err := oomExecute([]string{r.ergo, "run", filepath.Join(repo, "compiler", "nb2", "cmd", "nb2rccost"), "--", main}, tree,
 		[]string{"ERGO_CACHE=" + filepath.Join(root, "rc-cache"), "XDG_CACHE_HOME=" + filepath.Join(root, "rc-xdg")},
-		filepath.Join(root, "rc"))
+		filepath.Join(root, "rc"), "")
 	nativeRC := oomCell{}
 	if err != nil {
 		return t, err
@@ -796,6 +868,7 @@ func oomMain(args []string) int {
 	ergo := fs.String("ergo", "", "the ergo binary (default: go build ./cmd/ergo into -work)")
 	nb2Bin := fs.String("nb2-bin", "", "a self-hosted native compiler binary (default: the nb2 tool builds one; its refusal is printed verbatim)")
 	argsFlag := fs.String("args", "", "arguments the emitted programs run with (space separated)")
+	stdinFlag := fs.String("stdin", "", "file fed to the emitted programs' standard input")
 	rounds := fs.Int("rounds", 5, "runs of each emitted program: the least instructions")
 	jsonOut := fs.Bool("json", false, "print the table as JSON")
 	work := fs.String("work", "", "scratch directory (default: a fresh one under /tmp/opencode, removed at the end)")
@@ -804,7 +877,7 @@ func oomMain(args []string) int {
 		return 2
 	}
 	if *subject == "" || fs.NArg() != 0 {
-		fmt.Fprintln(os.Stderr, "usage: buildcost oom -subject PKG [-ergo BIN] [-nb2-bin BIN] [-args \"...\"] [-rounds N] [-json]")
+		fmt.Fprintln(os.Stderr, "usage: buildcost oom -subject PKG [-ergo BIN] [-nb2-bin BIN] [-args \"...\"] [-stdin FILE] [-rounds N] [-json]")
 		return 2
 	}
 	r, code := setUp(*work, *ergo, *keep, true)
@@ -812,7 +885,7 @@ func oomMain(args []string) int {
 		return code
 	}
 	defer r.cleanUp()
-	table, err := oomMeasure(r, oomOptions{Subject: *subject, NB2Bin: *nb2Bin, Args: strings.Fields(*argsFlag), Rounds: *rounds})
+	table, err := oomMeasure(r, oomOptions{Subject: *subject, NB2Bin: *nb2Bin, Args: strings.Fields(*argsFlag), Stdin: *stdinFlag, Rounds: *rounds})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "buildcost oom:", err)
 		return 1

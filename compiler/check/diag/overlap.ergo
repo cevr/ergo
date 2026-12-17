@@ -2,6 +2,7 @@ import compiler/check/bind
 import compiler/check/store
 import compiler/syntax
 import dense
+import strings
 import option
 
 type placeStep { field string, index dense.ID[syntax.Node], isIndex bool }
@@ -71,6 +72,64 @@ func Overlaps(files []bind.File, u bind.Uses, ps bind.Parents) []Diag {
 		}
 	}
 	out
+}
+
+// OverlapPlacesAndGuardsHold: one call's two borrows of one place are
+// S108; different fields and different constant indexes are apart; an
+// unguarded pair of drawn index names may be equal; a guard through a
+// let mut name or through a mut parameter's fields settles nothing; a
+// conjunct != in an if body and a disjunct == in its else settle the
+// pair; after an if whose body exits the pair is settled, and after
+// one whose body does not it is not. Seed draws the index and field
+// names and the constant pair.
+law OverlapPlacesAndGuardsHold(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let ix = []string{"i", "a", "p"}[m%3]
+	let iy = []string{"j", "b", "q"}[m%3]
+	let fa = []string{"a", "x", "left"}[m/3%3]
+	let fb = []string{"b", "y", "right"}[m/3%3]
+	let c0 = []string{"0", "1", "2"}[m/9%3]
+	let c1 = []string{"1", "2", "5"}[m/9%3]
+	let mut b = strings.NewBuilder()
+	b.WriteString("type Box { n int }\n\ntype Pair { a Box, b Box, x Box, y Box, left Box, right Box }\n\ntype Rec { i int, j int }\n\nfunc Two(a mut Box, b mut Box) {}\n\n")
+	b.WriteString("func Same(\(ix) int, \(iy) int) {\n\tlet mut xs = []Box{Box{n: 1}, Box{n: 2}}\n\tTwo(&xs[\(ix)], &xs[\(ix)])\n}\n\n")
+	b.WriteString("func Fields() {\n\tlet mut p = Pair{a: Box{n: 1}, b: Box{n: 2}, x: Box{n: 3}, y: Box{n: 4}, left: Box{n: 5}, right: Box{n: 6}}\n\tTwo(&p.\(fa), &p.\(fb))\n}\n\n")
+	b.WriteString("func Consts() {\n\tlet mut xs = []Box{Box{n: 1}, Box{n: 2}, Box{n: 3}}\n\tTwo(&xs[\(c0)], &xs[\(c1)])\n}\n\n")
+	b.WriteString("func Unguarded(\(ix) int, \(iy) int) {\n\tlet mut xs = []Box{Box{n: 1}, Box{n: 2}}\n\tTwo(&xs[\(ix)], &xs[\(iy)])\n}\n\n")
+	b.WriteString("func MutGuard(\(ix) int, \(iy) int) {\n\tlet mut xs = []Box{Box{n: 1}, Box{n: 2}}\n\tlet mut t = \(ix)\n\tif t != \(iy) {\n\t\tTwo(&xs[t], &xs[\(iy)])\n\t}\n}\n\n")
+	b.WriteString("func BorrowGuard(r mut Rec) {\n\tlet mut xs = []Box{Box{n: 1}, Box{n: 2}}\n\tif r.i != r.j {\n\t\tTwo(&xs[r.i], &xs[r.j])\n\t}\n}\n\n")
+	b.WriteString("func BodyGuard(\(ix) int, \(iy) int, c bool) {\n\tlet mut xs = []Box{Box{n: 1}, Box{n: 2}}\n\tif \(ix) != \(iy) && c {\n\t\tTwo(&xs[\(ix)], &xs[\(iy)])\n\t}\n}\n\n")
+	b.WriteString("func ElseGuard(\(ix) int, \(iy) int, c bool) {\n\tlet mut xs = []Box{Box{n: 1}, Box{n: 2}}\n\tlet mut d = 0\n\tif \(ix) == \(iy) || c {\n\t\td = d + 1\n\t} else {\n\t\tTwo(&xs[\(ix)], &xs[\(iy)])\n\t}\n\tlet _ = d\n}\n\n")
+	b.WriteString("func ExitGuard(\(ix) int, \(iy) int) int {\n\tlet mut xs = []Box{Box{n: 1}, Box{n: 2}}\n\tif \(ix) == \(iy) {\n\t\treturn 0\n\t}\n\tTwo(&xs[\(ix)], &xs[\(iy)])\n\t1\n}\n\n")
+	b.WriteString("func NoExit(\(ix) int, \(iy) int) int {\n\tlet mut xs = []Box{Box{n: 1}, Box{n: 2}}\n\tlet mut d = 0\n\tif \(ix) == \(iy) {\n\t\td = d + 1\n\t}\n\tTwo(&xs[\(ix)], &xs[\(iy)])\n\td\n}\n")
+	let src = b.String()
+	let files = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let _ = bound
+	let sameMsg = "xs[\(ix)] and xs[\(ix)] are borrows of one place; a call takes no two overlapping borrows: pass one, or two places apart (types.md, Borrows 2)"
+	let mayIx = "xs[\(ix)] and xs[\(iy)] may be borrows of one place, since \(ix) may equal \(iy); guard the call with if \(ix) != \(iy), with each index a constant or a let (types.md, Borrows 2)"
+	let mayMut = "xs[t] and xs[\(iy)] may be borrows of one place, since t may equal \(iy); guard the call with if t != \(iy), with each index a constant or a let (types.md, Borrows 2)"
+	let mayBor = "xs[r.i] and xs[r.j] may be borrows of one place, since r.i may equal r.j; guard the call with if r.i != r.j, with each index a constant or a let (types.md, Borrows 2)"
+	let mut same = 0
+	let mut mayP = 0
+	let mut mayM = 0
+	let mut mayB = 0
+	let mut other = 0
+	for d in Overlaps(files, u, ps) {
+		if d.Message == sameMsg {
+			same = same + 1
+		} else if d.Message == mayIx {
+			mayP = mayP + 1
+		} else if d.Message == mayMut {
+			mayM = mayM + 1
+		} else if d.Message == mayBor {
+			mayB = mayB + 1
+		} else {
+			other = other + 1
+		}
+	}
+	!files[0].Parsed.Failed && same == 1 && mayP == 2 && mayM == 1 && mayB == 1 && other == 0
 }
 
 func srcText(p syntax.Parsed, x dense.ID[syntax.Node]) string {

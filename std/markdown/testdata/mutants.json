@@ -1,0 +1,39 @@
+{
+  "about": "Mutants of std markdown, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "markdown-parse-nul-unreplaced",
+      "origin": "STD-MARKDOWN",
+      "file": "std/markdown/emit.ergo",
+      "decl": "clean",
+      "from": "\tif strings.IndexByte(src, 0) < 0 {\n\t\treturn b\n\t}",
+      "to": "\tif true || strings.IndexByte(src, 0) < 0 {\n\t\treturn b\n\t}",
+      "rule": "Parse replaces NUL bytes with U+FFFD as CommonMark requires.",
+      "anchor": {
+        "tests": [
+          "std/markdown:law:NulIsReplaced"
+        ]
+      },
+      "killers": [
+        "std/markdown:law:NulIsReplaced"
+      ]
+    },
+    {
+      "name": "markdown-tagfilter-off",
+      "origin": "STD-MARKDOWN",
+      "file": "std/markdown/html.ergo",
+      "decl": "rawText",
+      "from": "\tif !d.opts.TagFilter {\n\t\treturn out.AppendString(strings.Slice(d.text, from, to))\n\t}",
+      "to": "\tif true || !d.opts.TagFilter {\n\t\treturn out.AppendString(strings.Slice(d.text, from, to))\n\t}",
+      "rule": "When TagFilter is on, disallowed raw HTML tags have their leading < escaped as &lt;.",
+      "anchor": {
+        "tests": [
+          "std/markdown:law:TagFilterEscapesDisallowed"
+        ]
+      },
+      "killers": [
+        "std/markdown:law:TagFilterEscapesDisallowed"
+      ]
+    }
+  ]
+}

@@ -62,7 +62,7 @@ Every target shares one frontend, one typed IR, and one check-time evaluator:
 | --- | --- | --- |
 | Frontend & Check | `compiler/syntax`, `compiler/format`, `compiler/front`, `compiler/check/*`, `compiler/contentmap`, `compiler/lawcache`, `compiler/lawledger` | Retained and extended with static `own`/escape/arena facts; zero Go dependency |
 | Check-time VM | [`compiler/eval/vm.ergo`](../../../compiler/eval/vm.ergo) (`compiler/eval/*`) | Retained as primary `<50ms` incremental runner for pure tests, laws, and mutants |
-| Typed IR | [`compiler/ir/ir.ergo`](../../../compiler/ir/ir.ergo), `handoff.ergo` of [`compiler/ir`](../../../compiler/ir) | Evolves from Stage-0 Go-IR JSON/EIR handoff into target-neutral typed SSA + ownership/arena annotations |
+| Typed IR | [`compiler/ir/ir.ergo`](https://github.com/cevr/ergo/blob/20d6b70578cc9c4494cd60fb85829e4c1fb5e1c4/compiler/ir/ir.ergo), `handoff.ergo` of [`compiler/ir`](https://github.com/cevr/ergo/blob/20d6b70578cc9c4494cd60fb85829e4c1fb5e1c4/compiler/ir) | Evolves from Stage-0 Go-IR JSON/EIR handoff into target-neutral typed SSA + ownership/arena annotations |
 | Baseline Object Emission | `nativeobj/amd64.ergo`, `nativeobj/*` | `amd64` instruction encoder and buffer layout seed `compiler/objfmt/` (ELF64/Mach-O64); `goobj.ergo` (`\x00go120ld`), Go stack-maps, and `R14` register conventions freeze in Stage-0 and delete in `NB-7` |
 | Native Lowering | `compiler/lower/`, `native/` | `nativelower/` adds Perceus RC insertion, `own` unique reuse, arena lowering, reduction checkpoints, and C-ABI calling conventions |
 | C FFI Generator | [`compiler/bindc/abi.ergo`](../../../compiler/bindc/abi.ergo), `compiler/bindc/*` | Retains C11 header/contract parser and SysV/AAPCS64 classifier; emits direct native C-ABI calls instead of `purego` Go trampolines |
@@ -396,7 +396,7 @@ The Go IR builder writes one IR file per package (`ergoir.json`): its `v`, `file
 
 An IR file has two forms: the JSON form (`ergoir.json`, which the Go IR builder writes; it goes away with Go at `NB-7`) and the binary form described here. In the binary form, the rows' columns are packed little-endian words and the texts sit in one string table. Reading it copies each column once and checks it. No text is scanned, and nothing is interned.
 
-- **Writer:** `compiler/ir`'s `WriteBinary(file)`. It takes the program's functions, each with its formals. A producer that builds rows with `ir.Builder` (the Ergo-written lowering front, once it replaces the Go builder) calls it directly, with no JSON in between. `irpack pack IN OUT` (`compiler/cmd/irpack`) is its first caller: it writes the binary form of an IR file of either form.
+- **Writer:** `compiler/ir`'s `WriteBinary(file)`. It takes the program's functions, each with its formals. A producer that builds rows with `ir.Builder` (the Ergo-written lowering front, once it replaces the Go builder) calls it directly, with no JSON in between.
 - **Reader:**
   - `ReadBinary(text)` is `Read` for this form, with the formals the file was written with.
   - `ir.ReadAny(text)` picks the form, and it is the one place that does: a text that starts with the magic is the binary form, anything else the JSON form (read with no formals). `irpack read` and `irpack agree` read through it.

@@ -12,6 +12,47 @@
       "killers": [
         "std/process:law:Runner.DefectIsCrashed"
       ]
+    },
+    {
+      "name": "run-owns-inactive-alarm",
+      "origin": "wf10/BEAM-RUNTIME/PROC-UNTIMED-ALARM-OWNERSHIP",
+      "file": "std/process/process.ergo",
+      "decl": "Run",
+      "from": "if l.Time > 0ns {",
+      "to": "if l.Time >= 0ns {",
+      "rule": "stdlib.md Process 1: a run without a deadline creates and owns no alarm.",
+      "anchor": {
+        "tests": [
+          "std/process:UntimedRunOwnsNoAlarm"
+        ]
+      },
+      "killers": [
+        "std/process:UntimedRunOwnsNoAlarm"
+      ]
+    },
+    {
+      "name": "process-native-readlinewithin-closes-queue-on-timeout",
+      "origin": "wf10 STD-PROCESS-CHILD-PROC-HAS-ERGO-ROWS r1",
+      "file": "std/process/native.ergo",
+      "decl": "readLineWithin",
+      "from": "\t\tcase timeout.Expired:\n\t\t\treturn nativeNoLine\n",
+      "to": "\t\tcase timeout.Expired:\n\t\t\tp.lines.End()\n\t\t\treturn nativeNoLine\n",
+      "rule": "ChildProc.ReadLineWithin (runtime/v1/process/process.go): a deadline that passes first gives no line and leaves the stdout lines open, so later reads still get every line.",
+      "killers": [
+        "std/process:law:ChildProcBodyFramesLinesCapsStderrAndExpiresCleanly"
+      ]
+    },
+    {
+      "name": "process-start-has-read-line-keeps-the-newline",
+      "origin": "wf10 STD-PROCESS-START-HAS-NATIVE-ROWS r1",
+      "file": "std/process/native.ergo",
+      "decl": "nativeFrame",
+      "from": "\t\tout = out.Append(strings.TrimSuffix(rest.Slice(0, at), \"\\r\"))\n",
+      "to": "\t\tout = out.Append(strings.TrimSuffix(rest.Slice(0, at+1), \"\\r\"))\n",
+      "rule": "ChildProc.readLine (runtime/v1/process/process.go readStdout): a stdout line ends at \"\\n\" and is delivered without that newline (and one \"\\r\" before it), so a reader of the child's lines gets the text the child wrote, not the terminator.",
+      "killers": [
+        "std/process:law:nativeHost.ChildLinesAndStatusAgreeWithGo"
+      ]
     }
   ]
 }

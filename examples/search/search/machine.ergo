@@ -51,10 +51,10 @@ law PinsHoldRoom(n int) {
 		match en.Next {
 		case Problem as p:
 			have >= Room && p.Pins.Len() == have
-		case _:
+		case Idle, Typing, Searching, Showing:
 			false
 		}
-	case _:
+	case machines.Stay[Search], machines.Tell[Search, Output], machines.Ignore, machines.Reject, machines.Done[Output]:
 		false
 	}
 }
@@ -271,6 +271,33 @@ func Step(s Search, sig Signal) machines.Decision[Search, Output] fails NoSuchHi
 		case Showing:
 			machines.Ignore
 		}
+	}
+}
+
+// KeyWhileSearchingEntersTypingPreservingPins: a key while Searching
+// enters Typing with the longer query and the same pins, so the runner
+// stops the in-flight search and the last query wins.
+law KeyWhileSearchingEntersTypingPreservingPins(q string, next string, count uint8) {
+	let n = int(count % 4)
+	let mut pins = []Entry{}
+	for i in 0..n {
+		pins = pins.Append(Entry{Name: "x\(i)", Size: i})
+	}
+	let text = if next == "" { "a" } else { next }
+	let d = Step(Searching{Query: q, Pins: pins}, Key{Text: text}) catch {
+	case NoSuchHit:
+		return false
+	}
+	match d {
+	case machines.Enter[Search] as en:
+		match en.Next {
+		case Typing as t:
+			t.Query == q+text && t.Pins.Len() == n && Names(t.Pins) == Names(pins)
+		case Idle, Searching, Showing, Problem:
+			false
+		}
+	case machines.Emit[Search, Output], machines.Stay[Search], machines.Tell[Search, Output], machines.Ignore, machines.Reject, machines.Done[Output]:
+		false
 	}
 }
 

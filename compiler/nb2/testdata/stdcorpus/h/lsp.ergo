@@ -155,7 +155,7 @@ func Main(argc int) string {
 	out = out + "\ntransport:" + readText(m) + readText(m) + readText(m) + sendText(m, "out") + sendText(m, "more")
 	let sent = m.SentMessages()
 	out = out + ":" + strconv.Itoa(sent.Len()) + ":" + sent[0]
-	m.Close()
+	m.End()
 	out = out + ":" + sendText(m, "late") + ":" + readText(m) + ":\(m.IsMemoryClosed())"
 	out
 }

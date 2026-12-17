@@ -28,6 +28,10 @@ type hubState {
 	waiters    []waiterSlot,
 	heads      Map[string, board.Cursor],
 	stopLatch  sync.Latch,
+	// up is the latch the current (or next) incarnation opens once it
+	// runs; an incarnation puts a fresh one in as it ends, before its
+	// task ends and so before supervision can start another.
+	up sync.Latch,
 }
 
 // WaitHub coordinates cursor-based waits over committed board events following
@@ -48,6 +52,7 @@ func NewWaitHub() WaitHub {
 			waiters:    []waiterSlot{},
 			heads:      Map[string, board.Cursor]{},
 			stopLatch:  sync.NewLatch(),
+			up:         sync.NewLatch(),
 		}),
 	}
 }
@@ -58,8 +63,16 @@ func HubActive(h WaitHub) bool { h.state.Get().active }
 // HubGeneration returns the number of times h has started.
 func HubGeneration(h WaitHub) int { h.state.Get().generation }
 
+// hubUp is the latch the hub's current (or next) incarnation opens once
+// it runs.
+func hubUp(h WaitHub) sync.Latch { h.state.Get().up }
+
 // WaiterCount returns the number of currently parked waiters in h.
 func WaiterCount(h WaitHub) int { h.state.Get().waiters.Len() }
+
+// waiterRegistrations is how many waits have registered on h since it was
+// made (a wait that wakes and waits on registers again).
+func waiterRegistrations(h WaitHub) int { h.state.Get().nextID - 1 }
 
 func hubHeadOf(st hubState, b string) board.Cursor {
 	match st.heads.Get(b) {
@@ -87,13 +100,15 @@ type WaitHubBroken { Reason string }
 // parked waiter queues on exit so no waiter hangs across a restart.
 func RunWaitHub(h WaitHub, ready sync.Latch) defects {
 	let stop = sync.NewLatch()
-	h.state.Update(func(st hubState) hubState {
-		hubState{..st, active: true, generation: st.generation + 1, stopLatch: stop}
+	let up = sync.Modify(h.state, func(st hubState) (sync.Latch, hubState) {
+		(st.up, hubState{..st, active: true, generation: st.generation + 1, stopLatch: stop})
 	})
 	scope.OnExit() {
 		stopAllWaiters(h)
+		h.state.Update(func(st hubState) hubState { hubState{..st, up: sync.NewLatch()} })
 	}
 	let _ = sync.Open(ready)
+	let _ = sync.Open(up)
 	sync.Await(stop)
 	die WaitHubBroken{Reason: "wait hub crashed"}
 }
@@ -246,6 +261,37 @@ func WaitFor(
 		return waitLoop(store, b, after, from, matches, wake, timedOut, rec)
 	}
 	waitLoop(store, b, after, from, matches, wake, timedOut, rec)
+}
+
+// hubWaiter is the server's board.Waiter: Await is WaitFor on the hub,
+// matching any event, so a Wait over /rpc or /mcp blocks until the log
+// moves past its cursor or its time is spent.
+type hubWaiter {
+	hub   WaitHub,
+	store board.Store,
+	trace option.Option[TraceRecorder],
+	sched Context[time.Scheduler],
+} implements board.Waiter
+
+// newHubWaiter is the hub's Waiter, waiting on the Scheduler in force.
+func newHubWaiter(hub WaitHub, store board.Store, trace option.Option[TraceRecorder]) hubWaiter needs time.Scheduler {
+	hubWaiter{hub: hub, store: store, trace: trace, sched: InForce[time.Scheduler]()}
+}
+
+// Await answers the cursor WaitFor settles at: the first event past after,
+// or after itself on timeout or when the hub stops.
+func Await(w hubWaiter, boardName string, after board.Cursor, timeout duration) board.Cursor fails board.StoreFailed {
+	let res = with w.sched {
+		try WaitFor(w.hub, w.store, boardName, after, timeout, func(_ board.State, _ board.Event) bool { true }, w.trace)
+	}
+	match res {
+	case WaitEvent as e:
+		e.Cursor
+	case WaitTimeout as t:
+		t.Cursor
+	case WaitStopped as st:
+		st.Cursor
+	}
 }
 
 func waitLoop(

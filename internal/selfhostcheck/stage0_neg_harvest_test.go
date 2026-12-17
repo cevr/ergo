@@ -135,7 +135,7 @@ var stage0NegSources = []string{"check _test.go literals", "check testdata .ergo
 // refused, without editing Stage 0: every string literal (or sum of
 // literals) of internal/stage0/check's _test.go files, named by file,
 // enclosing declaration and a hash of the text, and every .ergo file under
-// internal/stage0/check/testdata and internal/stage0/testdata/reject (each
+// conformance/check/accept/check and conformance/check/reject (each
 // checked alone, as ergo check --want checks a fixture), named by path. A
 // text is kept only when Stage 0 (check.CheckSource), run on it now,
 // reports at least one diagnostic and its first is not the parser's (a
@@ -208,7 +208,7 @@ func stage0NegPrograms(t *testing.T) ([]negProgram, map[string][2]int) {
 			})
 		}
 	}
-	for i, d := range []string{filepath.Join(dir, "testdata"), filepath.Join(root, "internal", "stage0", "testdata", "reject")} {
+	for i, d := range []string{filepath.Join(root, "conformance", "check", "accept", "check"), filepath.Join(root, "conformance", "check", "reject")} {
 		err := filepath.WalkDir(d, func(p string, e os.DirEntry, err error) error {
 			if err != nil || e.IsDir() || !strings.HasSuffix(p, ".ergo") {
 				return err
@@ -436,9 +436,9 @@ func TestNegHarvestLaws(t *testing.T) {
 // The sources, with the texts read and the programs kept at afb6de64b
 // (the test logs both for each run): the string literals of
 // internal/stage0/check's _test.go files (20114 read, 1805 kept); the
-// .ergo files under internal/stage0/check/testdata, the v1 .neg.ergo
+// .ergo files under conformance/check/accept/check, the v1 .neg.ergo
 // fixtures, the fixture families, classf, totality, contextorder and
-// filesplit (409 read, 275 kept); internal/stage0/testdata/reject (7
+// filesplit (409 read, 275 kept); conformance/check/reject (7
 // read, 7 kept).
 // A program a test builds by code (fmt.Sprintf, strings.Builder, a
 // generator) or wraps in a helper is not harvested: only its literal

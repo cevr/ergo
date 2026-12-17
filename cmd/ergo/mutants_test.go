@@ -358,6 +358,49 @@ test TestIncTwo {
 	}
 }
 
+// TestUnjudgedKillerNamesItsCause holds that a named killer the mutant
+// left unjudged says why in the row's detail. The mutant spends the
+// evaluator's call depth, so the law goes to the native build, whose go
+// command does not exist here: the detail names that build error, not only
+// "ended unjudged" (four rows of the fibers trial's interp ledger read
+// "ended unjudged on the mutant" with their Go build error dropped). A Go
+// test because the case is ergo verify mutants' own report, which no Ergo
+// test reaches.
+//
+// Mutant it alone catches: cmd-ergo-mutants-unjudged-cause-dropped
+// (cmd/ergo's ledger).
+func TestUnjudgedKillerNamesItsCause(t *testing.T) {
+	t.Setenv("ERGO_CACHE", t.TempDir())
+	t.Setenv("ERGO_LAWCACHE", "")
+	t.Setenv("ERGO_GO", "/nonexistent/loop-probe-x/go")
+	dir := t.TempDir()
+	smokeWrite(t, dir, "ergo.mod", "module cause\n")
+	smokeWrite(t, dir, "lib.ergo", `func Deep(n int) int {
+	if n == 0 { 0 } else { Deep(n - 1) }
+}
+
+func Inc(x int) int {
+	x + 1
+}
+
+law IncAddsOne(x int) {
+	Inc(x) == x + 1
+}
+`)
+	smokeWrite(t, dir, "testdata/mutants.json", `{
+  "about": "unjudged cause fixture",
+  "mutants": [
+    {"name": "m-inc-deep", "file": "lib.ergo", "decl": "Inc", "from": "x + 1", "to": "x + 1 + Deep(5000)", "rule": "Inc adds one", "killers": [".:law:IncAddsOne"]}
+  ]
+}
+`)
+	rep, _ := runMutantsInProc(t, "--fresh", dir)
+	v := verdictByName(t, rep, "m-inc-deep")
+	if v.Status != mutantUnjudged || !strings.Contains(v.Detail, "ended unjudged on the mutant: ") || !strings.Contains(v.Detail, "loop-probe-x") {
+		t.Fatalf("an unjudged killer must name its cause (the build error): got %+v", v)
+	}
+}
+
 func TestMutantsRunnerNativeMode(t *testing.T) {
 	t.Setenv("ERGO_CACHE", t.TempDir())
 	t.Setenv("ERGO_LAWCACHE", "")
@@ -396,6 +439,60 @@ func TestMutantsRunnerCLIErrors(t *testing.T) {
 		err := command(argv)
 		if code := exitCode(err); code != 2 {
 			t.Errorf("ergo %v: exit %d (%v), want 2", argv, code, err)
+		}
+	}
+}
+
+// TestMutantsNarrowIndexHoldsOnGapAndExplicitSurvivor checks that a
+// --run row indexes only the packages it names: a gap row none beyond
+// its own, a row that survives its named killer none beyond the
+// killer's, and a discovery row the ledger's folder and only the
+// packages selected rows name. It alone catches the mutants
+// mutants-narrow-index-holds (a gap row widens to the folder),
+// mutants-narrow-index-holds-survivor (a named survivor widens) and
+// mutants-narrow-index-holds-selected (the wide index reads unselected
+// rows). A Go test because the runner under test is cmd/ergo's Go code
+// and its index count is not visible to an Ergo test.
+func TestMutantsNarrowIndexHoldsOnGapAndExplicitSurvivor(t *testing.T) {
+	t.Setenv("ERGO_CACHE", t.TempDir())
+	t.Setenv("ERGO_LAWCACHE", "")
+	dir := t.TempDir()
+	smokeWrite(t, dir, "ergo.mod", "module narrow\n")
+	smokeWrite(t, dir, "lib/a/a.ergo", "func A(x int) int {\n\tx + 1\n}\n")
+	smokeWrite(t, dir, "lib/b/b.ergo", "func B(x int) int {\n\tx + 2\n}\n")
+	smokeWrite(t, dir, "lib/c/c.ergo", "func C(x int) int {\n\tx + 3\n}\n\ntest TestC {\n\tassert C(0) > 0\n}\n")
+	smokeWrite(t, dir, "other/o.ergo", "func O(x int) int {\n\tx + 4\n}\n\ntest TestO {\n\tassert O(0) == 4\n}\n")
+	smokeWrite(t, dir, "lib/testdata/mutants.json", `{
+  "about": "narrow index fixture",
+  "mutants": [
+    {"name": "gap-row", "file": "lib/a/a.ergo", "decl": "A", "from": "x + 1", "to": "x + 9", "rule": "A adds one", "killers": [], "gap": "no test covers A"},
+    {"name": "survivor", "file": "lib/c/c.ergo", "decl": "C", "from": "x + 3", "to": "x + 4", "rule": "C adds three", "killers": ["lib/c:TestC"]},
+    {"name": "discovery", "file": "lib/b/b.ergo", "decl": "B", "from": "x + 2", "to": "x + 5", "rule": "B adds two", "killers": []},
+    {"name": "elsewhere", "file": "lib/b/b.ergo", "decl": "B", "from": "x + 2", "to": "x + 6", "rule": "B adds two", "killers": ["other:TestO"]}
+  ]
+}
+`)
+	ledger := filepath.Join(dir, "lib")
+	for _, tc := range []struct {
+		run    string
+		status map[string]mutantStatus
+		most   int
+	}{
+		{"^gap-row$", map[string]mutantStatus{"gap-row": mutantGap}, 1},
+		{"^survivor$", map[string]mutantStatus{"survivor": mutantSurvived}, 1},
+		{"^(gap-row|survivor)$", map[string]mutantStatus{"gap-row": mutantGap, "survivor": mutantSurvived}, 2},
+		// The folder under the ledger holds a, b and c; other is named
+		// only by the unselected row elsewhere.
+		{"^discovery$", map[string]mutantStatus{"discovery": mutantSurvived}, 3},
+	} {
+		rep, _ := runMutantsInProc(t, "--fresh", "--run", tc.run, ledger)
+		for name, want := range tc.status {
+			if v := verdictByName(t, rep, name); v.Status != want {
+				t.Fatalf("--run %s: %s is %s, want %s: %+v", tc.run, name, v.Status, want, v)
+			}
+		}
+		if rep.IndexedPackages > tc.most {
+			t.Fatalf("--run %s indexed %d packages, want at most %d (the packages its rows name)", tc.run, rep.IndexedPackages, tc.most)
 		}
 	}
 }

@@ -16,6 +16,46 @@
       "killers": [
         "examples:router"
       ]
+    },
+    {
+      "name": "router-table-routed-appends-duplicate-topic",
+      "origin": "SWARM-STDX 2026-12-14",
+      "file": "examples/router/route/table.ergo",
+      "from": "\t\t\troutes = routes.Append(Route{Topic: topic, Dest: dest})\n",
+      "to": "\t\t\troutes = routes.Append(r)\n\t\t\troutes = routes.Append(Route{Topic: topic, Dest: dest})\n",
+      "rule": "Routed replaces an existing topic's route in place: UnroutedUnknownTopicPreservesTable (examples/router/route) keeps Routes.Len() unchanged, gives the topic its new destination, and keeps every topic routed once. The mutant keeps the old route and appends the new one, so the topic appears twice.",
+      "anchor": {
+        "tests": [
+          "examples:router"
+        ]
+      },
+      "killers": [
+        "examples/router/route:law:UnroutedUnknownTopicPreservesTable"
+      ]
+    },
+    {
+      "name": "router-help-bypasses-files",
+      "origin": "wf10 TESTS-SMALL-TREES-3-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/router/cmd/router/main.ergo",
+      "decl": "readHelp",
+      "from": "\tfs.Files.ReadFile(\"help/usage.txt\")\n",
+      "to": "\ttry Assets.ReadFile(\"help/usage.txt\")\n",
+      "rule": "readHelp reads the help through the fs.Files its context chooses, not the embedded Assets it was built with: the help case binds Assets and reads the same text, so only HelpUsesTheChosenFiles, which binds a memory file system, sees the bypass.",
+      "killers": [
+        "examples/router/cmd/router:HelpUsesTheChosenFiles"
+      ]
+    },
+    {
+      "name": "router-inject-attempt-not-counted",
+      "origin": "wf10 TESTS-SMALL-TREES-3-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/router/memory/directory.ergo",
+      "decl": "InjectIfArmed",
+      "from": "(n + 1, n + 1)",
+      "to": "(n + 1, 1)",
+      "rule": "Each injected fault's RegistryCrashInjected carries the count of faults injected so far, not a constant: InjectIfArmedRaisesNominalFault arms and injects up to four times on one directory.",
+      "killers": [
+        "examples/router/memory:law:InjectIfArmedRaisesNominalFault"
+      ]
     }
   ]
 }

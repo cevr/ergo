@@ -958,6 +958,31 @@ func CheckDuplicateShape(inp Input, g ProgramGraph, sev uint8, out mut []Finding
 	}
 }
 
+// DuplicateShapeReadsGenericInstanceVariants: a non-generic union over a
+// generic union's instances keys its variants in the store the instance
+// substitution grew, so an E[int] union and an E[string] union are not
+// duplicates while two E[int] unions are. Catches mutant
+// lint-union-shape-old-store.
+law DuplicateShapeReadsGenericInstanceVariants() {
+	let libSrc = "type Box[T] { V T }\ntype E[T] = Ev{V Box[T]} | En{}\n"
+	let src = "import m/lib\ntype First = lib.E[int] | Shared{}\ntype Second = lib.E[string] | Shared{}\ntype Third = lib.E[int] | Shared{}\n"
+	let inp = semBuildInput([]semUnitSpec{
+		semUnitSpec{path: "m/lib", dir: "lib", name: "lib", isEntry: false, isDep: false, files: [](string, string){("lib/lib.ergo", libSrc)}},
+		semUnitSpec{path: "m/p", dir: "p", name: "p", isEntry: false, isDep: false, files: [](string, string){("p/a.ergo", src)}},
+	}, true)
+	assert !inp.Units[0].Files[0].Parsed.Failed && !inp.Units[1].Files[0].Parsed.Failed
+	let mut out = []Finding{}
+	CheckDuplicateShape(inp, BuildProgramGraph(inp), SeverityWarning, &out)
+	let mut lines = []int{}
+	for f in out {
+		if f.Rule == "duplicate-shape" {
+			lines = lines.Append(f.Line)
+		}
+	}
+	assert lines == []int{4}
+	true
+}
+
 type identArmRec {
 	off     int,
 	spanLen int,
@@ -1696,6 +1721,72 @@ func CheckUnbuiltVariant(inp Input, g ProgramGraph, sev uint8, out mut []Finding
 		let msg = "variant \(v.varName) of union \(v.unionName) is never built"
 		*out = (*out).Append(shapeFinding("unbuilt-variant", sev, v.fileRel, v.fi, v.off, v.spanLen, msg, []Related{}))
 	}
+}
+
+// UnbuiltVariantGenericInstanceBuiltByTestParam: a generic union
+// instance named by a type argument builds its variants, whose types
+// live in the store the substitution grew. Catches mutant
+// lint-unbuilt-variant-old-store.
+law UnbuiltVariantGenericInstanceBuiltByTestParam() {
+	let src = "type Box[T] { V T }\ntype Op[T] = Push{N Box[T]} | Pop{N Box[T]}\nfunc none[T]() []T { []T{} }\nfunc decoded() []Op[int] { none[Op[int]]() }\nfunc main() {}\n"
+	let inp = semBuildInput([]semUnitSpec{
+		semUnitSpec{path: "m/p", dir: "p", name: "p", isEntry: true, isDep: false, files: [](string, string){("p/a.ergo", src)}},
+	}, true)
+	assert !inp.Units[0].Files[0].Parsed.Failed
+	let mut out = []Finding{}
+	CheckUnbuiltVariant(inp, BuildProgramGraph(inp), SeverityWarning, &out)
+	let mut lines = []int{}
+	for f in out {
+		if f.Rule == "unbuilt-variant" {
+			lines = lines.Append(f.Line)
+		}
+	}
+	assert lines == []int{}
+	true
+}
+
+// UnbuiltVariantSecondGenericInstanceBuilt: two generic union instances
+// each named by a type argument both count as built, though each
+// substitution grew its own store and may hand a variant the ID another
+// copy gave a different type. Catches mutant
+// lint-unbuilt-variant-memo-fresh.
+law UnbuiltVariantSecondGenericInstanceBuilt() {
+	let src = "type Box[T] { V T }\ntype Op[T] = Push{N Box[T]} | Pop{N Box[T]}\ntype Qp[T] = QPush{N Box[T]} | QPop{N Box[T]}\nfunc none[T]() []T { []T{} }\nfunc decoded() []Op[int] { none[Op[int]]() }\nfunc decodedQ() []Qp[string] { none[Qp[string]]() }\nfunc main() {}\n"
+	let inp = semBuildInput([]semUnitSpec{
+		semUnitSpec{path: "m/p", dir: "p", name: "p", isEntry: true, isDep: false, files: [](string, string){("p/a.ergo", src)}},
+	}, true)
+	assert !inp.Units[0].Files[0].Parsed.Failed
+	let mut out = []Finding{}
+	CheckUnbuiltVariant(inp, BuildProgramGraph(inp), SeverityWarning, &out)
+	let mut lines = []int{}
+	for f in out {
+		if f.Rule == "unbuilt-variant" {
+			lines = lines.Append(f.Line)
+		}
+	}
+	assert lines == []int{}
+	true
+}
+
+// UnbuiltVariantExportedVariantOfHiddenUnion: an exported variant of an
+// unexported union is built outside an open run, by its own name.
+// Catches mutant lint-agree-unbuilt-variant-own-name.
+law UnbuiltVariantExportedVariantOfHiddenUnion() {
+	let src = "type hidden = Open{N int} | shut{N int}\nfunc f() hidden { shut{N: 1} }\n"
+	let inp = semBuildInput([]semUnitSpec{
+		semUnitSpec{path: "m/p", dir: "p", name: "p", isEntry: false, isDep: false, files: [](string, string){("p/a.ergo", src)}},
+	}, true)
+	assert !inp.Units[0].Files[0].Parsed.Failed
+	let mut out = []Finding{}
+	CheckUnbuiltVariant(inp, BuildProgramGraph(inp), SeverityWarning, &out)
+	let mut lines = []int{}
+	for f in out {
+		if f.Rule == "unbuilt-variant" {
+			lines = lines.Append(f.Line)
+		}
+	}
+	assert lines == []int{}
+	true
 }
 
 test IdenticalArmsAndDuplicateUnionTests {

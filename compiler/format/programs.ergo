@@ -325,3 +325,157 @@ func rebreak(src string, seed int) string {
 	}
 	out.String()
 }
+
+// ---------------------------------------------------------------- or-pattern matches
+
+// orANames and orBNames are the variants of the two union values a
+// generated match is over.
+let orANames = []string{"A0", "A1", "A2"}
+let orBNames = []string{"B0", "B1"}
+
+// orCell is one subject's pattern in a case: the variants it matches, as
+// indexes into the subject's names (an empty list is _), and whether it is
+// a parenthesised group bound with as.
+type orCell { vs []uint8, group bool }
+
+// orPat is one pattern of a case: the two subject cells of a tuple or of
+// a record's fields.
+type orPat { x orCell, y orCell }
+
+// orArm is one case of a generated match.
+type orArm { pats []orPat }
+
+// orProgram is one generated match: written with nested alternatives, and
+// with every alternative written out as a pattern of its own.
+type orProgram { or string, expanded string }
+
+// orCellOf draws a cell over size variants: two of them, in a drawn order,
+// so every seed writes one alternative beside another.
+func orCellOf(g mut programGen, size int) []uint8 {
+	let start = g.roll(size)
+	let second = (start + 1 + g.roll(size-1)) % size
+	if g.roll(2) == 0 {
+		[]uint8{uint8(second), uint8(start)}
+	} else {
+		[]uint8{uint8(start), uint8(second)}
+	}
+}
+
+// orAlt spells one subject's pattern with |; one spells one alternative.
+func orAlt(c orCell, names []string) string {
+	if c.vs.Len() == 0 {
+		return "_"
+	}
+	let mut parts = []string{}
+	for v in c.vs {
+		parts = parts.Append(names[int(v)])
+	}
+	let s = strings.Join(parts, " | ")
+	if c.group {
+		"(" + s + ") as w"
+	} else {
+		s
+	}
+}
+
+func orOne(c orCell, names []string, v uint8) string {
+	if c.vs.Len() == 0 {
+		return "_"
+	}
+	let s = names[int(v)]
+	if c.group {
+		"(" + s + ") as w"
+	} else {
+		s
+	}
+}
+
+// orShape is one case pattern of a record's fields or of a tuple.
+func orShape(record bool, x string, y string) string {
+	if record {
+		"Pair{x: " + x + ", y: " + y + "}"
+	} else {
+		"(" + x + ", " + y + ")"
+	}
+}
+
+// orExpanded adds one pattern per combination of a pattern's two cells, a
+// wildcard cell counting once.
+func orExpanded(out []string, record bool, p orPat) []string {
+	let mut ep = out
+	if p.x.vs.Len() == 0 && p.y.vs.Len() == 0 {
+		return ep.Append(orShape(record, orOne(p.x, orANames, 0), orOne(p.y, orBNames, 0)))
+	}
+	if p.x.vs.Len() == 0 {
+		for yv in p.y.vs {
+			ep = ep.Append(orShape(record, orOne(p.x, orANames, 0), orOne(p.y, orBNames, yv)))
+		}
+		return ep
+	}
+	if p.y.vs.Len() == 0 {
+		for xv in p.x.vs {
+			ep = ep.Append(orShape(record, orOne(p.x, orANames, xv), orOne(p.y, orBNames, 0)))
+		}
+		return ep
+	}
+	for xv in p.x.vs {
+		for yv in p.y.vs {
+			ep = ep.Append(orShape(record, orOne(p.x, orANames, xv), orOne(p.y, orBNames, yv)))
+		}
+	}
+	ep
+}
+
+// genOrProgram is seed's match over two union values, written as a tuple
+// subject or as a record's fields, whose cases nest alternatives with |
+// (a tuple element, a record field, and a parenthesised group bound with
+// as), and the same match with every alternative written out as a pattern
+// of its own, with commas.
+func genOrProgram(seed int) orProgram {
+	let mut g = programGen{s: bits.Unsigned64(int64(seed))*uint64(2654435761) + uint64(0x0a1), b: strings.NewBuilder()}
+	let record = g.roll(2) == 0
+	let mut arms = []orArm{}
+	// Alternatives in the first element: a tuple element or a record field.
+	arms = arms.Append(orArm{pats: []orPat{orPat{x: orCell{vs: g.orCellOf(3), group: false}, y: orCell{vs: []uint8{}, group: false}}}})
+	// Alternatives in the second.
+	arms = arms.Append(orArm{pats: []orPat{orPat{x: orCell{vs: []uint8{}, group: false}, y: orCell{vs: g.orCellOf(2), group: false}}}})
+	// A parenthesised group's alternatives, bound with as.
+	arms = arms.Append(orArm{pats: []orPat{orPat{x: orCell{vs: g.orCellOf(3), group: true}, y: orCell{vs: []uint8{}, group: false}}}})
+	if g.roll(2) == 0 {
+		// A case of two patterns, so the combined subject matches either.
+		let x1 = g.orCellOf(3)
+		let y1 = uint8(g.roll(2))
+		arms = arms.Append(orArm{pats: []orPat{
+			orPat{x: orCell{vs: x1, group: false}, y: orCell{vs: []uint8{y1}, group: false}},
+			orPat{x: orCell{vs: []uint8{uint8((int(x1[0]) + 1 + g.roll(2)) % 3)}, group: false}, y: orCell{vs: g.orCellOf(2), group: false}},
+		}})
+	}
+	let def = g.roll(2) == 0
+	let head = "type A = A0{} | A1{} | A2{}\n\ntype B = B0{} | B1{}\n\n" + (if record { "type Pair { x A, y B }\n\n" } else { "" }) + "func use(w A) int {\n\t0\n}\n\nfunc f(a A, b B) int {\n" + (if record { "\tlet p = Pair{x: a, y: b}\n\tmatch p {\n" } else { "\tmatch (a, b) {\n" })
+	let mut o = strings.NewBuilder()
+	let mut e = strings.NewBuilder()
+	o.WriteString(head)
+	e.WriteString(head)
+	for i, a in arms {
+		let mut op = []string{}
+		let mut ep = []string{}
+		let mut bound = false
+		for p in a.pats {
+			op = op.Append(orShape(record, orAlt(p.x, orANames), orAlt(p.y, orBNames)))
+			if p.x.group {
+				bound = true
+			}
+			ep = orExpanded(ep, record, p)
+		}
+		let body = "\(i + 1)" + (if bound { " + use(w)" } else { "" })
+		o.WriteString("\tcase " + strings.Join(op, ", ") + ":\n\t\t" + body + "\n")
+		e.WriteString("\tcase " + strings.Join(ep, ", ") + ":\n\t\t" + body + "\n")
+	}
+	if def {
+		o.WriteString("\tcase _:\n\t\t0\n")
+		e.WriteString("\tcase _:\n\t\t0\n")
+	}
+	o.WriteString("\t}\n}\n")
+	e.WriteString("\t}\n}\n")
+	orProgram{or: o.String(), expanded: e.String()}
+}

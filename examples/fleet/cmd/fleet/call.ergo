@@ -78,8 +78,10 @@ func overWire[R](w Wire, store objstore.Store, body func(link remote.Link) fails
 // client's remote calls (modules/fleet/remote) through accountfleet.Serve:
 // POST /call, or the frames of modules/fleet/tcp with LINK framed. It
 // takes its lease, claims and restores the cell (waiting out a live
-// owner's lease), starts its renewer, publishes its address and prints
-// "ready ADDR". With HOLD n > 0 it runs the n-th call, prints "applied
+// owner's lease), starts its renewer and its server, probes the
+// server until it answers (awaitFramedReady, or GET /ready over HTTP),
+// then publishes its address and prints "ready ADDR". With HOLD
+// n > 0 it runs the n-th call, prints "applied
 // call n, holding its reply" and never replies: the kill between the
 // send and the reply of the case remote-call.
 func callNode(files fs.Host, args []string, hold int) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
@@ -108,11 +110,6 @@ func callNode(files fs.Host, args []string, hold int) fails os.Exit needs os.Amb
 		case http.ListenFailed as f:
 			return fail("cannot listen: " + f.Reason)
 		}
-		route.Publish(store, name, l.Addr()) catch {
-		case objstore.Unavailable as u:
-			return unavailable(u)
-		}
-		io.Console.Println("ready \(l.Addr())")
 		let calls = sync.NewRef[int](0)
 		let server = task.Go() {
 			if framed {
@@ -122,6 +119,20 @@ func callNode(files fs.Host, args []string, hold int) fails os.Exit needs os.Amb
 			}
 			true
 		}
+		// The address is published and ready printed only once the
+		// server answers a probe of its own: a caller that reads the
+		// record (or the ready line) never meets a listener whose
+		// accept loop has not begun.
+		if framed {
+			try awaitFramedReady(l.Addr())
+		} else {
+			try awaitListenerReady(l.Addr())
+		}
+		route.Publish(store, name, l.Addr()) catch {
+		case objstore.Unavailable as u:
+			return unavailable(u)
+		}
+		io.Console.Println("ready \(l.Addr())")
 		let _ = try renewer.Wait()
 		let _ = server.Wait() catch {
 		case http.InvalidLimits:
@@ -154,8 +165,57 @@ func claimCell(n route.Node, cell owner.Cell) int fails os.Exit needs owner.Owne
 	}
 }
 
+// awaitFramedReady waits until the framed server at addr answers a
+// probe frame: the frame is no call (a zero-length cell name), so the
+// server's reader answers it unreadable (tag 'u', 117) without running
+// the account, and only a server whose accept loop has begun can
+// answer at all. The read blocks until the answer comes, as
+// awaitListenerReady for HTTP; a dial the listener has not accepted
+// yet waits in its backlog for the same loop.
+func awaitFramedReady(addr string) fails os.Exit needs os.Ambient {
+	let host = net.NewHost()
+	let c = host.Dial(addr) catch {
+	case net.DialFailed as f:
+		return fail("framed probe dial " + addr + ": " + f.Reason)
+	case net.Denied:
+		return fail("framed probe dial denied: " + addr)
+	}
+	let mut b = strings.NewBuilder()
+	b.WriteByte(byte(0))
+	b.WriteByte(byte(0))
+	b.WriteByte(byte(0))
+	b.WriteByte(byte(5))
+	b.WriteByte(byte(0))
+	b.WriteByte(byte(0))
+	b.WriteByte(byte(0))
+	b.WriteByte(byte(0))
+	b.WriteByte(byte(0))
+	c.Write(b.String()) catch {
+	case net.Failed as f:
+		return fail("framed probe write: " + f.Reason)
+	}
+	let mut reply = ""
+	for reply.Len() < 9 {
+		let part = c.Read() catch {
+		case net.Failed as f:
+			return fail("framed probe read: " + f.Reason)
+		}
+		if part == "" {
+			return fail("framed probe: the server closed without answering")
+		}
+		reply = reply + part
+	}
+	c.Close()
+	if int(reply[8]) != 117 {
+		return fail("framed probe: the answer is no unreadable frame")
+	}
+}
+
 // answerCall is the node's response to a POST /call: replyTo's, as text.
 func answerCall(n route.Node, calls sync.Ref[int], hold int, r http.Request) http.Response needs account.Account | io.Console {
+	if r.Path == "/ready" {
+		return text(200, "ready")
+	}
 	let c = remote.ReadCall(bodyOf(r)) catch {
 	case remote.Malformed:
 		return text(400, "malformed call")

@@ -13,7 +13,7 @@ import (
 // every class (numbers that are no digit: '²', '½', 'Ⅰ'), invalid runes
 // included. Texts mix ASCII, Latin-1 and wider
 // space, Arabic-Indic and full-width digits, U+FFFD and invalid bytes.
-// IndexAny and LastIndexAny are law IndexAnyFinds' (TestStdTextRuns2).
+// IndexAny and LastIndexAny are held by law IndexAnyFinds in std/strings, in place on its own source.
 // Mutants (std ledger): sq5-trimfunc-left, sq5-fieldsfunc-is-fields,
 // sq5-isdigit-is-number, sq5-isletter-is-upper, sq5-isspace-ascii.
 func stdGoSQ5Cases(r *rand.Rand, n int) []bodyCase {

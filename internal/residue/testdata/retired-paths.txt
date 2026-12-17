@@ -30,3 +30,9 @@ compiler/cmd/convsites
 compiler/fixtures
 compiler/graphrows
 compiler/machinegraph
+compiler/cmd/irdump
+compiler/cmd/irpack
+compiler/cmd/folddump
+compiler/api/ir.ergo
+compiler/fold
+compiler/foldfacts
