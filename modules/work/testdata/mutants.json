@@ -630,15 +630,8 @@
       "from": "Config{Storage: \"\", LeaveOut: []string{}, Copy: false,",
       "to": "Config{Storage: \"\", LeaveOut: []string{\"node_modules\"}, Copy: false,",
       "rule": "The default clone copies everything, installed packages included: CloneCarriesEverything and the new-carries case.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work",
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:modules/work",
-        "examples:work"
+        "modules/work/memory:law:CloneCarriesEverything"
       ]
     },
     {
@@ -648,13 +641,8 @@
       "from": "\t\tout = out.Append(try folder(f))\n",
       "to": "\t\tout = []string{try folder(f)}\n",
       "rule": "leave_out leaves out every folder it names, and only those: LeaveOutLeavesOnlyThose (two folders).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:LeaveOutLeavesOnlyThose"
       ]
     },
     {
@@ -1618,13 +1606,8 @@
       "from": "\t\tout = out.Append(\"language.\\(l.Name).command: \\(l.Command)\")",
       "to": "\t\tlet _ = l",
       "rule": "A language's command is among the commands work trust allows (memory's LanguageRunsOnlyTrusted).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:LanguageRunsOnlyTrusted"
       ]
     },
     {
@@ -1634,13 +1617,8 @@
       "from": "\t\t\tif line.Command == \"\" || line.Files.Len() == 0 {",
       "to": "\t\t\tif line.Files.Len() == 0 {",
       "rule": "A [language.NAME] with no command is BadConfig (memory's LanguageRunsOnlyTrusted).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:LanguageRunsOnlyTrusted"
       ]
     },
     {
