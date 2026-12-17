@@ -487,6 +487,12 @@ func closureOf(pb mut Pb, fb mut Fb, at dense.ID[syntax.Node], body dense.ID[syn
 			o
 		})
 	}
+	// In a bare-operation law the provider (fb.selfLoc) is the literal's
+	// last capture, so a bare operation call in its body reaches it
+	// (bareOpCall).
+	if fb.selfLoc >= 0 {
+		outer = outer.Append(fb.selfLoc)
+	}
 	let mut ps = []int{}
 	for i in 0..np {
 		ps = ps.Append(try sigParam(pb, fb.pkg, s, ops[i], sub))
@@ -502,9 +508,9 @@ func closureOf(pb mut Pb, fb mut Fb, at dense.ID[syntax.Node], body dense.ID[syn
 		pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, 0, []int{}, mir.TUnit, []int{}, []mir.Ins{}, 0), Pos: fb.pos})
 		pb.keys = pb.keys.Append(key)
 		pb.byKey = pb.byKey.Put(key, i)
-		let mut cfb = Fb{..*fb, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: result, failset: failset, open: false, params: outer.Len() + np, handlers: []handler{}, caps: Map[string, int]{}, refs: Map[int, int]{}, pins: Map[int, bool]{}, stays: Map[int, bool]{}, muts: Map[int, bool]{}, mutSlots: Map[int, int]{}, take: noTake}
-		for j, o in outer {
-			let l = newLocal(&cfb, fb.locals[o])
+		let mut cfb = Fb{..*fb, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: result, failset: failset, open: false, params: outer.Len() + np, handlers: []handler{}, caps: Map[string, int]{}, refs: Map[int, int]{}, pins: Map[int, bool]{}, stays: Map[int, bool]{}, muts: Map[int, bool]{}, mutSlots: Map[int, int]{}, selfLoc: -1, take: noTake}
+		for j in 0..held.Len() {
+			let l = newLocal(&cfb, fb.locals[outer[j]])
 			cfb.vars = cfb.vars.Put(keys[j], l)
 			match fb.refs.Get(keys[j]) {
 			case option.Some as e:
@@ -513,6 +519,9 @@ func closureOf(pb mut Pb, fb mut Fb, at dense.ID[syntax.Node], body dense.ID[syn
 				}
 			case option.None:
 			}
+		}
+		if fb.selfLoc >= 0 {
+			cfb.selfLoc = newLocal(&cfb, fb.locals[fb.selfLoc])
 		}
 		for j, nm in names {
 			let l = newLocal(&cfb, ps[j])

@@ -90,7 +90,7 @@ func resolveTypeArg(pb mut Pb, fb mut Fb, an dense.ID[syntax.Node]) int fails Re
 }
 
 func bareOpCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr) option.Option[int] fails Refused {
-	if pb.self < 0 || !fb.open || fb.selfLoc < 0 {
+	if pb.self < 0 || fb.selfLoc < 0 {
 		return option.None
 	}
 	let tr = (try parsedOf(pb, fb)).Tree
