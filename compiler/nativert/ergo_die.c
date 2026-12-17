@@ -2,6 +2,12 @@
 
 #include <stdlib.h>
 
+/* Outside an isolated actor a die is the running fiber's defect
+   (ergo_task.c's ergo_exit_defect: its boundary contains it), when the
+   program links the exit stack; a weak reference, so an actor-only
+   program links without it and aborts as before. */
+#pragma weak ergo_exit_defect
+
 _Noreturn void ergo_die(uint32_t code, ErgoStr msg) {
     ErgoActorContext *ctx = ergo_actor_tls_get();
     if (ctx != NULL && ctx->active) {
@@ -17,6 +23,9 @@ _Noreturn void ergo_die(uint32_t code, ErgoStr msg) {
         ctx->die_code = code;
         ctx->panicked = true;
         longjmp(ctx->jmp, 1);
+    }
+    if (ergo_exit_defect != NULL) {
+        ergo_exit_defect(msg.ptr, msg.ptr != NULL ? msg.len : 0);
     }
     abort();
 }
