@@ -1862,13 +1862,8 @@
       "from": "\tlet _ = s.Units(file, d.Merged.Text) catch {",
       "to": "\tlet _ = s.Units(file, ours) catch {",
       "rule": "A units merge whose text does not parse is the line merge, conflict Unparsed (memory's AMergeThatDoesNotParseIsTheLineMerge).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:AMergeThatDoesNotParseIsTheLineMerge"
       ]
     },
     {
@@ -1910,13 +1905,8 @@
       "from": "\tfor at < order.Len() && oursOnly(order[at]) {",
       "to": "\tfor at < order.Len() && oursOnly(order[at]) && false {",
       "rule": "Where both sides added units after one unit, ours' come first, as Git writes them (memory's AMergeThatDoesNotParseIsTheLineMerge: k2 then k1).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:AMergeThatDoesNotParseIsTheLineMerge"
       ]
     },
     {
@@ -1937,13 +1927,8 @@
       "from": "\tlet ours = renamed(base, oursAsIs, theirsAsIs)\n",
       "to": "\tlet ours = slices.Concat(renamed(base, oursAsIs, theirsAsIs)[0:0], oursAsIs)\n",
       "rule": "A unit one side renamed in place takes the other side's change (memory's RenamedUnitTakesTheOtherSidesChange; mergereplay's renamed function).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:RenamedUnitTakesTheOtherSidesChange"
       ]
     },
     {
@@ -1953,13 +1938,8 @@
       "from": "\t2*kept > all\n",
       "to": "\ttrue\n",
       "rule": "A unit removed and another added in its place is a rename only when it keeps most of the base unit's lines (memory's UnitsMergeIsTheReference: a removal and an addition stay two).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:UnitsMergeIsTheReference"
       ]
     },
     {
@@ -1969,13 +1949,8 @@
       "from": "\t\tif b.Get(u.Key) != option.None || o.Get(u.Key) != option.None {",
       "to": "\t\tif b.Get(u.Key) != option.None || (o.Get(u.Key) != option.None && false) {",
       "rule": "A key the other side has is no rename (memory's MembersMergeIsTheReference).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:MembersMergeIsTheReference"
       ]
     },
     {
@@ -1985,13 +1960,8 @@
       "from": "\tif keptOrder(base, ours) && !keptOrder(base, theirs) {",
       "to": "\tif keptOrder(base, ours) && !keptOrder(base, theirs) && false {",
       "rule": "A side that moved units is carried (memory's UnitsCarryAMove; mergereplay's moved imports and types).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:UnitsCarryAMove"
       ]
     },
     {
