@@ -3,10 +3,13 @@
 // the file store shows a failed write. The files a test reads and writes
 // are an fstest.Memory.
 
+import io
 import kvstore/kv
 import maps
 import option
+import pace
 import slices
+import strings
 import sync
 
 // Table is a kv.Store in memory. Its entries are in a sync.Ref, so every
@@ -51,3 +54,29 @@ func Keys(t Table) []string fails kv.Broken { slices.Sorted(maps.Keys(t.entries.
 
 // Compact does nothing: a map holds no garbage.
 func Compact(_ Table) fails kv.Broken {}
+
+// ACopySharesTheEntries: a copy of a Table is the same store, so a put
+// through the copy is a get from the original. A failing call joins the
+// law's failure row, refuting the law (types.md, Laws 7).
+law ACopySharesTheEntries(key string, value string) {
+	let t = NewTable()
+	let copy = t
+	try copy.Put(key, value)
+	try t.Get(key) == value
+}
+
+// SessionPacesEachRequest: a session marks one pacing edge for each line
+// it answers, whatever the line answers (one line, several, none or a
+// refusal), so the pacing main chooses skips no request and never splits
+// one.
+law SessionPacesEachRequest(lines []string) {
+	let mut input = ""
+	for line in lines {
+		input = input + strings.ReplaceAll(line, "\n", " ") + "\n"
+	}
+	let c = pace.NewCounting()
+	with context { kv.Store: NewTable(), io.Stdin: io.NewInput(input), io.Stdout: io.NewRecorder(), pace.Pacing: c } {
+		try kv.Session()
+	}
+	c.Edges() == int64(lines.Len())
+}

@@ -325,6 +325,56 @@ law DefectReasonAsPreservesDiePayload(code int, tag string) {
 // calling task and its unshielded child tasks. A nonpositive n does nothing.
 extern go github.com/cevr/ergo/runtime/v1.TaskLimitSteps func LimitSteps(n int)
 
+// LimitStepsStopsALoopAtItsBudget: a task whose step budget is positive
+// stops with OverSteps once its unmasked interruption points pass the
+// budget, and OutcomeOf gives OverSteps; a task given a zero or negative
+// budget does nothing and finishes Done.
+law LimitStepsStopsALoopAtItsBudget(b uint8) {
+	let over = Go() {
+		LimitSteps(int(b)%32 + 1)
+		let q = queue.New[int](0)
+		for _ in 0..500 {
+			let _ = q.Len()
+		}
+		7
+	}
+	let positive = match OutcomeOf(over) {
+	case OverSteps:
+		true
+	case _:
+		false
+	}
+	let zeroTask = Go() {
+		LimitSteps(0)
+		let q = queue.New[int](0)
+		for _ in 0..5 {
+			let _ = q.Len()
+		}
+		7
+	}
+	let zero = match OutcomeOf(zeroTask) {
+	case Done[int] as v:
+		v.Value == 7
+	case _:
+		false
+	}
+	let negTask = Go() {
+		LimitSteps(-int(b) - 1)
+		let q = queue.New[int](0)
+		for _ in 0..5 {
+			let _ = q.Len()
+		}
+		7
+	}
+	let negative = match OutcomeOf(negTask) {
+	case Done[int] as v:
+		v.Value == 7
+	case _:
+		false
+	}
+	positive && zero && negative
+}
+
 // exitOf waits for t and gives how it ended: 0 the block's value, 2 a
 // defect, whose text exitReason gives, 3 a stop that was not the
 // waiter's; a lone typed failure is its failure. It consumes t, and

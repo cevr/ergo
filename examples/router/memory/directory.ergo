@@ -261,20 +261,38 @@ func InjectIfArmed(d Directory) defects {
 	}
 }
 
-test InjectIfArmedRaisesNominalFault {
+// InjectIfArmedRaisesNominalFault: an InjectIfArmed that is not armed
+// returns; an armed one consumes the flag and raises
+// RegistryCrashInjected, whose Attempt counts the faults injected so far.
+law InjectIfArmedRaisesNominalFault(times int) {
 	let d = NewDirectory()
-	Arm(d)
-	let t = task.Go() {
-		InjectIfArmed(d)
-		true
+	let rounds = pick(times, 4) + 1
+	let mut ok = true
+	for i in 0..rounds {
+		let calm = task.Go() {
+			InjectIfArmed(d)
+			true
+		}
+		let returned = match task.ExitOf(calm) {
+		case task.Defected:
+			false
+		case _:
+			true
+		}
+		Arm(d)
+		let t = task.Go() {
+			InjectIfArmed(d)
+			true
+		}
+		let raised = match task.ExitOf(t) {
+		case task.Defected as x:
+			task.ReasonAs[RegistryCrashInjected](x) == option.Some[RegistryCrashInjected]{Value: RegistryCrashInjected{Attempt: i + 1}}
+		case _:
+			false
+		}
+		ok = ok && returned && raised
 	}
-	let ok = match task.ExitOf(t) {
-	case task.Defected as x:
-		task.ReasonAs[RegistryCrashInjected](x) == option.Some[RegistryCrashInjected]{Value: RegistryCrashInjected{Attempt: 1}}
-	case _:
-		false
-	}
-	assert ok
+	ok
 }
 
 // Known is whether the directory knows dest.

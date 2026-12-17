@@ -47,9 +47,12 @@ test TwoWorkersShareTheBudget {
 	assert lines[3] == "limit closed"
 }
 
+// EveryConnectionClosesOnce: for any number of downloads, workers and
+// admission budget, execute admits exactly the budget's worth, reports the
+// offline and failed reads as failures, and closes every connection once.
 // The generated domain is deliberately small, so every connection is
 // observed after all tasks and the queue have ended, without a clock.
-test EveryConnectionClosesOnce(seed int) {
+law EveryConnectionClosesOnce(seed int) {
 	let n = 1 + (seed%8+8)%8
 	let budget = (seed%9 + 9) % 9
 	let workers = 1 + (seed%3+3)%3
@@ -59,7 +62,10 @@ test EveryConnectionClosesOnce(seed int) {
 	}
 	ids = ids.Append(-1)
 	let log = sync.NewRef[[]string]([]string{})
-	let out = try execute(ids, workers, budget, log)
+	let out = execute(ids, workers, budget, log) catch {
+	case queue.Closed, tasks.Closed:
+		return false
+	}
 	let count = if budget < n { budget } else { n }
 	assert out.Len() == count+1
 	assert domain.Render(out[0]) == "failed -1: offline"
@@ -79,4 +85,5 @@ test EveryConnectionClosesOnce(seed int) {
 		}
 		assert seen == 1
 	}
+	true
 }

@@ -9,9 +9,11 @@
 
 import jobq/jobs
 import jobq/sched
+import option
 import queue
 import slices
 import task
+import testing
 import time
 
 // Report is how one job ended, and on which worker.
@@ -109,4 +111,65 @@ func Run(c sched.Config, js []jobs.Job) []Report fails queue.Closed needs jobs.W
 		got = got.Append(r)
 	}
 	slices.SortFunc(got, func(a Report, b Report) int { a.ID - b.ID })
+}
+
+// NoJobLostHolds: a pool run ends every job once, its reports in the order
+// of the jobs' IDs, each on a worker of the pool.
+law NoJobLostHolds(c int, ns []int) {
+	let rs = poolRan(c, ns) catch {
+	case queue.Closed:
+		return false
+	}
+	if rs.Len() != ns.Len() {
+		return false
+	}
+	for i, r in rs {
+		if r.ID != i+1 || r.Worker < 1 || r.Worker > sched.Shape(c).Workers {
+			return false
+		}
+	}
+	true
+}
+
+// AgreesWithTheVirtualRun: each job of a pool run ends as it ends in the
+// virtual-clock run of sched: done after as many tries, or given up after
+// as many tries for the same reason.
+law AgreesWithTheVirtualRun(c int, ns []int) {
+	let rs = poolRan(c, ns) catch {
+	case queue.Closed:
+		return false
+	}
+	let mut want = Map[int, string]{}
+	for e in sched.Ran(c, ns) {
+		match e {
+		case sched.Succeeded as s:
+			want[s.ID] = "done after \(s.N)"
+		case sched.GaveUp as g:
+			want[g.ID] = "gave up after \(g.N): \(g.Why)"
+		case sched.Started:
+		case sched.Retrying:
+		}
+	}
+	for r in rs {
+		if want.Get(r.ID) != (option.Some[string]{Value: poolKind(r.Out)}) {
+			return false
+		}
+	}
+	true
+}
+
+// poolRan is the reports of a pool run of sched.Load(ns) under
+// sched.Shape(c) on the script, with sleeps that end at once.
+func poolRan(c int, ns []int) []Report fails queue.Closed {
+	with context { jobs.Worker: jobs.Script, time.Scheduler: testing.NewVirtualClock(0) } { try Run(sched.Shape(c), sched.Load(ns)) }
+}
+
+// poolKind is the outcome o without its time.
+func poolKind(o jobs.Outcome) string {
+	match o {
+	case jobs.Succeeded as s:
+		"done after \(s.N)"
+	case jobs.GaveUp as g:
+		"gave up after \(g.N): \(g.Why)"
+	}
 }

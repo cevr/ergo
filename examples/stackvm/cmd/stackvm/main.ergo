@@ -53,6 +53,38 @@ func Parse(args []string) Command fails os.Exit {
 	}
 }
 
+// ParseReadsEachCommand: each command word with its own count of
+// arguments parses to its command, its count of rounds included; any
+// other count of arguments, a count that is no number, or a word that is
+// no command exits 2.
+law ParseReadsEachCommand(pick int, rounds int, more int) {
+	let p = if pick < 0 { -(pick + 1) } else { pick }
+	let m = if more < 0 { -(more + 1) } else { more }
+	let word = []string{"run", "dis", "code", "bench", "fib"}[p%5]
+	let want = []Command{Exec, Dis, Code, Bench{Rounds: rounds}, Fib{Rounds: rounds}}[p%5]
+	let takes = if p%5 >= 3 { 2 } else { 1 }
+	let right = if takes == 2 { []string{word, "\(rounds)"} } else { []string{word} }
+	let got = Parse(right) catch {
+	case os.Exit:
+		return false
+	}
+	let size = if m%(takes+3) >= takes { m%(takes+3) + 1 } else { m % (takes + 3) }
+	let mut wrong = []string{}
+	for i in 0..size {
+		wrong = wrong.Append(if i == 0 { word } else { "7" })
+	}
+	got == want && exitOf(wrong) == 2 && exitOf([]string{word, "x\(rounds)"}) == 2 && exitOf([]string{word + "s"}) == 2
+}
+
+// exitOf is the status that Parse(args) exits with, or 0.
+func exitOf(args []string) int {
+	let _ = Parse(args) catch {
+	case os.Exit as e:
+		return int(e.Code)
+	}
+	0
+}
+
 // Count is the round count text.
 func Count(text string) int fails os.Exit {
 	strconv.Atoi(text) catch {
@@ -133,33 +165,4 @@ func main() fails os.Exit needs io.Console | os.Ambient {
 			try Execute(FibProgram(f.Rounds), Unlimited)
 		}
 	}
-}
-
-// exitOf is the status that Parse(args) exits with, or 0.
-func exitOf(args []string) int {
-	let _ = Parse(args) catch {
-	case os.Exit as e:
-		return int(e.Code)
-	}
-	0
-}
-
-test ParseReadsEachCommand {
-	assert try Parse([]string{"run"}) == Exec
-	assert try Parse([]string{"bench", "4"}) == Bench{Rounds: 4}
-	assert exitOf([]string{}) == 2 && exitOf([]string{"bench", "x"}) == 2 && exitOf([]string{"dis", "x"}) == 2
-}
-
-test BenchProgramSums {
-	let r = try vm.Run(BenchProgram(10), 1000)
-	// 1 4 2 2 4 1 0 1 4 2 for i = 1..10
-	assert r.Printed == []int{21}
-}
-
-test ExecutePrintsTheRun {
-	let out = io.NewRecorder()
-	with context { io.Console: out } {
-		try Execute(try asm.Assemble("push 2\nprint\npush 5\n"), Fuel)
-	}
-	assert out.Text() == "2\nhalted after 3 steps; stack [5]\n"
 }

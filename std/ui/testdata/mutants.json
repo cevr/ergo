@@ -142,7 +142,7 @@
       "to": "func GroupsKept[E](f mut Frame[E]) int { 0 }\n",
       "rule": "GroupsKept is how many argument slots the frame's GroupArgs holds, one per kept group (GroupArgsAgreeWithGo).",
       "killers": [
-        "std/ui:law:GroupArgsAgreeWithGo"
+        "std/ui:law:GroupArgs.GroupArgsAgreeWithGo"
       ]
     },
     {
@@ -154,7 +154,7 @@
       "to": "\t\t} else if g.fresh {\n\t\t}\n",
       "rule": "Commit frees the slot of a fresh group that read state, so it is not kept (GroupArgsAgreeWithGo).",
       "killers": [
-        "std/ui:law:GroupArgsAgreeWithGo"
+        "std/ui:law:GroupArgs.GroupArgsAgreeWithGo"
       ]
     }
   ]

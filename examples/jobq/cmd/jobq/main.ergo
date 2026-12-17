@@ -190,41 +190,10 @@ func session(args []string, input string) string {
 	out.Text()
 }
 
-let Three = "a 300\nb 50 1\nc 50 0 fatal\n"
-
-test VirtualTimeline {
-	assert session([]string{}, Three) == "0s\tworker 1 starts a, try 1\n0s\tworker 2 starts b, try 1\n50ms\tb failed try 1; again at 150ms\n100ms\tworker 2 starts c, try 1\n150ms\tc gave up: c is malformed\n200ms\tworker 2 starts b, try 2\n250ms\tb is done\n300ms\ta is done\n3 jobs: 2 done, 1 gave up, 1 retries; all over at 300ms; at most 2 at once\n"
-}
-
-test LiveReports {
-	assert session([]string{"-live"}, Three) == "a: done after 1 tries\nb: done after 2 tries\nc: gave up after 1 tries: c is malformed\n"
-}
-
+// A line is refused unless it is NAME MS [FLAKY] [fatal]: too few words,
+// or a fourth word other than fatal. The other refusals (a bad number, a
+// bad flag) and -h are the recorded cases badjob, badflag and help.
 test RefusalsExit {
 	assert session([]string{}, "a\n") == "exit 2: jobq: line 1: a is not NAME MS [FLAKY] [fatal]"
 	assert session([]string{}, "a 5 1 fatall\n") == "exit 2: jobq: line 1: a 5 1 fatall is not NAME MS [FLAKY] [fatal]"
-	assert session([]string{"-workers", "0"}, "") == "exit 2: jobq: -workers, -attempts and -burst are at least 1, the times are not negative, and -max-ms is at least -backoff-ms"
-	assert session([]string{"-h"}, "") == flag.UsageText(Set())
-}
-
-// The virtual run and the live run agree on how every job ends.
-test LiveAgreesWithVirtual(ns []int) {
-	let mut input = ""
-	for i, n in ns {
-		let k = if n < 0 { -(n % 1000) } else { n % 1000 }
-		input = input + "j\(i) \(k % 300) \(k % 4)\(if k%7 == 0 { " fatal" } else { "" })\n"
-	}
-	let live = session([]string{"-live", "-workers", "3"}, input)
-	let virtual = session([]string{"-workers", "3"}, input)
-	for l in strings.Split(live, "\n") {
-		if l == "" {
-			continue
-		}
-		let name = strings.Fields(l)[0]
-		let job = strings.TrimSuffix(name, ":")
-		let says = strings.TrimPrefix(l, name+" ")
-		let virtualSays = if strings.HasPrefix(says, "done") { "\t\(job) is done" } else { "\t\(job) gave up" }
-		assert strings.Contains(virtual, virtualSays)
-	}
-	assert strings.Split(live, "\n").Len() == ns.Len()+1
 }

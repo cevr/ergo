@@ -114,8 +114,12 @@ type Type {
 	Local       bool,
 }
 
-// Package is a checked package: its type pool, in declaration order.
-type Package { Types []Type }
+// Package is a checked package: its type pool, its own named types in
+// declaration order, and its path. A named entry of another package (a
+// prelude or imported type a field reaches) carries that package's path
+// in PkgPath, so Project reaches it without declaring it as the
+// package's own.
+type Package { Types []Type, Path string }
 
 // emitter is Project's walk state, as Go's emitter: the output builder,
 // the source mappings, the schema name of each named type index, the
@@ -162,7 +166,7 @@ func Project(pkg Package, source string, options Options) Output fails Projectio
 	let mut data = []int{}
 	for i in 0..pkg.Types.Len() {
 		let t = pkg.Types[i]
-		if t.Kind != KindNamed {
+		if t.Kind != KindNamed || t.PkgPath != pkg.Path {
 			continue
 		}
 		if !public(t.Name) {
@@ -305,8 +309,13 @@ func fail(g mut emitter, t int, why string) string {
 }
 
 // typeLabel names pool entry t as a Go %s on a checked type would, for a
-// refusal's text: the entry's name, or its index when it has none.
+// refusal's text: the entry's name, qualified by main (the package name
+// Go's checker prints) when it is the package's own named type, or its
+// index when it has none.
 func typeLabel(pkg Package, t int) string {
+	if t >= 0 && t < pkg.Types.Len() && pkg.Types[t].Kind == KindNamed && pkg.Types[t].PkgPath == pkg.Path && pkg.Types[t].Name != "" {
+		return "main." + pkg.Types[t].Name
+	}
 	if t >= 0 && t < pkg.Types.Len() && pkg.Types[t].Name != "" {
 		return pkg.Types[t].Name
 	}
@@ -1045,7 +1054,7 @@ func drawnPackage(nExp int, nHidden int, swap bool) (Package, []string, []string
 		types = types.Append(namedEntry(name, types.Len()-1))
 		hiddenNames = hiddenNames.Append(name)
 	}
-	(Package{Types: types}, expNames, hiddenNames)
+	(Package{Types: types, Path: ""}, expNames, hiddenNames)
 }
 
 // ProjectDeclaresEachExportedTypeOnce: on a drawn package of exported

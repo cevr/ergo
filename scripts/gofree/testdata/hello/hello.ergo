@@ -1,0 +1,2 @@
+// Greeting is the line the Go-free rows print.
+func Greeting() string { "hello from ergo\n" }

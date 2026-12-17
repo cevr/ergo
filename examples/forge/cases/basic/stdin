@@ -6,7 +6,8 @@
 4s select A1
 4500ms select B1
 9s ore glass
-10s ore iron
+
+10s ore iron  # a comment after a line
 12s select B1
 20s ore copper
 35s button

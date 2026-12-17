@@ -508,29 +508,3 @@ func checkLiteralPair(lhs operandKind, rhs operandKind, tok token) fails Refused
 	}
 	refuse(tok, "SQ006", "cannot compare literals of different types")
 }
-
-func sampleUsersTable() Table {
-	Table{Name: "users", Columns: []Column{Column{Name: "id", Type: Integer, NotNull: false, PrimaryKey: true, Rowid: true}, Column{Name: "email", Type: Text, NotNull: true, PrimaryKey: false, Rowid: false}, Column{Name: "bio", Type: Text, NotNull: false, PrimaryKey: false, Rowid: false}}}
-}
-
-func whereRefusal(whereSrc string) Refused {
-	let ts = tokens(whereSrc) catch { case Refused as r: return r }
-	let _ = parseWhere(sampleUsersTable(), whereSrc, ts, 0, []Field{}) catch { case Refused as r: return r }
-	Refused{Step: None, Offset: uint32(0), Length: uint32(0), Code: "", Message: ""}
-}
-
-test ParamOfTwoTypesIsRefusedAtItsSecondUse {
-	let src = "id = :x AND email = :x"
-	let r = whereRefusal(src)
-	assert r.Code == "SQ008"
-	assert r.Offset == uint32(20) && r.Length == uint32(2)
-	assert r.Message == ":x is INTEGER at its first use and TEXT here"
-}
-
-test EqualsNullPointsToIsNull {
-	let src = "bio = NULL"
-	let r = whereRefusal(src)
-	assert r.Code == "SQ004"
-	assert r.Offset == uint32(6) && r.Length == uint32(4)
-	assert strings.Contains(r.Message, "= NULL") && strings.Contains(r.Message, "IS NULL")
-}

@@ -42,7 +42,7 @@ The program is a module of packages (`ergo.mod`: `module quiz`), in the Go layou
   - `PickedIsShown`
 
   The contract `quiz.Sets` has two member laws, `EverySetPlays` and `UnlistedIsNoSuchSet`.
-- **Tests.** The laws are the tests. `quiz/tests.ergo` has one run of the machine, `PlantsRun`. `ergo test` runs the two `Sets` laws in `memory` against `Shelf`, and `memory/tests.ergo` calls their functions.
+- **Tests.** The laws are the tests. `ergo test` runs the two `Sets` laws in `memory` against `Shelf`; the recorded case `cases/plants` is the run of the machine over the plants set.
 
 ## Limits found
 

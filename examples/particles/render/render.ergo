@@ -1,9 +1,11 @@
 // Package render draws the box as text: a frame of the box with one
 // character per cell, and a line of numbers under it. It is pure.
 
+import gen
 import option
 import particles/sim
 import particles/world
+import rand
 import strings
 
 // Cell is the character of a cell that holds n particles: a space for
@@ -17,6 +19,16 @@ func Cell(n int) string {
 	case _:
 		if n <= 9 { "\(n)" } else { "#" }
 	}
+}
+
+// CellsCount: a cell is one character that tells how many particles it
+// holds: a space for none, o for one, the digit for two to nine, and #
+// for more.
+law CellsCount(n int) {
+	let k = if n < 0 { -(n % 30) } else { n % 30 }
+	let c = Cell(k)
+	assert c.Len() == 1
+	if k == 0 { c == " " } else if k == 1 { c == "o" } else if k <= 9 { c == "\(k)" } else { c == "#" }
 }
 
 // Box is the lines that draw w: a border of + - |, and each cell's
@@ -56,4 +68,33 @@ func Box(w world.World) []string {
 func Status(f sim.Frame) string {
 	let g = f.G
 	"frame \(f.N) \(f.Phase): step \(g.Steps), energy \(world.Energy(g.W)), bounces \(g.T.Bounces), meetings \(g.T.Meetings)"
+}
+
+// EveryParticleIsDrawn: Box draws a border round the box, one character
+// per cell, and its cells count every particle of the box once.
+law EveryParticleIsDrawn() {
+	assert gen.Report(gen.Check(gen.Defaults(), func() bool fails gen.Rejected needs gen.Draws {
+		let count = gen.Named("count", func(v int) string { "\(v)" }, func() int needs gen.Draws { gen.IntIn(0, 29) })
+		let s0 = gen.Below(uint64(0))
+		let w = with context { rand.Random: rand.Seeded(s0) } { world.Spawn(10, 4, count, 0) } catch {
+		case world.BadSize, world.BadLoss, world.TooMany:
+			world.Blank()
+		}
+		let lines = Box(w)
+		if lines.Len() != w.Height()+2 {
+			return false
+		}
+		let mut drawn = 0
+		for line in lines {
+			if line.Len() != w.Width()+2 {
+				return false
+			}
+			drawn = drawn + strings.Count(line, "o")
+			for k in 2..10 {
+				drawn = drawn + k*strings.Count(line, "\(k)")
+			}
+		}
+		drawn == w.Count()
+	})) == ""
+	true
 }

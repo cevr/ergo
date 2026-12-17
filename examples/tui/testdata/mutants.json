@@ -182,6 +182,17 @@
       "killers": [
         "examples/tui/cmd/tui:LiveTerminalStepsPerKeyAndRestores"
       ]
+    },
+    {
+      "name": "picker-escape-keeps-filter",
+      "origin": "TESTS-SMALL-TREES-4-EACH-KILL-A-ROW-OR-GO r1",
+      "file": "examples/tui/picker/model.ergo",
+      "from": "machines.Enter[Mode]{Next: Browsing{View: View{..f.View, Filter: \"\", Cursor: 0}}}",
+      "to": "machines.Enter[Mode]{Next: Browsing{View: View{..f.View, Cursor: 0}}}",
+      "rule": "FilterAsYouType: Escape in Filtering goes back to Browsing with the filter cleared, so every item shows again.",
+      "killers": [
+        "examples/tui/picker:law:FilterAsYouType"
+      ]
     }
   ]
 }

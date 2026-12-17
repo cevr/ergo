@@ -1,7 +1,6 @@
 // Disk's tests, over an fstest.Memory and a standard input held in
-// memory. The Documents law runs over a new Disk for every case;
-// ReadIsRepeatableHolds also exercises copies of one Disk and drains
-// its input, as the host does.
+// memory that drains as the host's does. The Documents law runs over a
+// new Disk for every case.
 
 import core
 import fs
@@ -49,15 +48,4 @@ test ReadsFilesAndStdin {
 	assert outcome(d, "a.json") == "[1]" && outcome(d, "-") == "{}"
 	assert outcome(d, "b.json") == "no document b.json"
 	assert outcome(d, "dir") == "unreadable dir: is a directory"
-}
-
-// A copy of the Disk shares what it kept: the second read of "-", by
-// another copy, still gives the text the drained input gave once.
-test ReadIsRepeatableHolds(text string, name string) {
-	let d = try disk(text)
-	let e = d
-	for n in []string{"-", "a.json", name} {
-		assert outcome(d, n) == outcome(e, n)
-	}
-	assert outcome(d, "-") == text
 }

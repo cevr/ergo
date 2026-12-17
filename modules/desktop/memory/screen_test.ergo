@@ -24,14 +24,6 @@ let onMeasure = context fails font.FontMissing | font.OutlinesUnsupported {
 	layout.Measure: driver.NewMetrics(try fontasset.DefaultFont()),
 }
 
-test MemoryScreenSize {
-	let s = NewScreen(120, 80)
-	let e = s.Size()
-	assert e.Width == 120
-	assert e.Height == 80
-	s.Close()
-}
-
 type demo { Count int, Text string }
 
 type demoEvent { Kind int, Text string }

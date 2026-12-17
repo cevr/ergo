@@ -270,7 +270,7 @@ func emptyClosure() ClosureFilter {
 }
 
 func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter, hasCl bool) (Scoreboard, Scoreboard) {
-	let mut pb = fromcheck.NewPb(p, true)
+	let mut pb = fromcheck.NewPb(scoreUnownGenericRoleLaws(p), true)
 	let mut pkgErrs = []string{}
 	if externsText != "" {
 		let rows = fromcheck.Rows(externsText) catch {
@@ -367,10 +367,6 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 				insts = insts.Append(lawAtInt(&pb, metas, metaByKey, m))
 				continue
 			}
-			if m.IsGeneric {
-				outcomes[mi] = fnOutcome{Pkg: m.Pkg, Name: m.Name, DeclKey: m.DeclKey, IsFunc: m.IsFunc, IsGeneric: true, InBuild: m.InBuild, Lowered: false, Emitted: false, HasRef: false, Ref: noRef}
-				continue
-			}
 			if m.IsMemberLaw {
 				outcomes[mi] = fnOutcome{Pkg: m.Pkg, Name: m.Name, DeclKey: m.DeclKey, IsFunc: m.IsFunc, IsGeneric: true, InBuild: m.InBuild, Lowered: false, Emitted: false, HasRef: false, Ref: noRef}
 				let provs = match providersByRole.Get(m.RoleKey) {
@@ -398,7 +394,16 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 					for sp in prov.ops {
 						opsMap = opsMap.Put(sp.name, fromcheck.OpImpl{Pkg: sp.pkg, Fn: sp.fn, Targs: sp.targs})
 					}
-					let f = LawAtProvider(&pb, m.At, m.Fi, []int{}, selfTy, opsMap) catch {
+					// A law of a parameterized role (Functor[T]) is lowered at
+					// int for each of the role's type parameters, as Go's
+					// licence run instantiates a generic law.
+					let lawTargs = fromcheck.IntTargs(&pb, m.At, m.Fi) catch {
+					case fromcheck.Refused as rf:
+						let item = Refusal{Func: disp, Stage: "lower", Node: NodeOfLower(rf.Why), Lane: LaneOfLower(rf.Why), Why: rf.Why}
+						insts = insts.Append(instOutcome{DeclKey: m.DeclKey, InstKey: instKey, Display: disp, InBuild: false, Lowered: false, Emitted: false, HasRef: true, Ref: item, Func: emptyMirFunc()})
+						continue
+					}
+					let f = LawAtProvider(&pb, m.At, m.Fi, lawTargs, selfTy, opsMap) catch {
 					case fromcheck.Refused as rf:
 						let item = Refusal{Func: disp, Stage: "lower", Node: NodeOfLower(rf.Why), Lane: LaneOfLower(rf.Why), Why: rf.Why}
 						insts = insts.Append(instOutcome{DeclKey: m.DeclKey, InstKey: instKey, Display: disp, InBuild: false, Lowered: false, Emitted: false, HasRef: true, Ref: item, Func: emptyMirFunc()})
@@ -406,6 +411,10 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 					}
 					insts = insts.Append(instOutcome{DeclKey: m.DeclKey, InstKey: instKey, Display: disp, InBuild: false, Lowered: true, Emitted: false, HasRef: false, Ref: noRef, Func: f})
 				}
+				continue
+			}
+			if m.IsGeneric {
+				outcomes[mi] = fnOutcome{Pkg: m.Pkg, Name: m.Name, DeclKey: m.DeclKey, IsFunc: m.IsFunc, IsGeneric: true, InBuild: m.InBuild, Lowered: false, Emitted: false, HasRef: false, Ref: noRef}
 				continue
 			}
 			let f = fromcheck.Func(&pb, m.At, m.Fi, []int{}) catch {
@@ -1709,6 +1718,40 @@ func scoreMemberLawOwner(d expr.Dep, f expr.Fn) (int, string, bool) {
 	}
 }
 
+// scoreUnownGenericRoleLaws is p with the owner role cleared from each
+// member law of a parameterized operation type (Functor[T]). Such a law's
+// SelfRole is a local instance, which lowering cannot bind as a capability
+// ("capability: a type of kind 10"); the law's checked Self types stay, so
+// its Self operation calls still lower against the provider bound by
+// LawAtProvider. A package with no such law is p's own.
+func scoreUnownGenericRoleLaws(p load.Program) load.Program {
+	let mut out = p
+	for at, d in p.Loaded {
+		if d.Path == "prelude" {
+			continue
+		}
+		let mut changed = false
+		let mut fns = []expr.Fn{}
+		for f0 in d.K.Fns {
+			let (idx, _, ok) = scoreMemberLawOwner(d, f0)
+			if ok && d.K.Roles[idx].Params.Len() > 0 {
+				let mut f = f0
+				f.SelfRole = dense.NoID[store.TKey]()
+				fns = fns.Append(f)
+				changed = true
+			} else {
+				fns = fns.Append(f0)
+			}
+		}
+		if changed {
+			let mut k = d.K
+			k.Fns = fns
+			out.Loaded[at] = expr.Dep{..d, K: k}
+		}
+	}
+	out
+}
+
 func scoreHasSelfParam(s store.Store, sig dense.ID[store.TKey]) bool {
 	if store.KindOfType(s, sig) != store.KSig {
 		return false
@@ -1872,32 +1915,40 @@ func scoreRoleSlotKey(s store.Store, ifaces []types.Iface, pkgPath string, t den
 	}
 }
 
+// scoreExpandClaimRoles is the role keys a claim of rootT provides: rootT's
+// own and every role it embeds, followed through each embedded role's own
+// embeddings (Leaf embeds Mid embeds Root), each key once. The checker
+// flattens a role's embeddings where it reads the embedded role; one it
+// could not read keeps only its name, so the walk reads each embedded role
+// again and goes on from it, a visited set ending a cycle.
 func scoreExpandClaimRoles(d expr.Dep, pkgPath string, rootT dense.ID[store.TKey]) []string {
 	let mut sm = d.S
 	let mut out = []string{}
-	let mut seen = Map[string, bool]{}
-	match scoreRoleSlotKey(sm, d.K.Ifaces, pkgPath, rootT) {
-	case option.Some as rk:
-		seen = seen.Put(rk.Value, true)
-		out = out.Append(rk.Value)
-	case option.None:
-		return out
-	}
-	match types.ReadRole(&sm, d.K.Ifaces, d.K.Foreign, d.K.Roles, rootT) {
-	case option.Some as r:
-		let rootArgs = store.OperandsOf(sm, rootT)
-		for inc in r.Value.Includes {
-			let sub = store.TSubst(&sm, inc, rootArgs)
-			match scoreRoleSlotKey(sm, d.K.Ifaces, pkgPath, sub) {
-			case option.Some as rk:
-				if seen.Get(rk.Value) == option.None {
-					seen = seen.Put(rk.Value, true)
-					out = out.Append(rk.Value)
-				}
-			case option.None:
-			}
+	let mut visited = Map[string, bool]{}
+	let mut stack = []dense.ID[store.TKey]{rootT}
+	for stack.Len() > 0 {
+		let t = stack[stack.Len()-1]
+		stack = stack[0 : stack.Len()-1]
+		let rk = match scoreRoleSlotKey(sm, d.K.Ifaces, pkgPath, t) {
+		case option.Some as k:
+			k.Value
+		case option.None:
+			continue
 		}
-	case option.None:
+		if visited.Get(rk) != option.None {
+			continue
+		}
+		visited = visited.Put(rk, true)
+		out = out.Append(rk)
+		match types.ReadRole(&sm, d.K.Ifaces, d.K.Foreign, d.K.Roles, t) {
+		case option.Some as r:
+			let args = store.OperandsOf(sm, t)
+			let incs = r.Value.Includes
+			for i in 0..incs.Len() {
+				stack = stack.Append(store.TSubst(&sm, incs[incs.Len()-1-i], args))
+			}
+		case option.None:
+		}
 	}
 	out
 }
@@ -1905,9 +1956,6 @@ func scoreExpandClaimRoles(d expr.Dep, pkgPath string, rootT dense.ID[store.TKey
 func scoreTypeClaimOps(d expr.Dep, pkgIdx int, typeName string, ownerRole types.Role) ([]memberOpSpec, string) {
 	let mut specs = []memberOpSpec{}
 	for m in ownerRole.Members {
-		if m.Own.Len() > 0 {
-			return ([]memberOpSpec{}, "law: generic operation \(ownerRole.Name).\(m.Name) on Self")
-		}
 		let fi = scoreFindTypeClaimOp(d, typeName, m.Name)
 		if fi < 0 {
 			return ([]memberOpSpec{}, "law: provider \(typeName) has no operation \(m.Name)")
@@ -1929,9 +1977,6 @@ func scoreFunctionClaimOps(p load.Program, byPath Map[string, int], ownerRole ty
 	let mut specs = []memberOpSpec{}
 	let mut firstParams = []string{}
 	for j, m in ownerRole.Members {
-		if m.Own.Len() > 0 {
-			return ([]memberOpSpec{}, []string{}, "law: generic operation \(ownerRole.Name).\(m.Name) on Self")
-		}
 		let fm = g.Members[j]
 		let opPkgIdx = match byPath.Get(fm.Path) {
 		case option.Some as idx:

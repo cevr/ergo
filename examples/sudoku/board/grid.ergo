@@ -45,6 +45,44 @@ func Parse(text string) Grid fails BadLength | BadCell {
 	Grid{cells: cells}
 }
 
+// ParsesLayout: layout bytes between the cells of a line are skipped and
+// "0" is an empty cell as "." is, so a puzzle's line laid out so parses
+// back to the puzzle.
+law ParsesLayout(seed int, blanks int, gap int) {
+	let p = Puzzle(seed, if blanks < 0 { 0 } else { blanks % 82 })
+	let line = Line(p)
+	let layout = " \t\r\n|-+"
+	let g = if gap < 0 { -(gap + 1) % 14 } else { gap % 14 }
+	let mut text = ""
+	for i in 0..81 {
+		let cell = if line[i] == '.' && (g+i)%2 == 0 { "0" } else { line[i : i+1] }
+		let k = (g + i) % 7
+		text = text + cell + layout[k:k+1]
+	}
+	try Parse(text) == p
+}
+
+// gridFailure is the message of Parse(text), or "ok".
+func gridFailure(text string) string {
+	let _ = Parse(text) catch {
+	case BadLength as b:
+		return "length \(b.Cells)"
+	case BadCell as c:
+		return "cell \(c.Text) at \(c.At)"
+	}
+	"ok"
+}
+
+// ParseFailures: a line of any number of cells but 81 is refused with
+// that number, and a byte that is neither a cell nor layout is refused
+// with its place and its text.
+law ParseFailures(seed int, cut int, at int) {
+	let line = Line(Puzzle(seed, 30))
+	let n = if cut < 0 { -(cut + 1) % 81 } else { cut % 81 }
+	let k = if at < 0 { -(at + 1) % 82 } else { at % 82 }
+	gridFailure(line[0:n]) == "length \(n)" && gridFailure(line+line[0:1]) == "length 82" && gridFailure(line[0:k]+"x"+line[k:81]) == "cell x at \(k)" && gridFailure(line) == "ok"
+}
+
 // At is the value of cell i, 0 to 80: 0 when it is empty.
 func At(g Grid, i int) int { g.cells[i] }
 

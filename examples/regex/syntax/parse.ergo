@@ -74,6 +74,13 @@ func Parse(text string) Node fails SyntaxError {
 	n
 }
 
+// GroupsAreNotNodes: a plain group is not a node: parenthesising a
+// sampled pattern prints and parses back to the same tree.
+law GroupsAreNotNodes(seed int) {
+	let n = Sample(seed)
+	try Parse("("+Print(n)+")") == n
+}
+
 // more reports whether p has a byte left to read.
 func more(p mut parser) bool { p.at < p.src.Len() }
 

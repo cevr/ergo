@@ -139,6 +139,101 @@ law StepCountsOne() {
 	true
 }
 
+// MoveByVelocity: a lone particle moves by its velocity. On an axis where
+// that would leave the box, it comes back from the wall as far as it went
+// past it, its speed less the loss (never below zero) and turned, and the
+// step tells one Bounced naming that wall; on the other axes it tells none.
+law MoveByVelocity() {
+	assert gen.Report(gen.Check(gen.Defaults(), func() bool fails gen.Rejected needs gen.Draws {
+		let width = gen.IntIn(MinSide, 12)
+		let height = gen.IntIn(MinSide, 12)
+		let loss = gen.IntIn(0, 2)
+		let p = Particle{ID: gen.IntIn(0, 9), X: gen.IntIn(0, width-1), Y: gen.IntIn(0, height-1), VX: gen.IntIn(-MaxSpeed, MaxSpeed), VY: gen.IntIn(-MaxSpeed, MaxSpeed)}
+		let next, events = Step(World{width: width, height: height, loss: loss, tick: 0, ps: []Particle{p}})
+		let q = next.Particles()[0]
+		let mut west = false
+		let mut east = false
+		let mut north = false
+		let mut south = false
+		for e in events {
+			match e {
+			case Bounced as b:
+				if b.ID != p.ID {
+					return false
+				}
+				match b.Side {
+				case West:
+					west = true
+				case East:
+					east = true
+				case North:
+					north = true
+				case South:
+					south = true
+				}
+			case Met:
+				return false
+			}
+		}
+		let told = (if west { 1 } else { 0 }) + (if east { 1 } else { 0 }) + (if north { 1 } else { 0 }) + (if south { 1 } else { 0 })
+		told == events.Len() && q.ID == p.ID && stepAxisKept(p.X, p.VX, width, loss, q.X, q.VX, west, east) && stepAxisKept(p.Y, p.VY, height, loss, q.Y, q.VY, north, south)
+	})) == ""
+	true
+}
+
+// stepAxisKept reports whether one axis of a lone particle's step keeps
+// MoveByVelocity: from at with velocity v on size cells, to got with
+// velocity gotV, told as a hit of the low wall if low and of the high one
+// if high.
+func stepAxisKept(at int, v int, size int, loss int, got int, gotV int, low bool, high bool) bool {
+	let to = at + v
+	let speed = if v < 0 { -v } else { v }
+	let left = if speed > loss { speed - loss } else { 0 }
+	let turned = gotV*v <= 0 && (gotV == left || gotV == -left)
+	if to < 0 {
+		return low && !high && got == -to && turned
+	}
+	if to >= size {
+		return high && !low && got == (size-1)-(to-(size-1)) && turned
+	}
+	!low && !high && got == to && gotV == v
+}
+
+// MeetingPassesVelocities: the particles that land in one cell pass their
+// velocities round in ID order: each takes the velocity of the one before
+// it, the first that of the last, and the step tells one Met with their
+// IDs and the cell.
+law MeetingPassesVelocities() {
+	assert gen.Report(gen.Check(gen.Defaults(), func() bool fails gen.Rejected needs gen.Draws {
+		let k = gen.IntIn(2, 5)
+		let mut ps = []Particle{}
+		let mut ids = []int{}
+		for id in 0..k {
+			let vx = gen.IntIn(-MaxSpeed, MaxSpeed)
+			let vy = gen.IntIn(-MaxSpeed, MaxSpeed)
+			ps = ps.Append(Particle{ID: id, X: 4 - vx, Y: 4 - vy, VX: vx, VY: vy})
+			ids = ids.Append(id)
+		}
+		let next, events = Step(World{width: 9, height: 9, loss: 0, tick: 0, ps: ps})
+		for i, p in next.Particles() {
+			let before = ps[(i+k-1)%k]
+			if p.X != 4 || p.Y != 4 || p.VX != before.VX || p.VY != before.VY {
+				return false
+			}
+		}
+		if events.Len() != 1 {
+			return false
+		}
+		match events[0] {
+		case Met as m:
+			m.IDs == ids && m.X == 4 && m.Y == 4
+		case Bounced:
+			false
+		}
+	})) == ""
+	true
+}
+
 // Run is w after n steps, and the count of each kind of event.
 func Run(w World, n int) (World, Tally) {
 	let mut now = w

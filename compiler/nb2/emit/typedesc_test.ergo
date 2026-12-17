@@ -1073,3 +1073,181 @@ test EmitRedactedDescFlagAndFormatterNeverRender {
 		assert !strings.Contains(err, "SUPER-SECRET-TOKEN")
 	}
 }
+
+// slotsDescProg is a Main exercising all eight ergo_slots_* rows on
+// word locals: new, put (value by address), same (index signed, value by
+// address), set, has, at (out by address into D), held and free.
+func slotsDescProg() mir.Program {
+	let t = mir.NewTable()
+	let locals = []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt}
+	let code = []mir.Ins{
+		konst(2, 0),
+		konst(3, 0),
+		konst(4, 0),
+		ext(1, "ergo_slots_new", []int{}),
+		ext(9, "ergo_slots_put", []int{1, 2, 4}),
+		ext(5, "ergo_slots_same", []int{1, 2, 3, 4}),
+		ext(-1, "ergo_slots_set", []int{1, 2, 3, 4}),
+		ext(6, "ergo_slots_has", []int{1, 2, 3}),
+		ext(7, "ergo_slots_at", []int{1, 2, 3}),
+		ext(8, "ergo_slots_held", []int{1}),
+		ext(-1, "ergo_slots_free", []int{1, 3}),
+		mkIns(mir.ORet, -1, 6, -1, -1),
+	}
+	let f = mir.Func{..mir.NewFunc("Main", 1, locals, mir.TInt, []int{}, code, 0), MutArgs: []bool{false}}
+	mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// slotsDescBadProg is slotsDescProg with ergo_slots_put given two
+// arguments instead of three: emission must refuse it, not guess.
+func slotsDescBadProg() mir.Program {
+	let t = mir.NewTable()
+	let locals = []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt}
+	let code = []mir.Ins{
+		konst(2, 0),
+		konst(3, 0),
+		ext(1, "ergo_slots_put", []int{1, 2}),
+		mkIns(mir.ORet, -1, 1, -1, -1),
+	}
+	let f = mir.Func{..mir.NewFunc("Main", 1, locals, mir.TInt, []int{}, code, 0), MutArgs: []bool{false}}
+	mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// slotsDescEmit emits function 0 of p on the amd64 (arm=false) or arm64
+// emitter and returns its object.
+func slotsDescEmit(p mir.Program, arm bool) (objfmt.Object, bool) {
+	let empty = objfmt.NewObject(objfmt.ArchX86_64)
+	let mut fe = NewFuncEmitter(p, false) catch {
+	case NotEmitted:
+		return (empty, false)
+	}
+	if arm {
+		let mut a = objfmt.NewArm64Asm()
+		EmitFuncIn(&fe, &a, 0) catch {
+		case NotEmitted:
+			return (empty, false)
+		}
+		place(&fe.c, &a, fe.c.fnSyms[0]) catch {
+		case NotEmitted:
+			return (empty, false)
+		}
+	} else {
+		let mut a = objfmt.NewAmd64Asm()
+		EmitFuncIn(&fe, &a, 0) catch {
+		case NotEmitted:
+			return (empty, false)
+		}
+		place(&fe.c, &a, fe.c.fnSyms[0]) catch {
+		case NotEmitted:
+			return (empty, false)
+		}
+	}
+	(fe.c.Obj, true)
+}
+
+// slotsDescHasReloc is whether o holds an undefined symbol named name
+// that a relocation references.
+func slotsDescHasReloc(o objfmt.Object, name string) bool {
+	for i in 0..o.SymNameID.Len() {
+		if o.SymName(uint32(i)) == name && o.SymSec[i] == objfmt.SecUndef {
+			for j in 0..o.RelocSym.Len() {
+				if o.RelocSym[j] == uint32(i) {
+					return true
+				}
+			}
+		}
+	}
+	false
+}
+
+// slotsAtMatches emits ergo_slots_at (out at local 3, handle local 0,
+// descriptor local 1, index local 2) through got on arch and answers
+// whether it encodes exactly as want, hand-built: the out address in the
+// first argument register, then handle, descriptor and the signed index
+// as words, then the call.
+func slotsAtMatches[E objfmt.Emitter](arch objfmt.Arch, got mut E, want mut E) bool {
+	let t = mir.NewTable()
+	let dummy = mir.NewFunc("Main", 1, []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{}, 0)
+	let mut c = newCtx(mir.Program{Types: t, Funcs: []mir.Func{dummy}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}})
+	c.arch = arch
+	c.regs = archRegs(arch)
+	c.homes = []Home{Stack{Off: 16}, Stack{Off: 32}, Stack{Off: 48}, Stack{Off: 64}}
+	let ins = mir.Ins{Op: mir.OExt, D: 3, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{0, 1, 2}, S: "ergo_slots_at"}
+	slotsCall(&c, got, ins) catch {
+	case NotEmitted:
+		return false
+	}
+	want.AddrOf(c.regs.args[0], c.regs.frame, -64)
+	want.Load(c.regs.args[1], c.regs.frame, -16, 8, false)
+	want.Load(c.regs.args[2], c.regs.frame, -32, 8, false)
+	want.Load(c.regs.args[3], c.regs.frame, -48, 8, true)
+	want.Call(0)
+	let (g, _) = got.Finish() catch {
+	case objfmt.UndefinedLabel | objfmt.Unencodable:
+		return false
+	}
+	let (w, _) = want.Finish() catch {
+	case objfmt.UndefinedLabel | objfmt.Unencodable:
+		return false
+	}
+	g.Len() > 0 && g == w
+}
+
+// EmitSlotsAndFloat32DescEncodeCleanly: a 4-byte mir.KFloat's descriptor
+// is the undefined runtime symbol ergo_desc_float32 with id 6 (the
+// float64 descriptor keeps id 4); a MIR function exercising all eight
+// ergo_slots_* rows emits on both the amd64 and arm64 emitters with a
+// relocation to each row's undefined symbol, ergo_slots_at's first
+// argument is its out local's address on both archs, and a wrong
+// argument count refuses.
+law EmitSlotsAndFloat32DescEncodeCleanly() {
+	let mut t = mir.NewTable()
+	let f32 = mir.Float(&t, 4)
+	let f64 = mir.Float(&t, 8)
+	let dummy = mir.NewFunc("Main", 0, []int{mir.TInt}, mir.TInt, []int{}, []mir.Ins{}, 0)
+	let mut c = newCtx(mir.Program{Types: t, Funcs: []mir.Func{dummy}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}})
+	let sym = TypeDescSym(&c, f32) catch {
+	case NotEmitted:
+		return false
+	}
+	if c.Obj.SymName(sym) != "ergo_desc_float32" || c.Obj.SymSec[int(sym)] != objfmt.SecUndef {
+		return false
+	}
+	if tdRuntimeSym(t.Types[f32]) != "ergo_desc_float32" || tdIdOf(t.Types[f32]) != uint64(6) {
+		return false
+	}
+	if tdIdOf(t.Types[f64]) != uint64(4) {
+		return false
+	}
+	let rows = []string{"ergo_slots_new", "ergo_slots_put", "ergo_slots_same", "ergo_slots_set", "ergo_slots_has", "ergo_slots_at", "ergo_slots_free", "ergo_slots_held"}
+	let (oa, okA) = slotsDescEmit(slotsDescProg(), false)
+	if !okA {
+		return false
+	}
+	let (oo, okO) = slotsDescEmit(slotsDescProg(), true)
+	if !okO {
+		return false
+	}
+	for name in rows {
+		if !slotsDescHasReloc(oa, name) {
+			return false
+		}
+	}
+	for name in rows {
+		if !slotsDescHasReloc(oo, name) {
+			return false
+		}
+	}
+	let mut xa = objfmt.NewArm64Asm()
+	let mut xaw = objfmt.NewArm64Asm()
+	if !slotsAtMatches(objfmt.ArchARM64, &xa, &xaw) {
+		return false
+	}
+	let mut xx = objfmt.NewAmd64Asm()
+	let mut xw = objfmt.NewAmd64Asm()
+	if !slotsAtMatches(objfmt.ArchX86_64, &xx, &xw) {
+		return false
+	}
+	let (_, badOk) = slotsDescEmit(slotsDescBadProg(), false)
+	!badOk
+}

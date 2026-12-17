@@ -4,6 +4,7 @@
 // scripts/ergotests/main.go, which stay the reference until the runner
 // swaps to Ergo.
 
+import compiler/testplan
 import exec
 import filepath
 import fs
@@ -13,14 +14,6 @@ import rand
 import slices
 import strconv
 import strings
-
-// NativeRoot is a package the native tier runs on its own source with
-// ergo test std:PKG. Required roots have no in-place leg: their failure
-// fails the run.
-type NativeRoot {
-	Path     string,
-	Required bool,
-}
 
 // NativeVerdict is one law verdict line of a native run.
 type NativeVerdict {
@@ -118,7 +111,7 @@ func stdnativeDeclPkg(key string) string {
 }
 
 // stdnativeHasRoot says whether pkgs already names path.
-func stdnativeHasRoot(pkgs []NativeRoot, path string) bool {
+func stdnativeHasRoot(pkgs []testplan.NativeRoot, path string) bool {
 	for root in pkgs {
 		if root.Path == path {
 			return true
@@ -131,7 +124,7 @@ func stdnativeHasRoot(pkgs []NativeRoot, path string) bool {
 // where a provider binds it, which need not be its own package; a law
 // with no known binding falls back to its declaration package. Native-only
 // roots are always kept.
-func NativePackages(nativeOnly []NativeRoot, bare []string, run NativeRunState) []NativeRoot {
+func NativePackages(nativeOnly []testplan.NativeRoot, bare []string, run NativeRunState) []testplan.NativeRoot {
 	let mut pkgs = slices.Clone(nativeOnly)
 	for key in bare {
 		let mut decided = false
@@ -171,7 +164,7 @@ func NativePackages(nativeOnly []NativeRoot, bare []string, run NativeRunState) 
 			case option.None:
 			}
 			if !pkgFailed && !stdnativeHasRoot(pkgs, pkg) {
-				pkgs = pkgs.Append(NativeRoot{Path: pkg, Required: false})
+				pkgs = pkgs.Append(testplan.NativeRoot{Path: pkg, Required: false})
 			}
 		}
 	}
@@ -183,7 +176,7 @@ func NativePackages(nativeOnly []NativeRoot, bare []string, run NativeRunState) 
 // a required root's failure fails the run; an optional root's failure is
 // red when no verdict line was read, else a native note; success reports
 // the law verdict count.
-func JudgeNativeRootExit(root NativeRoot, errText string, out string, seen int) (string, int) {
+func JudgeNativeRootExit(root testplan.NativeRoot, errText string, out string, seen int) (string, int) {
 	let pkg = root.Path
 	if errText != "" && root.Required {
 		return ("FAIL ergo test std:" + pkg + ": " + errText + "\n" + out, 1)
@@ -507,7 +500,7 @@ law ErgotestsNativeAndKillerFallbackLaw(seed uint64) {
 	let mut bindings = Map[string, []string]{}
 	bindings[key] = []string{"memory" + suffix, "viewer" + suffix}
 	let state = NativeRunState{Verdicts: verdicts, Failed: failed, Bindings: bindings}
-	let nativeOnly = []NativeRoot{NativeRoot{Path: "prelude", Required: true}}
+	let nativeOnly = []testplan.NativeRoot{testplan.NativeRoot{Path: "prelude", Required: true}}
 	let targets = NativePackages(nativeOnly, []string{key}, state)
 	let targetsExact = nativeOnly.Len() == 1 && targets.Len() == 3 && targets[0].Path == "prelude" && targets[0].Required && targets[1].Path == "memory"+suffix && !targets[1].Required && targets[2].Path == "viewer"+suffix && !targets[2].Required
 	let mut passedVerdicts = Map[string, []VerdictStatus]{}
@@ -521,16 +514,16 @@ law ErgotestsNativeAndKillerFallbackLaw(seed uint64) {
 	fallbackBindings["c Bound"] = []string{"provider"}
 	fallbackBindings["b HasLaw"] = []string{"b"}
 	let skipState = NativeRunState{Verdicts: passedVerdicts, Failed: failedMap, Bindings: fallbackBindings}
-	let picked = NativePackages([]NativeRoot{}, []string{"a Passed", "a Failed", "missing Law", "c Bound", "b HasLaw"}, skipState)
+	let picked = NativePackages([]testplan.NativeRoot{}, []string{"a Passed", "a Failed", "missing Law", "c Bound", "b HasLaw"}, skipState)
 	let pickedExact = picked.Len() == 2 && picked[0].Path == "missing" && picked[1].Path == "provider"
 	let out = "ok law Ran" + suffix + " (100 cases)\nskip law Skips" + suffix + ": needs a host\nFAIL law Fails" + suffix + ": refuted at seed 3\nnoise\nok law w.Store.Kept for Store (100 cases)\nok law 9Bad\n"
 	let lines = ParseNativeVerdictLines(out)
 	let parsedExact = lines.Len() == 4 && lines[0].Status == "ok" && lines[0].Law == "Ran"+suffix && lines[0].Passed && lines[1].Status == "skip" && lines[1].Law == "Skips"+suffix && !lines[1].Passed && lines[2].Status == "FAIL" && lines[2].Law == "Fails"+suffix && !lines[2].Passed && lines[3].Status == "ok" && lines[3].Law == "w.Store.Kept" && lines[3].Passed
 	let note = "law Contract.Law runs where Contract has a provider\n"
-	let (reqOut, reqCode) = JudgeNativeRootExit(NativeRoot{Path: "fixture/contracts", Required: true}, "cannot invoke", note, 0)
-	let (optOut, optCode) = JudgeNativeRootExit(NativeRoot{Path: "fixture/contracts", Required: false}, "cannot invoke", note, 0)
-	let (seenOut, seenCode) = JudgeNativeRootExit(NativeRoot{Path: "w/memory", Required: false}, "exit status 1", "noise\n", 1)
-	let (okOut, okCode) = JudgeNativeRootExit(NativeRoot{Path: "a", Required: false}, "", "", 3)
+	let (reqOut, reqCode) = JudgeNativeRootExit(testplan.NativeRoot{Path: "fixture/contracts", Required: true}, "cannot invoke", note, 0)
+	let (optOut, optCode) = JudgeNativeRootExit(testplan.NativeRoot{Path: "fixture/contracts", Required: false}, "cannot invoke", note, 0)
+	let (seenOut, seenCode) = JudgeNativeRootExit(testplan.NativeRoot{Path: "w/memory", Required: false}, "exit status 1", "noise\n", 1)
+	let (okOut, okCode) = JudgeNativeRootExit(testplan.NativeRoot{Path: "a", Required: false}, "", "", 3)
 	let judgeExact = reqCode == 1 && reqOut == "FAIL ergo test std:fixture/contracts: cannot invoke\n"+note && optCode == 0 && optOut == "red fixture/contracts: ergo test std:fixture/contracts: cannot invoke\n"+note && seenCode == 0 && seenOut == "native w/memory: ergo test std:w/memory: exit status 1\n" && okCode == 0 && okOut == "native a: 3 law verdicts\n"
 	let resolved = ResolveErgoBinaryPath("/repo"+suffix, "./bin/ergo")
 	let pathExact = resolved == "/repo"+suffix+"/bin/ergo" && ResolveErgoBinaryPath("/repo", "bin/ergo") == "/repo/bin/ergo" && ResolveErgoBinaryPath("/repo", "ergo") == "ergo" && ResolveErgoBinaryPath("/repo", "/usr/bin/ergo") == "/usr/bin/ergo" && ResolveErgoBinaryPath("/repo", "") == ""

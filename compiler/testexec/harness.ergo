@@ -208,23 +208,6 @@ func ValidateLibPackageName(name string) bool {
 	true
 }
 
-// EmitLibraryModuleLayout produces the canonical Go library module file tree for ergo build --lib.
-func EmitLibraryModuleLayout(moduleName string, goVersion string, libName string, libGoText string, assets []EmittedFile) []EmittedFile {
-	let modVer = if goVersion == "" { "1.24" } else { goVersion }
-	let modText = "module " + moduleName + "\n\ngo " + modVer + "\n"
-	let mut out = []EmittedFile{
-		EmittedFile{Path: "go.mod", Content: modText},
-		EmittedFile{Path: libName + ".go", Content: libGoText},
-	}
-	for a in assets {
-		if a.Path == "go.mod" || a.Path == libName+".go" {
-			continue
-		}
-		out = out.Append(a)
-	}
-	sortEmittedFiles(out)
-}
-
 // ReplayCommandValid: replay commands always begin with `ergo test`, carry the source and flag, and encode non-zero seeds.
 law ReplayCommandValid(isLaw bool, seed uint64) {
 	let cmd = FormatReplayCommand("pkg/store.ergo", "Store.Preserved", isLaw, seed)
@@ -243,9 +226,4 @@ law ValidateLibPackageNameRejectsInvalid(idx uint32) {
 test HarnessDispatchLibraryAndReplay {
 	assert FormatReplayLine("a.ergo", "MyLaw", true, uint64(7)) == "\treplay: ergo test a.ergo --law MyLaw --seed 7"
 	assert FormatReplayCommand("sub dir/a.ergo", "MyTest", false, uint64(0)) == "ergo test \"sub dir/a.ergo\" --run MyTest"
-	let lib = EmitLibraryModuleLayout("samplelib", "1.24", "samplelib", "package samplelib\n\nfunc Answer() int { return 42 }\n", []EmittedFile{})
-	assert lib.Len() == 2
-	assert lib[0].Path == "go.mod"
-	assert lib[1].Path == "samplelib.go"
-	assert EmittedDigest(lib) != ""
 }
