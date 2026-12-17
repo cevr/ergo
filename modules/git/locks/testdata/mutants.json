@@ -98,6 +98,23 @@
       "killers": [
         "modules/git/locks:LockProtocolPathsAgree"
       ]
+    },
+    {
+      "name": "git-locks-fs-syncfile-noop",
+      "origin": "W1214D FS-EXCL-SYNC step 7",
+      "file": "modules/git/locks/fs.ergo",
+      "decl": "SyncFile",
+      "from": "func SyncFile(l FSLockOps, lockPath string) fails SyncFailed {\n\tl.host.SyncFile(lockPath) catch {\n\tcase fs.NotFound as e:\n\t\treturn SyncFailed{Path: lockPath, Reason: e.Path}\n\tcase fs.Denied as e:\n\t\treturn SyncFailed{Path: lockPath, Reason: e.Path}\n\tcase fs.Failed as e:\n\t\treturn SyncFailed{Path: lockPath, Reason: e.Reason}\n\t}\n}",
+      "to": "func SyncFile(_ FSLockOps, _ string) fails SyncFailed {\n}",
+      "rule": "FSLockOps.SyncFile fsyncs the staged lock file through fs.Durable.SyncFile, so a Durable commit survives Crash(m, 0).",
+      "anchor": {
+        "tests": [
+          "modules/git/locks:FSLockOpsDurableCommitSurvivesSimulatedCrash"
+        ]
+      },
+      "killers": [
+        "modules/git/locks:FSLockOpsDurableCommitSurvivesSimulatedCrash"
+      ]
     }
   ]
 }

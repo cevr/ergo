@@ -3,6 +3,7 @@ import exec
 import explore
 import filepath
 import fs
+import fstest
 import machines
 import option
 import os
@@ -396,6 +397,30 @@ test CrashAtEveryEdgePreservesInvariant {
 	}
 	assert memRival.ReadTarget(target) == option.Some[string]{Value: "winner-oid\n"}
 	assert !memRival.LockExists(lockPath)
+}
+
+// FSLockOpsDurableCommitSurvivesSimulatedCrash commits over fstest.Memory
+// through FSLockOps, then rolls unsynced state back with Crash(mem, 0):
+// the committed target bytes and directory entry are durable, and the lock
+// file is gone, so SyncFile and SyncDir in FSLockOps are real syncs.
+test FSLockOpsDurableCommitSurvivesSimulatedCrash {
+	let mem = fstest.NewMemory()
+	let ops = NewFSLockOps(mem)
+	let target = "main"
+	let lockPath = LockPathOf(target)
+	with context { LockOps: ops } {
+		let mut lock = try Acquire(target, Durable)
+		try lock.Write("new-oid\n")
+		try lock.Commit()
+	}
+	fstest.Crash(mem, 0)
+	let got = mem.ReadFile(target) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+		""
+	}
+	assert got == "new-oid\n"
+	assert !ops.LockExists(lockPath)
 }
 
 func hermeticGitEnvSlice(selfHost os.Host) []string {
