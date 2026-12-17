@@ -53,9 +53,9 @@
       "name": "git-locks-allows-overwrite-acquire",
       "origin": "STD-GIT G-LOCKS",
       "file": "modules/git/locks/host.ergo",
-      "from": "\tlet flags = syscall.O_CREAT | syscall.O_EXCL | syscall.O_WRONLY",
-      "to": "\tlet flags = syscall.O_CREAT | syscall.O_TRUNC | syscall.O_WRONLY",
-      "rule": "HostLockOps.CreateExclusive uses O_CREAT|O_EXCL rather than truncating create so rival holders cannot overwrite a live lock.",
+      "from": "\tlet f = h.host.CreateNew(abs, fs.Shared()) catch {\n\tcase fs.Exists:\n\t\treturn LockHeld{Path: lockPath}\n\tcase fs.NotFound as e:\n\t\treturn PathInvalid{Path: lockPath, Reason: e.Path}\n\tcase fs.Denied as e:\n\t\treturn PathInvalid{Path: lockPath, Reason: e.Path}\n\tcase fs.Failed as e:\n\t\treturn PathInvalid{Path: lockPath, Reason: e.Reason}\n\t}",
+      "to": "\tlet f = h.host.OpenAppend(abs, fs.Shared()) catch {\n\tcase fs.NotFound as e:\n\t\treturn PathInvalid{Path: lockPath, Reason: e.Path}\n\tcase fs.Denied as e:\n\t\treturn PathInvalid{Path: lockPath, Reason: e.Path}\n\tcase fs.Failed as e:\n\t\treturn PathInvalid{Path: lockPath, Reason: e.Reason}\n\t}",
+      "rule": "HostLockOps.CreateExclusive uses fs.Durable.CreateNew (O_CREAT|O_EXCL) rather than OpenAppend, so rival holders cannot overwrite or reopen a live lock.",
       "anchor": {
         "tests": [
           "modules/git/locks:law:RivalLockSuite.RivalCGitLockInterop"
@@ -69,9 +69,9 @@
       "name": "git-locks-tempdir-leaked",
       "origin": "wf10 U-STORE-GIT-LOCKS-TMP-CLEAN",
       "file": "modules/git/locks/host.ergo",
-      "decl": "removeLockTree",
-      "from": "\tr.RemoveAll(filepath.Base(dir)) catch { case go.Error: }",
-      "to": "\tlet _ = r",
+      "decl": "Release",
+      "from": "\tif !strings.HasPrefix(filepath.Base(h.root), \"ergo-git-locks-law-\") {\n\t\treturn\n\t}",
+      "to": "\tif true || !strings.HasPrefix(filepath.Base(h.root), \"ergo-git-locks-law-\") {\n\t\treturn\n\t}",
       "rule": "Release removes the temporary root HostLockOps made, with the lock files in it, so the law's Present check sees it gone; HostLockOpsCleansTempDir.",
       "anchor": {
         "tests": [
@@ -97,6 +97,23 @@
       },
       "killers": [
         "modules/git/locks:LockProtocolPathsAgree"
+      ]
+    },
+    {
+      "name": "git-locks-fs-syncfile-noop",
+      "origin": "W1214D FS-EXCL-SYNC step 7",
+      "file": "modules/git/locks/fs.ergo",
+      "decl": "SyncFile",
+      "from": "func SyncFile(l FSLockOps, lockPath string) fails SyncFailed {\n\tl.host.SyncFile(lockPath) catch {\n\tcase fs.NotFound as e:\n\t\treturn SyncFailed{Path: lockPath, Reason: e.Path}\n\tcase fs.Denied as e:\n\t\treturn SyncFailed{Path: lockPath, Reason: e.Path}\n\tcase fs.Failed as e:\n\t\treturn SyncFailed{Path: lockPath, Reason: e.Reason}\n\t}\n}",
+      "to": "func SyncFile(_ FSLockOps, _ string) fails SyncFailed {\n}",
+      "rule": "FSLockOps.SyncFile fsyncs the staged lock file through fs.Durable.SyncFile, so a Durable commit survives Crash(m, 0).",
+      "anchor": {
+        "tests": [
+          "modules/git/locks:FSLockOpsDurableCommitSurvivesSimulatedCrash"
+        ]
+      },
+      "killers": [
+        "modules/git/locks:FSLockOpsDurableCommitSurvivesSimulatedCrash"
       ]
     }
   ]
