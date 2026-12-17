@@ -25,6 +25,28 @@ func TargetOf(platform string) option.Option[Target] {
 	option.None
 }
 
+// TargetOfNamesTheThreePlatforms: TargetOf names linux/amd64,
+// linux/arm64 and darwin/arm64 by their Targets, and None for any other
+// platform; C symbols carry Mach-O's "_" on darwin/arm64 alone.
+law TargetOfNamesTheThreePlatforms(k uint8) {
+	let plats = []string{"linux/amd64", "linux/arm64", "darwin/arm64", "darwin/amd64", "linux/386", "windows/amd64", "freebsd/amd64", ""}
+	let p = plats[int(k)%plats.Len()]
+	match TargetOf(p) {
+	case option.Some as t:
+		let named = cSymName(t.Value, "ergo_rc_alloc") == if t.Value == DarwinArm64 { "_ergo_rc_alloc" } else { "ergo_rc_alloc" }
+		match t.Value {
+		case LinuxAmd64:
+			named && p == "linux/amd64"
+		case LinuxArm64:
+			named && p == "linux/arm64"
+		case DarwinArm64:
+			named && p == "darwin/arm64"
+		}
+	case option.None:
+		p != "linux/amd64" && p != "linux/arm64" && p != "darwin/arm64"
+	}
+}
+
 // targetArch is the instruction set of t.
 func targetArch(t Target) objfmt.Arch {
 	match t {

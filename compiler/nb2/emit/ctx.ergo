@@ -29,7 +29,8 @@ type NotEmitted { Func string, Op string, Why string }
 // filled by Program.Inits before the entry); it is empty when the slots
 // could not be placed, and an op on a global then refuses. arch is the
 // target: a helper emitted as an object function of its own takes the
-// assembler of arch.
+// assembler of arch. target is the platform, which names the C symbols
+// (cSymName); newCtx starts at LinuxAmd64.
 type Ctx {
 	P           mir.Program,
 	Obj         objfmt.Object,
@@ -52,6 +53,7 @@ type Ctx {
 	steps       bool,   // q12: back-edges and non-leaf prologues count reductions (the program spawns)
 	placed      []bool, // the function's labels placed so far: a jump to one is a back-edge
 	arch        objfmt.Arch,
+	target      Target,
 }
 
 func newCtx(p mir.Program) Ctx {
@@ -69,7 +71,7 @@ func newCtx(p mir.Program) Ctx {
 	case NotEmitted:
 		[]uint32{}
 	}
-	Ctx{P: p, Obj: obj, GlobalSyms: gs, fnSyms: []uint32{}, strSyms: strs, rtSyms: Map[string, uint32]{}, tdSyms: Map[string, int]{}, probing: false, rcMode: false, checkUnique: false, defectAt: uint32(0), fn: 0, homes: []Home{}, shape: objfmt.FrameShape{Bytes: uint32(0), Calls: true}, labels: []uint32{}, regs: archRegs(objfmt.ArchX86_64), pinned: []int{}, guard: false, steps: false, placed: []bool{}, arch: objfmt.ArchX86_64}
+	Ctx{P: p, Obj: obj, GlobalSyms: gs, fnSyms: []uint32{}, strSyms: strs, rtSyms: Map[string, uint32]{}, tdSyms: Map[string, int]{}, probing: false, rcMode: false, checkUnique: false, defectAt: uint32(0), fn: 0, homes: []Home{}, shape: objfmt.FrameShape{Bytes: uint32(0), Calls: true}, labels: []uint32{}, regs: archRegs(objfmt.ArchX86_64), pinned: []int{}, guard: false, steps: false, placed: []bool{}, arch: objfmt.ArchX86_64, target: LinuxAmd64}
 }
 
 func tdLookup(c Ctx, name string) int {
