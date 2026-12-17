@@ -1,0 +1,46 @@
+import fs
+import net
+import os
+import sync
+
+// onSocketTransport binds Transport's law to a socket transport over a
+// live AF_UNIX connection in the case's folder.
+let onSocketTransport = context needs os.TestAmbient { Transport: socketTestEnd() }
+
+// onSocketShm binds ShmBuffer's law to an fs.Shm made in the case's
+// folder.
+let onSocketShm = context needs os.TestAmbient { ShmBuffer: socketTestShm() }
+
+// socketTestEnd is the dialing end of a fresh AF_UNIX connection. A
+// context lets no failure escape, so a refused socket is tried again: the
+// case's own folder refuses none.
+func socketTestEnd() SocketTransport needs os.TestAmbient {
+	let hosts = net.NewTestUnixHost()
+	for {
+		let ln = hosts.ListenUnix("wayland-0") catch {
+		case net.ListenFailed, net.Denied, net.Unsupported:
+			continue
+		}
+		let conn = hosts.DialUnix(ln.Addr()) catch {
+		case net.DialFailed, net.Denied, net.Unsupported:
+			continue
+		}
+		let files = fs.NewTestHost()
+		let t = NewSocketTransport(conn, files, hosts)
+		return t
+	}
+}
+
+// socketTestShm is 16 bytes of fs.Shm; a refused memfd is tried again.
+func socketTestShm() SocketShm needs os.TestAmbient {
+	for {
+		let shm = fs.NewTestHost().CreateShmOnHost("law", 16) catch {
+		case fs.ShmFailed:
+			continue
+		}
+		let hosts = net.NewTestUnixHost()
+		let closed = sync.NewRef(false)
+		let b = SocketShm{shm: shm, net: hosts, closed: closed}
+		return b
+	}
+}
