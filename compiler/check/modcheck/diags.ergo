@@ -248,7 +248,7 @@ func Diags(d load.Typed, x Expanded, miss []string, deps Map[string, Map[string,
 	for g in diag.UnusedWithDiags(d.K.Files, d.S, d.K.U, d.K.Ps, miss, providing.Quiet(d.S, d.K, held), d.T.UsedImports, ds) {
 		ds = ds.Append(g)
 	}
-	for g in diag.Flow(d.S, d.K, d.T, srcs) {
+	for g in diag.Flow(d.S, d.K, d.T, srcs, deps) {
 		ds = ds.Append(g)
 	}
 	for g in diag.Dropped(d.S, d.K, d.T, footprint.Of(d.S, d.K, d.T), deps) {
