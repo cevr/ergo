@@ -1,3 +1,7 @@
+import compiler/check/bind
+import compiler/check/load
+import compiler/check/types
+import compiler/syntax
 import math
 import strconv
 import slices
@@ -317,17 +321,89 @@ func formatDurationLiteral(v int64) string {
 
 // ArgumentTypeName formats runtime typeIdx in source replay syntax.
 func ArgumentTypeName(prog Program, typeIdx uint32) string {
+	argumentTypeNameIn(prog, typeIdx, []uint32{})
+}
+
+// argumentTypeNameIn is typeIdx's Ergo spelling as stage 0's argumentType
+// writes it, with env binding the type parameters of a generic
+// declaration's field types: a named type of another package than the
+// root qualified by that package's name (argumentQualifier), and a generic
+// instance as its declaration's name and its arguments' spellings.
+func argumentTypeNameIn(prog Program, typeIdx uint32, env []uint32) string {
 	if int(typeIdx) >= prog.Types.Kind.Len() {
 		return "unknown"
 	}
 	let kd = prog.Types.Kind[int(typeIdx)]
+	if kd == KindParam {
+		let pos = int(prog.Types.Aux[int(typeIdx)])
+		if pos < env.Len() {
+			return argumentTypeNameIn(prog, env[pos], []uint32{})
+		}
+	}
 	if kd == KindSlice {
-		return "[]" + ArgumentTypeName(prog, prog.Types.Elem[int(typeIdx)])
+		return "[]" + argumentTypeNameIn(prog, prog.Types.Elem[int(typeIdx)], env)
 	}
 	if kd == KindMap {
-		return "Map[" + ArgumentTypeName(prog, prog.Types.Elem[int(typeIdx)]) + ", " + ArgumentTypeName(prog, prog.Types.Aux[int(typeIdx)]) + "]"
+		return "Map[" + argumentTypeNameIn(prog, prog.Types.Elem[int(typeIdx)], env) + ", " + argumentTypeNameIn(prog, prog.Types.Aux[int(typeIdx)], env) + "]"
 	}
-	prog.Types.Name[int(typeIdx)]
+	let name = prog.Types.Name[int(typeIdx)]
+	if name != "" && (kd == KindRecord || kd == KindUnion || kd == KindDefined || kd == KindOp) {
+		let q = argumentQualifier(prog, prog.Types.Pkg[int(typeIdx)])
+		let (base, args, ok) = argumentInstance(prog, typeIdx)
+		if !ok {
+			return q + name
+		}
+		let mut parts = slices.WithCapacity[string](args.Len())
+		for a in args {
+			parts = parts.Append(argumentTypeNameIn(prog, a, []uint32{}))
+		}
+		return q + base + "[" + strings.Join(parts, ", ") + "]"
+	}
+	name
+}
+
+// argumentQualifier is "p." for a type of package pkg as the root package's
+// source spells it (stage 0's Package.Qualified): "" for the root package
+// and the prelude, else the last element of pkg's path. An import alias is
+// not read.
+func argumentQualifier(prog Program, pkg uint32) string {
+	if pkg == prog.RootPkg || int(pkg) >= prog.PkgPaths.Len() {
+		return ""
+	}
+	let path = prog.PkgPaths[int(pkg)]
+	if path == "" || path == "prelude" {
+		return ""
+	}
+	path[strings.LastIndex(path, "/")+1:path.Len()] + "."
+}
+
+// argumentInstance is the generic declaration typeIdx instantiates and its
+// type arguments, read from the key the program interned it under
+// ("pkg:Name[a,b]", LookupDeclKey); ok is false for a type no such key names.
+func argumentInstance(prog Program, typeIdx uint32) (string, []uint32, bool) {
+	if !strings.Contains(prog.Types.Name[int(typeIdx)], "[") {
+		return ("", []uint32{}, false)
+	}
+	for k, v in prog.Types.DeclToType {
+		if v != typeIdx {
+			continue
+		}
+		let colon = strings.Index(k, ":")
+		let open = strings.Index(k, "[")
+		if colon < 0 || open < colon || !strings.HasSuffix(k, "]") {
+			continue
+		}
+		let mut args = []uint32{}
+		for part in strings.Split(k[open+1:k.Len()-1], ",") {
+			let (a, ok) = ParseUint64Dec(part)
+			if !ok {
+				return ("", []uint32{}, false)
+			}
+			args = args.Append(uint32(a))
+		}
+		return (k[colon+1 : open], args, true)
+	}
+	("", []uint32{}, false)
 }
 
 func isStringLikeType(tp TypePool, typeIdx uint32) bool {
@@ -363,7 +439,18 @@ func sortArgumentMapEntries(prog Program, arena ValArena, keys mut []Val, vals m
 
 // FormatArgument formats v at typeIdx as a replayable Go/Ergo literal string.
 func FormatArgument(prog Program, arena ValArena, typeIdx uint32, v Val) string {
-	let tid = if typeIdx != TypeVoid { typeIdx } else { v.Type }
+	formatArgumentIn(prog, arena, typeIdx, v, []uint32{})
+}
+
+// formatArgumentIn is FormatArgument with env binding the type parameters
+// of a generic declaration's field types (argumentTypeNameIn).
+func formatArgumentIn(prog Program, arena ValArena, typeIdx uint32, v Val, env []uint32) string {
+	let mut want = typeIdx
+	if int(want) < prog.Types.Kind.Len() && prog.Types.Kind[int(want)] == KindParam {
+		let pos = int(prog.Types.Aux[int(want)])
+		want = if pos < env.Len() { env[pos] } else { TypeVoid }
+	}
+	let tid = if want != TypeVoid { want } else { v.Type }
 	if int(tid) >= prog.Types.Kind.Len() {
 		return DescribeVal(prog.Types, arena, v)
 	}
@@ -395,7 +482,7 @@ func FormatArgument(prog Program, arena ValArena, typeIdx uint32, v Val) string 
 		let mut parts = slices.WithCapacity[string](n)
 		for i in 0..n {
 			let et = if i < eCnt { prog.Types.FieldType[eStart+i] } else { TypeVoid }
-			parts = parts.Append(FormatArgument(prog, arena, et, ReadPackElem(arena, v, uint32(i))))
+			parts = parts.Append(formatArgumentIn(prog, arena, et, ReadPackElem(arena, v, uint32(i)), env))
 		}
 		return "(" + strings.Join(parts, ", ") + ")"
 	}
@@ -404,20 +491,20 @@ func FormatArgument(prog Program, arena ValArena, typeIdx uint32, v Val) string 
 		let n = int(ReadSliceLen(arena, v))
 		let mut parts = slices.WithCapacity[string](n)
 		for i in 0..n {
-			parts = parts.Append(FormatArgument(prog, arena, elemT, ReadSliceElem(arena, v, uint32(i))))
+			parts = parts.Append(formatArgumentIn(prog, arena, elemT, ReadSliceElem(arena, v, uint32(i)), env))
 		}
-		return ArgumentTypeName(prog, tid) + "{" + strings.Join(parts, ", ") + "}"
+		return argumentTypeNameIn(prog, tid, env) + "{" + strings.Join(parts, ", ") + "}"
 	}
 	if kd == KindMap {
 		let keyT = prog.Types.Elem[int(tid)]
 		let valT = prog.Types.Aux[int(tid)]
 		let hi = int(v.Aux)
 		if hi >= arena.MapHeads.Len() {
-			return ArgumentTypeName(prog, tid) + "{}"
+			return argumentTypeNameIn(prog, tid, env) + "{}"
 		}
 		let bi = int(arena.MapHeads[hi].Back)
 		if bi >= arena.MapBacks.Len() {
-			return ArgumentTypeName(prog, tid) + "{}"
+			return argumentTypeNameIn(prog, tid, env) + "{}"
 		}
 		let b = arena.MapBacks[bi]
 		let mut keys = slices.WithCapacity[Val](int(b.Len))
@@ -429,23 +516,36 @@ func FormatArgument(prog Program, arena ValArena, typeIdx uint32, v Val) string 
 		sortArgumentMapEntries(prog, arena, &keys, &vals, keyT)
 		let mut parts = slices.WithCapacity[string](keys.Len())
 		for i in 0..keys.Len() {
-			parts = parts.Append(FormatArgument(prog, arena, keyT, keys[i]) + ": " + FormatArgument(prog, arena, valT, vals[i]))
+			parts = parts.Append(formatArgumentIn(prog, arena, keyT, keys[i], env) + ": " + formatArgumentIn(prog, arena, valT, vals[i], env))
 		}
-		return ArgumentTypeName(prog, tid) + "{" + strings.Join(parts, ", ") + "}"
+		return argumentTypeNameIn(prog, tid, env) + "{" + strings.Join(parts, ", ") + "}"
 	}
 	if kd == KindRecord {
 		let n = int(PackLen(arena, v))
-		let typeName = ArgumentTypeName(prog, tid)
+		let typeName = argumentTypeNameIn(prog, tid, env)
 		if n == 0 {
 			return typeName
 		}
-		let fStart = int(prog.Types.Aux[int(tid)])
-		let fCnt = int(prog.Types.Count[int(tid)])
+		let mut fStart = int(prog.Types.Aux[int(tid)])
+		let mut fCnt = int(prog.Types.Count[int(tid)])
+		let mut fEnv = []uint32{}
+		if fCnt < n {
+			// An instance interned before its declaration's fields were
+			// set has none: they are its declaration's, under its type
+			// arguments.
+			let (base, args, ok) = argumentInstance(prog, tid)
+			let bt = if ok { LookupTypeByKey(prog.Types, LookupDeclKey(prog.Types.Pkg[int(tid)], base, []uint32{})) } else { TypeVoid }
+			if bt != TypeVoid && int(prog.Types.Count[int(bt)]) == n {
+				fStart = int(prog.Types.Aux[int(bt)])
+				fCnt = n
+				fEnv = args
+			}
+		}
 		let mut parts = slices.WithCapacity[string](n)
 		for i in 0..n {
 			let fn = if i < fCnt { prog.Types.FieldName[fStart+i] } else { "" }
 			let ft = if i < fCnt { prog.Types.FieldType[fStart+i] } else { TypeVoid }
-			parts = parts.Append(fn + ": " + FormatArgument(prog, arena, ft, ReadPackElem(arena, v, uint32(i))))
+			parts = parts.Append(fn + ": " + formatArgumentIn(prog, arena, ft, ReadPackElem(arena, v, uint32(i)), fEnv))
 		}
 		return typeName + "{" + strings.Join(parts, ", ") + "}"
 	}
@@ -459,7 +559,7 @@ func FormatArgument(prog Program, arena ValArena, typeIdx uint32, v Val) string 
 		let under = prog.Types.Elem[int(tid)]
 		if under != TypeVoid {
 			let innerT = if v.Tag == TagRecord || v.Tag == TagTuple { under } else { under }
-			return ArgumentTypeName(prog, tid) + "(" + FormatArgument(prog, arena, innerT, v) + ")"
+			return argumentTypeNameIn(prog, tid, env) + "(" + formatArgumentIn(prog, arena, innerT, v, env) + ")"
 		}
 	}
 	if v.Tag == TagFunc && int(v.Aux) < arena.Closures.Len() {
@@ -469,6 +569,42 @@ func FormatArgument(prog Program, arena ValArena, typeIdx uint32, v Val) string 
 		}
 	}
 	DescribeVal(prog.Types, arena, v)
+}
+
+// ArgumentsPrintFieldNamesAndQualifiersAsStage0: a failed assert's
+// operands print as stage 0 prints them (eval arguments.go, lower
+// literal.go): a generic record's fields by their names, private or
+// exported, also when the record that holds its instance is declared
+// first (the instance is interned before its declaration's fields are
+// set), and a type of another package qualified by that package's name,
+// in a type argument too. Mutant: eval-argument-instance-fields-unnamed.
+law ArgumentsPrintFieldNamesAndQualifiersAsStage0(private bool, after bool) {
+	let f = if private { "items" } else { "Items" }
+	let g = if private { "head" } else { "Head" }
+	let ring = "type Ring[T] { \(f) []T, \(g) int }\n\n"
+	let view = "type View = Chart{Samples Ring[lib.Leaf]} | Plain{N int}\n\n"
+	let decls = if after { view + ring } else { ring + view }
+	let lib = load.Unit{
+		Tab:   load.TablesOf("", "@pkg lib lib 1\n"),
+		Files: []bind.File{bind.File{Name: "lib.ergo", Parsed: syntax.Parse("type Leaf { N int }\n")}},
+		Paths: []string{"lib.ergo"},
+		Path:  "lib",
+		Dir:   "lib",
+	}
+	let main = load.Unit{
+		Tab:   load.TablesOf("", ""),
+		Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse("import lib\n\n" + decls + "func mk(n int) Ring[lib.Leaf] { Ring[lib.Leaf]{\(f): []lib.Leaf{lib.Leaf{N: n}}, \(g): n} }\n\ntest T {\n\tlet c = Chart{Samples: mk(1)}\n\tassert c == Chart{Samples: mk(2)}\n}\n")}},
+		Paths: []string{"p.ergo"},
+		Path:  "main",
+		Dir:   ".",
+	}
+	let (prog0, _) = CompileProgram(load.LoadAll([]load.Unit{lib, main}, []types.Iface{}, 1))
+	let mut prog = prog0
+	let (vs, _) = EvalPackageLaws(&prog, prog.RootPkg, DefaultLawRunConfig(DefaultBudget(), uint64(1)))
+	assert vs.Len() == 1
+	let line = vs[0].VerdictLine
+	assert line == "FAIL T: assert failed at p.ergo:11:2: c == Chart{Samples: mk(2)}: left Chart{Samples: Ring[lib.Leaf]{"+f+": []lib.Leaf{lib.Leaf{N: 1}}, "+g+": 1}}, right Chart{Samples: Ring[lib.Leaf]{"+f+": []lib.Leaf{lib.Leaf{N: 2}}, "+g+": 2}}"
+	true
 }
 
 // AssertDiff produces a deterministic LCS line diff for differing multi-line string assertions.
