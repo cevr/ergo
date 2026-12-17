@@ -938,39 +938,63 @@ func sinkAppends(s Sink) bool {
 	}
 }
 
-// HostStartWritesEachSink: on the host, a ToFile sink is emptied first
-// and then written, or written after what it holds with Append, and a
-// Discard sink is the null device. A law holds no Ambient, so it runs the
-// host's Runner as NewHost makes it, in a folder of its own.
-law HostStartWritesEachSink(text string) {
-	let h = Host{root: "", base: Map[string, string]{}}
-	let made = h.Run(New("/bin/sh", []string{"-c", "mktemp -d /tmp/ergo-exec-sink-XXXXXX"})) catch {
-	case NotFound, Denied, Failed:
-		return true
-	}
-	let dir = strings.TrimSpace(made.Stdout)
-	let path = dir + "/out"
-	let t = strings.ReplaceAll(text, "\x00", "") + "x"
-	let wrote = execSinkWrite(h, path, t, false) == 0 && execSinkWrite(h, path, t, false) == 0 && execSinkWrite(h, path, t, true) == 0
-	let read = h.Run(New("/bin/cat", []string{path})) catch {
-	case NotFound, Denied, Failed:
-		Result{Status: -1, Stdout: "", Stderr: ""}
-	}
-	let mut seen = []string{}
-	let p = h.Start(New("/bin/sh", []string{"-c", "if [ /dev/stdout -ef /dev/null ]; then echo null >&2; else echo other >&2; fi"}), Streams{Stdout: Discard, Stderr: ToCaller}) catch {
-	case NotFound, Denied, Failed:
-		return false
-	}
-	for l in p.Lines() {
-		seen = seen.Append(l.Text)
-	}
-	let _ = p.Wait()
-	let _ = h.Run(New("/bin/sh", []string{"-c", "rm -f \"$1/out\"; rmdir \"$1\"", "sh", dir})) catch {
-	case NotFound, Denied, Failed:
-		Result{Status: -1, Stdout: "", Stderr: ""}
-	}
-	wrote && read.Stdout == t+t && slices.Equal(seen, []string{"null"})
+// execHostStarts is the contract of a host Runner that runs programs in
+// a folder of its own: execHost gives it, and its laws hold Start's
+// sinks and Grace there. A law holds no Host, so its provider is the
+// test's Host (execTestStartsOf), made under the test's ambient.
+type execHostStarts {
+	execHost() Host,
+
+	// HostStartWritesEachSink: a ToFile sink is emptied first and then
+	// written, or written after what it holds with Append, and a Discard
+	// sink is the null device.
+	law HostStartWritesEachSink(text string) {
+		let h = execHost()
+		let t = strings.ReplaceAll(text, "\x00", "") + "x"
+		let wrote = execSinkWrite(h, "out", t, false) == 0 && execSinkWrite(h, "out", t, false) == 0 && execSinkWrite(h, "out", t, true) == 0
+		let read = h.Run(New("/bin/cat", []string{"out"})) catch {
+		case NotFound, Denied, Failed:
+			return false
+		}
+		let mut seen = []string{}
+		let p = h.Start(New("/bin/sh", []string{"-c", "if [ /dev/stdout -ef /dev/null ]; then echo null >&2; else echo other >&2; fi"}), Streams{Stdout: Discard, Stderr: ToCaller}) catch {
+		case NotFound, Denied, Failed:
+			return false
+		}
+		for l in p.Lines() {
+			seen = seen.Append(l.Text)
+		}
+		let _ = p.Wait()
+		wrote && read.Stdout == t+t && slices.Equal(seen, []string{"null"})
+	},
+
+	// HostStartGivesTheGrace: the release of a started program sends
+	// SIGTERM and waits its Command's Grace before SIGKILL, so Stop gives
+	// the status of the program's TERM trap (37), not a signal's. The
+	// program waits in `wait`, where its shell runs a pending trap at once.
+	law HostStartGivesTheGrace() {
+		let p = execHost().Start(New("/bin/sh", []string{"-c", "trap 'exit 37' TERM; echo ready; /bin/sleep 1000 & wait $!"}).WithGrace(15s), Streams{Stdout: ToCaller, Stderr: Discard}) catch {
+		case NotFound, Denied, Failed:
+			return false
+		}
+		for l in p.Lines() {
+			if l.Text == "ready" {
+				break
+			}
+		}
+		p.Stop() == 37
+	},
 }
+
+// execTestStarts is execHostStarts on the test's Host.
+type execTestStarts { h Host } implements execHostStarts
+
+// execTestStartsOf is the test's Host as an execHostStarts.
+func execTestStartsOf() execTestStarts needs os.TestAmbient { execTestStarts{h: NewTestHost()} }
+
+let execOnTestStarts = context needs os.TestAmbient { execHostStarts: execTestStartsOf() }
+
+func execHost(p execTestStarts) Host { p.h }
 
 // execSinkWrite has h's sh write text to the file at path, emptied first
 // unless appends: the program's status, or -1 when it did not start.
@@ -980,24 +1004,6 @@ func execSinkWrite(h Host, path string, text string, appends bool) int {
 		return -1
 	}
 	p.Wait()
-}
-
-// HostStartGivesTheGrace: on the host, the release of a started program
-// sends SIGTERM and waits its Command's Grace before SIGKILL, so Stop
-// gives the status of the program's TERM trap (37), not a signal's. The
-// program waits in `wait`, where its shell runs a pending trap at once.
-law HostStartGivesTheGrace() {
-	let h = Host{root: "", base: Map[string, string]{}}
-	let p = h.Start(New("/bin/sh", []string{"-c", "trap 'exit 37' TERM; echo ready; /bin/sleep 1000 & wait $!"}).WithGrace(15s), Streams{Stdout: ToCaller, Stderr: Discard}) catch {
-	case NotFound, Denied, Failed:
-		return true
-	}
-	for l in p.Lines() {
-		if l.Text == "ready" {
-			break
-		}
-	}
-	p.Stop() == 37
 }
 
 // Spawn starts c on the host in a new session and process group, so it

@@ -289,7 +289,7 @@
       "to": "\tcase ToFile:\n\t\tfalse",
       "rule": "ToFile with Append adds to the file; without it the file is emptied first.",
       "killers": [
-        "std/exec:law:HostStartWritesEachSink"
+        "std/exec:law:execHostStarts.HostStartWritesEachSink"
       ]
     },
     {
@@ -299,9 +299,8 @@
       "from": "cmd.Stdin, cmd.Grace, sinkKind(s.Stdout)",
       "to": "cmd.Stdin, 0s, sinkKind(s.Stdout)",
       "rule": "Host.Start passes the command's Grace to its release: a TERM trap runs at the scope's end.",
-      "killers": [
-        "std/exec:law:HostStartGivesTheGrace"
-      ]
+      "killers": [],
+      "gap": "go-tree: internal/stage0/lower:TestExecStartRuns; goes with the Go. Only Host.Start's unconfined branch (std/exec/exec.ergo, root == \"\") reads this line, and only NewHost makes a Host with no root; NewHost's row lists Ambient, and only a program's entry holds Ambient (stdlib.md, Host packages 6). No law and no Ergo test reaches it, so the killer is a built program; the confined branch's Grace is exec-confined-grace-lost."
     },
     {
       "name": "cu4-script-drops-caller",
@@ -322,7 +321,7 @@
       "to": "\tcase Inherit:\n\t\t1\n\tcase Discard:\n\t\t0",
       "rule": "Inherit writes to this process's stream and Discard to the null device.",
       "killers": [
-        "std/exec:law:HostStartWritesEachSink"
+        "std/exec:law:execHostStarts.HostStartWritesEachSink"
       ]
     },
     {
@@ -477,6 +476,17 @@
       "rule": "exec.LookPath never searches a relative directory of PATH, as Go refuses a program found there (exec.ErrDot).",
       "killers": [
         "std/exec:law:LookPathSkipsRelative"
+      ]
+    },
+    {
+      "name": "exec-confined-grace-lost",
+      "origin": "wf10 OFF-GO-STD-ROWS-EXEC r2",
+      "file": "std/exec/confined.ergo",
+      "from": "c.Stdin, c.Grace, sinkKind(s.Stdout)",
+      "to": "c.Stdin, 0s, sinkKind(s.Stdout)",
+      "rule": "A test's Host passes the command's Grace to its release: a started program's TERM trap runs at Stop, so Stop gives the trap's status.",
+      "killers": [
+        "std/exec:law:execHostStarts.HostStartGivesTheGrace"
       ]
     }
   ]
