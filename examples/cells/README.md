@@ -1,21 +1,26 @@
 # cells
 
-The `cells` binary: it shows the views of `counter-gui` and `todo-gui` on the terminal cell host of `modules/cells` (corpus wave T1, with NSH's NS6 folded in), and their scene scripts run on it unchanged. The host steps a view over an actor as `ui.Run` and `ui.TestHost` do, lays the tree out in points with std `ui/layout`, draws it into a grid of cells, and writes the difference from the grid the terminal shows as one synchronized frame. Keys come from std `term`, and a script's taps go to a cell and through the host's hit test.
+The `cells` binary and the four `*-tui` binaries show the views of `counter-gui`, `todo-gui`, `dash-gui` and `stars-gui` on the terminal cell host of `modules/cells` (corpus wave T1, with NSH's NS6 folded in), and their scene scripts run on it unchanged. The host steps a view over an actor as `ui.Run` and `ui.TestHost` do, lays the tree out in points with std `ui/layout`, draws it into a grid of cells, and writes the difference from the grid the terminal shows as one synchronized frame. Keys come from std `term`, and a script's taps go to a cell and through the host's hit test.
 
 ```sh
 cells gen counter -seed 7 -n 8 | cells counter -cols 40 -rows 7   # each step, then the screen as text
 cells gen todo -seed 3 -n 10 | cells todo -frames                 # the frames, as a terminal reads them
 cells live counter                                                 # on this terminal: Tab, Enter, + and -, Ctrl-C ends
+counter-tui -headless < script                                    # the counter example's own script on the cell host
+todo-tui -headless < script                                       # the todo example's script on the cell host
+dash-tui -headless -seed 3 -frames 2 < script                     # the dashboard scene
+stars-tui -headless -rows 8 CATALOG < script                      # the star table scene
 ```
 
-Tag: `default`. It is an original program, not a port. Other programs use the host as `counter-gui`'s view is used here: a `go.mod` require of `github.com/cevr/ergo/modules/cells` and a replace to its folder in `modules/`. The grid and the host themselves live in that module (`modules/cells/grid`, `modules/cells/host`); this example holds only `scenes/` and `cmd/cells/`. 
+Tag: `default`. It is an original program, not a port. Other programs use the host as `counter-gui`'s view is used here: a `go.mod` require of `github.com/cevr/ergo/modules/cells` and a replace to its folder in `modules/`. The grid and the host themselves live in that module (`modules/cells/grid`, `modules/cells/host`); this example holds `scenes/` and the five binaries under `cmd/`. 
 
 ## Layout
 
 | folder | what it holds |
 | --- | --- |
-| `scenes/` | Laws `CounterAgrees` and `TodoAgrees`: each example's seeded script on the cell host and on `ui.TestHost`. Every step ends alike, the two trees are the same, and a terminal that read every frame shows the host's grid. |
-| `cmd/cells/` | The binary. It is the only place that chooses: the terminal and its size, the clock and the app. |
+| `scenes/` | Laws `CounterAgrees`, `TodoAgrees` and `AllFourTuiAppsAgreeWithTestHost`: each example's seeded script on the cell host and on `ui.TestHost`. Every step ends alike, the two trees are the same, and a terminal that read every frame shows the host's grid. |
+| `cmd/cells/` | The script player and live terminal binary for the counter and todo views. It is the only place that chooses: the terminal and its size, the clock and the app. |
+| `cmd/counter-tui/`, `cmd/todo-tui/`, `cmd/dash-tui/`, `cmd/stars-tui/` | The standalone terminal binaries, each opening the live terminal in an owned raw Guard (restored on every exit) or playing `-headless < script` on the cell host. |
 
 ## What it shows
 
@@ -33,6 +38,6 @@ Tag: `default`. It is an original program, not a port. Other programs use the ho
 
 - A rune is one cell wide. Wide and combining characters are not measured. examples/vt's width table is the one to use when the two meet.
 - There is no mouse yet. `term` reads no mouse reports, so a tap comes from a script (`Tap`, `Play`). A Scroll scrolls by whole rows when the focus or a script reveals a node in it, not by a wheel.
-- `live` runs on a manual clock, so a view's timers and frames (`Animate`) do not run there.
+- `live` runs on a manual clock, so a view's timers and frames (`Animate`) do not run there. The dashboard's `dash-tui -headless` plays its scene on `ui.TestHost` because the host has no tick/frame loop yet; the law compares the host on its pause and policy taps.
 - The independent reader of the frames is `grid.Replay`. Holding the frames to examples/vt's DEC parser and screen is the stacked step (`wf10/ns6-vt`), on a head that holds both.
 - MyGo's driver applies a patch whole too (`desktop.show` applies every op, then paints once). Its op-log law is the GP lane's.

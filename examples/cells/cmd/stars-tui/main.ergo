@@ -1,0 +1,204 @@
+// stars-tui is examples/stars-gui in a terminal: the example's table,
+// app, view and script on the terminal cell host (modules/cells/host). It
+// is the only place that chooses: the terminal and its size, the live
+// clock, or, with -headless, a script from standard input.
+//
+//	stars-tui [-rows H] CATALOG            run in the terminal (Ctrl+C quits)
+//	stars-tui -headless [-rows H] CATALOG  play the script
+
+import actor
+import github.com/cevr/ergo/examples/starsgui/catalog
+import github.com/cevr/ergo/examples/starsgui/files
+import github.com/cevr/ergo/examples/starsgui/script
+import github.com/cevr/ergo/examples/starsgui/screen
+import github.com/cevr/ergo/modules/cells/host
+import fs
+import io
+import machines
+import os
+import strconv
+import strings
+import sync
+import term
+import time
+import ui
+
+let Usage = "usage: stars-tui [-headless] [-rows H] CATALOG"
+
+// Cols and Lines are the headless screen: stars-gui's window of 1000 by
+// 720 DIPs at 8 by 20 DIPs a cell.
+let Cols = 125
+
+let Lines = 36
+
+// opts is what the arguments chose.
+type opts { headless bool, rows int, catalogue string }
+
+// parse reads the flags of args.
+func parse(args []string) opts fails os.Exit {
+	let mut o = opts{headless: false, rows: 10, catalogue: ""}
+	let mut i = 0
+	for i < args.Len() {
+		let a = args[i]
+		if a == "-headless" {
+			o.headless = true
+		} else if a == "-rows" && i+1 < args.Len() {
+			i = i + 1
+			o.rows = strconv.Atoi(args[i]) catch {
+			case strconv.Malformed, strconv.OutOfRange:
+				return os.Exit{Code: 2, Message: Usage}
+			}
+		} else if o.catalogue == "" && !strings.HasPrefix(a, "-") {
+			o.catalogue = a
+		} else {
+			return os.Exit{Code: 2, Message: Usage}
+		}
+		i = i + 1
+	}
+	if o.catalogue == "" || o.rows < 1 {
+		return os.Exit{Code: 2, Message: Usage}
+	}
+	o
+}
+
+// live runs h on the terminal in raw mode until Ctrl+C or the end of the
+// input. The owned Guard restores the mode on every exit.
+func live[E comparable, S, D, F](h mut host.Host[S, E, D, F]) fails os.Exit needs io.Stdout | term.Terminal {
+	let guard = term.Enter(term.RawMode) catch {
+	case term.NotTerminal:
+		return os.Exit{Code: 1, Message: "stars-tui: standard input is not a terminal (try -headless)"}
+	}
+	io.Stdout.Print(term.AltScreen)
+	io.Stdout.Print(term.HideCursor)
+	io.Stdout.Print("\x1b[?2004h\x1b[?1000h\x1b[?1002h\x1b[?1006h\x1b[>1u")
+	let mut failed = false
+	let mut why = ""
+	host.Run(h) catch {
+	case actor.Stopped:
+	case ui.BadPatch as b:
+		failed = true
+		why = b.Why
+	}
+	io.Stdout.Print("\x1b[<u\x1b[?1006l\x1b[?1002l\x1b[?1000l\x1b[?2004l")
+	io.Stdout.Print(term.ShowCursor)
+	io.Stdout.Print(term.MainScreen)
+	guard.Close()
+	if failed {
+		return os.Exit{Code: 1, Message: "stars-tui: " + why}
+	}
+}
+
+// follow scrolls the list to the table's window whenever it changed.
+func follow[E comparable, D, F](h mut host.Host[catalog.State, E, D, F], was script.Window) script.Window fails os.Exit {
+	let g = catalog.GridOf(host.StateOf(h))
+	let now = script.Window{Top: g.Top, Height: g.Height}
+	if now == was {
+		return was
+	}
+	let rh = screen.RowHeight
+	host.Play(h, []ui.Act{ui.ScrollOn{Label: "stars", Offset: rh * ui.Length(float64(now.Top)), Height: rh * ui.Length(float64(now.Height))}}) catch {
+	case ui.NoNode, ui.Ambiguous, ui.Mismatch, ui.Closed, actor.Stopped:
+		return os.Exit{Code: 1, Message: "stars-tui: the screen has no list to scroll"}
+	case ui.BadPatch as b:
+		return os.Exit{Code: 1, Message: "stars-tui: the view's patch did not apply: " + b.Why}
+	}
+	now
+}
+
+// headless plays the script on standard input on the cell host and prints
+// what the star table's scene prints.
+func headless(rows []catalog.Star, height int) fails os.Exit needs os.Ambient {
+	let text = io.NewStdin().ReadAll() catch {
+	case io.ReadFailed:
+		return os.Exit{Code: 1, Message: "stars-tui: cannot read the script"}
+	}
+	let out = io.NewHost()
+	with context { time.Scheduler: time.NewManual(0) } {
+		let refused = sync.NewRef[[]catalog.Refused]([]catalog.Refused{})
+		let a = actor.StartMachine(machines.Start(screen.App, screen.Opening{Rows: rows, Height: height}), 8, func(r catalog.Refused) {
+			refused.Update(func(old []catalog.Refused) []catalog.Refused { old.Append(r) })
+		})
+		let mut h = host.New(a, Cols, Lines, 64, screen.View) catch {
+		case ui.BadPatch as b:
+			return os.Exit{Code: 1, Message: "stars-tui: \(b.Why)"}
+		}
+		let mut shown = script.Window{Top: -1, Height: 0}
+		shown = try follow(&h, shown)
+		for raw in strings.Split(text, "\n") {
+			let line = strings.TrimSuffix(raw, "\r")
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			if line == "shot" {
+				out.Print(host.Screenshot(&h))
+				continue
+			}
+			let c = script.Parse(line) catch {
+			case script.BadLine as b:
+				out.Println("? " + catalog.Quote(b.Text) + ": want " + b.Want)
+				continue
+			}
+			match c {
+			case script.Show:
+				for t in script.Shown(host.Screen(&h), shown) {
+					out.Println(t)
+				}
+			case script.Send as m:
+				let field = screen.Typed(host.StateOf(&h))
+				host.Play(&h, script.Acts(m.Signal, field)) catch {
+				case ui.NoNode as x:
+					out.Println("? no node " + x.Label)
+				case ui.Ambiguous as amb:
+					out.Println("? " + amb.At + " finds \(amb.Count) nodes")
+				case ui.Mismatch as miss:
+					out.Println("? want " + miss.Want + ", got " + miss.Got)
+				case ui.Closed, actor.Stopped:
+					return os.Exit{Code: 1, Message: "stars-tui: the app stopped"}
+				case ui.BadPatch as b:
+					return os.Exit{Code: 1, Message: "stars-tui: the view's patch did not apply: " + b.Why}
+				}
+				shown = try follow(&h, shown)
+				for r in refused.Get() {
+					out.Println(script.Refusal(r))
+				}
+				refused.Set([]catalog.Refused{})
+			}
+		}
+	}
+}
+
+// load reads and parses the catalogue named name from the host's files.
+func load(name string) []catalog.Star fails os.Exit needs os.Ambient {
+	let text = with context { catalog.Shelf: files.New(fs.NewHost()) } {
+		catalog.Shelf.Text(name) catch {
+		case catalog.Unreadable as u:
+			return os.Exit{Code: 1, Message: "stars-tui: \(u.Name): \(u.Reason)"}
+		}
+	}
+	catalog.Parse(text) catch {
+	case catalog.Malformed as m:
+		return os.Exit{Code: 1, Message: "stars-tui: " + name + ": " + catalog.Describe(m)}
+	}
+}
+
+func main() fails os.Exit needs os.Ambient {
+	let args = with context { os.Process: os.NewHost() } { os.Process.Args() }
+	let o = try parse(args)
+	let rows = try load(o.catalogue)
+	if o.headless {
+		try headless(rows, o.rows)
+		return
+	}
+	with context { os.Process: os.NewHost(), io.Stdout: io.NewHost(), term.Terminal: term.NewHost(), time.Scheduler: time.NewLiveScheduler() } {
+		let size = term.Terminal.Size() catch {
+		case term.NotTerminal:
+			return os.Exit{Code: 1, Message: "stars-tui: standard input is not a terminal (try -headless)"}
+		}
+		let a = actor.StartMachine(machines.Start(screen.App, screen.Opening{Rows: rows, Height: o.rows}), 8, func(r catalog.Refused) {})
+		let mut h = host.New(a, size.Cols, size.Rows, 64, screen.View) catch {
+		case ui.BadPatch as b:
+			return os.Exit{Code: 1, Message: "stars-tui: \(b.Why)"}
+		}
+		try live(&h)
+	}
+}
