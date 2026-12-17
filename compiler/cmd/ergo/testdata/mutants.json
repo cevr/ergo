@@ -1555,6 +1555,26 @@
       "rule": "a stored pass is replayed only without --fresh: dropping the fresh check serves a kept pass under --fresh instead of running the step again.",
       "killers": ["compiler/cmd/ergo:law:ATaskRunsOnceForUnchangedInputs"]
     },
+    {
+      "name": "hygiene-cmd-issue-refs-call-dropped",
+      "origin": "wf10 HYGIENE-TEXT-SCAN-RULES-HAVE-ERGO-TWINS r2",
+      "file": "compiler/cmd/ergo/hygiene_cmd.ergo",
+      "decl": "CheckRepoHygiene",
+      "from": "\thygieneAppendAll(&findings, hygiene.IssueRefFindings(issueFiles, hygieneRead(hygieneAt(root, \"internal/residue/testdata/issue-links-allow.txt\")), hygieneRead(hygieneAt(root, \"internal/residue/testdata/issue-tags-allow.txt\")), hygieneIssueMirrored(root)))\n",
+      "to": "",
+      "rule": "the issue-reference rule is called over tracked text files, so an unallowed issue link fails the hygiene run.",
+      "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]
+    },
+    {
+      "name": "hygiene-cmd-row-residue-call-dropped",
+      "origin": "wf10 HYGIENE-TEXT-SCAN-RULES-HAVE-ERGO-TWINS r2",
+      "file": "compiler/cmd/ergo/hygiene_cmd.ergo",
+      "decl": "CheckRepoHygiene",
+      "from": "\thygieneAppendAll(&findings, hygiene.RowResidueFindings(rowFiles, hygieneRead(hygieneAt(root, \"internal/residue/testdata/row-residue.txt\")), \"testdata/row-residue.txt\"))\n",
+      "to": "",
+      "rule": "the row-residue rule is called over tracked text files, so an uncovered comma capability row fails the hygiene run.",
+      "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]
+    },
     {"name": "hygiene-cmd-moved-paths-call-dropped", "origin": "wf10 HYGIENE-PATH-RULES-HAVE-ERGO-TWINS r2", "file": "compiler/cmd/ergo/hygiene_cmd.ergo", "decl": "CheckRepoHygiene", "from": "\thygieneAppendAll(&findings, hygiene.MovedPathFindings(movedText, movedAt, movedHeads))\n", "to": "", "rule": "the moved-path rule is called over downstream/moved and the head trees, so a downstream/moved row while movedAt is unset fails the hygiene run.", "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]},
     {
       "name": "hygiene-cmd-dodfloor-call-dropped",

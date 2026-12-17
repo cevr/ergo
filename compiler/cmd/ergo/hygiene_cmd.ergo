@@ -144,6 +144,52 @@ func hygieneMaybe(path string) option.Option[string] needs fs.Files {
 	option.Some[string]{Value: text}
 }
 
+// hygieneIssueMirrored reads the mirrored map from issue-tags-allow.txt.
+func hygieneIssueMirrored(root string) Map[string, bool] needs fs.Files {
+	let (_, mirrored, _) = hygiene.ParseIssueTagsAllow("testdata/issue-tags-allow.txt", hygieneRead(hygieneAt(root, "internal/residue/testdata/issue-tags-allow.txt")))
+	mirrored
+}
+
+// hygieneHasNUL reports whether text holds a NUL byte in its first
+// limit bytes (a binary file).
+func hygieneHasNUL(text string, limit int) bool {
+	let n = if text.Len() < limit { text.Len() } else { limit }
+	for i in 0..n {
+		if text[i] == byte(0) {
+			return true
+		}
+	}
+	false
+}
+
+// hygieneReadText reads a non-symlink regular text file: none when
+// missing, a directory, a symbolic link, or holding a NUL in its
+// first 8000 bytes.
+func hygieneReadText(path string) option.Option[string] needs fs.Files {
+	let l = fs.Files.Lstat(path) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return option.None
+	}
+	if l.Dir {
+		return option.None
+	}
+	let s = fs.Files.Stat(path) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return option.None
+	}
+	if s.Dir || s.Size != l.Size {
+		return option.None
+	}
+	let text = fs.Files.ReadFile(path) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return option.None
+	}
+	if hygieneHasNUL(text, 8000) {
+		return option.None
+	}
+	option.Some[string]{Value: text}
+}
+
 // hygieneAppendAll appends every finding of more to out.
 func hygieneAppendAll(out mut []string, more []string) {
 	for m in more {
@@ -414,6 +460,20 @@ func CheckRepoHygiene(root string) ([]string, string) needs exec.Runner | fs.Fil
 	}
 	hygieneAppendAll(&findings, hygiene.PointerKeyedMapFindings("compiler", compilerFiles))
 	hygieneAppendAll(&findings, hygiene.DodFloorFindings("compiler", compilerFiles))
+	let mut issueFiles = [](string, string){}
+	let mut rowFiles = [](string, string){}
+	for name in tracked {
+		match hygieneReadText(hygieneAt(root, name)) {
+		case option.Some[string] as readText:
+			rowFiles = rowFiles.Append((name, readText.Value))
+			if !strings.HasPrefix(name, "conformance/upstream/") {
+				issueFiles = issueFiles.Append((name, readText.Value))
+			}
+		case option.None:
+		}
+	}
+	hygieneAppendAll(&findings, hygiene.IssueRefFindings(issueFiles, hygieneRead(hygieneAt(root, "internal/residue/testdata/issue-links-allow.txt")), hygieneRead(hygieneAt(root, "internal/residue/testdata/issue-tags-allow.txt")), hygieneIssueMirrored(root)))
+	hygieneAppendAll(&findings, hygiene.RowResidueFindings(rowFiles, hygieneRead(hygieneAt(root, "internal/residue/testdata/row-residue.txt")), "testdata/row-residue.txt"))
 	for name in hygiene.DocLinkCheckedFiles(tracked) {
 		hygieneAppendAll(&findings, hygiene.DocLinkFindings(name, hygieneRead(hygieneAt(root, name)), present))
 	}
@@ -531,6 +591,9 @@ func hygieneFixture(ok mut bool) fstest.Memory {
 	hygienePut(mem, "/repo/internal/residue/testdata/spec-names-allow.txt", "# files that still use a retired name\n", ok)
 	hygienePut(mem, "/repo/internal/residue/testdata/rift-allow.txt", "# files that measure Rift against work\n", ok)
 	hygienePut(mem, "/repo/internal/residue/testdata/docs.txt", "GLOSSARY.md\t-\tglossary\nREADME.md\t-\treadme\ndocs/decisions.md\t-\tdecisions\ndocs/spec/one.md\t-\tspec\n", ok)
+	hygienePut(mem, "/repo/internal/residue/testdata/issue-links-allow.txt", "# files admitted with an issue link\n", ok)
+	hygienePut(mem, "/repo/internal/residue/testdata/issue-tags-allow.txt", "# files with item tags\n", ok)
+	hygienePut(mem, "/repo/internal/residue/testdata/row-residue.txt", "# files with non-pipe row residue\n!docs/decisions.md\n", ok)
 	hygienePut(mem, "/repo/README.md", "# Repo\n\nCGO_ENABLED=0 go build ./cmd/ergo\n", ok)
 	hygienePut(mem, "/repo/compiler/hygiene/testdata/go-left.txt", "# every tracked .go file named by one row\n", ok)
 	hygienePut(mem, "/repo/compiler/hygiene/testdata/go-frozen.txt", "# the files of the frozen folders\n", ok)
@@ -786,5 +849,17 @@ law VerifyHygieneMatchesRulesAndPassesRepo() {
 	let (coreCode, coreOut) = hygieneRun(coreMem, []string{"--root", "/repo"}, "/repo")
 	assert coreCode == 1
 	assert strings.Contains(coreOut, "std/core imports std/collections directly: the bootstrap layers are collections, then option, then core, so core reaches collections through option")
-	cleanCode == 0 && cleanOut == "" && histCode == 1 && statusCode == 1 && wireCode == 1 && nb2Code == 1 && linkCode == 1 && docListCode == 1 && docWireCode == 1 && docBuildCode == 1 && noBuildCode == 1 && coreCode == 1 && runDirCode == 1 && stdCopyCode == 1 && ratchetCode == 1 && ptrMapCode == 1 && dodCode == 1 && movedCode == 1
+	// An unallowed issue link fails the issue-reference rule.
+	let (issueMem, issueOK) = hygienePlanted("/repo/README.md", "# Repo\n\nCGO_ENABLED=0 go build ./cmd/ergo\n\nSee "+"cevr/"+"ergo#1 for it.\n")
+	assert issueOK
+	let (issueCode, issueOut) = hygieneRun(issueMem, []string{"--root", "/repo"}, "/repo")
+	assert issueCode == 1
+	assert strings.Contains(issueOut, "README.md:5 links an issue; name what it stood for in words")
+	// An uncovered comma capability row fails the row-residue rule.
+	let (rowMem, rowOK) = hygienePlanted("/repo/README.md", "# Repo\n\nCGO_ENABLED=0 go build ./cmd/ergo\n\nIt "+"needs"+" A, B here.\n")
+	assert rowOK
+	let (rowCode, rowOut) = hygieneRun(rowMem, []string{"--root", "/repo"}, "/repo")
+	assert rowCode == 1
+	assert strings.Contains(rowOut, "is not covered by a row of testdata/row-residue.txt")
+	cleanCode == 0 && cleanOut == "" && histCode == 1 && statusCode == 1 && wireCode == 1 && nb2Code == 1 && linkCode == 1 && docListCode == 1 && docWireCode == 1 && docBuildCode == 1 && noBuildCode == 1 && coreCode == 1 && runDirCode == 1 && stdCopyCode == 1 && ratchetCode == 1 && ptrMapCode == 1 && dodCode == 1 && movedCode == 1 && issueCode == 1 && rowCode == 1
 }

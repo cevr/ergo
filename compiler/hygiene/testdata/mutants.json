@@ -1184,6 +1184,18 @@
       "killers": [
         "compiler/hygiene:law:DocsListNamesEveryDocOnce"
       ]
+    },
+    {
+      "name": "hygiene-issue-refs-conformance-check-not-exempt",
+      "origin": "wf10 HYGIENE-TEXT-SCAN-RULES-HAVE-ERGO-TWINS r2",
+      "file": "compiler/hygiene/issue_refs.ergo",
+      "decl": "issueDocExempt",
+      "from": "\tstrings.HasPrefix(name, \"conformance/upstream/\") || strings.HasPrefix(name, \"conformance/check/\") || strings.Contains(\"/\"+name, \"/testdata/\")",
+      "to": "\tstrings.HasPrefix(name, \"conformance/upstream/\") || strings.Contains(\"/\"+name, \"/testdata/\")",
+      "rule": "The shared checker corpus under conformance/check/ is tag-exempt like testdata: dropping its exemption reports item tags in conformance/check/ fixtures.",
+      "killers": [
+        "compiler/hygiene:law:NoIssueRefsLaw"
+      ]
     }
   ]
 }
