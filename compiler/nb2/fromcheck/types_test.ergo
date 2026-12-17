@@ -331,6 +331,48 @@ law MachineDeclarationValueLowers(n int) {
 	machineValueRun(k) == "\(7*100000 + 10000 + k*10 + 1)"
 }
 
+// MachineInitialBareVariantLowers: a machine whose initial clause is a
+// bare variant of its state union (initial: Draft, as catalog's Listing
+// declares) lowers, though the checker types no node of the declaration,
+// and its Machine's Initial runs on the interpreter to that variant.
+// 2026-12-16: fromcheck refused it ("name: Draft is no local, function or
+// value the checker typed"), so catalog's model laws did not run on nb2.
+//
+// Kills mutant 'nb2-fromcheck-machine-initial-untyped' (the clause lowers
+// as an untyped name).
+law MachineInitialBareVariantLowers(k uint8) {
+	let v = int(k) % 4
+	let src = "type A {}\n\ntype B {}\n\ntype C {}\n\ntype D {}\n\ntype St = A | B | C | D\n\ntype Go {}\n\nfunc step(s St, e Go) Decision[St, int] { Stay[St]{Next: s} }\n\ntype M machine[St, Go] {\n\tinitial: \([]string{"A", "B", "C", "D"}[v]),\n\tstep:    step,\n}\n\nfunc initial[S, E, O, F, R, W](m Machine[S, E, O, F, R, W]) S { m.Initial }\n\nfunc Main(argc int) int {\n\tlet at = match initial(M) {\n\tcase A:\n\t\t0\n\tcase B:\n\t\t1\n\tcase C:\n\t\t2\n\tcase D:\n\t\t3\n\t}\n\targc*10 + at\n}\n"
+	typesMachineRun(src, int(k)) == "\(int(k)*10 + v)"
+}
+
+// typesMachineRun is src's Main(n) on the interpreter, with
+// machineValuePrelude as the prelude, or why it did not check, lower or
+// give a value.
+func typesMachineRun(src string, n int) string {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return "mkdir" }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return "write mod" }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write src" }
+	mem.MkdirAll("/std") catch { case fs.Denied | fs.Failed: return "mkdir std" }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return "write builtin" }
+	mem.WriteFile("/std/prelude.ergo", machineValuePrelude) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write prelude" }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return "discover" }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return "check" }
+		if !r.Checked {
+			return "diag: \(r.Diagnostics[0].Message)"
+		}
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch { case Refused as rf: return "refused: \(rf.Why)" }
+		let mut m = interp.New(prog, 1000000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(n)})
+		if res.Kind != interp.RValue {
+			return "interp: \(res.Msg)"
+		}
+		"\(res.V.N)"
+	}
+}
+
 // machineValuePrelude is the prelude's declarations a machine value reads,
 // as std declares them, for machineValueRun's std.
 let machineValuePrelude = "type Closer {\n\town Close(),\n}\n\ntype Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n\ntype Enter[S] { Next S }\n\ntype Stay[S] { Next S }\n\ntype Emit[S, O] { Next S, Output O }\n\ntype Ignore {}\n\ntype Reject {}\n\ntype Done[O] { Output O }\n\ntype Tell[S, O] { Next S, Output O }\n\ntype Decision[S, O] = Enter[S] | Stay[S] | Emit[S, O] | Ignore | Reject | Done[O] | Tell[S, O]\n\ntype Timeout[E] { In duration, Signal E }\n\ntype Machine[S, E, O, F, R, W] {\n\tInitial S,\n\tStep    func(s S, e E) Decision[S, O] fails F needs R,\n\tAfter   func(s S) Option[Timeout[E]],\n\tWork    func(s S) Option[func(send func(e E)) needs W],\n\tExit    func(s S) Option[func() needs W],\n}\n\ntype InputMachine[I, S, E, O, F, R, W] {\n\tStart func(input I) S,\n\tStep  func(s S, e E) Decision[S, O] fails F needs R,\n\tAfter func(s S) Option[Timeout[E]],\n\tWork  func(s S) Option[func(send func(e E)) needs W],\n\tExit  func(s S) Option[func() needs W],\n}\n"
