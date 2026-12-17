@@ -389,6 +389,55 @@ func forget(t mut Tree, i int) {
 	}
 }
 
+law ChangeForgetsThePath(seed int) {
+	let w1 = float32((seed%40+40)%40 + 8)
+	let w2 = w1 + float32((seed%20+20)%20+4)
+	let mut t = New()
+	let mut rootStyle = Default()
+	rootStyle.Items = Start
+	let root = Add(&t, rootStyle)
+	let mut rowStyle = Default()
+	rowStyle.Direction = Row
+	rowStyle.Items = Start
+	let row = Add(&t, rowStyle)
+	let mut leafStyle = Default()
+	leafStyle.Width = Px{Value: w1}
+	leafStyle.Height = Px{Value: 10}
+	let leaf = Add(&t, leafStyle)
+	leafStyle.Width = Px{Value: w2}
+	with context { Measure: lawMeasure } {
+		Append(&t, root, row) catch {
+		case arena.Stale:
+			return false
+		}
+		Append(&t, row, leaf) catch {
+		case arena.Stale:
+			return false
+		}
+		Layout(&t, root, 200, 100) catch {
+		case arena.Stale:
+			return false
+		}
+		SetStyle(&t, leaf, leafStyle) catch {
+		case arena.Stale:
+			return false
+		}
+		Layout(&t, root, 200, 100) catch {
+		case arena.Stale:
+			return false
+		}
+	}
+	let lb = BoxOf(&t, leaf) catch {
+	case arena.Stale:
+		return false
+	}
+	let rb = BoxOf(&t, row) catch {
+	case arena.Stale:
+		return false
+	}
+	near(lb.W, w2) && near(rb.W, w2)
+}
+
 // Layout lays out the tree under root in a w×h DIP window: root takes
 // exactly that size, at the window's top left.
 func Layout(t mut Tree, root Id, w float32, h float32) fails arena.Stale needs Measure {
@@ -417,3 +466,29 @@ func BoxOf(t mut Tree, id Id) Box fails arena.Stale {
 // and laid out its children. A box laid out at the size it had, with
 // nothing in it changed, is not counted.
 func Work(t Tree) int { t.work }
+
+law UnchangedLayoutDoesNoWork(seed int) {
+	let w = float32((seed%300+300)%300 + 200)
+	let h = float32((seed%200+200)%200 + 200)
+	let mut t = New()
+	let root = Add(&t, Default())
+	let mut childStyle = Default()
+	childStyle.Width = Px{Value: float32((seed%50+50)%50 + 10)}
+	childStyle.Height = Px{Value: 12}
+	let child = Add(&t, childStyle)
+	with context { Measure: lawMeasure } {
+		Append(&t, root, child) catch {
+		case arena.Stale:
+			return false
+		}
+		Layout(&t, root, w, h) catch {
+		case arena.Stale:
+			return false
+		}
+		Layout(&t, root, w, h) catch {
+		case arena.Stale:
+			return false
+		}
+	}
+	Work(t) == 0
+}
