@@ -36,3 +36,7 @@ func Sample(seed int) Config {
 		Gen()
 	}
 }
+
+// SamplesAreValid: Sample builds only configurations Decode takes, so
+// the laws that skip an invalid configuration check every sample.
+law SamplesAreValid(seed int) { Valid(Sample(seed)) }
