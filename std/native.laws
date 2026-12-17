@@ -254,6 +254,8 @@ github.com/cevr/ergo/runtime/v1.TermLeave	go:runtime/v1/exec.TestNativeTermPrimi
 github.com/cevr/ergo/runtime/v1.TermHostSize	go:runtime/v1/exec.TestNativeTermPrimitivesAgreeWithGo	ergo_term_size
 github.com/cevr/ergo/runtime/v1.TermDrop	go:runtime/v1/exec.TestNativeTermPrimitivesAgreeWithGo	ergo_term_drop
 github.com/cevr/ergo/runtime/v1/signal.TermHostPeek	go:runtime/v1/exec.TestNativeTermPrimitivesAgreeWithGo	ergo_term_peek
+github.com/cevr/ergo/runtime/v1/signal.TermHostPoll	term.WakeUnblocksPollAndStopInterrupts	ergo_term_poll
+github.com/cevr/ergo/runtime/v1/signal.TermHostWake	term.WakeUnblocksPollAndStopInterrupts	ergo_term_wake
 github.com/cevr/ergo/runtime/v1/exec.ExecRun	exec.RunBodyAgreesWithGo
 github.com/cevr/ergo/runtime/v1/exec.ExecRunIn	exec.RunInBodyAgreesWithGo
 github.com/cevr/ergo/runtime/v1/exec.ExecSpawn	exec.SpawnBodyAgreesWithGo
@@ -529,3 +531,11 @@ github.com/cevr/ergo/runtime/v1/exec.PTY	exec.StartWithPTYEchoesAsGo
 github.com/cevr/ergo/runtime/v1/exec.ExecStartWithPTY	exec.StartWithPTYEchoesAsGo
 github.com/cevr/ergo/runtime/v1/exec.ExecSpawnWithPTY	exec.StartWithPTYEchoesAsGo
 github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYStart	exec.StartWithPTYEchoesAsGo	ergo_exec_spawn_pty
+github.com/cevr/ergo/runtime/v1.FSHostShmRawCreate	net.ShmPassOverUnixSocketSharesWritesAndSwizzlesBGRA	ergo_shm_create
+github.com/cevr/ergo/runtime/v1.FSHostShmRaw.Resize	net.ShmPassOverUnixSocketSharesWritesAndSwizzlesBGRA	ergo_shm_resize
+github.com/cevr/ergo/runtime/v1.FSHostShmRaw.DupFD	net.ShmPassOverUnixSocketSharesWritesAndSwizzlesBGRA	ergo_shm_fd
+github.com/cevr/ergo/runtime/v1.FSHostShmRaw.Write	net.ShmPassOverUnixSocketSharesWritesAndSwizzlesBGRA	ergo_shm_write
+github.com/cevr/ergo/runtime/v1.FSHostShmRaw.Close	net.ShmPassOverUnixSocketSharesWritesAndSwizzlesBGRA	ergo_shm_close
+github.com/cevr/ergo/runtime/v1.FSHostShmCloseFD	net.ShmPassOverUnixSocketSharesWritesAndSwizzlesBGRA	ergo_net_close
+github.com/cevr/ergo/runtime/v1.FSHostShm	net.ShmPassOverUnixSocketSharesWritesAndSwizzlesBGRA
+github.com/cevr/ergo/runtime/v1.FSHostShmCreate	net.ShmPassOverUnixSocketSharesWritesAndSwizzlesBGRA

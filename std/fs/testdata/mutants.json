@@ -492,6 +492,18 @@
       "killers": [
         "std/fs:law:linker.PlantMakesALink"
       ]
+    },
+    {
+      "name": "fs-shm-write-bgra-skips-rb-swap",
+      "origin": "STD-HOST-EXTERNS-TERM-POLL-UNIX-RAW-AND-SHM r1",
+      "file": "runtime/v1/mapped.go",
+      "decl": "FSHostShm.WriteBGRA",
+      "from": "\t\t\trow[c*4+0] = rgba[at+2]\n\t\t\trow[c*4+1] = rgba[at+1]\n\t\t\trow[c*4+2] = rgba[at]\n",
+      "to": "\t\t\trow[c*4+0] = rgba[at]\n\t\t\trow[c*4+1] = rgba[at+1]\n\t\t\trow[c*4+2] = rgba[at+2]\n",
+      "rule": "WriteBGRA swaps R and B into little-endian ARGB8888 [B,G,R,A] (ShmPassOverUnixSocketSharesWritesAndSwizzlesBGRA).",
+      "killers": [
+        "std/net:law:unixCase.ShmPassOverUnixSocketSharesWritesAndSwizzlesBGRA"
+      ]
     }
   ]
 }
