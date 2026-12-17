@@ -522,8 +522,8 @@
       "name": "nativert-exit-defect-reports-last",
       "origin": "wf10 NB2-EMIT-CALL (scope.OnExit, exit actions)",
       "file": "compiler/nativert/ergo_task.c",
-      "from": "    if (!exit_unwinding) {\n        exit_unwinding = 1;\n        exit_first = text;",
-      "to": "    if (1) {\n        exit_unwinding = 1;\n        exit_first = text;",
+      "from": "        ergo_defect_cell_record(first, d);\n",
+      "to": "        if (d != NULL && *first != NULL) {\n            ergo_defect_cell_drop(*first);\n            *first = NULL;\n        }\n        ergo_defect_cell_record(first, d);\n",
       "rule": "A defect inside an exit action that a defect runs is not reported: the first defect is.",
       "killers": [
         "command:nb2agree",
@@ -541,8 +541,8 @@
       "name": "nativert-exit-defect-no-in-action",
       "origin": "wf10 NB2-EMIT-CALL (scope.OnExit, exit actions)",
       "file": "compiler/nativert/ergo_task.c",
-      "from": "        exit_first_in_action = exits_now()->in_action > 0;",
-      "to": "        exit_first_in_action = 0;",
+      "from": "    if (first != NULL && first->in_action != 0 && n > 0 && t[n - 1] == '\\n') {",
+      "to": "    if (0) {",
       "rule": "The report of a defect an exit action raised ends \" (in an exit action)\", as the Go route's.",
       "killers": [
         "command:nb2agree",
@@ -560,8 +560,8 @@
       "name": "nativert-exit-defect-runs-no-actions",
       "origin": "wf10 NB2-EMIT-CALL (scope.OnExit, exit actions)",
       "file": "compiler/nativert/ergo_task.c",
-      "from": "    ergo_exit_unwind();\n    ergo_stdout_flush();\n    if (exit_first_in_action",
-      "to": "    ergo_stdout_flush();\n    if (exit_first_in_action",
+      "from": "    exit_unwind_down(x, b != NULL ? b->base : 0u, &first);\n",
+      "to": "",
       "rule": "A panic runs every pending exit action before its report.",
       "killers": [
         "command:nb2agree",
@@ -1077,6 +1077,8 @@
     {"name":"nativert-die-drops-typed-payload","origin":"wf10 NATIVERT-UNWIND-TABLE-AND-DEFECT-CELL-PRIMITIVES r1","file":"compiler/nativert/ergo_unwind.c","from":"        __builtin_memcpy(cell->payload, payload, (size_t)desc->size);\n","to":"        (void)payload;\n        __builtin_memset(cell->payload, 0, (size_t)desc->size);\n","rule":"DefectReasonAsPreservesDiePayload (std/task): ErgoDefectCell keeps the die payload and its ErgoTypeDesc and deep-shares a copy for DefectHas/DefectAs; zeroing the copy loses the typed payload.","killers":["command:freestanding-c"]},
     {"name":"nativert-alloc-give-back-returns-no-pages","origin":"wf10 PACE-NATIVE-ALLOCATOR-GIVES-BACK-AT-AN-EDGE r1","file":"compiler/nativert/ergo_alloc.c","from":"            (void)ergo_sys_give_pages((uint8_t *)c + ALLOC_PAGE, CHUNK_GIVEN);\n            c->bare = 1u;\n","to":"","rule":"pace.GiveBackEmptiesTheReading (std/pace, native route): ergo_alloc_give_back returns the pages of every spare chunk and marks it bare, so the reading after it is 0; a give-back that returns no pages leaves the dropped chunks on the reading.","killers":["command:pace-giveback"]},
     {"name":"nativert-alloc-reading-leaves-out-remote-frees","origin":"wf10 PACE-NATIVE-ALLOCATOR-GIVES-BACK-AT-AN-EDGE r1","file":"compiler/nativert/ergo_alloc.c","from":"    for (Chunk *c = atomic_load_explicit(&h->pending, memory_order_acquire); c != NULL; c = c->u.pending_next) {\n","to":"    for (Chunk *c = NULL; c != NULL; c = c->u.pending_next) {\n","rule":"ergo_alloc_reading counts the blocks other threads freed into the thread's chunks (its pending stack's remote lists) beside its spare chunks; a reading without them misses what a give-back returns.","killers":[],"gap":"No killer yet: pace.GiveBackEmptiesTheReading frees on its own thread, and a law cannot choose the thread a task runs on, so no remote list is ever non-empty there. The missing killer is a two-thread C test in compiler/nativert (one thread allocates, another frees, the owner reads)."},
-    {"name":"nativert-ref-timeline-keeps-lock-on-unwind","origin":"wf10 NATIVERT-TIMELINE-QUEUE-AND-REF-UNWIND-CLEANLY r1","file":"compiler/nativert/ergo_ref.c","from":"    ref_mask_end(g->masked);\n    if (g->pair != NULL) {\n        ergo_free(g->pair);\n    }\n    ergo_unlock(&g->ref->lock);","to":"    ref_mask_end(g->masked);\n    if (g->pair != NULL) {\n        ergo_free(g->pair);\n    }","rule":"An Update or Modify cleanup closure releases r->lock on normal return and on unwinding, so a defect in the callback never leaves the cell locked (ergo_ref_test.c's UpdateReleasesTheLock and ModifyReleasesTheLock check the lock is free after each operation; a kept lock would deadlock the next operation).","killers":["command:freestanding-c"]}
+    {"name":"nativert-ref-timeline-keeps-lock-on-unwind","origin":"wf10 NATIVERT-TIMELINE-QUEUE-AND-REF-UNWIND-CLEANLY r1","file":"compiler/nativert/ergo_ref.c","from":"    ref_mask_end(g->masked);\n    if (g->pair != NULL) {\n        ergo_free(g->pair);\n    }\n    ergo_unlock(&g->ref->lock);","to":"    ref_mask_end(g->masked);\n    if (g->pair != NULL) {\n        ergo_free(g->pair);\n    }","rule":"An Update or Modify cleanup closure releases r->lock on normal return and on unwinding, so a defect in the callback never leaves the cell locked (ergo_ref_test.c's UpdateReleasesTheLock and ModifyReleasesTheLock check the lock is free after each operation; a kept lock would deadlock the next operation).","killers":["command:freestanding-c"]},
+    {"name":"nativert-fiber-defect-secondary-aborts-exits","origin":"wf10 NATIVERT-TASK-AND-SET-FIBERS-CONTAIN-DEFECTS r2","file":"compiler/nativert/ergo_task.c","from":"        ErgoDefectCell *d = exit_run_one(a);\n","to":"        ErgoDefectCell *d = exit_run_one(a);\n        if (d != NULL && *first != NULL) {\n            x->len = base;\n        }\n","rule":"A defect inside an exit action while a defect unwinds joins the first defect and never cuts the remaining actions (ergo_task_fiber_test.c's SecondaryDefectRunsTheRemainingActions).","killers":["command:freestanding-c"]},
+    {"name":"nativert-fiber-defect-set-giveup-skips-stop","origin":"wf10 NATIVERT-TASK-AND-SET-FIBERS-CONTAIN-DEFECTS r2","file":"compiler/nativert/ergo_task_fiber.c","from":"    if (closes != 0) {\n        set_stop_members(r->set);","to":"    if (closes < 0) {\n        set_stop_members(r->set);","rule":"A member whose end closes the Set (Restart's give-up, FailFast) stops the members still running, runtime/v1/set.go's end (GiveUpStopsTheSiblings, StoppedMemberUnwindsToItsBoundary).","killers":["command:freestanding-c"]}
   ]
 }
