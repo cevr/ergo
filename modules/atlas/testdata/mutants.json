@@ -7525,6 +7525,17 @@
       "killers": [
         "modules/atlas/thread:ThreadStartsTurnsSwitchesModeEnqueuesAndFences"
       ]
+    },
+    {
+      "name": "atlas-serve-kernel-worker-unsupervised",
+      "origin": "ATLAS-SERVE-SUPERVISES-KERNEL-WORKER-UNDER-HANDLE-SUP",
+      "file": "modules/atlas/serve/kernel_worker.ergo",
+      "from": "\tlet _ = actor.AddChild(hsup, spec) catch {\n\tcase actor.Stopped:\n\t\treturn SupervisionFailed{Reason: \"handle-kernel-sup stopped\"}\n\tcase supervise.GaveUp as g:\n\t\treturn SupervisionFailed{Reason: \"handle-kernel-sup gave up: \\(g.Reason)\"}\n\t}\n",
+      "to": "\tlet _ = actor.Count(hsup)\n\tlet _ = spec.Start()\n",
+      "rule": "A kernel worker task runs as a Temporary child of handle-kernel-sup: a crashed worker drops for host.Engine to restart on the next cell, and shutting down the daemon stops a still-running worker.",
+      "killers": [
+        "modules/atlas/serve:law:KernelWorkerTaskStopsOnHandleSupShutdownAndDropsOnCrash"
+      ]
     }
   ]
 }
