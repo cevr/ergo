@@ -691,6 +691,7 @@ law PTYViaAgreesWithGo(rows uint8, cols uint8, ops []uint8) {
 // ExecOpenPipe, ExecReattachPipe and Pipe symbols: the Go-route twins of
 // the native bodies below, kept for the row tables while std/exec's
 // Pipe is an Ergo body.
+// law-exempt: the Go route's binding of exec.Pipe, declared only as the reference side of the laws that compare the native pipe with it (PipeCarriesBytesAsGo and the reattach rows below); a pipe's rules are those laws, and this twin has none of its own.
 extern go github.com/cevr/ergo/runtime/v1/exec.Pipe type ptynativeGoPipe {
 	runtimeOnly(),
 	..core.Closer,
