@@ -957,7 +957,7 @@
       "origin": "wf10 GOFREE-MUTANTS-REFUSED-KILLER-IS-NOT-A-KILL",
       "file": "compiler/cmd/ergo/mutants_cmd.ergo",
       "decl": "evaluateOneMutation",
-      "from": "\t\tlet killed = if runRes.Status == 0 {\n\t\t\tfalse\n\t\t} else if runRes.Status == 1 {\n\t\t\ttrue\n\t\t} else {\n\t\t\trestoreMutantScratchFile(scratchFile, origSrc)\n\t\t\treturn mutantsFail{Code: 2, Message: \"killer run did not judge \" + killer + \": \" + mutantRefusalReason(runRes.Stderr)}\n\t\t}\n",
+      "from": "\t\tlet killed = runRes.Status == 1\n",
       "to": "\t\tlet killed = runRes.Status != 0\n",
       "rule": "a killer run that ends with a status other than 0 or 1 (a usage error, a refusal such as --filter before the compiled runner, or a failed check) ends ergo mutants with exit 2 naming the killer, never as a mutant kill",
       "killers": ["compiler/cmd/ergo:law:ARefusedKillerRunIsNotAKill"]
@@ -1494,6 +1494,26 @@
       "to": "\t\t\tif false && freshDigest != have {\n",
       "rule": "task gen --check compares each freshly written output's digest with the tree's and names a differing file with exit 1, so disabling the comparison would let a stale output pass check.",
       "killers": ["compiler/cmd/ergo:law:TaskGenCheckSeesAStaleOutput"]
+    },
+    {
+      "name": "cmd-ergo-mutants-killer-run-unbounded",
+      "origin": "wf10 MUTANTS-ERGO-BOUNDS-EACH-KILLER-RUN",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "evaluateOneMutation",
+      "from": "\t\tlet cmd = bound.Wrap(MutantExecCommand(exe, scratchModuleDir, pkgArg, filterPat))\n",
+      "to": "\t\tlet cmd = MutantExecCommand(exe, scratchModuleDir, pkgArg, filterPat)\n",
+      "rule": "every killer run carries the run's bound (RLIMIT_DATA by ulimit -d and the deadline by timeout), never a bare ergo test that can exhaust the host or hang",
+      "killers": ["compiler/cmd/ergo:law:MutantKillerRunIsBoundedAndAKilledRunIsUnjudged"]
+    },
+    {
+      "name": "cmd-ergo-mutants-unjudged-exits-one",
+      "origin": "wf10 MUTANTS-ERGO-BOUNDS-EACH-KILLER-RUN",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "RunMutantsExec",
+      "from": "\tif unjudged > 0 {\n\t\treturn 2\n\t}\n",
+      "to": "\tif false {\n\t\treturn 2\n\t}\n",
+      "rule": "a row a killer run left unjudged (refused, at its deadline, killed by a signal or the memory bound) fails ergo mutants with exit 2, the run itself failed, never exit 0 or 1 as a judged run",
+      "killers": ["compiler/cmd/ergo:law:MutantKillerRunIsBoundedAndAKilledRunIsUnjudged"]
     },
     {
       "name": "cmd-ergo-task-runs-failed-step-dependents-run",
