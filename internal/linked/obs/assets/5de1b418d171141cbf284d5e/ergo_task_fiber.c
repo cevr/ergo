@@ -424,5 +424,7 @@ void ergo_task_join(void *h) {
             ergo_free(r);
             task_fiber_ended();
         }
+    } else if (res.status == ERGO_FIBER_STOPPED) {
+        ergo_task_set_status(h, 3);
     }
 }
