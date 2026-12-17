@@ -114,7 +114,8 @@ func NewSliding(width int64) Sliding fails BadWidth {
 }
 
 // SlidingAgrees: after each Add, the sliding window's sum and count are
-// the fold of the samples added so far in the last width milliseconds.
+// the fold of the samples added so far in the last width milliseconds,
+// and its mean is their quotient.
 law SlidingAgrees(seed int, n int) {
 	let samples = run(seed, 120)
 	let width = widthOf(n)
@@ -125,7 +126,7 @@ law SlidingAgrees(seed int, n int) {
 	for i, s in samples {
 		w.Add(s)
 		let sum, count = naiveSum(samples, i+1, s.At-width+1, s.At+1)
-		if w.Sum() != sum || w.Count() != count {
+		if w.Sum() != sum || w.Count() != count || w.Mean() != (option.Some{sum / float64(count)}) {
 			return false
 		}
 	}
@@ -175,7 +176,8 @@ func Percentile(values []float64, p int) option.Option[float64] {
 
 // PercentileIsARank: a percentile is one of the values, at least p
 // percent of the values are at or below it, and it does not fall as p
-// rises.
+// rises; a p below 1 or above 100 is the percentile 1 or 100, and an
+// empty list has none.
 law PercentileIsARank(seed int, p int) {
 	let mut values = []float64{}
 	for s in run(seed, 25) {
@@ -194,7 +196,7 @@ law PercentileIsARank(seed int, p int) {
 				found = true
 			}
 		}
-		found && below*100 >= q*values.Len() && v.Value <= w.Value
+		found && below*100 >= q*values.Len() && v.Value <= w.Value && Percentile(values, 0-q) == Percentile(values, 1) && Percentile(values, 100+q) == Percentile(values, 100) && Percentile([]float64{}, q) == option.None
 	case (_, _):
 		false
 	}
