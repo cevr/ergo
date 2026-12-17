@@ -29,38 +29,8 @@ replace github.com/cevr/ergo/modules/stm => ../../modules/stm
 
 Then import `github.com/cevr/ergo/modules/stm/stmcore`.
 
-## Example (`stm.ergo`)
+## Proof of atomicity
 
-```ergo
-// Package stm holds the explored schedule proof for software
-// transactional memory implemented in github.com/cevr/ergo/modules/stm/stmcore.
-
-import github.com/cevr/ergo/modules/stm/stmcore
-import task
-
-test ExploredMoverClaimerObserverConserves {
-	let a = stmcore.NewTxRef(4)
-	let b = stmcore.NewTxRef(0)
-	let c = stmcore.NewTxRef(0)
-	let mover = task.Go() {
-		stmcore.Atomically(func() fails stmcore.Retrying needs stmcore.Tx {
-			a.Store(a.Load() - 2)
-			b.Store(b.Load() + 2)
-		})
-	}
-	let claimer = task.Go() {
-		stmcore.Atomically(func() fails stmcore.Retrying needs stmcore.Tx {
-			try stmcore.Check(b.Load() >= 2)
-			b.Store(b.Load() - 2)
-			c.Store(c.Load() + 2)
-		})
-	}
-	let observer = task.Go() {
-		stmcore.Atomically(func() int fails stmcore.Retrying needs stmcore.Tx { a.Load() + b.Load() + c.Load() })
-	}
-	mover.Wait()
-	claimer.Wait()
-	assert observer.Wait() == 4
-	assert stmcore.Atomically(func() int fails stmcore.Retrying needs stmcore.Tx { a.Load() + b.Load() + c.Load() }) == 4
-}
-```
+The law `TransfersConserve` (`stmcore/tx.ergo`) runs two transfers and an
+observer at once and holds that every snapshot and the end state keep the
+total; `ModelAgrees` holds the engine to a sequential reference model.
