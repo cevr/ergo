@@ -1217,6 +1217,21 @@ func main() {
 	use(Mine)
 }
 `,
+	"term.Poller": `import io
+import option
+import term
+
+type Mine {} implements term.Poller
+
+func PollKey(_ Mine, timeout duration) option.Option[term.Key] fails io.ReadFailed { option.None }
+func Wake(_ Mine) {}
+
+func use(_ term.Poller) {}
+
+func main() {
+	use(Mine)
+}
+`,
 	// std term: open; a program may decide colour its own way, as Always,
 	// Never and Detect's provider do.
 	"term.Colors": `import term
@@ -1756,6 +1771,25 @@ type Mine {} implements Closer
 func Close(_ Mine) {}
 
 func use(m fs.Mapped) { _ = len(m.Text()) }
+
+func main() {
+	use(Mine)
+}
+`,
+	// std fs Shm: shmCreate's extern makes the Shm, and runtimeOnly seals it.
+	"fs.Shm": `import fs
+
+type Mine {}
+
+func Close(_ Mine) {}
+func Size(_ Mine) int fails fs.ShmFailed { 0 }
+func Resize(_ Mine, size int) fails fs.ShmFailed {}
+func DupFD(_ Mine) int fails fs.ShmFailed { 0 }
+func Write(_ Mine, off int, src string) fails fs.ShmFailed {}
+func WriteBGRA(_ Mine, dstOff int, dstStride int, rgba string, srcW int, x0 int, y0 int, x1 int, y1 int) fails fs.ShmFailed {}
+func Read(_ Mine, off int, n int) string fails fs.ShmFailed { "" }
+
+func use(s fs.Shm) { _ = s.Size() catch { case fs.ShmFailed: 0 } }
 
 func main() {
 	use(Mine)
@@ -2657,6 +2691,7 @@ var openStd = map[string]bool{
 	"pace.Pacing":           true,
 	"term.Colors":           true,
 	"term.Depth":            true,
+	"term.Poller":           true, // open: std provides it twice (term.Host, term.Script), and a program's terminal may poll its own way
 	"code.Reader":           true,
 	"code.Files":            true,
 	"code.Checker":          true,
