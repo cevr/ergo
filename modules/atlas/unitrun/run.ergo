@@ -73,10 +73,22 @@ func UnitSystemPrompt(ask TurnAsk) string {
 	"\(job)\n\n\(place)\(rules)"
 }
 
+// HostPause waits ms milliseconds (rounded up to whole seconds) with the host's sleep program, under the exec.Runner a live turn already runs its tools with: how a live turn waits before it retries a request its gateway refused for now.
+func HostPause(ms int) needs exec.Runner {
+	let secs = (ms + 999) / 1000
+	if secs <= 0 {
+		return
+	}
+	let _ = exec.Runner.Run(exec.New("sleep", []string{"\(secs)"})) catch {
+	case exec.NotFound | exec.Denied | exec.Failed:
+		return
+	}
+}
+
 // UnitMaxTurns is the most model turns one round of a unit thread takes: its spend bound, not a turn count, is what stops a long round.
 func UnitMaxTurns() int { 400 }
 
-// UnitThreadConfig is the direct loop's config of ask's thread on driver: its system prompt (UnitSystemPrompt), its session, its model's output limit and context window (an OpenCode Go model's row in GoModels; the loop's defaults for a model with no row), the direct path's result cap with its spills under the workspace, and the turns a unit round takes.
+// UnitThreadConfig is the direct loop's config of ask's thread on driver: its system prompt (UnitSystemPrompt), its session, its model's output limit and context window (an OpenCode Go model's row in GoModels; the loop's defaults for a model with no row), the direct path's result cap with its spills under the workspace, the turns a unit round takes, and six retries of a request refused before its first delta (a live turn waits before each: the rate limit's own wait, else a growing backoff).
 func UnitThreadConfig(ask TurnAsk, driver adapter.DriverKind) direct.DirectConfig {
 	let base = direct.DefaultDirectConfig(ask.Workspace, driver, false, adapter.ModeAutoEdit)
 	let (output, window) = match providers.GoModelOf(ask.Model) {
@@ -85,7 +97,7 @@ func UnitThreadConfig(ask TurnAsk, driver adapter.DriverKind) direct.DirectConfi
 	case option.None:
 		(base.MaxOutputTokens, base.CompactionThresholdChars)
 	}
-	direct.DirectConfig{..base, SessionID: handle.SessionID(ask.Session), ModelID: adapter.ModelID(ask.Model), SystemPrompt: UnitSystemPrompt(ask), MaxOutputTokens: output, CompactionThresholdChars: window, MaxTurns: UnitMaxTurns(), ResultCap: providers.ResultCapOf(driver), SpillDir: "\(ask.Workspace)/.atlas/spill/\(ask.Session)"}
+	direct.DirectConfig{..base, SessionID: handle.SessionID(ask.Session), ModelID: adapter.ModelID(ask.Model), SystemPrompt: UnitSystemPrompt(ask), MaxOutputTokens: output, CompactionThresholdChars: window, MaxTurns: UnitMaxTurns(), MaxPreDeltaRetries: 6, ResultCap: providers.ResultCapOf(driver), SpillDir: "\(ask.Workspace)/.atlas/spill/\(ask.Session)"}
 }
 
 // AUnitThreadIsToldItsBrief: a unit thread's system prompt names its role, its workspace and its brief's rules for that role (no placeholder), and its output limit and context window are its OpenCode Go model's row, never a constant.
@@ -183,7 +195,7 @@ type LiveNet {
 	Auth providers.ProviderAuth,
 }
 
-// LiveNets are the live gateways of a process, by family, and the clock its turns stamp with; a process with no live gateway has none.
+// LiveNets are the live gateways of a process, by family, the clock its turns stamp with; a process with no live gateway has none.
 type LiveNets { Nets Map[string, LiveNet], Clock time.Clock }
 
 // NoLiveNets is a scripted process with no live gateway and a fixed clock: every live thread is refused and every turn stamps the same way twice.
@@ -232,7 +244,7 @@ func LiveTurn(nets LiveNets, ask TurnAsk) TurnDone fails UnitFailed needs fs.Fil
 		return UnitFailed{Reason: "the \(ask.Family) client for \(ask.Model) is refused"}
 	}
 	let client = providers.WithSpendBound(made, providers.Spend{Input: if ask.Left.Input > 0 { ask.Left.Input } else { 0 }, Output: if ask.Left.Output > 0 { ask.Left.Output } else { 0 }})
-	let cfg = UnitThreadConfig(ask, driver)
+	let cfg = direct.DirectConfig{..UnitThreadConfig(ask, driver), RetryPause: HostPause}
 	let id = handle.ThreadID("\(ask.Unit)-\(ask.Role)")
 	let mspec = providers.DirectLoopRunSpec{ThreadID: handle.ThreadID(ask.Unit), SessionID: handle.SessionID(ask.Session), WorkspaceRoot: ask.Workspace, SystemPrompt: cfg.SystemPrompt, Prompt: ask.Prompt, PermissionMode: cfg.PermissionMode, MaxTurns: cfg.MaxTurns, MaxPreDeltaRetries: cfg.MaxPreDeltaRetries, ToolContext: cfg.ToolContext}
 	let res = with context { llm.Model: client } {

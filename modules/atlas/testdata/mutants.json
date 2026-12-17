@@ -7605,6 +7605,22 @@
       "killers": [
         "modules/atlas/providers/direct:law:AGatewayTurnKeepsItsInputApart"
       ]
+    },
+    {
+      "name": "atlas-direct-retry-without-waiting",
+      "origin": "ATLAS-RUNS-ONE-REAL-ERGO-UNIT-IN-A-LANE-WORKSPACE",
+      "file": "modules/atlas/direct/loop.ergo",
+      "from": "\t\t\t\tpause(RetryWaitMs(f, retriesUsed))\n",
+      "to": "\t\t\t\tlet _ = RetryWaitMs(f, retriesUsed)\n",
+      "rule": "A turn refused before its first delta by a rate limit waits the wait the limit names before it retries.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/direct:law:DirectRetryAndNoRetryAfterDeltaLaw"
+        ]
+      },
+      "killers": [
+        "modules/atlas/direct:law:DirectRetryAndNoRetryAfterDeltaLaw"
+      ]
     }
   ]
 }
