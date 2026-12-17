@@ -242,6 +242,8 @@ fs	rawResolve	host
 fs	rawSymlink	host
 fs	rawLockFile	host
 fs	rawOpenRoot	host
+fs	rawFileOp	host
+fs	rawRootWrite	host
 fs	rawOwnership4	host
 fs	rawRootOpenRoot	host
 fs	rawRootReadFile	host

@@ -234,6 +234,7 @@ github.com/cevr/ergo/runtime/v1.IOHostLine	c	ergo_io_line		string,int,int
 github.com/cevr/ergo/runtime/v1.IOStdinIsTerminal	c	ergo_io_stdin_is_terminal		bool
 github.com/cevr/ergo/runtime/v1.IOIsTerminal	c	ergo_io_is_terminal		bool
 github.com/cevr/ergo/runtime/v1.FSHostWriteFile	c	ergo_fs_write_file	string,string,int,int	int
+github.com/cevr/ergo/runtime/v1.FSHostFileOp	c	ergo_fs_file_op	int,string,int,int	int,int
 github.com/cevr/ergo/runtime/v1.FSHostMkdir	c	ergo_fs_mkdir	string,int	int
 github.com/cevr/ergo/runtime/v1.FSHostChmod	c	ergo_fs_chmod	string,int	int
 github.com/cevr/ergo/runtime/v1.FSHostRename	c	ergo_fs_rename	string,string	int
@@ -396,6 +397,7 @@ github.com/cevr/ergo/runtime/v1.FSHostRootStat	c	ergo_root_stat	h,string,bool	in
 github.com/cevr/ergo/runtime/v1.FSHostRootRemove	c	ergo_root_remove	h,string	int,string
 github.com/cevr/ergo/runtime/v1.FSHostRootRemoveAll	c	ergo_root_remove_all	h,string	int,string
 github.com/cevr/ergo/runtime/v1.FSHostRootOpenRoot	c	ergo_root_open_root	h,string	h,int,string
+github.com/cevr/ergo/runtime/v1.FSHostRootWrite	c	ergo_root_write	h,string,string,int,int	int,int,string
 github.com/cevr/ergo/runtime/v1/rpc.RPCDie	rpc	dieBody
 github.com/cevr/ergo/runtime/v1/rpc.RPCRefuse	rpc	refuseBody
 github.com/cevr/ergo/runtime/v1.Queue.Values	queue	valuesBody
