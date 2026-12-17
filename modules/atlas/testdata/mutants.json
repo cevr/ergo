@@ -7221,6 +7221,310 @@
       "killers": [
         "internal/experimental/kernelprobe:TestWorkerAwaitRacesCallAndTimer"
       ]
+    },
+    {
+      "name": "atlas-adapter-codex-shared-home-ignored",
+      "origin": "TESTS-MODULES-ATLAS-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/atlas/adapter/continuation.ergo",
+      "from": "\t\tcase option.Some[string] as h:\n\t\t\th.Value\n",
+      "to": "\t\tcase option.Some[string]:\n\t\t\tconfigDir\n",
+      "rule": "Codex instances on one shared home share a native continuation key whatever their own config dirs.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/adapter:law:CodexShadowHomesShareContinuation"
+        ]
+      },
+      "killers": [
+        "modules/atlas/adapter:law:CodexShadowHomesShareContinuation"
+      ]
+    },
+    {
+      "name": "atlas-api-host-capacity-used-from-used-bytes",
+      "origin": "TESTS-MODULES-ATLAS-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/atlas/api/host_capacity.ergo",
+      "from": "\t\t\tlet used = v.TotalBytes - v.AvailableBytes\n",
+      "to": "\t\t\tlet used = v.UsedBytes\n",
+      "rule": "A volume's used percentage is its total less its available bytes over its total.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/api:law:HostCapacityStaticAndFailuresWork"
+        ]
+      },
+      "killers": [
+        "modules/atlas/api:law:HostCapacityStaticAndFailuresWork"
+      ]
+    },
+    {
+      "name": "atlas-turn-limit-duplicate-key-armed",
+      "origin": "TESTS-MODULES-ATLAS-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/atlas/turn/limit.ergo",
+      "from": "\tif ctx.AlreadyHandledForKey {\n",
+      "to": "\tif false && ctx.AlreadyHandledForKey {\n",
+      "rule": "A limit recovery already handled for its key is refused as a duplicate.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/turn:law:LimitRecoveryBlocksDuplicateAndBadReset"
+        ]
+      },
+      "killers": [
+        "modules/atlas/turn:law:LimitRecoveryBlocksDuplicateAndBadReset"
+      ]
+    },
+    {
+      "name": "atlas-api-kernel-view-journal-count-wrong-field",
+      "origin": "TESTS-MODULES-ATLAS-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/atlas/api/backend.ergo",
+      "from": "\t\tJournalCount: kv.Journals.Len(),\n",
+      "to": "\t\tJournalCount: kv.Limits.Len(),\n",
+      "rule": "The Api kernel view counts the recorded kernel cut journals.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/api:ServiceHandlesPoolKernelAndBootReconcile"
+        ]
+      },
+      "killers": [
+        "modules/atlas/api:ServiceHandlesPoolKernelAndBootReconcile"
+      ]
+    },
+    {
+      "name": "atlas-guard-work-gc-ignores-creating-reservation",
+      "origin": "TESTS-MODULES-ATLAS-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/atlas/guard/rules_workspace.ergo",
+      "from": "\t\tif rk.Creating.Len() > 0 {\n",
+      "to": "\t\tif false && rk.Creating.Len() > 0 {\n",
+      "rule": "work gc is refused while a workspace is being created, even when bare gc is otherwise allowed.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/guard:GuardEndToEndTests"
+        ]
+      },
+      "killers": [
+        "modules/atlas/guard:GuardEndToEndTests"
+      ]
+    },
+    {
+      "name": "atlas-guard-heredoc-body-parsed-as-commands",
+      "origin": "TESTS-MODULES-ATLAS-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "from": "\t\t\tif b == byte('\\n') && heredocDelims.Len() > 0 {\n",
+      "to": "\t\t\tif false && b == byte('\\n') && heredocDelims.Len() > 0 {\n",
+      "rule": "A heredoc body is data: its lines never become placed commands.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/guard:ShellLineSkipsHeredocAndExpandsNested"
+        ]
+      },
+      "killers": [
+        "modules/atlas/guard:ShellLineSkipsHeredocAndExpandsNested"
+      ]
+    },
+    {
+      "name": "atlas-handle-session-cancel-settles-failed",
+      "origin": "TESTS-MODULES-ATLAS-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/atlas/handle/registry.ergo",
+      "from": "\t\t\t\tlet (next, _) = SettleHandle(cur, id, DispCancelled) catch {\n",
+      "to": "\t\t\t\tlet (next, _) = SettleHandle(cur, id, DispFailed) catch {\n",
+      "rule": "Cancelling a session settles its open handles as cancelled.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/handle:RegistryEnforcesFirstSettleAndCancel"
+        ]
+      },
+      "killers": [
+        "modules/atlas/handle:RegistryEnforcesFirstSettleAndCancel"
+      ]
+    },
+    {
+      "name": "atlas-memory-hold-wake-keeps-waiting",
+      "origin": "TESTS-MODULES-ATLAS-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/atlas/memory/decide.ergo",
+      "from": "\t\t\t\tlet next = PoolHold{..cur, Status: HoldWoken, UpdatedAtMs: env.AtMs}\n",
+      "to": "\t\t\t\tlet next = PoolHold{..cur, Status: HoldWaiting, UpdatedAtMs: env.AtMs}\n",
+      "rule": "A woken pool hold is stored as woken, as the path model PmStep says.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/memory:MemStoreMatchesPathModel"
+        ]
+      },
+      "killers": [
+        "modules/atlas/memory:MemStoreMatchesPathModel"
+      ]
+    },
+    {
+      "name": "atlas-memory-branch-edge-not-applied",
+      "origin": "TESTS-MODULES-ATLAS-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/atlas/memory/apply.ergo",
+      "from": "\t\tState{..s, BranchEdges: upsertEdge(s.BranchEdges, e.Edge)}\n",
+      "to": "\t\tlet _ = e\n\t\ts\n",
+      "rule": "An accepted branch edge is recorded in the thread's view.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/memory:TestMemStoreThreadsEdgesQueueAndRefusals"
+        ]
+      },
+      "killers": [
+        "modules/atlas/memory:TestMemStoreThreadsEdgesQueueAndRefusals"
+      ]
+    },
+    {
+      "name": "atlas-pool-record-limits-skips-carry-over",
+      "origin": "TESTS-MODULES-ATLAS-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/atlas/pool/windows.ergo",
+      "from": "\t\tlet merged = CarryOverAccountReading(cur.Limits, next, nowMs)\n",
+      "to": "\t\tlet merged = next\n",
+      "rule": "Recording a partial reading carries over the windows the reading left unknown.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/pool:AccountRegistryWindowsAndCarryOver"
+        ]
+      },
+      "killers": [
+        "modules/atlas/pool:AccountRegistryWindowsAndCarryOver"
+      ]
+    },
+    {
+      "name": "atlas-direct-bearer-without-scheme",
+      "origin": "TESTS-MODULES-ATLAS-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/atlas/providers/direct/policy.ergo",
+      "from": "config.NewRedacted(\"Bearer \"+raw)",
+      "to": "config.NewRedacted(raw)",
+      "rule": "A bearer credential is sent as an Authorization: Bearer header pinned to the policy origin.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/providers/direct:PolicyCredentialsStayRedactedAndPinned"
+        ]
+      },
+      "killers": [
+        "modules/atlas/providers/direct:PolicyCredentialsStayRedactedAndPinned"
+      ]
+    },
+    {
+      "name": "atlas-direct-anthropic-cache-write-from-read",
+      "origin": "TESTS-MODULES-ATLAS-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/atlas/providers/direct/wire_anthropic.ergo",
+      "from": "\tlet cacheWrite = match JSONIntField(usageVal, \"cache_creation_input_tokens\") {\n",
+      "to": "\tlet cacheWrite = match JSONIntField(usageVal, \"cache_read_input_tokens\") {\n",
+      "rule": "Anthropic cache writes are read from cache_creation_input_tokens.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/providers/direct:AnthropicFramingToolResultsAndCacheUsage"
+        ]
+      },
+      "killers": [
+        "modules/atlas/providers/direct:AnthropicFramingToolResultsAndCacheUsage"
+      ]
+    },
+    {
+      "name": "atlas-direct-codex-request-stored",
+      "origin": "TESTS-MODULES-ATLAS-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/atlas/providers/direct/wire_codex.ergo",
+      "from": "\t\tjson.Member{Key: \"store\", Value: JSONBool(false)},\n",
+      "to": "\t\tjson.Member{Key: \"store\", Value: JSONBool(true)},\n",
+      "rule": "A Codex request asks the provider not to store it.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/providers/direct:CodexFramingEncodesSystemToolsAndErrors"
+        ]
+      },
+      "killers": [
+        "modules/atlas/providers/direct:CodexFramingEncodesSystemToolsAndErrors"
+      ]
+    },
+    {
+      "name": "atlas-direct-openai-always-streams",
+      "origin": "TESTS-MODULES-ATLAS-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/atlas/providers/direct/wire_openai.ergo",
+      "from": "\t\tjson.Member{Key: \"stream\", Value: JSONBool(streaming)},\n",
+      "to": "\t\tjson.Member{Key: \"stream\", Value: JSONBool(true)},\n",
+      "rule": "An OpenAI chat request streams only in the stream wire mode.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/providers/direct:OpenCodeConsoleAndGoToolCallsAndErrors"
+        ]
+      },
+      "killers": [
+        "modules/atlas/providers/direct:OpenCodeConsoleAndGoToolCallsAndErrors"
+      ]
+    },
+    {
+      "name": "atlas-reconcile-unsure-turn-settled-completed",
+      "origin": "TESTS-MODULES-ATLAS-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/atlas/reconcile/reconcile.ergo",
+      "from": "\tturn.StepTurn(cancelledReady, turn.ActionFinishTurn{Outcome: turn.OutcomeLost}) catch {\n",
+      "to": "\tturn.StepTurn(cancelledReady, turn.ActionFinishTurn{Outcome: turn.OutcomeCompleted}) catch {\n",
+      "rule": "A turn open across a restart is settled as lost, never as completed.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/reconcile:ReconcileSettlesActiveTurnAsLostAndKeepsForeignCalls"
+        ]
+      },
+      "killers": [
+        "modules/atlas/reconcile:ReconcileSettlesActiveTurnAsLostAndKeepsForeignCalls"
+      ]
+    },
+    {
+      "name": "atlas-serve-rex-capture-wrong-flag",
+      "origin": "TESTS-MODULES-ATLAS-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/atlas/serve/rex_pane.ergo",
+      "from": "\"pane\", \"capture\", \"--lines\", strconv.Itoa(lines), paneID}",
+      "to": "\"pane\", \"capture\", \"-n\", strconv.Itoa(lines), paneID}",
+      "rule": "The exec rex host captures a pane with rex pane capture --lines N.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/serve:ExecRexPaneHostMapsMissingBinaryAndRunsScriptedPane"
+        ]
+      },
+      "killers": [
+        "modules/atlas/serve:ExecRexPaneHostMapsMissingBinaryAndRunsScriptedPane"
+      ]
+    },
+    {
+      "name": "atlas-serve-hold-scheduler-restarts-itself",
+      "origin": "TESTS-MODULES-ATLAS-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/atlas/serve/supervisor.ergo",
+      "from": "\t\t\tIntensity: supervise.Intensity{Max: 0, Period: 30s},\n",
+      "to": "\t\t\tIntensity: supervise.Intensity{Max: 8, Period: 30s},\n",
+      "rule": "A crashed hold scheduler escalates to the core supervisor, which restarts it and the subsystems after it while the store owner stays.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/serve:RestForOneRestartsDownstreamWithoutDroppingStoreOwner"
+        ]
+      },
+      "killers": [
+        "modules/atlas/serve:RestForOneRestartsDownstreamWithoutDroppingStoreOwner"
+      ]
+    },
+    {
+      "name": "atlas-serve-hold-recovery-waits-past-deadline",
+      "origin": "TESTS-MODULES-ATLAS-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/atlas/serve/supervisor.ergo",
+      "from": "\t\t\t\t\t\t..st,\n\t\t\t\t\t\tPendingDelay: option.Some[duration]{Value: rem},\n",
+      "to": "\t\t\t\t\t\t..st,\n\t\t\t\t\t\tPendingDelay: option.Some[duration]{Value: rem + 1s},\n",
+      "rule": "A hold scheduler recovered from its checkpoint waits exactly the time left to its monotonic deadline, so the hold fires once at its retry time.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/serve:HoldSchedulerPreservesMonotonicDeadlineAcrossCrashAndFiresOnce"
+        ]
+      },
+      "killers": [
+        "modules/atlas/serve:HoldSchedulerPreservesMonotonicDeadlineAcrossCrashAndFiresOnce"
+      ]
+    },
+    {
+      "name": "atlas-thread-dequeue-drops-queued-prompt",
+      "origin": "TESTS-MODULES-ATLAS-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/atlas/thread/thread.ergo",
+      "from": "\tif t.PromptQueue.Len() == 0 {\n\t\treturn (t, nonePrompt())\n",
+      "to": "\tif true {\n\t\treturn (t, nonePrompt())\n",
+      "rule": "Dequeueing a thread's prompt queue yields its oldest queued prompt.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/thread:ThreadStartsTurnsSwitchesModeEnqueuesAndFences"
+        ]
+      },
+      "killers": [
+        "modules/atlas/thread:ThreadStartsTurnsSwitchesModeEnqueuesAndFences"
+      ]
     }
   ]
 }

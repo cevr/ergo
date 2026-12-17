@@ -1,4 +1,3 @@
-import github.com/cevr/ergo/modules/atlas/adapter
 import github.com/cevr/ergo/modules/atlas/handle
 import github.com/cevr/ergo/modules/atlas/thread
 import machines
@@ -694,66 +693,6 @@ type SubagentLifecycle machine[SubagentWorld, SubagentAct] {
 	law GrandchildFinishedThenChildHandedBack sometimes grandchildFinishedThenChildHandedBack,
 	law ChildBlockedWhileHandleOpen sometimes childBlockedWhileHandleOpen,
 	law SiblingControlDenied sometimes siblingControlDenied,
-}
-
-test SubagentBlocksHandBackOnOpenHandlesAndEnforcesSubtreeAndParentID {
-	let bounds = TreeBounds{MaxDepth: 2, MaxFanOut: 1, MaxBudget: 2}
-	let t0 = NewTree(idRoot(), bounds)
-	let t1 = try SpawnChild(t0, idRoot(), idC1(), RoleImplementor)
-	match t1.Nodes.Get(idRoot()) {
-	case option.Some[SubagentNode] as r:
-		assert r.Value.State == NodeParked
-	case option.None:
-		assert false
-	}
-
-	let t2 = try SpawnChild(t1, idC1(), idGrand(), RoleWorker)
-	let t3 = try OpenHandleOnNode(t2, idC1(), handle.HandleID("h-1"))
-
-	let mut childBlocked = false
-	let _ = FinalizeHandBack(t3, idC1()) catch {
-	case OpenHandlesBlockHandBack:
-		childBlocked = true
-		t3
-	case ParentNodeNotFound | NodeNotFound | DuplicateSubagentID | MaxDepthExceeded | MaxFanOutExceeded | BudgetExhausted | OutsideSubtreeScope | ActiveChildBlocksHandBack | InvalidSubagentState:
-		t3
-	}
-	assert childBlocked
-
-	let t4 = try SettleHandleOnNode(t3, idC1(), handle.HandleID("h-1"))
-	let mut descBlocked = false
-	let _ = FinalizeHandBack(t4, idC1()) catch {
-	case ActiveChildBlocksHandBack:
-		descBlocked = true
-		t4
-	case ParentNodeNotFound | NodeNotFound | DuplicateSubagentID | MaxDepthExceeded | MaxFanOutExceeded | BudgetExhausted | OutsideSubtreeScope | OpenHandlesBlockHandBack | InvalidSubagentState:
-		t4
-	}
-	assert descBlocked
-
-	let t5 = try FinalizeHandBack(t4, idGrand())
-	let t6 = try FinalizeHandBack(t5, idC1())
-	match t6.Nodes.Get(idRoot()) {
-	case option.Some[SubagentNode] as r:
-		assert r.Value.State == NodeRunning
-	case option.None:
-		assert false
-	}
-	let childThread = try thread.NewThread(
-		thread.ThreadSpec{
-			ID:                 idC1(),
-			ParentThreadID:     option.Some[handle.ThreadID]{Value: idRoot()},
-			Driver:             adapter.CodexDirect,
-			AgyDirectSupported: false,
-			RequestedMode:      adapter.ModeAsk,
-			Instance:           adapter.InstanceID("inst-sub"),
-			ConfigDir:          "/cfg",
-			SharedHome:         option.None,
-			Model:              adapter.ModelID("gpt-5"),
-			LinkOrigin:         thread.OriginSubagentChild{ParentID: idRoot()},
-		},
-	)
-	assert ThreadMatchesParent(t6, childThread)
 }
 
 // RoleName is the canonical lowercase name of r.
