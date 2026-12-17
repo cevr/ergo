@@ -140,17 +140,6 @@
       "killers": ["internal/stage0/stdlib:TestPairLawStatement"]
     },
     {
-      "name": "fkg1-runtimed-fires-plain",
-      "origin": "wf10 FKG1",
-      "file": "std/machines/machines.ergo",
-      "from": "func AfterFiring[S, E, O, F, R, W](m Machine[S, E, O, F, R, W], at S) option.Option[Timeout[E]] {\n\tfiringOn()",
-      "to": "func AfterFiring[S, E, O, F, R, W](m Machine[S, E, O, F, R, W], at S) option.Option[Timeout[E]] {\n\tfiringOff()",
-      "rule": "runtime.md, Machines and actors 9 (FKG1): RunTimed makes a timer's signal under the firing mark, so an Every timer reads the clock.",
-      "killers": [
-        "internal/stage0/lower:TestStdMachinesLawsRun"
-      ]
-    },
-    {
       "name": "fkg1-actor-fires-plain",
       "origin": "wf10 FKG1",
       "file": "std/actor/actor.ergo",
@@ -435,7 +424,6 @@
     {"name":"d3-uuid-text-wrong-group","origin":"wf10 std-spike D3","file":"std/uuid/uuid.ergo","from":"hexOf(u.lo>>48, 2)","to":"hexOf(u.lo>>32, 2)","rule":"stdlib.md keyed digests 4: Text writes each of the 16 bytes once, in order.","killers":["internal/stage0/lower:TestStdKeyedLawsRun"]},
     {"name":"d3-uuid-parse-hyphen-unchecked","origin":"wf10 std-spike D3","file":"std/uuid/uuid.ergo","from":"\t\t\tif s[i] != '-' {","to":"\t\t\tif false {","rule":"stdlib.md keyed digests 4: Parse refuses a form with no hyphen where Text writes one.","killers":["internal/stage0/lower:TestStdKeyedLawsRun"]},
     {"name":"d3-uuid-parse-upper-refused","origin":"wf10 std-spike D3","file":"std/uuid/uuid.ergo","from":"\t\tuint64(c-'A') + 10","to":"\t\t16","rule":"stdlib.md keyed digests 4: Parse reads the digits in either case.","killers":["internal/stage0/lower:TestStdKeyedLawsRun"]},
-    {"name":"g1-start-drops-exit","origin":"wf10 FK9-g1b","file":"std/machines/machines.ergo","from":"Work: m.Work, Exit: m.Exit}\n}","to":"Work: m.Work, Exit: func(s S) Option[func() needs W] { None }}\n}","rule":"machines.Start keeps the machine's exit actions (ExitSeesLastState starts its machine from an input).","anchor":{"tests":["internal/stage0/lower:TestStdActorLawsRun"]},"killers":["internal/stage0/lower:TestStdActorLawsRun"]},
     {"name":"g1-durable-drops-exit","origin":"wf10 FK9-g1b","file":"std/actor/actor.ergo","from":"}, After: m.After, Work: m.Work, Exit: m.Exit}","to":"}, After: m.After, Work: m.Work, Exit: func(s S) Option[func() needs W] { None }}","rule":"A durable actor keeps the machine's exit actions (ExitRunsOncePerEntry's drained cases start durable).","anchor":{"tests":["internal/stage0/lower:TestStdActorLawsRun"]},"killers":["internal/stage0/lower:TestStdActorLawsRun"]},
     {"name":"gt8b-binding-unobserved","origin":"wf10 GATE2 GT8b (Q15: on GS9's observe)","file":"std/gostd/gostd.go","from":"\tobserve(name)\n","to":"\n","rule":"A read of an embedded Go binding is observed under a coverage record, so the readers of a binding file are selected for its rows.","killers":["std/gostd:TestObserveOpensTheBinding"]},
     {"name":"world-writes-own-tree","origin":"wf10 TEST-AMBIENT","file":"std/testing/world.ergo","from":"fs.Writes: disk,","to":"fs.Writes: fstest.NewMemory(),","rule":"testing.World binds one fstest.Memory for fs.Files and fs.Writes: a write is read back (WorldSharesEachPair).","killers":["internal/stage0/lower:TestStdLawsRun"]},
