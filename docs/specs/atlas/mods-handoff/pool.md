@@ -83,3 +83,8 @@ Atlas documents: `docs/specs/atlas/spec.md` §5 and `docs/specs/atlas/machines.m
 - **The riffs' planner order** (the owner's answer, Dec 16; mods `8ae8de41`): the Ultra route (the fork's `google-ai-plan` route, a separate monthly allowance) first, then Antigravity's Carbon, then the root's own model. The riff's first line says which ran and why.
 - **Still open:** the Ultra route has no pool. Nothing reads or paces its allowance; its quota shows only as 402 and 429 errors. The unit proposes that the route's pool, and a job's choice of planner model, belong in the Ergo harness rather than in the mods. That is **proposed**: the owner has not answered it.
 - **Rule for Atlas:** a pool weighs a model's tokens by its price on the shared meter. A route the harness spends on needs its own pool, even when it has no usage read. (proposed)
+
+## Dec 17: sign-ins a restart or a profile can lose
+- **What we measured:** one host's Antigravity pool read "sign-in expired" for three days while the plain command-line tool on the same host could be signed in. The pool reads a managed profile with its own token file; the plain tool keeps its token in the kernel keyring of the session that signed in, which the server's session does not share. Two sign-ins went to the wrong place before the third reached the pool's profile.
+- **Owner's decision (Dec 17):** the flat-rate planner route gets no pool, in the mods or in the harness. Drop the "proposed" line above.
+- **Rule for Atlas** (proposed): a pool that reports "sign in" prints the exact command for the profile it reads, and tests the sign-in with its own read before saying it holds. One sign-in store per account per host, a file the service owns, never a session keyring.
