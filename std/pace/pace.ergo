@@ -209,11 +209,18 @@ type AtEdges {
 // cycle the runtime drops both of its heap floors (the pacing and the
 // 16 MiB ballast), so the limit is spent on the program's own heap. limit
 // should be well above the heap that outlives a unit of work: Go collects
-// by itself, inside a unit, as the heap nears it.
-func NewAtEdges(limit int64) AtEdges needs go.Foreign {
+// by itself, inside a unit, as the heap nears it. It needs Ambient: only
+// code whose row holds the authority to choose the host's pacing policy
+// makes one.
+func NewAtEdges(limit int64) AtEdges needs Ambient {
 	atedgesStart(limit)
 	atedgesNew(limit, HostHeap)
 }
+
+// paceAtEdges is the context Pacing's laws run under at AtEdges
+// (types.md, Laws 10): NewAtEdges needs Ambient, which a law case does
+// not hold, so the context builds AtEdges over the counting model Heap.
+let paceAtEdges = context { Pacing: atedgesNew(int64(1024), atedgesNewHeap()) }
 
 // Edge counts down to the next read of the heap. At a read, it gives back
 // when the heap has grown by a quarter of the limit since the last
