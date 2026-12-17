@@ -2,10 +2,9 @@
 // session on the memory store (wf10 GC-EDGE): one request per line of
 // standard input, answered from a map, as a Go programmer would write it.
 // -pace chooses the same pacing as the Ergo program's flag, by the same
-// public Go calls: default (Go's own pace), percent (GOGC=400) or edges
-// (GOGC off, a 256 MiB memory limit, and runtime.GC between requests once
-// the heap has grown by a quarter of the limit, read by std pace's
-// AtEdges rule). The GC-EDGE receipt counts it beside the Ergo program.
+// public Go calls: default (Go's own pace) or edges (GOGC off, a 256 MiB
+// memory limit, and runtime.GC between requests once the heap has grown
+// by a quarter of the limit, read by std pace's AtEdges rule). The GC-EDGE receipt counts it beside the Ergo program.
 package main
 
 import (
@@ -73,12 +72,10 @@ func nextRead(grown, edges, room int64) int64 {
 func spanOf(n int64) int64 { return min(max(n, 1), 256) }
 
 func main() {
-	pace := flag.String("pace", "default", "default, percent or edges")
+	pace := flag.String("pace", "default", "default or edges")
 	flag.Parse()
 	var edge func()
 	switch *pace {
-	case "percent":
-		debug.SetGCPercent(400)
 	case "edges":
 		edge = newAtEdges(paceLimit).edge
 	}
