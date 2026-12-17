@@ -1484,7 +1484,11 @@ func matchPatternRuntime(prog mut Program, vm mut VM, fIdx int, patIdx uint32, v
 		if pat.TypeIdx != TypeVoid {
 			let pt = resolveFrameType(*prog, *vm, pat.TypeIdx)
 			if !MatchesType(prog.Types, v.Type, pt) {
-				let genericUninst = pat.BareName != "" && prog.Types.Name[int(pt)] == pat.BareName && MatchesBareVariant(prog.Types, v.Type, pat.PkgIdx, pat.BareName)
+				// A bare variant pattern's type may be the variant as the
+				// union wrote it, substituted under that name (Some[T0]):
+				// any instance of the variant matches it.
+				let ptBase, _ = strings.CutOrAll(prog.Types.Name[int(pt)], "[")
+				let genericUninst = pat.BareName != "" && ptBase == pat.BareName && MatchesBareVariant(prog.Types, v.Type, pat.PkgIdx, pat.BareName)
 				if !genericUninst {
 					return false
 				}
@@ -1511,6 +1515,43 @@ func matchPatternRuntime(prog mut Program, vm mut VM, fIdx int, patIdx uint32, v
 		return true
 	}
 	false
+}
+
+// BareVariantPatternMatchesANestedInstance: a bare variant pattern
+// (case Some{Value: x}) matches a value built as an instance whose type
+// argument is itself generic (Some[Box[Leaf]], one to three boxes deep),
+// built in a generic function or not, and binds the value it was built
+// with (what stage 0's lowering gives). Before the fix the pattern's type
+// was the union's variant as written (Some[T0]) substituted under its
+// written name, so neither the type nor the bare-name fallback matched
+// and the match failed (wf10 NATIVE-TEST-RUNS-THE-LAWS-OF-COMPILER-CHECK-EXPR:
+// dense.Unpack's Some[ID[K]] at collect.ergo:411).
+// Mutant: eval-record-pattern-bare-variant-needs-uninstantiated-type.
+law BareVariantPatternMatchesANestedInstance(depth uint8, generic bool, v int) {
+	let d = 1 + int(depth)%3
+	let k = if v < 0 { 0 - (v % 1000) } else { v % 1000 }
+	let mut ty = "Leaf"
+	let mut val = "Leaf{n: \(k)}"
+	let mut inner = ty
+	let mut innerVal = val
+	for _ in 0..d {
+		inner = ty
+		innerVal = val
+		ty = "Box[" + ty + "]"
+		val = "Box[" + inner + "]{v: " + val + "}"
+	}
+	let mut read = "x"
+	for _ in 0..d {
+		read = read + ".v"
+	}
+	let wrap = if generic {
+		"func wrap[K](x K) Opt[Box[K]] { Some[Box[K]]{Value: Box[K]{v: x}} }\n\n"
+	} else {
+		"func wrap(x " + inner + ") Opt[" + ty + "] { Some[" + ty + "]{Value: Box[" + inner + "]{v: x}} }\n\n"
+	}
+	let call = if generic { "wrap[" + inner + "](" + innerVal + ")" } else { "wrap(" + innerVal + ")" }
+	let src = "type Leaf { n int }\n\ntype Box[K] { v K }\n\ntype Opt[T] = Some[T] | None\n\ntype Some[T] { Value T }\n\ntype None {}\n\n" + wrap + "func get(o Opt[" + ty + "]) int {\n\tmatch o {\n\tcase Some{Value: x}:\n\t\t" + read + ".n\n\tcase None:\n\t\t-1\n\t}\n}\n\ntest Matches {\n\tassert get(" + call + ") == \(k)\n}\n"
+	verdictLinesOf(src) == []string{"ok Matches"}
 }
 
 func execCallVal(prog mut Program, vm mut VM, fnVal Val, args []Val, targRunIdx uint32, file uint32, node uint32) {

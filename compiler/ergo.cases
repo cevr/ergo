@@ -13,6 +13,7 @@ property compiler/cmd/ergo.exec.Runner.EnvIsExact/for/taskRunCountingRunner tape
 property compiler/cmd/ergo.exec.Runner.LookupUsesChildPath/for/taskRunCountingRunner tape h1:8gRLZ7SLgXtNrtc/3Ank7XvPJRNpLW9T8OGxQkaH91w= -
 property compiler/cmd/ergo.exec.Runner.ShellRunsAsWritten/for/taskRunCountingRunner tape h1:8gRLZ7SLgXtNrtc/3Ank7XvPJRNpLW9T8OGxQkaH91w= -
 property compiler/conformance.ConformancePyJsonLaw tape h1:6G/HqBi5j7kcTVZokkzfh52wgIVEkhcMrJloE0JSg30= -
+property compiler/eval.BareVariantPatternMatchesANestedInstance tape h1:h740pt+WLHdtpaq/RLGGBddh5dP9+hqNq/MuYHmUkLg= -
 property compiler/eval.FieldReadThroughAMutParameterIsTheField tape h1:jHeQ0PVsN5oSCEB5NBdqW6OyFtKSzSMMdGceY3L9jTk= -
 property compiler/fix.RewriteRetiredNamesLaw tape h1:ssSAcVDnx/VeH2udG27kxozJS88HukY5Z342SN4mETU= -
 property compiler/format.BlockCommentKeepsCommaTight tape h1:7OqMEgKZa1t5bJEhu79bTrTFte74bYV5bLDQXBRpFHU= -
@@ -36,9 +37,9 @@ property compiler/nb2/fromcheck.TaskAlarmCancelsAndFiresAfterSettled tape h1:VW7
 property compiler/nb2/fromcheck.ThreeIndexSliceAgreesAndChecksMaxBound tape h1:giHZmMyWwQWOxssT6ervaeThyqw+DTGzoURqSWUdSUc= -
 property compiler/nb2/fromcheck.ThreeIndexSliceAgreesAndChecksMaxBound tape h1:lUuNOnvBd/fES1z9G7pZyik1bJ0mF3LsrMoHdveVhH4= -
 property compiler/nb2/fromcheck.ThreeIndexSliceAgreesAndChecksMaxBound tape h1:MlUPPFzr0J/uF8ukvzFSDimuc80uUldOh3B/LfwgKZw= -
-property compiler/nb2/laws.LawRunnerFailsOnUnansweredScriptAndIncompleteEvidence tape h1:+uAcAe28tSyvsbRiNueSKakwkTnS9WmUnwcacqofFrM= 1
 property compiler/nb2/interp.SlotsInterpBalancesRCAndReusesLIFO tape h1:nd3tau8e9ymGLFUrXtVy8HAJUsu1NAFZ9NlGrdrG4F8= -
 property compiler/nb2/interp.SlotsInterpBalancesRCAndReusesLIFO tape h1:Fd6pFwRqpxyV/p6ZE4UZ1jS+Qc2ZIoThSujvVbG8mG4= -
+property compiler/nb2/laws.LawRunnerFailsOnUnansweredScriptAndIncompleteEvidence tape h1:+uAcAe28tSyvsbRiNueSKakwkTnS9WmUnwcacqofFrM= 1
 property compiler/nb2/laws.LawRunnerFailsOnUnansweredScriptAndIncompleteEvidence tape h1:uqzFN8KHzx0ZD5GuiAnHhxMkUtBEEJwBqOUJRfSlYBU= 1
 property compiler/objfmt.PrebuiltArm64RuntimeLinks tape h1:2Dh2PsdkJc86+wJdIfzWz+W1iBIbJ9o4IHlKXcq2Qq8= -
 property compiler/syntax.SkipStartsOnlyBeforeALiteral tape h1:754QjGkO248RgCvf1Z6FDkXqyZ2PCgo5QxUvn2Mhl/s= 1,2
