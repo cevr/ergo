@@ -12,6 +12,7 @@ import filepath
 import fs
 import fstest
 import io
+import json
 import option
 import slices
 import strconv
@@ -275,6 +276,88 @@ func hygieneTriple(a option.Option[string], b option.Option[string], c option.Op
 	("", "", "", false)
 }
 
+// hygieneStatusEntry is one paragraphs or constructs row of
+// docs/spec/status.json, holding only its witness list.
+type hygieneStatusEntry {
+	Witnesses []string,
+}
+
+// hygieneStatusLedger is docs/spec/status.json's witness lists.
+type hygieneStatusLedger {
+	Paragraphs []hygieneStatusEntry,
+	Constructs []hygieneStatusEntry,
+}
+
+// hygieneLineFuncs is the name of each "func Name(" at the start of a
+// line of text, matching internal/residue/ledger.go's lineFuncs.
+func hygieneLineFuncs(text string) []string {
+	let mut out = []string{}
+	for line in strings.Split(text, "\n") {
+		if !strings.HasPrefix(line, "func ") {
+			continue
+		}
+		let mut end = 5
+		for end < line.Len() {
+			let c = line[end]
+			let isWord = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
+			if !isWord {
+				break
+			}
+			end += 1
+		}
+		if end > 5 && end < line.Len() && line[end] == '(' {
+			out = out.Append(line[5:end])
+		}
+	}
+	out
+}
+
+// hygieneSpecStatusWitnesses indexes every "dir:TestName" declared in a
+// *_test.go file of a witness directory named by statusJSON, matching
+// internal/residue/spec_status.go's testExists.
+func hygieneSpecStatusWitnesses(root string, statusJSON string) Map[string, bool] needs fs.Files {
+	let mut out = Map[string, bool]{}
+	let ledger = json.Decode(json.Codec[hygieneStatusLedger]{MaxBytes: 0, MaxDepth: 0}, statusJSON) catch {
+	case _:
+		return out
+	}
+	let mut dirs = Map[string, bool]{}
+	for p in ledger.Paragraphs {
+		for w in p.Witnesses {
+			match strings.Cut(w, ":") {
+			case option.Some{Value: h}:
+				dirs[h.Before] = true
+			case option.None:
+			}
+		}
+	}
+	for c in ledger.Constructs {
+		for w in c.Witnesses {
+			match strings.Cut(w, ":") {
+			case option.Some{Value: h}:
+				dirs[h.Before] = true
+			case option.None:
+			}
+		}
+	}
+	for dir, _ in dirs {
+		let entries = fs.Files.ReadDir(hygieneAt(root, dir)) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			continue
+		}
+		for name in entries {
+			if !strings.HasSuffix(name, "_test.go") {
+				continue
+			}
+			let text = hygieneRead(hygieneAt(root, dir+"/"+name))
+			for fn in hygieneLineFuncs(text) {
+				out[dir+":"+fn] = true
+			}
+		}
+	}
+	out
+}
+
 // CheckRepoHygiene runs every compiler/hygiene rule over the checkout at
 // root and returns their findings, each in its rule's words. The second
 // value names a repository file the run could not read ("" when the run
@@ -494,6 +577,36 @@ func CheckRepoHygiene(root string) ([]string, string) needs exec.Runner | fs.Fil
 	}
 	hygieneAppendAll(&findings, hygiene.StdBootstrapHygieneFindings(root))
 
+	let mut specByBase = Map[string, string]{}
+	let mut specByFile = Map[string, string]{}
+	for i, name in specNames {
+		specByBase[strings.TrimSuffix(name, ".md")] = specTexts[i]
+		specByFile[name] = specTexts[i]
+	}
+
+	let statusAllowPath = "testdata/spec-status-allow.txt"
+	let (statusAllow, statusAllowProblems) = hygiene.ParseSpecAllow(statusAllowPath, hygieneRead(hygieneAt(root, "internal/residue/"+statusAllowPath)))
+	hygieneAppendAll(&findings, statusAllowProblems)
+	let statusJSON = hygieneRead(hygieneAt(root, "docs/spec/status.json"))
+	let witnesses = hygieneSpecStatusWitnesses(root, statusJSON)
+	hygieneAppendAll(&findings, hygiene.SpecStatusFindings(statusJSON, specByFile, statusAllow, func(dir string, name string) bool {
+		witnesses.Get(dir+":"+name) != option.None
+	}))
+
+	let mut citationFiles = []string{}
+	let mut citationTexts = []string{}
+	for name in tracked {
+		if (strings.HasSuffix(name, ".go") || strings.HasSuffix(name, ".ergo")) && !strings.HasPrefix(name, "conformance/upstream/") && !strings.HasPrefix(name, "conformance/check/") && !strings.Contains(name, "/testdata/") {
+			citationFiles = citationFiles.Append(name)
+			citationTexts = citationTexts.Append(hygieneRead(hygieneAt(root, name)))
+		}
+	}
+	let citAllowPath = "testdata/spec-citations-allow.txt"
+	let (citAllow, citAllowProblems) = hygiene.ParseSpecCitationAllow(citAllowPath, hygieneRead(hygieneAt(root, "internal/residue/"+citAllowPath)))
+	hygieneAppendAll(&findings, citAllowProblems)
+	hygieneAppendAll(&findings, hygiene.SpecCitationFindings(citationFiles, citationTexts, specByBase, citAllow, citAllowPath))
+	hygieneAppendAll(&findings, hygiene.SpecItemsCitedFindings(citationFiles, citationTexts, specByBase, hygieneRead(hygieneAt(root, "internal/residue/testdata/spec-uncited.txt"))))
+
 	(findings, "")
 }
 
@@ -586,9 +699,13 @@ func hygieneFixture(ok mut bool) fstest.Memory {
 	// spec rules read.
 	hygienePut(mem, "/repo/GLOSSARY.md", "# Glossary\n\n**Base** the folder a checkout keeps.\n", ok)
 	hygienePut(mem, "/repo/docs/spec/one.md", "# One\n\nA record states one fact and nothing else.\n", ok)
+	hygienePut(mem, "/repo/docs/spec/status.json", "{\"paragraphs\":[],\"constructs\":[]}\n", ok)
 	hygienePut(mem, "/repo/docs/decisions.md", "# Decisions\n\nSee [one](spec/one.md) for the record.\n", ok)
 	hygienePut(mem, "/repo/internal/residue/testdata/spec-history-allow.txt", "# files whose rule paragraphs still carry history\n", ok)
 	hygienePut(mem, "/repo/internal/residue/testdata/spec-names-allow.txt", "# files that still use a retired name\n", ok)
+	hygienePut(mem, "/repo/internal/residue/testdata/spec-citations-allow.txt", "# dangling citations allowlist\n", ok)
+	hygienePut(mem, "/repo/internal/residue/testdata/spec-uncited.txt", "# uncited spec items\n", ok)
+	hygienePut(mem, "/repo/internal/residue/testdata/spec-status-allow.txt", "# spec files with hand-written section status\n", ok)
 	hygienePut(mem, "/repo/internal/residue/testdata/rift-allow.txt", "# files that measure Rift against work\n", ok)
 	hygienePut(mem, "/repo/internal/residue/testdata/docs.txt", "GLOSSARY.md\t-\tglossary\nREADME.md\t-\treadme\ndocs/decisions.md\t-\tdecisions\ndocs/spec/one.md\t-\tspec\n", ok)
 	hygienePut(mem, "/repo/internal/residue/testdata/issue-links-allow.txt", "# files admitted with an issue link\n", ok)
@@ -861,5 +978,31 @@ law VerifyHygieneMatchesRulesAndPassesRepo() {
 	let (rowCode, rowOut) = hygieneRun(rowMem, []string{"--root", "/repo"}, "/repo")
 	assert rowCode == 1
 	assert strings.Contains(rowOut, "is not covered by a row of testdata/row-residue.txt")
-	cleanCode == 0 && cleanOut == "" && histCode == 1 && statusCode == 1 && wireCode == 1 && nb2Code == 1 && linkCode == 1 && docListCode == 1 && docWireCode == 1 && docBuildCode == 1 && noBuildCode == 1 && coreCode == 1 && runDirCode == 1 && stdCopyCode == 1 && ratchetCode == 1 && ptrMapCode == 1 && dodCode == 1 && movedCode == 1 && issueCode == 1 && rowCode == 1
+	// A dangling spec citation in tracked Ergo source fails.
+	let (citeMem, citeOK) = hygienePlanted("/repo/pkg/cite.ergo", "// (one.md, Missing 1)\n")
+	assert citeOK
+	let (citeCode, citeOut) = hygieneRunWithTracked(citeMem, "GLOSSARY.md\nREADME.md\ndocs/decisions.md\ndocs/spec/one.md\npkg/cite.ergo\n", []string{"--root", "/repo"}, "/repo")
+	assert citeCode == 1
+	assert strings.Contains(citeOut, "pkg/cite.ergo: \"one.md, Missing 1\" names no item of docs/spec: cite the item that states the rule")
+	// A numbered spec item cited by no source fails.
+	let (uncitedMem, uncitedOK) = hygienePlanted("/repo/docs/spec/one.md", "# One\n\n## Rules\n\n1. An item nothing cites.\n")
+	assert uncitedOK
+	let (uncitedCode, uncitedOut) = hygieneRun(uncitedMem, []string{"--root", "/repo"}, "/repo")
+	assert uncitedCode == 1
+	assert strings.Contains(uncitedOut, "docs/spec/one.md: item 1 under \"one / rules\" is cited by no source")
+	// A status entry whose *_test.go witness exists passes; a missing witness fails.
+	let mut stPresentOK = true
+	let stPresentMem = hygieneFixture(&stPresentOK)
+	hygienePut(stPresentMem, "/repo/docs/spec/status.json", "{\"paragraphs\":[],\"constructs\":[{\"construct\":\"C\",\"status\":\"implemented\",\"cell\":\"Implemented\",\"section\":\"One\",\"witnesses\":[\"pkg:TestPresent\"]}]}\n", &stPresentOK)
+	hygienePut(stPresentMem, "/repo/pkg/a_test.go", "package pkg\nfunc TestPresent(t *testing.T) {}\n", &stPresentOK)
+	assert stPresentOK
+	let (stPresentCode, stPresentOut) = hygieneRun(stPresentMem, []string{"--root", "/repo"}, "/repo")
+	assert stPresentCode == 0
+	assert stPresentOut == ""
+	let (stMissingMem, stMissingOK) = hygienePlanted("/repo/docs/spec/status.json", "{\"paragraphs\":[],\"constructs\":[{\"construct\":\"C\",\"status\":\"implemented\",\"cell\":\"Implemented\",\"section\":\"One\",\"witnesses\":[\"pkg:TestMissing\"]}]}\n")
+	assert stMissingOK
+	let (stMissingCode, stMissingOut) = hygieneRun(stMissingMem, []string{"--root", "/repo"}, "/repo")
+	assert stMissingCode == 1
+	assert strings.Contains(stMissingOut, "status.json construct \"C\": witness \"pkg:TestMissing\" is no test (want dir:TestName)")
+	cleanCode == 0 && cleanOut == "" && histCode == 1 && statusCode == 1 && wireCode == 1 && nb2Code == 1 && linkCode == 1 && docListCode == 1 && docWireCode == 1 && docBuildCode == 1 && noBuildCode == 1 && coreCode == 1 && runDirCode == 1 && stdCopyCode == 1 && ratchetCode == 1 && ptrMapCode == 1 && dodCode == 1 && movedCode == 1 && issueCode == 1 && rowCode == 1 && citeCode == 1 && uncitedCode == 1 && stPresentCode == 0 && stMissingCode == 1
 }
