@@ -130,6 +130,26 @@
       "to": "func replayBody(schedule []string) {\n\tlet _ = schedule[1]\n}",
       "rule": "Replay does nothing in a plain run, as explore_off.go:16 does; the native body must not raise a defect when no explorer exists.",
       "killers": ["std/explore:law:ReplayWithoutAnExplorerDoesNothing"]
+    },
+    {
+      "name": "explore-leadsto-ignores-strong-fairness",
+      "origin": "wf10 STD-EXPLORE-DECIDES-LEADSTO",
+      "file": "std/explore/live.ergo",
+      "decl": "liveJudge",
+      "from": "\t\t\t\t\tif f.liveIsStrong() {",
+      "to": "\t\t\t\t\tif f.liveIsStrong() && sent[sig] {",
+      "rule": "A strongly fair signal enabled in a component and never sent inside it removes the states that enable it (live.go judge): a fair run cannot stay where it is enabled infinitely often.",
+      "killers": ["std/explore:law:LeadstoAgreesWithReference"]
+    },
+    {
+      "name": "explore-leadsto-drops-stutter",
+      "origin": "wf10 STD-EXPLORE-DECIDES-LEADSTO",
+      "file": "std/explore/live.ergo",
+      "decl": "liveJudge",
+      "from": "\t(true, drop)",
+      "to": "\t(c.Len() > 1, drop)",
+      "rule": "A run may stay at a state forever (stutter), so a lone state with no fair signal enabled is a fair cycle (live.go components).",
+      "killers": ["std/explore:law:LeadstoAgreesWithReference"]
     }
   ]
 }
