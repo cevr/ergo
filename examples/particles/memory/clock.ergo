@@ -34,3 +34,19 @@ func Now(c Clock) time.Time { c.m.Now() }
 
 // Elapsed is the time passed since t on c.
 func Elapsed(c Clock, t time.Time) duration { c.m.Elapsed(t) }
+
+// ClockIsLateEveryThirdSleep: up to twelve sleeps of d move a Clock on by
+// d each, and by a quarter of d more on every third, and its time never
+// falls back.
+law ClockIsLateEveryThirdSleep(ms int, k int) {
+	let d = time.Times(1ms, 1+(if ms < 0 { -(ms % 1000) } else { ms % 1000 }))
+	let sleeps = if k < 0 { -(k % 13) } else { k % 13 }
+	let c = NewClock(0)
+	let start = c.Now()
+	for _ in 0..sleeps {
+		let before = c.Now()
+		c.Sleep(d)
+		assert c.Now().Sub(before) >= d
+	}
+	c.Now().Sub(start) == time.Times(d, sleeps)+time.Times(time.Divide(d, 4), sleeps/3)
+}

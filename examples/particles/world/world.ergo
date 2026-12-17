@@ -97,6 +97,46 @@ func Spawn(width int, height int, n int, loss int) World fails BadSize | BadLoss
 	World{..empty, ps: ps}
 }
 
+// SpawnRefusesBadBoxes: Spawn makes a box of n particles exactly when
+// each side is in MinSide..MaxSide, the loss is not negative and the
+// particles fit in its cells; otherwise it names the first rule broken:
+// the size, then the loss, then the count.
+law SpawnRefusesBadBoxes() {
+	assert gen.Report(gen.Check(gen.Defaults(), func() bool fails gen.Rejected needs gen.Draws {
+		let sides = []int{0, MinSide - 1, MinSide, 7, MaxSide, MaxSide + 1}
+		let width = sides[gen.IntIn(0, 5)]
+		let height = sides[gen.IntIn(0, 5)]
+		let loss = gen.IntIn(-1, 1)
+		let cells = width * height
+		let n = []int{-1, 0, 1, cells - 1, cells, cells + 1}[gen.IntIn(0, 5)]
+		let want = if width < MinSide || height < MinSide || width > MaxSide || height > MaxSide {
+			"size \(width)x\(height)"
+		} else if loss < 0 {
+			"loss \(loss)"
+		} else if n < 0 || n > cells {
+			"\(n) in \(cells)"
+		} else {
+			"made \(n)"
+		}
+		worldRefusal(width, height, n, loss) == want
+	})) == ""
+	true
+}
+
+// worldRefusal is the failure of Spawn(width, height, n, loss), told, or
+// "made" and the count of particles when it makes a box.
+func worldRefusal(width int, height int, n int, loss int) string {
+	let w = with context { rand.Random: rand.Seeded(1) } { Spawn(width, height, n, loss) } catch {
+	case BadSize as b:
+		return "size \(b.Width)x\(b.Height)"
+	case BadLoss as b:
+		return "loss \(b.Loss)"
+	case TooMany as t:
+		return "\(t.Count) in \(t.Cells)"
+	}
+	"made \(w.Count())"
+}
+
 // Energy is twice the kinetic energy of w, with every mass 1: the sum of
 // vx² + vy². It is an int, so a law compares it exactly.
 func Energy(w World) int {

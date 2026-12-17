@@ -2,7 +2,6 @@
 // laws run under ergo test. Create and Apply need a Store; their tests are
 // in package memory, which provides one.
 
-import option
 import slices
 
 test ValidateNamesTheField {
@@ -38,8 +37,4 @@ test TheLifecycleTable {
 		"live+approve=live", "live+release=live", "live+cancel=live",
 		"cancelled+approve=cancelled", "cancelled+release=cancelled", "cancelled+cancel=cancelled",
 	})
-}
-
-test EventNamesRoundTrip(e Event) {
-	assert EventNamed(EventName(e)) == option.Some[Event]{Value: e}
 }

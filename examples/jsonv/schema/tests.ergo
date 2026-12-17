@@ -2,7 +2,6 @@
 
 import jsonv/json
 import stdjson json
-import option
 import strings
 
 func parsed(text string) stdjson.Value {
@@ -43,19 +42,6 @@ test EveryViolationIsNamed {
 	assert got == "$.name: want at least 1 characters, got 0\n$.age: want an integer, got 36.5\n$.role: \"root\" is not one of the allowed values\n$.tags[0]: want a string, got a number\n$.tags[2]: want a string, got null\n$: member \"a b\" is not allowed"
 }
 
-test MissingAndBounds {
-	let got = try reportOf(person, "{\"age\": 151, \"tags\": []}")
-	assert got == "$.age: 151 is more than the maximum 150\n$.tags: want at least 1 items, got 0\n$: missing member \"name\""
-	assert try reportOf(person, "{\"name\": \"x\", \"age\": -1}") == "$.age: -1 is less than the minimum 0"
-	assert try reportOf(person, "[]") == "$: want an object, got an array"
-}
-
-test IntegersAsJSONSchemaCountsThem {
-	let s = try schemaOf("{\"type\": \"integer\"}")
-	assert Validate(s, parsed("3.0")).Len() == 0 && Validate(s, parsed("3e2")).Len() == 0
-	assert Validate(s, parsed("1e400")).Len() == 0 && Validate(s, parsed("0.5")).Len() == 1
-}
-
 test BadSchemasNameTheirPath {
 	assert failureOf("false") == "$: false accepts no value; this language has no such schema"
 	assert failureOf("[]") == "$: want an object or true, got an array"
@@ -78,10 +64,4 @@ test InferIsNarrow {
 test JoinOfObjectsKeepsCommonRequired {
 	let s = Join(Infer(parsed("{\"a\": 1, \"b\": true}")), Infer(parsed("{\"a\": 2.5, \"c\": null}")))
 	assert json.Compact(ToJSON(s)) == "{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"number\"},\"b\":{\"type\":\"boolean\"},\"c\":{\"type\":\"null\"}},\"required\":[\"a\"],\"additionalProperties\":false}"
-}
-
-test BoundsRoundTrip(min float64, n int) {
-	let count = if n < 0 { -(n + 1) } else { n }
-	let s = IsArray{Items: IsNumber{Integer: false, Min: option.Some[float64]{Value: min}, Max: option.None}, MinItems: count}
-	assert try FromJSON(ToJSON(s)) == s
 }

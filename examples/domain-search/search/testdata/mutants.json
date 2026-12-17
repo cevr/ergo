@@ -1,0 +1,303 @@
+{
+  "about": "domain-search search package mutants: each names the search story (a restated upstream story, one script by nature) or law that kills it.",
+  "mutants": [
+    {
+      "name": "ds-unchanged-input-restarts",
+      "origin": "wf10/TESTS-EXAMPLES-DOMAIN-SEARCH-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/domain-search/search/search.ergo",
+      "from": "\tif text == Query(s.Route) {\n\t\treturn machines.Ignore\n\t}\n\tlet c = cut(s)",
+      "to": "\tlet c = cut(s)",
+      "rule": "The same text typed again changes nothing: the load in flight is kept (story: an unchanged input keeps its active Query request).",
+      "killers": [
+        "examples/domain-search/search:AnUnchangedInputKeepsItsRequest"
+      ]
+    },
+    {
+      "name": "ds-cut-tells-no-cancel",
+      "origin": "wf10/TESTS-EXAMPLES-DOMAIN-SEARCH-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/domain-search/search/search.ergo",
+      "from": "Effects: []Effect{Cancel{Key: k.Value}}}",
+      "to": "Effects: []Effect{}}",
+      "rule": "A cut load is cancelled at the host, so its late answer arrives as an orphan and restores nothing (story: a canceled query cannot restore old results).",
+      "killers": [
+        "examples/domain-search/search:ACanceledQueryCannotRestoreOldResults",
+        "examples/domain-search/search:AnOldAnswerOfTheSameLabelIsDropped",
+        "examples/domain-search/search:law:WarmQueryMakesNone"
+      ]
+    },
+    {
+      "name": "ds-settled-entry-takes-late-answer",
+      "origin": "wf10/TESTS-EXAMPLES-DOMAIN-SEARCH-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/domain-search/search/search.ergo",
+      "from": "\t\tcase cache.Settled[[]domains.Listing]:\n\t\t\tfalse\n",
+      "to": "\t\tcase cache.Settled[[]domains.Listing]:\n\t\t\ttrue\n",
+      "rule": "An answer is taken only while its key is pending; a settled entry takes no older answer of the same label (the model's ByLabel run).",
+      "killers": [
+        "examples/domain-search/search:AnOldAnswerOfTheSameLabelIsDropped"
+      ]
+    },
+    {
+      "name": "ds-restart-keeps-scroll",
+      "origin": "wf10/TESTS-EXAMPLES-DOMAIN-SEARCH-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/domain-search/search/search.ergo",
+      "from": "\t\tWindow:   window.Spec{..s.Window, ScrollTop: 0},\n\t}\n",
+      "to": "\t\tWindow:   s.Window,\n\t}\n",
+      "rule": "A new query (the clear button included) starts at the list's top: the viewport of the old search is discarded (stories: clearing returns to the idle route; clearing discards the viewport).",
+      "killers": [
+        "examples/domain-search/search:ClearingReturnsToTheIdleRoute",
+        "examples/domain-search/search:ClearingDiscardsTheViewport"
+      ]
+    },
+    {
+      "name": "ds-scroll-before-url",
+      "origin": "wf10/TESTS-EXAMPLES-DOMAIN-SEARCH-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/domain-search/search/search.ergo",
+      "from": "\tlet mut effects = c.Effects.Append(Replace{URL: route.Print(r)})\n\tif text == \"\" {\n\t\teffects = effects.Append(ScrollToTop)\n\t}\n",
+      "to": "\tlet mut effects = c.Effects\n\tif text == \"\" {\n\t\teffects = effects.Append(ScrollToTop)\n\t}\n\teffects = effects.Append(Replace{URL: route.Print(r)})\n",
+      "rule": "Backspacing to the empty query writes the URL first, then scrolls to the top (story: backspacing to an empty query scrolls to the top after the route changes).",
+      "killers": [
+        "examples/domain-search/search:BackspacingToEmptyScrollsToTheTop"
+      ]
+    },
+    {
+      "name": "ds-navigation-same-query-restarts",
+      "origin": "wf10/TESTS-EXAMPLES-DOMAIN-SEARCH-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/domain-search/search/search.ergo",
+      "from": "\tif q == Query(s.Route) {\n\t\treturn told",
+      "to": "\tif false && q == Query(s.Route) {\n\t\treturn told",
+      "rule": "A navigation that keeps the query keeps the loaded ranges (story: unrelated URL changes do not restart a settled search).",
+      "killers": [
+        "examples/domain-search/search:UnrelatedUrlChangesDoNotRestart"
+      ]
+    },
+    {
+      "name": "ds-freshness-two-minutes",
+      "origin": "wf10/TESTS-EXAMPLES-DOMAIN-SEARCH-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/domain-search/search/search.ergo",
+      "from": "func Freshness() int { 60000 }",
+      "to": "func Freshness() int { 120000 }",
+      "rule": "An answer is shown from the cache for one minute after it completed, not longer (stories: fresh results expire after a minute; a failed stale refresh retries to the new quote).",
+      "killers": [
+        "examples/domain-search/search:FreshResultsExpireAfterAMinuteEvenAfterReuse",
+        "examples/domain-search/search:AFailedStaleRefreshRetriesToTheNewQuote"
+      ]
+    },
+    {
+      "name": "ds-whole-failure-autoretries",
+      "origin": "wf10/TESTS-EXAMPLES-DOMAIN-SEARCH-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/domain-search/search/search.ergo",
+      "from": "return machines.Stay[Search]{Next: Search{..next, Whole: plan.Failed}}",
+      "to": "return told(advance(Search{..next, Whole: plan.NotLoaded}, Now()))",
+      "rule": "A failed whole catalog waits for an explicit Retry; no wait or scroll asks for it again (story: a failed complete catalog waits for retry).",
+      "killers": [
+        "examples/domain-search/search:AFailedCatalogWaitsForRetry"
+      ]
+    },
+    {
+      "name": "ds-whole-keeps-failure",
+      "origin": "wf10/TESTS-EXAMPLES-DOMAIN-SEARCH-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/domain-search/search/search.ergo",
+      "from": "\t\tout = Search{..out, Whole: plan.Loaded, Failed: option.None}",
+      "to": "\t\tout = Search{..out, Whole: plan.Loaded}",
+      "rule": "The whole catalog loaded ends the failure it replaces (stories: global criteria prune an active failed page; criteria replace the failed page with the catalog).",
+      "killers": [
+        "examples/domain-search/search:GlobalCriteriaReuseAFreshCatalog",
+        "examples/domain-search/search:CriteriaReplaceTheFailedPageWithTheCatalog"
+      ]
+    },
+    {
+      "name": "ds-failure-drops-checked",
+      "origin": "wf10/TESTS-EXAMPLES-DOMAIN-SEARCH-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/domain-search/search/search.ergo",
+      "from": "\ttold(advance(Search{..next, Ranges: ranges}, Now()))",
+      "to": "\ttold(advance(Search{..next, Ranges: ranges, Pages: Map[int, []domains.Listing]{}, Checked: 0}, Now()))",
+      "rule": "A later range's failure keeps the listings already checked (story: a later failure keeps the checked results).",
+      "killers": [
+        "examples/domain-search/search:ALaterFailureKeepsTheCheckedResults",
+        "examples/domain-search/search:law:RetryLoadsOnlyTheFailedRange"
+      ]
+    },
+    {
+      "name": "ds-scroll-lost-while-loading",
+      "origin": "wf10/TESTS-EXAMPLES-DOMAIN-SEARCH-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/domain-search/search/search.ergo",
+      "from": "\t\tif sc.Top == s.Window.ScrollTop {",
+      "to": "\t\tif sc.Top == s.Window.ScrollTop || s.InFlight != option.None {",
+      "rule": "A scroll while a page loads is kept: the next load is the latest viewport's range (story: loads the latest viewport after the current page).",
+      "killers": [
+        "examples/domain-search/search:LoadsTheLatestViewportAfterTheCurrentPage"
+      ]
+    },
+    {
+      "name": "ds-length-order-reversed",
+      "origin": "wf10/TESTS-EXAMPLES-DOMAIN-SEARCH-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/domain-search/search/index.ergo",
+      "from": "x.Len() < y.Len() || x.Len() == y.Len() && x < y",
+      "to": "x.Len() > y.Len() || x.Len() == y.Len() && x < y",
+      "rule": "The length order lists the shortest names first (story: name orders sort at once).",
+      "killers": [
+        "examples/domain-search/search:NameOrdersSortAtOnceAndRetryTheVisibleRange"
+      ]
+    },
+    {
+      "name": "ds-restart-keeps-pages",
+      "origin": "wf10/TESTS-EXAMPLES-DOMAIN-SEARCH-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/domain-search/search/search.ergo",
+      "from": "\t\tPages:    Map[int, []domains.Listing]{},\n\t\tChecked:  0,",
+      "to": "\t\tPages:    s.Pages,\n\t\tChecked:  0,",
+      "rule": "A new label starts with nothing of the old one shown; a fresh label comes back from the cache (story: a fresh label restores after another fails).",
+      "killers": [
+        "examples/domain-search/search:AFreshLabelRestoresAfterAnotherFails",
+        "examples/domain-search/search:FreshResultsExpireAfterAMinuteEvenAfterReuse",
+        "examples/domain-search/search:AFailedStaleRefreshRetriesToTheNewQuote",
+        "examples/domain-search/search:GlobalCriteriaReuseAFreshCatalog",
+        "examples/domain-search/search:law:SearchFollowsModel",
+        "examples/domain-search/search:law:WarmQueryMakesNone"
+      ]
+    },
+    {
+      "name": "ds-quiet-stays-debouncing",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/search/search.ergo",
+      "decl": "Step",
+      "from": "let started = advance(Search{..s, Phase: Showing{Label: d.Label}}, Now())",
+      "to": "let started = advance(Search{..s, Phase: Debouncing{Label: d.Label}}, Now())",
+      "rule": "The debounce's end moves a label to Showing. Law ReachesShowing holds it.",
+      "killers": [
+        "examples/domain-search/search:law:ReachesShowing"
+      ]
+    },
+    {
+      "name": "ds-scroll-rebuilds-index",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/search/search.ergo",
+      "decl": "moved",
+      "from": "told(advance(s, Now()))",
+      "to": "told(advance(rebuild(s), Now()))",
+      "rule": "A scroll or resize never builds the index again (P3). Law ScrollKeepsIndex holds it.",
+      "killers": [
+        "examples/domain-search/search:law:ScrollKeepsIndex"
+      ]
+    },
+    {
+      "name": "ds-criteria-url-lags",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/search/search.ergo",
+      "decl": "criteria",
+      "from": "then([]Effect{Replace{URL: route.Print(r)}}",
+      "to": "then([]Effect{Replace{URL: route.Print(s.Route)}}",
+      "rule": "A change of the order or a filter writes the new route in the URL. Law UrlFollowsState holds it.",
+      "killers": [
+        "examples/domain-search/search:law:UrlFollowsState"
+      ]
+    },
+    {
+      "name": "ds-typed-stays-no-debounce-restart",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/search/search.ergo",
+      "decl": "typed",
+      "from": "machines.Emit[Search, []Effect]{Next: restart(c.State, r), Output: effects}",
+      "to": "machines.Stay[Search]{Next: restart(c.State, r)}",
+      "rule": "Each key enters Debouncing again (an Emit), which restarts the debounce. Law BurstMakesOneSearch holds it.",
+      "killers": [
+        "examples/domain-search/search:law:BurstMakesOneSearch"
+      ]
+    },
+    {
+      "name": "ds-top-answer-plans-nothing",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/search/search.ergo",
+      "decl": "loaded",
+      "from": "told(advance(filled, t))",
+      "to": "machines.Stay[Search]{Next: filled}",
+      "rule": "A taken answer of the current label plans the next load. Law SettledQueryMakesTwoRequests holds it.",
+      "killers": [
+        "examples/domain-search/search:law:SettledQueryMakesTwoRequests"
+      ]
+    },
+    {
+      "name": "ds-typed-writes-no-url",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/search/search.ergo",
+      "decl": "typed",
+      "from": "let mut effects = c.Effects.Append(Replace{URL: route.Print(r)})",
+      "to": "let mut effects = c.Effects",
+      "rule": "A key writes the URL at once, before the request. Law TypingSyncsTheUrlBeforeTheRequest holds it.",
+      "killers": [
+        "examples/domain-search/search:law:TypingSyncsTheUrlBeforeTheRequest"
+      ]
+    },
+    {
+      "name": "ds-normalize-keeps-https",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/search/search.ergo",
+      "decl": "Normalize",
+      "from": "t = strings.TrimPrefix(strings.TrimPrefix(t, \"http://\"), \"https://\")",
+      "to": "t = strings.TrimPrefix(t, \"http://\")",
+      "rule": "A query behind an https:// scheme searches its label. Law SearchesTheNormalizedLabel holds it.",
+      "killers": [
+        "examples/domain-search/search:law:SearchesTheNormalizedLabel"
+      ]
+    },
+    {
+      "name": "ds-invalid-query-is-landing",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/search/search.ergo",
+      "decl": "phaseOf",
+      "from": "\tcase option.None:\n\t\tInvalid{Query: query}\n",
+      "to": "\tcase option.None:\n\t\tLanding\n",
+      "rule": "A query that is not a label is Invalid with its query. Law RejectsAnInvalidQueryWithoutLookups holds it.",
+      "killers": [
+        "examples/domain-search/search:law:RejectsAnInvalidQueryWithoutLookups"
+      ]
+    },
+    {
+      "name": "ds-stray-quiet-changes-state",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/search/search.ergo",
+      "decl": "Step",
+      "from": "\t\tcase Landing, Invalid, Showing:\n\t\t\tmachines.Ignore\n",
+      "to": "\t\tcase Landing, Invalid, Showing:\n\t\t\tmachines.Stay[Search]{Next: Search{..s, IndexBuilds: s.IndexBuilds + 1}}\n",
+      "rule": "A Quiet outside Debouncing changes nothing. Law AnOldDebounceCannotStartLookups holds it.",
+      "killers": [
+        "examples/domain-search/search:law:AnOldDebounceCannotStartLookups"
+      ]
+    },
+    {
+      "name": "ds-cart-adds-twice",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/search/search.ergo",
+      "decl": "Step",
+      "from": "if d.Name == a.Domain.Name {",
+      "to": "if false && d.Name == a.Domain.Name {",
+      "rule": "A domain is in the cart once. Law CartAdditionsAreUniqueAndRemovalsIdempotent holds it.",
+      "killers": [
+        "examples/domain-search/search:law:CartAdditionsAreUniqueAndRemovalsIdempotent"
+      ]
+    },
+    {
+      "name": "ds-relevance-index-listed",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/search/index.ergo",
+      "decl": "rebuild",
+      "from": "\tcase route.Relevance:\n\t\ttld == \"\" && !available\n",
+      "to": "\tcase route.Relevance:\n\t\tfalse\n",
+      "rule": "With no filter and the relevance order the index is the catalog itself and holds nothing per candidate (P6). Law ASessionIsBounded holds it.",
+      "killers": [
+        "examples/domain-search/search:law:ASessionIsBounded"
+      ]
+    },
+    {
+      "name": "ds-price-sorts-before-whole",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/search/index.ergo",
+      "decl": "rebuild",
+      "from": "if !whole {",
+      "to": "if !whole && false {",
+      "rule": "A price order sorts nothing until the whole catalog is loaded, so choosing it makes one sort (P8). Law ChoosingAnOrderMakesOneRequestAndOneSort holds it.",
+      "killers": [
+        "examples/domain-search/search:law:ChoosingAnOrderMakesOneRequestAndOneSort"
+      ]
+    }
+  ]
+}

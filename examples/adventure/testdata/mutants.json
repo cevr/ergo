@@ -315,6 +315,17 @@
       "killers": [
         "examples:adventure"
       ]
+    },
+    {
+      "name": "castle-room-renamed-from-its-exits",
+      "origin": "TESTS-SMALL-TREES-4-EACH-KILL-A-ROW-OR-GO r1",
+      "file": "examples/adventure/world/castle.ergo",
+      "from": "Room{Name: \"cellar\", Text:",
+      "to": "Room{Name: \"vault\", Text:",
+      "rule": "CastleRoomsAreReachable: every exit of the castle enters a room of it; a room whose name no exit uses leaves the exits into the cellar pointing at nothing.",
+      "killers": [
+        "examples/adventure/world:law:CastleRoomsAreReachable"
+      ]
     }
   ]
 }

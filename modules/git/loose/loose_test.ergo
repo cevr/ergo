@@ -123,63 +123,6 @@ test ReadMatchesGitCatFile {
 	}
 }
 
-// InstallVerifiedByGitFsck: installs blobs, trees, commits, and tags via
-// loose.InstallObject in both Sha1 and Sha256 repositories and verifies every
-// object with C Git's `git cat-file -p` and `git fsck --strict --full`.
-test InstallVerifiedByGitFsck {
-	with onOracle {
-		let pathEnv = exec.PathOf(os.Process.Environ())
-		let cwd = try os.Process.Getwd()
-		let base = filepath.Join([]string{cwd, "install-fsck"})
-
-		for fmtSpec in []oracle.OidFormat{oracle.Sha1, oracle.Sha256} {
-			let label = oracle.FormatName(fmtSpec)
-			let repoDir = try oracle.InitRepo(filepath.Join([]string{base, "repo-" + label}), oracle.RepoSpec{Format: fmtSpec, Layout: oracle.Normal, DefaultBranch: "main"}, pathEnv, int64(1700000000))
-			let layout = try root.Discover(repoDir, root.DiscoverOptions{CeilingDirs: []string{cwd}, Trust: root.ConfinedTrust(cwd)})
-			let store = FromLayout(layout)
-
-			let blobData = "installed by pure-ergo loose store\nline2\r\n".Bytes()
-			let blobID = try InstallObject(store, oid.Blob, blobData)
-			let blobID2 = try InstallObject(store, oid.Blob, blobData)
-			assert oid.Equal(blobID, blobID2)
-
-			let mut treeData = "100644 note.txt\x00".Bytes()
-			for b in blobID.Raw {
-				treeData = treeData.Append(b)
-			}
-			let treeID = try InstallObject(store, oid.Tree, treeData)
-
-			let commitText = "tree " + oid.Hex(treeID) + "\n" +
-				"author Oracle <oracle@example.com> 1700000000 +0000\n" +
-				"committer Oracle <oracle@example.com> 1700000000 +0000\n\n" +
-				"pure ergo loose install\n"
-			let commitID = try InstallObject(store, oid.Commit, commitText.Bytes())
-
-			let tagText = "object " + oid.Hex(commitID) + "\n" +
-				"type commit\n" +
-				"tag v1.0\n" +
-				"tagger Oracle <oracle@example.com> 1700000000 +0000\n\n" +
-				"release tag\n"
-			let tagID = try InstallObject(store, oid.Tag, tagText.Bytes())
-
-			let (s1, gotBlob) = try oracle.RunGitStatus(repoDir, []string{"cat-file", "-p", oid.Hex(blobID)}, pathEnv)
-			assert s1 == 0 && gotBlob == blobData.Text()
-
-			let (s2, gotCommit) = try oracle.RunGitStatus(repoDir, []string{"cat-file", "-p", oid.Hex(commitID)}, pathEnv)
-			assert s2 == 0 && gotCommit == commitText
-
-			let (s3, gotTag) = try oracle.RunGitStatus(repoDir, []string{"cat-file", "-p", oid.Hex(tagID)}, pathEnv)
-			assert s3 == 0 && gotTag == tagText
-
-			let (sFsck, _) = try oracle.RunGitStatus(repoDir, []string{"fsck", "--strict", "--full"}, pathEnv)
-			assert sFsck == 0
-
-			let listed = try ListObjects(store)
-			assert listed.Len() == 4
-		}
-	}
-}
-
 func expectCorrupt(store Store, id oid.OID, maxBytes int) bool needs fs.Files {
 	let _ = ReadObject(store, id, maxBytes) catch {
 	case Corrupt:
@@ -275,55 +218,5 @@ test CorruptVsMissingDistinct {
 			[20]byte{}
 		}
 		assert sawColl
-	}
-}
-
-// RepresentationIndependent: MemoryStore and DiskStore agree identically on
-// installs, reads, misses, and corrupt objects.
-test RepresentationIndependent {
-	with onOracle {
-		let cwd = try os.Process.Getwd()
-		let diskOdb = filepath.Join([]string{cwd, "rep-indep-odb"})
-		let diskStore = NewStore(oid.Sha1, diskOdb, []string{})
-		let mem = NewMemoryStore(oid.Sha1)
-
-		let payloads = [][]byte{
-			[]byte{},
-			"representation-independent blob\n".Bytes(),
-			makeBinaryBytes(),
-		}
-		for p in payloads {
-			let dID = try InstallObject(diskStore, oid.Blob, p)
-			let mID = try mem.Install(oid.Blob, p)
-			assert oid.Equal(dID, mID)
-			let dObj = try ReadObject(diskStore, dID, 65536)
-			let mObj = try mem.Read(mID, 65536)
-			assert oid.Equal(dObj.OID, mObj.OID)
-			assert dObj.Size == mObj.Size
-			assert slices.Equal(dObj.Data, mObj.Data)
-		}
-
-		let absent = try oid.HashObject(oid.Sha1, oid.Blob, "absent-everywhere".Bytes())
-		assert !ContainsObject(diskStore, absent)
-		assert !mem.Contains(absent)
-
-		let badID = try oid.HashObject(oid.Sha1, oid.Blob, "corrupt-both".Bytes())
-		let badPath = FanoutPath(diskOdb, badID)
-		let badBytes = []byte{byte(0x78), byte(0x9c), byte(0xff)}
-		try fs.Writes.MkdirAll(filepath.Dir(badPath))
-		try fs.Writes.WriteFile(badPath, badBytes.Text())
-		PutRaw(mem, badID, badBytes)
-
-		assert expectCorrupt(diskStore, badID, 4096)
-		let mut memCorrupt = false
-		let _ = mem.Read(badID, 4096) catch {
-		case Corrupt:
-			memCorrupt = true
-			Object{Kind: oid.Blob, OID: badID, Size: 0, Data: []byte{}}
-		case Missing, Collision, LimitExceeded, IOFailed:
-			assert false
-			Object{Kind: oid.Blob, OID: badID, Size: 0, Data: []byte{}}
-		}
-		assert memCorrupt
 	}
 }

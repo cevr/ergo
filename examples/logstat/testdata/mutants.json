@@ -358,6 +358,42 @@
       "killers": [
         "examples/logstat/access:law:StatusHasThreeDigits"
       ]
+    },
+    {
+      "name": "logstat-size-names-another-field",
+      "origin": "wf10 TESTS-SMALL-TREES-1-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/logstat/access/parse.ergo",
+      "decl": "Parse",
+      "from": "try digits(size, \"size\")",
+      "to": "try digits(size, \"bytes\")",
+      "rule": "A size that is not a number fails as BadNumber that names the field size, its column and its text.",
+      "killers": [
+        "examples/logstat/access:FailuresAreTyped"
+      ]
+    },
+    {
+      "name": "logstat-keyof-method-is-addr",
+      "origin": "wf10 TESTS-SMALL-TREES-1-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/logstat/report/summary.ergo",
+      "decl": "KeyOf",
+      "from": "\tcase ByMethod:\n\t\tr.Method\n",
+      "to": "\tcase ByMethod:\n\t\tr.Addr\n",
+      "rule": "Counting by method counts each request under its method (law KeysCount).",
+      "killers": [
+        "examples/logstat/report:law:KeysCount"
+      ]
+    },
+    {
+      "name": "logstat-percentiles-clamped-p",
+      "origin": "wf10 TESTS-SMALL-TREES-1-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/logstat/stats/percentile.ergo",
+      "decl": "Percentiles",
+      "from": "out = out.Append(Quantile{P: p,",
+      "to": "out = out.Append(Quantile{P: q,",
+      "rule": "Each quantile is answered under the p as asked, not as clamped (law PercentilesKeepTheirOrder).",
+      "killers": [
+        "examples/logstat/stats:law:PercentilesKeepTheirOrder"
+      ]
     }
   ]
 }

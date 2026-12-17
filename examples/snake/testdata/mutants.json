@@ -1,0 +1,38 @@
+{
+  "about": "Snake mutants: the game's ends a seeded game seldom reaches (killed by examples/snake/game tests) and the drivers' end of input (killed by examples/snake/play tests).",
+  "mutants": [
+    {
+      "name": "snake-bite-before-the-tail-moves",
+      "origin": "wf10 TESTS-EXAMPLES-SNAKE-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/snake/game/machine.ergo",
+      "from": "\tif Bites(body) {\n",
+      "to": "\tif Holds(w.Body, head) {\n",
+      "rule": "A tick checks a bite against the body after it moved: the head may take the cell the tail leaves.",
+      "killers": [
+        "examples/snake/game:TheWallAndTheBodyEndTheGame"
+      ]
+    },
+    {
+      "name": "snake-full-board-ends-by-wall",
+      "origin": "wf10 TESTS-EXAMPLES-SNAKE-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/snake/game/machine.ergo",
+      "from": "\t\tOver{W: next, Why: Filled}\n",
+      "to": "\t\tOver{W: next, Why: Wall}\n",
+      "rule": "Eating the last free cell ends the game by Filled.",
+      "killers": [
+        "examples/snake/game:FillingTheBoardWins"
+      ]
+    },
+    {
+      "name": "snake-script-end-of-input-returns-the-start",
+      "origin": "wf10 TESTS-EXAMPLES-SNAKE-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/snake/play/play.ergo",
+      "from": "\t\t}\n\t}\n\tat\n}\n",
+      "to": "\t\t}\n\t}\n\tm\n}\n",
+      "rule": "Script returns the mode it reached when the input ends, so the final score is the game's.",
+      "killers": [
+        "examples/snake/play:EndOfInputLeavesTheGame"
+      ]
+    }
+  ]
+}

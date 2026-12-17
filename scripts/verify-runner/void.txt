@@ -9,6 +9,4 @@
 # measured at main 3760b534b, TestClaimLookupNative, TestNativeHostPrimitivesAgreeWithGo, TestNativeHostOracle
 # and TestNativeRatchetNamesItsOracle pass; TestNativeAgreesWithGoRoute fails on its own C compile (scope.h and
 # ergo_rt.h declare ergo_task_go two ways), a red of the code, not of the host.
-./internal/selfhostcheck:TestNative* 97fb152bdb3b6e8767b13ac74038356a87a49f49 native tier: binutils 2.46 refused the native link (ELF section offset violates sh_addralign) before the decoder fix
-./internal/selfhostcheck:TestClaimLookupNative 97fb152bdb3b6e8767b13ac74038356a87a49f49 native tier: binutils 2.46 refused the native link (ELF section offset violates sh_addralign) before the decoder fix
 nb2agree 97fb152bdb3b6e8767b13ac74038356a87a49f49 native and rc native lines: binutils 2.46 refused the native link (ELF section offset violates sh_addralign) before the decoder fix; the interpreter line in the log stays valid

@@ -182,6 +182,30 @@ func Measure(c SearchCompiled, text string) Work {
 	work
 }
 
+// SearchSkipsImpossibleStarts: a complete literal does no NFA work on
+// any text, Whole stays anchored instead of taking the literal Inside
+// path, and an absent required prefix starts no NFA either.
+law SearchSkipsImpossibleStarts(text string) {
+	let literal = NewSearchCompiled(syntax.Literal(text))
+	let work = literal.Measure(text)
+	if !work.Matched || work.Starts != 0 || work.Transitions != 0 {
+		return false
+	}
+	let whole = with context { engine.Engine: Engine } { engine.Select(syntax.Literal(text), engine.Whole) }
+	let inside = with context { engine.Engine: Engine } { engine.Select(syntax.Literal(text), engine.Inside) }
+	if !whole.Matches(text) || whole.Matches("x"+text) || !inside.Matches("x"+text) {
+		return false
+	}
+	if strings.Index(text, "cat") < 0 {
+		let partial = NewSearchCompiled(try syntax.Parse("cat[sz]"))
+		let absent = partial.Measure(text)
+		if absent.Matched || absent.Starts != 0 || absent.Transitions != 0 {
+			return false
+		}
+	}
+	true
+}
+
 // scan counts the original Simulation's byte/End operations for a
 // no-prefix fallback Search program. No mutable storage escapes a scan.
 func scan(p Program, text string) Work {

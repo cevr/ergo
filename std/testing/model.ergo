@@ -155,6 +155,82 @@ func AgreesAndEnd[S any, A, V comparable](m Model[S, A, V], st Stage[A, V], step
 	try runModel(m, st, steps, formulas, end)
 }
 
+// FirstDivergence runs m against a fresh stage() per case under gen.Check
+// with cfg (so cfg.Shrinks bounds the shrink; gen.Defaults gives 500),
+// replays the shrunk tape to recover its failure, and is the failure as a
+// paste-able test (FormatTest for a Diverged) followed by gen.Report's
+// text, whose last line is the shrunk tape's replay call. It is None when
+// the model held; a law asserts it equals option.None so the
+// assert prints the text.
+func FirstDivergence[S any, A, V comparable](m Model[S, A, V], stage func() Stage[A, V], steps int, cfg gen.Config, showAct func(a A) string, showVal func(v V) string) option.Option[string] {
+	modelFirstRunOf(m, stage, steps, []temporal.Formula[V]{}, cfg, showAct, showVal).text
+}
+
+// FirstDivergenceAnd is FirstDivergence over AgreesAnd: the formulas are
+// stepped over every observation and closed with temporal.Idle, and a
+// TemporalBreach is reported with its acts, formula index and verdict.
+func FirstDivergenceAnd[S any, A, V comparable](m Model[S, A, V], stage func() Stage[A, V], steps int, formulas []temporal.Formula[V], cfg gen.Config, showAct func(a A) string, showVal func(v V) string) option.Option[string] {
+	modelFirstRunOf(m, stage, steps, formulas, cfg, showAct, showVal).text
+}
+
+// modelFirstRun is one FirstDivergence run: gen's outcome, the shrunk
+// Diverged when the failure was one, and the text FirstDivergence returns.
+type modelFirstRun[A, V] {
+	outcome  gen.Outcome,
+	diverged option.Option[Diverged[A, V]],
+	text     option.Option[string],
+}
+
+func modelFirstRunOf[S any, A, V comparable](m Model[S, A, V], stage func() Stage[A, V], steps int, formulas []temporal.Formula[V], cfg gen.Config, showAct func(a A) string, showVal func(v V) string) modelFirstRun[A, V] {
+	let failed = sync.NewRef[string]("")
+	let found = sync.NewRef[option.Option[Diverged[A, V]]](option.None)
+	let body = func() bool fails gen.Rejected needs gen.Draws {
+		failed.Set("")
+		found.Set(option.None)
+		runModel(m, stage(), steps, formulas, temporal.Idle) catch {
+		case Diverged[A, V] as d:
+			found.Set(option.Some[Diverged[A, V]]{Value: d})
+			failed.Set(FormatTest("FirstDivergence", "stage()", d, showAct, showVal))
+			return false
+		case TemporalBreach[A, V] as b:
+			failed.Set(modelBreachText(b, showAct, showVal))
+			return false
+		case Refused as r:
+			failed.Set("refused: \(r.Why)")
+			return false
+		}
+		true
+	}
+	let outcome = gen.Check(cfg, body)
+	match outcome {
+	case gen.Held:
+		modelFirstRun[A, V]{outcome: outcome, diverged: option.None, text: option.None}
+	case gen.GaveUp:
+		modelFirstRun[A, V]{outcome: outcome, diverged: option.None, text: option.Some[string]{Value: gen.Report(outcome)}}
+	case gen.Refuted as r:
+		let _ = gen.Replay(r.Shrunk.Tape, body)
+		modelFirstRun[A, V]{outcome: outcome, diverged: found.Get(), text: option.Some[string]{Value: failed.Get() + "\n" + gen.Report(outcome)}}
+	}
+}
+
+// modelBreachText names a TemporalBreach: the formula, its verdict, the
+// acts played and the last observation.
+func modelBreachText[A, V](b TemporalBreach[A, V], showAct func(a A) string, showVal func(v V) string) string {
+	let mut acts = []string{}
+	for a in b.Acts {
+		acts = acts.Append(showAct(a))
+	}
+	let verdict = match b.Verdict {
+	case temporal.Holds:
+		"holds"
+	case temporal.Violated as v:
+		"violated at step \(v.Step)"
+	case temporal.Open as o:
+		"open, pending \(strings.Join(o.Pending, ", "))"
+	}
+	"temporal formula \(b.FormulaIndex) \(verdict) after acts [\(strings.Join(acts, ", "))], last \(showVal(b.Last))"
+}
+
 type probeMachine {
 	next      [][]int,
 	offered   [][]int,
@@ -366,6 +442,97 @@ law DivergenceIsFoundAndReplays(specSeed int, bugState int, bugAct int, transien
 	case option.None:
 		!expectedReachable
 	}
+}
+
+// modelProbeActs replays tape t of a probe run and is the acts of the
+// Diverged it ends in (empty when it ends in none).
+func modelProbeActs(pm probeMachine, steps int, t gen.Tape) []int {
+	let acts = sync.NewRef([]int{})
+	let _ = gen.Replay(t, modelProbeBody(pm, steps, acts))
+	acts.Get()
+}
+
+func modelProbeBody(pm probeMachine, steps int, acts sync.Ref[[]int]) func() bool fails gen.Rejected needs gen.Draws {
+	func() bool fails gen.Rejected needs gen.Draws {
+		Agrees(probeModelOf(pm), newProbeStage(pm), steps) catch {
+		case Diverged[int, int] as d:
+			acts.Set(d.Acts)
+			return false
+		case Refused:
+			return false
+		}
+		true
+	}
+}
+
+// FirstDivergenceIsShrunkAndReplays: over generated probe machines,
+// FirstDivergence is None on a stage with no bug and on one whose bug no
+// run of steps reaches; with a reachable planted bug it is Some, its
+// shrunk acts end at the bug's (state, act), are no longer than the
+// unshrunk Diverged's, are a tape gen.Shrink cannot shorten again, replay
+// with testing.Play on a fresh stage to a divergence at the last step, and
+// the text is the paste-able test followed by gen's report and replay.
+law FirstDivergenceIsShrunkAndReplays(specSeed int, bugState int, bugAct int) {
+	let steps = 6
+	let cfg = gen.Config{..gen.Defaults(), Seed: uint64(modPos(specSeed, 100) + 1)}
+	let show = func(v int) string { "\(v)" }
+	let cleanPM = makeProbeMachine(specSeed, bugState, bugAct, false, false)
+	if FirstDivergence(probeModelOf(cleanPM), func() Stage[int, int] { newProbeStage(cleanPM) }, steps, cfg, show, show) != option.None {
+		return false
+	}
+	let pm = makeProbeMachine(specSeed, bugState, bugAct, true, false)
+	let stage = func() Stage[int, int] { newProbeStage(pm) }
+	let run = modelFirstRunOf(probeModelOf(pm), stage, steps, []temporal.Formula[int]{}, cfg, show, show)
+	if FirstDivergence(probeModelOf(pm), stage, steps, cfg, show, show) != run.text {
+		return false
+	}
+	let r = match run.outcome {
+	case gen.Held:
+		return !bfsFindsDivergence(pm, steps) && run.text == option.None
+	case gen.GaveUp:
+		return false
+	case gen.Refuted as r:
+		r
+	}
+	let d = match run.diverged {
+	case option.Some[Diverged[int, int]] as d:
+		d.Value
+	case option.None:
+		return false
+	}
+	let text = match run.text {
+	case option.Some[string] as t:
+		t.Value
+	case option.None:
+		return false
+	}
+	let acts = d.Acts
+	let mut s = 0
+	let mut played = []Step[int]{}
+	for i, a in acts {
+		played = played.Append(Do[int]{Act: a})
+		if i < acts.Len()-1 {
+			s = probeStep(pm, s, a)
+		}
+	}
+	let endsAtBug = acts.Len() > 0 && s == pm.bugState && acts[acts.Len()-1] == pm.bugAct
+	let found = modelProbeActs(pm, steps, r.Found.Tape)
+	let (again, _) = gen.Shrink(cfg, r.Shrunk.Tape, modelProbeBody(pm, steps, sync.NewRef([]int{})))
+	let got = Play(stage(), played) catch {
+	case Refused:
+		return false
+	}
+	let mut want = 0
+	let mut agreeBefore = true
+	for i, a in acts {
+		want = probeStep(pm, want, a)
+		if i < acts.Len()-1 && got[i] != want {
+			agreeBefore = false
+		}
+	}
+	let divergesLast = got.Len() == acts.Len() && agreeBefore && got[acts.Len()-1] != want
+	let formatted = strings.HasPrefix(text, FormatTest("FirstDivergence", "stage()", d, show, show)+"\n") && strings.HasSuffix(text, "\treplay: "+gen.ReplayText(r.Shrunk.Tape))
+	endsAtBug && acts.Len() <= found.Len() && again.Draws == r.Shrunk.Tape.Draws && divergesLast && formatted
 }
 
 func newOrderStage(log sync.Ref[[]string]) Stage[int, int] {

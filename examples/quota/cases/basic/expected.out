@@ -15,3 +15,4 @@ refused r1: 0.00 GB is not a size to move
 logs -50.01 GB
 refused: no volume cache
 pool -100.00 GB, home 150.01 GB, logs -50.01 GB, media 0.00 GB
+refused: home is open already
