@@ -127,7 +127,7 @@ func settle[F](s mut stack[F], base int) {
 // Set's cell its end goes to (set: a Set's member), -1 for none. ctx is
 // its context word, the machine's while it runs (swapIn): a fiber starts
 // with its starter's chain (newFiber), as the native route's task does.
-type fiber { id int, st stack[frame], r Result, done bool, sched bool, stopAt int, slots []V, slotGens []int, exits []V, exitFrames []int, cell int, set bool, ctx V, secondaries int, firstAction bool, defectSite string, siteSet bool, body V, memberID int }
+type fiber { id int, st stack[frame], r Result, done bool, sched bool, stopAt int, slots []V, slotGens []int, exits []V, exitFrames []int, cell int, set bool, ctx V, secondaries int, firstAction bool, defectSite string, siteSet bool, body V, memberID int, tf int, tfAt int }
 
 func thenOf(k int) then { then{k: k, fn: -1, c: -1, acc: []V{}, args: []V{}, name: "", msg: "", baseSec: 0, baseFirst: false, baseSiteSet: false, baseSite: "", taskSite: "", setMember: 0, setPhase: 0} }
 
@@ -179,7 +179,7 @@ func pastBound(m mut Machine, fn int) bool {
 // newFiber is a fiber that calls fi on args.
 func newFiber(m mut Machine, fi int, args []V, sched bool) fiber {
 	m.fibers = m.fibers + 1
-	let fb = fiber{id: m.fibers, st: stack[frame]{at: []frame{}, top: 0, spill: []frame{}}, r: noResult(), done: false, sched: sched, stopAt: 0, slots: []V{}, slotGens: []int{}, exits: []V{}, exitFrames: []int{}, cell: -1, set: false, ctx: m.ctx, secondaries: 0, firstAction: false, defectSite: "", siteSet: false, body: unit(), memberID: 0}
+	let fb = fiber{id: m.fibers, st: stack[frame]{at: []frame{}, top: 0, spill: []frame{}}, r: noResult(), done: false, sched: sched, stopAt: 0, slots: []V{}, slotGens: []int{}, exits: []V{}, exitFrames: []int{}, cell: -1, set: false, ctx: m.ctx, secondaries: 0, firstAction: false, defectSite: "", siteSet: false, body: unit(), memberID: 0, tf: -1, tfAt: 0}
 	if pastBound(m, fi) {
 		return fiber{..fb, r: defect(depthRefused()), done: true}
 	}
@@ -631,7 +631,10 @@ func schedule(m mut Machine) option.Option[(string, []V)] {
 				stopAll(m)
 				return option.None
 			}
-			if fb.cell >= 0 {
+			if fb.tf >= 0 {
+				m.ended = m.ended.Append(fb)
+				tasksTransformEnd(m, fb)
+			} else if fb.cell >= 0 {
 				let restarted = fiberFinishEnd(m, &fb)
 				if restarted {
 					m.queue = []fiber{fb}.Concat(m.queue)
@@ -660,7 +663,9 @@ func schedule(m mut Machine) option.Option[(string, []V)] {
 				m.queue = m.queue.Append(fb)
 				m.Waited = m.Waited + 1
 				m.idle = if m.waited && !m.moved && m.Steps == s0 { m.idle + 1 } else { 0 }
-				if m.idle >= m.queue.Len() {
+				if m.idle >= m.queue.Len() && timelineWake(m) {
+					m.idle = 0
+				} else if m.idle >= m.queue.Len() {
 					m.end = defect(asleep)
 					m.queue = []fiber{}
 					return option.None
@@ -802,7 +807,7 @@ func fiberFinishEnd(m mut Machine, fb mut fiber) bool {
 
 // waits is whether the extern name can wait on a scheduled fiber.
 func waits(name string) bool {
-	name == "ergo_task_join" || name == "ergo_set_join" || name == "ergo_queue_push" || name == "ergo_queue_pop" || name == "ergo_script_call" || name == "ergo_script_wait_call"
+	name == "ergo_task_join" || name == "ergo_set_join" || name == "ergo_timeline_wait" || name == "ergo_queue_push" || name == "ergo_queue_pop" || name == "ergo_script_call" || name == "ergo_script_wait_call"
 }
 
 // waitOn is whether the extern name on args waits: rParked (Fail the
@@ -811,6 +816,9 @@ func waits(name string) bool {
 func waitOn(m mut Machine, name string, args []V, ticket int) Result fails Defect {
 	if name == "ergo_script_call" || name == "ergo_script_wait_call" {
 		return try scriptWaitOn(m, name, args, ticket)
+	}
+	if name == "ergo_timeline_wait" {
+		return timelineWaitOn(m, args, ticket)
 	}
 	let parked = func(t int) Result { Result{..kindOnly(rParked), Fail: t} }
 	let c = try handleRefCell(m, args[0], name)

@@ -791,3 +791,147 @@ law InterpContainsFiberDefectWithZeroRCLeak(depth uint8, policy uint8) {
 	assert mb.stackSlots == 0
 	true
 }
+
+// tasksTransform is a tasks.Transform run on the run queue: its ticket
+// (the starter's kRetry, a state in sent), the function and its inputs,
+// the limit, the next input to start, how many calls run, the values by
+// input, and the first failure or defect (rNone while none).
+type tasksTransform { ticket int, f V, xs []V, limit int, next int, live int, got []V, end Result }
+
+// tasksTransformOn is ergo_tasks_transform(descA, descB, xs, limit, f) on
+// a scheduled fiber, as rt.MapSpan runs it: up to limit calls at once,
+// each on a fiber of its own, a new one started as one ends; the first
+// failure or defect stops the rest, and once every call has ended the
+// result is (0, values in the order of xs, _), the failure's (tag, _, e),
+// or the defect. rParked (Fail the ticket) while calls run.
+func tasksTransformOn(m mut Machine, a []V, ticket int) Result {
+	if ticket >= 0 {
+		if m.sent[ticket] == sentWaiting {
+			return Result{..kindOnly(rParked), Fail: ticket}
+		}
+		let mut s = m.transforms[0]
+		for x in m.transforms {
+			if x.ticket == ticket {
+				s = x
+			}
+		}
+		if s.end.Kind == RDefect {
+			return defect(s.end.Msg)
+		}
+		if s.end.Kind == RFail {
+			return valueOf(V{..unit(), Xs: []V{IntV(s.end.Fail + 1), V{..unit(), Xs: []V{}}, s.end.V}})
+		}
+		return valueOf(V{..unit(), Xs: []V{IntV(0), V{..unit(), Xs: s.got}, unit()}})
+	}
+	if a[3].N < 1 {
+		return defect(transformLimit(a[3].N))
+	}
+	let xs = xsOf(a[2])
+	if xs.Len() == 0 {
+		return valueOf(V{..unit(), Xs: []V{IntV(0), V{..unit(), Xs: []V{}}, unit()}})
+	}
+	let t = m.sent.Len()
+	m.sent = m.sent.Append(sentWaiting)
+	let mut got = []V{}
+	for _ in 0..xs.Len() {
+		got = got.Append(unit())
+	}
+	let id = m.transforms.Len()
+	m.transforms = m.transforms.Append(tasksTransform{ticket: t, f: a[4], xs: xs, limit: a[3].N, next: 0, live: 0, got: got, end: noResult()})
+	for m.transforms[id].next < xs.Len() && m.transforms[id].live < a[3].N && m.transforms[id].end.Kind == rNone {
+		tasksTransformStart(m, id)
+	}
+	m.moved = true
+	if m.sent[t] == sentWaiting { Result{..kindOnly(rParked), Fail: t} } else { tasksTransformOn(m, a, t) }
+}
+
+// tasksTransformStart starts the next call of transform id on a fiber at
+// the queue's tail.
+func tasksTransformStart(m mut Machine, id int) {
+	let s = m.transforms[id]
+	let i = s.next
+	m.transforms[id] = tasksTransform{..s, next: i + 1, live: s.live + 1}
+	let n = m.queue.Len()
+	let _ = spawn(m, s.f.N, xsOf(s.f).Concat([]V{s.xs[i]}))
+	if m.queue.Len() == n {
+		let e = m.ended.Len() - 1
+		m.ended[e] = fiber{..m.ended[e], tf: id, tfAt: i}
+		tasksTransformEnd(m, m.ended[e])
+	} else {
+		m.queue[n] = fiber{..m.queue[n], tf: id, tfAt: i}
+	}
+}
+
+// tasksTransformEnd takes the end of call fb of its transform: its value,
+// or the first failure or defect, which stops the calls still running.
+// It starts the next call while none failed, and wakes the starter once
+// the last has ended.
+func tasksTransformEnd(m mut Machine, fb fiber) {
+	let id = fb.tf
+	let mut s = m.transforms[id]
+	s = tasksTransform{..s, live: s.live - 1}
+	if fb.r.Kind == RValue {
+		let mut got = s.got
+		got[fb.tfAt] = fb.r.V
+		s = tasksTransform{..s, got: got}
+	} else if s.end.Kind == rNone && !(fb.r.Kind == RDefect && fb.r.Msg == stopped) {
+		s = tasksTransform{..s, end: fb.r}
+		for i in 0..m.queue.Len() {
+			let f = m.queue[i]
+			if f.tf == id && f.stopAt == 0 {
+				m.queue[i] = fiber{..f, stopAt: f.st.top}
+			}
+		}
+	}
+	m.transforms[id] = s
+	if s.end.Kind == rNone && s.next < s.xs.Len() {
+		tasksTransformStart(m, id)
+	} else if s.live == 0 {
+		m.sent[s.ticket] = sentTaken
+	}
+}
+
+// tasksTransformLawProgram builds Main(xs, limit): Transform over xs at
+// limit, each call sleeping 1ns on a virtual timeline, giving the time
+// passed (the Reading's Mono) once it returns.
+func tasksTransformLawProgram() mir.Program {
+	let mut t = mir.NewTable()
+	let lineTy = mir.Handle(&t, "timeline", mir.TUnit)
+	let xsTy = mir.SliceOf(&t, mir.TInt)
+	let fTy = mir.FuncOf(&t, []int{mir.TInt}, mir.TInt, false)
+	let resTy = mir.TupleOf(&t, []int{mir.TInt, xsTy, mir.TUnit})
+	let readTy = mir.TupleOf(&t, []int{mir.TInt, mir.TInt, mir.TInt})
+	let slow = mir.NewFunc("slow", 2, []int{lineTy, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		tasksIns(mir.OConst, 2, -1, -1, -1, 1, []int{}),
+		tasksExt("ergo_timeline_wait", -1, []int{0, 2}),
+		tasksIns(mir.ORet, -1, 1, -1, -1, 0, []int{}),
+	}, 0)
+	let main = mir.NewFunc("Main", 2, []int{xsTy, mir.TInt, mir.TInt, lineTy, fTy, mir.TInt, resTy, readTy, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		tasksIns(mir.OConst, 2, -1, -1, -1, 0, []int{}),
+		tasksExt("ergo_vtimeline_new", 3, []int{2, 2}),
+		tasksIns(mir.OClosure, 4, 0, -1, -1, 0, []int{3}),
+		tasksIns(mir.OTypeDesc, 5, -1, -1, -1, mir.TInt, []int{}),
+		tasksExt("ergo_tasks_transform", 6, []int{5, 5, 0, 1, 4}),
+		tasksExt("ergo_timeline_read", 7, []int{3}),
+		tasksIns(mir.OField, 8, 7, 2, -1, 0, []int{}),
+		tasksIns(mir.ORet, -1, 8, -1, -1, 0, []int{}),
+	}, 0)
+	mir.Program{Types: t, Funcs: []mir.Func{slow, main}, Strs: []string{}, Entry: 1, Globals: []int{}, Inits: []int{}}
+}
+
+// TransformRunsLimitAtOnce: Transform on the run queue runs up to limit
+// calls at once, as rt.MapSpan does: n calls that each sleep 1ns on a
+// virtual timeline take ceil(n/limit) ns, not n. Mutant
+// interp-transform-runs-one-at-a-time.
+law TransformRunsLimitAtOnce(n uint8, limit uint8) {
+	let k = 1 + int(n%6)
+	let l = 1 + int(limit%4)
+	let mut xs = []V{}
+	for i in 0..k {
+		xs = xs.Append(IntV(i))
+	}
+	let prog = tasksTransformLawProgram()
+	let mut m = New(prog, 100000)
+	let r = Call(&m, prog.Entry, []V{V{..unit(), Xs: xs}, IntV(l)})
+	r.Kind == RValue && r.V.N == (k+l-1)/l
+}
