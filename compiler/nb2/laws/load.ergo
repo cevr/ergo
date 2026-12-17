@@ -95,7 +95,13 @@ func ResolveStdDir(explicit string, workDir string) string needs fs.Files {
 	""
 }
 
-func canonicalPath(dir string, stdDir string) string needs fs.Files {
+// PackageName is the import path of the package in folder dir, with std
+// at stdDir: the std-relative path for a folder under stdDir ("prelude"
+// for stdDir itself), else the module path and the folder's place in its
+// module, else the folder's name. LoadPackages names each loaded folder by
+// it and TargetOf names the target by it, so a target selects its package
+// however std is reached.
+func PackageName(dir string, stdDir string) string needs fs.Files {
 	let cleanDir = filepath.Clean(dir)
 	if stdDir != "" {
 		let cleanStd = filepath.Clean(stdDir)
@@ -119,6 +125,76 @@ func canonicalPath(dir string, stdDir string) string needs fs.Files {
 	case option.None:
 		return filepath.Base(cleanDir)
 	}
+}
+
+// TargetOf is the name of the package at target (a folder relative to
+// workDir) in l: the name LoadPackages gave it, which ergo-nb2 test judges.
+func TargetOf(l Loaded, workDir string, target string) string needs fs.Files {
+	let dir = filepath.Clean(filepath.AbsFrom(filepath.Clean(workDir), target))
+	PackageName(dir, l.StdDir)
+}
+
+// TargetOfNamesTheLoadedPackage: for a std-relative package path, the
+// target's name is the name of a package LoadPackages loaded, whether std is
+// found at its real path or named by a path that is not its prefix (an
+// ERGO_STD symlink); a target named by its module path selects no case.
+law TargetOfNamesTheLoadedPackage(pick int where 0 <= pick && pick < 6) {
+	let rels = []string{"supervise", "tasks/set", "io/a/b"}
+	let rel = rels[pick%3]
+	let linked = pick >= 3
+	let mem = fstest.NewMemory()
+	if !MountFixtureStd(mem) {
+		return false
+	}
+	if linked && !loadMirrorStd(mem, "/link") {
+		return false
+	}
+	mem.MkdirAll("/std/" + rel) catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/std/"+rel+"/p.ergo", "func One() int { 1 }\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let target = "./" + rel
+	let stdDir = if linked { "/link" } else { "" }
+	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		LoadPackages("/std", stdDir, []string{target}) catch {
+		case LoadError:
+			return false
+		}
+	}
+	let name = with context { fs.Files: mem } {
+		TargetOf(loaded, "/std", target)
+	}
+	let mut held = false
+	for dep in loaded.Program.Loaded {
+		if dep.Path == name {
+			held = true
+		}
+	}
+	held && slices.Contains(loaded.Targets, name)
+}
+
+// loadMirrorStd copies the fixture std's files from /std to root, the
+// folder an ERGO_STD symlink names.
+func loadMirrorStd(mem fstest.Memory, root string) bool {
+	mem.MkdirAll(root + "/strconv") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	for rel in []string{"ergo.mod", "builtin.ergo", "prelude.ergo", "strconv/strconv.ergo", "native.externs"} {
+		let text = mem.ReadFile("/std/" + rel) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		mem.WriteFile(root+"/"+rel, text) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	true
 }
 
 func readSourceFile(fp string) modcheck.Source fails LoadError needs fs.Files {
@@ -190,7 +266,7 @@ func LoadPackages(workDir string, stdDir0 string, targets []string) Loaded fails
 	let mut seenPath = Map[string, bool]{}
 	let mut pkgs = []modcheck.Pkg{}
 	for d in dirs {
-		let p = canonicalPath(d, stdDir)
+		let p = PackageName(d, stdDir)
 		if seenPath.Get(p) != option.None {
 			continue
 		}

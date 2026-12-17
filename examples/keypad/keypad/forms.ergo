@@ -16,9 +16,7 @@ type Forms {
 type NoSuchForm { Name string }
 
 // EveryFormOpens is the law EveryFormOpens of the Forms in the context, as
-// a function: ergo test does not run a law of an imported operation type
-// against another package's provider yet, so package memory's test calls
-// it.
+// a function.
 func EveryFormOpens() bool needs Forms {
 	for n in Forms.Names() {
 		let specs = Forms.Form(n) catch {

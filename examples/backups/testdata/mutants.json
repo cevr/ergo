@@ -1,0 +1,101 @@
+{
+  "about": "backups' mutant ledger: the aggregate's plan, rejections and total Evolve, the keeper saga's deadline and endings, the memory store against the reference, and the usage view's sizes.",
+  "mutants": [
+    {
+      "name": "backups-evolve-counts-a-file-once",
+      "origin": "wf10/TESTS-EXAMPLES-BACKUPS-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/backups/backup/decide.ergo",
+      "decl": "Evolve",
+      "from": "Files: o.S.Files + i.Count}}",
+      "to": "Files: o.S.Files + 1}}",
+      "rule": "A file added counts its copies in the backup's files: an accepted plan replays to an open backup whose files are the sum of the counts (law PlacingRecordsALineEach).",
+      "killers": [
+        "examples/backups/backup:law:PlacingRecordsALineEach"
+      ]
+    },
+    {
+      "name": "backups-evolve-misfit-resets",
+      "origin": "wf10/TESTS-EXAMPLES-BACKUPS-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/backups/backup/decide.ergo",
+      "decl": "Evolve",
+      "from": "\tcase (_, _):\n\t\ts\n",
+      "to": "\tcase (_, _):\n\t\tAbsent\n",
+      "rule": "Evolve is total: an event the state cannot follow leaves the state as it is (law EvolveIsTotal).",
+      "killers": [
+        "examples/backups/backup:law:EvolveIsTotal"
+      ]
+    },
+    {
+      "name": "backups-plan-without-files-accepted",
+      "origin": "wf10/TESTS-EXAMPLES-BACKUPS-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/backups/backup/decide.ergo",
+      "decl": "planned",
+      "from": "if p.Files.Len() == 0 {",
+      "to": "if p.Files.Len() < 0 {",
+      "rule": "A plan with no file is refused with InvalidFile \"a backup needs a file\" (test RejectionsNameTheRule).",
+      "killers": [
+        "examples/backups/backup:RejectionsNameTheRule"
+      ]
+    },
+    {
+      "name": "backups-saga-deadline-off-by-one",
+      "origin": "wf10/TESTS-EXAMPLES-BACKUPS-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/backups/keeper/saga.ergo",
+      "decl": "Step",
+      "from": "if t.Now < w.Due {",
+      "to": "if t.Now <= w.Due {",
+      "rule": "A saga waiting for its data aborts at its deadline, not a minute after (law AnUnstoredBackupIsAbortedAtItsDeadline).",
+      "killers": [
+        "examples/backups/keeper:law:AnUnstoredBackupIsAbortedAtItsDeadline"
+      ]
+    },
+    {
+      "name": "backups-saga-abort-ignored-while-waiting",
+      "origin": "wf10/TESTS-EXAMPLES-BACKUPS-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/backups/keeper/saga.ergo",
+      "decl": "Step",
+      "from": "\t\tcase backup.Aborted:\n\t\t\tmachines.Done[Reaction]{Output: Nothing}",
+      "to": "\t\tcase backup.Aborted:\n\t\t\tmachines.Ignore",
+      "rule": "The abort of its backup ends a saga waiting for its data, with nothing sent (law AnAbortedBackupEndsItsSaga).",
+      "killers": [
+        "examples/backups/keeper:law:AnAbortedBackupEndsItsSaga"
+      ]
+    },
+    {
+      "name": "backups-saga-verify-never-ends",
+      "origin": "wf10/TESTS-EXAMPLES-BACKUPS-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/backups/keeper/saga.ergo",
+      "decl": "Step",
+      "from": "\t\tcase backup.Verified, backup.Aborted:\n\t\t\tmachines.Done[Reaction]{Output: Nothing}\n\t\tcase backup.Planned, backup.FileAdded, backup.Stored:",
+      "to": "\t\tcase backup.Aborted:\n\t\t\tmachines.Done[Reaction]{Output: Nothing}\n\t\tcase backup.Verified, backup.Planned, backup.FileAdded, backup.Stored:",
+      "rule": "The verify a saga asked for ends it, so after every deadline no saga is left running (law EveryBackupSettlesHolds).",
+      "killers": [
+        "examples/backups/keeper:law:EveryBackupSettlesHolds"
+      ]
+    },
+    {
+      "name": "backups-log-snapshot-not-evolved",
+      "origin": "wf10/TESTS-EXAMPLES-BACKUPS-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/backups/memory/log.ergo",
+      "decl": "Send",
+      "from": "\t\tstates[id] = next\n",
+      "to": "\t\tstates[id] = s\n",
+      "rule": "A Log's snapshot of a backup is what its history replays to, so it decides as the reference does (law TheStoreAgreesWithTheReference).",
+      "killers": [
+        "examples/backups/memory:law:TheStoreAgreesWithTheReference"
+      ]
+    },
+    {
+      "name": "backups-gb-pads-only-zero",
+      "origin": "wf10/TESTS-EXAMPLES-BACKUPS-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/backups/usage/usage.ergo",
+      "decl": "GB",
+      "from": "let pad = if rest < 10 {",
+      "to": "let pad = if rest < 1 {",
+      "rule": "GB writes every size with two decimals: 5 is \"0.05\" (law GBHasTwoDecimals).",
+      "killers": [
+        "examples/backups/usage:law:GBHasTwoDecimals"
+      ]
+    }
+  ]
+}

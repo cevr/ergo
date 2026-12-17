@@ -1,16 +1,23 @@
 #!/bin/sh
-# native-green.sh [OUT]: holds the examples listed in
+# native-green.sh [--platform OS/ARCH] [OUT]: holds the examples listed in
 # scripts/examples/native-green.txt equal to the Go route (bin/ergo run).
 # When OUT is omitted, creates a mktemp -d scratch directory and removes it
 # on exit.
-# Builds ergo-nb2 once with the tree's bin/ergo, builds each listed
-# (example, command) natively with ERGO_STD=std, runs each listed row
+# Builds ergo-nb2 once (compiler/cmd/ergo for --platform) with the tree's
+# bin/ergo, builds each listed (example, command) natively with ERGO_STD=std,
+# runs each listed row
 # natively and on the Go route, and prints
 # "ok EXAMPLE ARGS" when stdout, stderr and the exit code are equal, or
 # "FAIL EXAMPLE ARGS: <what differs>" otherwise. Exits 1 on any FAIL.
 # A run is stopped only when it hangs: after NATIVE_GREEN_HANG seconds
 # (default 900), and a stopped run on either side is a FAIL that says so,
 # never an equal pair.
+#
+# With --platform linux/arm64 each example is built for linux/arm64 with
+# compiler/cmd/ergo (ergo-nb2 build has no --platform yet) and the native
+# side runs as qemu-aarch64 BINARY; without qemu-aarch64 on PATH the script
+# prints "native-green: --platform linux/arm64 needs qemu-aarch64" and exits
+# 2. The Go route stays on the host.
 #
 # --self-test runs no build and feeds the comparison function through two
 # tiny stub scripts in a mktemp directory that it removes before exiting.
@@ -20,6 +27,8 @@
 #   - comparison comparing lengths only (same-length byte diff must FAIL)
 #   - comparison missing a trailing byte on stdout (1 byte shorter must FAIL)
 #   - two stopped runs read as equal (exit 124 on both sides must FAIL)
+#   - the wrapper swallowing the exit status (with --platform linux/arm64
+#     the qemu wrapper must keep the binary's stdout, stderr and exit code)
 #   - omitting OUT creates and removes its mktemp scratch dir, and
 #     scripts/land/reach.tsv invokes sh scripts/examples/native-green.sh
 # Run from the repository root.
@@ -240,6 +249,30 @@ run_self_test() {
 		return 1
 	fi
 
+	# (viii) --platform linux/arm64 passes the platform to the native build
+	# and runs the binary through qemu-aarch64 keeping its stdout, stderr and
+	# exit status (kills the wrapper swallowing the exit status)
+	st_root2="$st_dir/root2"
+	st_tmp2="$st_dir/tmp2"
+	st_qbin="$st_dir/qbin"
+	mkdir -p "$st_root2/bin" "$st_root2/compiler" "$st_root2/std" "$st_root2/examples/stubex" "$st_root2/scripts/examples" "$st_tmp2" "$st_qbin"
+	printf 'stubex\tstubcmd\t\t-\n' >"$st_root2/scripts/examples/native-green.txt"
+	st_nat_bin="$st_dir/platform-nat.sh"
+	printf '#!/bin/sh\nprintf "hello\\n"\nprintf "warn\\n" >&2\nexit 3\n' >"$st_nat_bin"
+	st_builder="$st_dir/platform-builder.sh"
+	printf '#!/bin/sh\nif [ "${1:-}" != "build" ]; then exit 1; fi\nshift\nst_out=""\nst_plat=""\nwhile [ "$#" -gt 0 ]; do\n\tcase "$1" in\n\t\t-o) st_out=$2; shift 2 ;;\n\t\t--platform) st_plat=$2; shift 2 ;;\n\t\t*) shift ;;\n\tesac\ndone\n[ "$st_plat" = "linux/arm64" ] || { printf "missing --platform linux/arm64\\n" >&2; exit 2; }\ncp "%s" "$st_out"\nchmod +x "$st_out"\nexit 0\n' "$st_nat_bin" >"$st_builder"
+	printf '#!/bin/sh\nif [ "${1:-}" = "build" ]; then\n\tcp "%s" "$3"\n\tchmod +x "$3"\n\texit 0\nfi\nif [ "${1:-}" = "run" ]; then\n\tprintf "hello\\n"\n\tprintf "warn\\n" >&2\n\texit 3\nfi\nexit 1\n' "$st_builder" >"$st_root2/bin/ergo"
+	printf '#!/bin/sh\nexec "$@"\n' >"$st_qbin/qemu-aarch64"
+	chmod +x "$st_nat_bin" "$st_builder" "$st_root2/bin/ergo" "$st_qbin/qemu-aarch64"
+	set +e
+	st_out=$(cd "$st_root2" && PATH="$st_qbin:$PATH" TMPDIR="$st_tmp2" sh "$st_self" --platform linux/arm64 2>"$st_dir/stub2.err")
+	st_rc=$?
+	set -e
+	if [ "$st_rc" -ne 0 ] || ! printf '%s\n' "$st_out" | grep -q '^ok stubex$'; then
+		printf 'self-test (viii) failed: stub rc=%s out=%s err=%s\n' "$st_rc" "$st_out" "$(cat "$st_dir/stub2.err")" >&2
+		return 1
+	fi
+
 	rm -rf "$st_dir"
 	trap - EXIT INT TERM
 	printf 'self-test ok\n'
@@ -258,16 +291,43 @@ if [ "${1:-}" = "--self-test" ]; then
 	exit $?
 fi
 
-if [ "$#" -eq 0 ]; then
+out=""
+platform=""
+while [ "$#" -gt 0 ]; do
+	case $1 in
+		--platform)
+			if [ "$#" -lt 2 ] || [ -z "$2" ]; then
+				printf 'usage: native-green.sh [--self-test | [--platform OS/ARCH] [OUT]]\n' >&2
+				exit 2
+			fi
+			platform=$2
+			shift 2
+			;;
+		-*)
+			printf 'usage: native-green.sh [--self-test | [--platform OS/ARCH] [OUT]]\n' >&2
+			exit 2
+			;;
+		*)
+			if [ -n "$out" ] || [ -z "$1" ]; then
+				printf 'usage: native-green.sh [--self-test | [--platform OS/ARCH] [OUT]]\n' >&2
+				exit 2
+			fi
+			out=$1
+			shift
+			;;
+	esac
+done
+
+if [ "$platform" = "linux/arm64" ] && ! command -v qemu-aarch64 >/dev/null 2>&1; then
+	printf 'native-green: --platform linux/arm64 needs qemu-aarch64\n' >&2
+	exit 2
+fi
+
+if [ -z "$out" ]; then
 	out=$(mktemp -d "${TMPDIR:-/tmp}/ergo-native-green.XXXXXX")
 	trap 'rm -rf "$out"' EXIT
 	trap 'exit 130' INT
 	trap 'exit 143' TERM
-elif [ "$#" -eq 1 ] && [ -n "$1" ]; then
-	out=$1
-else
-	printf 'usage: native-green.sh [--self-test | OUT]\n' >&2
-	exit 2
 fi
 
 root=$(pwd)
@@ -281,7 +341,13 @@ ergo="$root/bin/ergo"
 
 mkdir -p "$out/run"
 
-(cd "$root/compiler" && "$ergo" build -o "$out/ergo-nb2" ./cmd/ergo-nb2) >&2
+native_builder="$out/ergo-nb2"
+if [ -n "$platform" ]; then
+	native_builder="$out/ergo-self"
+	(cd "$root/compiler" && "$ergo" build -o "$native_builder" ./cmd/ergo) >&2
+else
+	(cd "$root/compiler" && "$ergo" build -o "$native_builder" ./cmd/ergo-nb2) >&2
+fi
 
 tab=$(printf '\t')
 seen_builds=" "
@@ -339,7 +405,11 @@ while IFS= read -r line || [ -n "$line" ]; do
 			seen_builds="$seen_builds$pair "
 			build_log="$out/build.$ex.$cmd.err"
 			set +e
-			(cd "$root/examples/$ex" && ERGO_STD="$root/std" "$out/ergo-nb2" build -o "$nat_bin" "./cmd/$cmd") >"$build_log" 2>&1
+			if [ -n "$platform" ]; then
+				(cd "$root/examples/$ex" && ERGO_STD="$root/std" "$native_builder" build --platform "$platform" -o "$nat_bin" "./cmd/$cmd") >"$build_log" 2>&1
+			else
+				(cd "$root/examples/$ex" && ERGO_STD="$root/std" "$native_builder" build -o "$nat_bin" "./cmd/$cmd") >"$build_log" 2>&1
+			fi
 			brc=$?
 			set -e
 			if [ "$brc" -ne 0 ]; then
@@ -356,7 +426,15 @@ while IFS= read -r line || [ -n "$line" ]; do
 		*" $pair "*) continue ;;
 	esac
 
-	if ! compare_run "$ex" "$args" "$stdin" "$root/examples/$ex" "$nat_bin" "$ergo" "./cmd/$cmd" "$in_file" "$out/run"; then
+	nat_cmd="$nat_bin"
+	if [ "$platform" = "linux/arm64" ]; then
+		nat_cmd="$out/run/$ex.$cmd.qemu"
+		nat_esc=$(printf '%s' "$nat_bin" | sed 's/[\\"$`]/\\&/g')
+		printf '#!/bin/sh\nexec qemu-aarch64 "%s" "$@"\n' "$nat_esc" >"$nat_cmd"
+		chmod +x "$nat_cmd"
+	fi
+
+	if ! compare_run "$ex" "$args" "$stdin" "$root/examples/$ex" "$nat_cmd" "$ergo" "./cmd/$cmd" "$in_file" "$out/run"; then
 		fail=1
 	fi
 done <"$list"

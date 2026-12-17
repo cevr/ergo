@@ -613,6 +613,42 @@
       "killers": [
         "examples/landqueue/intake:law:IntakeRefusesHeadThatAddsATrialRedAndKeepsTrialTip"
       ]
+    },
+    {
+      "name": "lq-intake-command-records-refused-class-as-in",
+      "origin": "LANDQUEUE-CMD-INTAKE-TAKES-HEADS-AND-RUNS-NOTHING-ELSE",
+      "file": "examples/landqueue/cmd/landqueue/intake.ergo",
+      "decl": "intakeRunCommand",
+      "from": "\t\t\ttry intakeStore(queue.WriteIntake, queue.IntakeHead{Head: k.Head.Commit, Class: k.Class, Member: queue.MemberNo, Record: intakeRecordOf(k.Head)}, wait)",
+      "to": "\t\t\ttry intakeStore(queue.WriteIntake, queue.IntakeHead{Head: k.Head.Commit, Class: queue.IntakeIn, Member: queue.MemberNo, Record: intakeRecordOf(k.Head)}, wait)",
+      "rule": "The intake command records a classified head with its own class: a refused head is not stored as IN, where a pass would batch it (IntakeCommandTakesHeadsAndRunsNoBatchOrLanding).",
+      "killers": [
+        "examples/landqueue/cmd/landqueue:law:IntakeCommandTakesHeadsAndRunsNoBatchOrLanding"
+      ]
+    },
+    {
+      "name": "lq-merge-regenerated-left-pass",
+      "origin": "LANDQUEUE-INTAKE-REGENERATES-DERIVED-FILES-IN-THE-MERGE",
+      "file": "examples/landqueue/memory/memory.ergo",
+      "decl": "MergeCandidate",
+      "from": "\tif left.Len() > 0 {",
+      "to": "\tif left.Len() > 1 {",
+      "rule": "A tracked file left unstaged after the generator commands refuses the head naming the file (MergeStagesWhatTheGeneratorsRewriteOrRefusesTheHeadByName).",
+      "killers": [
+        "examples/landqueue/memory:law:MergeStagesWhatTheGeneratorsRewriteOrRefusesTheHeadByName"
+      ]
+    },
+    {
+      "name": "lq-git-regen-left-pass",
+      "origin": "LANDQUEUE-INTAKE-REGENERATES-DERIVED-FILES-IN-THE-MERGE",
+      "file": "examples/landqueue/git/git.ergo",
+      "decl": "regenerate",
+      "from": "\tif left.Len() > 0 {",
+      "to": "\tif left.Len() > 1 {",
+      "rule": "A tracked file left unstaged after the generator commands refuses the candidate naming the file (MergeCandidateRegeneratesDerivedOrRefusesUnstagedByName).",
+      "killers": [
+        "examples/landqueue/git:MergeCandidateRegeneratesDerivedOrRefusesUnstagedByName"
+      ]
     }
   ]
 }

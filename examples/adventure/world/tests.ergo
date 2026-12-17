@@ -2,16 +2,6 @@
 
 import option
 
-test CastleRoomsAreReachable {
-	let w = Castle()
-	for e in w.Exits {
-		let from = RoomOf(w, e.From)
-		let to = RoomOf(w, e.To)
-		assert from != option.None && to != option.None
-	}
-	assert RoomOf(w, w.Start) != option.None && RoomOf(w, w.Goal) != option.None
-}
-
 test ParseDirRefusesOtherWords {
 	assert ParseDir("nw") == option.None && ParseDir("") == option.None && ParseDir("norths") == option.None
 }

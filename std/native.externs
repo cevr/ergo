@@ -225,6 +225,7 @@ github.com/cevr/ergo/runtime/v1.OSNumCPU	c	ergo_os_num_cpu		int
 github.com/cevr/ergo/runtime/v1.OSHostExecutable	c	ergo_os_executable		string,int
 os.Getpagesize	c	ergo_os_pagesize		int
 github.com/cevr/ergo/runtime/v1.OSHostStatfs	c	ergo_os_statfs	string	int64,int64,int64,int64,int
+github.com/cevr/ergo/runtime/v1.OSHostGetfsstat	c	ergo_os_getfsstat		[]string,[]int64,int
 github.com/cevr/ergo/runtime/v1.TimeHostNow	c	ergo_time_host_now		int64,int64,int64
 github.com/cevr/ergo/runtime/v1.TimeHostMono	c	ergo_time_host_mono		int64
 github.com/cevr/ergo/runtime/v1.IOHostReadAll	c	ergo_io_read_all		string,int
@@ -505,6 +506,8 @@ github.com/cevr/ergo/runtime/v1/http.HTTPFetchLocal	http	fetchnativeLocal
 github.com/cevr/ergo/runtime/v1/http.HTTPFetchLocalInto	http	fetchnativeLocalInto
 github.com/cevr/ergo/runtime/v1/http.HTTPFetchRemote	http	fetchRemoteBody
 github.com/cevr/ergo/runtime/v1/http.HTTPFetchRemoteInto	http	fetchRemoteIntoBody
+github.com/cevr/ergo/runtime/v1/http.HTTPServe	http	serveBody
+github.com/cevr/ergo/runtime/v1/http.Exchange	http	exchangeBody
 github.com/cevr/ergo/runtime/v1/signal.SignalNumber	c	ergo_signal_number	int	int
 github.com/cevr/ergo/runtime/v1/signal.SignalWatch	c	ergo_signal_watch	h,[]int	int
 github.com/cevr/ergo/runtime/v1/signal.SignalUnwatch	c	ergo_signal_unwatch	int	
@@ -534,3 +537,12 @@ github.com/cevr/ergo/runtime/v1/sql.SQLCommit	sql	commitBody
 github.com/cevr/ergo/runtime/v1/sql.SQLRollback	sql	rollbackBody
 github.com/cevr/ergo/runtime/v1/rpc.RPCNextID	rpc	nextIDBody
 github.com/cevr/ergo/runtime/v1/rpc.RPCCall	rpc	callBody
+github.com/cevr/ergo/runtime/v1/exec.Pipe	exec	ptynativePipeBody
+github.com/cevr/ergo/runtime/v1/exec.ExecOpenPipe	exec	ptynativeOpenPipe
+github.com/cevr/ergo/runtime/v1/exec.ExecReattachPipe	exec	ptynativeReattachPipe
+syscall.Open	c	ergo_exec_pipe_sys_open	string,int,uint32	int
+syscall.Read	c	ergo_exec_pipe_sys_read	int,[]uint8	int
+syscall.Write	c	ergo_exec_pipe_sys_write	int,[]uint8	int
+github.com/cevr/ergo/runtime/v1.TaskLimitSteps	c	ergo_task_limit_steps	int	
+github.com/cevr/ergo/runtime/v1.PaceReading	c	ergo_alloc_reading		int64
+github.com/cevr/ergo/runtime/v1.PaceGiveBack	c	ergo_alloc_give_back		

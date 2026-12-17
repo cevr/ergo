@@ -184,13 +184,8 @@
       "from": "\t\ttry fs.Writes.MkdirAll(strings.Slice(at, 0, slash))\n",
       "to": "\t\tlet _ = slash\n",
       "rule": "Build makes the folders a file needs (BuildWritesWhatPrintPrints; the build case).",
-      "anchor": {
-        "tests": [
-          "examples:fieldnotes"
-        ]
-      },
       "killers": [
-        "examples:fieldnotes"
+        "examples/fieldnotes/cmd/fieldnotes:BuildWritesWhatPrintPrints"
       ]
     },
     {

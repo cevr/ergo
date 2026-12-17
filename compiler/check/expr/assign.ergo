@@ -1751,7 +1751,16 @@ func depDeclImplements(s mut store.Store, k Pkg, di int, name string, targs []de
 }
 
 func typeDeclImplements(s mut store.Store, k Pkg, facts typeFacts, got dense.ID[store.TKey], wantRole dense.ID[store.TKey]) bool {
-	let ug = infer.Unmarked(*s, got)
+	let mut ug = infer.Unmarked(*s, got)
+	// A borrow mut T declares what T's declaration claims, as Go's method
+	// set of *T holds T's: a borrow converted to an operation type is
+	// allowed (types.md, Borrows 6).
+	if store.KindOfType(*s, ug) == store.KPointer {
+		let ops = store.OperandsOf(*s, ug)
+		if ops.Len() > 0 {
+			ug = infer.Unmarked(*s, ops[0])
+		}
+	}
 	// A foreign type here declares its claims in its own package: a prelude
 	// type (LiveScheduler, the result of a bare NewLiveScheduler()) in the
 	// prelude, a type reached through a re-export (allocs.Counter, met as
@@ -5889,4 +5898,15 @@ func HasSources(dep Dep) bool {
 		}
 	}
 	true
+}
+
+// LetInterfaceTakesAddressOfImplementor: a borrow mut T converted to an
+// operation type is allowed when T's declaration names it, as Go's method
+// set of *T holds T's (types.md, Borrows 6); a type that does not name it
+// is refused with S108.
+test LetInterfaceTakesAddressOfImplementor {
+	let good = "type Cell {\n\tmut Set(v int),\n}\n\ntype Entry { n int } implements Cell\n\nfunc Set(e mut Entry, v int) {\n\te.n = v\n}\n\nfunc f() {\n\tlet mut e = Entry{n: 1}\n\tlet c Cell = &e\n\tc.Set(2)\n}\n"
+	assert typerDiags(good) == ""
+	let bad = "type Cell {\n\tmut Set(v int),\n}\n\ntype Entry { n int }\n\nfunc Set(e mut Entry, v int) {\n\te.n = v\n}\n\nfunc f() {\n\tlet mut e = Entry{n: 1}\n\tlet c Cell = &e\n\tc.Set(2)\n}\n"
+	assert strings.Contains(typerDiags(bad), "S108 cannot use mut Entry as Cell in let c")
 }

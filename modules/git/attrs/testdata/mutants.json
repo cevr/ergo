@@ -1,0 +1,37 @@
+{
+  "about": "modules/git/attrs: the mutants of package attrs. Each test declaration of the package is the named killer of a row here (rule 12, 2026-12-16); the rows came from the module ledger modules/git/testdata/mutants.json, split by package so the ledger sits beside the tests that kill it.",
+  "mutants": [
+    {
+      "name": "git-attrs-trust-untrusted-driver",
+      "origin": "STD-GIT G-ATTRS",
+      "file": "modules/git/attrs/attrs.ergo",
+      "from": "\t\t\t\tif !isExternalDriverAuthorized(v.Val, policy) {",
+      "to": "\t\t\t\tif false && !isExternalDriverAuthorized(v.Val, policy) {",
+      "rule": "ResolveMergeDriver refuses external merge.<name>.driver names with UntrustedDriver unless explicitly authorized by DriverPolicy.",
+      "anchor": {
+        "tests": [
+          "modules/git/attrs:AttributesAndDriverTrustMatchGitCheckAttr"
+        ]
+      },
+      "killers": [
+        "modules/git/attrs:AttributesAndDriverTrustMatchGitCheckAttr"
+      ]
+    },
+    {
+      "name": "git-attrs-earlier-rule-wins",
+      "origin": "STD-GIT G-ATTRS",
+      "file": "modules/git/attrs/attrs.ergo",
+      "from": "\tlet overwrite = true",
+      "to": "\tlet overwrite = false",
+      "rule": "ResolveAttrs gives higher precedence to later lines in .gitattributes, deeper directories, and .git/info/attributes over earlier rules.",
+      "anchor": {
+        "tests": [
+          "modules/git/attrs:AttributesAndDriverTrustMatchGitCheckAttr"
+        ]
+      },
+      "killers": [
+        "modules/git/attrs:AttributesAndDriverTrustMatchGitCheckAttr"
+      ]
+    }
+  ]
+}

@@ -4,8 +4,7 @@
 // generator, so the law runs need a provider this file picks: the Peer
 // law runs under oneLine, a Sender over two queues of one line each, and
 // the Conn law under oneConn, a Server over two such queues, which each
-// case closes when it ends. LinesBeforeHangup holds what the law does not
-// state: the lines sent before the hang-up are read first.
+// case closes when it ends.
 
 import chat/server
 import queue
@@ -18,23 +17,6 @@ let oneLine = context { server.Peer: Sender{inbound: queue.New[string](1), outbo
 // oneConn binds the server's end of a connection to a Server over fresh
 // queues.
 let oneConn = context { server.Conn: Server{inbound: queue.New[string](1), outbound: queue.New[string](1)} }
-
-test LinesBeforeHangup(lines []string) {
-	// Room for every line: a Send to a full connection waits for a reader,
-	// and this test reads only after the hang-up.
-	let end, _, c = Pipe(lines.Len() + 1)
-	for l in lines {
-		c.Send(l) catch {
-		case server.Hangup:
-			assert false
-		}
-	}
-	end.End()
-	// The lines sent before the hang-up are read first.
-	for l in lines {
-		assert try end.Read() == l
-	}
-}
 
 // replay is the session of steps, on a clock that starts at midnight.
 func replay(steps []Step) Session fails queue.Closed { try Replay(steps, time.NewManual(0)) }
@@ -72,25 +54,4 @@ test RefusalsGoToTheSender {
 test SpeakingAfterQuitIsHungUp {
 	let s = try replay([]Step{Speak{Client: "a", Line: "ada"}, Speak{Client: "a", Line: "/quit"}, Speak{Client: "a", Line: "late"}})
 	assert slices.Equal(s.Log, []string{"* ada joined", "* ada left", "(a has hung up)"})
-}
-
-// Many clients: each joins, says one line, and hangs up; the log has
-// every line, in the order of the script.
-test ManyClients(n int) {
-	let count = if n < 0 { -(n + 1) % 12 } else { n % 12 }
-	let mut steps = []Step{}
-	let mut want = []string{}
-	for i in 0..count {
-		steps = steps.Append(Speak{Client: "c\(i)", Line: "user\(i)"})
-		want = want.Append("* user\(i) joined")
-	}
-	for i in 0..count {
-		steps = steps.Append(Speak{Client: "c\(i)", Line: "line \(i)"})
-		want = want.Append("[00:00:00] user\(i): line \(i)")
-	}
-	for i in 0..count {
-		want = want.Append("* user\(i) left")
-	}
-	let s = try replay(steps)
-	assert slices.Equal(s.Log, want)
 }

@@ -1,5 +1,5 @@
 {
-  "about": "editor-gui's application mutants (wf10 corpus wave GP2a, GP2b): edits of the example, each with the law or the test that kills it. A killer examples/editor-gui/PKG:law L is `ergo test examples/editor-gui/PKG --law L`; scripts/examples:editor-gui is the program's cases, killed when a case's output differs; cmd/ergo:TestEditorGuiAgreesWithControl is the seeded agreement property against the plain reference model and the hand Go control, which kills the mutants no law sees.",
+  "about": "editor-gui's application mutants (wf10 corpus wave GP2a, GP2b): edits of the example, each with the law or the test that kills it. A killer examples/editor-gui/PKG:law L is `ergo test examples/editor-gui/PKG --law L`; scripts/examples:editor-gui is the program's cases, killed when a case's output differs.",
   "mutants": [
     {
       "name": "editor-count-kept-on-back",
@@ -108,8 +108,7 @@
       "to": "\t\tclip.Write(p.Text[0:0])\n\t\tClipWritten",
       "rule": "The host task of a copy writes the clipboard.",
       "killers": [
-        "examples:editor-gui",
-        "cmd/ergo:TestEditorGuiAgreesWithControl"
+        "examples:editor-gui"
       ]
     },
     {
@@ -120,8 +119,7 @@
       "to": "edit.Goto{At: ui.OffsetAt(",
       "rule": "The page lays out the shown lines, so a press's offset counts from their start.",
       "killers": [
-        "examples:editor-gui",
-        "cmd/ergo:TestEditorGuiAgreesWithControl"
+        "examples:editor-gui"
       ]
     },
     {
@@ -132,8 +130,7 @@
       "to": "Y: float64(k.Top - k.Height/2.0)",
       "rule": "A click aims at the middle of the caret's line.",
       "killers": [
-        "examples:editor-gui",
-        "cmd/ergo:TestEditorGuiAgreesWithControl"
+        "examples:editor-gui"
       ]
     },
     {
@@ -177,8 +174,7 @@
       "to": "\tif i >= edits.Len()-1 {\n\t\treturn b\n\t}",
       "rule": "A change makes every one of its edits.",
       "killers": [
-        "examples:editor-gui",
-        "cmd/ergo:TestEditorGuiAgreesWithControl"
+        "examples:editor-gui"
       ]
     },
     {
@@ -211,8 +207,7 @@
       "to": "Some{Value: Do{Signal: edit.Home}}",
       "rule": "Ctrl+Home goes to the text's start.",
       "killers": [
-        "examples:editor-gui",
-        "cmd/ergo:TestEditorGuiAgreesWithControl"
+        "examples:editor-gui"
       ]
     },
     {
@@ -245,8 +240,7 @@
       "to": "for _ in 1..n {",
       "rule": "A move of N is N presses of its arrow.",
       "killers": [
-        "examples:editor-gui",
-        "cmd/ergo:TestEditorGuiAgreesWithControl"
+        "examples:editor-gui"
       ]
     },
     {
@@ -257,8 +251,7 @@
       "to": "ui.Play(&h, acts)",
       "rule": "After each line the host settles, so a save the view asked for runs and its end shows.",
       "killers": [
-        "examples:editor-gui",
-        "cmd/ergo:TestEditorGuiAgreesWithControl"
+        "examples:editor-gui"
       ]
     },
     {

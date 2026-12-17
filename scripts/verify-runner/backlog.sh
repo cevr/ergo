@@ -10,15 +10,16 @@
 #                                         (compiler/nb2/nb2laws-full.sh); nb2agree and nb2order are steps of every run
 #                               2 laws:   the laws sweep, bin/ergo test of each std, modules and examples folder and of
 #                                         compiler/...
-#                               3 mutants: first "go run ./scripts/mutants -measure" (the coverage store a fresh host
-#                                         lacks), then each package ledger: "go run ./scripts/mutants PKG" when a row
-#                                         names a .go file, else "bin/ergo-self verify mutants --fresh ./PKG", the
-#                                         most recently changed first
+#                               3 mutants: "bin/ergo-self verify mutants --fresh ./PKG" for each package ledger, the
+#                                         most recently changed first (the Ergo runner; no Go coverage store)
 #                               4 (the conversion sites, once checked conversion is on main: not yet)
-#                               5 floor:, budget: the counted floors (scripts/checkfloor, scripts/dodfloor -measure)
-#                                         and the size budgets (internal/sizes/cmd/sizes)
+#                               The backlog calls no Go itself. The Go route's floors and budgets left it: the sizes
+#                               budget is a step of the full gate (scripts/gate, "sizes"), every landing checks the
+#                               dodfloor (scripts/land/land.sh, DODFLOOR), and scripts/checkfloor, which counts the
+#                               Go checker, is a Go program run by hand.
 #
-# Items run in backlog/src, a shared clone of run.sh's mirror at the list's hash with bin/ergo built, with OUT set
+# Items run in backlog/src, a shared clone of run.sh's mirror at the list's hash with bin/ergo and bin/ergo-self
+# built (scripts/build-ergo.sh), with OUT set
 # to a scratch folder of their own (out/backlog/<hash>/scratch/<item>). Each item's log is
 # out/backlog/<hash>/logs/<item>.log; results.txt gets "EXIT SECONDSs ITEM: RESULT", where RESULT is the
 # mutants tool's judged, killed and survived lines (or the log's last line); done.txt lists finished items.
@@ -50,7 +51,7 @@ goenv() {
 	export PATH="/usr/local/go/bin:$HOME/go/bin:$HOME/.bun/bin:/usr/local/bin:/usr/bin:/bin"
 }
 
-# checkout <hash>: backlog/src at the hash with bin/ergo built.
+# checkout <hash>: backlog/src at the hash with bin/ergo and bin/ergo-self built.
 checkout() {
 	[ "$(git -C "$SRC" rev-parse HEAD 2>/dev/null)" = "$1" ] && [ -x "$SRC/bin/ergo" ] && [ -x "$SRC/bin/ergo-self" ] && return 0
 	rm -rf "$SRC"
@@ -70,19 +71,11 @@ init() {
 			[ -d "$p" ] && echo "laws:${d%/} bin/ergo test ./${d}..."
 		done
 		echo "laws:compiler cd compiler && ../bin/ergo test ./..."
-		echo "mutants-measure go run ./scripts/mutants -measure"
 		for l in $(git -C "$SRC" ls-files '*testdata/mutants.json'); do
 			p=${l%/testdata/mutants.json}
 			case "$p" in */testdata/*) continue ;; esac
-			if grep -Eq '"file"[[:space:]]*:[[:space:]]*"[^"]*\.go"' "$SRC/$l"; then
-				echo "$(git -C "$SRC" log -1 --format=%ct "$h" -- "$p") $p go run ./scripts/mutants $p"
-			else
-				echo "$(git -C "$SRC" log -1 --format=%ct "$h" -- "$p") $p bin/ergo-self verify mutants --fresh ./$p"
-			fi
-		done | sort -k1,1nr -k2,2 | while read -r _ p cmd; do echo "mutants:$p $cmd"; done
-		echo "floor:checkfloor go run ./scripts/checkfloor -rounds 5 -sizes 200,400,800"
-		echo "floor:dodfloor go run ./scripts/dodfloor -measure -ergo bin/ergo"
-		echo "budget:sizes go run ./internal/sizes/cmd/sizes"
+			echo "$(git -C "$SRC" log -1 --format=%ct "$h" -- "$p") $p"
+		done | sort -k1,1nr -k2,2 | while read -r _ p; do echo "mutants:$p bin/ergo-self verify mutants --fresh ./$p"; done
 	} > "$ITEMS.new" && mv -f "$ITEMS.new" "$ITEMS"
 	echo "$h" > "$B/hash"
 	: > "$B/done.txt"

@@ -2,9 +2,11 @@
 // type or names the first place where a type is wrong. A checked
 // expression does not get stuck when it runs (law Sound).
 
+import bits
 import calc/ast
 import calc/eval
 import option
+import rand
 
 // Mismatch is an operand In whose type is Got where Want is needed.
 type Mismatch { In string, Want ast.Type, Got ast.Type }
@@ -95,4 +97,22 @@ func want(e ast.Expr, t ast.Type, s ast.Scope) fails Failure {
 	if got != t {
 		return Mismatch{In: ast.Print(e), Want: t, Got: got}
 	}
+}
+
+// GenIsWellTyped: the generator builds an expression of the type asked
+// for, so half of the samples the law Sound sees reach the evaluator.
+law GenIsWellTyped(seed int) {
+	with context { rand.Random: rand.Seeded(bits.Unsigned64(int64(seed))) } {
+		for _ in 0..5 {
+			let t = ast.AnyType()
+			let got = Check(ast.Gen(5, t, ast.Top)) catch {
+			case Failure:
+				return false
+			}
+			if got != t {
+				return false
+			}
+		}
+	}
+	true
 }

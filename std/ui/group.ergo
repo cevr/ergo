@@ -24,9 +24,83 @@ import option
 // slot is held no more, and the next put takes the last one freed.
 extern go github.com/cevr/ergo/runtime/v1.GroupArgs type GroupArgs {
 	runtimeOnly(),
+
+	// GroupArgsAgreeWithGo: over any drawn sequence of puts, sets, frees and
+	// questions mixing int, string and slice-bearing heldArgs values, a
+	// GroupArgs answers as a model of 0-based slots with a LIFO free list:
+	// the slot each put takes, Has, At, Same and argsHeld. A frame keeps a
+	// group's slot while the group is kept (GroupsKept), and frees it when a
+	// fresh group read state or a pass no longer writes it.
+	law GroupArgsAgreeWithGo(ops []uint8, vals []int) {
+		let a = newArgs()
+		let mut m = argsModel{kind: []int{}, ints: []int{}, strs: []string{}, lists: [][]int{}, deep: []bool{}, free: []int{}, nfree: 0, held: 0}
+		for i in 0..ops.Len() {
+			let mut v = i
+			if vals.Len() > 0 {
+				v = vals[i%vals.Len()]
+			}
+			let op = int(ops[i]) % 9
+			let at = heldSlot(&m, v)
+			if op == 0 {
+				if argsPut(a, v) != modelPut(&m, 1, v, "", []int{}, false) {
+					return false
+				}
+			} else if op == 1 {
+				if argsPut(a, "s\(v)") != modelPut(&m, 2, 0, "s\(v)", []int{}, false) {
+					return false
+				}
+			} else if op == 2 {
+				let deep = v%2 == 0
+				if argsPutBy(a, heldArgs[[]int]{args: intsOf(v), deep: deep}) != modelPut(&m, 3, 0, "", intsOf(v), deep) {
+					return false
+				}
+			} else if op == 3 && at >= 0 {
+				argsSet(a, at, v)
+				modelSet(&m, at, 1, v, "", []int{}, false)
+			} else if op == 4 && at >= 0 {
+				argsSet(a, at, "s\(v)")
+				modelSet(&m, at, 2, 0, "s\(v)", []int{}, false)
+			} else if op == 5 && at >= 0 {
+				argsSetBy(a, at, heldArgs[[]int]{args: intsOf(v), deep: true})
+				modelSet(&m, at, 3, 0, "", intsOf(v), true)
+			} else if (op == 6 || op == 7) && at >= 0 {
+				argsFree(a, at)
+				modelFree(&m, at)
+			}
+			let n = m.kind.Len()
+			if n > 0 && !argsAgree(a, &m, wrapped(v, n), v) {
+				return false
+			}
+			if argsHeld(a) != m.held {
+				return false
+			}
+		}
+		framesHoldKeptGroups(ops.Len())
+	},
+
+	// GroupArgsNaNAndCrossTypeHold: a slot holding NaN, bare or in a record,
+	// is held and never the same as NaN, so its group always runs; -0.0 is
+	// the same as 0.0; and setting an int slot to a string makes it a string
+	// slot, the int gone.
+	law GroupArgsNaNAndCrossTypeHold(n int, s string) {
+		let a = newArgs()
+		let bare = argsPut(a, math.NaN())
+		let rec = argsPut(a, nanArgs{x: math.NaN(), n: n})
+		let zero = argsPut(a, 0.0)
+		let negZero = math.Float64frombits(uint64(1) << 63)
+		let nan = argsHas[float64](a, bare) && !argsSame(a, bare, math.NaN()) && argsHas[nanArgs](a, rec) && !argsSame(a, rec, nanArgs{x: math.NaN(), n: n}) && argsSame(a, zero, negZero)
+		let c = newArgs()
+		let k = argsPut(c, n)
+		argsSet(c, k, s)
+		nan && !argsHas[int](c, k) && argsHas[string](c, k) && argsAt[int](c, k) == 0 && argsAt[string](c, k) == s && argsHeld(c) == 1
+	},
 }
 
 extern go github.com/cevr/ergo/runtime/v1.NewUIArgs func newArgs() GroupArgs
+
+// emptyArgs is the context GroupArgs's laws run under (types.md, Laws 10):
+// each case starts a fresh slot table.
+let emptyArgs = context { GroupArgs: newArgs() }
 
 extern go github.com/cevr/ergo/runtime/v1.UIArgsPut func argsPut[A comparable](m GroupArgs, a A) int
 
@@ -398,59 +472,6 @@ func argsAgree(a GroupArgs, m mut argsModel, at int, other int) bool {
 	argsHeld(a) == m.held && argsHas[int](a, at) == (k == 1) && argsHas[string](a, at) == (k == 2) && argsHas[heldArgs[[]int]](a, at) == (k == 3) && argsAt[int](a, at) == m.ints[at] && argsAt[string](a, at) == m.strs[at] && (hk || hz) && argsSame(a, at, m.ints[at]) == (k == 1) && argsSame(a, at, m.strs[at]) == (k == 2) && argsSame(a, at, other) == (k == 1 && m.ints[at] == other) && argsSame(a, at, "s\(other)") == (k == 2 && m.strs[at] == "s\(other)")
 }
 
-// GroupArgsAgreeWithGo: over any drawn sequence of puts, sets, frees and
-// questions mixing int, string and slice-bearing heldArgs values, a
-// GroupArgs answers as a model of 0-based slots with a LIFO free list:
-// the slot each put takes, Has, At, Same and argsHeld. A frame keeps a
-// group's slot while the group is kept (GroupsKept), and frees it when a
-// fresh group read state or a pass no longer writes it.
-law GroupArgsAgreeWithGo(ops []uint8, vals []int) {
-	let a = newArgs()
-	let mut m = argsModel{kind: []int{}, ints: []int{}, strs: []string{}, lists: [][]int{}, deep: []bool{}, free: []int{}, nfree: 0, held: 0}
-	for i in 0..ops.Len() {
-		let mut v = i
-		if vals.Len() > 0 {
-			v = vals[i%vals.Len()]
-		}
-		let op = int(ops[i]) % 9
-		let at = heldSlot(&m, v)
-		if op == 0 {
-			if argsPut(a, v) != modelPut(&m, 1, v, "", []int{}, false) {
-				return false
-			}
-		} else if op == 1 {
-			if argsPut(a, "s\(v)") != modelPut(&m, 2, 0, "s\(v)", []int{}, false) {
-				return false
-			}
-		} else if op == 2 {
-			let deep = v%2 == 0
-			if argsPutBy(a, heldArgs[[]int]{args: intsOf(v), deep: deep}) != modelPut(&m, 3, 0, "", intsOf(v), deep) {
-				return false
-			}
-		} else if op == 3 && at >= 0 {
-			argsSet(a, at, v)
-			modelSet(&m, at, 1, v, "", []int{}, false)
-		} else if op == 4 && at >= 0 {
-			argsSet(a, at, "s\(v)")
-			modelSet(&m, at, 2, 0, "s\(v)", []int{}, false)
-		} else if op == 5 && at >= 0 {
-			argsSetBy(a, at, heldArgs[[]int]{args: intsOf(v), deep: true})
-			modelSet(&m, at, 3, 0, "", intsOf(v), true)
-		} else if (op == 6 || op == 7) && at >= 0 {
-			argsFree(a, at)
-			modelFree(&m, at)
-		}
-		let n = m.kind.Len()
-		if n > 0 && !argsAgree(a, &m, wrapped(v, n), v) {
-			return false
-		}
-		if argsHeld(a) != m.held {
-			return false
-		}
-	}
-	framesHoldKeptGroups(ops.Len())
-}
-
 // framesHoldKeptGroups is whether a frame holds a slot for each kept
 // group of its pass (n of them) and none for a fresh group that read
 // state or a group the pass no longer writes.
@@ -490,20 +511,3 @@ func framesHoldKeptGroups(drawn int) bool {
 
 // nanArgs is a group's arguments that hold a float.
 type nanArgs { x float64, n int }
-
-// GroupArgsNaNAndCrossTypeHold: a slot holding NaN, bare or in a record,
-// is held and never the same as NaN, so its group always runs; -0.0 is
-// the same as 0.0; and setting an int slot to a string makes it a string
-// slot, the int gone.
-law GroupArgsNaNAndCrossTypeHold(n int, s string) {
-	let a = newArgs()
-	let bare = argsPut(a, math.NaN())
-	let rec = argsPut(a, nanArgs{x: math.NaN(), n: n})
-	let zero = argsPut(a, 0.0)
-	let negZero = math.Float64frombits(uint64(1) << 63)
-	let nan = argsHas[float64](a, bare) && !argsSame(a, bare, math.NaN()) && argsHas[nanArgs](a, rec) && !argsSame(a, rec, nanArgs{x: math.NaN(), n: n}) && argsSame(a, zero, negZero)
-	let c = newArgs()
-	let k = argsPut(c, n)
-	argsSet(c, k, s)
-	nan && !argsHas[int](c, k) && argsHas[string](c, k) && argsAt[int](c, k) == 0 && argsAt[string](c, k) == s && argsHeld(c) == 1
-}

@@ -49,7 +49,9 @@ typedef struct ErgoAllocChunk {
     uint16_t cap;
     uint16_t carved;
     uint8_t listed;
-    uint8_t pad;
+    /* 1 while a spare chunk's pages are given back (ergo_alloc_give_back);
+       its next carving touches them in again. */
+    uint8_t bare;
     /* 1 while on the owner's pending stack. */
     _Atomic uint32_t queued;
 } Chunk;
@@ -160,7 +162,7 @@ static Chunk *chunk_take(ErgoHeap *h, ErgoThreadBlock *me, uint32_t cls) {
     c->cap = (uint16_t)((CHUNK_SIZE - CHUNK_HDR) / class_size(cls));
     c->carved = 0u;
     c->listed = 0u;
-    c->pad = 0u;
+    c->bare = 0u;
     c->u.pending_next = NULL;
     return c;
 }
@@ -212,7 +214,7 @@ static void *alloc_large(size_t size) {
     c->cap = 1u;
     c->carved = 1u;
     c->listed = 0u;
-    c->pad = 0u;
+    c->bare = 0u;
     atomic_init(&c->queued, 0u);
     h->stats.live_blocks++;
     h->stats.live_bytes += len - CHUNK_HDR;
@@ -333,6 +335,48 @@ size_t ergo_alloc_usable(const void *p) {
         return c->u.map_len - CHUNK_HDR;
     }
     return class_size(c->cls);
+}
+
+/* A spare chunk's pages past the first, which holds its header: what a
+   give-back returns and the reading counts. */
+#define CHUNK_GIVEN (CHUNK_SIZE - ALLOC_PAGE)
+
+/* Only the owner reads its pending stack and the remote lists on it while
+   others push: a push links a node above the top it read, so every node
+   below the top this load sees stays put until the owner's own collect. */
+int64_t ergo_alloc_reading(void) {
+    ErgoHeap *h = &ergo_tb()->heap;
+    uint64_t n = 0u;
+    for (Chunk *c = h->spare; c != NULL; c = c->next) {
+        if (c->bare == 0u) {
+            n += CHUNK_GIVEN;
+        }
+    }
+    for (Chunk *c = atomic_load_explicit(&h->pending, memory_order_acquire); c != NULL; c = c->u.pending_next) {
+        size_t bs = class_size(c->cls);
+        Block *b = atomic_load_explicit(&c->remote, memory_order_acquire);
+        while (b != NULL) {
+            ALLOC_UNPOISON(b, sizeof(Block));
+            Block *next = b->next;
+            ALLOC_POISON(b, sizeof(Block));
+            n += bs;
+            b = next;
+        }
+    }
+    return (int64_t)n;
+}
+
+void ergo_alloc_give_back(void) {
+    ErgoHeap *h = &ergo_tb()->heap;
+    if (atomic_load_explicit(&h->pending, memory_order_relaxed) != NULL) {
+        collect(h);
+    }
+    for (Chunk *c = h->spare; c != NULL; c = c->next) {
+        if (c->bare == 0u) {
+            (void)ergo_sys_give_pages((uint8_t *)c + ALLOC_PAGE, CHUNK_GIVEN);
+            c->bare = 1u;
+        }
+    }
 }
 
 /* The sum over every thread's heap: exact when the other threads are not
