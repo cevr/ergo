@@ -32,7 +32,7 @@ SCHED_HDRS = sched.h fiber.h ergo_rt.h ergo_os.h
 SCOPE_SRCS = $(SCHED_SRCS) scope.c
 SCOPE_HDRS = $(SCHED_HDRS) scope.h
 # Actors over the scheduler (NB-5A r4).
-ACTOR_SRCS = $(SCHED_SRCS) actor.c sup.c
+ACTOR_SRCS = $(SCHED_SRCS) ergo_sys.c ergo_alloc.c ergo_rc.c ergo_rc_alloc.c actor.c sup.c
 ACTOR_HDRS = $(SCHED_HDRS) actor.h
 # The freestanding scheduler (NB-5A r7): the same sources over ergo_os.h's
 # freestanding half (ergo_thread.c, in FREE_SRCS), linked with no libc.
@@ -62,17 +62,17 @@ test-free: test-freestanding test-map-freestanding test-ref-freestanding test-sc
 test-hosted: $(SRCS) ergo_rt_test.c ergo_rt.h
 	$(CC) $(CFLAGS) $(SRCS) ergo_rt_test.c -o ergo_rt_test_bin
 	./ergo_rt_test_bin --layout
-	rm -f ergo_rt_test_bin ergo_profile_test.*
+	rm -f ergo_rt_test_bin ergo_profile_test.mux ergo_profile_test.ins ergo_profile_test.miss ergo_profile_test.regions
 
 test-freestanding: $(FREE_SRCS) ergo_rt_test.c ergo_rt.h
 	$(CC) $(CFLAGS) $(FREE_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) free_start.c ergo_rt_test.c -o ergo_rt_test_free_bin
 	./ergo_rt_test_free_bin --layout
-	rm -f ergo_rt_test_free_bin ergo_profile_test.*
+	rm -f ergo_rt_test_free_bin ergo_profile_test.mux ergo_profile_test.ins ergo_profile_test.miss ergo_profile_test.regions
 
 test-asan: $(SRCS) ergo_rt_test.c ergo_rt.h
 	$(CC) $(CFLAGS) $(ASAN_FLAGS) $(SRCS) ergo_rt_test.c -o ergo_rt_test_asan_bin
 	./ergo_rt_test_asan_bin --layout
-	rm -f ergo_rt_test_asan_bin ergo_profile_test.*
+	rm -f ergo_rt_test_asan_bin ergo_profile_test.mux ergo_profile_test.ins ergo_profile_test.miss ergo_profile_test.regions
 
 test-sched: $(SCHED_SRCS) sched_test.c $(SCHED_HDRS)
 	$(CC) $(CFLAGS) -pthread $(SCHED_SRCS) sched_test.c -o sched_test_bin
@@ -287,7 +287,7 @@ test-free-arm64: $(FREE_SCHED_SRCS) scope.c actor.c sup.c $(ACTOR_HDRS) free_sta
 	$(BOUND) $(QEMU_ARM64) ./rt_test_a64_bin --layout
 	$(ARM64_CC) $(CFLAGS) $(ARM64_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) free_start.c ergo_std_test.c -o std_test_a64_bin
 	$(BOUND) $(QEMU_ARM64) ./std_test_a64_bin
-	rm -f std_test_a64_bin ergo_profile_test.*
+	rm -f std_test_a64_bin ergo_profile_test.mux ergo_profile_test.ins ergo_profile_test.miss ergo_profile_test.regions
 	for t in $(ARM64_TESTS); do \
 		case $$t in scope) x="scope.c scope_test.c";; actor) x="actor.c sup.c actor_test.c actor_surface_test.c";; *) x="$${t}_test.c";; esac; \
 		$(ARM64_TEST) $$x -o $${t}_test_a64_bin && $(BOUND) $(QEMU_ARM64) ./$${t}_test_a64_bin || exit 1; \
