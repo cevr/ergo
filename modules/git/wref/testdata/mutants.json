@@ -1,0 +1,37 @@
+{
+  "about": "modules/git/wref: the mutants of package wref. Each test declaration of the package is the named killer of a row here (rule 12, 2026-12-16); the rows came from the module ledger modules/git/testdata/mutants.json, split by package so the ledger sits beside the tests that kill it.",
+  "mutants": [
+    {
+      "name": "git-wref-accept-stale-expected",
+      "origin": "STD-GIT G-WREF",
+      "file": "modules/git/wref/wref.ergo",
+      "from": "\t\tif !oid.Equal(cur.Value, want) {\n\t\t\treturn StaleExpected{",
+      "to": "\t\tif false && !oid.Equal(cur.Value, want) {\n\t\t\treturn StaleExpected{",
+      "rule": "Compare-and-set ref updates reject stale expected OIDs while holding the ref lock with StaleExpected.",
+      "anchor": {
+        "tests": [
+          "modules/git/wref:CASRefUpdatesAndReflogMatchGit"
+        ]
+      },
+      "killers": [
+        "modules/git/wref:CASRefUpdatesAndReflogMatchGit"
+      ]
+    },
+    {
+      "name": "git-wref-allow-missing-target-oid",
+      "origin": "STD-GIT G-WREF",
+      "file": "modules/git/wref/wref.ergo",
+      "from": "func verifyTargetExists(id oid.OID) fails ObjectMissing needs pack.ObjectStore {\n\tif !pack.ObjectStore.Contains(id) {\n\t\treturn ObjectMissing{OID: id}\n\t}\n}",
+      "to": "func verifyTargetExists(id oid.OID) fails ObjectMissing needs pack.ObjectStore {\n\tlet _ = id\n}",
+      "rule": "Direct ref updates verify the target OID exists in the ODB and reject unwritten OIDs with ObjectMissing.",
+      "anchor": {
+        "tests": [
+          "modules/git/wref:CASRefUpdatesAndReflogMatchGit"
+        ]
+      },
+      "killers": [
+        "modules/git/wref:CASRefUpdatesAndReflogMatchGit"
+      ]
+    }
+  ]
+}

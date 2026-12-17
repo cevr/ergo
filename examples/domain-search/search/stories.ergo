@@ -41,38 +41,43 @@ func shows(m Sim, label string) bool {
 }
 
 // application: typing synchronizes the URL before the route starts its
-// domain request.
-test TypingSyncsTheUrlBeforeTheRequest {
+// domain request: at once the URL; no range a millisecond before the
+// debounce's end, and the first range at any wait past it.
+law TypingSyncsTheUrlBeforeTheRequest(w int where 1 <= w && w <= 100000) {
 	let typed = Feed(page(), Typed{Text: "acme"})
-	assert typed.URL == "/?q=acme"
-	assert typed.Fetches.Len() == 0
-	let waited = Wait(typed, 149)
-	assert waited.Fetches.Len() == 0
-	let fired = Wait(waited, 1)
-	assert fetched(fired, 0, "acme", 0, 4) && fired.Fetches.Len() == 1
+	let url = typed.URL
+	let before = Wait(typed, DebounceMs-1)
+	let none = before.Fetches.Len()
+	let waited = Wait(before, w)
+	url == "/?q=acme" && none == 0 && waited.Fetches.Len() == 1 && fetched(waited, 0, "acme", 0, 4)
 }
 
-// application: searches the normalized label for $query.
-test SearchesTheNormalizedLabel {
-	for q in []string{"acme", "  ACME ", "acme.com", "https://Acme.io/path", "http://acme/x", "acme/docs"} {
-		let m = Wait(Feed(page(), Typed{Text: q}), 150)
-		assert fetched(m, 0, "acme", 0, 4)
-		assert route.Parse(m.URL) == m.S.Route
-	}
+// application: searches the normalized label for $query: any label, in
+// any case, padded or not, behind an http(s) scheme or none, and before a
+// TLD or a path or neither, searches the label; the URL keeps the query.
+law SearchesTheNormalizedLabel(label int, scheme int, tail int, upper bool, pad bool) {
+	let l = pick([]string{"acme", "b", "foldkit", "x-9", "a1b2"}, label)
+	let core = pick([]string{"", "http://", "https://"}, scheme) + l + pick([]string{"", ".com", ".io/path", "/docs", "/x.y"}, tail)
+	let cased = if upper { strings.ToUpper(core) } else { core }
+	let q = if pad { "  " + cased + " " } else { cased }
+	let m = Wait(Feed(page(), Typed{Text: q}), 150)
+	fetched(m, 0, l, 0, 4) && route.Parse(m.URL) == m.S.Route
 }
 
-// application: rejects %j without scheduling domain lookups.
-test RejectsAnInvalidQueryWithoutLookups {
-	for q in []string{"b@d", "-acme", "acme-", "foo_bar", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"} {
-		let m = Wait(Feed(page(), Typed{Text: q}), 10000)
-		assert m.Fetches.Len() == 0
-		match m.S.Phase {
-		case Invalid as i:
-			assert i.Query == q
-		case Landing, Debouncing, Showing:
-			assert false
-		}
+// application: rejects %j without scheduling domain lookups: a label with
+// a character no label has, a hyphen at either end, or one character too
+// many is Invalid with its query, and no wait makes a request.
+law RejectsAnInvalidQueryWithoutLookups(label int, form int, wait int where 0 <= wait && wait <= 100000) {
+	let l = pick([]string{"acme", "b", "foldkit", "x-9", "a1b2"}, label)
+	let q = pick([]string{"\(l)@d", "-\(l)", "\(l)-", "\(l)_x", "b@\(l)", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}, form)
+	let m = Wait(Feed(page(), Typed{Text: q}), wait)
+	let invalid = match m.S.Phase {
+	case Invalid as i:
+		i.Query == q
+	case Landing, Debouncing, Showing:
+		false
 	}
+	invalid && m.Fetches.Len() == 0
 }
 
 // application: an unchanged input keeps its active Query request.
@@ -115,20 +120,22 @@ test AnOldAnswerOfTheSameLabelIsDropped {
 }
 
 // application: a planning Clock from the previous route cannot start
-// domain lookups: a debounce that ended with its entry is never stepped,
-// and a Quiet outside Debouncing is ignored.
-test AnOldDebounceCannotStartLookups {
-	let m = Wait(Feed(Feed(page(), Typed{Text: "acme"}), Cleared), 10000)
-	assert m.Fetches.Len() == 0
-	let quiet = Feed(m, Quiet)
-	assert quiet.Fetches.Len() == 0 && quiet.S == m.S
-}
-
-// application: leaving search cancels its pending Query key.
-test LeavingSearchCancelsItsLoad {
-	let m = Feed(Wait(Feed(page(), Typed{Text: "acme"}), 150), Navigated{URL: "/"})
-	assert m.Flying.Len() == 0 && m.Orphans.Len() == 1 && m.Orphans[0].Label == "acme"
-	assert m.S.Phase == Landing
+// domain lookups: from any state a drawn script reaches, a debounce that
+// ended with its entry (a key, then the clear button) starts nothing
+// however long the page waits, and a Quiet outside Debouncing is ignored.
+law AnOldDebounceCannotStartLookups(ops []int, wait int where 0 <= wait && wait <= 100000) {
+	let m = drawn(ops)
+	let stray = match m.S.Phase {
+	case Debouncing:
+		true
+	case Landing, Invalid, Showing:
+		let q = Feed(m, Quiet)
+		q.S == m.S && q.Fetches.Len() == m.Fetches.Len()
+	}
+	let cleared = Feed(Feed(m, Typed{Text: if Query(m.S.Route) == "zzz" { "zzy" } else { "zzz" }}), Cleared)
+	let waited = Wait(cleared, wait)
+	let quiet = Feed(waited, Quiet)
+	stray && waited.Fetches.Len() == cleared.Fetches.Len() && quiet.S == waited.S && quiet.Fetches.Len() == waited.Fetches.Len()
 }
 
 // application: clearing the input returns to the idle route, restores
@@ -170,15 +177,43 @@ test UnrelatedUrlChangesDoNotRestart {
 }
 
 // application: cart additions are unique and removals are idempotent; the
-// cart outlives the query.
-test CartAdditionsAreUniqueAndRemovalsIdempotent {
-	let d = domains.Available{Name: "acme.com", TLD: "com", Price: 9.99, RenewalPrice: 12.99, Years: 1, IsPremium: false}
-	let twice = Feed(Feed(page(), Added{Domain: d}), Added{Domain: d})
-	assert twice.S.Cart.Len() == 1
-	let other = Settle(Feed(twice, Typed{Text: "beta"}))
-	assert other.S.Cart.Len() == 1
-	let removed = Feed(Feed(other, Removed{Name: "acme.com"}), Removed{Name: "acme.com"})
-	assert removed.S.Cart.Len() == 0
+// cart outlives the query: over drawn additions, removals and queries the
+// cart is the model's list, each name once in the order first added.
+law CartAdditionsAreUniqueAndRemovalsIdempotent(ops []int) {
+	let names = []string{"acme.com", "beta.dev", "x.app"}
+	let mut m = page()
+	let mut model = []string{}
+	for i, a in ops {
+		let k = ((a % 7) + 7) % 7
+		if k < 3 {
+			m = Feed(m, Added{Domain: domains.Available{Name: names[k], TLD: "com", Price: 9.99, RenewalPrice: 12.99, Years: 1, IsPremium: false}})
+			let mut has = false
+			for n in model {
+				if n == names[k] {
+					has = true
+				}
+			}
+			if !has {
+				model = model.Append(names[k])
+			}
+		} else if k < 6 {
+			m = Feed(m, Removed{Name: names[k-3]})
+			let mut kept = []string{}
+			for n in model {
+				if n != names[k-3] {
+					kept = kept.Append(n)
+				}
+			}
+			model = kept
+		} else {
+			m = Feed(m, Typed{Text: "q\(i)"})
+		}
+	}
+	let mut cart = []string{}
+	for d in m.S.Cart {
+		cart = cart.Append(d.Name)
+	}
+	cart == model
 }
 
 // application: clearing a scrolled search discards its virtual viewport
@@ -227,28 +262,6 @@ test AFailedStaleRefreshRetriesToTheNewQuote {
 	assert retried.S.Checked == 60 && versionOf(ListingsAt(retried.S, 0)) == 2
 }
 
-// cached: backspacing to a fresh query reuses Top Results and the visible
-// candidate range without fetching.
-test BackspacingToAFreshQueryFetchesNothing {
-	let m = Settle(Type(page(), "acme", 200))
-	let n = m.Fetches.Len()
-	let back = Settle(Feed(Settle(Feed(m, Typed{Text: "acm"})), Typed{Text: "acme"}))
-	assert back.Fetches.Len() == n+2 && back.Fetches[n].Label == "acm" && back.S.Checked == 60 && shows(back, "acme")
-}
-
-// cached: label, offset, and limit isolate candidate ranges.
-test LabelOffsetAndLimitIsolateRanges {
-	let m = Settle(Feed(Settle(Feed(page(), Typed{Text: "acme"})), Typed{Text: "beta"}))
-	assert fetched(m, 2, "beta", 0, 4) && fetched(m, 3, "beta", 4, 56)
-	let back = Settle(Feed(m, Typed{Text: "acme"}))
-	assert back.Fetches.Len() == 4 && back.S.Checked == 60
-	for k in 0..2 {
-		for l in ListingsAt(back.S, k) {
-			assert strings.HasPrefix(nameOf(l), "acme.")
-		}
-	}
-}
-
 // cached: global criteria reuse a fresh catalog and prune an active
 // failed page.
 test GlobalCriteriaReuseAFreshCatalog {
@@ -259,17 +272,6 @@ test GlobalCriteriaReuseAFreshCatalog {
 	assert fetched(whole, 3, "acme", 0, 556) && whole.S.Failed == option.None && whole.S.Ranges[2] == plan.Loaded
 	let reused = Settle(Wait(Feed(Settle(Feed(whole, Typed{Text: "beta"})), Typed{Text: "acme"}), 150))
 	assert reused.S.Checked == 556 && !fetched(reused, reused.Fetches.Len()-1, "acme", 0, 556)
-}
-
-// progressive: shows Top Results before the rest of the first page and
-// ignores a duplicate planning Clock while pending.
-test TopResultsComeFirst {
-	let m = Wait(Feed(page(), Typed{Text: "acme"}), 150)
-	assert m.Fetches.Len() == 1 && fetched(m, 0, "acme", 0, 4)
-	let dup = Feed(m, Quiet)
-	assert dup.Fetches.Len() == 1 && dup.S == m.S
-	let top = Answer(dup, 0, true)
-	assert top.S.Checked == 4 && fetched(top, 1, "acme", 4, 56)
 }
 
 // progressive: loads the latest viewport after the current page

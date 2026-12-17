@@ -10,6 +10,19 @@
    freestanding (make test-ref). */
 
 #include "ergo_rt.h"
+#include "sched.h"
+
+/* The scheduler is linked in the full freestanding suite (prebuilt_test.ergo)
+   but not in make test-ref's standalone REF_SRCS link: these references are
+   weak so the laws below that need a fiber run when it is present and are
+   skipped otherwise. */
+__attribute__((weak)) int ergo_sched_run(const ErgoSchedConfig *cfg, ErgoFiberFn main, void *arg, ErgoSchedStats *out);
+__attribute__((weak)) ErgoFiber *ergo_spawn(ErgoFiberFn fn, void *arg);
+__attribute__((weak)) ErgoFiberResult ergo_join(ErgoFiber *f);
+__attribute__((weak)) void ergo_yield(void);
+__attribute__((weak)) void ergo_fiber_stop(ErgoFiber *f);
+__attribute__((weak)) bool ergo_fiber_stopping(void);
+__attribute__((weak)) ErgoFiber *ergo_fiber_self(void);
 
 static int g_failures = 0;
 static uint64_t g_state = 0x2545F4914F6CDD1Dull;
@@ -72,6 +85,29 @@ static uint64_t num_of(ErgoStr s) {
 }
 
 static void str_drop(ErgoStr s) { ergo_desc_drop(&ergo_desc_string, &s); }
+
+/* The Ref cell's layout (ergo_ref.c): checking the lock is free after an
+   Update or Modify observes that the exit cleanup unlocked it, without
+   taking the lock (a mutant that keeps it would otherwise deadlock). */
+typedef struct RefProbe {
+    ErgoDropFn drop;
+    ErgoLock lock;
+    uint32_t poisoned;
+    const ErgoTypeDesc *desc;
+} RefProbe;
+
+static int ref_lock_free(void *ref) {
+    RefProbe *r = (RefProbe *)ref;
+#if defined(ERGO_FREESTANDING)
+    return atomic_load_explicit(&r->lock.w, memory_order_acquire) == 0u;
+#else
+    if (pthread_mutex_trylock(&r->lock.m) == 0) {
+        pthread_mutex_unlock(&r->lock.m);
+        return 1;
+    }
+    return 0;
+#endif
+}
 
 /* A closure cell as compiler/nb2/emit lays it out: its thunk, its boxed
    entry, its captures' descriptor (none here). */
@@ -139,10 +175,12 @@ static void law_ref_model(void) {
                 str_drop(v);
             } else if (op == 2u) {
                 ergo_ref_update(ref, &up);
+                LAW("UpdateReleasesTheLock", k, ref_lock_free(ref));
                 model = model * 3u + 1u;
             } else {
                 int64_t got = -1;
                 ergo_ref_modify(&got, ref, &md, sizeof(int64_t), (uint64_t)__builtin_offsetof(Pair, t), sizeof(Pair));
+                LAW("ModifyReleasesTheLock", k, ref_lock_free(ref));
                 ErgoStr want = str_of(model);
                 LAW("ModifyGivesR", k, got == want.len);
                 str_drop(want);
@@ -171,6 +209,7 @@ static void law_ref_int(void) {
     void *ref = ergo_ref_new(&ergo_desc_int64, &z);
     Clo c = {0, inc, 0};
     ergo_ref_update(ref, &c);
+    LAW("UpdateReleasesTheLock", 0, ref_lock_free(ref));
     int64_t got = 0;
     ergo_ref_get(&got, ref);
     LAW("UpdateStoresF", 0, got == 42);
@@ -400,8 +439,78 @@ static void law_set_failfast(void) {
     }
 }
 
+/* A closure that stops its own fiber while an Update runs it: REF-MASK
+   keeps the stop unobserved until the Update's cleanup unmasks. */
+typedef struct MaskClo {
+    void *thunk;
+    BoxedFn boxed;
+    const ErgoTypeDesc *desc;
+    int64_t *saw_stopping;
+    int64_t *runs;
+} MaskClo;
+
+static int64_t masked_update(void *clo, const void *arg, void *out) {
+    MaskClo *c = (MaskClo *)clo;
+    (*c->runs)++;
+    if (ergo_fiber_stopping()) {
+        *c->saw_stopping = 1;
+    }
+    ergo_fiber_stop(ergo_fiber_self());
+    if (ergo_fiber_stopping()) {
+        *c->saw_stopping = 1;
+    }
+    *(int64_t *)out = *(const int64_t *)arg + 1;
+    return 0;
+}
+
+static int64_t mask_runs;
+static int64_t mask_saw_stopping;
+static int64_t mask_stopped_after;
+static int64_t mask_lock_free_after;
+static int64_t mask_value_after;
+
+static void law_ref_mask_main(void *arg) {
+    (void)arg;
+    int64_t z = 41;
+    void *ref = ergo_ref_new(&ergo_desc_int64, &z);
+    MaskClo c = {0, masked_update, 0, &mask_saw_stopping, &mask_runs};
+    ergo_ref_update(ref, &c);
+    mask_stopped_after = ergo_fiber_stopping() ? 1 : 0;
+    mask_lock_free_after = ref_lock_free(ref);
+    if (mask_lock_free_after) {
+        ergo_ref_get(&mask_value_after, ref);
+    }
+    ergo_handle_drop(ref);
+}
+
+/* Update masks its callback against a stop and unmasks exactly once the
+   cleanup has run: the callback observes stopping false while the stop is
+   requested, the caller observes it true after, the lock is free and the
+   value is stored. Skips in the standalone link without the scheduler. */
+static void law_ref_mask(void) {
+    if (ergo_sched_run == NULL || ergo_fiber_self == NULL || ergo_fiber_stop == NULL || ergo_fiber_stopping == NULL) {
+        return;
+    }
+    mask_runs = 0;
+    mask_saw_stopping = 0;
+    mask_stopped_after = 0;
+    mask_lock_free_after = 0;
+    mask_value_after = 0;
+    ErgoSchedConfig c;
+    __builtin_memset(&c, 0, sizeof c);
+    c.deterministic = true;
+    c.seed = 1;
+    LAW("RefMaskSchedRuns", 0, ergo_sched_run(&c, law_ref_mask_main, NULL, NULL) == 0);
+    LAW("UpdateMaskRunsF", 0, mask_runs == 1);
+    LAW("UpdateMaskHidesStop", 0, mask_saw_stopping == 0);
+    LAW("UpdateUnmasksAfter", 0, mask_stopped_after == 1);
+    LAW("UpdateMaskLockFree", 0, mask_lock_free_after == 1);
+    LAW("UpdateMaskStoresValue", 0, mask_value_after == 42);
+}
+
 int main(void) {
     law_ref_model();
+    law_ref_mask();
     law_set_failfast();
     law_handles_by_desc();
     law_queue_model();

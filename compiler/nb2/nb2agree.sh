@@ -62,8 +62,19 @@
 # carrying its raw observation, and the fold judges those rows with the
 # Ergo agreejudge (compiler/cmd/agreejudge), which compares the tiers
 # against each other instead of against a Go oracle.
+# NB2AGREE_ORACLE=record skips the Go route's build and runs: each authored
+# program (kind pkg) is judged against its recorded
+# compiler/nb2/testdata/want/NAME.obs as a record oracle row, each generated
+# program across the native tiers, and the count lines end "(oracle record)";
+# an oracle-wrong row whose program has a NAME.want is left out, since the
+# record holds the language's answer there. NB2AGREE_ORACLE=go (the default)
+# builds and runs the Go route as before; any other value is refused.
 # Run from the repository root.
 set -e
+# A recorded observation never depends on who runs this: a program that
+# prints the mode of a file it creates (fsroot) sees the umask, so the run
+# pins it to the value a lane has (lanework writes it to lane.env).
+umask 022
 fold_only=
 record=
 if [ "$1" = -fold ]; then
@@ -87,8 +98,19 @@ die() {
 }
 mkdir -p "$out"
 ergo=${NB2AGREE_ERGO:-$root/bin/ergo}
+oracle_mode=${NB2AGREE_ORACLE:-go}
+case $oracle_mode in
+go | record) ;;
+*) die "NB2AGREE_ORACLE=$oracle_mode: not go or record" ;;
+esac
+record_oracle=
+[ "$oracle_mode" != record ] || record_oracle=1
+if [ -n "$record" ] && [ -n "$record_oracle" ]; then
+	die "-record needs the Go route (NB2AGREE_ORACLE=go)"
+fi
 no_go=
 [ "${NB2AGREE_NO_GO:-}" != 1 ] || no_go=1
+[ -z "$record_oracle" ] || no_go=1
 if [ -n "$no_go" ]; then
 	(cd compiler && "$ergo" build -o "$out/agreejudge" ./cmd/agreejudge) >&2
 else
@@ -174,10 +196,18 @@ outcome() {
 	printf '%s' "$3" | awk 'NR > 1 { printf "%s", "\\n" } { printf "%s", $0 }'
 	echo
 }
-# judgeout TIER OBS: the outcome of a tier that ran; with WANTOBS set the
-# tier must print the language's answer, else it must agree with the Go route.
+# judgeout TIER OBS: the outcome of a tier that ran; under record oracle an
+# authored program's tier agrees or disagrees with its recorded observation,
+# in oracle-less mode it writes an obs row, with WANTOBS set the tier must
+# print the language's answer, else it must agree with the Go route.
 judgeout() {
-	if [ -n "$no_go" ]; then
+	if [ -n "$record_oracle" ] && [ "$kind" = pkg ]; then
+		if [ "$2" = "$recobs" ]; then
+			outcome "$1" agree ""
+		else
+			outcome "$1" disagree "$2"
+		fi
+	elif [ -n "$no_go" ]; then
 		outcome "$1" obs "$2"
 	elif [ -n "$wantobs" ]; then
 		if [ "$2" = "$wantobs" ]; then
@@ -197,6 +227,7 @@ judge() {
 	name=$1 kind=$2 result=$3 d=$4
 	wantobs=
 	goobs=
+	recobs=
 	if [ -z "$no_go" ]; then
 		set +e
 		"$out/goroute.bin" "$name" >"$d/stdout" 2>"$d/stderr"
@@ -214,7 +245,14 @@ judge() {
 			[ "$wantobs" != "$goobs" ] || wantobs=
 		fi
 	fi
-	if [ "$kind" = pkg ] && [ -z "$no_go" ]; then
+	if [ -n "$record_oracle" ]; then
+		if [ "$kind" = pkg ]; then
+			obsfile=$root/compiler/nb2/testdata/want/$name.obs
+			[ -f "$obsfile" ] || die "no recorded observation for $name: run nb2agree.sh -record"
+			recobs=$(cat "$obsfile")
+			outcome record oracle "$recobs"
+		fi
+	elif [ "$kind" = pkg ] && [ -z "$no_go" ]; then
 		expectobs=$goobs
 		[ -z "$wantobs" ] || expectobs=$wantobs
 		obsfile=$root/compiler/nb2/testdata/want/$name.obs
@@ -263,7 +301,9 @@ judge() {
 	else
 		outcome rcnative refused ""
 	fi
-	if [ -n "$no_go" ]; then
+	if [ -n "$record_oracle" ] && [ "$kind" = pkg ]; then
+		printf '= 4\n'
+	elif [ -n "$no_go" ]; then
 		printf '= 3\n'
 	elif [ "$kind" = pkg ] && [ -z "$record" ]; then
 		printf '= 5\n'
@@ -398,6 +438,25 @@ if [ "$list" != "$root/compiler/nb2/testdata/agree-programs.txt" ]; then
 	known=$out/known-found.txt
 	bound=$out/interp-bound.txt
 fi
+# Under record oracle a NAME.want program's recorded observation is the
+# language's answer, not Go's: its oracle-wrong row names no failure there
+# (the judge would call it stale), so leave it out.
+if [ -n "$record_oracle" ]; then
+	recwrong=$out/oracle-wrong-record.txt
+	: >"$recwrong"
+	while IFS= read -r line || [ -n "$line" ]; do
+		case $line in
+		'#'* | '') printf '%s\n' "$line" >>"$recwrong" ;;
+		*)
+			row_name=${line%% *}
+			if [ ! -f "$root/compiler/nb2/testdata/$row_name.want" ]; then
+				printf '%s\n' "$line" >>"$recwrong"
+			fi
+			;;
+		esac
+	done <"$wrong"
+	wrong=$recwrong
+fi
 : >"$out/outcomes.txt"
 while read -r name kind seed result; do
 	[ -n "$name" ] || continue
@@ -407,7 +466,9 @@ while read -r name kind seed result; do
 	sed '$d' "$r" >>"$out/outcomes.txt"
 done <"$c/manifest.txt"
 if [ -n "$no_go" ]; then
-	exec "$out/agreejudge" -outcomes "$out/outcomes.txt" -wrong "$wrong" -known "$known" -interp-bound "$bound" -oracle "no oracle"
+	oracle_text="no oracle"
+	[ -z "$record_oracle" ] || oracle_text="oracle record"
+	exec "$out/agreejudge" -outcomes "$out/outcomes.txt" -wrong "$wrong" -known "$known" -interp-bound "$bound" -oracle "$oracle_text"
 fi
 # Oracle-less rows written by an earlier NB2AGREE_NO_GO=1 run: the Go
 # judge cannot read obs rows, so the Ergo judge judges them pairwise.

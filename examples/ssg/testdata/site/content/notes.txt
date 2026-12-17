@@ -1,0 +1,1 @@
+Not a page: the build reads only .md files under content.

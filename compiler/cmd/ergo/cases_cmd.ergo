@@ -13,8 +13,10 @@ import strings
 // runs every golden case under DIR against it, and judges each by stdout,
 // stderr and status. A non-empty onlyCase selects that case alone. It
 // returns 0 when every selected case passes, 1 on any failed case or
-// layout problem, and 2 on a flag error.
-func runVerifyCases(args []string, workDir string, environ []string, exe string, onlyCase string) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr {
+// layout problem, and 2 on a flag error. A run under a non-zero bound wraps
+// its build and program commands; one it ends by the bound (a signal, its
+// deadline or a refusal status) returns that status unjudged to the caller.
+func runVerifyCases(args []string, workDir string, environ []string, exe string, onlyCase string, bound MutantBound) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr {
 	if isSingleHelpArg(args) {
 		io.Stdout.Print(WorkspaceSubHelp("verify cases", "verify cases [FILE|DIR] --cases CASES_DIR [--record]", "Run recorded golden I/O cases against the built program."))
 		return 0
@@ -105,7 +107,7 @@ func runVerifyCases(args []string, workDir string, environ []string, exe string,
 	}
 	let builder = if exe == "" { "ergo" } else { exe }
 	let scratchBin = filepath.Join([]string{workDir, ".ergo-cases-bin"})
-	let buildCmd = exec.New(builder, []string{"build", "-o", scratchBin, target}).WithDir(workDir).WithEnvFrom(envListToMap(environ))
+	let buildCmd = wrapMutantCommand(bound, exec.New(builder, []string{"build", "-o", scratchBin, target}).WithDir(workDir).WithEnvFrom(envListToMap(environ)))
 	let buildRes = exec.Runner.Run(buildCmd) catch {
 	case exec.NotFound as nf:
 		io.Stderr.Eprintln("ergo verify cases: " + nf.Name + ": not found")
@@ -125,6 +127,11 @@ func runVerifyCases(args []string, workDir string, environ []string, exe string,
 			io.Stderr.Eprint(buildRes.Stderr)
 		}
 		removeQuietly(scratchBin)
+		if bound.Memory != uint64(0) || bound.DeadlineSecs != 0 {
+			if buildRes.Status != 1 {
+				return buildRes.Status
+			}
+		}
 		return 1
 	}
 	let mut allPassed = true
@@ -145,7 +152,7 @@ func runVerifyCases(args []string, workDir string, environ []string, exe string,
 			case option.None:
 			}
 		}
-		let runCmd = exec.New(scratchBin, c.Args).WithDir(workDir).WithEnvFrom(envMap).WithStdin(stdinText)
+		let runCmd = wrapMutantCommand(bound, exec.New(scratchBin, c.Args).WithDir(workDir).WithEnvFrom(envMap).WithStdin(stdinText))
 		let res = exec.Runner.Run(runCmd) catch {
 		case exec.NotFound as nf:
 			exec.Result{Status: 1, Stdout: "", Stderr: nf.Name + ": not found"}
@@ -153,6 +160,15 @@ func runVerifyCases(args []string, workDir string, environ []string, exe string,
 			exec.Result{Status: 1, Stdout: "", Stderr: dn.Name + ": permission denied"}
 		case exec.Failed as ff:
 			exec.Result{Status: 1, Stdout: "", Stderr: ff.Name + ": " + ff.Reason}
+		}
+		if bound.Memory != uint64(0) || bound.DeadlineSecs != 0 {
+			if res.Status == 124 || res.Status < 0 || res.Status >= 128 {
+				if res.Stderr != "" {
+					io.Stderr.Eprint(res.Stderr)
+				}
+				removeQuietly(scratchBin)
+				return res.Status
+			}
 		}
 		let o = cases.ClassifyLimit(cases.Outcome{Stdout: res.Stdout, Stderr: res.Stderr, StdoutOver: false, StderrOver: false, Status: uint32(res.Status), Signaled: false, Signal: "", TimedOut: false, Limited: false}, memory)
 		if record {

@@ -45,13 +45,16 @@ func StatusName(s uint8) string {
 	"unknown"
 }
 
-// AttemptOutcome records the execution outcome of one obligation on one mutant.
+// AttemptOutcome records the execution outcome of one obligation on one
+// mutant. Why is why a run judged nothing (a refusal, a signal, the memory
+// bound or the deadline; its TimedOut is set), "" when it judged.
 type AttemptOutcome {
 	Killer     string,
 	Failed     bool,
 	TimedOut   bool,
 	Skipped    bool,
 	DurationMs int64,
+	Why        string,
 }
 
 // MutantEvaluation holds all inputs needed to judge one hand or derived mutant.
@@ -629,7 +632,7 @@ law TimeoutNeverCountsAsKill(name string, killer string) {
 		Cached:        false,
 		InvalidReason: "",
 		SkippedReason: "",
-		Attempts:      []AttemptOutcome{AttemptOutcome{Killer: killer, Failed: true, TimedOut: true, Skipped: false, DurationMs: 5000}},
+		Attempts:      []AttemptOutcome{AttemptOutcome{Killer: killer, Failed: true, TimedOut: true, Skipped: false, DurationMs: 5000, Why: ""}},
 	}
 	let row = JudgeEvaluation(ev)
 	row.Status == StatusUnjudged && row.TimedOut && row.Killers.Len() == 0
@@ -653,7 +656,7 @@ law UniqueKillerCountsSingletonsOnly(k1 string, k2 string) {
 		Cached:        false,
 		InvalidReason: "",
 		SkippedReason: "",
-		Attempts:      []AttemptOutcome{AttemptOutcome{Killer: k1, Failed: true, TimedOut: false, Skipped: false, DurationMs: 10}},
+		Attempts:      []AttemptOutcome{AttemptOutcome{Killer: k1, Failed: true, TimedOut: false, Skipped: false, DurationMs: 10, Why: ""}},
 	}
 	let ev2 = MutantEvaluation{
 		Name:          "shared",
@@ -668,8 +671,8 @@ law UniqueKillerCountsSingletonsOnly(k1 string, k2 string) {
 		InvalidReason: "",
 		SkippedReason: "",
 		Attempts:      []AttemptOutcome{
-			AttemptOutcome{Killer: k1, Failed: true, TimedOut: false, Skipped: false, DurationMs: 10},
-			AttemptOutcome{Killer: k2, Failed: true, TimedOut: false, Skipped: false, DurationMs: 10},
+			AttemptOutcome{Killer: k1, Failed: true, TimedOut: false, Skipped: false, DurationMs: 10, Why: ""},
+			AttemptOutcome{Killer: k2, Failed: true, TimedOut: false, Skipped: false, DurationMs: 10, Why: ""},
 		},
 	}
 	let sum = AggregateReport([]MutantEvaluation{ev1, ev2}, false)
@@ -691,7 +694,7 @@ law StrictRejectsAnyDerivedSurvivor(name string) {
 		Cached:        false,
 		InvalidReason: "",
 		SkippedReason: "",
-		Attempts:      []AttemptOutcome{AttemptOutcome{Killer: "p:TestH", Failed: false, TimedOut: false, Skipped: false, DurationMs: 2}},
+		Attempts:      []AttemptOutcome{AttemptOutcome{Killer: "p:TestH", Failed: false, TimedOut: false, Skipped: false, DurationMs: 2, Why: ""}},
 	}
 	let norm = AggregateReport([]MutantEvaluation{ev}, false)
 	let strict = AggregateReport([]MutantEvaluation{ev}, true)
@@ -711,7 +714,7 @@ test TestVerdictAggregationAndReports {
 		Cached:        false,
 		InvalidReason: "",
 		SkippedReason: "",
-		Attempts:      []AttemptOutcome{AttemptOutcome{Killer: "p:TestActual", Failed: true, TimedOut: false, Skipped: false, DurationMs: 4}},
+		Attempts:      []AttemptOutcome{AttemptOutcome{Killer: "p:TestActual", Failed: true, TimedOut: false, Skipped: false, DurationMs: 4, Why: ""}},
 	}
 	let evGapClosed = MutantEvaluation{
 		Name:          "r-gap-closed",
@@ -725,7 +728,7 @@ test TestVerdictAggregationAndReports {
 		Cached:        false,
 		InvalidReason: "",
 		SkippedReason: "",
-		Attempts:      []AttemptOutcome{AttemptOutcome{Killer: "p:TestActual", Failed: true, TimedOut: false, Skipped: false, DurationMs: 4}},
+		Attempts:      []AttemptOutcome{AttemptOutcome{Killer: "p:TestActual", Failed: true, TimedOut: false, Skipped: false, DurationMs: 4, Why: ""}},
 	}
 	let evTimeout = MutantEvaluation{
 		Name:          "r-timeout",
@@ -739,7 +742,7 @@ test TestVerdictAggregationAndReports {
 		Cached:        false,
 		InvalidReason: "",
 		SkippedReason: "",
-		Attempts:      []AttemptOutcome{AttemptOutcome{Killer: "p:TestHang", Failed: true, TimedOut: true, Skipped: false, DurationMs: 1000}},
+		Attempts:      []AttemptOutcome{AttemptOutcome{Killer: "p:TestHang", Failed: true, TimedOut: true, Skipped: false, DurationMs: 1000, Why: ""}},
 	}
 	let evDerivedLaw = MutantEvaluation{
 		Name:          "derived:a.ergo:law:Prop:weaken-law-premise:L10:1",
@@ -753,7 +756,7 @@ test TestVerdictAggregationAndReports {
 		Cached:        false,
 		InvalidReason: "",
 		SkippedReason: "",
-		Attempts:      []AttemptOutcome{AttemptOutcome{Killer: "p:law:Prop", Failed: false, TimedOut: false, Skipped: false, DurationMs: 3}},
+		Attempts:      []AttemptOutcome{AttemptOutcome{Killer: "p:law:Prop", Failed: false, TimedOut: false, Skipped: false, DurationMs: 3, Why: ""}},
 	}
 	let evOpenGap = MutantEvaluation{
 		Name:          "r-open-gap",
@@ -767,7 +770,7 @@ test TestVerdictAggregationAndReports {
 		Cached:        false,
 		InvalidReason: "",
 		SkippedReason: "",
-		Attempts:      []AttemptOutcome{AttemptOutcome{Killer: "p:TestOther", Failed: false, TimedOut: false, Skipped: false, DurationMs: 2}},
+		Attempts:      []AttemptOutcome{AttemptOutcome{Killer: "p:TestOther", Failed: false, TimedOut: false, Skipped: false, DurationMs: 2, Why: ""}},
 	}
 	let summary = AggregateReport([]MutantEvaluation{evKilled, evGapClosed, evTimeout, evDerivedLaw, evOpenGap}, false)
 	assert summary.Killed == 2

@@ -66,9 +66,9 @@ enum {
 
 enum {
     XE_EINTR = 4, XE_EBADF = 9, XE_EAGAIN = 11, XE_EINVAL = 22, XE_ENOENT = 2, XE_ENOTDIR = 20,
-    XE_ERANGE = 34,
+    XE_ERANGE = 34, XE_ENAMETOOLONG = 36,
     XE_SIGCHLD = 17, XE_SIGKILL = 9, XE_SIGPIPE = 13,
-    XE_O_CLOEXEC = 02000000, XE_O_RDONLY = 0, XE_O_RDWR = 2, XE_O_NOCTTY = 0400, XE_O_NONBLOCK = 04000,
+    XE_O_CLOEXEC = 02000000, XE_O_PATH = 010000000, XE_O_RDONLY = 0, XE_O_RDWR = 2, XE_O_NOCTTY = 0400, XE_O_NONBLOCK = 04000,
     XE_F_GETFL = 3, XE_F_SETFL = 4, XE_F_DUPFD_CLOEXEC = 1030, XE_AT_FDCWD = -100, XE_X_OK = 1,
     XE_TIOCGWINSZ = 0x5413, XE_TIOCSWINSZ = 0x5414,
     XE_POLLIN = 1, XE_POLLOUT = 4, XE_POLLERR = 8, XE_POLLHUP = 16,
@@ -1827,6 +1827,136 @@ ErgoExecStart ergo_exec_start(const uint8_t *root, int64_t rn, bool interactive,
     return res;
 }
 
+/* The child's half of a start on a terminal (ergo_exec_spawn_pty), as
+   Go's forkExec runs SysProcAttr{Setsid, Setctty, Ctty: 0}: a session of
+   its own, the slave on descriptors 0, 1 and 2, the slave (descriptor 0)
+   made its controlling terminal, the directory, then the execve. Any
+   failure goes to the parent on report. */
+static _Noreturn void pty_child_of(int32_t slave, int32_t rep, const XCmd *c) {
+    uint64_t none = 0;
+    int64_t e = sys(X_RT_SIGPROCMASK, XE_SIG_SETMASK, (int64_t)(uintptr_t)&none, 0, 8, 0);
+    if (e == 0) {
+        e = sys(X_SETSID, 0, 0, 0, 0, 0);
+        e = e < 0 ? e : 0;
+    }
+    if (e == 0) {
+        e = onto(slave, 0);
+        e = e < 0 ? e : onto(slave, 1);
+        e = e < 0 ? e : onto(slave, 2);
+    }
+    if (e == 0) {
+        e = sys(X_IOCTL, 0, 0x540E /* TIOCSCTTY */, 0, 0, 0);
+        e = e < 0 ? e : 0;
+    }
+    if (e == 0 && c->dir[0] != 0) {
+        e = sys(X_CHDIR, (int64_t)(uintptr_t)c->dir, 0, 0, 0, 0);
+    }
+    if (e == 0) {
+        e = sys(X_EXECVE, (int64_t)(uintptr_t)c->prog, (int64_t)(uintptr_t)c->argv, (int64_t)(uintptr_t)c->envp, 0, 0);
+    }
+    report(rep, e, 0, 0);
+}
+
+/* What ergo_exec_spawn_pty gives: the Running, and the failure's kind and
+   errno (0 and 0 when it started). */
+typedef struct {
+    void *h;
+    int64_t kind, errnum;
+} ErgoExecPtyStart;
+ErgoExecPtyStart ergo_exec_spawn_pty(int64_t pty_fd, const uint8_t *path, int64_t pn, int64_t grace, ErgoStr req);
+
+/* std exec's start on a terminal (runtime/v1/exec ExecHostPTYStart, its
+   Go twin): the command of the request req (hostRequest's fields, no
+   sinks) started as a session leader whose standard streams are the slave
+   at path (opened O_RDWR | O_NOCTTY in the parent, as Go's
+   acquireSlaveForSpawn opens it) and whose controlling terminal it is.
+   The checks run in Go's order: the request (kind 1, 2, 3 or 4 as
+   ergo_exec_start's), a closed master (pty_fd < 0: kind 4, EBADF), the
+   slave's open (kind 4, its errno), the start (kind 4, its errno). The
+   Running has no ToCaller stream (the program writes to the terminal),
+   ends its group by grace as ergo_exec_start's does, and on a failure is
+   a closed replay, as Go's ExecReplay(nil, 0, false). req is a string by
+   value: with the result's pointer, the five words before it take the
+   argument registers it would need, so System V passes it whole on the
+   stack, as nb2's emitter does. */
+ErgoExecPtyStart ergo_exec_spawn_pty(int64_t pty_fd, const uint8_t *path, int64_t pn, int64_t grace, ErgoStr req) {
+    ErgoExecPtyStart res = {NULL, 0, 0};
+    XRun *r = run_new();
+    r->done = true; /* a closed cell until the program starts */
+    r->exited = true;
+    r->replay = true;
+    res.h = r;
+    XCmd c;
+    int64_t e = 0;
+    int64_t k = decode(req.ptr, req.len, 0, &c, &e);
+    if (k != 0) {
+        res.kind = k;
+        res.errnum = e;
+        return res;
+    }
+    int64_t slave = -XE_EBADF;
+    if (pty_fd < 0) {
+        res.kind = 4;
+        res.errnum = XE_EBADF;
+    } else if (c.nul || c.inn > 0) {
+        res.kind = 4;
+        res.errnum = XE_EINVAL;
+    } else {
+        slave = pn > 0 ? open_text(path, pn, XE_O_RDWR | XE_O_NOCTTY, 0) : -XE_ENOENT;
+        if (slave < 0) {
+            res.kind = 4;
+            res.errnum = -slave;
+        }
+    }
+    int32_t rep[2] = {-1, -1};
+    if (res.kind == 0) {
+        e = sys(X_PIPE2, (int64_t)(uintptr_t)rep, XE_O_CLOEXEC, 0, 0, 0);
+        if (e < 0) {
+            res.kind = 4;
+            res.errnum = -e;
+        }
+    }
+    if (res.kind == 0) {
+        ergo_stdout_flush(); /* the program starts after what was printed */
+        int64_t pid = sys(X_CLONE, XE_SIGCHLD, 0, 0, 0, 0);
+        if (pid == 0) {
+            xclose(rep[0]);
+            pty_child_of((int32_t)slave, rep[1], &c);
+        }
+        xclose(rep[1]);
+        rep[1] = -1;
+        if (pid < 0) {
+            res.kind = 4;
+            res.errnum = -pid;
+        } else {
+            XReport rp = {0, 0, 0};
+            if (read_report(rep[0], &rp) == (int64_t)sizeof rp) {
+                (void)reap(pid);
+                res.kind = 4;
+                res.errnum = rp.code;
+            } else {
+                r->pid = pid;
+                r->start = start_time(pid);
+                r->pidfd = (int32_t)sys(X_PIDFD_OPEN, pid, 0, 0, 0, 0);
+                r->grace = grace;
+                r->caller = false;
+                r->exited = r->done = r->replay = false;
+                str_drop(r->name);
+                r->name = ergo_host_text(c.name, c.nn);
+            }
+        }
+    }
+    xclose(rep[0]);
+    xclose(rep[1]);
+    if (slave >= 0) {
+        xclose((int32_t)slave); /* the program holds its own copies */
+    }
+    if (c.block != NULL) {
+        ergo_rc_drop(c.block, NULL);
+    }
+    return res;
+}
+
 /* Script's replay (ExecReplay): a Running whose program ended with
    status; its chunks are texts (each from standard error when its errs
    word is not 0) when caller, none otherwise. */
@@ -2206,4 +2336,106 @@ int64_t ergo_exec_fd_close(int64_t fd) {
         return -r;
     }
     return 0;
+}
+
+/* The raw pipe system calls behind std/exec's Pipe native body. Go's
+   syscall binding is the Ergo-side spelling on both routes: the Go route
+   runs Go's syscall, and the native route runs these c rows. A NUL-led
+   path selects one of the pipe operations: flags 1 opens a pipe pair with
+   close-on-exec and packs the descriptors in perm's int result; flags 2
+   validates and duplicates perm (reattach); flags 3 duplicates perm; flags
+   4 closes perm. Every other path is openat with the flags and mode. */
+
+static bool pipe_tag(const uint8_t *p, int64_t n) {
+    static const char tag[] = "\0ergo-exec-pipe";
+    if (p == NULL || n != (int64_t)(sizeof(tag) - 1)) {
+        return false;
+    }
+    for (int64_t i = 0; i < n; i++) {
+        if (p[i] != (uint8_t)tag[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+int64_t ergo_exec_pipe_sys_open(const uint8_t *p, int64_t n, int64_t flags, uint32_t perm) {
+    if (pipe_tag(p, n)) {
+        int64_t fd = (int64_t)perm;
+        if (flags == 1) {
+            int32_t fds[2];
+            int64_t r;
+            do {
+                r = sys(X_PIPE2, (int64_t)(uintptr_t)fds, XE_O_CLOEXEC, 0, 0, 0);
+            } while (r == -XE_EINTR);
+            if (r < 0) {
+                return r;
+            }
+            uint64_t packed = ((uint64_t)(uint32_t)fds[0] << 32) | (uint32_t)fds[1];
+            return (int64_t)packed;
+        }
+        if (flags == 2 || flags == 3) {
+            if (fd < 0) {
+                return -XE_EBADF;
+            }
+            if (flags == 2) {
+                int64_t fl = sys(X_FCNTL, fd, XE_F_GETFL, 0, 0, 0);
+                if (fl < 0) {
+                    return fl;
+                }
+                if ((fl & XE_O_PATH) != 0) {
+                    return -XE_EINVAL;
+                }
+            }
+            int64_t d;
+            do {
+                d = sys(X_FCNTL, fd, XE_F_DUPFD_CLOEXEC, 0, 0, 0);
+            } while (d == -XE_EINTR);
+            return d;
+        }
+        if (flags == 4) {
+            if (fd < 0) {
+                return -XE_EBADF;
+            }
+            int64_t r;
+            do {
+                r = sys(X_CLOSE, fd, 0, 0, 0, 0);
+            } while (r == -XE_EINTR);
+            return r < 0 ? r : 0;
+        }
+        return -XE_EINVAL;
+    }
+    if (p == NULL || n <= 0 || n >= XE_PATH_MAX) {
+        return -XE_ENAMETOOLONG;
+    }
+    char buf[XE_PATH_MAX];
+    __builtin_memcpy(buf, p, (size_t)n);
+    buf[n] = '\0';
+    int64_t r;
+    do {
+        r = sys(X_OPENAT, XE_AT_FDCWD, (int64_t)(uintptr_t)buf, flags, (int64_t)perm, 0);
+    } while (r == -XE_EINTR);
+    return r;
+}
+
+/* syscall.Read for the native route: the bytes read, or -errno. */
+int64_t ergo_exec_pipe_sys_read(int64_t fd, uint8_t *p, int64_t len, int64_t cap) {
+    (void)cap;
+    if (len < 0 || (len > 0 && p == NULL)) {
+        return -XE_EINVAL;
+    }
+    int64_t nread = 0;
+    int64_t e = ergo_exec_fd_read(fd, p, len, &nread);
+    return e != 0 ? -e : nread;
+}
+
+/* syscall.Write for the native route: the bytes written, or -errno. */
+int64_t ergo_exec_pipe_sys_write(int64_t fd, const uint8_t *p, int64_t len, int64_t cap) {
+    (void)cap;
+    if (len < 0 || (len > 0 && p == NULL)) {
+        return -XE_EINVAL;
+    }
+    int64_t nwritten = 0;
+    int64_t e = ergo_exec_fd_write(fd, p, len, &nwritten);
+    return e != 0 ? -e : nwritten;
 }

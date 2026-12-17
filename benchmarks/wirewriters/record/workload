@@ -1,4 +1,4 @@
-# scripts/opcount: `writerbench bench record N` writes a record N times
+# ergo record of the native-route binary: `writerbench bench record N` writes a record N times
 # on the prelude's Writer interface (W1), on a writer that does nothing:
 # the interface encoder, which the IR builds, its dispatch and the
 # writer's conversion at each write. The control is hand Go: a hand

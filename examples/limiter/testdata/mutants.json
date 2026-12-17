@@ -50,6 +50,18 @@
       "killers": [
         "examples/limiter/limits/limitsrpc:law:Agrees"
       ]
+    },
+    {
+      "name": "tsk5-limiter-take-steps-every-key",
+      "origin": "wf10 TESTS-SMALL-TREES-5-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/limiter/memory/memory.ergo",
+      "decl": "Take",
+      "from": "\t\tnext[key] = machines.Next(b, d)\n",
+      "to": "\t\tfor k in maps.Keys(bs) {\n\t\t\tnext[k] = machines.Next(b, d)\n\t\t}\n",
+      "rule": "A take steps only its own key's bucket: a Memory that writes the stepped bucket under every key empties slow when fast is taken from, which the one-key model law MemoryMatchesBucketModel cannot see (test LimiterConcurrentLinearizable, over the two keys fast and slow).",
+      "killers": [
+        "examples/limiter/memory:LimiterConcurrentLinearizable"
+      ]
     }
   ]
 }

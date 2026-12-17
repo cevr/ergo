@@ -1,7 +1,7 @@
 // llmbench holds std llm's counted probes (wf10 L1 to L3), each with a hand Go
 // twin in ../../testdata/control and a floor in ../../testdata/floor; a
-// workload per kind in ../../KIND (go run ./scripts/opcount -control
-// -rounds 5 benchmarks/llm/KIND).
+// workload per kind in ../../KIND (ergo record of the native-route binary on
+// benchmarks/llm/KIND).
 //
 //	llmbench bench KIND N
 //

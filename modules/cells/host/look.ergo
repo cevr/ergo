@@ -253,8 +253,8 @@ func LeftOut() []Omission {
 		Omission{Part: Opacity, Why: "a color's alpha: a cell is drawn or not"},
 		Omission{Part: Shadows, Why: "shadows and blur"},
 		Omission{Part: Radii, Why: "rounded corners and borders: a box shows no frame"},
-		Omission{Part: Images, Why: "pixels: a Canvas shows its label"},
-		Omission{Part: CanvasPaint, Why: "a Canvas's paint list beyond its label"},
+		Omission{Part: Images, Why: "image sources: a Canvas draws its paint ops, not decoded images"},
+		Omission{Part: CanvasPaint, Why: "a painted Canvas's label, covered by its paint"},
 		Omission{Part: SubCell, Why: "sizes and positions under a cell: each edge rounds to the nearest grid line (Span)"},
 		Omission{Part: RegionLabel, Why: "an Area's label: its children show"},
 		Omission{Part: ListLabel, Why: "a list's label: its rows show"},
@@ -279,7 +279,10 @@ func leftOutName[E](n ui.Node[E], holdsText bool) option.Option[Left] {
 		if holdsText { option.Some{Value: LabelUnderText} } else { option.None }
 	case ui.InputNode as x:
 		if x.Value != "" { option.Some{Value: PlaceholderUnderValue} } else { option.None }
-	case ui.BoxNode, ui.RowNode, ui.ColumnNode, ui.ScrollNode, ui.TextNode, ui.CheckNode[E], ui.ToggleNode, ui.CanvasNode, ui.FieldsetNode, ui.ZoneNode, ui.LiveNode, ui.TransitionNode, ui.ReadoutNode, ui.LayerNode[E], ui.TrackNode:
+	case ui.CanvasNode as c:
+		// a canvas that paints shows its pixels in place of its label
+		if c.Paint.Len() > 0 { option.Some{Value: CanvasPaint} } else { option.None }
+	case ui.BoxNode, ui.RowNode, ui.ColumnNode, ui.ScrollNode, ui.TextNode, ui.CheckNode[E], ui.ToggleNode, ui.FieldsetNode, ui.ZoneNode, ui.LiveNode, ui.TransitionNode, ui.ReadoutNode, ui.LayerNode[E], ui.TrackNode:
 		option.None
 	}
 }

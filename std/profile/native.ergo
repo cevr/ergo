@@ -17,7 +17,7 @@ func regionsPathBody() string needs os.Ambient {
 
 // regionsPathVia is regionsPathBody over h.
 func regionsPathVia(h os.Host) string {
-	match os.Getenv(h, "ERGO_STAGE_REGIONS") {
+	match h.Getenv("ERGO_STAGE_REGIONS") {
 	case option.Some[string] as v:
 		return v.Value
 	case option.None:
@@ -34,7 +34,7 @@ func writeRegionsBody(path string, text string) fails Off needs os.Ambient {
 
 // writeRegionsVia is writeRegionsBody over h.
 func writeRegionsVia(h fs.Host, path string, text string) fails Off {
-	fs.WriteFileMode(h, path, text, fs.Private()) catch {
+	h.WriteFileMode(path, text, fs.Private()) catch {
 	case fs.NotFound:
 		fail Off{Reason: "write " + path + ": open " + path + ": " + os.ErrnoText(2)}
 	case fs.Denied:
@@ -91,23 +91,23 @@ func agreesOnRegions(process os.Host, files fs.Host, folder string, text string)
 	case Off:
 		return false
 	}
-	let goText = fs.ReadFile(files, goPath) catch {
+	let goText = files.ReadFile(goPath) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return false
 	}
-	let ergoText = fs.ReadFile(files, ergoPath) catch {
+	let ergoText = files.ReadFile(ergoPath) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return false
 	}
-	let goStat = fs.Stat(files, goPath) catch {
+	let goStat = files.Stat(goPath) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return false
 	}
-	let ergoStat = fs.Stat(files, ergoPath) catch {
+	let ergoStat = files.Stat(ergoPath) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return false
 	}
-	if goText != text || ergoText != text || goStat.Perm != fs.Perm(fs.Private()) || ergoStat.Perm != fs.Perm(fs.Private()) {
+	if goText != text || ergoText != text || goStat.Perm != fs.Private().Perm() || ergoStat.Perm != fs.Private().Perm() {
 		return false
 	}
 	let missing = folder + "/missing/regions"

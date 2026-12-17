@@ -35,6 +35,23 @@ type chatPathObs {
 	Count  int,
 }
 
+func pathsModelConcurrentTestsShowAct(a chatPathAct) string {
+	match a {
+	case ChatActJoin as j:
+		"ChatActJoin{Name: \"\(j.Name)\"}"
+	case ChatActLeave as l:
+		"ChatActLeave{Name: \"\(l.Name)\"}"
+	case ChatActSay as s:
+		"ChatActSay{From: \"\(s.From)\"}"
+	case ChatActShut as s:
+		"ChatActShut{By: \"\(s.By)\"}"
+	}
+}
+
+func pathsModelConcurrentTestsShowVal(v chatPathObs) string {
+	"chatPathObs{HasAda: \(v.HasAda), HasBob: \(v.HasBob), Closed: \(v.Closed), Count: \(v.Count)}"
+}
+
 type chatPathOpenErr { Message string }
 
 type chatPathDriveErr { Message string }
@@ -234,42 +251,36 @@ func Show(st chatModelStage) chatPathObs {
 // ChatRoomModelTemporal proves room.Room agrees with the state model and
 // satisfies Always(closed -> Always(closed && count == 0)).
 law ChatRoomModelTemporal() {
-	let cfg = gen.Config{Seed: uint64(1), Cases: 20, Shrinks: 0, MaxDraws: 256, MaxRejected: 10}
-	let outcome = gen.Check(cfg, func() bool fails gen.Rejected needs gen.Draws {
-		let m = testing.Model[chatPathState, chatPathAct, chatPathObs]{
-			Start: chatPathState{HasAda: false, HasBob: false, Closed: false},
-			Offer: func(st chatPathState) chatPathAct needs gen.Draws {
-				let _ = st
-				gen.OneOf(chatSignals)
-			},
-			Step: func(st chatPathState, act chatPathAct) (chatPathState, chatPathObs) {
-				let (next, _) = chatStep(st, act)
-				(next, chatProject(next))
-			},
-		}
-		let isClosed = temporal.Named("closed", func(v chatPathObs) bool { v.Closed })
-		let closedEmpty = temporal.Named("closed-empty", func(v chatPathObs) bool { v.Closed && v.Count == 0 })
-		let formulas = []temporal.Formula[chatPathObs]{
-			temporal.Always(temporal.Implies(isClosed, temporal.Always(closedEmpty))),
-		}
-		testing.AgreesAnd(m, chatModelStage{cur: sync.NewRef[room.State](room.Start())}, 10, formulas) catch {
-		case testing.Diverged[chatPathAct, chatPathObs], testing.TemporalBreach[chatPathAct, chatPathObs], testing.Refused:
-			return false
-		}
-		true
-	})
-	match outcome {
-	case gen.Held:
-		true
-	case gen.Refuted, gen.GaveUp:
-		false
+	let m = testing.Model[chatPathState, chatPathAct, chatPathObs]{
+		Start: chatPathState{HasAda: false, HasBob: false, Closed: false},
+		Offer: func(st chatPathState) chatPathAct needs gen.Draws {
+			let _ = st
+			gen.OneOf(chatSignals)
+		},
+		Step: func(st chatPathState, act chatPathAct) (chatPathState, chatPathObs) {
+			let (next, _) = chatStep(st, act)
+			(next, chatProject(next))
+		},
 	}
+	let isClosed = temporal.Named("closed", func(v chatPathObs) bool { v.Closed })
+	let closedEmpty = temporal.Named("closed-empty", func(v chatPathObs) bool { v.Closed && v.Count == 0 })
+	let formulas = []temporal.Formula[chatPathObs]{
+		temporal.Always(temporal.Implies(isClosed, temporal.Always(closedEmpty))),
+	}
+	let d = testing.FirstDivergenceAnd(m, func() testing.Stage[chatPathAct, chatPathObs] { chatModelStage{cur: sync.NewRef[room.State](room.Start())} }, 10, formulas, gen.Defaults(), pathsModelConcurrentTestsShowAct, pathsModelConcurrentTestsShowVal)
+	match d {
+	case option.Some[string] as t:
+		assert t.Value == ""
+	case option.None:
+	}
+	assert d == option.None
+	true
 }
 
 // ChatRoomActorConcurrentLinearizable verifies that concurrent Ask requests on
 // a live room.Room actor are strictly linearizable against chatStep.
 law ChatRoomActorConcurrentLinearizable() {
-	let cfg = gen.Config{Seed: uint64(1), Cases: 16, Shrinks: 0, MaxDraws: 256, MaxRejected: 10}
+	let cfg = gen.Config{..gen.Defaults(), Seed: uint64(1), Cases: 16, MaxDraws: 256, MaxRejected: 10}
 	let outcome = gen.Check(cfg, func() bool fails gen.Rejected needs gen.Draws {
 		with context { time.Scheduler: time.NewManual(0) } {
 			let a = actor.StartMachine(room.Room, 8, func(evs []room.Event) { let _ = evs })

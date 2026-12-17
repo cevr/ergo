@@ -34,7 +34,7 @@ The program is a module of packages (`ergo.mod`: `module keypad`), in the Go lay
 - **Typed refusals.** `Step` fails `NoSuchField | LastField | Duplicate | BadSpec | TooShort`. `script.turn` catches each by name and tells it, and the board stays as it was. A greyed key is not a failure: it is `Ignore`.
 - **Decisions.** `Emit` for typing and Backspace (the field's new text, `Published`) and for a Return that submits (`Submitted`): the step moves and tells in one decision (q28; MQ1: `Emit` opens a new entry, which changes nothing on a board with no timers). `Stay` for Shift, Add and a Remove that keeps the focus; `Enter` when the focus moves to another field; `Ignore` for a greyed key or a focus on the focused field; `Done` with `Closed{Fields}` on Close.
 - **Machine laws (MU6).** Each machine declares its own laws, run by `ergo test`. `Keypad` (`laws.ergo`) has seven over its step: `TypeThenBackspace`, `ShiftAppliesOnce`, `CapsHolds`, `LayoutHolds`, `FocusKept`, `GreyedKeysAreIgnored` (the screen's `CanPress` is false exactly for the keys `Step` ignores) and `ReturnNeedsMin`. `Shifter` (`shift.ergo`) has `SecondShiftLocksWithinTheWindow` and two reachability laws: `law LocksCaps reaches Caps` and `law LocksInTwo path [Lower, ShiftOnce, Caps]`. A `Tap` carries a time, so the shift mode's runs cannot be listed: `ergo test` draws runs, and the first run that is a witness proves each law (`ok law Shifter.LocksInTwo (proved by the run from Lower with []Tap{…})`). The laws that read payloads are tested over 100 cases, never reported proved. The contract `keypad.Forms` has two member laws, `EveryFormOpens` and `UnlistedIsNoSuchForm`.
-- **Tests.** The laws are the tests. `keypad/tests.ergo` has one run of the machine, `CodeFormRun`, which checks every output of a short session and runs the same form with `machines.From`. `memory/tests.ergo` calls the two `Forms` laws against `Fixed` (see Limits found).
+- **Tests.** The laws are the tests. `ergo test` runs the two `Forms` laws in `memory` against `Fixed`; the recorded cases `cases/alarm` and `cases/address` are runs of the machine over every kind of output.
 
 ## Limits found
 
@@ -46,7 +46,7 @@ The program is a module of packages (`ergo.mod`: `module keypad`), in the Go lay
 - **No regions (M56).** The shift mode is a machine held in a field and stepped by hand.
 - **`==` on a state that holds slices (M29).** The laws compare texts through `Texts`, not states.
 - **G-ma-1** (closed in batch 13): the examples runner tests every package folder of a program of packages, whether or not it declares a `test`.
-- **G-ma-2** (closed in batch 13): `ergo test keypad/memory` runs the `Forms` laws against `Fixed`; `memory/tests.ergo` also calls the laws' functions with `Fixed` bound.
+- **G-ma-2** (closed in batch 13): `ergo test keypad/memory` runs the `Forms` laws against `Fixed`.
 - **Inference.** `machines.Next[Pad, Output](b, d)` needs its type arguments when `b` is a `Board`, the variant, and the state type is `Pad` (lane V follow-up, K3 union join).
 
 ## Run it

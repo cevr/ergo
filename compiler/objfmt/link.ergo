@@ -3,8 +3,10 @@ import option
 import sha256
 import strings
 
-// LinkFormat is the executable format an in-process link writes.
-type LinkFormat = LinkELF64{} | LinkMachO64{}
+// LinkFormat is the image format an in-process link writes: a static
+// executable (LinkELF64), an ELF64 shared object (LinkELF64Shared), or a
+// Mach-O64 executable (LinkMachO64).
+type LinkFormat = LinkELF64{} | LinkELF64Shared{} | LinkMachO64{}
 
 // NotLinked is the typed refusal of an in-process link: Op names the step,
 // Reason the input or request the linker does not handle.
@@ -917,6 +919,8 @@ func LinkExecutable(format LinkFormat, objs [][]byte, entry string) Linked fails
 		return try linkMachOExecutable(objs, entry)
 	case LinkELF64:
 		return try linkELF64(objs, entry)
+	case LinkELF64Shared:
+		return try elfDynLinkELF64Shared(objs, entry, "", []string{}, []string{})
 	}
 }
 

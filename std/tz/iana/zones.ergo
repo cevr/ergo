@@ -1,5 +1,5 @@
 // The bytes of std's own copy of the IANA time zone database: exactly the
-// file runtime/tzdata/zones.bin (scripts/tzdata writes this file and that
+// file runtime/tzdata/zones.bin (cmd/zonesgen writes this file and that
 // one), as a literal for the native route, which carries no Go binding. Its
 // format is the lines "ergo-tz 1", "iana <release>" and the source digest,
 // then one entry per zone, a big-endian 16-bit name length, the name, a

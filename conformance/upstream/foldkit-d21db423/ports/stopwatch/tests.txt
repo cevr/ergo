@@ -4,11 +4,11 @@ src/scene.test.ts: clicking Start fires DetermineStartTime and switches to Stop 
 src/scene.test.ts: clicking Stop while running switches back to Start -> case `laps` (@1234: `[Reset] [Start]`)
 src/scene.test.ts: clicking Reset zeros the elapsed time -> case `laps` (@3000 reset: `00:00.00 [Reset] [Start]`)
 src/scene.test.ts: a tick from the running Subscription advances the elapsed time -> case `laps` (@65432, shown at the last tick the clock fired)
-src/scene.test.ts: elapsed time formats as MM:SS.cc -> case `laps` (`01:02.03`); `watch` law `FormatReadsBack` (minutes are not wrapped at an hour) and test `TicksStoreTheElapsedTime`
-src/story.test.ts: ClickedStart fires DetermineStartTime with current elapsed time -> `watch` test `StartEntersRunningFromTheShownTime`
-src/story.test.ts: CompletedDetermineStartTime stores the offset start time and starts running -> `watch` test `StartRunsTheWatchOnTheClock`
-src/story.test.ts: ClickedStop pauses the stopwatch without zeroing time -> `watch` test `StopKeepsTheTime`
-src/story.test.ts: ClickedReset zeros elapsedMs, isRunning, and startTime -> `watch` test `ResetZeros`
-src/story.test.ts: ClickedReset on an idle stopwatch is a no-op -> `watch` test `ResetOfAnIdleWatchKeepsIt`
-src/story.test.ts: Ticked fires DetermineTickTime with the stored startTime -> `watch` test `TickShowsTheClockTimeAndArmsTheNext`
-src/story.test.ts: CompletedDetermineTickTime stores the new elapsed time -> `watch` test `TicksStoreTheElapsedTime`
+src/scene.test.ts: elapsed time formats as MM:SS.cc -> case `laps` (`01:02.03`); `watch` law `FormatReadsBack` (minutes are not wrapped at an hour)
+src/story.test.ts: ClickedStart fires DetermineStartTime with current elapsed time -> `watch` law `ShownIsClockElapsed` (a start runs from the shown time) and law `StopThenStartKeepsElapsed`; case `laps` (@2000 start from 00:01.23)
+src/story.test.ts: CompletedDetermineStartTime stores the offset start time and starts running -> case `laps` (@0 start; @65432 `01:02.03`, the clock's time at the last tick)
+src/story.test.ts: ClickedStop pauses the stopwatch without zeroing time -> `watch` laws `ClickThenWorkIsThePress` and `ShownIsClockElapsed` (a stop keeps the time to its reading); case `laps` (@2777 `00:02.01`)
+src/story.test.ts: ClickedReset zeros elapsedMs, isRunning, and startTime -> `watch` law `ResetIsInitial`
+src/story.test.ts: ClickedReset on an idle stopwatch is a no-op -> `watch` law `ResetIsInitial` (a reset of the initial watch)
+src/story.test.ts: Ticked fires DetermineTickTime with the stored startTime -> `watch` laws `ShownIsClockElapsed` and `ElapsedGrowsOnlyWhileRunning` (a tick shows the clock's time); case `laps` (@65432: each tick arms the next)
+src/story.test.ts: CompletedDetermineTickTime stores the new elapsed time -> case `laps` (@1234 `00:01.23`); `watch` law `FormatReadsBack`

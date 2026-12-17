@@ -376,6 +376,29 @@ func CheckRepoHygiene(root string) ([]string, string) needs exec.Runner | fs.Fil
 		}
 	}
 	hygieneAppendAll(&findings, hygiene.StdCopyFindings(stdCopyFiles))
+	let movedText = hygieneRead(hygieneAt(root, "downstream/moved"))
+	let movedAt = ""
+	let (movedLines, movedProblems) = hygiene.ParseMoved(movedText)
+	let mut movedHeads = Map[string, string]{}
+	if movedProblems.Len() == 0 && movedLines.Len() > 0 && movedAt != "" {
+		for l in movedLines {
+			let headCmd = exec.New("git", []string{"--no-optional-locks", "rev-parse", "--verify", "--quiet", "HEAD:" + l.Path}).WithDir(root)
+			let headRes = exec.Runner.Run(headCmd) catch {
+			case exec.NotFound as nf:
+				return ([]string{}, "cannot check moved path " + l.Path + ": " + nf.Name + " not found")
+			case exec.Denied as dn:
+				return ([]string{}, "cannot check moved path " + l.Path + ": " + dn.Name + " permission denied")
+			case exec.Failed as ff:
+				return ([]string{}, "cannot check moved path " + l.Path + ": " + ff.Name + ": " + ff.Reason)
+			}
+			if headRes.Status == 0 {
+				movedHeads[l.Path] = strings.TrimSpace(headRes.Stdout)
+			} else if !(headRes.Status == 1 && headRes.Stdout == "") {
+				findings = findings.Append("\(l.Path): git rev-parse exited \(strconv.Itoa(headRes.Status))")
+			}
+		}
+	}
+	hygieneAppendAll(&findings, hygiene.MovedPathFindings(movedText, movedAt, movedHeads))
 	let mut ratchetFiles = [](string, string){}
 	for name in tracked {
 		if strings.HasSuffix(name, ".ratchet") || (strings.HasSuffix(name, ".ergo") && !strings.Contains("/"+name, "/testdata/")) {
@@ -510,6 +533,7 @@ func hygieneFixture(ok mut bool) fstest.Memory {
 	hygienePut(mem, "/repo/README.md", "# Repo\n\nCGO_ENABLED=0 go build ./cmd/ergo\n", ok)
 	hygienePut(mem, "/repo/compiler/hygiene/testdata/go-left.txt", "# every tracked .go file named by one row\n", ok)
 	hygienePut(mem, "/repo/compiler/hygiene/testdata/go-frozen.txt", "# the files of the frozen folders\n", ok)
+	hygienePut(mem, "/repo/downstream/moved", "# Paths that moved to their own repository at F.\n", ok)
 	hygienePut(mem, "/repo/scripts/clean.sh", "#!/bin/sh\necho ok\n", ok)
 	// The merge-driver table: work's classes, its settings, and the header
 	// .gitattributes carries.
@@ -543,7 +567,8 @@ func hygienePlanted(path string, text string) (fstest.Memory, bool) {
 // that rule's finding and exit 1; a bad flag and a folder that is no
 // repository root exit 2; and without --root it finds the root by walking
 // up from the work directory. Each rule family has its planted violation.
-law VerifyHygieneMatchesRulesAndPassesRepo(seed int) {
+// The fixture is fixed, so the law takes no parameter and runs one case.
+law VerifyHygieneMatchesRulesAndPassesRepo() {
 	let mut ok = true
 	let clean = hygieneFixture(&ok)
 	assert ok
@@ -583,7 +608,7 @@ law VerifyHygieneMatchesRulesAndPassesRepo(seed int) {
 	assert strings.Contains(retiredOut, "docs/spec/one.md: a retired name (1)")
 
 	// An assumption is decided in docs/decisions.md.
-	let token = "q" + strconv.Itoa(900+seed%90)
+	let token = "q900"
 	let (assumMem, assumOK) = hygienePlanted("/repo/docs/spec/one.md", "# One\n\nThe "+token+" assumption holds.\n")
 	assert assumOK
 	let mut assumFixed = true
@@ -738,6 +763,12 @@ law VerifyHygieneMatchesRulesAndPassesRepo(seed int) {
 	let (ptrMapCode, ptrMapOut) = hygieneRunWithTracked(ptrMapMem, "GLOSSARY.md\nREADME.md\ndocs/decisions.md\ndocs/spec/one.md\ncompiler/nb2/emit/emit.ergo\n", []string{"--root", "/repo"}, "/repo")
 	assert ptrMapCode == 1
 	assert strings.Contains(ptrMapOut, "Map keyed by Rec (a record)")
+	// A moved-path entry while movedAt is unset fails MovedPathFindings.
+	let (movedMem, movedOK) = hygienePlanted("/repo/downstream/moved", "modules/work deadbeef cevr/work\n")
+	assert movedOK
+	let (movedCode, movedOut) = hygieneRun(movedMem, []string{"--root", "/repo"}, "/repo")
+	assert movedCode == 1
+	assert strings.Contains(movedOut, "downstream/moved holds paths, but movedAt")
 	// std's bootstrap layers hold: core imports option, never collections.
 	let mut stdOK = true
 	let coreMem = hygieneFixture(&stdOK)
@@ -748,5 +779,5 @@ law VerifyHygieneMatchesRulesAndPassesRepo(seed int) {
 	let (coreCode, coreOut) = hygieneRun(coreMem, []string{"--root", "/repo"}, "/repo")
 	assert coreCode == 1
 	assert strings.Contains(coreOut, "std/core imports std/collections directly: the bootstrap layers are collections, then option, then core, so core reaches collections through option")
-	cleanCode == 0 && cleanOut == "" && histCode == 1 && statusCode == 1 && wireCode == 1 && nb2Code == 1 && linkCode == 1 && docListCode == 1 && docWireCode == 1 && docBuildCode == 1 && noBuildCode == 1 && coreCode == 1 && runDirCode == 1 && stdCopyCode == 1 && ratchetCode == 1 && ptrMapCode == 1
+	cleanCode == 0 && cleanOut == "" && histCode == 1 && statusCode == 1 && wireCode == 1 && nb2Code == 1 && linkCode == 1 && docListCode == 1 && docWireCode == 1 && docBuildCode == 1 && noBuildCode == 1 && coreCode == 1 && runDirCode == 1 && stdCopyCode == 1 && ratchetCode == 1 && ptrMapCode == 1 && movedCode == 1
 }

@@ -1,0 +1,17 @@
+{
+  "about": "Mutants of std supervise, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "supervise-supervised-set-restart-ignores-the-decided-delay",
+      "origin": "wf10 STD-TASKS-SUPERVISED-SET-IS-A-NATIVE-SET-POLICY r1",
+      "file": "std/supervise/supervise.ergo",
+      "decl": "NewSupervisedSet",
+      "from": "\tnewSupervisedSet(func(id int) duration needs time.Clock {\n\t\tlet now = time.Clock.Now().Sub(origin)\n\t\twaitOrGiveUp(nextRestartFor(s, hist, id, now))\n\t})",
+      "to": "\tnewSupervisedSet(func(id int) duration needs time.Clock {\n\t\tlet now = time.Clock.Now().Sub(origin)\n\t\tlet v = waitOrGiveUp(nextRestartFor(s, hist, id, now))\n\t\tif v < 0ns {\n\t\t\tv\n\t\t} else {\n\t\t\t0ns\n\t\t}\n\t})",
+      "rule": "NewSupervisedSet's Decide answer gives the delay before a restarted member runs again: a positive delay sleeps on Scheduler, so a Set that restarts at once runs the member sooner than Decide says (runtime/v1 set.go restarts).",
+      "killers": [
+        "std/supervise:law:SetSupervisedFollowsDecide"
+      ]
+    }
+  ]
+}

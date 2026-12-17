@@ -109,6 +109,35 @@ func IsName(s string) bool {
 	true
 }
 
+// exprNameShape is the rule IsName follows: a name's shape, and not a keyword.
+func exprNameShape(s string) bool {
+	if s == "" || !IsLetter(s[0]) {
+		return false
+	}
+	for i in 1..s.Len() {
+		if !(IsLetter(s[i]) || IsDigit(s[i])) {
+			return false
+		}
+	}
+	for k in Keywords {
+		if k == s {
+			return false
+		}
+	}
+	true
+}
+
+// NamesAreNotKeywords: IsName accepts the names a variable may have, and
+// no keyword.
+law NamesAreNotKeywords(s string) {
+	for probe in []string{s, "x1", "_", "1x", "let", "", "a-b"} {
+		if IsName(probe) != exprNameShape(probe) {
+			return false
+		}
+	}
+	true
+}
+
 // IsDigit reports whether c is an ASCII digit.
 func IsDigit(c byte) bool { c >= '0' && c <= '9' }
 

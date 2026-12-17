@@ -1,0 +1,728 @@
+// The call derive (patterns.md, Call derives): type T[S] derive
+// Calls(Of[S]()) gives a capability's calls as data. The check of a
+// package that declares one runs twice (modcheck): its first pass types
+// the package with CallsStub's generic companions, and CallsPlanOf reads
+// that pass's checked facts (each written instance's type argument X,
+// resolved as the checker resolved it, and X's operations) into one
+// synthesized file of ordinary declarations, whose header is the site
+// table bind maps each written site through (bind.CallsSites). The
+// second pass binds and checks the package with that file: the
+// evaluator, nb2 and the lowering read its declarations as written code.
+
+import compiler/check/bind
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+import slices
+import strings
+
+// CallsRefusal is a refusal of the derive: an S108 at an offset and
+// length of a file of the package.
+type CallsRefusal { File int, Offset int, Length int, Message string }
+
+// CallsPlan is what the first pass gives the second: the synthesized
+// file's text ("" for none), the refusals, and where the derive stands
+// (a finding of the synthesized file is reported there).
+type CallsPlan { Source string, Refusals []CallsRefusal, File int, Offset int, Length int }
+
+// CallsDeclared is whether some file of files declares a call derive.
+func CallsDeclared(files []bind.File) bool { types.CallsDeriveName(callsParsed(files)) != "" }
+
+// callsParsed is the parse of each of files.
+func callsParsed(files []bind.File) []syntax.Parsed { slices.Transform(files, func(f bind.File) syntax.Parsed { f.Parsed }) }
+
+// CallsStub is the first pass's file of the call derive files declare:
+// generic companions with no meaning of their own, so the first pass
+// types each written instance and infers ApplyCall's from its call
+// record; "" when no file declares one.
+func CallsStub(files []bind.File) string {
+	let t = types.CallsDeriveName(callsParsed(files))
+	if t == "" {
+		return ""
+	}
+	let r = types.CallsCompanion(t, "Returns")
+	let a = types.CallsCompanion(t, "ApplyCall")
+	let d = types.CallsCompanion(t, "DrawCall")
+	"// The first pass of the call derive of \(t) (patterns.md, Call derives 8).\n\nimport gen\nimport option\n\ntype \(r)[S] {}\n\nfunc \(a)[S, P](p P, c \(t)[S]) \(r)[S] {\n\t\(r)[S]{}\n}\n\nfunc \(d)[S]() \(t)[S] {\n\t\(t)[S]{}\n}\n"
+}
+
+// CallsImporterStub is the first pass's file of a package that declares
+// no call derive and imports one: nothing of its own, so the first pass
+// reads the package's sites of the import's derive (callsSites).
+let CallsImporterStub = "// The first pass of a package that imports a call derive (patterns.md, Call derives 3).\n"
+
+// callsSite is one written instance site: the node whose name the site
+// table maps, its file, the companion it writes (T, Returns, ApplyCall or
+// DrawCall), the instance's type argument spelled, and the site's span.
+type callsSite { file int, name dense.ID[syntax.Node], role string, x string, xt dense.ID[store.TKey], at int, end int }
+
+// callsParam is one parameter of an operation: its name, its type
+// spelled, and the generator call that draws it ("" for none).
+type callsParam { name string, text string, draw string }
+
+// callsOp is one operation of an instance: its name, parameters, result
+// spelled ("" for none) and failures spelled.
+type callsOp { name string, params []callsParam, result string, errs []string }
+
+// callsInst is one instance: its type argument spelled, its operations,
+// the needs row of ApplyCall spelled ("" for none), and whether its
+// DrawCall has a generator for every parameter.
+type callsInst { x string, ops []callsOp, want string, drawable bool }
+
+// CallsPlanOf is the plan of the first pass of k (typed by t, stub the
+// index of CallsStub's file): the declarations of each written instance,
+// built from checked facts, and the refusals of patterns.md, Call derives
+// 2 and 7.
+func CallsPlanOf(s mut store.Store, k Pkg, t Typer, stub int) CallsPlan {
+	let none = CallsPlan{Source: "", Refusals: []CallsRefusal{}, File: 0, Offset: 0, Length: 0}
+	let (df, dn) = callsDerive(k, stub)
+	if df < 0 {
+		// A package that imports a call derive writes no instance of it
+		// (patterns.md, Call derives 3): each T[X] of an import's T is
+		// refused.
+		let mut foreign = none
+		let _ = callsSites(s, k, t, stub, "", []string{"", "", ""}, &foreign)
+		return foreign
+	}
+	let p0 = k.Parsed[df]
+	let td = syntax.TypeDeclOf(p0.Tree, dn)
+	let tn = types.NameText(p0, td.Name)
+	let at = syntax.NodePos(p0, dn)
+	let mut plan = CallsPlan{..none, File: df, Offset: at, Length: syntax.NodePos(p0, td.Name) + tn.Len() - at}
+	let names = []string{types.CallsCompanion(tn, "Returns"), types.CallsCompanion(tn, "ApplyCall"), types.CallsCompanion(tn, "DrawCall")}
+	for f, p in k.Parsed {
+		if f == stub || p.Failed {
+			continue
+		}
+		for d in syntax.TopDecls(p) {
+			let dname = callsDeclName(p, d)
+			if dname != "" && slices.Contains(names, dname) {
+				plan.Refusals = plan.Refusals.Append(CallsRefusal{File: df, Offset: plan.Offset, Length: plan.Length, Message: "\(dname) is already declared in this package: the derive of \(tn) generates it"})
+			}
+			if dname != "" && dname != tn && callsIsDerive(p, d) {
+				plan.Refusals = plan.Refusals.Append(CallsRefusal{File: f, Offset: syntax.NodePos(p, d), Length: syntax.NodeEnd(p, d) - syntax.NodePos(p, d), Message: "\(dname) is a second call derive of this package: the derive of \(tn) generates \(strings.Join(names, ", "))"})
+			}
+		}
+	}
+	let sites = callsSites(s, k, t, stub, tn, names, &plan)
+	let mut xs = []string{}
+	let mut insts = []callsInst{}
+	let mut refused = []bool{}
+	let mut imports = []string{}
+	for st in sites {
+		if slices.Contains(xs, st.x) {
+			continue
+		}
+		xs = xs.Append(st.x)
+		let (inst, why, imps) = callsInstOf(s, k, tn, st)
+		imports = imports.Concat(imps)
+		if why != "" {
+			plan.Refusals = plan.Refusals.Append(CallsRefusal{File: st.file, Offset: st.at, Length: st.end - st.at, Message: why})
+		}
+		insts = insts.Append(inst)
+		refused = refused.Append(why != "")
+		if why == "" && !inst.drawable {
+			for d in sites {
+				if d.x == st.x && d.role == names[2] {
+					plan.Refusals = plan.Refusals.Append(CallsRefusal{File: d.file, Offset: d.at, Length: d.end - d.at, Message: callsNoGenerator(names[2], inst)})
+					break
+				}
+			}
+		}
+	}
+	if sites.Len() == 0 {
+		return plan
+	}
+	let mut table = []string{}
+	for st in sites {
+		table = table.Append(bind.CallsSiteLine + "\(st.file) \(syntax.NodePos(k.Parsed[st.file], st.name)) \(types.CallsInstanceName(st.role, st.x))")
+	}
+	let mut body = ""
+	let mut draws = []string{}
+	for i, inst in insts {
+		if refused[i] {
+			body = body + callsPlaceholder(tn, names, inst.x)
+			continue
+		}
+		body = body + CallsDecls(tn, inst)
+		for op in inst.ops {
+			for pr in op.params {
+				if pr.draw != "" && !slices.Contains(draws, pr.draw) {
+					draws = draws.Append(pr.draw)
+				}
+			}
+		}
+		if inst.ops.Len() > 0 {
+			imports = imports.Append("option")
+		}
+		if inst.drawable {
+			imports = imports.Append("gen")
+		}
+	}
+	for d in draws {
+		body = body + callsDrawHelper(tn, d)
+	}
+	let mut imps = ""
+	for path in slices.Sort(imports) {
+		if !strings.Contains(imps, "import \(path)\n") && path != store.PathOf(*s) {
+			imps = imps + "import \(path)\n"
+		}
+	}
+	plan.Source = bind.CallsHeader + "\n// The instances of the call derive of \(tn) (patterns.md, Call derives 8).\n" + strings.Join(table, "\n") + "\n\n" + imps + body
+	plan
+}
+
+// callsDerive is the file and declaration of the package's call derive,
+// past the stub; (-1, the root) for none.
+func callsDerive(k Pkg, stub int) (int, dense.ID[syntax.Node]) {
+	for f, p in k.Parsed {
+		if f == stub || p.Failed {
+			continue
+		}
+		for d in syntax.TopDecls(p) {
+			if callsIsDerive(p, d) {
+				return (f, d)
+			}
+		}
+	}
+	(-1, syntax.Root(k.Parsed[0].Tree))
+}
+
+// callsIsDerive is whether d is a type declaration by a Calls plan.
+func callsIsDerive(p syntax.Parsed, d dense.ID[syntax.Node]) bool {
+	match syntax.ViewOf(p.Tree, d) {
+	case syntax.TypeDecl as td:
+		match dense.Unpack(td.Derive) {
+		case option.Some{Value: e}:
+			types.IsCallsPlan(p, e)
+		case option.None:
+			false
+		}
+	case _:
+		false
+	}
+}
+
+// callsDeclName is the name a function or type declaration d declares,
+// "" for another declaration.
+func callsDeclName(p syntax.Parsed, d dense.ID[syntax.Node]) string {
+	match syntax.ViewOf(p.Tree, d) {
+	case syntax.TypeDecl as td:
+		types.NameText(p, td.Name)
+	case syntax.FuncDecl as fd:
+		types.NameText(p, fd.Name)
+	case _:
+		""
+	}
+}
+
+// callsSites is every written instance site of the package, in file and
+// position order: T[X], Returns[X] and DrawCall[X] with X resolved as a
+// type argument, and each call of ApplyCall with the instance its call
+// record's type fixes (the first pass's inference). A T[X] written with
+// T another package's call derive is refused (patterns.md, Call derives
+// 3 and 7).
+func callsSites(s mut store.Store, k Pkg, t Typer, stub int, tn string, names []string, plan mut CallsPlan) []callsSite {
+	let mut out = []callsSite{}
+	for f, p in k.Parsed {
+		if f == stub || p.Failed {
+			continue
+		}
+		let env = types.NewEnv(*s, k.Parsed, p, []string{}, k.Kinds, k.Ext, k.Foreign, k.Ifaces)
+		for i in 0..syntax.NumNodes(p.Tree) {
+			let n = syntax.NodeAt(p.Tree, i)
+			match syntax.ViewOf(p.Tree, n) {
+			case syntax.IndexExpr as ix:
+				if syntax.Len(ix.Indices) != 1 {
+					continue
+				}
+				let head = ix.X
+				match syntax.ViewOf(p.Tree, head) {
+				case syntax.Name:
+					let hn = types.NameText(p, head)
+					if tn == "" || (hn != tn && hn != names[0] && hn != names[2]) {
+						continue
+					}
+					let x = types.Resolve(s, env, syntax.Item(p.Tree, ix.Indices, 0))
+					match types.CallsTypeText(*s, k.Ifaces, k.Foreign, x) {
+					case option.Some{Value: xt}:
+						out = out.Append(callsSite{file: f, name: head, role: hn, x: xt.Text, xt: x, at: syntax.NodePos(p, n), end: syntax.NodeEnd(p, n)})
+					case option.None:
+					}
+				case syntax.SelectorExpr as se:
+					if callsForeignDerive(*s, k, f, se) {
+						let x = callsSpan(p, syntax.Item(p.Tree, ix.Indices, 0))
+						let dt = types.NameText(p, se.Sel)
+						plan.Refusals = callsFirstSite(plan.Refusals, CallsRefusal{File: f, Offset: syntax.NodePos(p, n), Length: syntax.NodeEnd(p, n) - syntax.NodePos(p, n), Message: "\(dt)[\(x)] cannot be derived here: an instance is written in the package that declares \(dt) (patterns.md, Call derives 7)"})
+					}
+				case _:
+				}
+			case syntax.CallExpr as ce:
+				if tn == "" || syntax.KindOf(p.Tree, ce.Fun) != syntax.KIdent || types.NameText(p, ce.Fun) != names[1] {
+					continue
+				}
+				let at = pnode(k, f, n)
+				for inst in t.Insts {
+					if (inst.Call == at || inst.At == pnode(k, f, ce.Fun)) && inst.Args.Len() > 0 {
+						match types.CallsTypeText(*s, k.Ifaces, k.Foreign, inst.Args[0]) {
+						case option.Some{Value: xt}:
+							out = out.Append(callsSite{file: f, name: ce.Fun, role: names[1], x: xt.Text, xt: inst.Args[0], at: syntax.NodePos(p, n), end: syntax.NodeEnd(p, n)})
+						case option.None:
+						}
+						break
+					}
+				}
+			case _:
+			}
+		}
+	}
+	out
+}
+
+// callsFirstSite is rs with r, a refusal at an instance: one refusal of
+// an instance, at the first place it is written (patterns.md, Call
+// derives 7).
+func callsFirstSite(rs []CallsRefusal, r CallsRefusal) []CallsRefusal {
+	for i, o in rs {
+		if o.Message == r.Message {
+			let mut out = rs
+			if r.File < o.File || (r.File == o.File && r.Offset < o.Offset) {
+				out[i] = r
+			}
+			return out
+		}
+	}
+	rs.Append(r)
+}
+
+// callsForeignDerive is whether the selector se of file f names a call
+// derive of an import (a record the import derives with one parameter
+// and no Provider plan).
+func callsForeignDerive(s store.Store, k Pkg, f int, se syntax.SelectorExpr) bool {
+	match bind.ResolutionOf(k.U, k.Ps, pnode(k, f, se.Sel)) {
+	case bind.Imported as im:
+		let i = int(im.Ref.Import) - 1
+		let paths = store.ImportPaths(s)
+		if i < 0 || i >= paths.Len() {
+			return false
+		}
+		let di = depOf(k, paths[i])
+		if di < 0 {
+			return false
+		}
+		let r = recOf(k.Deps[di].S, k.Deps[di].K, types.NameText(k.Parsed[f], se.Sel))
+		r >= 0 && k.Deps[di].K.Recs[r].Derived && !k.Deps[di].K.Recs[r].Provider && k.Deps[di].K.Recs[r].Params.Len() == 1
+	case _:
+		false
+	}
+}
+
+// callsInstOf is the instance a site writes, read from X's checked
+// operations: the instance, the refusal of patterns.md, Call derives 7
+// that applies ("" for none) and the imports its spelling needs.
+func callsInstOf(s mut store.Store, k Pkg, tn string, st callsSite) (callsInst, string, []string) {
+	let mut inst = callsInst{x: st.x, ops: []callsOp{}, want: "", drawable: true}
+	let head = "\(tn)[\(st.x)] cannot be derived: "
+	let tail = " (patterns.md, Call derives 7)"
+	let xt = st.xt
+	let fields = match derivedProviderOperations(s, k, xt) {
+	case option.Some{Value: fs}:
+		fs
+	case option.None:
+		return (inst, head + "\(st.x) is not an operation type" + tail, []string{})
+	}
+	if fields.Len() == 0 {
+		return (inst, head + "\(st.x) is not an operation type" + tail, []string{})
+	}
+	let mut imps = []string{}
+	match types.CallsTypeText(*s, k.Ifaces, k.Foreign, xt) {
+	case option.Some{Value: t}:
+		imps = imps.Concat(t.Imports)
+	case option.None:
+	}
+	let pnames = callsParamNames(k, *s, xt)
+	let mut row = []string{}
+	for oi, fd in fields {
+		if fd.Name.Len() > 0 && fd.Name[0] >= byte(97) && fd.Name[0] <= byte(122) {
+			return (inst, head + "\(st.x) is sealed by its unexported operation \(fd.Name)" + tail, []string{})
+		}
+		let ops = store.OperandsOf(*s, fd.T)
+		let np = ops.Len() - 3
+		let mut op = callsOp{name: fd.Name, params: []callsParam{}, result: "", errs: []string{}}
+		for j in 0..np {
+			let pn = if oi < pnames.Len() && j < pnames[oi].Len() && pnames[oi][j] != "" { pnames[oi][j] } else { "a\(j)" }
+			let pk = store.KindOfType(*s, ops[j])
+			if pk == store.KSig || pk == store.KOwn {
+				return (inst, head + "\(st.x).\(fd.Name) takes a function (\(pn)): a call record holds values only" + tail, []string{})
+			}
+			if pk == store.KPointer {
+				return (inst, head + "\(st.x).\(fd.Name) takes a borrow (\(pn)): a call record owns its values" + tail, []string{})
+			}
+			if callsResource(*s, k, ops[j]) {
+				return (inst, head + "\(st.x).\(fd.Name) takes a resource (\(pn)): a call record is played on more than one provider" + tail, []string{})
+			}
+			match types.CallsTypeText(*s, k.Ifaces, k.Foreign, ops[j]) {
+			case option.Some{Value: pt}:
+				imps = imps.Concat(pt.Imports)
+				let draw = callsDrawOf(pt.Text)
+				inst.drawable = inst.drawable && draw != ""
+				op.params = op.params.Append(callsParam{name: pn, text: pt.Text, draw: draw})
+			case option.None:
+				return (inst, head + "\(st.x).\(fd.Name) takes a value whose type the derive cannot write (\(pn))" + tail, []string{})
+			}
+		}
+		let res = ops[np]
+		let (_, rname, _) = importedRec(*s, k, res)
+		if rname == "Task" {
+			return (inst, head + "\(st.x).\(fd.Name) returns a Task: a call record is played to its answer" + tail, []string{})
+		}
+		if !(store.KindOfType(*s, res) == store.KTuple && store.OperandsOf(*s, res).Len() == 0) {
+			match types.CallsTypeText(*s, k.Ifaces, k.Foreign, res) {
+			case option.Some{Value: rt}:
+				imps = imps.Concat(rt.Imports)
+				op.result = rt.Text
+			case option.None:
+				return (inst, head + "\(st.x).\(fd.Name) returns a value whose type the derive cannot write" + tail, []string{})
+			}
+		}
+		for e in store.OperandsOf(*s, ops[np+1]) {
+			match types.CallsTypeText(*s, k.Ifaces, k.Foreign, e) {
+			case option.Some{Value: et}:
+				imps = imps.Concat(et.Imports)
+				op.errs = op.errs.Append(et.Text)
+			case option.None:
+				return (inst, head + "\(st.x).\(fd.Name) fails with a type the derive cannot write" + tail, []string{})
+			}
+		}
+		for u in store.OperandsOf(*s, ops[np+2]) {
+			match types.CallsTypeText(*s, k.Ifaces, k.Foreign, u) {
+			case option.Some{Value: ut}:
+				if !slices.Contains(row, ut.Text) {
+					row = row.Append(ut.Text)
+					imps = imps.Concat(ut.Imports)
+				}
+			case option.None:
+			}
+		}
+		inst.ops = inst.ops.Append(op)
+	}
+	inst.want = strings.Join(row, " | ")
+	(inst, "", imps)
+}
+
+// callsParamNames is the parameter names of each operation of the
+// capability x as its declaration writes them, when x is a type of the
+// package; none for another (callsInstOf names them a0, a1, …).
+func callsParamNames(k Pkg, s store.Store, x dense.ID[store.TKey]) [][]string {
+	let name = if store.KindOfType(s, x) == store.KNamed {
+		store.TypeNameText(s, store.ArgOf(s, x))
+	} else if store.KindOfType(s, x) == store.KInstance && int(store.OriginOfType(s, x).Import) == 0 {
+		store.DeclText(s, int(store.OriginOfType(s, x).Decl))
+	} else {
+		return [][]string{}
+	}
+	for p in k.Parsed {
+		if p.Failed {
+			continue
+		}
+		for d in syntax.TopDecls(p) {
+			match syntax.ViewOf(p.Tree, d) {
+			case syntax.TypeDecl as td:
+				if types.NameText(p, td.Name) != name {
+					continue
+				}
+				match dense.Unpack(td.Spec) {
+				case option.Some{Value: sp}:
+					match syntax.ViewOf(p.Tree, sp) {
+					case syntax.InterfaceType as it:
+						let mut out = [][]string{}
+						for j in 0..syntax.Len(it.Members) {
+							match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, it.Members, j)) {
+							case syntax.Field as fd:
+								match dense.Unpack(fd.Type) {
+								case option.Some{Value: ft}:
+									if syntax.KindOf(p.Tree, ft) == syntax.KFuncType && syntax.Len(fd.Names) == 1 {
+										out = out.Append(slices.Transform(paramNames(p, ft), func(o dense.Opt[syntax.Node]) string {
+											match dense.Unpack(o) {
+											case option.Some{Value: nn}:
+												types.NameText(p, nn)
+											case option.None:
+												""
+											}
+										}))
+									}
+								case option.None:
+								}
+							case _:
+							}
+						}
+						return out
+					case _:
+					}
+				case option.None:
+				}
+			case _:
+			}
+		}
+	}
+	[][]string{}
+}
+
+// callsResource is whether t is a type of the package with a Close of the
+// resource shape (Fn.Close): a resource.
+func callsResource(s store.Store, k Pkg, t dense.ID[store.TKey]) bool {
+	slices.Any(k.Fns, func(f Fn) bool {
+		if !f.Close || f.fromDep >= 0 {
+			return false
+		}
+		let ops = store.OperandsOf(s, f.Sig)
+		ops.Len() > 0 && ops[0] == t
+	})
+}
+
+// callsDrawOf is the generator a parameter of the spelled type draws with
+// (runtime.md, Tests 6): its helper's suffix, "" for no generator.
+func callsDrawOf(text string) string {
+	if text == "int" || text == "int64" || text == "string" || text == "bool" || text == "float64" { text } else { "" }
+}
+
+// callsNoGenerator is the refusal of DrawCall at an instance one of whose
+// parameters has no generator.
+func callsNoGenerator(d string, inst callsInst) string {
+	for op in inst.ops {
+		for pr in op.params {
+			if pr.draw == "" {
+				return "\(d)[\(inst.x)] cannot be derived: parameter \(pr.name) of \(inst.x).\(op.name) has type \(pr.text), which has no generator (runtime.md, Tests 6)"
+			}
+		}
+	}
+	""
+}
+
+// callsPlaceholder is a refused instance's declarations: they type each
+// written site and are never run, since the refusal fails the check.
+func callsPlaceholder(tn string, names []string, x string) string {
+	let c = types.CallsInstanceName(tn, x)
+	let r = types.CallsInstanceName(names[0], x)
+	let a = types.CallsInstanceName(names[1], x)
+	let d = types.CallsInstanceName(names[2], x)
+	"\ntype \(c) {}\n\ntype \(r) {}\n\nfunc \(a)(p \(x), c \(c)) \(r) {\n\t\(a)(p, c)\n}\n\nfunc \(d)() \(c) {\n\t\(d)()\n}\n"
+}
+
+// CallsDecls is the declarations of the instance inst of the call derive
+// tn (patterns.md, Call derives 3 to 6 and 8): the call union, the
+// Returns union, ApplyCall's one match, and DrawCall's draws, each named
+// by types.CallsInstanceName.
+func CallsDecls(tn string, inst callsInst) string {
+	let c = types.CallsInstanceName(tn, inst.x)
+	let r = types.CallsInstanceName(types.CallsCompanion(tn, "Returns"), inst.x)
+	let a = types.CallsInstanceName(types.CallsCompanion(tn, "ApplyCall"), inst.x)
+	let d = types.CallsInstanceName(types.CallsCompanion(tn, "DrawCall"), inst.x)
+	let mut out = "\ntype \(c) ="
+	for op in inst.ops {
+		out = out + "\n\t| \(c)__\(op.name){" + strings.Join(slices.Transform(op.params, func(pr callsParam) string { "\(pr.name) \(pr.text)" }), ", ") + "}"
+	}
+	out = out + "\n\ntype \(r) ="
+	for op in inst.ops {
+		let rf = callsReturnFields(op)
+		out = out + "\n\t| \(r)__\(op.name){" + rf + "}"
+	}
+	out = out + "\n\nfunc \(a)(p \(inst.x), c \(c)) \(r)" + (if inst.want == "" { "" } else { " needs \(inst.want)" }) + " {\n\tmatch c {\n"
+	for op in inst.ops {
+		out = out + "\tcase \(c)__\(op.name)" + (if op.params.Len() == 0 { ":\n" } else { " as x:\n" }) + callsApplyArm(r+"__"+op.name, op)
+	}
+	out = out + "\t}\n}\n"
+	if !inst.drawable {
+		return out
+	}
+	out = out + "\nfunc \(d)() \(c) needs gen.Draws {\n"
+	let n = inst.ops.Len()
+	out = out + (if n == 1 { "\tlet _ = gen.Below(uint64(1))\n" } else { "\tlet i = gen.Below(uint64(\(n)))\n" })
+	for oi, op in inst.ops {
+		let last = oi == n-1
+		let ind = if last { "\t" } else { "\t\t" }
+		if !last {
+			out = out + "\tif i == uint64(\(oi)) {\n"
+		}
+		let mut keys = []string{}
+		for j, pr in op.params {
+			out = out + ind + "let a\(j) = " + callsDrawCall(tn, pr.draw) + "\n"
+			keys = keys.Append("\(pr.name): a\(j)")
+		}
+		out = out + ind + (if last { "" } else { "return " }) + "\(c)__\(op.name)" + (if keys.Len() == 0 { "" } else { "{" + strings.Join(keys, ", ") + "}" }) + "\n"
+		if !last {
+			out = out + "\t}\n"
+		}
+	}
+	out + "}\n"
+}
+
+// callsReturnFields is the fields of an operation's Returns variant
+// (patterns.md, Call derives 4).
+func callsReturnFields(op callsOp) string {
+	let fail = callsFailType(op)
+	if op.result == "" && fail == "" {
+		""
+	} else if fail == "" {
+		"Value \(op.result)"
+	} else if op.result == "" {
+		"Failed option.Option[\(fail)]"
+	} else {
+		"Value option.Option[\(op.result)], Failed option.Option[\(fail)]"
+	}
+}
+
+// callsFailType is the operation's failure spelled: its one failure, the
+// union of several, "" for none.
+func callsFailType(op callsOp) string { strings.Join(op.errs, " | ") }
+
+// callsApplyArm is ApplyCall's arm of op: call p's operation with the
+// record's fields in order, catch each declared failure into Failed, and
+// answer the operation's Returns variant rv.
+func callsApplyArm(rv string, op callsOp) string {
+	let call = "p.\(op.name)(" + strings.Join(slices.Transform(op.params, func(pr callsParam) string { "x.\(pr.name)" }), ", ") + ")"
+	let fail = callsFailType(op)
+	if op.errs.Len() == 0 {
+		return if op.result == "" { "\t\t\(call)\n\t\t\(rv)\n" } else { "\t\t\(rv){Value: \(call)}\n" }
+	}
+	let mut arms = ""
+	for e in op.errs {
+		let failed = "Failed: option.Some[\(fail)]{Value: e}"
+		arms = arms + "\t\tcase \(e) as e:\n\t\t\treturn \(rv){" + (if op.result == "" { failed } else { "Value: option.None, " + failed }) + "}\n"
+	}
+	if op.result == "" {
+		return "\t\t\(call) catch {\n" + arms + "\t\t}\n\t\t\(rv){Failed: option.None}\n"
+	}
+	"\t\tlet v = \(call) catch {\n" + arms + "\t\t}\n\t\t\(rv){Value: option.Some[\(op.result)]{Value: v}, Failed: option.None}\n"
+}
+
+// callsDrawCall is the draw of a parameter whose generator is draw.
+func callsDrawCall(tn string, draw string) string {
+	if draw == "bool" {
+		"gen.Bool()"
+	} else if draw == "int64" {
+		"int64(\(tn)__draw_int())"
+	} else if draw == "float64" {
+		"float64(gen.IntIn(-20, 20)) / 2.0"
+	} else {
+		"\(tn)__draw_\(draw)()"
+	}
+}
+
+// callsDrawHelper is the generator helper a draw needs, once per package
+// (runtime.md, Tests 6, integers and strings), every draw from gen.Draws
+// so a tape of zeros draws 0 and "".
+func callsDrawHelper(tn string, draw string) string {
+	if draw == "int" || draw == "int64" {
+		return "\nfunc \(tn)__draw_int() int needs gen.Draws {\n\tlet k = gen.Below(uint64(20))\n\tif k < uint64(8) {\n\t\treturn gen.IntIn(-10, 10)\n\t}\n\tif k < uint64(11) {\n\t\treturn gen.OneOf([]int{0, 1, -1, 127, -128, 255, 32767, -32768, 65535, 2147483647, -2147483648, 4294967295})\n\t}\n\tif k < uint64(14) {\n\t\treturn gen.IntIn(-999999, 999999)\n\t}\n\tgen.IntIn(-4611686018427387904, 4611686018427387903)\n}\n"
+	}
+	if draw == "string" {
+		return "\nfunc \(tn)__draw_string() string needs gen.Draws {\n\tlet n = if gen.Bool() { gen.IntIn(0, gen.Size()) } else { gen.IntIn(0, 5) }\n\tlet mut out = \"\"\n\tfor _ in 0..n {\n\t\tout = out + gen.OneOf([]string{\"a\", \"b\", \"z\", \"0\", \" \", \"\\\"\", \"\\\\\", \"\\n\", \"é\"})\n\t}\n\tout\n}\n"
+	}
+	""
+}
+
+// CallDeriveAppliesEachOperation: for a drawn capability of up to four
+// operations of int and string parameters (the model), the synthesized
+// declarations parse; ApplyCall's arm of each operation calls exactly
+// that operation with the record's fields in the operation's parameter
+// order; DrawCall builds each variant with every parameter, in order,
+// from its own draw; and each variant's fields are the parameters as
+// written (patterns.md, Call derives 3, 5 and 6).
+law CallDeriveAppliesEachOperation(seed uint64) {
+	callsLawParts(seed) == "ok"
+}
+
+// callsLawParts is "ok" when the declarations of seed's model hold the
+// law, else what ApplyCall calls and DrawCall builds beside the model's.
+func callsLawParts(seed uint64) string {
+	let inst = callsModel(seed)
+	let p = syntax.Parse(CallsDecls("Calls", inst))
+	if p.Failed {
+		return "parse"
+	}
+	let mut applied = []string{}
+	let mut built = []string{}
+	for i in 0..syntax.NumNodes(p.Tree) {
+		let n = syntax.NodeAt(p.Tree, i)
+		match syntax.ViewOf(p.Tree, n) {
+		case syntax.CallExpr as ce:
+			match syntax.ViewOf(p.Tree, ce.Fun) {
+			case syntax.SelectorExpr as se:
+				if syntax.NodeText(p, se.X) == "p" {
+					let mut args = []string{}
+					for j in 0..syntax.Len(ce.Args) {
+						args = args.Append(callsSpan(p, syntax.Item(p.Tree, ce.Args, j)))
+					}
+					applied = applied.Append(syntax.NodeText(p, se.Sel) + "(" + strings.Join(args, ",") + ")")
+				}
+			case _:
+			}
+		case syntax.CompositeLit as cl:
+			match dense.Unpack(cl.Type) {
+			case option.Some{Value: ty}:
+				let tn = syntax.NodeText(p, ty)
+				if strings.HasPrefix(tn, "Calls__Store__") {
+					let mut keys = []string{}
+					for j in 0..syntax.Len(cl.Elts) {
+						keys = keys.Append(callsSpan(p, syntax.Item(p.Tree, cl.Elts, j)))
+					}
+					built = built.Append(tn + "{" + strings.Join(keys, ",") + "}")
+				}
+			case option.None:
+			}
+		case _:
+		}
+	}
+	let mut wantApplied = []string{}
+	let mut wantBuilt = []string{}
+	for op in inst.ops {
+		wantApplied = wantApplied.Append(op.name + "(" + strings.Join(slices.Transform(op.params, func(pr callsParam) string { "x." + pr.name }), ",") + ")")
+		if op.params.Len() > 0 {
+			let mut keys = []string{}
+			for j, pr in op.params {
+				keys = keys.Append("\(pr.name): a\(j)")
+			}
+			wantBuilt = wantBuilt.Append("Calls__Store__" + op.name + "{" + strings.Join(keys, ",") + "}")
+		}
+	}
+	let src = CallsDecls("Calls", inst)
+	let mut drawn = true
+	for op in inst.ops {
+		for j, pr in op.params {
+			drawn = drawn && strings.Contains(src, "let a\(j) = "+callsDrawCall("Calls", pr.draw))
+		}
+		let variant = "\t| Calls__Store__" + op.name + "{" + strings.Join(slices.Transform(op.params, func(pr callsParam) string { pr.name + " " + pr.text }), ", ") + "}\n"
+		drawn = drawn && strings.Contains(src+"\n", variant)
+	}
+	if applied == wantApplied && built == wantBuilt && drawn { "ok" } else { strings.Join(applied, ";") + "|" + strings.Join(wantApplied, ";") + "|" + strings.Join(built, ";") + "|" + strings.Join(wantBuilt, ";") + "|\(drawn)" }
+}
+
+// callsSpan is the text of node n of p.
+func callsSpan(p syntax.Parsed, n dense.ID[syntax.Node]) string { syntax.SourceOf(p)[syntax.NodePos(p, n):syntax.NodeEnd(p, n)] }
+
+// callsModel is the instance of a capability Store that seed draws: one
+// to four operations, each of up to three int or string parameters with
+// distinct names, some with a result.
+func callsModel(seed uint64) callsInst {
+	let mut x = seed
+	let mut ops = []callsOp{}
+	let n = 1 + int(x%uint64(4))
+	x = x / uint64(4)
+	for i in 0..n {
+		let np = int(x % uint64(4))
+		x = x / uint64(4)
+		let mut params = []callsParam{}
+		for j in 0..np {
+			let text = if x%uint64(2) == uint64(0) { "int" } else { "string" }
+			x = x / uint64(2)
+			params = params.Append(callsParam{name: "p\(i)x\(j)", text: text, draw: text})
+		}
+		let result = if x%uint64(2) == uint64(0) { "" } else { "int" }
+		x = x / uint64(2)
+		ops = ops.Append(callsOp{name: "Op\(i)", params: params, result: result, errs: []string{}})
+	}
+	callsInst{x: "Store", ops: ops, want: "", drawable: true}
+}

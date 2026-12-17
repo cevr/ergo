@@ -19,14 +19,14 @@ A module of packages (`ergo.mod`: `module pureeval`), in the Go layout:
 
 | folder | what it holds |
 | --- | --- |
-| `limit/` | The domain package. It is pure. `bucket.ergo`: `Bucket`, `Cost`, `Verdict`, `New`, `Refill`, `Decide`, `Apply`, `Text`. `laws.ergo`: four top-level laws. `tests.ergo`: two tests with no parameters, which are examples. |
+| `limit/` | The domain package. It is pure. `bucket.ergo`: `Bucket`, `Cost`, `Verdict`, `New`, `Refill`, `Decide`, `Apply`, `Text`, and four top-level laws beside them. The examples are the recorded cases (`cases/burst`). |
 | `cmd/pure-eval/` | The binary. It reads the script from standard input and prints each verdict. It is the only part with a capability. |
 
 ## What it shows
 
 - **Pure functions over records and unions**, with an exhaustive `match` on `Cost` and on `Verdict`.
 - **Top-level laws.** `RefillNeverOverfills`, `VerdictIsExact` and `DelayIsLeast` take drawn integers, which `bucket` maps onto a valid bucket. They are sampled: 100 cases, `tested`. `CostsAreOrdered` takes two `Cost` values, which can be listed, so every pair runs and it is `proved`.
-- **The same verdicts at both seams.** `ergo check limit` runs the tests and laws in the checker's process. `ergo test limit` builds and runs them as Go. For one seed both draw the same cases, so a refuted law names the same case at both.
+- **The same verdicts at both seams.** `ergo check limit` runs the laws in the checker's process. `ergo test limit` builds and runs them as Go. For one seed both draw the same cases, so a refuted law names the same case at both.
 
 ## Check-time verdicts
 
@@ -34,16 +34,14 @@ A module of packages (`ergo.mod`: `module pureeval`), in the Go layout:
 
 | obligation | status | evidence | cases | steps |
 | --- | --- | --- | ---: | ---: |
-| `BurstThenWait` | passed | evaluated | 1 | 638 |
-| `TextIsLowerCase` | passed | evaluated | 1 | 278 |
 | `law RefillNeverOverfills` | passed | tested | 100 | 20090 |
 | `law VerdictIsExact` | passed | tested | 100 | 19230 |
 | `law DelayIsLeast` | passed | tested | 100 | 22454 |
 | `law CostsAreOrdered` | passed | proved | 9 | 650 |
 
-The evaluation's summary status is `passed` and the exit status is 0. `ergo test limit` runs the same six and passes.
+The evaluation's summary status is `passed` and the exit status is 0. `ergo test limit` runs the same four and passes.
 
-**Natives.** `TextIsLowerCase` calls `strings.ToLower`, a std function with no Ergo body. Check-time evaluation never runs Go code, so it runs its own implementation of the function (a native), which `TestNativesAgreeWithRuntime` holds to the built program's. A std function with no native is skipped, with the reason `a Go function (NAME), even a pure one` and the replay command `ergo test limit --seed 1`; `ergo test` still runs it.
+**Natives.** A std function with no Ergo body, such as `strings.ToLower`, is not run as Go at check time: check-time evaluation runs its own implementation of the function (a native), which `TestNativesAgreeWithRuntime` holds to the built program's. A std function with no native is skipped, with the reason `a Go function (NAME), even a pure one` and the replay command `ergo test limit --seed 1`; `ergo test` still runs it.
 
 ## A mutant
 

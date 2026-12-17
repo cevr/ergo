@@ -325,6 +325,19 @@ func saySaid(said []evict.Said, asJSON bool) needs io.Stderr {
 // in-process test or a scripted host.
 func NoHostSelf() HostSelf { HostSelf{Exe: "", UnderGoTest: true, Pid: 0, Disk: evict.NewMemoryDisk()} }
 
+// DispatchHost is the entry's routing: dev goes to RunDev, whose host
+// providers need Ambient, which only the entry chain holds (a test or
+// law never holds Ambient, so Dispatch and DispatchExec keep their
+// rows and route everything else); every other command delegates to
+// DispatchExec.
+func DispatchHost(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin | Ambient {
+	let first = if args.Len() > 0 { args[0] } else { "" }
+	if first == "dev" {
+		return RunDev(args[1:args.Len()], workDir, environ, tooling)
+	}
+	DispatchExec(args, workDir, environ, tooling)
+}
+
 // Dispatch routes a complete CLI argument vector (excluding argv[0]) to the matching command handler.
 func Dispatch(args []string, workDir string, environ []string) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {
 	with context { exec.Runner: exec.Script{Results: Map[string, exec.Result]{}} } {
@@ -404,11 +417,17 @@ func DispatchExec(args []string, workDir string, environ []string, tooling Tooli
 	if first == "code" {
 		return RunCode(args[1:args.Len()], workDir, environ, tooling)
 	}
+	if first == "task" {
+		return RunTask(args[1:args.Len()], workDir, environ, tooling)
+	}
 	if first == "get" {
 		return RunGet(args[1:args.Len()], workDir, environ)
 	}
 	if first == "budget" {
 		return RunBudget(args[1:args.Len()], workDir, environ)
+	}
+	if first == "tsmap" {
+		return RunTsmap(args[1:args.Len()], workDir, environ, tooling)
 	}
 	match LookupCommand(args) {
 	case option.Some[CommandDesc] as found:
@@ -742,6 +761,24 @@ test DispatchRoutesFmtCheckHelpAndStubs {
 	}
 	assert codeBudget == 2
 	assert strings.Contains(recBudget.Text(), "no command")
+
+	// task routes to RunTask: --list --json answers the (empty) graph,
+	// not the backend cutover stub. dev routes in DispatchHost, the
+	// entry chain holding Ambient (RunDev's host providers), which a
+	// test never holds; the command:dev-route mutant killer proves it.
+	let recTask = io.NewRecorder()
+	let codeTask = with context {
+		fs.Files:  mem,
+		fs.Writes: mem,
+		io.Stdout: recTask,
+		io.Stderr: recTask,
+		io.Stdin:  io.NewInput(""),
+	} {
+		Dispatch([]string{"task", "--list", "--json"}, "/mod", []string{})
+	}
+	assert codeTask == 0
+	assert strings.Contains(recTask.Text(), "\"gens\": []")
+	assert !strings.Contains(recTask.Text(), "pending backend cutover")
 
 	let parsedU = ParseUnifiedOptions("lint", []string{"--lint-config", "a.json", "--preset", "strict", "--rules", "pack.json", "--gate", "0.8", "--list", "--derived", "./pkg"}) catch {
 	case FlagError:

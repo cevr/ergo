@@ -19,13 +19,13 @@ func imagePathOf(control string) string { "\(control).image" }
 
 func spoilImage(path string) fails imageNotWritten needs os.Ambient {
 	let h = fs.NewHost()
-	let text = fs.ReadFile(h, path) catch {
+	let text = h.ReadFile(path) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return imageNotWritten{Reason: "cannot read \(path) to spoil it"}
 	}
 	let n = text.Len()
 	let flipped = if text.Slice(n-1, n) == "Z" { "Y" } else { "Z" }
-	fs.WriteFile(h, path, "\(text.Slice(0, n-1))\(flipped)") catch {
+	h.WriteFile(path, "\(text.Slice(0, n-1))\(flipped)") catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return imageNotWritten{Reason: "cannot spoil \(path)"}
 	}
@@ -33,14 +33,14 @@ func spoilImage(path string) fails imageNotWritten needs os.Ambient {
 
 func writeCutoverImage(w serve.HandoverWorld, path string, spoil bool) net.FD fails imageNotWritten needs os.Ambient {
 	let mut img = stateimage.NewImage()
-	stateimage.Add(&img, drill.HandoverLayout, []serve.HandoverWorld{w}) catch {
+	(&img).Add(drill.HandoverLayout, []serve.HandoverWorld{w}) catch {
 	case stateimage.BadLayout as e:
 		return imageNotWritten{Reason: "\(e.Kind) wrote \(e.Wrote) of \(e.Words) words"}
 	case stateimage.DuplicateKind as e:
 		return imageNotWritten{Reason: "\(e.Kind) twice"}
 	}
 	with context { stateimage.Images: stateimage.NewHost(fs.NewHost()) } {
-		stateimage.Write(img, path)
+		img.Write(path)
 	} catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return imageNotWritten{Reason: "cannot write \(path)"}
@@ -48,7 +48,7 @@ func writeCutoverImage(w serve.HandoverWorld, path string, spoil bool) net.FD fa
 	if spoil {
 		try spoilImage(path)
 	}
-	net.OpenFileFD(net.NewHost(), path) catch {
+	net.NewHost().OpenFileFD(path) catch {
 	case net.Failed as e:
 		return imageNotWritten{Reason: e.Reason}
 	case net.Denied, net.Unsupported:
@@ -64,7 +64,7 @@ func offerWithImage(offer own serve.Handover, w serve.HandoverWorld, control str
 		return offer
 	}
 	out("wrote the state image: \(drill.Describe(w))")
-	serve.WithImage(offer, fd)
+	offer.WithImage(fd)
 }
 
 func readSentImage(image own []net.FD) (serve.ImageRead, serve.HandoverWorld) needs os.Ambient {
@@ -92,7 +92,7 @@ func mapSentImage(fd int) (serve.ImageRead, serve.HandoverWorld) needs os.Ambien
 	case stateimage.Malformed:
 		return (serve.ImageRefused{Reason: "malformed"}, none)
 	}
-	let w = stateimage.State(v, drill.HandoverLayout, 0) catch {
+	let w = v.State(drill.HandoverLayout, 0) catch {
 	case stateimage.Missing, stateimage.SchemaMismatch, stateimage.OutOfRange, stateimage.BadField:
 		v.Close()
 		return (serve.ImageRefused{Reason: "no \(drill.HandoverLayout.Kind) state"}, none)

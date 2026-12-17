@@ -120,6 +120,326 @@ case borrow seed 60
 case borrow seed 7
 case borrow seed 8
 case borrow seed 9
+case conformance/check/accept/check/v1/A1-literal-context.neg.ergo
+case conformance/check/accept/check/v1/A2-default-and-operands.neg.ergo
+case conformance/check/accept/check/v1/A3-typed-constants.neg.ergo
+case conformance/check/accept/check/v1/A4-literal-inference.neg.ergo
+case conformance/check/accept/check/v1/A5-overflow.neg.ergo
+case conformance/check/accept/check/v1/A6-shift.neg.ergo
+case conformance/check/accept/check/v1/B1-type-shapes.neg.ergo
+case conformance/check/accept/check/v1/B10-conversions.neg.ergo
+case conformance/check/accept/check/v1/B2-empty-record-bare.neg.ergo
+case conformance/check/accept/check/v1/B3-match-total.neg.ergo
+case conformance/check/accept/check/v1/B4-nested-patterns.neg.ergo
+case conformance/check/accept/check/v1/B5-constant-patterns.neg.ergo
+case conformance/check/accept/check/v1/B6-case-domain.neg.ergo
+case conformance/check/accept/check/v1/B7-pattern-bindings.neg.ergo
+case conformance/check/accept/check/v1/B8-let-patterns.neg.ergo
+case conformance/check/accept/check/v1/B9-tuples.neg.ergo
+case conformance/check/accept/check/v1/C1-tail-result.neg.ergo
+case conformance/check/accept/check/v1/C2-if-expression.neg.ergo
+case conformance/check/accept/check/v1/C3-match-expression.neg.ergo
+case conformance/check/accept/check/v1/C4-rows.neg.ergo
+case conformance/check/accept/check/v1/C5-one-catch.neg.ergo
+case conformance/check/accept/check/v1/C6-break-in-match.neg.ergo
+case conformance/check/accept/check/v1/D1-let-mut.neg.ergo
+case conformance/check/accept/check/v1/D10-mut-reassigned.neg.ergo
+case conformance/check/accept/check/v1/D2-no-shadowing.neg.ergo
+case conformance/check/accept/check/v1/D4-one-for.neg.ergo
+case conformance/check/accept/check/v1/D5-builtins.neg.ergo
+case conformance/check/accept/check/v1/D6-dot-calls.neg.ergo
+case conformance/check/accept/check/v1/D7-satisfaction.neg.ergo
+case conformance/check/accept/check/v1/D8-imports.neg.ergo
+case conformance/check/accept/check/v1/D9-assign-root.neg.ergo
+case conformance/check/accept/check/v1/E1-generics.neg.ergo
+case conformance/check/accept/check/v1/E10-literal-params.neg.ergo
+case conformance/check/accept/check/v1/E2-closed-world.neg.ergo
+case conformance/check/accept/check/v1/E4-tests.neg.ergo
+case conformance/check/accept/check/v1/E5-laws.neg.ergo
+case conformance/check/accept/check/v1/E6-extern-contexts.neg.ergo
+case conformance/check/accept/check/v1/E7-interpolation.neg.ergo
+case conformance/check/accept/check/v1/E9-escaping.neg.ergo
+case conformance/check/accept/check/v1/Esub1-instances.neg.ergo
+case conformance/check/accept/check/v1/Esub4-extern-call-only.neg.ergo
+case conformance/check/accept/check/v1/Esub5-context-charge.neg.ergo
+case conformance/check/accept/check/v1/L8-C1-lends.neg.ergo
+case conformance/check/accept/check/v1/L8-captures.neg.ergo
+case conformance/check/accept/selfhostcheck/bind
+case conformance/check/agree/alias-loop-neg/al
+case conformance/check/agree/bare-generic-neg/spec
+case conformance/check/agree/bare-generic-neg/use
+case conformance/check/agree/bare-machine
+case conformance/check/agree/bare-machine-neg/counter
+case conformance/check/agree/bare-machine-neg/use
+case conformance/check/agree/bare-machine/counter
+case conformance/check/agree/bare-row-generics
+case conformance/check/agree/block-row
+case conformance/check/agree/borrows2-invalidate-aliased-non-borrowing-closure-param/p
+case conformance/check/agree/borrows2-invalidate-borrow-alias-pattern/p
+case conformance/check/agree/borrows2-invalidate-borrow-alias/p
+case conformance/check/agree/borrows2-invalidate-borrow-converted-op-inside/p
+case conformance/check/agree/borrows2-invalidate-borrow-converted-op-recv/p
+case conformance/check/agree/borrows2-invalidate-callee-provided-cap-trailing/p
+case conformance/check/agree/borrows2-invalidate-callee-provided-cap/p
+case conformance/check/agree/borrows2-invalidate-direct-call-inline-lit/p
+case conformance/check/agree/borrows2-invalidate-direct-call-local-frame/p
+case conformance/check/agree/borrows2-invalidate-direct-let-mut/p
+case conformance/check/agree/borrows2-invalidate-direct-mut-param/p
+case conformance/check/agree/borrows2-invalidate-explicit-amp/p
+case conformance/check/agree/borrows2-invalidate-local-frame-arg/p
+case conformance/check/agree/borrows2-invalidate-local-frame-called-inside/p
+case conformance/check/agree/borrows2-invalidate-nested-closure/p
+case conformance/check/agree/borrows2-invalidate-opaque-non-borrowing-closure-param/p
+case conformance/check/agree/borrows2-invalidate-outer-frame-non-borrowing-closure-param/p
+case conformance/check/agree/borrows2-invalidate-prefix-slice-append/p
+case conformance/check/agree/borrows2-invalidate-unguarded-dynamic-index/p
+case conformance/check/agree/borrows2-invalidate-with-context-borrow-provider/p
+case conformance/check/agree/borrows2-mutalias1/ma
+case conformance/check/agree/borrows2-valid-arg-evaluated-before-call/p
+case conformance/check/agree/borrows2-valid-borrowing-callback-relay/p
+case conformance/check/agree/borrows2-valid-disjoint-const-indexes/p
+case conformance/check/agree/borrows2-valid-disjoint-fields/p
+case conformance/check/agree/borrows2-valid-disjoint-root/p
+case conformance/check/agree/borrows2-valid-distinct-local-inside-callback/p
+case conformance/check/agree/borrows2-valid-guarded-dynamic-indexes/p
+case conformance/check/agree/borrows2-valid-local-frame-reused-on-disjoint-lender/p
+case conformance/check/agree/borrows2-valid-local-lender-with-param-closure/p
+case conformance/check/agree/borrows2-valid-reentrant-non-borrowing-callback/p
+case conformance/check/agree/capital-binder-neg
+case conformance/check/agree/case-bar
+case conformance/check/agree/case-bar-neg/use
+case conformance/check/agree/catch-arm-neg/ca
+case conformance/check/agree/claim-laws/box
+case conformance/check/agree/claim-laws/refused
+case conformance/check/agree/claim-laws/role
+case conformance/check/agree/claim-lookup/alias-ok
+case conformance/check/agree/claim-lookup/ambiguous
+case conformance/check/agree/claim-lookup/base
+case conformance/check/agree/claim-lookup/exta
+case conformance/check/agree/claim-lookup/extb
+case conformance/check/agree/claim-lookup/no-import
+case conformance/check/agree/claim-lookup/ok
+case conformance/check/agree/claim-lookup/plain-func
+case conformance/check/agree/claim-lookup/prelude-method
+case conformance/check/agree/claim-lookup/sibling-import
+case conformance/check/agree/compact-catch
+case conformance/check/agree/compact-catch-neg/use
+case conformance/check/agree/const-index
+case conformance/check/agree/const-index-neg/ci
+case conformance/check/agree/context-builds-neg/use
+case conformance/check/agree/context-embed-collisions/neg
+case conformance/check/agree/context-embed-collisions/ok
+case conformance/check/agree/context-entry-keys/neg
+case conformance/check/agree/context-entry-keys/ok
+case conformance/check/agree/context-fails-import
+case conformance/check/agree/context-host-provider/neg
+case conformance/check/agree/context-host-provider/ok
+case conformance/check/agree/context-needs-neg/use
+case conformance/check/agree/conv-literal
+case conformance/check/agree/conv-literal-neg/cl
+case conformance/check/agree/defined-assign
+case conformance/check/agree/defined-assign-neg/da
+case conformance/check/agree/defined-base
+case conformance/check/agree/defined-base-neg/db
+case conformance/check/agree/die-borrowed-ref-neg/d
+case conformance/check/agree/die-capability-neg/d
+case conformance/check/agree/die-catch-direct-neg/d
+case conformance/check/agree/die-catch-helper-neg/d
+case conformance/check/agree/die-catch-nested-neg/d
+case conformance/check/agree/die-closure-neg/d
+case conformance/check/agree/die-custom-codec-neg/d
+case conformance/check/agree/die-extern-go-neg/d
+case conformance/check/agree/die-generic-identity-neg/d
+case conformance/check/agree/die-go-any-neg/d
+case conformance/check/agree/die-resource-handle-neg/d
+case conformance/check/agree/entry-needs-neg
+case conformance/check/agree/func-claim/client
+case conformance/check/agree/func-claim/crossing
+case conformance/check/agree/func-claim/disjoint-bounds
+case conformance/check/agree/func-claim/foreign
+case conformance/check/agree/func-claim/foreign-include
+case conformance/check/agree/func-claim/include-overlap
+case conformance/check/agree/func-claim/incomplete
+case conformance/check/agree/func-claim/no-receiver
+case conformance/check/agree/func-claim/overlap
+case conformance/check/agree/func-claim/own-type
+case conformance/check/agree/func-claim/projection
+case conformance/check/agree/func-claim/roles
+case conformance/check/agree/func-claim/wrong-owner
+case conformance/check/agree/func-claim/wrong-result
+case conformance/check/agree/func-claim/wrong-row
+case conformance/check/agree/func-claim/wrong-signature
+case conformance/check/agree/go-alias-import
+case conformance/check/agree/import-names/clash
+case conformance/check/agree/import-names/twice
+case conformance/check/agree/imported-resource/cmd
+case conformance/check/agree/imported-resource/res
+case conformance/check/agree/include-non-record
+case conformance/check/agree/include-non-record-neg/ir
+case conformance/check/agree/inst-cycle
+case conformance/check/agree/inst-cycle-neg/ic
+case conformance/check/agree/keyed-literal
+case conformance/check/agree/keyed-literal-neg/use
+case conformance/check/agree/len-method
+case conformance/check/agree/let-bar
+case conformance/check/agree/let-bar-neg/use
+case conformance/check/agree/lit-infallible
+case conformance/check/agree/literal-row
+case conformance/check/agree/literal-widen
+case conformance/check/agree/main-value
+case conformance/check/agree/main-value-neg/mv
+case conformance/check/agree/map-key-twice
+case conformance/check/agree/map-key-twice-neg/mk
+case conformance/check/agree/neg-cross/lib
+case conformance/check/agree/neg-cross/miss
+case conformance/check/agree/neg-cross/use
+case conformance/check/agree/plain-call
+case conformance/check/agree/provider-empty-row
+case conformance/check/agree/provider-empty-row/refused
+case conformance/check/agree/reexport-claim
+case conformance/check/agree/reexported-claim/base
+case conformance/check/agree/reexported-claim/re
+case conformance/check/agree/reexported-claim/use
+case conformance/check/agree/release-needs/neg
+case conformance/check/agree/release-needs/ok
+case conformance/check/agree/row-set
+case conformance/check/agree/rows-error-value/neg
+case conformance/check/agree/rows-error-value/ok
+case conformance/check/agree/rows-law-unhandled/neg
+case conformance/check/agree/rows-law-unhandled/ok
+case conformance/check/agree/rows-row-param-charge/neg
+case conformance/check/agree/rows-row-param-charge/ok
+case conformance/check/agree/s102-unimported-cap/cap
+case conformance/check/agree/s102-unimported-cap/mid
+case conformance/check/agree/s102-unimported-cap/use
+case conformance/check/agree/s104-authority
+case conformance/check/agree/s104-authority-neg/app
+case conformance/check/agree/s104-authority-neg/lib
+case conformance/check/agree/s104-authority/lib
+case conformance/check/agree/s108-alias-function-type
+case conformance/check/agree/s108-alias-function-type/aliases
+case conformance/check/agree/s108-alias-function-type/lib
+case conformance/check/agree/s110-tail-error-imported
+case conformance/check/agree/s110-tail-error-imported/lib
+case conformance/check/agree/self-imports/bad
+case conformance/check/agree/self-imports/box
+case conformance/check/agree/self-imports/cmd
+case conformance/check/agree/self-imports/role
+case conformance/check/agree/self-include
+case conformance/check/agree/self_type
+case conformance/check/agree/slice-bound-neg/sb
+case conformance/check/agree/std-roles
+case conformance/check/agree/task-held
+case conformance/check/agree/test-only-neg/use
+case conformance/check/agree/try-once
+case conformance/check/agree/type-qualifier
+case conformance/check/agree/value-branch
+case conformance/check/agree/value-branch-neg/vb
+case conformance/check/agree/value-cycle
+case conformance/check/agree/value-cycle-neg/vc
+case conformance/check/reject/negative/argument-mismatch.ergo
+case conformance/check/reject/negative/ascending-is-the-only-way-in.ergo
+case conformance/check/reject/negative/aswritten-not-identity.ergo
+case conformance/check/reject/negative/block-tail-invalid.ergo
+case conformance/check/reject/negative/borrow-in-field.ergo
+case conformance/check/reject/negative/break-in-with-block.ergo
+case conformance/check/reject/negative/builtin-decode-outside-list.ergo
+case conformance/check/reject/negative/builtin-encode-outside-list.ergo
+case conformance/check/reject/negative/builtin-hash-outside-list.ergo
+case conformance/check/reject/negative/capability-as-value.ergo
+case conformance/check/reject/negative/case-not-variant.ergo
+case conformance/check/reject/negative/catch-alternatives-placeholder.ergo
+case conformance/check/reject/negative/catch-arm-not-in-row.ergo
+case conformance/check/reject/negative/catch-not-total.ergo
+case conformance/check/reject/negative/catch-rest-as-placeholder.ergo
+case conformance/check/reject/negative/codec-rows.ergo
+case conformance/check/reject/negative/constant-overflow.ergo
+case conformance/check/reject/negative/constraint-unsatisfied.ergo
+case conformance/check/reject/negative/context-constructor-is-37.ergo
+case conformance/check/reject/negative/context-cycle.ergo
+case conformance/check/reject/negative/context-entry-non-capability.ergo
+case conformance/check/reject/negative/context-literal-outside-with.ergo
+case conformance/check/reject/negative/duplicate-context-entry.ergo
+case conformance/check/reject/negative/duplicate-function.ergo
+case conformance/check/reject/negative/equality-mismatch.ergo
+case conformance/check/reject/negative/error-as-value-exported.ergo
+case conformance/check/reject/negative/error-method-on-error-type.ergo
+case conformance/check/reject/negative/error-row-non-struct.ergo
+case conformance/check/reject/negative/export-guard-machine-step.ergo
+case conformance/check/reject/negative/fallible-function-value.ergo
+case conformance/check/reject/negative/generic-operation-provider.ergo
+case conformance/check/reject/negative/generic-operation-value.ergo
+case conformance/check/reject/negative/generic-row-parameter-instantiated.ergo
+case conformance/check/reject/negative/harness-arity.ergo
+case conformance/check/reject/negative/harness-body.ergo
+case conformance/check/reject/negative/harness-failure.ergo
+case conformance/check/reject/negative/harness-generic.ergo
+case conformance/check/reject/negative/harness-missing.ergo
+case conformance/check/reject/negative/harness-needs.ergo
+case conformance/check/reject/negative/harness-run.ergo
+case conformance/check/reject/negative/harness-second.ergo
+case conformance/check/reject/negative/harness-two-in-test.ergo
+case conformance/check/reject/negative/harness-type-params.ergo
+case conformance/check/reject/negative/integer-literal-as-duration.ergo
+case conformance/check/reject/negative/interface-method-needs.ergo
+case conformance/check/reject/negative/interface-missing-method.ergo
+case conformance/check/reject/negative/interface-wider-row.ergo
+case conformance/check/reject/negative/keyed-literal-nondefaultable.ergo
+case conformance/check/reject/negative/literal-row-from-parameter-type.ergo
+case conformance/check/reject/negative/local-and-binding-one-frame.ergo
+case conformance/check/reject/negative/machine-expr-computed-fails.ergo
+case conformance/check/reject/negative/machine-expr-computed-wrong-type.ergo
+case conformance/check/reject/negative/machine-expr-tuple-state.ergo
+case conformance/check/reject/negative/main-called.ergo
+case conformance/check/reject/negative/main-parameter.ergo
+case conformance/check/reject/negative/main-value-result.ergo
+case conformance/check/reject/negative/missing-capability.ergo
+case conformance/check/reject/negative/missing-return.ergo
+case conformance/check/reject/negative/narrow-param-other.ergo
+case conformance/check/reject/negative/needs-non-capability.ergo
+case conformance/check/reject/negative/parameter-kind-conflict.ergo
+case conformance/check/reject/negative/partial-catch-rest.ergo
+case conformance/check/reject/negative/plus-on-bool.ergo
+case conformance/check/reject/negative/positional-literal-short.ergo
+case conformance/check/reject/negative/product-not-total.ergo
+case conformance/check/reject/negative/provider-method-needs.ergo
+case conformance/check/reject/negative/provider-missing-method.ergo
+case conformance/check/reject/negative/provider-wider-row.ergo
+case conformance/check/reject/negative/recursive-struct.ergo
+case conformance/check/reject/negative/refinement-ways-in.ergo
+case conformance/check/reject/negative/return-mismatch.ergo
+case conformance/check/reject/negative/self-claim-bounds.ergo
+case conformance/check/reject/negative/self-claim-concrete.ergo
+case conformance/check/reject/negative/self-include-claim-concrete.ergo
+case conformance/check/reject/negative/self-not-value.ergo
+case conformance/check/reject/negative/self-outside.ergo
+case conformance/check/reject/negative/self-parameter-no-reapply.ergo
+case conformance/check/reject/negative/self-reapp-no-inference.ergo
+case conformance/check/reject/negative/timeout-is-a-library-function.ergo
+case conformance/check/reject/negative/try-infallible.ergo
+case conformance/check/reject/negative/type-argument-not-inferred.ergo
+case conformance/check/reject/negative/type-set-included-twice.ergo
+case conformance/check/reject/negative/type-switch-non-union.ergo
+case conformance/check/reject/negative/type-switch-not-total.ergo
+case conformance/check/reject/negative/type-term-tilde-comparable.ergo
+case conformance/check/reject/negative/type-term-tilde-defined.ergo
+case conformance/check/reject/negative/undeclared-error.ergo
+case conformance/check/reject/negative/unhandled-argument.ergo
+case conformance/check/reject/negative/unhandled-condition.ergo
+case conformance/check/reject/negative/unhandled-define.ergo
+case conformance/check/reject/negative/union-variant-interface.ergo
+case conformance/check/reject/negative/unknown-context.ergo
+case conformance/check/reject/negative/unknown-field.ergo
+case conformance/check/reject/negative/unknown-local.ergo
+case conformance/check/reject/negative/unknown-selector.ergo
+case conformance/check/reject/negative/unknown-type.ergo
+case conformance/check/reject/negative/unprovided-callee.ergo
+case conformance/check/reject/negative/unused-expression.ergo
+case conformance/check/reject/negative/unused-local.ergo
+case conformance/check/reject/negative/unused-type-switch-binding.ergo
+case conformance/check/reject/negative/var-mismatch.ergo
+case conformance/check/reject/negative/var-nondefaultable.ergo
+case conformance/check/reject/negative/wire-constraint.ergo
 case examples/address-routes/app
 case examples/address-routes/cmd/address-routes
 case examples/address-routes/files
@@ -981,321 +1301,6 @@ case flow seed 96
 case flow seed 97
 case flow seed 98
 case flow seed 99
-case internal/selfhostcheck/testdata/agree/alias-loop-neg/al
-case internal/selfhostcheck/testdata/agree/bare-generic-neg/spec
-case internal/selfhostcheck/testdata/agree/bare-generic-neg/use
-case internal/selfhostcheck/testdata/agree/bare-machine
-case internal/selfhostcheck/testdata/agree/bare-machine-neg/counter
-case internal/selfhostcheck/testdata/agree/bare-machine-neg/use
-case internal/selfhostcheck/testdata/agree/bare-machine/counter
-case internal/selfhostcheck/testdata/agree/bare-row-generics
-case internal/selfhostcheck/testdata/agree/block-row
-case internal/selfhostcheck/testdata/agree/borrows2-invalidate-aliased-non-borrowing-closure-param/p
-case internal/selfhostcheck/testdata/agree/borrows2-invalidate-borrow-alias-pattern/p
-case internal/selfhostcheck/testdata/agree/borrows2-invalidate-borrow-alias/p
-case internal/selfhostcheck/testdata/agree/borrows2-invalidate-borrow-converted-op-inside/p
-case internal/selfhostcheck/testdata/agree/borrows2-invalidate-borrow-converted-op-recv/p
-case internal/selfhostcheck/testdata/agree/borrows2-invalidate-callee-provided-cap-trailing/p
-case internal/selfhostcheck/testdata/agree/borrows2-invalidate-callee-provided-cap/p
-case internal/selfhostcheck/testdata/agree/borrows2-invalidate-direct-call-inline-lit/p
-case internal/selfhostcheck/testdata/agree/borrows2-invalidate-direct-call-local-frame/p
-case internal/selfhostcheck/testdata/agree/borrows2-invalidate-direct-let-mut/p
-case internal/selfhostcheck/testdata/agree/borrows2-invalidate-direct-mut-param/p
-case internal/selfhostcheck/testdata/agree/borrows2-invalidate-explicit-amp/p
-case internal/selfhostcheck/testdata/agree/borrows2-invalidate-local-frame-arg/p
-case internal/selfhostcheck/testdata/agree/borrows2-invalidate-local-frame-called-inside/p
-case internal/selfhostcheck/testdata/agree/borrows2-invalidate-nested-closure/p
-case internal/selfhostcheck/testdata/agree/borrows2-invalidate-opaque-non-borrowing-closure-param/p
-case internal/selfhostcheck/testdata/agree/borrows2-invalidate-outer-frame-non-borrowing-closure-param/p
-case internal/selfhostcheck/testdata/agree/borrows2-invalidate-prefix-slice-append/p
-case internal/selfhostcheck/testdata/agree/borrows2-invalidate-unguarded-dynamic-index/p
-case internal/selfhostcheck/testdata/agree/borrows2-invalidate-with-context-borrow-provider/p
-case internal/selfhostcheck/testdata/agree/borrows2-mutalias1/ma
-case internal/selfhostcheck/testdata/agree/borrows2-valid-arg-evaluated-before-call/p
-case internal/selfhostcheck/testdata/agree/borrows2-valid-borrowing-callback-relay/p
-case internal/selfhostcheck/testdata/agree/borrows2-valid-disjoint-const-indexes/p
-case internal/selfhostcheck/testdata/agree/borrows2-valid-disjoint-fields/p
-case internal/selfhostcheck/testdata/agree/borrows2-valid-disjoint-root/p
-case internal/selfhostcheck/testdata/agree/borrows2-valid-distinct-local-inside-callback/p
-case internal/selfhostcheck/testdata/agree/borrows2-valid-guarded-dynamic-indexes/p
-case internal/selfhostcheck/testdata/agree/borrows2-valid-local-frame-reused-on-disjoint-lender/p
-case internal/selfhostcheck/testdata/agree/borrows2-valid-local-lender-with-param-closure/p
-case internal/selfhostcheck/testdata/agree/borrows2-valid-reentrant-non-borrowing-callback/p
-case internal/selfhostcheck/testdata/agree/capital-binder-neg
-case internal/selfhostcheck/testdata/agree/case-bar
-case internal/selfhostcheck/testdata/agree/case-bar-neg/use
-case internal/selfhostcheck/testdata/agree/catch-arm-neg/ca
-case internal/selfhostcheck/testdata/agree/claim-laws/box
-case internal/selfhostcheck/testdata/agree/claim-laws/refused
-case internal/selfhostcheck/testdata/agree/claim-laws/role
-case internal/selfhostcheck/testdata/agree/claim-lookup/alias-ok
-case internal/selfhostcheck/testdata/agree/claim-lookup/ambiguous
-case internal/selfhostcheck/testdata/agree/claim-lookup/base
-case internal/selfhostcheck/testdata/agree/claim-lookup/exta
-case internal/selfhostcheck/testdata/agree/claim-lookup/extb
-case internal/selfhostcheck/testdata/agree/claim-lookup/no-import
-case internal/selfhostcheck/testdata/agree/claim-lookup/ok
-case internal/selfhostcheck/testdata/agree/claim-lookup/plain-func
-case internal/selfhostcheck/testdata/agree/claim-lookup/prelude-method
-case internal/selfhostcheck/testdata/agree/claim-lookup/sibling-import
-case internal/selfhostcheck/testdata/agree/compact-catch
-case internal/selfhostcheck/testdata/agree/compact-catch-neg/use
-case internal/selfhostcheck/testdata/agree/const-index
-case internal/selfhostcheck/testdata/agree/const-index-neg/ci
-case internal/selfhostcheck/testdata/agree/context-builds-neg/use
-case internal/selfhostcheck/testdata/agree/context-embed-collisions/neg
-case internal/selfhostcheck/testdata/agree/context-embed-collisions/ok
-case internal/selfhostcheck/testdata/agree/context-entry-keys/neg
-case internal/selfhostcheck/testdata/agree/context-entry-keys/ok
-case internal/selfhostcheck/testdata/agree/context-fails-import
-case internal/selfhostcheck/testdata/agree/context-host-provider/neg
-case internal/selfhostcheck/testdata/agree/context-host-provider/ok
-case internal/selfhostcheck/testdata/agree/context-needs-neg/use
-case internal/selfhostcheck/testdata/agree/conv-literal
-case internal/selfhostcheck/testdata/agree/conv-literal-neg/cl
-case internal/selfhostcheck/testdata/agree/defined-assign
-case internal/selfhostcheck/testdata/agree/defined-assign-neg/da
-case internal/selfhostcheck/testdata/agree/defined-base
-case internal/selfhostcheck/testdata/agree/defined-base-neg/db
-case internal/selfhostcheck/testdata/agree/die-borrowed-ref-neg/d
-case internal/selfhostcheck/testdata/agree/die-capability-neg/d
-case internal/selfhostcheck/testdata/agree/die-catch-direct-neg/d
-case internal/selfhostcheck/testdata/agree/die-catch-helper-neg/d
-case internal/selfhostcheck/testdata/agree/die-catch-nested-neg/d
-case internal/selfhostcheck/testdata/agree/die-closure-neg/d
-case internal/selfhostcheck/testdata/agree/die-custom-codec-neg/d
-case internal/selfhostcheck/testdata/agree/die-extern-go-neg/d
-case internal/selfhostcheck/testdata/agree/die-generic-identity-neg/d
-case internal/selfhostcheck/testdata/agree/die-go-any-neg/d
-case internal/selfhostcheck/testdata/agree/die-resource-handle-neg/d
-case internal/selfhostcheck/testdata/agree/entry-needs-neg
-case internal/selfhostcheck/testdata/agree/func-claim/client
-case internal/selfhostcheck/testdata/agree/func-claim/crossing
-case internal/selfhostcheck/testdata/agree/func-claim/disjoint-bounds
-case internal/selfhostcheck/testdata/agree/func-claim/foreign
-case internal/selfhostcheck/testdata/agree/func-claim/foreign-include
-case internal/selfhostcheck/testdata/agree/func-claim/include-overlap
-case internal/selfhostcheck/testdata/agree/func-claim/incomplete
-case internal/selfhostcheck/testdata/agree/func-claim/no-receiver
-case internal/selfhostcheck/testdata/agree/func-claim/overlap
-case internal/selfhostcheck/testdata/agree/func-claim/own-type
-case internal/selfhostcheck/testdata/agree/func-claim/projection
-case internal/selfhostcheck/testdata/agree/func-claim/roles
-case internal/selfhostcheck/testdata/agree/func-claim/wrong-owner
-case internal/selfhostcheck/testdata/agree/func-claim/wrong-result
-case internal/selfhostcheck/testdata/agree/func-claim/wrong-row
-case internal/selfhostcheck/testdata/agree/func-claim/wrong-signature
-case internal/selfhostcheck/testdata/agree/go-alias-import
-case internal/selfhostcheck/testdata/agree/import-names/clash
-case internal/selfhostcheck/testdata/agree/import-names/twice
-case internal/selfhostcheck/testdata/agree/imported-resource/cmd
-case internal/selfhostcheck/testdata/agree/imported-resource/res
-case internal/selfhostcheck/testdata/agree/include-non-record
-case internal/selfhostcheck/testdata/agree/include-non-record-neg/ir
-case internal/selfhostcheck/testdata/agree/inst-cycle
-case internal/selfhostcheck/testdata/agree/inst-cycle-neg/ic
-case internal/selfhostcheck/testdata/agree/keyed-literal
-case internal/selfhostcheck/testdata/agree/keyed-literal-neg/use
-case internal/selfhostcheck/testdata/agree/len-method
-case internal/selfhostcheck/testdata/agree/let-bar
-case internal/selfhostcheck/testdata/agree/let-bar-neg/use
-case internal/selfhostcheck/testdata/agree/lit-infallible
-case internal/selfhostcheck/testdata/agree/literal-row
-case internal/selfhostcheck/testdata/agree/literal-widen
-case internal/selfhostcheck/testdata/agree/main-value
-case internal/selfhostcheck/testdata/agree/main-value-neg/mv
-case internal/selfhostcheck/testdata/agree/map-key-twice
-case internal/selfhostcheck/testdata/agree/map-key-twice-neg/mk
-case internal/selfhostcheck/testdata/agree/neg-cross/lib
-case internal/selfhostcheck/testdata/agree/neg-cross/miss
-case internal/selfhostcheck/testdata/agree/neg-cross/use
-case internal/selfhostcheck/testdata/agree/plain-call
-case internal/selfhostcheck/testdata/agree/provider-empty-row
-case internal/selfhostcheck/testdata/agree/provider-empty-row/refused
-case internal/selfhostcheck/testdata/agree/reexport-claim
-case internal/selfhostcheck/testdata/agree/reexported-claim/base
-case internal/selfhostcheck/testdata/agree/reexported-claim/re
-case internal/selfhostcheck/testdata/agree/reexported-claim/use
-case internal/selfhostcheck/testdata/agree/release-needs/neg
-case internal/selfhostcheck/testdata/agree/release-needs/ok
-case internal/selfhostcheck/testdata/agree/row-set
-case internal/selfhostcheck/testdata/agree/rows-error-value/neg
-case internal/selfhostcheck/testdata/agree/rows-error-value/ok
-case internal/selfhostcheck/testdata/agree/rows-law-unhandled/neg
-case internal/selfhostcheck/testdata/agree/rows-law-unhandled/ok
-case internal/selfhostcheck/testdata/agree/rows-row-param-charge/neg
-case internal/selfhostcheck/testdata/agree/rows-row-param-charge/ok
-case internal/selfhostcheck/testdata/agree/s104-authority
-case internal/selfhostcheck/testdata/agree/s104-authority-neg/app
-case internal/selfhostcheck/testdata/agree/s104-authority-neg/lib
-case internal/selfhostcheck/testdata/agree/s104-authority/lib
-case internal/selfhostcheck/testdata/agree/s108-alias-function-type
-case internal/selfhostcheck/testdata/agree/s108-alias-function-type/aliases
-case internal/selfhostcheck/testdata/agree/s108-alias-function-type/lib
-case internal/selfhostcheck/testdata/agree/s110-tail-error-imported
-case internal/selfhostcheck/testdata/agree/s110-tail-error-imported/lib
-case internal/selfhostcheck/testdata/agree/self-imports/bad
-case internal/selfhostcheck/testdata/agree/self-imports/box
-case internal/selfhostcheck/testdata/agree/self-imports/cmd
-case internal/selfhostcheck/testdata/agree/self-imports/role
-case internal/selfhostcheck/testdata/agree/self-include
-case internal/selfhostcheck/testdata/agree/self_type
-case internal/selfhostcheck/testdata/agree/slice-bound-neg/sb
-case internal/selfhostcheck/testdata/agree/std-roles
-case internal/selfhostcheck/testdata/agree/task-held
-case internal/selfhostcheck/testdata/agree/test-only-neg/use
-case internal/selfhostcheck/testdata/agree/try-once
-case internal/selfhostcheck/testdata/agree/type-qualifier
-case internal/selfhostcheck/testdata/agree/value-branch
-case internal/selfhostcheck/testdata/agree/value-branch-neg/vb
-case internal/selfhostcheck/testdata/agree/value-cycle
-case internal/selfhostcheck/testdata/agree/value-cycle-neg/vc
-case internal/selfhostcheck/testdata/bind
-case internal/stage0/check/testdata/fixtures/negative/argument-mismatch.ergo
-case internal/stage0/check/testdata/fixtures/negative/ascending-is-the-only-way-in.ergo
-case internal/stage0/check/testdata/fixtures/negative/aswritten-not-identity.ergo
-case internal/stage0/check/testdata/fixtures/negative/block-tail-invalid.ergo
-case internal/stage0/check/testdata/fixtures/negative/borrow-in-field.ergo
-case internal/stage0/check/testdata/fixtures/negative/break-in-with-block.ergo
-case internal/stage0/check/testdata/fixtures/negative/capability-as-value.ergo
-case internal/stage0/check/testdata/fixtures/negative/case-not-variant.ergo
-case internal/stage0/check/testdata/fixtures/negative/catch-alternatives-placeholder.ergo
-case internal/stage0/check/testdata/fixtures/negative/catch-arm-not-in-row.ergo
-case internal/stage0/check/testdata/fixtures/negative/catch-not-total.ergo
-case internal/stage0/check/testdata/fixtures/negative/catch-rest-as-placeholder.ergo
-case internal/stage0/check/testdata/fixtures/negative/codec-rows.ergo
-case internal/stage0/check/testdata/fixtures/negative/constant-overflow.ergo
-case internal/stage0/check/testdata/fixtures/negative/constraint-unsatisfied.ergo
-case internal/stage0/check/testdata/fixtures/negative/context-constructor-is-37.ergo
-case internal/stage0/check/testdata/fixtures/negative/context-cycle.ergo
-case internal/stage0/check/testdata/fixtures/negative/context-entry-non-capability.ergo
-case internal/stage0/check/testdata/fixtures/negative/context-literal-outside-with.ergo
-case internal/stage0/check/testdata/fixtures/negative/duplicate-context-entry.ergo
-case internal/stage0/check/testdata/fixtures/negative/duplicate-function.ergo
-case internal/stage0/check/testdata/fixtures/negative/equality-mismatch.ergo
-case internal/stage0/check/testdata/fixtures/negative/error-as-value-exported.ergo
-case internal/stage0/check/testdata/fixtures/negative/error-method-on-error-type.ergo
-case internal/stage0/check/testdata/fixtures/negative/error-row-non-struct.ergo
-case internal/stage0/check/testdata/fixtures/negative/export-guard-machine-step.ergo
-case internal/stage0/check/testdata/fixtures/negative/fallible-function-value.ergo
-case internal/stage0/check/testdata/fixtures/negative/generic-operation-provider.ergo
-case internal/stage0/check/testdata/fixtures/negative/generic-operation-value.ergo
-case internal/stage0/check/testdata/fixtures/negative/generic-row-parameter-instantiated.ergo
-case internal/stage0/check/testdata/fixtures/negative/harness-arity.ergo
-case internal/stage0/check/testdata/fixtures/negative/harness-body.ergo
-case internal/stage0/check/testdata/fixtures/negative/harness-failure.ergo
-case internal/stage0/check/testdata/fixtures/negative/harness-generic.ergo
-case internal/stage0/check/testdata/fixtures/negative/harness-missing.ergo
-case internal/stage0/check/testdata/fixtures/negative/harness-needs.ergo
-case internal/stage0/check/testdata/fixtures/negative/harness-run.ergo
-case internal/stage0/check/testdata/fixtures/negative/harness-second.ergo
-case internal/stage0/check/testdata/fixtures/negative/harness-two-in-test.ergo
-case internal/stage0/check/testdata/fixtures/negative/harness-type-params.ergo
-case internal/stage0/check/testdata/fixtures/negative/integer-literal-as-duration.ergo
-case internal/stage0/check/testdata/fixtures/negative/interface-method-needs.ergo
-case internal/stage0/check/testdata/fixtures/negative/interface-missing-method.ergo
-case internal/stage0/check/testdata/fixtures/negative/interface-wider-row.ergo
-case internal/stage0/check/testdata/fixtures/negative/keyed-literal-nondefaultable.ergo
-case internal/stage0/check/testdata/fixtures/negative/literal-row-from-parameter-type.ergo
-case internal/stage0/check/testdata/fixtures/negative/local-and-binding-one-frame.ergo
-case internal/stage0/check/testdata/fixtures/negative/machine-expr-computed-fails.ergo
-case internal/stage0/check/testdata/fixtures/negative/machine-expr-computed-wrong-type.ergo
-case internal/stage0/check/testdata/fixtures/negative/machine-expr-tuple-state.ergo
-case internal/stage0/check/testdata/fixtures/negative/main-called.ergo
-case internal/stage0/check/testdata/fixtures/negative/main-parameter.ergo
-case internal/stage0/check/testdata/fixtures/negative/main-value-result.ergo
-case internal/stage0/check/testdata/fixtures/negative/missing-capability.ergo
-case internal/stage0/check/testdata/fixtures/negative/missing-return.ergo
-case internal/stage0/check/testdata/fixtures/negative/narrow-param-other.ergo
-case internal/stage0/check/testdata/fixtures/negative/needs-non-capability.ergo
-case internal/stage0/check/testdata/fixtures/negative/parameter-kind-conflict.ergo
-case internal/stage0/check/testdata/fixtures/negative/partial-catch-rest.ergo
-case internal/stage0/check/testdata/fixtures/negative/plus-on-bool.ergo
-case internal/stage0/check/testdata/fixtures/negative/positional-literal-short.ergo
-case internal/stage0/check/testdata/fixtures/negative/product-not-total.ergo
-case internal/stage0/check/testdata/fixtures/negative/provider-method-needs.ergo
-case internal/stage0/check/testdata/fixtures/negative/provider-missing-method.ergo
-case internal/stage0/check/testdata/fixtures/negative/provider-wider-row.ergo
-case internal/stage0/check/testdata/fixtures/negative/recursive-struct.ergo
-case internal/stage0/check/testdata/fixtures/negative/refinement-ways-in.ergo
-case internal/stage0/check/testdata/fixtures/negative/return-mismatch.ergo
-case internal/stage0/check/testdata/fixtures/negative/self-claim-bounds.ergo
-case internal/stage0/check/testdata/fixtures/negative/self-claim-concrete.ergo
-case internal/stage0/check/testdata/fixtures/negative/self-include-claim-concrete.ergo
-case internal/stage0/check/testdata/fixtures/negative/self-not-value.ergo
-case internal/stage0/check/testdata/fixtures/negative/self-outside.ergo
-case internal/stage0/check/testdata/fixtures/negative/self-parameter-no-reapply.ergo
-case internal/stage0/check/testdata/fixtures/negative/self-reapp-no-inference.ergo
-case internal/stage0/check/testdata/fixtures/negative/timeout-is-a-library-function.ergo
-case internal/stage0/check/testdata/fixtures/negative/try-infallible.ergo
-case internal/stage0/check/testdata/fixtures/negative/type-argument-not-inferred.ergo
-case internal/stage0/check/testdata/fixtures/negative/type-set-included-twice.ergo
-case internal/stage0/check/testdata/fixtures/negative/type-switch-non-union.ergo
-case internal/stage0/check/testdata/fixtures/negative/type-switch-not-total.ergo
-case internal/stage0/check/testdata/fixtures/negative/type-term-tilde-comparable.ergo
-case internal/stage0/check/testdata/fixtures/negative/type-term-tilde-defined.ergo
-case internal/stage0/check/testdata/fixtures/negative/undeclared-error.ergo
-case internal/stage0/check/testdata/fixtures/negative/unhandled-argument.ergo
-case internal/stage0/check/testdata/fixtures/negative/unhandled-condition.ergo
-case internal/stage0/check/testdata/fixtures/negative/unhandled-define.ergo
-case internal/stage0/check/testdata/fixtures/negative/union-variant-interface.ergo
-case internal/stage0/check/testdata/fixtures/negative/unknown-context.ergo
-case internal/stage0/check/testdata/fixtures/negative/unknown-field.ergo
-case internal/stage0/check/testdata/fixtures/negative/unknown-local.ergo
-case internal/stage0/check/testdata/fixtures/negative/unknown-selector.ergo
-case internal/stage0/check/testdata/fixtures/negative/unknown-type.ergo
-case internal/stage0/check/testdata/fixtures/negative/unprovided-callee.ergo
-case internal/stage0/check/testdata/fixtures/negative/unused-expression.ergo
-case internal/stage0/check/testdata/fixtures/negative/unused-local.ergo
-case internal/stage0/check/testdata/fixtures/negative/unused-type-switch-binding.ergo
-case internal/stage0/check/testdata/fixtures/negative/var-mismatch.ergo
-case internal/stage0/check/testdata/fixtures/negative/var-nondefaultable.ergo
-case internal/stage0/check/testdata/fixtures/negative/wire-constraint.ergo
-case internal/stage0/check/testdata/v1/A1-literal-context.neg.ergo
-case internal/stage0/check/testdata/v1/A2-default-and-operands.neg.ergo
-case internal/stage0/check/testdata/v1/A3-typed-constants.neg.ergo
-case internal/stage0/check/testdata/v1/A4-literal-inference.neg.ergo
-case internal/stage0/check/testdata/v1/A5-overflow.neg.ergo
-case internal/stage0/check/testdata/v1/A6-shift.neg.ergo
-case internal/stage0/check/testdata/v1/B1-type-shapes.neg.ergo
-case internal/stage0/check/testdata/v1/B10-conversions.neg.ergo
-case internal/stage0/check/testdata/v1/B2-empty-record-bare.neg.ergo
-case internal/stage0/check/testdata/v1/B3-match-total.neg.ergo
-case internal/stage0/check/testdata/v1/B4-nested-patterns.neg.ergo
-case internal/stage0/check/testdata/v1/B5-constant-patterns.neg.ergo
-case internal/stage0/check/testdata/v1/B6-case-domain.neg.ergo
-case internal/stage0/check/testdata/v1/B7-pattern-bindings.neg.ergo
-case internal/stage0/check/testdata/v1/B8-let-patterns.neg.ergo
-case internal/stage0/check/testdata/v1/B9-tuples.neg.ergo
-case internal/stage0/check/testdata/v1/C1-tail-result.neg.ergo
-case internal/stage0/check/testdata/v1/C2-if-expression.neg.ergo
-case internal/stage0/check/testdata/v1/C3-match-expression.neg.ergo
-case internal/stage0/check/testdata/v1/C4-rows.neg.ergo
-case internal/stage0/check/testdata/v1/C5-one-catch.neg.ergo
-case internal/stage0/check/testdata/v1/C6-break-in-match.neg.ergo
-case internal/stage0/check/testdata/v1/D1-let-mut.neg.ergo
-case internal/stage0/check/testdata/v1/D10-mut-reassigned.neg.ergo
-case internal/stage0/check/testdata/v1/D2-no-shadowing.neg.ergo
-case internal/stage0/check/testdata/v1/D4-one-for.neg.ergo
-case internal/stage0/check/testdata/v1/D5-builtins.neg.ergo
-case internal/stage0/check/testdata/v1/D6-dot-calls.neg.ergo
-case internal/stage0/check/testdata/v1/D7-satisfaction.neg.ergo
-case internal/stage0/check/testdata/v1/D8-imports.neg.ergo
-case internal/stage0/check/testdata/v1/D9-assign-root.neg.ergo
-case internal/stage0/check/testdata/v1/E1-generics.neg.ergo
-case internal/stage0/check/testdata/v1/E10-literal-params.neg.ergo
-case internal/stage0/check/testdata/v1/E2-closed-world.neg.ergo
-case internal/stage0/check/testdata/v1/E4-tests.neg.ergo
-case internal/stage0/check/testdata/v1/E5-laws.neg.ergo
-case internal/stage0/check/testdata/v1/E6-extern-contexts.neg.ergo
-case internal/stage0/check/testdata/v1/E7-interpolation.neg.ergo
-case internal/stage0/check/testdata/v1/E9-escaping.neg.ergo
-case internal/stage0/check/testdata/v1/Esub1-instances.neg.ergo
-case internal/stage0/check/testdata/v1/Esub4-extern-call-only.neg.ergo
-case internal/stage0/check/testdata/v1/Esub5-context-charge.neg.ergo
-case internal/stage0/check/testdata/v1/G9-extern-allowlist.neg.ergo
-case internal/stage0/check/testdata/v1/L8-C1-lends.neg.ergo
-case internal/stage0/check/testdata/v1/L8-captures.neg.ergo
 case literal seed 1
 case literal seed 10
 case literal seed 100
@@ -2069,6 +2074,7 @@ case program models/dev
 case program models/domainsearch
 case program models/downstream
 case program models/durable
+case program models/fiberdefect
 case program models/fleet
 case program models/free
 case program models/gatebudget
@@ -2095,6 +2101,7 @@ case program modules/cells/...
 case program modules/clientgen/...
 case program modules/cloud/...
 case program modules/cloudflare/...
+case program modules/desktop/...
 case program modules/domain/...
 case program modules/fleet/...
 case program modules/fluid/...
@@ -2111,6 +2118,7 @@ case program modules/sqlite/...
 case program modules/sqlmap/...
 case program modules/stm/...
 case program modules/tn1/...
+case program modules/wayland/...
 case program modules/web/...
 case program modules/work/...
 case std
@@ -2155,6 +2163,7 @@ case std/hex
 case std/hmac
 case std/html
 case std/http
+case std/input
 case std/io
 case std/jobs
 case std/jobs/file
@@ -2238,6 +2247,7 @@ case std/tz
 case std/tz/host
 case std/tz/iana
 case std/ui
+case std/ui/font
 case std/ui/layout
 case std/ui/raster
 case std/ui/scene
@@ -2250,6 +2260,28 @@ case std/workflow/memory
 case std/xml
 case std/yaml
 case std/zlib
+case unused conformance/check/accept/selfhostcheck/bind/a.ergo
+case unused conformance/check/accept/selfhostcheck/bind/calls.ergo
+case unused conformance/check/accept/selfhostcheck/bind/conv.ergo
+case unused conformance/check/accept/selfhostcheck/bind/elide.ergo
+case unused conformance/check/accept/selfhostcheck/bind/genop.ergo
+case unused conformance/check/accept/selfhostcheck/bind/included_ops.ergo
+case unused conformance/check/accept/selfhostcheck/bind/lets.ergo
+case unused conformance/check/accept/selfhostcheck/bind/port_borrow.ergo
+case unused conformance/check/accept/selfhostcheck/bind/port_borrow2.ergo
+case unused conformance/check/accept/selfhostcheck/bind/port_borrow2_record.ergo
+case unused conformance/check/accept/selfhostcheck/bind/port_calls.ergo
+case unused conformance/check/accept/selfhostcheck/bind/port_control.ergo
+case unused conformance/check/accept/selfhostcheck/bind/port_frame.ergo
+case unused conformance/check/accept/selfhostcheck/bind/port_frame_fails.ergo
+case unused conformance/check/accept/selfhostcheck/bind/port_frame_results.ergo
+case unused conformance/check/accept/selfhostcheck/bind/port_generic.ergo
+case unused conformance/check/accept/selfhostcheck/bind/port_laws.ergo
+case unused conformance/check/accept/selfhostcheck/bind/port_let_shapes.ergo
+case unused conformance/check/accept/selfhostcheck/bind/port_shapes.ergo
+case unused conformance/check/accept/selfhostcheck/bind/port_union.ergo
+case unused conformance/check/accept/selfhostcheck/bind/port_unit.ergo
+case unused conformance/check/accept/selfhostcheck/bind/wired.ergo
 case unused examples/address-routes/files/tree.ergo
 case unused examples/address-routes/people/people.ergo
 case unused examples/address-routes/route/route.ergo
@@ -2399,28 +2431,6 @@ case unused examples/wasmhello/numbers/numbers.ergo
 case unused examples/weather/weather/forecast.ergo
 case unused examples/wire-config/config/config.ergo
 case unused examples/wtcache/settings/settings.ergo
-case unused internal/selfhostcheck/testdata/bind/a.ergo
-case unused internal/selfhostcheck/testdata/bind/calls.ergo
-case unused internal/selfhostcheck/testdata/bind/conv.ergo
-case unused internal/selfhostcheck/testdata/bind/elide.ergo
-case unused internal/selfhostcheck/testdata/bind/genop.ergo
-case unused internal/selfhostcheck/testdata/bind/included_ops.ergo
-case unused internal/selfhostcheck/testdata/bind/lets.ergo
-case unused internal/selfhostcheck/testdata/bind/plain_group.ergo
-case unused internal/selfhostcheck/testdata/bind/port_borrow.ergo
-case unused internal/selfhostcheck/testdata/bind/port_borrow2.ergo
-case unused internal/selfhostcheck/testdata/bind/port_calls.ergo
-case unused internal/selfhostcheck/testdata/bind/port_control.ergo
-case unused internal/selfhostcheck/testdata/bind/port_frame.ergo
-case unused internal/selfhostcheck/testdata/bind/port_frame_fails.ergo
-case unused internal/selfhostcheck/testdata/bind/port_frame_results.ergo
-case unused internal/selfhostcheck/testdata/bind/port_generic.ergo
-case unused internal/selfhostcheck/testdata/bind/port_laws.ergo
-case unused internal/selfhostcheck/testdata/bind/port_let_shapes.ergo
-case unused internal/selfhostcheck/testdata/bind/port_shapes.ergo
-case unused internal/selfhostcheck/testdata/bind/port_union.ergo
-case unused internal/selfhostcheck/testdata/bind/port_unit.ergo
-case unused internal/selfhostcheck/testdata/bind/wired.ergo
 case unused std/api/api.ergo
 case unused std/archive/archive.ergo
 case unused std/bench/stats.ergo
@@ -2445,6 +2455,7 @@ case unused std/fstest/tree.ergo
 case unused std/gen/gen.ergo
 case unused std/graph/graph.ergo
 case unused std/html/url.ergo
+case unused std/input/input.ergo
 case unused std/jobs/file/file.ergo
 case unused std/jobs/jobs.ergo
 case unused std/jobs/memory/memory.ergo
@@ -2480,6 +2491,7 @@ case unused std/rand/splitmix.ergo
 case unused std/ratelimit/memory/memory.ergo
 case unused std/ratelimit/ratelimit.ergo
 case unused std/regex/ast.ergo
+case unused std/rpc/nextidnative.ergo
 case unused std/schedule/schedule.ergo
 case unused std/semver/semver.ergo
 case unused std/session/file/file.ergo
@@ -2504,6 +2516,7 @@ case unused std/text/locate.ergo
 case unused std/text/span.ergo
 case unused std/trace/context.ergo
 case unused std/trace/event.ergo
+case unused std/tz/iana/cmd/zonesgen/encode.ergo
 case unused std/ui/changes.ergo
 case unused std/ui/raster/generate.ergo
 case unused std/ui/scene/scene.ergo
@@ -2515,13 +2528,10 @@ case unused std/workflow/memory/memory.ergo
 case unused std/workflow/store.ergo
 case unused std/yaml/scalar.ergo
 case unused std/zlib/adler32.ergo
-site S104 stage0-only in internal/stage0/check/testdata/v1/G9-extern-allowlist.neg.ergo: G9-extern-allowlist.neg.ergo 11:1+45: S104 extern go strings/x.F: no binding for Go package "strings/x"; run ergo bind go strings/x (docs/spec/interop.md) [go binding: the pure list, host rows and refusals of internal/gofacts and internal/gobind are Stage-0 only, deleted with Go at NB-7]
-site S108 extra in internal/selfhostcheck/testdata/agree/borrows2-invalidate-borrow-converted-op-inside/p: main.neg.ergo 56:15+2: S108 cannot use mut Entry as Cell in let c: mut Entry does not declare that it implements Cell: write implements Cell after mut Entry's body (types.md, Interface assignability 1)
-site S108 extra in internal/selfhostcheck/testdata/agree/borrows2-invalidate-borrow-converted-op-recv/p: main.neg.ergo 56:15+2: S108 cannot use mut Entry as Cell in let c: mut Entry does not declare that it implements Cell: write implements Cell after mut Entry's body (types.md, Interface assignability 1)
-site S108 extra in unused std/codec/codec.ergo: p.ergo 116:6+6: S108 ergo:builtin encode on main.Encode: a builtin directive stands only on the declarations it lists (embed.File embedded, codec.Encode encode, codec.Decode decode, maps.Hash hash)
-site S108 extra in unused std/codec/codec.ergo: p.ergo 121:6+6: S108 ergo:builtin decode on main.Decode: a builtin directive stands only on the declarations it lists (embed.File embedded, codec.Encode encode, codec.Decode decode, maps.Hash hash)
-site S108 extra in unused std/maps/maps.ergo: p.ergo 25:6+4: S108 ergo:builtin hash on main.Hash: a builtin directive stands only on the declarations it lists (embed.File embedded, codec.Encode encode, codec.Decode decode, maps.Hash hash)
-site S108 stage0-only in internal/stage0/check/testdata/v1/G9-extern-allowlist.neg.ergo: G9-extern-allowlist.neg.ergo 10:1+56: S108 extern go html.EscapeString runs Go that is not on the reviewed pure list; declare needs go.Foreign (only main provides it) (docs/spec/interop.md) [go binding: the pure list, host rows and refusals of internal/gofacts and internal/gobind are Stage-0 only, deleted with Go at NB-7]
-site S108 stage0-only in internal/stage0/check/testdata/v1/G9-extern-allowlist.neg.ergo: G9-extern-allowlist.neg.ergo 7:1+48: S108 extern go os.Getenv reads the host process through a host row of internal/gofacts; declare needs Ambient (only main provides it) (docs/spec/interop.md) [go binding: the pure list, host rows and refusals of internal/gofacts and internal/gobind are Stage-0 only, deleted with Go at NB-7]
-site S108 stage0-only in internal/stage0/check/testdata/v1/G9-extern-allowlist.neg.ergo: G9-extern-allowlist.neg.ergo 8:1+43: S108 extern go time.Sleep runs Go that is not on the reviewed pure list; declare needs go.Foreign (only main provides it) (docs/spec/interop.md) [go binding: the pure list, host rows and refusals of internal/gofacts and internal/gobind are Stage-0 only, deleted with Go at NB-7]
-site S109 stage0-only in internal/stage0/check/testdata/v1/G9-extern-allowlist.neg.ergo: G9-extern-allowlist.neg.ergo 9:1+41: S109 extern go os/signal.Stop is not imported from Go: parameter 1: Ergo has no channels (196c); wrap the Go channel in a Go function of your module, or use std queue (the binding of os/signal refuses it) [go binding: the pure list, host rows and refusals of internal/gofacts and internal/gobind are Stage-0 only, deleted with Go at NB-7]
+site S108 extra in examples/model-paths/probe/ownedreturn: return.ergo 12:3+5: S108 several functions are named Close; call it as x.Close(…)
+site S108 extra in examples/model-paths/probe/ownedreturn: return.ergo 12:3+7: S108 not enough arguments: want 1, have 0
+site S108 extra in program examples/model-paths/probe/...: examples/model-paths/probe/ownedreturn/return.ergo 12:3+5: S108 several functions are named Close; call it as x.Close(…)
+site S108 extra in program examples/model-paths/probe/...: examples/model-paths/probe/ownedreturn/return.ergo 12:3+7: S108 not enough arguments: want 1, have 0
+site S108 extra in program modules/atlas/...: modules/atlas/kernel/host/engine.ergo 911:7+31: S108 task.Failed[kernel.KernelError] is not a variant of task.Exit[kernel.EvalResult, kernel.EngineFailure | kernel.HandleBridgeFailure | kernel.KernelBoundExceeded | kernel.QuestionPolicyError | kernel.RootWaitForbidden | kernel.SlotWaitExpired | kernel.SnapshotTooLarge | kernel.StoreFailure | kernel.UnfinishedCellError] (rows.md, Totality 1)
+site S108 extra in unused examples/model-paths/probe/ownedreturn/return.ergo: p.ergo 13:3+5: S108 several functions are named Close; call it as x.Close(…)
+site S108 extra in unused examples/model-paths/probe/ownedreturn/return.ergo: p.ergo 13:3+7: S108 not enough arguments: want 1, have 0

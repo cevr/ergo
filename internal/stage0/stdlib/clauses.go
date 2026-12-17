@@ -89,12 +89,12 @@ var ArgClauses = []ArgClause{
 	{"exec.rawReader", "r", "lent", "ExecHostRunningReader gives r back as its view (RunningReader, the same Running): Lines's and Chunks's sequences keep the view, as Running.Chunks's iterator kept its receiver; the view owns nothing and releases nothing, and once r's owner releases r (Wait, Stop, Close) it reads no chunk"},
 	{"exec.rawWriteStdin", "r", "lent", "ExecHostRunningWriteStdin calls r.WriteStdin(data) on the caller's task and reads r's name before it returns; it keeps nothing"},
 	{"exec.rawCloseStdin", "r", "lent", "ExecHostRunningCloseStdin calls r.CloseStdin() on the caller's task and reads r's name before it returns; it keeps nothing"},
-	{"exec.hostStartWithPTY", "p", "lent", "ExecStartWithPTY acquires p's slave FD or path to attach to the spawned child on the caller's task before closing parent's slave handle and returning; it never closes p's master FD or retains p past the return"},
-	{"exec.hostSpawnWithPTY", "p", "lent", "ExecSpawnWithPTY acquires p's slave FD or path to attach to the detached child on the caller's task before closing parent's slave handle and returning; it never closes p's master FD or retains p past the return"},
+	{"exec.hostRunningDetach", "r", "lent", "ExecHostRunningDetach calls r.Detach() on the caller's task and returns the durable identity, buffered bytes and duplicated raw pipe descriptors before it returns; it keeps no pointer to r"},
+	{"exec.sessionsnativeMemCarrierToken", "r", "lent", "ExecHostMemCarrierToken reads r's token from the carrier table under its lock on the caller's task and keeps nothing"},
+	{"exec.sessionsnativeMemCarrierDetach", "r", "lent", "ExecHostMemCarrierDetach sets r's detached flag on the caller's task before returning; it keeps nothing"},
+	{"exec.sessionsnativeMemCarrierIsDetached", "r", "lent", "ExecHostMemCarrierIsDetached reads r's detached flag on the caller's task and keeps nothing"},
 	{"exec.Sessions.StartWithPTY", "p", "lent", "an operation: Host.StartWithPTY delegates to hostStartWithPTY and MemorySessions.StartWithPTY reads p's ID without retaining p past the return"},
 	{"exec.Sessions.SpawnWithPTY", "p", "lent", "an operation: Host.SpawnWithPTY delegates to hostSpawnWithPTY and MemorySessions.SpawnWithPTY reads p's ID without retaining p past the return"},
-	{"exec.memSessions.StartWithPTY", "p", "lent", "MemSessions.StartWithPTY inspects p under lock synchronously and never retains p past the return"},
-	{"exec.memSessions.SpawnWithPTY", "p", "lent", "MemSessions.SpawnWithPTY inspects p under lock synchronously and never retains p past the return"},
 	// fs: SameAs reads only the identity m kept when it was mapped.
 	{"fs.rawMappedID", "m", "lent", "FSHostMappedID reads m's kept device and inode (m.known, m.dev, m.ino) on the caller's goroutine and keeps nothing; it never unmaps m"},
 	{"fs.hostSameAs", "m", "lent", "FSSameAs reads m's kept device and inode (m.known, m.dev, m.ino) on the caller's goroutine to compare them with os.Stat's, and keeps nothing; it never unmaps m"},
@@ -123,6 +123,7 @@ var ArgClauses = []ArgClause{
 	{"llm.Model.StreamEach", "put", "non-escaping", "an operation: its std providers (llm/memory's Scripted, Sequence, ScriptedModel and Held, llm/recorded's Record and Replay, the Retry, Fallback and Metered policies, and ObservedModel) are Ergo bodies the checker holds to the clause, each calling put on the caller's task before it returns the turn; a user's provider is checked the same way"},
 	// net: UnixConn's body reads each FD, never keeps it.
 	{"net.UnixConn.SendFDs", "fds", "lent", "UnixConn.SendFDs reads each FD under its lock on the caller's task: the host path sends dups it closes before it returns (osUnixConnSendFDs), the pipe path retains the pipe's handle of each FD, not the FD (pipeConnEnd.sendFDs); it never closes an FD or keeps one, so the caller still owns fds"},
+	{"net.UnixConn.SendMsg", "fds", "lent", "UnixConn.SendMsg reads each FD on the caller's task: the host path duplicates each FD and closes the duplicate before it returns, and the pipe path retains the pipe's handle of each FD, not the FD (pipeConnEnd.sendMsg); it never closes an FD or keeps one, so the caller still owns fds"},
 	// prelude: the Task law's provider binds task.Go's body (liveTaskForLaws).
 	{"prelude.startLawTask", "body", "escaping", "v1.Go, task.Go's body: it starts body on a task of its own that runs after the call returned, until Wait, Stop or Close"},
 	// rpc: rpcCalls starts each Request's handle on a child task of its

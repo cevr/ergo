@@ -21,7 +21,7 @@ import (
 // ambiguity diagnostics, inherent-member priority, and plain-function refusal.
 // TestCompilerCheckAgrees checks the self-hosted checker on the same fixtures.
 func TestClaimLookup(t *testing.T) {
-	root := filepath.Join(repoRoot(), "internal", "selfhostcheck", "testdata", "agree", "claim-lookup")
+	root := filepath.Join(repoRoot(), "conformance", "check", "agree", "claim-lookup")
 	for _, tc := range []struct {
 		dir   string
 		code  string
@@ -95,7 +95,7 @@ func checkInherentWinsCallTarget(t *testing.T, a stage0front.Analysis) {
 // (ERGO_FALLBACK=off) with zero text fallbacks.
 func TestClaimLookupTiers(t *testing.T) {
 	needsBuild(t)
-	dir := filepath.Join(repoRoot(), "internal", "selfhostcheck", "testdata", "agree", "claim-lookup", "ok")
+	dir := filepath.Join(repoRoot(), "conformance", "check", "agree", "claim-lookup", "ok")
 	ctx, cancel := testwait.Context(t, context.Background())
 	defer cancel()
 	a, err := stage0front.CheckDir(dir)
@@ -155,7 +155,7 @@ func TestClaimLookupNative(t *testing.T) {
 	needsBuild(t)
 	ctx, cancel := testwait.Context(t, context.Background())
 	defer cancel()
-	root := filepath.Join(repoRoot(), "internal", "selfhostcheck", "testdata", "agree", "claim-lookup")
+	root := filepath.Join(repoRoot(), "conformance", "check", "agree", "claim-lookup")
 	dirs := []string{
 		filepath.Join(root, "base"),
 		filepath.Join(root, "exta"),

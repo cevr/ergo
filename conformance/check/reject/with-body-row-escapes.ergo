@@ -1,0 +1,35 @@
+// A with block's body charges its row where the with stands: an error it
+// lets escape is checked against the function's row (rows.md, Error rows 5)
+// and a capability the with does not provide against its needs (rows.md,
+// Contexts).
+type NotFound {}
+type Down {}
+
+type Store {
+	Get() int fails NotFound | Down,
+}
+
+type Clock {
+	Now() int,
+}
+
+type Mem {} implements Store
+
+func Get(_ Mem) int fails NotFound | Down { return NotFound }
+
+func fetch(n int) int fails NotFound | Down {
+	if n > 0 {
+		return Down
+	}
+	n
+}
+
+func both() int needs Store | Clock { Clock.Now() }
+
+func escapes() int fails NotFound {
+	try with context { Store: Mem } { fetch(1) } // want S101
+}
+
+func unprovided() int {
+	with context { Store: Mem } { both() } // want S102
+}

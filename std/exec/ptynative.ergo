@@ -1,4 +1,7 @@
+import core
+import go syscall
 import os
+import strings
 import sync
 
 // The native bodies of PTY and of ExecOpenPTY and ExecReattachPTY live
@@ -273,7 +276,7 @@ func ptyBodyGoReason(reason string) string {
 }
 
 func ptyBodySizeCode(p ptyBody) string {
-	let ws = Size(p) catch {
+	let ws = p.Size() catch {
 	case Failed as f:
 		return "fail|" + f.Name + "|" + f.Reason
 	case Unsupported:
@@ -293,7 +296,7 @@ func ptyBodyGoSizeCode(p PTY) string {
 }
 
 func ptyBodyResizeCode(p ptyBody, ws Winsize) string {
-	Resize(p, ws) catch {
+	p.Resize(ws) catch {
 	case Failed as f:
 		return "fail|" + f.Name + "|" + f.Reason
 	case Unsupported:
@@ -379,7 +382,7 @@ func ptyBodyReattachCode(ops ptyOps, fd int) string {
 	case Unsupported:
 		return "unsupported"
 	}
-	let code = "ok|\(p.Fd())|\(SlavePath(p))"
+	let code = "ok|\(p.Fd())|\(p.SlavePath())"
 	p.Close()
 	code
 }
@@ -424,7 +427,7 @@ law PTYViaAgreesWithGo(rows uint8, cols uint8, ops []uint8) {
 	}
 	let pfd = p.Fd()
 	let gfd = g.Fd()
-	if pfd != gfd || SlavePath(p) != g.SlavePath() {
+	if pfd != gfd || p.SlavePath() != g.SlavePath() {
 		return false
 	}
 	if ptyBodySizeCode(p) != ptyBodyGoSizeCode(g) {
@@ -457,11 +460,11 @@ law PTYViaAgreesWithGo(rows uint8, cols uint8, ops []uint8) {
 		return false
 	}
 	// CloseSlave is idempotent and leaves the master open.
-	CloseSlave(p)
+	p.CloseSlave()
 	g.CloseSlave()
-	CloseSlave(p)
+	p.CloseSlave()
 	g.CloseSlave()
-	if p.Fd() != g.Fd() || SlavePath(p) != g.SlavePath() {
+	if p.Fd() != g.Fd() || p.SlavePath() != g.SlavePath() {
 		return false
 	}
 	if ptyBodySizeCode(p) != ptyBodyGoSizeCode(g) {
@@ -486,7 +489,7 @@ law PTYViaAgreesWithGo(rows uint8, cols uint8, ops []uint8) {
 	if p.Fd() != -1 {
 		return false
 	}
-	if SlavePath(p) != "" {
+	if p.SlavePath() != "" {
 		return false
 	}
 	p.Close()
@@ -522,7 +525,7 @@ law PTYViaAgreesWithGo(rows uint8, cols uint8, ops []uint8) {
 	case Failed, Denied, Unsupported:
 		return false
 	}
-	if pr.Fd() != gr.Fd() || SlavePath(pr) != gr.SlavePath() {
+	if pr.Fd() != gr.Fd() || pr.SlavePath() != gr.SlavePath() {
 		pr.Close()
 		gr.Close()
 		return false
@@ -574,7 +577,7 @@ law PTYViaAgreesWithGo(rows uint8, cols uint8, ops []uint8) {
 		case Failed, Denied, Unsupported:
 			return false
 		}
-		if pb.Fd() != gb.Fd() || SlavePath(pb) != gb.SlavePath() {
+		if pb.Fd() != gb.Fd() || pb.SlavePath() != gb.SlavePath() {
 			pb.Close()
 			gb.Close()
 			return false
@@ -583,7 +586,7 @@ law PTYViaAgreesWithGo(rows uint8, cols uint8, ops []uint8) {
 			pb.Close()
 			gb.Close()
 			let w = Winsize{Rows: r, Cols: c, XPixels: 0, YPixels: 0}
-			if pb.Fd() != -1 || SlavePath(pb) != "" ||
+			if pb.Fd() != -1 || pb.SlavePath() != "" ||
 				ptyBodySizeCode(pb) != "fail|pty|pty is closed" ||
 				ptyBodyResizeCode(pb, w) != "fail|pty|pty is closed" ||
 				ptyBodyDupCode(pb) != "fail|pty|pty is closed" ||
@@ -624,9 +627,9 @@ law PTYViaAgreesWithGo(rows uint8, cols uint8, ops []uint8) {
 				}
 			}
 			if kind == 2 {
-				CloseSlave(pb)
+				pb.CloseSlave()
 				gb.CloseSlave()
-				CloseSlave(pb)
+				pb.CloseSlave()
 				gb.CloseSlave()
 				if ptyBodySizeCode(pb) != ptyBodyGoSizeCode(gb) {
 					pb.Close()
@@ -672,4 +675,892 @@ law PTYViaAgreesWithGo(rows uint8, cols uint8, ops []uint8) {
 		}
 	}
 	true
+}
+
+// The native bodies of Pipe and of ExecOpenPipe and ExecReattachPipe are
+// ptynativePipeBody over the raw pipe calls: pipe2 with close-on-exec,
+// reattach and dup with close-on-exec, read, write and close. The raw calls
+// go through Go's syscall binding, which the native route serves from c
+// rows in ergo_exec.c (ergo_exec_pipe_sys_open, ergo_exec_pipe_sys_read,
+// ergo_exec_pipe_sys_write) and the Go route from Go's syscall package.
+// The NUL-led path selects open, reattach, dup or close under one c row:
+// mode 1 pipe open, 2 reattach, 3 dup, 4 close; perm carries the
+// descriptor for modes 2 to 4. A mode never reaches the kernel as a path.
+
+// The native rows for the trial's host pipe bridge still bind Go's
+// ExecOpenPipe, ExecReattachPipe and Pipe symbols: the Go-route twins of
+// the native bodies below, kept for the row tables while std/exec's
+// Pipe is an Ergo body.
+// law-exempt: the Go route's binding of exec.Pipe, declared only as the reference side of the laws that compare the native pipe with it (PipeCarriesBytesAsGo and the reattach rows below); a pipe's rules are those laws, and this twin has none of its own.
+extern go github.com/cevr/ergo/runtime/v1/exec.Pipe type ptynativeGoPipe {
+	runtimeOnly(),
+	..core.Closer,
+	// Fd returns the underlying descriptor number, or -1 if closed.
+	Fd() int,
+	// DupFD duplicates the descriptor with close-on-exec set.
+	DupFD() int fails Failed | Unsupported,
+	// Read reads available bytes from the descriptor, returning "" on EOF.
+	Read() string fails Failed | Unsupported,
+	// Write writes data completely to the descriptor.
+	Write(data string) fails Failed | Unsupported,
+}
+
+extern go github.com/cevr/ergo/runtime/v1/exec.ExecOpenPipe func ptynativeGoOpenPipe() (ptynativeGoPipe, ptynativeGoPipe) fails Failed | Unsupported
+
+extern go github.com/cevr/ergo/runtime/v1/exec.ExecReattachPipe func ptynativeGoReattachPipe(fd int) ptynativeGoPipe fails Failed | Unsupported
+
+// ptynativePipeState is one Pipe handle's descriptor and whether it is
+// closed.
+type ptynativePipeState { fd int, closed bool }
+
+// ptynativePipeBody is one owned pipe descriptor behind one sync.Ref as
+// handles of one Pipe share its state.
+type ptynativePipeBody { state sync.Ref[ptynativePipeState] }
+
+// ptynativeReadText is the bytes in buf[:n] as a string, clamped to buf.
+func ptynativeReadText(buf []uint8, n int) string {
+	let mut end = n
+	if end < 0 {
+		end = 0
+	}
+	if end > buf.Len() {
+		end = buf.Len()
+	}
+	buf[0:end].Text()
+}
+
+func ptynativePipeOpen(mode int, fd int) int needs Ambient | go.Foreign {
+	let r = syscall.Open("\x00ergo-exec-pipe", mode, uint32(fd)) catch {
+	case go.Error:
+		return -5
+	}
+	if r < 0 {
+		return r
+	}
+	r
+}
+
+func ptynativeRawOpen() (int, int, int) needs Ambient | go.Foreign {
+	let r = ptynativePipeOpen(1, 0)
+	if r < 0 {
+		return (-1, -1, -r)
+	}
+	(r / 4294967296, r % 4294967296, 0)
+}
+
+func ptynativeRawReattach(fd int, mode int) (int, int) needs Ambient | go.Foreign {
+	if fd < 0 {
+		return (-1, 9)
+	}
+	let r = ptynativePipeOpen(mode, fd)
+	if r < 0 {
+		return (-1, -r)
+	}
+	(r, 0)
+}
+
+func ptynativeRawClose(fd int) int needs Ambient | go.Foreign {
+	if fd < 0 {
+		return 9
+	}
+	let r = ptynativePipeOpen(4, fd)
+	if r < 0 {
+		return -r
+	}
+	0
+}
+
+func ptynativeRawRead(fd int, max int) (string, int) needs Ambient | go.Foreign {
+	if fd < 0 {
+		return ("", 9)
+	}
+	let size = if max < 0 { 0 } else { max }
+	let buf = MakeSlice[byte](size)
+	let n = syscall.Read(fd, buf) catch {
+	case go.Error:
+		return ("", 5)
+	}
+	if n < 0 {
+		return ("", -n)
+	}
+	(ptynativeReadText(buf, n), 0)
+}
+
+func ptynativeRawWrite(fd int, data string) (int, int) needs Ambient | go.Foreign {
+	if fd < 0 {
+		return (0, 9)
+	}
+	let buf = data.Bytes()
+	let n = syscall.Write(fd, buf) catch {
+	case go.Error:
+		return (0, 5)
+	}
+	if n < 0 {
+		return (0, -n)
+	}
+	(n, 0)
+}
+
+// Fd returns the underlying descriptor number, or -1 if closed.
+func Fd(p ptynativePipeBody) int {
+	let s = p.state.Get()
+	if s.closed {
+		return -1
+	}
+	s.fd
+}
+
+// DupFD duplicates the descriptor with close-on-exec set and returns the
+// raw descriptor number.
+func DupFD(p ptynativePipeBody) int fails Failed | Unsupported needs Ambient | go.Foreign {
+	let s = p.state.Get()
+	if s.closed {
+		fail Failed{Name: "pipe", Reason: "pipe is closed"}
+	}
+	let (nfd, e) = ptynativeRawReattach(s.fd, 3)
+	if e != 0 {
+		fail Failed{Name: "pipe", Reason: os.ErrnoText(e)}
+	}
+	nfd
+}
+
+// Read reads available bytes from the descriptor, returning "" on EOF.
+func Read(p ptynativePipeBody) string fails Failed | Unsupported needs Ambient | go.Foreign {
+	let s = p.state.Get()
+	if s.closed {
+		fail Failed{Name: "pipe", Reason: "pipe is closed"}
+	}
+	let (text, e) = ptynativeRawRead(s.fd, 32768)
+	if e != 0 {
+		fail Failed{Name: "pipe", Reason: os.ErrnoText(e)}
+	}
+	text
+}
+
+// Write writes data completely to the descriptor.
+func Write(p ptynativePipeBody, data string) fails Failed | Unsupported needs Ambient | go.Foreign {
+	let s = p.state.Get()
+	if s.closed {
+		fail Failed{Name: "pipe", Reason: "pipe is closed"}
+	}
+	let mut remaining = data
+	for {
+		let (n, e) = ptynativeRawWrite(s.fd, remaining)
+		if e != 0 {
+			fail Failed{Name: "pipe", Reason: os.ErrnoText(e)}
+		}
+		if n == 0 && remaining.Len() > 0 {
+			fail Failed{Name: "pipe", Reason: "short write"}
+		}
+		if n >= remaining.Len() {
+			return
+		}
+		remaining = remaining[n:remaining.Len()]
+	}
+}
+
+// Close releases p. A second Close does nothing.
+func Close(p ptynativePipeBody) needs Ambient | go.Foreign {
+	let s = p.state.Get()
+	if s.closed {
+		return
+	}
+	p.state.Set(ptynativePipeState{fd: s.fd, closed: true})
+	let _ = ptynativeRawClose(s.fd)
+}
+
+// ptynativeReattachPipe is ExecReattachPipe's native body: duplicates fd
+// with close-on-exec set after checking it is an open stream, and wraps
+// the copy in a Pipe.
+func ptynativeReattachPipe(fd int) ptynativePipeBody fails Failed | Unsupported needs Ambient | go.Foreign {
+	if fd < 0 {
+		fail Failed{Name: "pipe", Reason: "invalid file descriptor"}
+	}
+	let (nfd, e) = ptynativeRawReattach(fd, 2)
+	if e != 0 {
+		fail Failed{Name: "pipe", Reason: os.ErrnoText(e)}
+	}
+	ptynativePipeBody{state: sync.NewRef[ptynativePipeState](ptynativePipeState{fd: nfd, closed: false})}
+}
+
+// ptynativeOpenPipe is ExecOpenPipe's native body: a pipe pair from pipe2
+// with close-on-exec, each end adopted as a ptynativePipeBody and the
+// original descriptors closed.
+func ptynativeOpenPipe() (ptynativePipeBody, ptynativePipeBody) fails Failed | Unsupported needs Ambient | go.Foreign {
+	let (rfd, wfd, e) = ptynativeRawOpen()
+	if e != 0 {
+		fail Failed{Name: "pipe", Reason: os.ErrnoText(e)}
+	}
+	let r = ptynativeReattachPipe(rfd) catch {
+	case Failed as f:
+		let _ = ptynativeRawClose(wfd)
+		let _ = ptynativeRawClose(rfd)
+		fail f
+	case Unsupported:
+		let _ = ptynativeRawClose(wfd)
+		let _ = ptynativeRawClose(rfd)
+		fail Unsupported{Reason: "pipe is unsupported"}
+	}
+	let w = ptynativeReattachPipe(wfd) catch {
+	case Failed as f:
+		r.Close()
+		let _ = ptynativeRawClose(wfd)
+		let _ = ptynativeRawClose(rfd)
+		fail f
+	case Unsupported:
+		r.Close()
+		let _ = ptynativeRawClose(wfd)
+		let _ = ptynativeRawClose(rfd)
+		fail Unsupported{Reason: "pipe is unsupported"}
+	}
+	let _ = ptynativeRawClose(rfd)
+	let _ = ptynativeRawClose(wfd)
+	(r, w)
+}
+
+// PipeCarriesBytesAsGo: a body-opened pipe over host descriptors and a
+// Go-opened pipe carry the same bytes, both answer "" after the writer
+// closes, and both refuse to adopt a closed descriptor. The body's ops are
+// built from Go's host calls because a law holds no Ambient and cannot ask
+// syscall for a raw pipe.
+law PipeCarriesBytesAsGo(text string) {
+	let data = if text == "" { "x" } else { text }
+	let (gr, gw) = ptynativeGoOpenPipe() catch {
+	case Failed, Unsupported:
+		return false
+	}
+	let gwFd = gw.Fd()
+	gw.Write(data) catch {
+	case Failed, Unsupported:
+		gw.Close()
+		gr.Close()
+		return false
+	}
+	let gotGo = gr.Read() catch {
+	case Failed, Unsupported:
+		gw.Close()
+		gr.Close()
+		return false
+	}
+	if gotGo != data {
+		gw.Close()
+		gr.Close()
+		return false
+	}
+	let (br0, bw0) = ptynativeGoOpenPipe() catch {
+	case Failed, Unsupported:
+		gw.Close()
+		gr.Close()
+		return false
+	}
+	let rfd = br0.Fd()
+	let wfd = bw0.Fd()
+	let ops = pipeOps{
+		open:     func() (int, int, int) { (rfd, wfd, 0) },
+		reattach: func(fd int) (int, int) {
+			let p = ptynativeGoReattachPipe(fd) catch {
+			case Failed:
+				return (-1, 9)
+			case Unsupported:
+				return (-1, 38)
+			}
+			let nfd = p.Fd()
+			p.Close()
+			(nfd, 0)
+		},
+		dup: func(fd int) (int, int) {
+			let p = ptynativeGoReattachPipe(fd) catch {
+			case Failed:
+				return (-1, 9)
+			case Unsupported:
+				return (-1, 38)
+			}
+			let nfd = p.Fd()
+			p.Close()
+			(nfd, 0)
+		},
+		read: func(fd int, _ int) (string, int) {
+			let p = ptynativeGoReattachPipe(fd) catch {
+			case Failed:
+				return ("", 9)
+			case Unsupported:
+				return ("", 38)
+			}
+			let raw = p.Read() catch {
+			case Failed, Unsupported:
+				p.Close()
+				return ("", 5)
+			}
+			p.Close()
+			let bs = raw.Bytes()
+			(ptynativeReadText(bs, bs.Len()), 0)
+		},
+		write: func(fd int, more string) (int, int) {
+			let p = ptynativeGoReattachPipe(fd) catch {
+			case Failed:
+				return (0, 9)
+			case Unsupported:
+				return (0, 38)
+			}
+			p.Write(more) catch {
+			case Failed, Unsupported:
+				p.Close()
+				return (0, 5)
+			}
+			p.Close()
+			(more.Len(), 0)
+		},
+		close: func(_ int) int { 0 },
+	}
+	let (br, bw) = openPipeVia(ops) catch {
+	case Failed, Unsupported:
+		gw.Close()
+		gr.Close()
+		br0.Close()
+		bw0.Close()
+		return false
+	}
+	bw.Write(data) catch {
+	case Failed, Unsupported:
+		gw.Close()
+		gr.Close()
+		br0.Close()
+		bw0.Close()
+		br.Close()
+		bw.Close()
+		return false
+	}
+	let gotBody = br.Read() catch {
+	case Failed, Unsupported:
+		gw.Close()
+		gr.Close()
+		br0.Close()
+		bw0.Close()
+		br.Close()
+		bw.Close()
+		return false
+	}
+	if gotBody != data {
+		gw.Close()
+		gr.Close()
+		br0.Close()
+		bw0.Close()
+		br.Close()
+		bw.Close()
+		return false
+	}
+	bw0.Close()
+	gw.Close()
+	let eofGo = gr.Read() catch {
+	case Failed, Unsupported:
+		gr.Close()
+		br0.Close()
+		br.Close()
+		bw.Close()
+		return false
+	}
+	let eofBody = br.Read() catch {
+	case Failed, Unsupported:
+		gr.Close()
+		br0.Close()
+		br.Close()
+		bw.Close()
+		return false
+	}
+	gr.Close()
+	br0.Close()
+	br.Close()
+	bw.Close()
+	let goRefused = func(fd int) bool {
+		let p = ptynativeGoReattachPipe(fd) catch {
+		case Failed:
+			return true
+		case Unsupported:
+			return false
+		}
+		p.Close()
+		false
+	}(gwFd)
+	let bodyRefused = func(fd int) bool {
+		let p = reattachPipeVia(ops, fd) catch {
+		case Failed:
+			return true
+		case Unsupported:
+			return false
+		}
+		p.Close()
+		false
+	}(gwFd)
+	eofGo == "" && eofBody == "" && goRefused && bodyRefused
+}
+
+// The native bodies of ExecStartWithPTY and ExecSpawnWithPTY: the PTY
+// command wrappers of ptyprocnative.ergo over the terminal's master
+// descriptor and slave path, launched by ExecHostPTYStart (on the native
+// route compiler/nativert's ergo_exec_spawn_pty) and ExecHostPTYSpawn.
+// The Go bindings below are their Go-route twins, which the law calls.
+// law-exempt: the Go route's binding of exec.PTY, declared only as the reference side of StartWithPTYEchoesAsGo; a PTY's rules are those the law states against the native ptyBody, and this twin has none of its own.
+extern go github.com/cevr/ergo/runtime/v1/exec.PTY type ptynativeGoPTY {
+	runtimeOnly(),
+	..core.Closer,
+	// Fd returns the master descriptor, or -1 once closed.
+	Fd() int,
+	// SlavePath returns the slave device's path.
+	SlavePath() string,
+	// Read reads the bytes ready on the master, "" at its end.
+	Read() string fails Failed | Unsupported,
+	// Write writes data completely to the master.
+	Write(data string) fails Failed | Unsupported,
+}
+
+extern go github.com/cevr/ergo/runtime/v1/exec.ExecOpenPTY func ptynativeGoOpenPTY() ptynativeGoPTY fails Failed | Unsupported
+
+extern go github.com/cevr/ergo/runtime/v1/exec.ExecStartWithPTY func ptynativeGoStartWithPTY(name string, args []string, env Map[string, string], dir string, stdin string, grace duration, p ptynativeGoPTY) Running fails NotFound | Denied | Failed | Unsupported
+
+extern go github.com/cevr/ergo/runtime/v1/exec.ExecSpawnWithPTY func ptynativeGoSpawnWithPTY(name string, args []string, env Map[string, string], dir string, stdin string, p ptynativeGoPTY) Detached fails NotFound | Denied | Failed | Unsupported
+
+// ptynativeStartWithPTY is ExecStartWithPTY's launch over p: it takes p's
+// master descriptor and slave path and starts through launch.
+func ptynativeStartWithPTY(name string, args []string, env Map[string, string], dir string, stdin string, grace duration, p ptyBody, launch func(int, string, duration, string) (Running, int, int)) Running fails NotFound | Denied | Failed | Unsupported {
+	let fd = p.Fd()
+	let path = p.SlavePath()
+	try startWithPTYVia(name, args, env, dir, stdin, grace, fd, func(g duration, req string) (Running, int, int) {
+		launch(fd, path, g, req)
+	})
+}
+
+// ptynativeSpawnWithPTY is ExecSpawnWithPTY's spawn over p: it takes p's
+// master descriptor and slave path and spawns through launch.
+func ptynativeSpawnWithPTY(name string, args []string, env Map[string, string], dir string, stdin string, p ptyBody, launch func(int, string, string) (Detached, int, int)) Detached fails NotFound | Denied | Failed | Unsupported {
+	let fd = p.Fd()
+	let path = p.SlavePath()
+	try spawnWithPTYVia(name, args, env, dir, stdin, fd, func(req string) (Detached, int, int) {
+		launch(fd, path, req)
+	})
+}
+
+// ptynativeStartWithPTYBody is ExecStartWithPTY's native body: the command
+// started on p's slave terminal, as its controlling terminal, in a session
+// of its own; a closed p (Fd -1) is refused before the launch.
+func ptynativeStartWithPTYBody(name string, args []string, env Map[string, string], dir string, stdin string, grace duration, p ptyBody) Running fails NotFound | Denied | Failed | Unsupported needs os.Ambient {
+	try ptynativeStartWithPTY(name, args, env, dir, stdin, grace, p, func(fd int, path string, g duration, req string) (Running, int, int) {
+		hostStartWithPTY(fd, path, g, req)
+	})
+}
+
+// ptynativeSpawnWithPTYBody is ExecSpawnWithPTY's native body: the
+// detached command spawned on p's slave terminal as
+// ptynativeStartWithPTYBody starts it.
+func ptynativeSpawnWithPTYBody(name string, args []string, env Map[string, string], dir string, stdin string, p ptyBody) Detached fails NotFound | Denied | Failed | Unsupported needs os.Ambient {
+	try ptynativeSpawnWithPTY(name, args, env, dir, stdin, p, func(fd int, path string, req string) (Detached, int, int) {
+		hostSpawnWithPTY(fd, path, req)
+	})
+}
+
+// ptynativeEchoLine is line kept to its first 64 ASCII letters and digits
+// ("x" when none), so the terminal's line discipline passes it unchanged.
+func ptynativeEchoLine(line string) string {
+	let mut b = strings.NewBuilder()
+	let mut n = 0
+	for c in line.Bytes() {
+		if n < 64 && ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) {
+			b.WriteByte(c)
+			n = n + 1
+		}
+	}
+	let s = b.String()
+	if s == "" { "x" } else { s }
+}
+
+// ptynativeFeeds is the count of line feeds in s.
+func ptynativeFeeds(s string) int {
+	let mut n = 0
+	for c in s.Bytes() {
+		if c == '\n' {
+			n = n + 1
+		}
+	}
+	n
+}
+
+// ptynativeGoEchoed is what Go's terminal p shows after line is written to
+// it with cat on its slave: the bytes read until two line feeds came (the
+// terminal's echo and cat's copy) or the reads end.
+func ptynativeGoEchoed(p ptynativeGoPTY, line string) string {
+	p.Write(line + "\n") catch {
+	case Failed, Unsupported:
+		return "write failed"
+	}
+	let mut got = ""
+	let mut reads = 0
+	for ptynativeFeeds(got) < 2 && reads < 256 {
+		let s = p.Read() catch {
+		case Failed, Unsupported:
+			return got
+		}
+		if s == "" {
+			return got
+		}
+		got = got + s
+		reads = reads + 1
+	}
+	got
+}
+
+// ptynativeBodyEchoed is ptynativeGoEchoed on the body's terminal p.
+func ptynativeBodyEchoed(p ptyBody, line string) string {
+	p.Write(line + "\n") catch {
+	case Failed, Unsupported:
+		return "write failed"
+	}
+	let mut got = ""
+	let mut reads = 0
+	for ptynativeFeeds(got) < 2 && reads < 256 {
+		let s = p.Read() catch {
+		case Failed, Unsupported:
+			return got
+		}
+		if s == "" {
+			return got
+		}
+		got = got + s
+		reads = reads + 1
+	}
+	got
+}
+
+// StartWithPTYEchoesAsGo: cat started (and spawned) on a body-opened
+// terminal through ptynativeStartWithPTY (ptynativeSpawnWithPTY) over the
+// host's PTY ops and launch primitive echoes a written line back through the master
+// as cat started on a Go-opened terminal through Go's ExecStartWithPTY
+// (ExecSpawnWithPTY) does, and after the master closes the started
+// Running reports the same exit, and the spawned process's wait the same
+// outcome. A law holds no Ambient, so it gives its helpers the primitives
+// and the bindings itself, as fs's laws give theirs a writeOps.
+law StartWithPTYEchoesAsGo(line string) {
+	let l = ptynativeEchoLine(line)
+	let env = Map[string, string]{"PATH": "/usr/bin:/bin"}
+	let ops = ptyOps{
+		open: func() (int, int, string, int) {
+			hostOpenPTY()
+		},
+		reattach: func(fd int) (int, int) {
+			hostReattachPTY(fd)
+		},
+		dup: func(fd int) (int, int) {
+			hostReattachPTY(fd)
+		},
+		size: func(fd int) (int, int, int, int, int) {
+			hostPTYSize(fd)
+		},
+		resize: func(fd int, rows int, cols int, xpixels int, ypixels int) int {
+			hostPTYResize(fd, rows, cols, xpixels, ypixels)
+		},
+		read: func(fd int, _ int) (string, int) {
+			hostPTYRead(fd, 32768)
+		},
+		write: func(fd int, data string) (int, int) {
+			let e = hostPTYWrite(fd, data)
+			(if e == 0 { data.Len() } else { 0 }, e)
+		},
+		close: func(fd int) int {
+			hostCloseFD(fd)
+		},
+	}
+	let goStart = func(spawn bool) (string, string) {
+		let gp = ptynativeGoOpenPTY() catch {
+		case Failed, Unsupported:
+			return ("open failed", "")
+		}
+		if spawn {
+			let d = ptynativeGoSpawnWithPTY("cat", []string{}, env, "", "", gp) catch {
+			case NotFound, Denied, Failed, Unsupported:
+				gp.Close()
+				return ("spawn failed", "")
+			}
+			let echoed = ptynativeGoEchoed(gp, l)
+			gp.Close()
+			let (k, s, g, nc, why) = hostWaitDetached(d.Pid, d.Start) catch {
+			case Unsupported:
+				return (echoed, "unsupported")
+			}
+			return (echoed, "\(k) \(s) \(g) \(nc) \(why)")
+		}
+		let r = ptynativeGoStartWithPTY("cat", []string{}, env, "", "", 0s, gp) catch {
+		case NotFound, Denied, Failed, Unsupported:
+			gp.Close()
+			return ("start failed", "")
+		}
+		let echoed = ptynativeGoEchoed(gp, l)
+		gp.Close()
+		(echoed, "\(r.Wait())")
+	}
+	let bodyStart = func(spawn bool) (string, string) {
+		let bp = openPTYVia(ops) catch {
+		case Failed, Unsupported:
+			return ("open failed", "")
+		}
+		if spawn {
+			let d = ptynativeSpawnWithPTY("cat", []string{}, env, "", "", bp, func(fd int, path string, req string) (Detached, int, int) {
+				hostSpawnWithPTY(fd, path, req)
+			}) catch {
+			case NotFound, Denied, Failed, Unsupported:
+				bp.Close()
+				return ("spawn failed", "")
+			}
+			let echoed = ptynativeBodyEchoed(bp, l)
+			bp.Close()
+			let (k, s, g, nc, why) = hostWaitDetached(d.Pid, d.Start) catch {
+			case Unsupported:
+				return (echoed, "unsupported")
+			}
+			return (echoed, "\(k) \(s) \(g) \(nc) \(why)")
+		}
+		let r = ptynativeStartWithPTY("cat", []string{}, env, "", "", 0s, bp, func(fd int, path string, g duration, req string) (Running, int, int) {
+			hostStartWithPTY(fd, path, g, req)
+		}) catch {
+		case NotFound, Denied, Failed, Unsupported:
+			bp.Close()
+			return ("start failed", "")
+		}
+		let echoed = ptynativeBodyEchoed(bp, l)
+		bp.Close()
+		(echoed, "\(r.Wait())")
+	}
+	let (goEcho, goExit) = goStart(false)
+	let (bodyEcho, bodyExit) = bodyStart(false)
+	let (goSpawnEcho, goSpawnExit) = goStart(true)
+	let (bodySpawnEcho, bodySpawnExit) = bodyStart(true)
+	strings.Contains(goEcho, l) && goEcho == bodyEcho && goExit == bodyExit && goSpawnEcho == bodySpawnEcho && goSpawnExit == bodySpawnExit
+}
+
+// ptynativeOps are the host calls StartInteractiveRoutesStreamsAsGo runs
+// over: run is exec's run primitive (rawRun, the c row ergo_exec_run on
+// the native route), start the start primitive (rawStart), and goStart
+// and goStartIn the Go bindings ExecStartInteractive and
+// ExecStartInteractiveIn. A law holds no Host, so it gives its helpers
+// the primitives and the bindings itself, as fs's laws give theirs a
+// writeOps.
+type ptynativeOps {
+	run       func(string) (int, string, string, int, int),
+	start     func(string, bool, duration, string) (Running, int, int, int, string),
+	goStart   func(string, []string, Map[string, string], ptynativeRoute, string, string) Running fails NotFound | Denied | Failed,
+	goStartIn func(string, string, []string, Map[string, string], ptynativeRoute, string, string) Running fails NotFound | Denied | Failed,
+}
+
+// ptynativeSh runs sh -c script with args as $1.. through o.run, so the
+// law sets up and reads its files with no file-system binding of its own:
+// its status and standard output, or -1 when it did not run.
+func ptynativeSh(o ptynativeOps, script string, args []string) (int, string) {
+	let mut argv = []string{"-c", script, "sh"}
+	for a in args {
+		argv = argv.Append(a)
+	}
+	let req = hostRequest("sh", argv, Map[string, string]{"PATH": "/usr/bin:/bin"}, "", "") catch {
+	case NotFound, Failed:
+		return (-1, "")
+	}
+	let (status, out, _, kind, _) = o.run(req)
+	if kind != 0 {
+		return (-1, "")
+	}
+	(status, out)
+}
+
+// ptynativeRoute is how an interactive start's two standard streams are
+// routed in the agreement law: each sink kind (ToCaller 3, ToFile 2,
+// ToStdout 4, Discard 1), a file's append bit, and whether the child
+// writes to stderr (sh -c 'cat >&2') or stdout (cat).
+type ptynativeRoute {
+	outKind   int,
+	outAppend bool,
+	errKind   int,
+	errAppend bool,
+	stderr    bool,
+}
+
+// ptynativeRouteOf picks one stream arrangement from a drawn byte.
+func ptynativeRouteOf(n int) ptynativeRoute {
+	match n % 13 {
+	case 0:
+		ptynativeRoute{outKind: 3, outAppend: false, errKind: 1, errAppend: false, stderr: false}
+	case 1:
+		ptynativeRoute{outKind: 2, outAppend: false, errKind: 1, errAppend: false, stderr: false}
+	case 2:
+		ptynativeRoute{outKind: 2, outAppend: true, errKind: 1, errAppend: false, stderr: false}
+	case 3:
+		ptynativeRoute{outKind: 1, outAppend: false, errKind: 3, errAppend: false, stderr: true}
+	case 4:
+		ptynativeRoute{outKind: 1, outAppend: false, errKind: 2, errAppend: false, stderr: true}
+	case 5:
+		ptynativeRoute{outKind: 1, outAppend: false, errKind: 2, errAppend: true, stderr: true}
+	case 6:
+		ptynativeRoute{outKind: 3, outAppend: false, errKind: 3, errAppend: false, stderr: true}
+	case 7:
+		ptynativeRoute{outKind: 3, outAppend: false, errKind: 2, errAppend: false, stderr: true}
+	case 8:
+		ptynativeRoute{outKind: 3, outAppend: false, errKind: 2, errAppend: true, stderr: true}
+	case 9:
+		ptynativeRoute{outKind: 3, outAppend: false, errKind: 4, errAppend: false, stderr: true}
+	case 10:
+		ptynativeRoute{outKind: 2, outAppend: false, errKind: 4, errAppend: false, stderr: true}
+	case 11:
+		ptynativeRoute{outKind: 2, outAppend: true, errKind: 4, errAppend: false, stderr: true}
+	case _:
+		ptynativeRoute{outKind: 4, outAppend: false, errKind: 1, errAppend: false, stderr: false}
+	}
+}
+
+// ptynativeStartOutcome is f's answer as text: its failure's name and
+// reason, or that the program started (then stopped).
+func ptynativeStartOutcome(f func() Running fails NotFound | Denied | Failed) string {
+	let p = f() catch {
+	case NotFound as n:
+		return "NotFound \(n.Name)"
+	case Denied as d:
+		return "Denied \(d.Name)"
+	case Failed as x:
+		return "Failed \(x.Name) \(x.Reason)"
+	}
+	let _ = p.Stop()
+	"started"
+}
+
+// ptynativePrepare resets a file sink's path to a known prefix, so an
+// append keeps it and a truncate drops it.
+func ptynativePrepare(o ptynativeOps, path string) {
+	let _ = ptynativeSh(o, "rm -f \"$1\" && printf pre: > \"$1\"", []string{path})
+}
+
+// ptynativeStartText starts through start, feeds text to its standard
+// input, closes it, drains the caller-read streams and waits for the
+// program, then reads every file sink back; the answer is its transcript.
+func ptynativeStartText(o ptynativeOps, start func() Running fails NotFound | Denied | Failed, r ptynativeRoute, outPath string, errPath string, text string) string {
+	let p = start() catch {
+	case NotFound as n:
+		return "NotFound \(n.Name)"
+	case Denied as d:
+		return "Denied \(d.Name)"
+	case Failed as x:
+		return "Failed \(x.Name) \(x.Reason)"
+	}
+	let mut events = []string{}
+	p.WriteStdin(text) catch {
+	case Failed as f:
+		events = events.Append("w:" + f.Reason)
+	}
+	p.CloseStdin() catch {
+	case Failed as f:
+		events = events.Append("c:" + f.Reason)
+	}
+	let mut out = ""
+	let mut errs = ""
+	for c in p.Chunks() {
+		if c.Stderr {
+			errs = errs + c.Text
+		} else {
+			out = out + c.Text
+		}
+	}
+	let status = p.Wait()
+	let mut obs = "status \(status) out \(out.Len()):" + out + " err \(errs.Len()):" + errs
+	if r.outKind == 2 {
+		let (e, t) = ptynativeSh(o, "cat \"$1\"", []string{outPath})
+		obs = obs + " outFile \(e) \(t.Len()):" + t
+	}
+	if r.errKind == 2 {
+		let (e, t) = ptynativeSh(o, "cat \"$1\"", []string{errPath})
+		obs = obs + " errFile \(e) \(t.Len()):" + t
+	}
+	for ev in events {
+		obs = obs + " " + ev
+	}
+	obs
+}
+
+// ptynativeRoutesAgree compares the native body (startVia over o.start)
+// and the Go binding (o.goStart, or o.goStartIn in root) over one route,
+// resetting its files before each side.
+func ptynativeRoutesAgree(o ptynativeOps, root string, inForm bool, name string, args []string, env Map[string, string], r ptynativeRoute, text string, outPath string, errPath string) bool {
+	let startBody = func() Running fails NotFound | Denied | Failed {
+		try startVia(root, true, name, args, env, if inForm { root } else { "" }, "", 0s, r.outKind, outPath, r.outAppend, r.errKind, errPath, r.errAppend, o.start)
+	}
+	let startGo = func() Running fails NotFound | Denied | Failed {
+		if inForm {
+			return try o.goStartIn(root, name, args, env, r, outPath, errPath)
+		}
+		try o.goStart(name, args, env, r, outPath, errPath)
+	}
+	if r.outKind == 2 {
+		ptynativePrepare(o, outPath)
+	}
+	if r.errKind == 2 {
+		ptynativePrepare(o, errPath)
+	}
+	let viaBody = ptynativeStartText(o, startBody, r, outPath, errPath, text)
+	if r.outKind == 2 {
+		ptynativePrepare(o, outPath)
+	}
+	if r.errKind == 2 {
+		ptynativePrepare(o, errPath)
+	}
+	let viaGo = ptynativeStartText(o, startGo, r, outPath, errPath, text)
+	viaBody == viaGo
+}
+
+// StartInteractiveRoutesStreamsAsGo: an interactive child starts through
+// ExecStartInteractive and ExecStartInteractiveIn as through the Go
+// bindings, for each sink arrangement drawn: cat fed text writes it to
+// the pipe, the file (append or truncate) or the null device the sink
+// names, and the In form of a root starts alike; a sink path outside the
+// root is refused with the same Denied failure (Go's confinement, as a
+// test's Host runs it, against confineVia and confineSinkVia over the
+// primitive). outKind draws the arrangement and text is the child's
+// standard input. A law holds no Host, so it gives its helpers the
+// primitives and the Go bindings as a ptynativeOps.
+law StartInteractiveRoutesStreamsAsGo(outKind uint8, text string) {
+	let o = ptynativeOps{
+		run:     func(req string) (int, string, string, int, int) { rawRun(req) },
+		start:   func(rt string, ia bool, g duration, req string) (Running, int, int, int, string) { rawStart(rt, ia, g, req) },
+		goStart: func(name string, args []string, env Map[string, string], r ptynativeRoute, outPath string, errPath string) Running fails NotFound | Denied | Failed {
+			try hostStartInteractive(name, args, env, "", "", 0s, r.outKind, outPath, r.outAppend, r.errKind, errPath, r.errAppend)
+		},
+		goStartIn: func(root string, name string, args []string, env Map[string, string], r ptynativeRoute, outPath string, errPath string) Running fails NotFound | Denied | Failed {
+			try hostStartInteractiveIn(root, name, args, env, root, "", 0s, r.outKind, outPath, r.outAppend, r.errKind, errPath, r.errAppend)
+		},
+	}
+	let (made, dirOut) = ptynativeSh(o, "mktemp -d /tmp/ergo-exec-start-interactive-XXXXXX", []string{})
+	if made != 0 {
+		return true
+	}
+	let base = strings.TrimSpace(dirOut)
+	let root = base + "/r"
+	let _ = ptynativeSh(o, "mkdir \"$1\"", []string{root})
+	let env = Map[string, string]{"PATH": "/usr/bin:/bin"}
+	let r = ptynativeRouteOf(int(outKind))
+	let (name, args) = if r.stderr {
+		("sh", []string{"-c", "cat >&2"})
+	} else {
+		("cat", []string{})
+	}
+	let okOut = ptynativeRoutesAgree(o, "", false, name, args, env, r, text, base+"/out", base+"/err")
+	let okIn = ptynativeRoutesAgree(o, root, true, name, args, env, r, text, root+"/out", root+"/err")
+	let outside = base + "/outside"
+	let viaGo = ptynativeStartOutcome(func() Running fails NotFound | Denied | Failed {
+		let cmd = New("cat", []string{})
+		let dir = try confine(root, cmd.Dir, cmd.Args)
+		let out = try confineSink(root, outside)
+		let errs = try confineSink(root, "")
+		try hostStartInteractiveIn(root, cmd.Name, cmd.Args, testEnv(root, env), dir, cmd.Stdin, cmd.Grace, 2, out, false, 1, errs, false)
+	})
+	let viaBody = ptynativeStartOutcome(func() Running fails NotFound | Denied | Failed {
+		let cmd = New("cat", []string{})
+		let dir = try confineVia(root, cmd.Dir, cmd.Args, func(rt string, p string) (string, bool) { rawConfine(rt, p) })
+		let out = try confineSinkVia(root, outside, func(rt string, p string) (string, bool) { rawConfine(rt, p) })
+		let errs = try confineSinkVia(root, "", func(rt string, p string) (string, bool) { rawConfine(rt, p) })
+		try startVia(root, true, cmd.Name, cmd.Args, testEnv(root, env), dir, cmd.Stdin, cmd.Grace, 2, out, false, 1, errs, false, o.start)
+	})
+	let refused = viaGo == viaBody && viaGo == "Denied "+outside
+	let _ = ptynativeSh(o, "rm -f \"$1/out\" \"$1/err\" \"$1/outside\" \"$1/r/out\" \"$1/r/err\"; rmdir \"$1/r\" \"$1\"", []string{base})
+	okOut && okIn && refused
 }

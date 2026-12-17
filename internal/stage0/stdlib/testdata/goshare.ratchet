@@ -9,12 +9,20 @@ computation	47
 # host 137 -> 140: net.raw{SendFDs,RecvFDs,Remove} (STD-NET-UNIX-SOCKETS-HAVE-NATIVE-ROWS): sendmsg and recvmsg carrying descriptors and the listener's unlink, the Go route twins of ergo_net.c's and ergo_fs.c's c rows under std net's native Unix bodies, so the law UnixBodiesCarryBytesAndDescriptorsAsGo runs on stage 0's route; deleted with the Go route (NB-7b).
 # host 140 -> 139: net.rawRemove (STD-ONE-OWNER-FOR-FSHOSTREMOVE): runtime/v1.FSHostRemove has one Ergo owner, std fs; net's Unix Close unlinks through fs.Remove on the host it holds (fs.NewHost, or the case's fs.NewTestHost in its law).
 # host 139 -> 142 (2026-12-14): net.raw{Dup,Kind,OpenFile} (STD-NET-FD-ADOPT-AND-OPEN-HAVE-NATIVE-ROWS): fcntl F_DUPFD_CLOEXEC, getsockopt SO_TYPE and a read-only open with its fstat, the Go route twins of ergo_net.c's c rows under net.FD's native body (fdBody), so the law FDIntoKeepsTheSocketAsGo runs on stage 0's route; deleted with the Go route (NB-7b).
-host	142
+# host 142 -> 153, provider 110 -> 107, type 129 -> 125: exec.PTY, Pipe, DetachedRun and memSessions are Ergo bodies with native rows (STD-EXEC-SESSIONS-TYPES-HAVE-ERGO-BODIES-AND-NATIVE-ROWS): the four type rows and memNewSessions/memOpenPipe/memPollDetached/memWaitDetached provider rows leave the ledger; hostPTY{Size,Resize,Read,Write}, hostPipe{Read,Write}, hostCloseFD, hostRunningDetach and sessionsnativeMemCarrier{Token,Detach,IsDetached} replace the old Go-process body rows on the Go route until the native bodies land (NB-7b), and sessionsnativeMemCarrier turns a detached Running into a carrier (provider).
+# host 156 -> 159, type 126 -> 127 (2026-12-17): exec.ptynativeGo{OpenPTY,StartWithPTY,SpawnWithPTY host, PTY type} (STD-EXEC-START-WITH-PTY-HAS-NATIVE-ROWS) are the Go-route twins of ExecStartWithPTY and ExecSpawnWithPTY kept for StartWithPTYEchoesAsGo; deleted with the Go route (NB-7b).
+# host 159 -> 164, type 127 -> 130 (2026-12-17, the root merge on the tip 9d39300ea4; in its own lane 153 -> 158 and 125 -> 128) (STD-HOST-EXTERNS-TERM-POLL-UNIX-RAW-AND-SHM r1): term.pollHostPoll and term.pollHostWake and fs.shmRawCreate, fs.shmCloseFD and fs.shmCreate are the Go route twins of native c rows, and fs.Shm, fs.ShmFailed and fs.shmRaw are their host types, all deleted with the Go route (NB-7b).
+host	164
 language	12
 library	76
 # oracle 23 -> 24: http.hostListen (STD-HTTP-LISTEN-HAS-AN-ERGO-ROW-P1) is the Go-route reference ListenAgreesWithGo holds listenBody to: a law's binding no program reaches, the twin of the native row, deleted with the Go route (NB-7b).
 oracle	24
 # provider 108 -> 110 in Landing 518: actor.wideGet and actor.widePush (STD-ACTOR-HOLD-AND-NO-TIMER-HAVE-ROWS) are the Go-route twins of the native hold body's per-task store, deleted with the Go route (NB-7b); it falls to 104 when std has one per-task store (unit STD-TASK-STORE-HAS-ONE-HOME, owed).
 # provider 112 -> 110 (STD-ALLOCATION-COUNTER-HAS-ONE-HOME): json.allocsPerRun, slices.allocsPerRun and testing.allocsPerRun are one extern, allocs.allocsPerRun, in std/testing/allocs.
-provider	110
-type	129
+# provider 107 -> 109 (2026-12-16): exec.sessionsnativeMemCarrierComplete and exec.sessionsnativeMemCarrierState (STD-EXEC-SESSIONS-TYPES-HAVE-ERGO-BODIES-AND-NATIVE-ROWS): Go carrier completion and exit-state shims behind memory Running Wait/Stop.
+# provider 109 -> 111 (2026-12-17): pace.hostReading and pace.hostGiveBack (PACE-NATIVE-ALLOCATOR-GIVES-BACK-AT-AN-EDGE): the heap's reading and give-back at an edge, the Go-route twins of the native runtime's ergo_alloc_reading and ergo_alloc_give_back (on Go: HeapAlloc and a collection); runtime primitives with no Ergo body to move to, deleted with the Go route.
+# provider 111 -> 112 (2026-12-17): supervise.supervisedSetPolicy (STD-TASKS-SUPERVISED-SET-IS-A-NATIVE-SET-POLICY) binds runtime/v1.TasksNewSetPolicy, the Set policy constructor tasks.newSetPolicy binds too, for supervisedBody, the native body of newSupervisedSet: a runtime primitive, as tasks.newSetPolicy is.
+provider	112
+type	130
+# host 153 -> 154 (2026-12-16): os/host.rawGetfsstat (STD-OS-HOST-GETFSSTAT-HAS-A-DARWIN-C-ROW): getfsstat(2)'s packed kernel words, the Go route twin of ergo_os_darwin.c's c row (ENOSYS off Darwin), as rawStatfs is statfs's; hostfs.Getfsstat's shaping is the Ergo body getfsstatBody now. It leaves with the Go route.
+# host 154 -> 156, type 125 -> 126 (2026-12-16): exec.ptynativeGo{Pipe type,OpenPipe,ReattachPipe host} (STD-EXEC-PIPE-OPEN-AND-REATTACH-HAVE-NATIVE-ROWS) are the Go-route twins of the native rows kept for the row tables while std/exec's Pipe is an Ergo body (STD-EXEC-SESSIONS-TYPES-HAVE-ERGO-BODIES-AND-NATIVE-ROWS); deleted with the Go route (NB-7b).

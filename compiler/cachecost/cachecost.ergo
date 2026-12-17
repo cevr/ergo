@@ -1,0 +1,426 @@
+// Package cachecost measures the top-level classes of an Ergo cache root
+// with `du -sb`, formats comma-grouped byte tables, and checks the
+// store budget ceilings.
+
+import exec
+import filepath
+import fs
+import fstest
+import io
+import maps
+import option
+import os
+import rand
+import slices
+import strconv
+import strings
+
+// MachineCap is the store budget cap for every artefact on one machine (10 GiB).
+let MachineCap uint64 = uint64(10) << 30
+
+// ScenarioCeiling is the store budget ceiling for a single subject's scenario (200 MiB).
+let ScenarioCeiling uint64 = uint64(200) << 20
+
+// CacheClass is one top-level entry of a cache root and its apparent bytes.
+type CacheClass {
+	Name  string,
+	Bytes uint64,
+}
+
+// CacheCostError is a typed failure from resolving or measuring a cache root.
+type CacheCostError {
+	Op     string,
+	Path   string,
+	Reason string,
+}
+
+func errorText(e CacheCostError) string {
+	if e.Path == "" {
+		return e.Op + ": " + e.Reason
+	}
+	e.Op + " " + e.Path + ": " + e.Reason
+}
+
+func parseUint64(s string) option.Option[uint64] {
+	if s.Len() == 0 {
+		return option.None
+	}
+	let maxDiv10 uint64 = uint64(1844674407370955161)
+	let mut acc uint64 = uint64(0)
+	for i in 0..s.Len() {
+		let c = s[i]
+		if c < byte('0') || c > byte('9') {
+			return option.None
+		}
+		let d = uint64(c - byte('0'))
+		if acc > maxDiv10 || (acc == maxDiv10 && d > uint64(5)) {
+			return option.None
+		}
+		acc = acc*uint64(10) + d
+	}
+	option.Some[uint64]{Value: acc}
+}
+
+// GroupBytes formats n in decimal with ASCII commas separating every three digits.
+func GroupBytes(n uint64) string {
+	let s = strconv.FormatUint(n, 10)
+	let mut out = ""
+	for i in 0..s.Len() {
+		if i > 0 && (s.Len()-i)%3 == 0 {
+			out = out + ","
+		}
+		out = out + s[i:i+1]
+	}
+	out
+}
+
+// MeasureClasses measures every top-level entry of root via `du -sb` and
+// returns them sorted largest first, then alphabetically by name.
+func MeasureClasses(root string) []CacheClass fails CacheCostError needs exec.Runner | fs.Files {
+	let entries = fs.Files.ReadDir(root) catch {
+	case fs.NotFound as e:
+		return CacheCostError{Op: "readdir", Path: e.Path, Reason: "not found"}
+	case fs.Denied as e:
+		return CacheCostError{Op: "readdir", Path: e.Path, Reason: "permission denied"}
+	case fs.Failed as e:
+		return CacheCostError{Op: "readdir", Path: e.Path, Reason: e.Reason}
+	}
+	if entries.Len() == 0 {
+		return []CacheClass{}
+	}
+	let mut args = []string{"-sb"}
+	for name in entries {
+		args = args.Append(filepath.Join([]string{root, name}))
+	}
+	let res = exec.Runner.Run(exec.New("du", args)) catch {
+	case exec.NotFound as e:
+		return CacheCostError{Op: "du", Path: e.Name, Reason: "executable file not found"}
+	case exec.Denied as e:
+		return CacheCostError{Op: "du", Path: e.Name, Reason: "permission denied"}
+	case exec.Failed as e:
+		return CacheCostError{Op: "du", Path: e.Name, Reason: e.Reason}
+	}
+	if res.Status != 0 && res.Stdout == "" {
+		return CacheCostError{Op: "du", Path: root, Reason: "exit status \(res.Status): " + strings.TrimSpace(res.Stderr)}
+	}
+	// du exits 1 when an entry vanished while it ran (a build's staging
+	// folder): the entries it did read are still measured.
+	let mut classes = []CacheClass{}
+	for line in strings.Split(strings.TrimSpace(res.Stdout), "\n") {
+		let tab = strings.IndexByte(line, '\t')
+		if tab < 0 {
+			return CacheCostError{Op: "du", Path: root, Reason: "unreadable line " + strconv.Quote(line)}
+		}
+		let sizeText = line[0:tab]
+		let path = line[tab+1 : line.Len()]
+		let n = match parseUint64(sizeText) {
+		case option.Some{Value: v}:
+			v
+		case option.None:
+			return CacheCostError{Op: "du", Path: root, Reason: "unreadable line " + strconv.Quote(line)}
+		}
+		classes = classes.Append(CacheClass{Name: filepath.Base(path), Bytes: n})
+	}
+	slices.SortFunc(classes, func(a CacheClass, b CacheClass) int {
+		if a.Bytes != b.Bytes {
+			if a.Bytes > b.Bytes {
+				return -1
+			}
+			return 1
+		}
+		strings.Compare(a.Name, b.Name)
+	})
+}
+
+// FormatClassTable formats root's cache class table in Markdown and returns
+// both the formatted table text and the total bytes across all classes.
+func FormatClassTable(root string, classes []CacheClass) (string, uint64) {
+	let mut out = "# cachecost " + root + "\n\n| class | bytes |\n|---|---:|\n"
+	let mut total uint64 = uint64(0)
+	for c in classes {
+		out = out + "| " + c.Name + " | " + GroupBytes(c.Bytes) + " |\n"
+		total = total + c.Bytes
+	}
+	out = out + "| **total** | " + GroupBytes(total) + " |\n"
+	(out, total)
+}
+
+func resolveRoot(env Map[string, string], goos string) string fails CacheCostError {
+	let explicit = maps.GetOr(env, "ERGO_CACHE", "")
+	if explicit != "" {
+		if !filepath.IsAbs(explicit) {
+			return CacheCostError{Op: "root", Path: explicit, Reason: "ERGO_CACHE is not absolute"}
+		}
+		return filepath.Clean(explicit)
+	}
+	let xdg = maps.GetOr(env, "XDG_CACHE_HOME", "")
+	if xdg != "" && filepath.IsAbs(xdg) {
+		return filepath.Join([]string{filepath.Clean(xdg), "ergo"})
+	}
+	let home = maps.GetOr(env, "HOME", "")
+	if home != "" && filepath.IsAbs(home) {
+		if goos == "darwin" || goos == "ios" {
+			return filepath.Join([]string{filepath.Clean(home), "Library/Caches/ergo"})
+		}
+		return filepath.Join([]string{filepath.Clean(home), ".cache/ergo"})
+	}
+	CacheCostError{Op: "root", Path: "", Reason: "cannot resolve cache root (set ERGO_CACHE, XDG_CACHE_HOME, or HOME)"}
+}
+
+func usageText() string {
+		"Usage of cachecost:\n" +
+		"  -ceiling\n" +
+		"\t\texit 1 when the root is over its ceiling (10 GiB)\n" +
+		"  -root string\n" +
+		"\t\tcache root directory (default: ERGO_CACHE, XDG_CACHE_HOME/ergo, or HOME/.cache/ergo)\n"
+}
+
+// Run parses cachecost command-line arguments, measures the cache root,
+// prints the class table, and exits 1 with OVER: when -ceiling is exceeded.
+func Run(args []string) int needs exec.Runner | fs.Files | io.Stdout | io.Stderr {
+	let mut root = ""
+	let mut ceiling = false
+	let mut parseErr = ""
+	let mut positional = ""
+	let mut stopped = false
+	let mut i = 0
+	for i < args.Len() && parseErr == "" && positional == "" {
+		let arg = args[i]
+		i = i + 1
+		if stopped {
+			positional = arg
+			continue
+		}
+		if arg == "--" {
+			stopped = true
+			continue
+		}
+		if arg == "-h" || arg == "-help" || arg == "--help" {
+			parseErr = "help"
+			continue
+		}
+		if !strings.HasPrefix(arg, "-") || arg == "-" {
+			positional = arg
+			continue
+		}
+		let mut body = arg
+		if strings.HasPrefix(body, "--") {
+			body = body[2:body.Len()]
+		} else {
+			body = body[1:body.Len()]
+		}
+		let mut name = body
+		let mut value = ""
+		let mut hasValue = false
+		let eq = strings.IndexByte(body, '=')
+		if eq >= 0 {
+			name = body[0:eq]
+			value = body[eq+1 : body.Len()]
+			hasValue = true
+		}
+		if name == "ceiling" {
+			if hasValue {
+				let parsed = strconv.ParseBool(value) catch {
+				case strconv.Malformed:
+					parseErr = "invalid value " + strconv.Quote(value) + " for flag -ceiling: parse error"
+					false
+				}
+				ceiling = parsed
+			} else {
+				ceiling = true
+			}
+			continue
+		}
+		if name != "root" {
+			parseErr = "flag provided but not defined: -" + name
+			continue
+		}
+		if !hasValue {
+			if i < args.Len() {
+				value = args[i]
+				i = i + 1
+				hasValue = true
+			} else {
+				parseErr = "flag needs an argument: -" + name
+			}
+		}
+		if parseErr == "" {
+			root = value
+		}
+	}
+	if parseErr == "help" {
+		io.Stderr.Eprint(usageText())
+		return 2
+	}
+	if parseErr != "" {
+		io.Stderr.Eprintln(parseErr)
+		io.Stderr.Eprint(usageText())
+		return 2
+	}
+	if positional != "" {
+		io.Stderr.Eprintln("usage: cachecost [-root DIR] [-ceiling]")
+		return 2
+	}
+	let resolved = if root != "" {
+		root
+	} else {
+		resolveRoot(exec.Runner.Env(), os.Current().OS) catch {
+		case CacheCostError as e:
+			io.Stderr.Eprintln("cachecost: " + errorText(e))
+			return 1
+		}
+	}
+	let classes = MeasureClasses(resolved) catch {
+	case CacheCostError as e:
+		io.Stderr.Eprintln("cachecost: " + errorText(e))
+		return 1
+	}
+	let (table, total) = FormatClassTable(resolved, classes)
+	io.Stdout.Print(table)
+	let limit = MachineCap
+	if ceiling && total > limit {
+		io.Stdout.Println("OVER: " + GroupBytes(total) + " bytes, ceiling " + GroupBytes(limit))
+		return 1
+	}
+	0
+}
+
+func putMemFile(mem fstest.Memory, path string, text string) bool {
+	mem.MkdirAll(filepath.Dir(path)) catch {
+	case fs.Denied, fs.Failed:
+		return false
+	}
+	mem.WriteFile(path, text) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	true
+}
+
+// CacheCostCoversEveryClassLaw: every top-level entry of a cache root is
+// passed to du -sb and reported as a class sorted descending by bytes then
+// alphabetically by name, FormatClassTable sums all classes accurately, and
+// -ceiling exits 1 with OVER: when the total exceeds MachineCap.
+law CacheCostCoversEveryClassLaw(seed uint64) {
+	let r = rand.Seeded(seed)
+	let mem = fstest.NewMemory()
+	let root = "/cache"
+	let emptyRoot = "/empty"
+	mem.MkdirAll(emptyRoot) catch {
+	case fs.Denied, fs.Failed:
+		return false
+	}
+	if !putMemFile(mem, root+"/go/a/x", "xxx") ||
+		!putMemFile(mem, root+"/go/b", "bbbbb") ||
+		!putMemFile(mem, root+"/modules/m", "mmmm") ||
+		!putMemFile(mem, root+"/laws/v1", "ll") ||
+		!putMemFile(mem, root+"/trim.txt", "t") {
+		return false
+	}
+	let bGo = uint64(3000 + r.IntN(50000))
+	let bLaws = uint64(1000 + r.IntN(50000))
+	let bModules = uint64(70000 + r.IntN(500000))
+	let bTrim = uint64(12 + r.IntN(500))
+	let wantTotal = bGo + bLaws + bModules + bTrim
+	let duCmd = exec.New("du", []string{"-sb", root + "/go", root + "/laws", root + "/modules", root + "/trim.txt"})
+	let duOut = "\(bGo)\t\(root)/go\n\(bLaws)\t\(root)/laws\n\(bModules)\t\(root)/modules\n\(bTrim)\t\(root)/trim.txt\n"
+	let mut results = Map[string, exec.Result]{}
+	results[exec.Key(duCmd)] = exec.Result{Status: 0, Stdout: duOut, Stderr: ""}
+	let script = exec.Script{Results: results}
+
+	let emptyClasses = with context { exec.Runner: script, fs.Files: mem } {
+		MeasureClasses(emptyRoot) catch {
+		case CacheCostError:
+			return false
+		}
+	}
+	if emptyClasses.Len() != 0 {
+		return false
+	}
+
+	let classes = with context { exec.Runner: script, fs.Files: mem } {
+		MeasureClasses(root) catch {
+		case CacheCostError:
+			return false
+		}
+	}
+	if classes.Len() != 4 {
+		return false
+	}
+	for i in 1..classes.Len() {
+		let prev = classes[i-1]
+		let cur = classes[i]
+		if prev.Bytes < cur.Bytes || (prev.Bytes == cur.Bytes && prev.Name > cur.Name) {
+			return false
+		}
+	}
+	let mut seen = Map[string, uint64]{}
+	for c in classes {
+		seen[c.Name] = c.Bytes
+	}
+	if seen.Get("go") != (option.Some[uint64]{Value: bGo}) ||
+		seen.Get("laws") != (option.Some[uint64]{Value: bLaws}) ||
+		seen.Get("modules") != (option.Some[uint64]{Value: bModules}) ||
+		seen.Get("trim.txt") != (option.Some[uint64]{Value: bTrim}) {
+		return false
+	}
+
+	let (table, total) = FormatClassTable(root, classes)
+	if total != wantTotal {
+		return false
+	}
+	if !strings.Contains(table, "| **total** | "+GroupBytes(wantTotal)+" |") {
+		return false
+	}
+
+	let underOut = io.NewRecorder()
+	let underErr = io.NewRecorder()
+	let underCode = with context {
+		exec.Runner: script,
+		fs.Files:    mem,
+		io.Stdout:   underOut,
+		io.Stderr:   underErr,
+	} {
+		Run([]string{"-root", root, "-ceiling"})
+	}
+	if underCode != 0 || underErr.Text() != "" || underOut.Text() != table {
+		return false
+	}
+
+	let overModules = MachineCap + uint64(1) + uint64(r.IntN(1000000))
+	let overTotal = bGo + bLaws + overModules + bTrim
+	let overOut = "\(bGo)\t\(root)/go\n\(bLaws)\t\(root)/laws\n\(overModules)\t\(root)/modules\n\(bTrim)\t\(root)/trim.txt\n"
+	let mut overResults = Map[string, exec.Result]{}
+	overResults[exec.Key(duCmd)] = exec.Result{Status: 0, Stdout: overOut, Stderr: ""}
+	let overScript = exec.Script{Results: overResults}
+
+	let recOut = io.NewRecorder()
+	let recErr = io.NewRecorder()
+	let overCode = with context {
+		exec.Runner: overScript,
+		fs.Files:    mem,
+		io.Stdout:   recOut,
+		io.Stderr:   recErr,
+	} {
+		Run([]string{"-root", root, "-ceiling"})
+	}
+	if overCode != 1 || recErr.Text() != "" {
+		return false
+	}
+	let overLine = "OVER: " + GroupBytes(overTotal) + " bytes, ceiling " + GroupBytes(MachineCap)
+	if !strings.Contains(recOut.Text(), overLine) {
+		return false
+	}
+
+	let noCeilOut = io.NewRecorder()
+	let noCeilErr = io.NewRecorder()
+	let noCeilCode = with context {
+		exec.Runner: overScript,
+		fs.Files:    mem,
+		io.Stdout:   noCeilOut,
+		io.Stderr:   noCeilErr,
+	} {
+		Run([]string{"-root", root})
+	}
+	noCeilCode == 0 && noCeilErr.Text() == "" && !strings.Contains(noCeilOut.Text(), "OVER:") && ScenarioCeiling == (uint64(200)<<20)
+}

@@ -38,7 +38,7 @@ Tag: `default`. It is an original program on the shape of survey E6 (nested chil
 | `RunnerWaitsForAll` | the runner ends only after every share answered | the runner ends at the first answer |
 | `WriteAlwaysAnswers` | every signal ends a write with its answer; its timer is 30 s | no answer counts as taken |
 | `SummaryTouchRestarts` | a touch re-enters the summary; its timer closes the total | touch is a Stay |
-| `Targets.WriteTakesTheSize`, `Targets.EraseGivesBack` | the target contract | run against `refusing` here and restated for `memory.Targets` |
+| `Targets.WriteTakesTheSize`, `Targets.EraseGivesBack` | the target contract | run against `refusing` here and against `memory.Targets` in `memory` |
 
 The children's lifetimes (the children stop with their entry, and a late answer is dropped) are the runner's rules, proved by MU5's Quint model and its model-based test. The cases run them.
 
@@ -61,5 +61,5 @@ em-parity §3 lists "child fan-out" as pending for MU5. This program's split wri
 ## Limits found
 
 - **F13 (closed in becf5fb4)** A machine whose `initial:` is a value (`initial: Open()`) started with no state when another package started it. An imported package's machine initials now run at start, in init order. `Open` still takes the starting parts.
-- **F4** (pairing) The `Targets` laws are not run against `memory.Targets`; `memory/tests.ergo` restates them.
+- **F4** (pairing, closed) `ergo test` runs the `Targets` laws against `memory.Targets`; `WriteTakesTheSize` draws a disk and a tape.
 - **F7** (pairing) The examples runner does not run the laws of `shards/` (a package with laws and no `test`).
