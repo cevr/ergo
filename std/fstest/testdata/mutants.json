@@ -196,6 +196,76 @@
       "killers": [
         "std/fstest:law:ConcurrentCreateNewAdmitsExactlyOne"
       ]
+    },
+    {
+      "name": "fs-entry-memory-zero-alloc",
+      "origin": "wf10 FS-ENTRY",
+      "file": "std/fstest/memory.ergo",
+      "decl": "ReadEntry",
+      "from": "\t\tlet alloc = if p.At.Dir { 0 } else { allocated(size) }",
+      "to": "\t\tlet alloc = 0",
+      "rule": "fstest.Memory.ReadEntry accounts allocated bytes in 512-byte blocks for non-empty files.",
+      "killers": [
+        "std/fstest:law:ReflinkFreesExclusive"
+      ]
+    },
+    {
+      "name": "fs-entry-memory-shared-fileid",
+      "origin": "wf10 FS-ENTRY",
+      "file": "std/fstest/memory.ergo",
+      "decl": "write",
+      "from": "\t\tu[c] = entry{Dir: false, Text: text, More: NoParts, Perm: if perm < 0 { fs.Shared().Perm() } else { perm }, Ino: s.nextIno, ModSec: s.tick, AccessSec: s.tick}",
+      "to": "\t\tu[c] = entry{Dir: false, Text: text, More: NoParts, Perm: if perm < 0 { fs.Shared().Perm() } else { perm }, Ino: uint64(3), ModSec: s.tick, AccessSec: s.tick}",
+      "rule": "Each created fstest.Memory file receives a distinct FileID.",
+      "killers": [
+        "std/fstest:law:ReadEntryReportsLinkAndDistinctID"
+      ]
+    },
+    {
+      "name": "fs-entry-memory-nlink-zero",
+      "origin": "wf10 FS-ENTRY",
+      "file": "std/fstest/memory.ergo",
+      "decl": "ReadEntry",
+      "from": "\t\t\tNlink:          1,",
+      "to": "\t\t\tNlink:          0,",
+      "rule": "fstest.Memory.ReadEntry reports Nlink == 1 for stored entries.",
+      "killers": [
+        "std/fstest:law:ReadEntryReportsLinkAndDistinctID"
+      ]
+    },
+    {
+      "name": "fs-scan-memory-readdir-empty",
+      "origin": "wf10 FS-SCAN",
+      "file": "std/fstest/memory.ergo",
+      "decl": "ReadDirEntries",
+      "from": "\t\tout = out.Append(fs.DirChild{Name: name, Entry: entry})",
+      "to": "\t\tif false {\n\t\t\tout = out.Append(fs.DirChild{Name: name, Entry: entry})\n\t\t}",
+      "rule": "fstest.Memory.ReadDirEntries returns one DirChild per name from ReadDir.",
+      "killers": [
+        "std/fstest:law:ScanAgreesWithWalk"
+      ]
+    },
+    {
+      "name": "root-tree-absolute-target",
+      "origin": "wf10 G1f",
+      "file": "std/fstest/tree.ergo",
+      "from": "if strings.HasPrefix(l.Target, \"/\") {",
+      "to": "if false {",
+      "rule": "A Tree link with an absolute target escapes, as os.Root's does.",
+      "killers": [
+        "std/fstest:law:TreeAbsoluteLinkEscapes"
+      ]
+    },
+    {
+      "name": "root-tree-dotdot-past-root",
+      "origin": "wf10 G1f",
+      "file": "std/fstest/tree.ergo",
+      "from": "if count > i {\n\t\t\t\treturn fs.Escapes{Path: path}",
+      "to": "if count > i {\n\t\t\t\treturn fs.NotFound{Path: path}",
+      "rule": "A .. with no element before it is Escapes in the Tree, as on the host.",
+      "killers": [
+        "std/fstest:law:fs.Root.LeavingEscapes"
+      ]
     }
   ]
 }

@@ -256,24 +256,6 @@
       "anchor": {"tests": ["internal/stage0/lower:TestFSRootTreeAgreesWithHost"]}
     },
     {
-      "name": "root-tree-absolute-target",
-      "origin": "wf10 G1f",
-      "file": "std/fstest/tree.ergo",
-      "from": "if strings.HasPrefix(l.Target, \"/\") {",
-      "to": "if false {",
-      "rule": "A Tree link with an absolute target escapes, as os.Root's does.",
-      "killers": ["internal/stage0/lower:TestFSRootTreeAgreesWithHost"], "anchor": {"tests": ["internal/stage0/lower:TestFSRootTreeAgreesWithHost"]}
-    },
-    {
-      "name": "root-tree-dotdot-past-root",
-      "origin": "wf10 G1f",
-      "file": "std/fstest/tree.ergo",
-      "from": "if count > i {\n\t\t\t\treturn fs.Escapes{Path: path}",
-      "to": "if count > i {\n\t\t\t\treturn fs.NotFound{Path: path}",
-      "rule": "A .. with no element before it is Escapes in the Tree, as on the host.",
-      "killers": ["internal/stage0/lower:TestFSRootTreeAgreesWithHost"], "anchor": {"tests": ["internal/stage0/lower:TestFSRootTreeAgreesWithHost"]}
-    },
-    {
       "name": "files-dotdot-read",
       "origin": "wf10 G1f",
       "file": "std/http/files.ergo",
