@@ -402,11 +402,18 @@ func genericOnly(w mut walker, ws store.Store, wk expr.Pkg, t dense.ID[store.TKe
 // type counts as a resource to it.
 func holdsOwnParam(w mut walker, ws store.Store, wk expr.Pkg, t dense.ID[store.TKey]) bool { holds(ws, wk, Map[string, bool]{}, w.own, t) }
 
-// paramFreeType is whether the pattern's type name x names a type of the
-// package with no type parameters: a variant that holds no value of the
-// function's own type parameters. A generic variant counts as one that
-// may (the Go checker reads its instance; this mirror does not).
-func paramFreeType(w mut walker, wk expr.Pkg, x dense.ID[syntax.Node]) bool {
+// paramFreeType is whether a pattern narrows its subject to a variant
+// that holds no value of the function's own type parameters: vt, the
+// instance the pattern names (Lost[E] in a body generic over T own), holds
+// none, as the Go checker's paramFreeVariant reads it (types.md, Generics
+// 9). A pattern the typer gave no type counts when its type name x names
+// a type of the package with no type parameters.
+func paramFreeType(w mut walker, ws store.Store, wk expr.Pkg, x dense.ID[syntax.Node], vt option.Option[dense.ID[store.TKey]]) bool {
+	match vt {
+	case option.Some{Value: v}:
+		return !w.holdsOwnParam(ws, wk, v)
+	case option.None:
+	}
 	if syntax.KindOf(wk.Parsed[w.file].Tree, x) != syntax.KIdent {
 		return false
 	}
@@ -1097,23 +1104,25 @@ func patternClauses(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, su
 				case syntax.AsPattern as ap:
 					let d = bind.PNodeOf(wk.Ps, w.file, ap.Name)
 					let ty = defType(w, ws, wk, wt, d)
-					let si = if syntax.KindOf(tr, subj) == syntax.KIdent { slotOf(w, ws, wk, wt, subj) } else { -1 }
-					if tracked(w, ws, wk, wt, ty) && si >= 0 && !w.vars[si].lent && w.vars[si].depth == w.depth && w.st.reached {
+					let si = w.flowSubjectSlot(ws, wk, wt, subj)
+					if tracked(w, ws, wk, wt, ty) && si >= 0 && w.st.reached {
 						move(w, ws, wk, wt, si, subj, handAt(at(w, ws, wk, wt, subj), "the match pattern moves it"))
 						acquire(w, ws, wk, wt, local{decl: dense.Index(d), name: syntax.NodeText(wk.Parsed[w.file], ap.Name), lent: false, depth: 0, param: 0, ty: ty, site: dense.OptOf(ap.Name), from: ""})
+					} else if syntax.Len(cc.List) == 1 {
+						w.narrow(ws, wk, wt, subj, ap.X, ty, cc.List, false)
 					}
 				case syntax.CompositeLit as cl:
 					if syntax.Len(cc.List) == 1 {
 						match dense.Unpack(cl.Type) {
 						case option.Some{Value: tx}:
-							narrow(w, ws, wk, wt, subj, tx, cl.Elts, true)
+							w.narrow(ws, wk, wt, subj, tx, typeOf(w, ws, wk, wt, syntax.Item(tr, cc.List, 0)), cl.Elts, true)
 						case option.None:
 						}
 					}
 				case _:
 					let x = syntax.Item(tr, cc.List, 0)
 					if syntax.Len(cc.List) == 1 && syntax.KindOf(tr, x) == syntax.KIdent {
-						narrow(w, ws, wk, wt, subj, x, cc.List, false)
+						w.narrow(ws, wk, wt, subj, x, typeOf(w, ws, wk, wt, x), cc.List, false)
 					}
 				}
 			}
@@ -1130,15 +1139,17 @@ func patternClauses(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, su
 // of an own type parameter (GEN9-GAP42 D; ownpattern.go patternClauses):
 // a field bound by name to a tracked part moves the subject into the
 // bindings, which own their parts there; a pattern that binds none and
-// names a variant with no type parameters leaves the subject owned but
-// holding nothing of T (paramFree).
-func narrow(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, subj dense.ID[syntax.Node], tx dense.ID[syntax.Node], elts syntax.List, fields bool) {
+// narrows to a variant that holds no T (vt, its type when the typer gave
+// one; paramFreeType) leaves the subject owned but holding nothing of T
+// (paramFree). The subject is a local or the statement's temporary
+// (flowSubjectSlot).
+func narrow(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, subj dense.ID[syntax.Node], tx dense.ID[syntax.Node], vt option.Option[dense.ID[store.TKey]], elts syntax.List, fields bool) {
 	let tr = wk.Parsed[w.file].Tree
-	if syntax.KindOf(tr, subj) != syntax.KIdent || !w.st.reached {
+	if !w.st.reached {
 		return
 	}
-	let si = slotOf(w, ws, wk, wt, subj)
-	if si < 0 || w.vars[si].lent || w.vars[si].depth != w.depth || !live(w.st.slots[si]) {
+	let si = w.flowSubjectSlot(ws, wk, wt, subj)
+	if si < 0 || !live(w.st.slots[si]) {
 		return
 	}
 	match w.vars[si].ty {
@@ -1169,9 +1180,34 @@ func narrow(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, subj dense
 		for b in binds {
 			acquire(w, ws, wk, wt, b)
 		}
-	} else if paramFreeType(w, wk, tx) {
+	} else if w.paramFreeType(ws, wk, tx, vt) {
 		w.st.slots[si].paramFree = true
 	}
+}
+
+// flowSubjectSlot is the slot of the match subject subj when this frame
+// owns it whole (ownpattern.go subjectOwner): a local of this depth that
+// is not lent, or the temporary the statement made of its value while it
+// is owned; -1 for none.
+func flowSubjectSlot(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, subj dense.ID[syntax.Node]) int {
+	if syntax.KindOf(wk.Parsed[w.file].Tree, subj) == syntax.KIdent {
+		let si = slotOf(w, ws, wk, wt, subj)
+		return if si >= 0 && !w.vars[si].lent && w.vars[si].depth == w.depth { si } else { -1 }
+	}
+	let mut i = w.vars.Len() - 1
+	for i >= 0 {
+		if w.vars[i].decl < 0 {
+			match dense.Unpack(w.vars[i].site) {
+			case option.Some{Value: x}:
+				if dense.Index(x) == dense.Index(subj) {
+					return if i < w.st.slots.Len() && w.st.slots[i].st == stOwned { i } else { -1 }
+				}
+			case option.None:
+			}
+		}
+		i = i - 1
+	}
+	-1
 }
 
 func clauses(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, l syntax.List, yield bool) {
@@ -2765,6 +2801,18 @@ func flowRulesRefuse(body string, want string) bool {
 // moves; a with owns a new provider it builds and refuses one read
 // through a package let's element; and a held context cannot be the
 // block's value.
+// GenericBodyDropsTFreeVariants: a generic body may drop a value a
+// pattern narrows to a variant whose instance holds no T (Lost[E],
+// Neither), a local or the match's temporary, while a value narrowed to
+// Won[T] still holds a T the body does not release (types.md, Generics 9).
+test GenericBodyDropsTFreeVariants {
+	let pre = "type Won[T own] { Value T }\n\ntype Lost[E] { Error E }\n\ntype Neither {}\n\ntype End[T own, E] = Won[T] | Lost[E] | Neither\n\nfunc make[T own, E](v own T) End[T, E] { Won[T]{Value: v} }\n\n"
+	let free = flowOf(pre + "func pick[T own, E](e own End[T, E]) T fails E defects {\n\tmatch e {\n\tcase Won[T]{Value: v}:\n\t\treturn v\n\tcase Lost[E] as l:\n\t\tfail l.Error\n\tcase Neither:\n\t\tdie \"none\"\n\t}\n}\n\nfunc pickMade[T own, E](v own T) T fails E defects {\n\tmatch make[T, E](v) {\n\tcase Won[T]{Value: x}:\n\t\treturn x\n\tcase Lost[E] as l:\n\t\tfail l.Error\n\tcase Neither:\n\t\tdie \"none\"\n\t}\n}\n")
+	let held = flowOf(pre + "func held[T own, E](e own End[T, E]) int {\n\tmatch e {\n\tcase Won[T] as w:\n\t\t0\n\tcase Lost[E] as l:\n\t\t1\n\tcase Neither:\n\t\t2\n\t}\n}\n")
+	assert free.Len() == 0
+	assert flowHas(held, "w is dropped at the end of its scope, and a generic body does not release a value of its type parameter yet")
+}
+
 test FlowLoopRunsToItsFixpoint {
 	assert flowRulesRefuse("func f(n int) {\n\tlet a = open(1)\n\tfor _ in 0..n {\n\t\tkeep(a)\n\t}\n}\n", "cannot be used after that")
 }

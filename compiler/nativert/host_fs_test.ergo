@@ -1,12 +1,9 @@
-import embed
 import exec
 import fs
 import hex
 import option
 import os
 import sync
-
-let hostTestC = embed.File[string]("host_test.c")
 
 let hostFsSrcNames = []string{
 	"ergo_sys.c",

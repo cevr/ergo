@@ -1346,6 +1346,16 @@
       "killers": ["compiler/cmd/ergo:law:MutantKillerRunsInTheKillersPackage"]
     },
     {
+      "name": "cmd-ergo-darwin-links-the-linux-runtime",
+      "origin": "bite-1 ERGO-BUILD-ON-A-MAC-RUNS-HELLO r1",
+      "file": "compiler/nb2/backend/backend.ergo",
+      "decl": "prebuiltFor",
+      "from": "\t\tnativert.PrebuiltDarwinArm64()\n",
+      "to": "\t\tnativert.PrebuiltLinuxArm64()\n",
+      "rule": "a darwin/arm64 build links the darwin/arm64 runtime table: the Mach-O linker refuses ELF runtime objects, so the written image is never a Mach-O the Mac can run",
+      "killers": ["compiler/cmd/ergo:law:BuildPlatformPicksItsRuntimeAndMachine"]
+    },
+    {
       "name": "cmd-ergo-test-second-tier-never-asked",
       "origin": "wf10 ERGO-TEST-ASKS-NB2-WHAT-THE-EVALUATOR-REFUSES",
       "file": "compiler/cmd/ergo/test_cmd.ergo",
@@ -1544,6 +1554,7 @@
       "to": "\t\tif kept {\n",
       "rule": "a stored pass is replayed only without --fresh: dropping the fresh check serves a kept pass under --fresh instead of running the step again.",
       "killers": ["compiler/cmd/ergo:law:ATaskRunsOnceForUnchangedInputs"]
-    }
+    },
+    {"name": "hygiene-cmd-moved-paths-call-dropped", "origin": "wf10 HYGIENE-PATH-RULES-HAVE-ERGO-TWINS r2", "file": "compiler/cmd/ergo/hygiene_cmd.ergo", "decl": "CheckRepoHygiene", "from": "\thygieneAppendAll(&findings, hygiene.MovedPathFindings(movedText, movedAt, movedHeads))\n", "to": "", "rule": "the moved-path rule is called over downstream/moved and the head trees, so a downstream/moved row while movedAt is unset fails the hygiene run.", "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]}
   ]
 }

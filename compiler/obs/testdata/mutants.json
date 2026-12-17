@@ -50,8 +50,8 @@
       "origin": "wf10 OBS-API",
       "file": "compiler/obs/file/file.ergo",
       "decl": "Append",
-      "from": "\tfs.AppendFile(s.files, s.dir+\"/\"+string(id)+\"/segments\", obs.Encode(seg)) catch {\n",
-      "to": "\tfs.WriteFile(s.files, s.dir+\"/\"+string(id)+\"/segments\", obs.Encode(seg)) catch {\n",
+      "from": "\ts.files.AppendFile(s.dir+\"/\"+string(id)+\"/segments\", seg.Encode()) catch {\n",
+      "to": "\ts.files.WriteFile(s.dir+\"/\"+string(id)+\"/segments\", seg.Encode()) catch {\n",
       "rule": "A writer appends segments and never rewrites one: every appended segment reads back from the disk.",
       "anchor": {"tests": ["compiler/obs/file:law:obs.Store.SegmentsReadBack"]},
       "killers": ["compiler/obs/file:law:obs.Store.SegmentsReadBack"]

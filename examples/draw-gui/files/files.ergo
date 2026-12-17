@@ -13,7 +13,7 @@ func New(host fs.Host) Disk { Disk{host: host} }
 
 // Load is the whole text of the file at name.
 func Load(d Disk, name string) string fails canvas.Missing | canvas.Unreadable {
-	fs.ReadFile(d.host, name) catch {
+	d.host.ReadFile(name) catch {
 	case fs.NotFound:
 		return canvas.Missing{Name: name}
 	case fs.Denied:
@@ -25,7 +25,7 @@ func Load(d Disk, name string) string fails canvas.Missing | canvas.Unreadable {
 
 // Save makes the file at name hold text.
 func Save(d Disk, name string, text string) fails canvas.Unwritable {
-	fs.WriteFile(d.host, name, text) catch {
+	d.host.WriteFile(name, text) catch {
 	case fs.NotFound:
 		return canvas.Unwritable{Name: name, Reason: "no such directory"}
 	case fs.Denied:
