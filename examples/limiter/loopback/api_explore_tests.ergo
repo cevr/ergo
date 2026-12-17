@@ -4,6 +4,7 @@ import limiter/limits
 import limiter/limits/limitsapi
 import limiter/limits/limitsrpc
 import limiter/memory
+import json
 import machines
 import maps
 import option
@@ -118,60 +119,68 @@ func drawLimiterRequest() limitsapi.Request needs gen.Draws {
 	}
 }
 
+func apiExploreTestsWithin(run func(e testing.ApiExploration[string, limitsapi.Request, limitsapi.Outcome]) bool needs gen.Draws) bool fails testing.Refused needs gen.Draws {
+	let refMem = memory.NewMemory()
+	let hubMem = memory.NewMemory()
+	let rpcMem = memory.NewMemory()
+	let model = testing.ApiModel[string, limitsapi.Request, limitsapi.Outcome]{
+		Start: limSnap(refMem),
+		Offer: func(cur string) limitsapi.Request needs gen.Draws {
+			let _ = cur
+			drawLimiterRequest()
+		},
+		Fold: func(cur string, req limitsapi.Request) (string, limitsapi.Outcome) {
+			let _ = cur
+			let out = with context { limits.Limiter: refMem } { limitsapi.Call(req) }
+			(limSnap(refMem), out)
+		},
+	}
+	let runners = []testing.TransportRunner[limitsapi.Request, limitsapi.Outcome, string]{
+		testing.TransportRunner[limitsapi.Request, limitsapi.Outcome, string]{
+			Name:  "hub",
+			Carry: func(c limitsapi.Request) limitsapi.Outcome fails testing.Refused {
+				with context { limits.Limiter: hubMem } { limitsapi.Call(c) }
+			},
+			Snap: func() string { limSnap(hubMem) },
+		},
+		testing.TransportRunner[limitsapi.Request, limitsapi.Outcome, string]{
+			Name:  "rpc",
+			Carry: func(c limitsapi.Request) limitsapi.Outcome fails testing.Refused {
+				try testing.CarryTransport(limitsrpc.Wire, c, func(r limitsapi.Request) limitsapi.Outcome {
+					with context { limits.Limiter: rpcMem } { limitsapi.Call(r) }
+				})
+			},
+			Snap: func() string { limSnap(rpcMem) },
+		},
+	}
+	run(testing.ApiExploration[string, limitsapi.Request, limitsapi.Outcome]{Model: model, Runners: runners})
+}
+
+func apiExploreTestsWireOut(o limitsapi.Outcome) string { json.Encode(json.Codec[limitsapi.Outcome]{MaxBytes: 0, MaxDepth: 0}, o) }
+
+func apiExploreTestsWireReq(c limitsapi.Request) string { json.Encode(json.Codec[limitsapi.Request]{MaxBytes: 0, MaxDepth: 0}, c) }
+
+func apiExploreTestsShowState(s string) string { json.Encode(json.Codec[string]{MaxBytes: 0, MaxDepth: 0}, s) }
+
+// ExploreLimiterTransports: drawn call sequences through the hub and the
+// generated RPC Wire agree step for step with the reference fold; a
+// divergence is printed as its shrunk calls replayed on the transport.
 law ExploreLimiterTransports(seed int) {
 	let s = ((seed % 50) + 50) % 50
-	let cfg = gen.Config{Seed: uint64(s + 1), Cases: 5, Shrinks: 0, MaxDraws: 512, MaxRejected: 10}
-	let outcome = gen.Check(cfg, func() bool fails gen.Rejected needs gen.Draws {
-		let refMem = memory.NewMemory()
-		let hubMem = memory.NewMemory()
-		let rpcMem = memory.NewMemory()
-		let model = testing.ApiModel[string, limitsapi.Request, limitsapi.Outcome]{
-			Start: limSnap(refMem),
-			Offer: func(cur string) limitsapi.Request needs gen.Draws {
-				let _ = cur
-				drawLimiterRequest()
-			},
-			Fold: func(cur string, req limitsapi.Request) (string, limitsapi.Outcome) {
-				let _ = cur
-				let out = with context { limits.Limiter: refMem } { limitsapi.Call(req) }
-				(limSnap(refMem), out)
-			},
-		}
-		let runners = []testing.TransportRunner[limitsapi.Request, limitsapi.Outcome, string]{
-			testing.TransportRunner[limitsapi.Request, limitsapi.Outcome, string]{
-				Name:  "hub",
-				Carry: func(c limitsapi.Request) limitsapi.Outcome fails testing.Refused {
-					with context { limits.Limiter: hubMem } { limitsapi.Call(c) }
-				},
-				Snap: func() string { limSnap(hubMem) },
-			},
-			testing.TransportRunner[limitsapi.Request, limitsapi.Outcome, string]{
-				Name:  "rpc",
-				Carry: func(c limitsapi.Request) limitsapi.Outcome fails testing.Refused {
-					try testing.CarryTransport(limitsrpc.Wire, c, func(r limitsapi.Request) limitsapi.Outcome {
-						with context { limits.Limiter: rpcMem } { limitsapi.Call(r) }
-					})
-				},
-				Snap: func() string { limSnap(rpcMem) },
-			},
-		}
-		testing.ExploreTransports(model, runners, 6) catch {
-		case testing.TransportDiverged[limitsapi.Request, string], testing.Refused:
-			return false
-		}
-		true
-	})
-	match outcome {
-	case gen.Held:
-		true
-	case gen.Refuted, gen.GaveUp:
-		false
+	let cfg = gen.Config{..gen.Defaults(), Seed: uint64(s + 1), Cases: 5, MaxDraws: 512, MaxRejected: 10}
+	let d = testing.FirstTransportDivergence(apiExploreTestsWithin, 6, cfg, apiExploreTestsWireOut, "limitsapi.Request", apiExploreTestsWireReq, apiExploreTestsShowState)
+	match d {
+	case option.Some[string] as t:
+		assert t.Value == ""
+	case option.None:
 	}
+	assert d == option.None
+	true
 }
 
 law LimiterWireLaws(seed int) {
 	let s = ((seed % 50) + 50) % 50
-	let cfg = gen.Config{Seed: uint64(s + 1), Cases: 8, Shrinks: 0, MaxDraws: 512, MaxRejected: 10}
+	let cfg = gen.Config{..gen.Defaults(), Seed: uint64(s + 1), Cases: 8, MaxDraws: 512, MaxRejected: 10}
 	let outcome = gen.Check(cfg, func() bool fails gen.Rejected needs gen.Draws {
 		let mut bs = memory.SmallBuckets()
 		for _ in 0..4 {
