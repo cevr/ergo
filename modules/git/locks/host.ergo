@@ -6,40 +6,44 @@ import os
 import strconv
 import strings
 
-// HostLockOps implements LockOps on real POSIX filesystems through std/fs:
-// CreateNew for O_CREAT|O_EXCL exclusive lock creation, SyncFile/SyncDir for
-// fsync(file)/fsync(parentDir), and os.Root-confined atomic rename/remove/read.
-// All paths are resolved relative to root (or verified inside root when
-// absolute).
+// HostLockOps implements LockOps on a real file system through std fs: an
+// exclusive create (fs.Durable.CreateNew, O_CREAT|O_EXCL), a sync of the
+// lock file (fs.Durable.SyncFile), a rename onto the target, a remove, a
+// read, and a sync of the parent directory (fs.Durable.SyncDir). All paths
+// are resolved relative to root (or verified inside root when absolute),
+// and every operation runs through the fs.Host the provider was given.
 type HostLockOps {
-	host fs.Host,
-	root string,
+	root  string,
+	files fs.Host,
 } implements LockOps, HostLockRoot, core.Closer
 
-// OpenHostLockOps returns a HostLockOps confined to absolute rootDir.
-func OpenHostLockOps(host fs.Host, rootDir string) HostLockOps fails PathInvalid {
+// OpenHostLockOps returns a HostLockOps confined to absolute rootDir that
+// reaches the disk through files.
+func OpenHostLockOps(files fs.Host, rootDir string) HostLockOps fails PathInvalid {
 	if rootDir == "" || !filepath.IsAbs(rootDir) {
 		return PathInvalid{Path: rootDir, Reason: "host lock root must be an absolute path"}
 	}
-	HostLockOps{host: host, root: filepath.Clean(rootDir)}
+	HostLockOps{root: filepath.Clean(rootDir), files: files}
 }
 
-// NewHostLockOps returns a HostLockOps confined to a fresh temporary directory
-// for law verification on a real POSIX filesystem. The case that builds it
-// releases it with Close when the case ends, so no law run leaves its
-// directory behind.
+// NewHostLockOps returns a HostLockOps confined to a fresh directory in the
+// test case's folder, for law verification on a real POSIX file system.
+// The case that builds it releases it with Close when the case ends, so no
+// law run leaves its directory behind.
 func NewHostLockOps() HostLockOps needs os.TestAmbient {
-	let host = fs.NewTestHost()
-	let dir = filepath.Join([]string{os.TestFolder(), "ergo-git-locks-law-root"})
-	host.Mkdir(dir, fs.PrivateDir()) catch {
-	case fs.NotFound | fs.Denied | fs.Failed | fs.Exists:
+	let files = fs.NewTestHost()
+	let dir = with context { fs.Writes: files } {
+		fs.MkdirTemp(os.TestFolder(), "ergo-git-locks-law-") catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			os.TestFolder()
+		}
 	}
-	HostLockOps{host: host, root: filepath.Clean(dir)}
+	HostLockOps{root: filepath.Clean(dir), files: files}
 }
 
 // HostLockRoot is the temporary root a HostLockOps owns, as an operation type:
 // the law that quantifies over it runs against HostLockOps, whose case builds
-// it under os.TestAmbient and then releases it.
+// it with os.TestAmbient and then releases it.
 type HostLockRoot {
 	// Probe makes a lock file inside the root with the lock operations and is
 	// the root's path and whether they held.
@@ -59,11 +63,6 @@ type HostLockRoot {
 	},
 }
 
-let onHostLocks = context needs os.TestAmbient {
-	HostLockRoot: NewHostLockOps(),
-	LockOps:      NewHostLockOps(),
-}
-
 // Probe is HostLockRoot.Probe.
 func Probe(h HostLockOps, seed int) (string, bool) {
 	let name = "law-clean-" + strconv.Itoa((seed%97+97)%97) + ".lock"
@@ -77,20 +76,12 @@ func Release(h HostLockOps) {
 	if !strings.HasPrefix(filepath.Base(h.root), "ergo-git-locks-law-") {
 		return
 	}
-	with context { fs.Files: h.host, fs.Writes: h.host } {
-		fs.RemoveAll(h.root) catch {
-		case fs.Denied | fs.Failed:
-		}
-	}
+	removeLockTree(h.files, h.root)
 }
 
 // Present is HostLockRoot.Present.
 func Present(h HostLockOps, path string) bool {
-	let _ = h.host.Lstat(path) catch {
-	case fs.NotFound | fs.Denied | fs.Failed:
-		return false
-	}
-	true
+	exists(h.files, path)
 }
 
 // Close is the release the law case runs when it ends: the temporary root and
@@ -99,7 +90,30 @@ func Close(h HostLockOps) {
 	h.Release()
 }
 
-func hostResolvePath(h HostLockOps, p string) string fails PathInvalid {
+// removeLockTree removes dir and everything below it, without following
+// a symbolic link; what it cannot remove stays.
+func removeLockTree(files fs.Host, dir string) {
+	let info = files.Lstat(dir) catch { case fs.NotFound | fs.Denied | fs.Failed: return }
+	if info.Dir {
+		let names = files.ReadDir(dir) catch { case fs.NotFound | fs.Denied | fs.Failed: return }
+		for name in names {
+			removeLockTree(files, filepath.Join([]string{dir, name}))
+		}
+	}
+	files.Remove(dir) catch { case fs.NotFound | fs.Denied | fs.Failed: }
+}
+
+func exists(files fs.Host, path string) bool {
+	let _ = files.Lstat(path) catch {
+	case fs.NotFound:
+		return false
+	case fs.Denied | fs.Failed:
+		return true
+	}
+	true
+}
+
+func resolveHostPath(h HostLockOps, p string) string fails PathInvalid {
 	let abs = filepath.AbsFrom(h.root, p)
 	if h.root != "/" && abs != h.root && !strings.HasPrefix(abs, h.root+"/") {
 		return PathInvalid{Path: p, Reason: "path escapes host lock root"}
@@ -107,104 +121,103 @@ func hostResolvePath(h HostLockOps, p string) string fails PathInvalid {
 	abs
 }
 
-// CreateExclusive creates lockPath exclusively through fs.Durable.CreateNew.
+// CreateExclusive creates lockPath exclusively (O_CREAT|O_EXCL): anything
+// already at lockPath is LockHeld.
 func CreateExclusive(h HostLockOps, lockPath string) fails LockHeld | PathInvalid {
-	let abs = try h.hostResolvePath(lockPath)
-	let f = h.host.CreateNew(abs, fs.Shared()) catch {
+	let abs = try resolveHostPath(h, lockPath)
+	let f = h.files.CreateNew(abs, fs.Shared()) catch {
 	case fs.Exists:
 		return LockHeld{Path: lockPath}
 	case fs.NotFound as e:
-		return PathInvalid{Path: lockPath, Reason: e.Path}
+		return PathInvalid{Path: lockPath, Reason: "not found: " + e.Path}
 	case fs.Denied as e:
-		return PathInvalid{Path: lockPath, Reason: e.Path}
+		return PathInvalid{Path: lockPath, Reason: "denied: " + e.Path}
 	case fs.Failed as e:
 		return PathInvalid{Path: lockPath, Reason: e.Reason}
 	}
 	f.Close()
 }
 
-// WriteLock writes data to the already-created lockPath, replacing its staged contents.
+// WriteLock replaces the bytes of the lock file lockPath with data; a lock
+// file that is not there is NotHeld.
 func WriteLock(h HostLockOps, lockPath string, data string) fails NotHeld | PathInvalid {
-	let abs = try h.hostResolvePath(lockPath)
-	let f = h.host.OpenExisting(abs) catch {
-	case fs.NotFound:
+	let abs = try resolveHostPath(h, lockPath)
+	let f = h.files.OpenExisting(abs) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return NotHeld{Path: lockPath}
-	case fs.Denied as e:
-		return PathInvalid{Path: lockPath, Reason: e.Path}
-	case fs.Failed as e:
-		return PathInvalid{Path: lockPath, Reason: e.Reason}
 	}
 	f.Write(data) catch {
 	case fs.Denied as e:
-		return PathInvalid{Path: lockPath, Reason: e.Path}
+		f.Close()
+		return PathInvalid{Path: lockPath, Reason: "denied: " + e.Path}
 	case fs.Failed as e:
+		f.Close()
 		return PathInvalid{Path: lockPath, Reason: e.Reason}
 	}
 	f.Close()
 }
 
-// SyncFile opens lockPath and flushes file data and metadata to disk with fsync.
+// SyncFile flushes the lock file's data and metadata to disk (fsync).
 func SyncFile(h HostLockOps, lockPath string) fails SyncFailed {
-	let abs = h.hostResolvePath(lockPath) catch {
+	let abs = resolveHostPath(h, lockPath) catch {
 	case PathInvalid as e:
 		return SyncFailed{Path: lockPath, Reason: e.Reason}
 	}
-	h.host.SyncFile(abs) catch {
+	h.files.SyncFile(abs) catch {
 	case fs.NotFound as e:
-		return SyncFailed{Path: lockPath, Reason: e.Path}
+		return SyncFailed{Path: lockPath, Reason: "not found: " + e.Path}
 	case fs.Denied as e:
-		return SyncFailed{Path: lockPath, Reason: e.Path}
+		return SyncFailed{Path: lockPath, Reason: "denied: " + e.Path}
 	case fs.Failed as e:
 		return SyncFailed{Path: lockPath, Reason: e.Reason}
 	}
 }
 
-// RenamePublish atomically renames lockPath onto targetPath inside their shared
-// parent directory using fs.Rename.
+// RenamePublish atomically renames lockPath onto targetPath.
 func RenamePublish(h HostLockOps, lockPath string, targetPath string) fails PublishFailed {
-	let absLock = h.hostResolvePath(lockPath) catch {
+	let absLock = resolveHostPath(h, lockPath) catch {
 	case PathInvalid as e:
 		return PublishFailed{Path: targetPath, Reason: e.Reason}
 	}
-	let absTarget = h.hostResolvePath(targetPath) catch {
+	let absTarget = resolveHostPath(h, targetPath) catch {
 	case PathInvalid as e:
 		return PublishFailed{Path: targetPath, Reason: e.Reason}
 	}
-	h.host.Rename(absLock, absTarget) catch {
+	h.files.Rename(absLock, absTarget) catch {
 	case fs.NotFound as e:
-		return PublishFailed{Path: targetPath, Reason: e.Path}
+		return PublishFailed{Path: targetPath, Reason: "not found: " + e.Path}
 	case fs.Denied as e:
-		return PublishFailed{Path: targetPath, Reason: e.Path}
+		return PublishFailed{Path: targetPath, Reason: "denied: " + e.Path}
 	case fs.Failed as e:
 		return PublishFailed{Path: targetPath, Reason: e.Reason}
-	case fs.CrossDevice as e:
-		return PublishFailed{Path: targetPath, Reason: e.To}
+	case fs.CrossDevice:
+		return PublishFailed{Path: targetPath, Reason: "cross-device rename"}
 	}
 }
 
-// RemoveLock unlinks lockPath inside its parent directory using fs.Remove.
+// RemoveLock unlinks lockPath; a lock file that is not there is NotHeld.
 func RemoveLock(h HostLockOps, lockPath string) fails NotHeld {
-	let absLock = h.hostResolvePath(lockPath) catch {
+	let absLock = resolveHostPath(h, lockPath) catch {
 	case PathInvalid:
 		return NotHeld{Path: lockPath}
 	}
-	h.host.Remove(absLock) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	h.files.Remove(absLock) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return NotHeld{Path: lockPath}
 	}
 }
 
-// SyncDir flushes directory metadata for dirPath via fs.SyncDir.
+// SyncDir flushes the directory entries of dirPath (fsync of the directory).
 func SyncDir(h HostLockOps, dirPath string) fails DirSyncUncertain {
-	let absDir = h.hostResolvePath(dirPath) catch {
+	let absDir = resolveHostPath(h, dirPath) catch {
 	case PathInvalid as e:
 		return DirSyncUncertain{Path: dirPath, Reason: e.Reason}
 	}
-	h.host.SyncDir(absDir) catch {
+	h.files.SyncDir(absDir) catch {
 	case fs.NotFound as e:
-		return DirSyncUncertain{Path: dirPath, Reason: e.Path}
+		return DirSyncUncertain{Path: dirPath, Reason: "not found: " + e.Path}
 	case fs.Denied as e:
-		return DirSyncUncertain{Path: dirPath, Reason: e.Path}
+		return DirSyncUncertain{Path: dirPath, Reason: "denied: " + e.Path}
 	case fs.Failed as e:
 		return DirSyncUncertain{Path: dirPath, Reason: e.Reason}
 	}
@@ -212,12 +225,12 @@ func SyncDir(h HostLockOps, dirPath string) fails DirSyncUncertain {
 
 // ReadTarget reads the committed bytes of targetPath if it exists.
 func ReadTarget(h HostLockOps, targetPath string) option.Option[string] {
-	let absTarget = h.hostResolvePath(targetPath) catch {
+	let absTarget = resolveHostPath(h, targetPath) catch {
 	case PathInvalid:
 		return option.None
 	}
-	let data = h.host.ReadFile(absTarget) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	let data = h.files.ReadFile(absTarget) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return option.None
 	}
 	option.Some[string]{Value: data}
@@ -225,12 +238,12 @@ func ReadTarget(h HostLockOps, targetPath string) option.Option[string] {
 
 // LockExists reports whether lockPath currently exists on disk.
 func LockExists(h HostLockOps, lockPath string) bool {
-	let absLock = h.hostResolvePath(lockPath) catch {
+	let absLock = resolveHostPath(h, lockPath) catch {
 	case PathInvalid:
 		return false
 	}
-	let _ = h.host.Lstat(absLock) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	let _ = h.files.Lstat(absLock) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return false
 	}
 	true

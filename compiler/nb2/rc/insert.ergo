@@ -1,5 +1,6 @@
 import compiler/nb2/interp
 import compiler/nb2/mir
+import compiler/perceus
 import slices
 
 func rcIns(op uint8, d int, a int, b int, c int) mir.Ins {
@@ -11,6 +12,228 @@ func mkDrop(loc int) mir.Ins      { rcIns(mir.ODrop, -1, loc, -1, -1) }
 func mkLabel(lbl int) mir.Ins     { rcIns(mir.OLabel, -1, lbl, -1, -1) }
 func mkJump(lbl int) mir.Ins      { rcIns(mir.OJump, -1, lbl, -1, -1) }
 func mkMove(d int, a int) mir.Ins { rcIns(mir.OMove, d, a, -1, -1) }
+
+// insertUnwindSiteOp reports whether ins is a call or a defect-capable
+// operation whose unscheduling site rc.Insert records in Func.UnwindSites.
+func insertUnwindSiteOp(ins mir.Ins) bool {
+	let op = ins.Op
+	if op == mir.ODefect || op == mir.OIndex || op == mir.OSub || op == mir.OConv {
+		return true
+	}
+	if op == mir.OBin {
+		return ins.C == mir.BDiv || ins.C == mir.BRem || ins.C == mir.BShl || ins.C == mir.BShr
+	}
+	op == mir.OCall || op == mir.OExt || op == mir.OCallValue || op == mir.OCallClo || op == mir.OIfaceCall
+}
+
+// insertUnwindPinned is which counted locals f pins with OLocalRef (the
+// frame owns what the slot holds for its whole life).
+func insertUnwindPinned(f mir.Func, counted []bool) []bool {
+	let nl = counted.Len()
+	let mut pinned = newBoolVec(nl)
+	for ins in f.Code {
+		if ins.Op == mir.OLocalRef && ins.A >= 0 && ins.A < nl && counted[ins.A] {
+			pinned[ins.A] = true
+		}
+	}
+	pinned
+}
+
+// insertUnwindSlots is the ascending list of counted local indices.
+func insertUnwindSlots(counted []bool) []int {
+	let mut out = []int{}
+	for i in 0..counted.Len() {
+		if counted[i] {
+			out = out.Append(i)
+		}
+	}
+	out
+}
+
+// insertUnwindMutArgs is the counted locals ins passes at mut parameter
+// slots of an internal OCall: the callee owns them during the call until
+// it returns and writes back.
+func insertUnwindMutArgs(funcs []mir.Func, ins mir.Ins, counted []bool) []int {
+	let mut out = []int{}
+	if ins.Op != mir.OCall {
+		return out
+	}
+	let muts = calleeMuts(funcs, ins)
+	for i, x in ins.Xs {
+		if i < muts.Len() && muts[i] && x >= 0 && x < counted.Len() && counted[x] && !slices.Contains(out, x) {
+			out = out.Append(x)
+		}
+	}
+	out
+}
+
+// insertUnwindLiveAt is LiveAcross(k): the counted locals the caller owns
+// across ins, from liveAfter (pre-RC liveness after ins), the dead-borrowed
+// operands that still have a caller drop after ins, and the pinned counted
+// locals. ins's own result locals (def, plus uninit: a two-exit call's C
+// and SSA mut outputs), a dead consumed call argument that moved into the
+// callee, and moved internal-call mut arguments are excluded.
+func insertUnwindLiveAt(ins mir.Ins, liveAfter []uint64, borrowed []int, consumed []int, pinned []bool, counted []bool, moved []int, uninit []int) []int {
+	let d = insDef(ins)
+	let mut out = []int{}
+	for l in 0..counted.Len() {
+		if !counted[l] || l == d || slices.Contains(uninit, l) || slices.Contains(moved, l) {
+			continue
+		}
+		let live = liveAt(liveAfter, 0, l)
+		let deadBorrow = slices.Contains(borrowed, l) && !live
+		let mut owned = live || deadBorrow || pinned[l]
+		if slices.Contains(consumed, l) && !live && !slices.Contains(borrowed, l) {
+			owned = false
+		}
+		if owned {
+			out = out.Append(l)
+		}
+	}
+	out
+}
+
+// insertSsaSite is one site found while walking an SSA function backward.
+type insertSsaSite { Block int, Locals []int }
+
+// insertSsaUnwindSites computes UnwindSites for SSA form f from its
+// pre-RC liveness (the same block sets insertFuncSSA uses), pairing the
+// sites found in block order with the one instruction each became in the
+// post-RC code out.
+func insertSsaUnwindSites(funcs []mir.Func, f mir.Func, out mir.Func, counted []bool, pinned []bool, work mut int) []mir.UnwindSite {
+	let (bs, at) = mir.Blocks(f)
+	let nb = bs.Len()
+	let nl = f.Locals.Len()
+	if nb == 0 || nl == 0 {
+		return []mir.UnwindSite{}
+	}
+	let w = perceus.BitWords(nl)
+	let mut reach = newBoolVec(nb)
+	reach[0] = true
+	let mut grew = true
+	for grew {
+		grew = false
+		for bi, blk in bs {
+			if !reach[bi] || blk.End <= blk.Start {
+				continue
+			}
+			for l in mir.Succs(f.Code[blk.End-1]) {
+				if l >= 0 && l < at.Len() && at[l] >= 0 && !reach[at[l]] {
+					reach[at[l]] = true
+					grew = true
+				}
+			}
+		}
+	}
+	let mut liveIn = zeroWords(nb*w, work)
+	let mut freeIn = zeroWords((nb+1)*w, work)
+	let mut liveOut = zeroWords(nb*w, work)
+	let mut outV = zeroWords(w, work)
+	let mut cur = zeroWords(w, work)
+	let mut freeV = zeroWords(w, work)
+	let mut flips = []int{}
+	let mut changed = true
+	for changed {
+		changed = false
+		let mut bi = nb - 1
+		for bi >= 0 {
+			if !reach[bi] {
+				bi = bi - 1
+				continue
+			}
+			let blk = bs[bi]
+			if blk.End <= blk.Start {
+				bi = bi - 1
+				continue
+			}
+			let termIdx = blk.End - 1
+			let term = f.Code[termIdx]
+			let two = isTwoExit(term)
+			let termOuts = if two { mir.OutsAt(f, termIdx) } else { []int{} }
+			perceus.BitClearRange(&outV, 0, w)
+			*work = *work + w
+			let ss = mir.Succs(term)
+			for k, l in ss {
+				let sb = if l >= 0 && l < at.Len() { at[l] } else { -1 }
+				let eargs = if k == 0 { f.EdgeA[termIdx] } else { f.EdgeB[termIdx] }
+				let edgeKill = if two && k == 0 { []int{term.D}.Concat(termOuts) } else if two && k == 1 { []int{term.C}.Concat(termOuts) } else { termOuts }
+				if sb >= 0 {
+					orWordsExcept(&outV, freeIn, sb*w, w, edgeKill, work)
+				}
+				for a in eargs {
+					if a >= 0 && a < nl && counted[a] && !slices.Contains(edgeKill, a) {
+						let _ = setLive(&outV, a, work)
+					}
+				}
+			}
+			copyWords(&cur, 0, outV, 0, w, work)
+			let mut i = termIdx
+			for i >= blk.Start {
+				walkBackSSA(f, i, two && i == termIdx, counted, &cur, false, &flips, work)
+				i = i - 1
+			}
+			copyWords(&freeV, 0, cur, 0, w, work)
+			if blk.Label >= 0 && blk.Label < f.LabelParams.Len() {
+				for p in f.LabelParams[blk.Label] {
+					if p >= 0 && p < nl {
+						let _ = clearLive(&freeV, p, work)
+					}
+				}
+			}
+			if !sameWords(cur, 0, liveIn, bi*w, w) || !sameWords(freeV, 0, freeIn, bi*w, w) || !sameWords(outV, 0, liveOut, bi*w, w) {
+				changed = true
+				copyWords(&liveIn, bi*w, cur, 0, w, work)
+				copyWords(&freeIn, bi*w, freeV, 0, w, work)
+				copyWords(&liveOut, bi*w, outV, 0, w, work)
+			}
+			bi = bi - 1
+		}
+	}
+	let mut found = []insertSsaSite{}
+	for bi, blk in bs {
+		if !reach[bi] || blk.End <= blk.Start {
+			continue
+		}
+		let termIdx = blk.End - 1
+		let two = isTwoExit(f.Code[termIdx])
+		copyWords(&cur, 0, liveOut, bi*w, w, work)
+		let mut rev = []insertSsaSite{}
+		let mut i = termIdx
+		for i >= blk.Start {
+			let ins = f.Code[i]
+			if insertUnwindSiteOp(ins) {
+				let consumed = filterCounted(insConsumesIn(f, funcs, ins), counted)
+				let borrowed = movedOut(f, funcs, i, filterCounted(insBorrowsIn(f, funcs, ins), counted))
+				let callTwo = (ins.Op == mir.OCall || ins.Op == mir.OCallClo || ins.Op == mir.OIfaceCall) && ins.B >= 0
+				let mut uninit = slices.Clone(mir.OutsAt(f, i))
+				if ins.D >= 0 {
+					uninit = uninit.Append(ins.D)
+				}
+				if callTwo && ins.C >= 0 {
+					uninit = uninit.Append(ins.C)
+				}
+				let lv = insertUnwindLiveAt(ins, cur, borrowed, consumed, pinned, counted, insertUnwindMutArgs(funcs, ins, counted), uninit)
+				rev = rev.Append(insertSsaSite{Block: bi, Locals: lv})
+			}
+			walkBackSSA(f, i, two && i == termIdx, counted, &cur, false, &flips, work)
+			i = i - 1
+		}
+		let mut j = rev.Len() - 1
+		for j >= 0 {
+			found = found.Append(rev[j])
+			j = j - 1
+		}
+	}
+	let mut sites = []mir.UnwindSite{}
+	let mut si = 0
+	for atIns, ins in out.Code {
+		if insertUnwindSiteOp(ins) && si < found.Len() {
+			sites = sites.Append(mir.UnwindSite{Block: found[si].Block, Ins: atIns, LiveLocals: found[si].Locals})
+			si = si + 1
+		}
+	}
+	sites
+}
 
 func countInt(xs []int, v int) int {
 	let mut n = 0
@@ -128,13 +351,20 @@ func insertFuncWork(t mir.Table, funcs []mir.Func, f mir.Func, work mut int) mir
 		return f
 	}
 	if f.SSA {
-		return markUniqueSetIndex(funcs, insertFuncSSA(t, funcs, f, work))
+		let out = insertFuncSSA(t, funcs, f, work)
+		let counted = countedLocals(t, f)
+		let pinned = insertUnwindPinned(f, counted)
+		let sites = insertSsaUnwindSites(funcs, f, out, counted, pinned, work)
+		let out2 = mir.Func{..out, UnwindSlots: insertUnwindSlots(counted), UnwindSites: sites}
+		return markUniqueSetIndex(funcs, out2)
 	}
 	let g = buildCFG(f)
 	let lv = computeLiveness(t, f, g, work)
 	let w = lv.words
 	let nl = f.Locals.Len()
 	let counted = countedLocals(t, f)
+	let pinned = insertUnwindPinned(f, counted)
+	let mut sites = []mir.UnwindSite{}
 	let mut cur = zeroWords(w, work)
 	let mut locals = slices.Clone(f.Locals)
 	let mut labels = f.Labels
@@ -254,6 +484,17 @@ func insertFuncWork(t mir.Table, funcs []mir.Func, f mir.Func, work mut int) mir
 				}
 				if tmpC >= 0 {
 					callIns = mir.Ins{..callIns, C: tmpC}
+				}
+				if insertUnwindSiteOp(ins) {
+					let mut uninit = []int{}
+					if ins.D >= 0 {
+						uninit = uninit.Append(ins.D)
+					}
+					if ins.C >= 0 {
+						uninit = uninit.Append(ins.C)
+					}
+					let lvSite = insertUnwindLiveAt(ins, cur, borrowed, consumed, pinned, counted, insertUnwindMutArgs(funcs, ins, counted), uninit)
+					sites = sites.Append(mir.UnwindSite{Block: bi, Ins: code.Len(), LiveLocals: lvSite})
 				}
 				if failDrops.Len() > 0 || tmpC >= 0 {
 					let edgeLbl = labels
@@ -390,6 +631,15 @@ func insertFuncWork(t mir.Table, funcs []mir.Func, f mir.Func, work mut int) mir
 				}
 			}
 
+			if insertUnwindSiteOp(ins) {
+				let mut uninit = []int{}
+				if ins.D >= 0 {
+					uninit = uninit.Append(ins.D)
+				}
+				let lvSite = insertUnwindLiveAt(ins, cur, borrowed, consumed, pinned, counted, insertUnwindMutArgs(funcs, ins, counted), uninit)
+				sites = sites.Append(mir.UnwindSite{Block: bi, Ins: code.Len(), LiveLocals: lvSite})
+			}
+
 			code = code.Append(emitIns)
 
 			let distinctBorrow = uniqueInts(borrowed, []int{})
@@ -417,7 +667,8 @@ func insertFuncWork(t mir.Table, funcs []mir.Func, f mir.Func, work mut int) mir
 		}
 	}
 
-	let out = mir.Func{..f, Locals: locals, Code: code, Labels: labels}
+	let out0 = mir.Func{..f, Locals: locals, Code: code, Labels: labels}
+	let out = mir.Func{..out0, UnwindSlots: insertUnwindSlots(countedLocals(t, out0)), UnwindSites: sites}
 	markUniqueSetIndex(funcs, out)
 }
 

@@ -2,17 +2,35 @@ import bits
 import os
 import strconv
 import strings
-import go github.com/cevr/ergo/runtime/v1/hostfs
 
 // The native bodies of the host calls live.ergo makes (native.externs):
-// os.Getpagesize is a c row (ergo_os_pagesize), os.Getwd std os's
-// getwdHost, and hostfs.Statfs and hostfs.Getfsstat the Ergo bodies
-// below. statfsBody is the one statfs on both routes: live.ergo calls it,
+// os.Getpagesize is a c row (ergo_os_pagesize) and os.Getwd std os's
+// getwdHost; Go's hostfs.Statfs and hostfs.Getfsstat are the Ergo
+// bodies below, which live.ergo calls on both routes, so neither has a
+// row and no body names a Go type. statfsBody is the one statfs on both routes: live.ergo calls it,
 // over rawStatfs, the kernel's raw answer, and does Go's byte math itself.
 // getfsstatBody is the one getfsstat on both routes: over rawGetfsstat's
 // packed kernel words, which both twins return unshaped as rawStatfs
 // returns statfs's, and shapes itself below (scaling shared with
 // statfsBody), as hostfs.Getfsstat shapes GetfsstatRaw in Go.
+
+// statfsInfo is one volume's capacity in bytes, hostfs.StatfsInfo's
+// three counts: os/host holds its own record, so the bodies below name
+// no Go type and lower on the native route as on Go's.
+type statfsInfo { Total int64, Free int64, Available int64 }
+
+// mountStat is one mounted filesystem getfsstat reports, shaped, with
+// hostfs.MountStat's fields: os/host's own record, as statfsInfo is.
+type mountStat {
+	MountPoint string,
+	Source     string,
+	FSType     string,
+	DeviceID   string,
+	Options    []string,
+	Total      int64,
+	Free       int64,
+	Available  int64,
+}
 
 // rawStatfs is the statfs system call's raw answer for path: its blocks,
 // free and available blocks (the kernel's unsigned words), the byte size
@@ -22,13 +40,13 @@ extern go github.com/cevr/ergo/runtime/v1.OSHostStatfs func rawStatfs(path strin
 // statfsBody is hostfs.Statfs: the capacity in bytes of the volume that
 // holds path. It fails Unavailable with the host's text of the errno, the
 // text of Go's error.
-func statfsBody(path string) hostfs.StatfsInfo fails Unavailable needs Ambient {
+func statfsBody(path string) statfsInfo fails Unavailable needs Ambient {
 	let (blocks, bfree, bavail, unit, e) = rawStatfs(path)
 	try statfsOf(path, blocks, bfree, bavail, unit, e)
 }
 
 // statfsOf is the capacity rawStatfs(path) gives as its five results.
-func statfsOf(path string, blocks int64, bfree int64, bavail int64, unit int64, e int) hostfs.StatfsInfo fails Unavailable {
+func statfsOf(path string, blocks int64, bfree int64, bavail int64, unit int64, e int) statfsInfo fails Unavailable {
 	if e != 0 {
 		return Unavailable{Target: path, Reason: os.ErrnoText(e)}
 	}
@@ -38,11 +56,11 @@ func statfsOf(path string, blocks int64, bfree int64, bavail int64, unit int64, 
 // statfsBytes is hostfs.Statfs's byte math over a raw answer: nothing
 // when the block size is not positive, else each count times it, as
 // unsigned words, saturating at the largest int64.
-func statfsBytes(blocks int64, bfree int64, bavail int64, unit int64) hostfs.StatfsInfo {
+func statfsBytes(blocks int64, bfree int64, bavail int64, unit int64) statfsInfo {
 	if unit <= int64(0) {
-		return hostfs.StatfsInfo{Total: int64(0), Free: int64(0), Available: int64(0)}
+		return statfsInfo{Total: int64(0), Free: int64(0), Available: int64(0)}
 	}
-	hostfs.StatfsInfo{Total: scaled(blocks, unit), Free: scaled(bfree, unit), Available: scaled(bavail, unit)}
+	statfsInfo{Total: scaled(blocks, unit), Free: scaled(bfree, unit), Available: scaled(bavail, unit)}
 }
 
 // scaled is n blocks of unit bytes (n the kernel's unsigned word), or the
@@ -68,7 +86,7 @@ extern go github.com/cevr/ergo/runtime/v1.OSHostGetfsstat func rawGetfsstat() ([
 // getfsstat call reports, shaped from its kernel words, or the errno's
 // text as the failure (ENOSYS off Darwin, as Go's body there; Linux
 // reads /proc/self/mountinfo instead).
-func getfsstatBody() []hostfs.MountStat fails Unavailable needs Ambient {
+func getfsstatBody() []mountStat fails Unavailable needs Ambient {
 	let (texts, counts, e) = rawGetfsstat()
 	try mountStatsOf(texts, counts, e)
 }
@@ -90,14 +108,14 @@ let mountFlagWords = []string{"sync", "noexec", "nosuid", "nodev", "local", "roo
 // the table above; its DeviceID from the two file system id words in
 // decimal. A packed answer that is not whole entries fails ENOSYS,
 // getfsstatFailure's text.
-func mountStatsOf(texts []string, counts []int64, e int) []hostfs.MountStat fails Unavailable {
+func mountStatsOf(texts []string, counts []int64, e int) []mountStat fails Unavailable {
 	if e != 0 {
 		return Unavailable{Target: "getfsstat", Reason: os.ErrnoText(e)}
 	}
 	if texts.Len()%3 != 0 || counts.Len()%7 != 0 || texts.Len()/3 != counts.Len()/7 {
 		return getfsstatFailure()
 	}
-	let mut out = []hostfs.MountStat{}
+	let mut out = []mountStat{}
 	for i in 0..texts.Len()/3 {
 		let j = i * 3
 		let k = i * 7
@@ -112,7 +130,7 @@ func mountStatsOf(texts []string, counts []int64, e int) []hostfs.MountStat fail
 		let free = if info.Free > info.Total { info.Total } else { info.Free }
 		let avail = if info.Available > info.Total { info.Total } else { info.Available }
 		let deviceID = uintText(bits.Unsigned64(counts[k+5])) + ":" + uintText(bits.Unsigned64(counts[k+6]))
-		out = out.Append(hostfs.MountStat{
+		out = out.Append(mountStat{
 			MountPoint: texts[j],
 			Source:     texts[j+1],
 			FSType:     texts[j+2],
@@ -391,8 +409,8 @@ func goMountsText(texts []string, counts []int64, e int) string {
 // the flags with each bit named inline, device id by
 // strconv.FormatUint. It shares no helper with mountStatsOf beyond
 // reading the same packed words, so a shaping error in either shows.
-func referenceMounts(texts []string, counts []int64) []hostfs.MountStat {
-	let mut out = []hostfs.MountStat{}
+func referenceMounts(texts []string, counts []int64) []mountStat {
+	let mut out = []mountStat{}
 	for i in 0..texts.Len()/3 {
 		let j = i * 3
 		let k = i * 7
@@ -428,7 +446,7 @@ func referenceMounts(texts []string, counts []int64) []hostfs.MountStat {
 			options = options.Append("automounted")
 		}
 		let deviceID = strconv.FormatUint(bits.Unsigned64(counts[k+5]), 10) + ":" + strconv.FormatUint(bits.Unsigned64(counts[k+6]), 10)
-		out = out.Append(hostfs.MountStat{
+		out = out.Append(mountStat{
 			MountPoint: texts[j],
 			Source:     texts[j+1],
 			FSType:     texts[j+2],
@@ -445,7 +463,7 @@ func referenceMounts(texts []string, counts []int64) []hostfs.MountStat {
 // mountsText is one shaped entry per mount, ";" between: mount point,
 // fs type, device id, comma-joined options, total, free and available
 // bytes, "|" between the fields.
-func mountsText(mounts []hostfs.MountStat) string {
+func mountsText(mounts []mountStat) string {
 	let mut out = ""
 	for m in mounts {
 		if out != "" {

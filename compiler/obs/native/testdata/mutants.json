@@ -176,7 +176,7 @@
       "origin": "bite-1 NB2-EMIT-START-OBJECT-IS-THE-TARGETS r1",
       "file": "compiler/obs/native/native.ergo",
       "decl": "targetFor",
-      "from": "\tcase option.None:\n\t\treturn refuse(path, obs.NotLowered{Path: path, Reason: \"the direct backend builds linux/amd64 and linux/arm64 executables, not \\(plat.OS)/\\(plat.Arch)\", Fix: fixNative})\n",
+      "from": "\tcase option.None:\n\t\treturn refuse(path, obs.NotLowered{Path: path, Reason: \"the direct backend builds linux/amd64, linux/arm64 and darwin/arm64 executables, not \\(plat.OS)/\\(plat.Arch)\", Fix: fixNative})\n",
       "to": "\tcase option.None:\n\t\temit.LinuxAmd64\n",
       "rule": "A platform with no Target is refused, never built as a linux/amd64 executable it cannot run.",
       "killers": ["compiler/obs/native:law:RecordBuildsOnlyForANamedTarget"]
@@ -200,6 +200,16 @@
       "to": "\t\t\t\treturn (defUnits[j], \"\")\n",
       "rule": "A darwin/arm64 program needing a symbol of an absent runtime unit is refused naming both the unit and the symbol.",
       "killers": ["compiler/obs/native:law:DarwinAbsentUnitRefusalNamesUnitAndSymbol"]
+    },
+    {
+      "name": "obs-native-target-of-refuses-darwin-arm64",
+      "origin": "wf10 W1215M NB2-EMIT-TARGET-OF-NAMES-DARWIN-ARM64 r1",
+      "file": "compiler/obs/native/native.ergo",
+      "decl": "targetFor",
+      "from": "\tmatch emit.TargetOf(plat.OS + \"/\" + plat.Arch) {\n",
+      "to": "\tmatch emit.TargetOf(if plat.OS == \"darwin\" { \"\" } else { plat.OS + \"/\" + plat.Arch }) {\n",
+      "rule": "The Recorder builds darwin/arm64 for emit.DarwinArm64; only unnamed platforms are refused as NotLowered.",
+      "killers": ["compiler/obs/native:law:RecordBuildsOnlyForANamedTarget"]
     }
   ]
 }

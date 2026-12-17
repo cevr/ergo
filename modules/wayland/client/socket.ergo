@@ -1,0 +1,238 @@
+// Package client socket transport (NATIVE-HOSTS; stdlib.md, UI window
+// host 4; docs/specs/native-window-host.md sections 2 and 5): the live
+// end of a Wayland connection, an AF_UNIX stream socket written and read
+// unframed with net.UnixConn.SendMsg and RecvMsg (SCM_RIGHTS descriptors
+// beside the bytes), and a window's shared memory as fs.Shm
+// (memfd_create, MAP_SHARED, written as ARGB8888 by its fused WriteBGRA).
+// A read of nothing is the peer's end, the typed failure TransportClosed;
+// the transport and every buffer are owned (core.Closer), closed once.
+
+import core
+import fs
+import net
+import option
+import os
+import sync
+import ui/raster
+import ui/scene
+
+// NoCompositor is no compositor socket to connect to: WAYLAND_DISPLAY
+// names none, or nothing listens there.
+type NoCompositor { Reason string }
+
+// SocketTransport is the client's end of a compositor's socket. It
+// implements Transport; its shared memory is fs.Shm, handed to the
+// compositor by a descriptor the net host adopts.
+type SocketTransport {
+	conn   net.UnixConn,
+	files  fs.Host,
+	net    net.Host,
+	closed sync.Ref[bool],
+} implements Transport
+
+// SocketShm is shared memory on a live display: an fs.Shm. It implements
+// ShmBuffer.
+type SocketShm {
+	shm    fs.Shm,
+	net    net.Host,
+	closed sync.Ref[bool],
+} implements ShmBuffer, core.Closer
+
+// SocketPath is the compositor socket the environment names: display
+// (WAYLAND_DISPLAY, "wayland-0" when unset) as it is when absolute, else
+// under runtimeDir (XDG_RUNTIME_DIR). None when a relative name has no
+// runtime folder.
+func SocketPath(display option.Option[string], runtimeDir option.Option[string]) option.Option[string] {
+	let name = match display {
+	case option.Some[string] as d:
+		if d.Value == "" { "wayland-0" } else { d.Value }
+	case option.None:
+		"wayland-0"
+	}
+	if name.Len() > 0 && name.Slice(0, 1) == "/" {
+		return option.Some[string]{Value: name}
+	}
+	match runtimeDir {
+	case option.Some[string] as r:
+		if r.Value == "" {
+			option.None
+		} else {
+			option.Some[string]{Value: r.Value + "/" + name}
+		}
+	case option.None:
+		option.None
+	}
+}
+
+// DialDisplay connects to the compositor the process's environment
+// names (SocketPath).
+func DialDisplay() Transport fails NoCompositor needs os.Ambient {
+	let env = os.NewHost()
+	let path = match SocketPath(env.Getenv("WAYLAND_DISPLAY"), env.Getenv("XDG_RUNTIME_DIR")) {
+	case option.Some[string] as p:
+		p.Value
+	case option.None:
+		return NoCompositor{Reason: "WAYLAND_DISPLAY is relative and XDG_RUNTIME_DIR is not set"}
+	}
+	let h = net.NewHost()
+	let files = fs.NewHost()
+	let conn = h.DialUnix(path) catch {
+	case net.DialFailed, net.Denied, net.Unsupported:
+		return NoCompositor{Reason: "nothing listens at " + path}
+	}
+	let t = NewSocketTransport(conn, files, h)
+	t
+}
+
+// NewSocketTransport is a transport over conn, making shared memory on
+// files and adopting its descriptors on hosts.
+func NewSocketTransport(conn own net.UnixConn, files fs.Host, hosts net.Host) SocketTransport {
+	let closed = sync.NewRef(false)
+	let t = SocketTransport{conn: conn, files: files, net: hosts, closed: closed}
+	t
+}
+
+// Send implements Transport.Send: the bytes go unframed, the descriptors
+// with the first of them.
+func Send(t SocketTransport, bytes []byte, fds []net.FD) fails TransportClosed | TransportFailed {
+	if t.closed.Get() {
+		return TransportClosed
+	}
+	let text = bytes.Text()
+	let n = t.conn.SendMsg(text, fds) catch {
+	case net.Failed as e:
+		return TransportFailed{Reason: e.Reason}
+	case net.Unsupported:
+		return TransportFailed{Reason: "unix sockets are not supported here"}
+	}
+	let mut rest = text.Slice(n, text.Len())
+	for rest.Len() > 0 {
+		let more = t.conn.SendMsg(rest, []net.FD{}) catch {
+		case net.Failed as e:
+			return TransportFailed{Reason: e.Reason}
+		case net.Unsupported:
+			return TransportFailed{Reason: "unix sockets are not supported here"}
+		}
+		if more <= 0 {
+			return TransportFailed{Reason: "the socket took no bytes"}
+		}
+		rest = rest.Slice(more, rest.Len())
+	}
+}
+
+// Recv implements Transport.Recv: one recvmsg; no bytes and no
+// descriptors is the peer's end.
+func Recv(t SocketTransport, maxBytes int, maxFDs int) Packet fails TransportClosed | TransportFailed {
+	if t.closed.Get() {
+		return TransportClosed
+	}
+	let got = t.conn.RecvMsg(maxBytes, maxFDs) catch {
+	case net.Failed as e:
+		return TransportFailed{Reason: e.Reason}
+	case net.Unsupported:
+		return TransportFailed{Reason: "unix sockets are not supported here"}
+	}
+	match got {
+	case net.ReceivedFDs{Data: data, FDs: fds}:
+		if data.Len() == 0 && fds.Len() == 0 {
+			return TransportClosed
+		}
+		Packet{Bytes: data.Bytes(), FDs: fds}
+	}
+}
+
+// CreateShm implements Transport.CreateShm: an fs.Shm of size bytes.
+func CreateShm(t SocketTransport, size int) ShmBuffer fails ShmFailed {
+	if t.closed.Get() {
+		return ShmFailed{Reason: "transport closed"}
+	}
+	let shm = t.files.CreateShmOnHost("wayland-shm", size) catch {
+	case fs.ShmFailed as e:
+		return ShmFailed{Reason: e.Reason}
+	}
+	let hosts = t.net
+	let closed = sync.NewRef(false)
+	let b = SocketShm{shm: shm, net: hosts, closed: closed}
+	b
+}
+
+// Close implements Transport's core.Closer: later sends and reads are
+// TransportClosed; the socket, a field, is released with the transport.
+func Close(t SocketTransport) {
+	t.closed.Set(true)
+}
+
+// Size implements ShmBuffer.Size: 0 once closed.
+func Size(b SocketShm) int {
+	if b.closed.Get() {
+		return 0
+	}
+	b.shm.Size() catch {
+	case fs.ShmFailed:
+		0
+	}
+}
+
+// DupFD implements ShmBuffer.DupFD: the memory's descriptor, adopted as a
+// net.FD to send with wl_shm.create_pool.
+func DupFD(b SocketShm) net.FD fails ShmFailed {
+	try b.socketOpen()
+	let raw = b.shm.DupFD() catch {
+	case fs.ShmFailed as e:
+		return ShmFailed{Reason: e.Reason}
+	}
+	b.net.AdoptFD(raw) catch {
+	case net.Failed, net.Denied, net.Unsupported:
+		return ShmFailed{Reason: "the net host cannot adopt the shared memory's descriptor"}
+	}
+}
+
+// Resize implements ShmBuffer.Resize.
+func Resize(b SocketShm, size int) fails ShmFailed {
+	try b.socketOpen()
+	b.shm.Resize(size) catch {
+	case fs.ShmFailed as e:
+		return ShmFailed{Reason: e.Reason}
+	}
+}
+
+// WriteBGRA implements ShmBuffer.WriteBGRA: area's top-left pixel lands
+// at offset, its rows stride bytes apart, by fs.Shm's fused swizzle.
+func WriteBGRA(b SocketShm, offset int, stride int, frame raster.Frame, area scene.Rect) fails ShmFailed {
+	try b.socketOpen()
+	if area.X1 <= area.X0 || area.Y1 <= area.Y0 {
+		return
+	}
+	let origin = offset - area.Y0*stride - area.X0*4
+	if origin < 0 {
+		return ShmFailed{Reason: "write area before the memory's start"}
+	}
+	b.shm.WriteBGRA(origin, stride, frame.Pix.Text(), frame.W, area.X0, area.Y0, area.X1, area.Y1) catch {
+	case fs.ShmFailed as e:
+		return ShmFailed{Reason: e.Reason}
+	}
+}
+
+// Read implements ShmBuffer.Read.
+func Read(b SocketShm, offset int, n int) []byte fails ShmFailed {
+	try b.socketOpen()
+	let text = b.shm.Read(offset, n) catch {
+	case fs.ShmFailed as e:
+		return ShmFailed{Reason: e.Reason}
+	}
+	text.Bytes()
+}
+
+// Close implements core.Closer: every later operation is refused with
+// ShmFailed; the mapping and its descriptor, a field, are released with
+// the buffer.
+func Close(b SocketShm) {
+	b.closed.Set(true)
+}
+
+// socketOpen fails once b is closed.
+func socketOpen(b SocketShm) fails ShmFailed {
+	if b.closed.Get() {
+		return ShmFailed{Reason: "shm closed"}
+	}
+}
