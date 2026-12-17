@@ -40,9 +40,22 @@ extern go github.com/cevr/ergo/runtime/v1.OSHostStatfs func rawStatfs(path strin
 // statfsBody is hostfs.Statfs: the capacity in bytes of the volume that
 // holds path. It fails Unavailable with the host's text of the errno, the
 // text of Go's error.
-func statfsBody(path string) statfsInfo fails Unavailable needs Ambient {
+func statfsBody(path string) statfsInfo fails Unavailable {
 	let (blocks, bfree, bavail, unit, e) = rawStatfs(path)
 	try statfsOf(path, blocks, bfree, bavail, unit, e)
+}
+
+// rawGetwd is the working directory's raw answer: the folder, or the
+// operation its error names and the errno.
+extern go github.com/cevr/ergo/runtime/v1.OSHostGetwd func rawGetwd() (string, int)
+
+// getwdBody is the working directory, or Unavailable with the errno's text.
+func getwdBody() string fails Unavailable {
+	let (wd, e) = rawGetwd()
+	if e != 0 {
+		return Unavailable{Target: "getwd", Reason: wd + ": " + os.ErrnoText(e)}
+	}
+	wd
 }
 
 // statfsOf is the capacity rawStatfs(path) gives as its five results.
@@ -86,7 +99,7 @@ extern go github.com/cevr/ergo/runtime/v1.OSHostGetfsstat func rawGetfsstat() ([
 // getfsstat call reports, shaped from its kernel words, or the errno's
 // text as the failure (ENOSYS off Darwin, as Go's body there; Linux
 // reads /proc/self/mountinfo instead).
-func getfsstatBody() []mountStat fails Unavailable needs Ambient {
+func getfsstatBody() []mountStat fails Unavailable {
 	let (texts, counts, e) = rawGetfsstat()
 	try mountStatsOf(texts, counts, e)
 }

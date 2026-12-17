@@ -72,6 +72,54 @@
       "killers": [
         "std/os/host:law:MountStatsOfShapes"
       ]
+    },
+    {
+      "name": "host-live-volume-used-wrong",
+      "origin": "ORCH-HOST-TOOLS",
+      "file": "std/os/host/live.ergo",
+      "decl": "Status",
+      "from": "\t\t\tUsedBytes:      info.Total - info.Free,",
+      "to": "\t\t\tUsedBytes:      int64(0),",
+      "rule": "Volume.UsedBytes equals TotalBytes - FreeBytes.",
+      "killers": [
+        "std/os/host:law:LiveHostFixture"
+      ]
+    },
+    {
+      "name": "host-live-nonnumeric-proc-entry",
+      "origin": "ORCH-HOST-TOOLS",
+      "file": "std/os/host/live.ergo",
+      "decl": "Processes",
+      "from": "\t\tif !isAllDigits(name) {",
+      "to": "\t\tif false && !isAllDigits(name) {",
+      "rule": "Processes skips non-PID /proc directory entries.",
+      "killers": [
+        "std/os/host:law:LiveHostFixture"
+      ]
+    },
+    {
+      "name": "fs-mounts-live-volume-used-wrong",
+      "origin": "FS-MOUNTS",
+      "file": "std/os/host/live.ergo",
+      "decl": "probeMountVolume",
+      "from": "\t\tUsedBytes:      info.Total - info.Free,",
+      "to": "\t\tUsedBytes:      int64(0),",
+      "rule": "Host mount Volume computes UsedBytes as TotalBytes - FreeBytes.",
+      "killers": [
+        "std/os/host:law:LiveHostFixture"
+      ]
+    },
+    {
+      "name": "fs-mounts-live-mountforpath-ignores-cwd",
+      "origin": "FS-MOUNTS",
+      "file": "std/os/host/live.ergo",
+      "decl": "MountForPath",
+      "from": "\tlet target = if filepath.IsAbs(path) {",
+      "to": "\tlet target = if filepath.IsAbs(path) || path.Len() > 0 {",
+      "rule": "Host.MountForPath resolves relative paths against the active working directory before prefix matching.",
+      "killers": [
+        "std/os/host:law:LiveHostFixture"
+      ]
     }
   ]
 }
