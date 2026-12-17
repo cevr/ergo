@@ -571,40 +571,58 @@ func formatArgumentIn(prog Program, arena ValArena, typeIdx uint32, v Val, env [
 	DescribeVal(prog.Types, arena, v)
 }
 
-// ArgumentsPrintFieldNamesAndQualifiersAsStage0: a failed assert's
-// operands print as stage 0 prints them (eval arguments.go, lower
-// literal.go): a generic record's fields by their names, private or
-// exported, also when the record that holds its instance is declared
-// first (the instance is interned before its declaration's fields are
-// set), and a type of another package qualified by that package's name,
-// in a type argument too. Mutant: eval-argument-instance-fields-unnamed.
+// ArgumentsPrintFieldNamesAndQualifiersAsStage0: a value prints as stage
+// 0 prints it (eval arguments.go, lower literal.go), at the type a machine
+// law's state field hands FormatArgument: a generic record's fields by
+// their names, private or exported, also when the record that holds its
+// instance is declared first (the instance is interned before its
+// declaration's fields are set and has none), and a type of another
+// package qualified by that package's name.
+// Mutant: eval-argument-instance-fields-unnamed.
 law ArgumentsPrintFieldNamesAndQualifiersAsStage0(private bool, after bool) {
 	let f = if private { "items" } else { "Items" }
 	let g = if private { "head" } else { "Head" }
 	let ring = "type Ring[T] { \(f) []T, \(g) int }\n\n"
-	let view = "type View = Chart{Samples Ring[lib.Leaf]} | Plain{N int}\n\n"
+	let view = "type View = ChartView{Samples Ring[int]} | Plain{N int}\n\n"
 	let decls = if after { view + ring } else { ring + view }
-	let lib = load.Unit{
-		Tab:   load.TablesOf("", "@pkg lib lib 1\n"),
-		Files: []bind.File{bind.File{Name: "lib.ergo", Parsed: syntax.Parse("type Leaf { N int }\n")}},
-		Paths: []string{"lib.ergo"},
-		Path:  "lib",
-		Dir:   "lib",
+	assert formatFieldOf(argumentProgram([]string{decls}), "ChartView", true) == "Ring[int]{"+f+": []int{3}, "+g+": 3}"
+	let lib = "type Leaf { N int }\n"
+	let holder = "import lib\n\ntype Holder { L lib.Leaf }\n"
+	formatFieldOf(argumentProgram([]string{lib, holder}), "Holder", false) == "lib.Leaf{N: 3}"
+}
+
+// argumentProgram compiles srcs, a package lib and a root package main
+// (the last), for ArgumentsPrintFieldNamesAndQualifiersAsStage0.
+func argumentProgram(srcs []string) Program {
+	let mut units = []load.Unit{}
+	for i, src in srcs {
+		let root = i == srcs.Len()-1
+		units = units.Append(load.Unit{
+			Tab:   if root { load.TablesOf("", "") } else { load.TablesOf("", "@pkg lib lib 1\n") },
+			Files: []bind.File{bind.File{Name: if root { "p.ergo" } else { "lib.ergo" }, Parsed: syntax.Parse(src)}},
+			Paths: []string{if root { "p.ergo" } else { "lib.ergo" }},
+			Path:  if root { "main" } else { "lib" },
+			Dir:   if root { "." } else { "lib" },
+		})
 	}
-	let main = load.Unit{
-		Tab:   load.TablesOf("", ""),
-		Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse("import lib\n\n" + decls + "func mk(n int) Ring[lib.Leaf] { Ring[lib.Leaf]{\(f): []lib.Leaf{lib.Leaf{N: n}}, \(g): n} }\n\ntest T {\n\tlet c = Chart{Samples: mk(1)}\n\tassert c == Chart{Samples: mk(2)}\n}\n")}},
-		Paths: []string{"p.ergo"},
-		Path:  "main",
-		Dir:   ".",
+	let (prog, _) = CompileProgram(load.LoadAll(units, []types.Iface{}, 1))
+	prog
+}
+
+// formatFieldOf is FormatArgument of a record value at the type of the
+// first field of the root's record rec, as a machine law hands it a state's
+// field: the value is ([]int{3}, 3) when ring, else (3).
+func formatFieldOf(prog Program, rec string, ring bool) string {
+	let rt = LookupTypeByKey(prog.Types, LookupDeclKey(prog.RootPkg, rec, []uint32{}))
+	if rt == TypeVoid || prog.Types.Count[int(rt)] == uint32(0) {
+		return "no " + rec
 	}
-	let (prog0, _) = CompileProgram(load.LoadAll([]load.Unit{lib, main}, []types.Iface{}, 1))
-	let mut prog = prog0
-	let (vs, _) = EvalPackageLaws(&prog, prog.RootPkg, DefaultLawRunConfig(DefaultBudget(), uint64(1)))
-	assert vs.Len() == 1
-	let line = vs[0].VerdictLine
-	assert line == "FAIL T: assert failed at p.ergo:11:2: c == Chart{Samples: mk(2)}: left Chart{Samples: Ring[lib.Leaf]{"+f+": []lib.Leaf{lib.Leaf{N: 1}}, "+g+": 1}}, right Chart{Samples: Ring[lib.Leaf]{"+f+": []lib.Leaf{lib.Leaf{N: 2}}, "+g+": 2}}"
-	true
+	let ft = prog.Types.FieldType[int(prog.Types.Aux[int(rt)])]
+	let mut arena = prog.Arena
+	let three = MakeIntVal(prog.Types, TypeInt, uint64(3))
+	let fields = if ring { []Val{MakeSliceVal(&arena, TypeVoid, []Val{three}, uint32(1)), three} } else { []Val{three} }
+	let v = MakeRecordVal(&arena, ft, fields)
+	FormatArgument(prog, arena, ft, v)
 }
 
 // AssertDiff produces a deterministic LCS line diff for differing multi-line string assertions.
