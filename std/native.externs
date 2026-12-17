@@ -528,6 +528,7 @@ github.com/cevr/ergo/runtime/v1.ActorHoldPin	actor	pinBody
 github.com/cevr/ergo/runtime/v1.ActorHoldDepth	actor	holdDepthBody
 github.com/cevr/ergo/runtime/v1.HookAt	testing	atBody
 github.com/cevr/ergo/runtime/v1.HookPoint	testing	pointBody
+github.com/cevr/ergo/runtime/v1.RecordCaseEvidence	testing	recordBody
 github.com/cevr/ergo/runtime/v1/digest.HotpKeyState	totp	keyStateBody
 github.com/cevr/ergo/runtime/v1/digest.HotpNumber	totp	hotpNumberBody
 github.com/cevr/ergo/runtime/v1/sql.SQLPool	sql	hostnativePool
