@@ -85,6 +85,14 @@ var warmEnv = map[string]bool{
 	"ERGO_BUDGET": false, "ERGO_BUDGET_SCRATCH": false, "ERGO_BUDGET_CLASS": false, "ERGO_BUDGET_LANE": false,
 	"ERGO_BUDGET_GRANT": false, "ERGO_BUDGET_BIN": false, "ERGO_BUDGET_CRIT": false, "ERGO_BUDGET_QUIET": false, "ERGO_BUDGET_CEILING": false,
 	"ERGO_GATE_CPUS": false, "ERGO_GATE_CACHE": false,
+	// The gate's omit list (scripts/gate/omit.go; scripts/verify-runner/
+	// coverage.sh reads it): the packages a full-tier run leaves out. It
+	// says which steps a gate run schedules, not what a check answers.
+	"ERGO_GATE_OMIT": false,
+	// The route a lane builds on (scripts/lanework/lanework.sh, route-go.sh:
+	// go or native). It chooses which tool a lane warms and builds with; a
+	// check run by this CLI answers the same under either value.
+	"ERGO_ROUTE": false,
 	// The verify runners' own paths: the land runner's box and checkout
 	// names, and the prebuilt CLIs a step runs (internal/selfhostcheck).
 	"ERGO_VERIFY_BOX": false, "ERGO_TEST_CLI": false, "ERGO_TEST_SELF_CLI": false,
