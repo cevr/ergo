@@ -390,6 +390,7 @@ func CheckRepoHygiene(root string) ([]string, string) needs exec.Runner | fs.Fil
 		}
 	}
 	hygieneAppendAll(&findings, hygiene.PointerKeyedMapFindings("compiler", compilerFiles))
+	hygieneAppendAll(&findings, hygiene.DodFloorFindings("compiler", compilerFiles))
 	for name in hygiene.DocLinkCheckedFiles(tracked) {
 		hygieneAppendAll(&findings, hygiene.DocLinkFindings(name, hygieneRead(hygieneAt(root, name)), present))
 	}

@@ -1544,6 +1544,16 @@
       "to": "\t\tif kept {\n",
       "rule": "a stored pass is replayed only without --fresh: dropping the fresh check serves a kept pass under --fresh instead of running the step again.",
       "killers": ["compiler/cmd/ergo:law:ATaskRunsOnceForUnchangedInputs"]
+    },
+    {
+      "name": "hygiene-cmd-dodfloor-call-dropped",
+      "origin": "wf10 HYGIENE-COMPILER-SOURCE-RULES-HAVE-ERGO-TWINS",
+      "file": "compiler/cmd/ergo/hygiene_cmd.ergo",
+      "decl": "CheckRepoHygiene",
+      "from": "\thygieneAppendAll(&findings, hygiene.DodFloorFindings(\"compiler\", compilerFiles))\n",
+      "to": "",
+      "rule": "the DoD static floor rule is called over the compiler's non-testdata .ergo files, so a pointer-keyed map, a fat field or a per-node scratch allocation in compiler/ fails the hygiene run.",
+      "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]
     }
   ]
 }
