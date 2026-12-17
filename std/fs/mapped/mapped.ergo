@@ -72,10 +72,10 @@ type Host {
 // NewHost is the Maps of the host file system h, opening descriptors through n.
 func NewHost(h fs.Host, n net.Host) Host {
 	Host{
-		readFile:       func(path string) string fails fs.NotFound | fs.Denied | fs.Failed { try fs.ReadFile(h, path) },
-		readDir:        func(path string) []string fails fs.NotFound | fs.Denied | fs.Failed { try fs.ReadDir(h, path) },
-		stat:           func(path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed { try fs.Stat(h, path) },
-		lstat:          func(path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed { try fs.Lstat(h, path) },
+		readFile:       func(path string) string fails fs.NotFound | fs.Denied | fs.Failed { try h.ReadFile(path) },
+		readDir:        func(path string) []string fails fs.NotFound | fs.Denied | fs.Failed { try h.ReadDir(path) },
+		stat:           func(path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed { try h.Stat(path) },
+		lstat:          func(path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed { try h.Lstat(path) },
 		readEntry:      func(path string) fs.Entry fails fs.NotFound | fs.Denied | fs.Failed { try fs.ReadEntry(h, path) },
 		readDirEntries: func(path string) []fs.DirChild fails fs.NotFound | fs.Denied | fs.Failed { try fs.ReadDirEntries(h, path) },
 		writeFile:      func(path string, text string) fails fs.NotFound | fs.Denied | fs.Failed { try fs.WriteFile(h, path, text) },
@@ -84,8 +84,8 @@ func NewHost(h fs.Host, n net.Host) Host {
 		mkdirAllMode:   func(path string, mode fs.Mode) fails fs.Denied | fs.Failed { try fs.MkdirAllMode(h, path, mode) },
 		appendFile:     func(path string, text string) fails fs.NotFound | fs.Denied | fs.Failed { try fs.AppendFile(h, path, text) },
 		chmod:          func(path string, mode fs.Mode) fails fs.NotFound | fs.Denied | fs.Failed { try fs.Chmod(h, path, mode) },
-		rename:         func(from string, to string) fails fs.NotFound | fs.Denied | fs.Failed | fs.CrossDevice { try fs.Rename(h, from, to) },
-		remove:         func(path string) fails fs.NotFound | fs.Denied | fs.Failed { try fs.Remove(h, path) },
+		rename:         func(from string, to string) fails fs.NotFound | fs.Denied | fs.Failed | fs.CrossDevice { try h.Rename(from, to) },
+		remove:         func(path string) fails fs.NotFound | fs.Denied | fs.Failed { try h.Remove(path) },
 		mkdir:          func(path string, mode fs.Mode) fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists { try fs.Mkdir(h, path, mode) },
 		mapBounded:     func(path string, limit int) fs.Mapped fails fs.NotFound | fs.Denied | fs.Failed | fs.NotRegular | fs.TooLarge { try fs.MapBounded(h, path, limit) },
 		openFD:         func(path string) net.FD fails net.Failed | net.Denied | net.Unsupported { try net.OpenFileFD(n, path) },

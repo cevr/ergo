@@ -21,7 +21,19 @@ type hostdurableOps {
 	rootWrite func(HostRoot, string, string, int, int) (int, int, string),
 }
 
-func hostdurableRawOps() hostdurableOps {
+// hostdurableRawOps is the host's primitives, made by a holder of the
+// Host (opsOf's shape in hostwrites.ergo).
+func hostdurableRawOps(_ Host) hostdurableOps {
+	hostdurableOps{
+		fileOp:    func(slot int, text string, perm int, how int) (int, int) { rawFileOp(slot, text, perm, how) },
+		write:     func(path string, text string, perm int, how int) int { rawWriteFile(path, text, perm, how) },
+		rootWrite: func(r HostRoot, path string, arg string, perm int, how int) (int, int, string) { rawRootWrite(r, path, arg, perm, how) },
+	}
+}
+
+// hostdurableRootOps is the same primitives, made by a holder of the
+// HostRoot a HostRootDurable wraps.
+func hostdurableRootOps(_ HostRoot) hostdurableOps {
 	hostdurableOps{
 		fileOp:    func(slot int, text string, perm int, how int) (int, int) { rawFileOp(slot, text, perm, how) },
 		write:     func(path string, text string, perm int, how int) int { rawWriteFile(path, text, perm, how) },
@@ -41,45 +53,48 @@ func hostdurableFileFails(e int) fails Denied | Failed {
 	}
 }
 
-// hostFile is a Host's open writable file: the slot of runtime/v1's file
-// table.
-type hostFile { slot int } implements File
+// hostFile is an open writable file: the slot of runtime/v1's file table
+// and the file primitive of the holder (a Host or a HostRoot) that opened
+// it, as std/net's ConnBody carries its sockOps. Its own operations name
+// no host function, so it is no host provider, and only a function that
+// takes the holder builds one.
+type hostFile { slot int, fileOp func(int, string, int, int) (int, int) } implements File
 
-func hostdurableFileWrite(f hostFile, text string, o hostdurableOps) fails Denied | Failed {
-	let (_, e) = o.fileOp(f.slot, text, 0, 3)
+func hostdurableFileWrite(f hostFile, text string, fileOp func(int, string, int, int) (int, int)) fails Denied | Failed {
+	let (_, e) = fileOp(f.slot, text, 0, 3)
 	try hostdurableFileFails(e)
 }
 
 // hostdurableFileSync is Sync (dataOnly false, fsync) or SyncData
 // (dataOnly true, fdatasync on Linux).
-func hostdurableFileSync(f hostFile, dataOnly bool, o hostdurableOps) fails Denied | Failed {
+func hostdurableFileSync(f hostFile, dataOnly bool, fileOp func(int, string, int, int) (int, int)) fails Denied | Failed {
 	let how = if dataOnly { 5 } else { 4 }
-	let (_, e) = o.fileOp(f.slot, "", 0, how)
+	let (_, e) = fileOp(f.slot, "", 0, how)
 	try hostdurableFileFails(e)
 }
 
-func hostdurableFileClose(f hostFile, o hostdurableOps) {
-	let _ = o.fileOp(f.slot, "", 0, 6)
+func hostdurableFileClose(f hostFile, fileOp func(int, string, int, int) (int, int)) {
+	let _ = fileOp(f.slot, "", 0, 6)
 }
 
 // Write writes every byte of text, unbuffered.
 func Write(f hostFile, text string) fails Denied | Failed {
-	try hostdurableFileWrite(f, text, hostdurableRawOps())
+	try hostdurableFileWrite(f, text, f.fileOp)
 }
 
 // Sync flushes the file's data and metadata.
 func Sync(f hostFile) fails Denied | Failed {
-	try hostdurableFileSync(f, false, hostdurableRawOps())
+	try hostdurableFileSync(f, false, f.fileOp)
 }
 
 // SyncData flushes the file's data and the metadata needed to read it.
 func SyncData(f hostFile) fails Denied | Failed {
-	try hostdurableFileSync(f, true, hostdurableRawOps())
+	try hostdurableFileSync(f, true, f.fileOp)
 }
 
 // Close closes the file's slot once.
 func Close(f own hostFile) {
-	hostdurableFileClose(f, hostdurableRawOps())
+	hostdurableFileClose(f, f.fileOp)
 }
 
 // hostdurableCreateNewAt is CreateNew at a confined path.
@@ -89,34 +104,34 @@ func hostdurableCreateNewAt(p string, path string, mode Mode, o hostdurableOps) 
 		fail Exists{Path: path}
 	}
 	try errnoFails(path, e)
-	hostFile{slot: slot}
+	hostFile{slot: slot, fileOp: o.fileOp}
 }
 
 func CreateNew(h Host, path string, mode Mode) File fails NotFound | Denied | Failed | Exists {
 	let p = try atLast(h, path)
-	hostdurableCreateNewAt(p, path, mode, hostdurableRawOps())
+	hostdurableCreateNewAt(p, path, mode, hostdurableRawOps(h))
 }
 
 func hostdurableOpenExistingAt(p string, path string, o hostdurableOps) File fails NotFound | Denied | Failed {
 	let (slot, e) = o.fileOp(-1, p, 0, 1)
 	try errnoFails(path, e)
-	hostFile{slot: slot}
+	hostFile{slot: slot, fileOp: o.fileOp}
 }
 
 func OpenExisting(h Host, path string) File fails NotFound | Denied | Failed {
 	let p = try atLast(h, path)
-	hostdurableOpenExistingAt(p, path, hostdurableRawOps())
+	hostdurableOpenExistingAt(p, path, hostdurableRawOps(h))
 }
 
 func hostdurableOpenAppendAt(p string, path string, mode Mode, o hostdurableOps) File fails NotFound | Denied | Failed {
 	let (slot, e) = o.fileOp(-1, p, Perm(mode), 2)
 	try errnoFails(path, e)
-	hostFile{slot: slot}
+	hostFile{slot: slot, fileOp: o.fileOp}
 }
 
 func OpenAppend(h Host, path string, mode Mode) File fails NotFound | Denied | Failed {
 	let p = try at(h, path)
-	hostdurableOpenAppendAt(p, path, mode, hostdurableRawOps())
+	hostdurableOpenAppendAt(p, path, mode, hostdurableRawOps(h))
 }
 
 func hostdurableWriteNewFileAt(p string, path string, text string, mode Mode, o hostdurableOps) fails NotFound | Denied | Failed | Exists {
@@ -129,7 +144,7 @@ func hostdurableWriteNewFileAt(p string, path string, text string, mode Mode, o 
 
 func WriteNewFile(h Host, path string, text string, mode Mode) fails NotFound | Denied | Failed | Exists {
 	let p = try atLast(h, path)
-	try hostdurableWriteNewFileAt(p, path, text, mode, hostdurableRawOps())
+	try hostdurableWriteNewFileAt(p, path, text, mode, hostdurableRawOps(h))
 }
 
 func hostdurableWriteDurableAt(p string, path string, text string, o hostdurableOps) fails NotFound | Denied | Failed {
@@ -138,7 +153,7 @@ func hostdurableWriteDurableAt(p string, path string, text string, o hostdurable
 
 func WriteDurable(h Host, path string, text string) fails NotFound | Denied | Failed {
 	let p = try at(h, path)
-	try hostdurableWriteDurableAt(p, path, text, hostdurableRawOps())
+	try hostdurableWriteDurableAt(p, path, text, hostdurableRawOps(h))
 }
 
 func hostdurableWriteDurableModeAt(p string, path string, text string, mode Mode, o hostdurableOps) fails NotFound | Denied | Failed {
@@ -147,7 +162,7 @@ func hostdurableWriteDurableModeAt(p string, path string, text string, mode Mode
 
 func WriteDurableMode(h Host, path string, text string, mode Mode) fails NotFound | Denied | Failed {
 	let p = try at(h, path)
-	try hostdurableWriteDurableModeAt(p, path, text, mode, hostdurableRawOps())
+	try hostdurableWriteDurableModeAt(p, path, text, mode, hostdurableRawOps(h))
 }
 
 func SyncFile(h Host, path string) fails NotFound | Denied | Failed {
@@ -160,41 +175,86 @@ func SyncDir(h Host, path string) fails NotFound | Denied | Failed {
 	try errnoFails(path, rawWriteFile(p, "", 0, 7))
 }
 
-// HostRootDurable is a HostRoot under the Durable capability set:
-// RootDurable's operations run below the root's descriptor through
-// rawRootWrite.
-type HostRootDurable { root HostRoot } implements Root, RootWrites, RootDurable
+// HostRootDurable is a HostRoot under the Durable capability set: the
+// operations of the HostRoot it wraps, each a closure DurableRoot built
+// over that root (mapped.NewHost's shape), so no field names the root and
+// its own functions name no host function. RootDurable's operations run
+// below the root's descriptor through rawRootWrite.
+type HostRootDurable {
+	readFile         func(string) string fails NotFound | Denied | Failed | Escapes,
+	readDir          func(string) []string fails NotFound | Denied | Failed | Escapes,
+	stat             func(string) Info fails NotFound | Denied | Failed | Escapes,
+	lstat            func(string) Info fails NotFound | Denied | Failed | Escapes,
+	name             func() string,
+	remove           func(string) fails NotFound | Denied | Failed | Escapes,
+	removeAll        func(string) fails Denied | Failed | Escapes,
+	rename           func(string, string) fails NotFound | Denied | Failed | CrossDevice | Escapes,
+	createNew        func(string, Mode) File fails NotFound | Denied | Failed | Exists | Escapes,
+	openExisting     func(string) File fails NotFound | Denied | Failed | Escapes,
+	openAppend       func(string, Mode) File fails NotFound | Denied | Failed | Escapes,
+	writeNewFile     func(string, string, Mode) fails NotFound | Denied | Failed | Exists | Escapes,
+	writeDurable     func(string, string) fails NotFound | Denied | Failed | Escapes,
+	writeDurableMode func(string, string, Mode) fails NotFound | Denied | Failed | Escapes,
+	syncFile         func(string) fails NotFound | Denied | Failed | Escapes,
+	syncDir          func(string) fails NotFound | Denied | Failed | Escapes,
+} implements Root, RootWrites, RootDurable
 
-// DurableRoot wraps an open HostRoot as its RootDurable.
-func DurableRoot(r HostRoot) HostRootDurable { HostRootDurable{root: r} }
-
-func ReadFile(r HostRootDurable, path string) string fails NotFound | Denied | Failed | Escapes {
-	r.root.ReadFile(path)
+// DurableRoot wraps an open HostRoot as its RootDurable. Only a holder of
+// the HostRoot builds one: each operation is a closure over r and the
+// primitives of r's holder.
+func DurableRoot(r HostRoot) HostRootDurable {
+	let o = hostdurableRootOps(r)
+	HostRootDurable{
+		readFile:         func(path string) string fails NotFound | Denied | Failed | Escapes { try r.ReadFile(path) },
+		readDir:          func(path string) []string fails NotFound | Denied | Failed | Escapes { try r.ReadDir(path) },
+		stat:             func(path string) Info fails NotFound | Denied | Failed | Escapes { try r.Stat(path) },
+		lstat:            func(path string) Info fails NotFound | Denied | Failed | Escapes { try r.Lstat(path) },
+		name:             func() string { r.Name() },
+		remove:           func(path string) fails NotFound | Denied | Failed | Escapes { try r.Remove(path) },
+		removeAll:        func(path string) fails Denied | Failed | Escapes { try r.RemoveAll(path) },
+		rename:           func(from string, to string) fails NotFound | Denied | Failed | CrossDevice | Escapes { try hostdurableRootRename(r, from, to, o) },
+		createNew:        func(path string, mode Mode) File fails NotFound | Denied | Failed | Exists | Escapes { try hostdurableRootCreateNew(r, path, mode, o) },
+		openExisting:     func(path string) File fails NotFound | Denied | Failed | Escapes { try hostdurableRootOpenExisting(r, path, o) },
+		openAppend:       func(path string, mode Mode) File fails NotFound | Denied | Failed | Escapes { try hostdurableRootOpenAppend(r, path, mode, o) },
+		writeNewFile:     func(path string, text string, mode Mode) fails NotFound | Denied | Failed | Exists | Escapes { try hostdurableRootWriteNewFile(r, path, text, mode, o) },
+		writeDurable:     func(path string, text string) fails NotFound | Denied | Failed | Escapes { try hostdurableRootWriteDurable(r, path, text, o) },
+		writeDurableMode: func(path string, text string, mode Mode) fails NotFound | Denied | Failed | Escapes { try hostdurableRootWriteDurableMode(r, path, text, mode, o) },
+		syncFile:         func(path string) fails NotFound | Denied | Failed | Escapes { try hostdurableRootSyncFile(r, path, o) },
+		syncDir:          func(path string) fails NotFound | Denied | Failed | Escapes { try hostdurableRootSyncDir(r, path, o) },
+	}
 }
 
-func ReadDir(r HostRootDurable, path string) []string fails NotFound | Denied | Failed | Escapes {
-	r.root.ReadDir(path)
-}
+func ReadFile(r HostRootDurable, path string) string fails NotFound | Denied | Failed | Escapes { try r.readFile(path) }
 
-func Stat(r HostRootDurable, path string) Info fails NotFound | Denied | Failed | Escapes {
-	r.root.Stat(path)
-}
+func ReadDir(r HostRootDurable, path string) []string fails NotFound | Denied | Failed | Escapes { try r.readDir(path) }
 
-func Lstat(r HostRootDurable, path string) Info fails NotFound | Denied | Failed | Escapes {
-	r.root.Lstat(path)
-}
+func Stat(r HostRootDurable, path string) Info fails NotFound | Denied | Failed | Escapes { try r.stat(path) }
 
-func Name(r HostRootDurable) string {
-	r.root.Name()
-}
+func Lstat(r HostRootDurable, path string) Info fails NotFound | Denied | Failed | Escapes { try r.lstat(path) }
 
-func Remove(r HostRootDurable, path string) fails NotFound | Denied | Failed | Escapes {
-	r.root.Remove(path)
-}
+func Name(r HostRootDurable) string { r.name() }
 
-func RemoveAll(r HostRootDurable, path string) fails Denied | Failed | Escapes {
-	r.root.RemoveAll(path)
-}
+func Remove(r HostRootDurable, path string) fails NotFound | Denied | Failed | Escapes { try r.remove(path) }
+
+func RemoveAll(r HostRootDurable, path string) fails Denied | Failed | Escapes { try r.removeAll(path) }
+
+func Rename(r HostRootDurable, from string, to string) fails NotFound | Denied | Failed | CrossDevice | Escapes { try r.rename(from, to) }
+
+func CreateNew(r HostRootDurable, path string, mode Mode) File fails NotFound | Denied | Failed | Exists | Escapes { try r.createNew(path, mode) }
+
+func OpenExisting(r HostRootDurable, path string) File fails NotFound | Denied | Failed | Escapes { try r.openExisting(path) }
+
+func OpenAppend(r HostRootDurable, path string, mode Mode) File fails NotFound | Denied | Failed | Escapes { try r.openAppend(path, mode) }
+
+func WriteNewFile(r HostRootDurable, path string, text string, mode Mode) fails NotFound | Denied | Failed | Exists | Escapes { try r.writeNewFile(path, text, mode) }
+
+func WriteDurable(r HostRootDurable, path string, text string) fails NotFound | Denied | Failed | Escapes { try r.writeDurable(path, text) }
+
+func WriteDurableMode(r HostRootDurable, path string, text string, mode Mode) fails NotFound | Denied | Failed | Escapes { try r.writeDurableMode(path, text, mode) }
+
+func SyncFile(r HostRootDurable, path string) fails NotFound | Denied | Failed | Escapes { try r.syncFile(path) }
+
+func SyncDir(r HostRootDurable, path string) fails NotFound | Denied | Failed | Escapes { try r.syncDir(path) }
 
 func hostdurableRootCreateNew(root HostRoot, path string, mode Mode, o hostdurableOps) File fails NotFound | Denied | Failed | Exists | Escapes {
 	let (slot, e, reason) = o.rootWrite(root, path, "", Perm(mode), 0)
@@ -202,31 +262,19 @@ func hostdurableRootCreateNew(root HostRoot, path string, mode Mode, o hostdurab
 		fail Exists{Path: path}
 	}
 	try rootFails(path, e, reason)
-	hostFile{slot: slot}
-}
-
-func CreateNew(r HostRootDurable, path string, mode Mode) File fails NotFound | Denied | Failed | Exists | Escapes {
-	hostdurableRootCreateNew(r.root, path, mode, hostdurableRawOps())
+	hostFile{slot: slot, fileOp: o.fileOp}
 }
 
 func hostdurableRootOpenExisting(root HostRoot, path string, o hostdurableOps) File fails NotFound | Denied | Failed | Escapes {
 	let (slot, e, reason) = o.rootWrite(root, path, "", 0, 1)
 	try rootFails(path, e, reason)
-	hostFile{slot: slot}
-}
-
-func OpenExisting(r HostRootDurable, path string) File fails NotFound | Denied | Failed | Escapes {
-	hostdurableRootOpenExisting(r.root, path, hostdurableRawOps())
+	hostFile{slot: slot, fileOp: o.fileOp}
 }
 
 func hostdurableRootOpenAppend(root HostRoot, path string, mode Mode, o hostdurableOps) File fails NotFound | Denied | Failed | Escapes {
 	let (slot, e, reason) = o.rootWrite(root, path, "", Perm(mode), 2)
 	try rootFails(path, e, reason)
-	hostFile{slot: slot}
-}
-
-func OpenAppend(r HostRootDurable, path string, mode Mode) File fails NotFound | Denied | Failed | Escapes {
-	hostdurableRootOpenAppend(r.root, path, mode, hostdurableRawOps())
+	hostFile{slot: slot, fileOp: o.fileOp}
 }
 
 func hostdurableRootWriteNewFile(root HostRoot, path string, text string, mode Mode, o hostdurableOps) fails NotFound | Denied | Failed | Exists | Escapes {
@@ -237,17 +285,9 @@ func hostdurableRootWriteNewFile(root HostRoot, path string, text string, mode M
 	try rootFails(path, e, reason)
 }
 
-func WriteNewFile(r HostRootDurable, path string, text string, mode Mode) fails NotFound | Denied | Failed | Exists | Escapes {
-	try hostdurableRootWriteNewFile(r.root, path, text, mode, hostdurableRawOps())
-}
-
 func hostdurableRootWriteDurable(root HostRoot, path string, text string, o hostdurableOps) fails NotFound | Denied | Failed | Escapes {
 	let (_, e, reason) = o.rootWrite(root, path, text, 0, 3)
 	try rootFails(path, e, reason)
-}
-
-func WriteDurable(r HostRootDurable, path string, text string) fails NotFound | Denied | Failed | Escapes {
-	try hostdurableRootWriteDurable(r.root, path, text, hostdurableRawOps())
 }
 
 func hostdurableRootWriteDurableMode(root HostRoot, path string, text string, mode Mode, o hostdurableOps) fails NotFound | Denied | Failed | Escapes {
@@ -255,26 +295,14 @@ func hostdurableRootWriteDurableMode(root HostRoot, path string, text string, mo
 	try rootFails(path, e, reason)
 }
 
-func WriteDurableMode(r HostRootDurable, path string, text string, mode Mode) fails NotFound | Denied | Failed | Escapes {
-	try hostdurableRootWriteDurableMode(r.root, path, text, mode, hostdurableRawOps())
-}
-
 func hostdurableRootSyncFile(root HostRoot, path string, o hostdurableOps) fails NotFound | Denied | Failed | Escapes {
 	let (_, e, reason) = o.rootWrite(root, path, "", 0, 6)
 	try rootFails(path, e, reason)
 }
 
-func SyncFile(r HostRootDurable, path string) fails NotFound | Denied | Failed | Escapes {
-	try hostdurableRootSyncFile(r.root, path, hostdurableRawOps())
-}
-
 func hostdurableRootSyncDir(root HostRoot, path string, o hostdurableOps) fails NotFound | Denied | Failed | Escapes {
 	let (_, e, reason) = o.rootWrite(root, path, "", 0, 7)
 	try rootFails(path, e, reason)
-}
-
-func SyncDir(r HostRootDurable, path string) fails NotFound | Denied | Failed | Escapes {
-	try hostdurableRootSyncDir(r.root, path, hostdurableRawOps())
 }
 
 func hostdurableRootRename(root HostRoot, from string, to string, o hostdurableOps) fails NotFound | Denied | Failed | CrossDevice | Escapes {
@@ -291,10 +319,6 @@ func hostdurableRootRename(root HostRoot, from string, to string, o hostdurableO
 		fail NotFound{Path: to}
 	}
 	try rootFails(from, e, reason)
-}
-
-func Rename(r HostRootDurable, from string, to string) fails NotFound | Denied | Failed | CrossDevice | Escapes {
-	try hostdurableRootRename(r.root, from, to, hostdurableRawOps())
 }
 
 // mustTestRoot is the case folder's root.
@@ -436,19 +460,19 @@ func hostdurableRawRun(h Host, root HostRoot, o hostdurableOps) hostdurableRun {
 				fail Exists{Path: p}
 			}
 			try errnoFails(p, e)
-			hostFile{slot: slot}
+			hostFile{slot: slot, fileOp: o.fileOp}
 		},
 		openExisting: func(p string) File fails NotFound | Denied | Failed {
 			let q = try atLast(h, p)
 			let (slot, e) = o.fileOp(-1, q, 0, 1)
 			try errnoFails(p, e)
-			hostFile{slot: slot}
+			hostFile{slot: slot, fileOp: o.fileOp}
 		},
 		openAppend: func(p string, mode Mode) File fails NotFound | Denied | Failed {
 			let q = try at(h, p)
 			let (slot, e) = o.fileOp(-1, q, Perm(mode), 2)
 			try errnoFails(p, e)
-			hostFile{slot: slot}
+			hostFile{slot: slot, fileOp: o.fileOp}
 		},
 		writeNewFile: func(p string, text string, mode Mode) fails NotFound | Denied | Failed | Exists {
 			let q = try atLast(h, p)
@@ -495,17 +519,17 @@ func hostdurableRawRun(h Host, root HostRoot, o hostdurableOps) hostdurableRun {
 				fail Exists{Path: p}
 			}
 			try rootFails(p, e, reason)
-			hostFile{slot: slot}
+			hostFile{slot: slot, fileOp: o.fileOp}
 		},
 		rootOpenExisting: func(p string) File fails NotFound | Denied | Failed | Escapes {
 			let (slot, e, reason) = o.rootWrite(root, p, "", 0, 1)
 			try rootFails(p, e, reason)
-			hostFile{slot: slot}
+			hostFile{slot: slot, fileOp: o.fileOp}
 		},
 		rootOpenAppend: func(p string, mode Mode) File fails NotFound | Denied | Failed | Escapes {
 			let (slot, e, reason) = o.rootWrite(root, p, "", Perm(mode), 2)
 			try rootFails(p, e, reason)
-			hostFile{slot: slot}
+			hostFile{slot: slot, fileOp: o.fileOp}
 		},
 		rootWriteNewFile: func(p string, text string, mode Mode) fails NotFound | Denied | Failed | Exists | Escapes {
 			let (_, e, reason) = o.rootWrite(root, p, text, Perm(mode), 5)
@@ -535,7 +559,7 @@ func hostdurableRawRun(h Host, root HostRoot, o hostdurableOps) hostdurableRun {
 
 // hostdurableTree is the tree below base as text: each entry's name,
 // type, mode and size, a regular file's text, recursively.
-func hostdurableTree(base string) string {
+func hostdurableTree(h Host, base string) string {
 	let (names, e) = rawReadDir(base)
 	if e != 0 {
 		return "err \(e)"
@@ -550,14 +574,14 @@ func hostdurableTree(base string) string {
 			out = out + "=\(te):" + t
 		}
 		if se == 0 && mode&61440 == 16384 {
-			out = out + "/" + hostdurableTree(p)
+			out = out + "/" + hostdurableTree(h, p)
 		}
 		out = out + ";"
 	}
 	out
 }
 
-func hostdurableReset(base string) {
+func hostdurableReset(h Host, base string) {
 	let _ = rawChmod(base+"/ro", 448)
 	let _ = rawChmod(base+"/wdir", 448)
 	for n in []string{"existing", "target", "d/g", "rofile", "ro/f", "ro/f2", "link", "link2", "ld", "dang", "out", "new1", "app", "wn", "wdm", "wdir/f", "wdir", "rootnew", "rrenamed", "rwdm", "rapp", "rnw"} {
@@ -565,11 +589,11 @@ func hostdurableReset(base string) {
 	}
 }
 
-func hostdurableScript(base string, run hostdurableRun, k int) string {
+func hostdurableScript(h Host, base string, run hostdurableRun, k int) string {
 	let text = "a\(k)"
 	let other = "b\(k)"
 	let _ = rawMkdir(base, 448)
-	hostdurableReset(base)
+	hostdurableReset(h, base)
 	let _ = rawMkdir(base+"/d", 448)
 	let _ = rawMkdir(base+"/ro", 448)
 	let _ = rawMkdir(base+"/wdir", 448)
@@ -1044,14 +1068,14 @@ func hostdurableScript(base string, run hostdurableRun, k int) string {
 		try run.rootRename("/x", "y")
 		"ok"
 	})
-	out = out + "\nTREE " + hostdurableTree(base)
+	out = out + "\nTREE " + hostdurableTree(h, base)
 	let (outsideText, oe) = rawReadFile(base + "/../outside")
 	out = out + "\nOUT \(oe):" + outsideText
 	out
 }
 
-func hostdurableWantOps(want int) hostdurableOps {
-	let o = hostdurableRawOps()
+func hostdurableWantOps(h Host, want int) hostdurableOps {
+	let o = hostdurableRawOps(h)
 	hostdurableOps{
 		..o,
 		fileOp: func(slot int, text string, perm int, how int) (int, int) {
@@ -1063,31 +1087,31 @@ func hostdurableWantOps(want int) hostdurableOps {
 	}
 }
 
-func hostdurableTryFileHows(f hostFile) bool fails Denied | Failed {
-	try hostdurableFileWrite(f, "a", hostdurableWantOps(3))
-	try hostdurableFileSync(f, false, hostdurableWantOps(4))
-	try hostdurableFileSync(f, true, hostdurableWantOps(5))
+func hostdurableTryFileHows(h Host, f hostFile) bool fails Denied | Failed {
+	try hostdurableFileWrite(f, "a", hostdurableWantOps(h, 3).fileOp)
+	try hostdurableFileSync(f, false, hostdurableWantOps(h, 4).fileOp)
+	try hostdurableFileSync(f, true, hostdurableWantOps(h, 5).fileOp)
 	true
 }
 
-func hostdurableTryStale(f hostFile) bool fails Denied | Failed {
-	try hostdurableFileWrite(f, "b", hostdurableWantOps(3))
+func hostdurableTryStale(h Host, f hostFile) bool fails Denied | Failed {
+	try hostdurableFileWrite(f, "b", hostdurableWantOps(h, 3).fileOp)
 	false
 }
 
-func hostdurableFileHows(path string) bool {
+func hostdurableFileHows(h Host, path string) bool {
 	let _ = rawRemove(path)
 	let (slot, e) = rawFileOp(-1, path, 384, 0)
 	if e != 0 {
 		return false
 	}
-	let f = hostFile{slot: slot}
-	let ok = hostdurableTryFileHows(f) catch {
+	let f = hostFile{slot: slot, fileOp: hostdurableRawOps(h).fileOp}
+	let ok = hostdurableTryFileHows(h, f) catch {
 	case Denied, Failed:
 		false
 	}
-	hostdurableFileClose(f, hostdurableWantOps(6))
-	let stale = hostdurableTryStale(f) catch {
+	hostdurableFileClose(f, hostdurableWantOps(h, 6).fileOp)
+	let stale = hostdurableTryStale(h, f) catch {
 	case Denied, Failed:
 		true
 	}
@@ -1095,7 +1119,7 @@ func hostdurableFileHows(path string) bool {
 	ok && stale
 }
 
-func hostdurableSlots(base string) bool {
+func hostdurableSlots(h Host, base string) bool {
 	let _ = rawMkdir(base, 448)
 	for n in []string{"a", "b", "c"} {
 		let _ = rawRemove(base + "/" + n)
@@ -1117,15 +1141,15 @@ func hostdurableSlots(base string) bool {
 	c1 == 0 && w1 == 9 && y1 == 9 && d1 == 9 && c1b == 0 && e3 == 0 && distinct
 }
 
-func hostdurableAgrees(folder string, goRun hostdurableRun, bodyRun hostdurableRun, k int) bool {
+func hostdurableAgrees(h Host, folder string, goRun hostdurableRun, bodyRun hostdurableRun, k int) bool {
 	let _ = rawMkdir(folder+"/go", 448)
 	let _ = rawMkdir(folder+"/body", 448)
 	let _ = rawWriteFile(folder+"/outside", "secret", 384, 1)
-	let viaGo = hostdurableScript(folder+"/go", goRun, k)
-	let viaBody = hostdurableScript(folder+"/body", bodyRun, k)
+	let viaGo = hostdurableScript(h, folder+"/go", goRun, k)
+	let viaBody = hostdurableScript(h, folder+"/body", bodyRun, k)
 	let (outsideText, outsideErr) = rawReadFile(folder + "/outside")
-	let slots = hostdurableSlots(folder + "/slots")
-	let hows = hostdurableFileHows(folder + "/howfile")
+	let slots = hostdurableSlots(h, folder+"/slots")
+	let hows = hostdurableFileHows(h, folder+"/howfile")
 	viaGo == viaBody && slots && hows && outsideErr == 0 && outsideText == "secret"
 }
 
@@ -1163,8 +1187,9 @@ func hostdurableNewVerdict() hostdurableVerdict needs TestAmbient {
 		return hostdurableVerdict{check: func(_ int) bool { false }}
 	}
 	let goRun = hostdurableProvider(Host{root: baseGo}, DurableRoot(rootGo))
-	let bodyRun = hostdurableRawRun(Host{root: baseBody}, rootBody, hostdurableRawOps())
-	hostdurableVerdict{check: func(k int) bool { hostdurableAgrees(folder, goRun, bodyRun, k) }}
+	let bodyHost = Host{root: baseBody}
+	let bodyRun = hostdurableRawRun(bodyHost, rootBody, hostdurableRawOps(bodyHost))
+	hostdurableVerdict{check: func(k int) bool { hostdurableAgrees(bodyHost, folder, goRun, bodyRun, k) }}
 }
 
 let hostdurableOnAgreement = context needs TestAmbient {
