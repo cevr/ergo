@@ -4,6 +4,7 @@ import option
 import slices
 import strings
 import sync
+import testing
 
 // memBook is the store's whole content. Grams indexes the messages by
 // the three-byte pieces of their lowercased texts (every text a message
@@ -135,6 +136,9 @@ type commitResult = commitOK{Events []board.Event} | commitStale{Actual board.Ve
 // events as board.Stamp does, appends each to its board's log, and folds them
 // into the projected State.
 func Commit(s Store, expected board.Version, events []board.Event) []board.Event fails board.StalePosition | board.StoreFailed {
+	// Another task's commit may land here, before the version is checked:
+	// CommitLandsNoUpdateOverAnother arms the point to land one.
+	testing.Point("memory.Commit")
 	let res = sync.Modify(s.ref, func(b memBook) (commitResult, memBook) {
 		if expected != b.State.Version {
 			return (commitStale{b.State.Version}, b)
@@ -152,6 +156,57 @@ func Commit(s Store, expected board.Version, events []board.Event) []board.Event
 	case commitStale as st:
 		board.StalePosition{Expected: expected, Actual: st.Actual}
 	}
+}
+
+// CommitLandsNoUpdateOverAnother: two writers decide on one version and
+// the second commits while the first is between reaching Commit and its
+// write (the point memory.Commit): the first is StalePosition, the
+// second's message stays, so no commit that answered is lost under one
+// that checked a version since moved past.
+law CommitLandsNoUpdateOverAnother(text string) {
+	let store = NewWithAdmins(board.SamplePrincipals(), 100)
+	let snap = store.Snapshot() catch {
+	case board.StoreFailed:
+		return false
+	}
+	let postOf = func(t string, now board.Timestamp) []board.Event {
+		board.Decide(snap, board.PostMessage{
+			Caller:         board.SampleAdminCaller(),
+			Board:          board.DefaultBoard,
+			Channel:        "dev",
+			Text:           t,
+			Labels:         Map[string, string]{},
+			NoSync:         false,
+			From:           "",
+			IdempotencyKey: "",
+		}, now) catch {
+		case _:
+			[]board.Event{}
+		}
+	}
+	let mine = postOf("mine \(text.Len())", 200)
+	let theirs = postOf("theirs", 201)
+	let landed = sync.NewRef(false)
+	testing.At("memory.Commit", func() {
+		let _ = store.Commit(snap.Version, theirs) catch {
+		case board.StalePosition | board.StoreFailed:
+			return
+		}
+		landed.Set(true)
+	})
+	let mut stale = false
+	let _ = store.Commit(snap.Version, mine) catch {
+	case board.StalePosition:
+		stale = true
+		[]board.Event{}
+	case board.StoreFailed:
+		[]board.Event{}
+	}
+	let after = store.Snapshot() catch {
+	case board.StoreFailed:
+		return false
+	}
+	mine.Len() > 0 && theirs.Len() > 0 && landed.Get() && stale && after.Messages.Len() == snap.Messages.Len()+1
 }
 
 // ReadEvents returns all committed events for boardName with Seq > after.

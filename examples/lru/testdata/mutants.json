@@ -191,6 +191,19 @@
       "killers": [
         "examples/lru/memory:law:ParseRefusesARowThatIsNotNameAndPort"
       ]
+    },
+    {
+      "name": "lru-waiter-runs-the-lookup-too",
+      "origin": "wf10 TESTS-SMALL-TREES-1-EACH-KILL-A-ROW-OR-GO",
+      "file": "std/cache/cache.ergo",
+      "decl": "begin",
+      "from": "\t\tcase option.Some[loading] as l:\n\t\t\t(waiting{done: l.Value.done}, u)",
+      "to": "\t\tcase option.Some[loading] as l:\n\t\t\t(loader[K, V]{id: l.Value.id, done: queue.New[int](0), gone: []leaving[K, V]{}}, u)",
+      "rule": "While one task looks a name up through std's cache, the others wait for it: three tasks ask the registry once. std's law OneLookupAtOnce sees it when Go's scheduler overlaps the Gets; the explore leg runs this test over every order of one preemption (std row c1-waiter-loads-too).",
+      "killers": [
+        "examples/lru/cmd/lru:ThreeTasksShareOneLookup",
+        "std/cache:law:OneLookupAtOnce"
+      ]
     }
   ]
 }

@@ -11,7 +11,11 @@ Content-Length: 110
 Content-Type: application/json
 Content-Length: 110
 
-{"id":"dep-1","service":"web","status":"pending","total":900,"units":[{"image":"app","replicas":2,"mem":450}]}HTTP/1.1 409 Conflict
+{"id":"dep-1","service":"web","status":"pending","total":900,"units":[{"image":"app","replicas":2,"mem":450}]}HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: 112
+
+[{"id":"dep-1","service":"web","status":"pending","total":900,"units":[{"image":"app","replicas":2,"mem":450}]}]HTTP/1.1 409 Conflict
 Content-Type: application/json
 Content-Length: 54
 

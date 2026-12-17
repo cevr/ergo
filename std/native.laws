@@ -192,7 +192,7 @@ github.com/cevr/ergo/runtime/v1.OSConfigDir	os.SelfAgreesWithGo
 github.com/cevr/ergo/runtime/v1.OSExecutable	os.SelfAgreesWithGo
 os.Getwd	os.GetwdAgreesWithGo
 github.com/cevr/ergo/runtime/v1/hostfs.Statfs	os/host.StatfsHoldsBelowTheCaseFolder
-github.com/cevr/ergo/runtime/v1/hostfs.Getfsstat	os/host.StatfsHoldsBelowTheCaseFolder
+github.com/cevr/ergo/runtime/v1/hostfs.Getfsstat	os/host.DarwinMountsAgreeWithReference
 github.com/cevr/ergo/runtime/v1.TimeTruncate	time.RoundAndTruncateAgreeWithGo
 github.com/cevr/ergo/runtime/v1.TimeRound	time.RoundAndTruncateAgreeWithGo
 github.com/cevr/ergo/runtime/v1.TimeFormat	time.FormatAgreesWithGo
@@ -219,6 +219,7 @@ github.com/cevr/ergo/runtime/v1.OSNumCPU	os.NumCPUIsAtLeastOne	ergo_os_num_cpu
 github.com/cevr/ergo/runtime/v1.OSHostExecutable	os.SelfAgreesWithGo	ergo_os_executable
 os.Getpagesize	agree:hostpagesize	ergo_os_pagesize
 github.com/cevr/ergo/runtime/v1.OSHostStatfs	os/host.StatfsBytesMatchReference	ergo_os_statfs
+github.com/cevr/ergo/runtime/v1.OSHostGetfsstat	os/host.DarwinMountsAgreeWithReference	ergo_os_getfsstat
 github.com/cevr/ergo/runtime/v1.TimeHostNow	time.HostClocksMoveForward	ergo_time_host_now
 github.com/cevr/ergo/runtime/v1.TimeHostMono	time.HostClocksMoveForward	ergo_time_host_mono
 github.com/cevr/ergo/runtime/v1.OSArgs	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_os_args
@@ -479,6 +480,8 @@ github.com/cevr/ergo/runtime/v1/http.HTTPFetchLocal	http.FetchPolicyAgreesWithGo
 github.com/cevr/ergo/runtime/v1/http.HTTPFetchLocalInto	http.FetchPolicyAgreesWithGoOnTheLocalNetwork
 github.com/cevr/ergo/runtime/v1/http.HTTPFetchRemote	http.FetchRemotePolicyAndRedirectsAgreeWithGo
 github.com/cevr/ergo/runtime/v1/http.HTTPFetchRemoteInto	http.FetchRemoteIntoStreamsAndRedirectsAsGo
+github.com/cevr/ergo/runtime/v1/http.HTTPServe	http.ServeAnswersAsGoOverThePipeNetwork
+github.com/cevr/ergo/runtime/v1/http.Exchange	http.ServeAnswersAsGoOverThePipeNetwork
 github.com/cevr/ergo/runtime/v1/signal.SignalNumber	signal.SignalNumberAgreesWithGo	ergo_signal_number
 github.com/cevr/ergo/runtime/v1/signal.SignalWatch	signal.WatchIsQuietAndUnwatchOnce	ergo_signal_watch
 github.com/cevr/ergo/runtime/v1/signal.SignalUnwatch	signal.WatchIsQuietAndUnwatchOnce	ergo_signal_unwatch
@@ -508,3 +511,10 @@ github.com/cevr/ergo/runtime/v1/sql.SQLCommit	sql.HostRowsAgreeWithGoOnAScripted
 github.com/cevr/ergo/runtime/v1/sql.SQLRollback	sql.HostRowsAgreeWithGoOnAScriptedEngine
 github.com/cevr/ergo/runtime/v1/rpc.RPCNextID	rpc.NextIDCountsSequentiallyWithoutDuplicates
 github.com/cevr/ergo/runtime/v1/rpc.RPCCall	rpc.CallAgreesWithGoOnAScriptedAnswer
+github.com/cevr/ergo/runtime/v1/exec.Pipe	exec.PipeCarriesBytesAsGo
+github.com/cevr/ergo/runtime/v1/exec.ExecOpenPipe	exec.PipeCarriesBytesAsGo
+github.com/cevr/ergo/runtime/v1/exec.ExecReattachPipe	exec.PipeCarriesBytesAsGo
+syscall.Open	exec.PipeCarriesBytesAsGo	ergo_exec_pipe_sys_open
+syscall.Read	exec.PipeCarriesBytesAsGo	ergo_exec_pipe_sys_read
+syscall.Write	exec.PipeCarriesBytesAsGo	ergo_exec_pipe_sys_write
+github.com/cevr/ergo/runtime/v1.TaskLimitSteps	task.LimitStepsStopsALoopAtItsBudget	ergo_task_limit_steps

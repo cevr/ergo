@@ -2,7 +2,6 @@
 # Every excluded item carries a verifiable fact (e.g. known-reds.md row, frozen stage 0,
 # non-default tag, separate Go module, or missing cross-toolchain).
 internal/stage0/stdlib/pkgs	red at main: known-reds.md internal/stage0/stdlib/pkgs AT MAIN ed5544e37 (TestStdTraceSamplingAndLogCorrelation, TestStdTraceWideEventsEndToEnd, TestStdStrengthsTable)
-docs/research/union-repr-bench	separate Go module (docs/research/union-repr-bench/go.mod); benchmark package not in gate
 hosts/mygo	separate Go module (hosts/mygo/go.mod); desktop GUI host tested via hosts/mygo/check.sh
 hosts/mygo/drawing	separate Go module (hosts/mygo/drawing/go.mod); tested via hosts/mygo/check.sh
 hosts/mygo/drawing/internal/drawgen	separate Go module (hosts/mygo/drawing/go.mod); tested via hosts/mygo/check.sh
@@ -39,3 +38,5 @@ site/examples/refuted/dec-below-zero	intentional refutation snippet under site/e
 compiler/nativert:test-free-arm64	needs qemu-aarch64-static emulator (not installed on host) for aarch64 execution
 compiler/nativert:test-free-darwin	Darwin only: DARWIN_FREE_FLAGS -mmacosx-version-min=14.4 and io_darwin_kqueue.c (compiler/nativert/Makefile:300-312); a Linux cc builds no Mach-O program to run
 compiler/nb2/nb2laws.sh	red at main: known-reds.md sh compiler/nb2/nb2laws.sh exits 1 (api.ExitKeepsTheCode interp disagrees); timeout 600s exits 124 on merged tree
+compiler/nativert:test-fs-flags-arm64	needs qemu-aarch64-static emulator (QEMU_ARM64, compiler/nativert/Makefile; not installed on host) for aarch64 execution
+internal/experimental/irspike	frozen: stage 0 Go-route IR build path, left out of gate-full (scripts/gate/omit.go); its reds are listed in known-reds.md, not fixed

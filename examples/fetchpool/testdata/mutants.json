@@ -6,8 +6,8 @@
       "file": "examples/fetchpool/memory/fetch.ergo",
       "from": "\tsync.Modify(l.left, func(n int) (bool, int) {\n\t\tif n > 0 { (true, n - 1) } else { (false, n) }\n\t})",
       "to": "\tlet n = l.left.Get()\n\tif n > 0 {\n\t\tl.left.Set(n - 1)\n\t}\n\tn > 0",
-      "rule": "Admission takes one unit of the budget in one step; a read and a later write let two workers take the same unit. Only the explore leg (TwoWorkersShareTheBudget) finds it; the plain tests and Limiter.AdmissionSpendsOne pass it.",
-      "anchor": {"tests": ["examples:fetchpool"]}, "killers": ["examples:fetchpool"]
+      "rule": "Admission takes one unit of the budget in one step; a read and a later write let two workers take the same unit. Only the explore leg over TwoWorkersShareTheBudget (the explored file) finds it; the plain tests and Limiter.AdmissionSpendsOne pass it.",
+      "anchor": {"tests": ["examples:fetchpool"]}, "killers": ["examples/fetchpool/cmd/fetchpool:TwoWorkersShareTheBudget", "examples:fetchpool"]
     },
     {
       "name": "X-L8 read changes on a repeated lend", "origin": "X-L8 Conn contract",
@@ -28,28 +28,28 @@
       "file": "examples/fetchpool/pool/pool.ergo",
       "from": "\tfor id in ids {\n", "to": "\tfor id in ids {\n\t\tif id == 0 { continue }\n",
       "rule": "EveryConnectionClosesOnce accounts for every successful acquisition and every requested result.",
-      "anchor": {"tests": ["examples:fetchpool"]}, "killers": ["examples:fetchpool"]
+      "anchor": {"tests": ["examples/fetchpool/cmd/fetchpool:law:EveryConnectionClosesOnce"]}, "killers": ["examples/fetchpool/cmd/fetchpool:law:EveryConnectionClosesOnce"]
     },
     {
       "name": "X-L8 worker never fetches", "origin": "X-L8 composed download pipeline",
       "file": "examples/fetchpool/pool/pool.ergo",
       "from": "try reports.Push(domain.Fetch(c))", "to": "try reports.Push(domain.Queued{ID: c.Number()})",
       "rule": "EveryConnectionClosesOnce requires a terminal report, not merely a drained connection.",
-      "anchor": {"tests": ["examples:fetchpool"]}, "killers": ["examples:fetchpool"]
+      "anchor": {"tests": ["examples/fetchpool/cmd/fetchpool:law:EveryConnectionClosesOnce"]}, "killers": ["examples/fetchpool/cmd/fetchpool:law:EveryConnectionClosesOnce"]
     },
     {
       "name": "X-L8 limiter grants an extra download", "origin": "X-L8 composition root",
       "file": "examples/fetchpool/memory/fetch.ergo",
       "from": "left: sync.NewRef[int](n)", "to": "left: sync.NewRef[int](n + 1)",
       "rule": "EveryConnectionClosesOnce compares processed results to the configured admission budget.",
-      "anchor": {"tests": ["examples:fetchpool"]}, "killers": ["examples:fetchpool"]
+      "anchor": {"tests": ["examples/fetchpool/cmd/fetchpool:law:EveryConnectionClosesOnce"]}, "killers": ["examples/fetchpool/cmd/fetchpool:law:EveryConnectionClosesOnce"]
     },
     {
       "name": "X-L8 read failure becomes success", "origin": "X-L8 typed failure mapping",
       "file": "examples/fetchpool/memory/fetch.ergo",
       "from": "if c.id == 2 {", "to": "if c.id == -2 {",
       "rule": "EveryConnectionClosesOnce checks the read-failure report along with successful and offline downloads.",
-      "anchor": {"tests": ["examples:fetchpool"]}, "killers": ["examples:fetchpool"]
+      "anchor": {"tests": ["examples/fetchpool/cmd/fetchpool:law:EveryConnectionClosesOnce"]}, "killers": ["examples/fetchpool/cmd/fetchpool:law:EveryConnectionClosesOnce"]
     },
     {
       "name": "X-L8 machine start changes identity", "origin": "X-L8 download machine",

@@ -1,0 +1,2 @@
+// ergo:builtin decode
+func Decode[T wire](r Reader) T fails wired[T] needs wired[T] { try decode[T](r) } // want S108 "a builtin directive stands only on the declarations it lists"

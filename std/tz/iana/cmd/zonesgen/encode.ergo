@@ -1,6 +1,6 @@
 // The pure-Ergo encoder of std's IANA time zone copy: the zones.bin bytes
 // of runtime/tzdata/zones.bin and the zones.ergo source of std/tz/iana,
-// as scripts/tzdata/main.go's Encode, ErgoSource and Header write them.
+// byte for byte as the Go writer it replaced (scripts/tzdata) wrote them.
 //
 // EncodeZonesBin sorts the zones by name, refuses a duplicate or bad name,
 // reads every zone with tz.FromTZif, and frames each entry with a big-endian
@@ -24,8 +24,8 @@ let maxZoneData = 4294967295
 let hexDigits = "0123456789abcdef"
 
 // ergoSourceHead is the comment and opening of ErgoZonesSource's literal,
-// exactly scripts/tzdata/main.go's ErgoSource head.
-let ergoSourceHead = "// The bytes of std's own copy of the IANA time zone database: exactly the\n// file runtime/tzdata/zones.bin (scripts/tzdata writes this file and that\n// one), as a literal for the native route, which carries no Go binding. Its\n// format is the lines \"ergo-tz 1\", \"iana <release>\" and the source digest,\n// then one entry per zone, a big-endian 16-bit name length, the name, a\n// big-endian 32-bit size and the TZif bytes (runtime/tzdata/tzdata.go,\n// tz 2). std/tz/iana/native.ergo reads it; the corpus program tzianaread\n// holds its release, names and offsets to the Go route's, so a copy that is\n// not the database's bytes disagrees at the head that ships it.\nlet zones = \""
+// the comment the literal of std/tz/iana/zones.ergo opens with.
+let ergoSourceHead = "// The bytes of std's own copy of the IANA time zone database: exactly the\n// file runtime/tzdata/zones.bin (cmd/zonesgen writes this file and that\n// one), as a literal for the native route, which carries no Go binding. Its\n// format is the lines \"ergo-tz 1\", \"iana <release>\" and the source digest,\n// then one entry per zone, a big-endian 16-bit name length, the name, a\n// big-endian 32-bit size and the TZif bytes (runtime/tzdata/tzdata.go,\n// tz 2). std/tz/iana/native.ergo reads it; the corpus program tzianaread\n// holds its release, names and offsets to the Go route's, so a copy that is\n// not the database's bytes disagrees at the head that ships it.\nlet zones = \""
 
 // nameBefore orders zone names as Go's string < does: bytes compared up to
 // the shorter length, then the shorter name first.

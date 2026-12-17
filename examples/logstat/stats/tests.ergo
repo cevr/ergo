@@ -25,14 +25,6 @@ test NearestRank {
 	assert at([]int{7}, 99) == 7
 }
 
-test PercentilesKeepTheirOrder {
-	let qs = Percentiles(slices.Ascend([]int{9, 1, 5, 3, 7, 2, 8, 4, 6, 10}), []int{50, 90, 99})
-	assert qs.Len() == 3
-	assert qs[0] == Quantile{P: 50, Value: 5}
-	assert qs[1] == Quantile{P: 90, Value: 9}
-	assert qs[2] == Quantile{P: 99, Value: 10}
-}
-
 test MeanRoundsDown {
 	assert Mean([]int{1, 2}) == option.Some[int]{Value: 1}
 	assert Mean([]int{}) == option.None

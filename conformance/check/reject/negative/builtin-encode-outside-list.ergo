@@ -1,0 +1,2 @@
+// ergo:builtin encode
+func Encode[T wire](v T, w Writer) needs wired[T] { encode(v, w) } // want S108 "a builtin directive stands only on the declarations it lists"

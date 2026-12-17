@@ -24,6 +24,7 @@ int64_t ergo_sys_renameat2(int32_t olddirfd, const char *oldpath, int32_t newdir
 int64_t ergo_sys_fchmodat(int32_t dirfd, const char *path, uint32_t mode);
 int64_t ergo_sys_fchmod(int32_t fd, uint32_t mode);
 int64_t ergo_sys_fsync(int32_t fd);
+int64_t ergo_sys_fdatasync(int32_t fd);
 int64_t ergo_sys_getrandom(void *buf, size_t n, uint32_t flags);
 int64_t ergo_sys_lseek(int32_t fd, int64_t off, int32_t whence);
 int64_t ergo_sys_symlinkat(const char *target, int32_t dirfd, const char *path);
@@ -38,6 +39,7 @@ int64_t ergo_sys_unmap(void *p, size_t n);
 #if defined(__linux__) && defined(__x86_64__)
 enum {
     NR_FSYNC = 74,
+    NR_FDATASYNC = 75,
     NR_FCHMOD = 91,
     NR_MKDIRAT = 258,
     NR_UNLINKAT = 263,
@@ -63,6 +65,7 @@ enum {
 #elif defined(__linux__) && defined(__aarch64__)
 enum {
     NR_FSYNC = 82,
+    NR_FDATASYNC = 83,
     NR_FCHMOD = 52,
     NR_MKDIRAT = 34,
     NR_UNLINKAT = 35,
@@ -139,6 +142,10 @@ int64_t ergo_sys_fchmod(int32_t fd, uint32_t mode) {
 
 int64_t ergo_sys_fsync(int32_t fd) {
     return ergo_sys_call6(NR_FSYNC, fd, 0, 0, 0, 0, 0);
+}
+
+int64_t ergo_sys_fdatasync(int32_t fd) {
+    return ergo_sys_call6(NR_FDATASYNC, fd, 0, 0, 0, 0, 0);
 }
 
 int64_t ergo_sys_getrandom(void *buf, size_t n, uint32_t flags) {

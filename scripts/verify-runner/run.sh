@@ -14,10 +14,10 @@
 # Everything stays under ~/.cache/ergo-verify: a mirror of origin (mirror.git, fetched from GitHub), a fresh
 # shared clone of it at the hash per run (src/), Go caches, scratch. A run executes every step of STEPS (default:
 # bin/steps.txt, which trigger.sh installs, else the hash's scripts/verify-runner/steps.txt) in its own systemd scope with the step's memory
-# bound and timeout, tracked files restored before each. A step line "@tests PKG TIMEOUT MEMORY" becomes one step per
-# test of PKG ("PKG:TestName"), run from the test binary SCRATCH/tests/<pkg>.test that an earlier step builds. A step
-# line "@when PATHS NAME TIMEOUT MEMORY COMMAND" runs only when a file under one of PATHS (comma-separated) changed
-# since the last verified main, or no main was verified yet; else its result is "skipped", never green.
+# bound and timeout, tracked files restored before each, with SCRATCH, HASH and BASE (the last verified main when the
+# mirror holds it, else empty) set. A step line "@when PATHS NAME TIMEOUT MEMORY COMMAND" runs only when a file under
+# one of PATHS (comma-separated) changed since the last verified main, or no main was verified yet; else its result
+# is "skipped", never green. The runner itself calls no Go: steps.txt says where the Go oracle still runs.
 #
 # out/NAME: steps.txt ("STATUS SECONDSs NAME COMMAND"; STATUS the exit code, "void" for a step a void.txt
 # row names at a hash that lacks the row's fix, or "skipped" for a @when step whose inputs did not change),
@@ -66,6 +66,13 @@ voidwhy() {
 	return 1
 }
 
+# lastmain: the last verified main, when it is a hash other than $H that the checkout holds; else nothing.
+lastmain() {
+	last=$(cat "$V/last-verified" 2>/dev/null) || return 0
+	ishash "$last" && [ "$last" != "$H" ] && git -C "$SRC" cat-file -e "$last^{commit}" 2>/dev/null && echo "$last"
+	return 0
+}
+
 # unchanged PATHS: say why a "@when PATHS" step is skipped at $H: no file under any of PATHS (comma-separated)
 # changed since the last verified main. Fails (the step runs) when no main was verified yet, that main is not in
 # the mirror, or a path changed.
@@ -86,7 +93,7 @@ step() {
 	echo "$(stamp) $name: $cmd" > "$log"
 	git -C "$SRC" checkout -q -f --detach "$H" >> "$log" 2>&1
 	STEP="${ERGO_VERIFY_STEP_PREFIX:-ergo-verify-step}-$$-$n-$(date +%s%N)"
-	(cd "$dir" && SCRATCH="$SCR" HASH="$H" exec sh "$BOUND" run -n "$STEP" "$mem" -- \
+	(cd "$dir" && SCRATCH="$SCR" HASH="$H" BASE="$(lastmain)" exec sh "$BOUND" run -n "$STEP" "$mem" -- \
 		nice -n "${ERGO_VERIFY_NICE:-10}" timeout -k 30 "$tmo" sh -c "$cmd") < /dev/null >> "$log" 2>&1 &
 	# wait returns at once on a trapped signal, so a stopped runner cuts the run here.
 	wait $!
@@ -169,19 +176,6 @@ run_hash() {
 	while IFS= read -r line <&3; do
 		case "$line" in '' | '#'*) continue ;; esac
 		set -f; set -- $line; set +f
-		if [ "$1" = @tests ]; then
-			pkg=$2 ttmo=$3 tmem=$4 bin="$SCR/tests/$(echo "$2" | tr -c 'A-Za-z0-9\n' '_').test"
-			if [ ! -x "$bin" ]; then
-				i=$(( i + 1 ))
-				step "$(printf %03d $i)" "$pkg:build" 1800 8G "go test -c -o '$bin' $pkg"
-			fi
-			for t in $(cd "$SRC/$pkg" && "$bin" -test.list '.*' 2>/dev/null | grep '^Test'); do
-				i=$(( i + 1 ))
-				step "$(printf %03d $i)" "$pkg:$t" "$ttmo" "$tmem" \
-					"ERGO_TEST_CLI=$SRC/bin/ergo ERGO_TEST_SELF_CLI=$SCR/ergo-self '$bin' -test.count=1 -test.timeout ${ttmo}s -test.v -test.run '^$t\$'" "$SRC/$pkg"
-			done
-			continue
-		fi
 		i=$(( i + 1 ))
 		if [ "$1" = @when ]; then
 			paths=$2

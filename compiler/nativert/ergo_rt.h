@@ -304,6 +304,7 @@ extern const ErgoTypeDesc ergo_desc_int64;
 extern const ErgoTypeDesc ergo_desc_uint8;
 extern const ErgoTypeDesc ergo_desc_bool;
 extern const ErgoTypeDesc ergo_desc_float64;
+extern const ErgoTypeDesc ergo_desc_float32;
 extern const ErgoTypeDesc ergo_desc_string;
 
 /* Drops, dups and shares the counted words of the value at v of type d
@@ -314,6 +315,29 @@ void ergo_desc_dup(const ErgoTypeDesc *d, void *v);
 uint32_t ergo_desc_share(const ErgoTypeDesc *d, void *v);
 uint64_t ergo_desc_hash(const ErgoTypeDesc *d, const void *v, uint64_t seed);
 bool ergo_desc_equal(const ErgoTypeDesc *d, const void *a, const void *b);
+
+/* ui.GroupArgs (ergo_slots.c): the columnar typed-slot handle. Slots
+   are sequential 0-based ids with LIFO reuse; Put borrows its value (the
+   handle dups what it keeps) and returns the slot id, Same compares in
+   place, Set overwrites in place or across types, Has tests the slot's
+   type, At gives a dup'd copy or zeroes out on mismatch, Free releases
+   a slot, Held counts the live slots and DropPayload is the handle
+   cell's drop. A handle is single-task. */
+void *ergo_slots_new(void);
+int64_t ergo_slots_put(void *h, const ErgoTypeDesc *desc, const void *v);
+bool ergo_slots_same(void *h, const ErgoTypeDesc *desc, int64_t slot, const void *v);
+void ergo_slots_set(void *h, const ErgoTypeDesc *desc, int64_t slot, const void *v);
+bool ergo_slots_has(void *h, const ErgoTypeDesc *desc, int64_t slot);
+void ergo_slots_at(void *out, void *h, const ErgoTypeDesc *desc, int64_t slot);
+void ergo_slots_free(void *h, int64_t slot);
+int64_t ergo_slots_held(void *h);
+void ergo_slots_drop_payload(void *h);
+
+/* ui's step trace (ergo_slots.c): ergo_ui_traced reports whether
+   ERGO_TRACE is set (read once); ergo_ui_trace_step writes one JSONL
+   step line to it when traced. */
+bool ergo_ui_traced(void);
+void ergo_ui_trace_step(ErgoStr line);
 
 /* sync.Ref[T] (ergo_ref.c): a shared cell of one T, known by its
    descriptor. T crosses by address: init and v are borrowed (the cell
@@ -500,13 +524,21 @@ void ergo_set_stop(void *h);
 int64_t ergo_set_len(void *h);
 void ergo_set_drop_payload(void *h);
 /* std/task's Task (ergo_task.c): Go runs body inline and keeps its end;
-   exit writes (int, E) at out: 0 done (E's words zero), or 1 and the
-   failure at e_off;
+   exit writes (int, E) at out: 0 done (E's words zero), 1 and the
+   failure at e_off, or a status a fiber ended with (4, OverSteps, set by
+   ergo_task_set_status) with E's words zero;
    value moves the value (of descriptor t) out. */
 void *ergo_task_go(void *body, const ErgoTypeDesc *t, const ErgoTypeDesc *e, uint64_t tags, int64_t poff);
 void ergo_task_exit(void *out, void *h, uint64_t e_off);
 void ergo_task_value(void *out, void *h);
 void ergo_task_drop_payload(void *h);
+/* std/task's LimitSteps on the running task: a step budget of n more
+   unmasked reductions from this call (a nonpositive n, or one outside a
+   fiber and an active actor context, does nothing). */
+void ergo_task_limit_steps(int64_t n);
+/* Marks a task whose fiber ended with that status instead of its body's
+   tag: exitOf reports status and drops nothing uninitialized. */
+void ergo_task_set_status(void *h, int64_t status);
 /* The parts of Go (ergo_task.c): the cell of a task of value t and
    failure e, the body run into it (its tag and value or failure), and the
    cell's fiber word, which a task on a fiber holds until it is joined. */
@@ -563,6 +595,10 @@ void ergo_exit_enter(void);
 void ergo_on_exit(void *body);
 void ergo_exit_leave(void);
 void ergo_exit_unwind(void);
+/* Unwinds x's actions, innermost first: ergo_exit_unwind on the running
+   task's stack, or a task fiber's stack whose fiber ended without running
+   its own unwind (ergo_task_join on OverSteps). */
+void ergo_exit_unwind_of(ErgoExits *x);
 _Noreturn void ergo_exit_defect(const uint8_t *text, int64_t n);
 int ergo_exit_unwinding(void);
 /* A failed assert (compiler/nb2/fromcheck assertStmt): the run ends as the

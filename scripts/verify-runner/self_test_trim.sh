@@ -1,5 +1,5 @@
 #!/bin/sh
-# self_test_trim.sh: the self-test of "sh run.sh trim", run by TestSelfTests (main_test.go) in POSIX sh on a box
+# self_test_trim.sh: the self-test of "sh run.sh trim", run by "sh run.sh --self-test" in POSIX sh on a box
 # without Go or the Go test binary. The four subcases are those of the old Go test TestTrimBoundsTheRunnersCaches:
 # every child of tmp/ goes (a read-only tree too) while a gocache under its cap stays, a gocache over its cap is
 # cleaned, nothing goes while another live runner holds runner.lock, and a home that is not an absolute path below

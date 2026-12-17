@@ -1340,12 +1340,12 @@ ratchet_make() {
   rm -f "$old"
 }
 
-# prebuilt_inputs prints, one per line, what scripts/nativert-prebuilt reads
+# prebuilt_inputs prints, one per line, what compiler/nativert/prebuilt.sh reads
 # at commit $1: its own source, compiler/nativert/nativert.ergo (whose
 # FreestandingFlags() are its flags) and the headers and units that
 # nativert.ergo's Headers() and Freestanding() name.
 prebuilt_inputs() {
-  echo scripts/nativert-prebuilt/main.go
+  echo compiler/nativert/prebuilt.sh
   echo compiler/nativert/nativert.ergo
   git show "$1:compiler/nativert/nativert.ergo" 2>/dev/null | awk '
     /^func (Headers|Freestanding)\(\) \[\]Source/ { on = 1; next }
@@ -1377,8 +1377,8 @@ prebuilt_make() {
     echo "PREBUILT FAILED: LAND_PREBUILT=check (this host does not make the prebuilt runtime) and its inputs changed: $ch"
     failed 1
   fi
-  tool go run ./scripts/nativert-prebuilt
-  tool go run ./scripts/nativert-prebuilt -check
+  tool sh compiler/nativert/prebuilt.sh
+  tool sh compiler/nativert/prebuilt.sh --check
 }
 
 # changed_for TARGET asks scripts/land/changed (go list -deps closure matching

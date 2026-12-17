@@ -38,11 +38,13 @@ typedef struct ErgoFiber ErgoFiber;
 __attribute__((weak)) ErgoFiber *ergo_fiber_self(void);
 __attribute__((weak)) void ergo_park(void);
 __attribute__((weak)) void ergo_wake(ErgoFiber *f);
+__attribute__((weak)) bool ergo_fiber_stopping(void);
 
 /* A waiting Push or Pop, on its fiber's stack. val is the Push's value
    (borrowed: the caller's until it is taken) or the Pop's slot (o +
-   t_off). state: Q_WAITING, Q_TAKEN (the value moved), Q_CLOSED (End). */
-enum { Q_WAITING = 0, Q_TAKEN = 1, Q_CLOSED = 2 };
+   t_off). state: Q_WAITING, Q_TAKEN (the value moved), Q_CLOSED (End),
+   Q_STOPPED (the waiter was stopped and unlinked before either). */
+enum { Q_WAITING = 0, Q_TAKEN = 1, Q_CLOSED = 2, Q_STOPPED = 3 };
 
 typedef struct QWaiter {
     ErgoFiber *fiber;
@@ -188,6 +190,25 @@ static QWaiter *q_delist(QWaiter **head, QWaiter **tail) {
     return w;
 }
 
+/* Removes w from list (head, tail) while q->lock is held: a waiter
+   stopped while parked leaves its stack node out of the list before its
+   frame returns, so no later Push, Pop or End touches that stack. */
+static void q_unlink(QWaiter **head, QWaiter **tail, QWaiter *w) {
+    QWaiter *prev = NULL;
+    QWaiter **pp = head;
+    while (*pp != NULL) {
+        if (*pp == w) {
+            *pp = w->next;
+            if (*tail == w) {
+                *tail = prev;
+            }
+            return;
+        }
+        prev = *pp;
+        pp = &(*pp)->next;
+    }
+}
+
 /* Ends w's wait with state; the lock is held. */
 static void q_release(QWaiter *w, uint32_t state) {
     w->state = state;
@@ -202,6 +223,11 @@ static void q_release(QWaiter *w, uint32_t state) {
 __attribute__((noinline)) static uint32_t q_wait(ErgoQueue *q, QWaiter **head, QWaiter **tail, QWaiter *w) {
     q_enlist(head, tail, w);
     while (w->state == Q_WAITING) {
+        if (ergo_fiber_stopping != NULL && ergo_fiber_stopping()) {
+            q_unlink(head, tail, w);
+            w->state = Q_STOPPED;
+            break;
+        }
         ergo_unlock(&q->lock);
         ergo_park();
         ergo_lock(&q->lock);
