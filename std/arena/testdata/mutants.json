@@ -1,0 +1,261 @@
+{
+  "about": "Mutants of std arena, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "arena-free-slot-readable-by-foreign-ref",
+      "origin": "wf10 S-arena r2 F4; OFF-GO-STD-ROWS-ARENA",
+      "file": "std/arena/arena.ergo",
+      "from": "\ts.gen = s.gen + 1\n",
+      "to": "",
+      "rule": "A free slot cannot expose cleared host storage, including through a Ref minted by another store with that generation: Put makes a slot's generation odd, so no Ref's generation equals a free slot's (OPT9, generation parity).",
+      "killers": [
+        "std/arena:law:FreeSlotNamesNothing"
+      ],
+      "anchor": {
+        "tests": [
+          "std/arena:law:FreeSlotNamesNothing"
+        ]
+      }
+    },
+    {
+      "name": "arena-free-skips-take",
+      "origin": "wf10 S-arena r2 F4; OFF-GO-STD-ROWS-ARENA",
+      "file": "std/arena/arena.ergo",
+      "from": "let v = takeValue(&s.value)",
+      "to": "let v = s.value.Value",
+      "rule": "Free removes the value through the private clearing storage boundary.",
+      "killers": [
+        "std/arena:law:FreeClearsStorage"
+      ],
+      "anchor": {
+        "tests": [
+          "std/arena:law:FreeClearsStorage"
+        ]
+      }
+    },
+    {
+      "name": "arena-free-keeps-generation",
+      "origin": "wf10 S-arena r1; OFF-GO-STD-ROWS-ARENA",
+      "file": "std/arena/arena.ergo",
+      "from": "vacate(&a.slots[r.index], r.gen+1, free)",
+      "to": "vacate(&a.slots[r.index], r.gen, free)",
+      "rule": "Free advances the slot's generation, so a Ref kept after Free is stale.",
+      "killers": [
+        "std/arena:law:FreeThenStale"
+      ],
+      "anchor": {
+        "tests": [
+          "std/arena:law:FreeThenStale"
+        ]
+      }
+    },
+    {
+      "name": "arena-has-ignores-generation",
+      "origin": "wf10 S-arena r1; OFF-GO-STD-ROWS-ARENA",
+      "file": "std/arena/arena.ergo",
+      "from": "r.index < slots.Len() && slots[r.index].gen == r.gen",
+      "to": "r.index < slots.Len()",
+      "rule": "A Ref names a value only when its generation is its slot's.",
+      "killers": [
+        "std/arena:law:FreeThenStale"
+      ],
+      "anchor": {
+        "tests": [
+          "std/arena:law:FreeThenStale"
+        ]
+      }
+    },
+    {
+      "name": "arena-has-no-lower-bound",
+      "origin": "wf10 S-arena r1; OFF-GO-STD-ROWS-ARENA",
+      "file": "std/arena/arena.ergo",
+      "from": "r.index >= 0 && r.index < slots.Len()",
+      "to": "r.index < slots.Len()",
+      "rule": "Null (index -1) names no value: Has is false and the operations fail with Stale, never a defect.",
+      "killers": [
+        "std/arena:law:NullIsStale"
+      ],
+      "anchor": {
+        "tests": [
+          "std/arena:law:NullIsStale"
+        ]
+      }
+    },
+    {
+      "name": "arena-put-never-reuses",
+      "origin": "wf10 S-arena r1; OFF-GO-STD-ROWS-ARENA",
+      "file": "std/arena/arena.ergo",
+      "from": "\tif at == -1 {\n",
+      "to": "\tif true {\n",
+      "rule": "Put reuses a freed slot before it grows the store (Cap does not grow).",
+      "killers": [
+        "std/arena:law:ReuseNeverAliases"
+      ],
+      "anchor": {
+        "tests": [
+          "std/arena:law:ReuseNeverAliases"
+        ]
+      }
+    },
+    {
+      "name": "arena-free-drops-free-list",
+      "origin": "wf10 S-arena r1; OFF-GO-STD-ROWS-ARENA",
+      "file": "std/arena/arena.ergo",
+      "from": "\ta.free = r.index\n",
+      "to": "",
+      "rule": "Free puts the slot on the free list.",
+      "killers": [
+        "std/arena:law:ReuseNeverAliases"
+      ],
+      "anchor": {
+        "tests": [
+          "std/arena:law:ReuseNeverAliases"
+        ]
+      }
+    },
+    {
+      "name": "arena-put-keeps-free-head",
+      "origin": "wf10 S-arena r1; OFF-GO-STD-ROWS-ARENA",
+      "file": "std/arena/arena.ergo",
+      "from": "\ta.free = reuse(&a.slots[at], v)\n",
+      "to": "\tlet _ = reuse(&a.slots[at], v)\n",
+      "rule": "Put takes the reused slot off the free list, so two Puts never share a slot.",
+      "killers": [
+        "std/arena:law:ModelAgrees"
+      ],
+      "anchor": {
+        "tests": [
+          "std/arena:law:ModelAgrees"
+        ]
+      }
+    },
+    {
+      "name": "arena-reuse-old-generation",
+      "origin": "wf10 S-arena r1; OFF-GO-STD-ROWS-ARENA",
+      "file": "std/arena/arena.ergo",
+      "from": "Ref[T]{index: at, gen: a.slots[at].gen}",
+      "to": "Ref[T]{index: at, gen: a.slots[at].gen - 1}",
+      "rule": "A reused slot's Ref has the new generation, never one an earlier Ref has.",
+      "killers": [
+        "std/arena:law:ReuseNeverAliases"
+      ],
+      "anchor": {
+        "tests": [
+          "std/arena:law:ReuseNeverAliases"
+        ]
+      }
+    },
+    {
+      "name": "arena-free-keeps-live",
+      "origin": "wf10 S-arena r1; OFF-GO-STD-ROWS-ARENA",
+      "file": "std/arena/arena.ergo",
+      "from": "\ta.live = a.live - 1\n",
+      "to": "",
+      "rule": "Len counts the values: Free takes one away.",
+      "killers": [
+        "std/arena:law:FreeThenStale"
+      ],
+      "anchor": {
+        "tests": [
+          "std/arena:law:FreeThenStale"
+        ]
+      }
+    },
+    {
+      "name": "arena-free-returns-new",
+      "origin": "wf10 S-arena r1; OFF-GO-STD-ROWS-ARENA",
+      "file": "std/arena/arena.ergo",
+      "from": "let v = vacate(&a.slots[r.index],",
+      "to": "let v = vacate(&a.slots[0],",
+      "rule": "Free returns the value it removes.",
+      "killers": [
+        "std/arena:law:FreeThenStale"
+      ],
+      "anchor": {
+        "tests": [
+          "std/arena:law:FreeThenStale"
+        ]
+      }
+    },
+    {
+      "name": "arena-set-skips-check",
+      "origin": "wf10 S-arena r1; OFF-GO-STD-ROWS-ARENA",
+      "file": "std/arena/arena.ergo",
+      "from": "func Set[T](a mut Of[T], r Ref[T], v T) fails Stale {\n\tif !live(a.slots, r) {\n\t\treturn Stale\n\t}\n",
+      "to": "func Set[T](a mut Of[T], r Ref[T], v T) fails Stale {\n\tif r.index < 0 {\n\t\treturn Stale\n\t}\n",
+      "rule": "Set on a stale Ref fails with Stale and writes nothing, also into a reused slot.",
+      "killers": [
+        "std/arena:law:FreeThenStale"
+      ],
+      "anchor": {
+        "tests": [
+          "std/arena:law:FreeThenStale"
+        ]
+      }
+    },
+    {
+      "name": "arena-update-skips-check",
+      "origin": "wf10 S-arena r1; OFF-GO-STD-ROWS-ARENA",
+      "file": "std/arena/arena.ergo",
+      "from": "func Update[T](a mut Of[T], r Ref[T], f func(v mut T)) fails Stale {\n\tif !live(a.slots, r) {\n\t\treturn Stale\n\t}\n",
+      "to": "func Update[T](a mut Of[T], r Ref[T], f func(v mut T)) fails Stale {\n\tif r.index < 0 {\n\t\treturn Stale\n\t}\n",
+      "rule": "Update on a stale Ref fails with Stale and does not call its function.",
+      "killers": [
+        "std/arena:law:FreeThenStale"
+      ],
+      "anchor": {
+        "tests": [
+          "std/arena:law:FreeThenStale"
+        ]
+      }
+    },
+    {
+      "name": "arena-update-copies",
+      "origin": "wf10 S-arena r1; OFF-GO-STD-ROWS-ARENA",
+      "file": "std/arena/arena.ergo",
+      "from": "\tf(&a.slots[r.index].value.Value)\n",
+      "to": "\tlet mut v = a.slots[r.index].value.Value\n\tf(&v)\n",
+      "rule": "Update changes the stored value in place.",
+      "killers": [
+        "std/arena:law:ModelAgrees"
+      ],
+      "anchor": {
+        "tests": [
+          "std/arena:law:ModelAgrees"
+        ]
+      }
+    },
+    {
+      "name": "arena-get-skips-check",
+      "origin": "wf10 S-arena r1; OFF-GO-STD-ROWS-ARENA",
+      "file": "std/arena/arena.ergo",
+      "from": "func Get[T](a mut Of[T], r Ref[T]) T fails Stale {\n\tif !live(a.slots, r) {\n\t\treturn Stale\n\t}\n",
+      "to": "func Get[T](a mut Of[T], r Ref[T]) T fails Stale {\n\tif r.index < 0 {\n\t\treturn Stale\n\t}\n",
+      "rule": "Get on a stale Ref fails with Stale, also after the slot is reused.",
+      "killers": [
+        "std/arena:law:FreeThenStale"
+      ],
+      "anchor": {
+        "tests": [
+          "std/arena:law:FreeThenStale"
+        ]
+      }
+    },
+    {
+      "name": "arena-free-skips-check",
+      "origin": "wf10 S-arena r1; OFF-GO-STD-ROWS-ARENA",
+      "file": "std/arena/arena.ergo",
+      "from": "func Free[T](a mut Of[T], r Ref[T]) T fails Stale {\n\tif !live(a.slots, r) {\n\t\treturn Stale\n\t}\n",
+      "to": "func Free[T](a mut Of[T], r Ref[T]) T fails Stale {\n\tif r.index < 0 {\n\t\treturn Stale\n\t}\n",
+      "rule": "Free of a stale Ref fails with Stale and changes nothing: a double Free never frees a reused slot.",
+      "killers": [
+        "std/arena:law:FreeThenStale"
+      ],
+      "anchor": {
+        "tests": [
+          "std/arena:law:FreeThenStale"
+        ]
+      }
+    }
+  ]
+}
