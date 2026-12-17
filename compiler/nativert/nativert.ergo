@@ -161,9 +161,6 @@ func Freestanding() []Source {
 func DarwinAbsent() []string {
 	[]string{
 		"ergo_mem.c",
-		"ergo_slots.c",
-		"actor.c",
-		"sup.c",
 	}
 }
 
