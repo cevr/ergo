@@ -328,6 +328,16 @@
       "to": "\tlet outcome = gen.Check(gen.Config{..cfg, Shrinks: 0}, body)",
       "rule": "FirstDivergence shrinks the failing tape with cfg.Shrinks: forcing 0 reports the unshrunk acts, a tape gen.Shrink still shortens.",
       "killers": ["std/testing:law:FirstDivergenceIsShrunkAndReplays"]
+    },
+    {
+      "name": "testing-first-transport-reports-unshrunk",
+      "origin": "wf10 MODEL-LAWS-PRINT-SHRUNK-ACTS-AND-REPLAY-P3 r1",
+      "file": "std/testing/api_explore.ergo",
+      "decl": "apiExploreFirstRunOf",
+      "from": "\tlet outcome = gen.Check(cfg, body)",
+      "to": "\tlet outcome = gen.Check(gen.Config{..cfg, Shrinks: 0}, body)",
+      "rule": "FirstTransportDivergence shrinks the failing tape with cfg.Shrinks: forcing 0 reports the unshrunk calls, which reach the dropping call after other calls.",
+      "killers": ["std/testing:law:FirstTransportDivergenceIsShrunk"]
     }
   ]
 }

@@ -455,7 +455,7 @@ func tdEmitHashField[E objfmt.Emitter](c mut Ctx, e mut E, fTy int, off int, box
 	}
 	let fDesc = try TypeDescSym(c, fTy)
 	let fp = c.regs.frame
-	let hashSym = rtSym(c, "ergo_desc_hash")
+	let hashSym = c.Obj.EnsureUndefSym("ergo_desc_hash")
 	if boxed {
 		let zBuf = ensureZeroBuf(c, ft.Size)
 		let nonNull = e.Label()
@@ -527,8 +527,8 @@ func tdEmitHashFnIn[E objfmt.Emitter](c mut Ctx, a mut E, ty int, hex string) ui
 			try tdEmitHashField(c, a, f.T, f.Off, mir.Boxed(c.P.Types, ty, j))
 		}
 	} else if lt.Kind == mir.KUnion {
-		let u8Desc = rtSym(c, "ergo_desc_uint8")
-		let hashSym = rtSym(c, "ergo_desc_hash")
+		let u8Desc = c.Obj.EnsureUndefSym("ergo_desc_uint8")
+		let hashSym = c.Obj.EnsureUndefSym("ergo_desc_hash")
 		a.AddrSym(c.regs.args[0], u8Desc, uint64(0))
 		a.Load(c.regs.args[1], fp, -8, 8, false)
 		a.Load(c.regs.args[2], fp, -16, 8, false)
@@ -585,7 +585,7 @@ func tdEmitEqField[E objfmt.Emitter](c mut Ctx, e mut E, fTy int, off int, boxed
 		e.AddrSym(c.regs.args[2], zBuf, uint64(0))
 		e.Place(bNonNull)
 		e.AddrSym(c.regs.args[0], fDesc, uint64(0))
-		e.Call(rtSym(c, "ergo_desc_equal"))
+		e.Call(c.Obj.EnsureUndefSym("ergo_desc_equal"))
 		e.CompareImm(c.regs.rets[0], 0)
 		e.JumpIf(objfmt.CondEq, retFalse)
 		e.Place(eqDone)
@@ -621,7 +621,7 @@ func tdEmitEqField[E objfmt.Emitter](c mut Ctx, e mut E, fTy int, off int, boxed
 		e.ArithImm(objfmt.ArithAdd, c.regs.args[1], off)
 		e.ArithImm(objfmt.ArithAdd, c.regs.args[2], off)
 	}
-	e.Call(rtSym(c, "ergo_desc_equal"))
+	e.Call(c.Obj.EnsureUndefSym("ergo_desc_equal"))
 	e.CompareImm(c.regs.rets[0], 0)
 	e.JumpIf(objfmt.CondEq, retFalse)
 }

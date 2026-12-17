@@ -83,6 +83,23 @@ func CountStep(m mut ModelEmitter, off int, trap uint32) {
 	}
 }
 
+// LoadThreadTSD records the darwin/arm64 form of LoadThread (the
+// block word through the pthread TSD slot sym names); Run refuses it
+// as NotRun, as it does LoadThread.
+func LoadThreadTSD(m mut ModelEmitter, dst uint8, off int, sym uint32) {
+	if m.ok("LoadThreadTSD", "dst", dst) && m.fits("LoadThreadTSD", "off", off) {
+		m.put(kLoadThreadTSD, off, dst, noReg, uint64(sym))
+	}
+}
+
+// CountStepTSD records the darwin/arm64 form of CountStep; Run refuses
+// it as NotRun, as it does CountStep.
+func CountStepTSD(m mut ModelEmitter, off int, sym uint32, trap uint32) {
+	if m.fits("CountStepTSD", "off", off) {
+		m.put(kCountStepTSD, off, noReg, noReg, uint64(trap))
+	}
+}
+
 func Store(m mut ModelEmitter, src uint8, base uint8, disp int, width int) {
 	if m.ok("Store", "src", src) && m.ok("Store", "base", base) && m.fits("Store", "disp", disp) && m.width("Store", width) {
 		m.putMem(kStore, src, base, noReg, disp, width, false)

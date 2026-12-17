@@ -7,7 +7,8 @@ import strings
 // (docs/tooling.md, Downstream check).
 let pinsFile = "downstream/pins"
 
-// PinError reports a malformed pin table or an unknown selected pin.
+// PinError reports a malformed pin table, an unknown selected pin or a
+// pin's tree whose legs cannot be read.
 type PinError {
 	Message string,
 }

@@ -2168,3 +2168,55 @@ void ergo_actor_unlink(ErgoActorLink *l) {
     atomic_store_explicit(&l->unlinked, 1u, memory_order_release);
     link_put(l);
 }
+
+/* actor.Actor's handle on the native route (std/native.externs: the t row
+   runtime/v1.Actor, kind actor; docs/specs/native-backend/actor-rows.md,
+   rows 2, 2a, 2d and 3). A handle is a counted cell whose payload starts
+   with its drop routine (ergo_handle_drop) and holds one reference to the
+   actor: copies of the handle share the cell, and its last drop releases
+   the actor (ergo_actor_release). */
+typedef struct ActorHandle {
+    ErgoDropFn drop;
+    ErgoActor *actor;
+} ActorHandle;
+
+enum { ACTOR_HANDLE_TAG = 0x414354u };
+
+static void actor_handle_drop(void *p) { ergo_actor_release(((ActorHandle *)p)->actor); }
+
+static ErgoActor *actor_of_handle(void *h) { return ((ActorHandle *)h)->actor; }
+
+/* start (MachineSupervise): an actor of the machine site's spec with the
+   first state's words, supervised when the site restarts (decide_ctx is
+   then decide's environment, spec->decide its trampoline), as its handle. */
+void *ergo_actor_h_start(const ErgoActorSpec *spec, uint64_t s0, uint64_t s1, void *decide_ctx) {
+    ActorHandle *h = (ActorHandle *)ergo_rc_alloc(sizeof(ActorHandle), ACTOR_HANDLE_TAG, ERGO_RC_FLAG_SHARED);
+    h->drop = actor_handle_drop;
+    h->actor = decide_ctx != NULL ? ergo_actor_supervise(spec, s0, s1, decide_ctx) : ergo_actor_spawn(spec, s0, s1);
+    return h;
+}
+
+/* a.Send(e): ERGO_SEND_OK once msg is queued, ERGO_SEND_STOPPED when the
+   actor ended or its stop was asked (msg is then the caller's to drop). */
+uint32_t ergo_actor_h_send(void *h, void *msg) { return ergo_actor_send(actor_of_handle(h), msg); }
+
+/* a.Stop(): closes admission, asks the end and parks until it: OK, or
+   ERGO_SEND_FAILED with *failure the step failure that ended the actor
+   (Go's Actor.Stop result). */
+uint32_t ergo_actor_h_stop(void *h, void **failure) {
+    ErgoActor *a = actor_of_handle(h);
+    ergo_actor_stop(a);
+    *failure = NULL;
+    if (ergo_actor_wait(a, failure) == ERGO_EXIT_FAILED) {
+        return ERGO_SEND_FAILED;
+    }
+    *failure = NULL;
+    return ERGO_SEND_OK;
+}
+
+/* halt(a) (ActorHalt): Stop without its result. */
+void ergo_actor_h_halt(void *h) {
+    ErgoActor *a = actor_of_handle(h);
+    ergo_actor_stop(a);
+    (void)ergo_actor_wait(a, NULL);
+}

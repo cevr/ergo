@@ -73,6 +73,12 @@ func compilerMapKeys(dir string) ([]string, error) {
 		}
 		f, err := syntax.Parse(string(src))
 		if err != nil {
+			// A fixture under testdata/ may be written in a form stage 0
+			// refuses (a case of the self-hosted parser or checker). It is
+			// no data of the compiler, so it is not read.
+			if strings.Contains(filepath.ToSlash(path), "/testdata/") {
+				return nil
+			}
 			return fmt.Errorf("%s: %v", path, err)
 		}
 		folder := filepath.Dir(path)

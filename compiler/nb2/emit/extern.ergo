@@ -29,28 +29,16 @@ type CRes = NoResult{} | InRegs{D int} | InFloat{D int} | InParts{D int, Sse []b
 let floatRegs = 8
 
 // rtSym is the symbol of the C function name, undefined in the object
-// until the link resolves it (compiler/nativert's entries start "ergo_"),
-// named as c.target's C compiler names it (cSymName).
+// until the link resolves it (compiler/nativert's entries start "ergo_").
 func rtSym(c mut Ctx, name string) uint32 {
 	match c.rtSyms.Get(name) {
 	case option.Some as s:
 		return s.Value
 	case option.None:
 	}
-	let sym = c.Obj.EnsureUndefSym(cSymName(c.target, name))
+	let sym = c.Obj.EnsureUndefSym(name)
 	c.rtSyms = c.rtSyms.Put(name, sym)
 	sym
-}
-
-// cSymName is the object symbol of C function name on t: Mach-O prefixes
-// every C name with "_" (Apple clang's _ergo_rc_alloc), ELF keeps it.
-func cSymName(t Target, name string) string {
-	match t {
-	case DarwinArm64:
-		if strings.HasPrefix(name, "_") { name } else { "_" + name }
-	case LinuxAmd64, LinuxArm64:
-		name
-	}
 }
 
 // cAbi is what the C calling convention of an architecture decides

@@ -6,8 +6,8 @@
       "origin": "wf10 U-H-LEDGER-OBS-NATIVE",
       "file": "compiler/obs/native/native.ergo",
       "decl": "Record",
-      "from": "if info.Dir { try build(n, path, abs, cwd) } else { try given(n, path, abs) }",
-      "to": "if !info.Dir { try build(n, path, abs, cwd) } else { try given(n, path, abs) }",
+      "from": "if info.Dir { try n.build(path, abs, cwd) } else { try n.given(path, abs) }",
+      "to": "if !info.Dir { try n.build(path, abs, cwd) } else { try n.given(path, abs) }",
       "rule": "A folder is built on the native route and a file is run as given, never the other way.",
       "anchor": {
         "tests": [

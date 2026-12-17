@@ -29,8 +29,7 @@ type NotEmitted { Func string, Op string, Why string }
 // filled by Program.Inits before the entry); it is empty when the slots
 // could not be placed, and an op on a global then refuses. arch is the
 // target: a helper emitted as an object function of its own takes the
-// assembler of arch. target is the platform, which names the C symbols
-// (cSymName); newCtx starts at LinuxAmd64.
+// assembler of arch.
 type Ctx {
 	P           mir.Program,
 	Obj         objfmt.Object,
@@ -53,7 +52,7 @@ type Ctx {
 	steps       bool,   // q12: back-edges and non-leaf prologues count reductions (the program spawns)
 	placed      []bool, // the function's labels placed so far: a jump to one is a back-edge
 	arch        objfmt.Arch,
-	target      Target,
+	target      Target, // the build target: darwin/arm64 reads the thread block through its TSD slot, never TPIDR_EL0
 }
 
 func newCtx(p mir.Program) Ctx {

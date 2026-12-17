@@ -134,8 +134,8 @@ func TestRuntime199NoWaitBindings(t *testing.T) {
 // parked. No wait kind says that (callerWait would park the task and
 // change the lowering), and the runtime is deleted at NB-7, so the set is
 // the record: the native route ends such waits on a stop (nativert
-// io_test.c test_I1StopCancelsBlockedSocketRead, test_long_waits_stop). An
-// ninth fails here, as one that stops waiting does.
+// io_test.c test_I1StopCancelsBlockedSocketRead, test_long_waits_stop). A
+// further one fails here, as one that stops waiting does.
 var goRouteHostWaits = map[string]string{
 	"FSLockFile":                   "runtime/v1/host.go:980 -> takeTurn host.go:895: a wall-clock timer up to wait",
 	"ChildProc.ReadLineWithin":     "runtime/v1/process/process.go:390: a line or a wall-clock timer up to d",
@@ -148,6 +148,7 @@ var goRouteHostWaits = map[string]string{
 	"ExecPollDetached":          "runtime/v1/exec/exec_pty.go:870 -> execPollDetachedOS exec_pty_unix.go:495: receives the exit record of a child that already ended",
 	"ExecHostPollDetached":      "runtime/v1/exec/exec_pty.go:888 -> execPollDetachedOS exec_pty_unix.go:495: receives the exit record of a child that already ended",
 	"ExecHostRunningWriteStdin": "runtime/v1/exec/exec_start.go:947 -> WriteStdin -> writeStdin -> forwardInput: the stdin pump's turn, as Running.WriteStdin",
+	"ExecHostRunningDetach":     "runtime/v1/exec/exec_pty.go:1240 -> Detach -> detachRunning: the session's hand-over, as Running.Detach",
 }
 
 // originOf is the generic declaration of an instantiated function or method.

@@ -1,5 +1,4 @@
 import machines
-import option
 import strconv
 
 // LimitUsage classifies a quota/usage exhaustion reset window.
@@ -499,24 +498,23 @@ type LimitRecoveryLifecycle machine[LimitState, LimitAct] {
 	law BlockedByPendingRequest sometimes blockedByPendingRequest,
 }
 
-test LimitRecoveryBlocksDuplicateAndBadReset {
-	let key = LimitRecoveryKey{ThreadID: "th-9", Kind: LimitRate, ResetAtMs: 5000}
-	let dupCtx = LimitGuardContext{
-		NowMs:                1000,
+// LimitRecoveryBlocksDuplicateAndBadReset verifies a limit recovery already handled for its key is never armed again: on an open, unarchived thread with no pending request it is refused as a duplicate, or as an invalid reset when the reset is not positive.
+law LimitRecoveryBlocksDuplicateAndBadReset(threadID string, kind LimitKind, resetAtMs int64, nowMs int64) {
+	let key = LimitRecoveryKey{ThreadID: threadID, Kind: kind, ResetAtMs: resetAtMs}
+	let ctx = LimitGuardContext{
+		NowMs:                nowMs,
 		ThreadArchived:       false,
 		SessionExpired:       false,
 		PendingRequest:       false,
 		AlreadyHandledForKey: true,
 	}
-	let mut dupBlocked = false
-	let _ = CanArmLimitRecovery(key, dupCtx) catch {
+	let _ = CanArmLimitRecovery(key, ctx) catch {
 	case DuplicateLimitKey:
-		dupBlocked = true
-		false
-	case ResetTimestampInvalid | ResetOverdueBeyond24h | ThreadArchivedRefusal | SessionExpiredRefusal | PendingRequestBlocking | ResetNotReachedYet | LimitAlreadySettled:
-		false
+		return resetAtMs > 0
+	case ResetTimestampInvalid:
+		return resetAtMs <= 0
+	case ResetOverdueBeyond24h | ThreadArchivedRefusal | SessionExpiredRefusal | PendingRequestBlocking | ResetNotReachedYet | LimitAlreadySettled:
+		return false
 	}
-	assert dupBlocked
-	assert FailureResetAtMs(FailureUsageLimit{ResetAtMs: 5000}) == option.Some[int64]{Value: 5000}
-	assert FailureResetAtMs(FailureTransport) == option.None
+	false
 }

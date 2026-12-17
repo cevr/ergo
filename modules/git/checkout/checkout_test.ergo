@@ -24,10 +24,10 @@ let onMemorySha256 = context {
 func makeLawDiskCheckouter(repoDir string, host fs.Host) DiskCheckouter {
 	let gitDir = filepath.Join([]string{repoDir, ".git"})
 	let objDir = filepath.Join([]string{gitDir, "objects"})
-	fs.MkdirAll(host, objDir) catch {
+	host.MkdirAll(objDir) catch {
 	case fs.Denied, fs.Failed:
 	}
-	fs.MkdirAll(host, filepath.Join([]string{gitDir, "refs", "heads"})) catch {
+	host.MkdirAll(filepath.Join([]string{gitDir, "refs", "heads"})) catch {
 	case fs.Denied, fs.Failed:
 	}
 	let layout = root.Layout{
@@ -63,7 +63,7 @@ type hostBox {
 	// HostReadable: test host can list its root directory.
 	law HostReadable() {
 		let h = Get()
-		let _ = fs.ReadDir(h, ".") catch {
+		let _ = h.ReadDir(".") catch {
 		case fs.NotFound, fs.Denied, fs.Failed:
 			return false
 		}
@@ -85,7 +85,7 @@ let onOracleWithHost = context needs os.TestAmbient {
 }
 
 func verifyFormatCheckout(cwd string, oFmt oracle.OidFormat, fmt oid.Format, pathEnv Map[string, string], host fs.Host) fails oracle.Mismatch | BareRepository | UnsafePath | SymlinkTraversal | DirtyOverwrite | UntrackedOverwrite | UnmergedIndex | InvalidTarget | MissingObject | TreeError | IndexError | RefError | IOFailed | oid.BadHex | oid.WrongLength | root.NotARepository | root.BadGitDirFile | root.BadCommonDir | root.UnsupportedVersion | root.UnsupportedExtension | root.UntrustedPath | root.PathEscape | root.AlternateCycle | root.AlternateDepthExceeded | root.ConfigSyntax | root.ConfigBadValue | root.IncludeCycle | root.IncludeDepthExceeded | root.IncludeRefused | oracle.Missing | oracle.Corrupt | oracle.Ambiguous | oracle.InvalidRef | oracle.Conflict | oracle.CommandFailed | exec.NotFound | exec.Denied | exec.Failed | fs.NotFound | fs.Denied | fs.Failed needs exec.Runner | fs.Files | fs.Writes | locks.LockOps {
-	let label = oracle.FormatName(oFmt)
+	let label = oFmt.FormatName()
 	let repoDir = try oracle.InitRepo(filepath.Join([]string{cwd, "co-" + label}), oracle.RepoSpec{Format: oFmt, Layout: oracle.Normal, DefaultBranch: "main"}, pathEnv, oracle.BaseEpoch)
 
 	try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "keep.txt"}), "shared\n")
@@ -114,7 +114,7 @@ func verifyFormatCheckout(cwd string, oFmt oracle.OidFormat, fmt oid.Format, pat
 	try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "dirswap"}), "now-a-file\n")
 	try fs.Writes.MkdirAll(filepath.Join([]string{repoDir, "bin"}))
 	try fs.Writes.WriteFileMode(filepath.Join([]string{repoDir, "bin", "run.sh"}), "#!/bin/sh\necho ok\n", fs.SharedDir())
-	try fs.Symlink(host, "keep.txt", filepath.Join([]string{repoDir, "link-to-keep"}))
+	try host.Symlink("keep.txt", filepath.Join([]string{repoDir, "link-to-keep"}))
 	let _ = try oracle.RunGitOkWith(repoDir, []string{"add", "-A"}, "", pathEnv, 5)
 	let _ = try oracle.RunGitOkWith(repoDir, []string{"commit", "-q", "-m", "feature commit"}, "", pathEnv, 6)
 	let featHex = strings.TrimSpace(try oracle.RunGitOkWith(repoDir, []string{"rev-parse", "HEAD"}, "", pathEnv, 7))
@@ -142,20 +142,20 @@ func verifyFormatCheckout(cwd string, oFmt oracle.OidFormat, fmt oid.Format, pat
 	}
 	let _ = try oracle.RunGitOkWith(repoDir, []string{"fsck", "--strict", "--full"}, "", pathEnv, 13)
 
-	let runInfo = try fs.Lstat(host, filepath.Join([]string{repoDir, "bin", "run.sh"}))
+	let runInfo = try host.Lstat(filepath.Join([]string{repoDir, "bin", "run.sh"}))
 	if (runInfo.Perm & 64) == 0 {
 		return oracle.Mismatch{Reason: "executable mode bit not preserved on bin/run.sh"}
 	}
-	let modInfo = try fs.Lstat(host, filepath.Join([]string{repoDir, "mod.txt"}))
+	let modInfo = try host.Lstat(filepath.Join([]string{repoDir, "mod.txt"}))
 	if (modInfo.Perm & 64) != 0 {
 		return oracle.Mismatch{Reason: "unexpected executable mode bit on mod.txt"}
 	}
-	let linkIsSym = try fs.IsLink(host, filepath.Join([]string{repoDir, "link-to-keep"}))
-	let linkTarget = try fs.Readlink(host, filepath.Join([]string{repoDir, "link-to-keep"}))
+	let linkIsSym = try host.IsLink(filepath.Join([]string{repoDir, "link-to-keep"}))
+	let linkTarget = try host.Readlink(filepath.Join([]string{repoDir, "link-to-keep"}))
 	if !linkIsSym || linkTarget != "keep.txt" {
 		return oracle.Mismatch{Reason: "symlink not materialized properly"}
 	}
-	let oldDirGone = fs.Lstat(host, filepath.Join([]string{repoDir, "olddir"})) catch {
+	let oldDirGone = host.Lstat(filepath.Join([]string{repoDir, "olddir"})) catch {
 	case fs.NotFound:
 		fs.Info{Name: "", Size: 0, Dir: false, Perm: 0}
 	case fs.Denied, fs.Failed:
@@ -165,7 +165,7 @@ func verifyFormatCheckout(cwd string, oFmt oracle.OidFormat, fmt oid.Format, pat
 		return oracle.Mismatch{Reason: "empty parent directory olddir was not pruned"}
 	}
 
-	let mainOID = try oid.ParseHex(fmt, mainHex)
+	let mainOID = try fmt.ParseHex(mainHex)
 	let _ = try CheckoutDetached(layout, mainOID, DefaultOptions(), host)
 	let statusDet = try oracle.RunGitOkWith(repoDir, []string{"status", "--porcelain=v1", "-z"}, "", pathEnv, 14)
 	if statusDet != "" {
@@ -181,8 +181,8 @@ func verifyFormatCheckout(cwd string, oFmt oracle.OidFormat, fmt oid.Format, pat
 	}
 
 	let _ = try CheckoutBranch(layout, "main", DefaultOptions(), host)
-	let idxBeforeDirty = try fs.ReadFile(host, filepath.Join([]string{layout.GitDir, "index"}))
-	let headBeforeDirty = try fs.ReadFile(host, filepath.Join([]string{layout.GitDir, "HEAD"}))
+	let idxBeforeDirty = try host.ReadFile(filepath.Join([]string{layout.GitDir, "index"}))
+	let headBeforeDirty = try host.ReadFile(filepath.Join([]string{layout.GitDir, "HEAD"}))
 	try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "mod.txt"}), "local-dirty-edit\n")
 	let mut sawDirty = false
 	let _ = CheckoutBranch(layout, "feature", DefaultOptions(), host) catch {
@@ -195,9 +195,9 @@ func verifyFormatCheckout(cwd string, oFmt oracle.OidFormat, fmt oid.Format, pat
 	if !sawDirty {
 		return oracle.Mismatch{Reason: "CheckoutBranch did not refuse dirty mod.txt without force"}
 	}
-	let modAfterRefusal = try fs.ReadFile(host, filepath.Join([]string{repoDir, "mod.txt"}))
-	let idxAfterDirty = try fs.ReadFile(host, filepath.Join([]string{layout.GitDir, "index"}))
-	let headAfterDirty = try fs.ReadFile(host, filepath.Join([]string{layout.GitDir, "HEAD"}))
+	let modAfterRefusal = try host.ReadFile(filepath.Join([]string{repoDir, "mod.txt"}))
+	let idxAfterDirty = try host.ReadFile(filepath.Join([]string{layout.GitDir, "index"}))
+	let headAfterDirty = try host.ReadFile(filepath.Join([]string{layout.GitDir, "HEAD"}))
 	if modAfterRefusal != "local-dirty-edit\n" || idxAfterDirty != idxBeforeDirty || headAfterDirty != headBeforeDirty {
 		return oracle.Mismatch{Reason: "failed dirty checkout mutated worktree, index, or HEAD"}
 	}
@@ -209,8 +209,8 @@ func verifyFormatCheckout(cwd string, oFmt oracle.OidFormat, fmt oid.Format, pat
 	}
 
 	let _ = try CheckoutBranch(layout, "main", DefaultOptions(), host)
-	let idxBeforeUntracked = try fs.ReadFile(host, filepath.Join([]string{layout.GitDir, "index"}))
-	let headBeforeUntracked = try fs.ReadFile(host, filepath.Join([]string{layout.GitDir, "HEAD"}))
+	let idxBeforeUntracked = try host.ReadFile(filepath.Join([]string{layout.GitDir, "index"}))
+	let headBeforeUntracked = try host.ReadFile(filepath.Join([]string{layout.GitDir, "HEAD"}))
 	try fs.Writes.MkdirAll(filepath.Join([]string{repoDir, "bin"}))
 	try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "bin", "run.sh"}), "my-untracked-script\n")
 	let mut sawUntracked = false
@@ -224,9 +224,9 @@ func verifyFormatCheckout(cwd string, oFmt oracle.OidFormat, fmt oid.Format, pat
 	if !sawUntracked {
 		return oracle.Mismatch{Reason: "CheckoutBranch did not refuse untracked overwrite without force"}
 	}
-	let untrackedAfter = try fs.ReadFile(host, filepath.Join([]string{repoDir, "bin", "run.sh"}))
-	let idxAfterUntracked = try fs.ReadFile(host, filepath.Join([]string{layout.GitDir, "index"}))
-	let headAfterUntracked = try fs.ReadFile(host, filepath.Join([]string{layout.GitDir, "HEAD"}))
+	let untrackedAfter = try host.ReadFile(filepath.Join([]string{repoDir, "bin", "run.sh"}))
+	let idxAfterUntracked = try host.ReadFile(filepath.Join([]string{layout.GitDir, "index"}))
+	let headAfterUntracked = try host.ReadFile(filepath.Join([]string{layout.GitDir, "HEAD"}))
 	if untrackedAfter != "my-untracked-script\n" || idxAfterUntracked != idxBeforeUntracked || headAfterUntracked != headBeforeUntracked {
 		return oracle.Mismatch{Reason: "failed untracked checkout mutated worktree, index, or HEAD"}
 	}
@@ -266,7 +266,7 @@ test CheckoutRefusesSymlinkParentEscapeAndDotGit {
 		let layout = try root.Discover(repoDir, root.DiscoverOptions{CeilingDirs: []string{cwd}, Trust: root.ConfinedTrust(cwd)})
 
 		let odb = try pack.FromLayout(layout)
-		let disk = pack.NewDiskODB(odb, host)
+		let disk = odb.NewDiskODB(host)
 		let payload = "pwned-outside\n".Bytes()
 		let blobOID = try disk.Install(oid.Blob, payload)
 		let subRaw = try tree.EncodeTree(oid.Sha1, []tree.Entry{
@@ -278,7 +278,7 @@ test CheckoutRefusesSymlinkParentEscapeAndDotGit {
 		})
 		let rootTreeOID = try disk.Install(oid.Tree, rootRaw)
 
-		try fs.Symlink(host, outsideDir, filepath.Join([]string{repoDir, "escape-dir"}))
+		try host.Symlink(outsideDir, filepath.Join([]string{repoDir, "escape-dir"}))
 
 		let mut sawDirectSym = false
 		CheckDiskSymlinkParents(host, repoDir, "escape-dir/evil.txt") catch {
@@ -298,7 +298,7 @@ test CheckoutRefusesSymlinkParentEscapeAndDotGit {
 		}
 		assert sawSymEscape
 
-		let outsideFiles = try fs.ReadDir(host, outsideDir)
+		let outsideFiles = try host.ReadDir(outsideDir)
 		assert outsideFiles.Len() == 0
 
 		let mut sawDotGitPath = false

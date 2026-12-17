@@ -314,7 +314,13 @@ typedef struct SetRun {
     void *set;
     void *body;
     uint64_t tags;
+    int64_t id;
 } SetRun;
+
+/* In ergo_task.c: the Set assigns each Go a member id and runs the member's
+   policy loop (restart after a decided defect, ending the Set otherwise). */
+int64_t ergo_set_take_id(void *h);
+void ergo_set_member_run(void *h, void *body, uint64_t tags, int64_t id);
 
 /* A fiber parked in ergo_set_join, on its own stack, listed in the Set's
    waiters word until the last member's end wakes it. */
@@ -326,13 +332,11 @@ typedef struct SetWaiter {
 
 void ergo_set_fiber_main(void *arg) {
     SetRun *r = (SetRun *)arg;
-    uint8_t *buf = ergo_set_member_buf(r->set);
-    int64_t tag = ergo_call_closure(r->body, NULL, buf);
+    ergo_set_member_run(r->set, r->body, r->tags, r->id);
     if (r->exits.ctx_head != NULL) {
         ergo_handle_drop(r->exits.ctx_head);
         r->exits.ctx_head = NULL;
     }
-    ergo_set_member_end(r->set, buf, tag, r->tags);
     ergo_exit_unwind();
     int64_t *running = ergo_set_running_word(r->set);
     *running -= 1;
@@ -365,6 +369,7 @@ int64_t ergo_set_spawn(void *h, void *body, uint64_t tags) {
     r->set = ergo_rc_dup(h);
     r->body = ergo_rc_dup(body);
     r->tags = tags;
+    r->id = ergo_set_take_id(h);
     *ergo_set_running_word(h) += 1;
     ErgoFiber *f = ergo_spawn(ergo_set_fiber_main, r);
     if (f == NULL) {
@@ -419,5 +424,7 @@ void ergo_task_join(void *h) {
             ergo_free(r);
             task_fiber_ended();
         }
+    } else if (res.status == ERGO_FIBER_STOPPED) {
+        ergo_task_set_status(h, 3);
     }
 }
