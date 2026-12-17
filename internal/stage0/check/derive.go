@@ -318,16 +318,6 @@ type callsInst struct {
 	drawable bool
 }
 
-// callsIsPlan reports a direct call of the plan constructor Calls.
-func callsIsPlan(x syntax.Expr) bool {
-	c, ok := x.(*syntax.CallExpr)
-	if !ok {
-		return false
-	}
-	id, ok := c.Fun.(*syntax.Ident)
-	return ok && id.Name == "Calls"
-}
-
 // callsCompanion is the companion name of the derive t, lower-case for a
 // lower-case t (Call derives 2).
 func callsCompanion(t, name string) string {
@@ -381,7 +371,7 @@ func expandCalls(path string, files []*syntax.File, imp Importer, opts Options, 
 	df, td := -1, (*syntax.TypeDecl)(nil)
 	for fi, f := range files {
 		for _, d := range f.Decls {
-			if t, ok := d.(*syntax.TypeDecl); ok && t.Derive != nil && callsIsPlan(t.Derive) && td == nil {
+			if t, ok := d.(*syntax.TypeDecl); ok && t.Derive != nil && syntax.IsCallsPlan(t.Derive) && td == nil {
 				df, td = fi, t
 			}
 		}
@@ -403,7 +393,7 @@ func expandCalls(path string, files []*syntax.File, imp Importer, opts Options, 
 			switch d := d.(type) {
 			case *syntax.TypeDecl:
 				dn = d.Name.Name
-				if d != td && d.Derive != nil && callsIsPlan(d.Derive) {
+				if d != td && d.Derive != nil && syntax.IsCallsPlan(d.Derive) {
 					refuse(fi, d.Pos(), d.End(), fmt.Sprintf("%s is a second call derive of this package: the derive of %s generates %s", dn, tn, strings.Join(names, ", ")))
 				}
 			case *syntax.FuncDecl:
@@ -547,9 +537,6 @@ func callsFirstPass(path string, files []*syntax.File, imp Importer, opts Option
 		c.derive = &DeriveRecord{}
 	}
 	c.deriveRes = base
-	if g, ok := imp.(GoTrust); ok {
-		c.pkg.module, c.pkg.trusted = g.TrustsGo()
-	}
 	c.placeLaws = false
 	c.run(met)
 	return c
@@ -635,7 +622,7 @@ func callsForeignSites(files []*syntax.File, imp Importer) []Diagnostic {
 					return true
 				}
 				tn, ok := pkg.Scope.names[se.Sel.Name].(*TypeName)
-				if !ok || tn.Decl == nil || tn.Decl.Derive == nil || !callsIsPlan(tn.Decl.Derive) {
+				if !ok || tn.Decl == nil || tn.Decl.Derive == nil || !syntax.IsCallsPlan(tn.Decl.Derive) {
 					return true
 				}
 				x := f.Src[ix.Indices[0].Pos():ix.Indices[0].End()]
@@ -717,7 +704,7 @@ func (c *checker) callsTypeText(t Type, imps *[]string) (string, bool) {
 		}
 		name := t.Obj.Name
 		if p := t.Obj.Pkg; p != nil && p != c.pkg && !p.Prelude() {
-			if p.Host() || t.foreign {
+			if t.foreign {
 				return "", false
 			}
 			name = p.Path[strings.LastIndex(p.Path, "/")+1:] + "." + name
@@ -788,9 +775,6 @@ func (c *checker) callsInstOf(tn string, st callsSite, imps *[]string) (callsIns
 			var r Type = &Tuple{Types: m.Sig.Results}
 			if len(m.Sig.Results) == 1 {
 				r = m.Sig.Results[0]
-			}
-			if rn, ok := r.(*Named); ok && rn.Obj != nil && rn.Obj.Name == "Task" {
-				return inst, head + fmt.Sprintf("%s.%s returns a Task: a call record is played to its answer", st.x, m.Name) + tail
 			}
 			text, ok := c.callsTypeText(r, &local)
 			if !ok {
