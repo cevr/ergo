@@ -1,5 +1,12 @@
 {
   "about": "Mutants of std task, each killed by a law beside the code it changes.",
+  "commands": {
+    "freestanding-c": [
+      "sh",
+      "-c",
+      "cd {root}/compiler && {bin:ergo} test --fresh --run FreestandingCTests ./nativert"
+    ]
+  },
   "mutants": [
     {
       "name": "task-outcomeof-failure-as-stopped",
@@ -36,6 +43,18 @@
       "killers": [
         "std/task:law:LimitStepsStopsALoopAtItsBudget"
       ]
+    },
+    {
+      "name": "task-host-sleep-stop-does-not-interrupt",
+      "origin": "wf10 STD-PRELUDE-SLEEP-HAS-A-C-ROW r1",
+      "file": "compiler/nativert/ergo_std.c",
+      "from": "        if (r.status != STD_IO_UNSUPPORTED) {\n",
+      "to": "        if (r.status == 0) {\n",
+      "rule": "A prelude Sleep (runtime/rt.Sleep, ergo_std_sleep) that a task's stop cancels returns at once (ERGO_IO_CANCELED), so the stop ends the task; it never falls back to the host's nanosleep for the rest of the duration. The stopped 1h sleep of nb2agree's hostsleep and of ergo_task_fiber_test.c's StoppedHourSleepWakesStopped.",
+      "killers": [
+        "command:freestanding-c"
+      ],
+      "hangs": "with the cancel ignored the stopped task sleeps its hour on the worker thread, so StoppedHourSleepWakesStopped's join never returns before the runner's deadline"
     }
   ]
 }
