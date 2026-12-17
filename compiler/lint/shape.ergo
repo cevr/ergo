@@ -185,6 +185,26 @@ func shapeListNodes(
 	}
 }
 
+// shapePlainField reports whether e is a keyed composite field whose value
+// is a basic literal or a name that declares nothing, so its order beside
+// another such field is not meaning (identical-arms invariance).
+func shapePlainField(t syntax.Tree, isDef []bool, e dense.ID[syntax.Node]) bool {
+	let u = Unparen(t, e)
+	if syntax.KindOf(t, u) != syntax.KKeyValueExpr {
+		return false
+	}
+	let v = Unparen(t, syntax.KeyValueExprOf(t, u).Value)
+	let k = syntax.KindOf(t, v)
+	if k == syntax.KBasicLit {
+		return true
+	}
+	if k == syntax.KIdent {
+		let idx = dense.Index(v)
+		return !(idx >= 0 && idx < isDef.Len() && isDef[idx])
+	}
+	false
+}
+
 func shapeNode(
 	ctx mut shapeCtx,
 	b mut shapeBuf,
@@ -258,9 +278,7 @@ func shapeNode(
 	}
 	if k == syntax.KParenExpr {
 		let pe = syntax.ParenExprOf(t, n)
-		sbWrite(b, "(ParenExpr")
-		shapeChildNode(ctx, b, localGen, localOrd, isDef, pe.X)
-		sbWrite(b, ")")
+		shapeNode(ctx, b, localGen, localOrd, isDef, pe.X)
 		return
 	}
 	if k == syntax.KStarExpr {
@@ -282,7 +300,34 @@ func shapeNode(
 		sbWrite(b, "(CompositeLit")
 		shapeOptNode(ctx, b, localGen, localOrd, isDef, cl.Type)
 		shapeOptNode(ctx, b, localGen, localOrd, isDef, cl.Base)
-		shapeListNodes(ctx, b, localGen, localOrd, isDef, cl.Elts)
+		let nElts = syntax.Len(cl.Elts)
+		let mut ei = 0
+		for ei < nElts {
+			let elt = syntax.Item(t, cl.Elts, ei)
+			if !shapePlainField(t, isDef, elt) {
+				shapeChildNode(ctx, b, localGen, localOrd, isDef, elt)
+				ei += 1
+				continue
+			}
+			let mut end = ei + 1
+			for end < nElts && shapePlainField(t, isDef, syntax.Item(t, cl.Elts, end)) {
+				end += 1
+			}
+			let mut parts = []string{}
+			for j in ei..end {
+				let mut sub = shapeBuf{parts: []string{}}
+				shapeNode(ctx, &sub, localGen, localOrd, isDef, syntax.Item(t, cl.Elts, j))
+				parts = parts.Append(sbString(sub))
+			}
+			if end-ei > 1 {
+				parts = slices.Sort(parts)
+			}
+			for part in parts {
+				sbWrite(b, " ")
+				sbWrite(b, part)
+			}
+			ei = end
+		}
 		sbWrite(b, ")")
 		return
 	}
@@ -1222,6 +1267,49 @@ func CheckIdenticalArms(inp Input, g ProgramGraph, sev uint8, out mut []Finding)
 			}
 		}
 	}
+}
+
+// identicalArmsKeysOf returns the identical-arms findings of src as sorted
+// "line: message" keys.
+func identicalArmsKeysOf(src string) []string {
+	let inp = semBuildInput([]semUnitSpec{
+		semUnitSpec{path: "m/p", dir: "p", name: "p", isEntry: false, isDep: false, files: [](string, string){("p/a.ergo", src)}},
+	}, false)
+	let mut out = []Finding{}
+	CheckIdenticalArms(inp, BuildProgramGraph(inp), SeverityWarning, &out)
+	let mut keys = []string{}
+	for f in out {
+		if f.Rule == "identical-arms" {
+			keys = keys.Append("\(f.Line): \(f.Message)")
+		}
+	}
+	keys = slices.Sort(keys)
+	keys
+}
+
+// IdenticalArmsFindingsSurviveFieldParensAndFieldOrder: for sources
+// drawn with match arms that differ only by redundant parentheses and by
+// the order of plain keyed composite fields, the findings are those of
+// the canonical source.
+law IdenticalArmsFindingsSurviveFieldParensAndFieldOrder(pick int) {
+	let m = ((pick % 4) + 4) % 4
+	let parenSecond = m%2 == 1
+	let swapSecond = m >= 2
+	let readCanonical = "\t\treturn b.N\n"
+	let readParen = "\t\treturn (b.N)\n"
+	let makeCanonical = "\t\treturn Pair{A: x, B: 1}\n"
+	let makeSwap = "\t\treturn Pair{B: 1, A: x}\n"
+	let readFirst = if parenSecond { readCanonical } else { readParen }
+	let readSecond = if parenSecond { readParen } else { readCanonical }
+	let makeFirst = if swapSecond { makeSwap } else { makeCanonical }
+	let makeSecond = if swapSecond { makeCanonical } else { makeSwap }
+	let canonical = "type Box { N int }\ntype Pair { A int, B int }\n\nfunc read(n int, b Box) int {\n\tmatch n {\n\tcase 1:\n\t\treturn b.N\n\tcase 2:\n\t\treturn b.N\n\tcase _:\n\t\treturn 0\n\t}\n}\n\nfunc mk(n int, x int) Pair {\n\tmatch n {\n\tcase 1:\n\t\treturn Pair{A: x, B: 1}\n\tcase 2:\n\t\treturn Pair{A: x, B: 1}\n\tcase _:\n\t\treturn Pair{A: 0, B: 0}\n\t}\n}\n"
+	let derived = "type Box { N int }\ntype Pair { A int, B int }\n\nfunc read(n int, b Box) int {\n\tmatch n {\n\tcase 1:\n\(readFirst)\tcase 2:\n\(readSecond)\tcase _:\n\t\treturn 0\n\t}\n}\n\nfunc mk(n int, x int) Pair {\n\tmatch n {\n\tcase 1:\n\(makeFirst)\tcase 2:\n\(makeSecond)\tcase _:\n\t\treturn Pair{A: 0, B: 0}\n\t}\n}\n"
+	let canon = identicalArmsKeysOf(canonical)
+	let moved = identicalArmsKeysOf(derived)
+	assert canon.Len() == 2
+	assert moved == canon
+	true
 }
 
 func isExportedShapeName(name string) bool {
