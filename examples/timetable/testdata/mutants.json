@@ -127,7 +127,7 @@
         ]
       },
       "killers": [
-        "examples:timetable"
+        "examples/timetable/timetable:law:TripModelTemporal"
       ]
     }
   ]
