@@ -396,10 +396,10 @@ func TestRunnerPropagatesProgramMemoryBound(t *testing.T) {
 	}
 }
 
-// TestErgoOnlyLedgerRefusedForTheErgoRunner: the Go runner judges only a
-// ledger with a .go row; a ledger none of whose rows names a .go file is
-// refused with one line naming bin/ergo-self verify mutants, and the usage
-// names it too. Mutant: mutants-ergo-ledger-without-go-row-accepted.
+// TestErgoOnlyLedgerRefusedForTheErgoRunner: the Go runner judges the rows
+// whose file is not .ergo; a ledger whose rows are all .ergo is refused with
+// one line naming bin/ergo-self verify mutants, and the usage names it too.
+// Mutant: mutants-ergo-ledger-without-go-row-accepted.
 func TestErgoOnlyLedgerRefusedForTheErgoRunner(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, "go.mod"), "module fake.test/m\n\ngo 1.27\n")
@@ -413,5 +413,42 @@ func TestErgoOnlyLedgerRefusedForTheErgoRunner(t *testing.T) {
 	var helpOut, helpErr strings.Builder
 	if code := run([]string{"-h"}, &helpOut, &helpErr); code != 0 || !strings.Contains(helpErr.String(), "bin/ergo-self verify mutants --fresh PATH") {
 		t.Errorf("usage: exit %d, stderr %q; want the Ergo runner named", code, helpErr.String())
+	}
+}
+
+// TestMixedLedgerLeavesErgoRowsToTheErgoRunner: in a mixed ledger with no
+// .go row the Go runner judges only its own rows (the ones whose file is not
+// .ergo) and prints one line counting the .ergo rows it leaves to
+// bin/ergo-self verify mutants: -check-apply skips the .ergo row (a stale
+// one would fail the mode), and -check-touched keeps only the C row of a
+// changed file. Mutant: mutants-mixed-ledger-judges-ergo-rows.
+func TestMixedLedgerLeavesErgoRowsToTheErgoRunner(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "pkg", "main.c"), "int f(void) { return 1; }\n")
+	writeFile(t, filepath.Join(root, "pkg", "main.ergo"), "func f(n int) int { n }\n")
+	ledger := filepath.Join(root, "pkg", "testdata", "mutants.json")
+	writeFile(t, ledger, `{"about":"mixed","mutants":[
+      {"name":"c-row","origin":"t","file":"pkg/main.c","from":"return 1","to":"return 2","rule":"r","killers":[]},
+      {"name":"ergo-row","origin":"t","file":"pkg/main.ergo","from":"no such text","to":"other","rule":"r","killers":[]}
+    ]}`)
+	var stdout, stderr strings.Builder
+	code := run([]string{"-root", root, "-check-apply", filepath.Join(root, "pkg")}, &stdout, &stderr)
+	if code != 0 || strings.Contains(stdout.String()+stderr.String(), "ergo-row") {
+		t.Errorf("-check-apply on a mixed ledger: exit %d, stdout %q, stderr %q; want exit 0 and no ergo-row", code, stdout.String(), stderr.String())
+	}
+	const note = "1 .ergo rows left to bin/ergo-self verify mutants"
+	if !strings.Contains(stderr.String(), note) {
+		t.Errorf("-check-apply on a mixed ledger: stderr %q, want the note %q", stderr.String(), note)
+	}
+	var notes strings.Builder
+	jobs, err := touchedJobs(root, []string{ledger}, map[string]bool{"pkg/main.c": true, "pkg/main.ergo": true}, nil, &notes)
+	if err != nil {
+		t.Fatalf("touchedJobs on a mixed ledger: %v", err)
+	}
+	if len(jobs) != 1 || len(jobs[0].Ledger.Mutants) != 1 || jobs[0].Ledger.Mutants[0].Name != "c-row" {
+		t.Errorf("touchedJobs on a mixed ledger: jobs %+v, want only c-row", jobs)
+	}
+	if !strings.Contains(notes.String(), note) {
+		t.Errorf("touchedJobs on a mixed ledger: notes %q, want the note %q", notes.String(), note)
 	}
 }

@@ -357,11 +357,20 @@ type Saga machine[Attempt, Signal] {
 // SceneAgreesWithStory: the program, driven step by step through
 // testing.Model against the reference story with state-dependent acts, a
 // scripted runner and a manual clock, agrees with the story at every step.
-law SceneAgreesWithStory(flaky []int, seed int) { sceneStoryHolds(flaky, seed) }
+law SceneAgreesWithStory(flaky []int, seed int) {
+	let d = sceneStoryHolds(flaky, seed)
+	match d {
+	case option.Some[string] as t:
+		assert t.Value == ""
+	case option.None:
+	}
+	assert d == option.None
+	true
+}
 
 // sceneStoryHolds is SceneAgreesWithStory's body, which its MinInt test
 // calls at the seed that panicked.
-func sceneStoryHolds(flaky []int, seed int) bool {
+func sceneStoryHolds(flaky []int, seed int) option.Option[string] {
 	let s = testing.Script[Runner]{}
 	s.Run.Answer(func(id string, stage int, attempt int) bool fails Offline {
 		match answerOf(flaky, stage, attempt) {
@@ -373,29 +382,36 @@ func sceneStoryHolds(flaky []int, seed int) bool {
 	})
 	let clock = time.NewManual(0)
 	let m = sceneModel(flaky)
-	let cfg = gen.Config{Seed: bits.Unsigned64(int64(seed)) + uint64(1), Cases: 1, Shrinks: 0, MaxDraws: 4096, MaxRejected: 10}
-	let o = gen.Check(cfg, func() bool fails gen.Rejected needs gen.Draws {
-		with context { time.Scheduler: clock, Runner: s } {
-			let (model, desk) = opened(memory.New[Entry]()) catch {
-			case domain.Conflict, domain.Reused, domain.Unkept:
-				return false
+	let cfg = gen.Config{..gen.Defaults(), Seed: bits.Unsigned64(int64(seed)) + uint64(1), Cases: 1, MaxDraws: 4096, MaxRejected: 10}
+	let last = sync.NewRef[option.Option[DeskActor]](option.None)
+	let stage = func() testing.Stage[Act, string] {
+		match last.Get() {
+		case option.Some[DeskActor] as prev:
+			prev.Value.Stop() catch {
+			case _:
 			}
-			let st = stageOf(desk, clock)
-			testing.Agrees(m, st, 8) catch {
-			case testing.Diverged, testing.Refused:
-				model.Close()
-				return false
-			}
-			model.Close()
-			true
+		case option.None:
 		}
-	})
-	match o {
-	case gen.Held:
-		true
-	case gen.Refuted, gen.GaveUp:
-		false
+		with context { time.Scheduler: clock, Runner: s } {
+			let log = memory.New[Entry]()
+			let store = Recovered(log)
+			let desk = actor.StartDurable(Dispatch, 8, func(r domain.Receipt) {}, store.Recover, store.Save) catch {
+			case domain.Conflict, domain.Reused, domain.Unkept:
+				return sceneFallbackStage()
+			}
+			last.Set(option.Some[DeskActor]{Value: desk})
+			stageOf(desk, clock)
+		}
 	}
+	let out = testing.FirstDivergence(m, stage, 8, cfg, sceneShowAct, sceneShowVal)
+	match last.Get() {
+	case option.Some[DeskActor] as prev:
+		prev.Value.Stop() catch {
+		case _:
+		}
+	case option.None:
+	}
+	out
 }
 ```
 

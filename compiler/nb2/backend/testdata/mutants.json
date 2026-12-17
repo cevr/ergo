@@ -620,6 +620,16 @@
       "to": "\tfor i, o in rt[0:0] {\n",
       "rule": "The static library packs the prebuilt runtime's objects: an archive without them leaves ergo_rt_init and every runtime call undefined in the C program that links it.",
       "killers": ["compiler/nb2/backend:law:DirectLibArchiveAndHeaderDeclareEveryExport"]
+    },
+    {
+      "name": "nb2-backend-darwin-links-linux-arm64-runtime",
+      "origin": "wf10 NB2-BACKEND-BUILD-FOR-LINKS-DARWIN-ARM64 r1",
+      "file": "compiler/nb2/backend/backend.ergo",
+      "decl": "prebuiltFor",
+      "from": "\t\tnativert.PrebuiltDarwinArm64()\n",
+      "to": "\t\tnativert.PrebuiltLinuxArm64()\n",
+      "rule": "BuildFor darwin/arm64 links the Mach-O runtime, not the linux/arm64 ELF runtime: the linux runtime gives a link refusal or an image that is not a well-formed signed Mach-O64 executable.",
+      "killers": ["compiler/nb2/backend:law:BuildForDarwinArm64WritesSignedMachO"]
     }
   ]
 }

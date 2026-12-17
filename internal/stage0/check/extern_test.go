@@ -2081,6 +2081,17 @@ func main() {
 	use(Mine)
 }
 `,
+	// std pace Heap: open; AtEdges reads the host through it (pace.HostHeap)
+	// and a law binds a scripted model of it.
+	"pace.Heap": `import pace
+type Mine {} implements pace.Heap
+func Reading(_ Mine) int64 { 0 }
+func GiveBack(_ Mine) {}
+func use(h pace.Heap) { h.GiveBack() }
+func main() {
+	use(Mine)
+}
+`,
 	// std timeout: NewDeadline's extern makes the Deadline, and runtimeOnly seals it.
 	"timeout.Deadline": `import timeout
 
@@ -2689,6 +2700,7 @@ var openStd = map[string]bool{
 	"io.Source":             true,
 	"bench.Meter":           true,
 	"pace.Pacing":           true,
+	"pace.Heap":             true, // open: std provides it (pace.HostHeap), and a law or a program binds its own
 	"term.Colors":           true,
 	"term.Depth":            true,
 	"term.Poller":           true, // open: std provides it twice (term.Host, term.Script), and a program's terminal may poll its own way

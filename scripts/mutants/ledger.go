@@ -41,7 +41,11 @@ type Ledger struct {
 	// sharedCommands are the names loadSharedCommands merged into
 	// Commands at read time, sorted; writeLedger removes them.
 	sharedCommands []string
-	Mutants        []*Mutant `json:"mutants"`
+	// all are the ledger's rows before a mixed ledger's .ergo rows were
+	// filtered out for this runner (goOnly); writeLedger writes them back
+	// so -write never drops the Ergo runner's rows.
+	all     []*Mutant
+	Mutants []*Mutant `json:"mutants"`
 }
 
 // Mutant is one edit of the package's source that some test must notice.
@@ -190,15 +194,62 @@ func readLedger(root, path string, notes io.Writer) (*Ledger, error) {
 	return &l, nil
 }
 
-// requireGoRow refuses a ledger none of whose rows names a .go file: an
-// Ergo ledger is judged by the Ergo runner, bin/ergo-self verify mutants.
+// ergoRow reports whether m edits an .ergo file: the Ergo runner's row.
+// Every other row (a Go, C, header, C++, shell or TypeScript file) is the
+// Go runner's.
+func ergoRow(m *Mutant) bool {
+	return strings.HasSuffix(m.File, ".ergo")
+}
+
+// requireGoRow refuses a ledger none of whose rows this runner judges (a
+// row whose file is not .ergo): an Ergo-only ledger is judged by the Ergo
+// runner, bin/ergo-self verify mutants.
 func requireGoRow(path string, l *Ledger) error {
 	for _, m := range l.Mutants {
-		if strings.HasSuffix(m.File, ".go") {
+		if !ergoRow(m) {
 			return nil
 		}
 	}
 	return fmt.Errorf("%s: no row names a .go file: run bin/ergo-self verify mutants --fresh PATH", path)
+}
+
+// goRows returns the rows of l this runner judges and the count of .ergo
+// rows left to the Ergo runner. A ledger with a .go row is the Go runner's
+// whole: it judges every row, its .ergo rows too (the Go tests and laws the
+// Go runner runs judge them). A ledger with no .go row is judged row by row:
+// every row whose file is not .ergo is judged here, and the .ergo rows are
+// the Ergo runner's; one line names the count left to it.
+func goRows(path string, l *Ledger, notes io.Writer) ([]*Mutant, int, error) {
+	if err := requireGoRow(path, l); err != nil {
+		return nil, 0, err
+	}
+	for _, m := range l.Mutants {
+		if strings.HasSuffix(m.File, ".go") {
+			return l.Mutants, 0, nil
+		}
+	}
+	rows := make([]*Mutant, 0, len(l.Mutants))
+	left := 0
+	for _, m := range l.Mutants {
+		if ergoRow(m) {
+			left++
+			continue
+		}
+		rows = append(rows, m)
+	}
+	if left > 0 && notes != nil {
+		fmt.Fprintf(notes, "mutants: %s: %d .ergo rows left to bin/ergo-self verify mutants --fresh PATH\n", path, left)
+	}
+	return rows, left, nil
+}
+
+// goOnly is l with only the rows this runner judges; all keeps the
+// original slice for writeLedger so -write never drops the .ergo rows.
+func (l *Ledger) goOnly(rows []*Mutant) *Ledger {
+	out := *l
+	out.all = l.Mutants
+	out.Mutants = rows
+	return &out
 }
 
 func anchorTests(m *Mutant) []string {
@@ -237,6 +288,9 @@ func loadSharedCommands(root string) (map[string][]string, error) {
 
 func writeLedger(path string, l *Ledger) error {
 	out := *l
+	if l.all != nil {
+		out.Mutants = l.all
+	}
 	if len(l.sharedCommands) > 0 {
 		cmds := maps.Clone(l.Commands)
 		for _, name := range l.sharedCommands {

@@ -489,16 +489,27 @@ func Chains(g Graph, min int) [][]int {
 
 // ChainIsAPath: every chain is a path of edges from a node no edge
 // enters, visits at least min nodes, and no path from its start is
-// longer (the distances bound it).
+// longer (longestFrom bounds it).
 law ChainIsAPath(seed int, size int, min int) { chainIsAPath(seed, size, min) }
 
 func chainIsAPath(seed int, size int, min int) bool {
-	let g = drawn(seed, size)
 	let atLeast = (min%5 + 5) % 5
+	chainsHold(drawn(seed, size), atLeast) && chainsHold(drawnDAG(seed, size), atLeast)
+}
+
+func chainsHold(g Graph, atLeast int) bool {
 	let d = distances(g)
 	let rev = Reverse(g)
-	for ch in Chains(g, atLeast) {
+	let hasCycle = Cycles(g).Len() > 0
+	let chains = Chains(g, atLeast)
+	if hasCycle {
+		return chains.Len() == 0
+	}
+	for ch in chains {
 		if !isPath(g, ch) || ch.Len() < atLeast || Succ(rev, ch[0]).Len() != 0 {
+			return false
+		}
+		if ch.Len() != longestFrom(g, ch[0]) {
 			return false
 		}
 		for b in 0..g.Size {
@@ -508,6 +519,65 @@ func chainIsAPath(seed int, size int, min int) bool {
 		}
 	}
 	true
+}
+
+// longestFrom is the number of nodes on a longest path in acyclic g
+// starting at start, computed by relaxing every edge g.Size times.
+func longestFrom(g Graph, start int) int {
+	let mut best = filled(g.Size, 0)
+	best[start] = 1
+	for _ in 0..g.Size {
+		for e in Edges(g) {
+			if best[e.From] > 0 && best[e.From]+1 > best[e.To] {
+				best[e.To] = best[e.From] + 1
+			}
+		}
+	}
+	let mut top = 1
+	for n in 0..g.Size {
+		if best[n] > top {
+			top = best[n]
+		}
+	}
+	top
+}
+
+// drawnDAG is an acyclic graph of 0 to 8 nodes and up to 3 edges per
+// node, drawn from seed and size with a shuffled topological order.
+func drawnDAG(seed int, size int) Graph {
+	let n = (size%9 + 9) % 9
+	let mut x = (seed%2147483648 + 2147483648) % 2147483648
+	if n == 0 {
+		return Of(0, []Edge{})
+	}
+	let mut perm = []int{}
+	for i in 0..n {
+		perm = perm.Append(i)
+	}
+	let mut i = n - 1
+	for i > 0 {
+		x = (x*1103515245 + 12345) % 2147483648
+		let j = (x / 16) % (i + 1)
+		let t = perm[i]
+		perm[i] = perm[j]
+		perm[j] = t
+		i = i - 1
+	}
+	x = (x*1103515245 + 12345) % 2147483648
+	let m = (x / 16) % (3*n + 1)
+	let mut edges = []Edge{}
+	for _ in 0..m {
+		x = (x*1103515245 + 12345) % 2147483648
+		let a = (x / 16) % n
+		x = (x*1103515245 + 12345) % 2147483648
+		let b = (x / 16) % n
+		if a < b {
+			edges = edges.Append(Edge{From: perm[a], To: perm[b]})
+		} else if b < a {
+			edges = edges.Append(Edge{From: perm[b], To: perm[a]})
+		}
+	}
+	Of(n, edges)
 }
 
 // Reduce is each edge u -> v (u not v) such that u still reaches v when

@@ -14,6 +14,8 @@ import atomic
 
 // Heap is the heap AtEdges paces: Reading is the bytes a give-back can
 // return now, and GiveBack returns them.
+//
+// law-exempt: a reading is the host allocator's state, which other tasks change between two calls, so no equation over Reading and GiveBack holds for every provider; the top-level law GiveBackEmptiesTheReading states the host's rule, and AtEdgesGivesBackWhenDue states how AtEdges uses the seam over a scripted Heap.
 type Heap {
 	Reading() int64,
 	GiveBack(),

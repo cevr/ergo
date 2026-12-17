@@ -799,6 +799,122 @@ func mergeSharedOrFail(ledgerPath string, ledger mutants.LedgerData, shared []mu
 	}
 }
 
+// mutantRowIsErgo reports whether row names a .ergo file: the Ergo runner
+// judges it. Every other row (C, C++, shell, TypeScript) is the Go runner's
+// (go run ./scripts/mutants).
+func mutantRowIsErgo(row mutants.MutantRow) bool {
+	strings.HasSuffix(row.File, ".ergo")
+}
+
+// splitMutantRows keeps the ledger rows this runner judges (.ergo files)
+// and the rows left to the Go runner, in ledger order.
+func splitMutantRows(rows []mutants.MutantRow) ([]mutants.MutantRow, []mutants.MutantRow) {
+	let mut own = []mutants.MutantRow{}
+	let mut left = []mutants.MutantRow{}
+	for r in rows {
+		if mutantRowIsErgo(r) {
+			own = own.Append(r)
+		} else {
+			left = left.Append(r)
+		}
+	}
+	(own, left)
+}
+
+// skippedGoMutantEval is the skipped verdict of a ledger row whose file is
+// not .ergo: the Go runner judges it, so this runner counts it skipped with
+// a reason naming that runner, never invalid.
+func skippedGoMutantEval(row mutants.MutantRow) mutants.MutantEvaluation {
+	mutants.MutantEvaluation{
+		Name:          row.Name,
+		Origin:        "hand",
+		File:          row.File,
+		Decl:          row.Decl,
+		Op:            "hand",
+		Rule:          row.Rule,
+		Gap:           "",
+		NamedKillers:  row.Killers,
+		Cached:        false,
+		InvalidReason: "",
+		SkippedReason: "judged by the Go runner: go run ./scripts/mutants",
+		Attempts:      []mutants.AttemptOutcome{},
+	}
+}
+
+// MutantsNonErgoRowsAreSkippedForTheGoRunner: a ledger row whose file is
+// not .ergo (C, C++, shell, TypeScript) is the Go runner's: --list omits
+// it, --check-apply and --check-touched leave it out, and a run counts it
+// skipped with a reason naming the Go runner (a ledger of only such rows
+// exits 0 with that count). Mutant: mutants-cmd-non-ergo-row-counted-as-invalid.
+law MutantsNonErgoRowsAreSkippedForTheGoRunner(seed int) {
+	let exts = []string{".c", ".h", ".cpp", ".sh", ".ts"}
+	let ext = exts[((seed%5)+5)%5]
+	let goFile = "pkg/calc" + ext
+	let ergoRow = mutantsCheckTouchedRow("ergo-row", "pkg/calc.ergo", "Positive", "n > 0", "n >= 0", []string{"pkg:CheckPositive"})
+	let goRow = mutantsCheckTouchedRow("go-row", goFile, "F", "return 0", "return 1", []string{})
+	let mixedText = mutants.EncodeLedger(mutants.LedgerData{About: "mixed", Env: []string{}, Commands: []mutants.NamedCommand{}, Rows: []mutants.MutantRow{ergoRow, goRow}})
+	let goOnlyText = mutants.EncodeLedger(mutants.LedgerData{About: "go only", Env: []string{}, Commands: []mutants.NamedCommand{}, Rows: []mutants.MutantRow{goRow}})
+	let mem = sharedCmdFixture("", mixedText)
+	let recList = io.NewRecorder()
+	let codeList = with context {
+		exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
+		fs.Files:    mem,
+		fs.Writes:   mem,
+		io.Stdout:   recList,
+		io.Stderr:   recList,
+	} {
+		RunMutantsExec([]string{"--list", "--json", "./pkg"}, "/ws", []string{}, "")
+	}
+	let listText = recList.Text()
+	let listOk = codeList == 0 && strings.Contains(listText, "\"totalMutants\":1") && strings.Contains(listText, "\"id\":\"ergo-row\"") && !strings.Contains(listText, "\"id\":\"go-row\"")
+	mem.WriteFile("/ws/pkg/testdata/mutants.json", goOnlyText) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+	}
+	let recRun = io.NewRecorder()
+	let codeRun = with context {
+		exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
+		fs.Files:    mem,
+		fs.Writes:   mem,
+		io.Stdout:   recRun,
+		io.Stderr:   recRun,
+	} {
+		RunMutantsExec([]string{"--json", "./pkg"}, "/ws", []string{}, "")
+	}
+	let runText = recRun.Text()
+	let runOk = codeRun == 0 && strings.Contains(runText, "\"skipped\":1") && strings.Contains(runText, "\"invalid\":0") && strings.Contains(runText, "\"status\":\"skipped\"") && strings.Contains(runText, "judged by the Go runner")
+	mem.WriteFile("/ws/pkg/testdata/mutants.json", mixedText) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+	}
+	let recApply = io.NewRecorder()
+	let codeApply = with context {
+		exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
+		fs.Files:    mem,
+		fs.Writes:   mem,
+		io.Stdout:   recApply,
+		io.Stderr:   recApply,
+	} {
+		RunMutantsExec([]string{"--check-apply", "./pkg"}, "/ws", []string{}, "")
+	}
+	let applyText = recApply.Text()
+	let applyOk = codeApply == 0 && strings.Contains(applyText, "check-apply: 0 rows do not apply") && !strings.Contains(applyText, "go-row")
+	let gitCmd = exec.New("git", []string{"--no-optional-locks", "diff", "--name-only", "BASE", "HEAD"}).WithDir("/ws")
+	let mut gitResults = Map[string, exec.Result]{}
+	gitResults = gitResults.Put(exec.Key(gitCmd), exec.Result{Status: 0, Stdout: goFile + "\n", Stderr: ""})
+	let recTouched = io.NewRecorder()
+	let codeTouched = with context {
+		exec.Runner: exec.Script{Results: gitResults},
+		fs.Files:    mem,
+		fs.Writes:   mem,
+		io.Stdout:   recTouched,
+		io.Stderr:   recTouched,
+	} {
+		RunMutantsExec([]string{"--check-touched", "BASE", "--json", "./pkg"}, "/ws", []string{}, "")
+	}
+	let touchedText = recTouched.Text()
+	let touchedOk = codeTouched == 0 && strings.Contains(touchedText, "no row touched since BASE") && !strings.Contains(touchedText, "go-row")
+	listOk && runOk && applyOk && touchedOk
+}
+
 func prepareMutantInputs(
 	store driver.PkgStore,
 	obStore testexec.ObligationStore,
@@ -889,13 +1005,15 @@ func prepareMutantInputs(
 		} else {
 			[]mutants.DerivedMutant{}
 		}
+		let (ergoRows, _) = splitMutantRows(ledger.Rows)
+		let scheduledLedger = mutants.LedgerData{About: ledger.About, Env: ledger.Env, Commands: ledger.Commands, Rows: ergoRows}
 		let treeHash = report.Revision(strings.Join(revParts, "\n"))
 		pkgInputs = pkgInputs.Append(mutants.PackageInput{
 			Pkg:            pkgRel,
 			SourceTreeHash: treeHash,
 			RunnerDigest:   "ergo-selfhost",
 			HasLedger:      hasLedger,
-			Ledger:         ledger,
+			Ledger:         scheduledLedger,
 			Derived:        derived,
 		})
 		loadedPkgs = loadedPkgs.Append(loadedMutantPackage{
@@ -1026,6 +1144,9 @@ func mutantCheckApply(root string, workDir string, pkgs []loadedMutantPackage, f
 	for lp in pkgs {
 		let ledgerRel = mutantsFileRel(root, workDir, filepath.Join([]string{lp.PkgDir, "testdata", "mutants.json"}))
 		for r in lp.Ledger.Rows {
+			if !mutantRowIsErgo(r) {
+				continue
+			}
 			let hay = lp.PkgRel + ":" + r.Name + " " + r.File + " " + r.Decl + " " + r.Rule
 			if useFilter && !testplan.MatchRegex(filterProg, hay) {
 				continue
@@ -1250,6 +1371,15 @@ func executeMutantPlan(
 	}
 	for sd in stagedDirs {
 		cleanupMutantScratch(sd)
+	}
+	if !namedOnly {
+		for lp in loadedPkgs {
+			for r in lp.Ledger.Rows {
+				if !mutantRowIsErgo(r) {
+					evals = evals.Append(skippedGoMutantEval(r))
+				}
+			}
+		}
 	}
 	evals
 }

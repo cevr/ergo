@@ -142,6 +142,44 @@
         "std/base64:law:DecodeAgreesWithGo"
       ],
       "gap": "not-run-crunch"
+    },
+    {
+      "name": "np4f9-encode-std-alphabet",
+      "origin": "wf10 NP4f-9",
+      "file": "std/base64/base64.ergo",
+      "decl": "Encode",
+      "from": "\tcase StdEncoding:\n\t\tencode(stdAlphabet, s)",
+      "to": "\tcase StdEncoding:\n\t\tencode(urlAlphabet, s)",
+      "rule": "base64.Encode(StdEncoding, s) writes + and /, Go's StdEncoding.",
+      "killers": [
+        "std/base64:law:DecodeInvertsEncode"
+      ]
+    },
+    {
+      "name": "np4f9-encode-std-unpadded",
+      "origin": "wf10 NP4f-9",
+      "file": "std/base64/base64.ergo",
+      "decl": "encode",
+      "from": "\t\tout[di+2] = byte('=')\n\t\tout[di+3] = byte('=')",
+      "to": "\t\treturn out.Slice(0, di+2).Text()",
+      "rule": "base64.Encode pads a 1-byte remainder to four chars with ==.",
+      "killers": [
+        "std/base64:law:EncodedLength",
+        "std/base64:law:DecodeInvertsEncode"
+      ]
+    },
+    {
+      "name": "np4f9-encode-url-unpadded",
+      "origin": "wf10 NP4f-9",
+      "file": "std/base64/base64.ergo",
+      "decl": "encode",
+      "from": "\t\tout[di+3] = byte('=')\n\t}\n\tout.Text()",
+      "to": "\t\treturn out.Slice(0, di+3).Text()\n\t}\n\tout.Text()",
+      "rule": "base64.Encode pads a 2-byte remainder to four chars with =.",
+      "killers": [
+        "std/base64:law:EncodedLength",
+        "std/base64:law:DecodeInvertsEncode"
+      ]
     }
   ]
 }

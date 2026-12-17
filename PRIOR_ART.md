@@ -603,6 +603,18 @@ Where Ergo could not improve:
 
 - **A host names its address type.** `actor.NewHost[EditActor]()` writes the address type as a type argument, because a call infers no type argument from its expected type. The alias `EditActor` (F11) keeps it short.
 
+### Calling C directly: extern c, 2026-12-17
+
+How the compile-to-host languages declare and link a C function, for [interop.md](docs/spec/interop.md#c-interop-extern-c)'s `extern c`:
+
+- **Gleam**: `@external(erlang, "mod", "fun")` binds one host function with a written, trusted type; C arrives only as an Erlang NIF (`erlang:load_nif/2` loads a shared object by path), which runs on a BEAM scheduler thread and must return within about a millisecond or be declared a dirty NIF. Nothing checks the C side or the written type.
+- **ReScript**: `external f: t = "f"` (with `@module`, `@val`, `@send`) binds a JavaScript value with a trusted type and lowers to a direct reference, no wrapper; C is reached only through the host (Node-API, WebAssembly).
+- **Elixir**: a NIF (`@on_load` and `:erlang.load_nif`) runs C in the VM's process, as fast as a call and able to crash the VM; a Port runs C as a separate OS process over a pipe, isolated and slower. Rustler and Zigler generate the NIF glue from typed Rust or Zig.
+- **Zig**: `extern fn` (or `extern "c" fn`) declares a C function with a written signature, linked by name (`-lc`, `linkSystemLibrary`, `@cImport` of a header for the declarations), and calls it directly in the target's C convention.
+- **Roc**: an application declares no foreign function; its platform (the host, written in C, Zig or Rust) declares the effects, and the application reaches C only through them.
+
+Ergo takes Zig's direct call and link by name, Gleam's and ReScript's one written declaration per function, and Elixir's lesson that a C call on a scheduler thread must not block; it adds what none of them has, the authority row (`c.Foreign`) charged to every caller, and the refusal of every C type it cannot map.
+
 ## Semantic tools
 
 SEMTOOLS ([code](docs/spec/code.md)): questions about code and changes to it, answered from the checker's fact tables. Read 2026-11-14 in the sources named; each row is what Ergo takes and what it does better.
