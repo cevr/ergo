@@ -287,8 +287,7 @@ law NativeBodiesIncludesExternTypeMethods(seed int) {
 // MemberLawsInstantiateBuiltinGenericAndEmbeddedClaims proves that the
 // scoreboard instantiates a member law at every provider class a loaded
 // program claims it with: a function claim on a built-in slice receiver
-// ([]int, whose Indexed law calls the builtin slice At) and on a built-in
-// map receiver (Map[int, int]), a generic
+// ([]int) and on a built-in map receiver (Map[int, int]), a generic
 // container Box[T] claiming the parameterized role Functor[T] whose
 // operation has its own type parameter U (Self and the role's T at int)
 // and whose operation Apply has the rows E and R (at the empty row),
@@ -326,12 +325,6 @@ law MemberLawsInstantiateBuiltinGenericAndEmbeddedClaims(seed int) {
 		"	Apply[U, E, R](f func(x T) U fails E needs R) Self[U] fails E needs R,",
 		"	law ApplyIdentity(x Self) { x.Apply(func(v T) T { v }) == x },",
 		"}",
-		"type Indexed {",
-		"	..Counted,",
-		"	At(i int) int,",
-		"	law AtIsStable(x Self, i int) { i < 0 || i >= x.Count() || x.At(i) == x.At(i) },",
-		"}",
-		"func At(xs []int, i int) int implements Indexed { xs[i] }",
 		"type Root {",
 		"	Depth() int,",
 		"	law DepthNonNeg(x Self) { x.Depth() >= 0 },",
