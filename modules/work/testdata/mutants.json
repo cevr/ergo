@@ -1798,13 +1798,8 @@
       "from": "\t\tmatch LanguageOf(c, path) {",
       "to": "\t\tmatch LanguageOf(EmptyConfig(), path) {",
       "rule": "merge-file auto merges a [language.NAME]'s file by its units (memory's MergeByLanguageIsMergeUnits).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:MergeByLanguageIsMergeUnits"
       ]
     },
     {
@@ -1814,13 +1809,8 @@
       "from": "\t\t\tlet units = match (k, LanguageOf(c, p)) {",
       "to": "\t\t\tlet units = match (k, LanguageOf(EmptyConfig(), p)) {",
       "rule": "A tree merge merges a [language.NAME]'s file by its units (memory's MergeByLanguageIsMergeUnits).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:MergeByLanguageIsMergeUnits"
       ]
     },
     {
@@ -1830,13 +1820,8 @@
       "from": "\tif !trusted(t, c) {\n\t\treturn MergeConflict{Path: path, Class: l.Name,",
       "to": "\tif false {\n\t\treturn MergeConflict{Path: path, Class: l.Name,",
       "rule": "merge-file runs a language's plugin only after work trust (memory's MergeByLanguageIsMergeUnits, untrusted).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:MergeByLanguageIsMergeUnits"
       ]
     },
     {
@@ -1846,13 +1831,8 @@
       "from": "\tif !trusted(t, c) {\n\t\treturn out\n",
       "to": "\tif !trusted(t, c) && false {\n\t\treturn out\n",
       "rule": "A tree merge runs a language's plugin only after work trust (memory's MergeByLanguageIsMergeUnits, untrusted).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:MergeByLanguageIsMergeUnits"
       ]
     },
     {
@@ -1873,13 +1853,8 @@
       "from": "\ttry t.writes.WriteFile(ours, merged.Text)\n\tif merged.Conflicts.Len() > 0 {\n\t\treturn MergeConflict{Path: path, Class: l.Name,",
       "to": "\tif merged.Conflicts.Len() > 0 {\n\t\treturn MergeConflict{Path: path, Class: l.Name,",
       "rule": "merge-file writes the units merge into ours (memory's MergeByLanguageIsMergeUnits).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:MergeByLanguageIsMergeUnits"
       ]
     },
     {
@@ -1889,13 +1864,8 @@
       "from": "\tif merged.Conflicts.Len() > 0 {\n\t\treturn MergeConflict{Path: path, Class: l.Name,",
       "to": "\tif false {\n\t\treturn MergeConflict{Path: path, Class: l.Name,",
       "rule": "merge-file fails MergeConflict with the units that clash (memory's MergeByLanguageIsMergeUnits).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:MergeByLanguageIsMergeUnits"
       ]
     },
     {
