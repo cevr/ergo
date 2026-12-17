@@ -1,4 +1,6 @@
+import codec
 import gen
+import math
 import option
 import strings
 import sync
@@ -82,7 +84,7 @@ func FormatTest[A, V](name string, stageExpr string, d Diverged[A, V], showAct f
 	strings.Join(lines, "\n")
 }
 
-func runModel[S any, A, V comparable](m Model[S, A, V], st Stage[A, V], steps int, formulas []temporal.Formula[V], end temporal.End) fails Diverged[A, V] | TemporalBreach[A, V] | Refused needs gen.Draws {
+func runModel[S any, A, V comparable](m Model[S, A, V], st Stage[A, V], steps int, formulas []temporal.Formula[V], end temporal.End, onStep func(s S, a A, next S)) fails Diverged[A, V] | TemporalBreach[A, V] | Refused needs gen.Draws {
 	let mut state = m.Start
 	let mut played = []A{}
 	let mut residuals = []temporal.Residual[V]{}
@@ -103,6 +105,7 @@ func runModel[S any, A, V comparable](m Model[S, A, V], st Stage[A, V], steps in
 		if want != got {
 			return Diverged[A, V]{Acts: played, At: step, Want: want, Got: got}
 		}
+		onStep(state, a, nextState)
 		let at = time.Unix(int64(step), 0)
 		for i in 0..residuals.Len() {
 			let nextR = temporal.Step(residuals[i], got, at)
@@ -133,7 +136,7 @@ func runModel[S any, A, V comparable](m Model[S, A, V], st Stage[A, V], steps in
 // m's expected observation against st.Show() at every step. On the first
 // mismatch it fails with Diverged carrying the complete prefix of played acts.
 func Agrees[S any, A, V comparable](m Model[S, A, V], st Stage[A, V], steps int) fails Diverged[A, V] | Refused needs gen.Draws {
-	runModel(m, st, steps, []temporal.Formula[V]{}, temporal.Idle) catch {
+	runModel(m, st, steps, []temporal.Formula[V]{}, temporal.Idle, func(s S, a A, next S) { let _ = (s, a, next) }) catch {
 	case Diverged[A, V] as d:
 		return d
 	case Refused as r:
@@ -146,13 +149,13 @@ func Agrees[S any, A, V comparable](m Model[S, A, V], st Stage[A, V], steps int)
 // formulas over the stage's observations and closing residuals with
 // temporal.Idle at the end of the run.
 func AgreesAnd[S any, A, V comparable](m Model[S, A, V], st Stage[A, V], steps int, formulas []temporal.Formula[V]) fails Diverged[A, V] | TemporalBreach[A, V] | Refused needs gen.Draws {
-	try runModel(m, st, steps, formulas, temporal.Idle)
+	try runModel(m, st, steps, formulas, temporal.Idle, func(s S, a A, next S) { let _ = (s, a, next) })
 }
 
 // AgreesAndEnd runs AgreesAnd and closes pending temporal residuals using the
 // caller-supplied temporal.End (Idle or Cut).
 func AgreesAndEnd[S any, A, V comparable](m Model[S, A, V], st Stage[A, V], steps int, formulas []temporal.Formula[V], end temporal.End) fails Diverged[A, V] | TemporalBreach[A, V] | Refused needs gen.Draws {
-	try runModel(m, st, steps, formulas, end)
+	try runModel(m, st, steps, formulas, end, func(s S, a A, next S) { let _ = (s, a, next) })
 }
 
 // FirstDivergence runs m against a fresh stage() per case under gen.Check
@@ -163,14 +166,172 @@ func AgreesAndEnd[S any, A, V comparable](m Model[S, A, V], st Stage[A, V], step
 // the model held; a law asserts it equals option.None so the
 // assert prints the text.
 func FirstDivergence[S any, A, V comparable](m Model[S, A, V], stage func() Stage[A, V], steps int, cfg gen.Config, showAct func(a A) string, showVal func(v V) string) option.Option[string] {
-	modelFirstRunOf(m, stage, steps, []temporal.Formula[V]{}, cfg, showAct, showVal).text
+	modelFirstRunOf(m, stage, steps, []temporal.Formula[V]{}, cfg, showAct, showVal, func(s S, a A, next S) { let _ = (s, a, next) }).text
 }
 
 // FirstDivergenceAnd is FirstDivergence over AgreesAnd: the formulas are
 // stepped over every observation and closed with temporal.Idle, and a
 // TemporalBreach is reported with its acts, formula index and verdict.
 func FirstDivergenceAnd[S any, A, V comparable](m Model[S, A, V], stage func() Stage[A, V], steps int, formulas []temporal.Formula[V], cfg gen.Config, showAct func(a A) string, showVal func(v V) string) option.Option[string] {
-	modelFirstRunOf(m, stage, steps, formulas, cfg, showAct, showVal).text
+	modelFirstRunOf(m, stage, steps, formulas, cfg, showAct, showVal, func(s S, a A, next S) { let _ = (s, a, next) }).text
+}
+
+// FirstDivergenceCovering is FirstDivergence that also fails a model whose
+// runs never reach a declared target: when m held, it is
+// Some("target i never reached in N cases") for the first target i that
+// no model state of the N cases run met (the start counts), and None when
+// every target was met. A divergence is reported as FirstDivergence does.
+func FirstDivergenceCovering[S any, A, V comparable](m Model[S, A, V], stage func() Stage[A, V], steps int, targets []func(s S) bool, cfg gen.Config, showAct func(a A) string, showVal func(v V) string) option.Option[string] {
+	let mut start = []bool{}
+	for t in targets {
+		start = start.Append(t(m.Start))
+	}
+	let met = sync.NewRef(start)
+	let cases = sync.NewRef(0)
+	let counted = func() Stage[A, V] {
+		cases.Set(cases.Get() + 1)
+		stage()
+	}
+	let run = modelFirstRunOf(m, counted, steps, []temporal.Formula[V]{}, cfg, showAct, showVal, func(s S, a A, next S) {
+		let _ = (s, a)
+		let mut now = met.Get()
+		for i, t in targets {
+			if !now[i] && t(next) {
+				now[i] = true
+			}
+		}
+		met.Set(now)
+	})
+	if run.text != option.None {
+		return run.text
+	}
+	for i, ok in met.Get() {
+		if !ok {
+			return option.Some[string]{Value: "target \(i) never reached in \(cases.Get()) cases"}
+		}
+	}
+	option.None
+}
+
+// Coverage is what model runs reached: States counts the distinct model
+// states (the start included), Pairs the distinct (state, act) pairs
+// played, and Reached holds each distinct state once, in the order first
+// reached. States are told apart by their wire keys, the events of their
+// wire form (as explore's KeyOf hashes them; a float by its bits), and
+// acts by equality.
+type Coverage[S] {
+	States  int,
+	Pairs   int,
+	Reached []S,
+}
+
+// AgreesCovering is Agrees that is also the Coverage of its run: the start
+// and every model state the stage agreed on, and every pair played.
+func AgreesCovering[S wire, A, V comparable](m Model[S, A, V], st Stage[A, V], steps int) Coverage[S] fails Diverged[A, V] | Refused needs gen.Draws | wired[S] {
+	let seen = sync.NewRef([]modelVisit[S, A]{})
+	runModel(m, st, steps, []temporal.Formula[V]{}, temporal.Idle, func(s S, a A, next S) {
+		seen.Set(seen.Get().Append(modelVisit[S, A]{from: s, act: a, next: next}))
+	}) catch {
+	case Diverged[A, V] as d:
+		return d
+	case Refused as r:
+		return r
+	case TemporalBreach[A, V]:
+	}
+	modelCoverageOf(m.Start, seen.Get())
+}
+
+// CoverModel runs m against a fresh stage() for each of cases' cases (with
+// no shrink) and is the Coverage summed over them: a state or pair reached
+// in any case counts once. A case that diverges or is refused adds what it
+// reached before it stopped; FirstDivergence is the check that reports it.
+func CoverModel[S wire, A, V comparable](m Model[S, A, V], stage func() Stage[A, V], steps int, cases gen.Config) Coverage[S] needs wired[S] {
+	let seen = sync.NewRef([]modelVisit[S, A]{})
+	let _ = gen.Check(gen.Config{..cases, Shrinks: 0}, func() bool fails gen.Rejected needs gen.Draws {
+		runModel(m, stage(), steps, []temporal.Formula[V]{}, temporal.Idle, func(s S, a A, next S) {
+			seen.Set(seen.Get().Append(modelVisit[S, A]{from: s, act: a, next: next}))
+		}) catch {
+		case Diverged[A, V], TemporalBreach[A, V], Refused:
+		}
+		true
+	})
+	modelCoverageOf(m.Start, seen.Get())
+}
+
+// modelVisit is one step a run agreed on: the model state it left, the act
+// and the state it reached.
+type modelVisit[S, A] {
+	from S,
+	act  A,
+	next S,
+}
+
+// modelPair is a (state, act) pair Coverage counts: the state by its wire
+// key, the act by equality.
+type modelPair[A comparable] {
+	state string,
+	act   A,
+}
+
+// modelCoverageOf is the Coverage of the visits of runs from start.
+func modelCoverageOf[S wire, A comparable](start S, visits []modelVisit[S, A]) Coverage[S] needs wired[S] {
+	let mut states = Map[string, bool]{}
+	let mut pairs = Map[modelPair[A], bool]{}
+	let mut reached = []S{start}
+	states[modelKeyOf(start)] = true
+	for v in visits {
+		pairs[modelPair[A]{state: modelKeyOf(v.from), act: v.act}] = true
+		let k = modelKeyOf(v.next)
+		if states.Get(k) == option.None {
+			states[k] = true
+			reached = reached.Append(v.next)
+		}
+	}
+	Coverage[S]{States: reached.Len(), Pairs: pairs.Len(), Reached: reached}
+}
+
+// modelKeyOf is v's wire key: the events of its wire form, each written
+// with its kind and every count and text with its length, so two values
+// have one key exactly when they write the same events.
+func modelKeyOf[T wire](v T) string needs wired[T] {
+	let e = codec.NewEvents()
+	codec.Encode(v, e)
+	let mut out = []string{}
+	for ev in codec.Recorded(e) {
+		out = out.Append(modelEventKey(ev))
+	}
+	strings.Join(out, "")
+}
+
+func modelEventKey(ev codec.Event) string {
+	match ev {
+	case codec.NullEvent:
+		"n;"
+	case codec.BoolEvent as b:
+		"b\(b.V);"
+	case codec.IntEvent as i:
+		"i\(i.V);"
+	case codec.UintEvent as u:
+		"u\(u.V);"
+	case codec.FloatEvent as f:
+		"f\(math.Float64bits(f.V));"
+	case codec.StringEvent as s:
+		"s\(s.V.Len()):\(s.V)"
+	case codec.NumberEvent as n:
+		"d\(n.Text.Len()):\(n.Text)"
+	case codec.BeginListEvent as l:
+		"[\(l.N);"
+	case codec.EndListEvent:
+		"];"
+	case codec.BeginObjectEvent as o:
+		"{\(o.N);"
+	case codec.TagEvent as t:
+		"t\(t.Name.Len()):\(t.Name)"
+	case codec.KeyEvent as k:
+		"k\(k.K.Len()):\(k.K)"
+	case codec.EndObjectEvent:
+		"};"
+	}
 }
 
 // modelFirstRun is one FirstDivergence run: gen's outcome, the shrunk
@@ -181,13 +342,13 @@ type modelFirstRun[A, V] {
 	text     option.Option[string],
 }
 
-func modelFirstRunOf[S any, A, V comparable](m Model[S, A, V], stage func() Stage[A, V], steps int, formulas []temporal.Formula[V], cfg gen.Config, showAct func(a A) string, showVal func(v V) string) modelFirstRun[A, V] {
+func modelFirstRunOf[S any, A, V comparable](m Model[S, A, V], stage func() Stage[A, V], steps int, formulas []temporal.Formula[V], cfg gen.Config, showAct func(a A) string, showVal func(v V) string, onStep func(s S, a A, next S)) modelFirstRun[A, V] {
 	let failed = sync.NewRef[string]("")
 	let found = sync.NewRef[option.Option[Diverged[A, V]]](option.None)
 	let body = func() bool fails gen.Rejected needs gen.Draws {
 		failed.Set("")
 		found.Set(option.None)
-		runModel(m, stage(), steps, formulas, temporal.Idle) catch {
+		runModel(m, stage(), steps, formulas, temporal.Idle, onStep) catch {
 		case Diverged[A, V] as d:
 			found.Set(option.Some[Diverged[A, V]]{Value: d})
 			failed.Set(FormatTest("FirstDivergence", "stage()", d, showAct, showVal))
@@ -482,7 +643,7 @@ law FirstDivergenceIsShrunkAndReplays(specSeed int, bugState int, bugAct int) {
 	}
 	let pm = makeProbeMachine(specSeed, bugState, bugAct, true, false)
 	let stage = func() Stage[int, int] { newProbeStage(pm) }
-	let run = modelFirstRunOf(probeModelOf(pm), stage, steps, []temporal.Formula[int]{}, cfg, show, show)
+	let run = modelFirstRunOf(probeModelOf(pm), stage, steps, []temporal.Formula[int]{}, cfg, show, show, func(s int, a int, next int) { let _ = (s, a, next) })
 	if FirstDivergence(probeModelOf(pm), stage, steps, cfg, show, show) != run.text {
 		return false
 	}
@@ -739,4 +900,61 @@ law ModelOfMatchesMachine(seed int) {
 	case gen.Refuted, gen.GaveUp:
 		false
 	}
+}
+
+// CoverageCountsReachedModelStates: over generated probe machines,
+// CoverModel's Reached is, each once, the states a reference walk of the
+// same drawn acts visits (the start first), States its size and Pairs the
+// count of distinct (state, act) pairs drawn; FirstDivergenceCovering is
+// None when every target is met (the start, and state 1, which every run's
+// first act reaches) and names a target no probe state meets (state 4).
+law CoverageCountsReachedModelStates(seed uint64) {
+	let pm = makeProbeMachine(int(seed%uint64(1000)), 0, 0, false, false)
+	let cfg = gen.Config{..gen.Defaults(), Seed: seed%uint64(1000) + uint64(1), Cases: 8, Shrinks: 0}
+	let steps = 5
+	let stage = func() Stage[int, int] { newProbeStage(pm) }
+	let cov = CoverModel(probeModelOf(pm), stage, steps, cfg)
+	let drawn = sync.NewRef([][]int{})
+	let logged = Model[int, int, int]{
+		..probeModelOf(pm),
+		Offer: func(s int) int needs gen.Draws {
+			let a = gen.OneOf(probeOffers(pm, s))
+			let mut runs = drawn.Get()
+			let mut last = runs[runs.Len()-1]
+			last = last.Append(a)
+			runs[runs.Len()-1] = last
+			drawn.Set(runs)
+			a
+		},
+	}
+	let _ = gen.Check(cfg, func() bool fails gen.Rejected needs gen.Draws {
+		drawn.Set(drawn.Get().Append([]int{}))
+		Agrees(logged, stage(), steps) catch {
+		case Diverged[int, int], Refused:
+			return false
+		}
+		true
+	})
+	let mut want = Map[int, bool]{}
+	let mut pairs = Map[int, bool]{}
+	want[0] = true
+	for acts in drawn.Get() {
+		let mut s = 0
+		for a in acts {
+			pairs[s*3+a] = true
+			s = probeStep(pm, s, a)
+			want[s] = true
+		}
+	}
+	let mut got = Map[int, bool]{}
+	for s in cov.Reached {
+		if want.Get(s) == option.None {
+			return false
+		}
+		got[s] = true
+	}
+	let show = func(v int) string { "\(v)" }
+	let met = FirstDivergenceCovering(probeModelOf(pm), stage, steps, []func(s int) bool{func(s int) bool { s == 0 }, func(s int) bool { s == 1 }}, cfg, show, show)
+	let missed = FirstDivergenceCovering(probeModelOf(pm), stage, steps, []func(s int) bool{func(s int) bool { s == 1 }, func(s int) bool { s == 4 }}, cfg, show, show)
+	cov.Reached.Len() > 0 && cov.Reached[0] == 0 && got.Len() == cov.Reached.Len() && cov.States == want.Len() && cov.Pairs == pairs.Len() && met == option.None && missed == option.Some[string]{Value: "target 1 never reached in 8 cases"}
 }

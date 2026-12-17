@@ -406,7 +406,8 @@ func Show(st tripModelStage) tripObs {
 
 // TripModelTemporal proves timetable.Step agrees with the trip lifecycle model
 // and satisfies Always(arrived -> Always(arrived)), Always(cancelled -> Always(cancelled)),
-// and Always(terminal <-> !HasWaits).
+// and Always(terminal <-> !HasWaits), and its runs reach the full timetable:
+// a trip that called every stop and arrived.
 law TripModelTemporal() {
 	let m = testing.Model[tripState, tripAct, tripObs]{
 		Start: tripStart,
@@ -437,5 +438,13 @@ law TripModelTemporal() {
 	case option.None:
 	}
 	assert d == option.None
+	let arrived = func(st tripState) bool { st.Phase == "arrived" }
+	let c = testing.FirstDivergenceCovering(m, func() testing.Stage[tripAct, tripObs] { tripModelStage{leg: sync.NewRef(Plan(tripInitialCalls()))} }, 12, []func(st tripState) bool{arrived}, gen.Defaults(), pathsModelTestsShowAct, pathsModelTestsShowVal)
+	match c {
+	case option.Some[string] as t:
+		assert t.Value == ""
+	case option.None:
+	}
+	assert c == option.None
 	true
 }
