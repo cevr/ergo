@@ -72,12 +72,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("mutants", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	cfg := Config{Log: stderr}
-	var selectRE, memory, goCacheMax, jsonOut, ergoFlag string
-	var write, fresh, measureOnly, compileOnly, resume, noNativeErgo, gocacheKeep bool
+	var selectRE, memory, goCacheMax, jsonOut string
+	var write, fresh, measureOnly, compileOnly, resume, gocacheKeep bool
 	flags.BoolVar(&compileOnly, "compiles", false, "apply each selected row and compile it, and run no test: list the rows that do not compile (invalid)")
 	flags.StringVar(&cfg.Root, "root", ".", "the checkout")
-	flags.StringVar(&ergoFlag, "ergo", "", "path to the ergo binary for delegating .ergo rows to ergo test --mutants (default: <root>/bin/ergo or ergo on PATH)")
-	flags.BoolVar(&noNativeErgo, "no-native-ergo", false, "disable delegation of .ergo rows to ergo test --mutants and judge every row on the Go worker path")
 	flags.BoolVar(&fresh, "fresh", false, "judge every selected row, also one whose killed verdict is stored at its unchanged key, and measure every suite's coverage (the reference)")
 	flags.BoolVar(&measureOnly, "measure", false, "measure the coverage of the ledgers' suites into the coverage store and judge nothing (run on main's head after a landing)")
 	flags.StringVar(&cfg.Work, "work", "", "scratch `DIR`: the copies, the binaries and the kept coverage (default: a private directory, removed at the end)")
@@ -117,6 +115,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	flags.StringVar(&failLogs, "fail-logs", "", "-alpha: count each test's failures in the go test logs under `DIR`")
 	flags.Usage = func() {
 		fmt.Fprintln(stderr, "usage: go run ./scripts/mutants [flags] PACKAGE...   (PACKAGE: check, lower, a package dir or a ledger file)")
+		fmt.Fprintln(stderr, "it judges only a ledger with a .go row: a ledger none of whose rows names a .go file is judged by bin/ergo-self verify mutants --fresh PATH (or --check-apply, --check-touched BASE)")
 		flags.PrintDefaults()
 	}
 	if err := flags.Parse(args); err != nil {
@@ -147,7 +146,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "mutants: -memory: %v\n", err)
 			return 2
 		}
-		code := runEditedKillers(cfg, baseRev, dryRun, selectRE, ergoFlag, noNativeErgo, flags.Args(), stdout, stderr)
+		code := runEditedKillers(cfg, baseRev, dryRun, selectRE, flags.Args(), stdout, stderr)
 		if cfg.Work != "" && !cfg.GoCacheKeep {
 			_ = os.RemoveAll(filepath.Join(cfg.Work, "gocache"))
 		}
@@ -227,6 +226,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		path := ledgerPath(cfg.Root, arg)
 		l, err := readLedger(cfg.Root, path, stderr)
 		if err != nil {
+			fmt.Fprintf(stderr, "mutants: %v\n", err)
+			return 2
+		}
+		if err := requireGoRow(path, l); err != nil {
 			fmt.Fprintf(stderr, "mutants: %v\n", err)
 			return 2
 		}
@@ -329,41 +332,15 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if len(judge) > 0 {
 		ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 		defer cancel()
-		ergoBin, err := resolveErgoBinary(ctx, cfg.Root, cfg.Work, ergoFlag, noNativeErgo, stderr)
-		if err != nil {
+		if cfg.Cover, cfg.Tools, cfg.Suites, err = suitesFor(cfg.Root, judge); err != nil {
 			fmt.Fprintf(stderr, "mutants: %v\n", err)
 			return 2
 		}
-		var delJobs []Job
-		goJudge := judge
-		if ergoBin != "" {
-			delJobs, goJudge = partitionDelegatedJobs(cfg.Root, cfg, judge)
+		results, cov, runErr = Run(ctx, cfg, judge)
+		if results == nil {
+			fmt.Fprintf(stderr, "mutants: %v\n", runErr)
+			return 2
 		}
-		var delResults []Result
-		if len(delJobs) > 0 {
-			var fallback []Job
-			delResults, fallback, runErr = runDelegatedErgoJobs(ctx, ergoBin, cfg.Root, fresh, delJobs, stderr, cfg.CoverDeadline)
-			if runErr != nil {
-				fmt.Fprintf(stderr, "mutants: %v\n", runErr)
-				return 2
-			}
-			if len(fallback) > 0 {
-				goJudge = append(goJudge, fallback...)
-			}
-		}
-		var goResults []Result
-		if len(goJudge) > 0 {
-			if cfg.Cover, cfg.Tools, cfg.Suites, err = suitesFor(cfg.Root, goJudge); err != nil {
-				fmt.Fprintf(stderr, "mutants: %v\n", err)
-				return 2
-			}
-			goResults, cov, runErr = Run(ctx, cfg, goJudge)
-			if goResults == nil {
-				fmt.Fprintf(stderr, "mutants: %v\n", runErr)
-				return 2
-			}
-		}
-		results = append(delResults, goResults...)
 		if runErr == nil {
 			pass.end(judge, results)
 		}
@@ -693,10 +670,6 @@ func commandsOf(jobs []Job) (Suite, []Tool, error) {
 	return s, need, nil
 }
 
-// ergoTestsTool runs the Ergo tests of a package at check time
-// (scripts/ergotests, ST-0).
-var ergoTestsTool = Tool{Name: "ergotests", Package: "./scripts/ergotests", Flags: []string{"-buildvcs=false"}}
-
 // ergoTool is the ergo CLI, as ergoSuites builds it.
 var ergoTool = Tool{Name: "ergo", Package: "./cmd/ergo", Flags: ergobuild.Flags, Env: []string{ergobuild.Cgo}}
 
@@ -720,27 +693,10 @@ func exampleProgram(root, dir string) (string, bool) {
 
 // ergoPackage says whether dir is an Ergo package with no Go test of its
 // own (compiler/syntax): a killer DIR:Name there is the Ergo test Name,
-// run by ergotests (ST-0). A directory with Go tests stays a Go suite.
+// run by ergo test (ErgoTest). A directory with Go tests stays a Go suite.
 func ergoPackage(root, dir string) bool {
 	files, _ := filepath.Glob(filepath.Join(root, filepath.FromSlash(dir), "*.ergo"))
 	return len(files) > 0 && !goFiles(root, dir, true)
-}
-
-// stdPackage says whether dir is an Ergo package of the std module
-// (std/PKG, beside std/ergo.mod) with no Go test of its own. Its killers
-// are run by ergo test in the std module (stdWords), with the mutant
-// applied: scripts/ergotests decides a std law at check time or not at
-// all, and check time cannot run a law that calls a Go function or a
-// Script literal (testing's), so every row such a law kills was
-// unjudged.
-func stdPackage(root, dir string) bool {
-	if !strings.HasPrefix(dir, stdTree) {
-		return false
-	}
-	if _, err := os.Stat(filepath.Join(root, "std", "ergo.mod")); err != nil {
-		return false
-	}
-	return ergoPackage(root, dir)
 }
 
 // ergoTest says whether dir declares the Ergo test named test, or for
@@ -802,13 +758,9 @@ func namedSuite(root, name string) (Suite, []Tool, bool) {
 		// A test case:CASE builds the program and runs that case alone.
 		return Suite{Name: name, Command: []string{"{bin:examples}", "-root", "{root}", "-ergo", "{bin:ergo}", "-budget", "1h", prog + ":{test}"}}, []Tool{examplesTool, ergoTool}, true
 	}
-	if !tagged && stdPackage(root, dir) {
+	if !tagged && ergoPackage(root, dir) {
 		// ergo test runs its tests and laws, one at a time (stdWords).
 		return Suite{Name: name, Commands: map[string][]string{}, ErgoTest: true}, []Tool{ergoTool}, true
-	}
-	if !tagged && ergoPackage(root, dir) {
-		// ergo decides a law check time leaves undecided (LAW-KILLER).
-		return Suite{Name: name, Command: []string{"{bin:ergotests}", "-ergo", "{bin:ergo}", "-killer", "{test}", "{root}/" + dir}}, []Tool{ergoTestsTool, ergoTool}, true
 	}
 	if mod := nestedModule(root, dir); mod != "" {
 		return Suite{Name: name, Module: mod, Package: "./" + strings.TrimPrefix(strings.TrimPrefix(dir, mod), "/"), Tags: tags}, nil, true
@@ -857,8 +809,6 @@ func hasTest(root string, s *Suite, test string) (found, family bool) {
 			}
 		}
 		return false, false
-	case len(s.Command) > 0 && s.Command[0] == "{bin:ergotests}":
-		return ergoTest(root, s.Name, test), false
 	case len(s.Command) > 0 && s.Command[0] == "{bin:examples}" && s.Name != "examples":
 		// examples/PROGRAM: a test case:CASE is a case folder of it.
 		one, ok := strings.CutPrefix(test, caseTest)

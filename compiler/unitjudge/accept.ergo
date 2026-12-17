@@ -310,6 +310,55 @@ func digitsValue(s string) int {
 	v
 }
 
+// acceptVerifyMutantsReceipt says whether output carries a green receipt
+// from bin/ergo-self verify mutants: a full-judge summary that kills every
+// judged row and judged at least one, a check-apply that names no row
+// that does not apply, or a check-touched that found no touched row.
+func acceptVerifyMutantsReceipt(output string) bool {
+	for line in strings.Split(output, "\n") {
+		if strings.HasPrefix(line, "summary: ") && acceptSummaryKillsEveryJudgedRow(line) {
+			return true
+		}
+		if line == "check-apply: 0 rows do not apply" {
+			return true
+		}
+		if strings.HasPrefix(line, "no row touched since ") {
+			return true
+		}
+	}
+	false
+}
+
+// acceptSummaryKillsEveryJudgedRow parses a FormatReportText summary line
+// ("summary: K killed, S survived, I invalid, U unjudged, G gap, X skipped")
+// and says whether at least one row was judged and every judged row was
+// killed.
+func acceptSummaryKillsEveryJudgedRow(line string) bool {
+	let rest = line.Slice("summary: ".Len(), line.Len())
+	let parts = strings.Split(rest, ", ")
+	let labels = []string{" killed", " survived", " invalid", " unjudged", " gap", " skipped"}
+	if parts.Len() != labels.Len() {
+		return false
+	}
+	let mut nums = []int{}
+	let mut i = 0
+	for part in parts {
+		let label = labels[i]
+		if !strings.HasSuffix(part, label) {
+			return false
+		}
+		let d = part.Slice(0, part.Len()-label.Len())
+		if !allDigits(d) {
+			return false
+		}
+		nums = nums.Append(digitsValue(d))
+		i = i + 1
+	}
+	let killed = nums[0]
+	let judged = nums[0] + nums[1] + nums[2] + nums[3]
+	judged >= 1 && killed == judged
+}
+
 // NoTestsRan says whether an output carries the marker a test runner
 // prints when its filter matched nothing: go test's "[no tests to run]"
 // and ergo test's "no test or law matches".
@@ -320,8 +369,10 @@ func NoTestsRan(output string) bool {
 // JudgeAcceptOutput judges one accept segment's exit code and output
 // the way unitcheck's checkAcceptSegment does, returning one reason
 // per failure (empty when clean): on a scripts/mutants segment, a
-// "mutants: K judged: K killed" receipt with K >= 1; a zero exit code;
-// and output that shows a test or law actually ran.
+// "mutants: K judged: K killed" receipt with K >= 1; on a verify mutants
+// segment, an Ergo runner receipt that judges and kills at least one row
+// (or a clean check-apply or check-touched run); a zero exit code; and
+// output that shows a test or law actually ran.
 func JudgeAcceptOutput(seg string, code int, output string) []string {
 	let mut reasons = []string{}
 	if strings.Contains(seg, "scripts/mutants") {
@@ -357,6 +408,11 @@ func JudgeAcceptOutput(seg string, code int, output string) []string {
 			reasons = reasons.Append("no 'mutants: K judged: K killed' receipt in a scripts/mutants segment")
 		} else if judged < 1 || killed != judged {
 			reasons = reasons.Append("mutants receipt must judge and kill at least one: mutants: \(judged) judged: \(killed) killed")
+		}
+	}
+	if strings.Contains(seg, "verify mutants") {
+		if !acceptVerifyMutantsReceipt(output) {
+			reasons = reasons.Append("no Ergo runner receipt in a verify mutants segment: want a summary that kills every judged row, check-apply: 0 rows do not apply, or no row touched since BASE")
 		}
 	}
 	if code != 0 {
@@ -422,6 +478,11 @@ law UnitAcceptJudgesDiffAndReceiptsAsGo(seed uint64) {
 	let splitCommentOK = slices.Equal(SplitTopShell("echo a # trap ; x\necho b ; echo c", ";"), []string{"echo a \necho b", "echo c"})
 	let splitHashOK = slices.Equal(SplitTopShell("echo a#b && echo c", "&&"), []string{"echo a#b", "echo c"})
 	let k = pick + 1
+	let killed = pick + 1
+	let survived = pick + 2
+	let summarySeg = "cd compiler && ../bin/ergo-self verify mutants --fresh ./unitjudge"
+	let checkApplySeg = "cd compiler && ../bin/ergo-self verify mutants --check-apply ./mutants ./hygiene ./unitjudge"
+	let checkTouchedSeg = "cd compiler && ../bin/ergo-self verify mutants --check-touched " + tag + " ./unitjudge"
 	let receiptOK = JudgeAcceptOutput("go run ./scripts/mutants compiler/unitjudge", 0, "mutants: \(k) judged: \(k) killed\n").Len() == 0 &&
 		JudgeAcceptOutput("go run ./scripts/mutants compiler/unitjudge", 0, "mutants: 3 judged: 3 killed\n").Len() == 0 &&
 		JudgeAcceptOutput("go test ./unitjudge", 0, "ok\n").Len() == 0 &&
@@ -433,5 +494,15 @@ law UnitAcceptJudgesDiffAndReceiptsAsGo(seed uint64) {
 		JudgeAcceptOutput("go test ./unitjudge", 0, "[no tests to run]\n").Len() == 1 &&
 		JudgeAcceptOutput("go test ./unitjudge", 0, "no test or law matches\n").Len() == 1 &&
 		NoTestsRan("[no tests to run]\n")
-	globsOK && globsNo && lagsOK && diffOK && diffBad && caseOK && caseBad && splitQuotedOK && splitRedirectOK && splitCommentOK && splitHashOK && receiptOK && receiptBad
+	let verifyReceiptOK = JudgeAcceptOutput(summarySeg, 0, "ok\nsummary: \(killed) killed, 0 survived, 0 invalid, 0 unjudged, 1 gap, 2 skipped\n").Len() == 0 &&
+		JudgeAcceptOutput(checkApplySeg, 0, "check-apply: 0 rows do not apply\n").Len() == 0 &&
+		JudgeAcceptOutput(checkTouchedSeg, 0, "no row touched since "+tag+"\n").Len() == 0
+	let verifyReceiptBad = JudgeAcceptOutput(summarySeg, 0, "summary: 0 killed, 0 survived, 0 invalid, 0 unjudged, 0 gap, 0 skipped\n").Len() == 1 &&
+		JudgeAcceptOutput(summarySeg, 0, "summary: \(killed) killed, \(survived) survived, 0 invalid, 0 unjudged, 0 gap, 0 skipped\n").Len() == 1 &&
+		JudgeAcceptOutput(summarySeg, 0, "summary: \(killed) killed, 0 survived, 1 invalid, 0 unjudged, 0 gap, 0 skipped\n").Len() == 1 &&
+		JudgeAcceptOutput(summarySeg, 0, "summary: \(killed) killed, 0 survived, 0 invalid, 1 unjudged, 0 gap, 0 skipped\n").Len() == 1 &&
+		JudgeAcceptOutput(summarySeg, 0, "summary: many killed, 0 survived, 0 invalid, 0 unjudged, 0 gap, 0 skipped\n").Len() == 1 &&
+		JudgeAcceptOutput(checkApplySeg, 0, "check-apply: 1 rows do not apply\n").Len() == 1 &&
+		JudgeAcceptOutput(checkApplySeg, 0, "ok\n").Len() == 1
+	globsOK && globsNo && lagsOK && diffOK && diffBad && caseOK && caseBad && splitQuotedOK && splitRedirectOK && splitCommentOK && splitHashOK && receiptOK && receiptBad && verifyReceiptOK && verifyReceiptBad
 }

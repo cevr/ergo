@@ -38,7 +38,8 @@ test GreetSaysHi {
 const stdLawRows = `{"about":"std law route","mutants":[
 {"name":"double-odd","file":"std/p/p.ergo","from":"{ n + n }","to":"{ n + n + 1 }","killers":["std/p:law:DoubleIsEven"]},
 {"name":"greet-ho","file":"std/p/p.ergo","from":"\"hi \" + s","to":"\"ho \" + s","killers":["std/p:law:DoubleIsEven"]},
-{"name":"greet-hey","file":"std/p/p.ergo","from":"\"hi \" + s","to":"\"hey \" + s","killers":["std/p:law:Store.Kept"]}
+{"name":"greet-hey","file":"std/p/p.ergo","from":"\"hi \" + s","to":"\"hey \" + s","killers":["std/p:law:Store.Kept"]},
+{"name":"keep-go","file":"std/p/keep.go","from":"a","to":"b","killers":[]}
 ]}`
 
 // stdLawShim is the fixture's cmd/ergo: the ergo the test built.
@@ -69,8 +70,8 @@ func main() {
 // builds Go because the route is the ergo command's run of the law on
 // the mutated tree, which no check-time evaluation stands in for.
 //
-// Mutants (testdata/mutants.json): mutants-std-law-skip-restored,
-// mutants-std-law-unselected, mutants-std-law-unrun-passes.
+// Mutants (testdata/mutants.json): mutants-std-law-unselected,
+// mutants-std-law-unrun-passes.
 func TestStdLawKillerIsJudgedByTheErgoRoute(t *testing.T) {
 	if testing.Short() {
 		t.Skip("full tier: builds Go")
@@ -99,7 +100,7 @@ func TestStdLawKillerIsJudgedByTheErgoRoute(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "results.json")
 	var stdout, stderr strings.Builder
 	code := run([]string{"-root", root, "-work", t.TempDir(), "-fresh", "-resume=false", "-workers", "1", "-tests", "1",
-		"-no-native-ergo", "-json", out, filepath.Join(root, "std", "p")}, &stdout, &stderr)
+		"-run", "^(double-odd|greet-ho|greet-hey)$", "-json", out, filepath.Join(root, "std", "p")}, &stdout, &stderr)
 	if code == 2 {
 		t.Fatalf("exit %d\n%s\n%s", code, stdout.String(), stderr.String())
 	}
