@@ -7535,11 +7535,11 @@
       "rule": "Every model turn of a unit's threads has its context-meter line in the ledger under the unit's name and its thread's session.",
       "anchor": {
         "tests": [
-          "modules/atlas/unitrun:AUnitTurnIsMetered"
+          "modules/atlas/unitrun:law:AUnitTurnIsMetered"
         ]
       },
       "killers": [
-        "modules/atlas/unitrun:AUnitTurnIsMetered"
+        "modules/atlas/unitrun:law:AUnitTurnIsMetered"
       ]
     },
     {
@@ -7551,11 +7551,11 @@
       "rule": "A git workspace's change is told to the verifier against the commit the run took the tree at, so a committed change is in it.",
       "anchor": {
         "tests": [
-          "modules/atlas/unitrun:AGitWorkspaceIsTheTreeItself"
+          "modules/atlas/unitrun:law:AGitWorkspaceIsTheTreeItself"
         ]
       },
       "killers": [
-        "modules/atlas/unitrun:AGitWorkspaceIsTheTreeItself"
+        "modules/atlas/unitrun:law:AGitWorkspaceIsTheTreeItself"
       ]
     },
     {
@@ -7567,11 +7567,11 @@
       "rule": "A unit thread's output limit is its OpenCode Go model's row, never the loop's constant.",
       "anchor": {
         "tests": [
-          "modules/atlas/unitrun:AUnitThreadIsToldItsBrief"
+          "modules/atlas/unitrun:law:AUnitThreadIsToldItsBrief"
         ]
       },
       "killers": [
-        "modules/atlas/unitrun:AUnitThreadIsToldItsBrief"
+        "modules/atlas/unitrun:law:AUnitThreadIsToldItsBrief"
       ]
     },
     {
@@ -7583,11 +7583,11 @@
       "rule": "A unit thread's system prompt carries its brief's rules for its role word for word.",
       "anchor": {
         "tests": [
-          "modules/atlas/unitrun:AUnitThreadIsToldItsBrief"
+          "modules/atlas/unitrun:law:AUnitThreadIsToldItsBrief"
         ]
       },
       "killers": [
-        "modules/atlas/unitrun:AUnitThreadIsToldItsBrief"
+        "modules/atlas/unitrun:law:AUnitThreadIsToldItsBrief"
       ]
     },
     {
@@ -7599,11 +7599,11 @@
       "rule": "An OpenCode gateway's plain input (usage.opencode.tokens.input) is metered as billed; its cache reads are not taken from it a second time.",
       "anchor": {
         "tests": [
-          "modules/atlas/providers/direct:AGatewayTurnKeepsItsInputApart"
+          "modules/atlas/providers/direct:law:AGatewayTurnKeepsItsInputApart"
         ]
       },
       "killers": [
-        "modules/atlas/providers/direct:AGatewayTurnKeepsItsInputApart"
+        "modules/atlas/providers/direct:law:AGatewayTurnKeepsItsInputApart"
       ]
     }
   ]
