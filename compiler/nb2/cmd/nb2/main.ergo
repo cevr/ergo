@@ -7,6 +7,7 @@
 //	nb2 gap [-v] [-std STD] [-closure NAME=FILE.md]... DIR PATH...
 //	nb2 runtime -o DIR
 //	nb2 externs STD
+//	nb2 judge [-laws] -outcomes FILE [-wrong FILE] [-known FILE] [-interp-bound FILE] [-oracle TEXT]
 //
 // corpus writes, for each program of the oracle's corpus
 // (compiler/agreegen, the 337 of TestNativeAgreesWithGoRoute),
@@ -32,6 +33,9 @@
 // runtime compiles compiler/nativert's freestanding runtime with cc into
 // DIR/*.o when explicitly requested, each object compiled again only when
 // its source or a header changed.
+// judge is scripts/agreejudge's command (compiler/nb2/judgecmd): it
+// prints the verdict on an oracle run's outcomes and exits 0 when the run
+// passes, 1 when it fails and 2 on a malformed input.
 // Exit status: 0 done, 1 a read, write or check failed, 2 usage.
 
 import bits
@@ -67,7 +71,7 @@ import strings
 import time
 
 func usage() os.Exit {
-	os.Exit{Code: 2, Message: "usage: nb2 corpus -o DIR -std STD [-pkg NAME=FILE.ergo]... [-pkg-dir NAME=DIR]... [-srcgen N] [-only-srcgen] [-kind K] [-manifest | -shard I/K] | nb2 build -o OUT -std STD FILE.ergo | nb2 gap [-v] [-closure NAME=FILE.md]... DIR PATH | nb2 runtime -o DIR | nb2 laws [-by-cause] [-std STD] [-native-dir DIR] [-seed N] [-cases N] <pkg>... | nb2 asserts [-std STD] [-native-dir DIR] <target>... | nb2 externs STD"}
+	os.Exit{Code: 2, Message: "usage: nb2 corpus -o DIR -std STD [-pkg NAME=FILE.ergo]... [-pkg-dir NAME=DIR]... [-srcgen N] [-only-srcgen] [-kind K] [-manifest | -shard I/K] | nb2 build -o OUT -std STD FILE.ergo | nb2 gap [-v] [-closure NAME=FILE.md]... DIR PATH | nb2 runtime -o DIR | nb2 laws [-by-cause] [-std STD] [-native-dir DIR] [-seed N] [-cases N] <pkg>... | nb2 asserts [-std STD] [-native-dir DIR] <target>... | nb2 externs STD | nb2 judge [-laws] -outcomes FILE [-wrong FILE] [-known FILE] [-interp-bound FILE] [-oracle TEXT]"}
 }
 
 func write(path string, text string) fails os.Exit needs fs.Writes {
@@ -1357,6 +1361,8 @@ func main() fails os.Exit needs os.Ambient {
 			io.Stdout.Println(observe(prog, "main", os.NumCPU()))
 		} else if args[0] == "laws" {
 			try runLaws(args[1:args.Len()])
+		} else if args[0] == "judge" {
+			try os.ExitStatus(judgeCommand(args))
 		} else if args[0] == "asserts" {
 			try runAsserts(args[1:args.Len()])
 		} else {
