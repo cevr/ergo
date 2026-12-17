@@ -226,6 +226,52 @@ func CountStep(a mut Arm64Asm, off int, trap uint32) {
 	a.Call(trap)
 }
 
+// a64TsdHead loads the TSD slot byte offset named by sym into x16 as
+// the running thread's block address: mrs x16, TPIDRRO_EL0 (Go's
+// load_g prefix on darwin/arm64); and x16, x16, #-8; the offset global
+// through its ADRP+ADD pair into x17, loaded, added into x16. Only
+// x16 and x17 are touched, the encoder's own scratch pair.
+func a64TsdHead(a mut Arm64Asm, op string, sym uint32) {
+	a.Code.U32(uint32(0xD53BD060) | uint32(A64X16))
+	a.Code.U32(uint32(0x927DF210))
+	a.Relocs = a.Relocs.Append(AsmReloc{Off: uint32(a.Code.Size()), Kind: RelocArm64Page21, Sym: sym, Addend: uint64(0)})
+	a.a64Put(a64Imm(A64Adrp, A64X17, uint8(0), 0, 0))
+	a.Relocs = a.Relocs.Append(AsmReloc{Off: uint32(a.Code.Size()), Kind: RelocArm64PageOff12, Sym: sym, Addend: uint64(0)})
+	a.a64Put(a64Imm(A64AddImm, A64X17, A64X17, 0, 0))
+	a.a64Put(a64Imm(A64LdrOff, A64X17, A64X17, 0, 3))
+	a.a64Put(a64I(A64AddReg, A64X16, A64X16, A64X17))
+}
+
+// LoadThreadTSD is the darwin/arm64 LoadThread: a64TsdHead, then
+// ldr dst, [x16, #off].
+func LoadThreadTSD(a mut Arm64Asm, dst uint8, off int, sym uint32) {
+	if !a.a64Ok("LoadThreadTSD", "dst", dst, false) {
+		return
+	}
+	if off < 0 || off%8 != 0 || off/8 >= 4096 {
+		a.a64RefuseIn("LoadThreadTSD", "off", off)
+		return
+	}
+	a.a64TsdHead("LoadThreadTSD", sym)
+	a.a64Put(a64Imm(A64LdrOff, dst, A64X16, off, 3))
+}
+
+// CountStepTSD is the darwin/arm64 CountStep: a64TsdHead, then the
+// CountStep word sequence at [x16, #off]. off is a multiple of 8
+// below 32768 (the scaled unsigned offset).
+func CountStepTSD(a mut Arm64Asm, off int, sym uint32, trap uint32) {
+	if off < 0 || off%8 != 0 || off/8 >= 4096 {
+		a.a64RefuseIn("CountStepTSD", "off", off)
+		return
+	}
+	a.a64TsdHead("CountStepTSD", sym)
+	a.a64Put(a64Imm(A64LdrOff, A64X17, A64X16, off, 3))
+	a.a64Put(a64Imm(A64SubsImm, A64X17, A64X17, 1, 0))
+	a.a64Put(a64Imm(A64StrOff, A64X17, A64X16, off, 3))
+	a.Code.U32(uint32(0x54000045))
+	a.Call(trap)
+}
+
 func Store(a mut Arm64Asm, src uint8, base uint8, disp int, width int) {
 	a.a64Mem("Store", src, base, disp, width, false, true)
 }
