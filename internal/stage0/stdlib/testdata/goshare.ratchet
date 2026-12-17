@@ -22,7 +22,8 @@ oracle	24
 # provider 107 -> 109 (2026-12-16): exec.sessionsnativeMemCarrierComplete and exec.sessionsnativeMemCarrierState (STD-EXEC-SESSIONS-TYPES-HAVE-ERGO-BODIES-AND-NATIVE-ROWS): Go carrier completion and exit-state shims behind memory Running Wait/Stop.
 # provider 109 -> 111 (2026-12-17): pace.hostReading and pace.hostGiveBack (PACE-NATIVE-ALLOCATOR-GIVES-BACK-AT-AN-EDGE): the heap's reading and give-back at an edge, the Go-route twins of the native runtime's ergo_alloc_reading and ergo_alloc_give_back (on Go: HeapAlloc and a collection); runtime primitives with no Ergo body to move to, deleted with the Go route.
 # provider 111 -> 112 (2026-12-17): supervise.supervisedSetPolicy (STD-TASKS-SUPERVISED-SET-IS-A-NATIVE-SET-POLICY) binds runtime/v1.TasksNewSetPolicy, the Set policy constructor tasks.newSetPolicy binds too, for supervisedBody, the native body of newSupervisedSet: a runtime primitive, as tasks.newSetPolicy is.
-provider	112
+# provider 112 -> 113 (2026-12-17): pace.atedgesStart (PACE-NATIVE-ATEDGES-READS-THROUGH-A-HEAP-SEAM): NewAtEdges's setup on the Go route (runtime/v1.PaceAtEdgesStart sets the collector's soft limit and turns its own pacing off); its native row is a no-op, since the native allocator has no collector to pace
+provider	113
 type	130
 # host 153 -> 154 (2026-12-16): os/host.rawGetfsstat (STD-OS-HOST-GETFSSTAT-HAS-A-DARWIN-C-ROW): getfsstat(2)'s packed kernel words, the Go route twin of ergo_os_darwin.c's c row (ENOSYS off Darwin), as rawStatfs is statfs's; hostfs.Getfsstat's shaping is the Ergo body getfsstatBody now. It leaves with the Go route.
 # host 154 -> 156, type 125 -> 126 (2026-12-16): exec.ptynativeGo{Pipe type,OpenPipe,ReattachPipe host} (STD-EXEC-PIPE-OPEN-AND-REATTACH-HAVE-NATIVE-ROWS) are the Go-route twins of the native rows kept for the row tables while std/exec's Pipe is an Ergo body (STD-EXEC-SESSIONS-TYPES-HAVE-ERGO-BODIES-AND-NATIVE-ROWS); deleted with the Go route (NB-7b).

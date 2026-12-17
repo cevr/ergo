@@ -393,6 +393,7 @@ os	hostEnvEntries	host
 os	hostRawExecutable	host
 os	rawGetwd	host
 os	rawStat	host
+pace	atedgesStart	provider
 pace	hostGiveBack	provider
 pace	hostReading	provider
 prelude	AlarmClock	type
