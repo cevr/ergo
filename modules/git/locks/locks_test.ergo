@@ -449,6 +449,13 @@ type HostRivalLockSuite {
 	runner   exec.Host,
 } implements RivalLockSuite
 
+// onHostLocks runs LockOps' and HostLockRoot's laws at HostLockOps on the
+// real disk, each in a fresh root in the case's folder.
+let onHostLocks = context needs os.TestAmbient {
+	LockOps:      NewHostLockOps(),
+	HostLockRoot: NewHostLockOps(),
+}
+
 let onHostRivalLock = context needs os.TestAmbient {
 	RivalLockSuite: HostRivalLockSuite{
 		tmpDir:   filepath.Join([]string{os.TestFolder(), "law-disk-rival"}),
