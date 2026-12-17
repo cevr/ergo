@@ -335,6 +335,9 @@ github.com/cevr/ergo/runtime/v1.MachineTimerNotPositiveAt	machines.NotPositiveAg
 # HostAlarms needs a LiveScheduler, which needs Ambient: no law can make
 # one, so the nb2agree program hostalarms holds it.
 github.com/cevr/ergo/runtime/v1.HostAlarms	agree:hostalarms	ergo_alarms_host
+# Sleep needs a LiveScheduler, which needs Ambient: no law can make one,
+# so the nb2agree program hostsleep holds it.
+github.com/cevr/ergo/runtime/rt.Sleep	agree:hostsleep	ergo_std_sleep
 github.com/cevr/ergo/runtime/v1.TestDirectory.Name	fstest.EachCaseStartsEmpty	ergo_testdir_name
 github.com/cevr/ergo/runtime/v1.Timeline.Wait	time.SleepOfNoTimeReturns	ergo_timeline_wait
 github.com/cevr/ergo/runtime/v1.Timeline.Advance	time.AdvanceSumsItsSteps	ergo_timeline_advance

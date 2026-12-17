@@ -352,6 +352,7 @@ github.com/cevr/ergo/runtime/v1.NewTimeline	c	ergo_timeline_new	int64,int64	h
 github.com/cevr/ergo/runtime/v1.Timeline.Read	c	ergo_timeline_read	h	Reading
 github.com/cevr/ergo/runtime/v1.Timeline.Alarms	c	ergo_timeline_alarms	h	h
 github.com/cevr/ergo/runtime/v1.HostAlarms	c	ergo_alarms_host		h
+github.com/cevr/ergo/runtime/rt.Sleep	c	ergo_std_sleep	LiveScheduler,int64	
 github.com/cevr/ergo/runtime/v1.TestDirectory.Name	c	ergo_testdir_name	h	string
 github.com/cevr/ergo/runtime/v1.Timeline.Wait	c	ergo_timeline_wait	h,int64	
 github.com/cevr/ergo/runtime/v1.Timeline.Advance	c	ergo_timeline_advance	h,int64	
