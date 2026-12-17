@@ -34,11 +34,13 @@ extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYSpawn func hostSpawnWi
 
 extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningDetach func hostRunningDetach(r Running) (int, int64, string, string, string, int, int, int) fails Failed
 
-extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrier func sessionsnativeMemCarrier(memID int, pid int, start int64, name string) (Running, int)
+extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrier func sessionsnativeMemCarrier(memID int, pid int, start int64, name string, out bool, err bool) (Running, int)
+
+extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierEmit func sessionsnativeMemCarrierEmit(memID int, pid int, start int64, text string) bool
 
 extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierToken func sessionsnativeMemCarrierToken(r Running) int
 
-extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierDetach func sessionsnativeMemCarrierDetach(r Running)
+extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierDetach func sessionsnativeMemCarrierDetach(r Running) string
 
 extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierIsDetached func sessionsnativeMemCarrierIsDetached(r Running) bool
 
@@ -212,13 +214,15 @@ func sessionsnativeAttachPTY(m memSessions, c Command, fd int) (int, int64) fail
 }
 
 // sessionsnativeCarrier builds a Running carrier for a memory run and
-// records the token that ties it to this session and pid.
+// records the token that ties it to this session and pid; the carrier
+// has an output stream when the run's stdout (out) or stderr (err) goes
+// to the caller.
 type sessionsnativeRunRef { mem memSessions, pid int, name string }
 
 let sessionsnativeRuns = sync.NewRef[Map[int, sessionsnativeRunRef]](Map[int, sessionsnativeRunRef]{})
 
-func sessionsnativeCarrier(m memSessions, pid int, name string) Running {
-	let (r, token) = sessionsnativeMemCarrier(m.id, pid, int64(pid), name)
+func sessionsnativeCarrier(m memSessions, pid int, name string, out bool, err bool) Running {
+	let (r, token) = sessionsnativeMemCarrier(m.id, pid, int64(pid), name, out, err)
 	let mut next = sessionsnativeRuns.Get()
 	next[token] = sessionsnativeRunRef{mem: m, pid: pid, name: name}
 	sessionsnativeRuns.Set(next)
@@ -452,7 +456,7 @@ func OpenPTY(m memSessions) PTY fails Failed | Unsupported {
 func StartWithPTY(m memSessions, c Command, p PTY) Running fails NotFound | Denied | Failed | Unsupported {
 	let (pid, _) = try m.sessionsnativeAttachPTY(c, p.Fd())
 	m.sessionsnativeSyncFromBody()
-	m.sessionsnativeCarrier(pid, c.Name)
+	m.sessionsnativeCarrier(pid, c.Name, false, false)
 }
 
 // SpawnWithPTY starts a simulated detached child attached to p in m.
@@ -468,7 +472,53 @@ func StartInteractive(m memSessions, c Command, s Streams) Running fails NotFoun
 	let r = try meminteractivenativeStart(m.inter, c, s)
 	m.sessionsnativeSyncToBody()
 	m.sessionsnativeShadowInteractive(r.Pid, r.Start, r.Name)
-	m.sessionsnativeCarrier(r.Pid, r.Name)
+	m.sessionsnativeCarrier(r.Pid, r.Name, sinkKind(s.Stdout) == meminteractivenativeKindToCaller, sinkKind(s.Stderr) == meminteractivenativeKindToCaller)
+}
+
+// MemoryInteractiveRunEchoesItsStdin: a memory interactive run whose
+// stdout goes to the caller gives on its Lines each line written to its
+// stdin, in order, and its Lines end once stdin closes, as Go's
+// MemSessions did (the model: the list of lines written; at most 32, so
+// the writes fit the stream's buffer before the read).
+law MemoryInteractiveRunEchoesItsStdin(ks []int) {
+	let mut want = []string{}
+	for k in ks {
+		if want.Len() < 32 {
+			want = want.Append("line \(k)")
+		}
+	}
+	let m = NewMemorySessions([]string{"cat"})
+	let p = m.StartInteractive(New("cat", []string{}), Streams{Stdout: ToCaller, Stderr: Discard}) catch {
+	case NotFound, Denied, Failed:
+		return false
+	}
+	for w in want {
+		p.WriteStdin(w + "\n") catch {
+		case Failed:
+			return false
+		}
+	}
+	p.CloseStdin() catch {
+	case Failed:
+		return false
+	}
+	let mut got = []string{}
+	for l in p.Lines() {
+		if l.Stderr {
+			return false
+		}
+		got = got.Append(l.Text)
+	}
+	let status = p.Wait()
+	if status != 0 || got.Len() != want.Len() {
+		return false
+	}
+	for i in 0..want.Len() {
+		if got[i] != want[i] {
+			return false
+		}
+	}
+	true
 }
 
 // OpenPipe allocates a virtual pipe pair in m.
@@ -613,7 +663,7 @@ func WriteStdin(r Running, data string) fails Failed {
 		ref.mem.sessionsnativeSyncCarrier(ref.pid, int64(ref.pid))
 		match ref.mem.inter.state.Get().Runs.Get(ref.pid) {
 		case option.Some[meminteractivenativeRun]:
-			try meminteractivenativeWriteStdin(ref.mem.inter, ref.pid, data)
+			try meminteractivenativeWriteStdinVia(ref.mem.inter, ref.pid, data, func(text string) bool { sessionsnativeMemCarrierEmit(ref.mem.id, ref.pid, int64(ref.pid), text) })
 		case option.None:
 			fail Failed{Name: ref.name, Reason: "process has no writable stdin pipe"}
 		}
@@ -657,7 +707,7 @@ func Detach(r own Running) DetachedRun fails Failed {
 		match ref.mem.inter.state.Get().Runs.Get(ref.pid) {
 		case option.Some[meminteractivenativeRun]:
 			let info = try meminteractivenativeDetach(ref.mem.inter, ref.pid)
-			sessionsnativeMemCarrierDetach(r)
+			meminteractivenativePrependStdout(ref.mem.inter, ref.pid, sessionsnativeMemCarrierDetach(r))
 			ref.mem.sessionsnativeSyncToBody()
 			let out = meminteractivenativeBufferedStdout(ref.mem.inter, ref.pid)
 			let errText = meminteractivenativeBufferedStderr(ref.mem.inter, ref.pid)
@@ -681,7 +731,7 @@ func Detach(r own Running) DetachedRun fails Failed {
 				if e.Exited {
 					fail Failed{Name: ref.name, Reason: "process has already exited"}
 				}
-				sessionsnativeMemCarrierDetach(r)
+				let _ = sessionsnativeMemCarrierDetach(r)
 				let body = newDetachedRunBody[Pipe](Detached{Pid: ref.pid, Start: e.Start, Name: e.Name}, "", "", option.None, option.None, option.None, func(p own Pipe) { p.Close() })
 				DetachedRun{body: body}
 			}

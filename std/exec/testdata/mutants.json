@@ -280,6 +280,18 @@
           "std/exec:law:StartWithPTYEchoesAsGo"
         ]
       }
+    },
+    {
+      "name": "exec-memory-interactive-stdin-never-reaches-output",
+      "origin": "wf10 STD-EXEC-MEMORY-INTERACTIVE-RUN-PASSES-STDIN-TO-ITS-OUTPUT r1",
+      "file": "std/exec/meminteractivenative.ergo",
+      "decl": "meminteractivenativeForwardInput",
+      "from": "if r.BufOut == \"\" && emit(data) {",
+      "to": "if false && emit(data) {",
+      "rule": "A memory interactive run whose stdout goes to the caller gives each stdin write on its Running's output, as Go's forwardInput does, instead of only buffering it for a Detach.",
+      "killers": [
+        "std/exec:law:MemoryInteractiveRunEchoesItsStdin"
+      ]
     }
   ]
 }
