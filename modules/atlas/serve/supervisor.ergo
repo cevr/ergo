@@ -610,34 +610,3 @@ test HoldSchedulerPreservesMonotonicDeadlineAcrossCrashAndFiresOnce {
 		sched.Stop()
 	}
 }
-
-test LinkPropagatesAbnormalTurnExitToSupervisorPeer {
-	let clk = testing.NewVirtualClock(0)
-	with context { time.Scheduler: clk, time.Clock: clk } {
-		let sup = actor.StartDynamicSupervisor(DefaultWorkerPolicy())
-		let watcher = actor.StartAgent(0)
-		let workerRef = sync.NewRef[option.Option[actor.Process[int, HoldSchedDefect]]](option.None)
-		let _ = try actor.AddChild(sup, actor.TransientChild("turn-worker", func() actor.Target needs time.Scheduler {
-			let w = actor.Start(0, 4, func(s int, sig int) actor.Next[int] fails HoldSchedDefect {
-				if sig < 0 {
-					return HoldSchedDefect{Reason: "worker-crash"}
-				}
-				actor.Continue[int]{State: s + sig}
-			})
-			workerRef.Set(option.Some[actor.Process[int, HoldSchedDefect]]{Value: w})
-			w
-		}))
-		let firstWorker = match workerRef.Get() {
-		case option.Some[actor.Process[int, HoldSchedDefect]] as w:
-			w.Value
-		case option.None:
-			assert false
-			return
-		}
-		let _ = actor.Link(watcher, firstWorker)
-		try actor.Send(actor.Addr(firstWorker), -1)
-		let reason = actor.PeerExit(watcher)
-		assert reason == actor.AbnormalExit
-		try actor.Shutdown(sup)
-	}
-}

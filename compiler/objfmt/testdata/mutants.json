@@ -908,8 +908,8 @@
       "origin": "objfmt",
       "file": "compiler/objfmt/machoexec.ergo",
       "decl": "linkMachOExecutable",
-      "from": "\tw.Put32(20, uint32(sizeofcmds))\n\tlet sig = AdHocSignature(w.b, codeLimit, \"a.out\", uint64(0), textFileSize, true)\n",
-      "to": "\tlet sig = AdHocSignature(w.b, codeLimit, \"a.out\", uint64(0), textFileSize, true)\n\tw.Put32(20, uint32(sizeofcmds))\n",
+      "from": "\tw.Put32(20, uint32(sizeofcmds))\n\tw.Put32(24, if okTV { uint32(0xA00005) } else { uint32(0x200005) })\n\tlet sig = AdHocSignature(w.b, codeLimit, \"a.out\", uint64(0), textFileSize, true)\n",
+      "to": "\tlet sig = AdHocSignature(w.b, codeLimit, \"a.out\", uint64(0), textFileSize, true)\n\tw.Put32(20, uint32(sizeofcmds))\n\tw.Put32(24, if okTV { uint32(0xA00005) } else { uint32(0x200005) })\n",
       "rule": "The ad-hoc signature is computed only after the header sizeofcmds field is final, so no hashed page is stale.",
       "killers": ["compiler/objfmt:law:MachOExecutableIsWellFormed"]
     },

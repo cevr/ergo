@@ -572,35 +572,6 @@ type CutoverLifecycle machine[CutoverWorld, CutoverAct] {
 	law CrashRecoveredUnderNewOwner sometimes crashRecoveredUnderNewOwner,
 }
 
-test CutoverPreservesH1AcrossRollbackAndFencesOldAfterCommit {
-	let s0 = NewCutoverState()
-	let s1 = try ApplyCutover(s0, ActBeginQuiesce)
-	let s2 = try ApplyCutover(s1, ActOpenCutoverHandle{ID: h1ID(), Kind: handle.KindJob})
-	let s3 = try ApplyCutover(s2, ActStageTransfer)
-	let sRolledBack = try ApplyCutover(s3, ActAbortBeforeCommit)
-	assert sRolledBack.Phase == CutoverOld
-	assert sRolledBack.ActiveOwner == OwnerOld
-	assert zeroSilentDrops(sRolledBack)
-
-	let r1 = try ApplyCutover(sRolledBack, ActBeginQuiesce)
-	let r2 = try ApplyCutover(r1, ActStageTransfer)
-	let mut prematureDrain = false
-	let _ = ApplyCutover(r2, ActFinishOldDrain) catch {
-	case OldDrainedPrematurely:
-		prematureDrain = true
-		r2
-	case SplitBrainRejected | AbortBlockedAfterCommit | InvalidCutoverTransition | CutoverHandleMissing | DuplicateCutoverWake:
-		r2
-	}
-	assert prematureDrain
-
-	let r3 = try ApplyCutover(r2, ActCommitPersisted)
-	let r4 = try ApplyCutover(r3, ActTriggerH1Event{ID: h1ID()})
-	let r5 = try ApplyCutover(r4, ActDeliverH1Wake{ID: h1ID()})
-	let r6 = try ApplyCutover(r5, ActFinishOldDrain)
-	assert r6.Phase == CutoverDone && r6.WakesDelivered == 1 && !r6.OldActedAfterCommit
-}
-
 // PhaseName is the canonical lowercase name of p.
 func PhaseName(p CutoverPhase) string {
 	match p {

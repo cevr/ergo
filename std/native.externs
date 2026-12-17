@@ -257,6 +257,8 @@ github.com/cevr/ergo/runtime/v1.TermLeave	c	ergo_term_leave
 github.com/cevr/ergo/runtime/v1.TermHostSize	c	ergo_term_size	int	int,int,bool
 github.com/cevr/ergo/runtime/v1.TermDrop	c	ergo_term_drop	int	
 github.com/cevr/ergo/runtime/v1/signal.TermHostPeek	c	ergo_term_peek	int	string,bool,bool,int
+github.com/cevr/ergo/runtime/v1/signal.TermHostPoll	c	ergo_term_poll	int,int64	bool,bool,bool,bool
+github.com/cevr/ergo/runtime/v1/signal.TermHostWake	c	ergo_term_wake		
 github.com/cevr/ergo/runtime/v1/exec.ExecRun	exec	runBody
 github.com/cevr/ergo/runtime/v1/exec.ExecRunIn	exec	runInBody
 github.com/cevr/ergo/runtime/v1/exec.ExecSpawn	exec	spawnBody
@@ -350,6 +352,7 @@ github.com/cevr/ergo/runtime/v1.NewTimeline	c	ergo_timeline_new	int64,int64	h
 github.com/cevr/ergo/runtime/v1.Timeline.Read	c	ergo_timeline_read	h	Reading
 github.com/cevr/ergo/runtime/v1.Timeline.Alarms	c	ergo_timeline_alarms	h	h
 github.com/cevr/ergo/runtime/v1.HostAlarms	c	ergo_alarms_host		h
+github.com/cevr/ergo/runtime/rt.Sleep	c	ergo_std_sleep	LiveScheduler,int64	
 github.com/cevr/ergo/runtime/v1.TestDirectory.Name	c	ergo_testdir_name	h	string
 github.com/cevr/ergo/runtime/v1.Timeline.Wait	c	ergo_timeline_wait	h,int64	
 github.com/cevr/ergo/runtime/v1.Timeline.Advance	c	ergo_timeline_advance	h,int64	
@@ -563,3 +566,12 @@ github.com/cevr/ergo/runtime/v1/exec.PTY	exec	ptyBody
 github.com/cevr/ergo/runtime/v1/exec.ExecStartWithPTY	exec	ptynativeStartWithPTYBody
 github.com/cevr/ergo/runtime/v1/exec.ExecSpawnWithPTY	exec	ptynativeSpawnWithPTYBody
 github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYStart	c	ergo_exec_spawn_pty	int,string,int64,string	h,int,int
+github.com/cevr/ergo/runtime/v1.FSHostShmRawCreate	c	ergo_shm_create	int	h
+github.com/cevr/ergo/runtime/v1.FSHostShmRaw	t	mapped
+github.com/cevr/ergo/runtime/v1.FSHostShmRaw.Resize	c	ergo_shm_resize	h,int	int
+github.com/cevr/ergo/runtime/v1.FSHostShmRaw.DupFD	c	ergo_shm_fd	h	int
+github.com/cevr/ergo/runtime/v1.FSHostShmRaw.Write	c	ergo_shm_write	h,int,string	int
+github.com/cevr/ergo/runtime/v1.FSHostShmRaw.Close	c	ergo_shm_close	h	
+github.com/cevr/ergo/runtime/v1.FSHostShmCloseFD	c	ergo_net_close	int	int
+github.com/cevr/ergo/runtime/v1.FSHostShm	fs	shmBody
+github.com/cevr/ergo/runtime/v1.FSHostShmCreate	fs	shmCreateHost

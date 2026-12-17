@@ -32,6 +32,24 @@
 // ThreadInitSymbol sets thread 0's block; the runtime start calls it.
 let ThreadInitSymbol = "ergo_rt_init"
 
+// DarwinThreadBlockSymbol is the darwin/arm64 name of the byte offset
+// of ergo_tb_slow's pthread TSD slot in libpthread's TSD array:
+// ergo_darwin_tb_offset (compiler/nativert/ergo_os_darwin.c), published
+// by ergo_darwin_tb_init before any emitted code runs. Darwin reserves
+// TPIDR_EL0 (it is 0 on macOS), and TPIDRRO_EL0 & ~7 is that array, so
+// a darwin prologue reads the block as Go's load_g reads g on
+// darwin/arm64 (go 1.27 src/runtime/tls_arm64.s): mrs x16, TPIDRRO_EL0;
+// and x16, x16, #-8; load this offset from the global; add; then load
+// through it. No call, only x16/x17 clobbered.
+let DarwinThreadBlockSymbol = "_ergo_darwin_tb_offset"
+
+// DarwinThreadVarSymbol is the thread-local pointer ergo_tb_slow names
+// the block by on darwin (ergo_os.h's Apple arm): _ergo_tb_cur, whose
+// descriptor dyld initializes over TPIDRRO_EL0 once
+// MH_HAS_TLV_DESCRIPTORS is set. Lowered code does not call through
+// it: the TSD offset above is the prologue's read.
+let DarwinThreadVarSymbol = "_ergo_tb_cur"
+
 // ThreadBlockSelfOff is offsetof(ErgoThreadBlock, self): the block's address.
 let ThreadBlockSelfOff = uint32(0)
 

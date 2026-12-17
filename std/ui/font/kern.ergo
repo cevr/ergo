@@ -426,7 +426,7 @@ func lookupPairPos(sub pairPosSub, left uint16, right uint16) (int, bool) {
 
 // KerningUnits returns the GPOS PairPos XAdvance adjustment in font units
 // between glyphs left and right.
-func KerningUnits(f Font, left uint16, right uint16) int {
+func KerningUnits(f Face, left uint16, right uint16) int {
 	let mut total = 0
 	for l in f.kern.lookups {
 		for sub in l.subs {
@@ -442,6 +442,6 @@ func KerningUnits(f Font, left uint16, right uint16) int {
 
 // Kerning returns the GPOS PairPos XAdvance adjustment in pixels between
 // glyphs left and right at pixel size.
-func Kerning(f Font, left uint16, right uint16, size float32) float32 {
+func Kerning(f Face, left uint16, right uint16, size float32) float32 {
 	float32(KerningUnits(f, left, right)) * size / float32(f.UnitsPerEm)
 }

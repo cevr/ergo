@@ -57,8 +57,8 @@ type cmap12Group {
 	startGlyph uint32,
 }
 
-// Font is a parsed TrueType font with metrics, cmap, glyf, and GPOS kerning.
-type Font {
+// Face is a parsed TrueType font with metrics, cmap, glyf, and GPOS kerning.
+type Face {
 	UnitsPerEm       int,
 	Ascent           int,
 	Descent          int,
@@ -115,8 +115,8 @@ func makeTag(a byte, b byte, c byte, d byte) uint32 {
 	(uint32(a) << uint32(24)) | (uint32(b) << uint32(16)) | (uint32(c) << uint32(8)) | uint32(d)
 }
 
-// Parse reads TrueType/OpenType font bytes into a Font.
-func Parse(data []byte) Font fails FontMissing | OutlinesUnsupported {
+// Parse reads TrueType/OpenType font bytes into a Face.
+func Parse(data []byte) Face fails FontMissing | OutlinesUnsupported {
 	if data.Len() < 12 {
 		fail FontMissing{Reason: "truncated sfnt header"}
 	}
@@ -301,7 +301,7 @@ func Parse(data []byte) Font fails FontMissing | OutlinesUnsupported {
 	} else {
 		emptyGPOS()
 	}
-	Font{
+	Face{
 		UnitsPerEm:       unitsPerEm,
 		Ascent:           ascent,
 		Descent:          descent,
@@ -473,7 +473,7 @@ func lookupCmap12(groups []cmap12Group, cp uint32) (uint16, bool) {
 	(uint16(0), false)
 }
 
-func lookupCmap4(f Font, cp uint32) (uint16, bool) {
+func lookupCmap4(f Face, cp uint32) (uint16, bool) {
 	if cp > uint32(65535) || f.cmap4.Len() == 0 {
 		return (uint16(0), false)
 	}
@@ -599,7 +599,7 @@ func scriptOf(r rune) (string, bool) {
 
 // GlyphIndex returns the font's glyph ID for rune r, failing with
 // GlyphUnsupported if r needs complex shaping or has no glyph in f.
-func GlyphIndex(f Font, r rune) uint16 fails GlyphUnsupported {
+func GlyphIndex(f Face, r rune) uint16 fails GlyphUnsupported {
 	let (script, supported) = scriptOf(r)
 	if !supported {
 		fail GlyphUnsupported{Script: script, Rune: r}
@@ -619,7 +619,7 @@ func GlyphIndex(f Font, r rune) uint16 fails GlyphUnsupported {
 }
 
 // Advance returns the horizontal advance of glyph gid scaled to pixel size.
-func Advance(f Font, gid uint16, size float32) float32 {
+func Advance(f Face, gid uint16, size float32) float32 {
 	if int(gid) >= f.NumGlyphs {
 		return 0
 	}
@@ -627,7 +627,7 @@ func Advance(f Font, gid uint16, size float32) float32 {
 }
 
 // LineHeight returns the recommended line height scaled to pixel size.
-func LineHeight(f Font, size float32) float32 {
+func LineHeight(f Face, size float32) float32 {
 	float32(f.Ascent-f.Descent+f.LineGap) * size / float32(f.UnitsPerEm)
 }
 
@@ -694,7 +694,7 @@ func appendSimpleContourSegments(segs mut []Segment, pts []rawPoint) {
 	}
 }
 
-func loadGlyphSegments(f Font, gid uint16, depth int) ([]Segment, []rawPoint, int, int, int, int) fails FontMissing {
+func loadGlyphSegments(f Face, gid uint16, depth int) ([]Segment, []rawPoint, int, int, int, int) fails FontMissing {
 	if depth > 16 {
 		fail FontMissing{Reason: "composite glyph nesting too deep"}
 	}
@@ -923,7 +923,7 @@ func loadGlyphSegments(f Font, gid uint16, depth int) ([]Segment, []rawPoint, in
 }
 
 // Outline returns the glyph outline and horizontal metrics for gid.
-func Outline(f Font, gid uint16) GlyphOutline fails FontMissing {
+func Outline(f Face, gid uint16) GlyphOutline fails FontMissing {
 	if int(gid) >= f.NumGlyphs {
 		fail FontMissing{Reason: "glyph index out of range"}
 	}

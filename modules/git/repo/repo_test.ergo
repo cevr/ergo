@@ -17,7 +17,7 @@ type hostBox {
 	// HostReadable: test host can read current directory.
 	law HostReadable() {
 		let h = Host()
-		let _ = fs.ReadDir(h, ".") catch {
+		let _ = h.ReadDir(".") catch {
 		case fs.NotFound, fs.Denied, fs.Failed:
 			return false
 		}
@@ -73,19 +73,19 @@ func exercisePureErgoWorkflow(rootDir string, label string, fmt oid.Format, path
 	}, host)
 
 	try fs.Writes.WriteFile(filepath.Join([]string{originDir, "readme.txt"}), "hello pure ergo repo\n")
-	let _ = try Add(r, []string{"readme.txt"}, locks.Durable)
-	let c1 = try Commit(r, CommitOptions{
+	let _ = try r.Add([]string{"readme.txt"}, locks.Durable)
+	let c1 = try r.Commit(CommitOptions{
 		Author:     testIdent(int64(1700000001)),
 		Committer:  testIdent(int64(1700000001)),
 		Message:    "initial commit\n",
 		AllowEmpty: false,
 		Durability: locks.Durable,
 	})
-	let st1 = try Status(r, status.DefaultOptions())
+	let st1 = try r.Status(status.DefaultOptions())
 	try oracle.Check(st1.Len() == 0, "status not clean after initial commit")
 
 	let mut refusedEmpty = false
-	let _ = Commit(r, CommitOptions{
+	let _ = r.Commit(CommitOptions{
 		Author:     testIdent(int64(1700000002)),
 		Committer:  testIdent(int64(1700000002)),
 		Message:    "empty should fail\n",
@@ -100,11 +100,11 @@ func exercisePureErgoWorkflow(rootDir string, label string, fmt oid.Format, path
 	}
 	try oracle.Check(refusedEmpty, "empty commit should have been refused")
 
-	let _ = try CreateBranch(r, "feature", "HEAD", locks.Durable)
-	let _ = try CheckoutBranch(r, "feature", checkout.DefaultOptions())
+	let _ = try r.CreateBranch("feature", "HEAD", locks.Durable)
+	let _ = try r.CheckoutBranch("feature", checkout.DefaultOptions())
 	try fs.Writes.WriteFile(filepath.Join([]string{originDir, "feat.txt"}), "feature content\n")
-	let _ = try Add(r, []string{"feat.txt"}, locks.Durable)
-	let cFeat = try Commit(r, CommitOptions{
+	let _ = try r.Add([]string{"feat.txt"}, locks.Durable)
+	let cFeat = try r.Commit(CommitOptions{
 		Author:     testIdent(int64(1700000010)),
 		Committer:  testIdent(int64(1700000010)),
 		Message:    "add feat\n",
@@ -112,10 +112,10 @@ func exercisePureErgoWorkflow(rootDir string, label string, fmt oid.Format, path
 		Durability: locks.Durable,
 	})
 
-	let _ = try CheckoutBranch(r, "main", checkout.DefaultOptions())
+	let _ = try r.CheckoutBranch("main", checkout.DefaultOptions())
 	try fs.Writes.WriteFile(filepath.Join([]string{originDir, "main.txt"}), "main content\n")
-	let _ = try Add(r, []string{"main.txt"}, locks.Durable)
-	let cMain = try Commit(r, CommitOptions{
+	let _ = try r.Add([]string{"main.txt"}, locks.Durable)
+	let cMain = try r.Commit(CommitOptions{
 		Author:     testIdent(int64(1700000020)),
 		Committer:  testIdent(int64(1700000020)),
 		Message:    "add main\n",
@@ -123,10 +123,10 @@ func exercisePureErgoWorkflow(rootDir string, label string, fmt oid.Format, path
 		Durability: locks.Durable,
 	})
 
-	let changes = try DiffTrees(r, "main~1", "main", diff.DefaultOptions())
-	try oracle.Check(changes.Len() == 1 && diff.ChangePath(changes[0]) == "main.txt", "DiffTrees main~1..main mismatch")
+	let changes = try r.DiffTrees("main~1", "main", diff.DefaultOptions())
+	try oracle.Check(changes.Len() == 1 && changes[0].ChangePath() == "main.txt", "DiffTrees main~1..main mismatch")
 
-	let mRes = try Merge(r, "feature", MergeOptions{
+	let mRes = try r.Merge("feature", MergeOptions{
 		Author:     testIdent(int64(1700000030)),
 		Committer:  testIdent(int64(1700000030)),
 		Message:    "Merge branch 'feature'\n",
@@ -138,19 +138,19 @@ func exercisePureErgoWorkflow(rootDir string, label string, fmt oid.Format, path
 		return oracle.Mismatch{Reason: "expected MergeCommitted for divergent merge"}
 	}
 	let cMerge = mRes.HeadOID
-	let origLog = try Log(r, "HEAD", 10)
-	try oracle.Check(origLog.Len() == 4 && oid.Equal(origLog[0], cMerge), "unexpected origin log after merge")
+	let origLog = try r.Log("HEAD", 10)
+	try oracle.Check(origLog.Len() == 4 && origLog[0].Equal(cMerge), "unexpected origin log after merge")
 
 	let cloneDir = filepath.Join([]string{rootDir, "clone-" + label})
 	let cloneRepo = try CloneLocal(originDir, cloneDir, DefaultCloneOptions(), host)
-	let cloneHead = try ResolveRev(cloneRepo, "HEAD")
-	try oracle.Check(oid.Equal(cloneHead, cMerge), "clone HEAD mismatch")
+	let cloneHead = try cloneRepo.ResolveRev("HEAD")
+	try oracle.Check(cloneHead.Equal(cMerge), "clone HEAD mismatch")
 	let cloneFeatText = try fs.Files.ReadFile(filepath.Join([]string{cloneDir, "feat.txt"}))
 	try oracle.Check(cloneFeatText == "feature content\n", "clone working tree missing feat.txt")
 
 	try fs.Writes.WriteFile(filepath.Join([]string{cloneDir, "clone.txt"}), "from clone\n")
-	let _ = try Add(cloneRepo, []string{"clone.txt"}, locks.Durable)
-	let cClone = try Commit(cloneRepo, CommitOptions{
+	let _ = try cloneRepo.Add([]string{"clone.txt"}, locks.Durable)
+	let cClone = try cloneRepo.Commit(CommitOptions{
 		Author:     testIdent(int64(1700000040)),
 		Committer:  testIdent(int64(1700000040)),
 		Message:    "commit from clone\n",
@@ -165,37 +165,37 @@ func exercisePureErgoWorkflow(rootDir string, label string, fmt oid.Format, path
 		DefaultBranch: "main",
 		RefFormat:     RefFiles,
 	}, host)
-	let _ = try PushLocal(cloneRepo, bareDir, []string{"refs/heads/main:refs/heads/main"}, local.DefaultPushOptions())
-	let _ = try FetchLocal(r, bareDir, []string{"refs/heads/main:refs/remotes/hub/main"}, local.DefaultFetchOptions())
-	let fetchedTip = try ResolveRev(r, "refs/remotes/hub/main")
-	try oracle.Check(oid.Equal(fetchedTip, cClone), "fetched tip from bare hub mismatch")
+	let _ = try cloneRepo.PushLocal(bareDir, []string{"refs/heads/main:refs/heads/main"}, local.DefaultPushOptions())
+	let _ = try r.FetchLocal(bareDir, []string{"refs/heads/main:refs/remotes/hub/main"}, local.DefaultFetchOptions())
+	let fetchedTip = try r.ResolveRev("refs/remotes/hub/main")
+	try oracle.Check(fetchedTip.Equal(cClone), "fetched tip from bare hub mismatch")
 
 	let _ = try runGit(originDir, []string{"fsck", "--strict", "--full"}, pathEnv, 1)
 	let origGitStatus = try runGit(originDir, []string{"status", "--porcelain=v1", "-z"}, pathEnv, 2)
 	try oracle.Check(origGitStatus == "", "origin git status not clean: "+origGitStatus)
 	let origGitHead = strings.TrimSpace(try runGit(originDir, []string{"rev-parse", "HEAD"}, pathEnv, 3))
-	try oracle.Check(origGitHead == oid.Hex(cMerge), "origin git rev-parse HEAD mismatch")
+	try oracle.Check(origGitHead == cMerge.Hex(), "origin git rev-parse HEAD mismatch")
 	let parentsLine = strings.TrimSpace(try runGit(originDir, []string{"rev-list", "--parents", "-n", "1", "HEAD"}, pathEnv, 4))
 	let parentParts = strings.Split(parentsLine, " ")
-	try oracle.Check(parentParts.Len() == 3 && parentParts[0] == oid.Hex(cMerge) && parentParts[1] == oid.Hex(cMain) && parentParts[2] == oid.Hex(cFeat), "merge commit parents mismatch: "+parentsLine)
+	try oracle.Check(parentParts.Len() == 3 && parentParts[0] == cMerge.Hex() && parentParts[1] == cMain.Hex() && parentParts[2] == cFeat.Hex(), "merge commit parents mismatch: "+parentsLine)
 	let origGitLog = strings.TrimSpace(try runGit(originDir, []string{"log", "--format=%H"}, pathEnv, 5))
 	let origGitLogLines = strings.Split(origGitLog, "\n")
 	try oracle.Check(origGitLogLines.Len() == origLog.Len(), "origin git log count mismatch")
 	for i in 0..origLog.Len() {
-		try oracle.Check(strings.TrimSpace(origGitLogLines[i]) == oid.Hex(origLog[i]), "origin git log OID mismatch")
+		try oracle.Check(strings.TrimSpace(origGitLogLines[i]) == origLog[i].Hex(), "origin git log OID mismatch")
 	}
 
 	let _ = try runGit(cloneDir, []string{"fsck", "--strict", "--full"}, pathEnv, 6)
 	let cloneGitStatus = try runGit(cloneDir, []string{"status", "--porcelain=v1", "-z"}, pathEnv, 7)
 	try oracle.Check(cloneGitStatus == "", "clone git status not clean: "+cloneGitStatus)
 	let cloneGitHead = strings.TrimSpace(try runGit(cloneDir, []string{"rev-parse", "HEAD"}, pathEnv, 8))
-	try oracle.Check(cloneGitHead == oid.Hex(cClone), "clone git rev-parse HEAD mismatch")
+	try oracle.Check(cloneGitHead == cClone.Hex(), "clone git rev-parse HEAD mismatch")
 	let cloneSym = strings.TrimSpace(try runGit(cloneDir, []string{"symbolic-ref", "HEAD"}, pathEnv, 9))
 	try oracle.Check(cloneSym == "refs/heads/main", "clone symbolic-ref HEAD mismatch: "+cloneSym)
 
 	let _ = try runGit(bareDir, []string{"fsck", "--strict", "--full"}, pathEnv, 10)
 	let bareMain = strings.TrimSpace(try runGit(bareDir, []string{"rev-parse", "refs/heads/main"}, pathEnv, 11))
-	try oracle.Check(bareMain == oid.Hex(cClone), "bare hub refs/heads/main mismatch")
+	try oracle.Check(bareMain == cClone.Hex(), "bare hub refs/heads/main mismatch")
 }
 
 // FullPureErgoWorkflowMatchesCGitSha1AndSha256: executes a complete pure-Ergo
@@ -229,25 +229,25 @@ func exerciseReftableAndErrors(rootDir string, label string, fmt oid.Format, pat
 		return oracle.Mismatch{Reason: "expected RefReftable after Open"}
 	}
 	try fs.Writes.WriteFile(filepath.Join([]string{rtDir, "data.txt"}), "reftable repo\n")
-	let _ = try Add(reopened, []string{"data.txt"}, locks.Durable)
-	let c1 = try Commit(reopened, CommitOptions{
+	let _ = try reopened.Add([]string{"data.txt"}, locks.Durable)
+	let c1 = try reopened.Commit(CommitOptions{
 		Author:     testIdent(int64(1700000100)),
 		Committer:  testIdent(int64(1700000100)),
 		Message:    "reftable commit\n",
 		AllowEmpty: false,
 		Durability: locks.Durable,
 	})
-	let resolved = try ResolveRev(reopened, "HEAD")
-	try oracle.Check(oid.Equal(resolved, c1), "reftable ResolveRev HEAD mismatch")
-	let logIDs = try Log(reopened, "HEAD", 5)
-	try oracle.Check(logIDs.Len() == 1 && oid.Equal(logIDs[0], c1), "reftable Log mismatch")
+	let resolved = try reopened.ResolveRev("HEAD")
+	try oracle.Check(resolved.Equal(c1), "reftable ResolveRev HEAD mismatch")
+	let logIDs = try reopened.Log("HEAD", 5)
+	try oracle.Check(logIDs.Len() == 1 && logIDs[0].Equal(c1), "reftable Log mismatch")
 
 	let gitHead = strings.TrimSpace(try runGit(rtDir, []string{"rev-parse", "HEAD"}, pathEnv, 20))
-	try oracle.Check(gitHead == oid.Hex(c1), "C git rev-parse HEAD mismatch on pure-Ergo reftable repo")
+	try oracle.Check(gitHead == c1.Hex(), "C git rev-parse HEAD mismatch on pure-Ergo reftable repo")
 	let _ = try runGit(rtDir, []string{"fsck", "--strict", "--full"}, pathEnv, 21)
 
 	let mut refusedDel = false
-	DeleteBranch(reopened, "trunk", locks.Durable) catch {
+	reopened.DeleteBranch("trunk", locks.Durable) catch {
 	case BranchCheckedOut:
 		refusedDel = true
 	case BranchNotFound, RefError, ObjectError, IOFailed:
@@ -270,20 +270,20 @@ test ReftableRepoAndConflictSafety {
 		let confDir = filepath.Join([]string{cwd, "conflict-repo"})
 		let r = try Init(confDir, DefaultInitOptions(), host)
 		try fs.Writes.WriteFile(filepath.Join([]string{confDir, "shared.txt"}), "base\n")
-		let _ = try Add(r, []string{"shared.txt"}, locks.Durable)
-		let _ = try Commit(r, CommitOptions{Author: testIdent(int64(1700000200)), Committer: testIdent(int64(1700000200)), Message: "base\n", AllowEmpty: false, Durability: locks.Durable})
-		let _ = try CreateBranch(r, "side", "HEAD", locks.Durable)
-		let _ = try CheckoutBranch(r, "side", checkout.DefaultOptions())
+		let _ = try r.Add([]string{"shared.txt"}, locks.Durable)
+		let _ = try r.Commit(CommitOptions{Author: testIdent(int64(1700000200)), Committer: testIdent(int64(1700000200)), Message: "base\n", AllowEmpty: false, Durability: locks.Durable})
+		let _ = try r.CreateBranch("side", "HEAD", locks.Durable)
+		let _ = try r.CheckoutBranch("side", checkout.DefaultOptions())
 		try fs.Writes.WriteFile(filepath.Join([]string{confDir, "shared.txt"}), "side change\n")
-		let _ = try Add(r, []string{"shared.txt"}, locks.Durable)
-		let _ = try Commit(r, CommitOptions{Author: testIdent(int64(1700000201)), Committer: testIdent(int64(1700000201)), Message: "side\n", AllowEmpty: false, Durability: locks.Durable})
-		let _ = try CheckoutBranch(r, "main", checkout.DefaultOptions())
+		let _ = try r.Add([]string{"shared.txt"}, locks.Durable)
+		let _ = try r.Commit(CommitOptions{Author: testIdent(int64(1700000201)), Committer: testIdent(int64(1700000201)), Message: "side\n", AllowEmpty: false, Durability: locks.Durable})
+		let _ = try r.CheckoutBranch("main", checkout.DefaultOptions())
 		try fs.Writes.WriteFile(filepath.Join([]string{confDir, "shared.txt"}), "main change\n")
-		let _ = try Add(r, []string{"shared.txt"}, locks.Durable)
-		let mainBefore = try Commit(r, CommitOptions{Author: testIdent(int64(1700000202)), Committer: testIdent(int64(1700000202)), Message: "main\n", AllowEmpty: false, Durability: locks.Durable})
+		let _ = try r.Add([]string{"shared.txt"}, locks.Durable)
+		let mainBefore = try r.Commit(CommitOptions{Author: testIdent(int64(1700000202)), Committer: testIdent(int64(1700000202)), Message: "main\n", AllowEmpty: false, Durability: locks.Durable})
 
 		let mut sawConflict = false
-		let _ = Merge(r, "side", MergeOptions{Author: testIdent(int64(1700000203)), Committer: testIdent(int64(1700000203)), Message: "merge side\n", Durability: locks.Durable}) catch {
+		let _ = r.Merge("side", MergeOptions{Author: testIdent(int64(1700000203)), Committer: testIdent(int64(1700000203)), Message: "merge side\n", Durability: locks.Durable}) catch {
 		case MergeConflict as mc:
 			sawConflict = mc.Conflicts.Len() == 1
 			MergeResult{Kind: MergeAlreadyUpToDate, HeadOID: mainBefore, TreeOID: mainBefore}
@@ -291,10 +291,10 @@ test ReftableRepoAndConflictSafety {
 			MergeResult{Kind: MergeAlreadyUpToDate, HeadOID: mainBefore, TreeOID: mainBefore}
 		}
 		assert sawConflict
-		let headAfter = try ResolveRev(r, "HEAD")
-		assert oid.Equal(headAfter, mainBefore)
+		let headAfter = try r.ResolveRev("HEAD")
+		assert headAfter.Equal(mainBefore)
 
-		let afterRm = try Remove(r, []string{"shared.txt"}, locks.Durable)
+		let afterRm = try r.Remove([]string{"shared.txt"}, locks.Durable)
 		assert afterRm.Len() == 0
 	}
 }
