@@ -1544,6 +1544,16 @@
       "to": "\t\tif kept {\n",
       "rule": "a stored pass is replayed only without --fresh: dropping the fresh check serves a kept pass under --fresh instead of running the step again.",
       "killers": ["compiler/cmd/ergo:law:ATaskRunsOnceForUnchangedInputs"]
+    },
+    {
+      "name": "cmd-ergo-conform-judges-stops-after-first-event",
+      "origin": "wf10 SELFHOST-CONFORM-JUDGES-A-TRACE-P1",
+      "file": "compiler/cmd/ergo/conform_cmd.ergo",
+      "decl": "RunConform",
+      "from": "\tlet (entry, refused) = conformCmdSource(parsed, opts.Machine, trace, opts.Hidden, opts.Stutter, opts.Limit)\n",
+      "to": "\tlet (entry, refused) = conformCmdSource(parsed, opts.Machine, strings.Split(trace, \"\\n\")[0]+\"\\n\", opts.Hidden, opts.Stutter, opts.Limit)\n",
+      "rule": "the judge reads the whole trace: handing it the first line alone conforms a trace whose first rejected step is a later line.",
+      "killers": ["compiler/cmd/ergo:law:conformCmdJudge.ConformFindsTheFirstRejectedStep"]
     }
   ]
 }

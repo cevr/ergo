@@ -1,0 +1,848 @@
+import compiler/check/load
+import compiler/check/modcheck
+import compiler/contentmap
+import compiler/driver
+import compiler/eval
+import compiler/syntax
+import dense
+import explore
+import filepath
+import fs
+import fstest
+import io
+import json
+import maps
+import option
+import os
+import slices
+import strconv
+import strings
+
+// RunConform is `ergo conform`: whether a trace of a running program is a
+// behaviour of the machine M of the package DIR, as stage 0's conform
+// (cmd/ergo's conform.go) judges it. It adds one file to the package in
+// memory, zz_ergo_conform.ergo, whose ergoConformEntry runs std explore's
+// Conform over M's graph, the trace and M's always and never-reaches laws,
+// checks the package with it once, evaluates the entry with compiler/eval
+// and prints the verdict: 0 conforms, 20 a mismatch, 21 a malformed trace,
+// 22 over the candidate limit, 23 a law broken by every behaviour that
+// explains the trace (everystate's codes, then Broken); 1 the check or the
+// run failed; 2 an invalid invocation. A package that binds Go (import go)
+// is refused: the native route evaluates no Go binding.
+func RunConform(args []string, workDir string, environ []string, tooling Tooling) int needs fs.Files | io.Stdout | io.Stderr {
+	if args.Len() == 1 && (args[0] == "--help" || args[0] == "-h") {
+		io.Stdout.Print(conformCmdHelp)
+		return 0
+	}
+	let (opts, bad) = conformCmdParse(args)
+	if bad != "" {
+		io.Stderr.Eprintln(bad)
+		return 2
+	}
+	let dir = filepath.AbsFrom(workDir, opts.Dir)
+	if !driver.HasErgoFiles(dir) {
+		io.Stderr.Eprintln("conform: " + opts.Dir + " is not a package folder")
+		return 2
+	}
+	let tracePath = filepath.AbsFrom(workDir, opts.Trace)
+	let trace = fs.Files.ReadFile(tracePath) catch {
+	case fs.NotFound:
+		io.Stderr.Eprintln("open " + opts.Trace + ": no such file or directory")
+		return 1
+	case fs.Denied:
+		io.Stderr.Eprintln("open " + opts.Trace + ": permission denied")
+		return 1
+	case fs.Failed as f:
+		io.Stderr.Eprintln("open " + opts.Trace + ": " + f.Reason)
+		return 1
+	}
+	let parsed = conformCmdPackage(dir) catch {
+	case fs.NotFound as nf:
+		io.Stderr.Eprintln(nf.Path + ": not found")
+		return 1
+	case fs.Denied as dn:
+		io.Stderr.Eprintln(dn.Path + ": permission denied")
+		return 1
+	case fs.Failed as ff:
+		io.Stderr.Eprintln(ff.Path + ": " + ff.Reason)
+		return 1
+	}
+	if conformCmdBindsGo(parsed) {
+		io.Stderr.Eprintln("conform: " + opts.Dir + " binds Go (import go): Go bindings are unsupported on the native route")
+		return 2
+	}
+	let (entry, refused) = conformCmdSource(parsed, opts.Machine, trace, opts.Hidden, opts.Stutter, opts.Limit)
+	if refused != "" {
+		io.Stderr.Eprintln(refused)
+		return 2
+	}
+	let added = conformCmdAdded{base: InForce[fs.Files](), path: filepath.Join([]string{dir, conformCmdFile}), data: entry}
+	let (checked, prog, rootPath, stdDir) = with context { fs.Files: added, modcheck.Expander: contentmap.Expanding } {
+		conformCmdCheck(dir, workDir, environ, tooling.Self.Exe)
+	} catch {
+	case driver.DiscoverError as de:
+		io.Stderr.Eprintln(de.Path + ": " + de.Reason)
+		return 2
+	case driver.ParseError as pe:
+		io.Stderr.Eprintln(driver.FormatParseError(pe))
+		return 1
+	case driver.CycleError as ce:
+		io.Stderr.Eprintln(driver.FormatCycle(ce))
+		return 1
+	case fs.NotFound as nf:
+		io.Stderr.Eprintln(nf.Path + ": not found")
+		return 1
+	case fs.Denied as dn:
+		io.Stderr.Eprintln(dn.Path + ": permission denied")
+		return 1
+	case fs.Failed as ff:
+		io.Stderr.Eprintln(ff.Path + ": " + ff.Reason)
+		return 1
+	}
+	if !checked.Checked {
+		let mut ours = false
+		for d in checked.Diagnostics {
+			io.Stderr.Eprintln(d.File + ":" + strconv.Itoa(d.Line) + ":" + strconv.Itoa(d.Column) + ": " + d.Code + ": " + d.Message)
+			if strings.HasSuffix(d.File, conformCmdFile) {
+				ours = true
+			}
+		}
+		if ours && stdDir != "" {
+			io.Stderr.Eprintln("conform: the conformance entry for " + opts.Machine + " does not check (an internal error, or a machine conform cannot take)")
+		} else {
+			io.Stderr.Eprintln("conform: " + opts.Dir + " does not check")
+		}
+		return 1
+	}
+	let (evalProg, compileErrs) = eval.CompileProgram(prog)
+	if compileErrs.Len() > 0 {
+		io.Stderr.Eprintln("conform: the evaluator cannot run the entry: " + compileErrs[0].Reason)
+		return 1
+	}
+	let mut ep = evalProg
+	let at = eval.PackageIndex(ep, rootPath)
+	if at < 0 {
+		io.Stderr.Eprintln("conform: the evaluator did not compile " + rootPath)
+		return 1
+	}
+	let mut budget = eval.DefaultBudget()
+	budget.Steps = if opts.EvalSteps > 0 { uint64(opts.EvalSteps) } else { uint64(1) << uint64(40) }
+	let out = eval.EvalEntryFn(&ep, uint32(at), conformCmdEntry, budget)
+	if out.Status == eval.StatusIncomplete {
+		io.Stderr.Eprintln("conform: the run did not finish: " + out.Reason)
+		return 1
+	}
+	if out.Status == eval.StatusSkipped {
+		io.Stderr.Eprintln("conform: the run reached a form check time does not run: " + out.Reason)
+		return 1
+	}
+	if out.Status != eval.StatusPassed {
+		io.Stderr.Eprintln("conform: the run stopped: " + strings.TrimSpace(out.Reason))
+		return 1
+	}
+	conformCmdReport(out.ValueText, opts.Json, opts.Hidden)
+}
+
+// conformCmdFile is the file conform adds to the package, in memory alone.
+let conformCmdFile = "zz_ergo_conform.ergo"
+
+// conformCmdEntry is the function the added file declares: the verdict as
+// std explore.Conformance's JSON.
+let conformCmdEntry = "ergoConformEntry"
+
+let conformCmdUsage = "conform DIR --machine M --trace FILE [--hidden N] [--stutter] [--limit N] [--eval-steps N] [--json]"
+
+let conformCmdHelp = "usage: ergo " + conformCmdUsage + `
+
+Checks that a trace of a running program is a behaviour of the machine M
+of the package DIR (std explore.Conform; docs/spec/stdlib.md, Testing).
+The trace is JSON Lines, one observation per line, every key optional:
+{"signal": "Save", "args": {"who": "a"}, "state": {"memory": 1}}. A field
+left out is any value; values are read with the machine's own codecs, so a
+value of the wrong kind is a trace error, never a silent mismatch. A line
+is a step the machine takes in that state: an Ignore or a Reject explains
+no line (write Stay to keep the state on a signal taken). The machine's always and never-reaches laws are checked on the behaviours
+that explain the trace. It runs in process at check time, with no Go
+build; M's signals must be listable and M must start from its initial
+state.
+
+  --hidden N    up to N unobserved steps before each observation (0)
+  --stutter     a line with no signal may leave the state unchanged
+  --limit N     the most candidate states (100000); more is no verdict
+  --json        print the verdict as JSON
+
+It prints what the trace never observed: the signals it never took and the
+state's fields it never named. One trace proves nothing about other runs.
+
+Exit codes, everystate's for the first four: 0 conforms; 20 mismatch; 21
+a malformed trace; 22 over the candidate limit (no verdict); then 23 a law
+of the machine broken by every behaviour that explains the trace; 1 the
+run did not finish (its reason is printed); 2 an invalid invocation.
+`
+
+// conformCmdOptions is one conform invocation's flags.
+type conformCmdOptions {
+	Dir       string,
+	Machine   string,
+	Trace     string,
+	Hidden    int,
+	Stutter   bool,
+	Limit     int,
+	EvalSteps int64,
+	Json      bool,
+}
+
+// conformCmdParse reads args as stage 0's flag set does (-flag or --flag,
+// a value after it or after =, DIR before or after the flags), with the
+// refusal text when they are no invocation, else "".
+func conformCmdParse(args []string) (conformCmdOptions, string) {
+	let usage = "usage: ergo " + conformCmdUsage
+	let mut o = conformCmdOptions{Dir: "", Machine: "", Trace: "", Hidden: 0, Stutter: false, Limit: 0, EvalSteps: int64(0), Json: false}
+	let mut rest = args
+	if rest.Len() > 0 && !strings.HasPrefix(rest[0], "-") {
+		o.Dir = rest[0]
+		rest = rest[1:rest.Len()]
+	}
+	let mut positional = []string{}
+	let mut i = 0
+	for i < rest.Len() {
+		let a = rest[i]
+		i = i + 1
+		if a == "--" {
+			positional = positional.Concat(rest[i:rest.Len()])
+			break
+		}
+		if !strings.HasPrefix(a, "-") || a == "-" || positional.Len() > 0 {
+			positional = positional.Append(a)
+			positional = positional.Concat(rest[i:rest.Len()])
+			break
+		}
+		let mut name = strings.TrimPrefix(strings.TrimPrefix(a, "-"), "-")
+		let mut value = ""
+		let mut hasValue = false
+		let eq = strings.Index(name, "=")
+		if eq >= 0 {
+			value = name[eq+1 : name.Len()]
+			name = name[0:eq]
+			hasValue = true
+		}
+		if name == "stutter" || name == "json" {
+			let on = if hasValue { value == "true" || value == "1" || value == "t" || value == "T" || value == "TRUE" || value == "True" } else { true }
+			if hasValue && !on && value != "false" && value != "0" && value != "f" && value != "F" && value != "FALSE" && value != "False" {
+				return (o, usage)
+			}
+			if name == "stutter" {
+				o.Stutter = on
+			} else {
+				o.Json = on
+			}
+			continue
+		}
+		if name != "machine" && name != "trace" && name != "hidden" && name != "limit" && name != "eval-steps" {
+			return (o, "unknown option " + a)
+		}
+		if !hasValue {
+			if i >= rest.Len() {
+				return (o, usage)
+			}
+			value = rest[i]
+			i = i + 1
+		}
+		if name == "machine" {
+			o.Machine = value
+		} else if name == "trace" {
+			o.Trace = value
+		} else {
+			let n = strconv.ParseInt(value, 0, 64) catch {
+			case strconv.Malformed, strconv.OutOfRange:
+				return (o, usage)
+			}
+			if name == "hidden" {
+				o.Hidden = int(n)
+			} else if name == "limit" {
+				o.Limit = int(n)
+			} else {
+				o.EvalSteps = n
+			}
+		}
+	}
+	if o.Dir == "" && positional.Len() == 1 {
+		o.Dir = positional[0]
+	} else if o.Dir == "" && positional.Len() == 0 {
+		o.Dir = "."
+	} else if positional.Len() > 0 {
+		return (o, usage)
+	}
+	if o.Machine == "" || o.Trace == "" || o.Hidden < 0 || o.Limit < 0 || o.EvalSteps < int64(0) {
+		return (o, usage)
+	}
+	(o, "")
+}
+
+// conformCmdPackage is the package's own source files at dir, parsed.
+func conformCmdPackage(dir string) []syntax.Parsed fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+	let mut out = []syntax.Parsed{}
+	for name in try fs.Files.ReadDir(dir) {
+		if !driver.AdmitSourceFile(name) || name == conformCmdFile {
+			continue
+		}
+		out = out.Append(syntax.Parse(try fs.Files.ReadFile(filepath.Join([]string{dir, name}))))
+	}
+	out
+}
+
+// conformCmdBindsGo is whether a file of the package imports go.
+func conformCmdBindsGo(parsed []syntax.Parsed) bool {
+	for p in parsed {
+		for d in syntax.TopDecls(p) {
+			match syntax.ViewOf(p.Tree, d) {
+			case syntax.ImportDecl as id:
+				if strings.HasPrefix(strings.TrimSpace(syntax.NodeText(p, id.Spec)), "go ") {
+					return true
+				}
+			case _:
+			}
+		}
+	}
+	false
+}
+
+// conformCmdTypeSpec is the declaration of the type name among parsed:
+// the file and the type's spec, when it is declared with one.
+func conformCmdTypeSpec(parsed []syntax.Parsed, name string) option.Option[(syntax.Parsed, dense.ID[syntax.Node])] {
+	for p in parsed {
+		if p.Failed {
+			continue
+		}
+		for d in syntax.TopDecls(p) {
+			match syntax.ViewOf(p.Tree, d) {
+			case syntax.TypeDecl as td:
+				if syntax.NodeText(p, td.Name) != name {
+					continue
+				}
+				match dense.Unpack(td.Spec) {
+				case option.Some[dense.ID[syntax.Node]] as sp:
+					return option.Some{(p, sp.Value)}
+				case option.None:
+					return option.None
+				}
+			case _:
+			}
+		}
+	}
+	option.None
+}
+
+// conformCmdNoFields is whether a field list's text declares no field.
+func conformCmdNoFields(text string) bool {
+	strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(text), "{"), "}")) == ""
+}
+
+// conformCmdSignals is every value of the signal type name as M's source
+// writes it (stage 0's testplan.Domain over a record with no fields, or a
+// union of them), or the refusal when conform cannot list them.
+func conformCmdSignals(parsed []syntax.Parsed, mname string, name string) ([]string, string) {
+	let cannot = "conform: " + mname + "'s signals cannot be listed (a field of an unbounded type): conform takes listed signals"
+	match conformCmdTypeSpec(parsed, name) {
+	case option.None:
+		return ([]string{}, "conform: the type " + name + " is not supported yet")
+	case option.Some[(syntax.Parsed, dense.ID[syntax.Node])] as found:
+		let (p, spec) = found.Value
+		match syntax.ViewOf(p.Tree, spec) {
+		case syntax.StructType as st:
+			if conformCmdNoFields(syntax.NodeText(p, st.Fields)) {
+				return ([]string{name}, "")
+			}
+			return ([]string{}, cannot)
+		case syntax.InterfaceType as it:
+			let mut out = []string{}
+			for i in 0..syntax.Len(it.Members) {
+				let member = syntax.Item(p.Tree, it.Members, i)
+				match syntax.ViewOf(p.Tree, member) {
+				case syntax.VariantSpec as vs:
+					if !conformCmdNoFields(syntax.NodeText(p, vs.Fields)) {
+						return ([]string{}, cannot)
+					}
+					out = out.Append(syntax.NodeText(p, vs.Name))
+				case syntax.Field:
+					return ([]string{}, cannot)
+				case _:
+					let text = strings.TrimSpace(syntax.NodeText(p, member))
+					if text == "" {
+						continue
+					}
+					let (inner, why) = conformCmdSignals(parsed, mname, text)
+					if why != "" {
+						return ([]string{}, why)
+					}
+					out = out.Concat(inner)
+				}
+			}
+			if out.Len() == 0 {
+				return ([]string{}, cannot)
+			}
+			return (out, "")
+		case _:
+			return ([]string{}, cannot)
+		}
+	}
+}
+
+// conformCmdSource is the added file's text: the graph of machine over
+// every value of its signal type, the trace, and the machine's always and
+// never-reaches laws as invariants (stage 0's conformSource), or the
+// refusal when the package has no such machine or conform cannot take it.
+func conformCmdSource(parsed []syntax.Parsed, mname string, trace string, hidden int, stutter bool, limit int) (string, string) {
+	for p in parsed {
+		if p.Failed {
+			continue
+		}
+		for d in syntax.TopDecls(p) {
+			match syntax.ViewOf(p.Tree, d) {
+			case syntax.TypeDecl as td:
+				if syntax.NodeText(p, td.Name) != mname {
+					continue
+				}
+				match dense.Unpack(td.Spec) {
+				case option.Some[dense.ID[syntax.Node]] as sp:
+					match syntax.ViewOf(p.Tree, sp.Value) {
+					case syntax.MachineType as mt:
+						return conformCmdMachineSource(parsed, p, mt, mname, trace, hidden, stutter, limit)
+					case _:
+					}
+				case option.None:
+				}
+				return ("", "conform: " + mname + " is not a machine")
+			case _:
+			}
+		}
+	}
+	("", "conform: the package has no type " + mname)
+}
+
+func conformCmdMachineSource(parsed []syntax.Parsed, p syntax.Parsed, mt syntax.View, mname string, trace string, hidden int, stutter bool, limit int) (string, string) {
+	match mt {
+	case syntax.MachineType as m:
+		let stateText = strings.TrimSpace(syntax.NodeText(p, m.State))
+		let signalText = strings.TrimSpace(syntax.NodeText(p, m.Signal))
+		for t in []string{stateText, signalText} {
+			if strings.Contains(t, "[") {
+				return ("", "conform: the generic type " + t + " is not supported yet")
+			}
+			if strings.Contains(t, ".") {
+				return ("", "conform: the type " + t + " is of another package, not supported yet")
+			}
+		}
+		let (sigs, why) = conformCmdSignals(parsed, mname, signalText)
+		if why != "" {
+			return ("", why)
+		}
+		let mut invs = []string{}
+		for i in 0..syntax.Len(m.Members) {
+			match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, m.Members, i)) {
+			case syntax.LawDecl as ld:
+				match dense.Unpack(ld.Reach) {
+				case option.Some[dense.ID[syntax.Node]] as r:
+					match syntax.ViewOf(p.Tree, r.Value) {
+					case syntax.LawReach as lr:
+						let title = strconv.Quote(mname + "." + syntax.NodeText(p, ld.Name))
+						let word = syntax.TokText(p, lr.Word)
+						match dense.Unpack(lr.Pred) {
+						case option.Some[dense.ID[syntax.Node]] as pred:
+							if lr.Never < 0 && word == "always" {
+								invs = invs.Append("explore.Invariant[" + stateText + "]{Name: " + title + ", Holds: " + syntax.NodeText(p, pred.Value) + "}")
+							}
+						case option.None:
+							if lr.Never >= 0 && word == "reaches" && syntax.Len(lr.Targets) == 1 {
+								let target = strings.TrimSpace(syntax.NodeText(p, syntax.Item(p.Tree, lr.Targets, 0)))
+								invs = invs.Append("explore.Invariant[" + stateText + "]{Name: " + title + ", Holds: func(s " + stateText + ") bool {\n\t\tmatch s {\n\t\tcase " + target + ":\n\t\t\tfalse\n\t\tcase _:\n\t\t\ttrue\n\t\t}\n\t}}")
+							}
+						}
+					case _:
+					}
+				case option.None:
+				}
+			case _:
+			}
+		}
+		let mut b = strings.NewBuilder()
+		b.WriteString("// Added by ergo conform; not a file of the package.\n\nimport explore\nimport json\n\n")
+		b.WriteString("func " + conformCmdEntry + "() string {\n")
+		b.WriteString("\tlet g = explore.Taken(" + mname + ", []" + signalText + "{" + strings.Join(sigs, ", ") + "})\n")
+		b.WriteString("\tlet c = json.Codec[explore.Conformance]{MaxBytes: 0, MaxDepth: 0}\n")
+		b.WriteString("\tlet trace = explore.ReadTrace(" + strconv.Quote(trace) + ") catch {\n\tcase explore.TraceError as t:\n\t\tlet v explore.Conformance = t\n\t\treturn json.Encode(c, v)\n\t}\n")
+		b.WriteString("\tlet v = explore.Conform(g, trace, explore.Options{Hidden: " + strconv.Itoa(hidden) + ", Stutter: " + (if stutter { "true" } else { "false" }) + ", Limit: " + strconv.Itoa(limit) + "}, []explore.Invariant[" + stateText + "]{" + strings.Join(invs, ", ") + "})\n")
+		b.WriteString("\tjson.Encode(c, v)\n}\n")
+		(b.String(), "")
+	case _:
+		("", "conform: " + mname + " is not a machine")
+	}
+}
+
+// conformCmdCheck checks the package at dir, with the added file, once:
+// the report, the program it loaded, the package's path and the std the
+// check read.
+func conformCmdCheck(dir string, workDir string, environ []string, selfExe string) (CheckReport, load.Program, string, string) fails driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files | modcheck.Expander {
+	let opts = CheckOptions{Paths: []string{dir}, Strict: false, Json: false, Fresh: false, Jobs: 0, JobsSet: false, Seed: 0, StdDir: "", SelfExe: selfExe, EvalSteps: 0, EvalBytes: 0, Help: false, HelpAll: false}
+	let store = try driver.Discover(workDir, opts.Paths)
+	let stdDir = stdDirOf(opts, environ, store.Root, workDir)
+	let (r, prog) = try modcheck.CheckLoaded(store, workDir, stdDir, false, environ, 1)
+	let rootPath = if driver.PackageCount(store) > uint32(0) { driver.PackagePath(store, uint32(0)) } else { "" }
+	(stdMissing(checkReportOf(r), stdDir, selfExe), prog, rootPath, stdDir)
+}
+
+// conformCmdReport prints the verdict text, std explore.Conformance's
+// JSON, as stage 0 does (conformReport) and returns its exit status.
+func conformCmdReport(text string, asJSON bool, hidden int) int needs io.Stdout | io.Stderr {
+	let v = json.Decode(json.Codec[explore.Conformance]{MaxBytes: 0, MaxDepth: 0}, text) catch {
+	case json.Malformed as m:
+		io.Stderr.Eprintln("conform: the verdict " + strconv.Quote(text) + ": " + m.Reason)
+		return 1
+	case _:
+		io.Stderr.Eprintln("conform: the verdict " + strconv.Quote(text) + " is not a conformance")
+		return 1
+	}
+	let code = match v {
+	case explore.Conforms:
+		0
+	case explore.Mismatch:
+		20
+	case explore.TraceError:
+		21
+	case explore.OverLimit:
+		22
+	case explore.Broken:
+		23
+	}
+	let report option.Option[explore.Report] = match v {
+	case explore.Conforms as c:
+		option.Some{c.Report}
+	case explore.Mismatch as m:
+		option.Some{m.Report}
+	case explore.TraceError:
+		option.None
+	case explore.OverLimit as o:
+		option.Some{o.Report}
+	case explore.Broken as b:
+		option.Some{b.Report}
+	}
+	if asJSON {
+		io.Stdout.Print(strings.TrimSpace(text) + "\n")
+		return code
+	}
+	let mut b = strings.NewBuilder()
+	match v {
+	case explore.Conforms as c:
+		b.WriteString("conforms: " + strconv.Itoa(c.Report.Lines) + " lines\n")
+	case explore.Mismatch as m:
+		b.WriteString("mismatch at line " + strconv.Itoa(m.Line) + ": " + m.Observed + "\n")
+		if m.Before.Len() > 0 {
+			b.WriteString("  the model's states before it: " + strings.Join(m.Before, ", ") + "\n")
+		}
+		if m.Allowed.Len() > 0 {
+			b.WriteString("  the steps it allowed that did not fit: " + strings.Join(conformCmdDedupe(m.Allowed), ", ") + "\n")
+		}
+		if m.Nearest != "" {
+			b.WriteString("  nearest: " + m.Nearest + ", differs in " + strings.Join(m.Differ, ", ") + "\n")
+		}
+	case explore.Broken as br:
+		b.WriteString("law " + br.Invariant + " broken at line " + strconv.Itoa(br.Line) + ": every behaviour that explains the trace breaks it\n")
+	case explore.OverLimit as o:
+		b.WriteString("no verdict: " + strconv.Itoa(o.Candidates) + " candidate states at line " + strconv.Itoa(o.Line) + ", over the limit\n")
+	case explore.TraceError as t:
+		b.WriteString("trace error at line " + strconv.Itoa(t.Line) + ": " + t.Why + "\n")
+	}
+	match report {
+	case option.Some[explore.Report] as r:
+		b.WriteString("  hidden steps: " + strconv.Itoa(r.Value.Hidden) + " (allowed " + strconv.Itoa(hidden) + " before each line); peak candidates: " + strconv.Itoa(r.Value.Peak) + "\n")
+		b.WriteString("  signals never taken: " + conformCmdListOrNone(r.Value.Unseen) + "\n")
+		b.WriteString("  state fields never observed: " + conformCmdListOrNone(r.Value.Unobserved) + "\n")
+	case option.None:
+	}
+	io.Stdout.Print(b.String())
+	code
+}
+
+func conformCmdListOrNone(xs []string) string {
+	if xs.Len() == 0 { "none" } else { strings.Join(xs, ", ") }
+}
+
+func conformCmdDedupe(xs []string) []string {
+	let mut seen = Map[string, bool]{}
+	let mut out = []string{}
+	for x in xs {
+		if !maps.GetOr(seen, x, false) {
+			seen[x] = true
+			out = out.Append(x)
+		}
+	}
+	out
+}
+
+// conformCmdAdded is the files in force with one more, path, whose text is
+// data: the package's folder lists it beside its own files.
+type conformCmdAdded { base Context[fs.Files], path string, data string } implements fs.Files
+
+func ReadFile(a conformCmdAdded, path string) string fails fs.NotFound | fs.Denied | fs.Failed {
+	if filepath.Clean(path) == a.path {
+		return a.data
+	}
+	with a.base { try fs.Files.ReadFile(path) }
+}
+
+func ReadDir(a conformCmdAdded, path string) []string fails fs.NotFound | fs.Denied | fs.Failed {
+	let names = with a.base { try fs.Files.ReadDir(path) }
+	if filepath.Clean(path) != filepath.Dir(a.path) {
+		return names
+	}
+	let name = filepath.Base(a.path)
+	let mut out = []string{}
+	let mut placed = false
+	for n in names {
+		if n == name {
+			placed = true
+		} else if !placed && name < n {
+			out = out.Append(name)
+			placed = true
+		}
+		out = out.Append(n)
+	}
+	if !placed {
+		out = out.Append(name)
+	}
+	out
+}
+
+func Stat(a conformCmdAdded, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
+	if filepath.Clean(path) == a.path {
+		return fs.Info{Name: filepath.Base(a.path), Size: a.data.Len(), Dir: false, Perm: 420}
+	}
+	with a.base { try fs.Files.Stat(path) }
+}
+
+func Lstat(a conformCmdAdded, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
+	if filepath.Clean(path) == a.path {
+		return fs.Info{Name: filepath.Base(a.path), Size: a.data.Len(), Dir: false, Perm: 420}
+	}
+	with a.base { try fs.Files.Lstat(path) }
+}
+
+// conformCmdJudge runs ergo conform over the lamp of conformCmdLamp and a
+// trace of events, Flip for a true and Jam for a false, against a std of
+// the real bootstrap packages, conformCmdStdExplore and conformCmdStdJson. It gives the exit status and what the command printed.
+type conformCmdJudge {
+	Judge(events []bool) (int, string),
+
+	// ConformFindsTheFirstRejectedStep: the judge (conformCmdStdExplore's
+	// Conform, which rejects a Jam: the lamp ignores it) sees every
+	// line of the trace, in order, and the command reports the first it
+	// rejects: Flip, then Flip or Jam as drawn, then Jam is a mismatch at
+	// line 3 after two Flips and at line 2 otherwise, exit 20. Std explore's
+	// own laws hold the judge; this holds the command around it, as stage
+	// 0's TestConformCommand does. Each case checks and evaluates a module,
+	// so the draw is one bool: two cases.
+	law ConformFindsTheFirstRejectedStep(flip bool) {
+		let (code, out) = Judge([]bool{true, flip, false})
+		let line = if flip { 3 } else { 2 }
+		code == 20 && strings.HasPrefix(out, "mismatch at line \(line): ")
+	},
+}
+
+// conformCmdStdJudge is conformCmdJudge with std's bootstrap packages read
+// from the real std's folder.
+type conformCmdStdJudge { std fs.Files } implements conformCmdJudge
+
+func Judge(j conformCmdStdJudge, events []bool) (int, string) {
+	let mut lines = []string{}
+	for e in events {
+		lines = lines.Append(if e { "{\"signal\": \"Flip\"}" } else { "{\"signal\": \"Jam\"}" })
+	}
+	let files = Map[string, string]{
+		"/ws/ergo.mod":                 "module sample\n",
+		"/ws/lamp/lamp.ergo":           conformCmdLamp,
+		"/ws/trace.jsonl":              strings.Join(lines, "\n") + "\n",
+		"/ws/std/ergo.mod":             "module github.com/cevr/ergo/std\n",
+		"/ws/std/explore/explore.ergo": conformCmdStdExplore,
+		"/ws/std/json/json.ergo":       conformCmdStdJson,
+	}
+	let mem = fstest.MemoryWith(files) catch {
+	case fstest.BadFixture as bf:
+		return (-1, bf.Path + ": " + bf.Reason)
+	}
+	let rec = io.NewRecorder()
+	let code = with context { fs.Files: conformCmdStdOverlay{mem: mem, std: j.std}, io.Stdout: rec, io.Stderr: rec } {
+		RunConform([]string{"./lamp", "--machine", "Lamp", "--trace", "trace.jsonl"}, "/ws", []string{}, MemoryTooling("process:conform"))
+	}
+	(code, rec.Text())
+}
+
+// newConformCmdStdJudge is the one conformCmdStdJudge: on the real std's
+// folder, so no law case draws one over another Files.
+func newConformCmdStdJudge() conformCmdStdJudge needs os.TestAmbient { conformCmdStdJudge{std: fs.NewTestStd()} }
+
+// conformCmdOnStd runs conformCmdJudge's law on the real std's folder,
+// read only.
+let conformCmdOnStd = context needs os.TestAmbient {
+	conformCmdJudge: newConformCmdStdJudge(),
+}
+
+// conformCmdLamp is the law's package: a lamp that a Flip toggles and a
+// Jam leaves alone (an Ignore, which explains no trace line).
+let conformCmdLamp = `type Light = Off{} | On{}
+
+type Press = Flip{} | Jam{}
+
+func lampStep(s Light, e Press) Decision[Light, string] {
+	match e {
+	case Jam:
+		Ignore
+	case Flip:
+		match s {
+		case Off:
+			Enter{On}
+		case On:
+			Enter{Off}
+		}
+	}
+}
+
+type Lamp machine[Light, Press] {
+	initial: Off,
+	step: lampStep,
+}
+`
+
+// conformCmdStdExplore is the law's explore: Conform rejects the first
+// Jam line and takes every other, as std's does for the lamp, and the
+// verdicts are std's types under its names.
+let conformCmdStdExplore = `type Graph[E] { Signals []E }
+
+func Taken[M, E](m M, signals []E) Graph[E] { Graph[E]{Signals: signals} }
+
+type Obs { Line int, Text string }
+
+type Options { Hidden int, Stutter bool, Limit int }
+
+type Invariant[S] { Name string, Holds func(s S) bool }
+
+type Conforms { Lines int }
+
+type Mismatch { Line int, Observed string }
+
+type TraceError { Line int, Why string }
+
+type Conformance = Conforms | Mismatch | TraceError
+
+func ReadTrace(text string) []Obs fails TraceError {
+	let mut out = []Obs{}
+	let mut start = 0
+	let mut line = 0
+	for i in 0..text.Len() {
+		if text[i:i + 1] == "\n" {
+			line = line + 1
+			if i > start {
+				out = out.Append(Obs{Line: line, Text: text[start:i]})
+			}
+			start = i + 1
+		}
+	}
+	if start < text.Len() {
+		fail TraceError{Line: line + 1, Why: "no newline"}
+	}
+	out
+}
+
+func Conform[S, E](g Graph[E], trace []Obs, o Options, laws []Invariant[S]) Conformance {
+	for ob in trace {
+		if ob.Text == "{\"signal\": \"Jam\"}" {
+			return Mismatch{Line: ob.Line, Observed: "Jam"}
+		}
+	}
+	Conforms{Lines: trace.Len()}
+}
+`
+
+// conformCmdStdJson is the law's json: Encode writes a verdict as std's
+// codec does.
+let conformCmdStdJson = `import explore
+
+type Codec[T] { MaxBytes int, MaxDepth int }
+
+func Encode(c Codec[explore.Conformance], v explore.Conformance) string {
+	let report = func(lines int) string { "\"report\":{\"lines\":\(lines),\"peak\":1,\"hidden\":0,\"unseen\":[],\"unobserved\":[]}" }
+	match v {
+	case explore.Conforms as k:
+		"{\"_tag\":\"Conforms\",\"run\":{\"start\":0,\"signals\":[]}," + report(k.Lines) + "}"
+	case explore.Mismatch as m:
+		"{\"_tag\":\"Mismatch\",\"line\":\(m.Line),\"observed\":\"\(m.Observed)\",\"before\":[],\"allowed\":[],\"nearest\":\"\",\"differ\":[]," + report(m.Line - 1) + "}"
+	case explore.TraceError as t:
+		"{\"_tag\":\"TraceError\",\"line\":\(t.Line),\"why\":\"\(t.Why)\"}"
+	}
+}
+`
+
+// conformCmdStdBoot is whether path lies in what the law reads from the
+// real std: the bootstrap packages every check loads.
+func conformCmdStdBoot(rel string) bool {
+	for p in []string{"builtin.ergo", "prelude.ergo", "core", "option", "collections"} {
+		if rel == p || strings.HasPrefix(rel, p+"/") {
+			return true
+		}
+	}
+	false
+}
+
+// conformCmdStdOverlay is the law's files: std's bootstrap packages from
+// std, the real std's folder, at /ws/std, and mem everywhere else.
+type conformCmdStdOverlay { mem fstest.Memory, std fs.Files } implements fs.Files
+
+// conformCmdStdPath is path's place in std's folder, when the law reads it
+// from there.
+func conformCmdStdPath(path string) (bool, string) {
+	let clean = filepath.Clean(path)
+	if strings.HasPrefix(clean, "/ws/std/") {
+		let rel = clean[8:clean.Len()]
+		return (conformCmdStdBoot(rel), rel)
+	}
+	(false, clean)
+}
+
+func ReadFile(o conformCmdStdOverlay, path string) string fails fs.NotFound | fs.Denied | fs.Failed {
+	let (inStd, rel) = conformCmdStdPath(path)
+	if inStd {
+		return try o.std.ReadFile(rel)
+	}
+	try o.mem.ReadFile(path)
+}
+
+func ReadDir(o conformCmdStdOverlay, path string) []string fails fs.NotFound | fs.Denied | fs.Failed {
+	let (inStd, rel) = conformCmdStdPath(path)
+	if inStd {
+		return try o.std.ReadDir(rel)
+	}
+	let names = try o.mem.ReadDir(path)
+	if filepath.Clean(path) != "/ws/std" {
+		return names
+	}
+	let mut all = Map[string, bool]{}
+	for n in names.Concat([]string{"builtin.ergo", "collections", "core", "option", "prelude.ergo"}) {
+		all[n] = true
+	}
+	slices.Sorted(maps.Keys(all))
+}
+
+func Stat(o conformCmdStdOverlay, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
+	let (inStd, rel) = conformCmdStdPath(path)
+	if inStd {
+		return try o.std.Stat(rel)
+	}
+	try o.mem.Stat(path)
+}
+
+func Lstat(o conformCmdStdOverlay, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
+	let (inStd, rel) = conformCmdStdPath(path)
+	if inStd {
+		return try o.std.Lstat(rel)
+	}
+	try o.mem.Lstat(path)
+}
