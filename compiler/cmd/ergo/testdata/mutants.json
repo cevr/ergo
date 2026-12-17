@@ -1555,6 +1555,26 @@
       "rule": "a stored pass is replayed only without --fresh: dropping the fresh check serves a kept pass under --fresh instead of running the step again.",
       "killers": ["compiler/cmd/ergo:law:ATaskRunsOnceForUnchangedInputs"]
     },
+    {
+      "name": "cmd-ergo-task-gen-check-names-unasked-gen",
+      "origin": "wf10 ERGO-CLI-TASK-GEN-CHECK-NAMES-A-STALE-GENERATED-FILE",
+      "file": "compiler/cmd/ergo/task_cmd.ergo",
+      "decl": "taskNodesOf",
+      "from": "\t\tif names.Len() > 0 && want.Get(g.Name) != (option.Some[bool]{Value: true}) {\n",
+      "to": "\t\tif false && names.Len() > 0 && want.Get(g.Name) != (option.Some[bool]{Value: true}) {\n",
+      "rule": "ergo task gen --check NAME runs only the generators named, never reporting a stale file of an unasked generator; dropping the NAME filter includes every gen line node.",
+      "killers": ["compiler/cmd/ergo:law:TaskGenCheckNamesAGeneratedFileThatDiffers"]
+    },
+    {
+      "name": "cmd-ergo-task-gen-check-overwrites-tree",
+      "origin": "wf10 ERGO-CLI-TASK-GEN-CHECK-NAMES-A-STALE-GENERATED-FILE",
+      "file": "compiler/task/gen.ergo",
+      "decl": "genExecute",
+      "from": "\t\t\tif check && !inCopy {\n",
+      "to": "\t\t\tif false && check && !inCopy {\n",
+      "rule": "ergo task gen --check runs a miss in a scratch copy of the tree and never rewrites the tree's own file; skipping the copy lets --check overwrite the tree.",
+      "killers": ["compiler/cmd/ergo:law:TaskGenCheckNamesAGeneratedFileThatDiffers", "compiler/cmd/ergo:law:TaskGenCheckSeesAStaleOutput"]
+    },
     {"name": "hygiene-cmd-moved-paths-call-dropped", "origin": "wf10 HYGIENE-PATH-RULES-HAVE-ERGO-TWINS r2", "file": "compiler/cmd/ergo/hygiene_cmd.ergo", "decl": "CheckRepoHygiene", "from": "\thygieneAppendAll(&findings, hygiene.MovedPathFindings(movedText, movedAt, movedHeads))\n", "to": "", "rule": "the moved-path rule is called over downstream/moved and the head trees, so a downstream/moved row while movedAt is unset fails the hygiene run.", "killers": ["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]},
     {
       "name": "cmd-ergo-conform-judges-stops-after-first-event",

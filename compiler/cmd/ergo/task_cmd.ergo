@@ -1521,6 +1521,139 @@ law TaskGenCheckSeesAStaleOutput(stale bool) {
 	ok1 && code2 == 0 && disk2 == "fresh\n" && code3 == 0
 }
 
+// taskGenNamesRunner is TaskGenCheckNamesAGeneratedFileThatDiffers's
+// exec.Runner: "tool a" writes a.out and "tool b" writes b.out in the
+// command's folder.
+type taskGenNamesRunner {
+	Mem  fstest.Memory,
+	OutA string,
+	OutB string,
+} implements exec.Runner
+
+func taskGenNamesTarget(c exec.Command) string {
+	if c.Name != "tool" || c.Args.Len() != 1 {
+		return ""
+	}
+	if c.Args[0] == "a" {
+		return "a.out"
+	}
+	if c.Args[0] == "b" {
+		return "b.out"
+	}
+	""
+}
+
+func Run(r taskGenNamesRunner, c exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
+	let target = taskGenNamesTarget(c)
+	if target == "" {
+		return exec.NotFound{Name: c.Name}
+	}
+	let text = if target == "a.out" { r.OutA } else { r.OutB }
+	let path = filepath.Join([]string{c.Dir, target})
+	r.Mem.WriteFile(path, text) catch {
+	case fs.NotFound as nf:
+		return exec.Failed{Name: c.Name, Reason: nf.Path + ": not found"}
+	case fs.Denied as dn:
+		return exec.Failed{Name: c.Name, Reason: dn.Path + ": permission denied"}
+	case fs.Failed as ff:
+		return exec.Failed{Name: c.Name, Reason: ff.Path + ": " + ff.Reason}
+	}
+	exec.Result{Status: 0, Stdout: "", Stderr: ""}
+}
+
+func Start(r taskGenNamesRunner, c exec.Command, s exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed {
+	let res = r.Run(c) catch {
+	case exec.NotFound as nf:
+		return exec.NotFound{Name: nf.Name}
+	case exec.Denied as dn:
+		return exec.Denied{Name: dn.Name}
+	case exec.Failed as ff:
+		return exec.Failed{Name: ff.Name, Reason: ff.Reason}
+	}
+	exec.Ended(res, s)
+}
+
+func Env(_ taskGenNamesRunner) Map[string, string] { Map[string, string]{} }
+
+func taskGenNamesDispatch(mem fstest.Memory, runner taskGenNamesRunner, args []string) (int, string) {
+	let rec = io.NewRecorder()
+	let code = with context {
+		exec.Runner: runner,
+		fs.Files:    mem,
+		fs.Writes:   mem,
+		io.Stdout:   rec,
+		io.Stderr:   rec,
+		io.Stdin:    io.NewInput(""),
+	} {
+		DispatchExec(args, "/ws", []string{}, MemoryTooling("task:gen-names"))
+	}
+	(code, rec.Text())
+}
+
+// TaskGenCheckNamesAGeneratedFileThatDiffers: ergo task gen --check names
+// each generated file whose scripted generator writes other bytes than
+// the tree holds, names none that agree, and exits 1 exactly when it
+// names one; --check never rewrites the tree's file; and NAME runs and
+// reports only the generators named, not a stale file of an unasked one.
+law TaskGenCheckNamesAGeneratedFileThatDiffers(staleA bool, staleB bool) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	let work = "version 3\n" +
+		"gen ga tool a\nreads ga a.in\n" +
+		"gen gb tool b\nreads gb b.in\n"
+	mem.WriteFile("/ws/ergo.work", work) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/a.in", "a in\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/b.in", "b in\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let initialA = if staleA { "old-a\n" } else { "new-a\n" }
+	let initialB = if staleB { "old-b\n" } else { "new-b\n" }
+	mem.WriteFile("/ws/a.out", initialA) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/b.out", initialB) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let runner = taskGenNamesRunner{Mem: mem, OutA: "new-a\n", OutB: "new-b\n"}
+	let (codeAll, outAll) = taskGenNamesDispatch(mem, runner, []string{"task", "gen", "--check"})
+	let namedA = strings.Contains(outAll, "a.out")
+	let namedB = strings.Contains(outAll, "b.out")
+	let diskA = mem.ReadFile("/ws/a.out") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let diskB = mem.ReadFile("/ws/b.out") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let okAll = namedA == staleA && namedB == staleB && (codeAll == 1) == (namedA || namedB) && diskA == initialA && diskB == initialB
+	let (codeA, outA) = taskGenNamesDispatch(mem, runner, []string{"task", "gen", "--check", "ga"})
+	let onlyA = strings.Contains(outA, "a.out")
+	let otherB = strings.Contains(outA, "b.out")
+	let diskA2 = mem.ReadFile("/ws/a.out") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let diskB2 = mem.ReadFile("/ws/b.out") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let okA = onlyA == staleA && !otherB && (codeA == 1) == onlyA && diskA2 == initialA && diskB2 == initialB
+	okAll && okA
+}
+
 // taskRunsLawRunner is TaskRunsStepsInOrderAndNamesEachFailure's
 // exec.Runner: it answers the scripted result of each step command
 // (tool tN) and records the step names in the order they ran.
