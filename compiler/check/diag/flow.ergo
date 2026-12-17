@@ -158,14 +158,18 @@ type walker {
 	// their declaration's row (heldCheck).
 	carry Map[string, bool],
 	held  []int,
+	// deps is the resources each import holds, by its path (Resources): a
+	// value of an imported resource is tracked too (holdsAcross).
+	deps Map[string, Map[string, bool]],
 }
 
 // Flow is the ownership flow's S108s of the package k, typed by t, in the
 // Go checker's order; srcs is each file's source (a hand-off prints its
-// line and column, a lent parameter's the signature to write).
-func Flow(s store.Store, k expr.Pkg, t expr.Typer, srcs []string) []Diag {
+// line and column, a lent parameter's the signature to write); deps is the
+// resources its imports hold (Resources), as Held and Dropped read them.
+func Flow(s store.Store, k expr.Pkg, t expr.Typer, srcs []string, deps Map[string, Map[string, bool]]) []Diag {
 	let (infos, names) = typeInfos(k)
-	let res = resources(s, k, infos, names)
+	let res = resourcesWith(s, k, infos, names, deps, true)
 	let mut rows = 0
 	for p in k.Parsed {
 		if !p.Failed {
@@ -193,7 +197,7 @@ func Flow(s store.Store, k expr.Pkg, t expr.Typer, srcs []string) []Diag {
 	for src in srcs {
 		lines = lines.Append(syntax.LinesOf(src))
 	}
-	let mut w = walker{res: res, infos: infos, types: ts, calls: cs, fn: 0, file: 0, lines: lines, st: state{reached: false, slots: []slot{}}, vars: []local{}, depth: 0, first: 0, name: "", nested: "", loops: []loopFrame{}, catches: [][]state{}, memos: Map[int, memo]{}, diags: []fdiag{}, tl: frameTail(), serial: 0, active: []int{}, lenders: Map[int, string]{}, pkgLets: []int{}, own: []bool{}, tries: 0, tryCatch: -1, lends: []int{}, lendAt: []int{}, carry: carriers(s, k, infos, names), held: []int{}}
+	let mut w = walker{res: res, infos: infos, types: ts, calls: cs, fn: 0, file: 0, lines: lines, st: state{reached: false, slots: []slot{}}, vars: []local{}, depth: 0, first: 0, name: "", nested: "", loops: []loopFrame{}, catches: [][]state{}, memos: Map[int, memo]{}, diags: []fdiag{}, tl: frameTail(), serial: 0, active: []int{}, lenders: Map[int, string]{}, pkgLets: []int{}, own: []bool{}, tries: 0, tryCatch: -1, lends: []int{}, lendAt: []int{}, carry: carriers(s, k, infos, names), held: []int{}, deps: deps}
 	w.pkgLets = letsHolding(&w, s, k, t)
 	let mut out = []Diag{}
 	for fi, f in k.Fns {
@@ -381,11 +385,15 @@ func typeOf(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID
 }
 
 // tracked is whether a value of type t has an owner here: t holds a
-// resource as the package says, or a type parameter of the function
-// marked own (holds; the Go checker's mayHoldResource).
+// resource as the package or an import says (holdsAcross), or a type
+// parameter of the function marked own (holds; the Go checker's
+// mayHoldResource).
 func tracked(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, t option.Option[dense.ID[store.TKey]]) bool {
 	match t {
 	case option.Some[dense.ID[store.TKey]] as ty:
+		if holdsAcross(ws, wk, w.res, w.deps, ty.Value) {
+			return true
+		}
 		holds(ws, wk, w.res, w.own, ty.Value)
 	case option.None:
 		false
@@ -394,7 +402,7 @@ func tracked(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, t option.
 
 // genericOnly is whether t holds a resource only through a type
 // parameter marked own: a refusal of its value names the mark (ownSite).
-func genericOnly(w mut walker, ws store.Store, wk expr.Pkg, t dense.ID[store.TKey]) bool { !holds(ws, wk, w.res, []bool{}, t) }
+func genericOnly(w mut walker, ws store.Store, wk expr.Pkg, t dense.ID[store.TKey]) bool { !holdsAcross(ws, wk, w.res, w.deps, t) }
 
 // holdsOwnParam is whether t holds a value of a type parameter of the
 // function marked own, directly or through a part, whatever concrete
@@ -475,7 +483,7 @@ func flowOf(src string) []Diag {
 	let mut s = bound
 	let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
 	let t = expr.Check(&s, k)
-	Flow(s, k, t, []string{src})
+	Flow(s, k, t, []string{src}, Map[string, Map[string, bool]]{})
 }
 
 // flowHas is whether some diag's message holds sub.
@@ -1497,7 +1505,7 @@ func letSpec(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, spec dens
 				let parts = store.OperandsOf(ws, tt.Value)
 				for i in 0..count {
 					let id = syntax.Item(wk.Parsed[w.file].Tree, vs.Names, i)
-					if syntax.NodeText(wk.Parsed[w.file], id) == "_" && i < parts.Len() && holds(ws, wk, w.res, []bool{}, parts[i]) {
+					if syntax.NodeText(wk.Parsed[w.file], id) == "_" && i < parts.Len() && holdsAcross(ws, wk, w.res, w.deps, parts[i]) {
 						reportAt(w, ws, wk, wt, id, "the \(text(w, ws, wk, wt, parts[i])) bound to _ is discarded, and a resource has one owner; bind it to a name, so its scope releases it, or hand it off (resources R42)", 0)
 					}
 				}
@@ -2848,7 +2856,7 @@ func flowRulesMessages(body string) []string {
 	let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
 	let t = expr.Check(&s, k)
 	let mut out = []string{}
-	for d in Flow(s, k, t, []string{src}) {
+	for d in Flow(s, k, t, []string{src}, Map[string, Map[string, bool]]{}) {
 		out = out.Append(d.Message)
 	}
 	out
@@ -2991,6 +2999,37 @@ test OwnClosureMemberTakesItsArgument {
 	if ok {
 		let at = syntax.PositionOf(syntax.LinesOf(src), ds[0].Offset)
 		ok = at.Line == 14 && strings.Contains(ds[0].Message, "r was handed off at")
+	}
+	assert ok
+}
+
+// OwnClosureImportedResourceIsHandedOffOnce: a resource another package
+// declares is tracked through deps (Resources), so the literal's own
+// parameter of that type handed off twice is S108 at line 8 (resources
+// R15, R20; settle-twice.ergo's workflow.Claimed).
+test OwnClosureImportedResourceIsHandedOffOnce {
+	let libSrc = "type Res { n int } implements Closer\n\nfunc Close(r Res) {}\n\nfunc Take(r own Res) {}\n"
+	let libParsed = syntax.Parse(libSrc)
+	let libFiles = []bind.File{bind.File{Name: "lib.ergo", Parsed: libParsed}}
+	let libPs = bind.BuildParents(libFiles)
+	let (libBound, libU) = bind.Bind(bind.Collect("lib", libFiles), []store.Frozen{}, libPs, libFiles, 1)
+	let mut sLib = libBound
+	let kLib = expr.Load(&sLib, libFiles, libU, libPs, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let ifcLib = types.Interface(sLib, []syntax.Parsed{libParsed}, kLib.Kinds, kLib.Ext, kLib.Foreign, []types.Iface{})
+	let deps = Map[string, Map[string, bool]]{"lib": Resources(sLib, kLib, Map[string, Map[string, bool]]{})}
+	let mainSrc = "import lib\n\nfunc run(f func(r own lib.Res)) {}\n\nfunc twice() {\n\trun(func(r own lib.Res) {\n\t\tlib.Take(r)\n\t\tlib.Take(r)\n\t})\n}\n"
+	let mainFiles = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(mainSrc)}}
+	let mainPs = bind.BuildParents(mainFiles)
+	let (mainBound, mainU) = bind.Bind(bind.Collect("main", mainFiles), []store.Frozen{store.Freeze(sLib)}, mainPs, mainFiles, 1)
+	let mut sMain = mainBound
+	let k0 = expr.Load(&sMain, mainFiles, mainU, mainPs, types.ExtOf(sMain, []types.Iface{ifcLib}), []types.Foreign{}, []types.Iface{ifcLib}, false)
+	let kMain = expr.WithDeps(k0, []expr.Dep{expr.Dep{Path: "lib", S: sLib, K: kLib}})
+	let t = expr.Check(&sMain, kMain)
+	let ds = Flow(sMain, kMain, t, []string{mainSrc}, deps)
+	let mut ok = ds.Len() == 1 && ds[0].Code == CodeType
+	if ok {
+		let at = syntax.PositionOf(syntax.LinesOf(mainSrc), ds[0].Offset)
+		ok = at.Line == 8 && strings.Contains(ds[0].Message, "r was handed off at")
 	}
 	assert ok
 }
