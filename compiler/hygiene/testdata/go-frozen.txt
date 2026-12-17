@@ -18,9 +18,6 @@ internal/residue/gofmt_rules.go
 internal/residue/laws_fresh_test.go
 internal/residue/ledger_decls_test.go
 internal/residue/ledger_decls.go
-internal/residue/ledger_fix_test.go
-internal/residue/ledger_killers_test.go
-internal/residue/ledger_killers.go
 internal/residue/ledger.go
 internal/residue/lint_spelling.go
 internal/residue/main_test.go

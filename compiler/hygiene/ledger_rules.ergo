@@ -120,6 +120,41 @@ func LedgerFindings(ledgerPath string, ledgerJSON string, files Map[string, stri
 	out
 }
 
+// LedgerSharedCommands decodes scripts/mutants/commands.json, the
+// commands every ledger shares; the second value names what is malformed.
+func LedgerSharedCommands(text string) (Map[string, []string], string) {
+	let codec = json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}
+	let v = json.Decode(codec, text) catch {
+	case json.Malformed as e:
+		return (Map[string, []string]{}, "scripts/mutants/commands.json: \(e.Reason)")
+	case _:
+		return (Map[string, []string]{}, "scripts/mutants/commands.json: malformed json")
+	}
+	ledgerDecodeCommands(v, "scripts/mutants/commands.json")
+}
+
+// LedgerFaultKey is the drift key (LEDGER-DIR, NAME, CLASS, tab-separated)
+// of a LedgerFindings finding a drift ratchet may hold: a row whose edit
+// does not apply once (from) or whose killer names no test (killer). Any
+// other finding is "": a schema fault is never held.
+func LedgerFaultKey(ledgerPath string, finding string) string {
+	let prefix = ledgerPath + ": "
+	if !strings.HasPrefix(finding, prefix) {
+		return ""
+	}
+	match strings.Cut(finding[prefix.Len():], ": ") {
+	case option.None:
+		return ""
+	case option.Some{Value: c}:
+		if c.Before == "" || strings.Contains(c.Before, " ") || strings.HasPrefix(c.After, "open ") || strings.Contains(c.After, "the ledger has no command") {
+			return ""
+		}
+		let dir = strings.TrimSuffix(strings.TrimSuffix(ledgerPath, "testdata/mutants.json"), "/")
+		let class = if strings.HasSuffix(c.After, ", want exactly once") { "from" } else { "killer" }
+		return "\(if dir == "" { "." } else { dir })\t\(c.Before)\t\(class)"
+	}
+}
+
 // ledgerEmptyData returns an empty decoded ledger.
 func ledgerEmptyData() ledgerFileData {
 	ledgerFileData{
@@ -144,12 +179,7 @@ func ledgerDecode(ledgerPath string, ledgerJSON string) (ledgerFileData, string)
 		return (ledgerEmptyData(), "\(ledgerPath): \(objErr)")
 	}
 	let mut data = ledgerEmptyData()
-	let mut seen = Map[string, bool]{}
 	for m in obj.Members {
-		if seen.Get(m.Key) != option.None {
-			return (ledgerEmptyData(), "\(ledgerPath): duplicate json key \(strconv.Quote(m.Key))")
-		}
-		seen[m.Key] = true
 		if m.Key == "about" {
 			let (v, err) = ledgerAsOptString(m.Value, "$.about")
 			if err != "" {
@@ -194,12 +224,7 @@ func ledgerDecodeCommands(v json.Value, path string) (Map[string, []string], str
 		return (Map[string, []string]{}, err)
 	}
 	let mut cmds = Map[string, []string]{}
-	let mut seen = Map[string, bool]{}
 	for m in obj.Members {
-		if seen.Get(m.Key) != option.None {
-			return (Map[string, []string]{}, "duplicate command key \(strconv.Quote(m.Key))")
-		}
-		seen[m.Key] = true
 		if ledgerIsNull(m.Value) {
 			cmds[m.Key] = []string{}
 		} else {
@@ -250,12 +275,7 @@ func ledgerDecodeRow(v json.Value, path string) (ledgerMutantRow, string) {
 	if err != "" {
 		return (row, err)
 	}
-	let mut seen = Map[string, bool]{}
 	for m in obj.Members {
-		if seen.Get(m.Key) != option.None {
-			return (row, "duplicate json key \(strconv.Quote(m.Key)) in \(path)")
-		}
-		seen[m.Key] = true
 		if m.Key == "name" {
 			let (s, e) = ledgerAsOptString(m.Value, "\(path).name")
 			if e != "" {
@@ -353,12 +373,7 @@ func ledgerDecodeAnchor(v json.Value, path string) (ledgerAnchorSpec, string) {
 	if err != "" {
 		return (a, err)
 	}
-	let mut seen = Map[string, bool]{}
 	for m in obj.Members {
-		if seen.Get(m.Key) != option.None {
-			return (a, "duplicate json key \(strconv.Quote(m.Key)) in \(path)")
-		}
-		seen[m.Key] = true
 		if m.Key == "file" {
 			let (s, e) = ledgerAsOptString(m.Value, "\(path).file")
 			if e != "" {
@@ -392,12 +407,7 @@ func ledgerCheckRegenerate(v json.Value, path string) string {
 	if err != "" {
 		return err
 	}
-	let mut seen = Map[string, bool]{}
 	for m in obj.Members {
-		if seen.Get(m.Key) != option.None {
-			return "duplicate json key \(strconv.Quote(m.Key)) in \(path)"
-		}
-		seen[m.Key] = true
 		if m.Key == "dir" {
 			let (_, e) = ledgerAsOptString(m.Value, "\(path).dir")
 			if e != "" {
@@ -1071,10 +1081,15 @@ func ledgerErgoDecls(src string) []ledgerDeclSpan {
 		return []ledgerDeclSpan{}
 	}
 	let tr = p.Tree
-	let mut out = []ledgerDeclSpan{}
+	// A span starts at its doc comment, the comment lines right above
+	// it, and runs to the next declaration's start, its trailing blanks
+	// trimmed: as scripts/mutants/anchor's ErgoDecls reads formatted
+	// source, an import line a boundary too.
+	let mut all = []ledgerDeclSpan{}
 	for d in syntax.TopDecls(p) {
 		let kd = syntax.KindOf(tr, d)
 		if kd == syntax.KImportDecl {
+			all = all.Append(ledgerDeclSpan{Name: "", Kind: uint8(0), Start: ledgerDocStart(src, ledgerLineStart(src, syntax.NodePos(p, d))), End: 0})
 			continue
 		}
 		let mut name = ""
@@ -1108,14 +1123,37 @@ func ledgerErgoDecls(src string) []ledgerDeclSpan {
 			kind = uint8(2)
 			name = "law:" + ledgerNodeIdent(p, syntax.LawDeclOf(tr, d).Name)
 		}
-		if name == "" || name == "law:" {
+		if name == "law:" {
+			name = ""
+		}
+		all = all.Append(ledgerDeclSpan{Name: name, Kind: kind, Start: ledgerDocStart(src, ledgerLineStart(src, syntax.NodePos(p, d))), End: 0})
+	}
+	let mut out = []ledgerDeclSpan{}
+	for i, d in all {
+		if d.Name == "" {
 			continue
 		}
-		let start = ledgerLineStart(src, syntax.NodePos(p, d))
-		let end = ledgerExtendLineEnd(src, syntax.NodeEnd(p, d))
-		out = out.Append(ledgerDeclSpan{Name: name, Kind: kind, Start: start, End: end})
+		let mut end = if i+1 < all.Len() { all[i+1].Start } else { src.Len() }
+		for end > d.Start && (src[end-1] == '\n' || src[end-1] == ' ' || src[end-1] == '\t' || src[end-1] == '\r') {
+			end = end - 1
+		}
+		out = out.Append(ledgerDeclSpan{Name: d.Name, Kind: d.Kind, Start: d.Start, End: end})
 	}
 	out
+}
+
+// ledgerDocStart is the start of the comment lines right above the line
+// at lineStart, or lineStart when none is.
+func ledgerDocStart(src string, lineStart int) int {
+	let mut start = lineStart
+	for start > 0 {
+		let prev = ledgerLineStart(src, start-1)
+		if !strings.HasPrefix(src[prev:start], "//") {
+			break
+		}
+		start = prev
+	}
+	start
 }
 
 func ledgerNodeIdent(p syntax.Parsed, id dense.ID[syntax.Node]) string {
@@ -1129,17 +1167,6 @@ func ledgerLineStart(src string, off int) int {
 	let mut i = off
 	for i > 0 && src[i-1] != '\n' {
 		i = i - 1
-	}
-	i
-}
-
-func ledgerExtendLineEnd(src string, off int) int {
-	let mut i = off
-	for i < src.Len() && src[i] != '\n' {
-		i = i + 1
-	}
-	if i < src.Len() && src[i] == '\n' {
-		i = i + 1
 	}
 	i
 }
@@ -1178,10 +1205,10 @@ func ledgerGoDecls(src string) []ledgerDeclSpan {
 				i = ledgerSkipGoBlockComment(src, ls)
 				continue
 			}
-			let hitName = ledgerGoTopDeclName(rawLine)
+			let hitName = ledgerGoTopDeclName(rawLine, src[nextI:])
 			if hitName != "" {
 				let start = if docStart >= 0 { docStart } else { ls }
-				let end = ledgerScanDeclEnd(src, ls, le)
+				let end = ledgerScanDeclEnd(src, ls)
 				out = out.Append(ledgerDeclSpan{Name: hitName, Kind: uint8(1), Start: start, End: end})
 				docStart = -1
 				i = end
@@ -1202,7 +1229,23 @@ func ledgerGoDecls(src string) []ledgerDeclSpan {
 	out
 }
 
-func ledgerGoTopDeclName(line string) string {
+func ledgerGoTopDeclName(line string, rest string) string {
+	// A grouped declaration is named by its first spec, as go/ast's
+	// GenDecl is: the first line of the group that is no comment.
+	for kw in []string{"var (", "const (", "type ("} {
+		if strings.TrimRight(line, " \t\r") == kw {
+			let mut rem = rest
+			for rem != "" {
+				let nl = strings.IndexByte(rem, '\n')
+				let t = strings.TrimSpace(if nl < 0 { rem } else { rem[0:nl] })
+				rem = if nl < 0 { "" } else { rem[nl+1:] }
+				if t != "" && !strings.HasPrefix(t, "//") {
+					return ledgerFirstIdent(t)
+				}
+			}
+			return ""
+		}
+	}
 	if strings.HasPrefix(line, "func ") {
 		let after = strings.TrimSpace(line[5:])
 		if strings.HasPrefix(after, "(") {
@@ -1276,28 +1319,51 @@ func ledgerFirstIdent(s string) string {
 	if end == 0 { "" } else { s[0:end] }
 }
 
-func ledgerScanDeclEnd(src string, start int, firstLineEnd int) int {
+// ledgerScanDeclEnd is the end of the Go declaration that starts at
+// start: the end of its last token before the first line end outside
+// every brace, paren, string, raw string and comment, as go/ast's End.
+func ledgerScanDeclEnd(src string, start int) int {
 	let n = src.Len()
 	let mut i = start
 	let mut brace = 0
 	let mut paren = 0
-	let mut sawDelim = false
+	let mut last = start
 	for i < n {
-		if i >= firstLineEnd && !sawDelim && brace == 0 && paren == 0 {
-			return if firstLineEnd < n && src[firstLineEnd] == '\n' { firstLineEnd + 1 } else { firstLineEnd }
+		if src[i] == '\n' && brace == 0 && paren == 0 {
+			return last
 		}
+		let c = src[i]
+		let comment = c == '/' && i+1 < n && (src[i+1] == '/' || src[i+1] == '*')
 		let adv = ledgerAdvanceChar(src, i, brace, paren)
-		if adv.Brace > brace || adv.Paren > paren {
-			sawDelim = true
+		if !comment && c != ' ' && c != '\t' && c != '\r' && c != '\n' {
+			last = adv.Next
 		}
 		brace = adv.Brace
 		paren = adv.Paren
 		i = adv.Next
-		if sawDelim && brace == 0 && paren == 0 {
-			return ledgerExtendLineEnd(src, i)
+		if brace == 0 && paren == 0 && src[i-1] == '\n' {
+			return last
 		}
 	}
-	n
+	last
+}
+
+// LedgerGoDeclsEndWhereGoSaysLaw: a Go declaration's span runs to its
+// last token, as go/ast's End (a body past the signature's parens is
+// inside it, a raw string's text is no declaration, a group is named by
+// its first spec), an Ergo one starts at its doc comment, and a key a row
+// repeats is decoded last-wins, as encoding/json decodes it.
+law LedgerGoDeclsEndWhereGoSaysLaw() {
+	let tick = "`"
+	let src = "package p\n\n// f doubles.\nfunc f(a int) int {\n\tx := a + a\n\treturn x\n}\n\nvar raw = " + tick + "\nfunc g() {\n" + tick + "\n\nvar (\n\t// k is one.\n\tk = 1\n\tm = 2\n)\n\nfunc h() {}\n"
+	assert ledgerLocateError("p.go", src, "f", "\treturn x\n") == ""
+	assert strings.Contains(ledgerLocateError("p.go", src, "g", "x"), "0 declarations named g")
+	assert ledgerLocateError("p.go", src, "k", "m = 2") == ""
+	assert ledgerLocateError("p.go", src, "h", "func h() {}") == ""
+	assert ledgerLocateError("p.ergo", "import strings\n\n// F doubles.\nfunc F(a int) int {\n\ta + a\n}\n", "F", "// F doubles.\n") == ""
+	let (data, err) = ledgerDecode("x/testdata/mutants.json", "{\"mutants\": [{\"name\": \"r\", \"file\": \"a\", \"from\": \"b\", \"to\": \"c\", \"killers\": [\"x:Y\"], \"killers\": [\"x:Z\"]}]}")
+	assert err == ""
+	data.Rows.Len() == 1 && data.Rows[0].Killers.Len() == 1 && data.Rows[0].Killers[0] == "x:Z"
 }
 
 func ledgerAdvanceLineDelims(src string, from int, to int, brace0 int, paren0 int) ledgerDelimState {

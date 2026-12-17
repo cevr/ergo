@@ -245,7 +245,7 @@ func hygieneTriple(a option.Option[string], b option.Option[string], c option.Op
 // the rules a tool can fix rewrite their files first and report what is
 // left. The second value names a repository file the run could not read
 // ("" when the run judged the checkout).
-func CheckRepoHygiene(root string, fix bool) ([]string, string) needs exec.Runner | fs.Files | fs.Writes {
+func CheckRepoHygiene(root string, fix bool) ([]string, string) needs exec.Runner | fs.Files | fs.Writes | io.Stdout {
 	let (specNames, specTexts, failure) = hygieneSpecFiles(root)
 	if failure != "" {
 		return ([]string{}, failure)
@@ -443,6 +443,7 @@ func CheckRepoHygiene(root string, fix bool) ([]string, string) needs exec.Runne
 		}
 	}
 	hygieneFastTier(root, ledgers, fix, &findings)
+	hygieneLedgerRule(root, tracked, ledgers, whole, fix, &findings)
 	hygieneMovedRule(root, whole, &findings)
 	hygieneTextScans(root, tracked, whole, fix, &findings)
 	hygieneSpecCiteRules(root, tracked, whole, &findings)
@@ -682,6 +683,115 @@ func hygieneFastTier(root string, ledgers [](string, string), fix bool, out mut 
 		hygieneWrite(root, rel, fixed, out)
 		hygieneAppendAll(out, hygiene.FastTierExampleFindings(fixed, ledgers, defaults))
 	}
+}
+
+// hygieneLedgerDrift is the drift ratchet of the ledger rule: the rows a
+// sweep or a rewrite left behind, which only shrinks.
+let hygieneLedgerDrift = "compiler/hygiene/testdata/ledger-drift.txt"
+
+// hygieneLedgerRule is LedgerEditsApplyOnce: every package ledger has the
+// runner's schema, each edit applies once and each killer names a test
+// the runner can run. A row whose edit or killer is a fault passes only
+// while the drift ratchet holds it; a held row that is no fault fails,
+// and --fix drops it and says so on stdout.
+func hygieneLedgerRule(root string, tracked []string, ledgers [](string, string), whole bool, fix bool, out mut []string) needs fs.Files | fs.Writes | io.Stdout {
+	if ledgers.Len() == 0 {
+		return
+	}
+	let mut shared = Map[string, []string]{}
+	match hygieneMaybe(hygieneAt(root, "scripts/mutants/commands.json")) {
+	case option.None:
+	case option.Some{Value: text}:
+		let (cmds, bad) = hygiene.LedgerSharedCommands(text)
+		if bad != "" {
+			*out = (*out).Append(bad)
+			return
+		}
+		shared = cmds
+	}
+	let mut named = Map[string, bool]{}
+	for l in ledgers {
+		let (_, ledgerText) = l
+		for piece in strings.Split(ledgerText, "\"file\":") {
+			let v = strings.TrimLeft(piece, " \t\n")
+			if strings.HasPrefix(v, "\"") {
+				match strings.Cut(v[1:], "\"") {
+				case option.Some{Value: f}:
+					named[f.Before] = true
+				case option.None:
+				}
+			}
+		}
+	}
+	let mut files = Map[string, string]{}
+	for name in tracked {
+		let base = filepath.Base(name)
+		if strings.HasSuffix(name, "_test.go") || strings.HasSuffix(name, ".ergo") || base == "ergo.mod" || base == "Makefile" || named.Get(name) != option.None {
+			files[name] = hygieneRead(hygieneAt(root, name))
+		} else if strings.HasPrefix(name, "examples/") && strings.Contains(name, "/cases/") {
+			files[name] = ""
+		}
+	}
+	let mut faults = []string{}
+	let mut faultKeys = []string{}
+	for l in ledgers {
+		let (ledgerPath, ledgerText) = l
+		for f in hygiene.LedgerFindings(ledgerPath, ledgerText, files, shared) {
+			let key = hygiene.LedgerFaultKey(ledgerPath, f)
+			if key == "" {
+				*out = (*out).Append(f)
+			} else {
+				faults = faults.Append(f)
+				faultKeys = faultKeys.Append(key)
+			}
+		}
+	}
+	let mut now = Map[string, bool]{}
+	for k in faultKeys {
+		now[k] = true
+	}
+	let driftText = match hygieneNeed(root, hygieneLedgerDrift, whole, out) {
+	case option.None:
+		""
+	case option.Some{Value: t}:
+		t
+	}
+	let mut held = Map[string, bool]{}
+	let mut kept = []string{}
+	let mut fixed = []string{}
+	for line in hygieneLines(driftText) {
+		let f = strings.Split(line, "\t")
+		if f.Len() < 4 || f[0] != "row" {
+			kept = kept.Append(line)
+			continue
+		}
+		let key = f[1] + "\t" + f[2] + "\t" + f[3]
+		held[key] = true
+		if now.Get(key) != option.None {
+			kept = kept.Append(line)
+		} else {
+			fixed = fixed.Append(key)
+		}
+	}
+	for i, f in faults {
+		if held.Get(faultKeys[i]) == option.None {
+			*out = (*out).Append(f)
+		}
+	}
+	if fixed.Len() == 0 {
+		return
+	}
+	let sorted = slices.Sort(fixed)
+	if fix {
+		hygieneWrite(root, hygieneLedgerDrift, strings.Join(kept, "\n")+"\n", out)
+		io.Stdout.Println("ledger-drift: dropped \(sorted.Len()) rows")
+		for key in sorted {
+			let p = strings.Split(key, "\t")
+			io.Stdout.Println("ledger-drift: dropped \(p[0]):\(p[1]) (\(p[2]))")
+		}
+		return
+	}
+	*out = (*out).Append("\(sorted.Len()) rows of \(hygieneLedgerDrift) are judged again (drop them: ergo verify hygiene --fix):\n" + strings.Join(sorted, "\n"))
 }
 
 // hygieneMovedRule is MovedPathsAreFrozen: a path that moved to its own
@@ -1346,6 +1456,27 @@ law VerifyHygieneMatchesRulesAndPassesRepo() {
 	let (coreCode, coreOut) = hygieneRun(coreMem, []string{"--root", "/repo"}, "/repo")
 	assert coreCode == 1
 	assert strings.Contains(coreOut, "std/core imports std/collections directly: the bootstrap layers are collections, then option, then core, so core reaches collections through option")
+	// A mutant row whose edit no longer applies is a ledger finding unless
+	// the drift ratchet holds it; a held row that is no fault is stale, and
+	// --fix drops it and says so on stdout.
+	let ledgerTracked = "GLOSSARY.md\nREADME.md\ndocs/decisions.md\ndocs/spec/one.md\npkg/a.txt\npkg/testdata/mutants.json\n"
+	let mut ledgerOK = true
+	let ledgerMem = hygieneFixture(&ledgerOK)
+	hygienePut(ledgerMem, "/repo/pkg/a.txt", "abc\n", &ledgerOK)
+	hygienePut(ledgerMem, "/repo/pkg/testdata/mutants.json", "{\"commands\": {\"x\": [\"true\"]}, \"mutants\": [{\"name\": \"r\", \"file\": \"pkg/a.txt\", \"from\": \"zzz\", \"to\": \"y\", \"killers\": [\"command:x\"]}]}\n", &ledgerOK)
+	assert ledgerOK
+	let (ledgerCode, ledgerOut) = hygieneRunWithTracked(ledgerMem, ledgerTracked, []string{"--root", "/repo"}, "/repo")
+	assert ledgerCode == 1
+	assert strings.Contains(ledgerOut, "pkg/testdata/mutants.json: r: its from occurs 0 times in pkg/a.txt, want exactly once")
+	hygienePut(ledgerMem, "/repo/compiler/hygiene/testdata/ledger-drift.txt", "# the drift ratchet\nrow\tpkg\tr\tfrom\t-\nrow\tpkg\tgone\tkiller\t-\n", &ledgerOK)
+	assert ledgerOK
+	let (driftCode, driftOut) = hygieneRunWithTracked(ledgerMem, ledgerTracked, []string{"--root", "/repo"}, "/repo")
+	assert driftCode == 1
+	assert !strings.Contains(driftOut, "its from occurs 0 times")
+	assert strings.Contains(driftOut, "1 rows of compiler/hygiene/testdata/ledger-drift.txt are judged again (drop them: ergo verify hygiene --fix):\npkg\tgone\tkiller")
+	let (driftFixCode, driftFixOut) = hygieneRunWithTracked(ledgerMem, ledgerTracked, []string{"--root", "/repo", "--fix"}, "/repo")
+	assert driftFixCode == 0
+	assert strings.Contains(driftFixOut, "ledger-drift: dropped pkg:gone (killer)")
 	// A tracked line that writes a capability row with commas is row
 	// residue unless row-residue.txt names it.
 	let mut rowOK = true
