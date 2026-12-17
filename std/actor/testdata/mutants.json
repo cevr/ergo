@@ -263,6 +263,81 @@
       "killers": [
         "std/actor:law:StartedActorStepsAndStopsAsGo"
       ]
+    },
+    {
+      "name": "esc1-feed-nonescaping",
+      "origin": "wf10 ESC1",
+      "file": "std/actor/actor.ergo",
+      "from": "run own func(send func(e E)) defects) fails Stopped",
+      "to": "run func(send func(e E)) defects) fails Stopped",
+      "rule": "std.ArgClauses: a Go body's parameter clause matches its review; ActorFeed runs run on a task of its own after feed returned.",
+      "gap": "go-tree: internal/stage0/stdlib:TestExternArgumentClauses; std.ArgClauses is the Go tree's review table of extern parameter clauses, and no Ergo program on the native route observes feed's clause (feed is unexported and Feed's inline literal is accepted under both clauses); goes with the Go"
+    },
+    {
+      "name": "fkg1-actor-fires-plain",
+      "origin": "wf10 FKG1",
+      "file": "std/actor/actor.ergo",
+      "from": "func fired[S, E, O, F, R, W](m machines.Machine[S, E, O, F, R, W], at S) option.Option[machines.Timeout[E]] {\n\tmachines.AfterFiring(m, at)",
+      "to": "func fired[S, E, O, F, R, W](m machines.Machine[S, E, O, F, R, W], at S) option.Option[machines.Timeout[E]] {\n\tm.After(at)",
+      "rule": "runtime.md, Machines and actors 9 (FKG1): the actor's runner makes a timer's signal under the firing mark.",
+      "killers": [
+        "std/actor:law:EveryFiresWithTheReading"
+      ]
+    },
+    {
+      "name": "g1-durable-drops-exit",
+      "origin": "wf10 FK9-g1b",
+      "file": "std/actor/actor.ergo",
+      "from": "}, After: m.After, Work: m.Work, Exit: m.Exit}",
+      "to": "}, After: m.After, Work: m.Work, Exit: func(s S) Option[func() needs W] { None }}",
+      "rule": "A durable actor keeps the machine's exit actions (ExitRunsOncePerEntry's drained cases start durable).",
+      "killers": [
+        "std/actor:law:ExitRunsOncePerEntry"
+      ]
+    },
+    {
+      "name": "mq-tell-not-a-sink",
+      "origin": "wf10/domain MQ-tell",
+      "file": "std/actor/actor.ergo",
+      "from": "\t\tcase machines.Tell[S, O] as tl:\n\t\t\tsink(tl.Output)\n",
+      "to": "\t\tcase machines.Tell[S, O]:\n",
+      "rule": "The live actor gives a Tell's output to its sink before it answers (runtime.md 11.4, rule 17): actor.SinkGetsEachOutput.",
+      "killers": [
+        "std/actor:law:SinkGetsEachOutput"
+      ]
+    },
+    {
+      "name": "runner-needs-work-row",
+      "origin": "wf10 TP-DIAG (named by fumb-e F1); killer by kill matrix, ST-0 pending (TP-DIAG)",
+      "file": "std/actor/actor.ergo",
+      "from": "func StartLive[S, E, O, F, R, W](m LiveMachine[S, E, O, F, R, W], capacity int, sink own func(o O) needs R) Actor[S, E, machines.Decision[S, O], F] needs R | W | time.Scheduler {",
+      "to": "func StartLive[S, E, O, F, R, W](m LiveMachine[S, E, O, F, R, W], capacity int, sink own func(o O) needs R) Actor[S, E, machines.Decision[S, O], F] needs R | time.Scheduler {",
+      "rule": "runtime.md, Machines and actors 12: the runner actor.StartMachine runs the work, so it needs the work row W as well as R.",
+      "killers": [
+        "std/actor:law:ActorStageAgreesWithFold"
+      ]
+    },
+    {
+      "name": "sc2-advance-twice",
+      "origin": "wf10 SC2",
+      "file": "std/actor/stage.ergo",
+      "from": "duration) { st.clock.Advance(d) }",
+      "to": "duration) {\n\tst.clock.Advance(d)\n\tst.clock.Advance(d)\n}",
+      "rule": "The actor stage's Advance moves the clock by d once (actor law ActorStageAgreesWithFold).",
+      "killers": [
+        "std/actor:law:ActorStageAgreesWithFold"
+      ]
+    },
+    {
+      "name": "sc2-settle-early",
+      "origin": "wf10 SC2",
+      "file": "std/actor/stage.ergo",
+      "from": "func Settle[S, E comparable, D, F](st Stage[S, E, D, F]) { st.clock.Advance(0s) }",
+      "to": "func Settle[S, E comparable, D, F](st Stage[S, E, D, F]) {}",
+      "rule": "The actor stage's Settle returns only once the actor stepped every signal sent and its work sent its signal (actor law ActorStageAgreesWithFold).",
+      "killers": [
+        "std/actor:law:ActorStageAgreesWithFold"
+      ]
     }
   ]
 }
