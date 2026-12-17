@@ -232,6 +232,16 @@
       "to": "let mut r = eval.NewGenStream(uint64(1), c.Name, uint64(0))",
       "rule": "A machine law's generated runs draw from the run's seed and the law's name, as stage 0's do, so --seed N draws what stage 0 draws at N.",
       "killers": ["compiler/testexec:law:MachineLawsPastTheBudgetRunTraces"]
+    },
+    {
+      "name": "testexec-machine-live-drops-fairness",
+      "origin": "wf10 NATIVE-TEST-DECIDES-LIVENESS-LAWS",
+      "file": "compiler/testexec/machinelaws.ergo",
+      "decl": "machinelawsDecide",
+      "from": "if strength == \"strong\" { explore.Strong } else { explore.Weak }",
+      "to": "if strength == \"\" { explore.Strong } else { explore.Unfair }",
+      "rule": "A machine's declared fair weak or fair strong signal is passed to Leadsto as weak or strong; a fairness it drops reads every fair signal as unfair, so a liveness law that holds only under fairness is refuted by an unfair stutter lasso.",
+      "killers": ["compiler/testexec:law:LivenessVerdictsAgreeWithLeadsto"]
     }
   ]
 }
