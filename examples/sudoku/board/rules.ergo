@@ -51,6 +51,35 @@ func peers() [][]int {
 	out
 }
 
+// UnitsAndPeers: there are 27 units of 9 cells, each cell is in three of
+// them, and the peers of a cell are exactly the other cells it shares a
+// unit with, 20 of them.
+law UnitsAndPeers(cell int, other int) {
+	let i = if cell < 0 { -(cell + 1) % 81 } else { cell % 81 }
+	let j = if other < 0 { -(other + 1) % 81 } else { other % 81 }
+	let mut nine = true
+	let mut units = 0
+	let mut shared = false
+	for u in Units {
+		nine = nine && u.Len() == 9
+		let mut hasI = false
+		let mut hasJ = false
+		for c in u {
+			hasI = hasI || c == i
+			hasJ = hasJ || c == j
+		}
+		if hasI {
+			units += 1
+			shared = shared || hasJ
+		}
+	}
+	let mut peer = false
+	for p in Peers[i] {
+		peer = peer || p == j
+	}
+	Units.Len() == 27 && nine && units == 3 && Peers[i].Len() == 20 && peer == (shared && i != j)
+}
+
 // Consistent reports whether no unit of g holds a digit twice.
 func Consistent(g Grid) bool {
 	for u in Units {
@@ -81,6 +110,17 @@ func Solves(s Grid, puzzle Grid) bool {
 		}
 	}
 	true
+}
+
+// SolvesNeedsGivens: a sample's solution solves every puzzle made from
+// it, a grid with a blank solves nothing, and a full consistent grid that
+// changes a given solves not.
+law SolvesNeedsGivens(seed int, blanks int) {
+	let b = 1 + (if blanks < 0 { -(blanks + 1) } else { blanks })%81
+	let s = Solution(seed)
+	let p = Puzzle(seed, b)
+	let other = Solution(seed + 1)
+	Solves(s, p) && !Solves(p, p) && (s == other || !Solves(s, other))
 }
 
 // SampleIsSolved: every sampled solution keeps the rules.
