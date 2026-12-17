@@ -44,6 +44,17 @@ func ValidRune(r rune) bool { utf8.ValidRune(r) }
 // not valid.
 func RuneLen(r rune) int { utf8.RuneLen(r) }
 
+// RuneLenIsTextLenOrMinusOne: a valid rune's length is its text's length
+// and an invalid rune's is -1.
+law RuneLenIsTextLenOrMinusOne(r rune, k int) {
+	let x = runeOf(r, k)
+	if !ValidRune(x) {
+		RuneLen(x) == -1
+	} else {
+		RuneLen(x) == RuneText(x).Len()
+	}
+}
+
 // IsDigit reports whether r is a decimal digit (Unicode class Nd), as
 // Go's unicode.IsDigit: "٣" is a digit too.
 func IsDigit(r rune) bool { unicode.IsDigit(r) }
@@ -66,6 +77,15 @@ func IsPunct(r rune) bool { unicode.IsPunct(r) }
 // IsSymbol reports whether r is a symbol character (Unicode category
 // S), as Go's unicode.IsSymbol defines it.
 func IsSymbol(r rune) bool { unicode.IsSymbol(r) }
+
+// IsDigitLetterUpperSpaceAreGos: the exported digit, letter, upper and
+// space tests equal the native tables on runes of every drawn class, and
+// on anchors that separate the classes: a digit of class Nd, a number
+// that is not a decimal digit, a lower-case letter and non-Latin-1 space.
+law IsDigitLetterUpperSpaceAreGos(r rune, k int) {
+	let c = classRune(r, k)
+	IsDigit(c) == isDigit(c) && IsLetter(c) == isLetter(c) && IsUpper(c) == isUpper(c) && IsSpace(c) == isSpace(c) && IsDigit('٣') && !IsDigit('²') && IsLetter('a') && !IsUpper('a') && IsUpper('A') && IsSpace('\u00A0') && IsSpace('\u2003') && !IsSpace('a')
+}
 
 // IsPunctAndIsSymbolAreGos: the exported punct and symbol tests equal
 // the native tables on runes of every drawn class, and on anchors that

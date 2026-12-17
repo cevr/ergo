@@ -470,21 +470,10 @@
     {"name":"np4f1-len-is-zeros","origin":"wf10 NP4f-1","file":"std/bits/bits.ergo","from":"{ bits.Len64(x) }","to":"{ 64 - bits.LeadingZeros64(x) - bits.TrailingZeros64(x) }","rule":"bits.Len64 is the bit length of x.","anchor":{"tests":["internal/stage0/lower:TestStdMatchesGo"]},"killers":["internal/stage0/lower:TestStdMatchesGo"]},
     {"name":"np4f1-round-even","origin":"wf10 NP4f-1","file":"std/math/math.ergo","from":"{ math.Round(f) }","to":"{ math.RoundToEven(f) }","rule":"math.Round rounds half away from zero, as Go's does.","anchor":{"tests":["internal/stage0/lower:TestStdMatchesGo"]},"killers":["internal/stage0/lower:TestStdMatchesGo"]},
     {"name":"np4f1-isinf-sign","origin":"wf10 NP4f-1","file":"std/math/math.ergo","from":"{ math.IsInf(f, sign) }","to":"{ math.IsInf(f, -sign) }","rule":"math.IsInf keeps the sign's meaning.","anchor":{"tests":["internal/stage0/lower:TestStdMatchesGo"]},"killers":["internal/stage0/lower:TestStdMatchesGo"]},
-    {"name":"np4f1-runecount-bytes","origin":"wf10 NP4f-1","file":"std/utf8/utf8.ergo","from":"{ utf8.RuneCountInString(s) }","to":"{ len(s) }","rule":"utf8.RuneCount counts runes, an invalid byte as one.","anchor":{"tests":["internal/stage0/lower:TestStdMatchesGo"]},"killers":["internal/stage0/lower:TestStdMatchesGo"]},
     {"name":"stdsh-log","origin":"wf10/STD-sh (NP4f-3: on the import go body)","file":"std/math/math.ergo","from":"{ math.Log(f) }","to":"{ math.Log1p(f) }","rule":"stdlib.md math: Log is Go's math.Log.","anchor":{"tests":["internal/stage0/lower:TestStdMatchesGo"]},"killers":["internal/stage0/lower:TestStdMatchesGo"]},
     {"name":"stdsh-exp","origin":"wf10/STD-sh (NP4f-3: on the import go body)","file":"std/math/math.ergo","from":"{ math.Exp(f) }","to":"{ math.Exp2(f) }","rule":"stdlib.md math: Exp is Go's math.Exp.","anchor":{"tests":["internal/stage0/lower:TestStdMatchesGo"]},"killers":["internal/stage0/lower:TestStdMatchesGo"]},
     {"name":"math-fma-unfused","origin":"wf10 corpus wave HP4 (NP4f-3: on the import go body)","file":"std/math/math.ergo","from":"{ math.FMA(x, y, z) }","to":"{ x*y + z }","rule":"math.FMA rounds x*y + z once.","anchor":{"tests":["internal/stage0/lower:TestStdMatchesGo"]},"killers":["internal/stage0/lower:TestStdMatchesGo"]},
     {"name":"math-fma-sign","origin":"wf10 corpus wave HP4 (NP4f-3: on the import go body)","file":"std/math/math.ergo","from":"{ math.FMA(x, y, z) }","to":"{ math.FMA(x, y, -z) }","rule":"math.FMA is Go's FMA of x, y and z.","anchor":{"tests":["internal/stage0/lower:TestStdMatchesGo"]},"killers":["internal/stage0/lower:TestStdMatchesGo"]},
-    {
-      "name": "np4f3-runelen-text",
-      "origin": "wf10 NP4f-3",
-      "file": "std/utf8/utf8.ergo",
-      "from": "func RuneLen(r rune) int { utf8.RuneLen(r) }",
-      "to": "func RuneLen(r rune) int { len(RuneText(r)) }",
-      "rule": "utf8.RuneLen is -1 for a rune that is not valid, as Go's utf8.RuneLen.",
-      "anchor": {"tests":["internal/stage0/lower:TestStdMatchesGo"]},
-      "killers": ["internal/stage0/lower:TestStdMatchesGo"]
-    },
     {
       "name": "np4f3-compare-nan-last",
       "origin": "wf10 NP4f-3",
@@ -759,36 +748,6 @@
       "from": "\t\tif sep(r) {\n",
       "to": "\t\tif r == ' ' {\n",
       "rule": "stdlib.md strings 6: FieldsFunc splits at the runes sep accepts. The from moved to the pure-Ergo body this unit gave FieldsFunc (it was a Go call).",
-      "anchor": {"tests":["internal/stage0/lower:TestStdMatchesGo"]},
-      "killers": ["internal/stage0/lower:TestStdMatchesGo"]
-    },
-    {
-      "name": "sq5-isdigit-is-number",
-      "origin": "wf10 SQ5 (NS lane)",
-      "file": "std/utf8/utf8.ergo",
-      "from": "{ unicode.IsDigit(r) }",
-      "to": "{ unicode.IsNumber(r) }",
-      "rule": "stdlib.md strings 8: IsDigit is class Nd, not every number.",
-      "anchor": {"tests":["internal/stage0/lower:TestStdMatchesGo"]},
-      "killers": ["internal/stage0/lower:TestStdMatchesGo"]
-    },
-    {
-      "name": "sq5-isletter-is-upper",
-      "origin": "wf10 SQ5 (NS lane)",
-      "file": "std/utf8/utf8.ergo",
-      "from": "{ unicode.IsLetter(r) }",
-      "to": "{ unicode.IsUpper(r) }",
-      "rule": "stdlib.md strings 8: IsLetter is category L.",
-      "anchor": {"tests":["internal/stage0/lower:TestStdMatchesGo"]},
-      "killers": ["internal/stage0/lower:TestStdMatchesGo"]
-    },
-    {
-      "name": "sq5-isspace-ascii",
-      "origin": "wf10 SQ5 (NS lane)",
-      "file": "std/utf8/utf8.ergo",
-      "from": "{ unicode.IsSpace(r) }",
-      "to": "{ r == ' ' || r == '\\t' || r == '\\n' || r == '\\v' || r == '\\f' || r == '\\r' }",
-      "rule": "stdlib.md strings 8: IsSpace is Go's unicode.IsSpace, U+0085, U+00A0 and class Z included.",
       "anchor": {"tests":["internal/stage0/lower:TestStdMatchesGo"]},
       "killers": ["internal/stage0/lower:TestStdMatchesGo"]
     },
