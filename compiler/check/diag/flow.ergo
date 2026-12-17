@@ -2008,6 +2008,45 @@ func calleeText(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, fun de
 	}
 }
 
+// flowLitParams is the parameters of the function literal at x: each
+// name's row, name and type, and whether the literal takes it (written
+// own, as a declaration's Takes).
+func flowLitParams(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[syntax.Node]) []param {
+	let p = wk.Parsed[w.file]
+	let tr = p.Tree
+	let mut ps = []param{}
+	let ft = syntax.FuncLitOf(tr, x).Type
+	if syntax.KindOf(tr, ft) != syntax.KFuncType {
+		return ps
+	}
+	let pl = syntax.FuncTypeOf(tr, ft).Params
+	if syntax.KindOf(tr, pl) != syntax.KFieldList {
+		return ps
+	}
+	let fl = syntax.FieldListOf(tr, pl).List
+	for i in 0..syntax.Len(fl) {
+		let fx = syntax.Item(tr, fl, i)
+		if syntax.KindOf(tr, fx) != syntax.KField {
+			continue
+		}
+		let fd = syntax.FieldOf(tr, fx)
+		for j in 0..syntax.Len(fd.Names) {
+			let nx = syntax.Item(tr, fd.Names, j)
+			let at = bind.PNodeOf(wk.Ps, w.file, nx)
+			let ty = expr.DefType(wt, at)
+			let mut taken = false
+			match ty {
+			case option.Some[dense.ID[store.TKey]] as t:
+				let kind = store.KindOfType(ws, t.Value)
+				taken = fd.Own >= 0 && kind != store.KSig && kind != store.KOwn && kind != store.KEntry
+			case option.None:
+			}
+			ps = ps.Append(param{decl: dense.Index(at), name: syntax.NodeText(p, nx), t: ty, taken: taken, site: dense.OptOf(nx)})
+		}
+	}
+	ps
+}
+
 // funcParam is the signature of the parameter i of f when it is a
 // function type the callee does not keep (no own, no escaping): a block
 // passed there runs while the call does.
@@ -2095,9 +2134,10 @@ func knownCall(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense
 	for i in 0..syntax.Len(c.Args) {
 		let a = syntax.Item(wk.Parsed[w.file].Tree, c.Args, i)
 		if syntax.KindOf(wk.Parsed[w.file].Tree, un(w, ws, wk, wt, a)) == syntax.KFuncLit {
+			let lit = un(w, ws, wk, wt, a)
 			match funcParam(w, ws, wk, wt, f, i+off) {
 			case option.Some[dense.ID[store.TKey]] as sig:
-				frame(w, ws, wk, wt, syntax.FuncLitOf(wk.Parsed[w.file].Tree, un(w, ws, wk, wt, a)).Body, []param{}, w.name, "this function literal", false, yields(ws, sig.Value))
+				frame(w, ws, wk, wt, syntax.FuncLitOf(wk.Parsed[w.file].Tree, lit).Body, w.flowLitParams(ws, wk, wt, lit), w.name, "this function literal", false, yields(ws, sig.Value))
 			case option.None:
 			}
 			continue
@@ -2886,6 +2926,20 @@ test FlowWithHandsOffItsProvider {
 
 test FlowHeldContextCannotBeTheBlockValue {
 	assert flowRulesRefuse("func f() Context[Store] {\n\tlet m = open(1)\n\tlet v = with context { Store: m } {\n\t\tlet _ = Store.Get()\n\t\tInForce[Store]()\n\t}\n\tv\n}\n", "cannot leave the block")
+}
+
+// OwnClosureParamIsHandedOffOnce: an own parameter of a function literal
+// is owned by the literal's frame, so its second consuming call is S108
+// at line 18 (resources R15, R20).
+test OwnClosureParamIsHandedOffOnce {
+	let src = "// An own parameter of a function literal is handed off by its first\n// consuming call; a second is R20 (resources.md).\ntype Closer { Close() }\n\ntype Res { n int } implements Closer\n\nfunc Close(_ Res) {}\n\ntype Sink { n int }\n\nfunc Take(_ Sink, r own Res) { r.Close() }\n\nfunc run(f func(r own Res)) {}\n\nfunc twice(s Sink) {\n\trun(func(r own Res) {\n\t\ts.Take(r)\n\t\ts.Take(r)\n\t})\n}\n"
+	let ds = flowOf(src)
+	let mut ok = ds.Len() == 1 && ds[0].Code == CodeType
+	if ok {
+		let at = syntax.PositionOf(syntax.LinesOf(src), ds[0].Offset)
+		ok = at.Line == 18 && strings.Contains(ds[0].Message, "r was handed off at")
+	}
+	assert ok
 }
 
 // exprText is the Go checker's text of x in a message (expr.go
