@@ -1,0 +1,498 @@
+// The native body of std process's child OS process (std/native.externs):
+// ProcessStart is nativeStartProcVia and a ChildProc a nativeChildProcBody,
+// whose methods are the functions on it below. Each step the host takes
+// (a write to the child's stdin, one read of its stdout or stderr pipe, a
+// signal, a reap) is one call of nativeChildHost; every decision is here,
+// runtime/v1/process's (process.go): ProcessStart's validation and child
+// environment, the stdout line framing (a line ends at "\n", and one
+// "\r" before it goes too), ReadLineWithin's queue wait capped at 1s, and
+// the 32 KiB stderr cap that keeps its first and last 16 KiB.
+
+import option
+import queue
+import slices
+import strings
+import strconv
+import sync
+import task
+import time
+import timeout
+
+// nativeStderrHalf is half of the stderr cap, childStderrLimit / 2: the
+// bytes kept from the front of stderr, and at most the bytes kept from its
+// end.
+let nativeStderrHalf = 16384
+
+// nativeStderrMark joins the kept head and tail of a truncated stderr.
+let nativeStderrMark = "\n... [stderr truncated] ...\n"
+
+// nativeLineCap is the stdout queue's room, the Go lines channel's.
+let nativeLineCap = 16
+
+// nativeNoLine is a read that gives no line: EOF, nothing there, or the
+// deadline first.
+let nativeNoLine = childLine{Text: "", Open: false}
+
+// nativeStderr is the stderr cap's state, readStderr's: the head (at most
+// nativeStderrHalf bytes from the front) and the sliding tail (at most
+// nativeStderrHalf bytes from the end of what passed the head).
+type nativeStderr { Head string, Tail string }
+
+// add takes one chunk read from stderr, as readStderr does.
+func nativeAdd(s nativeStderr, chunk string) nativeStderr {
+	let mut head = s.Head
+	let mut tail = s.Tail
+	let mut rest = chunk
+	if len(head) < nativeStderrHalf {
+		let room = nativeStderrHalf - len(head)
+		let take = if len(rest) < room { len(rest) } else { room }
+		head = head + rest.Slice(0, take)
+		rest = rest.Slice(take, len(rest))
+	}
+	if len(rest) > 0 {
+		if len(rest) >= nativeStderrHalf {
+			tail = rest.Slice(len(rest)-nativeStderrHalf, len(rest))
+		} else {
+			let total = len(tail) + len(rest)
+			if total > nativeStderrHalf {
+				tail = tail.Slice(total-nativeStderrHalf, len(tail))
+			}
+			tail = tail + rest
+		}
+	}
+	nativeStderr{Head: head, Tail: tail}
+}
+
+// nativeText is the stderr a ChildStatus reports: the head alone, or the
+// head, the mark and the tail once stderr passed the head.
+func nativeText(s nativeStderr) string {
+	if len(s.Tail) > 0 {
+		s.Head + nativeStderrMark + s.Tail
+	} else {
+		s.Head
+	}
+}
+
+// nativeFrame takes one stdout chunk after the pending partial line: the
+// whole lines it ends, each without its "\n" and one "\r" before it, and
+// the new partial line.
+func nativeFrame(pending string, chunk string) ([]string, string) {
+	let mut out = []string{}
+	let mut rest = pending + chunk
+	for {
+		let at = strings.Index(rest, "\n")
+		if at < 0 {
+			break
+		}
+		out = out.Append(strings.TrimSuffix(rest.Slice(0, at), "\r"))
+		rest = rest.Slice(at+1, len(rest))
+	}
+	(out, rest)
+}
+
+// nativeChildHost is what the body asks of the host for one started
+// child: write writes bytes to its stdin (false when it cannot),
+// closeStdin closes that pipe, readOut and readErr read the next chunk of
+// stdout or stderr ("" at EOF), kill sends SIGKILL to its process group
+// and reaps it, stop is Close's stop (SIGTERM, the grace, then SIGKILL)
+// and reaps it, and reap waits for its exit: its pid, status, signal and
+// whether a kill failed (Stderr is the body's).
+type nativeChildHost {
+	write      func(string) bool,
+	closeStdin func(),
+	readOut    func() string,
+	readErr    func() string,
+	kill       func(),
+	stop       func(),
+	reap       func() childStatus,
+}
+
+// nativeChildProcBody is a ChildProc: the host's child, the stdout lines
+// queue its stdout task fills, the stderr text its stderr task leaves
+// (stderrDone is ended then), and whether stdin is down and the child
+// stopped.
+type nativeChildProcBody {
+	host       nativeChildHost,
+	lines      queue.Queue[string],
+	stderr     sync.Ref[string],
+	stderrDone queue.Queue[int],
+	stdinDown  sync.Ref[bool],
+	stopped    sync.Ref[bool],
+	outTask    task.Task[bool],
+	errTask    task.Task[bool],
+}
+
+// nativePumpOut is readStdout: it frames each chunk into lines for the
+// queue, gives the partial line at EOF as the last, and ends the queue.
+func nativePumpOut(read func() string, lines queue.Queue[string]) bool {
+	let mut pending = ""
+	let mut open = true
+	for {
+		let chunk = read()
+		if len(chunk) == 0 {
+			break
+		}
+		let (got, rest) = nativeFrame(pending, chunk)
+		pending = rest
+		for line in got {
+			if open {
+				lines.Push(line) catch {
+				case queue.Closed:
+					open = false
+				}
+			}
+		}
+		if !open {
+			break
+		}
+	}
+	if open && len(pending) > 0 {
+		lines.Push(strings.TrimSuffix(pending, "\r")) catch {
+		case queue.Closed:
+		}
+	}
+	lines.End()
+	true
+}
+
+// nativePumpErr is readStderr: it caps every chunk to EOF and leaves the
+// text, then ends done.
+func nativePumpErr(read func() string, out sync.Ref[string], done queue.Queue[int]) bool {
+	let mut s = nativeStderr{Head: "", Tail: ""}
+	for {
+		let chunk = read()
+		if len(chunk) == 0 {
+			break
+		}
+		s = nativeAdd(s, chunk)
+	}
+	out.Set(nativeText(s))
+	done.End()
+	true
+}
+
+// nativeStartOps is what ProcessStart asks of the host before a child
+// runs: dirReason is "" for a directory and else why dir is not one,
+// lookPath resolves the binary as processLookPath does, wrapper is the
+// executable that applies a memory bound, and spawn starts the child with
+// its pipes.
+type nativeStartOps {
+	dirReason func(string) string,
+	lookPath  func(string, string, string) string fails StartFailed,
+	wrapper   func() string fails StartFailed,
+	spawn     func(string, []string, []string, string, duration) nativeChildHost fails StartFailed,
+}
+
+// nativeChildEnv is buildChildEnv: env without the wrapper's own entries,
+// with GOMEMLIMIT and the wrapper's entries for a bound, as sorted
+// key=value entries. A key that is empty or holds "=" or NUL, or a value
+// that holds NUL, fails.
+func nativeChildEnv(env Map[string, string], target string, limitBytes int) []string fails StartFailed {
+	let mut merged = Map[string, string]{}
+	for k, v in env {
+		if k == "" || strings.Contains(k, "=") || strings.Contains(k, "\x00") || strings.Contains(v, "\x00") {
+			fail StartFailed{Reason: "invalid environment entry"}
+		}
+		if k != "__ERGO_PROCESS_WRAP" && k != "__ERGO_PROCESS_TARGET" && k != "__ERGO_PROCESS_BYTES" {
+			merged[k] = v
+		}
+	}
+	if limitBytes > 0 {
+		let b = strconv.Itoa(limitBytes)
+		merged["GOMEMLIMIT"] = b + "B"
+		merged["__ERGO_PROCESS_BYTES"] = b
+		merged["__ERGO_PROCESS_WRAP"] = "1"
+		merged["__ERGO_PROCESS_TARGET"] = target
+	}
+	let mut keys = []string{}
+	for k, _ in merged {
+		keys = keys.Append(k)
+	}
+	let mut out = []string{}
+	for k in slices.Sort(keys) {
+		match merged.Get(k) {
+		case option.Some[string] as v:
+			out = out.Append(k + "=" + v.Value)
+		case option.None:
+		}
+	}
+	out
+}
+
+// nativeStartProcVia is ProcessStart over ops: the binary, the directory,
+// the path lookup and the environment are checked in Go's order, then the
+// child is spawned (under the wrapper for a memory bound) and its stdout
+// and stderr tasks start.
+func nativeStartProcVia(name string, args []string, env Map[string, string], dir string, limitBytes int, grace duration, ops nativeStartOps) nativeChildProcBody fails StartFailed {
+	if name == "" {
+		fail StartFailed{Reason: "empty binary"}
+	}
+	if dir != "" {
+		let reason = ops.dirReason(dir)
+		if reason != "" {
+			fail StartFailed{Reason: "dir " + dir + ": " + reason}
+		}
+	}
+	let path = match env.Get("PATH") {
+	case option.Some[string] as v:
+		v.Value
+	case option.None:
+		""
+	}
+	let resolved = try ops.lookPath(name, path, dir)
+	let entries = try nativeChildEnv(env, resolved, limitBytes)
+	let mut cmd = resolved
+	if limitBytes > 0 {
+		cmd = try ops.wrapper()
+	}
+	let host = try ops.spawn(cmd, args, entries, dir, grace)
+	let lines = queue.New[string](nativeLineCap)
+	let stderr = sync.NewRef("")
+	let done = queue.New[int](1)
+	let outTask = task.Go() {
+		nativePumpOut(host.readOut, lines)
+	}
+	let errTask = task.Go() {
+		nativePumpErr(host.readErr, stderr, done)
+	}
+	nativeChildProcBody{host: host, lines: lines, stderr: stderr, stderrDone: done, stdinDown: sync.NewRef(false), stopped: sync.NewRef(false), outTask: outTask, errTask: errTask}
+}
+
+// writeLine writes line and a "\n" to the child's stdin; false once stdin
+// is down or the write fails.
+func writeLine(p nativeChildProcBody, line string) bool {
+	if p.stdinDown.Get() {
+		false
+	} else {
+		p.host.write(line + "\n")
+	}
+}
+
+// closeStdin closes the child's stdin once.
+func closeStdin(p nativeChildProcBody) {
+	if !p.stdinDown.Get() {
+		p.stdinDown.Set(true)
+		p.host.closeStdin()
+	}
+}
+
+// readLine waits for the next stdout line; Open is false at EOF.
+func readLine(p nativeChildProcBody) childLine {
+	let text = p.lines.Pop() catch {
+	case queue.Closed:
+		return nativeNoLine
+	}
+	childLine{Text: text, Open: true}
+}
+
+// readLineWithin waits up to d, capped at 1s, for the next stdout line. A
+// d of zero or less takes only a line already there. Nothing there by
+// the deadline gives no line and leaves the queue open for later reads.
+func readLineWithin(p nativeChildProcBody, d duration) childLine needs time.Scheduler {
+	if d <= 0ns {
+		match p.lines.Poll() {
+		case option.Some[string] as s:
+			childLine{Text: s.Value, Open: true}
+		case option.None:
+			nativeNoLine
+		}
+	} else {
+		let wait = if d > 1s { 1s } else { d }
+		let text = timeout.PopWithin(p.lines, wait) catch {
+		case timeout.Expired:
+			return nativeNoLine
+		case queue.Closed:
+			return nativeNoLine
+		}
+		childLine{Text: text, Open: true}
+	}
+}
+
+// kill stops the child at once with SIGKILL and reaps it.
+func kill(p nativeChildProcBody) {
+	p.nativeStop(true)
+}
+
+// wait waits for the child's exit and its stderr, and gives its summary.
+func wait(p nativeChildProcBody) childStatus {
+	let st = p.host.reap()
+	let _ = p.stderrDone.Pop() catch {
+	case queue.Closed:
+		0
+	}
+	childStatus{Pid: st.Pid, Status: st.Status, Signal: st.Signal, Stderr: p.stderr.Get(), KillFailed: st.KillFailed}
+}
+
+// close stops a child still running: stdin closes, then the host's stop.
+func close(p nativeChildProcBody) {
+	p.nativeStop(false)
+}
+
+// nativeStop is stopAndReap: once, stdin closes and the child is killed
+// at once (Kill) or stopped with its grace (Close).
+func nativeStop(p nativeChildProcBody, now bool) {
+	if !p.stopped.Get() {
+		p.stopped.Set(true)
+		p.closeStdin()
+		if now {
+			p.host.kill()
+		} else {
+			p.host.stop()
+		}
+	}
+}
+
+// nativeStderrPattern is the stderr the law below writes, repeated: its
+// length is prime to every chunk size, so a head or tail cut at the
+// wrong byte shows.
+let nativeStderrPattern = "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ!"
+
+// nativeSame reports that a and b hold the same strings in order.
+func nativeSame(a []string, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i in 0..len(a) {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	true
+}
+
+// nativeEmptyReason is the failure nativeStartProcVia gives for an empty
+// binary, or "started".
+func nativeEmptyReason(ops nativeStartOps) string needs time.Scheduler {
+	let p = nativeStartProcVia("", []string{}, Map[string, string]{}, "", 0, 0s, ops) catch {
+	case StartFailed as f:
+		return f.Reason
+	}
+	p.close()
+	"started"
+}
+
+// ChildProcBodyFramesLinesCapsStderrAndExpiresCleanly: a child whose
+// stdout is chunks, each followed by a line end ("\r" and "\n" as two
+// chunks, "\n", "\r\n" or none), and a last partial line "end\r", gives
+// through readLine the lines Go's readStdout gives: the text split at
+// "\n", one "\r" cut from each line's end. Before any stdout arrives,
+// readLineWithin(0s) gives no line at once, and readLineWithin(5s) gives
+// no line after the 1s cap on a time.Manual, leaving the queue open, so
+// every line is still read after it. Its stderr of errSize bytes, read in
+// chunks of one size, is reported whole up to 16 KiB, and past that as
+// its first 16 KiB, the mark and its last bytes, at most 16 KiB. An empty
+// binary fails "empty binary"; stdin takes lines until it is closed.
+law ChildProcBodyFramesLinesCapsStderrAndExpiresCleanly(chunks []string, errSize uint16) {
+	let m = time.NewManual(0)
+	let start = m.Now()
+	with context { time.Scheduler: m } {
+		let mut outs = []string{}
+		for i in 0..len(chunks) {
+			if len(chunks[i]) > 0 {
+				outs = outs.Append(chunks[i])
+			}
+			let end = i % 4
+			if end == 0 {
+				outs = outs.Append("\r")
+				outs = outs.Append("\n")
+			} else if end == 1 {
+				outs = outs.Append("\n")
+			} else if end == 2 {
+				outs = outs.Append("\r\n")
+			}
+		}
+		outs = outs.Append("end\r")
+		let mut want = []string{}
+		for piece in strings.Split(strings.Join(outs, ""), "\n") {
+			want = want.Append(strings.TrimSuffix(piece, "\r"))
+		}
+		let n = int(errSize)
+		let raw = strings.Repeat(nativeStderrPattern, n/len(nativeStderrPattern)+1).Slice(0, n)
+		let wantErr = if n > nativeStderrHalf {
+			let from = if n-nativeStderrHalf > nativeStderrHalf { n - nativeStderrHalf } else { nativeStderrHalf }
+			raw.Slice(0, nativeStderrHalf) + nativeStderrMark + raw.Slice(from, n)
+		} else {
+			raw
+		}
+		let size = 3000 + (len(chunks)*7919)%20000
+		let outQ = queue.New[string](len(outs))
+		for c in outs {
+			try outQ.Push(c)
+		}
+		outQ.End()
+		let errQ = queue.New[string](n/size + 1)
+		let mut at = 0
+		for at < n {
+			let to = if at+size < n { at + size } else { n }
+			try errQ.Push(raw.Slice(at, to))
+			at = to
+		}
+		errQ.End()
+		let gate = queue.New[int](1)
+		let written = sync.NewRef("")
+		let host = nativeChildHost{
+			write: func(s string) bool {
+				written.Set(written.Get() + s)
+				true
+			},
+			closeStdin: func() {},
+			readOut:    func() string {
+				let _ = gate.Pop() catch {
+				case queue.Closed:
+					0
+				}
+				outQ.Pop() catch {
+				case queue.Closed:
+					""
+				}
+			},
+			readErr: func() string {
+				errQ.Pop() catch {
+				case queue.Closed:
+					""
+				}
+			},
+			kill: func() {},
+			stop: func() {},
+			reap: func() childStatus { childStatus{Pid: 7, Status: 0, Signal: 0, Stderr: "", KillFailed: false} },
+		}
+		let ops = nativeStartOps{
+			dirReason: func(d string) string { "" },
+			lookPath:  func(name string, path string, dir string) string fails StartFailed { name },
+			wrapper:   func() string fails StartFailed { "wrap" },
+			spawn:     func(name string, args []string, env []string, dir string, grace duration) nativeChildHost fails StartFailed { host },
+		}
+		let empty = nativeEmptyReason(ops)
+		let p = try nativeStartProcVia("cat", []string{}, Map[string, string]{"PATH": "/bin"}, "", 0, 0s, ops)
+		let first = p.readLineWithin(0s)
+		let got = queue.New[int](2)
+		let reader = task.Go() {
+			let l = p.readLineWithin(5s)
+			got.Push(if l.Open { 1 } else { 0 }) catch {
+			case queue.Closed:
+			}
+			got.Push(time.Count(m.Elapsed(start), 1ms)) catch {
+			case queue.Closed:
+			}
+		}
+		m.Advance(6s)
+		reader.Wait()
+		let open = got.Poll()
+		let waited = got.Poll()
+		gate.End()
+		let mut lines = []string{}
+		for {
+			let l = p.readLine()
+			if !l.Open {
+				break
+			}
+			lines = lines.Append(l.Text)
+		}
+		let wrote = p.writeLine("x")
+		p.closeStdin()
+		let refused = !p.writeLine("y")
+		let st = p.wait()
+		p.close()
+		empty == "empty binary" && !first.Open && open == option.Some[int]{Value: 0} && waited == option.Some[int]{Value: 1000} && nativeSame(lines, want) && wrote && refused && written.Get() == "x\n" && st.Pid == 7 && st.Stderr == wantErr
+	}
+}
