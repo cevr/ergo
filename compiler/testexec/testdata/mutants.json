@@ -202,6 +202,16 @@
       "to": "let mut b = s == 0\n\t\tif hasPred && s > 0 {",
       "rule": "An always law reads its predicate at every state the graph lists, the start included: a law false at the start is refuted by the run of no signals.",
       "killers": ["compiler/testexec:law:MachineLawVerdictsAgreeWithSearch"]
+    },
+    {
+      "name": "testexec-machine-trace-claims-proved",
+      "origin": "wf10 NATIVE-TEST-MACHINE-LAWS-RUN-TRACES-PAST-THE-BUDGET",
+      "file": "compiler/testexec/machinelaws.ergo",
+      "decl": "machinelawsRunTraces",
+      "from": "return machinelawsHeld(tr.Note+\"; 100 runs; not proved\", c)",
+      "to": "return machinelawsHeld(tr.Note+\"; 100 runs; proved\", c)",
+      "rule": "A never law whose search stopped at its budget and that held in the 100 generated runs is not proved: its line says so after the search's counters (types.md, Laws 13).",
+      "killers": ["compiler/testexec:law:MachineLawsPastTheBudgetRunTraces"]
     }
   ]
 }
