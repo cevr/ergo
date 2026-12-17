@@ -83,9 +83,10 @@ func isIdentByte(c byte) bool {
 // facts are recorded when the pass records them (env.facts); the entries
 // they reach are the providers the with builds, whose releases it charges
 // (withReleases).
-func withFacts(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node], c syntax.CallExpr, b dense.ID[syntax.Node]) {
+func withFacts(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node], c syntax.CallExpr, b dense.ID[syntax.Node], esc option.Option[dense.ID[syntax.Node]]) {
 	w.frames = w.frames.Append([]dense.ID[store.TKey]{})
-	withBlock(env, w, s, k, b)
+	let from = w.sites.Len()
+	withBlock(env, w, s, k, b, esc)
 	let top = w.frames.Len() - 1
 	let mut left = w.frames[top]
 	w.frames = w.frames[0:top]
@@ -128,12 +129,50 @@ func withFacts(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[s
 			w.withs = w.withs.Append(f)
 		}
 	}
+	// What an operand binds is discharged: its sites in the block go.
+	// What none binds stays charged where the block charged it, against
+	// the function's row, and goes on to the with around it (With 2).
+	w.withfactsDropBound(from, left)
 	if w.frames.Len() > 0 {
 		for cap in left {
 			addCharge(w, cap)
 		}
 	}
 	withReleases(env, w, s, k, x, c, facts)
+}
+
+// withfactsDropBound keeps, of each capability site from from on, the
+// capabilities in left: a with's operands bind the others; a site left
+// with none goes.
+func withfactsDropBound(w mut walker, from int, left []dense.ID[store.TKey]) {
+	let mut kept = w.sites[0:from]
+	for i in from..w.sites.Len() {
+		let mut st = w.sites[i]
+		if st.kind == kUses || st.kind == kUsesAt {
+			let mut need = []dense.ID[store.TKey]{}
+			for c in st.extra {
+				if withfactsHas(left, c) {
+					need = need.Append(c)
+				}
+			}
+			if need.Len() == 0 {
+				continue
+			}
+			st.extra = need
+		}
+		kept = kept.Append(st)
+	}
+	w.sites = kept
+}
+
+// withfactsHas is whether row holds cap.
+func withfactsHas(row []dense.ID[store.TKey], cap dense.ID[store.TKey]) bool {
+	for c in row {
+		if c == cap {
+			return true
+		}
+	}
+	false
 }
 
 // addCharge adds cap to what the innermost with's block charges.
