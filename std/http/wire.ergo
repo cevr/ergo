@@ -1,0 +1,432 @@
+// The HTTP/1.1 message codec: a whole request or response, its head and
+// its body, read from and written to the two functions a transport has.
+// read gives the next part of the connection, any number of bytes, and
+// "" once the connection has ended; write takes bytes to send. No socket
+// is here. The head goes through wire_head.ergo's readers within
+// Limits.MaxHeaderBytes, fed lines cut from the parts, and the reader
+// never takes more than one byte past that limit, so a head too large
+// fails HeadTooLarge having read no further. The body's end is found as
+// Go's net/http finds it (RFC 9112 section 6): Transfer-Encoding: chunked
+// wins, else Content-Length (every value the same digits), else a request
+// has no body and a response runs to the connection's end; a HEAD
+// request's response and a 1xx, 204 or 304 response have none. The body
+// goes through wire_body.ergo's readBody within Limits.MaxBodyBytes.
+// The writers frame the body themselves: they drop any Content-Length or
+// Transfer-Encoding field the head carries and write the one that frames
+// the parts they are given, Content-Length for a whole body and
+// Transfer-Encoding: chunked for a streamed one.
+
+import strconv
+import strings
+
+// wireMessage is one message read: its head, the framing field it came
+// with included, and its body.
+type wireMessage { head Head, body Body }
+
+// wirePipe is a connection over text for the laws: each read gives the
+// next cut of text, cut in the drawn sizes.
+type wirePipe { text string, at int, k int, sizes []int, reads int }
+
+// wirePipeNext gives p's next cut, "" once p.text is read, and counts the
+// bytes given.
+func wirePipeNext(p mut wirePipe) string {
+	if p.at >= p.text.Len() {
+		return ""
+	}
+	let to = cutEnd(p.at, p.text.Len(), cutSize(p.sizes, p.k))
+	let part = p.text[p.at:to]
+	p.at = to
+	p.k = p.k + 1
+	p.reads = p.reads + part.Len()
+	part
+}
+
+// wireHeadLine is the next line of a head from r, its ending included,
+// and at most room bytes of it: a longer line gives its first room bytes,
+// which take the head past its limit, so the head reader stops there
+// with no byte read beyond them. A connection that ends first gives what
+// came, "" when nothing did.
+func wireHeadLine(r mut wireReader, read func() string, room int) string {
+	let mut b = strings.NewBuilder()
+	for b.Len() < room {
+		if !wireFill(r, read) {
+			return b.String()
+		}
+		let nl = strings.IndexByte(r.buf, byte('\n'))
+		let want = if nl < 0 { r.buf.Len() } else { nl + 1 }
+		let n = if want > room-b.Len() { room - b.Len() } else { want }
+		b.WriteString(r.buf[0:n])
+		r.buf = r.buf[n:]
+		if nl >= 0 && n == want {
+			return b.String()
+		}
+	}
+	b.String()
+}
+
+// wireRest is the body's next part: what the head left in r first, then
+// read's parts, and "" once the connection has ended.
+func wireRest(r mut wireReader, read func() string) string {
+	if r.buf != "" {
+		let part = r.buf
+		r.buf = ""
+		return part
+	}
+	if r.done {
+		return ""
+	}
+	read()
+}
+
+// wireFraming is how fields frame the body: (0, true) for the chunked
+// coding, (n, false) for a Content-Length of n, and (-1, false) for
+// neither. A Transfer-Encoding other than chunked, a Content-Length that
+// is not digits, or two that differ fail Malformed, as Go refuses them.
+func wireFraming(fields []Field) (int, bool) fails Malformed {
+	let mut length = -1
+	let mut chunked = false
+	for f in fields {
+		if f.Name == "Transfer-Encoding" {
+			if !strings.EqualFold(trimFieldValue(f.Value), "chunked") {
+				return Malformed{Reason: "an unsupported transfer coding: " + f.Value}
+			}
+			chunked = true
+		} else if f.Name == "Content-Length" {
+			let n = wireLength(f.Value) catch {
+			case Malformed as e:
+				return e
+			}
+			if length >= 0 && n != length {
+				return Malformed{Reason: "two Content-Length values differ"}
+			}
+			length = n
+		}
+	}
+	if chunked { (0, true) } else { (length, false) }
+}
+
+// wireLength is a Content-Length value's number: one or more digits and
+// nothing else.
+func wireLength(value string) int fails Malformed {
+	let text = trimFieldValue(value)
+	if text == "" {
+		return Malformed{Reason: "an empty Content-Length"}
+	}
+	for i in 0..text.Len() {
+		if text[i] < byte('0') || text[i] > byte('9') {
+			return Malformed{Reason: "a Content-Length that is not a number: " + value}
+		}
+	}
+	strconv.Atoi(text) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return Malformed{Reason: "a Content-Length out of range: " + value}
+	}
+}
+
+// wireReadToEnd is a body that runs to the connection's end, within max.
+func wireReadToEnd(read func() string, max int) Body {
+	let mut b = strings.NewBuilder()
+	for {
+		let part = read()
+		if part == "" {
+			return Buffered{Text: b.String()}
+		}
+		if part.Len() > max-b.Len() {
+			return BodyTooLarge{Limit: max}
+		}
+		b.WriteString(part)
+	}
+}
+
+// wireReadRequest reads one request through read: its head within
+// limits.MaxHeaderBytes and its body within limits.MaxBodyBytes. A
+// request with neither Content-Length nor chunked coding has no body.
+func wireReadRequest(read func() string, limits Limits) wireMessage fails HeadTooLarge | Malformed {
+	let mut r = wireReader{buf: "", done: false}
+	let mut used = 0
+	let head = try readRequestHead(func() string {
+		let line = wireHeadLine(&r, read, limits.MaxHeaderBytes-used+1)
+		used = used + line.Len()
+		line
+	}, limits.MaxHeaderBytes)
+	let (length, chunked) = try wireFraming(head.Fields)
+	if !chunked && length < 0 {
+		return wireMessage{head: head, body: Buffered{Text: ""}}
+	}
+	wireMessage{head: head, body: readBody(func() string { wireRest(&r, read) }, length, chunked, limits.MaxBodyBytes)}
+}
+
+// wireReadResponse reads one response through read, the answer to a
+// request of method: its head and body within limits, as wireReadRequest
+// reads a request. A response with no framing field runs to the
+// connection's end; a HEAD request's response and a 1xx, 204 or 304
+// response have no body.
+func wireReadResponse(read func() string, method string, limits Limits) wireMessage fails HeadTooLarge | Malformed {
+	let mut r = wireReader{buf: "", done: false}
+	let mut used = 0
+	let head = try readResponseHead(func() string {
+		let line = wireHeadLine(&r, read, limits.MaxHeaderBytes-used+1)
+		used = used + line.Len()
+		line
+	}, limits.MaxHeaderBytes)
+	if method == "HEAD" || head.Status == 204 || head.Status == 304 || head.Status >= 100 && head.Status < 200 {
+		return wireMessage{head: head, body: Buffered{Text: ""}}
+	}
+	let (length, chunked) = try wireFraming(head.Fields)
+	let rest = func() string { wireRest(&r, read) }
+	if !chunked && length < 0 {
+		return wireMessage{head: head, body: wireReadToEnd(rest, limits.MaxBodyBytes)}
+	}
+	wireMessage{head: head, body: readBody(rest, length, chunked, limits.MaxBodyBytes)}
+}
+
+// wireFramed is fields without any Content-Length or Transfer-Encoding,
+// then the one field that frames a body of size bytes: Transfer-Encoding:
+// chunked when chunked, else Content-Length.
+func wireFramed(fields []Field, size int, chunked bool) []Field {
+	let mut out = []Field{}
+	for f in fields {
+		let name = canonicalHeadName(f.Name)
+		if name != "Content-Length" && name != "Transfer-Encoding" {
+			out = out.Append(Field{Name: name, Value: f.Value})
+		}
+	}
+	if chunked {
+		return out.Append(Field{Name: "Transfer-Encoding", Value: "chunked"})
+	}
+	out.Append(Field{Name: "Content-Length", Value: strconv.Itoa(size)})
+}
+
+// wireSize is the bytes of parts together.
+func wireSize(parts []string) int {
+	let mut n = 0
+	for p in parts {
+		n = n + p.Len()
+	}
+	n
+}
+
+// wireWriteBody writes parts as a body: as chunks and the last chunk when
+// chunked, else as they are.
+func wireWriteBody(write func(string), parts []string, chunked bool) {
+	for p in parts {
+		if chunked {
+			writeChunk(write, p)
+		} else if p != "" {
+			write(p)
+		}
+	}
+	if chunked {
+		writeLastChunk(write)
+	}
+}
+
+// wireWriteRequest writes a request through write: head, framed for
+// parts by wireFramed, and the parts as its body, chunked when chunked.
+func wireWriteRequest(write func(string), head Head, parts []string, chunked bool) {
+	writeRequestHead(write, Head{Method: head.Method, Target: head.Target, Status: 0, Fields: wireFramed(head.Fields, wireSize(parts), chunked)})
+	wireWriteBody(write, parts, chunked)
+}
+
+// wireWriteResponse writes a response through write as wireWriteRequest
+// writes a request. A caller answering HEAD, or with a status that has no
+// body, passes no parts.
+func wireWriteResponse(write func(string), head Head, parts []string, chunked bool) {
+	writeResponseHead(write, Head{Method: "", Target: "", Status: head.Status, Fields: wireFramed(head.Fields, wireSize(parts), chunked)})
+	wireWriteBody(write, parts, chunked)
+}
+
+// wireTarget is a request target drawn from path: "/" and path with every
+// byte outside the unreserved set and "/" escaped as %XX, so any drawn
+// path is a target the wire carries.
+func wireTarget(path string) string {
+	let mut b = strings.NewBuilder()
+	b.WriteString("/")
+	for i in 0..path.Len() {
+		let c = path[i]
+		if c >= byte('a') && c <= byte('z') || c >= byte('A') && c <= byte('Z') || c >= byte('0') && c <= byte('9') || c == byte('/') || c == byte('-') || c == byte('.') || c == byte('_') || c == byte('~') {
+			b.WriteByte(c)
+		} else {
+			b.WriteString("%" + strings.ToUpper(strconv.FormatUint(uint64(c)+256, 16)[1:]))
+		}
+	}
+	b.String()
+}
+
+// wireFields are drawn header fields made writable: a name keeps its
+// token bytes, canonical, or is X-Drawn when none is left; a value keeps
+// its visible bytes and inner spaces, its blanks at either end dropped.
+func wireFields(header []Field) []Field {
+	let mut out = []Field{}
+	for f in header {
+		let mut name = strings.NewBuilder()
+		for i in 0..f.Name.Len() {
+			if isTokenByte(f.Name[i]) {
+				name.WriteByte(f.Name[i])
+			}
+		}
+		let mut value = strings.NewBuilder()
+		for i in 0..f.Value.Len() {
+			let c = f.Value[i]
+			if c >= byte(' ') && c < 127 {
+				value.WriteByte(c)
+			}
+		}
+		let n = if name.Len() == 0 { "X-Drawn" } else { canonicalHeadName(name.String()) }
+		out = out.Append(Field{Name: n, Value: trimFieldValue(value.String())})
+	}
+	out
+}
+
+// wireCuts is body cut into parts of the drawn sizes, as a stream writes it.
+func wireCuts(body string, sizes []int) []string {
+	let mut parts = []string{}
+	let mut at = 0
+	let mut k = 0
+	for at < body.Len() {
+		let to = cutEnd(at, body.Len(), cutSize(sizes, k))
+		parts = parts.Append(body[at:to])
+		at = to
+		k = k + 1
+	}
+	parts
+}
+
+// wireLimits are limits of head and body bytes for the laws.
+func wireLimits(headBytes int, bodyBytes int) Limits {
+	Limits{MaxBodyBytes: bodyBytes, MaxHeaderBytes: headBytes, IdleTimeout: 1s, ReadHeaderTimeout: 1s, ReadBodyTimeout: 1s}
+}
+
+// wireRequestOf reads the request in text, cut in sizes, within limits.
+func wireRequestOf(text string, sizes []int, limits Limits) wireMessage fails HeadTooLarge | Malformed {
+	let mut pipe = wirePipe{text: text, at: 0, k: 0, sizes: sizes, reads: 0}
+	wireReadRequest(func() string { pipe.wirePipeNext() }, limits)
+}
+
+// wireResponseOf reads the response in text, cut in sizes, within limits.
+func wireResponseOf(text string, sizes []int, limits Limits) wireMessage fails HeadTooLarge | Malformed {
+	let mut pipe = wirePipe{text: text, at: 0, k: 0, sizes: sizes, reads: 0}
+	wireReadResponse(func() string { pipe.wirePipeNext() }, "GET", limits)
+}
+
+// WireReadsWhatItWrites: a request and a response written with a drawn
+// method or status, target, fields and body, whole or chunked, read back
+// as the head written, its framing field included, and the body, from
+// the connection in one part.
+law WireReadsWhatItWrites(method uint8, path string, header []Field, body string, chunked bool) {
+	let methods = []string{"GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"}
+	let statuses = []int{200, 201, 202, 302, 400, 404, 500}
+	let fields = wireFields(header)
+	let parts = wireCuts(body, []int{int(method)})
+	let limits = wireLimits(1<<20, 1<<20)
+	let request = Head{Method: methods[int(method)%methods.Len()], Target: wireTarget(path), Status: 0, Fields: fields}
+	let mut wireReq = ""
+	wireWriteRequest(func(s string) { wireReq = wireReq + s }, request, parts, chunked)
+	let gotRequest = wireRequestOf(wireReq, []int{wireReq.Len()}, limits) catch {
+	case HeadTooLarge, Malformed:
+		return false
+	}
+	let framed = wireFramed(fields, body.Len(), chunked)
+	if gotRequest != (wireMessage{head: Head{Method: request.Method, Target: request.Target, Status: 0, Fields: framed}, body: Buffered{Text: body}}) {
+		return false
+	}
+	let response = Head{Method: "", Target: "", Status: statuses[int(method)%statuses.Len()], Fields: fields}
+	let mut wireResp = ""
+	wireWriteResponse(func(s string) { wireResp = wireResp + s }, response, parts, chunked)
+	let gotResponse = wireResponseOf(wireResp, []int{wireResp.Len()}, limits) catch {
+	case HeadTooLarge, Malformed:
+		return false
+	}
+	gotResponse == wireMessage{head: Head{Method: "", Target: "", Status: response.Status, Fields: framed}, body: Buffered{Text: body}}
+}
+
+// WireChunkingDoesNotMatter: a written request and response read the same
+// from the connection in one part and in any cuts of it: the head's lines
+// and the body's framing are found across the cuts.
+law WireChunkingDoesNotMatter(header []Field, body string, chunked bool, sizes []int) {
+	let fields = wireFields(header)
+	let limits = wireLimits(1<<20, 1<<20)
+	let mut wireReq = ""
+	wireWriteRequest(func(s string) { wireReq = wireReq + s }, Head{Method: "POST", Target: "/upload", Status: 0, Fields: fields}, wireCuts(body, sizes), chunked)
+	let whole = wireRequestOf(wireReq, []int{wireReq.Len()}, limits) catch {
+	case HeadTooLarge, Malformed:
+		return false
+	}
+	let cut = wireRequestOf(wireReq, sizes, limits) catch {
+	case HeadTooLarge, Malformed:
+		return false
+	}
+	if whole != cut || whole.body != (Buffered{Text: body}) {
+		return false
+	}
+	let mut wireResp = ""
+	wireWriteResponse(func(s string) { wireResp = wireResp + s }, Head{Method: "", Target: "", Status: 200, Fields: fields}, wireCuts(body, sizes), chunked)
+	let wholeResp = wireResponseOf(wireResp, []int{wireResp.Len()}, limits) catch {
+	case HeadTooLarge, Malformed:
+		return false
+	}
+	let cutResp = wireResponseOf(wireResp, sizes, limits) catch {
+	case HeadTooLarge, Malformed:
+		return false
+	}
+	wholeResp == cutResp && wholeResp.body == Buffered{Text: body}
+}
+
+// wireRefusedHead says a request whose head is past limit fails
+// HeadTooLarge with limit when read a byte at a time, having taken no
+// more than one byte past limit from the connection.
+func wireRefusedHead(text string, limit int) bool {
+	let mut pipe = wirePipe{text: text, at: 0, k: 0, sizes: []int{0}, reads: 0}
+	let m = wireReadRequest(func() string { pipe.wirePipeNext() }, wireLimits(limit, 1<<20)) catch {
+	case HeadTooLarge as e:
+		return e.Limit == limit && pipe.reads <= limit+1
+	case Malformed:
+		return false
+	}
+	_ = m
+	false
+}
+
+// WireRefusesOverLimits: a head one byte past MaxHeaderBytes fails
+// HeadTooLarge and one at the limit reads; a head of a long field fails
+// having read no further than a byte past the limit; and a body one byte
+// past MaxBodyBytes fails BodyTooLarge with the limit, whole or chunked,
+// while one at the limit reads.
+law WireRefusesOverLimits(extra uint16) {
+	let pad = strings.Repeat("p", 1+int(extra)%300)
+	let mut atHead = ""
+	wireWriteRequest(func(s string) { atHead = atHead + s }, Head{Method: "GET", Target: "/" + pad, Status: 0, Fields: []Field{}}, []string{}, false)
+	let read = wireRequestOf(atHead, []int{1}, wireLimits(atHead.Len(), 1<<20)) catch {
+	case HeadTooLarge, Malformed:
+		return false
+	}
+	if read.head.Target != "/"+pad || !wireRefusedHead(atHead, atHead.Len()-1) {
+		return false
+	}
+	let long = "GET / HTTP/1.1\r\nX-Long: " + pad + pad + "\r\n\r\n"
+	if !wireRefusedHead(long, 1+int(extra)%(long.Len()-1)) {
+		return false
+	}
+	let max = pad.Len()
+	for chunked in []bool{false, true} {
+		let mut over = ""
+		wireWriteRequest(func(s string) { over = over + s }, Head{Method: "POST", Target: "/", Status: 0, Fields: []Field{}}, []string{pad, "x"}, chunked)
+		let got = wireRequestOf(over, []int{int(extra)}, wireLimits(1<<20, max)) catch {
+		case HeadTooLarge, Malformed:
+			return false
+		}
+		if got.body != (BodyTooLarge{Limit: max}) {
+			return false
+		}
+		let mut at = ""
+		wireWriteRequest(func(s string) { at = at + s }, Head{Method: "POST", Target: "/", Status: 0, Fields: []Field{}}, []string{pad}, chunked)
+		let whole = wireRequestOf(at, []int{int(extra)}, wireLimits(1<<20, max)) catch {
+		case HeadTooLarge, Malformed:
+			return false
+		}
+		if whole.body != (Buffered{Text: pad}) {
+			return false
+		}
+	}
+	true
+}
