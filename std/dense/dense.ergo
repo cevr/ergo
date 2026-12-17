@@ -28,6 +28,8 @@ import core
 import option
 import slices
 import maps
+import strings
+import task
 
 // ID is the id of a row of a store of K: four bytes, no pointer. IDs
 // compare with ==, in the order the rows were put.
@@ -229,8 +231,37 @@ law FlatRowsKeepIDs(k int, c int) {
 	ok && Rows(a).Len() == n && Rows(b).Len() == n
 }
 
+// FlatRowsTakeRoomOnce: a table of rows of no size holding three rows or
+// more has room for every id, taken at once, so no later Put grows its
+// slice (Dense stores 4, SL2b).
+law FlatRowsTakeRoomOnce(k int) {
+	let n = 3 + (k%300+300)%300
+	let mut t = New[flat]()
+	for _ in 0..n {
+		let _ = t.Put(flat)
+	}
+	room(Rows(t)) == int(limit) && Len(t) == n
+}
+
 // At is the row id names. An id past the end is a defect.
 func At[T](t Table[T], id ID[T]) T { t.rows[int(id.n)] }
+
+// AtPastTheEndIsAnIndexFault: At of an id one past the end is the defect
+// of an index past the end of a slice, never a defect of its own.
+test AtPastTheEndIsAnIndexFault {
+	let t = task.Go() {
+		let mut s = New[int]()
+		let _ = s.Put(7)
+		At(s, ID[int]{n: uint32(1)})
+	}
+	let ok = match task.ExitOf(t) {
+	case task.Defected as d:
+		strings.Contains(d.Reason, "index out of range")
+	case _:
+		false
+	}
+	assert ok
+}
 
 // Get is the row id names, or None for an id past the end: for an id
 // that came from outside, such as a decoded one.
