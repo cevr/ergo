@@ -4,11 +4,11 @@
 // needs go.Foreign is S108; a declaration the binding refuses (signal.Stop
 // takes a channel) is S109 with the binding's reason; a package with no
 // binding is S104.
-extern go os.Getenv func Getenv(k string) string // want S108
-extern go time.Sleep func Pause(d duration) // want S108
-extern go os/signal.Stop func Show(n int) // want S109
+extern go os.Getenv func Getenv(k string) string         // want S108
+extern go time.Sleep func Pause(d duration)              // want S108
+extern go os/signal.Stop func Show(n int)                // want S109
 extern go html.EscapeString func Escape(s string) string // want S108
-extern go strings/x.F func F(s string) string // want S104
+extern go strings/x.F func F(s string) string            // want S104
 
 func main() needs Console {
 	Console.Println("home=" + Getenv("HOME"))
