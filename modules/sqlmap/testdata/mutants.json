@@ -470,6 +470,40 @@
         "modules/sqlmap/migrate:law:PlanIsTheUnappliedSuffix",
         "modules/sqlmap/sqlite:law:Migrating.RefusesEdited"
       ]
+    },
+    {
+      "name": "sqlmap-file-query-refusal-not-shifted",
+      "origin": "wf10 TESTS-MODULES-SQLMAP-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/sqlmap/sqlmap/file.ergo",
+      "decl": "shiftRefused",
+      "from": "\t\tRefused{Step: None, Offset: uint32(base) + r.Offset, Length: r.Length, Code: r.Code, Message: r.Message}",
+      "to": "\t\tRefused{Step: None, Offset: r.Offset, Length: r.Length, Code: r.Code, Message: r.Message}",
+      "rule": "A refusal of a query in a query file spans its token where it stands in the file, below the query's name line, not where it stands in the query alone.",
+      "anchor": {
+        "tests": [
+          "modules/sqlmap/sqlmap:law:RefusalIsAtItsToken"
+        ]
+      },
+      "killers": [
+        "modules/sqlmap/sqlmap:law:RefusalIsAtItsToken"
+      ]
+    },
+    {
+      "name": "sqlmap-file-down-marker-in-first-companion",
+      "origin": "wf10 TESTS-MODULES-SQLMAP-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/sqlmap/sqlmap/file.ergo",
+      "decl": "checkNoDownMigration",
+      "from": "return Refused{Step: Some{step}, Offset: uint32(start), Length: uint32(comment.Len()), Code: \"SQ012\", Message: downMigrationMsg}",
+      "to": "return Refused{Step: Some{uint32(0)}, Offset: uint32(start), Length: uint32(comment.Len()), Code: \"SQ012\", Message: downMigrationMsg}",
+      "rule": "A down marker is refused in the companion that holds it, whatever its place among the companions.",
+      "anchor": {
+        "tests": [
+          "modules/sqlmap/sqlmap:law:DownMigrationIsRefused"
+        ]
+      },
+      "killers": [
+        "modules/sqlmap/sqlmap:law:DownMigrationIsRefused"
+      ]
     }
   ]
 }

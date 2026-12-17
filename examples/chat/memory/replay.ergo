@@ -90,3 +90,24 @@ func Replay(steps []Step, clock time.Manual) Session fails queue.Closed {
 	}
 	Session{Log: seen, Clients: names, Received: received}
 }
+
+// ManyClients: whatever the number of clients, each joining, saying one
+// line and hanging up, the log has every line, in the order of the script.
+law ManyClients(n int) {
+	let count = ((n % 12) + 12) % 12
+	let mut steps = []Step{}
+	let mut want = []string{}
+	for i in 0..count {
+		steps = steps.Append(Speak{Client: "c\(i)", Line: "user\(i)"})
+		want = want.Append("* user\(i) joined")
+	}
+	for i in 0..count {
+		steps = steps.Append(Speak{Client: "c\(i)", Line: "line \(i)"})
+		want = want.Append("[00:00:00] user\(i): line \(i)")
+	}
+	for i in 0..count {
+		want = want.Append("* user\(i) left")
+	}
+	let s = try Replay(steps, time.NewManual(0))
+	slices.Equal(s.Log, want)
+}

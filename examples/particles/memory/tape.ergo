@@ -1,4 +1,5 @@
 import particles/sim
+import particles/world
 import sync
 
 // Tape is a sim.Screen that keeps every frame it is shown, in order. Its
@@ -18,3 +19,20 @@ func Shown(t Tape) int { t.frames.Get().Len() }
 
 // Frames is the frames of t, in the order they were shown.
 func Frames(t Tape) []sim.Frame { t.frames.Get() }
+
+// TapeKeepsFramesInOrder: a Tape keeps every frame it is shown, in the
+// order shown, whichever copy of it was shown them, and Shown counts
+// them all.
+law TapeKeepsFramesInOrder(ns []int, phase string) {
+	let t = NewTape()
+	let copy = t
+	for i, n in ns {
+		let s = if i%2 == 0 { t } else { copy }
+		s.Show(sim.Frame{N: n, Phase: phase, G: sim.Fresh(world.Blank())})
+	}
+	let mut got = []int{}
+	for f in copy.Frames() {
+		got = got.Append(f.N)
+	}
+	got == ns && t.Shown() == ns.Len()
+}

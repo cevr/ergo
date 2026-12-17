@@ -1370,7 +1370,7 @@ func call(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 				chargeContext(env, w, s, k, syntax.Item(tr, c.Args, i))
 				buildFails(env, w, k, syntax.Item(tr, c.Args, i))
 			}
-			withFacts(env, w, s, k, x, c, b.Value)
+			withFacts(env, w, s, k, x, c, b.Value, esc)
 			return
 		}
 		if syntax.KindOf(tr, b.Value) != syntax.KBlockStmt || !blockParam(env, w, s, k, x, c) {
@@ -1575,16 +1575,18 @@ func isWith(p syntax.Parsed, fun dense.ID[syntax.Node]) bool {
 
 // withBlock walks the block b of a with (context.go with): a try in it
 // lets its failure escape the target, as anywhere in the body (rows.md,
-// With 6). What it charges is not read: the with discharges what its
-// context binds, which this pass does not resolve, so the capability row
-// is unknown inside it. Its operands are not walked either: an inline
-// context's providers charge the target and a local context's are charged
-// at the with (D-E5), both unread here. Its last expression is the with's
-// value, not the body's, so no tail escapes from it.
-func withBlock(env rowEnv, w mut walker, s store.Store, k expr.Pkg, b dense.ID[syntax.Node]) {
+// With 6). What it charges is checked where it is charged, and
+// withFacts drops the sites of what the with's operands bind (With 2).
+// Its operands are not walked either: an inline context's providers
+// charge the target and a local context's are charged at the with
+// (D-E5), both unread here. Its last expression is the with's value:
+// when the with's failure escapes at esc (a try on it, or the body's
+// tail), a call there escapes at esc, so the with is fallible when its
+// last expression is (With 6); otherwise it is walked as a value a catch
+// on the with handles.
+func withBlock(env rowEnv, w mut walker, s store.Store, k expr.Pkg, b dense.ID[syntax.Node], esc option.Option[dense.ID[syntax.Node]]) {
 	let tr = k.Parsed[w.file].Tree
-	let (known, tries) = (w.known[kUses], w.tries)
-	w.known[kUses] = false
+	let tries = w.tries
 	w.tries = 0
 	let l = syntax.BlockStmtOf(tr, b).List
 	let n = syntax.Len(l)
@@ -1592,30 +1594,50 @@ func withBlock(env rowEnv, w mut walker, s store.Store, k expr.Pkg, b dense.ID[s
 		if w.meter.Out {
 			break
 		}
+		let y = syntax.Item(tr, l, i)
+		if i == n-1 && isSome(esc) {
+			match syntax.ViewOf(tr, y) {
+			case syntax.ExprStmt as es:
+				if syntax.KindOf(tr, un(tr, es.X)) == syntax.KCallExpr {
+					call(env, w, s, k, un(tr, es.X), esc)
+					continue
+				}
+			case _:
+			}
+		}
 		let quiet = if i == n-1 { 1 } else { 0 }
 		w.quiet = w.quiet + quiet
-		walk(env, w, s, k, syntax.Item(tr, l, i))
+		walk(env, w, s, k, y)
 		w.quiet = w.quiet - quiet
 	}
-	w.known[kUses] = known
 	w.tries = tries
 }
 
 // WithBlockFailuresEscape: a try in a with's block lets its failure
 // escape the target, as anywhere in the body, and the block's last
-// value leaves through the with: its failure is the with's, not
-// unhandled (withBlock; rows.md, With 6).
+// value leaves through the with: its failure is the with's, and escapes
+// where the with's value leaves the body (withBlock; rows.md, With 6).
 law WithBlockFailuresEscape(n int) {
 	let tail = (n%2+2)%2 == 1
 	let head = "type Svc { Use() int }\ntype Impl { id int } implements Svc\nfunc Use(i Impl) int { i.id }\nlet Ctx = context { Svc: Impl{id: 1} }\ntype E1 {}\nfunc g1() int fails E1 { 1 }\n"
 	if tail {
 		let src = head + "func WithTail() int {\n\twith Ctx {\n\t\tg1()\n\t}\n}\n"
 		let got = rowLines(src)
-		return got.Len() == 0
+		return got == []string{"\(strings.Index(src, "with Ctx")) S101 {E1} escapes function WithTail, whose error row {} does not list it; write: func WithTail() int fails E1"}
 	}
 	let src = head + "func WithTry() int {\n\twith Ctx {\n\t\ttry g1()\n\t\t1\n\t}\n}\n"
 	let got = rowLines(src)
 	got == []string{"\(strings.Index(src, "try g1()")) S101 {E1} escapes function WithTry, whose error row {} does not list it; write: func WithTry() int fails E1"}
+}
+
+// WithBodyChargesItsRow: a with's body charges its row where the with
+// stands: the failure of its last expression escapes through a try on
+// the with, against the function's error row, and a capability no
+// operand binds is charged at its call against the function's needs
+// (withBlock, withFacts; rows.md, With 2 and 6).
+test WithBodyChargesItsRow {
+	let src = "type NotFound {}\ntype Down {}\ntype Store {\n\tGet() int fails NotFound | Down,\n}\ntype Clock {\n\tNow() int,\n}\ntype Mem {} implements Store\nfunc Get(_ Mem) int fails NotFound | Down { return NotFound }\nfunc fetch(n int) int fails NotFound | Down {\n\tif n > 0 {\n\t\treturn Down\n\t}\n\tn\n}\nfunc both() int needs Store | Clock { Clock.Now() }\nfunc escapes() int fails NotFound {\n\ttry with context { Store: Mem } { fetch(1) }\n}\nfunc unprovided() int {\n\twith context { Store: Mem } { both() }\n}\n"
+	assert rowLines(src) == []string{"\(strings.Index(src, "try with")) S101 {Down} escapes function escapes, whose error row {NotFound} does not list it; write: func escapes() int fails NotFound | Down", "\(strings.Index(src, "both() }")) S102 this call requires Clock, which is not in the capability row of function unprovided and no with provides it; write: func unprovided() int needs Clock"}
 }
 
 // rowsFactLines is the with facts of src, one "OPERAND:CAPS" line each:

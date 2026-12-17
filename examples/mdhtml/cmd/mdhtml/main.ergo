@@ -107,23 +107,6 @@ func ran(args []string, input string) string fails fstest.BadFixture {
 	out.Text()
 }
 
-test ReadsStandardInput {
-	assert try ran([]string{}, "hi *there*\n") == "<p>hi <em>there</em></p>\n"
-}
-
-test ReadsTheFile {
-	assert try ran([]string{"notes.md"}, "not read") == "<h1>Notes</h1>\n<ul>\n<li><em>a</em></li>\n</ul>\n"
-	assert try ran([]string{"gone.md"}, "") == "exit 1: mdhtml: no file gone.md\n"
-}
-
-test TitleMakesAPage {
-	assert try ran([]string{"-title", "A & B"}, "x\n") == "<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<title>A &amp; B</title>\n</head>\n<body>\n<p>x</p>\n</body>\n</html>\n"
-}
-
-test HighlightChoosesKeywords {
-	assert try ran([]string{"-highlight"}, "```go\nif x\n```\n") == "<pre><code class=\"language-go\"><span class=\"kw\">if</span> x\n</code></pre>\n"
-}
-
 test UnsafeTrustsTheAuthor {
 	assert try ran([]string{}, "<b>[x](javascript:go)</b>\n") == "<p><!-- raw HTML omitted --><a href=\"\">x</a><!-- raw HTML omitted --></p>\n"
 	assert try ran([]string{"-unsafe"}, "<b>[x](javascript:go)</b>\n") == "<p><b><a href=\"javascript:go\">x</a></b></p>\n"

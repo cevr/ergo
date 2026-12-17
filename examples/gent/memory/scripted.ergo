@@ -67,11 +67,11 @@ law ReplayIsTheRun(s Scripted, t Tree, texts []string, allow bool) {
 
 // JournalIgnoresElapsedTime: a session's journal does not depend on how
 // long its work took: two runs of one script, whose read is answered at
-// once in one and 5s later (a virtual clock) in the other, commit the
-// same signals. So nothing that only marks time (a spinner's turn) is a
-// signal of the agent.
-test JournalIgnoresElapsedTime {
-	assert slowRead(0s) == slowRead(5s)
+// once in one and up to 10s later (a virtual clock) in the other, commit
+// the same signals. So nothing that only marks time (a spinner's turn) is
+// a signal of the agent.
+law JournalIgnoresElapsedTime(ms int) {
+	slowRead(0s) == slowRead(time.Times(1ms, ((ms%10000)+10000)%10000))
 }
 
 // slowRead is the record of a session that asks the model of a script

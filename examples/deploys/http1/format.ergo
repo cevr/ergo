@@ -73,6 +73,17 @@ law RequestRoundTrip(r api.Request) {
 	sameRequest(back, s) && end == WriteRequest(s).Len()
 }
 
+// ReadRequestReadsAPost: a request's query is not its path, and
+// ReadRequest ends where its body ends, where the next request of a
+// pipeline begins.
+law ReadRequestReadsAPost(r api.Request, query string) {
+	let s = sane(r)
+	let next = "GET / HTTP/1.1\r\n\r\n"
+	let text = WriteRequest(api.Request{..s, Path: s.Path + "?" + token(query)}) + next
+	let back, end = try ReadRequest(text, 0)
+	sameRequest(back, s) && strings.Slice(text, end, text.Len()) == next
+}
+
 // sane is r made carriable: a method and a path of one token, and
 // header names and values with no line end, ':' or space at either end.
 func sane(r api.Request) api.Request {

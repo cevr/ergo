@@ -22,11 +22,11 @@ The program is a module of packages (`ergo.mod`: `module deps`), in the Go layou
 
 | folder | what it holds |
 | --- | --- |
-| `graph/` | A directed graph over any ordered node type. `graph.ergo` (`Graph[N ordered]`, `Of`, `Add`, `Link`, `Order` failing `Cycle[N]` with the cycle's path, `Path`), `laws.ergo`, `tests.ergo`. Pure. |
-| `resolve/` | The resolver and its contract. `index.ergo` (the contract `Index`, an operation type with two laws, its failures, and `Constraint`: a std `semver.Range` with the text the manifest wrote), `resolve.ergo` (`Resolve`, its failures `NoVersion`, `NoPlan`, `TooHard`, `Circular`, and `Why`), `table.ergo` (`Table`, an in-package `Index`, and the generators the laws run over), `laws.ergo`, `tests.ergo`. Pure but for its `Index`. |
-| `manifest/` | The file format. `manifest.ergo` (`Manifest`, `BadLine`, the machine `Reader` whose state is the block being read, `Step`, `Read`), `laws.ergo` (`Format` and two laws), `tests.ergo`. Pure. |
-| `memory/` | `Registry`, the `Index` of a manifest's releases (`NewRegistry`), with tests that it keeps `Index`'s laws and resolves as `resolve.Table` does. |
-| `cmd/deps/` | The binary. `main.ergo` binds the host's `os.Process`, `fs.Files` and `io.Stdout`, and a `memory.Registry` of the manifest, and is the only place that chooses them. Its tests run the commands over an `fstest.Memory`. |
+| `graph/` | A directed graph over any ordered node type. `graph.ergo` (`Graph[N ordered]`, `Of`, `Add`, `Link`, `Order` failing `Cycle[N]` with the cycle's path, `Path`, and their laws). Pure. |
+| `resolve/` | The resolver and its contract. `index.ergo` (the contract `Index`, an operation type with two laws, its failures, and `Constraint`: a std `semver.Range` with the text the manifest wrote), `resolve.ergo` (`Resolve`, its failures `NoVersion`, `NoPlan`, `TooHard`, `Circular`, and `Why`), `table.ergo` (`Table`, an in-package `Index`, and the generators the laws run over), `faulty_tests.ergo`. Pure but for its `Index`. |
+| `manifest/` | The file format. `manifest.ergo` (`Manifest`, `BadLine`, the machine `Reader` whose state is the block being read, `Step`, `Read`, `Format` and two laws), `tests.ergo` (the stories of its lines). Pure. |
+| `memory/` | `Registry`, the `Index` of a manifest's releases (`NewRegistry`), which keeps `Index`'s laws and, by the law `ResolvesAsTable`, resolves as `resolve.Table` does. |
+| `cmd/deps/` | The binary. `main.ergo` binds the host's `os.Process`, `fs.Files` and `io.Stdout`, and a `memory.Registry` of the manifest, and is the only place that chooses them. Its law `EveryPlanResolvesAgain` runs the commands over an `fstest.Memory`; the recorded cases under `cases/` hold each command's output and each failure's message. |
 
 ## What it shows
 
@@ -35,7 +35,7 @@ The program is a module of packages (`ergo.mod`: `module deps`), in the Go layou
 - **A machine.** `manifest.Reader` is `machine[Block, Signal]`: its state is `Top | InProject | InRelease`, a line `Enter`s a block, a needs line `Stay`s with one more need, a comment is `Ignore`d, and the end is `Done` with the manifest. For a whole document, `Read` streams the lines through the narrower `Step`, then calls `Finish` for the manifest. Both operations report invalid input as `BadLine`.
 - **A contract in the domain, providers named after their dependency.** `resolve` declares `Index` with the laws `VersionsAreNewestFirst` and `EveryVersionHasNeeds`; `resolve.Table` and `memory.Registry` provide it; `main` chooses `memory.Registry`.
 - **A backtracking search over a pointer.** `solve` is a Go programmer's depth-first search with a step budget in a `*search`, which also records the first dead end that one package is to blame for.
-- **Laws, each killed by its own mutant.** `graph` states five (`OrderRespectsEdges`, `OrderHasEveryNodeOnce`, `OrderIsDeterministic`, `CycleIsAClosedWalk`, `PathFollowsEdges`), `resolve` three (`ResolutionIsSound`, `ResolutionIsDeterministic`, `NoVersionIsHonest`) and two on `Index`, `manifest` two (`ReadInvertsFormat`, `NoiseChangesNothing`). `ergo test` runs each, and `cmd/deps` checks that a resolved plan, pinned exactly, resolves to itself. For each law there is a mutant of the program that breaks it, and the law itself fails on it (18 of 18 when `semver` was still this program's, `mutants.json` in the batch-12 ex-upgrade run dir; its six laws moved to std `semver`'s with SQ4).
+- **Laws, each killed by its own mutant.** `graph` states seven (`OrderRespectsEdges`, `OrderHasEveryNodeOnce`, `OrderIsDeterministic`, `CycleIsAClosedWalk`, `BackEdgeIsACycle`, `PathFollowsEdges`, `PathIsShortest`), `resolve` three (`ResolutionIsSound`, `ResolutionIsDeterministic`, `NoVersionIsHonest`) and two on `Index`, `manifest` two (`ReadInvertsFormat`, `NoiseChangesNothing`). `ergo test` runs each, and `cmd/deps` checks that a resolved plan, pinned exactly, resolves to itself. For each law there is a mutant of the program that breaks it, and the law itself fails on it (18 of 18 when `semver` was still this program's, `mutants.json` in the batch-12 ex-upgrade run dir; its six laws moved to std `semver`'s with SQ4).
 
 ## Run it
 

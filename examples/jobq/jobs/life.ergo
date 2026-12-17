@@ -70,6 +70,21 @@ func Step(p Phase, s Signal) machines.Decision[Phase, Outcome] {
 	}
 }
 
+// StepRefusesAWrongQueue: a start before the job is ready or while it
+// runs, and a finish before its try ends or while it waits, are refused.
+law StepRefusesAWrongQueue(n int, at int, early int) {
+	let k = 1 + (if n < 0 { -(n % 9) } else { n % 9 })
+	let ms = if at < 0 { -(at % 1000) } else { at % 1000 }
+	let e = 1 + (if early < 0 { -(early % 100) } else { early % 100 })
+	let before = duration(int64(ms) * int64(1ms))
+	let t = duration(int64(ms+e) * int64(1ms))
+	let p = Policy{Attempts: 3, Base: 10ms, Max: 1s}
+		Step(Queued{N: k, Ready: t}, Start{At: before, Takes: 1s}) == machines.Reject &&
+		Step(Running{N: k, Ends: t}, Start{At: t, Takes: 1s}) == machines.Reject &&
+		Step(Queued{N: k, Ready: before}, Finish{At: t, R: Ok, P: p}) == machines.Reject &&
+		Step(Running{N: k, Ends: t}, Finish{At: before, R: Ok, P: p}) == machines.Reject
+}
+
 // Life is a job's life as a machine.
 type Life machine[Phase, Signal] {
 	initial: Fresh(0s),

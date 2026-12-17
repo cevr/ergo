@@ -957,7 +957,7 @@
       "origin": "wf10 GOFREE-MUTANTS-REFUSED-KILLER-IS-NOT-A-KILL",
       "file": "compiler/cmd/ergo/mutants_cmd.ergo",
       "decl": "evaluateOneMutation",
-      "from": "\t\tlet killed = if runRes.Status == 0 {\n\t\t\tfalse\n\t\t} else if runRes.Status == 1 {\n\t\t\ttrue\n\t\t} else {\n\t\t\trestoreMutantScratchFile(scratchFile, origSrc)\n\t\t\treturn mutantsFail{Code: 2, Message: \"killer run did not judge \" + killer + \": \" + mutantRefusalReason(runRes.Stderr)}\n\t\t}\n",
+      "from": "\t\tlet killed = runRes.Status == 1\n",
       "to": "\t\tlet killed = runRes.Status != 0\n",
       "rule": "a killer run that ends with a status other than 0 or 1 (a usage error, a refusal such as --filter before the compiled runner, or a failed check) ends ergo mutants with exit 2 naming the killer, never as a mutant kill",
       "killers": ["compiler/cmd/ergo:law:ARefusedKillerRunIsNotAKill"]
@@ -1426,6 +1426,36 @@
       "killers": ["compiler/cmd/ergo:law:MutantsCheckTouchedJudgesOnlyRowsOfChangedFiles"]
     },
     {
+      "name": "cmd-ergo-tsmap-maps-still-a-stub",
+      "origin": "wf10 SELFHOST-TSMAP-MAPS-A-TS-PROJECT",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "DispatchExec",
+      "from": "\tif first == \"tsmap\" {\n\t\treturn RunTsmap(args[1:args.Len()], workDir, environ, tooling)\n",
+      "to": "\tif first == \"tsmap-retired\" {\n\t\treturn RunTsmap(args[1:args.Len()], workDir, environ, tooling)\n",
+      "rule": "ergo tsmap is routed to RunTsmap before LookupCommand reaches runStubHook, so --emit-js FILE prints the file's projection instead of pending backend cutover.",
+      "killers": ["compiler/cmd/ergo:law:TsmapMapsAPositionBothWays"]
+    },
+    {
+      "name": "cmd-ergo-tsmap-maps-off-by-one-column",
+      "origin": "wf10 SELFHOST-TSMAP-MAPS-A-TS-PROJECT",
+      "file": "compiler/tsproj/project.ergo",
+      "decl": "writeName",
+      "from": "\t\t\tunits(g.source[0:pos], g.options.Encoding),\n",
+      "to": "\t\t\tunits(g.source[0:pos+1], g.options.Encoding),\n",
+      "rule": "a projected name's mapping starts at the name's own byte in the Ergo file, so a position inside it maps to the TypeScript name and back to itself.",
+      "killers": ["compiler/cmd/ergo:law:TsmapMapsAPositionBothWays"]
+    },
+    {
+      "name": "cmd-ergo-code-queries-still-a-stub",
+      "origin": "wf10 SELFHOST-CODE-QUERIES-CHECKED-SOURCE",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "DispatchExec",
+      "from": "\tif first == \"code\" {\n\t\treturn RunCode(args[1:args.Len()], workDir, environ, tooling)\n\t}\n",
+      "to": "",
+      "rule": "ergo code queries route through Dispatch to RunCode: over a memory module with a function, a call and a type, code answers describe, symbols, symbol, references, calls, api, reach and machine-of with the declaration's file and line, --json parses, and an unknown name exits 1 with stage 0's NoSymbol message instead of reporting pending backend cutover.",
+      "killers": ["compiler/cmd/ergo:CodeAnswersItsQueries"]
+    },
+    {
       "name": "cmd-ergo-test-emitted-reads-the-interpreter",
       "origin": "wf10 ERGO-TEST-EMITTED-RUNS-ONE-NATIVE-TEST-IMAGE",
       "file": "compiler/cmd/ergo/test_cmd.ergo",
@@ -1464,6 +1494,56 @@
       "to": "\t\t\tif false && freshDigest != have {\n",
       "rule": "task gen --check compares each freshly written output's digest with the tree's and names a differing file with exit 1, so disabling the comparison would let a stale output pass check.",
       "killers": ["compiler/cmd/ergo:law:TaskGenCheckSeesAStaleOutput"]
+    },
+    {
+      "name": "cmd-ergo-lib-archive-writes-go-module",
+      "origin": "wf10 NB2-BUILD-LIB-WRITES-A-NATIVE-ARCHIVE-AND-HEADER-P3",
+      "file": "compiler/cmd/ergo/build_cmd.ergo",
+      "decl": "runBuildCore",
+      "from": "\t\t\ttestexec.EmittedFile{Path: \"lib\" + plan.TargetName + \".a\", Content: lib.Archive.Text()},\n\t\t\ttestexec.EmittedFile{Path: \"include/\" + plan.TargetName + \".h\", Content: lib.Header},\n",
+      "to": "\t\t\ttestexec.EmittedFile{Path: \"go.mod\", Content: \"module \" + plan.TargetName + \"\\n\"},\n\t\t\ttestexec.EmittedFile{Path: plan.TargetName + \".go\", Content: \"package \" + plan.TargetName + \"\\n/*\\n\" + lib.Header + \"*/\\n\"},\n",
+      "rule": "ergo build --lib writes the direct backend's static archive lib<name>.a and its C header include/<name>.h, never a Go module (go.mod and <name>.go).",
+      "killers": ["compiler/cmd/ergo:law:BuildLibWritesANativeArchiveAndHeader"]
+    },
+    {
+      "name": "cmd-ergo-mutants-killer-run-unbounded",
+      "origin": "wf10 MUTANTS-ERGO-BOUNDS-EACH-KILLER-RUN",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "evaluateOneMutation",
+      "from": "\t\tlet cmd = bound.Wrap(MutantExecCommand(exe, scratchModuleDir, pkgArg, filterPat))\n",
+      "to": "\t\tlet cmd = MutantExecCommand(exe, scratchModuleDir, pkgArg, filterPat)\n",
+      "rule": "every killer run carries the run's bound (RLIMIT_DATA by ulimit -d and the deadline by timeout), never a bare ergo test that can exhaust the host or hang",
+      "killers": ["compiler/cmd/ergo:law:MutantKillerRunIsBoundedAndAKilledRunIsUnjudged"]
+    },
+    {
+      "name": "cmd-ergo-mutants-unjudged-exits-one",
+      "origin": "wf10 MUTANTS-ERGO-BOUNDS-EACH-KILLER-RUN",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "RunMutantsExec",
+      "from": "\tif unjudged > 0 {\n\t\treturn 2\n\t}\n",
+      "to": "\tif false {\n\t\treturn 2\n\t}\n",
+      "rule": "a row a killer run left unjudged (refused, at its deadline, killed by a signal or the memory bound) fails ergo mutants with exit 2, the run itself failed, never exit 0 or 1 as a judged run",
+      "killers": ["compiler/cmd/ergo:law:MutantKillerRunIsBoundedAndAKilledRunIsUnjudged"]
+    },
+    {
+      "name": "cmd-ergo-task-runs-failed-step-dependents-run",
+      "origin": "wf10 ERGO-CLI-TASK-RUNS-GEN-AND-NAMED-TASKS",
+      "file": "compiler/task/run.ergo",
+      "decl": "RunVerdicts",
+      "from": "\t\tlet blocked = VerdictBlocked(s.After, rep.Steps, mode.Fresh)\n",
+      "to": "\t\tlet blocked = \"\"\n",
+      "rule": "a step whose prerequisite failed or was blocked does not run: clearing VerdictBlocked lets every dependent step run after a failed one.",
+      "killers": ["compiler/cmd/ergo:law:TaskRunsStepsInOrderAndNamesEachFailure"]
+    },
+    {
+      "name": "cmd-ergo-task-runs-fresh-replays-stored-pass",
+      "origin": "wf10 ERGO-CLI-TASK-RUNS-GEN-AND-NAMED-TASKS",
+      "file": "compiler/task/run.ergo",
+      "decl": "RunVerdicts",
+      "from": "\t\tif kept && !mode.Fresh {\n",
+      "to": "\t\tif kept {\n",
+      "rule": "a stored pass is replayed only without --fresh: dropping the fresh check serves a kept pass under --fresh instead of running the step again.",
+      "killers": ["compiler/cmd/ergo:law:ATaskRunsOnceForUnchangedInputs"]
     }
   ]
 }

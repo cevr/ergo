@@ -104,6 +104,17 @@ func Size(s MemoryScreen) driver.Extent {
 	driver.Extent{Width: st.W, Height: st.H}
 }
 
+// MemoryScreenSize: a memory screen's extent is the width and height it
+// was made with, a negative one as 0.
+law MemoryScreenSize(width int, height int) {
+	let w = width % 300
+	let h = height % 300
+	let s = NewScreen(w, h)
+	let e = s.Size()
+	s.Close()
+	e.Width == (if w < 0 { 0 } else { w }) && e.Height == (if h < 0 { 0 } else { h })
+}
+
 // Frames turns frame-due requests on or off.
 func Frames(s MemoryScreen, on bool) {
 	s.state.Update(func(st ScreenState) ScreenState {

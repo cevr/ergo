@@ -56,6 +56,24 @@ law LoadReadsRows(readings []Reading) {
 	try Load(csv.Format(Rows(ps))) == ps
 }
 
+// LoadsAnyColumnOrder: the header's columns may come in any order: the
+// same rows, their columns rotated by shift and reversed or not, load as
+// the same readings.
+law LoadsAnyColumnOrder(readings []Reading, shift int, reverse bool) {
+	let ps = metered(readings)
+	let k = if shift < 0 { -(shift % 4) } else { shift % 4 }
+	let mut rows = [][]string{}
+	for r in Rows(ps) {
+		let mut moved = []string{}
+		for i in 0..r.Len() {
+			let j = (i + k) % r.Len()
+			moved = moved.Append(r[if reverse { r.Len() - 1 - j } else { j }])
+		}
+		rows = rows.Append(moved)
+	}
+	try Load(csv.Format(rows)) == ps
+}
+
 // metered is readings as a file can hold them: every kW not negative, and
 // no CR LF in a site or device (the reader reads a CR LF as LF).
 func metered(readings []Reading) []Reading {
@@ -157,6 +175,13 @@ func ParseHundredths(text string) int64 fails NotFixed {
 law FixedRoundTrip(hundredths int64) {
 	let c = if hundredths < 0 { -(hundredths % 1000000000) } else { hundredths % 1000000000 }
 	try ParseHundredths(Hundredths(c)) == c
+}
+
+// HundredthsReads: a negative amount is its magnitude's text after a
+// minus sign: -5 is "-0.05", never "0.-5" or "-0.-5".
+law HundredthsReads(hundredths int64) {
+	let c = (if hundredths < 0 { -(hundredths % 1000000000) } else { hundredths % 1000000000 }) + 1
+	Hundredths(-c) == "-"+Hundredths(c)
 }
 
 // digits reports whether s is decimal digits only.

@@ -198,6 +198,39 @@
       "killers": [
         "examples/csvreport/cmd/csvreport:FiltersAndGroupsByProduct"
       ]
+    },
+    {
+      "name": "csvreport-reading-assumes-canonical-order",
+      "origin": "wf10 TESTS-EXAMPLES-CSVREPORT-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/csvreport/report/readings.ergo",
+      "from": "\tlet hoursText = strings.TrimSpace(fields[at[2]])",
+      "to": "\tlet hoursText = strings.TrimSpace(fields[2])",
+      "rule": "reading takes hours from the column the header names hours, not from the third field (law report.LoadsAnyColumnOrder).",
+      "killers": [
+        "examples/csvreport/report:law:LoadsAnyColumnOrder"
+      ]
+    },
+    {
+      "name": "csvreport-hundredths-drops-sign",
+      "origin": "wf10 TESTS-EXAMPLES-CSVREPORT-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/csvreport/report/readings.ergo",
+      "from": "\tlet sign = if hundredths < 0 { \"-\" } else { \"\" }",
+      "to": "\tlet sign = \"\"",
+      "rule": "Hundredths writes a negative amount with a minus sign before its magnitude (law report.HundredthsReads).",
+      "killers": [
+        "examples/csvreport/report:law:HundredthsReads"
+      ]
+    },
+    {
+      "name": "csvreport-cli-bad-number-swaps-position",
+      "origin": "wf10 TESTS-EXAMPLES-CSVREPORT-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/csvreport/cmd/csvreport/main.ergo",
+      "from": "\\(q.File):\\(n.Line):\\(n.Column): \\(n.Field)",
+      "to": "\\(q.File):\\(n.Column):\\(n.Line): \\(n.Field)",
+      "rule": "run names a bad number by file:line:column, as a csv.ParseError is named (test FailuresExitOne).",
+      "killers": [
+        "examples/csvreport/cmd/csvreport:FailuresExitOne"
+      ]
     }
   ]
 }

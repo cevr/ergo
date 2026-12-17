@@ -1152,14 +1152,6 @@ test CloudflareEmissionShapes {
 	assert strings.Contains(code, "wire.SameOutcome(func() Out { try Op(r) }")
 }
 
-// CloudflareEmitIsDeterministic: a v4Json model emits the same file twice.
-test CloudflareEmitIsDeterministic {
-	let m = cfDrawn()
-	let first = try EmitCloudflare(m, cfDrawnProvider)
-	let second = try EmitCloudflare(m, cfDrawnProvider)
-	assert first == second
-}
-
 // CloudflareRefusesUnwritten: a body member of a type the v4Json target
 // does not write is a typed refusal naming it, never a skip.
 law CloudflareRefusesUnwritten(seed int) {

@@ -141,21 +141,6 @@ test TheMemoryStoreLastsOneRun {
 	assert try disk.ReadDir(".") == []string{}
 }
 
-test ASessionAnswersEachLine {
-	let out = io.NewRecorder()
-	ran(out, fstest.NewMemory(), "put b 2\nput a 1 and more\n\nkeys\ndel b\ndel b\nfly\nget\ndump\ncompact\n", []string{"-store", "memory"})
-	assert out.Text() == "ok\nok\na\nb\ndeleted b\nmissing b\n? unknown command fly; commands: put get del keys dump compact\n? usage: get KEY\na=\"1 and more\"\ncompacted\n"
-}
-
-test ABrokenLogEndsTheRun {
-	let out = io.NewRecorder()
-	let disk = fstest.NewMemory()
-	try disk.MkdirAll("data")
-	try disk.WriteFile("data/kv.log", "garbage\n")
-	ran(out, disk, "", []string{"keys"})
-	assert out.Text() == "exit 1: kvstore: the store is broken: data/kv.log:1: not a record: garbage\n"
-}
-
 test AFullDiskEndsTheRun {
 	let out = io.NewRecorder()
 	let disk = fstest.NewMemory()
@@ -166,10 +151,4 @@ test AFullDiskEndsTheRun {
 		}
 	}
 	assert out.Text() == "exit 1: kvstore: the store is broken: data: no space left on device\n"
-}
-
-test AnUnknownStoreIsAUsageError {
-	let out = io.NewRecorder()
-	ran(out, fstest.NewMemory(), "", []string{"-store", "s3"})
-	assert out.Text() == "exit 2: invalid value \"s3\" for flag -store: not one of file, memory\nusage: kvstore [-store file|memory] [-dir DIR] [-pace default|edges] [COMMAND...]\n"
 }

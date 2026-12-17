@@ -6,6 +6,8 @@
 import io
 import particles/render
 import particles/sim
+import particles/world
+import strings
 import sync
 import term
 
@@ -30,3 +32,31 @@ func Show(s Screen, f sim.Frame) {
 
 // Shown is the number of frames s has written.
 func Shown(s Screen) int { s.count.Get() }
+
+// ClearsATerminal: a Screen clears a terminal before each frame it
+// writes, and writes to a pipe the same frames with no escape.
+law ClearsATerminal(k int) {
+	let n = if k < 0 { -(k % 5) } else { k % 5 }
+	let tty = io.NewRecorder()
+	let pipe = io.NewRecorder()
+	let a = New(screenTerminal{out: tty})
+	let b = New(pipe)
+	for i in 0..n {
+		a.Show(screenFrame(i))
+		b.Show(screenFrame(i))
+	}
+	let clear = term.CursorHome + term.ClearScreen
+	strings.Count(tty.Text(), clear) == n && (n == 0 || strings.HasPrefix(tty.Text(), clear)) && strings.ReplaceAll(tty.Text(), clear, "") == pipe.Text() && !strings.Contains(pipe.Text(), "\x1b")
+}
+
+// screenFrame is frame n of a blank box.
+func screenFrame(n int) sim.Frame { sim.Frame{N: n, Phase: "running", G: sim.Fresh(world.Blank())} }
+
+// screenTerminal is a Stdout that is a terminal, writing to a Recorder.
+type screenTerminal { out io.Recorder } implements io.Stdout
+
+func Print(t screenTerminal, text string) { t.out.Print(text) }
+
+func Println(t screenTerminal, line string) { t.out.Println(line) }
+
+func IsTerminal(_ screenTerminal) bool { true }

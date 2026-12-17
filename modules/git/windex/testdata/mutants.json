@@ -1,0 +1,37 @@
+{
+  "about": "modules/git/windex: the mutants of package windex. Each test declaration of the package is the named killer of a row here (rule 12, 2026-12-16); the rows came from the module ledger modules/git/testdata/mutants.json, split by package so the ledger sits beside the tests that kill it.",
+  "mutants": [
+    {
+      "name": "git-windex-allow-unmerged-write-tree",
+      "origin": "STD-GIT G-WINDEX",
+      "file": "modules/git/windex/windex.ergo",
+      "from": "\t\tif e.Stage != 0 {\n\t\t\treturn UnmergedIndex{Path: e.Path}\n\t\t}",
+      "to": "\t\tif false && e.Stage != 0 {\n\t\t\treturn UnmergedIndex{Path: e.Path}\n\t\t}",
+      "rule": "WriteTree refuses any index entry with conflict stage != 0 with UnmergedIndex.",
+      "anchor": {
+        "tests": [
+          "modules/git/windex:WriteIndexAndWriteTreeMatchGit"
+        ]
+      },
+      "killers": [
+        "modules/git/windex:WriteIndexAndWriteTreeMatchGit"
+      ]
+    },
+    {
+      "name": "git-windex-skip-checksum",
+      "origin": "STD-GIT G-WINDEX",
+      "file": "modules/git/windex/windex.ergo",
+      "from": "\ttry appendIndexChecksum(format, raw)",
+      "to": "\tlet _ = format\n\tslices.AppendAll(raw, oid.Zero(format).Raw)",
+      "rule": "Encode appends the real SHA-1/SHA-256 checksum over the encoded index body.",
+      "anchor": {
+        "tests": [
+          "modules/git/windex:WriteIndexAndWriteTreeMatchGit"
+        ]
+      },
+      "killers": [
+        "modules/git/windex:law:IndexWriter.EncodeParseRoundTrips"
+      ]
+    }
+  ]
+}

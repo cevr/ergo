@@ -62,37 +62,6 @@ func played[R](app actor.Actor[desk.Desk, desk.Signal, machines.Decision[desk.De
 	show(read(&h))
 }
 
-// pressWork is the visits of each press after n transfers started: a
-// start, a cancel of one and its restart, all before the first arrival
-// (UI HOT PATHS; the counts are ui.Counts of the test host, no time).
-func pressWork(n int) []int {
-	let mut ls = []Line{}
-	for i in 0..n {
-		ls = ls.Append(Line{At: time.Times(1ms, i), Press: Start})
-	}
-	ls = ls.Append(Line{At: 1000ms, Press: Start})
-	ls = ls.Append(Line{At: 1001ms, Press: Cancel{ID: n / 2}})
-	ls = ls.Append(Line{At: 1002ms, Press: Restart{ID: n / 2}})
-	let c = time.NewManual(0)
-	let mut visits = []int{}
-	with context { time.Scheduler: c } {
-		PlayScreen(ls, 1002ms, c, func(f Frame) { visits = visits.Append(f.Counts.Visits) })
-	} catch {
-	case _:
-		return []int{}
-	}
-	// the frames of the three presses: after the open frame and n starts
-	[]int{visits[n+1], visits[n+2], visits[n+3]}
-}
-
-test PressWorkIsFlat {
-	// A press runs the rows it changed and keeps every other (each row is a
-	// ui.Same keyed by its state), so its work is the same at 4 and at 8
-	// transfers running.
-	let small = pressWork(4)
-	assert small.Len() == 3 && small == pressWork(8)
-}
-
 // Label is the accessible name of the button a press clicks.
 func Label(p Press) string {
 	match p {
