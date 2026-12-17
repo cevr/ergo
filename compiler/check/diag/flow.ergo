@@ -2008,6 +2008,32 @@ func calleeText(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, fun de
 	}
 }
 
+// flowMemberTakes is whether the operation se names, called on a value of
+// an operation type, takes each of its arguments (types.RoleMember.Takes,
+// the parameters written own): the typer records no callee for such a
+// call (s.Settle(c) on a workflow.Store). Empty when se names no
+// operation of its receiver's type.
+func flowMemberTakes(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, se syntax.SelectorExpr) []bool {
+	let rt = match typeOf(w, ws, wk, wt, un(w, ws, wk, wt, se.X)) {
+	case option.Some[dense.ID[store.TKey]] as t:
+		t.Value
+	case option.None:
+		return []bool{}
+	}
+	let name = syntax.NodeText(wk.Parsed[w.file], se.Sel)
+	let mut s = ws
+	match types.ReadRole(&s, wk.Ifaces, wk.Foreign, wk.Roles, rt) {
+	case option.Some[types.Role] as role:
+		for m in role.Value.Members {
+			if m.Name == name {
+				return m.Takes
+			}
+		}
+	case option.None:
+	}
+	[]bool{}
+}
+
 // flowLitParams is the parameters of the function literal at x: each
 // name's row, name and type, and whether the literal takes it (written
 // own, as a declaration's Takes).
@@ -2072,13 +2098,25 @@ func call(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[s
 		knownCall(w, ws, wk, wt, x, c, ct.Value, h)
 	case option.None:
 		// An unknown callee lends its operands, and keeps no loan: what it
-		// takes is not known here.
+		// takes is not known here, but for an operation of the receiver's
+		// operation type, whose takes its declaration says (flowMemberTakes).
+		let mut takes = []bool{}
 		if syntax.KindOf(wk.Parsed[w.file].Tree, fun) == syntax.KSelectorExpr {
-			eval(w, ws, wk, wt, syntax.SelectorExprOf(wk.Parsed[w.file].Tree, fun).X, mLend, noHand())
+			let se = syntax.SelectorExprOf(wk.Parsed[w.file].Tree, fun)
+			eval(w, ws, wk, wt, se.X, mLend, noHand())
+			takes = w.flowMemberTakes(ws, wk, wt, se)
 		} else if syntax.KindOf(wk.Parsed[w.file].Tree, fun) != syntax.KIdent {
 			eval(w, ws, wk, wt, c.Fun, mLend, noHand())
 		}
-		lendList(w, ws, wk, wt, c.Args)
+		let name = calleeName(w, ws, wk, wt, c.Fun)
+		for i in 0..syntax.Len(c.Args) {
+			let a = syntax.Item(wk.Parsed[w.file].Tree, c.Args, i)
+			if i < takes.Len() && takes[i] {
+				eval(w, ws, wk, wt, a, mMove, handAt(at(w, ws, wk, wt, a), "\(name) takes it"))
+			} else {
+				eval(w, ws, wk, wt, a, mLend, noHand())
+			}
+		}
 		let canFail = match typeOf(w, ws, wk, wt, fun) {
 		case option.Some{Value: ft}:
 			sigFails(ws, ft)
@@ -2938,6 +2976,21 @@ test OwnClosureParamIsHandedOffOnce {
 	if ok {
 		let at = syntax.PositionOf(syntax.LinesOf(src), ds[0].Offset)
 		ok = at.Line == 18 && strings.Contains(ds[0].Message, "r was handed off at")
+	}
+	assert ok
+}
+
+// OwnClosureMemberTakesItsArgument: an operation called on a value of an
+// operation type takes the argument its parameter writes own, so a
+// second call with the literal's own parameter is S108 at line 14
+// (resources R15, R20; settle-twice.ergo).
+test OwnClosureMemberTakesItsArgument {
+	let src = "type Closer { Close() }\n\ntype Res { n int } implements Closer\n\nfunc Close(_ Res) {}\n\ntype Store { Settle(r own Res) }\n\nfunc run(f func(r own Res)) {}\n\nfunc twice(s Store) {\n\trun(func(r own Res) {\n\t\ts.Settle(r)\n\t\ts.Settle(r)\n\t})\n}\n"
+	let ds = flowOf(src)
+	let mut ok = ds.Len() == 1 && ds[0].Code == CodeType
+	if ok {
+		let at = syntax.PositionOf(syntax.LinesOf(src), ds[0].Offset)
+		ok = at.Line == 14 && strings.Contains(ds[0].Message, "r was handed off at")
 	}
 	assert ok
 }
