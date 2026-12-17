@@ -8,7 +8,9 @@
 // "\r" before it goes too), ReadLineWithin's queue wait capped at 1s, and
 // the 32 KiB stderr cap that keeps its first and last 16 KiB.
 
+import exec
 import option
+import os
 import queue
 import slices
 import strings
@@ -105,6 +107,7 @@ type nativeChildHost {
 	kill       func(),
 	stop       func(),
 	reap       func() childStatus,
+	tasks      []task.Task[bool],
 }
 
 // nativeChildProcBody is a ChildProc: the host's child, the stdout lines
@@ -430,37 +433,45 @@ law ChildProcBodyFramesLinesCapsStderrAndExpiresCleanly(chunks []string, errSize
 		errQ.End()
 		let gate = queue.New[int](1)
 		let written = sync.NewRef("")
-		let host = nativeChildHost{
-			write: func(s string) bool {
-				written.Set(written.Get() + s)
-				true
-			},
-			closeStdin: func() {},
-			readOut:    func() string {
-				let _ = gate.Pop() catch {
-				case queue.Closed:
-					0
-				}
-				outQ.Pop() catch {
-				case queue.Closed:
-					""
-				}
-			},
-			readErr: func() string {
-				errQ.Pop() catch {
-				case queue.Closed:
-					""
-				}
-			},
-			kill: func() {},
-			stop: func() {},
-			reap: func() childStatus { childStatus{Pid: 7, Status: 0, Signal: 0, Stderr: "", KillFailed: false} },
+		let spawnHost = func(name string, args []string, env []string, dir string, grace duration) nativeChildHost fails StartFailed {
+			let _ = name
+			let _ = args
+			let _ = env
+			let _ = dir
+			let _ = grace
+			nativeChildHost{
+				write: func(s string) bool {
+					written.Set(written.Get() + s)
+					true
+				},
+				closeStdin: func() {},
+				readOut:    func() string {
+					let _ = gate.Pop() catch {
+					case queue.Closed:
+						0
+					}
+					outQ.Pop() catch {
+					case queue.Closed:
+						""
+					}
+				},
+				readErr: func() string {
+					errQ.Pop() catch {
+					case queue.Closed:
+						""
+					}
+				},
+				kill:  func() {},
+				stop:  func() {},
+				reap:  func() childStatus { childStatus{Pid: 7, Status: 0, Signal: 0, Stderr: "", KillFailed: false} },
+				tasks: []task.Task[bool]{},
+			}
 		}
 		let ops = nativeStartOps{
 			dirReason: func(d string) string { "" },
 			lookPath:  func(name string, path string, dir string) string fails StartFailed { name },
 			wrapper:   func() string fails StartFailed { "wrap" },
-			spawn:     func(name string, args []string, env []string, dir string, grace duration) nativeChildHost fails StartFailed { host },
+			spawn:     spawnHost,
 		}
 		let empty = nativeEmptyReason(ops)
 		let p = try nativeStartProcVia("cat", []string{}, Map[string, string]{"PATH": "/bin"}, "", 0, 0s, ops)
@@ -496,3 +507,608 @@ law ChildProcBodyFramesLinesCapsStderrAndExpiresCleanly(chunks []string, errSize
 		empty == "empty binary" && !first.Open && open == option.Some[int]{Value: 0} && waited == option.Some[int]{Value: 1000} && nativeSame(lines, want) && wrote && refused && written.Get() == "x\n" && st.Pid == 7 && st.Stderr == wantErr
 	}
 }
+
+// nativeExec is what the real host gives the body: start starts a command
+// with caller-read standard output and standard error (exec.StartInteractive),
+// exe is the process's own executable (os.Executable) used as the memory
+// bound's wrapper, and when detached is true the child is promoted with
+// Running.Detach and its pipes are driven as separate resources: kill
+// signals the detached group (0s is Kill's immediate SIGKILL, the grace is
+// Close's SIGTERM then SIGKILL) and wait waits for and reaps it, giving the
+// status and signal (an Ambient host's WaitDetached). A test's host is
+// confined and cannot Detach; detached false runs the single-owner driver
+// over the Running itself.
+type nativeExec {
+	start        func(exec.Command, exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed,
+	exe          func() string fails os.NoDir,
+	detached     bool,
+	killDetached func(exec.Detached, duration),
+	waitDetached func(exec.Detached) (int, int),
+}
+
+// nativeWriteCmd is one command for a pipe writer task: data to write,
+// or Close to close the pipe and end the task.
+type nativeWriteCmd { Data string, Close bool, Reply queue.Queue[nativeWriteReply] }
+
+// nativeWriteReply is a write task's answer: whether the bytes were
+// written (or the pipe closed).
+type nativeWriteReply { Ok bool }
+
+// nativeRunCmd is one command for the single-owner driver of a Running
+// that cannot Detach: Kind 0 writes stdin, 1 closes it, 2 waits and reaps,
+// 3 or 4 stops (kill/close).
+type nativeRunCmd { Kind int, Data string, Reply queue.Queue[nativeRunReply] }
+
+// nativeRunReply is the driver's answer: the write or close answer, or
+// the reaped status and signal.
+type nativeRunReply { Ok bool, Status int, Signal int }
+
+// nativePipeRead is one detached pipe's reader: it moves the pipe into a
+// task, pushes every chunk into chunks, and ends chunks at EOF or on a
+// closed queue.
+func nativePipeRead(p own exec.Pipe, chunks queue.Queue[string]) task.Task[bool] {
+	task.Go() {
+		for {
+			let piece = p.Read() catch {
+			case exec.Failed, exec.Unsupported:
+				""
+			}
+			if piece == "" {
+				break
+			}
+			chunks.Push(piece) catch {
+			case queue.Closed:
+				break
+			}
+		}
+		chunks.End()
+		p.Close()
+		true
+	}
+}
+
+// nativePipeWriteOne writes data to p: false when the pipe refuses it.
+func nativePipeWriteOne(p exec.Pipe, data string) bool {
+	p.Write(data) catch {
+	case exec.Failed, exec.Unsupported:
+		return false
+	}
+	true
+}
+
+// nativePopWrite is cmds.Pop as an Option, None when the queue closed.
+func nativePopWrite(cmds queue.Queue[nativeWriteCmd]) option.Option[nativeWriteCmd] {
+	let v = cmds.Pop() catch {
+	case queue.Closed:
+		return option.None
+	}
+	option.Some[nativeWriteCmd]{Value: v}
+}
+
+// nativePopRun is cmds.Pop as an Option, None when the queue closed.
+func nativePopRun(cmds queue.Queue[nativeRunCmd]) option.Option[nativeRunCmd] {
+	let v = cmds.Pop() catch {
+	case queue.Closed:
+		return option.None
+	}
+	option.Some[nativeRunCmd]{Value: v}
+}
+
+// nativePipeWrite is one detached pipe's writer: it owns the stdin pipe
+// and serves write commands until Close or a closed command queue, then
+// closes the pipe and ends.
+func nativePipeWrite(p own exec.Pipe, cmds queue.Queue[nativeWriteCmd]) task.Task[bool] {
+	task.Go() {
+		for {
+			match nativePopWrite(cmds) {
+			case option.Some[nativeWriteCmd] as c:
+				let cmd = c.Value
+				if cmd.Close {
+					p.Close()
+					cmd.Reply.Offer(nativeWriteReply{Ok: true}) catch {
+					case queue.Full:
+					case queue.Closed:
+					}
+					break
+				}
+				let ok = nativePipeWriteOne(p, cmd.Data)
+				cmd.Reply.Offer(nativeWriteReply{Ok: ok}) catch {
+				case queue.Full:
+				case queue.Closed:
+				}
+			case option.None:
+				p.Close()
+				break
+			}
+		}
+		true
+	}
+}
+
+// nativeRunSend sends one command to the confined driver and waits for
+// its answer; a closed queue gives the zero answer.
+func nativeRunSend(cmds queue.Queue[nativeRunCmd], kind int, data string) nativeRunReply {
+	let reply = queue.New[nativeRunReply](1)
+	cmds.Push(nativeRunCmd{Kind: kind, Data: data, Reply: reply}) catch {
+	case queue.Closed:
+		return nativeRunReply{Ok: false, Status: 0, Signal: 0}
+	}
+	reply.Pop() catch {
+	case queue.Closed:
+		return nativeRunReply{Ok: false, Status: 0, Signal: 0}
+	}
+}
+
+// nativeRunningDriver is the single-owner driver of a Running that cannot
+// Detach (a confined test host). It serves stdin writes until stdin closes,
+// then pumps Chunks into the stdout and stderr queues until both streams
+// end, then serves wait and stop. A stop or kill before stdin closes stops
+// the program and ends both queues.
+func nativeRunningDriver(r own exec.Running, cmds queue.Queue[nativeRunCmd], outQ queue.Queue[string], errQ queue.Queue[string]) task.Task[bool] {
+	task.Go() {
+		let mut serving = true
+		let mut stopNow = false
+		for {
+			if !serving {
+				break
+			}
+			match nativePopRun(cmds) {
+			case option.Some[nativeRunCmd] as c:
+				let cmd = c.Value
+				if cmd.Kind == 0 {
+					let mut ok = true
+					r.WriteStdin(cmd.Data) catch {
+					case exec.Failed:
+						ok = false
+					}
+					cmd.Reply.Offer(nativeRunReply{Ok: ok, Status: 0, Signal: 0}) catch {
+					case queue.Full:
+					case queue.Closed:
+					}
+				} else if cmd.Kind == 1 {
+					r.CloseStdin() catch {
+					case exec.Failed:
+					}
+					cmd.Reply.Offer(nativeRunReply{Ok: true, Status: 0, Signal: 0}) catch {
+					case queue.Full:
+					case queue.Closed:
+					}
+					serving = false
+				} else {
+					cmd.Reply.Offer(nativeRunReply{Ok: true, Status: 0, Signal: 0}) catch {
+					case queue.Full:
+					case queue.Closed:
+					}
+					stopNow = true
+					serving = false
+				}
+			case option.None:
+				r.CloseStdin() catch {
+				case exec.Failed:
+				}
+				stopNow = true
+				serving = false
+			}
+		}
+		if !stopNow {
+			for c in r.Chunks() {
+				if c.Text == "" {
+					if c.Stderr {
+						errQ.Push("") catch {
+						case queue.Closed:
+						}
+						errQ.End()
+					} else {
+						outQ.Push("") catch {
+						case queue.Closed:
+						}
+						outQ.End()
+					}
+				} else if c.Stderr {
+					errQ.Push(c.Text) catch {
+					case queue.Closed:
+					}
+				} else {
+					outQ.Push(c.Text) catch {
+					case queue.Closed:
+					}
+				}
+			}
+			outQ.End()
+			errQ.End()
+			let mut alive = true
+			for {
+				if !alive {
+					break
+				}
+				match nativePopRun(cmds) {
+				case option.Some[nativeRunCmd] as c:
+					let cmd = c.Value
+					if cmd.Kind == 2 {
+						let st = r.Wait()
+						let sig = if st > 128 { st - 128 } else { 0 }
+						cmd.Reply.Offer(nativeRunReply{Ok: true, Status: st, Signal: sig}) catch {
+						case queue.Full:
+						case queue.Closed:
+						}
+					} else if cmd.Kind == 3 || cmd.Kind == 4 {
+						cmd.Reply.Offer(nativeRunReply{Ok: true, Status: 0, Signal: 0}) catch {
+						case queue.Full:
+						case queue.Closed:
+						}
+						stopNow = true
+						alive = false
+					} else {
+						cmd.Reply.Offer(nativeRunReply{Ok: false, Status: 0, Signal: 0}) catch {
+						case queue.Full:
+						case queue.Closed:
+						}
+					}
+				case option.None:
+					stopNow = true
+					alive = false
+				}
+			}
+		}
+		let _ = r.Stop()
+		outQ.End()
+		errQ.End()
+		true
+	}
+}
+
+// nativeConfinedHost is a Running as a nativeChildHost without Detach: the
+// driver owns it, the host's callbacks only hold its command and stream
+// queues.
+func nativeConfinedHost(r own exec.Running) nativeChildHost {
+	let pid = r.Pid()
+	let outQ = queue.New[string](64)
+	let errQ = queue.New[string](64)
+	let cmds = queue.New[nativeRunCmd](4)
+	let driver = nativeRunningDriver(r, cmds, outQ, errQ)
+	nativeChildHost{
+		write: func(data string) bool {
+			nativeRunSend(cmds, 0, data).Ok
+		},
+		closeStdin: func() {
+			let _ = nativeRunSend(cmds, 1, "")
+		},
+		readOut: func() string {
+			outQ.Pop() catch {
+			case queue.Closed:
+				""
+			}
+		},
+		readErr: func() string {
+			errQ.Pop() catch {
+			case queue.Closed:
+				""
+			}
+		},
+		kill: func() {
+			let _ = nativeRunSend(cmds, 3, "")
+		},
+		stop: func() {
+			let _ = nativeRunSend(cmds, 4, "")
+		},
+		reap: func() childStatus {
+			let res = nativeRunSend(cmds, 2, "")
+			childStatus{Pid: pid, Status: res.Status, Signal: res.Signal, Stderr: "", KillFailed: false}
+		},
+		tasks: []task.Task[bool]{driver},
+	}
+}
+
+// nativeDetachedHost promotes a started Running with Detach and drives its
+// three pipes as tasks: stdout and stderr readers end their queues at EOF,
+// stdin serves write commands, and kill/stop and wait go to the detached
+// group through x.
+func nativeDetachedHost(r own exec.Running, x nativeExec, grace duration) nativeChildHost fails StartFailed {
+	let dr = r.Detach() catch {
+	case exec.Failed as f:
+		fail StartFailed{Reason: f.Reason}
+	}
+	let info = dr.Info()
+	let preOut = dr.BufferedStdout()
+	let preErr = dr.BufferedStderr()
+	let inOpt = dr.TakeStdin()
+	let outOpt = dr.TakeStdout()
+	let errOpt = dr.TakeStderr()
+	dr.Close()
+	let inP = match inOpt {
+	case option.Some{Value: p}:
+		p
+	case option.None:
+		fail StartFailed{Reason: "no stdin pipe"}
+	}
+	let outP = match outOpt {
+	case option.Some{Value: p}:
+		p
+	case option.None:
+		fail StartFailed{Reason: "no stdout pipe"}
+	}
+	let errP = match errOpt {
+	case option.Some{Value: p}:
+		p
+	case option.None:
+		fail StartFailed{Reason: "no stderr pipe"}
+	}
+	let outQ = queue.New[string](64)
+	let errQ = queue.New[string](64)
+	if preOut != "" {
+		outQ.Push(preOut) catch {
+		case queue.Closed:
+		}
+	}
+	if preErr != "" {
+		errQ.Push(preErr) catch {
+		case queue.Closed:
+		}
+	}
+	let outTask = nativePipeRead(outP, outQ)
+	let errTask = nativePipeRead(errP, errQ)
+	let cmds = queue.New[nativeWriteCmd](1)
+	let inTask = nativePipeWrite(inP, cmds)
+	nativeChildHost{
+		write: func(data string) bool {
+			let reply = queue.New[nativeWriteReply](1)
+			cmds.Push(nativeWriteCmd{Data: data, Close: false, Reply: reply}) catch {
+			case queue.Closed:
+				return false
+			}
+			let res = reply.Pop() catch {
+			case queue.Closed:
+				return false
+			}
+			res.Ok
+		},
+		closeStdin: func() {
+			let reply = queue.New[nativeWriteReply](1)
+			cmds.Push(nativeWriteCmd{Data: "", Close: true, Reply: reply}) catch {
+			case queue.Closed:
+				return
+			}
+			let _ = reply.Pop() catch {
+			case queue.Closed:
+				nativeWriteReply{Ok: false}
+			}
+		},
+		readOut: func() string {
+			outQ.Pop() catch {
+			case queue.Closed:
+				""
+			}
+		},
+		readErr: func() string {
+			errQ.Pop() catch {
+			case queue.Closed:
+				""
+			}
+		},
+		kill: func() { x.killDetached(info, 0s) },
+		stop: func() { x.killDetached(info, grace) },
+		reap: func() childStatus {
+			let (status, signal) = x.waitDetached(info)
+			childStatus{Pid: info.Pid, Status: status, Signal: signal, Stderr: "", KillFailed: false}
+		},
+		tasks: []task.Task[bool]{inTask, outTask, errTask},
+	}
+}
+
+// nativeSpawnReal starts one child through x: the environment entries the
+// start checks made, the command's directory and grace, with stdout and
+// stderr to the caller; exec's failures become StartFailed as Go's
+// processLookPath names them.
+func nativeSpawnReal(name string, cmdArgs []string, entries []string, dir string, grace duration, x nativeExec) nativeChildHost fails StartFailed {
+	let mut env = Map[string, string]{}
+	for kv in entries {
+		let at = strings.Index(kv, "=")
+		if at >= 0 {
+			env[kv.Slice(0, at)] = kv.Slice(at+1, kv.Len())
+		}
+	}
+	let cmd = exec.Command{Name: name, Args: cmdArgs, Env: env, Dir: dir, Stdin: "", Grace: grace}
+	let r = x.start(cmd, exec.Streams{Stdout: exec.ToCaller, Stderr: exec.ToCaller}) catch {
+	case exec.NotFound as nf:
+		fail StartFailed{Reason: nf.Name + ": executable not found"}
+	case exec.Denied as dn:
+		fail StartFailed{Reason: dn.Name + ": permission denied"}
+	case exec.Failed as fl:
+		fail StartFailed{Reason: fl.Reason}
+	}
+	if x.detached {
+		try nativeDetachedHost(r, x, grace)
+	} else {
+		nativeConfinedHost(r)
+	}
+}
+
+// nativeStartReal starts name through x with ProcessStart's checks and
+// environment (nativeStartProcVia): resolve keeps the name (exec's own
+// lookup finds it), wrapper names x's executable for a memory bound, and
+// spawn starts the command through exec's interactive start row.
+func nativeStartReal(name string, args []string, env Map[string, string], dir string, limitBytes int, grace duration, x nativeExec) nativeChildProcBody fails StartFailed {
+	let ops = nativeStartOps{
+		dirReason: func(_ string) string { "" },
+		lookPath:  func(n string, _ string, _ string) string fails StartFailed { n },
+		wrapper:   func() string fails StartFailed {
+			x.exe() catch {
+			case os.NoDir as e:
+				fail StartFailed{Reason: e.Message}
+			}
+		},
+		spawn: func(n string, cmdArgs []string, entries []string, d string, g duration) nativeChildHost fails StartFailed {
+			try nativeSpawnReal(n, cmdArgs, entries, d, g, x)
+		},
+	}
+	try nativeStartProcVia(name, args, env, dir, limitBytes, grace, ops)
+}
+
+// nativeStartProc is ProcessStart's native body: ProcessStart over a real
+// host, with Ambient's providers.
+func nativeStartProc(name string, args []string, env Map[string, string], dir string, limitBytes int, grace duration) nativeChildProcBody fails StartFailed needs os.Ambient {
+	let host = exec.NewHost()
+	let self = os.NewHost()
+	try nativeStartReal(name, args, env, dir, limitBytes, grace, nativeExec{
+		start: func(c exec.Command, s exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed {
+			try host.StartInteractive(c, s)
+		},
+		exe:          func() string fails os.NoDir { try os.Executable(self) },
+		detached:     true,
+		killDetached: func(d exec.Detached, g duration) {
+			host.Kill(d, g)
+		},
+		waitDetached: func(d exec.Detached) (int, int) {
+			let out = host.WaitDetached(d) catch {
+			case exec.Denied, exec.Unsupported:
+				return (1, 0)
+			}
+			match out {
+			case exec.Exited as ex:
+				(ex.Status, ex.Signal)
+			case exec.StillRunning:
+				(0, 0)
+			case exec.StatusUnavailable:
+				(1, 0)
+			}
+		},
+	})
+}
+
+// nativeChildResult is what reading a native child to its end gave.
+type nativeChildResult { lines []string, endOpen bool, wrote bool, status childStatus }
+
+// nativeDrainChild writes lines to p's stdin, closes it, reads stdout to
+// its end and waits for p.
+func nativeDrainChild(p nativeChildProcBody, lines []string) nativeChildResult {
+	let mut wrote = true
+	for line in lines {
+		if !p.writeLine(line) {
+			wrote = false
+		}
+	}
+	p.closeStdin()
+	let mut got = []string{}
+	for {
+		let l = p.readLine()
+		if !l.Open {
+			break
+		}
+		got = got.Append(l.Text)
+	}
+	let end = p.readLine()
+	let st = p.wait()
+	p.close()
+	nativeChildResult{lines: got, endOpen: end.Open, wrote: wrote, status: st}
+}
+
+// nativeHost is the test host the ChildLinesAndStatusAgreeWithGo case runs
+// under: its test host starts (Start) and own executable (Executable).
+// The named context nativeOnTest binds it with TestAmbient, so the law's
+// case runs with a real test host.
+type nativeHost {
+	nativeHostStart(c exec.Command, s exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed,
+	nativeHostExecutable() string fails os.NoDir,
+
+	// ChildLinesAndStatusAgreeWithGo: a child started with ProcessStart's
+	// native body gives what Go's binding gives: sh echoes the lines fed
+	// to its stdin and exits with the drawn status (kept below 128, the
+	// range a confined Running reports without a signal), the same lines,
+	// end of stream, wrote answer and ChildStatus (Pid above zero, status,
+	// signal, stderr, KillFailed) coming from both; and python3 asking for
+	// a 256 MiB bytearray under a 128 MiB memory bound reports MemoryError
+	// and exits 7 on both, with no output and no stderr, as the bound holds
+	// on each route.
+	law ChildLinesAndStatusAgreeWithGo(lines []string, status uint8) {
+		let env = Map[string, string]{"PATH": "/usr/bin:/bin"}
+		let code = int(status) % 126
+		let script = "while IFS= read -r line; do printf '%s\\n' \"$line\"; done; exit " + strconv.Itoa(code)
+		let args = []string{"-c", script}
+		let x = nativeExec{
+			start: func(c exec.Command, s exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed {
+				try nativeHostStart(c, s)
+			},
+			exe:          func() string fails os.NoDir { try nativeHostExecutable() },
+			detached:     false,
+			killDetached: func(_ exec.Detached, _ duration) {},
+			waitDetached: func(_ exec.Detached) (int, int) { (0, 0) },
+		}
+		let goP = hostStartProc("sh", args, env, "", 0, 0s) catch {
+		case StartFailed:
+			return false
+		}
+		let mut goWrote = true
+		for line in lines {
+			if !goP.WriteLine(line) {
+				goWrote = false
+			}
+		}
+		goP.CloseStdin()
+		let mut goLines = []string{}
+		for {
+			let l = goP.ReadLine()
+			if !l.Open {
+				break
+			}
+			goLines = goLines.Append(l.Text)
+		}
+		let goEndOpen = goP.ReadLine().Open
+		let goSt = goP.Wait()
+		goP.Close()
+		let np = nativeStartReal("sh", args, env, "", 0, 0s, x) catch {
+		case StartFailed:
+			return false
+		}
+		let nr = nativeDrainChild(np, lines)
+		let normal = goWrote == nr.wrote && nativeSame(goLines, nr.lines) &&
+			goEndOpen == nr.endOpen &&
+			goSt.Status == nr.status.Status && goSt.Signal == nr.status.Signal &&
+			goSt.Stderr == nr.status.Stderr && goSt.KillFailed == nr.status.KillFailed &&
+			goSt.Pid > 0 && nr.status.Pid > 0
+		if !normal {
+			return false
+		}
+		let memArgs = []string{"-c", "try:\n    bytearray(256*1024*1024)\nexcept MemoryError:\n    raise SystemExit(7)"}
+		let goM = hostStartProc("python3", memArgs, env, "", 134217728, 0s) catch {
+		case StartFailed:
+			return false
+		}
+		let mut goMLines = []string{}
+		for {
+			let l = goM.ReadLine()
+			if !l.Open {
+				break
+			}
+			goMLines = goMLines.Append(l.Text)
+		}
+		let goMEndOpen = goM.ReadLine().Open
+		let goMSt = goM.Wait()
+		goM.Close()
+		let nm = nativeStartReal("python3", memArgs, env, "", 134217728, 0s, x) catch {
+		case StartFailed:
+			return false
+		}
+		let nmr = nativeDrainChild(nm, []string{})
+		let memOK = nativeSame(goMLines, nmr.lines) && goMEndOpen == nmr.endOpen &&
+			goMLines.Len() == 0 && nmr.lines.Len() == 0 &&
+			goMSt.Status == 7 && nmr.status.Status == 7 &&
+			goMSt.Signal == nmr.status.Signal && goMSt.Stderr == "" && nmr.status.Stderr == "" &&
+			!goMSt.KillFailed && !nmr.status.KillFailed &&
+			goMSt.Pid > 0 && nmr.status.Pid > 0
+		memOK
+	},
+}
+
+// nativeTestHost is nativeHost over a test's confined host and the test
+// process's own executable.
+type nativeTestHost { h exec.Host, self os.Host } implements nativeHost
+
+func nativeHostStart(p nativeTestHost, c exec.Command, s exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed {
+	try p.h.StartInteractive(c, s)
+}
+
+func nativeHostExecutable(p nativeTestHost) string fails os.NoDir { try os.Executable(p.self) }
+
+// nativeOnTest is the context the nativeHost law runs under, with the
+// test runner's TestAmbient.
+let nativeOnTest = context needs os.TestAmbient { nativeHost: nativeTestHost{h: exec.NewTestHost(), self: os.NewTestHost()} }

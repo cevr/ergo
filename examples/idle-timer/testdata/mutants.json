@@ -23,6 +23,18 @@
       "killers": [
         "examples/idle-timer/display:law:DisplayRun"
       ]
+    },
+    {
+      "name": "idle-timer-policy-off-by-one-tick",
+      "origin": "wf10 MODEL-PLAYS-THE-CLOCK r1",
+      "file": "examples/idle-timer/display/policy.ergo",
+      "decl": "Standard",
+      "from": "\tPolicy{StartWait: 30s, ScreenWait: 60s, AssistFactor: 2, PromptFor: 10s, TapWindow: 600ms, AdminFor: 120s}",
+      "to": "\tPolicy{StartWait: 30s, ScreenWait: 60s, AssistFactor: 2, PromptFor: 10s, TapWindow: 600ms, AdminFor: 119999ms}",
+      "rule": "Standard's admin timeout is AdminFor (120s): a policy one tick short closes the admin screen at 119999ms, which IdlePolicyAgreesWithTimedModel catches one tick before the model's deadline.",
+      "killers": [
+        "examples/idle-timer/display:law:IdlePolicyAgreesWithTimedModel"
+      ]
     }
   ]
 }

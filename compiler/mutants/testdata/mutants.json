@@ -323,6 +323,19 @@
       "anchor": {
         "tests": ["compiler/cmd/ergo:law:MutantsCheckTouchedJudgesOnlyRowsOfChangedFiles"]
       }
+    },
+    {
+      "name": "mutants-report-unjudged-killer-skipped",
+      "origin": "wf10 MUTANTS-ERGO-JUDGES-EXAMPLES-KILLERS-BY-RECORDED-CASES",
+      "file": "compiler/mutants/report.ergo",
+      "decl": "JudgeEvaluation",
+      "from": "\tif strings.HasPrefix(ev.SkippedReason, \"unjudged:\") {\n",
+      "to": "\tif false {\n",
+      "rule": "a row whose killer says unjudged: is unjudged and fails the run (exit 1), never a skipped row that passes.",
+      "killers": ["compiler/cmd/ergo:law:MutantExamplesKillerRunsTheRecordedCases"],
+      "anchor": {
+        "tests": ["compiler/cmd/ergo:law:MutantExamplesKillerRunsTheRecordedCases"]
+      }
     }
   ]
 }

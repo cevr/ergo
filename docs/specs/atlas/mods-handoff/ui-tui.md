@@ -43,7 +43,7 @@ Sources: `mods: README.md` (§Prime, §Emphasis, §Background questions, §Queue
 ## 3. What we measured
 
 - **The TUI freezes from its own JS.** With 171 sessions in a tree, the TUI's main thread sat at 80 to 88% of a core, and the server at 13%. 62 to 93% of the TUI's time was in `drainMicrotasks` and 23 to 25% in Solid store proxies. Drawing and layout took 0.1 to 0.9%. Our subagent rows cost 3.1 to 5.1 ms per streamed token with 170 unloaded children, 44 ms with 100 messages each, and 92 ms with three consumers. (`mods: notes/perf-many-sessions.md`, measured on the workbox, Nov 6). Fix: a family's rows re-read only the child an event names (`2e6ee4bd`, Dec 14).
-- **Blank headers:** 59.9% of cells had no description over a week. After the derived header, 38.3% were still blank on Dec 15, because only timed cells got it (riffs, measured).
+- **Blank headers:** 59.9% of cells had no description over a week. After `ec4ab887`, 38.3% were still blank on Dec 15 because only timed cells got it; `c017ce0e` (Dec 15) attached `metadata.title` to untimed tool cells as well, cutting blank undescribed tool cells to 0.5% after install on Dec 16 (3,560 of 3,572 titled; narrow composer short forms `86328d5a` and dock-only scroll indicator `6c94ff0f` also landed).
 - **Focus key-to-paint:** 3.7 to 5.5 ms; the "slow" feel was a content shift (Atlas ui.md §2.14, measured).
 - **Leaf use:** `leaf_review_plan` was called once in the week to Dec 13 and `leaf_review_changes` never, so both were folded out of the catalog on Dec 13 (`05771f70`).
 
@@ -52,7 +52,7 @@ Sources: `mods: README.md` (§Prime, §Emphasis, §Background questions, §Queue
 - **Subagent questions as their own rows** were reverted to call rows and host notices (`665fb4b2`, Dec 12). Nine `fix(questions)` commits in one week went into holding a blocked ask across cuts and stops (`bac73223` … `9ef746d4`). Rule: a question's hold lives on the asker's call, not in the UI.
 - **Things the owner rejected**, recorded in the README and Atlas ui.md: a popup panel for the dock, a fill highlight on focus, a Queue section in the sidebar, and stale "waiting" rows. Atlas ui.md §2 lists the fixes.
 - **Plugin seams fell short.** Each new look needed a fork hook: 13 are listed as upstream issues in Atlas ui.md §3.1, and more came since (`session.message.notice`, an activity-row layout, the compaction fold). Prime's typecheck fails on a fork without the slot. Every upstream merge (4,993 commits on Dec 13 alone, fork log) risks those hooks.
-- **The Rust TUI probe**: the fork carries upstream's Rust client (`packages/cli-rs`), and our only commits there are parity fixtures and regenerated event lists (`300abf5f49`, `082309ce68`). No probe report was found in the sources. Why plugin seams fell short is inferred from the hook list above, not from a probe.
+- **The Rust TUI probe**: the fork carries upstream's Rust client (`packages/cli-rs`), and our only commits there are parity fixtures and regenerated event lists (`300abf5f49`, `082309ce68`). A probe was run on Dec 15; its result is in §7.1 (corrected Dec 16: the first delivery said no probe report was found).
 
 ## 5. Still open
 
@@ -75,3 +75,29 @@ Atlas document: `docs/specs/atlas/ui.md` (and spec.md §8, M12 `tui.ergo`).
   5. *Plan and diff review in an external reader* (Leaf), with the verdict delivered once across restarts.
   6. *Render cost bounded by the event*: a row re-derives only for the child an event names, and the TUI's reactive store must not run per streamed token over the whole family.
 - **Do not copy:** the fork slots and hooks (`session.composer.queued`, `session.message.compaction` and the rest), the opentui inline Markdown hook used for chips, and the per-plugin TUI load order. Atlas owns its renderer.
+
+## 7. Added Dec 16
+
+### 7.1 The Rust TUI probe: Prime does not fit the native client
+- **What happened.** We built the native client (`opencode-native`, the fork's Rust TUI) and tried to load our TUI plugin (Prime) into it.
+- **Evidence** (measured; the orchestrator's work record of Dec 15, which carries the probe's result; the probe's own report was not kept):
+  - `opencode-native` builds in 4 m 18 s.
+  - Prime fails at setup with `context.ui.layout is not a function`.
+  - With a shim for that call, only the dock, the composer's lines, the home footer and the keys show.
+  - The native client has no message or part slots and sends no hover events.
+  - Carrying all of Prime over was estimated at 5,000 to 9,000 lines (an estimate, not a count).
+- **Cause** (inferred): the native client offers a much smaller plugin surface than the TypeScript TUI. Everything Prime draws inside the transcript (unit rows, cell headers, notices) hangs on message and part slots it does not have.
+- **Rule for Atlas:** a UI that plugins extend needs slots for the transcript itself (per message and per part) and hover and pointer events from day one. A client that only offers chrome slots (dock, composer, footer) forces a rewrite of everything that draws work. (proposed)
+
+### 7.2 The transcript shows the work, never "cell" or "handle"
+- **The owner's rule** (Dec 16): the transcript shows what the agent did. It never shows the kernel's plumbing words, "cell" or "handle".
+- **What replaced them** (measured; unit `tui-shows-work-not-plumbing`, mods `29be1d35`, law `cmd/prime/prime-work-not-plumbing.sim.test.tsx`, red at the base, 3 pass at the head):
+  - A row reads "Ran code const x = 1" or "code calling read", not "a cell".
+  - An open kernel call with no tool call reads "code · <first line>".
+  - While a kernel call runs, the loader names the call in flight ("Running bun run build", "Writing code") instead of "Executing".
+  - A letter about settled background work reads as that work ("shell bun test finished") and counts "1 shell finished" or "N calls ended", never "N handles".
+  - The answer's "[still running, each a handle …]" line and "→ h_1" are no longer drawn.
+  - The timing notice reads "Code ran over the hour's bound".
+  - What the model reads is unchanged. Only the drawing changed.
+- **Still open:** a finished kernel call with no tool call counts as "1 tool" on the collapsed line. That line is drawn by the fork, so it needs a fork change (measured, same unit).
+- **Rule for Atlas:** the transcript's words name the work (the command, the file, the tool). The kernel's own nouns (cell, handle, continuation) stay in what the model reads and in the logs, never in what the owner sees. Atlas ui.md should state this as a rule on every row and notice. (proposed)

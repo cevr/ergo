@@ -38,8 +38,8 @@ func noLiveNets() unitrun.LiveNets needs os.Ambient {
 	unitrun.LiveNets{Nets: Map[string, unitrun.LiveNet]{}, Clock: time.NewHost()}
 }
 
-// liveNetsOf are the live gateways of the families keys has a key for, made now (a process may dial only from its start): each a Net that holds its key, which no turn reads.
-func liveNetsOf(keys credential.Keys) unitrun.LiveNets needs os.Ambient {
+// liveNetsOf are the live gateways of the families keys has a key for, made now (a process may dial only from its start): each a Net that holds its key, which no turn reads, its exchanges kept in the folder tap when it names one.
+func liveNetsOf(keys credential.Keys, tap string) unitrun.LiveNets needs os.Ambient {
 	let mut nets = Map[string, unitrun.LiveNet]{}
 	let key = keys.Get("opencode-go") catch {
 	case credential.KeysFailed:
@@ -56,7 +56,7 @@ func liveNetsOf(keys credential.Keys) unitrun.LiveNets needs os.Ambient {
 		case direct.DirectProviderError, http.InvalidClient, http.InvalidLimits:
 			return noLiveNets()
 		}
-		nets = nets.Put("opencode-go", unitrun.LiveNet{Net: net, Auth: auth})
+		nets = nets.Put("opencode-go", unitrun.LiveNet{Net: tapped(net, tap), Auth: auth})
 	case option.None:
 	}
 	unitrun.LiveNets{Nets: nets, Clock: time.NewHost()}

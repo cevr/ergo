@@ -416,6 +416,51 @@ func foreignRole(s mut store.Store, deps []Iface, foreign []Foreign, t dense.ID[
 	option.Some{Value: Role{..role, Members: members, Includes: includes}}
 }
 
+// RoleInDep reads the role of the foreign-table type t (its row at f of
+// foreign) out of a dependency's own roles at path, porting each member's
+// signature into s's pool. A package's typing deps hold a dependency
+// (the prelude's Closer, a reached package's operation type) that its
+// import interfaces do not, so ReadRole's foreignRole cannot read it;
+// the include of such a type stays unread until the typer asks again.
+// An instance's arguments stay as parameters: the caller projects them
+// as flattenRole does.
+func RoleInDep(s mut store.Store, deps []Iface, foreign []Foreign, ds store.Store, path string, lookup func(ref store.XRef) option.Option[DeclIdentity], sourceForeign []Foreign, roles []Role, t dense.ID[store.TKey], f int) option.Option[Role] {
+	if f < 0 || f >= foreign.Len() {
+		return option.None
+	}
+	let fe = foreign[f]
+	let args = store.OperandsOf(*s, t)
+	let mut at = -1
+	for i, role in roles {
+		if role.Name == fe.Name && role.Params.Len() == args.Len() {
+			at = i
+			break
+		}
+	}
+	if at < 0 {
+		return option.None
+	}
+	let role = roles[at]
+	let mut members = []RoleMember{}
+	for m in role.Members {
+		match Port(s, deps, foreign, ds, path, lookup, sourceForeign, m.Sig) {
+		case option.Some{Value: sig}:
+			members = members.Append(RoleMember{..m, Sig: sig})
+		case option.None:
+			return option.None
+		}
+	}
+	let mut includes = []dense.ID[store.TKey]{}
+	for inc in role.Includes {
+		match Port(s, deps, foreign, ds, path, lookup, sourceForeign, inc) {
+		case option.Some{Value: moved}:
+			includes = includes.Append(moved)
+		case option.None:
+		}
+	}
+	option.Some{Value: Role{..role, Members: members, Includes: includes}}
+}
+
 func appendLayout(s store.Store, layouts mut []store.ClaimLayout, typ dense.ID[store.TKey], count int) {
 	match (Nominal(s, typ), Positions(s, store.OperandsOf(s, typ), count)) {
 	case (option.Some{Value: op}, option.Some{Value: positions}):

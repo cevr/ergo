@@ -212,6 +212,36 @@
       "to": "\tTreeTargetPlan{Pattern: pattern, Selected: selected, Pass: true}\n",
       "rule": "A tree pattern that selects no package is not a PASS plan; the mutant always passes an empty selection.",
       "killers": ["compiler/testexec:law:ATreePatternWithNoPackageIsNotAPass"]
+    },
+    {
+      "name": "testexec-machine-trace-claims-proved",
+      "origin": "wf10 NATIVE-TEST-MACHINE-LAWS-RUN-TRACES-PAST-THE-BUDGET",
+      "file": "compiler/testexec/machinelaws.ergo",
+      "decl": "machinelawsRunTraces",
+      "from": "return machinelawsHeld(tr.Note+\"; 100 runs; not proved\", c)",
+      "to": "return machinelawsHeld(tr.Note+\"; 100 runs; proved\", c)",
+      "rule": "A never law whose search stopped at its budget and that held in the 100 generated runs is not proved: its line says so after the search's counters (types.md, Laws 13).",
+      "killers": ["compiler/testexec:law:MachineLawsPastTheBudgetRunTraces"]
+    },
+    {
+      "name": "testexec-machine-trace-ignores-seed",
+      "origin": "wf10 NATIVE-TEST-MACHINE-LAWS-RUN-TRACES-PAST-THE-BUDGET r2",
+      "file": "compiler/testexec/machinelaws.ergo",
+      "decl": "machinelawsRunTraces",
+      "from": "let mut r = eval.NewGenStream(seed, c.Name, uint64(0))",
+      "to": "let mut r = eval.NewGenStream(uint64(1), c.Name, uint64(0))",
+      "rule": "A machine law's generated runs draw from the run's seed and the law's name, as stage 0's do, so --seed N draws what stage 0 draws at N.",
+      "killers": ["compiler/testexec:law:MachineLawsPastTheBudgetRunTraces"]
+    },
+    {
+      "name": "testexec-machine-live-drops-fairness",
+      "origin": "wf10 NATIVE-TEST-DECIDES-LIVENESS-LAWS",
+      "file": "compiler/testexec/machinelaws.ergo",
+      "decl": "machinelawsDecide",
+      "from": "if strength == \"strong\" { explore.Strong } else { explore.Weak }",
+      "to": "if strength == \"\" { explore.Strong } else { explore.Unfair }",
+      "rule": "A machine's declared fair weak or fair strong signal is passed to Leadsto as weak or strong; a fairness it drops reads every fair signal as unfair, so a liveness law that holds only under fairness is refuted by an unfair stutter lasso.",
+      "killers": ["compiler/testexec:law:LivenessVerdictsAgreeWithLeadsto"]
     }
   ]
 }

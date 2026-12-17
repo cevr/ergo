@@ -2449,6 +2449,18 @@
       "killers": [
         "compiler/nb2/emit:law:EmitSlotsAndFloat32DescEncodeCleanly"
       ]
+    },
+    {
+      "name": "emit-target-of-drops-darwin-arm64",
+      "origin": "wf10 W1215M NB2-EMIT-TARGET-OF-NAMES-DARWIN-ARM64 r1",
+      "file": "compiler/nb2/emit/target.ergo",
+      "decl": "TargetOf",
+      "from": "\t\treturn option.Some[Target]{Value: DarwinArm64}\n",
+      "to": "\t\treturn option.None\n",
+      "rule": "TargetOf names darwin/arm64 as DarwinArm64: ergo build on an Apple arm64 Mac takes the Mach-O route, never a refusal.",
+      "killers": [
+        "compiler/nb2/emit:law:TargetOfNamesTheThreePlatforms"
+      ]
     }
   ]
 }

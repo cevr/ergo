@@ -278,7 +278,7 @@ func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 	}
 	let storePath = if parsed.HasStoreFlag { parsed.StorePath } else { try defaultDBPath(process) }
 	let keys = keysOf(storePath)
-	let unitHost = units.OnHost{Files: fs.NewHost(), Run: exec.NewHost().InheritEnv(unitEnv(process.Environ())), Now: nowFn, Lanework: lanework, Lanes: lanes, Nets: liveNetsOf(keys), Keys: keys, OpenCode: opencode.At(fs.NewHost(), opencode.DBPath(process.Environ())), Bell: units.Bell()}
+	let unitHost = units.OnHost{Files: fs.NewHost(), Run: exec.NewHost().InheritEnv(unitEnv(process.Environ())), Now: nowFn, Lanework: lanework, Lanes: lanes, Nets: liveNetsOf(keys, tapDirOf(process)), Keys: keys, OpenCode: opencode.At(fs.NewHost(), opencode.DBPath(process.Environ())), Bell: units.Bell()}
 	let srv = serve.AtlasServer{..plain, Service: api.WithUnits(plain.Service, unitHost)}
 
 	let env = Env{Process: process, Parsed: parsed, Store: store, Srv: srv, Now: nowFn}

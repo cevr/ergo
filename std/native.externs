@@ -172,8 +172,6 @@ github.com/cevr/ergo/runtime/v1.OSCacheDir	os	cacheDirBody
 github.com/cevr/ergo/runtime/v1.OSConfigDir	os	configDirBody
 github.com/cevr/ergo/runtime/v1.OSExecutable	os	executableBody
 os.Getwd	os	getwdHost
-github.com/cevr/ergo/runtime/v1/hostfs.Statfs	os/host	statfsBody
-github.com/cevr/ergo/runtime/v1/hostfs.Getfsstat	os/host	getfsstatBody
 github.com/cevr/ergo/runtime/v1.TimeTruncate	time	truncateBody
 github.com/cevr/ergo/runtime/v1.TimeRound	time	roundBody
 github.com/cevr/ergo/runtime/v1.TimeFormat	time	formatBody
@@ -554,6 +552,7 @@ syscall.Write	c	ergo_exec_pipe_sys_write	int,[]uint8	int
 github.com/cevr/ergo/runtime/v1.TaskLimitSteps	c	ergo_task_limit_steps	int	
 github.com/cevr/ergo/runtime/v1.PaceReading	c	ergo_alloc_reading		int64
 github.com/cevr/ergo/runtime/v1.PaceGiveBack	c	ergo_alloc_give_back		
+github.com/cevr/ergo/runtime/v1.PaceAtEdgesStart	pace	atedgesSetupNothing
 github.com/cevr/ergo/runtime/v1.TasksNewSupervisedSet	supervise	supervisedBody
 # std/actor's Actor is a native handle over compiler/nativert/actor.c
 # (docs/specs/native-backend/actor-rows.md rows 2, 2a, 2d and 3): its
@@ -570,6 +569,8 @@ github.com/cevr/ergo/runtime/v1/exec.PTY	exec	ptyBody
 github.com/cevr/ergo/runtime/v1/exec.ExecStartWithPTY	exec	ptynativeStartWithPTYBody
 github.com/cevr/ergo/runtime/v1/exec.ExecSpawnWithPTY	exec	ptynativeSpawnWithPTYBody
 github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYStart	c	ergo_exec_spawn_pty	int,string,int64,string	h,int,int
+github.com/cevr/ergo/runtime/v1/process.ProcessStart	process	nativeStartProc
+github.com/cevr/ergo/runtime/v1/process.ChildProc	process	nativeChildProcBody
 github.com/cevr/ergo/runtime/v1.FSHostShmRawCreate	c	ergo_shm_create	int	h
 github.com/cevr/ergo/runtime/v1.FSHostShmRaw	t	mapped
 github.com/cevr/ergo/runtime/v1.FSHostShmRaw.Resize	c	ergo_shm_resize	h,int	int
@@ -579,3 +580,16 @@ github.com/cevr/ergo/runtime/v1.FSHostShmRaw.Close	c	ergo_shm_close	h
 github.com/cevr/ergo/runtime/v1.FSHostShmCloseFD	c	ergo_net_close	int	int
 github.com/cevr/ergo/runtime/v1.FSHostShm	fs	shmBody
 github.com/cevr/ergo/runtime/v1.FSHostShmCreate	fs	shmCreateHost
+github.com/cevr/ergo/runtime/v1.GroupArgs	t	slots
+github.com/cevr/ergo/runtime/v1.NewUIArgs	c	ergo_slots_new		h
+github.com/cevr/ergo/runtime/v1.UIArgsPut	c	ergo_slots_put	h,desc,A	int
+github.com/cevr/ergo/runtime/v1.UIArgsSame	c	ergo_slots_same	h,desc,int,A	bool
+github.com/cevr/ergo/runtime/v1.UIArgsSet	c	ergo_slots_set	h,desc,int,A	
+github.com/cevr/ergo/runtime/v1.UIArgsPutAny	c	ergo_slots_put	h,desc,A	int
+github.com/cevr/ergo/runtime/v1.UIArgsSetAny	c	ergo_slots_set	h,desc,int,A	
+github.com/cevr/ergo/runtime/v1.UIArgsHas	c	ergo_slots_has	h,desc,int	bool
+github.com/cevr/ergo/runtime/v1.UIArgsAt	c	ergo_slots_at	h,desc,int	A
+github.com/cevr/ergo/runtime/v1.UIArgsFree	c	ergo_slots_free	h,int	
+github.com/cevr/ergo/runtime/v1.UIArgsHeld	c	ergo_slots_held	h	int
+github.com/cevr/ergo/runtime/v1.UITraced	c	ergo_ui_traced		bool
+github.com/cevr/ergo/runtime/v1.UITraceStep	c	ergo_ui_trace_step	string	
