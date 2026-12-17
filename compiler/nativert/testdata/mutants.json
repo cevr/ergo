@@ -295,7 +295,7 @@
       "from": "    for (char **e = g_envp; *e != NULL; e++) {\n        const char *a = *e;\n        int64_t i = 0;\n        while (i < n && a[i] != '\\0' && a[i] != '=' && (uint8_t)a[i] == name[i]) {\n            i++;\n        }\n        if (i == n && a[i] == '=') {\n            return a + n + 1;\n        }\n    }\n    return NULL;\n",
       "to": "    const char *last = NULL;\n    for (char **e = g_envp; *e != NULL; e++) {\n        const char *a = *e;\n        int64_t i = 0;\n        while (i < n && a[i] != '\\0' && a[i] != '=' && (uint8_t)a[i] == name[i]) {\n            i++;\n        }\n        if (i == n && a[i] == '=') {\n            last = a + n + 1;\n        }\n    }\n    return last;\n",
       "rule": "A name set twice in the environment reads its first entry, as Go's syscall copyenv and Getenv.",
-      "killers": ["internal/selfhostcheck:TestNativeHostPrimitivesAgreeWithGo"]
+      "killers": ["compiler/nativert:law:hostEnvIOSuite.HostEnvFirstEntryAndStdinReadBound"]
     },
     {
       "name": "host-read-dir-not-directory",
@@ -364,7 +364,7 @@
       "from": "            int64_t n = held < max ? held : max;\n",
       "to": "            int64_t n = held;\n",
       "rule": "Read gives at most max bytes of what the buffer holds, as Go's IORead (stdin-read's bound).",
-      "killers": ["internal/selfhostcheck:TestNativeHostPrimitivesAgreeWithGo"]
+      "killers": ["compiler/nativert:law:hostEnvIOSuite.HostEnvFirstEntryAndStdinReadBound"]
     },
     {
       "name": "map-put-existing-appends",

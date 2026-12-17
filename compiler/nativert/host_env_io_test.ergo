@@ -1,0 +1,288 @@
+import embed
+import exec
+import fs
+import hex
+import option
+import os
+import rand
+import strconv
+import strings
+import sync
+
+let hostTestC = embed.File[string]("host_test.c")
+
+let compiledHostBin = sync.NewRef[option.Option[string]](option.None)
+
+type hostDriverResult {
+	Err    string,
+	Status int,
+	Stdout string,
+	Stderr string,
+}
+
+func isHostRuntimeSource(name string) bool {
+		name == "ergo_sys.c" ||
+		name == "ergo_thread.c" ||
+		name == "ergo_alloc.c" ||
+		name == "ergo_rc.c" ||
+		name == "ergo_rc_alloc.c" ||
+		name == "ergo_io.c" ||
+		name == "ergo_sys_fs.c" ||
+		name == "ergo_fs.c" ||
+		name == "ergo_os.c" ||
+		name == "ergo_exec.c" ||
+		name == "ergo_queue.c" ||
+		name == "ergo_desc.c" ||
+		name == "ergo_task.c" ||
+		name == "ergo_ref.c" ||
+		name == "ergo_map.c" ||
+		name == "ergo_std.c"
+}
+
+func compileOrWriteHostBin() string fails fs.NotFound | fs.Denied | fs.Failed | exec.NotFound | exec.Denied | exec.Failed needs fs.Files | fs.Writes | exec.Runner {
+	match compiledHostBin.Get() {
+	case option.Some[string] as bin:
+		try fs.Writes.WriteFileMode("host_test_bin", bin.Value, fs.Mode{Owner: fs.ReadWriteExecute, Group: fs.NoAccess, Other: fs.NoAccess})
+		return ""
+	case option.None:
+	}
+	for h in Headers() {
+		try fs.Writes.WriteFile(h.Name, h.Bytes.Text())
+	}
+	try fs.Writes.WriteFile("host_test.c", hostTestC)
+	let mut srcs = []string{}
+	for s in Freestanding() {
+		if isHostRuntimeSource(s.Name) {
+			try fs.Writes.WriteFile(s.Name, s.Bytes.Text())
+			srcs = srcs.Append(s.Name)
+		}
+	}
+	if srcs.Len() != 16 {
+		return "expected 16 host runtime sources, got \(srcs.Len())"
+	}
+	let args = []string{"-std=c11", "-Wall", "-Wextra", "-Werror", "-O2", "-o", "host_test_bin"}.Concat(srcs).Append("host_test.c")
+	let r = try exec.Runner.Run(exec.New("/usr/bin/cc", args).WithEnv("PATH", "/usr/bin:/bin"))
+	if r.Status != 0 {
+		return "cc host_test.c status \(r.Status): \(r.Stderr)"
+	}
+	let bin = try fs.Files.ReadFile("host_test_bin")
+	compiledHostBin.Set(option.Some[string]{Value: bin})
+	""
+}
+
+func checkEnvironFirstWins(out string) string {
+	let lines = strings.Split(strings.TrimSuffix(out, "\n"), "\n")
+	if lines.Len() < 1 {
+		return "empty environ output"
+	}
+	let count = strconv.Atoi(lines[0]) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return "bad environ count \(lines[0])"
+	}
+	if count != lines.Len()-1 {
+		return "environ count \(count) != \(lines.Len() - 1) entries"
+	}
+	let mut first = Map[string, string]{}
+	for i in 1..lines.Len() {
+		let line = lines[i]
+		let colon = strings.IndexByte(line, byte(58))
+		if colon <= 0 {
+			return "bad environ line \(line)"
+		}
+		let entryLen = strconv.Atoi(line[0:colon]) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			return "bad environ entry length in \(line)"
+		}
+		let entry = line[colon+1 : line.Len()]
+		if entryLen != entry.Len() {
+			return "environ entry length \(entryLen) != \(entry.Len())"
+		}
+		let eq = strings.IndexByte(entry, byte(61))
+		if eq > 0 {
+			let key = entry[0:eq]
+			let val = entry[eq+1 : entry.Len()]
+			match first.Get(key) {
+			case option.None:
+				first[key] = val
+			case option.Some[string]:
+			}
+		}
+	}
+	if first.Get("A") != (option.Some[string]{Value: "1"}) {
+		return "environ first-wins for A failed"
+	}
+	if first.Get("B") != (option.Some[string]{Value: ""}) {
+		return "environ first-wins for B failed"
+	}
+	if first.Get("C") != (option.Some[string]{Value: "=x"}) {
+		return "environ first-wins for C failed"
+	}
+	""
+}
+
+func checkStdinReadChunks(out string, want string, bound int) string {
+	let mut at = 0
+	let mut pos = 0
+	let mut sawEnd = false
+	for at < out.Len() {
+		if sawEnd {
+			return "trailing output after empty end chunk"
+		}
+		if at+4 > out.Len() || out[at:at+4] != "T 0 " {
+			return "missing T 0 header at offset \(at)"
+		}
+		at = at + 4
+		let mut n = 0
+		let mut digits = 0
+		for at < out.Len() && out[at] >= byte(48) && out[at] <= byte(57) {
+			n = n*10 + int(out[at]-byte(48))
+			digits = digits + 1
+			at = at + 1
+		}
+		if digits == 0 || at >= out.Len() || out[at] != byte(58) {
+			return "bad chunk length prefix at offset \(at)"
+		}
+		if n < 0 || n > bound {
+			return "chunk length \(n) exceeds bound \(bound)"
+		}
+		let start = at + 1
+		let finish = start + n
+		if finish >= out.Len() || out[finish] != byte(10) {
+			return "truncated chunk or missing newline at offset \(start)"
+		}
+		if n == 0 {
+			sawEnd = true
+		} else {
+			if pos+n > want.Len() || out[start:finish] != want[pos:pos+n] {
+				return "chunk mismatch at input offset \(pos)"
+			}
+			pos = pos + n
+		}
+		at = finish + 1
+	}
+	if !sawEnd {
+		return "missing empty end chunk"
+	}
+	if pos != want.Len() {
+		return "joined length \(pos) != want length \(want.Len())"
+	}
+	""
+}
+
+// hostEnvIOSuite runs host_test.c laws for environment lookup order and
+// bounded stdin chunk reads under onHostEnvIO.
+type hostEnvIOSuite {
+	IsActive() bool,
+	CompileErr() string,
+	RunDriver(args []string, stdin string) hostDriverResult,
+
+	// HostEnvFirstEntryAndStdinReadBound compiles C because the host
+	// primitives make direct Linux system calls (ergo_thread.c,
+	// ergo_os.c). It builds host_test.c with the host runtime C sources
+	// once per suite run via /usr/bin/cc -std=c11 -Wall -Wextra -Werror -O2
+	// and runs host_test_bin under /usr/bin/prlimit --as=268435456 waiting
+	// for process exit: (a) duplicate environment entries return the first
+	// entry for get, has, and environ; (b) stdin-read with max in {1, 3,
+	// 65536, 0} over empty, 1-byte, multi-line (with and without trailing
+	// LF), and 1 MiB seeded inputs emits chunks <= bound joining to input.
+	// Kills host-env-last-wins and nativert-io-read-chunk-unbounded.
+	law HostEnvFirstEntryAndStdinReadBound(seed int) {
+		if !IsActive() {
+			return true
+		}
+		let plat = os.Current()
+		if plat.OS != "linux" || (plat.Arch != "amd64" && plat.Arch != "arm64") {
+			return true
+		}
+		assert CompileErr() == ""
+
+		let nul = strings.FromByte(byte(0))
+		let rawEnv = "A=1" + nul + "B=" + nul + "A=2" + nul + "C==x"
+		let rawHex = hex.Encode(rawEnv)
+
+		let rGetA = RunDriver([]string{"get", rawHex, hex.Encode("A")}, "")
+		assert rGetA.Err == "" && rGetA.Status == 0 && rGetA.Stdout == "1:1\n"
+		let rGetB = RunDriver([]string{"get", rawHex, hex.Encode("B")}, "")
+		assert rGetB.Err == "" && rGetB.Status == 0 && rGetB.Stdout == "0:\n"
+		let rGetC = RunDriver([]string{"get", rawHex, hex.Encode("C")}, "")
+		assert rGetC.Err == "" && rGetC.Status == 0 && rGetC.Stdout == "2:=x\n"
+		let rGetMissing = RunDriver([]string{"get", rawHex, hex.Encode("missing")}, "")
+		assert rGetMissing.Err == "" && rGetMissing.Status == 0 && rGetMissing.Stdout == "0:\n"
+
+		let rHasA = RunDriver([]string{"has", rawHex, hex.Encode("A")}, "")
+		assert rHasA.Err == "" && rHasA.Status == 0 && rHasA.Stdout == "1\n"
+		let rHasB = RunDriver([]string{"has", rawHex, hex.Encode("B")}, "")
+		assert rHasB.Err == "" && rHasB.Status == 0 && rHasB.Stdout == "1\n"
+		let rHasMissing = RunDriver([]string{"has", rawHex, hex.Encode("missing")}, "")
+		assert rHasMissing.Err == "" && rHasMissing.Status == 0 && rHasMissing.Stdout == "0\n"
+
+		let sVal1 = "v1_\(seed)"
+		let sVal2 = "v2_\(seed)"
+		let sEnvHex = hex.Encode("S=" + sVal1 + nul + "S=" + sVal2)
+		let rGetS = RunDriver([]string{"get", sEnvHex, hex.Encode("S")}, "")
+		assert rGetS.Err == "" && rGetS.Status == 0 && rGetS.Stdout == "\(sVal1.Len()):\(sVal1)\n"
+
+		let rEnv = RunDriver([]string{"environ", rawHex}, "")
+		assert rEnv.Err == "" && rEnv.Status == 0
+		assert rEnv.Stdout == "4\n3:A=1\n2:B=\n3:A=2\n4:C==x\n"
+		assert checkEnvironFirstWins(rEnv.Stdout) == ""
+
+		let uSeed = if seed < 0 { uint64(-(seed+1))*uint64(2) + uint64(1) } else { uint64(seed) * uint64(2) }
+		let big = rand.NewSeededSecure(uSeed).Bytes(1048576)
+		let inputs = []string{"", "x", "a\nb", "a\nb\n", big}
+		let maxes = []int{1, 3, 65536, 0}
+		for inText in inputs {
+			for max in maxes {
+				let bound = if max <= 0 { 65536 } else { max }
+				let rRead = RunDriver([]string{"stdin-read", strconv.Itoa(max)}, inText)
+				assert rRead.Err == "" && rRead.Status == 0
+				assert checkStdinReadChunks(rRead.Stdout, inText, bound) == ""
+			}
+		}
+		true
+	},
+}
+
+type hostEnvIOProvider {
+	valid      bool,
+	compileErr string,
+	runner     exec.Host,
+	self       os.Host,
+} implements hostEnvIOSuite
+
+func IsActive(h hostEnvIOProvider) bool { h.valid }
+
+func CompileErr(h hostEnvIOProvider) string { h.compileErr }
+
+func RunDriver(h hostEnvIOProvider, args []string, stdin string) hostDriverResult {
+	let dir = with context { os.Self: h.self } {
+		os.Self.HomeDir() catch {
+		case os.NoDir:
+			return hostDriverResult{Err: "no home dir", Status: -1, Stdout: "", Stderr: ""}
+		}
+	}
+	let fullArgs = []string{"--as=268435456", "--", dir + "/host_test_bin"}.Concat(args)
+	let r = with context { exec.Runner: h.runner } {
+		exec.Runner.Run(exec.New("/usr/bin/prlimit", fullArgs).WithEnv("PATH", "/usr/bin:/bin").WithStdin(stdin)) catch {
+		case exec.NotFound | exec.Denied | exec.Failed:
+			return hostDriverResult{Err: "prlimit host_test_bin failed", Status: -1, Stdout: "", Stderr: ""}
+		}
+	}
+	hostDriverResult{Err: "", Status: r.Status, Stdout: r.Stdout, Stderr: r.Stderr}
+}
+
+func makeHostEnvIOProvider(files fs.Host, writes fs.Host, runner exec.Host, self os.Host) hostEnvIOProvider {
+	let err = with context { fs.Files: files, fs.Writes: writes, exec.Runner: runner } {
+		compileOrWriteHostBin() catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			"fs error preparing host_test_bin"
+		case exec.NotFound | exec.Denied | exec.Failed:
+			"cc error preparing host_test_bin"
+		}
+	}
+	hostEnvIOProvider{valid: true, compileErr: err, runner: runner, self: self}
+}
+
+let onHostEnvIO = context needs os.TestAmbient {
+	hostEnvIOSuite: makeHostEnvIOProvider(fs.NewTestHost(), fs.NewTestHost(), exec.NewTestHost(), os.NewTestHost()),
+}
