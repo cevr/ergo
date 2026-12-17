@@ -1,13 +1,26 @@
+import compiler/check/load
+import compiler/check/store
+import compiler/check/types
 import compiler/cmd/ergo/stdroot
 import compiler/driver
+import compiler/nativert
 import compiler/nb2/backend
+import compiler/nb2/emit
+import compiler/nb2/fromcheck
+import compiler/nb2/mir
+import compiler/nb2/rc
+import compiler/objfmt
+import compiler/syntax
 import compiler/testexec
+import compiler/tsffi
+import dense
 import exec
 import filepath
 import fs
 import fstest
 import io
 import option
+import os
 import slices
 import strconv
 import strings
@@ -17,6 +30,8 @@ type BuildOptions {
 	Path     string,
 	Output   string,
 	Lib      bool,
+	Shared   bool,
+	Ts       bool,
 	Locked   bool,
 	Debug    bool,
 	Release  bool,
@@ -49,6 +64,8 @@ func ParseBuildOptions(args []string) BuildOptions fails FlagError {
 		Path:     "",
 		Output:   "",
 		Lib:      false,
+		Shared:   false,
+		Ts:       false,
 		Locked:   false,
 		Debug:    false,
 		Release:  false,
@@ -83,6 +100,16 @@ func ParseBuildOptions(args []string) BuildOptions fails FlagError {
 			}
 			if arg == "--lib" {
 				opts.Lib = true
+				i = i + 1
+				continue
+			}
+			if arg == "--shared" {
+				opts.Shared = true
+				i = i + 1
+				continue
+			}
+			if arg == "--ts" {
+				opts.Ts = true
 				i = i + 1
 				continue
 			}
@@ -143,6 +170,12 @@ func ParseBuildOptions(args []string) BuildOptions fails FlagError {
 		}
 		opts.Path = arg
 		i = i + 1
+	}
+	if opts.Shared && !opts.Lib {
+		return FlagError{Code: 2, Message: "ergo build: --shared requires --lib"}
+	}
+	if opts.Ts && !(opts.Lib && opts.Shared) {
+		return FlagError{Code: 2, Message: "ergo build: --ts requires --lib --shared"}
 	}
 	opts
 }
@@ -241,6 +274,251 @@ func writeEmittedFiles(rootDir string, files []testexec.EmittedFile) fails fs.No
 		}
 		try fs.Writes.WriteFile(fullPath, ef.Content)
 	}
+}
+
+type buildCmdTsFailure { Message string }
+
+type buildCmdShared {
+	TargetName string,
+	Shared     []byte,
+	Header     string,
+	Names      []string,
+}
+
+type buildCmdSharedRefused { Why string }
+
+func buildCmdSharedExported(name string) bool {
+	if name.Len() == 0 {
+		return false
+	}
+	name[0] >= byte(65) && name[0] <= byte(90)
+}
+
+func buildCmdSharedName(fn string, exported []string) string {
+	for nm in exported {
+		if fn == nm || strings.HasSuffix(fn, "."+nm) {
+			return nm
+		}
+	}
+	""
+}
+
+func buildCmdSharedInit() []byte fails buildCmdSharedRefused {
+	let mut o = objfmt.NewObject(objfmt.ArchX86_64)
+	let mut a = objfmt.NewAmd64Asm()
+	a.Prologue(uint32(0))
+	a.Epilogue(uint32(0))
+	let _ = objfmt.EmitAmd64Func(&o, "ergo_shared_init", objfmt.BindLocal, &a) catch {
+	case objfmt.UndefinedLabel:
+		fail buildCmdSharedRefused{Why: "shared init: an undefined label"}
+	}
+	objfmt.WriteELF64(o) catch {
+	case objfmt.ObjError as e:
+		fail buildCmdSharedRefused{Why: "shared init: " + e.Reason}
+	}
+}
+
+func buildCmdSharedStub() []byte fails buildCmdSharedRefused {
+	let mut o = objfmt.NewObject(objfmt.ArchX86_64)
+	let mut a = objfmt.NewAmd64Asm()
+	a.Prologue(uint32(0))
+	a.MovImm64(objfmt.X64Rax, uint64(0))
+	a.Epilogue(uint32(0))
+	let _ = objfmt.EmitAmd64Func(&o, "ergo_tb_all", objfmt.BindGlobal, &a) catch {
+	case objfmt.UndefinedLabel:
+		fail buildCmdSharedRefused{Why: "shared stub: an undefined label"}
+	}
+	objfmt.WriteELF64(o) catch {
+	case objfmt.ObjError as e:
+		fail buildCmdSharedRefused{Why: "shared stub: " + e.Reason}
+	}
+}
+
+func buildCmdSharedRuntime() [][]byte {
+	let all = nativert.PrebuiltLinuxAmd64()
+	[][]byte{all[0], all[4], all[5], all[6], all[7]}
+}
+
+func buildCmdSharedLibrary(prog load.Program, root string, externs string, targetName string) buildCmdShared fails buildCmdSharedRefused {
+	let mut at = -1
+	for i, d in prog.Loaded {
+		if d.Path == root {
+			at = i
+		}
+	}
+	if at < 0 {
+		fail buildCmdSharedRefused{Why: backend.FormatRefusal(backend.Refusal{Func: root, Stage: "lower", Node: "package", Lane: "CORE", Why: "package " + root + " is not loaded"})}
+	}
+	let d = prog.Loaded[at]
+	let mut exported = []string{}
+	let mut entry = ""
+	for f in d.K.Fns {
+		let name = syntax.NameText(d.K.Parsed[f.File], f.Name)
+		if buildCmdSharedExported(name) {
+			if entry == "" {
+				entry = name
+			}
+			exported = exported.Append(name)
+		}
+	}
+	if entry == "" {
+		fail buildCmdSharedRefused{Why: backend.FormatRefusal(backend.Refusal{Func: root, Stage: "lower", Node: "entry", Lane: "CORE", Why: "no exported func in " + root})}
+	}
+	let rows = if externs != "" {
+		fromcheck.Rows(externs) catch {
+		case fromcheck.Refused as r:
+			let s = backend.Gap(prog)
+			let top = backend.Refusal{Func: root + "." + entry, Stage: "lower", Node: backend.NodeOfLower(r.Why), Lane: backend.LaneOfLower(r.Why), Why: r.Why}
+			fail buildCmdSharedRefused{Why: backend.FormatRefusalList([]backend.Refusal{top}, s)}
+		}
+	} else {
+		[]nativert.Row{}
+	}
+	let mp = fromcheck.Program(prog, root, entry, rows) catch {
+	case fromcheck.Refused as r:
+		let s = backend.GapWithExterns(prog, externs)
+		let top = backend.Refusal{Func: root + "." + entry, Stage: "lower", Node: backend.NodeOfLower(r.Why), Lane: backend.LaneOfLower(r.Why), Why: r.Why}
+		fail buildCmdSharedRefused{Why: backend.FormatRefusalList([]backend.Refusal{top}, s)}
+	}
+	let layoutErrs = mir.ProgramLayoutErrs(mp)
+	if layoutErrs.Len() > 0 {
+		let mut lines = []string{}
+		for err in layoutErrs {
+			let rf = backend.Refusal{Func: root + "." + entry, Stage: "emit", Node: "layout", Lane: backend.LaneOfEmit("layout", err), Why: err}
+			lines = lines.Append(backend.FormatRefusal(rf))
+		}
+		lines = lines.Append("nb2 refused " + strconv.Itoa(layoutErrs.Len()) + " construct(s)")
+		fail buildCmdSharedRefused{Why: strings.Join(lines, "\n")}
+	}
+	let counted = rc.Insert(mp)
+	let progObj = emit.ObjectRC(counted, false) catch {
+	case emit.NotEmitted as n:
+		fail buildCmdSharedRefused{Why: n.Op + ": " + n.Why}
+	}
+	let mut names = []string{}
+	let mut syms = []string{}
+	for fi in 0..counted.Funcs.Len() {
+		let fn = counted.Funcs[fi].Name
+		let cname = buildCmdSharedName(fn, exported)
+		if cname != "" {
+			names = names.Append(cname)
+			syms = syms.Append("nb2." + strconv.Itoa(fi) + "." + fn)
+		}
+	}
+	let initRaw = try buildCmdSharedInit()
+	let startRaw = objfmt.WriteELF64(objfmt.DevStartX64("main")) catch {
+	case objfmt.ObjError as e:
+		fail buildCmdSharedRefused{Why: "shared start: " + e.Reason}
+	}
+	let stubRaw = try buildCmdSharedStub()
+	let mut objs = [][]byte{startRaw, initRaw, progObj, stubRaw}
+	for ro in buildCmdSharedRuntime() {
+		objs = objs.Append(ro)
+	}
+	let linked = objfmt.LinkSharedObject(objfmt.LinkELF64Shared, objs, "ergo_shared_init", "lib"+targetName+".so", names, syms) catch {
+	case objfmt.NotLinked as n:
+		fail buildCmdSharedRefused{Why: n.Op + ": " + n.Reason}
+	}
+	let mut header = "// Code generated by ergo build --lib --shared. DO NOT EDIT.\n#ifndef ERGO_" + strings.ToUpper(targetName) + "_H\n#define ERGO_" + strings.ToUpper(targetName) + "_H\n\n"
+	for nm in names {
+		header = header + "long " + nm + "();\n"
+	}
+	header = header + "\n#endif\n"
+	buildCmdShared{TargetName: targetName, Shared: linked.Image, Header: header, Names: names}
+}
+
+func buildCmdTsType(c mut tsffi.Contract, s store.Store, t dense.ID[store.TKey]) (uint32, bool) {
+	let kind = store.KindOfType(s, t)
+	if kind == store.KBasic {
+		let name = types.BasicName(store.ArgOf(s, t))
+		if name == "bool" {
+			return (tsffi.BoolID, true)
+		}
+		if name == "string" {
+			return (tsffi.StringID, true)
+		}
+		if name == "int" || name == "int64" || name == "duration" {
+			return (tsffi.Int64ID, true)
+		}
+		if name == "int32" {
+			return (tsffi.Int32ID, true)
+		}
+		if name == "uint32" {
+			return (tsffi.Uint32ID, true)
+		}
+		if name == "uint" || name == "uint64" || name == "uintptr" {
+			return (tsffi.Uint64ID, true)
+		}
+		if name == "float64" {
+			return (tsffi.Float64ID, true)
+		}
+		return (0, false)
+	}
+	if kind == store.KSlice {
+		let ops = store.OperandsOf(s, t)
+		if ops.Len() == 1 {
+			let elem = ops[0]
+			if store.KindOfType(s, elem) == store.KBasic && types.BasicName(store.ArgOf(s, elem)) == "uint8" {
+				return (tsffi.BytesID, true)
+			}
+			let (e, ok) = buildCmdTsType(c, s, elem)
+			if ok {
+				return (tsffi.AddSlice(c, e), true)
+			}
+		}
+	}
+	(0, false)
+}
+
+func buildCmdTsContract(loaded load.Program, root string, targetName string, names []string) tsffi.Checked fails buildCmdTsFailure | tsffi.SpecFailure {
+	let mut at = -1
+	for i, d in loaded.Loaded {
+		if d.Path == root {
+			at = i
+		}
+	}
+	if at < 0 {
+		fail buildCmdTsFailure{Message: "ts: package " + root + " is not loaded"}
+	}
+	let d = loaded.Loaded[at]
+	let mut c = tsffi.NewContract(targetName)
+	for name in names {
+		let mut fi = -1
+		for i, f in d.K.Fns {
+			if syntax.NameText(d.K.Parsed[f.File], f.Name) == name {
+				fi = i
+			}
+		}
+		if fi < 0 {
+			fail buildCmdTsFailure{Message: "ts: " + name + " is not in " + root}
+		}
+		let f = d.K.Fns[fi]
+		let ops = store.OperandsOf(d.S, f.Sig)
+		if ops.Len() < 3 {
+			fail buildCmdTsFailure{Message: "ts: " + name + ": signature has no result"}
+		}
+		let nparams = ops.Len() - 3
+		let mut params = []tsffi.ParamSpec{}
+		for p in 0..nparams {
+			let pname = if p < f.Pnames.Len() && f.Pnames[p] != "" && f.Pnames[p] != "_" { f.Pnames[p] } else { "arg" + strconv.Itoa(p) }
+			let (tid, ok) = buildCmdTsType(&c, d.S, ops[p])
+			if !ok {
+				fail buildCmdTsFailure{Message: "ts: " + name + " parameter " + pname + " has a type the TypeScript binding cannot express"}
+			}
+			params = params.Append(tsffi.ParamSpec{Name: pname, Type: tid, Mut: false})
+		}
+		let res = ops[nparams]
+		let mut result = tsffi.VoidID
+		if !(store.KindOfType(d.S, res) == store.KTuple && store.OperandsOf(d.S, res).Len() == 0) {
+			let (rid, ok) = buildCmdTsType(&c, d.S, res)
+			if !ok {
+				fail buildCmdTsFailure{Message: "ts: " + name + " result has a type the TypeScript binding cannot express"}
+			}
+			result = rid
+		}
+		let _ = tsffi.AddFunc(&c, tsffi.FuncSpec{Name: name, Params: params, Result: result, Fails: []uint32{}, Doc: ""})
+	}
+	try tsffi.Validate(c)
 }
 
 func runBuildCore(opts BuildOptions, workDir string, environ []string, cmdName string, self HostSelf) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr {
@@ -379,7 +657,61 @@ func runBuildCore(opts BuildOptions, workDir string, environ []string, cmdName s
 		} else {
 			filepath.Join([]string{workDir, plan.OutputPath})
 		}
-		writeEmittedFiles(outDir, plan.Files) catch {
+		if opts.Shared {
+			let lib = buildCmdSharedLibrary(loaded, pkgPath, nativeExterns(stdDir), plan.TargetName) catch {
+			case buildCmdSharedRefused as r:
+				emitBuildError(cmdName, opts.Json, 1, "native route refused: "+r.Why)
+				return 1
+			}
+			let mut files = []testexec.EmittedFile{
+				testexec.EmittedFile{Path: "lib" + plan.TargetName + ".so", Content: lib.Shared.Text()},
+				testexec.EmittedFile{Path: "include/" + plan.TargetName + ".h", Content: lib.Header},
+			}
+			if opts.Ts {
+				let k = buildCmdTsContract(loaded, pkgPath, lib.TargetName, lib.Names) catch {
+				case buildCmdTsFailure as f:
+					emitBuildError(cmdName, opts.Json, 1, f.Message)
+					return 1
+				case tsffi.SpecFailure as f:
+					emitBuildError(cmdName, opts.Json, 1, "ts: "+f.Code+": "+f.Message)
+					return 1
+				}
+				let dts = tsffi.EmitDTS(k) catch {
+				case tsffi.SpecFailure as f:
+					emitBuildError(cmdName, opts.Json, 1, "ts: "+f.Code+": "+f.Message)
+					return 1
+				}
+				files = files.Append(testexec.EmittedFile{Path: lib.TargetName + ".d.ts", Content: dts})
+				files = files.Append(testexec.EmittedFile{Path: lib.TargetName + ".bun.ts", Content: tsffi.EmitBunFFI(k)})
+			}
+			writeEmittedFiles(outDir, files) catch {
+			case fs.NotFound as nf:
+				emitBuildError(cmdName, opts.Json, 1, nf.Path+": write failed")
+				return 1
+			case fs.Denied as dn:
+				emitBuildError(cmdName, opts.Json, 1, dn.Path+": permission denied")
+				return 1
+			case fs.Failed as ff:
+				emitBuildError(cmdName, opts.Json, 1, ff.Path+": "+ff.Reason)
+				return 1
+			}
+			if opts.Json {
+				io.Stdout.Println("{\"ok\":true,\"mode\":\"lib\",\"shared\":true,\"output\":" + jsonQuote(plan.OutputPath) + ",\"package\":" + jsonQuote(plan.TargetName) + ",\"action_key\":" + jsonQuote(plan.ActionKey) + "}")
+			} else {
+				io.Stdout.Println(plan.OutputPath)
+			}
+			return 0
+		}
+		let lib = backend.Direct.Lib(loaded, pkgPath, nativeExterns(stdDir)) catch {
+		case backend.Refused as r:
+			emitBuildError(cmdName, opts.Json, 1, refusalText(NotBuilt{Why: r.Why}))
+			return 1
+		}
+		let files = []testexec.EmittedFile{
+			testexec.EmittedFile{Path: "lib" + plan.TargetName + ".a", Content: lib.Archive.Text()},
+			testexec.EmittedFile{Path: "include/" + plan.TargetName + ".h", Content: lib.Header},
+		}
+		writeEmittedFiles(outDir, files) catch {
 		case fs.NotFound as nf:
 			emitBuildError(cmdName, opts.Json, 1, nf.Path+": write failed")
 			return 1
@@ -684,12 +1016,18 @@ test BuildLibAndRunCmd {
 	}
 	assert codeLib == 0
 	assert strings.Contains(recLib.Text(), "/ws/outlib")
-	let libMod = mem.ReadFile("/ws/outlib/go.mod") catch {
+	let libArchive = mem.ReadFile("/ws/outlib/libcalc.a") catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 		return
 	}
-	assert strings.Contains(libMod, "module calc")
+	assert strings.Contains(libArchive, "!<arch>")
+	let libHeader = mem.ReadFile("/ws/outlib/include/calc.h") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+		return
+	}
+	assert strings.Contains(libHeader, "int64_t Add(")
 
 	let recEmit = io.NewRecorder()
 	let codeEmit = with context {
@@ -698,10 +1036,184 @@ test BuildLibAndRunCmd {
 		io.Stdout: recEmit,
 		io.Stderr: recEmit,
 	} {
-		RunBuild([]string{"./calc", "--emitted", "--platform", "linux/arm64"}, "/ws", []string{})
+		RunBuild([]string{"./calc", "--emitted", "--platform", "windows/amd64"}, "/ws", []string{})
 	}
 	assert codeEmit == 1
 	assert strings.Contains(recEmit.Text(), "native route refused: link platform")
+}
+
+// BuildLibWritesANativeArchiveAndHeader: ergo build --lib writes the
+// native archive lib<name>.a and its C header include/<name>.h for a
+// package of one exported int function, or of four (wide; the parameter
+// is listable, so both run), declaring each function, and writes neither
+// go.mod nor <name>.go.
+law BuildLibWritesANativeArchiveAndHeader(wide bool) {
+	let count = if wide { 4 } else { 1 }
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/app") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let mut src = ""
+	for i in 0..count {
+		src = src + "func F" + strconv.Itoa(i) + "(a int) int {\n\ta + " + strconv.Itoa(i) + "\n}\n\n"
+	}
+	mem.WriteFile("/ws/app/app.ergo", src) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let rec = io.NewRecorder()
+	let code = with context {
+		exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
+		fs.Files:    mem,
+		fs.Writes:   mem,
+		io.Stdout:   rec,
+		io.Stderr:   rec,
+	} {
+		RunBuildExec([]string{"--lib", "-o", "/out", "."}, "/ws/app", []string{}, NoHostSelf())
+	}
+	if code != 0 {
+		return false
+	}
+	let archive = mem.ReadFile("/out/libapp.a") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let (members, _) = objfmt.ReadArchive(archive.Bytes()) catch {
+	case objfmt.CorruptArchive:
+		return false
+	}
+	if members.Len() == 0 {
+		return false
+	}
+	let header = mem.ReadFile("/out/include/app.h") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	for i in 0..count {
+		if !strings.Contains(header, "int64_t F"+strconv.Itoa(i)+"(") {
+			return false
+		}
+	}
+	let mut wroteMod = true
+	let _ = mem.ReadFile("/out/go.mod") catch {
+	case fs.NotFound:
+		wroteMod = false
+		""
+	case fs.Denied | fs.Failed:
+		""
+	}
+	let mut wroteGo = true
+	let _ = mem.ReadFile("/out/app.go") catch {
+	case fs.NotFound:
+		wroteGo = false
+		""
+	case fs.Denied | fs.Failed:
+		""
+	}
+	!wroteMod && !wroteGo
+}
+
+// TheTsBindingNamesEachExportedSymbol: ergo build --lib --shared --ts
+// writes, beside libmem.so and include/mem.h, a loader whose symbol
+// table names exactly the header's exported functions, with each FFI
+// type the one tsffi's contract gives the C signature; the .d.ts declares
+// each function.
+law TheTsBindingNamesEachExportedSymbol(n uint8) {
+	let count = int(n%4) + 1
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/mem") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let mut src = "func F0(s string) int {\n"
+	if count == 1 {
+		src = src + "\t1\n"
+	} else {
+		let mut expr = ""
+		for i in 1..count {
+			let call = "F" + strconv.Itoa(i) + "(" + strconv.Itoa(i) + ", s)"
+			expr = if expr == "" { call } else { expr + " + " + call }
+		}
+		src = src + "\t" + expr + "\n"
+	}
+	src = src + "}\n\n"
+	for i in 1..count {
+		src = src + "func F" + strconv.Itoa(i) + "(a int, s string) int {\n\ta + " + strconv.Itoa(i) + "\n}\n\n"
+	}
+	mem.WriteFile("/ws/mem/mem.ergo", src) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let rec = io.NewRecorder()
+	let code = with context {
+		fs.Files:  mem,
+		fs.Writes: mem,
+		io.Stdout: rec,
+		io.Stderr: rec,
+		io.Stdin:  io.NewInput(""),
+	} {
+		Dispatch([]string{"build", "--lib", "--shared", "--ts", "-o", "/ws/out", "./mem"}, "/ws", []string{})
+	}
+	if code != 0 {
+		return false
+	}
+	let header = mem.ReadFile("/ws/out/include/mem.h") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let loader = mem.ReadFile("/ws/out/mem.bun.ts") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let dts = mem.ReadFile("/ws/out/mem.d.ts") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let mut names = []string{}
+	for line in strings.Split(header, "\n") {
+		let t = strings.TrimSpace(line)
+		if strings.HasPrefix(t, "long ") {
+			let open = strings.Index(t, "(")
+			if open < 0 {
+				return false
+			}
+			names = names.Append(strings.TrimSpace(t[5:open]))
+		}
+	}
+	let base = tsffi.NewContract("mem")
+	let cInt = tsffi.CFFIType(base, tsffi.Int64ID)
+	let cStr = tsffi.CFFIType(base, tsffi.StringID)
+	let mut ok = names.Len() == count && strings.Contains(loader, "libmem.so")
+	for i in 0..count {
+		ok = ok && strings.Contains(dts, "export function f"+strconv.Itoa(i)+"(")
+	}
+	let mut got = []string{}
+	for line in strings.Split(loader, "\n") {
+		let t = strings.TrimSpace(line)
+		if strings.Contains(t, ": { args: [") {
+			let colon = strings.Index(t, ":")
+			let lb = strings.Index(t, "[")
+			let rb = strings.Index(t, "]")
+			let ret = strings.Index(t, "returns: ")
+			if colon < 0 || lb < 0 || rb < 0 || ret < 0 || rb >= ret {
+				return false
+			}
+			let sym = strings.TrimSpace(t[0:colon])
+			got = got.Append(sym)
+			let wantArgs = if sym == "F0" { cStr } else { cInt + ", " + cStr }
+			ok = ok && t[lb+1:rb] == wantArgs && t[ret+9:t.Len()] == cInt+" },"
+		}
+	}
+	ok && slices.Equal(got, names)
 }
 
 // nativeLawProgram is the source of seed k: a package with no entry, a
@@ -789,4 +1301,150 @@ law BuildWritesOnlyTheDirectBackendsImage(k uint32, run bool) {
 	}
 	// A Script runs nothing, so run ends in its "built program not found".
 	built && got == want && code == if run { 2 } else { 0 }
+}
+
+// elfMachineOf is an ELF image's e_machine (62 x86-64, 183 AArch64), or -1
+// for a file too short to be one.
+func elfMachineOf(image string) int {
+	if image.Len() < 20 {
+		return -1
+	}
+	let b = image.Bytes()
+	int(b[18]) | int(b[19])<<8
+}
+
+// BuildPlatformPicksItsRuntimeAndMachine: ergo build, through Dispatch,
+// writes an AArch64 ELF executable exactly when --platform linux/arm64 is
+// given and an x86-64 one for linux/amd64; a platform the native route
+// does not link (windows/amd64) exits 1 with a refusal naming the
+// platforms it does link, and writes nothing.
+law BuildPlatformPicksItsRuntimeAndMachine(arm bool) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/app") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/app/main.ergo", "func Main(argc int) int {\n\targc*7 + 35\n}\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let platform = if arm { "linux/arm64" } else { "linux/amd64" }
+	let dispatch = func(args []string) (int, string) {
+		let rec = io.NewRecorder()
+		let code = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: rec, io.Stderr: rec, io.Stdin: io.NewInput("") } {
+			Dispatch(args, "/ws", []string{})
+		}
+		(code, rec.Text())
+	}
+	let (code, _) = dispatch([]string{"build", "--platform", platform, "-o", "/ws/out/app", "./app"})
+	let image = mem.ReadFile("/ws/out/app") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let (refusedCode, refusal) = dispatch([]string{"build", "--platform", "windows/amd64", "-o", "/ws/out/win", "./app"})
+	let mut wroteRefused = true
+	let _ = mem.ReadFile("/ws/out/win") catch {
+	case fs.NotFound:
+		wroteRefused = false
+		""
+	case fs.Denied | fs.Failed:
+		""
+	}
+	code == 0 && elfMachineOf(image) == if arm { 183 } else { 62 } && refusedCode == 1 && !wroteRefused && strings.Contains(refusal, strings.Join(nativePlatforms, ", ")+" only, not windows/amd64")
+}
+
+let onArm64RunHost = context needs os.TestAmbient {
+	fs.Files:    fs.NewTestHost(),
+	fs.Writes:   fs.NewTestHost(),
+	exec.Runner: exec.NewTestHost(),
+	os.Self:     os.NewTestHost(),
+}
+
+// arm64HelloRun builds a Main program for linux/arm64 and linux/amd64
+// through Dispatch on the host's file system and runs both under prlimit's
+// address-space bound, the arm64 one under qemu-aarch64 (or
+// qemu-aarch64-static); "" when both print 42 and exit 0, else what
+// differed.
+func arm64HelloRun() string needs fs.Files | fs.Writes | exec.Runner | os.Self {
+	arm64RunAgrees("func Main(argc int) int {\n\targc*7 + 35\n}\n", "42\n")
+}
+
+// arm64RunAgrees builds a package whose app/main.ergo is src for
+// linux/arm64 and linux/amd64, runs both (the arm64 one under qemu), and
+// answers "" when both exit 0 and print want, else what each did.
+func arm64RunAgrees(src string, want string) string needs fs.Files | fs.Writes | exec.Runner | os.Self {
+	let dir = os.Self.HomeDir() catch { case os.NoDir: return "no home dir" }
+	fs.Writes.MkdirAll(dir + "/ws/app") catch { case fs.Denied | fs.Failed: return "mkdir \(dir)/ws/app" }
+	fs.Writes.WriteFile(dir+"/ws/ergo.mod", "module sample\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return "write ergo.mod" }
+	fs.Writes.WriteFile(dir+"/ws/app/main.ergo", src) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return "write main.ergo"
+	}
+	for platform in []string{"linux/arm64", "linux/amd64"} {
+		let out = dir + "/" + strings.ReplaceAll(platform, "/", "-")
+		let rec = io.NewRecorder()
+		let code = with context { io.Stdout: rec, io.Stderr: rec, io.Stdin: io.NewInput("") } {
+			Dispatch([]string{"build", "--platform", platform, "-o", out, "./app"}, dir+"/ws", []string{})
+		}
+		if code != 0 {
+			return "build \(platform) exit \(code): \(rec.Text())"
+		}
+	}
+	let found = exec.Runner.Run(exec.New("/bin/sh", []string{"-c", "command -v qemu-aarch64 || command -v qemu-aarch64-static"}).WithEnv("PATH", "/usr/bin:/bin:/usr/local/bin")) catch {
+	case exec.NotFound | exec.Denied | exec.Failed:
+		return "cannot run /bin/sh to look for qemu-aarch64 or qemu-aarch64-static"
+	}
+	let qemu = strings.TrimSpace(found.Stdout)
+	if found.Status != 0 || qemu == "" {
+		return "neither qemu-aarch64 nor qemu-aarch64-static is on PATH: this test runs the arm64 image under one"
+	}
+	let bound = "--as=4294967296"
+	// The confined runner refuses a path outside the test's folder as an
+	// argument, so prlimit finds qemu by name on PATH.
+	let arm = exec.Runner.Run(exec.New("/usr/bin/prlimit", []string{bound, "--", filepath.Base(qemu), "linux-arm64"}).WithDir(dir).WithEnv("PATH", "/usr/bin:/bin:/usr/local/bin")) catch {
+	case exec.NotFound:
+		return "run linux-arm64 under \(qemu): not found"
+	case exec.Denied:
+		return "run linux-arm64 under \(qemu): denied"
+	case exec.Failed:
+		return "run linux-arm64 under \(qemu): failed"
+	}
+	let amd = exec.Runner.Run(exec.New("/usr/bin/prlimit", []string{bound, "--", "./linux-amd64"}).WithDir(dir)) catch {
+	case exec.NotFound | exec.Denied | exec.Failed:
+		return "run linux-amd64"
+	}
+	if arm.Status != 0 || arm.Stdout != want || arm.Status != amd.Status || arm.Stdout != amd.Stdout || arm.Stderr != amd.Stderr {
+		return "arm64 exit \(arm.Status) out \(strconv.Quote(arm.Stdout)) err \(strconv.Quote(arm.Stderr)); amd64 exit \(amd.Status) out \(strconv.Quote(amd.Stdout)) err \(strconv.Quote(amd.Stderr))"
+	}
+	""
+}
+
+// Arm64HelloRunsUnderQemu runs what ergo build --platform linux/arm64
+// writes, because BuildPlatformPicksItsRuntimeAndMachine sees only the ELF
+// header: no AArch64 model exists in the tree (compiler/objfmt holds
+// amd64model only), so only an AArch64 CPU (here qemu-aarch64, under a
+// kernel-enforced address-space bound) shows the image computes what the
+// x86-64 one does. It fails, naming both, when neither qemu-aarch64 nor
+// qemu-aarch64-static is found (full tier).
+test Arm64HelloRunsUnderQemu {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let rep = with onArm64RunHost { arm64HelloRun() }
+	assert rep == ""
+}
+
+// Arm64IntTextRunsUnderQemu: an int's decimal text ("\(n)", emit's
+// intText) on arm64, where RetReg(0) is also the first argument register:
+// the value, the digit pointer and the cell's copy cursor must not share
+// x0. The text must read "-1234567" from its start (42, else 7).
+test Arm64IntTextRunsUnderQemu {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let rep = with onArm64RunHost { arm64RunAgrees("func Main(argc int) int {\n\tlet s = \"\\(argc * -1234567)\"\n\tif s == \"-1234567\" { 42 } else { 7 }\n}\n", "42\n") }
+	assert rep == ""
 }

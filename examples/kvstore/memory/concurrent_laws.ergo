@@ -1,6 +1,6 @@
 // Concurrent linearizability checks for memory.Table against the pure
 // key-value story (PROPERTY-TESTING P9). Run under `ergo test memory
-// --run TableConcurrentLinearizable --explore pct` (registered in
+// --run TableConcurrentLinearizableLaw --explore pct` (registered in
 // examples/kvstore/explored) to explore task interleavings and catch lost
 // updates or other non-atomic mutations.
 
@@ -108,40 +108,22 @@ func showKVRes(r kvRes) string {
 	}
 }
 
-// TableConcurrentLinearizable runs three concurrent tasks writing disjoint
-// keys and reading the full key set against the pure Map story. Under
-// `--explore pct` any non-atomic read-modify-write lost update produces a
-// non-linearizable history, fails immediately, minimizes via sched.Minimize,
-// and replays deterministically via --schedule.
-test TableConcurrentLinearizable {
-	let t = NewTable()
-	let plans = [][]kvConcAct{
-		[]kvConcAct{KVPut{Key: "a", Value: "1"}, KVPut{Key: "b", Value: "2"}, KVKeys},
-		[]kvConcAct{KVPut{Key: "c", Value: "3"}, KVPut{Key: "d", Value: "4"}, KVKeys},
-		[]kvConcAct{KVPut{Key: "e", Value: "5"}, KVPut{Key: "f", Value: "6"}, KVKeys},
-	}
-	testing.AgreesConcurrent(Map[string, string]{}, kvStoryStep, plans, func(a kvConcAct) kvRes {
-		runKVAct(t, a)
-	}) catch {
-	case testing.NotLinearizable[kvConcAct, kvRes] as nl:
-		assert testing.FormatHistory(nl.History, showKVAct, showKVRes) == ""
-	}
-}
-
 // TableConcurrentPutDeleteLinearizable checks concurrent Put, Delete, and Get
-// interleavings on overlapping keys against the pure Map story.
-test TableConcurrentPutDeleteLinearizable {
+// interleavings on one key against the pure Map story: every history of a
+// put, a delete and a get, or of a put and a get, is linearizable.
+law TableConcurrentPutDeleteLinearizable(key string, value string, other string) {
 	let t = NewTable()
 	let plans = [][]kvConcAct{
-		[]kvConcAct{KVPut{Key: "k", Value: "1"}, KVDelete{Key: "k"}, KVGet{Key: "k"}},
-		[]kvConcAct{KVPut{Key: "k", Value: "2"}, KVGet{Key: "k"}},
+		[]kvConcAct{KVPut{Key: key, Value: value}, KVDelete{Key: key}, KVGet{Key: key}},
+		[]kvConcAct{KVPut{Key: key, Value: other}, KVGet{Key: key}},
 	}
 	testing.AgreesConcurrent(Map[string, string]{}, kvStoryStep, plans, func(a kvConcAct) kvRes {
 		runKVAct(t, a)
 	}) catch {
-	case testing.NotLinearizable[kvConcAct, kvRes] as nl:
-		assert testing.FormatHistory(nl.History, showKVAct, showKVRes) == ""
+	case testing.NotLinearizable[kvConcAct, kvRes]:
+		return false
 	}
+	true
 }
 
 // TableConcurrentLinearizableLaw checks linearizability for arbitrary keys

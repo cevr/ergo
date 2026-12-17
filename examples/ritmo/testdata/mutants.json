@@ -1,0 +1,16 @@
+{
+  "about": "ritmo's application mutants.",
+  "mutants": [
+    {
+      "name": "ritmo-folder-put-accepts-a-dotted-slot",
+      "origin": "wf10 W1215S",
+      "file": "examples/ritmo/disk/folder.ergo",
+      "from": "\tif slot == \"\" || strings.Contains(slot, \"/\") || strings.HasPrefix(slot, \".\") {\n",
+      "to": "\tif slot == \"\" || strings.Contains(slot, \"/\") {\n",
+      "rule": "Put refuses a slot that is not a plain name, a leading dot included, with Broken (law PutRefusesASlotThatIsNotAPlainName).",
+      "killers": [
+        "examples/ritmo/disk:law:PutRefusesASlotThatIsNotAPlainName"
+      ]
+    }
+  ]
+}

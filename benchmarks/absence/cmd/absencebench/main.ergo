@@ -1,8 +1,7 @@
 // absencebench is ABSENCE's receipt probe (PRELUDE-ORFAIL): a Map read
 // through the prelude's OrFail, and through an Option Map and Or, each
 // against the hand match, and all against hand Go comma-ok in
-// ../../testdata/control; a workload per kind in ../../KIND (go run
-// ./scripts/opcount -control -rounds 5 benchmarks/absence/KIND).
+// ../../testdata/control; a workload per kind in ../../KIND (ergo record of the native-route binary on benchmarks/absence/KIND).
 //
 //	absencebench bench KIND N
 //

@@ -1,0 +1,16 @@
+{
+  "about": "model-paths probes' application mutants; each is judged by the probe's package laws and tests (examples/model-paths).",
+  "mutants": [
+    {
+      "name": "model-paths-ownedreturn-wrapped-close-increments-twice",
+      "origin": "wf10 EXAMPLES-MODEL-PATHS-VIEW-CONTRACT-LAW-AND-EXHAUSTIVE-DURABLE",
+      "file": "examples/model-paths/probe/ownedreturn/return.ergo",
+      "from": "func Close(w wrapped) { let _ = w }",
+      "to": "func Close(w wrapped) { w.item.releases.Set(w.item.releases.Get() + 1) }",
+      "rule": "Closing a View returned directly or via a named local releases the underlying ticket exactly once, only when the caller closes it (law ReturnedViewsStayOpenUntilCallerCloses).",
+      "killers": [
+        "examples/model-paths/probe/ownedreturn:law:ReturnedViewsStayOpenUntilCallerCloses"
+      ]
+    }
+  ]
+}

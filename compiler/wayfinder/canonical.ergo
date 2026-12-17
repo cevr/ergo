@@ -1,0 +1,442 @@
+// Package wayfinder holds the snapshot's canonical JSON form and the
+// list text the wayfinder tool prints: the Ergo twin of
+// cmd/wayfinder/canonical.go. The canonical bytes are the published
+// contract of docs/wayfinder/snapshot.json (two-space indentation, ": "
+// and "," separators, raw UTF-8 text and only the escapes JSON requires),
+// written by hand rather than through a library whose escaping defaults
+// differ.
+//
+// Prior art: Go's encoding/json escapes <, >, &, U+2028 and U+2029; Elixir's
+// Jason and Gleam's json encoder choose their own escape sets. This form
+// keeps the snapshot's bytes independent of any library's defaults.
+
+import json
+import rand
+import slices
+import strconv
+import strings
+import utf8
+
+// JsonField is one member of a JsonObject: its key and value in insertion
+// order.
+type JsonField { Key string, Value JsonValue }
+
+// JsonValue is one value of the canonical snapshot JSON tree. JsonNumber
+// keeps the number text as written; an integer text is normalised when
+// rendered, as Go's json.Number branch does. JsonObject keeps its fields in
+// insertion order and sorts them when AlwaysSort is set, even when the
+// caller did not ask for sorted keys.
+type JsonValue =
+	| JsonNull{}
+	| JsonBool{Value bool}
+	| JsonInt{Value int}
+	| JsonNumber{Text string}
+	| JsonString{Value string}
+	| JsonArray{Items []JsonValue}
+	| JsonObject{Fields []JsonField, AlwaysSort bool}
+
+let hexDigits = "0123456789abcdef"
+
+// RenderCanonicalJSON writes value with two-space indentation. sortKeys
+// orders every object's keys; AlwaysSort orders an object's keys whatever
+// sortKeys says.
+func RenderCanonicalJSON(value JsonValue, sortKeys bool) string {
+	let mut b = strings.NewBuilder()
+	writeJSON(&b, value, sortKeys, 0)
+	b.String()
+}
+
+func writeJSON(b mut strings.Builder, value JsonValue, sortKeys bool, level int) {
+	match value {
+	case JsonNull:
+		strings.WriteString(&b, "null")
+	case JsonBool as v:
+		if v.Value {
+			strings.WriteString(&b, "true")
+		} else {
+			strings.WriteString(&b, "false")
+		}
+	case JsonInt as v:
+		strings.WriteString(&b, strconv.Itoa(v.Value))
+	case JsonNumber as v:
+		strings.WriteString(&b, normalizeNumber(v.Text))
+	case JsonString as v:
+		writeString(&b, v.Value)
+	case JsonArray as v:
+		if v.Items.Len() == 0 {
+			strings.WriteString(&b, "[]")
+			return
+		}
+		strings.WriteString(&b, "[")
+		for index, item in v.Items {
+			if index > 0 {
+				strings.WriteString(&b, ",")
+			}
+			newline(&b, level+1)
+			writeJSON(&b, item, sortKeys, level+1)
+		}
+		newline(&b, level)
+		strings.WriteString(&b, "]")
+	case JsonObject as v:
+		writeObject(&b, v.Fields, sortKeys || v.AlwaysSort, level)
+	}
+}
+
+func writeObject(b mut strings.Builder, fields []JsonField, sortKeys bool, level int) {
+	if fields.Len() == 0 {
+		strings.WriteString(&b, "{}")
+		return
+	}
+	let ordered = if sortKeys { sortFields(fields) } else { fields }
+	strings.WriteString(&b, "{")
+	for index, item in ordered {
+		if index > 0 {
+			strings.WriteString(&b, ",")
+		}
+		newline(&b, level+1)
+		writeString(&b, item.Key)
+		strings.WriteString(&b, ": ")
+		writeJSON(&b, item.Value, sortKeys, level+1)
+	}
+	newline(&b, level)
+	strings.WriteString(&b, "}")
+}
+
+func sortFields(fields []JsonField) []JsonField {
+	slices.SortStableFunc(fields, func(a JsonField, c JsonField) int {
+		if a.Key < c.Key {
+			return -1
+		}
+		if a.Key > c.Key {
+			return 1
+		}
+		0
+	})
+}
+
+func newline(b mut strings.Builder, level int) {
+	strings.WriteString(&b, "\n")
+	let mut i = 0
+	for i < level {
+		strings.WriteString(&b, "  ")
+		i = i + 1
+	}
+}
+
+func writeString(b mut strings.Builder, text string) {
+	strings.WriteByte(&b, '"')
+	let mut i = 0
+	for i < text.Len() {
+		let d = utf8.DecodeRuneInString(strings.Slice(text, i, text.Len()))
+		let r = d.Rune
+		let step = if d.Size > 0 { d.Size } else { 1 }
+		if r == '"' {
+			strings.WriteString(&b, "\\\"")
+		} else if r == '\\' {
+			strings.WriteString(&b, "\\\\")
+		} else if r == '\n' {
+			strings.WriteString(&b, "\\n")
+		} else if r == '\r' {
+			strings.WriteString(&b, "\\r")
+		} else if r == '\t' {
+			strings.WriteString(&b, "\\t")
+		} else if r == '\b' {
+			strings.WriteString(&b, "\\b")
+		} else if r == '\f' {
+			strings.WriteString(&b, "\\f")
+		} else if r < rune(0x20) {
+			strings.WriteString(&b, "\\u00")
+			let code = int(r)
+			strings.WriteByte(&b, hexDigits[code/16])
+			strings.WriteByte(&b, hexDigits[code%16])
+		} else {
+			strings.WriteString(&b, utf8.RuneText(r))
+		}
+		i = i + step
+	}
+	strings.WriteByte(&b, '"')
+}
+
+func isIntegerText(text string) bool {
+	if text.Len() == 0 {
+		return false
+	}
+	let mut i = 0
+	if text[0] == '-' {
+		i = 1
+		if i == text.Len() {
+			return false
+		}
+	}
+	for i < text.Len() {
+		let c = text[i]
+		if c < '0' || c > '9' {
+			return false
+		}
+		i = i + 1
+	}
+	true
+}
+
+func normalizeNumber(text string) string {
+	if !isIntegerText(text) {
+		return text
+	}
+	let parsed = strconv.ParseInt(text, 10, 64) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return text
+	}
+	strconv.FormatInt(parsed, 10)
+}
+
+// PyList formats strings the way the Python CLI printed a list in messages:
+// ['a', 'b'].
+func PyList(values []string) string {
+	let mut b = strings.NewBuilder()
+	strings.WriteString(&b, "[")
+	for index, value in values {
+		if index > 0 {
+			strings.WriteString(&b, ", ")
+		}
+		strings.WriteString(&b, "'"+value+"'")
+	}
+	strings.WriteString(&b, "]")
+	b.String()
+}
+
+// IntList formats integers as [1, 2, 3].
+func IntList(values []int) string {
+	let mut b = strings.NewBuilder()
+	strings.WriteString(&b, "[")
+	for index, value in values {
+		if index > 0 {
+			strings.WriteString(&b, ", ")
+		}
+		strings.WriteString(&b, strconv.Itoa(value))
+	}
+	strings.WriteString(&b, "]")
+	b.String()
+}
+
+func controlText(k int) string {
+	let mut b = strings.NewBuilder()
+	strings.WriteByte(&b, byte(k))
+	b.String()
+}
+
+func controlEscape(k int) string {
+	if k == 8 {
+		"\\b"
+	} else if k == 9 {
+		"\\t"
+	} else if k == 10 {
+		"\\n"
+	} else if k == 12 {
+		"\\f"
+	} else if k == 13 {
+		"\\r"
+	} else {
+		"\\u00" + hexDigits[k/16:k/16+1] + hexDigits[k%16:k%16+1]
+	}
+}
+
+func decodesAs(text string, want JsonValue, sortKeys bool) bool {
+	let got = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, text) catch {
+	case _:
+		return false
+	}
+	matchesRendered(got, want, sortKeys)
+}
+
+func matchesRendered(got json.Value, want JsonValue, sortKeys bool) bool {
+	match want {
+	case JsonNull:
+		match got {
+		case json.Null:
+			true
+		case _:
+			false
+		}
+	case JsonBool as b:
+		match got {
+		case json.Boolean as g:
+			g.Value == b.Value
+		case _:
+			false
+		}
+	case JsonInt as n:
+		match got {
+		case json.Num:
+			json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, got) == strconv.Itoa(n.Value)
+		case _:
+			false
+		}
+	case JsonNumber as n:
+		match got {
+		case json.Num:
+			json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, got) == normalizeNumber(n.Text)
+		case _:
+			false
+		}
+	case JsonString as s:
+		match got {
+		case json.Str as g:
+			g.Value == s.Value
+		case _:
+			false
+		}
+	case JsonArray as a:
+		match got {
+		case json.Array as g:
+			if g.Items.Len() != a.Items.Len() {
+				false
+			} else {
+				let mut ok = true
+				for i in 0..a.Items.Len() {
+					ok = ok && matchesRendered(g.Items[i], a.Items[i], sortKeys)
+				}
+				ok
+			}
+		case _:
+			false
+		}
+	case JsonObject as o:
+		match got {
+		case json.Object as g:
+			let sortedMode = sortKeys || o.AlwaysSort
+			let fields = if sortedMode { sortFields(o.Fields) } else { o.Fields }
+			if g.Members.Len() != fields.Len() {
+				false
+			} else {
+				let mut ok = true
+				for i in 0..fields.Len() {
+					ok = ok && g.Members[i].Key == fields[i].Key && matchesRendered(g.Members[i].Value, fields[i].Value, sortedMode)
+				}
+				ok
+			}
+		case _:
+			false
+		}
+	}
+}
+
+func drawText(r mut rand.SplitMix64) string {
+	let pieces = []string{"a", "Z", " ", "\"", "\\", "\n", "\r", "\t", "\b", "\f", "\u0000", "\u0001", "\u001f", "é", "世", "—", "\u2028", "\u2029", "<", ">", "&", "/", "0", "-"}
+	let n = r.IntN(6)
+	let mut text = ""
+	for i in 0..n {
+		let _ = i
+		text = text + pieces[r.IntN(pieces.Len())]
+	}
+	text
+}
+
+func drawKey(r mut rand.SplitMix64) string {
+	let keys = []string{"z", "a", "m", "", "é", "a\"b", "<&>", "\n"}
+	keys[r.IntN(keys.Len())]
+}
+
+func drawNumber(r mut rand.SplitMix64) string {
+	let texts = []string{"-007", "0", "42", "1.5", "-0.25", "1e3", "-0", "000", "9223372036854775807", "9223372036854775808", "-9223372036854775808", "-1234567890123"}
+	texts[r.IntN(texts.Len())]
+}
+
+func drawValue(r mut rand.SplitMix64, depth int) JsonValue {
+	let kind = r.IntN(if depth <= 0 { 5 } else { 7 })
+	if kind == 0 {
+		JsonNull
+	} else if kind == 1 {
+		JsonBool{Value: r.IntN(2) == 0}
+	} else if kind == 2 {
+		JsonInt{Value: r.IntN(41) - 20}
+	} else if kind == 3 {
+		JsonNumber{Text: drawNumber(&r)}
+	} else if kind == 4 {
+		JsonString{Value: drawText(&r)}
+	} else if kind == 5 {
+		let n = r.IntN(4)
+		let mut items = []JsonValue{}
+		for i in 0..n {
+			let _ = i
+			items = items.Append(drawValue(&r, depth-1))
+		}
+		JsonArray{Items: items}
+	} else {
+		let n = r.IntN(4)
+		let mut fields = []JsonField{}
+		for i in 0..n {
+			let _ = i
+			fields = fields.Append(JsonField{Key: drawKey(&r), Value: drawValue(&r, depth-1)})
+		}
+		JsonObject{Fields: fields, AlwaysSort: r.IntN(4) == 0}
+	}
+}
+
+// WayfinderCanonicalJsonLaw: RenderCanonicalJSON matches canonical.go's
+// published bytes on fixed anchors and drawn nested trees: sorted versus
+// insertion order, AlwaysSort, raw non-ASCII and <, >, &, every control
+// character 0x00..0x1f escaped, empty arrays and objects on one line,
+// integer-normalised numbers, and a std/json parse round-trip; PyList and
+// IntList match the message list forms.
+law WayfinderCanonicalJsonLaw(seed uint64) {
+	let ordered = JsonObject{Fields: []JsonField{
+		JsonField{Key: "b", Value: JsonInt{Value: 2}},
+		JsonField{Key: "a", Value: JsonInt{Value: 1}},
+		JsonField{Key: "c", Value: JsonInt{Value: 3}},
+	}, AlwaysSort: false}
+	let orderOK =
+			RenderCanonicalJSON(ordered, true) == "{\n  \"a\": 1,\n  \"b\": 2,\n  \"c\": 3\n}" &&
+			RenderCanonicalJSON(ordered, false) == "{\n  \"b\": 2,\n  \"a\": 1,\n  \"c\": 3\n}" &&
+			RenderCanonicalJSON(JsonObject{Fields: ordered.Fields, AlwaysSort: true}, false) == "{\n  \"a\": 1,\n  \"b\": 2,\n  \"c\": 3\n}"
+	let emptyOK =
+			RenderCanonicalJSON(JsonArray{Items: []JsonValue{}}, true) == "[]" &&
+			RenderCanonicalJSON(JsonObject{Fields: []JsonField{}, AlwaysSort: false}, true) == "{}"
+	let raw = "é世—\u2028\u2029<>&"
+	let rawOK =
+			RenderCanonicalJSON(JsonString{Value: raw}, false) == "\""+raw+"\"" &&
+			RenderCanonicalJSON(JsonString{Value: "<&>"}, false) == "\"<&>\""
+	let mut controlsOK = true
+	for k in 0..32 {
+		let text = controlText(k)
+		let rendered = RenderCanonicalJSON(JsonString{Value: text}, false)
+		controlsOK = controlsOK && rendered == "\""+controlEscape(k)+"\"" && decodesAs(rendered, JsonString{Value: text}, false)
+	}
+	let numOK =
+			RenderCanonicalJSON(JsonNumber{Text: "-007"}, false) == "-7" &&
+			RenderCanonicalJSON(JsonNumber{Text: "000"}, false) == "0" &&
+			RenderCanonicalJSON(JsonNumber{Text: "-0"}, false) == "0" &&
+			RenderCanonicalJSON(JsonNumber{Text: "9223372036854775807"}, false) == "9223372036854775807" &&
+			RenderCanonicalJSON(JsonNumber{Text: "-9223372036854775808"}, false) == "-9223372036854775808" &&
+			RenderCanonicalJSON(JsonNumber{Text: "9223372036854775808"}, false) == "9223372036854775808" &&
+			RenderCanonicalJSON(JsonNumber{Text: "1.50"}, false) == "1.50" &&
+			RenderCanonicalJSON(JsonNumber{Text: "1e+3"}, false) == "1e+3"
+	let listOK =
+			PyList([]string{}) == "[]" &&
+			PyList([]string{"a", "b"}) == "['a', 'b']" &&
+			PyList([]string{"it's"}) == "['it's']" &&
+			IntList([]int{}) == "[]" &&
+			IntList([]int{1, -2, 10}) == "[1, -2, 10]"
+	if !(orderOK && emptyOK && rawOK && controlsOK && numOK && listOK) {
+		return false
+	}
+	let fixed = JsonObject{
+		Fields: []JsonField{
+			JsonField{Key: "z", Value: JsonArray{Items: []JsonValue{JsonNull, JsonBool{Value: true}, JsonString{Value: "é\u2028<&>\u0001"}}}},
+			JsonField{Key: "a", Value: JsonNumber{Text: "-007"}},
+			JsonField{Key: "m", Value: JsonObject{Fields: []JsonField{JsonField{Key: "b", Value: JsonInt{Value: -2}}, JsonField{Key: "a", Value: JsonObject{Fields: []JsonField{}, AlwaysSort: false}}}, AlwaysSort: false}},
+		},
+		AlwaysSort: false,
+	}
+	if !(decodesAs(RenderCanonicalJSON(fixed, true), fixed, true) && decodesAs(RenderCanonicalJSON(fixed, false), fixed, false)) {
+		return false
+	}
+	let mut r = rand.SplitMix(seed)
+	for round in 0..8 {
+		let _ = round
+		let tree = drawValue(&r, 3)
+		if !(decodesAs(RenderCanonicalJSON(tree, true), tree, true) && decodesAs(RenderCanonicalJSON(tree, false), tree, false)) {
+			return false
+		}
+	}
+	true
+}

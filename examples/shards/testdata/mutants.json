@@ -1,0 +1,29 @@
+{
+  "about": "shards' runner mutants; each is killed by shards' package laws (examples/shards/shards).",
+  "mutants": [
+    {
+      "name": "shards-runner-somelost-drops-later-taken-refs",
+      "origin": "wf10 EXAMPLES-SHARDS-RUNNER-EXHAUSTIVE-DECISION-AND-REFS-LAW",
+      "file": "examples/shards/shards/runner.ergo",
+      "decl": "OutcomeOf",
+      "from": "\tfor i in 0..answers.Len() {\n\t\tfor a in answers {",
+      "to": "\tfor i in 0..answers.Len() {\n\t\tif why != \"\" {\n\t\t\tbreak\n\t\t}\n\t\tfor a in answers {",
+      "rule": "When some share is lost, OutcomeOf still returns every taken share's ref in ascending share order so rollback erases all of them (PartialLossKeepsEveryTakenRefInShareOrder).",
+      "killers": [
+        "examples/shards/shards:law:PartialLossKeepsEveryTakenRefInShareOrder"
+      ]
+    },
+    {
+      "name": "shards-memory-tape-takes-no-size",
+      "origin": "wf10 TESTS-SMALL-TREES-3-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/shards/memory/targets.ergo",
+      "decl": "Write",
+      "from": "\t\tshards.Ref{ID: \"tape-\\(v.Label)\", Size: v.Size}\n",
+      "to": "\t\tshards.Ref{ID: \"tape-\\(v.Label)\", Size: 0}\n",
+      "rule": "An acknowledged tape write takes exactly the tape's size, as a disk write does (Targets.WriteTakesTheSize, which draws a disk and a tape, run against memory.Targets).",
+      "killers": [
+        "examples/shards/memory:law:shards.Targets.WriteTakesTheSize"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,2 @@
+edge: listen 127.0.0.1:8080, log info
+upstream a h:1 weight 1 backup

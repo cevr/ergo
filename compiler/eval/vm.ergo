@@ -1515,7 +1515,12 @@ func matchPatternRuntime(prog mut Program, vm mut VM, fIdx int, patIdx uint32, v
 
 func execCallVal(prog mut Program, vm mut VM, fnVal Val, args []Val, targRunIdx uint32, file uint32, node uint32) {
 	if fnVal.Tag != TagFunc || int(fnVal.Aux) >= prog.Arena.Closures.Len() {
-		setVMFault(vm, CtlDefect, "runtime error: attempt to call non-function value", file, node)
+		let reason = if isWithContextCall(*prog, *vm, file, node) {
+			ownGapContextPrefix + NonFuncCallDefectReason()
+		} else {
+			NonFuncCallDefectReason()
+		}
+		setVMFault(vm, CtlDefect, reason, file, node)
 		return
 	}
 	let cl = prog.Arena.Closures[int(fnVal.Aux)]
@@ -1547,6 +1552,35 @@ func execCallVal(prog mut Program, vm mut VM, fnVal Val, args []Val, targRunIdx 
 		targs = resolveTypeArgsForFrame(prog, *vm, targRunIdx)
 	}
 	let _ = pushFnFrame(*prog, vm, cl.FnIdx, args, targs, fnVal.Aux, true, file, node)
+}
+
+func isWithContextCall(prog Program, vm VM, file uint32, node uint32) bool {
+	if vm.Frames.Len() == 0 {
+		return false
+	}
+	let fr = vm.Frames[vm.Frames.Len()-1]
+	if int(fr.FnIdx) >= prog.Fns.Len() {
+		return false
+	}
+	let pi = int(prog.Fns[int(fr.FnIdx)].Pkg)
+	let fi = int(file)
+	if pi < 0 || pi >= prog.FileParsed.Len() || fi < 0 || fi >= prog.FileParsed[pi].Len() {
+		return false
+	}
+	let p = prog.FileParsed[pi][fi]
+	let tr = p.Tree
+	if int(node) >= syntax.NumNodes(tr) {
+		return false
+	}
+	let nd = syntax.NodeAt(tr, int(node))
+	if syntax.KindOf(tr, nd) != syntax.KCallExpr {
+		return false
+	}
+	let mut fun = syntax.CallExprOf(tr, nd).Fun
+	for syntax.KindOf(tr, fun) == syntax.KParenExpr {
+		fun = syntax.ParenExprOf(tr, fun).X
+	}
+	textOfNameNode(p, fun) == "with"
 }
 
 func execDynamicMethodCall(prog mut Program, vm mut VM, recv Val, methodName string, args []Val, targRunIdx uint32, file uint32, node uint32) {

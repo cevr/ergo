@@ -650,6 +650,15 @@
       "rule": "A parser error at the lexical error's own offset reports the lexical error: the token there is the scanner's ILLEGAL, not the source's."
     },
     {
+      "name": "diag-parser-error-before-scan-offset-wins",
+      "origin": "wf10 TESTS-COMPILER-SYNTAX-EACH-KILL-A-ROW-OR-GO",
+      "file": "compiler/syntax/parse.ergo",
+      "from": "if p.scanFailed && at >= p.scanOffset {",
+      "to": "if p.scanFailed {",
+      "killers": ["compiler/syntax:MemberBracketsClosedBeforeTheError"],
+      "rule": "A parser error before the lexical error is the one reported: the source up to it is the source's own tokens (196y)."
+    },
+    {
       "name": "g1-exit-set-twice",
       "origin": "wf10 FK9-g1c",
       "file": "compiler/syntax/parse_decl.ergo",
@@ -764,6 +773,30 @@
       "rule": "scanAll pre-sizes token columns from source length to keep syntax below its alloc and bytes/B floor.",
       "killers": [
         "compiler/syntax:law:scanAllocs.ScanPresizesTokenColumns"
+      ]
+    },
+    {
+      "name": "syntax-lexical-error-at-its-offset-loses",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "compiler/syntax/parse.ergo",
+      "decl": "errorCode",
+      "from": "if p.scanFailed && at >= p.scanOffset {",
+      "to": "if p.scanFailed && at > p.scanOffset {",
+      "rule": "A parse error at the lexical error's own token (a lookahead that stopped there) reports the scanner's error, not one of its own (#226). Law LookaheadStopsAtTheLexicalError holds it.",
+      "killers": [
+        "compiler/syntax:law:LookaheadStopsAtTheLexicalError"
+      ]
+    },
+    {
+      "name": "syntax-tilde-term-drops-its-unary",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "compiler/syntax/parse_decl.ergo",
+      "decl": "parseTypeTerms",
+      "from": "if p.tk == Tilde {",
+      "to": "if p.tk == Tilde && false {",
+      "rule": "A `~T` term of a type set is a UnaryExpr of op `~` over T (grammar.md, Declarations 4). Law TypeSetOrFieldGroupIsTheGrammar holds it.",
+      "killers": [
+        "compiler/syntax:law:TypeSetOrFieldGroupIsTheGrammar"
       ]
     }
   ]

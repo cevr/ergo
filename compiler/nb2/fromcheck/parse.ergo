@@ -1,10 +1,16 @@
+import bits
 import compiler/check/bind
 import compiler/check/expr
 import compiler/check/facts
+import compiler/check/modcheck
 import compiler/check/store
+import compiler/driver
+import compiler/nb2/interp
 import compiler/nb2/mir
 import compiler/syntax
 import dense
+import fs
+import fstest
 import option
 import strings
 
@@ -237,7 +243,7 @@ func parseFunc(pb mut Pb, pos mir.Pos, at int, key string, r facts.Refinement, p
 	fb.failset = failset
 	let pk = pb.tab.Types[pt].Kind
 	let subject = if r.Len {
-		if pk != mir.KString && pk != mir.KSlice {
+		if pk != mir.KString && pk != mir.KSlice && pk != mir.KMap {
 			fail refuse("parse: len of a \(pb.tab.Types[pt].Name)")
 		}
 		let l = newLocal(&fb, mir.TInt)
@@ -260,8 +266,12 @@ func parseFunc(pb mut Pb, pos mir.Pos, at int, key string, r facts.Refinement, p
 		fail refuse("parse: \(pb.tab.Types[pt].Name) to \(pb.tab.Types[rt].Name)")
 	}
 	let ok = newLabel(&fb)
+	let unsigned64 = pb.tab.Types[st].Kind == mir.KUint && pb.tab.Types[st].Width == 8
+	let signed64 = pb.tab.Types[st].Kind == mir.KInt && pb.tab.Types[st].Width == 8
 	for sp in r.Spans {
 		let next = newLabel(&fb)
+		try checkBound(sp.Lo, unsigned64, signed64)
+		try checkBound(sp.Hi, unsigned64, signed64)
 		try bound(&fb, subject, st, sp.Lo, mir.BGe, next)
 		try bound(&fb, subject, st, sp.Hi, mir.BLe, next)
 		jump(&fb, ok)
@@ -277,15 +287,36 @@ func parseFunc(pb mut Pb, pos mir.Pos, at int, key string, r facts.Refinement, p
 	i
 }
 
+// minInt64Mag is the magnitude of int64's least value (facts.maxNeg).
+let minInt64Mag uint64 = 9223372036854775808
+
+// checkBound refuses a bound past int64 except a uint64 type's non-negative
+// bound (any value of uint64) and int64's least value.
+func checkBound(k facts.Num, unsigned64 bool, signed64 bool) fails Refused {
+	match k {
+	case facts.At as a:
+		if a.Mag > uint64(9223372036854775807) {
+			if (!a.Neg && unsigned64) || (a.Neg && signed64 && a.Mag == minInt64Mag) {
+				return
+			}
+			fail refuse("parse: a bound past int64")
+		}
+	case _:
+	}
+}
+
 // bound goes on when x (of type t) op k holds, else jumps to no; an
 // unbounded end (Below, Above) always holds.
 func bound(fb mut Fb, x int, t int, k facts.Num, op int, no int) fails Refused {
 	let c = match k {
 	case facts.At as a:
 		if a.Mag > uint64(9223372036854775807) {
-			fail refuse("parse: a bound past int64")
+			int(bits.Signed64(a.Mag))
+		} else if a.Neg {
+			-int(a.Mag)
+		} else {
+			int(a.Mag)
 		}
-		if a.Neg { -int(a.Mag) } else { int(a.Mag) }
 	case _:
 		return
 	}
@@ -298,7 +329,7 @@ func bound(fb mut Fb, x int, t int, k facts.Num, op int, no int) fails Refused {
 }
 
 // whereOf is the where of the type declaration named by the node name of
-// p, as one line (whereText); "" when it has none.
+// p, as one line (WhereText); "" when it has none.
 func whereOf(p syntax.Parsed, name dense.ID[syntax.Node]) string {
 	let decls = syntax.FileOf(p.Tree, syntax.Root(p.Tree)).Decls
 	for i in 0..syntax.Len(decls) {
@@ -313,17 +344,19 @@ func whereOf(p syntax.Parsed, name dense.ID[syntax.Node]) string {
 		match dense.Unpack(td.Where) {
 		case option.Some as w:
 			let src = syntax.SourceOf(p)
-			return whereText(src[syntax.NodePos(p, w.Value):syntax.NodeEnd(p, w.Value)])
+			return WhereText(src[syntax.NodePos(p, w.Value):syntax.NodeEnd(p, w.Value)])
 		case option.None:
 		}
 	}
 	""
 }
 
-// whereText is the predicate sub as one line, as the Go route's derived
-// parse function states it (stage 0's tokenText): its tokens one space
-// apart, none inside parentheses or after a unary operator.
-func whereText(sub string) string {
+// WhereText is the predicate sub as one line, as the Go route's derived
+// parse function states it (stage 0's tokenText rule,
+// internal/stage0/syntax/refine.go): its tokens one space apart, none
+// inside parentheses or after a unary operator. whereOf here and
+// cmd/ergo's inspectWhereText (ergo inspect facts) read it.
+func WhereText(sub string) string {
 	let sc = syntax.Scan(sub)
 	let n = syntax.NumToks(sc.Toks)
 	let mut b = strings.NewBuilder()
@@ -360,4 +393,68 @@ func unaryAt(kinds []uint8) bool {
 	}
 	let before = kinds[kinds.Len()-2]
 	before == syntax.LParen || before == syntax.Not || before == syntax.Land || before == syntax.Lor || before == syntax.Eql || before == syntax.Neq || before == syntax.Lss || before == syntax.Leq || before == syntax.Gtr || before == syntax.Geq || before == syntax.Add || before == syntax.Sub || before == syntax.Mul || before == syntax.Quo || before == syntax.Rem
+}
+
+// ParseUint64HighBoundAndMapLenRefinementsRun: the checker accepts a
+// uint64 refinement bound past int64 and lowering's parse function compares
+// it unsigned, so ParseHighU accepts 1<<63 and MaxUint64 and rejects
+// MaxInt64; lowering's parse function for a len(it) refinement over a Map
+// reads the map's length, so ParseNonEmptyMap rejects an empty Map with
+// Unsatisfied and accepts a non-empty one. The Map declaration is checked,
+// then its parse function is lowered directly because the checker's facts
+// do not yet admit Map as a len base (facts/refine.ergo domainOf).
+// Kills mutant 'fromcheck-parse-uint64-high-bound-clamped'.
+law ParseUint64HighBoundAndMapLenRefinementsRun(x int) {
+	assert parseUint64MapReport((x%2+2)%2) == ""
+	true
+}
+
+let parseRefinePrelude = "type Unsatisfied { Type string, Where string }\n\nfunc unsatisfied(u Unsatisfied) fails Unsatisfied { u }\n\ntype hashTable[K, H, V] { by H, norm int, slots int, count int }\n"
+
+func parseUint64MapReport(seed int) string {
+	let pad = if seed == 0 { "" } else { "// seeded\n" }
+	let src = pad + "type HighU uint64 where it >= 9223372036854775808\n\ntype NonEmptyMap Map[string, int]\n\nfunc HighProbe(v uint64) int {\n\tlet h = ParseHighU(v) catch {\n\tcase Unsatisfied:\n\t\treturn 0\n\t}\n\tif uint64(h) == v { 1 } else { 2 }\n}\n\nfunc Main(argc int) int {\n\tlet high uint64 = 9223372036854775808\n\tlet top uint64 = 18446744073709551615\n\tif argc == 0 {\n\t\treturn HighProbe(uint64(9223372036854775807))\n\t}\n\tif argc == 1 {\n\t\treturn HighProbe(high)\n\t}\n\tHighProbe(top)\n}\n"
+	let mem = fstest.NewMemory()
+	let paths = []string{"/m/ergo.mod", "/m/p.ergo", "/std/builtin.ergo", "/std/prelude.ergo"}
+	let bodies = []string{"module m\n", src, "", parseRefinePrelude}
+	for i, path in paths {
+		mem.MkdirAll(path[0:strings.LastIndex(path, "/")]) catch { case fs.Denied | fs.Failed: return "mkdir \(path)" }
+		mem.WriteFile(path, bodies[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write \(path)" }
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return "discover" }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return "check" }
+		if !r.Checked {
+			return "diag: \(r.Diagnostics[0].Message)"
+		}
+		let mut pb = NewPb(p, false)
+		let hiProg = ProgramOn(&pb, "m", "Main") catch { case Refused as rf: return "refused high: \(rf.Why)" }
+		let wants = []int{0, 1, 1}
+		for sel, want in wants {
+			let mut im = interp.New(hiProg, 100000)
+			let res = interp.Call(&im, hiProg.Entry, []interp.V{interp.IntV(sel)})
+			if res.Kind != interp.RValue || res.V.N != want {
+				return "high sel \(sel): kind \(res.Kind) got \(res.V.N) msg \(res.Msg), want \(want)"
+			}
+		}
+		let pt = mir.MapOf(&pb.tab, mir.TString, mir.TInt)
+		let un = unsatisfied(&pb) catch { case Refused as rf: return "unsatisfied: \(rf.Why)" }
+		let spans = []facts.Span{facts.Span{Lo: facts.At{Neg: false, Mag: uint64(1)}, Hi: facts.At{Neg: false, Mag: uint64(9223372036854775807)}}}
+		let fi = parseFunc(&pb, mir.Pos{Def: "NonEmptyMap", File: "p.ergo", Line: 1, Col: 1}, 0, "test.nb2.parse.NonEmptyMap", facts.Refinement{Len: true, Spans: spans}, pt, pt, []int{un}, "NonEmptyMap", "len(it) >= 1") catch { case Refused as rf: return "refused map: \(rf.Why)" }
+		let prog = mir.Program{Types: pb.tab, Funcs: pb.funcs[fi : fi+1], Strs: pb.strs, Entry: 0, Globals: []int{}, Inits: []int{}}
+		let empty = interp.V{..interp.IntV(0), Xs: []interp.V{}}
+		let entry = interp.V{..interp.IntV(0), Xs: []interp.V{interp.V{..interp.IntV(0), S: "a"}, interp.IntV(1)}}
+		let nonempty = interp.V{..interp.IntV(0), Xs: []interp.V{entry}}
+		let mut me = interp.New(prog, 100000)
+		let re = interp.Call(&me, 0, []interp.V{empty})
+		if re.Kind != interp.RFail || re.Fail != 0 || re.V.Xs.Len() != 2 || re.V.Xs[0].S != "NonEmptyMap" {
+			return "map empty: kind \(re.Kind) fail \(re.Fail) msg \(re.Msg)"
+		}
+		let mut mn = interp.New(prog, 100000)
+		let rn = interp.Call(&mn, 0, []interp.V{nonempty})
+		if rn.Kind != interp.RValue || rn.V.Xs.Len() != 1 {
+			return "map nonempty: kind \(rn.Kind) fail \(rn.Fail) msg \(rn.Msg) len \(rn.V.Xs.Len())"
+		}
+		""
+	}
 }

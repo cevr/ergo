@@ -3,8 +3,10 @@
 // index, never assigns a slice (which would copy an Ergo value).
 
 import core
+import regexengine/syntax
 import slices
 import strings
+import sync
 
 type Workspace {
 	frontiers  []int,
@@ -28,6 +30,27 @@ func storage(w mut Workspace) {
 	w.frontiers = slices.Repeat([]int{0}, 2*w.width)
 	w.marks = slices.Repeat([]int{0}, w.width)
 	w.Storage += 3 * w.width
+}
+
+// WorkspaceReusesStorage: one workspace keeps the storage slots it
+// initialized at construction across every line it scans, and agrees
+// with a fresh compiled matcher on each.
+law WorkspaceReusesStorage(seed int, text string) {
+	let pattern = syntax.Sample(seed)
+	let search = NewSearchCompiled(pattern)
+	let reference = NewCompiled(syntax.Search(pattern))
+	let mut w = NewWorkspace(search.program.Len())
+	let setup = w.Storage
+	let description = "source=\(syntax.Print(pattern)) "
+	for t in []string{text, "", "aa" + syntax.SampleText(seed), "b" + text} {
+		let got = search.RunSearch(&w, t).Matched
+		let want = reference.Matches(t)
+		assert description+"text=\(t) matched=\(got)" == description+"text=\(t) matched=\(want)"
+		if w.Storage != setup {
+			return false
+		}
+	}
+	setup > 0
 }
 
 // nextGeneration clears marks only at rollover, never allocates storage.
@@ -61,10 +84,33 @@ func includeWorkspace(w mut Workspace, p Program, pc int) {
 		w.includeWorkspace(p, s.Y)
 	case Save as s:
 		w.includeWorkspace(p, s.Next)
-	case _:
+	case Byte, AnyByte, Set, Accept:
 		w.frontiers[w.side*w.width+w.count] = pc
 		w.count += 1
 	}
+}
+
+// WorkspaceClosureAgreesWithPureClosure: the generation-marked workspace
+// frontier from p.start, rebuilt on a second generation, is machine.ergo's
+// pure closure member for member, and accepting agrees with accepts on it.
+// Skipping a Save on the workspace side leaves the closure short exactly
+// where pure closure keeps the instruction Save reaches.
+law WorkspaceClosureAgreesWithPureClosure(seed int) {
+	let p = Build(syntax.Sample(seed))
+	let pure = closure(p, []int{p.start})
+	let mut w = NewWorkspace(p.Len())
+	for _ in 0..2 {
+		w.reset()
+		w.includeWorkspace(p, p.start)
+		let mut got = []int{}
+		for i in 0..w.count {
+			got = got.Append(w.frontiers[w.side*w.width+i])
+		}
+		if got != pure || w.accepting(p) != accepts(p, pure) {
+			return false
+		}
+	}
+	true
 }
 
 func accepting(w mut Workspace, p Program) bool {
@@ -72,7 +118,7 @@ func accepting(w mut Workspace, p Program) bool {
 		match p.insts[w.frontiers[w.side*w.width+i]] {
 		case Accept:
 			return true
-		case _:
+		case Byte, AnyByte, Set, Split, Save:
 		}
 	}
 	false
@@ -141,6 +187,45 @@ func Lines(c SearchCompiled, lines core.Seq[string]) core.Seq[string] {
 			}
 		}
 	})
+}
+
+// LinesStop: a consumer that stops iterating after the first matching
+// line pulls no further line from its source, for both Lines matchers.
+law LinesStop(text string) {
+	let searched = NewSearchCompiled(syntax.Literal("cat"))
+	let pulled = sync.NewRef[int](0)
+	let source = core.Seq[string](func(yield func(v string) bool) {
+		pulled.Update(func(n int) int { n + 1 })
+		if !yield("cat") {
+			return
+		}
+		pulled.Update(func(n int) int { n + 1 })
+		let _ = yield(text)
+	})
+	let mut got = []string{}
+	for line in searched.Lines(source) {
+		got = got.Append(line)
+		break
+	}
+	if got != []string{"cat"} || pulled.Get() != 1 {
+		return false
+	}
+	let whole = NewCompiled(syntax.Literal("cat"))
+	let pulledWhole = sync.NewRef[int](0)
+	let sourceWhole = core.Seq[string](func(yield func(v string) bool) {
+		pulledWhole.Update(func(n int) int { n + 1 })
+		if !yield("cat") {
+			return
+		}
+		pulledWhole.Update(func(n int) int { n + 1 })
+		let _ = yield(text)
+	})
+	let mut gotWhole = []string{}
+	for line in whole.Lines(sourceWhole) {
+		gotWhole = gotWhole.Append(line)
+		break
+	}
+	gotWhole == []string{"cat"} && pulledWhole.Get() == 1
 }
 
 // RunSearch is the iterator path. Literal-complete patterns never start

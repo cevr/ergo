@@ -6,6 +6,7 @@
 // scrolls, or sends the agent a signal, and paints the lines of the frame
 // that changed. Nothing else writes to standard output.
 
+import actor
 import exec
 import gent/agent
 import gent/memory
@@ -47,11 +48,11 @@ func Chat(s agent.Session) needs io.Stdout | term.Terminal | time.Scheduler | ti
 				view = screen.View{..view, Line: machines.Next(view.Line, screen.Edit(view.Line, t.Key))}
 			case screen.Send as send:
 				s.Agent.Send(send.Signal) catch {
-				case _:
+				case actor.Stopped:
 				}
 			case screen.SendLine:
 				s.Agent.Send(agent.Submit{Text: view.Line.Text}) catch {
-				case _:
+				case actor.Stopped:
 				}
 				view = screen.View{..view, Line: screen.Line{Text: "", At: 0}}
 			case screen.Page as pg:
@@ -113,26 +114,24 @@ func Began(v screen.View, st agent.State, now time.Time) screen.View {
 	screen.View{..v, State: st, Since: since}
 }
 
+// BeganResetsSinceOnlyWhenEnteringWork: v showing st at now keeps its
+// start unless v's state was at rest and st works: then the work starts
+// at now. The view shows st.
+law BeganResetsSinceOnlyWhenEnteringWork(t0 int64, delta int64, wasWorking bool, nowWorking bool) {
+	let idle = agent.Start(agent.Limits{MaxSteps: 2, MaxRetries: 0})
+	let workingState = agent.Replay(agent.Recorded{Limits: agent.Limits{MaxSteps: 2, MaxRetries: 0}, Signals: []agent.Signal{agent.Submit{Text: "hi"}}})
+	let prev = if wasWorking { workingState } else { idle }
+	let next = if nowWorking { workingState } else { idle }
+	let since0 = time.Unix(t0%1000000, 0)
+	let now = time.Unix((t0%1000000)+(delta%10000)+1, 0)
+	let v = screen.View{State: prev, Line: screen.Line{Text: "", At: 0}, Scroll: screen.Stuck(), Detail: false, Since: since0, Now: now}
+	let got = Began(v, next, now)
+	let want = if !wasWorking && nowWorking { now } else { since0 }
+	got.Since == want && got.State == next
+}
+
 // working reports whether s's phase works (the spinner turns).
 func working(s agent.State) bool { screen.Spin(screen.View{State: s, Line: screen.Line{Text: "", At: 0}, Scroll: screen.Stuck(), Detail: false, Since: time.Unix(0, 0), Now: time.Unix(0, 0)}) != "" }
-
-// SpinnerFollowsTheClock: the draw loop's spinner is the clock's: a turn
-// that begins at the clock's reading shows the third mark 240ms of the
-// clock later, and another state of the same work keeps its start.
-test SpinnerFollowsTheClock {
-	let c = testing.NewVirtualClock(0)
-	let asking = agent.Replay(agent.Recorded{Limits: agent.Limits{MaxSteps: 2, MaxRetries: 0}, Signals: []agent.Signal{agent.Submit{Text: "hi"}}})
-	let idle = agent.Start(agent.Limits{MaxSteps: 2, MaxRetries: 0})
-	let (first, later) = with context { time.Scheduler: c, time.Clock: c } {
-		let v = screen.View{State: idle, Line: screen.Line{Text: "", At: 0}, Scroll: screen.Stuck(), Detail: false, Since: time.Unix(0, 0), Now: time.Unix(0, 0)}
-		time.Scheduler.Sleep(1s)
-		let began = Began(v, asking, time.Clock.Now())
-		time.Scheduler.Sleep(240ms)
-		let more = Began(began, agent.State{..asking, Phase: agent.Asking{Draft: "H", Try: 0}}, time.Clock.Now())
-		(screen.Spin(screen.View{..began, Now: time.Clock.Now()}), screen.Spin(screen.View{..more, Now: time.Clock.Now()}))
-	}
-	assert first == screen.Marks[2] && later == screen.Marks[2]
-}
 
 // redraws asks for a redraw every turn of the spinner, until events end.
 func redraws(events queue.Queue[Event]) needs time.Scheduler {

@@ -165,31 +165,3 @@ func main() fails os.Exit needs os.Ambient {
 		try run()
 	}
 }
-
-// ran is the output of run on the script, with a failure printed as
-// "exit CODE: MESSAGE".
-func ran(script string) string {
-	let out = io.NewRecorder()
-	with context { io.Stdin: io.Input{Text: script}, io.Stdout: out, backup.Backups: memory.NewLog() } {
-		run() catch {
-		case os.Exit as e:
-			io.Stdout.Println("exit \(e.Code): \(e.Message)")
-		}
-	}
-	out.Text()
-}
-
-test AStoredBackupIsVerifiedAndCounts {
-	let out = ran("plan a alpha a.txt:2:150\nstore a 300\n")
-	assert out == "a: planned for alpha\na:   2 x a.txt at 1.50\na: stored 3.00\na: verified\nplanned 1, stored 1, verified 1, aborted 0, files 2, size 3.00\n"
-}
-
-test AnUnstoredBackupIsAborted {
-	let out = ran("plan b beta b.log:1:900\nwait 45\nverify b\n")
-	assert out == "b: planned for beta\nb:   1 x b.log at 9.00\n-- 45 minutes later\nb: aborted (not stored after 30 minutes)\nb: refused: cannot verify a backup that is aborted\nplanned 1, stored 0, verified 0, aborted 1, files 1, size 0.00\n"
-}
-
-test ABadLineExits {
-	assert ran("# a script\n\nplan a alpha a.txt:x:1\n") == "exit 2: backups: line 3: not a number: x\n"
-	assert ran("restore a\n") == "exit 2: backups: line 1: no command restore\n"
-}

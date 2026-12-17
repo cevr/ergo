@@ -1,0 +1,53 @@
+// The reflink clone command's laws: over a scripted exec.Runner, so the
+// cp command line is checked without a file system that has reflinks.
+
+import exec
+import filepath
+import github.com/cevr/ergo/modules/work/system
+import github.com/cevr/ergo/modules/work/work
+import strings
+import sync
+
+// ScriptedRunner answers system.Prepare for from and to and records each
+// cp it is asked to run. Its cp succeeds only with the reflink flag.
+type ScriptedRunner { ran sync.Ref[[]string], from string, to string } implements exec.Runner
+
+func Env(_ ScriptedRunner) Map[string, string] { Map[string, string]{} }
+
+func Run(r ScriptedRunner, c exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
+	if c.Name == "test" && c.Args.Len() == 2 && c.Args[0] == "-d" && c.Args[1] == r.from {
+		return exec.Result{Status: 0, Stdout: "", Stderr: ""}
+	}
+	if c.Name == "test" && c.Args.Len() == 2 && c.Args[0] == "-e" && c.Args[1] == r.to {
+		return exec.Result{Status: 1, Stdout: "", Stderr: ""}
+	}
+	if c.Name == "mkdir" && c.Args.Len() == 2 && c.Args[0] == "-p" && c.Args[1] == filepath.Dir(r.to) {
+		return exec.Result{Status: 0, Stdout: "", Stderr: ""}
+	}
+	if c.Name == "cp" {
+		r.ran.Set(r.ran.Get().Append(exec.Key(c)))
+		let right = c.Args.Len() == 5 && c.Args[0] == "-a" && c.Args[1] == "--reflink=always" && c.Args[2] == "--" && c.Args[3] == r.from && c.Args[4] == r.to
+		return exec.Result{Status: if right { 0 } else { 1 }, Stdout: "", Stderr: ""}
+	}
+	return exec.NotFound{Name: c.Name}
+}
+
+func Start(r ScriptedRunner, c exec.Command, s exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed {
+	let result = try r.Run(c)
+	try exec.Script{Results: Map[string, exec.Result]{exec.Key(c): result}}.Start(c, s)
+}
+
+// ReflinkClonePassesReflinkAlwaysFlag: a reflink clone calls cp with -a,
+// --reflink=always and the source and target after --.
+law ReflinkClonePassesReflinkAlwaysFlag(k int where 0 <= k && k <= 5) {
+	let from = "/base\(k)/src"
+	let to = "/clones/\(k)/dst"
+	let runner = ScriptedRunner{ran: sync.NewRef([]string{}), from: from, to: to}
+	let trees = system.New(runner, func(name string) string { "/usr/bin/" + name })
+	Clone(New(trees), from, to) catch {
+	case work.NotSameVolume | work.Unsupported | work.Exists | work.Missing | work.NoSpace | work.CloneFailed:
+		return false
+	}
+	let want = strings.Join([]string{"cp", "-a", "--reflink=always", "--", from, to}, "\x00")
+	runner.ran.Get() == []string{want}
+}

@@ -564,6 +564,91 @@
       "killers": [
         "examples/landqueue/land:law:LandingMovesMainOnlyToACheckedCandidateOfClaimedVerifiedHeads"
       ]
+    },
+    {
+      "name": "lq-land-fetch-skipped",
+      "origin": "wf10 LANDQUEUE-HUB-FETCHES-CLONE-CANDIDATE-BEFORE-PUSH",
+      "file": "examples/landqueue/land/land.ergo",
+      "decl": "underLock",
+      "from": "\tqueue.Git.FetchCommit(c.Hub, ws.Dir, candidate) catch {\n\tcase queue.GitFailed as f:\n\t\treturn end(b, candidate, queue.ClaimedFailed, \"fetch: \"+f.Reason, \"\")\n\t}",
+      "to": "\tlet _ = candidate",
+      "rule": "A landing fetches its candidate from the landing workspace into the hub before pushing or moving the hub's main: a workspace's separate object store has commits the hub lacks (LandingMovesMainOnlyToACheckedCandidateOfClaimedVerifiedHeads, one-pass).",
+      "killers": [
+        "examples/landqueue/land:law:LandingMovesMainOnlyToACheckedCandidateOfClaimedVerifiedHeads",
+        "examples/landqueue:case:one-pass"
+      ]
+    },
+    {
+      "name": "lq-store-records-not-read-on-empty-intake",
+      "origin": "LANDQUEUE-STORE-KEEPS-HEAD-RECORDS",
+      "file": "examples/landqueue/daemon/pass.ergo",
+      "decl": "batchOf",
+      "from": "\tfor h in slices.Sorted(maps.Keys(s.Records)) {",
+      "to": "\tfor h in slices.Sorted(maps.Keys(queue.Fresh().Records)) {",
+      "rule": "A pass batches every InTrial head the store keeps a record of, not only the heads it is given: a restart's pass with no head batches and lands the heads an earlier pass left InTrial (RestartPassBatchesStoredInTrialHeads).",
+      "killers": [
+        "examples/landqueue/daemon:law:RestartPassBatchesStoredInTrialHeads"
+      ]
+    },
+    {
+      "name": "lq-verdicts-shared-red-unparsed",
+      "origin": "LANDQUEUE-VERDICTS-PARSE-UNIT-SHARED-RED-GAP-AND-AFTER",
+      "file": "examples/landqueue/queue/verdicts.ergo",
+      "decl": "numbered",
+      "from": "\tif head == \"BATCH q\" && strings.HasPrefix(after, \" SHARED RED\") {",
+      "to": "\tif head == \"BATCH q\" && strings.HasPrefix(after, \" SHARED RED!\") {",
+      "rule": "ParseResult reads BATCH qN SHARED RED back as SharedRedLine: a shared-red line is a results event, not an unknown line (ResultLineRoundTrips).",
+      "killers": [
+        "examples/landqueue/queue:law:ResultLineRoundTrips"
+      ]
+    },
+    {
+      "name": "lq-intake-trialcheck-does-not-rollback",
+      "origin": "LANDQUEUE-INTAKE-CHECKS-TRIAL-MERGE-BEFORE-COMMIT",
+      "file": "examples/landqueue/intake/intake.ergo",
+      "decl": "Classify",
+      "from": "\tif newReds.Len() > 0 {",
+      "to": "\tif newReds.Len() > 1 {",
+      "rule": "A trial candidate whose check adds one new red line is dropped and the head held with the trial tip kept (IntakeRefusesHeadThatAddsATrialRedAndKeepsTrialTip).",
+      "killers": [
+        "examples/landqueue/intake:law:IntakeRefusesHeadThatAddsATrialRedAndKeepsTrialTip"
+      ]
+    },
+    {
+      "name": "lq-intake-command-records-refused-class-as-in",
+      "origin": "LANDQUEUE-CMD-INTAKE-TAKES-HEADS-AND-RUNS-NOTHING-ELSE",
+      "file": "examples/landqueue/cmd/landqueue/intake.ergo",
+      "decl": "intakeRunCommand",
+      "from": "\t\t\ttry intakeStore(queue.WriteIntake, queue.IntakeHead{Head: k.Head.Commit, Class: k.Class, Member: queue.MemberNo, Record: intakeRecordOf(k.Head)}, wait)",
+      "to": "\t\t\ttry intakeStore(queue.WriteIntake, queue.IntakeHead{Head: k.Head.Commit, Class: queue.IntakeIn, Member: queue.MemberNo, Record: intakeRecordOf(k.Head)}, wait)",
+      "rule": "The intake command records a classified head with its own class: a refused head is not stored as IN, where a pass would batch it (IntakeCommandTakesHeadsAndRunsNoBatchOrLanding).",
+      "killers": [
+        "examples/landqueue/cmd/landqueue:law:IntakeCommandTakesHeadsAndRunsNoBatchOrLanding"
+      ]
+    },
+    {
+      "name": "lq-merge-regenerated-left-pass",
+      "origin": "LANDQUEUE-INTAKE-REGENERATES-DERIVED-FILES-IN-THE-MERGE",
+      "file": "examples/landqueue/memory/memory.ergo",
+      "decl": "MergeCandidate",
+      "from": "\tif left.Len() > 0 {",
+      "to": "\tif left.Len() > 1 {",
+      "rule": "A tracked file left unstaged after the generator commands refuses the head naming the file (MergeStagesWhatTheGeneratorsRewriteOrRefusesTheHeadByName).",
+      "killers": [
+        "examples/landqueue/memory:law:MergeStagesWhatTheGeneratorsRewriteOrRefusesTheHeadByName"
+      ]
+    },
+    {
+      "name": "lq-git-regen-left-pass",
+      "origin": "LANDQUEUE-INTAKE-REGENERATES-DERIVED-FILES-IN-THE-MERGE",
+      "file": "examples/landqueue/git/git.ergo",
+      "decl": "regenerate",
+      "from": "\tif left.Len() > 0 {",
+      "to": "\tif left.Len() > 1 {",
+      "rule": "A tracked file left unstaged after the generator commands refuses the candidate naming the file (MergeCandidateRegeneratesDerivedOrRefusesUnstagedByName).",
+      "killers": [
+        "examples/landqueue/git:MergeCandidateRegeneratesDerivedOrRefusesUnstagedByName"
+      ]
     }
   ]
 }

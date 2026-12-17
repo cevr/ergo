@@ -1,0 +1,479 @@
+// Package dodfloor is the pure Ergo twin of scripts/dodfloor's rollup
+// mathematics and Markdown receipt renderer (scripts/dodfloor/measure.go
+// and scripts/dodfloor/receipt.go).
+//
+// It computes round medians, spread ((max - min) / median * 100), GC share
+// percentage ((on - off) / on * 100), baseline delta percentage, and
+// renders the "# Compiler DoD Floor Receipt" Markdown tables.
+
+import option
+import rand
+import slices
+import strconv
+import strings
+
+// StaticFinding is one static DoD invariant violation in compiler/**.
+type StaticFinding {
+	Rule    string,
+	File    string,
+	Line    int,
+	Col     int,
+	Message string,
+}
+
+// StaticFindingSummary summarizes the static DoD scan counts and findings.
+type StaticFindingSummary {
+	FilesScanned    int,
+	StructsScanned  int,
+	FieldsScanned   int,
+	MapTypesScanned int,
+	FuncsScanned    int,
+	Findings        []StaticFinding,
+}
+
+// StaticSummary is an alias for StaticFindingSummary.
+type StaticSummary = StaticFindingSummary
+
+// RoundSample is one round's measured totals under a single GC mode.
+type RoundSample {
+	Units        int,
+	Instructions float64,
+	Allocs       float64,
+	AllocBytes   float64,
+	PeakRSSKiB   float64,
+}
+
+// RollupSummary is the aggregated DoD floor row across measurement rounds.
+type RollupSummary {
+	Label      string,
+	Files      int,
+	Units      int,
+	UnitName   string,
+	OffMed     float64,
+	OffSpread  float64,
+	GCMed      float64,
+	GCSpread   float64,
+	GCSharePct float64,
+	AllocsPerB float64,
+	BytesPerB  float64,
+	PeakRSSKiB float64,
+}
+
+// TargetRow is one per-target format measurement row.
+type TargetRow {
+	Name       string,
+	Files      int,
+	Bytes      int,
+	OffInstrB  float64,
+	GCInstrB   float64,
+	GCSharePct float64,
+	AllocsPerB float64,
+	BytesPerB  float64,
+}
+
+// MeasureReport is the complete measured DoD floor corpus report.
+type MeasureReport {
+	Rounds          int,
+	FormatSummary   RollupSummary,
+	FormatMedianTgt RollupSummary,
+	FormatBuckets   []RollupSummary,
+	FormatTargets   []TargetRow,
+	SyntaxSummary   RollupSummary,
+	SyntaxMedianTgt RollupSummary,
+	SyntaxBuckets   []RollupSummary,
+	Checkdump       RollupSummary,
+}
+
+// ComputeMedian returns the median of xs (0.0 when xs is empty), leaving
+// xs unmodified.
+func ComputeMedian(xs []float64) float64 {
+	let n = xs.Len()
+	if n == 0 {
+		return 0.0
+	}
+	let s = slices.Sort(xs)
+	if n%2 == 1 {
+		return s[n/2]
+	}
+	(s[n/2-1] + s[n/2]) / 2.0
+}
+
+// ComputeSpread returns the percentage spread ((max - min) / median) * 100.0
+// across xs, or 0.0 when xs has at most one element or a zero median.
+func ComputeSpread(xs []float64) float64 {
+	if xs.Len() <= 1 {
+		return 0.0
+	}
+	let med = ComputeMedian(xs)
+	if med == 0.0 {
+		return 0.0
+	}
+	let mut lo = xs[0]
+	let mut hi = xs[0]
+	for i in 1..xs.Len() {
+		let x = xs[i]
+		if x < lo {
+			lo = x
+		}
+		if x > hi {
+			hi = x
+		}
+	}
+	((hi - lo) / med) * 100.0
+}
+
+// ComputeGCPercent returns the percentage of GOGC=100 instructions spent
+// on GC: ((on - off) / on) * 100.0, or 0.0 when on <= 0.
+func ComputeGCPercent(off float64, on float64) float64 {
+	if on <= 0.0 {
+		return 0.0
+	}
+	((on - off) / on) * 100.0
+}
+
+// ComputeDeltaPercent returns the percentage change from base to cur:
+// ((cur - base) / base) * 100.0, or 0.0 when base <= 0.
+func ComputeDeltaPercent(base float64, cur float64) float64 {
+	if base <= 0.0 {
+		return 0.0
+	}
+	((cur - base) / base) * 100.0
+}
+
+// AllocValid reports whether r carries allocation metrics.
+func AllocValid(r RollupSummary) bool {
+	r.AllocsPerB > 0.0 || r.BytesPerB > 0.0
+}
+
+// ComputeRollup aggregates paired GOGC=off and GOGC=100 round samples into
+// a RollupSummary with medians, spreads, GC%, allocations/byte, and peak RSS.
+func ComputeRollup(label string, files int, unitName string, off []RoundSample, gc []RoundSample) RollupSummary {
+	let n = if off.Len() < gc.Len() { off.Len() } else { gc.Len() }
+	if n == 0 {
+		return RollupSummary{
+			Label:      label,
+			Files:      files,
+			Units:      0,
+			UnitName:   unitName,
+			OffMed:     0.0,
+			OffSpread:  0.0,
+			GCMed:      0.0,
+			GCSpread:   0.0,
+			GCSharePct: 0.0,
+			AllocsPerB: 0.0,
+			BytesPerB:  0.0,
+			PeakRSSKiB: 0.0,
+		}
+	}
+	let mut offVals = slices.WithCapacity[float64](n)
+	let mut gcVals = slices.WithCapacity[float64](n)
+	let mut allocs = slices.WithCapacity[float64](n)
+	let mut bytes = slices.WithCapacity[float64](n)
+	let mut rss = slices.WithCapacity[float64](2 * n)
+	for i in 0..n {
+		let u = if off[i].Units > 1 { float64(off[i].Units) } else { 1.0 }
+		offVals = offVals.Append(off[i].Instructions / u)
+		gcVals = gcVals.Append(gc[i].Instructions / u)
+		allocs = allocs.Append(off[i].Allocs / u)
+		bytes = bytes.Append(off[i].AllocBytes / u)
+		rss = rss.Append(off[i].PeakRSSKiB)
+		rss = rss.Append(gc[i].PeakRSSKiB)
+	}
+	let om = ComputeMedian(offVals)
+	let gm = ComputeMedian(gcVals)
+	RollupSummary{
+		Label:      label,
+		Files:      files,
+		Units:      off[0].Units,
+		UnitName:   unitName,
+		OffMed:     om,
+		OffSpread:  ComputeSpread(offVals),
+		GCMed:      gm,
+		GCSpread:   ComputeSpread(gcVals),
+		GCSharePct: ComputeGCPercent(om, gm),
+		AllocsPerB: ComputeMedian(allocs),
+		BytesPerB:  ComputeMedian(bytes),
+		PeakRSSKiB: ComputeMedian(rss),
+	}
+}
+
+func fmtFixed(v float64, prec int) string {
+	strconv.FormatFloat(v, 'f', prec)
+}
+
+func fmtSignedPct(v float64) string {
+	let s = fmtFixed(v, 2)
+	if s.Len() > 0 && s[0] != '-' && s[0] != '+' {
+		"+" + s + "%"
+	} else {
+		s + "%"
+	}
+}
+
+func writeSingleRow(b mut strings.Builder, r RollupSummary) {
+	let allocStr = if AllocValid(r) { fmtFixed(r.AllocsPerB, 4) } else { "-" }
+	let bytesStr = if AllocValid(r) { fmtFixed(r.BytesPerB, 2) } else { "-" }
+	let rssStr = if r.PeakRSSKiB > 0.0 { fmtFixed(r.PeakRSSKiB, 0) } else { "-" }
+	b.WriteString("| \(r.Label) | \(strconv.Itoa(r.Files)) | \(strconv.Itoa(r.Units)) | \(fmtFixed(r.OffMed, 2)) | \(fmtFixed(r.OffSpread, 2))% | \(fmtFixed(r.GCMed, 2)) | \(fmtFixed(r.GCSpread, 2))% | \(fmtFixed(r.GCSharePct, 1))% | \(allocStr) | \(bytesStr) | \(rssStr) |\n")
+}
+
+func writeDeltaRow(b mut strings.Builder, base RollupSummary, cur RollupSummary) {
+	let deltaPct = ComputeDeltaPercent(base.OffMed, cur.OffMed)
+	let baseAl = if AllocValid(base) { fmtFixed(base.AllocsPerB, 4) } else { "-" }
+	let baseBy = if AllocValid(base) { fmtFixed(base.BytesPerB, 2) } else { "-" }
+	let curAl = if AllocValid(cur) { fmtFixed(cur.AllocsPerB, 4) } else { "-" }
+	let curBy = if AllocValid(cur) { fmtFixed(cur.BytesPerB, 2) } else { "-" }
+	let rssStr = if cur.PeakRSSKiB > 0.0 { fmtFixed(cur.PeakRSSKiB, 0) } else { "-" }
+	b.WriteString("| \(cur.Label) | \(strconv.Itoa(cur.Units)) | \(fmtFixed(base.OffMed, 2)) | \(fmtFixed(cur.OffMed, 2)) | \(fmtSignedPct(deltaPct)) | \(fmtFixed(base.GCMed, 2)) | \(fmtFixed(cur.GCMed, 2)) | \(fmtFixed(base.GCSharePct, 1))% | \(fmtFixed(cur.GCSharePct, 1))% | \(baseAl) | \(curAl) | \(baseBy) | \(curBy) | \(fmtFixed(cur.OffSpread, 2))% | \(rssStr) |\n")
+}
+
+// RenderMarkdownReceipt renders the "# Compiler DoD Floor Receipt" Markdown
+// report for staticRep and measured, with optional baseline delta columns.
+func RenderMarkdownReceipt(sha string, staticRep StaticFindingSummary, baseline option.Option[MeasureReport], measured MeasureReport) string {
+	let mut b = strings.NewBuilder()
+	b.WriteString("# Compiler DoD Floor Receipt\n\n")
+	if sha != "" {
+		b.WriteString("- Commit: `\(sha)`\n")
+	}
+	b.WriteString("- Measurement method: `internal/opcount` (`CountThread` in-process per-target + `Count` isolated child processes, `\(strconv.Itoa(measured.Rounds))` rounds alternating `GOGC=off` and `GOGC=100`, median and spread `(max-min)/median`, peak RSS from `VmHWM` / `ru_maxrss`).\n")
+	b.WriteString("- Reference baseline (`docs/receipts/self-host.md` at `e56dafb19`): weighted `fmt 191.5`, `parse 69.5` instr/byte across 98 targets (6,285,816 bytes); median target `fmt 234.6`, `parse 83.8`; `compiler` `fmt 265.39`, `parse 85.70`, `GC 10.8%`, `0.078 allocs/B`, `37.38 bytes/B`.\n\n")
+
+	b.WriteString("## Static DoD Invariants (`compiler/**`)\n\n")
+	b.WriteString("- Files scanned: `\(strconv.Itoa(staticRep.FilesScanned))`\n")
+	b.WriteString("- Structs scanned: `\(strconv.Itoa(staticRep.StructsScanned))`, fields scanned: `\(strconv.Itoa(staticRep.FieldsScanned))`, `Map` types scanned: `\(strconv.Itoa(staticRep.MapTypesScanned))`, functions scanned (`syntax`/`format`/`ir`): `\(strconv.Itoa(staticRep.FuncsScanned))`\n")
+	if staticRep.Findings.Len() == 0 {
+		b.WriteString("- Findings: **0 violations** (`no-pointer-keyed-maps`: PASS, `dense-uint32-ids`: PASS, `no-per-node-scratch-allocs`: PASS)\n\n")
+	} else {
+		b.WriteString("- Findings: **\(strconv.Itoa(staticRep.Findings.Len())) violations**\n\n")
+		for f in staticRep.Findings {
+			b.WriteString("  - `\(f.File):\(strconv.Itoa(f.Line)):\(strconv.Itoa(f.Col))` [`\(f.Rule)`] \(f.Message)\n")
+		}
+		b.WriteString("\n")
+	}
+
+	b.WriteString("## Corpus DoD Summary\n\n")
+	match baseline {
+	case option.Some{Value: base}:
+		b.WriteString("| Workload | Units | Base `GOGC=off` | New `GOGC=off` | Delta | Base `GOGC=100` | New `GOGC=100` | Base GC% | New GC% | Base `allocs/B` | New `allocs/B` | Base `bytes/B` | New `bytes/B` | New Spread (`off`) | Peak RSS (KiB) |\n")
+		b.WriteString("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n")
+		if base.FormatBuckets.Len() == 3 && measured.FormatBuckets.Len() == 3 && base.SyntaxBuckets.Len() == 3 && measured.SyntaxBuckets.Len() == 3 {
+			writeDeltaRow(&b, base.FormatSummary, measured.FormatSummary)
+			writeDeltaRow(&b, base.FormatMedianTgt, measured.FormatMedianTgt)
+			for i in 0..3 {
+				writeDeltaRow(&b, base.FormatBuckets[i], measured.FormatBuckets[i])
+			}
+			writeDeltaRow(&b, base.SyntaxSummary, measured.SyntaxSummary)
+			writeDeltaRow(&b, base.SyntaxMedianTgt, measured.SyntaxMedianTgt)
+			for i in 0..3 {
+				writeDeltaRow(&b, base.SyntaxBuckets[i], measured.SyntaxBuckets[i])
+			}
+			writeDeltaRow(&b, base.Checkdump, measured.Checkdump)
+		} else {
+			writeDeltaRow(&b, base.FormatSummary, measured.FormatSummary)
+			writeDeltaRow(&b, base.FormatMedianTgt, measured.FormatMedianTgt)
+			writeDeltaRow(&b, base.SyntaxSummary, measured.SyntaxSummary)
+			writeDeltaRow(&b, base.SyntaxMedianTgt, measured.SyntaxMedianTgt)
+		}
+	case option.None:
+		b.WriteString("| Workload | Files | Units | `GOGC=off` instr/unit | `off` spread | `GOGC=100` instr/unit | `100` spread | GC% | `allocs/B` | `bytes/B` | Peak RSS (KiB) |\n")
+		b.WriteString("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n")
+		writeSingleRow(&b, measured.FormatSummary)
+		writeSingleRow(&b, measured.FormatMedianTgt)
+		for row in measured.FormatBuckets {
+			writeSingleRow(&b, row)
+		}
+		writeSingleRow(&b, measured.SyntaxSummary)
+		writeSingleRow(&b, measured.SyntaxMedianTgt)
+		for row in measured.SyntaxBuckets {
+			writeSingleRow(&b, row)
+		}
+		writeSingleRow(&b, measured.Checkdump)
+	}
+	b.WriteString("\n")
+
+	if measured.FormatTargets.Len() > 0 {
+		b.WriteString("## Format Targets (Per Target)\n\n")
+		b.WriteString("```\n")
+		b.WriteString(strings.PadRight("target", 35, ' ') + " " + strings.PadLeft("files", 5, ' ') + " " + strings.PadLeft("bytes", 9, ' ') + " " + strings.PadLeft("fmt", 9, ' ') + " " + strings.PadLeft("fmt-gc", 9, ' ') + " " + strings.PadLeft("gc%", 7, ' ') + " " + strings.PadLeft("allocs/B", 9, ' ') + " " + strings.PadLeft("bytes/B", 9, ' ') + "\n")
+		for r in measured.FormatTargets {
+			b.WriteString(strings.PadRight(r.Name, 35, ' ') + " " + strings.PadLeft(strconv.Itoa(r.Files), 5, ' ') + " " + strings.PadLeft(strconv.Itoa(r.Bytes), 9, ' ') + " " + strings.PadLeft(fmtFixed(r.OffInstrB, 2), 9, ' ') + " " + strings.PadLeft(fmtFixed(r.GCInstrB, 2), 9, ' ') + " " + strings.PadLeft(fmtFixed(r.GCSharePct, 1), 6, ' ') + "% " + strings.PadLeft(fmtFixed(r.AllocsPerB, 4), 9, ' ') + " " + strings.PadLeft(fmtFixed(r.BytesPerB, 2), 9, ' ') + "\n")
+		}
+		b.WriteString("```\n")
+	}
+	b.String()
+}
+
+func absDiff(a float64, b float64) float64 {
+	if a > b { a - b } else { b - a }
+}
+
+func makeBucket(label string, files int, units int, offMed float64, gcMed float64) RollupSummary {
+	RollupSummary{
+		Label:      label,
+		Files:      files,
+		Units:      units,
+		UnitName:   "source bytes",
+		OffMed:     offMed,
+		OffSpread:  1.25,
+		GCMed:      gcMed,
+		GCSpread:   2.5,
+		GCSharePct: ComputeGCPercent(offMed, gcMed),
+		AllocsPerB: 0.05,
+		BytesPerB:  12.5,
+		PeakRSSKiB: 4096.0,
+	}
+}
+
+// DodFloorRollupAndReceiptLaw verifies median, spread ((max-min)/median),
+// GC% ((on-off)/on*100), rollup aggregation, delta sign, and Markdown receipt
+// rendering (standalone and baseline-delta) across seeded random samples.
+law DodFloorRollupAndReceiptLaw(seed uint64) {
+	let mut rng = rand.SplitMix(seed)
+	let units = 1000 + rng.IntN(9000)
+	let files = 1 + rng.IntN(40)
+	let lowInstr = float64(units) * float64(50+rng.IntN(150))
+	let highInstr = lowInstr * float64(3+rng.IntN(4))
+	let gcLow = lowInstr * 1.15
+	let gcHigh = highInstr * 1.2
+
+	// Skewed 5-round distribution so mean != median, catching mean-based spread.
+	let offSamples = []RoundSample{
+		RoundSample{Units: units, Instructions: lowInstr, Allocs: float64(units) * 0.04, AllocBytes: float64(units) * 16.0, PeakRSSKiB: 2048.0},
+		RoundSample{Units: units, Instructions: lowInstr, Allocs: float64(units) * 0.04, AllocBytes: float64(units) * 16.0, PeakRSSKiB: 2048.0},
+		RoundSample{Units: units, Instructions: lowInstr, Allocs: float64(units) * 0.04, AllocBytes: float64(units) * 16.0, PeakRSSKiB: 2048.0},
+		RoundSample{Units: units, Instructions: highInstr, Allocs: float64(units) * 0.08, AllocBytes: float64(units) * 32.0, PeakRSSKiB: 4096.0},
+		RoundSample{Units: units, Instructions: highInstr, Allocs: float64(units) * 0.08, AllocBytes: float64(units) * 32.0, PeakRSSKiB: 4096.0},
+	}
+	let gcSamples = []RoundSample{
+		RoundSample{Units: units, Instructions: gcLow, Allocs: float64(units) * 0.04, AllocBytes: float64(units) * 16.0, PeakRSSKiB: 3072.0},
+		RoundSample{Units: units, Instructions: gcLow, Allocs: float64(units) * 0.04, AllocBytes: float64(units) * 16.0, PeakRSSKiB: 3072.0},
+		RoundSample{Units: units, Instructions: gcLow, Allocs: float64(units) * 0.04, AllocBytes: float64(units) * 16.0, PeakRSSKiB: 3072.0},
+		RoundSample{Units: units, Instructions: gcHigh, Allocs: float64(units) * 0.08, AllocBytes: float64(units) * 32.0, PeakRSSKiB: 5120.0},
+		RoundSample{Units: units, Instructions: gcHigh, Allocs: float64(units) * 0.08, AllocBytes: float64(units) * 32.0, PeakRSSKiB: 5120.0},
+	}
+
+	let rollup = ComputeRollup("format (all 3)", files, "source bytes", offSamples, gcSamples)
+	let wantOff = lowInstr / float64(units)
+	let wantHighOff = highInstr / float64(units)
+	let wantGC = gcLow / float64(units)
+	let wantSpread = ((wantHighOff - wantOff) / wantOff) * 100.0
+	let wantGCPct = ((wantGC - wantOff) / wantGC) * 100.0
+
+	let rollupOK = absDiff(rollup.OffMed, wantOff) < 1e-9 &&
+		absDiff(rollup.OffSpread, wantSpread) < 1e-9 &&
+		absDiff(rollup.GCMed, wantGC) < 1e-9 &&
+		absDiff(rollup.GCSharePct, wantGCPct) < 1e-9 &&
+		rollup.Files == files &&
+		rollup.Units == units &&
+		ComputeMedian([]float64{}) == 0.0 &&
+		ComputeMedian([]float64{10.0, 30.0}) == 20.0 &&
+		ComputeSpread([]float64{10.0}) == 0.0 &&
+		ComputeSpread([]float64{0.0, 0.0, 0.0}) == 0.0 &&
+		ComputeGCPercent(10.0, 0.0) == 0.0
+
+	let deltaStep = float64(5 + rng.IntN(40))
+	let baseOff = wantOff + deltaStep
+	let baseSummary = RollupSummary{
+		Label:      "format (all 3)",
+		Files:      files,
+		Units:      units,
+		UnitName:   "source bytes",
+		OffMed:     baseOff,
+		OffSpread:  1.0,
+		GCMed:      baseOff * 1.15,
+		GCSpread:   1.5,
+		GCSharePct: ComputeGCPercent(baseOff, baseOff*1.15),
+		AllocsPerB: 0.05,
+		BytesPerB:  20.0,
+		PeakRSSKiB: 3000.0,
+	}
+	let wantDeltaNeg = ((rollup.OffMed - baseOff) / baseOff) * 100.0
+	let wantDeltaPos = ((baseOff - rollup.OffMed) / rollup.OffMed) * 100.0
+	let deltaOK = wantDeltaNeg < 0.0 &&
+		wantDeltaPos > 0.0 &&
+		absDiff(ComputeDeltaPercent(baseOff, rollup.OffMed), wantDeltaNeg) < 1e-9 &&
+		absDiff(ComputeDeltaPercent(rollup.OffMed, baseOff), wantDeltaPos) < 1e-9 &&
+		ComputeDeltaPercent(0.0, 10.0) == 0.0
+
+	let curRep = MeasureReport{
+		Rounds:          5,
+		FormatSummary:   rollup,
+		FormatMedianTgt: makeBucket("format (median target)", 1, units, wantOff*1.05, wantGC*1.05),
+		FormatBuckets:   []RollupSummary{
+			makeBucket("std", 10, units/3, wantOff*0.9, wantGC*0.9),
+			makeBucket("compiler", 15, units/3, wantOff, wantGC),
+			makeBucket("examples", 5, units/3, wantOff*1.1, wantGC*1.1),
+		},
+		FormatTargets: []TargetRow{
+			TargetRow{Name: "compiler", Files: files, Bytes: units, OffInstrB: wantOff, GCInstrB: wantGC, GCSharePct: wantGCPct, AllocsPerB: 0.04, BytesPerB: 16.0},
+		},
+		SyntaxSummary:   makeBucket("syntax (all 3)", files, units, wantOff*0.4, wantGC*0.4),
+		SyntaxMedianTgt: makeBucket("syntax (median target)", 1, units, wantOff*0.42, wantGC*0.42),
+		SyntaxBuckets:   []RollupSummary{
+			makeBucket("std", 10, units/3, wantOff*0.35, wantGC*0.35),
+			makeBucket("compiler", 15, units/3, wantOff*0.4, wantGC*0.4),
+			makeBucket("examples", 5, units/3, wantOff*0.45, wantGC*0.45),
+		},
+		Checkdump: RollupSummary{Label: "(skipped)", Files: 0, Units: 0, UnitName: "", OffMed: 0.0, OffSpread: 0.0, GCMed: 0.0, GCSpread: 0.0, GCSharePct: 0.0, AllocsPerB: 0.0, BytesPerB: 0.0, PeakRSSKiB: 0.0},
+	}
+	let baseRep = MeasureReport{
+		Rounds:          5,
+		FormatSummary:   baseSummary,
+		FormatMedianTgt: makeBucket("format (median target)", 1, units, wantOff*1.05, wantGC*1.05),
+		FormatBuckets:   []RollupSummary{
+			makeBucket("std", 10, units/3, wantOff*0.9, wantGC*0.9),
+			makeBucket("compiler", 15, units/3, wantOff, wantGC),
+			makeBucket("examples", 5, units/3, wantOff*1.1, wantGC*1.1),
+		},
+		FormatTargets:   []TargetRow{},
+		SyntaxSummary:   makeBucket("syntax (all 3)", files, units, wantOff*0.4, wantGC*0.4),
+		SyntaxMedianTgt: makeBucket("syntax (median target)", 1, units, wantOff*0.42, wantGC*0.42),
+		SyntaxBuckets:   []RollupSummary{
+			makeBucket("std", 10, units/3, wantOff*0.35, wantGC*0.35),
+			makeBucket("compiler", 15, units/3, wantOff*0.4, wantGC*0.4),
+			makeBucket("examples", 5, units/3, wantOff*0.45, wantGC*0.45),
+		},
+		Checkdump: RollupSummary{Label: "(skipped)", Files: 0, Units: 0, UnitName: "", OffMed: 0.0, OffSpread: 0.0, GCMed: 0.0, GCSpread: 0.0, GCSharePct: 0.0, AllocsPerB: 0.0, BytesPerB: 0.0, PeakRSSKiB: 0.0},
+	}
+
+	let cleanStatic = StaticFindingSummary{
+		FilesScanned:    12,
+		StructsScanned:  4,
+		FieldsScanned:   20,
+		MapTypesScanned: 1,
+		FuncsScanned:    9,
+		Findings:        []StaticFinding{},
+	}
+	let dirtyStatic = StaticFindingSummary{
+		FilesScanned:    12,
+		StructsScanned:  4,
+		FieldsScanned:   20,
+		MapTypesScanned: 1,
+		FuncsScanned:    9,
+		Findings:        []StaticFinding{
+			StaticFinding{Rule: "dense-uint32-ids", File: "compiler/syntax/node.ergo", Line: 10, Col: 2, Message: "uses int64"},
+		},
+	}
+
+	let standalone = RenderMarkdownReceipt("abc1234", cleanStatic, option.None, curRep)
+	let delta = RenderMarkdownReceipt("", dirtyStatic, option.Some{Value: baseRep}, curRep)
+	let deltaRegressed = RenderMarkdownReceipt("def5678", cleanStatic, option.Some{Value: curRep}, baseRep)
+
+	let standaloneOK = strings.Contains(standalone, "# Compiler DoD Floor Receipt") &&
+		strings.Contains(standalone, "- Commit: `abc1234`") &&
+		strings.Contains(standalone, "**0 violations**") &&
+		strings.Contains(standalone, "| Workload | Files | Units | `GOGC=off` instr/unit |") &&
+		strings.Contains(standalone, "| format (all 3) |") &&
+		strings.Contains(standalone, "| (skipped) | 0 | 0 | 0.00 | 0.00% | 0.00 | 0.00% | 0.0% | - | - | - |") &&
+		strings.Contains(standalone, "## Format Targets (Per Target)")
+
+	let wantNegCell = "| " + fmtSignedPct(wantDeltaNeg) + " |"
+	let wantPosCell = "| " + fmtSignedPct(wantDeltaPos) + " |"
+	let deltaOKTable = strings.Contains(delta, "**1 violations**") &&
+		strings.Contains(delta, "`compiler/syntax/node.ergo:10:2` [`dense-uint32-ids`] uses int64") &&
+		strings.Contains(delta, "| Workload | Units | Base `GOGC=off` | New `GOGC=off` | Delta |") &&
+		strings.Contains(delta, wantNegCell) &&
+		strings.Contains(deltaRegressed, wantPosCell)
+
+	rollupOK && deltaOK && standaloneOK && deltaOKTable
+}

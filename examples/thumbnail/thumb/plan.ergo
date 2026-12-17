@@ -81,3 +81,65 @@ func FitNamed(name string) Fit fails UnknownFit {
 
 // UnknownFit is the failure of a fit name the tool does not know.
 type UnknownFit { Name string }
+
+// FillTakesExactBoxAndNamesRejectUnknowns: Fill takes the box exactly,
+// every known name reads back to its own value, and any other name fails
+// UnknownFilter or UnknownFit with that name.
+law FillTakesExactBoxAndNamesRejectUnknowns(fw int, fh int, bw int, bh int, unknown string) {
+	let from = Size{Width: small(fw, 4000) + 1, Height: small(fh, 4000) + 1}
+	let box = Size{Width: small(bw, 600) + 1, Height: small(bh, 600) + 1}
+	if Target(from, box, Fill) != box {
+		return false
+	}
+	let nearest = FilterNamed("nearest") catch {
+	case UnknownFilter:
+		return false
+	}
+	let bilinear = FilterNamed("bilinear") catch {
+	case UnknownFilter:
+		return false
+	}
+	let catmullrom = FilterNamed("catmullrom") catch {
+	case UnknownFilter:
+		return false
+	}
+	if nearest != resize.Nearest || bilinear != resize.Bilinear || catmullrom != resize.CatmullRom {
+		return false
+	}
+	if nearest == bilinear || nearest == catmullrom || bilinear == catmullrom {
+		return false
+	}
+	let fill = FitNamed("fill") catch {
+	case UnknownFit:
+		return false
+	}
+	let inside = FitNamed("inside") catch {
+	case UnknownFit:
+		return false
+	}
+	if fill != Fill || inside != Inside {
+		return false
+	}
+	let u = "bad-" + unknown
+	let wantFilter = UnknownFilter{Name: u}
+	let mut filterUnknown = false
+	let _ = FilterNamed(u) catch {
+	case UnknownFilter as e:
+		if e != wantFilter {
+			return false
+		}
+		filterUnknown = true
+		resize.Nearest
+	}
+	let wantFit = UnknownFit{Name: u}
+	let mut fitUnknown = false
+	let _ = FitNamed(u) catch {
+	case UnknownFit as e:
+		if e != wantFit {
+			return false
+		}
+		fitUnknown = true
+		Fill
+	}
+	filterUnknown && fitUnknown
+}

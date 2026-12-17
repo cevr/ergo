@@ -1,7 +1,6 @@
 // urlbench is STD-SURVEY SM2's receipt probe: std url's Parse over URLs
 // with no escape, against Go's url.Parse and the hand floor in
-// ../../testdata/control; a workload per kind in ../../KIND (go run
-// ./scripts/opcount -control -rounds 5 benchmarks/url/KIND).
+// ../../testdata/control; a workload per kind in ../../KIND (ergo record of the native-route binary on benchmarks/url/KIND).
 //
 //	urlbench bench KIND N
 //

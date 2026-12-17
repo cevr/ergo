@@ -240,6 +240,17 @@
       "killers": [
         "std/actor:law:HoldPinAndDepthAgreeWithGo"
       ]
+    },
+    {
+      "name": "actor-is-a-send-after-halt-is-accepted",
+      "origin": "wf10 STD-ACTOR-IS-A-NATIVE-HANDLE-WITH-START-SEND-STOP",
+      "file": "runtime/v1/actor.go",
+      "from": "func ActorHalt[S, E, D any](t *rt.Task, a *Actor[S, E, D]) {\n\ta.stopWait(t)\n}",
+      "to": "func ActorHalt[S, E, D any](t *rt.Task, a *Actor[S, E, D]) {\n}",
+      "rule": "halt (ActorHalt, the native ergo_actor_h_halt row's Go binding) closes admission and waits for the end: a Send after it fails Stopped.",
+      "killers": [
+        "std/actor:law:StartedActorStepsAndStopsAsGo"
+      ]
     }
   ]
 }

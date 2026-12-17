@@ -162,6 +162,94 @@ func TestJudgePrintsAggregateRCCostLine(t *testing.T) {
 	}
 }
 
+// TestRecordTierCountsAndFailsOnDisagree: a non-laws run may carry one
+// record outcome per program (agree or disagree, the program's recorded
+// observation). Agree counts apart, disagree prints FOUND and fails the
+// run, and "record agree A disagree D of N" follows the tier count lines
+// only when a record line ran, so a run without one is unchanged.
+func TestRecordTierCountsAndFailsOnDisagree(t *testing.T) {
+	seeds := []int64{}
+	if *seedFlag >= 0 {
+		seeds = append(seeds, *seedFlag)
+	} else {
+		for s := int64(0); s < 200; s++ {
+			seeds = append(seeds, s)
+		}
+	}
+	runOutcomes := func(outcomes string) (int, string) {
+		t.Helper()
+		dir := t.TempDir()
+		file := filepath.Join(dir, "outcomes.txt")
+		if err := os.WriteFile(file, []byte(outcomes), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		var out, errs bytes.Buffer
+		code := run([]string{"-outcomes", file, "-oracle", "o"}, &out, &errs)
+		if code == 2 {
+			t.Fatalf("agreejudge refused its input: %s", errs.String())
+		}
+		return code, out.String()
+	}
+	for _, seed := range seeds {
+		rnd := rand.New(rand.NewSource(seed))
+		np := 1 + rnd.Intn(5)
+		var outs strings.Builder
+		agree, dis := 0, 0
+		var found []string
+		for i := 0; i < np; i++ {
+			name := fmt.Sprintf("p%d", i)
+			fmt.Fprintf(&outs, "%s go oracle value \n%s interp agree \n%s native agree \n%s rcnative agree \n", name, name, name, name)
+			switch rnd.Intn(3) {
+			case 1:
+				agree++
+				fmt.Fprintf(&outs, "%s record agree \n", name)
+			case 2:
+				dis++
+				detail := fmt.Sprintf("recorded observation differs %d", i)
+				fmt.Fprintf(&outs, "%s record disagree %s\n", name, detail)
+				found = append(found, fmt.Sprintf("FOUND %s record: %s\n", name, detail))
+			}
+		}
+		code, out := runOutcomes(outs.String())
+		wantCode := 0
+		if dis > 0 {
+			wantCode = 1
+		}
+		if code != wantCode {
+			t.Fatalf("seed %d: exit %d, want %d\noutcomes:\n%s\n%s\nreplay: go test ./scripts/agreejudge -run TestRecordTierCountsAndFailsOnDisagree -args -seed %d", seed, code, wantCode, outs.String(), out, seed)
+		}
+		for _, line := range found {
+			if !strings.Contains(out, line) {
+				t.Fatalf("seed %d: missing %q in:\n%s", seed, line, out)
+			}
+		}
+		if agree+dis == 0 {
+			if strings.Contains(out, "record agree") {
+				t.Fatalf("seed %d: a run with no record line gained one:\n%s", seed, out)
+			}
+			continue
+		}
+		want := fmt.Sprintf("record agree %d disagree %d of %d", agree, dis, np)
+		if !strings.Contains(out, want+"\n") {
+			t.Fatalf("seed %d: missing %q in:\n%s", seed, want, out)
+		}
+		lines := strings.Split(out, "\n")
+		placed := false
+		for i, l := range lines {
+			if strings.HasPrefix(l, "rc native agree ") {
+				placed = i+1 < len(lines) && lines[i+1] == want
+			}
+		}
+		if !placed {
+			t.Fatalf("seed %d: %q is not immediately after the tier count lines:\n%s", seed, want, out)
+		}
+	}
+	code, out := runOutcomes("a go oracle value \na interp agree \na native agree \na rcnative agree \n")
+	if code != 0 || strings.Contains(out, "record ") {
+		t.Fatalf("a run with no record line exited %d or gained a record line:\n%s", code, out)
+	}
+}
+
 // TestARowOnAnAgreeingTierIsStaleWhileAnotherFails is taskheap's second
 // half (2026-12-03): the row's tier agreed again, and the row survived on
 // the crash of another tier.

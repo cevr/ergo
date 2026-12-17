@@ -1,0 +1,4 @@
+value {"debug":true,"name":"ergo","port":8080,"ratio":0.5,"tags":["a","b"]}
+malformed 1 name invalid value
+[a|b][1|x y]
+parse 2 1 wrong number of fields record on line 2: wrong number of fields

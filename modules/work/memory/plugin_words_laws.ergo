@@ -1,0 +1,26 @@
+// PluginCommandSplitsWhitespaceWords: a plugin command is its words
+// split at white space (spaces and tabs), not at newlines alone: a
+// command "plugin --flag-k" runs program "plugin" with argument
+// "--flag-k", however white space separates its words.
+
+import exec
+import json
+import strconv
+import github.com/cevr/ergo/modules/work/work
+
+law PluginCommandSplitsWhitespaceWords(k int where 1 <= k && k <= 4) {
+	let separators = []string{" ", "\t", "  ", " \t"}
+	let flag = "--flag-" + strconv.Itoa(k)
+	let command = "plugin" + separators[k-1] + flag
+	let expected = exec.New("plugin", []string{flag})
+	let answer = json.Encode(json.Codec[work.Answer]{MaxBytes: 1 << 20, MaxDepth: 8}, work.CommentIs{Text: "ok"}) + "\n"
+	let runner = exec.Script{Results: Map[string, exec.Result]{exec.Key(expected): exec.Result{Status: 0, Stdout: answer, Stderr: ""}}}
+	let p = work.PluginOf(runner, command, "/")
+	let note = p.Comment("n") catch {
+	case work.Unanswered:
+		return false
+	case work.NotProvided:
+		return false
+	}
+	note == "ok"
+}

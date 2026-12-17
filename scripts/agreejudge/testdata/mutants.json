@@ -173,6 +173,18 @@
       "killers": [
         "scripts/agreejudge:TestInterpBoundListedIsPinned"
       ]
+    },
+    {
+      "name": "agreejudge-record-disagree-ignored",
+      "origin": "AGREE-AUTHORED-PROGRAMS-RECORD-THEIR-OBSERVATION-P2",
+      "file": "scripts/agreejudge/main.go",
+      "decl": "judge",
+      "from": "\t\t\t\tc.recordDis++\n",
+      "to": "",
+      "rule": "A record disagree counts: it appears in the record line and fails the run, not ignored.",
+      "killers": [
+        "scripts/agreejudge:TestRecordTierCountsAndFailsOnDisagree"
+      ]
     }
   ]
 }

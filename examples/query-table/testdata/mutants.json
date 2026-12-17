@@ -384,6 +384,17 @@
       "killers": [
         "examples:query-table"
       ]
+    },
+    {
+      "name": "query-table-metres-always-prints-a-tenth",
+      "origin": "wf10 W1215S",
+      "file": "examples/query-table/screen/screen.ergo",
+      "from": "if tenths%10 == 0 { whole }",
+      "to": "if false { whole }",
+      "rule": "Metres prints a tenth only when there is one (law MetresPrintsATenthOnlyWhenThereIsOne).",
+      "killers": [
+        "examples/query-table/screen:law:MetresPrintsATenthOnlyWhenThereIsOne"
+      ]
     }
   ]
 }

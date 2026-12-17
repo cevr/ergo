@@ -6,6 +6,7 @@ import machines
 import regexengine/engine
 import regexengine/syntax
 import slices
+import strings
 import regexengine/backtrack
 
 // Signal is what the machine reads: a byte of the text, or its end.
@@ -77,7 +78,7 @@ func accepts(p Program, at []int) bool {
 		match p.insts[pc] {
 		case Accept:
 			return true
-		case _:
+		case Byte, AnyByte, Set, Split, Save:
 		}
 	}
 	false
@@ -109,7 +110,7 @@ func include(v mut visit, p Program, pc int) {
 		v.include(p, s.Y)
 	case Save as s:
 		v.include(p, s.Next)
-	case _:
+	case Byte, AnyByte, Set, Accept:
 		v.members = v.members.Append(pc)
 	}
 }
@@ -145,6 +146,17 @@ func NewCompiled(pattern syntax.Node) Compiled { Compiled{program: Build(pattern
 func Matches(c Compiled, text string) bool {
 	let (matched, _) = scanText(c.program, text)
 	matched
+}
+
+// PathologicalPatternIsLinear: (a?)^m a^m matches a^m and not a^(m-1)
+// for m from 1 to 40, a size where a backtracker takes exponential time
+// and this machine stays linear.
+law PathologicalPatternIsLinear(n int) {
+	let r = n % 40
+	let m = 1 + if r < 0 { r + 40 } else { r }
+	let pattern = strings.Repeat("a?", m) + strings.Repeat("a", m)
+	let node = try syntax.Parse(pattern)
+	Compile(Engine, node).Matches(strings.Repeat("a", m)) && !Compile(Engine, node).Matches(strings.Repeat("a", m-1))
 }
 
 // scanText returns the match and the number of bytes visited. No later

@@ -13,7 +13,7 @@ import (
 // package ledger; lower's
 // TestMethodValueRuns runs the same probe built.
 func TestMethodValueAgrees(t *testing.T) {
-	src, err := os.ReadFile("testdata/methodvalue.ergo")
+	src, err := os.ReadFile("../../../conformance/check/accept/eval/methodvalue.ergo")
 	if err != nil {
 		t.Fatal(err)
 	}

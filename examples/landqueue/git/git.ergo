@@ -7,6 +7,7 @@
 
 import exec
 import landqueue/queue
+import option
 import os
 import strings
 
@@ -50,38 +51,7 @@ func Drivers(work string) Map[string, string] {
 }
 
 // IsDerivedPath is whether path matches one of DerivedGlobs.
-func IsDerivedPath(path string) bool {
-	for g in DerivedGlobs {
-		if globMatch(g, path) {
-			return true
-		}
-	}
-	false
-}
-
-// globMatch is a sh case pattern's match of s: '*' is any run of bytes,
-// '/' included, '?' one byte, any other byte itself.
-func globMatch(p string, s string) bool {
-	if p == "" {
-		return s == ""
-	}
-	let c = strings.Slice(p, 0, 1)
-	let rest = strings.Slice(p, 1, p.Len())
-	if c == "*" {
-		let mut i = 0
-		for i <= s.Len() {
-			if globMatch(rest, strings.Slice(s, i, s.Len())) {
-				return true
-			}
-			i = i + 1
-		}
-		return false
-	}
-	if s == "" {
-		return false
-	}
-	(c == "?" || c == strings.Slice(s, 0, 1)) && globMatch(rest, strings.Slice(s, 1, s.Len()))
-}
+func IsDerivedPath(path string) bool { queue.MatchesDerived(DerivedGlobs, path) }
 
 func call(g Git, dir string, args []string, env Map[string, string]) exec.Result fails queue.GitFailed {
 	let c = exec.WithEnvFrom(exec.New("git", []string{"-c", "user.name=" + g.name, "-c", "user.email=" + g.email, "-C", dir}.Concat(args)), env)
@@ -168,6 +138,15 @@ func Fetch(g Git, repo string, remote string) fails queue.GitFailed {
 	let _ = try ok(g, repo, []string{"fetch", "-q", remote})
 }
 
+// FetchCommit fetches commit and its ancestry from fromRepo into repo.
+// git runs in repo (git -C), so fromRepo is resolved to its repository's
+// absolute git directory first: a relative path is read from the process's
+// working directory, not repo's.
+func FetchCommit(g Git, repo string, fromRepo string, commit string) fails queue.GitFailed {
+	let source = strings.TrimSpace(try ok(g, fromRepo, []string{"rev-parse", "--path-format=absolute", "--git-common-dir"}))
+	let _ = try ok(g, repo, []string{"fetch", "-q", "--no-tags", source, commit})
+}
+
 // DiffNames is the files head changes since its merge base with base
 // (git diff --name-only base...head).
 func DiffNames(g Git, repo string, base string, head string) []string fails queue.GitFailed {
@@ -245,6 +224,190 @@ func MergeHead(g Git, lane string, commit string) string fails queue.GitFailed |
 	}
 	try abort(g, lane)
 	queue.GitFailed{Reason: "could not keep ours merging \(commit)"}
+}
+
+// MergeCandidate stages the merge of commit into lane without moving its
+// HEAD and is the candidate commit (the merge of HEAD and commit). Between
+// the merge and its commit it runs commands in lane (through the queue's
+// exec.Runner) and stages the derived-path files they rewrite: a conflict
+// only in paths matching derived is resolved by the generators' output; a
+// conflict in any other path is aborted and fails GitFailed as source; any
+// tracked file left unstaged after the generators is aborted and named in
+// GitFailed. A dirty workspace fails DirtyWorkspace.
+func MergeCandidate(g Git, lane string, commit string, derived []string, commands []string) string fails queue.GitFailed | queue.DirtyWorkspace | queue.WrongBase {
+	if !try IsClean(g, lane) {
+		return queue.DirtyWorkspace{Lane: lane}
+	}
+	let c = try resolve(g, lane, commit)
+	let head = try Head(g, lane)
+	match IsAncestor(g, lane, c, "HEAD") {
+	case queue.MemberYes:
+		return head
+	case queue.MemberNo:
+	case queue.MemberUnknown as u:
+		return queue.GitFailed{Reason: u.Reason}
+	}
+	let r = try call(g, lane, []string{"merge", "-q", "--no-ff", "--no-commit", "-m", "merge: " + commit, c}, Drivers(g.work))
+	let mut conflicted = []string{}
+	if r.Status != 0 {
+		conflicted = lines(try ok(g, lane, []string{"diff", "--name-only", "--diff-filter=U"}))
+		if conflicted.Len() == 0 {
+			discard(g, lane)
+			return queue.GitFailed{Reason: "merge of \(commit) failed with no conflicted file: \(strings.TrimSpace(r.Stderr))"}
+		}
+		let mut sources = []string{}
+		for f in conflicted {
+			if !queue.MatchesDerived(derived, f) {
+				sources = sources.Append(f)
+			}
+		}
+		if sources.Len() > 0 {
+			discard(g, lane)
+			return queue.GitFailed{Reason: "source conflict merging \(commit): \(strings.Join(sources, " "))"}
+		}
+	}
+	regenerate(g, lane, derived, commands, conflicted) catch {
+	case queue.GitFailed as f:
+		discard(g, lane)
+		return f
+	}
+	let _ = try ok(g, lane, []string{"merge", "--quit"})
+	let tree = strings.TrimSpace(try ok(g, lane, []string{"write-tree"}))
+	strings.TrimSpace(try ok(g, lane, []string{"commit-tree", tree, "-p", head, "-p", c, "-m", "merge: " + commit}))
+}
+
+// statusEntry is one git status --porcelain entry: its two status letters
+// and path.
+type statusEntry { x string, y string, path string }
+
+// statusOf is lane's git status --porcelain --untracked-files=all, one
+// entry per line.
+func statusOf(g Git, lane string) []statusEntry fails queue.GitFailed {
+	let mut out = []statusEntry{}
+	for l in lines(try ok(g, lane, []string{"status", "--porcelain", "--untracked-files=all"})) {
+		if l.Len() < 4 {
+			continue
+		}
+		out = out.Append(statusEntry{x: strings.Slice(l, 0, 1), y: strings.Slice(l, 1, 2), path: strings.Slice(l, 3, l.Len())})
+	}
+	out
+}
+
+// unmergedEntry is whether a porcelain status entry is an unmerged path.
+func unmergedEntry(s statusEntry) bool {
+	s.x == "U" || s.y == "U" || (s.x == "A" && s.y == "A") || (s.x == "D" && s.y == "D")
+}
+
+// worktreeHash is path's content hash in lane's worktree, or "" when the
+// file is absent.
+func worktreeHash(g Git, lane string, path string) string {
+	let r = git(g, lane, []string{"hash-object", "--", path}) catch {
+	case queue.GitFailed:
+		return ""
+	}
+	if r.Status == 0 {
+		strings.TrimSpace(r.Stdout)
+	} else {
+		""
+	}
+}
+
+// runGenerator runs one generator command line in lane through g.run, as
+// sh -c; a command that cannot start or exits non-zero fails GitFailed.
+func runGenerator(g Git, lane string, cmd string) fails queue.GitFailed {
+	let c = exec.New("sh", []string{"-c", cmd}).WithDir(lane)
+	let r = g.run.Run(c) catch {
+	case exec.NotFound as n:
+		return queue.GitFailed{Reason: "generator \(cmd): no program " + n.Name}
+	case exec.Denied as d:
+		return queue.GitFailed{Reason: "generator \(cmd): may not run " + d.Name}
+	case exec.Failed as f:
+		return queue.GitFailed{Reason: "generator \(cmd): " + f.Reason}
+	}
+	if r.Status != 0 {
+		let why = strings.TrimSpace(r.Stderr)
+		return queue.GitFailed{Reason: "generator \(cmd) exited \(r.Status)" + (if why == "" { "" } else { ": " + why })}
+	}
+}
+
+// regenerate is MergeCandidate's step between merge and commit: run
+// commands in lane, stage the derived-path files they changed (a
+// conflicted derived path only when its worktree changed from before the
+// commands; a new derived file too), and fail GitFailed naming every
+// tracked file left unstaged.
+func regenerate(g Git, lane string, derived []string, commands []string, conflicted []string) fails queue.GitFailed {
+	let mut before = Map[string, string]{}
+	for f in conflicted {
+		before[f] = worktreeHash(g, lane, f)
+	}
+	for cmd in commands {
+		try runGenerator(g, lane, cmd)
+	}
+	let entries = try statusOf(g, lane)
+	let mut stage = []string{}
+	for s in entries {
+		if s.x == "?" && s.y == "?" {
+			if queue.MatchesDerived(derived, s.path) {
+				stage = stage.Append(s.path)
+			}
+			continue
+		}
+		if unmergedEntry(s) {
+			let prior = match before.Get(s.path) {
+			case option.Some[string] as v:
+				v.Value
+			case option.None:
+				""
+			}
+			if queue.MatchesDerived(derived, s.path) && worktreeHash(g, lane, s.path) != prior {
+				stage = stage.Append(s.path)
+			}
+		} else if s.y != " " {
+			if queue.MatchesDerived(derived, s.path) {
+				stage = stage.Append(s.path)
+			}
+		}
+	}
+	if stage.Len() > 0 {
+		let _ = try ok(g, lane, []string{"add", "-A", "--"}.Concat(stage))
+	}
+	let after = try statusOf(g, lane)
+	let mut left = []string{}
+	for s in after {
+		if s.x == "?" && s.y == "?" {
+			continue
+		}
+		if unmergedEntry(s) || s.y != " " {
+			left = left.Append(s.path)
+		}
+	}
+	if left.Len() > 0 {
+		return queue.GitFailed{Reason: "tracked file left unstaged after the generators: " + strings.Join(left, " ")}
+	}
+}
+
+// discard aborts a merge and resets lane's index and worktree to HEAD,
+// leaving the workspace clean there even after a generator touched it; it
+// never fails a refusal.
+func discard(g Git, lane string) {
+	let _ = git(g, lane, []string{"merge", "--abort"}) catch {
+	case queue.GitFailed:
+		exec.Result{Status: 1, Stdout: "", Stderr: ""}
+	}
+	let _ = git(g, lane, []string{"merge", "--quit"}) catch {
+	case queue.GitFailed:
+		exec.Result{Status: 1, Stdout: "", Stderr: ""}
+	}
+	let _ = git(g, lane, []string{"reset", "--hard", "-q", "HEAD"}) catch {
+	case queue.GitFailed:
+		exec.Result{Status: 1, Stdout: "", Stderr: ""}
+	}
+}
+
+// DropCandidate discards a candidate staged in lane and leaves the lane
+// clean at its HEAD.
+func DropCandidate(g Git, lane string) fails queue.GitFailed {
+	let _ = try ok(g, lane, []string{"read-tree", "--reset", "-u", "HEAD"})
 }
 
 // derived is whether path is a derived file: one of DerivedGlobs, or in a
@@ -344,5 +507,46 @@ test TrialMergeKeepsDerivedOursAndAbortsSourceConflict {
 		assert queue.Git.IsAncestor("r", ids[2], kept) == queue.MemberYes{Commit: ids[2]}
 		assert refused("r", ids[1])
 		assert try queue.Git.Head("r") == kept && try queue.Git.IsClean("r")
+	}
+}
+
+func candidateRefused(lane string, commit string, derived []string, commands []string) string needs queue.Git {
+	queue.Git.MergeCandidate(lane, commit, derived, commands) catch {
+	case queue.GitFailed as f:
+		return f.Reason
+	case queue.DirtyWorkspace | queue.WrongBase:
+		return ""
+	}
+	return ""
+}
+
+// MergeCandidateRegeneratesDerivedOrRefusesUnstagedByName: a candidate
+// merge that conflicts only in derived paths stages the output of the
+// config's generator commands; a conflicted derived path no generator
+// rewrote, a generator that leaves a tracked source file unstaged, and a
+// source conflict each fail GitFailed naming the file, leaving the
+// workspace clean at its HEAD.
+test MergeCandidateRegeneratesDerivedOrRefusesUnstagedByName {
+	with onRepo {
+		let ids = try scratch("git init -q -b main r\ncd r\nmkdir -p gen\necho base > gen/out.txt\necho base > src.txt\ngit add -A\n$C commit -qm base\n" +
+			"git checkout -q -b derived\necho theirs > gen/out.txt\n$C commit -qam derived\nd=$(git rev-parse HEAD)\n" +
+			"git checkout -q -b source main\necho theirs > src.txt\n$C commit -qam source\ns=$(git rev-parse HEAD)\n" +
+			"git checkout -q main\necho ours > gen/out.txt\necho ours > src.txt\n$C commit -qam ours\necho $d $s $(git rev-parse HEAD)\n")
+		let before = try queue.Git.Head("r")
+		let derived = []string{"gen/**"}
+		let got = try queue.Git.MergeCandidate("r", ids[0], derived, []string{"printf generated > gen/out.txt"})
+		assert try queue.Git.ShowFile("r", got, "gen/out.txt") == "generated"
+		assert queue.Git.IsAncestor("r", ids[0], got) == queue.MemberYes{Commit: ids[0]}
+		try queue.Git.DropCandidate("r")
+		assert try queue.Git.IsClean("r") && try queue.Git.Head("r") == before
+		let untouched = candidateRefused("r", ids[0], derived, []string{})
+		assert strings.Contains(untouched, "gen/out.txt")
+		assert try queue.Git.IsClean("r") && try queue.Git.Head("r") == before
+		let stray = candidateRefused("r", ids[0], derived, []string{"printf clobbered > src.txt"})
+		assert strings.Contains(stray, "src.txt")
+		assert try queue.Git.IsClean("r") && try queue.Git.Head("r") == before
+		let source = candidateRefused("r", ids[1], derived, []string{"printf generated > gen/out.txt"})
+		assert strings.HasPrefix(source, "source conflict merging") && strings.Contains(source, "src.txt")
+		assert try queue.Git.IsClean("r") && try queue.Git.Head("r") == before
 	}
 }

@@ -35,6 +35,23 @@ type lruPathObs {
 	WithinCap bool,
 }
 
+func pathsModelTestsShowAct(a lruPathAct) string {
+	match a {
+	case LruActPut as p:
+		"LruActPut{Key: \(p.Key), Val: \(p.Val)}"
+	case LruActGet as g:
+		"LruActGet{Key: \(g.Key)}"
+	case LruActPeek as p:
+		"LruActPeek{Key: \(p.Key)}"
+	case LruActRemove as r:
+		"LruActRemove{Key: \(r.Key)}"
+	}
+}
+
+func pathsModelTestsShowVal(v lruPathObs) string {
+	"lruPathObs{Len: \(v.Len), K0: \(v.K0), V0: \(v.V0), K1: \(v.K1), V1: \(v.V1), WithinCap: \(v.WithinCap)}"
+}
+
 type lruPathOpenErr { Message string }
 
 type lruPathDriveErr { Message string }
@@ -273,32 +290,26 @@ func Show(st lruModelStage) lruPathObs {
 // LruCacheModelTemporal proves cache.Cache agrees with the 2-slot LRU model and
 // satisfies Always(WithinCap && Len <= 2).
 law LruCacheModelTemporal() {
-	let cfg = gen.Config{Seed: uint64(1), Cases: 20, Shrinks: 0, MaxDraws: 512, MaxRejected: 10}
-	let outcome = gen.Check(cfg, func() bool fails gen.Rejected needs gen.Draws {
-		let m = testing.Model[lruPathState, lruPathAct, lruPathObs]{
-			Start: lruPathState{Len: 0, K0: -1, V0: -1, K1: -1, V1: -1},
-			Offer: func(st lruPathState) lruPathAct needs gen.Draws {
-				let _ = st
-				gen.OneOf(lruSignals)
-			},
-			Step: func(st lruPathState, act lruPathAct) (lruPathState, lruPathObs) {
-				let (next, _) = lruStep(st, act)
-				(next, lruProject(next))
-			},
-		}
-		let formulas = []temporal.Formula[lruPathObs]{
-			temporal.Always(temporal.Named("within-cap", func(v lruPathObs) bool { v.WithinCap && v.Len <= 2 })),
-		}
-		testing.AgreesAnd(m, newLruStage(), 12, formulas) catch {
-		case testing.Diverged[lruPathAct, lruPathObs], testing.TemporalBreach[lruPathAct, lruPathObs], testing.Refused:
-			return false
-		}
-		true
-	})
-	match outcome {
-	case gen.Held:
-		true
-	case gen.Refuted, gen.GaveUp:
-		false
+	let m = testing.Model[lruPathState, lruPathAct, lruPathObs]{
+		Start: lruPathState{Len: 0, K0: -1, V0: -1, K1: -1, V1: -1},
+		Offer: func(st lruPathState) lruPathAct needs gen.Draws {
+			let _ = st
+			gen.OneOf(lruSignals)
+		},
+		Step: func(st lruPathState, act lruPathAct) (lruPathState, lruPathObs) {
+			let (next, _) = lruStep(st, act)
+			(next, lruProject(next))
+		},
 	}
+	let formulas = []temporal.Formula[lruPathObs]{
+		temporal.Always(temporal.Named("within-cap", func(v lruPathObs) bool { v.WithinCap && v.Len <= 2 })),
+	}
+	let d = testing.FirstDivergenceAnd(m, func() testing.Stage[lruPathAct, lruPathObs] { newLruStage() }, 12, formulas, gen.Defaults(), pathsModelTestsShowAct, pathsModelTestsShowVal)
+	match d {
+	case option.Some[string] as t:
+		assert t.Value == ""
+	case option.None:
+	}
+	assert d == option.None
+	true
 }

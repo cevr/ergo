@@ -1,0 +1,86 @@
+{
+  "about": "modules/git/repo: the mutants of package repo. Each test declaration of the package is the named killer of a row here (rule 12, 2026-12-16); the rows came from the module ledger modules/git/testdata/mutants.json, split by package so the ledger sits beside the tests that kill it.",
+  "mutants": [
+    {
+      "name": "git-repo-allow-empty-commit-default",
+      "origin": "STD-GIT G-REPO",
+      "file": "modules/git/repo/ops.ergo",
+      "from": "\t\tif !opts.AllowEmpty && oid.Equal(parentTree, treeOID) {\n\t\t\treturn EmptyCommit{Detail: \"nothing to commit: staged tree matches HEAD\"}\n\t\t}",
+      "to": "\t\tif false && !opts.AllowEmpty && oid.Equal(parentTree, treeOID) {\n\t\t\treturn EmptyCommit{Detail: \"nothing to commit: staged tree matches HEAD\"}\n\t\t}",
+      "rule": "Commit refuses unchanged trees with EmptyCommit unless AllowEmpty is explicitly true.",
+      "anchor": {
+        "tests": [
+          "modules/git/repo:FullPureErgoWorkflowMatchesCGitSha1AndSha256"
+        ]
+      },
+      "killers": [
+        "modules/git/repo:FullPureErgoWorkflowMatchesCGitSha1AndSha256"
+      ]
+    },
+    {
+      "name": "git-repo-drop-second-merge-parent",
+      "origin": "STD-GIT G-REPO",
+      "file": "modules/git/repo/ops.ergo",
+      "from": "\tlet mergeParents = []oid.OID{oursOID, theirsOID}",
+      "to": "\tlet mergeParents = []oid.OID{oursOID}",
+      "rule": "Merge records both oursOID and theirsOID as commit parents when creating a 2-parent merge commit.",
+      "anchor": {
+        "tests": [
+          "modules/git/repo:FullPureErgoWorkflowMatchesCGitSha1AndSha256"
+        ]
+      },
+      "killers": [
+        "modules/git/repo:FullPureErgoWorkflowMatchesCGitSha1AndSha256"
+      ]
+    },
+    {
+      "name": "git-repo-skip-head-update-on-commit",
+      "origin": "STD-GIT G-REPO",
+      "file": "modules/git/repo/ops.ergo",
+      "from": "\ttry updateRefDirect(r, updateTarget, commitOID, headOIDOpt, committer, \"commit: \"+opts.Message, opts.Durability)",
+      "to": "\tlet _ = (updateTarget, headOIDOpt, committer)",
+      "rule": "Commit atomically advances the current branch (or detached HEAD) to the newly installed commit OID.",
+      "anchor": {
+        "tests": [
+          "modules/git/repo:FullPureErgoWorkflowMatchesCGitSha1AndSha256"
+        ]
+      },
+      "killers": [
+        "modules/git/repo:FullPureErgoWorkflowMatchesCGitSha1AndSha256"
+      ]
+    },
+    {
+      "name": "git-repo-wrong-clone-default-branch",
+      "origin": "STD-GIT G-REPO",
+      "file": "modules/git/repo/repo.ergo",
+      "from": "\t\tif strings.HasPrefix(target.Value, \"refs/heads/\") {\n\t\t\treturn strings.TrimPrefix(target.Value, \"refs/heads/\")\n\t\t}",
+      "to": "\t\tif strings.HasPrefix(target.Value, \"refs/heads/\") {\n\t\t\treturn \"wrong-default-branch\"\n\t\t}",
+      "rule": "CloneLocal detects and checks out the source repository's actual default branch from HEAD.",
+      "anchor": {
+        "tests": [
+          "modules/git/repo:FullPureErgoWorkflowMatchesCGitSha1AndSha256"
+        ]
+      },
+      "killers": [
+        "modules/git/repo:FullPureErgoWorkflowMatchesCGitSha1AndSha256"
+      ]
+    },
+    {
+      "name": "git-repo-reftable-update-writes-old-oid",
+      "origin": "wf10 TESTS-MODULES-GIT-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/git/repo/ops.ergo",
+      "decl": "updateRefDirect",
+      "from": "reftable.RefDirect{OID: newOID}},\n",
+      "to": "reftable.RefDirect{OID: oldID}},\n",
+      "rule": "A ref update in a reftable repository writes the new OID, so HEAD after a commit is that commit for ResolveRev and for C Git's rev-parse.",
+      "anchor": {
+        "tests": [
+          "modules/git/repo:ReftableRepoAndConflictSafety"
+        ]
+      },
+      "killers": [
+        "modules/git/repo:ReftableRepoAndConflictSafety"
+      ]
+    }
+  ]
+}

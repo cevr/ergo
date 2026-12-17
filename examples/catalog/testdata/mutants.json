@@ -48,6 +48,17 @@
       "killers": [
         "examples/catalog/cmd/catalog:ReceiptAllocations"
       ]
+    },
+    {
+      "name": "catalog-model-restock-from-draft",
+      "origin": "MODEL-LAWS-PRINT-SHRUNK-ACTS-AND-REPLAY-P2",
+      "file": "examples/catalog/catalog/catalog.ergo",
+      "from": "\tcase (Draft, SellOut), (Draft, Restock):\n\t\tmachines.Reject\n",
+      "to": "\tcase (Draft, SellOut):\n\t\tmachines.Reject\n\tcase (Draft, Restock):\n\t\tmachines.Enter[Status]{Next: Listed}\n",
+      "rule": "Restock from Draft is rejected, not entered into Listed (law CatalogListingModelTemporal, whose failure prints the shrunk acts).",
+      "killers": [
+        "examples/catalog/catalog:law:CatalogListingModelTemporal"
+      ]
     }
   ]
 }

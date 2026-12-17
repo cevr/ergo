@@ -45,3 +45,41 @@ func NamesOf(s Scope, t Type) []string {
 		}
 	}
 }
+
+// ScopesShadow: an inner binding hides an outer one of the same name in
+// Lookup, and NamesOf lists each name once, by its innermost binding,
+// innermost first.
+law ScopesShadow(s Scope, name string, other string, t Type, u Type, v Type) {
+	if Lookup(Top, name) != option.None {
+		return false
+	}
+	let shadowed = Bound{Name: name, T: u, Outer: Bound{Name: name, T: v, Outer: s}}
+	if Lookup(shadowed, name) != (option.Some{Value: u}) {
+		return false
+	}
+	if name != other {
+		if Lookup(Bound{Name: other, T: u, Outer: s}, name) != Lookup(s, name) {
+			return false
+		}
+	}
+	if NamesOf(Top, t).Len() != 0 {
+		return false
+	}
+	let before = NamesOf(s, t)
+	let after = NamesOf(shadowed, t)
+	let mut want = if u == t { []string{name} } else { []string{} }
+	for i in 0..before.Len() {
+		if before[i] != name {
+			want = want.Append(before[i])
+		}
+	}
+	if after.Len() != want.Len() {
+		return false
+	}
+	for i in 0..want.Len() {
+		if after[i] != want[i] {
+			return false
+		}
+	}
+	true
+}

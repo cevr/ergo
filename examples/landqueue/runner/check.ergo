@@ -14,8 +14,10 @@ func NewLineCheck(run queue.BoundedRunner, lines []string, bounds queue.Bounds) 
 	LineCheck{run: run, lines: lines, bounds: bounds}
 }
 
-// AtCandidate is the line that holds a workspace at the commit $1.
-let AtCandidate = "test \"$(git rev-parse HEAD)\" = \"$1\""
+// AtCandidate is the line that holds a workspace at the commit $1:
+// its HEAD is $1, or its staged merge tree is $1's tree (a candidate
+// staged before its ref moves).
+let AtCandidate = "test \"$(git rev-parse HEAD)\" = \"$1\" || test \"$(git write-tree)\" = \"$(git rev-parse \"$1^{tree}\")\""
 
 // Check runs the lines on candidate in lane: a workspace not at the
 // candidate fails alone; else every line runs, and the failed ones are

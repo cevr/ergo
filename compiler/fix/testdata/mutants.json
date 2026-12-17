@@ -260,6 +260,26 @@
       "to": "\tfor i, f in inputFiles {\n\t\tif strings.Contains(f.Src, \"\\nlaw \") {\n\t\t\tupdatedFiles = updatedFiles.Append(f)\n\t\t\tcontinue\n\t\t}\n\t\tlet (edits, rws) = collectLenEdits(f.Src, f.Path, parsed, i, s, u, ps, []types.Iface{})",
       "rule": "LenPackage rewrites universe len calls inside a law declaration in a *_laws.ergo file beside the package's regular files; it must not skip the file that declares a law.",
       "killers": ["compiler/fix:law:LenPackageRewritesLawFiles"]
+    },
+    {
+      "name": "fix-retired-any-qualifier",
+      "origin": "wf10 LANGMIGRATE-RETIRED-RENAME-HAS-ERGO-TWIN",
+      "file": "compiler/fix/retired.ergo",
+      "decl": "RewriteRetiredNames",
+      "from": "\t\tlet r = RetiredReplacements(loadPackage(imported, sp.Entry.Path))",
+      "to": "\t\tlet r = RetiredReplacements(loadPackage(imported, \"actor\"))",
+      "rule": "retired renames only a selector on an import of the retired name's package.",
+      "killers": ["compiler/fix:law:RewriteRetiredNamesLaw"]
+    },
+    {
+      "name": "fix-retired-skips-alias",
+      "origin": "wf10 LANGMIGRATE-RETIRED-RENAME-HAS-ERGO-TWIN",
+      "file": "compiler/fix/retired.ergo",
+      "decl": "importLocal",
+      "from": "\t\tlocal = sp.Entry.Alias",
+      "to": "\t\tlocal = \"\"",
+      "rule": "retired follows an aliased import of the package.",
+      "killers": ["compiler/fix:law:RewriteRetiredNamesLaw"]
     }
   ]
 }

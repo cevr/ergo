@@ -816,6 +816,38 @@
       "killers": [
         "modules/tn1:NarrationProbeHoldout"
       ]
+    },
+    {
+      "name": "nocomments-last-form-unread",
+      "origin": "TESTS-SMALL-TREES-4-EACH-KILL-A-ROW-OR-GO r1",
+      "file": "modules/tn1/ts/nocomments.ergo",
+      "from": "for i in 1..DirectiveForms.Len() {",
+      "to": "for i in 1..DirectiveForms.Len()-1 {",
+      "rule": "formOf reads every directive form of the table: a comment that opens with a source-map opening is that form and Fix keeps it (EveryDirectiveFormPreserved). The generated laws cannot see it: a directive misread as prose is missing from the directive snapshot of both the source and its fix.",
+      "anchor": {
+        "tests": [
+          "modules/tn1/ts:law:EveryDirectiveFormPreserved"
+        ]
+      },
+      "killers": [
+        "modules/tn1/ts:law:EveryDirectiveFormPreserved"
+      ]
+    },
+    {
+      "name": "nocomments-substitution-end-is-code",
+      "origin": "TESTS-SMALL-TREES-4-EACH-KILL-A-ROW-OR-GO r1",
+      "file": "modules/tn1/ts/nocomments.ergo",
+      "from": "\t\t} else if cl == cClose && topKind == frameTemplate {\n",
+      "to": "\t\t} else if cl == cClose && topKind == frameTemplate && false {\n",
+      "rule": "The } that ends a template's substitution resumes the template, so a /* e */ in the template's text after it is text, not a comment, and Fix keeps it (StringsTemplatesRegexesUntouched).",
+      "anchor": {
+        "tests": [
+          "modules/tn1/ts:StringsTemplatesRegexesUntouched"
+        ]
+      },
+      "killers": [
+        "modules/tn1/ts:StringsTemplatesRegexesUntouched"
+      ]
     }
   ]
 }

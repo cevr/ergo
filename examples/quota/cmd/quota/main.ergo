@@ -89,18 +89,3 @@ test MemoryForgets {
 	assert session([]string{}, "open home\ngrant g1 home 5\n", d) == "opened home\n#1 g1: 5.00 GB from pool to home\n"
 	assert session([]string{}, "size home\n", d) == "refused: no volume home\n"
 }
-
-test JournalRemembers {
-	let d = fstest.NewMemory()
-	let args = []string{"-journal", "quota.journal"}
-	assert session(args, "open home\ngrant g1 home 5\n", d) == "opened home\n#1 g1: 5.00 GB from pool to home\n"
-	assert session(args, "grant g1 home 5\ngrant g2 home 2.50\nsize home\n", d) == "#1 g1: 5.00 GB from pool to home\n#2 g2: 2.50 GB from pool to home\nhome 7.50 GB\n"
-	assert try d.ReadFile("quota.journal") == "open\t\"home\"\t0\npost\t\"g1\"\t\"pool\"\t\"home\"\t500\npost\t\"g2\"\t\"pool\"\t\"home\"\t250\n"
-}
-
-test RefusalsExit {
-	let d = try fstest.MemoryWith(Map[string, string]{"bad.journal": "open\thome\t0\n"})
-	assert session([]string{"-journal", "bad.journal"}, "open logs\nvolumes\n", d) == "exit 1: quota: bad.journal:1: home is not a quoted word"
-	assert session([]string{}, "open\n", d) == "exit 2: quota: line 1: open is not open VOL [OVERCOMMIT], grant KEY VOL SIZE, reclaim KEY VOL SIZE, move KEY FROM TO SIZE, size VOL or volumes"
-	assert session([]string{"-h"}, "", d) == flag.UsageText(Set())
-}

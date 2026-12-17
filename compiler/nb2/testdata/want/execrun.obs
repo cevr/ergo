@@ -1,0 +1,8 @@
+exit 0 |3 [out
+] [err
+]
+0 [in
+] []
+137 [] []
+NotFound no-such-program
+Failed pwd dir /no/such/dir: no such file or directory

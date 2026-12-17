@@ -138,6 +138,9 @@ func elfRelocWidthForType(mach uint32, rType uint32) uint64 fails DecodeError {
 	if rType == RAArch64AdrPrelPgHi21 || rType == RAArch64AddAbsLo12Nc || rType == RAArch64Jump26 || rType == RAArch64Call26 || rType == RAArch64Abs32 || rType == RAArch64Prel32 {
 		return uint64(4)
 	}
+	if rType == RAArch64Ldst8AbsLo12Nc || rType == RAArch64Ldst16AbsLo12Nc || rType == RAArch64Ldst32AbsLo12Nc || rType == RAArch64Ldst64AbsLo12Nc || rType == RAArch64Ldst128AbsLo12Nc || rType == RAArch64AdrGotPage || rType == RAArch64Ld64GotLo12Nc {
+		return uint64(4)
+	}
 	elfFail("unsupported aarch64 ELF relocation type", rType)
 }
 
@@ -420,6 +423,10 @@ func ELFSymbolIndex(d DecodedELF, name string) (uint32, bool) {
 	(uint32(0), false)
 }
 
+func machoSecIsZerofill(secKind uint32) bool {
+	secKind == MachoSecZerofill || secKind == MachoSecThreadLocalZerofill
+}
+
 func machoRelocTypeValid(cpuType uint32, rType uint32) bool {
 	if cpuType == MachoCpuTypeX86_64 {
 		return rType == X86_64RelocUnsigned ||
@@ -428,14 +435,19 @@ func machoRelocTypeValid(cpuType uint32, rType uint32) bool {
 			rType == X86_64RelocGotLoad ||
 			rType == X86_64RelocGot
 	}
-		rType == Arm64RelocUnsigned ||
-		rType == Arm64RelocSubtractor ||
-		rType == Arm64RelocBranch26 ||
-		rType == Arm64RelocPage21 ||
-		rType == Arm64RelocPageOff12 ||
-		rType == Arm64RelocGotLoadPage21 ||
-		rType == Arm64RelocGotLoadPageOff12 ||
-		rType == Arm64RelocAddend
+	if cpuType == MachoCpuTypeArm64 {
+		return rType == Arm64RelocUnsigned ||
+			rType == Arm64RelocSubtractor ||
+			rType == Arm64RelocBranch26 ||
+			rType == Arm64RelocPage21 ||
+			rType == Arm64RelocPageOff12 ||
+			rType == Arm64RelocGotLoadPage21 ||
+			rType == Arm64RelocGotLoadPageOff12 ||
+			rType == Arm64RelocTlvpLoadPage21 ||
+			rType == Arm64RelocTlvpLoadPageOff12 ||
+			rType == Arm64RelocAddend
+	}
+	false
 }
 
 func decodeMachoSegmentCmd(raw []byte, cmdOff int, cmdSize uint32, d mut DecodedMachO) fails DecodeError {
@@ -473,16 +485,23 @@ func decodeMachoSegmentCmd(raw []byte, cmdOff int, cmdSize uint32, d mut Decoded
 			return machoFail("Mach-O section alignment log2 exceeds 20", uint32(sOff+52))
 		}
 		let secKind = flags & uint32(0xff)
-		if secKind != MachoSecZerofill && sz > uint64(0) {
+		// S_THREAD_LOCAL_ZEROFILL (0x12, __thread_bss) has no file bytes,
+		// like S_ZEROFILL: clang writes its offset as 0.
+		if !machoSecIsZerofill(secKind) && sz > uint64(0) {
 			if !spanFitsFile(uint64(offset), sz, fileLen) {
 				return machoFail("Mach-O section bytes exceed file bounds", offset)
 			}
 			if uint64(offset) < d.SegFileOff || uint64(offset)+sz > d.SegFileOff+d.SegFileSize {
 				return machoFail("Mach-O section bytes fall outside segment file span", offset)
 			}
+			// A relocatable's section alignment binds its address, not its
+			// file offset: clang lays __literal16 at offsets 8 mod 16.
 			let alignBytes = uint64(1) << uint64(alignLog2)
-			if alignBytes > uint64(1) && (uint64(offset)%alignBytes) != uint64(0) {
-				return machoFail("Mach-O section offset violates section alignment", offset)
+			if alignBytes > uint64(1) && (addr%alignBytes) != uint64(0) {
+				return machoFail("Mach-O section address violates section alignment", uint32(addr))
+			}
+			if alignBytes > uint64(1) && (addr%alignBytes) != uint64(0) {
+				return machoFail("Mach-O section address violates section alignment", offset)
 			}
 			if secKind == MachoSecCStringLiterals && raw[int(offset)+int(sz)-1] != byte(0) {
 				return machoFail("Mach-O S_CSTRING_LITERALS section must end with NUL", offset)
@@ -1038,4 +1057,64 @@ law DecodersRejectCorruptedImages(seed uint32) {
 		machoCorruptRejected(badMachoMagic) &&
 		machoCorruptRejected(badMachoStr) &&
 		machoCorruptRejected(badMachoRel)
+}
+
+// machoTextSectionHeader is the offset of __text's section_64 in raw, or -1.
+func machoTextSectionHeader(raw []byte) int {
+	for i in 0..raw.Len()-16 {
+		if raw[i] == byte('_') && raw[i+1] == byte('_') && raw[i+2] == byte('t') && raw[i+3] == byte('e') && raw[i+4] == byte('x') && raw[i+5] == byte('t') && raw[i+6] == byte(0) {
+			return i
+		}
+	}
+	-1
+}
+
+func machoU32At(raw []byte, at int) uint32 {
+	uint32(raw[at]) | uint32(raw[at+1])<<8 | uint32(raw[at+2])<<16 | uint32(raw[at+3])<<uint32(24)
+}
+
+func machoU64At(raw []byte, at int) uint64 {
+	let lo = uint64(machoU32At(raw, at))
+	let hi = uint64(machoU32At(raw, at+4))
+	lo | hi<<uint32(32)
+}
+
+func machoPutU32(b mut []byte, at int, v uint32) {
+	for i in 0..4 {
+		(*b)[at+i] = byte((v >> uint32(8*i)) & uint32(0xff))
+	}
+}
+
+func machoPutU64(b mut []byte, at int, v uint64) {
+	for i in 0..8 {
+		(*b)[at+i] = byte((v >> uint64(8*i)) & uint64(0xff))
+	}
+}
+
+// MachOSectionAlignmentReadsAddressNotOffset: a relocatable shaped like
+// clang's (a section 16-aligned in address at a file offset 8 mod 16,
+// as __literal16 is laid out) decodes; the same section with a
+// misaligned address is refused.
+test MachOSectionAlignmentReadsAddressNotOffset {
+	let raw0 = try WriteMachO64(sampleBuilder(true, 3))
+	let at = machoTextSectionHeader(raw0)
+	assert at >= 0
+	let addr = machoU64At(raw0, at+32)
+	let off = machoU32At(raw0, at+48)
+	let mut okBytes = raw0.Clone()
+	machoPutU32(&okBytes, at+52, uint32(4))
+	machoPutU64(&okBytes, at+32, addr & ^uint64(15))
+	machoPutU32(&okBytes, at+48, off-off%uint32(16)+uint32(8))
+	let mut badBytes = raw0.Clone()
+	machoPutU32(&badBytes, at+52, uint32(4))
+	machoPutU64(&badBytes, at+32, (addr & ^uint64(15))+uint64(8))
+	// __thread_bss shape: S_THREAD_LOCAL_ZEROFILL (flags 0x12) at offset
+	// 0 needs no file bytes and decodes; the same section as regular at
+	// offset 0 is outside its segment span and is refused.
+	let mut threadBytes = raw0.Clone()
+	machoPutU32(&threadBytes, at+64, uint32(0x12))
+	machoPutU32(&threadBytes, at+48, uint32(0))
+	let mut regularBytes = raw0.Clone()
+	machoPutU32(&regularBytes, at+48, uint32(0))
+	assert !machoCorruptRejected(okBytes) && machoCorruptRejected(badBytes) && !machoCorruptRejected(threadBytes) && machoCorruptRejected(regularBytes)
 }

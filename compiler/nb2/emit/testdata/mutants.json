@@ -2,10 +2,58 @@
   "about": "compiler/nb2/emit: nb2's direct emitter (E1 frame and core, E2 aggregates and sequences). Rows written in the backend crunch (2026-12-02), each applied once by hand and killed.",
   "mutants": [
     {
+      "name": "emit-inttext-pointer-in-retreg",
+      "origin": "SUDOKU-P-RUNS-ON-LINUX-ARM64 r1",
+      "file": "compiler/nb2/emit/extern.ergo",
+      "decl": "intText",
+      "from": "\tlet p = c.regs.tmps[1]\n",
+      "to": "\tlet p = a[0]\n",
+      "rule": "On arm64 RetReg(0) is x0, the first argument register: a digit pointer in args[0] overwrites the value it divides, and the digit loop stores through a wild address (sudoku -p, SIGSEGV at 0x1).",
+      "killers": [
+        "compiler/cmd/ergo:Arm64IntTextRunsUnderQemu"
+      ]
+    },
+    {
+      "name": "emit-inttext-copy-cursor-in-retreg",
+      "origin": "SUDOKU-P-RUNS-ON-LINUX-ARM64 r1",
+      "file": "compiler/nb2/emit/extern.ergo",
+      "decl": "intText",
+      "from": "\tlet dst = a[3]\n",
+      "to": "\tlet dst = a[0]\n",
+      "rule": "The copy into the fresh cell walks a cursor while RetReg(0) keeps the cell: on arm64 a cursor in args[0] is that register, so the text's pointer is left at its end.",
+      "killers": [
+        "compiler/cmd/ergo:Arm64IntTextRunsUnderQemu"
+      ]
+    },
+    {
+      "name": "callc-arm64-sret-in-x8",
+      "origin": "NB2-EMIT-CALLC-PASSES-THE-RESULT-POINTER-IN-X8-ON-ARM64 r1",
+      "file": "compiler/nb2/emit/extern.ergo",
+      "decl": "sretReg",
+      "from": "\t\tobjfmt.A64X8",
+      "to": "\t\tc.regs.args[0]",
+      "rule": "AAPCS64 and Apple arm64 pass a C call's hidden result pointer in X8, not in x0: put in x0 it is read as the first argument and the callee writes its result through X8's stale value.",
+      "killers": [
+        "compiler/nb2/emit:SretCallPassesTheResultPointerByArch"
+      ]
+    },
+    {
+      "name": "callc-arm64-args-after-sret",
+      "origin": "NB2-EMIT-CALLC-PASSES-THE-RESULT-POINTER-IN-X8-ON-ARM64 r1",
+      "file": "compiler/nb2/emit/extern.ergo",
+      "decl": "cAbiOf",
+      "from": "\t\tcAbi{sretInArgs: false, memByAddress: true, stackClosesRegs: true}",
+      "to": "\t\tcAbi{sretInArgs: true, memByAddress: true, stackClosesRegs: true}",
+      "rule": "On arm64 the hidden result pointer takes no argument register, so a sret call's arguments start at x0: counted as taking one, every argument shifts up a register.",
+      "killers": [
+        "compiler/nb2/emit:SretCallPassesTheResultPointerByArch"
+      ]
+    },
+    {
       "name": "cell-provider-plain-thunk-writes-back",
       "origin": "NB2-CELL-PROVIDER-LAW-RUNS-PLAIN-NATIVE r2",
       "file": "compiler/nb2/emit/iface.ergo",
-      "decl": "ifaceMethodThunk",
+      "decl": "ifaceMethodThunkIn",
       "from": "\tif cell && st.Size > 0 {",
       "to": "\tif c.rcMode && cell && st.Size > 0 {",
       "rule": "A mut receiver's write-back into its cell is what every copy of the interface value sees, and it must not depend on the tier: gated to the counted tier it is lost in the uncounted image, whose copies keep the moved-out value, which only the plain-tier check can see.",
@@ -41,7 +89,7 @@
       "name": "cell-provider-thunk-writes-back",
       "origin": "wf10 X-NB2-PROVIDER-CELL-THUNK r1",
       "file": "compiler/nb2/emit/iface.ergo",
-      "decl": "ifaceMethodThunk",
+      "decl": "ifaceMethodThunkIn",
       "from": "if cell && st.Size > 0 {",
       "to": "if false && cell && st.Size > 0 {",
       "rule": "A method thunk of a mut receiver stores the receiver the callee wrote back into the box: without it the cell keeps the moved-out value and the operation's writes are lost.",
@@ -53,7 +101,7 @@
       "name": "cell-provider-thunk-moves-receiver",
       "origin": "wf10 X-NB2-PROVIDER-CELL-THUNK r1",
       "file": "compiler/nb2/emit/iface.ergo",
-      "decl": "ifaceMethodThunk",
+      "decl": "ifaceMethodThunkIn",
       "from": "if c.rcMode && st.Desc.Drop && !cell {",
       "to": "if c.rcMode && st.Desc.Drop {",
       "rule": "A mut receiver moves from the box to the callee, which writes it back: a dup of it is a count nothing drops (a leak).",
@@ -305,9 +353,9 @@
       "name": "emit-seq-bounds-oob-len-dropped",
       "origin": "wf10 NB2-EMIT-AGG r2",
       "file": "compiler/nb2/emit/seq.ergo",
-      "decl": "ensureIndexOobSym",
-      "from": "\ta.JumpIf(objfmt.CondGe, nonNeg)\n\temitBufAppendLit(c, &a, fp, -24, \"]\\n\")\n",
-      "to": "\ta.JumpIf(objfmt.CondLt, nonNeg)\n\temitBufAppendLit(c, &a, fp, -24, \"]\\n\")\n",
+      "decl": "ensureIndexOobSymIn",
+      "from": "\ta.JumpIf(objfmt.CondGe, nonNeg)\n\temitBufAppendLit(c, a, fp, -24, \"]\\n\")\n",
+      "to": "\ta.JumpIf(objfmt.CondLt, nonNeg)\n\temitBufAppendLit(c, a, fp, -24, \"]\\n\")\n",
       "rule": "Non-negative out-of-range indices must report [i] with length n, and negative indices must report [i] without length.",
       "killers": [
         "compiler/nb2/emit:EmitSeqBoundsDefectsAgreeWithInterp"
@@ -682,11 +730,12 @@
       "origin": "wf10 NB2-EMIT-CALL r1",
       "file": "compiler/nb2/emit/extern.ergo",
       "decl": "callC",
-      "from": "\t\taddrTo(c, e, c.regs.args[0], s.D)\n\t\tr = 1\n",
-      "to": "\t\taddrTo(c, e, scratch(*c, 0), s.D)\n\t\tr = 0\n",
-      "rule": "A C result over 16 bytes (MEMORY class) passes its destination's address in the first argument register, ahead of the arguments.",
+      "from": "\t\taddrTo(c, e, sretReg(*c), s.D)\n",
+      "to": "\t\taddrTo(c, e, scratch(*c, 0), s.D)\n",
+      "rule": "A C result over 16 bytes (MEMORY class) passes its destination's address in the register sretReg names (the first argument register on x86-64, X8 on arm64), ahead of the arguments.",
       "killers": [
-        "compiler/nb2/emit:RuntimeCallsAgreeOnLiveBlocks"
+        "compiler/nb2/emit:RuntimeCallsAgreeOnLiveBlocks",
+        "compiler/nb2/emit:SretCallPassesTheResultPointerByArch"
       ]
     },
     {
@@ -789,7 +838,7 @@
       "name": "emit-call-closure-drop-keeps-captures",
       "origin": "wf10 NB2-EMIT-CALL r4",
       "file": "compiler/nb2/emit/call.ergo",
-      "decl": "closureDropSym",
+      "decl": "closureDropSymIn",
       "from": "\ta.Call(rtSym(c, \"ergo_desc_drop\"))\n",
       "to": "",
       "rule": "Dropping a closure's cell drops its captures by the cell's descriptor.",
@@ -861,9 +910,9 @@
       "name": "emit-coerce-tag-unmapped",
       "origin": "wf10 NB2-EMIT-CALL r8",
       "file": "compiler/nb2/emit/call.ergo",
-      "decl": "coerceThunk",
-      "from": "\temitAdaptReturn[objfmt.Amd64Asm](*c, &a, s, ws, have, want, area, area)\n",
-      "to": "\temitAdaptReturn[objfmt.Amd64Asm](*c, &a, s, ws, have, have, area, area)\n",
+      "decl": "coerceThunkIn",
+      "from": "\temitAdaptReturn[E](*c, a, s, ws, have, want, area, area)\n",
+      "to": "\temitAdaptReturn[E](*c, a, s, ws, have, have, area, area)\n",
       "rule": "The coerce thunk maps the wrapped closure's failure tag to the tag of that failure in the wider set.",
       "killers": [
         "compiler/nb2/emit:ClosureFailuresReachTheirHandler"
@@ -981,9 +1030,9 @@
       "name": "emit-ext-argmemwords-ignores-offs",
       "origin": "wf10 NB2-EMIT-AGG r2",
       "file": "compiler/nb2/emit/extern.ergo",
-      "decl": "callC",
-      "from": "\t\tcase ArgMemWords as m:\n\t\t\tfor i, o in m.Offs {\n\t\t\t\tloadTo(*c, e, t, m.V, o, 8, false)\n\t\t\t\te.Store(t, sp, at+8*i, 8)\n\t\t\t}\n",
-      "to": "\t\tcase ArgMemWords as m:\n\t\t\tfor i, _ in m.Offs {\n\t\t\t\tloadTo(*c, e, t, m.V, 8*i, 8, false)\n\t\t\t\te.Store(t, sp, at+8*i, 8)\n\t\t\t}\n",
+      "decl": "copyToStack",
+      "from": "\tcase ArgMemWords as m:\n\t\tfor i, o in m.Offs {\n\t\t\tloadTo(*c, e, t, m.V, o, 8, false)\n\t\t\te.Store(t, sp, at+8*i, 8)\n\t\t}\n",
+      "to": "\tcase ArgMemWords as m:\n\t\tfor i, _ in m.Offs {\n\t\t\tloadTo(*c, e, t, m.V, 8*i, 8, false)\n\t\t\te.Store(t, sp, at+8*i, 8)\n\t\t}\n",
       "rule": "ArgMemWords must load each stack word from m.Offs[i] (e.g. cap=len at [0,8,8]), never contiguous offsets 8*i.",
       "killers": ["compiler/nb2/emit:EmitSeqBoundsDefectsAgreeWithInterp"]
     },
@@ -1095,7 +1144,7 @@
       "name": "emit-iface-thunk-second-word-dropped",
       "origin": "wf10 NB2-EMIT-DESC r1",
       "file": "compiler/nb2/emit/iface.ergo",
-      "decl": "ifaceMethodThunk",
+      "decl": "ifaceMethodThunkIn",
       "from": "\t\t\tfor w in 0..words(size) {\n\t\t\t\ta.Load(c.regs.args[outSlots[j].Reg+w], base, at+8*w, widthOf(size, w), tab.Types[p].Kind == mir.KInt)\n\t\t\t}\n",
       "to": "\t\t\tfor w in 0..words(size) {\n\t\t\t\ta.Load(c.regs.args[outSlots[j].Reg+w], base, at, widthOf(size, w), tab.Types[p].Kind == mir.KInt)\n\t\t\t}\n",
       "rule": "The interface method unboxing thunk must load each 8-byte word w of a 16-byte concrete receiver from base+at+8*w.",
@@ -1268,8 +1317,8 @@
       "origin": "LC-NB2-EMIT-ENTRY-HOST-CONSOLE r1",
       "file": "compiler/nb2/emit/entry.ergo",
       "decl": "hostConsolePrintln",
-      "from": "a.MoveImm(objfmt.X64Rsi, uint64(1))",
-      "to": "a.MoveImm(objfmt.X64Rsi, uint64(0))",
+      "from": "e.MoveImm(c.regs.args[1], uint64(1))",
+      "to": "e.MoveImm(c.regs.args[1], uint64(0))",
       "rule": "The host Console Println writes the line feed after the line, as io.Host Println does.",
       "killers": [
         "compiler/nb2/emit:NativeEntryBindsHostConsoleRunsNatively"
@@ -1315,7 +1364,7 @@
       "name": "emit-agg-slice-eq-len-skipped",
       "origin": "wf10 NB2-EMIT-AGG r4 (self-refusals slice eq)",
       "file": "compiler/nb2/emit/agg.ergo",
-      "decl": "ensureEqFn",
+      "decl": "ensureEqFnIn",
       "from": "\t\ta.Load(rem, pa, 8, 8, false)\n\t\ta.Load(t0, pb, 8, 8, false)\n\t\ta.Compare(rem, t0)\n\t\ta.JumpIf(objfmt.CondNe, retFalse)\n\t\tif et.Size == 0 {",
       "to": "\t\ta.Load(rem, pa, 8, 8, false)\n\t\ta.Load(t0, pb, 8, 8, false)\n\t\ta.Compare(rem, t0)\n\t\tif et.Size == 0 {",
       "rule": "Slice equality must reject slices of differing lengths before comparing elements.",
@@ -1327,7 +1376,7 @@
       "name": "emit-agg-slice-eq-elem-skipped",
       "origin": "wf10 NB2-EMIT-AGG r4 (self-refusals slice eq)",
       "file": "compiler/nb2/emit/agg.ergo",
-      "decl": "ensureEqFn",
+      "decl": "ensureEqFnIn",
       "from": "\t\t\t\ta.Call(elemEq)\n\t\t\t\ta.CompareImm(c.regs.rets[0], 0)\n\t\t\t\ta.JumpIf(objfmt.CondEq, retFalse)\n",
       "to": "\t\t\t\ta.Call(elemEq)\n\t\t\t\ta.CompareImm(c.regs.rets[0], 0)\n",
       "rule": "Compound slice equality must return false when any element pair compares unequal.",
@@ -1507,7 +1556,7 @@
       "name": "emit-rc-iface-thunk-receiver-not-duped",
       "origin": "wf10 NB2-EMIT-DESC r9 head 2 (found-rc-2: ifaceMethodThunk dups boxed counted receiver under rcMode)",
       "file": "compiler/nb2/emit/iface.ergo",
-      "decl": "ifaceMethodThunk",
+      "decl": "ifaceMethodThunkIn",
       "from": "\tif c.rcMode && st.Desc.Drop && !cell {\n\t\tlet recvDesc = try TypeDescSym(c, srcTy)\n\t\ta.AddrSym(c.regs.args[0], recvDesc, uint64(0))\n\t\ta.Load(c.regs.args[1], fr, -8, 8, false)\n\t\ta.Call(rtSym(c, \"ergo_desc_dup\"))\n\t}\n",
       "to": "",
       "rule": "Under rcMode, ifaceMethodThunk must dup counted boxed receiver fields via ergo_desc_dup before calling the method so the callee's parameter drop does not free the interface box's fields.",
@@ -1555,7 +1604,7 @@
       "name": "emit-linkedrc-self-holding-stack-overflow",
       "origin": "wf10 NB2-RC-NATIVE r4 (NB2-EMIT-CORE/found-rc-1: LinkedRC refuses self-holding types by layout before RC emit)",
       "file": "compiler/nb2/emit/entry.ergo",
-      "decl": "LinkedRC",
+      "decl": "LinkedRCFor",
       "from": "\tlet bad = mir.ProgramLayoutErrs(p)\n\tif bad.Len() > 0 {\n\t\tlet fn = if p.Entry >= 0 && p.Entry < p.Funcs.Len() { p.Funcs[p.Entry].Name } else { \"\" }\n\t\treturn NotEmitted{Func: fn, Op: \"layout\", Why: bad[0]}\n\t}\n",
       "to": "",
       "rule": "LinkedRC must refuse any program with a type that holds itself by value via mir.ProgramLayoutErrs before RC emission so rcEmitDupAt/rcEmitDropAt do not recurse until stack overflow (found-rc-1).",
@@ -1615,7 +1664,7 @@
       "name": "emit-box-eq-null-not-zero",
       "origin": "wf10 NB2-EMIT-AGG r9 (ensureBoxEqFn treats a NULL box pointer as eTy's zero value)",
       "file": "compiler/nb2/emit/agg.ergo",
-      "decl": "ensureBoxEqFn",
+      "decl": "ensureBoxEqFnIn",
       "from": "\t\ta.CompareImm(c.regs.args[1], 0)\n\t\ta.JumpIf(objfmt.CondNe, bNonNull)\n\t\ta.AddrSym(c.regs.args[1], zBuf, uint64(0))\n\t\ta.Place(bNonNull)\n",
       "to": "\t\ta.CompareImm(c.regs.args[1], 0)\n\t\ta.JumpIf(objfmt.CondNe, bNonNull)\n\t\ta.MoveImm(c.regs.rets[0], uint64(0))\n\t\ta.Jump(done)\n\t\ta.Place(bNonNull)\n",
       "rule": "Equality through a boxed edge must compare a NULL box as E's zero value rather than returning false.",
@@ -1760,9 +1809,9 @@
       "name": "emit-default-build-uncounted",
       "origin": "wf10 EMIT-PLAIN-TIER r1",
       "file": "compiler/nb2/emit/entry.ergo",
-      "decl": "Native",
-      "from": "\ttry LinkedRC(rc.Insert(p), rt, false)\n",
-      "to": "\ttry linkedWith(rc.Insert(p), rt, false, false)\n",
+      "decl": "NativeFor",
+      "from": "\ttry LinkedRCFor(t, rc.Insert(p), rt, false)\n",
+      "to": "\ttry linkedWithUnique(t, rc.Insert(p), rt, false, false, false)\n",
       "rule": "The default build is the counted executable: it writes in place the block it alone holds and frees the old one, so a fill of 40,000 ints by Append or by index store runs in 64 MiB (units/NB2-FRONT-SEQ/found-7.md).",
       "killers": [
         "compiler/nb2/emit:NativeFillsInPlace"
@@ -2169,7 +2218,7 @@
       "name": "emit-steps-counted-when-nothing-spawns",
       "origin": "wf10 NB2-BACK-EDGES-COUNT-REDUCTIONS-WHEN-A-PROGRAM-SPAWNS r1",
       "file": "compiler/nb2/emit/entry.ergo",
-      "decl": "initEmitCtx",
+      "decl": "initEmitCtxWith",
       "from": "\tc.steps = withRt && spawns(p)\n",
       "to": "\tc.steps = withRt\n",
       "rule": "A program that cannot spawn counts nothing: its code stays the base's and it names no ergo_steps_trap.",
@@ -2307,6 +2356,52 @@
       "rule": "In a program that spawns, the prologue's slow path grows the task's stack in place and compares again (ergo_stack_grow_trap), as a goroutine's stack grows: a recursion of 30,000 or 120,000 levels on a task runs to its result from a 256 KiB writable top.",
       "killers": [
         "compiler/nb2/emit:law:taskStackSuite.TasksRecurseToMainsLimit"
+      ]
+    },
+    {
+      "name": "emit-generic-thunk-ignores-its-emitter",
+      "origin": "bite-1 NB2-EMIT-HELPERS-ARE-GENERIC-OVER-THE-EMITTER r1",
+      "file": "compiler/nb2/emit/call.ergo",
+      "decl": "coerceThunk",
+      "from": "\t\tlet mut a = objfmt.NewArm64Asm()\n\t\ttry coerceThunkIn(c, &a, from, to, nm)\n",
+      "to": "\t\tlet mut a = objfmt.NewAmd64Asm()\n\t\ttry coerceThunkIn(c, &a, from, to, nm)\n",
+      "rule": "A helper's entry builds it with the assembler of Ctx's arch: on arm64 the coerce thunk is arm64 code, never amd64 code.",
+      "killers": [
+        "compiler/nb2/emit:law:HelpersEncodeOnEveryEmitter"
+      ]
+    },
+    {
+      "name": "emit-target-arm64-uses-the-x64-start",
+      "origin": "bite-1 NB2-EMIT-NATIVE-LINKS-FOR-ITS-TARGET r1",
+      "file": "compiler/nb2/emit/entry.ergo",
+      "decl": "startArm64",
+      "from": "\ttry objfmt.DevStartArm64(\"main\")\n",
+      "to": "\tobjfmt.DevStartX64(\"main\")\n",
+      "rule": "A linux/arm64 image starts with the arm64 start object: an x86-64 start in it is an image whose entry no AArch64 core runs.",
+      "killers": [
+        "compiler/nb2/emit:law:NativeForLinuxArm64IsAWellFormedImage"
+      ]
+    },
+    {
+      "name": "emit-macho-entry-is-start-not-main",
+      "origin": "bite-1 NB2-EMIT-WRITES-MACH-O-FOR-DARWIN-ARM64 r1",
+      "file": "compiler/nb2/emit/entry.ergo",
+      "decl": "linkedWithUnique",
+      "from": "\t\tlet l = objfmt.LinkExecutable(objfmt.LinkMachO64, [][]byte{start, prog}.Concat(rt), \"_main\") catch {\n",
+      "to": "\t\tlet l = objfmt.LinkExecutable(objfmt.LinkMachO64, [][]byte{start, prog}.Concat(rt), objfmt.DevStartSym) catch {\n",
+      "rule": "dyld enters a darwin/arm64 image at _main, the C main the Mach-O start defines; Linux's _start is no symbol there.",
+      "killers": ["compiler/nb2/emit:law:NativeForDarwinArm64IsASignedWellFormedImage"]
+    },
+    {
+      "name": "emit-slots-at-omits-out-addr",
+      "origin": "wf10 UI-GROUP-ARGS-NB2-EMIT-SLOTS r1",
+      "file": "compiler/nb2/emit/extern.ergo",
+      "decl": "slotsCall",
+      "from": "\t\ttry callC(c, e, sym, []CArg{ArgAddr{V: ins.D}, w(x[0]), w(x[1]), iw(x[2])}, NoResult)\n",
+      "to": "\t\ttry callC(c, e, sym, []CArg{w(ins.D), w(x[0]), w(x[1]), iw(x[2])}, NoResult)\n",
+      "rule": "ergo_slots_at's out parameter is ins.D's address (void *out): it goes as ArgAddr{V: ins.D} in the first argument register, never as ins.D's value.",
+      "killers": [
+        "compiler/nb2/emit:law:EmitSlotsAndFloat32DescEncodeCleanly"
       ]
     }
   ]

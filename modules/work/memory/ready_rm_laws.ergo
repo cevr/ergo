@@ -1,0 +1,53 @@
+import github.com/cevr/ergo/modules/work/work
+import option
+import strings
+
+// ReadySnapshotPermitsRemove: rm without abandon takes a workspace whose
+// dirty working files are the snapshot work.Ready last handed to its
+// parent (Latest matches Snapshot and the parent's snapshot ref names
+// it), and refuses one edited again after that ready, because its
+// working files are no longer the snapshot the parent holds.
+law ReadySnapshotPermitsRemove(edit string) {
+	let w = try world(true)
+	let a = w.tool.New("a", fresh(false)) catch {
+	case work.NotSameVolume | work.Unsupported | work.Exists | work.Missing | work.NoSpace | work.CloneFailed | work.Unkept | work.HookFailed | work.VcsFailed | work.NoRevision | work.BadConfig | work.NoBase | work.NoWorkspace | work.Locked | work.BadName | work.NameTaken | work.Diverged | work.CopyRefused | work.Busy:
+		return false
+	}
+	let b = w.tool.New("b", fresh(false)) catch {
+	case work.NotSameVolume | work.Unsupported | work.Exists | work.Missing | work.NoSpace | work.CloneFailed | work.Unkept | work.HookFailed | work.VcsFailed | work.NoRevision | work.BadConfig | work.NoBase | work.NoWorkspace | work.Locked | work.BadName | work.NameTaken | work.Diverged | work.CopyRefused | work.Busy:
+		return false
+	}
+	if !Write(w.trees, a.Path, "edit.ergo", "// \(edit)\n") {
+		return false
+	}
+	let handedA = w.tool.Ready(work.ReadyOptions{Name: option.Some[string]{Value: "a"}, Request: option.None}) catch {
+	case work.Unkept | work.VcsFailed | work.Moved | work.NotFastForward | work.NoBase | work.BadRequest | work.NoWorkspace | work.Locked | work.Busy | work.NotHere | work.Detached:
+		return false
+	}
+	if handedA.Name != "a" || handedA.Snapshot == "" {
+		return false
+	}
+	let removed = w.tool.Rm("a", work.RmOptions{Abandon: false, Expect: option.None, Tree: false}) catch {
+	case work.NotHeld | work.Exists | work.Missing | work.CloneFailed | work.Unkept | work.HookFailed | work.VcsFailed | work.BadConfig | work.NoBase | work.NoWorkspace | work.Locked | work.Busy | work.IdMismatch | work.HasDescendants:
+		return false
+	}
+	if !Write(w.trees, b.Path, "edit.ergo", "// \(edit)\n") {
+		return false
+	}
+	let handedB = w.tool.Ready(work.ReadyOptions{Name: option.Some[string]{Value: "b"}, Request: option.None}) catch {
+	case work.Unkept | work.VcsFailed | work.Moved | work.NotFastForward | work.NoBase | work.BadRequest | work.NoWorkspace | work.Locked | work.Busy | work.NotHere | work.Detached:
+		return false
+	}
+	if handedB.Name != "b" || handedB.Snapshot == "" || !Write(w.trees, b.Path, "edit.ergo", "// changed \(edit)\n") {
+		return false
+	}
+	let mut refused = false
+	let _ = w.tool.Rm("b", work.RmOptions{Abandon: false, Expect: option.None, Tree: false}) catch {
+	case work.NotHeld as e:
+		refused = e.Name == "b" && e.Dirty && e.Unheld.Len() == 0 && strings.Contains(e.Why, "uncommitted or untracked changes")
+		[]work.Removed{}
+	case work.Exists | work.Missing | work.CloneFailed | work.Unkept | work.HookFailed | work.VcsFailed | work.BadConfig | work.NoBase | work.NoWorkspace | work.Locked | work.Busy | work.IdMismatch | work.HasDescendants:
+		return false
+	}
+	removed.Len() == 1 && removed[0].Name == "a" && refused
+}

@@ -260,6 +260,9 @@ func tdRuntimeSym(lt mir.Type) string {
 	if lt.Kind == mir.KFloat && lt.Size == 8 {
 		return "ergo_desc_float64"
 	}
+	if lt.Kind == mir.KFloat && lt.Size == 4 {
+		return "ergo_desc_float32"
+	}
 	if lt.Kind == mir.KString {
 		return "ergo_desc_string"
 	}
@@ -278,6 +281,9 @@ func tdIdOf(lt mir.Type) uint64 {
 	}
 	if lt.Kind == mir.KFloat && lt.Size == 8 {
 		return uint64(4)
+	}
+	if lt.Kind == mir.KFloat && lt.Size == 4 {
+		return uint64(6)
 	}
 	if lt.Kind == mir.KString {
 		return uint64(5)
@@ -498,16 +504,27 @@ func tdEmitHashField[E objfmt.Emitter](c mut Ctx, e mut E, fTy int, off int, box
 }
 
 func tdEmitHashFn(c mut Ctx, ty int, hex string) uint32 fails NotEmitted {
+	match c.arch {
+	case objfmt.ArchX86_64:
+		let mut a = objfmt.NewAmd64Asm()
+		try tdEmitHashFnIn(c, &a, ty, hex)
+	case objfmt.ArchARM64:
+		let mut a = objfmt.NewArm64Asm()
+		try tdEmitHashFnIn(c, &a, ty, hex)
+	}
+}
+
+// tdEmitHashFnIn is tdEmitHashFn's code, emitted through a (the assembler of c.arch).
+func tdEmitHashFnIn[E objfmt.Emitter](c mut Ctx, a mut E, ty int, hex string) uint32 fails NotEmitted {
 	let lt = c.P.Types.Types[ty]
-	let mut a = objfmt.NewAmd64Asm()
 	let fp = c.regs.frame
-	stackGuard(c, &a, 16+32+helperArea)
+	stackGuard(c, a, 16+32+helperArea)
 	a.Enter(uint32(32))
 	a.Store(c.regs.args[0], fp, -8, 8)
 	a.Store(c.regs.args[1], fp, -16, 8)
 	if lt.Kind == mir.KRecord || lt.Kind == mir.KTuple {
 		for j, f in lt.Fields {
-			try tdEmitHashField(c, &a, f.T, f.Off, mir.Boxed(c.P.Types, ty, j))
+			try tdEmitHashField(c, a, f.T, f.Off, mir.Boxed(c.P.Types, ty, j))
 		}
 	} else if lt.Kind == mir.KUnion {
 		let u8Desc = c.Obj.EnsureUndefSym("ergo_desc_uint8")
@@ -528,7 +545,7 @@ func tdEmitHashFn(c mut Ctx, ty int, hex string) uint32 fails NotEmitted {
 			a.Load(t0, t0, 0, 1, false)
 			a.CompareImm(t0, vi)
 			a.JumpIf(objfmt.CondNe, nextV)
-			try tdEmitHashField(c, &a, vTy, lt.PayloadOff, mir.VariantBoxed(c.P.Types, ty, vi))
+			try tdEmitHashField(c, a, vTy, lt.PayloadOff, mir.VariantBoxed(c.P.Types, ty, vi))
 			a.Jump(uDone)
 			a.Place(nextV)
 		}
@@ -537,7 +554,7 @@ func tdEmitHashFn(c mut Ctx, ty int, hex string) uint32 fails NotEmitted {
 	a.Load(c.regs.rets[0], fp, -16, 8, false)
 	a.Leave(uint32(32))
 	let sym = c.Obj.AddSym(objfmt.SymSpec{Name: ".L.hash." + hex, Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
-	try place(c, &a, sym)
+	try place(c, a, sym)
 	sym
 }
 
@@ -610,17 +627,28 @@ func tdEmitEqField[E objfmt.Emitter](c mut Ctx, e mut E, fTy int, off int, boxed
 }
 
 func tdEmitEqFn(c mut Ctx, ty int, hex string) uint32 fails NotEmitted {
+	match c.arch {
+	case objfmt.ArchX86_64:
+		let mut a = objfmt.NewAmd64Asm()
+		try tdEmitEqFnIn(c, &a, ty, hex)
+	case objfmt.ArchARM64:
+		let mut a = objfmt.NewArm64Asm()
+		try tdEmitEqFnIn(c, &a, ty, hex)
+	}
+}
+
+// tdEmitEqFnIn is tdEmitEqFn's code, emitted through a (the assembler of c.arch).
+func tdEmitEqFnIn[E objfmt.Emitter](c mut Ctx, a mut E, ty int, hex string) uint32 fails NotEmitted {
 	let lt = c.P.Types.Types[ty]
-	let mut a = objfmt.NewAmd64Asm()
 	let fp = c.regs.frame
 	let retFalse = a.Label()
-	stackGuard(c, &a, 16+32+helperArea)
+	stackGuard(c, a, 16+32+helperArea)
 	a.Enter(uint32(32))
 	a.Store(c.regs.args[0], fp, -8, 8)
 	a.Store(c.regs.args[1], fp, -16, 8)
 	if lt.Kind == mir.KRecord || lt.Kind == mir.KTuple {
 		for j, f in lt.Fields {
-			try tdEmitEqField(c, &a, f.T, f.Off, mir.Boxed(c.P.Types, ty, j), retFalse)
+			try tdEmitEqField(c, a, f.T, f.Off, mir.Boxed(c.P.Types, ty, j), retFalse)
 		}
 	} else if lt.Kind == mir.KUnion {
 		let t0 = scratch(*c, 0)
@@ -641,7 +669,7 @@ func tdEmitEqFn(c mut Ctx, ty int, hex string) uint32 fails NotEmitted {
 			a.Load(t0, t0, 0, 1, false)
 			a.CompareImm(t0, vi)
 			a.JumpIf(objfmt.CondNe, nextV)
-			try tdEmitEqField(c, &a, vTy, lt.PayloadOff, mir.VariantBoxed(c.P.Types, ty, vi), retFalse)
+			try tdEmitEqField(c, a, vTy, lt.PayloadOff, mir.VariantBoxed(c.P.Types, ty, vi), retFalse)
 			a.Jump(uDone)
 			a.Place(nextV)
 		}
@@ -653,7 +681,7 @@ func tdEmitEqFn(c mut Ctx, ty int, hex string) uint32 fails NotEmitted {
 	a.MoveImm(c.regs.rets[0], uint64(0))
 	a.Leave(uint32(32))
 	let sym = c.Obj.AddSym(objfmt.SymSpec{Name: ".L.eq." + hex, Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
-	try place(c, &a, sym)
+	try place(c, a, sym)
 	sym
 }
 

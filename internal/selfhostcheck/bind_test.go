@@ -105,7 +105,7 @@ func TestCompilerBindAgreesWithChecker(t *testing.T) {
 // under the root, with dots for slashes ("." for the root itself).
 func corpusGroup(dir string) (string, string) {
 	r := rel(dir)
-	for _, root := range []struct{ group, path string }{{"cases", "internal/selfhostcheck/testdata/bind"}, {"examples", "examples"}, {"std", "std"}} {
+	for _, root := range []struct{ group, path string }{{"cases", "conformance/check/accept/selfhostcheck/bind"}, {"examples", "examples"}, {"std", "std"}} {
 		if r == root.path {
 			return root.group, "."
 		}
@@ -163,7 +163,7 @@ func bindAgrees(t *testing.T, ctx context.Context, dump string, limit uint64, di
 // does not reach (a member group of one name, a type that takes a
 // function's name, package pattern lets).
 func corpusDirs(t *testing.T) []string {
-	dirs := []string{filepath.Join(repoRoot(), "internal", "selfhostcheck", "testdata", "bind")}
+	dirs := []string{filepath.Join(repoRoot(), "conformance", "check", "accept", "selfhostcheck", "bind")}
 	seen := map[string]bool{dirs[0]: true}
 	for _, root := range []string{"examples", "std"} {
 		err := filepath.WalkDir(filepath.Join(repoRoot(), root), func(p string, d os.DirEntry, err error) error {

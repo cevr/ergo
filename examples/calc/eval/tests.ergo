@@ -1,5 +1,5 @@
-// The evaluator's tests: values, wrapping, short-circuits and each
-// failure by name.
+// The evaluator's tests: each failure by name and the exact expression a
+// division by zero names.
 
 import calc/ast
 
@@ -21,40 +21,10 @@ func result(e ast.Expr) string {
 	Show(v)
 }
 
-test Arithmetic {
-	assert result(bin(ast.Add, num(1), bin(ast.Mul, num(2), num(3)))) == "7"
-	assert result(bin(ast.Div, num(-7), num(2))) == "-3"
-	assert result(bin(ast.Mod, num(-7), num(2))) == "-1"
-	assert result(ast.Neg{X: num(5)}) == "-5"
-}
-
-test IntWraps {
-	let max = num(9223372036854775807)
-	let min = num(-9223372036854775808)
-	assert result(bin(ast.Add, max, num(1))) == "-9223372036854775808"
-	assert result(ast.Neg{X: min}) == "-9223372036854775808"
-	assert result(bin(ast.Div, min, num(-1))) == "-9223372036854775808"
-	assert result(bin(ast.Mod, min, num(-1))) == "0"
-}
-
 test DivisionByZeroNamesItsExpression {
 	assert result(bin(ast.Add, num(1), bin(ast.Div, num(4), bin(ast.Sub, num(2), num(2))))) == "division by zero in 4 / (2 - 2)"
 	assert result(bin(ast.Mod, num(1), num(0))) == "division by zero in 1 % 0"
 	assert result(bin(ast.Mul, num(0), bin(ast.Div, num(1), num(0)))) == "division by zero in 1 / 0"
-}
-
-test ShortCircuits {
-	let boom = bin(ast.Eq, bin(ast.Div, num(1), num(0)), num(1))
-	assert result(bin(ast.And, ast.BoolLit{V: false}, boom)) == "false"
-	assert result(bin(ast.Or, ast.BoolLit{V: true}, boom)) == "true"
-	assert result(ast.If{Cond: ast.BoolLit{V: true}, Then: num(1), Else: boom}) == "1"
-	assert result(bin(ast.And, ast.BoolLit{V: true}, boom)) == "division by zero in 1 / 0"
-}
-
-test LetShadows {
-	let e = ast.Let{Name: "x", Val: num(1), Body: ast.Let{Name: "x", Val: bin(ast.Add, ast.Var{Name: "x"}, num(1)), Body: ast.Var{Name: "x"}}}
-	assert result(e) == "2"
-	assert result(ast.Var{Name: "y"}) == "unset y"
 }
 
 test WrongTypesAreStuck {

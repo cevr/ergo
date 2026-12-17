@@ -1,0 +1,272 @@
+// Package task: affected.ergo is the --affected set of a workspace over
+// the nodes and their stored last runs: a node whose stored inputs,
+// listings or outputs differ from the base, one with no stored last run,
+// and every node that runs after one of these. It mirrors
+// internal/task/affected.go (Base, Affect, Affected and moved).
+
+import option
+
+// Base is the tree an affected set is taken against, as the working tree
+// differs from it: Changed reports whether path holds other bytes or
+// exists on one side only, and Listing is folder dir's listing digest at
+// the base ("-" when the folder is absent).
+type Base {
+	Changed func(path string) bool,
+	Listing func(dir string) string,
+}
+
+// Affect is a node whose key at the base differs from its key in the
+// working tree, with the reason.
+type Affect {
+	Name string,
+	Why  string,
+}
+
+// moved is why a last run's key differs between base and the working
+// tree, or "" when it does not: its first changed input, its first folder
+// whose names moved, or its first changed output.
+func moved(rec LastRun, nowListings Map[string, string], base Base) string {
+	let changed = base.Changed
+	let listingAt = base.Listing
+	for f in rec.Files {
+		if changed(f) {
+			return "input " + f + " changed"
+		}
+	}
+	for d in rec.Dirs {
+		let now = match nowListings.Get(d) {
+		case option.Some{Value: digest}:
+			digest
+		case option.None:
+			"-"
+		}
+		if listingAt(d) != now {
+			return "the names in folder " + d + " changed"
+		}
+	}
+	for o in rec.Outs {
+		if changed(o) {
+			return "output " + o + " changed"
+		}
+	}
+	""
+}
+
+// Affected are the nodes a regeneration of the working tree may run that
+// one of the base would not: a node with no stored last run; one whose
+// last run read a file that changed, listed a folder whose names changed,
+// or wrote an output that changed; and every node that runs after one of
+// these (its edges), since what it reads is regenerated. They come in the
+// graph's order.
+func Affected(nodes []Node, records Map[string, LastRun], nowListings Map[string, string], base Base) []Affect {
+	let g = GraphOf(nodes, records)
+	let n = nodes.Len()
+	let mut why = []string{}
+	for _ in 0..n {
+		why = why.Append("")
+	}
+	for i in 0..n {
+		match records.Get(nodes[i].Name) {
+		case option.Some{Value: rec}:
+			why[i] = moved(rec, nowListings, base)
+		case option.None:
+			why[i] = "no stored last run"
+		}
+	}
+	let mut changed = true
+	for changed {
+		changed = false
+		for e in g.Edges {
+			let (a, b) = e
+			if why[a] != "" && why[b] == "" {
+				why[b] = "runs after " + nodes[a].Name
+				changed = true
+			}
+		}
+	}
+	let mut out = []Affect{}
+	for i in g.Order {
+		if why[i] != "" {
+			out = out.Append(Affect{Name: nodes[i].Name, Why: why[i]})
+		}
+	}
+	out
+}
+
+// lawAffectNames are the names of the affected nodes, in their order.
+func lawAffectNames(affects []Affect) []string {
+	let mut names = []string{}
+	for a in affects {
+		names = names.Append(a.Name)
+	}
+	names
+}
+
+// lawBase is a Base over nowListings with one changed path or one folder
+// whose listing moved.
+func lawBase(changedPath string, listedDir string, nowListings Map[string, string]) Base {
+	Base{
+		Changed: func(p string) bool { changedPath != "" && p == changedPath },
+		Listing: func(d string) string {
+			if listedDir != "" && d == listedDir {
+				return "moved"
+			}
+			match nowListings.Get(d) {
+			case option.Some{Value: digest}:
+				digest
+			case option.None:
+				"-"
+			}
+		},
+	}
+}
+
+// lawFixedNodes is a three-node chain a -> b -> c over out/a.txt and
+// out/b.txt.
+func lawFixedNodes() []Node {
+	[]Node{
+		Node{Name: "a", Argv: []string{"gen", "a"}, Reads: []string{"in/a.txt", "dirs/a/"}, Writes: []string{"out/a.txt"}, Vouched: false},
+		Node{Name: "b", Argv: []string{"gen", "b"}, Reads: []string{"in/b.txt", "dirs/b/", "out/a.txt"}, Writes: []string{"out/b.txt"}, Vouched: false},
+		Node{Name: "c", Argv: []string{"gen", "c"}, Reads: []string{"in/c.txt", "dirs/c/", "out/b.txt"}, Writes: []string{"out/c.txt"}, Vouched: false},
+	}
+}
+
+// lawFixedRecords are the last runs of lawFixedNodes.
+func lawFixedRecords() Map[string, LastRun] {
+	Map[string, LastRun]{
+		"a": LastRun{Files: []string{"in/a.txt"}, Dirs: []string{"dirs/a"}, Outs: []string{"out/a.txt"}},
+		"b": LastRun{Files: []string{"in/b.txt", "out/a.txt"}, Dirs: []string{"dirs/b"}, Outs: []string{"out/b.txt"}},
+		"c": LastRun{Files: []string{"in/c.txt", "out/b.txt"}, Dirs: []string{"dirs/c"}, Outs: []string{"out/c.txt"}},
+	}
+}
+
+// lawFixedListings are the working tree's listings of lawFixedNodes.
+func lawFixedListings() Map[string, string] {
+	Map[string, string]{
+		"dirs/a": ListingDigest([]Entry{Entry{Name: "a.txt", Dir: false}}),
+		"dirs/b": ListingDigest([]Entry{Entry{Name: "b.txt", Dir: false}}),
+		"dirs/c": ListingDigest([]Entry{Entry{Name: "c.txt", Dir: false}}),
+	}
+}
+
+// lawDagNodes draws m nodes with node i reading node parent[i]'s output.
+// The parent is below i, so the graph is a DAG.
+func lawDagNodes(m int, n uint8, changed uint8) ([]Node, []int) {
+	let mut nodes = []Node{}
+	let mut parent = []int{}
+	for i in 0..m {
+		let name = "g\(i)"
+		let mut reads = []string{"in/\(i).txt", "dirs/\(i)/"}
+		let p = if i == 0 { -1 } else { (int(n)*3 + int(changed)) % i }
+		if p >= 0 {
+			reads = reads.Append("out/\(p).txt")
+		}
+		parent = parent.Append(p)
+		nodes = nodes.Append(Node{Name: name, Argv: []string{"gen", name}, Reads: reads, Writes: []string{"out/\(i).txt"}, Vouched: false})
+	}
+	(nodes, parent)
+}
+
+// lawDagRecords are the last runs of the drawn nodes.
+func lawDagRecords(m int, parent []int) Map[string, LastRun] {
+	let mut records = Map[string, LastRun]{}
+	for i in 0..m {
+		let mut files = []string{"in/\(i).txt"}
+		if parent[i] >= 0 {
+			files = files.Append("out/\(parent[i]).txt")
+		}
+		records["g\(i)"] = LastRun{Files: files, Dirs: []string{"dirs/\(i)"}, Outs: []string{"out/\(i).txt"}}
+	}
+	records
+}
+
+// lawDagListings are the working tree's listings of the drawn nodes.
+func lawDagListings(m int) Map[string, string] {
+	let mut listings = Map[string, string]{}
+	for i in 0..m {
+		listings["dirs/\(i)"] = ListingDigest([]Entry{Entry{Name: "x\(i).txt", Dir: false}, Entry{Name: "sub\(i)", Dir: true}})
+	}
+	listings
+}
+
+// lawReached reports whether start is v or an ancestor of v in parent.
+func lawReached(parent []int, start int, v int) bool {
+	let mut at = v
+	for at >= 0 {
+		if at == start {
+			return true
+		}
+		at = parent[at]
+	}
+	false
+}
+
+// lawExpected are the names of start and its downstream readers, in the
+// graph's order.
+func lawExpected(g Graph, parent []int, start int) []string {
+	let mut names = []string{}
+	for i in g.Order {
+		if lawReached(parent, start, i) {
+			names = names.Append(g.Nodes[i].Name)
+		}
+	}
+	names
+}
+
+// AffectedPropagatesAlongWriteToReadEdges: changed inputs, outputs and
+// listings and missing last-run records mark their node and every
+// downstream reader in Graph.Order, sparing every node not reached from
+// the changed file. The fixed chain spells out each cause; drawn DAGs of
+// 1 + n%6 nodes are compared to a direct reachability scan from the
+// drawn changed node. It catches task-affected-skips-downstream-readers
+// (dropping the edge-propagation fixed point marks only the directly
+// moved node and leaves its readers out).
+law AffectedPropagatesAlongWriteToReadEdges(n uint8, changed uint8) {
+	let mut ok = true
+	let fnodes = lawFixedNodes()
+	let frecords = lawFixedRecords()
+	let flistings = lawFixedListings()
+	let unchanged = lawBase("", "", flistings)
+	ok = ok && Affected(fnodes, frecords, flistings, unchanged).Len() == 0
+	let inA = Affected(fnodes, frecords, flistings, lawBase("in/a.txt", "", flistings))
+	ok = ok && lawAffectNames(inA) == []string{"a", "b", "c"}
+	ok = ok && inA[0].Why == "input in/a.txt changed" && inA[1].Why == "runs after a" && inA[2].Why == "runs after b"
+	let inB = Affected(fnodes, frecords, flistings, lawBase("in/b.txt", "", flistings))
+	ok = ok && lawAffectNames(inB) == []string{"b", "c"} && inB[0].Why == "input in/b.txt changed" && inB[1].Why == "runs after b"
+	let outB = Affected(fnodes, frecords, flistings, lawBase("out/b.txt", "", flistings))
+	ok = ok && lawAffectNames(outB) == []string{"b", "c"} && outB[0].Why == "output out/b.txt changed"
+	let dirB = Affected(fnodes, frecords, flistings, lawBase("", "dirs/b", flistings))
+	ok = ok && lawAffectNames(dirB) == []string{"b", "c"} && dirB[0].Why == "the names in folder dirs/b changed"
+	let missingB = Affected(fnodes, frecords.Delete("b"), flistings, unchanged)
+	ok = ok && lawAffectNames(missingB) == []string{"b", "c"} && missingB[0].Why == "no stored last run" && missingB[1].Why == "runs after b"
+	let missingA = Affected(fnodes, frecords.Delete("a"), flistings, unchanged)
+	ok = ok && lawAffectNames(missingA) == []string{"a", "b", "c"} && missingA[0].Why == "no stored last run" && missingA[1].Why == "runs after a"
+	ok = ok && lawAffectNames(Affected(fnodes, frecords, flistings, lawBase("out/c.txt", "", flistings))) == []string{"c"}
+
+	let m = 1 + int(n)%6
+	let nodes, parent = lawDagNodes(m, n, changed)
+	let records = lawDagRecords(m, parent)
+	let listings = lawDagListings(m)
+	let g = GraphOf(nodes, records)
+	let k = int(changed) % m
+	for cause in 0..4 {
+		let mut recs = records
+		let mut changedPath = ""
+		let mut listedDir = ""
+		if cause == 0 {
+			changedPath = "in/\(k).txt"
+		} else if cause == 1 {
+			changedPath = "out/\(k).txt"
+		} else if cause == 2 {
+			listedDir = "dirs/\(k)"
+		} else {
+			recs = records.Delete("g\(k)")
+		}
+		let base = lawBase(changedPath, listedDir, listings)
+		let expected = lawExpected(g, parent, k)
+		ok = ok && lawAffectNames(Affected(nodes, recs, listings, base)) == expected
+	}
+	let drawnUnchanged = lawBase("", "", listings)
+	ok = ok && Affected(nodes, records, listings, drawnUnchanged).Len() == 0
+	ok
+}

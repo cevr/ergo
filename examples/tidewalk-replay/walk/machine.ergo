@@ -42,6 +42,26 @@ func Word(d machines.Decision[Game, core.Never]) string {
 	}
 }
 
+// Word gives each of the four decisions its own name, whatever game an enter
+// or a stay carries.
+law WordNamesEachDecisionApart(pick uint8) {
+	let g = drawnGame(pick)
+	Word(machines.Enter[Game]{Next: g}) == "enter" && Word(machines.Stay[Game]{Next: g}) == "stay" && Word(machines.Ignore) == "ignore" && Word(machines.Reject) == "reject"
+}
+
+// drawnGame draws a game in play, won or drowned from pick.
+func drawnGame(pick uint8) Game {
+	let w = WalkOf(Start())
+	match pick % 3 {
+	case 0:
+		return Start()
+	case 1:
+		return Won{W: w}
+	case _:
+		return Drowned{W: w}
+	}
+}
+
 // Play plays a parsed move list from Start() and returns the last state.
 func Play(ms Moves) Game {
 	let mut g = Start()

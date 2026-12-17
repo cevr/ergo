@@ -1,8 +1,9 @@
 // Package iana is std's own copy of the IANA time zone database, and its
 // tz.Zones provider (docs/spec/stdlib.md, tz 2). The copy is one IANA
 // release, compiled to TZif and written into runtime/tzdata/zones.bin by
-// scripts/tzdata, whose check keeps it current; a program carries it only
-// when it imports this package, and it reads no host file. So a zone name
+// std/tz/iana/cmd/zonesgen, which ergo.work's gen tzzones keeps current;
+// a program carries it only when it imports this package, and it reads no
+// host file. So a zone name
 // means the same rules on every host, and the names are the database's.
 // Package tz reads each zone with its Ergo reader.
 

@@ -2,7 +2,7 @@
 
 A package registry's index written as CBOR (RFC 8949) by the module's own codec, and as JSON by std `json`. `cborpack hex N` prints the CBOR of an index of N packages in hex; `cborpack receipt N` prints the size of both encodings and the heap allocations of one encode done again, counted by Go's `testing.AllocsPerRun`.
 
-Tag: `default`. It is an original program, not a port. The codec's goldens are the examples of RFC 8949 Appendix A (`cbor/tests.ergo`); the `hex` golden was checked by hand against the RFC's rules.
+Tag: `default`. It is an original program, not a port. The codec's goldens are the head examples of RFC 8949 Appendix A (`cbor/tests.ergo`); the `hex` golden was checked by hand against the RFC's rules.
 
 ## Layout
 
@@ -10,7 +10,7 @@ The program is a module of packages (`ergo.mod`: `module cborpack`), in the Go l
 
 | folder | what it holds |
 | --- | --- |
-| `cbor/` | The codec. `cbor.ergo`: `Item`, the writer (an operation type with the prelude's `Writer` events and the law `RawJoins`), its one provider `item`, and `Encode`. `tests.ergo`: the RFC's examples. |
+| `cbor/` | The codec. `cbor.ergo`: `Item`, the writer (an operation type with the prelude's `Writer` events and the law `RawJoins`), its one provider `item`, and `Encode`. `tests.ergo`: the RFC's examples of heads at their edges. |
 | `registry/` | The domain: `Package`, `Release`, `Person`, the union `State`, `Index`, and `Sample`, an index of N packages. |
 | `cmd/cborpack/` | The binary. `main.ergo` parses the command (a union, matched exhaustively), encodes, and counts. |
 

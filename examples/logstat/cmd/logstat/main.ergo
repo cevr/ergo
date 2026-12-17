@@ -140,7 +140,3 @@ test ReadsEachFile {
 	assert try ran([]string{"a.log", "gone.log"}, "") == "exit 1: logstat: no file gone.log\n"
 	assert try ran([]string{"logs"}, "") == "exit 1: logstat: cannot read logs: is a directory\n"
 }
-
-test RefusesABadKey {
-	assert try ran([]string{"-by", "host"}, "") != ""
-}

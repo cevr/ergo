@@ -26,13 +26,30 @@
 
 #include "ergo_rt.h"
 #include "ergo_os.h"
+#include "fiber.h"
+
+#if !defined(ERGO_FREESTANDING) && !defined(__APPLE__)
+/* The scheduler's fiber and TLS and the actor context are optional in a
+   hosted program that links ergo_task.c alone: weak references let it
+   link and make the cap a no-op outside its fiber/actor. */
+#pragma weak ergo_fiber_self
+#pragma weak ergo_sched_tls
+#pragma weak ergo_actor_tls_get
+#endif
 
 typedef struct ErgoSet {
     ErgoDropFn drop;
     const ErgoTypeDesc *fail;
     int64_t poff;
+    int64_t kind;
+    void *decide;
+    int64_t next_id;
+    const uint8_t *defect_text;
+    int64_t defect_len;
     uint32_t closed;
     uint32_t failed;
+    uint32_t defected;
+    uint32_t pad;
     /* The members started on a fiber that have not ended, and the list
        of fibers parked until none runs (ergo_task_fiber.c's SetWaiter). */
     int64_t running;
@@ -57,6 +74,74 @@ static void task_zero(uint8_t *to, uint64_t n) {
     for (uint64_t i = 0; i < n; i++) {
         to[i] = 0;
     }
+}
+
+/* task_tighten_steps caps a step budget at n more steps from used:
+   n <= 0 does nothing, and a cap looser than an existing limit leaves
+   the existing limit (Go's TaskLimitSteps chains a nested budget, so
+   the effective budget is the tightest remaining). */
+static void task_tighten_steps(uint64_t *limit, uint64_t used, int64_t n) {
+    if (n <= 0) {
+        return;
+    }
+    uint64_t add = (uint64_t)n;
+    uint64_t target = add > ~(uint64_t)0 - used ? ~(uint64_t)0 : used + add;
+    if (*limit == 0u || target < *limit) {
+        *limit = target;
+    }
+}
+
+/* ergo_task_limit_steps is std/task's LimitSteps on a running task: a
+   step budget of n more unmasked interruption points from this call
+   (a nonpositive n does nothing, Go's TaskLimitSteps). An active actor
+   context's limit_steps and the running fiber's reduction limit are
+   both capped; a later looser call leaves a tighter one in place. On a
+   fiber, shrinking the current grant left to min(quantum, remaining)
+   makes the n-th further reduction the last and the next one trip
+   ERGO_FIBER_OVER_STEPS; on an actor context the next ergo_actor_step
+   past the limit trips ERGO_DIE_OVER_STEPS. */
+void ergo_task_limit_steps(int64_t n) {
+    if (n <= 0) {
+        return;
+    }
+#if !defined(ERGO_FREESTANDING) && !defined(__APPLE__)
+    if (ergo_actor_tls_get != NULL) {
+        ErgoActorContext *ctx = ergo_actor_tls_get();
+        if (ctx != NULL && ctx->active) {
+            task_tighten_steps(&ctx->limit_steps, ctx->steps_used, n);
+        }
+    }
+#endif
+#if defined(ERGO_FREESTANDING)
+    ErgoSchedTLS *tls = ERGO_SCHED_TLS_PTR();
+    ErgoFiber *f = tls->fiber;
+#elif !defined(__APPLE__)
+    ErgoFiber *f = (ergo_fiber_self != NULL) ? ergo_fiber_self() : NULL;
+    ErgoSchedTLS *tls = f != NULL ? ERGO_SCHED_TLS_PTR() : NULL;
+#else
+    ErgoFiber *f = NULL;
+    ErgoSchedTLS *tls = NULL;
+#endif
+    if (f == NULL || tls == NULL) {
+        return;
+    }
+    int64_t left = tls->steps_remaining < 0 ? 0 : tls->steps_remaining;
+    uint64_t granted = (uint64_t)f->granted;
+    uint64_t spent = f->steps_used + (granted >= (uint64_t)left ? granted - (uint64_t)left : 0u);
+    uint64_t limit = f->steps_limit;
+    task_tighten_steps(&limit, spent, n);
+    if (limit == f->steps_limit) {
+        return;
+    }
+    f->steps_limit = limit;
+    uint64_t remaining = limit > spent ? limit - spent : 0u;
+    uint64_t g = (uint64_t)ERGO_SCHED_QUANTUM;
+    if (remaining < g) {
+        g = remaining;
+    }
+    f->steps_used = spent;
+    f->granted = (int64_t)g;
+    tls->steps_remaining = (int64_t)g;
 }
 
 _Noreturn static void task_defect(const uint8_t *text, int64_t n) {
@@ -99,31 +184,70 @@ void ergo_set_drop_payload(void *h) {
     if (s->failed != 0u) {
         ergo_desc_drop(s->fail, set_fail(s));
     }
+    if (s->decide != NULL) {
+        ergo_closure_drop(s->decide);
+    }
+    if (s->defect_text != NULL) {
+        ergo_free((void *)s->defect_text);
+    }
+}
+
+static void *set_make(const ErgoTypeDesc *fail, int64_t kind, int64_t poff, void *decide) {
+    ErgoSet *s = (ErgoSet *)ergo_rc_alloc((uint64_t)SET_FAIL + fail->size, 0u, ERGO_RC_FLAG_SHARED);
+    s->drop = ergo_set_drop_payload;
+    s->fail = fail;
+    s->poff = poff;
+    s->kind = kind;
+    s->decide = decide;
+    s->next_id = 0;
+    s->defect_text = NULL;
+    s->defect_len = 0;
+    s->closed = 0u;
+    s->failed = 0u;
+    s->defected = 0u;
+    s->pad = 0u;
+    s->running = 0;
+    s->waiters = NULL;
+    return s;
 }
 
 void *ergo_set_new(const ErgoTypeDesc *fail, int64_t kind, int64_t poff) {
     if (kind != 0) {
         TASK_DEFECT("fatal error: nb2: a tasks.Set policy other than FailFast (interim limit until tasks)\n");
     }
-    ErgoSet *s = (ErgoSet *)ergo_rc_alloc((uint64_t)SET_FAIL + fail->size, 0u, ERGO_RC_FLAG_SHARED);
-    s->drop = ergo_set_drop_payload;
-    s->fail = fail;
-    s->poff = poff;
-    s->closed = 0u;
-    s->failed = 0u;
-    s->running = 0;
-    s->waiters = NULL;
-    return s;
+    return set_make(fail, 0, poff, NULL);
 }
+
+void *ergo_tasks_set_policy(const ErgoTypeDesc *fail, int64_t kind, int64_t limit, void *decide, int64_t poff) {
+    if (limit < 0) {
+        TASK_DEFECT("panic: tasks.Restart: a negative limit\n");
+    }
+    if (kind < 0 || kind > 2) {
+        TASK_DEFECT("fatal error: nb2: a tasks.Set policy kind out of range\n");
+    }
+    void *d = NULL;
+    if (kind == 2 && limit != 0 && decide != NULL) {
+        d = ergo_rc_dup(decide);
+    }
+    return set_make(fail, kind, poff, d);
+}
+
+int64_t ergo_set_take_id(void *h) {
+    ErgoSet *s = (ErgoSet *)h;
+    int64_t id = s->next_id;
+    s->next_id = id + 1;
+    return id;
+}
+
+void ergo_set_member_run(void *h, void *body, uint64_t tags, int64_t id);
 
 int64_t ergo_set_go(void *h, void *body, uint64_t tags) {
     ErgoSet *s = (ErgoSet *)h;
     if (s->closed != 0u) {
         return 1;
     }
-    uint8_t *buf = ergo_set_member_buf(h);
-    int64_t tag = ergo_call_closure(body, NULL, buf);
-    ergo_set_member_end(h, buf, tag, tags);
+    int64_t id = ergo_set_take_id(h);
+    ergo_set_member_run(h, body, tags, id);
     return 0;
 }
 
@@ -132,19 +256,46 @@ uint8_t *ergo_set_member_buf(void *h) { return task_buf(((ErgoSet *)h)->fail->si
 void ergo_set_member_end(void *h, uint8_t *buf, int64_t tag, uint64_t tags) {
     ErgoSet *s = (ErgoSet *)h;
     if (tag != 0) {
-        s->closed = 1u;
-        if (s->failed == 0u) {
-            task_fail_as(set_fail(s), buf, tag, tags, s->poff, s->fail->size);
-            (void)ergo_desc_share(s->fail, set_fail(s));
-            s->failed = 1u;
-        } else {
+        if (s->kind == 1 && s->closed == 0u) {
+            /* LogFailures: drop the member's failure and go on. */
             uint8_t *e = task_buf(s->fail->size);
             task_fail_as(e, buf, tag, tags, s->poff, s->fail->size);
             ergo_desc_drop(s->fail, e);
             ergo_free(e);
+        } else {
+            s->closed = 1u;
+            if (s->failed == 0u) {
+                task_fail_as(set_fail(s), buf, tag, tags, s->poff, s->fail->size);
+                (void)ergo_desc_share(s->fail, set_fail(s));
+                s->failed = 1u;
+            } else {
+                uint8_t *e = task_buf(s->fail->size);
+                task_fail_as(e, buf, tag, tags, s->poff, s->fail->size);
+                ergo_desc_drop(s->fail, e);
+                ergo_free(e);
+            }
         }
     }
     ergo_free(buf);
+}
+
+/* ergo_set_member_defect_end records the first defect that ended a member
+   and closes the Set, keeping a copy of the defect's text for Wait. */
+static void set_member_defect_end(ErgoSet *s, const uint8_t *text, int64_t n) {
+    s->closed = 1u;
+    if (s->defected == 0u) {
+        if (n < 0) {
+            n = 0;
+        }
+        uint8_t *copy = (uint8_t *)ergo_alloc((size_t)n + 1u);
+        for (int64_t i = 0; i < n; i++) {
+            copy[i] = text[i];
+        }
+        copy[n] = 0u;
+        s->defect_text = copy;
+        s->defect_len = n;
+        s->defected = 1u;
+    }
 }
 
 int32_t ergo_set_closed(void *h) { return ((ErgoSet *)h)->closed != 0u; }
@@ -156,6 +307,12 @@ void **ergo_set_waiters_word(void *h) { return &((ErgoSet *)h)->waiters; }
 void ergo_set_wait(void *out, void *h, uint64_t e_off) {
     ErgoSet *s = (ErgoSet *)h;
     uint8_t *o = (uint8_t *)out;
+    if (s->defected != 0u) {
+        static const char fallback[] = "panic: tasks.Set: a member defected\n";
+        const uint8_t *text = s->defect_text != NULL ? s->defect_text : (const uint8_t *)fallback;
+        int64_t n = s->defect_text != NULL ? s->defect_len : (int64_t)(sizeof(fallback) - 1u);
+        ergo_exit_defect(text, n);
+    }
     if (s->failed == 0u) {
         if (s->fail != NULL) {
             task_zero(o + e_off, s->fail->size);
@@ -202,12 +359,16 @@ static uint8_t *task_held(ErgoTask *k) { return (uint8_t *)k + TASK_BUF; }
 
 void ergo_task_drop_payload(void *h) {
     ErgoTask *k = (ErgoTask *)h;
-    if (k->taken == 0u) {
+    if (k->taken == 0u && k->tag >= 0) {
         ergo_desc_drop(k->tag == 0 ? k->t : k->e, task_held(k));
     }
     if (k->ctx_head != NULL) {
         ergo_handle_drop(k->ctx_head);
     }
+}
+
+void ergo_task_set_status(void *h, int64_t status) {
+    ((ErgoTask *)h)->tag = -status;
 }
 
 static uint64_t task_span(const ErgoTask *k) { return k->t->size > k->e->size ? k->t->size : k->e->size; }
@@ -262,6 +423,11 @@ void *ergo_task_go(void *body, const ErgoTypeDesc *t, const ErgoTypeDesc *e, uin
 void ergo_task_exit(void *out, void *h, uint64_t e_off) {
     ErgoTask *k = (ErgoTask *)h;
     uint8_t *o = (uint8_t *)out;
+    if (k->tag < 0) {
+        if (k->e != NULL) task_zero(o + e_off, k->e->size);
+        *(int64_t *)o = -k->tag;
+        return;
+    }
     if (k->tag == 0) {
         if (k->e != NULL) {
             task_zero(o + e_off, k->e->size);
@@ -362,7 +528,6 @@ void ergo_tasks_transform(void *out, const ErgoTypeDesc *a, const ErgoTypeDesc *
 static ErgoExits exit_main;
 
 #if defined(ERGO_FREESTANDING)
-#include "fiber.h"
 /* Weak: a reference that pulls in no fiber code (objfmt's archive rule),
    NULL in a program that spawns no task. */
 __attribute__((weak)) void ergo_task_fiber_main(void *arg);
@@ -380,6 +545,224 @@ static ErgoExits *exits_now(void) {
     }
 #endif
     return &exit_main;
+}
+
+/* A contained member defect jumps back to the Set's member run frame on
+   the running fiber. The frame is linked in a list keyed by the fiber
+   record (NULL outside a scheduler fiber), so a fiber that yields while
+   its member runs keeps its own frame and a defect in another fiber finds
+   that fiber's frame. The trampoline saves the callee-saved registers,
+   the stack and the return address; it is assembly because the generated
+   native code links no libc setjmp/longjmp. */
+typedef struct ErgoDefectJmp {
+    uint64_t w[16];
+} ErgoDefectJmp;
+
+int ergo_defect_setjmp(ErgoDefectJmp *j) __attribute__((returns_twice));
+_Noreturn void ergo_defect_longjmp(ErgoDefectJmp *j, int v);
+
+#if defined(__x86_64__)
+__asm__(
+    ".text\n"
+    ".globl ergo_defect_setjmp\n"
+    ".type ergo_defect_setjmp,@function\n"
+    "ergo_defect_setjmp:\n"
+    "\tmovq %rbx, 0(%rdi)\n"
+    "\tmovq %rbp, 8(%rdi)\n"
+    "\tmovq %r12, 16(%rdi)\n"
+    "\tmovq %r13, 24(%rdi)\n"
+    "\tmovq %r14, 32(%rdi)\n"
+    "\tmovq %r15, 40(%rdi)\n"
+    "\tleaq 8(%rsp), %rax\n"
+    "\tmovq %rax, 48(%rdi)\n"
+    "\tmovq (%rsp), %rax\n"
+    "\tmovq %rax, 56(%rdi)\n"
+    "\txorl %eax, %eax\n"
+    "\tret\n"
+    ".size ergo_defect_setjmp,.-ergo_defect_setjmp\n"
+    ".globl ergo_defect_longjmp\n"
+    ".type ergo_defect_longjmp,@function\n"
+    "ergo_defect_longjmp:\n"
+    "\tmovq 0(%rdi), %rbx\n"
+    "\tmovq 8(%rdi), %rbp\n"
+    "\tmovq 16(%rdi), %r12\n"
+    "\tmovq 24(%rdi), %r13\n"
+    "\tmovq 32(%rdi), %r14\n"
+    "\tmovq 40(%rdi), %r15\n"
+    "\tmovq 56(%rdi), %rcx\n"
+    "\tmovq 48(%rdi), %rsp\n"
+    "\tmovl %esi, %eax\n"
+    "\ttestl %eax, %eax\n"
+    "\tjne 1f\n"
+    "\tmovl $1, %eax\n"
+    "1:\n"
+    "\tjmp *%rcx\n"
+    ".size ergo_defect_longjmp,.-ergo_defect_longjmp\n"
+    ".section .note.GNU-stack,\"\",@progbits\n"
+    ".text\n");
+#elif defined(__aarch64__)
+#if defined(__APPLE__)
+#define ERGO_DEF_ASM_NAME(s) "_" #s
+#define ERGO_DEF_ASM_TYPE(s) ""
+#define ERGO_DEF_ASM_SIZE(s) ""
+#define ERGO_DEF_ASM_NOTE ""
+#else
+#define ERGO_DEF_ASM_NAME(s) #s
+#define ERGO_DEF_ASM_TYPE(s) ".type " #s ",%function\n"
+#define ERGO_DEF_ASM_SIZE(s) ".size " #s ",.-" #s "\n"
+#define ERGO_DEF_ASM_NOTE ".section .note.GNU-stack,\"\",@progbits\n"
+#endif
+#define ERGO_DEF_ASM_GLOBL(s) ".globl " ERGO_DEF_ASM_NAME(s) "\n"
+#define ERGO_DEF_ASM_LABEL(s) ERGO_DEF_ASM_NAME(s) ":\n"
+__asm__(
+    ".text\n"
+    ERGO_DEF_ASM_GLOBL(ergo_defect_setjmp)
+    ERGO_DEF_ASM_TYPE(ergo_defect_setjmp)
+    ERGO_DEF_ASM_LABEL(ergo_defect_setjmp)
+    "\tmov x9, sp\n"
+    "\tstp x19, x20, [x0, #0]\n"
+    "\tstp x21, x22, [x0, #16]\n"
+    "\tstp x23, x24, [x0, #32]\n"
+    "\tstp x25, x26, [x0, #48]\n"
+    "\tstp x27, x28, [x0, #64]\n"
+    "\tstp x29, x30, [x0, #80]\n"
+    "\tstr x9, [x0, #96]\n"
+    "\tmov x0, #0\n"
+    "\tret\n"
+    ERGO_DEF_ASM_SIZE(ergo_defect_setjmp)
+    ERGO_DEF_ASM_GLOBL(ergo_defect_longjmp)
+    ERGO_DEF_ASM_TYPE(ergo_defect_longjmp)
+    ERGO_DEF_ASM_LABEL(ergo_defect_longjmp)
+    "\tmov x9, x0\n"
+    "\tldp x19, x20, [x9, #0]\n"
+    "\tldp x21, x22, [x9, #16]\n"
+    "\tldp x23, x24, [x9, #32]\n"
+    "\tldp x25, x26, [x9, #48]\n"
+    "\tldp x27, x28, [x9, #64]\n"
+    "\tldp x29, x30, [x9, #80]\n"
+    "\tldr x10, [x9, #96]\n"
+    "\tmov w0, w1\n"
+    "\tcbnz w0, 1f\n"
+    "\tmov w0, #1\n"
+    "1:\n"
+    "\tmov sp, x10\n"
+    "\tret\n"
+    ERGO_DEF_ASM_SIZE(ergo_defect_longjmp)
+    ERGO_DEF_ASM_NOTE
+    ".text\n");
+#else
+#error "ergo_task: no contained-defect trampoline for this target"
+#endif
+
+typedef struct ErgoDefectFrame {
+    struct ErgoDefectFrame *next;
+    struct ErgoDefectFrame *prev;
+    void *fiber;
+    ErgoDefectJmp jmp;
+    const uint8_t *volatile text;
+    int64_t volatile text_len;
+    uint32_t active;
+} ErgoDefectFrame;
+
+static ErgoDefectFrame *defect_frames;
+
+static void *defect_fiber_now(void) {
+#if defined(ERGO_FREESTANDING)
+    if (ergo_task_fiber_main == NULL && ergo_set_fiber_main == NULL) {
+        return NULL;
+    }
+    return (void *)ERGO_TB_FIELD(sched).fiber;
+#elif defined(__APPLE__)
+    return NULL;
+#else
+    if (ergo_fiber_self == NULL) {
+        return NULL;
+    }
+    return (void *)ergo_fiber_self();
+#endif
+}
+
+static void defect_frame_push(ErgoDefectFrame *f) {
+    f->fiber = defect_fiber_now();
+    f->text = NULL;
+    f->text_len = 0;
+    f->active = 1u;
+    f->prev = NULL;
+    f->next = defect_frames;
+    if (defect_frames != NULL) {
+        defect_frames->prev = f;
+    }
+    defect_frames = f;
+}
+
+static void defect_frame_pop(ErgoDefectFrame *f) {
+    if (f->prev != NULL) {
+        f->prev->next = f->next;
+    } else {
+        defect_frames = f->next;
+    }
+    if (f->next != NULL) {
+        f->next->prev = f->prev;
+    }
+    f->next = NULL;
+    f->prev = NULL;
+    f->active = 0u;
+}
+
+static ErgoDefectFrame *defect_frame_find(void) {
+    void *fib = defect_fiber_now();
+    for (ErgoDefectFrame *f = defect_frames; f != NULL; f = f->next) {
+        if (f->active != 0u && f->fiber == fib) {
+            return f;
+        }
+    }
+    return NULL;
+}
+
+/* ergo_set_member_run runs a Set member's body until its policy ends it:
+   a normal return ends it with its typed failure (LogFailures drops that;
+   the other policies close the Set as FailFast), and a defect under
+   Restart calls decide, running the body again when decide answers a
+   non-negative wait (the positive wait itself was slept on Scheduler by
+   the Ergo decide body) and ending the Set when it answers negative or is
+   absent. Under LogFailures a defect is written to standard error and
+   dropped. */
+void ergo_set_member_run(void *h, void *body, uint64_t tags, int64_t id) {
+    ErgoSet *s = (ErgoSet *)h;
+    uint8_t *buf = ergo_set_member_buf(h);
+    for (;;) {
+        task_zero(buf, s->fail->size);
+        ErgoDefectFrame df;
+        defect_frame_push(&df);
+        if (ergo_defect_setjmp(&df.jmp) == 0) {
+            int64_t tag = ergo_call_closure(body, NULL, buf);
+            defect_frame_pop(&df);
+            ergo_set_member_end(h, buf, tag, tags);
+            return;
+        }
+        defect_frame_pop(&df);
+        ergo_exit_unwind();
+        const uint8_t *text = df.text;
+        int64_t len = df.text_len;
+        if (s->kind == 1 && s->closed == 0u) {
+            if (text != NULL && len > 0) {
+                (void)ergo_write(2, text, len);
+            }
+            ergo_free(buf);
+            return;
+        }
+        if (s->kind == 2 && s->decide != NULL && s->closed == 0u) {
+            int64_t idv = id;
+            int64_t waitv = 0;
+            int64_t dtag = ergo_call_closure(s->decide, &idv, &waitv);
+            if (dtag == 0 && waitv >= 0 && s->closed == 0u) {
+                continue;
+            }
+        }
+        set_member_defect_end(s, text, len);
+        ergo_free(buf);
+        return;
+    }
 }
 
 static void exit_push(ErgoExits *x, void *p) {
@@ -449,6 +832,14 @@ static int exit_first_in_action;
 int ergo_exit_unwinding(void) { return exit_unwinding; }
 
 _Noreturn void ergo_exit_defect(const uint8_t *text, int64_t n) {
+    ErgoDefectFrame *fr = defect_frame_find();
+    if (fr != NULL) {
+        if (fr->text == NULL) {
+            fr->text = text;
+            fr->text_len = n;
+        }
+        ergo_defect_longjmp(&fr->jmp, 1);
+    }
     if (!exit_unwinding) {
         exit_unwinding = 1;
         exit_first = text;
@@ -468,8 +859,7 @@ _Noreturn void ergo_exit_defect(const uint8_t *text, int64_t n) {
     ergo_sys_exit(2);
 }
 
-void ergo_exit_unwind(void) {
-    ErgoExits *x = exits_now();
+static void exit_unwind(ErgoExits *x) {
     while (x->len > 0u) {
         void *a = x->stack[--x->len];
         if (a != NULL) {
@@ -478,3 +868,7 @@ void ergo_exit_unwind(void) {
     }
     exit_settle(x);
 }
+
+void ergo_exit_unwind(void) { exit_unwind(exits_now()); }
+
+void ergo_exit_unwind_of(ErgoExits *x) { exit_unwind(x); }

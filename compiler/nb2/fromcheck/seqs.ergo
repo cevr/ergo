@@ -1,3 +1,4 @@
+import compiler/nb2/interp
 import compiler/nb2/mir
 import compiler/syntax
 import dense
@@ -327,11 +328,11 @@ func index(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ie syntax.IndexExpr) i
 }
 
 func sliceExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], se syntax.SliceExpr) int fails Refused {
-	if se.Slice3 {
-		return refuse("slice: three indices")
-	}
 	let x = try lowerExpr(pb, fb, se.X, -1)
 	let xt = pb.tab.Types[fb.locals[x]]
+	if se.Slice3 && xt.Kind != mir.KSlice {
+		return refuse("slice: three indices")
+	}
 	if xt.Kind != mir.KSlice && xt.Kind != mir.KString {
 		return refuse("slice: of a \(xt.Name)")
 	}
@@ -347,9 +348,84 @@ func sliceExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], se syntax.SliceExp
 	case option.None:
 		-1
 	}
+	let max = match dense.Unpack(se.Max) {
+	case option.Some as m:
+		try indexTo(pb, fb, m.Value)
+	case option.None:
+		-1
+	}
 	let d = newLocal(fb, sliceOfArray(pb, fb.locals[x]))
-	emit(fb, ins(mir.OSub, d, x, lo, hi))
+	if se.Slice3 {
+		let capped = newLocal(fb, sliceOfArray(pb, fb.locals[x]))
+		emit(fb, ins(mir.OSub, capped, x, -1, max))
+		emit(fb, ins(mir.OSub, d, capped, lo, hi))
+	} else {
+		emit(fb, ins(mir.OSub, d, x, lo, hi))
+	}
 	d
+}
+
+// slice3Value is whether src lowers and its Main(1) returns want.
+func slice3Value(src string, want int) bool {
+	let p = lowerMemProg(src) catch {
+	case Refused:
+		return false
+	}
+	let mut m = interp.New(p, 100000)
+	let res = interp.Run(&m, []interp.V{interp.IntV(1)})
+	res.Kind == interp.RValue && res.V.N == want
+}
+
+// slice3Defect is the defect message of running src's Main, or why it
+// stopped otherwise.
+func slice3Defect(src string) string {
+	let p = lowerMemProg(src) catch {
+	case Refused as rf:
+		return "refused: " + rf.Why
+	}
+	let mut m = interp.New(p, 100000)
+	let res = interp.Run(&m, []interp.V{interp.IntV(1)})
+	if res.Kind == interp.RDefect {
+		return res.Msg
+	}
+	"no defect"
+}
+
+// ThreeIndexSliceAgreesAndChecksMaxBound: xs[lo:hi:max] on a slice (whose
+// capacity is its length) is xs[lo:max][lo:hi] through two OSubs, so the
+// max bound is checked against the length and hi against max, with xs,
+// lo, hi and max evaluated left to right; a fixed array slices the same
+// way. Drawn: the valid lo, hi and max on a five-element slice.
+law ThreeIndexSliceAgreesAndChecksMaxBound(seed int) {
+	let k = (seed%3 + 3) % 3
+	let lo = k
+	let hi = k + 2
+	let mx = hi + k%2
+	let mut want = 0
+	for i in lo..hi {
+		want = want + (i+1)*10
+	}
+	let src = "func Main(argc int) int {\n\tlet xs = []int{10, 20, 30, 40, 50}\n\tlet ys = xs[\(lo):\(hi):\(mx)]\n\tlet mut sum = 0\n\tfor _, v in ys {\n\t\tsum = sum + v\n\t}\n\tsum\n}\n"
+	if !slice3Value(src, want) {
+		return false
+	}
+	let arrSrc = "func Main(argc int) int {\n\tlet a = [5]int{5, 4, 3, 2, 1}\n\tlet b = a[1:4:4]\n\tb[0]*100 + b[1]*10 + b[2]\n}\n"
+	if !slice3Value(arrSrc, 432) {
+		return false
+	}
+	let orderSrc = "type Log { n int }\n\nfunc loMark(l mut Log) int {\n\tl.n = l.n*10 + 1\n\t1\n}\n\nfunc hiMark(l mut Log) int {\n\tl.n = l.n*10 + 2\n\t3\n}\n\nfunc maxMark(l mut Log) int {\n\tl.n = l.n*10 + 3\n\t4\n}\n\nfunc Main(argc int) int {\n\tlet mut log = Log{n: 0}\n\tlet xs = []int{10, 20, 30, 40, 50}\n\tlet ys = xs[loMark(&log):hiMark(&log):maxMark(&log)]\n\tlog.n*1000000 + ys[1]*100 + ys[0]\n}\n"
+	if !slice3Value(orderSrc, 123003020) {
+		return false
+	}
+	let overSrc = "func Main(argc int) int {\n\tlet xs = []int{10, 20, 30, 40}\n\tlet hi = argc + 2\n\tlet mx = argc + 1\n\tlet ys = xs[0:hi:mx]\n\tys[0] + ys[1] + ys[2]\n}\n"
+	if slice3Defect(overSrc) != "panic: runtime error: slice bounds out of range [:3] with capacity 2" {
+		return false
+	}
+	let farSrc = "func Main(argc int) int {\n\tlet xs = []int{10, 20, 30, 40}\n\tlet ys = xs[0:2:9]\n\tys[0] + ys[1]\n}\n"
+	if slice3Defect(farSrc) != "panic: runtime error: slice bounds out of range [:9] with capacity 4" {
+		return false
+	}
+	true
 }
 
 // rangeOver is the sequence a for ranges, its operand evaluated once. A

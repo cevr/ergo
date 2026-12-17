@@ -133,6 +133,16 @@ type StackUse { Frame int, Area int }
 // (seq.ergo, extern.ergo), nested under a C call's stack words.
 let spillBytes = 64
 
+// fewestArgRegs is the fewest integer argument registers of any target's
+// assembler: an area planned with fewer registers passes more on the
+// stack, so StackUseOf's bound holds on every target (amd64 has the
+// fewest, so its bound is exact there).
+func fewestArgRegs() int {
+	let x = archRegs(objfmt.ArchX86_64).args.Len()
+	let y = archRegs(objfmt.ArchARM64).args.Len()
+	if x < y { x } else { y }
+}
+
 // StackUseOf is f's StackUse in p, as emitFunc lays it out: an internal,
 // closure or interface call's area exactly (callInternal,
 // emitIfaceCallWithFail), and for any other instruction a bound on the C
@@ -140,7 +150,7 @@ let spillBytes = 64
 // bytes of constants and addresses), each with spillBytes added.
 func StackUseOf(p mir.Program, f mir.Func) StackUse {
 	let (_, frame) = frameOf(p.Types, f)
-	let nregs = objfmt.NewAmd64Asm().ArgCount()
+	let nregs = fewestArgRegs()
 	let mut area = 0
 	for ins in f.Code {
 		let mut ps = []int{}

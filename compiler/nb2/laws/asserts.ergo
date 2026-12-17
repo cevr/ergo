@@ -84,6 +84,16 @@ func selectTests(d load.Typed, pkgPath string) []assertCandidate {
 	out
 }
 
+// assertFailValueText formats an RFail result's escaped failure value
+// (r.V at the entry's r.Fail type) for reporting; "unexpected failure"
+// only when the failure index is out of bounds.
+func assertFailValueText(prog mir.Program, r interp.Result) string {
+	if r.Kind == interp.RFail && r.Fail >= 0 && prog.Entry >= 0 && prog.Entry < prog.Funcs.Len() && r.Fail < prog.Funcs[prog.Entry].Fails.Len() {
+		return FormatVal(prog.Types, prog.Funcs[prog.Entry].Fails[r.Fail], r.V)
+	}
+	"unexpected failure"
+}
+
 func runOneAssert(pb mut fromcheck.Pb, c assertCandidate, steps int, folder string) AssertResult {
 	let prog0 = fromcheck.ProgramOn(pb, c.pkg, c.name) catch {
 	case fromcheck.Refused as rf:
@@ -99,12 +109,14 @@ func runOneAssert(pb mut fromcheck.Pb, c assertCandidate, steps int, folder stri
 		}
 	}
 	let ssaR = callInterp(ssa, args, steps)
-	if ssaR.Kind != preR.Kind || ssaR.Msg != preR.Msg {
+	let preFail = if preR.Kind == interp.RFail { assertFailValueText(prog, preR) } else { preR.Msg }
+	let ssaFail = if ssaR.Kind == interp.RFail { assertFailValueText(ssa, ssaR) } else { ssaR.Msg }
+	if ssaR.Kind != preR.Kind || ssaFail != preFail {
 		return AssertResult{
 			Pkg:    c.pkg,
 			Name:   c.name,
 			Status: AssertDisagree,
-			Msg:    "ssa differs from pre-ssa: ssa=\(ssaR.Msg) pre=\(preR.Msg)",
+			Msg:    "ssa differs from pre-ssa: ssa=\(ssaFail) pre=\(preFail)",
 			Folder: folder,
 		}
 	}
@@ -115,12 +127,15 @@ func runOneAssert(pb mut fromcheck.Pb, c assertCandidate, steps int, folder stri
 		if strings.HasPrefix(preR.Msg, "nb2: ") || strings.HasPrefix(preR.Msg, "nb2 interp: ") || strings.HasPrefix(preR.Msg, "step limit") {
 			return AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertRefused, Msg: preR.Msg, Folder: folder}
 		}
-		let msg = if strings.HasPrefix(preR.Msg, "panic: assert failed at ") {
+		let msg = if strings.HasPrefix(preR.Msg, "panic: ") {
 			preR.Msg[7:preR.Msg.Len()]
 		} else {
 			preR.Msg
 		}
 		return AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertFail, Msg: msg, Folder: folder}
+	}
+	if preR.Kind == interp.RFail {
+		return AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertFail, Msg: "unhandled failure: " + preFail, Folder: folder}
 	}
 	AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertFail, Msg: "unexpected failure", Folder: folder}
 }
@@ -539,6 +554,79 @@ law HarnessedTestDrawsAndShrinksFailure(bound int where 2 <= bound && bound <= 2
 			assertNative(loaded, r, pass, opts, tag)
 		}
 		ok = ok && why == ""
+	}
+	ok
+}
+
+// UncaughtTryAndCustomHarnessFailureReportCleanly: a test whose body
+// escapes a try failure (RFail) reports the formatted failure value as
+// "unhandled failure: Boom{Code: N}", not "unexpected failure", and the
+// pre-SSA/SSA comparison sees RFail payloads; a harnessed test whose
+// harness prefixes its report ("seed 1: ...") reports that prefix once,
+// with no "panic: " left on it, on the interpreter and natively.
+law UncaughtTryAndCustomHarnessFailureReportCleanly(code int where -50 <= code && code <= 50) {
+	let mem = fstest.NewMemory()
+	let propSrc = "type Draws {\n\tDraw(n uint64) uint64,\n\n\ttest Property,\n}\n\ntype Run { Name string, Seed uint64, Site string, Source string }\n\ntype Failed { Message string }\n\ntype fixed { v uint64 } implements Draws\n\nfunc Draw(p fixed, n uint64) uint64 { p.v % n }\n\nfunc IntIn(lo int, hi int) int needs Draws { lo + int(Draws.Draw(uint64(hi-lo+1))) }\n\nfunc Property(run Run, body func() fails Failed needs Draws) fails Failed {\n\twith context { Draws: fixed{v: run.Seed} } { body() } catch {\n\tcase Failed as f:\n\t\treturn Failed{Message: \"seed 1: \" + f.Message}\n\t}\n}\n"
+	let src = "import demo/prop\n\ntype Boom { Code int }\n\nfunc failBoom(c int) int fails Boom { fail Boom{Code: c} }\n\ntest EscapesTry {\n\tlet _ = try failBoom(\(code))\n}\n\ntest HarnessFails {\n\tassert prop.IntIn(0, 50) < 0\n}\n"
+	let paths = []string{"/ws/ergo.mod", "/ws/prop/prop.ergo", "/ws/demo/demo.ergo"}
+	let bodies = []string{"module demo\n", propSrc, src}
+	for d in []string{"/ws/prop", "/ws/demo"} {
+		mem.MkdirAll(d) catch {
+		case fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	for i, path in paths {
+		mem.WriteFile(path, bodies[i]) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		LoadPackages("/ws", "", []string{"./..."})
+	} catch {
+	case LoadError:
+		return false
+	}
+	let sum = with context { fs.Files: mem, fs.Writes: mem } {
+		RunAsserts(loaded, DefaultOptions(""))
+	}
+	if sum.Failed != 2 || sum.Passed != 0 || sum.Refused != 0 || sum.Disagree != 0 || sum.Results.Len() != 2 {
+		return false
+	}
+	let rep = FormatAssertReport(sum)
+	let wantBoom = "unhandled failure: Boom{Code: \(code)}"
+	let mut ok = strings.Contains(rep, "FAIL HarnessFails: seed 1: ") && !strings.Contains(rep, "panic: seed 1:") && !strings.Contains(rep, "FAIL HarnessFails: panic:")
+	for i, r in sum.Results {
+		match r.Status {
+		case AssertFail:
+			if r.Name == "EscapesTry" {
+				ok = ok && r.Msg == wantBoom
+			}
+			if r.Name == "HarnessFails" {
+				ok = ok && strings.HasPrefix(r.Msg, "seed 1: ") && !strings.HasPrefix(r.Msg, "panic: ")
+				let prog = fromcheck.Program(trimProgram(loaded, r.Pkg), r.Pkg, r.Name, loaded.Rows) catch {
+				case fromcheck.Refused:
+					return false
+				}
+				let _ = emit.Linked(nativeMain(prog, "/native/case"), nativert.PrebuiltLinuxAmd64()) catch {
+				case emit.NotEmitted:
+					return false
+				}
+				let tag = "harness_\(i)"
+				let res = exec.Result{Status: 2, Stdout: "", Stderr: "panic: " + r.Msg + "\n"}
+				let cmd = exec.New("/usr/bin/prlimit", []string{"--as=268435456", "--cpu=10", "--", "/native/" + tag}).WithEnv("PATH", "/usr/bin:/bin")
+				let mut results = Map[string, exec.Result]{}
+				results[exec.Key(cmd)] = res
+				let opts = Options{..DefaultOptions("/native"), RuntimeObjs: nativert.PrebuiltLinuxAmd64()}
+				let why = with context { fs.Files: mem, fs.Writes: mem, exec.Runner: exec.Script{Results: results} } {
+					assertNative(loaded, r, false, opts, tag)
+				}
+				ok = ok && why == ""
+			}
+		case AssertPass | AssertRefused | AssertDisagree:
+			ok = false
+		}
 	}
 	ok
 }

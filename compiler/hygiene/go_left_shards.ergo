@@ -1,0 +1,631 @@
+// One file per rule (see prose.ergo): this file is the go-left shard
+// reader of docs/specs/go-left-shards.md. GoLeftShardFindings judges
+// the tracked .go files against the union of the go-left and
+// go-frozen shards, never shard by shard, so a glob in two shards is
+// seen. The owner of a file is its longest matching row (a full .go
+// path beats every prefix); the same glob twice is the doubled
+// finding; a row that owns no tracked file is stale. Every row and
+// frozen line must also sit in the shard its key names (invariant
+// 5): a go-left row belongs in go-left/<top>/<STEM>.txt, its glob's
+// first segment and its unit's first word with a trailing colon
+// dropped, and a frozen line in go-frozen/<dir>.txt, its file's
+// parent folder. The monolith paths
+// compiler/hygiene/testdata/go-left.txt and
+// compiler/hygiene/testdata/go-frozen.txt are exempt from the key
+// check, so a monolith read as one shard reports exactly as the
+// monolith reader reports. Shards are judged in path order.
+
+import option
+import rand
+import slices
+import strings
+
+// GoLeftShard is one shard file of the go-left or go-frozen ledger:
+// Path is the shard file's path as the reader found it and Text its
+// whole text.
+type GoLeftShard {
+	Path string,
+	Text string,
+}
+
+// goLeftShardRow is one parsed go-left row and the path of the
+// shard that holds it.
+type goLeftShardRow {
+	row   GoLeftRow,
+	shard string,
+}
+
+// goLeftShardFrozen is one go-frozen line and the path of the
+// shard that holds it.
+type goLeftShardFrozen {
+	entry GoLeftFrozenEntry,
+	shard string,
+}
+
+// goLeftShardTop is the first path segment of a glob: the top tree
+// a row's shard is filed under.
+func goLeftShardTop(glob string) string {
+	let at = strings.Index(glob, "/")
+	if at < 0 { glob } else { glob[0:at] }
+}
+
+// goLeftShardStem is a row unit's first word with a trailing colon
+// dropped: the STEM of the shard file name the row belongs in.
+func goLeftShardStem(unit string) string {
+	let fields = strings.Fields(unit)
+	if fields.Len() == 0 { "" } else { strings.TrimSuffix(fields[0], ":") }
+}
+
+// goLeftShardDir is the parent folder of a path: every segment
+// before the last "/", "" for a file at the root.
+func goLeftShardDir(path string) string {
+	let at = strings.LastIndex(path, "/")
+	if at < 0 { "" } else { path[0:at] }
+}
+
+// goLeftShardShort is a shard path as the doubled-row finding
+// prints it: the testdata prefix dropped when it is there.
+func goLeftShardShort(path string) string {
+	strings.TrimPrefix(path, "compiler/hygiene/testdata/")
+}
+
+// goLeftShardSorted is the shards in path order, ties by text, the
+// caller's slice untouched.
+func goLeftShardSorted(shards []GoLeftShard) []GoLeftShard {
+	let out = slices.SortFunc(shards, func(a GoLeftShard, b GoLeftShard) int {
+		if a.Path != b.Path {
+			return strings.Compare(a.Path, b.Path)
+		}
+		strings.Compare(a.Text, b.Text)
+	})
+	out
+}
+
+// goLeftShardParseLeft parses every left shard in path order into
+// the union of its rows, each row with its shard, and the parse
+// problems in shard path order.
+func goLeftShardParseLeft(left []GoLeftShard) ([]goLeftShardRow, []string) {
+	let mut rows = []goLeftShardRow{}
+	let mut problems = []string{}
+	for shard in goLeftShardSorted(left) {
+		let (parsed, shardProblems) = ParseGoLeft(shard.Path, shard.Text)
+		for problem in shardProblems {
+			problems = problems.Append(problem)
+		}
+		for row in parsed {
+			rows = rows.Append(goLeftShardRow{row: row, shard: shard.Path})
+		}
+	}
+	(rows, problems)
+}
+
+// goLeftShardParseFrozen reads every frozen shard in path order
+// into the union of its lines, each line with its shard.
+func goLeftShardParseFrozen(frozen []GoLeftShard) []goLeftShardFrozen {
+	let mut entries = []goLeftShardFrozen{}
+	for shard in goLeftShardSorted(frozen) {
+		for entry in goLeftFrozenLines(shard.Text) {
+			entries = entries.Append(goLeftShardFrozen{entry: entry, shard: shard.Path})
+		}
+	}
+	entries
+}
+
+// GoLeftShardFindings judges the tracked .go paths against the
+// union of the go-left shards and the go-frozen shards: a malformed
+// row is named by ParseGoLeft at its shard; a row outside the shard
+// its key names is named with the shard it belongs in; a tracked
+// path no row matches is unnamed, and a path whose longest matching
+// glob is carried by two rows is named by both; a row that matches
+// no tracked file, or owns none because longer rows own every
+// match, is stale; a tracked path under a frozen folder with no
+// frozen line is a new file in a frozen folder (rule of
+// 2026-12-11); a frozen line that is not tracked, under no frozen
+// folder, or outside the shard its key names is named. Findings
+// are in parse order, then the left key findings in row order, then
+// tracked order, then row order, then the frozen findings in
+// tracked and line order.
+func GoLeftShardFindings(tracked []string, left []GoLeftShard, frozen []GoLeftShard) []string {
+	let (rows, problems) = goLeftShardParseLeft(left)
+	let mut out = problems
+	for r in rows {
+		let want = "go-left/" + goLeftShardTop(r.row.Glob) + "/" + goLeftShardStem(r.row.Unit) + ".txt"
+		if r.shard != "compiler/hygiene/testdata/go-left.txt" && !strings.HasSuffix(r.shard, want) {
+			out = out.Append("\(r.shard):\(r.row.Line): row \(r.row.Glob) belongs in \(want); move it")
+		}
+	}
+	let mut dupLocs = Map[string, []string]{}
+	for r in rows {
+		let key = r.row.Glob
+		let mut locs = []string{}
+		match dupLocs.Get(key) {
+		case option.Some{Value: v}:
+			locs = v
+		case option.None:
+		}
+		dupLocs[key] = locs.Append("\(goLeftShardShort(r.shard)):\(r.row.Line)")
+	}
+	let mut matchCounts = []int{}
+	let mut ownCounts = []int{}
+	for _ in 0..rows.Len() {
+		matchCounts = matchCounts.Append(0)
+		ownCounts = ownCounts.Append(0)
+	}
+	for path in tracked {
+		let mut longest = -1
+		let mut longestGlob = ""
+		for i, r in rows {
+			if goLeftMatches(r.row.Glob, path) {
+				matchCounts[i] = matchCounts[i] + 1
+				if r.row.Glob.Len() > longest {
+					longest = r.row.Glob.Len()
+					longestGlob = r.row.Glob
+				}
+			}
+		}
+		if longest < 0 {
+			out = out.Append("\(path): no row in compiler/hygiene/testdata/go-left/ names it; add a row to go-left/<top>/<UNIT>.txt with its role, retiring unit and reason")
+			continue
+		}
+		for i, r in rows {
+			if goLeftMatches(r.row.Glob, path) && r.row.Glob.Len() == longest {
+				ownCounts[i] = ownCounts[i] + 1
+			}
+		}
+		let mut locs = []string{}
+		match dupLocs.Get(longestGlob) {
+		case option.Some{Value: v}:
+			locs = v
+		case option.None:
+		}
+		if locs.Len() > 1 {
+			out = out.Append("\(path): named by \(locs.Len()) rows (\(strings.Join(locs, ", "))); name it by exactly one row")
+		}
+	}
+	for i, r in rows {
+		if ownCounts[i] == 0 {
+			if matchCounts[i] == 0 {
+				out = out.Append("\(r.shard):\(r.row.Line): row \(r.row.Glob) matches no tracked .go file; remove it")
+			} else {
+				out = out.Append("\(r.shard):\(r.row.Line): row \(r.row.Glob) owns no tracked .go file: longer rows own every match; remove it")
+			}
+		}
+	}
+	let mut plain = []GoLeftRow{}
+	for r in rows {
+		plain = plain.Append(r.row)
+	}
+	let frozenGlobs = goLeftFrozenGlobs(plain)
+	let frozenEntries = goLeftShardParseFrozen(frozen)
+	let mut frozenSet = Map[string, bool]{}
+	for e in frozenEntries {
+		frozenSet[e.entry.Path] = true
+	}
+	for path in tracked {
+		if goLeftInFrozen(frozenGlobs, path) && frozenSet.Get(path) == option.None {
+			out = out.Append("\(path): a new .go file in a frozen folder with no line in compiler/hygiene/testdata/go-frozen/\(goLeftShardDir(path)).txt (no new .go file under internal/stage0*, internal/residue, runtime/v1 or runtime/rt, rule of 2026-12-11)")
+		}
+	}
+	for e in frozenEntries {
+		let mut isTracked = false
+		for path in tracked {
+			if path == e.entry.Path {
+				isTracked = true
+			}
+		}
+		if !isTracked {
+			out = out.Append("\(e.shard):\(e.entry.Line): \(e.entry.Path) is listed but not tracked; remove its line")
+		} else if !goLeftInFrozen(frozenGlobs, e.entry.Path) {
+			out = out.Append("\(e.shard):\(e.entry.Line): \(e.entry.Path) is under no frozen folder; remove its line")
+		}
+	}
+	for e in frozenEntries {
+		let want = "go-frozen/" + goLeftShardDir(e.entry.Path) + ".txt"
+		if e.shard != "compiler/hygiene/testdata/go-frozen.txt" && !strings.HasSuffix(e.shard, want) {
+			out = out.Append("\(e.shard):\(e.entry.Line): \(e.entry.Path) belongs in \(want); move it")
+		}
+	}
+	out
+}
+
+// goLeftShardRefRow is one drawn go-left row before it is written
+// into a shard text: its fields, its shard and, once built, its
+// one-based line in that shard.
+type goLeftShardRefRow {
+	glob   string,
+	role   string,
+	unit   string,
+	reason string,
+	shard  string,
+	line   int,
+}
+
+// goLeftShardRefFrozen is one drawn go-frozen line before it is
+// written into a shard text, with the same line promise.
+type goLeftShardRefFrozen {
+	path  string,
+	shard string,
+	line  int,
+}
+
+// goLeftShardBuildLeft writes ref rows into shard texts in draw
+// order and returns the shards with the rows numbered by their
+// line in their shard.
+func goLeftShardBuildLeft(rows []goLeftShardRefRow) ([]GoLeftShard, []goLeftShardRefRow) {
+	let mut shards = []GoLeftShard{}
+	let mut numbered = slices.Clone(rows)
+	for i, r in rows {
+		let mut line = 1
+		for j, q in rows {
+			if j < i && q.shard == r.shard {
+				line = line + 1
+			}
+		}
+		numbered[i] = goLeftShardRefRow{glob: r.glob, role: r.role, unit: r.unit, reason: r.reason, shard: r.shard, line: line}
+		let text = "\(r.glob) \(r.role) \(r.unit) -- \(r.reason)\n"
+		let mut at = -1
+		for k, s in shards {
+			if s.Path == r.shard {
+				at = k
+			}
+		}
+		if at < 0 {
+			shards = shards.Append(GoLeftShard{Path: r.shard, Text: text})
+		} else {
+			shards[at] = GoLeftShard{Path: shards[at].Path, Text: shards[at].Text + text}
+		}
+	}
+	(shards, numbered)
+}
+
+// goLeftShardBuildFrozen writes ref frozen lines into shard texts
+// in draw order and returns the shards with the lines numbered by
+// their line in their shard.
+func goLeftShardBuildFrozen(lines []goLeftShardRefFrozen) ([]GoLeftShard, []goLeftShardRefFrozen) {
+	let mut shards = []GoLeftShard{}
+	let mut numbered = slices.Clone(lines)
+	for i, e in lines {
+		let mut line = 1
+		for j, q in lines {
+			if j < i && q.shard == e.shard {
+				line = line + 1
+			}
+		}
+		numbered[i] = goLeftShardRefFrozen{path: e.path, shard: e.shard, line: line}
+		let text = "\(e.path)\n"
+		let mut at = -1
+		for k, s in shards {
+			if s.Path == e.shard {
+				at = k
+			}
+		}
+		if at < 0 {
+			shards = shards.Append(GoLeftShard{Path: e.shard, Text: text})
+		} else {
+			shards[at] = GoLeftShard{Path: shards[at].Path, Text: shards[at].Text + text}
+		}
+	}
+	(shards, numbered)
+}
+
+// goLeftShardRefTop is the reference's first path segment of a
+// glob.
+func goLeftShardRefTop(glob string) string {
+	let at = strings.Index(glob, "/")
+	if at < 0 { glob } else { glob[0:at] }
+}
+
+// goLeftShardRefStem is the reference's first unit word with a
+// trailing colon dropped.
+func goLeftShardRefStem(unit string) string {
+	let fields = strings.Fields(unit)
+	if fields.Len() == 0 { "" } else { strings.TrimSuffix(fields[0], ":") }
+}
+
+// goLeftShardRefDir is the reference's parent folder of a path.
+func goLeftShardRefDir(path string) string {
+	let at = strings.LastIndex(path, "/")
+	if at < 0 { "" } else { path[0:at] }
+}
+
+// goLeftShardRefShort is the reference's testdata prefix drop.
+func goLeftShardRefShort(path string) string {
+	strings.TrimPrefix(path, "compiler/hygiene/testdata/")
+}
+
+// goLeftShardRefMatch is the reference's glob test: a prefix glob
+// names every path under it, a full path glob only itself.
+func goLeftShardRefMatch(glob string, path string) bool {
+	if strings.HasSuffix(glob, "/") { strings.HasPrefix(path, glob) } else { path == glob }
+}
+
+// goLeftShardRefFindings is the naive sharded reference: every
+// judgement recomputed by its own loops over the drawn rows and
+// lines in shard path and line order. Drawn rows are well formed,
+// so the reference has no parse findings; the fixed rows pin the
+// parse wording at a shard path.
+func goLeftShardRefFindings(tracked []string, rowsIn []goLeftShardRefRow, frozenIn []goLeftShardRefFrozen) []string {
+	let rows = slices.SortFunc(rowsIn, func(a goLeftShardRefRow, b goLeftShardRefRow) int {
+		if a.shard != b.shard {
+			return strings.Compare(a.shard, b.shard)
+		}
+		a.line - b.line
+	})
+	let frozen = slices.SortFunc(frozenIn, func(a goLeftShardRefFrozen, b goLeftShardRefFrozen) int {
+		if a.shard != b.shard {
+			return strings.Compare(a.shard, b.shard)
+		}
+		a.line - b.line
+	})
+	let mut out = []string{}
+	for r in rows {
+		let want = "go-left/" + goLeftShardRefTop(r.glob) + "/" + goLeftShardRefStem(r.unit) + ".txt"
+		let exempt = r.shard == "compiler/hygiene/testdata/go-left.txt"
+		if !exempt && !strings.HasSuffix(r.shard, want) {
+			out = out.Append("\(r.shard):\(r.line): row \(r.glob) belongs in \(want); move it")
+		}
+	}
+	for path in tracked {
+		let mut longest = -1
+		for r in rows {
+			if goLeftShardRefMatch(r.glob, path) && r.glob.Len() > longest {
+				longest = r.glob.Len()
+			}
+		}
+		if longest < 0 {
+			out = out.Append("\(path): no row in compiler/hygiene/testdata/go-left/ names it; add a row to go-left/<top>/<UNIT>.txt with its role, retiring unit and reason")
+			continue
+		}
+		let mut longestGlob = ""
+		for r in rows {
+			if goLeftShardRefMatch(r.glob, path) && r.glob.Len() == longest && longestGlob == "" {
+				longestGlob = r.glob
+			}
+		}
+		let mut locs = []string{}
+		for r in rows {
+			if r.glob == longestGlob {
+				locs = locs.Append("\(goLeftShardRefShort(r.shard)):\(r.line)")
+			}
+		}
+		if locs.Len() > 1 {
+			out = out.Append("\(path): named by \(locs.Len()) rows (\(strings.Join(locs, ", "))); name it by exactly one row")
+		}
+	}
+	for r in rows {
+		let mut matchesAny = false
+		let mut ownsAny = false
+		for path in tracked {
+			if goLeftShardRefMatch(r.glob, path) {
+				matchesAny = true
+				let mut longest = -1
+				for q in rows {
+					if goLeftShardRefMatch(q.glob, path) && q.glob.Len() > longest {
+						longest = q.glob.Len()
+					}
+				}
+				if r.glob.Len() == longest {
+					ownsAny = true
+				}
+			}
+		}
+		if !ownsAny {
+			if !matchesAny {
+				out = out.Append("\(r.shard):\(r.line): row \(r.glob) matches no tracked .go file; remove it")
+			} else {
+				out = out.Append("\(r.shard):\(r.line): row \(r.glob) owns no tracked .go file: longer rows own every match; remove it")
+			}
+		}
+	}
+	let mut frozenGlobs = []string{}
+	for r in rows {
+		if strings.Contains(r.reason, "frozen") {
+			frozenGlobs = frozenGlobs.Append(r.glob)
+		}
+	}
+	for path in tracked {
+		let mut inFrozen = false
+		for glob in frozenGlobs {
+			if strings.HasPrefix(path, glob) {
+				inFrozen = true
+			}
+		}
+		let mut listed = false
+		for e in frozen {
+			if e.path == path {
+				listed = true
+			}
+		}
+		if inFrozen && !listed {
+			out = out.Append("\(path): a new .go file in a frozen folder with no line in compiler/hygiene/testdata/go-frozen/\(goLeftShardRefDir(path)).txt (no new .go file under internal/stage0*, internal/residue, runtime/v1 or runtime/rt, rule of 2026-12-11)")
+		}
+	}
+	for e in frozen {
+		let mut isTracked = false
+		for path in tracked {
+			if path == e.path {
+				isTracked = true
+			}
+		}
+		let mut inFrozen = false
+		for glob in frozenGlobs {
+			if strings.HasPrefix(e.path, glob) {
+				inFrozen = true
+			}
+		}
+		if !isTracked {
+			out = out.Append("\(e.shard):\(e.line): \(e.path) is listed but not tracked; remove its line")
+		} else if !inFrozen {
+			out = out.Append("\(e.shard):\(e.line): \(e.path) is under no frozen folder; remove its line")
+		}
+	}
+	for e in frozen {
+		let want = "go-frozen/" + goLeftShardRefDir(e.path) + ".txt"
+		let exempt = e.shard == "compiler/hygiene/testdata/go-frozen.txt"
+		if !exempt && !strings.HasSuffix(e.shard, want) {
+			out = out.Append("\(e.shard):\(e.line): \(e.path) belongs in \(want); move it")
+		}
+	}
+	out
+}
+
+// goLeftShardDrawn draws a tracked list, ref rows in nested and
+// full-path globs over two trees (the first sometimes frozen, a
+// glob sometimes duplicated into another shard, a row sometimes
+// filed in a wrong shard) and ref frozen lines (sometimes in the
+// wrong shard, sometimes a ghost).
+func goLeftShardDrawn(seed uint64) ([]string, []goLeftShardRefRow, []goLeftShardRefFrozen) {
+	let r = rand.Seeded(seed)
+	let globs = []string{"a/", "a/x/", "a/x/z/", "b/", "a/x/deep.go"}
+	let units = []string{"U1", "U2", "U3", "U4", "U5"}
+	let tops = []string{"a", "a", "a", "b", "a"}
+	let roles = []string{"tool", "cli", "runtime", "module"}
+	let mut rows = []goLeftShardRefRow{}
+	for i, g in globs {
+		if r.IntN(2) == 0 {
+			continue
+		}
+		let unit = units[i]
+		let top = tops[i]
+		let reason = if i == 0 && r.IntN(2) == 0 { "frozen folder" } else { "reason \(i)" }
+		let mut shard = "compiler/hygiene/testdata/go-left/\(top)/\(unit).txt"
+		if r.IntN(4) == 0 {
+			shard = "compiler/hygiene/testdata/go-left/std/U9.txt"
+		} else if r.IntN(4) == 0 {
+			shard = "compiler/hygiene/testdata/go-left/\(top)/U9.txt"
+		}
+		rows = rows.Append(goLeftShardRefRow{glob: g, role: roles[r.IntN(roles.Len())], unit: unit, reason: reason, shard: shard, line: 0})
+		if r.IntN(3) == 0 {
+			let dupShard = if r.IntN(2) == 0 { shard } else { "compiler/hygiene/testdata/go-left/\(top)/U8.txt" }
+			rows = rows.Append(goLeftShardRefRow{glob: g, role: "tool", unit: "U8", reason: "duplicate reason", shard: dupShard, line: 0})
+		}
+	}
+	let paths = []string{"a/one.go", "a/two.go", "a/x/three.go", "a/x/z/seven.go", "a/x/deep.go", "b/four.go", "c/six.go"}
+	let mut tracked = []string{}
+	for p in paths {
+		if r.IntN(2) == 0 {
+			tracked = tracked.Append(p)
+		}
+	}
+	let mut frozen = []goLeftShardRefFrozen{}
+	for p in tracked {
+		if r.IntN(2) == 0 {
+			continue
+		}
+		let dir = goLeftShardRefDir(p)
+		let mut shard = "compiler/hygiene/testdata/go-frozen/\(dir).txt"
+		if r.IntN(4) == 0 {
+			shard = "compiler/hygiene/testdata/go-frozen/a.txt"
+		}
+		frozen = frozen.Append(goLeftShardRefFrozen{path: p, shard: shard, line: 0})
+	}
+	if r.IntN(2) == 0 {
+		frozen = frozen.Append(goLeftShardRefFrozen{path: "a/ghost.go", shard: "compiler/hygiene/testdata/go-frozen/a.txt", line: 0})
+	}
+	(tracked, rows, frozen)
+}
+
+// GoLeftShardFindingsLaw: the findings are exactly the naive
+// reference's over drawn shards with nested carve-outs, cross-shard
+// duplicate globs and misplaced rows and lines; the fixed rows pin
+// a clean sharding, an unnamed file, one glob in two shards, a
+// misplaced row, both stale wordings, the monolith exemption, a
+// missing frozen line, a misplaced, ghost and plain frozen line,
+// the malformed wording at a shard path, a full path owning over
+// its prefix and findings in shard path order.
+//
+// These rows kill the mutants the ledger names: judging shards
+// apart loses the glob in two shards, dropping the left key check
+// lets a misplaced row pass and dropping the frozen key check
+// lets a misplaced frozen line pass.
+law GoLeftShardFindingsLaw(seed uint64) {
+	let cleanLeft = []GoLeftShard{
+		GoLeftShard{Path: "compiler/hygiene/testdata/go-left/a/U2.txt", Text: "a/x/ cli U2 -- deeper reason\n"},
+		GoLeftShard{Path: "compiler/hygiene/testdata/go-left/a/U1.txt", Text: "a/ tool U1 -- a reason\n"},
+		GoLeftShard{Path: "compiler/hygiene/testdata/go-left/a/EMPTY.txt", Text: ""},
+	}
+	let cleanOK = slices.Equal(GoLeftShardFindings([]string{"a/one.go", "a/x/two.go"}, cleanLeft, []GoLeftShard{}), []string{})
+	let unnamedWant = []string{"b/two.go: no row in compiler/hygiene/testdata/go-left/ names it; add a row to go-left/<top>/<UNIT>.txt with its role, retiring unit and reason"}
+	let unnamedOK = slices.Equal(GoLeftShardFindings([]string{"a/one.go", "a/x/two.go", "b/two.go"}, cleanLeft, []GoLeftShard{}), unnamedWant)
+	let dupLeft = []GoLeftShard{
+		GoLeftShard{Path: "compiler/hygiene/testdata/go-left/a/U1.txt", Text: "a/ tool U1 -- a reason\n"},
+		GoLeftShard{Path: "compiler/hygiene/testdata/go-left/a/U2.txt", Text: "a/ cli U2 -- same glob reason\n"},
+	}
+	let dupWant = []string{"a/one.go: named by 2 rows (go-left/a/U1.txt:1, go-left/a/U2.txt:1); name it by exactly one row"}
+	let dupOK = slices.Equal(GoLeftShardFindings([]string{"a/one.go"}, dupLeft, []GoLeftShard{}), dupWant)
+	let misplacedLeft = []GoLeftShard{
+		GoLeftShard{Path: "compiler/hygiene/testdata/go-left/std/U1.txt", Text: "cmd/x/ tool U1 -- a reason\n"},
+	}
+	let misplacedWant = []string{"compiler/hygiene/testdata/go-left/std/U1.txt:1: row cmd/x/ belongs in go-left/cmd/U1.txt; move it"}
+	let misplacedOK = slices.Equal(GoLeftShardFindings([]string{"cmd/x/one.go"}, misplacedLeft, []GoLeftShard{}), misplacedWant)
+	let staleLeft = []GoLeftShard{
+		GoLeftShard{Path: "compiler/hygiene/testdata/go-left/a/U1.txt", Text: "a/ tool U1 -- a reason\n"},
+		GoLeftShard{Path: "compiler/hygiene/testdata/go-left/z/U2.txt", Text: "z/ tool U2 -- stale reason\n"},
+	}
+	let staleWant = []string{"compiler/hygiene/testdata/go-left/z/U2.txt:1: row z/ matches no tracked .go file; remove it"}
+	let staleOK = slices.Equal(GoLeftShardFindings([]string{"a/one.go"}, staleLeft, []GoLeftShard{}), staleWant)
+	let shadowLeft = []GoLeftShard{
+		GoLeftShard{Path: "compiler/hygiene/testdata/go-left/a/U1.txt", Text: "a/ tool U1 -- a reason\n"},
+		GoLeftShard{Path: "compiler/hygiene/testdata/go-left/a/U2.txt", Text: "a/x/ cli U2 -- deeper reason\n"},
+	}
+	let shadowWant = []string{"compiler/hygiene/testdata/go-left/a/U1.txt:1: row a/ owns no tracked .go file: longer rows own every match; remove it"}
+	let shadowOK = slices.Equal(GoLeftShardFindings([]string{"a/x/two.go"}, shadowLeft, []GoLeftShard{}), shadowWant)
+	let monoLeft = []GoLeftShard{
+		GoLeftShard{Path: "compiler/hygiene/testdata/go-left.txt", Text: "a/ tool U1 -- frozen folder\ncmd/x/ tool U1 -- a reason\n"},
+	}
+	let monoFrozen = []GoLeftShard{
+		GoLeftShard{Path: "compiler/hygiene/testdata/go-frozen.txt", Text: "a/one.go\n"},
+	}
+	let monoOK = slices.Equal(GoLeftShardFindings([]string{"a/one.go", "cmd/x/two.go"}, monoLeft, monoFrozen), []string{})
+	let frozenMissLeft = []GoLeftShard{
+		GoLeftShard{Path: "compiler/hygiene/testdata/go-left/a/U1.txt", Text: "a/ tool U1 -- frozen folder\n"},
+	}
+	let frozenMissFrozen = []GoLeftShard{
+		GoLeftShard{Path: "compiler/hygiene/testdata/go-frozen/a.txt", Text: "a/one.go\n"},
+	}
+	let frozenMissWant = []string{"a/two.go: a new .go file in a frozen folder with no line in compiler/hygiene/testdata/go-frozen/a.txt (no new .go file under internal/stage0*, internal/residue, runtime/v1 or runtime/rt, rule of 2026-12-11)"}
+	let frozenMissOK = slices.Equal(GoLeftShardFindings([]string{"a/one.go", "a/two.go"}, frozenMissLeft, frozenMissFrozen), frozenMissWant)
+	let frozenMisplacedFrozen = []GoLeftShard{
+		GoLeftShard{Path: "compiler/hygiene/testdata/go-frozen/a.txt", Text: "a/b/c.go\n"},
+	}
+	let frozenMisplacedWant = []string{"compiler/hygiene/testdata/go-frozen/a.txt:1: a/b/c.go belongs in go-frozen/a/b.txt; move it"}
+	let frozenMisplacedOK = slices.Equal(GoLeftShardFindings([]string{"a/b/c.go"}, frozenMissLeft, frozenMisplacedFrozen), frozenMisplacedWant)
+	let frozenGhostFrozen = []GoLeftShard{
+		GoLeftShard{Path: "compiler/hygiene/testdata/go-frozen/a.txt", Text: "a/one.go\na/ghost.go\n"},
+	}
+	let frozenGhostWant = []string{"compiler/hygiene/testdata/go-frozen/a.txt:2: a/ghost.go is listed but not tracked; remove its line"}
+	let frozenGhostOK = slices.Equal(GoLeftShardFindings([]string{"a/one.go"}, frozenMissLeft, frozenGhostFrozen), frozenGhostWant)
+	let plainLeft = []GoLeftShard{
+		GoLeftShard{Path: "compiler/hygiene/testdata/go-left/b/U1.txt", Text: "b/ tool U1 -- plain reason\n"},
+	}
+	let plainFrozen = []GoLeftShard{
+		GoLeftShard{Path: "compiler/hygiene/testdata/go-frozen/b.txt", Text: "b/one.go\n"},
+	}
+	let plainWant = []string{"compiler/hygiene/testdata/go-frozen/b.txt:1: b/one.go is under no frozen folder; remove its line"}
+	let plainOK = slices.Equal(GoLeftShardFindings([]string{"b/one.go"}, plainLeft, plainFrozen), plainWant)
+	let badLeft = []GoLeftShard{
+		GoLeftShard{Path: "compiler/hygiene/testdata/go-left/a/U1.txt", Text: "badrow\na/ tool U1 -- a reason\n"},
+	}
+	let badWant = []string{"compiler/hygiene/testdata/go-left/a/U1.txt:1: want GLOB ROLE UNIT -- REASON, got \"badrow\""}
+	let badOK = slices.Equal(GoLeftShardFindings([]string{"a/one.go"}, badLeft, []GoLeftShard{}), badWant)
+	let fullLeft = []GoLeftShard{
+		GoLeftShard{Path: "compiler/hygiene/testdata/go-left/a/U1.txt", Text: "a/ tool U1 -- a reason\n"},
+		GoLeftShard{Path: "compiler/hygiene/testdata/go-left/a/U2.txt", Text: "a/one.go cli U2 -- one reason\n"},
+	}
+	let fullOK = slices.Equal(GoLeftShardFindings([]string{"a/one.go", "a/two.go"}, fullLeft, []GoLeftShard{}), []string{})
+	let orderLeft = []GoLeftShard{
+		GoLeftShard{Path: "compiler/hygiene/testdata/go-left/z/U2.txt", Text: "z/ tool U2 -- stale reason\n"},
+		GoLeftShard{Path: "compiler/hygiene/testdata/go-left/m/U3.txt", Text: "m/ tool U3 -- stale reason\n"},
+	}
+	let orderWant = []string{
+		"compiler/hygiene/testdata/go-left/m/U3.txt:1: row m/ matches no tracked .go file; remove it",
+		"compiler/hygiene/testdata/go-left/z/U2.txt:1: row z/ matches no tracked .go file; remove it",
+	}
+	let orderOK = slices.Equal(GoLeftShardFindings([]string{}, orderLeft, []GoLeftShard{}), orderWant)
+	let (drawnTracked, drawnRowsTry, drawnFrozenTry) = goLeftShardDrawn(seed)
+	let (drawnLeft, drawnRows) = goLeftShardBuildLeft(drawnRowsTry)
+	let (drawnFrozen, drawnFrozenLines) = goLeftShardBuildFrozen(drawnFrozenTry)
+	let drawnWant = goLeftShardRefFindings(drawnTracked, drawnRows, drawnFrozenLines)
+	let drawnOK = slices.Equal(GoLeftShardFindings(drawnTracked, drawnLeft, drawnFrozen), drawnWant)
+	cleanOK && unnamedOK && dupOK && misplacedOK && staleOK && shadowOK && monoOK && frozenMissOK && frozenMisplacedOK && frozenGhostOK && plainOK && badOK && fullOK && orderOK && drawnOK
+}

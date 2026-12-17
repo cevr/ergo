@@ -213,6 +213,38 @@ test MethodsOnAValuesTypeAreTyped {
 	assert strings.Contains(recvNames(k, t), "Get ")
 }
 
+// ClaimMethodsOnUnnamedSliceAndMapAreTyped: a selector call on an
+// unnamed slice or Map receiver resolves to a claim function (implements)
+// declared in the package itself or in an imported dep
+// (methods-unnamed-claim).
+law ClaimMethodsOnUnnamedSliceAndMapAreTyped(n int) {
+	let pre = depPkg("prelude", "func Append(xs []int, x int) []int { xs }\n")
+	let ownSrc = "type Mappable[U] { Map(f func(int) U) []U }\nfunc Map[T, U](xs []T, f func(v T) U) []U implements Mappable[U] { []U{} }\nfunc use(xs []int) []int { xs.Map(func(v int) int { v + \(n) }) }\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(ownSrc)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = WithDeps(Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false), []Dep{pre})
+	let t = Check(&s, k)
+	let own = callTexts(s, k, t, ps, 0) == "[]int" && t.Insts.Len() == 1
+	let depSrc = "type Mappable[U] { Map(f func(int) U) []U }\nfunc Map[T, U](xs []T, f func(v T) U) []U implements Mappable[U] { []U{} }\n"
+	let depFiles = []bind.File{bind.File{Name: "coll.ergo", Parsed: syntax.Parse(depSrc)}}
+	let dps = bind.BuildParents(depFiles)
+	let (dbound, du) = bind.Bind(bind.Collect("coll", depFiles), []store.Frozen{}, dps, depFiles, 1)
+	let mut ds = dbound
+	let dk = Load(&ds, depFiles, du, dps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let iface = types.Interface(ds, dk.Parsed, dk.Kinds, dk.Ext, []types.Foreign{}, []types.Iface{})
+	let callSrc = "import coll\nfunc use(xs []int) []string { xs.Map(func(v int) string { \"x\" }) }\n"
+	let cfiles = []bind.File{bind.File{Name: "use.ergo", Parsed: syntax.Parse(callSrc)}}
+	let cps = bind.BuildParents(cfiles)
+	let (cbound, cu) = bind.Bind(bind.Collect("p", cfiles), []store.Frozen{store.Freeze(dbound)}, cps, cfiles, 1)
+	let mut cs = cbound
+	let ck = WithDeps(Load(&cs, cfiles, cu, cps, []types.Ext{}, []types.Foreign{}, []types.Iface{iface}, false), []Dep{pre, Dep{Path: "coll", S: ds, K: dk}})
+	let ct = Check(&cs, ck)
+	let imp = callTexts(cs, ck, ct, cps, 0) == "[]string" && ct.Insts.Len() == 1
+	own && imp
+}
+
 func isClaimFn(k Pkg, f Fn) bool {
 	if f.File >= k.Parsed.Len() {
 		return false
@@ -244,11 +276,170 @@ func coreClaimMethod(s mut store.Store, k Pkg, t mut Typer, base dense.ID[store.
 	if !isExportedName(name) {
 		return option.None
 	}
+	let mut count = 0
+	let mut found option.Option[Fn] = option.None
+	let mut fromDep = false
+	let mut depPath = ""
+	let mut i = fnNamed(*s, k, name)
+	for i >= 0 {
+		t.steps = t.steps + 1
+		let f = k.Fns[i]
+		let ops = store.OperandsOf(*s, f.Sig)
+		if ops.Len() > 3 && isClaimFn(k, f) && sameHead(*s, infer.ReceiverBase(*s, ops[0]), base) {
+			count = count + 1
+			if !isSome(found) {
+				found = option.Some{Value: f}
+			}
+		}
+		i = k.sameName[i]
+	}
 	let ci = depOf(k, "core")
-	if ci < 0 {
+	if ci >= 0 && count == 0 {
+		match claimMethodOfDep(s, k, t, k.Deps[ci], ci, base, bk, name) {
+		case option.Some[Fn] as coreFound:
+			return coreFound
+		case option.None:
+		}
+	}
+	let ims = if t.file >= 0 && t.file < k.Parsed.Len() { fileImports(k.Parsed[t.file]) } else { []fileImport{} }
+	for di in 0..k.Deps.Len() {
+		if di == ci {
+			continue
+		}
+		if directImportName(ims, k.Deps[di].Path) == "" {
+			continue
+		}
+		match claimMethodOfDep(s, k, t, k.Deps[di], di, base, bk, name) {
+		case option.Some[Fn] as depFound:
+			count = count + 1
+			if !isSome(found) {
+				found = depFound
+				fromDep = true
+				depPath = k.Deps[di].Path
+			}
+		case option.None:
+		}
+	}
+	if count > 1 {
 		return option.None
 	}
-	let d = k.Deps[ci]
+	if count == 1 {
+		if fromDep {
+			markClaimImport(k, t, depPath)
+		}
+		return found
+	}
+	option.None
+}
+
+// markClaimImport records the current file's import of path as read: a
+// claim method of that package called on an unnamed receiver reads the
+// import as a function-form claim lookup does (UsedImport), so S110 does
+// not report it. A file that does not import path directly records none.
+func markClaimImport(k Pkg, t mut Typer, path string) {
+	if t.file < 0 || t.file >= k.Parsed.Len() {
+		return
+	}
+	let name = directImportName(fileImports(k.Parsed[t.file]), path)
+	if name != "" {
+		t.UsedImports = t.UsedImports.Append(UsedImport{File: t.file, Name: name})
+	}
+}
+
+// ClaimMethodOnUnnamedReceiverReadsItsImport: a call of a dep's claim
+// method on an unnamed receiver (a slice literal, a parameter of slice
+// type) records the file's import of that dep as read, and only it: an
+// import no row reads stays unrecorded, so S110 still reports it
+// (methods-claim-method-on-unnamed-receiver-leaves-its-import-unused).
+law ClaimMethodOnUnnamedReceiverReadsItsImport(n int) {
+	let pre = depPkg("prelude", "func Append(xs []int, x int) []int { xs }\n")
+	let collSrc = "type Mappable[U] { Map(f func(int) U) []U }\nfunc Map[T, U](xs []T, f func(v T) U) []U implements Mappable[U] { []U{} }\n"
+	let collFiles = []bind.File{bind.File{Name: "coll.ergo", Parsed: syntax.Parse(collSrc)}}
+	let collPs = bind.BuildParents(collFiles)
+	let (collBound, collU) = bind.Bind(bind.Collect("coll", collFiles), []store.Frozen{}, collPs, collFiles, 1)
+	let mut collS = collBound
+	let collK = Load(&collS, collFiles, collU, collPs, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let collI = types.Interface(collS, collK.Parsed, collK.Kinds, collK.Ext, []types.Foreign{}, []types.Iface{})
+	let otherSrc = "func Twice(x int) int { x + x }\n"
+	let otherFiles = []bind.File{bind.File{Name: "other.ergo", Parsed: syntax.Parse(otherSrc)}}
+	let otherPs = bind.BuildParents(otherFiles)
+	let (otherBound, otherU) = bind.Bind(bind.Collect("other", otherFiles), []store.Frozen{}, otherPs, otherFiles, 1)
+	let mut otherS = otherBound
+	let otherK = Load(&otherS, otherFiles, otherU, otherPs, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let otherI = types.Interface(otherS, otherK.Parsed, otherK.Kinds, otherK.Ext, []types.Foreign{}, []types.Iface{})
+	let src = "import coll\nimport other\nfunc use() []string { []int{\(n)}.Map(func(v int) string { \"x\" }) }\n"
+	let files = []bind.File{bind.File{Name: "use.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{store.Freeze(collBound), store.Freeze(otherBound)}, ps, files, 1)
+	let mut s = bound
+	let k = WithDeps(Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{collI, otherI}, false), []Dep{pre, Dep{Path: "coll", S: collS, K: collK}, Dep{Path: "other", S: otherS, K: otherK}})
+	let t = Check(&s, k)
+	let mut coll = false
+	let mut other = false
+	for ui in t.UsedImports {
+		coll = coll || ui.File == 0 && ui.Name == "coll"
+		other = other || ui.Name == "other"
+	}
+	coll && !other
+}
+
+// CoreClaimSeesOnlyTheFilesImports: a selector call on an unnamed
+// receiver resolves a claim method only through the calling file's own
+// imports, never a sibling file's, and two claims of the name reachable
+// that way are ambiguous.
+test CoreClaimSeesOnlyTheFilesImports {
+	let exta = "type Summable { Sum() int }\nfunc Sum(xs []int) int implements Summable { 1 }\n"
+	let extb = "type Totalable { Sum() int }\nfunc Sum(xs []int) int implements Totalable { 2 }\n"
+	let a = "import exta\nfunc FromA(xs []int) int {\n\txs.Sum()\n}\n"
+	let b = "func FromB(xs []int) int {\n\txs.Sum()\n}\n"
+	let one = methodsClaimDiags([]string{a, b}, []string{"exta"}, []string{exta})
+	assert one == "1 \(strings.Index(b, "Sum()")) S104 []int has no field or method Sum"
+	let ambiguous = "import exta\nimport extb\n\nfunc AmbiguousSum(xs []int) int {\n\txs.Sum()\n}\n"
+	let two = methodsClaimDiags([]string{ambiguous}, []string{"exta", "extb"}, []string{exta, extb})
+	assert two == "0 \(strings.Index(ambiguous, "Sum()")) S108 ambiguous method Sum on []int: provided by exta.Sum, extb.Sum; call exta.Sum(…) directly"
+}
+
+// methodsClaimDiags is the diagnostics Check finds in a package of
+// mainSrcs with a prelude dep and the dep packages at depPaths built
+// from depSrcs, each "FILE OFFSET CODE MESSAGE", one per line.
+func methodsClaimDiags(mainSrcs []string, depPaths []string, depSrcs []string) string {
+	let mut ifaces = []types.Iface{}
+	let mut deps = []Dep{depPkg("prelude", "func Append(xs []int, x int) []int { xs }\n")}
+	let mut frozen = []store.Frozen{}
+	for i, path in depPaths {
+		let files = []bind.File{bind.File{Name: "\(path).ergo", Parsed: syntax.Parse(depSrcs[i])}}
+		let ps = bind.BuildParents(files)
+		let (bound, u) = bind.Bind(bind.Collect(path, files), []store.Frozen{}, ps, files, 1)
+		let mut ds = bound
+		let dk = Load(&ds, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+		ifaces = ifaces.Append(types.Interface(ds, dk.Parsed, dk.Kinds, dk.Ext, dk.Foreign, []types.Iface{}))
+		deps = deps.Append(Dep{Path: path, S: ds, K: dk})
+		frozen = frozen.Append(store.Freeze(ds))
+	}
+	let mut files = []bind.File{}
+	for i, s0 in mainSrcs {
+		files = files.Append(bind.File{Name: "f\(i).ergo", Parsed: syntax.Parse(s0)})
+	}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("main", files), frozen, ps, files, 1)
+	let mut s = bound
+	let k0 = Load(&s, files, u, ps, types.ExtOf(s, ifaces), []types.Foreign{}, ifaces, false)
+	let k = WithDeps(k0, deps)
+	let t = Check(&s, k)
+	let mut out = []string{}
+	for d in t.LookupDiags {
+		out = out.Append("\(d.File) \(syntax.NodePos(files[d.File].Parsed, d.At)) \(d.Code) \(d.Message)")
+	}
+	for d in t.ExactDiags {
+		out = out.Append("\(d.File) \(d.Offset) \(d.Code) \(d.Message)")
+	}
+	strings.Join(out, "\n")
+}
+
+// claimMethodOfDep is the claim function named name of the dependency d
+// (at index di in k.Deps) whose first parameter's base sameHead matches
+// base, its signature ported into s's pool; none when d declares none.
+func claimMethodOfDep(s mut store.Store, k Pkg, t mut Typer, d Dep, di int, base dense.ID[store.TKey], bk int, name string) option.Option[Fn] {
 	let mut i = fnNamed(d.S, d.K, name)
 	for i >= 0 {
 		t.steps = t.steps + 1
@@ -262,7 +453,7 @@ func coreClaimMethod(s mut store.Store, k Pkg, t mut Typer, base dense.ID[store.
 				if sameHead(*s, pBase, base) || arrayLen {
 					let mut out = f
 					out.Sig = sig
-					out.fromDep = ci
+					out.fromDep = di
 					return option.Some{Value: out}
 				}
 			case option.None:

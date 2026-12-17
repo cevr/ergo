@@ -1,4 +1,39 @@
 import option
+import strings
+
+// MatchesDerived is whether path matches one of globs: a sh case pattern
+// where '*' is any run of bytes (across folders), '?' one byte, any other
+// byte itself.
+func MatchesDerived(globs []string, path string) bool {
+	for g in globs {
+		if derivedGlobMatches(g, path) {
+			return true
+		}
+	}
+	false
+}
+
+func derivedGlobMatches(p string, s string) bool {
+	if p == "" {
+		return s == ""
+	}
+	let c = strings.Slice(p, 0, 1)
+	let rest = strings.Slice(p, 1, p.Len())
+	if c == "*" {
+		let mut i = 0
+		for i <= s.Len() {
+			if derivedGlobMatches(rest, strings.Slice(s, i, s.Len())) {
+				return true
+			}
+			i = i + 1
+		}
+		return false
+	}
+	if s == "" {
+		return false
+	}
+	(c == "?" || c == strings.Slice(s, 0, 1)) && derivedGlobMatches(rest, strings.Slice(s, 1, s.Len()))
+}
 
 // LockToken is a held lock, given back to Release.
 type LockToken { Key string, Holder string }
@@ -51,6 +86,8 @@ type Git {
 	IsAncestor(repo string, ancestor string, tip string) Membership,
 	// Fetch fetches remote into repo.
 	Fetch(repo string, remote string) fails GitFailed,
+	// FetchCommit fetches commit and its ancestry from fromRepo into repo.
+	FetchCommit(repo string, fromRepo string, commit string) fails GitFailed,
 	// DiffNames is the files a head changes against base.
 	DiffNames(repo string, base string, head string) []string fails GitFailed,
 	// ShowFile is a file at a commit.
@@ -61,6 +98,16 @@ type Git {
 	Head(lane string) string fails GitFailed,
 	// MergeHead merges commit into the workspace with work merge-file's drivers.
 	MergeHead(lane string, commit string) string fails GitFailed | DirtyWorkspace | WrongBase,
+	// MergeCandidate stages the merge of commit and the workspace's HEAD as
+	// the candidate commit without moving HEAD, and is its hash. Between
+	// the merge and its commit it runs commands to rewrite the files matching
+	// derived paths (sh case patterns), stages their output, and refuses
+	// GitFailed naming every tracked file left unstaged; a conflict in a path
+	// outside derived is refused and aborted as before.
+	MergeCandidate(lane string, commit string, derived []string, commands []string) string fails GitFailed | DirtyWorkspace | WrongBase,
+	// DropCandidate discards a staged candidate, leaving the workspace
+	// clean at its HEAD.
+	DropCandidate(lane string) fails GitFailed,
 	// UpdateRef moves a ref from old to new.
 	UpdateRef(repo string, ref string, old string, new string) fails GitFailed,
 
@@ -73,6 +120,82 @@ type Git {
 		case MemberNo:
 			false
 		}
+	},
+
+	// MergeCandidateLeavesHead: a candidate merge leaves the workspace's
+	// HEAD where it was, and dropping it leaves the workspace clean there.
+	law MergeCandidateLeavesHead(lane string, commit string) {
+		let before = Head(lane) catch {
+		case GitFailed:
+			return true
+		}
+		let c = MergeCandidate(lane, commit, []string{}, []string{}) catch {
+		case GitFailed | DirtyWorkspace | WrongBase:
+			return true
+		}
+		let kept = Head(lane) catch {
+		case GitFailed:
+			return false
+		}
+		DropCandidate(lane) catch {
+		case GitFailed:
+			return false
+		}
+		let _ = c
+		kept == before
+	},
+
+	// DropCandidateLeavesCleanTip: dropping a candidate leaves the
+	// workspace clean at the HEAD it had before the candidate.
+	law DropCandidateLeavesCleanTip(lane string, commit string) {
+		let before = Head(lane) catch {
+		case GitFailed:
+			return true
+		}
+		let c = MergeCandidate(lane, commit, []string{}, []string{}) catch {
+		case GitFailed | DirtyWorkspace | WrongBase:
+			return true
+		}
+		DropCandidate(lane) catch {
+		case GitFailed:
+			return false
+		}
+		let after = Head(lane) catch {
+		case GitFailed:
+			return false
+		}
+		let clean = IsClean(lane) catch {
+		case GitFailed:
+			return false
+		}
+		let _ = c
+		after == before && clean
+	},
+
+	// UpdateRefPublishesCandidate: moving a workspace's HEAD to its
+	// candidate from old to new publishes it clean at the candidate.
+	law UpdateRefPublishesCandidate(lane string, commit string) {
+		let before = Head(lane) catch {
+		case GitFailed:
+			return true
+		}
+		let c = MergeCandidate(lane, commit, []string{}, []string{}) catch {
+		case GitFailed | DirtyWorkspace | WrongBase:
+			return true
+		}
+		UpdateRef(lane, "HEAD", before, c) catch {
+		case GitFailed:
+			return false
+		}
+		let after = Head(lane) catch {
+		case GitFailed:
+			return false
+		}
+		let clean = IsClean(lane) catch {
+		case GitFailed:
+			return false
+		}
+		after == c && clean
 	},
 }
 
@@ -240,9 +363,14 @@ type MergeCheck {
 	},
 }
 
-// Snapshot is the store's persisted queue: every head's state, the hold,
-// the next group and the watchers' cursors.
-type Snapshot { Heads Map[string, HeadState], Hold HoldFlag, NextGroup int, LastTabledMain string, Agreed []int }
+// HeadRecord is what intake knew of a head when it admitted it: its unit,
+// its branch and the paths it may touch. A later pass batches a stored
+// head by it, though no pass lists the head again.
+type HeadRecord { Unit string, Branch string, Paths []string }
+
+// Snapshot is the store's persisted queue: every head's state and record,
+// the hold, the next group and the watchers' cursors.
+type Snapshot { Heads Map[string, HeadState], Records Map[string, HeadRecord], Hold HoldFlag, NextGroup int, LastTabledMain string, Agreed []int }
 
 // StoreFailed is a store whose journal, snapshot or results.txt could not
 // be read, parsed or written: Reason names the path and the cause.

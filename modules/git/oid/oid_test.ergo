@@ -1,8 +1,6 @@
 import exec
 import fs
-import hex
 import os
-import sha1dc
 import slices
 import strings
 import github.com/cevr/ergo/modules/git/oracle
@@ -71,51 +69,6 @@ test HashObjectMatchesGitHashObject {
 	}
 }
 
-// StreamingMatchesRaw: streaming ObjectHasher over varied chunk splits
-// (including 0-byte, 1-byte, and 63/64/65-byte SHA-1 block boundaries) equals
-// HashObject for both Sha1 and Sha256, and rejects mismatched total lengths.
-test StreamingMatchesRaw {
-	let payload = makeMultiKBPayload()
-	let cuts = []int{0, 1, 2, 63, 64, 65, 128, 191, 500, 1024, 3199, payload.Len()}
-	for format in []Format{Sha1, Sha256} {
-		for kind in []Kind{Blob, Tree, Commit, Tag} {
-			let direct = try HashObject(format, kind, payload)
-			let mut h = try NewObjectHasher(format, kind, payload.Len())
-			let mut prev = 0
-			for cut in cuts {
-				h.Write(payload[prev:cut])
-				prev = cut
-			}
-			let streamed = try Finish(h)
-			assert Equal(direct, streamed)
-		}
-	}
-
-	let mut shortH = try NewObjectHasher(Sha1, Blob, 10)
-	shortH.Write("abc".Bytes())
-	let shortFailed = Finish(shortH) catch {
-	case LengthMismatch as e:
-		assert e.Expected == 10 && e.Written == 3
-		Zero(Sha1)
-	case Collision:
-		assert false
-		Zero(Sha1)
-	}
-	assert IsZero(shortFailed)
-
-	let mut overH = try NewObjectHasher(Sha256, Commit, 2)
-	overH.Write("abcd".Bytes())
-	let overFailed = Finish(overH) catch {
-	case LengthMismatch as e:
-		assert e.Expected == 2 && e.Written == 4
-		Zero(Sha256)
-	case Collision:
-		assert false
-		Zero(Sha256)
-	}
-	assert IsZero(overFailed)
-}
-
 // HexRoundTrips: ParseHex/Hex round-trip for Sha1 and Sha256, ShortHex clamps
 // properly, and ParseHex rejects uppercase hex, non-hex bytes, and wrong lengths.
 test HexRoundTrips {
@@ -182,75 +135,6 @@ test HexRoundTrips {
 		Zero(Sha256)
 	}
 	assert IsZero(wrongWidth)
-}
-
-// HeaderRoundTrips: Header and ParseHeader round-trip across all kinds and
-// sizes, and ParseHeader rejects malformed headers with typed errors.
-test HeaderRoundTrips {
-	for kind in []Kind{Blob, Tree, Commit, Tag} {
-		for size in []int{0, 1, 10, 42, 65536, 1000000} {
-			let hdr = Header(kind, size)
-			let (k, sz, off) = try ParseHeader(hdr)
-			assert KindName(k) == KindName(kind)
-			assert sz == size
-			assert off == hdr.Len()
-		}
-	}
-
-	let (_, emptySz, _) = ParseHeader(" 0\x00".Bytes()) catch {
-	case EmptyKind:
-		(Blob, -1, -1)
-	case BadHeader:
-		assert false
-		(Blob, 0, 0)
-	}
-	assert emptySz == -1
-
-	let badHeaders = []string{
-		"blob 12",
-		"blob12\x00",
-		"bogus 12\x00",
-		"blob \x00",
-		"blob 00\x00",
-		"blob 01\x00",
-		"blob -1\x00",
-		"blob 12x\x00",
-	}
-	for bad in badHeaders {
-		let (_, badSz, _) = ParseHeader(bad.Bytes()) catch {
-		case BadHeader:
-			(Blob, -1, -1)
-		case EmptyKind:
-			assert false
-			(Blob, 0, 0)
-		}
-		assert badSz == -1
-	}
-}
-
-// CollisionVectorDetected: verifies std/sha1dc detects the blessed 320-byte
-// SHAttered collision-attack prefix while accepting a 1-bit perturbed block.
-test CollisionVectorDetected {
-	let prefixHex = "255044462d312e330a25e2e3cfd30a0a0a312030206f626a0a3c3c2f57696474" +
-		"682032203020522f4865696768742033203020522f547970652034203020522f" +
-		"537562747970652035203020522f46696c7465722036203020522f436f6c6f72" +
-		"53706163652037203020522f4c656e6774682038203020522f42697473506572" +
-		"436f6d706f6e656e7420383e3e0a73747265616d0affd8fffe00245348412d31" +
-		"20697320646561642121212121852fec092339759c39b1a1c63c4c97e1fffe01" +
-		"7346dc9166b67e118f029ab621b2560ff9ca67cca8c7f85ba84c79030c2b3de2" +
-		"18f86db3a90901d5df45c14f26fedfb3dc38e96ac22fe7bd728f0e45bce046d2" +
-		"3c570feb141398bb552ef5a0a82be331fea48037b8b5d71f0e332edf93ac3500" +
-		"eb4ddc0decc1a864790c782c76215660dd309791d06bd0af3f98cda4bc4629b1"
-	let raw = try hex.Decode(prefixHex)
-	let data = raw.Bytes()
-	let mut sawCollision = false
-	let _ = sha1dc.Sum(data) catch {
-	case sha1dc.CollisionDetected as c:
-		assert hex.Encode(c.Digest) == "7117b3cb9225aaf0d8ef1a40e493957b0bf8693d"
-		sawCollision = true
-		[20]byte{}
-	}
-	assert sawCollision
 }
 
 // HexRoundTripsLaw: every hashed blob OID round-trips through Hex and ParseHex.

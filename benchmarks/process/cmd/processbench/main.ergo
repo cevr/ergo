@@ -1,7 +1,6 @@
 // processbench holds PROCESS-RUN's probes of std process, each with a
 // hand Go twin in ../../testdata/control and a floor in
-// ../../testdata/floor; a workload per kind in ../../KIND (go run
-// ./scripts/opcount -control -rounds 5 benchmarks/process/KIND).
+// ../../testdata/floor; a workload per kind in ../../KIND (ergo record of the native-route binary on benchmarks/process/KIND).
 //
 //	processbench bench KIND N
 //

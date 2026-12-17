@@ -1,0 +1,691 @@
+import compiler/check/bind
+import compiler/check/expr
+import compiler/check/infer
+import compiler/check/load
+import compiler/check/modcheck
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+import slices
+import strings
+
+// CheckBareCallOnType emits bare-call-on-type (L192) findings: a call
+// f(a0, …) or pkg.f(a0, …) whose callee is a function on a type, a
+// package function whose first parameter is T, mut T or a generic
+// T[A, B] of a named type T declared in f's own package (types.md,
+// Methods 1), written without the dot form a0.f(…). The owner ruled
+// that such a call is always written in the dot form (q70, 2026-12-15;
+// decisions.md): the bare form breaks when a later declaration shares
+// the name (Methods 3's S108), so lint reports every one until the
+// checker refuses them.
+//
+// The callee is the one the checker resolved (its Calls), so the one
+// plain function a group of the name may hold, a call already in the
+// dot form and a function used as a value are never reported. Nor is a
+// call whose a0's type has a field or an operation named f: Methods 1
+// resolves x.f to the field or the operation first, so the bare form is
+// the only spelling of that call.
+//
+// The fix writes a0.f(a1, …) for f(a0, a1, …) and pkg.f(a0, …), keeping
+// explicit type arguments (f[int](x, a) becomes x.f[int](a)) and the
+// spelling of a borrow ((&x).f()), and parenthesising a0 unless it is a
+// name, a selector, a call, an index, a slice, a string or already
+// parenthesised. A site gets no fix, and says why, when a0's own type
+// is not T (a variant of a union, an untyped constant), when the type
+// arguments written include the generic receiver's, when a trailing
+// block follows the call or a comment sits among the call's commas and
+// parentheses, when the receiver type's declaration is not read, and
+// for the last use of an import the fixes would leave unused (ergo fix
+// has no import pass). The fix of a call holds the fixes of the calls
+// inside it, so one ergo fix rewrites nested calls at once.
+func CheckBareCallOnType(inp Input, g ProgramGraph, sev uint8, out mut []Finding) {
+	if sev == SeverityOff {
+		return
+	}
+	for uIdx, u in inp.Units {
+		if u.Dependency {
+			continue
+		}
+		let td = match u.Typed {
+		case option.Some{td}:
+			td
+		case option.None:
+			continue
+		}
+		let (types, calls, _) = buildUnitTypedCols(td)
+		let unit = bareUnit{u: u, td: td, types: types, calls: calls}
+		for fIdx, f in u.Files {
+			if f.Parsed.Failed || fIdx >= g.FileIndexes[uIdx].Len() {
+				continue
+			}
+			let fi = g.FileIndexes[uIdx][fIdx]
+			if fi.Generated {
+				continue
+			}
+			for site in bareSitesOf(unit, fIdx, f) {
+				*out = (*out).Append(bareFinding(f, fi, site, sev))
+			}
+		}
+	}
+}
+
+// bareUnit is what the rule reads of one typed package: the unit, its
+// typing, and the type and the call the typer recorded at each node.
+type bareUnit { u UnitInput, td load.Typed, types []dense.Opt[store.TKey], calls []int }
+
+// bareSite is one reported call: its callee's name node, the type the
+// function is on, the call's span, the edits that rewrite it alone (none
+// when why says the fix is withheld), and whether its callee is
+// qualified by the import alias.
+type bareSite { name dense.ID[syntax.Node], fname string, tname string, start int, end int, edits []Fix, why string, alias string }
+
+// bareFinding is the finding of site, its fix the call's span rewritten
+// with its own edits and those of the fixed calls inside it.
+func bareFinding(f FileInput, fi FileIndex, site bareSite, sev uint8) Finding {
+	let off = syntax.NodePos(f.Parsed, site.name)
+	let mut msg = "\(site.fname) is a function on \(site.tname): call it as x.\(site.fname)(…)"
+	if site.why != "" {
+		msg = msg + "; no fix: " + site.why
+	}
+	let base = semFinding("bare-call-on-type", sev, f.Rel, fi, off, syntax.NodeEnd(f.Parsed, site.name)-off, msg, []Related{})
+	if site.why != "" {
+		return base
+	}
+	Finding{..base, HasFix: true, Fix: Fix{Rule: "bare-call-on-type", InsertAt: site.start, Replace: site.end - site.start, Text: site.edits[0].Text}}
+}
+
+// bareSitesOf is the reported calls of file fIdx, each fixed one holding
+// in its first edit the whole rewritten call.
+func bareSitesOf(unit bareUnit, fIdx int, f FileInput) []bareSite {
+	let p = f.Parsed
+	let t = p.Tree
+	let mut sites = []bareSite{}
+	for i in 0..syntax.NumNodes(t) {
+		let x = syntax.NodeAt(t, i)
+		if syntax.KindOf(t, x) != syntax.KCallExpr {
+			continue
+		}
+		match bareSiteAt(unit, fIdx, f, x) {
+		case option.Some{s}:
+			sites = sites.Append(s)
+		case option.None:
+		}
+	}
+	let kept = withholdLastImportUse(unit, fIdx, p, sites)
+	let mut out = []bareSite{}
+	for s in kept {
+		if s.why != "" {
+			out = out.Append(s)
+			continue
+		}
+		let mut inner = []Fix{}
+		for o in kept {
+			if o.why == "" && o.start >= s.start && o.end <= s.end {
+				for e in o.edits {
+					inner = inner.Append(Fix{..e, InsertAt: e.InsertAt - s.start})
+				}
+			}
+		}
+		let text = ApplyFixes(f.Src[s.start:s.end], inner)
+		out = out.Append(bareSite{..s, edits: []Fix{Fix{Rule: "bare-call-on-type", InsertAt: s.start, Replace: s.end - s.start, Text: text}}})
+	}
+	out
+}
+
+// bareSiteAt is the call x when it is a bare call of a function on a
+// type that is not the only spelling of the call (a0's type has no field
+// or operation of f's name).
+func bareSiteAt(unit bareUnit, fIdx int, f FileInput, x dense.ID[syntax.Node]) option.Option[bareSite] {
+	let p = f.Parsed
+	let t = p.Tree
+	let td = unit.td
+	let pn = dense.Index(bind.PNodeOf(td.K.Ps, fIdx, x))
+	if pn < 0 || pn >= unit.calls.Len() || unit.calls[pn] < 0 {
+		return option.None
+	}
+	let to = td.T.Calls[unit.calls[pn]]
+	if to.Recv || to.Callee.Alias || to.Callee.Builtin != "" {
+		return option.None
+	}
+	let c = syntax.CallExprOf(t, x)
+	if syntax.Len(c.Args) == 0 {
+		return option.None
+	}
+	let (nameNode, alias, ok) = bareCallee(p, c.Fun)
+	if !ok {
+		return option.None
+	}
+	let ops = store.OperandsOf(td.S, to.Callee.Sig)
+	if ops.Len() <= 3 {
+		return option.None
+	}
+	let recv = infer.ReceiverBase(td.S, ops[0])
+	let calleePath = bareCalleePath(unit, fIdx, nameNode, alias)
+	let (ownerPath, tname, typed) = bareOwner(unit, recv)
+	if !typed || calleePath == "" || ownerPath != calleePath || !bareGenericHead(td.S, recv) {
+		return option.None
+	}
+	let fname = syntax.NodeText(p, nameNode)
+	let (fields, read) = bareMembersOf(unit, ownerPath, tname)
+	if read && fields.Get(fname).IsSome() {
+		return option.None
+	}
+	let site = bareSite{name: nameNode, fname: fname, tname: tname, start: syntax.NodePos(p, x), end: syntax.NodeEnd(p, x), edits: []Fix{}, why: "", alias: alias}
+	if !read {
+		return option.Some{bareSite{..site, why: "the declaration of \(tname) is not read, so a field or an operation named \(fname) is not ruled out"}}
+	}
+	option.Some{bareEdits(unit, fIdx, f, x, c, site, recv)}
+}
+
+// bareEdits is site with the edits that rewrite the call alone, or the
+// reason it has none.
+func bareEdits(unit bareUnit, fIdx int, f FileInput, x dense.ID[syntax.Node], c syntax.CallExpr, site bareSite, recv dense.ID[store.TKey]) bareSite {
+	let p = f.Parsed
+	let t = p.Tree
+	let s = unit.td.S
+	let a0 = syntax.Item(t, c.Args, 0)
+	if !bareArgIsReceiver(unit, fIdx, a0, recv) {
+		return bareSite{..site, why: "the first argument's own type is not \(site.tname)"}
+	}
+	let fun = c.Fun
+	let targs = f.Src[syntax.NodeEnd(p, site.name):syntax.NodeEnd(p, fun)]
+	if targs != "" && store.KindOfType(s, recv) == store.KInstance {
+		return bareSite{..site, why: "the type arguments written include those of \(site.tname)'s parameters"}
+	}
+	if isSomeNode(dense.Unpack(c.Trailing)) {
+		return bareSite{..site, why: "a trailing block follows the call"}
+	}
+	let src = f.Src
+	let a0s = syntax.NodePos(p, a0)
+	let ae = syntax.NodeEnd(p, a0)
+	let paren = bareNeedsParens(t, a0)
+	let open = if paren { "(" } else { "" }
+	let close = if paren { ")" } else { "" }
+	if !punctOnly(src[syntax.NodeEnd(p, fun):a0s], "(") {
+		return bareSite{..site, why: "a comment sits between the callee and its first argument"}
+	}
+	let first = Fix{Rule: "bare-call-on-type", InsertAt: site.start, Replace: a0s - site.start, Text: open}
+	let dot = close + "." + site.fname + targs
+	if syntax.Len(c.Args) > 1 {
+		let a1 = syntax.NodePos(p, syntax.Item(t, c.Args, 1))
+		if !punctOnly(src[ae:a1], ",") {
+			return bareSite{..site, why: "a comment sits between the first argument and the next"}
+		}
+		return bareSite{..site, edits: []Fix{first, Fix{Rule: "bare-call-on-type", InsertAt: ae, Replace: a1 - ae, Text: dot + "("}}}
+	}
+	if site.end <= ae || src[site.end-1:site.end] != ")" || !(punctOnly(src[ae:site.end], ")") || punctOnly(src[ae:site.end], ",)")) {
+		return bareSite{..site, why: "a comment sits between the first argument and the closing parenthesis"}
+	}
+	bareSite{..site, edits: []Fix{first, Fix{Rule: "bare-call-on-type", InsertAt: ae, Replace: site.end - ae, Text: dot + "()"}}}
+}
+
+func isSomeNode(o option.Option[dense.ID[syntax.Node]]) bool { o.IsSome() }
+
+// bareCallee is the name node of a callee written f, f[…], pkg.f or
+// pkg.f[…], with the import alias of the qualified form ("" for the
+// bare one); not ok for any other callee.
+func bareCallee(p syntax.Parsed, fun dense.ID[syntax.Node]) (dense.ID[syntax.Node], string, bool) {
+	let t = p.Tree
+	let head = if syntax.KindOf(t, fun) == syntax.KIndexExpr { syntax.IndexExprOf(t, fun).X } else { fun }
+	let k = syntax.KindOf(t, head)
+	if k == syntax.KIdent {
+		return (head, "", true)
+	}
+	if k != syntax.KSelectorExpr {
+		return (head, "", false)
+	}
+	let se = syntax.SelectorExprOf(t, head)
+	if syntax.KindOf(t, se.X) != syntax.KIdent {
+		return (head, "", false)
+	}
+	(se.Sel, syntax.NodeText(p, se.X), true)
+}
+
+// bareCalleePath is the path of the package the callee name resolves
+// in: the unit's own for a declared name, the prelude for one from
+// outside, the import's for a qualified name; "" when it names none.
+func bareCalleePath(unit bareUnit, fIdx int, name dense.ID[syntax.Node], alias string) string {
+	let td = unit.td
+	match bind.ResolutionOf(td.K.U, td.K.Ps, bind.PNodeOf(td.K.Ps, fIdx, name)) {
+	case bind.Declared:
+		if alias == "" { unit.u.Path } else { "" }
+	case bind.Outside:
+		if alias == "" { "prelude" } else { "" }
+	case bind.Imported as im:
+		let i = int(im.Ref.Import) - 1
+		let paths = store.ImportPaths(td.S)
+		if alias != "" && i >= 0 && i < paths.Len() { paths[i] } else { "" }
+	case bind.NotUse:
+		""
+	}
+}
+
+// bareOwner is the package and the name of the named type recv, when it
+// is an Ergo type (a local named type, or an instance of a type of the
+// package or of an import).
+func bareOwner(unit bareUnit, recv dense.ID[store.TKey]) (string, string, bool) {
+	let s = unit.td.S
+	let k = store.KindOfType(s, recv)
+	if k == store.KNamed {
+		return (unit.u.Path, store.TypeNameText(s, store.ArgOf(s, recv)), true)
+	}
+	if k != store.KInstance {
+		return ("", "", false)
+	}
+	let o = store.OriginOfType(s, recv)
+	let imp = int(o.Import)
+	if imp == 0 {
+		return (unit.u.Path, store.DeclText(s, int(o.Decl)), true)
+	}
+	let ifs = unit.td.K.Ifaces
+	if imp == store.ForeignBit || imp > ifs.Len() || int(o.Decl) >= ifs[imp-1].Decls.Len() {
+		return ("", "", false)
+	}
+	(ifs[imp-1].Path, ifs[imp-1].Decls[int(o.Decl)].Name, true)
+}
+
+// bareGenericHead is whether recv is the head Methods 1 names: a named
+// type, or an instance whose arguments are all type parameters.
+func bareGenericHead(s store.Store, recv dense.ID[store.TKey]) bool {
+	if store.KindOfType(s, recv) != store.KInstance {
+		return true
+	}
+	for a in store.OperandsOf(s, recv) {
+		let ak = store.KindOfType(s, a)
+		if ak == store.KParam {
+			continue
+		}
+		if ak == store.KRow {
+			let ro = store.OperandsOf(s, a)
+			if ro.Len() == 1 && store.KindOfType(s, ro[0]) == store.KParam {
+				continue
+			}
+		}
+		return false
+	}
+	true
+}
+
+// bareMembersOf is the names of the fields, or the operations, of the
+// type tname of package path, and whether its declaration was read: the
+// unit's own records, else those of the import the typing kept.
+func bareMembersOf(unit bareUnit, path string, tname string) (Map[string, bool], bool) {
+	let k = unit.td.K
+	if path == unit.u.Path {
+		return bareRecMembers(k.Recs, tname)
+	}
+	for d in k.Deps {
+		if d.Path == path {
+			return bareRecMembers(d.K.Recs, tname)
+		}
+	}
+	(Map[string, bool]{}, false)
+}
+
+// bareRecMembers is the member names of the record or operation type
+// tname among recs; a type that is neither (a union, a refined type) has
+// none, and its declaration counts as read.
+func bareRecMembers(recs []expr.Rec, tname string) (Map[string, bool], bool) {
+	let mut names = Map[string, bool]{}
+	for r in recs {
+		if r.Name == tname {
+			for fd in r.Fields {
+				names[fd.Name] = true
+			}
+		}
+	}
+	(names, true)
+}
+
+// bareArgIsReceiver is whether a0's own type has the head recv: the dot
+// form a0.f(…) finds f on that type, where a variant of a union or an
+// untyped constant converted to the parameter would not: the typer
+// records a constant at its own type.
+func bareArgIsReceiver(unit bareUnit, fIdx int, a0 dense.ID[syntax.Node], recv dense.ID[store.TKey]) bool {
+	let s = unit.td.S
+	let pn = dense.Index(bind.PNodeOf(unit.td.K.Ps, fIdx, a0))
+	if pn < 0 || pn >= unit.types.Len() {
+		return false
+	}
+	match dense.Unpack(unit.types[pn]) {
+	case option.Some{at}:
+		let base = infer.ReceiverBase(s, at)
+		let bk = store.KindOfType(s, base)
+		if bk != store.KindOfType(s, recv) {
+			return false
+		}
+		if bk == store.KInstance { store.OriginOfType(s, base) == store.OriginOfType(s, recv) } else { base == recv }
+	case option.None:
+		false
+	}
+}
+
+// bareNeedsParens is whether a0 needs parentheses before .f(…): every
+// expression but a primary one, which the selector binds tighter than.
+func bareNeedsParens(t syntax.Tree, a0 dense.ID[syntax.Node]) bool {
+	let k = syntax.KindOf(t, a0)
+	if k == syntax.KCallExpr {
+		return isSomeNode(dense.Unpack(syntax.CallExprOf(t, a0).Trailing))
+	}
+	!(k == syntax.KIdent || k == syntax.KSelectorExpr || k == syntax.KIndexExpr || k == syntax.KSliceExpr || k == syntax.KParenExpr || k == syntax.KInterpolatedString)
+}
+
+// punctOnly is whether gap, its spaces and line breaks taken out, is want.
+func punctOnly(gap string, want string) bool {
+	strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(gap, " ", ""), "\t", ""), "\n", ""), "\r", "") == want
+}
+
+// withholdLastImportUse is sites with the fix withheld from the last
+// fixed site of each import alias whose every use in the file the fixes
+// would remove: the import would be left unused, and ergo fix has no
+// import pass.
+func withholdLastImportUse(unit bareUnit, fIdx int, p syntax.Parsed, sites []bareSite) []bareSite {
+	let mut fixed = Map[string, int]{}
+	let mut last = Map[string, int]{}
+	for i, s in sites {
+		if s.alias != "" && s.why == "" {
+			fixed[s.alias] = fixed.Get(s.alias).GetOr(0) + 1
+			last[s.alias] = i
+		}
+	}
+	if fixed.Len() == 0 {
+		return sites
+	}
+	let uses = aliasUses(unit, fIdx, p)
+	let mut out = sites
+	for alias, n in fixed {
+		if uses.Get(alias).GetOr(0) <= n {
+			let i = last.Get(alias).GetOr(-1)
+			if i >= 0 {
+				out[i] = bareSite{..out[i], edits: []Fix{}, why: "it is the last use of the import \(alias), which ergo fix does not remove"}
+			}
+		}
+	}
+	out
+}
+
+// aliasUses is how many selectors of the file read each name as a
+// package: x.f whose x is a name that resolves to no declaration.
+func aliasUses(unit bareUnit, fIdx int, p syntax.Parsed) Map[string, int] {
+	let t = p.Tree
+	let td = unit.td
+	let mut out = Map[string, int]{}
+	for i in 0..syntax.NumNodes(t) {
+		let x = syntax.NodeAt(t, i)
+		if syntax.KindOf(t, x) != syntax.KSelectorExpr {
+			continue
+		}
+		let se = syntax.SelectorExprOf(t, x)
+		if syntax.KindOf(t, se.X) != syntax.KIdent {
+			continue
+		}
+		match bind.ResolutionOf(td.K.U, td.K.Ps, bind.PNodeOf(td.K.Ps, fIdx, se.X)) {
+		case bind.Declared:
+		case _:
+			let name = syntax.NodeText(p, se.X)
+			out[name] = out.Get(name).GetOr(0) + 1
+		}
+	}
+	out
+}
+
+// bareQSource is package m/q of the law below: a type T with the
+// function F on it, and MkT, which builds a T.
+let bareQSource = "type T { name string }\n\nfunc F(t T, k int) int { k }\n\nfunc MkT() T { T{name: \"q\"} }\n"
+
+// bareShape is one statement the law below may draw into its body:
+// its text, the callee names it holds as reported calls, and of those
+// the names whose fix is withheld (a0 a variant or a constant).
+type bareShape { stmt string, reported []string, withheld []string }
+
+// bareShapes is the statements the law draws from, by index. With field
+// set, Rec has a field Size, so the calls of the function Size are the
+// only spelling of the call and none is reported.
+func bareShapes(field bool) []bareShape {
+	let size = if field { []string{} } else { []string{"Size"} }
+	[]bareShape{
+		bareShape{stmt: "let _ = Size(r, 2)", reported: size, withheld: []string{}},
+		bareShape{stmt: "let _ = Size(mkRec(), 2)", reported: size, withheld: []string{}},
+		bareShape{stmt: "let _ = Size(try tryRec(), 2)", reported: size, withheld: []string{}},
+		bareShape{stmt: "let _ = Twice(a + b)", reported: []string{"Twice"}, withheld: []string{}},
+		bareShape{stmt: "let mut w = mkRec()\n\tScale(&w, 3)\n\tlet _ = w.n", reported: []string{"Scale"}, withheld: []string{}},
+		bareShape{stmt: "let _ = Peek(bx)", reported: []string{"Peek"}, withheld: []string{}},
+		bareShape{stmt: "let _ = Conv[int](r, 4)", reported: []string{"Conv"}, withheld: []string{}},
+		bareShape{stmt: "let _ = Name(3)", reported: []string{}, withheld: []string{}},
+		bareShape{stmt: "let _ = r.Name()", reported: []string{}, withheld: []string{}},
+		bareShape{stmt: "let _ = Area(c)", reported: []string{"Area"}, withheld: []string{"Area"}},
+		bareShape{stmt: "let _ = Twice(Twice(a))", reported: []string{"Twice", "Twice"}, withheld: []string{}},
+		bareShape{stmt: "let _ = q.F(q.MkT(), 2)", reported: []string{"F"}, withheld: []string{}},
+		bareShape{stmt: "let _ = Twice(3)", reported: []string{"Twice"}, withheld: []string{"Twice"}},
+		bareShape{stmt: "let _ = Do(d, 1)", reported: []string{}, withheld: []string{}},
+	}
+}
+
+// bareSource is the file a.ergo of package m/p holding the statements
+// mask draws, in the function Use, beside the declarations they call.
+func bareSource(mask int, field bool) (string, []string, []string) {
+	let recField = if field { ", Size func() int" } else { "" }
+	let recSize = if field { ", Size: func() int { 2 }" } else { "" }
+	let mut body = ""
+	let mut reported = []string{}
+	let mut withheld = []string{}
+	for i, sh in bareShapes(field) {
+		if (mask>>i)&1 == 1 {
+			body = body + "\t" + sh.stmt + "\n"
+			reported = reported.Concat(sh.reported)
+			withheld = withheld.Concat(sh.withheld)
+		}
+	}
+	let src = "import m/q\n\ntype Rec { n int\(recField) }\n\ntype Meters int\n\ntype Box[A] { v A }\n\ntype Bad { why string }\n\ntype Shape = Circle { r int } | Square { s int }\n\ntype Doer { Do() int }\n\nfunc Size(r Rec, k int) int { k }\n\nfunc Scale(r mut Rec, k int) { r.n = k }\n\nfunc Peek[A](b Box[A]) A { b.v }\n\nfunc Conv[U](r Rec, u U) U { u }\n\nfunc Twice(m Meters) Meters { m + m }\n\nfunc Name(r Rec) int { r.n }\n\nfunc Name(n int) int { n }\n\nfunc Area(s Shape) int { 1 }\n\nfunc Do(d Doer, k int) int { k }\n\nfunc mkRec() Rec { Rec{n: 1\(recSize)} }\n\nfunc tryRec() Rec fails Bad { mkRec() }\n\nfunc mkT() q.T { q.MkT() }\n\nfunc Use(a Meters, b Meters, d Doer) int fails Bad {\n\tlet r = mkRec()\n\tlet bx = Box[int]{v: 3}\n\tlet c = Circle{r: 1}\n\tlet _ = bx\n\tlet _ = c\n\tlet _ = d\n\tlet _ = a + b\n\tlet _ = mkT()\n\(body)\tr.n\n}\n"
+	(src, reported, withheld)
+}
+
+// bareLastUse is the file b.ergo of package m/p: its one use of the
+// import q is a call of q's function F on q's type T.
+let bareLastUse = "import m/q\n\nfunc viaQ() int {\n\tq.F(mkT(), 1)\n}\n"
+
+// bareText is files as one text, each file under its name.
+func bareText(files [](string, string)) string {
+	let mut out = ""
+	for pair in files {
+		let (rel, src) = pair
+		out = out + "// " + rel + "\n" + src
+	}
+	out
+}
+
+// bareRun is the rule's findings on a package m/p of files beside m/q,
+// and the checker's diagnostics on it, each "file code message".
+type bareRun { findings []Finding, diags []string }
+
+// bareRunOf parses, loads and types m/q and m/p of files, then runs the
+// rule and the checker's diagnostics on m/p; none when a file does not
+// parse.
+func bareRunOf(files [](string, string)) option.Option[bareRun] {
+	let qp = syntax.Parse(bareQSource)
+	let mut qUnit = load.UnitOf(load.TablesOf("", "@pkg q m/q 1\n"), []bind.File{bind.File{Name: "q.ergo", Parsed: qp}}, []string{"q/q.ergo"})
+	qUnit.Path = "m/q"
+	let mut bfiles = []bind.File{}
+	let mut paths = []string{}
+	let mut finputs = []FileInput{}
+	let mut srcs = []string{}
+	for pair in files {
+		let (rel, src) = pair
+		let p = syntax.Parse(src)
+		if p.Failed {
+			return option.None
+		}
+		bfiles = bfiles.Append(bind.File{Name: rel, Parsed: p})
+		paths = paths.Append(rel)
+		finputs = finputs.Append(FileInput{Rel: rel, Src: src, Parsed: p})
+		srcs = srcs.Append(src)
+	}
+	let mut pUnit = load.UnitOf(load.TablesOf("", "@pkg p m/p 1\n"), bfiles, paths)
+	pUnit.Path = "m/p"
+	let prog = load.LoadAll([]load.Unit{pUnit, qUnit}, []types.Iface{}, 1)
+	let mut pi = -1
+	for k, ui in prog.Units {
+		if ui == 0 {
+			pi = k
+		}
+	}
+	if pi < 0 {
+		return option.None
+	}
+	let typed = load.TypeAt(prog, pi)
+	let inp = Input{
+		Checked:    true,
+		Closed:     false,
+		ModuleDirs: Map[string, string]{},
+		Glossaries: Map[string, string]{},
+		Units:      []UnitInput{UnitInput{
+			Module:     "m", Path: "m/p", Dir: "p", Name: "p",
+			Dependency: false, HasEntry: false,
+			Files:      finputs, BindFiles: bfiles, Typed: option.Some{typed},
+		}},
+	}
+	let mut fs = []Finding{}
+	CheckBareCallOnType(inp, BuildProgramGraph(inp), SeverityWarning, &fs)
+	let mut diags = []string{}
+	for d in modcheck.Diags(typed, modcheck.Unexpanded(pUnit, srcs), []string{}, Map[string, Map[string, bool]]{}) {
+		diags = diags.Append("\(d.File) \(d.Code) \(d.Message)")
+	}
+	option.Some{bareRun{findings: SortFindings(fs), diags: diags}}
+}
+
+// bareFixed is files with the fixes of the findings applied, each to
+// its own file.
+func bareFixed(files [](string, string), fs []Finding) [](string, string) {
+	let mut out = [](string, string){}
+	for pair in files {
+		let (rel, src) = pair
+		let mut fixes = []Fix{}
+		for f in fs {
+			if f.File == rel && f.HasFix {
+				fixes = fixes.Append(f.Fix)
+			}
+		}
+		out = out.Append((rel, ApplyFixes(src, fixes)))
+	}
+	out
+}
+
+// bareNamesOf is the callee name each finding reports, sorted, with "+"
+// for a fix and "-" for none.
+func bareNamesOf(files [](string, string), fs []Finding) []string {
+	let mut out = []string{}
+	for f in fs {
+		for pair in files {
+			let (rel, src) = pair
+			if rel == f.File {
+				let mark = if f.HasFix { " +" } else { " -" }
+				out = out.Append(src[f.Offset:f.Offset+f.Length] + mark)
+			}
+		}
+	}
+	slices.Sort(out)
+}
+
+// bareWant is the sorted "name +" or "name -" of each call the law
+// expects reported.
+func bareWant(reported []string, withheld []string, lastUse bool) []string {
+	let mut out = []string{}
+	let mut held = withheld
+	for n in reported {
+		let i = slices.Index(held, n)
+		if i >= 0 {
+			out = out.Append(n + " -")
+			held = slices.Concat(held[0:i], held[i+1:held.Len()])
+		} else {
+			out = out.Append(n + " +")
+		}
+	}
+	if lastUse {
+		out = out.Append("F -")
+	}
+	slices.Sort(out)
+}
+
+// bareVerdict is "" when the rule reports on the drawn files exactly the
+// calls want names, with a fix where want says so; the fixed files check
+// as the drawn ones do; the rule then reports only the calls it gave no
+// fix; and fixing again changes nothing. Else it says what differs and
+// prints the source.
+func bareVerdict(files [](string, string), want []string, binary bool) string {
+	let before = match bareRunOf(files) {
+	case option.Some{r}:
+		r
+	case option.None:
+		return "the drawn source does not parse:\n" + bareText(files)
+	}
+	if before.diags.Len() != 0 {
+		return "the drawn source does not check: " + strings.Join(before.diags, "; ") + "\n" + bareText(files)
+	}
+	let got = bareNamesOf(files, before.findings)
+	if got != want {
+		return "reported " + strings.Join(got, ", ") + ", want " + strings.Join(want, ", ") + "\n" + bareText(files)
+	}
+	let fixed = bareFixed(files, before.findings)
+	let after = match bareRunOf(fixed) {
+	case option.Some{r}:
+		r
+	case option.None:
+		return "the fixed source does not parse:\n" + bareText(fixed)
+	}
+	if after.diags != before.diags {
+		return "the fixed source checks to " + strings.Join(after.diags, "; ") + ", the drawn one cleanly:\n" + bareText(fixed)
+	}
+	let left = slices.Filter(want, func(w string) bool { strings.HasSuffix(w, " -") })
+	if bareNamesOf(fixed, after.findings) != left {
+		return "after the fix the rule reports " + strings.Join(bareNamesOf(fixed, after.findings), ", ") + ", want " + strings.Join(left, ", ") + "\n" + bareText(fixed)
+	}
+	if bareText(bareFixed(fixed, after.findings)) != bareText(fixed) {
+		return "fixing twice differs from fixing once:\n" + bareText(fixed)
+	}
+	let (_, a) = fixed[0]
+	if binary && !strings.Contains(a, "(a + b).Twice()") {
+		return "a binary first argument is not parenthesised:\n" + bareText(fixed)
+	}
+	""
+}
+
+// BareCallOfAFunctionOnATypeIsReportedAndFixed: over a drawn body of
+// calls (unqualified and qualified callees; a first parameter T, mut T
+// or generic; a0 a name, a call, a binary expression, a try, a borrow, a
+// variant, a constant; written type arguments; nested calls; a field or
+// an operation named like the function, or none; a group with a plain
+// function; and a file whose one use of an import is such a call), the
+// rule reports exactly the bare calls of a function on a type that are
+// not the only spelling of the call, with a fix where a0's own type is
+// the receiver's and the import keeps a use; the fixed package checks as
+// the drawn one does, the rule reports only the calls it gave no fix,
+// and fixing twice equals fixing once.
+law BareCallOfAFunctionOnATypeIsReportedAndFixed(pick int, field bool, lastUse bool) {
+	let mask = ((pick % 16384) + 16384) % 16384
+	let (src, reported, withheld) = bareSource(mask, field)
+	let mut files = [](string, string){("p/a.ergo", src)}
+	if lastUse {
+		files = files.Append(("p/b.ergo", bareLastUse))
+	}
+	let verdict = bareVerdict(files, bareWant(reported, withheld, lastUse), (mask>>3)&1 == 1)
+	assert verdict == ""
+	true
+}
+
+// BareCallOnTypeSaysWhereAndWhat: the finding names the function and its
+// type at the callee's name, and a withheld fix says why.
+test BareCallOnTypeSaysWhereAndWhat {
+	let run = bareRunOf([](string, string){("p/a.ergo", "import m/q\n\nfunc G(t q.T) int {\n\tlet _ = t\n\tq.F(q.MkT(), 1)\n}\n")})
+	let fs = match run {
+	case option.Some{r}:
+		r.findings
+	case option.None:
+		[]Finding{}
+	}
+	assert fs.Len() == 1
+	assert fs[0].Line == 5 && fs[0].Column == 4 && fs[0].Code == "L192" && fs[0].HasFix
+	assert fs[0].Message == "F is a function on T: call it as x.F(…)"
+	assert fs[0].Fix.Text == "q.MkT().F(1)"
+}

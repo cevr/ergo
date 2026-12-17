@@ -26,6 +26,16 @@
 
 #include "ergo_rt.h"
 #include "ergo_os.h"
+#include "fiber.h"
+
+#if !defined(ERGO_FREESTANDING) && !defined(__APPLE__)
+/* The scheduler's fiber and TLS and the actor context are optional in a
+   hosted program that links ergo_task.c alone: weak references let it
+   link and make the cap a no-op outside its fiber/actor. */
+#pragma weak ergo_fiber_self
+#pragma weak ergo_sched_tls
+#pragma weak ergo_actor_tls_get
+#endif
 
 typedef struct ErgoSet {
     ErgoDropFn drop;
@@ -57,6 +67,74 @@ static void task_zero(uint8_t *to, uint64_t n) {
     for (uint64_t i = 0; i < n; i++) {
         to[i] = 0;
     }
+}
+
+/* task_tighten_steps caps a step budget at n more steps from used:
+   n <= 0 does nothing, and a cap looser than an existing limit leaves
+   the existing limit (Go's TaskLimitSteps chains a nested budget, so
+   the effective budget is the tightest remaining). */
+static void task_tighten_steps(uint64_t *limit, uint64_t used, int64_t n) {
+    if (n <= 0) {
+        return;
+    }
+    uint64_t add = (uint64_t)n;
+    uint64_t target = add > ~(uint64_t)0 - used ? ~(uint64_t)0 : used + add;
+    if (*limit == 0u || target < *limit) {
+        *limit = target;
+    }
+}
+
+/* ergo_task_limit_steps is std/task's LimitSteps on a running task: a
+   step budget of n more unmasked interruption points from this call
+   (a nonpositive n does nothing, Go's TaskLimitSteps). An active actor
+   context's limit_steps and the running fiber's reduction limit are
+   both capped; a later looser call leaves a tighter one in place. On a
+   fiber, shrinking the current grant left to min(quantum, remaining)
+   makes the n-th further reduction the last and the next one trip
+   ERGO_FIBER_OVER_STEPS; on an actor context the next ergo_actor_step
+   past the limit trips ERGO_DIE_OVER_STEPS. */
+void ergo_task_limit_steps(int64_t n) {
+    if (n <= 0) {
+        return;
+    }
+#if !defined(ERGO_FREESTANDING) && !defined(__APPLE__)
+    if (ergo_actor_tls_get != NULL) {
+        ErgoActorContext *ctx = ergo_actor_tls_get();
+        if (ctx != NULL && ctx->active) {
+            task_tighten_steps(&ctx->limit_steps, ctx->steps_used, n);
+        }
+    }
+#endif
+#if defined(ERGO_FREESTANDING)
+    ErgoSchedTLS *tls = ERGO_SCHED_TLS_PTR();
+    ErgoFiber *f = tls->fiber;
+#elif !defined(__APPLE__)
+    ErgoFiber *f = (ergo_fiber_self != NULL) ? ergo_fiber_self() : NULL;
+    ErgoSchedTLS *tls = f != NULL ? ERGO_SCHED_TLS_PTR() : NULL;
+#else
+    ErgoFiber *f = NULL;
+    ErgoSchedTLS *tls = NULL;
+#endif
+    if (f == NULL || tls == NULL) {
+        return;
+    }
+    int64_t left = tls->steps_remaining < 0 ? 0 : tls->steps_remaining;
+    uint64_t granted = (uint64_t)f->granted;
+    uint64_t spent = f->steps_used + (granted >= (uint64_t)left ? granted - (uint64_t)left : 0u);
+    uint64_t limit = f->steps_limit;
+    task_tighten_steps(&limit, spent, n);
+    if (limit == f->steps_limit) {
+        return;
+    }
+    f->steps_limit = limit;
+    uint64_t remaining = limit > spent ? limit - spent : 0u;
+    uint64_t g = (uint64_t)ERGO_SCHED_QUANTUM;
+    if (remaining < g) {
+        g = remaining;
+    }
+    f->steps_used = spent;
+    f->granted = (int64_t)g;
+    tls->steps_remaining = (int64_t)g;
 }
 
 _Noreturn static void task_defect(const uint8_t *text, int64_t n) {
@@ -202,12 +280,16 @@ static uint8_t *task_held(ErgoTask *k) { return (uint8_t *)k + TASK_BUF; }
 
 void ergo_task_drop_payload(void *h) {
     ErgoTask *k = (ErgoTask *)h;
-    if (k->taken == 0u) {
+    if (k->taken == 0u && k->tag >= 0) {
         ergo_desc_drop(k->tag == 0 ? k->t : k->e, task_held(k));
     }
     if (k->ctx_head != NULL) {
         ergo_handle_drop(k->ctx_head);
     }
+}
+
+void ergo_task_set_status(void *h, int64_t status) {
+    ((ErgoTask *)h)->tag = -status;
 }
 
 static uint64_t task_span(const ErgoTask *k) { return k->t->size > k->e->size ? k->t->size : k->e->size; }
@@ -262,6 +344,11 @@ void *ergo_task_go(void *body, const ErgoTypeDesc *t, const ErgoTypeDesc *e, uin
 void ergo_task_exit(void *out, void *h, uint64_t e_off) {
     ErgoTask *k = (ErgoTask *)h;
     uint8_t *o = (uint8_t *)out;
+    if (k->tag < 0) {
+        if (k->e != NULL) task_zero(o + e_off, k->e->size);
+        *(int64_t *)o = -k->tag;
+        return;
+    }
     if (k->tag == 0) {
         if (k->e != NULL) {
             task_zero(o + e_off, k->e->size);
@@ -362,7 +449,6 @@ void ergo_tasks_transform(void *out, const ErgoTypeDesc *a, const ErgoTypeDesc *
 static ErgoExits exit_main;
 
 #if defined(ERGO_FREESTANDING)
-#include "fiber.h"
 /* Weak: a reference that pulls in no fiber code (objfmt's archive rule),
    NULL in a program that spawns no task. */
 __attribute__((weak)) void ergo_task_fiber_main(void *arg);
@@ -468,8 +554,7 @@ _Noreturn void ergo_exit_defect(const uint8_t *text, int64_t n) {
     ergo_sys_exit(2);
 }
 
-void ergo_exit_unwind(void) {
-    ErgoExits *x = exits_now();
+static void exit_unwind(ErgoExits *x) {
     while (x->len > 0u) {
         void *a = x->stack[--x->len];
         if (a != NULL) {
@@ -478,3 +563,7 @@ void ergo_exit_unwind(void) {
     }
     exit_settle(x);
 }
+
+void ergo_exit_unwind(void) { exit_unwind(exits_now()); }
+
+void ergo_exit_unwind_of(ErgoExits *x) { exit_unwind(x); }
