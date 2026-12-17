@@ -532,6 +532,10 @@ func checkSyscallAuditLine(line string) bool {
 }
 
 func runAllocAndSyscallAudit() (bool, string) needs benchStdHost | fs.Writes | exec.Runner | os.Self {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return (true, "")
+	}
 	let dir = os.Self.HomeDir() catch {
 	case os.NoDir:
 		return (false, "no homedir")
@@ -910,6 +914,10 @@ func isBenchAcceptable(v bench.Verdict) bool {
 }
 
 func runGoFloorBench() (bool, string) needs benchStdHost | fs.Writes | exec.Runner | os.Self {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return (true, "")
+	}
 	let dir = os.Self.HomeDir() catch {
 	case os.NoDir:
 		return (false, "no homedir")
@@ -976,10 +984,6 @@ func runGoFloorBench() (bool, string) needs benchStdHost | fs.Writes | exec.Runn
 // (1 file + 1 dir); DurableRoot.WriteDurable: 2 fewer openat/close than
 // path-level WriteDurable). Kills nb2-laws-fs-durable-bench-drops-sync-count-check.
 test NativeDurableAllocAndSyscallFloor {
-	let plat = os.Current()
-	if plat.OS != "linux" || plat.Arch != "amd64" {
-		return
-	}
 	let (ok, why) = with onBenchHost { runAllocAndSyscallAudit() }
 	assert why == ""
 	assert ok
@@ -990,10 +994,6 @@ test NativeDurableAllocAndSyscallFloor {
 // paired blocks through std/bench (bench.Judge with NoWorseThan{Margin: 0.05}),
 // and asserts the verdict is never Worse or Refused.
 test NativeDurableMatchesOrBeatsGoFloor {
-	let plat = os.Current()
-	if plat.OS != "linux" || plat.Arch != "amd64" {
-		return
-	}
 	let (ok, why) = with onBenchHost { runGoFloorBench() }
 	assert why == ""
 	assert ok
