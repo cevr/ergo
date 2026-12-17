@@ -544,7 +544,8 @@ func findAffectedMutants(root string, ledgers []string, edited []editedTestFile,
 		if err != nil {
 			return nil, nil, err
 		}
-		if err := requireGoRow(lp, l); err != nil {
+		rows, _, err := goRows(lp, l, nil)
+		if err != nil {
 			return nil, nil, err
 		}
 		relLedger, err := filepath.Rel(absRoot, lp)
@@ -552,7 +553,7 @@ func findAffectedMutants(root string, ledgers []string, edited []editedTestFile,
 			relLedger = lp
 		}
 		relLedger = filepath.ToSlash(relLedger)
-		for _, m := range l.Mutants {
+		for _, m := range rows {
 			if sel != nil && !sel.MatchString(m.Name) {
 				continue
 			}
