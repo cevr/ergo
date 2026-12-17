@@ -148,7 +148,7 @@ func appendOffset(into []byte, s int, colon bool, z bool) []byte {
 // UTC, - west.
 law OffsetTextReadsAsSeconds(k int64) {
 	let s = int(within(k, -86399, 86399))
-	let text = bytesText(appendOffset(buffer(16), s, true, false))
+	let text = appendOffset([]byte{}, s, true, false)
 	let hours = int(text[1]-'0')*10 + int(text[2]-'0')
 	let minutes = int(text[4]-'0')*10 + int(text[5]-'0')
 	let seconds = if text.Len() > 6 { int(text[7]-'0')*10 + int(text[8]-'0') } else { 0 }
