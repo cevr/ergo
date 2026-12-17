@@ -65,8 +65,8 @@ type Calls[S] derive Calls(Of[S]())
 // call answers the same on each, so the two stores are one model.
 law StoresAgree() {
 	let outcome = gen.Check(gen.Defaults(), func() bool fails gen.Rejected needs gen.Draws {
-		let log Store = storeLog{puts: sync.NewRef[[]storeEntry]([]storeEntry{})}
-		let table Store = storeTable{rows: sync.NewRef[[]storeEntry]([]storeEntry{})}
+		let log Store = storeLog{sync.NewRef[[]storeEntry]([]storeEntry{})}
+		let table Store = storeTable{sync.NewRef[[]storeEntry]([]storeEntry{})}
 		for _ in 0..gen.IntIn(0, 8) {
 			let c = DrawCall[Store]()
 			if ApplyCall(log, c) != ApplyCall(table, c) {
@@ -78,7 +78,7 @@ law StoresAgree() {
 	match outcome {
 	case gen.Held:
 		true
-	case gen.Refuted, gen.GaveUp:
+	case gen.Refuted | gen.GaveUp:
 		false
 	}
 }
