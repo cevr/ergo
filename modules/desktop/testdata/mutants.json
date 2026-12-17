@@ -48,6 +48,22 @@
       "killers": [
         "modules/desktop/memory:DriverAgreesWithTestHostOnMemoryScreen"
       ]
+    },
+    {
+      "name": "desktop-memory-size-swapped",
+      "origin": "TESTS-SMALL-TREES-4-EACH-KILL-A-ROW-OR-GO r1",
+      "file": "modules/desktop/memory/screen.ergo",
+      "from": "driver.Extent{Width: st.W, Height: st.H}",
+      "to": "driver.Extent{Width: st.H, Height: st.W}",
+      "rule": "MemoryScreenSize: a memory screen reports the width and height it was made with; ScreenSizeIsNonNegative passes a swapped extent.",
+      "anchor": {
+        "tests": [
+          "modules/desktop/memory:law:MemoryScreenSize"
+        ]
+      },
+      "killers": [
+        "modules/desktop/memory:law:MemoryScreenSize"
+      ]
     }
   ]
 }

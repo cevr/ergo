@@ -60,6 +60,20 @@ law PathsAreRooted(a json.Tree, b json.Tree) {
 	true
 }
 
+// MissingAndBounds: a number at a bound keeps it and one step past it
+// breaks it, with one violation at $ that names the bound; an object
+// without a required member breaks it once, at $.
+law MissingAndBounds(n int, name string) {
+	let k = n % 1000000
+	let v = stdjson.IntNumber(int64(k))
+	let at = option.Some[float64]{Value: float64(k)}
+	let keeps = Validate(IsNumber{Integer: true, Min: at, Max: at}, v).Len() == 0
+	let below = Validate(IsNumber{Integer: true, Min: option.Some[float64]{Value: float64(k + 1)}, Max: option.None}, v)
+	let above = Validate(IsNumber{Integer: true, Min: option.None, Max: option.Some[float64]{Value: float64(k - 1)}}, v)
+	let missing = Validate(IsObject{Props: []Prop{}, Required: []string{name}, Closed: false}, stdjson.Object{Members: []stdjson.Member{}})
+	keeps && below.Len() == 1 && Describe(below[0]) == "$: \(k) is less than the minimum \(k + 1)" && above.Len() == 1 && Describe(above[0]) == "$: \(k) is more than the maximum \(k - 1)" && missing.Len() == 1 && PathOf(missing[0]) == "$"
+}
+
 type report { found []Violation }
 
 func add(w mut report, x Violation) { w.found = w.found.Append(x) }
@@ -246,6 +260,20 @@ func article(kind string) string {
 func isInteger(text string) bool {
 	let f = valueOf(text)
 	f == math.Trunc(f)
+}
+
+// IntegersAsJSONSchemaCountsThem: an integer schema keeps a number whose
+// value is whole, whatever its spelling (a zero fraction, an exponent,
+// past the range of float64), and breaks one with a fraction once.
+law IntegersAsJSONSchemaCountsThem(n int) {
+	let k = n % 1000000
+	let s = IsNumber{Integer: true, Min: option.None, Max: option.None}
+	for text in []string{"\(k)", "\(k).0", "\(k)e2", "\(k).5e1", "\(k)e400"} {
+		if Validate(s, try stdjson.ParseNum(text)).Len() != 0 {
+			return false
+		}
+	}
+	Validate(s, try stdjson.ParseNum("\(k).5")).Len() == 1
 }
 
 // valueOf is the number text as a float64; past the range of float64 it

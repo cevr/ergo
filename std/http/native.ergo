@@ -6,10 +6,14 @@
 
 import fs
 import net
+import nettest
+import option
 import os
 import strconv
 import strings
+import sync
 import task
+import time
 
 // listenBody is Listen's body over std net: a TCP listener on addr, the
 // address the host bound. A net failure is the binding's, the address
@@ -303,4 +307,270 @@ func nativeDeliverNewVerdict() nativeDeliverVerdict needs os.TestAmbient | os.Te
 // nativeDeliverOnCheck is the law's host and verdict.
 let nativeDeliverOnCheck = context needs os.TestAmbient | os.TestLoopback {
 	nativeDeliverCheck: nativeDeliverNewVerdict(),
+}
+
+// nativeServeStatus is the drawn HTTP status a case answers with: a
+// standard status whose text Go and wire_head both write and whose
+// response carries a body, so 1xx, 204 and 304 stay out.
+func nativeServeStatus(pick uint16) int {
+	let statuses = []int{200, 201, 202, 400, 401, 403, 404, 409, 410, 500, 501, 502, 503, 504}
+	statuses[int(pick)%statuses.Len()]
+}
+
+// nativeServeParts bounds the drawn body parts so a whole answer fits
+// nettest's 64 KiB pipe buffer before the client reads it: at most 64
+// parts and 2048 bytes of body.
+func nativeServeParts(parts []string) []string {
+	let mut out = []string{}
+	let mut left = 2048
+	for p in parts {
+		if out.Len() >= 64 || left <= 0 {
+			break
+		}
+		let part = if p.Len() > left { p[0:left] } else { p }
+		out = out.Append(part)
+		left = left - part.Len()
+	}
+	out
+}
+
+// nativeServeText is parts joined as one body.
+func nativeServeText(parts []string) string {
+	let mut text = ""
+	for p in parts {
+		text = text + p
+	}
+	text
+}
+
+// nativeServeAnswer is the handler both routes run: a buffered SendBytes
+// or a Stream of parts for the drawn status and header, then a second
+// answer that must fail Started and records that in probe.
+func nativeServeAnswer(_ Request, status int, parts []string, stream bool, probe sync.Ref[string]) Response fails Started needs Streaming {
+	let header = []Field{
+		Field{Name: "Content-Type", Value: "text/plain; charset=utf-8"},
+		Field{Name: "X-Mark", Value: strconv.Itoa(status)},
+		Field{Name: "X-Parts", Value: strconv.Itoa(parts.Len())},
+		Field{Name: "X-List", Value: "one"},
+		Field{Name: "X-List", Value: "two"},
+	}
+	if stream {
+		let first = try Stream(status, header, func(w BodyWriter) fails WriteFailed {
+			for p in parts {
+				try w.Write(p)
+			}
+		})
+		let _ = Stream(status+1, []Field{}, func(_ BodyWriter) fails WriteFailed {}) catch {
+		case Started:
+			probe.Set("started")
+			Response{Status: 0, Header: []Field{}, Body: ""}
+		}
+		if probe.Get() == "" {
+			probe.Set("answered")
+		}
+		first
+	} else {
+		let first = try SendBytes(status, header, nativeServeText(parts).Bytes())
+		let _ = SendBytes(status+1, []Field{}, "second".Bytes()) catch {
+		case Started:
+			probe.Set("started")
+			Response{Status: 0, Header: []Field{}, Body: ""}
+		}
+		if probe.Get() == "" {
+			probe.Set("answered")
+		}
+		first
+	}
+}
+
+// nativeServeVisible is fields without Go's Date, sorted by name as
+// responseFields sorts them.
+func nativeServeVisible(fields []Field) []Field {
+	let mut out = []Field{}
+	for f in fields {
+		if !strings.EqualFold(f.Name, "Date") {
+			out = out.Append(f)
+		}
+	}
+	sortHeadFields(out)
+}
+
+// nativeServeSummary is a response as status, visible header set and
+// body bytes: what the law compares between the two routes.
+func nativeServeSummary(status int, fields []Field, body string) string {
+	strconv.Itoa(status) + "\n" + fieldsText(nativeServeVisible(fields)) + "\n" + body
+}
+
+// nativeServeRequest is the raw GET request both routes receive.
+func nativeServeRequest(addr string) string {
+	let mut text = ""
+	writeRequestHead(func(part string) { text = text + part }, Head{Method: "GET", Target: "/", Status: 0, Fields: []Field{Field{Name: "Host", Value: addr}}})
+	text
+}
+
+// nativeServeSend writes request to c and reports whether all of it went.
+func nativeServeSend(c net.Conn, request string) bool {
+	c.Write(request) catch {
+	case net.Failed:
+		return false
+	}
+	true
+}
+
+// nativeServeGoSummary runs the Go binding over c and summarises its
+// response, or the SendFailed that ended it.
+func nativeServeGoSummary(c own net.Conn, limits Limits) string {
+	let answer = readResponse(c, limits, "GET") catch {
+	case SendFailed as f:
+		return "failed:" + f.Reason
+	}
+	nativeServeSummary(answer.Status, answer.Header, answer.Body)
+}
+
+// nativeServeChunked is whether head frames a chunked body.
+func nativeServeChunked(head Head) bool {
+	match Header(head.Fields, "Transfer-Encoding") {
+	case option.Some as te:
+		return strings.Contains(strings.ToLower(te.Value), "chunked")
+	case option.None:
+	}
+	false
+}
+
+// nativeServeRawSummary parses one raw response text as readResponse
+// parses a connection and summarises it; a body whose framing is cut
+// short is named "bad-body:" so a missing last chunk never equals Go's.
+func nativeServeRawSummary(raw string, limits Limits) string {
+	match strings.Cut(raw, "\r\n\r\n") {
+	case option.None:
+		return "short-head"
+	case option.Some as parts:
+		let head = responseHeadOf(parts.Value.Before+"\r\n\r\n", limits.MaxHeaderBytes) catch {
+		case HeadTooLarge, Malformed:
+			return "bad-head"
+		}
+		let mut rest = parts.Value.After
+		let read = func() string {
+			let part = rest
+			rest = ""
+			part
+		}
+		let chunked = nativeServeChunked(head)
+		let mut length = -1
+		if !chunked {
+			match Header(head.Fields, "Content-Length") {
+			case option.Some as cl:
+				length = strconv.Atoi(cl.Value) catch {
+				case strconv.Malformed, strconv.OutOfRange:
+					return "bad-length"
+				}
+			case option.None:
+			}
+		}
+		let body = if chunked {
+			readBody(read, 0, true, limits.MaxBodyBytes)
+		} else if length >= 0 {
+			readBody(read, length, false, limits.MaxBodyBytes)
+		} else {
+			Buffered{Text: parts.Value.After}
+		}
+		match body {
+		case Buffered as b:
+			return nativeServeSummary(head.Status, responseFields(head.Fields), b.Text)
+		case BodyTooLarge as t:
+			return "large:" + strconv.Itoa(t.Limit)
+		case BodyReadFailed as f:
+			return "bad-body:" + f.Reason
+		}
+	}
+}
+
+// nativeServeErgoServe serves the law's handler with serveBodyAsServe
+// on a fresh nettest listener, publishing its address and opening ready.
+func nativeServeErgoServe(pipe nettest.Pipe, limits Limits, code int, parts []string, stream bool, probe sync.Ref[string], finished sync.Latch, addr sync.Ref[string], ready sync.Latch) needs time.Scheduler {
+	let l = nettest.Listen(pipe, "127.0.0.1:0") catch {
+	case net.ListenFailed:
+		ready.Open()
+		return
+	}
+	addr.Set(l.Addr())
+	ready.Open()
+	serveBodyAsServe(l, limits, func(r Request) Response fails Started needs Streaming {
+		let answer = try nativeServeAnswer(r, code, parts, stream, probe)
+		finished.Open()
+		answer
+	}) catch {
+	case InvalidLimits:
+	}
+}
+
+// ServeAnswersAsGoOverThePipeNetwork: over nettest's memory network, a
+// raw client's request answered by the Go binding through Serve and by
+// serveBodyAsServe (serveBody and exchangeBody) receives the same
+// status, header set and body bytes, for a buffered SendBytes or a
+// Stream in the drawn parts, and a second answer fails Started on both.
+law ServeAnswersAsGoOverThePipeNetwork(status uint16, parts []string, stream bool) {
+	let code = nativeServeStatus(status)
+	let bounded = nativeServeParts(parts)
+	with context { time.Scheduler: time.NewManual(0) } {
+		let limits = loopbackLimits()
+		let goPipe = nettest.NewPipe()
+		let goListener = nettest.Listen(goPipe, "127.0.0.1:0") catch {
+		case net.ListenFailed:
+			return false
+		}
+		let goProbe = sync.NewRef[string]("")
+		let goServer = task.Go() {
+			Serve(goListener, limits, func(r Request) Response fails Started needs Streaming {
+				try nativeServeAnswer(r, code, bounded, stream, goProbe)
+			}) catch {
+			case InvalidLimits:
+			}
+		}
+		let goAddr = goListener.Addr()
+		let goConn = nettest.Dial(goPipe, goAddr) catch {
+		case net.DialFailed:
+			goServer.Stop()
+			return false
+		}
+		if !nativeServeSend(goConn, nativeServeRequest(goAddr)) {
+			goServer.Stop()
+			return false
+		}
+		let goSummary = nativeServeGoSummary(goConn, limits)
+		goServer.Stop()
+
+		let ergoPipe = nettest.NewPipe()
+		let ergoAddr = sync.NewRef[string]("")
+		let ergoReady = sync.NewLatch()
+		let ergoProbe = sync.NewRef[string]("")
+		let finished = sync.NewLatch()
+		let ergoServer = task.Go() {
+			nativeServeErgoServe(ergoPipe, limits, code, bounded, stream, ergoProbe, finished, ergoAddr, ergoReady)
+		}
+		sync.Await(ergoReady)
+		if ergoAddr.Get() == "" {
+			ergoServer.Stop()
+			return false
+		}
+		let ergoConn = nettest.Dial(ergoPipe, ergoAddr.Get()) catch {
+		case net.DialFailed:
+			ergoServer.Stop()
+			return false
+		}
+		if !nativeServeSend(ergoConn, nativeServeRequest(ergoAddr.Get())) {
+			ergoConn.Close()
+			ergoServer.Stop()
+			return false
+		}
+		sync.Await(finished)
+		let raw = ergoConn.Read() catch {
+		case net.Failed:
+			"read-failed"
+		}
+		ergoConn.Close()
+		ergoServer.Stop()
+		let ergoSummary = nativeServeRawSummary(raw, limits)
+		goSummary == ergoSummary && goProbe.Get() == "started" && ergoProbe.Get() == "started"
+	}
 }

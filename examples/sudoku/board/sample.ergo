@@ -80,6 +80,14 @@ func Puzzle(seed int, blanks int) Grid {
 	p
 }
 
+// SamplesVary: a puzzle empties exactly blanks cells of its seed's
+// solution, and two seeds give two solutions.
+law SamplesVary(seed int, blanks int) {
+	let b = if blanks < 0 { -(blanks + 1) % 82 } else { blanks % 82 }
+	let p = Puzzle(seed, b)
+	p.Filled() == 81-b && Solves(Solution(seed), p) && Solution(seed) != Solution(seed+1)
+}
+
 // Solvable reports whether s solves puzzle.
 func Solvable(s Solver, puzzle Grid) bool {
 	let _ = s.Solve(puzzle) catch {

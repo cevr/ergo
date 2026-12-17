@@ -26,6 +26,20 @@ law CycleIsAClosedWalk(nodes []int, edges []Edge[int]) {
 	true
 }
 
+// BackEdgeIsACycle: a graph with an edge both ways between two nodes has
+// no order, whatever other edges it has, and its cycle is a closed walk.
+law BackEdgeIsACycle(edges []Edge[int], a int, b int) {
+	if few(a) == few(b) {
+		return true
+	}
+	let g = Of([]int{}, crowded(edges).Append(Edge[int]{From: few(a), To: few(b)}).Append(Edge[int]{From: few(b), To: few(a)}))
+	let _ = Order(g) catch {
+	case Cycle[int] as c:
+		return IsClosedWalk(g, c.Path)
+	}
+	false
+}
+
 // IsClosedWalk reports whether path has two nodes or more, starts and
 // ends at one node, and each step is an edge of g.
 func IsClosedWalk[N cmp.Ordered](g Graph[N], path []N) bool {
@@ -330,6 +344,43 @@ law PathFollowsEdges(edges []Edge[int], a int, b int) {
 	case option.None:
 		few(a) != few(b)
 	}
+}
+
+// PathIsShortest: Path finds b exactly when b can be reached from a, by
+// as few edges as any path: the first step at which the nodes reached
+// from a take in b.
+law PathIsShortest(edges []Edge[int], a int, b int) {
+	let g = Of([]int{few(a), few(b)}, crowded(edges))
+	let steps = graphReachSteps(g, few(a), few(b))
+	match g.Path(few(a), few(b)) {
+	case option.Some[[]int] as p:
+		p.Value.Len()-1 == steps
+	case option.None:
+		steps < 0
+	}
+}
+
+// graphReachSteps is the fewest edges from a to b, or -1 when no path
+// leads there: the nodes reached from a, grown one step at a time. A
+// graph of crowded edges has four nodes, so four steps reach every node
+// that can be reached.
+func graphReachSteps(g Graph[int], a int, b int) int {
+	let mut reached = []int{a}
+	for step in 0..5 {
+		if slices.Contains(reached, b) {
+			return step
+		}
+		let mut grown = reached
+		for n in reached {
+			for m in g.Needs(n) {
+				if !slices.Contains(grown, m) {
+					grown = grown.Append(m)
+				}
+			}
+		}
+		reached = grown
+	}
+	-1
 }
 
 // back is the path to b that from records, from a.

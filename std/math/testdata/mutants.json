@@ -197,6 +197,18 @@
       }
     },
     {
+      "name": "math-exp-table-scale-off-by-one-ulp",
+      "origin": "wf10 STD-MATH-ELEMENTARY-TABLES-ARE-HELD-WITHOUT-GO-P1",
+      "file": "std/math/elementary_tables.ergo",
+      "decl": "expScale",
+      "from": "0x3FEFF63DA9FB3335",
+      "to": "0x3FEFF63DA9FB3334",
+      "rule": "expScale[1] holds 2^(1/128) rounded to float64, not one ulp below it.",
+      "killers": [
+        "std/math:law:ExpTableScaleAndTailMatchTwoToTheI128"
+      ]
+    },
+    {
       "name": "math-log-table-lnlo-off-by-one-ulp",
       "origin": "wf10 STD-MATH-ELEMENTARY-TABLES-ARE-HELD-WITHOUT-GO-P2",
       "file": "std/math/elementary_tables.ergo",

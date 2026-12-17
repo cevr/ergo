@@ -255,6 +255,8 @@ github.com/cevr/ergo/runtime/v1.TermLeave	go:runtime/v1/exec.TestNativeTermPrimi
 github.com/cevr/ergo/runtime/v1.TermHostSize	go:runtime/v1/exec.TestNativeTermPrimitivesAgreeWithGo	ergo_term_size
 github.com/cevr/ergo/runtime/v1.TermDrop	go:runtime/v1/exec.TestNativeTermPrimitivesAgreeWithGo	ergo_term_drop
 github.com/cevr/ergo/runtime/v1/signal.TermHostPeek	go:runtime/v1/exec.TestNativeTermPrimitivesAgreeWithGo	ergo_term_peek
+github.com/cevr/ergo/runtime/v1/signal.TermHostPoll	term.WakeUnblocksPollAndStopInterrupts	ergo_term_poll
+github.com/cevr/ergo/runtime/v1/signal.TermHostWake	term.WakeUnblocksPollAndStopInterrupts	ergo_term_wake
 github.com/cevr/ergo/runtime/v1/exec.ExecRun	exec.RunBodyAgreesWithGo
 github.com/cevr/ergo/runtime/v1/exec.ExecRunIn	exec.RunInBodyAgreesWithGo
 github.com/cevr/ergo/runtime/v1/exec.ExecSpawn	exec.SpawnBodyAgreesWithGo
@@ -271,8 +273,8 @@ github.com/cevr/ergo/runtime/v1/exec.Running.Lines	exec.RunningBodiesAgreeWithGo
 github.com/cevr/ergo/runtime/v1/exec.Running.Chunks	exec.RunningBodiesAgreeWithGo
 github.com/cevr/ergo/runtime/v1/exec.ExecStart	exec.StartBodiesAgreeWithGo
 github.com/cevr/ergo/runtime/v1/exec.ExecStartIn	exec.StartBodiesAgreeWithGo
-github.com/cevr/ergo/runtime/v1/exec.ExecStartInteractive	exec.StartBodiesAgreeWithGo
-github.com/cevr/ergo/runtime/v1/exec.ExecStartInteractiveIn	exec.StartBodiesAgreeWithGo
+github.com/cevr/ergo/runtime/v1/exec.ExecStartInteractive	exec.StartInteractiveRoutesStreamsAsGo
+github.com/cevr/ergo/runtime/v1/exec.ExecStartInteractiveIn	exec.StartInteractiveRoutesStreamsAsGo
 github.com/cevr/ergo/runtime/v1/exec.ExecReplay	exec.ReplayBodyAgreesWithGo
 github.com/cevr/ergo/runtime/v1/exec.ExecHostStart	go:runtime/v1/exec.TestNativeExecRunningAgreesWithGo	ergo_exec_start
 github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningNext	go:runtime/v1/exec.TestNativeExecRunningAgreesWithGo	ergo_exec_running_next
@@ -482,6 +484,8 @@ github.com/cevr/ergo/runtime/v1/http.HTTPFetchLocal	http.FetchPolicyAgreesWithGo
 github.com/cevr/ergo/runtime/v1/http.HTTPFetchLocalInto	http.FetchPolicyAgreesWithGoOnTheLocalNetwork
 github.com/cevr/ergo/runtime/v1/http.HTTPFetchRemote	http.FetchRemotePolicyAndRedirectsAgreeWithGo
 github.com/cevr/ergo/runtime/v1/http.HTTPFetchRemoteInto	http.FetchRemoteIntoStreamsAndRedirectsAsGo
+github.com/cevr/ergo/runtime/v1/http.HTTPServe	http.ServeAnswersAsGoOverThePipeNetwork
+github.com/cevr/ergo/runtime/v1/http.Exchange	http.ServeAnswersAsGoOverThePipeNetwork
 github.com/cevr/ergo/runtime/v1/signal.SignalNumber	signal.SignalNumberAgreesWithGo	ergo_signal_number
 github.com/cevr/ergo/runtime/v1/signal.SignalWatch	signal.WatchIsQuietAndUnwatchOnce	ergo_signal_watch
 github.com/cevr/ergo/runtime/v1/signal.SignalUnwatch	signal.WatchIsQuietAndUnwatchOnce	ergo_signal_unwatch
@@ -511,3 +515,29 @@ github.com/cevr/ergo/runtime/v1/sql.SQLCommit	sql.HostRowsAgreeWithGoOnAScripted
 github.com/cevr/ergo/runtime/v1/sql.SQLRollback	sql.HostRowsAgreeWithGoOnAScriptedEngine
 github.com/cevr/ergo/runtime/v1/rpc.RPCNextID	rpc.NextIDCountsSequentiallyWithoutDuplicates
 github.com/cevr/ergo/runtime/v1/rpc.RPCCall	rpc.CallAgreesWithGoOnAScriptedAnswer
+github.com/cevr/ergo/runtime/v1/exec.Pipe	exec.PipeCarriesBytesAsGo
+github.com/cevr/ergo/runtime/v1/exec.ExecOpenPipe	exec.PipeCarriesBytesAsGo
+github.com/cevr/ergo/runtime/v1/exec.ExecReattachPipe	exec.PipeCarriesBytesAsGo
+syscall.Open	exec.PipeCarriesBytesAsGo	ergo_exec_pipe_sys_open
+syscall.Read	exec.PipeCarriesBytesAsGo	ergo_exec_pipe_sys_read
+syscall.Write	exec.PipeCarriesBytesAsGo	ergo_exec_pipe_sys_write
+github.com/cevr/ergo/runtime/v1.TaskLimitSteps	task.LimitStepsStopsALoopAtItsBudget	ergo_task_limit_steps
+github.com/cevr/ergo/runtime/v1.PaceReading	pace.GiveBackEmptiesTheReading	ergo_alloc_reading
+github.com/cevr/ergo/runtime/v1.PaceGiveBack	pace.GiveBackEmptiesTheReading	ergo_alloc_give_back
+github.com/cevr/ergo/runtime/v1.TasksNewSupervisedSet	supervise.SetSupervisedFollowsDecide
+github.com/cevr/ergo/runtime/v1.MachineSupervise	actor.StartedActorStepsAndStopsAsGo	ergo_actor_h_start
+github.com/cevr/ergo/runtime/v1.Actor.Send	actor.StartedActorStepsAndStopsAsGo	ergo_actor_h_send
+github.com/cevr/ergo/runtime/v1.Actor.Stop	actor.StartedActorStepsAndStopsAsGo	ergo_actor_h_stop
+github.com/cevr/ergo/runtime/v1.ActorHalt	actor.StartedActorStepsAndStopsAsGo	ergo_actor_h_halt
+github.com/cevr/ergo/runtime/v1/exec.PTY	exec.StartWithPTYEchoesAsGo
+github.com/cevr/ergo/runtime/v1/exec.ExecStartWithPTY	exec.StartWithPTYEchoesAsGo
+github.com/cevr/ergo/runtime/v1/exec.ExecSpawnWithPTY	exec.StartWithPTYEchoesAsGo
+github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYStart	exec.StartWithPTYEchoesAsGo	ergo_exec_spawn_pty
+github.com/cevr/ergo/runtime/v1.FSHostShmRawCreate	net.ShmPassOverUnixSocketSharesWritesAndSwizzlesBGRA	ergo_shm_create
+github.com/cevr/ergo/runtime/v1.FSHostShmRaw.Resize	net.ShmPassOverUnixSocketSharesWritesAndSwizzlesBGRA	ergo_shm_resize
+github.com/cevr/ergo/runtime/v1.FSHostShmRaw.DupFD	net.ShmPassOverUnixSocketSharesWritesAndSwizzlesBGRA	ergo_shm_fd
+github.com/cevr/ergo/runtime/v1.FSHostShmRaw.Write	net.ShmPassOverUnixSocketSharesWritesAndSwizzlesBGRA	ergo_shm_write
+github.com/cevr/ergo/runtime/v1.FSHostShmRaw.Close	net.ShmPassOverUnixSocketSharesWritesAndSwizzlesBGRA	ergo_shm_close
+github.com/cevr/ergo/runtime/v1.FSHostShmCloseFD	net.ShmPassOverUnixSocketSharesWritesAndSwizzlesBGRA	ergo_net_close
+github.com/cevr/ergo/runtime/v1.FSHostShm	net.ShmPassOverUnixSocketSharesWritesAndSwizzlesBGRA
+github.com/cevr/ergo/runtime/v1.FSHostShmCreate	net.ShmPassOverUnixSocketSharesWritesAndSwizzlesBGRA

@@ -1,0 +1,103 @@
+{
+  "about": "modules/git/index: the mutants of package index. Each test declaration of the package is the named killer of a row here (rule 12, 2026-12-16); the rows came from the module ledger modules/git/testdata/mutants.json, split by package so the ledger sits beside the tests that kill it.",
+  "mutants": [
+    {
+      "name": "git-index-overwrite-stage-on-dup-path",
+      "origin": "STD-GIT G-INDEX",
+      "file": "modules/git/index/codec.ergo",
+      "from": "\tif s1 < s2 {\n\t\treturn -1\n\t}\n\tif s1 > s2 {\n\t\treturn 1\n\t}\n\t0",
+      "to": "\tlet _ = s1\n\tlet _ = s2\n\t0",
+      "rule": "Index entries are ordered and keyed by (Path, Stage) so distinct conflict stages on the same path do not collide or overwrite each other.",
+      "anchor": {
+        "tests": [
+          "modules/git/index:VersionsAndModesMatchGitLsFiles"
+        ]
+      },
+      "killers": [
+        "modules/git/index:VersionsAndModesMatchGitLsFiles"
+      ]
+    },
+    {
+      "name": "git-index-accept-unknown-mandatory-ext",
+      "origin": "STD-GIT G-INDEX",
+      "file": "modules/git/index/codec.ergo",
+      "from": "\t\t\t} else {\n\t\t\t\treturn UnsupportedMandatoryExtension{Signature: sig}\n\t\t\t}",
+      "to": "\t\t\t} else {\n\t\t\t}",
+      "rule": "Unknown lowercase (mandatory) Git index extensions are rejected with UnsupportedMandatoryExtension.",
+      "anchor": {
+        "tests": [
+          "modules/git/index:ExtensionsAndCorruptionMatrix"
+        ]
+      },
+      "killers": [
+        "modules/git/index:ExtensionsAndCorruptionMatrix"
+      ]
+    },
+    {
+      "name": "git-index-wrong-v4-varint",
+      "origin": "STD-GIT G-INDEX",
+      "file": "modules/git/index/codec.ergo",
+      "from": "\t\tval = ((val + uint64(1)) << uint64(7)) | uint64(b&byte(0x7f))",
+      "to": "\t\tval = (val << uint64(7)) | uint64(b&byte(0x7f))",
+      "rule": "Index v4 path prefix-strip varint uses Git OFS-style +1 continuation bias.",
+      "anchor": {
+        "tests": [
+          "modules/git/index:VersionsAndModesMatchGitLsFiles"
+        ]
+      },
+      "killers": [
+        "modules/git/index:VersionsAndModesMatchGitLsFiles"
+      ]
+    },
+    {
+      "name": "git-index-ignore-checksum",
+      "origin": "STD-GIT G-INDEX",
+      "file": "modules/git/index/codec.ergo",
+      "from": "\tif !slices.Equal(got, want) {",
+      "to": "\tif false && !slices.Equal(got, want) {",
+      "rule": "Git index decoding verifies the trailing digest checksum over all preceding bytes.",
+      "anchor": {
+        "tests": [
+          "modules/git/index:ExtensionsAndCorruptionMatrix"
+        ]
+      },
+      "killers": [
+        "modules/git/index:ExtensionsAndCorruptionMatrix"
+      ]
+    },
+    {
+      "name": "git-index-varint-overflow",
+      "origin": "wf10 N-BEYOND-GIT-REFTABLE-GAPS",
+      "file": "modules/git/index/codec.ergo",
+      "decl": "decodeVarint",
+      "from": "\t\t\tif val > maxInt {\n\t\t\t\treturn BadPathCompression{Index: entryIndex, Reason: \"varint overflow\"}\n\t\t\t}",
+      "to": "\t\t\tif false && val > maxInt {\n\t\t\t\treturn BadPathCompression{Index: entryIndex, Reason: \"varint overflow\"}\n\t\t\t}",
+      "rule": "decodeVarint rejects 10-byte varints >= 2^63 with BadPathCompression instead of faulting on int(val).",
+      "anchor": {
+        "tests": [
+          "modules/git/index:law:ParseRejectsVarintOverflow"
+        ]
+      },
+      "killers": [
+        "modules/git/index:law:ParseRejectsVarintOverflow"
+      ]
+    },
+    {
+      "name": "git-index-split-keeps-deleted-base-entry",
+      "origin": "wf10 TESTS-MODULES-GIT-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/git/index/codec.ergo",
+      "decl": "mergeSplitIndex",
+      "from": "\t\t} else if !isDeleted {\n\t\t\tmerged = merged.Append(base.entries[i])\n",
+      "to": "\t\t} else {\n\t\t\tmerged = merged.Append(base.entries[i])\n",
+      "rule": "A split index drops each shared-index entry its link extension's delete bitmap marks, as git ls-files --stage shows after git rm.",
+      "anchor": {
+        "tests": [
+          "modules/git/index:SplitAndSparseIndexMatchGitLsFiles"
+        ]
+      },
+      "killers": [
+        "modules/git/index:SplitAndSparseIndexMatchGitLsFiles"
+      ]
+    }
+  ]
+}

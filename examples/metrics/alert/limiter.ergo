@@ -144,6 +144,32 @@ law NeverExceedsRate(seed int, l int, w int) {
 	withinRate(AlertTimes(Drive(p, signals(seed, 80))), p)
 }
 
+// RateMutesTheThird: a breach is muted only when the rate is spent, when
+// Limit alerts already fall in the window that ends at it. With
+// NeverExceedsRate, the limiter alerts as often as the policy lets it,
+// and no less.
+law RateMutesTheThird(seed int, l int, w int) {
+	let p = policyOf(l, w)
+	let events = Drive(p, signals(seed, 80))
+	let alerts = AlertTimes(events)
+	for e in events {
+		match e {
+		case Muted as m:
+			let mut n = 0
+			for t in alerts {
+				if t > m.At-p.Window && t <= m.At {
+					n += 1
+				}
+			}
+			if n < p.Limit {
+				return false
+			}
+		case Alerted, Resolved, Nothing:
+		}
+	}
+	true
+}
+
 // signals is count checks drawn from seed: times that step 0 to 20000 ms,
 // each a breach or calm, breaches more often, so the rate is often spent.
 func signals(seed int, count int) []Signal {

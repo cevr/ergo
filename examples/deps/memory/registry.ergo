@@ -38,6 +38,23 @@ func NewRegistry(releases []resolve.Release) Registry {
 	Registry{byName: sorted}
 }
 
+// ResolvesAsTable: a Registry resolves every generated root as
+// resolve.Table does over the same releases. resolve.Index's laws run
+// over generated names, which seldom meet a package with versions; this
+// law runs over names that meet, so a version out of order or a need lost
+// changes the plan.
+law ResolvesAsTable(entries []resolve.Entry, root []resolve.Need) {
+	let t = resolve.TableOf(entries)
+	let rq = resolve.RootOf(root)
+	let a = with context { resolve.Index: t } {
+		resolve.Outcome(rq)
+	}
+	let b = with context { resolve.Index: NewRegistry(t.Releases) } {
+		resolve.Outcome(rq)
+	}
+	a == b
+}
+
 func releases(r Registry, name string) []resolve.Release fails resolve.UnknownPackage {
 	match r.byName.Get(name) {
 	case option.Some[[]resolve.Release] as rs:

@@ -629,8 +629,8 @@
       "name": "hostfiles-write-no-folder",
       "origin": "wf10 SM SEM4b",
       "file": "std/code/fs.ergo",
-      "from": "\ttry folderOf(h, path)\n\tfs.WriteFile(",
-      "to": "\tfs.WriteFile(",
+      "from": "\ttry h.folderOf(path)\n\th.host.WriteFile(",
+      "to": "\th.host.WriteFile(",
       "rule": "The product Files' Write makes the path's missing folders (Files.WriteThenRead under OnTestHost writes law/c in an empty folder).",
       "killers": [
         "std/code:law:Files.WriteThenRead under OnTestHost"
@@ -661,8 +661,8 @@
       "name": "hostfiles-exchange-one-way",
       "origin": "wf10 SM SEM4b",
       "file": "std/code/fs.ergo",
-      "from": "\tfs.Exchange(h.host, onHost(h, a), onHost(h, b)) catch {",
-      "to": "\tfs.Rename(h.host, onHost(h, a), onHost(h, b)) catch {\n\tcase fs.CrossDevice:\n\t\treturn ioFailed(a, \"cross-device rename\")\n",
+      "from": "\th.host.Exchange(h.onHost(a), h.onHost(b)) catch {",
+      "to": "\th.host.Rename(h.onHost(a), h.onHost(b)) catch {\n\tcase fs.CrossDevice:\n\t\treturn ioFailed(a, \"cross-device rename\")\n",
       "rule": "The product Files' Exchange swaps the two files (Files.ExchangeSwaps under OnTestHost).",
       "killers": [
         "std/code:law:Files.ExchangeSwaps under OnTestHost"

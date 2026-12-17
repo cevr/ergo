@@ -42,6 +42,31 @@ func Parse(args []string) Config fails os.Exit {
 	Config{Capacity: capacity, Memory: memory}
 }
 
+// ParseReadsEachForm: CAPACITY alone, or after -memory, is the config
+// when it is at least 1; a capacity below 1, another flag, no argument or
+// too many is a usage failure (exit 2).
+law ParseReadsEachForm(n int where -3 <= n && n <= 9, memory bool, flag int where 0 <= flag && flag <= 2) {
+	let word = "\(n)"
+	let args = if memory { []string{"-memory", word} } else { []string{word} }
+	let bad = []string{"-x", "memory", "--memory"}[flag]
+	let (config, code) = mainParsed(args)
+	let read = if n >= 1 { code == 0 && config == Config{Capacity: n, Memory: memory} } else { code == 2 }
+	let (_, flagged) = mainParsed([]string{bad, word})
+	let (_, none) = mainParsed([]string{})
+	let (_, many) = mainParsed([]string{word, word, word})
+	read && flagged == 2 && none == 2 && many == 2
+}
+
+// mainParsed is the config Parse(args) gives and 0, or the exit code it
+// fails with.
+func mainParsed(args []string) (Config, int) {
+	let c = Parse(args) catch {
+	case os.Exit as e:
+		return (Config{Capacity: 0, Memory: false}, int(e.Code))
+	}
+	(c, 0)
+}
+
 // refusals is the text of each refused job.
 func refusals(events []jobs.Event) []string {
 	let mut out = []string{}
@@ -95,19 +120,4 @@ func main() fails os.Exit needs io.Console | os.Ambient {
 	with context { jobs.Gate: semaphore.New(config.Capacity), jobs.Checker: errgroup.New(4) } {
 		try Admit(js)
 	}
-}
-
-test ParseReadsEachForm {
-	assert try Parse([]string{"3"}) == Config{Capacity: 3, Memory: false}
-	assert try Parse([]string{"-memory", "2"}) == Config{Capacity: 2, Memory: true}
-	assert exitOf([]string{}) == 2 && exitOf([]string{"0"}) == 2 && exitOf([]string{"-x", "2"}) == 2
-}
-
-// exitOf is the exit code Parse(args) fails with, or 0.
-func exitOf(args []string) int {
-	Parse(args) catch {
-	case os.Exit as e:
-		return int(e.Code)
-	}
-	0
 }

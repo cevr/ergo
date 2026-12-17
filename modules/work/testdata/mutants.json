@@ -107,11 +107,11 @@
       "rule": "DiscardRepairsReadOnlyDirectories requires the copy cloner to delete nested non-writable directories without changing an outside target.",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/copy:DiscardRepairsReadOnlyDirectories"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/copy:DiscardRepairsReadOnlyDirectories"
       ]
     },
     {
@@ -123,11 +123,11 @@
       "rule": "RepairAcceptsBsdChmod gets an absolute operand and no GNU-only option separator, even when Work is given a relative path.",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/copy:RepairAcceptsBsdChmod"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/copy:RepairAcceptsBsdChmod"
       ]
     },
     {
@@ -139,11 +139,11 @@
       "rule": "RepairReturnsTheChmodFailure must fail with chmod's status, and never supply the retry marker after even one refusal.",
       "anchor": {
         "tests": [
-          "examples:modules/work"
+          "modules/work/copy:RepairReturnsTheChmodFailure"
         ]
       },
       "killers": [
-        "examples:modules/work"
+        "modules/work/copy:RepairReturnsTheChmodFailure"
       ]
     },
     {
@@ -153,13 +153,8 @@
       "from": "discarded(t, who, root, again) catch {\n\tcase work.CloneFailed as e:\n\t\treturn work.CloneFailed{..failure, Reason: \"\\(failure.Reason); retry: \\(e.Reason)\"}",
       "to": "discarded(t, who, root, again) catch {\n\tcase work.CloneFailed as e:\n\t\treturn e",
       "rule": "RetryKeepsFirstStderr needs the original permission diagnostic even when the second rm is silent.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/system:law:RetryKeepsFirstStderr"
       ]
     },
     {
@@ -169,13 +164,8 @@
       "from": "if exists.Status == 0 {",
       "to": "if exists.Status == 0 { return }\n\tif exists.Status == 0 {",
       "rule": "SuccessfulRmThatLeavesThePathIsAFailure checks that a zero exit cannot hide an undeleted tree.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/system:law:SuccessfulRmThatLeavesThePathIsAFailure"
       ]
     },
     {
@@ -229,13 +219,8 @@
       "from": "\ttree[path] = d.next\n\tblocks[d.next] = t\n",
       "to": "\tlet block = maps.GetOr(tree, path, d.next)\n\ttree[path] = block\n\tblocks[block] = t\n",
       "rule": "A clone shares no writable block after a write (the model's hard link: a write into a block another tree holds): memory's WritesStayPrivate, CloneOfCloneEqualsBase.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:WritesStayPrivate"
       ]
     },
     {
@@ -300,13 +285,8 @@
       "from": "\t\tif heldElsewhere(d, root, block) {\n",
       "to": "\t\tif false {\n",
       "rule": "Usage reports shared bytes as shared, not exclusive: memory's UsageSplitsTheBlocks and work.Cloner.FreshCloneSharesItsBlocks.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:UsageSplitsTheBlocks"
       ]
     },
     {
@@ -650,15 +630,8 @@
       "from": "Config{Storage: \"\", LeaveOut: []string{}, Copy: false,",
       "to": "Config{Storage: \"\", LeaveOut: []string{\"node_modules\"}, Copy: false,",
       "rule": "The default clone copies everything, installed packages included: CloneCarriesEverything and the new-carries case.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work",
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:modules/work",
-        "examples:work"
+        "modules/work/memory:law:CloneCarriesEverything"
       ]
     },
     {
@@ -668,13 +641,8 @@
       "from": "\t\tout = out.Append(try folder(f))\n",
       "to": "\t\tout = []string{try folder(f)}\n",
       "rule": "leave_out leaves out every folder it names, and only those: LeaveOutLeavesOnlyThose (two folders).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:LeaveOutLeavesOnlyThose"
       ]
     },
     {
@@ -1003,13 +971,8 @@
       "from": "tombs.Append(work.Tomb{Id: r.Id, Since: at})",
       "to": "tombs",
       "rule": "A buried record's id is a tomb: Registry.BuryKeepsTheId on memory.Registry.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:BuriedAppendsTombWithRecordId"
       ]
     },
     {
@@ -1173,13 +1136,8 @@
       "from": "[]string{\"-a\", from, to}",
       "to": "[]string{\"-rL\", from, to}",
       "rule": "A copy keeps links and modes, so git's status in the clone is the base's: copy's CloneStatusEqualsBaseStatus (TestAmbient).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/copy:CloneStatusEqualsBaseStatus"
       ]
     },
     {
@@ -1281,13 +1239,8 @@
       "from": "\t\t\t\tconflicts = conflicts.Append(p)\n\t\t\t\tvalues = values.Append(if tv == option.None",
       "to": "\t\t\t\tvalues = values.Append(if tv == option.None",
       "rule": "One key changed to two values is a conflict named by its key path, never one side (classes' JsonIsTheReference).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/classes:law:JsonIsTheReference"
       ]
     },
     {
@@ -1297,13 +1250,8 @@
       "from": "\t\tif slices.Contains(sets, p) && isListText(bv)",
       "to": "\t\tif false && isListText(bv)",
       "rule": "A list whose key path the class line names as a set merges as a set, not by lines (classes' JsonIsTheReference: both sides add a file).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/classes:law:JsonIsTheReference"
       ]
     },
     {
@@ -1313,13 +1261,8 @@
       "from": "\t\tif c == '/' && at+1 < s.Len() && s[at+1] == '/' {",
       "to": "\t\tif false {",
       "rule": "A JSONC comment is white space to the reader, so the file merges and the comment stays (classes' JsonIsTheReference).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/classes:law:JsonIsTheReference"
       ]
     },
     {
@@ -1329,13 +1272,8 @@
       "from": "\t\t\tif v.Value != m.Raw {\n\t\t\t\tspans = spans.Append(Span{Raw: v.Value, Start: m.Start, End: m.End})",
       "to": "\t\t\tif true {\n\t\t\t\tspans = spans.Append(Span{Raw: Bare(v.Value), Start: m.Start, End: m.End})",
       "rule": "A member no side changed keeps its bytes (classes' JsonIsTheReference: meta's own layout).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/classes:law:JsonIsTheReference"
       ]
     },
     {
@@ -1668,13 +1606,8 @@
       "from": "\t\tout = out.Append(\"language.\\(l.Name).command: \\(l.Command)\")",
       "to": "\t\tlet _ = l",
       "rule": "A language's command is among the commands work trust allows (memory's LanguageRunsOnlyTrusted).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:LanguageRunsOnlyTrusted"
       ]
     },
     {
@@ -1684,13 +1617,8 @@
       "from": "\t\t\tif line.Command == \"\" || line.Files.Len() == 0 {",
       "to": "\t\t\tif line.Files.Len() == 0 {",
       "rule": "A [language.NAME] with no command is BadConfig (memory's LanguageRunsOnlyTrusted).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:LanguageRunsOnlyTrusted"
       ]
     },
     {
@@ -1870,13 +1798,8 @@
       "from": "\t\tmatch LanguageOf(c, path) {",
       "to": "\t\tmatch LanguageOf(EmptyConfig(), path) {",
       "rule": "merge-file auto merges a [language.NAME]'s file by its units (memory's MergeByLanguageIsMergeUnits).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:MergeByLanguageIsMergeUnits"
       ]
     },
     {
@@ -1886,13 +1809,8 @@
       "from": "\t\t\tlet units = match (k, LanguageOf(c, p)) {",
       "to": "\t\t\tlet units = match (k, LanguageOf(EmptyConfig(), p)) {",
       "rule": "A tree merge merges a [language.NAME]'s file by its units (memory's MergeByLanguageIsMergeUnits).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:MergeByLanguageIsMergeUnits"
       ]
     },
     {
@@ -1902,13 +1820,8 @@
       "from": "\tif !trusted(t, c) {\n\t\treturn MergeConflict{Path: path, Class: l.Name,",
       "to": "\tif false {\n\t\treturn MergeConflict{Path: path, Class: l.Name,",
       "rule": "merge-file runs a language's plugin only after work trust (memory's MergeByLanguageIsMergeUnits, untrusted).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:MergeByLanguageIsMergeUnits"
       ]
     },
     {
@@ -1918,13 +1831,8 @@
       "from": "\tif !trusted(t, c) {\n\t\treturn out\n",
       "to": "\tif !trusted(t, c) && false {\n\t\treturn out\n",
       "rule": "A tree merge runs a language's plugin only after work trust (memory's MergeByLanguageIsMergeUnits, untrusted).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:MergeByLanguageIsMergeUnits"
       ]
     },
     {
@@ -1934,13 +1842,8 @@
       "from": "\tlet _ = s.Units(file, d.Merged.Text) catch {",
       "to": "\tlet _ = s.Units(file, ours) catch {",
       "rule": "A units merge whose text does not parse is the line merge, conflict Unparsed (memory's AMergeThatDoesNotParseIsTheLineMerge).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:AMergeThatDoesNotParseIsTheLineMerge"
       ]
     },
     {
@@ -1950,13 +1853,8 @@
       "from": "\ttry t.writes.WriteFile(ours, merged.Text)\n\tif merged.Conflicts.Len() > 0 {\n\t\treturn MergeConflict{Path: path, Class: l.Name,",
       "to": "\tif merged.Conflicts.Len() > 0 {\n\t\treturn MergeConflict{Path: path, Class: l.Name,",
       "rule": "merge-file writes the units merge into ours (memory's MergeByLanguageIsMergeUnits).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:MergeByLanguageIsMergeUnits"
       ]
     },
     {
@@ -1966,13 +1864,8 @@
       "from": "\tif merged.Conflicts.Len() > 0 {\n\t\treturn MergeConflict{Path: path, Class: l.Name,",
       "to": "\tif false {\n\t\treturn MergeConflict{Path: path, Class: l.Name,",
       "rule": "merge-file fails MergeConflict with the units that clash (memory's MergeByLanguageIsMergeUnits).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:MergeByLanguageIsMergeUnits"
       ]
     },
     {
@@ -1982,13 +1875,8 @@
       "from": "\tfor at < order.Len() && oursOnly(order[at]) {",
       "to": "\tfor at < order.Len() && oursOnly(order[at]) && false {",
       "rule": "Where both sides added units after one unit, ours' come first, as Git writes them (memory's AMergeThatDoesNotParseIsTheLineMerge: k2 then k1).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:AMergeThatDoesNotParseIsTheLineMerge"
       ]
     },
     {
@@ -1998,13 +1886,8 @@
       "from": "\tif sameOrder(b, o) && !sameOrder(b, t) {",
       "to": "\tif sameOrder(b, o) && !sameOrder(b, t) && false {",
       "rule": "A reordering of an object's members by one side is carried (classes' JsonCarriesAReorder; WG2's follow-up).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/classes:law:JsonCarriesAReorder"
       ]
     },
     {
@@ -2014,13 +1897,8 @@
       "from": "\tlet ours = renamed(base, oursAsIs, theirsAsIs)\n",
       "to": "\tlet ours = slices.Concat(renamed(base, oursAsIs, theirsAsIs)[0:0], oursAsIs)\n",
       "rule": "A unit one side renamed in place takes the other side's change (memory's RenamedUnitTakesTheOtherSidesChange; mergereplay's renamed function).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:RenamedUnitTakesTheOtherSidesChange"
       ]
     },
     {
@@ -2030,13 +1908,8 @@
       "from": "\t2*kept > all\n",
       "to": "\ttrue\n",
       "rule": "A unit removed and another added in its place is a rename only when it keeps most of the base unit's lines (memory's UnitsMergeIsTheReference: a removal and an addition stay two).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:UnitsMergeIsTheReference"
       ]
     },
     {
@@ -2046,13 +1919,8 @@
       "from": "\t\tif b.Get(u.Key) != option.None || o.Get(u.Key) != option.None {",
       "to": "\t\tif b.Get(u.Key) != option.None || (o.Get(u.Key) != option.None && false) {",
       "rule": "A key the other side has is no rename (memory's MembersMergeIsTheReference).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:MembersMergeIsTheReference"
       ]
     },
     {
@@ -2062,13 +1930,8 @@
       "from": "\tif keptOrder(base, ours) && !keptOrder(base, theirs) {",
       "to": "\tif keptOrder(base, ours) && !keptOrder(base, theirs) && false {",
       "rule": "A side that moved units is carried (memory's UnitsCarryAMove; mergereplay's moved imports and types).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:UnitsCarryAMove"
       ]
     },
     {
@@ -2219,13 +2082,8 @@
       "from": "system.Invoke(c.trees, \"btrfs\", \"btrfs\", []string{\"subvolume\", \"snapshot\", from, to}, system.Between(from, to))",
       "to": "system.Invoke(c.trees, \"btrfs\", \"cp\", []string{\"-a\", \"--reflink=never\", \"--\", from, to}, system.Between(from, to))",
       "rule": "btrfs snapshots a subvolume that shares every block: on btrfs a plain copy holds blocks of its own, elsewhere it is not Unsupported (btrfs's SnapshotsARealSubvolume).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/btrfs:law:BtrfsCloneInvokesSubvolumeSnapshot"
       ]
     },
     {
@@ -2479,13 +2337,8 @@
       "from": "Why: FirstLine(text)}",
       "to": "Why: text}",
       "rule": "An Unsupported refusal is the first line of cp's error and a count, not a line for every file of the tree (row UnsupportedSaysOneLine).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/system:UnsupportedSaysOneLine"
       ]
     },
     {
@@ -2560,13 +2413,8 @@
       "from": "func Has(t Trees, root string) bool { at(t, \"-e\", root) }",
       "to": "func Has(t Trees, root string) bool { at(t, \"-d\", root) }",
       "rule": "A host Cloner finds a file to leave out (Rift's marker .rift), not only a folder (the new-rift-marker case).",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
       "killers": [
-        "examples:work"
+        "modules/work/system:law:HasChecksExistenceNotOnlyFolders"
       ]
     },
     {
@@ -3387,13 +3235,8 @@
       "from": "[]string{\"-a\", from, to}",
       "to": "[]string{\"-aL\", from, to}",
       "rule": "The copy Cloner copies a link that leaves the source as a link with its text, never its target (copy's CloneKeepsLinksAsLinks on the host).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/copy:CloneKeepsLinksAsLinks"
       ]
     },
     {
@@ -3534,13 +3377,8 @@
       "from": "sync -- \\\"$a\\\" \\\"$b\\\"; fi",
       "to": "true; fi",
       "rule": "Place syncs both folders after the rename, so a power cut cannot lose it after Activate writes Active (copy's PlaceSyncsBothFolders).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/copy:PlaceSyncsBothFolders"
       ]
     },
     {
@@ -3550,13 +3388,8 @@
       "from": "mv --no-copy -T -- ",
       "to": "mv -T -- ",
       "rule": "Place's rename never falls back to a copy (copy's PlaceSyncsBothFolders reads the call).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/copy:PlaceSyncsBothFolders"
       ]
     },
     {
@@ -3937,6 +3770,342 @@
       },
       "killers": [
         "modules/work/classes:law:MergeLinesIsTheList"
+      ]
+    },
+    {
+      "name": "btrfs-snapshot-is-an-empty-subvolume",
+      "origin": "TESTS-MODULES-WORK-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/work/btrfs/btrfs.ergo",
+      "from": "[]string{\"subvolume\", \"snapshot\", from, to}",
+      "to": "[]string{\"subvolume\", \"create\", to}",
+      "rule": "SnapshotsARealSubvolume: on btrfs the snapshot of a planted subvolume is that tree, not an empty subvolume.",
+      "anchor": {
+        "tests": [
+          "modules/work/btrfs:SnapshotsARealSubvolume"
+        ]
+      },
+      "killers": [
+        "modules/work/btrfs:SnapshotsARealSubvolume"
+      ]
+    },
+    {
+      "name": "reflink-usage-counts-shared-as-own",
+      "origin": "TESTS-MODULES-WORK-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/work/reflink/reflink.ergo",
+      "from": "{ try system.SharedUsage(c.trees, \"reflink\", root) }",
+      "to": "{ try system.CopyUsage(c.trees, \"reflink\", root) }",
+      "rule": "ReflinksARealTree: on btrfs a reflink clone holds no block of its own, read from btrfs's shared extents, not du's count.",
+      "anchor": {
+        "tests": [
+          "modules/work/reflink:ReflinksARealTree"
+        ]
+      },
+      "killers": [
+        "modules/work/reflink:ReflinksARealTree"
+      ]
+    },
+    {
+      "name": "copy-clone-copies-attributes-only",
+      "origin": "TESTS-MODULES-WORK-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/work/copy/copy.ergo",
+      "from": "[]string{\"-a\", from, to}",
+      "to": "[]string{\"-a\", \"--attributes-only\", from, to}",
+      "rule": "CloneCopiesATree: a copy clone holds the source's file contents, and a write to it leaves the source.",
+      "anchor": {
+        "tests": [
+          "modules/work/copy:CloneCopiesATree"
+        ]
+      },
+      "killers": [
+        "modules/work/copy:CloneCopiesATree"
+      ]
+    },
+    {
+      "name": "repair-skips-read-only-folders",
+      "origin": "TESTS-MODULES-WORK-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/work/system/trees.ergo",
+      "from": "-type d ! -perm -0700",
+      "to": "-type d ! -perm -0500",
+      "rule": "DiscardRepairsReadOnlyDirectories: discard of a tree with read-only folders repairs their modes and deletes it, leaving the folder a link points to as it was.",
+      "anchor": {
+        "tests": [
+          "modules/work/copy:DiscardRepairsReadOnlyDirectories"
+        ]
+      },
+      "killers": [
+        "modules/work/copy:DiscardRepairsReadOnlyDirectories"
+      ]
+    },
+    {
+      "name": "repair-chmod-takes-a-gnu-option",
+      "origin": "TESTS-MODULES-WORK-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/work/system/trees.ergo",
+      "from": "chmod u+rwx \\\"$1\\\" >&2",
+      "to": "chmod -R u+rwx \\\"$1\\\" >&2",
+      "rule": "RepairAcceptsBsdChmod: the repair's chmod gets a mode and one absolute path, as BSD chmod accepts.",
+      "anchor": {
+        "tests": [
+          "modules/work/copy:RepairAcceptsBsdChmod"
+        ]
+      },
+      "killers": [
+        "modules/work/copy:RepairAcceptsBsdChmod"
+      ]
+    },
+    {
+      "name": "repair-hides-the-chmod-status",
+      "origin": "TESTS-MODULES-WORK-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/work/system/trees.ergo",
+      "from": "then exit \\\"$status\\\"; fi",
+      "to": "then exit 1; fi",
+      "rule": "RepairReturnsTheChmodFailure: a failed chmod ends the repair with that chmod's status.",
+      "anchor": {
+        "tests": [
+          "modules/work/copy:RepairReturnsTheChmodFailure"
+        ]
+      },
+      "killers": [
+        "modules/work/copy:RepairReturnsTheChmodFailure"
+      ]
+    },
+    {
+      "name": "copy-clone-follows-links",
+      "origin": "TESTS-MODULES-WORK-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/work/copy/copy.ergo",
+      "from": "[]string{\"-a\", from, to}",
+      "to": "[]string{\"-aL\", from, to}",
+      "rule": "CloneStatusEqualsBaseStatus: git's status in a copy clone is the base's, a link kept as a link.",
+      "anchor": {
+        "tests": [
+          "modules/work/copy:CloneStatusEqualsBaseStatus"
+        ]
+      },
+      "killers": [
+        "modules/work/copy:CloneStatusEqualsBaseStatus"
+      ]
+    },
+    {
+      "name": "entries-counts-the-root",
+      "origin": "TESTS-MODULES-WORK-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/work/system/trees.ergo",
+      "from": "find \\\"$1\\\" -mindepth 1",
+      "to": "find \\\"$1\\\" -mindepth 0",
+      "rule": "CloneKeepsLinksAsLinks: Entries of a clone is the files and links under it, the root not counted.",
+      "anchor": {
+        "tests": [
+          "modules/work/copy:CloneKeepsLinksAsLinks"
+        ]
+      },
+      "killers": [
+        "modules/work/copy:CloneKeepsLinksAsLinks"
+      ]
+    },
+    {
+      "name": "place-copies-instead-of-renaming",
+      "origin": "TESTS-MODULES-WORK-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/work/system/trees.ergo",
+      "from": "mv --no-copy -T -- \\\"$1\\\" \\\"$2\\\"",
+      "to": "cp -a -- \\\"$1\\\" \\\"$2\\\"",
+      "rule": "PlacedCheckoutIsWhole: Place renames the staged checkout, so its root keeps its inode and the staging folder holds it no more.",
+      "anchor": {
+        "tests": [
+          "modules/work/copy:PlacedCheckoutIsWhole"
+        ]
+      },
+      "killers": [
+        "modules/work/copy:PlacedCheckoutIsWhole"
+      ]
+    },
+    {
+      "name": "place-skips-the-sync",
+      "origin": "TESTS-MODULES-WORK-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/work/system/trees.ergo",
+      "from": "sync -- \\\"$a\\\" \\\"$b\\\"; fi",
+      "to": "true; fi",
+      "rule": "PlaceSyncsBothFolders: Place syncs the two folders its rename changed.",
+      "anchor": {
+        "tests": [
+          "modules/work/copy:PlaceSyncsBothFolders"
+        ]
+      },
+      "killers": [
+        "modules/work/copy:PlaceSyncsBothFolders"
+      ]
+    },
+    {
+      "name": "test-host-home-is-the-parent",
+      "origin": "TESTS-MODULES-WORK-EACH-KILL-A-ROW-OR-GO",
+      "file": "std/exec/confined.ergo",
+      "from": "out[\"HOME\"] = root",
+      "to": "out[\"HOME\"] = filepath.Dir(root)",
+      "rule": "CommandsRunInTheFolder: a command of exec's test host runs with HOME the case's folder, so git's global configuration stays in it.",
+      "anchor": {
+        "tests": [
+          "modules/work/git:CommandsRunInTheFolder"
+        ]
+      },
+      "killers": [
+        "modules/work/git:CommandsRunInTheFolder"
+      ]
+    },
+    {
+      "name": "copy-refused-loses-the-bytes",
+      "origin": "TESTS-MODULES-WORK-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/work/work/api.ergo",
+      "from": "return CopyRefused{From: from, Bytes: need, Why: strings.Join(why, \"; \")}",
+      "to": "return CopyRefused{From: from, Bytes: -1, Why: strings.Join(why, \"; \")}",
+      "rule": "CopyRefusedSaysTheBytes: new refused for want of a sharing Cloner names the bytes a copy would take.",
+      "anchor": {
+        "tests": [
+          "modules/work/memory:CopyRefusedSaysTheBytes"
+        ]
+      },
+      "killers": [
+        "modules/work/memory:CopyRefusedSaysTheBytes"
+      ]
+    },
+    {
+      "name": "cli-not-same-volume-mistagged",
+      "origin": "TESTS-MODULES-WORK-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/work/work/workcli/cli.ergo",
+      "from": "rpc.Tagged(\"NotSameVolume\", rpc.Encode(failure.E))",
+      "to": "rpc.Tagged(\"CloneFailed\", rpc.Encode(failure.E))",
+      "rule": "NotSameVolumeNamesBoth: the command line prints NotSameVolume under its own tag with both folders.",
+      "anchor": {
+        "tests": [
+          "modules/work/memory:NotSameVolumeNamesBoth"
+        ]
+      },
+      "killers": [
+        "modules/work/memory:NotSameVolumeNamesBoth"
+      ]
+    },
+    {
+      "name": "untrusted-names-no-command",
+      "origin": "TESTS-MODULES-WORK-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/work/work/hooks.ergo",
+      "from": "Untrusted{Digest: Digest(c), Commands: Commands(c)}",
+      "to": "Untrusted{Digest: Digest(c), Commands: []string{}}",
+      "rule": "UntrustedHookSaysTheDigest: an untrusted config's answer names the commands refused with the digest work trust allows.",
+      "anchor": {
+        "tests": [
+          "modules/work/memory:UntrustedHookSaysTheDigest"
+        ]
+      },
+      "killers": [
+        "modules/work/memory:UntrustedHookSaysTheDigest"
+      ]
+    },
+    {
+      "name": "id-mismatch-found-is-the-expected",
+      "origin": "TESTS-MODULES-WORK-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/work/work/remove.ergo",
+      "from": "return IdMismatch{Name: name, Expected: e.Value, Found: here}",
+      "to": "return IdMismatch{Name: name, Expected: e.Value, Found: e.Value}",
+      "rule": "IdMismatchNamesBothIds: rm -expect of another id names the id found, not the one expected twice.",
+      "anchor": {
+        "tests": [
+          "modules/work/memory:IdMismatchNamesBothIds"
+        ]
+      },
+      "killers": [
+        "modules/work/memory:IdMismatchNamesBothIds"
+      ]
+    },
+    {
+      "name": "has-descendants-names-none",
+      "origin": "TESTS-MODULES-WORK-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/work/work/remove.ergo",
+      "from": "return HasDescendants{Name: name, Paths: kids}",
+      "to": "return HasDescendants{Name: name, Paths: []string{}}",
+      "rule": "HasDescendantsNamesThePaths: rm of a workspace another is made on names the other's folder.",
+      "anchor": {
+        "tests": [
+          "modules/work/memory:HasDescendantsNamesThePaths"
+        ]
+      },
+      "killers": [
+        "modules/work/memory:HasDescendantsNamesThePaths"
+      ]
+    },
+    {
+      "name": "cli-locked-mistagged",
+      "origin": "TESTS-MODULES-WORK-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/work/work/workcli/cli.ergo",
+      "from": "rpc.Tagged(\"Locked\", rpc.Encode(failure.E))",
+      "to": "rpc.Tagged(\"Busy\", rpc.Encode(failure.E))",
+      "rule": "LockedNamesTheRegistry: the command line prints Locked under its own tag with the registry's path.",
+      "anchor": {
+        "tests": [
+          "modules/work/memory:LockedNamesTheRegistry"
+        ]
+      },
+      "killers": [
+        "modules/work/memory:LockedNamesTheRegistry"
+      ]
+    },
+    {
+      "name": "failed-hook-loses-its-stderr",
+      "origin": "TESTS-MODULES-WORK-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/work/work/hooks.ergo",
+      "from": "let v Hooked = f",
+      "to": "let v Hooked = HookFailed{..f, Stderr: \"\"}",
+      "rule": "FailedHookIsInCreated: a failed postcreate is in new's answer with the hook, command, status and stderr.",
+      "anchor": {
+        "tests": [
+          "modules/work/memory:FailedHookIsInCreated"
+        ]
+      },
+      "killers": [
+        "modules/work/memory:FailedHookIsInCreated"
+      ]
+    },
+    {
+      "name": "units-merge-skips-the-reparse",
+      "origin": "TESTS-MODULES-WORK-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/work/work/units.ergo",
+      "from": "if !d.Check {",
+      "to": "if true {",
+      "rule": "AMergeThatDoesNotParseIsTheLineMerge: a units merge whose text the language cannot read is the line merge with the conflict Unparsed.",
+      "anchor": {
+        "tests": [
+          "modules/work/memory:AMergeThatDoesNotParseIsTheLineMerge"
+        ]
+      },
+      "killers": [
+        "modules/work/memory:AMergeThatDoesNotParseIsTheLineMerge"
+      ]
+    },
+    {
+      "name": "record-decodes-an-empty-note",
+      "origin": "TESTS-MODULES-WORK-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/work/work/record.ergo",
+      "from": "if note != \"\" {",
+      "to": "if true {",
+      "rule": "RecordNeedsReady: a tip never handed back has no record (NoRecord), not a record read from an empty note.",
+      "anchor": {
+        "tests": [
+          "modules/work/memory:RecordNeedsReady"
+        ]
+      },
+      "killers": [
+        "modules/work/memory:RecordNeedsReady"
+      ]
+    },
+    {
+      "name": "unsupported-says-the-whole-text",
+      "origin": "TESTS-MODULES-WORK-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/work/system/trees.ergo",
+      "from": "return work.Unsupported{Cloner: who, Why: FirstLine(text)}",
+      "to": "return work.Unsupported{Cloner: who, Why: text}",
+      "rule": "UnsupportedSaysOneLine: a cloner's refusal of n files is its first line and the count of the others.",
+      "anchor": {
+        "tests": [
+          "modules/work/system:law:UnsupportedSaysOneLine"
+        ]
+      },
+      "killers": [
+        "modules/work/system:law:UnsupportedSaysOneLine"
       ]
     }
   ]

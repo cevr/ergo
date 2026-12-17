@@ -186,3 +186,183 @@ func Run(e ast.Expr) Outcome {
 	}
 	Ok{V: v}
 }
+
+// evalIntIs reports whether Eval(e) is the int want.
+func evalIntIs(e ast.Expr, want int) bool {
+	match Run(e) {
+	case Ok as o:
+		match o.V {
+		case IntV as v:
+			v.N == want
+		case BoolV:
+			false
+		}
+	case Failed:
+		false
+	}
+}
+
+// evalBoolIs reports whether Eval(e) is the bool want.
+func evalBoolIs(e ast.Expr, want bool) bool {
+	match Run(e) {
+	case Ok as o:
+		match o.V {
+		case BoolV as v:
+			v.B == want
+		case IntV:
+			false
+		}
+	case Failed:
+		false
+	}
+}
+
+// evalFailsKind reports whether Eval(e) fails with the failure kind.
+func evalFailsKind(e ast.Expr, kind string) bool {
+	match Run(e) {
+	case Ok:
+		false
+	case Failed as f:
+		f.Kind == kind
+	}
+}
+
+// evalUnsetIs reports whether Eval(e) fails Unset with the name want.
+func evalUnsetIs(e ast.Expr, want string) bool {
+	let _ = Eval(e) catch {
+	case Unset as u:
+		return u.Name == want
+	case DivByZero, Stuck:
+		return false
+	}
+	false
+}
+
+// Arithmetic: Eval's arithmetic is the host's int arithmetic, for every
+// pair of ints: +, -, *, unary -, / and % (a division by zero fails).
+law Arithmetic(a int, b int) {
+	let x = ast.Num{V: a}
+	let y = ast.Num{V: b}
+	if !evalIntIs(ast.Bin{Op: ast.Add, L: x, R: y}, a+b) {
+		return false
+	}
+	if !evalIntIs(ast.Bin{Op: ast.Sub, L: x, R: y}, a-b) {
+		return false
+	}
+	if !evalIntIs(ast.Bin{Op: ast.Mul, L: x, R: y}, a*b) {
+		return false
+	}
+	if !evalIntIs(ast.Neg{X: x}, -a) {
+		return false
+	}
+	if !evalBoolIs(ast.Bin{Op: ast.Lt, L: x, R: y}, a < b) {
+		return false
+	}
+	if !evalBoolIs(ast.Bin{Op: ast.Eq, L: x, R: y}, a == b) {
+		return false
+	}
+	if b != 0 {
+		if !evalIntIs(ast.Bin{Op: ast.Div, L: x, R: y}, a/b) {
+			return false
+		}
+		if !evalIntIs(ast.Bin{Op: ast.Mod, L: x, R: y}, a%b) {
+			return false
+		}
+	}
+	true
+}
+
+// IntWraps: an int of calc is a 64-bit int, wrapping as the host's does,
+// including the smallest int's negation and its division by -1.
+law IntWraps(k int) {
+	let min = -9223372036854775807 - 1
+	let max = 9223372036854775807
+	let x = ast.Num{V: k}
+	if !evalIntIs(ast.Bin{Op: ast.Add, L: x, R: ast.Num{V: 1}}, k+1) {
+		return false
+	}
+	if !evalIntIs(ast.Bin{Op: ast.Sub, L: x, R: ast.Num{V: 1}}, k-1) {
+		return false
+	}
+	if !evalIntIs(ast.Bin{Op: ast.Mul, L: x, R: ast.Num{V: 2}}, k*2) {
+		return false
+	}
+	if !evalIntIs(ast.Neg{X: x}, -k) {
+		return false
+	}
+	if !evalIntIs(ast.Neg{X: ast.Num{V: min}}, min) {
+		return false
+	}
+	if !evalIntIs(ast.Bin{Op: ast.Add, L: ast.Num{V: max}, R: ast.Num{V: 1}}, min) {
+		return false
+	}
+	if !evalIntIs(ast.Bin{Op: ast.Div, L: ast.Num{V: min}, R: ast.Num{V: -1}}, min) {
+		return false
+	}
+	if !evalIntIs(ast.Bin{Op: ast.Mod, L: ast.Num{V: min}, R: ast.Num{V: -1}}, 0) {
+		return false
+	}
+	true
+}
+
+// ShortCircuits: &&, || and if evaluate only the operands they need.
+law ShortCircuits(cond bool, x int) {
+	let c = ast.BoolLit{V: cond}
+	let boom = ast.Bin{Op: ast.Div, L: ast.Num{V: 1}, R: ast.Num{V: 0}}
+	let value = ast.Num{V: x}
+	if cond {
+		if !evalFailsKind(ast.Bin{Op: ast.And, L: c, R: boom}, "division by zero") {
+			return false
+		}
+		if !evalBoolIs(ast.Bin{Op: ast.Or, L: c, R: boom}, true) {
+			return false
+		}
+		if !evalIntIs(ast.If{Cond: c, Then: value, Else: boom}, x) {
+			return false
+		}
+	} else {
+		if !evalBoolIs(ast.Bin{Op: ast.And, L: c, R: boom}, false) {
+			return false
+		}
+		if !evalFailsKind(ast.Bin{Op: ast.Or, L: c, R: boom}, "division by zero") {
+			return false
+		}
+		if !evalFailsKind(ast.If{Cond: c, Then: value, Else: boom}, "division by zero") {
+			return false
+		}
+	}
+	true
+}
+
+// LetShadows: a let binds its name in its body only, the inner binding
+// hides an outer one, and an unbound variable is Unset with its name.
+law LetShadows(a int, b int) {
+	let nested = ast.Let{
+		Name: "x",
+		Val:  ast.Num{V: a},
+		Body: ast.Let{
+			Name: "x",
+			Val:  ast.Bin{Op: ast.Add, L: ast.Var{Name: "x"}, R: ast.Num{V: b}},
+			Body: ast.Var{Name: "x"},
+		},
+	}
+	if !evalIntIs(nested, a+b) {
+		return false
+	}
+	let outer = ast.Let{Name: "x", Val: ast.Num{V: a}, Body: ast.Let{Name: "y", Val: ast.Num{V: b}, Body: ast.Var{Name: "x"}}}
+	if !evalIntIs(outer, a) {
+		return false
+	}
+	let self = ast.Let{Name: "x", Val: ast.Var{Name: "x"}, Body: ast.Num{V: 1}}
+	if !evalUnsetIs(self, "x") {
+		return false
+	}
+	let wrong = ast.Let{Name: "x", Val: ast.Num{V: a}, Body: ast.Var{Name: "y"}}
+	if !evalUnsetIs(wrong, "y") {
+		return false
+	}
+	if !evalUnsetIs(ast.Var{Name: "missing"}, "missing") {
+		return false
+	}
+	true
+}

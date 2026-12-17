@@ -58,7 +58,7 @@ No em-parity §3 scenario is this program's own: the costs it exercises (an `Ask
 ## Limits found
 
 - **F3** (a rule, not a gap) A type that is a failure and also a variant of the signal union fails when its value ends a function (rows.md, Tail results 3). The checker now reports that at the value, with both spellings (S101); the laws write `let w Signal = WrongCode` first, the value spelling.
-- **F4** A law of an imported operation type is not run against this package's providers, so `memory/tests.ergo` restates the `Devices` laws as properties.
+- **F4** (closed) `ergo test` runs the laws of an imported operation type against this package's providers: `memory` runs the `Devices` laws against `Devices`.
 - **F5** (closed by MU10) The tag reader is an `actor.Feed` source now.
 - **MB2-G1** A fed value has no answer: a driver that must see its effect waits on a beep the source gives after each `send`, then on `State`.
 - **F6** (fixed, fu-mb2) `[]T` had `Append` only, so the laws wrote a `then` helper to join two slices. They now call `slices.Concat`, which never shares an array with its arguments.

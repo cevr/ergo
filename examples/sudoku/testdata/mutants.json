@@ -8,8 +8,14 @@
       "from": "\tfor d in 1..10 {\n\t\tif s.cand[best]",
       "to": "\tfor reverse in 1..10 {\n\t\tlet d = 10 - reverse\n\t\tif s.cand[best]",
       "rule": "FirstChoiceIsLowest observes the search order on generated grids with digits 1 and 9 erased; validity and deterministic repeated solves do not distinguish the order.",
-      "anchor": {"tests": ["examples:sudoku"]},
-      "killers": ["examples:sudoku"]
+      "anchor": {
+        "tests": [
+          "examples:sudoku"
+        ]
+      },
+      "killers": [
+        "examples:sudoku"
+      ]
     },
     {
       "name": "v2-highest-tied-cell-first",
@@ -18,8 +24,14 @@
       "from": "n > 1 && n < fewest",
       "to": "n > 1 && n <= fewest",
       "rule": "FirstChoiceIsLowest requires the lowest tied cell, not only the lowest candidate digit.",
-      "anchor": {"tests": ["examples:sudoku"]},
-      "killers": ["examples:sudoku"]
+      "anchor": {
+        "tests": [
+          "examples:sudoku"
+        ]
+      },
+      "killers": [
+        "examples:sudoku"
+      ]
     },
     {
       "name": "v2-missing-ninth-bit",
@@ -27,9 +39,15 @@
       "file": "examples/sudoku/propagate/solver.ergo",
       "from": "uint16(1022)",
       "to": "uint16(510)",
-      "rule": "Existing SolvesHardPuzzles needs digit 9 and kills a truncated candidate mask.",
-      "anchor": {"tests": ["examples:sudoku"]},
-      "killers": ["examples:sudoku"]
+      "rule": "The recorded case cases/hard (Norvig's, Inkala's and AI Escargot's puzzles) needs digit 9 and kills a truncated candidate mask.",
+      "anchor": {
+        "tests": [
+          "examples:sudoku"
+        ]
+      },
+      "killers": [
+        "examples:sudoku"
+      ]
     },
     {
       "name": "v2-reuse-failed-branch",
@@ -37,9 +55,15 @@
       "file": "examples/sudoku/propagate/solver.ergo",
       "from": "\tfor d in 1..10 {\n\t\tif s.cand[best]&(uint16(1)<<d) != 0 {\n\t\t\tlet mut t = s",
       "to": "\tlet mut t = s\n\tfor d in 1..10 {\n\t\tif s.cand[best]&(uint16(1)<<d) != 0 {",
-      "rule": "Existing SolvesHardPuzzles needs a fresh value snapshot on retry after a contradiction.",
-      "anchor": {"tests": ["examples:sudoku"]},
-      "killers": ["examples:sudoku"]
+      "rule": "The recorded case cases/hard (Norvig's, Inkala's and AI Escargot's puzzles) needs a fresh value snapshot on retry after a contradiction.",
+      "anchor": {
+        "tests": [
+          "examples:sudoku"
+        ]
+      },
+      "killers": [
+        "examples:sudoku"
+      ]
     },
     {
       "name": "v2-formatter-drops-digits",
@@ -48,8 +72,94 @@
       "from": "byte('0' + c)",
       "to": "byte('0' + c - c)",
       "rule": "Existing LineRoundTrip detects an incorrect fragment at any filled cell.",
-      "anchor": {"tests": ["examples:sudoku"]},
-      "killers": ["examples:sudoku"]
+      "anchor": {
+        "tests": [
+          "examples:sudoku"
+        ]
+      },
+      "killers": [
+        "examples:sudoku"
+      ]
+    },
+    {
+      "name": "sudoku-parse-layout-only-rules",
+      "origin": "RULE 12 TESTS-EXAMPLES-SUDOKU-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/sudoku/board/grid.ergo",
+      "from": "strings.ContainsRune(\" \\t\\r\\n|-+\", rune(c))",
+      "to": "strings.ContainsRune(\"|-+\", rune(c))",
+      "rule": "Parse skips spaces, tabs and line feeds between cells as layout, not only the picture's rules (law ParsesLayout).",
+      "anchor": {
+        "tests": [
+          "examples:sudoku"
+        ]
+      },
+      "killers": [
+        "examples/sudoku/board:law:ParsesLayout"
+      ]
+    },
+    {
+      "name": "sudoku-parse-admits-long-lines",
+      "origin": "RULE 12 TESTS-EXAMPLES-SUDOKU-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/sudoku/board/grid.ergo",
+      "from": "if n != 81 {",
+      "to": "if n < 81 {",
+      "rule": "Parse refuses a line of more than 81 cells with its count, never drops the extra cells (law ParseFailures).",
+      "anchor": {
+        "tests": [
+          "examples:sudoku"
+        ]
+      },
+      "killers": [
+        "examples/sudoku/board:law:ParseFailures"
+      ]
+    },
+    {
+      "name": "sudoku-peers-widen-boxes",
+      "origin": "RULE 12 TESTS-EXAMPLES-SUDOKU-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/sudoku/board/rules.ergo",
+      "from": "j%9/3 == i%9/3",
+      "to": "j%9/3 >= i%9/3",
+      "rule": "The peers of a cell are exactly the other cells of its three units (law UnitsAndPeers).",
+      "anchor": {
+        "tests": [
+          "examples:sudoku"
+        ]
+      },
+      "killers": [
+        "examples/sudoku/board:law:UnitsAndPeers"
+      ]
+    },
+    {
+      "name": "sudoku-solves-ignores-givens",
+      "origin": "RULE 12 TESTS-EXAMPLES-SUDOKU-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/sudoku/board/rules.ergo",
+      "from": "v != 0 && s.cells[i] != v",
+      "to": "v != 0 && s.cells[i] != v && v < 0",
+      "rule": "A full consistent grid that changes a given of the puzzle does not solve it (law SolvesNeedsGivens).",
+      "anchor": {
+        "tests": [
+          "examples:sudoku"
+        ]
+      },
+      "killers": [
+        "examples/sudoku/board:law:SolvesNeedsGivens"
+      ]
+    },
+    {
+      "name": "sudoku-puzzle-empties-a-blank-twice",
+      "origin": "RULE 12 TESTS-EXAMPLES-SUDOKU-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/sudoku/board/sample.ergo",
+      "from": "if p.cells[i] != 0 {\n\t\t\tp = p.With(i, 0)",
+      "to": "if p.cells[i] >= 0 {\n\t\t\tp = p.With(i, 0)",
+      "rule": "Puzzle(seed, blanks) empties exactly blanks cells, so the laws draw the blanks they ask for (law SamplesVary).",
+      "anchor": {
+        "tests": [
+          "examples:sudoku"
+        ]
+      },
+      "killers": [
+        "examples/sudoku/board:law:SamplesVary"
+      ]
     }
   ]
 }

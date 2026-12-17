@@ -126,6 +126,17 @@ func At(l List, at int) Item fails NoSuchItem {
 	l.items[at-1]
 }
 
+// OutOfRangeIsNoSuchItem: At is the item numbered at, from 1; a number
+// outside 1 to Count, 0 among them, fails NoSuchItem with that number and
+// the count.
+law OutOfRangeIsNoSuchItem(texts []string, at int) {
+	let it = Of(texts).At(at) catch {
+	case NoSuchItem as n:
+		return (at < 1 || at > texts.Len()) && n.At == at && n.Count == texts.Len()
+	}
+	at >= 1 && at <= texts.Len() && it.Text == texts[at-1]
+}
+
 // Items is the items of l, in order, in a new slice.
 func Items(l List) []Item {
 	let mut out = []Item{}

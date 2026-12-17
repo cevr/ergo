@@ -1,6 +1,7 @@
-// The three story tests of the fetch, restated (conformance/upstream maps
-// each) against an http.InMemoryNetwork that answers with the fixtures.
-// It routes by the URL: the origin and the path.
+// The fixture network the Forecast laws run OpenMeteo under: an
+// http.InMemoryNetwork that answers with the fixtures. It routes by the
+// URL: the origin and the path. The fetch's stories are laws of Fetch
+// (openmeteo.ergo) and the Forecast laws under overTheFixture.
 
 import option
 import weather/weather
@@ -32,44 +33,6 @@ func fixture() OpenMeteo fails http.InvalidClient | http.InvalidLimits {
 			answer(404, "")
 		}
 	})
-}
-
-// down is the forecast over a network that answers every ask with status.
-func down(status int) OpenMeteo fails http.InvalidClient | http.InvalidLimits {
-	try over(func(origin string, r http.Request) http.Response { answer(status, "") })
-}
-
-test FetchGivesTheReport {
-	let r = try Fetch(try fixture(), "90210")
-	assert r == weather.Report{Zip: "90210", Temperature: 72, Description: "Clear sky", Humidity: 45, WindSpeed: 10, Location: "Beverly Hills", Region: "California"}
-}
-
-// failure is the reason Fetch(o, zip) gives no report, or None when it
-// gives one.
-func failure(o OpenMeteo, zip string) option.Option[weather.Why] {
-	let _ = Fetch(o, zip) catch {
-	case weather.NotFound as m:
-		let why weather.Why = m
-		return option.Some{why}
-	case weather.Unavailable as u:
-		let why weather.Why = u
-		return option.Some{why}
-	}
-	option.None
-}
-
-test HTTPFailureFails {
-	let why weather.Why = weather.NotFound{Zip: "invalid"}
-	assert failure(try down(404), "invalid") == option.Some{why}
-}
-
-test NoPlaceIsNotFound {
-	match failure(try fixture(), "00000") {
-	case option.Some[weather.Why] as w:
-		assert weather.Said(w.Value) == "Location not found"
-	case option.None:
-		assert false
-	}
 }
 
 // overTheFixture is the context the Forecast laws run OpenMeteo under: the

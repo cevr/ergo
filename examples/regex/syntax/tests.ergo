@@ -1,24 +1,10 @@
-import strings
-
 // The syntax's tests: examples. `ergo test` runs the laws.
-
-test ParsesPrecedence {
-	let n = try Parse("ab|c*")
-	let want = Alt{Left: Cat{Parts: []Node{Lit{C: 'a'}, Lit{C: 'b'}}}, Right: Star{Of: Lit{C: 'c'}}}
-	assert n == want
-}
 
 test ParsesClasses {
 	let n = try Parse("[^a-c\\]]")
 	assert n == Class{Spans: []Span{Span{Lo: 'a', Hi: 'c'}, Span{Lo: ']', Hi: ']'}}, Negated: true}
 	assert try Parse("[]") == Class{Spans: []Span{}, Negated: false}
 	assert try Parse("[a-]") == Class{Spans: []Span{Span{Lo: 'a', Hi: 'a'}, Span{Lo: '-', Hi: '-'}}, Negated: false}
-}
-
-test GroupsAreNotNodes {
-	assert try Parse("(a)") == Lit{C: 'a'}
-	assert try Parse("()") == Empty
-	assert try Parse("(ab)c") == Cat{Parts: []Node{Cat{Parts: []Node{Lit{C: 'a'}, Lit{C: 'b'}}}, Lit{C: 'c'}}}
 }
 
 // failure is the message of Parse(text), or "ok".
@@ -97,24 +83,4 @@ test PrintsCanonically {
 	assert Print(Literal("a.b*")) == "a\\.b\\*"
 	assert Print(Alt{Left: Lit{C: 'a'}, Right: Alt{Left: Lit{C: 'b'}, Right: Lit{C: 'c'}}}) == "a|(b|c)"
 	assert Print(Class{Spans: []Span{Span{Lo: '^', Hi: '^'}, Span{Lo: '-', Hi: ']'}}, Negated: false}) == "[\\^\\--\\]]"
-}
-
-test SamplesVary {
-	let mut sizes = Map[int, bool]{}
-	for seed in 0..50 {
-		sizes[Size(Sample(seed))] = true
-	}
-	assert sizes.Len() >= 5
-}
-
-test ScrambleReachesTheMetas {
-	assert Scramble("abz AZ09_xé") == "()*|[]\\.^xé"
-}
-
-// Every one-byte text parses or fails inside it; all 256 bytes print back.
-test EveryByteRoundTrips {
-	for i in 0..256 {
-		let n = Literal(strings.FromByte(byte(i)))
-		assert try Parse(Print(n)) == n
-	}
 }

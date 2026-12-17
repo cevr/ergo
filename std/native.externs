@@ -258,6 +258,8 @@ github.com/cevr/ergo/runtime/v1.TermLeave	c	ergo_term_leave
 github.com/cevr/ergo/runtime/v1.TermHostSize	c	ergo_term_size	int	int,int,bool
 github.com/cevr/ergo/runtime/v1.TermDrop	c	ergo_term_drop	int	
 github.com/cevr/ergo/runtime/v1/signal.TermHostPeek	c	ergo_term_peek	int	string,bool,bool,int
+github.com/cevr/ergo/runtime/v1/signal.TermHostPoll	c	ergo_term_poll	int,int64	bool,bool,bool,bool
+github.com/cevr/ergo/runtime/v1/signal.TermHostWake	c	ergo_term_wake		
 github.com/cevr/ergo/runtime/v1/exec.ExecRun	exec	runBody
 github.com/cevr/ergo/runtime/v1/exec.ExecRunIn	exec	runInBody
 github.com/cevr/ergo/runtime/v1/exec.ExecSpawn	exec	spawnBody
@@ -508,6 +510,8 @@ github.com/cevr/ergo/runtime/v1/http.HTTPFetchLocal	http	fetchnativeLocal
 github.com/cevr/ergo/runtime/v1/http.HTTPFetchLocalInto	http	fetchnativeLocalInto
 github.com/cevr/ergo/runtime/v1/http.HTTPFetchRemote	http	fetchRemoteBody
 github.com/cevr/ergo/runtime/v1/http.HTTPFetchRemoteInto	http	fetchRemoteIntoBody
+github.com/cevr/ergo/runtime/v1/http.HTTPServe	http	serveBody
+github.com/cevr/ergo/runtime/v1/http.Exchange	http	exchangeBody
 github.com/cevr/ergo/runtime/v1/signal.SignalNumber	c	ergo_signal_number	int	int
 github.com/cevr/ergo/runtime/v1/signal.SignalWatch	c	ergo_signal_watch	h,[]int	int
 github.com/cevr/ergo/runtime/v1/signal.SignalUnwatch	c	ergo_signal_unwatch	int	
@@ -537,3 +541,37 @@ github.com/cevr/ergo/runtime/v1/sql.SQLCommit	sql	commitBody
 github.com/cevr/ergo/runtime/v1/sql.SQLRollback	sql	rollbackBody
 github.com/cevr/ergo/runtime/v1/rpc.RPCNextID	rpc	nextIDBody
 github.com/cevr/ergo/runtime/v1/rpc.RPCCall	rpc	callBody
+github.com/cevr/ergo/runtime/v1/exec.Pipe	exec	ptynativePipeBody
+github.com/cevr/ergo/runtime/v1/exec.ExecOpenPipe	exec	ptynativeOpenPipe
+github.com/cevr/ergo/runtime/v1/exec.ExecReattachPipe	exec	ptynativeReattachPipe
+syscall.Open	c	ergo_exec_pipe_sys_open	string,int,uint32	int
+syscall.Read	c	ergo_exec_pipe_sys_read	int,[]uint8	int
+syscall.Write	c	ergo_exec_pipe_sys_write	int,[]uint8	int
+github.com/cevr/ergo/runtime/v1.TaskLimitSteps	c	ergo_task_limit_steps	int	
+github.com/cevr/ergo/runtime/v1.PaceReading	c	ergo_alloc_reading		int64
+github.com/cevr/ergo/runtime/v1.PaceGiveBack	c	ergo_alloc_give_back		
+github.com/cevr/ergo/runtime/v1.TasksNewSupervisedSet	supervise	supervisedBody
+# std/actor's Actor is a native handle over compiler/nativert/actor.c
+# (docs/specs/native-backend/actor-rows.md rows 2, 2a, 2d and 3): its
+# cell's last drop releases the actor. start's row takes the machine
+# site's ErgoActorSpec, the first state's two words and decide's
+# environment (none when the site does not restart), which nb2's actor
+# lowering (AR-4) gives it; until then nb2 refuses each by name.
+github.com/cevr/ergo/runtime/v1.Actor	t	actor
+github.com/cevr/ergo/runtime/v1.MachineSupervise	c	ergo_actor_h_start	int,int,int,int	h
+github.com/cevr/ergo/runtime/v1.Actor.Send	c	ergo_actor_h_send	h,T	status:ok/Stopped
+github.com/cevr/ergo/runtime/v1.Actor.Stop	c	ergo_actor_h_stop	h	status:ok/F
+github.com/cevr/ergo/runtime/v1.ActorHalt	c	ergo_actor_h_halt	h	
+github.com/cevr/ergo/runtime/v1/exec.PTY	exec	ptyBody
+github.com/cevr/ergo/runtime/v1/exec.ExecStartWithPTY	exec	ptynativeStartWithPTYBody
+github.com/cevr/ergo/runtime/v1/exec.ExecSpawnWithPTY	exec	ptynativeSpawnWithPTYBody
+github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYStart	c	ergo_exec_spawn_pty	int,string,int64,string	h,int,int
+github.com/cevr/ergo/runtime/v1.FSHostShmRawCreate	c	ergo_shm_create	int	h
+github.com/cevr/ergo/runtime/v1.FSHostShmRaw	t	mapped
+github.com/cevr/ergo/runtime/v1.FSHostShmRaw.Resize	c	ergo_shm_resize	h,int	int
+github.com/cevr/ergo/runtime/v1.FSHostShmRaw.DupFD	c	ergo_shm_fd	h	int
+github.com/cevr/ergo/runtime/v1.FSHostShmRaw.Write	c	ergo_shm_write	h,int,string	int
+github.com/cevr/ergo/runtime/v1.FSHostShmRaw.Close	c	ergo_shm_close	h	
+github.com/cevr/ergo/runtime/v1.FSHostShmCloseFD	c	ergo_net_close	int	int
+github.com/cevr/ergo/runtime/v1.FSHostShm	fs	shmBody
+github.com/cevr/ergo/runtime/v1.FSHostShmCreate	fs	shmCreateHost

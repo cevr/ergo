@@ -7,6 +7,7 @@ import domain-search/server
 import gen
 import http
 import json
+import option
 import rpc
 import sync
 import testing
@@ -126,12 +127,7 @@ func carryOverHttpServer(reg domains.Registry, req domainsapi.Request) domainsap
 	}
 }
 
-// ExploreRegistryTransports: drawn SearchDomains call sequences through the
-// direct hub, generated RPC Wire, and HTTP server agree step-for-step with the
-// pure registry fold in both wire Outcome and committed server state.
-law ExploreRegistryTransports(seed int) {
-	let s = (seed%50 + 50) % 50
-	let cfg = gen.Config{Seed: uint64(s + 1), Cases: 5, Shrinks: 0, MaxDraws: 512, MaxRejected: 10}
+func exploreWithin(run func(e testing.ApiExploration[int, domainsapi.Request, domainsapi.Outcome]) bool needs gen.Draws) bool fails testing.Refused needs gen.Draws {
 	let blocked = "blocked"
 	let model = testing.ApiModel[int, domainsapi.Request, domainsapi.Outcome]{
 		Start: 0,
@@ -143,47 +139,56 @@ law ExploreRegistryTransports(seed int) {
 			registryFold(blocked, cur, req)
 		},
 	}
-	let outcome = gen.Check(cfg, func() bool fails gen.Rejected needs gen.Draws {
-		let hubReg = NewTrackedRegistry(blocked)
-		let rpcReg = NewTrackedRegistry(blocked)
-		let httpReg = NewTrackedRegistry(blocked)
-		let runners = []testing.TransportRunner[domainsapi.Request, domainsapi.Outcome, int]{
-			testing.TransportRunner[domainsapi.Request, domainsapi.Outcome, int]{
-				Name:  "hub",
-				Carry: func(c domainsapi.Request) domainsapi.Outcome fails testing.Refused {
-					with context { domains.Registry: hubReg } { domainsapi.Call(c) }
-				},
-				Snap: func() int { Committed(hubReg) },
+	let hubReg = NewTrackedRegistry(blocked)
+	let rpcReg = NewTrackedRegistry(blocked)
+	let httpReg = NewTrackedRegistry(blocked)
+	let runners = []testing.TransportRunner[domainsapi.Request, domainsapi.Outcome, int]{
+		testing.TransportRunner[domainsapi.Request, domainsapi.Outcome, int]{
+			Name:  "hub",
+			Carry: func(c domainsapi.Request) domainsapi.Outcome fails testing.Refused {
+				with context { domains.Registry: hubReg } { domainsapi.Call(c) }
 			},
-			testing.TransportRunner[domainsapi.Request, domainsapi.Outcome, int]{
-				Name:  "rpc",
-				Carry: func(c domainsapi.Request) domainsapi.Outcome fails testing.Refused {
-					try testing.CarryTransport(domainsrpc.Wire, c, func(r domainsapi.Request) domainsapi.Outcome {
-						with context { domains.Registry: rpcReg } { domainsapi.Call(r) }
-					})
-				},
-				Snap: func() int { Committed(rpcReg) },
+			Snap: func() int { Committed(hubReg) },
+		},
+		testing.TransportRunner[domainsapi.Request, domainsapi.Outcome, int]{
+			Name:  "rpc",
+			Carry: func(c domainsapi.Request) domainsapi.Outcome fails testing.Refused {
+				try testing.CarryTransport(domainsrpc.Wire, c, func(r domainsapi.Request) domainsapi.Outcome {
+					with context { domains.Registry: rpcReg } { domainsapi.Call(r) }
+				})
 			},
-			testing.TransportRunner[domainsapi.Request, domainsapi.Outcome, int]{
-				Name:  "http-rpc",
-				Carry: func(c domainsapi.Request) domainsapi.Outcome fails testing.Refused {
-					try carryOverHttpServer(httpReg, c)
-				},
-				Snap: func() int { Committed(httpReg) },
+			Snap: func() int { Committed(rpcReg) },
+		},
+		testing.TransportRunner[domainsapi.Request, domainsapi.Outcome, int]{
+			Name:  "http-rpc",
+			Carry: func(c domainsapi.Request) domainsapi.Outcome fails testing.Refused {
+				try carryOverHttpServer(httpReg, c)
 			},
-		}
-		testing.ExploreTransports(model, runners, 6) catch {
-		case testing.TransportDiverged[domainsapi.Request, int], testing.Refused:
-			return false
-		}
-		true
-	})
-	match outcome {
-	case gen.Held:
-		true
-	case gen.Refuted, gen.GaveUp:
-		false
+			Snap: func() int { Committed(httpReg) },
+		},
 	}
+	run(testing.ApiExploration[int, domainsapi.Request, domainsapi.Outcome]{Model: model, Runners: runners})
+}
+
+func exploreWireOut(o domainsapi.Outcome) string { json.Encode(json.Codec[domainsapi.Outcome]{MaxBytes: 0, MaxDepth: 0}, o) }
+
+func exploreWireReq(c domainsapi.Request) string { json.Encode(json.Codec[domainsapi.Request]{MaxBytes: 0, MaxDepth: 0}, c) }
+
+// ExploreRegistryTransports: drawn SearchDomains call sequences through the
+// direct hub, generated RPC Wire, and HTTP server agree step-for-step with the
+// pure registry fold in both wire Outcome and committed server state; a
+// divergence is printed as its shrunk calls replayed on the transport.
+law ExploreRegistryTransports(seed int) {
+	let s = (seed%50 + 50) % 50
+	let cfg = gen.Config{..gen.Defaults(), Seed: uint64(s + 1), Cases: 5, MaxDraws: 512, MaxRejected: 10}
+	let d = testing.FirstTransportDivergence(exploreWithin, 6, cfg, exploreWireOut, "domainsapi.Request", exploreWireReq, func(n int) string { "\(n)" })
+	match d {
+	case option.Some[string] as t:
+		assert t.Value == ""
+	case option.None:
+	}
+	assert d == option.None
+	true
 }
 
 func drawWireRegistryRequest() domainsapi.Request needs gen.Draws {
@@ -209,7 +214,7 @@ func drawWireRegistryRequest() domainsapi.Request needs gen.Draws {
 // refuse undeclared union tags.
 law GeneratedClientWireRoundTrips(seed int) {
 	let s = (seed%50 + 50) % 50
-	let cfg = gen.Config{Seed: uint64(s + 1), Cases: 3, Shrinks: 0, MaxDraws: 512, MaxRejected: 10}
+	let cfg = gen.Config{..gen.Defaults(), Seed: uint64(s + 1), Cases: 3, MaxDraws: 512, MaxRejected: 10}
 	let outcome = gen.Check(cfg, func() bool fails gen.Rejected needs gen.Draws {
 		let req = drawWireRegistryRequest()
 		let (_, out) = registryFold("blocked", 0, req)

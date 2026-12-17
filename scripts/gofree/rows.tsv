@@ -1,0 +1,33 @@
+# scripts/gofree/rows.tsv: the Self-hosted CLI rows run by rows.sh in a
+# Go-free environment (env -i, coreutils-only PATH).
+#
+# NAME <TAB> UNIT <TAB> FIXTURE <TAB> ARGS
+# UNIT is '-' for a row that must pass; otherwise it names the unit that
+# tracks why the row is pending.
+check	-	scripts/gofree/testdata/hello	check
+fmt-check	-	scripts/gofree/testdata/hello	fmt --check
+fix	-	scripts/gofree/testdata/hello	fix --check
+lint	-	scripts/gofree/testdata/hello	lint
+build	-	scripts/gofree/testdata/console	build
+run	-	scripts/gofree/testdata/console	run
+build-debug	-	scripts/gofree/testdata/console	build --debug
+build-release	-	scripts/gofree/testdata/console	build --release
+test	-	scripts/gofree/testdata/counter	test
+verify-hygiene	-	-	verify hygiene --root $gf_root
+version	-	-	version
+graph	-	scripts/gofree/testdata/hello	graph export
+inspect	-	scripts/gofree/testdata/hello	inspect api
+code	-	scripts/gofree/testdata/hello	code describe
+mutants	-	scripts/gofree/testdata/counter	mutants --list
+gen	-	scripts/gofree/testdata/hello	gen api api.Hello
+diagnostics	-	scripts/gofree/testdata/hello	diagnostics
+task	-	scripts/gofree/testdata/hello	task --list
+dev	-	scripts/gofree/testdata/hello	dev --idle 1ms
+lib	-	scripts/gofree/testdata/hello	lib -o out
+fmt-next	-	scripts/gofree/testdata/hello	fmt-next --check
+get	-	-	get --help
+bind	-	-	bind --help
+budget	-	-	budget --help
+work	SELFHOST-WORK-RUNS-THE-WORK-PROGRAM	-	work list
+conform	SELFHOST-CONFORM-JUDGES-A-TRACE-P1	scripts/gofree/testdata/hello	conform
+tsmap	SELFHOST-TSMAP-MAPS-A-TS-PROJECT-P2	scripts/gofree/testdata/hello	tsmap

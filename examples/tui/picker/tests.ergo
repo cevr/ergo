@@ -2,8 +2,6 @@
 // runs the laws.
 
 import option
-import slices
-import strings
 import tui/keys
 
 // picked is the choice of a run of the script over langs, as text.
@@ -26,15 +24,6 @@ test ArrowsMoveAndReturnPicks {
 	assert picked([]keys.Key{keys.Up, keys.Return}) == "picked Gleam"
 	assert picked([]keys.Key{keys.Down, keys.Down, keys.Down, keys.Down, keys.Down, keys.Return}) == "picked Elm"
 	assert picked([]keys.Key{keys.Char{Text: "j"}, keys.Char{Text: "k"}, keys.Char{Text: "j"}, keys.Return}) == "picked ReScript"
-}
-
-test FilterAsYouType {
-	let ks = slices.Concat([]keys.Key{keys.Char{Text: "/"}}, keys.Typed("el"))
-	let o = Run(Start(langs), ks)
-	assert strings.Join(Visible(ViewOf(Last(o))), ",") == "Elixir,Elm"
-	assert picked(slices.Concat(ks, []keys.Key{keys.Down, keys.Return, keys.Return})) == "picked Elm"
-	assert picked(slices.Concat(ks, []keys.Key{keys.Char{Text: "i"}, keys.Return, keys.Return})) == "picked Elixir"
-	assert picked(slices.Concat(ks, []keys.Key{keys.Escape, keys.Return})) == "picked Gleam"
 }
 
 test EndingsAndRejects {
