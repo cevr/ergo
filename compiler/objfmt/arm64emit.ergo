@@ -226,11 +226,13 @@ func CountStep(a mut Arm64Asm, off int, trap uint32) {
 	a.Call(trap)
 }
 
-// a64TsdHead loads the TSD slot byte offset named by sym into x16 as
-// the running thread's block address: mrs x16, TPIDRRO_EL0 (Go's
-// load_g prefix on darwin/arm64); and x16, x16, #-8; the offset global
-// through its ADRP+ADD pair into x17, loaded, added into x16. Only
-// x16 and x17 are touched, the encoder's own scratch pair.
+// a64TsdHead loads the fixed TSD slot byte offset named by sym into
+// x16, dereferences that slot to the running thread's ErgoThreadBlock
+// address (Go's load_g on darwin/arm64: mrs x16, TPIDRRO_EL0; and x16,
+// x16, #-8; the offset global through its ADRP+ADD pair into x17,
+// loaded, added into x16; then ldr x16, [x16], the block pointer the
+// slot holds). Only x16 and x17 are touched, the encoder's own scratch
+// pair.
 func a64TsdHead(a mut Arm64Asm, op string, sym uint32) {
 	a.Code.U32(uint32(0xD53BD060) | uint32(A64X16))
 	a.Code.U32(uint32(0x927DF210))
@@ -240,6 +242,7 @@ func a64TsdHead(a mut Arm64Asm, op string, sym uint32) {
 	a.a64Put(a64Imm(A64AddImm, A64X17, A64X17, 0, 0))
 	a.a64Put(a64Imm(A64LdrOff, A64X17, A64X17, 0, 3))
 	a.a64Put(a64I(A64AddReg, A64X16, A64X16, A64X17))
+	a.a64Put(a64Imm(A64LdrOff, A64X16, A64X16, 0, 3))
 }
 
 // LoadThreadTSD is the darwin/arm64 LoadThread: a64TsdHead, then
