@@ -492,6 +492,42 @@
       "killers": [
         "std/fs:law:linker.PlantMakesALink"
       ]
+    },
+    {
+      "name": "fs-host-writedurable-uses-plain-how",
+      "origin": "wf10 STD-FS-HOST-AND-ROOT-DURABLE-ROWS r1",
+      "file": "std/fs/hostdurable.ergo",
+      "decl": "hostdurableWriteDurableAt",
+      "from": "\ttry errnoFails(path, o.write(p, text, 0, 3))",
+      "to": "\ttry errnoFails(path, o.write(p, text, 0, 0))",
+      "rule": "WriteDurable writes the whole file and syncs its parent directory with rawWriteFile how 3, never the plain write how 0: a parent directory that allows writing but not reading (mode 0300) refuses the sync as Denied, where a plain write would return ok. (law hostdurableAgreement.DurableAgreesWithGo.)",
+      "killers": [
+        "std/fs:law:hostdurableAgreement.DurableAgreesWithGo"
+      ]
+    },
+    {
+      "name": "fs-host-syncdata-uses-full-sync",
+      "origin": "wf10 STD-FS-HOST-AND-ROOT-DURABLE-ROWS r1",
+      "file": "std/fs/hostdurable.ergo",
+      "decl": "hostdurableFileSync",
+      "from": "\tlet how = if dataOnly { 5 } else { 4 }",
+      "to": "\tlet how = if dataOnly { 4 } else { 4 }",
+      "rule": "SyncData asks rawFileOp how 5 (fdatasync) and Sync asks how 4 (fsync); the agreement law's checking wrapper refuses any other how. (law hostdurableAgreement.DurableAgreesWithGo.)",
+      "killers": [
+        "std/fs:law:hostdurableAgreement.DurableAgreesWithGo"
+      ]
+    },
+    {
+      "name": "fs-root-durable-syncdir-dot-opens-parent",
+      "origin": "wf10 STD-FS-HOST-AND-ROOT-DURABLE-ROWS r1",
+      "file": "std/fs/hostdurable.ergo",
+      "decl": "hostdurableRootSyncDir",
+      "from": "\tlet (_, e, reason) = o.rootWrite(root, path, \"\", 0, 7)",
+      "to": "\tlet (_, e, reason) = o.rootWrite(root, if path == \".\" { \"..\" } else { path }, \"\", 0, 7)",
+      "rule": "RootDurable SyncDir of \".\" syncs the root's own directory descriptor through rawRootWrite how 7, never by stepping to its parent: opening \"..\" escapes the root. (law hostdurableAgreement.DurableAgreesWithGo.)",
+      "killers": [
+        "std/fs:law:hostdurableAgreement.DurableAgreesWithGo"
+      ]
     }
   ]
 }

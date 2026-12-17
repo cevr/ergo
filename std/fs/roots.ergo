@@ -174,7 +174,7 @@ func checkRootAgreement() rootVerdict fails NotFound | Denied | Failed | Escapes
 			"open \(g.Name())"
 		})
 		if dir == "gone" && oe == 0 {
-			try Remove(h, dir)
+			try h.Remove(dir)
 			viaGo = viaGo + "\n" + rootOutcome(func() string fails NotFound | Denied | Failed | Escapes { strings.Join(try sub.ReadDir("."), ",") })
 			viaBody = viaBody + "\n" + rootOutcome(func() string fails NotFound | Denied | Failed | Escapes { strings.Join(try rootReadDir(sub, "."), ",") })
 		}
@@ -239,9 +239,9 @@ func checkRootAgreement() rootVerdict fails NotFound | Denied | Failed | Escapes
 func treeText(h Host, dir string, rel string) string fails NotFound | Denied | Failed {
 	let mut text = ""
 	let at = if rel == "" { dir } else { dir + "/" + rel }
-	for name in try ReadDir(h, at) {
+	for name in try h.ReadDir(at) {
 		let p = if rel == "" { name } else { rel + "/" + name }
-		let info = try Lstat(h, dir+"/"+p)
+		let info = try h.Lstat(dir + "/" + p)
 		if info.Dir {
 			text = text + " " + p + "/" + try treeText(h, dir, p)
 		} else {

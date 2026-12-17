@@ -231,6 +231,7 @@ github.com/cevr/ergo/runtime/v1.IOHostLine	go:internal/selfhostcheck.TestNativeH
 github.com/cevr/ergo/runtime/v1.IOStdinIsTerminal	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_io_stdin_is_terminal
 github.com/cevr/ergo/runtime/v1.IOIsTerminal	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_io_is_terminal
 github.com/cevr/ergo/runtime/v1.FSHostWriteFile	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_fs_write_file
+github.com/cevr/ergo/runtime/v1.FSHostFileOp	fs.DurableAgreesWithGo	ergo_fs_file_op
 github.com/cevr/ergo/runtime/v1.FSHostMkdir	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_fs_mkdir
 github.com/cevr/ergo/runtime/v1.FSHostChmod	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_fs_chmod
 github.com/cevr/ergo/runtime/v1.FSHostRename	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_fs_rename
@@ -369,6 +370,7 @@ github.com/cevr/ergo/runtime/v1.FSHostRootStat	fs.RootAgreesWithGo	ergo_root_sta
 github.com/cevr/ergo/runtime/v1.FSHostRootRemove	fs.RootAgreesWithGo	ergo_root_remove
 github.com/cevr/ergo/runtime/v1.FSHostRootRemoveAll	fs.RootAgreesWithGo	ergo_root_remove_all
 github.com/cevr/ergo/runtime/v1.FSHostRootOpenRoot	fs.RootAgreesWithGo	ergo_root_open_root
+github.com/cevr/ergo/runtime/v1.FSHostRootWrite	fs.DurableAgreesWithGo	ergo_root_write
 github.com/cevr/ergo/runtime/v1.Queue.Values	queue.ValuesBodyAgreesWithGo
 github.com/cevr/ergo/runtime/v1/digest.Sha512Sum	sha512.SumAgreesWithGo
 github.com/cevr/ergo/runtime/v1/digest.HmacSHA256	hmac.HmacAgreesWithGo
