@@ -9,6 +9,8 @@
    silicon under the Makefile's Darwin free flags (macOS 14.4 floor). */
 #if defined(__APPLE__)
 #include "ergo_os.h"
+#include "ergo_unwind.h"
+#include "sched.h"
 
 #include <fcntl.h>
 #include <signal.h>
@@ -63,30 +65,28 @@ ErgoStr ergo_rand_bytes(int64_t n);
 int64_t ergo_signal_number(int64_t code);
 int64_t ergo_signal_watch(void *q, const int64_t *kinds, int64_t n, int64_t cap);
 void ergo_signal_unwatch(int64_t id);
+void ergo_darwin_limit_steps(int64_t n);
+
+#define OUT_LIT(s) ((void)ergo_write(2, (const uint8_t *)(s), (int64_t)(sizeof(s) - 1u)))
 
 /* No scheduler is linked here. Mach-O's linker refuses an undefined weak
    reference (ELF's resolves it to 0), so the scheduler routines that
    ergo_queue.c, ergo_std.c, ergo_task.c and ergo_os_darwin.c name weakly
    are given here as a program with no scheduler answers them: no running
    fiber, no reactor read; the rest are never reached off a fiber. */
-typedef struct ErgoIoResultT {
-    int64_t res;
-    uint32_t status;
-    uint32_t _pad;
-} ErgoIoResultT;
 __attribute__((weak)) struct ErgoFiber *ergo_fiber_current(void) { return NULL; }
 __attribute__((weak)) struct ErgoFiber *ergo_fiber_self(void) { return NULL; }
-__attribute__((weak)) ErgoIoResultT ergo_io_read(int32_t fd, void *buf, uint32_t len, int64_t off) {
+__attribute__((weak)) ErgoIoResult ergo_io_read(int32_t fd, void *buf, uint32_t len, int64_t off) {
     (void)fd;
     (void)buf;
     (void)len;
     (void)off;
-    ErgoIoResultT r = {0, 2u /* ERGO_IO_UNSUPPORTED */, 0u};
+    ErgoIoResult r = {0, 2u /* ERGO_IO_UNSUPPORTED */, 0u};
     return r;
 }
-__attribute__((weak)) ErgoIoResultT ergo_sleep(uint64_t ns) {
+__attribute__((weak)) ErgoIoResult ergo_sleep(uint64_t ns) {
     (void)ns;
-    ErgoIoResultT r = {0, 2u, 0u};
+    ErgoIoResult r = {0, 2u, 0u};
     return r;
 }
 __attribute__((weak)) void ergo_park(void) { ergo_os_abort(); }
@@ -97,9 +97,107 @@ __attribute__((weak)) void ergo_wake(struct ErgoFiber *f) {
 __attribute__((weak)) void ergo_task_fiber_main(void *arg) { (void)arg; }
 __attribute__((weak)) void ergo_set_fiber_main(void *arg) { (void)arg; }
 
-static int g_failures = 0;
+/* test-darwin-os links ergo_os_darwin.c and ergo_task.c without
+   ergo_stack.c or ergo_unwind.c; trap immediately if any unlinked
+   stack-overflow or unwind/defect routine is ever reached here. */
+__attribute__((weak)) _Noreturn void ergo_stack_overflow(void) {
+    OUT_LIT("ergo_os_darwin_test: unlinked ergo_stack_overflow called\n");
+    abort();
+}
+__attribute__((weak)) int ergo_unwind_set(ErgoUnwindFrame *frame) {
+    (void)frame;
+    OUT_LIT("ergo_os_darwin_test: unlinked ergo_unwind_set called\n");
+    abort();
+}
+__attribute__((weak)) _Noreturn void ergo_unwind_jump(ErgoUnwindFrame *frame) {
+    (void)frame;
+    OUT_LIT("ergo_os_darwin_test: unlinked ergo_unwind_jump called\n");
+    abort();
+}
+__attribute__((weak)) void ergo_unwind_walk(const ErgoUnwindFrame *boundary,
+                                            uintptr_t start_fp,
+                                            uintptr_t start_pc,
+                                            ErgoUnwindCleanup *cleanups,
+                                            int64_t *cleanup_len,
+                                            ErgoDefectCell **first_defect) {
+    (void)boundary;
+    (void)start_fp;
+    (void)start_pc;
+    (void)cleanups;
+    (void)cleanup_len;
+    (void)first_defect;
+    OUT_LIT("ergo_os_darwin_test: unlinked ergo_unwind_walk called\n");
+    abort();
+}
+__attribute__((weak)) ErgoDefectCell *ergo_defect_cell_create(const void *msg, int64_t msg_len,
+                                                               const void *site, int64_t site_len,
+                                                               const void *task_site, int64_t task_site_len,
+                                                               int64_t in_action) {
+    (void)msg;
+    (void)msg_len;
+    (void)site;
+    (void)site_len;
+    (void)task_site;
+    (void)task_site_len;
+    (void)in_action;
+    OUT_LIT("ergo_os_darwin_test: unlinked ergo_defect_cell_create called\n");
+    abort();
+}
+__attribute__((weak)) ErgoDefectCell *ergo_defect_cell_dup(ErgoDefectCell *cell) {
+    (void)cell;
+    OUT_LIT("ergo_os_darwin_test: unlinked ergo_defect_cell_dup called\n");
+    abort();
+}
+__attribute__((weak)) void ergo_defect_cell_drop(ErgoDefectCell *cell) {
+    (void)cell;
+    OUT_LIT("ergo_os_darwin_test: unlinked ergo_defect_cell_drop called\n");
+    abort();
+}
+__attribute__((weak)) int ergo_defect_cell_set_payload(ErgoDefectCell *cell,
+                                                       const ErgoTypeDesc *desc,
+                                                       const void *payload,
+                                                       const void *type_key,
+                                                       int64_t type_key_len) {
+    (void)cell;
+    (void)desc;
+    (void)payload;
+    (void)type_key;
+    (void)type_key_len;
+    OUT_LIT("ergo_os_darwin_test: unlinked ergo_defect_cell_set_payload called\n");
+    abort();
+}
+__attribute__((weak)) int ergo_defect_cell_has_type(const ErgoDefectCell *cell,
+                                                    const ErgoTypeDesc *desc,
+                                                    const void *type_key,
+                                                    int64_t type_key_len) {
+    (void)cell;
+    (void)desc;
+    (void)type_key;
+    (void)type_key_len;
+    OUT_LIT("ergo_os_darwin_test: unlinked ergo_defect_cell_has_type called\n");
+    abort();
+}
+__attribute__((weak)) int ergo_defect_cell_as_type(const ErgoDefectCell *cell,
+                                                   const ErgoTypeDesc *desc,
+                                                   const void *type_key,
+                                                   int64_t type_key_len,
+                                                   void *out) {
+    (void)cell;
+    (void)desc;
+    (void)type_key;
+    (void)type_key_len;
+    (void)out;
+    OUT_LIT("ergo_os_darwin_test: unlinked ergo_defect_cell_as_type called\n");
+    abort();
+}
+__attribute__((weak)) void ergo_defect_cell_record(ErgoDefectCell **first, ErgoDefectCell *raised) {
+    (void)first;
+    (void)raised;
+    OUT_LIT("ergo_os_darwin_test: unlinked ergo_defect_cell_record called\n");
+    abort();
+}
 
-#define OUT_LIT(s) ((void)ergo_write(2, (const uint8_t *)(s), (int64_t)(sizeof(s) - 1u)))
+static int g_failures = 0;
 
 static void out_u64(uint64_t v) {
     uint8_t buf[20];
@@ -355,6 +453,39 @@ static void law_signal_watch(void) {
     ergo_handle_drop(q3);
 }
 
+typedef struct DarwinLimitStepsArg {
+    int64_t budget;
+    uint64_t ticks;
+    uint32_t status;
+    uint64_t limit;
+} DarwinLimitStepsArg;
+
+static void limit_steps_worker(void *arg) {
+    DarwinLimitStepsArg *a = (DarwinLimitStepsArg *)arg;
+    ergo_darwin_limit_steps(a->budget);
+    while (a->ticks < 1000u) {
+        ergo_step();
+        a->ticks++;
+    }
+}
+
+static void limit_steps_main(void *arg) {
+    DarwinLimitStepsArg *a = (DarwinLimitStepsArg *)arg;
+    ErgoFiber *f = ergo_spawn(limit_steps_worker, a);
+    ErgoFiberResult r = ergo_join(f);
+    a->status = r.status;
+    a->limit = r.limit;
+}
+
+static void law_limit_steps(void) {
+    DarwinLimitStepsArg a = {10, 0u, 0u, 0u};
+    ErgoSchedConfig cfg;
+    __builtin_memset(&cfg, 0, sizeof cfg);
+    cfg.workers = 1u;
+    int rc = ergo_sched_run(&cfg, limit_steps_main, &a, NULL);
+    LAW("LimitStepsEndsOverSteps", 0, rc == 0 && a.status == ERGO_FIBER_OVER_STEPS && a.ticks == 10u && a.limit == 10u);
+}
+
 int main(int argc, char **argv) {
     (void)argc;
     const char *argv0 = argv[0];
@@ -368,6 +499,7 @@ int main(int argc, char **argv) {
     law_term();
     law_signal_number();
     law_signal_watch();
+    law_limit_steps();
     if (g_failures != 0) {
         OUT_LIT("ergo_os_darwin_test: ");
         out_u64((uint64_t)g_failures);
