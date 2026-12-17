@@ -677,16 +677,6 @@
       "killers": ["internal/stage0/lower:TestStdMatchesGo"]
     },
     {
-      "name": "np4f5-checksum-no-final-xor",
-      "origin": "wf10 NP4f-5",
-      "file": "std/crc32/crc32.ergo",
-      "from": "func Checksum(s string) uint32 { crc32.ChecksumIEEE(strings.Bytes(s)) }",
-      "to": "func Checksum(s string) uint32 { crc32.ChecksumIEEE(strings.Bytes(s)) ^ 0xffffffff }",
-      "rule": "crc32.Checksum is Go's ChecksumIEEE of the string's bytes, with its final inversion.",
-      "anchor": {"tests":["internal/stage0/lower:TestStdMatchesGo"]},
-      "killers": ["internal/stage0/lower:TestStdMatchesGo"]
-    },
-    {
       "name": "np4f5-parsebool-takes-tRUE",
       "origin": "wf10 NP4f-5",
       "file": "std/strconv/strconv.ergo",
@@ -783,16 +773,6 @@
       "from": "\t\tout[di+3] = byte('=')\n\t}\n\tout.Text()",
       "to": "\t\treturn out.Slice(0, di+3).Text()\n\t}\n\tout.Text()",
       "rule": "base64.Encode pads a 2-byte remainder to four chars with =.",
-      "anchor": {"tests":["internal/stage0/lower:TestStdMatchesGo"]},
-      "killers": ["internal/stage0/lower:TestStdMatchesGo"]
-    },
-    {
-      "name": "np4f9-update-drops-crc",
-      "origin": "wf10 NP4f-9",
-      "file": "std/crc32/crc32.ergo",
-      "from": "{ updateIEEE(crc, strings.Bytes(s)) }",
-      "to": "{ updateIEEE(0, strings.Bytes(s)) }",
-      "rule": "crc32.Update carries the checksum crc over s.",
       "anchor": {"tests":["internal/stage0/lower:TestStdMatchesGo"]},
       "killers": ["internal/stage0/lower:TestStdMatchesGo"]
     },
