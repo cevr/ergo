@@ -80,13 +80,7 @@ func RunVerifyExec(args []string, workDir string, environ []string, exe string) 
 			return runVerifyCases(args[1:args.Len()], workDir, environ, exe, "", MutantBound{Memory: uint64(0), DeadlineSecs: 0})
 		}
 		if first == "conform" {
-			let rest = args[1:args.Len()]
-			if isSingleHelpArg(rest) {
-				io.Stdout.Print(VerifyHelp())
-				return 0
-			}
-			io.Stderr.Eprintln("ergo verify " + first + ": subcommand requires the host verification harness")
-			return 2
+			return RunConform(args[1:args.Len()], workDir, environ, Tooling{..MemoryTooling("process:conform"), Self: HostSelf{..NoHostSelf(), Exe: exe}})
 		}
 	}
 	let opts = ParseVerifyOptions(args) catch {
