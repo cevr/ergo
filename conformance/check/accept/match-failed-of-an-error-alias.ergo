@@ -1,0 +1,18 @@
+// A union alias names a row (rows.md, Error rows 1), so task.Failed[Fault]
+// is the variant task.Exit[int, Late | Lost] holds.
+import task
+
+type Lost {}
+type Late {}
+type Fault = Lost | Late
+
+func outcome(t own task.Task[int, Fault]) string {
+	match task.ExitOf(t) {
+	case task.Done[int]:
+		"done"
+	case task.Failed[Fault]:
+		"failed"
+	case task.Defected, task.Stopped:
+		"other"
+	}
+}
