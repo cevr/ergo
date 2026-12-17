@@ -219,13 +219,8 @@
       "from": "\ttree[path] = d.next\n\tblocks[d.next] = t\n",
       "to": "\tlet block = maps.GetOr(tree, path, d.next)\n\ttree[path] = block\n\tblocks[block] = t\n",
       "rule": "A clone shares no writable block after a write (the model's hard link: a write into a block another tree holds): memory's WritesStayPrivate, CloneOfCloneEqualsBase.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:WritesStayPrivate"
       ]
     },
     {
@@ -290,13 +285,8 @@
       "from": "\t\tif heldElsewhere(d, root, block) {\n",
       "to": "\t\tif false {\n",
       "rule": "Usage reports shared bytes as shared, not exclusive: memory's UsageSplitsTheBlocks and work.Cloner.FreshCloneSharesItsBlocks.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:UsageSplitsTheBlocks"
       ]
     },
     {
@@ -993,13 +983,8 @@
       "from": "tombs.Append(work.Tomb{Id: r.Id, Since: at})",
       "to": "tombs",
       "rule": "A buried record's id is a tomb: Registry.BuryKeepsTheId on memory.Registry.",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/memory:law:BuriedAppendsTombWithRecordId"
       ]
     },
     {
