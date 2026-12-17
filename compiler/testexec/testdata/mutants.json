@@ -232,6 +232,16 @@
       "to": "let mut r = eval.NewGenStream(uint64(1), c.Name, uint64(0))",
       "rule": "A machine law's generated runs draw from the run's seed and the law's name, as stage 0's do, so --seed N draws what stage 0 draws at N.",
       "killers": ["compiler/testexec:law:MachineLawsPastTheBudgetRunTraces"]
+    },
+    {
+      "name": "testexec-root-not-the-tested-package",
+      "origin": "wf10 EVAL-FORMAT-ARGUMENT-PRINTS-PRIVATE-FIELDS-AND-QUALIFIERS-AS-STAGE0 r1",
+      "file": "compiler/testexec/evaluate.ergo",
+      "decl": "EvaluatePackage",
+      "from": "prog.RootPkg = pkgIdx",
+      "to": "let _ = pkgIdx",
+      "rule": "The package an evaluation tests is the root eval's printers qualify against: its own types print bare and another package's qualified, as stage 0's Package.Qualified does.",
+      "killers": ["compiler/testexec:law:TestedPackageTypesPrintBare"]
     }
   ]
 }
