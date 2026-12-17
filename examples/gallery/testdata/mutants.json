@@ -71,7 +71,7 @@
       "file": "examples/gallery/gallery/site.ergo",
       "from": "\t\t\tif l.ID != p.ID {\n",
       "to": "\t\t\tif l.ID != p.ID && false {\n",
-      "rule": "An answer for another painting than the one loading is ignored (test AStaleAnswerForAnotherIdIsIgnored).",
+      "rule": "An answer for another painting than the one loading is ignored (law AStaleAnswerForAnotherIdIsIgnored).",
       "anchor": {
         "tests": [
           "examples:gallery"
@@ -87,14 +87,14 @@
       "file": "examples/gallery/gallery/site.ergo",
       "from": "\t\t\tif l.ID != p.ID {\n\t\t\t\treturn machines.Ignore\n",
       "to": "\t\t\tif l.ID != p.ID {\n\t\t\t\treturn machines.Stay[Site]{Next: s}\n",
-      "rule": "A stale answer is ignored, not taken as a stay on the same site; only test AStaleAnswerForAnotherIdIsIgnored tells them apart.",
+      "rule": "A stale answer is ignored, not taken as a stay on the same site (law AStaleAnswerForAnotherIdIsIgnored: while painting b loads, an answer for any other id is Ignore).",
       "anchor": {
         "tests": [
           "examples:gallery"
         ]
       },
       "killers": [
-        "examples:gallery"
+        "examples/gallery/gallery:law:AStaleAnswerForAnotherIdIsIgnored"
       ]
     },
     {
