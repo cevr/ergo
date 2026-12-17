@@ -1585,6 +1585,16 @@
       "to": "\tlet (entry, refused) = conformCmdSource(parsed, opts.Machine, strings.Split(trace, \"\\n\")[0]+\"\\n\", opts.Hidden, opts.Stutter, opts.Limit)\n",
       "rule": "the judge reads the whole trace: handing it the first line alone conforms a trace whose first rejected step is a later line.",
       "killers": ["compiler/cmd/ergo:law:conformCmdJudge.ConformFindsTheFirstRejectedStep"]
+    },
+    {
+      "name": "cmd-ergo-conform-judges-still-a-stub",
+      "origin": "wf10 SELFHOST-CONFORM-JUDGES-A-TRACE-P2",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "DispatchExec",
+      "from": "\tif first == \"conform\" {\n\t\treturn RunConform(args[1:args.Len()], workDir, environ, tooling)\n\t}\n",
+      "to": "",
+      "rule": "DispatchExec routes ergo conform and ergo verify conform to RunConform, whose judge reads the trace and reports the first rejected line, instead of falling through to the stub hook that exits 2 with pending backend cutover.",
+      "killers": ["compiler/cmd/ergo:DispatchRoutesConformAndVerifyConform"]
     }
   ]
 }

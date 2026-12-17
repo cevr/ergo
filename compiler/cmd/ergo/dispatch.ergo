@@ -429,6 +429,9 @@ func DispatchExec(args []string, workDir string, environ []string, tooling Tooli
 	if first == "tsmap" {
 		return RunTsmap(args[1:args.Len()], workDir, environ, tooling)
 	}
+	if first == "conform" {
+		return RunConform(args[1:args.Len()], workDir, environ, tooling)
+	}
 	match LookupCommand(args) {
 	case option.Some[CommandDesc] as found:
 		let cmd = found.Value
@@ -851,6 +854,51 @@ test DispatchRoutesFmtCheckHelpAndStubs {
 	}
 	assert codeRun == 0
 	assert strings.Contains(recRun.Text(), "ergo run")
+}
+
+// DispatchRoutesConformAndVerifyConform: ergo conform and ergo verify conform
+// reach RunConform, not the backend cutover stub ("pending backend cutover",
+// exit 2) or verify's old "host verification harness" refusal. The machine
+// and the trace are in memory. RunConform reads the trace and parses the
+// package before it judges, so a machine the package lacks and a trace that
+// is missing each stop there with RunConform's own words; the judge itself
+// is conformCmdJudge's law, which costs a check against std per case.
+test DispatchRoutesConformAndVerifyConform {
+	let files = Map[string, string]{
+		"/ws/ergo.mod":       "module sample\n",
+		"/ws/lamp/lamp.ergo": conformCmdLamp,
+		"/ws/trace.jsonl":    "{\"signal\": \"Flip\"}\n{\"signal\": \"Jam\"}\n",
+	}
+	let mem = fstest.MemoryWith(files) catch {
+	case fstest.BadFixture:
+		assert false
+		return
+	}
+	let recConform = io.NewRecorder()
+	let codeConform = with context {
+		fs.Files:  mem,
+		fs.Writes: mem,
+		io.Stdout: recConform,
+		io.Stderr: recConform,
+		io.Stdin:  io.NewInput(""),
+	} {
+		Dispatch([]string{"conform", "./lamp", "--machine", "Bulb", "--trace", "trace.jsonl"}, "/ws", []string{})
+	}
+	assert codeConform == 2
+	assert recConform.Text() == "conform: the package has no type Bulb\n"
+
+	let recVerify = io.NewRecorder()
+	let codeVerify = with context {
+		fs.Files:  mem,
+		fs.Writes: mem,
+		io.Stdout: recVerify,
+		io.Stderr: recVerify,
+		io.Stdin:  io.NewInput(""),
+	} {
+		Dispatch([]string{"verify", "conform", "./lamp", "--machine", "Lamp", "--trace", "missing.jsonl"}, "/ws", []string{})
+	}
+	assert codeVerify == 1
+	assert recVerify.Text() == "open missing.jsonl: no such file or directory\n"
 }
 
 // VersionPrintsTheBuildsVersion checks that ergo version names the build's
