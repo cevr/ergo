@@ -315,7 +315,8 @@
       "rule": "runtime.md, Machines and actors 12: the runner actor.StartMachine runs the work, so it needs the work row W as well as R.",
       "killers": [
         "std/actor:law:ActorStageAgreesWithFold"
-      ]
+      ],
+      "refused": "S102 is the point: StartLive runs the work, so the checker refuses a needs row without W, and ergo test ./actor fails at its check before any law runs."
     },
     {
       "name": "sc2-advance-twice",
