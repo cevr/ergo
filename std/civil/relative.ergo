@@ -211,6 +211,39 @@ law DurationWordsReadsBack(d int64) {
 	words.Len()%2 == 0 && total == want && (n < 0) == strings.HasPrefix(text, "-")
 }
 
+// DistanceIsTheNearestCount: Distance agrees with its table, read as
+// inequalities over the exact distance: the unit is the one whose
+// threshold row holds it, the count is within half a unit of it (a half
+// rounds up), Past is the direction, and Phrase writes the count with its
+// unit's word for one or for more. Distances fall anywhere, on a
+// threshold give or take 2 ns, and on a half of a unit.
+law DistanceIsTheNearestCount(sec int64, k int64, j int64, h int64) {
+	let from = time.NewTime(within(sec, -30000000000, 30000000000), within(sec/7, 0, 999999999))
+	let sizes = []int64{1, 60, 3600, 86400, 2592000, 31536000}
+	let i = int(within(k/3, 0, 5))
+	let mode = within(k, 0, 2)
+	let limits = []int64{500000000, 60000000000, 3600000000000, 86400000000000, 2592000000000000, 31536000000000000}
+	let x = if mode == 0 { within(j, 0, 4000000000000000000) } else if mode == 1 { limits[i] + within(j, -2, 2) } else { (2*within(j, 0, 40) + 1) * sizes[i] * 500000000 }
+	let past = within(h, 0, 1) == 1
+	let a = Distance(from, time.Add(from, duration(if past { -x } else { x })))
+	let text = Phrase(a, EnglishWords())
+	if 2*x < 1000000000 {
+		return rank(a.Unit) == 0 && a.Count == 0 && !a.Past && text == "just now"
+	}
+	let mut row = 0
+	for limit in limits[1:] {
+		if x >= limit {
+			row = row + 1
+		}
+	}
+	let year = row == 4 && rank(a.Unit) == 6
+	let u = sizes[row] * 1000000000
+	let c = int64(if year { 12 } else { a.Count })
+	let words = []string{"second", "minute", "hour", "day", "month", "year"}[if year { 5 } else { row }]
+	let counted = "\(a.Count) \(if a.Count == 1 { words } else { words + "s" })"
+	(rank(a.Unit) == row+1 || year && a.Count == 1) && (2*c-1)*u <= 2*x && 2*x < (2*c+1)*u && a.Past == past && text == (if past { counted + " ago" } else { "in " + counted })
+}
+
 // rank is u's place from Now (0) to Years (6).
 func rank(u RelUnit) int {
 	match u {
