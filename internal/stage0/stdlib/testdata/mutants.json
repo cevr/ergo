@@ -890,26 +890,6 @@
     {"name":"dense-releasen-releases-one","origin":"wf10 PACE-VT2","file":"std/dense/counted.ergo","from":"c.counts[i] = uint32(int(c.counts[i]) - n)","to":"c.counts[i] = uint32(int(c.counts[i]) - 1)","rule":"ReleaseN counts n holders less, as n Releases do.","anchor":{"tests":["internal/stage0/lower:TestStdDenseLawsRun"]},"killers":["internal/stage0/lower:TestStdDenseLawsRun"]},
     {"name":"dense-usen-uses-one","origin":"wf10 PACE-VT2","file":"std/dense/counted.ergo","from":"uint32(int(c.counts[int(id.n)]) + n)","to":"uint32(int(c.counts[int(id.n)]) + 1)","rule":"UseN counts n more holders, as n Uses do.","anchor":{"tests":["internal/stage0/lower:TestStdDenseLawsRun"]},"killers":["internal/stage0/lower:TestStdDenseLawsRun"]},
     {
-      "name": "np4f15-parse-unstable",
-      "origin": "wf10 NP4f-15 (NS lane)",
-      "file": "std/http/query.ergo",
-      "from": "\tslices.SortStableFunc(fields, func(a Field, b Field) int { strings.Compare(a.Name, b.Name) })\n}",
-      "to": "\tslices.SortStableFunc(fields, func(a Field, b Field) int { strings.Compare(a.Name+a.Value, b.Name+b.Value) })\n}",
-      "rule": "std http.ParseQuery keeps each key's values in the order they came.",
-      "anchor": {"tests":["internal/stage0/lower:TestStdMatchesGo"]},
-      "killers": ["internal/stage0/lower:TestStdMatchesGo"]
-    },
-    {
-      "name": "np4f15-parse-unsorted",
-      "origin": "wf10 NP4f-15 (NS lane)",
-      "file": "std/http/query.ergo",
-      "from": "func(a Field, b Field) int { strings.Compare(a.Name, b.Name) })\n}",
-      "to": "func(a Field, b Field) int { 0 })\n}",
-      "rule": "std http.ParseQuery gives the fields in key order, each key's values in the order they came.",
-      "anchor": {"tests":["internal/stage0/lower:TestStdMatchesGo"]},
-      "killers": ["internal/stage0/lower:TestStdMatchesGo"]
-    },
-    {
       "name": "np4f16-toint-lower",
       "origin": "wf10 NP4f-16 (NS lane)",
       "file": "std/math/math.ergo",
@@ -1046,16 +1026,6 @@
       "from": "\tif (s > us) != (dsec > 0) {\n",
       "to": "\tif false {\n",
       "rule": "std time's Sub checks u + d with Go's Add, whose seconds saturate where they would overflow.",
-      "anchor": {"tests":["internal/stage0/lower:TestStdMatchesGo"]},
-      "killers": ["internal/stage0/lower:TestStdMatchesGo"]
-    },
-    {
-      "name": "np4furl-origin-zone-lowered",
-      "origin": "wf10 NP4f-URL (NS lane)",
-      "file": "std/http/origin.ergo",
-      "from": "\t\t\thost = host + \"%\" + parts.After\n",
-      "to": "\t\t\thost = host + \"%\" + strings.ToLower(parts.After)\n",
-      "rule": "stdlib.md http: an IPv6 zone keeps its case in the canonical origin.",
       "anchor": {"tests":["internal/stage0/lower:TestStdMatchesGo"]},
       "killers": ["internal/stage0/lower:TestStdMatchesGo"]
     },

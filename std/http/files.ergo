@@ -80,6 +80,108 @@ law FilesAsksBeneath(steps []int, prefixed bool) {
 	response.Status == 200 || response.Status == 403 || response.Status == 404
 }
 
+// FilesAnswersByTheRule: Files serves static files according to the method,
+// prefix, lexical confinement, root refusal (403), missing/non-file (404),
+// case-insensitive extension Content-Type, and empty-file header omission rules.
+law FilesAnswersByTheRule(steps []int, prefixed bool, verb int) {
+	let root = filesTable
+	let method = filesVerb(verb)
+	let path = if prefixed { "/files/" + filesJoined(steps) } else { "/f/" + filesJoined(steps) }
+	let req = Request{Method: method, Path: path, RawPath: path, Query: []Field{}, Header: []Field{}, Body: Buffered{Text: ""}}
+	if Files(root, "/files/", req) != filesExpected(method, path) {
+		return false
+	}
+	for name in filesTableNames {
+		let one = "/files/" + name
+		let r = Request{Method: method, Path: one, RawPath: one, Query: []Field{}, Header: []Field{}, Body: Buffered{Text: ""}}
+		if Files(root, "/files/", r) != filesExpected(method, one) {
+			return false
+		}
+	}
+	true
+}
+
+let filesTableNames = []string{"..", ".", "", "a.txt", "PAGE.HTML", "empty.txt", "style.CSS", "data", "sub/b.TxT", "denied", "escapes", "dir", "missing"}
+
+type filesTable {} implements fs.Root
+
+func Name(_ filesTable) string { "table" }
+
+func ReadFile(_ filesTable, path string) string fails fs.NotFound | fs.Denied | fs.Escapes | fs.Failed {
+	if filesTableEscapes(path) { return fs.Escapes{Path: path} }
+	if path == "a.txt" { return "alpha" }
+	if path == "PAGE.HTML" { return "<p>page</p>" }
+	if path == "empty.txt" { return "" }
+	if path == "style.CSS" { return "body{}" }
+	if path == "data" { return "raw" }
+	if path == "sub/b.TxT" { return "beta" }
+	if path == "denied" { return fs.Denied{Path: path} }
+	if path == "escapes" { return fs.Escapes{Path: path} }
+	if path == "dir" { return fs.Failed{Path: path, Reason: "is a directory"} }
+	fs.NotFound{Path: path}
+}
+
+func ReadDir(_ filesTable, path string) []string fails fs.NotFound | fs.Escapes {
+	if filesTableEscapes(path) { return fs.Escapes{Path: path} }
+	fs.NotFound{Path: path}
+}
+func Stat(_ filesTable, path string) fs.Info fails fs.NotFound | fs.Escapes {
+	if filesTableEscapes(path) { return fs.Escapes{Path: path} }
+	fs.NotFound{Path: path}
+}
+func Lstat(_ filesTable, path string) fs.Info fails fs.NotFound | fs.Escapes {
+	if filesTableEscapes(path) { return fs.Escapes{Path: path} }
+	fs.NotFound{Path: path}
+}
+
+func filesTableEscapes(path string) bool {
+	strings.HasPrefix(path, "..") || strings.HasPrefix(path, "/")
+}
+
+func filesVerb(verb int) string {
+	let methods = []string{"GET", "HEAD", "GET", "POST", "DELETE"}
+	let i = if verb < 0 { -(verb % methods.Len()) } else { verb % methods.Len() }
+	methods[i]
+}
+
+func filesJoined(steps []int) string {
+	let mut rest = ""
+	for i, s in steps {
+		let k = if s < 0 { -(s % filesTableNames.Len()) } else { s % filesTableNames.Len() }
+		rest = if i == 0 { filesTableNames[k] } else { rest + "/" + filesTableNames[k] }
+	}
+	rest
+}
+
+func filesOk(contentType string, body string) Response {
+	Response{Status: 200, Header: []Field{Field{Name: "Content-Type", Value: contentType}}, Body: body}
+}
+
+func filesExpectedRead(name string) Response {
+	if name == "a.txt" { return filesOk("text/plain; charset=utf-8", "alpha") }
+	if name == "PAGE.HTML" { return filesOk("text/html; charset=utf-8", "<p>page</p>") }
+	if name == "empty.txt" { return Response{Status: 200, Header: []Field{}, Body: ""} }
+	if name == "style.CSS" { return filesOk("text/css; charset=utf-8", "body{}") }
+	if name == "data" { return filesOk("application/octet-stream", "raw") }
+	if name == "sub/b.TxT" { return filesOk("text/plain; charset=utf-8", "beta") }
+	if name == "denied" || name == "escapes" { return refusal(403) }
+	refusal(404)
+}
+
+func filesExpected(method string, path string) Response {
+	if method != "GET" && method != "HEAD" {
+		return Response{Status: 405, Header: []Field{Field{Name: "Allow", Value: "GET, HEAD"}}, Body: ""}
+	}
+	match fileName("/files/", path) {
+	case unserved:
+		refusal(404)
+	case refused:
+		refusal(403)
+	case named as n:
+		filesExpectedRead(n.Path)
+	}
+}
+
 // filesProbe is this law's private recorder. It refuses every read; the
 // law observes the paths, not file contents. These helpers are reachable
 // only from the law and emit no code in a non-test build. The functional
