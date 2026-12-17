@@ -352,11 +352,13 @@ func selfLawFn(pb mut Pb, at int, name string) int fails Refused {
 	refuse("no function or law \(name)")
 }
 
-// selfLawClearSelfRole clears the law fn's SelfRole in pb's cached typing.
-// A generic owner role's SelfRole is a local instance, which bindOwnerCap's
-// capOf refuses ("capability: a type of kind 10") before the law body lowers;
-// the law body's checked Self types stay, so selfOpCall still sees KSelf.
-func selfLawClearSelfRole(pb mut Pb, at int, lawFn int) bool {
+// ClearSelfRole clears the law fn's SelfRole in pb's cached typing, after
+// typing package at. A generic owner role's SelfRole is a local instance,
+// which bindOwnerCap's capOf refuses ("capability: a type of kind 10")
+// before the law body lowers; the law body's checked Self types stay, so
+// selfOpCall still sees KSelf. Cleared before typing, the checker could
+// not type the body's Self operation calls.
+func ClearSelfRole(pb mut Pb, at int, lawFn int) bool {
 	let d = typedAt(pb, at) catch { case Refused: return false }
 	let mut fns = []expr.Fn{}
 	for i, f0 in d.K.Fns {
@@ -437,7 +439,7 @@ func selfLawSliceRuns(seed int) (bool, string) {
 		case Refused as rf:
 			return (false, rf.Why)
 		}
-		if !selfLawClearSelfRole(&pb, coreAt, lawFn) {
+		if !ClearSelfRole(&pb, coreAt, lawFn) {
 			return (false, "clear SelfRole")
 		}
 		let lenFn = selfLawFn(&pb, coreAt, "Len") catch {
@@ -505,7 +507,7 @@ func selfLawGenericRuns(seed int) (bool, string) {
 		case Refused as rf:
 			return (false, rf.Why)
 		}
-		if !selfLawClearSelfRole(&pb, at, lawFn) {
+		if !ClearSelfRole(&pb, at, lawFn) {
 			return (false, "clear SelfRole")
 		}
 		let mapFn = selfLawFn(&pb, at, "Map") catch {

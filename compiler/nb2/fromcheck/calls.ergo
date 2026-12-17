@@ -94,6 +94,15 @@ func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, wan
 		match syntax.ViewOf(tr, ce.Fun) {
 		case syntax.SelectorExpr as se:
 			argNodes = argNodes.Append(se.X)
+		case syntax.IndexExpr as fx:
+			// x.f[T](…): the type arguments the checker recorded at the
+			// call's instance, the receiver the selector's.
+			match syntax.ViewOf(tr, fx.X) {
+			case syntax.SelectorExpr as se:
+				argNodes = argNodes.Append(se.X)
+			case _:
+				return refuse("call: a method call of no selector")
+			}
 		case _:
 			return refuse("call: a method call of no selector")
 		}
