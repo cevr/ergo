@@ -649,6 +649,7 @@ var bodyTable = []bodyRow{
 	{"PTY.Size", bodyFact{body: Body{Results: []string{"ExecWinsize", "error"}, Host: true, Wait: "none", Package: Path + "/exec"}}},
 	{"PTY.SlavePath", bodyFact{body: Body{Results: []string{"string"}, Wait: "none", Package: Path + "/exec"}}},
 	{"PTY.Write", bodyFact{body: Body{Params: []Param{{Type: "string"}}, Results: []string{"error"}, Host: true, Wait: "none", Package: Path + "/exec"}}},
+	{"PaceAtEdgesStart", bodyFact{body: Body{Params: []Param{{Type: "int64"}}, Wait: "none", Package: Path}}},
 	{"PaceGiveBack", bodyFact{body: Body{Wait: "none", Package: Path}}},
 	{"PaceReading", bodyFact{body: Body{Results: []string{"int64"}, Wait: "none", Package: Path}}},
 	{"Panic.String", bodyFact{body: Body{Results: []string{"string"}, Package: Path}}},

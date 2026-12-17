@@ -1,0 +1,206 @@
+// The heap seam of AtEdges: what an edge reads and gives back.
+//
+// AtEdges reads the host through the operation type Heap, so its Ergo body
+// is the same on both routes and a law can bind a scripted model of it.
+// HostHeap is the production provider: on the Go route its two calls are
+// runtime/v1's PaceReading and PaceGiveBack (HeapAlloc and runtime.GC); on
+// the native route they are the allocator's ergo_alloc_reading and
+// ergo_alloc_give_back. NewAtEdges's one setup call is also an extern: its
+// Go body turns the collector's percent off and sets the heap limit, and
+// its native row does nothing, since the native runtime has no collector
+// to turn off and no limit to set.
+
+import atomic
+
+// Heap is the heap AtEdges paces: Reading is the bytes a give-back can
+// return now, and GiveBack returns them.
+type Heap {
+	Reading() int64,
+	GiveBack(),
+}
+
+// HostHeap is the production Heap: the host runtime's reading and
+// give-back (runtime/v1's PaceReading and PaceGiveBack on the Go route;
+// the native allocator's primitives on the native route).
+type HostHeap {} implements Heap
+
+// Reading is the host's current reading.
+func Reading(_ HostHeap) int64 { hostReading() }
+
+// GiveBack returns the free memory the reading counts.
+func GiveBack(_ HostHeap) { hostGiveBack() }
+
+// atedgesStart is NewAtEdges's setup on the Go route: the collector's
+// percent off and the memory limit set (runtime/v1 PaceAtEdgesStart).
+extern go github.com/cevr/ergo/runtime/v1.PaceAtEdgesStart func atedgesStart(limit int64)
+
+// atedgesSetupNothing is the native row of atedgesStart: the native
+// runtime has no collector percent to turn off and no limit to set.
+func atedgesSetupNothing(_ int64) {}
+
+// atedgesNew is AtEdges over heap, without setup; NewAtEdges pairs it with
+// HostHeap and the setup call.
+func atedgesNew(limit int64, heap Heap) AtEdges {
+	let reading = heap.Reading()
+	AtEdges{grow: limit / 4, heap: heap, base: atomic.NewInt64(reading), last: atomic.NewInt64(reading), span: atomic.NewInt64(1), wait: atomic.NewInt64(1), holds: NewHolds()}
+}
+
+// atedgesModelHeap is the law's scripted Heap: the law sets its reading
+// before each edge, GiveBack resets it to 0 (as the native allocator's
+// give-back leaves an empty reading), and it counts readings and give-backs.
+type atedgesModelHeap {
+	reading atomic.Int64,
+	gives   atomic.Int64,
+	reads   atomic.Int64,
+} implements Heap
+
+// atedgesNewHeap is the law's model at reading 0 with no calls yet.
+func atedgesNewHeap() atedgesModelHeap {
+	atedgesModelHeap{reading: atomic.NewInt64(0), gives: atomic.NewInt64(0), reads: atomic.NewInt64(0)}
+}
+
+// Reading returns the law's current reading and counts the call.
+func Reading(h atedgesModelHeap) int64 {
+	let _ = h.reads.Add(1)
+	h.reading.Load()
+}
+
+// GiveBack counts the call and empties the reading.
+func GiveBack(h atedgesModelHeap) {
+	let _ = h.gives.Add(1)
+	h.reading.Store(0)
+}
+
+// atedgesRef is the reference model of AtEdges's state for the law.
+type atedgesRef {
+	base  int64,
+	last  int64,
+	span  int64,
+	wait  int64,
+	depth int,
+	owed  bool,
+	gives int64,
+	reads int64,
+}
+
+// atedgesStep is the reference for one Edge with the current reading.
+func atedgesStep(r atedgesRef, reading int64, grow int64) atedgesRef {
+	let wait = r.wait - 1
+	if wait != 0 {
+		return atedgesRef{..r, wait: wait}
+	}
+	let next = atedgesRef{..r, reads: r.reads + 1}
+	let grown = reading - next.base
+	if grown >= grow {
+		if next.depth > 0 {
+			return atedgesRef{..next, owed: true, wait: MaxSpan}
+		}
+		return atedgesRef{..next, gives: next.gives + 1, base: 0, last: 0, span: 1, wait: 1, reads: next.reads + 1}
+	}
+	let span = NextRead(reading-next.last, next.span, grow-grown)
+	atedgesRef{..next, last: reading, span: span, wait: span}
+}
+
+// atedgesStepHold is the reference for one Hold.
+func atedgesStepHold(r atedgesRef) atedgesRef {
+	atedgesRef{..r, depth: r.depth + 1}
+}
+
+// atedgesStepRelease is the reference for one Release.
+func atedgesStepRelease(r atedgesRef) atedgesRef {
+	let depth = r.depth - 1
+	if depth > 0 {
+		return atedgesRef{..r, depth: depth}
+	}
+	if r.owed {
+		return atedgesRef{..r, depth: depth, owed: false, gives: r.gives + 1, base: 0, last: 0, span: 1, wait: 1, reads: r.reads + 1}
+	}
+	atedgesRef{..r, depth: depth, owed: false}
+}
+
+// atedgesValuesHeld is the body of the top-level EdgeKeepsValues law: a
+// value built before an AtEdges edge, a hold, a due held edge and the
+// release reads the same after them through the Heap seam.
+func atedgesValuesHeld(xs []int, s string) bool {
+	let kept = xs.Append(s.Len())
+	let text = s + "."
+	let m = atedgesNewHeap()
+	let p = atedgesNew(int64(4), m)
+	with context { Pacing: p } {
+		m.reading.Store(1)
+		Pacing.Edge()
+		Pacing.Hold()
+		m.reading.Store(1)
+		Pacing.Edge()
+		Pacing.Release()
+	}
+	let mut same = kept.Len() == xs.Len()+1 && kept[xs.Len()] == s.Len() && text == s+"."
+	for i, x in xs {
+		same = same && kept[i] == x
+	}
+	same
+}
+
+// AtEdgesGivesBackWhenDue: over a counting model Heap whose reading the
+// law scripts, an edge outside a hold gives back exactly when the reading
+// has grown by limit/4 since the last give-back, at the reads NextRead
+// sets. Inside a hold a due edge gives nothing back and owes; the last
+// release pays what is owed once, and a release with no debt pays nothing.
+law AtEdgesGivesBackWhenDue(a int, b int, c int) {
+	let limit = int64(within(a, 1, 64)) * 4
+	let grow = limit / 4
+	let depth = within(b, 1, 3)
+	let below = within(c, 0, 8)
+	let step = int64(within(c/9, 1, int(grow)))
+	let m = atedgesNewHeap()
+	let p = atedgesNew(limit, m)
+	let mut r = atedgesRef{base: 0, last: 0, span: 1, wait: 1, depth: 0, owed: false, gives: 0, reads: 1}
+	let mut ok = m.gives.Load() == 0 && m.reads.Load() == 1
+	let mut reading = int64(0)
+	for _ in 0..below {
+		reading = reading + step
+		if reading >= grow {
+			reading = grow - 1
+		}
+		m.reading.Store(reading)
+		p.Edge()
+		r = r.atedgesStep(reading, grow)
+		ok = ok && m.gives.Load() == r.gives && m.reads.Load() == r.reads
+	}
+	for _ in 0..depth {
+		p.Hold()
+		r = r.atedgesStepHold()
+		ok = ok && m.gives.Load() == r.gives
+	}
+	reading = grow
+	m.reading.Store(reading)
+	for _ in 0..int(MaxSpan) {
+		p.Edge()
+		r = r.atedgesStep(reading, grow)
+		ok = ok && m.gives.Load() == r.gives && m.reads.Load() == r.reads
+	}
+	ok = ok && r.owed && m.gives.Load() == 0
+	for _ in 0..(depth - 1) {
+		p.Release()
+		r = r.atedgesStepRelease()
+		ok = ok && m.gives.Load() == r.gives && m.reads.Load() == r.reads
+	}
+	p.Release()
+	r = r.atedgesStepRelease()
+	ok = ok && m.gives.Load() == r.gives && m.reads.Load() == r.reads && r.gives == 1
+	p.Hold()
+	r = r.atedgesStepHold()
+	p.Release()
+	r = r.atedgesStepRelease()
+	ok = ok && m.gives.Load() == r.gives && r.gives == 1
+	reading = grow
+	m.reading.Store(reading)
+	p.Edge()
+	r = r.atedgesStep(reading, grow)
+	ok = ok && m.gives.Load() == r.gives && m.reads.Load() == r.reads && r.gives == 2
+	reading = grow - 1
+	m.reading.Store(reading)
+	p.Edge()
+	r = r.atedgesStep(reading, grow)
+	ok && m.gives.Load() == r.gives && m.reads.Load() == r.reads
+}

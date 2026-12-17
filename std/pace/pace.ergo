@@ -10,13 +10,14 @@
 // not be paced mid-way (a drag, a request) runs in Held (PACE2): no edge
 // inside collects, and the last release runs the collection owed.
 //
-// Every provider is plain Ergo over Go's public API (runtime and
-// runtime/debug through import go, as a user binds them): std ui's loop
-// calls Edge as a user's loop does, and a user may write a provider of
-// their own (STD HAS NO PRIVILEGES). Go's collector never changes what a
-// program computes, so no provider changes a program's output (law
-// EdgeKeepsValues; the seeded property of cmd/ergo
-// TestDashGuiAgreesWithControl runs dash-gui under both).
+// Every provider is plain Ergo: AtEdges reads its host through the
+// operation type Heap, whose production provider HostHeap calls
+// runtime/v1's reading and give-back (on the native route the allocator's
+// primitives), and a test or a user may bind a Heap of their own. std
+// ui's loop calls Edge as a user's loop does (STD HAS NO PRIVILEGES). The
+// host's collector never changes what a program computes, so no provider
+// changes a program's output (law EdgeKeepsValues; the seeded property of
+// cmd/ergo TestDashGuiAgreesWithControl runs dash-gui under both).
 //
 // Prior art: Go has the knobs (GOGC, GOMEMLIMIT, runtime.GC) and no
 // notion of a unit of work; Erlang frees a process's heap when it ends
@@ -26,8 +27,6 @@
 
 import atomic
 import scope
-import go runtime
-import go runtime/debug
 
 // Pacing is what a loop tells the collector: Edge marks the end of one
 // unit of the loop's work, where little of what the unit made is still
@@ -184,18 +183,19 @@ law DefaultReachesNothing(xs []int, n int) {
 	kept.Len() == xs.Len()+1 && kept[xs.Len()] == n
 }
 
-// AtEdges collects only at edges: the collector's percent is off, the
-// memory limit is the net (Go collects by itself as the heap nears it),
-// and an edge collects (runtime.GC, which waits for the cycle) once the
-// heap has grown by a quarter of the limit since the last collection. A
-// cycle at an edge marks only what outlives the unit of work; one inside
-// a unit also marks the unit's own data (levers.md §3.1: 0.44 of today's
-// collector cost on the frame model). An edge reads the heap only now and
-// then (NextRead), so most edges are a counter's step. Inside a hold, a
-// due edge owes its collection to the last Release instead.
+// AtEdges gives back at edges: through its Heap it reads the reading
+// only now and then (NextRead), so most edges are a counter's step, and
+// gives back once the reading has grown by a quarter of the limit since
+// the last give-back. On the Go route the collector's percent is off and
+// the memory limit is the net (Go collects by itself as the heap nears
+// it); on the native route the give-back returns the allocator's free
+// pages. A cycle at an edge marks only what outlives the unit of work; one
+// inside a unit also marks the unit's own data (levers.md §3.1: 0.44 of
+// today's collector cost on the frame model). Inside a hold, a due edge
+// owes its give-back to the last Release instead.
 type AtEdges {
 	grow  int64,
-	stats go.Ref[runtime.MemStats],
+	heap  Heap,
 	base  atomic.Int64,
 	last  atomic.Int64,
 	span  atomic.Int64,
@@ -203,32 +203,28 @@ type AtEdges {
 	holds Holds,
 } implements Pacing
 
-// NewAtEdges turns the collector's percent off, sets the memory limit to
-// limit bytes, and is the provider that collects at edges. At the next
+// NewAtEdges turns the collector's percent off and sets the memory limit
+// to limit bytes on the Go route (the setup extern; a no-op on the native
+// runtime), and is the provider that gives back at edges. At the next
 // cycle the runtime drops both of its heap floors (the pacing and the
-// 16 MiB ballast), so the limit is spent on the program's own heap. limit should
-// be well above the heap that outlives a unit of work: Go collects by
-// itself, inside a unit, as the heap nears it.
+// 16 MiB ballast), so the limit is spent on the program's own heap. limit
+// should be well above the heap that outlives a unit of work: Go collects
+// by itself, inside a unit, as the heap nears it.
 func NewAtEdges(limit int64) AtEdges needs go.Foreign {
-	let _ = debug.SetGCPercent(-1)
-	let _ = debug.SetMemoryLimit(limit)
-	let stats = go.New[runtime.MemStats]()
-	runtime.ReadMemStats(stats)
-	let heap = int64(stats.HeapAlloc)
-	AtEdges{grow: limit / 4, stats: stats, base: atomic.NewInt64(heap), last: atomic.NewInt64(heap), span: atomic.NewInt64(1), wait: atomic.NewInt64(1), holds: NewHolds()}
+	atedgesStart(limit)
+	atedgesNew(limit, HostHeap)
 }
 
-// Edge counts down to the next read of the heap. At a read, it collects
+// Edge counts down to the next read of the heap. At a read, it gives back
 // when the heap has grown by a quarter of the limit since the last
-// collection, and else sets the next read by NextRead. Only the edge that
+// give-back, and else sets the next read by NextRead. Only the edge that
 // brings the count to zero reads, so edges on several tasks never read
 // the heap at once.
-func Edge(p AtEdges) needs go.Foreign {
+func Edge(p AtEdges) {
 	if p.wait.Add(-1) != 0 {
 		return
 	}
-	runtime.ReadMemStats(p.stats)
-	let heap = int64(p.stats.HeapAlloc)
+	let heap = p.heap.Reading()
 	let grown = heap - p.base.Load()
 	if grown >= p.grow {
 		if p.holds.Owe() {
@@ -246,12 +242,11 @@ func Edge(p AtEdges) needs go.Foreign {
 	p.wait.Store(next)
 }
 
-// collect runs a cycle and makes the heap it leaves the new base, with
-// the next read at the next edge.
-func collect(p AtEdges) needs go.Foreign {
-	runtime.GC()
-	runtime.ReadMemStats(p.stats)
-	let after = int64(p.stats.HeapAlloc)
+// collect gives the heap back and makes the reading it leaves the new
+// base, with the next read at the next edge.
+func collect(p AtEdges) {
+	p.heap.GiveBack()
+	let after = p.heap.Reading()
 	p.base.Store(after)
 	p.last.Store(after)
 	p.span.Store(1)
@@ -261,9 +256,9 @@ func collect(p AtEdges) needs go.Foreign {
 // Hold opens a hold.
 func Hold(p AtEdges) { p.holds.Open() }
 
-// Release closes a hold; the last one runs the collection an edge inside
+// Release closes a hold; the last one runs the give-back an edge inside
 // owed.
-func Release(p AtEdges) needs go.Foreign {
+func Release(p AtEdges) {
 	if p.holds.Close() {
 		collect(p)
 	}
@@ -420,4 +415,10 @@ law CountingCountsEachEdge(n int) {
 		}
 	}
 	before == 0 && c.Edges() == int64(k)
+}
+
+// EdgeKeepsValues: what a program built before an AtEdges edge, hold and
+// release reads the same after them, through the Heap seam on both routes.
+law EdgeKeepsValues(xs []int, s string) {
+	atedgesValuesHeld(xs, s)
 }
