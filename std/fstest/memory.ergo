@@ -604,6 +604,18 @@ func ReadEntry(m Memory, path string) fs.Entry fails fs.NotFound | fs.Denied | f
 	}
 }
 
+// ReadEntryReportsLinkAndDistinctID: every stored entry of Memory reports
+// Nlink == 1, and distinct created files receive distinct FileIDs.
+law ReadEntryReportsLinkAndDistinctID(textA string, textB string) {
+	let m = NewMemory()
+	try m.WriteFile("a", textA)
+	try m.WriteFile("b", textB)
+	let ea = try m.ReadEntry("a")
+	let eb = try m.ReadEntry("b")
+	let ed = try m.ReadEntry(".")
+	ea.Nlink == 1 && eb.Nlink == 1 && ed.Nlink == 1 && ea.ID != eb.ID && ea.ID != ed.ID
+}
+
 func volumeDev(mounts []string, c string) uint64 {
 	let v = volumeOf(mounts, c)
 	if v == "" {
