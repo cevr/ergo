@@ -181,3 +181,37 @@ law AtEdgesGivesBackWhenDue(a int, b int, c int) {
 	r = r.atedgesStep(reading, grow)
 	ok && m.gives.Load() == r.gives && m.reads.Load() == r.reads
 }
+
+// AtEdgesDefersToTheLastRelease: over the counting model Heap with a
+// reading that is always due, no edge inside holds nested to any depth
+// gives back, nor does a Release that leaves a hold open; the Release
+// that closes the last hold gives back exactly once, and a Release with
+// no debt gives nothing back.
+law AtEdgesDefersToTheLastRelease(d int, k int) {
+	let limit = int64(64)
+	let grow = limit / 4
+	let depth = within(d, 1, 4)
+	let edges = within(k, 1, 16)
+	let m = atedgesNewHeap()
+	let p = atedgesNew(limit, m)
+	let mut ok = true
+	for _ in 0..depth {
+		p.Hold()
+	}
+	for _ in 0..edges {
+		m.reading.Store(grow)
+		p.Edge()
+		ok = ok && m.gives.Load() == 0
+	}
+	for _ in 0..(depth - 1) {
+		p.Release()
+		m.reading.Store(grow)
+		p.Edge()
+		ok = ok && m.gives.Load() == 0
+	}
+	p.Release()
+	ok = ok && m.gives.Load() == 1
+	p.Hold()
+	p.Release()
+	ok && m.gives.Load() == 1
+}
