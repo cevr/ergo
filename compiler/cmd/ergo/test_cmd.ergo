@@ -345,7 +345,7 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 		selectedTargetIDs = selectedTargetIDs.Append(uint32(i))
 	}
 
-	let (checkRep, loaded) = executeCheckLoaded(CheckOptions{
+	let (checkRep, checkedProg) = executeCheckLoaded(CheckOptions{
 		Paths:     targetPlan.Targets,
 		Strict:    false,
 		Json:      opts.Json,
@@ -380,9 +380,11 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 		return 2
 	}
 
-	if !checkRep.Checked && stdDir == "" {
-		emitTestError(opts.Json, 2, workDir+": refused: the check failed with "+stdroot.Missing(exe))
-		return 2
+	if !checkRep.Checked {
+		if stdDir == "" {
+			emitTestError(opts.Json, 2, workDir+": refused: the check failed with "+stdroot.Missing(exe))
+			return 2
+		}
 	}
 	let checkTree = testCmdCheckTree(workDir, pkgStore, targetTbl, checkRep) catch {
 	case fs.NotFound as nf:
@@ -446,7 +448,7 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 	}
 
 	let effSeed = uint64(if opts.Seed <= 0 { 1 } else { opts.Seed })
-	let mut runLoaded = loaded
+	let mut loaded = checkedProg
 	if checkTree.TreeFailed {
 		let mut healthyPaths = []string{}
 		for tid in selectedTargetIDs {
@@ -489,10 +491,10 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 				emitTestError(opts.Json, 2, ff.Path+": "+ff.Reason)
 				return 2
 			}
-			runLoaded = healthyProg
+			loaded = healthyProg
 		}
 	}
-	let (evalProg0, compileErrs) = eval.CompileProgram(runLoaded)
+	let (evalProg0, compileErrs) = eval.CompileProgram(loaded)
 	let mut evalProg = evalProg0
 	let evalSel = testexec.EvalSelection{Law: opts.Law, Run: opts.Run}
 	let evalPats = testexec.EvalPatterns{Filter: opts.Filter, Skip: opts.Skip, SkipLaw: opts.SkipLaw}
@@ -535,7 +537,7 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 		}
 		let want = declaredVerdictNames(obStore, targetTbl.PkgIndices[int(tid)], evalSel, pkgPats)
 		if opts.Emitted {
-			let emittedOutcome = testCmdEmittedPackage(opts, label, tKey, pkgPath, source, imageCacheRoot, runLoaded, stdDir, want, effSeed, checkRep.Revision, receiptPath) catch {
+			let emittedOutcome = testCmdEmittedPackage(opts, label, tKey, pkgPath, source, imageCacheRoot, loaded, stdDir, want, effSeed, checkRep.Revision, receiptPath) catch {
 			case testCmdEmitError as e:
 				emitTestError(opts.Json, 2, e.Message)
 				return 2
@@ -565,7 +567,7 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 				outcomes = outcomes.Append(refusedOutcome(label, tKey, u))
 				continue
 			}
-			let ran = backend.Direct.Test(runLoaded, pkgPath, nativeExterns(stdDir), secondTierFilter(names), laws.NativeRunner) catch {
+			let ran = backend.Direct.Test(loaded, pkgPath, nativeExterns(stdDir), secondTierFilter(names), laws.NativeRunner) catch {
 			case backend.Refused as r:
 				outcomes = outcomes.Append(secondTierRefusedOutcome(label, tKey, u, r.Why))
 				continue
