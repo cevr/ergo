@@ -2082,13 +2082,8 @@
       "from": "system.Invoke(c.trees, \"btrfs\", \"btrfs\", []string{\"subvolume\", \"snapshot\", from, to}, system.Between(from, to))",
       "to": "system.Invoke(c.trees, \"btrfs\", \"cp\", []string{\"-a\", \"--reflink=never\", \"--\", from, to}, system.Between(from, to))",
       "rule": "btrfs snapshots a subvolume that shares every block: on btrfs a plain copy holds blocks of its own, elsewhere it is not Unsupported (btrfs's SnapshotsARealSubvolume).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/btrfs:law:BtrfsCloneInvokesSubvolumeSnapshot"
       ]
     },
     {
