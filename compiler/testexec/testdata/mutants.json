@@ -234,6 +234,16 @@
       "killers": ["compiler/testexec:law:MachineLawsPastTheBudgetRunTraces"]
     },
     {
+      "name": "testexec-tree-check-unhealthy-fails-whole-selection",
+      "origin": "ERGO-SELF-TEST-RUNS-THE-PACKAGES-THAT-CHECK-PAST-ONE-THAT-DOES-NOT r1",
+      "file": "compiler/testexec/treeplan.ergo",
+      "decl": "PlanTreeCheck",
+      "from": "\tTreeCheckPlan{Run: run, Failed: bad, Pass: bad.Len() == 0}\n",
+      "to": "\tlet kept = if bad.Len() > 0 { []string{} } else { run }\n\tTreeCheckPlan{Run: kept, Failed: bad, Pass: bad.Len() == 0}\n",
+      "rule": "A package that does not check fails only itself and the packages importing it; an unhealthy package never stops the rest of the selection from running.",
+      "killers": ["compiler/testexec:law:APackageThatDoesNotCheckFailsAloneAndTheRestRun"]
+    },
+    {
       "name": "testexec-machine-live-drops-fairness",
       "origin": "wf10 NATIVE-TEST-DECIDES-LIVENESS-LAWS",
       "file": "compiler/testexec/machinelaws.ergo",

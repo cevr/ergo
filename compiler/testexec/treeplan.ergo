@@ -75,6 +75,132 @@ law ATreePatternWithNoPackageIsNotAPass(pick uint8, patternPick uint8) {
 	passOk && emptyOk && shapeOk
 }
 
+// TreeCheckPackage is one selected package of a tree test: whether its own
+// check has no diagnostic, and the selected package paths its imports name.
+type TreeCheckPackage {
+	Path    string,
+	Checks  bool,
+	Imports []string,
+}
+
+// TreeCheckPlan is a tree test's per-package outcome: the packages that
+// run, the packages that fail without running (a package that does not
+// check and every package importing one), and Pass when none failed.
+type TreeCheckPlan {
+	Run    []string,
+	Failed []string,
+	Pass   bool,
+}
+
+// PlanTreeCheck separates the selected packages that run from those that
+// fail for not checking: a package runs exactly when neither it nor a
+// package it reaches through imports is in the set of packages that do
+// not check.
+func PlanTreeCheck(pkgs []TreeCheckPackage) TreeCheckPlan {
+	let mut failed = []bool{}
+	for p in pkgs {
+		failed = failed.Append(!p.Checks)
+	}
+	let mut changed = true
+	for changed {
+		changed = false
+		for i, p in pkgs {
+			if failed[i] {
+				continue
+			}
+			for imp in p.Imports {
+				for j, q in pkgs {
+					if q.Path == imp && failed[j] {
+						failed[i] = true
+						changed = true
+						break
+					}
+				}
+				if failed[i] {
+					break
+				}
+			}
+		}
+	}
+	let mut run = []string{}
+	let mut bad = []string{}
+	for i, p in pkgs {
+		if failed[i] {
+			bad = bad.Append(p.Path)
+		} else {
+			run = run.Append(p.Path)
+		}
+	}
+	TreeCheckPlan{Run: run, Failed: bad, Pass: bad.Len() == 0}
+}
+
+// APackageThatDoesNotCheckFailsAloneAndTheRestRun: for a drawn import graph
+// and a drawn set of packages that do not check, a package runs exactly
+// when neither it nor a package it reaches by imports is in that set, every
+// package of the set fails, and the plan passes only when the set is empty.
+law APackageThatDoesNotCheckFailsAloneAndTheRestRun(edges uint32, unhealthy uint32) {
+	let names = []string{"a", "b", "c", "d", "e"}
+	let n = names.Len()
+	let mut pkgs = []TreeCheckPackage{}
+	let mut bad = []bool{}
+	for i in 0..n {
+		let mut imports = []string{}
+		for j in 0..n {
+			if i != j {
+				let bit = uint32(i*n + j)
+				if ((edges >> bit) & uint32(1)) == uint32(1) {
+					imports = imports.Append(names[j])
+				}
+			}
+		}
+		let isBad = ((unhealthy >> uint32(i)) & uint32(1)) == uint32(1)
+		bad = bad.Append(isBad)
+		pkgs = pkgs.Append(TreeCheckPackage{Path: names[i], Checks: !isBad, Imports: imports})
+	}
+	let mut reached = []bool{}
+	for isBad in bad {
+		reached = reached.Append(isBad)
+	}
+	let mut changed = true
+	for changed {
+		changed = false
+		for i in 0..n {
+			if reached[i] {
+				continue
+			}
+			for imp in pkgs[i].Imports {
+				for j in 0..n {
+					if names[j] == imp && reached[j] {
+						reached[i] = true
+						changed = true
+						break
+					}
+				}
+				if reached[i] {
+					break
+				}
+			}
+		}
+	}
+	let plan = PlanTreeCheck(pkgs)
+	if plan.Run.Len()+plan.Failed.Len() != n {
+		return false
+	}
+	let mut anyBad = false
+	for i in 0..n {
+		let inRun = slices.Contains(plan.Run, names[i])
+		let inFailed = slices.Contains(plan.Failed, names[i])
+		if inRun == inFailed || inFailed != reached[i] {
+			return false
+		}
+		if bad[i] && !inFailed {
+			return false
+		}
+		anyBad = anyBad || bad[i]
+	}
+	plan.Pass == (!anyBad)
+}
+
 func treeplanExistsFile(path string) bool needs fs.Files {
 	let st = fs.Files.Stat(path) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
