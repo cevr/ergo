@@ -829,6 +829,26 @@
           "std/json:law:NumberCutAtItsEnd"
         ]
       }
+    },
+    {
+      "name": "sj2s-value-not-owned",
+      "origin": "wf10 SJ2s",
+      "file": "std/json/stream.ergo",
+      "from": "\tif s.wrong { \"\" } else if t.raw { own(t.text) } else { t.text }\n",
+      "to": "\tif s.wrong { \"\" } else if t.raw { t.text } else { t.text }\n",
+      "rule": "stdlib.md json 8: a string value the Stream gives the caller is copied, so a kept value does not keep its window (TestStreamValuesKeepNoWindow).",
+      "killers": [],
+      "gap": "go-tree: cmd/ergo:TestStreamValuesKeepNoWindow; goes with the Go. The mutant (stream.ergo readString, line 906) gives the caller an equal string (same bytes, same length) that shares the window's heap block; only the Go binary's resident memory (VmHWM) of kept values tells it, and no Ergo program reads its live heap (testing/allocs counts allocations, which the mutant lowers). Checked: std/json's laws all pass with it applied (ergo test --fresh ./json, exit 0)."
+    },
+    {
+      "name": "js-fill-reads",
+      "origin": "wf10 JSON-STREAM-STATE",
+      "file": "std/json/stream.ergo",
+      "from": "\tif !s.bad && !s.rare.eof {\n\t\ts.starved = true\n\t}\n\tfalse\n}",
+      "to": "\treadChunk(s)\n\t!s.bad && !s.rare.eof\n}",
+      "rule": "stdlib.md json 8: no Reader operation reads the source inside the state's Modify (fill starves, refill reads), so every token operation's site is told alone (TestStreamOperationsRunAlone; events 7344 -> 6945 instructions per event).",
+      "killers": [],
+      "gap": "go-tree: internal/stage0/lower:TestStreamOperationsRunAlone; goes with the Go. The mutant (stream.ergo fill, line 356) reads the chunk inside the token operation instead of starving: every read gives the same tokens, values and failures, and refill already reads inside a Modify, so a reentrant source behaves the same; only the Go lowering's REF-ALONE flag on the IR (an operation told alone runs unlocked) sees it, and no Ergo program can read that flag. Checked: std/json's laws all pass with it applied (ergo test --fresh ./json, exit 0)."
     }
   ]
 }
