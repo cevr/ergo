@@ -295,6 +295,30 @@
       "killers": [
         "compiler/nb2/cmd/nb2:FsWritesStatAndBoundedMapObservedOnTestHost"
       ]
+    },
+    {
+      "name": "nb2-judge-command-fail-exits-zero",
+      "origin": "wf10 NB2-ORACLE-SCRIPTS-JUDGE-WITH-NB2-NOT-GO r1",
+      "file": "compiler/nb2/cmd/nb2/judge_cmd.ergo",
+      "decl": "judgeCommand",
+      "from": "\tjudgecmd.Run(args[1:args.Len()])\n",
+      "to": "\tlet _ = judgecmd.Run(args[1:args.Len()])\n\t0\n",
+      "rule": "nb2 judge exits 1 when judgecmd.Run fails the run, never 0: nb2laws.sh and nb2agree.sh exec it, so a failing oracle run must fail the script.",
+      "killers": [
+        "compiler/nb2/cmd/nb2:law:JudgeCommandExitsAsTheGoJudge"
+      ]
+    },
+    {
+      "name": "nb2-judge-command-wrong-list-polarity",
+      "origin": "wf10 NB2-ORACLE-SCRIPTS-JUDGE-WITH-NB2-NOT-GO r1",
+      "file": "compiler/nb2/judgecmd/run.ergo",
+      "decl": "Run",
+      "from": "\t\tlet wrong = true\n",
+      "to": "\t\tlet wrong = false\n",
+      "rule": "nb2 judge passes the -wrong list to judge.ParseRows with wrong = true: a matching oracle-wrong row excuses as ORACLE WRONG, never as a KNOWN FOUND row the false polarity writes.",
+      "killers": [
+        "compiler/nb2/cmd/nb2:law:JudgeCommandExitsAsTheGoJudge"
+      ]
     }
   ]
 }

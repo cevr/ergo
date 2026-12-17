@@ -304,7 +304,7 @@
       "from": "    int64_t fd = host_open(c, H_O_DIRECTORY);\n",
       "to": "    int64_t fd = host_open(c, 0);\n",
       "rule": "ReadDir opens with O_DIRECTORY, as Go's os.openDir: a path that is no directory fails at the open with ENOTDIR.",
-      "killers": ["internal/selfhostcheck:TestNativeHostPrimitivesAgreeWithGo"]
+      "killers": ["compiler/nativert:law:hostFsSuite.HostReadDirAndConfineBoundary"]
     },
     {
       "name": "host-confine-prefix-no-slash",
@@ -313,7 +313,7 @@
       "from": "    return p[k] == '/';\n",
       "to": "    return true;\n",
       "rule": "A path is in the root's folder only when the root is followed by a separator: /root-other is not in /root.",
-      "killers": ["internal/selfhostcheck:TestNativeHostPrimitivesAgreeWithGo"]
+      "killers": ["compiler/nativert:law:hostFsSuite.HostReadDirAndConfineBoundary"]
     },
     {
       "name": "nativert-stdout-unbuffered",
@@ -522,8 +522,8 @@
       "name": "nativert-exit-defect-reports-last",
       "origin": "wf10 NB2-EMIT-CALL (scope.OnExit, exit actions)",
       "file": "compiler/nativert/ergo_task.c",
-      "from": "    if (!exit_unwinding) {\n        exit_unwinding = 1;\n        exit_first = text;",
-      "to": "    if (1) {\n        exit_unwinding = 1;\n        exit_first = text;",
+      "from": "        ergo_defect_cell_record(first, d);\n",
+      "to": "        if (d != NULL && *first != NULL) {\n            ergo_defect_cell_drop(*first);\n            *first = NULL;\n        }\n        ergo_defect_cell_record(first, d);\n",
       "rule": "A defect inside an exit action that a defect runs is not reported: the first defect is.",
       "killers": [
         "command:nb2agree",
@@ -541,8 +541,8 @@
       "name": "nativert-exit-defect-no-in-action",
       "origin": "wf10 NB2-EMIT-CALL (scope.OnExit, exit actions)",
       "file": "compiler/nativert/ergo_task.c",
-      "from": "        exit_first_in_action = exits_now()->in_action > 0;",
-      "to": "        exit_first_in_action = 0;",
+      "from": "    if (first != NULL && first->in_action != 0 && n > 0 && t[n - 1] == '\\n') {",
+      "to": "    if (0) {",
       "rule": "The report of a defect an exit action raised ends \" (in an exit action)\", as the Go route's.",
       "killers": [
         "command:nb2agree",
@@ -560,8 +560,8 @@
       "name": "nativert-exit-defect-runs-no-actions",
       "origin": "wf10 NB2-EMIT-CALL (scope.OnExit, exit actions)",
       "file": "compiler/nativert/ergo_task.c",
-      "from": "    ergo_exit_unwind();\n    ergo_stdout_flush();\n    if (exit_first_in_action",
-      "to": "    ergo_stdout_flush();\n    if (exit_first_in_action",
+      "from": "    exit_unwind_down(x, b != NULL ? b->base : 0u, &first);\n",
+      "to": "",
       "rule": "A panic runs every pending exit action before its report.",
       "killers": [
         "command:nb2agree",
@@ -1059,6 +1059,7 @@
     {"name":"nativert-os-darwin-raw-keeps-canonical","origin":"wf10 NATIVERT-OS-HAS-A-DARWIN-ARM r1","file":"compiler/nativert/ergo_os_darwin.c","from":"        next.c_lflag &= ~(tcflag_t)(ECHO | ECHONL | ICANON | ISIG | IEXTEN);\n","to":"        next.c_lflag &= ~(tcflag_t)(ECHO | ECHONL | ISIG | IEXTEN);\n","rule":"ergo_term_enter's raw mode is Go's rawState over tcsetattr: canonical input, echo and signals off, CS8, VMIN 1; ergo_term_leave restores the saved state.","killers":["make:compiler/nativert:test-darwin-os"]},
     {"name":"nativert-os-darwin-peek-reads-input-as-resize","origin":"wf10 NATIVERT-OS-HAS-A-DARWIN-ARM r1","file":"compiler/nativert/ergo_os_darwin.c","from":"            if (ev[i].filter == EVFILT_SIGNAL) {\n","to":"            if (ev[i].filter != EVFILT_SIGNAL) {\n","rule":"ergo_term_peek's kqueue wait tells standard input's readiness (EVFILT_READ) from a window change (EVFILT_SIGNAL SIGWINCH): readable input is read and peeked, not reported as resized.","killers":["make:compiler/nativert:test-darwin-os"]},
     {"name":"nativert-os-darwin-unwatch-defaults-user-signals","origin":"wf10 NATIVERT-OS-HAS-A-DARWIN-ARM r1","file":"compiler/nativert/ergo_os_darwin.c","from":"--sig.held[c] == 0 && c <= 3) {\n","to":"--sig.held[c] == 0 && c <= 5) {\n","rule":"The last unwatch gives SIGINT, SIGTERM and SIGHUP the default action and leaves SIGUSR1 and SIGUSR2 caught and dropped, as Go's os/signal does after signal.Stop.","killers":["make:compiler/nativert:test-darwin-os"]},
+    {"name":"nativert-os-darwin-limit-steps-wrapper-noop","origin":"BRIEF-66 NATIVERT-DARWIN-SCHEDULER-RUNS-A-SPAWNED-FIBER r1","file":"compiler/nativert/ergo_os_darwin.c","from":"void ergo_darwin_limit_steps(int64_t n) {\n    ergo_task_limit_steps(n);\n}\n","to":"void ergo_darwin_limit_steps(int64_t n) {\n    (void)n;\n}\n","rule":"ergo_darwin_limit_steps forwards emitted darwin std/task LimitSteps to ergo_task_limit_steps, so the budgeted task ends OverSteps and the two-task program prints 14; a no-op leaves both Done and prints 44. Killer DarwinArm64SpawnedTaskRunsAndJoins runs on the Mac only; the table is regenerated from the mutated C before the killer runs.","killers":["make:compiler/nativert:test-darwin-os"]},
     {"name":"nativert-fs-darwin-enametoolong-is-linuxs","origin":"W1215M NATIVERT-FS-AND-SYS-FS-HAVE-DARWIN-ARMS r1","file":"compiler/nativert/ergo_fs.c","from":"    H_ENAMETOOLONG = 63,","to":"    H_ENAMETOOLONG = 36,","rule":"On darwin a path past the limit is Darwin's ENAMETOOLONG (63), the errno std's darwinErrnoText reads (ergo_fs_darwin_test.c test_files).","killers":["make:compiler/nativert:test-darwin-fs"]},
     {"name":"nativert-fs-darwin-dent-offset-repeats","origin":"W1215M NATIVERT-FS-AND-SYS-FS-HAVE-DARWIN-ARMS r1","file":"compiler/nativert/ergo_sys_fs_darwin.c","from":"dent_put((uint8_t *)buf, at, n, e, d->pos + 1)","to":"dent_put((uint8_t *)buf, at, n, e, d->pos)","rule":"A getdents64 record's offset is the position after it, so ReadDirPage's next resumes past the last child kept (ergo_fs_darwin_test.c test_dirs: every child once).","killers":["make:compiler/nativert:test-darwin-fs"]},
     {"name":"darwin-exec-alive-ignores-start","origin":"wf10 NATIVERT-EXEC-HAS-A-DARWIN-ARM r1","file":"compiler/nativert/ergo_exec_darwin.c","from":"    return proc_stat(pid, &z, &s) && !z && s == start;\n","to":"    return proc_stat(pid, &z, &s) && !z && (s == start || s != 0);\n","rule":"On Darwin a spawned program is named by its pid and its proc_pidinfo start time (pbi_start_tvsec * 1000000 + pbi_start_tvusec); Alive, Kill and PollDetached act only on the process that started at the start Spawn gave, so a reused pid is never signalled (Linux's /proc/<pid>/stat field 22 guard).","killers":["make:compiler/nativert:test-darwin-exec"]},
@@ -1077,6 +1078,9 @@
     {"name":"nativert-die-drops-typed-payload","origin":"wf10 NATIVERT-UNWIND-TABLE-AND-DEFECT-CELL-PRIMITIVES r1","file":"compiler/nativert/ergo_unwind.c","from":"        __builtin_memcpy(cell->payload, payload, (size_t)desc->size);\n","to":"        (void)payload;\n        __builtin_memset(cell->payload, 0, (size_t)desc->size);\n","rule":"DefectReasonAsPreservesDiePayload (std/task): ErgoDefectCell keeps the die payload and its ErgoTypeDesc and deep-shares a copy for DefectHas/DefectAs; zeroing the copy loses the typed payload.","killers":["command:freestanding-c"]},
     {"name":"nativert-alloc-give-back-returns-no-pages","origin":"wf10 PACE-NATIVE-ALLOCATOR-GIVES-BACK-AT-AN-EDGE r1","file":"compiler/nativert/ergo_alloc.c","from":"            (void)ergo_sys_give_pages((uint8_t *)c + ALLOC_PAGE, CHUNK_GIVEN);\n            c->bare = 1u;\n","to":"","rule":"pace.GiveBackEmptiesTheReading (std/pace, native route): ergo_alloc_give_back returns the pages of every spare chunk and marks it bare, so the reading after it is 0; a give-back that returns no pages leaves the dropped chunks on the reading.","killers":["command:pace-giveback"]},
     {"name":"nativert-alloc-reading-leaves-out-remote-frees","origin":"wf10 PACE-NATIVE-ALLOCATOR-GIVES-BACK-AT-AN-EDGE r1","file":"compiler/nativert/ergo_alloc.c","from":"    for (Chunk *c = atomic_load_explicit(&h->pending, memory_order_acquire); c != NULL; c = c->u.pending_next) {\n","to":"    for (Chunk *c = NULL; c != NULL; c = c->u.pending_next) {\n","rule":"ergo_alloc_reading counts the blocks other threads freed into the thread's chunks (its pending stack's remote lists) beside its spare chunks; a reading without them misses what a give-back returns.","killers":[],"gap":"No killer yet: pace.GiveBackEmptiesTheReading frees on its own thread, and a law cannot choose the thread a task runs on, so no remote list is ever non-empty there. The missing killer is a two-thread C test in compiler/nativert (one thread allocates, another frees, the owner reads)."},
-    {"name":"nativert-ref-timeline-keeps-lock-on-unwind","origin":"wf10 NATIVERT-TIMELINE-QUEUE-AND-REF-UNWIND-CLEANLY r1","file":"compiler/nativert/ergo_ref.c","from":"    ref_mask_end(g->masked);\n    if (g->pair != NULL) {\n        ergo_free(g->pair);\n    }\n    ergo_unlock(&g->ref->lock);","to":"    ref_mask_end(g->masked);\n    if (g->pair != NULL) {\n        ergo_free(g->pair);\n    }","rule":"An Update or Modify cleanup closure releases r->lock on normal return and on unwinding, so a defect in the callback never leaves the cell locked (ergo_ref_test.c's UpdateReleasesTheLock and ModifyReleasesTheLock check the lock is free after each operation; a kept lock would deadlock the next operation).","killers":["command:freestanding-c"]}
+    {"name":"nativert-ref-timeline-keeps-lock-on-unwind","origin":"wf10 NATIVERT-TIMELINE-QUEUE-AND-REF-UNWIND-CLEANLY r1","file":"compiler/nativert/ergo_ref.c","from":"    ref_mask_end(g->masked);\n    if (g->pair != NULL) {\n        ergo_free(g->pair);\n    }\n    ergo_unlock(&g->ref->lock);","to":"    ref_mask_end(g->masked);\n    if (g->pair != NULL) {\n        ergo_free(g->pair);\n    }","rule":"An Update or Modify cleanup closure releases r->lock on normal return and on unwinding, so a defect in the callback never leaves the cell locked (ergo_ref_test.c's UpdateReleasesTheLock and ModifyReleasesTheLock check the lock is free after each operation; a kept lock would deadlock the next operation).","killers":["command:freestanding-c"]},
+    {"name":"nativert-fiber-defect-secondary-aborts-exits","origin":"wf10 NATIVERT-TASK-AND-SET-FIBERS-CONTAIN-DEFECTS r2","file":"compiler/nativert/ergo_task.c","from":"        ErgoDefectCell *d = exit_run_one(a);\n","to":"        ErgoDefectCell *d = exit_run_one(a);\n        if (d != NULL && *first != NULL) {\n            x->len = base;\n        }\n","rule":"A defect inside an exit action while a defect unwinds joins the first defect and never cuts the remaining actions (ergo_task_fiber_test.c's SecondaryDefectRunsTheRemainingActions).","killers":["command:freestanding-c"]},
+    {"name":"nativert-fiber-defect-set-giveup-skips-stop","origin":"wf10 NATIVERT-TASK-AND-SET-FIBERS-CONTAIN-DEFECTS r2","file":"compiler/nativert/ergo_task_fiber.c","from":"    if (closes != 0) {\n        set_stop_members(r->set);","to":"    if (closes < 0) {\n        set_stop_members(r->set);","rule":"A member whose end closes the Set (Restart's give-up, FailFast) stops the members still running, runtime/v1/set.go's end (GiveUpStopsTheSiblings, StoppedMemberUnwindsToItsBoundary).","killers":["command:freestanding-c"]},
+    {"name":"darwin-exec-wrapper-errors-exit-normally","origin":"wf10 NATIVERT-EXEC-DARWIN-HONOURS-THE-PROCESS-WRAPPER-MARKERS r1","file":"compiler/nativert/ergo_exec_darwin.c","from":"    if (c->wrap_exit != 0) {\n        exit_with_line(c->wrap_exit, c->wrap_msg, c->wrap_msg_len);\n    }\n","to":"    if (c->wrap_exit < 0) {\n        exit_with_line(c->wrap_exit, c->wrap_msg, c->wrap_msg_len);\n    }\n","rule":"On Darwin the prebuilt exec runtime honours the process wrapper markers as Linux ergo_exec.c and Go's process wrapper init do: a wrapper failure writes its line and exits 127 for a missing target or PATH target and 126 for an invalid limit before exec, __ERGO_PROCESS_WRAP=1 strips the three markers, bounds memory with RLIMIT_AS over the current virtual size and execs the target with argv[0], and __ERGO_PROCESS_BYTES alone bounds and strips (ergo_exec_darwin_test.c laws_wrapper).","killers":["make:compiler/nativert:test-darwin-exec"]}
   ]
 }

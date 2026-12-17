@@ -3,15 +3,13 @@ import fs
 import option
 import hostos os
 import go os
-import go runtime
-import go github.com/cevr/ergo/runtime/v1/hostfs
 import slices
 import strings
 
 type hostOnly {}
 
 // Host is the live operating-system provider of System and Volumes backed by
-// /proc, runtime.NumCPU, Darwin getfsstat, and filesystem Statfs calls.
+// /proc, std os's NumCPU, Darwin getfsstat, and filesystem Statfs calls.
 type Host {
 	live     hostOnly,
 	cores    int,
@@ -26,7 +24,7 @@ func NewHost() Host needs Ambient {
 	let f = fs.NewHost()
 	let p = os.Getpagesize()
 	let ps = if p > 0 { int64(p) } else { int64(4096) }
-	let c = runtime.NumCPU()
+	let c = hostos.NumCPU()
 	Host{
 		live:     hostOnly,
 		cores:    if c > 0 { c } else { 1 },
@@ -208,10 +206,7 @@ func readMountinfos(h Host) []MountInfo fails Unavailable | Malformed needs Ambi
 }
 
 func readDarwinMounts() []Mount fails Unavailable | Malformed needs Ambient {
-	let raw = hostfs.Getfsstat() catch {
-	case go.Error as err:
-		return Unavailable{Target: "getfsstat", Reason: err.Text}
-	}
+	let raw = try getfsstatBody()
 	let mut out = slices.WithCapacity[Mount](raw.Len())
 	for entry in raw {
 		if entry.MountPoint == "" {

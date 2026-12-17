@@ -313,6 +313,16 @@ type Ins { Op uint8, D int, A int, B int, C int, K int, F float64, Xs []int, S s
 // hand at the seam (fromcheck says which).
 type Pos { Def string, File string, Line int, Col int }
 
+// UnwindSite is one call or defect-capable instruction of a counted
+// function and the caller-owned counted locals live across it, which a
+// native unwinder drops when a defect or stop unwinds the frame before
+// the instruction finishes. Block is the reachable CFG block ordinal it
+// came from; Ins is its index in the post-RC Func.Code; LiveLocals is the
+// ascending list of counted local indices owned by the frame during the
+// instruction (its result local, moved call arguments and uninitialized
+// mut outputs excluded).
+type UnwindSite { Block int, Ins int, LiveLocals []int }
+
 // Func is one function (or one instance of a generic one): its name, its
 // parameters (the first locals), each local's type, its result type, its
 // closed failure set (types; empty: it cannot fail), its code, and its
@@ -357,13 +367,19 @@ type Func {
 	// instruction a pass inserts carries the position of the one it came
 	// from; a hand-built Func leaves it empty.
 	CodePos []Pos,
+	// UnwindSlots is the ascending list of f's counted local indices (the
+	// stack slots a native frame drops when it unwinds), set by rc.Insert.
+	UnwindSlots []int,
+	// UnwindSites is the call/defect-site liveness bitsets a native
+	// unwinder reads, set by rc.Insert (empty before it).
+	UnwindSites []UnwindSite,
 }
 
 // NewFunc is a function in the plain form, its facts and SSA columns
 // empty: write mir.Func{..NewFunc(…), MutArgs: …} rather than a literal
 // of every field, so a new column does not break the lanes' code.
 func NewFunc(name string, params int, locals []int, result int, failset []int, code []Ins, labels int) Func {
-	Func{Name: name, Params: params, Locals: locals, Result: result, Fails: failset, Code: code, Labels: labels, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}, ByLayout: false, BorrowedArgs: []bool{}, Pos: Pos{Def: name, File: "", Line: 0, Col: 0}, CodePos: []Pos{}}
+	Func{Name: name, Params: params, Locals: locals, Result: result, Fails: failset, Code: code, Labels: labels, MutArgs: []bool{}, SSA: false, LabelParams: [][]int{}, EdgeA: [][]int{}, EdgeB: [][]int{}, Outs: [][]int{}, ByLayout: false, BorrowedArgs: []bool{}, Pos: Pos{Def: name, File: "", Line: 0, Col: 0}, CodePos: []Pos{}, UnwindSlots: []int{}, UnwindSites: []UnwindSite{}}
 }
 
 // InsPos is instruction at's source position in f: CodePos[at] when it

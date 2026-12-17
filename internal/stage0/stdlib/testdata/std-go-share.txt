@@ -242,6 +242,8 @@ fs	rawResolve	host
 fs	rawSymlink	host
 fs	rawLockFile	host
 fs	rawOpenRoot	host
+fs	rawFileOp	host
+fs	rawRootWrite	host
 fs	rawOwnership4	host
 fs	rawRootOpenRoot	host
 fs	rawRootReadFile	host
@@ -393,6 +395,7 @@ os	hostEnvEntries	host
 os	hostRawExecutable	host
 os	rawGetwd	host
 os	rawStat	host
+pace	atedgesStart	provider
 pace	hostGiveBack	provider
 pace	hostReading	provider
 prelude	AlarmClock	type

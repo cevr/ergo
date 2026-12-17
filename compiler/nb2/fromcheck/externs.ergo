@@ -83,9 +83,30 @@ func irType(pb mut Pb, t string) int fails Refused {
 		mir.SliceOf(&pb.tab, mir.TString)
 	case "[]int":
 		mir.SliceOf(&pb.tab, mir.TInt)
+	case "[]int64":
+		mir.SliceOf(&pb.tab, mir.Int(&pb.tab, 8, true))
 	case _:
 		refuse("extern: a c row's type \(t)")
 	}
+}
+
+// CRowSlicesAreSlicesOfTheirElement: a c row's slice spelling []E is
+// the mir slice of E's type, for each element a row spells (rawGetfsstat's
+// packed kernel words are []int64: refused, std os/host's getfsstat body
+// did not lower).
+law CRowSlicesAreSlicesOfTheirElement(pick uint8) {
+	let elems = []string{"uint8", "string", "int", "int64"}
+	let e = elems[int(pick)%elems.Len()]
+	let mut pb = Pb{prog: load.EmptyProgram(), paths: []string{"p"}, index: Map[string, int]{}, typed: Map[int, load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: false, bad: Map[string, string]{}, sides: Map[int, sides]{}, lets: []option.Option[Map[string, letDecl]]{}, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: false, called: Map[string, bool]{}, slots: []slot{}, unheld: Map[string, string]{}, depPaths: [][]string{}, opsOf: Map[string, []capOp]{}, wired: Map[string, []int]{}, lines: Map[string, syntax.Lines]{}, instArgs: Map[int, []int]{}}
+	let s = irType(&pb, "[]"+e) catch {
+	case Refused:
+		return false
+	}
+	let x = irType(&pb, e) catch {
+	case Refused:
+		return false
+	}
+	s == mir.SliceOf(&pb.tab, x)
 }
 
 // cResult is the mir result type of a c row: unit, its one result, or a

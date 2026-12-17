@@ -1,0 +1,119 @@
+// dash-tui is examples/dash-gui in a terminal: the dashboard app, view
+// and scene script. It is the only place that chooses: the seeded
+// synthetic sensors, the terminal and its size, and the clock.
+//
+//	dash-tui [-seed S]                       run in the terminal (Ctrl+C quits)
+//	dash-tui -headless [-seed S] [-frames N] play the script
+
+import actor
+import github.com/cevr/ergo/examples/dashgui/feed
+import github.com/cevr/ergo/examples/dashgui/screen
+import github.com/cevr/ergo/examples/dashgui/script
+import github.com/cevr/ergo/examples/dashgui/synth
+import github.com/cevr/ergo/modules/cells/host
+import io
+import machines
+import os
+import strconv
+import term
+import time
+import ui
+
+let Usage = "usage: dash-tui [-headless] [-frames N] [-seed S]"
+
+// opts is what the arguments chose.
+type opts { headless bool, seed int, frames int }
+
+// parse reads the flags of args.
+func parse(args []string) opts fails os.Exit {
+	let mut o = opts{headless: false, seed: 1, frames: 0}
+	let mut i = 0
+	for i < args.Len() {
+		let a = args[i]
+		if a == "-headless" {
+			o.headless = true
+		} else if (a == "-seed" || a == "-frames") && i+1 < args.Len() {
+			i = i + 1
+			let n = strconv.Atoi(args[i]) catch {
+			case strconv.Malformed, strconv.OutOfRange:
+				return os.Exit{Code: 2, Message: Usage}
+			}
+			if a == "-seed" {
+				o.seed = n
+			} else if n < 0 {
+				return os.Exit{Code: 2, Message: Usage}
+			} else {
+				o.frames = n
+			}
+		} else {
+			return os.Exit{Code: 2, Message: Usage}
+		}
+		i = i + 1
+	}
+	if o.frames > 0 && !o.headless {
+		return os.Exit{Code: 2, Message: Usage}
+	}
+	o
+}
+
+// live runs h on the terminal in raw mode until Ctrl+C or the end of the
+// input. The owned Guard restores the mode on every exit.
+func live[E comparable, S, D, F](h mut host.Host[S, E, D, F]) fails os.Exit needs io.Stdout | term.Terminal {
+	let guard = term.Enter(term.RawMode) catch {
+	case term.NotTerminal:
+		return os.Exit{Code: 1, Message: "dash-tui: standard input is not a terminal (try -headless)"}
+	}
+	io.Stdout.Print(term.AltScreen)
+	io.Stdout.Print(term.HideCursor)
+	io.Stdout.Print("\x1b[?2004h\x1b[?1000h\x1b[?1002h\x1b[?1006h\x1b[>1u")
+	let mut failed = false
+	let mut why = ""
+	host.Run(h) catch {
+	case actor.Stopped:
+	case ui.BadPatch as b:
+		failed = true
+		why = b.Why
+	}
+	io.Stdout.Print("\x1b[<u\x1b[?1006l\x1b[?1002l\x1b[?1000l\x1b[?2004l")
+	io.Stdout.Print(term.ShowCursor)
+	io.Stdout.Print(term.MainScreen)
+	guard.Close()
+	if failed {
+		return os.Exit{Code: 1, Message: "dash-tui: " + why}
+	}
+}
+
+// headless plays the scene script on standard input and prints what the
+// dashboard's own scene prints.
+func headless(o opts) fails os.Exit needs os.Ambient {
+	let clock = time.NewManual(0)
+	with context { feed.Sensors: synth.Bank{Seed: o.seed}, time.Scheduler: clock, io.Stdin: io.NewStdin(), io.Stdout: io.NewHost() } {
+		script.Scene(io.Stdin.Lines(), o.frames, clock) catch {
+		case ui.BadPatch as b:
+			return os.Exit{Code: 1, Message: "dash-tui: \(b.Why)"}
+		case actor.Stopped:
+			return os.Exit{Code: 1, Message: "dash-tui: the app stopped"}
+		}
+	}
+}
+
+func main() fails os.Exit needs os.Ambient {
+	let args = with context { os.Process: os.NewHost() } { os.Process.Args() }
+	let o = try parse(args)
+	if o.headless {
+		try headless(o)
+		return
+	}
+	with context { os.Process: os.NewHost(), io.Stdout: io.NewHost(), term.Terminal: term.NewHost(), time.Scheduler: time.NewLiveScheduler(), feed.Sensors: synth.Bank{Seed: o.seed} } {
+		let size = term.Terminal.Size() catch {
+		case term.NotTerminal:
+			return os.Exit{Code: 1, Message: "dash-tui: standard input is not a terminal (try -headless)"}
+		}
+		let a = actor.StartMachine(machines.Start(screen.App, feed.NewBoard()), 8, func(ns []feed.Notice) {})
+		let mut h = host.New(a, size.Cols, size.Rows, 8, screen.View) catch {
+		case ui.BadPatch as b:
+			return os.Exit{Code: 1, Message: "dash-tui: \(b.Why)"}
+		}
+		try live(&h)
+	}
+}

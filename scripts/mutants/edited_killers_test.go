@@ -253,7 +253,7 @@ func TestEditedKillersSkipsDeletedTargetFile(t *testing.T) {
 	}
 
 	var liveOut, liveErr bytes.Buffer
-	liveCode := run([]string{"-root", repo, "-check-edited-killers", "-base", base, "-workers", "1", "-tests", "1", "-procs", "2", "-no-native-ergo"}, &liveOut, &liveErr)
+	liveCode := run([]string{"-root", repo, "-check-edited-killers", "-base", base, "-workers", "1", "-tests", "1", "-procs", "2"}, &liveOut, &liveErr)
 	if liveCode != 0 {
 		t.Fatalf("live mode exit %d, want 0 when only affected mutant's target file was deleted\nstdout:\n%s\nstderr:\n%s", liveCode, liveOut.String(), liveErr.String())
 	}
@@ -363,7 +363,7 @@ func TestMul(t *testing.T) {
 
 	// 0. Unchanged tree: 0 affected mutant rows, exit 0.
 	var zeroOut, zeroErr bytes.Buffer
-	if code := run([]string{"-root", repo, "-check-edited-killers", "-base", base, "-no-native-ergo"}, &zeroOut, &zeroErr); code != 0 {
+	if code := run([]string{"-root", repo, "-check-edited-killers", "-base", base}, &zeroOut, &zeroErr); code != 0 {
 		t.Fatalf("clean tree exit %d, want 0\nstdout:\n%s\nstderr:\n%s", code, zeroOut.String(), zeroErr.String())
 	}
 	if !strings.Contains(zeroOut.String(), "edited-killers: 0 affected mutant rows") {
@@ -391,7 +391,7 @@ func TestMul(t *testing.T) {
 
 	// Dry-run lists only calc-add-sign (not unrelated calc-mul-sign) and exits 0.
 	var dryOut, dryErr bytes.Buffer
-	if code := run([]string{"-root", repo, "-check-edited-killers", "-base", base, "-dry-run", "-no-native-ergo"}, &dryOut, &dryErr); code != 0 {
+	if code := run([]string{"-root", repo, "-check-edited-killers", "-base", base, "-dry-run"}, &dryOut, &dryErr); code != 0 {
 		t.Fatalf("dry-run exit %d, want 0\nstdout:\n%s\nstderr:\n%s", code, dryOut.String(), dryErr.String())
 	}
 	if !strings.Contains(dryOut.String(), "calc-add-sign") || !strings.Contains(dryOut.String(), "edited=calc/calc_test.go") || !strings.Contains(dryOut.String(), "killer=calc:TestAdd") {
@@ -403,7 +403,7 @@ func TestMul(t *testing.T) {
 
 	// Live negative control MUST fail (exit 1) and name surviving mutant, rule, file, and edited test file.
 	var negOut, negErr bytes.Buffer
-	negCode := run([]string{"-root", repo, "-check-edited-killers", "-base", base, "-workers", "1", "-tests", "1", "-procs", "2", "-no-native-ergo"}, &negOut, &negErr)
+	negCode := run([]string{"-root", repo, "-check-edited-killers", "-base", base, "-workers", "1", "-tests", "1", "-procs", "2"}, &negOut, &negErr)
 	if negCode != 1 {
 		t.Fatalf("negative control (weakened assertion) exit %d, want 1\nstdout:\n%s\nstderr:\n%s", negCode, negOut.String(), negErr.String())
 	}
@@ -434,7 +434,7 @@ func TestMul(t *testing.T) {
 		t.Fatal(err)
 	}
 	var posOut, posErr bytes.Buffer
-	posCode := run([]string{"-root", repo, "-check-edited-killers", "-base", base, "-workers", "1", "-tests", "1", "-procs", "2", "-no-native-ergo"}, &posOut, &posErr)
+	posCode := run([]string{"-root", repo, "-check-edited-killers", "-base", base, "-workers", "1", "-tests", "1", "-procs", "2"}, &posOut, &posErr)
 	if posCode != 0 {
 		t.Fatalf("positive control (strengthened assertion) exit %d, want 0\nstdout:\n%s\nstderr:\n%s", posCode, posOut.String(), posErr.String())
 	}

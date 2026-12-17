@@ -41,6 +41,15 @@ void ergo_task_drain(void) {
     }
 }
 
+/* A child spawned by a fiber whose stop is pending is born stopped (Go's
+   child of a cancelled task); one an exit action spawns is not, as the
+   action runs masked (I2), which ergo_fiber_stopping reads. */
+static void task_fiber_born(ErgoFiber *f) {
+    if (ergo_fiber_stopping()) {
+        ergo_fiber_stop(f);
+    }
+}
+
 typedef struct TaskRun {
     ErgoExits exits;
     void *cell;
@@ -85,7 +94,7 @@ void *ergo_task_spawn(void *body, const ErgoTypeDesc *t, const ErgoTypeDesc *e, 
         return k;
     }
     TaskRun *r = (TaskRun *)ergo_alloc(sizeof(TaskRun));
-    r->exits = (ErgoExits){ NULL, 0u, 0u, 0, NULL };
+    r->exits = (ErgoExits){ .stack = NULL, .len = 0u, .cap = 0u, .in_action = 0, .ctx_head = NULL, .boundary = NULL, .unwinding = 0 };
     r->cell = ergo_rc_dup(k);
     r->body = ergo_rc_dup(body);
     r->tags = tags;
@@ -96,6 +105,7 @@ void *ergo_task_spawn(void *body, const ErgoTypeDesc *t, const ErgoTypeDesc *e, 
         static const uint8_t text[] = "fatal error: nb2: cannot map a task's stack\n";
         ergo_exit_defect(text, (int64_t)(sizeof(text) - 1u));
     }
+    task_fiber_born(f);
     live_tasks += 1;
     *ergo_task_fiber_word(k) = f;
     return k;
@@ -315,12 +325,36 @@ typedef struct SetRun {
     void *body;
     uint64_t tags;
     int64_t id;
+    /* The member's fiber and the next running member of its Set (the
+       Set's members word heads the list). */
+    ErgoFiber *fiber;
+    struct SetRun *next;
 } SetRun;
 
 /* In ergo_task.c: the Set assigns each Go a member id and runs the member's
    policy loop (restart after a decided defect, ending the Set otherwise). */
 int64_t ergo_set_take_id(void *h);
-void ergo_set_member_run(void *h, void *body, uint64_t tags, int64_t id);
+int64_t ergo_set_member_run(void *h, void *body, uint64_t tags, int64_t id);
+
+/* Takes r off its Set's list of running members. */
+static void set_unlist(SetRun *r) {
+    SetRun **at = (SetRun **)ergo_set_members_word(r->set);
+    while (*at != NULL && *at != r) {
+        at = &(*at)->next;
+    }
+    if (*at == r) {
+        *at = r->next;
+    }
+    r->next = NULL;
+}
+
+/* Stops every member of the Set still running (runtime/v1/set.go's end:
+   the member whose end closed the Set interrupts the others). */
+static void set_stop_members(void *h) {
+    for (SetRun *o = (SetRun *)*ergo_set_members_word(h); o != NULL; o = o->next) {
+        ergo_fiber_stop(o->fiber);
+    }
+}
 
 /* A fiber parked in ergo_set_join, on its own stack, listed in the Set's
    waiters word until the last member's end wakes it. */
@@ -332,7 +366,11 @@ typedef struct SetWaiter {
 
 void ergo_set_fiber_main(void *arg) {
     SetRun *r = (SetRun *)arg;
-    ergo_set_member_run(r->set, r->body, r->tags, r->id);
+    int64_t closes = ergo_set_member_run(r->set, r->body, r->tags, r->id);
+    set_unlist(r);
+    if (closes != 0) {
+        set_stop_members(r->set);
+    }
     if (r->exits.ctx_head != NULL) {
         ergo_handle_drop(r->exits.ctx_head);
         r->exits.ctx_head = NULL;
@@ -365,7 +403,7 @@ int64_t ergo_set_spawn(void *h, void *body, uint64_t tags) {
         return ergo_set_go(h, body, tags);
     }
     SetRun *r = (SetRun *)ergo_alloc(sizeof(SetRun));
-    r->exits = (ErgoExits){ NULL, 0u, 0u, 0, ergo_rc_dup(ergo_task_ctx_get()) };
+    r->exits = (ErgoExits){ .stack = NULL, .len = 0u, .cap = 0u, .in_action = 0, .ctx_head = ergo_rc_dup(ergo_task_ctx_get()), .boundary = NULL, .unwinding = 0 };
     r->set = ergo_rc_dup(h);
     r->body = ergo_rc_dup(body);
     r->tags = tags;
@@ -376,6 +414,10 @@ int64_t ergo_set_spawn(void *h, void *body, uint64_t tags) {
         static const uint8_t text[] = "fatal error: nb2: cannot map a task's stack\n";
         ergo_exit_defect(text, (int64_t)(sizeof(text) - 1u));
     }
+    r->fiber = f;
+    r->next = (SetRun *)*ergo_set_members_word(h);
+    *ergo_set_members_word(h) = r;
+    task_fiber_born(f);
     live_tasks += 1;
     ergo_detach(f);
     return 0;
@@ -414,7 +456,7 @@ void ergo_task_join(void *h) {
     if (res.status == ERGO_FIBER_OVER_STEPS) {
         ergo_task_set_status(h, 4);
         if (r != NULL) {
-            ergo_exit_unwind_of(&r->exits);
+            ergo_task_set_defect(h, ergo_exit_unwind_of(&r->exits));
             if (r->exits.ctx_head != NULL) {
                 ergo_handle_drop(r->exits.ctx_head);
                 r->exits.ctx_head = NULL;

@@ -268,6 +268,18 @@ func Free[T](a mut Of[T], r Ref[T]) T fails Stale {
 	v
 }
 
+// FreeClearsStorage: Free clears the removed value's private storage,
+// so no pointerful value stays reachable through its slot.
+law FreeClearsStorage() {
+	let mut a = New[[]int]()
+	let r = a.Put([]int{1, 2, 3})
+	let v = a.Free(r) catch {
+	case Stale:
+		return false
+	}
+	v.Len() == 3 && a.slots[r.index].value.Value.Len() == 0
+}
+
 // FreeThenStale: Free returns the value and makes its Ref stale; the
 // other Refs keep their values.
 law FreeThenStale(xs []int, k int) {

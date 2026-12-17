@@ -160,6 +160,38 @@
       "killers": [
         "modules/wayland/client:law:ShmBuffer.ResizedSizeKeptAndClosedGivesNoDescriptor"
       ]
+    },
+    {
+      "name": "wayland-shm-drops-rb-swap",
+      "origin": "WAYLAND-CLIENT-SOCKET-TRANSPORT-AND-SCREEN",
+      "file": "modules/wayland/client/memory.ergo",
+      "from": "\t\t\t\tm2[di] = frame.Pix[si+2]",
+      "to": "\t\t\t\tm2[di] = frame.Pix[si]",
+      "rule": "ARGB8888's little-endian bytes are B, G, R, A: a window's shm copy swaps R and B of ui/raster's premultiplied RGBA, so the committed pixels are the scene's.",
+      "anchor": {
+        "tests": [
+          "modules/wayland/screen:law:WindowScreen.WindowOpensAndPresentsDamage"
+        ]
+      },
+      "killers": [
+        "modules/wayland/screen:law:WindowScreen.WindowOpensAndPresentsDamage"
+      ]
+    },
+    {
+      "name": "wayland-seat-drops-pointer-frame",
+      "origin": "WAYLAND-CLIENT-SOCKET-TRANSPORT-AND-SCREEN",
+      "file": "modules/wayland/screen/wayland.ergo",
+      "from": "\t\t\tfor group in w.pointer.Feed(p.Event) {",
+      "to": "\t\t\tfor group in w.pointer.Feed(p.Event)[0:0] {",
+      "rule": "A window's pointer events reach the program on wl_pointer.frame: a frame's coalesced group (move, buttons, scroll) becomes its inputs, and dropping it loses the click.",
+      "anchor": {
+        "tests": [
+          "modules/wayland/screen:law:WindowScreen.ClickReachesInput"
+        ]
+      },
+      "killers": [
+        "modules/wayland/screen:law:WindowScreen.ClickReachesInput"
+      ]
     }
   ]
 }
