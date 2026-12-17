@@ -1,0 +1,11 @@
+// A qualified call of an import's group of functions named RemoveAll
+// calls its one plain function (types.md, Methods 3): fs.RemoveAll(path)
+// takes the path alone and fails Denied | Failed, not the function on
+// fs.HostRootDurable, which also fails Escapes.
+import fs
+
+func clean(path string) needs fs.Files | fs.Writes {
+	fs.RemoveAll(path) catch {
+	case fs.Denied | fs.Failed:
+	}
+}
