@@ -172,8 +172,6 @@ github.com/cevr/ergo/runtime/v1.OSCacheDir	os	cacheDirBody
 github.com/cevr/ergo/runtime/v1.OSConfigDir	os	configDirBody
 github.com/cevr/ergo/runtime/v1.OSExecutable	os	executableBody
 os.Getwd	os	getwdHost
-github.com/cevr/ergo/runtime/v1/hostfs.Statfs	os/host	statfsBody
-github.com/cevr/ergo/runtime/v1/hostfs.Getfsstat	os/host	getfsstatBody
 github.com/cevr/ergo/runtime/v1.TimeTruncate	time	truncateBody
 github.com/cevr/ergo/runtime/v1.TimeRound	time	roundBody
 github.com/cevr/ergo/runtime/v1.TimeFormat	time	formatBody
