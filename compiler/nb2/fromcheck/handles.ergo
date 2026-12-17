@@ -85,7 +85,7 @@ func handleTypeOf(pb mut Pb, at int, name string, args []int) option.Option[int]
 				return option.None
 			}
 			let hn = row.Kind + ":" + target
-			pb.handles = pb.handles.Put(hn, handleDecl{at: at, name: name, target: target, ergoAt: -1, ergoName: ""})
+			pb.handles = pb.handles.Put(hn, handleDecl{at: at, name: name, target: target, params: args.Len(), ergoAt: -1, ergoName: ""})
 			let ty = mir.Intern(&pb.tab, mir.Type{Kind: mir.KHandle, Name: hn, Size: 8, Align: 8, Width: 0, Fields: []mir.Field{}, Variants: []int{}, PayloadOff: 0, Elem: args[1], Value: args[0], Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: hn + argKey(pb, args)})
 			return option.Some{ty}
 		}
