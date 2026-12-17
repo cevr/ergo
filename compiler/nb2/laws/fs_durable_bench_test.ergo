@@ -41,8 +41,13 @@ func newBenchStdProvider() benchStdProvider needs os.TestAmbient {
 	}
 }
 
+func newDurableFloorMeter() durableFloorMeter needs os.TestAmbient {
+	Meter(newBenchStdProvider(), 8)
+}
+
 let onBenchHost = context needs os.TestAmbient {
 	benchStdHost: newBenchStdProvider(),
+	bench.Meter:  newDurableFloorMeter(),
 	fs.Files:     fs.NewTestHost(),
 	fs.Writes:    fs.NewTestHost(),
 	exec.Runner:  exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ())),
