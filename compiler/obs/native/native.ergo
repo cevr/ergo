@@ -106,20 +106,22 @@ func build(n Recorder, path string, abs string, cwd string) (string, []byte, str
 }
 
 // targetFor is the Target the direct backend builds for on plat, or a
-// refusal: it builds linux/amd64 and linux/arm64 executables only, and
-// refuses any other platform before a runtime is compiled for it.
+// refusal: it builds linux/amd64, linux/arm64 and darwin/arm64
+// executables only, and refuses any other platform before a runtime is
+// compiled for it.
 func targetFor(path string, plat os.Platform) emit.Target fails obs.Refused {
 	match emit.TargetOf(plat.OS + "/" + plat.Arch) {
 	case option.Some as t:
 		t.Value
 	case option.None:
-		return refuse(path, obs.NotLowered{Path: path, Reason: "the direct backend builds linux/amd64 and linux/arm64 executables, not \(plat.OS)/\(plat.Arch)", Fix: fixNative})
+		return refuse(path, obs.NotLowered{Path: path, Reason: "the direct backend builds linux/amd64, linux/arm64 and darwin/arm64 executables, not \(plat.OS)/\(plat.Arch)", Fix: fixNative})
 	}
 }
 
 // RecordBuildsOnlyForANamedTarget: for every platform the Recorder builds
-// for the Target emit.TargetOf names (linux/amd64, linux/arm64) or refuses
-// it as NotLowered; it never falls back to linux/amd64.
+// for the Target emit.TargetOf names (linux/amd64, linux/arm64,
+// darwin/arm64) or refuses it as NotLowered; it never falls back to
+// linux/amd64.
 law RecordBuildsOnlyForANamedTarget(k uint8) {
 	let plats = []os.Platform{
 		os.Platform{OS: "linux", Arch: "amd64"},
@@ -128,9 +130,10 @@ law RecordBuildsOnlyForANamedTarget(k uint8) {
 		os.Platform{OS: "darwin", Arch: "arm64"},
 		os.Platform{OS: "windows", Arch: "amd64"},
 		os.Platform{OS: "freebsd", Arch: "amd64"},
+		os.Platform{OS: "darwin", Arch: "amd64"},
 	}
 	let plat = plats[int(k)%plats.Len()]
-	let named = plat.OS == "linux" && (plat.Arch == "amd64" || plat.Arch == "arm64")
+	let named = plat.OS == "linux" && (plat.Arch == "amd64" || plat.Arch == "arm64") || plat.OS == "darwin" && plat.Arch == "arm64"
 	let t = targetFor("app", plat) catch {
 	case obs.Refused as f:
 		match f.Refusal {
