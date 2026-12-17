@@ -188,7 +188,7 @@ type conformCmdOptions {
 	Hidden    int,
 	Stutter   bool,
 	Limit     int,
-	EvalSteps int64,
+	EvalSteps int,
 	Json      bool,
 }
 
@@ -197,7 +197,7 @@ type conformCmdOptions {
 // refusal text when they are no invocation, else "".
 func conformCmdParse(args []string) (conformCmdOptions, string) {
 	let usage = "usage: ergo " + conformCmdUsage
-	let mut o = conformCmdOptions{Dir: "", Machine: "", Trace: "", Hidden: 0, Stutter: false, Limit: 0, EvalSteps: int64(0), Json: false}
+	let mut o = conformCmdOptions{Dir: "", Machine: "", Trace: "", Hidden: 0, Stutter: false, Limit: 0, EvalSteps: 0, Json: false}
 	let mut rest = args
 	if rest.Len() > 0 && !strings.HasPrefix(rest[0], "-") {
 		o.Dir = rest[0]
@@ -262,7 +262,7 @@ func conformCmdParse(args []string) (conformCmdOptions, string) {
 			} else if name == "limit" {
 				o.Limit = int(n)
 			} else {
-				o.EvalSteps = n
+				o.EvalSteps = int(n)
 			}
 		}
 	}
@@ -273,7 +273,7 @@ func conformCmdParse(args []string) (conformCmdOptions, string) {
 	} else if positional.Len() > 0 {
 		return (o, usage)
 	}
-	if o.Machine == "" || o.Trace == "" || o.Hidden < 0 || o.Limit < 0 || o.EvalSteps < int64(0) {
+	if o.Machine == "" || o.Trace == "" || o.Hidden < 0 || o.Limit < 0 || o.EvalSteps < 0 {
 		return (o, usage)
 	}
 	(o, "")
