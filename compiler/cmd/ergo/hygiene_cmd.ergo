@@ -739,7 +739,13 @@ law VerifyHygieneMatchesRulesAndPassesRepo() {
 	assert ptrMapOK
 	let (ptrMapCode, ptrMapOut) = hygieneRunWithTracked(ptrMapMem, "GLOSSARY.md\nREADME.md\ndocs/decisions.md\ndocs/spec/one.md\ncompiler/nb2/emit/emit.ergo\n", []string{"--root", "/repo"}, "/repo")
 	assert ptrMapCode == 1
-	assert strings.Contains(ptrMapOut, "Map keyed by Rec (a record)")
+	assert strings.Contains(ptrMapOut, "compiler/nb2/emit/emit.ergo:2:21: Map keyed by Rec (a record)")
+	// An int64 field in a compiler record breaks the DoD static floor.
+	let (dodMem, dodOK) = hygienePlanted("/repo/compiler/nb2/emit/emit.ergo", "type Row { n int64 }\n")
+	assert dodOK
+	let (dodCode, dodOut) = hygieneRunWithTracked(dodMem, "GLOSSARY.md\nREADME.md\ndocs/decisions.md\ndocs/spec/one.md\ncompiler/nb2/emit/emit.ergo\n", []string{"--root", "/repo"}, "/repo")
+	assert dodCode == 1
+	assert strings.Contains(dodOut, "dense-uint32-ids: Row.n uses int64: use dense uint32 (or uint8) IDs/offsets instead of int32/int64")
 	// std's bootstrap layers hold: core imports option, never collections.
 	let mut stdOK = true
 	let coreMem = hygieneFixture(&stdOK)
@@ -750,5 +756,5 @@ law VerifyHygieneMatchesRulesAndPassesRepo() {
 	let (coreCode, coreOut) = hygieneRun(coreMem, []string{"--root", "/repo"}, "/repo")
 	assert coreCode == 1
 	assert strings.Contains(coreOut, "std/core imports std/collections directly: the bootstrap layers are collections, then option, then core, so core reaches collections through option")
-	cleanCode == 0 && cleanOut == "" && histCode == 1 && statusCode == 1 && wireCode == 1 && nb2Code == 1 && linkCode == 1 && docListCode == 1 && docWireCode == 1 && docBuildCode == 1 && noBuildCode == 1 && coreCode == 1 && runDirCode == 1 && stdCopyCode == 1 && ratchetCode == 1 && ptrMapCode == 1
+	cleanCode == 0 && cleanOut == "" && histCode == 1 && statusCode == 1 && wireCode == 1 && nb2Code == 1 && linkCode == 1 && docListCode == 1 && docWireCode == 1 && docBuildCode == 1 && noBuildCode == 1 && coreCode == 1 && runDirCode == 1 && stdCopyCode == 1 && ratchetCode == 1 && ptrMapCode == 1 && dodCode == 1
 }
