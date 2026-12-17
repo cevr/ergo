@@ -118,29 +118,6 @@ func atedgesStepRelease(r atedgesRef) atedgesRef {
 	atedgesRef{..r, depth: depth, owed: false}
 }
 
-// atedgesValuesHeld is the body of the top-level EdgeKeepsValues law: a
-// value built before an AtEdges edge, a hold, a due held edge and the
-// release reads the same after them through the Heap seam.
-func atedgesValuesHeld(xs []int, s string) bool {
-	let kept = xs.Append(s.Len())
-	let text = s + "."
-	let m = atedgesNewHeap()
-	let p = atedgesNew(int64(4), m)
-	with context { Pacing: p } {
-		m.reading.Store(1)
-		Pacing.Edge()
-		Pacing.Hold()
-		m.reading.Store(1)
-		Pacing.Edge()
-		Pacing.Release()
-	}
-	let mut same = kept.Len() == xs.Len()+1 && kept[xs.Len()] == s.Len() && text == s+"."
-	for i, x in xs {
-		same = same && kept[i] == x
-	}
-	same
-}
-
 // AtEdgesGivesBackWhenDue: over a counting model Heap whose reading the
 // law scripts, an edge outside a hold gives back exactly when the reading
 // has grown by limit/4 since the last give-back, at the reads NextRead

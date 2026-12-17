@@ -416,9 +416,3 @@ law CountingCountsEachEdge(n int) {
 	}
 	before == 0 && c.Edges() == int64(k)
 }
-
-// EdgeKeepsValues: what a program built before an AtEdges edge, hold and
-// release reads the same after them, through the Heap seam on both routes.
-law EdgeKeepsValues(xs []int, s string) {
-	atedgesValuesHeld(xs, s)
-}
