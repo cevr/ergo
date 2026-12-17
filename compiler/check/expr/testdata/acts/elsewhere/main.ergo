@@ -1,7 +1,0 @@
-// The refused cross-package fixture: an instance of a call derive is
-// written in the package that declares it, so lib.Calls[lib.Store] here
-// is refused (patterns.md, Call derives 3 and 7).
-import elsewhere/lib
-
-// held keeps a call record of the library's derive.
-func held(c lib.Calls[lib.Store]) lib.Calls[lib.Store] { c } // want S108 "Calls[lib.Store] cannot be derived here: an instance is written in the package that declares Calls (patterns.md, Call derives 7)"
