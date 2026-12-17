@@ -93,6 +93,10 @@ int64_t ergo_sys_close(int32_t fd);
 /* Maps len bytes of anonymous, private, read-write memory; NULL on failure. */
 void *ergo_sys_mmap(size_t len);
 int64_t ergo_sys_munmap(void *p, size_t len);
+/* Gives the pages of [p, p+len) back to the system and keeps the mapping
+   (madvise: MADV_DONTNEED on Linux, MADV_FREE on macOS); p and len are
+   page-aligned. 0 or a negated errno. */
+int64_t ergo_sys_give_pages(void *p, size_t len);
 /* Reserves len bytes as ergo_sys_mmap does, with no commit charge
    (MAP_NORESERVE): pages commit as they are touched; NULL on failure. */
 void *ergo_sys_mmap_reserve(size_t len);
@@ -140,6 +144,17 @@ void ergo_free(void *p);
 /* The bytes the block at p can hold: its size class, or its mapping. */
 size_t ergo_alloc_usable(const void *p);
 ErgoAllocStats ergo_alloc_stats(void);
+/* Std pace's reading (runtime/v1 PaceReading): the free bytes the calling
+   thread's heap holds, its spare chunks whose pages it has not given back
+   and the blocks other threads freed into its chunks and it has not yet
+   taken back (docs/spec/stdlib.md, Pacing on the native runtime 3). */
+int64_t ergo_alloc_reading(void);
+/* Std pace's give-back (runtime/v1 PaceGiveBack): the calling thread takes
+   back what other threads freed into its chunks, then gives the pages of
+   every spare chunk back to the system; the chunks stay on its spare list,
+   so a later allocation reuses them with no new mapping. The reading is 0
+   after it while no other thread frees into this one's chunks. */
+void ergo_alloc_give_back(void);
 
 /* Perceus reference-counting header and unique-reuse */
 
@@ -304,6 +319,7 @@ extern const ErgoTypeDesc ergo_desc_int64;
 extern const ErgoTypeDesc ergo_desc_uint8;
 extern const ErgoTypeDesc ergo_desc_bool;
 extern const ErgoTypeDesc ergo_desc_float64;
+extern const ErgoTypeDesc ergo_desc_float32;
 extern const ErgoTypeDesc ergo_desc_string;
 
 /* Drops, dups and shares the counted words of the value at v of type d
@@ -314,6 +330,29 @@ void ergo_desc_dup(const ErgoTypeDesc *d, void *v);
 uint32_t ergo_desc_share(const ErgoTypeDesc *d, void *v);
 uint64_t ergo_desc_hash(const ErgoTypeDesc *d, const void *v, uint64_t seed);
 bool ergo_desc_equal(const ErgoTypeDesc *d, const void *a, const void *b);
+
+/* ui.GroupArgs (ergo_slots.c): the columnar typed-slot handle. Slots
+   are sequential 0-based ids with LIFO reuse; Put borrows its value (the
+   handle dups what it keeps) and returns the slot id, Same compares in
+   place, Set overwrites in place or across types, Has tests the slot's
+   type, At gives a dup'd copy or zeroes out on mismatch, Free releases
+   a slot, Held counts the live slots and DropPayload is the handle
+   cell's drop. A handle is single-task. */
+void *ergo_slots_new(void);
+int64_t ergo_slots_put(void *h, const ErgoTypeDesc *desc, const void *v);
+bool ergo_slots_same(void *h, const ErgoTypeDesc *desc, int64_t slot, const void *v);
+void ergo_slots_set(void *h, const ErgoTypeDesc *desc, int64_t slot, const void *v);
+bool ergo_slots_has(void *h, const ErgoTypeDesc *desc, int64_t slot);
+void ergo_slots_at(void *out, void *h, const ErgoTypeDesc *desc, int64_t slot);
+void ergo_slots_free(void *h, int64_t slot);
+int64_t ergo_slots_held(void *h);
+void ergo_slots_drop_payload(void *h);
+
+/* ui's step trace (ergo_slots.c): ergo_ui_traced reports whether
+   ERGO_TRACE is set (read once); ergo_ui_trace_step writes one JSONL
+   step line to it when traced. */
+bool ergo_ui_traced(void);
+void ergo_ui_trace_step(ErgoStr line);
 
 /* sync.Ref[T] (ergo_ref.c): a shared cell of one T, known by its
    descriptor. T crosses by address: init and v are borrowed (the cell
