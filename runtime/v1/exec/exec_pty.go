@@ -1309,55 +1309,61 @@ type execCarrierStream struct {
 	ended bool
 }
 
+// execCarrierMarks is the room emit keeps in the stream's buffer for
+// finish's two end markers, so finish never waits to put them.
+const execCarrierMarks = 2
+
 // emit sends text to the stream unless it ended, the run detached or
-// the buffer is full, and says whether it did.
+// the buffer is full (less the room for the end markers), and says
+// whether it did; it never waits.
 func (s *execCarrierStream) emit(text string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.ended || s.r.detached.Load() {
+	if s.ended || s.r.detached.Load() || len(s.r.chunks) >= cap(s.r.chunks)-execCarrierMarks {
 		return false
+	}
+	select {
+	case <-s.r.drop:
+		return false
+	default:
 	}
 	select {
 	case s.r.chunks <- ExecChunk{Text: text, Stderr: false}:
 		return true
-	case <-s.r.drop:
 	default:
+		return false
 	}
-	return false
 }
 
-// finish ends the stream once: at once for a detached run, else after an
-// end marker for each stream that goes to the caller.
+// finish ends the stream once, without waiting: a detached run's at once,
+// else after an end marker for each stream that goes to the caller (the
+// room emit kept holds them), as Go's finishStreams does.
 func (s *execCarrierStream) finish() {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.ended {
-		s.mu.Unlock()
 		return
 	}
 	s.ended = true
-	s.mu.Unlock()
 	r := s.r
-	if r.detached.Load() {
-		close(r.chunks)
-		close(r.ended)
-		return
-	}
-	go func() {
+	if !r.detached.Load() {
 		if s.out {
-			select {
-			case r.chunks <- ExecChunk{Stderr: false}:
-			case <-r.drop:
-			}
+			s.mark(false)
 		}
 		if s.err {
-			select {
-			case r.chunks <- ExecChunk{Stderr: true}:
-			case <-r.drop:
-			}
+			s.mark(true)
 		}
-		close(r.chunks)
-		close(r.ended)
-	}()
+	}
+	close(r.chunks)
+	close(r.ended)
+}
+
+// mark puts an end marker on the stream, in the room emit kept for it.
+func (s *execCarrierStream) mark(stderr bool) {
+	select {
+	case s.r.chunks <- ExecChunk{Stderr: stderr}:
+	default:
+	}
 }
 
 func (p *execCarrierProc) finishStream() {
@@ -1523,7 +1529,6 @@ func ExecHostMemCarrierDetach(r *Running) string {
 		close(r.drop)
 	}
 	cp.stream.finish()
-	<-r.ended
 	var pre string
 	r.mu.Lock()
 	for _, c := range r.back {
