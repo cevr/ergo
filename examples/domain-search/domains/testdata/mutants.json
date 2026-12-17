@@ -1,0 +1,17 @@
+{
+  "about": "domain-search domain package mutants: each names the law that kills it.",
+  "mutants": [
+    {
+      "name": "ds-offset-past-catalog",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/domains/listing.ergo",
+      "decl": "Offset",
+      "from": "it <= 555",
+      "to": "it <= 556",
+      "rule": "An Offset reaches the catalog's last index and no further. Law BoundsAreTheCatalog holds it.",
+      "killers": [
+        "examples/domain-search/domains:law:BoundsAreTheCatalog"
+      ]
+    }
+  ]
+}

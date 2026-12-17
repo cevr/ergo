@@ -1,0 +1,41 @@
+{
+  "about": "domain-search generated hub (ergo gen api) mutants: each names the generated law that kills it. The file is generated; a row's edit is applied only for its judgment.",
+  "mutants": [
+    {
+      "name": "ds-api-call-drops-value",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/domains/domainsapi/api.ergo",
+      "decl": "Call",
+      "from": "Done{Reply: SearchDomainsReply{Value: v}}",
+      "to": "Done{Reply: SearchDomainsReply{Value: v[0:0]}}",
+      "rule": "Call answers the operation's value as its Outcome. Law CallIsTheOperation holds it.",
+      "killers": [
+        "examples/domain-search/domains/domainsapi:law:CallIsTheOperation"
+      ]
+    },
+    {
+      "name": "ds-api-checked-drops-value",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/domains/domainsapi/api.ergo",
+      "decl": "SearchDomainsChecked",
+      "from": "\t\t\treply.Value\n",
+      "to": "\t\t\treply.Value[0:0]\n",
+      "rule": "A CheckedClient answers the reply's value as a direct call does. Law ClientIsCall holds it.",
+      "killers": [
+        "examples/domain-search/domains/domainsapi:law:ClientIsCall"
+      ]
+    },
+    {
+      "name": "ds-api-reply-schema-price-string",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "examples/domain-search/domains/domainsapi/api.ergo",
+      "decl": "ReplySchema",
+      "from": "\\\"price\\\":{\\\"type\\\":\\\"number\\\"}",
+      "to": "\\\"price\\\":{\\\"type\\\":\\\"string\\\"}",
+      "rule": "The reply's JSON schema is the schema of the listings the operation answers. Law ReplyFitsItsSchema holds it.",
+      "killers": [
+        "examples/domain-search/domains/domainsapi:law:ReplyFitsItsSchema"
+      ]
+    }
+  ]
+}
