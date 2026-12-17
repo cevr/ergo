@@ -592,7 +592,7 @@ func opens[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]) bool {
 	case option.Some[ui.Node[E]] as n:
 		match n.Value {
 		case ui.SemanticNode[E] as x:
-			option.IsSome(flowOf(x.Access.Role)) && hostKidCount(h, id) > 0
+			option.IsSome(flowOf(x.Access.Role)) && kidsOf(h, id).Len() > 0
 		case _:
 			false
 		}
@@ -626,7 +626,11 @@ func draw[S, E, D, F](h mut Host[S, E, D, F]) {
 		layout.Layout(&h.tree, h.top, width, height) catch {
 		case arena.Stale:
 		}
-		let aligned = alignTables(h)
+		let aligned = if h.tables.Len() == 0 {
+			false
+		} else {
+			alignTables(h.nodes, h.kids, h.lids, h.tables, &h.tree)
+		}
 		if roomForLists(h, height) || aligned {
 			layout.Layout(&h.tree, h.top, width, height) catch {
 			case arena.Stale:
@@ -857,29 +861,33 @@ func roomForLists[S, E, D, F](h mut Host[S, E, D, F], height float32) bool {
 // alignTables sets each table cell's width to its column's widest, as
 // the first layout measured it: column j of every row starts and ends on
 // the same cells. It is whether it set any.
-func alignTables[S, E, D, F](h mut Host[S, E, D, F]) bool {
-	if h.tables.Len() == 0 {
+func alignTables[E](nodes Map[ui.Id[E], ui.Node[E]], kids Map[ui.Id[E], []ui.Id[E]], ids Map[ui.Id[E], layout.Id], tables []ui.Id[E], t mut layout.Tree) bool {
+	if tables.Len() == 0 {
 		return false
 	}
 	let mut changed = false
-	for ti in 0..h.tables.Len() {
-		let k = h.tables[ti]
-		let isTable = match h.nodes.Get(k) {
+	for ti in 0..tables.Len() {
+		let k = tables[ti]
+		let isTable = match nodes.Get(k) {
 		case option.Some[ui.Node[E]] as n:
 			tablePart(n.Value) == 2
 		case option.None:
 			false
 		}
 		if isTable {
-			let rows = rowsUnder(h, k, []ui.Id[E]{})
+			let rows = hostRowsUnder(nodes, kids, k, []ui.Id[E]{})
 			let mut widest = Map[int, float32]{}
 			for r in rows {
-				let ncells = hostKidCount(h, r)
-				for j in 0..ncells {
-					let c = hostKidAt(h, r, j)
-					let w = match h.lids.Get(c) {
+				let cs = match kids.Get(r) {
+				case option.Some[[]ui.Id[E]] as x:
+					x.Value
+				case option.None:
+					[]ui.Id[E]{}
+				}
+				for j, c in cs {
+					let w = match ids.Get(c) {
 					case option.Some[layout.Id] as l:
-						boxOf(&h.tree, l.Value).W
+						boxOf(t, l.Value).W
 					case option.None:
 						0
 					}
@@ -892,18 +900,22 @@ func alignTables[S, E, D, F](h mut Host[S, E, D, F]) bool {
 				}
 			}
 			for r in rows {
-				let ncells = hostKidCount(h, r)
-				for j in 0..ncells {
-					let c = hostKidAt(h, r, j)
-					match h.lids.Get(c) {
+				let cs = match kids.Get(r) {
+				case option.Some[[]ui.Id[E]] as x:
+					x.Value
+				case option.None:
+					[]ui.Id[E]{}
+				}
+				for j, c in cs {
+					match ids.Get(c) {
 					case option.Some[layout.Id] as l:
-						let mut s = layout.StyleOf(&h.tree, l.Value) catch {
+						let mut s = layout.StyleOf(t, l.Value) catch {
 						case arena.Stale:
 							layout.Default()
 						}
 						s.Width = layout.Px{Value: option.GetOr(widest.Get(j), float32(0))}
 						s.Shrink = 0
-						layout.SetStyle(&h.tree, l.Value, s) catch {
+						layout.SetStyle(t, l.Value, s) catch {
 						case arena.Stale:
 						}
 						changed = true
@@ -916,20 +928,22 @@ func alignTables[S, E, D, F](h mut Host[S, E, D, F]) bool {
 	changed
 }
 
-// rowsUnder is the TableRows below id, in order, a nested Table's or
-// Grid's left to it.
-func rowsUnder[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E], acc own []ui.Id[E]) []ui.Id[E] {
+func hostRowsUnder[E](nodes Map[ui.Id[E], ui.Node[E]], kids Map[ui.Id[E], []ui.Id[E]], id ui.Id[E], acc own []ui.Id[E]) []ui.Id[E] {
 	let mut out = acc
-	let nkids = hostKidCount(h, id)
-	for i in 0..nkids {
-		let k = hostKidAt(h, id, i)
-		match h.nodes.Get(k) {
+	let cs = match kids.Get(id) {
+	case option.Some[[]ui.Id[E]] as x:
+		x.Value
+	case option.None:
+		[]ui.Id[E]{}
+	}
+	for k in cs {
+		match nodes.Get(k) {
 		case option.Some[ui.Node[E]] as n:
 			let part = tablePart(n.Value)
 			if part == 1 {
 				out = out.Append(k)
 			} else if part == 0 {
-				out = rowsUnder[S, E, D, F](h, k, out)
+				out = hostRowsUnder[E](nodes, kids, k, out)
 			}
 		case option.None:
 		}

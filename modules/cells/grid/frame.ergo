@@ -156,9 +156,54 @@ func Frame(old Grid, next Grid) Written { FrameForDepth(old, next, term.TrueColo
 // writes nothing (the terminal paints both columns for it), and the
 // cursor stands after both columns.
 func FrameForDepth(old Grid, next Grid, depth term.Depth) Written {
-	let mut buf = MakeSlice[byte](64)
-	let (cells, n) = FrameBytes(&buf, old, next, depth)
-	Written{Text: buf[0:n].Text(), Cells: cells}
+	let mut out = strings.NewBuilder()
+	strings.WriteString(&out, Begin)
+	strings.WriteString(&out, term.Reset)
+	let mut was = old
+	if old.Cols != next.Cols || old.Rows != next.Rows {
+		strings.WriteString(&out, term.ClearScreen)
+		was = New(next.Cols, next.Rows)
+	}
+	let form = depthForm(depth)
+	let mut pen Pen = Normal
+	let mut cells = 0
+	for r in 0..next.Rows {
+		// at is the column the cursor is at in this row, -1 before the
+		// row's first run.
+		let mut at = -1
+		for c in 0..next.Cols {
+			if continuation(next, c, r) {
+				continue
+			}
+			let cell = At(next, c, r)
+			if cell == At(was, c, r) {
+				continue
+			}
+			let width = text.Cells(cell.Text)
+			if at != c {
+				strings.WriteString(&out, moveTo(c, r))
+			}
+			let qpen = quantizedPen(cell.Pen, depth, form)
+			if qpen != pen {
+				strings.WriteString(&out, sgr(qpen))
+				pen = qpen
+			}
+			strings.WriteString(&out, cell.Text)
+			cells = cells + width
+			at = c + width
+		}
+	}
+	strings.WriteString(&out, sgr(Normal))
+	strings.WriteString(&out, End)
+	Written{Text: strings.String(out), Cells: cells}
+}
+
+// FrameInto appends FrameForDepth(old, next, depth) to out and returns
+// how many cells it writes, so a host keeps one builder across frames.
+func FrameInto(out mut strings.Builder, old Grid, next Grid, depth term.Depth) int {
+	let f = FrameForDepth(old, next, depth)
+	strings.WriteString(out, f.Text)
+	f.Cells
 }
 
 // FrameBytes writes FrameForDepth(old, next, depth) into out from index 0,
