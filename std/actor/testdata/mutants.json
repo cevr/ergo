@@ -240,6 +240,18 @@
       "killers": [
         "std/actor:law:HoldPinAndDepthAgreeWithGo"
       ]
+    },
+    {
+      "name": "actor-task-target-stop-ignored",
+      "origin": "wf10 STD-ACTOR-ADMITS-A-TASK-AS-A-SUPERVISED-CHILD",
+      "file": "std/actor/beam.ergo",
+      "decl": "FromTask",
+      "from": "\tActorHandle{p: makeActorPeer(raw)}",
+      "to": "\tActorHandle{p: peer{..makeActorPeer(raw), stop: func() {}}}",
+      "rule": "StopPeer of a task's Target stops the task and waits until it has ended, so a supervisor's shutdown stops a task child in reverse startup order.",
+      "killers": [
+        "std/actor:law:SupervisedTemporaryTaskDropsOnExitAndStopsWithSupervisor"
+      ]
     }
   ]
 }
