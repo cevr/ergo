@@ -27,11 +27,6 @@ func runExecPipeSuite() string needs fs.Writes | exec.Runner | os.Self {
 		return serr
 	}
 	objs = objs.Append("free_start.c.o")
-	let perr = compileFreestandingUnit("ergo_exec_pipe.c", pipeC, dir, []string{})
-	if perr != "" {
-		return perr
-	}
-	objs = objs.Append("ergo_exec_pipe.c.o")
 	runFreestandingDriver("ergo_exec_pipe_test.c", pipeTestC, dir, objs, []string{}, "--as=268435456", []string{})
 }
 

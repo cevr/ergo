@@ -56,6 +56,11 @@ let sysFsC = embed.File[[]byte]("ergo_sys_fs.c")
 let fsC = embed.File[[]byte]("ergo_fs.c")
 let osC = embed.File[[]byte]("ergo_os.c")
 let execC = embed.File[[]byte]("ergo_exec.c")
+let scriptUnitC = embed.File[[]byte]("ergo_script.c")
+let execPipeUnitC = embed.File[[]byte]("ergo_exec_pipe.c")
+let execDetachUnitC = embed.File[[]byte]("ergo_exec_detach.c")
+let execWaitforUnitC = embed.File[[]byte]("ergo_exec_waitfor.c")
+let execPtyprocUnitC = embed.File[[]byte]("ergo_exec_ptyproc.c")
 let netC = embed.File[[]byte]("ergo_net.c")
 let slotsUnitC = embed.File[[]byte]("ergo_slots.c")
 
@@ -96,7 +101,10 @@ func Headers() []Source {
 // counter tree and regions (ergo_profile.c), and the host's arguments,
 // environment, working directory, standard input and files (ergo_os.c,
 // ergo_fs.c over ergo_sys_fs.c's system calls, std exec's Run in
-// ergo_exec.c, std net's TCP calls in ergo_net.c; a program that calls no
+// ergo_exec.c, its Pipe, DetachedRun, WaitFor and PTY child primitives in
+// ergo_exec_pipe.c, ergo_exec_detach.c, ergo_exec_waitfor.c and
+// ergo_exec_ptyproc.c, std testing's Script operations in ergo_script.c,
+// std net's TCP calls in ergo_net.c; a program that calls no
 // host extern links none of them, objfmt's archive rule), and the M:N
 // fiber scheduler (NB-5A): pooled 256 KiB fiber stacks, reduction
 // counting through the thread block's %fs:8 and the stack limit at
@@ -137,6 +145,11 @@ func Freestanding() []Source {
 		Source{Name: "ergo_fs.c", Bytes: fsC},
 		Source{Name: "ergo_os.c", Bytes: osC},
 		Source{Name: "ergo_exec.c", Bytes: execC},
+		Source{Name: "ergo_script.c", Bytes: scriptUnitC},
+		Source{Name: "ergo_exec_pipe.c", Bytes: execPipeUnitC},
+		Source{Name: "ergo_exec_detach.c", Bytes: execDetachUnitC},
+		Source{Name: "ergo_exec_waitfor.c", Bytes: execWaitforUnitC},
+		Source{Name: "ergo_exec_ptyproc.c", Bytes: execPtyprocUnitC},
 		Source{Name: "ergo_net.c", Bytes: netC},
 		Source{Name: "fiber.c", Bytes: fiberC},
 		Source{Name: "sched.c", Bytes: schedC},
@@ -157,13 +170,22 @@ func Freestanding() []Source {
 // Freestanding() through DarwinArms() and DarwinAbsent(). Absent only
 // until a Mac regenerates prebuilt_darwin_arm64.ergo with them
 // (2026-12-17): ergo_slots.c (UI-GROUP-ARGS-NATIVERT-PREBUILT), actor.c and
-// sup.c (STD-ACTOR-IS-A-NATIVE-HANDLE-WITH-START-SEND-STOP).
+// sup.c (STD-ACTOR-IS-A-NATIVE-HANDLE-WITH-START-SEND-STOP), and the
+// script, pipe, detach, waitfor and ptyproc units
+// (NB2-DERIVED-SCRIPT-PROVIDER-AND-OP-HANDLE-LOWER-P4; the four exec
+// units' direct Linux system calls have no darwin arm yet, and
+// ergo_script.c waits for the Mac's table rebuild too).
 func DarwinAbsent() []string {
 	[]string{
 		"ergo_mem.c",
 		"ergo_slots.c",
 		"actor.c",
 		"sup.c",
+		"ergo_script.c",
+		"ergo_exec_pipe.c",
+		"ergo_exec_detach.c",
+		"ergo_exec_waitfor.c",
+		"ergo_exec_ptyproc.c",
 	}
 }
 
