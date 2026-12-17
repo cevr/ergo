@@ -436,19 +436,26 @@ func CommandParts(argv []string, env ChildEnv) []VerdictKeyPart {
 
 // RunVerdicts runs steps in order, each at most once per run, and keeps
 // a pass under its key: a step whose key holds a passing verdict replays
-// it unless mode is fresh, a failure is never kept, and --affected marks
-// a step whose paths no changed path reaches unaffected.
+// it unless mode is fresh, a failure is never kept, and --affected keeps
+// the steps VerdictAffected selects (steps with a changed read or no
+// reads, and every dependent) while marking the others unaffected.
 func RunVerdicts(root string, cache string, hostEnv []string, jobs int, steps []VerdictStep, mode VerdictMode) VerdictReport needs fs.Files | fs.Writes | exec.Runner {
 	let mut rep = VerdictReport{Steps: []VerdictResult{}}
 	let mut done = Map[string, VerdictResult]{}
 	let mut mem = Map[string, string]{}
-	for s in steps {
+	let mut sels = []VerdictSelection{}
+	if mode.Affected {
+		sels = VerdictAffected(steps, mode.Changed)
+	}
+	for i in 0..steps.Len() {
+		let s = steps[i]
+		let affWhy = if mode.Affected { sels[i].Why } else { "" }
 		let stepID = VerdictStepID(s.Verb, s.Member)
 		let blocked = VerdictBlocked(s.After, rep.Steps, mode.Fresh)
 		if blocked != "" {
 			rep.Steps = rep.Steps.Append(VerdictResult{
 				Task:      s.Task, Step: s.Verb, Member: s.Member, Verdict: "fail", Replay: "",
-				Why:       "", Class: s.Class, Ms: 0, Log: "", Seed: "", Contradicted: false,
+				Why:       "", AffectedWhy: affWhy, Class: s.Class, Ms: 0, Log: "", Seed: "", Contradicted: false,
 				BlockedBy: blocked, First: "",
 			})
 			continue
@@ -458,6 +465,7 @@ func RunVerdicts(root string, cache string, hostEnv []string, jobs int, steps []
 			let mut prev = hit.Value
 			prev.Task = s.Task
 			prev.Ms = 0
+			prev.AffectedWhy = affWhy
 			rep.Steps = rep.Steps.Append(prev)
 			continue
 		case option.None:
@@ -470,11 +478,12 @@ func RunVerdicts(root string, cache string, hostEnv []string, jobs int, steps []
 		let contentKey = VerdictKey(stepID, parts)
 		let mut res = VerdictResult{
 			Task:      s.Task, Step: s.Verb, Member: s.Member, Verdict: "", Replay: "",
-			Why:       "", Class: s.Class, Ms: 0, Log: "", Seed: "", Contradicted: false,
+			Why:       "", AffectedWhy: affWhy, Class: s.Class, Ms: 0, Log: "", Seed: "", Contradicted: false,
 			BlockedBy: "", First: "",
 		}
-		if mode.Affected && !VerdictSelected(s.Paths, mode.Changed) {
+		if mode.Affected && !sels[i].Run {
 			res.Verdict = "unaffected"
+			res.Why = affWhy
 			rep.Steps = rep.Steps.Append(res)
 			continue
 		}
