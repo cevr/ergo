@@ -1,0 +1,103 @@
+{
+  "about": "Mutants of std cmp, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "stdsh-max-binding",
+      "origin": "wf10 STD-sh",
+      "file": "std/cmp/cmp.ergo",
+      "from": "runtime/v1.CmpMax func Max",
+      "to": "runtime/v1.CmpMin func Max",
+      "rule": "stdlib.md cmp: Max is the larger value (law MaxMinSplit).",
+      "killers": [
+        "std/cmp:law:MaxMinSplit",
+        "std/cmp:law:MaxMinAreGoBuiltins"
+      ],
+      "anchor": {
+        "tests": [
+          "std/cmp:law:MaxMinSplit",
+          "std/cmp:law:MaxMinAreGoBuiltins"
+        ]
+      }
+    },
+    {
+      "name": "np4f3-compare-nan-last",
+      "origin": "wf10 NP4f-3",
+      "file": "std/cmp/cmp.ergo",
+      "from": "\t\t\treturn 0\n\t\t}\n\t\treturn -1\n",
+      "to": "\t\t\treturn 0\n\t\t}\n\t\treturn 1\n",
+      "rule": "cmp.Compare puts a NaN before every other value, as Go's cmp.Compare.",
+      "killers": [
+        "std/cmp:law:NaNIsFirst"
+      ],
+      "anchor": {
+        "tests": [
+          "std/cmp:law:NaNIsFirst"
+        ]
+      }
+    },
+    {
+      "name": "np4f3-less-ignores-nan",
+      "origin": "wf10 NP4f-3",
+      "file": "std/cmp/cmp.ergo",
+      "from": "{ (a != a && b == b) || a < b }",
+      "to": "{ a < b }",
+      "rule": "cmp.Less puts a NaN before every other value, as Go's cmp.Less.",
+      "killers": [
+        "std/cmp:law:NaNIsFirst"
+      ],
+      "anchor": {
+        "tests": [
+          "std/cmp:law:NaNIsFirst"
+        ]
+      }
+    },
+    {
+      "name": "c3-natural-less-alone",
+      "origin": "wf10 CONSTRAINTS C3",
+      "file": "std/cmp/cmp.ergo",
+      "from": "func Compare[T Ordered](_ Natural[T], a T, b T) int { Compare(a, b) }",
+      "to": "func Compare[T ordered](_ Natural[T], a T, b T) int {\n\tif a < b {\n\t\treturn -1\n\t}\n\tif a == b {\n\t\treturn 0\n\t}\n\t1\n}",
+      "rule": "Natural is Compare's order, in which a NaN equals a NaN (Reflexive).",
+      "killers": [
+        "std/cmp:law:NaNIsFirst"
+      ],
+      "anchor": {
+        "tests": [
+          "std/cmp:law:NaNIsFirst"
+        ]
+      }
+    },
+    {
+      "name": "c3-reverse-forward",
+      "origin": "wf10 CONSTRAINTS C3",
+      "file": "std/cmp/cmp.ergo",
+      "from": "{ r.Of.Compare(b, a) }",
+      "to": "{ r.Of.Compare(a, b) }",
+      "rule": "Reverse is its order backwards.",
+      "killers": [
+        "std/cmp:law:ReverseIsBackwards"
+      ],
+      "anchor": {
+        "tests": [
+          "std/cmp:law:ReverseIsBackwards"
+        ]
+      }
+    },
+    {
+      "name": "c3-then-next-first",
+      "origin": "wf10 CONSTRAINTS C3",
+      "file": "std/cmp/cmp.ergo",
+      "from": "\tif first != 0 {\n\t\treturn first\n\t}\n\tnext",
+      "to": "\tif first != 0 {\n\t\treturn next\n\t}\n\tnext",
+      "rule": "Then is first unless it is 0.",
+      "killers": [
+        "std/cmp:law:ThenWithZeroIsFirst"
+      ],
+      "anchor": {
+        "tests": [
+          "std/cmp:law:ThenWithZeroIsFirst"
+        ]
+      }
+    }
+  ]
+}
