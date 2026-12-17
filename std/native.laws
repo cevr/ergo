@@ -548,3 +548,15 @@ github.com/cevr/ergo/runtime/v1.FSHostShmRaw.Close	net.ShmPassOverUnixSocketShar
 github.com/cevr/ergo/runtime/v1.FSHostShmCloseFD	net.ShmPassOverUnixSocketSharesWritesAndSwizzlesBGRA	ergo_net_close
 github.com/cevr/ergo/runtime/v1.FSHostShm	net.ShmPassOverUnixSocketSharesWritesAndSwizzlesBGRA
 github.com/cevr/ergo/runtime/v1.FSHostShmCreate	net.ShmPassOverUnixSocketSharesWritesAndSwizzlesBGRA
+github.com/cevr/ergo/runtime/v1.NewUIArgs	ui.GroupArgsAgreeWithGo	ergo_slots_new
+github.com/cevr/ergo/runtime/v1.UIArgsPut	ui.GroupArgsAgreeWithGo	ergo_slots_put
+github.com/cevr/ergo/runtime/v1.UIArgsPutAny	ui.GroupArgsAgreeWithGo	ergo_slots_put
+github.com/cevr/ergo/runtime/v1.UIArgsSetAny	ui.GroupArgsAgreeWithGo	ergo_slots_set
+github.com/cevr/ergo/runtime/v1.UIArgsFree	ui.GroupArgsAgreeWithGo	ergo_slots_free
+github.com/cevr/ergo/runtime/v1.UIArgsHeld	ui.GroupArgsAgreeWithGo	ergo_slots_held
+github.com/cevr/ergo/runtime/v1.UIArgsSame	ui.GroupArgsNaNAndCrossTypeHold	ergo_slots_same
+github.com/cevr/ergo/runtime/v1.UIArgsSet	ui.GroupArgsNaNAndCrossTypeHold	ergo_slots_set
+github.com/cevr/ergo/runtime/v1.UIArgsHas	ui.GroupArgsNaNAndCrossTypeHold	ergo_slots_has
+github.com/cevr/ergo/runtime/v1.UIArgsAt	ui.GroupArgsNaNAndCrossTypeHold	ergo_slots_at
+github.com/cevr/ergo/runtime/v1.UITraced	ui.CountsAreTheStep	ergo_ui_traced
+github.com/cevr/ergo/runtime/v1.UITraceStep	ui.CountsAreTheStep	ergo_ui_trace_step

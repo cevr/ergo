@@ -580,3 +580,16 @@ github.com/cevr/ergo/runtime/v1.FSHostShmRaw.Close	c	ergo_shm_close	h
 github.com/cevr/ergo/runtime/v1.FSHostShmCloseFD	c	ergo_net_close	int	int
 github.com/cevr/ergo/runtime/v1.FSHostShm	fs	shmBody
 github.com/cevr/ergo/runtime/v1.FSHostShmCreate	fs	shmCreateHost
+github.com/cevr/ergo/runtime/v1.GroupArgs	t	slots
+github.com/cevr/ergo/runtime/v1.NewUIArgs	c	ergo_slots_new		h
+github.com/cevr/ergo/runtime/v1.UIArgsPut	c	ergo_slots_put	h,desc,A	int
+github.com/cevr/ergo/runtime/v1.UIArgsSame	c	ergo_slots_same	h,desc,int,A	bool
+github.com/cevr/ergo/runtime/v1.UIArgsSet	c	ergo_slots_set	h,desc,int,A	
+github.com/cevr/ergo/runtime/v1.UIArgsPutAny	c	ergo_slots_put	h,desc,A	int
+github.com/cevr/ergo/runtime/v1.UIArgsSetAny	c	ergo_slots_set	h,desc,int,A	
+github.com/cevr/ergo/runtime/v1.UIArgsHas	c	ergo_slots_has	h,desc,int	bool
+github.com/cevr/ergo/runtime/v1.UIArgsAt	c	ergo_slots_at	h,desc,int	A
+github.com/cevr/ergo/runtime/v1.UIArgsFree	c	ergo_slots_free	h,int	
+github.com/cevr/ergo/runtime/v1.UIArgsHeld	c	ergo_slots_held	h	int
+github.com/cevr/ergo/runtime/v1.UITraced	c	ergo_ui_traced		bool
+github.com/cevr/ergo/runtime/v1.UITraceStep	c	ergo_ui_trace_step	string	
