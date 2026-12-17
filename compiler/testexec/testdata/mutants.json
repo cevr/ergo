@@ -202,6 +202,16 @@
       "to": "let mut b = s == 0\n\t\tif hasPred && s > 0 {",
       "rule": "An always law reads its predicate at every state the graph lists, the start included: a law false at the start is refuted by the run of no signals.",
       "killers": ["compiler/testexec:law:MachineLawVerdictsAgreeWithSearch"]
+    },
+    {
+      "name": "testexec-tree-pattern-empty-passes",
+      "origin": "wf10 ERGO-TEST-TREE-PATTERN-NEVER-PASSES-WITH-ZERO-TESTS",
+      "file": "compiler/testexec/treeplan.ergo",
+      "decl": "PlanTreePattern",
+      "from": "\tTreeTargetPlan{Pattern: pattern, Selected: selected, Pass: selected.Len() > 0}\n",
+      "to": "\tTreeTargetPlan{Pattern: pattern, Selected: selected, Pass: true}\n",
+      "rule": "A tree pattern that selects no package is not a PASS plan; the mutant always passes an empty selection.",
+      "killers": ["compiler/testexec:law:ATreePatternWithNoPackageIsNotAPass"]
     }
   ]
 }
