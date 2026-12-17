@@ -1,5 +1,6 @@
 import compiler/check/load
 import compiler/check/modcheck
+import compiler/cmd/ergo/stdroot
 import compiler/contentmap
 import compiler/driver
 import compiler/eval
@@ -76,8 +77,21 @@ func RunConform(args []string, workDir string, environ []string, tooling Tooling
 		io.Stderr.Eprintln(refused)
 		return 2
 	}
-	let added = conformCmdAdded{base: InForce[fs.Files](), path: filepath.Join([]string{dir, conformCmdFile}), data: entry}
-	let (checked, prog, rootPath, stdDir) = with context { fs.Files: added, modcheck.Expander: contentmap.Expanding } {
+	let seeded = conformCmdSeed(dir, workDir, environ, tooling.Self.Exe, filepath.Join([]string{dir, conformCmdFile}), entry) catch {
+	case fs.NotFound as nf:
+		io.Stderr.Eprintln(nf.Path + ": not found")
+		return 1
+	case fs.Denied as dn:
+		io.Stderr.Eprintln(dn.Path + ": permission denied")
+		return 1
+	case fs.Failed as ff:
+		io.Stderr.Eprintln(ff.Path + ": " + ff.Reason)
+		return 1
+	case fstest.BadFixture as bf:
+		io.Stderr.Eprintln(bf.Path + ": " + bf.Reason)
+		return 1
+	}
+	let (checked, prog, rootPath, stdDir) = with context { fs.Files: seeded, modcheck.Expander: contentmap.Expanding } {
 		conformCmdCheck(dir, workDir, environ, tooling.Self.Exe)
 	} catch {
 	case driver.DiscoverError as de:
@@ -579,52 +593,42 @@ func conformCmdDedupe(xs []string) []string {
 	out
 }
 
-// conformCmdAdded is the files in force with one more, path, whose text is
-// data: the package's folder lists it beside its own files.
-type conformCmdAdded { base Context[fs.Files], path string, data string } implements fs.Files
-
-func ReadFile(a conformCmdAdded, path string) string fails fs.NotFound | fs.Denied | fs.Failed {
-	if filepath.Clean(path) == a.path {
-		return a.data
-	}
-	with a.base { try fs.Files.ReadFile(path) }
-}
-
-func ReadDir(a conformCmdAdded, path string) []string fails fs.NotFound | fs.Denied | fs.Failed {
-	let names = with a.base { try fs.Files.ReadDir(path) }
-	if filepath.Clean(path) != filepath.Dir(a.path) {
-		return names
-	}
-	let name = filepath.Base(a.path)
-	let mut out = []string{}
-	let mut placed = false
-	for n in names {
-		if n == name {
-			placed = true
-		} else if !placed && name < n {
-			out = out.Append(name)
-			placed = true
+// conformCmdSeed is the files the check reads, as plain data: every
+// source file (and ergo.mod, ergo.work and go.mod) of the admitted folders
+// of the workspace or module that holds dir, and of the std the check
+// finds, each at its own path, read through the files in force; and the
+// added file at path with text data. The package's folder on disk is never
+// written, and the check reads only memory.
+func conformCmdSeed(dir string, workDir string, environ []string, exe string, path string, data string) fstest.Memory fails fs.NotFound | fs.Denied | fs.Failed | fstest.BadFixture needs fs.Files {
+	let root = match driver.FindWorkRoot(dir) {
+	case option.Some[string] as w:
+		w.Value
+	case option.None:
+		match driver.FindModuleDir(dir) {
+		case option.Some[string] as m:
+			m.Value
+		case option.None:
+			dir
 		}
-		out = out.Append(n)
 	}
-	if !placed {
-		out = out.Append(name)
+	let stdDir = stdroot.Find("", envListToMap(environ), exe, root, workDir)
+	let mut files = Map[string, string]{}
+	for top in if stdDir == "" { []string{root} } else { []string{root, stdDir} } {
+		for folder in driver.Folders(top) {
+			for name in try fs.Files.ReadDir(folder) {
+				let full = filepath.Join([]string{folder, name})
+				if !driver.AdmitSourceFile(name) && name != "ergo.mod" && name != "ergo.work" && name != "go.mod" || maps.GetOr(files, full, "") != "" {
+					continue
+				}
+				let info = try fs.Files.Stat(full)
+				if !info.Dir {
+					files[full] = try fs.Files.ReadFile(full)
+				}
+			}
+		}
 	}
-	out
-}
-
-func Stat(a conformCmdAdded, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
-	if filepath.Clean(path) == a.path {
-		return fs.Info{Name: filepath.Base(a.path), Size: a.data.Len(), Dir: false, Perm: 420}
-	}
-	with a.base { try fs.Files.Stat(path) }
-}
-
-func Lstat(a conformCmdAdded, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
-	if filepath.Clean(path) == a.path {
-		return fs.Info{Name: filepath.Base(a.path), Size: a.data.Len(), Dir: false, Perm: 420}
-	}
-	with a.base { try fs.Files.Lstat(path) }
+	files[path] = data
+	try fstest.MemoryWith(files)
 }
 
 // conformCmdJudge runs ergo conform over the lamp of conformCmdLamp and a
