@@ -1163,13 +1163,8 @@
       "from": "[]string{\"-a\", from, to}",
       "to": "[]string{\"-rL\", from, to}",
       "rule": "A copy keeps links and modes, so git's status in the clone is the base's: copy's CloneStatusEqualsBaseStatus (TestAmbient).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/copy:CloneStatusEqualsBaseStatus"
       ]
     },
     {
@@ -3342,13 +3337,8 @@
       "from": "[]string{\"-a\", from, to}",
       "to": "[]string{\"-aL\", from, to}",
       "rule": "The copy Cloner copies a link that leaves the source as a link with its text, never its target (copy's CloneKeepsLinksAsLinks on the host).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/copy:CloneKeepsLinksAsLinks"
       ]
     },
     {
@@ -3489,13 +3479,8 @@
       "from": "sync -- \\\"$a\\\" \\\"$b\\\"; fi",
       "to": "true; fi",
       "rule": "Place syncs both folders after the rename, so a power cut cannot lose it after Activate writes Active (copy's PlaceSyncsBothFolders).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/copy:PlaceSyncsBothFolders"
       ]
     },
     {
@@ -3505,13 +3490,8 @@
       "from": "mv --no-copy -T -- ",
       "to": "mv -T -- ",
       "rule": "Place's rename never falls back to a copy (copy's PlaceSyncsBothFolders reads the call).",
-      "anchor": {
-        "tests": [
-          "examples:modules/work"
-        ]
-      },
       "killers": [
-        "examples:modules/work"
+        "modules/work/copy:PlaceSyncsBothFolders"
       ]
     },
     {
