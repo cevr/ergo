@@ -156,6 +156,149 @@
       "killers": [
         "std/ui:law:GroupArgs.GroupArgsAgreeWithGo"
       ]
+    },
+    {
+      "name": "tree-json-list-steps-unread",
+      "origin": "wf10 TREE-JSON",
+      "file": "std/ui/tree.ergo",
+      "from": "func item(r json.Reader, verb string) fails BadScript {\n\tif !r.More() {",
+      "to": "func item(r json.Reader, verb string) fails BadScript {\n\tif false {",
+      "rule": "ActsReadAsWritten: a type or scroll act reads each value of its list.",
+      "killers": [
+        "std/ui:law:ActsReadAsWritten"
+      ]
+    },
+    {
+      "name": "tree-json-skips-kids-of-a-role",
+      "origin": "wf10 TREE-JSON",
+      "file": "std/ui/tree.ergo",
+      "from": "\t\tout = out.Append(TreeEntry{Role: RoleName(a.Role), Name: a.Name, States: StatesOf(a), Box: boxes.Get(id)})\n\t}\n",
+      "to": "\t\treturn out.Append(TreeEntry{Role: RoleName(a.Role), Name: a.Name, States: StatesOf(a), Box: boxes.Get(id)})\n\t}\n",
+      "rule": "TreeAgreesWithLocate: the tree holds every node a role finds, the ones inside a node of a role too.",
+      "killers": [
+        "std/ui:law:TreeAgreesWithLocate"
+      ]
+    },
+    {
+      "name": "tree-json-unchecked-unsaid",
+      "origin": "wf10 TREE-JSON",
+      "file": "std/ui/tree.ergo",
+      "from": "out = out.Append(if c.Value { \"checked\" } else { \"unchecked\" })",
+      "to": "if c.Value { out = out.Append(\"checked\") }",
+      "rule": "TreeAgreesWithLocate: a control that can be checked says checked or unchecked.",
+      "killers": [
+        "std/ui:law:TreeAgreesWithLocate"
+      ]
+    },
+    {
+      "name": "ui-edge-bottom-up",
+      "origin": "wf10 corpus H5g",
+      "file": "std/ui/zone.ergo",
+      "from": "\t\tnext = at + step*(y-(height-edge))/edge",
+      "to": "\t\tnext = at - step*(y-(height-edge))/edge",
+      "rule": "Near the bottom edge, EdgeScroll scrolls down.",
+      "killers": [
+        "std/ui:law:EdgeScrollStaysInRange"
+      ]
+    },
+    {
+      "name": "ui-edge-middle-moves",
+      "origin": "wf10 corpus H5g",
+      "file": "std/ui/zone.ergo",
+      "from": "\t} else if edge > Length(0.0) && y > height-edge {",
+      "to": "\t} else if edge > Length(0.0) && y > edge {",
+      "rule": "In the middle, EdgeScroll does not scroll.",
+      "killers": [
+        "std/ui:law:EdgeScrollStaysInRange"
+      ]
+    },
+    {
+      "name": "ui-edge-top-down",
+      "origin": "wf10 corpus H5g",
+      "file": "std/ui/zone.ergo",
+      "from": "\t\tnext = at - step*(edge-y)/edge",
+      "to": "\t\tnext = at + step*(edge-y)/edge",
+      "rule": "Near the top edge, EdgeScroll scrolls up.",
+      "killers": [
+        "std/ui:law:EdgeScrollStaysInRange"
+      ]
+    },
+    {
+      "name": "ui-edge-unclamped-end",
+      "origin": "wf10 corpus H5g",
+      "file": "std/ui/zone.ergo",
+      "from": "\tif next > most {\n\t\tnext = most\n\t}\n",
+      "to": "",
+      "rule": "EdgeScroll never scrolls past the end.",
+      "killers": [
+        "std/ui:law:EdgeScrollStaysInRange"
+      ]
+    },
+    {
+      "name": "ui-edge-unclamped-top",
+      "origin": "wf10 corpus H5g",
+      "file": "std/ui/zone.ergo",
+      "from": "\tif next < Length(0.0) {\n\t\tnext = Length(0.0)\n\t}\n",
+      "to": "",
+      "rule": "EdgeScroll never scrolls above the top.",
+      "killers": [
+        "std/ui:law:EdgeScrollStaysInRange"
+      ]
+    },
+    {
+      "name": "ui-zone-not-zone-hits",
+      "origin": "wf10 corpus H5g",
+      "file": "std/ui/zone.ergo",
+      "from": "\tmatch zoneKey(f, over.Id.ref) {\n\tcase option.None:\n\t\treturn option.None\n\tcase option.Some[Key]:\n\t}\n",
+      "to": "",
+      "rule": "Over a node that is not a zone, a pointer event carries no zone.",
+      "killers": [
+        "std/ui:law:ZoneHitNamesItsPath"
+      ]
+    },
+    {
+      "name": "ui-zone-offset-absolute",
+      "origin": "wf10 corpus H5g",
+      "file": "std/ui/zone.ergo",
+      "from": "X: p.X - float64(over.Box.X), Y: p.Y - float64(over.Box.Y)}",
+      "to": "X: p.X, Y: p.Y - float64(over.Box.Y)}",
+      "rule": "A zone hit's offset is the pointer's position less the zone box's corner.",
+      "killers": [
+        "std/ui:law:ZoneHitNamesItsPath"
+      ]
+    },
+    {
+      "name": "ui-zone-outside-hits",
+      "origin": "wf10 corpus H5g",
+      "file": "std/ui/zone.ergo",
+      "from": "\tcase option.None:\n\t\toption.None\n\t}\n}\n\n// zonePath",
+      "to": "\tcase option.None:\n\t\tSome{Value: ZoneHit{Path: []Key{}, Box: over.Box, X: 0.0, Y: 0.0}}\n\t}\n}\n\n// zonePath",
+      "rule": "Over a zone outside the Area, a pointer event carries no zone.",
+      "killers": [
+        "std/ui:law:ZoneHitNamesItsPath"
+      ]
+    },
+    {
+      "name": "ui-zone-path-own-only",
+      "origin": "wf10 corpus H5g",
+      "file": "std/ui/zone.ergo",
+      "from": "\t\t\tfor x in rest.Value {\n\t\t\t\town = own.Append(x)\n\t\t\t}\n\t\t\treturn option.Some{Value: own}",
+      "to": "\t\t\treturn option.Some{Value: rest.Value}",
+      "rule": "A zone hit's path holds every zone from the Area down to it, not only its own.",
+      "killers": [
+        "std/ui:law:ZoneHitNamesItsPath"
+      ]
+    },
+    {
+      "name": "ui-zone-path-reversed",
+      "origin": "wf10 corpus H5g",
+      "file": "std/ui/zone.ergo",
+      "from": "\t\t\tfor x in rest.Value {\n\t\t\t\town = own.Append(x)\n\t\t\t}\n\t\t\treturn option.Some{Value: own}",
+      "to": "\t\t\tlet mut back = rest.Value\n\t\t\tfor x in own {\n\t\t\t\tback = back.Append(x)\n\t\t\t}\n\t\t\treturn option.Some{Value: back}",
+      "rule": "A zone hit's path runs from the Area down, its own key last.",
+      "killers": [
+        "std/ui:law:ZoneHitNamesItsPath"
+      ]
     }
   ]
 }
