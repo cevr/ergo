@@ -649,6 +649,321 @@
       "killers": [
         "examples/regex/nfa:law:WorkspaceClosureAgreesWithPureClosure"
       ]
+    },
+    {
+      "name": "TESTS-regex-groups-not-nodes",
+      "file": "examples/regex/syntax/parse.ergo",
+      "from": "\t\tif named {\n\t\t\treturn Group{Name: name, Of: inner}\n\t\t}\n\t\tinner",
+      "to": "\t\tif named {\n\t\t\treturn Group{Name: name, Of: inner}\n\t\t}\n\t\tCat{Parts: []Node{inner}}",
+      "rule": "A plain group is not a node: wrapping the inner tree in Cat changes the tree Parse returns; law GroupsAreNotNodes.",
+      "anchor": {
+        "tests": [
+          "examples/regex/syntax:law:GroupsAreNotNodes"
+        ]
+      },
+      "killers": [
+        "examples/regex/syntax:law:GroupsAreNotNodes"
+      ]
+    },
+    {
+      "name": "TESTS-regex-workspace-reuses-storage",
+      "file": "examples/regex/nfa/workspace.ergo",
+      "from": "func RunSearch(c SearchCompiled, w mut Workspace, text string) Work {\n\tw.reset()",
+      "to": "func RunSearch(c SearchCompiled, w mut Workspace, text string) Work {\n\tw.reset()\n\tw.storage()",
+      "rule": "RunSearch reuses the workspace slots initialized at construction instead of reinitializing them per line; law WorkspaceReusesStorage.",
+      "anchor": {
+        "tests": [
+          "examples/regex/nfa:law:WorkspaceReusesStorage"
+        ]
+      },
+      "killers": [
+        "examples/regex/nfa:law:WorkspaceReusesStorage"
+      ]
+    },
+    {
+      "name": "TESTS-regex-lines-stop",
+      "file": "examples/regex/nfa/workspace.ergo",
+      "from": "func Lines(c Compiled, lines core.Seq[string]) core.Seq[string] {\n\tcore.Seq[string](func(yield func(v string) bool) {\n\t\tlet mut w = NewWorkspace(c.program.Len())\n\t\tfor line in lines {\n\t\t\tif w.RunWhole(c.program, line).Matched && !yield(line) {\n\t\t\t\treturn\n\t\t\t}\n\t\t}\n\t})\n}",
+      "to": "func Lines(c Compiled, lines core.Seq[string]) core.Seq[string] {\n\tcore.Seq[string](func(yield func(v string) bool) {\n\t\tlet mut w = NewWorkspace(c.program.Len())\n\t\tfor line in lines {\n\t\t\tif w.RunWhole(c.program, line).Matched && !yield(line) {\n\t\t\t\tlet _ = line\n\t\t\t}\n\t\t}\n\t})\n}",
+      "rule": "A consumer that stops iterating must stop pulling source lines; law LinesStop.",
+      "anchor": {
+        "tests": [
+          "examples/regex/nfa:law:LinesStop"
+        ]
+      },
+      "killers": [
+        "examples/regex/nfa:law:LinesStop"
+      ]
+    },
+    {
+      "name": "TESTS-regex-pathological-linear",
+      "file": "examples/regex/nfa/program.ergo",
+      "from": "b.add(Split{X: x, Y: next})",
+      "to": "b.add(Split{X: x, Y: x})",
+      "rule": "Quest's Split can skip its body; making it mandatory rejects the a^m text of (a?)^m a^m; law PathologicalPatternIsLinear.",
+      "anchor": {
+        "tests": [
+          "examples/regex/nfa:law:PathologicalPatternIsLinear"
+        ]
+      },
+      "killers": [
+        "examples/regex/nfa:law:PathologicalPatternIsLinear"
+      ]
+    },
+    {
+      "name": "TESTS-regex-search-skips-starts",
+      "file": "examples/regex/nfa/search.ergo",
+      "from": "\t\treturn Work{Matched: strings.Contains(text, c.prefix.Text), Starts: 0, Transitions: 0}",
+      "to": "\t\treturn Work{Matched: strings.Contains(text, c.prefix.Text), Starts: 1, Transitions: 0}",
+      "rule": "A complete literal search starts no NFA; law SearchSkipsImpossibleStarts.",
+      "anchor": {
+        "tests": [
+          "examples/regex/nfa:law:SearchSkipsImpossibleStarts"
+        ]
+      },
+      "killers": [
+        "examples/regex/nfa:law:SearchSkipsImpossibleStarts"
+      ]
+    },
+    {
+      "name": "TESTS-regex-engines-agree",
+      "file": "examples/regex/cmd/regex/main.ergo",
+      "from": "\tif o.UseReference {\n\t\twith Reference {\n\t\t\ttry grep(o, pattern)\n\t\t}",
+      "to": "\tif o.UseReference {\n\t\twith Reference {\n\t\t\ttry grep(Options{..o, Mode: engine.Inside}, pattern)\n\t\t}",
+      "rule": "The reference engine keeps the requested grep mode; law EnginesAgree compares both engines' output.",
+      "anchor": {
+        "tests": [
+          "examples/regex/cmd/regex:law:EnginesAgree"
+        ]
+      },
+      "killers": [
+        "examples/regex/cmd/regex:law:EnginesAgree"
+      ]
+    },
+    {
+      "name": "TESTS-regex-parses-classes",
+      "file": "examples/regex/syntax/parse.ergo",
+      "from": "if p.at+1 < p.src.Len() && p.peek() == '-' && p.src[p.at+1] != ']' {",
+      "to": "if p.at+1 < p.src.Len() && p.peek() == '-' {",
+      "rule": "A hyphen before the closing bracket of a class is a literal byte, not a range operator; ParsesClasses.",
+      "anchor": {
+        "tests": [
+          "examples/regex/syntax:ParsesClasses"
+        ]
+      },
+      "killers": [
+        "examples/regex/syntax:ParsesClasses"
+      ]
+    },
+    {
+      "name": "TESTS-regex-failures-named",
+      "file": "examples/regex/syntax/parse.ergo",
+      "from": "\"bad range \\(b.Text) at \\(b.At)\"",
+      "to": "\"bad range \\(b.Text) at \\(b.At + 1)\"",
+      "rule": "Describe names the offset of a bad range; FailuresAreNamed checks each diagnostic text and position.",
+      "anchor": {
+        "tests": [
+          "examples/regex/syntax:FailuresAreNamed"
+        ]
+      },
+      "killers": [
+        "examples/regex/syntax:FailuresAreNamed"
+      ]
+    },
+    {
+      "name": "TESTS-regex-parses-counts-groups",
+      "file": "examples/regex/syntax/node.ergo",
+      "from": "\t\tfor _ in min..max {\n\t\t\trest = Quest{Of: joined(of, rest)}\n\t\t}",
+      "to": "\t\tfor _ in min..max-1 {\n\t\t\trest = Quest{Of: joined(of, rest)}\n\t\t}",
+      "rule": "Counted writes max-min optional copies into As; ParsesCountsAndGroups checks As against the counts Parse reads.",
+      "anchor": {
+        "tests": [
+          "examples/regex/syntax:ParsesCountsAndGroups"
+        ]
+      },
+      "killers": [
+        "examples/regex/syntax:ParsesCountsAndGroups"
+      ]
+    },
+    {
+      "name": "TESTS-regex-capture-failures-named",
+      "file": "examples/regex/syntax/capture.ergo",
+      "from": "return DuplicateName{Name: groups[i].Name, Second: i + 1, Text: Print(groups[i])}",
+      "to": "return DuplicateName{Name: groups[i].Name, Second: i, Text: Print(groups[i])}",
+      "rule": "DuplicateName.Second is the second group's place from 1; CaptureFailuresAreNamed checks the diagnostic text.",
+      "anchor": {
+        "tests": [
+          "examples/regex/syntax:CaptureFailuresAreNamed"
+        ]
+      },
+      "killers": [
+        "examples/regex/syntax:CaptureFailuresAreNamed"
+      ]
+    },
+    {
+      "name": "TESTS-regex-prints-canonically",
+      "file": "examples/regex/syntax/print.ergo",
+      "from": "\tcase Alt as a:\n\t\tmatch a.Right {\n\t\tcase Alt:\n\t\t\tPrint(a.Left) + \"|(\" + Print(a.Right) + \")\"",
+      "to": "\tcase Alt as a:\n\t\tmatch a.Right {\n\t\tcase Alt:\n\t\t\tPrint(a.Left) + \"|\" + Print(a.Right)",
+      "rule": "The right side of an Alt that is an Alt is parenthesized so it prints canonically; PrintsCanonically.",
+      "anchor": {
+        "tests": [
+          "examples/regex/syntax:PrintsCanonically"
+        ]
+      },
+      "killers": [
+        "examples/regex/syntax:PrintsCanonically"
+      ]
+    },
+    {
+      "name": "TESTS-regex-matches-by-definition",
+      "file": "examples/regex/backtrack/backtrack.ergo",
+      "from": "run(a.Left, text, i, k) || run(a.Right, text, i, k)",
+      "to": "run(a.Left, text, i, k)",
+      "rule": "The backtracking reference tries both alternatives; MatchesByDefinition checks the reference's language stories.",
+      "anchor": {
+        "tests": [
+          "examples/regex/backtrack:MatchesByDefinition"
+        ]
+      },
+      "killers": [
+        "examples/regex/backtrack:MatchesByDefinition"
+      ]
+    },
+    {
+      "name": "TESTS-regex-matches-whole-texts",
+      "file": "examples/regex/nfa/machine.ergo",
+      "from": "\t\tcase AnyByte as a:\n\t\t\tnext = next.Append(a.Next)",
+      "to": "\t\tcase AnyByte as a:\n\t\t\tif c != byte(10) {\n\t\t\t\tnext = next.Append(a.Next)\n\t\t\t}",
+      "rule": "Any matches every byte including newline; MatchesWholeTexts checks the whole-text matching rules.",
+      "anchor": {
+        "tests": [
+          "examples/regex/nfa:MatchesWholeTexts"
+        ]
+      },
+      "killers": [
+        "examples/regex/nfa:MatchesWholeTexts"
+      ]
+    },
+    {
+      "name": "TESTS-regex-date-captures",
+      "file": "examples/regex/syntax/capture.ergo",
+      "from": "option.Some{Value: all[all.Len()-1]}",
+      "to": "option.Some{Value: all[0]}",
+      "rule": "Last is the last occurrence of a repeated group, not the first; DateCaptures checks Occurrences/Last/FindCaptures projections.",
+      "anchor": {
+        "tests": [
+          "examples/regex/nfa:DateCaptures"
+        ]
+      },
+      "killers": [
+        "examples/regex/nfa:DateCaptures"
+      ]
+    },
+    {
+      "name": "TESTS-regex-search-keeps-candidates",
+      "file": "examples/regex/syntax/prefix.ergo",
+      "from": "text = text + p.Text",
+      "to": "text = p.Text",
+      "rule": "A concatenation's required prefix is all complete heads' literal bytes joined, not only the last head; SearchKeepsNullableAndOverlappingCandidates is the repro set.",
+      "anchor": {
+        "tests": [
+          "examples/regex/nfa:SearchKeepsNullableAndOverlappingCandidates"
+        ]
+      },
+      "killers": [
+        "examples/regex/nfa:SearchKeepsNullableAndOverlappingCandidates"
+      ]
+    },
+    {
+      "name": "TESTS-regex-direct-dfa-optionals",
+      "file": "std/regex/emit.ergo",
+      "from": "\t\tif needOpen[t] {\n\t\t\tout.WriteString(\"\\tlet mut o\" + ts + \" = -1\\n\")\n\t\t}\n\t\tif needClose[t] {\n\t\t\tout.WriteString(\"\\tlet mut c\" + ts + \" = -1\\n\")\n\t\t}",
+      "to": "\t\tif needOpen[t] {\n\t\t\tout.WriteString(\"\\tlet mut o\" + ts + \" = 0\\n\")\n\t\t}\n\t\tif needClose[t] {\n\t\t\tout.WriteString(\"\\tlet mut c\" + ts + \" = 0\\n\")\n\t\t}",
+      "rule": "Open and close tag offsets of scalar DFA captures start at -1 when absent, not 0, so an absent optional capture is None and not Some of an empty span; DirectDFAAndOptionalsWork parses the Date with optional Day.",
+      "anchor": {
+        "tests": [
+          "examples/regex/pattern:DirectDFAAndOptionalsWork"
+        ]
+      },
+      "killers": [
+        "examples/regex/pattern:DirectDFAAndOptionalsWork"
+      ]
+    },
+    {
+      "name": "TESTS-regex-table-dfa-case-folding",
+      "file": "std/regex/ast.ergo",
+      "from": "nextFold = !neg",
+      "to": "nextFold = false",
+      "rule": "The inline (?i:...) flag makes its group case-folding; TableDFACaseFoldingUTF8AndAnchors parses LongCode with (?i:tk).",
+      "anchor": {
+        "tests": [
+          "examples/regex/pattern:TableDFACaseFoldingUTF8AndAnchors"
+        ]
+      },
+      "killers": [
+        "examples/regex/pattern:TableDFACaseFoldingUTF8AndAnchors"
+      ]
+    },
+    {
+      "name": "TESTS-regex-canonical-nfa-lazy",
+      "file": "std/regex/nfa.ergo",
+      "from": "\t\t\tif n.lazy {\n\t\t\t\tpatched[splitPC*3+1] = next\n\t\t\t\tpatched[splitPC*3+2] = bodyPC",
+      "to": "\t\t\tif n.lazy {\n\t\t\t\tpatched[splitPC*3+1] = bodyPC\n\t\t\t\tpatched[splitPC*3+2] = next",
+      "rule": "A lazy unbounded repeat prefers leaving the loop first; CanonicalNFAFallbackAndLazyAndNestedCaptures checks LazyPair's non-greedy Lead.",
+      "anchor": {
+        "tests": [
+          "examples/regex/pattern:CanonicalNFAFallbackAndLazyAndNestedCaptures"
+        ]
+      },
+      "killers": [
+        "examples/regex/pattern:CanonicalNFAFallbackAndLazyAndNestedCaptures"
+      ]
+    },
+    {
+      "name": "TESTS-regex-prints-matching-lines",
+      "file": "examples/regex/cmd/regex/main.ergo",
+      "from": "for line in engine.Grep(pattern, o.Mode, io.Stdin.Lines()) {",
+      "to": "for line in engine.Grep(pattern, engine.Whole, io.Stdin.Lines()) {",
+      "rule": "grep tests the lines in the parsed mode, not always Whole; PrintsMatchingLines runs a pattern that matches inside lines.",
+      "anchor": {
+        "tests": [
+          "examples/regex/cmd/regex:PrintsMatchingLines"
+        ]
+      },
+      "killers": [
+        "examples/regex/cmd/regex:PrintsMatchingLines"
+      ]
+    },
+    {
+      "name": "TESTS-regex-counts-and-whole",
+      "file": "examples/regex/cmd/regex/main.ergo",
+      "from": "\tif o.Count {\n\t\tio.Stdout.Println(\"\\(n)\")\n\t}",
+      "to": "\tif o.Count && n > 0 {\n\t\tio.Stdout.Println(\"\\(n)\")\n\t}",
+      "rule": "-c prints 0 and exits 1 when no line matches; CountsAndWholeLines checks counts and -x.",
+      "anchor": {
+        "tests": [
+          "examples/regex/cmd/regex:CountsAndWholeLines"
+        ]
+      },
+      "killers": [
+        "examples/regex/cmd/regex:CountsAndWholeLines"
+      ]
+    },
+    {
+      "name": "TESTS-regex-failures-exit",
+      "file": "examples/regex/cmd/regex/main.ergo",
+      "from": "return BadUsage{Reason: \"unknown flag \" + a}",
+      "to": "return BadUsage{Reason: \"bad flag \" + a}",
+      "rule": "An unknown flag is reported as unknown flag with status 2; FailuresExit checks the CLI failure messages and statuses.",
+      "anchor": {
+        "tests": [
+          "examples/regex/cmd/regex:FailuresExit"
+        ]
+      },
+      "killers": [
+        "examples/regex/cmd/regex:FailuresExit"
+      ]
     }
   ]
 }

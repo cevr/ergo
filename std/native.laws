@@ -270,8 +270,8 @@ github.com/cevr/ergo/runtime/v1/exec.Running.Lines	exec.RunningBodiesAgreeWithGo
 github.com/cevr/ergo/runtime/v1/exec.Running.Chunks	exec.RunningBodiesAgreeWithGo
 github.com/cevr/ergo/runtime/v1/exec.ExecStart	exec.StartBodiesAgreeWithGo
 github.com/cevr/ergo/runtime/v1/exec.ExecStartIn	exec.StartBodiesAgreeWithGo
-github.com/cevr/ergo/runtime/v1/exec.ExecStartInteractive	exec.StartBodiesAgreeWithGo
-github.com/cevr/ergo/runtime/v1/exec.ExecStartInteractiveIn	exec.StartBodiesAgreeWithGo
+github.com/cevr/ergo/runtime/v1/exec.ExecStartInteractive	exec.StartInteractiveRoutesStreamsAsGo
+github.com/cevr/ergo/runtime/v1/exec.ExecStartInteractiveIn	exec.StartInteractiveRoutesStreamsAsGo
 github.com/cevr/ergo/runtime/v1/exec.ExecReplay	exec.ReplayBodyAgreesWithGo
 github.com/cevr/ergo/runtime/v1/exec.ExecHostStart	go:runtime/v1/exec.TestNativeExecRunningAgreesWithGo	ergo_exec_start
 github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningNext	go:runtime/v1/exec.TestNativeExecRunningAgreesWithGo	ergo_exec_running_next

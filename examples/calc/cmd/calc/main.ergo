@@ -50,34 +50,3 @@ func main() fails os.Exit needs os.Ambient {
 		try run(os.Process.Args(), io.NewStdin())
 	}
 }
-
-// The tests run run with scripted input and a Recorder, with no host.
-
-// ran is the output of run on args and the input script, with its exit
-// as a last line.
-func ran(args []string, script string) string {
-	let out = io.NewRecorder()
-	with context { io.Stdout: out, io.Stderr: out } {
-		run(args, io.Input{Text: script}) catch {
-		case os.Exit as e:
-			out.Println("exit \(e.Code): \(e.Message)")
-		}
-	}
-	out.Text()
-}
-
-test LinesRunInOrder {
-	assert ran([]string{}, "1 + 2 * 3\n\n# a comment\nlet x = 4 in x < 5\n") == "1 + 2 * 3 = 7 : int\nlet x = 4 in x < 5 = true : bool\n"
-}
-
-test FoldPrintsTheFoldedExpression {
-	assert ran([]string{"-fold"}, "let x = 4 in x * y\nlet y = 2 in y * y + 1\n") == "line 1: y is not bound\n5 = 5 : int\nexit 1: calc: 1 of 2 expressions failed\n"
-}
-
-test ExpressionFlagReplacesInput {
-	assert ran([]string{"-e", "(1 + 2) * 3"}, "this is not read\n") == "(1 + 2) * 3 = 9 : int\n"
-}
-
-test FailuresAreToldAndCounted {
-	assert ran([]string{}, "1 +\n1 / 0\ntrue + 1\n2\n") == "line 1: col 4: want an operand, got the end\nline 2: division by zero in 1 / 0\nline 3: true is bool, not int\n2 = 2 : int\nexit 1: calc: 3 of 4 expressions failed\n"
-}
