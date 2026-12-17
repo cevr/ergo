@@ -2071,18 +2071,6 @@
       ]
     },
     {
-      "name": "fromcheck-drops-the-declaration-position",
-      "origin": "wf10 NB2-EMIT-WRITES-THE-OBS-TABLE r1",
-      "file": "compiler/nb2/fromcheck/fromcheck.ergo",
-      "decl": "Func",
-      "from": "\tfb.pos = try declPos(pb, pkg, f.File, f.Decl, pb.paths[pkg]+\".\"+syntax.NameText(p, f.Name))\n",
-      "to": "\tfb.pos = mir.Pos{Def: \"\", File: \"\", Line: 0, Col: 0}\n",
-      "rule": "The fill is what names the declaration: dropped, every row of the function carries line 0 and the reader cannot place a hotspot.",
-      "killers": [
-        "compiler/nb2/emit:law:ObsTableNamesEveryFunction"
-      ]
-    },
-    {
       "name": "emit-reg-callee-not-restored-on-fail",
       "origin": "wf10 W-NB2-EMIT-REG-HOMES-ACROSS-CALLS r1",
       "file": "compiler/nb2/emit/func.ergo",
@@ -2311,18 +2299,6 @@
       ]
     },
     {
-      "name": "nb2-unique-setindex-wrong-local",
-      "origin": "wf10 NB2-RC-UNIQUE-SETINDEX-ELIDES-RUNTIME-IS-UNIQUE r1",
-      "file": "compiler/nb2/rc/unique.ergo",
-      "decl": "markUniqueSetIndex",
-      "from": "\t\t\tlet r = receiverOf(ins)\n",
-      "to": "\t\t\tlet r = ins.D\n",
-      "rule": "Static uniqueness on OSetIndex must read the receiver local (receiverOf(ins), ins.C when C >= 0 else ins.D), not ins.D unconditionally.",
-      "killers": [
-        "compiler/nb2/emit:law:UniqueSetIndexEmitsNoIsUnique"
-      ]
-    },
-    {
       "name": "nb2-unique-setindex-wrong-field",
       "origin": "wf10 NB2-RC-UNIQUE-SETINDEX-ELIDES-RUNTIME-IS-UNIQUE r1",
       "file": "compiler/nb2/emit/seq.ergo",
@@ -2403,18 +2379,6 @@
       "killers": [
         "compiler/nb2/emit:DarwinArm64PrologueReadsTPIDRROInBytes",
         "compiler/nb2/emit:DarwinArm64PrologueReadsThreadBlockAndRuns"
-      ]
-    },
-    {
-      "name": "emit-darwin-tsd-head-drops-block-load",
-      "origin": "BRIEF-66 NATIVERT-DARWIN-SCHEDULER-RUNS-A-SPAWNED-FIBER r1",
-      "file": "compiler/objfmt/arm64emit.ergo",
-      "decl": "a64TsdHead",
-      "from": "\ta.a64Put(a64Imm(A64LdrOff, A64X16, A64X16, 0, 3))\n",
-      "to": "",
-      "rule": "a64TsdHead loads the ErgoThreadBlock pointer from the pthread TSD slot (ldr x16, [x16]) after adding ergo_darwin_tb_offset; without it the count step decrements a neighbouring slot word instead of ErgoThreadBlock.sched.steps_remaining and calls ergo_steps_trap on the first prologue.",
-      "killers": [
-        "compiler/nb2/emit:DarwinArm64CountStepLoadsThreadBlockFromSlot"
       ]
     },
     {

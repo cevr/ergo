@@ -1215,6 +1215,18 @@
       "to": "\tlet kept = ins\n",
       "rule": "The Mach-O linker keeps only the archive inputs reachable from the entry, so unreached darwin runtime units (whose duplicate _ergo_host_* definitions would be refused) add no byte to the image and cannot fail the link.",
       "killers": ["compiler/objfmt:law:MachOPrebuiltRuntimeLinksWellFormedImage"]
+    },
+    {
+      "name": "emit-darwin-tsd-head-drops-block-load",
+      "origin": "BRIEF-66 NATIVERT-DARWIN-SCHEDULER-RUNS-A-SPAWNED-FIBER r1",
+      "file": "compiler/objfmt/arm64emit.ergo",
+      "decl": "a64TsdHead",
+      "from": "\ta.a64Put(a64Imm(A64LdrOff, A64X16, A64X16, 0, 3))\n",
+      "to": "",
+      "rule": "a64TsdHead loads the ErgoThreadBlock pointer from the pthread TSD slot (ldr x16, [x16]) after adding ergo_darwin_tb_offset; without it the count step decrements a neighbouring slot word instead of ErgoThreadBlock.sched.steps_remaining and calls ergo_steps_trap on the first prologue.",
+      "killers": [
+        "compiler/nb2/emit:DarwinArm64CountStepLoadsThreadBlockFromSlot"
+      ]
     }
   ]
 }
