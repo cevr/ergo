@@ -2340,9 +2340,8 @@ case unused examples/jsonv/json/value.ergo
 case unused examples/keypad/keypad/field.ergo
 case unused examples/keypad/keypad/shift.ergo
 case unused examples/kmeans/cluster/point.ergo
-case unused examples/kvstore/kv/command.ergo
+case unused examples/kvstore/kv/checks.ergo
 case unused examples/kvstore/memory/full.ergo
-case unused examples/landqueue/cmd/landqueue/flags.ergo
 case unused examples/landqueue/intake/briefs.ergo
 case unused examples/landqueue/queue/verdicts.ergo
 case unused examples/lease-sync/replica/page/window.ergo
@@ -2395,13 +2394,13 @@ case unused examples/search/search/contracts.ergo
 case unused examples/snake/game/world.ergo
 case unused examples/sorted-insert/ordered/ordered.ergo
 case unused examples/ssg/site/escape.ergo
-case unused examples/ssg/site/page.ergo
 case unused examples/ssg/site/template.ergo
 case unused examples/stars-gui/catalog/star.ergo
 case unused examples/starter/plan/plan.ergo
 case unused examples/station-stats/weather/line.ergo
 case unused examples/station-stats/weather/stats.ergo
 case unused examples/stopwatch/watch/format.ergo
+case unused examples/stopwatch/watch/watch.ergo
 case unused examples/tally-board/board/board.ergo
 case unused examples/task-board/drag/drag.ergo
 case unused examples/task-board/sortkey/sortkey.ergo
@@ -2528,10 +2527,4 @@ case unused std/workflow/memory/memory.ergo
 case unused std/workflow/store.ergo
 case unused std/yaml/scalar.ergo
 case unused std/zlib/adler32.ergo
-site S108 extra in examples/model-paths/probe/ownedreturn: return.ergo 12:3+5: S108 several functions are named Close; call it as x.Close(…)
-site S108 extra in examples/model-paths/probe/ownedreturn: return.ergo 12:3+7: S108 not enough arguments: want 1, have 0
-site S108 extra in program examples/model-paths/probe/...: examples/model-paths/probe/ownedreturn/return.ergo 12:3+5: S108 several functions are named Close; call it as x.Close(…)
-site S108 extra in program examples/model-paths/probe/...: examples/model-paths/probe/ownedreturn/return.ergo 12:3+7: S108 not enough arguments: want 1, have 0
 site S108 extra in program modules/atlas/...: modules/atlas/kernel/host/engine.ergo 911:7+31: S108 task.Failed[kernel.KernelError] is not a variant of task.Exit[kernel.EvalResult, kernel.EngineFailure | kernel.HandleBridgeFailure | kernel.KernelBoundExceeded | kernel.QuestionPolicyError | kernel.RootWaitForbidden | kernel.SlotWaitExpired | kernel.SnapshotTooLarge | kernel.StoreFailure | kernel.UnfinishedCellError] (rows.md, Totality 1)
-site S108 extra in unused examples/model-paths/probe/ownedreturn/return.ergo: p.ergo 13:3+5: S108 several functions are named Close; call it as x.Close(…)
-site S108 extra in unused examples/model-paths/probe/ownedreturn/return.ergo: p.ergo 13:3+7: S108 not enough arguments: want 1, have 0
