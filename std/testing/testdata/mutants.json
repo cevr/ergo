@@ -338,6 +338,16 @@
       "to": "\tlet outcome = gen.Check(gen.Config{..cfg, Shrinks: 0}, body)",
       "rule": "FirstTransportDivergence shrinks the failing tape with cfg.Shrinks: forcing 0 reports the unshrunk calls, which reach the dropping call after other calls.",
       "killers": ["std/testing:law:FirstTransportDivergenceIsShrunk"]
+    },
+    {
+      "name": "testing-coverage-counts-the-start-twice",
+      "origin": "wf10 MODEL-RUNS-REPORT-COVERAGE r2",
+      "file": "std/testing/model.ergo",
+      "decl": "modelCoverageOf",
+      "from": "\tstates[modelKeyOf(start)] = true",
+      "to": "\tstates[\"\"] = true",
+      "rule": "Coverage keys the start like every other state: with the start in Reached but not keyed, a run that comes back to it counts it again.",
+      "killers": ["std/testing:law:CoverageCountsReachedModelStates"]
     }
   ]
 }

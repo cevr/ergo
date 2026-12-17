@@ -112,6 +112,23 @@
       "killers": [
         "examples:timetable"
       ]
+    },
+    {
+      "name": "timetable-model-cannot-fill",
+      "origin": "wf10 MODEL-RUNS-REPORT-COVERAGE r2",
+      "file": "examples/timetable/timetable/paths_model_tests.ergo",
+      "decl": "tripSignals",
+      "from": "\tTripTickArrive,",
+      "to": "\tTripTickMid,",
+      "rule": "TripModelTemporal's model must reach the full timetable: without the act that arrives, no run calls every stop and arrives, and FirstDivergenceCovering reports the target never reached.",
+      "anchor": {
+        "tests": [
+          "examples:timetable"
+        ]
+      },
+      "killers": [
+        "examples:timetable"
+      ]
     }
   ]
 }
