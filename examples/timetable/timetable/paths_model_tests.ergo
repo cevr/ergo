@@ -42,6 +42,31 @@ type tripObs {
 	Progress int,
 }
 
+func pathsModelTestsShowAct(a tripAct) string {
+	match a {
+	case TripTickEarly:
+		"TripTickEarly"
+	case TripTickBoard:
+		"TripTickBoard"
+	case TripTickLeave:
+		"TripTickLeave"
+	case TripTickMid:
+		"TripTickMid"
+	case TripTickArrive:
+		"TripTickArrive"
+	case TripDelay10:
+		"TripDelay10"
+	case TripDelayZero:
+		"TripDelayZero"
+	case TripCancel:
+		"TripCancel"
+	}
+}
+
+func pathsModelTestsShowVal(v tripObs) string {
+	"tripObs{Phase: \"\(v.Phase)\", NextStop: \(v.NextStop), DelayMin: \(v.DelayMin), HasWaits: \(v.HasWaits), Progress: \(v.Progress)}"
+}
+
 type tripOpenErr { Message string }
 
 type tripDriveErr { Message string }
@@ -383,41 +408,34 @@ func Show(st tripModelStage) tripObs {
 // and satisfies Always(arrived -> Always(arrived)), Always(cancelled -> Always(cancelled)),
 // and Always(terminal <-> !HasWaits).
 law TripModelTemporal() {
-	let cfg = gen.Config{Seed: uint64(1), Cases: 24, Shrinks: 0, MaxDraws: 512, MaxRejected: 10}
-	let outcome = gen.Check(cfg, func() bool fails gen.Rejected needs gen.Draws {
-		let m = testing.Model[tripState, tripAct, tripObs]{
-			Start: tripStart,
-			Offer: func(st tripState) tripAct needs gen.Draws {
-				let _ = st
-				gen.OneOf(tripSignals)
-			},
-			Step: func(st tripState, act tripAct) (tripState, tripObs) {
-				let (next, _) = tripStep(st, act)
-				(next, tripProject(next))
-			},
-		}
-		let isArrived = temporal.Named("arrived", func(v tripObs) bool { v.Phase == "arrived" })
-		let isCancelled = temporal.Named("cancelled", func(v tripObs) bool { v.Phase == "cancelled" })
-		let waitsMatch = temporal.Named("waits-match", func(v tripObs) bool {
-			let term = v.Phase == "arrived" || v.Phase == "cancelled"
-			v.HasWaits == !term
-		})
-		let formulas = []temporal.Formula[tripObs]{
-			temporal.Always(waitsMatch),
-			temporal.Always(temporal.Implies(isArrived, temporal.Always(isArrived))),
-			temporal.Always(temporal.Implies(isCancelled, temporal.Always(isCancelled))),
-		}
-		let stage = tripModelStage{leg: sync.NewRef(Plan(tripInitialCalls()))}
-		testing.AgreesAnd(m, stage, 12, formulas) catch {
-		case testing.Diverged[tripAct, tripObs], testing.TemporalBreach[tripAct, tripObs], testing.Refused:
-			return false
-		}
-		true
-	})
-	match outcome {
-	case gen.Held:
-		true
-	case gen.Refuted, gen.GaveUp:
-		false
+	let m = testing.Model[tripState, tripAct, tripObs]{
+		Start: tripStart,
+		Offer: func(st tripState) tripAct needs gen.Draws {
+			let _ = st
+			gen.OneOf(tripSignals)
+		},
+		Step: func(st tripState, act tripAct) (tripState, tripObs) {
+			let (next, _) = tripStep(st, act)
+			(next, tripProject(next))
+		},
 	}
+	let isArrived = temporal.Named("arrived", func(v tripObs) bool { v.Phase == "arrived" })
+	let isCancelled = temporal.Named("cancelled", func(v tripObs) bool { v.Phase == "cancelled" })
+	let waitsMatch = temporal.Named("waits-match", func(v tripObs) bool {
+		let term = v.Phase == "arrived" || v.Phase == "cancelled"
+		v.HasWaits == !term
+	})
+	let formulas = []temporal.Formula[tripObs]{
+		temporal.Always(waitsMatch),
+		temporal.Always(temporal.Implies(isArrived, temporal.Always(isArrived))),
+		temporal.Always(temporal.Implies(isCancelled, temporal.Always(isCancelled))),
+	}
+	let d = testing.FirstDivergenceAnd(m, func() testing.Stage[tripAct, tripObs] { tripModelStage{leg: sync.NewRef(Plan(tripInitialCalls()))} }, 12, formulas, gen.Defaults(), pathsModelTestsShowAct, pathsModelTestsShowVal)
+	match d {
+	case option.Some[string] as t:
+		assert t.Value == ""
+	case option.None:
+	}
+	assert d == option.None
+	true
 }

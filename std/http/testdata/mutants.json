@@ -522,6 +522,42 @@
       "killers": [
         "std/http:law:ServeAnswersAsGoOverThePipeNetwork"
       ]
+    },
+{
+      "name": "http-wire-chunk-size-decimal",
+      "origin": "wf10 STD-HTTP1-WIRE-CODEC-IS-ERGO",
+      "file": "std/http/wire_body.ergo",
+      "decl": "chunkSize",
+      "from": "n = n*16 + int(hexByte(c))",
+      "to": "n = n*10 + int(hexByte(c))",
+      "rule": "A chunk size is hexadecimal (RFC 9112 7.1): a size read as decimal takes too few bytes of a chunk of sixteen or more, and the message reads back wrong.",
+      "killers": [
+        "std/http:law:WireReadsWhatItWrites"
+      ]
+    },
+{
+      "name": "http-wire-limit-off-by-one",
+      "origin": "wf10 STD-HTTP1-WIRE-CODEC-IS-ERGO",
+      "file": "std/http/wire.ergo",
+      "decl": "wireReadRequest",
+      "from": "limits.MaxHeaderBytes-used+1)",
+      "to": "limits.MaxHeaderBytes-used+2)",
+      "rule": "A head past MaxHeaderBytes fails having read at most one byte past the limit: the request reader reads no further.",
+      "killers": [
+        "std/http:law:WireRefusesOverLimits"
+      ]
+    },
+{
+      "name": "http-wire-head-line-split",
+      "origin": "wf10 STD-HTTP1-WIRE-CODEC-IS-ERGO",
+      "file": "std/http/wire.ergo",
+      "decl": "wireHeadLine",
+      "from": "if nl >= 0 && n == want {",
+      "to": "if n == want {",
+      "rule": "A head line cut across the connection's reads is one line: the reader gives it only once its line feed has come.",
+      "killers": [
+        "std/http:law:WireChunkingDoesNotMatter"
+      ]
     }
 ]
 }

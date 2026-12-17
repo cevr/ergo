@@ -156,6 +156,18 @@
       "killers": [
         "std/net:law:confineUnixCase.ConfineUnixAgreesWithGo"
       ]
+    },
+    {
+      "name": "net-unix-sendmsg-prepends-frame-header",
+      "origin": "STD-HOST-EXTERNS-TERM-POLL-UNIX-RAW-AND-SHM r1",
+      "file": "std/net/native.ergo",
+      "decl": "sendMsgVia",
+      "from": "\tlet msg = data\n",
+      "to": "\tlet msg = \"\\x00\\x00\\x00\\x00\" + data\n",
+      "rule": "SendMsg writes the exact unframed bytes with no 4-byte length prefix (UnixSendAndRecvMsgUnframedWithFDs).",
+      "killers": [
+        "std/net:law:unixCase.UnixSendAndRecvMsgUnframedWithFDs"
+      ]
     }
   ]
 }

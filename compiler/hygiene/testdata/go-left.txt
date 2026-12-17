@@ -75,7 +75,6 @@ internal/tsproj/ cli GO-DELETE-INTERNAL-REST -- the Ergo twin of the same name u
 lint/ module LINT-GO-SDK-AND-GO-PACKS-DELETED -- Ergo rule packs (examples/lint-policy)
 modules/atlas/kernel/luauvm/shim/ module MODULES-ATLAS-LUAUVM-BINDS-C-WITHOUT-THE-GO-SHIM -- extern c over kp_abi.h
 modules/image/testdata/control/ control NONE: no retiring unit in planner K section 1; kept as a control, never infrastructure -- Go as the measured rival, not as infrastructure
-modules/simd/ module MODULES-SIMD-SCAN-HAS-NO-GO-KERNELS -- the Ergo bodies of modules/simd/scan
 modules/sqlite/driver/ module MODULES-SQLITE-BINDS-C-SQLITE-NOT-THE-GO-DRIVER -- modules/sqlite/csqlite (extern c)
 plugins/go/ module LINT-GO-SDK-AND-GO-PACKS-DELETED -- Ergo rule packs (examples/lint-policy)
 runtime/core_test.go runtime GO-DELETE-GO-RUNTIME -- compiler/nativert (the C runtime) and std native rows

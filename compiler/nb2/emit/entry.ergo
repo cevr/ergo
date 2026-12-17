@@ -336,6 +336,7 @@ func initEmitCtx(p mir.Program, withRt bool, rcMode bool) (Ctx, []int) fails Not
 // object, the registers and the helpers are those of their architecture.
 func initEmitCtxWith[E objfmt.Emitter](t Target, p mir.Program, fresh func() E, withRt bool, rcMode bool) (Ctx, []int) fails NotEmitted {
 	let mut c = newCtx(p)
+	c.target = t
 	c.arch = archOf(fresh())
 	c.regs = regsOf(fresh())
 	c.Obj.Arch = c.arch

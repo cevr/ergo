@@ -126,7 +126,7 @@ func flattenScaledSegments(segs []Segment, scale float32) []flatEdge {
 
 // RasterizeGlyph flattens and rasterizes glyph gid at pixel size into an A8
 // coverage bitmap using exact signed trapezoidal areas and scanline prefix sum.
-func RasterizeGlyph(f Font, gid uint16, size float32) GlyphBitmap fails FontMissing {
+func RasterizeGlyph(f Face, gid uint16, size float32) GlyphBitmap fails FontMissing {
 	if size <= 0 {
 		return GlyphBitmap{Mask: scene.Mask{W: 0, H: 0, Pix: []byte{}}, Left: 0, Top: 0}
 	}
@@ -272,7 +272,7 @@ func RasterizeGlyph(f Font, gid uint16, size float32) GlyphBitmap fails FontMiss
 
 // AtlasSlot returns the cached atlas rectangle for (gid, size), rasterizing and
 // packing the glyph into the 512px shelf atlas on first use.
-func AtlasSlot(a mut Atlas, f Font, gid uint16, size float32) AtlasGlyph fails FontMissing {
+func AtlasSlot(a mut Atlas, f Face, gid uint16, size float32) AtlasGlyph fails FontMissing {
 	let key = glyphKey{gid: gid, size: size}
 	match a.index.Get(key) {
 	case Some as idx:
@@ -334,7 +334,7 @@ func AtlasSlot(a mut Atlas, f Font, gid uint16, size float32) AtlasGlyph fails F
 
 // Measure computes the exact advance width in pixels of text set in f at size,
 // including GPOS PairPos kerning.
-func Measure(f Font, text string, size float32) float32 fails GlyphUnsupported {
+func Measure(f Face, text string, size float32) float32 fails GlyphUnsupported {
 	let mut pen = float32(0)
 	let mut hasPrev = false
 	let mut prevGid = uint16(0)
@@ -359,7 +359,7 @@ func Measure(f Font, text string, size float32) float32 fails GlyphUnsupported {
 // DrawRun shapes text in f at pixel size with baseline origin (x, y) and
 // emits a tinted ui/scene glyph run backed by atlas a, returning the total
 // horizontal advance in pixels.
-func DrawRun(a mut Atlas, s mut scene.Scene, f Font, text string, size float32, x float32, y float32, color uint32) float32 fails GlyphUnsupported | FontMissing {
+func DrawRun(a mut Atlas, s mut scene.Scene, f Face, text string, size float32, x float32, y float32, color uint32) float32 fails GlyphUnsupported | FontMissing {
 	let mut gids = []uint16{}
 	let mut i = 0
 	for i < text.Len() {
@@ -941,7 +941,7 @@ law MeasureEqualsDrawnAdvance(seed int) {
 	true
 }
 
-func unkernedSum(f Font, parts []string, size float32) float32 fails GlyphUnsupported {
+func unkernedSum(f Face, parts []string, size float32) float32 fails GlyphUnsupported {
 	let mut sum = float32(0)
 	for p in parts {
 		sum = sum + try Measure(f, p, size)
@@ -1112,7 +1112,7 @@ func parseFailsFormat(data []byte, want string) bool {
 	false
 }
 
-func measureFailsUnsupported(f Font, text string, size float32, wantRune rune) bool {
+func measureFailsUnsupported(f Face, text string, size float32, wantRune rune) bool {
 	let _ = Measure(f, text, size) catch {
 	case GlyphUnsupported as g:
 		return g.Script != "" && g.Rune == wantRune
@@ -1120,7 +1120,7 @@ func measureFailsUnsupported(f Font, text string, size float32, wantRune rune) b
 	false
 }
 
-func drawFailsUnsupported(a mut Atlas, sc mut scene.Scene, f Font, text string, size float32, wantRune rune) bool {
+func drawFailsUnsupported(a mut Atlas, sc mut scene.Scene, f Face, text string, size float32, wantRune rune) bool {
 	let _ = DrawRun(a, sc, f, text, size, 0, 20, 0xffffffff) catch {
 	case GlyphUnsupported as g:
 		return g.Script != "" && g.Rune == wantRune

@@ -1,12 +1,13 @@
 // The grid of points under the cells: the host lays a view out in points
 // with std ui/layout, as every host does, and projects each box to cells
 // by one rounding rule (Span), which drawing and hit testing both use.
-// Text is measured on the grid: a rune is one cell wide, a line one cell
-// high, whatever the font size.
+// Text is measured on the grid: its display width is text.Cells of each
+// rune, a line one cell high, whatever the font size.
 
 import strings
+import text
+import ui
 import ui/layout
-import utf8
 
 // CellW and CellH are a cell's size in points.
 let CellW = float32(8)
@@ -36,7 +37,7 @@ func Widths(_ Cells, text string, size float32) layout.Intrinsic {
 	for words in paragraphs(text) {
 		let mut line = 0
 		for i, w in words {
-			let n = utf8.RuneCount(w)
+			let n = measureTextOf(w)
 			line = line + n + (if i > 0 { 1 } else { 0 })
 			least = fmax(least, float32(n)*CellW)
 		}
@@ -44,6 +45,9 @@ func Widths(_ Cells, text string, size float32) layout.Intrinsic {
 	}
 	layout.Intrinsic{Max: most, Min: least}
 }
+
+// measureTextOf is how many cells s takes on the terminal.
+func measureTextOf(s string) int { text.Cells(s) }
 
 // Height is the rows of text broken into lines no wider than width.
 func Height(_ Cells, text string, size float32, width float32) float32 {
@@ -63,7 +67,7 @@ func Lines(text string, width float32) []string {
 		let mut n = -1
 		for w in words {
 			any = true
-			let k = utf8.RuneCount(w)
+			let k = measureTextOf(w)
 			if n < 0 {
 				line = w
 				n = k
@@ -117,4 +121,22 @@ func cut(a Rect, b Rect) Rect {
 	let e = if a.C+a.W < b.C+b.W { a.C + a.W } else { b.C + b.W }
 	let f = if a.R+a.H < b.R+b.H { a.R + a.H } else { b.R + b.H }
 	Rect{C: c, R: r, W: if e > c { e - c } else { 0 }, H: if f > r { f - r } else { 0 }}
+}
+
+// measureCells is the length n in cells of unit DIPs (a unit of 0 or less
+// is taken as 1).
+func measureCells(n ui.Length, unit float64) float64 {
+	let u = if unit > 0 { unit } else { 1.0 }
+	float64(n) / u
+}
+
+// CellsAreMonotone: a longer length is never fewer cells, and a whole
+// multiple of the cell is exactly that many cells.
+law CellsAreMonotone(a int, b int, k int, unit int) {
+	let u = float64((unit%32+32)%32 + 1)
+	let x = ui.Length(float64(a%100000) / 4)
+	let y = ui.Length(float64(b%100000) / 4)
+	let n = (k%1000 + 1000) % 1000
+	let monotone = if float64(x) <= float64(y) { measureCells(x, u) <= measureCells(y, u) } else { measureCells(x, u) >= measureCells(y, u) }
+	monotone && measureCells(ui.Length(float64(n)*u), u) == float64(n)
 }

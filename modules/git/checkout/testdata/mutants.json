@@ -53,8 +53,8 @@
       "name": "git-checkout-drop-exec-mode",
       "origin": "STD-GIT G-CO",
       "file": "modules/git/checkout/checkout.ergo",
-      "from": "\t\tfs.WriteFileMode(host, absPath, data.Text(), fs.SharedDir()) catch {",
-      "to": "\t\tfs.WriteFileMode(host, absPath, data.Text(), fs.Shared()) catch {",
+      "from": "\t\thost.WriteFileMode(absPath, data.Text(), fs.SharedDir()) catch {",
+      "to": "\t\thost.WriteFileMode(absPath, data.Text(), fs.Shared()) catch {",
       "rule": "Checkout preserves executable permission bits when materializing 100755 tree entries.",
       "anchor": {
         "tests": [

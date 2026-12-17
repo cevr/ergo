@@ -2,6 +2,7 @@ import compiler/check/store
 import compiler/syntax
 import dense
 import option
+import strings
 import tasks
 
 // Uses is what each identifier of the package names, by PNode
@@ -159,6 +160,52 @@ type binder {
 	// plain is plainFuncs: a bare name several package functions share
 	// names their one plain function.
 	plain Map[string, uint32],
+	// sites is CallsSites: each written instance site of a call derive,
+	// "FILE:OFFSET" of its name to the declaration it names.
+	sites Map[string, string],
+}
+
+// CallsHeader is the first line of the file a call derive's instances
+// are synthesized into (patterns.md, Call derives 8); each line after it
+// that starts with CallsSiteLine is one site of the table the checker's
+// first pass made: "FILE OFFSET NAME", the name written at OFFSET of
+// file FILE names the synthesized declaration NAME.
+let CallsHeader = "// ergo:calls-instances"
+
+// CallsSiteLine starts a line of the site table.
+let CallsSiteLine = "// ergo:calls-site "
+
+// CallsSites is the site table of files, "FILE:OFFSET" to NAME: the lines
+// of the one file that starts with CallsHeader; empty for none.
+func CallsSites(files []File) Map[string, string] {
+	let mut out = Map[string, string]{}
+	for f in files {
+		let src = syntax.SourceOf(f.Parsed)
+		if !strings.HasPrefix(src, CallsHeader+"\n") {
+			continue
+		}
+		for line in strings.Split(src, "\n") {
+			if !strings.HasPrefix(line, CallsSiteLine) {
+				continue
+			}
+			let w = strings.Fields(line[CallsSiteLine.Len():line.Len()])
+			if w.Len() == 3 {
+				out[w[0]+":"+w[1]] = w[2]
+			}
+		}
+	}
+	out
+}
+
+// siteText is the name the use id reads: the synthesized declaration
+// the site table names at it, else its own text.
+func siteText(b binder, id dense.ID[syntax.Node]) string {
+	match b.sites.Get("\(b.file):\(syntax.NodePos(b.p, id))") {
+	case option.Some{Value: site}:
+		site
+	case option.None:
+		text(b.p, id)
+	}
 }
 
 // mark is the depth of the locals stack: a scope's start.
@@ -491,7 +538,7 @@ func depDecl(deps []store.Frozen, imp int, t string) option.Option[dense.ID[stor
 
 // use records the Name row id as a use.
 func use(b mut binder, id dense.ID[syntax.Node]) {
-	let t = text(b.p, id)
+	let t = if b.sites.Len() == 0 { text(b.p, id) } else { siteText(*b, id) }
 	if t == "_" {
 		return
 	}
@@ -913,7 +960,7 @@ func fileImport(b binder, n dense.ID[dense.Str]) int {
 // reads s, ps and files and writes only its Body.
 func bodyOf(s store.Store, deps []store.Frozen, ps Parents, files []File, tops []top, from int, to int) Body {
 	let (imps, impFrom) = importsByFile(s, files.Len())
-	let mut b = binder{s: s, deps: deps, ps: ps, file: 0, p: files[0].Parsed, locals: dense.NewStack[local](), inner: dense.NewCol[dense.Str, uint32](), innerO: dense.NewCol[dense.Str, uint32](), body: Body{uses: []use32{}, defs: []def{}, names: []localName{}, ext: []extUse{}, missing: []Missing{}, overlay: dense.NewStrings(), texts: []string{}}, imps: imps, impFrom: impFrom, depth: 0, types: 0, files: files, plain: plainFuncs(ps, files)}
+	let mut b = binder{s: s, deps: deps, ps: ps, file: 0, p: files[0].Parsed, locals: dense.NewStack[local](), inner: dense.NewCol[dense.Str, uint32](), innerO: dense.NewCol[dense.Str, uint32](), body: Body{uses: []use32{}, defs: []def{}, names: []localName{}, ext: []extUse{}, missing: []Missing{}, overlay: dense.NewStrings(), texts: []string{}}, imps: imps, impFrom: impFrom, depth: 0, types: 0, files: files, plain: plainFuncs(ps, files), sites: CallsSites(files)}
 	for i in from..to {
 		let t = tops[i]
 		// A file's tree is set once per file: a bound tree is a copy.

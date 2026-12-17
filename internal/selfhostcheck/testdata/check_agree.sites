@@ -2528,15 +2528,10 @@ case unused std/workflow/memory/memory.ergo
 case unused std/workflow/store.ergo
 case unused std/yaml/scalar.ergo
 case unused std/zlib/adler32.ergo
-site S104 missing in conformance/check/agree/claim-lookup/sibling-import: b.neg.ergo 2:5+3: S104 []int has no field or method Sum
 site S108 extra in examples/model-paths/probe/ownedreturn: return.ergo 12:3+5: S108 several functions are named Close; call it as x.Close(…)
 site S108 extra in examples/model-paths/probe/ownedreturn: return.ergo 12:3+7: S108 not enough arguments: want 1, have 0
 site S108 extra in program examples/model-paths/probe/...: examples/model-paths/probe/ownedreturn/return.ergo 12:3+5: S108 several functions are named Close; call it as x.Close(…)
 site S108 extra in program examples/model-paths/probe/...: examples/model-paths/probe/ownedreturn/return.ergo 12:3+7: S108 not enough arguments: want 1, have 0
 site S108 extra in program modules/atlas/...: modules/atlas/kernel/host/engine.ergo 911:7+31: S108 task.Failed[kernel.KernelError] is not a variant of task.Exit[kernel.EvalResult, kernel.EngineFailure | kernel.HandleBridgeFailure | kernel.KernelBoundExceeded | kernel.QuestionPolicyError | kernel.RootWaitForbidden | kernel.SlotWaitExpired | kernel.SnapshotTooLarge | kernel.StoreFailure | kernel.UnfinishedCellError] (rows.md, Totality 1)
-site S108 extra in std/tasks: racenative.ergo 147:6+3: S108 end is dropped at the end of its scope, and a generic body does not release a value of its type parameter yet (#197 Gap 42), and T is marked own, so its value has one owner as a resource's has (types.md, Generics 9)
-site S108 extra in std/tasks: racenative.ergo 50:8+47: S108 a value is dropped at the end of its scope, and a generic body does not release a value of its type parameter yet (#197 Gap 42), and T is marked own, so its value has one owner as a resource's has (types.md, Generics 9)
 site S108 extra in unused examples/model-paths/probe/ownedreturn/return.ergo: p.ergo 13:3+5: S108 several functions are named Close; call it as x.Close(…)
 site S108 extra in unused examples/model-paths/probe/ownedreturn/return.ergo: p.ergo 13:3+7: S108 not enough arguments: want 1, have 0
-site S108 missing in conformance/check/agree/claim-lookup/ambiguous: use.neg.ergo 5:5+3: S108 ambiguous method Sum on []int: provided by exta.Sum, extb.Sum; call exta.Sum(…) directly
-site S110 extra in conformance/check/agree/claim-lookup/ambiguous: use.neg.ergo 2:8+16: S110 package extb is imported and not used

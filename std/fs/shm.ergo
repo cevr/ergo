@@ -1,0 +1,224 @@
+// Shm is an owned read-write shared-memory object: a memory-backed file
+// mapped by the host on the native route and by runtime/v1's file on the
+// Go route. WriteBGRA writes a damaged rectangle of an RGBA frame into it
+// as little-endian ARGB8888 [B,G,R,A] pixels; every fallible operation on
+// a closed Shm or an out-of-bounds span fails ShmFailed.
+
+import core
+import os
+
+// ShmFailed is the failure of an operation on a Shm: the object is closed,
+// a span is outside it, or the host refused the operation.
+extern go github.com/cevr/ergo/runtime/v1.ShmFailed type ShmFailed { Reason string }
+
+// shmRaw is the native route's raw shared-memory handle beneath Shm.
+//
+// law-exempt: ShmPassOverUnixSocketSharesWritesAndSwizzlesBGRA in std/net holds Shm's WriteBGRA and descriptor handoff; shmRaw is only the native handle beneath Shm, exercised through Shm's operations.
+extern go github.com/cevr/ergo/runtime/v1.FSHostShmRaw type shmRaw {
+	runtimeOnly(),
+	Resize(size int) int,
+	DupFD() int,
+	Write(off int, src string) int,
+	Close(),
+}
+
+extern go github.com/cevr/ergo/runtime/v1.FSHostShmRawCreate func shmRawCreate(size int) shmRaw
+
+extern go github.com/cevr/ergo/runtime/v1.FSHostShmCloseFD func shmCloseFD(fd int) int
+
+// Shm is an owned read-write shared-memory object.
+//
+// law-exempt: ShmPassOverUnixSocketSharesWritesAndSwizzlesBGRA in std/net holds its WriteBGRA, descriptor handoff over UnixConn.SendMsg/RecvMsg, map read, and closed-write failure on the Go and native routes.
+extern go github.com/cevr/ergo/runtime/v1.FSHostShm type Shm {
+	runtimeOnly(),
+	..core.Closer,
+	Size() int fails ShmFailed,
+	Resize(size int) fails ShmFailed,
+	DupFD() int fails ShmFailed,
+	Write(off int, src string) fails ShmFailed,
+	WriteBGRA(dstOff int, dstStride int, rgba string, srcW int, x0 int, y0 int, x1 int, y1 int) fails ShmFailed,
+	Read(off int, n int) string fails ShmFailed,
+}
+
+extern go github.com/cevr/ergo/runtime/v1.FSHostShmCreate func shmCreate(name string, size int) Shm fails ShmFailed
+
+// shmOps is the host primitive set of one Shm on the native route, behind
+// function fields so the handle methods reach no host extern themselves.
+type shmOps {
+	resize func(raw shmRaw, size int) int,
+	dupFD  func(raw shmRaw) int,
+	write  func(raw shmRaw, off int, src string) int,
+	read   func(raw shmRaw, off int, n int) (string, int),
+	close  func(raw shmRaw),
+}
+
+// shmBody is the native route's Ergo-bodied state of a Shm.
+type shmBody {
+	raw    shmRaw,
+	size   int,
+	closed bool,
+	ops    shmOps,
+}
+
+// shmFailed is a ShmFailed with reason.
+func shmFailed(reason string) ShmFailed { ShmFailed{Reason: reason} }
+
+// shmErrno is a ShmFailed naming the host errno's text.
+func shmErrno(e int) ShmFailed { ShmFailed{Reason: os.ErrnoText(e)} }
+
+// shmCreateState creates the native state of a Shm of size bytes.
+func shmCreateState(_ Host, size int) shmBody fails ShmFailed {
+	if size <= 0 {
+		fail shmFailed("invalid shared-memory size")
+	}
+	let h = shmRawCreate(size)
+	let ops = shmOps{
+		resize: func(r shmRaw, n int) int { r.Resize(n) },
+		dupFD:  func(r shmRaw) int { r.DupFD() },
+		write:  func(r shmRaw, off int, src string) int { r.Write(off, src) },
+		read:   func(r shmRaw, off int, n int) (string, int) {
+			let fd = r.DupFD()
+			if fd < 0 {
+				return ("", -fd)
+			}
+			let (text, e) = rawReadFile("/dev/fd/\(fd)")
+			let _ = shmCloseFD(fd)
+			if e != 0 {
+				return ("", e)
+			}
+			(text.Slice(off, off+n), 0)
+		},
+		close: func(r shmRaw) { r.Close() },
+	}
+	shmBody{raw: h, size: size, closed: false, ops: ops}
+}
+
+// shmCreateHost is FSHostShmCreate's native route body.
+func shmCreateHost(_ string, size int) shmBody fails ShmFailed needs os.Ambient {
+	try shmCreateState(NewHost(), size)
+}
+
+// CreateShmOnHost is CreateShm over a Host the caller already holds, for
+// a law under a test's ambient; it still needs a held host.
+func CreateShmOnHost(_ Host, name string, size int) Shm fails ShmFailed {
+	try shmCreate(name, size)
+}
+
+// CreateShm allocates an anonymous shared-memory object of size bytes.
+func CreateShm(name string, size int) Shm fails ShmFailed needs os.Ambient {
+	try CreateShmOnHost(NewHost(), name, size)
+}
+
+// size is Shm.Size on the native route.
+func size(b shmBody) int fails ShmFailed {
+	if b.closed {
+		fail shmFailed("use of closed Shm")
+	}
+	b.size
+}
+
+// resize is Shm.Resize on the native route.
+func resize(b mut shmBody, n int) fails ShmFailed {
+	if b.closed {
+		fail shmFailed("use of closed Shm")
+	}
+	if n <= 0 {
+		fail shmFailed("invalid shared-memory size")
+	}
+	let e = b.ops.resize(b.raw, n)
+	if e != 0 {
+		fail shmErrno(-e)
+	}
+	b.size = n
+}
+
+// dupFD is Shm.DupFD on the native route: an independent descriptor.
+func dupFD(b shmBody) int fails ShmFailed {
+	if b.closed {
+		fail shmFailed("use of closed Shm")
+	}
+	let fd = b.ops.dupFD(b.raw)
+	if fd < 0 {
+		fail shmErrno(-fd)
+	}
+	fd
+}
+
+// write is Shm.Write on the native route.
+func write(b mut shmBody, off int, src string) fails ShmFailed {
+	if b.closed {
+		fail shmFailed("use of closed Shm")
+	}
+	if off < 0 || off > b.size || src.Len() > b.size-off {
+		fail shmFailed("write outside the shared-memory span")
+	}
+	if src.Len() == 0 {
+		return
+	}
+	let e = b.ops.write(b.raw, off, src)
+	if e != 0 {
+		fail shmErrno(-e)
+	}
+}
+
+// writeBGRA is Shm.WriteBGRA on the native route: copies the RGBA
+// rectangle (x0,y0)-(x1,y1) of a frame srcW pixels wide to the destination
+// buffer at byte dstOff with row stride dstStride, swapping R and B.
+func writeBGRA(b mut shmBody, dstOff int, dstStride int, rgba string, srcW int, x0 int, y0 int, x1 int, y1 int) fails ShmFailed {
+	if b.closed {
+		fail shmFailed("use of closed Shm")
+	}
+	if dstOff < 0 || dstStride <= 0 || srcW <= 0 || x0 < 0 || y0 < 0 || x1 < x0 || y1 < y0 || x1 > srcW {
+		fail shmFailed("invalid WriteBGRA rectangle")
+	}
+	if x1 == x0 || y1 == y0 {
+		return
+	}
+	if (y1-1)*srcW*4+x1*4 > rgba.Len() {
+		fail shmFailed("WriteBGRA source outside the frame")
+	}
+	if x1*4 > dstStride {
+		fail shmFailed("WriteBGRA destination outside its stride")
+	}
+	let last = dstOff + (y1-1)*dstStride + x1*4
+	if last > b.size {
+		fail shmFailed("WriteBGRA destination outside the shared-memory span")
+	}
+	for y in y0..y1 {
+		let mut row = []byte{}
+		let base = (y*srcW + x0) * 4
+		for c in 0..(x1 - x0) {
+			let at = base + c*4
+			row = row.Append(rgba[at+2]).Append(rgba[at+1]).Append(rgba[at]).Append(rgba[at+3])
+		}
+		try write(b, dstOff+y*dstStride+x0*4, row.Text())
+	}
+}
+
+// read is Shm.Read on the native route.
+func read(b shmBody, off int, n int) string fails ShmFailed {
+	if b.closed {
+		fail shmFailed("use of closed Shm")
+	}
+	if off < 0 || n < 0 || off > b.size || n > b.size-off {
+		fail shmFailed("read outside the shared-memory span")
+	}
+	if n == 0 {
+		return ""
+	}
+	let (text, e) = b.ops.read(b.raw, off, n)
+	if e != 0 {
+		fail shmErrno(e)
+	}
+	text
+}
+
+// close is Shm.Close on the native route: releases the mapping and
+// descriptor once; a second Close does nothing.
+func close(b mut shmBody) {
+	if b.closed {
+		return
+	}
+	b.closed = true
+	b.ops.close(b.raw)
+}

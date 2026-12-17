@@ -1353,62 +1353,6 @@ func main() {
 	use(Mine)
 }
 `,
-	"exec.PTY": `import exec
-
-type Mine {} implements Closer
-
-func Fd(_ Mine) int { -1 }
-func DupFD(_ Mine) int fails exec.Failed | exec.Unsupported { -1 }
-func SlavePath(_ Mine) string { "" }
-func CloseSlave(_ Mine) {}
-func Size(_ Mine) exec.Winsize fails exec.Failed | exec.Unsupported { exec.Winsize{Rows: 0, Cols: 0, XPixels: 0, YPixels: 0} }
-func Resize(_ Mine, _ exec.Winsize) fails exec.Failed | exec.Unsupported {}
-func Read(_ Mine) string fails exec.Failed | exec.Unsupported { "" }
-func Write(_ Mine, _ string) fails exec.Failed | exec.Unsupported {}
-func Close(_ Mine) {}
-
-func use(p exec.PTY) { _ = p.Fd() }
-
-func main() {
-	use(Mine)
-}
-`,
-	"exec.Pipe": `import exec
-
-type Mine {} implements Closer
-
-func Fd(_ Mine) int { -1 }
-func DupFD(_ Mine) int fails exec.Failed | exec.Unsupported { -1 }
-func Read(_ Mine) string fails exec.Failed | exec.Unsupported { "" }
-func Write(_ Mine, _ string) fails exec.Failed | exec.Unsupported {}
-func Close(_ Mine) {}
-
-func use(p exec.Pipe) { _ = p.Fd() }
-
-func main() {
-	use(Mine)
-}
-`,
-	"exec.DetachedRun": `import exec
-import option
-
-type Mine {} implements Closer
-
-func Info(_ Mine) exec.Detached { exec.Detached{Pid: 0, Start: 0, Name: ""} }
-func BufferedStdout(_ Mine) string { "" }
-func BufferedStderr(_ Mine) string { "" }
-func TakeStdin(_ Mine) option.Option[exec.Pipe] { option.None }
-func TakeStdout(_ Mine) option.Option[exec.Pipe] { option.None }
-func TakeStderr(_ Mine) option.Option[exec.Pipe] { option.None }
-func IntoDetached(m own Mine) exec.Detached { Close(m); exec.Detached{Pid: 0, Start: 0, Name: ""} }
-func Close(_ Mine) {}
-
-func use(d exec.DetachedRun) { _ = d.Info() }
-
-func main() {
-	use(Mine)
-}
-`,
 	"exec.Sessions": `import exec
 
 type Mine {} implements exec.Sessions

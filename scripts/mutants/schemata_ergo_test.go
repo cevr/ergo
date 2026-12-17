@@ -16,7 +16,8 @@ import (
 const ergoSchemataRows = `{"about":"ergo schemata law","mutants":[
 {"name":"add-minus","file":"prog/main.ergo","from":"a + b","to":"a - b","killers":["prog:TestAdd"]},
 {"name":"add-swapped","file":"prog/main.ergo","from":"a + b","to":"b + a","killers":["prog:TestAdd"]},
-{"name":"add-unbound","file":"prog/main.ergo","from":"a + b","to":"a + c","killers":["prog:TestAdd"]}
+{"name":"add-unbound","file":"prog/main.ergo","from":"a + b","to":"a + c","killers":["prog:TestAdd"]},
+{"name":"keep-go","file":"prog/keep.go","from":"a","to":"b","killers":[]}
 ]}`
 
 const ergoSchemataProgram = `func add(a int, b int) int { a + b }
@@ -96,8 +97,8 @@ func TestSchemataFoldsErgoRows(t *testing.T) {
 	git(t, root, "init", "-q")
 	git(t, root, "add", ".")
 	git(t, root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "fake")
-	isolated, isoBuilds := schemataRunIn(t, root, "prog", false)
-	folded, treeBuilds := schemataRunIn(t, root, "prog", true)
+	isolated, isoBuilds := schemataRunIn(t, root, "prog", false, "^(add-minus|add-swapped|add-unbound)$")
+	folded, treeBuilds := schemataRunIn(t, root, "prog", true, "^(add-minus|add-swapped|add-unbound)$")
 	want := map[string]string{"add-minus": Killed, "add-swapped": Survived, "add-unbound": Invalid}
 	for name, status := range want {
 		iso, fold := isolated[name], folded[name]

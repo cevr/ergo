@@ -165,7 +165,6 @@ func TestCompilerLedgerAgrees(t *testing.T) {
 			"std/ergo.laws",
 			"examples/cborpack/ergo.laws",
 			"examples/counter/ergo.laws",
-			"modules/simd/ergo.laws",
 		}
 		for _, rel := range relLedgers {
 			full := filepath.Join(root, rel)

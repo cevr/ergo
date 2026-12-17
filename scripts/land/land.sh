@@ -156,7 +156,7 @@ setup() {
   STDSNAP=${LAND_STDSNAP:-go run ./scripts/stdlaws && go test -count=1 ./internal/stage0front -run '^TestStdSnapshotIsCurrent$' -update-std-snapshot}
   DODFLOOR=${LAND_DODFLOOR:-go run ./scripts/dodfloor -check}
   NATIVE_EXTERNS=${LAND_NATIVE_EXTERNS:-sh -c '[ -x bin/ergo ] || sh scripts/build-ergo.sh --only-stage0; cd compiler && ../bin/ergo run ./nb2/cmd/nb2 -- externs ../std'}
-  ERGO_BUILD_DEFAULT='if [ -f scripts/build-ergo.sh ]; then sh scripts/build-ergo.sh --only-stage0; else go build -o bin/ergo ./cmd/ergo; fi'
+  ERGO_BUILD_DEFAULT='sh scripts/build-ergo.sh --only-stage0'
   STD_LAW_LEDGER=${LAND_STD_LAW_LEDGER:-go test -count=1 -timeout 600s -run '^TestStdLawLedger$' ./internal/stage0/stdlib}
   STD_CHECKS=${LAND_STD_CHECKS:-run}
   case $STD_CHECKS in run | after) ;; *) fail "LAND_STD_CHECKS is run or after, not $STD_CHECKS" ;; esac
@@ -1082,12 +1082,12 @@ native_changed() {
 # changed.
 lander_agree() {
   native_changed || return 0
-  a='GOMAXPROCS=4 sh compiler/nb2/nb2agree.sh (compiler/nb2, std, or front/runtime touched)'
+  a='GOMAXPROCS=4 NB2AGREE_ORACLE=record sh compiler/nb2/nb2agree.sh (compiler/nb2, std, or front/runtime touched)'
   if [ "$TOOLS" = skip ]; then
     echo "-- $a (skipped: LAND_TOOLS=skip)"
     return 0
   fi
-  vline "$a" bounded env GOMAXPROCS=4 timeout "$AGREE_TIMEOUT" sh compiler/nb2/nb2agree.sh "${TMPDIR:-/tmp}/nb2agree-g$G"
+  vline "$a" bounded env GOMAXPROCS=4 NB2AGREE_ORACLE=record timeout "$AGREE_TIMEOUT" sh compiler/nb2/nb2agree.sh "${TMPDIR:-/tmp}/nb2agree-g$G"
 }
 
 # lander_fixpoint runs nb2fixpoint after nb2agree, on its trigger: ergo-nb2
@@ -1698,7 +1698,7 @@ run_candidate() {
     [ "$sl_r" = 0 ] || failed "$sl_r"
   fi
   dodfloor_make
-  [ "$MODE" = bump ] || tool go build -o bin/ergo ./cmd/ergo
+  [ "$MODE" = bump ] || tool sh scripts/build-ergo.sh
   surfaces_make
   ratchet_make
   mark regenerated
