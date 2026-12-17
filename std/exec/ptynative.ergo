@@ -1099,6 +1099,7 @@ law PipeCarriesBytesAsGo(text string) {
 // descriptor and slave path, launched by ExecHostPTYStart (on the native
 // route compiler/nativert's ergo_exec_spawn_pty) and ExecHostPTYSpawn.
 // The Go bindings below are their Go-route twins, which the law calls.
+// law-exempt: the Go route's binding of exec.PTY, declared only as the reference side of StartWithPTYEchoesAsGo; a PTY's rules are those the law states against the native ptyBody, and this twin has none of its own.
 extern go github.com/cevr/ergo/runtime/v1/exec.PTY type ptynativeGoPTY {
 	runtimeOnly(),
 	..core.Closer,
@@ -1118,13 +1119,31 @@ extern go github.com/cevr/ergo/runtime/v1/exec.ExecStartWithPTY func ptynativeGo
 
 extern go github.com/cevr/ergo/runtime/v1/exec.ExecSpawnWithPTY func ptynativeGoSpawnWithPTY(name string, args []string, env Map[string, string], dir string, stdin string, p ptynativeGoPTY) Detached fails NotFound | Denied | Failed | Unsupported
 
-// ptynativeStartWithPTYBody is ExecStartWithPTY's native body: the command
-// started on p's slave terminal, as its controlling terminal, in a session
-// of its own; a closed p (Fd -1) is refused before the launch.
-func ptynativeStartWithPTYBody(name string, args []string, env Map[string, string], dir string, stdin string, grace duration, p ptyBody) Running fails NotFound | Denied | Failed | Unsupported {
+// ptynativeStartWithPTY is ExecStartWithPTY's launch over p: it takes p's
+// master descriptor and slave path and starts through launch.
+func ptynativeStartWithPTY(name string, args []string, env Map[string, string], dir string, stdin string, grace duration, p ptyBody, launch func(int, string, duration, string) (Running, int, int)) Running fails NotFound | Denied | Failed | Unsupported {
 	let fd = p.Fd()
 	let path = p.SlavePath()
 	try startWithPTYVia(name, args, env, dir, stdin, grace, fd, func(g duration, req string) (Running, int, int) {
+		launch(fd, path, g, req)
+	})
+}
+
+// ptynativeSpawnWithPTY is ExecSpawnWithPTY's spawn over p: it takes p's
+// master descriptor and slave path and spawns through launch.
+func ptynativeSpawnWithPTY(name string, args []string, env Map[string, string], dir string, stdin string, p ptyBody, launch func(int, string, string) (Detached, int, int)) Detached fails NotFound | Denied | Failed | Unsupported {
+	let fd = p.Fd()
+	let path = p.SlavePath()
+	try spawnWithPTYVia(name, args, env, dir, stdin, fd, func(req string) (Detached, int, int) {
+		launch(fd, path, req)
+	})
+}
+
+// ptynativeStartWithPTYBody is ExecStartWithPTY's native body: the command
+// started on p's slave terminal, as its controlling terminal, in a session
+// of its own; a closed p (Fd -1) is refused before the launch.
+func ptynativeStartWithPTYBody(name string, args []string, env Map[string, string], dir string, stdin string, grace duration, p ptyBody) Running fails NotFound | Denied | Failed | Unsupported needs os.Ambient {
+	try ptynativeStartWithPTY(name, args, env, dir, stdin, grace, p, func(fd int, path string, g duration, req string) (Running, int, int) {
 		hostStartWithPTY(fd, path, g, req)
 	})
 }
@@ -1132,10 +1151,8 @@ func ptynativeStartWithPTYBody(name string, args []string, env Map[string, strin
 // ptynativeSpawnWithPTYBody is ExecSpawnWithPTY's native body: the
 // detached command spawned on p's slave terminal as
 // ptynativeStartWithPTYBody starts it.
-func ptynativeSpawnWithPTYBody(name string, args []string, env Map[string, string], dir string, stdin string, p ptyBody) Detached fails NotFound | Denied | Failed | Unsupported {
-	let fd = p.Fd()
-	let path = p.SlavePath()
-	try spawnWithPTYVia(name, args, env, dir, stdin, fd, func(req string) (Detached, int, int) {
+func ptynativeSpawnWithPTYBody(name string, args []string, env Map[string, string], dir string, stdin string, p ptyBody) Detached fails NotFound | Denied | Failed | Unsupported needs os.Ambient {
+	try ptynativeSpawnWithPTY(name, args, env, dir, stdin, p, func(fd int, path string, req string) (Detached, int, int) {
 		hostSpawnWithPTY(fd, path, req)
 	})
 }
@@ -1213,17 +1230,43 @@ func ptynativeBodyEchoed(p ptyBody, line string) string {
 }
 
 // StartWithPTYEchoesAsGo: cat started (and spawned) on a body-opened
-// terminal through ptynativeStartWithPTYBody (ptynativeSpawnWithPTYBody)
-// echoes a written line back through the master as cat started on a
-// Go-opened terminal through Go's ExecStartWithPTY (ExecSpawnWithPTY)
-// does, and after the master closes the started Running reports the same
-// exit, and the spawned process's wait the same outcome. The body's
-// terminal is opened over the host's PTY ops (the Host it takes is unused;
-// a law holds no Ambient).
+// terminal through ptynativeStartWithPTY (ptynativeSpawnWithPTY) over the
+// host's PTY ops and launch primitive echoes a written line back through the master
+// as cat started on a Go-opened terminal through Go's ExecStartWithPTY
+// (ExecSpawnWithPTY) does, and after the master closes the started
+// Running reports the same exit, and the spawned process's wait the same
+// outcome. A law holds no Ambient, so it gives its helpers the primitives
+// and the bindings itself, as fs's laws give theirs a writeOps.
 law StartWithPTYEchoesAsGo(line string) {
 	let l = ptynativeEchoLine(line)
 	let env = Map[string, string]{"PATH": "/usr/bin:/bin"}
-	let ops = sessionsnativeHostPTYOps(Host{root: "", base: Map[string, string]{}})
+	let ops = ptyOps{
+		open: func() (int, int, string, int) {
+			hostOpenPTY()
+		},
+		reattach: func(fd int) (int, int) {
+			hostReattachPTY(fd)
+		},
+		dup: func(fd int) (int, int) {
+			hostReattachPTY(fd)
+		},
+		size: func(fd int) (int, int, int, int, int) {
+			hostPTYSize(fd)
+		},
+		resize: func(fd int, rows int, cols int, xpixels int, ypixels int) int {
+			hostPTYResize(fd, rows, cols, xpixels, ypixels)
+		},
+		read: func(fd int, _ int) (string, int) {
+			hostPTYRead(fd, 32768)
+		},
+		write: func(fd int, data string) (int, int) {
+			let e = hostPTYWrite(fd, data)
+			(if e == 0 { data.Len() } else { 0 }, e)
+		},
+		close: func(fd int) int {
+			hostCloseFD(fd)
+		},
+	}
 	let goStart = func(spawn bool) (string, string) {
 		let gp = ptynativeGoOpenPTY() catch {
 		case Failed, Unsupported:
@@ -1258,7 +1301,9 @@ law StartWithPTYEchoesAsGo(line string) {
 			return ("open failed", "")
 		}
 		if spawn {
-			let d = ptynativeSpawnWithPTYBody("cat", []string{}, env, "", "", bp) catch {
+			let d = ptynativeSpawnWithPTY("cat", []string{}, env, "", "", bp, func(fd int, path string, req string) (Detached, int, int) {
+				hostSpawnWithPTY(fd, path, req)
+			}) catch {
 			case NotFound, Denied, Failed, Unsupported:
 				bp.Close()
 				return ("spawn failed", "")
@@ -1271,7 +1316,9 @@ law StartWithPTYEchoesAsGo(line string) {
 			}
 			return (echoed, "\(k) \(s) \(g) \(nc) \(why)")
 		}
-		let r = ptynativeStartWithPTYBody("cat", []string{}, env, "", "", 0s, bp) catch {
+		let r = ptynativeStartWithPTY("cat", []string{}, env, "", "", 0s, bp, func(fd int, path string, g duration, req string) (Running, int, int) {
+			hostStartWithPTY(fd, path, g, req)
+		}) catch {
 		case NotFound, Denied, Failed, Unsupported:
 			bp.Close()
 			return ("start failed", "")
@@ -1285,6 +1332,8 @@ law StartWithPTYEchoesAsGo(line string) {
 	let (goSpawnEcho, goSpawnExit) = goStart(true)
 	let (bodySpawnEcho, bodySpawnExit) = bodyStart(true)
 	strings.Contains(goEcho, l) && goEcho == bodyEcho && goExit == bodyExit && goSpawnEcho == bodySpawnEcho && goSpawnExit == bodySpawnExit
+}
+
 // ptynativeOps are the host calls StartInteractiveRoutesStreamsAsGo runs
 // over: run is exec's run primitive (rawRun, the c row ergo_exec_run on
 // the native route), start the start primitive (rawStart), and goStart

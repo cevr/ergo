@@ -268,7 +268,7 @@
       "name": "exec-start-with-child-keeps-parent-stdout",
       "origin": "wf10 STD-EXEC-START-WITH-PTY-HAS-NATIVE-ROWS r1",
       "file": "std/exec/ptynative.ergo",
-      "decl": "ptynativeStartWithPTYBody",
+      "decl": "ptynativeStartWithPTY",
       "from": "\tlet path = p.SlavePath()",
       "to": "\tlet path = \"\"",
       "rule": "A PTY start hands the launch the terminal's slave path, so the child's standard streams are the slave, as Go's ExecStartWithPTY attaches them; without it the child never reaches the terminal.",

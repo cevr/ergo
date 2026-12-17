@@ -119,9 +119,13 @@ exec	hostStartInteractive	host
 exec	hostStartInteractiveIn	host
 exec	hostStartWithPTY	host
 exec	hostWaitDetached	host
+exec	ptynativeGoOpenPTY	host
 exec	ptynativeGoOpenPipe	host
+exec	ptynativeGoPTY	type
 exec	ptynativeGoPipe	type
 exec	ptynativeGoReattachPipe	host
+exec	ptynativeGoSpawnWithPTY	host
+exec	ptynativeGoStartWithPTY	host
 exec	Running	type
 exec	confine	provider
 exec	confineSink	provider
