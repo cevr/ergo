@@ -1,8 +1,11 @@
 import machines
 import option
+import queue
 import schedule
+import scope
 import supervise
 import sync
+import task
 import time
 
 // RestartMode determines when a supervised child is restarted upon exit.
@@ -44,6 +47,91 @@ func TransientChild[R](name string, start own func() Target needs R | time.Sched
 // ergo:was ScopedTemporaryChild
 func TemporaryChild[R](name string, start own func() Target needs R | time.Scheduler) ChildSpec[R] {
 	ChildSpec[R]{Name: name, Restart: Temporary, Start: start}
+}
+
+// TemporaryTask constructs a ChildSpec whose child is the task start
+// starts, adapted by FromTask: it is never restarted, is dropped from the
+// children when it ends, and is stopped when its supervisor stops.
+func TemporaryTask[T, E, R](name string, start own func() task.Task[T, E] needs R | time.Scheduler) ChildSpec[R] {
+	TemporaryChild(name, func() Target needs R | time.Scheduler { FromTask(start) })
+}
+
+// SupervisedTemporaryTaskDropsOnExitAndStopsWithSupervisor: a
+// TemporaryTask child that returns, or fails when crash is set, leaves the
+// supervisor's children and is not started again, its sibling keeps
+// running; a TemporaryTask child still running when the supervisor shuts
+// down is stopped in reverse startup order, before the sibling started
+// earlier.
+law SupervisedTemporaryTaskDropsOnExitAndStopsWithSupervisor(crash bool) {
+	let clk = time.NewManual(0)
+	with context { time.Scheduler: clk, time.Clock: clk } {
+		superviseTaskDrops(clk, crash)
+	}
+}
+
+// superviseTaskQuit is the typed failure a supervised test task ends with
+// when its law asks it to crash.
+type superviseTaskQuit {}
+
+// superviseTaskBody logs its stop under name when it ends, waits for a
+// value on gate, and fails superviseTaskQuit when crash is set.
+func superviseTaskBody(name string, log sync.Ref[[]string], gate queue.Queue[int], crash bool) int fails superviseTaskQuit {
+	scope.OnExit() {
+		log.Update(func(xs []string) []string { xs.Append("stop:" + name) })
+	}
+	let n = gate.Pop() catch {
+	case queue.Closed:
+		return 0
+	}
+	if crash {
+		return superviseTaskQuit
+	}
+	n
+}
+
+// superviseTaskChild is the TemporaryTask named name that counts its
+// starts in starts and runs superviseTaskBody.
+func superviseTaskChild(name string, log sync.Ref[[]string], gate queue.Queue[int], crash bool, starts sync.Ref[int]) ChildSpec {
+	TemporaryTask(name, func() task.Task[int, superviseTaskQuit] needs time.Scheduler {
+		starts.Update(func(n int) int { n + 1 })
+		task.Go() { superviseTaskBody(name, log, gate, crash) }
+	})
+}
+
+func superviseTaskDrops(clk time.Manual, crash bool) bool needs time.Scheduler | time.Clock {
+	let log = sync.NewRef[[]string]([]string{})
+	let addrA = sync.NewRef[option.Option[Address[linkMsg]]](option.None)
+	let starts = sync.NewRef(0)
+	let gate = queue.New[int](1)
+	let pol = supervise.Supervision{Strategy: supervise.OneForOne, Intensity: supervise.Intensity{Max: 5, Period: 60s}, Backoff: schedule.Spaced(0s)}
+	let sup = SuperviseSet([]ChildSpec{
+		PermanentChild("A", func() Target needs time.Scheduler { supWorker("A", log, addrA) }),
+		superviseTaskChild("T", log, gate, crash, starts),
+	}, pol) catch {
+	case _:
+		return false
+	}
+	let ids = Children(sup)
+	gate.Push(1) catch {
+	case queue.Closed:
+		return false
+	}
+	clk.Advance(0s)
+	let left = Children(sup)
+	let dropped = ids.Len() == 2 && left.Len() == 1 && left[0] == ids[0] && starts.Get() == 1 && RestartsOf(sup, ids[0]) == 0 && log.Get() == []string{"start:A", "stop:T"}
+	let gate2 = queue.New[int](1)
+	let _ = AddChild(sup, superviseTaskChild("U", log, gate2, crash, starts)) catch {
+	case _:
+		return false
+	}
+	log.Set([]string{})
+	Shutdown(sup) catch {
+	case _:
+		let _ = 0
+	}
+	let stopped = log.Get().Len() >= 1 && log.Get()[0] == "stop:U" && log.Get().Len() == 2 && log.Get()[1] == "stop:A"
+	gate2.End()
+	dropped && stopped && starts.Get() == 2
 }
 
 type supEntry[R] {
