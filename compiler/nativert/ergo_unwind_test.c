@@ -565,12 +565,184 @@ static void law_defect_cell(void) {
     LAW("DefectCellNoLeak", 0, ergo_alloc_stats().live_blocks == base.live_blocks);
 }
 
+/* ---- raise through -O2 runtime entry drops caller's table slot ---- */
+
+ErgoStr ergo_str_sub(const uint8_t *p, int64_t n, int64_t i, int64_t j);
+
+#if defined(__APPLE__)
+#define UT_NAME(s) "_" #s
+#define UT_TYPE(s) ""
+#define UT_SIZE(s) ""
+#else
+#define UT_NAME(s) #s
+#define UT_TYPE(s) ".type " #s ",@function\n"
+#define UT_SIZE(s) ".size " #s ",.-" #s "\n"
+#endif
+
+/* A simulated Ergo frame whose fp_off slot holds a counted handle across
+   a direct call to an -O2 runtime entry fn(a0, a1, a2, a3). The return
+   PC right after the call is exported as raise_table_ret so the unwind
+   table registers the exact call site. */
+void raise_table_frame(void (*fn)(uintptr_t, uintptr_t, uintptr_t, uintptr_t),
+                       uintptr_t a0, uintptr_t a1, uintptr_t a2, uintptr_t a3,
+                       uintptr_t handle);
+extern const uint8_t raise_table_ret[];
+extern const uint8_t raise_table_end[];
+
+#if defined(__x86_64__)
+__asm__(
+    ".text\n"
+    ".globl " UT_NAME(raise_table_frame) "\n"
+    UT_TYPE(raise_table_frame)
+    UT_NAME(raise_table_frame) ":\n"
+    "\tpushq %rbp\n"
+    "\tmovq %rsp, %rbp\n"
+    "\tsubq $16, %rsp\n"
+    "\tmovq %r9, -8(%rbp)\n"
+    "\tmovq %rdi, %rax\n"
+    "\tmovq %rsi, %rdi\n"
+    "\tmovq %rdx, %rsi\n"
+    "\tmovq %rcx, %rdx\n"
+    "\tmovq %r8, %rcx\n"
+    "\tcall *%rax\n"
+    ".globl " UT_NAME(raise_table_ret) "\n"
+    UT_NAME(raise_table_ret) ":\n"
+    "\taddq $16, %rsp\n"
+    "\tpopq %rbp\n"
+    "\tret\n"
+    ".globl " UT_NAME(raise_table_end) "\n"
+    UT_NAME(raise_table_end) ":\n"
+    UT_SIZE(raise_table_frame)
+    ".section .note.GNU-stack,\"\",@progbits\n"
+    ".text\n");
+#define RAISE_TABLE_FP_OFF 8
+#elif defined(__aarch64__)
+__asm__(
+    ".text\n"
+    ".globl " UT_NAME(raise_table_frame) "\n"
+    UT_TYPE(raise_table_frame)
+    UT_NAME(raise_table_frame) ":\n"
+    "\tsub sp, sp, #32\n"
+    "\tstp x29, x30, [sp, #16]\n"
+    "\tadd x29, sp, #16\n"
+    "\tstr x5, [x29, #-16]\n"
+    "\tmov x9, x0\n"
+    "\tmov x0, x1\n"
+    "\tmov x1, x2\n"
+    "\tmov x2, x3\n"
+    "\tmov x3, x4\n"
+    "\tblr x9\n"
+    ".globl " UT_NAME(raise_table_ret) "\n"
+    UT_NAME(raise_table_ret) ":\n"
+    "\tldp x29, x30, [sp, #16]\n"
+    "\tadd sp, sp, #32\n"
+    "\tret\n"
+    ".globl " UT_NAME(raise_table_end) "\n"
+    UT_NAME(raise_table_end) ":\n"
+    UT_SIZE(raise_table_frame));
+#define RAISE_TABLE_FP_OFF 16
+#else
+#error "ergo_unwind_test.c supports amd64 and arm64 only"
+#endif
+
+typedef int64_t (*RaiseBoxedFn)(void *clo, const void *arg, void *out);
+
+typedef struct RaiseClo {
+    void *thunk;
+    RaiseBoxedFn boxed;
+    const ErgoTypeDesc *desc;
+    void (*fn)(uintptr_t, uintptr_t, uintptr_t, uintptr_t);
+    uintptr_t a0;
+    uintptr_t a1;
+    uintptr_t a2;
+    uintptr_t a3;
+    uintptr_t handle;
+} RaiseClo;
+
+static int64_t raise_clo_run(void *clo, const void *arg, void *out) {
+    (void)arg;
+    (void)out;
+    RaiseClo *c = (RaiseClo *)clo;
+    raise_table_frame(c->fn, c->a0, c->a1, c->a2, c->a3, c->handle);
+    return 0;
+}
+
+static void *run_raise_in_task(void (*fn)(uintptr_t, uintptr_t, uintptr_t, uintptr_t),
+                               uintptr_t a0, uintptr_t a1, uintptr_t a2, uintptr_t a3,
+                               uint8_t tag) {
+    RaiseClo *clo = (RaiseClo *)ergo_rc_alloc(sizeof(RaiseClo), 0u, 0u);
+    clo->thunk = NULL;
+    clo->boxed = raise_clo_run;
+    clo->desc = NULL;
+    clo->fn = fn;
+    clo->a0 = a0;
+    clo->a1 = a1;
+    clo->a2 = a2;
+    clo->a3 = a3;
+    clo->handle = (uintptr_t)make_handle(tag);
+    void *k = ergo_task_go(clo, &ergo_desc_int64, &ergo_desc_int64, 0u, -1);
+    ergo_closure_drop(clo);
+    return k;
+}
+
+static void law_raise_through_runtime(void) {
+    ErgoAllocStats base = ergo_alloc_stats();
+    ErgoDropSlot slots[1] = {
+        {RAISE_TABLE_FP_OFF, ERGO_DROP_HANDLE, NULL}
+    };
+    ErgoUnwindFunc funcs[1] = {
+        {(uintptr_t)raise_table_frame, (uintptr_t)raise_table_end, 0u, 1u, 0u}
+    };
+    ErgoUnwindSite sites[1] = {
+        {(uintptr_t)raise_table_ret, 1ULL}
+    };
+    ErgoUnwindTable tbl = {slots, funcs, sites, NULL, 1u, 1u, 1u, 0u};
+    ergo_unwind_register(&tbl);
+
+    /* 1. Direct raise via ergo_exit_defect. */
+    log_reset();
+    static const uint8_t msg[] = "boom\n";
+    void *k1 = run_raise_in_task(
+        (void (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t))(uintptr_t)ergo_exit_defect,
+        (uintptr_t)msg, 5u, 0u, 0u, 0x71u);
+    LAW("RaiseExitDefectDroppedSlot", 0, g_log_len == 1 && g_log[0] == 0x71u);
+
+    /* 2. Indirect raise via ergo_task_exit on k1 (still holding its defect). */
+    log_reset();
+    uint64_t pair[2] = {0u, 0u};
+    void *k2 = run_raise_in_task(
+        (void (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t))(uintptr_t)ergo_task_exit,
+        (uintptr_t)pair, (uintptr_t)k1, 8u, 0u, 0x72u);
+    LAW("RaiseTaskExitDroppedSlot", 0, g_log_len == 1 && g_log[0] == 0x72u);
+
+    /* 3. Indirect raise via ergo_str_sub (ergo_std.c bounds panic). */
+    log_reset();
+    static const uint8_t hi[] = "hi";
+    void *k3 = run_raise_in_task(
+        (void (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t))(uintptr_t)ergo_str_sub,
+        (uintptr_t)hi, 2u, 0u, 99u, 0x73u);
+    LAW("RaiseStrSubDroppedSlot", 0, g_log_len == 1 && g_log[0] == 0x73u);
+
+    void *d1 = ergo_task_defect(k1);
+    void *d2 = ergo_task_defect(k2);
+    void *d3 = ergo_task_defect(k3);
+    ergo_defect_drop(d1);
+    ergo_defect_drop(d2);
+    ergo_defect_drop(d3);
+    ergo_handle_drop(k1);
+    ergo_handle_drop(k2);
+    ergo_handle_drop(k3);
+    ergo_unwind_register(NULL);
+    LAW("RaiseThroughRuntimeNoLeak", 0, ergo_alloc_stats().live_blocks == base.live_blocks);
+}
+
 int main(void) {
     law_multiframe();
     law_secondary_defect();
     law_nested_boundary();
     law_wide_bitset();
     law_defect_cell();
+    law_raise_through_runtime();
     if (g_failures != 0) {
         OUT_LIT("ergo_unwind_test: ");
         out_u64((uint64_t)g_failures);
