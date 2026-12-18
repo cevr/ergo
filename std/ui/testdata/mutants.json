@@ -158,6 +158,348 @@
       ]
     },
     {
+      "name": "hv-live-dropped",
+      "origin": "wf10 HOST-VOCAB HV1",
+      "file": "std/ui/host.ergo",
+      "from": "b.Sem.Live = true",
+      "to": "b.Sem.Live = false",
+      "rule": "Lower keeps every field of an app node and TestHost's answers (HostKeepsAnswers, LowerIsInjective).",
+      "killers": [
+        "std/ui:law:HostKeepsAnswers"
+      ]
+    },
+    {
+      "name": "hv-press-label-dropped",
+      "origin": "wf10 HOST-VOCAB HV1",
+      "file": "std/ui/host.ergo",
+      "from": "b.Sem.Access = Named(Button, x.Label)\n\t\tb.Sem.Label = option.Some{Value: x.Label}",
+      "to": "b.Sem.Access = Named(Button, x.Label)\n\t\tb.Sem.Label = None",
+      "rule": "Lower keeps every field of an app node and TestHost's answers (HostKeepsAnswers, LowerIsInjective).",
+      "killers": [
+        "std/ui:law:HostKeepsAnswers"
+      ]
+    },
+    {
+      "name": "hv-press-signal-dropped",
+      "origin": "wf10 HOST-VOCAB HV1",
+      "file": "std/ui/host.ergo",
+      "from": "b.Sem.On = option.Some{Value: x.On}\n\t\tb.Default = PressId()",
+      "to": "b.Sem.On = None\n\t\tb.Default = PressId()",
+      "rule": "Lower keeps every field of an app node and TestHost's answers (HostKeepsAnswers, LowerIsInjective).",
+      "killers": [
+        "std/ui:law:LowerIsInjective"
+      ]
+    },
+    {
+      "name": "hv-readout-as-text",
+      "origin": "wf10 HOST-VOCAB HV1",
+      "file": "std/ui/host.ergo",
+      "from": "Readout: option.Some{Value: x.Readout}, Reserve: x.Reserve}",
+      "to": "Readout: None, Reserve: x.Reserve}",
+      "rule": "Lower keeps every field of an app node and TestHost's answers (HostKeepsAnswers, LowerIsInjective).",
+      "killers": [
+        "std/ui:law:HostKeepsAnswers"
+      ]
+    },
+    {
+      "name": "hv-row-as-column",
+      "origin": "wf10 HOST-VOCAB HV1",
+      "file": "std/ui/host.ergo",
+      "from": "\t\tbox[E](x.Style, DirRow)\n\tcase PressableNode",
+      "to": "\t\tbox[E](x.Style, DirColumn)\n\tcase PressableNode",
+      "rule": "Lower keeps every field of an app node and TestHost's answers (HostKeepsAnswers, LowerIsInjective).",
+      "killers": [
+        "std/ui:law:HostKeepsAnswers"
+      ]
+    },
+    {
+      "name": "hv-rows-offset-dropped",
+      "origin": "wf10 HOST-VOCAB HV1",
+      "file": "std/ui/host.ergo",
+      "from": "First: x.First, Offset: x.Offset}",
+      "to": "First: x.First, Offset: 0}",
+      "rule": "Lower keeps every field of an app node and TestHost's answers (HostKeepsAnswers, LowerIsInjective).",
+      "killers": [
+        "std/ui:law:LowerIsInjective"
+      ]
+    },
+    {
+      "name": "hv-scroll-style-dropped",
+      "origin": "wf10 HOST-VOCAB HV1",
+      "file": "std/ui/host.ergo",
+      "from": "HostScroll{Style: x.Style}",
+      "to": "HostScroll{Style: if x.Style == x.Style { Plain() } else { x.Style }}",
+      "rule": "Lower keeps every field of an app node and TestHost's answers (HostKeepsAnswers, LowerIsInjective).",
+      "killers": [
+        "std/ui:law:LowerIsInjective"
+      ]
+    },
+    {
+      "name": "hv-semantic-focus-ignores-disabled",
+      "origin": "wf10 HOST-VOCAB HV1",
+      "file": "std/ui/host.ergo",
+      "from": "b.Sem.Focus = !x.Access.Disabled && sends(x.On)",
+      "to": "b.Sem.Focus = sends(x.On)",
+      "rule": "Lower keeps every field of an app node and TestHost's answers (HostKeepsAnswers, LowerIsInjective).",
+      "killers": [
+        "std/ui:law:HostKeepsAnswers"
+      ]
+    },
+    {
+      "name": "hv-switch-as-check",
+      "origin": "wf10 HOST-VOCAB HV1",
+      "file": "std/ui/host.ergo",
+      "from": "b.Mark = SwitchMark",
+      "to": "b.Mark = CheckMark",
+      "rule": "Lower keeps every field of an app node and TestHost's answers (HostKeepsAnswers, LowerIsInjective).",
+      "killers": [
+        "std/ui:law:HostKeepsAnswers"
+      ]
+    },
+    {
+      "name": "hv-text-value-dropped",
+      "origin": "wf10 HOST-VOCAB HV1",
+      "file": "std/ui/host.ergo",
+      "from": "HostText{Value: x.Value, Style: x.Style, Readout: option.None",
+      "to": "HostText{Value: \"\", Style: x.Style, Readout: option.None",
+      "rule": "Lower keeps every field of an app node and TestHost's answers (HostKeepsAnswers, LowerIsInjective).",
+      "killers": [
+        "std/ui:law:LowerIsInjective"
+      ]
+    },
+    {
+      "name": "hv-track-style-dropped",
+      "origin": "wf10 HOST-VOCAB HV1",
+      "file": "std/ui/host.ergo",
+      "from": "Curve: x.Curve, Style: x.Style}",
+      "to": "Curve: x.Curve, Style: Plain()}",
+      "rule": "Lower keeps every field of an app node and TestHost's answers (HostKeepsAnswers, LowerIsInjective).",
+      "killers": [
+        "std/ui:law:LowerIsInjective"
+      ]
+    },
+    {
+      "name": "hv-transition-t-dropped",
+      "origin": "wf10 HOST-VOCAB HV1",
+      "file": "std/ui/host.ergo",
+      "from": "Transiting{Key: x.Key, Motion: x.Motion, T: x.T}",
+      "to": "Transiting{Key: x.Key, Motion: x.Motion, T: 0.0}",
+      "rule": "Lower keeps every field of an app node and TestHost's answers (HostKeepsAnswers, LowerIsInjective).",
+      "killers": [
+        "std/ui:law:LowerIsInjective"
+      ]
+    },
+    {
+      "name": "hv-zone-key-dropped",
+      "origin": "wf10 HOST-VOCAB HV1",
+      "file": "std/ui/host.ergo",
+      "from": "b.Zone = option.Some{Value: x.Key}",
+      "to": "b.Zone = None",
+      "rule": "Lower keeps every field of an app node and TestHost's answers (HostKeepsAnswers, LowerIsInjective).",
+      "killers": [
+        "std/ui:law:HostKeepsAnswers"
+      ]
+    },
+    {
+      "name": "ug2-keyed-semantic-unlabelled",
+      "origin": "wf10 UG2",
+      "file": "std/ui/host.ergo",
+      "decl": "Lower",
+      "from": "b.Sem.Label = option.Some{Value: x.Access.Name}",
+      "to": "b.Sem.Label = option.Some{Value: x.Access.Name + if x.Access.Key == NoKey { \"\" } else { \"\\u0000\" }}",
+      "rule": "LocatorAgreesWithAccessTree: WithLabel finds a Semantic of any role by its name, keyed or not.",
+      "killers": [
+        "std/ui:law:AccessIsWhatWasDeclared"
+      ]
+    },
+    {
+      "name": "ui-access-declared-ignores-fieldset",
+      "origin": "wf10 nsh NS4",
+      "file": "std/ui/host.ergo",
+      "from": "\t\ta.Disabled = x.Sem.Access.Disabled || off && x.Sem.Control\n",
+      "to": "\t\ta.Disabled = x.Sem.Access.Disabled\n",
+      "rule": "A Semantic under a disabled Fieldset is disabled.",
+      "killers": [
+        "std/ui:law:HostKeepsAnswers"
+      ]
+    },
+    {
+      "name": "ui-access-description-not-inherited",
+      "origin": "wf10 nsh NS4",
+      "file": "std/ui/host.ergo",
+      "from": "if x.Sem.Access.Description == \"\" {\n\t\t\ta.Description = desc\n",
+      "to": "if x.Sem.Access.Description == \"\" {\n\t\t\ta.Description = \"\"\n",
+      "rule": "A Semantic with no description has its Fieldset's.",
+      "killers": [
+        "std/ui:law:HostKeepsAnswers"
+      ]
+    },
+    {
+      "name": "ui-access-level-dropped",
+      "origin": "wf10 nsh NS4",
+      "file": "std/ui/host.ergo",
+      "from": "\t\ta.Disabled = x.Sem.Access.Disabled || off && x.Sem.Control\n",
+      "to": "\t\ta.Disabled = x.Sem.Access.Disabled || off && x.Sem.Control\n\t\ta.Level = None\n",
+      "rule": "A heading's level reaches the locator.",
+      "killers": [
+        "std/ui:law:AccessIsWhatWasDeclared"
+      ]
+    },
+    {
+      "name": "ui-access-selected-from-checked",
+      "origin": "wf10 nsh NS4",
+      "file": "std/ui/host.ergo",
+      "from": "\t\ta.Disabled = x.Sem.Access.Disabled || off && x.Sem.Control\n",
+      "to": "\t\ta.Disabled = x.Sem.Access.Disabled || off && x.Sem.Control\n\t\ta.Selected = x.Sem.Access.Checked\n",
+      "rule": "Selected is what the node declared, not its Checked.",
+      "killers": [
+        "std/ui:law:HostKeepsAnswers"
+      ]
+    },
+    {
+      "name": "ui-announce-not-status",
+      "origin": "wf10 corpus H5g",
+      "file": "std/ui/host.ergo",
+      "decl": "Lower",
+      "from": "b.Sem.Access = Named(Status, x.Text)",
+      "to": "b.Sem.Access = Named(Static, x.Text)",
+      "rule": "A live region is a Status to a locator.",
+      "killers": [
+        "std/ui:law:HostKeepsAnswers"
+      ]
+    },
+    {
+      "name": "ui-field-description-ignored",
+      "origin": "wf10 corpus Access (FK3-g5, FK5-g3, FK2-g1, FK10-g2)",
+      "file": "std/ui/host.ergo",
+      "decl": "HostAccess",
+      "from": "\t\tif x.Description != \"\" {\n\t\t\ta.Description = x.Description\n\t\t}\n\t\ta.Value = option.Some{Value: x.Value}\n",
+      "to": "\t\ta.Value = option.Some{Value: x.Value}\n",
+      "rule": "An Input's own description wins over the Fieldset's.",
+      "killers": [
+        "std/ui:law:HostKeepsAnswers"
+      ]
+    },
+    {
+      "name": "ui-field-invalid-dropped",
+      "origin": "wf10 corpus Access (FK3-g5, FK5-g3, FK2-g1, FK10-g2)",
+      "file": "std/ui/host.ergo",
+      "decl": "HostAccess",
+      "from": "\t\ta.Invalid = x.Invalid\n",
+      "to": "",
+      "rule": "An invalid Input reads invalid.",
+      "killers": [
+        "std/ui:law:HostKeepsAnswers"
+      ]
+    },
+    {
+      "name": "ui-fieldset-description-outer",
+      "origin": "wf10 corpus H4r",
+      "file": "std/ui/host.ergo",
+      "decl": "HostScope",
+      "from": "\t\t\tif f.Value.Description != \"\" {\n\t\t\t\td = f.Value.Description\n\t\t\t}",
+      "to": "\t\t\tif d == \"\" {\n\t\t\t\td = f.Value.Description\n\t\t\t}",
+      "rule": "A node's description is the nearest Fieldset's that has one, not an outer one.",
+      "killers": [
+        "std/ui:law:HostKeepsAnswers"
+      ]
+    },
+    {
+      "name": "ui-fieldset-disables-nothing",
+      "origin": "wf10 corpus H4r",
+      "file": "std/ui/host.ergo",
+      "decl": "HostScope",
+      "from": "\t\t\t(off || f.Value.Disabled, d)",
+      "to": "\t\t\t(off, d)",
+      "rule": "A control under a disabled Fieldset is disabled.",
+      "killers": [
+        "std/ui:law:HostKeepsAnswers"
+      ]
+    },
+    {
+      "name": "ui-label-finds-text",
+      "origin": "wf10 corpus H4r",
+      "file": "std/ui/host.ergo",
+      "decl": "HostFinds",
+      "from": "\tcase WithLabel as x:\n\t\tmatch h {",
+      "to": "\tcase WithLabel as x:\n\t\tif a.Role == Static && a.Name == x.Label {\n\t\t\treturn true\n\t\t}\n\t\tmatch h {",
+      "rule": "WithLabel finds a node by the label its primitive took, never a Text by its value.",
+      "killers": [
+        "std/ui:law:HostKeepsAnswers"
+      ]
+    },
+    {
+      "name": "ui-label-finds-unlabelled",
+      "origin": "wf10 corpus Access (FK3-g5, FK5-g3, FK2-g1, FK10-g2)",
+      "file": "std/ui/host.ergo",
+      "decl": "HostFinds",
+      "from": "\t\t\te.Label != \"\" && e.Label == x.Label\n",
+      "to": "\t\t\te.Label == x.Label\n",
+      "rule": "WithLabel finds no unlabelled Input.",
+      "killers": [
+        "std/ui:law:HostKeepsAnswers"
+      ]
+    },
+    {
+      "name": "ui-label-misses-input",
+      "origin": "wf10 corpus Access (FK3-g5, FK5-g3, FK2-g1, FK10-g2)",
+      "file": "std/ui/host.ergo",
+      "decl": "HostFinds",
+      "from": "\t\t\te.Label != \"\" && e.Label == x.Label\n",
+      "to": "\t\t\te.Label != \"\" && e.Label == x.Label+\"!\"\n",
+      "rule": "WithLabel finds an Input by its label.",
+      "killers": [
+        "std/ui:law:HostKeepsAnswers"
+      ]
+    },
+    {
+      "name": "ui-role-name-any",
+      "origin": "wf10 corpus H4r",
+      "file": "std/ui/host.ergo",
+      "decl": "HostFinds",
+      "from": "\t\ta.Role == x.Role && (x.Name == \"\" || a.Name == x.Name)",
+      "to": "\t\ta.Role == x.Role",
+      "rule": "WithRole with a name finds only nodes with that accessible name.",
+      "killers": [
+        "std/ui:law:HostKeepsAnswers"
+      ]
+    },
+    {
+      "name": "ui-semantic-unlabelled",
+      "origin": "wf10 nsh NS4",
+      "file": "std/ui/host.ergo",
+      "from": "b.Sem.Label = option.Some{Value: x.Access.Name}",
+      "to": "b.Sem.Label = option.Some{Value: \"\"}",
+      "rule": "A Semantic's name is its label.",
+      "killers": [
+        "std/ui:law:HostKeepsAnswers"
+      ]
+    },
+    {
+      "name": "ui-static-disabled",
+      "origin": "wf10 corpus H4r",
+      "file": "std/ui/host.ergo",
+      "decl": "HostAccess",
+      "from": "\t\t\ta.Role = Static\n\t\t\ta.Name = x.Value\n",
+      "to": "\t\t\ta.Role = Static\n\t\t\ta.Name = x.Value\n\t\t\ta.Disabled = off\n",
+      "rule": "Only controls are disabled; a Text under a disabled Fieldset is not.",
+      "killers": [
+        "std/ui:law:HostKeepsAnswers"
+      ]
+    },
+    {
+      "name": "ui-switch-is-checkbox",
+      "origin": "wf10 corpus H4r",
+      "file": "std/ui/host.ergo",
+      "decl": "Lower",
+      "from": "b.Sem.Access = Named(Switch, x.Label)",
+      "to": "b.Sem.Access = Named(Checkbox, x.Label)",
+      "rule": "A Toggle's role is Switch.",
+      "killers": [
+        "std/ui:law:HostKeepsAnswers"
+      ]
+    },
+    {
       "name": "ui-canvas-paint-dropped",
       "origin": "wf10 corpus H5c",
       "file": "std/ui/paint.ergo",
