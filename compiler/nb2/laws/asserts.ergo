@@ -120,6 +120,11 @@ func runOneAssert(pb mut fromcheck.Pb, c assertCandidate, steps int, folder stri
 			Folder: folder,
 		}
 	}
+	assertsVerdict(c, prog, preR, folder)
+}
+
+// assertsVerdict is the verdict of test c whose program prog ended with preR.
+func assertsVerdict(c assertCandidate, prog mir.Program, preR interp.Result, folder string) AssertResult {
 	if preR.Kind == interp.RValue {
 		return AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertPass, Msg: "", Folder: folder}
 	}
@@ -135,6 +140,7 @@ func runOneAssert(pb mut fromcheck.Pb, c assertCandidate, steps int, folder stri
 		return AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertFail, Msg: msg, Folder: folder}
 	}
 	if preR.Kind == interp.RFail {
+		let preFail = assertFailValueText(prog, preR)
 		return AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertFail, Msg: "unhandled failure: " + preFail, Folder: folder}
 	}
 	AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertFail, Msg: "unexpected failure", Folder: folder}
@@ -629,4 +635,68 @@ law UncaughtTryAndCustomHarnessFailureReportCleanly(code int where -50 <= code &
 		}
 	}
 	ok
+}
+
+// Explored tests (touched for NATIVE-VERIFY-EXPLORE-RANDOM-AND-REPLAY-P1):
+// a zero-argument test lowered once (PrepareExplore) and run as many times
+// as a search needs, each run under the picks it forces and then a seeded
+// random pick (interp.RunExplored).
+
+// ExploreCase is a test lowered for explored runs: its package and name,
+// its program with its ambient, and its step budget.
+type ExploreCase { Pkg string, Name string, prog mir.Program, args []interp.V, steps int }
+
+// ExploreRefused is a test that cannot be explored, and why.
+type ExploreRefused { Why string }
+
+// ExploredRun is one explored run of a test: its verdict, as RunAsserts
+// gives it, the spawn path picked at each scheduling point, and why a
+// forced pick left the run ("" when none did).
+type ExploredRun { Status AssertStatus, Msg string, Picks []string, Diverged string }
+
+// ExploreTests is the name of every zero-argument top-level test of the
+// package pkg of prog, in declaration order.
+func ExploreTests(prog load.Program, pkg string) []string {
+	let mut out = []string{}
+	for i, dep in prog.Loaded {
+		if dep.Path == pkg {
+			for c in selectTests(load.TypeAt(prog, i), pkg) {
+				out = out.Append(c.name)
+			}
+		}
+	}
+	out
+}
+
+// PrepareExplore lowers the test name of the package pkg of prog, with
+// externs (std's native.externs text, or ""), for explored runs.
+func PrepareExplore(prog load.Program, pkg string, name string, externs string) ExploreCase fails ExploreRefused {
+	let rows = if externs != "" {
+		fromcheck.Rows(externs) catch {
+		case fromcheck.Refused as r:
+			return ExploreRefused{"native.externs: " + r.Why}
+		}
+	} else {
+		[]nativert.Row{}
+	}
+	let mut pb = fromcheck.NewPb(prog, false)
+	fromcheck.SetRows(&pb, rows)
+	let prog0 = fromcheck.ProgramOn(&pb, pkg, name) catch {
+	case fromcheck.Refused as rf:
+		return ExploreRefused{rf.Why}
+	}
+	let (p, args) = caseAmbient(prog0, "ergo-case-1")
+	ExploreCase{Pkg: pkg, Name: name, prog: p, args: args, steps: DefaultStepBudget}
+}
+
+// Run runs c once: force's spawn paths picked first, then a random pick
+// seeded with seed (the queue's head when seed is 0).
+func Run(c ExploreCase, force []string, seed uint64) ExploredRun {
+	let mut m = interp.New(c.prog, c.steps)
+	let x = interp.RunExplored(&m, c.args, force, seed)
+	if x.Diverged != "" {
+		return ExploredRun{Status: AssertFail, Msg: "the test is not deterministic under the scheduler: " + x.Diverged, Picks: x.Picks, Diverged: x.Diverged}
+	}
+	let v = assertsVerdict(assertCandidate{pkg: c.Pkg, name: c.Name}, c.prog, x.R, "")
+	ExploredRun{Status: v.Status, Msg: v.Msg, Picks: x.Picks, Diverged: ""}
 }

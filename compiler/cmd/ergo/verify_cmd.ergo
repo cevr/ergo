@@ -114,24 +114,7 @@ func runVerifyMutants(args []string, workDir string, environ []string, exe strin
 }
 
 func runVerifyExplore(args []string, workDir string, environ []string, exe string) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr {
-	if isSingleHelpArg(args) {
-		io.Stdout.Print(WorkspaceSubHelp("verify explore", "verify explore [dfs|bfs|random] [PATH...] [-k PATTERN] [--seed N] [--states N] [--json]", "Explore concurrent task schedules via ergo test."))
-		return 0
-	}
-	let mut rest = []string{}
-	let mut skippedMode = false
-	for a in args {
-		if a == "--explore" || a == "--mutants" || a == "--affected" {
-			io.Stderr.Eprintln("ergo verify explore: unsupported option " + a)
-			return 2
-		}
-		if !skippedMode && (a == "dfs" || a == "bfs" || a == "random" || a == "replay") {
-			skippedMode = true
-			continue
-		}
-		rest = rest.Append(a)
-	}
-	RunTestExec(rest, workDir, environ, exe)
+	exploreCmdVerify(args, workDir, environ, exe)
 }
 
 func runVerifyPipeline(opts VerifyOptions, workDir string, environ []string, exe string) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr {

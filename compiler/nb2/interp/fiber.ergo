@@ -1,4 +1,7 @@
+import compiler/nb2/mir
 import option
+import strconv
+import strings
 
 // Fibers (touched for U-SCHED-INTERP-FIBERS): every call the plain
 // interpreter makes is a frame on its fiber's heap stack, run by one
@@ -807,13 +810,22 @@ func fiberFinishEnd(m mut Machine, fb mut fiber) bool {
 
 // waits is whether the extern name can wait on a scheduled fiber.
 func waits(name string) bool {
-	name == "ergo_task_join" || name == "ergo_set_join" || name == "ergo_timeline_wait" || name == "ergo_queue_push" || name == "ergo_queue_pop" || name == "ergo_script_call" || name == "ergo_script_wait_call"
+	name == fiberExploreGet || name == fiberExploreSet || name == "ergo_task_join" || name == "ergo_set_join" || name == "ergo_timeline_wait" || name == "ergo_queue_push" || name == "ergo_queue_pop" || name == "ergo_script_call" || name == "ergo_script_wait_call"
 }
 
 // waitOn is whether the extern name on args waits: rParked (Fail the
 // waiting Push's ticket, else -1) when it does, rNone when it runs now,
 // or the value a waiting Push ends with (ticket its ticket).
 func waitOn(m mut Machine, name string, args []V, ticket int) Result fails Defect {
+	if name == fiberExploreGet || name == fiberExploreSet {
+		// An explored run's Ref operation: the fiber parks before it, a
+		// scheduling point, and runs it on its next turn.
+		if ticket != fiberExploreAt {
+			m.moved = true
+			return Result{..kindOnly(rParked), Fail: fiberExploreAt}
+		}
+		return valueOf(try refExtern(m, if name == fiberExploreGet { "ergo_ref_get" } else { "ergo_ref_set" }, args))
+	}
 	if name == "ergo_script_call" || name == "ergo_script_wait_call" {
 		return try scriptWaitOn(m, name, args, ticket)
 	}
@@ -879,4 +891,330 @@ func stopAll(m mut Machine) {
 		m.ended = m.ended.Append(fb)
 	}
 	m.queue = []fiber{}
+}
+
+// Explored runs (touched for NATIVE-VERIFY-EXPLORE-RANDOM-AND-REPLAY-P1;
+// runtime.md, Explored schedules): RunExplored is Run with a pick at each
+// scheduling point. A point is every return to the run queue (a task's
+// start and end, a join or a queue operation that waits, a quantum spent)
+// and every sync.Ref Get and Set, which the explored run's program marks
+// (fiberExploreMarked) so that a fiber parks before it (waitOn). A pick
+// chooses the next fiber among the queue's enabled ones: the forced spawn
+// paths first, then a seeded random one, or the head when the seed is 0.
+// A task is named by its spawn path, as stage 0's explorer names it
+// (runtime/explore/sched): the entry is "0", the k-th task a task started
+// is its path and ".k". A turn that did nothing (a wait that still waits)
+// is no pick: its fiber is set aside until a turn moves, and once every
+// queued fiber is aside the virtual clock moves or the run ends with Go's
+// deadlock line, as schedule does. Run, Call and RunHost mark nothing and
+// take the head: with no explored run the interpreter is unchanged.
+
+// fiberExploreGet and fiberExploreSet are an explored program's Ref Get and
+// Set: a scheduling point, then the operation.
+let fiberExploreGet = "ergo_ref_get_point"
+let fiberExploreSet = "ergo_ref_set_point"
+
+// fiberExploreAt is the ticket of a fiber parked at a Ref point: its retry
+// runs the operation.
+let fiberExploreAt = -2
+
+// Explored is the end of an explored run: Run's result, the spawn path of
+// the task picked at each scheduling point, in order, and why a forced
+// pick left the run ("" when none did: then the run's end is that defect).
+type Explored { R Result, Picks []string, Diverged string }
+
+// fiberExplorer is an explored run's picker and what it has named: the
+// paths to force, the random state (random false: the head), the picks so
+// far, each started fiber's spawn path and its count of started tasks, the
+// highest fiber id named, and the fibers set aside.
+type fiberExplorer {
+	force    []string,
+	rng      uint64,
+	random   bool,
+	picks    []string,
+	paths    Map[int, string],
+	children Map[int, int],
+	known    int,
+	aside    Map[int, bool],
+	diverged string,
+	plain    mir.Program,
+	current  int,
+}
+
+// RunExplored runs the program as Run does, its entry on args, with a
+// pick at each scheduling point: force's spawn paths first, then a random
+// pick seeded with seed, or the queue's head when seed is 0. The same
+// force and seed give the same run.
+func RunExplored(m mut Machine, args []V, force []string, seed uint64) Explored {
+	let mut gs = []V{}
+	for t in m.P.Globals {
+		gs = gs.Append(zeroVal(m.P.Types, t))
+	}
+	m.globals = gs
+	for fi in m.P.Inits {
+		let r = call(m, fi, []V{})
+		if r.Kind != RValue {
+			return Explored{R: flatResult(r), Picks: []string{}, Diverged: ""}
+		}
+	}
+	let plain = m.P
+	m.P = fiberExploreMarked(plain)
+	startMain(m, m.P.Entry, args)
+	let mut x = fiberExplorer{
+		force:    force,
+		rng:      seed,
+		random:   seed != uint64(0),
+		picks:    []string{},
+		paths:    Map[int, string]{}.Put(m.main, "0"),
+		children: Map[int, int]{},
+		known:    m.fibers,
+		aside:    Map[int, bool]{},
+		diverged: "",
+		plain:    plain,
+		current:  -1,
+	}
+	fiberExploreSchedule(m, &x)
+	m.P = plain
+	Explored{R: flatResult(m.end), Picks: x.picks, Diverged: x.diverged}
+}
+
+// fiberExploreMarked is p with every Ref Get and Set an explored point.
+func fiberExploreMarked(p mir.Program) mir.Program {
+	let mut fs = []mir.Func{}
+	for f in p.Funcs {
+		let mut code = []mir.Ins{}
+		for ins in f.Code {
+			code = code.Append(if ins.Op == mir.OExt && ins.S == "ergo_ref_get" {
+				mir.Ins{..ins, S: fiberExploreGet}
+			} else if ins.Op == mir.OExt && ins.S == "ergo_ref_set" {
+				mir.Ins{..ins, S: fiberExploreSet}
+			} else {
+				ins
+			})
+		}
+		fs = fs.Append(mir.Func{..f, Code: code})
+	}
+	mir.Program{..p, Funcs: fs}
+}
+
+// fiberExploreSchedule is schedule with x's pick in place of the head.
+func fiberExploreSchedule(m mut Machine, x mut fiberExplorer) {
+	for m.queue.Len() > 0 {
+		let mut enabled = []int{}
+		for i, f in m.queue {
+			if x.aside.Get(f.id) == option.None {
+				enabled = enabled.Append(i)
+			}
+		}
+		if enabled.Len() == 0 {
+			if timelineWake(m) {
+				x.aside = Map[int, bool]{}
+				continue
+			}
+			m.end = defect(asleep)
+			m.queue = []fiber{}
+			return
+		}
+		let at = fiberExplorePick(x, m, enabled)
+		if at < 0 {
+			m.end = defect("explore: " + x.diverged)
+			m.P = x.plain
+			stopAll(m)
+			return
+		}
+		let mut fb = m.queue[at]
+		m.queue = m.queue[0:at].Concat(m.queue[at+1 : m.queue.Len()])
+		m.Ran = m.Ran.Append(fb.id)
+		let s0 = m.Steps
+		m.turn = m.Steps
+		m.waited = false
+		m.moved = false
+		let ended = runSwapped(m, &fb)
+		fiberExploreName(x, m, fb.id)
+		if !ended && m.waited && !m.moved && m.Steps == s0 {
+			x.aside = x.aside.Put(fb.id, true)
+			m.Waited = m.Waited + 1
+			m.queue = m.queue.Append(fb)
+			continue
+		}
+		x.picks = x.picks.Append(fiberExplorePath(*x, fb.id))
+		x.aside = Map[int, bool]{}
+		x.current = -1
+		if !ended {
+			let top = fb.st.at[fb.st.top-1].k
+			if top.k == kRetry && top.c == fiberExploreAt {
+				x.current = fb.id
+			}
+			if fb.st.at[fb.st.top-1].k.k == kHost {
+				m.queue = []fiber{fb}.Concat(m.queue)
+				m.resumed = true
+				return
+			}
+			if m.waited {
+				m.Waited = m.Waited + 1
+			}
+			m.queue = m.queue.Append(fb)
+			continue
+		}
+		if fb.id == m.main {
+			m.ended = m.ended.Append(fb)
+			m.end = fb.r
+			m.P = x.plain
+			stopAll(m)
+			return
+		}
+		if fb.tf >= 0 {
+			m.ended = m.ended.Append(fb)
+			tasksTransformEnd(m, fb)
+		} else if fb.cell >= 0 {
+			if fiberFinishEnd(m, &fb) {
+				m.queue = m.queue.Append(fb)
+			} else {
+				m.ended = m.ended.Append(fb)
+			}
+		} else {
+			m.ended = m.ended.Append(fb)
+			if fb.r.Kind == RDefect {
+				m.end = fb.r
+				m.queue = []fiber{}
+				return
+			}
+		}
+	}
+}
+
+// fiberExplorePick is the queue index of the next fiber among enabled:
+// the next forced path's, else a random one; with no seed the fiber that
+// stopped at a Ref point goes on, as stage 0's cooperative run, else the
+// first; -1 when the
+// forced path names no enabled fiber (x.diverged says which).
+func fiberExplorePick(x mut fiberExplorer, m mut Machine, enabled []int) int {
+	let n = x.picks.Len()
+	if n < x.force.Len() {
+		let want = x.force[n]
+		let mut names = []string{}
+		for i in enabled {
+			let p = fiberExplorePath(*x, m.queue[i].id)
+			if p == want {
+				return i
+			}
+			names = names.Append(p)
+		}
+		x.diverged = "step \(n): task \(want) is not enabled (enabled: \(strings.Join(names, ", ")))"
+		return -1
+	}
+	if !x.random {
+		for i in enabled {
+			if m.queue[i].id == x.current {
+				return i
+			}
+		}
+		return enabled[0]
+	}
+	enabled[int(fiberExploreNext(&x.rng)%uint64(enabled.Len()))]
+}
+
+// fiberExploreNext is splitmix64's next draw of state s.
+func fiberExploreNext(s mut uint64) uint64 {
+	let inc uint64 = 0x9e3779b97f4a7c15
+	let m1 uint64 = 0xbf58476d1ce4e5b9
+	let m2 uint64 = 0x94d049bb133111eb
+	let v = *s + inc
+	*s = v
+	let z1 = (v ^ (v >> uint64(30))) * m1
+	let z2 = (z1 ^ (z1 >> uint64(27))) * m2
+	z2 ^ (z2 >> uint64(31))
+}
+
+// fiberExplorePath is fiber id's spawn path ("?" for one x never named).
+func fiberExplorePath(x fiberExplorer, id int) string {
+	match x.paths.Get(id) {
+	case option.Some[string] as p:
+		p.Value
+	case option.None:
+		"?"
+	}
+}
+
+// fiberExploreName names the fibers the turn of fiber parent started, in
+// the order they started: the queued or ended ones above x.known (a
+// function call's own fiber is neither, and is no task).
+func fiberExploreName(x mut fiberExplorer, m mut Machine, parent int) {
+	let base = fiberExplorePath(*x, parent)
+	for id in x.known+1..m.fibers+1 {
+		let mut started = false
+		for f in m.queue {
+			started = started || f.id == id
+		}
+		for f in m.ended {
+			started = started || f.id == id
+		}
+		if started {
+			let k = match x.children.Get(parent) {
+			case option.Some[int] as c:
+				c.Value
+			case option.None:
+				0
+			}
+			x.paths = x.paths.Put(id, base+"."+strconv.Itoa(k))
+			x.children = x.children.Put(parent, k+1)
+		}
+	}
+	x.known = m.fibers
+}
+
+// fiberExploreLostUpdate builds Main: two tasks each add one to a Ref by a
+// Get then a Set (inc); Main joins both and gives the Ref's value.
+func fiberExploreLostUpdate() mir.Program {
+	let ints = []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt}
+	let main = mir.NewFunc("Main", 0, ints, mir.TInt, []int{}, []mir.Ins{
+		tasksIns(mir.OConst, 0, -1, -1, -1, 0, []int{}),
+		tasksExt("ergo_ref_new", 1, []int{0, 0}),
+		tasksIns(mir.OClosure, 2, 1, -1, -1, 0, []int{1}),
+		tasksExt("ergo_task_spawn", 3, []int{2, 0, 0}),
+		tasksExt("ergo_task_spawn", 4, []int{2, 0, 0}),
+		tasksExt("ergo_task_join", -1, []int{3}),
+		tasksExt("ergo_task_join", -1, []int{4}),
+		tasksExt("ergo_ref_get", 5, []int{1}),
+		tasksIns(mir.ORet, -1, 5, -1, -1, 0, []int{}),
+	}, 0)
+	let inc = mir.NewFunc("inc", 1, ints, mir.TInt, []int{}, []mir.Ins{
+		tasksExt("ergo_ref_get", 1, []int{0}),
+		tasksIns(mir.OConst, 2, -1, -1, -1, 1, []int{}),
+		tasksIns(mir.OBin, 3, 1, 2, mir.BAdd, 0, []int{}),
+		tasksExt("ergo_ref_set", -1, []int{0, 3}),
+		tasksIns(mir.OConst, 4, -1, -1, -1, 0, []int{}),
+		tasksIns(mir.ORet, -1, 4, -1, -1, 0, []int{}),
+	}, 0)
+	mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{main, inc}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// fiberExploreValue is the Ref's value an explored run of
+// fiberExploreLostUpdate ends with (-1 for no value), and its picks.
+func fiberExploreValue(force []string, seed uint64) (int, []string) {
+	let mut m = New(fiberExploreLostUpdate(), 100000)
+	let x = RunExplored(&m, []V{}, force, seed)
+	(if x.R.Kind == RValue && x.Diverged == "" { x.R.V.N } else { -1 }, x.Picks)
+}
+
+// RunExploredFindsTheLostUpdate: with no seed the tasks run in their start
+// order and the Ref holds 2; a seeded schedule among the first 64 runs
+// both Gets before a Set and the Ref holds 1 (so the pick is taken and a
+// Ref operation is a point); forcing that run's picks gives 1 again; and
+// Run, which takes no point, gives 2.
+law RunExploredFindsTheLostUpdate() {
+	let (head, _) = fiberExploreValue([]string{}, uint64(0))
+	let mut lost = []string{}
+	let mut found = false
+	for s in 1..65 {
+		let (v, picks) = fiberExploreValue([]string{}, uint64(s))
+		if !found && v == 1 {
+			found = true
+			lost = picks
+		}
+	}
+	let (again, _) = fiberExploreValue(lost, uint64(0))
+	let mut m = New(fiberExploreLostUpdate(), 100000)
+	let plain = Run(&m, []V{})
+	head == 2 && found && again == 1 && plain.Kind == RValue && plain.V.N == 2
 }

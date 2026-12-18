@@ -1,0 +1,368 @@
+// ergo verify explore and ergo test --schedule (touched for
+// NATIVE-VERIFY-EXPLORE-RANDOM-AND-REPLAY-P1; runtime.md, Explored
+// schedules): a package's tests run on mir-interp under many schedules
+// (interp.RunExplored), a pick at each scheduling point. random runs the
+// tasks' start order once, then the schedules seeded with stage 0's seeds
+// (exploreCmdMix); the first failing schedule is printed with its steps
+// and the ergo test command that replays it, its schedule written as stage
+// 0's token (runtime/explore/sched, token.go). --schedule replays a token.
+// dfs and pct are stage 0's other modes, not built here yet.
+
+import compiler/check/load
+import compiler/nb2/laws
+import embed
+import exec
+import filepath
+import fs
+import fstest
+import io
+import option
+import os
+import slices
+import strconv
+import strings
+
+// exploreCmdModes are verify explore's search modes, as stage 0's
+// (cmd/ergo/explore.go).
+let exploreCmdModes = []string{"dfs", "pct", "random"}
+
+// exploreCmdBuilt are the modes this command runs.
+let exploreCmdBuilt = []string{"random"}
+
+// exploreCmdDefaultSchedules is how many seeded schedules random runs
+// when --schedules names none, as stage 0's.
+let exploreCmdDefaultSchedules = 100
+
+// exploreCmdVerify runs `ergo verify explore MODE [PATH...] [flags]`: the
+// test options of ergo test (--schedules and --schedule among them), with
+// the search's mode as --explore.
+func exploreCmdVerify(args []string, workDir string, environ []string, exe string) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr {
+	if args.Len() == 1 && (args[0] == "--help" || args[0] == "-h") {
+		io.Stdout.Print(WorkspaceSubHelp("verify explore", "verify explore [dfs|pct|random] [PATH...] [-k PATTERN] [--schedules N] [--seed N] [--schedule TOKEN]", "Explore concurrent task schedules of a package's tests."))
+		return 0
+	}
+	let mut mode = ""
+	let mut rest = []string{}
+	let mut i = 0
+	for i < args.Len() {
+		let a = args[i]
+		if i == 0 && (slices.Contains(exploreCmdModes, a) || a == "bfs" || a == "replay") {
+			if !slices.Contains(exploreCmdModes, a) {
+				io.Stderr.Eprintln("ergo verify explore: no mode " + a + ": dfs, pct or random")
+				return 2
+			}
+			mode = a
+			i = i + 1
+			continue
+		}
+		if a == "--explore" || a == "--mutants" || a == "--affected" {
+			io.Stderr.Eprintln("ergo verify explore: unsupported option " + a)
+			return 2
+		}
+		rest = rest.Append(a)
+		i = i + 1
+	}
+	let mut replays = false
+	for a in rest {
+		replays = replays || a == "--schedule" || strings.HasPrefix(a, "--schedule=")
+	}
+	if mode == "" && !replays {
+		io.Stderr.Eprintln("ergo verify explore: name a mode (dfs, pct, random) or a --schedule TOKEN")
+		return 2
+	}
+	RunTestExec(if mode == "" { rest } else { rest.Concat([]string{"--explore", mode}) }, workDir, environ, exe)
+}
+
+// exploreCmdMode is --explore's mode when this command runs it: a
+// FlagError for a mode stage 0 has that is not built here, or none.
+func exploreCmdMode(mode string) string fails FlagError {
+	if slices.Contains(exploreCmdBuilt, mode) {
+		return mode
+	}
+	if slices.Contains(exploreCmdModes, mode) {
+		return FlagError{Code: 2, Message: "ergo test: --explore " + mode + " is not built yet: random and --schedule are"}
+	}
+	FlagError{Code: 2, Message: "ergo test: --explore takes dfs, pct or random, not " + strconv.Quote(mode)}
+}
+
+// exploreCmdSearch runs opts's search over the tests of the package
+// pkgPath of loaded that want selects (every test when want is empty)
+// and prints its verdict, as stage 0's exploreSearch does: one ok line,
+// or the first failing schedule (its FAIL line, its steps and its replay
+// command, source the package as the command named it); 0 or 1.
+func exploreCmdSearch(opts TestOptions, source string, pkgPath string, loaded load.Program, stdDir string, want []string) int needs fs.Files | io.Stdout | io.Stderr {
+	let mode = if opts.Schedule != "" { "replay" } else { opts.Explore }
+	let mut names = []string{}
+	for n in laws.ExploreTests(loaded, pkgPath) {
+		if want.Len() == 0 || slices.Contains(want, n) {
+			names = names.Append(n)
+		}
+	}
+	if names.Len() == 0 {
+		io.Stdout.Println("FAIL explore \(mode): no test of \(pkgPath) to explore (laws are not explored)")
+		return 1
+	}
+	if mode == "replay" && names.Len() != 1 {
+		io.Stderr.Eprintln("ergo test: --schedule replays one test: select it with -k")
+		return 2
+	}
+	let force = if mode == "replay" {
+		exploreCmdParseToken(opts.Schedule) catch { case FlagError: []string{} }
+	} else {
+		[]string{}
+	}
+	let seed = uint64(if opts.Seed <= 0 { 1 } else { opts.Seed })
+	let budget = if opts.Schedules > 0 { opts.Schedules } else { exploreCmdDefaultSchedules }
+	let externs = nativeExterns(stdDir)
+	let mut runs = 0
+	let mut points = 0
+	let mut depth = 0
+	for name in names {
+		let c = laws.PrepareExplore(loaded, pkgPath, name, externs) catch {
+		case laws.ExploreRefused as r:
+			io.Stdout.Println("FAIL explore \(mode): \(name): refused: \(r.Why)")
+			return 1
+		}
+		let total = if mode == "replay" { 1 } else { budget + 1 }
+		for i in 0..total {
+			// The first run is the tasks' start order, as stage 0's
+			// cooperative run; the rest are seeded.
+			let r = if mode == "replay" {
+				c.Run(force, uint64(0))
+			} else if i == 0 {
+				c.Run([]string{}, uint64(0))
+			} else {
+				c.Run([]string{}, exploreCmdMix(seed, i-1))
+			}
+			runs = runs + 1
+			points = points + r.Picks.Len()
+			depth = if r.Picks.Len() > depth { r.Picks.Len() } else { depth }
+			let counters = "\(runs) schedules, \(points) points, depth \(depth)"
+			match r.Status {
+			case laws.AssertPass:
+			case laws.AssertRefused:
+				io.Stdout.Println("FAIL explore \(mode): \(name): refused: \(r.Msg) (\(counters))")
+				return 1
+			case _:
+				io.Stdout.Println("FAIL explore \(mode): \(name): \(r.Msg) (\(counters))")
+				for k, p in r.Picks {
+					io.Stdout.Println("\tstep \(k): task \(p)")
+				}
+				// The token is quoted: its stars are glob characters to a
+				// shell.
+				io.Stdout.Println("replay: ergo test \(source) -k '^\(name)$' --schedule '\(exploreCmdToken(r.Picks))'")
+				return 1
+			}
+		}
+	}
+	let counters = "\(runs) schedules, \(points) points, depth \(depth)"
+	if mode == "replay" {
+		io.Stdout.Println("ok explore replay: the schedule replays with no failure (\(counters))")
+	} else {
+		io.Stdout.Println("ok explore \(mode): no failure in \(runs) schedules (\(mode)) (\(counters))")
+	}
+	0
+}
+
+// exploreCmdMix is the seed of the i-th schedule of a search seeded with
+// seed, stage 0's mix.
+func exploreCmdMix(seed uint64, i int) uint64 {
+	let gamma uint64 = 0x9e3779b97f4a7c15
+	seed*gamma + uint64(i) + uint64(1)
+}
+
+// exploreCmdToken is a schedule as one word, stage 0's Token: the picked
+// tasks' spawn paths joined by commas, a run of one task written once
+// with its count ("0*3,0.1,0*2"). It holds only digits, dots, commas and
+// stars.
+func exploreCmdToken(schedule []string) string {
+	let mut parts = []string{}
+	let mut i = 0
+	for i < schedule.Len() {
+		let mut j = i
+		for j < schedule.Len() && schedule[j] == schedule[i] {
+			j = j + 1
+		}
+		parts = parts.Append(if j-i > 1 { schedule[i] + "*" + strconv.Itoa(j-i) } else { schedule[i] })
+		i = j
+	}
+	strings.Join(parts, ",")
+}
+
+// exploreCmdParseToken is the schedule of a token, stage 0's ParseToken:
+// a FlagError for a part that is no spawn path or no count above 0.
+func exploreCmdParseToken(token string) []string fails FlagError {
+	let mut out = []string{}
+	if token == "" {
+		return out
+	}
+	for part in strings.Split(token, ",") {
+		let mut path = part
+		let mut n = 1
+		match strings.Cut(part, "*") {
+		case option.Some[strings.Halves] as h:
+			path = h.Value.Before
+			n = strconv.Atoi(h.Value.After) catch {
+			case strconv.Malformed | strconv.OutOfRange:
+				-1
+			}
+			if n < 1 {
+				return FlagError{Code: 2, Message: "ergo test: schedule \(strconv.Quote(token)): \(strconv.Quote(h.Value.After)) is not a count"}
+			}
+		case option.None:
+		}
+		if !exploreCmdSpawnPath(path) {
+			return FlagError{Code: 2, Message: "ergo test: schedule \(strconv.Quote(token)): \(strconv.Quote(path)) is not a task's spawn path"}
+		}
+		for _ in 0..n {
+			out = out.Append(path)
+		}
+	}
+	out
+}
+
+// exploreCmdSpawnPath is whether p is a spawn path: "0", then ".k" for
+// each level.
+func exploreCmdSpawnPath(p string) bool {
+	let parts = strings.Split(p, ".")
+	if parts[0] != "0" {
+		return false
+	}
+	for s in parts[1:parts.Len()] {
+		if s == "" {
+			return false
+		}
+		for k in 0..s.Len() {
+			if s[k] < byte(48) || s[k] > byte(57) {
+				return false
+			}
+		}
+	}
+	true
+}
+
+// exploreCmdLab runs ergo over the lost-update fixture
+// (testdata/explore/lostupdate) with the real std, read only.
+type exploreCmdLab {
+	// Race is the exit and standard output of the command args run through
+	// Dispatch in the fixture's folder.
+	Race(args []string) (int, string),
+
+	// ExploreRandomFindsAndReplaysTheLostUpdate: verify explore random
+	// finds the schedule that loses an update within 200 seeds and prints
+	// it as a replay command; ergo test with that --schedule fails the same
+	// way, and the plain test run, the tasks one after the other, passes.
+	law ExploreRandomFindsAndReplaysTheLostUpdate() {
+		let (code, out) = Race([]string{"verify", "explore", "random", "./", "--schedules", "200"})
+		let found = exploreCmdLine(out, "FAIL explore random: LostUpdate: ")
+		let replay = exploreCmdLine(out, "replay: ergo test ./ -k '^LostUpdate$' --schedule '")
+		if code != 1 || found == "" || replay == "" || !strings.HasSuffix(replay, "'") {
+			return false
+		}
+		let token = replay[0 : replay.Len()-1]
+		let (again, rout) = Race([]string{"test", "./", "-k", "^LostUpdate$", "--schedule", token})
+		let replayed = exploreCmdLine(rout, "FAIL explore replay: LostUpdate: ")
+		let (plain, _) = Race([]string{"test", "./"})
+		again == 1 && exploreCmdWhy(replayed) == exploreCmdWhy(found) && plain == 0
+	},
+}
+
+// exploreCmdLine is the rest of out's first line that starts with prefix,
+// or "".
+func exploreCmdLine(out string, prefix string) string {
+	for line in strings.Split(out, "\n") {
+		if strings.HasPrefix(line, prefix) && line.Len() > prefix.Len() {
+			return line[prefix.Len():line.Len()]
+		}
+	}
+	""
+}
+
+// exploreCmdWhy is a FAIL line's rest without its counters.
+func exploreCmdWhy(rest string) string {
+	let at = strings.LastIndex(rest, " (")
+	if at < 0 { rest } else { rest[0:at] }
+}
+
+// exploreCmdRace and exploreCmdRaceMod are the fixture's files.
+let exploreCmdRace = embed.File[string]("testdata/explore/lostupdate/race.ergo")
+let exploreCmdRaceMod = embed.File[string]("testdata/explore/lostupdate/ergo.mod")
+
+// exploreCmdStdLab is exploreCmdLab over the real std (fs.NewTestStd),
+// mounted at /std.
+type exploreCmdStdLab { std fs.Files } implements exploreCmdLab
+
+func Race(l exploreCmdStdLab, args []string) (int, string) {
+	let mem = fstest.MemoryWith(Map[string, string]{"/ws/ergo.mod": exploreCmdRaceMod, "/ws/race.ergo": exploreCmdRace}) catch {
+	case fstest.BadFixture as bf:
+		return (-1, bf.Path + ": " + bf.Reason)
+	}
+	let out = io.NewRecorder()
+	let errs = io.NewRecorder()
+	let code = with context {
+		fs.Files:  exploreCmdStdOverlay{mem: mem, std: l.std},
+		fs.Writes: mem,
+		io.Stdout: out,
+		io.Stderr: errs,
+		io.Stdin:  io.NewInput(""),
+	} {
+		Dispatch(args, "/ws", []string{"ERGO_STD=/std"})
+	}
+	(code, out.Text())
+}
+
+// newExploreCmdStdLab is the one exploreCmdStdLab, on the real std's folder.
+func newExploreCmdStdLab() exploreCmdStdLab needs os.TestAmbient { exploreCmdStdLab{std: fs.NewTestStd()} }
+
+// exploreCmdOnStd runs exploreCmdLab's law on the real std, read only.
+let exploreCmdOnStd = context needs os.TestAmbient {
+	exploreCmdLab: newExploreCmdStdLab(),
+}
+
+// exploreCmdStdOverlay is the law's files: std's folder at /std, and mem
+// everywhere else.
+type exploreCmdStdOverlay { mem fstest.Memory, std fs.Files } implements fs.Files
+
+// exploreCmdStdPath is path's place in std's folder, when it is under /std.
+func exploreCmdStdPath(path string) (bool, string) {
+	let clean = filepath.Clean(path)
+	if clean == "/std" {
+		return (true, ".")
+	}
+	if strings.HasPrefix(clean, "/std/") {
+		return (true, clean[5:clean.Len()])
+	}
+	(false, clean)
+}
+
+func ReadFile(o exploreCmdStdOverlay, path string) string fails fs.NotFound | fs.Denied | fs.Failed {
+	let (inStd, rel) = exploreCmdStdPath(path)
+	if inStd {
+		return try o.std.ReadFile(rel)
+	}
+	try o.mem.ReadFile(path)
+}
+
+func ReadDir(o exploreCmdStdOverlay, path string) []string fails fs.NotFound | fs.Denied | fs.Failed {
+	let (inStd, rel) = exploreCmdStdPath(path)
+	if inStd {
+		return try o.std.ReadDir(rel)
+	}
+	try o.mem.ReadDir(path)
+}
+
+func Stat(o exploreCmdStdOverlay, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
+	let (inStd, rel) = exploreCmdStdPath(path)
+	if inStd {
+		return try o.std.Stat(rel)
+	}
+	try o.mem.Stat(path)
+}
+
+func Lstat(o exploreCmdStdOverlay, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
+	let (inStd, rel) = exploreCmdStdPath(path)
+	if inStd {
+		return try o.std.Lstat(rel)
+	}
+	try o.mem.Lstat(path)
+}
