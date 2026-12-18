@@ -480,6 +480,74 @@
           "compiler/eval:law:MachineDeclarationValueEvaluates"
         ]
       }
+    },
+    {
+      "name": "eval-machine-refusal-builds-a-zero",
+      "origin": "wf10 ERGO-SELF-EVAL-BUILDS-THE-VALUE-OF-A-MACHINE-DECLARATION r2",
+      "file": "compiler/eval/machine.ergo",
+      "decl": "compileMachineValue",
+      "from": "\tif why != \"\" {\n",
+      "to": "\tif false {\n",
+      "rule": "A machine value the evaluator does not build (an initial of another package that is not a bare variant, a clause that names no function of the machine's package) ends the run as skipped with its named reason, never a value stage 0 does not give.",
+      "killers": [
+        "compiler/eval:law:MachineFormsBuildOrRefuseAsStageZero"
+      ],
+      "anchor": {
+        "tests": [
+          "compiler/eval:law:MachineFormsBuildOrRefuseAsStageZero"
+        ]
+      }
+    },
+    {
+      "name": "eval-machine-work-keeps-the-work-record",
+      "origin": "wf10 ERGO-SELF-EVAL-BUILDS-THE-VALUE-OF-A-MACHINE-DECLARATION r2",
+      "file": "compiler/eval/machine.ergo",
+      "decl": "compileMachineValue",
+      "from": "\t\t\t\t} else if field == \"Work\" {\n",
+      "to": "\t\t\t\t} else if false {\n",
+      "rule": "A machine's Work gives the Start of the std machines.Work its work function returns (None as None), as stage 0's machineOption does, never the Work record.",
+      "killers": [
+        "compiler/eval:law:MachineFormsBuildOrRefuseAsStageZero"
+      ],
+      "anchor": {
+        "tests": [
+          "compiler/eval:law:MachineFormsBuildOrRefuseAsStageZero"
+        ]
+      }
+    },
+    {
+      "name": "eval-machine-start-passes-the-tuple",
+      "origin": "wf10 ERGO-SELF-EVAL-BUILDS-THE-VALUE-OF-A-MACHINE-DECLARATION r2",
+      "file": "compiler/eval/machine.ergo",
+      "decl": "compileMachineValue",
+      "from": "\t\t\t\tif field == \"Start\" && prog.Fns[fnIdx].ParamCount > uint32(1) {\n",
+      "to": "\t\t\t\tif false {\n",
+      "rule": "An InputMachine's Start whose start function takes several inputs calls it with the elements of its tuple, as stage 0's startValue does.",
+      "killers": [
+        "compiler/eval:law:MachineFormsBuildOrRefuseAsStageZero"
+      ],
+      "anchor": {
+        "tests": [
+          "compiler/eval:law:MachineFormsBuildOrRefuseAsStageZero"
+        ]
+      }
+    },
+    {
+      "name": "eval-machine-every-after-passes",
+      "origin": "wf10 ERGO-SELF-EVAL-BUILDS-THE-VALUE-OF-A-MACHINE-DECLARATION r2",
+      "file": "compiler/eval/machine.ergo",
+      "decl": "compileMachineValue",
+      "from": "\t\t\t\t} else if field == \"After\" && afterIsEvery(*prog, uint32(fnIdx)) {\n",
+      "to": "\t\t\t\t} else if false {\n",
+      "rule": "An after clause that gives a machines.Every timer is refused by name when After is called, never passed through as a Timeout stage 0 would build from the clock.",
+      "killers": [
+        "compiler/eval:law:MachineFormsBuildOrRefuseAsStageZero"
+      ],
+      "anchor": {
+        "tests": [
+          "compiler/eval:law:MachineFormsBuildOrRefuseAsStageZero"
+        ]
+      }
     }
   ]
 }

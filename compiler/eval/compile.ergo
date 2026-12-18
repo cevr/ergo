@@ -55,9 +55,14 @@ type PendingClosure {
 	CapIsRef    []bool,
 	TypeParams  []string,
 	TypeParamID []uint32,
-	// NoneT is, when not TypeVoid, the None record the function returns
-	// for every argument (compileMachineNone): it has no literal.
-	NoneT uint32,
+	// Synth is, when not zero, the kind of function the evaluator makes for
+	// a machine value's field (compileMachineSynth): it has no literal, and
+	// Callee, NoneT, SomeT and Why are what its body reads.
+	Synth  uint8,
+	Callee uint32,
+	NoneT  uint32,
+	SomeT  uint32,
+	Why    uint32,
 }
 
 // CompileUnitCtx holds pre-indexed compiler metadata for one package being compiled.
@@ -1291,11 +1296,9 @@ func compilePendingClosureBodies(prog mut Program, ctx mut CompileUnitCtx) {
 		let pc = ctx.PendingClosures[idx]
 		idx = idx + 1
 		let fnMeta = prog.Fns[int(pc.FnIdx)]
-		if pc.NoneT != TypeVoid {
+		if pc.Synth != uint8(0) {
 			prog.Fns[int(pc.FnIdx)].CodeStart = CurrentPC(*prog)
-			let at = syntax.NodeAt(ctx.K.Parsed[int(pc.File)].Tree, int(pc.NodeIdx))
-			EmitOp(prog, OpMakeRecord, uint8(0), pc.NoneT, uint32(0), uint32(0), pc.File, at)
-			EmitOp(prog, OpReturnVal, uint8(0), uint32(0), uint32(0), uint32(0), pc.File, at)
+			compileMachineSynthBody(prog, ctx, pc)
 			prog.Fns[int(pc.FnIdx)].CodeLen = CurrentPC(*prog) - prog.Fns[int(pc.FnIdx)].CodeStart
 			continue
 		}

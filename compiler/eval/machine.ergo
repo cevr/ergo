@@ -70,24 +70,51 @@ func machineClause(p syntax.Parsed, members syntax.List, clause string) option.O
 	option.None
 }
 
+// The functions the evaluator makes for a machine value's fields
+// (PendingClosure.Synth): no literal of the program is their body.
+let synthNone = uint8(1)
+
+// synthStartTuple is an InputMachine's Start whose start function takes
+// several inputs: it calls the function with the elements of its tuple, as
+// stage 0's startValue does.
+let synthStartTuple = uint8(2)
+
+// synthWorkStart is a Machine's Work: it calls the work function and gives
+// the Start of the std machines.Work it returns, as stage 0's
+// machineOption does, None as None.
+let synthWorkStart = uint8(3)
+
+// synthRefuse is a field the evaluator does not build: calling it ends the
+// run as skipped with the refusal's reason (an every-timer After).
+let synthRefuse = uint8(4)
+
 // compileMachineValue compiles the value id of the machine declaration
 // name of package pkg as the record the checker converted it to: the
 // conversion Go's checker records as ConvMachine, stage 0 builds in
 // machineValue (internal/stage0/eval/machinevalue.go) and nb2 lowers in
-// machineDeclValue. Initial is the initial clause's value, Start, Step,
-// After, Work and Exit the functions their clauses name, and an omitted
-// After, Work or Exit a function that gives every state None. False when
-// the checker converted id to no Machine, so id compiles as before.
+// machineDeclValue. Initial is the initial clause's value; Start, Step,
+// After, Work and Exit are the functions their clauses name (Start of
+// several inputs takes their tuple, Work gives its std machines.Work's
+// Start); an omitted After, Work or Exit gives every state None. A form the
+// evaluator does not build is refused by name (machineRefusal): the run
+// ends as skipped there, never with a value stage 0 does not give. False
+// when the checker converted id to no Machine, so id compiles as before.
 func compileMachineValue(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], pkg uint32, name string) bool {
 	let to0 = machineConvAt(*ctx, fb.File, id)
-	if to0 == TypeVoid {
-		return false
-	}
 	let md = match machineDeclOf(*prog, pkg, name) {
 	case option.Some{Value: m}:
 		m
 	case option.None:
 		return false
+	}
+	if to0 == TypeVoid {
+		// The checker recorded no conversion here (a machine whose types
+		// or step are of another package): the declaration's type name is
+		// no value of it, so the run ends refused.
+		let cIdx = AddConst(prog, AllocStrVal(&prog.Arena, TypeString, "machine "+name+": the checker recorded no conversion of its value to a Machine, so the evaluator does not build it"))
+		EmitOp(prog, OpSkip, uint8(0), cIdx, uint32(0), uint32(0), fb.File, id)
+		EmitOp(prog, OpUnit, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+		return true
 	}
 	let to = substTypeArgsInBuilder(prog, to0, fb.TypeParamID)
 	let u = UnwrapType(prog.Types, to)
@@ -98,30 +125,129 @@ func compileMachineValue(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 	let members = syntax.MachineTypeOf(p.Tree, md.Spec).Members
 	let start = int(prog.Types.Aux[int(u)])
 	let cnt = int(prog.Types.Count[int(u)])
+	let why = machineRefusal(*prog, *ctx, pkg, name, p, members, u)
+	if why != "" {
+		let cIdx = AddConst(prog, AllocStrVal(&prog.Arena, TypeString, why))
+		EmitOp(prog, OpSkip, uint8(0), cIdx, uint32(0), uint32(0), fb.File, id)
+		EmitOp(prog, OpUnit, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+		return true
+	}
 	for i in 0..cnt {
 		let field = prog.Types.FieldName[start+i]
 		let ft = prog.Types.FieldType[start+i]
-		let clause = if field == "Start" { "initial" } else { strings.ToLower(field) }
-		match machineClause(p, members, clause) {
+		match machineClause(p, members, machineClauseName(field)) {
 		case option.Some{Value: v}:
 			if field == "Initial" {
 				compileMachineInitial(prog, ctx, fb, pkg, uint32(md.File), p, v, ft)
 			} else {
-				compileMachineFunc(prog, pkg, p, v, ft, fb.File, id)
+				let fnIdx = machineClauseFn(*prog, pkg, p, v)
+				if field == "Start" && prog.Fns[fnIdx].ParamCount > uint32(1) {
+					compileMachineSynth(prog, ctx, fb, ft, id, synthStartTuple, uint32(fnIdx), "")
+				} else if field == "Work" {
+					compileMachineSynth(prog, ctx, fb, ft, id, synthWorkStart, uint32(fnIdx), "")
+				} else if field == "After" && afterIsEvery(*prog, uint32(fnIdx)) {
+					compileMachineSynth(prog, ctx, fb, ft, id, synthRefuse, uint32(fnIdx), "machine "+name+": the evaluator does not build an after clause that gives a machines.Every timer")
+				} else {
+					EmitOp(prog, OpMakeClosure, uint8(0), uint32(fnIdx), allocEmptyClosureTpl(prog), uint32(0), fb.File, id)
+				}
 			}
 		case option.None:
-			compileMachineNone(prog, ctx, fb, ft, id)
+			compileMachineSynth(prog, ctx, fb, ft, id, synthNone, uint32(0), "")
 		}
 	}
 	EmitOp(prog, OpMakeRecord, uint8(0), to, uint32(cnt), uint32(0), fb.File, id)
 	true
 }
 
+// machineClauseName is the clause of a machine declaration the prelude
+// Machine's (or InputMachine's) field reads.
+func machineClauseName(field string) string {
+	if field == "Start" { "initial" } else { strings.ToLower(field) }
+}
+
+// machineRefusal is why the evaluator does not build the value of the
+// machine declaration name (of package pkg, whose members are members) as
+// the record type u, "" when it builds it: an initial clause of another
+// package that is not a bare variant (the evaluator compiles a package's
+// expressions only in its own unit), and a clause that names no function
+// of the declaration's package (a function of another package, a
+// literal).
+func machineRefusal(prog Program, ctx CompileUnitCtx, pkg uint32, name string, p syntax.Parsed, members syntax.List, u uint32) string {
+	let start = int(prog.Types.Aux[int(u)])
+	for i in 0..int(prog.Types.Count[int(u)]) {
+		let field = prog.Types.FieldName[start+i]
+		let clause = machineClauseName(field)
+		match machineClause(p, members, clause) {
+		case option.Some{Value: v}:
+			if field == "Initial" {
+				if pkg != ctx.PkgIdx && !importedBareVariant(prog, pkg, p, v) {
+					return "machine " + name + ": the evaluator does not build an initial clause of another package that is not a bare variant"
+				}
+			} else if machineClauseFn(prog, pkg, p, v) < 0 {
+				return "machine " + name + ": the evaluator does not build a " + clause + " clause that names no function of the machine's package"
+			}
+		case option.None:
+			if field == "Initial" || field == "Start" || field == "Step" {
+				return "machine " + name + " has no " + clause + " clause"
+			}
+		}
+	}
+	""
+}
+
+// importedBareVariant is whether the initial clause v of a machine of
+// package pkg is a bare variant of no fields, the one form of another
+// package's initial the evaluator builds.
+func importedBareVariant(prog Program, pkg uint32, p syntax.Parsed, v dense.ID[syntax.Node]) bool {
+	if syntax.KindOf(p.Tree, v) != syntax.KIdent {
+		return false
+	}
+	let t = LookupTypeByKey(prog.Types, LookupDeclKey(pkg, textOfNameNode(p, v), []uint32{}))
+	t != TypeVoid && UnderlyingKind(prog.Types, t) == KindRecord && prog.Types.Count[int(UnwrapType(prog.Types, t))] == uint32(0)
+}
+
+// machineClauseFn is the function a machine clause v of package pkg
+// names, -1 when it names none of that package.
+func machineClauseFn(prog Program, pkg uint32, p syntax.Parsed, v dense.ID[syntax.Node]) int {
+	if syntax.KindOf(p.Tree, v) != syntax.KIdent {
+		return -1
+	}
+	match prog.FnByKey.Get("\(pkg):\(textOfNameNode(p, v))") {
+	case option.Some{Value: fnIdx}:
+		int(fnIdx)
+	case option.None:
+		-1
+	}
+}
+
+// afterIsEvery is whether the after function fnIdx gives std machines'
+// Every (Option[machines.Every[E]]) rather than the prelude Timeout.
+func afterIsEvery(prog Program, fnIdx uint32) bool {
+	let ret = UnwrapType(prog.Types, prog.Fns[int(fnIdx)].ReturnType)
+	if int(ret) >= prog.Types.Kind.Len() || prog.Types.Kind[int(ret)] != KindUnion {
+		return false
+	}
+	let start = int(prog.Types.Aux[int(ret)])
+	for i in 0..int(prog.Types.Count[int(ret)]) {
+		let vt = UnwrapType(prog.Types, prog.Types.FieldType[start+i])
+		if int(vt) < prog.Types.Kind.Len() && prog.Types.Kind[int(vt)] == KindRecord && prog.Types.Count[int(vt)] > uint32(0) {
+			let et = prog.Types.FieldType[int(prog.Types.Aux[int(vt)])]
+			let en = prog.Types.Name[int(et)]
+			let ep = int(prog.Types.Pkg[int(et)])
+			if (en == "Every" || strings.HasPrefix(en, "Every[")) && ep < prog.PkgPaths.Len() && prog.PkgPaths[ep] == "machines" {
+				return true
+			}
+		}
+	}
+	false
+}
+
 // compileMachineInitial compiles the initial clause v (in file of package
 // pkg) as a value of the state type want. The checker types no node of a
 // machine declaration, so a clause of the package compiles in its own
 // file against want, and one of another package, a bare variant of no
-// fields (initial: Pending), is that variant's record.
+// fields (initial: Pending, the one form machineRefusal admits), is that
+// variant's record.
 func compileMachineInitial(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, pkg uint32, file uint32, p syntax.Parsed, v dense.ID[syntax.Node], want uint32) {
 	if pkg == ctx.PkgIdx {
 		let prev = fb.File
@@ -130,36 +256,30 @@ func compileMachineInitial(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBu
 		fb.File = prev
 		return
 	}
-	if syntax.KindOf(p.Tree, v) == syntax.KIdent {
-		let nm = textOfNameNode(p, v)
-		let t = LookupTypeByKey(prog.Types, LookupDeclKey(pkg, nm, []uint32{}))
-		if t != TypeVoid && UnderlyingKind(prog.Types, t) == KindRecord {
-			EmitOp(prog, OpMakeRecord, uint8(0), instantiateWithWant(prog, pkg, nm, t, want), uint32(0), uint32(0), fb.File, v)
-			return
-		}
-	}
-	EmitOp(prog, OpZero, uint8(0), want, uint32(0), uint32(0), fb.File, v)
+	let nm = textOfNameNode(p, v)
+	let t = LookupTypeByKey(prog.Types, LookupDeclKey(pkg, nm, []uint32{}))
+	EmitOp(prog, OpMakeRecord, uint8(0), instantiateWithWant(prog, pkg, nm, t, want), uint32(0), uint32(0), fb.File, v)
 }
 
-// compileMachineFunc compiles the function a machine clause v of package
-// pkg names as a closure: the field's value of type ft.
-func compileMachineFunc(prog mut Program, pkg uint32, p syntax.Parsed, v dense.ID[syntax.Node], ft uint32, file uint32, at dense.ID[syntax.Node]) {
-	if syntax.KindOf(p.Tree, v) == syntax.KIdent {
-		match prog.FnByKey.Get("\(pkg):\(textOfNameNode(p, v))") {
-		case option.Some{Value: fnIdx}:
-			let tplIdx = allocEmptyClosureTpl(prog)
-			EmitOp(prog, OpMakeClosure, uint8(0), fnIdx, tplIdx, uint32(0), file, at)
-			return
-		case option.None:
+// findOptionSomeType is Some's type of the Option want, as
+// findOptionNoneType finds None.
+func findOptionSomeType(prog mut Program, want uint32) uint32 {
+	for i, p in prog.PkgPaths {
+		if p == "option" {
+			let st = LookupTypeByKey(prog.Types, LookupDeclKey(uint32(i), "Some", []uint32{}))
+			if st != TypeVoid {
+				return instantiateWithWant(prog, uint32(i), "Some", st, want)
+			}
 		}
 	}
-	EmitOp(prog, OpZero, uint8(0), ft, uint32(0), uint32(0), file, at)
+	instantiateWithWant(prog, uint32(0), "Some", LookupTypeByKey(prog.Types, LookupDeclKey(uint32(0), "Some", []uint32{})), want)
 }
 
-// compileMachineNone compiles the function of type ft, func(S) Option[…],
-// that gives every state None: an omitted after, work or exit clause's
-// field. Its body is the None compilePendingClosureBodies emits.
-func compileMachineNone(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, ft uint32, id dense.ID[syntax.Node]) {
+// compileMachineSynth compiles a function of type ft the evaluator makes
+// for a machine value's field (synth: synthNone, synthStartTuple,
+// synthWorkStart or synthRefuse, calling callee, refusing with why); its
+// body is compileMachineSynthBody's.
+func compileMachineSynth(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, ft uint32, id dense.ID[syntax.Node], synth uint8, callee uint32, why string) {
 	let u = UnwrapType(prog.Types, ft)
 	let resT = prog.Types.Elem[int(u)]
 	let pStart = uint32(prog.ParamTypes.Len())
@@ -173,7 +293,7 @@ func compileMachineNone(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuild
 	let fnIdx = uint32(prog.Fns.Len())
 	let (fname, ln, cl) = resolveDeclSite(*prog, ctx.PkgIdx, fb.File, parsedAt(ctx, fb.File), id)
 	prog.Fns = prog.Fns.Append(FnMeta{
-		Name:       "machineNone@\(ln):\(cl)",
+		Name:       "machine@\(ln):\(cl)",
 		Pkg:        ctx.PkgIdx,
 		Kind:       FnKindClosure,
 		TypeIdx:    ft,
@@ -199,6 +319,7 @@ func compileMachineNone(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuild
 		HasGuard:   false,
 		HasParams:  false,
 	})
+	let isOption = synth == synthNone || synth == synthWorkStart
 	ctx.PendingClosures = ctx.PendingClosures.Append(PendingClosure{
 		FnIdx:       fnIdx,
 		File:        fb.File,
@@ -208,9 +329,51 @@ func compileMachineNone(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuild
 		CapIsRef:    []bool{},
 		TypeParams:  fb.TypeParams,
 		TypeParamID: fb.TypeParamID,
-		NoneT:       findOptionNoneType(prog, resT),
+		Synth:       synth,
+		Callee:      callee,
+		NoneT:       if isOption { findOptionNoneType(prog, resT) } else { TypeVoid },
+		SomeT:       if synth == synthWorkStart { findOptionSomeType(prog, resT) } else { TypeVoid },
+		Why:         if why != "" { AddConst(prog, AllocStrVal(&prog.Arena, TypeString, why)) } else { uint32(0) },
 	})
 	EmitOp(prog, OpMakeClosure, uint8(0), fnIdx, allocEmptyClosureTpl(prog), uint32(0), fb.File, id)
+}
+
+// compileMachineSynthBody compiles the body of the function pc made by
+// compileMachineSynth, its one parameter in slot 0.
+func compileMachineSynthBody(prog mut Program, ctx mut CompileUnitCtx, pc PendingClosure) {
+	let at = syntax.NodeAt(ctx.K.Parsed[int(pc.File)].Tree, int(pc.NodeIdx))
+	let f = pc.File
+	if pc.Synth == synthNone {
+		EmitOp(prog, OpMakeRecord, uint8(0), pc.NoneT, uint32(0), uint32(0), f, at)
+		EmitOp(prog, OpReturnVal, uint8(0), uint32(0), uint32(0), uint32(0), f, at)
+		return
+	}
+	if pc.Synth == synthRefuse {
+		EmitOp(prog, OpSkip, uint8(0), pc.Why, uint32(0), uint32(0), f, at)
+		EmitOp(prog, OpReturn, uint8(0), uint32(0), uint32(0), uint32(0), f, at)
+		return
+	}
+	if pc.Synth == synthStartTuple {
+		let n = prog.Fns[int(pc.Callee)].ParamCount
+		for i in 0..int(n) {
+			EmitOp(prog, OpLoadLocal, uint8(0), uint32(0), uint32(0), uint32(0), f, at)
+			EmitOp(prog, OpGetField, uint8(0), uint32(i), uint32(0), uint32(0), f, at)
+		}
+		EmitOp(prog, OpCall, uint8(0), pc.Callee, n, uint32(0), f, at)
+		EmitOp(prog, OpReturnVal, uint8(0), uint32(0), uint32(0), uint32(0), f, at)
+		return
+	}
+	EmitOp(prog, OpLoadLocal, uint8(0), uint32(0), uint32(0), uint32(0), f, at)
+	EmitOp(prog, OpCall, uint8(0), pc.Callee, uint32(1), uint32(0), f, at)
+	EmitOp(prog, OpDup, uint8(0), uint32(0), uint32(0), uint32(0), f, at)
+	EmitOp(prog, OpTestType, uint8(0), pc.NoneT, uint32(0), uint32(0), f, at)
+	let some = EmitJumpOp(prog, OpJumpIfFalse, f, at)
+	EmitOp(prog, OpReturnVal, uint8(0), uint32(0), uint32(0), uint32(0), f, at)
+	PatchJumpTarget(prog, some, CurrentPC(*prog))
+	EmitOp(prog, OpGetField, uint8(0), uint32(0), uint32(0), uint32(0), f, at)
+	EmitOp(prog, OpGetField, uint8(1), uint32(0), AllocStrVal(&prog.Arena, TypeString, "Start").Aux, uint32(0), f, at)
+	EmitOp(prog, OpMakeRecord, uint8(0), pc.SomeT, uint32(1), uint32(0), f, at)
+	EmitOp(prog, OpReturnVal, uint8(0), uint32(0), uint32(0), uint32(0), f, at)
 }
 
 // MachineDeclarationValueEvaluates: a machine declaration used as a value
@@ -263,3 +426,104 @@ let machineLawPrelude = "type Closer {\n\town Close(),\n}\n\ntype Some[T own] { 
 // Machine: its Initial, a run of its Step, and how many of its After,
 // Work and Exit give the initial state None.
 let machineLawProgram = "type A {}\n\ntype B {}\n\ntype C {}\n\ntype D {}\n\ntype St = A | B | C | D\n\ntype X {}\n\ntype Y {}\n\ntype Ev = X | Y\n\nfunc idx(s St) int {\n\tmatch s {\n\tcase A:\n\t\t0\n\tcase B:\n\t\t1\n\tcase C:\n\t\t2\n\tcase D:\n\t\t3\n\t}\n}\n\nfunc step(s St, e Ev) Decision[St, int] {\n\tmatch e {\n\tcase X:\n\t\tmatch s {\n\t\tcase A:\n\t\t\tEnter[St]{Next: B}\n\t\tcase B:\n\t\t\tEnter[St]{Next: C}\n\t\tcase C:\n\t\t\tEnter[St]{Next: D}\n\t\tcase D:\n\t\t\tEnter[St]{Next: A}\n\t\t}\n\tcase Y:\n\t\tStay[St]{Next: s}\n\t}\n}\n\nfunc initialOf[S, E, O, F, R, W](m Machine[S, E, O, F, R, W]) S { m.Initial }\n\nfunc run[S, E, O, F, R, W](m Machine[S, E, O, F, R, W], es []E) S fails F needs R {\n\tlet mut s = m.Initial\n\tfor e in es {\n\t\tmatch try m.Step(s, e) {\n\t\tcase Enter[S] as x:\n\t\t\ts = x.Next\n\t\tcase Stay[S] as x:\n\t\t\ts = x.Next\n\t\tcase _:\n\t\t}\n\t}\n\ts\n}\n\nfunc nones[S, E, O, F, R, W](m Machine[S, E, O, F, R, W]) int {\n\tlet a = match m.After(m.Initial) {\n\tcase None:\n\t\t1\n\tcase _:\n\t\t0\n\t}\n\tlet w = match m.Work(m.Initial) {\n\tcase None:\n\t\t1\n\tcase _:\n\t\t0\n\t}\n\tlet x = match m.Exit(m.Initial) {\n\tcase None:\n\t\t1\n\tcase _:\n\t\t0\n\t}\n\ta + w + x\n}\n"
+
+// MachineFormsBuildOrRefuseAsStageZero: each form of a machine value the
+// round-1 builder passed through as if it were the simple one gives stage
+// 0's answer or a named refusal, never a value stage 0 does not give
+// (AGENTS.md: unsupported syntax is a diagnostic, never a passthrough). An
+// InputMachine whose start takes several inputs starts from the tuple's
+// elements and a work clause gives its machines.Work's Start (a function,
+// None as None), as stage 0 builds them (the same programs pass under
+// bin/ergo test); an initial of another package that is not a bare
+// variant, a machine of another package's types and step (the checker
+// records no conversion of it) and an every-timer after are refused by
+// name: the run ends as skipped with the refusal's reason.
+// Mutants: eval-machine-refusal-builds-a-zero, eval-machine-work-keeps-the-work-record, eval-machine-start-passes-the-tuple, eval-machine-every-after-passes.
+law MachineFormsBuildOrRefuseAsStageZero(form uint8, n int) {
+	let k = if n < 0 { 0 - (n % 1000) } else { n % 1000 }
+	let f = int(form) % 5
+	let got = machineFormRun(f, k)
+	if f == 0 {
+		got == "skipped: machine M: the evaluator does not build an initial clause of another package that is not a bare variant"
+	} else if f == 1 {
+		got == "skipped: machine Borrowed: the checker recorded no conversion of its value to a Machine, so the evaluator does not build it"
+	} else if f == 3 {
+		got == (if k%2 == 0 { "passed: Some{Value: <func>}" } else { "passed: None" })
+	} else if f == 4 {
+		got == "skipped: machine Ticker: the evaluator does not build an after clause that gives a machines.Every timer"
+	} else {
+		got == "passed"
+	}
+}
+
+// machineFormRun runs form f of machineFormSource, drawn k, and gives its
+// one test's status, with the reason when it did not pass.
+func machineFormRun(f int, k int) string {
+	let prelude = load.Unit{
+		Tab:   load.TablesOf("", "@pkg prelude prelude 1\n"),
+		Files: []bind.File{bind.File{Name: "prelude.ergo", Parsed: syntax.Parse(machineLawPrelude)}},
+		Paths: []string{"prelude.ergo"},
+		Path:  "prelude",
+		Dir:   "prelude",
+	}
+	let (ext, foreign) = load.Prelude(load.LoadAll([]load.Unit{prelude}, []types.Iface{}, 1))
+	let unit = func(path string, src string) load.Unit {
+		load.Unit{
+			Tab:   load.Tables{Ext: ext, Foreign: foreign, PkgName: path, PkgPath: path},
+			Files: []bind.File{bind.File{Name: path + ".ergo", Parsed: syntax.Parse(src)}},
+			Paths: []string{path + ".ergo"},
+			Path:  path,
+			Dir:   path,
+		}
+	}
+	let units = []load.Unit{
+		prelude,
+		unit("time", "type Time { At int }\n"),
+		unit("machines", "import time\n\ntype Work[E, R] { Start func(send entry func(e E)) needs R }\n\ntype Every[E] { In duration, Signal func(at time.Time) E }\n"),
+		unit("lib", "type Count { Value int }\n\ntype Up {}\n\ntype Ev = Up\n\nfunc Step(c Count, e Ev) Decision[Count, int] { Enter[Count]{Next: Count{Value: c.Value + 1}} }\n\ntype M machine[Count, Ev] {\n\tinitial: Count{Value: \(k)},\n\tstep:    Step,\n}\n"),
+		unit("main", machineFormSource(f, k)),
+	}
+	if f == 3 {
+		let (prog0, cerrs) = CompileProgram(load.LoadAll(units, []types.Iface{}, 1))
+		if cerrs.Len() > 0 {
+			return "compile: " + cerrs[0].Reason
+		}
+		let mut prog = prog0
+		let out = EvalEntryFn(&prog, uint32(PackageIndex(prog, "main")), "probe", DefaultBudget())
+		return StatusName(out.Status) + ": " + out.ValueText + out.Reason
+	}
+	let (rpt, errs) = EvalAndRunLoad(load.LoadAll(units, []types.Iface{}, 1), DefaultBudget())
+	if errs.Len() > 0 {
+		return "compile: " + errs[0].Reason
+	}
+	if rpt.Outcomes.Len() != 1 {
+		return "outcomes: \(rpt.Outcomes.Len())"
+	}
+	let o = rpt.Outcomes[0]
+	if o.Status == StatusPassed {
+		return "passed"
+	}
+	StatusName(o.Status) + ": " + o.Reason
+}
+
+// machineFormSource is the main package of form f, drawn k: the shared
+// states and generic readers, and the machine and test of the form.
+func machineFormSource(f int, k int) string {
+	let a = k % 3
+	let b = (k / 3) % 3
+	let head = "import lib\nimport machines\nimport time\n\ntype A {}\n\ntype B {}\n\ntype St = A | B\n\ntype X {}\n\ntype Ev = X\n\nfunc idx(s St) int {\n\tmatch s {\n\tcase A:\n\t\t0\n\tcase B:\n\t\t1\n\t}\n}\n\nfunc step(s St, e Ev) Decision[St, int] { Stay[St]{Next: s} }\n\nfunc initialOf[S, E, O, F, R, W](m Machine[S, E, O, F, R, W]) S { m.Initial }\n\nfunc start[I, S, E, O, F, R, W](m InputMachine[I, S, E, O, F, R, W], i I) S { m.Start(i) }\n\nfunc ticks[S, E, O, F, R, W](m Machine[S, E, O, F, R, W]) int {\n\tmatch m.After(m.Initial) {\n\tcase None:\n\t\t0\n\tcase Some:\n\t\t1\n\t}\n}\n\ntype Log {\n\tNote(s string),\n}\n\nfunc keep(t time.Time) int { t.At }\n\n"
+	if f == 0 {
+		return head + "test T {\n\tassert initialOf(lib.M).Value == \(k)\n}\n"
+	}
+	if f == 1 {
+		return head + "type Borrowed machine[lib.Count, lib.Ev] {\n\tinitial: lib.Count{Value: \(k)},\n\tstep:    lib.Step,\n}\n\ntest T {\n\tassert initialOf(Borrowed).Value == \(k)\n}\n"
+	}
+	if f == 2 {
+		return head + "func from(a int, b int) St {\n\tif a + b > 2 {\n\t\tB\n\t} else {\n\t\tA\n\t}\n}\n\ntype Seeded machine[St, Ev] {\n\tinitial: from,\n\tstep:    step,\n}\n\ntest T {\n\tassert idx(start(Seeded, (\(a), \(b)))) == \(if a+b > 2 { 1 } else { 0 })\n}\n"
+	}
+	if f == 3 {
+		let init = if k%2 == 0 { "A" } else { "B" }
+		return head + "func work(s St) Option[machines.Work[Ev, Log]] {\n\tmatch s {\n\tcase A:\n\t\tSome{machines.Work[Ev, Log]{Start: func(send entry func(e Ev)) needs Log {}}}\n\tcase B:\n\t\tNone\n\t}\n}\n\ntype Worker machine[St, Ev] {\n\tinitial: " + init + ",\n\tstep:    step,\n\twork:    work,\n}\n\nfunc workOf[S, E, O, F, R, W](m Machine[S, E, O, F, R, W]) Option[func(send entry func(e E)) needs W] { m.Work(m.Initial) }\n\nfunc probe() Option[func(send entry func(e Ev)) needs Log] { workOf(Worker) }\n"
+	}
+	head + "func tick(s St) Option[machines.Every[Ev]] { Some{machines.Every[Ev]{In: 1s, Signal: func(at time.Time) Ev { X }}} }\n\ntype Ticker machine[St, Ev] {\n\tinitial: A,\n\tstep:    step,\n\tafter:   tick,\n}\n\ntest T {\n\tassert ticks(Ticker) == 1\n}\n"
+}

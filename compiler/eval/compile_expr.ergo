@@ -2132,7 +2132,11 @@ func compileFuncLitExpr(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuild
 		CapIsRef:    col.CapIsRef,
 		TypeParams:  fb.TypeParams,
 		TypeParamID: fb.TypeParamID,
+		Synth:       uint8(0),
+		Callee:      uint32(0),
 		NoneT:       TypeVoid,
+		SomeT:       TypeVoid,
+		Why:         uint32(0),
 	})
 	EmitOp(prog, OpMakeClosure, uint8(0), fnIdx, tplIdx, uint32(0), fb.File, id)
 }
