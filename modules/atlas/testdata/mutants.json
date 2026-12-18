@@ -7908,17 +7908,17 @@
     {
       "name": "atlas-envbox-answers-run-together",
       "origin": "ATLAS-ENV-BOX-PROVIDER-AND-ITS-IN-BOX-BINARY",
-      "file": "modules/atlas/cmd/atlas-env/serve.ergo",
+      "file": "modules/atlas/envserve/serve.ergo",
       "from": "\t\tio.Stdout.Println(envwire.Serve(root, line))\n",
       "to": "\t\tio.Stdout.Print(envwire.Serve(root, line))\n",
       "rule": "atlas-env writes each answer frame on a line of its own, one per request, in order.",
       "anchor": {
         "tests": [
-          "modules/atlas/cmd/atlas-env:law:EveryLineIsAnsweredOnItsOwnLine"
+          "modules/atlas/envserve:law:EveryLineIsAnsweredOnItsOwnLine"
         ]
       },
       "killers": [
-        "modules/atlas/cmd/atlas-env:law:EveryLineIsAnsweredOnItsOwnLine"
+        "modules/atlas/envserve:law:EveryLineIsAnsweredOnItsOwnLine"
       ]
     },
     {
@@ -8113,6 +8113,56 @@
       "killers": [
         "modules/atlas/providers/proxied:law:llm.Model.StreamReturnsItsFold under proxiedOverAnEndpoint",
         "modules/atlas/providers/proxied:law:llm.Model.CallsAreWhole under proxiedOverAnEndpoint"
+      ]
+    },
+    {
+      "name": "atlas-envwire-pipe-cut-not-sticky",
+      "origin": "ATLAS-ENV-ROWS-HOLD-THE-REPOSITORY-LAYOUT",
+      "file": "modules/atlas/envwire/wire.ergo",
+      "from": "\tp.cutAt < 0 || n < p.cutAt\n",
+      "to": "\tp.cutAt < 0 || n != p.cutAt\n",
+      "rule": "A Wire that has failed Lost stays cut: every later Send and Receive fails Lost (Wire's member law; the Client latches a loss itself, so its laws do not see a Pipe that loses one frame only).",
+      "anchor": {
+        "tests": [
+          "modules/atlas/envwire:law:Wire.LostStaysLost under wireCutAtARequest",
+          "modules/atlas/envwire:law:Wire.LostStaysLost under wireCutAtAnAnswer"
+        ]
+      },
+      "killers": [
+        "modules/atlas/envwire:law:Wire.LostStaysLost under wireCutAtARequest",
+        "modules/atlas/envwire:law:Wire.LostStaysLost under wireCutAtAnAnswer"
+      ]
+    },
+    {
+      "name": "atlas-instabox-memory-second-create-kept",
+      "origin": "ATLAS-ENV-ROWS-HOLD-THE-REPOSITORY-LAYOUT",
+      "file": "modules/atlas/instabox/memory.ergo",
+      "from": "\tif slices.Contains(m.boxes.Get(), name) {\n",
+      "to": "\tif slices.Contains([]string{}, name) {\n",
+      "rule": "The instabox service holds one box to a name: a second create of a name held fails, as instabox refuses it (Service's member law).",
+      "anchor": {
+        "tests": [
+          "modules/atlas/instabox:law:Service.OneBoxToAName for Memory"
+        ]
+      },
+      "killers": [
+        "modules/atlas/instabox:law:Service.OneBoxToAName for Memory"
+      ]
+    },
+    {
+      "name": "atlas-reconcile-stored-attaches-as-local",
+      "origin": "ATLAS-ENV-ROWS-HOLD-THE-REPOSITORY-LAYOUT",
+      "file": "modules/atlas/reconcile/reconcile.ergo",
+      "from": "\tdata\n",
+      "to": "\tthread.Local{Root: \"\"}\n",
+      "rule": "A stored environment attaches as the same data or is refused EnvironmentGone; never as another environment, a silent Local included (Environments' member law).",
+      "anchor": {
+        "tests": [
+          "modules/atlas/reconcile:law:Environments.AttachesTheSameOrRefuses for StoredEnvironments"
+        ]
+      },
+      "killers": [
+        "modules/atlas/reconcile:law:Environments.AttachesTheSameOrRefuses for StoredEnvironments"
       ]
     },
     {
