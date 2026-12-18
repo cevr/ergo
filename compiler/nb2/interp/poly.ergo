@@ -169,6 +169,10 @@ func runtimeExtern(m mut Machine, name string, args []V) V fails Defect {
 	case "ergo_assert_failed":
 		// A failed assert's report (fromcheck assertStmt) stops the run.
 		return Defect{Msg: "panic: " + args[0].S}
+	case "ergo_die_raise":
+		// A typed die (fromcheck dieStmt): ergo_assert_failed's defect,
+		// its payload kept for the Task cell that contains it.
+		return try tasksDieRaise(m, args)
 	case "ergo_law_sometimes":
 		// Witness counter for sometimes e in a law body (routed.md; touched for MIR):
 		// args = [site int, cond bool].
