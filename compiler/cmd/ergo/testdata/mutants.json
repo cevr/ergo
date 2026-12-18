@@ -1826,6 +1826,18 @@
       "to": "\t\tgoing = false\n",
       "rule": "The tape shrink and the schedule minimizer alternate to a fixpoint: one shrink then one minimize leaves a case whose shorter schedule lets the tape shrink further (or whose shorter plans let the schedule shrink), so the printed test is not the smallest pair.",
       "killers": ["compiler/cmd/ergo:law:PlansAndScheduleShrinkTogether"]
+    },
+    {
+      "name": "mutants-refute-verdict-inverted",
+      "origin": "MUTANTS-ERGO-JUDGES-A-LAW-MUTANT-BY-A-PROVIDER-THE-LAW-MUST-REFUTE r1",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "mutantRefuteVerdict",
+      "from": "\tif stillRefutes {\n\t\treturn mutantFixtureVerdict{Kind: mutantFixtureSurvived, Why: \"\"}",
+      "to": "\tif stillRefutes {\n\t\treturn mutantFixtureVerdict{Kind: mutantFixtureKilled, Why: \"\"}",
+      "rule": "A refute fixture kills a mutant only when its law stops refuting the fixture's provider: a law that still refutes it leaves the mutant survived.",
+      "killers": [
+        "compiler/cmd/ergo:law:MutantRefuteVerdictKillsWhenTheLawStopsRefuting"
+      ]
     }
   ]
 }

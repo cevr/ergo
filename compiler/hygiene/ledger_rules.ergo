@@ -664,6 +664,14 @@ func ledgerKillerMissing(suite string, testName string, files Map[string, string
 		}
 		return ""
 	}
+	if suite == "refute" {
+		let colon = strings.LastIndex(testName, ":")
+		let path = if colon > 0 { testName[0:colon] } else { "" }
+		if !strings.HasPrefix(path, "conformance/laws/refute/") || colon+1 >= testName.Len() || ledgerLookupFile(files, path+"/ergo.mod") == option.None {
+			return "no refute fixture " + testName + " (want refute:conformance/laws/refute/PATH:LAW, a folder of the corpus with an ergo.mod)"
+		}
+		return ""
+	}
 	if strings.HasPrefix(suite, "examples/") && strings.HasPrefix(testName, "case:") {
 		let prog = strings.TrimPrefix(suite, "examples/")
 		let one = strings.TrimPrefix(testName, "case:")
@@ -1692,6 +1700,7 @@ law LedgerEditsApplyOnceLaw(seed uint64) {
 	files["\(opDir)/op.ergo"] = opText
 	files["\(modDir)/ergo.mod"] = "module \(modName)\n"
 	files["conformance/check/reject/std/sealed.ergo"] = "func main() {}\n"
+	files["conformance/laws/refute/std/broken/ergo.mod"] = "module broken\n"
 
 	let mut shared = Map[string, []string]{}
 	shared[sharedName] = []string{"go", "run", "./scripts/residue"}
@@ -1715,7 +1724,8 @@ law LedgerEditsApplyOnceLaw(seed uint64) {
 		"        \"\(pkg):law:\(opPkg).Store.\(opLawName)\",\n" +
 		"        \"command:\(localName)\",\n" +
 		"        \"command:\(sharedName)\",\n" +
-		"        \"fixture:conformance/check/reject/std/sealed.ergo\"\n" +
+		"        \"fixture:conformance/check/reject/std/sealed.ergo\",\n" +
+		"        \"refute:conformance/laws/refute/std/broken:std.Store.Holds\"\n" +
 		"      ]\n" +
 		"    }\n" +
 		"  ]\n" +
@@ -1797,6 +1807,14 @@ law LedgerEditsApplyOnceLaw(seed uint64) {
 		"}\n"
 	let missingFixtureFindings = LedgerFindings(ledgerPath, missingFixtureJSON, files, shared)
 	if missingFixtureFindings.Len() != 1 || !strings.Contains(missingFixtureFindings[0], "no reject fixture conformance/check/reject/std/absent.ergo") {
+		return false
+	}
+
+	let missingRefuteJSON = "{\n" +
+		"  \"mutants\": [{\"name\": \"\(mutName)\", \"file\": \"\(srcPath)\", \"from\": \"\\tlet a = x + 1\\n\", \"to\": \"\\tlet a = x + 9\\n\", \"killers\": [\"refute:conformance/laws/refute/std/absent:std.Store.Holds\"]}]\n" +
+		"}\n"
+	let missingRefuteFindings = LedgerFindings(ledgerPath, missingRefuteJSON, files, shared)
+	if missingRefuteFindings.Len() != 1 || !strings.Contains(missingRefuteFindings[0], "no refute fixture conformance/laws/refute/std/absent:std.Store.Holds") {
 		return false
 	}
 
