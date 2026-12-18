@@ -84,6 +84,18 @@
       "killers": [
         "compiler/task:law:TaskAffectedRunsExactlyTheStepsADiffReaches"
       ]
+    },
+    {
+      "name": "task-membergen-transports-before-api-hub",
+      "origin": "wf10 ERGO-TASK-GEN-DISCOVERS-AND-RUNS-WORKSPACE-MEMBER-GENERATORS",
+      "file": "compiler/task/membergen.ergo",
+      "decl": "membergenRank",
+      "from": "\tslices.Index(membergenKinds, kind)\n",
+      "to": "\tslices.Index(slices.Sort(slices.Clone(membergenKinds)), kind)\n",
+      "rule": "A member's MEMBER:gen runs ergo gen hub first (api) and then the transports in ergo gen's kind order (rpc before cli), never by name: ranking the kinds alphabetically runs cli before rpc.",
+      "killers": [
+        "compiler/task:law:MemberGenOrdersHubBeforeTransportsAndSkipsNested"
+      ]
     }
   ]
 }
