@@ -324,6 +324,128 @@ func Apply(s State, op Op) (Outcome, State, bool) {
 	}
 }
 
+// ApplyHonorsTheContract: a proof redeems once; it does not redeem at or
+// after its expiry and redeems just before; it takes a bounded number of
+// wrong codes, one fewer left each, and after them refuses the right code;
+// a code of another purpose is Wrong and the proof still redeems with its
+// own; and a claimed key claims once until its end, then again.
+law ApplyHonorsTheContract(id string, code string, sec int64, n int) {
+	let now = time.Unix(sec%1000000000, 0)
+	let limit = 1 + ((n%5)+5)%5
+	let d = DigestOf("p", code)
+
+	let (io, issued, _) = Apply(Empty(), IssueOp{ID: id + "-once", Digest: d, Expires: now.Add(1m), Attempts: 3})
+	match io {
+	case Kept:
+	case _:
+		return false
+	}
+	let (first, afterOnce, _) = ApplyRedeem(issued, id+"-once", d, now)
+	match first {
+	case RedeemOK:
+	case _:
+		return false
+	}
+	let (second, _, _) = ApplyRedeem(afterOnce, id+"-once", d, now)
+	match second {
+	case RedeemSpent:
+	case _:
+		return false
+	}
+
+	let (eo, expired, _) = Apply(Empty(), IssueOp{ID: id + "-exp", Digest: d, Expires: now, Attempts: 3})
+	match eo {
+	case Kept:
+	case _:
+		return false
+	}
+	let (late, _, _) = ApplyRedeem(expired, id+"-exp", d, now)
+	match late {
+	case RedeemExpired:
+	case _:
+		return false
+	}
+	let (po, pre, _) = Apply(Empty(), IssueOp{ID: id + "-pre", Digest: d, Expires: now, Attempts: 3})
+	match po {
+	case Kept:
+	case _:
+		return false
+	}
+	let (early, _, _) = ApplyRedeem(pre, id+"-pre", d, now.Add(-1ns))
+	match early {
+	case RedeemOK:
+	case _:
+		return false
+	}
+
+	let (ao, st0, _) = Apply(Empty(), IssueOp{ID: id + "-att", Digest: d, Expires: now.Add(1m), Attempts: limit})
+	match ao {
+	case Kept:
+	case _:
+		return false
+	}
+	let mut st = st0
+	let wrong = DigestOf("p", code+"x")
+	for i in 0..limit {
+		let (res, next, _) = ApplyRedeem(st, id+"-att", wrong, now)
+		match res {
+		case RedeemWrong as w:
+			if w.Left != limit-i-1 {
+				return false
+			}
+		case _:
+			return false
+		}
+		st = next
+	}
+	let (exhausted, _, _) = ApplyRedeem(st, id+"-att", d, now)
+	match exhausted {
+	case RedeemExhausted:
+	case _:
+		return false
+	}
+
+	let (uvo, purpose, _) = Apply(Empty(), IssueOp{ID: id + "-pur", Digest: DigestOf("confirm", code), Expires: now.Add(1m), Attempts: 3})
+	match uvo {
+	case Kept:
+	case _:
+		return false
+	}
+	let (wrongPurpose, afterPurpose, _) = ApplyRedeem(purpose, id+"-pur", DigestOf("reset", code), now)
+	match wrongPurpose {
+	case RedeemWrong:
+	case _:
+		return false
+	}
+	let (rightPurpose, _, _) = ApplyRedeem(afterPurpose, id+"-pur", DigestOf("confirm", code), now)
+	match rightPurpose {
+	case RedeemOK:
+	case _:
+		return false
+	}
+
+	let key = id + "-key"
+	let (c1, claimed, _) = Apply(Empty(), ClaimOp{Key: key, Until: now.Add(1m), Now: now})
+	match c1 {
+	case Kept:
+	case _:
+		return false
+	}
+	let (c2, _, _) = Apply(claimed, ClaimOp{Key: key, Until: now.Add(1m), Now: now.Add(59s)})
+	match c2 {
+	case Used:
+	case _:
+		return false
+	}
+	let (c3, _, _) = Apply(claimed, ClaimOp{Key: key, Until: now.Add(2m), Now: now.Add(1m)})
+	match c3 {
+	case Kept:
+	case _:
+		return false
+	}
+	true
+}
+
 // Challenge is a proof Send issued: the ID to redeem it under.
 type Challenge { ID string }
 
@@ -361,6 +483,57 @@ func RedeemCode(s Store, c Challenge, purpose string, code string) fails Unknown
 // ergo:aswritten
 func AsWritten[T](v T) T { v }
 
+// proofTestStore is a Store in this process's memory, for the law beside
+// VerifyCode: every copy is the same store.
+type proofTestStore { state sync.Ref[State] } implements Store
+
+// proofTestStoreNew is an empty proofTestStore.
+func proofTestStoreNew() proofTestStore { proofTestStore{state: sync.NewRef(Empty())} }
+
+// Issue keeps a proof under id.
+func Issue(s proofTestStore, id string, d Digest, expires time.Time, attempts int) fails Conflict | Failed {
+	match sync.Modify(s.state, func(st State) (Outcome, State) {
+		let (o, next, _) = Apply(st, IssueOp{ID: id, Digest: d, Expires: expires, Attempts: attempts})
+		(o, next)
+	}) {
+	case Refused:
+		return Conflict
+	case _:
+	}
+}
+
+// Redeem spends the proof under id.
+func Redeem(s proofTestStore, id string, d Digest, now time.Time) fails Unknown | Expired | Spent | TooManyAttempts | Wrong | Failed {
+	match sync.Modify(s.state, func(st State) (RedeemResult, State) {
+		let (r, next, _) = ApplyRedeem(st, id, d, now)
+		(r, next)
+	}) {
+	case RedeemOK:
+	case RedeemUnknown:
+		return Unknown
+	case RedeemExpired:
+		return Expired
+	case RedeemSpent:
+		return Spent
+	case RedeemExhausted:
+		return TooManyAttempts
+	case RedeemWrong as w:
+		return Wrong{Left: w.Left}
+	}
+}
+
+// Claim marks key used until until.
+func Claim(s proofTestStore, key string, until time.Time, now time.Time) fails Spent | Failed {
+	match sync.Modify(s.state, func(st State) (Outcome, State) {
+		let (o, next, _) = Apply(st, ClaimOp{Key: key, Until: until, Now: now})
+		(o, next)
+	}) {
+	case Used:
+		return Spent
+	case _:
+	}
+}
+
 // VerifyCode checks a TOTP code of subject's secret now, and claims its
 // period in s so it is used once: Wrong when no period of p's window has
 // that code, Spent when its period's code was used.
@@ -371,5 +544,33 @@ func VerifyCode(s Store, p totp.Params, subject string, secret string, code stri
 		try s.Claim("totp\t"+strconv.Quote(subject)+"\t\(step.Value)", now.Add(time.Times(totp.Period(p), totp.Window(p)*2+2)), now)
 	case option.None:
 		return Wrong{Left: 0}
+	}
+}
+
+// VerifyCodeUsesAPeriodOnce: VerifyCode accepts a TOTP code once in its
+// period, and again is Spent from the next period while the window still
+// accepts it; a code of another subject is not spent by the first.
+law VerifyCodeUsesAPeriodOnce(secret string, sec int64) {
+	let s = proofTestStoreNew()
+	let p = totp.Default()
+	let m = time.NewManual(((sec % 1000000000) + 1000000000) % 1000000000)
+	with context { time.Clock: m } {
+		let code = totp.Code(p, secret, m.Now())
+		VerifyCode(s, p, "a", secret, code) catch {
+		case Wrong, Spent, Failed:
+			return false
+		}
+		VerifyCode(s, p, "b", secret, code) catch {
+		case Wrong, Spent, Failed:
+			return false
+		}
+		m.Advance(30s)
+		VerifyCode(s, p, "a", secret, code) catch {
+		case Spent:
+			return true
+		case Wrong, Failed:
+			return false
+		}
+		false
 	}
 }
