@@ -194,7 +194,7 @@ func ScheduleWaves(g CSRGraph) WaveSchedule fails CycleError {
 	waveStart[int(waveCount)] = uint32(qTail)
 
 	if qTail < n {
-		return CycleError{Chain: findCycleChain(g, remDeps)}
+		return CycleError{findCycleChain(g, remDeps)}
 	}
 	WaveSchedule{
 		Order:     order,

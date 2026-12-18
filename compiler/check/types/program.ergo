@@ -85,7 +85,7 @@ law DirectivesReadAlikeInBothForms(n int) {
 	let decl = if isType { "type T {}\n" } else { "func T() int { 1 }\n" }
 	let alias = isType && m%2 == 1
 	let mut ok = true
-	for p in directiveForms(m, dirs, decl) {
+	for p in syntax.DirectiveForms(m, dirs, decl) {
 		let re = reexports([]syntax.Parsed{p})
 		ok = ok && !p.Failed && re.Len() == (if alias { 1 } else { 0 }) && (!alias || re[0].Name == "T" && re[0].Target == "Al")
 		ok = ok && Replacement([]syntax.Parsed{p}, "Old") == (if m/2%2 == 1 { "T" } else { "" })
@@ -94,16 +94,6 @@ law DirectivesReadAlikeInBothForms(n int) {
 }
 
 func pow2(j int) int { if j == 0 { 1 } else { 2 * pow2(j-1) } }
-
-// directiveForms is declaration decl under the directive lines dirs in
-// the two forms of seed m: the `//` form (prose, a bare `//` line by m
-// and the directives, one group) and the `///` form (a doc string, then
-// the directive lines), after an earlier declaration by m.
-func directiveForms(m int, dirs []string, decl string) []syntax.Parsed {
-	let lead = if m/64%2 == 1 { "let Z = 1\n\n" } else { "" }
-	let below = strings.Join(dirs, "\n") + (if dirs.Len() > 0 { "\n" } else { "" }) + decl
-	[]syntax.Parsed{syntax.Parse(lead + "// Prose.\n" + (if m/128%2 == 1 { "//\n" } else { "" }) + below), syntax.Parse(lead + "/// Prose.\n" + below)}
-}
 
 // EmptyIface is the interface of an import the program does not hold.
 func EmptyIface(path string) Iface {
@@ -238,7 +228,7 @@ func importDep(s store.Store, p syntax.Parsed, deps []Iface, q string) option.Op
 		if path != "" {
 			let at = store.ImportIndex(s, path)
 			if at >= 0 && at < deps.Len() {
-				return option.Some[int]{Value: at + 1}
+				return option.Some[int]{at + 1}
 			}
 		}
 	}
@@ -248,7 +238,7 @@ func importDep(s store.Store, p syntax.Parsed, deps []Iface, q string) option.Op
 			return option.None
 		}
 		let imp = store.ImportOf(s, d.Value)
-		if imp == 0 || imp > deps.Len() { option.None } else { option.Some[int]{Value: imp} }
+		if imp == 0 || imp > deps.Len() { option.None } else { option.Some[int]{imp} }
 	case option.None:
 		option.None
 	}
@@ -282,7 +272,7 @@ func ImportRef(s store.Store, deps []Iface, path string, name string) option.Opt
 		if i < 0 || deps[j].Decls[i].Alias {
 			return option.None
 		}
-		return option.Some[store.XRef]{Value: store.XRef{Import: uint32(j + 1), Decl: uint32(i)}}
+		return option.Some[store.XRef]{store.XRef{Import: uint32(j + 1), Decl: uint32(i)}}
 	}
 	option.None
 }
@@ -504,7 +494,7 @@ func funcShape(s store.Store, d dense.ID[store.Decl], files []syntax.Parsed) (bo
 			return (false, false)
 		}
 		match dense.Unpack(td.Extern) {
-		case option.Some{Value: x}:
+		case option.Some{x}:
 			(syntax.ExternIsC(p.Tree, x), false)
 		case option.None:
 			(false, false)

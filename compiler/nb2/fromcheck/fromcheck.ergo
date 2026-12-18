@@ -47,7 +47,7 @@ import strings
 // Refused is a form fromcheck does not lower: why, in words.
 type Refused { Why string }
 
-func refuse(why string) Refused { Refused{Why: why} }
+func refuse(why string) Refused { Refused{why} }
 
 // Pb is a program's lowering: the checker's program and its packages'
 // typings, the type table, the functions so far (Funcs[i] is Keys[i]'s),

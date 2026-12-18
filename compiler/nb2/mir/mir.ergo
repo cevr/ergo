@@ -370,7 +370,7 @@ func ccallDecode(code int) CArgClass {
 		return CWord{Width: code - 20, Signed: false}
 	}
 	if code >= 30 && code < 40 {
-		return CFloat{Width: code - 30}
+		return CFloat{code - 30}
 	}
 	CNone
 }

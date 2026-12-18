@@ -29,23 +29,23 @@ func FindingLine(f modcheck.Finding) string {
 func Check(root string, std string, targets []string) load.Program fails fromcheck.Refused | CheckFailed needs fs.Files | modcheck.Expander {
 	let st = driver.Discover(root, targets) catch {
 	case driver.DiscoverError as e:
-		return fromcheck.Refused{Why: "check: discover " + e.Reason}
+		return fromcheck.Refused{"check: discover " + e.Reason}
 	case driver.ParseError as e:
-		return fromcheck.Refused{Why: "check: " + driver.FormatParseError(e)}
+		return fromcheck.Refused{"check: " + driver.FormatParseError(e)}
 	case fs.NotFound | fs.Denied | fs.Failed:
-		return fromcheck.Refused{Why: "check: read"}
+		return fromcheck.Refused{"check: read"}
 	}
 	let (r, p) = modcheck.CheckLoaded(st, root, std, false, []string{}, 1) catch {
 	case driver.CycleError:
-		return fromcheck.Refused{Why: "check: import cycle"}
+		return fromcheck.Refused{"check: import cycle"}
 	case fs.NotFound | fs.Denied | fs.Failed:
-		return fromcheck.Refused{Why: "check: read"}
+		return fromcheck.Refused{"check: read"}
 	}
 	if !r.Checked && r.Diagnostics.Len() > 0 {
 		return CheckFailed{r.Diagnostics}
 	}
 	if !r.Checked {
-		return fromcheck.Refused{Why: "check: not checked, with no finding"}
+		return fromcheck.Refused{"check: not checked, with no finding"}
 	}
 	p
 }
@@ -105,7 +105,7 @@ func Compile(root string, std string, targets []string, rootPath string, entry s
 	} else {
 		fs.Files.ReadFile(std + "/native.externs") catch {
 		case fs.NotFound | fs.Denied | fs.Failed:
-			return fromcheck.Refused{Why: "cannot read \(std)/native.externs"}
+			return fromcheck.Refused{"cannot read \(std)/native.externs"}
 		}
 	}
 	try fromcheck.Program(p, rootPath, entry, try fromcheck.Rows(text))

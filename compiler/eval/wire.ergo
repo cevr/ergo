@@ -133,7 +133,7 @@ func wireIndex(prog mut Program) {
 				}
 				let td = syntax.TypeDeclOf(p.Tree, dc)
 				match dense.Unpack(td.Spec) {
-				case option.Some{Value: sp}:
+				case option.Some{sp}:
 					let sk = syntax.KindOf(p.Tree, sp)
 					if sk == syntax.KStructType {
 						wireKeysOf(prog, uint32(pkg), p, textOfNameNode(p, td.Name), sp)
@@ -174,7 +174,7 @@ func wireKeysOf(prog mut Program, pkg uint32, p syntax.Parsed, name string, n de
 	}
 	let f = syntax.FieldOf(p.Tree, n)
 	match dense.Unpack(f.Key) {
-	case option.Some{Value: key}:
+	case option.Some{key}:
 		let lit = syntax.NodeText(p, key)
 		let text = if lit.Len() >= 2 { lit[1 : lit.Len()-1] } else { lit }
 		for j in 0..syntax.Len(f.Names) {
@@ -207,7 +207,7 @@ func wireFn(prog Program, t uint32, name string) option.Option[uint32] {
 // WireBare, WireNumberText, WireMembers), "" for the default form.
 func wireFormOf(prog Program, t uint32) string {
 	match wireFn(prog, t, "WireForm") {
-	case option.Some{Value: f}:
+	case option.Some{f}:
 		let rt = prog.Fns[int(f)].ReturnType
 		if int(rt) >= prog.Types.Name.Len() {
 			return ""
@@ -225,10 +225,10 @@ func wireFormOf(prog Program, t uint32) string {
 // wirePair is t's by-name pair: its Wire and its ParseX, both declared.
 func wirePair(prog Program, t uint32) option.Option[(uint32, uint32)] {
 	match wireFn(prog, t, "Wire") {
-	case option.Some{Value: w}:
+	case option.Some{w}:
 		match prog.FnByKey.Get("\(prog.Types.Pkg[int(t)]):" + types.ParseName(wireBase(prog.Types, t))) {
-		case option.Some{Value: parse}:
-			option.Some[(uint32, uint32)]{Value: (w, parse)}
+		case option.Some{parse}:
+			option.Some[(uint32, uint32)]{(w, parse)}
 		case option.None:
 			option.None
 		}
@@ -241,7 +241,7 @@ func wirePair(prog Program, t uint32) option.Option[(uint32, uint32)] {
 func wireRefinedParse(prog Program, t uint32) option.Option[uint32] {
 	for i, rt in prog.RefinedTypes {
 		if rt == t {
-			return option.Some[uint32]{Value: prog.RefinedParses[i]}
+			return option.Some[uint32]{prog.RefinedParses[i]}
 		}
 	}
 	option.None
@@ -255,7 +255,7 @@ func wireFieldName(prog Program, r uint32, i int) string {
 	let u = UnwrapType(prog.Types, r)
 	let name = prog.Types.FieldName[int(prog.Types.Aux[int(u)])+i]
 	match prog.WireKeys.Get(wireTypeKey(prog.Types, r) + "." + name) {
-	case option.Some{Value: key}:
+	case option.Some{key}:
 		return key
 	case option.None:
 	}
@@ -409,7 +409,7 @@ func wireEvent(prog mut Program, vm mut VM, on Val, name string, args []Val, fil
 	let target = wireDeref(*vm, on)
 	if target.Tag == TagRecord {
 		match wireFn(*prog, target.Type, name) {
-		case option.Some{Value: f}:
+		case option.Some{f}:
 			// The provider's own function of that name, given the borrow
 			// the call holds, so the next event sees what this one wrote.
 			let mut all = []Val{if on.Tag == TagRef { Val{Tag: TagRef, Type: target.Type, Aux: on.Aux, Data: on.Data} } else { target }}
@@ -517,7 +517,7 @@ func wireProvider(prog Program, vm VM, op Val, want string) option.Option[(uint3
 			return option.None
 		}
 		if pv.Tag != TagOperation && int(pv.Type) < prog.Types.Name.Len() && wireTypeKey(prog.Types, pv.Type) == want {
-			return option.Some[(uint32, Val)]{Value: (cur.Aux, pv)}
+			return option.Some[(uint32, Val)]{(cur.Aux, pv)}
 		}
 		cur = pv
 	}
@@ -541,7 +541,7 @@ func wireParamKey(prog Program, fnIdx uint32, i int) string {
 // On any other writer, done is false.
 func wireOwnWrite(prog mut Program, vm mut VM, t uint32, wr Val, v Val, file uint32, node uint32) (bool, bool) {
 	match wireFn(*prog, t, "WireWrite") {
-	case option.Some{Value: hook}:
+	case option.Some{hook}:
 		if prog.Fns[int(hook)].ParamCount != uint32(2) {
 			return (false, true)
 		}
@@ -552,7 +552,7 @@ func wireOwnWrite(prog mut Program, vm mut VM, t uint32, wr Val, v Val, file uin
 			return (true, ok)
 		}
 		match wireProvider(*prog, *vm, wr, want) {
-		case option.Some{Value: held}:
+		case option.Some{held}:
 			let (opIdx, pv) = held
 			let cell = allocVMCell(vm, pv)
 			let (_, ok) = wireCall(prog, vm, hook, []Val{v, Val{Tag: TagRef, Type: pv.Type, Aux: cell, Data: uint64(0)}}, file, node)
@@ -573,7 +573,7 @@ func wireOwnWrite(prog mut Program, vm mut VM, t uint32, wr Val, v Val, file uin
 // WireRead(&x, r) into a zero x. On any other reader, done is false.
 func wireOwnRead(prog mut Program, vm mut VM, t uint32, rd Val, file uint32, node uint32) (Val, bool, bool) {
 	match wireFn(*prog, t, "WireRead") {
-	case option.Some{Value: hook}:
+	case option.Some{hook}:
 		if prog.Fns[int(hook)].ParamCount != uint32(2) {
 			return (UnitVal(), false, true)
 		}
@@ -581,7 +581,7 @@ func wireOwnRead(prog mut Program, vm mut VM, t uint32, rd Val, file uint32, nod
 		let mut reader = wireDeref(*vm, rd)
 		if rd.Tag == TagOperation {
 			match wireProvider(*prog, *vm, rd, want) {
-			case option.Some{Value: held}:
+			case option.Some{held}:
 				let (_, pv) = held
 				reader = pv
 			case option.None:
@@ -651,7 +651,7 @@ func wireEncode(prog mut Program, vm mut VM, t0 uint32, wr Val, v Val, file uint
 	}
 	if form == "WireNumberText" {
 		match wirePair(*prog, t) {
-		case option.Some{Value: pair}:
+		case option.Some{pair}:
 			let (w, _) = pair
 			let (s, ok) = wireCall(prog, vm, w, []Val{v}, file, node)
 			if !ok {
@@ -683,7 +683,7 @@ func wireEncode(prog mut Program, vm mut VM, t0 uint32, wr Val, v Val, file uint
 		return okE
 	}
 	match wirePair(*prog, t) {
-	case option.Some{Value: pair}:
+	case option.Some{pair}:
 		let (w, _) = pair
 		if prog.Fns[int(w)].ParamCount == uint32(2) {
 			// The append form: its text is written by the Writer's
@@ -882,7 +882,7 @@ func wireDecode(prog mut Program, vm mut VM, t0 uint32, rd Val, file uint32, nod
 	}
 	if form == "WireNumberText" {
 		match wirePair(*prog, t) {
-		case option.Some{Value: pair}:
+		case option.Some{pair}:
 			let (_, parse) = pair
 			let (s, ok) = wireEvent(prog, vm, rd, "Number", []Val{}, file, node)
 			if !ok {
@@ -928,12 +928,12 @@ func wireDecode(prog mut Program, vm mut VM, t0 uint32, rd Val, file uint32, nod
 		return (MakeRecordVal(&prog.Arena, t, []Val{MakeSliceVal(&prog.Arena, listT, out, uint32(0))}), true)
 	}
 	match wirePair(*prog, t) {
-	case option.Some{Value: pair}:
+	case option.Some{pair}:
 		let (_, parse) = pair
 		let pm = prog.Fns[int(parse)]
 		let baseT = prog.ParamTypes[int(pm.ParamStart)]
 		match wireFn(*prog, t, "Wire") {
-		case option.Some{Value: w}:
+		case option.Some{w}:
 			if prog.Fns[int(w)].ParamCount == uint32(2) {
 				// The append form: its ParseX reads the bytes the
 				// Reader's StringBytes adds to a buffer.
@@ -953,7 +953,7 @@ func wireDecode(prog mut Program, vm mut VM, t0 uint32, rd Val, file uint32, nod
 	case option.None:
 	}
 	match wireRefinedParse(*prog, t) {
-	case option.Some{Value: parse}:
+	case option.Some{parse}:
 		let (raw, ok) = wireDecode(prog, vm, prog.ParamTypes[int(prog.Fns[int(parse)].ParamStart)], rd, file, node)
 		if !ok {
 			return (no, false)

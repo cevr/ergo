@@ -92,7 +92,7 @@ func internPinStr(st mut dense.Strings, pool mut []string, s string) uint32 {
 func findPinStr(st dense.Strings, s string) option.Option[uint32] {
 	match dense.FindText(st, s) {
 	case option.Some[dense.ID[dense.Str]] as found:
-		option.Some[uint32]{Value: uint32(dense.Index(found.Value))}
+		option.Some[uint32]{uint32(dense.Index(found.Value))}
 	case option.None:
 		option.None
 	}
@@ -268,7 +268,7 @@ func LookupLockedSet(t PinTable, name string) option.Option[string] {
 		let ki = int(nid.Value)
 		if ki < t.SetKeyIndex.Len() && t.SetKeyIndex[ki] > uint32(0) {
 			let r = int(t.SetKeyIndex[ki] - uint32(1))
-			return option.Some[string]{Value: pinStrAt(t.StrPool, t.SetDigest[r])}
+			return option.Some[string]{pinStrAt(t.StrPool, t.SetDigest[r])}
 		}
 		option.None
 	case option.None:
@@ -384,7 +384,7 @@ test TestPinLockAndKeys {
 			return
 		}
 		assert PinSetCount(tbl) == uint32(1)
-		assert LookupLockedSet(tbl, name) == option.Some[string]{Value: dig}
+		assert LookupLockedSet(tbl, name) == option.Some[string]{dig}
 		let reparsed = ParseLock(FormatLock(tbl)) catch {
 		case PinError:
 			assert false

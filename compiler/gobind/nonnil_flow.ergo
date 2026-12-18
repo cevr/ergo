@@ -267,7 +267,7 @@ func useRes(ga GoAstTable, r nnResolver, sc mut nnResScratch, idAst uint32) {
 	let mut i = r.stack.Len() - 1
 	for i >= 0 {
 		match r.stack[i].Get(name) {
-		case option.Some{Value: s}:
+		case option.Some{s}:
 			setIdentID(sc, idAst, s)
 			return
 		case option.None:
@@ -348,7 +348,7 @@ func resStmt(ga GoAstTable, r mut nnResolver, sc mut nnResScratch, s uint32) {
 			}
 			let name = astName(ga, l)
 			match r.stack[top].Get(name) {
-			case option.Some{Value: prev}:
+			case option.Some{prev}:
 				setIdentID(sc, l, prev)
 			case option.None:
 				declareRes(ga, r, sc, l)
@@ -620,7 +620,7 @@ func proofCallee(ga GoAstTable, w nnWorld, fn nnFuncInfo, fm mut nnFlowMut, raw 
 		let fx = astX(ga, f)
 		if astKind(ga, fx) == NAIdent && !isLocalName(ga, fn, astName(ga, fx)) {
 			match fn.imports.Get(astName(ga, fx)) {
-			case option.Some{Value: impPath}:
+			case option.Some{impPath}:
 				if impPath != "" {
 					return impPath + "." + astName(ga, f)
 				}
@@ -655,7 +655,7 @@ func proofExprType(ga GoAstTable, w nnWorld, fn nnFuncInfo, fm mut nnFlowMut, ra
 		let px = astX(ga, x)
 		if astKind(ga, px) == NAIdent && !isLocalName(ga, fn, astName(ga, px)) {
 			match fn.imports.Get(astName(ga, px)) {
-			case option.Some{Value: impPath}:
+			case option.Some{impPath}:
 				if impPath != "" {
 					return worldVarType(ga, w, impPath+"."+astName(ga, x))
 				}
@@ -689,7 +689,7 @@ func proofExprType(ga GoAstTable, w nnWorld, fn nnFuncInfo, fm mut nnFlowMut, ra
 		}
 		let t = proofCallee(ga, w, fn, fm, x)
 		match w.funcIdx.Get(t) {
-		case option.Some{Value: fi}:
+		case option.Some{fi}:
 			return w.funcs[fi].result
 		case option.None:
 		}
@@ -754,7 +754,7 @@ func collectLocalTypeSpecs(ga GoAstTable, w nnWorld, fn nnFuncInfo, fm mut nnFlo
 
 func proofLocalType(ga GoAstTable, w nnWorld, fn nnFuncInfo, fm mut nnFlowMut, name string) string {
 	match fm.types.Get(name) {
-	case option.Some{Value: t}:
+	case option.Some{t}:
 		return t
 	case option.None:
 	}
@@ -796,7 +796,7 @@ func proofUnsafePointerArg(ga GoAstTable, fn nnFuncInfo, raw uint32) uint32 {
 	if astKind(ga, px) == NAIdent {
 		let nm = astName(ga, px)
 		match fn.imports.Get(nm) {
-		case option.Some{Value: impPath}:
+		case option.Some{impPath}:
 			if impPath == "unsafe" && !isLocalName(ga, fn, nm) {
 				return astChildren(ga, call)[0]
 			}
@@ -869,7 +869,7 @@ func proofPointer(ga GoAstTable, w nnWorld, proven []bool, ids []nnIdentSlot, fn
 		if astKind(ga, px) == NAIdent {
 			let nm = astName(ga, px)
 			match fn.imports.Get(nm) {
-			case option.Some{Value: impPath}:
+			case option.Some{impPath}:
 				if impPath != "" && !isLocalName(ga, fn, nm) {
 					return worldPointerVar(ga, w, impPath+"."+astName(ga, x))
 				}
@@ -896,7 +896,7 @@ func proofConversion(ga GoAstTable, w nnWorld, fn nnFuncInfo, c uint32) bool {
 		if astKind(ga, px) == NAIdent {
 			let nm = astName(ga, px)
 			match fn.imports.Get(nm) {
-			case option.Some{Value: impPath}:
+			case option.Some{impPath}:
 				if impPath != "" && !isLocalName(ga, fn, nm) {
 					return worldTypeConcrete(w, impPath+"."+astName(ga, f))
 				}
@@ -924,7 +924,7 @@ func proofErrorName(ga GoAstTable, w nnWorld, ids []nnIdentSlot, fn nnFuncInfo, 
 		if astKind(ga, px) == NAIdent {
 			let nm = astName(ga, px)
 			match fn.imports.Get(nm) {
-			case option.Some{Value: impPath}:
+			case option.Some{impPath}:
 				if impPath != "" && !isLocalName(ga, fn, nm) {
 					let key = impPath + "." + astName(ga, x)
 					return worldSentinel(ga, w, key) || worldConst(w, key)
@@ -1095,7 +1095,7 @@ func flowCheckDeferred(ga GoAstTable, w nnWorld, proven []bool, ids []nnIdentSlo
 	if astKind(ga, fnExpr) != NAFuncLit {
 		let t = proofCallee(ga, w, fn, fm, call)
 		match w.funcIdx.Get(t) {
-		case option.Some{Value: fi}:
+		case option.Some{fi}:
 			let body = astW(ga, w.funcs[fi].fd)
 			if body != NoIndex && flowRecovers(ga, body) {
 				fm.ok = false
@@ -1137,7 +1137,7 @@ func scanBodyNode(ga GoAstTable, w nnWorld, proven []bool, ids []nnIdentSlot, fn
 		for i, l in lhs {
 			let lid = proofID(ga, ids, l)
 			let ownerLit = match owner.Get(lid) {
-			case option.Some{Value: v}:
+			case option.Some{v}:
 				v
 			case option.None:
 				NoIndex
@@ -1165,7 +1165,7 @@ func scanBodyNode(ga GoAstTable, w nnWorld, proven []bool, ids []nnIdentSlot, fn
 	} else if kd == NSIncDec {
 		let lid = proofID(ga, ids, astX(ga, n))
 		let ownerLit = match owner.Get(lid) {
-		case option.Some{Value: v}:
+		case option.Some{v}:
 			v
 		case option.None:
 			NoIndex
@@ -1177,7 +1177,7 @@ func scanBodyNode(ga GoAstTable, w nnWorld, proven []bool, ids []nnIdentSlot, fn
 		for rx in []uint32{astX(ga, n), astY(ga, n)} {
 			let lid = proofID(ga, ids, rx)
 			let ownerLit = match owner.Get(lid) {
-			case option.Some{Value: v}:
+			case option.Some{v}:
 				v
 			case option.None:
 				NoIndex
@@ -1234,7 +1234,7 @@ func flowEscapes(ga GoAstTable, ids mut []nnIdentSlot, fn nnFuncInfo, owner Map[
 			let par = esFixed.parent[i]
 			if par != NoIndex {
 				match esFixed.litIdx.Get(strconv.Itoa(int(par))) {
-				case option.Some{Value: pi}:
+				case option.Some{pi}:
 					parentEsc = esFixed.esc[pi]
 				case option.None:
 				}
@@ -1254,7 +1254,7 @@ func flowEscapes(ga GoAstTable, ids mut []nnIdentSlot, fn nnFuncInfo, owner Map[
 		for u in esFixed.uses {
 			if varEsc.Get(u.id) == option.None && u.inLit != NoIndex {
 				match esFixed.litIdx.Get(strconv.Itoa(int(u.inLit))) {
-				case option.Some{Value: ui}:
+				case option.Some{ui}:
 					if esFixed.esc[ui] {
 						varEsc = varEsc.Put(u.id, true)
 						changed = true
@@ -1354,11 +1354,11 @@ func scanEscapesWithStr(es mut escFixedState, ga GoAstTable, ids []nnIdentSlot, 
 		nextLit = n
 	} else if kd == NSAssign && curLit != NoIndex {
 		match es.litIdx.Get(strconv.Itoa(int(curLit))) {
-		case option.Some{Value: li}:
+		case option.Some{li}:
 			for l in astLhs(ga, n) {
 				let lid = proofID(ga, ids, l)
 				let ownerLit = match owner.Get(lid) {
-				case option.Some{Value: v}:
+				case option.Some{v}:
 					v
 				case option.None:
 					NoIndex
@@ -1371,10 +1371,10 @@ func scanEscapesWithStr(es mut escFixedState, ga GoAstTable, ids []nnIdentSlot, 
 		}
 	} else if kd == NSIncDec && curLit != NoIndex {
 		match es.litIdx.Get(strconv.Itoa(int(curLit))) {
-		case option.Some{Value: li}:
+		case option.Some{li}:
 			let lid = proofID(ga, ids, astX(ga, n))
 			let ownerLit = match owner.Get(lid) {
-			case option.Some{Value: v}:
+			case option.Some{v}:
 				v
 			case option.None:
 				NoIndex
@@ -1386,11 +1386,11 @@ func scanEscapesWithStr(es mut escFixedState, ga GoAstTable, ids []nnIdentSlot, 
 		}
 	} else if kd == NSRange && astOp(ga, n) == OpAssign && curLit != NoIndex {
 		match es.litIdx.Get(strconv.Itoa(int(curLit))) {
-		case option.Some{Value: li}:
+		case option.Some{li}:
 			for rx in []uint32{astX(ga, n), astY(ga, n)} {
 				let lid = proofID(ga, ids, rx)
 				let ownerLit = match owner.Get(lid) {
-				case option.Some{Value: v}:
+				case option.Some{v}:
 					v
 				case option.None:
 					NoIndex
@@ -1796,10 +1796,10 @@ func flowTargetIndex(fm mut nnFlowMut, label string, tok uint8) option.Option[in
 		let lp = fm.targets[i].loop
 		if label != "" {
 			if lbl == label {
-				return option.Some{Value: i}
+				return option.Some{i}
 			}
 		} else if tok == OpBreak || lp {
-			return option.Some{Value: i}
+			return option.Some{i}
 		}
 		i = i - 1
 	}
@@ -2081,7 +2081,7 @@ func flowStmt(ga GoAstTable, w nnWorld, proven []bool, ids []nnIdentSlot, fc nnF
 			match flowTargetIndex(fm, astName(ga, s), op) {
 			case option.None:
 				fm.ok = false
-			case option.Some{Value: ti}:
+			case option.Some{ti}:
 				if op == OpBreak {
 					fm.targets[ti].breaks = fm.targets[ti].breaks.Append(st0)
 				} else {

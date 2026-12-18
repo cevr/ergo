@@ -167,7 +167,7 @@ func InterfaceFingerprint(src string) string {
 
 func optBodyStart(p syntax.Parsed, d dense.ID[syntax.Node], body dense.Opt[syntax.Node]) int {
 	match dense.Unpack(body) {
-	case option.Some{Value: b}:
+	case option.Some{b}:
 		syntax.NodePos(p, b)
 	case option.None:
 		syntax.NodeEnd(p, d)

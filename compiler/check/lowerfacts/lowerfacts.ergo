@@ -96,7 +96,7 @@ func entryOf(s store.Store, k expr.Pkg) option.Option[Entry] {
 				exit = true
 			}
 		}
-		return option.Some{Value: Entry{File: f.File, At: f.Name, Errs: errs, Uses: store.OperandsOf(s, ops[2]), Exit: exit}}
+		return option.Some{Entry{File: f.File, At: f.Name, Errs: errs, Uses: store.OperandsOf(s, ops[2]), Exit: exit}}
 	}
 	option.None
 }
@@ -107,7 +107,7 @@ func isExit(s store.Store, k expr.Pkg, e dense.ID[store.TKey]) bool {
 		return false
 	}
 	match types.DepIdentity(k.Ifaces, store.OriginOfType(s, e)) {
-	case option.Some{Value: id}:
+	case option.Some{id}:
 		id.Path == "os" && id.Name == "Exit"
 	case option.None:
 		false
@@ -128,7 +128,7 @@ func Lines(s store.Store, k expr.Pkg, f Facts) []string {
 	}
 	let mut out = []string{}
 	match f.Entry {
-	case option.Some{Value: e}:
+	case option.Some{e}:
 		out = out.Append("entry \(at(k, lines, e.File, syntax.NodePos(k.Parsed[e.File], e.At))) errs=\(setText(s, names, e.Errs)) uses=\(setText(s, names, e.Uses)) exit=\(e.Exit)")
 	case option.None:
 	}

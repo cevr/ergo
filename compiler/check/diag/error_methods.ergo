@@ -127,7 +127,7 @@ law ImportedErrorTailIsAFailure(n int) {
 func unionNames(p syntax.Parsed, spec dense.Opt[syntax.Node]) []string {
 	let mut out = []string{}
 	match dense.Unpack(spec) {
-	case option.Some{Value: sp}:
+	case option.Some{sp}:
 		match syntax.ViewOf(p.Tree, sp) {
 		case syntax.InterfaceType as it:
 			for i in 0..syntax.Len(it.Members) {
@@ -174,7 +174,7 @@ func rowNames(p syntax.Parsed, unions Map[string, []string], errs mut Map[string
 			let name = syntax.NodeText(p, t)
 			(*errs)[name] = true
 			match unions.Get(name) {
-			case option.Some{Value: vs}:
+			case option.Some{vs}:
 				for v in vs {
 					(*errs)[v] = true
 				}
@@ -195,7 +195,7 @@ func firstParamName(p syntax.Parsed, ty dense.ID[syntax.Node]) string {
 			match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, 0)) {
 			case syntax.Field as fd:
 				match dense.Unpack(fd.Type) {
-				case option.Some{Value: t}:
+				case option.Some{t}:
 					if syntax.KindOf(p.Tree, t) == syntax.KIdent { syntax.NodeText(p, t) } else { "" }
 				case option.None:
 					""

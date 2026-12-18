@@ -161,7 +161,7 @@ func detectTaskCycle(t WorkTaskTable) bool {
 	if n == 0 {
 		return false
 	}
-	let mut st = taskCycleState{marks: []uint8{}}
+	let mut st = taskCycleState{[]uint8{}}
 	for _ in 0..n {
 		st.marks = st.marks.Append(VisitUnseen)
 	}

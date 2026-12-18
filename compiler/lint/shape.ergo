@@ -57,7 +57,7 @@ func markLocalDefs(t syntax.Tree, node dense.ID[syntax.Node], isDef mut []bool) 
 		} else if k == syntax.KRangeStmt {
 			let rs = syntax.RangeStmtOf(t, cur)
 			match dense.Unpack(rs.Key) {
-			case option.Some{Value: kn}:
+			case option.Some{kn}:
 				if syntax.KindOf(t, kn) == syntax.KIdent {
 					(*isDef)[dense.Index(kn)] = true
 				}
@@ -95,7 +95,7 @@ func shapeIdent(
 			return
 		}
 		match (*ctx).untypedDefs.Get(name) {
-		case option.Some{Value: ord}:
+		case option.Some{ord}:
 			sbWrite(b, "(local \(ord))")
 		case option.None:
 			sbWrite(b, "(name \"\(name)\")")
@@ -152,7 +152,7 @@ func shapeOptNode(
 	opt dense.Opt[syntax.Node],
 ) {
 	match dense.Unpack(opt) {
-	case option.Some{Value: n}:
+	case option.Some{n}:
 		sbWrite(b, " ")
 		shapeNode(ctx, b, localGen, localOrd, isDef, n)
 	case option.None:
@@ -315,7 +315,7 @@ func shapeNode(
 			}
 			let mut parts = []string{}
 			for j in ei..end {
-				let mut sub = shapeBuf{parts: []string{}}
+				let mut sub = shapeBuf{[]string{}}
 				shapeNode(ctx, &sub, localGen, localOrd, isDef, syntax.Item(t, cl.Elts, j))
 				parts = parts.Append(sbString(sub))
 			}
@@ -685,7 +685,7 @@ func ShapeOfNodesTyped(
 	for n in nodes {
 		markLocalDefs(p.Tree, n, isDef)
 	}
-	let mut buf = shapeBuf{parts: []string{}}
+	let mut buf = shapeBuf{[]string{}}
 	for n in nodes {
 		shapeNode(&ctx, &buf, localGen, localOrd, *isDef, n)
 		sbWrite(&buf, ";")
@@ -740,7 +740,7 @@ func CheckDuplicateTests(inp Input, g ProgramGraph, sev uint8, out mut []Finding
 			continue
 		}
 		let (hasTyped, ps, uses, pTotal) = match u.Typed {
-		case option.Some{Value: td}:
+		case option.Some{td}:
 			(true, td.K.Ps, td.K.U, bind.Written(td.K.Ps) + 1)
 		case option.None:
 			(false, bind.BuildParents([]bind.File{}), bind.NoUses(), 1)
@@ -766,14 +766,14 @@ func CheckDuplicateTests(inp Input, g ProgramGraph, sev uint8, out mut []Finding
 				}
 				let td = syntax.TestDeclOf(t, syntax.NodeAt(t, int(dr.Node)))
 				let bodyNode = match dense.Unpack(td.Body) {
-				case option.Some{Value: bn}:
+				case option.Some{bn}:
 					bn
 				case option.None:
 					continue
 				}
 				let mut nodes = []dense.ID[syntax.Node]{}
 				match dense.Unpack(td.Params) {
-				case option.Some{Value: pn}:
+				case option.Some{pn}:
 					nodes = nodes.Append(pn)
 				case option.None:
 				}
@@ -783,7 +783,7 @@ func CheckDuplicateTests(inp Input, g ProgramGraph, sev uint8, out mut []Finding
 				let off = syntax.NodePos(f.Parsed, td.Name)
 				let spanLen = tname.Len()
 				match seen.Get(key) {
-				case option.Some{Value: prev}:
+				case option.Some{prev}:
 					let msg = "test \(tname) has the same body as test \(prev.name)"
 					let rel = []Related{Related{
 						Message: "identical test body here",
@@ -923,7 +923,7 @@ func CheckDuplicateShape(inp Input, g ProgramGraph, sev uint8, out mut []Finding
 			continue
 		}
 		let typed = match u.Typed {
-		case option.Some{Value: td}:
+		case option.Some{td}:
 			td
 		case option.None:
 			continue
@@ -944,7 +944,7 @@ func CheckDuplicateShape(inp Input, g ProgramGraph, sev uint8, out mut []Finding
 					continue
 				}
 				let sp = match dense.Unpack(td.Spec) {
-				case option.Some{Value: spNode}:
+				case option.Some{spNode}:
 					spNode
 				case option.None:
 					continue
@@ -959,7 +959,7 @@ func CheckDuplicateShape(inp Input, g ProgramGraph, sev uint8, out mut []Finding
 				}
 				let tname = NodeText(f.Parsed, td.Name)
 				let declID = match store.Lookup(typed.S, tname) {
-				case option.Some{Value: d}:
+				case option.Some{d}:
 					d
 				case option.None:
 					continue
@@ -993,7 +993,7 @@ func CheckDuplicateShape(inp Input, g ProgramGraph, sev uint8, out mut []Finding
 	let mut kept = Map[string, unionShapeDecl]{}
 	for rec in all {
 		match kept.Get(rec.key) {
-		case option.Some{Value: first}:
+		case option.Some{first}:
 			let where = if first.rel != rec.rel { " in \(first.rel)" } else { "" }
 			let msg = "\(rec.name) has the variants of \(first.name)\(where)"
 			*out = (*out).Append(shapeFinding("duplicate-shape", sev, rec.rel, rec.fi, rec.off, rec.len, msg, []Related{}))
@@ -1086,7 +1086,7 @@ func checkSwitchIdenticalArms(
 	for ai, ar in armRecs {
 		let key = ShapeOfNodesTyped(p, hasTyped, fIdx, uses, ps, typeParamPN, false, armBodies[ai], localGen, localOrd, gen, isDef)
 		match groups.Get(key) {
-		case option.Some{Value: lst}:
+		case option.Some{lst}:
 			groups[key] = lst.Append(ar)
 		case option.None:
 			order = order.Append(key)
@@ -1095,7 +1095,7 @@ func checkSwitchIdenticalArms(
 	}
 	for shapeKey in order {
 		let g = match groups.Get(shapeKey) {
-		case option.Some{Value: lst}:
+		case option.Some{lst}:
 			lst
 		case option.None:
 			[]identArmRec{}
@@ -1126,7 +1126,7 @@ func checkSwitchIdenticalArms(
 // CheckIdenticalArms emits identical-arms (L119) findings when two switch, match, or catch arms share one body.
 func markTypeParamListPNs(t syntax.Tree, ps bind.Parents, fIdx int, flOpt dense.Opt[syntax.Node], typeParamPN mut []bool) {
 	let flNode = match dense.Unpack(flOpt) {
-	case option.Some{Value: n}:
+	case option.Some{n}:
 		n
 	case option.None:
 		return
@@ -1160,7 +1160,7 @@ func CheckIdenticalArms(inp Input, g ProgramGraph, sev uint8, out mut []Finding)
 			continue
 		}
 		let (hasTyped, ps, uses, pTotal) = match u.Typed {
-		case option.Some{Value: td}:
+		case option.Some{td}:
 			(true, td.K.Ps, td.K.U, bind.Written(td.K.Ps) + 1)
 		case option.None:
 			(false, bind.BuildParents([]bind.File{}), bind.NoUses(), 1)
@@ -1432,7 +1432,7 @@ func markVariantTKeyBuilt(
 	let (ownerPath, ownerName) = ownerOfTKey(td, uPath, imps, tk)
 	if ownerPath != "" && ownerName != "" {
 		match varKeyMap.Get(ownerPath + "\x00" + ownerName) {
-		case option.Some{Value: vIdx}:
+		case option.Some{vIdx}:
 			(*variants)[vIdx].built = true
 		case option.None:
 		}
@@ -1458,12 +1458,12 @@ func markVariantTKeyBuilt(
 						if vi >= 0 && vi < dep.Decls.Len() {
 							let vn = dep.Decls[vi].Name
 							match varKeyMap.Get(dep.Path + "\x00" + vn) {
-							case option.Some{Value: vIdx}:
+							case option.Some{vIdx}:
 								(*variants)[vIdx].built = true
 							case option.None:
 								if dpShort != "" {
 									match varKeyMap.Get(dpShort + "\x00" + vn) {
-									case option.Some{Value: vIdx}:
+									case option.Some{vIdx}:
 										(*variants)[vIdx].built = true
 									case option.None:
 									}
@@ -1486,9 +1486,9 @@ func markVariantTKeyBuilt(
 				}
 			} else {
 				match unitByPkg.Get(ownerPath) {
-				case option.Some{Value: ouIdx}:
+				case option.Some{ouIdx}:
 					match inp.Units[ouIdx].Typed {
-					case option.Some{Value: otd}:
+					case option.Some{otd}:
 						let oPath = unitPkgPath(inp.Units[ouIdx])
 						let oImps = store.ImportPaths(otd.S)
 						for rec in otd.K.Recs {
@@ -1523,7 +1523,7 @@ func markVariantTKeyBuilt(
 // unitTypeCount is how many types the store of unit u holds as typed.
 func unitTypeCount(inp Input, u int) int {
 	match inp.Units[u].Typed {
-	case option.Some{Value: td}:
+	case option.Some{td}:
 		store.TypeCount(td.S)
 	case option.None:
 		0
@@ -1555,7 +1555,7 @@ func CheckUnbuiltVariant(inp Input, g ProgramGraph, sev uint8, out mut []Finding
 	for uIdx, u in inp.Units {
 		let uPath = unitPkgPath(u)
 		match u.Typed {
-		case option.Some{Value: td}:
+		case option.Some{td}:
 			pnodeVar[uIdx] = slices.Repeat([]int{-1}, bind.Written(td.K.Ps)+1)
 		case option.None:
 			pnodeVar[uIdx] = []int{}
@@ -1576,7 +1576,7 @@ func CheckUnbuiltVariant(inp Input, g ProgramGraph, sev uint8, out mut []Finding
 				let td = syntax.TypeDeclOf(t, syntax.NodeAt(t, int(dr.Node)))
 				let uname = NodeText(f.Parsed, td.Name)
 				let specID = match dense.Unpack(td.Spec) {
-				case option.Some{Value: sp}:
+				case option.Some{sp}:
 					sp
 				case option.None:
 					continue
@@ -1596,7 +1596,7 @@ func CheckUnbuiltVariant(inp Input, g ProgramGraph, sev uint8, out mut []Finding
 					continue
 				}
 				let tdTyped = match u.Typed {
-				case option.Some{Value: tdd}:
+				case option.Some{tdd}:
 					tdd
 				case option.None:
 					continue
@@ -1641,7 +1641,7 @@ func CheckUnbuiltVariant(inp Input, g ProgramGraph, sev uint8, out mut []Finding
 	}
 	for uIdx, u in inp.Units {
 		let td = match u.Typed {
-		case option.Some{Value: tdd}:
+		case option.Some{tdd}:
 			tdd
 		case option.None:
 			continue
@@ -1671,12 +1671,12 @@ func CheckUnbuiltVariant(inp Input, g ProgramGraph, sev uint8, out mut []Finding
 					let tdc = syntax.TypeDeclOf(t, cur)
 					markCasePatternSubtree(t, tdc.Name, &inPattern)
 					match dense.Unpack(tdc.TypeParams) {
-					case option.Some{Value: tp}:
+					case option.Some{tp}:
 						markCasePatternSubtree(t, tp, &inPattern)
 					case option.None:
 					}
 					match dense.Unpack(tdc.Spec) {
-					case option.Some{Value: sp}:
+					case option.Some{sp}:
 						if syntax.KindOf(t, sp) == syntax.KInterfaceType {
 							let it = syntax.InterfaceTypeOf(t, sp)
 							for mi in 0..syntax.Len(it.Members) {
@@ -1692,13 +1692,13 @@ func CheckUnbuiltVariant(inp Input, g ProgramGraph, sev uint8, out mut []Finding
 					}
 				} else if ck == syntax.KVarSpec {
 					match dense.Unpack(syntax.VarSpecOf(t, cur).Type) {
-					case option.Some{Value: vt}:
+					case option.Some{vt}:
 						markCasePatternSubtree(t, vt, &inPattern)
 					case option.None:
 					}
 				} else if ck == syntax.KCompositeLit {
 					match dense.Unpack(syntax.CompositeLitOf(t, cur).Type) {
-					case option.Some{Value: ct}:
+					case option.Some{ct}:
 						markCasePatternSubtree(t, ct, &inPattern)
 					case option.None:
 					}
@@ -1748,7 +1748,7 @@ func CheckUnbuiltVariant(inp Input, g ProgramGraph, sev uint8, out mut []Finding
 					continue
 				}
 				match dense.Unpack(pnodeTypes[pi]) {
-				case option.Some{Value: tk}:
+				case option.Some{tk}:
 					markVariantTKeyBuilt(inp, unitByPkg, uIdx, td, uPath, imps, varKeyMap, &variants, &visited, tk, false, 0)
 				case option.None:
 				}
@@ -1770,7 +1770,7 @@ func CheckUnbuiltVariant(inp Input, g ProgramGraph, sev uint8, out mut []Finding
 						let tp = imps[int(im.Ref.Import)-1]
 						let dn = NodeText(f.Parsed, idNode)
 						match varKeyMap.Get(tp + "\x00" + dn) {
-						case option.Some{Value: vIdx}:
+						case option.Some{vIdx}:
 							variants[vIdx].built = true
 						case option.None:
 						}

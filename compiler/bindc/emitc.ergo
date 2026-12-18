@@ -80,7 +80,7 @@ func emitcScalarCode(b Binding, typeID uint32) (uint8, bool) {
 func emitcScalarTypeOf(b Binding, typeID uint32, what string) string fails BindingFailure {
 	let (s, ok) = emitcScalarCode(b, typeID)
 	if !ok {
-		return BindingFailure{Msg: "S109: " + what + " has no C scalar type in an extern c binding"}
+		return BindingFailure{"S109: " + what + " has no C scalar type in an extern c binding"}
 	}
 	GoScalarName(s)
 }
@@ -186,7 +186,7 @@ func emitcParamType(
 	if q.Class == ClassHandle {
 		let (hName, ok) = emitcPointerHandleName(b, pType)
 		if !ok {
-			return BindingFailure{Msg: "S109: " + what + " is not a handle pointer"}
+			return BindingFailure{"S109: " + what + " is not a handle pointer"}
 		}
 		if isPublic {
 			return emitcResourceTypeName(b, hName)
@@ -197,7 +197,7 @@ func emitcParamType(
 		let elemType = emitcElemTypeID(b, pType)
 		let (sc, ok) = emitcScalarCode(b, elemType)
 		if !ok || (sc != ScalarUint8 && sc != ScalarInt8) {
-			return BindingFailure{Msg: "S109: " + what + " is not a byte in_buffer"}
+			return BindingFailure{"S109: " + what + " is not a byte in_buffer"}
 		}
 		if q.Bytes {
 			return "string"
@@ -208,18 +208,18 @@ func emitcParamType(
 		let elemType = emitcElemTypeID(b, pType)
 		let (sc, ok) = emitcScalarCode(b, elemType)
 		if !ok || (sc != ScalarUint8 && sc != ScalarInt8) {
-			return BindingFailure{Msg: "S109: " + what + " is not a byte out_buffer"}
+			return BindingFailure{"S109: " + what + " is not a byte out_buffer"}
 		}
 		return "mut []byte"
 	}
 	if q.Class == ClassOut {
 		if q.By == RuleCreate {
 			if isPublic {
-				return BindingFailure{Msg: "S109: " + what + " is a handle create out parameter"}
+				return BindingFailure{"S109: " + what + " is a handle create out parameter"}
 			}
 			let (hName, ok) = emitcCreateHandleName(b, pType)
 			if !ok {
-				return BindingFailure{Msg: "S109: " + what + " is not a handle create out pointer"}
+				return BindingFailure{"S109: " + what + " is not a handle create out pointer"}
 			}
 			return "mut Option[" + emitcRawTypeName(b, hName) + "]"
 		}
@@ -233,9 +233,9 @@ func emitcParamType(
 		return "mut " + s
 	}
 	if q.Class == ClassCallback {
-		return BindingFailure{Msg: "function " + bf.Name + ": S109: a callback is a function C calls; an extern c binding does not write its trampoline"}
+		return BindingFailure{"function " + bf.Name + ": S109: a callback is a function C calls; an extern c binding does not write its trampoline"}
 	}
-	BindingFailure{Msg: "S109: " + what + " has class " + ClassName(q.Class) + ", which an extern c binding does not pass"}
+	BindingFailure{"S109: " + what + " has class " + ClassName(q.Class) + ", which an extern c binding does not pass"}
 }
 
 func emitcWriteRaw(w mut strings.Builder, b Binding, bf BoundFunc) fails BindingFailure {
@@ -299,15 +299,15 @@ func emitcWriteWrapper(w mut strings.Builder, b Binding, bf BoundFunc) fails Bin
 		let name = ScopeAlloc(&sa, sc, ParamWant(b.K, pr, i), "parameter "+prParamName(b.K, pr, i)+" of "+bf.Name)
 		if hasPos && q.Class == ClassOut && q.By == RuleCreate {
 			if !emitcResultStatus(b, bf) {
-				return BindingFailure{Msg: "S109: create function " + bf.Name + " does not return the C status type"}
+				return BindingFailure{"S109: create function " + bf.Name + " does not return the C status type"}
 			}
 			let (hName, ok) = emitcCreateHandleName(b, prParamType(b.K, pr, i))
 			if !ok {
-				return BindingFailure{Msg: "S109: function " + bf.Name + " create parameter " + prParamName(b.K, pr, i) + " is not a handle create out pointer"}
+				return BindingFailure{"S109: function " + bf.Name + " create parameter " + prParamName(b.K, pr, i) + " is not a handle create out pointer"}
 			}
 			createCount = createCount + 1
 			if createCount > 1 {
-				return BindingFailure{Msg: "S109: function " + bf.Name + " creates more than one handle"}
+				return BindingFailure{"S109: function " + bf.Name + " creates more than one handle"}
 			}
 			createName = name
 			createResource = emitcResourceTypeName(b, hName)
@@ -381,15 +381,15 @@ func emitcWriteResources(w mut strings.Builder, b Binding) fails BindingFailure 
 		let rawName = emitcRawTypeName(b, hType)
 		let resName = emitcResourceTypeName(b, hType)
 		if hDestroy == "" {
-			return BindingFailure{Msg: "handle " + hType + " has no destroy function"}
+			return BindingFailure{"handle " + hType + " has no destroy function"}
 		}
 		let di = emitcFuncIdxByName(b, hDestroy)
 		if di < 0 {
-			return BindingFailure{Msg: "handle " + hType + " release " + hDestroy + " is not bound"}
+			return BindingFailure{"handle " + hType + " release " + hDestroy + " is not bound"}
 		}
 		let dbf = b.Funcs[di]
 		if dbf.RawOnly != "" {
-			return BindingFailure{Msg: "handle " + hType + " release " + hDestroy + " is not bound: " + dbf.RawOnly}
+			return BindingFailure{"handle " + hType + " release " + hDestroy + " is not bound: " + dbf.RawOnly}
 		}
 		let dRaw = emitcRawFuncName(dbf)
 		let dStatus = emitcResultStatus(b, dbf)
@@ -443,9 +443,9 @@ func emitcText(b Binding) string fails BindingFailure {
 	let raw = strings.String(w)
 	let out = format.Source(raw, 0) catch {
 	case format.SyntaxFailure as e:
-		return BindingFailure{Msg: "bindc: the generated extern c Ergo does not format: " + e.Message}
+		return BindingFailure{"bindc: the generated extern c Ergo does not format: " + e.Message}
 	case format.OutputLimit:
-		return BindingFailure{Msg: "bindc: the generated extern c Ergo exceeded format output limit"}
+		return BindingFailure{"bindc: the generated extern c Ergo exceeded format output limit"}
 	}
 	out
 }

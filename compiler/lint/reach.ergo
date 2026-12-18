@@ -43,7 +43,7 @@ func ReachOf(name string) Reach {
 // a name no rule has.
 func RuleSeverity(conf Configuration, name string) uint8 {
 	match RuleIndex(name) {
-	case option.Some{Value: i}:
+	case option.Some{i}:
 		conf.Severities[i]
 	case option.None:
 		SeverityOff

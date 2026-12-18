@@ -54,7 +54,7 @@ func Of(info BuildInfo) string {
 	case _:
 		return Devel
 	}
-	let stamp = time.Format(at, time.Custom{Text: "20060102150405"})
+	let stamp = time.Format(at, time.Custom{"20060102150405"})
 	let dirty = if modified == "true" { "+dirty" } else { "" }
 	let v = "v0.0.0-" + stamp + "-" + strings.Slice(rev, 0, 12) + dirty
 	if Valid(v) != "" {
@@ -74,7 +74,7 @@ func Valid(v string) string {
 	let mut build = ""
 	let mut hasBuild = false
 	match strings.Cut(rest, "+") {
-	case option.Some{Value: h}:
+	case option.Some{h}:
 		beforeBuild = h.Before
 		build = h.After
 		hasBuild = true
@@ -84,7 +84,7 @@ func Valid(v string) string {
 	let mut pre = ""
 	let mut hasPre = false
 	match strings.Cut(beforeBuild, "-") {
-	case option.Some{Value: h}:
+	case option.Some{h}:
 		core = h.Before
 		pre = h.After
 		hasPre = true
@@ -215,7 +215,7 @@ func validIdentifiers(s string, pre bool) bool {
 
 func stripBuild(s string) string {
 	match strings.Cut(s, "+") {
-	case option.Some{Value: h}:
+	case option.Some{h}:
 		h.Before
 	case option.None:
 		s
@@ -224,7 +224,7 @@ func stripBuild(s string) string {
 
 func splitPre(s string) (string, string, bool) {
 	match strings.Cut(s, "-") {
-	case option.Some{Value: h}:
+	case option.Some{h}:
 		(h.Before, h.After, true)
 	case option.None:
 		(s, "", false)

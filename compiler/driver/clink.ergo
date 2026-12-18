@@ -120,7 +120,7 @@ func clinkExternDiagOf(p syntax.Parsed, f int, ex dense.ID[syntax.Node], rootLin
 		return option.None
 	}
 	let at = syntax.NodePos(p, ex)
-	option.Some[diag.Diag]{Value: diag.Diag{
+	option.Some[diag.Diag]{diag.Diag{
 		File:    f,
 		Offset:  at,
 		Length:  syntax.NodeEnd(p, ex) - at,
@@ -143,10 +143,10 @@ func ExternCLinkDiags(files []bind.File, rootLinks []CLink) []diag.Diag {
 			let k = syntax.KindOf(p.Tree, id)
 			if k == syntax.KFuncDecl {
 				match dense.Unpack(syntax.FuncDeclOf(p.Tree, id).Extern) {
-				case option.Some{Value: ex}:
+				case option.Some{ex}:
 					if syntax.ExternIsC(p.Tree, ex) {
 						match clinkExternDiagOf(p, f, ex, rootLinks) {
-						case option.Some{Value: d}:
+						case option.Some{d}:
 							out = out.Append(d)
 						case option.None:
 						}
@@ -155,10 +155,10 @@ func ExternCLinkDiags(files []bind.File, rootLinks []CLink) []diag.Diag {
 				}
 			} else if k == syntax.KTypeDecl {
 				match dense.Unpack(syntax.TypeDeclOf(p.Tree, id).Extern) {
-				case option.Some{Value: ex}:
+				case option.Some{ex}:
 					if syntax.ExternIsC(p.Tree, ex) {
 						match clinkExternDiagOf(p, f, ex, rootLinks) {
-						case option.Some{Value: d}:
+						case option.Some{d}:
 							out = out.Append(d)
 						case option.None:
 						}

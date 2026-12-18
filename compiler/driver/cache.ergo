@@ -1,3 +1,5 @@
+import compiler/check/bind
+import fs
 import compiler/cachekey
 import slices
 import strconv
@@ -334,4 +336,13 @@ law BuildActionKeySensitiveToModeAndPlatform(p1 string, p2 string, debug bool, r
 	let a = BuildActionInput{Action: base, Mode: ModeBuild, LibName: "", Platform: p1, Locked: false, Debug: debug, Release: release}
 	let b = BuildActionInput{Action: base, Mode: ModeBuild, LibName: "", Platform: p2, Locked: false, Debug: !debug, Release: release}
 	(p1 != p2 && BuildActionKey(a) != BuildActionKey(BuildActionInput{..a, Platform: p2})) || (p1 == p2 && BuildActionKey(a) != BuildActionKey(b))
+}
+
+func HasAssetImports(m AssetModule, files []bind.File) bool needs fs.Files {
+	for imp in bind.Imports(files) {
+		if IsAssetImport(m, imp) {
+			return true
+		}
+	}
+	false
 }

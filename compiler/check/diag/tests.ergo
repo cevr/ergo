@@ -71,7 +71,7 @@ func assertAdmitted(p syntax.Parsed, ps bind.Parents, f int, x dense.ID[syntax.N
 	let mut cur = bind.PNodeOf(ps, f, x)
 	for {
 		match dense.Unpack(bind.ParentOf(ps, cur)) {
-		case option.Some{Value: up}:
+		case option.Some{up}:
 			let (_, row) = bind.RowOf(ps, up)
 			let k = syntax.KindOf(p.Tree, syntax.NodeAt(p.Tree, row))
 			if k == syntax.KTestDecl || k == syntax.KLawDecl {
@@ -107,7 +107,7 @@ func TestNames(k []syntax.Parsed) []Diag {
 			let name = syntax.NodeText(p, nameNode)
 			let at = syntax.NodePos(p, nameNode)
 			match kinds.Get(name) {
-			case option.Some{Value: prior}:
+			case option.Some{prior}:
 				let msg = if prior == kind { "\(kind) \(name) is declared twice" } else { "\(kind) \(name) is named like \(prior) \(name)" }
 				out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, nameNode) - at, Code: CodeType, Message: msg})
 			case option.None:

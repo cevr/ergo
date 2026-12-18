@@ -130,7 +130,7 @@ type MemVersionProvider {
 // Version returns any configured PathVersion for path.
 func Version(m MemVersionProvider, path string) PathVersion {
 	match m.Versions.Get(path) {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		v
 	case option.None:
 		zeroPathVersion()
@@ -141,11 +141,11 @@ func Version(m MemVersionProvider, path string) PathVersion {
 func Snap(m MemVersionProvider, path string, kind uint8) string {
 	let key = snapKey(kind, path)
 	match m.Snaps.Get(key) {
-	case option.Some{Value: s}:
+	case option.Some{s}:
 		s
 	case option.None:
 		match m.Snaps.Get(path) {
-		case option.Some{Value: s2}:
+		case option.Some{s2}:
 			s2
 		case option.None:
 			""
@@ -203,7 +203,7 @@ func NormalPath(path string) (string, bool) needs PathResolver {
 			base = ""
 		}
 		match PathResolver.PhysicalDir(dir) {
-		case option.Some{Value: phys}:
+		case option.Some{phys}:
 			let joined = if base == "" { phys } else { filepath.Join([]string{phys, base}) }
 			return (joined, true)
 		case option.None:
@@ -359,7 +359,7 @@ func AccessValidate(l mut AccessLogTable) needs VersionProvider {
 			continue
 		}
 		match dense.FindText(l.ReadPool, path) {
-		case option.Some{Value: id}:
+		case option.Some{id}:
 			let idx = dense.Index(id)
 			if idx < l.ReadVer.Len() && l.ReadVer[idx] != VersionProvider.Version(path) {
 				if l.Failure == "" {
@@ -452,7 +452,7 @@ func ResolveMagicLink(tid uint32, path string) string needs PathResolver {
 	}
 	let magicPath = "/proc/" + process + "/" + linkSub
 	match PathResolver.EntryKindAt(magicPath) {
-	case LinkSymlink{Target: rawTarget}:
+	case LinkSymlink{rawTarget}:
 		let target = if strings.HasSuffix(rawTarget, " (deleted)") {
 			let literal = match PathResolver.EntryKindAt(rawTarget) {
 			case LinkMissing:
@@ -565,7 +565,7 @@ func stripV4Mapped(ip string) string {
 
 func findWrittenIdx(writtenPool dense.Strings, path string) int {
 	match dense.FindText(writtenPool, path) {
-	case option.Some{Value: id}:
+	case option.Some{id}:
 		dense.Index(id)
 	case option.None:
 		-1
@@ -682,7 +682,7 @@ func formatHexMinimal(v int) string {
 
 func splitSlashOnce(s string) (string, string) {
 	match strings.Cut(s, "/") {
-	case option.Some{Value: h}:
+	case option.Some{h}:
 		(h.Before, h.After)
 	case option.None:
 		(s, "")
@@ -730,7 +730,7 @@ test AccessLogPolicyAndSocketDecoding {
 	assert !r3 && w3 == WritePart
 
 	let mut links = Map[string, LinkTarget]{}
-	links["/proc/42/fd/3"] = LinkSymlink{Target: "/ws/work (deleted)"}
+	links["/proc/42/fd/3"] = LinkSymlink{"/ws/work (deleted)"}
 	links["/root/file"] = LinkFile
 	let mut phys = Map[string, string]{}
 	phys["/ws"] = "/ws"

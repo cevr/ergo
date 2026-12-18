@@ -87,7 +87,7 @@ func claimFnOf(s mut store.Store, k Pkg, mem store.FunctionMember) option.Option
 	if mem.Path == store.PathOf(*s) {
 		for f in k.Fns {
 			if f.File == int(mem.File) && dense.Index(f.Decl) == int(mem.Decl) {
-				return option.Some{Value: f}
+				return option.Some{f}
 			}
 		}
 		return option.None
@@ -100,11 +100,11 @@ func claimFnOf(s mut store.Store, k Pkg, mem store.FunctionMember) option.Option
 	for f in d.K.Fns {
 		if f.File == int(mem.File) && dense.Index(f.Decl) == int(mem.Decl) {
 			match port(s, k, d, f.Sig) {
-			case option.Some{Value: sig}:
+			case option.Some{sig}:
 				let mut out = f
 				out.Sig = sig
 				out.fromDep = di
-				return option.Some{Value: out}
+				return option.Some{out}
 			case option.None:
 				return option.None
 			}
@@ -144,7 +144,7 @@ func claimLookup(s mut store.Store, k Pkg, t Typer, xt dense.ID[store.TKey], nam
 	for j in 0..store.FunctionClaimCount(*s) {
 		let g = store.FunctionClaimAt(*s, j)
 		let o = match types.Nominal(*s, g.Role) {
-		case option.Some{Value: ref}:
+		case option.Some{ref}:
 			ref
 		case option.None:
 			continue
@@ -166,7 +166,7 @@ func claimLookup(s mut store.Store, k Pkg, t Typer, xt dense.ID[store.TKey], nam
 		}
 		let mut memberIdx = -1
 		match types.ReadRole(s, k.Ifaces, k.Foreign, k.Roles, g.Role) {
-		case option.Some{Value: role}:
+		case option.Some{role}:
 			for idx, rm in role.Members {
 				if rm.Name == name && idx < g.Members.Len() {
 					memberIdx = idx
@@ -188,7 +188,7 @@ func claimLookup(s mut store.Store, k Pkg, t Typer, xt dense.ID[store.TKey], nam
 		case option.Some:
 		}
 		let fn = match claimFnOf(s, k, mem) {
-		case option.Some{Value: f}:
+		case option.Some{f}:
 			f
 		case option.None:
 			continue
@@ -408,7 +408,7 @@ func definedPreludeDiag(s mut store.Store, k Pkg, t mut Typer, xt dense.ID[store
 	}
 	let ut = typeText(*s, k, *t, u)
 	let xs = nodeText(p, x)
-	option.Some{Value: "\(typeText(*s, k, *t, xt)) has no field or method \(name); the prelude function \(name) is on \(ut) exactly; a defined type reaches it after assignment: let \(raw) \(ut) = \(xs); then \(raw).\(name)(…)"}
+	option.Some{"\(typeText(*s, k, *t, xt)) has no field or method \(name); the prelude function \(name) is on \(ut) exactly; a defined type reaches it after assignment: let \(raw) \(ut) = \(xs); then \(raw).\(name)(…)"}
 }
 
 // firstDiag is a when it is some, else b.
@@ -437,10 +437,10 @@ func unknownMethodDiag(s store.Store, k Pkg, t Typer, xt dense.ID[store.TKey], n
 		if store.ArgOf(s, base) == 0 {
 			return option.None
 		}
-		return option.Some{Value: "\(typeText(s, k, t, xt)) has no field or method \(name)"}
+		return option.Some{"\(typeText(s, k, t, xt)) has no field or method \(name)"}
 	}
 	if bk == store.KSlice || bk == store.KMap || bk == store.KArray || bk == store.KTuple || bk == store.KSig {
-		return option.Some{Value: "\(typeText(s, k, t, xt)) has no field or method \(name)"}
+		return option.Some{"\(typeText(s, k, t, xt)) has no field or method \(name)"}
 	}
 	if bk == store.KNamed || bk == store.KInstance {
 		if bk == store.KInstance {
@@ -455,7 +455,7 @@ func unknownMethodDiag(s store.Store, k Pkg, t Typer, xt dense.ID[store.TKey], n
 		if isOpType(s, k, base) || !isKnownRecord(s, k, base) || ownerHasSameNamed(s, k, base, name) {
 			return option.None
 		}
-		return option.Some{Value: "\(typeText(s, k, t, xt)) has no field or method \(name)"}
+		return option.Some{"\(typeText(s, k, t, xt)) has no field or method \(name)"}
 	}
 	option.None
 }

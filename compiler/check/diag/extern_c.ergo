@@ -39,7 +39,7 @@ func ExternCSignatures(k expr.Pkg) []Diag {
 			}
 			let fd = syntax.FuncDeclOf(p.Tree, d)
 			let isC = match dense.Unpack(fd.Extern) {
-			case option.Some{Value: x}:
+			case option.Some{x}:
 				syntax.ExternIsC(p.Tree, x)
 			case option.None:
 				false
@@ -62,7 +62,7 @@ func externCOpaque(k expr.Pkg, f int, p syntax.Parsed, out mut []Diag) {
 		match syntax.ViewOf(p.Tree, x) {
 		case syntax.CompositeLit as cl:
 			match dense.Unpack(cl.Type) {
-			case option.Some{Value: t}:
+			case option.Some{t}:
 				if externCHandle(k, p, t) {
 					externCAdd(f, p, t, "\(externCText(p, t)) is an opaque C type: it has no fields and no literal; its values are pointers C returns", out)
 				}
@@ -70,7 +70,7 @@ func externCOpaque(k expr.Pkg, f int, p syntax.Parsed, out mut []Diag) {
 			}
 		case syntax.VarSpec as vs:
 			match (dense.Unpack(vs.Type), dense.Unpack(vs.Value)) {
-			case (option.Some{Value: t}, option.None):
+			case (option.Some{t}, option.None):
 				if externCHandle(k, p, t) {
 					externCAdd(f, p, t, "\(externCText(p, t)) is an opaque C type with no zero value: bind the value a C call returns", out)
 				}
@@ -90,7 +90,7 @@ func externCDecl(k expr.Pkg, f int, p syntax.Parsed, fd syntax.FuncDecl, out mut
 	for i in 0..syntax.Len(ps) {
 		let field = syntax.FieldOf(p.Tree, syntax.Item(p.Tree, ps, i))
 		match dense.Unpack(field.Type) {
-		case option.Some{Value: t}:
+		case option.Some{t}:
 			externCType(k, f, p, t, externCParam, out)
 		case option.None:
 		}
@@ -98,12 +98,12 @@ func externCDecl(k expr.Pkg, f int, p syntax.Parsed, fd syntax.FuncDecl, out mut
 	let mut status = false
 	let mut results = []dense.ID[syntax.Node]{}
 	match dense.Unpack(ft.Results) {
-	case option.Some{Value: rs}:
+	case option.Some{rs}:
 		if syntax.KindOf(p.Tree, rs) == syntax.KFieldList {
 			let fs = syntax.FieldListOf(p.Tree, rs).List
 			for i in 0..syntax.Len(fs) {
 				match dense.Unpack(syntax.FieldOf(p.Tree, syntax.Item(p.Tree, fs, i)).Type) {
-				case option.Some{Value: t}:
+				case option.Some{t}:
 					if syntax.KindOf(p.Tree, t) == syntax.KErrorRow {
 						let er = syntax.ErrorRowOf(p.Tree, t)
 						for j in 0..syntax.Len(er.Types) {
@@ -133,7 +133,7 @@ func externCDecl(k expr.Pkg, f int, p syntax.Parsed, fd syntax.FuncDecl, out mut
 	}
 	let mut foreign = false
 	match dense.Unpack(ft.Needs) {
-	case option.Some{Value: n}:
+	case option.Some{n}:
 		if syntax.KindOf(p.Tree, n) == syntax.KNeedsClause {
 			let names = syntax.NeedsClauseOf(p.Tree, n).Names
 			for i in 0..syntax.Len(names) {
@@ -288,14 +288,14 @@ func externCLocal(k expr.Pkg, name string, other string) string {
 				continue
 			}
 			match dense.Unpack(td.Extern) {
-			case option.Some{Value: x}:
+			case option.Some{x}:
 				if syntax.ExternIsC(p.Tree, x) {
 					return ""
 				}
 			case option.None:
 			}
 			return match dense.Unpack(td.Spec) {
-			case option.Some{Value: sp}:
+			case option.Some{sp}:
 				let kind = syntax.KindOf(p.Tree, sp)
 				if strings.Contains(externCText(p, sp), "|") {
 					"a sum type has no C layout: pass its tag and fields, or declare an opaque type"
@@ -323,7 +323,7 @@ func externCImports(p syntax.Parsed, q string) bool {
 // import of p (types.IfaceDecl Extern of a type).
 func externCImportedHandle(k expr.Pkg, p syntax.Parsed, q string, sel string) bool {
 	let path = match authFileImports(p).Get(q) {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		v
 	case option.None:
 		return false

@@ -141,7 +141,7 @@ func internRecStr(st mut dense.Strings, pool mut []string, s string) uint32 {
 func findRecStr(st dense.Strings, s string) option.Option[uint32] {
 	match dense.FindText(st, s) {
 	case option.Some[dense.ID[dense.Str]] as found:
-		option.Some[uint32]{Value: uint32(dense.Index(found.Value))}
+		option.Some[uint32]{uint32(dense.Index(found.Value))}
 	case option.None:
 		option.None
 	}
@@ -273,7 +273,7 @@ func LookupReceipt(t ReceiptTable, kind uint8, target string, spelled string) op
 	case option.Some[uint32] as kid:
 		let ki = int(kid.Value)
 		if ki < t.KeyIndex.Len() && t.KeyIndex[ki] > uint32(0) {
-			return option.Some[uint32]{Value: t.KeyIndex[ki] - uint32(1)}
+			return option.Some[uint32]{t.KeyIndex[ki] - uint32(1)}
 		}
 		option.None
 	case option.None:
@@ -362,7 +362,7 @@ func findLinkSpec(links []LinkSpec, cleanPath string) option.Option[LinkSpec] {
 	let target = filepath.Clean(cleanPath)
 	for lk in links {
 		if filepath.Clean(lk.Path) == target {
-			return option.Some[LinkSpec]{Value: lk}
+			return option.Some[LinkSpec]{lk}
 		}
 	}
 	option.None
@@ -754,5 +754,5 @@ test TestReceiptResolveAndSigningOverMemFS {
 		Exists:     true, IsDir: true, Verified: true, Size: uint64(0), TimestampNS: signed.TimestampNS,
 	})
 	assert ReceiptCount(tbl) == uint32(1)
-	assert LookupReceipt(tbl, ReceiptKindBuild, "pkg/a", "pkg/a") == option.Some[uint32]{Value: uint32(0)}
+	assert LookupReceipt(tbl, ReceiptKindBuild, "pkg/a", "pkg/a") == option.Some[uint32]{uint32(0)}
 }

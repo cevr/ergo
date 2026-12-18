@@ -29,7 +29,7 @@ func RecursiveRecords(k []syntax.Parsed) []Diag {
 				continue
 			}
 			match dense.Unpack(td.Spec) {
-			case option.Some{Value: sp}:
+			case option.Some{sp}:
 				if syntax.KindOf(p.Tree, sp) == syntax.KStructType {
 					let name = syntax.NodeText(p, td.Name)
 					let at = syntax.NodePos(p, td.Name)
@@ -50,7 +50,7 @@ func RecursiveRecords(k []syntax.Parsed) []Diag {
 				match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, j)) {
 				case syntax.Field as fd:
 					match dense.Unpack(fd.Type) {
-					case option.Some{Value: ty}:
+					case option.Some{ty}:
 						valueEdges(p, index, ty, &out)
 					case option.None:
 					}
@@ -131,7 +131,7 @@ func valueEdges(p syntax.Parsed, index Map[string, int], ty dense.ID[syntax.Node
 	match syntax.ViewOf(p.Tree, ty) {
 	case syntax.Name:
 		match index.Get(syntax.NodeText(p, ty)) {
-		case option.Some{Value: j}:
+		case option.Some{j}:
 			*out = (*out).Append(j)
 		case option.None:
 		}

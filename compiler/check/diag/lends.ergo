@@ -48,7 +48,7 @@ func Lends(s store.Store, k expr.Pkg, t expr.Typer, deps Map[string, Map[string,
 			match syntax.ViewOf(p.Tree, x) {
 			case syntax.FuncDecl as fd:
 				let body = match dense.Unpack(fd.Body) {
-				case option.Some{Value: b}:
+				case option.Some{b}:
 					b
 				case option.None:
 					continue
@@ -91,7 +91,7 @@ func lendsEscaping(w capturesWalk, n dense.ID[syntax.Node], out0 []Diag) []Diag 
 	let mut lits = []dense.ID[syntax.Node]{}
 	for use in usesOf(w.cf, n) {
 		match w.capturesEscFrom(use, fr) {
-		case option.Some{Value: lit}:
+		case option.Some{lit}:
 			if indexIn(lits, lit) >= 0 || lendsMoving(w.cf.c, lit) {
 				continue
 			}
@@ -110,7 +110,7 @@ func lendsEscaping(w capturesWalk, n dense.ID[syntax.Node], out0 []Diag) []Diag 
 func lendsMoving(c overlapCtx, lit dense.ID[syntax.Node]) bool {
 	let (par, _) = upSkip(c, lit)
 	match par {
-	case option.Some{Value: up}:
+	case option.Some{up}:
 		match syntax.ViewOf(c.p.Tree, up) {
 		case syntax.CallExpr as call:
 			match syntax.ViewOf(c.p.Tree, call.Fun) {
@@ -139,7 +139,7 @@ func heldParams(c overlapCtx, l dense.ID[syntax.Node], res Map[string, bool], he
 			match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, i)) {
 			case syntax.Field as fd:
 				match dense.Unpack(fd.Type) {
-				case option.Some{Value: t}:
+				case option.Some{t}:
 					if fd.Own >= 0 || fd.Mut >= 0 || syntax.KindOf(p.Tree, t) == syntax.KIdent && isSome(res.Get(syntax.NodeText(p, t))) {
 						continue
 					}
@@ -243,7 +243,7 @@ func resourceParams(p syntax.Parsed, l dense.ID[syntax.Node], res Map[string, bo
 			match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, i)) {
 			case syntax.Field as fd:
 				match dense.Unpack(fd.Type) {
-				case option.Some{Value: t}:
+				case option.Some{t}:
 					if fd.Own < 0 && fd.Mut < 0 && syntax.KindOf(p.Tree, t) == syntax.KIdent && isSome(res.Get(syntax.NodeText(p, t))) {
 						for j in 0..syntax.Len(fd.Names) {
 							out = out.Append(syntax.Item(p.Tree, fd.Names, j))
@@ -277,7 +277,7 @@ func mentions(c overlapCtx, x dense.ID[syntax.Node], n dense.ID[syntax.Node]) bo
 	let d = bind.PNodeOf(c.ps, c.f, n)
 	if syntax.KindOf(c.p.Tree, x) == syntax.KIdent && x != n {
 		match ovDeclOf(c, x) {
-		case option.Some{Value: dd}:
+		case option.Some{dd}:
 			return dd == d
 		case option.None:
 			return false
@@ -304,8 +304,8 @@ func keeperOf(c overlapCtx, st dense.ID[syntax.Node]) option.Option[(dense.ID[sy
 			return option.None
 		}
 		match dense.Unpack(sp.Value) {
-		case option.Some{Value: v}:
-			if isTaskGo(c.p, v) { option.Some{Value: (syntax.Item(c.p.Tree, sp.Names, 0), v)} } else { option.None }
+		case option.Some{v}:
+			if isTaskGo(c.p, v) { option.Some{(syntax.Item(c.p.Tree, sp.Names, 0), v)} } else { option.None }
 		case option.None:
 			option.None
 		}
@@ -327,7 +327,7 @@ func keepersReturned(cf capFile, body dense.ID[syntax.Node], params []dense.ID[s
 	let l = syntax.BlockStmtOf(c.p.Tree, body).List
 	for i in 0..syntax.Len(l) {
 		match keeperOf(c, syntax.Item(c.p.Tree, l, i)) {
-		case option.Some{Value: (t, v)}:
+		case option.Some{(t, v)}:
 			for n in params {
 				if !mentions(c, v, n) {
 					continue
@@ -349,7 +349,7 @@ func keepersReturned(cf capFile, body dense.ID[syntax.Node], params []dense.ID[s
 
 func returned(c overlapCtx, use dense.ID[syntax.Node], body dense.ID[syntax.Node]) bool {
 	match upNode(c, use) {
-	case option.Some{Value: up}:
+	case option.Some{up}:
 		match syntax.ViewOf(c.p.Tree, up) {
 		case syntax.ReturnStmt:
 			true
@@ -392,7 +392,7 @@ func closedWhileLent(cf capFile, b syntax.BlockStmt, res Map[string, bool]) []Di
 	let n = syntax.Len(b.List)
 	for i in 0..n {
 		let (t, v) = match keeperOf(c, syntax.Item(c.p.Tree, b.List, i)) {
-		case option.Some{Value: kv}:
+		case option.Some{kv}:
 			kv
 		case option.None:
 			continue
@@ -401,7 +401,7 @@ func closedWhileLent(cf capFile, b syntax.BlockStmt, res Map[string, bool]) []Di
 		for j in i+1..n {
 			let st = syntax.Item(c.p.Tree, b.List, j)
 			match dotCallOn(c.p, st) {
-			case option.Some{Value: (recv, method, _)}:
+			case option.Some{(recv, method, _)}:
 				let rname = syntax.NodeText(c.p, recv)
 				if rname == tname && (method == "Stop" || method == "Wait") {
 					break
@@ -425,7 +425,7 @@ func dotCallOn(p syntax.Parsed, st dense.ID[syntax.Node]) option.Option[(dense.I
 		case syntax.CallExpr as call:
 			match syntax.ViewOf(p.Tree, call.Fun) {
 			case syntax.SelectorExpr as se:
-				if syntax.KindOf(p.Tree, se.X) == syntax.KIdent { option.Some{Value: (se.X, syntax.NodeText(p, se.Sel), es.X)} } else { option.None }
+				if syntax.KindOf(p.Tree, se.X) == syntax.KIdent { option.Some{(se.X, syntax.NodeText(p, se.Sel), es.X)} } else { option.None }
 			case _:
 				option.None
 			}
@@ -439,7 +439,7 @@ func dotCallOn(p syntax.Parsed, st dense.ID[syntax.Node]) option.Option[(dense.I
 
 func mentionsName(c overlapCtx, v dense.ID[syntax.Node], recv dense.ID[syntax.Node]) bool {
 	match ovDeclOf(c, recv) {
-	case option.Some{Value: d}:
+	case option.Some{d}:
 		let (_, row) = bind.RowOf(c.ps, d)
 		mentions(c, v, syntax.NodeAt(c.p.Tree, row))
 	case option.None:
@@ -449,18 +449,18 @@ func mentionsName(c overlapCtx, v dense.ID[syntax.Node], recv dense.ID[syntax.No
 
 func resourceLocal(c overlapCtx, recv dense.ID[syntax.Node], res Map[string, bool]) bool {
 	match ovDeclOf(c, recv) {
-	case option.Some{Value: d}:
+	case option.Some{d}:
 		match parentNode(c, d) {
-		case option.Some{Value: up}:
+		case option.Some{up}:
 			let (q, ux) = nodeOf(c, up)
 			match syntax.ViewOf(q.Tree, ux) {
 			case syntax.VarSpec as sp:
 				match dense.Unpack(sp.Value) {
-				case option.Some{Value: v}:
+				case option.Some{v}:
 					match syntax.ViewOf(q.Tree, v) {
 					case syntax.CompositeLit as cl:
 						match dense.Unpack(cl.Type) {
-						case option.Some{Value: t}:
+						case option.Some{t}:
 							syntax.KindOf(q.Tree, t) == syntax.KIdent && isSome(res.Get(syntax.NodeText(q, t)))
 						case option.None:
 							false

@@ -36,7 +36,7 @@ func frameOf(t mir.Table, f mir.Func) ([]Home, int) {
 		if v >= f.Params && scalar && writes[v] == 1 && konst[v] >= 0 {
 			homes = homes.Append(Imm{K: f.Code[konst[v]].K, Off: off})
 		} else {
-			homes = homes.Append(Stack{Off: off})
+			homes = homes.Append(Stack{off})
 		}
 	}
 	(homes, roundTo(off, 16))

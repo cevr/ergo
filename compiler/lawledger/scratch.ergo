@@ -51,7 +51,7 @@ func internPoolStr(st mut dense.Strings, pool mut []string, s string) uint32 {
 func findPoolStr(st dense.Strings, s string) option.Option[uint32] {
 	match dense.FindText(st, s) {
 	case option.Some[dense.ID[dense.Str]] as found:
-		option.Some[uint32]{Value: uint32(dense.Index(found.Value))}
+		option.Some[uint32]{uint32(dense.Index(found.Value))}
 	case option.None:
 		option.None
 	}
@@ -154,7 +154,7 @@ func ParseUint64Hex(s string) option.Option[uint64] {
 		v = (v << uint64(4)) | d
 		i = i + 1
 	}
-	option.Some[uint64]{Value: v}
+	option.Some[uint64]{v}
 }
 
 // FormatUint64 formats v in base 10.
@@ -201,7 +201,7 @@ func ParseUint64(s string) option.Option[uint64] {
 		v = v*uint64(10) + d
 		i = i + 1
 	}
-	option.Some[uint64]{Value: v}
+	option.Some[uint64]{v}
 }
 
 // FormatUint32 formats v in base 10.
@@ -216,7 +216,7 @@ func ParseUint32(s string) option.Option[uint32] {
 		if u.Value > uint64(4294967295) {
 			return option.None
 		}
-		option.Some[uint32]{Value: uint32(u.Value)}
+		option.Some[uint32]{uint32(u.Value)}
 	case option.None:
 		option.None
 	}
@@ -258,9 +258,9 @@ test TestScratchHelpers {
 	assert FormatUint64Hex(uint64(0xdeadbeef)) == "deadbeef"
 	assert ParseUint64Hex("0x10") == option.None
 	let maxU64 uint64 = 18446744073709551615
-	assert ParseUint64("18446744073709551615") == option.Some[uint64]{Value: maxU64}
+	assert ParseUint64("18446744073709551615") == option.Some[uint64]{maxU64}
 	assert ParseUint64("18446744073709551616") == option.None
-	assert ParseUint32("4294967295") == option.Some[uint32]{Value: uint32(4294967295)}
+	assert ParseUint32("4294967295") == option.Some[uint32]{uint32(4294967295)}
 	assert ParseUint32("4294967296") == option.None
 	ResetScratch(&sc)
 	assert sc.Strs.Len() == 0

@@ -64,7 +64,7 @@ func ParseGoVersion(goversion string) option.Option[string] {
 	if i == 4 {
 		return option.None
 	}
-	option.Some{Value: s[0:i]}
+	option.Some{s[0:i]}
 }
 
 // FileName computes the relative path inside a binding root for import path.
@@ -128,11 +128,11 @@ func Stale(committed []BindingFile, written []BindingFile) []string {
 		match cMap.Get(p) {
 		case option.None:
 			out = out.Append(p + ": ergo bind go writes it, but it is not committed")
-		case option.Some{Value: cText}:
+		case option.Some{cText}:
 			match wMap.Get(p) {
 			case option.None:
 				out = out.Append(p + ": committed, but ergo bind go no longer writes it")
-			case option.Some{Value: wText}:
+			case option.Some{wText}:
 				if cText != wText {
 					out = out.Append(p + ": differs from what ergo bind go writes, " + FirstDiff(cText, wText))
 				}
@@ -159,7 +159,7 @@ func GenMarkDigest(files []BindingFile) string {
 	let mut buf = strings.NewBuilder()
 	for name in sorted {
 		let text = match byName.Get(name) {
-		case option.Some{Value: t}:
+		case option.Some{t}:
 			t
 		case option.None:
 			""
@@ -186,7 +186,7 @@ func ParseGenMark(text string) option.Option[GenMarker] {
 		}
 		let cut = strings.Cut(trimmed, " ")
 		let (k, v) = match cut {
-		case option.Some{Value: h}:
+		case option.Some{h}:
 			(h.Before, strings.TrimSpace(h.After))
 		case option.None:
 			return option.None
@@ -202,7 +202,7 @@ func ParseGenMark(text string) option.Option[GenMarker] {
 	if kind == "" || gen == "" || digest == "" {
 		return option.None
 	}
-	option.Some{Value: GenMarker{Kind: kind, Generator: gen, Digest: digest}}
+	option.Some{GenMarker{Kind: kind, Generator: gen, Digest: digest}}
 }
 
 func collectDirBindings(root string, relPrefix string, outFiles mut []BindingFile, outRaw mut []BindingFile) fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
@@ -244,7 +244,7 @@ func CheckDirBindings(root string, written []BindingFile) StaleReport fails fs.N
 		if f.Path == GenMarkName {
 			found = true
 			match ParseGenMark(f.Text) {
-			case option.Some{Value: m}:
+			case option.Some{m}:
 				held = m.Kind == "bind" && m.Generator == "ergo bind go" && m.Digest == GenMarkDigest(raw)
 			case option.None:
 				held = false
@@ -275,7 +275,7 @@ law StaleSymmetricMissing(path string, text string) {
 test StaleMemoryFixture {
 	assert FileName("net/url") == "net/url/url.ergo"
 	match ParseGoVersion("go1.27.4\n") {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		assert v == "go1.27"
 	case option.None:
 		assert false

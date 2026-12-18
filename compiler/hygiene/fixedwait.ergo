@@ -139,7 +139,7 @@ func fixedWaitBinds(p syntax.Parsed) Map[string, int64] {
 				continue
 			}
 			match dense.Unpack(vs.Value) {
-			case option.Some{Value: v}:
+			case option.Some{v}:
 				let (dur, ok) = fixedWaitConstDuration(p, v, binds)
 				if ok && dur > 0 {
 					binds[name] = dur
@@ -157,7 +157,7 @@ func fixedWaitDeclWaits(p syntax.Parsed, body dense.Opt[syntax.Node], binds Map[
 	match dense.Unpack(body) {
 	case option.None:
 		[]fixedWait{}
-	case option.Some{Value: b}:
+	case option.Some{b}:
 		let mut out = []fixedWait{}
 		fixedWaitWalk(p, b, binds, lines, kids, &out)
 		out
@@ -283,7 +283,7 @@ func fixedWaitConstDuration(p syntax.Parsed, id0 dense.ID[syntax.Node], binds Ma
 		(0, false)
 	case syntax.Name:
 		match binds.Get(syntax.NodeText(p, id)) {
-		case option.Some{Value: v}:
+		case option.Some{v}:
 			(v, true)
 		case option.None:
 			(0, false)

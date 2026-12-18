@@ -181,7 +181,7 @@ func extractFileImports(src string, starts []uint32) (syntax.Parsed, []rawParsed
 			let isGo = spec.NamePos >= 0 && syntax.TokKind(parsed, spec.NamePos) == syntax.Go
 			let target = readBasicLitPath(parsed, spec.Path)
 			let alias = match dense.Unpack(spec.Name) {
-			case option.Some{Value: nameID}:
+			case option.Some{nameID}:
 				let nm = syntax.NameOf(parsed.Tree, nameID)
 				syntax.TokText(parsed, nm.Tok)
 			case option.None:
@@ -203,7 +203,7 @@ func extractFileImports(src string, starts []uint32) (syntax.Parsed, []rawParsed
 		} else if k == syntax.KFuncDecl {
 			let fd = syntax.FuncDeclOf(parsed.Tree, declID)
 			match dense.Unpack(fd.Extern) {
-			case option.Some{Value: extID}:
+			case option.Some{extID}:
 				let es = syntax.ExternSpecOf(parsed.Tree, extID)
 				externTargets = externTargets.Append(readBasicLitPath(parsed, es.Target))
 			case option.None:
@@ -211,7 +211,7 @@ func extractFileImports(src string, starts []uint32) (syntax.Parsed, []rawParsed
 		} else if k == syntax.KTypeDecl {
 			let td = syntax.TypeDeclOf(parsed.Tree, declID)
 			match dense.Unpack(td.Extern) {
-			case option.Some{Value: extID}:
+			case option.Some{extID}:
 				let es = syntax.ExternSpecOf(parsed.Tree, extID)
 				externTargets = externTargets.Append(readBasicLitPath(parsed, es.Target))
 			case option.None:
@@ -219,7 +219,7 @@ func extractFileImports(src string, starts []uint32) (syntax.Parsed, []rawParsed
 		} else if k == syntax.KVarDecl {
 			let vd = syntax.VarDeclOf(parsed.Tree, declID)
 			match dense.Unpack(vd.Extern) {
-			case option.Some{Value: extID}:
+			case option.Some{extID}:
 				let es = syntax.ExternSpecOf(parsed.Tree, extID)
 				externTargets = externTargets.Append(readBasicLitPath(parsed, es.Target))
 			case option.None:

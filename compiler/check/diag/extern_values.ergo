@@ -151,7 +151,7 @@ law ACallArgumentIsNoCallee(n int) {
 
 func isCallee(c overlapCtx, x dense.ID[syntax.Node]) bool {
 	match upNode(c, x) {
-	case option.Some{Value: up}:
+	case option.Some{up}:
 		match syntax.ViewOf(c.p.Tree, up) {
 		case syntax.CallExpr as call:
 			call.Fun == x
@@ -167,7 +167,7 @@ func isCallee(c overlapCtx, x dense.ID[syntax.Node]) bool {
 
 func wrapped(c overlapCtx, x dense.ID[syntax.Node]) bool {
 	match upNode(c, x) {
-	case option.Some{Value: up}:
+	case option.Some{up}:
 		match syntax.ViewOf(c.p.Tree, up) {
 		case syntax.IndexExpr as ix:
 			ix.X == x

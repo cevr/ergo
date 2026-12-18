@@ -223,7 +223,7 @@ func bareOpCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExp
 	let r = try funcRef(pb, op.Pkg, op.Fn, fullTargs)
 	let d = newLocal(fb, rt)
 	try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: args}, failset, mark)
-	option.Some{Value: d}
+	option.Some{d}
 }
 
 // bareTrailingSrc is a Self-less member law calling a generic bare
@@ -334,6 +334,6 @@ func bareTrailingProg() (option.Option[mir.Program], string) {
 				return (option.None, "verify \(fi): \(errs[0])")
 			}
 		}
-		(option.Some{Value: prog}, "")
+		(option.Some{prog}, "")
 	}
 }

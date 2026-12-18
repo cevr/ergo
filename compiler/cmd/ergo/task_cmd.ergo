@@ -106,7 +106,7 @@ func parseTaskArgs(args []string) taskParse {
 		} else if strings.HasPrefix(a, "-") && a != "-" {
 			let body = if strings.HasPrefix(a, "--") { a[2:a.Len()] } else { a[1:a.Len()] }
 			let (name, val, hasEq) = match strings.Cut(body, "=") {
-			case option.Some{Value: h}:
+			case option.Some{h}:
 				(h.Before, h.After, true)
 			case option.None:
 				(body, "", false)
@@ -203,7 +203,7 @@ func taskDeclsOf(wf driver.WorkFile) []taskDeclFull {
 func taskDeclNamed(decls []taskDeclFull, name string) option.Option[taskDeclFull] {
 	for d in decls {
 		if d.Name == name {
-			return option.Some[taskDeclFull]{Value: d}
+			return option.Some[taskDeclFull]{d}
 		}
 	}
 	option.None
@@ -212,7 +212,7 @@ func taskDeclNamed(decls []taskDeclFull, name string) option.Option[taskDeclFull
 // taskExpandDecl appends d's plan steps (after tasks first, a task once
 // per plan) to out, stage 0's taskPlan over the declared tasks.
 func taskExpandDecl(d taskDeclFull, decls []taskDeclFull, seen mut Map[string, bool], out mut []string) {
-	if (*seen).Get(d.Name) == (option.Some[bool]{Value: true}) {
+	if (*seen).Get(d.Name) == (option.Some[bool]{true}) {
 		return
 	}
 	*seen = (*seen).Put(d.Name, true)
@@ -269,14 +269,14 @@ func taskNodesOf(wf driver.WorkFile, names []string) ([]task.Node, string) {
 	}
 	let mut nodes = []task.Node{}
 	for g in wf.Gens {
-		if names.Len() > 0 && want.Get(g.Name) != (option.Some[bool]{Value: true}) {
+		if names.Len() > 0 && want.Get(g.Name) != (option.Some[bool]{true}) {
 			continue
 		}
 		want = want.Put(g.Name, false)
 		nodes = nodes.Append(task.Node{Name: g.Name, Argv: g.Command, Reads: g.Reads, Writes: []string{}, Vouched: true})
 	}
 	for n in names {
-		if want.Get(n) == (option.Some[bool]{Value: true}) {
+		if want.Get(n) == (option.Some[bool]{true}) {
 			return (nodes, "no gen line names " + n)
 		}
 	}
@@ -435,7 +435,7 @@ func taskReadGitBase(root string, base string) (taskGitBase, string) needs exec.
 		let mut mark = "f"
 		for p != "." {
 			let entry = filepath.Dir(p) + "\x00" + mark + filepath.Base(p)
-			if seen.Get(entry) == (option.Some[bool]{Value: true}) {
+			if seen.Get(entry) == (option.Some[bool]{true}) {
 				break
 			}
 			seen = seen.Put(entry, true)
@@ -478,7 +478,7 @@ func taskBaseListing(root string, dir string, gb taskGitBase) string needs fs.Fi
 	}
 	for name in now {
 		let p = filepath.Join([]string{dir, name})
-		if have.Get(name) == (option.Some[bool]{Value: true}) || gb.ChangedPaths.Get(p) == (option.Some[bool]{Value: true}) || gb.Under.Get(p) == (option.Some[bool]{Value: true}) {
+		if have.Get(name) == (option.Some[bool]{true}) || gb.ChangedPaths.Get(p) == (option.Some[bool]{true}) || gb.Under.Get(p) == (option.Some[bool]{true}) {
 			continue
 		}
 		let st = fs.Files.Stat(filepath.Join([]string{root, p})) catch {
@@ -711,8 +711,8 @@ func taskParseReads(text string) (string, Map[string, []string]) {
 		let words = taskReadWords(line)
 		if words.Len() >= 3 && words[0] == "reads" {
 			let name = words[1]
-			let isTask = taskNames.Get(name) == (option.Some[bool]{Value: true})
-			let isGen = genNames.Get(name) == (option.Some[bool]{Value: true})
+			let isTask = taskNames.Get(name) == (option.Some[bool]{true})
+			let isGen = genNames.Get(name) == (option.Some[bool]{true})
 			if isTask && !isGen {
 				let mut paths = []string{}
 				match reads.Get(name) {
@@ -736,7 +736,7 @@ func taskParseReads(text string) (string, Map[string, []string]) {
 func taskRunFind(wf driver.WorkFile, name string) option.Option[driver.TaskDecl] {
 	for t in wf.Tasks {
 		if t.Name == name {
-			return option.Some[driver.TaskDecl]{Value: t}
+			return option.Some[driver.TaskDecl]{t}
 		}
 	}
 	option.None
@@ -1249,7 +1249,7 @@ func RunTask(args []string, workDir string, environ []string, tooling Tooling) i
 			}
 		}
 		let base = task.Base{
-			Changed: func(p string) bool { gb.ChangedPaths.Get(p) == (option.Some[bool]{Value: true}) },
+			Changed: func(p string) bool { gb.ChangedPaths.Get(p) == (option.Some[bool]{true}) },
 			Listing: func(d string) string {
 				match baseListings.Get(d) {
 				case option.Some[string] as s:
@@ -1328,7 +1328,7 @@ law TaskListNamesEachTaskOnce(n uint8, changed uint8) {
 	}
 	let rec = io.NewRecorder()
 	let code = with context {
-		exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
+		exec.Runner: exec.Script{Map[string, exec.Result]{}},
 		fs.Files:    mem,
 		fs.Writes:   mem,
 		io.Stdout:   rec,
@@ -1356,7 +1356,7 @@ law TaskListNamesEachTaskOnce(n uint8, changed uint8) {
 	results = results.Put(exec.Key(exec.New("git", []string{"ls-tree", "-r", "-z", "--name-only", "--full-tree", "HEAD"})), exec.Result{Status: 0, Stdout: tree, Stderr: ""})
 	let recA = io.NewRecorder()
 	let codeA = with context {
-		exec.Runner: exec.Script{Results: results},
+		exec.Runner: exec.Script{results},
 		fs.Files:    mem,
 		fs.Writes:   mem,
 		io.Stdout:   recA,
@@ -1369,7 +1369,7 @@ law TaskListNamesEachTaskOnce(n uint8, changed uint8) {
 
 	let recS = io.NewRecorder()
 	let codeS = with context {
-		exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
+		exec.Runner: exec.Script{Map[string, exec.Result]{}},
 		fs.Files:    mem,
 		fs.Writes:   mem,
 		io.Stdout:   recS,
@@ -1382,7 +1382,7 @@ law TaskListNamesEachTaskOnce(n uint8, changed uint8) {
 
 	let recU = io.NewRecorder()
 	let codeU = with context {
-		exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
+		exec.Runner: exec.Script{Map[string, exec.Result]{}},
 		fs.Files:    mem,
 		fs.Writes:   mem,
 		io.Stdout:   recU,
@@ -1407,7 +1407,7 @@ func taskRunIsLawTask(c exec.Command) bool {
 
 func Run(r taskRunCountingRunner, c exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
 	if !taskRunIsLawTask(c) {
-		return exec.NotFound{Name: c.Name}
+		return exec.NotFound{c.Name}
 	}
 	r.Runs.Update(func(n int) int { n + 1 })
 	exec.Result{Status: 0, Stdout: "ran\n", Stderr: ""}
@@ -1415,7 +1415,7 @@ func Run(r taskRunCountingRunner, c exec.Command) exec.Result fails exec.NotFoun
 
 func Start(r taskRunCountingRunner, c exec.Command, s exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed {
 	if !taskRunIsLawTask(c) {
-		return exec.NotFound{Name: c.Name}
+		return exec.NotFound{c.Name}
 	}
 	r.Runs.Update(func(n int) int { n + 1 })
 	exec.Ended(exec.Result{Status: 0, Stdout: "ran\n", Stderr: ""}, s)
@@ -1460,7 +1460,7 @@ law ATaskRunsOnceForUnchangedInputs(edits []bool) {
 		return false
 	}
 	let runs = sync.NewRef[int](0)
-	let runner = taskRunCountingRunner{Runs: runs}
+	let runner = taskRunCountingRunner{runs}
 	let tooling = Tooling{..MemoryTooling("task:law"), Cache: "/cache"}
 	let drawn = if edits.Len() > 1 { edits[0:1] } else { edits }
 	let mut expected = 1
@@ -1500,7 +1500,7 @@ func taskGenLawIsGen(c exec.Command) bool {
 
 func Run(r taskGenLawRunner, c exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
 	if !taskGenLawIsGen(c) {
-		return exec.NotFound{Name: c.Name}
+		return exec.NotFound{c.Name}
 	}
 	let path = filepath.Join([]string{c.Dir, "out.txt"})
 	r.Mem.WriteFile(path, r.Output) catch {
@@ -1517,9 +1517,9 @@ func Run(r taskGenLawRunner, c exec.Command) exec.Result fails exec.NotFound | e
 func Start(r taskGenLawRunner, c exec.Command, s exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed {
 	let res = r.Run(c) catch {
 	case exec.NotFound as nf:
-		return exec.NotFound{Name: nf.Name}
+		return exec.NotFound{nf.Name}
 	case exec.Denied as dn:
-		return exec.Denied{Name: dn.Name}
+		return exec.Denied{dn.Name}
 	case exec.Failed as ff:
 		return exec.Failed{Name: ff.Name, Reason: ff.Reason}
 	}
@@ -1608,7 +1608,7 @@ func taskGenNamesTarget(c exec.Command) string {
 func Run(r taskGenNamesRunner, c exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
 	let target = taskGenNamesTarget(c)
 	if target == "" {
-		return exec.NotFound{Name: c.Name}
+		return exec.NotFound{c.Name}
 	}
 	let text = if target == "a.out" { r.OutA } else { r.OutB }
 	let path = filepath.Join([]string{c.Dir, target})
@@ -1626,9 +1626,9 @@ func Run(r taskGenNamesRunner, c exec.Command) exec.Result fails exec.NotFound |
 func Start(r taskGenNamesRunner, c exec.Command, s exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed {
 	let res = r.Run(c) catch {
 	case exec.NotFound as nf:
-		return exec.NotFound{Name: nf.Name}
+		return exec.NotFound{nf.Name}
 	case exec.Denied as dn:
-		return exec.Denied{Name: dn.Name}
+		return exec.Denied{dn.Name}
 	case exec.Failed as ff:
 		return exec.Failed{Name: ff.Name, Reason: ff.Reason}
 	}
@@ -1729,12 +1729,12 @@ func taskRunsLawIsStep(c exec.Command) bool {
 }
 
 func taskRunsLawFails(r taskRunsLawRunner, name string) bool {
-	r.Failed.Get(name) == (option.Some[bool]{Value: true})
+	r.Failed.Get(name) == (option.Some[bool]{true})
 }
 
 func Run(r taskRunsLawRunner, c exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
 	if !taskRunsLawIsStep(c) {
-		return exec.NotFound{Name: c.Name}
+		return exec.NotFound{c.Name}
 	}
 	let name = c.Args[0]
 	r.Ran.Update(func(xs []string) []string { xs.Append(name) })
@@ -1747,9 +1747,9 @@ func Run(r taskRunsLawRunner, c exec.Command) exec.Result fails exec.NotFound | 
 func Start(r taskRunsLawRunner, c exec.Command, s exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed {
 	let res = r.Run(c) catch {
 	case exec.NotFound as nf:
-		return exec.NotFound{Name: nf.Name}
+		return exec.NotFound{nf.Name}
 	case exec.Denied as dn:
-		return exec.Denied{Name: dn.Name}
+		return exec.Denied{dn.Name}
 	case exec.Failed as ff:
 		return exec.Failed{Name: ff.Name, Reason: ff.Reason}
 	}
@@ -1862,7 +1862,7 @@ law TaskRunsStepsInOrderAndNamesEachFailure(n uint8, failedMask uint8) {
 		match deps.Get(name) {
 		case option.Some[[]string] as ds:
 			for d in ds.Value {
-				if blocked.Get(d) == (option.Some[bool]{Value: true}) || scripted.Get(d) == (option.Some[bool]{Value: true}) {
+				if blocked.Get(d) == (option.Some[bool]{true}) || scripted.Get(d) == (option.Some[bool]{true}) {
 					wait = true
 				}
 			}
@@ -1872,7 +1872,7 @@ law TaskRunsStepsInOrderAndNamesEachFailure(n uint8, failedMask uint8) {
 			blocked = blocked.Put(name, true)
 		} else {
 			expected = expected.Append(name)
-			if scripted.Get(name) == (option.Some[bool]{Value: true}) {
+			if scripted.Get(name) == (option.Some[bool]{true}) {
 				anyFailed = true
 			}
 		}
@@ -1881,7 +1881,7 @@ law TaskRunsStepsInOrderAndNamesEachFailure(n uint8, failedMask uint8) {
 	ok = ok && (code == 1) == anyFailed
 	for i in 0..m {
 		let name = "t\(i)"
-		let named = blocked.Get(name) == (option.Some[bool]{Value: true}) || scripted.Get(name) == (option.Some[bool]{Value: true})
+		let named = blocked.Get(name) == (option.Some[bool]{true}) || scripted.Get(name) == (option.Some[bool]{true})
 		let count = taskRunsLawCountPrefix(out, "FAIL tool "+name+" .")
 		ok = ok && (if named { count == 1 } else { count == 0 })
 	}

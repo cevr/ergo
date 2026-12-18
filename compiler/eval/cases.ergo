@@ -205,7 +205,7 @@ func StreamEndReplay(r mut GenStream) {
 // StreamLookupBuilt returns a world-cached built value for key if present.
 func StreamLookupBuilt(r GenStream, key string) (Val, bool) {
 	match r.WorldKeys.Get(key) {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		if int(idx) < r.WorldVals.Len() {
 			return (r.WorldVals[int(idx)], true)
 		}
@@ -1778,7 +1778,7 @@ func rankOf(tp TypePool, tid uint32, cur Map[uint32, int], open Map[uint32, bool
 	}
 	if open.Get(tid) != option.None {
 		match cur.Get(tid) {
-		case option.Some{Value: k}:
+		case option.Some{k}:
 			return k
 		case option.None:
 			return judgeRankInfinite
@@ -1859,7 +1859,7 @@ func variantRank(prog Program, tid uint32) int {
 		for id in order {
 			let k = openRankOf(tp, id, cur, open)
 			let old = match cur.Get(id) {
-			case option.Some{Value: v}:
+			case option.Some{v}:
 				v
 			case option.None:
 				judgeRankInfinite
@@ -2028,7 +2028,7 @@ func ctorFnSignatureOk(prog Program, fn FnMeta) bool {
 	}
 	let fd = syntax.FuncDeclOf(p.Tree, dc)
 	match dense.Unpack(fd.TypeParams) {
-	case option.Some{Value: tpn}:
+	case option.Some{tpn}:
 		if syntax.KindOf(p.Tree, tpn) == syntax.KFieldList && syntax.Len(syntax.FieldListOf(p.Tree, tpn).List) > 0 {
 			return false
 		}
@@ -2039,7 +2039,7 @@ func ctorFnSignatureOk(prog Program, fn FnMeta) bool {
 	}
 	let ft = syntax.FuncTypeOf(p.Tree, fd.Type)
 	match dense.Unpack(ft.Needs) {
-	case option.Some{Value: nc}:
+	case option.Some{nc}:
 		if syntax.KindOf(p.Tree, nc) == syntax.KNeedsClause && syntax.Len(syntax.NeedsClauseOf(p.Tree, nc).Names) > 0 {
 			return false
 		}
@@ -2063,7 +2063,7 @@ func ctorCandidateFn(prog Program, tid uint32) (uint32, bool) {
 	let pkg = prog.Types.Pkg[int(tid)]
 	let key = "\(pkg):\(ctorFnName(name))"
 	match prog.FnByKey.Get(key) {
-	case option.Some{Value: fnIdx}:
+	case option.Some{fnIdx}:
 		let fm = prog.Fns[int(fnIdx)]
 		if fm.Kind != FnKindFunc || fm.IsMethod || fm.IsNative || fm.ReturnType != tid || fm.FailsType != TypeVoid {
 			return (uint32(0), false)

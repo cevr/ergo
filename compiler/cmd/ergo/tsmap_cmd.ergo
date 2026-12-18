@@ -188,7 +188,7 @@ func tsmapPackage(dep expr.Dep, local int) tsproj.Package fails tsmapRefusal {
 			match syntax.ViewOf(p.Tree, d) {
 			case syntax.TypeDecl as td:
 				if bind.Aliased(p, d) {
-					fail tsmapRefusal{Message: "the type alias " + syntax.NodeText(p, td.Name)}
+					fail tsmapRefusal{"the type alias " + syntax.NodeText(p, td.Name)}
 				}
 				b.tsmapDeclare(fi, td.Name)
 				for v in tsmapInlineVariants(p, td.Spec) {
@@ -226,14 +226,14 @@ func tsmapRefuseUncarried(b mut tsmapBuild) fails tsmapRefusal {
 			case syntax.FuncDecl as fd:
 				let name = syntax.NodeText(p, fd.Name)
 				if name == "WireForm" {
-					fail tsmapRefusal{Message: "the WireForm declaration"}
+					fail tsmapRefusal{"the WireForm declaration"}
 				}
 				if name == "Wire" {
-					fail tsmapRefusal{Message: "the by-name Wire pair"}
+					fail tsmapRefusal{"the by-name Wire pair"}
 				}
 			case syntax.VarDecl as vd:
 				if http && tsmapExportsALet(p, vd.Spec) {
-					fail tsmapRefusal{Message: "an HTTP table (an exported let of a package importing http)"}
+					fail tsmapRefusal{"an HTTP table (an exported let of a package importing http)"}
 				}
 			case _:
 			}
@@ -262,7 +262,7 @@ func tsmapExportsALet(p syntax.Parsed, spec dense.ID[syntax.Node]) bool {
 func tsmapInlineVariants(p syntax.Parsed, spec dense.Opt[syntax.Node]) []dense.ID[syntax.Node] {
 	let mut out = []dense.ID[syntax.Node]{}
 	match dense.Unpack(spec) {
-	case option.Some{Value: sp}:
+	case option.Some{sp}:
 		match syntax.ViewOf(p.Tree, sp) {
 		case syntax.InterfaceType as it:
 			for j in 0..syntax.Len(it.Members) {
@@ -335,7 +335,7 @@ func tsmapFill(b mut tsmapBuild, fi int, td syntax.TypeDecl) fails tsmapRefusal 
 	b.pool[idx].Doc = tsmapDocOf(p, td.Doc)
 	b.pool[idx].Refined = option.IsSome(dense.Unpack(td.Where))
 	match dense.Unpack(td.TypeParams) {
-	case option.Some{Value: tp}:
+	case option.Some{tp}:
 		// A generic declaration is reached only through its instances,
 		// which the builder refuses; Project refuses a generic contract.
 		b.pool[idx].TParams = tsmapParamCount(p, tp)
@@ -350,7 +350,7 @@ func tsmapFill(b mut tsmapBuild, fi int, td syntax.TypeDecl) fails tsmapRefusal 
 	case option.None:
 	}
 	match dense.Unpack(td.Spec) {
-	case option.Some{Value: sp}:
+	case option.Some{sp}:
 		match syntax.ViewOf(p.Tree, sp) {
 		case syntax.StructType as st:
 			let u = try b.tsmapRecord(fi, st.Fields)
@@ -407,14 +407,14 @@ func tsmapParamCount(p syntax.Parsed, tp dense.ID[syntax.Node]) int {
 // interface body with a member that is a function signature.
 func tsmapIsOperationType(p syntax.Parsed, spec dense.Opt[syntax.Node]) bool {
 	match dense.Unpack(spec) {
-	case option.Some{Value: sp}:
+	case option.Some{sp}:
 		match syntax.ViewOf(p.Tree, sp) {
 		case syntax.InterfaceType as it:
 			for j in 0..syntax.Len(it.Members) {
 				match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, it.Members, j)) {
 				case syntax.Field as f:
 					match dense.Unpack(f.Type) {
-					case option.Some{Value: ft}:
+					case option.Some{ft}:
 						if syntax.KindOf(p.Tree, ft) == syntax.KFuncType {
 							return true
 						}
@@ -463,19 +463,19 @@ func tsmapRecord(b mut tsmapBuild, fi int, l dense.ID[syntax.Node]) int fails ts
 			match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, i)) {
 			case syntax.Field as f:
 				if syntax.Len(f.Names) == 0 {
-					fail tsmapRefusal{Message: "an included field"}
+					fail tsmapRefusal{"an included field"}
 				}
 				let ty = match dense.Unpack(f.Type) {
-				case option.Some{Value: x}:
+				case option.Some{x}:
 					try b.tsmapResolve(p, x)
 				case option.None:
-					fail tsmapRefusal{Message: "a field without a type"}
+					fail tsmapRefusal{"a field without a type"}
 				}
 				let key = match dense.Unpack(f.Key) {
-				case option.Some{Value: k}:
+				case option.Some{k}:
 					strconv.Unquote(syntax.NodeText(p, k)) catch {
 					case strconv.Malformed:
-						fail tsmapRefusal{Message: "the wire key " + syntax.NodeText(p, k)}
+						fail tsmapRefusal{"the wire key " + syntax.NodeText(p, k)}
 					}
 				case option.None:
 					""
@@ -507,7 +507,7 @@ func tsmapUnion(b mut tsmapBuild, fi int, it syntax.InterfaceType) int fails tsm
 			b.pool[v].HasUnder = true
 			variants = variants.Append(v)
 		case syntax.Field:
-			fail tsmapRefusal{Message: "a union member that is not a variant"}
+			fail tsmapRefusal{"a union member that is not a variant"}
 		case _:
 			variants = variants.Append(try b.tsmapResolve(p, m))
 		}
@@ -527,7 +527,7 @@ func tsmapOperations(b mut tsmapBuild, p syntax.Parsed, it syntax.InterfaceType)
 		match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, it.Members, j)) {
 		case syntax.Field as f:
 			match dense.Unpack(f.Type) {
-			case option.Some{Value: ftNode}:
+			case option.Some{ftNode}:
 				match syntax.ViewOf(p.Tree, ftNode) {
 				case syntax.FuncType as ft:
 					if syntax.Len(f.Names) != 1 {
@@ -557,10 +557,10 @@ func tsmapMethod(b mut tsmapBuild, p syntax.Parsed, name string, ft syntax.FuncT
 			match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, i)) {
 			case syntax.Field as f:
 				let ty = match dense.Unpack(f.Type) {
-				case option.Some{Value: x}:
+				case option.Some{x}:
 					try b.tsmapResolve(p, x)
 				case option.None:
-					fail tsmapRefusal{Message: "a parameter without a type"}
+					fail tsmapRefusal{"a parameter without a type"}
 				}
 				if syntax.Len(f.Names) == 0 {
 					params = params.Append(tsproj.Param{Name: "", Type: ty})
@@ -576,14 +576,14 @@ func tsmapMethod(b mut tsmapBuild, p syntax.Parsed, name string, ft syntax.FuncT
 	let mut result = -1
 	let mut failures = []int{}
 	match dense.Unpack(ft.Results) {
-	case option.Some{Value: rs}:
+	case option.Some{rs}:
 		match syntax.ViewOf(p.Tree, rs) {
 		case syntax.FieldList as fl:
 			for i in 0..syntax.Len(fl.List) {
 				match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, i)) {
 				case syntax.Field as f:
 					match dense.Unpack(f.Type) {
-					case option.Some{Value: x}:
+					case option.Some{x}:
 						match syntax.ViewOf(p.Tree, x) {
 						case syntax.ErrorRow as er:
 							for k in 0..syntax.Len(er.Types) {
@@ -625,7 +625,7 @@ func tsmapEntry(b mut tsmapBuild, t dense.ID[store.TKey]) int fails tsmapRefusal
 	if k == store.KNamed {
 		let at = b.tsmapNamedAt(store.TypeNameText(b.s, store.ArgOf(b.s, t)))
 		if at < 0 {
-			fail tsmapRefusal{Message: "the type " + text + ", declared outside the package,"}
+			fail tsmapRefusal{"the type " + text + ", declared outside the package,"}
 		}
 		b.byKey = b.byKey.Put(id, at)
 		return at
@@ -655,7 +655,7 @@ func tsmapEntry(b mut tsmapBuild, t dense.ID[store.TKey]) int fails tsmapRefusal
 		// Project's unsupported wire shape, named as Go names the type.
 		e.Name = text
 	} else {
-		fail tsmapRefusal{Message: "the type " + text}
+		fail tsmapRefusal{"the type " + text}
 	}
 	let at = b.tsmapAdd(e)
 	b.byKey = b.byKey.Put(id, at)

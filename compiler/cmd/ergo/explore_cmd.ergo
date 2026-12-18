@@ -171,14 +171,14 @@ func exploreCmdSearch(opts TestOptions, source string, pkgPath string, loaded lo
 			return 1
 		}
 		if mode == "dfs" {
-			let rep = exploreDfsSearch(preempt, budget, false, exploreDfsCase{c: c})
+			let rep = exploreDfsSearch(preempt, budget, false, exploreDfsCase{c})
 			runs = runs + rep.Schedules
 			points = points + rep.Points
 			depth = if rep.Depth > depth { rep.Depth } else { depth }
 			blocked = blocked + rep.SleepBlocked
 			proved = proved && rep.Proved
 			if rep.Found {
-				let f = explorePctMinimize(exploreDfsCase{c: c}, rep.Failure)
+				let f = explorePctMinimize(exploreDfsCase{c}, rep.Failure)
 				let why = if f.Refused { "refused: " + f.Msg } else { f.Msg }
 				exploreCmdFailed(mode, name, why, "\(runs) schedules, \(points) points, depth \(depth), \(blocked) sleep-set blocked", f.Schedule, source)
 				return 1
@@ -186,12 +186,12 @@ func exploreCmdSearch(opts TestOptions, source string, pkgPath string, loaded lo
 			continue
 		}
 		if mode == "pct" {
-			let rep = explorePctSample(exploreDfsCase{c: c}, seed, budget, bug)
+			let rep = explorePctSample(exploreDfsCase{c}, seed, budget, bug)
 			runs = runs + rep.Schedules
 			points = points + rep.Points
 			depth = if rep.Depth > depth { rep.Depth } else { depth }
 			if rep.Found {
-				let f = explorePctMinimize(exploreDfsCase{c: c}, rep.Failure)
+				let f = explorePctMinimize(exploreDfsCase{c}, rep.Failure)
 				let why = if f.Refused { "refused: " + f.Msg } else { f.Msg }
 				exploreCmdFailed(mode, name, why, "\(runs) schedules, \(points) points, depth \(depth)", f.Schedule, source)
 				return 1
@@ -223,7 +223,7 @@ func exploreCmdSearch(opts TestOptions, source string, pkgPath string, loaded lo
 				// (explore_pct.ergo), when its replay fails the same way.
 				let mut picks = r.Picks
 				if mode != "replay" && r.Diverged == "" {
-					let f = explorePctMinimize(exploreDfsCase{c: c}, exploreDfsCase{c: c}.Run(r.Picks))
+					let f = explorePctMinimize(exploreDfsCase{c}, exploreDfsCase{c}.Run(r.Picks))
 					picks = if f.Failed && f.Diverged == "" && f.Msg == r.Msg { f.Schedule } else { picks }
 				}
 				exploreCmdFailed(mode, name, r.Msg, counters, picks, source)
@@ -468,7 +468,7 @@ func Race(l exploreCmdStdLab, args []string) (int, string) {
 }
 
 // newExploreCmdStdLab is the one exploreCmdStdLab, on the real std's folder.
-func newExploreCmdStdLab() exploreCmdStdLab needs os.TestAmbient { exploreCmdStdLab{std: fs.NewTestStd()} }
+func newExploreCmdStdLab() exploreCmdStdLab needs os.TestAmbient { exploreCmdStdLab{fs.NewTestStd()} }
 
 // exploreCmdOnStd runs exploreCmdLab's law on the real std, read only.
 let exploreCmdOnStd = context needs os.TestAmbient {

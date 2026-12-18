@@ -79,7 +79,7 @@ type Resolution = NotUse{} | Outside{} | Declared{At dense.ID[store.PNode]} | Im
 func ResolutionOf(u Uses, ps Parents, n dense.ID[store.PNode]) Resolution {
 	let x = dense.SideOf(u.ext, n)
 	if x != noXRef {
-		return Imported{Ref: x}
+		return Imported{x}
 	}
 	let w = int(dense.SideOf(u.at, n))
 	if w == notUse {
@@ -88,7 +88,7 @@ func ResolutionOf(u Uses, ps Parents, n dense.ID[store.PNode]) Resolution {
 	if w == outside {
 		return Outside
 	}
-	Declared{At: dense.IDAt(ps.ids, w-2)}
+	Declared{dense.IDAt(ps.ids, w-2)}
 }
 
 // nm is a name as a body task sees it: an id of the package's names
@@ -201,7 +201,7 @@ func CallsSites(files []File) Map[string, string] {
 // the site table names at it, else its own text.
 func siteText(b binder, id dense.ID[syntax.Node]) string {
 	match b.sites.Get("\(b.file):\(syntax.NodePos(b.p, id))") {
-	case option.Some{Value: site}:
+	case option.Some{site}:
 		site
 	case option.None:
 		text(b.p, id)
@@ -243,7 +243,7 @@ func pnode(b binder, id dense.ID[syntax.Node]) dense.ID[store.PNode] { PNodeOf(b
 // interns into its overlay only (C0/plan.md §3.2).
 func nameID(b mut binder, text string) nm {
 	match store.FindName(b.s, text) {
-	case option.Some{Value: n}:
+	case option.Some{n}:
 		for !dense.In(b.inner, n) {
 			dense.Push(&b.inner, uint32(0))
 		}
@@ -287,7 +287,7 @@ law OverlayTextsAreRecordedAndTagged() {
 			match DefOf(u, at) {
 			case Local:
 				match LocalName(u, at) {
-				case option.Some{Value: n}:
+				case option.Some{n}:
 					ok = ok && store.Text(s2, n) == "zzq"
 				case option.None:
 					ok = false
@@ -319,7 +319,7 @@ func kindOf(b binder, n nm) int {
 		return 0
 	}
 	match store.ScopeOf(b.s, n.id) {
-	case option.Some{Value: d}:
+	case option.Some{d}:
 		int(store.DeclOf(b.s, d).Kind)
 	case option.None:
 		0
@@ -357,7 +357,7 @@ func resolveText(b mut binder, t string) uint32 {
 		return uint32(outside)
 	}
 	match store.ScopeOf(b.s, n.id) {
-	case option.Some{Value: d}:
+	case option.Some{d}:
 		let row = store.DeclOf(b.s, d)
 		if int(row.Kind) == 8 {
 			return uint32(outside)
@@ -464,7 +464,7 @@ func typed(b mut binder, x dense.ID[syntax.Node]) {
 
 func typedOpt(b mut binder, o dense.Opt[syntax.Node]) {
 	match dense.Unpack(o) {
-	case option.Some{Value: x}:
+	case option.Some{x}:
 		typed(b, x)
 	case option.None:
 	}
@@ -488,7 +488,7 @@ func importSelector(b mut binder, n nm, pkg string, sel dense.ID[syntax.Node]) {
 		return
 	}
 	match depDecl(b.deps, imp, t) {
-	case option.Some{Value: d}:
+	case option.Some{d}:
 		b.body.ext = b.body.ext.Append(extUse{at: pnode(*b, sel), ref: store.XRef{Import: uint32(imp), Decl: uint32(dense.Index(d))}})
 	case option.None:
 		b.body.missing = b.body.missing.Append(missed)
@@ -529,7 +529,7 @@ law FileImportsResolveAndMissMembers() {
 func depDecl(deps []store.Frozen, imp int, t string) option.Option[dense.ID[store.Decl]] {
 	let dep = store.Of(deps[imp-1])
 	match store.FindName(dep, t) {
-	case option.Some{Value: dn}:
+	case option.Some{dn}:
 		store.ScopeOf(dep, dn)
 	case option.None:
 		option.None
@@ -1027,14 +1027,14 @@ law JoinRemapsOverlayNamesInBodyOrder() {
 	let mut id1 = -1
 	let mut id2 = -1
 	match LocalName(u, at1) {
-	case option.Some{Value: n}:
+	case option.Some{n}:
 		id1 = dense.Index(n)
 		ok = ok && store.Text(s, n) == "alpha"
 	case option.None:
 		ok = false
 	}
 	match LocalName(u, at2) {
-	case option.Some{Value: n}:
+	case option.Some{n}:
 		id2 = dense.Index(n)
 		ok = ok && store.Text(s, n) == "beta"
 	case option.None:
@@ -1120,7 +1120,7 @@ func each(b mut binder, l syntax.List) {
 // opt walks o, if present.
 func opt(b mut binder, o dense.Opt[syntax.Node]) {
 	match dense.Unpack(o) {
-	case option.Some{Value: x}:
+	case option.Some{x}:
 		walk(b, x)
 	case option.None:
 	}
@@ -1262,7 +1262,7 @@ func resolvesToNth(u Uses, ps Parents, p syntax.Parsed, name string, useNth int,
 // their types (a parameter's type cannot name a later parameter).
 func params(b mut binder, o dense.Opt[syntax.Node]) {
 	match dense.Unpack(o) {
-	case option.Some{Value: x}:
+	case option.Some{x}:
 		if syntax.KindOf(b.p.Tree, x) == syntax.KFieldList {
 			// A field list's children are its fields.
 			let n = dense.Index(pnode(*b, x))
@@ -1435,7 +1435,7 @@ func walk(b mut binder, x dense.ID[syntax.Node]) {
 		signature(b, d.Type)
 		opt(b, d.Implements)
 		match dense.Unpack(d.Body) {
-		case option.Some{Value: body}:
+		case option.Some{body}:
 			// The body block's statements are in the function's scope.
 			if syntax.KindOf(b.p.Tree, body) == syntax.KBlockStmt {
 				children(b, body)
@@ -1465,7 +1465,7 @@ func walk(b mut binder, x dense.ID[syntax.Node]) {
 			}
 		}
 		match dense.Unpack(v.Pattern) {
-		case option.Some{Value: pat}:
+		case option.Some{pat}:
 			if b.depth > 0 {
 				pattern(b, pat, true)
 			} else {
@@ -1480,7 +1480,7 @@ func walk(b mut binder, x dense.ID[syntax.Node]) {
 		walk(b, e.X)
 		let m = mark(*b)
 		match dense.Unpack(e.Key) {
-		case option.Some{Value: key}:
+		case option.Some{key}:
 			pattern(b, key, true)
 		case option.None:
 		}
@@ -1530,7 +1530,7 @@ func walk(b mut binder, x dense.ID[syntax.Node]) {
 		typedOpt(b, e.Type)
 		opt(b, e.Base)
 		let isMap = match dense.Unpack(e.Type) {
-		case option.Some{Value: t}:
+		case option.Some{t}:
 			// Map[K, V] is a map literal only while Map is the prelude's: a
 			// package type named Map hides it, and its literal is a record's,
 			// whose keys are field names (Stage 0 prelude_type_shadow_test.go).
@@ -1565,7 +1565,7 @@ func walk(b mut binder, x dense.ID[syntax.Node]) {
 		params(b, d.TypeParams)
 		opt(b, d.Spec)
 		match dense.Unpack(d.Derive) {
-		case option.Some{Value: dv}:
+		case option.Some{dv}:
 			qualifiers(b, dv)
 		case option.None:
 		}
@@ -1602,7 +1602,7 @@ func walk(b mut binder, x dense.ID[syntax.Node]) {
 				use(b, h.Name)
 			case syntax.Field as f:
 				match dense.Unpack(f.Type) {
-				case option.Some{Value: t}:
+				case option.Some{t}:
 					match syntax.ViewOf(b.p.Tree, t) {
 					case syntax.FuncType as ft:
 						// An operation's parameters are declared, in a scope

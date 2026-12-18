@@ -617,7 +617,7 @@ func Finish(a mut Arm64Asm) ([]byte, []AsmReloc) fails UndefinedLabel | Unencoda
 		let lbl = a.FixupLabel[i]
 		let idx = int(lbl)
 		if idx >= a.Labels.Len() || a.Labels[idx] == noAsmLabel {
-			return UndefinedLabel{Label: lbl}
+			return UndefinedLabel{lbl}
 		}
 		let pc = int(a.FixupPc[i])
 		let disp = int(a.Labels[idx]) - pc
@@ -639,7 +639,7 @@ func Finish(a mut Arm64Asm) ([]byte, []AsmReloc) fails UndefinedLabel | Unencoda
 // conditional, to labels placed between them, every branch word Finish
 // patches decodes to the displacement from itself to its label's place.
 law Arm64BranchesLand(seed uint64) {
-	let mut r = a64Rng{s: seed | uint64(1)}
+	let mut r = a64Rng{seed | uint64(1)}
 	let mut a = NewArm64Asm()
 	let n = 2 + int(r.a64Next()%uint64(6))
 	let mut labels = []uint32{}

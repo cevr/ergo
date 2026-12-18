@@ -45,7 +45,7 @@ func Transform(fileName string, content string, src TransformSource, options Opt
 	} else {
 		let wd = os.Process.Getwd() catch {
 		case os.NoWorkdir as e:
-			return TransformFailure{Message: e.Message}
+			return TransformFailure{e.Message}
 		}
 		filepath.AbsFrom(wd, fileName)
 	}
@@ -71,7 +71,7 @@ func Transform(fileName string, content string, src TransformSource, options Opt
 			return out
 		}
 	}
-	TransformFailure{Message: fileName + " is not a package source file"}
+	TransformFailure{fileName + " is not a package source file"}
 }
 
 // transformDiagnostics projects the overlay check's diagnostics as the
@@ -139,11 +139,11 @@ func readFrame(read func(n int) string) option.Option[string] fails FrameFailure
 			if used == 0 {
 				return option.None
 			}
-			return FrameFailure{Message: "mapper header: EOF"}
+			return FrameFailure{"mapper header: EOF"}
 		}
 		used = used + line.Len()
 		if used > maxHeader {
-			return FrameFailure{Message: "mapper header exceeds 8192 bytes"}
+			return FrameFailure{"mapper header exceeds 8192 bytes"}
 		}
 		let header = strings.TrimSpace(line)
 		if header == "" {
@@ -153,34 +153,34 @@ func readFrame(read func(n int) string) option.Option[string] fails FrameFailure
 		case option.Some[strings.Halves] as kv:
 			if strings.EqualFold(kv.Value.Before, "Content-Length") {
 				if length != -1 {
-					return FrameFailure{Message: "duplicate mapper Content-Length"}
+					return FrameFailure{"duplicate mapper Content-Length"}
 				}
 				length = strconv.Atoi(strings.TrimSpace(kv.Value.After)) catch {
 				case strconv.Malformed | strconv.OutOfRange:
-					return FrameFailure{Message: "invalid mapper Content-Length"}
+					return FrameFailure{"invalid mapper Content-Length"}
 				}
 				if length < 0 || length > maxFrame {
-					return FrameFailure{Message: "invalid mapper Content-Length"}
+					return FrameFailure{"invalid mapper Content-Length"}
 				}
 			}
 		case option.None:
-			return FrameFailure{Message: "malformed mapper header"}
+			return FrameFailure{"malformed mapper header"}
 		}
 	}
 	if length < 0 {
-		return FrameFailure{Message: "mapper Content-Length missing"}
+		return FrameFailure{"mapper Content-Length missing"}
 	}
 	let mut body = strings.NewBuilder()
 	let mut left = length
 	for left > 0 {
 		let chunk = read(left)
 		if chunk == "" {
-			return FrameFailure{Message: "unexpected EOF"}
+			return FrameFailure{"unexpected EOF"}
 		}
 		body.WriteString(chunk)
 		left = left - chunk.Len()
 	}
-	option.Some[string]{Value: body.String()}
+	option.Some[string]{body.String()}
 }
 
 // readHeaderLine reads one header line through read, through its newline.
@@ -191,14 +191,14 @@ func readHeaderLine(read func(n int) string) (string, bool) fails FrameFailure {
 	let mut line = strings.NewBuilder()
 	for {
 		if line.Len() == maxLine {
-			return FrameFailure{Message: "mapper header: bufio: buffer full"}
+			return FrameFailure{"mapper header: bufio: buffer full"}
 		}
 		let next = read(1)
 		if next == "" {
 			if line.Len() == 0 {
 				return ("", true)
 			}
-			return FrameFailure{Message: "mapper header: EOF"}
+			return FrameFailure{"mapper header: EOF"}
 		}
 		line.WriteString(next)
 		if next == "\n" {
@@ -307,7 +307,7 @@ func Environ(_ workdir) Map[string, string] { Map[string, string]{} }
 
 func Getwd(w workdir) string fails os.NoWorkdir {
 	if w.removed {
-		return os.NoWorkdir{Message: "removed"}
+		return os.NoWorkdir{"removed"}
 	}
 	"/" + w.dir
 }

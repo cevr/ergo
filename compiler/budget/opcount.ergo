@@ -381,7 +381,7 @@ func PeriodFromRate(envVal string, rateText string) uint64 {
 func ParseOnlineCPUs(text string) []uint32 fails OpcountError {
 	let trimmed = strings.TrimSpace(text)
 	if trimmed == "" {
-		return OpcountError{Message: "cpu list \"\""}
+		return OpcountError{"cpu list \"\""}
 	}
 	let mut cpus = []uint32{}
 	for r in strings.Split(trimmed, ",") {
@@ -389,14 +389,14 @@ func ParseOnlineCPUs(text string) []uint32 fails OpcountError {
 		let lo = if idx < 0 { r } else { r[0:idx] }
 		let a = strconv.Atoi(lo) catch {
 		case strconv.Malformed, strconv.OutOfRange:
-			return OpcountError{Message: "cpu list \(strconv.Quote(text))"}
+			return OpcountError{"cpu list \(strconv.Quote(text))"}
 		}
 		let mut b = a
 		if idx >= 0 {
 			let hi = r[idx+1 : r.Len()]
 			b = strconv.Atoi(hi) catch {
 			case strconv.Malformed, strconv.OutOfRange:
-				return OpcountError{Message: "cpu list \(strconv.Quote(text))"}
+				return OpcountError{"cpu list \(strconv.Quote(text))"}
 			}
 		}
 		for c in a..(b + 1) {

@@ -66,11 +66,11 @@ func cliCheckNames(opName string, impPaths []string, impNames []string) fails Ge
 		let nm = impNames[i]
 		let pt = impPaths[i]
 		if isCLIReservedName(nm) {
-			return GenError{Reason: opName + ": the package " + nm + " is one the generated code names as a local; rename it"}
+			return GenError{opName + ": the package " + nm + " is one the generated code names as a local; rename it"}
 		}
 		for j in 0..seenNames.Len() {
 			if seenNames[j] == nm {
-				return GenError{Reason: opName + ": the packages " + seenPaths[j] + " and " + pt + " have one name, " + nm + ", in the generated code; rename one"}
+				return GenError{opName + ": the packages " + seenPaths[j] + " and " + pt + " have one name, " + nm + ", in the generated code; rename one"}
 			}
 		}
 		seenNames = seenNames.Append(nm)
@@ -196,7 +196,7 @@ func cliOptFlagCtor(kind string) string {
 
 func cliReserveFlag(opTypeName string, c mut cliCommand, name string) fails GenError {
 	if slices.Contains(c.flags, name) {
-		return GenError{Reason: opTypeName + "." + c.opName + ": two fields have the flag -" + name}
+		return GenError{opTypeName + "." + c.opName + ": two fields have the flag -" + name}
 	}
 	c.flags = c.flags.Append(name)
 }
@@ -218,7 +218,7 @@ func cliLeaf(tp TypePool, ft FieldTable, pkgPath string, opTypeName string, c mu
 		for vid in vs {
 			let w = Kebab(tp.TypeName[vid])
 			if slices.Contains(seenWord, w) {
-				return GenError{Reason: opTypeName + "." + c.opName + ": two variants of " + path + " have the word " + w}
+				return GenError{opTypeName + "." + c.opName + ": two variants of " + path + " have the word " + w}
 			}
 			seenWord = seenWord.Append(w)
 			let vEx = TupleExpr(tp, ft, pkgPath, vid, impPaths, impNames)
@@ -305,7 +305,7 @@ func cliRecord(tp TypePool, ft FieldTable, pkgPath string, opTypeName string, c 
 
 func cliOptionalJsonFlag(tp TypePool, ft FieldTable, pkgPath string, opTypeName string, c mut cliCommand, om cliOmittable, name string, path string, acc string, impPaths mut []string, impNames mut []string) string fails GenError {
 	if slices.Contains(c.flags, name) {
-		return GenError{Reason: opTypeName + "." + c.opName + ": two fields have the flag -" + name}
+		return GenError{opTypeName + "." + c.opName + ": two fields have the flag -" + name}
 	}
 	c.flags = c.flags.Append(name)
 	let f = cliLocal(c, "f")
@@ -322,7 +322,7 @@ func cliOptionalJsonFlag(tp TypePool, ft FieldTable, pkgPath string, opTypeName 
 
 func cliJsonFlag(tp TypePool, ft FieldTable, pkgPath string, opTypeName string, c mut cliCommand, tid uint32, name string, path string, acc string, dupLabel string, impPaths mut []string, impNames mut []string) string fails GenError {
 	if slices.Contains(c.flags, name) {
-		return GenError{Reason: opTypeName + "." + c.opName + ": two " + dupLabel + " have the flag -" + name}
+		return GenError{opTypeName + "." + c.opName + ": two " + dupLabel + " have the flag -" + name}
 	}
 	c.flags = c.flags.Append(name)
 	let f = cliLocal(c, "f")
@@ -366,7 +366,7 @@ func planCLICommand(tp TypePool, ot OpTable, ft FieldTable, pkgPath string, opTy
 	if words {
 		for pi in pSt..pEn-1 {
 			if cliIsWords(tp, ft.TypeID[pi]) {
-				return GenError{Reason: opTypeName + "." + on + ": " + ft.Name[pi] + " and " + ft.Name[pEn-1] + " are both []string: only the last parameter of exactly []string is the remaining positional words, so two of them are refused"}
+				return GenError{opTypeName + "." + on + ": " + ft.Name[pi] + " and " + ft.Name[pEn-1] + " are both []string: only the last parameter of exactly []string is the remaining positional words, so two of them are refused"}
 			}
 		}
 	}
@@ -438,7 +438,7 @@ func planCLICommand(tp TypePool, ot OpTable, ft FieldTable, pkgPath string, opTy
 // GenerateCLI emits <pkg>cli/cli.ergo over the hub at apiPath.
 func GenerateCLI(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint32, apiPath string, sc mut GenScratch) GeneratedPkg fails GenError {
 	if apiPath == "" {
-		return GenError{Reason: "the cli package is written over the hub; run ergo gen api first"}
+		return GenError{"the cli package is written over the hub; run ergo gen api first"}
 	}
 	let opName = st.OpName[sid]
 	let pkgPath = st.PkgPath[sid]
@@ -479,7 +479,7 @@ func GenerateCLI(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint3
 			let c = try planCLICommand(tp, ot, ft, pkgPath, opName, reqQual, oi, &impPaths, &impNames)
 			for j in 0..seenCmdNames.Len() {
 				if seenCmdNames[j] == c.name {
-					return GenError{Reason: opName + "." + seenOpNames[j] + " and " + opName + "." + c.opName + " have one command name, " + c.name}
+					return GenError{opName + "." + seenOpNames[j] + " and " + opName + "." + c.opName + " have one command name, " + c.name}
 				}
 			}
 			seenCmdNames = seenCmdNames.Append(c.name)

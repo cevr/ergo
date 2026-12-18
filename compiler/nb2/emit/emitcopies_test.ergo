@@ -91,7 +91,7 @@ type emitCopyHost { allocs testing.Allocs } implements emitCopiesCount
 // newEmitCopyHost is the provider, made under the test's ambient, as
 // testing.NewAllocCounter is.
 func newEmitCopyHost() emitCopyHost needs os.TestAmbient {
-	emitCopyHost{allocs: testing.NewAllocCounter()}
+	emitCopyHost{testing.NewAllocCounter()}
 }
 
 // perRun is emitCopiesCount's count of the heap allocations of one call

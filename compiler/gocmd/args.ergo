@@ -47,7 +47,7 @@ func IsBuildVerb(verb string) bool {
 // Parse reads a go command invocation after "go" together with GOFLAGS into Line.
 func Parse(args []string, goflags string) Line fails GoCmdError {
 	if args.Len() == 0 || !IsBuildVerb(args[0]) {
-		return GoCmdError{Message: "gocmd: \(strconv.Quote(strings.Join(args, " "))) is not a build verb"}
+		return GoCmdError{"gocmd: \(strconv.Quote(strings.Join(args, " "))) is not a build verb"}
 	}
 	let mut l = Line{
 		Verb:     args[0],
@@ -146,7 +146,7 @@ func PackageFlags(l Line, p Package, cwd string) []string fails GoCmdError {
 		if v != "" && !strings.HasPrefix(v, "-") {
 			let eq = strings.Index(v, "=")
 			if eq <= 0 {
-				return GoCmdError{Message: "-gcflags=\(v): missing <pattern>=<value>"}
+				return GoCmdError{"-gcflags=\(v): missing <pattern>=<value>"}
 			}
 			let pat = strings.TrimSpace(v[0:eq])
 			matches = MatchPackage(pat, cwd, p)
@@ -154,7 +154,7 @@ func PackageFlags(l Line, p Package, cwd string) []string fails GoCmdError {
 		}
 		let split = SplitQuoted(v) catch {
 		case GoCmdError as e:
-			return GoCmdError{Message: "-gcflags: \(e.Message)"}
+			return GoCmdError{"-gcflags: \(e.Message)"}
 		}
 		if matches {
 			flags = split
@@ -241,7 +241,7 @@ func SplitQuoted(s string) []string fails GoCmdError {
 			}
 			if i >= rest.Len() {
 				let chStr = []byte{quote}.Text()
-				return GoCmdError{Message: "unterminated \(chStr) string"}
+				return GoCmdError{"unterminated \(chStr) string"}
 			}
 			out = out.Append(rest[0:i])
 			rest = rest[i+1 : rest.Len()]
@@ -275,7 +275,7 @@ func JoinQuoted(args []string) string fails GoCmdError {
 		} else if !hasDouble {
 			strings.WriteString(&b, "\"\(a)\"")
 		} else {
-			return GoCmdError{Message: "argument \(strconv.Quote(a)) contains both quote characters"}
+			return GoCmdError{"argument \(strconv.Quote(a)) contains both quote characters"}
 		}
 	}
 	strings.String(b)

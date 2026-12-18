@@ -198,7 +198,7 @@ func zeroValues() []uint64 {
 
 // NewTable allocates a zeroed CounterTable covering every stage counter.
 func NewTable() CounterTable {
-	CounterTable{Values: zeroValues()}
+	CounterTable{zeroValues()}
 }
 
 // Add increments counter id in t by delta.
@@ -229,7 +229,7 @@ func Reset(t mut CounterTable) {
 
 // NewStore creates a synchronized counter store initialized to zero.
 func NewStore() Store {
-	Store{ref: sync.NewRef[[]uint64](zeroValues())}
+	Store{sync.NewRef[[]uint64](zeroValues())}
 }
 
 // StoreAdd atomically adds delta to counter id in s.
@@ -272,7 +272,7 @@ func StoreTable(s Store) CounterTable {
 		let v = if i < vals.Len() { vals[i] } else { uint64(0) }
 		out = out.Append(v)
 	}
-	CounterTable{Values: out}
+	CounterTable{out}
 }
 
 // Snapshot returns all 30 counters in dense ID order.
@@ -337,7 +337,7 @@ func FormatReportJSON(entries []CounterEntry) string fails json.Malformed {
 func WriteStageReport(t CounterTable, w StdWork) fails fs.NotFound | fs.Denied | fs.Failed | json.Malformed needs os.Process | fs.Writes {
 	let envPath = os.Process.Getenv(StageReportVariable)
 	match envPath {
-	case option.Some{Value: path}:
+	case option.Some{path}:
 		if path != "" {
 			let body = try FormatReportJSON(StageReport(t, w))
 			try fs.Writes.WriteFile(path, body)

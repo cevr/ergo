@@ -111,7 +111,7 @@ func specRefsFlush(refs []SpecRefMatch, joined []byte, offsets []int, text strin
 	let mut from = 0
 	for from < joined.Len() {
 		match matchSpecRefAt(joined, from, d, s) {
-		case option.Some{Value: hit}:
+		case option.Some{hit}:
 			let line = 1 + strings.Count(text[:offsets[hit.Start]], "\n")
 			let matched = strings.Join(strings.Fields(joined[hit.Start:hit.End].Text()), " ")
 			let mut nums = []SpecRefSpan{}
@@ -138,7 +138,7 @@ func RewriteSpecRefs(text string, refs []SpecRefMatch, moves Map[string, string]
 		for sp in r.Numbers {
 			let number = text[sp.Start:sp.End]
 			match moves.Get(number) {
-			case option.Some{Value: to}:
+			case option.Some{to}:
 				out = out + text[last:sp.Start] + to
 				last = sp.End
 				changed = true
@@ -156,8 +156,8 @@ func RewriteSpecRefs(text string, refs []SpecRefMatch, moves Map[string, string]
 func matchSpecRefAt(b []byte, start int, doc []byte, section []byte) option.Option[specRefHit] {
 	if start < b.Len() && b[start] == byte('[') {
 		match matchSpecRefBody(b, start+1, start, doc, section) {
-		case option.Some{Value: h}:
-			return option.Some[specRefHit]{Value: h}
+		case option.Some{h}:
+			return option.Some[specRefHit]{h}
 		case option.None:
 		}
 	}
@@ -183,8 +183,8 @@ func matchSpecRefBody(b []byte, pos int, matchStart int, doc []byte, section []b
 	let p = pos + doc.Len()
 	if p < b.Len() && b[p] == byte(']') {
 		match specRefAfterDoc(b, p+1, matchStart, section) {
-		case option.Some{Value: h}:
-			return option.Some[specRefHit]{Value: h}
+		case option.Some{h}:
+			return option.Some[specRefHit]{h}
 		case option.None:
 		}
 	}
@@ -203,8 +203,8 @@ func specRefAfterDoc(b []byte, pos int, matchStart int, section []byte) option.O
 		}
 		if j < n && b[j] == byte(')') {
 			match specRefTail(b, j+1, matchStart, section) {
-			case option.Some{Value: h}:
-				return option.Some[specRefHit]{Value: h}
+			case option.Some{h}:
+				return option.Some[specRefHit]{h}
 			case option.None:
 			}
 		}
@@ -365,7 +365,7 @@ func matchSpecNumberList(b []byte, start int, matchStart int) option.Option[spec
 	for k >= 0 {
 		let e = ends[k]
 		if e == n || !isWordByte(b[e]) {
-			return option.Some[specRefHit]{Value: specRefHit{Start: matchStart, End: e, Nums: slices.Slice(nums, 0, k+1)}}
+			return option.Some[specRefHit]{specRefHit{Start: matchStart, End: e, Nums: slices.Slice(nums, 0, k+1)}}
 		}
 		k -= 1
 	}
@@ -622,7 +622,7 @@ func specRefsModelRewrite(text string, refs []SpecRefMatch, moves Map[string, st
 		for span in r.Numbers {
 			let number = text[span.Start:span.End]
 			match moves.Get(number) {
-			case option.Some{Value: to}:
+			case option.Some{to}:
 				out = out + text[last:span.Start] + to
 				last = span.End
 				changed = true

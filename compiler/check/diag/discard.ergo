@@ -63,7 +63,7 @@ func Dropped(s store.Store, k expr.Pkg, t expr.Typer, fs footprint.Facts, deps M
 			continue
 		}
 		match dense.Unpack(f.Body) {
-		case option.Some{Value: b}:
+		case option.Some{b}:
 			o.file = f.File
 			let l = syntax.BlockStmtOf(p.Tree, b).List
 			o.failing = Map[int, bool]{}
@@ -106,7 +106,7 @@ func tailFailsAt(d dropper, file int, x0 dense.ID[syntax.Node], out mut Map[int,
 	case syntax.IfStmt as is:
 		tailFailsAt(d, file, is.Body, out)
 		match dense.Unpack(is.Else) {
-		case option.Some{Value: e}:
+		case option.Some{e}:
 			tailFailsAt(d, file, e, out)
 		case option.None:
 		}
@@ -546,7 +546,7 @@ func dropStmt(d dropper, o mut drops, x dense.ID[syntax.Node], discarded bool) {
 		dropExpr(d, o, is.Cond)
 		dropBlock(d, o, is.Body, discarded)
 		match dense.Unpack(is.Else) {
-		case option.Some{Value: e}:
+		case option.Some{e}:
 			dropBlock(d, o, e, discarded)
 		case option.None:
 		}
@@ -558,7 +558,7 @@ func dropStmt(d dropper, o mut drops, x dense.ID[syntax.Node], discarded bool) {
 		dropClauses(d, o, ss.Clauses, discarded)
 	case syntax.ForStmt as fo:
 		match dense.Unpack(fo.Cond) {
-		case option.Some{Value: c}:
+		case option.Some{c}:
 			dropExpr(d, o, c)
 		case option.None:
 		}
@@ -601,7 +601,7 @@ func dropCall(d dropper, o mut drops, x dense.ID[syntax.Node], discarded bool) {
 		dropExpr(d, o, syntax.Item(tr, c.Args, i))
 	}
 	match dense.Unpack(c.Trailing) {
-	case option.Some{Value: b}:
+	case option.Some{b}:
 		let isWith = syntax.KindOf(tr, c.Fun) == syntax.KIdent && types.NameText(d.k.Parsed[o.file], c.Fun) == "with"
 		dropBlock(d, o, b, if isWith { discarded } else { trailingDiscards(d, o.file, x) })
 	case option.None:
@@ -699,7 +699,7 @@ func plainAt(d dropper, file int, x dense.ID[syntax.Node]) bool {
 		return false
 	}
 	match dense.Unpack(dense.Of(d.types, n)) {
-	case option.Some{Value: ty}:
+	case option.Some{ty}:
 		plain(d, ty)
 	case option.None:
 		false

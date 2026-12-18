@@ -94,7 +94,7 @@ func verdictChangedPath(paths []string, changed []string) option.Option[string] 
 	for p in paths {
 		for c in changed {
 			if p == "." || p == c || verdictUnder(c, p) {
-				return option.Some[string]{Value: c}
+				return option.Some[string]{c}
 			}
 			if strings.Contains(p, "*") {
 				let hit = filepath.Match(p, c) catch {
@@ -102,7 +102,7 @@ func verdictChangedPath(paths []string, changed []string) option.Option[string] 
 					false
 				}
 				if hit {
-					return option.Some[string]{Value: c}
+					return option.Some[string]{c}
 				}
 			}
 		}
@@ -218,7 +218,7 @@ func VerdictWhy(text string, ok bool, parts []VerdictKeyPart) string {
 	for p in parts {
 		now = now.Put(p.Name, true)
 		match last.Get(p.Name) {
-		case option.Some{Value: digest}:
+		case option.Some{digest}:
 			if digest != p.Digest {
 				return "input " + p.Name + " changed"
 			}
@@ -227,7 +227,7 @@ func VerdictWhy(text string, ok bool, parts []VerdictKeyPart) string {
 		}
 	}
 	for name in order {
-		if now.Get(name) != (option.Some[bool]{Value: true}) {
+		if now.Get(name) != (option.Some[bool]{true}) {
 			return "input " + name + " is gone"
 		}
 	}

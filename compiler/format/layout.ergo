@@ -359,16 +359,16 @@ let plainPutTexts = []string{"a", "bc", "-", "=", "/", "*", "x\ny", "é", "日�
 // a write, a put, a separator, an indent and an end of line.
 func plainCommandsOf(ops []uint8) []Command {
 	let mut out = []Command{
-		Emit{Blank: false},
-		Write{Text: "a "},
+		Emit{false},
+		Write{"a "},
 		Separator,
-		Write{Text: "="},
+		Write{"="},
 		Newline,
 		NoBlank,
-		Emit{Blank: true},
-		Write{Text: "-"},
+		Emit{true},
+		Write{"-"},
 		Separator,
-		Write{Text: "-"},
+		Write{"-"},
 		EndLine,
 	}
 	for b in ops {
@@ -381,20 +381,20 @@ func plainCommandsOf(ops []uint8) []Command {
 		case 2:
 			out = out.Append(NoBlank)
 		case 3:
-			out = out.Append(Emit{Blank: int(b)%2 == 1})
+			out = out.Append(Emit{int(b)%2 == 1})
 		case 4, 5:
-			out = out.Append(Emit{Blank: int(b)%2 == 1})
-			out = out.Append(Write{Text: plainTexts[int(b)%plainTexts.Len()]})
+			out = out.Append(Emit{int(b)%2 == 1})
+			out = out.Append(Write{plainTexts[int(b)%plainTexts.Len()]})
 		case 6:
-			out = out.Append(Emit{Blank: int(b)%2 == 1})
-			out = out.Append(Put{Text: plainPutTexts[int(b)%plainPutTexts.Len()]})
+			out = out.Append(Emit{int(b)%2 == 1})
+			out = out.Append(Put{plainPutTexts[int(b)%plainPutTexts.Len()]})
 		case 7, 8:
-			out = out.Append(Emit{Blank: int(b)%2 == 1})
+			out = out.Append(Emit{int(b)%2 == 1})
 			out = out.Append(Separator)
 		case 9:
-			out = out.Append(Indent{By: 1 - 2*(int(b)%2)})
+			out = out.Append(Indent{1 - 2*(int(b)%2)})
 		case 10:
-			out = out.Append(SetIndent{To: int(b) % 3})
+			out = out.Append(SetIndent{int(b) % 3})
 		case _:
 			out = out.Append(EndLine)
 		}
@@ -686,12 +686,12 @@ func layoutTokens(commands []Command, limit int) Rendered fails OutputLimit {
 law RawStringTokensSplitTheirLines(n int) {
 	let long = strings.Repeat("r", 2+(n%9+9)%9)
 	let commands = []Command{
-		Emit{Blank: false},
-		Write{Text: "`a\n" + long + "`"},
+		Emit{false},
+		Write{"`a\n" + long + "`"},
 		Separator,
-		Write{Text: "`c\nd`"},
+		Write{"`c\nd`"},
 		Separator,
-		Write{Text: "z"},
+		Write{"z"},
 		EndLine,
 	}
 	let (want, plain) = plainRender(plainOfCommands(commands))

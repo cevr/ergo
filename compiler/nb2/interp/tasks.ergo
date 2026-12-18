@@ -484,7 +484,7 @@ func taskExtern(m mut Machine, name string, args []V) V fails Defect {
 	if name == "ergo_set_new" {
 		let kind = args[1].N
 		if kind < 0 || kind > 2 {
-			fail Defect{Msg: setPolicyDefect}
+			fail Defect{setPolicyDefect}
 		}
 		let limit = if args.Len() > 2 { args[2].N } else { 0 }
 		let decide = if args.Len() > 3 { args[3] } else { unit() }
@@ -499,7 +499,7 @@ func taskExtern(m mut Machine, name string, args []V) V fails Defect {
 		let outcome = tasksPlainSetOutcome(m, c)
 		if outcome == 2 {
 			let rec = tasksPlainSetDefectRecord(m, c)
-			fail Defect{Msg: rec.reason}
+			fail Defect{rec.reason}
 		}
 		return if outcome == 1 { pair(1, tasksPlainSetFailureValue(m, c)) } else { pair(0, unit()) }
 	}
@@ -524,12 +524,12 @@ func taskExtern(m mut Machine, name string, args []V) V fails Defect {
 	if name == "ergo_task_value" {
 		let k = m.cells[c]
 		if k.N != tasksStatusValue || k.F != 0.0 {
-			fail Defect{Msg: taskValueDefect}
+			fail Defect{taskValueDefect}
 		}
 		m.cells[c] = V{..k, F: 1.0}
 		return xsOf(k)[0]
 	}
-	fail Defect{Msg: "nb2 interp: no task operation " + name}
+	fail Defect{"nb2 interp: no task operation " + name}
 }
 
 // taskExternRC is the task runtime's operations under reference counting
@@ -560,7 +560,7 @@ func taskExternRC(h mut rcHeap, name string, args []rv, resTy int) rv fails Defe
 	if name == "ergo_set_new" {
 		let kind = args[1].n
 		if kind < 0 || kind > 2 {
-			fail Defect{Msg: setPolicyDefect}
+			fail Defect{setPolicyDefect}
 		}
 		let limit = if args.Len() > 2 { args[2].n } else { 0 }
 		let decide = if args.Len() > 3 { args[3] } else { rvZero() }
@@ -569,7 +569,7 @@ func taskExternRC(h mut rcHeap, name string, args []rv, resTy int) rv fails Defe
 	}
 	let id = args[0].cell
 	if id <= 0 || id >= h.cells.Len() || !checkCellLive(h, id, name) || h.cells[id].kind != rcKindSet && h.cells[id].kind != rcKindTask {
-		fail Defect{Msg: "nb2 interp: \(name) of no task cell"}
+		fail Defect{"nb2 interp: \(name) of no task cell"}
 	}
 	let c = h.cells[id]
 	if name == "ergo_task_join" || name == "ergo_set_join" {
@@ -579,7 +579,7 @@ func taskExternRC(h mut rcHeap, name string, args []rv, resTy int) rv fails Defe
 		let outcome = tasksSetOutcomeRC(*h, id)
 		if outcome == 2 {
 			let rec = tasksSetDefectRecordRC(*h, c)
-			fail Defect{Msg: rec.reason}
+			fail Defect{rec.reason}
 		}
 		if outcome == 1 {
 			return pair(1, dupVal(h, c.elemTy, c.elems[0], name))
@@ -601,12 +601,12 @@ func taskExternRC(h mut rcHeap, name string, args []rv, resTy int) rv fails Defe
 	}
 	if name == "ergo_task_value" {
 		if c.elemTy != tasksStatusValue || c.elems.Len() == 0 {
-			fail Defect{Msg: taskValueDefect}
+			fail Defect{taskValueDefect}
 		}
 		h.cells[id] = rcCell{..c, elems: []rv{}, capTys: []int{}}
 		return c.elems[0]
 	}
-	fail Defect{Msg: "nb2 interp: no task operation " + name}
+	fail Defect{"nb2 interp: no task operation " + name}
 }
 
 // The two programs of InterpContainsFiberDefectWithZeroRCLeak.

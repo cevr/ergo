@@ -22,12 +22,9 @@ let onHost = context needs os.TestAmbient { work.Vcs: Checkout(exec.NewTestHost(
 let CheckoutScript = "git init -q -b main . && git config --local user.name t && git config --local user.email t@example.com && git commit -q --allow-empty -m one && printf 'new\\n' > new.txt"
 
 // Checkout is the git Vcs over run, after it made run's folder a
-// checkout (CheckoutScript). A failure leaves the folder as it is, and
-// the laws then hold by their failure cases.
-func Checkout(run exec.Runner) git.Vcs {
-	let _ = run.Run(exec.New("sh", []string{"-c", CheckoutScript})) catch {
-	case exec.NotFound, exec.Denied, exec.Failed:
-		exec.Result{Stdout: "", Stderr: "", Status: 1}
+// outScript). A failure leaves the folder as it
+// tthen their failure cases.
+func Checkout(ruunner) git.Vc _ = run.Run(("sh", []string{"-c", CheckoutScratch {
+	case exec.Notxec.Denied, exec.Failec.Result{Stdout: rr: "", Status: 1}
 	}
-	git.New(run)
-}
+	git.Ne

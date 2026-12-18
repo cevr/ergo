@@ -142,7 +142,7 @@ type HostLocksAdapter {
 // NewMemoryEnv creates a deterministic MemoryEnv initialized at startSec Unix seconds.
 func NewMemoryEnv(startSec int64) MemoryEnv {
 	MemoryEnv{
-		state: sync.NewRef[memState](memState{
+		sync.NewRef[memState](memState{
 			NowSec:    startSec,
 			NextInode: uint64(1),
 			NextToken: uint64(1),
@@ -167,22 +167,22 @@ func AdvanceClock(m MemoryEnv, secs int64) {
 
 // ClockProvider returns a MemClock capability backed by m.
 func ClockProvider(m MemoryEnv) MemClock {
-	MemClock{env: m}
+	MemClock{m}
 }
 
 // LocksProvider returns a MemLocks capability backed by m.
 func LocksProvider(m MemoryEnv) MemLocks {
-	MemLocks{env: m}
+	MemLocks{m}
 }
 
 // StoreProvider returns a MemStore capability backed by m.
 func StoreProvider(m MemoryEnv) MemStore {
-	MemStore{env: m}
+	MemStore{m}
 }
 
 // HostClock adapts time.Host into a HostClockAdapter.
 func HostClock(h time.Host) HostClockAdapter {
-	HostClockAdapter{host: h}
+	HostClockAdapter{h}
 }
 
 // HostLocks adapts fs.Host into a HostLocksAdapter.
@@ -210,7 +210,7 @@ func memAcquire(l MemLocks, path string, exclusive bool) LockHandle fails LockEr
 	let mut st = l.env.state.Get()
 	for i in 0..st.LockPaths.Len() {
 		if st.LockPaths[i] == clean && (exclusive || st.LockExcl[i]) {
-			return LockBusy{Path: clean}
+			return LockBusy{clean}
 		}
 	}
 	let tok = st.NextToken + uint64(1)
@@ -248,7 +248,7 @@ func ReadBytes(s MemStore, path string) []byte fails StoreError {
 	let st = s.env.state.Get()
 	let idx = findMemIdx(st, clean)
 	if idx < 0 {
-		return StoreNotFound{Path: clean}
+		return StoreNotFound{clean}
 	}
 	if st.IsDir[idx] {
 		return StoreIO{Path: clean, Reason: "is a directory"}
@@ -311,13 +311,13 @@ func Link(s MemStore, from string, to string) fails StoreError {
 	let mut st = s.env.state.Get()
 	let srcIdx = findMemIdx(st, src)
 	if srcIdx < 0 {
-		return StoreNotFound{Path: src}
+		return StoreNotFound{src}
 	}
 	if st.IsDir[srcIdx] {
-		return StoreDenied{Path: src}
+		return StoreDenied{src}
 	}
 	if findMemIdx(st, dst) >= 0 {
-		return StoreExists{Path: dst}
+		return StoreExists{dst}
 	}
 	ensureParentDirs(&st, dst)
 	st.Paths = st.Paths.Append(dst)
@@ -354,7 +354,7 @@ func Remove(s MemStore, path string) fails StoreError {
 	let mut st = s.env.state.Get()
 	let idx = findMemIdx(st, clean)
 	if idx < 0 {
-		return StoreNotFound{Path: clean}
+		return StoreNotFound{clean}
 	}
 	let mut np = []string{}
 	let mut nd = [][]byte{}
@@ -386,7 +386,7 @@ func Stat(s MemStore, path string) StoreStat fails StoreError {
 	let st = s.env.state.Get()
 	let idx = findMemIdx(st, clean)
 	if idx < 0 {
-		return StoreNotFound{Path: clean}
+		return StoreNotFound{clean}
 	}
 	StoreStat{
 		Name:    filepath.Base(clean),
@@ -403,7 +403,7 @@ func ReadDir(s MemStore, path string) []DirItem fails StoreError {
 	let st = s.env.state.Get()
 	let idx = findMemIdx(st, clean)
 	if idx < 0 {
-		return StoreNotFound{Path: clean}
+		return StoreNotFound{clean}
 	}
 	if !st.IsDir[idx] {
 		return StoreIO{Path: clean, Reason: "not a directory"}
@@ -435,7 +435,7 @@ func Touch(s MemStore, path string, at time.Time) fails StoreError {
 	let mut st = s.env.state.Get()
 	let idx = findMemIdx(st, clean)
 	if idx < 0 {
-		return StoreNotFound{Path: clean}
+		return StoreNotFound{clean}
 	}
 	st.ModTime[idx] = at
 	s.env.state.Set(st)
@@ -458,13 +458,13 @@ func Acquire(l HostLocksAdapter, path string, exclusive bool, wait bool) LockHan
 		return LockFailed{Path: path, Reason: e.Reason}
 	}
 	match locked {
-	case option.Some{Value: fl}:
+	case option.Some{fl}:
 		let tok = l.seq.Get() + uint64(1)
 		l.seq.Set(tok)
 		l.held.Set(l.held.Get().Append(fl))
 		LockHandle{Path: path, Token: tok, Exclusive: exclusive}
 	case option.None:
-		LockBusy{Path: path}
+		LockBusy{path}
 	}
 }
 

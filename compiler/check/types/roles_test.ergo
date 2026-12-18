@@ -91,12 +91,12 @@ law GoImportAliasAndRoleShapesHold(n int) {
 	assert ImportPath(mainFiles[1].Parsed, "m") == "dep/mod"
 
 	// File-scoped importDep must resolve each file's own 'm'.
-	assert importDep(mainS, mainFiles[0].Parsed, mainDeps, "m") == option.Some[int]{Value: otherPos + 1}
-	assert importDep(mainS, mainFiles[1].Parsed, mainDeps, "m") == option.Some[int]{Value: depPos + 1}
+	assert importDep(mainS, mainFiles[0].Parsed, mainDeps, "m") == option.Some[int]{otherPos + 1}
+	assert importDep(mainS, mainFiles[1].Parsed, mainDeps, "m") == option.Some[int]{depPos + 1}
 
 	// ImportRef uses 1-based Import and matches exact path.
 	let wantOtherDecl = declIndexByName(otherIface, "Other")
-	assert ImportRef(mainS, mainDeps, "other/mod", "Other") == option.Some[store.XRef]{Value: store.XRef{Import: uint32(otherPos + 1), Decl: uint32(wantOtherDecl)}}
+	assert ImportRef(mainS, mainDeps, "other/mod", "Other") == option.Some[store.XRef]{store.XRef{Import: uint32(otherPos + 1), Decl: uint32(wantOtherDecl)}}
 	assert ImportRef(mainS, mainDeps, "dep/mod", "Other") == option.None
 
 	// ExtOf exposes both imported generic types (d.LocalBox) and generic re-exports (d.ReBox).
@@ -210,7 +210,7 @@ law ReadRoleResolvesForeignOperationTypes(seed int) {
 	let intT = store.TBasic(&s, 3)
 	let plainT = store.TForeign(&s, 0)
 	match ReadRole(&s, []Iface{preIface}, foreign, []Role{}, plainT) {
-	case option.Some{Value: plain}:
+	case option.Some{plain}:
 		assert plain.Name == "PlainOp" && plain.Members.Len() == 1 && plain.Members[0].Name == "Ping"
 		let ops = store.OperandsOf(s, plain.Members[0].Sig)
 		assert ops.Len() >= 3 && ops[0] == intT && ops[1] == intT
@@ -220,7 +220,7 @@ law ReadRoleResolvesForeignOperationTypes(seed int) {
 	let strT = store.TBasic(&s, 2)
 	let genType = store.TInstance(&s, store.XRef{Import: uint32(store.ForeignBit), Decl: uint32(1)}, []dense.ID[store.TKey]{strT})
 	match ReadRole(&s, []Iface{preIface}, foreign, []Role{}, genType) {
-	case option.Some{Value: grole}:
+	case option.Some{grole}:
 		assert grole.Name == "GenOp" && grole.Members.Len() == 2
 		assert grole.Members[0].Name == "Get" && grole.Members[1].Name == "Put"
 		let gops = store.OperandsOf(s, grole.Members[0].Sig)
@@ -232,7 +232,7 @@ law ReadRoleResolvesForeignOperationTypes(seed int) {
 	}
 	let bogusT = store.TInstance(&s, store.XRef{Import: uint32(store.ForeignBit), Decl: uint32(9)}, []dense.ID[store.TKey]{strT})
 	match ReadRole(&s, []Iface{preIface}, foreign, []Role{}, bogusT) {
-	case option.Some{Value: _}:
+	case option.Some{_}:
 		assert false
 	case option.None:
 	}

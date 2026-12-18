@@ -8,7 +8,7 @@ import strings
 // resolution, returning all GeneratedPkgs (hub plus transport where applicable).
 func GenDir(kind string, dir string, typeOrOpName string, stdDir string) ([]GeneratedPkg, MarkerTable) fails GenError needs fs.Files {
 	if kind != "api" && kind != "rpc" && kind != "cli" && kind != "mcp" && kind != "llm" && kind != "schema" {
-		return GenError{Reason: "unknown generator kind " + kind}
+		return GenError{"unknown generator kind " + kind}
 	}
 	let absDir = filepath.Clean(dir)
 	let mut lp = try LoadDirProgram(absDir, stdDir)

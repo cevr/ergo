@@ -147,7 +147,7 @@ type emitter {
 func Project(pkg Package, source string, options Options) Output fails ProjectionFailure {
 	let encoding = if options.Encoding == "" { "utf-8" } else { options.Encoding }
 	if encoding != "utf-8" && encoding != "utf-16" {
-		return ProjectionFailure{Message: "unsupported position encoding " + strconv.Quote(encoding)}
+		return ProjectionFailure{"unsupported position encoding " + strconv.Quote(encoding)}
 	}
 	let mut opts = options
 	opts.Encoding = encoding
@@ -174,7 +174,7 @@ func Project(pkg Package, source string, options Options) Output fails Projectio
 		}
 		if t.TParams > 0 {
 			if plainUnderlying(pkg, i).Kind == KindInterface {
-				return ProjectionFailure{Message: t.Name + " is generic; an RPC contract names its types"}
+				return ProjectionFailure{t.Name + " is generic; an RPC contract names its types"}
 			}
 			continue
 		} // instances are reached from contracts
@@ -243,7 +243,7 @@ func Project(pkg Package, source string, options Options) Output fails Projectio
 		writeText(&g, ") {}\n")
 	}
 	if g.err != "" {
-		return ProjectionFailure{Message: g.err}
+		return ProjectionFailure{g.err}
 	}
 	let ext = if opts.JavaScript { ".js" } else { ".ts" }
 	Output{Text: g.b.String(), Extension: ext, Mappings: g.maps, Diagnostics: []Diagnostic{}}

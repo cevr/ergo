@@ -143,7 +143,7 @@ func parsePassSummaryLine(line string) option.Option[(int, int)] {
 	case option.None:
 		0
 	}
-	option.Some[(int, int)]{Value: (total, skipped)}
+	option.Some[(int, int)]{(total, skipped)}
 }
 
 func parseFailSummaryLine(line string) option.Option[(int, int, int)] {
@@ -173,7 +173,7 @@ func parseFailSummaryLine(line string) option.Option[(int, int, int)] {
 		0
 	}
 	let passed = if total > k { total - k } else { 0 }
-	option.Some[(int, int, int)]{Value: (passed, k, skipped)}
+	option.Some[(int, int, int)]{(passed, k, skipped)}
 }
 
 // ParseChildTestOutput parses stdout, stderr, and exitCode from one test execution into PackageOutcome.
