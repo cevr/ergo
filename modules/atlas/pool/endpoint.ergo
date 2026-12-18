@@ -16,7 +16,7 @@ import sync
 // route, forwards it and counts nothing. Its start ids are its own, so a
 // pool is served by one endpoint. A home endpoint has two surfaces: Atlas's
 // envelope at proxied.ForwardPath, and its driver's provider wire at
-// proxied.WirePath for a foreign CLI in a box, signed by token, the
+// adapter.WirePath for a foreign CLI in a box, signed by token, the
 // grant's Secret (endpoint_wire.ergo).
 type ModelEndpoint {
 	placer   LivePlacer,
@@ -38,12 +38,12 @@ func NewModelEndpoint(placer LivePlacer, driver adapter.DriverKind, upstream opt
 // ServeModel answers one request by its path: the envelope at
 // proxied.ForwardPath (a relay forwards it upstream, the home endpoint
 // admits it on its pool); at the home endpoint, its driver's provider wire
-// at proxied.WirePath; any other path 404, counted nowhere.
+// at adapter.WirePath; any other path 404, counted nowhere.
 func ServeModel(e ModelEndpoint, r http.Request) http.Response {
 	if r.Path == proxied.ForwardPath() {
 		return e.endpointEnvelope(r)
 	}
-	match (e.upstream, proxied.WirePath(e.driver)) {
+	match (e.upstream, adapter.WirePath(e.driver)) {
 	case (option.None, option.Some as p):
 		if r.Path == p.Value {
 			return e.ServeWire(r)
