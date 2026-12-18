@@ -699,7 +699,7 @@ law AgreesConcurrentModelAgreesWithAtomicRun(tasksRaw int, opsRaw int) {
 	let cell = sync.NewRef(regPair{k0: 0, k1: 0})
 	let o = gen.Check(cfg, func() bool fails gen.Rejected needs gen.Draws {
 		AgreesConcurrentModel(m, tasks, ops, func(act regAct) int {
-			calls.Set(calls.Get() + 1)
+			let _ = sync.Modify(calls) func(c int) (int, int) { (0, c + 1) }
 			sync.Modify(cell) func(s regPair) (int, regPair) {
 				let (ns, r) = regStep(s, act)
 				(r, ns)
