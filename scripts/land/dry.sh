@@ -161,6 +161,14 @@
 #      pre-check (also under LAND_REACH=true) and in the pre-flight (also
 #      under LAND_STD_CHECKS=after); a red check refuses the landing and
 #      moves nothing; a docs-only head skips it
+#  43  light-verify-runs-in-boxes: for seeded draws of caller lines (green; red
+#      with an exit) the landing with LAND_VERIFY_BOXES=3, against a stand-in
+#      instabox (testdata/instabox.sh) that fails creates, fetches and jobs as
+#      drawn, prints the verdict and DONE lines of the same landing without it
+#      (the sequential run, the reference model, which calls no instabox);
+#      every line ran to an exit once; each box failure is one BOX-RETRY line,
+#      never a verdict; nb2fixpoint's box is made large; no box and no scratch
+#      ref are left (DRY_BOX_SEEDS picks the seeds: 1 to 6)
 #
 # By default the derived-file tools and Go checks are logged, not run
 # (LAND_TOOLS=skip); --tools runs them for real in cases 1, 2 and 13 (the
@@ -176,7 +184,7 @@ if [ "${1:-}" = --tools ]; then
   tools=run
   shift
 fi
-cases=${*:-1 2 3 4 5 6 7 8 9 10 11 12 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42}
+cases=${*:-1 2 3 4 5 6 7 8 9 10 11 12 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43}
 [ "$tools" = skip ] || [ "$#" -gt 0 ] || cases="1 2 13"
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/land-dry.XXXXXX") || exit 2
@@ -538,7 +546,7 @@ case9() {
   for c in '-- Unreachable ratchet' 'WrittenFormsRoundTrip' 'bin/ergo-self fmt --check' \
     '-- the std checks' 'TestStdCoverageIsTotal' 'TestExternArgumentClauses' \
     'bin/ergo-self check ./std/...' '-- the sealing check' \
-    'TestSealingIsTheVisibilityRule' 'go run ./scripts/residue'; do
+    'TestSealingIsTheVisibilityRule' 'bin/ergo-self verify hygiene' 'go run ./scripts/residue'; do
     n=$(grep -n -F -- "$c" "$log" | head -n 1 | cut -d: -f1)
     [ -n "$n" ] && [ "$n" -lt "$caller" ] || { report 9 fail "'$c' is not before the caller's lines"; return; }
   done
@@ -546,7 +554,7 @@ case9() {
   [ -n "$n" ] && [ "$n" -gt "$caller" ] || { report 9 fail "nb2agree is not after the caller's lines"; return; }
   f=$(grep -n -F -- 'nb2fixpoint' "$log" | head -n 1 | cut -d: -f1)
   [ -n "$f" ] && [ "$f" -gt "$n" ] || { report 9 fail "nb2fixpoint is not after nb2agree"; return; }
-  report 9 ok "ratchet, format fixpoint, the std line naming the surface enumerations, the sealing check and residue before the caller's lines; nb2agree after them, nb2fixpoint last"
+  report 9 ok "ratchet, format fixpoint, the std line naming the surface enumerations, the sealing check, the hygiene rules and residue before the caller's lines; nb2agree after them, nb2fixpoint last"
 }
 
 case10() {
@@ -1808,9 +1816,99 @@ case42() {
   report 42 ok "std-law-ledger-gates-a-runners-only-merge: a head that edits only internal/lawledger/testdata/runners.txt runs the std law ledger check in the pre-check (also under LAND_REACH=true) and in the pre-flight (also under LAND_STD_CHECKS=after); a red one refuses the landing and moves nothing; a docs-only head skips it"
 }
 
+# c43_verdict LOG prints a landing log's verdict lines: VERIFY OK, or VERIFY
+# FAILED with each failed line, and DONE.
+c43_verdict() {
+  grep -a -E '^(VERIFY OK|VERIFY FAILED: |  exit [0-9]+: |DONE )' "$1"
+}
+
+# c43_seed S runs seed S of case 43; on a failure it prints the draw and both
+# outputs, sets c43_why and returns 1.
+c43_seed() {
+  s=$1
+  d=$T/c43.$s
+  fb=$d/boxes
+  mkdir -p "$fb" || { c43_why='mkdir'; return 1; }
+  awk -v s="$s" 'BEGIN {
+    srand(s); k = 1 + int(rand() * 5)
+    for (i = 1; i <= k; i++) {
+      e = 0; if (s == 1 || rand() < 0.4) e = 1 + int(rand() * 3)
+      fx = (i == 2 && s % 2 == 1) ? ": nb2fixpoint.sh; " : ""
+      printf "%secho s%d.L%d >>\"$LAND_DRY_ROOT/ran-43\"; exit %d\n", fx, s, i, e
+    } }' >"$d/lines"
+  sed -n 's/.*echo \(s[0-9]*\.L[0-9]*\) .*/\1/p' "$d/lines" | sort >"$d/want.ran"
+  [ $((s % 3)) != 0 ] || echo fail >"$fb/create.faults"
+  [ $((s % 2)) != 0 ] || echo fetchfail >"$fb/setup.faults"
+  case $((s % 4)) in
+    0) echo lose ;;
+    1) echo oom ;;
+    2) echo kill ;;
+    3) printf 'lose\noom\n' ;;
+  esac >"$fb/job.faults"
+  : >"$fb/calls"
+  : >"$fb/consumed"
+  set --
+  while IFS= read -r l; do set -- "$@" --verify "$l"; done <"$d/lines"
+  : >"$T/ran-43"
+  hs=$(mkhead "dry-43-$s-seq" "$(main_of)") || { c43_why='mkhead'; return 1; }
+  PATH="$T/fake43:$PATH" FAKE_BOXES=$fb FAKE_ORIGIN=$T/origin.git \
+    sh "$LAND" run --group "d43s$s" --mode ordinary --head "dry-43-$s-seq=$hs" "$@" >"$d/seq.out" 2>&1
+  rs=$?
+  sort "$T/ran-43" >"$d/seq.ran"
+  seqcalls=$(grep -c . "$fb/calls")
+  : >"$T/ran-43"
+  hb=$(mkhead "dry-43-$s-box" "$(main_of)") || { c43_why='mkhead'; return 1; }
+  LAND_VERIFY_BOXES=3 LAND_BOX_STAGGER=0 LAND_BOX_BUILD=true \
+    PATH="$T/fake43:$PATH" FAKE_BOXES=$fb FAKE_ORIGIN=$T/origin.git \
+    sh "$LAND" run --group "d43b$s" --mode ordinary --head "dry-43-$s-box=$hb" "$@" >"$d/box.out" 2>&1
+  rb=$?
+  sort "$T/ran-43" >"$d/box.ran"
+  c43_verdict "$T/logs/gd43s$s.log" >"$d/seq.verdict"
+  c43_verdict "$T/logs/gd43b$s.log" >"$d/box.verdict"
+  c43_why=
+  if [ "$seqcalls" != 0 ]; then
+    c43_why='the landing without LAND_VERIFY_BOXES called instabox'
+  elif [ ! -s "$d/seq.verdict" ] || ! cmp -s "$d/seq.verdict" "$d/box.verdict" || [ "$rs" != "$rb" ]; then
+    c43_why="the verdict differs (exit $rs without boxes, $rb with)"
+  elif ! cmp -s "$d/want.ran" "$d/seq.ran" || ! cmp -s "$d/want.ran" "$d/box.ran"; then
+    c43_why='a line did not run to an exit exactly once'
+  elif [ ! -s "$fb/consumed" ] || [ "$(grep -c '^BOX-RETRY ' "$T/logs/gd43b$s.log")" != "$(grep -c . "$fb/consumed")" ]; then
+    c43_why="$(grep -c . "$fb/consumed") box failure(s) drawn, $(grep -c '^BOX-RETRY ' "$T/logs/gd43b$s.log") BOX-RETRY line(s)"
+  elif ! grep -q '^create ' "$fb/calls"; then
+    c43_why='LAND_VERIFY_BOXES=3 made no box'
+  elif grep -q nb2fixpoint.sh "$d/lines" && ! grep -q -- '^create .*--vcpus 16' "$fb/calls"; then
+    c43_why="nb2fixpoint's box was not made large"
+  elif [ -n "$(ls "$fb/boxes")" ]; then
+    c43_why="boxes are left: $(ls "$fb/boxes" | tr '\n' ' ')"
+  elif [ -n "$(git -C "$T/origin.git" for-each-ref refs/heads/hel)" ]; then
+    c43_why="the scratch ref is left: $(git -C "$T/origin.git" for-each-ref --format='%(refname)' refs/heads/hel)"
+  fi
+  [ -n "$c43_why" ] || return 0
+  echo "case 43 seed $s: $c43_why"
+  echo "draw (one --verify a line; consumed faults: $(tr '\n' ' ' <"$fb/consumed")):"
+  sed 's/^/  /' "$d/lines"
+  echo "without LAND_VERIFY_BOXES (exit $rs; ran $(tr '\n' ' ' <"$d/seq.ran")):"
+  sed 's/^/  /' "$d/seq.verdict"
+  echo "with LAND_VERIFY_BOXES=3 (exit $rb; ran $(tr '\n' ' ' <"$d/box.ran")):"
+  sed 's/^/  /' "$d/box.verdict"
+  echo "the box landing's log, from its LIGHT VERIFY:"
+  sed -n '/^== LIGHT VERIFY/,$p' "$T/logs/gd43b$s.log" | tail -n 40 | sed 's/^/  /'
+  echo "replay: DRY_BOX_SEEDS=$s sh scripts/land/dry.sh 43"
+  return 1
+}
+
+case43() {
+  mkdir -p "$T/fake43" && cp "$ROOT/scripts/land/testdata/instabox.sh" "$T/fake43/instabox" &&
+    chmod +x "$T/fake43/instabox" || { report 43 fail 'the stand-in instabox'; return; }
+  for s in ${DRY_BOX_SEEDS:-1 2 3 4 5 6}; do
+    c43_seed "$s" || { report 43 fail "LAND_VERIFY_BOXES seed $s: $c43_why"; return; }
+  done
+  report 43 ok "light-verify-runs-in-boxes: with LAND_VERIFY_BOXES=3, seeds ${DRY_BOX_SEEDS:-1 2 3 4 5 6} of green and red caller lines against stand-in boxes that fail creates, fetches and jobs (lost, killed, killed by memory) print the verdict and DONE lines of the sequential landing, each line ran to an exit once, each box failure is one BOX-RETRY line, nb2fixpoint's box is large, and no box or scratch ref is left"
+}
+
 for c in $cases; do
   case $c in
-    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36 | 37 | 38 | 39 | 40 | 41 | 42) "case$c" ;;
+    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36 | 37 | 38 | 39 | 40 | 41 | 42 | 43) "case$c" ;;
     *) echo "dry: no case $c" >&2; exit 2 ;;
   esac
 done

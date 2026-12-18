@@ -349,6 +349,19 @@
       "anchor": {
         "tests": ["compiler/mutants:law:LawAndTestDeclNamesAgreeWithLocate"]
       }
+    },
+    {
+      "name": "mutants-explored-drops-flags",
+      "origin": "mutant-judge-runs-a-row-under-its-schedule-search",
+      "file": "compiler/mutants/explored.ergo",
+      "decl": "ExploredArgs",
+      "from": "\tfor f in l.Flags {\n",
+      "to": "\tfor f in l.Flags[0:0] {\n",
+      "rule": "A planned search passes its explored line's flags (dfs --preempt 1, pct --seed 1): without them the search is not the one the explored file names.",
+      "killers": ["compiler/mutants:law:ExploredKillerRunsUnderItsSearch"],
+      "anchor": {
+        "tests": ["compiler/mutants:law:ExploredKillerRunsUnderItsSearch"]
+      }
     }
   ]
 }

@@ -17,6 +17,7 @@ import actor
 import arena
 import github.com/cevr/ergo/modules/cells/canvas
 import github.com/cevr/ergo/modules/cells/grid
+import machines
 import option
 import bits
 import os
@@ -111,6 +112,7 @@ type Host[S, E, D, F] {
 	prevFull          bool,
 	removedDamage     []Rect,
 	nremovedDamage    int,
+	frameDamage       grid.Damage,
 }
 
 type hostDrawnEntry {
@@ -256,6 +258,7 @@ func NewAtDepth[E comparable, S, D, F, R](a actor.Actor[S, E, D, F], cols int, r
 		prevFull:          true,
 		removedDamage:     []Rect{},
 		nremovedDamage:    0,
+		frameDamage:       grid.NoDamage(),
 	}
 	h.nodes[root] = ui.BoxNode{Style: ui.Plain()}
 	h.kids[root] = []ui.Id[E]{}
@@ -2954,8 +2957,9 @@ func hostDrawIncremental[S, E, D, F](h mut Host[S, E, D, F], layoutWork int) {
 	}
 	h.ndirty = 0
 	h.dirtyPass = h.dirtyPass + 1
-	// Copy this frame's damage rects into h.prevDamage in place (zero allocs)
+	// Copy this frame's damage rects into h.prevDamage and h.frameDamage in place (zero allocs)
 	h.nprevDamage = 0
+	h.frameDamage.Clear()
 	for i in 0..h.ndamage {
 		let rect = h.damage[i]
 		if h.nprevDamage < h.prevDamage.Len() {
@@ -2964,11 +2968,12 @@ func hostDrawIncremental[S, E, D, F](h mut Host[S, E, D, F], layoutWork int) {
 			h.prevDamage = h.prevDamage.Append(rect)
 		}
 		h.nprevDamage = h.nprevDamage + 1
+		h.frameDamage.Add(grid.Rect{C: rect.C - 2, R: rect.R, W: rect.W + 4, H: rect.H})
 	}
 	h.ndamage = 0
 	let was = h.screen
 	h.screen = grid.Grid{Cols: 0, Rows: 0, Cells: []grid.Cell{}}
-	let (cells, n) = grid.FrameBytes(&h.frameBuf, was, g, h.depth)
+	let (cells, n) = grid.FrameDamagedBytes(&h.frameBuf, was, g, h.depth, &h.frameDamage)
 	h.written = cells
 	if cells > 0 || was.Cols != g.Cols || was.Rows != g.Rows {
 		h.frames = h.frames.Append(h.frameBuf[0:n].Text())
@@ -4181,4 +4186,292 @@ func hostSteadyScrollWork(seed int, cols int, rows int, listLen int) bool needs 
 	}
 	let _ = Take(&h)
 	LayoutWork(&h) <= 4
+}
+
+type hostDiffState {
+	seed    int,
+	textIdx int,
+	lookAlt bool,
+	longBox bool,
+	wideRow bool,
+	items   int,
+}
+
+func hostDiffStep(s hostDiffState, e int) machines.Decision[hostDiffState, int] {
+	if e == 1 {
+		return machines.Enter[hostDiffState]{Next: hostDiffState{..s, textIdx: (s.textIdx + 1) % 5}}
+	}
+	if e == 2 {
+		return machines.Enter[hostDiffState]{Next: hostDiffState{..s, lookAlt: !s.lookAlt}}
+	}
+	if e == 3 {
+		return machines.Enter[hostDiffState]{Next: hostDiffState{..s, items: s.items + 1}}
+	}
+	if e == 4 {
+		let next = if s.items > 0 { s.items - 1 } else { 0 }
+		return machines.Enter[hostDiffState]{Next: hostDiffState{..s, items: next}}
+	}
+	if e == 5 {
+		return machines.Enter[hostDiffState]{Next: hostDiffState{..s, longBox: !s.longBox}}
+	}
+	if e == 6 {
+		return machines.Enter[hostDiffState]{Next: hostDiffState{..s, wideRow: !s.wideRow}}
+	}
+	machines.Stay[hostDiffState]{Next: s}
+}
+
+func hostDiffMachine(seed int) machines.Machine[hostDiffState, int, int] {
+	machines.Machine[hostDiffState, int, int]{
+		Initial: hostDiffState{seed: seed, textIdx: 0, lookAlt: false, longBox: true, wideRow: true, items: 2},
+		Step:    hostDiffStep,
+		After:   func(s hostDiffState) option.Option[machines.Timeout[int]] { option.None },
+		Work:    func(s hostDiffState) option.Option[func(send func(e int))] { option.None },
+		Exit:    func(s hostDiffState) option.Option[func()] { option.None },
+	}
+}
+
+let hostDiffTexts = []string{"hello", "a much longer text line", "日本語abc", "", "x"}
+
+func hostDiffView(f mut ui.Frame[int], s hostDiffState) {
+	let c1 = ui.Rgb(uint32((s.seed%127+127)%127 + 1))
+	let c2 = ui.Rgb(uint32(((s.seed%127+127)%127 + 64) * 256))
+	let mut lk = ui.Inked(ui.Ink{Color: if s.lookAlt { c2 } else { c1 }, Bold: s.lookAlt, Italic: false, Underline: false})
+	lk.Fill = if s.lookAlt { c1 } else { c2 }
+	let mut lookSt = ui.Plain()
+	lookSt.Look = ui.LookFor(f, ui.Steady(lk))
+	let mut scSt = ui.Plain()
+	scSt.Height = ui.Fixed{Value: ui.Length(3.0 * float64(CellH))}
+	ui.Column(f, ui.Plain()) {
+		ui.Row(f, ui.Plain()) {
+			ui.Pressable(f, "bt", 1) {
+				ui.Text(f, "t")
+			}
+			ui.Pressable(f, "bl", 2) {
+				ui.Text(f, "l")
+			}
+			ui.Pressable(f, "ba", 3) {
+				ui.Text(f, "a")
+			}
+			ui.Pressable(f, "br", 4) {
+				ui.Text(f, "r")
+			}
+			ui.Pressable(f, "bb", 5) {
+				ui.Text(f, "b")
+			}
+			ui.Pressable(f, "bw", 6) {
+				ui.Text(f, "w")
+			}
+		}
+		ui.TextStyled(f, "same-look", lookSt)
+		ui.Text(f, hostDiffTexts[s.textIdx])
+		ui.Text(f, if s.longBox { "alpha beta gamma\nsecond row here\nthird row" } else { "z" })
+		ui.Row(f, ui.Plain()) {
+			ui.Text(f, if s.wideRow { "wide-prefix-12345" } else { "w" })
+			ui.Text(f, "tail")
+		}
+		ui.Each(f, hostDiffRange(s.items), func(i int) ui.Key { ui.ByInt(i) }) func(i int) {
+			ui.Text(f, "item-\(i)-val")
+		}
+		ui.Scroll(f, scSt) {
+			ui.Column(f, ui.Plain()) {
+				for i in 0..8 {
+					ui.Text(f, "sc-\(i)")
+				}
+			}
+		}
+	}
+}
+
+func hostDiffRange(n int) []int {
+	let mut out = []int{}
+	for i in 0..n {
+		out = out.Append(i)
+	}
+	out
+}
+
+func hostPressLabel[E comparable, S, D, F](h mut Host[S, E, D, F], label string) bool {
+	let id = found(h, label) catch {
+	case ui.NoNode | ui.Ambiguous:
+		return false
+	}
+	step(h, ui.Press[E]{Id: id}) catch {
+	case actor.Stopped | ui.BadPatch:
+		return false
+	}
+	true
+}
+
+func hostCheckStepFrame[S, E, D, F](h mut Host[S, E, D, F], was grid.Grid) bool {
+	let now = Grid(h)
+	let frames = Take(h)
+	let mut refBuf = []byte{}
+	let (refCells, refN) = grid.FrameBytes(&refBuf, was, now, h.depth)
+	let needEmit = refCells > 0 || was.Cols != now.Cols || was.Rows != now.Rows
+	if !needEmit {
+		return frames.Len() == 0 && Written(h) == 0
+	}
+	frames.Len() == 1 && Written(h) == refCells && frames[0] == refBuf[0:refN].Text()
+}
+
+// HostFrameIsTheWholeDiff: after any drawn sequence of steps (a text
+// change, a look change, a node added, removed, moved, shrunk, a scroll,
+// a focus change, a resize, a depth change), the bytes the host hands out
+// for the step equal grid.FrameBytes(was, now) computed whole.
+law HostFrameIsTheWholeDiff(seed int) {
+	let m = time.NewManual(0)
+	with context { time.Scheduler: m } {
+		hostFrameMatchesWholeDiff(seed) && hostScrollFrameMatchesWholeDiff(seed) && hostSampleFrameMatchesWholeDiff(seed)
+	}
+}
+
+func hostFrameMatchesWholeDiff(seed int) bool needs time.Scheduler {
+	let mut rng = rand.SplitMix(bits.Unsigned64(int64(seed)))
+	let a = actor.StartMachine(hostDiffMachine(seed), 4, func(o int) {})
+	let mut h = NewAtDepth(a, 52, 20, 4, term.TrueColor, hostDiffView) catch {
+	case ui.BadPatch:
+		return false
+	}
+	if !hostCheckStepFrame(&h, grid.Grid{Cols: 0, Rows: 0, Cells: []grid.Cell{}}) {
+		return false
+	}
+	// Permute all 9 step kinds from seed, then append 4 more drawn steps.
+	let mut ops = []int{0, 1, 2, 3, 4, 5, 6, 7, 8}
+	for i in 0..ops.Len() {
+		let j = i + rng.IntN(ops.Len()-i)
+		let tmp = ops[i]
+		ops[i] = ops[j]
+		ops[j] = tmp
+	}
+	for _ in 0..4 {
+		ops = ops.Append(rng.IntN(9))
+	}
+	for op in ops {
+		let was = Grid(&h)
+		if op == 0 {
+			if !hostPressLabel(&h, "bt") {
+				return false
+			}
+		} else if op == 1 {
+			if !hostPressLabel(&h, "bl") {
+				return false
+			}
+		} else if op == 2 {
+			if !hostPressLabel(&h, "ba") {
+				return false
+			}
+		} else if op == 3 {
+			if !hostPressLabel(&h, "br") {
+				return false
+			}
+		} else if op == 4 {
+			if !hostPressLabel(&h, "bb") {
+				return false
+			}
+		} else if op == 5 {
+			if !hostPressLabel(&h, "bw") {
+				return false
+			}
+		} else if op == 6 {
+			Feed(&h, term.Tab) catch {
+			case ui.Closed | actor.Stopped | ui.BadPatch:
+				return false
+			}
+		} else if op == 7 {
+			let newCols = if h.cols == 52 { 40 } else if h.cols == 40 { 64 } else { 52 }
+			let newRows = if h.rows == 20 { 16 } else if h.rows == 16 { 24 } else { 20 }
+			Resize(&h, newCols, newRows) catch {
+			case ui.BadPatch | actor.Stopped:
+				return false
+			}
+		} else {
+			let nextDepth term.Depth = if rng.IntN(2) == 0 { term.Palette256 } else { term.Uncolored }
+			hostSetDepth(&h, nextDepth)
+		}
+		if !hostCheckStepFrame(&h, was) {
+			return false
+		}
+	}
+	// Steady step after depth/resize.
+	let wasFinal = Grid(&h)
+	if !hostPressLabel(&h, "bt") {
+		return false
+	}
+	hostCheckStepFrame(&h, wasFinal)
+}
+
+func hostScrollFrameMatchesWholeDiff(seed int) bool needs time.Scheduler {
+	let mut rng = rand.SplitMix(bits.Unsigned64(int64(seed + 17)))
+	let a = actor.StartMachine(SampleMachine(seed), 4, func(o int) {})
+	let mut h = New(a, 44, 10, 4, func(f mut ui.Frame[int], s Sample) {
+		ui.Rows(f, "list", 40, ui.Length(float64(CellH)), func(i int) ui.Key { ui.ByInt(i) }) func(i int) {
+			ui.Text(f, "row \(i) seed \(s.Seed)")
+		}
+	}) catch {
+	case ui.BadPatch:
+		return false
+	}
+	// New on ui.Rows draws the initial frame and then report() draws the
+	// first viewport rows; verify their replay matches Grid(&h), then check
+	// every scroll step's exact frame bytes against FrameBytes(was, now).
+	let mut replayed = grid.New(44, 10)
+	for f in Take(&h) {
+		replayed = grid.Replay(replayed, f)
+	}
+	if replayed != Grid(&h) {
+		return false
+	}
+	let vh = ui.Length(10.0 * float64(CellH))
+	for _ in 0..6 {
+		let off = rng.IntN(25)
+		let was = Grid(&h)
+		Play(&h, []ui.Act{ui.ScrollOn{Label: "list", Offset: ui.Length(float64(off) * float64(CellH)), Height: vh}}) catch {
+		case ui.NoNode | ui.Ambiguous | ui.Mismatch | ui.Closed | actor.Stopped | ui.BadPatch:
+			return false
+		}
+		if !hostCheckStepFrame(&h, was) {
+			return false
+		}
+	}
+	true
+}
+
+func hostSampleFrameMatchesWholeDiff(seed int) bool needs time.Scheduler {
+	let a = actor.StartMachine(SampleMachine(seed), 4, func(o int) {})
+	let mut h = New(a, 60, 20, 4, SampleView) catch {
+	case ui.BadPatch:
+		return false
+	}
+	if !hostCheckStepFrame(&h, grid.Grid{Cols: 0, Rows: 0, Cells: []grid.Cell{}}) {
+		return false
+	}
+	let was1 = Grid(&h)
+	Feed(&h, term.Tab) catch {
+	case ui.Closed | actor.Stopped | ui.BadPatch:
+		return false
+	}
+	if !hostCheckStepFrame(&h, was1) {
+		return false
+	}
+	let was2 = Grid(&h)
+	if !hostPressLabel(&h, "more") {
+		return false
+	}
+	if !hostCheckStepFrame(&h, was2) {
+		return false
+	}
+	let was3 = Grid(&h)
+	Resize(&h, 44, 16) catch {
+	case ui.BadPatch | actor.Stopped:
+		return false
+	}
+	if !hostCheckStepFrame(&h, was3) {
+		return false
+	}
+	let was4 = Grid(&h)
+	Feed(&h, term.Tab) catch {
+	case ui.Closed | actor.Stopped | ui.BadPatch:
+		return false
+	}
+	hostCheckStepFrame(&h, was4)
 }
