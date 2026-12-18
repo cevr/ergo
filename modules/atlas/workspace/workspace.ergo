@@ -1,0 +1,300 @@
+// workspace is the Workspace environment provider: a unit's lane, made by
+// unitrun.Workspace.Make(Unit), attached as rooted Files and Writes over
+// fs.OpenRoot (Escapes is Denied) and a Runner whose working directory is
+// the lane. File operations are confined to the lane; a process is not
+// contained (docs/specs/atlas/environments.md, sections 3 and 9).
+
+import exec
+import fs
+import github.com/cevr/ergo/modules/atlas/unitrun
+import os
+import strings
+
+// Workspace is the environment of one unit's lane: rooted Files and
+// Writes over the lane's open root, and a Runner working in the lane.
+type Workspace {
+	origin string,
+	unit   string,
+	lane   string,
+	root   fs.RootDurable,
+	host   fs.Host,
+	run    exec.Runner,
+} implements fs.Files, fs.Writes, exec.Runner
+
+// Attach makes the lane unit's workspace with spaces, rooted at root,
+// with writes delegated to host where the rooted durable set has no
+// operation, and programs run by run in the lane.
+func Attach(spaces unitrun.Workspace, origin string, unit string, root fs.RootDurable, host fs.Host, run exec.Runner) Workspace fails unitrun.WorkspaceFailed {
+	let lane = spaces.Make(unit) catch {
+	case unitrun.WorkspaceFailed as e:
+		return e
+	}
+	Workspace{origin: origin, unit: unit, lane: strings.TrimSuffix(lane, "/"), root: root, host: host, run: run}
+}
+
+// WithLane makes unit's lane, opens it with fs.OpenRoot, attaches it as
+// Workspace, and runs body while the root is open. The open root closes
+// when WithLane returns, on every exit.
+func WithLane(spaces unitrun.Workspace, origin string, unit string, host fs.Host, run exec.Runner, body func(Workspace)) fails unitrun.WorkspaceFailed | fs.NotFound | fs.Denied | fs.Failed needs os.Ambient {
+	let lane = spaces.Make(unit) catch {
+	case unitrun.WorkspaceFailed as e:
+		return e
+	}
+	let root = fs.OpenRoot(lane) catch {
+	case fs.NotFound as e:
+		return e
+	case fs.Denied as e:
+		return e
+	case fs.Failed as e:
+		return e
+	}
+	let ws = Attach(spaces, origin, unit, fs.DurableRoot(root), host, run) catch {
+	case unitrun.WorkspaceFailed as e:
+		return e
+	}
+	body(ws)
+}
+
+// Origin is the repository this workspace's lane copies.
+func Origin(w Workspace) string { w.origin }
+
+// Unit is the unit whose lane this workspace is.
+func Unit(w Workspace) string { w.unit }
+
+// Lane is the path of the lane's directory.
+func Lane(w Workspace) string { w.lane }
+
+// workspaceAt is path below the lane, as the host sees it. Callers reach
+// it only after the rooted operation accepted path.
+func workspaceAt(w Workspace, path string) string { w.lane + "/" + path }
+
+// workspaceEnsureInside refuses a path that leaves the lane with Denied
+// before a host operation touches it. It resolves through the open root:
+// follow selects Stat (a last link is followed) or Lstat (not followed).
+func workspaceEnsureInside(w Workspace, path string, follow bool) fails fs.Denied | fs.Failed {
+	if follow {
+		w.root.Stat(path) catch {
+		case fs.Escapes as e:
+			return fs.Denied{Path: e.Path}
+		case fs.NotFound:
+			return
+		case fs.Denied as e:
+			return e
+		case fs.Failed as e:
+			return fs.Failed{Path: path, Reason: e.Reason}
+		}
+		return
+	}
+	w.root.Lstat(path) catch {
+	case fs.Escapes as e:
+		return fs.Denied{Path: e.Path}
+	case fs.NotFound:
+		return
+	case fs.Denied as e:
+		return e
+	case fs.Failed as e:
+		return fs.Failed{Path: path, Reason: e.Reason}
+	}
+}
+
+// ReadFile is the text of the file at path below the lane.
+func ReadFile(w Workspace, path string) string fails fs.NotFound | fs.Denied | fs.Failed {
+	w.root.ReadFile(path) catch {
+	case fs.Escapes as e:
+		return fs.Denied{Path: e.Path}
+	case fs.NotFound as e:
+		return e
+	case fs.Denied as e:
+		return e
+	case fs.Failed as e:
+		return e
+	}
+}
+
+// ReadDir is the names of the entries of path below the lane, sorted.
+func ReadDir(w Workspace, path string) []string fails fs.NotFound | fs.Denied | fs.Failed {
+	w.root.ReadDir(path) catch {
+	case fs.Escapes as e:
+		return fs.Denied{Path: e.Path}
+	case fs.NotFound as e:
+		return e
+	case fs.Denied as e:
+		return e
+	case fs.Failed as e:
+		return e
+	}
+}
+
+// Stat describes path below the lane, following a final symbolic link.
+func Stat(w Workspace, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
+	w.root.Stat(path) catch {
+	case fs.Escapes as e:
+		return fs.Denied{Path: e.Path}
+	case fs.NotFound as e:
+		return e
+	case fs.Denied as e:
+		return e
+	case fs.Failed as e:
+		return e
+	}
+}
+
+// Lstat describes path below the lane, not following a final symbolic link.
+func Lstat(w Workspace, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
+	w.root.Lstat(path) catch {
+	case fs.Escapes as e:
+		return fs.Denied{Path: e.Path}
+	case fs.NotFound as e:
+		return e
+	case fs.Denied as e:
+		return e
+	case fs.Failed as e:
+		return e
+	}
+}
+
+// WriteFile makes the file at path hold text, atomically below the lane.
+func WriteFile(w Workspace, path string, text string) fails fs.NotFound | fs.Denied | fs.Failed {
+	w.root.WriteDurable(path, text) catch {
+	case fs.Escapes as e:
+		return fs.Denied{Path: e.Path}
+	case fs.NotFound as e:
+		return e
+	case fs.Denied as e:
+		return e
+	case fs.Failed as e:
+		return e
+	}
+}
+
+// WriteFileMode is WriteFile with exactly mode at path.
+func WriteFileMode(w Workspace, path string, text string, mode fs.Mode) fails fs.NotFound | fs.Denied | fs.Failed {
+	w.root.WriteDurableMode(path, text, mode) catch {
+	case fs.Escapes as e:
+		return fs.Denied{Path: e.Path}
+	case fs.NotFound as e:
+		return e
+	case fs.Denied as e:
+		return e
+	case fs.Failed as e:
+		return e
+	}
+}
+
+// AppendFile adds text at the end of path below the lane.
+func AppendFile(w Workspace, path string, text string) fails fs.NotFound | fs.Denied | fs.Failed {
+	try w.workspaceEnsureInside(path, true)
+	w.host.AppendFile(w.workspaceAt(path), text) catch {
+	case fs.NotFound:
+		return fs.NotFound{Path: path}
+	case fs.Denied:
+		return fs.Denied{Path: path}
+	case fs.Failed as e:
+		return fs.Failed{Path: path, Reason: e.Reason}
+	}
+}
+
+// MkdirAll makes path and each missing parent below the lane.
+func MkdirAll(w Workspace, path string) fails fs.Denied | fs.Failed {
+	try w.workspaceEnsureInside(path, true)
+	w.host.MkdirAll(w.workspaceAt(path)) catch {
+	case fs.Denied:
+		return fs.Denied{Path: path}
+	case fs.Failed as e:
+		return fs.Failed{Path: path, Reason: e.Reason}
+	}
+}
+
+// MkdirAllMode makes path and each missing parent below the lane with mode.
+func MkdirAllMode(w Workspace, path string, mode fs.Mode) fails fs.Denied | fs.Failed {
+	try w.workspaceEnsureInside(path, true)
+	w.host.MkdirAllMode(w.workspaceAt(path), mode) catch {
+	case fs.Denied:
+		return fs.Denied{Path: path}
+	case fs.Failed as e:
+		return fs.Failed{Path: path, Reason: e.Reason}
+	}
+}
+
+// Mkdir makes the one directory path below the lane with exactly mode.
+func Mkdir(w Workspace, path string, mode fs.Mode) fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists {
+	try w.workspaceEnsureInside(path, false)
+	w.host.Mkdir(w.workspaceAt(path), mode) catch {
+	case fs.NotFound:
+		return fs.NotFound{Path: path}
+	case fs.Denied:
+		return fs.Denied{Path: path}
+	case fs.Failed as e:
+		return fs.Failed{Path: path, Reason: e.Reason}
+	case fs.Exists:
+		return fs.Exists{Path: path}
+	}
+}
+
+// Chmod gives the file at path below the lane exactly mode.
+func Chmod(w Workspace, path string, mode fs.Mode) fails fs.NotFound | fs.Denied | fs.Failed {
+	try w.workspaceEnsureInside(path, true)
+	w.host.Chmod(w.workspaceAt(path), mode) catch {
+	case fs.NotFound:
+		return fs.NotFound{Path: path}
+	case fs.Denied:
+		return fs.Denied{Path: path}
+	case fs.Failed as e:
+		return fs.Failed{Path: path, Reason: e.Reason}
+	}
+}
+
+// Rename moves from to to below the lane.
+func Rename(w Workspace, from string, to string) fails fs.NotFound | fs.Denied | fs.Failed | fs.CrossDevice {
+	w.root.Rename(from, to) catch {
+	case fs.Escapes as e:
+		return fs.Denied{Path: e.Path}
+	case fs.NotFound as e:
+		return e
+	case fs.Denied as e:
+		return e
+	case fs.Failed as e:
+		return e
+	case fs.CrossDevice as e:
+		return e
+	}
+}
+
+// Remove removes the file, link or empty directory at path below the lane.
+func Remove(w Workspace, path string) fails fs.NotFound | fs.Denied | fs.Failed {
+	w.root.Remove(path) catch {
+	case fs.Escapes as e:
+		return fs.Denied{Path: e.Path}
+	case fs.NotFound as e:
+		return e
+	case fs.Denied as e:
+		return e
+	case fs.Failed as e:
+		return e
+	}
+}
+
+// workspaceCommand is c run in the lane: its own directory when absolute,
+// else below the lane; empty is the lane itself.
+func workspaceCommand(w Workspace, c exec.Command) exec.Command {
+	if c.Dir == "" {
+		return exec.WithDir(c, w.lane)
+	}
+	if strings.HasPrefix(c.Dir, "/") {
+		return c
+	}
+	exec.WithDir(c, w.lane+"/"+c.Dir)
+}
+
+// Run runs c to its end with the lane as its working directory.
+func Run(w Workspace, c exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
+	try w.run.Run(w.workspaceCommand(c))
+}
+
+// Start starts c with its streams going to s, with the lane as its working directory.
+func Start(w Workspace, c exec.Command, s exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed {
+	try w.run.Start(w.workspaceCommand(c), s)
+}
+
+// Env is the environment the underlying runner lays under each Command.
+func Env(w Workspace) Map[string, string] { w.run.Env() }

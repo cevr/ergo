@@ -22,7 +22,9 @@ import strings
 // the shape (harness.ergo), else "": an importer's test body may need it.
 // Extern is whether the declaration is a function whose body the host
 // gives (an extern, on any host route): an importer reads whether a
-// reference to it may be a value (grammar.md, Extern). Generic is whether
+// reference to it may be a value (grammar.md, Extern); for a type, whether
+// it is an `extern c` opaque type, a handle an extern c signature admits
+// (interop.md, C interop: extern c, Types). Generic is whether
 // the declaration is a function with bracket parameters.
 type IfaceDecl { Name string, Type bool, Kinds []int, Variants []int, VarArgs [][]int, Alias bool, Print string, Key string, Harness string, Extern bool, Generic bool }
 
@@ -177,7 +179,7 @@ func Interface(s store.Store, files []syntax.Parsed, kinds Kinds, ext []Ext, for
 			vps = if vs.Len() > 0 { VariantParams(s, files, d) } else { [][]int{} }
 			harness = Harness(files, name)
 		}
-		let (hostBody, generic) = if isType { (false, false) } else { funcShape(s, d, files) }
+		let (hostBody, generic) = funcShape(s, d, files)
 		ds = ds.Append(IfaceDecl{Name: name, Type: isType, Kinds: ks, Variants: vs, VarArgs: vps, Alias: alias, Print: print, Key: key, Harness: harness, Extern: hostBody, Generic: generic})
 	}
 	let mut roles = []Role{}
@@ -497,6 +499,16 @@ func funcShape(s store.Store, d dense.ID[store.Decl], files []syntax.Parsed) (bo
 			return (false, false)
 		}
 		(isSome(dense.Unpack(fd.Extern)), isSome(dense.Unpack(fd.TypeParams)))
+	case syntax.TypeDecl as td:
+		if dense.Index(td.Name) != int(row.Node) {
+			return (false, false)
+		}
+		match dense.Unpack(td.Extern) {
+		case option.Some{Value: x}:
+			(syntax.ExternIsC(p.Tree, x), false)
+		case option.None:
+			(false, false)
+		}
 	case _:
 		(false, false)
 	}

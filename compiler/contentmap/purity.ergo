@@ -394,9 +394,33 @@ func validatePurityPkgInits(w mut purityWalker, pkgIdx uint32) fails EvalError {
 	for i in 0..n {
 		let id = dense.IDAt(pkg.DeclCount, i)
 		if dense.Of(pkg.DeclKind, id) == topDeclVar {
-			try validatePurityDecl(w, pkgIdx, uint32(i))
+			let p = pkg.Files[int(dense.Of(pkg.DeclFile, id))].Parsed
+			if purityInitCalls(p, syntax.NodeAt(p.Tree, int(dense.Of(pkg.DeclNode, id)))) {
+				try validatePurityDecl(w, pkgIdx, uint32(i))
+			}
 		}
 	}
+}
+
+// purityInitCalls reports whether initializing the declaration at nodeID
+// calls anything: a call outside every function literal. A package
+// initializer that calls nothing only builds a value, so the function
+// literals it holds do not run at check time; a mapper that uses the
+// value walks it whole, closures included (validatePurityDecl).
+func purityInitCalls(p syntax.Parsed, nodeID dense.ID[syntax.Node]) bool {
+	let k = syntax.KindOf(p.Tree, nodeID)
+	if k == syntax.KCallExpr {
+		return true
+	}
+	if k == syntax.KFuncLit {
+		return false
+	}
+	for cw in syntax.Children(p.Tree, nodeID, []uint32{}) {
+		if purityInitCalls(p, syntax.NodeAt(p.Tree, int(cw))) {
+			return true
+		}
+	}
+	false
 }
 
 func validatePurityDecl(w mut purityWalker, pkgIdx uint32, declRow uint32) fails EvalError {
@@ -649,6 +673,28 @@ test MapperSignatureAndPurityChecks {
 		sawTask = true
 	}
 	assert sawTask
+
+	let hostOps = BuildParsedPackage("app/hostops", []SourceFile{
+		SourceFile{Name: "h.ergo", Src: "extern go example.com/host.Raw func raw(n int) int\ntype opsRec { f func(int) int }\nlet ops = opsRec{f: func(n int) int { raw(n) }}\n"},
+	})
+	let opsUser = BuildParsedPackage("app/opsuser", []SourceFile{
+		SourceFile{Name: "u.ergo", Src: "import content\nimport app/hostops\nfunc Map(input content.ContentInput) content.MappedErgo { content.MappedErgo{Source: \"\", Spans: content.SourceSpanMap{Entries: []content.SpanMapping{}}, Diags: []content.MapperDiag{}, Digest: []byte{}} }\n"},
+	})
+	ValidateMapperPurity(BuildPackageGraph([]ParsedPackage{hostOps, opsUser}), "app/opsuser", "Map") catch {
+	case EvalError:
+		assert false
+		return
+	}
+	let hostRun = BuildParsedPackage("app/hostops", []SourceFile{
+		SourceFile{Name: "h.ergo", Src: "extern go example.com/host.Raw func raw(n int) int\nlet v = raw(1)\n"},
+	})
+	let mut sawInitCall = false
+	ValidateMapperPurity(BuildPackageGraph([]ParsedPackage{hostRun, opsUser}), "app/opsuser", "Map") catch {
+	case EvalError as e:
+		assert EvalErrorKindName(e.Kind) == "ffi"
+		sawInitCall = true
+	}
+	assert sawInitCall
 
 	CheckOutputBudget(DefaultBudget(), DefaultMapperMaxOutput+uint32(1), uint32(0), uint32(0)) catch {
 	case EvalError as e:

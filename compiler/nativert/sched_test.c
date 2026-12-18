@@ -519,6 +519,72 @@ static void wait_outside(void *arg) {
     }
 }
 
+/* ---- idle timers (ergo_timer_arm_idle): a virtual clock's settle fires
+   only at quiescence, never while a fiber of the run could go on ---- */
+
+enum { IDLE_FIBERS = 8, IDLE_YIELDS = 2000 };
+
+static _Atomic uint32_t idle_done;
+static _Atomic uint32_t idle_seen[2];
+static _Atomic uint32_t idle_fired;
+static ErgoFiber *_Atomic idle_root;
+static ErgoIoOp idle_ops[2];
+
+static void idle_yielder(void *arg) {
+    (void)arg;
+    for (int i = 0; i < IDLE_YIELDS; i++) {
+        ergo_yield();
+    }
+    atomic_fetch_add(&idle_done, 1u);
+}
+
+/* Records how many yielders had ended when it fired, in arming order, and
+   wakes the root after the second. */
+static void idle_fire(ErgoIoOp *op, bool fired) {
+    if (!fired) {
+        return;
+    }
+    uint32_t k = atomic_fetch_add(&idle_fired, 1u);
+    if (k < 2u) {
+        atomic_store(&idle_seen[k], (uint32_t)(op - idle_ops) * 100u + atomic_load(&idle_done));
+    }
+    if (k == 1u) {
+        ergo_wake(atomic_load(&idle_root));
+    }
+}
+
+static void idle_main(void *arg) {
+    (void)arg;
+    atomic_store(&idle_root, ergo_fiber_self());
+    ErgoFiber *f[IDLE_FIBERS];
+    for (int i = 0; i < IDLE_FIBERS; i++) {
+        f[i] = ergo_spawn(idle_yielder, NULL);
+    }
+    memset(idle_ops, 0, sizeof idle_ops);
+    ergo_timer_arm_idle(&idle_ops[0], idle_fire);
+    ergo_timer_arm_idle(&idle_ops[1], idle_fire);
+    while (atomic_load(&idle_fired) < 2u) {
+        ergo_park();
+    }
+    for (int i = 0; i < IDLE_FIBERS; i++) {
+        ergo_join(f[i]);
+    }
+}
+
+/* Both idle timers fire once every yielder has ended and the root parks,
+   in the order they were armed, on one worker and on two. */
+static void test_idle_timer(uint32_t workers) {
+    atomic_store(&idle_done, 0u);
+    atomic_store(&idle_fired, 0u);
+    atomic_store(&idle_seen[0], 0u);
+    atomic_store(&idle_seen[1], 0u);
+    ErgoSchedConfig c = config(workers);
+    CHECK(ergo_sched_run(&c, idle_main, NULL, NULL) == 0);
+    CHECK(atomic_load(&idle_fired) == 2u);
+    CHECK(atomic_load(&idle_seen[0]) == 0u * 100u + IDLE_FIBERS);
+    CHECK(atomic_load(&idle_seen[1]) == 1u * 100u + IDLE_FIBERS);
+}
+
 static void test_outside_wake(uint32_t workers) {
     atomic_store(&parked_fiber, NULL);
     atomic_store(&outside_woke, 0u);
@@ -816,6 +882,8 @@ int main(int argc, char **argv) {
     test_root_stack();
     test_outside_wake(1u);
     test_outside_wake(3u);
+    test_idle_timer(1u);
+    test_idle_timer(2u);
     test_deterministic();
     test_density();
     test_stacks_grow_under_a_data_bound();

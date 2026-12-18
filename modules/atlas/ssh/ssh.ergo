@@ -1,0 +1,39 @@
+// Package ssh is the MacBox environment's home provider (docs/specs/atlas/
+// environments.md, sections 3 and 9): a macOS machine reached over ssh,
+// where atlas-env serves the checkout Root on the session's standard input
+// and output. An envwire.Client over that stream is the MacBox's fs.Files,
+// fs.Writes and exec.Runner. A MacBox is a machine the owner keeps, so this
+// provider creates and removes nothing.
+import exec
+import github.com/cevr/ergo/modules/atlas/envwire
+
+// MacBox is Host, an ssh destination, and Root, the checkout on it.
+type MacBox { Host string, Root string }
+
+// ServeCommand is the program home starts: ssh to b.Host, never asking for
+// a password (BatchMode), running atlas-env serving b.Root
+// (envwire.RemoteLine). The destination follows "--", so a Host from data
+// that starts with "-" is a destination, never an option of ssh's (an
+// -oProxyCommand would run a program at home).
+func ServeCommand(b MacBox) exec.Command {
+	exec.New("ssh", []string{"-o", "BatchMode=yes", "--", b.Host, envwire.RemoteLine(b.Root)})
+}
+
+// Connect is the stream to atlas-env on b. The binary that chooses a
+// MacBox runs envwire.Run(it, sessions) in a task of its own and attaches
+// an envwire.Client to it (envwire.Attach).
+func Connect(b MacBox) envwire.Process { envwire.ProcessOf(ServeCommand(b)) }
+
+// HostIsNeverAnOption: whatever text b.Host holds, ssh reads it as the
+// destination: it is the argument right after the first "--", where
+// ssh's options end.
+law HostIsNeverAnOption(host string) {
+	let args = ServeCommand(MacBox{Host: host, Root: "r"}).Args
+	let mut end = -1
+	for i, a in args {
+		if a == "--" && end < 0 {
+			end = i
+		}
+	}
+	end >= 0 && end+1 < args.Len() && args[end+1] == host
+}

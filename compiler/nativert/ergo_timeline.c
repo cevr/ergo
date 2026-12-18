@@ -14,9 +14,10 @@
    before leaving, and a Q_TAKEN-like already-due waiter keeps its wake.
    On the single-task runtime (no fiber) a Manual's Wait that would park is
    the would-park defect and a VirtualClock's Wait moves the time by d.
-   A VirtualClock's parked waiters settle through the scheduler's timer:
-   the timer fires when the worker has no runnable fiber, advances the
-   clock to the earliest deadline and wakes every waiter due there. */
+   A VirtualClock's parked waiters settle through the scheduler's idle
+   timer (ergo_timer_arm_idle): it fires once no fiber of the run is
+   ready, running or in an operation's wait, advances the clock to the
+   earliest deadline and wakes every waiter due there. */
 
 #include "ergo_rt.h"
 #include "ergo_os.h"
@@ -28,8 +29,8 @@ __attribute__((weak)) void ergo_park(void);
 __attribute__((weak)) void ergo_wake(ErgoFiber *f);
 __attribute__((weak)) void ergo_yield(void);
 __attribute__((weak)) bool ergo_fiber_stopping(void);
-__attribute__((weak)) uint64_t ergo_now(void);
-__attribute__((weak)) void ergo_timer_arm(ErgoIoOp *op, uint64_t t, void (*fire)(ErgoIoOp *op, bool fired));
+__attribute__((weak)) void ergo_timer_arm_idle(ErgoIoOp *op, void (*fire)(ErgoIoOp *op, bool fired));
+__attribute__((weak)) bool ergo_timer_disarm_idle(ErgoIoOp *op);
 
 enum { TIMELINE_WAITING = 0, TIMELINE_DUE = 1, TIMELINE_STOPPED = 2, TIMELINE_ADVANCE = 3 };
 
@@ -61,9 +62,10 @@ typedef struct ErgoTimeline {
     TimelineTimer *settle;
 } ErgoTimeline;
 
-/* A timer riding the scheduler's worker heap, opaque to this file; the
-   first bytes hold the ErgoIoOp the scheduler fills. It owns a reference
-   to the timeline until it fires or the scheduler drops it at shutdown. */
+/* The settle: the scheduler's idle timer, opaque to this file; the first
+   bytes hold the ErgoIoOp the scheduler fills. It owns a reference to the
+   timeline until it fires, the scheduler drops it at shutdown, or the
+   last waiter's stop takes it back (ergo_timer_disarm_idle). */
 struct TimelineTimer {
     _Alignas(16) uint8_t op[256];
     ErgoTimeline *tl;
@@ -229,7 +231,7 @@ static void timeline_settle_fire(ErgoIoOp *op, bool fired) {
         }
     }
     TimelineTimer *rearm = NULL;
-    if (fired && l->nwaiters > 0u && l->settle == NULL && ergo_timer_arm != NULL && ergo_now != NULL) {
+    if (fired && l->nwaiters > 0u && l->settle == NULL && ergo_timer_arm_idle != NULL) {
         TimelineTimer *nt = (TimelineTimer *)ergo_alloc(sizeof(TimelineTimer));
         for (uint64_t i = 0; i < (uint64_t)sizeof(nt->op); i++) {
             nt->op[i] = 0u;
@@ -240,14 +242,14 @@ static void timeline_settle_fire(ErgoIoOp *op, bool fired) {
     }
     ergo_unlock(&l->lock);
     if (rearm != NULL) {
-        ergo_timer_arm((ErgoIoOp *)(void *)rearm->op, ergo_now() + 1u, timeline_settle_fire);
+        ergo_timer_arm_idle((ErgoIoOp *)(void *)rearm->op, timeline_settle_fire);
     }
     ergo_handle_drop(l);
     ergo_free(ts);
 }
 
 static void timeline_arm_settle(ErgoTimeline *l) {
-    if (ergo_timer_arm == NULL || ergo_now == NULL) {
+    if (ergo_timer_arm_idle == NULL) {
         return;
     }
     ergo_lock(&l->lock);
@@ -262,7 +264,7 @@ static void timeline_arm_settle(ErgoTimeline *l) {
     }
     ergo_unlock(&l->lock);
     if (ts != NULL) {
-        ergo_timer_arm((ErgoIoOp *)(void *)ts->op, ergo_now() + 1u, timeline_settle_fire);
+        ergo_timer_arm_idle((ErgoIoOp *)(void *)ts->op, timeline_settle_fire);
     }
 }
 
@@ -314,7 +316,18 @@ void ergo_timeline_wait(void *h, int64_t d) {
         if (ergo_fiber_stopping != NULL && ergo_fiber_stopping()) {
             timeline_heap_remove(l, &w);
             w.state = TIMELINE_STOPPED;
+            /* The last waiter gone, the settle has nothing to move: taken
+               back, it holds the timeline no longer. */
+            TimelineTimer *gone = NULL;
+            if (l->nwaiters == 0u && l->settle != NULL && ergo_timer_disarm_idle != NULL && ergo_timer_disarm_idle((ErgoIoOp *)(void *)l->settle->op)) {
+                gone = l->settle;
+                l->settle = NULL;
+            }
             ergo_unlock(&l->lock);
+            if (gone != NULL) {
+                ergo_handle_drop(gone->tl);
+                ergo_free(gone);
+            }
             return;
         }
         ergo_unlock(&l->lock);

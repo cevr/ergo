@@ -306,8 +306,8 @@ func authSpecialContextKeyKind(p syntax.Parsed, x dense.ID[syntax.Node], imps Ma
 		if syntax.KindOf(tr, se.X) == syntax.KIdent {
 			let pkg = syntax.NodeText(p, se.X)
 			let sel = syntax.NodeText(p, se.Sel)
-			if pkg == "go" && sel == "Foreign" {
-				return "go.Foreign"
+			if types.IsPredeclaredQualifier(pkg) && (pkg == "go" || !option.IsSome(imps.Get(pkg))) && sel == "Foreign" {
+				return pkg + ".Foreign"
 			}
 			let path = option.GetOr(imps.Get(pkg), "")
 			if (path == "prelude" || path == "os" || path == "io") && sel == "Ambient" {
@@ -392,7 +392,7 @@ func authWalkTypeNode(cx authCx, env mut authEnv, f int, p syntax.Parsed, x dens
 	case syntax.SelectorExpr as se:
 		if syntax.KindOf(tr, se.X) == syntax.KIdent {
 			let pkg = syntax.NodeText(p, se.X)
-			if !authIsKnownInScope(cx, *env, f, se.X, pkg) {
+			if !types.IsPredeclaredQualifier(pkg) && !authIsKnownInScope(cx, *env, f, se.X, pkg) {
 				let at = syntax.NodePos(p, se.X)
 				authAddDiag(out, seen, f, at, syntax.NodeEnd(p, se.X)-at, "S104", "unknown package \(pkg)")
 			}
@@ -684,9 +684,9 @@ func authCheckContextBody(cx authCx, env mut authEnv, f int, p syntax.Parsed, bo
 			}
 			// Ambient, TestAmbient and TestLoopback as keys are contexts.ergo's
 			// (entries, hostOnly), which knows a package's own type of the name.
-			if special == "go.Foreign" {
+			if special == "go.Foreign" || special == "c.Foreign" {
 				let at = syntax.NodePos(p, val)
-				authAddDiag(out, seen, f, at, syntax.NodeEnd(p, val)-at, "S106", "no context binds go.Foreign: its one provider is the program entry, for a main that lists it (rows.md, Capability rows 4)")
+				authAddDiag(out, seen, f, at, syntax.NodeEnd(p, val)-at, "S106", "no context binds \(special): its one provider is the program entry, for a main that lists it (rows.md, Capability rows 4)")
 			}
 			if isDecl {
 				authCheckUnknownNamesInValue(cx, env, f, p, val, out, seen)

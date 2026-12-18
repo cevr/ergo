@@ -370,7 +370,7 @@ func setOps() mir.Program {
 		code = code.Concat([]mir.Ins{kIns(b, k), xsIns(mir.OClosure, b+1, 0, []int{b}), ext(b+2, []int{3, b + 1}, "ergo_set_go")})
 		locals = locals.Concat([]int{mir.TInt, mt, mir.TInt})
 	}
-	code = code.Concat([]mir.Ins{ext(13, []int{3}, "ergo_set_wait"), fld(14, 13, 0), fld(15, 13, 1), fld(16, 15, 0), xsIns(mir.OSlice, 17, -1, []int{4, 7, 10}), mir.Ins{..mkIns(mir.OTypeDesc, 18, -1, -1, -1), K: mir.TInt}, kIns(19, 2), xsIns(mir.OClosure, 20, 1, []int{}), ext(21, []int{18, 18, 17, 19, 20}, "ergo_tasks_transform"), fld(22, 21, 0), fld(23, 21, 2), fld(24, 23, 0), xsIns(mir.OSlice, 25, -1, []int{4}), ext(26, []int{18, 18, 25, 19, 20}, "ergo_tasks_transform"), fld(27, 26, 0), fld(28, 26, 1), kIns(29, 0), mkIns(mir.OIndex, 30, 28, 29, -1)})
+	code = code.Concat([]mir.Ins{ext(13, []int{3}, "ergo_set_wait"), fld(14, 13, 0), fld(15, 13, 1), fld(16, 15, 0), xsIns(mir.OSlice, 17, -1, []int{4, 7, 10}), mir.Ins{..mkIns(mir.OTypeDesc, 18, -1, -1, -1), K: mir.TInt}, kIns(19, 2), xsIns(mir.OClosure, 20, 1, []int{}), ext(21, []int{18, 18, 17, 19, 20, 1}, "ergo_tasks_transform"), fld(22, 21, 0), fld(23, 21, 2), fld(24, 23, 0), xsIns(mir.OSlice, 25, -1, []int{4}), ext(26, []int{18, 18, 25, 19, 20, 1}, "ergo_tasks_transform"), fld(27, 26, 0), fld(28, 26, 1), kIns(29, 0), mkIns(mir.OIndex, 30, 28, 29, -1)})
 	locals = locals.Concat([]int{wp, mir.TInt, busy, mir.TInt, sl, mir.TInt, mir.TInt, ft, tr, mir.TInt, busy, mir.TInt, sl, tr, mir.TInt, sl, mir.TInt, mir.TInt})
 	// a Task of member on k = 2: ended failing, its exit is (1, Busy{2})
 	let tb = locals.Len()

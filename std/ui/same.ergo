@@ -54,7 +54,10 @@ law SameEqualsRecompute(seed int, steps int) {
 	// Same's key does not hold, fails and passes in turn, so the Box is
 	// parked and comes back while the Same's key stays.
 	let revived = pBound{form: 0, slot: 0, kids: []prog{pBox{slot: 1, kids: []prog{pSame{kids: []prog{pText{slot: 2}}, memo: true}}}, pRead{slot: 3}}}
-	let ps = genRoot(&r).Append(revived)
+	// nested: a Same inside a Same; a write of a cell under the inner one
+	// must run the outer one too, though the outer key is unchanged.
+	let nested = pSame{memo: true, kids: []prog{pSame{memo: true, kids: []prog{pText{slot: 2}}}}}
+	let ps = genRoot(&r).Append(revived).Append(nested)
 	let qs = unmemo(ps)
 	let mut f = NewFrame[int]()
 	let mut g = NewFrame[int]()
@@ -103,6 +106,17 @@ law SameEqualsRecompute(seed int, steps int) {
 			s[draw(&r, slots)] = draw(&r, 64)
 		} else {
 			s[3] = draw(&r, 3)
+		}
+		if pick != 0 {
+			let nta = toggles(&f, Root(&f), []Id[int]{})
+			let ntb = toggles(&g, Root(&g), []Id[int]{})
+			if nta.Len() < 4 || ntb.Len() != nta.Len() {
+				return false
+			}
+			let ni = nta.Len() - 2
+			if Handle(&f, Press[int]{Id: nta[ni]}) != Handle(&g, Press[int]{Id: ntb[ni]}) {
+				return false
+			}
 		}
 	}
 	true
