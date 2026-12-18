@@ -2358,7 +2358,7 @@ func compileCatchExprNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBui
 // Mutants: eval-fixed-array-literal-keeps-only-written-elements.
 law EmptyFixedArrayLiteralHasItsLength(n int, k int) {
 	let size = 1 + ((n%64)+64)%64
-	let written = ((k%(size+1))+size+1)%(size+1)
+	let written = ((k % (size + 1)) + size + 1) % (size + 1)
 	let mut elems = []string{}
 	for i in 0..written {
 		elems = elems.Append(strconv.Itoa(i + 1))

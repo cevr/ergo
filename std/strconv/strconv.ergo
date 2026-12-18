@@ -210,6 +210,6 @@ law AppendsFormat(n int64, u uint64, f float64, b int) {
 // to 36, with the fixed unsigned base-16 vectors and Go's single-quoted
 // escapes, and FormatUint agrees with AppendUint.
 law FormatUintAndQuoteRuneAreGos(n uint64, k int, r rune) {
-	let base = try ParseBase(2 + ((k % 35) + 35) % 35)
+	let base = try ParseBase(2 + ((k%35)+35)%35)
 	FormatUint(n, base) == refFormatUint(n, int(base)) && FormatUint(n, base) == strings.FromBytes(AppendUint([]byte{}, n, base)) && FormatUint(255, 16) == "ff" && FormatUint(18446744073709551615, 16) == "ffffffffffffffff" && FormatUint(0, 2) == "0" && QuoteRune(r) == refQuoteRune(r) && QuoteRune('a') == "'a'" && QuoteRune('\n') == "'\\n'" && QuoteRune('\'') == "'\\''"
 }
