@@ -149,16 +149,8 @@ static ErgoTaskAlarm *task_alarms;
 __attribute__((weak)) void ergo_fiber_stop(ErgoFiber *f);
 __attribute__((weak)) ErgoFiber *ergo_fiber_self(void);
 
-/* The task cell's head (ergo_task.c's ErgoTask): its fiber word only. */
-typedef struct ErgoTaskHead {
-    ErgoDropFn drop;
-    const void *t;
-    const void *e;
-    int64_t tag;
-    uint32_t taken;
-    uint32_t pad;
-    void *fiber;
-} ErgoTaskHead;
+/* The fiber a task cell runs on (ergo_task.c's fiber word), or NULL. */
+static ErgoFiber *task_alarm_fiber(void *task) { return (ErgoFiber *)*ergo_task_fiber_word(task); }
 
 void ergo_task_alarm_drop_payload(void *h) {
     ErgoTaskAlarm *a = (ErgoTaskAlarm *)h;
@@ -197,7 +189,7 @@ void *ergo_task_alarm_arm(void *alarms, void *task, int64_t d) {
 }
 
 static int task_alarm_task_ended(void *task) {
-    ErgoFiber *f = (ErgoFiber *)((ErgoTaskHead *)task)->fiber;
+    ErgoFiber *f = task_alarm_fiber(task);
     if (f == NULL || atomic_load(&f->state) == ERGO_FIBER_ENDED) {
         return 1;
     }
@@ -222,7 +214,7 @@ static void task_alarm_unlist(ErgoTaskAlarm *a) {
 static void task_alarm_fire(ErgoTaskAlarm *a) {
     a->state = TASK_ALARM_FIRED;
     if (!task_alarm_task_ended(a->task) && ergo_fiber_stop != NULL) {
-        ergo_fiber_stop((ErgoFiber *)((ErgoTaskHead *)a->task)->fiber);
+        ergo_fiber_stop(task_alarm_fiber(a->task));
     }
 }
 
