@@ -740,6 +740,9 @@ func compileIdentExpr(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder
 			return
 		case option.None:
 		}
+		if compileMachineValue(prog, ctx, fb, id, ctx.PkgIdx, nm) {
+			return
+		}
 		let t = ResolveExprType(prog, ctx, fb, id, wantType)
 		if t != TypeVoid && UnderlyingKind(prog.Types, t) == KindRecord {
 			EmitOp(prog, OpMakeRecord, uint8(0), t, uint32(0), uint32(0), fb.File, id)
@@ -748,6 +751,9 @@ func compileIdentExpr(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder
 	case bind.Imported as im:
 		let targetPkg = resolveImportPkgIndex(*ctx, im.Ref.Import)
 		let symName = resolveDeclText(*ctx, im.Ref.Import, im.Ref.Decl)
+		if compileMachineValue(prog, ctx, fb, id, targetPkg, symName) {
+			return
+		}
 		match prog.FnByKey.Get("\(targetPkg):\(symName)") {
 		case option.Some{Value: fnIdx}:
 			let tplIdx = allocEmptyClosureTpl(prog)
@@ -1358,6 +1364,9 @@ func compileSelectorExprNode(prog mut Program, ctx mut CompileUnitCtx, fb mut Fn
 		let targetPkg = resolveImportPkgIndex(*ctx, im.Ref.Import)
 		let targetPath = resolveImportPkgPath(*ctx, im.Ref.Import)
 		let symName = resolveDeclText(*ctx, im.Ref.Import, im.Ref.Decl)
+		if compileMachineValue(prog, ctx, fb, id, targetPkg, symName) {
+			return
+		}
 		if compileImportedSymbolValue(prog, targetPkg, targetPath, symName, fb.File, id, wantType) {
 			return
 		}
@@ -1365,6 +1374,9 @@ func compileSelectorExprNode(prog mut Program, ctx mut CompileUnitCtx, fb mut Fn
 	}
 	let (isPkg, pkgNum, pkgPath) = isImportNamespaceExpr(*ctx, fb.File, se.X)
 	if isPkg {
+		if compileMachineValue(prog, ctx, fb, id, pkgNum, selName) {
+			return
+		}
 		if compileImportedSymbolValue(prog, pkgNum, pkgPath, selName, fb.File, id, wantType) {
 			return
 		}
@@ -2120,6 +2132,11 @@ func compileFuncLitExpr(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuild
 		CapIsRef:    col.CapIsRef,
 		TypeParams:  fb.TypeParams,
 		TypeParamID: fb.TypeParamID,
+		Synth:       uint8(0),
+		Callee:      uint32(0),
+		NoneT:       TypeVoid,
+		SomeT:       TypeVoid,
+		Why:         uint32(0),
 	})
 	EmitOp(prog, OpMakeClosure, uint8(0), fnIdx, tplIdx, uint32(0), fb.File, id)
 }

@@ -55,6 +55,14 @@ type PendingClosure {
 	CapIsRef    []bool,
 	TypeParams  []string,
 	TypeParamID []uint32,
+	// Synth is, when not zero, the kind of function the evaluator makes for
+	// a machine value's field (compileMachineSynth): it has no literal, and
+	// Callee, NoneT, SomeT and Why are what its body reads.
+	Synth  uint8,
+	Callee uint32,
+	NoneT  uint32,
+	SomeT  uint32,
+	Why    uint32,
 }
 
 // CompileUnitCtx holds pre-indexed compiler metadata for one package being compiled.
@@ -77,6 +85,10 @@ type CompileUnitCtx {
 	// functions, each the unchecked conversion its body means (types.md,
 	// Conversions 6).
 	Bits Map[int, bool],
+	// MachineTo is the package nodes (by index) of the machine declaration
+	// values the checker converted, each the Machine or InputMachine type
+	// it converted to (its MachineConvs; compileMachineValue).
+	MachineTo Map[int, uint32],
 	// Shared is K's files and type tables, the one entry 0: the compile walk
 	// reads them through sharedOf and never writes them.
 	Shared Map[int, unitShared],
@@ -337,6 +349,10 @@ func buildUnitCtx(prog mut Program, pkgIdx uint32, pkgPath string, d load.Typed,
 			bitsAt = bitsAt.Put(dense.Index(nw.At), true)
 		}
 	}
+	let mut machineTo = Map[int, uint32]{}
+	for c in d.T.MachineConvs {
+		machineTo = machineTo.Put(dense.Index(c.At), ImportStoreType(prog, &tctx, c.To, []uint32{}))
+	}
 	CompileUnitCtx{
 		PkgIdx:          pkgIdx,
 		PkgPath:         pkgPath,
@@ -351,6 +367,7 @@ func buildUnitCtx(prog mut Program, pkgIdx uint32, pkgPath string, d load.Typed,
 		PendingClosures: []PendingClosure{},
 		Checked:         checked,
 		Bits:            bitsAt,
+		MachineTo:       machineTo,
 		Shared:          Map[int, unitShared]{}.Put(0, unitShared{Parsed: kSlim.Parsed, Kinds: kSlim.Kinds, Ext: kSlim.Ext, Foreign: kSlim.Foreign, Ifaces: kSlim.Ifaces}),
 	}
 }
@@ -1279,6 +1296,12 @@ func compilePendingClosureBodies(prog mut Program, ctx mut CompileUnitCtx) {
 		let pc = ctx.PendingClosures[idx]
 		idx = idx + 1
 		let fnMeta = prog.Fns[int(pc.FnIdx)]
+		if pc.Synth != uint8(0) {
+			prog.Fns[int(pc.FnIdx)].CodeStart = CurrentPC(*prog)
+			compileMachineSynthBody(prog, ctx, pc)
+			prog.Fns[int(pc.FnIdx)].CodeLen = CurrentPC(*prog) - prog.Fns[int(pc.FnIdx)].CodeStart
+			continue
+		}
 		let f = int(pc.File)
 		let p = ctx.K.Parsed[f]
 		let flNode = syntax.NodeAt(p.Tree, int(pc.NodeIdx))
