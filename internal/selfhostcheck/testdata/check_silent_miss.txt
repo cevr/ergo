@@ -4,7 +4,7 @@
 # A line is "YYYY-MM-DD silent miss: SITE". Shrink-only: the checker lane removes
 # the lines of a group with its fix; a line that is no longer a site fails.
 #
-# ACCEPTS: the Go checker rejects, the Ergo-written checker says nothing at the place: 208 groups, 421 sites
+# ACCEPTS: the Go checker rejects, the Ergo-written checker says nothing at the place: 205 groups, 418 sites
 #      6 S108 implements.go:71 "implements names operation types; %s is %s (types.md, Interface assignability 1)"
 #      6 S108 match.go:607 "a record pattern names its fields, %s{F: p}; only a record of one field may omit the key (rows.md, Totality 1)"
 #      5 S108 decl.go:2535 "a capability's type arguments are concrete types, and %s names a type parameter"
@@ -148,7 +148,6 @@
 #      1 S108 decl.go:1177 "%s is an alias of its one variant, an existing type, and an alias takes no type parameters yet; write the type where it is used (types.md, Unions 7)"
 #      1 S108 decl.go:1279 "a wire key must be non-empty valid UTF-8 (types.md, Codecs 2)"
 #      1 S108 decl.go:1284 "field %s is declared twice"
-#      1 S108 decl.go:1357 "an operation type has one type set, and an included type gives it one already (types.md, Generics 2)"
 #      1 S108 decl.go:1703 "%s is %s parameter, not a type"
 #      1 S108 decl.go:2012 "%s is not a package"
 #      1 S108 decl.go:2078 "%s does not satisfy %s: %s"
@@ -203,8 +202,6 @@
 #      1 S108 tests.go:148 "skip statements are only allowed in a test or law body (not a rewrite or reachability law, nor a function literal inside one; runtime.md, Tests 4)"
 #      1 S108 tests.go:176 "sometimes stands only in a law body"
 #      1 S108 tests.go:228 "sometimes takes a bool, not %s"
-#      1 S108 typeset.go:73 "comparable is a term of its own; write comparable without ~ (types.md, Generics 2)"
-#      1 S108 typeset.go:84 "~%s needs %s to be its own underlying type; write ~%s (types.md, Generics 2)"
 #      1 S108 wireread.go:165 "WireRead reads a type of its own package: its first parameter is a record or union of package %s (types.md, Codecs 11)"
 #      1 S108 wireread.go:189 "WireRead of %s: a generic type has no read of its own yet (types.md, Codecs 11)"
 #      1 S108 wireread.go:198 "WireRead of %s states no law %s%s(x %s) beside it, whose body names %s and %s: write [s, x, s], read it back with a %s, and get s, x and s (types.md, Codecs 11)"
@@ -2057,10 +2054,6 @@
 #   func main() {}
 2026-11-30 silent miss: S108 missing in neg declarations seed 3: p.ergo 1:19+1: S108 field A is declared twice
 
-# == S108 decl.go:1357 "an operation type has one type set, and an included type gives it one already (types.md, Generics 2)": 1 sites; smallest program, conformance/check/reject/negative/type-set-included-twice.ergo:
-#   
-2026-12-01 silent miss: S108 missing in conformance/check/reject/negative/type-set-included-twice.ergo: type-set-included-twice.ergo 5:15+7: S108 an operation type has one type set, and an included type gives it one already (types.md, Generics 2)
-
 # == S108 decl.go:1703 "%s is %s parameter, not a type": 1 sites; smallest program, neg expressions seed 39:
 #   func fq1[E]() fails E {
 #   	let b = E{}
@@ -2677,14 +2670,6 @@
 #   
 #   func main() {}
 2026-11-30 silent miss: S108 missing in neg laws seed 11: p.ergo 2:12+1: S108 sometimes takes a bool, not int
-
-# == S108 typeset.go:73 "comparable is a term of its own; write comparable without ~ (types.md, Generics 2)": 1 sites; smallest program, conformance/check/reject/negative/type-term-tilde-comparable.ergo:
-#   
-2026-11-30 silent miss: S108 missing in conformance/check/reject/negative/type-term-tilde-comparable.ergo: type-term-tilde-comparable.ergo 3:10+11: S108 comparable is a term of its own; write comparable without ~ (types.md, Generics 2)
-
-# == S108 typeset.go:84 "~%s needs %s to be its own underlying type; write ~%s (types.md, Generics 2)": 1 sites; smallest program, conformance/check/reject/negative/type-term-tilde-defined.ergo:
-#   
-2026-11-30 silent miss: S108 missing in conformance/check/reject/negative/type-term-tilde-defined.ergo: type-term-tilde-defined.ergo 5:10+2: S108 ~N needs N to be its own underlying type; write ~int (types.md, Generics 2)
 
 # == S108 wireread.go:165 "WireRead reads a type of its own package: its first parameter is a record or union of package %s (types.md, Codecs 11)": 1 sites; smallest program, neg wire seed 1:
 #   type tq7ok { at int } implements Reader
