@@ -282,6 +282,12 @@ func compileLocalVarDecl(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 		match dense.Unpack(vs.Value) {
 		case option.Some{Value: rhs}:
 			CompileExprNode(prog, ctx, fb, rhs, varT, false)
+			if writtenT != TypeVoid && UnderlyingKind(prog.Types, writtenT) == KindOp {
+				// let t Text = text{…}: the provider moves into a cell
+				// the name and its copies share (wire.ergo's encode
+				// writes through it).
+				EmitOp(prog, OpIntoCell, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, declNode)
+			}
 		case option.None:
 			EmitOp(prog, OpZero, uint8(0), varT, uint32(0), uint32(0), fb.File, nmNode)
 		}
