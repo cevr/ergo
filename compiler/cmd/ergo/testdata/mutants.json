@@ -1766,6 +1766,26 @@
       "to": "\tif true {\n",
       "rule": "A killer of a std package runs with --std naming the staged scratch std, so the mutated package is the std every package imports and the nb2 runner finds std's names and native.externs there, not in the unmutated std above the scratch.",
       "killers": ["compiler/cmd/ergo:law:MutantExecCommandReadsAStagedStdAsStd"]
+    },
+    {
+      "name": "cmd-ergo-explore-min-keeps-passing-candidate",
+      "origin": "wf10 NATIVE-VERIFY-EXPLORE-PCT-AND-MINIMIZE-P3 r1",
+      "file": "compiler/cmd/ergo/explore_pct.ergo",
+      "decl": "explorePctTry",
+      "from": "\tif !explorePctSame(cand, m.failing) {\n",
+      "to": "\tif false {\n",
+      "rule": "The minimizer keeps a candidate only when it fails as the failing schedule does (stage 0's sameFailure), so the printed replay is a failing schedule with fewer preemptions, not the failing one handed back after a passing candidate won.",
+      "killers": ["compiler/cmd/ergo:law:MinimizedScheduleStillFailsWithFewerPreemptions"]
+    },
+    {
+      "name": "cmd-ergo-explore-pct-fixed-priorities",
+      "origin": "wf10 NATIVE-VERIFY-EXPLORE-PCT-AND-MINIMIZE-P3 r1",
+      "file": "compiler/cmd/ergo/explore_pct.ergo",
+      "decl": "explorePctPick",
+      "from": "\t\tif step < p.changes.Len() && p.changes[step] > 0 && c.Current >= 0 {\n",
+      "to": "\t\tif false {\n",
+      "rule": "PCT drops the priority of the task at each of its d-1 change points (Burckhardt et al.); with fixed priorities a task runs from its Get to its Set and the lost update is never found.",
+      "killers": ["compiler/cmd/ergo:law:exploreCmdLab.ExplorePctFindsAndReplaysTheLostUpdate"]
     }
   ]
 }
