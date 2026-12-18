@@ -221,22 +221,20 @@ func FrameBytes(out mut []byte, old Grid, next Grid, depth term.Depth) (int, int
 	let mut pen Pen = Normal
 	let mut cells = 0
 	let blank = Blank()
-	for r in 0..next.Rows {
-		// at is the column the cursor is at in this row, -1 before the
-		// row's first run.
-		let mut at = -1
-		for c in 0..next.Cols {
-			if continuation(next, c, r) {
+	for row in 0..next.Rows {
+		let mut cursor = -1
+		for col in 0..next.Cols {
+			if continuation(next, col, row) {
 				continue
 			}
-			let cell = At(next, c, r)
-			let prev = if resized { blank } else { At(old, c, r) }
+			let cell = At(next, col, row)
+			let prev = if resized { blank } else { At(old, col, row) }
 			if cell == prev {
 				continue
 			}
-			let width = if cell.Text.Len() == 1 && cell.Text[0] >= 32 && cell.Text[0] < 127 { 1 } else { text.Cells(cell.Text) }
-			if at != c {
-				pos = writeMoveAt(out, pos, c, r)
+			let w = if cell.Text.Len() == 1 && cell.Text[0] >= 32 && cell.Text[0] < 127 { 1 } else { text.Cells(cell.Text) }
+			if cursor != col {
+				pos = writeMoveAt(out, pos, col, row)
 			}
 			let qpen = quantizedPen(cell.Pen, depth, form)
 			if qpen != pen {
@@ -244,8 +242,8 @@ func FrameBytes(out mut []byte, old Grid, next Grid, depth term.Depth) (int, int
 				pen = qpen
 			}
 			pos = writeStrAt(out, pos, cell.Text)
-			cells = cells + width
-			at = c + width
+			cells = cells + w
+			cursor = col + w
 		}
 	}
 	pos = writeStrAt(out, pos, term.Reset)
