@@ -4062,3 +4062,22 @@ func NodeOf[E](f mut Frame[E], id Id[E]) option.Option[Node[E]] {
 	}
 	option.Some{Value: n.node}
 }
+
+// BlockSpecCountsEveryTop: a kept group's block spec stands for every top
+// it wrote: a sibling written after the group comes back at its place with
+// no node looked up by index, and the pass counts every node the view
+// wrote.
+law BlockSpecCountsEveryTop() {
+	let mut f = NewFrame[int]()
+	let view = func(fr mut Frame[int], s int) {
+		Text(fr, "head \(s)")
+		writeGroup(fr, 0, func() {
+			Text(fr, "a")
+			Text(fr, "b")
+		})
+		Text(fr, "end")
+	}
+	let _ = Render(&f, view, 0)
+	let _ = Render(&f, view, 1)
+	Unplaced(&f) == 0 && PassStats(&f).Written == 4
+}

@@ -2881,6 +2881,336 @@
       "killers": [
         "std/ui:law:KeyedIdentity"
       ]
+    },
+    {
+      "name": "ui-radio-no-wrap-back",
+      "origin": "wf10 corpus Access (FK3-g5, FK5-g3, FK2-g1, FK10-g2)",
+      "file": "std/ui/choice.ergo",
+      "from": "\tif wrap {\n\t\treturn option.Some{Value: options[n-1]}\n\t}\n\toption.Some{Value: options[0]}\n",
+      "to": "\toption.Some{Value: options[0]}\n",
+      "rule": "A radio group wraps before its first option.",
+      "killers": [
+        "std/ui:law:ChoiceIsAnnouncedAndReachable"
+      ]
+    },
+    {
+      "name": "ui-radio-right-ignored",
+      "origin": "wf10 corpus Access (FK3-g5, FK5-g3, FK2-g1, FK10-g2)",
+      "file": "std/ui/choice.ergo",
+      "from": "(wrap && key == \"ArrowRight\")",
+      "to": "false",
+      "rule": "A radio group takes ArrowRight.",
+      "killers": [
+        "std/ui:law:ChoiceIsAnnouncedAndReachable"
+      ]
+    },
+    {
+      "name": "ui-crash-failure-as-defect",
+      "origin": "wf10 corpus H6a",
+      "file": "std/ui/crash.ergo",
+      "from": "\t\toption.Some{Value: FailureCrash[F]{Failure: x.Error}}",
+      "to": "\t\tlet _ = x\n\t\toption.Some{Value: DefectCrash{Reason: \"\"}}",
+      "rule": "A typed failure of the step is a FailureCrash holding it.",
+      "killers": [
+        "std/ui:law:CrashShowsTheCrashView"
+      ]
+    },
+    {
+      "name": "ui-crash-no-fresh",
+      "origin": "wf10 corpus H6a",
+      "file": "std/ui/crash.ergo",
+      "from": "actor.StartMachine(m, capacity, func(o O) {})\n\t\t}\n\t}\n\tlet (s, first) = Start(fresh(), view, post)\n\tlet mut app = s\n\tapp.exit = crashOf[S, E, O, F]\n\tapp.alive = aliveAfter[S, E, O, F]\n\tapp.fresh = option.Some{Value: fresh}\n",
+      "to": "actor.StartMachine(m, capacity, func(o O) {})\n\t\t}\n\t}\n\tlet (s, first) = Start(fresh(), view, post)\n\tlet mut app = s\n\tapp.exit = crashOf[S, E, O, F]\n\tapp.alive = aliveAfter[S, E, O, F]\n\tlet _ = 0\n",
+      "rule": "An app's session can start a fresh actor.",
+      "killers": [
+        "std/ui:law:AppReloadStartsFresh"
+      ]
+    },
+    {
+      "name": "ui-crash-plain-no-reason",
+      "origin": "wf10 FK13-g1 r2",
+      "file": "std/ui/crash.ergo",
+      "from": "\t\tText(f, \"The program stopped: a defect ended it: \\(d.Reason)\")",
+      "to": "\t\tText(f, \"The program stopped: a defect ended it: \\(d.Reason[0:0])\")",
+      "rule": "The plain crash view names the defect's reason (FK13-g1).",
+      "killers": [
+        "std/ui:law:PlainCrashSaysWhatItKnows"
+      ]
+    },
+    {
+      "name": "ui-crash-reason-dropped",
+      "origin": "wf10 FK13-g1",
+      "file": "std/ui/crash.ergo",
+      "from": "\t\toption.Some{Value: DefectCrash{Reason: d.Reason}}",
+      "to": "\t\toption.Some{Value: DefectCrash{Reason: d.Reason[0:0]}}",
+      "rule": "A defect's crash carries the defect's reason (FK13-g1).",
+      "killers": [
+        "std/ui:law:CrashShowsTheCrashView"
+      ]
+    },
+    {
+      "name": "ui-crash-signal-overclaims",
+      "origin": "wf10 FK13-g1 r2",
+      "file": "std/ui/crash.ergo",
+      "from": "\t\t\"signal: the last one the window sent (or a timer or work around it)\"",
+      "to": "\t\t\"signal: the last one the window sent\"",
+      "rule": "The plain crash view says a crash after the window's signal may be a timer's or a work's around it (FK13-g1 r2).",
+      "killers": [
+        "std/ui:law:PlainCrashSaysWhatItKnows"
+      ]
+    },
+    {
+      "name": "H3g-backspace-keeps-text",
+      "origin": "H3g",
+      "file": "std/ui/edit.ergo",
+      "from": "\tEditing{Text: e.Text[0:from] + e.Text[lo:e.Text.Len()], Caret: from, Anchor: from}",
+      "to": "\tEditing{Text: e.Text, Caret: from, Anchor: from}",
+      "rule": "Backspace in the focused field removes its last rune",
+      "killers": [
+        "std/ui:law:CaretStaysInTheText"
+      ]
+    },
+    {
+      "name": "caret-insert-before",
+      "origin": "wf10 OpenTUI gap 2",
+      "file": "std/ui/edit.ergo",
+      "from": "\tlet at = lo + s.Len()\n",
+      "to": "\tlet at = lo\n",
+      "rule": "typing leaves the caret after what it typed",
+      "killers": [
+        "std/ui:law:CaretStaysInTheText"
+      ]
+    },
+    {
+      "name": "caret-one-line-keeps-newline",
+      "origin": "wf10 OpenTUI gap 2",
+      "file": "std/ui/edit.ergo",
+      "from": "\tif lines > 1 || !strings.Contains(e.Text, \"\\n\") {\n",
+      "to": "\tif true {\n",
+      "rule": "a one-line field holds no newline",
+      "killers": [
+        "std/ui:law:CaretIsTheModels"
+      ]
+    },
+    {
+      "name": "caret-splits-runes",
+      "origin": "wf10 OpenTUI gap 2",
+      "file": "std/ui/edit.ergo",
+      "from": "\tfor at > 0 && at < s.Len() && s[at] >= 0x80 && s[at] < 0xC0 {\n\t\tat = at - 1\n",
+      "to": "\tfor false {\n\t\tat = at - 1\n",
+      "rule": "a caret stands at a rune start",
+      "killers": [
+        "std/ui:law:CaretStaysInTheText"
+      ]
+    },
+    {
+      "name": "ot-enter-innermost-first",
+      "origin": "wf10 OT-PHASES",
+      "file": "std/ui/focus.ergo",
+      "from": "\t\tlet a = next[next.Len()-1-j]",
+      "to": "\t\tlet a = next[j]",
+      "rule": "PointerCrossesAreas: the Areas the pointer enters get their Enter the outermost first.",
+      "killers": [
+        "std/ui:law:PointerCrossesAreas"
+      ]
+    },
+    {
+      "name": "ot-hover-exact-node",
+      "origin": "wf10 OT-PHASES",
+      "file": "std/ui/focus.ergo",
+      "from": "\t\t\tif isArea(f, Id[E]{ref: a}) {",
+      "to": "\t\t\tif false {",
+      "rule": "PointerCrossesAreas: the crossings follow the Areas that hold the node under the pointer, so a move onto a node inside the same Area crosses nothing.",
+      "killers": [
+        "std/ui:law:PointerCrossesAreas"
+      ]
+    },
+    {
+      "name": "ug3-hover-shows-rest",
+      "origin": "wf10 UG3",
+      "file": "std/ui/focus.ergo",
+      "from": "\tif arena.Has(f.nodes, f.hover) && isUnder(f, id.ref, f.hover) {",
+      "to": "\tif false {",
+      "rule": "HoverCostsNoPass: the node under the pointer shows its hover look, with no pass.",
+      "killers": [
+        "std/ui:law:HoverCostsNoPass"
+      ]
+    },
+    {
+      "name": "ug3-leave-dropped",
+      "origin": "wf10 UG3",
+      "file": "std/ui/focus.ergo",
+      "from": "\t\tif arena.Has(f.nodes, a) && !holdsRef(next, a) {",
+      "to": "\t\tif false {",
+      "rule": "PointerCrossesOnce: the node the pointer leaves gets its Leave before the next one's Enter.",
+      "killers": [
+        "std/ui:law:PointerCrossesOnce"
+      ]
+    },
+    {
+      "name": "ug3-request-every-pass",
+      "origin": "wf10 UG3",
+      "file": "std/ui/focus.ergo",
+      "from": "\tif f.want != f.wanted {",
+      "to": "\tif true {",
+      "rule": "FocusGoesWhereAsked: a Focus request moves the focus only when it differs from the last pass's.",
+      "killers": [
+        "std/ui:law:FocusGoesWhereAsked"
+      ]
+    },
+    {
+      "name": "ug3-rove-no-wrap",
+      "origin": "wf10 UG3",
+      "file": "std/ui/focus.ergo",
+      "from": "\t\tto = (at + 1) % n\n",
+      "to": "\t\tto = if at+1 < n { at + 1 } else { at }\n",
+      "rule": "FocusFollowsTheRing: an arrow goes round a roving group at its end.",
+      "killers": [
+        "std/ui:law:FocusFollowsTheRing"
+      ]
+    },
+    {
+      "name": "ug3-roved-forgotten",
+      "origin": "wf10 UG3",
+      "file": "std/ui/focus.ergo",
+      "from": "\tmatch f.roved.Get(g) {",
+      "to": "\tmatch f.roved.Get(arena.Null[node[E]]()) {",
+      "rule": "FocusFollowsTheRing: Tab into a roving group lands on the member the focus was last on.",
+      "killers": [
+        "std/ui:law:FocusFollowsTheRing"
+      ]
+    },
+    {
+      "name": "ug3-scope-forgets-opener",
+      "origin": "wf10 UG3",
+      "file": "std/ui/focus.ergo",
+      "from": "\t\t\t\tf.focus = b\n",
+      "to": "\t\t\t\tf.focus = arena.Null[node[E]]()\n",
+      "rule": "FocusReturnsOnEnd: the focus returns to the node that held it when the scope came.",
+      "killers": [
+        "std/ui:law:FocusReturnsOnEnd"
+      ]
+    },
+    {
+      "name": "ug3-scope-leaks",
+      "origin": "wf10 UG3",
+      "file": "std/ui/focus.ergo",
+      "from": "\tif s == arena.Null[node[E]]() { f.root } else { s }",
+      "to": "\tif true { f.root } else { s }",
+      "rule": "FocusStaysInScope: Tab goes round the focus scope's own stops.",
+      "killers": [
+        "std/ui:law:FocusStaysInScope"
+      ]
+    },
+    {
+      "name": "caret-not-kept",
+      "origin": "wf10 OpenTUI gap 2",
+      "file": "std/ui/frame.ergo",
+      "from": "\t\t\t\tif e.Value.Text == x.Value {\n",
+      "to": "\t\t\t\tif false && e.Value.Text == x.Value {\n",
+      "rule": "a pass keeps the caret an Edit gave an Input while its value is that text (OpenTUI gap 2)",
+      "killers": [
+        "std/ui:law:CaretIsTheModels"
+      ]
+    },
+    {
+      "name": "hv-lowered-uncounted",
+      "origin": "wf10 HOST-VOCAB HV1",
+      "file": "std/ui/frame.ergo",
+      "from": "\tf.lowered = f.lowered + 1\n",
+      "to": "\tf.lowered = f.lowered\n",
+      "rule": "A pass lowers each node its Inserts and Sets carry once, and no other (Stats.Lowered; StatsCountEveryPhase).",
+      "killers": [
+        "std/ui:law:StatsCountEveryPhase"
+      ]
+    },
+    {
+      "name": "ink-text-unstyled",
+      "origin": "wf10 UC-GAP1",
+      "file": "std/ui/frame.ergo",
+      "from": "\tlet _ = put(f, TextNode{Value: value, Style: style}, option.None, option.None, at)",
+      "to": "\tlet _ = put(f, TextNode{Value: value, Style: Plain()}, option.None, option.None, at)",
+      "rule": "TextStyled keeps the Style it is given, its look and ink",
+      "killers": [
+        "std/ui:law:InkShowsInTheScreenshot"
+      ]
+    },
+    {
+      "name": "ui-anims-outlive-pass",
+      "origin": "wf10 corpus H5a",
+      "file": "std/ui/frame.ergo",
+      "from": "\tf.nanims = 0\n\tf.rowRuns = 0",
+      "to": "\tf.rowRuns = 0",
+      "rule": "An Animate lasts one pass: a pass that makes none asks for no frame.",
+      "killers": [
+        "std/ui:law:NoTickWhenSettled"
+      ]
+    },
+    {
+      "name": "ui-area-fn-stale",
+      "origin": "wf10 corpus H5a",
+      "file": "std/ui/frame.ergo",
+      "from": "\n\t\tn.onPoint = sp.onPoint\n",
+      "to": "\n",
+      "rule": "An Area's function is the one its last pass made.",
+      "killers": [
+        "std/ui:law:InputGivesSignal"
+      ]
+    },
+    {
+      "name": "ui-before-link-lost",
+      "origin": "wf10 corpus UC-3",
+      "file": "std/ui/frame.ergo",
+      "from": "next: -1, before: lastKid(f, p), nkids: 0, pending: false, block: -1, focusAs: focusPlain}",
+      "to": "next: -1, before: -1, nkids: 0, pending: false, block: -1, focusAs: focusPlain}",
+      "rule": "The in-place path visits every child, from the last to the first, through the before links.",
+      "killers": [
+        "std/ui:law:IncrementalEqualsFresh"
+      ]
+    },
+    {
+      "name": "ui-before-off-by-one",
+      "origin": "wf10 corpus H2a",
+      "file": "std/ui/frame.ergo",
+      "from": "\t\t\tbefore = option.Some{Value: Id[E]{ref: refs[j+1]}}",
+      "to": "\t\t\tbefore = option.Some{Value: Id[E]{ref: refs[len(refs)-1]}}",
+      "rule": "An Insert or Move goes in front of the next sibling of the new order.",
+      "killers": [
+        "std/ui:law:KeyedIdentity"
+      ]
+    },
+    {
+      "name": "ui-block-first-top",
+      "origin": "wf10 corpus NS2c fix 5",
+      "file": "std/ui/frame.ergo",
+      "from": "\t\t\tfor k in 0..f.keptList[f.specs[s].block].tops.Len() {\n\t\t\t\tout.spec = out.spec.Append(s)\n",
+      "to": "\t\t\tfor k in 0..1 {\n\t\t\t\tout.spec = out.spec.Append(s)\n",
+      "rule": "A block spec gives Commit and FrameShape each of its tops.",
+      "killers": [
+        "std/ui:law:GroupSkipsCountsItsRuns"
+      ]
+    },
+    {
+      "name": "ui-block-one-node",
+      "origin": "wf10 corpus NS2c fix 5",
+      "file": "std/ui/frame.ergo",
+      "from": "\tlet w = nodesOf(f, sp)\n",
+      "to": "\tlet w = 1\n",
+      "rule": "A block spec stands for all its group's tops: the places, the nodes written and the counts take each.",
+      "killers": [
+        "std/ui:law:BlockSpecCountsEveryTop"
+      ]
+    },
+    {
+      "name": "ui-block-unplaced",
+      "origin": "wf10 corpus NS2c fix 5",
+      "file": "std/ui/frame.ergo",
+      "from": "\t\t\tif i+t > n || f.keptList[b].tops[0].ref != kidAt(f, pr, i) || f.keptList[b].tops[t-1].ref != kidAt(f, pr, i+t-1) {\n",
+      "to": "\t\t\tif i+t > n {\n",
+      "rule": "A block is in place only when its tops are at their places among the old children.",
+      "killers": [
+        "std/ui:law:GroupKeyedRowsKeepIdentity"
+      ]
     }
   ]
 }
