@@ -4,8 +4,8 @@ import strconv
 import strings
 
 // The native bodies of the host calls live.ergo makes (native.externs):
-// os.Getpagesize is a c row (ergo_os_pagesize) and os.Getwd std os's
-// getwdHost; Go's hostfs.Statfs and hostfs.Getfsstat are the Ergo
+// os.Getpagesize is a c row (ergo_os_pagesize); Go's hostfs.Statfs and
+// hostfs.Getfsstat are the Ergo
 // bodies below, which live.ergo calls on both routes, so neither has a
 // row and no body names a Go type. statfsBody is the one statfs on both routes: live.ergo calls it,
 // over rawStatfs, the kernel's raw answer, and does Go's byte math itself.
@@ -43,19 +43,6 @@ extern go github.com/cevr/ergo/runtime/v1.OSHostStatfs func rawStatfs(path strin
 func statfsBody(path string) statfsInfo fails Unavailable {
 	let (blocks, bfree, bavail, unit, e) = rawStatfs(path)
 	try statfsOf(path, blocks, bfree, bavail, unit, e)
-}
-
-// rawGetwd is the working directory's raw answer: the folder, or the
-// operation its error names and the errno.
-extern go github.com/cevr/ergo/runtime/v1.OSHostGetwd func rawGetwd() (string, int)
-
-// getwdBody is the working directory, or Unavailable with the errno's text.
-func getwdBody() string fails Unavailable {
-	let (wd, e) = rawGetwd()
-	if e != 0 {
-		return Unavailable{Target: "getwd", Reason: wd + ": " + os.ErrnoText(e)}
-	}
-	wd
 }
 
 // statfsOf is the capacity rawStatfs(path) gives as its five results.
