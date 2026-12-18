@@ -1930,7 +1930,8 @@ func declaredRowReport(mem fstest.Memory) option.Option[Report] needs fs.Files |
 // at threads 1, 2 and 4: each package's own findings are in diag.Before
 // order (diag.Sorted), the packages answer in their file and position
 // order rather than the scheduler's, and the resource map (diag.Resources)
-// is complete before any package types. Wide is lib and eight sibling
+// is complete before any package types: util's Hold stores lib's resource,
+// an import's, so it takes it (own; resources.md R17). Wide is lib and eight sibling
 // packages w0..w7, each reading lib and none of the others, so all eight
 // are ready together, and app reads all eight: at threads 1, 2, 4 and 8
 // the findings are identical, two per sibling, in file then line order,
@@ -2001,7 +2002,7 @@ func chainFixture(mem fstest.Memory) bool needs fs.Files | Expander {
 		modcheckLawPrelude(),
 		modcheckLawOption(),
 		modcheckLawLib(),
-		"import sample/lib\n\ntype Holder { r lib.Res }\n\nfunc Hold(r lib.Res) Holder {\n\tHolder{r: r}\n}\n\nfunc Make(n int) lib.Res {\n\tlib.NewRes(n)\n}\n\nfunc Use(h Holder) int {\n\tlib.Id[int](h.r.N)\n}\n\nfunc Keep(n int) int {\n\tlet h = Holder{r: lib.NewRes(n)}\n\t0\n}\n",
+		"import sample/lib\n\ntype Holder { r lib.Res }\n\nfunc Hold(r own lib.Res) Holder {\n\tHolder{r: r}\n}\n\nfunc Make(n int) lib.Res {\n\tlib.NewRes(n)\n}\n\nfunc Use(h Holder) int {\n\tlib.Id[int](h.r.N)\n}\n\nfunc Keep(n int) int {\n\tlet h = Holder{r: lib.NewRes(n)}\n\t0\n}\n",
 		"import sample/lib\nimport sample/util\n\ntype M machine[(int, int), int] {\n\tinitial: Zero,\n\tstep: Step,\n}\n\ntype D derive mark(3)\n\nfunc Zero() (int, int) {\n\t(0, 0)\n}\n\nfunc Step(s (int, int), sig int) (int, int) {\n\ts\n}\n\nfunc Needs() int {\n\twith context needs Closer {} {\n\t\t1\n\t}\n}\n\nfunc Use(n int) int {\n\tlet v = lib.Id[int](n + 1)\n\tutil.Use(util.Hold(lib.NewRes(n))) + v + util.Make(n).N + lib.Overlap(n) + util.Keep(n)\n}\n\nfunc More(x int) int {\n\tunknownThing(x) + 1\n}\n",
 	}
 	for i, path in paths {
@@ -2093,7 +2094,7 @@ func wideFixture(mem fstest.Memory) bool needs fs.Files | Expander {
 // wideSibling is w<i>'s source: a holder of lib's resource (its unused
 // let is held), an overlapping borrow (S108) and an unknown name (S104).
 func wideSibling(i int) string {
-	"import sample/lib\n\ntype Holder { r lib.Res }\n\nfunc Hold(r lib.Res) Holder {\n\tHolder{r: r}\n}\n\nfunc Use(h Holder) int {\n\tlib.Id[int](h.r.N)\n}\n\nfunc Keep(n int) int {\n\tlet h = Holder{r: lib.NewRes(n)}\n\t0\n}\n\nfunc Borrow(n int) int {\n\tlet mut c = lib.NewCell(n)\n\tlib.Touch(&c, &c)\n}\n\nfunc Bad(x int) int {\n\tunknownThing\(i)(x) + 1\n}\n"
+	"import sample/lib\n\ntype Holder { r lib.Res }\n\nfunc Hold(r own lib.Res) Holder {\n\tHolder{r: r}\n}\n\nfunc Use(h Holder) int {\n\tlib.Id[int](h.r.N)\n}\n\nfunc Keep(n int) int {\n\tlet h = Holder{r: lib.NewRes(n)}\n\t0\n}\n\nfunc Borrow(n int) int {\n\tlet mut c = lib.NewCell(n)\n\tlib.Touch(&c, &c)\n}\n\nfunc Bad(x int) int {\n\tunknownThing\(i)(x) + 1\n}\n"
 }
 
 // wideApp is app's source: it reads every sibling's holder and has the
