@@ -45,6 +45,7 @@ docs/receipts/native-io.md	-	the native reactor (io_uring per worker) against Go
 docs/receipts/native-actors.md	-	the native actors against the Go route: instructions per hop, message and spawn+exit, bytes per idle actor against Go and BEAM, the seeded script agreement (NB-5A)
 docs/receipts/native-scopes.md	-	the native frame scopes against the Go route: instructions per fork+join of 1, 8 and 64 children, a million tasks' memory, the seeded script agreement (NB-5A)
 docs/receipts/native-start.md	-	what the native runtime's start (ergo_rt_init) costs every program: instructions and bytes before and after, where they go, what a program could skip (NB-5A)
+docs/receipts/pace-go-route.md	-	the Go route's receipts for std pace: the heap reading's cost, per-frame instructions and holds, against the controls
 docs/receipts/rc-cost.md	-	the RC cost receipt of NB-4E: its static half
 docs/receipts/retire-ef.md	-	delete: DEL-DEAD
 docs/receipts/runtime-199.md	-	delete: DEL-DEAD

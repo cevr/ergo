@@ -16,8 +16,8 @@
 // primitives), and a test or a user may bind a Heap of their own. std
 // ui's loop calls Edge as a user's loop does (STD HAS NO PRIVILEGES). The
 // host's collector never changes what a program computes, so no provider
-// changes a program's output (law EdgeKeepsValues; the seeded property of
-// cmd/ergo TestDashGuiAgreesWithControl runs dash-gui under both).
+// changes a program's output (laws EdgeKeepsValues and HoldKeepsValues;
+// dash-gui's PlayPacesEachFrame plays a seeded script under Counting).
 //
 // Prior art: Go has the knobs (GOGC, GOMEMLIMIT, runtime.GC) and no
 // notion of a unit of work; Erlang frees a process's heap when it ends
