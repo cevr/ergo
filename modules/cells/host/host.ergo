@@ -95,8 +95,16 @@ type Host[S, E, D, F] {
 	dirty          []ui.Id[E],
 	ndirty         int,
 	dirtyPass      int,
-	layoutPathPass int,
-	damage         []Rect,
+	layoutPathPass    int,
+	setOnly           []ui.Id[E],
+	nsetOnly          int,
+	setOnlyPass       int,
+	layoutDirty       []ui.Id[E],
+	nlayoutDirty      int,
+	hasLayoutFullKids bool,
+	fieldsetDirty     bool,
+	ctxPass           int,
+	damage            []Rect,
 	ndamage        int,
 	prevDamage     []Rect,
 	nprevDamage    int,
@@ -122,9 +130,14 @@ type hostDrawnEntry {
 	drawnScroll    int,
 	reading        string,
 	touchPass      int,
+	setOnlyPass    int,
 	dirtyPass      int,
 	layoutPathPass int,
 	layoutFullPass int,
+	ctxPass        int,
+	childDy        int,
+	childClip      Rect,
+	childFenceOff  bool,
 }
 
 type hostWrappedLines { text string, maxW float32, lines []string }
@@ -227,8 +240,16 @@ func NewAtDepth[E comparable, S, D, F, R](a actor.Actor[S, E, D, F], cols int, r
 		dirty:          []ui.Id[E]{},
 		ndirty:         0,
 		dirtyPass:      1,
-		layoutPathPass: 1,
-		damage:         []Rect{},
+		layoutPathPass:    1,
+		setOnly:           []ui.Id[E]{},
+		nsetOnly:          0,
+		setOnlyPass:       1,
+		layoutDirty:       []ui.Id[E]{},
+		nlayoutDirty:      0,
+		hasLayoutFullKids: false,
+		fieldsetDirty:     false,
+		ctxPass:           1,
+		damage:            []Rect{},
 		ndamage:        0,
 		prevDamage:     []Rect{},
 		nprevDamage:    0,
@@ -386,9 +407,14 @@ func hostEmptySlot() hostDrawnEntry {
 		drawnScroll:    0,
 		reading:        "",
 		touchPass:      0,
+		setOnlyPass:    0,
 		dirtyPass:      0,
 		layoutPathPass: 0,
 		layoutFullPass: 0,
+		ctxPass:        0,
+		childDy:        0,
+		childClip:      Rect{C: 0, R: 0, W: 0, H: 0},
+		childFenceOff:  false,
 	}
 }
 
@@ -631,9 +657,105 @@ func hostRectUnion(a Rect, b Rect) Rect {
 	Rect{C: c, R: r, W: e - c, H: f - r}
 }
 
+func hostTouchSetOnly[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]) {
+	let idx = hostSlot(h, id)
+	if h.slots[idx].setOnlyPass != h.setOnlyPass {
+		h.slots[idx].setOnlyPass = h.setOnlyPass
+		if h.nsetOnly < h.setOnly.Len() {
+			h.setOnly[h.nsetOnly] = id
+		} else {
+			h.setOnly = h.setOnly.Append(id)
+		}
+		h.nsetOnly = h.nsetOnly + 1
+	}
+}
+
+func hostPushLayoutDirty[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]) {
+	if h.nlayoutDirty < h.layoutDirty.Len() {
+		h.layoutDirty[h.nlayoutDirty] = id
+	} else {
+		h.layoutDirty = h.layoutDirty.Append(id)
+	}
+	h.nlayoutDirty = h.nlayoutDirty + 1
+}
+
+func hostSimpleSet[E](old ui.Node[E], next ui.Node[E]) bool {
+	match old {
+	case ui.TextNode:
+		match next {
+		case ui.TextNode:
+			true
+		case _:
+			false
+		}
+	case ui.InputNode:
+		match next {
+		case ui.InputNode:
+			true
+		case _:
+			false
+		}
+	case ui.CheckNode[E]:
+		match next {
+		case ui.CheckNode[E]:
+			true
+		case _:
+			false
+		}
+	case ui.ToggleNode:
+		match next {
+		case ui.ToggleNode:
+			true
+		case _:
+			false
+		}
+	case ui.LiveNode:
+		match next {
+		case ui.LiveNode:
+			true
+		case _:
+			false
+		}
+	case ui.ReadoutNode:
+		match next {
+		case ui.ReadoutNode:
+			true
+		case _:
+			false
+		}
+	case ui.CanvasNode:
+		match next {
+		case ui.CanvasNode:
+			true
+		case _:
+			false
+		}
+	case ui.PressableNode[E]:
+		match next {
+		case ui.PressableNode[E]:
+			true
+		case _:
+			false
+		}
+	case _:
+		false
+	}
+}
+
 func hostPushDamage[S, E, D, F](h mut Host[S, E, D, F], rect Rect) {
 	if hostRectEmpty(rect) {
 		return
+	}
+	if h.ndamage > 0 {
+		let last = h.damage[h.ndamage-1]
+		if last == rect {
+			return
+		}
+		let u = hostRectUnion(last, rect)
+		if u.W*u.H <= last.W*last.H+rect.W*rect.H {
+			h.damage[h.ndamage-1] = u
+			return
+		}
 	}
 	if h.ndamage < h.damage.Len() {
 		h.damage[h.ndamage] = rect
@@ -704,6 +826,7 @@ func hostMarkLayoutPath[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]) {
 func hostMarkLayoutFullKids[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]) {
 	let idx = hostSlot(h, id)
 	h.slots[idx].layoutFullPass = h.layoutPathPass
+	h.hasLayoutFullKids = true
 	hostMarkLayoutPath(h, id)
 }
 
@@ -826,6 +949,11 @@ func apply[E comparable, S, D, F](h mut Host[S, E, D, F], op ui.Op[E]) {
 		if hostIsSpot(x.Node) {
 			h.spotsDirty = true
 		}
+		match x.Node {
+		case ui.FieldsetNode:
+			h.fieldsetDirty = true
+		case _:
+		}
 		hostCheckAncestorOpens(h, x.Parent)
 	case ui.Move[E] as x:
 		hostCollectRemoved(h, x.Id)
@@ -846,40 +974,52 @@ func apply[E comparable, S, D, F](h mut Host[S, E, D, F], op ui.Op[E]) {
 		case option.None:
 		}
 	case ui.Set[E] as x:
+		let mut simple = false
 		match h.nodes.Get(x.Id) {
 		case option.Some[ui.Node[E]] as old:
-			let oldSpot = hostIsSpot(old.Value)
-			let newSpot = hostIsSpot(x.Node)
-			if oldSpot != newSpot {
-				h.spotsDirty = true
-			}
-			if hostTrackCat(old.Value) != hostTrackCat(x.Node) {
-				hostUntrackNode(h, x.Id)
-				hostTrackNode(h, x.Id, x.Node)
+			simple = hostSimpleSet(old.Value, x.Node)
+			if !simple {
+				let oldSpot = hostIsSpot(old.Value)
+				let newSpot = hostIsSpot(x.Node)
+				if oldSpot != newSpot {
+					h.spotsDirty = true
+				}
+				if hostTrackCat(old.Value) != hostTrackCat(x.Node) {
+					hostUntrackNode(h, x.Id)
+					hostTrackNode(h, x.Id, x.Node)
+				}
 			}
 			h.nodes[x.Id] = x.Node
 			hostMarkDirty(h, x.Id)
-			match x.Node {
-			case ui.FieldsetNode as fn:
-				match old.Value {
-				case ui.FieldsetNode as fo:
-					if fn.Disabled != fo.Disabled {
+			if !simple {
+				match x.Node {
+				case ui.FieldsetNode as fn:
+					match old.Value {
+					case ui.FieldsetNode as fo:
+						if fn.Disabled != fo.Disabled {
+							h.fieldsetDirty = true
+							hostMarkDirtySubtree(h, x.Id)
+						}
+					case _:
+						h.fieldsetDirty = true
 						hostMarkDirtySubtree(h, x.Id)
 					}
+				case ui.SemanticNode[E]:
+					hostCheckAncestorOpens(h, x.Id)
 				case _:
-					hostMarkDirtySubtree(h, x.Id)
 				}
-			case ui.SemanticNode[E]:
-				hostCheckAncestorOpens(h, x.Id)
-			case _:
 			}
 		case option.None:
 		}
-		hostTouch(h, x.Id)
-		match hostParentOf(h, x.Id) {
-		case option.Some[ui.Id[E]] as p:
-			hostTouch(h, p.Value)
-		case option.None:
+		if simple {
+			hostTouchSetOnly(h, x.Id)
+		} else {
+			hostTouch(h, x.Id)
+			match hostParentOf(h, x.Id) {
+			case option.Some[ui.Id[E]] as p:
+				hostTouch(h, p.Value)
+			case option.None:
+			}
 		}
 		inputSyncSet(h, x.Id)
 	case ui.Define:
@@ -1114,6 +1254,8 @@ func draw[S, E, D, F](h mut Host[S, E, D, F]) {
 	let width = float32(h.cols) * CellW
 	let height = float32(h.rows) * CellH
 	h.layoutPathPass = h.layoutPathPass + 1
+	h.nlayoutDirty = 0
+	h.hasLayoutFullKids = false
 	hostSyncTree(h, width, height)
 	let layoutWork = with context { layout.Measure: Cells } {
 		layout.Layout(&h.tree, h.top, width, height) catch {
@@ -1507,8 +1649,72 @@ func hostSyncTree[S, E, D, F](h mut Host[S, E, D, F], width float32, height floa
 		case option.None:
 		}
 	}
+	for i in 0..h.nsetOnly {
+		hostSyncSetOnly(h, h.setOnly[i])
+	}
 	h.ntouched = 0
 	h.touchPass = h.touchPass + 1
+	h.nsetOnly = 0
+	h.setOnlyPass = h.setOnlyPass + 1
+}
+
+// hostSyncSetOnly updates the layout style of a single node changed by
+// ui.Set without scanning its siblings.
+func hostSyncSetOnly[S, E, D, F](h mut Host[S, E, D, F], k ui.Id[E]) {
+	let node = match h.lids.Get(k) {
+	case option.Some[layout.Id] as l:
+		l.Value
+	case option.None:
+		return
+	}
+	let n = match h.nodes.Get(k) {
+	case option.Some[ui.Node[E]] as x:
+		x.Value
+	case option.None:
+		return
+	}
+	let open = match n {
+	case ui.PressableNode[E]:
+		holdsText(h, k)
+	case ui.SemanticNode[E]:
+		opens(h, k)
+	case _:
+		false
+	}
+	let was = layout.StyleOf(&h.tree, node) catch {
+	case arena.Stale:
+		layout.Default()
+	}
+	let mut st = styleOf(n, open)
+	match hostParentOf(h, k) {
+	case option.Some[ui.Id[E]] as p:
+		match h.nodes.Get(p.Value) {
+		case option.Some[ui.Node[E]] as pn:
+			match pn.Value {
+			case ui.RowsNode:
+				st.Position = was.Position
+				st.Width = was.Width
+				st.Height = was.Height
+			case _:
+			}
+		case option.None:
+		}
+	case option.None:
+	}
+	if was != st {
+		layout.SetStyle(&h.tree, node, st) catch {
+		case arena.Stale:
+		}
+		hostMarkLayoutPath(h, k)
+		hostPushLayoutDirty(h, k)
+		if !hostSameBoxStyle(was, st) {
+			match hostParentOf(h, k) {
+			case option.Some[ui.Id[E]] as p:
+				hostMarkLayoutFullKids(h, p.Value)
+			case option.None:
+			}
+		}
+	}
 }
 
 // hostSyncKids styles p's children and puts them in p's order, appending
@@ -1573,11 +1779,23 @@ func hostSyncKids[S, E, D, F](h mut Host[S, E, D, F], p ui.Id[E]) {
 			case arena.Stale:
 				layout.Default()
 			}
+			match n.Value {
+			case ui.RowsNode as rn:
+				if h.hasDrawn && h.cols == h.drawnCols && h.rows == h.drawnRows && was.Shrink == 0 {
+					let wantH = fmax(float32(h.rows)*CellH-boxOf(&h.tree, node).Y, dips(rn.RowHeight))
+					if was.Height == (layout.Px{Value: wantH}) {
+						st.Height = was.Height
+						st.Shrink = 0
+					}
+				}
+			case _:
+			}
 			if was != st {
 				layout.SetStyle(&h.tree, node, st) catch {
 				case arena.Stale:
 				}
 				hostMarkLayoutPath(h, k)
+				hostPushLayoutDirty(h, k)
 				if !hostSameBoxStyle(was, st) {
 					hostMarkLayoutFullKids(h, p)
 				}
@@ -1997,8 +2215,12 @@ func hostContextOf[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]) (int, Rect, 
 	case option.None:
 		(0, Rect{C: 0, R: 0, W: h.cols, H: h.rows}, false)
 	case option.Some[ui.Id[E]] as p:
+		let pidx = hostSlot(h, p.Value)
+		if h.slots[pidx].ctxPass == h.ctxPass {
+			return (h.slots[pidx].childDy, h.slots[pidx].childClip, h.slots[pidx].childFenceOff)
+		}
 		let (pdy, pclip, pfence) = hostContextOf[S, E, D, F](h, p.Value)
-		match h.nodes.Get(p.Value) {
+		let (cdy, cclip, cfence) = match h.nodes.Get(p.Value) {
 		case option.Some[ui.Node[E]] as pn:
 			match pn.Value {
 			case ui.ScrollNode | ui.RowsNode:
@@ -2019,6 +2241,11 @@ func hostContextOf[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]) (int, Rect, 
 		case option.None:
 			(pdy, pclip, pfence)
 		}
+		h.slots[pidx].ctxPass = h.ctxPass
+		h.slots[pidx].childDy = cdy
+		h.slots[pidx].childClip = cclip
+		h.slots[pidx].childFenceOff = cfence
+		(cdy, cclip, cfence)
 	}
 }
 
@@ -2187,6 +2414,7 @@ func hostDrawFull[S, E, D, F](h mut Host[S, E, D, F]) {
 	h.nprevDamage = 0
 	h.prevFull = true
 	h.fullDraw = false
+	h.fieldsetDirty = false
 	h.spotsDirty = false
 	h.disjoint = true
 	if h.stateLooks.Len() > 0 {
@@ -2348,7 +2576,38 @@ func hostHasDirtyWrapperAncestor[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]
 	false
 }
 
-func hostCanInPlaceLeaf[S, E, D, F](h mut Host[S, E, D, F]) bool {
+func hostCheckLayoutDirtyFast[S, E, D, F](h mut Host[S, E, D, F]) bool {
+	if h.hasLayoutFullKids || h.nlayoutDirty == 0 {
+		return false
+	}
+	for i in 0..h.nlayoutDirty {
+		let mut cur = h.layoutDirty[i]
+		for cur != h.root {
+			let idx = hostSlotIf(h, cur)
+			if idx < 0 || h.slots[idx].pass != h.drawPass {
+				return false
+			}
+			let lid = match h.lids.Get(cur) {
+			case option.Some[layout.Id] as l:
+				l.Value
+			case option.None:
+				return false
+			}
+			if boxOf(&h.tree, lid) != h.slots[idx].laidBox {
+				return false
+			}
+			match hostParentOf(h, cur) {
+			case option.Some[ui.Id[E]] as p:
+				cur = p.Value
+			case option.None:
+				break
+			}
+		}
+	}
+	true
+}
+
+func hostCanInPlaceLeaf[S, E, D, F](h mut Host[S, E, D, F], ctxDirty bool) bool {
 	if !h.disjoint || h.nremovedDamage > 0 || h.ndirty == 0 {
 		return false
 	}
@@ -2369,8 +2628,7 @@ func hostCanInPlaceLeaf[S, E, D, F](h mut Host[S, E, D, F]) bool {
 		if idx < 0 || h.slots[idx].pass != h.drawPass {
 			return false
 		}
-		let old = h.slots[idx]
-		if old.focused || h.focus == (option.Some{Value: id}) {
+		if h.slots[idx].focused || h.focus == (option.Some{Value: id}) {
 			return false
 		}
 		let lid = match h.lids.Get(id) {
@@ -2379,13 +2637,14 @@ func hostCanInPlaceLeaf[S, E, D, F](h mut Host[S, E, D, F]) bool {
 		case option.None:
 			return false
 		}
-		let laid = boxOf(&h.tree, lid)
-		if laid != old.laidBox {
+		if boxOf(&h.tree, lid) != h.slots[idx].laidBox {
 			return false
 		}
-		let (dy, clip, fenceOff) = hostContextOf(h, id)
-		if dy != old.dy || clip != old.clip || fenceOff != old.fenceOff {
-			return false
+		if ctxDirty {
+			let (dy, clip, fenceOff) = hostContextOf(h, id)
+			if dy != h.slots[idx].dy || clip != h.slots[idx].clip || fenceOff != h.slots[idx].fenceOff {
+				return false
+			}
 		}
 	}
 	true
@@ -2565,13 +2824,32 @@ func hostDrawIncremental[S, E, D, F](h mut Host[S, E, D, F], layoutWork int) {
 			}
 		}
 	}
-	// 5. Layout box changes
-	if layoutWork > 0 {
+	h.ctxPass = h.ctxPass + 1
+	// 5. Layout box changes (O(1) fast path when only leaf content changed and no box moved)
+	if layoutWork > 0 && !hostCheckLayoutDirtyFast(h) {
 		hostCollectLayoutKids(h, h.root, false)
 	}
 	// 6. Focused ancestor propagation
 	if h.ndirty > 0 {
 		hostMarkDirtyAncestorsFocused(h)
+	}
+	let mut ctxDirty = h.fieldsetDirty
+	h.fieldsetDirty = false
+	if !ctxDirty {
+		for i in 0..h.scrolls.Len() {
+			if hostIsDirty(h, h.scrolls[i]) {
+				ctxDirty = true
+				break
+			}
+		}
+	}
+	if !ctxDirty {
+		for i in 0..h.lists.Len() {
+			if hostIsDirty(h, h.lists[i]) {
+				ctxDirty = true
+				break
+			}
+		}
 	}
 	// Early exit when nothing changed
 	if h.ndirty == 0 && h.nremovedDamage == 0 {
@@ -2594,7 +2872,7 @@ func hostDrawIncremental[S, E, D, F](h mut Host[S, E, D, F], layoutWork int) {
 	h.drawnNodes = 0
 	h.cellsPut = 0
 	h.ndamage = 0
-	if hostCanInPlaceLeaf(h) {
+	if hostCanInPlaceLeaf(h, ctxDirty) {
 		for i in 0..h.ndirty {
 			let id = h.dirty[i]
 			let idx = hostSlotIf(h, id)
