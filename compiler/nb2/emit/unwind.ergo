@@ -793,8 +793,7 @@ func unwindDefectProg(depth uint8) mir.Program {
 }
 
 func unwindRunDefect(depth uint8, rt [][]byte) (int, string, string) fails NotEmitted | fs.NotFound | fs.Denied | fs.Failed | exec.NotFound | exec.Denied | exec.Failed | os.NoDir needs fs.Writes | exec.Runner | os.Self {
-	let raw = unwindDefectProg(depth)
-	let p = if (depth/uint8(12))%uint8(2) == uint8(1) { mir.ProgramToSSA(raw) } else { raw }
+	let p = unwindDefectProg(depth)
 	let rcp = rc.Insert(p)
 	let img = try LinkedRC(rcp, rt, true)
 	let name = "uw_leak_\(depth)"
@@ -808,9 +807,12 @@ type unwindDefectSuite {
 	UnwindCheckDefect(depth uint8) string,
 
 	// EmitLinkedRCContainsDefectWithZeroLeaks: for every recursion depth and
-	// defect mode (and plain/SSA MIR forms), multi-frame slice/string/map/closure
-	// allocations inside task.Go + task.ExitOf unwind with zero leaked RC
-	// blocks under LinkedRC(..., checkLeak=true).
+	// defect mode, multi-frame slice/string/map/closure allocations inside
+	// task.Go + task.ExitOf unwind with zero leaked RC blocks under
+	// LinkedRC(..., checkLeak=true). The emitter is given the plain form
+	// (build_cmd.ergo runs rc.Insert before any SSA conversion), so the law
+	// draws the plain form; a function with block parameters is not an
+	// emitter input.
 	//
 	// Kills mutant 'emit-unwind-table-not-registered'.
 	law EmitLinkedRCContainsDefectWithZeroLeaks(depth uint8) {
@@ -828,8 +830,7 @@ type unwindHostDefectSuite {
 } implements unwindDefectSuite
 
 func UnwindCheckDefect(h unwindHostDefectSuite, depth uint8) string {
-	let raw = unwindDefectProg(depth)
-	let p = if (depth/uint8(12))%uint8(2) == uint8(1) { mir.ProgramToSSA(raw) } else { raw }
+	let p = unwindDefectProg(depth)
 	let rcp = rc.Insert(p)
 	let obj = ObjectRC(rcp, true) catch {
 	case NotEmitted as e:
