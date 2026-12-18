@@ -1,0 +1,248 @@
+import github.com/cevr/ergo/modules/atlas/adapter
+import github.com/cevr/ergo/modules/atlas/credential
+import github.com/cevr/ergo/modules/atlas/session
+import config
+import llm
+import option
+import sync
+
+// ProviderFrame is one frame of a provider's stream: its wire text as it
+// arrived, which the pool passes on unchanged, and the usage it carries,
+// if any.
+type ProviderFrame {
+	Text  string,
+	Usage option.Option[llm.Usage],
+}
+
+// CallerGone is a stream's caller that went away: the sink a frame was
+// handed to could not take it.
+type CallerGone { Reason string }
+
+// ProviderEnded is a stream its provider ended.
+type ProviderEnded {}
+
+// ProviderCancelled is a stream its provider stopped, cancelling its
+// upstream request, because the caller went away.
+type ProviderCancelled {}
+
+// ProviderStreamEnd is how a provider's stream ended: ended, cancelled
+// for a caller gone, or rejected before its first frame.
+type ProviderStreamEnd = ProviderEnded | ProviderCancelled | ProviderRejected
+
+// StreamRan is a request placed on AccountID and streamed: how its stream
+// ended and the usage it was metered at, the one the last frame that
+// carried a usage held.
+type StreamRan {
+	AccountID session.AccountID,
+	End       ProviderStreamEnd,
+	Usage     option.Option[llm.Usage],
+}
+
+// StreamOutcome is how one place-and-stream ended: streamed or held.
+type StreamOutcome = StreamRan | PlaceHeld
+
+// StreamMetered is one streamed start the placer metered at its stream's
+// end: its account, its start id and the usage its stream ended on.
+type StreamMetered {
+	AccountID session.AccountID,
+	StartID   string,
+	Usage     llm.Usage,
+}
+
+// NewStreamingPlacer is NewLivePlacer whose PlaceAndStream sends on
+// stream, a provider's streaming send: it hands each frame to put as it
+// arrives, and when put fails it cancels its upstream request and ends
+// ProviderCancelled.
+func NewStreamingPlacer(keys credential.Keys, send own func(attempt ProviderAttempt) ProviderReply, stream own func(attempt ProviderAttempt, put func(frame ProviderFrame) fails CallerGone) ProviderStreamEnd, state PlacerState) LivePlacer {
+	let whole = NewLivePlacer(keys, send, state)
+	LivePlacer{..whole, stream: stream}
+}
+
+// Metered is every streamed start the placer metered, in order.
+func Metered(p LivePlacer) []StreamMetered { p.metered.Get() }
+
+// placementStreamWhole is a whole send as a stream of one frame.
+func placementStreamWhole(send func(attempt ProviderAttempt) ProviderReply, attempt ProviderAttempt, put func(frame ProviderFrame) fails CallerGone) ProviderStreamEnd {
+	match send(attempt) {
+	case ProviderSent as sent:
+		put(ProviderFrame{Text: sent.Text, Usage: option.None}) catch {
+		case CallerGone:
+			return ProviderCancelled
+		}
+		ProviderEnded
+	case ProviderRejected as rejected:
+		rejected
+	}
+}
+
+// PlaceAndStream is PlaceAndSend for a streamed reply: the same placement,
+// the same single counted start, and the same failover (a 429 or 401
+// before the first frame marks the account unhealthy and places again),
+// and it hands the provider's frames to put as they arrive. A put that
+// fails (the caller gone) is the provider's to see: it cancels upstream,
+// and the start stays counted once. At the stream's end the placer
+// meters the usage of the last frame that carried one, once.
+func PlaceAndStream(p LivePlacer, req PlaceRequest, put func(frame ProviderFrame) fails CallerGone) StreamOutcome fails credential.KeysFailed {
+	p.placementStreamAttempt(req, put, 0)
+}
+
+func placementStreamAttempt(p LivePlacer, req PlaceRequest, put func(frame ProviderFrame) fails CallerGone, tries int) StreamOutcome fails credential.KeysFailed {
+	let st = p.state.Get()
+	match Admit(st.Registry, st.Ledger, st.Pushes, placeToPoolRequest(req)) {
+	case AdmitHeld as held:
+		writeLog(p, PlacerLog{Event: "held", Account: "", Family: PlacementFamily(req.Driver), Status: 0})
+		PlaceHeld{RetryAtMs: held.RetryAtMs, Reason: held.Reason}
+	case AdmitAllowed as allow:
+		let family = PlacementFamily(req.Driver)
+		let slot = string(allow.AccountID)
+		let storedKey = try p.keys.GetAccount(family, slot)
+		match storedKey {
+		case option.None:
+			writeLog(p, PlacerLog{Event: "no-key", Account: slot, Family: family, Status: 0})
+			p.placementStreamUnhealthy(allow.AccountID)
+			p.placementStreamRetry(req, put, tries)
+		case option.Some as keyWrap:
+			let attempt = ProviderAttempt{AccountID: allow.AccountID, Provider: family, Model: string(req.Model), Key: keyWrap.Value}
+			let started = sync.NewRef(false)
+			let last = sync.NewRef[option.Option[llm.Usage]](option.None)
+			let end = p.stream(attempt, func(frame ProviderFrame) fails CallerGone {
+				if !started.Get() {
+					started.Set(true)
+					p.placementStreamStarted(allow, family)
+				}
+				match frame.Usage {
+				case option.Some:
+					last.Set(frame.Usage)
+				case option.None:
+				}
+				try put(frame)
+			})
+			match end {
+			case ProviderRejected as rejected:
+				writeLog(p, PlacerLog{Event: "rejected", Account: slot, Family: family, Status: rejected.Status})
+				if !started.Get() && (rejected.Status == 401 || rejected.Status == 429) {
+					p.placementStreamUnhealthy(allow.AccountID)
+					return p.placementStreamRetry(req, put, tries)
+				}
+				StreamRan{AccountID: allow.AccountID, End: rejected, Usage: option.None}
+			case ProviderEnded, ProviderCancelled:
+				if !started.Get() {
+					p.placementStreamStarted(allow, family)
+				}
+				let usage = last.Get()
+				match usage {
+				case option.Some as u:
+					p.metered.Update(func(xs []StreamMetered) []StreamMetered { xs.Append(StreamMetered{AccountID: allow.AccountID, StartID: req.StartID, Usage: u.Value}) })
+				case option.None:
+				}
+				StreamRan{AccountID: allow.AccountID, End: end, Usage: usage}
+			}
+		}
+	}
+}
+
+// placementStreamStarted counts the placed start, once, when its stream's
+// first frame arrives.
+func placementStreamStarted(p LivePlacer, allow AdmitAllowed, family string) {
+	p.state.Update(func(s PlacerState) PlacerState { PlacerState{..s, Ledger: RecordInflightStart(s.Ledger, allow.Start)} })
+	writeLog(p, PlacerLog{Event: "sent", Account: string(allow.AccountID), Family: family, Status: 200})
+}
+
+func placementStreamUnhealthy(p LivePlacer, account session.AccountID) {
+	p.state.Update(func(s PlacerState) PlacerState { PlacerState{..s, Registry: SetAccountHealthy(s.Registry, account, false)} })
+}
+
+func placementStreamRetry(p LivePlacer, req PlaceRequest, put func(frame ProviderFrame) fails CallerGone, tries int) StreamOutcome fails credential.KeysFailed {
+	if tries+1 < maxPlaceAttempts() {
+		p.placementStreamAttempt(req, put, tries+1)
+	} else {
+		PlaceHeld{RetryAtMs: req.NowMs + UnreadRetryMs(), Reason: HoldHardQuotaLimit}
+	}
+}
+
+// StreamedStartIsMeteredOnce: a request streamed on the pool is counted
+// as one start, its frames reach the caller in order, and the meter holds
+// the usage of the stream's last frame, once, not the usage an earlier
+// frame carried.
+law StreamedStartIsMeteredOnce() {
+	placementStreamMetersOnce(int64(1764145200000)) catch {
+	case credential.KeysFailed:
+		false
+	}
+}
+
+func placementStreamMetersOnce(nowMs int64) bool fails credential.KeysFailed {
+	let opened = llm.Usage{Input: 12, Output: 1, CacheRead: 0, CacheWrite: 0}
+	let ended = llm.Usage{Input: 12, Output: 40, CacheRead: 0, CacheWrite: 0}
+	let script = newPlacementStreamScript([]ProviderFrame{
+		ProviderFrame{Text: "event: message_start\n\n", Usage: option.Some{opened}},
+		ProviderFrame{Text: "event: content_block_delta\n\n", Usage: option.None},
+		ProviderFrame{Text: "event: message_delta\n\n", Usage: option.Some{ended}},
+	})
+	let p = try script.placementStreamLawPool(nowMs)
+	let got = sync.NewRef("")
+	let out = try p.PlaceAndStream(placementLawRequest(adapter.AnthropicDirect, "stream-1", nowMs), func(frame ProviderFrame) fails CallerGone {
+		got.Update(func(s string) string { s + frame.Text })
+	})
+	let ran = match out {
+	case StreamRan as r:
+		match r.End {
+		case ProviderEnded:
+			true
+		case ProviderCancelled, ProviderRejected:
+			false
+		}
+	case PlaceHeld:
+		false
+	}
+	let metered = p.Metered()
+	ran && got.Get() == script.placementStreamScriptText() && p.Snapshot().Ledger.Order.Len() == 1 && metered.Len() == 1 && metered[0].Usage == ended && metered[0].StartID == "stream-1"
+}
+
+// placementStreamScript is a law's streaming provider in memory: it sends
+// its frames in order; before it releases a frame after the first it
+// reads gate, which the caller opens once it has a frame, and notes in
+// early a frame released before the caller had the one before; a put that
+// fails is its cancel, noted in cancelled, after which it sends nothing.
+type placementStreamScript {
+	frames    []ProviderFrame,
+	gate      sync.Latch,
+	early     sync.Ref[bool],
+	cancelled sync.Ref[bool],
+	sent      sync.Ref[int],
+}
+
+func newPlacementStreamScript(frames []ProviderFrame) placementStreamScript {
+	placementStreamScript{frames: frames, gate: sync.NewLatch(), early: sync.NewRef(false), cancelled: sync.NewRef(false), sent: sync.NewRef(0)}
+}
+
+func placementStreamScriptSend(s placementStreamScript, put func(frame ProviderFrame) fails CallerGone) ProviderStreamEnd {
+	for i, frame in s.frames {
+		if i > 0 && !s.gate.IsOpen() {
+			s.early.Set(true)
+		}
+		s.sent.Set(i + 1)
+		put(frame) catch {
+		case CallerGone:
+			s.cancelled.Set(true)
+			return ProviderCancelled
+		}
+	}
+	ProviderEnded
+}
+
+func placementStreamScriptText(s placementStreamScript) string {
+	let mut text = ""
+	for frame in s.frames {
+		text = text + frame.Text
+	}
+	text
+}
+
+// placementStreamLawPool is a pool of one Anthropic account whose
+// streaming send is s.
+func placementStreamLawPool(s placementStreamScript, nowMs int64) LivePlacer fails credential.KeysFailed {
+	let p = NewStreamingPlacer(credential.NewMemoryKeys(), func(attempt ProviderAttempt) ProviderReply { ProviderSent{"ok"} }, func(attempt ProviderAttempt, put func(frame ProviderFrame) fails CallerGone) ProviderStreamEnd { s.placementStreamScriptSend(put) }, PlacerState{Registry: NewRegistry(), Ledger: NewInflightLedger(), Pushes: []OwnerPushSpec{}})
+	try p.ApplyAccountEvent(AccountAdded{Entry: placementLawEntry("anthropic", session.AccountID("slot-a"), 1, int64(0), "a", nowMs), Key: config.NewRedacted("sk-law-a-000111")})
+	p
+}
