@@ -8198,6 +8198,54 @@
       "killers": [
         "modules/atlas/pool:law:ProviderWireRefusesAWrongToken"
       ]
+    },
+    {
+      "name": "atlas-pool-stream-surface-buffers-the-stream",
+      "origin": "ATLAS-POOL-ENDPOINT-PASSES-THE-PROVIDER-STREAM-THROUGH",
+      "file": "modules/atlas/pool/endpoint_wire.ergo",
+      "from": "\tlet mut gone = false\n\tfor {\n\t\tif !gone {\n\t\t\twrite(text) catch {\n\t\t\tcase CallerGone:\n\t\t\t\tgone = true\n\t\t\t}\n\t\t}\n\t\tacks.Push(!gone) catch {\n\t\tcase queue.Closed:\n\t\t\treturn\n\t\t}\n\t\tlet next = events.Pop() catch {\n\t\tcase queue.Closed:\n\t\t\treturn\n\t\t}\n\t\tmatch next {\n\t\tcase endpointWireFrame as f:\n\t\t\ttext = f.Text\n\t\tcase endpointWireEnd, endpointWireUnread:\n\t\t\treturn\n\t\t}\n\t}\n",
+      "to": "\tlet mut held = \"\"\n\tfor {\n\t\theld = held + text\n\t\tacks.Push(true) catch {\n\t\tcase queue.Closed:\n\t\t\treturn\n\t\t}\n\t\tlet next = events.Pop() catch {\n\t\tcase queue.Closed:\n\t\t\treturn\n\t\t}\n\t\tmatch next {\n\t\tcase endpointWireFrame as f:\n\t\t\ttext = f.Text\n\t\tcase endpointWireEnd, endpointWireUnread:\n\t\t\twrite(held) catch {\n\t\t\tcase CallerGone:\n\t\t\t}\n\t\t\treturn\n\t\t}\n\t}\n",
+      "rule": "The provider-wire surface passes each frame of the provider's stream on as it arrives: the caller has a frame before the provider releases the next (environments.md section 7).",
+      "anchor": {
+        "tests": [
+          "modules/atlas/pool:law:FirstDeltaBeforeTheLast"
+        ]
+      },
+      "killers": [
+        "modules/atlas/pool:law:FirstDeltaBeforeTheLast"
+      ]
+    },
+    {
+      "name": "atlas-pool-stream-gone-caller-leaves-upstream-running",
+      "origin": "ATLAS-POOL-ENDPOINT-PASSES-THE-PROVIDER-STREAM-THROUGH",
+      "file": "modules/atlas/pool/placement_stream.ergo",
+      "from": "\t\t\t\ttry put(frame)\n",
+      "to": "\t\t\t\tput(frame) catch {\n\t\t\t\tcase CallerGone:\n\t\t\t\t}\n",
+      "rule": "A streamed caller that goes away cancels the provider's upstream request at the frame it could not take; the start stays counted once (environments.md section 7).",
+      "anchor": {
+        "tests": [
+          "modules/atlas/pool:law:CallerGoneCancelsUpstream"
+        ]
+      },
+      "killers": [
+        "modules/atlas/pool:law:CallerGoneCancelsUpstream"
+      ]
+    },
+    {
+      "name": "atlas-pool-stream-meters-the-first-frame",
+      "origin": "ATLAS-POOL-ENDPOINT-PASSES-THE-PROVIDER-STREAM-THROUGH",
+      "file": "modules/atlas/pool/placement_stream.ergo",
+      "from": "\t\t\t\tmatch frame.Usage {\n\t\t\t\tcase option.Some:\n\t\t\t\t\tlast.Set(frame.Usage)\n\t\t\t\tcase option.None:\n\t\t\t\t}\n",
+      "to": "\t\t\t\tmatch last.Get() {\n\t\t\t\tcase option.Some:\n\t\t\t\tcase option.None:\n\t\t\t\t\tlast.Set(frame.Usage)\n\t\t\t\t}\n",
+      "rule": "A streamed start is metered once, at its stream's end, at the usage its last frame carried, never an earlier frame's (environments.md section 7).",
+      "anchor": {
+        "tests": [
+          "modules/atlas/pool:law:StreamedStartIsMeteredOnce"
+        ]
+      },
+      "killers": [
+        "modules/atlas/pool:law:StreamedStartIsMeteredOnce"
+      ]
     }
   ]
 }
