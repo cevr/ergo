@@ -2234,6 +2234,336 @@
       ]
     },
     {
+      "name": "ui-unescape-upper-only",
+      "origin": "wf10 corpus UC url",
+      "file": "std/ui/location.ergo",
+      "from": "\tif b >= 'a' && b <= 'f' {\n\t\treturn int(b-'a') + 10\n\t}",
+      "to": "\tif b >= 'a' && b <= 'f' && false {\n\t\treturn int(b-'a') + 10\n\t}",
+      "rule": "Unescape reads %xx in lower case too.",
+      "killers": [
+        "std/ui:law:EscapeRoundTrips"
+      ]
+    },
+    {
+      "name": "ink-bold-unshown",
+      "origin": "wf10 UC-GAP1",
+      "file": "std/ui/look.ergo",
+      "from": "\t\tout = out + \" bold\"\n\t}\n\tif k.Italic {\n\t\tout = out + \" italic\"",
+      "to": "\t\tout = out + \"\"\n\t}\n\tif k.Italic {\n\t\tout = out + \" italic\"",
+      "rule": "the screenshot names each attribute of an ink",
+      "killers": [
+        "std/ui:law:InkShowsInTheScreenshot"
+      ]
+    },
+    {
+      "name": "ink-not-in-shot",
+      "origin": "wf10 UC-GAP1",
+      "file": "std/ui/look.ergo",
+      "from": "\tout + inkText(l.Ink)\n",
+      "to": "\tout\n",
+      "rule": "a look's ink shows in the screenshot (OpenTUI gap 1)",
+      "killers": [
+        "std/ui:law:InkShowsInTheScreenshot"
+      ]
+    },
+    {
+      "name": "ink-readout-unlooked",
+      "origin": "wf10 UC-GAP1",
+      "file": "std/ui/look.ergo",
+      "from": "\tcase ReadoutNode as x:\n\t\toption.Some{Value: x.Style}\n\tcase PressableNode[E] as x:",
+      "to": "\tcase PressableNode[E] as x:",
+      "rule": "a Readout's look is its Style's, so a Readout takes ink",
+      "killers": [
+        "std/ui:law:InkShowsInTheScreenshot"
+      ]
+    },
+    {
+      "name": "ug1-intern-per-node",
+      "origin": "wf10 UG1",
+      "file": "std/ui/look.ergo",
+      "from": "\t\tf.lookIds[ls] = n\n",
+      "to": "",
+      "rule": "PaintTableGrowsWithDistinctPaints: the same Looks get the same LookId, so the table grows with the distinct looks, not with the nodes.",
+      "killers": [
+        "std/ui:law:PaintTableGrowsWithDistinctPaints"
+      ]
+    },
+    {
+      "name": "ug1-pressable-default-bare",
+      "origin": "wf10 UG1",
+      "file": "std/ui/look.ergo",
+      "from": "\tcase PressableNode[E]:\n\t\tPressId()",
+      "to": "\tcase PressableNode[E]:\n\t\tBareId()",
+      "rule": "PaintIsNotInherited: a node given no look holds its kind's default looks, PressLook for a Pressable.",
+      "killers": [
+        "std/ui:law:PaintIsNotInherited"
+      ]
+    },
+    {
+      "name": "ug1-shot-hides-states",
+      "origin": "wf10 UG1",
+      "file": "std/ui/look.ergo",
+      "from": "\t\tif l != ls.Rest {",
+      "to": "\t\tif false {",
+      "rule": "PaintIsWhatWasGiven: the screenshot shows every state's look, so a change to a hover, focus, active or disabled look changes it.",
+      "killers": [
+        "std/ui:law:PaintIsWhatWasGiven"
+      ]
+    },
+    {
+      "name": "ug1-define-any-id",
+      "origin": "wf10 UG1",
+      "file": "std/ui/mirror.ergo",
+      "from": "\t\tif o.Id.n != m.looks.Len() {",
+      "to": "\t\tif false {",
+      "rule": "MirrorRejectsUnheldLooks: a mirror fails with BadPatch on a Define of a LookId that is not the next.",
+      "killers": [
+        "std/ui:law:MirrorRejectsUnheldLooks"
+      ]
+    },
+    {
+      "name": "ug1-define-holds-bare",
+      "origin": "wf10 UG1",
+      "file": "std/ui/mirror.ergo",
+      "from": "\t\tm.looks = m.looks.Append(o.Looks)",
+      "to": "\t\tm.looks = m.looks.Append(Steady(Bare()))",
+      "rule": "PaintIsWhatWasGiven: the host holds, for each node, the Looks its view gave.",
+      "killers": [
+        "std/ui:law:PaintIsWhatWasGiven"
+      ]
+    },
+    {
+      "name": "ug1-mirror-holds-any-look",
+      "origin": "wf10 UG1",
+      "file": "std/ui/mirror.ergo",
+      "from": "\tif id.n < 0 || id.n >= m.looks.Len() {",
+      "to": "\tif id.n < 0 {",
+      "rule": "MirrorRejectsUnheldLooks: a mirror fails with BadPatch on a node that names a look no Define gave it.",
+      "killers": [
+        "std/ui:law:MirrorRejectsUnheldLooks"
+      ]
+    },
+    {
+      "name": "ui-frame-shape-skip-empty",
+      "origin": "wf10 corpus UC-4",
+      "file": "std/ui/mirror.ergo",
+      "from": "Kids: treeShapes[E](f, kidsOf(f, sp.prev))})",
+      "to": "Kids: frameShapes[E](f, s)})",
+      "rule": "FrameShape of a skipped Same is the subtree it kept.",
+      "killers": [
+        "std/ui:law:SameEqualsRecompute"
+      ]
+    },
+    {
+      "name": "ui-mirror-applies-prefix",
+      "origin": "wf10 corpus FK11-g8",
+      "file": "std/ui/mirror.ergo",
+      "from": "\t\t\trollBack(m, done)\n",
+      "to": "\t\t\tlet _ = done\n",
+      "rule": "A patch that fails leaves the mirror as it was before the patch.",
+      "killers": [
+        "std/ui:law:MirrorRejectsBadPatches"
+      ]
+    },
+    {
+      "name": "ui-mirror-before-ignored",
+      "origin": "wf10 corpus FK11-g8",
+      "file": "std/ui/mirror.ergo",
+      "from": "\t\tattachAt(m, pr, o.Id, o.Before)\n\t\tundoInsert[E]{id: o.Id}",
+      "to": "\t\tattachAt(m, pr, o.Id, None)\n\t\tundoInsert[E]{id: o.Id}",
+      "rule": "An Insert goes in front of its Before.",
+      "killers": [
+        "std/ui:law:IncrementalEqualsFresh"
+      ]
+    },
+    {
+      "name": "ui-mirror-before-scans",
+      "origin": "wf10 corpus FK11-g8",
+      "file": "std/ui/mirror.ergo",
+      "from": "\t\tlet br = refOf(m, b.Value)\n",
+      "to": "\t\tlet _ = childIds(m, entry(m, pr))\n\t\tlet br = refOf(m, b.Value)\n",
+      "rule": "An Insert or Move before a sibling reads a fixed number of entries.",
+      "killers": [
+        "std/ui:law:MirrorWorkIsLinear"
+      ]
+    },
+    {
+      "name": "ui-mirror-before-self",
+      "origin": "wf10 corpus FK11-g8",
+      "file": "std/ui/mirror.ergo",
+      "from": "\t\tif b.Value == id {\n\t\t\treturn BadPatch{Why: \"before names no child of the parent\"}\n\t\t}\n",
+      "to": "",
+      "rule": "An op whose Before is its own Id is a BadPatch.",
+      "killers": [
+        "std/ui:law:MirrorRejectsBadPatches"
+      ]
+    },
+    {
+      "name": "ui-mirror-before-unchecked",
+      "origin": "wf10 corpus FK11-g8",
+      "file": "std/ui/mirror.ergo",
+      "from": "\t\t\tif entry(m, r.Value).parent != parent {\n\t\t\t\treturn BadPatch{Why: \"before names no child of the parent\"}\n\t\t\t}\n",
+      "to": "\t\t\tlet _ = r.Value\n",
+      "rule": "A Before that is a child of another parent is a BadPatch.",
+      "killers": [
+        "std/ui:law:MirrorRejectsBadPatches"
+      ]
+    },
+    {
+      "name": "ui-mirror-insert-held",
+      "origin": "wf10 corpus FK11-g8",
+      "file": "std/ui/mirror.ergo",
+      "from": "\t\tif holds(m, o.Id) {\n\t\t\treturn BadPatch{Why: \"insert of a node the mirror holds\"}\n\t\t}\n",
+      "to": "",
+      "rule": "An Insert of an Id the mirror holds is a BadPatch.",
+      "killers": [
+        "std/ui:law:MirrorRejectsBadPatches"
+      ]
+    },
+    {
+      "name": "ui-mirror-link-prev-lost",
+      "origin": "wf10 corpus FK11-g8",
+      "file": "std/ui/mirror.ergo",
+      "from": "\t\tn.prev = prev\n\t\tn.next = next\n",
+      "to": "\t\tn.prev = None\n\t\tn.next = next\n",
+      "rule": "A linked node keeps its previous sibling.",
+      "killers": [
+        "std/ui:law:KeyedIdentity"
+      ]
+    },
+    {
+      "name": "ui-mirror-move-reparents",
+      "origin": "wf10 corpus FK11-g8",
+      "file": "std/ui/mirror.ergo",
+      "from": "\t\tif e.parent != o.Parent {\n\t\t\treturn BadPatch{Why: \"move to another parent\"}\n\t\t}\n",
+      "to": "",
+      "rule": "A Move to another parent is a BadPatch.",
+      "killers": [
+        "std/ui:law:MirrorRejectsBadPatches"
+      ]
+    },
+    {
+      "name": "ui-mirror-read-copies-store",
+      "origin": "wf10 corpus FK11-g8",
+      "file": "std/ui/mirror.ergo",
+      "from": "\tedit(m, r, func(n mut mirrored[E]) { out = *n })\n\tout",
+      "to": "\tfor k, _ in m.refs {\n\t\tlet _ = k\n\t\tm.reads = m.reads + 1\n\t}\n\tedit(m, r, func(n mut mirrored[E]) { out = *n })\n\tout",
+      "rule": "A mirror read copies its entry only, never the store.",
+      "killers": [
+        "std/ui:law:MirrorWorkIsLinear"
+      ]
+    },
+    {
+      "name": "ui-mirror-set-kind-unchecked",
+      "origin": "wf10 corpus FK11-g8",
+      "file": "std/ui/mirror.ergo",
+      "from": "\t\tif kindOf(e.node) != kindOf(o.Node) {\n\t\t\treturn BadPatch{Why: \"set changes the kind of a node\"}\n\t\t}\n",
+      "to": "",
+      "rule": "A Set that changes a node's kind is a BadPatch.",
+      "killers": [
+        "std/ui:law:MirrorRejectsBadPatches"
+      ]
+    },
+    {
+      "name": "ui-mirror-undo-insert-kept",
+      "origin": "wf10 corpus FK11-g8",
+      "file": "std/ui/mirror.ergo",
+      "from": "\t\t\tm.refs = m.refs.Delete(x.id)\n\t\tcase undoMove[E]",
+      "to": "\t\tcase undoMove[E]",
+      "rule": "Undoing an Insert forgets its node.",
+      "killers": [
+        "std/ui:law:MirrorRejectsBadPatches"
+      ]
+    },
+    {
+      "name": "ui-mirror-undo-move-last",
+      "origin": "wf10 corpus FK11-g8",
+      "file": "std/ui/mirror.ergo",
+      "from": "\t\t\tattachAt(m, pr, x.id, x.before)\n\t\tcase undoRemove[E] as x:",
+      "to": "\t\t\tattachAt(m, pr, x.id, None)\n\t\tcase undoRemove[E] as x:",
+      "rule": "Undoing a Move puts the node back before the sibling it had.",
+      "killers": [
+        "std/ui:law:MirrorRejectsBadPatches"
+      ]
+    },
+    {
+      "name": "ui-mirror-undo-remove-root-only",
+      "origin": "wf10 corpus FK11-g8",
+      "file": "std/ui/mirror.ergo",
+      "from": "\t\t\tfor d in x.dropped {\n\t\t\t\tm.refs[d.id] = d.ref\n\t\t\t}\n",
+      "to": "\t\t\tm.refs[x.id] = x.dropped[0].ref\n",
+      "rule": "Undoing a Remove puts its whole subtree back in the map.",
+      "killers": [
+        "std/ui:law:MirrorRejectsBadPatches"
+      ]
+    },
+    {
+      "name": "ui-mirror-undo-set-kept",
+      "origin": "wf10 corpus FK11-g8",
+      "file": "std/ui/mirror.ergo",
+      "from": "\t\t\tlet node = x.node\n\t\t\tedit(m, refOf(m, x.id), func(n mut mirrored[E]) { n.node = node })\n",
+      "to": "\t\t\tlet _ = x\n",
+      "rule": "Undoing a Set restores the node it had.",
+      "killers": [
+        "std/ui:law:MirrorRejectsBadPatches"
+      ]
+    },
+    {
+      "name": "ui-mirror-unlink-first-kept",
+      "origin": "wf10 corpus FK11-g8",
+      "file": "std/ui/mirror.ergo",
+      "from": "\t\tlet next = e.next\n\t\tedit(m, pr, func(n mut mirrored[E]) { n.first = next })",
+      "to": "\t\tlet next = e.next\n\t\tlet _ = next",
+      "rule": "Unlinking a first child makes its next sibling first.",
+      "killers": [
+        "std/ui:law:MirrorRejectsBadPatches"
+      ]
+    },
+    {
+      "name": "cp-list-from-start",
+      "origin": "wf10 CANVAS-PATHS",
+      "file": "std/ui/paint.ergo",
+      "from": "\tfor i in from..p.ops.Len() {\n",
+      "to": "\tfor i in 0..p.ops.Len() {\n",
+      "rule": "A canvas's list starts at its own first op, not at the enclosing canvas's.",
+      "killers": [
+        "std/ui:law:PaintListIsTheCanvasOwn"
+      ]
+    },
+    {
+      "name": "cp-path-end-unshifted",
+      "origin": "wf10 CANVAS-PATHS",
+      "file": "std/ui/paint.ergo",
+      "from": "\t\tlet end = p.ends[i] - segsFrom\n",
+      "to": "\t\tlet end = p.ends[i]\n",
+      "rule": "A canvas's paths are counted from its own first segment.",
+      "killers": [
+        "std/ui:law:PaintListIsTheCanvasOwn"
+      ]
+    },
+    {
+      "name": "cp-path-from-start",
+      "origin": "wf10 CANVAS-PATHS",
+      "file": "std/ui/paint.ergo",
+      "from": "\t\tat = end\n",
+      "to": "\t\tat = 0\n",
+      "rule": "Each painted path holds only its own segments.",
+      "killers": [
+        "std/ui:law:PaintMatchesList"
+      ]
+    },
+    {
+      "name": "cp-scratch-not-cut",
+      "origin": "wf10 CANVAS-PATHS",
+      "file": "std/ui/paint.ergo",
+      "from": "\tp.ops = p.ops[0:from]\n\tp.segs = p.segs[0:segsFrom]\n\tp.ends = p.ends[0:from]\n",
+      "to": "",
+      "rule": "A canvas written inside another's draw is not in the other's list: each canvas's list is what its own draw painted.",
+      "killers": [
+        "std/ui:law:PaintListIsTheCanvasOwn"
+      ]
+    },
+    {
       "name": "ui-len-counts-parked",
       "origin": "wf10 corpus H8a",
       "file": "std/ui/frame.ergo",
