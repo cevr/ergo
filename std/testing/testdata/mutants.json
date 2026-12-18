@@ -358,6 +358,42 @@
       "to": "\t\tcase Advance as a:\n\t\t\tlet _ = a.By",
       "rule": "AgreesTimed plays a drawn Advance on the stage: skipping st.Advance leaves the stage's timer unfired, so even an on-time stage diverges at the deadline.",
       "killers": ["std/testing:law:TimedModelSeesALateTimer"]
+    },
+    {
+      "name": "sc2-play-drops-last",
+      "origin": "wf10 SC2",
+      "file": "std/testing/stage.ergo",
+      "from": "\t\tout = out.Append(st.Show())\n\t}\n\tout\n}",
+      "to": "\t\tout = out.Append(st.Show())\n\t}\n\tif len(out) > 0 {\n\t\treturn out[0 : len(out)-1]\n\t}\n\tout\n}",
+      "rule": "testing.Play gives one show per step (actor law ActorStageAgreesWithFold).",
+      "killers": ["std/testing:law:FirstDivergenceIsShrunkAndReplays"]
+    },
+    {
+      "name": "world-writes-own-tree",
+      "origin": "wf10 TEST-AMBIENT",
+      "file": "std/testing/world.ergo",
+      "from": "fs.Writes: disk,",
+      "to": "fs.Writes: fstest.NewMemory(),",
+      "rule": "testing.World binds one fstest.Memory for fs.Files and fs.Writes: a write is read back (WorldSharesEachPair).",
+      "killers": ["std/testing:law:WorldSharesEachPair"]
+    },
+    {
+      "name": "world-scheduler-own-clock",
+      "origin": "wf10 TEST-AMBIENT",
+      "file": "std/testing/world.ergo",
+      "from": "Scheduler: clock,",
+      "to": "Scheduler: NewVirtualClock(0),",
+      "rule": "testing.World binds one VirtualClock for time.Clock and Scheduler: a Sleep moves Now by exactly d (WorldSharesEachPair).",
+      "killers": ["std/testing:law:WorldSharesEachPair"]
+    },
+    {
+      "name": "world-shared-tree",
+      "origin": "wf10 TEST-AMBIENT",
+      "file": "std/testing/world.ergo",
+      "from": "func World() core.Context[fs.Files | fs.Writes | time.Clock | time.Scheduler | rand.Random] {\n\tlet disk = fstest.NewMemory()\n",
+      "to": "let worldDisk = fstest.NewMemory()\n\nfunc World() core.Context[fs.Files | fs.Writes | time.Clock | time.Scheduler | rand.Random] {\n\tlet disk = worldDisk\n",
+      "rule": "Each testing.World() makes a new tree: nothing written under one World is in the next (WorldsAreFresh).",
+      "killers": ["std/testing:law:WorldsAreFresh"]
     }
   ]
 }
