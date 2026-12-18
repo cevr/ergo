@@ -2224,24 +2224,12 @@ func evaluateOneMutation(
 				Attempts:      attempts,
 			}
 		}
-		if killerSpec.Form == mutantKillerRejectFixture {
-			let v = mutantJudgeRejectFixture(lp.PkgDir, killerSpec.Program, scratchModuleDir, scratchFile, origSrc, mutatedSrc, environ)
-			if v.Kind == mutantFixtureInvalid {
-				restoreMutantScratchFile(scratchFile, origSrc)
-				return invalidMutantEval(item, origin, relFile, decl, gap, v.Why)
+		if killerSpec.Form == mutantKillerRejectFixture || killerSpec.Form == mutantKillerRefuteFixture {
+			let v = if killerSpec.Form == mutantKillerRejectFixture {
+				mutantJudgeRejectFixture(lp.PkgDir, killerSpec.Program, scratchModuleDir, scratchFile, origSrc, mutatedSrc, environ)
+			} else {
+				mutantJudgeRefuteFixture(lp.PkgDir, killerSpec.Program, killerSpec.Name, scratchModuleDir, scratchFile, origSrc, mutatedSrc, exe, bound)
 			}
-			attempts = attempts.Append(mutants.AttemptOutcome{
-				Killer:     killer,
-				Failed:     v.Kind == mutantFixtureKilled,
-				TimedOut:   v.Kind == mutantFixtureUnjudged,
-				Skipped:    false,
-				DurationMs: int64(0),
-				Why:        if v.Kind == mutantFixtureUnjudged { v.Why } else { "" },
-			})
-			continue
-		}
-		if killerSpec.Form == mutantKillerRefuteFixture {
-			let v = mutantJudgeRefuteFixture(lp.PkgDir, killerSpec.Program, killerSpec.Name, scratchModuleDir, scratchFile, origSrc, mutatedSrc, exe, bound)
 			if v.Kind == mutantFixtureInvalid {
 				restoreMutantScratchFile(scratchFile, origSrc)
 				return invalidMutantEval(item, origin, relFile, decl, gap, v.Why)
