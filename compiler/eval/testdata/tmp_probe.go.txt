@@ -1,0 +1,52 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"runtime"
+	"strings"
+	"time"
+)
+
+var probeStart = time.Now()
+
+func fmt_probe_undecided(pkg, name, reason string, others int) {
+	fmt.Fprintf(os.Stderr, "[PROBE_UNDECIDED t=%s] pkg=%q name=%q reason=%q others=%d\n",
+		time.Since(probeStart).Round(time.Millisecond), pkg, name, reason, others)
+}
+
+func fmt_probe_cand(pkg, name string) {
+	fmt.Fprintf(os.Stderr, "[PROBE_CAND t=%s] pkg=%q name=%q\n",
+		time.Since(probeStart).Round(time.Millisecond), pkg, name)
+}
+
+func probeRSS() string {
+	b, err := os.ReadFile("/proc/self/status")
+	if err != nil {
+		return "?"
+	}
+	var out []string
+	for _, line := range strings.Split(string(b), "\n") {
+		if strings.HasPrefix(line, "VmRSS:") || strings.HasPrefix(line, "VmHWM:") {
+			out = append(out, strings.TrimSpace(line))
+		}
+	}
+	return strings.Join(out, " ")
+}
+
+func init() {
+	go func() {
+		tick := time.NewTicker(15 * time.Second)
+		defer tick.Stop()
+		for range tick.C {
+			var ms runtime.MemStats
+			runtime.ReadMemStats(&ms)
+			fmt.Fprintf(os.Stderr, "[PROBE_TICK t=%s] %s HeapAlloc=%dMiB TotalAlloc=%dMiB GC=%d\n",
+				time.Since(probeStart).Round(time.Second), probeRSS(), ms.HeapAlloc>>20, ms.TotalAlloc>>20, ms.NumGC)
+			if time.Since(probeStart) > 240*time.Second {
+				fmt.Fprintf(os.Stderr, "[PROBE_TIMEOUT 240s]\n")
+				os.Exit(124)
+			}
+		}
+	}()
+}
