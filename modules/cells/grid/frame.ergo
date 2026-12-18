@@ -209,61 +209,57 @@ func FrameInto(out mut strings.Builder, old Grid, next Grid, depth term.Depth) i
 	f.Cells
 }
 
-// frameNextDiff returns the first column in from..nextRow.Len() where
-// nextRow and oldRow differ, or nextRow.Len() when the rest of the row is
-// unchanged. It takes no Depth so the inner cell scan needs no task-check
-// loop overhead, and compares Text and Pen fields inline without copying
-// cells or calling memequal for single-byte runes.
-func frameNextDiff(nextRow []Cell, oldRow []Cell, from int) int {
-	let cols = nextRow.Len()
-	if oldRow.Len() < cols {
-		return from
-	}
-	let mut col = from
-	for col < cols {
-		let a = nextRow[col].Text
-		let b = oldRow[col].Text
+// frameNextDiff returns the first index in from..end where nextCells and
+// oldCells differ, or end when the range is unchanged. It takes no Depth
+// so the inner cell scan needs no task-check loop overhead, and compares
+// Text and Pen fields inline without copying cells or calling memequal
+// for single-byte runes.
+func frameNextDiff(nextCells []Cell, oldCells []Cell, from int, end int) int {
+	let mut idx = from
+	for idx < end {
+		let a = nextCells[idx].Text
+		let b = oldCells[idx].Text
 		let n = a.Len()
 		if n != b.Len() {
-			return col
+			return idx
 		}
 		if n == 1 {
 			if a[0] != b[0] {
-				return col
+				return idx
 			}
 		} else if a != b {
-			return col
+			return idx
 		}
-		match nextRow[col].Pen.Style.Fg {
+		match nextCells[idx].Pen.Style.Fg {
 		case term.DefaultColor:
-			match oldRow[col].Pen.Style.Fg {
+			match oldCells[idx].Pen.Style.Fg {
 			case term.DefaultColor:
 			case _:
-				return col
+				return idx
 			}
 		case _:
-			if nextRow[col].Pen.Style.Fg != oldRow[col].Pen.Style.Fg {
-				return col
+			if nextCells[idx].Pen.Style.Fg != oldCells[idx].Pen.Style.Fg {
+				return idx
 			}
 		}
-		match nextRow[col].Pen.Style.Bg {
+		match nextCells[idx].Pen.Style.Bg {
 		case term.DefaultColor:
-			match oldRow[col].Pen.Style.Bg {
+			match oldCells[idx].Pen.Style.Bg {
 			case term.DefaultColor:
 			case _:
-				return col
+				return idx
 			}
 		case _:
-			if nextRow[col].Pen.Style.Bg != oldRow[col].Pen.Style.Bg {
-				return col
+			if nextCells[idx].Pen.Style.Bg != oldCells[idx].Pen.Style.Bg {
+				return idx
 			}
 		}
-		if nextRow[col].Pen.Style.Bold != oldRow[col].Pen.Style.Bold || nextRow[col].Pen.Style.Dim != oldRow[col].Pen.Style.Dim || nextRow[col].Pen.Style.Italic != oldRow[col].Pen.Style.Italic || nextRow[col].Pen.Style.Underline != oldRow[col].Pen.Style.Underline || nextRow[col].Pen.Style.Reverse != oldRow[col].Pen.Style.Reverse || nextRow[col].Pen.Style.Strike != oldRow[col].Pen.Style.Strike {
-			return col
+		if nextCells[idx].Pen.Style.Bold != oldCells[idx].Pen.Style.Bold || nextCells[idx].Pen.Style.Dim != oldCells[idx].Pen.Style.Dim || nextCells[idx].Pen.Style.Italic != oldCells[idx].Pen.Style.Italic || nextCells[idx].Pen.Style.Underline != oldCells[idx].Pen.Style.Underline || nextCells[idx].Pen.Style.Reverse != oldCells[idx].Pen.Style.Reverse || nextCells[idx].Pen.Style.Strike != oldCells[idx].Pen.Style.Strike {
+			return idx
 		}
-		col = col + 1
+		idx = idx + 1
 	}
-	cols
+	end
 }
 
 // FrameBytes writes FrameForDepth(old, next, depth) into out from index 0,
@@ -291,12 +287,12 @@ func FrameBytes(out mut []byte, old Grid, next Grid, depth term.Depth) (int, int
 		let mut rowOff = 0
 		for row in 0..rows {
 			let mut cursor = -1
-			let nextRow = nextCells[rowOff : rowOff+cols]
-			let oldRow = oldCells[rowOff : rowOff+cols]
-			let mut col = frameNextDiff(nextRow, oldRow, 0)
-			for col < cols {
-				let cell = nextRow[col]
+			let rowEnd = rowOff + cols
+			let mut idx = frameNextDiff(nextCells, oldCells, rowOff, rowEnd)
+			for idx < rowEnd {
+				let cell = nextCells[idx]
 				if cell.Text != "" {
+					let col = idx - rowOff
 					let w = if cell.Text.Len() == 1 && cell.Text[0] >= 32 && cell.Text[0] < 127 { 1 } else { text.Cells(cell.Text) }
 					if cursor != col {
 						pos = writeMoveAt(out, pos, col, row)
@@ -313,17 +309,16 @@ func FrameBytes(out mut []byte, old Grid, next Grid, depth term.Depth) (int, int
 					cells = cells + w
 					cursor = col + w
 				}
-				col = frameNextDiff(nextRow, oldRow, col+1)
+				idx = frameNextDiff(nextCells, oldCells, idx+1, rowEnd)
 			}
-			rowOff = rowOff + cols
+			rowOff = rowEnd
 		}
 	} else if total > 0 && nextCells.Len() >= total {
 		let mut rowOff = 0
 		for row in 0..rows {
 			let mut cursor = -1
-			let nextRow = nextCells[rowOff : rowOff+cols]
 			for col in 0..cols {
-				let cell = nextRow[col]
+				let cell = nextCells[rowOff+col]
 				if cell.Text == "" || cell == blank {
 					continue
 				}
