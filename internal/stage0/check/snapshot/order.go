@@ -32,15 +32,18 @@ import (
 // Keys whose ranks tie (at std, nodes the checker made from one origin)
 // stay in the map's order, so they must encode alike:
 // TestExportIsDeterministic exports with each run of tied keys reversed
-// and gets the same bytes.
+// and gets the same bytes, and TestStdExportIsTheSameInEveryOrder writes
+// each run in one order and then in the opposite one, both fixed by the
+// tied objects' addresses, and gets the same bytes.
 
 // rankDepth is how many pointers a rank follows to an object that has no
 // id yet.
 const rankDepth = 2
 
-// reverseTiesForTest makes entryOrder reverse each run of keys whose ranks
-// tie (TestExportIsDeterministic).
-var reverseTiesForTest bool
+// tiesForTest, set only by tests, reorders each run of entries whose ranks
+// tie, in place; entry is entryOrder's (TestExportIsDeterministic,
+// TestStdExportIsTheSameInEveryOrder).
+var tiesForTest func(run []int, entry func(i int) (key, value any))
 
 // entryOrder returns the indexes 0 to n-1 of a map's entries in rank order;
 // entry(i) returns pointers to key i and its value.
@@ -58,13 +61,15 @@ func (e *encoder) entryOrder(n int, entry func(i int) (key, value any)) []int {
 		ranks[i] = reflectread.Rank(reflectread.Rank(nil, k, rankDepth, e.known), v, rankDepth, e.known)
 	}
 	slices.SortFunc(order, func(a, b int) int { return bytes.Compare(ranks[a], ranks[b]) })
-	if reverseTiesForTest {
+	if tiesForTest != nil {
 		for lo := 0; lo < n; {
 			hi := lo + 1
 			for hi < n && bytes.Equal(ranks[order[lo]], ranks[order[hi]]) {
 				hi++
 			}
-			slices.Reverse(order[lo:hi])
+			if hi-lo > 1 {
+				tiesForTest(order[lo:hi], entry)
+			}
 			lo = hi
 		}
 	}

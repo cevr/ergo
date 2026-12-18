@@ -3,6 +3,7 @@ package snapshot
 import (
 	"bytes"
 	"crypto/sha256"
+	"reflect"
 	"runtime/debug"
 	"slices"
 	"strings"
@@ -245,9 +246,75 @@ func TestExportIsDeterministic(t *testing.T) {
 	check.ResetStdForTest()
 	second := export("the export of a second check")
 	same("two checks of std export different bytes", first, second)
-	reverseTiesForTest = true
-	defer func() { reverseTiesForTest = false }()
+	tiesForTest = func(run []int, _ func(int) (any, any)) { slices.Reverse(run) }
+	defer func() { tiesForTest = nil }()
 	same("an export with its tied map keys reversed differs", second, export("the export with ties reversed"))
+}
+
+// TestStdExportIsTheSameInEveryOrder checks Law ExportIsDeterministic
+// (order.go) against the order Go's map gives a run of tied entries, which
+// differs from run to run: std checked once exports the same bytes with
+// each run written in one fixed order and in the opposite one (both by
+// the addresses of the pointers the tied entries hold, which one process
+// keeps), so an entry order that rests on the map's order fails on every
+// run, not by chance (the std intern table of key shapes, whose entries
+// name each other below rankDepth). It kills cs-snap-ties-by-map-order.
+// An Ergo test cannot do it: it drives the Go encoder's map order.
+func TestStdExportIsTheSameInEveryOrder(t *testing.T) {
+	check.ResetStdForTest()
+	defer check.ResetStdForTest()
+	defer func() { tiesForTest = nil }()
+	export := func(dir int) []byte {
+		t.Helper()
+		tiesForTest = func(run []int, entry func(int) (any, any)) {
+			slices.SortFunc(run, func(a, b int) int {
+				return dir * slices.Compare(snapshotAddresses(entry, a), snapshotAddresses(entry, b))
+			})
+		}
+		data, err := ExportStd()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	up, down := export(1), export(-1)
+	if !bytes.Equal(up, down) {
+		at := 0
+		for at < min(len(up), len(down)) && up[at] == down[at] {
+			at++
+		}
+		t.Errorf("std exports %d bytes with tied map entries in one order and %d in the opposite one, first difference at byte %d", len(up), len(down), at)
+	}
+}
+
+// snapshotAddresses lists the addresses of the pointers, maps and
+// functions entry i holds outside the objects it points to: an order of
+// tied entries that one process keeps.
+func snapshotAddresses(entry func(int) (any, any), i int) []uintptr {
+	var out []uintptr
+	var walk func(v reflect.Value)
+	walk = func(v reflect.Value) {
+		switch v.Kind() {
+		case reflect.Pointer, reflect.Map, reflect.Func, reflect.Chan, reflect.UnsafePointer:
+			out = append(out, v.Pointer())
+		case reflect.Interface:
+			if !v.IsNil() {
+				walk(v.Elem())
+			}
+		case reflect.Struct:
+			for f := range v.NumField() {
+				walk(v.Field(f))
+			}
+		case reflect.Slice, reflect.Array:
+			for j := range v.Len() {
+				walk(v.Index(j))
+			}
+		}
+	}
+	k, v := entry(i)
+	walk(reflect.ValueOf(k).Elem())
+	walk(reflect.ValueOf(v).Elem())
+	return out
 }
 
 // TestStdSnapshotInstall guards the checked snapshot seam: after an
