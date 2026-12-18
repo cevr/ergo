@@ -452,7 +452,14 @@ func ExternSpecOf(t Tree, id dense.ID[Node]) ExternSpec {
 	let tok = t.tok[int(i)]
 	let a = t.a[int(i)]
 	let b = t.b[int(i)]
-	ExternSpec{Extern: int(tok), Go: int(a), Target: nid(t, b)}
+	ExternSpec{Extern: int(tok), Go: int(a), C: t.flags[int(i)] != uint8(0), Target: nid(t, b)}
+}
+
+// ExternIsC reports whether the KExternSpec row id is `extern c` rather
+// than `extern go`.
+func ExternIsC(t Tree, id dense.ID[Node]) bool {
+	let i = uint32(dense.Index(id))
+	t.flags[int(i)] != uint8(0)
 }
 
 // ImportDeclOf reads a row of kind KImportDecl.

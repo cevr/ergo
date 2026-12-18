@@ -585,9 +585,6 @@
     },
     {
       "origin": "wf10 selfhost S2f, kept in S1e",
-      "killers": [
-        "internal/stage0/syntax:TestDecodeAgreesWithView"
-      ],
       "name": "parse-next-past-eof",
       "file": "compiler/syntax/parse.ergo",
       "from": "\tif p.tk > EOF {\n",
@@ -809,6 +806,18 @@
       "rule": "A Calls plan is Calls(Of[S]()) over the derived type's one parameter; any other shape is S001 at derive with that text (patterns.md, Call derives 1).",
       "killers": [
         "compiler/syntax:CallsPlanShapeIsRefusedAtDerive"
+      ]
+    },
+    {
+      "name": "externc-bare-target-accepted",
+      "origin": "wf10 EXTERNC-SYNTAX-PARSES-THE-DECLARATION",
+      "file": "compiler/syntax/parse_decl.ergo",
+      "decl": "parseDeclExternC",
+      "from": "\tif lib == \"\" || sym == \"\" || !isIdentifier(lib) || !parseDeclExternCIdent(sym) {\n",
+      "to": "\tif false && lib == \"\" && sym == \"\" && !isIdentifier(lib) && !parseDeclExternCIdent(sym) {\n",
+      "rule": "An extern c func target is a link name, a dot and a C symbol: a bare name is S001 (docs/spec/interop.md, C interop: extern c).",
+      "killers": [
+        "compiler/syntax:ExternCRefusesTheGoOnlyForms"
       ]
     }
   ]
