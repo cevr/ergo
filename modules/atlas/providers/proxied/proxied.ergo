@@ -24,6 +24,28 @@ type Route { Endpoint string, Secret string }
 // ForwardPath is the endpoint's path a Proxied model sends to.
 func ForwardPath() string { "/atlas/v1/forward" }
 
+// WirePath is the path driver's provider answers a model request at, in
+// the provider's own wire: the one table Direct pins its requests to
+// (providers/direct OfficialPath reads it) and the home endpoint routes
+// its second surface by. A Meta driver has none: its CLI speaks the wire
+// of the provider it drives.
+func WirePath(driver adapter.DriverKind) option.Option[string] {
+	match driver {
+	case adapter.CodexDirect:
+		option.Some{"/backend-api/codex/responses"}
+	case adapter.OpenCodeConsoleDirect:
+		option.Some{"/inference/openai/v1/chat/completions"}
+	case adapter.OpenCodeGoDirect:
+		option.Some{"/inference/go/openai/v1/chat/completions"}
+	case adapter.AnthropicDirect:
+		option.Some{"/v1/messages"}
+	case adapter.AntigravityDirect:
+		option.Some{"/v1beta/models"}
+	case adapter.ClaudeMeta, adapter.CodexMeta, adapter.AntigravityMeta, adapter.GenericAcpMeta, adapter.PaneFallbackMeta:
+		option.None
+	}
+}
+
 // Forwarded is the body of one forwarded request: the model it names and
 // the parts of the request, each tool's input schema as its text.
 type Forwarded {

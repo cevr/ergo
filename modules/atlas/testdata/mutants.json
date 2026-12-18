@@ -1701,10 +1701,10 @@
     {
       "name": "atlas-provider-direct-conflates-opencode-go-and-console-paths",
       "origin": "ATLAS-PROVIDER-DIRECT",
-      "file": "modules/atlas/providers/direct/policy.ergo",
-      "decl": "OfficialPath",
-      "from": "\tcase adapter.OpenCodeGoDirect:\n\t\t\"/inference/go/openai/v1/chat/completions\"",
-      "to": "\tcase adapter.OpenCodeGoDirect:\n\t\t\"/inference/openai/v1/chat/completions\"",
+      "file": "modules/atlas/providers/proxied/proxied.ergo",
+      "decl": "WirePath",
+      "from": "\tcase adapter.OpenCodeGoDirect:\n\t\toption.Some{\"/inference/go/openai/v1/chat/completions\"}",
+      "to": "\tcase adapter.OpenCodeGoDirect:\n\t\toption.Some{\"/inference/openai/v1/chat/completions\"}",
       "rule": "OpenCode Go and OpenCode Console must retain distinct official subscription API paths.",
       "killers": [
         "modules/atlas/providers/direct:law:OpenCodeConsoleAndGoStayEndpointIsolated",
@@ -8113,6 +8113,40 @@
       "killers": [
         "modules/atlas/providers/proxied:law:llm.Model.StreamReturnsItsFold under proxiedOverAnEndpoint",
         "modules/atlas/providers/proxied:law:llm.Model.CallsAreWhole under proxiedOverAnEndpoint"
+      ]
+    },
+    {
+      "name": "atlas-pool-wire-admits-without-counting",
+      "origin": "ATLAS-POOL-ENDPOINT-ANSWERS-A-CLI-ON-THE-PROVIDER-WIRE",
+      "file": "modules/atlas/pool/endpoint.ergo",
+      "from": "\t\tif r.Path == p.Value {\n\t\t\treturn e.ServeWire(r)\n",
+      "to": "\t\tif r.Path == p.Value {\n\t\t\treturn http.Response{Status: 200, Header: []http.Field{}, Body: \"{}\"}\n",
+      "rule": "A provider-wire request to the home endpoint is admitted by the pool's placement and counted once: the surface never answers a request it did not place (environments.md section 7).",
+      "anchor": {
+        "tests": [
+          "modules/atlas/pool:law:EachRequestCountedByOnePool",
+          "modules/atlas/pool:law:ProviderWireRefusesAWrongToken"
+        ]
+      },
+      "killers": [
+        "modules/atlas/pool:law:EachRequestCountedByOnePool",
+        "modules/atlas/pool:law:ProviderWireRefusesAWrongToken"
+      ]
+    },
+    {
+      "name": "atlas-pool-wire-counts-a-refused-token",
+      "origin": "ATLAS-POOL-ENDPOINT-ANSWERS-A-CLI-ON-THE-PROVIDER-WIRE",
+      "file": "modules/atlas/pool/endpoint_wire.ergo",
+      "from": "\tif !e.endpointWireTokenOK(r) {\n",
+      "to": "\tif !e.endpointWireTokenOK(r) && false {\n",
+      "rule": "A provider-wire request whose bearer is not the endpoint's token is answered 401 and counted by no pool (environments.md section 7).",
+      "anchor": {
+        "tests": [
+          "modules/atlas/pool:law:ProviderWireRefusesAWrongToken"
+        ]
+      },
+      "killers": [
+        "modules/atlas/pool:law:ProviderWireRefusesAWrongToken"
       ]
     }
   ]
