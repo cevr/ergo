@@ -1756,6 +1756,16 @@
       "to": "\tif true {\n",
       "rule": "A killer of a std package runs with --std naming the staged scratch std, so the mutated package is the std every package imports and the nb2 runner finds std's names and native.externs there, not in the unmutated std above the scratch.",
       "killers": ["compiler/cmd/ergo:law:MutantExecCommandReadsAStagedStdAsStd"]
+    },
+    {
+      "name": "cmd-ergo-mutants-enclosing-ledger-climbs-above-module",
+      "origin": "ERGO-RUNNER-FINDS-THE-ENCLOSING-MODULE-LEDGER r1",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "mutantFindEnclosingLedger",
+      "from": "\t\tif hasMod && d == mod {\n\t\t\tbreak\n\t\t}\n",
+      "to": "\t\tif false && hasMod && d == mod {\n\t\t\tbreak\n\t\t}\n",
+      "rule": "The enclosing-ledger walk stops at the module root: a package with no ledger in its module reads no testdata/mutants.json above the module, as cmd/ergo findEnclosingLedger's moduleRoot stop does.",
+      "killers": ["compiler/cmd/ergo:law:MutantsPackageLedgerFindsEnclosingModuleLedger"]
     }
   ]
 }

@@ -183,6 +183,7 @@ type checkApplyIssue {
 type loadedMutantPackage {
 	PkgRel         string,
 	PkgDir         string,
+	LedgerPath     string,
 	HasLedger      bool,
 	Ledger         mutants.LedgerData,
 	Derived        []mutants.DerivedMutant,
@@ -997,6 +998,46 @@ law MutantsNonErgoRowsAreSkippedForTheGoRunner(seed int) {
 	listOk && runOk && applyOk && touchedOk
 }
 
+// mutantFindEnclosingLedger finds the ledger governing the package at dir:
+// dir's own testdata/mutants.json when it is a regular file, else the
+// nearest testdata/mutants.json walking up from dir to the module root
+// (the nearest ergo.mod), as cmd/ergo's findEnclosingLedger does. Empty
+// when the walk finds none.
+func mutantFindEnclosingLedger(dir string) string needs fs.Files {
+	let cleanDir = filepath.Clean(dir)
+	let mut mod = ""
+	let mut hasMod = false
+	let mut m = cleanDir
+	for true {
+		if mutantRegularFile(filepath.Join([]string{m, "ergo.mod"})) {
+			mod = m
+			hasMod = true
+			break
+		}
+		let parent = filepath.Dir(m)
+		if parent == m {
+			break
+		}
+		m = parent
+	}
+	let mut d = cleanDir
+	for true {
+		let p = filepath.Join([]string{d, "testdata", "mutants.json"})
+		if mutantRegularFile(p) {
+			return p
+		}
+		if hasMod && d == mod {
+			break
+		}
+		let parent = filepath.Dir(d)
+		if parent == d {
+			break
+		}
+		d = parent
+	}
+	""
+}
+
 func prepareMutantInputs(
 	store driver.PkgStore,
 	obStore testexec.ObligationStore,
@@ -1052,10 +1093,11 @@ func prepareMutantInputs(
 			})
 		}
 
-		let ledgerPath = filepath.Join([]string{pkgDir, "testdata", "mutants.json"})
+		let ownLedgerPath = filepath.Join([]string{pkgDir, "testdata", "mutants.json"})
+		let ledgerPath = mutantFindEnclosingLedger(pkgDir)
 		let mut hasLedger = false
 		let mut ledger = emptyLedger
-		if mutantRegularFile(ledgerPath) {
+		if ledgerPath != "" {
 			let lTxt = fs.Files.ReadFile(ledgerPath) catch {
 			case fs.NotFound:
 				""
@@ -1079,6 +1121,61 @@ func prepareMutantInputs(
 				}
 				ledger = try mergeSharedOrFail(ledgerPath, ledger, shared)
 				hasLedger = true
+				if filepath.Clean(ledgerPath) != filepath.Clean(ownLedgerPath) {
+					let cleanPkg = filepath.Clean(pkgDir)
+					let mut candidates = []string{}
+					if store.Root != "" {
+						candidates = candidates.Append(filepath.Clean(store.Root))
+					}
+					let mut m = cleanPkg
+					for true {
+						if mutantRegularFile(filepath.Join([]string{m, "ergo.mod"})) {
+							let mut haveMod = false
+							for c in candidates {
+								if c == m {
+									haveMod = true
+								}
+							}
+							if !haveMod {
+								candidates = candidates.Append(m)
+							}
+							break
+						}
+						let parent = filepath.Dir(m)
+						if parent == m {
+							break
+						}
+						m = parent
+					}
+					let ledgerRoot = filepath.Dir(filepath.Dir(ledgerPath))
+					let mut haveLedgerRoot = false
+					for c in candidates {
+						if c == ledgerRoot {
+							haveLedgerRoot = true
+						}
+					}
+					if !haveLedgerRoot {
+						candidates = candidates.Append(ledgerRoot)
+					}
+					let fallbackRoot = if candidates.Len() > 0 { candidates[0] } else { ledgerRoot }
+					let prefixBase = if strings.HasSuffix(cleanPkg, "/") { cleanPkg } else { cleanPkg + "/" }
+					let mut rows = []mutants.MutantRow{}
+					for r in ledger.Rows {
+						let mut absFile = filepath.Join([]string{fallbackRoot, r.File})
+						for c in candidates {
+							let candidate = filepath.Join([]string{c, r.File})
+							if mutantRegularFile(candidate) {
+								absFile = candidate
+								break
+							}
+						}
+						let cleanAbs = filepath.Clean(absFile)
+						if cleanAbs == cleanPkg || strings.HasPrefix(cleanAbs, prefixBase) {
+							rows = rows.Append(r)
+						}
+					}
+					ledger = mutants.LedgerData{About: ledger.About, Env: ledger.Env, Commands: ledger.Commands, Rows: rows}
+				}
 			}
 		}
 
@@ -1101,6 +1198,7 @@ func prepareMutantInputs(
 		loadedPkgs = loadedPkgs.Append(loadedMutantPackage{
 			PkgRel:         pkgRel,
 			PkgDir:         pkgDir,
+			LedgerPath:     ledgerPath,
 			HasLedger:      hasLedger,
 			Ledger:         ledger,
 			Derived:        derived,
@@ -1224,7 +1322,9 @@ func mutantCheckApply(root string, workDir string, pkgs []loadedMutantPackage, f
 	let skipProg = if useSkip { try testplan.CompileRegex("--skip", skip) } else { try testplan.CompileRegex("--skip", "") }
 	let mut issues = []checkApplyIssue{}
 	for lp in pkgs {
-		let ledgerRel = mutantsFileRel(root, workDir, filepath.Join([]string{lp.PkgDir, "testdata", "mutants.json"}))
+		let ownLedger = filepath.Join([]string{lp.PkgDir, "testdata", "mutants.json"})
+		let ledgerPath = if lp.LedgerPath != "" { lp.LedgerPath } else { ownLedger }
+		let ledgerRel = mutantsFileRel(root, workDir, ledgerPath)
 		for r in lp.Ledger.Rows {
 			if !mutantRowIsErgo(r) {
 				continue
@@ -2327,6 +2427,7 @@ law MutantExamplesKillerRunsTheRecordedCases(seed int) {
 		let lp = loadedMutantPackage{
 			PkgRel:         "examples/demo",
 			PkgDir:         "/ws/examples/demo",
+			LedgerPath:     "/ws/examples/demo/testdata/mutants.json",
 			HasLedger:      true,
 			Ledger:         mutants.LedgerData{About: "", Env: []string{}, Commands: []mutants.NamedCommand{}, Rows: []mutants.MutantRow{}},
 			Derived:        []mutants.DerivedMutant{},
@@ -2452,6 +2553,7 @@ law MutantKillerRunsInTheKillersPackage(seed int) {
 	let lp = loadedMutantPackage{
 		PkgRel:         "a",
 		PkgDir:         "/ws/a",
+		LedgerPath:     "/ws/a/testdata/mutants.json",
 		HasLedger:      true,
 		Ledger:         mutants.LedgerData{About: "", Env: []string{}, Commands: []mutants.NamedCommand{}, Rows: []mutants.MutantRow{}},
 		Derived:        []mutants.DerivedMutant{},
