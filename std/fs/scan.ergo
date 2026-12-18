@@ -510,6 +510,10 @@ func scanMakeModel() scanModel {
 	scanModel{nodes: nodes}
 }
 
+// scanModelFresh is the context the laws of Files, Entries and Scans run
+// scanModel under (types.md, Laws 10): the fixed tree of scanMakeModel.
+let scanModelFresh = context { Files: scanMakeModel(), Entries: scanMakeModel(), Scans: scanMakeModel() }
+
 type scanRefState {
 	paths       []string,
 	parents     []uint32,
