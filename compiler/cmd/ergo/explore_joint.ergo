@@ -1,0 +1,470 @@
+// ergo verify explore's joint shrink of drawn plans and their schedule
+// (CONCURRENT-PLANS-AND-SCHEDULE-SHRINK-AS-ONE; MBT-1216 G6): a failing
+// concurrent case is two things, the tape its per-task plans were drawn
+// from (testing.AgreesConcurrentModel) and the schedule that interleaved
+// them. Shrinking one with the other held fixed stops early: the tape
+// shrinker replays a candidate under the unminimized schedule, and the
+// minimizer works on the unshrunk plans. exploreJointShrink alternates the
+// two to a fixpoint: gen.Shrink with the failing schedule forced (a
+// candidate is kept only if it still fails under it), then the minimizer
+// (explorePctMinimize) on the shorter run, until a round changes neither.
+// Each round is bounded by gen's shrink budget and the minimizer's runs,
+// and the rounds by exploreJointRounds: counted, never timed. The law runs
+// on a model executor of the dfs search's interface (exploreDfsExec): a
+// counter whose increments are a read and a write, so two of them racing
+// lose an update and the history is not linearizable.
+
+import gen
+import rand
+import slices
+import strings
+import sync
+import testing
+
+// exploreJointRounds bounds the alternation: at most this many rounds of
+// one tape shrink and one schedule minimization.
+let exploreJointRounds = 8
+
+// exploreJointTasks and exploreJointActs are the model's plans: up to
+// exploreJointActs acts in each of exploreJointTasks tasks.
+let exploreJointTasks = 3
+let exploreJointActs = 2
+
+// exploreJointLost is the model's failure.
+let exploreJointLost = "the counter's history is not linearizable"
+
+// exploreJointCase is a joint shrink's case: the tape, the plans drawn
+// from it, the failing run of its schedule, and the rounds it took.
+type exploreJointCase { Tape gen.Tape, Plans [][]int, Run exploreDfsRun, Rounds int }
+
+// exploreJointModel runs drawn plans as tasks 0.0, 0.1, ...: an act 1 is
+// an increment, a read then a write of the counter (handle 1); an act 0 a
+// write of the task's own handle. A forced pick naming a task with no step
+// left is passed over: on a shorter run the act it picked is gone.
+type exploreJointModel { plans [][]int } implements exploreDfsExec
+
+func Run(x exploreJointModel, force []string) exploreDfsRun { x.exploreJointDrive(force, []exploreJointCut{}, false) }
+
+// exploreJointCut is a pick other than the cooperative one, as the model
+// keys it: the task the cooperative pick names, the steps it had taken (left, when keyed from its end), and the
+// task picked instead.
+type exploreJointCut { task int, at int, target int }
+
+// exploreJointDrive is a run of x: force's picks first (each one naming a
+// task with no step left passed over), cuts at the points they key, the
+// cooperative pick everywhere else (the task at the point, else the first
+// enabled one); it fails when the counter's history is not linearizable.
+func exploreJointDrive(x exploreJointModel, force []string, cuts []exploreJointCut, fromEnd bool) exploreDfsRun {
+	let n = x.plans.Len()
+	let lens = exploreJointLens(x.plans)
+	let mut pos = []int{}
+	for _ in 0..n {
+		pos = pos.Append(0)
+	}
+	let mut last = -1
+	let mut f = 0
+	let mut r = exploreDfsRun{Choices: []exploreDfsChoice{}, Picks: []int{}, Ended: []bool{}, Schedule: []string{}, Failed: false, Refused: false, Msg: "", Diverged: ""}
+	let mut going = true
+	for going {
+		let mut steps = []exploreDfsStep{}
+		let mut tasks = []int{}
+		let mut current = -1
+		for t in 0..n {
+			if pos[t] < lens[t] {
+				current = if t == last { steps.Len() } else { current }
+				steps = steps.Append(exploreJointStep(x.plans[t], t, pos[t]))
+				tasks = tasks.Append(t)
+			}
+		}
+		if steps.Len() == 0 {
+			going = false
+			continue
+		}
+		let mut k = if current >= 0 { current } else { 0 }
+		let t0 = tasks[k]
+		let at = if fromEnd { lens[t0] - pos[t0] } else { pos[t0] }
+		for c in cuts {
+			let j = slices.Index(tasks, c.target)
+			k = if c.task == t0 && c.at == at && j >= 0 { j } else { k }
+		}
+		for f < force.Len() && exploreJointPick(steps, force[f]) < 0 {
+			f = f + 1
+		}
+		if f < force.Len() {
+			k = exploreJointPick(steps, force[f])
+			f = f + 1
+		}
+		let t = tasks[k]
+		pos[t] = pos[t] + 1
+		r = exploreDfsRun{..r, Choices: r.Choices.Append(exploreDfsChoice{Enabled: steps, Current: current}), Picks: r.Picks.Append(k), Ended: r.Ended.Append(pos[t] == lens[t]), Schedule: r.Schedule.Append(steps[k].Task)}
+		last = if pos[t] < lens[t] { t } else { -1 }
+	}
+	let bad = !testing.Linearizable(0, exploreJointStory, exploreJointHistory(x.plans, r.Schedule))
+	exploreDfsRun{..r, Failed: bad, Msg: if bad { exploreJointLost } else { "" }}
+}
+
+// exploreJointPick is the index among steps of the task named, or -1.
+func exploreJointPick(steps []exploreDfsStep, task string) int {
+	for j, s in steps {
+		if s.Task == task {
+			return j
+		}
+	}
+	-1
+}
+
+// exploreJointLens is each plan's steps: two for an increment, one for a
+// private write.
+func exploreJointLens(plans [][]int) []int {
+	let mut out = []int{}
+	for p in plans {
+		let mut n = 0
+		for a in p {
+			n = n + (if a == 1 { 2 } else { 1 })
+		}
+		out = out.Append(n)
+	}
+	out
+}
+
+// exploreJointStep is task t's step at its position at in plan.
+func exploreJointStep(plan []int, t int, at int) exploreDfsStep {
+	let mut k = 0
+	for a in plan {
+		let w = if a == 1 { 2 } else { 1 }
+		if at < k+w {
+			if a != 1 {
+				return exploreDfsStep{Task: "0.\(t)", Kind: "write", Handle: t + 2}
+			}
+			return exploreDfsStep{Task: "0.\(t)", Kind: if at == k { "read" } else { "write" }, Handle: 1}
+		}
+		k = k + w
+	}
+	exploreDfsStep{Task: "0.\(t)", Kind: "end", Handle: 0}
+}
+
+// exploreJointStory is the counter's sequential story: an increment
+// returns the new count, a private write 0.
+func exploreJointStory(s int, a int) (int, int) { if a == 1 { (s + 1, s + 1) } else { (s, 0) } }
+
+// exploreJointHistory is the operations of plans run in schedule's order,
+// each with its call and return time, ordered by call.
+func exploreJointHistory(plans [][]int, schedule []string) []testing.HistoryOp[int, int] {
+	let n = plans.Len()
+	let mut act = []int{}
+	let mut read = []int{}
+	let mut open = []int{}
+	for _ in 0..n {
+		act = act.Append(0)
+		read = read.Append(0)
+		open = open.Append(-1)
+	}
+	let mut counter = 0
+	let mut clock = 0
+	let mut ops = []testing.HistoryOp[int, int]{}
+	for s in schedule {
+		let mut t = -1
+		for i in 0..n {
+			t = if s == "0.\(i)" { i } else { t }
+		}
+		if t < 0 || act[t] >= plans[t].Len() {
+			continue
+		}
+		clock = clock + 1
+		if plans[t][act[t]] != 1 {
+			ops = ops.Append(testing.HistoryOp[int, int]{Task: t, Act: 0, Result: 0, CallTime: clock, ReturnTime: clock, Completed: true})
+			act[t] = act[t] + 1
+		} else if open[t] < 0 {
+			read[t] = counter
+			open[t] = ops.Len()
+			ops = ops.Append(testing.HistoryOp[int, int]{Task: t, Act: 1, Result: 0, CallTime: clock, ReturnTime: 0, Completed: false})
+		} else {
+			counter = read[t] + 1
+			ops[open[t]] = testing.HistoryOp[int, int]{..ops[open[t]], Result: counter, ReturnTime: clock, Completed: true}
+			open[t] = -1
+			act[t] = act[t] + 1
+		}
+	}
+	ops
+}
+
+// exploreJointCuts is r's preemptions on x, keyed from each task's start
+// or from its end.
+func exploreJointCuts(x exploreJointModel, r exploreDfsRun, fromEnd bool) []exploreJointCut {
+	let n = x.plans.Len()
+	let lens = exploreJointLens(x.plans)
+	let mut pos = []int{}
+	for _ in 0..n {
+		pos = pos.Append(0)
+	}
+	let mut out = []exploreJointCut{}
+	for i, k in r.Picks {
+		let c = r.Choices[i]
+		let mut t = -1
+		let mut cur = -1
+		for j in 0..n {
+			t = if c.Enabled[k].Task == "0.\(j)" { j } else { t }
+			cur = if c.Enabled[explorePctCoop(c)].Task == "0.\(j)" { j } else { cur }
+		}
+		if cur >= 0 && k != explorePctCoop(c) {
+			out = out.Append(exploreJointCut{task: cur, at: if fromEnd { lens[cur] - pos[cur] } else { pos[cur] }, target: t})
+		}
+		pos[t] = pos[t] + 1
+	}
+	out
+}
+
+// exploreJointForced is prev, a failing run of x, forced on y, plans
+// drawn from a shrunk tape: its schedule token, else its preemptions
+// keyed from each task's start, else from its end (an act deleted before a
+// preemption shifts the one, an act deleted after it the other); the first
+// that fails as prev does, else the token's run.
+func exploreJointForced(y exploreJointModel, x exploreJointModel, prev exploreDfsRun) exploreDfsRun {
+	let a = y.Run(prev.Schedule)
+	if explorePctSame(a, prev) {
+		return a
+	}
+	let b = y.exploreJointDrive([]string{}, x.exploreJointCuts(prev, false), false)
+	if explorePctSame(b, prev) {
+		return b
+	}
+	let c = y.exploreJointDrive([]string{}, x.exploreJointCuts(prev, true), true)
+	if explorePctSame(c, prev) { c } else { a }
+}
+
+// exploreJointDraw draws the model's plans: each act one draw in its own
+// span (0 ends the task's plan, 1 is an increment, 2 a private write), so
+// the tape shrinker deletes an act whole, and a private write sorts after
+// an increment: the simplest racing plan is one increment.
+func exploreJointDraw() [][]int needs gen.Draws {
+	let mut plans = [][]int{}
+	for _ in 0..exploreJointTasks {
+		let mut plan = []int{}
+		let mut more = true
+		for more && plan.Len() < exploreJointActs {
+			gen.Draws.Begin("act")
+			let k = gen.IntIn(0, 2)
+			gen.Draws.End()
+			more = k > 0
+			if more {
+				plan = plan.Append(if k == 1 { 1 } else { 0 })
+			}
+		}
+		plans = plans.Append(plan)
+	}
+	plans
+}
+
+// exploreJointPlans is the plans tape draws and the tape the draw read.
+func exploreJointPlans(tape gen.Tape) ([][]int, gen.Tape) {
+	let got = sync.NewRef[[][]int]([][]int{})
+	let ran = gen.Replay(tape, func() bool fails gen.Rejected needs gen.Draws {
+		got.Set(exploreJointDraw())
+		true
+	})
+	(got.Get(), ran.Tape)
+}
+
+// exploreJointShrink is the failing run of tape's plans shrunk as one with
+// its tape: rounds of the tape shrunk with the run's schedule forced, then
+// the schedule minimized on the shorter run, until a round changes
+// neither (or exploreJointRounds).
+func exploreJointShrink(tape gen.Tape, failing exploreDfsRun) exploreJointCase {
+	let (plans0, t0) = exploreJointPlans(tape)
+	let mut c = exploreJointCase{Tape: t0, Plans: plans0, Run: failing, Rounds: 0}
+	if !failing.Failed || failing.Diverged != "" {
+		return c
+	}
+	let mut going = true
+	for going && c.Rounds < exploreJointRounds {
+		let x = exploreJointModel{plans: c.Plans}
+		let prev = c.Run
+		let (t, _) = gen.Shrink(gen.Defaults(), c.Tape, func() bool fails gen.Rejected needs gen.Draws {
+			let y = exploreJointModel{plans: exploreJointDraw()}
+			!explorePctSame(y.exploreJointForced(x, prev), prev)
+		})
+		let (plans, _) = exploreJointPlans(t)
+		let y = exploreJointModel{plans: plans}
+		let m = explorePctMinimize(y, y.exploreJointForced(x, prev))
+		going = t.Draws != c.Tape.Draws || !slices.Equal(m.Schedule, prev.Schedule)
+		c = exploreJointCase{Tape: t, Plans: plans, Run: m, Rounds: c.Rounds + 1}
+	}
+	c
+}
+
+// exploreJointReport is c as a paste-able test (testing.FormatConcurrentTest)
+// with one replay line naming the case by seed and its schedule by token.
+func exploreJointReport(c exploreJointCase, name string, seed uint64) string {
+	let f = testing.NotLinearizable[int, int]{Plans: c.Plans, History: exploreJointHistory(c.Plans, c.Run.Schedule)}
+	let show = func(a int) string { "\(a)" }
+	testing.FormatConcurrentTestWith(name, "int", "// tape: "+gen.ReplayText(c.Tape), "0, counterStory", "increment", f, "--seed \(seed)", exploreCmdToken(c.Run.Schedule), show, show)
+}
+
+// exploreJointTape draws a tape of the model from g: tasks 0.0 and 0.1
+// each hold an increment among their acts.
+func exploreJointTape(g mut rand.SplitMix64) gen.Tape {
+	let mut draws = []uint64{}
+	for t in 0..exploreJointTasks {
+		let n = if t < 2 { 1 + g.IntN(exploreJointActs) } else { g.IntN(exploreJointActs + 1) }
+		let inc = g.IntN(n + 1)
+		for k in 0..n {
+			draws = draws.Append(if t < 2 && k == inc%n { uint64(1) } else { uint64(1 + g.IntN(2)) })
+		}
+		if n < exploreJointActs {
+			draws = draws.Append(uint64(0))
+		}
+	}
+	gen.Tape{Size: 0, Draws: draws}
+}
+
+// exploreJointFailing is a failing schedule of plans: a random
+// interleaving drawn from g when it fails, else task 0.0 up to its first
+// increment's read, then all of 0.1 (which loses an update).
+func exploreJointFailing(g mut rand.SplitMix64, x exploreJointModel) exploreDfsRun {
+	let lens = exploreJointLens(x.plans)
+	let mut pos = []int{}
+	for _ in 0..lens.Len() {
+		pos = pos.Append(0)
+	}
+	let mut out = []string{}
+	let mut can = []int{0}
+	for can.Len() > 0 {
+		can = []int{}
+		for t, l in lens {
+			if pos[t] < l {
+				can = can.Append(t)
+			}
+		}
+		if can.Len() > 0 {
+			let t = can[g.IntN(can.Len())]
+			out = out.Append("0.\(t)")
+			pos[t] = pos[t] + 1
+		}
+	}
+	let r = x.Run(out)
+	if r.Failed {
+		return r
+	}
+	let mut race = []string{}
+	let mut k = 0
+	for a in x.plans[0] {
+		if a == 1 {
+			break
+		}
+		k = k + 1
+	}
+	for _ in 0..k+1 {
+		race = race.Append("0.0")
+	}
+	for _ in 0..lens[1] {
+		race = race.Append("0.1")
+	}
+	x.Run(race)
+}
+
+// exploreJointSmaller is whether a is a smaller pair than b: a tape no
+// larger in shortlex order, no more preemptions and no more picks, and one
+// of them less.
+func exploreJointSmaller(a exploreJointCase, b exploreJointCase) bool {
+	let (ta, tb) = (a.Tape.Draws, b.Tape.Draws)
+	let mut tape = if ta.Len() != tb.Len() { if ta.Len() < tb.Len() { -1 } else { 1 } } else { 0 }
+	for i in 0..ta.Len() {
+		if tape == 0 && ta[i] != tb[i] {
+			tape = if ta[i] < tb[i] { -1 } else { 1 }
+		}
+	}
+	let (pa, pb) = (explorePctPreempts(a.Run), explorePctPreempts(b.Run))
+	let (na, nb) = (a.Run.Picks.Len(), b.Run.Picks.Len())
+	tape <= 0 && pa <= pb && na <= nb && (tape < 0 || pa < pb || na < nb)
+}
+
+// exploreJointRefuted names the checks of PlansAndScheduleShrinkTogether
+// that fail for seed ("" when none does): a lost update of the counter
+// model, drawn from seed (plans of up to 6 acts in 3 tasks, a random failing
+// interleaving), shrinks as one to a case that still fails, has at most 2
+// tasks of one increment each, is a fixpoint (shrinking it again changes
+// nothing), and is no larger a pair than the tape shrinker alone or the
+// minimizer alone reaches; its report is a test with one replay line that
+// carries the seed and the schedule's token.
+func exploreJointRefuted(seed uint64) string {
+	let mut g = rand.SplitMix(seed)
+	let tape = exploreJointTape(&g)
+	let (plans, t0) = exploreJointPlans(tape)
+	let x = exploreJointModel{plans: plans}
+	let orig = exploreJointFailing(&g, x)
+	let j = exploreJointShrink(tape, orig)
+	let again = exploreJointShrink(j.Tape, j.Run)
+	let (ts, _) = gen.Shrink(gen.Defaults(), t0, func() bool fails gen.Rejected needs gen.Draws {
+		let y = exploreJointModel{plans: exploreJointDraw()}
+		!explorePctSame(y.exploreJointForced(x, orig), orig)
+	})
+	let (sp, _) = exploreJointPlans(ts)
+	let ys = exploreJointModel{plans: sp}
+	let shrunk = exploreJointCase{Tape: ts, Plans: sp, Run: ys.exploreJointForced(x, orig), Rounds: 1}
+	let minimized = exploreJointCase{Tape: t0, Plans: plans, Run: explorePctMinimize(x, orig), Rounds: 1}
+	let mut tasks = 0
+	let mut one = true
+	for p in j.Plans {
+		if p.Len() > 0 {
+			tasks = tasks + 1
+			one = one && slices.Equal(p, []int{1})
+		}
+	}
+	let text = j.exploreJointReport("Counter", seed)
+	let token = exploreCmdToken(j.Run.Schedule)
+	let replay = strings.Contains(text, "// replay: ergo test --run Counter --seed \(seed) --schedule '\(token)'") && strings.Contains(text, "test Counter {")
+	let checks = []bool{orig.Failed, explorePctSame(j.Run, orig), tasks <= 2 && one, again.Tape.Draws == j.Tape.Draws && slices.Equal(again.Run.Schedule, j.Run.Schedule), !exploreJointSmaller(shrunk, j), !exploreJointSmaller(minimized, j), replay}
+	let names = []string{"no failing run", "fails otherwise", "more than two tasks of one increment", "no fixpoint", "the tape shrinker alone is smaller", "the minimizer alone is smaller", "no one replay line"}
+	let mut out = []string{}
+	for i, ok in checks {
+		if !ok {
+			out = out.Append(names[i])
+		}
+	}
+	strings.Join(out, ", ")
+}
+
+// PlansAndScheduleShrinkTogether: a lost update drawn from seed (plans of
+// up to 6 acts in 3 tasks and a failing interleaving) shrinks as one, tape
+// and schedule, to a fixpoint that still fails, has at most 2 tasks of one
+// increment each, is no larger a pair than either shrinker alone reaches,
+// and prints one replay line with the seed and the schedule's token.
+law PlansAndScheduleShrinkTogether(seed uint64) {
+	exploreJointRefuted(seed) == ""
+}
+test JointDebugTmp {
+	let mut out = ""
+	for s in 0..16 {
+		let r = exploreJointRefuted(uint64(s))
+		if r != "" {
+			let mut g = rand.SplitMix(uint64(s))
+			let tape = exploreJointTape(&g)
+			let (plans, t0) = exploreJointPlans(tape)
+			let x = exploreJointModel{plans: plans}
+			let orig = exploreJointFailing(&g, x)
+			let j = exploreJointShrink(tape, orig)
+			let m = explorePctMinimize(x, orig)
+			out = out + "|seed \(s): \(r): plans \(jdP(plans)) t0 \(jdT(t0.Draws)) orig \(strings.Join(orig.Schedule, ",")) -> j \(jdP(j.Plans)) \(jdT(j.Tape.Draws)) \(strings.Join(j.Run.Schedule, ",")) p\(explorePctPreempts(j.Run)) min \(strings.Join(m.Schedule, ",")) p\(explorePctPreempts(m))"
+		}
+	}
+	assert out == ""
+}
+func jdT(xs []uint64) string {
+	let mut o = []string{}
+	for x in xs {
+		o = o.Append("\(x)")
+	}
+	strings.Join(o, " ")
+}
+
+func jdP(ps [][]int) string {
+	let mut o = []string{}
+	for p in ps {
+		let mut q = []string{}
+		for a in p {
+			q = q.Append("\(a)")
+		}
+		o = o.Append("[" + strings.Join(q, " ") + "]")
+	}
+	strings.Join(o, "")
+}
