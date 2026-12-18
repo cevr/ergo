@@ -722,8 +722,13 @@ law StartBodiesAgreeWithGo(k int) {
 		}
 		try hostStart(name, args, base, dir, stdin, 0s, sinks[0], bad, false, sinks[1], bad, false)
 	})
+	if viaBody != viaGo {
+		hostrunDbg("DBG START k=\(k)\nBODY: \(viaBody)\nGO:   \(viaGo)\n")
+	}
 	viaBody == viaGo
 }
+
+extern go github.com/cevr/ergo/runtime/v1.IOEprint func hostrunDbg(text string)
 
 // startText is f's answer as text: its failure, or the started program's
 // chunks to their end and its status.
@@ -764,7 +769,11 @@ law RunningBodiesAgreeWithGo(k int) {
 	let base = Map[string, string]{"PATH": "/usr/bin:/bin"}
 	let cat = func() Running fails NotFound | Denied | Failed { try hostStartInteractive("cat", []string{}, base, "", "", 0s, 3, "", false, 1, "", false) }
 	let viaBody = runningText(text, n, cat, true)
-	viaBody == runningText(text, n, cat, false)
+	let viaGo = runningText(text, n, cat, false)
+	if viaBody != viaGo {
+		hostrunDbg("DBG RUNNING k=\(k)\nBODY: \(viaBody)\nGO:   \(viaGo)\n")
+	}
+	viaBody == viaGo
 }
 
 // runningText is an interactive cat's transcript: text written and the
