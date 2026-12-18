@@ -54,7 +54,7 @@ func Captures(files []bind.File, u bind.Uses, ps bind.Parents, s store.Store, ca
 				}
 			case syntax.Field as fd:
 				match dense.Unpack(fd.Type) {
-				case option.Some{Value: t}:
+				case option.Some{t}:
 					if fd.Mut < 0 && syntax.KindOf(p.Tree, t) != syntax.KStarExpr {
 						continue
 					}
@@ -69,7 +69,7 @@ func Captures(files []bind.File, u bind.Uses, ps bind.Parents, s store.Store, ca
 					let fr = w.capturesFrameOf(n)
 					for use in usesOf(w.cf, n) {
 						match w.capturesEscFrom(use, fr) {
-						case option.Some{Value: _}:
+						case option.Some{_}:
 							let name = syntax.NodeText(p, use)
 							let at = syntax.NodePos(p, use)
 							out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, use) - at, Code: CodeType, Message: "\(name) is a borrow (mut T), and this function literal or block may outlive the call that lent it or run on another task; an escaping frame never captures a borrow: copy what it needs into a let before it (types.md, Borrows 1)"})
@@ -127,7 +127,7 @@ func capturesOwnOperands(s store.Store, calls []expr.CallTo) Map[int, []bool] {
 func capturesOwnOperand(w capturesWalk, call dense.ID[syntax.Node], child dense.ID[syntax.Node]) bool {
 	let c = w.cf.c
 	let marks = match w.own.Get(dense.Index(bind.PNodeOf(c.ps, c.f, call))) {
-	case option.Some{Value: l}:
+	case option.Some{l}:
 		l
 	case option.None:
 		return false
@@ -154,7 +154,7 @@ func capturesOwnBlock(w capturesWalk, x dense.ID[syntax.Node]) bool {
 		return false
 	}
 	match upNode(w.cf.c, x) {
-	case option.Some{Value: up}:
+	case option.Some{up}:
 		syntax.KindOf(w.cf.c.p.Tree, up) == syntax.KCallExpr && w.capturesOwnOperand(up, x)
 	case option.None:
 		false
@@ -180,9 +180,9 @@ test BorrowCaptureRefused {
 
 func inParams(c overlapCtx, field dense.ID[syntax.Node]) bool {
 	match upNode(c, field) {
-	case option.Some{Value: l}:
+	case option.Some{l}:
 		match upNode(c, l) {
-		case option.Some{Value: ft}:
+		case option.Some{ft}:
 			match syntax.ViewOf(c.p.Tree, ft) {
 			case syntax.FuncType as t:
 				t.Params == l
@@ -199,7 +199,7 @@ func inParams(c overlapCtx, field dense.ID[syntax.Node]) bool {
 
 func usesOf(cf capFile, n dense.ID[syntax.Node]) []dense.ID[syntax.Node] {
 	match cf.uses.Get(dense.Index(bind.PNodeOf(cf.c.ps, cf.c.f, n))) {
-	case option.Some{Value: l}:
+	case option.Some{l}:
 		l
 	case option.None:
 		[]dense.ID[syntax.Node]{}
@@ -208,9 +208,9 @@ func usesOf(cf capFile, n dense.ID[syntax.Node]) []dense.ID[syntax.Node] {
 
 func upNode(c overlapCtx, x dense.ID[syntax.Node]) option.Option[dense.ID[syntax.Node]] {
 	match parentNode(c, bind.PNodeOf(c.ps, c.f, x)) {
-	case option.Some{Value: up}:
+	case option.Some{up}:
 		let (_, ux) = nodeOf(c, up)
-		option.Some{Value: ux}
+		option.Some{ux}
 	case option.None:
 		option.None
 	}
@@ -220,9 +220,9 @@ func upSkip(c overlapCtx, x dense.ID[syntax.Node]) (option.Option[dense.ID[synta
 	let mut child = x
 	for {
 		match upNode(c, child) {
-		case option.Some{Value: up}:
+		case option.Some{up}:
 			if syntax.KindOf(c.p.Tree, up) != syntax.KParenExpr {
-				return (option.Some{Value: up}, child)
+				return (option.Some{up}, child)
 			}
 			child = up
 		case option.None:
@@ -237,9 +237,9 @@ func frameOf(c overlapCtx, x dense.ID[syntax.Node]) option.Option[dense.ID[synta
 	let mut cur = x
 	for {
 		match upNode(c, cur) {
-		case option.Some{Value: up}:
+		case option.Some{up}:
 			if isFrameKind(syntax.KindOf(c.p.Tree, up)) {
-				return option.Some{Value: up}
+				return option.Some{up}
 			}
 			cur = up
 		case option.None:
@@ -254,9 +254,9 @@ func capturesFrameOf(w capturesWalk, x dense.ID[syntax.Node]) option.Option[dens
 	let mut cur = x
 	for {
 		match upNode(w.cf.c, cur) {
-		case option.Some{Value: up}:
+		case option.Some{up}:
 			if isFrameKind(syntax.KindOf(w.cf.c.p.Tree, up)) || w.capturesOwnBlock(up) {
-				return option.Some{Value: up}
+				return option.Some{up}
 			}
 			cur = up
 		case option.None:
@@ -265,16 +265,11 @@ func capturesFrameOf(w capturesWalk, x dense.ID[syntax.Node]) option.Option[dens
 	}
 }
 
-// escFrom is the outermost escaping frame between use and its local's
-// frame fr, an operand of every call a non-escaping frame.
-func escFrom(cf capFile, use dense.ID[syntax.Node], fr option.Option[dense.ID[syntax.Node]]) option.Option[dense.ID[syntax.Node]] {
-	let w = capturesWalk{cf: cf, own: Map[int, []bool]{}}
-	w.capturesEscFrom(use, fr)
-}
-
+// capturesEscFrom is the outermost escaping frame between use and its
+// local's frame fr.
 func capturesEscFrom(w capturesWalk, use dense.ID[syntax.Node], fr option.Option[dense.ID[syntax.Node]]) option.Option[dense.ID[syntax.Node]] {
 	let stop = match fr {
-	case option.Some{Value: n}:
+	case option.Some{n}:
 		n
 	case option.None:
 		return option.None
@@ -283,9 +278,9 @@ func capturesEscFrom(w capturesWalk, use dense.ID[syntax.Node], fr option.Option
 	let mut cur = use
 	for {
 		match upNode(w.cf.c, cur) {
-		case option.Some{Value: up}:
+		case option.Some{up}:
 			if up == stop {
-				return if found == stop { option.None } else { option.Some{Value: found} }
+				return if found == stop { option.None } else { option.Some{found} }
 			}
 			if (syntax.KindOf(w.cf.c.p.Tree, up) == syntax.KFuncLit && w.capturesLitEscapes(up)) || w.capturesOwnBlock(up) {
 				found = up
@@ -307,7 +302,7 @@ test CallOperandLiteralStaysLocal {
 func capturesLitEscapes(w capturesWalk, lit dense.ID[syntax.Node]) bool {
 	let (par, child) = upSkip(w.cf.c, lit)
 	match par {
-	case option.Some{Value: up}:
+	case option.Some{up}:
 		if syntax.KindOf(w.cf.c.p.Tree, up) == syntax.KCallExpr { w.capturesOwnOperand(up, child) } else { !w.capturesLocalFrame(lit) }
 	case option.None:
 		true
@@ -317,7 +312,7 @@ func capturesLitEscapes(w capturesWalk, lit dense.ID[syntax.Node]) bool {
 func litName(c overlapCtx, lit dense.ID[syntax.Node]) option.Option[dense.ID[syntax.Node]] {
 	let (par, child) = upSkip(c, lit)
 	let sx = match par {
-	case option.Some{Value: n}:
+	case option.Some{n}:
 		n
 	case option.None:
 		return option.None
@@ -328,13 +323,13 @@ func litName(c overlapCtx, lit dense.ID[syntax.Node]) option.Option[dense.ID[syn
 			return option.None
 		}
 		match upNode(c, sx) {
-		case option.Some{Value: dx}:
+		case option.Some{dx}:
 			match syntax.ViewOf(c.p.Tree, dx) {
 			case syntax.VarDecl as vd:
 				if vd.Mut >= 0 {
 					return option.None
 				}
-				option.Some{Value: syntax.Item(c.p.Tree, sp.Names, 0)}
+				option.Some{syntax.Item(c.p.Tree, sp.Names, 0)}
 			case _:
 				option.None
 			}
@@ -355,7 +350,7 @@ test LocalFrameWritesInPlace {
 
 func capturesLocalFrame(w capturesWalk, lit dense.ID[syntax.Node]) bool {
 	let n = match litName(w.cf.c, lit) {
-	case option.Some{Value: x}:
+	case option.Some{x}:
 		x
 	case option.None:
 		return false
@@ -371,7 +366,7 @@ func capturesLocalFrame(w capturesWalk, lit dense.ID[syntax.Node]) bool {
 
 func capSome(o option.Option[dense.ID[syntax.Node]]) bool {
 	match o {
-	case option.Some{Value: _}:
+	case option.Some{_}:
 		true
 	case option.None:
 		false
@@ -381,7 +376,7 @@ func capSome(o option.Option[dense.ID[syntax.Node]]) bool {
 func runsHere(c overlapCtx, use dense.ID[syntax.Node]) bool {
 	let (par, _) = upSkip(c, use)
 	match par {
-	case option.Some{Value: up}:
+	case option.Some{up}:
 		let k = syntax.KindOf(c.p.Tree, up)
 		k == syntax.KCallExpr || k == syntax.KVarSpec || k == syntax.KAssignStmt || k == syntax.KInterpolatedString
 	case option.None:
@@ -418,7 +413,7 @@ func isWrite(c overlapCtx, id dense.ID[syntax.Node]) bool {
 	let mut child = id
 	for {
 		let up = match upNode(c, child) {
-		case option.Some{Value: n}:
+		case option.Some{n}:
 			n
 		case option.None:
 			return false
@@ -442,7 +437,7 @@ func isWrite(c overlapCtx, id dense.ID[syntax.Node]) bool {
 			return a.Lhs == child
 		case syntax.TupleExpr:
 			match upNode(c, up) {
-			case option.Some{Value: g}:
+			case option.Some{g}:
 				match syntax.ViewOf(c.p.Tree, g) {
 				case syntax.AssignStmt as a:
 					return a.Lhs == up
@@ -463,7 +458,7 @@ func capturesRegionsOf(w capturesWalk, x dense.ID[syntax.Node]) []dense.ID[synta
 	let mut cur = x
 	for {
 		match upNode(w.cf.c, cur) {
-		case option.Some{Value: up}:
+		case option.Some{up}:
 			let k = syntax.KindOf(w.cf.c.p.Tree, up)
 			if isFrameKind(k) || k == syntax.KForStmt || k == syntax.KRangeStmt || w.capturesOwnBlock(up) {
 				inner = inner.Append(up)
@@ -514,7 +509,7 @@ func capturesMut(w capturesWalk, n dense.ID[syntax.Node], out []Diag) []Diag {
 	let name = syntax.NodeText(c.p, n)
 	for ce in evs {
 		let e = match ce.esc {
-		case option.Some{Value: x}:
+		case option.Some{x}:
 			x
 		case option.None:
 			continue
@@ -564,7 +559,7 @@ func capturesFollows(w capturesWalk, ev capEvent, e dense.ID[syntax.Node], befor
 		let r = ev.regions[k]
 		if syntax.KindOf(c.p.Tree, r) == syntax.KFuncLit && w.capturesLocalFrame(r) {
 			match litName(c, r) {
-			case option.Some{Value: n}:
+			case option.Some{n}:
 				let fr = w.capturesFrameOf(n)
 				for u in usesOf(w.cf, n) {
 					if w.capturesFollows(w.capturesEventOf(u, fr), e, before, depth) {
@@ -590,7 +585,7 @@ func commonPrefix(a []dense.ID[syntax.Node], b []dense.ID[syntax.Node]) int {
 
 func optIs(o dense.Opt[syntax.Node], x dense.ID[syntax.Node]) bool {
 	match dense.Unpack(o) {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		v == x
 	case option.None:
 		false
