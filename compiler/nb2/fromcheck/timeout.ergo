@@ -233,7 +233,7 @@ let alarmLawStd = []string{
 	"/std/prelude.ergo", "extern go github.com/cevr/ergo/runtime/v1.AlarmClock type AlarmClock {\n\truntimeOnly(),\n}\n\ntype Scheduler {\n\tSleep(d duration),\n\tAlarms() AlarmClock,\n}\n\nextern go github.com/cevr/ergo/runtime/v1.Task type Task[T own, E] {\n\truntimeOnly(),\n\town Wait() T fails E,\n}\n",
 	"/std/time/time.ergo", "// ergo:alias Scheduler\ntype Scheduler {}\n\n// ergo:alias AlarmClock\ntype AlarmClock {}\n\nextern go github.com/cevr/ergo/runtime/v1.Timeline type timeline {\n\truntimeOnly(),\n\tAlarms() AlarmClock,\n\tWait(d duration),\n\tAdvance(d duration),\n}\n\nextern go github.com/cevr/ergo/runtime/v1.NewTimeline func newTimeline(sec int64, nsec int64) timeline\n\ntype Manual { tl timeline } implements Scheduler\n\nfunc NewManual(sec int64) Manual { Manual{tl: newTimeline(sec, int64(0))} }\n\nfunc Sleep(m Manual, d duration) { m.tl.Wait(d) }\n\nfunc Alarms(m Manual) AlarmClock { m.tl.Alarms() }\n\nfunc Advance(m Manual, d duration) { m.tl.Advance(d) }\n",
 	"/std/queue/queue.ergo", "extern go github.com/cevr/ergo/runtime/v1.Closed type Closed {}\n\nextern go github.com/cevr/ergo/runtime/v1.Queue type Queue[T own] {\n\truntimeOnly(),\n\tPush(v own T) fails Closed,\n\tPop() T fails Closed,\n}\n\nextern go github.com/cevr/ergo/runtime/v1.New func New[T own](cap int) Queue[T]\n",
-	"/std/task/task.ergo", "import time\n\nextern go github.com/cevr/ergo/runtime/v1.Go func Go[T own, E, R](body own func() T fails E needs R) Task[T, E] needs R\n\nextern go github.com/cevr/ergo/runtime/v1.TaskAlarm type Alarm {\n\truntimeOnly(),\n\tCancel() bool,\n}\n\nextern go github.com/cevr/ergo/runtime/v1.TaskStopAfter func StopAfter[T own, E](t Task[T, E], d duration) Alarm needs time.Scheduler\n\nfunc alarmsOf(s time.Scheduler) AlarmClock { s.Alarms() }\n",
+	"/std/task/task.ergo", "import time\n\nextern go github.com/cevr/ergo/runtime/v1.Go func Go[T own, E, R](body own func() T fails E needs R) Task[T, E] needs R\n\nextern go github.com/cevr/ergo/runtime/v1.TaskAlarm type Alarm {\n\truntimeOnly(),\n\tCancel() bool,\n}\n\nextern go github.com/cevr/ergo/runtime/v1.TaskStopAfter func StopAfter[T own, E](t Task[T, E], d duration) Alarm needs time.Scheduler\n\nfunc alarmsOf(s time.Scheduler) AlarmClock { s.Alarms() }\n\nextern go github.com/cevr/ergo/runtime/v1.TaskExit func exitOf[T own, E](t Task[T, E]) int fails E\n\nextern go github.com/cevr/ergo/runtime/v1.TaskReason func exitReason[T own, E](t own Task[T, E]) string\n\nextern go github.com/cevr/ergo/runtime/v1.TaskValue func exitValue[T own, E](t own Task[T, E]) T\n\nfunc ExitInt[E](t own Task[int, E]) int fails E {\n\tlet k = exitOf(t)\n\tif k == 0 {\n\t\treturn exitValue(t)\n\t}\n\tlet _ = exitReason(t)\n\t-k\n}\n",
 	"/m/ergo.mod", "module m\n",
 }
 
@@ -247,7 +247,11 @@ let alarmLawMain = "import queue\nimport task\nimport time\n\nfunc parked(q queu
 
 // alarmLawProg is alarmLawMain lowered over alarmLawStd, or the reason it
 // is not.
-func alarmLawProg() (option.Option[mir.Program], string) {
+func alarmLawProg() (option.Option[mir.Program], string) { timeoutAlarmProg(alarmLawMain) }
+
+// timeoutAlarmProg is the program main lowered over alarmLawStd, or the
+// reason it is not.
+func timeoutAlarmProg(main string) (option.Option[mir.Program], string) {
 	let mem = fstest.NewMemory()
 	for d in []string{"/std/time", "/std/queue", "/std/task", "/m"} {
 		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return (option.None, "mkdir") }
@@ -255,7 +259,7 @@ func alarmLawProg() (option.Option[mir.Program], string) {
 	for i in 0..alarmLawStd.Len()/2 {
 		mem.WriteFile(alarmLawStd[2*i], alarmLawStd[2*i+1]) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write") }
 	}
-	mem.WriteFile("/m/p.ergo", alarmLawMain) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write") }
+	mem.WriteFile("/m/p.ergo", main) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write") }
 	let rows = Rows(alarmLawRows) catch {
 	case Refused as rf:
 		return (option.None, rf.Why)
@@ -287,8 +291,8 @@ func alarmLawRun(prog mir.Program, k int, d int) interp.Result {
 // untouched by each. A fire on a task that ended (one whose block
 // returned before the alarm's instant) stops nothing (the alarm acts
 // after every other event of its instant), and t gives its value; a fire
-// on a task still parked is the interim-limit defect, never a value
-// where Go gives Stopped. Over a bool (a d of 2ns or about an hour),
+// on a task still parked stops it at Advance, so its Wait raises the
+// stop in Main (a defect here), never a value. Over a bool (a d of 2ns or about an hour),
 // so the program is lowered twice, not once per drawn case.
 law TaskAlarmCancelsAndFiresAfterSettled(long bool) {
 	let d = if long { 3600000000007 } else { 2 }
@@ -313,5 +317,55 @@ law TaskAlarmCancelsAndFiresAfterSettled(long bool) {
 	assert parkedEarly.Kind == interp.RValue
 	assert parkedEarly.V.N == 1005
 	let parkedFired = alarmLawRun(prog, 4, d)
-	parkedFired.Kind == interp.RDefect && strings.Contains(parkedFired.Msg, "StopAfter alarm fired on a running task")
+	parkedFired.Kind == interp.RDefect
+}
+
+// timeoutEagerMain is Main(d, adv, order) over a time.Manual: a task
+// parks on a queue Pop (its body then pushes an ack and gives what it
+// popped) and two StopAfter(t, d ns) alarms are armed on it, due at one
+// instant; then, by order, Advance(adv) and Push(5) (0), Push(5) and
+// Advance(adv) (1), or Push(5), the ack's Pop (the task has ended) and
+// Advance(adv) (2). It gives each Cancel as a digit and t's exit
+// (task.ExitInt: its value, or -3 for Stopped).
+let timeoutEagerMain = "import queue\nimport task\nimport time\n\nfunc body(q queue.Queue[int], ack queue.Queue[int]) int {\n\tlet v = q.Pop() catch {\n\tcase queue.Closed:\n\t\t-1\n\t}\n\tack.Push(1) catch {\n\tcase queue.Closed:\n\t}\n\tv\n}\n\nfunc digit(b bool) int { if b { 1 } else { 0 } }\n\nfunc Main(d int, adv int, order int) int {\n\tlet m = time.NewManual(0)\n\twith context { time.Scheduler: m } {\n\t\tlet q = queue.New[int](1)\n\t\tlet ack = queue.New[int](1)\n\t\tlet t = task.Go() { body(q, ack) }\n\t\tlet a = task.StopAfter(t, duration(int64(d)))\n\t\tlet b = task.StopAfter(t, duration(int64(d)))\n\t\tif order == 0 {\n\t\t\tm.Advance(duration(int64(adv)))\n\t\t}\n\t\tq.Push(5) catch {\n\t\tcase queue.Closed:\n\t\t}\n\t\tif order == 2 {\n\t\t\tlet _ = ack.Pop() catch {\n\t\t\tcase queue.Closed:\n\t\t\t\t-1\n\t\t\t}\n\t\t}\n\t\tif order != 0 {\n\t\t\tm.Advance(duration(int64(adv)))\n\t\t}\n\t\tlet x = task.ExitInt(t)\n\t\tlet ca = a.Cancel()\n\t\tlet cb = b.Cancel()\n\t\tdigit(ca)*1000 + digit(cb)*100 + x\n\t}\n}\n"
+
+// timeoutEagerWant is what Go's runtime/v1 gives timeoutEagerMain: the
+// alarms come due once adv reaches d. Advanced past d while the task is
+// parked, they stop it (Stopped, -3); pushed first, the task runs to its
+// end before the alarms act (AfterSettled), so it gives 5. A Cancel is
+// true only while its alarm is not yet due.
+func timeoutEagerWant(d int, adv int, order int) int {
+	let fired = d <= adv
+	let cancels = if fired { 0 } else { 1100 }
+	cancels + (if order == 0 && fired { -3 } else { 5 })
+}
+
+// TaskAlarmStopsAParkedTaskAtAdvance: a StopAfter alarm fires when the
+// timeline's Advance passes it (ergo_task_alarm_settle, taskAlarmSettle),
+// not only when Cancel reads it: over drawn delays and a drawn order of
+// Advance, Push and the task's own end, the interpreter gives Go's exit
+// (timeoutEagerWant): Stopped when the alarm came due while the task was
+// parked, its value when the task ended first or was woken first, and
+// both alarms of one instant fire. Its native twin is emit's
+// TaskAlarmStopsAParkedTaskAtAdvanceNatively.
+//
+// Kills mutant 'fromcheck-task-alarm-settle-skipped-at-advance' (the
+// interpreter's Advance fires no alarm: the parked task is woken by the
+// Push and gives 5 where Go gives Stopped).
+law TaskAlarmStopsAParkedTaskAtAdvance(d uint8, adv uint8, order uint8) {
+	let dd = 1 + int(d%6)
+	let aa = int(adv % 8)
+	let oo = int(order % 3)
+	let (mp, err) = timeoutAlarmProg(timeoutEagerMain)
+	assert err == ""
+	let prog = match mp {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let mut m = interp.New(prog, 1000000)
+	let r = interp.Run(&m, []interp.V{interp.IntV(dd), interp.IntV(aa), interp.IntV(oo)})
+	assert r.Msg == ""
+	r.Kind == interp.RValue && r.V.N == timeoutEagerWant(dd, aa, oo)
 }

@@ -1,0 +1,151 @@
+import compiler/check/modcheck
+import compiler/driver
+import compiler/nb2/fromcheck
+import compiler/nb2/mir
+import exec
+import fs
+import fstest
+import option
+import os
+
+// taskalarmStd is the std of a StopAfter program, a path then its text
+// (fromcheck's alarm law std): the prelude's AlarmClock, Scheduler and
+// Task, a time.Manual over a timeline, a queue, std/task's Go, Alarm,
+// StopAfter and ExitInt (its value, or minus its exit status).
+let taskalarmStd = []string{
+	"/std/builtin.ergo", "",
+	"/std/prelude.ergo", "extern go github.com/cevr/ergo/runtime/v1.AlarmClock type AlarmClock {\n\truntimeOnly(),\n}\n\ntype Scheduler {\n\tSleep(d duration),\n\tAlarms() AlarmClock,\n}\n\nextern go github.com/cevr/ergo/runtime/v1.Task type Task[T own, E] {\n\truntimeOnly(),\n\town Wait() T fails E,\n}\n",
+	"/std/time/time.ergo", "// ergo:alias Scheduler\ntype Scheduler {}\n\n// ergo:alias AlarmClock\ntype AlarmClock {}\n\nextern go github.com/cevr/ergo/runtime/v1.Timeline type timeline {\n\truntimeOnly(),\n\tAlarms() AlarmClock,\n\tWait(d duration),\n\tAdvance(d duration),\n}\n\nextern go github.com/cevr/ergo/runtime/v1.NewTimeline func newTimeline(sec int64, nsec int64) timeline\n\ntype Manual { tl timeline } implements Scheduler\n\nfunc NewManual(sec int64) Manual { Manual{tl: newTimeline(sec, int64(0))} }\n\nfunc Sleep(m Manual, d duration) { m.tl.Wait(d) }\n\nfunc Alarms(m Manual) AlarmClock { m.tl.Alarms() }\n\nfunc Advance(m Manual, d duration) { m.tl.Advance(d) }\n",
+	"/std/queue/queue.ergo", "extern go github.com/cevr/ergo/runtime/v1.Closed type Closed {}\n\nextern go github.com/cevr/ergo/runtime/v1.Queue type Queue[T own] {\n\truntimeOnly(),\n\tPush(v own T) fails Closed,\n\tPop() T fails Closed,\n}\n\nextern go github.com/cevr/ergo/runtime/v1.New func New[T own](cap int) Queue[T]\n",
+	"/std/task/task.ergo", "import time\n\nextern go github.com/cevr/ergo/runtime/v1.Go func Go[T own, E, R](body own func() T fails E needs R) Task[T, E] needs R\n\nextern go github.com/cevr/ergo/runtime/v1.TaskAlarm type Alarm {\n\truntimeOnly(),\n\tCancel() bool,\n}\n\nextern go github.com/cevr/ergo/runtime/v1.TaskStopAfter func StopAfter[T own, E](t Task[T, E], d duration) Alarm needs time.Scheduler\n\nfunc alarmsOf(s time.Scheduler) AlarmClock { s.Alarms() }\n\nextern go github.com/cevr/ergo/runtime/v1.TaskExit func exitOf[T own, E](t Task[T, E]) int fails E\n\nextern go github.com/cevr/ergo/runtime/v1.TaskReason func exitReason[T own, E](t own Task[T, E]) string\n\nextern go github.com/cevr/ergo/runtime/v1.TaskValue func exitValue[T own, E](t own Task[T, E]) T\n\nfunc ExitInt[E](t own Task[int, E]) int fails E {\n\tlet k = exitOf(t)\n\tif k == 0 {\n\t\treturn exitValue(t)\n\t}\n\tlet _ = exitReason(t)\n\t-k\n}\n",
+	"/m/ergo.mod", "module m\n",
+}
+
+let taskalarmRows = "github.com/cevr/ergo/runtime/v1.Queue\tt\tqueue\ngithub.com/cevr/ergo/runtime/v1.Timeline\tt\ttimeline\ngithub.com/cevr/ergo/runtime/v1.AlarmClock\tt\talarms\ngithub.com/cevr/ergo/runtime/v1.TaskAlarm\tt\ttaskalarm\ngithub.com/cevr/ergo/runtime/v1.New\tc\tergo_queue_new\tdesc,int\th\ngithub.com/cevr/ergo/runtime/v1.Queue.Push\tc\tergo_queue_push\th,T\tstatus:ok/Closed\ngithub.com/cevr/ergo/runtime/v1.Queue.Pop\tc\tergo_queue_pop\th\tstatus:ok/Closed,T\ngithub.com/cevr/ergo/runtime/v1.NewTimeline\tc\tergo_timeline_new\tint64,int64\th\ngithub.com/cevr/ergo/runtime/v1.Timeline.Alarms\tc\tergo_timeline_alarms\th\th\ngithub.com/cevr/ergo/runtime/v1.Timeline.Wait\tc\tergo_timeline_wait\th,int64\t\ngithub.com/cevr/ergo/runtime/v1.Timeline.Advance\tc\tergo_timeline_advance\th,int64\t\ngithub.com/cevr/ergo/runtime/v1.TaskAlarm.Cancel\tc\tergo_task_alarm_cancel\th\tbool\n"
+
+// taskalarmSrc is fromcheck's timeoutEagerMain with its inputs written in:
+// a task parks on a queue Pop (then pushes an ack and gives what it
+// popped), two StopAfter(t, d ns) alarms are armed on it at one instant,
+// and by order Advance(adv) then Push(5) (0), Push(5) then Advance (1), or
+// Push(5), the ack's Pop and Advance (2). Main gives each Cancel as a
+// digit and t's exit (its value, or -3 for Stopped).
+func taskalarmSrc(d int, adv int, order int) string {
+	"import queue\nimport task\nimport time\n\nfunc body(q queue.Queue[int], ack queue.Queue[int]) int {\n\tlet v = q.Pop() catch {\n\tcase queue.Closed:\n\t\t-1\n\t}\n\tack.Push(1) catch {\n\tcase queue.Closed:\n\t}\n\tv\n}\n\nfunc digit(b bool) int { if b { 1 } else { 0 } }\n\nfunc Main(argc int) int {\n\tlet m = time.NewManual(0)\n\twith context { time.Scheduler: m } {\n\t\tlet q = queue.New[int](1)\n\t\tlet ack = queue.New[int](1)\n\t\tlet t = task.Go() { body(q, ack) }\n\t\tlet a = task.StopAfter(t, duration(int64(\(d))))\n\t\tlet b = task.StopAfter(t, duration(int64(\(d))))\n\t\tif \(order) == 0 {\n\t\t\tm.Advance(duration(int64(\(adv))))\n\t\t}\n\t\tq.Push(5) catch {\n\t\tcase queue.Closed:\n\t\t}\n\t\tif \(order) == 2 {\n\t\t\tlet _ = ack.Pop() catch {\n\t\t\tcase queue.Closed:\n\t\t\t\t-1\n\t\t\t}\n\t\t}\n\t\tif \(order) != 0 {\n\t\t\tm.Advance(duration(int64(\(adv))))\n\t\t}\n\t\tlet x = task.ExitInt(t)\n\t\tlet ca = a.Cancel()\n\t\tlet cb = b.Cancel()\n\t\tdigit(ca)*1000 + digit(cb)*100 + x\n\t}\n}\n"
+}
+
+// taskalarmWant is what Go's runtime/v1 gives taskalarmSrc (fromcheck's
+// timeoutEagerWant): Stopped (-3) when Advance passed d while the task
+// was parked, else its value 5; a Cancel is true only while not yet due.
+func taskalarmWant(d int, adv int, order int) int {
+	let fired = d <= adv
+	let cancels = if fired { 0 } else { 1100 }
+	cancels + (if order == 0 && fired { -3 } else { 5 })
+}
+
+// taskalarmProg is taskalarmSrc lowered over taskalarmStd, or why not.
+func taskalarmProg(src string) (option.Option[mir.Program], string) {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/time", "/std/queue", "/std/task", "/m"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return (option.None, "mkdir") }
+	}
+	for i in 0..taskalarmStd.Len()/2 {
+		mem.WriteFile(taskalarmStd[2*i], taskalarmStd[2*i+1]) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write") }
+	}
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write") }
+	let rows = fromcheck.Rows(taskalarmRows) catch {
+	case fromcheck.Refused as rf:
+		return (option.None, "rows: " + rf.Why)
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "check") }
+		if !r.Checked {
+			return (option.None, "diag: " + r.Diagnostics[0].Message)
+		}
+		let prog = fromcheck.Program(p, "m", "Main", rows) catch {
+		case fromcheck.Refused as rf:
+			return (option.None, "refused: " + rf.Why)
+		}
+		(option.Some{prog}, "")
+	}
+}
+
+// taskalarmRun lowers taskalarmSrc(d, adv, order), links it with the
+// runtime compiled from its C sources (rt) and runs it under a 1 GiB
+// address-space bound (runCtxTask): its observation (nativeObs).
+func taskalarmRun(d int, adv int, order int, rt [][]byte) string needs fs.Writes | exec.Runner | os.Self {
+	let (mp, why) = taskalarmProg(taskalarmSrc(d, adv, order))
+	let p = match mp {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		return why
+	}
+	let image = Linked(p, rt) catch { case NotEmitted: return "not emitted" }
+	let got = runCtxTask("taskalarm", image) catch { case fs.NotFound | fs.Denied | fs.Failed | exec.NotFound | exec.Denied | exec.Failed | os.NoDir: "run failed" }
+	got
+}
+
+// taskalarmSuite runs taskalarmRun under the test ambient
+// (taskalarmOnHost), with the runtime compiled from its C sources once.
+type taskalarmSuite {
+	IsActive() bool,
+	Run(d int, adv int, order int) string,
+
+	// TaskAlarmStopsAParkedTaskAtAdvanceNatively builds and runs native
+	// binaries because the settle is C code the interpreter does not run
+	// (ergo_task_alarm_settle, called by ergo_timeline_advance): fromcheck's
+	// TaskAlarmStopsAParkedTaskAtAdvance is its interpreter twin. A task
+	// parked on a Pop with two StopAfter alarms of one instant, Advance
+	// past them, a Push and the task's own end in a drawn order: the exit
+	// Go gives (taskalarmWant), Stopped when Advance passed d while the
+	// task was parked.
+	//
+	// Kills mutant 'nativert-task-alarm-settle-skipped-at-advance' (Advance
+	// fires no alarm: the parked task is woken by the Push and gives 5
+	// where Go gives Stopped).
+	law TaskAlarmStopsAParkedTaskAtAdvanceNatively(long bool, past bool, pushFirst bool, ended bool) {
+		if !IsActive() {
+			return true
+		}
+		let plat = os.Current()
+		if plat.OS != "linux" || plat.Arch != "amd64" {
+			return true
+		}
+		let d = if long { 3600000000007 } else { 2 }
+		let adv = if past { d } else { d - 1 }
+		let order = if !pushFirst { 0 } else if ended { 2 } else { 1 }
+		let got = Run(d, adv, order)
+		assert got == "int:\(taskalarmWant(d, adv, order))"
+		true
+	},
+}
+
+type taskalarmHostSuite {
+	valid  bool,
+	rt     [][]byte,
+	writes fs.Host,
+	runner exec.Host,
+	self   os.Host,
+} implements taskalarmSuite
+
+func IsActive(h taskalarmHostSuite) bool { h.valid }
+
+func Run(h taskalarmHostSuite, d int, adv int, order int) string {
+	if h.rt.Len() == 0 {
+		return "the runtime did not compile"
+	}
+	with context { fs.Writes: h.writes, exec.Runner: h.runner, os.Self: h.self } {
+		taskalarmRun(d, adv, order, h.rt)
+	}
+}
+
+let taskalarmOnHost = context needs os.TestAmbient {
+	taskalarmSuite: taskalarmHostSuite{
+		valid:  true,
+		rt:     stackLimitRuntime(fs.NewTestHost(), fs.NewTestHost(), exec.NewTestHost()),
+		writes: fs.NewTestHost(),
+		runner: exec.NewTestHost(),
+		self:   os.NewTestHost(),
+	},
+}

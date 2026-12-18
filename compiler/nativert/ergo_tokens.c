@@ -113,20 +113,21 @@ ErgoStr ergo_testdir_name(void *h) {
    fire reading on the token's origin, and its state: unarmed (a d of zero
    or less), armed, fired or canceled.
 
-   Nothing here sees the time move (Advance is ergo_timeline.c's, and the
-   host's timers run no callback on this runtime), so the alarm is read at
-   the first point that can see it: it came due once the token's now
-   reached the fire reading. On a time.Manual that is exactly Go's: when
-   Advance returns, every alarm due by then has fired, and nothing else
-   moves the time; on the host's timers it is one legal schedule. A fire
-   on a task that has ended stops nothing (Go's result). A fire on a task
-   that has not ended would stop it, which no task of this runtime can be
-   yet (ergo_task.c: Stop waits for the end), so it is the interim-limit
-   defect, never a Done where Go gives Stopped. A task has ended when its
-   cell's fiber word is NULL (it ran inline, or a join took it) or names
-   a fiber that ended. INTERIM LIMIT: a task that ends on its own after the
-   alarm came due and before Cancel reads it is not seen (that check
-   belongs at the task's end and at Advance). */
+   An armed alarm is on the run's list (task_alarms, in arming order; one
+   worker, plain words), which holds a reference to it until it fires or
+   Cancel disarms it, so an Alarm the program dropped still fires, as Go's
+   timer does. It fires eagerly, at the first point that sees its time
+   pass (ergo_task_alarm_settle): a timeline's Advance at each instant,
+   after the sleepers of that instant ran to their next wait, a
+   VirtualClock's move, and a task's end (the host's timers: its now read
+   there); Cancel reads it too. On a time.Manual that is exactly Go's:
+   when Advance returns, every alarm due by then has fired, in arming
+   order within an instant. A fire on a task that has ended stops nothing
+   (Go's result); on one that has not, it stops the task's fiber
+   (ergo_fiber_stop), whose ExitOf then gives Stopped. A task has ended
+   when its cell's fiber word is NULL (it ran inline, or a join took it)
+   or names a fiber that ended; the task whose end runs the settle has
+   ended too (its block returned before the stop reached it: Done). */
 
 #include "fiber.h"
 
@@ -139,7 +140,14 @@ typedef struct ErgoTaskAlarm {
     int64_t fire;
     uint32_t state;
     uint32_t pad;
+    struct ErgoTaskAlarm *next; /* the next armed alarm on task_alarms */
 } ErgoTaskAlarm;
+
+/* The armed alarms, in arming order; each entry holds a reference. */
+static ErgoTaskAlarm *task_alarms;
+
+__attribute__((weak)) void ergo_fiber_stop(ErgoFiber *f);
+__attribute__((weak)) ErgoFiber *ergo_fiber_self(void);
 
 /* The task cell's head (ergo_task.c's ErgoTask): its fiber word only. */
 typedef struct ErgoTaskHead {
@@ -173,24 +181,109 @@ void *ergo_task_alarm_arm(void *alarms, void *task, int64_t d) {
     a->fire = 0;
     a->state = TASK_ALARM_UNARMED;
     a->pad = 0u;
+    a->next = NULL;
     if (d > 0) {
         a->alarms = ergo_rc_dup(alarms);
         a->task = ergo_rc_dup(task);
         a->fire = (int64_t)((uint64_t)ergo_alarms_now(alarms) + (uint64_t)d);
         a->state = TASK_ALARM_ARMED;
+        ErgoTaskAlarm **at = &task_alarms;
+        while (*at != NULL) {
+            at = &(*at)->next;
+        }
+        *at = (ErgoTaskAlarm *)ergo_rc_dup(a);
     }
     return a;
 }
 
 static int task_alarm_task_ended(void *task) {
     ErgoFiber *f = (ErgoFiber *)((ErgoTaskHead *)task)->fiber;
-    return f == NULL || atomic_load(&f->state) == ERGO_FIBER_ENDED;
+    if (f == NULL || atomic_load(&f->state) == ERGO_FIBER_ENDED) {
+        return 1;
+    }
+    return ergo_fiber_self != NULL && ergo_fiber_self() == f;
+}
+
+/* task_alarm_unlist takes a off task_alarms and drops the list's
+   reference; a is still held by its caller. */
+static void task_alarm_unlist(ErgoTaskAlarm *a) {
+    for (ErgoTaskAlarm **at = &task_alarms; *at != NULL; at = &(*at)->next) {
+        if (*at == a) {
+            *at = a->next;
+            a->next = NULL;
+            ergo_handle_drop(a);
+            return;
+        }
+    }
+}
+
+/* task_alarm_fire fires the armed alarm a: it stops its task unless the
+   task has ended (or no scheduler runs, where every task ran inline). */
+static void task_alarm_fire(ErgoTaskAlarm *a) {
+    a->state = TASK_ALARM_FIRED;
+    if (!task_alarm_task_ended(a->task) && ergo_fiber_stop != NULL) {
+        ergo_fiber_stop((ErgoFiber *)((ErgoTaskHead *)a->task)->fiber);
+    }
+}
+
+/* The timeline an alarm's token names, or NULL for the host's timers. */
+static void *task_alarm_line(ErgoTaskAlarm *a) { return ((ErgoAlarms *)a->alarms)->tl; }
+
+/* ergo_task_alarm_next: whether an armed alarm on timeline tl (NULL: the
+   host's timers) remains, and at *at the earliest fire among them on
+   the timeline's own clock (Unix nanoseconds; the host's: its now). */
+int ergo_task_alarm_next(void *tl, int64_t *at) {
+    int found = 0;
+    for (ErgoTaskAlarm *a = task_alarms; a != NULL; a = a->next) {
+        if (task_alarm_line(a) != tl) {
+            continue;
+        }
+        int64_t t = tl == NULL ? a->fire : (int64_t)((uint64_t)a->fire + (uint64_t)((ErgoTimelineHead *)tl)->start);
+        if (!found || t < *at) {
+            *at = t;
+            found = 1;
+        }
+    }
+    return found;
+}
+
+/* ergo_task_alarm_settle(tl, now) fires every armed alarm on timeline tl
+   (NULL: the host's timers) due by now (on tl's clock: Unix nanoseconds;
+   the host's: its monotonic now), in arming order, and takes it off the
+   list. The callers run it after the sleepers of the instant ran to
+   their next wait (Advance) or where a task ended. */
+int64_t ergo_task_alarm_settle(void *tl, int64_t now) {
+    int64_t rel = tl == NULL ? now : (int64_t)((uint64_t)now - (uint64_t)((ErgoTimelineHead *)tl)->start);
+    int64_t n = 0;
+    ErgoTaskAlarm *a = task_alarms;
+    while (a != NULL) {
+        ErgoTaskAlarm *next = a->next;
+        if (task_alarm_line(a) == tl && (int64_t)((uint64_t)rel - (uint64_t)a->fire) >= 0) {
+            task_alarm_fire(a);
+            task_alarm_unlist(a);
+            n++;
+        }
+        a = next;
+    }
+    return n;
+}
+
+/* ergo_task_alarm_settle_ended: at a task's end, the host's alarms due by
+   now fire (no timer callback runs on this runtime, so a task's end is a
+   point that sees the host's time pass). */
+void ergo_task_alarm_settle_ended(void) {
+    for (ErgoTaskAlarm *a = task_alarms; a != NULL; a = a->next) {
+        if (task_alarm_line(a) == NULL) {
+            ergo_task_alarm_settle(NULL, ergo_alarms_now(a->alarms));
+            return;
+        }
+    }
 }
 
 /* Cancel(): 1 iff the alarm was still armed, which it no longer is; 0
    once it fired, after a Cancel, and for one that armed nothing. An
-   alarm that came due fires here: on an ended task it stops nothing; on
-   one that has not ended it is the interim-limit defect (above). */
+   alarm that came due and no settle saw fires here (Go's alarm would
+   have fired by now). */
 int64_t ergo_task_alarm_cancel(void *h) {
     ErgoTaskAlarm *a = (ErgoTaskAlarm *)h;
     if (a->state != TASK_ALARM_ARMED) {
@@ -199,12 +292,10 @@ int64_t ergo_task_alarm_cancel(void *h) {
     int64_t since = (int64_t)((uint64_t)ergo_alarms_now(a->alarms) - (uint64_t)a->fire);
     if (since < 0) {
         a->state = TASK_ALARM_CANCELED;
+        task_alarm_unlist(a);
         return 1;
     }
-    a->state = TASK_ALARM_FIRED;
-    if (!task_alarm_task_ended(a->task)) {
-        static const uint8_t text[] = "fatal error: nb2: a StopAfter alarm fired on a running task; interim limit until tasks can be stopped\n";
-        ergo_exit_defect(text, (int64_t)(sizeof(text) - 1u));
-    }
+    task_alarm_fire(a);
+    task_alarm_unlist(a);
     return 0;
 }
