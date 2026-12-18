@@ -1,0 +1,16 @@
+cd "$(git rev-parse --show-toplevel)" || exit 3
+CGO_ENABLED=0 go build -trimpath -buildvcs=false -o bin/ergo ./cmd/ergo && ( cd compiler && ../bin/ergo fmt ./nb2/mir ./nb2/rc ); git status --short
+echo "=== accept 1"
+( systemd-run --user --scope -q -p MemoryMax=8G -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 timeout 1800s sh -c 'CGO_ENABLED=0 go build -trimpath -buildvcs=false -o bin/ergo ./cmd/ergo && cd compiler && ../bin/ergo lint ./nb2/mir && ../bin/ergo fmt --check ./nb2/mir' ) > /tmp/acc1.log 2>&1; e=$?; tail -15 /tmp/acc1.log; echo "ACCEPT 1 EXIT $e"
+echo "=== accept 2"
+( systemd-run --user --scope -q -p MemoryMax=16G -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 timeout 5400s sh -c 'CGO_ENABLED=0 go build -trimpath -buildvcs=false -o bin/ergo ./cmd/ergo && cd compiler && ../bin/ergo test --fresh -j 2 ./nb2/mir' ) > /tmp/acc2.log 2>&1; e=$?; tail -15 /tmp/acc2.log; echo "ACCEPT 2 EXIT $e"
+echo "=== accept 3"
+( systemd-run --user --scope -q -p MemoryMax=16G -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 timeout 5400s sh -c 'CGO_ENABLED=0 go build -trimpath -buildvcs=false -o bin/ergo ./cmd/ergo && (cd compiler && ../bin/ergo build -o ../bin/ergo-self ./cmd/ergo) && cd compiler && ../bin/ergo-self verify mutants --check-apply ./nb2/mir && ../bin/ergo-self verify mutants --fresh -k "mir-reffield-" ./nb2/mir' ) > /tmp/acc3.log 2>&1; e=$?; tail -15 /tmp/acc3.log; echo "ACCEPT 3 EXIT $e"
+echo "=== accept 4"
+( systemd-run --user --scope -q -p MemoryMax=16G -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 timeout 5400s sh -c 'CGO_ENABLED=0 go build -trimpath -buildvcs=false -o bin/ergo ./cmd/ergo && cd compiler && ../bin/ergo check ./nb2/...' ) > /tmp/acc4.log 2>&1; e=$?; tail -15 /tmp/acc4.log; echo "ACCEPT 4 EXIT $e"
+echo "=== accept 5"
+( systemd-run --user --scope -q -p MemoryMax=16G -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 timeout 3600s sh -c 'CGO_ENABLED=0 go build -trimpath -buildvcs=false -o bin/ergo ./cmd/ergo && (cd compiler && ../bin/ergo build -o ../bin/ergo-self ./cmd/ergo) && bin/ergo-self verify hygiene --root .' ) > /tmp/acc5.log 2>&1; e=$?; tail -15 /tmp/acc5.log; echo "ACCEPT 5 EXIT $e"
+echo "=== accept 6"
+( systemd-run --user --scope -q -p MemoryMax=8G -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 timeout 1800s go run ./scripts/residue ) > /tmp/acc6.log 2>&1; e=$?; tail -15 /tmp/acc6.log; echo "ACCEPT 6 EXIT $e"
+echo "=== rc law"
+( cd compiler && ../bin/ergo test --fresh -j 2 -k "EveryOpHasAnRCRule" ./nb2/rc ) > /tmp/rc.log 2>&1; e=$?; tail -8 /tmp/rc.log; echo "RC EXIT $e"
