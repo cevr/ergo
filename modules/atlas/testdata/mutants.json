@@ -8086,7 +8086,7 @@
       "origin": "ATLAS-ENV-PROXIED-MODEL-ROUTE",
       "file": "modules/atlas/providers/proxied/proxied.ergo",
       "from": "\t\toption.Some{BoxLaunch{Env: Map[string, string]{}.Put(v.Value, route.Endpoint), Secrets: []string{route.Secret}}}\n",
-      "to": "\t\toption.Some{BoxLaunch{Env: Map[string, string]{}, Secrets: []string{route.Secret}}}\n",
+      "to": "\t\toption.Some{BoxLaunch{Env: Map[string, string]{}.Put(v.Value, \"\"), Secrets: []string{route.Secret}}}\n",
       "rule": "A Meta adapter's CLI started in a Box is given the home pool's endpoint as its model base URL and the route's Secret by name, so its requests reach the home pool (environments.md section 7).",
       "anchor": {
         "tests": [
