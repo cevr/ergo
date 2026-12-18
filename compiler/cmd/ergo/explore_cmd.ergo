@@ -34,14 +34,14 @@ let exploreCmdBuilt = []string{"random"}
 let exploreCmdDefaultSchedules = 100
 
 // exploreCmdVerify runs `ergo verify explore MODE [PATH...] [flags]`: the
-// test options of ergo test, with the search's mode and --schedules.
+// test options of ergo test (--schedules and --schedule among them), with
+// the search's mode as --explore.
 func exploreCmdVerify(args []string, workDir string, environ []string, exe string) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr {
 	if args.Len() == 1 && (args[0] == "--help" || args[0] == "-h") {
 		io.Stdout.Print(WorkspaceSubHelp("verify explore", "verify explore [dfs|pct|random] [PATH...] [-k PATTERN] [--schedules N] [--seed N] [--schedule TOKEN]", "Explore concurrent task schedules of a package's tests."))
 		return 0
 	}
 	let mut mode = ""
-	let mut schedules = 0
 	let mut rest = []string{}
 	let mut i = 0
 	for i < args.Len() {
@@ -59,38 +59,30 @@ func exploreCmdVerify(args []string, workDir string, environ []string, exe strin
 			io.Stderr.Eprintln("ergo verify explore: unsupported option " + a)
 			return 2
 		}
-		let named = consumeFlagValue(args, &i, a, []string{"--schedules"}) catch {
-		case FlagError as fe:
-			io.Stderr.Eprintln(fe.Message)
-			return fe.Code
-		}
-		match named {
-		case option.Some[FlagVal] as fv:
-			schedules = parsePositiveFlagInt("verify explore", fv.Value.Name, fv.Value.Value) catch {
-			case FlagError as fe:
-				io.Stderr.Eprintln(fe.Message)
-				return fe.Code
-			}
-			continue
-		case option.None:
-		}
 		rest = rest.Append(a)
 		i = i + 1
 	}
-	let opts = ParseTestOptions(rest) catch {
-	case FlagError as fe:
-		io.Stderr.Eprintln(fe.Message)
-		return fe.Code
+	let mut replays = false
+	for a in rest {
+		replays = replays || a == "--schedule" || strings.HasPrefix(a, "--schedule=")
 	}
-	if mode != "" && !slices.Contains(exploreCmdBuilt, mode) {
-		io.Stderr.Eprintln("ergo verify explore: " + mode + " is not built yet: random and --schedule are")
-		return 2
-	}
-	if mode == "" && opts.Schedule == "" {
+	if mode == "" && !replays {
 		io.Stderr.Eprintln("ergo verify explore: name a mode (dfs, pct, random) or a --schedule TOKEN")
 		return 2
 	}
-	testCmdRun(TestOptions{..opts, Explore: mode, Schedules: schedules}, workDir, environ, exe)
+	RunTestExec(if mode == "" { rest } else { rest.Concat([]string{"--explore", mode}) }, workDir, environ, exe)
+}
+
+// exploreCmdMode is --explore's mode when this command runs it: a
+// FlagError for a mode stage 0 has that is not built here, or none.
+func exploreCmdMode(mode string) string fails FlagError {
+	if slices.Contains(exploreCmdBuilt, mode) {
+		return mode
+	}
+	if slices.Contains(exploreCmdModes, mode) {
+		return FlagError{Code: 2, Message: "ergo test: --explore " + mode + " is not built yet: random and --schedule are"}
+	}
+	FlagError{Code: 2, Message: "ergo test: --explore takes dfs, pct or random, not " + strconv.Quote(mode)}
 }
 
 // exploreCmdSearch runs opts's search over the tests of the package

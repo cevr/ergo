@@ -50,8 +50,9 @@ type TestOptions {
 	// Schedule is --schedule's token: the one selected test runs once
 	// under the schedule it names (explore_cmd.ergo), "" for none.
 	Schedule string,
-	// Explore is verify explore's search (explore_cmd.ergo: random), ""
-	// for a plain run; Schedules is how many schedules it runs at most.
+	// Explore is --explore's search mode (explore_cmd.ergo: random), ""
+	// for a plain run; Schedules (--schedules) is how many schedules it
+	// runs at most, 0 for the mode's default.
 	Explore   string,
 	Schedules int,
 }
@@ -164,7 +165,7 @@ func ParseTestOptions(args []string) TestOptions fails FlagError {
 			}
 			let valNames = []string{
 				"-k", "--filter", "--skip", "--std", "--law", "--skip-law", "--run",
-				"-j", "--jobs", "--seed", "--states", "--receipt", "--schedule",
+				"-j", "--jobs", "--seed", "--states", "--receipt", "--schedule", "--explore", "--schedules",
 			}
 			let valOpt = try consumeFlagValue(args, &i, arg, valNames)
 			match valOpt {
@@ -194,6 +195,10 @@ func ParseTestOptions(args []string) TestOptions fails FlagError {
 				} else if name == "--schedule" {
 					let _ = try exploreCmdParseToken(val)
 					opts.Schedule = val
+				} else if name == "--explore" {
+					opts.Explore = try exploreCmdMode(val)
+				} else if name == "--schedules" {
+					opts.Schedules = try parsePositiveFlagInt("test", name, val)
 				}
 				continue
 			case option.None:
@@ -267,12 +272,6 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 		io.Stdout.Print(TestAllHelp())
 		return 0
 	}
-	testCmdRun(opts, workDir, environ, exe)
-}
-
-// testCmdRun runs the tests opts selects: each package's, or the one
-// package's explored search (opts.Explore, opts.Schedule).
-func testCmdRun(opts TestOptions, workDir string, environ []string, exe string) int needs fs.Files | fs.Writes | exec.Runner | io.Stdout | io.Stderr {
 	// The self-hosted CLI carries no standard library of its own: it reads
 	// ERGO_STD, else the std installed beside it, else the marked std above
 	// the work directory (stdroot.Find); with none, every method of a
