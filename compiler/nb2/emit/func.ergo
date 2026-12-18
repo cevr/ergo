@@ -52,11 +52,23 @@ func emitFunc[E objfmt.Emitter](c mut Ctx, e mut E, fi int) fails NotEmitted {
 	// carries the declaration (linePos above), and each instruction whose
 	// statement is another line carries that one (mir.InsPos), so a PC
 	// resolves to the Ergo line its instruction was lowered from.
+	let uwTrack = c.rcMode && !c.probing && f.UnwindSlots.Len() > 0 && f.UnwindSites.Len() > 0
+	let mut uwSiteAt = []int{}
+	if uwTrack {
+		uwSiteAt = unwindBuildSiteMap(f, code.Len())
+		unwindResetFunc(c)
+	}
 	let mut rowFile = f.Pos.File
 	let mut rowLine = f.Pos.Line
 	for at, ins in code {
 		if skip[at] {
 			continue
+		}
+		let uwIdx = if uwTrack { uwSiteAt[at] } else { -1 }
+		let mut uwPc0 = uint32(0)
+		if uwIdx >= 0 {
+			uwPc0 = e.Pc()
+			unwindClearClo(c)
 		}
 		let pos = mir.InsPos(f, at)
 		if pos.File != rowFile || pos.Line != rowLine {
@@ -99,6 +111,9 @@ func emitFunc[E objfmt.Emitter](c mut Ctx, e mut E, fi int) fails NotEmitted {
 			try emitIface(c, e, ins)
 		} else {
 			try emitCore(c, e, ins)
+		}
+		if uwIdx >= 0 {
+			unwindRecordSpan(c, uwIdx, uwPc0, e.Pc())
 		}
 	}
 	restoreCallee(*c, e, saved, bytes)

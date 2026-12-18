@@ -1788,6 +1788,16 @@
       "killers": ["compiler/cmd/ergo:law:MutantsPackageLedgerFindsEnclosingModuleLedger"]
     },
     {
+      "name": "cmd-ergo-mutants-fixture-survivor-counts-killed",
+      "origin": "MUTANTS-ERGO-JUDGES-A-STD-ROW-BY-A-REJECT-FIXTURE r1",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "evaluateOneMutation",
+      "from": "\t\t\t\tFailed:     v.Kind == mutantFixtureKilled,\n",
+      "to": "\t\t\t\tFailed:     v.Kind != mutantFixtureInvalid,\n",
+      "rule": "A reject-fixture killer kills a mutant only when the fixture's // want markers no longer hold on the mutated tree; a mutant the fixture cannot see survives.",
+      "killers": ["compiler/cmd/ergo:law:MutantsJudgeARowByARejectFixture"]
+    },
+    {
       "name": "cmd-ergo-explore-joint-one-pass",
       "origin": "wf10 CONCURRENT-PLANS-AND-SCHEDULE-SHRINK-AS-ONE r1",
       "file": "compiler/cmd/ergo/explore_joint.ergo",
