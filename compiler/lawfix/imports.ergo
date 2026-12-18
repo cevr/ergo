@@ -119,7 +119,7 @@ func FileImports(f SourceFile) []ImpSpec {
 		let mut alias = ""
 		let mut isNamed = false
 		match dense.Unpack(is.Name) {
-		case option.Some{Value: nm}:
+		case option.Some{nm}:
 			let t = identText(f.Parsed, nm)
 			if t != "go" {
 				alias = t
@@ -355,7 +355,7 @@ func PlanImports(g LawGraph, edit mut FileEdit, allImps [][]ImpSpec) []Qualifier
 	}
 	let hasMap = func(m Map[string, bool], key string) bool {
 		match m.Get(key) {
-		case option.Some{Value: v}:
+		case option.Some{v}:
 			v
 		case option.None:
 			false
@@ -463,7 +463,7 @@ func PlanImports(g LawGraph, edit mut FileEdit, allImps [][]ImpSpec) []Qualifier
 			let k = importKey(sp.IsGo, sp.Path)
 			let oldLocal = sp.LocalName
 			let mut newLocal = match haveByKey.Get(k) {
-			case option.Some{Value: existing}:
+			case option.Some{existing}:
 				existing
 			case option.None:
 				""
@@ -644,7 +644,7 @@ func RewriteDeclImports(g LawGraph, dID uint32, from int, to int, rws []Qualifie
 		}
 		let nm = identText(f.Parsed, se.X)
 		match rw.Get(nm) {
-		case option.Some{Value: target}:
+		case option.Some{target}:
 			if isPkgQualifierUse(g, fi, allImps[fi], se.X, from) {
 				let eFrom = syntax.NodePos(f.Parsed, se.X) - from
 				let eTo = syntax.NodeEnd(f.Parsed, se.X) - from

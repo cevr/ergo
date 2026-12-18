@@ -137,7 +137,7 @@ func LintSourcesJSON(
 			let isDep = flag == "dep"
 			let isEntry = flag == "entry"
 			let typedOpt = if typedByUnit[pi] >= 0 {
-				option.Some[load.Typed]{Value: load.TypeAt(prog, typedByUnit[pi])}
+				option.Some[load.Typed]{load.TypeAt(prog, typedByUnit[pi])}
 			} else {
 				option.None
 			}

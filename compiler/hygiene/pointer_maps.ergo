@@ -54,7 +54,7 @@ func PointerKeyedMapFindings(modulePath string, files [](string, string)) []stri
 			}
 			let td = syntax.TypeDeclOf(p.Tree, d)
 			match dense.Unpack(td.Spec) {
-			case option.Some{Value: spec}:
+			case option.Some{spec}:
 				kinds[pointerMapTableKey(pointerMapFolder(path), syntax.NodeText(p, td.Name))] = pointerMapDeclaredKind(p, spec)
 			case option.None:
 			}
@@ -128,7 +128,7 @@ func pointerMapImports(p syntax.Parsed, modulePath string) (Map[string, string],
 		let is = syntax.ImportSpecOf(p.Tree, spec)
 		let mut alias = ""
 		match dense.Unpack(is.Name) {
-		case option.Some{Value: n}:
+		case option.Some{n}:
 			alias = syntax.NodeText(p, n)
 		case option.None:
 		}
@@ -207,7 +207,7 @@ func pointerMapKeyKind(p syntax.Parsed, folder string, key dense.ID[syntax.Node]
 		let mut what = ""
 		if syntax.KindOf(p.Tree, s.X) == syntax.KIdent {
 			match folders.Get(syntax.NodeText(p, s.X)) {
-			case option.Some{Value: to}:
+			case option.Some{to}:
 				what = pointerMapLookup(kinds, to, syntax.NodeText(p, s.Sel))
 			case option.None:
 			}
@@ -224,7 +224,7 @@ func pointerMapKeyKind(p syntax.Parsed, folder string, key dense.ID[syntax.Node]
 // the module declares no such type there (a builtin or a std type).
 func pointerMapLookup(kinds Map[string, string], folder string, name string) string {
 	match kinds.Get(pointerMapTableKey(folder, name)) {
-	case option.Some{Value: what}:
+	case option.Some{what}:
 		what
 	case option.None:
 		""

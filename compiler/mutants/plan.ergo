@@ -439,7 +439,7 @@ func FilterTouchedPlan(plan ExecutionPlan, changed Map[string, bool]) ExecutionP
 			if it.Origin != OriginHand {
 				continue
 			}
-			if changed.Get(it.File) != (option.Some[bool]{Value: true}) {
+			if changed.Get(it.File) != (option.Some[bool]{true}) {
 				continue
 			}
 			items = items.Append(it)

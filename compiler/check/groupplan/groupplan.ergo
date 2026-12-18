@@ -141,7 +141,7 @@ func Of(s store.Store, k expr.Pkg, t expr.Typer, rf readfoot.Facts, deps readfoo
 			continue
 		}
 		match dense.Unpack(f.Body) {
-		case option.Some{Value: b}:
+		case option.Some{b}:
 			if !k.Parsed[f.File].Failed {
 				sites = walkSites(&st, rf, deps, i, f.File, b, sites)
 			}
@@ -248,7 +248,7 @@ func classify(st mut state, rf readfoot.Facts, deps readfoot.DepReadResolver, fn
 	let ownIdx = if expr.DepOf(to.Callee) < 0 { expr.FnAt(st.k, bind.PNodeOf(st.k.Ps, to.Callee.File, to.Callee.Name)) } else { -1 }
 	let ce = syntax.CallExprOf(tr, callNode)
 	match dense.Unpack(ce.Trailing) {
-	case option.Some{Value: _}:
+	case option.Some{_}:
 		return Site{..base, Callee: ownIdx, Reason: "trailing-block"}
 	case option.None:
 	}
@@ -283,7 +283,7 @@ func classify(st mut state, rf readfoot.Facts, deps readfoot.DepReadResolver, fn
 		return Site{..base2, Reason: "frame-argument-not-a-name"}
 	}
 	let a0ty = match dense.Unpack(typeAt(*st, file, arg0)) {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		v
 	case option.None:
 		return Site{..base2, Reason: "frame-argument-untyped"}
@@ -394,7 +394,7 @@ func planArgs(st mut state, rf readfoot.Facts, deps readfoot.DepReadResolver, ba
 			let ty = typeAt(*st, file, arg)
 			let projected = projectParts(st.s, st.k, ops[j], ty, expr.DepOf(cf) < 0, j, foot)
 			match projected {
-			case option.Some{Value: ps}:
+			case option.Some{ps}:
 				for p in ps {
 					anyBy = anyBy || p.By
 					parts = parts.Append(p)
@@ -402,7 +402,7 @@ func planArgs(st mut state, rf readfoot.Facts, deps readfoot.DepReadResolver, ba
 			case option.None:
 				let whole = wholePart(*st, file, arg, j)
 				match whole {
-				case option.Some{Value: wp}:
+				case option.Some{wp}:
 					anyBy = anyBy || wp.By
 					parts = parts.Append(wp)
 				case option.None:
@@ -412,7 +412,7 @@ func planArgs(st mut state, rf readfoot.Facts, deps readfoot.DepReadResolver, ba
 		} else {
 			let whole = wholePart(*st, file, arg, j)
 			match whole {
-			case option.Some{Value: wp}:
+			case option.Some{wp}:
 				anyBy = anyBy || wp.By
 				parts = parts.Append(wp)
 			case option.None:
@@ -452,12 +452,12 @@ func footOf(st state, rf readfoot.Facts, deps readfoot.DepReadResolver, cf expr.
 // without a type parameter, and none otherwise.
 func wholePart(st state, file int, arg dense.ID[syntax.Node], j int) option.Option[Part] {
 	match dense.Unpack(typeAt(st, file, arg)) {
-	case option.Some{Value: ty}:
+	case option.Some{ty}:
 		if shallow(st.s, st.k, ty, Map[string, bool]{}) {
-			return option.Some{Value: Part{Arg: j, Path: "", By: false}}
+			return option.Some{Part{Arg: j, Path: "", By: false}}
 		}
 		if equatableBy(st.s, st.k, ty) {
-			return option.Some{Value: Part{Arg: j, Path: "", By: true}}
+			return option.Some{Part{Arg: j, Path: "", By: true}}
 		}
 	case option.None:
 	}
@@ -472,7 +472,7 @@ func wholePart(st state, file int, arg dense.ID[syntax.Node], j int) option.Opti
 func projectParts(s store.Store, k expr.Pkg, paramTy dense.ID[store.TKey], argTy dense.Opt[store.TKey], own bool, j int, foot readfoot.Foot) option.Option[[]Part] {
 	if own {
 		match dense.Unpack(argTy) {
-		case option.Some{Value: a}:
+		case option.Some{a}:
 			if a != paramTy {
 				return option.None
 			}
@@ -487,7 +487,7 @@ func projectParts(s store.Store, k expr.Pkg, paramTy dense.ID[store.TKey], argTy
 	for p in foot.Paths {
 		let leaf = leafType(s, k, paramTy, p)
 		match dense.Unpack(leaf) {
-		case option.Some{Value: lt}:
+		case option.Some{lt}:
 			let (ls, lk, okLeaf) = leafPool(s, k, paramTy, p)
 			if !okLeaf || !equatableBy(ls, lk, lt) {
 				return option.None
@@ -497,7 +497,7 @@ func projectParts(s store.Store, k expr.Pkg, paramTy dense.ID[store.TKey], argTy
 			return option.None
 		}
 	}
-	option.Some{Value: parts}
+	option.Some{parts}
 }
 
 // leafType is the type at the field path p of record type t, in t's own
@@ -611,7 +611,7 @@ func shallow(s store.Store, k expr.Pkg, t dense.ID[store.TKey], seen0 Map[string
 	let mut seen = seen0
 	let key = store.Path(s) + "/" + "\(dense.Index(t))"
 	match seen.Get(key) {
-	case option.Some{Value: _}:
+	case option.Some{_}:
 		return true
 	case option.None:
 	}
@@ -661,7 +661,7 @@ func equatable(s store.Store, k expr.Pkg, t dense.ID[store.TKey], seen0 Map[stri
 	let mut seen = seen0
 	let key = store.Path(s) + "/" + "\(dense.Index(t))"
 	match seen.Get(key) {
-	case option.Some{Value: _}:
+	case option.Some{_}:
 		return true
 	case option.None:
 	}
@@ -716,7 +716,7 @@ func valueFree(s store.Store, k expr.Pkg, t dense.ID[store.TKey], seen0 Map[stri
 	let mut seen = seen0
 	let key = store.Path(s) + "/" + "\(dense.Index(t))"
 	match seen.Get(key) {
-	case option.Some{Value: _}:
+	case option.Some{_}:
 		return true
 	case option.None:
 	}
@@ -762,7 +762,7 @@ func mentionsParam(s store.Store, t dense.ID[store.TKey], seen0 Map[string, bool
 	let mut seen = seen0
 	let key = store.Path(s) + "/" + "\(dense.Index(t))"
 	match seen.Get(key) {
-	case option.Some{Value: _}:
+	case option.Some{_}:
 		return false
 	case option.None:
 	}
@@ -860,7 +860,7 @@ func rowFree(st mut state, file int, x dense.ID[syntax.Node]) bool {
 func protoOf(st mut state, frame origin) proto {
 	let key = frame.Path + "/" + frame.Name
 	match st.protos.Get(key) {
-	case option.Some{Value: p}:
+	case option.Some{p}:
 		return p
 	case option.None:
 	}
@@ -896,7 +896,7 @@ func lawGraph(st mut state, frame origin) [][]int {
 			continue
 		}
 		match dense.Unpack(f.Body) {
-		case option.Some{Value: b}:
+		case option.Some{b}:
 			let tr = k.Parsed[f.File].Tree
 			let mut stack = []uint32{uint32(dense.Index(b))}
 			for stack.Len() > 0 {
@@ -1008,7 +1008,7 @@ func groupShape(s store.Store, k expr.Pkg, g expr.Fn, frameName string, by bool)
 // typeParamCount is the number of names in a type parameter list.
 func typeParamCount(p syntax.Parsed, tp dense.Opt[syntax.Node]) int {
 	match dense.Unpack(tp) {
-	case option.Some{Value: t}:
+	case option.Some{t}:
 		match syntax.ViewOf(p.Tree, t) {
 		case syntax.FieldList as fl:
 			let mut n = 0

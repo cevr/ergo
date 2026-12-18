@@ -124,7 +124,7 @@ func RunMappedFileAsset(fsys fs.Files, modRoot string, modName string, pkgDir st
 				},
 				Diags:  []contentmap.ContentDiagnostic{},
 				Broken: true,
-			}, option.Some[string]{Value: msg})
+			}, option.Some[string]{msg})
 		}
 	}
 	let res = contentmap.RunFileAsset(contentmap.FileAssetRequest{

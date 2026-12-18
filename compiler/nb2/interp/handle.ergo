@@ -31,10 +31,10 @@ func newCell(m mut Machine, ty int, v V) V {
 func handleRefCell(m mut Machine, h V, op string) int fails Defect {
 	let c = h.N - 1
 	if c < 0 || c >= m.cells.Len() {
-		return Defect{Msg: "nb2 interp: \(op) of no Ref cell \(c)"}
+		return Defect{"nb2 interp: \(op) of no Ref cell \(c)"}
 	}
 	if m.poisoned[c] {
-		return Defect{Msg: "panic: sync: Ref poisoned by a defect in Update"}
+		return Defect{"panic: sync: Ref poisoned by a defect in Update"}
 	}
 	c
 }
@@ -51,7 +51,7 @@ func refExtern(m mut Machine, name string, args []V) V fails Defect {
 		m.cells[c] = args[1]
 		return unit()
 	}
-	Defect{Msg: "nb2 interp: no Ref operation " + name}
+	Defect{"nb2 interp: no Ref operation " + name}
 }
 
 // raises is whether the Ref operation name raises a defect.
@@ -77,11 +77,11 @@ func refExternRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) 
 	}
 	let id = args[0].cell
 	if id <= 0 || id >= h.cells.Len() || !checkCellLive(h, id, name) {
-		return Defect{Msg: "nb2 interp: \(name) of no Ref cell"}
+		return Defect{"nb2 interp: \(name) of no Ref cell"}
 	}
 	let c = h.cells[id]
 	if c.kind == rcKindRefPoisoned {
-		return Defect{Msg: "panic: sync: Ref poisoned by a defect in Update"}
+		return Defect{"panic: sync: Ref poisoned by a defect in Update"}
 	}
 	if name == "ergo_ref_get" {
 		return dupVal(h, c.elemTy, c.elems[0], "ref:get")
@@ -92,7 +92,7 @@ func refExternRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) 
 		h.cells[id] = rcCell{..c, elems: []rv{v}}
 		return rvZero()
 	}
-	Defect{Msg: "nb2 interp: no Ref operation " + name}
+	Defect{"nb2 interp: no Ref operation " + name}
 }
 
 // atomicExternRC is the atomic cells' operations under reference counting
@@ -106,7 +106,7 @@ func atomicExternRC(h mut rcHeap, name string, args []rv, argTys []int, resTy in
 	}
 	let id = args[0].cell
 	if id <= 0 || id >= h.cells.Len() || !checkCellLive(h, id, name) {
-		return Defect{Msg: "nb2 interp: \(name) of no atomic cell"}
+		return Defect{"nb2 interp: \(name) of no atomic cell"}
 	}
 	let c = h.cells[id]
 	match name {
@@ -137,7 +137,7 @@ func atomicExternRC(h mut rcHeap, name string, args []rv, argTys []int, resTy in
 			rvInt(0)
 		}
 	case _:
-		Defect{Msg: "nb2 interp: no atomic operation " + name}
+		Defect{"nb2 interp: no atomic operation " + name}
 	}
 }
 
@@ -177,7 +177,7 @@ func atomicExtern(m mut Machine, name string, args []V) V fails Defect {
 			IntV(0)
 		}
 	case _:
-		Defect{Msg: "nb2 interp: no atomic operation " + name}
+		Defect{"nb2 interp: no atomic operation " + name}
 	}
 }
 
@@ -201,7 +201,7 @@ func atomicExtern(m mut Machine, name string, args []V) V fails Defect {
 func queueExtern(m mut Machine, name string, args []V) V fails Defect {
 	if name == "ergo_queue_new" {
 		if args[1].N < 0 {
-			return Defect{Msg: "panic: queue: negative capacity"}
+			return Defect{"panic: queue: negative capacity"}
 		}
 		return newCell(m, args[0].N, V{..unit(), N: args[1].N})
 	}
@@ -222,7 +222,7 @@ func queueExtern(m mut Machine, name string, args []V) V fails Defect {
 			return IntV(2)
 		}
 		if full {
-			return Defect{Msg: wouldPark("Push on a full queue")}
+			return Defect{wouldPark("Push on a full queue")}
 		}
 		m.cells[c] = withXs(q, qs.Append(args[1]))
 		return IntV(0)
@@ -240,14 +240,14 @@ func queueExtern(m mut Machine, name string, args []V) V fails Defect {
 		if ended || name == "ergo_queue_poll" {
 			return pair(1, none)
 		}
-		return Defect{Msg: wouldPark("Pop on an open, empty queue")}
+		return Defect{wouldPark("Pop on an open, empty queue")}
 	}
 	if name == "ergo_queue_slide" {
 		if ended {
 			return pair(2, none)
 		}
 		if q.N == 0 {
-			return Defect{Msg: "panic: queue: Slide on a queue of capacity 0"}
+			return Defect{"panic: queue: Slide on a queue of capacity 0"}
 		}
 		if full {
 			m.cells[c] = withXs(q, qs[1:n].Append(args[1]))
@@ -275,7 +275,7 @@ func queueExtern(m mut Machine, name string, args []V) V fails Defect {
 		m.cells[c] = withXs(V{..q, F: 1.0}, []V{})
 		return V{..unit(), Xs: qs}
 	}
-	Defect{Msg: "nb2 interp: no queue operation " + name}
+	Defect{"nb2 interp: no queue operation " + name}
 }
 
 // takeSender takes the oldest waiting Push of queue cell c out of line,
@@ -309,14 +309,14 @@ func wouldPark(what string) string { "fatal error: all goroutines are asleep - d
 func queueExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
 	if name == "ergo_queue_new" {
 		if args[1].n < 0 {
-			return Defect{Msg: "panic: queue: negative capacity"}
+			return Defect{"panic: queue: negative capacity"}
 		}
 		let id = allocCell(h, rcCell{kind: rcKindQueue, str: "", elems: []rv{}, capTys: []int{args[1].n, 0}, entries: []rcMapEntry{}, elemTy: args[0].n, keyTy: -1, valTy: -1, rc: 1, shared: true, freed: false})
 		return rv{..rvZero(), cell: id}
 	}
 	let id = args[0].cell
 	if id <= 0 || id >= h.cells.Len() || !checkCellLive(h, id, name) || h.cells[id].kind != rcKindQueue {
-		return Defect{Msg: "nb2 interp: \(name) of no queue cell"}
+		return Defect{"nb2 interp: \(name) of no queue cell"}
 	}
 	let q = h.cells[id]
 	let capacity = q.capTys[0]
@@ -333,7 +333,7 @@ func queueExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
 			return rvInt(2)
 		}
 		if full {
-			return Defect{Msg: wouldPark("Push on a full queue")}
+			return Defect{wouldPark("Push on a full queue")}
 		}
 		let v = dupVal(h, q.elemTy, args[1], name)
 		h.cells[id] = rcCell{..q, elems: q.elems.Append(v)}
@@ -347,14 +347,14 @@ func queueExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
 		if ended || name == "ergo_queue_poll" {
 			return pair(1, none)
 		}
-		return Defect{Msg: wouldPark("Pop on an open, empty queue")}
+		return Defect{wouldPark("Pop on an open, empty queue")}
 	}
 	if name == "ergo_queue_slide" {
 		if ended {
 			return pair(2, none)
 		}
 		if capacity == 0 {
-			return Defect{Msg: "panic: queue: Slide on a queue of capacity 0"}
+			return Defect{"panic: queue: Slide on a queue of capacity 0"}
 		}
 		let v = dupVal(h, q.elemTy, args[1], name)
 		if full {
@@ -381,7 +381,7 @@ func queueExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
 		h.cells[id] = rcCell{..q, elems: []rv{}, capTys: []int{capacity, 1}}
 		return allocSlice(h, q.elemTy, q.elems, false)
 	}
-	Defect{Msg: "nb2 interp: no queue operation " + name}
+	Defect{"nb2 interp: no queue operation " + name}
 }
 
 // QueuesAreFirstInFirstOut: the cell's queue against std/queue's rules on
@@ -556,7 +556,7 @@ func newScriptCellV(script string, op string) V {
 func scriptCell(m mut Machine, h V, op string) int fails Defect {
 	let c = try handleRefCell(m, h, op)
 	if m.cells[c].Box.Get(scriptMetaKey) == option.None {
-		return Defect{Msg: "nb2 interp: \(op) of no scriptop cell"}
+		return Defect{"nb2 interp: \(op) of no scriptop cell"}
 	}
 	c
 }
@@ -652,7 +652,7 @@ func scriptExtern(m mut Machine, name string, args []V) V fails Defect {
 		if args.Len() == 2 {
 			return newCell(m, mir.TUnit, newScriptCellV(args[0].S, args[1].S))
 		}
-		return Defect{Msg: "nb2 interp: ergo_script_new_op of \(args.Len()) arguments"}
+		return Defect{"nb2 interp: ergo_script_new_op of \(args.Len()) arguments"}
 	}
 	if name == "ergo_script_unanswered" {
 		let mut touched = []int{}
@@ -723,7 +723,7 @@ func scriptExtern(m mut Machine, name string, args []V) V fails Defect {
 		if calls.Len() > v.N {
 			return unit()
 		}
-		Defect{Msg: wouldPark("WaitCall on an Op with no unread call")}
+		Defect{wouldPark("WaitCall on an Op with no unread call")}
 	case "ergo_script_call":
 		let calls2 = calls.Append(args[1])
 		m.moved = true
@@ -739,9 +739,9 @@ func scriptExtern(m mut Machine, name string, args []V) V fails Defect {
 		}
 		let heldEntry = V{..unit(), N: 0, Xs: []V{args[1]}}
 		m.cells[c] = withScriptParts(v, v.N, calls2, answer, held.Append(heldEntry), early, meta)
-		Defect{Msg: wouldPark("Call on a held Op")}
+		Defect{wouldPark("Call on a held Op")}
 	case _:
-		Defect{Msg: "nb2 interp: no scriptop operation " + name}
+		Defect{"nb2 interp: no scriptop operation " + name}
 	}
 }
 
@@ -824,7 +824,7 @@ func scriptExternRC(h mut rcHeap, name string, args []rv, resTy int) rv fails De
 		} else if args.Len() == 2 {
 			(mir.TUnit, strOfRC(h, args[0], name), strOfRC(h, args[1], name))
 		} else {
-			return Defect{Msg: "nb2 interp: ergo_script_new_op of \(args.Len()) arguments"}
+			return Defect{"nb2 interp: ergo_script_new_op of \(args.Len()) arguments"}
 		}
 		let fTy = if resTy >= 0 && resTy < h.p.Types.Types.Len() { h.p.Types.Types[resTy].Value } else { -1 }
 		let id = allocCell(h, rcCell{kind: rcKindScriptOp, str: script + "\t" + op, elems: []rv{rvZero()}, capTys: []int{0, 0, 0, 0}, entries: []rcMapEntry{}, elemTy: ty, keyTy: 0, valTy: fTy, rc: 1, shared: true, freed: false})
@@ -855,7 +855,7 @@ func scriptExternRC(h mut rcHeap, name string, args []rv, resTy int) rv fails De
 	}
 	let id = args[0].cell
 	if id <= 0 || id >= h.cells.Len() || !checkCellLive(h, id, name) || h.cells[id].kind != rcKindScriptOp {
-		return Defect{Msg: "nb2 interp: \(name) of no scriptop cell"}
+		return Defect{"nb2 interp: \(name) of no scriptop cell"}
 	}
 	let c = h.cells[id]
 	let flags = c.capTys[0]
@@ -917,7 +917,7 @@ func scriptExternRC(h mut rcHeap, name string, args []rv, resTy int) rv fails De
 		if callsN > read {
 			return rvZero()
 		}
-		Defect{Msg: wouldPark("WaitCall on an Op with no unread call")}
+		Defect{wouldPark("WaitCall on an Op with no unread call")}
 	case "ergo_script_call":
 		let a = dupVal(h, c.elemTy, args[1], name)
 		let calls2 = calls.Append(a)
@@ -937,9 +937,9 @@ func scriptExternRC(h mut rcHeap, name string, args []rv, resTy int) rv fails De
 		let held2 = held.Append(dupVal(h, c.elemTy, a, name))
 		let elems = []rv{c.elems[0]}.Concat(calls2).Concat(held2).Concat(early)
 		h.cells[id] = rcCell{..c, elems: elems, capTys: []int{flags, touch, callsN + 1, heldN + 1}}
-		Defect{Msg: wouldPark("Call on a held Op")}
+		Defect{wouldPark("Call on a held Op")}
 	case _:
-		Defect{Msg: "nb2 interp: no scriptop operation " + name}
+		Defect{"nb2 interp: no scriptop operation " + name}
 	}
 }
 
@@ -971,7 +971,7 @@ func rootExtern(m mut Machine, name string, args []V) V fails Defect {
 	}
 	let c = args[0].N - 1
 	if c < 0 || c >= m.cells.Len() {
-		return Defect{Msg: "nb2 interp: \(name) of no HostRoot cell"}
+		return Defect{"nb2 interp: \(name) of no HostRoot cell"}
 	}
 	if name == "ergo_root_name" {
 		return V{..unit(), S: m.cells[c].S}
@@ -980,7 +980,7 @@ func rootExtern(m mut Machine, name string, args []V) V fails Defect {
 		m.cells[c] = V{..m.cells[c], F: 1.0}
 		return unit()
 	}
-	Defect{Msg: "nb2 interp: the runtime's \(name) is not modelled"}
+	Defect{"nb2 interp: the runtime's \(name) is not modelled"}
 }
 
 func rootExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
@@ -989,7 +989,7 @@ func rootExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
 	}
 	let id = args[0].cell
 	if id <= 0 || id >= h.cells.Len() || !checkCellLive(h, id, name) || h.cells[id].kind != rcKindRoot {
-		return Defect{Msg: "nb2 interp: \(name) of no HostRoot cell"}
+		return Defect{"nb2 interp: \(name) of no HostRoot cell"}
 	}
 	let c = h.cells[id]
 	if name == "ergo_root_name" {
@@ -999,7 +999,7 @@ func rootExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
 		h.cells[id] = rcCell{..c, capTys: []int{c.capTys[0], 1}}
 		return rvZero()
 	}
-	Defect{Msg: "nb2 interp: the runtime's \(name) is not modelled"}
+	Defect{"nb2 interp: the runtime's \(name) is not modelled"}
 }
 
 // rootKeyRC is rootKey of the counted HostRoot v: "-1" for no root cell.

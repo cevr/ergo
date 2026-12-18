@@ -200,11 +200,11 @@ func parseBindCArgs(args []string) bindCArgs fails bindFlagError {
 func readBindFile(path string) string fails bindPathError needs fs.Files {
 	fs.Files.ReadFile(path) catch {
 	case fs.NotFound:
-		return bindPathError{Msg: "open " + path + ": no such file or directory"}
+		return bindPathError{"open " + path + ": no such file or directory"}
 	case fs.Denied:
-		return bindPathError{Msg: "open " + path + ": permission denied"}
+		return bindPathError{"open " + path + ": permission denied"}
 	case fs.Failed as e:
-		return bindPathError{Msg: "open " + path + ": " + e.Reason}
+		return bindPathError{"open " + path + ": " + e.Reason}
 	}
 }
 
@@ -224,15 +224,15 @@ func bindErgoDest(out string, workDir string, importPath string) bindDest fails 
 	let goModPath = filepath.Join([]string{root.Dir, "go.mod"})
 	let modText = fs.Files.ReadFile(goModPath) catch {
 	case fs.NotFound:
-		return bindPathError{Msg: "the module at " + root.Dir + " has no go.mod beside ergo.mod; run go mod init there, then go get each Go module it binds (docs/spec/interop.md, Go modules)"}
+		return bindPathError{"the module at " + root.Dir + " has no go.mod beside ergo.mod; run go mod init there, then go get each Go module it binds (docs/spec/interop.md, Go modules)"}
 	case fs.Denied | fs.Failed:
-		return bindPathError{Msg: "cannot read " + goModPath}
+		return bindPathError{"cannot read " + goModPath}
 	}
 	let modPath = match goModModulePath(modText) {
 	case option.Some[string] as s:
 		s.Value
 	case option.None:
-		return bindPathError{Msg: goModPath + " has no module directive"}
+		return bindPathError{goModPath + " has no module directive"}
 	}
 	bindDest{Path: filepath.Join([]string{root.Dir, rel}), Stamp: modPath}
 }
@@ -266,7 +266,7 @@ func goModModulePath(text string) option.Option[string] {
 		if strings.HasPrefix(trimmed, "module ") {
 			let fields = strings.Fields(strings.TrimPrefix(trimmed, "module "))
 			if fields.Len() > 0 {
-				return option.Some[string]{Value: strings.TrimSuffix(strings.TrimPrefix(fields[0], "\""), "\"")}
+				return option.Some[string]{strings.TrimSuffix(strings.TrimPrefix(fields[0], "\""), "\"")}
 			}
 		}
 	}

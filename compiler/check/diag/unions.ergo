@@ -33,7 +33,7 @@ func UnionVariants(k []syntax.Parsed) []Diag {
 				continue
 			}
 			match dense.Unpack(td.Spec) {
-			case option.Some{Value: sp}:
+			case option.Some{sp}:
 				match syntax.ViewOf(p.Tree, sp) {
 				case syntax.InterfaceType as it:
 					// One member that is no inline variant is an alias
@@ -49,7 +49,7 @@ func UnionVariants(k []syntax.Parsed) []Diag {
 						let name = syntax.NodeText(p, m)
 						let at = syntax.NodePos(p, m)
 						match shapes.Get(name) {
-						case option.Some{Value: noun}:
+						case option.Some{noun}:
 							if noun != "a record" && noun != "a union" {
 								out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, m) - at, Code: CodeType, Message: "a union variant is a record declared in this package; \(name) is \(noun) (types.md, Unions 1)"})
 							}
@@ -100,7 +100,7 @@ law UnionVariantsRefuseNonRecordsOnly(n int) {
 
 func specNoun(p syntax.Parsed, spec dense.Opt[syntax.Node]) string {
 	match dense.Unpack(spec) {
-	case option.Some{Value: sp}:
+	case option.Some{sp}:
 		match syntax.ViewOf(p.Tree, sp) {
 		case syntax.StructType:
 			"a record"

@@ -200,11 +200,11 @@ func loadMirrorStd(mem fstest.Memory, root string) bool {
 func readSourceFile(fp string) modcheck.Source fails LoadError needs fs.Files {
 	let text = fs.Files.ReadFile(fp) catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
-		return LoadError{Why: "cannot read \(fp)"}
+		return LoadError{"cannot read \(fp)"}
 	}
 	let parsed = syntax.Parse(text)
 	if parsed.Failed {
-		return LoadError{Why: "parse error in \(fp): \(parsed.Line):\(parsed.Column) \(parsed.Message)"}
+		return LoadError{"parse error in \(fp): \(parsed.Line):\(parsed.Column) \(parsed.Message)"}
 	}
 	modcheck.Source{Path: fp, Text: text, Parsed: parsed}
 }
@@ -234,7 +234,7 @@ func LoadPackages(workDir string, stdDir0 string, targets []string) Loaded fails
 			let baseRel = if raw == "..." || raw == "./..." { "." } else { strings.TrimSuffix(raw, "/...") }
 			let startDir = filepath.Clean(filepath.AbsFrom(cleanWD, baseRel))
 			if !fs.IsDir(startDir) {
-				return LoadError{Why: "target directory does not exist: \(raw)"}
+				return LoadError{"target directory does not exist: \(raw)"}
 			}
 			for d in walkTargetDirs(startDir) {
 				if driver.HasErgoFiles(d) && seenDir.Get(d) == option.None {
@@ -251,14 +251,14 @@ func LoadPackages(workDir string, stdDir0 string, targets []string) Loaded fails
 				}
 			} else if fs.IsDir(abs) {
 				if !driver.HasErgoFiles(abs) {
-					return LoadError{Why: "no .ergo files in target: \(raw)"}
+					return LoadError{"no .ergo files in target: \(raw)"}
 				}
 				if seenDir.Get(abs) == option.None {
 					seenDir = seenDir.Put(abs, true)
 					dirs = dirs.Append(abs)
 				}
 			} else {
-				return LoadError{Why: "target does not exist: \(raw)"}
+				return LoadError{"target does not exist: \(raw)"}
 			}
 		}
 	}
@@ -337,7 +337,7 @@ func LoadPackages(workDir string, stdDir0 string, targets []string) Loaded fails
 		if extText != "" {
 			rows = fromcheck.Rows(extText) catch {
 			case fromcheck.Refused as rf:
-				return LoadError{Why: rf.Why}
+				return LoadError{rf.Why}
 			}
 		}
 	}

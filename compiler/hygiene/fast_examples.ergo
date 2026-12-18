@@ -33,12 +33,12 @@ func ExampleKillerName(killer string) string {
 	}
 	let mut program = rest
 	match strings.Cut(program, "/") {
-	case option.Some{Value: h}:
+	case option.Some{h}:
 		program = h.Before
 	case option.None:
 	}
 	match strings.Cut(program, " ") {
-	case option.Some{Value: h}:
+	case option.Some{h}:
 		program = h.Before
 	case option.None:
 	}
@@ -94,7 +94,7 @@ func FastTierExampleFindings(fastTierText string, ledgerTexts [](string, string)
 // are both no mark.
 func fastTierMarked(m Map[string, bool], key string) bool {
 	match m.Get(key) {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		v
 	case option.None:
 		false
@@ -126,14 +126,14 @@ func fastTierNamedPrograms(ledgerTexts [](string, string)) (Map[string, []string
 		match fastTierDecode(text) {
 		case option.None:
 			problems = problems.Append(path + ": malformed ledger")
-		case option.Some{Value: root}:
+		case option.Some{root}:
 			for row in fastTierArrayField(root, "mutants") {
 				let rowName = fastTierStrField(row, "name")
 				for killer in fastTierStrArrayField(row, "killers") {
 					let program = ExampleKillerName(killer)
 					if program != "" {
 						match named.Get(program) {
-						case option.Some{Value: rows}:
+						case option.Some{rows}:
 							named[program] = rows.Append(rowName)
 						case option.None:
 							named[program] = []string{rowName}
@@ -150,7 +150,7 @@ func fastTierNamedPrograms(ledgerTexts [](string, string)) (Map[string, []string
 // names it.
 func fastTierNamedRows(named Map[string, []string], program string) []string {
 	match named.Get(program) {
-	case option.Some{Value: rows}:
+	case option.Some{rows}:
 		rows
 	case option.None:
 		[]string{}
@@ -164,7 +164,7 @@ func fastTierDecode(text string) option.Option[json.Value] {
 	case json.Malformed, codec.WireWrongKind, codec.WireMissingField, codec.WireUnknownTag:
 		return option.None
 	}
-	option.Some[json.Value]{Value: v}
+	option.Some[json.Value]{v}
 }
 
 // fastTierField is the member value of an object, none when v is no
@@ -175,7 +175,7 @@ func fastTierField(v json.Value, key string) option.Option[json.Value] {
 		let mut out option.Option[json.Value] = option.None
 		for m in obj.Members {
 			if m.Key == key {
-				out = option.Some[json.Value]{Value: m.Value}
+				out = option.Some[json.Value]{m.Value}
 			}
 		}
 		out
@@ -188,7 +188,7 @@ func fastTierField(v json.Value, key string) option.Option[json.Value] {
 // string member.
 func fastTierStrField(v json.Value, key string) string {
 	match fastTierField(v, key) {
-	case option.Some{Value: fv}:
+	case option.Some{fv}:
 		match fv {
 		case json.Str as s:
 			s.Value
@@ -204,7 +204,7 @@ func fastTierStrField(v json.Value, key string) string {
 // when it is no array member.
 func fastTierArrayField(v json.Value, key string) []json.Value {
 	match fastTierField(v, key) {
-	case option.Some{Value: fv}:
+	case option.Some{fv}:
 		match fv {
 		case json.Array as a:
 			a.Items

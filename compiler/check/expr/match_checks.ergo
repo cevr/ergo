@@ -197,7 +197,7 @@ func mcTypeAtUn(idx mcIndex, k Pkg, file int, x dense.ID[syntax.Node]) option.Op
 	let tr = tree(k, file)
 	let u = unparen(tr, x)
 	match mcTypeAt(idx, k, file, x) {
-	case option.Some{Value: ty}:
+	case option.Some{ty}:
 		some(ty)
 	case option.None:
 		mcTypeAt(idx, k, file, u)
@@ -218,7 +218,7 @@ func checkMatchTotalityAndControl(s mut store.Store, k Pkg, t mut Typer) {
 		let vs = syntax.VarSpecOf(lp.Tree, lt.spec)
 		checkVarSpecPattern(s, k, t, idx, vs)
 		match dense.Unpack(vs.Value) {
-		case option.Some{Value: val}:
+		case option.Some{val}:
 			let mut br = []int{mcBrPackage}
 			walkExprControl(s, k, t, idx, val, &br)
 		case option.None:
@@ -232,13 +232,13 @@ func checkMatchTotalityAndControl(s mut store.Store, k Pkg, t mut Typer) {
 		t.file = f.File
 		t.fn = i
 		match dense.Unpack(f.Body) {
-		case option.Some{Value: b}:
+		case option.Some{b}:
 			if syntax.KindOf(p.Tree, b) == syntax.KBlockStmt {
 				let bs = syntax.BlockStmtOf(p.Tree, b)
 				let kd = syntax.KindOf(p.Tree, f.Decl)
 				if kd == syntax.KFuncDecl || (kd == syntax.KLawDecl && !syntax.LawDeclOf(p.Tree, f.Decl).Equation && !syntax.LawDeclOf(p.Tree, f.Decl).Rewrite) {
 					match sigResult(*s, f.Sig) {
-					case option.Some{Value: rt}:
+					case option.Some{rt}:
 						if !hasInvalidT(*s, rt, 0) {
 							let fnLabel = if kd == syntax.KLawDecl {
 								"law \(types.NameText(p, f.Name))"
@@ -271,13 +271,13 @@ law RefutableLetPatternIsRefused(n int) {
 }
 func checkVarSpecPattern(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, vs syntax.VarSpec) {
 	match dense.Unpack(vs.Pattern) {
-	case option.Some{Value: pat}:
+	case option.Some{pat}:
 		if hasBadNode(k, *t, pat, uint8(3)) {
 			return
 		}
 		let mut valType option.Option[dense.ID[store.TKey]] = option.None
 		match dense.Unpack(vs.Value) {
-		case option.Some{Value: val}:
+		case option.Some{val}:
 			if hasBadNode(k, *t, val, uint8(3)) {
 				return
 			}
@@ -285,11 +285,11 @@ func checkVarSpecPattern(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, vs 
 		case option.None:
 		}
 		let subjOpt = match valType {
-		case option.Some{Value: ty}:
+		case option.Some{ty}:
 			some(ty)
 		case option.None:
 			match dense.Unpack(vs.Type) {
-			case option.Some{Value: tx}:
+			case option.Some{tx}:
 				let rt = types.Resolve(s, envOf(*s, k, *t), tx)
 				if valid(*s, rt) { some(rt) } else { option.None }
 			case option.None:
@@ -297,7 +297,7 @@ func checkVarSpecPattern(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, vs 
 			}
 		}
 		match subjOpt {
-		case option.Some{Value: st}:
+		case option.Some{st}:
 			if !hasInvalidT(*s, st, 0) {
 				checkIrrefutablePattern(s, k, t, pat, st, "let")
 			}
@@ -321,7 +321,7 @@ func walkStmtControl(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense
 			let vs = syntax.VarSpecOf(tr, vd.Spec)
 			checkVarSpecPattern(s, k, t, idx, vs)
 			match dense.Unpack(vs.Value) {
-			case option.Some{Value: val}:
+			case option.Some{val}:
 				walkExprControl(s, k, t, idx, val, br)
 			case option.None:
 			}
@@ -332,7 +332,7 @@ func walkStmtControl(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense
 		let vs = syntax.VarSpecOf(tr, x)
 		checkVarSpecPattern(s, k, t, idx, vs)
 		match dense.Unpack(vs.Value) {
-		case option.Some{Value: val}:
+		case option.Some{val}:
 			walkExprControl(s, k, t, idx, val, br)
 		case option.None:
 		}
@@ -347,7 +347,7 @@ func walkStmtControl(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense
 		walkExprControl(s, k, t, idx, ifs.Cond, br)
 		walkStmtControl(s, k, t, idx, ifs.Body, br)
 		match dense.Unpack(ifs.Else) {
-		case option.Some{Value: e}:
+		case option.Some{e}:
 			walkStmtControl(s, k, t, idx, e, br)
 		case option.None:
 		}
@@ -356,7 +356,7 @@ func walkStmtControl(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense
 	if kd == syntax.KForStmt {
 		let fs = syntax.ForStmtOf(tr, x)
 		match dense.Unpack(fs.Cond) {
-		case option.Some{Value: c}:
+		case option.Some{c}:
 			walkExprControl(s, k, t, idx, c, br)
 		case option.None:
 		}
@@ -425,7 +425,7 @@ func walkStmtControl(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense
 			t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "return cannot leave a block argument; the block yields its last expression (grammar.md, Statements 5)"})
 		}
 		match dense.Unpack(syntax.ReturnStmtOf(tr, x).Result) {
-		case option.Some{Value: r}:
+		case option.Some{r}:
 			walkExprControl(s, k, t, idx, r, br)
 		case option.None:
 		}
@@ -466,7 +466,7 @@ func walkExprControl(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense
 		if store.KindOfType(*s, sig) == store.KSig && syntax.KindOf(tr, fl.Body) == syntax.KBlockStmt {
 			let bs = syntax.BlockStmtOf(tr, fl.Body)
 			match sigResult(*s, sig) {
-			case option.Some{Value: rt}:
+			case option.Some{rt}:
 				if !hasInvalidT(*s, rt, 0) {
 					checkYieldList(s, k, t, idx, bs.List, bs.Rbrace, tailBody{Rbrace: bs.Rbrace, Label: "this function literal"})
 				}
@@ -506,7 +506,7 @@ func walkExprControl(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense
 			walkExprControl(s, k, t, idx, syntax.Item(tr, ce.Args, i), br)
 		}
 		match dense.Unpack(ce.Trailing) {
-		case option.Some{Value: tb}:
+		case option.Some{tb}:
 			let isW = syntax.KindOf(tr, ce.Fun) == syntax.KIdent && types.NameText(p, ce.Fun) == "with"
 			let kind = if isW { mcBrWith } else { mcBrBarrier }
 			*br = (*br).Append(kind)
@@ -523,7 +523,7 @@ func walkExprControl(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense
 		for i in 0..syntax.Len(entries) {
 			let ent = syntax.ContextEntryOf(tr, syntax.Item(tr, entries, i))
 			match dense.Unpack(ent.Value) {
-			case option.Some{Value: v}:
+			case option.Some{v}:
 				walkExprControl(s, k, t, idx, v, br)
 			case option.None:
 			}
@@ -596,7 +596,7 @@ func checkRangeHeader(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, rs syn
 	let mut singleDomain = false
 	let mut domainText = ""
 	match mcTypeAtUn(idx, k, t.file, rx) {
-	case option.Some{Value: xt}:
+	case option.Some{xt}:
 		let name = mcDeclTypeName(*s, k, xt)
 		if name == "Range" || name == "Seq" {
 			singleDomain = true
@@ -610,11 +610,11 @@ func checkRangeHeader(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, rs syn
 			let be = syntax.BinaryExprOf(tr, rx)
 			if syntax.TokKind(p, be.Op) == syntax.DotDot {
 				let et = match mcTypeAtUn(idx, k, t.file, be.X) {
-				case option.Some{Value: v}:
+				case option.Some{v}:
 					v
 				case option.None:
 					match mcTypeAtUn(idx, k, t.file, be.Y) {
-					case option.Some{Value: v}:
+					case option.Some{v}:
 						v
 					case option.None:
 						store.TBasic(s, bInt)
@@ -627,12 +627,12 @@ func checkRangeHeader(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, rs syn
 		}
 	}
 	match dense.Unpack(rs.Key) {
-	case option.Some{Value: keyNode}:
+	case option.Some{keyNode}:
 		if singleDomain {
 			t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: keyNode, Code: "S108", Message: "a for over \(domainText) binds one name, the element: for x in …"})
 		} else if syntax.KindOf(tr, keyNode) != syntax.KIdent {
 			match posT {
-			case option.Some{Value: pt}:
+			case option.Some{pt}:
 				if !hasInvalidT(*s, pt, 0) {
 					checkIrrefutablePattern(s, k, t, keyNode, pt, "for")
 				}
@@ -643,7 +643,7 @@ func checkRangeHeader(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, rs syn
 	}
 	if syntax.KindOf(tr, rs.Value) != syntax.KIdent {
 		match elemT {
-		case option.Some{Value: et}:
+		case option.Some{et}:
 			if !hasInvalidT(*s, et, 0) {
 				checkIrrefutablePattern(s, k, t, rs.Value, et, "for")
 			}
@@ -714,7 +714,7 @@ func exprIsNoValue(s store.Store, k Pkg, t Typer, idx mcIndex, file int, x0 dens
 			}
 		}
 		match mcTypeAtUn(idx, k, file, ce.Fun) {
-		case option.Some{Value: ft}:
+		case option.Some{ft}:
 			if store.KindOfType(s, ft) == store.KSig {
 				return !isSome(sigResult(s, ft))
 			}
@@ -760,7 +760,7 @@ func checkYieldStmt(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense.
 			checkYieldList(s, k, t, idx, bs.List, bs.Rbrace, why)
 		}
 		match dense.Unpack(ifs.Else) {
-		case option.Some{Value: e}:
+		case option.Some{e}:
 			if syntax.KindOf(tr, e) == syntax.KBlockStmt {
 				let ebs = syntax.BlockStmtOf(tr, e)
 				checkYieldList(s, k, t, idx, ebs.List, ebs.Rbrace, why)
@@ -814,7 +814,7 @@ func checkYieldStmt(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense.
 			let ce = syntax.CallExprOf(tr, y)
 			if syntax.KindOf(tr, ce.Fun) == syntax.KIdent && types.NameText(p, ce.Fun) == "with" {
 				match dense.Unpack(ce.Trailing) {
-				case option.Some{Value: tb}:
+				case option.Some{tb}:
 					if syntax.KindOf(tr, tb) == syntax.KBlockStmt {
 						let tbs = syntax.BlockStmtOf(tr, tb)
 						checkYieldList(s, k, t, idx, tbs.List, tbs.Rbrace, why)
@@ -992,7 +992,7 @@ func recordFieldList(s mut store.Store, k Pkg, ty dense.ID[store.TKey]) option.O
 			let st = store.TSubst(s, fd.T, targs)
 			out = out.Append(mcFieldSpec{name: fd.Name, t: infer.Unmarked(*s, st)})
 		}
-		return option.Some{Value: out}
+		return option.Some{out}
 	}
 	let (path, rec, iargs) = importedRec(*s, k, u)
 	if rec != "" {
@@ -1004,21 +1004,21 @@ func recordFieldList(s mut store.Store, k Pkg, ty dense.ID[store.TKey]) option.O
 				let mut out = []mcFieldSpec{}
 				for fd in d.K.Recs[dr].Fields {
 					match port(s, k, d, fd.T) {
-					case option.Some{Value: pt}:
+					case option.Some{pt}:
 						let st = store.TSubst(s, pt, iargs)
 						out = out.Append(mcFieldSpec{name: fd.Name, t: infer.Unmarked(*s, st)})
 					case option.None:
 						return option.None
 					}
 				}
-				return option.Some{Value: out}
+				return option.Some{out}
 			}
 		}
 	}
 	if store.KindOfType(*s, u) == store.KInstance {
 		let ops = store.OperandsOf(*s, u)
 		if mcDeclTypeName(*s, k, u) == "Some" && ops.Len() == 1 {
-			return option.Some{Value: []mcFieldSpec{mcFieldSpec{name: "Value", t: ops[0]}}}
+			return option.Some{[]mcFieldSpec{mcFieldSpec{name: "Value", t: ops[0]}}}
 		}
 	}
 	option.None
@@ -1045,7 +1045,7 @@ func isUninhabitedType(s mut store.Store, k Pkg, ty dense.ID[store.TKey], depth 
 		return false
 	}
 	match recordFieldList(s, k, u) {
-	case option.Some{Value: fs}:
+	case option.Some{fs}:
 		for f in fs {
 			if isUninhabitedType(s, k, f.t, depth+1) {
 				return true
@@ -1129,7 +1129,7 @@ func addCol(sp mut mcPatSpace, s mut store.Store, k Pkg, ty dense.ID[store.TKey]
 		return idx
 	}
 	match recordFieldList(s, k, underT) {
-	case option.Some{Value: fs}:
+	case option.Some{fs}:
 		let idx = sp.cols.Len()
 		sp.cols = sp.cols.Append(mcColInfo{parent: parent, field: field, dom: mcDomRecord, size: 1, ty: ty, variants: []dense.ID[store.TKey]{}, empty: []bool{false}, fields: fs, consts: []string{}, children: []mcChildSlot{}})
 		return idx
@@ -1367,7 +1367,7 @@ func solverMissing(sp mut mcPatSpace, rows [][]mcCell) mcMissRes {
 		return mcMissRes{found: false, witness: []int{}}
 	}
 	match sp.memo.Get(key) {
-	case option.Some{Value: cached}:
+	case option.Some{cached}:
 		return cached
 	case option.None:
 	}
@@ -1717,7 +1717,7 @@ func writeRecordWitness(sp mcPatSpace, s mut store.Store, k Pkg, t Typer, w []in
 		return
 	}
 	let fnames = match recordFieldList(s, k, ty) {
-	case option.Some{Value: fs}:
+	case option.Some{fs}:
 		fs
 	case option.None:
 		[]mcFieldSpec{}
@@ -1751,7 +1751,7 @@ func resolvePatternTypeNode(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax
 		return some(ty)
 	}
 	match subj {
-	case option.Some{Value: st}:
+	case option.Some{st}:
 		elidedIn(s, k, t, x, st)
 	case option.None:
 		option.None
@@ -1905,7 +1905,7 @@ func patternQualifier(p syntax.Parsed, x dense.ID[syntax.Node]) (string, dense.I
 	}
 	if syntax.KindOf(p.Tree, h) == syntax.KCompositeLit {
 		h = match dense.Unpack(syntax.CompositeLitOf(p.Tree, h).Type) {
-		case option.Some{Value: tp}:
+		case option.Some{tp}:
 			tp
 		case option.None:
 			return ("", x, false)
@@ -1961,7 +1961,7 @@ func resolveHeadType(s mut store.Store, k Pkg, t mut Typer, sp mcPatSpace, x den
 		}
 		let ptOpt = resolvePatternTypeNode(s, k, *t, x, some(subj))
 		let pt = match ptOpt {
-		case option.Some{Value: v}:
+		case option.Some{v}:
 			v
 		case option.None:
 			return (0, subj, []int{}, false)
@@ -2015,7 +2015,7 @@ func resolveHeadType(s mut store.Store, k Pkg, t mut Typer, sp mcPatSpace, x den
 	}
 	let ptOpt = resolvePatternTypeNode(s, k, *t, x, some(subj))
 	let mut pt = match ptOpt {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		v
 	case option.None:
 		return (0, subj, []int{}, false)
@@ -2043,7 +2043,7 @@ func isLocalShadowedIdent(k Pkg, file int, id dense.ID[syntax.Node]) bool {
 	match bind.ResolutionOf(k.U, k.Ps, pnode(k, file, id)) {
 	case bind.Declared as d:
 		match dense.Unpack(bind.ParentOf(k.Ps, d.At)) {
-		case option.Some{Value: par}:
+		case option.Some{par}:
 			let (pf, pr) = bind.RowOf(k.Ps, par)
 			if pf < 0 || pf >= k.Parsed.Len() {
 				return false
@@ -2074,7 +2074,7 @@ func isTypeIdentNode(s mut store.Store, k Pkg, t Typer, id dense.ID[syntax.Node]
 			let dn = syntax.NodeAt(dtr, dnRow)
 			let dk = syntax.KindOf(dtr, dn)
 			let pk = match dense.Unpack(bind.ParentOf(k.Ps, d.At)) {
-			case option.Some{Value: pn}:
+			case option.Some{pn}:
 				let (pf, pndRow) = bind.RowOf(k.Ps, pn)
 				if pf == df { syntax.KindOf(dtr, syntax.NodeAt(dtr, pndRow)) } else { uint8(0) }
 			case option.None:
@@ -2259,7 +2259,7 @@ func resolvePatternOne(s mut store.Store, k Pkg, t mut Typer, sp mut mcPatSpace,
 	if kd == syntax.KCompositeLit {
 		let cl = syntax.CompositeLitOf(tr, x)
 		let tx = match dense.Unpack(cl.Type) {
-		case option.Some{Value: tp}:
+		case option.Some{tp}:
 			tp
 		case option.None:
 			return mcResolved{pat: -1, more: []int{}, has: false, ok: false}
@@ -2269,7 +2269,7 @@ func resolvePatternOne(s mut store.Store, k Pkg, t mut Typer, sp mut mcPatSpace,
 			return mcResolved{pat: -1, more: []int{}, has: false, ok: false}
 		}
 		let fs = match recordFieldList(s, k, rt) {
-		case option.Some{Value: fl}:
+		case option.Some{fl}:
 			fl
 		case option.None:
 			return mcResolved{pat: -1, more: []int{}, has: false, ok: false}
@@ -2423,7 +2423,7 @@ func resolvePatternAlts(s mut store.Store, k Pkg, t mut Typer, sp mut mcPatSpace
 	if kd == syntax.KCompositeLit {
 		let cl = syntax.CompositeLitOf(tr, u)
 		let tx = match dense.Unpack(cl.Type) {
-		case option.Some{Value: tp}:
+		case option.Some{tp}:
 			tp
 		case option.None:
 			return ([]mcResolved{}, false)
@@ -2433,7 +2433,7 @@ func resolvePatternAlts(s mut store.Store, k Pkg, t mut Typer, sp mut mcPatSpace
 			return ([]mcResolved{}, false)
 		}
 		let fs = match recordFieldList(s, k, rt) {
-		case option.Some{Value: fl}:
+		case option.Some{fl}:
 			fl
 		case option.None:
 			return ([]mcResolved{}, false)
@@ -2656,11 +2656,11 @@ func checkMatchNode(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, mNode de
 		let ts = syntax.TypeSwitchStmtOf(tr, mNode)
 		for j in 0..n {
 			let st = match mcTypeAtUn(idx, k, t.file, subjects[j]) {
-			case option.Some{Value: v}:
+			case option.Some{v}:
 				some(v)
 			case option.None:
 				match mcTypeAtUn(idx, k, t.file, ts.Subject) {
-				case option.Some{Value: tv}:
+				case option.Some{tv}:
 					let tu = underType(s, k, k.facts, tv)
 					if store.KindOfType(*s, tu) == store.KTuple && store.OperandsOf(*s, tu).Len() == n {
 						some(store.OperandsOf(*s, tu)[j])
@@ -2672,7 +2672,7 @@ func checkMatchNode(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, mNode de
 				}
 			}
 			match st {
-			case option.Some{Value: v}:
+			case option.Some{v}:
 				if hasInvalidT(*s, v, 0) {
 					valid = false
 				} else {
@@ -2685,7 +2685,7 @@ func checkMatchNode(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, mNode de
 	} else {
 		for j in 0..n {
 			match mcTypeAtUn(idx, k, t.file, subjects[j]) {
-			case option.Some{Value: v}:
+			case option.Some{v}:
 				if hasInvalidT(*s, v, 0) {
 					valid = false
 				} else {
@@ -2853,7 +2853,7 @@ func substCallSig(s mut store.Store, k Pkg, idx mcIndex, file int, cNode dense.I
 	}
 	if !isSome(baseSig) {
 		match mcTypeAtUn(idx, k, file, c.Fun) {
-		case option.Some{Value: ft}:
+		case option.Some{ft}:
 			if store.KindOfType(*s, ft) == store.KSig {
 				baseSig = some(ft)
 			}
@@ -2861,7 +2861,7 @@ func substCallSig(s mut store.Store, k Pkg, idx mcIndex, file int, cNode dense.I
 		}
 	}
 	let sig0 = match baseSig {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		v
 	case option.None:
 		return option.None
@@ -2919,9 +2919,9 @@ func exprErrorRow(s mut store.Store, k Pkg, idx mcIndex, file int, x0 dense.ID[s
 		return matchChecksWithTailRow(s, k, idx, file, ce, t)
 	}
 	match substCallSig(s, k, idx, file, x, ce, t) {
-	case option.Some{Value: sig}:
+	case option.Some{sig}:
 		match sigErrors(*s, sig) {
-		case option.Some{Value: errRow}:
+		case option.Some{errRow}:
 			let errs = store.OperandsOf(*s, errRow)
 			if errs.Len() == 0 {
 				return ([]dense.ID[store.TKey]{}, false)
@@ -2966,7 +2966,7 @@ test FailedOfAnErrorAliasIsAVariant {
 func matchChecksWithTailRow(s mut store.Store, k Pkg, idx mcIndex, file int, ce syntax.CallExpr, t Typer) ([]dense.ID[store.TKey], bool) {
 	let tr = tree(k, file)
 	match dense.Unpack(ce.Trailing) {
-	case option.Some{Value: b}:
+	case option.Some{b}:
 		if syntax.KindOf(tr, b) != syntax.KBlockStmt {
 			return ([]dense.ID[store.TKey]{}, false)
 		}
@@ -3090,9 +3090,9 @@ func checkCatchExpr(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense.
 			if syntax.KindOf(tr, cu) == syntax.KCompositeLit {
 				let cl = syntax.CompositeLitOf(tr, cu)
 				match dense.Unpack(cl.Type) {
-				case option.Some{Value: tp}:
+				case option.Some{tp}:
 					match resolvePatternTypeNode(s, k, *t, tp, option.None) {
-					case option.Some{Value: r}:
+					case option.Some{r}:
 						if !hasInvalidT(*s, r, 0) {
 							etOpt = some(r)
 						}
@@ -3101,7 +3101,7 @@ func checkCatchExpr(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense.
 				case option.None:
 				}
 				match etOpt {
-				case option.Some{Value: et}:
+				case option.Some{et}:
 					let ci = catchColIndex(s, k, &sp, &errCols, &errColTypes, &errMats, &errOrigins, et)
 					let res = resolvePatternOne(s, k, t, &sp, cu, et, errCols[ci], false, 0)
 					if !res.ok || sp.over {
@@ -3119,7 +3119,7 @@ func checkCatchExpr(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense.
 				}
 			} else {
 				match resolvePatternTypeNode(s, k, *t, cu, option.None) {
-				case option.Some{Value: r}:
+				case option.Some{r}:
 					if !hasInvalidT(*s, r, 0) {
 						etOpt = some(r)
 						patRow = []mcCell{}
@@ -3132,7 +3132,7 @@ func checkCatchExpr(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense.
 				}
 			}
 			match etOpt {
-			case option.Some{Value: et}:
+			case option.Some{et}:
 				items = items.Append(mcCatchItem{te: te, skip: false, rest: false, ty: et, hasT: true, row: patRow, hasR: hasPatRow})
 			case option.None:
 				items = items.Append(mcCatchItem{te: te, skip: true, rest: false, ty: store.TBasic(s, bInt), hasT: false, row: []mcCell{}, hasR: false})

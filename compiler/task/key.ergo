@@ -28,14 +28,14 @@ type Snapshot {
 func reading(snap Snapshot, path string) string {
 	if strings.HasSuffix(path, "/") {
 		return match snap.Dirs.Get(path) {
-		case option.Some{Value: names}:
+		case option.Some{names}:
 			"dir " + path + "\x00" + strings.Join(slices.Sort(slices.Clone(names)), "\x00")
 		case option.None:
 			"missing-dir " + path
 		}
 	}
 	match snap.Files.Get(path) {
-	case option.Some{Value: content}:
+	case option.Some{content}:
 		"file " + path + "\x00" + content
 	case option.None:
 		"missing-file " + path

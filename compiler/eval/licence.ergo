@@ -297,7 +297,7 @@ func BuildLicenceEdges(classNamesPerParam [][]string) ([]LicenceEdgeCase, []stri
 		for p in 0..n {
 			for cname in classNamesPerParam[p] {
 				match reqSeen.Get(cname) {
-				case option.Some{Value: _}:
+				case option.Some{_}:
 				case option.None:
 					reqSeen = reqSeen.Put(cname, true)
 					order = order.Append(cname)
@@ -320,7 +320,7 @@ func BuildLicenceEdges(classNamesPerParam [][]string) ([]LicenceEdgeCase, []stri
 						at[j] = kj
 						let pair = ci + " \u00d7 " + cj
 						match reqSeen.Get(pair) {
-						case option.Some{Value: _}:
+						case option.Some{_}:
 						case option.None:
 							reqSeen = reqSeen.Put(pair, true)
 							order = order.Append(pair)
@@ -648,7 +648,7 @@ func RunLicenceEq(prog mut Program, wt WitnessTable, refTab RefinementTable, fnI
 			}
 			for h in edge.HitNames {
 				let prev = match counts.Get(h) {
-				case option.Some{Value: c}:
+				case option.Some{c}:
 					c
 				case option.None:
 					uint32(0)
@@ -695,7 +695,7 @@ func RunLicenceEq(prog mut Program, wt WitnessTable, refTab RefinementTable, fnI
 	}
 	for cname in allSingle {
 		let c = match counts.Get(cname) {
-		case option.Some{Value: v}:
+		case option.Some{v}:
 			v
 		case option.None:
 			uint32(0)
@@ -704,7 +704,7 @@ func RunLicenceEq(prog mut Program, wt WitnessTable, refTab RefinementTable, fnI
 	}
 	for req in order {
 		let c = match counts.Get(req) {
-		case option.Some{Value: v}:
+		case option.Some{v}:
 			v
 		case option.None:
 			uint32(0)

@@ -178,13 +178,13 @@ func DiscoverAsset(req DiscoverRequest) DiscoveredAsset fails DiscoveryProblem n
 	let asset = try resolveAssetAbsPath(req)
 	let rel = asset.RelPath
 	if strings.HasSuffix(rel, ".ergo") {
-		return TargetIsErgo{ImportPath: req.ImportPath}
+		return TargetIsErgo{req.ImportPath}
 	}
 	let rule = match MatchAssetRule(req.Rules, rel) {
-	case option.Some{Value: r}:
+	case option.Some{r}:
 		r
 	case option.None:
-		return NoMatchingRule{RelPath: rel}
+		return NoMatchingRule{rel}
 	}
 	let comps = try loadCompanionAssets(req.ModRoot, rule.Companions)
 	let canon = if req.ModName == "" { rel } else { req.ModName + "/" + rel }
@@ -468,7 +468,7 @@ func FindWorkRoot(startDir string) option.Option[string] needs fs.Files {
 		let candidate = filepath.Join([]string{cur, "ergo.work"})
 		let ok = existsRegularFile(candidate)
 		if ok {
-			return option.Some[string]{Value: cur}
+			return option.Some[string]{cur}
 		}
 		let parent = filepath.Dir(cur)
 		if parent == cur {
@@ -484,7 +484,7 @@ func FindModuleDir(startDir string) option.Option[string] needs fs.Files {
 	let mut cur = filepath.Clean(startDir)
 	for true {
 		if existsRegularFile(filepath.Join([]string{cur, "ergo.mod"})) || existsRegularFile(filepath.Join([]string{cur, "go.mod"})) {
-			return option.Some[string]{Value: cur}
+			return option.Some[string]{cur}
 		}
 		let parent = filepath.Dir(cur)
 		if parent == cur {

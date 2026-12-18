@@ -114,7 +114,7 @@ law CompareSemverIsTotalAndTransitive(s1 int, s2 int, s3 int) {
 func checkModVer(mv ModVer) fails ToolchainError {
 	let _ = semver.Parse(mv.Version) catch {
 	case semver.Malformed:
-		return ToolchainError{Message: "\(mv.Path) has version \(strconv.Quote(mv.Version)), which is not semantic"}
+		return ToolchainError{"\(mv.Path) has version \(strconv.Quote(mv.Version)), which is not semantic"}
 	}
 }
 
@@ -153,7 +153,7 @@ func ResolveMVS(roots []ModVer, reqs Map[string, []ModVer]) []ModVer fails Toolc
 				continue
 			}
 			match reqs.Get(ModKey(node)) {
-			case option.Some{Value: rs}:
+			case option.Some{rs}:
 				for r in rs {
 					if seen.Get(ModKey(r)) == option.None {
 						seen = seen.Put(ModKey(r), true)
@@ -173,7 +173,7 @@ func ResolveMVS(roots []ModVer, reqs Map[string, []ModVer]) []ModVer fails Toolc
 			continue
 		}
 		let cur = match selected.Get(mv.Path) {
-		case option.Some{Value: v}:
+		case option.Some{v}:
 			v
 		case option.None:
 			""
@@ -205,7 +205,7 @@ func oracleMVS(roots []ModVer, reqs Map[string, []ModVer]) []ModVer {
 		}
 		reach = reach.Append(mv)
 		match reqs.Get(ModKey(mv)) {
-		case option.Some{Value: rs}:
+		case option.Some{rs}:
 			for r in rs {
 				work = work.Append(r)
 			}
@@ -215,7 +215,7 @@ func oracleMVS(roots []ModVer, reqs Map[string, []ModVer]) []ModVer {
 	let mut byPath = Map[string, []ModVer]{}
 	for mv in reach {
 		let vs = match byPath.Get(mv.Path) {
-		case option.Some{Value: xs}:
+		case option.Some{xs}:
 			xs
 		case option.None:
 			[]ModVer{}

@@ -69,7 +69,7 @@ func consumeFlagValue(args []string, idx mut int, arg string, names []string) op
 		for n in names {
 			if h.Value.Before == n {
 				*idx = *idx + 1
-				return option.Some[FlagVal]{Value: FlagVal{Name: n, Value: h.Value.After}}
+				return option.Some[FlagVal]{FlagVal{Name: n, Value: h.Value.After}}
 			}
 		}
 		return option.None
@@ -81,7 +81,7 @@ func consumeFlagValue(args []string, idx mut int, arg string, names []string) op
 				}
 				let val = args[*idx+1]
 				*idx = *idx + 2
-				return option.Some[FlagVal]{Value: FlagVal{Name: n, Value: val}}
+				return option.Some[FlagVal]{FlagVal{Name: n, Value: val}}
 			}
 		}
 		option.None
@@ -535,7 +535,7 @@ law DispatchRouteTableCoversEveryActiveCommand() {
 		if r.Meta.Name == "" || r.Meta.Help == "" {
 			return false
 		}
-		if seen.Get(r.Meta.Name) == (option.Some[bool]{Value: true}) {
+		if seen.Get(r.Meta.Name) == (option.Some[bool]{true}) {
 			return false
 		}
 		seen = seen.Put(r.Meta.Name, true)
@@ -545,19 +545,19 @@ law DispatchRouteTableCoversEveryActiveCommand() {
 		if r.Meta.Name == "" || r.Meta.Help == "" {
 			return false
 		}
-		if seen.Get(r.Meta.Name) == (option.Some[bool]{Value: true}) {
+		if seen.Get(r.Meta.Name) == (option.Some[bool]{true}) {
 			return false
 		}
 		seen = seen.Put(r.Meta.Name, true)
 		hostSet = hostSet.Put(r.Meta.Name, true)
 	}
-	if hostRoutes.Len() != 1 || hostSet.Get("dev") != (option.Some[bool]{Value: true}) {
+	if hostRoutes.Len() != 1 || hostSet.Get("dev") != (option.Some[bool]{true}) {
 		return false
 	}
-	if execSet.Get("dev") == (option.Some[bool]{Value: true}) {
+	if execSet.Get("dev") == (option.Some[bool]{true}) {
 		return false
 	}
-	if execSet.Get("task") != (option.Some[bool]{Value: true}) {
+	if execSet.Get("task") != (option.Some[bool]{true}) {
 		return false
 	}
 	let mut activeCount = 0
@@ -565,11 +565,11 @@ law DispatchRouteTableCoversEveryActiveCommand() {
 		match c.Fate {
 		case FateAvailable:
 			activeCount = activeCount + 1
-			if seen.Get(c.Name) != (option.Some[bool]{Value: true}) {
+			if seen.Get(c.Name) != (option.Some[bool]{true}) {
 				return false
 			}
 		case FateRemoved | FateDark:
-			if seen.Get(c.Name) == (option.Some[bool]{Value: true}) {
+			if seen.Get(c.Name) == (option.Some[bool]{true}) {
 				return false
 			}
 		}
@@ -688,7 +688,7 @@ func DispatchHost(args []string, workDir string, environ []string, tooling Tooli
 
 // Dispatch routes a complete CLI argument vector (excluding argv[0]) to the matching command handler.
 func Dispatch(args []string, workDir string, environ []string) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {
-	with context { exec.Runner: exec.Script{Results: Map[string, exec.Result]{}} } {
+	with context { exec.Runner: exec.Script{Map[string, exec.Result]{}} } {
 		DispatchExec(args, workDir, environ, MemoryTooling("process:dispatch"))
 	}
 }
@@ -866,7 +866,7 @@ law UnifiedSubcommandsHonorStdFlagAndInstalledLayout(cmdIdx int, mode int) {
 	let self = HostSelf{..NoHostSelf(), Exe: exe}
 	let rec = io.NewRecorder()
 	let code = with context {
-		exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
+		exec.Runner: exec.Script{Map[string, exec.Result]{}},
 		fs.Files:    mem,
 		fs.Writes:   mem,
 		io.Stdout:   rec,

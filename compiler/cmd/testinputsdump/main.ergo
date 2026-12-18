@@ -54,7 +54,7 @@ func runErgoversion(args []string) fails os.Exit needs io.Stdout | io.Stderr {
 		let mut settings = []ergoversion.BuildSetting{}
 		for i in 2..args.Len() {
 			match strings.Cut(args[i], "=") {
-			case option.Some{Value: h}:
+			case option.Some{h}:
 				settings = settings.Append(ergoversion.BuildSetting{Key: h.Before, Value: h.After})
 			case option.None:
 			}
@@ -123,7 +123,7 @@ func runStage(args []string) fails os.Exit needs io.Stdout | io.Stderr {
 		let mut tbl = stage.NewTable()
 		for i in 4..args.Len() {
 			match strings.Cut(args[i], "=") {
-			case option.Some{Value: h}:
+			case option.Some{h}:
 				let id = stage.CounterID(h.Before)
 				if id == stage.NoCounter {
 					return exitErr("unknown counter: " + h.Before)
@@ -392,14 +392,14 @@ type badNum {
 func rStr(r json.Reader) string fails badNum {
 	r.String() catch {
 	case WireWrongKind as e:
-		return badNum{Msg: e.Path}
+		return badNum{e.Path}
 	}
 }
 
 func rStrList(r json.Reader) []string fails badNum {
 	r.BeginList() catch {
 	case WireWrongKind as e:
-		return badNum{Msg: e.Path}
+		return badNum{e.Path}
 	}
 	let mut out = []string{}
 	for r.More() {
@@ -416,17 +416,17 @@ func rStrList(r json.Reader) []string fails badNum {
 func parseU64Arg(s string) uint64 fails badNum {
 	let b = s.Bytes()
 	if b.Len() == 0 {
-		return badNum{Msg: "empty integer"}
+		return badNum{"empty integer"}
 	}
 	let mut acc = uint64(0)
 	let maxDiv10 = uint64(1844674407370955161)
 	for _, c in b {
 		if c < '0' || c > '9' {
-			return badNum{Msg: "invalid integer: " + s}
+			return badNum{"invalid integer: " + s}
 		}
 		let d = uint64(c - '0')
 		if acc > maxDiv10 || (acc == maxDiv10 && d > uint64(5)) {
-			return badNum{Msg: "overflow: " + s}
+			return badNum{"overflow: " + s}
 		}
 		acc = acc*uint64(10) + d
 	}

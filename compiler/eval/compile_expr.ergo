@@ -178,7 +178,7 @@ func resolveImportPkgIndex(ctx CompileUnitCtx, impIdx uint32) uint32 {
 	if depIdx >= 0 && depIdx < ctx.K.Ifaces.Len() {
 		let path = ctx.K.Ifaces[depIdx].Path
 		match ctx.PkgMap.Get(path) {
-		case option.Some{Value: pi}:
+		case option.Some{pi}:
 			return pi
 		case option.None:
 		}
@@ -258,7 +258,7 @@ func ResolveExprType(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder,
 		}
 		if nm == "refined_it" || (nm == "it" && isSomeU32Map(fb.LocalByDef, "refined_it")) {
 			match fb.LocalByDef.Get("refined_it") {
-			case option.Some{Value: sl}:
+			case option.Some{sl}:
 				return fb.LocalTypes[int(sl)]
 			case option.None:
 			}
@@ -267,22 +267,22 @@ func ResolveExprType(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder,
 		match bind.ResolutionOf(ctx.K.U, ctx.K.Ps, pn) {
 		case bind.Declared as d:
 			match fb.LocalByDef.Get(LocalDefKey(d.At)) {
-			case option.Some{Value: sl}:
+			case option.Some{sl}:
 				return fb.LocalTypes[int(sl)]
 			case option.None:
 			}
 			match fb.CapByDef.Get(LocalDefKey(d.At)) {
-			case option.Some{Value: cp}:
+			case option.Some{cp}:
 				return fb.CapTypes[int(cp)]
 			case option.None:
 			}
 			match prog.GlobalByDef.Get(DefNodeKey(ctx.PkgIdx, d.At)) {
-			case option.Some{Value: gi}:
+			case option.Some{gi}:
 				return prog.Globals[int(gi)].TypeIdx
 			case option.None:
 			}
 			match prog.FnByDefNode.Get(DefNodeKey(ctx.PkgIdx, d.At)) {
-			case option.Some{Value: fi}:
+			case option.Some{fi}:
 				return prog.Fns[int(fi)].TypeIdx
 			case option.None:
 			}
@@ -328,7 +328,7 @@ func ResolveExprType(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder,
 	if kd == syntax.KCompositeLit {
 		let cl = syntax.CompositeLitOf(tr, id)
 		match dense.Unpack(cl.Type) {
-		case option.Some{Value: tyNode}:
+		case option.Some{tyNode}:
 			let rt = ResolveSyntaxTypeNode(prog, ctx, fb, fb.File, tyNode)
 			if rt != TypeVoid {
 				return instantiateWithWant(prog, prog.Types.Pkg[int(rt)], prog.Types.Name[int(rt)], rt, wantType)
@@ -706,7 +706,7 @@ func compileIdentExpr(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder
 	let nm = textOfNameNode(p, id)
 	if nm == "it" || nm == "refined_it" {
 		match fb.LocalByDef.Get("refined_it") {
-		case option.Some{Value: slot}:
+		case option.Some{slot}:
 			EmitOp(prog, OpLoadLocal, uint8(0), slot, uint32(0), uint32(0), fb.File, id)
 			return
 		case option.None:
@@ -717,25 +717,25 @@ func compileIdentExpr(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder
 	case bind.Declared as d:
 		let lk = LocalDefKey(d.At)
 		match fb.LocalByDef.Get(lk) {
-		case option.Some{Value: slot}:
+		case option.Some{slot}:
 			EmitOp(prog, OpLoadLocal, uint8(0), slot, uint32(0), uint32(0), fb.File, id)
 			return
 		case option.None:
 		}
 		match fb.CapByDef.Get(lk) {
-		case option.Some{Value: capIdx}:
+		case option.Some{capIdx}:
 			EmitOp(prog, OpLoadCap, uint8(0), capIdx, uint32(0), uint32(0), fb.File, id)
 			return
 		case option.None:
 		}
 		match prog.GlobalByDef.Get(DefNodeKey(ctx.PkgIdx, d.At)) {
-		case option.Some{Value: gi}:
+		case option.Some{gi}:
 			EmitOp(prog, OpLoadGlobal, uint8(0), gi, uint32(0), uint32(0), fb.File, id)
 			return
 		case option.None:
 		}
 		match prog.FnByDefNode.Get(DefNodeKey(ctx.PkgIdx, d.At)) {
-		case option.Some{Value: fnIdx}:
+		case option.Some{fnIdx}:
 			let tplIdx = allocEmptyClosureTpl(prog)
 			let targs = LookupInstTypeArgs(*ctx, fb.File, id)
 			let targRun = AddTypeArgRun(prog, targs)
@@ -758,7 +758,7 @@ func compileIdentExpr(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder
 			return
 		}
 		match prog.FnByKey.Get("\(targetPkg):\(symName)") {
-		case option.Some{Value: fnIdx}:
+		case option.Some{fnIdx}:
 			let tplIdx = allocEmptyClosureTpl(prog)
 			let targs = LookupInstTypeArgs(*ctx, fb.File, id)
 			let targRun = AddTypeArgRun(prog, targs)
@@ -831,14 +831,14 @@ func compileAddrExpr(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder,
 		case bind.Declared as d:
 			let lk = LocalDefKey(d.At)
 			match fb.LocalByDef.Get(lk) {
-			case option.Some{Value: slot}:
+			case option.Some{slot}:
 				let pt = InternPointer(&prog.Types, fb.LocalTypes[int(slot)])
 				EmitOp(prog, OpAddrLocal, uint8(0), slot, uint32(0), pt, fb.File, fullNode)
 				return
 			case option.None:
 			}
 			match fb.CapByDef.Get(lk) {
-			case option.Some{Value: capIdx}:
+			case option.Some{capIdx}:
 				let pt = InternPointer(&prog.Types, fb.CapTypes[int(capIdx)])
 				EmitOp(prog, OpAddrCap, uint8(0), capIdx, uint32(0), pt, fb.File, fullNode)
 				return
@@ -1009,7 +1009,7 @@ func compileCompositeLitExpr(prog mut Program, ctx mut CompileUnitCtx, fb mut Fn
 		litT = substTypeArgsInBuilder(prog, litT, fb.TypeParamID)
 	} else {
 		match dense.Unpack(cl.Type) {
-		case option.Some{Value: tyNode}:
+		case option.Some{tyNode}:
 			litT = findRecordTypeFromNode(prog, ctx, fb, tyNode, wantType)
 		case option.None:
 			litT = wantType
@@ -1068,7 +1068,7 @@ func compileCompositeLitExpr(prog mut Program, ctx mut CompileUnitCtx, fb mut Fn
 		}
 		for pos in 0..total {
 			match dense.Unpack(valByPos[pos]) {
-			case option.Some{Value: vx}:
+			case option.Some{vx}:
 				CompileExprNode(prog, ctx, fb, vx, elemT, false)
 			case option.None:
 				EmitOp(prog, OpZero, uint8(0), elemT, uint32(0), uint32(0), fb.File, id)
@@ -1095,7 +1095,7 @@ func compileCompositeLitExpr(prog mut Program, ctx mut CompileUnitCtx, fb mut Fn
 	let fStart = int(prog.Types.Aux[int(u)])
 	let fCount = int(prog.Types.Count[int(u)])
 	match dense.Unpack(cl.Base) {
-	case option.Some{Value: baseExpr}:
+	case option.Some{baseExpr}:
 		CompileExprNode(prog, ctx, fb, baseExpr, litT, false)
 		let mut updIdxs = []uint32{}
 		for i in 0..n {
@@ -1213,7 +1213,7 @@ func resolveImportSpecTarget(ctx CompileUnitCtx, p syntax.Parsed, is syntax.Impo
 	let impPath = strings.TrimRight(strings.TrimLeft(syntax.TokText(p, tok), "\""), "\"")
 	let mut isGoImp = is.NamePos >= 0 && syntax.TokKind(p, is.NamePos) == syntax.Go
 	match dense.Unpack(is.Name) {
-	case option.Some{Value: nm}:
+	case option.Some{nm}:
 		if textOfNameNode(p, nm) == "go" {
 			isGoImp = true
 		}
@@ -1224,7 +1224,7 @@ func resolveImportSpecTarget(ctx CompileUnitCtx, p syntax.Parsed, is syntax.Impo
 	}
 	let mut pkgNum = uint32(0)
 	match ctx.PkgMap.Get(impPath) {
-	case option.Some{Value: pi}:
+	case option.Some{pi}:
 		pkgNum = pi
 	case option.None:
 	}
@@ -1232,7 +1232,7 @@ func resolveImportSpecTarget(ctx CompileUnitCtx, p syntax.Parsed, is syntax.Impo
 		for ifc in ctx.K.Ifaces {
 			if ifc.Path == impPath || strings.HasSuffix(ifc.Path, "/"+impPath) {
 				match ctx.PkgMap.Get(ifc.Path) {
-				case option.Some{Value: pi}:
+				case option.Some{pi}:
 					pkgNum = pi
 				case option.None:
 				}
@@ -1257,7 +1257,7 @@ func importSpecBoundName(p syntax.Parsed, is syntax.ImportSpec) string {
 		}
 	}
 	match dense.Unpack(is.Name) {
-	case option.Some{Value: n}:
+	case option.Some{n}:
 		let alias = textOfNameNode(p, n)
 		if alias == "go" { last } else { alias }
 	case option.None:
@@ -1325,7 +1325,7 @@ func isImportNamespaceExpr(ctx CompileUnitCtx, file uint32, x dense.ID[syntax.No
 				let mut matched = dense.Index(is.Path) == dn
 				if !matched {
 					match dense.Unpack(is.Name) {
-					case option.Some{Value: nm}:
+					case option.Some{nm}:
 						matched = dense.Index(nm) == dn
 					case option.None:
 					}
@@ -1517,7 +1517,7 @@ law EvalNestedSpreadKeepsEachFieldList(niSeed uint8, noSeed uint8, oiSeed uint8,
 func compileImportedSymbolValue(prog mut Program, pkgNum uint32, pkgPath string, symName string, file uint32, id dense.ID[syntax.Node], wantType uint32) bool {
 	let key = "\(pkgNum):\(symName)"
 	match prog.FnByKey.Get(key) {
-	case option.Some{Value: fnIdx}:
+	case option.Some{fnIdx}:
 		let tplIdx = allocEmptyClosureTpl(prog)
 		EmitOp(prog, OpMakeClosure, uint8(0), fnIdx, tplIdx, uint32(0), file, id)
 		return true
@@ -1560,7 +1560,7 @@ func compileImportedSymbolValue(prog mut Program, pkgNum uint32, pkgPath string,
 // is left to the index path.
 func compileIndexedPkgSymbol(prog mut Program, pkgNum uint32, symName string, targs []uint32, wantType uint32, file uint32, id dense.ID[syntax.Node]) bool {
 	match prog.FnByKey.Get("\(pkgNum):\(symName)") {
-	case option.Some{Value: fnIdx}:
+	case option.Some{fnIdx}:
 		let tplIdx = allocEmptyClosureTpl(prog)
 		let targRun = AddTypeArgRun(prog, targs)
 		EmitOp(prog, OpMakeClosure, uint8(0), fnIdx, tplIdx, targRun, file, id)
@@ -1587,7 +1587,7 @@ func compileIndexExprNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBui
 		match bind.ResolutionOf(ctx.K.U, ctx.K.Ps, bind.PNodeOf(ctx.K.Ps, int(fb.File), xNode)) {
 		case bind.Declared as d:
 			match prog.FnByDefNode.Get(DefNodeKey(ctx.PkgIdx, d.At)) {
-			case option.Some{Value: fnIdx}:
+			case option.Some{fnIdx}:
 				let tplIdx = allocEmptyClosureTpl(prog)
 				let targRun = AddTypeArgRun(prog, targs)
 				EmitOp(prog, OpMakeClosure, uint8(0), fnIdx, tplIdx, targRun, fb.File, id)
@@ -1609,7 +1609,7 @@ func compileIndexExprNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBui
 		case bind.Outside:
 			let nm = textOfNameNode(parsedAt(ctx, fb.File), xNode)
 			match ctx.PkgMap.Get("prelude") {
-			case option.Some{Value: preludePkg}:
+			case option.Some{preludePkg}:
 				if compileIndexedPkgSymbol(prog, preludePkg, nm, targs, wantType, fb.File, id) {
 					return
 				}
@@ -1651,19 +1651,19 @@ func compileSliceExprNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBui
 	CompileExprNode(prog, ctx, fb, se.X, TypeVoid, false)
 	let mut mask = uint8(0)
 	match dense.Unpack(se.Low) {
-	case option.Some{Value: lo}:
+	case option.Some{lo}:
 		CompileExprNode(prog, ctx, fb, lo, TypeInt, false)
 		mask = mask | uint8(1)
 	case option.None:
 	}
 	match dense.Unpack(se.High) {
-	case option.Some{Value: hi}:
+	case option.Some{hi}:
 		CompileExprNode(prog, ctx, fb, hi, TypeInt, false)
 		mask = mask | uint8(2)
 	case option.None:
 	}
 	match dense.Unpack(se.Max) {
-	case option.Some{Value: mx}:
+	case option.Some{mx}:
 		CompileExprNode(prog, ctx, fb, mx, TypeInt, false)
 		mask = mask | uint8(4)
 	case option.None:
@@ -1741,7 +1741,7 @@ func compileCallExprBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 				return
 			}
 			match prog.FnByDefNode.Get(DefNodeKey(ctx.PkgIdx, d.At)) {
-			case option.Some{Value: fnIdx}:
+			case option.Some{fnIdx}:
 				emitDirectFnCall(prog, ctx, fb, fnIdx, ce.Args, targRun, id)
 				return
 			case option.None:
@@ -1762,7 +1762,7 @@ func compileCallExprBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 		case bind.NotUse:
 		}
 		match prog.FnByKey.Get("\(ctx.PkgIdx):\(nm)") {
-		case option.Some{Value: fnIdx}:
+		case option.Some{fnIdx}:
 			emitDirectFnCall(prog, ctx, fb, fnIdx, ce.Args, targRun, id)
 			return
 		case option.None:
@@ -2072,7 +2072,7 @@ func emitPkgOrNativeCall(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 		return true
 	}
 	match prog.FnByKey.Get("\(pkgNum):\(symName)") {
-	case option.Some{Value: fnIdx}:
+	case option.Some{fnIdx}:
 		emitDirectFnCall(prog, ctx, fb, fnIdx, argsList, targRun, callNode)
 		return true
 	case option.None:
@@ -2128,12 +2128,12 @@ func findMethodOrUFCSFn(prog Program, ctx CompileUnitCtx, fb FnBuilder, recvT ui
 		let baseName, _ = strings.CutOrAll(prog.Types.Name[int(recvT)], "[")
 		let rPkg = prog.Types.Pkg[int(recvT)]
 		match prog.FnByKey.Get("\(rPkg):\(baseName).\(methodName)") {
-		case option.Some{Value: fnIdx}:
+		case option.Some{fnIdx}:
 			return int(fnIdx)
 		case option.None:
 		}
 		match prog.FnByKey.Get("\(rPkg):\(methodName)") {
-		case option.Some{Value: fnIdx}:
+		case option.Some{fnIdx}:
 			if fnFirstParamMatches(prog, fnIdx, recvT) {
 				return int(fnIdx)
 			}
@@ -2141,7 +2141,7 @@ func findMethodOrUFCSFn(prog Program, ctx CompileUnitCtx, fb FnBuilder, recvT ui
 		}
 	}
 	match prog.FnByKey.Get("\(ctx.PkgIdx):\(methodName)") {
-	case option.Some{Value: fnIdx}:
+	case option.Some{fnIdx}:
 		if fnFirstParamMatches(prog, fnIdx, recvT) {
 			return int(fnIdx)
 		}
@@ -2273,7 +2273,7 @@ func collectFreeVarsInNode(ctx mut CompileUnitCtx, fb mut FnBuilder, root dense.
 				let lk = LocalDefKey(d.At)
 				if !isSomeBoolMap(col.Seen, lk) {
 					match fb.LocalByDef.Get(lk) {
-					case option.Some{Value: slot}:
+					case option.Some{slot}:
 						col.Seen[lk] = true
 						col.CapDefs = col.CapDefs.Append(d.At)
 						col.CapTypes = col.CapTypes.Append(fb.LocalTypes[int(slot)])
@@ -2281,7 +2281,7 @@ func collectFreeVarsInNode(ctx mut CompileUnitCtx, fb mut FnBuilder, root dense.
 						prog.CapRefs = prog.CapRefs.Append(ClosureCapRef{FromUpval: false, Idx: slot})
 					case option.None:
 						match fb.CapByDef.Get(lk) {
-						case option.Some{Value: capSlot}:
+						case option.Some{capSlot}:
 							col.Seen[lk] = true
 							col.CapDefs = col.CapDefs.Append(d.At)
 							col.CapTypes = col.CapTypes.Append(fb.CapTypes[int(capSlot)])
@@ -2300,7 +2300,7 @@ func collectFreeVarsInNode(ctx mut CompileUnitCtx, fb mut FnBuilder, root dense.
 
 func isSomeBoolMap(m Map[string, bool], k string) bool {
 	match m.Get(k) {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		v
 	case option.None:
 		false

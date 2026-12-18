@@ -408,7 +408,7 @@ func DecodeA64(w uint32) A64Inst fails NotA64 {
 	if trap >= 0 {
 		return A64Inst{Form: A64Brk + uint8(trap), Rd: uint8(0), Rn: uint8(0), Rm: uint8(0), Ra: uint8(0), Imm: int((w >> uint32(5)) & uint32(0xffff)), Imm2: 0, Cond: uint8(0)}
 	}
-	NotA64{Word: w}
+	NotA64{w}
 }
 
 // A64Resolve is word w with its relocation of kind resolved: the
@@ -968,7 +968,7 @@ func a64Spoil(f uint8, r mut a64Rng) (A64Inst, string) {
 // and their largest, displacements at both ends of a branch's reach),
 // DecodeA64(A64Encode(i)) == i, and the word decodes as no other form.
 law A64EncodeDecodeRoundTrip(seed uint64) {
-	let mut r = a64Rng{s: seed | uint64(1)}
+	let mut r = a64Rng{seed | uint64(1)}
 	for f in 0..A64Forms {
 		let i = a64Sample(uint8(f), &r)
 		let w = A64Encode(i) catch {
@@ -1156,7 +1156,7 @@ law A64FormsMatchArchitecturalWords(seed uint64) {
 			return false
 		}
 	}
-	let mut r = a64Rng{s: seed | uint64(1)}
+	let mut r = a64Rng{seed | uint64(1)}
 	for f in 0..A64Forms {
 		for _ in 0..3 {
 			let inst = a64Sample(uint8(f), &r)
@@ -1263,7 +1263,7 @@ law A64FormsMatchArchitecturalWords(seed uint64) {
 // scale, a register above 31) is refused with Unencodable naming that
 // field, never masked into a wrong word.
 law A64RefusesOutOfRange(seed uint64) {
-	let mut r = a64Rng{s: seed | uint64(1)}
+	let mut r = a64Rng{seed | uint64(1)}
 	for f in 0..A64Forms {
 		let (i, field) = a64Spoil(uint8(f), &r)
 		let refused = A64Encode(i) catch {

@@ -685,7 +685,7 @@ func corpusObject(arch Arch, fns []corpusFn, prefix string, driver bool) Object 
 
 // corpusFns is n seeded functions of 24 steps.
 func corpusFns(seed uint64, n int) []corpusFn {
-	let mut r = a64Rng{s: seed | uint64(1)}
+	let mut r = a64Rng{seed | uint64(1)}
 	let mut out = []corpusFn{}
 	for _ in 0..n {
 		out = out.Append(corpusGen(&r, 24))

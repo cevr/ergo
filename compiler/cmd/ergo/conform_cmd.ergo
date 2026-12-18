@@ -682,7 +682,7 @@ func Judge(j conformCmdStdJudge, events []bool) (int, string) {
 
 // newConformCmdStdJudge is the one conformCmdStdJudge: on the real std's
 // folder, so no law case draws one over another Files.
-func newConformCmdStdJudge() conformCmdStdJudge needs os.TestAmbient { conformCmdStdJudge{std: fs.NewTestStd()} }
+func newConformCmdStdJudge() conformCmdStdJudge needs os.TestAmbient { conformCmdStdJudge{fs.NewTestStd()} }
 
 // conformCmdOnStd runs conformCmdJudge's law on the real std's folder,
 // read only.

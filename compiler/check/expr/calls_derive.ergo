@@ -195,7 +195,7 @@ func callsIsDerive(p syntax.Parsed, d dense.ID[syntax.Node]) bool {
 	match syntax.ViewOf(p.Tree, d) {
 	case syntax.TypeDecl as td:
 		match dense.Unpack(td.Derive) {
-		case option.Some{Value: e}:
+		case option.Some{e}:
 			types.IsCallsPlan(p, e)
 		case option.None:
 			false
@@ -247,7 +247,7 @@ func callsSites(s mut store.Store, k Pkg, t Typer, stub int, tn string, names []
 					}
 					let x = types.Resolve(s, env, syntax.Item(p.Tree, ix.Indices, 0))
 					match types.CallsTypeText(*s, k.Ifaces, k.Foreign, x) {
-					case option.Some{Value: xt}:
+					case option.Some{xt}:
 						out = out.Append(callsSite{file: f, name: head, role: hn, x: xt.Text, xt: x, at: syntax.NodePos(p, n), end: syntax.NodeEnd(p, n)})
 					case option.None:
 					}
@@ -267,7 +267,7 @@ func callsSites(s mut store.Store, k Pkg, t Typer, stub int, tn string, names []
 				for inst in t.Insts {
 					if (inst.Call == at || inst.At == pnode(k, f, ce.Fun)) && inst.Args.Len() > 0 {
 						match types.CallsTypeText(*s, k.Ifaces, k.Foreign, inst.Args[0]) {
-						case option.Some{Value: xt}:
+						case option.Some{xt}:
 							out = out.Append(callsSite{file: f, name: ce.Fun, role: names[1], x: xt.Text, xt: inst.Args[0], at: syntax.NodePos(p, n), end: syntax.NodeEnd(p, n)})
 						case option.None:
 						}
@@ -328,7 +328,7 @@ func callsInstOf(s mut store.Store, k Pkg, tn string, st callsSite) (callsInst, 
 	let tail = " (patterns.md, Call derives 7)"
 	let xt = st.xt
 	let fields = match derivedProviderOperations(s, k, xt) {
-	case option.Some{Value: fs}:
+	case option.Some{fs}:
 		fs
 	case option.None:
 		return (inst, head + "\(st.x) is not an operation type" + tail, []string{})
@@ -338,7 +338,7 @@ func callsInstOf(s mut store.Store, k Pkg, tn string, st callsSite) (callsInst, 
 	}
 	let mut imps = []string{}
 	match types.CallsTypeText(*s, k.Ifaces, k.Foreign, xt) {
-	case option.Some{Value: t}:
+	case option.Some{t}:
 		imps = imps.Concat(t.Imports)
 	case option.None:
 	}
@@ -364,7 +364,7 @@ func callsInstOf(s mut store.Store, k Pkg, tn string, st callsSite) (callsInst, 
 				return (inst, head + "\(st.x).\(fd.Name) takes a resource (\(pn)): a call record is played on more than one provider" + tail, []string{})
 			}
 			match types.CallsTypeText(*s, k.Ifaces, k.Foreign, ops[j]) {
-			case option.Some{Value: pt}:
+			case option.Some{pt}:
 				imps = imps.Concat(pt.Imports)
 				let draw = callsDrawOf(pt.Text)
 				inst.drawable = inst.drawable && draw != ""
@@ -380,7 +380,7 @@ func callsInstOf(s mut store.Store, k Pkg, tn string, st callsSite) (callsInst, 
 		}
 		if !(store.KindOfType(*s, res) == store.KTuple && store.OperandsOf(*s, res).Len() == 0) {
 			match types.CallsTypeText(*s, k.Ifaces, k.Foreign, res) {
-			case option.Some{Value: rt}:
+			case option.Some{rt}:
 				imps = imps.Concat(rt.Imports)
 				op.result = rt.Text
 			case option.None:
@@ -389,7 +389,7 @@ func callsInstOf(s mut store.Store, k Pkg, tn string, st callsSite) (callsInst, 
 		}
 		for e in store.OperandsOf(*s, ops[np+1]) {
 			match types.CallsTypeText(*s, k.Ifaces, k.Foreign, e) {
-			case option.Some{Value: et}:
+			case option.Some{et}:
 				imps = imps.Concat(et.Imports)
 				op.errs = op.errs.Append(et.Text)
 			case option.None:
@@ -398,7 +398,7 @@ func callsInstOf(s mut store.Store, k Pkg, tn string, st callsSite) (callsInst, 
 		}
 		for u in store.OperandsOf(*s, ops[np+2]) {
 			match types.CallsTypeText(*s, k.Ifaces, k.Foreign, u) {
-			case option.Some{Value: ut}:
+			case option.Some{ut}:
 				if !slices.Contains(row, ut.Text) {
 					row = row.Append(ut.Text)
 					imps = imps.Concat(ut.Imports)
@@ -434,7 +434,7 @@ func callsParamNames(k Pkg, s store.Store, x dense.ID[store.TKey]) [][]string {
 					continue
 				}
 				match dense.Unpack(td.Spec) {
-				case option.Some{Value: sp}:
+				case option.Some{sp}:
 					match syntax.ViewOf(p.Tree, sp) {
 					case syntax.InterfaceType as it:
 						let mut out = [][]string{}
@@ -442,11 +442,11 @@ func callsParamNames(k Pkg, s store.Store, x dense.ID[store.TKey]) [][]string {
 							match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, it.Members, j)) {
 							case syntax.Field as fd:
 								match dense.Unpack(fd.Type) {
-								case option.Some{Value: ft}:
+								case option.Some{ft}:
 									if syntax.KindOf(p.Tree, ft) == syntax.KFuncType && syntax.Len(fd.Names) == 1 {
 										out = out.Append(slices.Transform(paramNames(p, ft), func(o dense.Opt[syntax.Node]) string {
 											match dense.Unpack(o) {
-											case option.Some{Value: nn}:
+											case option.Some{nn}:
 												types.NameText(p, nn)
 											case option.None:
 												""
@@ -662,7 +662,7 @@ func callsLawParts(seed uint64) string {
 			}
 		case syntax.CompositeLit as cl:
 			match dense.Unpack(cl.Type) {
-			case option.Some{Value: ty}:
+			case option.Some{ty}:
 				let tn = syntax.NodeText(p, ty)
 				if strings.HasPrefix(tn, "Calls__Store__") {
 					let mut keys = []string{}

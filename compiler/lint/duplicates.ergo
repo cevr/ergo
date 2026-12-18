@@ -92,7 +92,7 @@ func workspaceCopies(inp Input, ws Workspace) []copyOf {
 			continue
 		}
 		let cs = match p.Copies {
-		case option.Some{Value: c}:
+		case option.Some{c}:
 			c.Copies
 		case option.None:
 			if p.Unit < 0 || p.Unit >= inp.Units.Len() {
@@ -133,7 +133,7 @@ func CopiesOf(u UnitInput) Copies {
 		let at = syntax.NodePos(p, syntax.FuncDeclOf(p.Tree, d.Row).Name)
 		out = out.Append(copyOf{pkg: -1, d: d, own: ownBinding(h.Decls, byName, d), at: at})
 	}
-	Copies{list: out}
+	Copies{out}
 }
 
 func ownBinding(decls []semhash.Decl, byName Map[string, int], d semhash.Decl) option.Option[(string, string)] {
@@ -149,10 +149,10 @@ func ownBinding(decls []semhash.Decl, byName Map[string, int], d semhash.Decl) o
 				}
 				seen[s.Text] = true
 				match byName.Get(s.Text) {
-				case option.Some{Value: i}:
+				case option.Some{i}:
 					let o = decls[i]
 					if o.Kind != "func" && o.Kind != "let" {
-						return option.Some[(string, string)]{Value: (o.Kind, o.Name)}
+						return option.Some[(string, string)]{(o.Kind, o.Name)}
 					}
 					work = work.Append(i)
 				case option.None:
@@ -211,7 +211,7 @@ func groupBy(copies []copyOf, kind Similarity) [][]int {
 	for i, c in copies {
 		let k = keyOf(c, kind)
 		match by.Get(k) {
-		case option.Some{Value: is}:
+		case option.Some{is}:
 			by[k] = is.Append(i)
 		case option.None:
 			by[k] = []int{i}
@@ -253,9 +253,9 @@ func destinationOf(ws Workspace, ms []copyOf) Destination {
 	let mut std = []string{}
 	for m in ms {
 		match m.own {
-		case option.Some{Value: o}:
+		case option.Some{o}:
 			let (kind, name) = o
-			return Nowhere{Why: "it uses \(ws.Packages[m.pkg].Path)'s own \(kind) \(name)"}
+			return Nowhere{"it uses \(ws.Packages[m.pkg].Path)'s own \(kind) \(name)"}
 		case option.None:
 		}
 	}
@@ -263,21 +263,21 @@ func destinationOf(ws Workspace, ms []copyOf) Destination {
 		for name in m.d.Imports {
 			let path = name[0:strings.LastIndex(name, ".")]
 			if strings.HasPrefix(path, "go:") {
-				return Nowhere{Why: "it calls the Go package " + path[3:path.Len()]}
+				return Nowhere{"it calls the Go package " + path[3:path.Len()]}
 			}
 			match importedPackage(ws, m.pkg, path) {
-			case option.Some{Value: q}:
+			case option.Some{q}:
 				used = used.Append(q)
 			case option.None:
 				if ws.Std.Get(path) == option.None {
-					return Nowhere{Why: path + " is outside the linted paths"}
+					return Nowhere{path + " is outside the linted paths"}
 				}
 				std = std.Append(path)
 			}
 		}
 	}
 	if used.Len() == 0 {
-		return IntoStd{Paths: slices.Dedupe(slices.Sort(std))}
+		return IntoStd{slices.Dedupe(slices.Sort(std))}
 	}
 	let needed = slices.Dedupe(slices.Sort(used))
 	let users = slices.Dedupe(slices.Sort(slices.Transform(ms, func(m copyOf) int { m.pkg })))
@@ -313,19 +313,19 @@ func destinationOf(ws Workspace, ms []copyOf) Destination {
 	}
 	let usedLowest = slices.Filter(lowest, func(d int) bool { slices.Contains(needed, d) })
 	if lowest.Len() == 1 || usedLowest.Len() == 1 {
-		return IntoPackage{Pkg: if usedLowest.Len() == 1 { usedLowest[0] } else { lowest[0] }}
+		return IntoPackage{if usedLowest.Len() == 1 { usedLowest[0] } else { lowest[0] }}
 	}
 	if lowest.Len() > 1 {
-		return Ambiguous{Pkgs: lowest}
+		return Ambiguous{lowest}
 	}
-	Nowhere{Why: "no package every copy's package imports may import " + strings.Join(slices.Transform(needed, func(q int) string { ws.Packages[q].Path }), ", ")}
+	Nowhere{"no package every copy's package imports may import " + strings.Join(slices.Transform(needed, func(q int) string { ws.Packages[q].Path }), ", ")}
 }
 
 // importedPackage is the package of ws that package p imports by path.
 func importedPackage(ws Workspace, p int, path string) option.Option[int] {
 	for q in ws.Packages[p].Imports {
 		if ws.Packages[q].Path == path {
-			return option.Some[int]{Value: q}
+			return option.Some[int]{q}
 		}
 	}
 	option.None
@@ -646,7 +646,7 @@ law RatchetOnlyFalls(runs []int) {
 			return false
 		}
 		match last {
-		case option.Some{Value: was}:
+		case option.Some{was}:
 			let fresh = slices.Filter(now, func(g RatchetGroup) bool { !slices.Contains(was, g.Id) })
 			if !slices.Equal(slices.Transform(arrived, func(g RatchetGroup) string { g.Id }), slices.Transform(fresh, func(g RatchetGroup) string { g.Id })) || slices.Any(kept, func(id string) bool { !slices.Contains(was, id) }) {
 				return false
@@ -656,7 +656,7 @@ law RatchetOnlyFalls(runs []int) {
 				return false
 			}
 		}
-		last = option.Some[[]string]{Value: kept}
+		last = option.Some[[]string]{kept}
 		r = next
 	}
 	true

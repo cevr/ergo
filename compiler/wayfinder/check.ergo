@@ -50,7 +50,7 @@ func checkOpenBlockers(issue Issue, issues Map[int, Issue]) []int {
 	let mut result = []int{}
 	for number in issue.BlockedBy {
 		let open = match issues.Get(number) {
-		case option.Some{Value: blocker}:
+		case option.Some{blocker}:
 			blocker.State != "closed"
 		case option.None:
 			true
@@ -65,7 +65,7 @@ func checkOpenBlockers(issue Issue, issues Map[int, Issue]) []int {
 func checkHasOpenLocalChild(doc Document, parent int) bool {
 	for issue in doc.Issues {
 		match issue.Parent {
-		case option.Some{Value: p}:
+		case option.Some{p}:
 			if p == parent && issue.State == "open" {
 				return true
 			}
@@ -194,7 +194,7 @@ func checkArrows(numbers []int) string {
 func checkForeignRelationships(issue Issue) []string {
 	let mut result = []string{}
 	match issue.ForeignParent {
-	case option.Some{Value: parent}:
+	case option.Some{parent}:
 		result = result.Append("has parent " + parent.Name)
 	case option.None:
 	}
@@ -236,7 +236,7 @@ func CheckDocument(doc Document) ([]string, []string) {
 		errs = errs.Append("exactly #" + strconv.Itoa(doc.Map) + " must carry " + checkMapLabel + ", found " + found)
 	}
 	let rootIssue = match issues.Get(doc.Map) {
-	case option.Some{Value: r}:
+	case option.Some{r}:
 		r
 	case option.None:
 		return (errs.Append("map #" + strconv.Itoa(doc.Map) + " is not in the issue list"), warnings)
@@ -269,20 +269,20 @@ func CheckDocument(doc Document) ([]string, []string) {
 			continue
 		}
 		let parent = match issue.Parent {
-		case option.Some{Value: pid}:
+		case option.Some{pid}:
 			issues.Get(pid)
 		case option.None:
 			option.None
 		}
 		match parent {
-		case option.Some{Value: p}:
+		case option.Some{p}:
 			if issue.State == "open" && p.State == "closed" {
 				errs = errs.Append("#" + strconv.Itoa(issue.Number) + " is open under closed parent #" + strconv.Itoa(p.Number))
 			}
 		case option.None:
 			let mut named = "(none)"
 			match issue.Parent {
-			case option.Some{Value: pid}:
+			case option.Some{pid}:
 				if pid != 0 {
 					named = checkRefs([]int{pid})
 				}
@@ -310,7 +310,7 @@ func CheckDocument(doc Document) ([]string, []string) {
 	for issue in doc.Issues {
 		blockedBy[issue.Number] = issue.BlockedBy
 		match issue.Parent {
-		case option.Some{Value: pid}:
+		case option.Some{pid}:
 			if checkHasIssue(issues, pid) {
 				parents[issue.Number] = []int{pid}
 			}
@@ -434,7 +434,7 @@ func checkExpectedStatus(doc Document, issue Issue) string {
 	}
 	for other in doc.Issues {
 		match other.Parent {
-		case option.Some{Value: pid}:
+		case option.Some{pid}:
 			if pid == issue.Number && other.State == "open" {
 				return "rollup"
 			}
@@ -483,7 +483,7 @@ func checkDrawDag(r mut rand.SplitMix64) Document {
 				}
 			}
 		}
-		issues = issues.Append(checkMakeIssue(number, "open", labels, assignees, option.Some{Value: parentNumber}, blockedBy))
+		issues = issues.Append(checkMakeIssue(number, "open", labels, assignees, option.Some{parentNumber}, blockedBy))
 		numbers = numbers.Append(number)
 	}
 	let mut refs = []int{}
@@ -547,18 +547,18 @@ law WayfinderCheckAndFrontierLaw(seed uint64) {
 	if IssueKind(mapIssue) != "map" {
 		return false
 	}
-	let untyped = checkMakeIssue(2, "open", []string{"bug"}, []string{}, option.Some{Value: 1}, []int{})
+	let untyped = checkMakeIssue(2, "open", []string{"bug"}, []string{}, option.Some{1}, []int{})
 	if IssueKind(untyped) != "untyped" {
 		return false
 	}
-	let multiple = checkMakeIssue(3, "open", []string{"wayfinder:prototype", "wayfinder:grilling", "wayfinder:task"}, []string{}, option.Some{Value: 1}, []int{})
+	let multiple = checkMakeIssue(3, "open", []string{"wayfinder:prototype", "wayfinder:grilling", "wayfinder:task"}, []string{}, option.Some{1}, []int{})
 	if IssueKind(multiple) != "prototype,grilling,task" {
 		return false
 	}
 
 	// A clean map: the map root plus one typed ready child.
 	let root = checkMakeIssue(1, "open", []string{checkMapLabel}, []string{}, option.None, []int{})
-	let readyChild = checkMakeIssue(2, "open", []string{"wayfinder:task"}, []string{}, option.Some{Value: 1}, []int{})
+	let readyChild = checkMakeIssue(2, "open", []string{"wayfinder:task"}, []string{}, option.Some{1}, []int{})
 	let base = checkDocument([]Issue{root, readyChild}, 1, []int{2})
 	let (baseErrs, baseWarnings) = CheckDocument(base)
 	if baseErrs.Len() != 0 || baseWarnings.Len() != 0 {
@@ -583,7 +583,7 @@ law WayfinderCheckAndFrontierLaw(seed uint64) {
 	}
 
 	// A HITL leaf stays off the default frontier and appears with includeHITL.
-	let hitlLeaf = checkMakeIssue(2, "open", []string{"wayfinder:grilling"}, []string{}, option.Some{Value: 1}, []int{})
+	let hitlLeaf = checkMakeIssue(2, "open", []string{"wayfinder:grilling"}, []string{}, option.Some{1}, []int{})
 	let hitlDoc = checkDocument([]Issue{root, hitlLeaf}, 1, []int{})
 	if IssueStatus(hitlDoc, hitlLeaf) != "hitl" {
 		return false
@@ -603,8 +603,8 @@ law WayfinderCheckAndFrontierLaw(seed uint64) {
 	}
 
 	// A blocked-by cycle is reported and findCycle returns the ascending path.
-	let cycleA = checkMakeIssue(2, "open", []string{"wayfinder:task"}, []string{}, option.Some{Value: 1}, []int{3})
-	let cycleB = checkMakeIssue(3, "open", []string{"wayfinder:task"}, []string{}, option.Some{Value: 1}, []int{2})
+	let cycleA = checkMakeIssue(2, "open", []string{"wayfinder:task"}, []string{}, option.Some{1}, []int{3})
+	let cycleB = checkMakeIssue(3, "open", []string{"wayfinder:task"}, []string{}, option.Some{1}, []int{2})
 	let cycleDoc = checkDocument([]Issue{root, cycleA, cycleB}, 1, []int{})
 	let (cycleErrs, _) = CheckDocument(cycleDoc)
 	if !checkHasMessage(cycleErrs, "blocked-by cycle: #2 -> #3 -> #2") {
@@ -665,8 +665,8 @@ law WayfinderCheckAndFrontierLaw(seed uint64) {
 
 	// Exact structural diagnostics, including foreign relationships in order.
 	let foreign = checkWithForeign(
-		checkMakeIssue(2, "open", []string{"wayfinder:task"}, []string{}, option.Some{Value: 1}, []int{}),
-		option.Some{Value: ForeignRef{Name: "a/b#3", Open: true}},
+		checkMakeIssue(2, "open", []string{"wayfinder:task"}, []string{}, option.Some{1}, []int{}),
+		option.Some{ForeignRef{Name: "a/b#3", Open: true}},
 		[]ForeignRef{ForeignRef{Name: "a/b#4", Open: false}},
 		[]ForeignRef{ForeignRef{Name: "a/b#5", Open: true}},
 	)
@@ -692,13 +692,13 @@ law WayfinderCheckAndFrontierLaw(seed uint64) {
 		return false
 	}
 
-	let missingBlocker = checkMakeIssue(2, "open", []string{"wayfinder:task"}, []string{}, option.Some{Value: 1}, []int{77})
+	let missingBlocker = checkMakeIssue(2, "open", []string{"wayfinder:task"}, []string{}, option.Some{1}, []int{77})
 	let (missingBlockerErrs, _) = CheckDocument(checkDocument([]Issue{root, missingBlocker}, 1, []int{}))
 	if !checkHasMessage(missingBlockerErrs, "#2 is blocked by #77, which is not in the map") {
 		return false
 	}
 
-	let closedIssue = checkMakeIssue(2, "closed", []string{"wayfinder:task"}, []string{}, option.Some{Value: 1}, []int{1})
+	let closedIssue = checkMakeIssue(2, "closed", []string{"wayfinder:task"}, []string{}, option.Some{1}, []int{1})
 	let (closedErrs, closedWarnings) = CheckDocument(checkDocument([]Issue{root, closedIssue}, 1, []int{}))
 	if closedErrs.Len() != 0 ||
 		closedWarnings.Len() != 1 ||
@@ -711,27 +711,27 @@ law WayfinderCheckAndFrontierLaw(seed uint64) {
 	if !checkHasMessage(noParentErrs, "#2 parent (none) is not in the map") {
 		return false
 	}
-	let missingParent = checkMakeIssue(2, "open", []string{"wayfinder:task"}, []string{}, option.Some{Value: 77}, []int{})
+	let missingParent = checkMakeIssue(2, "open", []string{"wayfinder:task"}, []string{}, option.Some{77}, []int{})
 	let (missingParentErrs, _) = CheckDocument(checkDocument([]Issue{root, missingParent}, 1, []int{}))
 	if !checkHasMessage(missingParentErrs, "#2 parent #77 is not in the map") {
 		return false
 	}
 
-	let closedParent = checkMakeIssue(3, "closed", []string{"wayfinder:task"}, []string{}, option.Some{Value: 1}, []int{})
-	let openUnder = checkMakeIssue(2, "open", []string{"wayfinder:task"}, []string{}, option.Some{Value: 3}, []int{})
+	let closedParent = checkMakeIssue(3, "closed", []string{"wayfinder:task"}, []string{}, option.Some{1}, []int{})
+	let openUnder = checkMakeIssue(2, "open", []string{"wayfinder:task"}, []string{}, option.Some{3}, []int{})
 	let (openUnderErrs, _) = CheckDocument(checkDocument([]Issue{root, closedParent, openUnder}, 1, []int{}))
 	if !checkHasMessage(openUnderErrs, "#2 is open under closed parent #3") {
 		return false
 	}
 
-	let badType = checkMakeIssue(2, "open", []string{"wayfinder:task", "wayfinder:research"}, []string{}, option.Some{Value: 1}, []int{})
+	let badType = checkMakeIssue(2, "open", []string{"wayfinder:task", "wayfinder:research"}, []string{}, option.Some{1}, []int{})
 	let (badTypeErrs, _) = CheckDocument(checkDocument([]Issue{root, badType}, 1, []int{}))
 	if !checkHasMessage(badTypeErrs, "#2 needs exactly one type label from ['wayfinder:grilling', 'wayfinder:prototype', 'wayfinder:research', 'wayfinder:task'], has ['wayfinder:research', 'wayfinder:task']") {
 		return false
 	}
 
-	let parentCycleA = checkMakeIssue(2, "open", []string{"wayfinder:task"}, []string{}, option.Some{Value: 3}, []int{})
-	let parentCycleB = checkMakeIssue(3, "open", []string{"wayfinder:task"}, []string{}, option.Some{Value: 2}, []int{})
+	let parentCycleA = checkMakeIssue(2, "open", []string{"wayfinder:task"}, []string{}, option.Some{3}, []int{})
+	let parentCycleB = checkMakeIssue(3, "open", []string{"wayfinder:task"}, []string{}, option.Some{2}, []int{})
 	let (parentCycleErrs, _) = CheckDocument(checkDocument([]Issue{root, parentCycleA, parentCycleB}, 1, []int{}))
 	if !checkHasMessage(parentCycleErrs, "parent cycle: #2 -> #3 -> #2") {
 		return false

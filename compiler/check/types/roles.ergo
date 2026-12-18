@@ -16,14 +16,14 @@ type Role { Name string, Params []Bracket, Members []RoleMember, Self int, Inclu
 func WrittenFails(p syntax.Parsed, typ dense.ID[syntax.Node]) bool {
 	if syntax.KindOf(p.Tree, typ) != syntax.KFuncType { return false }
 	match dense.Unpack(syntax.FuncTypeOf(p.Tree, typ).Results) {
-	case option.Some{Value: rs}:
+	case option.Some{rs}:
 		if syntax.KindOf(p.Tree, rs) != syntax.KFieldList { return false }
 		let fs = syntax.FieldListOf(p.Tree, rs).List
 		for i in 0..syntax.Len(fs) {
 			let f = syntax.Item(p.Tree, fs, i)
 			if syntax.KindOf(p.Tree, f) != syntax.KField { continue }
 			match dense.Unpack(syntax.FieldOf(p.Tree, f).Type) {
-			case option.Some{Value: ft}:
+			case option.Some{ft}:
 				if syntax.KindOf(p.Tree, ft) == syntax.KErrorRow { return true }
 			case option.None:
 			}
@@ -50,12 +50,12 @@ func ConstraintOnlyRole(r Role) bool {
 func Brackets(p syntax.Parsed, list dense.Opt[syntax.Node]) []Bracket {
 	let mut out = []Bracket{}
 	match dense.Unpack(list) {
-	case option.Some{Value: node}:
+	case option.Some{node}:
 		let fs = syntax.FieldListOf(p.Tree, node).List
 		for i in 0..syntax.Len(fs) {
 			let f = syntax.FieldOf(p.Tree, syntax.Item(p.Tree, fs, i))
 			let cons = match dense.Unpack(f.Type) {
-			case option.Some{Value: t}:
+			case option.Some{t}:
 				let text = syntax.SourceOf(p)
 				text[syntax.NodePos(p, t):syntax.NodeEnd(p, t)]
 			case option.None:
@@ -84,12 +84,12 @@ func Nominal(s store.Store, t dense.ID[store.TKey]) option.Option[store.XRef] {
 	let k = store.KindOfType(s, t)
 	if k == store.KInstance {
 		let o = store.OriginOfType(s, t)
-		return if int(o.Import) == store.ForeignBit { option.None } else { option.Some{Value: o} }
+		return if int(o.Import) == store.ForeignBit { option.None } else { option.Some{o} }
 	}
 	if k == store.KNamed {
 		match store.Lookup(s, store.TypeNameText(s, store.ArgOf(s, t))) {
-		case option.Some{Value: id}:
-			return option.Some{Value: store.XRef{Import: uint32(0), Decl: uint32(dense.Index(id))}}
+		case option.Some{id}:
+			return option.Some{store.XRef{Import: uint32(0), Decl: uint32(dense.Index(id))}}
 		case option.None:
 		}
 	}
@@ -100,10 +100,10 @@ func Nominal(s store.Store, t dense.ID[store.TKey]) option.Option[store.XRef] {
 // The local case and the imported case name a row the same way.
 func RoleAt(s store.Store, roles []Role, deps []Iface, t dense.ID[store.TKey]) option.Option[Role] {
 	match Nominal(s, t) {
-	case option.Some{Value: o}:
+	case option.Some{o}:
 		let rs = if o.Import == uint32(0) { roles } else if int(o.Import) <= deps.Len() { deps[int(o.Import)-1].Roles } else { []Role{} }
 		if int(o.Decl) < rs.Len() && rs[int(o.Decl)].Name != "" {
-			return option.Some{Value: rs[int(o.Decl)]}
+			return option.Some{rs[int(o.Decl)]}
 		}
 	case option.None:
 	}
@@ -126,7 +126,7 @@ func Positions(s store.Store, args []dense.ID[store.TKey], count int) option.Opt
 		}
 		out = out.Append(i)
 	}
-	option.Some{Value: out}
+	option.Some{out}
 }
 
 // DeclSlot is a single declaration parameter, including a row containing
@@ -147,14 +147,14 @@ func rawRole(s mut store.Store, e Env, id dense.ID[store.Decl]) Role {
 	}
 	let p = e.files[int(d.File)]
 	let node = match dense.Unpack(parentDecl(p, int(d.Node))) {
-	case option.Some{Value: n}:
+	case option.Some{n}:
 		n
 	case option.None:
 		return info
 	}
 	let td = syntax.TypeDeclOf(p.Tree, node)
 	let spec = match dense.Unpack(td.Spec) {
-	case option.Some{Value: n}:
+	case option.Some{n}:
 		n
 	case option.None:
 		return info
@@ -183,7 +183,7 @@ func rawRole(s mut store.Store, e Env, id dense.ID[store.Decl]) Role {
 		match syntax.ViewOf(p.Tree, m) {
 		case syntax.Field as f:
 			match dense.Unpack(f.Type) {
-			case option.Some{Value: ft}:
+			case option.Some{ft}:
 				if f.Dots >= 0 {
 					info.Includes = info.Includes.Append(Resolve(s, env, ft))
 				} else if syntax.KindOf(p.Tree, spec) == syntax.KInterfaceType && syntax.Len(f.Names) == 1 && syntax.KindOf(p.Tree, ft) == syntax.KFuncType {
@@ -258,13 +258,13 @@ func flattenRole(s mut store.Store, e Env, raw []Role, out mut []Role, states mu
 	let mut inherited = false
 	for inc in role.Includes {
 		let r = match Nominal(*s, inc) {
-		case option.Some{Value: o}:
+		case option.Some{o}:
 			if o.Import == uint32(0) && int(o.Decl) < raw.Len() {
 				flattenRole(s, e, raw, out, states, int(o.Decl))
 				(*out)[int(o.Decl)]
 			} else {
 				match ReadRole(s, e.deps, e.foreign, []Role{}, inc) {
-				case option.Some{Value: dep}:
+				case option.Some{dep}:
 					dep
 				case option.None:
 					// An operation type no interface here holds (the
@@ -328,21 +328,21 @@ func ReadRole(s mut store.Store, deps []Iface, foreign []Foreign, roles []Role, 
 		return foreignRole(s, deps, foreign, t, f)
 	}
 	let role = match RoleAt(*s, roles, deps, t) {
-	case option.Some{Value: r}:
+	case option.Some{r}:
 		r
 	case option.None:
 		return option.None
 	}
 	let o = store.OriginOfType(*s, t)
 	if kind != store.KInstance || o.Import == uint32(0) || int(o.Import) > deps.Len() {
-		return option.Some{Value: role}
+		return option.Some{role}
 	}
 	let from = deps[int(o.Import)-1]
 	let mut members = []RoleMember{}
 	let lookup = func(ref store.XRef) option.Option[DeclIdentity] { roleRef(from.Refs, ref) }
 	for m in role.Members {
 		match Port(s, deps, foreign, from.Types, from.Path, lookup, from.Foreign, m.Sig) {
-		case option.Some{Value: sig}:
+		case option.Some{sig}:
 			members = members.Append(RoleMember{..m, Sig: sig})
 		case option.None:
 			return option.None
@@ -351,12 +351,12 @@ func ReadRole(s mut store.Store, deps []Iface, foreign []Foreign, roles []Role, 
 	let mut includes = []dense.ID[store.TKey]{}
 	for inc in role.Includes {
 		match Port(s, deps, foreign, from.Types, from.Path, lookup, from.Foreign, inc) {
-		case option.Some{Value: moved}:
+		case option.Some{moved}:
 			includes = includes.Append(moved)
 		case option.None:
 		}
 	}
-	option.Some{Value: Role{..role, Members: members, Includes: includes}}
+	option.Some{Role{..role, Members: members, Includes: includes}}
 }
 
 // foreignRole reads the role of a foreign-table type: the entry at f
@@ -391,7 +391,7 @@ func foreignRole(s mut store.Store, deps []Iface, foreign []Foreign, t dense.ID[
 	let mut members = []RoleMember{}
 	for m in role.Members {
 		match Port(s, deps, foreign, from.Types, from.Path, lookup, from.Foreign, m.Sig) {
-		case option.Some{Value: moved}:
+		case option.Some{moved}:
 			let mut sig = moved
 			if args.Len() > 0 {
 				sig = store.TSubst(s, sig, args)
@@ -404,7 +404,7 @@ func foreignRole(s mut store.Store, deps []Iface, foreign []Foreign, t dense.ID[
 	let mut includes = []dense.ID[store.TKey]{}
 	for inc in role.Includes {
 		match Port(s, deps, foreign, from.Types, from.Path, lookup, from.Foreign, inc) {
-		case option.Some{Value: moved}:
+		case option.Some{moved}:
 			let mut incT = moved
 			if args.Len() > 0 {
 				incT = store.TSubst(s, incT, args)
@@ -413,7 +413,7 @@ func foreignRole(s mut store.Store, deps []Iface, foreign []Foreign, t dense.ID[
 		case option.None:
 		}
 	}
-	option.Some{Value: Role{..role, Members: members, Includes: includes}}
+	option.Some{Role{..role, Members: members, Includes: includes}}
 }
 
 // RoleInDep reads the role of the foreign-table type t (its row at f of
@@ -444,7 +444,7 @@ func RoleInDep(s mut store.Store, deps []Iface, foreign []Foreign, ds store.Stor
 	let mut members = []RoleMember{}
 	for m in role.Members {
 		match Port(s, deps, foreign, ds, path, lookup, sourceForeign, m.Sig) {
-		case option.Some{Value: sig}:
+		case option.Some{sig}:
 			members = members.Append(RoleMember{..m, Sig: sig})
 		case option.None:
 			return option.None
@@ -453,17 +453,17 @@ func RoleInDep(s mut store.Store, deps []Iface, foreign []Foreign, ds store.Stor
 	let mut includes = []dense.ID[store.TKey]{}
 	for inc in role.Includes {
 		match Port(s, deps, foreign, ds, path, lookup, sourceForeign, inc) {
-		case option.Some{Value: moved}:
+		case option.Some{moved}:
 			includes = includes.Append(moved)
 		case option.None:
 		}
 	}
-	option.Some{Value: Role{..role, Members: members, Includes: includes}}
+	option.Some{Role{..role, Members: members, Includes: includes}}
 }
 
 func appendLayout(s store.Store, layouts mut []store.ClaimLayout, typ dense.ID[store.TKey], count int) {
 	match (Nominal(s, typ), Positions(s, store.OperandsOf(s, typ), count)) {
-	case (option.Some{Value: op}, option.Some{Value: positions}):
+	case (option.Some{op}, option.Some{positions}):
 		*layouts = (*layouts).Append(store.ClaimLayout{Op: op, Positions: positions})
 	case _:
 	}
@@ -472,14 +472,14 @@ func appendLayout(s store.Store, layouts mut []store.ClaimLayout, typ dense.ID[s
 func layoutsWith(s mut store.Store, roles []Role, deps []Iface, foreign []Foreign, typ dense.ID[store.TKey], count int, selfOnly bool) []store.ClaimLayout {
 	let mut layouts = []store.ClaimLayout{}
 	match ReadRole(s, deps, foreign, roles, typ) {
-	case option.Some{Value: role}:
+	case option.Some{role}:
 		if !selfOnly || role.Self == 2 {
 			appendLayout(*s, &layouts, typ, count)
 			let args = store.OperandsOf(*s, typ)
 			for inc in role.Includes {
 				let parent = store.TSubst(s, inc, args)
 				match RoleAt(*s, roles, deps, parent) {
-				case option.Some{Value: included}:
+				case option.Some{included}:
 					if !selfOnly || included.Self == 2 {
 						appendLayout(*s, &layouts, parent, count)
 					}
@@ -508,7 +508,7 @@ func LocalClaimLayouts(s mut store.Store, e Env, roles []Role) [][]store.ClaimLa
 		if store.KindName(int(d.Kind)) == "type" && int(d.File) < e.files.Len() {
 			let p = e.files[int(d.File)]
 			match dense.Unpack(parentDecl(p, int(d.Node))) {
-			case option.Some{Value: node}:
+			case option.Some{node}:
 				let td = syntax.TypeDeclOf(p.Tree, node)
 				let params = roleNames(Brackets(p, td.TypeParams))
 				let env = Env{..e, p: p, params: params}
@@ -535,7 +535,7 @@ func ImportClaimLayouts(s mut store.Store, deps []Iface) {
 					DeclIdentity{Path: d.Path, Name: d.Decls[int(lay.Op.Decl)].Name}
 				} else {
 					match roleRef(d.Refs, lay.Op) {
-					case option.Some{Value: ref}:
+					case option.Some{ref}:
 						ref
 					case option.None:
 						continue
@@ -543,8 +543,8 @@ func ImportClaimLayouts(s mut store.Store, deps []Iface) {
 				}
 				let o = if id.Path == store.PathOf(*s) {
 					match store.Lookup(*s, id.Name) {
-					case option.Some{Value: local}:
-						option.Some{Value: store.XRef{Import: uint32(0), Decl: uint32(dense.Index(local))}}
+					case option.Some{local}:
+						option.Some{store.XRef{Import: uint32(0), Decl: uint32(dense.Index(local))}}
 					case option.None:
 						option.None
 					}
@@ -552,7 +552,7 @@ func ImportClaimLayouts(s mut store.Store, deps []Iface) {
 					ImportRef(*s, deps, id.Path, id.Name)
 				}
 				match o {
-				case option.Some{Value: role}:
+				case option.Some{role}:
 					store.AddClaimLayout(s, claimant, store.ClaimLayout{Op: role, Positions: lay.Positions})
 				case option.None:
 				}
@@ -568,7 +568,7 @@ type RoleRef { Ref store.XRef, Decl DeclIdentity }
 func roleRef(refs []RoleRef, ref store.XRef) option.Option[DeclIdentity] {
 	for r in refs {
 		if r.Ref == ref {
-			return option.Some{Value: r.Decl}
+			return option.Some{r.Decl}
 		}
 	}
 	option.None
@@ -580,7 +580,7 @@ func addRoleRef(out mut []RoleRef, deps []Iface, ref store.XRef) {
 		return
 	case option.None:
 		match DepIdentity(deps, ref) {
-		case option.Some{Value: id}:
+		case option.Some{id}:
 			*out = (*out).Append(RoleRef{Ref: ref, Decl: id})
 		case option.None:
 		}
@@ -651,7 +651,7 @@ func CloserTypes(s mut store.Store, files []syntax.Parsed, kinds Kinds, ext []Ex
 						closes = closes || Text(*s, names, t) == "Closer"
 						if !closes {
 							match ReadRole(s, deps, foreign, roles, t) {
-							case option.Some{Value: r}:
+							case option.Some{r}:
 								for inc in r.Includes {
 									closes = closes || Text(*s, names, inc) == "Closer"
 								}
@@ -733,7 +733,7 @@ func NormalShapes(s mut store.Store, files []syntax.Parsed, kinds Kinds, ext []E
 					continue
 				}
 				match dense.Unpack(fd.Body) {
-				case option.Some{Value: _}:
+				case option.Some{_}:
 					if ps.Len() == 2 {
 						hashes = hashes.Append(NormalShape{Recv: recv, Key: Resolve(s, env, ps[1])})
 						hashOf = hashOf.Append(rt)

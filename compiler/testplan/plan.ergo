@@ -403,7 +403,7 @@ func TiePick(plan Plan, inputIdx int, tieDraw func(int) int) option.Option[uint3
 		return option.None
 	}
 	let start = int(plan.TieStart[inputIdx])
-	option.Some[uint32]{Value: plan.TieTargets[start+picked]}
+	option.Some[uint32]{plan.TieTargets[start+picked]}
 }
 
 // PlanListedCountMatchesLists verifies Count equals product of listed domains for small tuples.
@@ -459,7 +459,7 @@ test PlanAtAndWithTiesTest {
 	assert FormatVal(arena, p, c2[0]) == "true" && FormatVal(arena, p, c2[1]) == "false"
 
 	match TiePick(pl, 2, func(_ int) int { 0 }) {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		assert idx == uint32(1)
 	case option.None:
 		assert false

@@ -190,7 +190,7 @@ func readOf(path string) option.Option[string] needs fs.Files {
 	case _:
 		return option.None
 	}
-	option.Some{Value: t}
+	option.Some{t}
 }
 
 // readOr is the text of the file at path, or "" when it does not read.

@@ -69,7 +69,7 @@ func GlobalFuncsPackage(pkgPath string, inputFiles []PackageSource, currentStdPk
 		}
 		let mut allEdits = edits
 		match PlanImportBlockEdit(f.Src, parsed[i].Parsed, merged) {
-		case option.Some{Value: impEd}:
+		case option.Some{impEd}:
 			allEdits = allEdits.Append(impEd)
 		case option.None:
 		}
@@ -202,7 +202,7 @@ func collectGlobalFuncEdits(src string, path string, files []bind.File, fileIdx 
 				continue
 			}
 			let spec = match GlobalFuncFor(nm) {
-			case option.Some{Value: sp}:
+			case option.Some{sp}:
 				sp
 			case option.None:
 				continue

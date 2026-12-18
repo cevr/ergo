@@ -17,7 +17,7 @@ type state { objects Map[string, object], order []string }
 type Store { state sync.Ref[state] } implements obs.Store
 
 // New is an empty store.
-func New() Store { Store{state: sync.NewRef(state{objects: Map[string, object]{}, order: []string{}})} }
+func New() Store { Store{sync.NewRef(state{objects: Map[string, object]{}, order: []string{}})} }
 
 func Create(s Store, k obs.Kind, header string) obs.Id fails obs.StoreFailed {
 	let id = obs.IdOf(k, header)
@@ -108,7 +108,7 @@ func missing(id obs.Id) obs.NoObject {
 type Recorder { runs Map[string, obs.Recorded] } implements obs.Recorder
 
 // NewRecorder is a recorder that answers runs[path] for path.
-func NewRecorder(runs Map[string, obs.Recorded]) Recorder { Recorder{runs: runs} }
+func NewRecorder(runs Map[string, obs.Recorded]) Recorder { Recorder{runs} }
 
 func Record(r Recorder, path string, args []string) obs.Recorded fails obs.Refused {
 	match r.runs.Get(path) {

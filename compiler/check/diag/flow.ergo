@@ -418,7 +418,7 @@ func holdsOwnParam(w mut walker, ws store.Store, wk expr.Pkg, t dense.ID[store.T
 // a type of the package with no type parameters.
 func paramFreeType(w mut walker, ws store.Store, wk expr.Pkg, x dense.ID[syntax.Node], vt option.Option[dense.ID[store.TKey]]) bool {
 	match vt {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		return !w.holdsOwnParam(ws, wk, v)
 	case option.None:
 	}
@@ -426,7 +426,7 @@ func paramFreeType(w mut walker, ws store.Store, wk expr.Pkg, x dense.ID[syntax.
 		return false
 	}
 	match w.infos.Get(syntax.NodeText(wk.Parsed[w.file], x)) {
-	case option.Some{Value: info}:
+	case option.Some{info}:
 		info.params.Len() == 0
 	case option.None:
 		false
@@ -456,7 +456,7 @@ func ownNames(w mut walker, ws store.Store, wk expr.Pkg, t dense.ID[store.TKey],
 // the lent parameter a hand-off refuses (reportAt).
 func refuse(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, ty option.Option[dense.ID[store.TKey]], x dense.ID[syntax.Node], what string, msg string, take int) {
 	match ty {
-	case option.Some{Value: t}:
+	case option.Some{t}:
 		if genericOnly(w, ws, wk, t) {
 			ownSite(w, ws, wk, wt, t, x, what, take)
 			return
@@ -746,7 +746,7 @@ func release(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, first int
 		let l = w.vars[i]
 		if live(w.st.slots[i]) && !l.lent {
 			match (l.ty, dense.Unpack(l.site)) {
-			case (option.Some{Value: t}, option.Some{Value: x}):
+			case (option.Some{t}, option.Some{x}):
 				if !w.st.slots[i].paramFree && holdsOwnParam(w, ws, wk, t) {
 					let name = if l.decl >= 0 { l.name } else { "a value" }
 					ownSite(w, ws, wk, wt, t, x, "\(name) is dropped at the end of its scope, and a generic body does not release a value of its type parameter yet (#197 Gap 42)", 0)
@@ -1122,7 +1122,7 @@ func patternClauses(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, su
 				case syntax.CompositeLit as cl:
 					if syntax.Len(cc.List) == 1 {
 						match dense.Unpack(cl.Type) {
-						case option.Some{Value: tx}:
+						case option.Some{tx}:
 							w.narrow(ws, wk, wt, subj, tx, typeOf(w, ws, wk, wt, syntax.Item(tr, cc.List, 0)), cl.Elts, true)
 						case option.None:
 						}
@@ -1161,7 +1161,7 @@ func narrow(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, subj dense
 		return
 	}
 	match w.vars[si].ty {
-	case option.Some{Value: t}:
+	case option.Some{t}:
 		if !holdsOwnParam(w, ws, wk, t) {
 			return
 		}
@@ -1206,7 +1206,7 @@ func flowSubjectSlot(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, s
 	for i >= 0 {
 		if w.vars[i].decl < 0 {
 			match dense.Unpack(w.vars[i].site) {
-			case option.Some{Value: x}:
+			case option.Some{x}:
 				if dense.Index(x) == dense.Index(subj) {
 					return if i < w.st.slots.Len() && w.st.slots[i].st == stOwned { i } else { -1 }
 				}
@@ -1334,7 +1334,7 @@ func rangeBinds(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, rs syn
 // containerAt is whether x's type is a slice, array or map.
 func containerAt(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[syntax.Node]) bool {
 	match typeOf(w, ws, wk, wt, x) {
-	case option.Some{Value: t}:
+	case option.Some{t}:
 		let kind = store.KindOfType(ws, t)
 		kind == store.KSlice || kind == store.KArray || kind == store.KMap
 	case option.None:
@@ -1365,7 +1365,7 @@ func fieldPlace(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dens
 // package (typeInfos).
 func rootInfo(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[syntax.Node]) option.Option[typeInfo] {
 	match typeOf(w, ws, wk, wt, x) {
-	case option.Some{Value: rt}:
+	case option.Some{rt}:
 		let kind = store.KindOfType(ws, rt)
 		let name = if kind == store.KNamed {
 			store.TypeNameText(ws, store.ArgOf(ws, rt))
@@ -1469,7 +1469,7 @@ func placeMove(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense
 		let r = syntax.NodeText(p, un(w, ws, wk, wt, se.X))
 		let f = syntax.NodeText(p, se.Sel)
 		let tn = match typeOf(w, ws, wk, wt, un(w, ws, wk, wt, se.X)) {
-		case option.Some{Value: rt}:
+		case option.Some{rt}:
 			text(w, ws, wk, wt, rt)
 		case option.None:
 			""
@@ -1833,14 +1833,14 @@ func produced(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.
 	case option.None:
 		return
 	}
-	if !w.st.reached || !tracked(w, ws, wk, wt, option.Some{Value: t}) {
+	if !w.st.reached || !tracked(w, ws, wk, wt, option.Some{t}) {
 		return
 	}
 	if h.yieldRoot {
 		reportAt(w, ws, wk, wt, x, "the yielded resource is rooted in this temporary, whose owner ends before its consumer; bind and yield the whole owner instead of a part (resources R43)", 0)
 	}
 	if mode == mLend {
-		temp(w, ws, wk, wt, x, option.Some{Value: t})
+		temp(w, ws, wk, wt, x, option.Some{t})
 	} else if mode == mDiscard {
 		// A generic body may drop a value of an own T (plan 1.3): its
 		// release is its instance's.
@@ -1983,7 +1983,7 @@ func callee(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID
 		return option.None
 	}
 	let i = dense.Of(w.calls, n)
-	if i >= 0 { option.Some[expr.CallTo]{Value: wt.Calls[i]} } else { option.None }
+	if i >= 0 { option.Some[expr.CallTo]{wt.Calls[i]} } else { option.None }
 }
 
 // calleeName is the name a call writes for its callee: f in f(…), pkg.f(…)
@@ -2089,7 +2089,7 @@ func funcParam(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, f expr.
 	if i >= ops.Len()-3 || store.KindOfType(ws, ops[i]) != store.KSig {
 		return option.None
 	}
-	option.Some[dense.ID[store.TKey]]{Value: ops[i]}
+	option.Some[dense.ID[store.TKey]]{ops[i]}
 }
 
 // call evaluates a call; it reports whether x is no produced value (a
@@ -2126,7 +2126,7 @@ func call(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[s
 			}
 		}
 		let canFail = match typeOf(w, ws, wk, wt, fun) {
-		case option.Some{Value: ft}:
+		case option.Some{ft}:
 			sigFails(ws, ft)
 		case option.None:
 			false
@@ -2242,12 +2242,12 @@ func converted(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, a dense
 		return option.None
 	}
 	let pt = ops[i]
-	if !opType(*w, ws, pt) || !tracked(w, ws, wk, wt, option.Some[dense.ID[store.TKey]]{Value: pt}) {
+	if !opType(*w, ws, pt) || !tracked(w, ws, wk, wt, option.Some[dense.ID[store.TKey]]{pt}) {
 		return option.None
 	}
 	match typeOf(w, ws, wk, wt, un(w, ws, wk, wt, a)) {
 	case option.Some[dense.ID[store.TKey]] as t:
-		if tracked(w, ws, wk, wt, option.Some[dense.ID[store.TKey]]{Value: t.Value}) && !opType(*w, ws, t.Value) { option.Some[dense.ID[store.TKey]]{Value: pt} } else { option.None }
+		if tracked(w, ws, wk, wt, option.Some[dense.ID[store.TKey]]{t.Value}) && !opType(*w, ws, t.Value) { option.Some[dense.ID[store.TKey]]{pt} } else { option.None }
 	case option.None:
 		option.None
 	}
@@ -3255,10 +3255,10 @@ func stmtValue(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, s dense
 	let tr = wk.Parsed[w.file].Tree
 	let kind = syntax.KindOf(tr, s)
 	if kind == syntax.KExprStmt {
-		return option.Some[dense.ID[syntax.Node]]{Value: syntax.ExprStmtOf(tr, s).X}
+		return option.Some[dense.ID[syntax.Node]]{syntax.ExprStmtOf(tr, s).X}
 	}
 	if kind == syntax.KIfStmt || kind == syntax.KSwitchStmt || kind == syntax.KTypeSwitchStmt {
-		return option.Some[dense.ID[syntax.Node]]{Value: s}
+		return option.Some[dense.ID[syntax.Node]]{s}
 	}
 	option.None
 }

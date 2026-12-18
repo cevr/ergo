@@ -275,7 +275,7 @@ func RegisterContext(wt mut WitnessTable, pkg uint32, name string, providesType 
 // LookupContext finds a named context registered in pkgIdx or any package matching name.
 func LookupContext(wt WitnessTable, pkg uint32, name string) (uint32, bool) {
 	match wt.CtxByKey.Get("\(pkg):\(name)") {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		return (idx, true)
 	case option.None:
 	}
@@ -375,7 +375,7 @@ func collectOpCallsInNode(p syntax.Parsed, k expr.Pkg, file int, fs footprint.Fa
 			collectOpCallsInNode(p, k, file, fs, syntax.Item(p.Tree, c.Args, i), impureNames, seen)
 		}
 		match dense.Unpack(c.Trailing) {
-		case option.Some{Value: tr}:
+		case option.Some{tr}:
 			collectOpCallsInNode(p, k, file, fs, tr, impureNames, seen)
 		case option.None:
 		}
@@ -393,7 +393,7 @@ func collectOpCallsInNode(p syntax.Parsed, k expr.Pkg, file int, fs footprint.Fa
 		collectOpCallsInNode(p, k, file, fs, s.Cond, impureNames, seen)
 		collectOpCallsInNode(p, k, file, fs, s.Body, impureNames, seen)
 		match dense.Unpack(s.Else) {
-		case option.Some{Value: el}:
+		case option.Some{el}:
 			collectOpCallsInNode(p, k, file, fs, el, impureNames, seen)
 		case option.None:
 		}
@@ -417,7 +417,7 @@ func collectOpCallsInNode(p syntax.Parsed, k expr.Pkg, file int, fs footprint.Fa
 	}
 	if kd == syntax.KReturnStmt {
 		match dense.Unpack(syntax.ReturnStmtOf(p.Tree, node).Result) {
-		case option.Some{Value: r}:
+		case option.Some{r}:
 			collectOpCallsInNode(p, k, file, fs, r, impureNames, seen)
 		case option.None:
 		}
@@ -428,7 +428,7 @@ func collectOpCallsInNode(p syntax.Parsed, k expr.Pkg, file int, fs footprint.Fa
 		if syntax.KindOf(p.Tree, dl) == syntax.KVarDecl {
 			let vs = syntax.VarSpecOf(p.Tree, syntax.VarDeclOf(p.Tree, dl).Spec)
 			match dense.Unpack(vs.Value) {
-			case option.Some{Value: v}:
+			case option.Some{v}:
 				collectOpCallsInNode(p, k, file, fs, v, impureNames, seen)
 			case option.None:
 			}
@@ -443,7 +443,7 @@ func collectOpCallsInNode(p syntax.Parsed, k expr.Pkg, file int, fs footprint.Fa
 	if kd == syntax.KForStmt {
 		let fsStmt = syntax.ForStmtOf(p.Tree, node)
 		match dense.Unpack(fsStmt.Cond) {
-		case option.Some{Value: c}:
+		case option.Some{c}:
 			collectOpCallsInNode(p, k, file, fs, c, impureNames, seen)
 		case option.None:
 		}
@@ -521,7 +521,7 @@ func collectSometimesInNode(prog Program, pkgIdx uint32, file int, p syntax.Pars
 		let s = syntax.IfStmtOf(p.Tree, node)
 		collectSometimesInNode(prog, pkgIdx, file, p, s.Body, wt)
 		match dense.Unpack(s.Else) {
-		case option.Some{Value: el}:
+		case option.Some{el}:
 			collectSometimesInNode(prog, pkgIdx, file, p, el, wt)
 		case option.None:
 		}
@@ -550,7 +550,7 @@ func ExtractWitnessMetadata(prog Program, loaded load.Program, wt mut WitnessTab
 		let refs = facts.Refinements(&sCopy, typed.K)
 		for rf in refs {
 			match rf.R {
-			case option.Some{Value: ref}:
+			case option.Some{ref}:
 				let p = typed.K.Parsed[rf.File]
 				if !p.Failed {
 					let tname = types.NameText(p, rf.Name)
@@ -578,7 +578,7 @@ func ExtractWitnessMetadata(prog Program, loaded load.Program, wt mut WitnessTab
 						let td = syntax.TypeDeclOf(p.Tree, dc)
 						let tname = types.NameText(p, td.Name)
 						match dense.Unpack(td.Spec) {
-						case option.Some{Value: sp}:
+						case option.Some{sp}:
 							if syntax.KindOf(p.Tree, sp) == syntax.KInterfaceType {
 								let ifc = syntax.InterfaceTypeOf(p.Tree, sp)
 								let mut mNames = []string{}
@@ -612,7 +612,7 @@ func ExtractWitnessMetadata(prog Program, loaded load.Program, wt mut WitnessTab
 								let concT = LookupTypeByKey(prog.Types, LookupDeclKey(pkgIdx, tname, []uint32{}))
 								let opT = LookupTypeByKey(prog.Types, LookupDeclKey(pkgIdx, opName, []uint32{}))
 								match wt.OpByKey.Get("\(pkgIdx):\(opName)") {
-								case option.Some{Value: opIdx}:
+								case option.Some{opIdx}:
 									let mStart = int(wt.OpMethodStart[int(opIdx)])
 									let mCnt = int(wt.OpMethodCount[int(opIdx)])
 									let mut cNames = []string{}
@@ -624,7 +624,7 @@ func ExtractWitnessMetadata(prog Program, loaded load.Program, wt mut WitnessTab
 										cMuts = cMuts.Append(wt.OpMethodMut[mStart+mi])
 										let mut fnResolved = uint32(0xffffffff)
 										match prog.FnByKey.Get("\(pkgIdx):\(tname).\(mn)") {
-										case option.Some{Value: found}:
+										case option.Some{found}:
 											fnResolved = found
 										case option.None:
 										}
@@ -662,7 +662,7 @@ func ExtractWitnessMetadata(prog Program, loaded load.Program, wt mut WitnessTab
 						}
 						if fnIdx == uint32(0xffffffff) {
 							match prog.FnByKey.Get("\(pkgIdx):\(lname)") {
-							case option.Some{Value: found}:
+							case option.Some{found}:
 								fnIdx = found
 							case option.None:
 							}
@@ -676,7 +676,7 @@ func ExtractWitnessMetadata(prog Program, loaded load.Program, wt mut WitnessTab
 						let wStart = uint32(wt.WhereParamIdx.Len())
 						let mut wCount = uint32(0)
 						match dense.Unpack(ld.Params) {
-						case option.Some{Value: fl}:
+						case option.Some{fl}:
 							let flds = syntax.FieldListOf(p.Tree, fl)
 							for fi in 0..syntax.Len(flds.List) {
 								let fld = syntax.FieldOf(p.Tree, syntax.Item(p.Tree, flds.List, fi))
@@ -685,7 +685,7 @@ func ExtractWitnessMetadata(prog Program, loaded load.Program, wt mut WitnessTab
 									groupNames = groupNames.Append(types.NameText(p, syntax.Item(p.Tree, fld.Names, ni)))
 								}
 								let hasW = match dense.Unpack(fld.Where) {
-								case option.Some{Value: wExpr}:
+								case option.Some{wExpr}:
 									hasWhere = true
 									let isAdmit = exprMentionsAnyName(p, wExpr, paramNames)
 									if isAdmit {
@@ -719,7 +719,7 @@ func ExtractWitnessMetadata(prog Program, loaded load.Program, wt mut WitnessTab
 						}
 						let smStart = uint32(wt.SometimesNodeKey.Len())
 						match dense.Unpack(ld.Body) {
-						case option.Some{Value: body}:
+						case option.Some{body}:
 							collectOpCallsInNode(p, typed.K, f, fp, body, &impure, &seen)
 							collectSometimesInNode(prog, pkgIdx, f, p, body, wt)
 						case option.None:

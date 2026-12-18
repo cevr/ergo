@@ -28,7 +28,7 @@ func mappedExtern(m mut Machine, name string, args []V) V fails Defect {
 	}
 	let c = args[0].N - 1
 	if c < 0 || c >= m.cells.Len() {
-		return Defect{Msg: "nb2 interp: \(name) of no Mapped cell"}
+		return Defect{"nb2 interp: \(name) of no Mapped cell"}
 	}
 	if name == "ergo_mapped_text" {
 		return V{..unit(), S: m.cells[c].S}
@@ -48,7 +48,7 @@ func mappedExtern(m mut Machine, name string, args []V) V fails Defect {
 	if name == "ergo_mapped_close" {
 		return unit()
 	}
-	Defect{Msg: "nb2 interp: no Mapped operation \(name)"}
+	Defect{"nb2 interp: no Mapped operation \(name)"}
 }
 
 // mappedSize is a Mapped's Size: its text's length in bytes.
@@ -75,7 +75,7 @@ func mappedExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
 	}
 	let id = args[0].cell
 	if id <= 0 || id >= h.cells.Len() || !checkCellLive(h, id, name) || h.cells[id].kind != rcKindMapped {
-		return Defect{Msg: "nb2 interp: \(name) of no Mapped cell"}
+		return Defect{"nb2 interp: \(name) of no Mapped cell"}
 	}
 	let c = h.cells[id]
 	if name == "ergo_mapped_text" {
@@ -93,7 +93,7 @@ func mappedExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
 	if name == "ergo_mapped_close" {
 		return rvZero()
 	}
-	Defect{Msg: "nb2 interp: no Mapped operation \(name)"}
+	Defect{"nb2 interp: no Mapped operation \(name)"}
 }
 
 law MappedSizeIsItsBytes(s string) {

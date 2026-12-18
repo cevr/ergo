@@ -53,7 +53,7 @@ func machineEntries(env rowEnv, s store.Store, k expr.Pkg, bodyCap uint32) []dia
 					continue
 				}
 				match stepMismatch(env, s, k, f, me, names) {
-				case option.Some{Value: d}:
+				case option.Some{d}:
 					out = out.Append(d)
 				case option.None:
 				}
@@ -89,9 +89,9 @@ func stepMismatch(env rowEnv, s store.Store, k expr.Pkg, f int, me syntax.Machin
 	}
 	let mut tname = ""
 	let mt = match dense.Unpack(bind.ParentOf(k.Ps, bind.PNodeOf(k.Ps, f, me.Value))) {
-	case option.Some{Value: up}:
+	case option.Some{up}:
 		match dense.Unpack(bind.ParentOf(k.Ps, up)) {
-		case option.Some{Value: g}:
+		case option.Some{g}:
 			let (_, row) = bind.RowOf(k.Ps, g)
 			match syntax.ViewOf(p.Tree, syntax.NodeAt(p.Tree, row)) {
 			case syntax.MachineType as m:
@@ -107,7 +107,7 @@ func stepMismatch(env rowEnv, s store.Store, k expr.Pkg, f int, me syntax.Machin
 		return option.None
 	}
 	let ty = match declSig(k, f, syntax.CallExprOf(p.Tree, me.Value).Fun) {
-	case option.Some{Value: sig}:
+	case option.Some{sig}:
 		let sops = store.OperandsOf(s, sig)
 		sops[sops.Len()-3]
 	case option.None:
@@ -124,7 +124,7 @@ func stepMismatch(env rowEnv, s store.Store, k expr.Pkg, f int, me syntax.Machin
 		return option.None
 	}
 	let at = syntax.NodePos(p, me.Value)
-	option.Some{Value: diag.Diag{File: f, Offset: at, Length: spanLen(p, at, syntax.NodeEnd(p, me.Value)), Code: "S108", Message: "the step of machine \(tname) must have the type func(\(state), \(signal)) Decision[\(state), O], with any error and capability rows; it has the type \(types.Text(s, names, ty)) (runtime.md, Machines and actors 1)"}}
+	option.Some{diag.Diag{File: f, Offset: at, Length: spanLen(p, at, syntax.NodeEnd(p, me.Value)), Code: "S108", Message: "the step of machine \(tname) must have the type func(\(state), \(signal)) Decision[\(state), O], with any error and capability rows; it has the type \(types.Text(s, names, ty)) (runtime.md, Machines and actors 1)"}}
 }
 
 // ComputedStepShapeIsChecked: a computed step has the type
@@ -139,7 +139,7 @@ func srcOf(p syntax.Parsed, x dense.ID[syntax.Node]) string { syntax.SourceOf(p)
 
 func declName(p syntax.Parsed, ps bind.Parents, f int, n dense.ID[store.PNode]) string {
 	match dense.Unpack(bind.ParentOf(ps, n)) {
-	case option.Some{Value: up}:
+	case option.Some{up}:
 		let (_, row) = bind.RowOf(ps, up)
 		match syntax.ViewOf(p.Tree, syntax.NodeAt(p.Tree, row)) {
 		case syntax.TypeDecl as td:
@@ -161,7 +161,7 @@ func declSig(k expr.Pkg, file int, fun dense.ID[syntax.Node]) option.Option[dens
 	match bind.ResolutionOf(k.U, k.Ps, bind.PNodeOf(k.Ps, file, fun)) {
 	case bind.Declared as d:
 		let i = expr.FnAt(k, d.At)
-		if i >= 0 && k.Fns[i].Params.Len() == 0 { option.Some{Value: k.Fns[i].Sig} } else { option.None }
+		if i >= 0 && k.Fns[i].Params.Len() == 0 { option.Some{k.Fns[i].Sig} } else { option.None }
 	case _:
 		option.None
 	}

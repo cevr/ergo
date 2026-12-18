@@ -306,7 +306,7 @@ func domain(ord int) option.Option[(Span, bool)] {
 	} else {
 		return option.None
 	}
-	option.Some{Value: (Span{Lo: lo, Hi: hi}, isLen)}
+	option.Some{(Span{Lo: lo, Hi: hi}, isLen)}
 }
 
 let sliceDomain = Span{Lo: At{Neg: false, Mag: 0}, Hi: At{Neg: false, Mag: 9223372036854775807}}
@@ -336,7 +336,7 @@ func Refinements(s mut store.Store, k expr.Pkg) []Refined {
 			}
 			let td = syntax.TypeDeclOf(p.Tree, d)
 			match dense.Unpack(td.Where) {
-			case option.Some{Value: where}:
+			case option.Some{where}:
 				let name = types.NameText(p, td.Name)
 				let w = whereOf{k: k, f: f, where: where, subject: "it", what: name, done: done}
 				let (r, ds) = refinementOf(s, w, td)
@@ -382,7 +382,7 @@ func refinementOf(s mut store.Store, w whereOf, td syntax.TypeDecl) (option.Opti
 	case option.None:
 	}
 	let base = match dense.Unpack(td.Spec) {
-	case option.Some{Value: sp}:
+	case option.Some{sp}:
 		sp
 	case option.None:
 		return (option.None, []diag.Diag{})
@@ -415,7 +415,7 @@ func decide(s mut store.Store, w whereOf, t dense.ID[store.TKey]) (option.Option
 	}
 	let r = refiner{p: p, subject: w.subject, isLen: isLen, dom: dom, allowed: allowedPattern(p, w.where)}
 	match patternDiags(w, r, *s, t, shown) {
-	case option.Some{Value: g}:
+	case option.Some{g}:
 		return (option.None, []diag.Diag{g})
 	case option.None:
 	}
@@ -424,7 +424,7 @@ func decide(s mut store.Store, w whereOf, t dense.ID[store.TKey]) (option.Option
 		if h.Spans.Len() == 0 {
 			refuse(w, "no value of \(shown) satisfies this where (types.md, Refinements 2)")
 		} else {
-			(option.Some{Value: Refinement{Len: isLen, Spans: h.Spans}}, []diag.Diag{})
+			(option.Some{Refinement{Len: isLen, Spans: h.Spans}}, []diag.Diag{})
 		}
 	case Outside as o:
 		(option.None, []diag.Diag{at(w, o.At, o.Message)})
@@ -474,7 +474,7 @@ func domainOf(s mut store.Store, k expr.Pkg, t dense.ID[store.TKey], depth int) 
 			return Invalid
 		}
 		return match domain(ord) {
-		case option.Some{Value: v}:
+		case option.Some{v}:
 			let (sp, isLen) = v
 			Dom{Span: sp, Len: isLen}
 		case option.None:
@@ -525,7 +525,7 @@ func Bounds(s mut store.Store, k expr.Pkg, f int, name dense.ID[syntax.Node], r 
 			continue
 		}
 		let base = match dense.Unpack(td.Spec) {
-		case option.Some{Value: sp}:
+		case option.Some{sp}:
 			sp
 		case option.None:
 			return (option.None, option.None)
@@ -535,8 +535,8 @@ func Bounds(s mut store.Store, k expr.Pkg, f int, name dense.ID[syntax.Node], r 
 		case Dom as dm:
 			let first = r.Spans[0].Lo
 			let last = r.Spans[r.Spans.Len()-1].Hi
-			let lo = if Compare(first, dm.Span.Lo) > 0 { option.Some[Num]{Value: first} } else { option.None }
-			let hi = if Compare(last, dm.Span.Hi) < 0 { option.Some[Num]{Value: last} } else { option.None }
+			let lo = if Compare(first, dm.Span.Lo) > 0 { option.Some[Num]{first} } else { option.None }
+			let hi = if Compare(last, dm.Span.Hi) < 0 { option.Some[Num]{last} } else { option.None }
 			return (lo, hi)
 		case _:
 			return (option.None, option.None)
@@ -571,25 +571,25 @@ func patternDiags(w whereOf, r refiner, s store.Store, t dense.ID[store.TKey], s
 			continue
 		}
 		if seen {
-			return option.Some{Value: at(w, x, "a where takes one pattern; join the two in one (types.md, Refinements 11)")}
+			return option.Some{at(w, x, "a where takes one pattern; join the two in one (types.md, Refinements 11)")}
 		}
 		seen = true
 		if !(store.KindOfType(s, t) == store.KBasic && store.ArgOf(s, t) == 2) {
-			return option.Some{Value: at(w, x, "a pattern refines a string; \(shown) is not one (types.md, Refinements 11)")}
+			return option.Some{at(w, x, "a pattern refines a string; \(shown) is not one (types.md, Refinements 11)")}
 		}
 		let shape = "a pattern is matches(\(w.subject), `…`): the subject and a string literal (types.md, Refinements 11)"
 		let c = syntax.CallExprOf(p.Tree, x)
 		if syntax.Len(c.Args) != 2 || isSome(c.Trailing) {
-			return option.Some{Value: at(w, x, shape)}
+			return option.Some{at(w, x, shape)}
 		}
 		let a0 = syntax.Item(p.Tree, c.Args, 0)
 		if !identIs(p, syntax.Unparen(p, a0), w.subject) {
-			return option.Some{Value: at(w, a0, shape)}
+			return option.Some{at(w, a0, shape)}
 		}
 		let a1 = syntax.Item(p.Tree, c.Args, 1)
 		let lit = syntax.Unparen(p, a1)
 		if syntax.KindOf(p.Tree, lit) != syntax.KBasicLit || syntax.TokKind(p, syntax.BasicLitOf(p.Tree, lit).Tok) != syntax.String {
-			return option.Some{Value: at(w, a1, shape)}
+			return option.Some{at(w, a1, shape)}
 		}
 	}
 	option.None
@@ -654,7 +654,7 @@ func ParamWheres(s mut store.Store, k expr.Pkg, done []string) []diag.Diag {
 			match syntax.ViewOf(p.Tree, x) {
 			case syntax.LawDecl as l:
 				match dense.Unpack(l.Params) {
-				case option.Some{Value: ps}:
+				case option.Some{ps}:
 					match syntax.ViewOf(p.Tree, ps) {
 					case syntax.FieldList as fl:
 						let mut fields = []dense.ID[syntax.Node]{}
@@ -680,16 +680,16 @@ func ParamWheres(s mut store.Store, k expr.Pkg, done []string) []diag.Diag {
 			match syntax.ViewOf(p.Tree, x) {
 			case syntax.Field as fd:
 				match dense.Unpack(fd.Where) {
-				case option.Some{Value: wh}:
+				case option.Some{wh}:
 					match inLaw.Get(dense.Index(x)) {
-					case option.Some{Value: fields}:
+					case option.Some{fields}:
 						// The names a where may relate to (Laws 15): the
 						// operations of a member law's type, then each
 						// parameter before the one it qualifies.
 						let mut before = match lawOf.Get(dense.Index(x)) {
-						case option.Some{Value: l}:
+						case option.Some{l}:
 							match ops.Get(l) {
-							case option.Some{Value: ns}:
+							case option.Some{ns}:
 								ns
 							case option.None:
 								[]string{}
@@ -707,7 +707,7 @@ func ParamWheres(s mut store.Store, k expr.Pkg, done []string) []diag.Diag {
 							}
 						}
 						let tx = match dense.Unpack(fd.Type) {
-						case option.Some{Value: v}:
+						case option.Some{v}:
 							v
 						case option.None:
 							continue
@@ -782,7 +782,7 @@ func opsOf(k expr.Pkg, f int, it dense.ID[syntax.Node], depth int) []string {
 			continue
 		}
 		match dense.Unpack(fd.Type) {
-		case option.Some{Value: tx}:
+		case option.Some{tx}:
 			for name in included(k, f, tx, depth) {
 				out = out.Append(name)
 			}
@@ -846,7 +846,7 @@ func declaredOps(k expr.Pkg, name string, depth int) (bool, []string) {
 				continue
 			}
 			match dense.Unpack(td.Spec) {
-			case option.Some{Value: sp}:
+			case option.Some{sp}:
 				if syntax.KindOf(p.Tree, sp) == syntax.KInterfaceType {
 					return (true, opsOf(k, f, sp, depth+1))
 				}
@@ -959,19 +959,19 @@ func set(r refiner, x dense.ID[syntax.Node]) Decided {
 		return set(r, syntax.ParenExprOf(tr, x).X)
 	}
 	if identIs(r.p, x, "true") {
-		return Holds{Spans: []Span{r.dom}}
+		return Holds{[]Span{r.dom}}
 	}
 	if identIs(r.p, x, "false") {
-		return Holds{Spans: []Span{}}
+		return Holds{[]Span{}}
 	}
 	if isMatchesCall(r.p, x) {
 		let allowed = match dense.Unpack(r.allowed) {
-		case option.Some{Value: a}:
+		case option.Some{a}:
 			a == x
 		case option.None:
 			false
 		}
-		return if allowed { Holds{Spans: []Span{r.dom}} } else { Outside{At: x, Message: "a pattern stands as a conjunct of the where, P && matches(it, `…`), not under ! or || (types.md, Refinements 11)"} }
+		return if allowed { Holds{[]Span{r.dom}} } else { Outside{At: x, Message: "a pattern stands as a conjunct of the where, P && matches(it, `…`), not under ! or || (types.md, Refinements 11)"} }
 	}
 	if kd == syntax.KUnaryExpr {
 		let u = syntax.UnaryExprOf(tr, x)
@@ -980,7 +980,7 @@ func set(r refiner, x dense.ID[syntax.Node]) Decided {
 		}
 		return match set(r, u.X) {
 		case Holds as h:
-			Holds{Spans: Complement(h.Spans, r.dom)}
+			Holds{Complement(h.Spans, r.dom)}
 		case Outside as o:
 			o
 		}
@@ -1003,7 +1003,7 @@ func set(r refiner, x dense.ID[syntax.Node]) Decided {
 		case Outside as o:
 			return o
 		}
-		return Holds{Spans: if op == syntax.Land { Intersect(a, c, r.dom) } else { Union(a, c) }}
+		return Holds{if op == syntax.Land { Intersect(a, c, r.dom) } else { Union(a, c) }}
 	}
 	if op == syntax.Eql || op == syntax.Neq || op == syntax.Lss || op == syntax.Leq || op == syntax.Gtr || op == syntax.Geq {
 		return compare(r, x, b, op)
@@ -1026,13 +1026,13 @@ func compare(r refiner, x dense.ID[syntax.Node], b syntax.BinaryExpr, op0 uint8)
 		return outside(r, x)
 	}
 	let v = match intLiteral(r.p, lit) {
-	case option.Some{Value: n}:
+	case option.Some{n}:
 		n
 	case option.None:
 		return outside(r, lit)
 	}
 	let dom = r.dom
-	Holds{Spans: if op == syntax.Eql {
+	Holds{if op == syntax.Eql {
 		Intersect(one(v, v), []Span{dom}, dom)
 	} else if op == syntax.Neq {
 		Complement(Intersect(one(v, v), []Span{dom}, dom), dom)
@@ -1114,8 +1114,8 @@ func intLiteral(p syntax.Parsed, x0 dense.ID[syntax.Node]) option.Option[Num] {
 		return option.None
 	}
 	match ParseInt(syntax.TokText(p, tok)) {
-	case option.Some{Value: n}:
-		option.Some{Value: if neg { negated(n) } else { n }}
+	case option.Some{n}:
+		option.Some{if neg { negated(n) } else { n }}
 	case option.None:
 		option.None
 	}
@@ -1173,14 +1173,14 @@ func ParseInt(text string) option.Option[Num] {
 	if !seen {
 		return option.None
 	}
-	option.Some{Value: if over { Above } else { At{Neg: false, Mag: mag} }}
+	option.Some{if over { Above } else { At{Neg: false, Mag: mag} }}
 }
 
 // ParseIntReadsDecimal: a decimal literal reads as its value.
 law ParseIntReadsDecimal(n int64) {
 	let m = if n < 0 { -(n + 1) } else { n }
 	match ParseInt(strconv.FormatInt(m, 10)) {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		Compare(v, NumOf(m)) == 0
 	case option.None:
 		false

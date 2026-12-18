@@ -231,7 +231,7 @@ func LookupRunner(t RunnerTable, pkg string, lawName string) option.Option[strin
 		let ki = int(kid.Value)
 		if ki < t.KeyIndex.Len() && t.KeyIndex[ki] > uint32(0) {
 			let row = int(t.KeyIndex[ki] - uint32(1))
-			return option.Some[string]{Value: poolStrAt(t.StrPool, t.Runner[row])}
+			return option.Some[string]{poolStrAt(t.StrPool, t.Runner[row])}
 		}
 		option.None
 	case option.None:
@@ -408,7 +408,7 @@ func matchBalancedParenAt(s string, openIdx int) option.Option[int] {
 		} else if c == ')' {
 			depth = depth - 1
 			if depth == 0 {
-				return option.Some[int]{Value: i}
+				return option.Some[int]{i}
 			}
 		}
 		i = i + 1
@@ -584,7 +584,7 @@ func ParseGuardLine(line string, lineNo uint32) option.Option[GuardEntry] {
 	if fields.Len() >= 2 && strings.HasPrefix(fields[fields.Len()-1], "h1:") {
 		digest = fields[fields.Len()-1]
 	}
-	option.Some[GuardEntry]{Value: GuardEntry{Kind: kind, Text: trimmed, Digest: digest, Line: lineNo}}
+	option.Some[GuardEntry]{GuardEntry{Kind: kind, Text: trimmed, Digest: digest, Line: lineNo}}
 }
 
 // FormatLedgerEntry formats a LedgerEntry in canonical ergo.laws line form.
@@ -696,7 +696,7 @@ func LookupLedgerEntry(t LedgerTable, name string, subject string, instance stri
 	case option.Some[uint32] as kid:
 		let ki = int(kid.Value)
 		if ki < t.KeyIndex.Len() && t.KeyIndex[ki] > uint32(0) {
-			return option.Some[uint32]{Value: t.KeyIndex[ki] - uint32(1)}
+			return option.Some[uint32]{t.KeyIndex[ki] - uint32(1)}
 		}
 		option.None
 	case option.None:
@@ -841,7 +841,7 @@ test TestRunnerAndLedgerTables {
 			return
 		}
 		assert RunnerCount(rt) == uint32(2)
-		assert LookupRunner(rt, "pkg/a", "LawOne") == option.Some[string]{Value: "pkg/a/run"}
+		assert LookupRunner(rt, "pkg/a", "LawOne") == option.Some[string]{"pkg/a/run"}
 		assert LookupRunner(rt, "pkg/a", "Missing") == option.None
 		let mut refusal = ""
 		let _ = ParseRunners("pkg/a LawOne\tpkg/a/run\npkg/b LawTwo\tnone\n", &sc) catch {

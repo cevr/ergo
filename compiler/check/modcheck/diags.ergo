@@ -54,7 +54,7 @@ func refinedTypesOf(refs []facts.Refined, parsed []syntax.Parsed) []diag.Refined
 	let mut out = []diag.RefinedType{}
 	for r in refs {
 		let ref = match r.R {
-		case option.Some{Value: v}:
+		case option.Some{v}:
 			v
 		case option.None:
 			continue
@@ -73,12 +73,12 @@ func refinedTypesOf(refs []facts.Refined, parsed []syntax.Parsed) []diag.Refined
 			if td.Name == r.Name {
 				let src = syntax.SourceOf(p)
 				match dense.Unpack(td.Spec) {
-				case option.Some{Value: sp}:
+				case option.Some{sp}:
 					baseText = src[syntax.NodePos(p, sp):syntax.NodeEnd(p, sp)]
 				case option.None:
 				}
 				match dense.Unpack(td.Where) {
-				case option.Some{Value: wh}:
+				case option.Some{wh}:
 					whereText = src[syntax.NodePos(p, wh):syntax.NodeEnd(p, wh)]
 				case option.None:
 				}

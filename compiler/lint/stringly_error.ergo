@@ -200,7 +200,7 @@ func stringlyDeclBoundNames(p syntax.Parsed, stmt dense.ID[syntax.Node]) []strin
 		}
 	}
 	match dense.Unpack(spec.Pattern) {
-	case option.Some{Value: pat}:
+	case option.Some{pat}:
 		let names = stringlyPatternBindings(p, pat, stringlyPatternNames{errs: []string{}, texts: []string{}, bound: out})
 		out = names.bound
 	case option.None:
@@ -389,7 +389,7 @@ func stringlyExprHit(p syntax.Parsed, node dense.ID[syntax.Node], errs []string,
 			return true
 		}
 		match dense.Unpack(st.Else) {
-		case option.Some{Value: els}:
+		case option.Some{els}:
 			return stringlyExprHit(p, els, errs, texts, quals)
 		case option.None:
 		}
@@ -466,7 +466,7 @@ func stringlyVisit(p syntax.Parsed, fi FileIndex, rel string, sev uint8, quals [
 		stringlyVisit(p, fi, rel, sev, quals, st.Cond, errs, texts, out)
 		stringlyVisit(p, fi, rel, sev, quals, st.Body, errs, texts, out)
 		match dense.Unpack(st.Else) {
-		case option.Some{Value: els}:
+		case option.Some{els}:
 			stringlyVisit(p, fi, rel, sev, quals, els, errs, texts, out)
 		case option.None:
 		}
@@ -518,7 +518,7 @@ func stringlyVisit(p syntax.Parsed, fi FileIndex, rel string, sev uint8, quals [
 		stringlyVisit(p, fi, rel, sev, quals, rs.X, errs, texts, out)
 		let mut bound = []string{}
 		match dense.Unpack(rs.Key) {
-		case option.Some{Value: keyNode}:
+		case option.Some{keyNode}:
 			bound = stringlyAddName(bound, syntax.NameText(p, keyNode))
 		case option.None:
 		}
@@ -529,7 +529,7 @@ func stringlyVisit(p syntax.Parsed, fi FileIndex, rel string, sev uint8, quals [
 	if k == syntax.KForStmt {
 		let fs = syntax.ForStmtOf(t, u)
 		match dense.Unpack(fs.Cond) {
-		case option.Some{Value: cond}:
+		case option.Some{cond}:
 			stringlyVisit(p, fi, rel, sev, quals, cond, errs, texts, out)
 		case option.None:
 		}
@@ -569,7 +569,7 @@ func CheckStringlyErrorBranch(p syntax.Parsed, fi FileIndex, rel string, sev uin
 		}
 		let fd = syntax.FuncDeclOf(t, syntax.NodeAt(t, int(dr.Node)))
 		match dense.Unpack(fd.Body) {
-		case option.Some{Value: body}:
+		case option.Some{body}:
 			stringlyVisit(p, fi, rel, sev, quals, body, []string{}, []string{}, out)
 		case option.None:
 		}

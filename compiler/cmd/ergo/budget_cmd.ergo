@@ -203,15 +203,15 @@ func hasSystemdScopes(env Map[string, string]) bool needs fs.Files {
 func loadAndOpenBudget(path string) budget.Store fails budget.StoreError needs fs.Files | fs.Writes {
 	let text = fs.Files.ReadFile(path) catch {
 	case fs.NotFound:
-		return budget.StoreError{Message: path + ": no such file or directory"}
+		return budget.StoreError{path + ": no such file or directory"}
 	case fs.Denied:
-		return budget.StoreError{Message: path + ": permission denied"}
+		return budget.StoreError{path + ": permission denied"}
 	case fs.Failed as e:
-		return budget.StoreError{Message: path + ": " + e.Reason}
+		return budget.StoreError{path + ": " + e.Reason}
 	}
 	let cfg = budget.ParseConfig(text, path) catch {
 	case budget.ConfigError as e:
-		return budget.StoreError{Message: e.Message}
+		return budget.StoreError{e.Message}
 	}
 	try budget.Open(cfg)
 }
@@ -331,7 +331,7 @@ law BudgetRunsTheCommandInTheDecidedScope(memMB uint16, width uint8) {
 		"ERGO_BUDGET=/etc/ergo/budget.conf",
 	}
 	let code = with context {
-		exec.Runner: exec.Script{Results: results},
+		exec.Runner: exec.Script{results},
 		fs.Files:    mem,
 		fs.Writes:   mem,
 		io.Stdout:   rec,

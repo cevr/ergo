@@ -136,7 +136,7 @@ func ExecuteMapperCached(req CachedRunRequest, runner MapperRunner) CachedRunRes
 	let assetLen = uint32(req.Input.Bytes.Len())
 	if req.UseCache {
 		match GetCached(req.Cache, cacheKey) {
-		case option.Some{Value: cached}:
+		case option.Some{cached}:
 			let mut spanOk = true
 			VerifySpans(uint32(cached.Source.Len()), assetLen, compLens, cached.Spans.Entries) catch {
 			case SpanViolation:
@@ -253,7 +253,7 @@ func convertToSpanEntryRecords(spans []content.SpanMapping, comps []content.Comp
 	let mut out = slices.WithCapacity[SpanEntryRecord](spans.Len())
 	for sp in spans {
 		let compPath = match sp.Companion {
-		case option.Some{Value: ci}:
+		case option.Some{ci}:
 			if int(ci) < comps.Len() { comps[int(ci)].Path } else { "" }
 		case option.None:
 			""
@@ -281,7 +281,7 @@ func resolveFileOrCompanionDiag(req FileAssetRequest, comp option.Option[uint32]
 	let mut targetBytes = req.Bytes
 	let mut compPath = ""
 	match comp {
-	case option.Some{Value: ci}:
+	case option.Some{ci}:
 		if int(ci) < req.Companions.Len() {
 			targetFile = req.Companions[int(ci)].Path
 			targetBytes = req.Companions[int(ci)].Bytes
@@ -321,7 +321,7 @@ func resolveFileOrCompanionDiag(req FileAssetRequest, comp option.Option[uint32]
 // RemapFileAssetDiagnostic maps a generated-code diagnostic d onto its source or companion position.
 func RemapFileAssetDiagnostic(req FileAssetRequest, spans []content.SpanMapping, d ContentDiagnostic) ContentDiagnostic {
 	match LookupGeneratedSpan(spans, d.Offset, d.Length) {
-	case option.Some{Value: entry}:
+	case option.Some{entry}:
 		let mapped, _ = resolveFileOrCompanionDiag(req, entry.Companion, entry.Source, d.Code, d.Message)
 		return mapped
 	case option.None:
@@ -381,7 +381,7 @@ func declNodeDeclaredNames(p syntax.Parsed, d dense.ID[syntax.Node]) []string {
 			out = out.Append(tName)
 		}
 		match dense.Unpack(td.Spec) {
-		case option.Some{Value: specID}:
+		case option.Some{specID}:
 			match syntax.ViewOf(p.Tree, specID) {
 			case syntax.InterfaceType as it:
 				for i in 0..syntax.Len(it.Members) {
@@ -463,7 +463,7 @@ func RunFileAsset(req FileAssetRequest, runner MapperRunner) FileAssetResult {
 		}
 	}
 	let mapperPkg = match LookupPkgIndex(req.Graph, req.MapperPkg) {
-	case option.Some{Value: idx}:
+	case option.Some{idx}:
 		req.Graph.Pkgs[int(idx)]
 	case option.None:
 		return FileAssetResult{
@@ -639,17 +639,17 @@ test RunFileAssetCachePurityAndErrorIsolation {
 	}
 	let calls = sync.NewRef(0)
 	let goodRunner = MapperRunner{
-		Call: func(_ MapperBudget, _ content.ContentInput) MapperInvokeOutcome {
+		func(_ MapperBudget, _ content.ContentInput) MapperInvokeOutcome {
 			calls.Update(func(n int) int { n + 1 })
 			let src = "type Users { Age int }\n"
 			let sp = content.SpanMapping{
 				Generated: content.SourceSpan{Start: uint32(13), End: uint32(20)},
-				Companion: option.Some[uint32]{Value: uint32(0)},
+				Companion: option.Some[uint32]{uint32(0)},
 				Source:    content.SourceSpan{Start: uint32(0), End: uint32(7)},
 				Label:     "field",
 			}
 			InvokeOutput{
-				Out:       content.MappedErgo{Source: src, Spans: content.SourceSpanMap{Entries: []content.SpanMapping{sp}}, Diags: []content.MapperDiag{}, Digest: []byte{}},
+				Out:       content.MappedErgo{Source: src, Spans: content.SourceSpanMap{[]content.SpanMapping{sp}}, Diags: []content.MapperDiag{}, Digest: []byte{}},
 				Steps:     uint32(42),
 				BytesUsed: uint32(128),
 			}
@@ -669,10 +669,10 @@ test RunFileAssetCachePurityAndErrorIsolation {
 
 	let badSpanCalls = sync.NewRef(0)
 	let badSpanRunner = MapperRunner{
-		Call: func(_ MapperBudget, _ content.ContentInput) MapperInvokeOutcome {
+		func(_ MapperBudget, _ content.ContentInput) MapperInvokeOutcome {
 			badSpanCalls.Update(func(n int) int { n + 1 })
 			let bad = content.SpanMapping{Generated: content.SourceSpan{Start: uint32(0), End: uint32(999)}, Companion: option.None, Source: content.SourceSpan{Start: uint32(0), End: uint32(1)}, Label: "bad"}
-			InvokeOutput{Out: content.MappedErgo{Source: "type X {}\n", Spans: content.SourceSpanMap{Entries: []content.SpanMapping{bad}}, Diags: []content.MapperDiag{}, Digest: []byte{}}, Steps: uint32(1), BytesUsed: uint32(1)}
+			InvokeOutput{Out: content.MappedErgo{Source: "type X {}\n", Spans: content.SourceSpanMap{[]content.SpanMapping{bad}}, Diags: []content.MapperDiag{}, Digest: []byte{}}, Steps: uint32(1), BytesUsed: uint32(1)}
 		},
 	}
 	let badReq = FileAssetRequest{..req, BuildID: "v-badspan"}
@@ -682,10 +682,10 @@ test RunFileAssetCachePurityAndErrorIsolation {
 
 	let errDiagCalls = sync.NewRef(0)
 	let errDiagRunner = MapperRunner{
-		Call: func(_ MapperBudget, _ content.ContentInput) MapperInvokeOutcome {
+		func(_ MapperBudget, _ content.ContentInput) MapperInvokeOutcome {
 			errDiagCalls.Update(func(n int) int { n + 1 })
 			let d = content.MapperDiag{Severity: content.Error, Companion: option.None, Span: content.SourceSpan{Start: uint32(5), End: uint32(8)}, Code: "CSV01", Message: "bad header", Hint: "use age"}
-			InvokeOutput{Out: content.MappedErgo{Source: "<<< not valid ergo >>>", Spans: content.SourceSpanMap{Entries: []content.SpanMapping{}}, Diags: []content.MapperDiag{d}, Digest: []byte{}}, Steps: uint32(1), BytesUsed: uint32(1)}
+			InvokeOutput{Out: content.MappedErgo{Source: "<<< not valid ergo >>>", Spans: content.SourceSpanMap{[]content.SpanMapping{}}, Diags: []content.MapperDiag{d}, Digest: []byte{}}, Steps: uint32(1), BytesUsed: uint32(1)}
 		},
 	}
 	let errReq = FileAssetRequest{..req, BuildID: "v-errdiag"}

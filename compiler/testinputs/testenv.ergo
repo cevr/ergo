@@ -78,7 +78,7 @@ func Environment(environ []string) []string {
 	let mut kept = []string{}
 	for _, entry in environ {
 		let key = match strings.Cut(entry, "=") {
-		case option.Some{Value: h}:
+		case option.Some{h}:
 			h.Before
 		case option.None:
 			entry

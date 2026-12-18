@@ -41,7 +41,7 @@ func timelineExtern(m mut Machine, name string, args []V) V fails Defect {
 	}
 	let c = args[0].N - 1
 	if c < 0 || c >= m.cells.Len() {
-		return Defect{Msg: "nb2 interp: \(name) of no timeline cell"}
+		return Defect{"nb2 interp: \(name) of no timeline cell"}
 	}
 	if name == "ergo_timeline_alarms" {
 		return newCell(m, mir.TUnit, IntV(c+1))
@@ -76,7 +76,7 @@ func timelineExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
 	}
 	let id = args[0].cell
 	if id <= 0 || id >= h.cells.Len() || !checkCellLive(h, id, name) || h.cells[id].kind != rcKindTimeline {
-		return Defect{Msg: "nb2 interp: \(name) of no timeline cell"}
+		return Defect{"nb2 interp: \(name) of no timeline cell"}
 	}
 	if name == "ergo_timeline_alarms" {
 		dupCell(h, id, name)
@@ -121,7 +121,7 @@ func deadlineExtern(m mut Machine, name string, args []V) V fails Defect {
 	}
 	let c = args[0].N - 1
 	if c < 0 || c >= m.cells.Len() || xsOf(m.cells[c]).Len() != 3 {
-		return Defect{Msg: "nb2 interp: \(name) of no deadline cell"}
+		return Defect{"nb2 interp: \(name) of no deadline cell"}
 	}
 	let dl = xsOf(m.cells[c])
 	if name == "ergo_deadline_arm" {
@@ -146,7 +146,7 @@ func deadlineExtern(m mut Machine, name string, args []V) V fails Defect {
 		}
 		return IntV(0)
 	}
-	Defect{Msg: "nb2 interp: no deadline operation " + name}
+	Defect{"nb2 interp: no deadline operation " + name}
 }
 
 func deadlineExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
@@ -157,7 +157,7 @@ func deadlineExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
 	}
 	let id = args[0].cell
 	if id <= 0 || id >= h.cells.Len() || !checkCellLive(h, id, name) || h.cells[id].kind != rcKindDeadline {
-		return Defect{Msg: "nb2 interp: \(name) of no deadline cell"}
+		return Defect{"nb2 interp: \(name) of no deadline cell"}
 	}
 	let dl = h.cells[id]
 	if name == "ergo_deadline_arm" {
@@ -182,7 +182,7 @@ func deadlineExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
 		}
 		return rvInt(0)
 	}
-	Defect{Msg: "nb2 interp: no deadline operation " + name}
+	Defect{"nb2 interp: no deadline operation " + name}
 }
 
 // timelineAt is timeline cell v at the time now, its start, kind and
@@ -196,7 +196,7 @@ func timelineAt(v V, now int) V {
 // int64 sum does; a negative d is the Go route's panic.
 func timelineAdvance(now int, d int) int fails Defect {
 	if d < 0 {
-		fail Defect{Msg: "panic: time.Manual: Advance by a negative duration"}
+		fail Defect{"panic: time.Manual: Advance by a negative duration"}
 	}
 	now + d
 }
@@ -208,14 +208,14 @@ func timelineAdvance(now int, d int) int fails Defect {
 func timelineIdle(name string, args []V) int fails Defect {
 	if name == "ergo_timeline_wait" {
 		if args[1].N > 0 {
-			fail Defect{Msg: wouldPark("Wait on a time.Manual")}
+			fail Defect{wouldPark("Wait on a time.Manual")}
 		}
 		return 0
 	}
 	if name == "ergo_timeline_sleepers" {
 		return 0
 	}
-	fail Defect{Msg: "nb2 interp: no timeline operation \(name)"}
+	fail Defect{"nb2 interp: no timeline operation \(name)"}
 }
 
 // ManualOnOneTask: a timeline on the single-task runtime, as std/time's

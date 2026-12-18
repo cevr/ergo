@@ -90,7 +90,7 @@ law ParameterKindConflictIsReported(n int) {
 func freeParams(p syntax.Parsed, tps dense.Opt[syntax.Node]) Map[string, bool] {
 	let mut out = Map[string, bool]{}
 	match dense.Unpack(tps) {
-	case option.Some{Value: l}:
+	case option.Some{l}:
 		match syntax.ViewOf(p.Tree, l) {
 		case syntax.FieldList as fl:
 			for i in 0..syntax.Len(fl.List) {
@@ -117,7 +117,7 @@ func kindWord(k int) string {
 
 func kindWalkOpt(p syntax.Parsed, st mut kindSeen, x dense.Opt[syntax.Node], k int) {
 	match dense.Unpack(x) {
-	case option.Some{Value: y}:
+	case option.Some{y}:
 		kindWalk(p, st, y, k)
 	case option.None:
 	}
@@ -161,7 +161,7 @@ func kindObserve(p syntax.Parsed, st mut kindSeen, x dense.ID[syntax.Node], k in
 		return
 	}
 	match st.seen.Get(name) {
-	case option.Some{Value: prev}:
+	case option.Some{prev}:
 		if prev == k {
 			return
 		}

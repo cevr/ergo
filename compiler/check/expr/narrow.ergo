@@ -89,7 +89,7 @@ func noteConversion(s mut store.Store, k Pkg, t mut Typer, callNode dense.ID[syn
 		let proof = if constIn(k.Parsed[t.file], argNode) { ProofConstant } else if fitsHi(own, to) { ProofExpression } else { ProofNone }
 		t.Narrows = t.Narrows.Append(Narrow{At: pnode(k, t.file, callNode), Proof: proof})
 	}
-	let hi = if !isSignedOrd(to) { minHi(minHi(own, option.Some[uint64]{Value: maxOf(to)}), option.Some[uint64]{Value: maxOf(fo)}) } else { minHi(own, option.Some[uint64]{Value: maxOf(to)}) }
+	let hi = if !isSignedOrd(to) { minHi(minHi(own, option.Some[uint64]{maxOf(to)}), option.Some[uint64]{maxOf(fo)}) } else { minHi(own, option.Some[uint64]{maxOf(to)}) }
 	match hi {
 	case option.Some as h:
 		if isSome(own) || !isSignedOrd(to) {
@@ -128,7 +128,7 @@ func minHi(a option.Option[uint64], b option.Option[uint64]) option.Option[uint6
 	case option.Some as x:
 		match b {
 		case option.Some as y:
-			option.Some[uint64]{Value: if x.Value < y.Value { x.Value } else { y.Value }}
+			option.Some[uint64]{if x.Value < y.Value { x.Value } else { y.Value }}
 		case option.None:
 			a
 		}
@@ -144,7 +144,7 @@ func minHi(a option.Option[uint64], b option.Option[uint64]) option.Option[uint6
 func nonnegHi(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], ord int) option.Option[uint64] {
 	let p = k.Parsed[t.file]
 	let u = unparenExpr(p.Tree, x)
-	let byType = if isIntOrd(ord) && !isSignedOrd(ord) { option.Some[uint64]{Value: maxOf(ord)} } else { option.None }
+	let byType = if isIntOrd(ord) && !isSignedOrd(ord) { option.Some[uint64]{maxOf(ord)} } else { option.None }
 	match constNonneg(s, k, t, u) {
 	case option.Some as c:
 		return c
@@ -170,10 +170,10 @@ func nonnegHi(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], or
 			case option.Some as n:
 				if isIntOrd(ord) {
 					if h.Value == uint64(0) {
-						return option.Some[uint64]{Value: uint64(0)}
+						return option.Some[uint64]{uint64(0)}
 					}
 					if n.Value < uint64(intWidth(ord)) && h.Value <= maxOf(ord)>>n.Value {
-						return option.Some[uint64]{Value: h.Value << n.Value}
+						return option.Some[uint64]{h.Value << n.Value}
 					}
 				}
 			case option.None:
@@ -190,7 +190,7 @@ func nonnegHi(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], or
 		case option.Some as h:
 			match constNonneg(s, k, t, unparenExpr(p.Tree, be.Y)) {
 			case option.Some as n:
-				return option.Some[uint64]{Value: if n.Value >= uint64(64) { uint64(0) } else { h.Value >> n.Value }}
+				return option.Some[uint64]{if n.Value >= uint64(64) { uint64(0) } else { h.Value >> n.Value }}
 			case option.None:
 				return a
 			}
@@ -205,7 +205,7 @@ func nonnegHi(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], or
 			match constNonneg(s, k, t, unparenExpr(p.Tree, be.Y)) {
 			case option.Some as n:
 				if n.Value > uint64(0) {
-					return option.Some[uint64]{Value: if op == syntax.Rem { if h.Value < n.Value-uint64(1) { h.Value } else { n.Value - uint64(1) } } else { h.Value / n.Value }}
+					return option.Some[uint64]{if op == syntax.Rem { if h.Value < n.Value-uint64(1) { h.Value } else { n.Value - uint64(1) } } else { h.Value / n.Value }}
 				}
 			case option.None:
 			}
@@ -219,13 +219,13 @@ func nonnegHi(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], or
 		match b {
 		case option.Some as hb:
 			if op == syntax.Or || op == syntax.Xor {
-				return option.Some[uint64]{Value: spread(if ha.Value > hb.Value { ha.Value } else { hb.Value })}
+				return option.Some[uint64]{spread(if ha.Value > hb.Value { ha.Value } else { hb.Value })}
 			}
 			if isIntOrd(ord) && op == syntax.Add && ha.Value <= maxOf(ord) && hb.Value <= maxOf(ord)-ha.Value {
-				return option.Some[uint64]{Value: ha.Value + hb.Value}
+				return option.Some[uint64]{ha.Value + hb.Value}
 			}
 			if isIntOrd(ord) && op == syntax.Mul && (ha.Value == uint64(0) || hb.Value <= maxOf(ord)/ha.Value) {
-				return option.Some[uint64]{Value: ha.Value * hb.Value}
+				return option.Some[uint64]{ha.Value * hb.Value}
 			}
 		case option.None:
 		}
@@ -441,7 +441,7 @@ func ivFind(es []ivEntry, text string) option.Option[ivEntry] {
 					return option.None
 				}
 			case option.None:
-				found = option.Some[ivEntry]{Value: e}
+				found = option.Some[ivEntry]{e}
 			}
 		}
 	}
@@ -644,7 +644,7 @@ func constNonneg(s mut store.Store, k Pkg, t mut Typer, u dense.ID[syntax.Node])
 	let p = k.Parsed[t.file]
 	let c = evalIntConst(p, u)
 	if c.ok {
-		return if c.neg || c.huge { option.None } else { option.Some[uint64]{Value: c.mag} }
+		return if c.neg || c.huge { option.None } else { option.Some[uint64]{c.mag} }
 	}
 	let kd = syntax.KindOf(p.Tree, u)
 	if kd == syntax.KCallExpr {
@@ -652,7 +652,7 @@ func constNonneg(s mut store.Store, k Pkg, t mut Typer, u dense.ID[syntax.Node])
 		if syntax.Len(ce.Args) == 1 && syntax.KindOf(p.Tree, ce.Fun) == syntax.KIdent && isSome(convHiAt(t.convHi, pnode(k, t.file, u))) {
 			let a = evalIntConst(p, syntax.Item(p.Tree, ce.Args, 0))
 			if a.ok && !a.neg && !a.huge {
-				return option.Some[uint64]{Value: a.mag}
+				return option.Some[uint64]{a.mag}
 			}
 		}
 		return option.None
@@ -674,7 +674,7 @@ func constNonneg(s mut store.Store, k Pkg, t mut Typer, u dense.ID[syntax.Node])
 			case option.Some as v:
 				let lc = evalIntConst(lp, v.Value)
 				if lc.ok && !lc.neg && !lc.huge {
-					return option.Some[uint64]{Value: lc.mag}
+					return option.Some[uint64]{lc.mag}
 				}
 			case option.None:
 			}
@@ -732,7 +732,7 @@ func convHiAt(bs []convBound, at dense.ID[store.PNode]) option.Option[uint64] {
 	let mut i = bs.Len() - 1
 	for i >= 0 {
 		if bs[i].At == at {
-			return option.Some[uint64]{Value: bs[i].Hi}
+			return option.Some[uint64]{bs[i].Hi}
 		}
 		i -= 1
 	}

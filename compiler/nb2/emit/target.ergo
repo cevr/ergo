@@ -14,13 +14,13 @@ type Target = LinuxAmd64{} | LinuxArm64{} | DarwinArm64{}
 // native route does not build.
 func TargetOf(platform string) option.Option[Target] {
 	if platform == "linux/amd64" {
-		return option.Some[Target]{Value: LinuxAmd64}
+		return option.Some[Target]{LinuxAmd64}
 	}
 	if platform == "linux/arm64" {
-		return option.Some[Target]{Value: LinuxArm64}
+		return option.Some[Target]{LinuxArm64}
 	}
 	if platform == "darwin/arm64" {
-		return option.Some[Target]{Value: DarwinArm64}
+		return option.Some[Target]{DarwinArm64}
 	}
 	option.None
 }

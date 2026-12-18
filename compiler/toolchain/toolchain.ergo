@@ -133,7 +133,7 @@ func SelectProxyURL(proxies string, path string, version string, status Map[stri
 	let mut lastErr = ""
 	for st in steps {
 		if st.Entry == "off" {
-			return ToolchainError{Message: "GOPROXY=off: the toolchain is not in the cache and downloads are off"}
+			return ToolchainError{"GOPROXY=off: the toolchain is not in the cache and downloads are off"}
 		}
 		if st.Entry == "direct" || st.Entry == "" {
 			lastErr = "GOPROXY: \(path)@\(version) comes only from a module proxy"
@@ -141,7 +141,7 @@ func SelectProxyURL(proxies string, path string, version string, status Map[stri
 		}
 		let url = "\(strings.TrimSuffix(st.Entry, "/"))/\(path)/@v/\(version).zip"
 		let outcome = match status.Get(st.Entry) {
-		case option.Some{Value: v}:
+		case option.Some{v}:
 			v
 		case option.None:
 			"error"
@@ -152,13 +152,13 @@ func SelectProxyURL(proxies string, path string, version string, status Map[stri
 		lastErr = "\(url): \(outcome)"
 		let isNotFound = outcome == "not-found"
 		if !st.FallThrough && !isNotFound {
-			return ToolchainError{Message: lastErr}
+			return ToolchainError{lastErr}
 		}
 	}
 	if lastErr == "" {
-		return ToolchainError{Message: "GOPROXY lists no proxy"}
+		return ToolchainError{"GOPROXY lists no proxy"}
 	}
-	ToolchainError{Message: lastErr}
+	ToolchainError{lastErr}
 }
 
 type hashedLine {
@@ -170,7 +170,7 @@ type hashedLine {
 func HashZipBytes(zipBytes []byte) string fails ToolchainError {
 	let arc = archive.Read(zipBytes, MaxZip) catch {
 	case _:
-		return ToolchainError{Message: "not a valid module zip"}
+		return ToolchainError{"not a valid module zip"}
 	}
 	let entries = archive.Entries(arc)
 	let mut lines = slices.WithCapacity[hashedLine](entries.Len())
@@ -178,7 +178,7 @@ func HashZipBytes(zipBytes []byte) string fails ToolchainError {
 		let ent = entries[i]
 		let name = ent.Path
 		if strings.Contains(name, "\n") {
-			return ToolchainError{Message: "zip entry name contains newline"}
+			return ToolchainError{"zip entry name contains newline"}
 		}
 		let raw = archive.Content(arc, i)
 		let digest = hex.Encode(sha256.Sum(raw.Text()))
@@ -205,7 +205,7 @@ func HashZipBytes(zipBytes []byte) string fails ToolchainError {
 func ValidateZipExtract(zipBytes []byte, prefix string) []ZipEntryPlan fails ToolchainError {
 	let arc = archive.Read(zipBytes, MaxZip) catch {
 	case _:
-		return ToolchainError{Message: "zip entry escape or malformed zip"}
+		return ToolchainError{"zip entry escape or malformed zip"}
 	}
 	let entries = archive.Entries(arc)
 	let mut seen = Map[string, bool]{}
@@ -213,11 +213,11 @@ func ValidateZipExtract(zipBytes []byte, prefix string) []ZipEntryPlan fails Too
 	for ent in entries {
 		let name = ent.Path
 		if !strings.HasPrefix(name, prefix) {
-			return ToolchainError{Message: "zip entry \(name): not a file of \(strings.TrimSuffix(prefix, "/"))"}
+			return ToolchainError{"zip entry \(name): not a file of \(strings.TrimSuffix(prefix, "/"))"}
 		}
 		let rel = strings.TrimPrefix(name, prefix)
 		if !isSafeLocalRel(rel) || strings.IndexAny(rel, "\\:") >= 0 || seen.Get(rel) != option.None {
-			return ToolchainError{Message: "zip entry \(name): not a file of \(strings.TrimSuffix(prefix, "/"))"}
+			return ToolchainError{"zip entry \(name): not a file of \(strings.TrimSuffix(prefix, "/"))"}
 		}
 		seen = seen.Put(rel, true)
 		if strings.HasSuffix(rel, "/") {
@@ -275,7 +275,7 @@ test TestToolchainStatusProxiesAndZip {
 	case _:
 		assert false
 	}
-	let zbytes = archive.Write(arc, archive.Zip{Level: 0}) catch {
+	let zbytes = archive.Write(arc, archive.Zip{0}) catch {
 	case _:
 		assert false
 		[]byte{}

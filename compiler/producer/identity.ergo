@@ -128,7 +128,7 @@ func DeclarationOf(hasInfo bool, info BuildInfo) Declaration {
 // Require verifies that id qualifies reuse when expected is non-empty.
 func Require(id Identity, expected string) fails ProducerError {
 	if expected != "" && (id.Qualifier == "" || expected != id.Qualifier) {
-		return ProducerError{Message: "stale producer qualification"}
+		return ProducerError{"stale producer qualification"}
 	}
 }
 
@@ -330,15 +330,15 @@ func DecodeIdentityJSON(raw string) Identity fails ProducerError {
 	let codec = json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}
 	let root = json.Decode(codec, raw) catch {
 	case json.Malformed as e:
-		return ProducerError{Message: e.Reason}
+		return ProducerError{e.Reason}
 	case _:
-		return ProducerError{Message: "malformed identity json"}
+		return ProducerError{"malformed identity json"}
 	}
 	let obj = match root {
 	case json.Object as o:
 		o
 	case _:
-		return ProducerError{Message: "identity json must be object"}
+		return ProducerError{"identity json must be object"}
 	}
 	let mut out = Identity{
 		Strength:    "",
@@ -462,7 +462,7 @@ func decodeDeclJSON(v json.Value) Declaration fails ProducerError {
 	case json.Object as o:
 		o
 	case _:
-		return ProducerError{Message: "declaration must be object"}
+		return ProducerError{"declaration must be object"}
 	}
 	let mut d = emptyDecl()
 	for m in obj.Members {
@@ -492,7 +492,7 @@ func decodeString(v json.Value) string fails ProducerError {
 	case json.Str as s:
 		s.Value
 	case _:
-		return ProducerError{Message: "expected string"}
+		return ProducerError{"expected string"}
 	}
 }
 

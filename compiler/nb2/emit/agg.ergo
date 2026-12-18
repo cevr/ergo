@@ -80,7 +80,7 @@ func emitAllocBox[E objfmt.Emitter](c mut Ctx, e mut E, dst int, dstOff int, src
 		storeFrom(*c, e, dst, dstOff, t, 8)
 		return
 	}
-	try callC(c, e, rtSym(c, "ergo_rc_alloc"), []CArg{ArgK{K: et.Size}, ArgK{K: 0}, ArgK{K: 0}}, NoResult)
+	try callC(c, e, rtSym(c, "ergo_rc_alloc"), []CArg{ArgK{et.Size}, ArgK{0}, ArgK{0}}, NoResult)
 	emitOomCheck(c, e, c.regs.rets[0])
 	let box = c.regs.args[0]
 	e.Move(box, c.regs.rets[0])

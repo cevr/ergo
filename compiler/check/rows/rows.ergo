@@ -863,7 +863,7 @@ func valueAt(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syn
 	if w.inLaw && w.depth == 0 {
 		walk(env, w, s, k, x)
 	} else if syntax.KindOf(tr, y) == syntax.KCallExpr {
-		call(env, w, s, k, y, option.Some[dense.ID[syntax.Node]]{Value: at})
+		call(env, w, s, k, y, option.Some[dense.ID[syntax.Node]]{at})
 	} else {
 		walk(env, w, s, k, x)
 		errorValue(env, w, s, k, x, at)
@@ -957,7 +957,7 @@ func failValue(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[s
 // oneResult is a signature's result when it is one type: none for no
 // result (the empty tuple) or a tuple of several.
 func oneResult(s store.Store, r dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
-	if store.KindOfType(s, r) == store.KTuple { option.None } else { option.Some[dense.ID[store.TKey]]{Value: r} }
+	if store.KindOfType(s, r) == store.KTuple { option.None } else { option.Some[dense.ID[store.TKey]]{r} }
 }
 
 // walk walks the node x of the body.
@@ -977,7 +977,7 @@ func walk(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 		return
 	}
 	if kind == syntax.KCallExpr {
-		let at = if w.tries > 0 { option.Some[dense.ID[syntax.Node]]{Value: x} } else { option.None }
+		let at = if w.tries > 0 { option.Some[dense.ID[syntax.Node]]{x} } else { option.None }
 		call(env, w, s, k, x, at)
 		return
 	}
@@ -999,7 +999,7 @@ func walk(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 		if syntax.KindOf(tr, y) == syntax.KCallExpr {
 			let at = w.sites.Len()
 			w.escaped = []dense.ID[store.TKey]{}
-			call(env, w, s, k, y, option.Some[dense.ID[syntax.Node]]{Value: x})
+			call(env, w, s, k, y, option.Some[dense.ID[syntax.Node]]{x})
 			if bound && w.escaped.Len() == 0 && !w.meter.Out {
 				// The block binds the callee's whole row, and binds it
 				// empty: keep(1) { 2 } cannot fail (Error rows 6).
@@ -1201,7 +1201,7 @@ func tryCatch(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[sy
 		}
 		let tname = store.TypeNameText(s, store.ArgOf(s, e))
 		let prev = match byName.Get(tname) {
-		case option.Some{Value: idx}:
+		case option.Some{idx}:
 			idx
 		case option.None:
 			-1
@@ -1222,7 +1222,7 @@ func tryCatch(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[sy
 			}
 			let name = types.NameText(k.Parsed[w.file], te)
 			match byName.Get(name) {
-			case option.Some{Value: head}:
+			case option.Some{head}:
 				if !seen[head] {
 					let mut cur = head
 					for cur >= 0 {
@@ -1289,7 +1289,7 @@ func walkNoEscape(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.I
 		return
 	}
 	let (catching, catchFails) = (w.catching, w.catchFails)
-	w.catching = option.Some[dense.ID[syntax.Node]]{Value: op}
+	w.catching = option.Some[dense.ID[syntax.Node]]{op}
 	w.catchFails = true
 	let from = w.sites.Len()
 	call(env, w, s, k, op, option.None)
@@ -1300,7 +1300,7 @@ func walkNoEscape(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.I
 				continue
 			}
 			match w.caughtBy.Get(dense.Index(st.at)) {
-			case option.Some{Value: c}:
+			case option.Some{c}:
 				if c == op {
 					st.kind = kCaughtArgOnly
 					w.sites[i] = st
@@ -1333,7 +1333,7 @@ law CatchArgumentsAreNotCaught(n int) {
 // isCatching is whether x is the call a catch catches (walkNoEscape).
 func isCatching(w walker, x dense.ID[syntax.Node]) bool {
 	match w.catching {
-	case option.Some{Value: c}:
+	case option.Some{c}:
 		c == x
 	case option.None:
 		false
@@ -1389,7 +1389,7 @@ func call(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 		if w.tries > 0 && syntax.KindOf(tr, un(tr, a)) == syntax.KCallExpr {
 			// Under try an argument's failure escapes at the argument
 			// (handled, argValue).
-			call(env, w, s, k, un(tr, a), option.Some[dense.ID[syntax.Node]]{Value: a})
+			call(env, w, s, k, un(tr, a), option.Some[dense.ID[syntax.Node]]{a})
 		} else if caught && !argCaught {
 			// The first argument whose failure is unhandled at the call a
 			// catch catches is reported with the catch (walkNoEscape).
@@ -1454,7 +1454,7 @@ func call(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 		let instanced = dense.In(env.wired, n) && dense.Of(env.wired, n) >= 0
 		let row0 = if instanced { env.wiredRows[dense.Of(env.wired, n)].Errs } else { store.OperandsOf(s, ops[ops.Len()-2]) }
 		let row = match dense.Unpack(c.Trailing) {
-		case option.Some{Value: b}:
+		case option.Some{b}:
 			blockArg(env, w, s, k, b, ops[syntax.Len(c.Args)], row0)
 		case option.None:
 			row0
@@ -1695,15 +1695,15 @@ func sigOf(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[synta
 	if dense.In(env.calls, n) {
 		match dense.Unpack(dense.Of(env.calls, n)) {
 		case option.Some[dense.ID[store.TKey]] as sig:
-			return option.Some[dense.ID[store.TKey]]{Value: sig.Value}
+			return option.Some[dense.ID[store.TKey]]{sig.Value}
 		case option.None:
 		}
 	}
 	let f = bind.PNodeOf(k.Ps, w.file, un(tr, fun))
 	if w.declSigs {
 		match declSig(k, w.file, un(tr, fun)) {
-		case option.Some{Value: sig}:
-			return option.Some[dense.ID[store.TKey]]{Value: sig}
+		case option.Some{sig}:
+			return option.Some[dense.ID[store.TKey]]{sig}
 		case option.None:
 		}
 	}
@@ -1712,7 +1712,7 @@ func sigOf(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[synta
 	}
 	match dense.Unpack(dense.Of(env.types, f)) {
 	case option.Some[dense.ID[store.TKey]] as ty:
-		if store.KindOfType(s, ty.Value) == store.KSig { option.Some[dense.ID[store.TKey]]{Value: ty.Value} } else { option.None }
+		if store.KindOfType(s, ty.Value) == store.KSig { option.Some[dense.ID[store.TKey]]{ty.Value} } else { option.None }
 	case option.None:
 		option.None
 	}

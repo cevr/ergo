@@ -654,7 +654,7 @@ func skipQuoted(src string, start int, quote byte) int {
 // in src when decl is empty), failing with typed diagnostics on absence or ambiguity.
 func Locate(file string, src string, decl string, from string) (int, int) fails AnchorError {
 	if from == "" {
-		return MalformedEdit{Reason: "anchor from text must not be empty"}
+		return MalformedEdit{"anchor from text must not be empty"}
 	}
 	if decl == "" {
 		let c = strings.Count(src, from)
@@ -712,7 +712,7 @@ func Enclosing(file string, src string, from string) option.Option[string] {
 	let end = at + from.Len()
 	for d in Decls(file, src) {
 		if d.Start <= at && end <= d.End {
-			return option.Some[string]{Value: d.Name}
+			return option.Some[string]{d.Name}
 		}
 	}
 	option.None
@@ -722,11 +722,11 @@ func Enclosing(file string, src string, from string) option.Option[string] {
 // baseDecl cleanly locates uniquely in targetSrc and parses when file is Ergo.
 func VerifyAnchor3Way(file string, baseSrc string, baseDecl string, targetSrc string, from string, to string) AnchorOutcome {
 	if from == to {
-		return AnchorConflict{Reason: "anchor edit is a no-op"}
+		return AnchorConflict{"anchor edit is a no-op"}
 	}
 	let (_, _) = Locate(file, baseSrc, baseDecl, from) catch {
 	case AnchorError as e:
-		return AnchorConflict{Reason: "base source invalid: \(describeAnchorError(e))"}
+		return AnchorConflict{"base source invalid: \(describeAnchorError(e))"}
 	}
 	let (ts, te) = Locate(file, targetSrc, baseDecl, from) catch {
 	case AnchorError as e:
@@ -735,13 +735,13 @@ func VerifyAnchor3Way(file string, baseSrc string, baseDecl string, targetSrc st
 			if baseDecl != "" {
 				let (fs, fe) = Locate(file, targetSrc, "", from) catch {
 				case AnchorError as e2:
-					return AnchorConflict{Reason: "missing decl \(baseDecl): \(describeAnchorError(e2))"}
+					return AnchorConflict{"missing decl \(baseDecl): \(describeAnchorError(e2))"}
 				}
 				return verifyAppliedOutcome(file, targetSrc, fs, fe, to)
 			}
-			return AnchorConflict{Reason: "missing decl \(baseDecl)"}
+			return AnchorConflict{"missing decl \(baseDecl)"}
 		case _:
-			return AnchorConflict{Reason: "target conflict: \(describeAnchorError(e))"}
+			return AnchorConflict{"target conflict: \(describeAnchorError(e))"}
 		}
 	}
 	verifyAppliedOutcome(file, targetSrc, ts, te, to)
@@ -752,7 +752,7 @@ func verifyAppliedOutcome(file string, targetSrc string, start int, end int, to 
 	if strings.HasSuffix(file, ".ergo") {
 		let p = syntax.Parse(next)
 		if p.Failed {
-			return AnchorConflict{Reason: "mutated .ergo syntax error: \(p.Message)"}
+			return AnchorConflict{"mutated .ergo syntax error: \(p.Message)"}
 		}
 	}
 	AnchorMatched{Start: start, End: end}

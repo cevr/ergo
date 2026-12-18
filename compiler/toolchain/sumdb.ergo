@@ -36,15 +36,15 @@ func ParseSumDB(value string) SumDB fails ToolchainError {
 	if v == "" || v == "sum.golang.org" {
 		v = GoSumDB
 	} else if v == "off" {
-		return ToolchainError{Message: "GOSUMDB=off: ergo installs a Go toolchain only after the checksum database verifies it"}
+		return ToolchainError{"GOSUMDB=off: ergo installs a Go toolchain only after the checksum database verifies it"}
 	}
 	let fields = strings.Fields(v)
 	if fields.Len() > 2 || fields.Len() == 0 {
-		return ToolchainError{Message: "GOSUMDB \(strconv.Quote(v)): want KEY or KEY URL"}
+		return ToolchainError{"GOSUMDB \(strconv.Quote(v)): want KEY or KEY URL"}
 	}
 	let mut db = ParseVerifierKey(fields[0]) catch {
 	case ToolchainError as e:
-		return ToolchainError{Message: "GOSUMDB: \(e.Message)"}
+		return ToolchainError{"GOSUMDB: \(e.Message)"}
 	}
 	db.URL = "https://" + db.Name
 	if fields.Len() == 2 {
@@ -58,13 +58,13 @@ func ParseSumDB(value string) SumDB fails ToolchainError {
 func ParseVerifierKey(vkey string) SumDB fails ToolchainError {
 	let plus1 = strings.Index(vkey, "+")
 	if plus1 <= 0 {
-		return ToolchainError{Message: "malformed verifier key \(strconv.Quote(vkey))"}
+		return ToolchainError{"malformed verifier key \(strconv.Quote(vkey))"}
 	}
 	let name = vkey[0:plus1]
 	let rest = vkey[plus1+1 : vkey.Len()]
 	let plus2 = strings.Index(rest, "+")
 	if plus2 < 0 {
-		return ToolchainError{Message: "malformed verifier key \(strconv.Quote(vkey))"}
+		return ToolchainError{"malformed verifier key \(strconv.Quote(vkey))"}
 	}
 	let hashHex = rest[0:plus2]
 	let key64 = rest[plus2+1 : rest.Len()]
@@ -82,10 +82,10 @@ func ParseVerifierKey(vkey string) SumDB fails ToolchainError {
 	}
 	let keyRaw = keyStr.Bytes()
 	if name == "" || hashHex.Len() != 8 || !hashOk || !keyOk || keyRaw.Len() != 33 || keyRaw[0] != uint8(1) {
-		return ToolchainError{Message: "malformed verifier key \(strconv.Quote(vkey))"}
+		return ToolchainError{"malformed verifier key \(strconv.Quote(vkey))"}
 	}
 	if computeKeyHash(name, keyRaw) != hashVal {
-		return ToolchainError{Message: "verifier key \(strconv.Quote(vkey)): hash does not match the key"}
+		return ToolchainError{"verifier key \(strconv.Quote(vkey)): hash does not match the key"}
 	}
 	SumDB{Name: name, Hash: hashVal, Key: keyRaw[1:33], URL: "", Height: 0}
 }
@@ -94,7 +94,7 @@ func ParseVerifierKey(vkey string) SumDB fails ToolchainError {
 func VerifyNote(db SumDB, msg string) string fails ToolchainError {
 	let idx = strings.LastIndex(msg, "\n\n")
 	if idx < 0 {
-		return ToolchainError{Message: "malformed signed tree head"}
+		return ToolchainError{"malformed signed tree head"}
 	}
 	let text = msg[0 : idx+1]
 	let sigs = msg[idx+2 : msg.Len()]
@@ -133,14 +133,14 @@ func VerifyNote(db SumDB, msg string) string fails ToolchainError {
 			}
 		}
 	}
-	ToolchainError{Message: "the signed tree head carries no valid signature of \(db.Name)"}
+	ToolchainError{"the signed tree head carries no valid signature of \(db.Name)"}
 }
 
 // ParseTree parses a go.sum signed tree head body into TreeHead.
 func ParseTree(text string) TreeHead fails ToolchainError {
 	let lines = strings.Split(text, "\n")
 	if lines.Len() < 4 || lines[0] != "go.sum database tree" {
-		return ToolchainError{Message: "malformed tree note"}
+		return ToolchainError{"malformed tree note"}
 	}
 	let mut nOk = true
 	let n = parseSumDBU64(lines[1]) catch {
@@ -156,7 +156,7 @@ func ParseTree(text string) TreeHead fails ToolchainError {
 	}
 	let root = rootStr.Bytes()
 	if !nOk || n < uint64(1) || !rootOk || root.Len() != 32 {
-		return ToolchainError{Message: "malformed tree note"}
+		return ToolchainError{"malformed tree note"}
 	}
 	TreeHead{Size: n, Root: root}
 }
@@ -165,16 +165,16 @@ func ParseTree(text string) TreeHead fails ToolchainError {
 func ParseLookup(msg string) LookupResult fails ToolchainError {
 	let nl = strings.IndexByte(msg, byte('\n'))
 	if nl < 0 {
-		return ToolchainError{Message: "malformed lookup response"}
+		return ToolchainError{"malformed lookup response"}
 	}
 	let id = parseSumDBU64(msg[0:nl]) catch {
 	case ToolchainError:
-		return ToolchainError{Message: "malformed lookup response"}
+		return ToolchainError{"malformed lookup response"}
 	}
 	let rest = msg[nl+1 : msg.Len()]
 	let sep = strings.Index(rest, "\n\n")
 	if sep < 0 {
-		return ToolchainError{Message: "malformed lookup response"}
+		return ToolchainError{"malformed lookup response"}
 	}
 	LookupResult{ID: id, Record: rest[0 : sep+1], Signed: rest[sep+2 : rest.Len()]}
 }
@@ -210,11 +210,11 @@ func TilePath(height int, level int, n uint64, w int) string {
 // ProveRecord checks RFC 6962 Merkle inclusion proof for record at index id in TreeHead using tiles.
 func ProveRecord(height int, t TreeHead, id uint64, record string, tiles Map[string, []byte]) fails ToolchainError {
 	if id >= t.Size {
-		return ToolchainError{Message: "record \(id) is outside the signed tree of size \(t.Size)"}
+		return ToolchainError{"record \(id) is outside the signed tree of size \(t.Size)"}
 	}
 	let root = try subtreeHash(height, t.Size, uint64(0), t.Size, id, RecordHash(record), tiles)
 	if !bytesEq(root, t.Root) {
-		return ToolchainError{Message: "record \(id) is not in the signed tree of size \(t.Size): the tiles prove another root"}
+		return ToolchainError{"record \(id) is not in the signed tree of size \(t.Size): the tiles prove another root"}
 	}
 }
 
@@ -251,13 +251,13 @@ func storedHash(height int, treeSize uint64, level int, index uint64, tiles Map[
 	let width = int(cmp.Min(maxW, rem))
 	let path = TilePath(height, tileLevel, n, width)
 	let data = match tiles.Get(path) {
-	case option.Some{Value: b}:
+	case option.Some{b}:
 		b
 	case option.None:
-		return ToolchainError{Message: "missing tile \(path)"}
+		return ToolchainError{"missing tile \(path)"}
 	}
 	if data.Len() != width*32 {
-		return ToolchainError{Message: "tile \(path): \(data.Len()) bytes, want \(width * 32)"}
+		return ToolchainError{"tile \(path): \(data.Len()) bytes, want \(width * 32)"}
 	}
 	let offset = int(base - (n << uint64(height)))
 	let countH = 1 << within
@@ -284,7 +284,7 @@ func computeKeyHash(name string, key []byte) uint32 {
 
 func parseHexU32(s string) uint32 fails ToolchainError {
 	if s.Len() == 0 {
-		return ToolchainError{Message: "empty hex"}
+		return ToolchainError{"empty hex"}
 	}
 	let mut acc = uint32(0)
 	for i in 0..s.Len() {
@@ -296,7 +296,7 @@ func parseHexU32(s string) uint32 fails ToolchainError {
 		} else if b >= byte('A') && b <= byte('F') {
 			uint32(b - byte('A') + uint8(10))
 		} else {
-			return ToolchainError{Message: "bad hex"}
+			return ToolchainError{"bad hex"}
 		}
 		acc = (acc << uint32(4)) | d
 	}
@@ -306,7 +306,7 @@ func parseHexU32(s string) uint32 fails ToolchainError {
 func parseSumDBU64(s string) uint64 fails ToolchainError {
 	let clean = strings.TrimSpace(s)
 	if clean.Len() == 0 {
-		return ToolchainError{Message: "empty int"}
+		return ToolchainError{"empty int"}
 	}
 	let mut acc = uint64(0)
 	let maxS = uint64(9223372036854775807)
@@ -314,11 +314,11 @@ func parseSumDBU64(s string) uint64 fails ToolchainError {
 	for i in 0..clean.Len() {
 		let b = clean[i]
 		if b < byte('0') || b > byte('9') {
-			return ToolchainError{Message: "bad digit"}
+			return ToolchainError{"bad digit"}
 		}
 		let d = uint64(b - byte('0'))
 		if acc > maxDiv || (acc == maxDiv && d > maxS-acc*uint64(10)) {
-			return ToolchainError{Message: "overflow"}
+			return ToolchainError{"overflow"}
 		}
 		acc = acc*uint64(10) + d
 	}
@@ -373,12 +373,12 @@ test TestSumDBVerifyNoteAndProveRecord {
 		case ed25519.BadKeyLength:
 			return option.None
 		}
-		option.Some[ed25519.PublicKey]{Value: key}
+		option.Some[ed25519.PublicKey]{key}
 	}
 	let mut rfcVerified = false
 	let mut badSigVerified = true
 	match publicKeyOf(rfcPub.Bytes()) {
-	case option.Some{Value: rfcPubKey}:
+	case option.Some{rfcPubKey}:
 		rfcVerified = ed25519.Verify(rfcPubKey, []byte{}, rfcSig.Bytes())
 		let mut badSig = rfcSig.Bytes()
 		badSig[0] = badSig[0] ^ uint8(1)
@@ -400,10 +400,10 @@ test TestSumDBVerifyNoteAndProveRecord {
 		case ed25519.BadKeyLength:
 			return option.None
 		}
-		option.Some[ed25519.PrivateKey]{Value: key}
+		option.Some[ed25519.PrivateKey]{key}
 	}
 	match privateKeyOf(seed1.Bytes()) {
-	case option.Some{Value: priv}:
+	case option.Some{priv}:
 		let pubBytes = rfcPub.Bytes()
 		let mut keyBody = []byte{uint8(1)}
 		keyBody = keyBody.AppendBytes(pubBytes)

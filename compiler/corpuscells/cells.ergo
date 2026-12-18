@@ -97,7 +97,7 @@ func mapNames(p syntax.Parsed) Map[string, bool] {
 		match syntax.ViewOf(t, id) {
 		case syntax.Field as n:
 			match dense.Unpack(n.Type) {
-			case option.Some{Value: ty}:
+			case option.Some{ty}:
 				if isMapType(p, ty) {
 					addNames(p, n.Names, &names)
 				}
@@ -105,19 +105,19 @@ func mapNames(p syntax.Parsed) Map[string, bool] {
 			}
 		case syntax.VarSpec as n:
 			match dense.Unpack(n.Type) {
-			case option.Some{Value: ty}:
+			case option.Some{ty}:
 				if isMapType(p, ty) {
 					addNames(p, n.Names, &names)
 				}
 			case option.None:
 			}
 			match dense.Unpack(n.Value) {
-			case option.Some{Value: v}:
+			case option.Some{v}:
 				let litID = syntax.Unparen(p, v)
 				match syntax.ViewOf(t, litID) {
 				case syntax.CompositeLit as lit:
 					match dense.Unpack(lit.Type) {
-					case option.Some{Value: ty}:
+					case option.Some{ty}:
 						if isMapType(p, ty) {
 							addNames(p, n.Names, &names)
 						}
@@ -172,7 +172,7 @@ func classifyAssignTarget(p syntax.Parsed, x dense.ID[syntax.Node], maps Map[str
 			return "RecordFieldMapIndex"
 		case syntax.Name:
 			let isMap = match maps.Get(syntax.NodeText(p, base)) {
-			case option.Some{Value: flag}:
+			case option.Some{flag}:
 				flag
 			case option.None:
 				false
@@ -253,13 +253,13 @@ func narrowLookup(n narrowInfo, at int, name string) bool {
 	}
 	let key = narrowKey(d, name)
 	let count = match n.counts.Get(key) {
-	case option.Some{Value: c}:
+	case option.Some{c}:
 		c
 	case option.None:
 		0
 	}
 	let flag = match n.narrow.Get(key) {
-	case option.Some{Value: b}:
+	case option.Some{b}:
 		b
 	case option.None:
 		false
@@ -316,7 +316,7 @@ func noteNarrow(p syntax.Parsed, decls []cellSpan, counts mut Map[string, int], 
 	}
 	let key = narrowKey(d, name)
 	let count = match (*counts).Get(key) {
-	case option.Some{Value: c}:
+	case option.Some{c}:
 		c
 	case option.None:
 		0
@@ -337,7 +337,7 @@ func narrowLocals(p syntax.Parsed, decls []cellSpan) narrowInfo {
 			match syntax.ViewOf(t, n.Spec) {
 			case syntax.VarSpec as spec:
 				match dense.Unpack(spec.Value) {
-				case option.Some{Value: value}:
+				case option.Some{value}:
 					if syntax.Len(spec.Names) == 1 {
 						let name = syntax.NodeText(p, syntax.Item(t, spec.Names, 0))
 						noteNarrow(p, decls, &counts, &narrow, syntax.NodePos(p, id), name, value)
@@ -407,7 +407,7 @@ func ClassifyParsed(p syntax.Parsed) []Cell {
 		match syntax.ViewOf(t, id) {
 		case syntax.FuncDecl as n:
 			match dense.Unpack(n.Body) {
-			case option.Some{Value: _}:
+			case option.Some{_}:
 				let s = cellSpan{start: syntax.NodePos(p, id), end: syntax.NodeEnd(p, id), kind: "Func"}
 				decls = decls.Append(s)
 				funcs = funcs.Append(s)
@@ -423,7 +423,7 @@ func ClassifyParsed(p syntax.Parsed) []Cell {
 			funcs = funcs.Append(s)
 		case syntax.LawDecl as n:
 			match dense.Unpack(n.Body) {
-			case option.Some{Value: _}:
+			case option.Some{_}:
 				let s = cellSpan{start: syntax.NodePos(p, id), end: syntax.NodeEnd(p, id), kind: "Law"}
 				decls = decls.Append(s)
 				funcs = funcs.Append(s)
@@ -473,7 +473,7 @@ func tallyRows(files []syntax.Parsed, isOracle bool, rows mut Map[string, Row], 
 		for c in ClassifyParsed(f) {
 			let key = c.Key()
 			let mut r = match (*rows).Get(key) {
-			case option.Some{Value: cur}:
+			case option.Some{cur}:
 				cur
 			case option.None:
 				*keys = (*keys).Append(key)
@@ -502,7 +502,7 @@ func BuildRows(prod []syntax.Parsed, oracle []syntax.Parsed) []Row {
 	let mut rows = []Row{}
 	for k in sorted {
 		match counts.Get(k) {
-		case option.Some{Value: r}:
+		case option.Some{r}:
 			rows = rows.Append(r)
 		case option.None:
 		}
@@ -524,7 +524,7 @@ func hasCell(cells []Cell, kind string, ctx string, shape string) bool {
 func rowOf(rows []Row, key string) option.Option[Row] {
 	for r in rows {
 		if r.Key() == key {
-			return option.Some[Row]{Value: r}
+			return option.Some[Row]{r}
 		}
 	}
 	option.None
@@ -554,13 +554,13 @@ law CorpusCellsTableLaw(seed uint64) {
 		}
 	}
 	let coveredOK = match rowOf(rows, "AssignTarget/Func/MapIndex") {
-	case option.Some{Value: r}:
+	case option.Some{r}:
 		r.Prod > 0 && r.Oracle > 0 && !r.Uncovered() && r.Status() == "COVERED"
 	case option.None:
 		false
 	}
 	let uncoveredOK = match rowOf(rows, "AssignTarget/Func/NestedField") {
-	case option.Some{Value: r}:
+	case option.Some{r}:
 		r.Prod > 0 && r.Oracle == 0 && r.Uncovered() && r.Status() == "UNCOVERED"
 	case option.None:
 		false

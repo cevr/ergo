@@ -13,7 +13,7 @@ import strings
 // the block is that argument (call.go blockLit).
 func blockParam(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node], c syntax.CallExpr) bool {
 	match sigOf(env, w, s, k, x, c.Fun) {
-	case option.Some{Value: sig}:
+	case option.Some{sig}:
 		let ops = store.OperandsOf(s, sig)
 		let i = syntax.Len(c.Args)
 		i < ops.Len()-3 && store.KindOfType(s, infer.Unmarked(s, ops[i])) == store.KSig
@@ -49,7 +49,7 @@ func blockBound(env rowEnv, w mut walker, s store.Store, k expr.Pkg, y dense.ID[
 		return false
 	}
 	match sigOf(env, w, s, k, y, c.Fun) {
-	case option.Some{Value: sig}:
+	case option.Some{sig}:
 		let ops = store.OperandsOf(s, sig)
 		let row = store.OperandsOf(s, ops[ops.Len()-2])
 		let pops = store.OperandsOf(s, infer.Unmarked(s, ops[syntax.Len(c.Args)]))

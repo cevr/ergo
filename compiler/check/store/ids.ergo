@@ -32,7 +32,7 @@ let KindPkgName = kPkgName
 type ObjRef { bits uint32 }
 
 // refOf packs kind and the index of an id.
-func refOf(kind int, index int) ObjRef { ObjRef{bits: uint32(kind)<<28 | uint32(index)} }
+func refOf(kind int, index int) ObjRef { ObjRef{uint32(kind)<<28 | uint32(index)} }
 
 // KindOf is the kind ref names.
 func KindOf(r ObjRef) int { int(r.bits >> 28) }

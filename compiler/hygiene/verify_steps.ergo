@@ -68,18 +68,18 @@ func ParseVerifyExclusions(text string) []VerifyExclusion fails VerifyParseError
 		}
 		match strings.Cut(raw, "\t") {
 		case option.None:
-			return VerifyParseError{Msg: "exclusions.txt:\(i + 1): want <package>\t<reason>, got \(strconv.Quote(raw))"}
-		case option.Some{Value: h}:
+			return VerifyParseError{"exclusions.txt:\(i + 1): want <package>\t<reason>, got \(strconv.Quote(raw))"}
+		case option.Some{h}:
 			let pkg = strings.TrimSpace(h.Before)
 			let reason = strings.TrimSpace(h.After)
 			if pkg == "" {
-				return VerifyParseError{Msg: "exclusions.txt:\(i + 1): empty package name"}
+				return VerifyParseError{"exclusions.txt:\(i + 1): empty package name"}
 			}
 			if reason == "" {
-				return VerifyParseError{Msg: "exclusions.txt:\(i + 1): \(pkg) has empty reason"}
+				return VerifyParseError{"exclusions.txt:\(i + 1): \(pkg) has empty reason"}
 			}
 			if seen.Get(pkg) != option.None {
-				return VerifyParseError{Msg: "exclusions.txt:\(i + 1): duplicate package \(strconv.Quote(pkg))"}
+				return VerifyParseError{"exclusions.txt:\(i + 1): duplicate package \(strconv.Quote(pkg))"}
 			}
 			seen[pkg] = true
 			out = out.Append(VerifyExclusion{Pkg: pkg, Reason: reason, Line: i + 1})
@@ -110,7 +110,7 @@ func ParseVerifySteps(text string, goPkgs []string, makeRules Map[string, []stri
 		let mut entry = VerifyStep{Name: "", Timeout: 0, Memory: "", Cmd: "", Targets: []string{}, Omit: []string{}, IsGate: false, Line: i + 1}
 		if head == "@tests" {
 			if fields.Len() != 4 {
-				return VerifyParseError{Msg: "steps.txt:\(i + 1): @tests expects 4 fields, got \(fields.Len())"}
+				return VerifyParseError{"steps.txt:\(i + 1): @tests expects 4 fields, got \(fields.Len())"}
 			}
 			let pkg = verifyCleanRel(fields[1])
 			let tmo = strconv.Atoi(fields[2]) catch {
@@ -118,38 +118,38 @@ func ParseVerifySteps(text string, goPkgs []string, makeRules Map[string, []stri
 				0
 			}
 			if tmo <= 0 || !verifyMemoryOK(fields[3]) {
-				return VerifyParseError{Msg: "steps.txt:\(i + 1): invalid @tests timeout or memory in \(strconv.Quote(line))"}
+				return VerifyParseError{"steps.txt:\(i + 1): invalid @tests timeout or memory in \(strconv.Quote(line))"}
 			}
 			entry = VerifyStep{Name: "@tests:" + pkg, Timeout: tmo, Memory: fields[3], Cmd: pkg, Targets: []string{pkg}, Omit: []string{}, IsGate: false, Line: i + 1}
 		} else if head == "@when" {
 			if fields.Len() < 6 {
-				return VerifyParseError{Msg: "steps.txt:\(i + 1): @when expects >=6 fields, got \(fields.Len())"}
+				return VerifyParseError{"steps.txt:\(i + 1): @when expects >=6 fields, got \(fields.Len())"}
 			}
 			let tmo = strconv.Atoi(fields[3]) catch {
 			case strconv.Malformed, strconv.OutOfRange:
 				0
 			}
 			if tmo <= 0 || !verifyMemoryOK(fields[4]) {
-				return VerifyParseError{Msg: "steps.txt:\(i + 1): invalid @when timeout or memory in \(strconv.Quote(line))"}
+				return VerifyParseError{"steps.txt:\(i + 1): invalid @when timeout or memory in \(strconv.Quote(line))"}
 			}
 			let cmd = strings.Join(slices.Slice(fields, 5, fields.Len()), " ")
 			entry = VerifyStep{Name: fields[2], Timeout: tmo, Memory: fields[4], Cmd: cmd, Targets: []string{}, Omit: []string{}, IsGate: false, Line: i + 1}
 		} else {
 			if fields.Len() < 4 {
-				return VerifyParseError{Msg: "steps.txt:\(i + 1): expected NAME TIMEOUT MEMORY COMMAND, got \(strconv.Quote(line))"}
+				return VerifyParseError{"steps.txt:\(i + 1): expected NAME TIMEOUT MEMORY COMMAND, got \(strconv.Quote(line))"}
 			}
 			let tmo = strconv.Atoi(fields[1]) catch {
 			case strconv.Malformed, strconv.OutOfRange:
 				0
 			}
 			if tmo <= 0 || !verifyMemoryOK(fields[2]) {
-				return VerifyParseError{Msg: "steps.txt:\(i + 1): invalid timeout or memory in \(strconv.Quote(line))"}
+				return VerifyParseError{"steps.txt:\(i + 1): invalid timeout or memory in \(strconv.Quote(line))"}
 			}
 			let cmd = strings.Join(slices.Slice(fields, 3, fields.Len()), " ")
 			entry = VerifyStep{Name: fields[0], Timeout: tmo, Memory: fields[2], Cmd: cmd, Targets: []string{}, Omit: []string{}, IsGate: false, Line: i + 1}
 		}
 		if names.Get(entry.Name) != option.None {
-			return VerifyParseError{Msg: "steps.txt:\(i + 1): duplicate step name \(strconv.Quote(entry.Name))"}
+			return VerifyParseError{"steps.txt:\(i + 1): duplicate step name \(strconv.Quote(entry.Name))"}
 		}
 		names[entry.Name] = true
 		if entry.Targets.Len() == 0 {
@@ -308,7 +308,7 @@ func verifyVisitMakeTarget(dir string, target string, makeRules Map[string, []st
 	}
 	(*seen)[target] = true
 	let deps = match makeRules.Get(target) {
-	case option.Some{Value: d}:
+	case option.Some{d}:
 		d
 	case option.None:
 		[]string{}
@@ -409,7 +409,7 @@ func VerifyExclusionConflictFindings(steps []VerifyStep, exclusions []VerifyExcl
 			out = out.Append("exclusions.txt:\(e.Line): unknown or stale package \(strconv.Quote(e.Pkg))")
 		}
 		match exclByPkg.Get(e.Pkg) {
-		case option.Some{Value: prior}:
+		case option.Some{prior}:
 			exclByPkg[e.Pkg] = prior.Append(e)
 		case option.None:
 			exclByPkg[e.Pkg] = []VerifyExclusion{e}
@@ -427,7 +427,7 @@ func VerifyExclusionConflictFindings(steps []VerifyStep, exclusions []VerifyExcl
 			}
 			seen[target] = true
 			match stepsByPkg.Get(target) {
-			case option.Some{Value: prior}:
+			case option.Some{prior}:
 				stepsByPkg[target] = prior.Append(s.Name)
 			case option.None:
 				stepsByPkg[target] = []string{s.Name}
@@ -437,14 +437,14 @@ func VerifyExclusionConflictFindings(steps []VerifyStep, exclusions []VerifyExcl
 	for pkg in allTargets {
 		let mut places = []string{}
 		match exclByPkg.Get(pkg) {
-		case option.Some{Value: es}:
+		case option.Some{es}:
 			for e in es {
 				places = places.Append("exclusions.txt:\(e.Line)")
 			}
 		case option.None:
 		}
 		match stepsByPkg.Get(pkg) {
-		case option.Some{Value: names}:
+		case option.Some{names}:
 			for n in names {
 				places = places.Append("steps.txt:" + n)
 			}

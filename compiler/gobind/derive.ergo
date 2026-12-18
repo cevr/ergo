@@ -150,7 +150,7 @@ func ParseEscape(out string, dir string) EscapeSet {
 // EscapeStatus queries whether (file, line, col) has a clean reads verdict and no conflicting line.
 func EscapeStatus(es EscapeSet, file string, line uint32, col uint32) bool {
 	let fid = match dense.FindText(es.Strings, file) {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		v
 	case option.None:
 		return false

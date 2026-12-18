@@ -5,7 +5,7 @@ let golden uint64 = 0x9E3779B97F4A7C15
 type gen { s uint64 }
 
 func newGen(seed uint32) gen {
-	gen{s: (uint64(seed) * golden) | uint64(1)}
+	gen{(uint64(seed) * golden) | uint64(1)}
 }
 
 func intn(g mut gen, n int) int {

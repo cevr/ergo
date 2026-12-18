@@ -216,7 +216,7 @@ func treeplanLoadWork(workRoot string) option.Option[driver.WorkFile] fails driv
 	}
 	let text = try fs.Files.ReadFile(path)
 	let wf = try driver.ParseWorkFile(text, path)
-	option.Some[driver.WorkFile]{Value: wf}
+	option.Some[driver.WorkFile]{wf}
 }
 
 func treeplanSkipped(workRoot string, wf driver.WorkFile, dir string) bool {

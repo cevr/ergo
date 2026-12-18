@@ -28,10 +28,10 @@ func Shadowed(files []bind.File, u bind.Uses, ps bind.Parents) []Diag {
 				continue
 			}
 			match shadowScope(p, ps, f, n) {
-			case option.Some{Value: l}:
+			case option.Some{l}:
 				let name = syntax.NodeText(p, id)
 				let prior = match byName.Get(name) {
-				case option.Some{Value: ls}:
+				case option.Some{ls}:
 					ls
 				case option.None:
 					[]shadowLocal{}
@@ -134,7 +134,7 @@ func shadowScope(p syntax.Parsed, ps bind.Parents, f int, n dense.ID[store.PNode
 	let mut from = 0
 	for {
 		match dense.Unpack(bind.ParentOf(ps, cur)) {
-		case option.Some{Value: up}:
+		case option.Some{up}:
 			let (_, row) = bind.RowOf(ps, up)
 			let id = syntax.NodeAt(t, row)
 			let k = syntax.KindOf(t, id)
@@ -171,7 +171,7 @@ func shadowScope(p syntax.Parsed, ps bind.Parents, f int, n dense.ID[store.PNode
 			if !found {
 				return option.None
 			}
-			return option.Some{Value: shadowAt{from: from, scope: scope, top: top, param: param}}
+			return option.Some{shadowAt{from: from, scope: scope, top: top, param: param}}
 		}
 	}
 }
@@ -187,7 +187,7 @@ func innerCapBinder(p syntax.Parsed, l shadowAt, name string) bool {
 	}
 	let fd = syntax.FuncDeclOf(t, l.top)
 	match dense.Unpack(fd.Body) {
-	case option.Some{Value: b}:
+	case option.Some{b}:
 		if l.scope == b {
 			return false
 		}
@@ -197,7 +197,7 @@ func innerCapBinder(p syntax.Parsed, l shadowAt, name string) bool {
 		return false
 	}
 	match dense.Unpack(syntax.FuncTypeOf(t, fd.Type).Needs) {
-	case option.Some{Value: nc}:
+	case option.Some{nc}:
 		if syntax.KindOf(t, nc) != syntax.KNeedsClause {
 			return false
 		}

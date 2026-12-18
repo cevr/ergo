@@ -44,50 +44,50 @@ func ParseMarker(text string) GenMarker fails BadMarker {
 		}
 		let space = strings.Index(line, " ")
 		if space <= 0 {
-			return BadMarker{Reason: "malformed line " + strconv.Quote(line)}
+			return BadMarker{"malformed line " + strconv.Quote(line)}
 		}
 		let key = line[0:space]
 		let val = strings.TrimSpace(line[space+1 : line.Len()])
 		if val == "" {
-			return BadMarker{Reason: "empty value for " + key}
+			return BadMarker{"empty value for " + key}
 		}
 		if key == "kind" {
 			if out.Kind != "" {
-				return BadMarker{Reason: "duplicate key kind"}
+				return BadMarker{"duplicate key kind"}
 			}
 			out.Kind = val
 		} else if key == "generator" {
 			if out.Generator != "" {
-				return BadMarker{Reason: "duplicate key generator"}
+				return BadMarker{"duplicate key generator"}
 			}
 			out.Generator = val
 		} else if key == "subject" {
 			out.Subjects = out.Subjects.Append(val)
 		} else if key == "contract" {
 			if out.Contract != "" {
-				return BadMarker{Reason: "duplicate key contract"}
+				return BadMarker{"duplicate key contract"}
 			}
 			out.Contract = val
 		} else if key == "digest" {
 			if out.Digest != "" {
-				return BadMarker{Reason: "duplicate key digest"}
+				return BadMarker{"duplicate key digest"}
 			}
 			out.Digest = val
 		} else {
-			return BadMarker{Reason: "unknown key " + strconv.Quote(key)}
+			return BadMarker{"unknown key " + strconv.Quote(key)}
 		}
 	}
 	if out.Kind == "" {
-		return BadMarker{Reason: "missing kind"}
+		return BadMarker{"missing kind"}
 	}
 	if out.Generator == "" {
-		return BadMarker{Reason: "missing generator"}
+		return BadMarker{"missing generator"}
 	}
 	if out.Subjects.Len() == 0 {
-		return BadMarker{Reason: "missing subject"}
+		return BadMarker{"missing subject"}
 	}
 	if out.Digest == "" {
-		return BadMarker{Reason: "missing digest"}
+		return BadMarker{"missing digest"}
 	}
 	out
 }
@@ -184,9 +184,9 @@ func ReadMarker(dir string) (GenMarker, bool) fails MarkerIOError | BadMarker ne
 	case fs.NotFound:
 		return (GenMarker{Kind: "", Generator: "", Subjects: []string{}, Contract: "", Digest: ""}, false)
 	case fs.Denied:
-		return MarkerIOError{Reason: "cannot read " + path + ": permission denied"}
+		return MarkerIOError{"cannot read " + path + ": permission denied"}
 	case fs.Failed as e:
-		return MarkerIOError{Reason: "cannot read " + path + ": " + e.Reason}
+		return MarkerIOError{"cannot read " + path + ": " + e.Reason}
 	}
 	let parsed = try ParseMarker(text)
 	(parsed, true)
@@ -295,9 +295,9 @@ func StaleFiles(dir string, fileNames []string, fileTexts []string, m GenMarker)
 func WriteGeneratedDir(dir string, fileNames []string, fileTexts []string, m GenMarker) fails MarkerIOError needs fs.Writes {
 	fs.Writes.MkdirAll(dir) catch {
 	case fs.Denied:
-		return MarkerIOError{Reason: "mkdir " + dir + ": permission denied"}
+		return MarkerIOError{"mkdir " + dir + ": permission denied"}
 	case fs.Failed as e:
-		return MarkerIOError{Reason: "mkdir " + dir + ": " + e.Reason}
+		return MarkerIOError{"mkdir " + dir + ": " + e.Reason}
 	}
 	let stamped = Stamp(m, fileNames, fileTexts)
 	let mut order = []int{}
@@ -311,21 +311,21 @@ func WriteGeneratedDir(dir string, fileNames []string, fileTexts []string, m Gen
 		let p = dir + "/" + fileNames[idx]
 		fs.Writes.WriteFile(p, fileTexts[idx]) catch {
 		case fs.NotFound:
-			return MarkerIOError{Reason: "write " + p + ": not found"}
+			return MarkerIOError{"write " + p + ": not found"}
 		case fs.Denied:
-			return MarkerIOError{Reason: "write " + p + ": permission denied"}
+			return MarkerIOError{"write " + p + ": permission denied"}
 		case fs.Failed as e:
-			return MarkerIOError{Reason: "write " + p + ": " + e.Reason}
+			return MarkerIOError{"write " + p + ": " + e.Reason}
 		}
 	}
 	let mp = dir + "/" + MarkerFileName
 	fs.Writes.WriteFile(mp, FormatMarker(stamped)) catch {
 	case fs.NotFound:
-		return MarkerIOError{Reason: "write " + mp + ": not found"}
+		return MarkerIOError{"write " + mp + ": not found"}
 	case fs.Denied:
-		return MarkerIOError{Reason: "write " + mp + ": permission denied"}
+		return MarkerIOError{"write " + mp + ": permission denied"}
 	case fs.Failed as e:
-		return MarkerIOError{Reason: "write " + mp + ": " + e.Reason}
+		return MarkerIOError{"write " + mp + ": " + e.Reason}
 	}
 }
 

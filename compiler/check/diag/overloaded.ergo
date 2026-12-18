@@ -46,7 +46,7 @@ func Overloaded(files []bind.File, u bind.Uses, ps bind.Parents, ops []dense.ID[
 			case syntax.FuncDecl as fd:
 				let name = syntax.NodeText(p, fd.Name)
 				let n = match count.Get(name) {
-				case option.Some{Value: c}:
+				case option.Some{c}:
 					c
 				case option.None:
 					0
@@ -73,7 +73,7 @@ func Overloaded(files []bind.File, u bind.Uses, ps bind.Parents, ops []dense.ID[
 			}
 			let name = syntax.NodeText(p, x)
 			match count.Get(name) {
-			case option.Some{Value: n}:
+			case option.Some{n}:
 				if n < 2 || isSomeBool(plain.Get(name)) || !declaredFunc(c, x) || selected(c, x) || isSomeBool(spared.Get(dense.Index(bind.PNodeOf(ps, f, x)))) {
 					continue
 				}
@@ -153,7 +153,7 @@ law OverloadedSparesMemberLawOperations(n int) {
 
 func isSomeBool(o option.Option[bool]) bool {
 	match o {
-	case option.Some{Value: _}:
+	case option.Some{_}:
 		true
 	case option.None:
 		false
@@ -170,7 +170,7 @@ func keyed(p syntax.Parsed, fd syntax.FuncDecl, typeNames Map[string, bool]) boo
 		match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, 0)) {
 		case syntax.Field as field:
 			match dense.Unpack(field.Type) {
-			case option.Some{Value: t}:
+			case option.Some{t}:
 				let base = match syntax.ViewOf(p.Tree, t) {
 				case syntax.StarExpr as se:
 					se.X
@@ -191,9 +191,9 @@ func keyed(p syntax.Parsed, fd syntax.FuncDecl, typeNames Map[string, bool]) boo
 
 func declaredFunc(c overlapCtx, x dense.ID[syntax.Node]) bool {
 	match ovDeclOf(c, x) {
-	case option.Some{Value: d}:
+	case option.Some{d}:
 		match parentNode(c, d) {
-		case option.Some{Value: up}:
+		case option.Some{up}:
 			let (q, ux) = nodeOf(c, up)
 			syntax.KindOf(q.Tree, ux) == syntax.KFuncDecl
 		case option.None:
@@ -206,7 +206,7 @@ func declaredFunc(c overlapCtx, x dense.ID[syntax.Node]) bool {
 
 func selected(c overlapCtx, x dense.ID[syntax.Node]) bool {
 	match upNode(c, x) {
-	case option.Some{Value: up}:
+	case option.Some{up}:
 		match syntax.ViewOf(c.p.Tree, up) {
 		case syntax.SelectorExpr as s:
 			s.Sel == x

@@ -251,7 +251,7 @@ func isConversionFun(p syntax.Parsed, fun dense.ID[syntax.Node], s store.Store, 
 		match bind.ResolutionOf(u, ps, bind.PNodeOf(ps, fileIdx, cur)) {
 		case bind.Declared:
 			match store.Lookup(s, nm) {
-			case option.Some{Value: dec}:
+			case option.Some{dec}:
 				return store.KindName(int(store.DeclOf(s, dec).Kind)) == "type"
 			case option.None:
 				return false

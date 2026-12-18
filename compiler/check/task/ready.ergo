@@ -289,7 +289,7 @@ func Ready[T](inputs [][]int, weights []int, threads int, cycles Cycles, work ow
 		let mut i = take(&q)
 		for i >= 0 {
 			let ins = match held.Get(i) {
-			case option.Some{Value: h}:
+			case option.Some{h}:
 				h
 			case option.None:
 				insOf(inputs[i], done)
@@ -323,7 +323,7 @@ func Ready[T](inputs [][]int, weights []int, threads int, cycles Cycles, work ow
 			}
 			return []T{}
 		}
-		done[e.At] = option.Some[T]{Value: e.V}
+		done[e.At] = option.Some[T]{e.V}
 		finish(&q, e.At)
 	}
 	crew.Wait() catch {
@@ -438,13 +438,13 @@ func checkWaves(pkgs []Package, threads int) []Checked {
 		let frozen = done
 		let out = tasks.Transform(members, threads, func(i int) Checked { CheckOne(pkgs[i], depsOf(pkgs[i], pkgs, frozen), threads) })
 		for k, i in members {
-			done[i] = option.Some{Value: out[k]}
+			done[i] = option.Some{out[k]}
 		}
 	}
 	let mut result = []Checked{}
 	for d in done {
 		match d {
-		case option.Some{Value: c}:
+		case option.Some{c}:
 			result = result.Append(c)
 		case option.None:
 		}

@@ -85,27 +85,27 @@ func View(t Objects, r ObjRef) Object {
 	let i = indexOf(r)
 	let k = KindOf(r)
 	if k == kFunc {
-		return FuncObj{Row: dense.Rows(t.funcs)[i]}
+		return FuncObj{dense.Rows(t.funcs)[i]}
 	}
 	if k == kVar {
-		return VarObj{Row: dense.Rows(t.vars)[i]}
+		return VarObj{dense.Rows(t.vars)[i]}
 	}
 	if k == kTypeName {
-		return TypeNameObj{Row: dense.Rows(t.typeNames)[i]}
+		return TypeNameObj{dense.Rows(t.typeNames)[i]}
 	}
 	if k == kConst {
-		return ConstObj{Row: dense.Rows(t.consts)[i]}
+		return ConstObj{dense.Rows(t.consts)[i]}
 	}
 	if k == kContext {
-		return ContextObj{Row: dense.Rows(t.contexts)[i]}
+		return ContextObj{dense.Rows(t.contexts)[i]}
 	}
 	if k == kLaw {
-		return LawObj{Row: dense.Rows(t.laws)[i]}
+		return LawObj{dense.Rows(t.laws)[i]}
 	}
 	if k == kTest {
-		return TestObj{Row: dense.Rows(t.tests)[i]}
+		return TestObj{dense.Rows(t.tests)[i]}
 	}
-	PkgNameObj{Row: dense.Rows(t.pkgNames)[i]}
+	PkgNameObj{dense.Rows(t.pkgNames)[i]}
 }
 
 // object is the object x picks: its kind from x, its fields from x and
@@ -114,21 +114,21 @@ func object(n dense.ID[dense.Str], t dense.ID[TKey], x int) Object {
 	let k = at(x, 1, 8)
 	let v = uint32(at(x, 8, 1000))
 	if k == 0 {
-		FuncObj{Row: Func{Name: n, Sig: t}}
+		FuncObj{Func{Name: n, Sig: t}}
 	} else if k == 1 {
-		VarObj{Row: Var{Name: n, Type: t}}
+		VarObj{Var{Name: n, Type: t}}
 	} else if k == 2 {
-		TypeNameObj{Row: TypeName{Name: n, Type: t}}
+		TypeNameObj{TypeName{Name: n, Type: t}}
 	} else if k == 3 {
-		ConstObj{Row: Const{Name: n, Type: t, Value: v}}
+		ConstObj{Const{Name: n, Type: t, Value: v}}
 	} else if k == 4 {
-		ContextObj{Row: Context{Name: n}}
+		ContextObj{Context{n}}
 	} else if k == 5 {
-		LawObj{Row: Law{Name: n}}
+		LawObj{Law{n}}
 	} else if k == 6 {
-		TestObj{Row: Test{Name: n}}
+		TestObj{Test{n}}
 	} else {
-		PkgNameObj{Row: PkgName{Name: n, Import: v}}
+		PkgNameObj{PkgName{Name: n, Import: v}}
 	}
 }
 
@@ -149,7 +149,7 @@ law ObjectViewRoundTrips(xs []int) {
 	let mut ok = true
 	for i, d in ds {
 		let r = DeclOf(s, d).Obj
-		ok = ok && Lookup(s, "d\(i)") == option.Some{Value: d} && KindOf(r) == at(xs[i], 1, 8)+1 && View(s.objects, r) == os[i]
+		ok = ok && Lookup(s, "d\(i)") == option.Some{d} && KindOf(r) == at(xs[i], 1, 8)+1 && View(s.objects, r) == os[i]
 	}
 	ok
 }

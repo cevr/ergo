@@ -309,7 +309,7 @@ func RunCode(args []string, workDir string, environ []string, tooling Tooling) i
 				io.Stderr.Eprintln("ergo code api: unexpected argument " + f.pos[0])
 				return 2
 			}
-			let v = code.Reader.Api(code.ApiQuery{Package: codeFlagStr(f, "package")}) catch {
+			let v = code.Reader.Api(code.ApiQuery{codeFlagStr(f, "package")}) catch {
 			case code.NoPackage as e:
 				return codeFailPrint("NoPackage", rpc.Encode(e), asJSON)
 			}
@@ -749,14 +749,14 @@ func codeAtoi(s string) option.Option[int] {
 	case _:
 		return option.None
 	}
-	option.Some[int]{Value: n}
+	option.Some[int]{n}
 }
 
 // codeFlagStr is flag name's string value as an option.
 func codeFlagStr(f codeFlags, name string) option.Option[string] {
 	match f.strs.Get(name) {
 	case option.Some[string] as s:
-		option.Some[string]{Value: s.Value}
+		option.Some[string]{s.Value}
 	case option.None:
 		option.None
 	}
@@ -776,7 +776,7 @@ func codeFlagList(f codeFlags, name string) []string {
 func codeFlagInt(f codeFlags, name string) option.Option[int] {
 	match f.ints.Get(name) {
 	case option.Some[int] as s:
-		option.Some[int]{Value: s.Value}
+		option.Some[int]{s.Value}
 	case option.None:
 		option.None
 	}

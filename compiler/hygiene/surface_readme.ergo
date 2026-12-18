@@ -109,7 +109,7 @@ func surfaceCut(text string) (string, string, string) fails SurfaceBlockError {
 	let i = strings.Index(text, surfaceBlockBegin)
 	let j = strings.Index(text, surfaceBlockEnd)
 	if i < 0 || j < i {
-		return SurfaceBlockError{Message: "no surface block (" + strconv.Quote(surfaceBlockBegin) + " ... " + strconv.Quote(surfaceBlockEnd) + ")"}
+		return SurfaceBlockError{"no surface block (" + strconv.Quote(surfaceBlockBegin) + " ... " + strconv.Quote(surfaceBlockEnd) + ")"}
 	}
 	let mut end = j + surfaceBlockEnd.Len()
 	if end < text.Len() && text[end] == '\n' {
@@ -148,13 +148,13 @@ func ParseSurfaceBlock(text string) SurfaceBlock fails SurfaceBlockError {
 		}
 		if table == 1 {
 			if cells.Len() != 3 {
-				return SurfaceBlockError{Message: "measure row " + strconv.Quote(line)}
+				return SurfaceBlockError{"measure row " + strconv.Quote(line)}
 			}
 			let n = strconv.Atoi(cells[1]) catch {
 			case strconv.Malformed:
-				return SurfaceBlockError{Message: "measure row " + strconv.Quote(line) + ": strconv.Atoi: parsing " + strconv.Quote(cells[1]) + ": invalid syntax"}
+				return SurfaceBlockError{"measure row " + strconv.Quote(line) + ": strconv.Atoi: parsing " + strconv.Quote(cells[1]) + ": invalid syntax"}
 			case strconv.OutOfRange:
-				return SurfaceBlockError{Message: "measure row " + strconv.Quote(line) + ": strconv.Atoi: parsing " + strconv.Quote(cells[1]) + ": value out of range"}
+				return SurfaceBlockError{"measure row " + strconv.Quote(line) + ": strconv.Atoi: parsing " + strconv.Quote(cells[1]) + ": value out of range"}
 			}
 			let mut names = []string{}
 			for name in strings.Split(cells[2], ", ") {
@@ -165,13 +165,13 @@ func ParseSurfaceBlock(text string) SurfaceBlock fails SurfaceBlockError {
 			b.Measures = b.Measures.Append(SurfaceMeasure{Name: cells[0], Count: n, Names: names, Loose: false})
 		} else if table == 2 {
 			if cells.Len() != 6 {
-				return SurfaceBlockError{Message: "form row " + strconv.Quote(line)}
+				return SurfaceBlockError{"form row " + strconv.Quote(line)}
 			}
 			let uses = strconv.Atoi(cells[2]) catch {
 			case strconv.Malformed:
-				return SurfaceBlockError{Message: "form row " + strconv.Quote(line) + ": strconv.Atoi: parsing " + strconv.Quote(cells[2]) + ": invalid syntax"}
+				return SurfaceBlockError{"form row " + strconv.Quote(line) + ": strconv.Atoi: parsing " + strconv.Quote(cells[2]) + ": invalid syntax"}
 			case strconv.OutOfRange:
-				return SurfaceBlockError{Message: "form row " + strconv.Quote(line) + ": strconv.Atoi: parsing " + strconv.Quote(cells[2]) + ": value out of range"}
+				return SurfaceBlockError{"form row " + strconv.Quote(line) + ": strconv.Atoi: parsing " + strconv.Quote(cells[2]) + ": value out of range"}
 			}
 			b.Forms = b.Forms.Append(SurfaceForm{Name: surfaceTrim(cells[0], "`"), Kind: cells[1], Uses: uses, Names: 0})
 		}

@@ -301,9 +301,9 @@ func RCAllocBytes(size uint64) option.Option[uint64] {
 		return option.None
 	}
 	if size <= uint64(RCWideSize) {
-		return option.Some[uint64]{Value: uint64(RCHeaderSize) + size}
+		return option.Some[uint64]{uint64(RCHeaderSize) + size}
 	}
-	option.Some[uint64]{Value: uint64(RCHeaderSize) + uint64(RCWideWordsSize) + size}
+	option.Some[uint64]{uint64(RCHeaderSize) + uint64(RCWideWordsSize) + size}
 }
 
 // rcSizeNear is a size drawn near one of the boundaries a header's size
@@ -340,7 +340,7 @@ law RCWideFormHolds(flagsRaw uint8, pick uint8, delta uint32) {
 	let sizeOk = DecodeRCSize(h) == size
 	let capOk = if wide { DecodeRCCap(h) == size } else { DecodeRCCap(h) <= size && size-DecodeRCCap(h) < (uint64(1)<<uint64(RCCapPageShift)) }
 	let bytesOk = match RCAllocBytes(size) {
-	case option.Some{Value: n}:
+	case option.Some{n}:
 		size <= RCMaxPayload && n > size
 	case option.None:
 		size > RCMaxPayload
@@ -351,7 +351,7 @@ law RCWideFormHolds(flagsRaw uint8, pick uint8, delta uint32) {
 // PayloadOffsetFromHeader checks whether an RC header preserves MaxAlign alignment for its payload.
 func PayloadOffsetFromHeader() option.Option[uint32] {
 	if (RCHeaderSize % MaxAlign) == uint32(0) {
-		return option.Some[uint32]{Value: RCHeaderSize}
+		return option.Some[uint32]{RCHeaderSize}
 	}
 	option.None
 }
@@ -375,7 +375,7 @@ law RCCapacityRoundTrips(flagsRaw uint8, sizeLow uint32, large bool) {
 		true
 	}
 	let headerOk = match PayloadOffsetFromHeader() {
-	case option.Some{Value: off}:
+	case option.Some{off}:
 		off == RCHeaderSize && (off%MaxAlign) == uint32(0)
 	case option.None:
 		false
