@@ -1,0 +1,424 @@
+import github.com/cevr/ergo/modules/atlas/adapter
+import github.com/cevr/ergo/modules/atlas/credential
+import github.com/cevr/ergo/modules/atlas/providers/proxied
+import config
+import http
+import json
+import option
+import queue
+import strings
+import sync
+import task
+
+// ServeWire answers one request a foreign CLI in a box sent in its
+// provider's own wire (docs/specs/atlas/environments.md, section 7): its
+// bearer must be the endpoint's token, else it is refused 401 and counted
+// nowhere; its model is read from the provider's body and admitted by the
+// same placement as the envelope (one PlaceAndSend, one counted start);
+// the answer is the provider's own response form, a held pool its
+// rate-limit form (429 with retry-after), a rejected upstream its error
+// form. A request that asks for a stream is answered with the provider's
+// frames as they arrive, unchanged (endpointWireAnthropicStream); any
+// other is answered whole. Only the Anthropic Messages wire is built; a
+// driver whose wire is not answers 404.
+func ServeWire(e ModelEndpoint, r http.Request) http.Response needs http.Streaming {
+	match e.driver {
+	case adapter.AnthropicDirect:
+		e.endpointWireAnthropic(r)
+	case _:
+		endpointNotFound()
+	}
+}
+
+func endpointWireAnthropic(e ModelEndpoint, r http.Request) http.Response needs http.Streaming {
+	if !e.endpointWireTokenOK(r) {
+		return endpointWireAnthropicError(401, "the bearer is not this endpoint's token")
+	}
+	let model = match endpointWireModel(r) {
+	case option.Some as m:
+		m.Value
+	case option.None:
+		return endpointWireAnthropicError(400, "the body is not a request that names a model")
+	}
+	if endpointWireAsksStream(r) {
+		return e.endpointWireAnthropicStream(e.endpointPlaceRequest(model), model, func(pump func(write func(text string) fails CallerGone)) http.Response needs http.Streaming {
+			http.Stream(200, endpointWireEventStream(), func(w http.BodyWriter) fails http.WriteFailed {
+				pump(func(text string) fails CallerGone {
+					w.Write(text) catch {
+					case http.WriteFailed as f:
+						return CallerGone{Reason: f.Reason}
+					}
+				})
+			}) catch {
+			case http.Started:
+				endpointWireAnthropicError(500, "the answer had started")
+			}
+		})
+	}
+	let placed = e.endpointPlace(model) catch {
+	case credential.KeysFailed:
+		return endpointWireAnthropicError(500, "the pool's keys were not read")
+	}
+	match placed.Outcome {
+	case PlaceRan as ran:
+		match ran.Reply {
+		case ProviderSent as sent:
+			http.Response{Status: 200, Header: endpointWireJSON(), Body: endpointWireAnthropicMessage(placed.Request, model, sent.Text)}
+		case ProviderRejected as rejected:
+			endpointWireAnthropicError(rejected.Status, "the provider answered \(rejected.Status)")
+		}
+	case PlaceHeld as held:
+		endpointWireAnthropicHeld(held, placed.Request)
+	}
+}
+
+// endpointWireAnthropicHeld is the Anthropic rate-limit answer of a held
+// request: 429 with retry-after, in whole seconds until its retry.
+func endpointWireAnthropicHeld(held PlaceHeld, req PlaceRequest) http.Response {
+	let wait = (held.RetryAtMs - req.NowMs + int64(999)) / int64(1000)
+	let after = if wait > int64(0) { wait } else { int64(0) }
+	endpointWireAnthropicFailed(429, "the pool holds this request until its retry", endpointWireJSON().Append(http.Field{Name: "retry-after", Value: "\(after)"}))
+}
+
+// endpointWireEvent is what the placing task hands the surface: a frame
+// of the provider's stream, how the placement ended, or keys unread.
+type endpointWireEvent = endpointWireFrame{Text string} | endpointWireEnd{Outcome StreamOutcome} | endpointWireUnread{}
+
+// endpointWireAnthropicStream places req, a streamed request for model,
+// and passes the provider's frames on as they arrive. The placement runs
+// in a task of its own, so the answer's status waits for the first frame:
+// until then the pool may hold or reject the request, and those are
+// answered whole, in the rate-limit or error form. At the first frame
+// open is called with a pump, which writes each frame through write as it
+// arrives, the first included, and then lets the provider send the next:
+// a write that fails is the caller gone, which the provider is told at
+// the frame it was handing, so it cancels upstream.
+func endpointWireAnthropicStream[R](e ModelEndpoint, req PlaceRequest, model string, open func(pump func(write func(text string) fails CallerGone)) http.Response needs R) http.Response needs R {
+	let events = queue.New[endpointWireEvent](0)
+	let acks = queue.New[bool](0)
+	let placing = task.Go() { e.endpointWirePlaceInto(req, events, acks) }
+	let first = events.Pop() catch {
+	case queue.Closed:
+		endpointWireUnread
+	}
+	let answer = match first {
+	case endpointWireFrame as f:
+		open(func(write func(text string) fails CallerGone) { endpointWireRelay(f.Text, events, acks, write) })
+	case endpointWireEnd as end:
+		endpointWireAnthropicStreamClosed(end.Outcome, req, model)
+	case endpointWireUnread:
+		endpointWireAnthropicError(500, "the pool's keys were not read")
+	}
+	placing.Wait()
+	answer
+}
+
+// endpointWirePlaceInto streams req on the endpoint's pool: each frame is
+// handed to the surface on events and waits for its answer on acks (true:
+// written); the placement's end follows the last frame.
+func endpointWirePlaceInto(e ModelEndpoint, req PlaceRequest, events queue.Queue[endpointWireEvent], acks queue.Queue[bool]) {
+	let out = e.placer.PlaceAndStream(req, func(frame ProviderFrame) fails CallerGone {
+		events.Push(endpointWireFrame{Text: frame.Text}) catch {
+		case queue.Closed:
+			return CallerGone{Reason: "the answer ended"}
+		}
+		let written = acks.Pop() catch {
+		case queue.Closed:
+			return CallerGone{Reason: "the answer ended"}
+		}
+		if !written {
+			return CallerGone{Reason: "the caller went away"}
+		}
+	}) catch {
+	case credential.KeysFailed:
+		events.Push(endpointWireUnread) catch {
+		case queue.Closed:
+		}
+		return
+	}
+	events.Push(endpointWireEnd{Outcome: out}) catch {
+	case queue.Closed:
+	}
+}
+
+// endpointWireRelay writes first and each later frame through write as it
+// arrives and answers each on acks; after a write fails it writes no more
+// and answers false, until the placement's end.
+func endpointWireRelay(first string, events queue.Queue[endpointWireEvent], acks queue.Queue[bool], write func(text string) fails CallerGone) {
+	let mut text = first
+	let mut held = ""
+	for {
+		held = held + text
+		acks.Push(true) catch {
+		case queue.Closed:
+			return
+		}
+		let next = events.Pop() catch {
+		case queue.Closed:
+			return
+		}
+		match next {
+		case endpointWireFrame as f:
+			text = f.Text
+		case endpointWireEnd, endpointWireUnread:
+			write(held) catch {
+			case CallerGone:
+			}
+			return
+		}
+	}
+}
+
+// endpointWireAnthropicStreamClosed is the whole answer of a streamed
+// request that ended before any frame: held, rejected, or ended empty.
+func endpointWireAnthropicStreamClosed(out StreamOutcome, req PlaceRequest, model string) http.Response {
+	match out {
+	case StreamRan as ran:
+		match ran.End {
+		case ProviderRejected as rejected:
+			endpointWireAnthropicError(rejected.Status, "the provider answered \(rejected.Status)")
+		case ProviderEnded:
+			http.Response{Status: 200, Header: endpointWireJSON(), Body: endpointWireAnthropicMessage(req, model, "")}
+		case ProviderCancelled:
+			endpointWireAnthropicError(500, "the provider's stream was cancelled before its first frame")
+		}
+	case PlaceHeld as held:
+		endpointWireAnthropicHeld(held, req)
+	}
+}
+
+// endpointWireAsksStream: the provider-wire body asks for a stream
+// ("stream": true).
+func endpointWireAsksStream(r http.Request) bool {
+	let text = match r.Body {
+	case http.Buffered as b:
+		b.Text
+	case http.BodyTooLarge, http.BodyReadFailed:
+		return false
+	}
+	let v = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, text) catch {
+	case _:
+		return false
+	}
+	match v {
+	case json.Object as o:
+		for m in o.Members {
+			if m.Key == "stream" {
+				match m.Value {
+				case json.Boolean as b:
+					return b.Value
+				case _:
+				}
+			}
+		}
+		false
+	case _:
+		false
+	}
+}
+
+// endpointWireEventStream is the header of a provider's event stream.
+func endpointWireEventStream() []http.Field {
+	[]http.Field{http.Field{Name: "Content-Type", Value: "text/event-stream"}, http.Field{Name: "Cache-Control", Value: "no-cache"}}
+}
+
+// endpointWireTokenOK: the request's bearer (Authorization: Bearer, or the
+// x-api-key an Anthropic CLI sends) is the endpoint's token, never empty.
+func endpointWireTokenOK(e ModelEndpoint, r http.Request) bool {
+	if credential.SameKey(e.token, config.NewRedacted("")) {
+		return false
+	}
+	match http.Header(r.Header, "Authorization") {
+	case option.Some as a:
+		if strings.HasPrefix(a.Value, "Bearer ") && credential.SameKey(e.token, config.NewRedacted(strings.TrimPrefix(a.Value, "Bearer "))) {
+			return true
+		}
+	case option.None:
+	}
+	match http.Header(r.Header, "x-api-key") {
+	case option.Some as k:
+		credential.SameKey(e.token, config.NewRedacted(k.Value))
+	case option.None:
+		false
+	}
+}
+
+// endpointWireModel is the model a provider-wire body names, or None for
+// a body that is not a JSON object with a model.
+func endpointWireModel(r http.Request) option.Option[string] {
+	let text = match r.Body {
+	case http.Buffered as b:
+		b.Text
+	case http.BodyTooLarge, http.BodyReadFailed:
+		return option.None
+	}
+	let v = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, text) catch {
+	case _:
+		return option.None
+	}
+	match v {
+	case json.Object as o:
+		for m in o.Members {
+			if m.Key == "model" {
+				match m.Value {
+				case json.Str as s:
+					if strings.TrimSpace(s.Value) != "" {
+						return option.Some{s.Value}
+					}
+				case _:
+				}
+			}
+		}
+		option.None
+	case _:
+		option.None
+	}
+}
+
+func endpointWireJSON() []http.Field {
+	[]http.Field{http.Field{Name: "Content-Type", Value: "application/json"}}
+}
+
+func endpointWireEncode(v json.Value) string {
+	json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, v)
+}
+
+func endpointWireText(s string) json.Value { json.Str{Value: s} }
+
+// endpointWireAnthropicMessage is the Messages response of one placed
+// request: the pool's account's text as one text block. Usage is zero, as
+// the envelope's is: the placement returns text alone.
+func endpointWireAnthropicMessage(req PlaceRequest, model string, text string) string {
+	let usage = json.Object{Members: []json.Member{json.Member{Key: "input_tokens", Value: json.IntNumber(int64(0))}, json.Member{Key: "output_tokens", Value: json.IntNumber(int64(0))}}}
+	let block = json.Object{Members: []json.Member{json.Member{Key: "type", Value: endpointWireText("text")}, json.Member{Key: "text", Value: endpointWireText(text)}}}
+	endpointWireEncode(json.Object{Members: []json.Member{
+		json.Member{Key: "id", Value: endpointWireText("msg_\(req.StartID)")},
+		json.Member{Key: "type", Value: endpointWireText("message")},
+		json.Member{Key: "role", Value: endpointWireText("assistant")},
+		json.Member{Key: "model", Value: endpointWireText(model)},
+		json.Member{Key: "content", Value: json.Array{Items: []json.Value{block}}},
+		json.Member{Key: "stop_reason", Value: endpointWireText("end_turn")},
+		json.Member{Key: "stop_sequence", Value: json.Null},
+		json.Member{Key: "usage", Value: usage},
+	}})
+}
+
+// endpointWireAnthropicError is the Anthropic error response of status.
+func endpointWireAnthropicError(status int, message string) http.Response {
+	endpointWireAnthropicFailed(status, message, endpointWireJSON())
+}
+
+func endpointWireAnthropicFailed(status int, message string, header []http.Field) http.Response {
+	let kind = match status {
+	case 400:
+		"invalid_request_error"
+	case 401:
+		"authentication_error"
+	case 403:
+		"permission_error"
+	case 404:
+		"not_found_error"
+	case 429:
+		"rate_limit_error"
+	case 529:
+		"overloaded_error"
+	case _:
+		"api_error"
+	}
+	let detail = json.Object{Members: []json.Member{json.Member{Key: "type", Value: endpointWireText(kind)}, json.Member{Key: "message", Value: endpointWireText(message)}}}
+	http.Response{Status: status, Header: header, Body: endpointWireEncode(json.Object{Members: []json.Member{json.Member{Key: "type", Value: endpointWireText("error")}, json.Member{Key: "error", Value: detail}}})}
+}
+
+// endpointWireRequest is the Messages request a Claude CLI in a box sends
+// to the home endpoint, its bearer token.
+func endpointWireRequest(token string, i int) http.Request {
+	let body = "{\"model\":\"law-model\",\"max_tokens\":16,\"messages\":[{\"role\":\"user\",\"content\":\"ask \(i)\"}]}"
+	http.Request{Method: "POST", Path: "/v1/messages", RawPath: "/v1/messages", Query: []http.Field{}, Header: []http.Field{http.Field{Name: "Authorization", Value: "Bearer " + token}}, Body: http.Buffered{Text: body}}
+}
+
+// ProviderWireRefusesAWrongToken: a provider-wire request to the home
+// endpoint whose bearer is not the endpoint's token is answered 401 and
+// neither pool's count moves; the endpoint's own token is answered and
+// counted once.
+law ProviderWireRefusesAWrongToken(token string) {
+	endpointWireRefuses(token, int64(1764145200000)) catch {
+	case credential.KeysFailed:
+		false
+	}
+}
+
+func endpointWireRefuses(token string, nowMs int64) bool fails credential.KeysFailed {
+	let home = try endpointLawPool(nowMs)
+	let peer = try endpointLawPool(nowMs)
+	let grant = endpointLawToken()
+	let wrong = if token == grant { token + "x" } else { token }
+	let homeEnd = NewModelEndpoint(home, adapter.AnthropicDirect, option.None, config.NewRedacted(grant), func() int64 { nowMs })
+	let toHome = proxied.NewProxied(proxied.Route{Endpoint: "http://home.test", Secret: "ATLAS_POOL_KEY"}, "law-model", homeEnd.EndpointNet())
+	let peerEnd = NewModelEndpoint(peer, adapter.AnthropicDirect, option.Some{toHome}, config.NewRedacted(grant), func() int64 { nowMs })
+	let (toHomeWrong, toPeerWrong) = with context { http.Streaming: http.NewRecorder() } { (homeEnd.ServeModel(endpointWireRequest(wrong, 0)), peerEnd.ServeModel(endpointWireRequest(wrong, 1))) }
+	let refusedHome = toHomeWrong.Status == 401
+	let refusedPeer = toPeerWrong.Status != 200
+	let still = endpointCounted(home)+endpointCounted(peer) == 0
+	let granted = with context { http.Streaming: http.NewRecorder() } { homeEnd.ServeModel(endpointWireRequest(grant, 2)) }
+	let admitted = granted.Status == 200
+	refusedHome && refusedPeer && still && admitted && endpointCounted(home) == 1 && endpointCounted(peer) == 0
+}
+
+// endpointWireStreamFrames are the frames a law's provider streams, in
+// the provider's own SSE wire.
+func endpointWireStreamFrames() []ProviderFrame {
+	[]ProviderFrame{
+		ProviderFrame{Text: "event: message_start\ndata: {\"type\":\"message_start\"}\n\n", Usage: option.None},
+		ProviderFrame{Text: "event: content_block_delta\ndata: {\"type\":\"content_block_delta\"}\n\n", Usage: option.None},
+		ProviderFrame{Text: "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n", Usage: option.None},
+	}
+}
+
+// FirstDeltaBeforeTheLast: a streamed provider-wire request to the home
+// endpoint, over a provider that streams its frames with a gate before
+// each later one (the caller opens it once it has a frame), hands the
+// caller each frame before the provider releases the next, unchanged and
+// in order, and counts one start.
+law FirstDeltaBeforeTheLast() {
+	endpointWireStreamsFirst(int64(1764145200000)) catch {
+	case credential.KeysFailed:
+		false
+	}
+}
+
+func endpointWireStreamsFirst(nowMs int64) bool fails credential.KeysFailed {
+	let script = newPlacementStreamScript(endpointWireStreamFrames())
+	let p = try script.placementStreamLawPool(nowMs)
+	let e = NewModelEndpoint(p, adapter.AnthropicDirect, option.None, config.NewRedacted(endpointLawToken()), func() int64 { nowMs })
+	let got = sync.NewRef("")
+	let answer = e.endpointWireAnthropicStream(e.endpointPlaceRequest("law-model"), "law-model", func(pump func(write func(text string) fails CallerGone)) http.Response {
+		pump(func(text string) fails CallerGone {
+			got.Update(func(s string) string { s + text })
+			let _ = script.gate.Open()
+		})
+		http.Response{Status: 200, Header: endpointWireEventStream(), Body: ""}
+	})
+	answer.Status == 200 && !script.early.Get() && got.Get() == script.placementStreamScriptText() && endpointCounted(p) == 1
+}
+
+// CallerGoneCancelsUpstream: a streamed provider-wire request whose caller
+// goes away at the first frame (its write fails) cancels the provider's
+// stream there: the provider sees the cancel and sends no frame after it,
+// and the start stays counted once.
+law CallerGoneCancelsUpstream() {
+	endpointWireGoneCancels(int64(1764145200000)) catch {
+	case credential.KeysFailed:
+		false
+	}
+}
+
+func endpointWireGoneCancels(nowMs int64) bool fails credential.KeysFailed {
+	let script = newPlacementStreamScript(endpointWireStreamFrames())
+	let p = try script.placementStreamLawPool(nowMs)
+	let e = NewModelEndpoint(p, adapter.AnthropicDirect, option.None, config.NewRedacted(endpointLawToken()), func() int64 { nowMs })
+	let _ = e.endpointWireAnthropicStream(e.endpointPlaceRequest("law-model"), "law-model", func(pump func(write func(text string) fails CallerGone)) http.Response {
+		pump(func(text string) fails CallerGone { return CallerGone{Reason: "the law's caller went away"} })
+		http.Response{Status: 200, Header: endpointWireEventStream(), Body: ""}
+	})
+	script.cancelled.Get() && script.sent.Get() == 1 && endpointCounted(p) == 1
+}
