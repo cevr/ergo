@@ -112,15 +112,19 @@ func madeWorkspace(steps []memory.UnitStep) bool {
 	false
 }
 
+// handedBack is the outcome of the run's last hand-back while no turn follows it (a verifier round a ruling opened: NextStepWith), else none.
 func handedBack(steps []memory.UnitStep) []memory.UnitOutcome {
+	let mut out = []memory.UnitOutcome{}
 	for _, s in steps {
 		match s {
 		case memory.UnitHandedBack as h:
-			return []memory.UnitOutcome{h.Outcome}
-		case memory.UnitAsked, memory.UnitWorkspaceMade, memory.UnitTurnDone, memory.UnitCheckExited:
+			out = []memory.UnitOutcome{h.Outcome}
+		case memory.UnitTurnDone:
+			out = []memory.UnitOutcome{}
+		case memory.UnitAsked, memory.UnitWorkspaceMade, memory.UnitCheckExited:
 		}
 	}
-	[]memory.UnitOutcome{}
+	out
 }
 
 // FixPrompt is the implementor's prompt for the round after check c failed.

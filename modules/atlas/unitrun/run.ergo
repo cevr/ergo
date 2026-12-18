@@ -430,7 +430,8 @@ func Ask(store memory.Store, ws Workspace, hands Hands, briefPath string, atMs i
 	case memory.StoreFailed as f:
 		return UnitFailed{Reason: f.Reason}
 	}
-	match NextStep(b, steps) {
+	try PostQuestions(store, b, run, steps, atMs)
+	match NextStepWith(b, steps, try AnswersOf(store, b, run, steps)) {
 	case Finished as f:
 		return AskedEnded{Run: run, Outcome: f.Outcome}
 	case DoAsk | DoMakeWorkspace | DoTurn | DoCheck | DoHandBack | DoWait:
@@ -453,9 +454,9 @@ func DriveBrief(store memory.Store, ws Workspace, hands Hands, b Brief, run stri
 			return UnitFailed{Reason: f.Reason}
 		}
 		if done == 0 {
-			try PostQuestions(store, run, steps, atMs)
+			try PostQuestions(store, b, run, steps, atMs)
 		}
-		let answers = try AnswersOf(store, run, steps)
+		let answers = try AnswersOf(store, b, run, steps)
 		let next = NextStepWith(b, steps, answers)
 		match next {
 		case Finished as f:
@@ -485,7 +486,7 @@ func DriveBrief(store memory.Store, ws Workspace, hands Hands, b Brief, run stri
 		match step {
 		case memory.UnitTurnDone:
 			try RecordTurnMeter(store, run, steps.Len(), kept.Get())
-			try PostQuestions(store, run, steps.Append(step), atMs)
+			try PostQuestions(store, b, run, steps.Append(step), atMs)
 		case memory.UnitAsked | memory.UnitWorkspaceMade | memory.UnitCheckExited | memory.UnitHandedBack:
 		}
 		done = done + 1
