@@ -533,6 +533,7 @@
       "rule": "checkSyscallAuditLine must require WriteDurable to emit 2 fsyncs (1 file + 1 directory), never dropping the fsync/dir_fsync check.",
       "killers": ["compiler/nb2/laws:NativeDurableAllocAndSyscallFloor"]
     },
+    {"name":"nativert-root-reason-allocates-on-success","origin":"wf10 NATIVERT-FS-ROOT-WRITE-ALLOCATES-NOTHING-ON-SUCCESS r1","file":"compiler/nativert/ergo_fs.c","from":"    if (t[0] == 0) {\n        return no_text();\n    }\n","to":"","rule":"root_reason must return static empty text (no_text) when w has no reason text (including success w == 0 and OS errnos), allocating via ergo_host_text only on failures with a reason; dropping the empty check allocates an RC block on every successful ergo_root_write and SyncDir call.","killers":["compiler/nb2/laws:NativeRootWriteAllocatesNothingOnSuccess"]},
     {"name":"nb2-laws-explored-run-drops-points","origin":"wf10 NATIVE-VERIFY-EXPLORE-DFS-P2 r1","file":"compiler/nb2/laws/asserts.ergo","decl":"Run","from":"\tExploredRun{Status: v.Status, Msg: v.Msg, Picks: x.Picks, Diverged: \"\", Points: x.Points}\n","to":"\tExploredRun{Status: v.Status, Msg: v.Msg, Picks: x.Picks, Diverged: \"\", Points: []interp.ExplorePoint{}}\n","rule":"An explored run hands on each pick's point, so verify explore dfs follows the run instead of reporting it as one that left its path.","killers":["compiler/cmd/ergo:law:exploreCmdLab.ExploreDfsFindsAndReplaysTheLostUpdate"]}
   ]
 }
