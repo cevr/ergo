@@ -220,8 +220,11 @@ func typeParamCount(d load.Typed, f expr.Fn) int {
 // instantiated at targs: by its type arguments' layouts (mir.LayoutKey),
 // so two newtypes of one layout share one instance, except for
 // fails/needs row parameters, whose type identity governs
-// failure tags and capability names.
-func instanceKey(tab mir.Table, path string, fn int, targs []int, rows []bool) string {
+// failure tags and capability names. sig keys the instance's instantiated
+// signature up to layout too, so a shared body's parameters and result
+// share a layout with every caller's own types (a handle result names its
+// element's key, not its layout).
+func instanceKey(tab mir.Table, path string, fn int, targs []int, rows []bool, sig string) string {
 	let mut ks = []string{}
 	for i, t in targs {
 		if i < rows.Len() && rows[i] {
@@ -230,7 +233,40 @@ func instanceKey(tab mir.Table, path string, fn int, targs []int, rows []bool) s
 		}
 		ks = ks.Append(mir.LayoutKey(tab, t))
 	}
-	path + "#\(fn)" + (if ks.Len() > 0 { "[" + strings.Join(ks, ",") + "]" } else { "" })
+	path + "#\(fn)" + (if ks.Len() > 0 { "[" + strings.Join(ks, ",") + "]" } else { "" }) + (if sig != "" { "|" + sig } else { "" })
+}
+
+// callsInstanceSigKey is the layout key of the signature of function fn of
+// package pkg instantiated at targs: each parameter's and the result's
+// mir.LayoutKey, and each failure's type key. Two instances of one layout
+// share a body only when their signatures are layout-equal too, so a
+// parameter, result or failure always binds by layout (or exact type, for
+// failures) in SSA.
+func callsInstanceSigKey(pb mut Pb, pkg int, fn int, targs []int) string fails Refused {
+	if targs.Len() == 0 || pkg < 0 || pkg >= pb.prog.Loaded.Len() {
+		return ""
+	}
+	let d = try typedAt(pb, pkg)
+	let f = d.K.Fns[fn]
+	let s = d.S
+	if store.KindOfType(s, f.Sig) != store.KSig {
+		return ""
+	}
+	let ops = store.OperandsOf(s, f.Sig)
+	if ops.Len() < 3 {
+		return ""
+	}
+	let n = ops.Len() - 3
+	let mut ks = []string{}
+	for i in 0..n {
+		ks = ks.Append(mir.LayoutKey(pb.tab, try typeIn(pb, pkg, ops[i], targs)))
+	}
+	let res = try typeIn(pb, pkg, ops[n], targs)
+	ks = ks.Append("->" + mir.LayoutKey(pb.tab, res))
+	for ft in try failsOf(pb, pkg, ops[n+1], targs) {
+		ks = ks.Append("!" + pb.tab.Types[ft].Key)
+	}
+	strings.Join(ks, ",")
 }
 
 // builtinRef is funcRef for a builtin wrapper (embed.File, codec.Encode):
