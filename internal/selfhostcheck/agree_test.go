@@ -51,8 +51,6 @@ type ratchetCount struct {
 // Go checker's older answer (docs/decisions.md, q81; the fixtures carry
 // their // want markers).
 var agreeGoWrong = map[string]string{
-	"unused std/codec/codec.ergo":                                        "the Go checker does not refuse a builtin directive outside BuiltinWrappers; fixture reject/negative/builtin-encode-outside-list.ergo and builtin-decode-outside-list.ergo hold the rule",
-	"unused std/maps/maps.ergo":                                          "the Go checker does not refuse a builtin directive outside BuiltinWrappers; fixture reject/negative/builtin-hash-outside-list.ergo holds the rule",
 	"conformance/check/reject/negative/builtin-encode-outside-list.ergo": "the Go checker does not refuse a builtin directive outside BuiltinWrappers; the // want marker is the decision",
 	"conformance/check/reject/negative/builtin-decode-outside-list.ergo": "the Go checker does not refuse a builtin directive outside BuiltinWrappers; the // want marker is the decision",
 	"conformance/check/reject/negative/builtin-hash-outside-list.ergo":   "the Go checker does not refuse a builtin directive outside BuiltinWrappers; the // want marker is the decision",
