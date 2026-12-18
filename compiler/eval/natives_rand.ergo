@@ -1,0 +1,137 @@
+import bits
+import rand
+import strings
+
+// The natives of std/rand's extern Stream: newStream and the Stream
+// methods Uint64, IntN, Float64 and Bytes. The evaluator holds no
+// generator of its own: a stream handle is std/rand's own PCG
+// (rand.Seeded), held in NativeObjArena.RandStreams, so the evaluator
+// draws what the compiled program draws, call for call, and every copy
+// of a handle draws on from one stream, as Go's *Stream does.
+
+// NatRandNewStream implements std/rand's extern newStream.
+let NatRandNewStream = uint32(344)
+
+// NativeObjRandStream identifies a rand.Stream native object handle in
+// NativeObjArena.RandStreams.
+let NativeObjRandStream = uint64(3)
+
+// nativesRandNewStream makes the stream of seed: rand.Seeded(seed)'s.
+func nativesRandNewStream(prog mut Program, na mut NativeObjArena, args []Val) (Val, Val, string, uint64) {
+	let seed = if args.Len() > 0 { args[0].Data } else { uint64(0) }
+	let id = uint32(na.RandStreams.Len())
+	na.RandStreams = na.RandStreams.Append(rand.Seeded(seed))
+	let t = findPkgTypeByName(prog, "rand", "Stream", []uint32{})
+	(Val{Tag: TagNativeObj, Type: t, Aux: id, Data: NativeObjRandStream}, UnitVal(), "", uint64(1))
+}
+
+// nativesRandDraw runs method name of the stream handle recv: the draw,
+// or the defect Go's Stream panics with ("" when it draws).
+func nativesRandDraw(prog mut Program, na mut NativeObjArena, recv Val, name string, args []Val) (Val, string) {
+	let idx = int(recv.Aux)
+	if idx >= na.RandStreams.Len() {
+		return (UnitVal(), "rand.Stream: invalid receiver")
+	}
+	let p = na.RandStreams[idx]
+	let n = if args.Len() > 0 { Int64FromBits(args[0].Data) } else { int64(0) }
+	if name == "Uint64" {
+		return (MakeIntVal(prog.Types, TypeUint64, p.Uint64()), "")
+	}
+	if name == "IntN" {
+		if n <= int64(0) {
+			return (UnitVal(), "invalid argument to IntN")
+		}
+		return (MakeIntVal(prog.Types, TypeInt, bits.Unsigned64(int64(p.IntN(int(n))))), "")
+	}
+	if name == "Float64" {
+		return (MakeFloatVal(prog.Types, TypeFloat64, p.Float64()), "")
+	}
+	if name == "Bytes" {
+		if n < int64(0) {
+			return (UnitVal(), "runtime error: makeslice: len out of range")
+		}
+		// Eight bytes from each draw, low byte first, as runtime/v1's
+		// Stream.Bytes: the bytes of rand.SeededSecure.
+		let mut out = []byte{}
+		let mut i = int64(0)
+		for i < n {
+			let mut v = p.Uint64()
+			let mut j = 0
+			for j < 8 && i+int64(j) < n {
+				out = out.Append(byte(v & uint64(0xff)))
+				v = v >> uint64(8)
+				j = j + 1
+			}
+			i = i + int64(8)
+		}
+		return (AllocStrVal(&prog.Arena, TypeString, strings.FromBytes(out)), "")
+	}
+	(UnitVal(), "runtime error: unknown method \(name)")
+}
+
+// nativesRandStreamCall runs a method call on a stream handle in vm.
+func nativesRandStreamCall(prog mut Program, vm mut VM, recv Val, name string, args []Val, file uint32, node uint32) {
+	let (res, defect) = nativesRandDraw(prog, &vm.NativeObjs, recv, name, args)
+	for a in args { ReleaseVal(&prog.Arena, a) }
+	if defect != "" {
+		setVMFault(vm, CtlDefect, defect, file, node)
+		return
+	}
+	pushVMVal(vm, res)
+}
+
+// nativesRandModelNext is one step of the reference model of the stream
+// std/rand's StreamAgreesWithGo holds newStream to: Go's PCG-DXSM over
+// (hi, lo), seeded (seed, "ErgoRand"). It answers the draw and the next
+// state.
+func nativesRandModelNext(hi uint64, lo uint64) (uint64, uint64, uint64) {
+	let (mh, ml) = bits.Mul64(lo, uint64(4865540595714422341))
+	let h = mh + hi*uint64(4865540595714422341) + lo*uint64(2549297995355413924)
+	let (nlo, c) = bits.Add64(ml, uint64(1442695040888963407), uint64(0))
+	let (nhi, _) = bits.Add64(h, uint64(6364136223846793005), c)
+	let mut x = nhi
+	x = x ^ (x >> uint64(32))
+	let cheapMul uint64 = 0xDA942042E4DD58B5
+	x = x * cheapMul
+	x = x ^ (x >> uint64(48))
+	x = x * (nlo | uint64(1))
+	(x, nhi, nlo)
+}
+
+// RandStreamExternDrawsTheSeededStream: the evaluator resolves std/rand's
+// extern newStream to its native, and a stream of seed draws the
+// reference PCG's values for seed, draw after draw (no draw repeats the
+// one before, no seed is ignored); a copy of the handle draws on from
+// the same stream; IntN and Float64 draw as rand.Seeded(seed) does and
+// Bytes as rand.NewSeededSecure(seed) does; IntN of zero is Go's defect.
+law RandStreamExternDrawsTheSeededStream(seed uint64, n int) {
+	assert ResolveStdNativeID("github.com/cevr/ergo/std/rand", "newStream") == NatRandNewStream
+	assert ResolveStdNativeID("std/rand", "newStream") == NatRandNewStream
+	let k = 1 + ((n%1000)+1000)%1000
+	let mut prog = NewProgram()
+	let mut na = NewNativeObjArena()
+	let seedV = MakeIntVal(prog.Types, TypeUint64, seed)
+	let (s, _, _, _) = nativesRandNewStream(&prog, &na, []Val{seedV})
+	let alias = s
+	let mut hi = seed
+	let mut lo = uint64(0x4572676F52616E64)
+	let mut ok = true
+	for step in 0..4 {
+		let h = if step%2 == 0 { s } else { alias }
+		let (got, d) = nativesRandDraw(&prog, &na, h, "Uint64", []Val{})
+		let (want, nhi, nlo) = nativesRandModelNext(hi, lo)
+		hi = nhi
+		lo = nlo
+		ok = ok && d == "" && got.Data == want
+	}
+	let ref = rand.Seeded(seed)
+	let (t, _, _, _) = nativesRandNewStream(&prog, &na, []Val{seedV})
+	let (i1, _) = nativesRandDraw(&prog, &na, t, "IntN", []Val{MakeIntVal(prog.Types, TypeInt, bits.Unsigned64(int64(k)))})
+	let (f1, _) = nativesRandDraw(&prog, &na, t, "Float64", []Val{})
+	ok = ok && Int64FromBits(i1.Data) == int64(ref.IntN(k)) && Float64FromBits(f1.Data) == ref.Float64()
+	let (b, _, _, _) = nativesRandNewStream(&prog, &na, []Val{seedV})
+	let (bs, _) = nativesRandDraw(&prog, &na, b, "Bytes", []Val{MakeIntVal(prog.Types, TypeInt, uint64(13))})
+	ok = ok && ReadStr(prog.Arena, bs) == rand.NewSeededSecure(seed).Bytes(13)
+	let (_, zero) = nativesRandDraw(&prog, &na, t, "IntN", []Val{MakeIntVal(prog.Types, TypeInt, uint64(0))})
+	ok && zero == "invalid argument to IntN"
+}

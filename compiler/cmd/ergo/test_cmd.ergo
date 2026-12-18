@@ -343,7 +343,7 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 		return 2
 	}
 
-	let obStore = testexec.DiscoverFromDisk(pkgStore) catch {
+	let obStore = testexec.DiscoverFromDiskStd(pkgStore, stdDir) catch {
 	case testexec.ParseFailure as pf:
 		emitTestError(opts.Json, 1, pf.File+":"+strconv.Itoa(pf.Line)+":"+strconv.Itoa(pf.Column)+": "+pf.Code+": "+pf.Message)
 		return 1
@@ -598,6 +598,11 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 				outcomes = outcomes.Append(secondTierRefusedOutcome(label, tKey, u, r.Why))
 				continue
 			}
+			let unreported = secondTierUnreported(names, ran.Output)
+			if unreported.Len() > 0 {
+				outcomes = outcomes.Append(secondTierRefusedOutcome(label, tKey, u, "it reports no verdict for "+strings.Join(unreported, ", ")))
+				continue
+			}
 			let body = secondTierMerge(u.Decided, ran.Output)
 			let (passed, failed, skipped) = secondTierCounts(body)
 			let stdout = body + secondTierSummary(passed, failed, skipped) + "\n"
@@ -774,12 +779,12 @@ func testCmdEmittedPackage(opts TestOptions, label string, timingKey string, pkg
 	}
 	let externs = nativeExterns(stdDir)
 	let runner = laws.NativeImageRunner{NativeDir: imageDir, RuntimeObjs: testCmdRuntime(), Seed: seed}
-	let cases = laws.JudgeNative(runner, loaded, pkgPath, externs) catch {
+	let filter = if want.Len() == 0 { "" } else { secondTierFilter(want) }
+	let cases = laws.JudgeNative(runner, loaded, pkgPath, externs, filter) catch {
 	case backend.Refused as r:
 		testCmdRemoveWork(imageDir, opts.Work)
 		return testCmdImageRefused(label, timingKey, r.Why)
 	}
-	let filter = if want.Len() == 0 { "" } else { secondTierFilter(want) }
 	let ran = testCmdCasesOutput(cases, filter) catch {
 	case backend.Refused as r:
 		testCmdRemoveWork(imageDir, opts.Work)
@@ -1211,6 +1216,32 @@ func secondTierMerge(decided string, runnerOut string) string {
 		out = out + lines[i] + "\n"
 	}
 	out
+}
+
+// secondTierUnreported is each of names the nb2 runner's output out has no
+// verdict line for: an obligation it was given and did not run is refused by
+// name, never dropped from the count (a provider of std's cmp.Order whose
+// law the runner does not reach is not a pass).
+func secondTierUnreported(names []string, out string) []string {
+	let lines = strings.Split(out, "\n")
+	let mut missing = []string{}
+	for n in names {
+		let mut found = false
+		for line in lines {
+			for prefix in []string{"ok ", "FAIL ", "DISAGREE ", "REFUSED ", "skip "} {
+				if strings.HasPrefix(line, prefix+n) {
+					let rest = line[prefix.Len()+n.Len() : line.Len()]
+					if rest == "" || strings.HasPrefix(rest, " ") || strings.HasPrefix(rest, ":") {
+						found = true
+					}
+				}
+			}
+		}
+		if !found {
+			missing = missing.Append(n)
+		}
+	}
+	missing
 }
 
 // secondTierCounts counts the passed, failed (including refused or

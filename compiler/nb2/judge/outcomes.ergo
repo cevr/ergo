@@ -1,8 +1,5 @@
 // Package judge reads the outcome files compiler/nb2's oracle runs
-// write, in Ergo: the parser scripts/agreejudge (main.go parseOutcomes
-// and parseCost) already is, with the same acceptance and the same error
-// texts. The Go program keeps judging until the last JUDGE unit switches
-// compiler/nb2/nb2agree.sh and compiler/nb2/nb2laws.sh to this package.
+// write, in Ergo, with the judge's acceptance and error texts.
 
 import option
 import strconv
@@ -149,8 +146,7 @@ func parseCost(name string, tail string) Cost fails BadInput {
 	Cost{Name: name, Dups: nums[0], Drops: nums[1], Ins: nums[2]}
 }
 
-// ParseOutcomes reads one outcomes file (scripts/agreejudge's
-// parseOutcomes): an outcome line is "NAME TIER KIND DETAIL"; in laws
+// ParseOutcomes reads one outcomes file: an outcome line is "NAME TIER KIND DETAIL"; in laws
 // mode the file also holds "@scope TARGET" lines and one "@count TIER
 // HOLDS REFUSED TOTAL" line per judged tier; in program mode it may hold
 // "NAME rccost dups=D drops=R ins=I" rows, an optional

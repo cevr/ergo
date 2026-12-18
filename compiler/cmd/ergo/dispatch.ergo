@@ -351,6 +351,12 @@ func commandHostRoutes() []CommandHostRoute {
 				RunDev(args, workDir, environ, tooling)
 			},
 		},
+		CommandHostRoute{
+			Meta: CommandRouteMeta{Name: "code", Help: "code [--in DIR] [--json] COMMAND [ARGS...]"},
+			Run:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin | Ambient {
+				RunCodeHost(args, workDir, environ, tooling)
+			},
+		},
 	}
 }
 
@@ -465,12 +471,6 @@ func commandRoutes() []CommandRoute {
 			},
 		},
 		CommandRoute{
-			Meta: CommandRouteMeta{Name: "code", Help: "code [--in DIR] [--json] COMMAND [ARGS...]"},
-			Run:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {
-				RunCode(args, workDir, environ, tooling)
-			},
-		},
-		CommandRoute{
 			Meta: CommandRouteMeta{Name: "task", Help: "task --list [--json] [DIR] | task gen [--check] [--fresh] [NAME...]"},
 			Run:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {
 				RunTask(args, workDir, environ, tooling)
@@ -519,8 +519,9 @@ func dispatchRunCase(mem fstest.Memory, args []string) (int, string) {
 
 // DispatchRouteTableCoversEveryActiveCommand asserts that commandRoutes() and
 // commandHostRoutes() partition every active command in AllCommands() with
-// unique names (dev alone in commandHostRoutes because RunDev needs os.Ambient,
-// which laws and DispatchExec do not hold), zero removed/dark entries, and
+// unique names (dev and code in commandHostRoutes because RunDev and
+// RunCodeHost need Ambient, which laws and DispatchExec do not hold), zero
+// removed/dark entries, and
 // DispatchExec exit-code parity without falling through to runStubHook.
 law DispatchRouteTableCoversEveryActiveCommand() {
 	let execRoutes = commandRoutes()
@@ -551,10 +552,10 @@ law DispatchRouteTableCoversEveryActiveCommand() {
 		seen = seen.Put(r.Meta.Name, true)
 		hostSet = hostSet.Put(r.Meta.Name, true)
 	}
-	if hostRoutes.Len() != 1 || hostSet.Get("dev") != (option.Some[bool]{Value: true}) {
+	if hostRoutes.Len() != 2 || hostSet.Get("dev") != (option.Some[bool]{Value: true}) || hostSet.Get("code") != (option.Some[bool]{Value: true}) {
 		return false
 	}
-	if execSet.Get("dev") == (option.Some[bool]{Value: true}) {
+	if execSet.Get("dev") == (option.Some[bool]{Value: true}) || execSet.Get("code") == (option.Some[bool]{Value: true}) {
 		return false
 	}
 	if execSet.Get("task") != (option.Some[bool]{Value: true}) {
@@ -651,10 +652,6 @@ law DispatchRouteTableCoversEveryActiveCommand() {
 	}
 	let (cWork, outWork) = dispatchRunCase(mem, []string{"work", "--help"})
 	if cWork != 1 || !strings.Contains(outWork, "work is not on PATH") || strings.Contains(outWork, "pending backend cutover") {
-		return false
-	}
-	let (cCode, outCode) = dispatchRunCase(mem, []string{"code", "--bad-flag"})
-	if cCode != 2 || !strings.Contains(outCode, "ergo code: unknown option") || strings.Contains(outCode, "pending backend cutover") {
 		return false
 	}
 	let (cTaskBad, outTaskBad) = dispatchRunCase(mem, []string{"task", "--bad-flag"})
@@ -1040,7 +1037,7 @@ test DispatchRoutesFmtCheckHelpAndStubs {
 		io.Stderr: recCode,
 		io.Stdin:  io.NewInput(""),
 	} {
-		Dispatch([]string{"code"}, "/mod", []string{})
+		RunCode([]string{}, "/mod", []string{}, MemoryTooling("process:dispatch"))
 	}
 	assert codeCode == 2
 	assert strings.Contains(recCode.Text(), "usage: ergo code")

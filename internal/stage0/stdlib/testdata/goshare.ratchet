@@ -16,7 +16,8 @@ computation	47
 # host 166 -> 167 (2026-12-18, the root's ruling on round 2): exec.sessionsnativeMemCarrierEmit (STD-EXEC-MEMORY-INTERACTIVE-RUN-PASSES-STDIN-TO-ITS-OUTPUT): the ordered emit into a live memory Running's output stream, which no Ergo body reaches (the stream is the Go Running's) and no existing extern does (rawUnread prepends for Lines put-back); one more of the ExecHostMemCarrier family, deleted with the Go route (NB-7b).
 host	167
 language	12
-library	76
+# library 76 -> 75 (2026-12-18): strconv.goParseFloat leaves (STD-STRCONV-FLOATS-USE-STD-MATH-AND-BITS-WITHOUT-IMPORT-GO): ParseFloat and FormatFloat are Ergo over std math and bits, and the law that used Go as its oracle holds recorded vectors.
+library	75
 # oracle 23 -> 24: http.hostListen (STD-HTTP-LISTEN-HAS-AN-ERGO-ROW-P1) is the Go-route reference ListenAgreesWithGo holds listenBody to: a law's binding no program reaches, the twin of the native row, deleted with the Go route (NB-7b).
 oracle	24
 # provider 108 -> 110 in Landing 518: actor.wideGet and actor.widePush (STD-ACTOR-HOLD-AND-NO-TIMER-HAVE-ROWS) are the Go-route twins of the native hold body's per-task store, deleted with the Go route (NB-7b); it falls to 104 when std has one per-task store (unit STD-TASK-STORE-HAS-ONE-HOME, owed).

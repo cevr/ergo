@@ -96,6 +96,18 @@
       "killers": [
         "compiler/nb2/cmd/nb2rccost:law:SourceKeyChangesWithAnyCountedFile"
       ]
+    },
+    {
+      "name": "nb2rccost-unwind-ignores-hot-text-growth",
+      "origin": "wf10 BENCH-NATIVE-UNWIND-HOT-PATH-ZERO-OVERHEAD r1",
+      "file": "compiler/nb2/cmd/nb2rccost/unwind_cost.ergo",
+      "decl": "unwindCostFromObjects",
+      "from": "\tlet hotWith = unwindCostHotTextBytes(dWith)\n",
+      "to": "\tlet hotWith = unwindCostHotTextBytes(dWithout)\n",
+      "rule": "MeasureUnwindCost measures hot-path .text bytes independently on the with-unwind and without-unwind objects (dWith vs dWithout); reading dWithout for both ignores any hot .text byte growth caused by unwind emission.",
+      "killers": [
+        "compiler/nb2/cmd/nb2rccost:law:UnwindZeroHotPathOverhead"
+      ]
     }
   ]
 }

@@ -1,42 +1,39 @@
 // Package bits counts and moves the bits of unsigned integers (docs/spec/
-// stdlib.md, math and bits; std-text-runes). It is Go's math/bits, bound
-// through import go as a user binds it (NP4f): each function calls Go's of
-// the same name, which Go compiles to one instruction (POPCNT, LZCNT,
-// TZCNT, ROL) where the target has it.
-
-import go math/bits
+// stdlib.md, math and bits; std-text-runes). It is Go's math/bits over
+// Ergo bodies: the counts, lengths and rotations run the bit-loop bodies
+// in native.ergo, as a law beside them holds.
 
 // OnesCount is the number of one bits in x.
-func OnesCount(x uint) int { bits.OnesCount(x) }
+func OnesCount(x uint) int { onesCount(x) }
 
 // OnesCount64 is the number of one bits in x.
-func OnesCount64(x uint64) int { bits.OnesCount64(x) }
+func OnesCount64(x uint64) int { onesCount64(x) }
 
 // LeadingZeros is the number of zero bits above the highest one bit of
 // x; 64 for 0.
-func LeadingZeros(x uint) int { bits.LeadingZeros(x) }
+func LeadingZeros(x uint) int { leadingZeros(x) }
 
 // LeadingZeros64 is LeadingZeros for a uint64.
-func LeadingZeros64(x uint64) int { bits.LeadingZeros64(x) }
+func LeadingZeros64(x uint64) int { leadingZeros64(x) }
 
 // TrailingZeros is the number of zero bits below the lowest one bit of
 // x; 64 for 0.
-func TrailingZeros(x uint) int { bits.TrailingZeros(x) }
+func TrailingZeros(x uint) int { trailingZeros(x) }
 
 // TrailingZeros64 is TrailingZeros for a uint64.
-func TrailingZeros64(x uint64) int { bits.TrailingZeros64(x) }
+func TrailingZeros64(x uint64) int { trailingZeros64(x) }
 
 // Len is the number of bits needed to write x; 0 for 0.
-func Len(x uint) int { bits.Len(x) }
+func Len(x uint) int { lenUint(x) }
 
 // Len64 is Len for a uint64.
-func Len64(x uint64) int { bits.Len64(x) }
+func Len64(x uint64) int { len64(x) }
 
 // RotateLeft32 is x rotated left by k bits; a negative k rotates right.
-func RotateLeft32(x uint32, k int) uint32 { bits.RotateLeft32(x, k) }
+func RotateLeft32(x uint32, k int) uint32 { rotateLeft32(x, k) }
 
 // RotateLeft64 is x rotated left by k bits; a negative k rotates right.
-func RotateLeft64(x uint64, k int) uint64 { bits.RotateLeft64(x, k) }
+func RotateLeft64(x uint64, k int) uint64 { rotateLeft64(x, k) }
 
 // Add64 is x + y + carry (carry 0 or 1): the low 64 bits of the sum and
 // the carry out, 0 or 1. Two calls add 128-bit numbers.

@@ -2406,6 +2406,18 @@
       ]
     },
     {
+      "name": "emit-unwind-table-not-registered",
+      "origin": "wf10 W1214D NB2-EMIT-RODATA-UNWIND-TABLE-ZERO-HOT-COST r1",
+      "file": "compiler/nb2/emit/unwind.ergo",
+      "decl": "unwindEmitRegister",
+      "from": "\te.Call(rtSym(c, \"ergo_unwind_register\"))\n",
+      "to": "\t// ergo_unwind_register omitted\n",
+      "rule": "entryMainWith registers the emitted ErgoUnwindTable via ergo_unwind_register before package lets run; omitting registration leaves g_unwind_table NULL and leaks every counted frame slot on fiber defect unwind.",
+      "killers": [
+        "compiler/nb2/emit:law:unwindDefectSuite.EmitLinkedRCContainsDefectWithZeroLeaks"
+      ]
+    },
+    {
       "name": "nativert-task-alarm-settle-skipped-at-advance",
       "origin": "wf10 NATIVERT-TASK-ALARM-SETTLES-EAGERLY r1",
       "file": "compiler/nativert/ergo_timeline.c",
@@ -2414,6 +2426,18 @@
       "rule": "Advance fires the StopAfter alarms it passes (ergo_task_alarm_settle), at their own instant after its sleepers: a task parked on a Pop when Advance passes d is stopped, and ExitOf gives Stopped even if a later Push would have woken it.",
       "killers": [
         "compiler/nb2/emit:law:taskalarmSuite.TaskAlarmStopsAParkedTaskAtAdvanceNatively"
+      ]
+    },
+    {
+      "name": "emit-taskcall-refuses-exit-contained",
+      "origin": "wf10 NATIVERT-DEFECT-CELL-ACCESSORS-AND-EMIT-TASK-CALL-ROWS r1",
+      "file": "compiler/nb2/emit/extern.ergo",
+      "decl": "taskCall",
+      "from": "s == \"ergo_task_exit\" || s == \"ergo_task_exit_contained\" || s == \"ergo_task_defect\"",
+      "to": "s == \"ergo_task_exit\" || s == \"ergo_task_defect\"",
+      "rule": "taskCall's table takes ergo_task_exit_contained, ExitOf's and OutcomeOf's read of a joined task with one operand: dropping its row refuses std/task's contained exit natively.",
+      "killers": [
+        "compiler/nb2/emit:law:TaskCallTakesTheContainedExitAndDefectRows"
       ]
     }
   ]

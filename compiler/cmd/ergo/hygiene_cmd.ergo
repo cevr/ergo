@@ -435,6 +435,9 @@ func CheckRepoHygiene(root string, fix bool) ([]string, string) needs exec.Runne
 		hygieneAppendAll(&findings, []string{"no README builds cmd/ergo; the rule checks nothing (update or drop it)"})
 	}
 	hygieneAppendAll(&findings, hygiene.StdBootstrapHygieneFindings(root))
+	hygieneAppendAll(&findings, hygiene.StdHTTPImportHygieneFindings(root))
+	hygieneAppendAll(&findings, hygiene.StdHostAuthorityFindings(root))
+	hygieneAppendAll(&findings, hygiene.StdExternCallersAuthorityFindings(root))
 
 	let mut ledgers = [](string, string){}
 	for name in tracked {
@@ -1239,6 +1242,7 @@ func hygieneFixture(ok mut bool) fstest.Memory {
 	// The work core imports std only, std declares one type, and nb2 names
 	// no std type.
 	hygienePut(mem, "/repo/modules/work/work/core.ergo", "import strings\n\nfunc Name() string {\n\tstrings.ToLower(\"A\")\n}\n", ok)
+	hygienePut(mem, "/repo/runtime/v1/files_gen.go", "package v1\n\nvar bodyTable = []bodyRow{\n\t{\"IOProbe\", bodyFact{body: Body{Params: []Param{{Type: \"string\"}}, Host: true, Wait: \"none\", Package: Path}}},\n}\n", ok)
 	hygienePut(mem, "/repo/std/strings/strings.ergo", "type Builder { Text string }\n", ok)
 	hygienePut(mem, "/repo/compiler/nb2/emit/emit.ergo", "// Emit writes a program.\nfunc Emit() string {\n\t\"text\"\n}\n", ok)
 	mem
@@ -1479,6 +1483,36 @@ law VerifyHygieneMatchesRulesAndPassesRepo() {
 	let (coreCode, coreOut) = hygieneRun(coreMem, []string{"--root", "/repo"}, "/repo")
 	assert coreCode == 1
 	assert strings.Contains(coreOut, "std/core imports std/collections directly: the bootstrap layers are collections, then option, then core, so core reaches collections through option")
+	// std/http depends on no test provider: a law helper it imports that
+	// imports fstest is reported on http's production graph.
+	let mut httpImportsOK = true
+	let httpImportsMem = hygieneFixture(&httpImportsOK)
+	hygienePut(httpImportsMem, "/repo/std/http/client.ergo", "import helper\n", &httpImportsOK)
+	hygienePut(httpImportsMem, "/repo/std/helper/laws.ergo", "import fstest\n", &httpImportsOK)
+	hygienePut(httpImportsMem, "/repo/std/fstest/fstest.ergo", "type Tree { Path string }\n", &httpImportsOK)
+	assert httpImportsOK
+	let (httpImportsCode, httpImportsOut) = hygieneRun(httpImportsMem, []string{"--root", "/repo"}, "/repo")
+	assert httpImportsCode == 1
+	assert strings.Contains(httpImportsOut, "std/http depends on fstest: a production std/http import does not depend on fstest")
+	// std's host providers keep their authority: an exported function that
+	// returns the provider with no Ambient row is reported.
+	let mut hostAuthOK = true
+	let hostAuthMem = hygieneFixture(&hostAuthOK)
+	hygienePut(hostAuthMem, "/repo/std/io/io.ergo", "type Host { live hostOnly }\n\ntype hostOnly {}\n\nextern go github.com/cevr/ergo/runtime/v1.IOProbe func hostPrint(text string)\n\nfunc Print(_ Host, text string) { hostPrint(text) }\n\nfunc NewHost() Host needs os.Ambient { Host{live: hostOnly} }\n\nfunc HostAnywhere() Host { Host{live: hostOnly} }\n", &hostAuthOK)
+	assert hostAuthOK
+	let (hostAuthCode, hostAuthOut) = hygieneRun(hostAuthMem, []string{"--root", "/repo"}, "/repo")
+	assert hostAuthCode == 1
+	assert strings.Contains(hostAuthOut, "io.HostAnywhere mentions io.Host")
+	// std's host extern callers keep their authority: an unexported
+	// function that reaches a host extern with no Ambient and no held
+	// parameter is reported.
+	let mut termAuthOK = true
+	let termAuthMem = hygieneFixture(&termAuthOK)
+	hygienePut(termAuthMem, "/repo/std/term/term.ergo", "type Host { live hostOnly }\n\ntype hostOnly {}\n\nextern go github.com/cevr/ergo/runtime/v1.IOProbe func hostSize() int\n\nfunc sizeNow(_ Host) int { hostSize() }\n\nfunc sizeAnywhere() int { hostSize() }\n", &termAuthOK)
+	assert termAuthOK
+	let (termAuthCode, termAuthOut) = hygieneRun(termAuthMem, []string{"--root", "/repo"}, "/repo")
+	assert termAuthCode == 1
+	assert strings.Contains(termAuthOut, "term.sizeAnywhere reaches a host extern")
 	// A mutant row whose edit no longer applies is a ledger finding unless
 	// the drift ratchet holds it; a held row that is no fault is stale, and
 	// --fix drops it and says so on stdout.
@@ -1549,5 +1583,5 @@ law VerifyHygieneMatchesRulesAndPassesRepo() {
 	let (stMissingCode, stMissingOut) = hygieneRun(stMissingMem, []string{"--root", "/repo"}, "/repo")
 	assert stMissingCode == 1
 	assert strings.Contains(stMissingOut, "status.json construct \"C\": witness \"pkg:TestMissing\" is no test (want dir:TestName)")
-	cleanCode == 0 && cleanOut == "" && histCode == 1 && statusCode == 1 && wireCode == 1 && nb2Code == 1 && linkCode == 1 && docListCode == 1 && docWireCode == 1 && docBuildCode == 1 && noBuildCode == 1 && coreCode == 1 && runDirCode == 1 && stdCopyCode == 1 && ratchetCode == 1 && ptrMapCode == 1 && dodCode == 1 && movedCode == 1 && issueCode == 1 && rowCommaCode == 1 && citeCode == 1 && uncitedCode == 1 && stPresentCode == 0 && stMissingCode == 1
+	cleanCode == 0 && cleanOut == "" && histCode == 1 && statusCode == 1 && wireCode == 1 && nb2Code == 1 && linkCode == 1 && docListCode == 1 && docWireCode == 1 && docBuildCode == 1 && noBuildCode == 1 && coreCode == 1 && httpImportsCode == 1 && runDirCode == 1 && stdCopyCode == 1 && ratchetCode == 1 && ptrMapCode == 1 && dodCode == 1 && movedCode == 1 && issueCode == 1 && rowCommaCode == 1 && citeCode == 1 && uncitedCode == 1 && stPresentCode == 0 && stMissingCode == 1 && hostAuthCode == 1 && termAuthCode == 1
 }

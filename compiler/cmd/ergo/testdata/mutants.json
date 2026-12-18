@@ -1176,11 +1176,11 @@
       "name": "cmd-ergo-code-still-a-stub",
       "origin": "wf10 SELFHOST-GRAPH-EXPORT-CYCLES-WAVES-P2",
       "file": "compiler/cmd/ergo/dispatch.ergo",
-      "decl": "commandRoutes",
-      "from": "\t\tCommandRoute{\n\t\t\tMeta: CommandRouteMeta{Name: \"code\", Help: \"code [--in DIR] [--json] COMMAND [ARGS...]\"},\n\t\t\tRun:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {\n\t\t\t\tRunCode(args, workDir, environ, tooling)\n\t\t\t},\n\t\t},\n",
+      "decl": "commandHostRoutes",
+      "from": "\t\tCommandHostRoute{\n\t\t\tMeta: CommandRouteMeta{Name: \"code\", Help: \"code [--in DIR] [--json] COMMAND [ARGS...]\"},\n\t\t\tRun:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin | Ambient {\n\t\t\t\tRunCodeHost(args, workDir, environ, tooling)\n\t\t\t},\n\t\t},\n",
       "to": "",
-      "rule": "ergo code routes to RunCode: `ergo code` with no command prints the code command usage and exits 2, instead of reporting the backend cutover.",
-      "killers": ["compiler/cmd/ergo:DispatchRoutesFmtCheckHelpAndStubs"]
+      "rule": "ergo code routes on the host route (commandHostRoutes) to RunCodeHost: the route table holds code beside dev, so with the route removed the route law finds one host route, and ergo code reaches the backend cutover stub.",
+      "killers": ["compiler/cmd/ergo:law:DispatchRouteTableCoversEveryActiveCommand"]
     },
     {
       "name": "cmd-ergo-inspect-facts-still-a-stub",
@@ -1456,16 +1456,6 @@
       "killers": ["compiler/cmd/ergo:law:TsmapMapsAPositionBothWays"]
     },
     {
-      "name": "cmd-ergo-code-queries-still-a-stub",
-      "origin": "wf10 SELFHOST-CODE-QUERIES-CHECKED-SOURCE",
-      "file": "compiler/cmd/ergo/dispatch.ergo",
-      "decl": "commandRoutes",
-      "from": "\t\tCommandRoute{\n\t\t\tMeta: CommandRouteMeta{Name: \"code\", Help: \"code [--in DIR] [--json] COMMAND [ARGS...]\"},\n\t\t\tRun:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {\n\t\t\t\tRunCode(args, workDir, environ, tooling)\n\t\t\t},\n\t\t},\n",
-      "to": "",
-      "rule": "ergo code queries route through Dispatch to RunCode: over a memory module with a function, a call and a type, code answers describe, symbols, symbol, references, calls, api, reach and machine-of with the declaration's file and line, --json parses, and an unknown name exits 1 with stage 0's NoSymbol message instead of reporting pending backend cutover.",
-      "killers": ["compiler/cmd/ergo:CodeAnswersItsQueries"]
-    },
-    {
       "name": "cmd-ergo-test-emitted-reads-the-interpreter",
       "origin": "wf10 ERGO-TEST-EMITTED-RUNS-ONE-NATIVE-TEST-IMAGE",
       "file": "compiler/cmd/ergo/test_cmd.ergo",
@@ -1702,7 +1692,7 @@
       "origin": "wf10 DISPATCH-IS-A-ROUTE-TABLE",
       "file": "compiler/cmd/ergo/dispatch.ergo",
       "decl": "commandHostRoutes",
-      "from": "\t[]CommandHostRoute{\n\t\tCommandHostRoute{\n\t\t\tMeta: CommandRouteMeta{Name: \"dev\", Help: \"dev [DIR] [--idle DURATION]\"},\n\t\t\tRun:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin | Ambient {\n\t\t\t\tRunDev(args, workDir, environ, tooling)\n\t\t\t},\n\t\t},\n\t}\n",
+      "from": "\t[]CommandHostRoute{\n\t\tCommandHostRoute{\n\t\t\tMeta: CommandRouteMeta{Name: \"dev\", Help: \"dev [DIR] [--idle DURATION]\"},\n\t\t\tRun:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin | Ambient {\n\t\t\t\tRunDev(args, workDir, environ, tooling)\n\t\t\t},\n\t\t},\n\t\tCommandHostRoute{\n\t\t\tMeta: CommandRouteMeta{Name: \"code\", Help: \"code [--in DIR] [--json] COMMAND [ARGS...]\"},\n\t\t\tRun:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin | Ambient {\n\t\t\t\tRunCodeHost(args, workDir, environ, tooling)\n\t\t\t},\n\t\t},\n\t}\n",
       "to": "\t[]CommandHostRoute{}\n",
       "rule": "commandHostRoutes() holds dev (while commandRoutes() holds task and all non-Ambient active commands) so DispatchRouteTableCoversEveryActiveCommand fails if dev or task is omitted from its route table.",
       "killers": ["compiler/cmd/ergo:law:DispatchRouteTableCoversEveryActiveCommand"]
@@ -1716,6 +1706,26 @@
       "to": "\tlet parsed = mutants.NamedKillerTarget{Raw: killer, Pkg: named.Pkg, Kind: named.Kind, Name: named.Name}\n",
       "rule": "a killer names its package by repository path; whether it is an Ergo package is answered in the module root the killer runs from (std/tasks is tasks below the std module), never by joining the repository path onto the directory the tool started in.",
       "killers": ["compiler/cmd/ergo:law:MutantKillerPackageIsFoundFromTheModuleRoot"]
+    },
+    {
+      "name": "externc-check-link-c-findings-dropped",
+      "origin": "wf10 EXTERNC-CHECK-REPORTS-A-LIB-WITH-NO-ROOT-LINK-LINE r1",
+      "file": "compiler/cmd/ergo/checkall.ergo",
+      "decl": "typeCheck",
+      "from": "\t\t\tlet found = d.Findings[k].Concat(checkallCLinkFindings(store, sched.Order[oi], pkgs[k].Files, workDir))\n",
+      "to": "\t\t\tlet found = d.Findings[k]\n",
+      "rule": "ergo check reports S108 at an extern c whose library has no link c line of the root ergo.mod.",
+      "killers": ["compiler/cmd/ergo:ExternCWithNoRootLinkLineIsS108ThroughCheck"]
+    },
+    {
+      "name": "externc-check-key-misses-root-link-lines",
+      "origin": "wf10 EXTERNC-CHECK-REPORTS-A-LIB-WITH-NO-ROOT-LINK-LINE r1",
+      "file": "compiler/cmd/ergo/checkall.ergo",
+      "decl": "typeCheck",
+      "from": "\t\tlet mut depKeys = []string{\"std:\" + std, \"workdir:\" + workDir, checkallCLinkKey(store, uid)}\n",
+      "to": "\t\tlet mut depKeys = []string{\"std:\" + std, \"workdir:\" + workDir}\n",
+      "rule": "a link c line added to the root ergo.mod checks the package again: the stored findings are keyed by the root lines.",
+      "killers": ["compiler/cmd/ergo:ExternCWithNoRootLinkLineIsS108ThroughCheck"]
     },
     {
       "name": "cmd-ergo-explore-random-ignores-token",
