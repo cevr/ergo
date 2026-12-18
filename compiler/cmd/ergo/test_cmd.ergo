@@ -774,12 +774,12 @@ func testCmdEmittedPackage(opts TestOptions, label string, timingKey string, pkg
 	}
 	let externs = nativeExterns(stdDir)
 	let runner = laws.NativeImageRunner{NativeDir: imageDir, RuntimeObjs: testCmdRuntime(), Seed: seed}
-	let cases = laws.JudgeNative(runner, loaded, pkgPath, externs) catch {
+	let filter = if want.Len() == 0 { "" } else { secondTierFilter(want) }
+	let cases = laws.JudgeNative(runner, loaded, pkgPath, externs, filter) catch {
 	case backend.Refused as r:
 		testCmdRemoveWork(imageDir, opts.Work)
 		return testCmdImageRefused(label, timingKey, r.Why)
 	}
-	let filter = if want.Len() == 0 { "" } else { secondTierFilter(want) }
 	let ran = testCmdCasesOutput(cases, filter) catch {
 	case backend.Refused as r:
 		testCmdRemoveWork(imageDir, opts.Work)

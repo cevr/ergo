@@ -252,6 +252,23 @@
           "compiler/bindc:law:BindCWritesExternCForSqliteOpenExecClose"
         ]
       }
+    },
+    {
+      "name": "bindc-emitc-cli-falls-back-to-extern-go",
+      "origin": "ERGO-BINDC-EMITS-EXTERN-C-WITHOUT-GO-MOD r1",
+      "file": "compiler/bindc/emitc.ergo",
+      "decl": "EmitCText",
+      "from": "\temitcText(b)\n",
+      "to": "\tErgoText(b)\n",
+      "rule": "ergo bind c writes EmitCText, which emits extern c declarations; routing EmitCText back to the retired ErgoText writes extern go trampolines instead",
+      "killers": [
+        "compiler/bindc:law:ErgoBindCEmitsExternCAndReadsErgoModModulePath"
+      ],
+      "anchor": {
+        "tests": [
+          "compiler/bindc:law:ErgoBindCEmitsExternCAndReadsErgoModModulePath"
+        ]
+      }
     }
   ]
 }

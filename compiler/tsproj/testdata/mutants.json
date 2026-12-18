@@ -36,6 +36,18 @@
       "killers": [
         "compiler/tsproj:law:TransformOfAnAbsoluteNameReadsNoWorkdir"
       ]
+    },
+    {
+      "name": "tsproj-serve-accepts-transform-before-open-project",
+      "origin": "ERGO-TSMAP-STDIO-SERVES-CONTENT-MAPPER-FRAMES r1",
+      "file": "compiler/tsproj/serve.ergo",
+      "decl": "Serve",
+      "from": "\t\t\tif encoding == \"\" || !serveIsOpen(projects, handle) {\n",
+      "to": "\t\t\tif false {\n",
+      "rule": "Serve refuses transform before initialize and for a project handle that was never opened or was closed, as Go's Serve fails the process; serving it instead makes ServeNegotiatesEncodingAndTransformsOverlayFrame's refused cases return a result.",
+      "killers": [
+        "compiler/tsproj:law:ServeNegotiatesEncodingAndTransformsOverlayFrame"
+      ]
     }
   ]
 }

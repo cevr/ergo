@@ -150,7 +150,7 @@ func testDirect(prog load.Program, root string, externs string, filter string, r
 	case testplan.PatternError as e:
 		return Refused{"bad -k pattern \(e.Pattern): \(e.Reason)"}
 	}
-	let cases = try runner.Judge(prog, root, externs)
+	let cases = try runner.Judge(prog, root, externs, filter)
 	let mut lines = []string{}
 	let mut total = 0
 	let mut passed = 0
@@ -190,14 +190,15 @@ func testDirect(prog load.Program, root string, externs string, filter string, r
 // with compiler/nb2/laws (mir-interp), which imports this package.
 type TestRunner {
 	// Judge is every test and law of the package root of prog, lowered with
-	// externs (std's native.externs text, or ""), in declaration order.
-	Judge(prog load.Program, root string, externs string) []TestCase fails Refused,
+	// externs (std's native.externs text, or ""), matching filter ("" for all),
+	// in declaration order.
+	Judge(prog load.Program, root string, externs string, filter string) []TestCase fails Refused,
 
 	// ReportsEachCaseOnceWithItsOutcome: a runner names each test and law
 	// of the package once, a passing test as passed and a refuted law as
 	// failed.
 	law ReportsEachCaseOnceWithItsOutcome() {
-		let cases = Judge(runnerProgram(), "p", "") catch {
+		let cases = Judge(runnerProgram(), "p", "", "") catch {
 		case Refused:
 			return false
 		}
@@ -217,6 +218,39 @@ type TestRunner {
 			false
 		}
 		cases[0].Label == "Passes" && cases[1].Label == "law FailsAlways" && testPassed && lawFailed
+	},
+
+	// JudgeReturnsOnlyTheCasesTheFilterSelects: for a program of several
+	// tests and laws, Judge with a filter returns exactly the cases whose
+	// names or labels the filter matches, in declaration order, and with ""
+	// returns all of them.
+	law JudgeReturnsOnlyTheCasesTheFilterSelects() {
+		let prog = backendFilterProgram()
+		let all = Judge(prog, "p", "", "") catch {
+		case Refused:
+			return false
+		}
+		let oneTest = Judge(prog, "p", "", "^Beta$") catch {
+		case Refused:
+			return false
+		}
+		let oneLaw = Judge(prog, "p", "", "^Gamma$") catch {
+		case Refused:
+			return false
+		}
+		let both = Judge(prog, "p", "", "^(Alpha|Delta)$") catch {
+		case Refused:
+			return false
+		}
+		let byLabel = Judge(prog, "p", "", "^law Delta$") catch {
+		case Refused:
+			return false
+		}
+		let none = Judge(prog, "p", "", "^NoSuchCase$") catch {
+		case Refused:
+			return false
+		}
+		backendCaseNamesEqual(all, []string{"Alpha", "Beta", "Gamma", "Delta"}) && backendCaseLabelsEqual(all, []string{"Alpha", "Beta", "law Gamma", "law Delta"}) && backendCaseNamesEqual(oneTest, []string{"Beta"}) && backendCaseNamesEqual(oneLaw, []string{"Gamma"}) && backendCaseLabelsEqual(oneLaw, []string{"law Gamma"}) && backendCaseNamesEqual(both, []string{"Alpha", "Delta"}) && backendCaseNamesEqual(byLabel, []string{"Delta"}) && none.Len() == 0
 	},
 }
 
@@ -249,13 +283,51 @@ func runnerProgram() load.Program {
 	load.LoadAll([]load.Unit{u}, []types.Iface{}, 1)
 }
 
+// backendFilterProgram is the checked package p of
+// JudgeReturnsOnlyTheCasesTheFilterSelects: two passing tests followed by two
+// holding laws.
+func backendFilterProgram() load.Program {
+	let src = "test Alpha {\n\tassert 1 == 1\n}\n\ntest Beta {\n\tassert 1 == 1\n}\n\nlaw Gamma(b bool) { b || !b }\n\nlaw Delta(b bool) { b || !b }\n"
+	let u = load.UnitOf(load.TablesOf("", "@pkg p p 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, []string{"p/p.ergo"})
+	load.LoadAll([]load.Unit{u}, []types.Iface{}, 1)
+}
+
+func backendCaseNamesEqual(cases []TestCase, want []string) bool {
+	if cases.Len() != want.Len() {
+		return false
+	}
+	for i, c in cases {
+		if c.Name != want[i] {
+			return false
+		}
+	}
+	true
+}
+
+func backendCaseLabelsEqual(cases []TestCase, want []string) bool {
+	if cases.Len() != want.Len() {
+		return false
+	}
+	for i, c in cases {
+		if c.Label != want[i] {
+			return false
+		}
+	}
+	true
+}
+
 // nameRunner is the TestRunner of DirectBackendTestRunsPassingAndFailingPackages:
 // it runs nothing and reads each outcome from the name, so a test or law
 // named Fails... failed and one named Refused... was refused.
 type nameRunner {} implements TestRunner
 
-// Judge is every test and law of root, judged by its name.
-func Judge(n nameRunner, prog load.Program, root string, externs string) []TestCase fails Refused {
+// Judge is every test and law of root matching filter ("" for all),
+// judged by its name.
+func Judge(n nameRunner, prog load.Program, root string, externs string, filter string) []TestCase fails Refused {
+	let keep = testplan.CompileRegex("-k", filter) catch {
+	case testplan.PatternError as e:
+		return Refused{"bad -k pattern \(e.Pattern): \(e.Reason)"}
+	}
 	let at = loadedIndex(prog, root)
 	if at < 0 {
 		return Refused{"package \(root) is not loaded"}
@@ -270,6 +342,9 @@ func Judge(n nameRunner, prog load.Program, root string, externs string) []TestC
 		}
 		let name = syntax.NameText(p, f.Name)
 		let label = if kind == syntax.KLawDecl { "law " + name } else { name }
+		if filter != "" && !testplan.MatchRegex(keep, name) && !testplan.MatchRegex(keep, label) {
+			continue
+		}
 		let outcome = if strings.HasPrefix(name, "Fails") {
 			CaseFail{Why: "\(name) is false", At: ""}
 		} else if strings.HasPrefix(name, "Refused") {
