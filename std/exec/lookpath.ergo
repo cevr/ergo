@@ -159,3 +159,35 @@ law LookPathSkipsRelative(name string) {
 		false
 	}
 }
+
+// LookPathSkipsTheUnrunnable: a file with no execute bit is no program:
+// LookPath goes on past it to the next directory of PATH.
+law LookPathSkipsTheUnrunnable(name string) {
+	if name == "" || strings.Contains(name, "/") || name == "." || name == ".." {
+		return true
+	}
+	let m = fstest.NewMemory()
+	m.MkdirAll("/a") catch {
+	case fs.Denied, fs.Failed:
+		return true
+	}
+	m.MkdirAll("/b") catch {
+	case fs.Denied, fs.Failed:
+		return true
+	}
+	m.WriteFileMode("/a/"+name, "#!", fs.Shared()) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return true
+	}
+	m.WriteFileMode("/b/"+name, "#!", fs.Mode{Owner: fs.ReadWriteExecute, Group: fs.ReadExecute, Other: fs.ReadExecute}) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return true
+	}
+	with context { os.Process: pathOnly{path: "/a:/b"}, fs.Files: m } {
+		let got = LookPath(name) catch {
+		case NotFound, Denied:
+			return false
+		}
+		got == "/b/"+name
+	}
+}
