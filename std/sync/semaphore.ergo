@@ -128,3 +128,35 @@ law ReleaseOnInterrupt() {
 	holder.Stop()
 	taken && none && Available(s) == 1
 }
+
+// HoldsOnlyItsPermits: a semaphore of one lets only one block in at a
+// time. While a first block waits inside, a second task's block has not
+// started when the scheduler settles; when the first block returns, the
+// second runs.
+law HoldsOnlyItsPermits() {
+	let m = time.NewManual(0)
+	with context { time.Scheduler: m } {
+		let s = NewSemaphore(1)
+		let entered = NewLatch()
+		let gate = NewLatch()
+		let second = NewLatch()
+		let holder = task.Go() {
+			With(s) {
+				entered.Open()
+				Await(gate)
+			}
+		}
+		entered.Await()
+		let waiter = task.Go() {
+			With(s) {
+				second.Open()
+			}
+		}
+		m.Advance(0s)
+		let blocked = !IsOpen(second)
+		let _ = gate.Open()
+		let _ = waiter.Wait()
+		holder.Wait()
+		blocked && IsOpen(second)
+	}
+}
