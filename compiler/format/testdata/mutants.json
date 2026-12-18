@@ -753,6 +753,16 @@
       "to": "\tlet packed = p.Walked[i]\n\tif false && packed != uint8(0) {\n",
       "rule": "walkBinary is memoised by row: go/printer's cutoff asks it for every operator of a chain, which without the memo is quadratic in the chain's length (no output changes; SH1 gap 12).",
       "killers": ["compiler/format:law:PrintWorkGrowsLinearly"]
+    },
+    {
+      "name": "externc-format-drops-c",
+      "origin": "wf10 EXTERNC-SYNTAX-PARSES-THE-DECLARATION",
+      "file": "compiler/format/nodes.ergo",
+      "decl": "externSpec",
+      "from": "\tp.token(p.tp(x.Go), if syntax.ExternIsC(p.P.Tree, the(o)) { \"c\" } else { \"go\" })\n",
+      "to": "\tp.token(p.tp(x.Go), \"go\")\n",
+      "rule": "The formatter prints an extern c direction word as c, not go (KExternSpec keeps which).",
+      "killers": ["compiler/format:law:ExternCParsesAndFormatsBack"]
     }
   ]
 }

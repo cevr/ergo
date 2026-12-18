@@ -582,12 +582,13 @@ func rsTypeDecl(p mut Printer, d dense.ID[syntax.Node]) {
 	if some(x.TypeParams) {
 		p.rsFieldList(the(x.TypeParams), "[", "]")
 	}
-	p.dspace()
 	if some(x.Derive) {
+		p.dspace()
 		p.dtok(p.tp(x.DerivePos), "derive")
 		p.dspace()
 		p.rsExpr(the(x.Derive))
-	} else {
+	} else if some(x.Spec) {
+		p.dspace()
 		let spec = the(x.Spec)
 		if p.kind(spec) == syntax.KInterfaceType && syntax.InterfaceTypeOf(p.P.Tree, spec).Lbrace < 0 {
 			p.rsUnion(spec)
@@ -622,7 +623,7 @@ func rsExtern(p mut Printer, o dense.Opt[syntax.Node]) {
 	let x = syntax.ExternSpecOf(p.P.Tree, the(o))
 	p.dtok(p.tp(x.Extern), "extern")
 	p.dspace()
-	p.dtok(p.tp(x.Go), "go")
+	p.dtok(p.tp(x.Go), if syntax.ExternIsC(p.P.Tree, the(o)) { "c" } else { "go" })
 	p.dspace()
 	p.rsBasicLit(x.Target)
 	p.dspace()

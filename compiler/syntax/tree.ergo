@@ -99,12 +99,15 @@ let FactKeeps = 3
 // is the scratch stack a list is built on (push its items, then move them
 // to extra at once), and Put encodes on it too.
 type Tree {
-	ids   dense.Count[Node],
-	n     int,
-	kind  []uint8,
-	tok   []uint32,
-	a     []uint32,
-	b     []uint32,
+	ids  dense.Count[Node],
+	n    int,
+	kind []uint8,
+	tok  []uint32,
+	a    []uint32,
+	b    []uint32,
+	// flags is one byte per row, for a row's boolean beside its words:
+	// KExternSpec's c direction.
+	flags []uint8,
 	extra []uint32,
 	ne    int,
 	stack []uint32,
@@ -120,6 +123,7 @@ func NewTree(rows int, words int) Tree {
 		tok:   slices.WithCapacity[uint32](rows + 1),
 		a:     slices.WithCapacity[uint32](rows + 1),
 		b:     slices.WithCapacity[uint32](rows + 1),
+		flags: slices.WithCapacity[uint8](rows + 1),
 		extra: slices.WithCapacity[uint32](words + 1),
 		ne:    0,
 		stack: slices.WithCapacity[uint32](256),
@@ -148,11 +152,20 @@ func row(t mut Tree, kind uint8, tok uint32, a uint32, b uint32) uint32 {
 	t.tok = t.tok.Append(tok)
 	t.a = t.a.Append(a)
 	t.b = t.b.Append(b)
+	t.flags = t.flags.Append(uint8(0))
 	if i == dense.Total(t.ids) {
 		let _ = dense.Next(&t.ids)
 	}
 	t.n = i + 1
 	uint32(i)
+}
+
+// mkExternSpec is the KExternSpec row of an extern declaration whose
+// direction word is `c` when c is true and `go` otherwise.
+func mkExternSpec(t mut Tree, ext uint32, dir uint32, c bool, target uint32) uint32 {
+	let i = row(t, KExternSpec, ext, dir, target)
+	t.flags[int(i)] = if c { uint8(1) } else { uint8(0) }
+	i
 }
 
 func pushW(t mut Tree, w uint32) {
@@ -233,6 +246,7 @@ func rewind(t mut Tree, c Checkpoint) {
 	t.tok = t.tok[:c.n]
 	t.a = t.a[:c.n]
 	t.b = t.b[:c.n]
+	t.flags = t.flags[:c.n]
 	t.ne = c.ne
 	t.extra = t.extra[:c.ne]
 	t.top = c.top
@@ -272,6 +286,7 @@ func dropLast(t mut Tree) {
 	t.tok = t.tok[:i]
 	t.a = t.a[:i]
 	t.b = t.b[:i]
+	t.flags = t.flags[:i]
 	t.n = i
 }
 
