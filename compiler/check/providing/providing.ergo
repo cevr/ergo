@@ -770,7 +770,7 @@ func selfBoundsWhy(s store.Store, d typeDecl, op types.Role, m types.RoleMember,
 }
 
 // builtHeld is whether every capability of more is one a provider's build
-// site holds for it: go.Foreign, which has no provider value, or Ambient
+// site holds for it: go.Foreign or c.Foreign, which have no provider value, or Ambient
 // (README Gap 17; the Go checker's captured.add at a clause).
 func builtHeld(s store.Store, k expr.Pkg, more []dense.ID[store.TKey]) bool {
 	for x in more {
@@ -782,7 +782,7 @@ func builtHeld(s store.Store, k expr.Pkg, more []dense.ID[store.TKey]) bool {
 			return false
 		}
 		let f = k.Foreign[i]
-		if !(f.Qual == "go" && f.Name == "Foreign") && !(f.Path == "prelude" && f.Name == "Ambient") {
+		if !types.ForeignAuthority(f) && !(f.Path == "prelude" && f.Name == "Ambient") {
 			return false
 		}
 	}

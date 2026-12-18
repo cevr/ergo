@@ -38,6 +38,11 @@ func ExternValues(k expr.Pkg) []Diag {
 			out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, x) - at, Code: CodeType, Message: "an extern function is called directly; wrap it in a literal: func() { f() }"})
 		}
 	}
+	// The extern c declarations' own checks (extern_c.ergo) ride this
+	// pass, the one every driver runs over a package's externs.
+	for g in ExternCSignatures(k) {
+		out = out.Append(g)
+	}
 	out
 }
 
