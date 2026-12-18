@@ -517,7 +517,7 @@ func mutantRunExplored(
 		} else if res.Status == 0 {
 			out = out.Append(mutantExploredOutcome{Killed: false, Why: ""})
 		} else if res.Status == 1 {
-			out = out.Append(mutantExploredOutcome{Killed: false, Why: "explore " + l.Pkg + " " + l.Name + " failed with no replay line: " + mutantRefusalReason(res.Stdout + res.Stderr)})
+			out = out.Append(mutantExploredOutcome{Killed: false, Why: "explore " + l.Pkg + " " + l.Name + " failed with no replay line: " + mutantRefusalReason(res.Stdout+res.Stderr)})
 		} else {
 			out = out.Append(mutantExploredOutcome{Killed: false, Why: "explore " + l.Pkg + " " + l.Name + ": " + bound.mutantUnjudgedWhy(res.Status, res.Stderr)})
 		}

@@ -82,12 +82,12 @@ func PlanExplored(lines []ExploredLine, pkg string, name string) []ExploredLine 
 // explored test plans only its line, and one naming no line plans none;
 // a malformed line is refused with scripts/examples' text.
 law ExploredKillerRunsUnderItsSearch(mode uint8, preempt uint8) {
-	let n = 1 + int(preempt) % 3
+	let n = 1 + int(preempt)%3
 	let bound = strconv.Itoa(int(preempt))
 	let mut text = "# why the search runs\n\n"
 	let mut want = [][]string{}
 	for i in 0..n {
-		let m = exploredModes[(int(mode) + i) % 3]
+		let m = exploredModes[(int(mode)+i)%3]
 		let flag = if m == "dfs" { "--preempt" } else { "--seed" }
 		let name = "Race" + strconv.Itoa(i)
 		let pkg = if i == 1 { "cmd/app" } else { "pool" }
@@ -108,10 +108,10 @@ law ExploredKillerRunsUnderItsSearch(mode uint8, preempt uint8) {
 		}
 	}
 	let lastPkg = if n == 2 { "cmd/app" } else { "pool" }
-	let last = "Race" + strconv.Itoa(n - 1)
+	let last = "Race" + strconv.Itoa(n-1)
 	let one = PlanExplored(lines, lastPkg, last)
 	let none = PlanExplored(lines, if lastPkg == "pool" { "cmd/app" } else { "pool" }, last)
 	let bad = "pool Race0 --explore bfs --preempt " + bound
 	let (kept, refused) = ParseExplored(text + bad + "\n")
-	one.Len() == 1 && stringListsEqual(one[0].ExploredArgs(), want[n - 1]) && none.Len() == 0 && kept.Len() == n && refused.Len() == 1 && refused[0] == "explored:" + strconv.Itoa(2 * n + 3) + ": want PACKAGE NAME --explore dfs|pct|random [FLAG...], got \"" + bad + "\""
+	one.Len() == 1 && stringListsEqual(one[0].ExploredArgs(), want[n-1]) && none.Len() == 0 && kept.Len() == n && refused.Len() == 1 && refused[0] == "explored:"+strconv.Itoa(2*n+3)+": want PACKAGE NAME --explore dfs|pct|random [FLAG...], got \""+bad+"\""
 }
