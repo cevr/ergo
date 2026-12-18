@@ -1117,7 +1117,8 @@ func sometimesIndexIn(tr syntax.Tree, root dense.ID[syntax.Node], target dense.I
 // dieStmt is die x as the Go route raises it (runtime DieAt): a defect
 // whose text is "die at FILE:LINE:COL: " and x's text form, carrying x
 // itself (ergo_die_raise: the text, x's descriptor, x's address in a
-// pinned slot of this frame, and its nominal key, dieTypeKey), so a
+// pinned slot of this frame, its nominal key, dieTypeKey, and the die's
+// site "FILE:LINE:COL", the Defect's Position), so a
 // task's Defect gives it back at its exact type (DefectHas, DefectAs).
 func dieStmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], x dense.ID[syntax.Node]) fails Refused {
 	let src = syntax.SourceOf(try parsedOf(pb, fb))
@@ -1132,7 +1133,8 @@ func dieStmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], x dense.ID[syntax.No
 	emit(fb, ins(mir.ORefStore, -1, slot, v, -1))
 	let dd = descOf(fb, t)
 	let key = constStr(pb, fb, dieTypeKey(pb.tab.Types[t]))
-	emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{msg, dd, slot, key}, S: "ergo_die_raise"})
+	let at = constStr(pb, fb, "\(base):\(pos.Line):\(pos.Column)")
+	emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{msg, dd, slot, key, at}, S: "ergo_die_raise"})
 	emit(fb, ins(mir.ODefect, -1, strIndex(pb, head), -1, -1))
 }
 
@@ -2771,11 +2773,12 @@ law FromcheckDefectUnwindsClosersAndPreservesDiePayload() {
 	let rf = prog.Funcs[ri]
 	let mut raised = false
 	for x in rf.Code {
-		if x.Op == mir.OExt && x.S == "ergo_die_raise" && x.Xs.Len() == 4 {
+		if x.Op == mir.OExt && x.S == "ergo_die_raise" && x.Xs.Len() == 5 {
 			let dd = controlDefectDef(rf, x.Xs[1])
 			let key = controlDefectDef(rf, x.Xs[3])
 			let slot = controlDefectDef(rf, x.Xs[2])
-			raised = dd.Op == mir.OTypeDesc && prog.Types.Types[dd.K].Key == "m.Fault" && key.Op == mir.OStr && prog.Strs[key.A] == "m.Fault" && slot.Op == mir.OLocalRef
+			let at = controlDefectDef(rf, x.Xs[4])
+			raised = dd.Op == mir.OTypeDesc && prog.Types.Types[dd.K].Key == "m.Fault" && key.Op == mir.OStr && prog.Strs[key.A] == "m.Fault" && slot.Op == mir.OLocalRef && at.Op == mir.OStr && prog.Strs[at.A] == "p.ergo:18:2"
 		}
 	}
 	assert raised
