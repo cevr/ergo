@@ -91,6 +91,14 @@ func seqMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr
 			emit(fb, ins(mir.OSliceRepeat, d, x, cnt, -1))
 			return d
 		}
+		if name == "At" && nargs == 1 {
+			// core.At: xs.At(i) is xs[i] (std/core View).
+			let x = try lowerExpr(pb, fb, se.X, -1)
+			let i = try indexTo(pb, fb, syntax.Item(tr, ce.Args, 0))
+			let d = newLocal(fb, pb.tab.Types[fb.locals[x]].Elem)
+			emit(fb, ins(mir.OIndex, d, x, i, -1))
+			return d
+		}
 		if name == "TakeAt" && nargs == 1 {
 			let x = try lowerExpr(pb, fb, se.X, -1)
 			let idx = try exprTo(pb, fb, syntax.Item(tr, ce.Args, 0), mir.TInt)

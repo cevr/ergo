@@ -61,7 +61,7 @@ func selfOpCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExp
 	let mut k = targs.Len()
 	let tparams = typeParamCount(cd, cf)
 	for k < tparams {
-		targs = targs.Append(mir.TInt)
+		targs = targs.Append(lawTarg(pb, cf, k))
 		k = k + 1
 	}
 	let mut args = []int{try exprTo(pb, fb, se.X, pb.self)}
@@ -83,6 +83,25 @@ func selfOpCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExp
 	let d = newLocal(fb, rt)
 	try fallibleCall(pb, fb, n, mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: args}, failset, mark)
 	option.Some{Value: d}
+}
+
+// OpTargs are the type arguments a member law binds provider operation fn
+// of package pkg at: int for each type parameter, as IntTargs, and the
+// empty row for each row parameter (an operation's fails E needs R), as
+// the checker binds a row no argument names: the law's function
+// arguments fail nothing and need nothing.
+func OpTargs(pb mut Pb, pkg int, fn int) []int fails Refused {
+	let cf = (try typedAt(pb, pkg)).K.Fns[fn]
+	let mut out = []int{}
+	for i in 0..cf.Params.Len() {
+		out = out.Append(lawTarg(pb, cf, i))
+	}
+	out
+}
+
+// lawTarg is OpTargs' argument for type parameter i of f.
+func lawTarg(pb mut Pb, f expr.Fn, i int) int {
+	if i < f.Rows.Len() && f.Rows[i] { rowArg(pb, []int{}) } else { mir.TInt }
 }
 
 // paramMemberCall lowers x.name(args) where x's checked type is a type
