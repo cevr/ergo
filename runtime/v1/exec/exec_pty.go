@@ -1451,6 +1451,7 @@ func ExecHostMemCarrier(memID int, pid int, start int64, name string, out bool, 
 // write, and says whether it did: not for a run with no stream, an ended
 // or detached one, or a full buffer.
 //
+//ergo:host
 //ergo:wait none
 func ExecHostMemCarrierEmit(memID int, pid int, start int64, text string) bool {
 	execCarrierMu.Lock()

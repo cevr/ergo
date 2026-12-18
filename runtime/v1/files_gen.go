@@ -187,7 +187,7 @@ var bodyTable = []bodyRow{
 	{"ExecHostMemCarrier", bodyFact{body: Body{Params: []Param{{Type: "int"}, {Type: "int"}, {Type: "int64"}, {Type: "string"}, {Type: "bool"}, {Type: "bool"}}, Results: []string{"*Running", "int"}, Wait: "none", Package: Path + "/exec"}}},
 	{"ExecHostMemCarrierComplete", bodyFact{body: Body{Params: []Param{{Type: "int"}, {Type: "int"}, {Type: "int64"}, {Type: "int"}, {Type: "int"}}, Wait: "none", Package: Path + "/exec"}}},
 	{"ExecHostMemCarrierDetach", bodyFact{body: Body{Params: []Param{{Type: "*Running"}}, Results: []string{"string"}, Host: true, Wait: "none", Package: Path + "/exec"}}},
-	{"ExecHostMemCarrierEmit", bodyFact{body: Body{Params: []Param{{Type: "int"}, {Type: "int"}, {Type: "int64"}, {Type: "string"}}, Results: []string{"bool"}, Wait: "none", Package: Path + "/exec"}}},
+	{"ExecHostMemCarrierEmit", bodyFact{body: Body{Params: []Param{{Type: "int"}, {Type: "int"}, {Type: "int64"}, {Type: "string"}}, Results: []string{"bool"}, Host: true, Wait: "none", Package: Path + "/exec"}}},
 	{"ExecHostMemCarrierIsDetached", bodyFact{body: Body{Params: []Param{{Type: "*Running"}}, Results: []string{"bool"}, Host: true, Wait: "none", Package: Path + "/exec"}}},
 	{"ExecHostMemCarrierState", bodyFact{body: Body{Params: []Param{{Type: "int"}, {Type: "int"}, {Type: "int64"}}, Results: []string{"bool", "int", "int"}, Wait: "none", Package: Path + "/exec"}}},
 	{"ExecHostMemCarrierToken", bodyFact{body: Body{Params: []Param{{Type: "*Running"}}, Results: []string{"int"}, Host: true, Wait: "none", Package: Path + "/exec"}}},
