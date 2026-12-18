@@ -1,0 +1,5 @@
+// Named contexts bind FakeTerminal to TerminalPeer's laws.
+
+// onFakeTerminal binds TerminalPeer's laws to a fresh 80 by 24 terminal
+// per case.
+let onFakeTerminal = context { TerminalPeer: New(80, 24) }
