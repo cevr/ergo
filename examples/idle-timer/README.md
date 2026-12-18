@@ -60,7 +60,7 @@ The program is a module of packages (`ergo.mod`: `module idletimer`), in the Go 
     - `AdminNeedsFiveQuickTaps`
 
   The contract `display.Policies` has two member laws, `EveryPolicyChecks` and `UnlistedIsNoSuchDisplay`. The survey's `StaleTimerNeverSteps` is a rule of the runner, not of this machine: std `machines` holds it (V5, `TestMachineRunAgreesWithFold`), and no edit of this program can break it. `LiveEqualsFold` waits for the live runner (MU3).
-- **Tests.** The laws are the tests. The law `DisplayRun` holds the admin screen's timeout; the recorded cases `cases/lobby` and `cases/library` are timed runs of the machine. `ergo test` runs the two `Policies` laws in `memory` against `Fixed`, and again under `Tables`, the named context `memory/tests.ergo` binds (laws under a context, L5).
+- **Tests.** The laws are the tests. The law `DisplayRun` holds the admin screen's timeout; the recorded cases `cases/lobby` and `cases/library` are timed runs of the machine. `ergo test` runs the two `Policies` laws in `memory` against `Fixed`, and again under `tables`, the named context `memory/tests.ergo` binds (laws under a context, L5).
 
 ## Limits found
 
