@@ -342,6 +342,21 @@ func mountForPathOf(r hostReads, path string) Mount fails Unavailable | NotFound
 	}
 }
 
+// onFixtureHost is the context the laws of System and Volumes run Host
+// under: a Host over liveFixtureReads' fixed answers. TestAmbient grants
+// the case's folder, not /proc, statfs or the machine's mount table
+// (rows.md, Test's ambient 5), so the host a law case binds answers from
+// the fixed reads; needing TestAmbient keeps the context a test's alone
+// (Test's ambient 3), so no program holds a Host that reads no machine.
+let onFixtureHost = context needs TestAmbient {
+	System, Volumes: fixtureHost(),
+}
+
+// fixtureHost is the Host onFixtureHost binds, over liveFixtureReads.
+func fixtureHost() Host needs TestAmbient {
+	Host{live: hostOnly, reads: liveFixtureReads()}
+}
+
 // liveFixtureReads is fixed /proc, statfs, getwd and getfsstat answers,
 // so the package's law runs over live.ergo's computations without the host.
 func liveFixtureReads() hostReads {
