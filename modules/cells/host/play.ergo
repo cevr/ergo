@@ -14,10 +14,12 @@ import utf8
 func Find[S, E, D, F](h mut Host[S, E, D, F], label string) option.Option[ui.Id[E]] { findIn(h, h.root, label) }
 
 func findIn[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E], label string) option.Option[ui.Id[E]] {
-	for k in kidsOf(h, id) {
+	let nkids = hostKidCount(h, id)
+	for i in 0..nkids {
+		let k = hostKidAt(h, id, i)
 		match h.nodes.Get(k) {
-		case option.Some[held[E]] as n:
-			if labelOf(n.Value.node) == (option.Some{Value: label}) {
+		case option.Some[ui.Node[E]] as n:
+			if labelOf(n.Value) == (option.Some{Value: label}) {
 				return option.Some{Value: k}
 			}
 		case option.None:
@@ -34,7 +36,7 @@ func findIn[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E], label string) optio
 // CellOf is where a tap on id lands: the cell its name begins in, or else
 // the first visible cell of its box; None when no cell of it shows.
 func CellOf[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]) option.Option[(int, int)] {
-	match h.drawn.Get(id) {
+	match hostDrawnGet(h, id) {
 	case option.Some[drawnAt] as d:
 		if d.Value.nameC >= 0 {
 			return option.Some{Value: (d.Value.nameC, d.Value.nameR)}
@@ -114,8 +116,11 @@ func Play[E comparable, S, D, F](h mut Host[S, E, D, F], script []ui.Act) fails 
 		case ui.ScrollOn as x:
 			let id = try found(h, x.Label)
 			h.scrolled[id] = cellOf(float32(float64(x.Offset)), CellH)
-			redraw(h)
+			let before = h.patches
 			try report(h)
+			if h.patches == before {
+				redraw(h)
+			}
 		case ui.SettleAll:
 			try Settle(h)
 		case ui.AdvanceBy:
@@ -140,32 +145,38 @@ func Play[E comparable, S, D, F](h mut Host[S, E, D, F], script []ui.Act) fails 
 // found is the one node whose label is label: a match inside a match is
 // the same target, as ui.TestHost counts them.
 func found[S, E, D, F](h mut Host[S, E, D, F], label string) ui.Id[E] fails ui.NoNode | ui.Ambiguous {
-	let ids = labelledIn(h, h.root, label, []ui.Id[E]{})
-	if ids.Len() == 0 {
+	let mut hit = playHit[E]{count: 0, first: h.root}
+	playLabelledIn(h, h.root, label, &hit)
+	if hit.count == 0 {
 		return ui.NoNode{Label: label}
 	}
-	if ids.Len() > 1 {
-		return ui.Ambiguous{At: "label \"\(label)\"", Count: ids.Len()}
+	if hit.count > 1 {
+		return ui.Ambiguous{At: "label \"\(label)\"", Count: hit.count}
 	}
-	ids[0]
+	hit.first
 }
 
-// labelledIn is acc and the nodes under id whose label is label, in tree
-// order, none searched below a match.
-func labelledIn[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E], label string, acc own []ui.Id[E]) []ui.Id[E] {
-	let mut out = acc
-	for k in kidsOf(h, id) {
+type playHit[E] { count int, first ui.Id[E] }
+
+// playLabelledIn counts the nodes under id whose label is label, in tree
+// order, none searched below a match, keeping the first.
+func playLabelledIn[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E], label string, hit mut playHit[E]) {
+	let nkids = hostKidCount(h, id)
+	for i in 0..nkids {
+		let k = hostKidAt(h, id, i)
 		match h.nodes.Get(k) {
-		case option.Some[held[E]] as n:
-			if labelOf(n.Value.node) == (option.Some{Value: label}) {
-				out = out.Append(k)
+		case option.Some[ui.Node[E]] as n:
+			if labelOf(n.Value) == (option.Some{Value: label}) {
+				if hit.count == 0 {
+					hit.first = k
+				}
+				hit.count = hit.count + 1
 				continue
 			}
 		case option.None:
 		}
-		out = labelledIn[S, E, D, F](h, k, label, out)
+		playLabelledIn[S, E, D, F](h, k, label, hit)
 	}
-	out
 }
 
 // located is the one node of the host's tree loc finds.

@@ -396,6 +396,28 @@
       "killers": [
         "modules/cells/host:law:InputCaretEditsAtCaret"
       ]
+    },
+    {
+      "name": "cells-host-reallocates-back-grid",
+      "origin": "wf10 CELLS-HOST-STEADY-FRAME-ALLOCATES-ONLY-ITS-OUTPUT",
+      "file": "modules/cells/host/host.ergo",
+      "from": "\tif h.back.Cols != h.cols || h.back.Rows != h.rows {\n\t\th.back = grid.New(h.cols, h.rows)\n\t}\n",
+      "to": "\th.back = grid.New(h.cols, h.rows)\n",
+      "rule": "SteadyFrameAllocatesOnlyItsOutput: draw reuses the kept back grid when the size is unchanged instead of reallocating grid.New on every frame.",
+      "killers": [
+        "modules/cells/host:law:hostAllocs.SteadyFrameAllocatesOnlyItsOutput"
+      ]
+    },
+    {
+      "name": "cells-host-scroll-draws-twice",
+      "origin": "wf10 CELLS-HOST-STEADY-FRAME-ALLOCATES-ONLY-ITS-OUTPUT",
+      "file": "modules/cells/host/play.ergo",
+      "from": "\t\t\tlet before = h.patches\n\t\t\ttry report(h)\n\t\t\tif h.patches == before {\n\t\t\t\tredraw(h)\n\t\t\t}\n",
+      "to": "\t\t\tredraw(h)\n\t\t\ttry report(h)\n",
+      "rule": "SteadyFrameAllocatesOnlyItsOutput: ScrollOn reports the new viewport first and redraws only when report emitted no patch, avoiding two draws per scroll.",
+      "killers": [
+        "modules/cells/host:law:hostAllocs.SteadyFrameAllocatesOnlyItsOutput"
+      ]
     }
   ]
 }

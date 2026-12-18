@@ -319,8 +319,8 @@ func focusedInput[S, E, D, F](h mut Host[S, E, D, F]) option.Option[ui.Id[E]] {
 	match h.focus {
 	case option.Some[ui.Id[E]] as f:
 		match h.nodes.Get(f.Value) {
-		case option.Some[held[E]] as n:
-			match n.Value.node {
+		case option.Some[ui.Node[E]] as n:
+			match n.Value {
 			case ui.InputNode:
 				option.Some{Value: f.Value}
 			case _:
@@ -337,8 +337,8 @@ func focusedInput[S, E, D, F](h mut Host[S, E, D, F]) option.Option[ui.Id[E]] {
 // valueOf is the text of the Input id.
 func valueOf[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]) string {
 	match h.nodes.Get(id) {
-	case option.Some[held[E]] as n:
-		match n.Value.node {
+	case option.Some[ui.Node[E]] as n:
+		match n.Value {
 		case ui.InputNode as x:
 			x.Value
 		case _:
@@ -352,8 +352,8 @@ func valueOf[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]) string {
 // linesOf is how many lines the Input id shows.
 func linesOf[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]) int {
 	match h.nodes.Get(id) {
-	case option.Some[held[E]] as n:
-		match n.Value.node {
+	case option.Some[ui.Node[E]] as n:
+		match n.Value {
 		case ui.InputNode as x:
 			x.Lines
 		case _:
@@ -367,8 +367,8 @@ func linesOf[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]) int {
 // inputNodeOf is id's node, None when the tree has no id.
 func inputNodeOf[E comparable, S, D, F](h mut Host[S, E, D, F], id ui.Id[E]) option.Option[ui.Node[E]] {
 	match h.nodes.Get(id) {
-	case option.Some[held[E]] as n:
-		option.Some{Value: n.Value.node}
+	case option.Some[ui.Node[E]] as n:
+		option.Some{Value: n.Value}
 	case option.None:
 		option.None
 	}
@@ -548,8 +548,8 @@ func inputCurrent[E comparable, S, D, F](h mut Host[S, E, D, F], id ui.Id[E]) ui
 		let mut caret = val.Len()
 		let mut anchor = val.Len()
 		match h.nodes.Get(id) {
-		case option.Some[held[E]] as n:
-			match n.Value.node {
+		case option.Some[ui.Node[E]] as n:
+			match n.Value {
 			case ui.InputNode as x:
 				caret = x.Caret
 				anchor = x.Anchor
@@ -567,8 +567,8 @@ func inputCurrent[E comparable, S, D, F](h mut Host[S, E, D, F], id ui.Id[E]) ui
 // text replaces the buffer's text keeping the caret's cell.
 func inputSyncSet[E comparable, S, D, F](h mut Host[S, E, D, F], id ui.Id[E]) {
 	match h.nodes.Get(id) {
-	case option.Some[held[E]] as n:
-		match n.Value.node {
+	case option.Some[ui.Node[E]] as n:
+		match n.Value {
 		case ui.InputNode as x:
 			match h.editing.Get(id) {
 			case option.Some[ui.Editing] as stored:
@@ -602,8 +602,8 @@ func inputApplyKey[E comparable, S, D, F](h mut Host[S, E, D, F], id ui.Id[E], o
 // Tab that reaches a field does.
 func inputCaretEnd[E comparable, S, D, F](h mut Host[S, E, D, F], id ui.Id[E]) {
 	match h.nodes.Get(id) {
-	case option.Some[held[E]] as n:
-		match n.Value.node {
+	case option.Some[ui.Node[E]] as n:
+		match n.Value {
 		case ui.InputNode as x:
 			let end = x.Value.Len()
 			h.editing[id] = inputClamp(ui.Editing{Text: x.Value, Caret: end, Anchor: end})
@@ -635,8 +635,8 @@ func inputLineBounds(s string, want int) (int, int) {
 // inputSetCaretAt puts the Input id's caret at the click cell c, r.
 func inputSetCaretAt[E comparable, S, D, F](h mut Host[S, E, D, F], id ui.Id[E], c int, r int) {
 	match h.nodes.Get(id) {
-	case option.Some[held[E]] as n:
-		match n.Value.node {
+	case option.Some[ui.Node[E]] as n:
+		match n.Value {
 		case ui.InputNode as x:
 			let spot = match spotOf(h, id) {
 			case option.Some[spot[E]] as s:
@@ -711,10 +711,11 @@ func returnsInsertLines(lines int, returns []bool) bool needs time.Scheduler {
 			want = want + "\n"
 		}
 	}
-	for s in h.spots {
+	for i in 0..h.nspots {
+		let s = h.spots[i]
 		match s.node {
 		case ui.InputNode:
-			match h.drawn.Get(s.id) {
+			match hostDrawnGet(&h, s.id) {
 			case option.Some[drawnAt] as d:
 				if d.Value.at.H != lines {
 					return false
@@ -812,7 +813,8 @@ func inputEditsAtCaret(seed int) bool needs time.Scheduler {
 // into view and draws again.
 func moveFocus[E comparable, S, D, F](h mut Host[S, E, D, F], back bool) {
 	let mut order = []ui.Id[E]{}
-	for s in h.spots {
+	for i in 0..h.nspots {
+		let s = h.spots[i]
 		if focusable(s.node) && !inputDisabled(h, s.id) {
 			order = order.Append(s.id)
 		}
@@ -877,14 +879,12 @@ func Tap[E comparable, S, D, F](h mut Host[S, E, D, F], c int, r int) fails acto
 // inputParentOf is id's parent in the host's tree, the root when it has
 // none.
 func inputParentOf[E comparable, S, D, F](h mut Host[S, E, D, F], id ui.Id[E]) ui.Id[E] {
-	for p, n in h.nodes {
-		for k in n.kids {
-			if k == id {
-				return p
-			}
-		}
+	match hostParentOf(h, id) {
+	case option.Some[ui.Id[E]] as p:
+		p.Value
+	case option.None:
+		h.root
 	}
-	h.root
 }
 
 // inputTakesInput is whether n takes the mouse: an Area, or a focusable
@@ -1082,7 +1082,8 @@ func inputHitForWheel[E comparable, S, D, F](h mut Host[S, E, D, F], c int, r in
 		option.Some{Value: id.Value}
 	case option.None:
 		let mut out option.Option[ui.Id[E]] = option.None
-		for s in h.spots {
+		for i in 0..h.nspots {
+			let s = h.spots[i]
 			if holds(Span(s.box), c, r) && holds(s.clip, c, r) {
 				out = option.Some{Value: s.id}
 			}
@@ -1160,8 +1161,11 @@ func inputWheelAt[E comparable, S, D, F](h mut Host[S, E, D, F], c int, r int, u
 	match list {
 	case option.Some[ui.Id[E]] as l:
 		if inputScrollList(h, l.Value, dy) {
-			redraw(h)
+			let before = h.patches
 			try report(h)
+			if h.patches == before {
+				redraw(h)
+			}
 		}
 	case option.None:
 	}
@@ -1345,7 +1349,8 @@ func zoneAt[S, E, D, F](h mut Host[S, E, D, F], area spot[E], c int, r int) opti
 // holds, with that box in the Area's box.
 func topZone[S, E, D, F](h mut Host[S, E, D, F], area spot[E], hit func(b layout.Box) bool) option.Option[ui.ZoneBox[E]] {
 	let mut over option.Option[ui.ZoneBox[E]] = option.None
-	for z in h.spots {
+	for i in 0..h.nspots {
+		let z = h.spots[i]
 		match z.node {
 		case ui.ZoneNode:
 			let b = z.box
@@ -1363,11 +1368,12 @@ func points(v float32) ui.Length { ui.Length(float64(v)) }
 // reveal scrolls each Scroll that holds id, outermost first, by whole
 // rows until id's first row shows in it.
 func reveal[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]) {
-	for sc in h.spots {
+	for i in 0..h.nspots {
+		let sc = h.spots[i]
 		match sc.node {
 		case ui.ScrollNode, ui.RowsNode:
 			if sc.id != id && under(h, sc.id, id) {
-				match h.drawn.Get(id) {
+				match hostDrawnGet(h, id) {
 				case option.Some[drawnAt] as d:
 					let box = Span(sc.box)
 					let top = d.Value.at.R
@@ -1404,7 +1410,9 @@ func reveal[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]) {
 
 // under is whether id is below top in the host's tree.
 func under[S, E, D, F](h mut Host[S, E, D, F], top ui.Id[E], id ui.Id[E]) bool {
-	for k in kidsOf(h, top) {
+	let nkids = hostKidCount(h, top)
+	for i in 0..nkids {
+		let k = hostKidAt(h, top, i)
 		if k == id || under[S, E, D, F](h, k, id) {
 			return true
 		}
