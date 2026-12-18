@@ -24,6 +24,18 @@
       "killers": [
         "std/maps:law:EntriesAreSorted"
       ]
+    },
+    {
+      "name": "maps-getor-ignores-some",
+      "origin": "STD-MAPS-LAWS-HOLD-COLLIDING-AND-NORMAL-FORM-HASHING r1",
+      "file": "std/maps/maps.ergo",
+      "decl": "GetOr",
+      "from": "\tcase option.Some[V] as v:\n\t\tv.Value",
+      "to": "\tcase option.Some[V]:\n\t\tdef",
+      "rule": "GetOr is Some's value; the fallback is for None alone.",
+      "killers": [
+        "std/maps:law:GetOrDefaults"
+      ]
     }
   ]
 }

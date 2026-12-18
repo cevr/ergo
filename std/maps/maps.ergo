@@ -18,8 +18,6 @@ type Hashing[K comparable] {}
 type Structural[K comparable] {}
 
 // Hash returns a uint64 hash of k such that a == b implies Hash(a) == Hash(b).
-//
-// ergo:builtin hash
 func Hash[K comparable](k K) uint64 { hash(k) }
 
 // Clone is a new Map with the keys and values of m: Go's maps.Clone. A
@@ -38,6 +36,243 @@ law UsingCustomEqAndHashFindsKey(a string, v int) {
 	let mut m = Using[string, int, Structural[string]](Structural[string])
 	m = m.Put(a, v)
 	m.Get(a) == option.Some[int]{Value: v} && m.Get(a+"x") != option.Some[int]{Value: v} && m.Len() == 1
+}
+
+// mapsAsciiLower folds the ASCII bytes A to Z to a to z and leaves every
+// other byte as it is.
+func mapsAsciiLower(s string) string {
+	let mut upper = false
+	for i in 0..s.Len() {
+		let c = s[i]
+		if c >= 'A' && c <= 'Z' {
+			upper = true
+		}
+	}
+	if !upper {
+		return s
+	}
+	let mut b = MakeSlice[byte](s.Len())
+	for i in 0..s.Len() {
+		let c = s[i]
+		b = b.Append(if c >= 'A' && c <= 'Z' { c + byte(32) } else { c })
+	}
+	b.Text()
+}
+
+// mapsCaseOpen is the open-addressing provider for testing collisions: keys
+// fold ASCII case and every key hashes into one of two buckets, its length's
+// parity.
+type mapsCaseOpen {} implements Hashing[string]
+
+// Hash is k's length parity in two colliding buckets, spaced by bit 3 so a
+// table growing from 8 to 16 slots changes the home of an odd-length key.
+func Hash(_ mapsCaseOpen, k string) uint64 {
+	let parity = uint64(k.Len() & 1)
+	parity | (parity << 3)
+}
+
+// Equal folds ASCII case.
+func Equal(_ mapsCaseOpen, a string, b string) bool { mapsAsciiLower(a) == mapsAsciiLower(b) }
+
+// NormalForm is false: entries live in the open-addressed slots.
+func NormalForm(_ mapsCaseOpen) bool { false }
+
+// NormalKey is k.
+func NormalKey(_ mapsCaseOpen, k string) string { k }
+
+// mapsCaseNorm is the normalized provider for testing the normal-form path:
+// keys fold ASCII case and are stored under their lower-case form.
+type mapsCaseNorm {} implements Hashing[string]
+
+// Hash is the hash of k's lower-case form.
+func Hash(_ mapsCaseNorm, k string) uint64 { hash(mapsAsciiLower(k)) }
+
+// Equal folds ASCII case.
+func Equal(_ mapsCaseNorm, a string, b string) bool { mapsAsciiLower(a) == mapsAsciiLower(b) }
+
+// NormalForm is true: entries live in the map keyed by NormalKey.
+func NormalForm(_ mapsCaseNorm) bool { true }
+
+// NormalKey is k lower-cased in ASCII.
+func NormalKey(_ mapsCaseNorm, k string) string { mapsAsciiLower(k) }
+
+// mapsModelHas reports whether the association-list model holds k under by's
+// Equal.
+func mapsModelHas[H Hashing[string]](by H, model [](string, int), k string) bool {
+	for pair in model {
+		let (key, _) = pair
+		if by.Equal(key, k) {
+			return true
+		}
+	}
+	false
+}
+
+// mapsModelPut is model with k set to v, keeping an existing key's first
+// spelling.
+func mapsModelPut[H Hashing[string]](by H, model [](string, int), k string, v int) [](string, int) {
+	let mut out = [](string, int){}
+	let mut found = false
+	for pair in model {
+		let (key, val) = pair
+		if by.Equal(key, k) {
+			out = out.Append((key, v))
+			found = true
+		} else {
+			out = out.Append((key, val))
+		}
+	}
+	if !found {
+		out = out.Append((k, v))
+	}
+	out
+}
+
+// mapsModelDelete is model without the key k under by's Equal.
+func mapsModelDelete[H Hashing[string]](by H, model [](string, int), k string) [](string, int) {
+	let mut out = [](string, int){}
+	for pair in model {
+		let (key, val) = pair
+		if !by.Equal(key, k) {
+			out = out.Append((key, val))
+		}
+	}
+	out
+}
+
+// mapsAgreesWithModel: m has exactly the model's entries, finds each by its
+// stored spelling and its lower-case spelling, misses an absent key, and
+// yields each first-put spelling once.
+func mapsAgreesWithModel[H Hashing[string]](m Map[string, int, H], model [](string, int)) bool {
+	if m.Len() != model.Len() {
+		return false
+	}
+	match m.Get("") {
+	case option.Some[int]:
+		return false
+	case option.None:
+	}
+	for pair in model {
+		let (key, val) = pair
+		let exact = match m.Get(key) {
+		case option.Some[int] as got:
+			got.Value == val
+		case option.None:
+			false
+		}
+		if !exact {
+			return false
+		}
+		let folded = match m.Get(mapsAsciiLower(key)) {
+		case option.Some[int] as got:
+			got.Value == val
+		case option.None:
+			false
+		}
+		if !folded {
+			return false
+		}
+	}
+	let mut got = []string{}
+	for k, _ in m.Stored() {
+		got = got.Append(k)
+	}
+	if got.Len() != model.Len() {
+		return false
+	}
+	for pair in model {
+		let (key, _) = pair
+		let mut count = 0
+		for k in got {
+			if k == key {
+				count = count + 1
+			}
+		}
+		if count != 1 {
+			return false
+		}
+	}
+	true
+}
+
+// mapsCustomHashingAgreesWithModel runs Put, Get, Delete, Keys and == on a
+// Map with provider by against the association-list model: more than eight
+// keys grow the table, alternate-case spellings find keys, Deletes remove
+// across probe chains, Keys keeps first-put spellings, and two Maps with
+// differently spelled equal keys compare equal.
+func mapsCustomHashingAgreesWithModel[H Hashing[string]](by H, a string, b string, v int) bool {
+	let mut m = Using[string, int, H](by)
+	let mut model = [](string, int){}
+	let prefixesA = []string{"K0", "K1", "K2", "K3", "K4", "K5", "K6", "K7"}
+	let prefixesB = []string{"X0"}
+	let mut keys = []string{}
+	for pre in prefixesA {
+		keys = keys.Append(pre + a)
+	}
+	for pre in prefixesB {
+		keys = keys.Append(pre + b)
+	}
+	let mut i = 0
+	for k in keys {
+		let val = v + i*13
+		m = m.Put(k, val)
+		model = mapsModelPut(by, model, k, val)
+		i = i + 1
+	}
+	if !mapsAgreesWithModel(m, model) {
+		return false
+	}
+	let key0 = keys[0]
+	let alt0 = mapsAsciiLower(key0)
+	let val0 = v + 1
+	m = m.Put(alt0, val0)
+	model = mapsModelPut(by, model, alt0, val0)
+	if !mapsAgreesWithModel(m, model) {
+		return false
+	}
+	for idx in []int{2, 6} {
+		let dk = keys[idx]
+		m = m.Delete(mapsAsciiLower(dk))
+		model = mapsModelDelete(by, model, dk)
+		let gone = match m.Get(dk) {
+		case option.Some[int]:
+			false
+		case option.None:
+			true
+		}
+		if !gone {
+			return false
+		}
+	}
+	if !mapsAgreesWithModel(m, model) {
+		return false
+	}
+	let mut o = Using[string, int, H](by)
+	for pair in model {
+		let (key, val) = pair
+		o = o.Put(mapsAsciiLower(key), val)
+	}
+	if !m.Equal(o) {
+		return false
+	}
+	let mut sameMap = Using[string, int, H](by)
+	for pair in model {
+		let (key, val) = pair
+		sameMap = sameMap.Put(key, val)
+	}
+	if !m.Equal(sameMap) {
+		return false
+	}
+	!mapsModelHas(by, model, keys[2])
+}
+
+// UsingCustomHashingAgreesWithModel: Using names its custom provider, and a
+// Map under both a colliding open-addressing provider and a normal-form
+// provider agrees with a slice-of-pairs model under the provider's Equal
+// through growth, alternate-case Get, Delete and Keys, and == compares Maps
+// by H's Equal.
+law UsingCustomHashingAgreesWithModel(a string, b string, v int) {
+	mapsCustomHashingAgreesWithModel(mapsCaseOpen, a, b, v) && mapsCustomHashingAgreesWithModel(mapsCaseNorm, a, b, v)
 }
 
 // GetOr is the value of k in m, or def when m has no key k: Effect's
