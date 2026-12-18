@@ -1,0 +1,2 @@
+sh /home/exedev/Developer/personal/ergo/tmp/orchestrate/wf10/units/CHECK-STD-FOLDER-CHECK-KEEPS-THE-BUILTIN-DIRECTIVES-OF-STD-PACKAGES/done.cmd; echo DONE-RC $?
+(cd compiler && ../bin/ergo build -o ../bin/ergo-self ./cmd/ergo) && cd std && for p in maps embed codec cmp; do ../bin/ergo check ./$p >/tmp/o 2>&1; echo "go-check $p $?: $(grep -m1 S108 /tmp/o)"; ../bin/ergo-self check ./$p >/tmp/o 2>&1; echo "self-check $p $?: $(grep -m2 S108 /tmp/o)"; done

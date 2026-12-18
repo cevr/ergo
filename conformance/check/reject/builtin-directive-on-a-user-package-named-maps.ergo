@@ -1,0 +1,5 @@
+// A user module's package named maps does not take std's builtin
+// directive: the closed list names std's maps, not a last path element.
+
+// ergo:builtin hash
+func Hash[K comparable](k K) uint64 { 0 } // want S108

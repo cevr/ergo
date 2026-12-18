@@ -841,6 +841,9 @@ func addExplicitFileGroups(store mut PkgStore, paths []string) fails ParseError 
 	}
 }
 
+// stdModule is the module path std/ergo.mod names.
+let stdModule = "github.com/cevr/ergo/std"
+
 func canonicalPkgPath(store PkgStore, dir string, modID uint32) string {
 	let cleanDir = filepath.Clean(dir)
 	if modID != NoIndex() {
@@ -853,6 +856,11 @@ func canonicalPkgPath(store PkgStore, dir string, modID uint32) string {
 			}
 			if rel == "." {
 				return modName
+			}
+			// A folder of the std module is the std package of its import
+			// path ("maps", "ui/kit"), however it is reached: one identity.
+			if modName == stdModule {
+				return rel
 			}
 			return modName + "/" + rel
 		}
@@ -900,6 +908,42 @@ law AdmitFolderExcludesReserved(name string) {
 		return !ok
 	}
 	true
+}
+
+// A folder of the std module is the std package of its import path, one
+// identity however it is reached (checked as a folder or imported); a
+// user module's folder of the same name keeps its module's path.
+test StdModuleFoldersAreTheirStdPackages {
+	let mem = fstest.NewMemory()
+	let writes = []string{"/std/ergo.mod", "/std/maps/maps.ergo", "/std/ui/kit/kit.ergo", "/ws/ergo.mod", "/ws/maps/maps.ergo"}
+	let bodies = []string{"module github.com/cevr/ergo/std\n", "func M() int { 1 }\n", "func K() int { 2 }\n", "module example.com/ws\n", "func U() int { 3 }\n"}
+	for i in 0..writes.Len() {
+		mem.MkdirAll(filepath.Dir(writes[i])) catch {
+		case fs.Denied, fs.Failed:
+			assert false
+		}
+		mem.WriteFile(writes[i], bodies[i]) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			assert false
+		}
+	}
+	let std = with context { fs.Files: mem } {
+		Discover("/std", []string{"./..."}) catch {
+		case DiscoverError, ParseError, fs.NotFound, fs.Denied, fs.Failed:
+			NewPkgStore("/std", "/std")
+		}
+	}
+	assert FindPackageByPath(std, "maps") != option.None
+	assert FindPackageByPath(std, "ui/kit") != option.None
+	assert FindPackageByPath(std, "github.com/cevr/ergo/std/maps") == option.None
+	let user = with context { fs.Files: mem } {
+		Discover("/ws", []string{"./..."}) catch {
+		case DiscoverError, ParseError, fs.NotFound, fs.Denied, fs.Failed:
+			NewPkgStore("/ws", "/ws")
+		}
+	}
+	assert FindPackageByPath(user, "example.com/ws/maps") != option.None
+	assert FindPackageByPath(user, "maps") == option.None
 }
 
 test DiscoverRecursiveAndSkips {
