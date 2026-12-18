@@ -257,6 +257,44 @@ func MutantExecCommand(exe string, scratchModuleDir string, pkgArg string, filte
 	exec.New(program, []string{"test", "--fresh", "-k", filterPat, pkgArg}).WithDir(scratchModuleDir)
 }
 
+// mutantExecCommandFor is MutantExecCommand for the module staged at
+// scratchModuleDir: when that module is std itself, the run reads std there
+// (--std), as the test command on the real tree reads std where the package
+// lies, so the mutated package is the std every package imports and the
+// nb2 runner names it as std (otherwise std is found above the scratch, the
+// unmutated one, and the runner refuses "package <name> is not loaded").
+func mutantExecCommandFor(exe string, scratchModuleDir string, pkgArg string, filterPat string) exec.Command needs fs.Files {
+	if !stdroot.IsStd(scratchModuleDir) {
+		return MutantExecCommand(exe, scratchModuleDir, pkgArg, filterPat)
+	}
+	let program = if exe == "" { "ergo" } else { exe }
+	exec.New(program, []string{"test", "--fresh", "--std", scratchModuleDir, "-k", filterPat, pkgArg}).WithDir(scratchModuleDir)
+}
+
+// MutantExecCommandReadsAStagedStdAsStd: a staged module whose ergo.mod
+// names std runs its killer with --std naming the scratch module; any
+// other module runs MutantExecCommand's command unchanged.
+law MutantExecCommandReadsAStagedStdAsStd(isStd bool) {
+	let mem = fstest.NewMemory()
+	let scratch = MutantScratchModuleDir("/ws", "std")
+	mem.MkdirAll(scratch) catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	let modLine = if isStd { "module " + stdroot.Module + "\n" } else { "module example.com/m\n" }
+	mem.WriteFile(scratch+"/ergo.mod", modLine) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let cmd = with context { fs.Files: mem } { mutantExecCommandFor("ergo", scratch, "./tasks", "^L$") }
+	let plain = MutantExecCommand("ergo", scratch, "./tasks", "^L$")
+	if !isStd {
+		return exec.Key(cmd) == exec.Key(plain)
+	}
+	let want = exec.New("ergo", []string{"test", "--fresh", "--std", scratch, "-k", "^L$", "./tasks"}).WithDir(scratch)
+	exec.Key(cmd) == exec.Key(want)
+}
+
 let mutantKillerErgoTest = uint8(1)
 let mutantKillerErgoLaw = uint8(2)
 let mutantKillerExamplesProgram = uint8(3)
@@ -1609,7 +1647,7 @@ func evaluateOneMutation(
 				Attempts:      attempts,
 			}
 		}
-		let cmd = bound.Wrap(MutantExecCommand(exe, scratchModuleDir, pkgArg, filterPat))
+		let cmd = bound.Wrap(mutantExecCommandFor(exe, scratchModuleDir, pkgArg, filterPat))
 		let runRes = exec.Runner.Run(cmd) catch {
 		case exec.NotFound:
 			restoreMutantScratchFile(scratchFile, origSrc)
@@ -1727,7 +1765,9 @@ func restoreMutantScratchFile(scratchFile string, origSrc string) needs fs.Write
 }
 
 // stageMutantModuleScratch copies the module at moduleRoot into
-// scratchModuleDir once per run: ergo.mod and ergo.laws when present and
+// scratchModuleDir once per run: ergo.mod and ergo.laws (and std's
+// native.externs and native.laws, which a run reading the staged std as std
+// lowers its host calls with) when present and
 // every package .ergo file at its module-relative path, skipping hidden
 // folders, testdata and folders holding their own module.
 func stageMutantModuleScratch(scratchModuleDir string, moduleRoot string) fails mutantsFail needs fs.Files | fs.Writes {
@@ -1735,7 +1775,7 @@ func stageMutantModuleScratch(scratchModuleDir string, moduleRoot string) fails 
 	case fs.Denied | fs.Failed:
 		return mutantsFail{Code: 2, Message: scratchModuleDir + ": cannot create scratch directory"}
 	}
-	for name in []string{"ergo.mod", "ergo.laws"} {
+	for name in []string{"ergo.mod", "ergo.laws", "native.externs", "native.laws"} {
 		let srcPath = filepath.Join([]string{moduleRoot, name})
 		let txt = fs.Files.ReadFile(srcPath) catch {
 		case fs.NotFound | fs.Denied | fs.Failed:
