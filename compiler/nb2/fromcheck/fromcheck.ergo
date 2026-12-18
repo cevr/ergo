@@ -478,18 +478,19 @@ func Package(pb mut Pb, at int) Counts fails Refused {
 
 // funcRef is the index of the function fn of package pkg instantiated at
 // targs, keyed by its type arguments' layouts (so two newtypes of one
-// layout share an instance), queued to lower when new.
+// layout share an instance) except where sigExact keeps a type
+// argument's identity, queued to lower when new.
 func funcRef(pb mut Pb, pkg int, fn int, targs []int) int fails Refused {
-	let rows = try sigRows(pb, pkg, fn, targs.Len())
+	let exact = try sigExact(pb, pkg, fn, targs.Len())
 	let sig = try callsInstanceSigKey(pb, pkg, fn, targs)
-	let key = instanceKey(pb.tab, pb.paths[pkg], fn, targs, rows, sig)
+	let key = instanceKey(pb.tab, pb.paths[pkg], fn, targs, exact, sig)
 	match pb.byKey.Get(key) {
 	case option.Some as i:
 		return i.Value
 	case option.None:
 	}
 	let at = pb.funcs.Len()
-	// touched for NB2-SPIKE: instanceKey keys by layout exactly when there are type arguments; its body reads its signature up to layout.
+	// touched for NB2-SPIKE: an instance with type arguments is keyed by layout (but for sigExact's parameters); its body reads its signature up to layout.
 	pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, 0, []int{}, mir.TUnit, []int{}, []mir.Ins{}, 0), ByLayout: targs.Len() > 0, MutArgs: try sigMuts(pb, pkg, fn)})
 	pb.keys = pb.keys.Append(key)
 	pb.byKey = pb.byKey.Put(key, at)
@@ -499,10 +500,14 @@ func funcRef(pb mut Pb, pkg int, fn int, targs []int) int fails Refused {
 	at
 }
 
-// sigRows marks which of fn's first n type parameters are fails/needs row
-// parameters (rowParam), so instanceKey keeps their exact type identity
-// rather than collapsing distinct empty or same-layout failures by layout.
-func sigRows(pb mut Pb, pkg int, fn int, n int) []bool fails Refused {
+// sigExact marks which of fn's first n type parameters instanceKey keys
+// by their type argument's identity rather than its layout, read from the
+// declaration alone: a fails/needs row parameter (rowParam), so distinct
+// empty or same-layout failures do not collapse, and a parameter whose
+// constraint has methods (methodParam), so a body calling e.M() on it
+// calls the M of its own type argument (paramMemberCall reads the
+// instance's subst), never the one of a layout-equal type lowered first.
+func sigExact(pb mut Pb, pkg int, fn int, n int) []bool fails Refused {
 	let mut out = []bool{}
 	for _ in 0..n {
 		out = out.Append(false)
@@ -520,10 +525,90 @@ func sigRows(pb mut Pb, pkg int, fn int, n int) []bool fails Refused {
 	if ops.Len() < 3 {
 		return out
 	}
+	let methods = methodParams(d, f, n)
 	for i in 0..n {
-		out[i] = rowParam(s, ops, i)
+		out[i] = rowParam(s, ops, i) || methods[i]
 	}
 	out
+}
+
+// methodParams marks which of f's first n type parameters have a
+// constraint with methods: a constraint that names an operation type (one
+// of the package's own with members, or any other package's), not none,
+// not comparable, ordered, number, wire, cmp.Ordered or cmp.Number, and
+// no type set (~int | string). A name the package does not declare as an
+// operation type counts as one with methods: an instance too many is a
+// cost, a shared instance whose body calls another type's method is a
+// miscompile.
+func methodParams(d load.Typed, f expr.Fn, n int) []bool {
+	let mut out = []bool{}
+	for _ in 0..n {
+		out = out.Append(false)
+	}
+	let p = d.K.Parsed[f.File]
+	let fl = match syntax.ViewOf(p.Tree, f.Decl) {
+	case syntax.FuncDecl as fd:
+		match dense.Unpack(fd.TypeParams) {
+		case option.Some as tp:
+			match syntax.ViewOf(p.Tree, tp.Value) {
+			case syntax.FieldList as l:
+				l.List
+			case _:
+				return out
+			}
+		case option.None:
+			return out
+		}
+	case _:
+		return out
+	}
+	let mut k = 0
+	for i in 0..syntax.Len(fl) {
+		match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl, i)) {
+		case syntax.Field as fd:
+			let has = match dense.Unpack(fd.Type) {
+			case option.Some as c:
+				constraintHasMethods(d, p, c.Value)
+			case option.None:
+				false
+			}
+			for _ in 0..syntax.Len(fd.Names) {
+				if k < n {
+					out[k] = has
+				}
+				k = k + 1
+			}
+		case _:
+		}
+	}
+	out
+}
+
+// constraintHasMethods is whether the constraint c (a type parameter's,
+// in p) has methods, as methodParams reads it.
+func constraintHasMethods(d load.Typed, p syntax.Parsed, c dense.ID[syntax.Node]) bool {
+	let k = syntax.KindOf(p.Tree, c)
+	if k == syntax.KUnaryExpr || k == syntax.KBinaryExpr {
+		return false
+	}
+	if k == syntax.KSelectorExpr {
+		let se = syntax.SelectorExprOf(p.Tree, c)
+		let name = syntax.NameText(p, se.Sel)
+		return !(syntax.NameText(p, se.X) == "cmp" && (name == "Ordered" || name == "Number"))
+	}
+	if k != syntax.KIdent {
+		return true
+	}
+	let name = syntax.NameText(p, c)
+	if name == "comparable" || name == "ordered" || name == "number" || name == "wire" {
+		return false
+	}
+	for r in d.K.Roles {
+		if r.Name == name {
+			return r.Members.Len() > 0 || r.Includes.Len() > 0
+		}
+	}
+	true
 }
 
 // sigMuts is the mut mask of function fn of package pkg read from its
