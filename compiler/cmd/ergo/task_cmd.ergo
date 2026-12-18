@@ -678,7 +678,59 @@ type taskRunSpec {
 	Argv     []string,
 	Verb     string,
 	EnvNames []string,
+	Reads    []string,
 	After    []int,
+}
+
+// taskReadWords are a work-file line's words before its // comment.
+func taskReadWords(line string) []string {
+	let idx = strings.Index(line, "//")
+	let body = if idx >= 0 { line[0:idx] } else { line }
+	strings.Fields(body)
+}
+
+// taskParseReads takes the "reads TASK PATH..." lines that declare a task
+// step's reads out of text (blanking them so the shared work parser, which
+// knows reads for gen lines only, keeps their line numbers) and answers
+// the cleaned text and each task's read paths.
+func taskParseReads(text string) (string, Map[string, []string]) {
+	let lines = strings.Split(text, "\n")
+	let mut taskNames = Map[string, bool]{}
+	let mut genNames = Map[string, bool]{}
+	for line in lines {
+		let words = taskReadWords(line)
+		if words.Len() >= 2 && words[0] == "task" {
+			taskNames = taskNames.Put(words[1], true)
+		} else if words.Len() >= 2 && words[0] == "gen" {
+			genNames = genNames.Put(words[1], true)
+		}
+	}
+	let mut reads = Map[string, []string]{}
+	let mut cleaned = []string{}
+	for line in lines {
+		let words = taskReadWords(line)
+		if words.Len() >= 3 && words[0] == "reads" {
+			let name = words[1]
+			let isTask = taskNames.Get(name) == (option.Some[bool]{Value: true})
+			let isGen = genNames.Get(name) == (option.Some[bool]{Value: true})
+			if isTask && !isGen {
+				let mut paths = []string{}
+				match reads.Get(name) {
+				case option.Some[[]string] as prev:
+					paths = prev.Value
+				case option.None:
+				}
+				for p in words[2:words.Len()] {
+					paths = paths.Append(filepath.Clean(p))
+				}
+				reads = reads.Put(name, paths)
+				cleaned = cleaned.Append("")
+				continue
+			}
+		}
+		cleaned = cleaned.Append(line)
+	}
+	(strings.Join(cleaned, "\n"), reads)
 }
 
 func taskRunFind(wf driver.WorkFile, name string) option.Option[driver.TaskDecl] {
@@ -694,7 +746,7 @@ func taskRunFind(wf driver.WorkFile, name string) option.Option[driver.TaskDecl]
 // as stage 0's taskPlan does; a task runs once per plan. It answers the
 // plan indexes of name's steps, or "go" when the tree holds a gen line's
 // Go node.
-func taskRunExpand(wf driver.WorkFile, name string, inherited []int, done mut Map[string, []int], out mut []taskRunSpec) ([]int, string) {
+func taskRunExpand(wf driver.WorkFile, reads Map[string, []string], name string, inherited []int, done mut Map[string, []int], out mut []taskRunSpec) ([]int, string) {
 	match (*done).Get(name) {
 	case option.Some[[]int] as hit:
 		return (hit.Value, "")
@@ -712,7 +764,7 @@ func taskRunExpand(wf driver.WorkFile, name string, inherited []int, done mut Ma
 	}
 	let mut after = inherited
 	for dep in decl.After {
-		let (idxs, depErr) = taskRunExpand(wf, dep, inherited, done, out)
+		let (idxs, depErr) = taskRunExpand(wf, reads, dep, inherited, done, out)
 		if depErr != "" {
 			return ([]int{}, depErr)
 		}
@@ -742,7 +794,7 @@ func taskRunExpand(wf driver.WorkFile, name string, inherited []int, done mut Ma
 			single == "gate"
 		}
 		if isTask {
-			let (idxs, subErr) = taskRunExpand(wf, single, after, done, out)
+			let (idxs, subErr) = taskRunExpand(wf, reads, single, after, done, out)
 			if subErr != "" {
 				return ([]int{}, subErr)
 			}
@@ -758,8 +810,14 @@ func taskRunExpand(wf driver.WorkFile, name string, inherited []int, done mut Ma
 	if decl.Env.Len() > 0 {
 		shown = shown + " (env " + strings.Join(decl.Env, " ") + ")"
 	}
+	let mut paths = []string{}
+	match reads.Get(name) {
+	case option.Some[[]string] as hit:
+		paths = hit.Value
+	case option.None:
+	}
 	let idx = (*out).Len()
-	*out = (*out).Append(taskRunSpec{Task: name, Argv: decl.Steps, Verb: shown, EnvNames: decl.Env, After: after})
+	*out = (*out).Append(taskRunSpec{Task: name, Argv: decl.Steps, Verb: shown, EnvNames: decl.Env, Reads: paths, After: after})
 	results = results.Append(idx)
 	*done = (*done).Put(name, results)
 	(results, "")
@@ -767,10 +825,10 @@ func taskRunExpand(wf driver.WorkFile, name string, inherited []int, done mut Ma
 
 // taskRunPlanOf is the run plan of task name in wf, or a refusal: "go"
 // when the tree holds a Go node.
-func taskRunPlanOf(wf driver.WorkFile, name string) ([]taskRunSpec, string) {
+func taskRunPlanOf(wf driver.WorkFile, name string, reads Map[string, []string]) ([]taskRunSpec, string) {
 	let mut done = Map[string, []int]{}
 	let mut out = []taskRunSpec{}
-	let (_, err) = taskRunExpand(wf, name, []int{}, &done, &out)
+	let (_, err) = taskRunExpand(wf, reads, name, []int{}, &done, &out)
 	(out, err)
 }
 
@@ -875,8 +933,11 @@ func taskRunReport(name string, rep task.VerdictReport, fresh bool, asJSON bool,
 		} else if s.Verdict == "flaky" {
 			let seed = if s.Seed != "" { s.Seed } else { "none" }
 			io.Stdout.Println("flaky " + s.Step + " " + s.Member + ": seed " + seed + ", log " + s.Log)
-		} else if why && s.Replay == "miss" {
+		} else if why && s.Replay == "miss" && s.AffectedWhy == "" {
 			io.Stdout.Println("ran " + s.Step + " " + s.Member + ": " + s.Why)
+		}
+		if why && s.AffectedWhy != "" {
+			io.Stdout.Println(s.Step + " " + s.Member + ": " + s.AffectedWhy)
 		}
 	}
 	let failed = failedList.Len() > 0 || (fresh && flakyList.Len() > 0)
@@ -955,8 +1016,9 @@ func taskRunArm(rest []string, opts taskOpts, workDir string, environ []string, 
 		io.Stderr.Eprintln("ergo task: " + ff.Path + ": " + ff.Reason)
 		return 2
 	}
+	let (wfClean, taskReads) = taskParseReads(wfText)
 	if wfText != "" {
-		wf = driver.ParseWorkFile(wfText, wfPath) catch {
+		wf = driver.ParseWorkFile(wfClean, wfPath) catch {
 		case driver.ParseError as pe:
 			io.Stderr.Eprintln("ergo task: " + driver.FormatParseError(pe))
 			return 2
@@ -978,7 +1040,7 @@ func taskRunArm(rest []string, opts taskOpts, workDir string, environ []string, 
 		io.Stderr.Eprintln("ergo task: no task " + taskName + "; ergo.work at " + shownDir + " has " + strings.Join(names, ", "))
 		return 2
 	}
-	let (plan, planErr) = taskRunPlanOf(wf, taskName)
+	let (plan, planErr) = taskRunPlanOf(wf, taskName, taskReads)
 	if planErr == "go" {
 		io.Stderr.Eprintln("ergo task: task " + taskName + " needs the Go toolchain")
 		return 2
@@ -998,7 +1060,7 @@ func taskRunArm(rest []string, opts taskOpts, workDir string, environ []string, 
 	}
 	let mut steps = []task.VerdictStep{}
 	for p in plan {
-		steps = steps.Append(task.VerdictStep{Task: p.Task, Verb: p.Verb, Member: ".", Class: "derived", Argv: p.Argv, EnvNames: p.EnvNames, Paths: []string{"."}, Retry: false, After: p.After})
+		steps = steps.Append(task.VerdictStep{Task: p.Task, Verb: p.Verb, Member: ".", Class: "derived", Argv: p.Argv, EnvNames: p.EnvNames, Paths: p.Reads, Retry: false, After: p.After})
 	}
 	let rep = task.RunVerdicts(root, tooling.Cache, environ, opts.Jobs, steps, mode)
 	if taskRunReport(taskName, rep, opts.Fresh, opts.Json, opts.Why) {
