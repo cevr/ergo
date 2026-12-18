@@ -2232,6 +2232,340 @@
       "killers": [
         "std/ui:law:ZoneHitNamesItsPath"
       ]
+    },
+    {
+      "name": "ui-cell-outlives-row",
+      "origin": "wf10 corpus H2b",
+      "file": "std/ui/state.ergo",
+      "from": "\t\tlet mut m = mapOf(cells, o)\n",
+      "to": "\t\tlet mut m = mapOf(cells, o)\n\t\tmatch nodeAt(f, o) {\n\t\tcase option.Some[node[E]] as nd:\n\t\t\tfor i2, v2 in nd.Value.cells {\n\t\t\t\tif m.Get(i2) == option.None {\n\t\t\t\t\tm[i2] = v2\n\t\t\t\t}\n\t\t\t}\n\t\tcase option.None:\n\t\t}\n",
+      "rule": "A cell its pass does not read is dropped: a row that returns starts from init.",
+      "killers": [
+        "std/ui:law:FreshMountInits"
+      ]
+    },
+    {
+      "name": "ui-changed-always",
+      "origin": "wf10 corpus H2b",
+      "file": "std/ui/state.ergo",
+      "from": "\t\told.Value != c\n",
+      "to": "\t\told.Value == old.Value\n",
+      "rule": "Handle says Changed exactly when a cell's value changed.",
+      "killers": [
+        "std/ui:law:StateKeeps"
+      ]
+    },
+    {
+      "name": "ui-check-not-pressable",
+      "origin": "wf10 corpus H2a",
+      "file": "std/ui/state.ergo",
+      "from": "\t\tcase CheckNode[E] as x:\n\t\t\tout.Signal = option.Some{Value: x.On}\n",
+      "to": "",
+      "rule": "A press of a Check sends its On.",
+      "killers": [
+        "std/ui:law:PressGivesSignal"
+      ]
+    },
+    {
+      "name": "ui-disabled-press-sends",
+      "origin": "wf10 corpus H4r",
+      "file": "std/ui/state.ergo",
+      "from": "\t\tif n.off {\n\t\t\treturn out\n\t\t}\n\t\t// A key's press",
+      "to": "\t\t// A key's press",
+      "rule": "A press on a node under a disabled Fieldset sends nothing.",
+      "killers": [
+        "std/ui:law:PressGivesSignal"
+      ]
+    },
+    {
+      "name": "ui-drag-kept-by-press",
+      "origin": "wf10 corpus FK12-g1",
+      "file": "std/ui/state.ergo",
+      "decl": "Handle",
+      "from": "\t\tf.down = arena.Null[node[E]]()\n\t\tlet r = pressTarget(f, p.Id.ref)\n",
+      "to": "\t\tlet r = pressTarget(f, p.Id.ref)\n",
+      "rule": "A press ends a drag: no move after it is a Drag until the next Down.",
+      "killers": [
+        "std/ui:law:CaptureKeepsThePointer"
+      ]
+    },
+    {
+      "name": "ui-drag-ungripped",
+      "origin": "wf10 corpus FK12-g1",
+      "file": "std/ui/state.ergo",
+      "from": "\t\tpe.Phase = gripped(f, p.Id, p.Pointer.Phase)\n",
+      "to": "",
+      "rule": "The composer, not the host, decides whether a move is a Drag.",
+      "killers": [
+        "std/ui:law:CaptureKeepsThePointer"
+      ]
+    },
+    {
+      "name": "ui-field-text-dropped",
+      "origin": "wf10 corpus H2b",
+      "file": "std/ui/state.ergo",
+      "from": "\t\t\tout.Changed = write(f, d.Value, TextCell{Value: e.Text})",
+      "to": "\t\t\tlet _ = d\n\t\t\tout.Changed = true",
+      "rule": "A text typed into a Field becomes its draft.",
+      "killers": [
+        "std/ui:law:StateKeeps"
+      ]
+    },
+    {
+      "name": "ui-group-again-skips",
+      "origin": "wf10 corpus P-ui merge",
+      "file": "std/ui/state.ergo",
+      "from": "\t\t\tif !s.again {",
+      "to": "\t\t\tif true {",
+      "rule": "Skips counts the Sames a pass skipped, not a kept group's nodes.",
+      "killers": [
+        "std/ui:law:CountsSumToPatch"
+      ]
+    },
+    {
+      "name": "ui-input-signal-dropped",
+      "origin": "wf10 corpus H2a",
+      "file": "std/ui/state.ergo",
+      "from": "\tcase option.Some[func(t string) E] as g:\n\t\tout.Signal = option.Some{Value: g.Value(e.Text)}",
+      "to": "\tcase option.Some[func(t string) E]:\n",
+      "rule": "A text typed into an Input sends the Input's signal.",
+      "killers": [
+        "std/ui:law:PressGivesSignal"
+      ]
+    },
+    {
+      "name": "ui-keep-skips-held-cells",
+      "origin": "wf10 corpus UC-2",
+      "file": "std/ui/state.ergo",
+      "from": "any = n.cells.Len() > 0 || n.loads.Len() > 0",
+      "to": "any = n.loads.Len() > 0",
+      "rule": "A node that held a cell and gets none this pass drops it, so a cell that returns starts from init.",
+      "killers": [
+        "std/ui:law:BoundaryFollowsModel"
+      ]
+    },
+    {
+      "name": "ui-keep-skips-held-loads",
+      "origin": "wf10 corpus UC-2",
+      "file": "std/ui/state.ergo",
+      "from": "any = n.cells.Len() > 0 || n.loads.Len() > 0",
+      "to": "any = n.cells.Len() > 0",
+      "rule": "A node that held a load and gets none this pass drops it and cancels its fetch.",
+      "killers": [
+        "std/ui:law:LoadFollowsModel"
+      ]
+    },
+    {
+      "name": "ui-keep-skips-new-cells",
+      "origin": "wf10 corpus UC-2",
+      "file": "std/ui/state.ergo",
+      "from": "hasState(f, r) || has(cells, r) || has(loads, r)",
+      "to": "hasState(f, r) || has(loads, r)",
+      "rule": "A node that gets a cell this pass stores it, though it held none.",
+      "killers": [
+        "std/ui:law:StateKeeps"
+      ]
+    },
+    {
+      "name": "ui-keep-skips-new-loads",
+      "origin": "wf10 corpus UC-2",
+      "file": "std/ui/state.ergo",
+      "from": "hasState(f, r) || has(cells, r) || has(loads, r)",
+      "to": "hasState(f, r) || has(cells, r)",
+      "rule": "A node that gets a load this pass stores it, though it held none.",
+      "killers": [
+        "std/ui:law:LoadFollowsModel"
+      ]
+    },
+    {
+      "name": "ui-live-skips-parked",
+      "origin": "wf10 corpus H8a",
+      "file": "std/ui/state.ergo",
+      "from": "\tfor k in n.parked {\n\t\tif live[E](f, k, epoch) {",
+      "to": "\tfor k in []arena.Ref[node[E]]{} {\n\t\tif live[E](f, k, epoch) {",
+      "rule": "Arrive holds for a load of a parked node.",
+      "killers": [
+        "std/ui:law:BoundaryFollowsModel"
+      ]
+    },
+    {
+      "name": "ui-load-epoch-reused",
+      "origin": "wf10 corpus H2b",
+      "file": "std/ui/state.ergo",
+      "from": "\t\t\t\tf.epoch = f.epoch + 1\n",
+      "to": "",
+      "rule": "Each Fetch of a frame has an epoch no other Fetch had.",
+      "killers": [
+        "std/ui:law:LoadFollowsModel"
+      ]
+    },
+    {
+      "name": "ui-load-rekey-no-cancel",
+      "origin": "wf10 corpus H2b",
+      "file": "std/ui/state.ergo",
+      "from": "\t\t\tif s.Value.epoch != l.epoch {",
+      "to": "\t\t\tif s.Value.epoch != s.Value.epoch {",
+      "rule": "A load whose key changed cancels the epoch of the old key.",
+      "killers": [
+        "std/ui:law:LoadFollowsModel"
+      ]
+    },
+    {
+      "name": "ui-load-stale-epoch-accepted",
+      "origin": "wf10 corpus H2b",
+      "file": "std/ui/state.ergo",
+      "from": "\t\tif l.epoch == epoch {",
+      "to": "\t\tif l.epoch >= epoch {",
+      "rule": "Arrive takes a result only for the epoch of the live load, never an older one (models/uiloop NoStaleReady; its mutant ByKey matches by key).",
+      "killers": [
+        "std/ui:law:LoadFollowsModel"
+      ]
+    },
+    {
+      "name": "ui-load-unmount-no-cancel",
+      "origin": "wf10 corpus H2b",
+      "file": "std/ui/state.ergo",
+      "from": "\t\t\t} else {\n\t\t\t\tf.jobs = f.jobs.Append(Cancel{Epoch: l.epoch})\n\t\t\t}",
+      "to": "\t\t\t}",
+      "rule": "A load a pass leaves out is one Cancel of its epoch.",
+      "killers": [
+        "std/ui:law:LoadFollowsModel"
+      ]
+    },
+    {
+      "name": "ui-parked-cell-released",
+      "origin": "wf10 corpus H8a",
+      "file": "std/ui/state.ergo",
+      "from": "\tif hold {\n\t\tfor id, x in n.cells {",
+      "to": "\tif false {\n\t\tfor id, x in n.cells {",
+      "rule": "A node under which a group stopped keeps the cells the pass did not read.",
+      "killers": [
+        "std/ui:law:BoundaryFollowsModel"
+      ]
+    },
+    {
+      "name": "ui-parked-load-cancelled",
+      "origin": "wf10 corpus H8a",
+      "file": "std/ui/state.ergo",
+      "from": "\t\t\tif hold {\n\t\t\t\tnow[id] = l",
+      "to": "\t\t\tif false {\n\t\t\t\tnow[id] = l",
+      "rule": "A node under which a group stopped keeps the loads the pass did not read: their fetches are not cancelled.",
+      "killers": [
+        "std/ui:law:BoundaryFollowsModel"
+      ]
+    },
+    {
+      "name": "ui-press-keeps-focus",
+      "origin": "wf10 corpus UC-FOCUS",
+      "file": "std/ui/state.ergo",
+      "decl": "Handle",
+      "from": "\t\tfocusTo(f, r, f.visible && f.focus == r)\n",
+      "to": "",
+      "rule": "A press on a node puts the keyboard's focus there.",
+      "killers": [
+        "std/ui:law:FocusGoesWhereAsked"
+      ]
+    },
+    {
+      "name": "ui-press-semantic-not-control",
+      "origin": "wf10 OT press rule",
+      "file": "std/ui/state.ergo",
+      "decl": "answersPress",
+      "from": "\t\tcase option.Some[E]:\n\t\t\ttrue\n",
+      "to": "\t\tcase option.Some[E]:\n\t\t\tfalse\n",
+      "rule": "A Semantic that sends answers a press on its text (PressReachesItsControl).",
+      "killers": [
+        "std/ui:law:PressReachesItsControl"
+      ]
+    },
+    {
+      "name": "ui-press-sends-nothing",
+      "origin": "wf10 corpus H2a",
+      "file": "std/ui/state.ergo",
+      "from": "\t\tcase PressableNode[E] as x:\n\t\t\tout.Signal = option.Some{Value: x.On}",
+      "to": "\t\tcase PressableNode[E]:",
+      "rule": "A press of a Pressable sends its On.",
+      "killers": [
+        "std/ui:law:PressGivesSignal"
+      ]
+    },
+    {
+      "name": "ui-press-takes-the-text",
+      "origin": "wf10 OT press rule",
+      "file": "std/ui/state.ergo",
+      "decl": "Handle",
+      "from": "\t\tlet r = pressTarget(f, p.Id.ref)\n",
+      "to": "\t\tlet r = p.Id.ref\n",
+      "rule": "A press on a control's text presses the control (PressReachesItsControl).",
+      "killers": [
+        "std/ui:law:PressReachesItsControl"
+      ]
+    },
+    {
+      "name": "ui-same-keep-stores-skipped",
+      "origin": "wf10 corpus UC-4",
+      "file": "std/ui/state.ergo",
+      "from": "\t\tif !f.specs[i].skip {\n",
+      "to": "\t\tif true {\n",
+      "rule": "A skipped Same's subtree keeps the cells and loads it held.",
+      "killers": [
+        "std/ui:law:SameEqualsRecompute"
+      ]
+    },
+    {
+      "name": "ui-scroll-forgets-follow",
+      "origin": "wf10 corpus UC scroll-to-row",
+      "file": "std/ui/state.ergo",
+      "from": "ViewCell{Offset: x.Offset, Height: x.Height, Follow: follow})",
+      "to": "ViewCell{Offset: x.Offset, Height: x.Height, Follow: -1 + 0*follow})",
+      "rule": "A host's scroll keeps the row the list last brought into view, so the list does not bring it back.",
+      "killers": [
+        "std/ui:law:RowsKeepTheCursor"
+      ]
+    },
+    {
+      "name": "ui-scroll-ignored",
+      "origin": "wf10 corpus H5b",
+      "file": "std/ui/state.ergo",
+      "from": "\t\t\t\tif !write(f, d.Value, ViewCell{Offset: x.Offset, Height: x.Height, Follow: follow}) {",
+      "to": "\t\t\t\tif !write(f, d.Value, ViewCell{Offset: x.Offset, Height: x.Height, Follow: follow}) || true {",
+      "rule": "A reported viewport becomes the list's viewport at the next pass.",
+      "killers": [
+        "std/ui:law:ScrollSyncsKeptNodeOffset"
+      ]
+    },
+    {
+      "name": "ui-semantic-disabled-presses",
+      "origin": "wf10 nsh NS4",
+      "file": "std/ui/state.ergo",
+      "from": "\t\t\tif !x.Access.Disabled {\n\t\t\t\tout.Signal = x.On\n\t\t\t}\n",
+      "to": "\t\t\tout.Signal = x.On\n",
+      "rule": "A press on a disabled Semantic sends nothing.",
+      "killers": [
+        "std/ui:law:AccessIsWhatWasDeclared"
+      ]
+    },
+    {
+      "name": "ui-submit-keeps-draft",
+      "origin": "wf10 corpus H2b",
+      "file": "std/ui/state.ergo",
+      "from": "\t\t\t\tout.Changed = write(f, d.Value, TextCell{Value: \"\"})",
+      "to": "\t\t\t\tlet _ = d\n\t\t\t\tout.Changed = false",
+      "rule": "A press of a Submit empties its draft.",
+      "killers": [
+        "std/ui:law:StateKeeps"
+      ]
+    },
+    {
+      "name": "ui-tab-no-move",
+      "origin": "wf10 corpus UC-TAB",
+      "file": "std/ui/state.ergo",
+      "from": "\t\t\t\tfocusTo(f, nextFocus(f, m.Shift), true)\n",
+      "to": "\t\t\t\tlet _ = m\n",
+      "rule": "Tab moves the focus when no key function takes it.",
+      "killers": [
+        "std/ui:law:TabWalksTheFocusables"
+      ]
     }
   ]
 }
