@@ -125,11 +125,11 @@
       "to": "\t\"/\"\n}",
       "rule": "os.Host's Getwd is the directory the process runs in (law GetwdAgreesWithGo).",
       "killers": [
-        "std/os:law:GetwdAgreesWithGo"
+        "std/os:law:osHostGetwd.GetwdAgreesWithGo under onTestHostGetwd"
       ],
       "anchor": {
         "tests": [
-          "std/os:law:GetwdAgreesWithGo"
+          "std/os:law:osHostGetwd.GetwdAgreesWithGo under onTestHostGetwd"
         ]
       }
     }
