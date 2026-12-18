@@ -336,6 +336,19 @@
       "anchor": {
         "tests": ["compiler/cmd/ergo:law:MutantExamplesKillerRunsTheRecordedCases"]
       }
+    },
+    {
+      "name": "mutants-anchor-law-test-decl-names",
+      "origin": "mutants-ergo-anchor-names-a-law-and-a-test-as-the-go-anchor-does",
+      "file": "compiler/mutants/anchor.ergo",
+      "decl": "ergoDeclsAST",
+      "from": "\t\t\t\tname = base + \"#law\"\n",
+      "to": "\t\t\t\tname = \"law:\" + base\n",
+      "rule": "Law declarations are named Name#law and test declarations Name#test, as the Go anchor names them.",
+      "killers": ["compiler/mutants:law:LawAndTestDeclNamesAgreeWithLocate"],
+      "anchor": {
+        "tests": ["compiler/mutants:law:LawAndTestDeclNamesAgreeWithLocate"]
+      }
     }
   ]
 }
