@@ -148,8 +148,8 @@
       "origin": "wf10 STD-STRCONV-EXPORTS-FORMAT-UINT-AND-QUOTE-RUNE",
       "file": "std/strconv/strconv.ergo",
       "decl": "FormatUint",
-      "from": "func FormatUint(n uint64, base Base) string { strconv.FormatUint(n, int(base)) }",
-      "to": "func FormatUint(n uint64, base Base) string { strconv.FormatInt(int64(n), int(base)) }",
+      "from": "func FormatUint(n uint64, base Base) string { formatUint(n, base) }",
+      "to": "func FormatUint(n uint64, base Base) string { if n >= uint64(9223372036854775808) { \"-\" + formatUint(uint64(0)-n, base) } else { formatUint(n, base) } }",
       "rule": "FormatUint writes n as an unsigned value, so the top bit carries no minus sign.",
       "killers": [
         "std/strconv:law:FormatUintAndQuoteRuneAreGos"
@@ -160,7 +160,7 @@
       "origin": "wf10 STD-STRCONV-EXPORTS-FORMAT-UINT-AND-QUOTE-RUNE",
       "file": "std/strconv/strconv.ergo",
       "decl": "QuoteRune",
-      "from": "func QuoteRune(r rune) string { strconv.QuoteRune(r) }",
+      "from": "func QuoteRune(r rune) string { quoteRune(r) }",
       "to": "func QuoteRune(r rune) string { Quote(r.RuneText()) }",
       "rule": "QuoteRune writes a single-quoted character literal, not a double-quoted string.",
       "killers": [
@@ -206,10 +206,10 @@
     {
       "name": "np4f2-quote-ascii",
       "origin": "wf10 NP4f-2",
-      "file": "std/strconv/strconv.ergo",
-      "decl": "Quote",
-      "from": "{ strconv.Quote(s) }",
-      "to": "{ strconv.QuoteToASCII(s) }",
+      "file": "std/strconv/native.ergo",
+      "decl": "quote",
+      "from": "\t\t\t\tb = appendEscapedRune(b, d.Rune, '\"')",
+      "to": "\t\t\t\tb = appendHex(b.AppendString(\"\\\\u\"), uint64(d.Rune), 4)",
       "rule": "strconv.Quote keeps printable non-ASCII runes as they are.",
       "killers": [
         "std/strconv:law:QuoteKeepsPrintableUnicode"
@@ -248,6 +248,18 @@
       "rule": "strconv.ParseBool's Malformed names the text it could not read.",
       "killers": [
         "std/strconv:law:ParseBoolIsGosSpellings"
+      ]
+    },
+    {
+      "name": "strconv-quoterune-single-quote-unescaped",
+      "origin": "STD-STRCONV-INTEGERS-AND-QUOTES-RUN-IN-ERGO-WITHOUT-IMPORT-GO",
+      "file": "std/strconv/native.ergo",
+      "decl": "quoteRune",
+      "from": "\tappendEscapedRune(MakeSlice[byte](8).Append('\\''), r, '\\'').Append('\\'').Text()",
+      "to": "\tappendEscapedRune(MakeSlice[byte](8).Append('\\''), r, '\"').Append('\\'').Text()",
+      "rule": "QuoteRune backslash-escapes a single quote inside a single-quoted rune literal, as Go's QuoteRune.",
+      "killers": [
+        "std/strconv:law:QuoteAgreesWithGo"
       ]
     }
   ]
