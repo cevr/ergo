@@ -57,8 +57,6 @@ internal/hostsyntax/rows_test.go	needs ROW, Put()
 docs/spec/grammar.md	so `func(func() needs A, B)` takes two parameters
 docs/spec/grammar.md	A parenthesised row, `needs (A, B)` or
 compiler/syntax/parse_type.ergo	`f func() needs A, B`: the entries
-internal/residue/row_residue.go	writes `needs A, B` or
-internal/residue/row_residue.go	// `provides A, B` is prose
 cmd/ergo/readme_smoke_test.go	timeout.Expired needs Resolver, Scheduler {"
 internal/stage0/fixtures/fixtures.go	"let f = func() needs (A, B) {
 internal/stage0/fixtures/fixtures.go	"func f() needs (A, B) {}
@@ -123,3 +121,5 @@ internal/linked/code/ergo/codeapi/api.ergo	*
 
 # the Ergo twin of this rule: its law plants comma rows to judge them
 compiler/hygiene/row_residue.ergo	*
+# The hygiene command's law plants a comma row to see the rule name it.
+compiler/cmd/ergo/hygiene_cmd.ergo	it needs Store, Clock here
