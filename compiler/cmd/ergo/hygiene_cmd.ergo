@@ -435,6 +435,7 @@ func CheckRepoHygiene(root string, fix bool) ([]string, string) needs exec.Runne
 		hygieneAppendAll(&findings, []string{"no README builds cmd/ergo; the rule checks nothing (update or drop it)"})
 	}
 	hygieneAppendAll(&findings, hygiene.StdBootstrapHygieneFindings(root))
+	hygieneAppendAll(&findings, hygiene.StdHTTPImportHygieneFindings(root))
 	hygieneAppendAll(&findings, hygiene.StdHostAuthorityFindings(root))
 	hygieneAppendAll(&findings, hygiene.StdExternCallersAuthorityFindings(root))
 
@@ -1482,6 +1483,17 @@ law VerifyHygieneMatchesRulesAndPassesRepo() {
 	let (coreCode, coreOut) = hygieneRun(coreMem, []string{"--root", "/repo"}, "/repo")
 	assert coreCode == 1
 	assert strings.Contains(coreOut, "std/core imports std/collections directly: the bootstrap layers are collections, then option, then core, so core reaches collections through option")
+	// std/http depends on no test provider: a law helper it imports that
+	// imports fstest is reported on http's production graph.
+	let mut httpImportsOK = true
+	let httpImportsMem = hygieneFixture(&httpImportsOK)
+	hygienePut(httpImportsMem, "/repo/std/http/client.ergo", "import helper\n", &httpImportsOK)
+	hygienePut(httpImportsMem, "/repo/std/helper/laws.ergo", "import fstest\n", &httpImportsOK)
+	hygienePut(httpImportsMem, "/repo/std/fstest/fstest.ergo", "type Tree { Path string }\n", &httpImportsOK)
+	assert httpImportsOK
+	let (httpImportsCode, httpImportsOut) = hygieneRun(httpImportsMem, []string{"--root", "/repo"}, "/repo")
+	assert httpImportsCode == 1
+	assert strings.Contains(httpImportsOut, "std/http depends on fstest: a production std/http import does not depend on fstest")
 	// std's host providers keep their authority: an exported function that
 	// returns the provider with no Ambient row is reported.
 	let mut hostAuthOK = true
@@ -1571,5 +1583,5 @@ law VerifyHygieneMatchesRulesAndPassesRepo() {
 	let (stMissingCode, stMissingOut) = hygieneRun(stMissingMem, []string{"--root", "/repo"}, "/repo")
 	assert stMissingCode == 1
 	assert strings.Contains(stMissingOut, "status.json construct \"C\": witness \"pkg:TestMissing\" is no test (want dir:TestName)")
-	cleanCode == 0 && cleanOut == "" && histCode == 1 && statusCode == 1 && wireCode == 1 && nb2Code == 1 && linkCode == 1 && docListCode == 1 && docWireCode == 1 && docBuildCode == 1 && noBuildCode == 1 && coreCode == 1 && runDirCode == 1 && stdCopyCode == 1 && ratchetCode == 1 && ptrMapCode == 1 && dodCode == 1 && movedCode == 1 && issueCode == 1 && rowCommaCode == 1 && citeCode == 1 && uncitedCode == 1 && stPresentCode == 0 && stMissingCode == 1 && hostAuthCode == 1 && termAuthCode == 1
+	cleanCode == 0 && cleanOut == "" && histCode == 1 && statusCode == 1 && wireCode == 1 && nb2Code == 1 && linkCode == 1 && docListCode == 1 && docWireCode == 1 && docBuildCode == 1 && noBuildCode == 1 && coreCode == 1 && httpImportsCode == 1 && runDirCode == 1 && stdCopyCode == 1 && ratchetCode == 1 && ptrMapCode == 1 && dodCode == 1 && movedCode == 1 && issueCode == 1 && rowCommaCode == 1 && citeCode == 1 && uncitedCode == 1 && stPresentCode == 0 && stMissingCode == 1 && hostAuthCode == 1 && termAuthCode == 1
 }

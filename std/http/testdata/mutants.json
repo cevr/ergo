@@ -1150,6 +1150,7 @@
           "std/http:law:BuiltPathMatches"
         ]
       }
-    }
+    },
+    {"name":"http-imports-fstest","origin":"wf10 G1f r2","file":"std/http/client.ergo","from":"import time\n","to":"import time\nimport fstest\n\nfunc unexpectedTestDependency() fstest.Tree {\n\treturn fstest.NewTree([]fstest.Node{})\n}\n","rule":"A production http import does not depend on fstest, even through law helpers.","killers":["command:hygiene"]}
 ]
 }
