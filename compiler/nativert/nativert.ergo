@@ -176,7 +176,7 @@ func Freestanding() []Source {
 // system calls have no darwin arm yet. scripts/nativert-prebuilt keeps the
 // same list in darwinAbsent and compiler/nativert/prebuilt.sh derives
 // darwin/arm64's unit list from Freestanding() through DarwinArms() and
-// DarwinAbsent().
+// DarwinAbsent(), as DarwinUnits() does.
 func DarwinAbsent() []string {
 	[]string{
 		"ergo_mem.c",
@@ -204,6 +204,31 @@ func DarwinArms() []DarwinArm {
 		DarwinArm{Linux: "ergo_exec.c", Darwin: "ergo_exec_darwin.c"},
 		DarwinArm{Linux: "ergo_net.c", Darwin: "ergo_net_darwin.c"},
 	}
+}
+
+// DarwinUnits is the declared darwin/arm64 unit list: Freestanding() with
+// each DarwinArms() arm in place of its Linux unit, minus DarwinAbsent().
+func DarwinUnits() []string {
+	let mut out = []string{}
+	for s in Freestanding() {
+		let mut skip = false
+		for n in DarwinAbsent() {
+			if n == s.Name {
+				skip = true
+			}
+		}
+		if skip {
+			continue
+		}
+		let mut name = s.Name
+		for a in DarwinArms() {
+			if a.Linux == s.Name {
+				name = a.Darwin
+			}
+		}
+		out = out.Append(name)
+	}
+	out
 }
 
 // CompileRuntime compiles the freestanding runtime objects once via

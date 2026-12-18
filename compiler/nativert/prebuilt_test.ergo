@@ -160,7 +160,7 @@ test PrebuiltLinuxArm64ObjectsAreAarch64Relocatables {
 // compiler/objfmt, whose tests import this package back — S108 cycle.)
 test PrebuiltDarwinArm64ObjectsAreMachOArm64 {
 	let names = prebuiltDarwinArm64Names()
-	let want = []string{"ergo_sys.c", "ergo_sys_darwin.c", "ergo_thread.c", "ergo_os_alloc.c", "ergo_alloc.c", "ergo_rc.c", "ergo_rc_alloc.c", "ergo_arena.c", "ergo_io.c", "ergo_frames.c", "ergo_std.c", "ergo_desc.c", "ergo_map.c", "ergo_ref.c", "ergo_atomic.c", "ergo_queue.c", "ergo_timeline.c", "ergo_mapped.c", "ergo_tokens.c", "ergo_task.c", "ergo_stack.c", "ergo_profile.c", "ergo_sys_fs_darwin.c", "ergo_fs.c", "ergo_os_darwin.c", "ergo_exec_darwin.c", "ergo_net_darwin.c", "fiber.c", "sched.c", "io_darwin_kqueue.c", "io_fake.c", "ergo_task_fiber.c"}
+	let want = DarwinUnits()
 	assert names.Len() == want.Len()
 	for i, n in want {
 		assert names[i] == n
