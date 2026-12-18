@@ -8,6 +8,14 @@
 // instance; a function's failures are a closed set its signature lists,
 // returned beside its result; and facts the checker proves (a parameter's
 // mut, a local's updates) ride on the function.
+//
+// A mut parameter is passed by place: a mut parameter of type T is a
+// parameter of type RefOf(T), the address of the caller's place. The
+// caller passes its root slot's address (OLocalRef) extended by one
+// ORefField per inline field hop, as Go passes &p.l; the callee reads
+// and writes the place through ORefLoad, ORefStore and OSetField on what
+// it loaded, so a write the callee makes is the caller's at once. A ref
+// never outlives the frame that made it (docs/spec/types.md, Borrows 1).
 
 import option
 import slices
@@ -38,7 +46,8 @@ let KCap = uint8(13)
 let KHandle = uint8(14)
 
 // touched for MIR (POLY, captured frame slots): KRef is the address of a
-// local's storage in a live frame (OLocalRef); Elem is the local's type.
+// local's storage in a live frame (OLocalRef), or of one field inside it
+// (ORefField); Elem is the type it addresses.
 // One word, never counted: a borrow of the slot, not an owner.
 let KRef = uint8(15)
 
@@ -225,6 +234,12 @@ let ORefLoad = uint8(185)
 // ORefStore A B: the slot the ref A addresses takes B (consumed), its old
 // value dropped, as OSetGlobal stores a global.
 let ORefStore = uint8(186)
+
+// ORefField D A B: D (a KRef of the field's type) is the address of field
+// B of the record the ref A addresses: a ref one inline field hop deeper
+// into the same slot, as Go's &p.l. A is a value operand (a ref); B is a
+// field index, not a local. D lives no longer than A's frame.
+let ORefField = uint8(187)
 // ops: SEQ in Call (194..199, append only)
 
 // Rc: counts (inserted by rc/ on the SSA form). Numbers reserved for
