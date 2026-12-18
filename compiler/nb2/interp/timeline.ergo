@@ -52,13 +52,12 @@ func timelineExtern(m mut Machine, name string, args []V) V fails Defect {
 	}
 	if name == "ergo_timeline_advance" {
 		let now = try timelineAdvance(xsOf(m.cells[c])[1].N, args[1].N)
-		let xs = xsOf(m.cells[c])
-		m.cells[c] = withXs(m.cells[c], []V{xs[0], IntV(now), xs[2]})
+		m.cells[c] = timelineAt(m.cells[c], now)
+		try taskAlarmSettle(m, c)
 		return unit()
 	}
 	if name == "ergo_timeline_wait" && xsOf(m.cells[c])[2].N != 0 && args[1].N > 0 {
-		let xs = xsOf(m.cells[c])
-		m.cells[c] = withXs(m.cells[c], []V{xs[0], IntV(xs[1].N + args[1].N), xs[2]})
+		m.cells[c] = timelineAt(m.cells[c], xsOf(m.cells[c])[1].N+args[1].N)
 		return unit()
 	}
 	IntV(try timelineIdle(name, args))
@@ -184,6 +183,13 @@ func deadlineExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
 		return rvInt(0)
 	}
 	Defect{Msg: "nb2 interp: no deadline operation " + name}
+}
+
+// timelineAt is timeline cell v at the time now, its start, kind and
+// task alarms (tokens.ergo) kept.
+func timelineAt(v V, now int) V {
+	let xs = xsOf(v)
+	withXs(v, []V{xs[0], IntV(now)}.Concat(xs[2:xs.Len()]))
 }
 
 // timelineAdvance is the time now+d after Advance(d), wrapping as Go's
@@ -397,9 +403,8 @@ func timelineWake(m mut Machine) bool {
 	}
 	let c = kept[best].cell
 	let at = kept[best].deadline
-	let xs = xsOf(m.cells[c])
-	if at > xs[1].N {
-		m.cells[c] = withXs(m.cells[c], []V{xs[0], IntV(at), xs[2]})
+	if at > xsOf(m.cells[c])[1].N {
+		m.cells[c] = timelineAt(m.cells[c], at)
 	}
 	let mut still = []timelineSleep{}
 	for s in kept {
