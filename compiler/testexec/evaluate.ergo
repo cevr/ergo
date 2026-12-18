@@ -138,6 +138,12 @@ func EvaluatePackage(prog mut eval.Program, pkgPath string, want []string, sel E
 		return RefusalOf(pkgPath, "", "the evaluator did not load the package")
 	}
 	let pkgIdx = uint32(at)
+	// The tested package is the root eval's printers read (argumentQualifier:
+	// its types print bare, another package's qualified, as stage 0 prints
+	// them). RootPkg is per evaluation: ergo test compiles one program and
+	// evaluates its targets one at a time (test_cmd.ergo's loop), so each sets
+	// its own here; a parallel loop must give each evaluation its own program.
+	prog.RootPkg = pkgIdx
 	let noSkip = EvalPatterns{Filter: pats.Filter, Skip: pats.Skip, SkipLaw: ""}
 	let mut ordered = []uint32{}
 	let mut skipAt = []int{}
@@ -316,6 +322,36 @@ func evaluateSource(src string, want []string, sel EvalSelection) EvalAnswer fai
 	}
 	let mut prog = prog0
 	try EvaluatePackage(&prog, "main", want, sel, NoEvalPatterns(), uint64(1), "", Map[string, []eval.StoredCase]{})
+}
+
+// TestedPackageTypesPrintBare: a failed assert of a package that is not
+// the last one loaded (another package imports it) prints the package's own
+// types bare, as stage 0 prints them, because its evaluation is the root
+// eval's printers qualify against. Mutant: testexec-root-not-the-tested-package.
+law TestedPackageTypesPrintBare(n uint8) {
+	let a = strconv.Itoa(int(n))
+	let b = strconv.Itoa(int(n) + 1)
+	let lib = load.Unit{
+		Tab:   load.TablesOf("", "@pkg lib lib 1\n"),
+		Files: []bind.File{bind.File{Name: "lib.ergo", Parsed: syntax.Parse("type Leaf { N int }\n\ntest T {\n\tassert Leaf{N: " + a + "} == Leaf{N: " + b + "}\n}\n")}},
+		Paths: []string{"lib.ergo"},
+		Path:  "lib",
+		Dir:   "lib",
+	}
+	let main = load.Unit{
+		Tab:   load.TablesOf("", ""),
+		Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse("import lib\n\nfunc F() lib.Leaf { lib.Leaf{N: 0} }\n")}},
+		Paths: []string{"p.ergo"},
+		Path:  "main",
+		Dir:   ".",
+	}
+	let (prog0, _) = eval.CompileProgram(load.LoadAll([]load.Unit{lib, main}, []types.Iface{}, 1))
+	let mut prog = prog0
+	let got = EvaluatePackage(&prog, "lib", []string{"T"}, EvalSelection{Law: "", Run: ""}, NoEvalPatterns(), uint64(1), "", Map[string, []eval.StoredCase]{}) catch {
+	case Undecided:
+		return false
+	}
+	strings.Contains(got.Stdout, "left Leaf{N: "+a+"}, right Leaf{N: "+b+"}")
 }
 
 // ReportedVerdictsRan: every verdict an evaluated run reports is a body
