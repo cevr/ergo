@@ -1,0 +1,14 @@
+import tasks
+import timeout
+
+type NoFail {}
+
+func use() needs Scheduler {
+	let set = tasks.NewSet[NoFail](tasks.FailFast)
+	let _ = timeout.After(1s) { set.Len() } catch { // want S108
+	case timeout.Expired:
+		0
+	}
+}
+
+func main() {}
