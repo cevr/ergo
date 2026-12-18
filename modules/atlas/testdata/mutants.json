@@ -8114,6 +8114,24 @@
         "modules/atlas/providers/proxied:law:llm.Model.StreamReturnsItsFold under proxiedOverAnEndpoint",
         "modules/atlas/providers/proxied:law:llm.Model.CallsAreWhole under proxiedOverAnEndpoint"
       ]
+    },
+    {
+      "name": "atlas-envwire-pipe-cut-not-sticky",
+      "origin": "ATLAS-ENV-ROWS-HOLD-THE-REPOSITORY-LAYOUT",
+      "file": "modules/atlas/envwire/wire.ergo",
+      "from": "\tp.cutAt < 0 || n < p.cutAt\n",
+      "to": "\tp.cutAt < 0 || n != p.cutAt\n",
+      "rule": "A Wire that has failed Lost stays cut: every later Send and Receive fails Lost (Wire's member law; the Client latches a loss itself, so its laws do not see a Pipe that loses one frame only).",
+      "anchor": {
+        "tests": [
+          "modules/atlas/envwire:law:Wire.LostStaysLost under wireCutAtARequest",
+          "modules/atlas/envwire:law:Wire.LostStaysLost under wireCutAtAnAnswer"
+        ]
+      },
+      "killers": [
+        "modules/atlas/envwire:law:Wire.LostStaysLost under wireCutAtARequest",
+        "modules/atlas/envwire:law:Wire.LostStaysLost under wireCutAtAnAnswer"
+      ]
     }
   ]
 }
