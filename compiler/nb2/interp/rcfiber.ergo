@@ -136,7 +136,7 @@ func pushCallRC(h mut rcHeap, fb mut rcFiber, caller rcFrame, fn int, args []rv)
 
 // rcfiberSpillNeeds reports whether op can end its frame by a defect.
 func rcfiberSpillNeeds(op uint8) bool {
-	op == mir.ODefect || op == mir.ORefLoad || op == mir.ORefStore || op == mir.OBin || op == mir.OConv || op == mir.OCall || op == mir.OCallValue || op == mir.OCallClo || op == mir.OIfaceCall || op == mir.OExt || op == mir.OIndex || op == mir.OSetIndex || op == mir.OSub || op == mir.OMapKeyAt || op == mir.OMapValAt || op == mir.OSliceRepeat || op == mir.OSliceMake || op == mir.OSliceTakeAt || op == mir.OBytesAppendFrom || op == mir.OSliceGrow
+	op == mir.ODefect || op == mir.ORefField || op == mir.ORefLoad || op == mir.ORefStore || op == mir.OBin || op == mir.OConv || op == mir.OCall || op == mir.OCallValue || op == mir.OCallClo || op == mir.OIfaceCall || op == mir.OExt || op == mir.OIndex || op == mir.OSetIndex || op == mir.OSub || op == mir.OMapKeyAt || op == mir.OMapValAt || op == mir.OSliceRepeat || op == mir.OSliceMake || op == mir.OSliceTakeAt || op == mir.OBytesAppendFrom || op == mir.OSliceGrow
 }
 
 // rcfiberSnapIns is the spill point before a defecting instruction: it

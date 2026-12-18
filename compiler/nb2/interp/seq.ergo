@@ -524,6 +524,33 @@ func dupCell(h mut rcHeap, id int, ctx string) {
 	h.dups = h.dups + 1
 }
 
+// rcPartAt is the part of v (of type ty) the field path names from hop
+// at on, borrowed: a record held as its zero (no parts yet) gives its
+// field's zero.
+func rcPartAt(t mir.Table, ty int, v rv, path []rv, at int) rv {
+	if at == path.Len() {
+		return v
+	}
+	let w = if v.xs.Len() == 0 { zeroRV(t, ty) } else { v }
+	rcPartAt(t, t.Types[ty].Fields[path[at].n].T, w.xs[path[at].n], path, at+1)
+}
+
+// rcPartPut is v (of type ty) with the part the field path names from hop
+// at on replaced by x (moved in): the old part is dropped as OSetField
+// drops a plain part (setPart). A record is held inline in its slot, no
+// cell, so the write is in place in the slot; ORefField refuses a boxed
+// hop, so no box cell is on the path.
+func rcPartPut(h mut rcHeap, ty int, v rv, path []rv, at int, x rv, ctx string) rv {
+	if at == path.Len() {
+		return setPart(h, false, ty, v, x, ctx)
+	}
+	let w = if v.xs.Len() == 0 { zeroRV(h.p.Types, ty) } else { v }
+	let i = path[at].n
+	let mut fxs = slices.Clone(w.xs)
+	fxs[i] = rcPartPut(h, h.p.Types.Types[ty].Fields[i].T, w.xs[i], path, at+1, x, ctx)
+	rv{..w, xs: fxs}
+}
+
 func dupVal(h mut rcHeap, ty int, v rv, ctx string) rv {
 	if ty < 0 || ty >= h.p.Types.Types.Len() {
 		return v
@@ -1899,6 +1926,17 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, 
 			ls[ins.D] = rv{..rvInt(slot), slen: h.slotGens[slot]}
 			continue
 		}
+		// A ref is its slot (n), the slot's generation (slen) and its field
+		// path (xs, one rvInt per hop): ORefField names A's slot one hop
+		// deeper, never a copy of the field (refStep's rule).
+		if op == mir.ORefField {
+			if mir.Boxed(h.p.Types, h.p.Types.Types[f.Locals[ins.A]].Elem, ins.B) {
+				return rcDefect(refIntoBoxed)
+			}
+			let r = ls[ins.A]
+			ls[ins.D] = rv{..rvInt(r.n), slen: r.slen, xs: r.xs.Append(rvInt(ins.B))}
+			continue
+		}
 		if op == mir.ORefLoad || op == mir.ORefStore {
 			let r = ls[ins.A]
 			if r.n < 0 || r.n >= h.slots.Len() || h.slotGens[r.n] != r.slen {
@@ -1908,7 +1946,7 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, 
 				if counted[ins.D] && lrefs[ins.D] > 0 {
 					rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
 				}
-				ls[ins.D] = dupVal(h, f.Locals[ins.D], h.slots[r.n], ctx)
+				ls[ins.D] = dupVal(h, f.Locals[ins.D], rcPartAt(h.p.Types, h.slotTys[r.n], h.slots[r.n], r.xs, 0), ctx)
 				if counted[ins.D] {
 					lrefs[ins.D] = 1
 				}
@@ -1925,8 +1963,9 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, 
 					}
 				}
 			}
-			dropVal(h, h.slotTys[r.n], h.slots[r.n], ctx)
-			h.slots[r.n] = ls[ins.B]
+			let ty = h.slotTys[r.n]
+			let held = h.slots[r.n]
+			h.slots[r.n] = rcPartPut(h, ty, held, r.xs, 0, ls[ins.B], ctx)
 			continue
 		}
 		if op == mir.OGlobal {
