@@ -1,0 +1,195 @@
+import github.com/cevr/ergo/modules/atlas/adapter
+import github.com/cevr/ergo/modules/atlas/credential
+import github.com/cevr/ergo/modules/atlas/providers/proxied
+import config
+import http
+import json
+import option
+import strings
+
+// ServeWire answers one request a foreign CLI in a box sent in its
+// provider's own wire (docs/specs/atlas/environments.md, section 7): its
+// bearer must be the endpoint's token, else it is refused 401 and counted
+// nowhere; its model is read from the provider's body and admitted by the
+// same placement as the envelope (one PlaceAndSend, one counted start);
+// the answer is the provider's own response form, a held pool its
+// rate-limit form (429 with retry-after), a rejected upstream its error
+// form. The reply is whole: the stream is the next row. Only the Anthropic
+// Messages wire is built; a driver whose wire is not answers 404.
+func ServeWire(e ModelEndpoint, r http.Request) http.Response {
+	match e.driver {
+	case adapter.AnthropicDirect:
+		e.endpointWireAnthropic(r)
+	case _:
+		endpointNotFound()
+	}
+}
+
+func endpointWireAnthropic(e ModelEndpoint, r http.Request) http.Response {
+	if !e.endpointWireTokenOK(r) {
+		return endpointWireAnthropicError(401, "the bearer is not this endpoint's token")
+	}
+	let model = match endpointWireModel(r) {
+	case option.Some as m:
+		m.Value
+	case option.None:
+		return endpointWireAnthropicError(400, "the body is not a request that names a model")
+	}
+	let placed = e.endpointPlace(model) catch {
+	case credential.KeysFailed:
+		return endpointWireAnthropicError(500, "the pool's keys were not read")
+	}
+	match placed.Outcome {
+	case PlaceRan as ran:
+		match ran.Reply {
+		case ProviderSent as sent:
+			http.Response{Status: 200, Header: endpointWireJSON(), Body: endpointWireAnthropicMessage(placed.Request, model, sent.Text)}
+		case ProviderRejected as rejected:
+			endpointWireAnthropicError(rejected.Status, "the provider answered \(rejected.Status)")
+		}
+	case PlaceHeld as held:
+		let wait = (held.RetryAtMs - placed.Request.NowMs + int64(999)) / int64(1000)
+		let after = if wait > int64(0) { wait } else { int64(0) }
+		endpointWireAnthropicFailed(429, "the pool holds this request until its retry", endpointWireJSON().Append(http.Field{Name: "retry-after", Value: "\(after)"}))
+	}
+}
+
+// endpointWireTokenOK: the request's bearer (Authorization: Bearer, or the
+// x-api-key an Anthropic CLI sends) is the endpoint's token, never empty.
+func endpointWireTokenOK(e ModelEndpoint, r http.Request) bool {
+	if credential.SameKey(e.token, config.NewRedacted("")) {
+		return false
+	}
+	match http.Header(r.Header, "Authorization") {
+	case option.Some as a:
+		if strings.HasPrefix(a.Value, "Bearer ") && credential.SameKey(e.token, config.NewRedacted(strings.TrimPrefix(a.Value, "Bearer "))) {
+			return true
+		}
+	case option.None:
+	}
+	match http.Header(r.Header, "x-api-key") {
+	case option.Some as k:
+		credential.SameKey(e.token, config.NewRedacted(k.Value))
+	case option.None:
+		false
+	}
+}
+
+// endpointWireModel is the model a provider-wire body names, or None for
+// a body that is not a JSON object with a model.
+func endpointWireModel(r http.Request) option.Option[string] {
+	let text = match r.Body {
+	case http.Buffered as b:
+		b.Text
+	case http.BodyTooLarge, http.BodyReadFailed:
+		return option.None
+	}
+	let v = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, text) catch {
+	case _:
+		return option.None
+	}
+	match v {
+	case json.Object as o:
+		for m in o.Members {
+			if m.Key == "model" {
+				match m.Value {
+				case json.Str as s:
+					if strings.TrimSpace(s.Value) != "" {
+						return option.Some{s.Value}
+					}
+				case _:
+				}
+			}
+		}
+		option.None
+	case _:
+		option.None
+	}
+}
+
+func endpointWireJSON() []http.Field {
+	[]http.Field{http.Field{Name: "Content-Type", Value: "application/json"}}
+}
+
+func endpointWireEncode(v json.Value) string {
+	json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, v)
+}
+
+func endpointWireText(s string) json.Value { json.Str{Value: s} }
+
+// endpointWireAnthropicMessage is the Messages response of one placed
+// request: the pool's account's text as one text block. Usage is zero, as
+// the envelope's is: the placement returns text alone.
+func endpointWireAnthropicMessage(req PlaceRequest, model string, text string) string {
+	let usage = json.Object{Members: []json.Member{json.Member{Key: "input_tokens", Value: json.IntNumber(int64(0))}, json.Member{Key: "output_tokens", Value: json.IntNumber(int64(0))}}}
+	let block = json.Object{Members: []json.Member{json.Member{Key: "type", Value: endpointWireText("text")}, json.Member{Key: "text", Value: endpointWireText(text)}}}
+	endpointWireEncode(json.Object{Members: []json.Member{
+		json.Member{Key: "id", Value: endpointWireText("msg_\(req.StartID)")},
+		json.Member{Key: "type", Value: endpointWireText("message")},
+		json.Member{Key: "role", Value: endpointWireText("assistant")},
+		json.Member{Key: "model", Value: endpointWireText(model)},
+		json.Member{Key: "content", Value: json.Array{Items: []json.Value{block}}},
+		json.Member{Key: "stop_reason", Value: endpointWireText("end_turn")},
+		json.Member{Key: "stop_sequence", Value: json.Null},
+		json.Member{Key: "usage", Value: usage},
+	}})
+}
+
+// endpointWireAnthropicError is the Anthropic error response of status.
+func endpointWireAnthropicError(status int, message string) http.Response {
+	endpointWireAnthropicFailed(status, message, endpointWireJSON())
+}
+
+func endpointWireAnthropicFailed(status int, message string, header []http.Field) http.Response {
+	let kind = match status {
+	case 400:
+		"invalid_request_error"
+	case 401:
+		"authentication_error"
+	case 403:
+		"permission_error"
+	case 404:
+		"not_found_error"
+	case 429:
+		"rate_limit_error"
+	case 529:
+		"overloaded_error"
+	case _:
+		"api_error"
+	}
+	let detail = json.Object{Members: []json.Member{json.Member{Key: "type", Value: endpointWireText(kind)}, json.Member{Key: "message", Value: endpointWireText(message)}}}
+	http.Response{Status: status, Header: header, Body: endpointWireEncode(json.Object{Members: []json.Member{json.Member{Key: "type", Value: endpointWireText("error")}, json.Member{Key: "error", Value: detail}}})}
+}
+
+// endpointWireRequest is the Messages request a Claude CLI in a box sends
+// to the home endpoint, its bearer token.
+func endpointWireRequest(token string, i int) http.Request {
+	let body = "{\"model\":\"law-model\",\"max_tokens\":16,\"messages\":[{\"role\":\"user\",\"content\":\"ask \(i)\"}]}"
+	http.Request{Method: "POST", Path: "/v1/messages", RawPath: "/v1/messages", Query: []http.Field{}, Header: []http.Field{http.Field{Name: "Authorization", Value: "Bearer " + token}}, Body: http.Buffered{Text: body}}
+}
+
+// ProviderWireRefusesAWrongToken: a provider-wire request to the home
+// endpoint whose bearer is not the endpoint's token is answered 401 and
+// neither pool's count moves; the endpoint's own token is answered and
+// counted once.
+law ProviderWireRefusesAWrongToken(token string) {
+	endpointWireRefuses(token, int64(1764145200000)) catch {
+	case credential.KeysFailed:
+		false
+	}
+}
+
+func endpointWireRefuses(token string, nowMs int64) bool fails credential.KeysFailed {
+	let home = try endpointLawPool(nowMs)
+	let peer = try endpointLawPool(nowMs)
+	let grant = endpointLawToken()
+	let wrong = if token == grant { token + "x" } else { token }
+	let homeEnd = NewModelEndpoint(home, adapter.AnthropicDirect, option.None, config.NewRedacted(grant), func() int64 { nowMs })
+	let toHome = proxied.NewProxied(proxied.Route{Endpoint: "http://home.test", Secret: "ATLAS_POOL_KEY"}, "law-model", homeEnd.EndpointNet())
+	let peerEnd = NewModelEndpoint(peer, adapter.AnthropicDirect, option.Some{toHome}, config.NewRedacted(grant), func() int64 { nowMs })
+	let refusedHome = homeEnd.ServeModel(endpointWireRequest(wrong, 0)).Status == 401
+	let refusedPeer = peerEnd.ServeModel(endpointWireRequest(wrong, 1)).Status != 200
+	let still = endpointCounted(home)+endpointCounted(peer) == 0
+	let admitted = homeEnd.ServeModel(endpointWireRequest(grant, 2)).Status == 200
+	refusedHome && refusedPeer && still && admitted && endpointCounted(home) == 1 && endpointCounted(peer) == 0
+}
