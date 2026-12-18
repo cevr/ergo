@@ -219,12 +219,82 @@ func planKeep(path string, text string) string needs fs.Writes {
 // planChangeOf is the change written as text or, starting with {, as JSON.
 func planChangeOf(text string) code.Change fails code.BadChange {
 	if strings.HasPrefix(text, "{") {
-		return json.Decode(json.Codec[code.Change]{MaxBytes: 1 << 40, MaxDepth: 64}, text) catch {
+		let v = json.Decode(json.Codec[json.Value]{MaxBytes: 1 << 40, MaxDepth: 64}, text) catch {
 		case _:
 			return code.BadChange{Reason: "the change is not the JSON of a code.Change"}
 		}
+		return try planChangeOfValue(v)
 	}
 	try code.ParseChange(text)
+}
+
+// planChangeOfValue is the code.Change whose JSON (its codec's: a _tag
+// and the fields, first letter lower) v is, read member by member: a
+// Script holds changes, so a typed decode of Change is a decode of a
+// recursive type.
+func planChangeOfValue(v json.Value) code.Change fails code.BadChange {
+	let bad = code.BadChange{Reason: "the change is not the JSON of a code.Change"}
+	let o = match v {
+	case json.Object as o:
+		o
+	case json.Null | json.Boolean | json.Num | json.Str | json.Array:
+		return bad
+	}
+	let str = func(key string) string fails code.BadChange {
+		for m in o.Members {
+			if m.Key == key {
+				match m.Value {
+				case json.Str as x:
+					return x.Value
+				case json.Null | json.Boolean | json.Num | json.Array | json.Object:
+					return bad
+				}
+			}
+		}
+		bad
+	}
+	let items = func(key string) []json.Value fails code.BadChange {
+		for m in o.Members {
+			if m.Key == key {
+				match m.Value {
+				case json.Array as x:
+					return x.Items
+				case json.Null | json.Boolean | json.Num | json.Str | json.Object:
+					return bad
+				}
+			}
+		}
+		bad
+	}
+	match try str("_tag") {
+	case "Replace":
+		code.Replace{Of: try str("of"), Text: try str("text")}
+	case "Insert":
+		code.Insert{After: try str("after"), Text: try str("text")}
+	case "Delete":
+		code.Delete{Of: try str("of")}
+	case "Rename":
+		code.Rename{Of: try str("of"), To: try str("to")}
+	case "Fixes":
+		let mut rules = []string{}
+		for r in try items("rules") {
+			match r {
+			case json.Str as x:
+				rules = rules.Append(x.Value)
+			case json.Null | json.Boolean | json.Num | json.Array | json.Object:
+				return bad
+			}
+		}
+		code.Fixes{Rules: rules}
+	case "Script":
+		let mut steps = []code.Change{}
+		for x in try items("steps") {
+			steps = steps.Append(try planChangeOfValue(x))
+		}
+		code.Script{Steps: steps}
+	case _:
+		bad
+	}
 }
 
 // planRefusal is a change that was not planned: status 1, the reason, as
@@ -368,14 +438,13 @@ func planRenameRoundTrip(seed int, pick int) bool {
 	let at = ((pick % report.Extents.Len()) + report.Extents.Len()) % report.Extents.Len()
 	let h = report.Extents[at].Handle
 	let name = h[strings.LastIndex(h, ".")+1 : h.Len()]
-	let change = json.Codec[code.Change]{MaxBytes: 1 << 40, MaxDepth: 64}
 	let loader = planModel{files: mem}
 	with context { fs.Files: mem, fs.Writes: mem } {
-		let blocked = Plan("/ws", mem, loader, json.Encode(change, code.Insert{After: h, Text: "type \(name) {}\n"}), true)
+		let blocked = Plan("/ws", mem, loader, "insert after \(h) \"type \(name) {}\\n\"", true)
 		if blocked.Status != 0 || !strings.Contains(blocked.Stdout, "\"Blocked\"") {
 			return false
 		}
-		let made = Plan("/ws", mem, loader, json.Encode(change, code.Rename{Of: h, To: "Fresh\(((seed % 1000) + 1000) % 1000)Name"}), true)
+		let made = Plan("/ws", mem, loader, "rename \(h) to \"Fresh\(((seed % 1000) + 1000) % 1000)Name\"", true)
 		if made.Status != 0 {
 			return false
 		}
