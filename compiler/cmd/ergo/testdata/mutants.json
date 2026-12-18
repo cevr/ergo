@@ -1796,6 +1796,16 @@
       "to": "\t\tif false && hasMod && d == mod {\n\t\t\tbreak\n\t\t}\n",
       "rule": "The enclosing-ledger walk stops at the module root: a package with no ledger in its module reads no testdata/mutants.json above the module, as cmd/ergo findEnclosingLedger's moduleRoot stop does.",
       "killers": ["compiler/cmd/ergo:law:MutantsPackageLedgerFindsEnclosingModuleLedger"]
+    },
+    {
+      "name": "cmd-ergo-explore-joint-one-pass",
+      "origin": "wf10 CONCURRENT-PLANS-AND-SCHEDULE-SHRINK-AS-ONE r1",
+      "file": "compiler/cmd/ergo/explore_joint.ergo",
+      "decl": "exploreJointShrink",
+      "from": "\t\tgoing = t.Draws != c.Tape.Draws || !slices.Equal(m.Schedule, prev.Schedule)\n",
+      "to": "\t\tgoing = false\n",
+      "rule": "The tape shrink and the schedule minimizer alternate to a fixpoint: one shrink then one minimize leaves a case whose shorter schedule lets the tape shrink further (or whose shorter plans let the schedule shrink), so the printed test is not the smallest pair.",
+      "killers": ["compiler/cmd/ergo:law:PlansAndScheduleShrinkTogether"]
     }
   ]
 }
