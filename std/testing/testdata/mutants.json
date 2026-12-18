@@ -394,6 +394,16 @@
       "to": "let worldDisk = fstest.NewMemory()\n\nfunc World() core.Context[fs.Files | fs.Writes | time.Clock | time.Scheduler | rand.Random] {\n\tlet disk = worldDisk\n",
       "rule": "Each testing.World() makes a new tree: nothing written under one World is in the next (WorldsAreFresh).",
       "killers": ["std/testing:law:WorldsAreFresh"]
+    },
+    {
+      "name": "testing-agrees-with-compares-only-results",
+      "origin": "wf10 OPERATION-TYPE-DERIVES-ITS-ACTS-P4",
+      "file": "std/testing/calls.ergo",
+      "decl": "callsSameReturn",
+      "from": "func callsSameReturn(a callsAnswer, b callsAnswer) bool {\n\tmatch (a, b) {\n\tcase (callsPutA as x, callsPutA as y):\n\t\tcallsSameFail(x.failed, y.failed)\n\tcase (callsGetA as x, callsGetA as y):\n\t\tx.value == y.value && callsSameFail(x.failed, y.failed)\n\tcase (_, _):\n\t\tfalse\n\t}\n}",
+      "to": "func callsSameReturn(a callsAnswer, b callsAnswer) bool {\n\tmatch (a, b) {\n\tcase (callsPutA, callsPutA):\n\t\ttrue\n\tcase (callsGetA as x, callsGetA as y):\n\t\tx.value == y.value\n\tcase (_, _):\n\t\tfalse\n\t}\n}",
+      "rule": "AgreesWith compares the whole Returns: comparing only results leaves two providers that fail with different declared failures equal, so the divergence is missed.",
+      "killers": ["std/testing:law:AgreesWithFindsTheFirstDifferentReturn"]
     }
   ]
 }

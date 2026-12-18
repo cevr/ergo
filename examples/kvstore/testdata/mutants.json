@@ -213,6 +213,16 @@
       "killers": [
         "examples/kvstore/memory:law:TableConcurrentPutDeleteLinearizable"
       ]
+    },
+    {
+      "name": "kvstore-log-loses-last-put",
+      "origin": "wf10 OPERATION-TYPE-DERIVES-ITS-ACTS-P4",
+      "file": "examples/kvstore/file/log.ergo",
+      "decl": "Put",
+      "from": "func Put(l Log, key string, value string) fails kv.Broken { try l.add(Set{Key: key, Value: value}) }",
+      "to": "func Put(l Log, key string, value string) fails kv.Broken { try l.add(Set{Key: key, Value: \"\"}) }",
+      "rule": "A Log keeps the value a Put wrote: writing an empty value for each put makes a Get disagree with memory.Table (law LogAgreesWithTable).",
+      "killers": ["examples/kvstore/file:law:LogAgreesWithTable"]
     }
   ]
 }
