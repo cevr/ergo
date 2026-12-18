@@ -1,6 +1,7 @@
 import github.com/cevr/ergo/modules/atlas/adapter
 import github.com/cevr/ergo/modules/atlas/handle
 import github.com/cevr/ergo/modules/atlas/subagent
+import github.com/cevr/ergo/modules/atlas/thread
 import github.com/cevr/ergo/modules/atlas/turn
 import machines
 import option
@@ -14,6 +15,34 @@ type WakeRecord {
 	PayloadSummary string,
 }
 
+// EnvironmentGone refuses a session actor whose stored environment cannot be
+// attached after a restart; a gone environment is never silently Local.
+type EnvironmentGone {
+	Kind   string,
+	Name   string,
+	Reason string,
+}
+
+// BootEnvironment pairs one live thread with its stored environment data read on boot.
+type BootEnvironment {
+	Thread handle.ThreadID,
+	Data   thread.Environment,
+}
+
+// Environments is the operation type boot reconcile uses to attach a stored
+// environment's providers from its durable data, or refuse with EnvironmentGone.
+type Environments {
+	Attach(data thread.Environment) thread.Environment fails EnvironmentGone,
+}
+
+// StoredEnvironments attaches stored environment data as itself when no live
+// provider layer is bound; the provider rows replace it.
+type StoredEnvironments {} implements Environments
+
+func Attach(_ StoredEnvironments, data thread.Environment) thread.Environment fails EnvironmentGone {
+	data
+}
+
 // BootSnapshot captures durable and in-flight state observed immediately after process boot.
 type BootSnapshot {
 	BootingOwner               handle.OwnerID,
@@ -24,6 +53,7 @@ type BootSnapshot {
 	OpenRequests               []turn.RequestState,
 	PendingRequestsSurviveBoot bool,
 	AgentTree                  subagent.Tree,
+	LiveEnvironments           []BootEnvironment,
 }
 
 // PlanKeepLiveForeignOwner preserves an open KindCall owned by a different live peer server/epoch.
@@ -85,6 +115,21 @@ type PlanKeepEndedTurn {
 // TurnActionPlan describes the reconciliation decision for one TurnState.
 type TurnActionPlan = PlanSettleUnsureTurnLost | PlanKeepQueuedTurn | PlanKeepEndedTurn
 
+// PlanAttachEnvironment records that thread's stored environment data attached on boot.
+type PlanAttachEnvironment {
+	Thread handle.ThreadID,
+	Data   thread.Environment,
+}
+
+// PlanRefuseEnvironment records that thread's stored environment is gone and the actor is refused.
+type PlanRefuseEnvironment {
+	Thread  handle.ThreadID,
+	Refusal EnvironmentGone,
+}
+
+// EnvironmentPlan describes the boot reconciliation outcome for one live thread's environment.
+type EnvironmentPlan = PlanAttachEnvironment | PlanRefuseEnvironment
+
 // ReconcilePlan holds the complete deterministic output of BootReconcile.
 type ReconcilePlan {
 	NextRegistry         handle.RegistryState,
@@ -100,6 +145,7 @@ type ReconcilePlan {
 	KeptLiveForeignCalls []handle.HandleID,
 	ReattachedDurableIDs []handle.HandleID,
 	DeliveredWakeIDs     []string,
+	EnvironmentPlans     []EnvironmentPlan,
 }
 
 func settleTurnAsLost(ts turn.TurnState) turn.TurnState {
@@ -223,6 +269,26 @@ func reconcileTurnPass(turns []turn.TurnState) ([]TurnActionPlan, []turn.TurnSta
 	(turnPlans, reconciledTurns)
 }
 
+func attachEnvironments(live []BootEnvironment, envs Environments) []EnvironmentPlan {
+	let mut plans = []EnvironmentPlan{}
+	for _, entry in live {
+		let attached = envs.Attach(entry.Data) catch {
+		case EnvironmentGone as gone:
+			plans = plans.Append(PlanRefuseEnvironment{Thread: entry.Thread, Refusal: gone})
+			continue
+		}
+		plans = plans.Append(PlanAttachEnvironment{Thread: entry.Thread, Data: attached})
+	}
+	plans
+}
+
+// BootReconcileWithEnvironments reconciles boot state and attaches each live
+// thread's stored environment through envs, refusing a gone one with EnvironmentGone.
+func BootReconcileWithEnvironments(snap BootSnapshot, envs Environments) ReconcilePlan {
+	let plan = BootReconcile(snap)
+	ReconcilePlan{..plan, EnvironmentPlans: attachEnvironments(snap.LiveEnvironments, envs)}
+}
+
 // BootReconcile reconciles durable handles, foreign live calls, wakes, active turns, requests, and subagent nodes on boot.
 func BootReconcile(snap BootSnapshot) ReconcilePlan {
 	let (reg, handlePlans, lostCallIDs, lostNoticeNames, keptForeign, reattached) = reconcileHandlePass(snap)
@@ -262,6 +328,7 @@ func BootReconcile(snap BootSnapshot) ReconcilePlan {
 		KeptLiveForeignCalls: keptForeign,
 		ReattachedDurableIDs: reattached,
 		DeliveredWakeIDs:     deliveredIDs,
+		EnvironmentPlans:     attachEnvironments(snap.LiveEnvironments, StoredEnvironments),
 	}
 }
 
@@ -460,6 +527,7 @@ func stepBootWorld(w BootWorld, a BootAct) machines.Decision[BootWorld, string] 
 			OpenRequests:               []turn.RequestState{},
 			PendingRequestsSurviveBoot: true,
 			AgentTree:                  w.Tree,
+			LiveEnvironments:           []BootEnvironment{},
 		})
 		let mut deliv = w.WakeDeliveries
 		for _, did in plan.DeliveredWakeIDs {
@@ -663,6 +731,7 @@ law ABootKeepsAQuestionOpen(survives bool) {
 		OpenRequests:               []turn.RequestState{q, a},
 		PendingRequestsSurviveBoot: survives,
 		AgentTree:                  subagent.NewTree(idRoot(), subagent.TreeBounds{MaxDepth: 1, MaxFanOut: 1, MaxBudget: 1}),
+		LiveEnvironments:           []BootEnvironment{},
 	})
 	let expired = match plan.ReconciledRequests[1].Status {
 	case turn.RequestExpired:
@@ -685,6 +754,7 @@ law ReconcileDeduplicatesWakesByDeliveryID(alreadyDelivered bool) {
 		OpenRequests:               []turn.RequestState{},
 		PendingRequestsSurviveBoot: false,
 		AgentTree:                  subagent.NewTree(idRoot(), subagent.TreeBounds{MaxDepth: 1, MaxFanOut: 1, MaxBudget: 1}),
+		LiveEnvironments:           []BootEnvironment{},
 	}
 	let plan = BootReconcile(snap)
 	if alreadyDelivered {
@@ -713,6 +783,7 @@ test ReconcileSettlesActiveTurnAsLostAndKeepsForeignCalls {
 		OpenRequests:               []turn.RequestState{},
 		PendingRequestsSurviveBoot: false,
 		AgentTree:                  subagent.NewTree(idRoot(), subagent.TreeBounds{MaxDepth: 1, MaxFanOut: 1, MaxBudget: 1}),
+		LiveEnvironments:           []BootEnvironment{},
 	})
 
 	assert plan.LostCallIDs == []handle.HandleID{handle.HandleID("c-dead")}

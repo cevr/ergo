@@ -706,8 +706,12 @@ func queryBootSnapshotTx(query memory.BootQuery) reconcile.BootSnapshot fails me
 	let sBase = try loadRegistryAndWakesTx(memory.InitialState())
 	let tRows = try queryTx("SELECT thread_json FROM threads ORDER BY seq_order ASC", []sql.Value{})
 	let mut openTurns = []turn.TurnState{}
+	let mut liveEnvs = []reconcile.BootEnvironment{}
 	for _, row in tRows {
 		let t = try decodeThread(try textAt(row, 0))
+		if !t.Archived {
+			liveEnvs = liveEnvs.Append(reconcile.BootEnvironment{Thread: t.ID, Data: thread.EnvironmentOf(t)})
+		}
 		match t.ActiveTurn {
 		case option.Some[turn.TurnState] as at:
 			openTurns = openTurns.Append(at.Value)
@@ -751,6 +755,7 @@ func queryBootSnapshotTx(query memory.BootQuery) reconcile.BootSnapshot fails me
 		OpenRequests:               openReqs,
 		PendingRequestsSurviveBoot: query.PendingRequestsSurviveBoot,
 		AgentTree:                  tree,
+		LiveEnvironments:           liveEnvs,
 	}
 }
 

@@ -7744,6 +7744,54 @@
       "killers": [
         "modules/atlas/serve:law:KernelWorkerTaskStopsOnHandleSupShutdownAndDropsOnCrash"
       ]
+    },
+    {
+      "name": "atlas-env-silent-local-on-restart",
+      "origin": "ATLAS-ENV-DATA-IN-THE-THREAD-RECORD",
+      "file": "modules/atlas/reconcile/reconcile.ergo",
+      "from": "\t\tcase EnvironmentGone as gone:\n\t\t\tplans = plans.Append(PlanRefuseEnvironment{Thread: entry.Thread, Refusal: gone})\n",
+      "to": "\t\tcase EnvironmentGone as gone:\n\t\t\tlet _ = gone\n\t\t\tplans = plans.Append(PlanAttachEnvironment{Thread: entry.Thread, Data: thread.Local{Root: \"\"}})\n",
+      "rule": "A stored environment that is gone on restart is refused EnvironmentGone, never silently attached as Local (M15 HandleMatchesData, mutant SilentLocalOnRestart).",
+      "anchor": {
+        "tests": [
+          "modules/atlas/memory:law:EnvironmentIsReattachedOrRefused"
+        ]
+      },
+      "killers": [
+        "modules/atlas/memory:law:EnvironmentIsReattachedOrRefused"
+      ]
+    },
+    {
+      "name": "atlas-env-old-thread-not-local",
+      "origin": "ATLAS-ENV-DATA-IN-THE-THREAD-RECORD",
+      "file": "modules/atlas/thread/environment_data.ergo",
+      "from": "\t\tLocal{Root: environmentDataWorkingDirectory(t)}\n",
+      "to": "\t\tMemory{Seed: \"\"}\n",
+      "rule": "A thread record written before the Environment field reads as Local at its recorded working directory, the only place Local is a default.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/thread:law:OldThreadReadsAsLocal"
+        ]
+      },
+      "killers": [
+        "modules/atlas/thread:law:OldThreadReadsAsLocal"
+      ]
+    },
+    {
+      "name": "atlas-env-child-starts-local",
+      "origin": "ATLAS-ENV-DATA-IN-THE-THREAD-RECORD",
+      "file": "modules/atlas/memory/decide.ergo",
+      "from": "\t\treturn thread.EnvironmentOf(p.Value)\n",
+      "to": "\t\treturn thread.Local{Root: string(p.Value.ID)}\n",
+      "rule": "A child whose start names no environment copies its parent's stored environment data rather than starting Local (M15 ChildActsInParents, mutant ChildStartsLocal).",
+      "anchor": {
+        "tests": [
+          "modules/atlas/memory:law:ChildCopiesItsParentsEnvironment"
+        ]
+      },
+      "killers": [
+        "modules/atlas/memory:law:ChildCopiesItsParentsEnvironment"
+      ]
     }
   ]
 }
