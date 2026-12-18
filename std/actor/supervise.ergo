@@ -124,6 +124,10 @@ func superviseTaskDrops(clk time.Manual, crash bool) bool needs time.Scheduler |
 	case _:
 		return false
 	}
+	// AddChild returns once the supervisor started U's adapter, not once
+	// U's task runs: wait until every task of the clock's domain waits, so
+	// U is parked on gate2 with its exit action armed before the shutdown.
+	clk.Advance(0s)
 	log.Set([]string{})
 	Shutdown(sup) catch {
 	case _:
