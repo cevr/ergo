@@ -8,10 +8,8 @@
 // 0's token (runtime/explore/sched, token.go). --schedule replays a token.
 // dfs (touched for NATIVE-VERIFY-EXPLORE-DFS-P2) searches every schedule
 // up to --preempt B preemptions (explore_dfs.ergo); verify explore hands
-// the bound on as --explore dfs:B. pct (touched for
-// NATIVE-VERIFY-EXPLORE-PCT-AND-MINIMIZE-P3) runs stage 0's PCT schedules
-// of bug depth --depth D, handed on as --explore pct:D (explore_pct.ergo);
-// every mode's failing schedule is minimized before it is printed.
+// the bound on as --explore dfs:B. pct is stage 0's other mode, not built
+// here yet.
 
 import compiler/check/load
 import compiler/nb2/laws
@@ -32,7 +30,7 @@ import strings
 let exploreCmdModes = []string{"dfs", "pct", "random"}
 
 // exploreCmdBuilt are the modes this command runs.
-let exploreCmdBuilt = []string{"dfs", "pct", "random"}
+let exploreCmdBuilt = []string{"dfs", "random"}
 
 // exploreCmdDefaultPreempt and exploreCmdDfsSchedules are dfs's bounds
 // when no flag gives one, stage 0's: 2 preemptions (Loom suggests 2 or 3)
@@ -49,26 +47,15 @@ let exploreCmdDefaultSchedules = 100
 // the search's mode as --explore.
 func exploreCmdVerify(args []string, workDir string, environ []string, exe string) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr {
 	if args.Len() == 1 && (args[0] == "--help" || args[0] == "-h") {
-		io.Stdout.Print(WorkspaceSubHelp("verify explore", "verify explore [dfs|pct|random] [PATH...] [-k PATTERN] [--preempt B] [--depth D] [--schedules N] [--seed N] [--schedule TOKEN]", "Explore concurrent task schedules of a package's tests."))
+		io.Stdout.Print(WorkspaceSubHelp("verify explore", "verify explore [dfs|pct|random] [PATH...] [-k PATTERN] [--preempt B] [--schedules N] [--seed N] [--schedule TOKEN]", "Explore concurrent task schedules of a package's tests."))
 		return 0
 	}
 	let mut mode = ""
 	let mut rest = []string{}
 	let mut preempt = ""
-	let mut depth = ""
 	let mut i = 0
 	for i < args.Len() {
 		let a = args[i]
-		if a == "--depth" || strings.HasPrefix(a, "--depth=") {
-			let value = if a == "--depth" && i+1 < args.Len() { args[i+1] } else { strings.TrimPrefix(a, "--depth=") }
-			if a == "--depth" && i+1 == args.Len() || !exploreCmdCount(value) || value == "0" {
-				io.Stderr.Eprintln("ergo verify explore: --depth takes a number above 0, not " + strconv.Quote(value))
-				return 2
-			}
-			depth = value
-			i = i + (if a == "--depth" { 2 } else { 1 })
-			continue
-		}
 		if a == "--preempt" || strings.HasPrefix(a, "--preempt=") {
 			let value = if a == "--preempt" && i+1 < args.Len() { args[i+1] } else { strings.TrimPrefix(a, "--preempt=") }
 			if a == "--preempt" && i+1 == args.Len() || !exploreCmdCount(value) {
@@ -107,20 +94,16 @@ func exploreCmdVerify(args []string, workDir string, environ []string, exe strin
 		io.Stderr.Eprintln("ergo verify explore: --preempt bounds dfs only")
 		return 2
 	}
-	if depth != "" && mode != "pct" {
-		io.Stderr.Eprintln("ergo verify explore: --depth bounds pct only")
-		return 2
-	}
-	let explore = if preempt != "" { mode + ":" + preempt } else if depth != "" { mode + ":" + depth } else { mode }
+	let explore = if preempt != "" { mode + ":" + preempt } else { mode }
 	RunTestExec(if mode == "" { rest } else { rest.Concat([]string{"--explore", explore}) }, workDir, environ, exe)
 }
 
 // exploreCmdMode is --explore's mode when this command runs it (dfs with
-// its preemption bound as dfs:B, pct with its depth as pct:D): a FlagError for a mode stage 0 has that
+// its preemption bound as dfs:B): a FlagError for a mode stage 0 has that
 // is not built here, or none.
 func exploreCmdMode(mode string) string fails FlagError {
 	let (base, _) = exploreCmdBound(mode)
-	if slices.Contains(exploreCmdBuilt, mode) || (base == "dfs" || base == "pct" && mode != "pct:0") && exploreCmdCount(mode[4:mode.Len()]) {
+	if slices.Contains(exploreCmdBuilt, mode) || base == "dfs" && exploreCmdCount(mode[4:mode.Len()]) {
 		return mode
 	}
 	if slices.Contains(exploreCmdModes, mode) {
@@ -136,7 +119,6 @@ func exploreCmdMode(mode string) string fails FlagError {
 // command, source the package as the command named it); 0 or 1.
 func exploreCmdSearch(opts TestOptions, source string, pkgPath string, loaded load.Program, stdDir string, want []string) int needs fs.Files | io.Stdout | io.Stderr {
 	let (mode, preempt) = if opts.Schedule != "" { ("replay", 0) } else { exploreCmdBound(opts.Explore) }
-	let bug = if mode == "pct" && !strings.Contains(opts.Explore, ":") { explorePctDefaultDepth } else { preempt }
 	let mut names = []string{}
 	for n in laws.ExploreTests(loaded, pkgPath) {
 		if want.Len() == 0 || slices.Contains(want, n) {
@@ -178,22 +160,9 @@ func exploreCmdSearch(opts TestOptions, source string, pkgPath string, loaded lo
 			blocked = blocked + rep.SleepBlocked
 			proved = proved && rep.Proved
 			if rep.Found {
-				let f = explorePctMinimize(exploreDfsCase{c: c}, rep.Failure)
+				let f = rep.Failure
 				let why = if f.Refused { "refused: " + f.Msg } else { f.Msg }
 				exploreCmdFailed(mode, name, why, "\(runs) schedules, \(points) points, depth \(depth), \(blocked) sleep-set blocked", f.Schedule, source)
-				return 1
-			}
-			continue
-		}
-		if mode == "pct" {
-			let rep = explorePctSample(exploreDfsCase{c: c}, seed, budget, bug)
-			runs = runs + rep.Schedules
-			points = points + rep.Points
-			depth = if rep.Depth > depth { rep.Depth } else { depth }
-			if rep.Found {
-				let f = explorePctMinimize(exploreDfsCase{c: c}, rep.Failure)
-				let why = if f.Refused { "refused: " + f.Msg } else { f.Msg }
-				exploreCmdFailed(mode, name, why, "\(runs) schedules, \(points) points, depth \(depth)", f.Schedule, source)
 				return 1
 			}
 			continue
@@ -219,14 +188,7 @@ func exploreCmdSearch(opts TestOptions, source string, pkgPath string, loaded lo
 				io.Stdout.Println("FAIL explore \(mode): \(name): refused: \(r.Msg) (\(counters))")
 				return 1
 			case _:
-				// A failing schedule of the search is printed minimized
-				// (explore_pct.ergo), when its replay fails the same way.
-				let mut picks = r.Picks
-				if mode != "replay" && r.Diverged == "" {
-					let f = explorePctMinimize(exploreDfsCase{c: c}, exploreDfsCase{c: c}.Run(r.Picks))
-					picks = if f.Failed && f.Diverged == "" && f.Msg == r.Msg { f.Schedule } else { picks }
-				}
-				exploreCmdFailed(mode, name, r.Msg, counters, picks, source)
+				exploreCmdFailed(mode, name, r.Msg, counters, r.Picks, source)
 				return 1
 			}
 		}
@@ -240,8 +202,7 @@ func exploreCmdSearch(opts TestOptions, source string, pkgPath string, loaded lo
 	if mode == "replay" {
 		io.Stdout.Println("ok explore replay: the schedule replays with no failure (\(counters))")
 	} else {
-		let named = if mode == "pct" { "pct, depth \(bug)" } else { mode }
-		io.Stdout.Println("ok explore \(mode): no failure in \(runs) schedules (\(named)) (\(counters))")
+		io.Stdout.Println("ok explore \(mode): no failure in \(runs) schedules (\(mode)) (\(counters))")
 	}
 	0
 }
@@ -386,22 +347,6 @@ type exploreCmdLab {
 		let replayed = exploreCmdLine(rout, "FAIL explore replay: LostUpdate: ")
 		let (plain, _) = Race([]string{"test", "./"})
 		again == 1 && exploreCmdWhy(replayed) == exploreCmdWhy(found) && plain == 0
-	},
-
-	// ExplorePctFindsAndReplaysTheLostUpdate (touched for
-	// NATIVE-VERIFY-EXPLORE-PCT-AND-MINIMIZE-P3): verify explore pct of
-	// depth 3 finds the lost update within 200 schedules (it needs a
-	// priority change point between a task's Get and its Set) and prints a
-	// replay command that fails the same way.
-	law ExplorePctFindsAndReplaysTheLostUpdate() {
-		let (code, out) = Race([]string{"verify", "explore", "pct", "./", "--depth", "3", "--schedules", "200"})
-		let found = exploreCmdLine(out, "FAIL explore pct: LostUpdate: ")
-		let replay = exploreCmdLine(out, "replay: ergo test ./ -k '^LostUpdate$' --schedule '")
-		if code != 1 || found == "" || strings.Contains(found, "not deterministic") || replay == "" || !strings.HasSuffix(replay, "'") {
-			return false
-		}
-		let (again, rout) = Race([]string{"test", "./", "-k", "^LostUpdate$", "--schedule", replay[0 : replay.Len()-1]})
-		again == 1 && exploreCmdWhy(exploreCmdLine(rout, "FAIL explore replay: LostUpdate: ")) == exploreCmdWhy(found)
 	},
 
 	// ExploreDfsFindsAndReplaysTheLostUpdate (touched for
