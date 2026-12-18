@@ -503,7 +503,18 @@ func validateRelocColumns(o Object) fails ObjError {
 		}
 		let kind = o.RelocKind[i]
 		if kind > RelocArm64PageOff12 || !RelocValidForArch(o.Arch, kind) {
-			return ObjError{Op: "validate", Reason: "relocation kind invalid for target architecture"}
+			let dbgArch = match o.Arch {
+			case ArchX86_64:
+				"x86_64"
+			case ArchARM64:
+				"arm64"
+			}
+			let dbgName = o.Names.At(o.SymNameID[int(sym)])
+			let dbgPrev = if i > 0 { "\(o.RelocKind[i-1])@\(o.RelocOff[i-1])" } else { "-" }
+			let dbgNext = if i+1 < n { "\(o.RelocKind[i+1])@\(o.RelocOff[i+1])" } else { "-" }
+			let dbgGt = kind > RelocArm64PageOff12
+			let dbgOk = RelocValidForArch(o.Arch, kind)
+			return ObjError{Op: "validate", Reason: "relocation kind invalid for target architecture DBG i=\(i) n=\(n) kind=\(kind) gt=\(dbgGt) valid=\(dbgOk) arch=\(dbgArch) sec=\(sec) off=\(o.RelocOff[i]) sym=\(sym) name=\(dbgName) addend=\(o.RelocAddend[i]) prev=\(dbgPrev) next=\(dbgNext) nsyms=\(nSyms) text=\(o.Text.Len()) data=\(o.Data.Len())"}
 		}
 		let off = uint64(o.RelocOff[i])
 		let width = uint64(RelocPatchWidth(kind))
