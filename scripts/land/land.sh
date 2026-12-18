@@ -1132,6 +1132,12 @@ lander_fixpoint() {
   vline "$a" bounded env GOMAXPROCS=4 timeout "$FIXPOINT_TIMEOUT" sh compiler/nb2/nb2fixpoint.sh "${TMPDIR:-/tmp}/nb2fixpoint-g$G"
 }
 
+# verify_lines runs the Light verify's lines in their order; light_verify
+# runs them here, lbx_verify collects them for the boxes.
+verify_lines() {
+  lander_cheap && caller_lines && lander_agree && lander_fixpoint
+}
+
 # light_verify runs the lander's cheap checks, the heads' Light verify
 # commands, nb2agree and nb2fixpoint, in both modes, and names every failed line at the
 # end. A failed build of bin/ergo before it stops the landing at the build.
@@ -1147,7 +1153,7 @@ light_verify() {
   if [ "$BOXES" -gt 0 ]; then
     lbx_verify
   else
-    lander_cheap && caller_lines && lander_agree && lander_fixpoint
+    verify_lines
   fi
   if [ "$NFAIL" = 0 ]; then
     echo "VERIFY OK"
@@ -1184,7 +1190,7 @@ lbx_verify() {
   LBX=$(mktemp -d "${TMPDIR:-/tmp}/land-box-g$G.XXXXXX") || LBX=
   if [ -z "$LBX" ] || ! mkdir "$LBX/items" "$LBX/rc" "$LBX/log" "$LBX/where" "$LBX/tries" "$LBX/claim" "$LBX/kit"; then
     echo "BOX: no scratch folder: every line runs here"
-    lander_cheap && caller_lines && lander_agree && lander_fixpoint
+    verify_lines
     return
   fi
   : >"$LBX/list"
@@ -1201,7 +1207,7 @@ lbx_verify() {
   trap 'exit 130' INT
   trap 'exit 143' TERM
   LBX_COLLECT=1
-  { lander_cheap && caller_lines && lander_agree && lander_fixpoint; } >"$LBX/collected" 2>&1
+  verify_lines >"$LBX/collected" 2>&1
   LBX_COLLECT=
   [ ! -s "$LBX/list" ] || lbx_pool
   lbx_replay
