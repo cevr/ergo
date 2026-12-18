@@ -12,6 +12,90 @@
       "killers": [
         "std/trace:law:WithIncomingSpanPropagatesContext"
       ]
+    },
+    {
+      "name": "obs-trace-accept-zero-traceid",
+      "origin": "OBS-1",
+      "file": "std/trace/context.ergo",
+      "decl": "isNonZeroLowerHex",
+      "from": "\t\tif c != byte('0') {\n\t\t\tanyNonZero = true\n\t\t}\n\t}\n\tanyNonZero",
+      "to": "\t\tif c != byte('0') {\n\t\t\tanyNonZero = true\n\t\t}\n\t}\n\tlet _ = anyNonZero\n\ttrue",
+      "rule": "W3C traceparent strictly rejects all-zero trace-id and span-id values with InvalidTraceparent.",
+      "killers": [
+        "std/trace:law:InvalidTraceparentRejected"
+      ]
+    },
+    {
+      "name": "obs-trace-leak-redacted-value",
+      "origin": "OBS-1",
+      "file": "std/trace/event.ergo",
+      "decl": "RedactedText",
+      "from": "func RedactedText() string { \"[REDACTED]\" }",
+      "to": "func RedactedText() string { \"\" }",
+      "rule": "RedactedVal fields always serialize as the canonical [REDACTED] marker.",
+      "killers": [
+        "std/trace:law:RedactedTextIsCanonicalMarker"
+      ]
+    },
+    {
+      "name": "obs-trace-drop-duration",
+      "origin": "OBS-1",
+      "file": "std/trace/wide.ergo",
+      "decl": "finalizeAndEmit",
+      "from": "\tlet elapsed = time.Clock.Now().Sub(start)",
+      "to": "\tlet _ = time.Clock.Now().Sub(start)\n\tlet elapsed = 0ns",
+      "rule": "Emitted WideEvents record exact elapsed duration measured from time.Clock.",
+      "killers": [
+        "std/trace:law:NestedSpansPreserveTraceIDAndLinkParent"
+      ]
+    },
+    {
+      "name": "obs-trace-drop-log-annotations",
+      "origin": "OBS-1",
+      "file": "std/trace/wide.ergo",
+      "decl": "initialFieldsFromLog",
+      "from": "\tlet mut out = []Field{}\n\tfor a in attrs {\n\t\tout = upsertField(out, Str(a.Key, a.Text))\n\t}\n\tout",
+      "to": "\tlet _ = attrs\n\t[]Field{}",
+      "rule": "Active log.Annotate context values flow automatically into canonical WideEvent fields.",
+      "killers": [
+        "std/trace:law:LogAnnotationsFlowIntoWideEvent"
+      ]
+    },
+    {
+      "name": "obs-trace-drop-parent-span-id",
+      "origin": "OBS-1",
+      "file": "std/trace/wide.ergo",
+      "decl": "makeSpanHandle",
+      "from": "\t\tcase option.Some[activeHandle] as parent:\n\t\t\tlet ps option.Option[string] = option.Some[string]{Value: parent.Value.ctx.SpanID}\n\t\t\t(parent.Value.ctx.TraceID, ps, parent.Value.ctx.Sampled)",
+      "to": "\t\tcase option.Some[activeHandle] as parent:\n\t\t\t(parent.Value.ctx.TraceID, noneParent, parent.Value.ctx.Sampled)",
+      "rule": "Nested child spans link ParentSpanID to the enclosing parent span's SpanID.",
+      "killers": [
+        "std/trace:law:NestedSpansPreserveTraceIDAndLinkParent"
+      ]
+    },
+    {
+      "name": "obs-trace-overwrite-instead-of-sum-counter",
+      "origin": "OBS-1",
+      "file": "std/trace/wide.ergo",
+      "decl": "addCounter",
+      "from": "\t\t\tout = out.Append(Counter{Key: key, Value: c.Value + delta})",
+      "to": "\t\t\tout = out.Append(Counter{Key: key, Value: delta})",
+      "rule": "Repeated Count calls on the same key accumulate by addition rather than overwriting.",
+      "killers": [
+        "std/trace:law:CountersAndTimingsAccumulateAcrossCalls"
+      ]
+    },
+    {
+      "name": "obs-trace-skip-emit-on-error",
+      "origin": "OBS-1",
+      "file": "std/trace/wide.ergo",
+      "decl": "finalizeAndEmit",
+      "from": "\tif !shouldEmit {\n\t\treturn\n\t}",
+      "to": "\tif !shouldEmit || !completed {\n\t\treturn\n\t}",
+      "rule": "Spans that exit via typed failure still emit their canonical WideEvent with OutcomeError.",
+      "killers": [
+        "std/trace:law:WithSpanEmitsExactlyOneCanonicalEvent"
+      ]
     }
   ]
 }

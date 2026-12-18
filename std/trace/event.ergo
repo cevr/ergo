@@ -59,6 +59,35 @@ func Redacted(key string) Field { Field{Key: key, Value: RedactedVal} }
 // RedactedText returns the canonical serialized marker for redacted fields.
 func RedactedText() string { "[REDACTED]" }
 
+// RedactedTextIsCanonicalMarker: the redacted marker is the literal
+// "[REDACTED]" everywhere a redacted field is read or encoded: RedactedText,
+// FieldText and EncodeJSON, at top level and inside a group.
+law RedactedTextIsCanonicalMarker(key string) {
+	let k = if key == "" { "secret" } else { key }
+	let ev = WideEvent{
+		Timestamp:    time.Unix(1700000000, 0),
+		TraceID:      "0123456789abcdef0123456789abcdef",
+		SpanID:       "0123456789abcdef",
+		ParentSpanID: option.None,
+		Name:         "auth",
+		Service:      ServiceMeta{Service: "", Version: "", DeploymentID: "", Region: ""},
+		Duration:     5ms,
+		Outcome:      OutcomeOK,
+		Fields:       []Field{
+			Redacted(k),
+			Group("auth", []Field{Redacted("token")}),
+		},
+		Counters: []Counter{},
+		Timings:  []Timing{},
+		Tags:     []string{},
+	}
+	let raw = EncodeJSON(ev)
+	always RedactedText() == "[REDACTED]"
+	always FieldText(ev, k) == option.Some[string]{Value: "[REDACTED]"}
+	always strings.Contains(raw, "\"[REDACTED]\"")
+	true
+}
+
 // Counter is an accumulated integer counter recorded during a span.
 type Counter {
 	Key   string,
