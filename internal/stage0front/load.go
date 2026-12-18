@@ -689,6 +689,20 @@ func modulePathProblem(module string) string {
 	return ""
 }
 
+// stdModule is the module path std/ergo.mod names.
+const stdModule = "github.com/cevr/ergo/std"
+
+// stdFolder is the std import path ("maps", "ui/kit") of path, a package
+// of the std module, so a std folder checks under the one identity it has
+// when it is imported; ok is false outside the std module.
+func (l *loader) stdFolder(path string) (string, bool) {
+	if l.module != stdModule {
+		return "", false
+	}
+	rel, ok := strings.CutPrefix(path, stdModule+"/")
+	return rel, ok && rel != ""
+}
+
 // local is the folder of an import path inside the module, if it names
 // one.
 func (l *loader) local(path string) (string, bool) {
@@ -1055,6 +1069,9 @@ func (l *loader) checkPackage(p *loadedPackage, main bool, ds map[*loadedPackage
 	path := p.path
 	if main {
 		path = "main" // the root package is the program's main package
+		if std, ok := l.stdFolder(p.path); ok {
+			path = std // a folder of the std module is its std package
+		}
 	}
 	probe := l.cache != nil && l.cache.legacyOn()
 	var ckey, probeKey, plainKey, plainProbeKey string
