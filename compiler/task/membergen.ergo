@@ -1,0 +1,525 @@
+// Package task: membergen.ergo finds the generators a workspace's
+// members hold: one MEMBER:gen node per member holding a package `ergo gen` wrote,
+// found by the ergo.gen marker in its folder, which writes each such
+// package again from its contract (cmd/ergo/taskmember.go memberGens and
+// memberNodes).
+
+import filepath
+import fs
+import fstest
+import option
+import slices
+import strings
+
+// membergenKinds are the kinds ergo gen writes, in the order a member's
+// run writes them: the hub (api) first, since every transport is
+// generated over the hub as it is now.
+let membergenKinds = []string{"api", "schema", "rpc", "cli", "mcp", "llm", "fleet"}
+
+// membergenScript runs EXE gen KIND TARGET for each KIND TARGET pair after
+// EXE, in order, and stops at the first that fails.
+let membergenScript = "e=\"$1\"; shift; while [ \"$#\" -gt 1 ]; do \"$e\" gen \"$1\" \"$2\" || exit 1; shift 2; done"
+
+// Elsewhere is a package holding ergo gen's marker that ergo gen did not
+// write beside its contract: Pkg its folder relative to the workspace
+// root, Contract the PATH.NAME its marker names. Another generator must
+// write it, or nothing keeps it current.
+type Elsewhere {
+	Pkg      string,
+	Contract string,
+}
+
+// MemberGens is what DiscoverMemberGens finds: the derived MEMBER:gen
+// nodes, each member after the members it requires, and the generated
+// packages that are not ergo gen's to write again.
+type MemberGens {
+	Nodes     []Node,
+	Elsewhere []Elsewhere,
+}
+
+// membergenMember is a workspace member: its folder relative to the root,
+// that folder on disk, and its ergo.mod module path ("" when it has none).
+type membergenMember {
+	Rel    string,
+	Dir    string,
+	Module string,
+}
+
+// membergenPkg is a package ergo gen wrote in a member: its kind, the
+// operation type (or for schema the type) it was written from, and the
+// folders of its contract and of itself, relative to the root.
+type membergenPkg {
+	Kind     string,
+	Name     string,
+	Contract string,
+	Pkg      string,
+}
+
+// membergenAdmit reports whether a walk enters a folder of this name (the
+// rule of driver.AdmitFolder).
+func membergenAdmit(name string) bool {
+	if name == "" || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") {
+		return false
+	}
+	name != "testdata" && name != "node_modules" && name != "vendor" && name != "ergo.bind"
+}
+
+func membergenSkipped(skips []string, rel string) bool {
+	for s in skips {
+		let c = filepath.Clean(s)
+		if rel == c || strings.HasPrefix(rel, c+"/") {
+			return true
+		}
+	}
+	false
+}
+
+func membergenAbs(root string, rel string) string {
+	if rel == "." { root } else { filepath.Join([]string{root, rel}) }
+}
+
+func membergenChild(rel string, name string) string {
+	if rel == "." { name } else { rel + "/" + name }
+}
+
+// membergenFolders are the sorted names of the folders in abs.
+func membergenFolders(abs string) ([]string, string) needs fs.Files {
+	let names = fs.Files.ReadDir(abs) catch {
+	case fs.NotFound as nf:
+		return ([]string{}, nf.Path + ": not found")
+	case fs.Denied as dn:
+		return ([]string{}, dn.Path + ": permission denied")
+	case fs.Failed as ff:
+		return ([]string{}, ff.Path + ": " + ff.Reason)
+	}
+	let mut out = []string{}
+	for name in slices.Sort(slices.Clone(names)) {
+		let st = fs.Files.Stat(filepath.Join([]string{abs, name})) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			continue
+		}
+		if st.Dir {
+			out = out.Append(name)
+		}
+	}
+	(out, "")
+}
+
+// membergenRead is the text of the file at path, None when there is none.
+func membergenRead(path string) (option.Option[string], string) needs fs.Files {
+	let st = fs.Files.Stat(path) catch {
+	case fs.NotFound:
+		return (option.None, "")
+	case fs.Denied as dn:
+		return (option.None, dn.Path + ": permission denied")
+	case fs.Failed as ff:
+		return (option.None, ff.Path + ": " + ff.Reason)
+	}
+	if st.Dir {
+		return (option.None, "")
+	}
+	let text = fs.Files.ReadFile(path) catch {
+	case fs.NotFound:
+		return (option.None, "")
+	case fs.Denied as dn:
+		return (option.None, dn.Path + ": permission denied")
+	case fs.Failed as ff:
+		return (option.None, ff.Path + ": " + ff.Reason)
+	}
+	(option.Some[string]{Value: text}, "")
+}
+
+// membergenModule is the module line's path of an ergo.mod text.
+func membergenModule(text string) string {
+	for line in strings.Split(text, "\n") {
+		let f = strings.Fields(line)
+		if f.Len() == 2 && f[0] == "module" {
+			return f[1]
+		}
+	}
+	""
+}
+
+// membergenReplaces are the local targets of a go.mod's replace lines (a
+// folder path, with no version), as the module's own text writes them.
+func membergenReplaces(text string) []string {
+	let mut out = []string{}
+	let mut block = false
+	for raw in strings.Split(text, "\n") {
+		let (code, _) = strings.CutOrAll(raw, "//")
+		let line = strings.TrimSpace(code)
+		let f = strings.Fields(line)
+		let mut body = ""
+		if block {
+			if line == ")" {
+				block = false
+				continue
+			}
+			body = line
+		} else if f.Len() == 2 && f[0] == "replace" && f[1] == "(" {
+			block = true
+			continue
+		} else if f.Len() > 1 && f[0] == "replace" {
+			body = strings.TrimSpace(line[7:line.Len()])
+		} else {
+			continue
+		}
+		let target = match strings.Cut(body, "=>") {
+		case option.Some[strings.Halves] as h:
+			strings.Fields(h.Value.After)
+		case option.None:
+			continue
+		}
+		if target.Len() != 1 {
+			continue
+		}
+		let p = target[0]
+		if p == "." || p == ".." || strings.HasPrefix(p, "./") || strings.HasPrefix(p, "../") || filepath.IsAbs(p) {
+			out = out.Append(p)
+		}
+	}
+	out
+}
+
+// membergenMembers are the members of the workspace at root, by folder: each
+// admitted folder holding an ergo.mod, but a skipped one and the folders
+// below it.
+func membergenMembers(root string, skips []string) ([]membergenMember, string) needs fs.Files {
+	let mut out = []membergenMember{}
+	let mut pending = []string{"."}
+	for pending.Len() > 0 {
+		let rel = pending[pending.Len()-1]
+		pending = pending.Slice(0, pending.Len()-1)
+		if rel != "." && (!membergenAdmit(filepath.Base(rel)) || membergenSkipped(skips, rel)) {
+			continue
+		}
+		let abs = membergenAbs(root, rel)
+		let (mod, merr) = membergenRead(filepath.Join([]string{abs, "ergo.mod"}))
+		if merr != "" {
+			return (out, merr)
+		}
+		match mod {
+		case option.Some[string] as t:
+			out = out.Append(membergenMember{Rel: rel, Dir: abs, Module: membergenModule(t.Value)})
+		case option.None:
+		}
+		let (subs, serr) = membergenFolders(abs)
+		if serr != "" {
+			return (out, serr)
+		}
+		for s in subs {
+			pending = pending.Append(membergenChild(rel, s))
+		}
+	}
+	let rels = slices.Sort(slices.Transform(out, func(m membergenMember) string { m.Rel }))
+	let mut sorted = []membergenMember{}
+	for r in rels {
+		for m in out {
+			if m.Rel == r {
+				sorted = sorted.Append(m)
+			}
+		}
+	}
+	(sorted, "")
+}
+
+// membergenRequires are, for each member, the members its go.mod replaces
+// locally, sorted and once each.
+func membergenRequires(members []membergenMember) ([][]int, string) needs fs.Files {
+	let mut out = [][]int{}
+	for i in 0..members.Len() {
+		let m = members[i]
+		let mut deps = []int{}
+		let (gm, gerr) = membergenRead(filepath.Join([]string{m.Dir, "go.mod"}))
+		if gerr != "" {
+			return (out, gerr)
+		}
+		match gm {
+		case option.Some[string] as t:
+			for p in membergenReplaces(t.Value) {
+				let target = if filepath.IsAbs(p) { filepath.Clean(p) } else { filepath.Clean(filepath.Join([]string{m.Dir, p})) }
+				for j in 0..members.Len() {
+					if j != i && filepath.Clean(members[j].Dir) == target && !slices.Contains(deps, j) {
+						deps = deps.Append(j)
+					}
+				}
+			}
+		case option.None:
+		}
+		out = out.Append(slices.Sort(deps))
+	}
+	(out, "")
+}
+
+// membergenVisit places i after every member it requires (depth first),
+// leaving a member on a cycle where it was met.
+func membergenVisit(i int, requires [][]int, state []int, out []int) ([]int, []int) {
+	if state[i] != 0 {
+		return (state, out)
+	}
+	let mut st = state
+	st[i] = 1
+	let mut o = out
+	for j in requires[i] {
+		let (s2, o2) = membergenVisit(j, requires, st, o)
+		st = s2
+		o = o2
+	}
+	st[i] = 2
+	(st, o.Append(i))
+}
+
+// membergenOrder is the members dependency first (Workspace.Order).
+func membergenOrder(requires [][]int) []int {
+	let mut state = []int{}
+	for _ in 0..requires.Len() {
+		state = state.Append(0)
+	}
+	let mut out = []int{}
+	for i in 0..requires.Len() {
+		let (s, o) = membergenVisit(i, requires, state, out)
+		state = s
+		out = o
+	}
+	out
+}
+
+// membergenReach is i and, transitively, every member it requires.
+func membergenReach(i int, requires [][]int) []int {
+	let mut seen = []int{i}
+	let mut k = 0
+	for k < seen.Len() {
+		for j in requires[seen[k]] {
+			if !slices.Contains(seen, j) {
+				seen = seen.Append(j)
+			}
+		}
+		k = k + 1
+	}
+	seen
+}
+
+// membergenRank is a kind's place in a member's run: the hub first.
+func membergenRank(kind string) int {
+	slices.Index(membergenKinds, kind)
+}
+
+// membergenBefore orders a member's packages: by kind, hub first, then by
+// folder.
+func membergenBefore(a membergenPkg, b membergenPkg) bool {
+	let ra = membergenRank(a.Kind)
+	let rb = membergenRank(b.Kind)
+	if ra != rb {
+		return ra < rb
+	}
+	strings.Compare(a.Pkg, b.Pkg) < 0
+}
+
+// membergenSorted sorts pkgs by membergenBefore, stably.
+func membergenSorted(pkgs []membergenPkg) []membergenPkg {
+	let mut out = []membergenPkg{}
+	for p in pkgs {
+		let mut at = out.Len()
+		for at > 0 && membergenBefore(p, out[at-1]) {
+			at = at - 1
+		}
+		out = out.Slice(0, at).Append(p).Concat(out.Slice(at, out.Len()))
+	}
+	out
+}
+
+// membergenMarker is the kind and subjects of an ergo.gen marker text.
+func membergenMarker(text string) (string, []string) {
+	let mut kind = ""
+	let mut subjects = []string{}
+	for line in strings.Split(text, "\n") {
+		let f = strings.Fields(line)
+		if f.Len() == 2 && f[0] == "kind" {
+			kind = f[1]
+		} else if f.Len() == 2 && f[0] == "subject" {
+			subjects = subjects.Append(f[1])
+		}
+	}
+	(kind, subjects)
+}
+
+// membergenPkgs are the packages ergo gen wrote below member m, in
+// membergenBefore's order; a folder of a nested member (nested) or a
+// skipped one is not m's. A package whose marker names a contract other
+// than the folder above it goes to the second result: another generator
+// writes it.
+func membergenPkgs(root string, m membergenMember, nested []string, skips []string) ([]membergenPkg, []Elsewhere, string) needs fs.Files {
+	let mut out = []membergenPkg{}
+	let mut elsewhere = []Elsewhere{}
+	let mut pending = []string{m.Rel}
+	for pending.Len() > 0 {
+		let rel = pending[pending.Len()-1]
+		pending = pending.Slice(0, pending.Len()-1)
+		if rel != m.Rel && (slices.Contains(nested, rel) || !membergenAdmit(filepath.Base(rel)) || membergenSkipped(skips, rel)) {
+			continue
+		}
+		let abs = membergenAbs(root, rel)
+		let (subs, serr) = membergenFolders(abs)
+		if serr != "" {
+			return (out, elsewhere, serr)
+		}
+		for s in subs {
+			pending = pending.Append(membergenChild(rel, s))
+		}
+		let (marker, rerr) = membergenRead(filepath.Join([]string{abs, "ergo.gen"}))
+		if rerr != "" {
+			return (out, elsewhere, rerr)
+		}
+		let text = match marker {
+		case option.Some[string] as t:
+			t.Value
+		case option.None:
+			continue
+		}
+		let (kind, subjects) = membergenMarker(text)
+		if !slices.Contains(membergenKinds, kind) {
+			continue
+		}
+		if subjects.Len() == 0 || (kind != "schema" && subjects.Len() != 1) {
+			return (out, elsewhere, rel + ": ergo.gen has the wrong number of subjects for " + kind)
+		}
+		// A schema command regenerates the whole folder, so it runs once.
+		let subject = subjects[0]
+		let dot = strings.LastIndex(subject, ".")
+		if dot <= 0 || dot == subject.Len()-1 {
+			return (out, elsewhere, rel + ": ergo.gen names no PATH.NAME subject: " + subject)
+		}
+		let from = subject[0:dot]
+		let name = subject[dot+1 : subject.Len()]
+		let contract = filepath.Dir(rel)
+		let within = if m.Rel == "." { contract } else { strings.TrimPrefix(contract, m.Rel+"/") }
+		let inside = rel != m.Rel && contract != m.Rel && (m.Rel == "." || strings.HasPrefix(contract, m.Rel+"/"))
+		if !inside || m.Module == "" || m.Module+"/"+within != from {
+			// Written from a contract that is not the folder above it:
+			// ergo gen writes a package beside its contract, so another
+			// generator owns it.
+			elsewhere = elsewhere.Append(Elsewhere{Pkg: rel, Contract: subject})
+			continue
+		}
+		out = out.Append(membergenPkg{Kind: kind, Name: name, Contract: contract, Pkg: rel})
+	}
+	(membergenSorted(out), elsewhere, "")
+}
+
+// DiscoverMemberGens are the derived generators of the workspace at root,
+// ergo.work's skips left out: one node per member that holds a package
+// ergo gen wrote, named MEMBER:gen, whose command runs selfExe's
+// gen KIND CONTRACT.NAME for each such package (hub first) from the root.
+// It reads the member and each member it requires (by its go.mod's local
+// replaces, transitively). The nodes come each member after every member it
+// requires.
+func DiscoverMemberGens(root string, skips []string, selfExe string) (MemberGens, string) needs fs.Files {
+	let mut found = MemberGens{Nodes: []Node{}, Elsewhere: []Elsewhere{}}
+	let (members, merr) = membergenMembers(root, skips)
+	if merr != "" {
+		return (found, merr)
+	}
+	let (requires, rerr) = membergenRequires(members)
+	if rerr != "" {
+		return (found, rerr)
+	}
+	let rels = slices.Transform(members, func(m membergenMember) string { m.Rel })
+	let mut pkgs = [][]membergenPkg{}
+	for m in members {
+		let nested = slices.Filter(rels, func(r string) bool { r != m.Rel })
+		let (mine, other, perr) = membergenPkgs(root, m, nested, skips)
+		if perr != "" {
+			return (found, perr)
+		}
+		pkgs = pkgs.Append(mine)
+		found.Elsewhere = found.Elsewhere.Concat(other)
+	}
+	for i in membergenOrder(requires) {
+		if pkgs[i].Len() == 0 {
+			continue
+		}
+		let mut reads = []string{}
+		for j in membergenReach(i, requires) {
+			reads = reads.Append(members[j].Rel + "/")
+		}
+		let mut argv = []string{"sh", "-c", membergenScript, "sh", selfExe}
+		for p in pkgs[i] {
+			argv = argv.Append(p.Kind).Append(p.Contract + "." + p.Name)
+		}
+		found.Nodes = found.Nodes.Append(Node{Name: members[i].Rel + ":gen", Argv: argv, Reads: slices.Sort(reads), Writes: []string{}, Vouched: false})
+	}
+	(found, "")
+}
+
+func membergenLawWrite(mem fstest.Memory, path string, text string) bool {
+	mem.MkdirAll(filepath.Dir(path)) catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile(path, text) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	true
+}
+
+func membergenLawMarker(kind string, subject string) string {
+	"kind " + kind + "\ngenerator ergo gen " + kind + "\nsubject " + subject + "\ndigest sha256:0\n"
+}
+
+// MemberGenOrdersHubBeforeTransportsAndSkipsNested: a member's MEMBER:gen
+// runs ergo gen for each package it holds, the api hub first and then the
+// transports in ergo gen's kind order (never by name), and never for a
+// package of a nested member, a skipped folder, or one written from a
+// contract not above it; a member comes after the member its go.mod
+// replaces locally, and reads it.
+law MemberGenOrdersHubBeforeTransportsAndSkipsNested(seed uint8) {
+	let mut chosen = []string{"api"}
+	let mut bits = int(seed)
+	for k in membergenKinds.Slice(1, membergenKinds.Len()) {
+		if k == "rpc" || k == "cli" || bits % 2 == 1 {
+			chosen = chosen.Append(k)
+		}
+		bits = bits / 2
+	}
+	let mem = fstest.NewMemory()
+	let mut files = Map[string, string]{}
+	files = files.Put("/ws/a/ergo.mod", "module a\n")
+	files = files.Put("/ws/a/go.mod", "module a\n\nreplace b => ../b // local\n")
+	files = files.Put("/ws/a/inner/ergo.mod", "module inner\n")
+	files = files.Put("/ws/a/inner/q/qapi/ergo.gen", membergenLawMarker("api", "inner/q.Q"))
+	files = files.Put("/ws/a/x/xcli/ergo.gen", membergenLawMarker("cli", "other/y.Z"))
+	files = files.Put("/ws/a/_hid/hapi/ergo.gen", membergenLawMarker("api", "a/_hid.H"))
+	files = files.Put("/ws/a/gone/gapi/ergo.gen", membergenLawMarker("api", "a/gone.G"))
+	files = files.Put("/ws/b/ergo.mod", "module b\n")
+	files = files.Put("/ws/b/r/rapi/ergo.gen", membergenLawMarker("api", "b/r.R"))
+	files = files.Put("/ws/skipme/ergo.mod", "module skipme\n")
+	files = files.Put("/ws/skipme/s/sapi/ergo.gen", membergenLawMarker("api", "skipme/s.S"))
+	// Written in the reverse of the run's order, so a walk's order is not
+	// the answer.
+	let mut i = chosen.Len()
+	for i > 0 {
+		i = i - 1
+		files = files.Put("/ws/a/p/p" + chosen[i] + "/ergo.gen", membergenLawMarker(chosen[i], "a/p.Op"))
+	}
+	for path, text in files {
+		if !membergenLawWrite(mem, path, text) {
+			return false
+		}
+	}
+	let (found, err) = with context { fs.Files: mem } {
+		DiscoverMemberGens("/ws", []string{"skipme", "a/gone"}, "ergo")
+	}
+	let names = slices.Transform(found.Nodes, func(n Node) string { n.Name })
+	if err != "" || !slices.Equal(names, []string{"b:gen", "a:gen", "a/inner:gen"}) {
+		return false
+	}
+	let mut want = []string{"sh", "-c", membergenScript, "sh", "ergo"}
+	for k in chosen {
+		want = want.Append(k).Append("a/p.Op")
+	}
+	let a = found.Nodes[1]
+	let other = Elsewhere{Pkg: "a/x/xcli", Contract: "other/y.Z"}
+	let innerArgv = []string{"sh", "-c", membergenScript, "sh", "ergo", "api", "a/inner/q.Q"}
+	slices.Equal(a.Argv, want) && slices.Equal(a.Reads, []string{"a/", "b/"}) && slices.Equal(found.Nodes[2].Argv, innerArgv) && found.Elsewhere.Len() == 1 && found.Elsewhere[0] == other
+}
