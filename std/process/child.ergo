@@ -58,7 +58,7 @@ type ChildRunner {
 	live childOnly,
 	spec Spec,
 	base Map[string, string],
-} implements Runner
+} implements Runner, childCaller
 
 // Child constructs a ChildRunner authorized under os.Ambient to launch child
 // OS processes for spec using the host environment.
@@ -691,38 +691,32 @@ type childCaller {
 	},
 }
 
-extern go github.com/cevr/ergo/runtime/v1.Sleep func childHostSleep(d duration)
-
-extern go github.com/cevr/ergo/runtime/v1.HostAlarms func childHostAlarms() time.AlarmClock
-
-// childHostScheduler is the host's own Scheduler for a law case: time's live
-// scheduler requires Ambient, which a law cannot hold, but Call's time limit
-// runs on the host's real clock as a test's sleep does.
-type childHostScheduler {} implements time.Scheduler
-
-func Sleep(_ childHostScheduler, d duration) { childHostSleep(d) }
-
-func Alarms(_ childHostScheduler) time.AlarmClock { childHostAlarms() }
-
-type childCallerHost { child ChildRunner } implements childCaller
-
-func childCallerTest() childCallerHost needs os.TestAmbient {
-	childCallerHost{child: NewTestChild(childHangSpec())}
-}
-
+// childCallerOnTest is the context the childCaller law runs under: a
+// ChildRunner over a child that stays silent past the limit.
 let childCallerOnTest = context needs os.TestAmbient {
-	childCaller: childCallerTest(),
+	childCaller: NewTestChild(childHangSpec()),
 }
 
-func childCallTimeout(p childCallerHost, limit duration) childCallOutcome {
+// childCallTimeout runs Call on c with a time limit on a manual clock
+// whose domain has already ended: Call's child task blocks in a host pipe
+// read (ReadLine), which a live domain would wait on, so the ended-domain
+// manual lets Advance fire Call's StopAfter alarm as soon as it is armed.
+func childCallTimeout(c ChildRunner, limit duration) childCallOutcome {
+	let mk = task.Go() { time.NewManual(0) }
+	let m = mk.Wait()
 	let box = queue.New[childCallOutcome](1)
 	let call = task.Go() {
-		with context { time.Scheduler: childHostScheduler } {
-			let out = childCallHang(p.child, limit)
+		with context { time.Scheduler: m } {
+			let out = childCallHang(c, limit)
 			box.Push(out) catch {
 			case queue.Closed:
 			}
 		}
+	}
+	for m.Sleepers() == 0 && box.Len() == 0 {
+	}
+	if box.Len() == 0 {
+		m.Advance(limit)
 	}
 	let out = box.Pop() catch {
 	case queue.Closed:
