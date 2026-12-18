@@ -1,6 +1,7 @@
 // The checks of an `extern c` declaration (interop.md, C interop: extern
-// c): its signature's types are the Types table's, it needs c.Foreign, it
-// declares no defects and is not variadic, and its fails row is c's. The
+// c): its signature's types are the Types table's; its row lists the
+// authority c.Foreign; it declares no defects and is not variadic; and its
+// fails row is c's. The
 // checker reads no C header: the written signature is the whole contract,
 // so a type that C cannot see is refused where it is written.
 

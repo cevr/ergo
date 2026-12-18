@@ -25,8 +25,9 @@ func QualifierForeign() []Foreign {
 func IsPredeclaredQualifier(q string) bool { q == "go" || q == "c" }
 
 // ForeignAuthority is whether f is go.Foreign or c.Foreign, the authority
-// to run code no one reviewed: only the entry provides it, no context
-// binds it (rows.md, Entry 4; interop.md, C interop: extern c, Rows).
+// to run code no one reviewed, which the entry alone provides and no
+// context binds (rows.md, Capability rows 4; interop.md, C interop:
+// extern c, Rows).
 func ForeignAuthority(f Foreign) bool {
 	f.Name == "Foreign" && (f.Qual == "go" || f.Qual == "c" && f.Path == "c")
 }
