@@ -17,6 +17,9 @@
 //     is owned by the caller. OExt borrows every argument: the runtime
 //     dups what it keeps (a Ref's Set; ergo_on_exit's action closure, which
 //     the exit stack holds until the action runs and drops after it).
+//     OCCall borrows every argument too: C reads a string or slice
+//     through its data pointer (or a NUL copy) during the call and keeps
+//     no reference, so the caller drops its arguments after the call.
 //   - exit: ORet and OFail consume the value and the mut parameters.
 //   - rc: ODup, ODrop, OShare and OIsUnique, which only rc.Insert writes.
 //
@@ -46,7 +49,7 @@ let opClasses = Map[uint8, string]{
 	// touched for MIR (POLY, captured frame slots): a ref load reads
 	// through its ref as OGlobal does, a store replaces as OSetGlobal does.
 	mir.OLocalRef: "borrow", mir.ORefField: "borrow", mir.ORefLoad: "borrow", mir.ORefStore: "overwrite",
-	mir.OCall:     "call", mir.OCallValue: "call", mir.OCallClo: "call", mir.OIfaceCall: "call", mir.OExt: "call",
+	mir.OCall:     "call", mir.OCallValue: "call", mir.OCallClo: "call", mir.OIfaceCall: "call", mir.OExt: "call", mir.OCCall: "call",
 	mir.ORet:      "exit", mir.OFail: "exit",
 	mir.ODup:      "rc", mir.ODrop: "rc", mir.OShare: "rc", mir.OIsUnique: "rc",
 }
@@ -69,8 +72,8 @@ func probe(op uint8) mir.Ins {
 
 // EveryOpHasAnRCRule: every op mir names has a class, and liveness keeps
 // it: a borrow moves no operand into the op; a consume, an overwrite and
-// a call other than OExt move at least one. A new op without its rule
-// fails here by name.
+// a call other than OExt and OCCall move at least one, and those two
+// borrow what they read. A new op without its rule fails here by name.
 law EveryOpHasAnRCRule() {
 	let mut ok = true
 	for i in 0..256 {
@@ -84,8 +87,11 @@ law EveryOpHasAnRCRule() {
 			} else if c == "borrow" && moves {
 				assert c == "borrow without moving an operand (op \(i))"
 				ok = false
-			} else if (c == "consume" || c == "overwrite" || (c == "call" && op != mir.OExt)) && !moves {
+			} else if (c == "consume" || c == "overwrite" || (c == "call" && op != mir.OExt && op != mir.OCCall)) && !moves {
 				assert c == "moving an operand (op \(i))"
+				ok = false
+			} else if (op == mir.OExt || op == mir.OCCall) && (moves || insBorrows(probe(op)).Len() == 0) {
+				assert c == "borrowing every argument (op \(i))"
 				ok = false
 			}
 		}
