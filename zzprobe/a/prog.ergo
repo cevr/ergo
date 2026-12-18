@@ -1,0 +1,27 @@
+type Box { v int, log string }
+
+func step(b mut Box, body func(), at CallSite) {
+	let _ = at
+	b.v = b.v + 1
+	body()
+	b.v = b.v * 2
+}
+
+func plain(b mut Box, body func()) {
+	b.v = b.v + 1
+	body()
+	b.v = b.v * 2
+}
+
+func viaBlock(b mut Box) {
+	step(b) {
+		b.log = b.log + "\(b.v),"
+		b.v = b.v + 10
+	}
+}
+
+func Main(argc int) string {
+	let mut x = Box{v: argc, log: ""}
+	viaBlock(&x)
+	"\(x.v) \(x.log)"
+}
