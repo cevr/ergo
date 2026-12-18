@@ -2564,6 +2564,337 @@
       ]
     },
     {
+      "name": "ui-rows-first-wrong",
+      "origin": "wf10 corpus H5b",
+      "file": "std/ui/rows.ergo",
+      "from": "RowHeight: rowHeight, First: first, Offset",
+      "to": "RowHeight: rowHeight, First: 0, Offset",
+      "rule": "A list's node names its first written row, where a host places the rows.",
+      "killers": [
+        "std/ui:law:RowsAreTheCutEach"
+      ]
+    },
+    {
+      "name": "ui-rows-keyed-by-position",
+      "origin": "wf10 corpus H5b",
+      "file": "std/ui/rows.ergo",
+      "from": "\t\tf.key = key(i)\n",
+      "to": "\t\tf.key = ByInt(i - first)\n",
+      "rule": "A row's identity and cells are by its key, not its position.",
+      "killers": [
+        "std/ui:law:RowsAreTheCutEach"
+      ]
+    },
+    {
+      "name": "ui-rows-no-overscan",
+      "origin": "wf10 corpus H5b",
+      "file": "std/ui/rows.ergo",
+      "from": "\tlet mut first = top - Overscan\n",
+      "to": "\tlet mut first = top\n",
+      "rule": "Rows writes Overscan rows above the viewport.",
+      "killers": [
+        "std/ui:law:RowsAreTheCutEach"
+      ]
+    },
+    {
+      "name": "ui-rows-offset-unset",
+      "origin": "wf10 corpus UC scroll-to-row",
+      "file": "std/ui/rows.ergo",
+      "from": "First: first, Offset: v.Offset}",
+      "to": "First: first, Offset: 0}",
+      "rule": "A list's node carries the offset the pass used.",
+      "killers": [
+        "std/ui:law:RowsAreTheCutEach"
+      ]
+    },
+    {
+      "name": "ui-rows-run-all",
+      "origin": "wf10 corpus H5b",
+      "file": "std/ui/rows.ergo",
+      "from": "\tlet (first, last) = Visible(count, rowHeight, v)\n",
+      "to": "\tlet (first, last) = (0, count)\n\tlet _ = v\n",
+      "rule": "Rows runs the row function only for the rows its viewport shows, plus the overscan: the work grows with the viewport, not with the count.",
+      "killers": [
+        "std/ui:law:RowsAreTheCutEach"
+      ]
+    },
+    {
+      "name": "ui-rows-runs-uncounted",
+      "origin": "wf10 corpus H5b",
+      "file": "std/ui/rows.ergo",
+      "from": "\t\tf.rowRuns = f.rowRuns + 1\n",
+      "to": "",
+      "rule": "RowRuns counts every row function a pass ran.",
+      "killers": [
+        "std/ui:law:RowsAreTheCutEach"
+      ]
+    },
+    {
+      "name": "ui-gripped-up-holds",
+      "origin": "wf10 RT-SPIKE PACE2",
+      "file": "std/ui/run.ergo",
+      "from": "\t\tcase Up:\n\t\t\tfalse",
+      "to": "\t\tcase Up:\n\t\t\ttrue",
+      "rule": "std pace: a pointer's Up ends ui.Run's hold (law RunHoldsADrag).",
+      "killers": [
+        "std/ui:law:RunHoldsADrag"
+      ]
+    },
+    {
+      "name": "ui-run-keeps-the-hold-at-exit",
+      "origin": "wf10 RT-SPIKE PACE2",
+      "file": "std/ui/run.ergo",
+      "from": "\t\tif held {\n\t\t\tpace.Pacing.Release()\n\t\t}\n",
+      "to": "",
+      "rule": "std pace: a Run that ends mid-drag releases its hold as it returns (law RunHoldsADrag).",
+      "killers": [
+        "std/ui:law:RunHoldsADrag"
+      ]
+    },
+    {
+      "name": "ui-run-never-holds",
+      "origin": "wf10 RT-SPIKE PACE2",
+      "file": "std/ui/run.ergo",
+      "from": "\t\tif pointerHeld(held, ev) != held {",
+      "to": "\t\tif false {",
+      "rule": "std pace: ui.Run holds the pacing from a pointer's Down to its Up (law RunHoldsADrag).",
+      "killers": [
+        "std/ui:law:RunHoldsADrag"
+      ]
+    },
+    {
+      "name": "ui-run-skips-edge",
+      "origin": "wf10 RT-SPIKE PACE1",
+      "file": "std/ui/run.ergo",
+      "from": "\t\tpace.Pacing.Edge()\n\t}\n}",
+      "to": "\t}\n}",
+      "rule": "std pace: ui.Run marks one pacing edge per event it handles, as a user's loop does (law RunPacesEachEvent).",
+      "killers": [
+        "std/ui:law:RunPacesEachEvent"
+      ]
+    },
+    {
+      "name": "ui-run-view-no-needs",
+      "origin": "wf10 corpus H8b",
+      "file": "std/ui/run.ergo",
+      "from": "func Run[E comparable, S, D, F, R](h Host[E], a actor.Actor[S, E, D, F], view own func(f mut Frame[E], s S) needs R) fails Closed | actor.Stopped needs R | pace.Pacing {",
+      "to": "func Run[E comparable, S, D, F](h Host[E], a actor.Actor[S, E, D, F], view own func(f mut Frame[E], s S)) fails Closed | actor.Stopped needs pace.Pacing {",
+      "rule": "ui.Run, a host entry, takes a view whose row needs capabilities (needs R).",
+      "anchor": {"tests": ["std/ui/probe:RunTakesANeedingView"]},
+      "killers": [
+        "std/ui/probe:RunTakesANeedingView"
+      ]
+    },
+    {
+      "name": "ui-same-ignores-dirty",
+      "origin": "wf10 corpus UC-4",
+      "file": "std/ui/same.ergo",
+      "from": "\t\tif n.dirty || n.off != sp.off {",
+      "to": "\t\tif n.off != sp.off {",
+      "rule": "A Same under which a cell was written since the last pass runs its body.",
+      "killers": [
+        "std/ui:law:SameEqualsRecompute"
+      ]
+    },
+    {
+      "name": "ui-same-ignores-key",
+      "origin": "wf10 corpus UC-4",
+      "file": "std/ui/same.ergo",
+      "from": "\t\t\tif r.Value.key == key {",
+      "to": "\t\t\tif r.Value.key == key || true {",
+      "rule": "A Same whose key changed runs its body.",
+      "killers": [
+        "std/ui:law:SameEqualsRecompute"
+      ]
+    },
+    {
+      "name": "ui-same-ignores-off",
+      "origin": "wf10 corpus UC-4",
+      "file": "std/ui/same.ergo",
+      "from": "\t\tif n.dirty || n.off != sp.off {",
+      "to": "\t\tif n.dirty {",
+      "rule": "A Same whose disabled state changed runs its body.",
+      "killers": [
+        "std/ui:law:SameEqualsRecompute"
+      ]
+    },
+    {
+      "name": "ui-same-keep-uncounted",
+      "origin": "wf10 corpus UC-REORDER",
+      "file": "std/ui/same.ergo",
+      "from": "\t\tf.sameSkips = f.sameSkips + 1\n",
+      "to": "",
+      "rule": "A Same kept without running is counted, so the group around it is not kept.",
+      "killers": [
+        "std/ui:law:SameEqualsRecompute"
+      ]
+    },
+    {
+      "name": "ui-same-never-skips",
+      "origin": "wf10 corpus UC-4",
+      "file": "std/ui/same.ergo",
+      "from": "\tif !sp.live {\n\t\treturn option.None\n\t}",
+      "to": "\tif !sp.live || true {\n\t\treturn option.None\n\t}",
+      "rule": "A Same whose key, cells and disabled state stay since the last pass keeps its subtree without running its body.",
+      "killers": [
+        "std/ui:law:SameEqualsRecompute"
+      ]
+    },
+    {
+      "name": "ui-same-replay-dropped",
+      "origin": "wf10 corpus UC-4",
+      "file": "std/ui/same.ergo",
+      "from": "\t\tf.specs[i].skip = true\n\t\treplay(f, run.Value)\n",
+      "to": "\t\tf.specs[i].skip = true\n\t\tlet _ = run\n",
+      "rule": "A skipped Same makes again the key, address and frame functions its body made, in their place.",
+      "killers": [
+        "std/ui:law:SameEqualsRecompute"
+      ]
+    },
+    {
+      "name": "ui-same-skips-parked",
+      "origin": "wf10 corpus UC-4",
+      "file": "std/ui/same.ergo",
+      "from": "\tif !sp.live {\n\t\treturn option.None\n\t}",
+      "to": "\tif !arena.Has(f.nodes, sp.prev) {\n\t\treturn option.None\n\t}",
+      "rule": "A Same whose last node was parked runs its body.",
+      "killers": [
+        "std/ui:law:SameEqualsRecompute"
+      ]
+    },
+    {
+      "name": "ui-touched-nearest-only",
+      "origin": "wf10 corpus UC-4",
+      "file": "std/ui/same.ergo",
+      "from": "\t\t\tnext = n.up\n",
+      "to": "\t\t\tnext = arena.Null[node[E]]()\n",
+      "rule": "A cell write marks every Same around the cell's node, not only the nearest.",
+      "killers": [
+        "std/ui:law:SameEqualsRecompute"
+      ]
+    },
+    {
+      "name": "live-published-runs-a-pass",
+      "origin": "wf10 LIVE",
+      "file": "std/ui/session.ergo",
+      "from": "\t\ttaken(s, x.Readout)\n\t\treturn []Op[E]{}",
+      "to": "\t\ttaken(s, x.Readout)\n\t\treturn runPass(s)",
+      "rule": "A Published runs no pass: the host paints the readout's nodes again.",
+      "killers": [
+        "std/ui:law:LiveCostsNoPass"
+      ]
+    },
+    {
+      "name": "scroll-same-rows-set-dropped",
+      "origin": "wf10 SCROLL-COST",
+      "file": "std/ui/session.ergo",
+      "from": "\t\treturn judgedPass(s)\n\t}\n\tdone.Ops\n}",
+      "to": "\t\treturn judgedPass(s)\n\t}\n\t[]Op[E]{}\n}",
+      "rule": "a scroll with no pass still gives the host the list's new offset",
+      "killers": [
+        "std/ui:law:ScrollCostsNoViewPass"
+      ]
+    },
+    {
+      "name": "tracks-frame-commits",
+      "origin": "wf10 TRACKS",
+      "file": "std/ui/session.ergo",
+      "from": "\t\tif signals.Len() == 0 && !moving {\n\t\t\treturn []Op[E]{}\n\t\t}",
+      "to": "\t\tif false && signals.Len() == 0 && !moving {\n\t\t\treturn []Op[E]{}\n\t\t}",
+      "rule": "TrackCostsNoPass: a frame with no Animate signal and nothing moving runs no pass.",
+      "killers": [
+        "std/ui:law:TrackCostsNoPass"
+      ]
+    },
+    {
+      "name": "ui-alive-ignored",
+      "origin": "wf10 corpus H6a",
+      "file": "std/ui/session.ergo",
+      "from": "\tif !sent || !s.alive(s.actor, e) {",
+      "to": "\tif !sent {",
+      "rule": "A signal whose step ends the actor is a crash at that signal.",
+      "killers": [
+        "std/ui:law:CrashShowsTheCrashView"
+      ]
+    },
+    {
+      "name": "ui-cancel-ignored",
+      "origin": "wf10 corpus H4",
+      "file": "std/ui/session.ergo",
+      "from": "\t\tcase Cancel as c:\n\t\t\tfinish(s, c.Epoch)",
+      "to": "\t\tcase Cancel:",
+      "rule": "A Cancel job stops its fetch's task: the fetch has ended when the pass returns.",
+      "killers": [
+        "std/ui:law:CancelledFetchStops"
+      ]
+    },
+    {
+      "name": "ui-committed-always-draws",
+      "origin": "wf10 FK2-g2",
+      "file": "std/ui/session.ergo",
+      "from": "\t\ts.stale.Set(false)\n\t\tif newer(s) {",
+      "to": "\t\ts.stale.Set(false)\n\t\tif true {",
+      "rule": "A Committed draws only a state no pass read (FK2-g2).",
+      "killers": [
+        "std/ui:law:CountsAreTheStep"
+      ]
+    },
+    {
+      "name": "ui-committed-ignored",
+      "origin": "wf10 corpus UC redraw",
+      "file": "std/ui/session.ergo",
+      "from": "\t\tif newer(s) {\n\t\t\treturn runPass(s)\n\t\t}",
+      "to": "\t\tif newer(s) && false {\n\t\t\treturn runPass(s)\n\t\t}",
+      "rule": "A Committed of a state no pass read renders the actor's state again.",
+      "killers": [
+        "std/ui:law:WorkReplyIsShown"
+      ]
+    },
+    {
+      "name": "ui-crash-not-reported",
+      "origin": "wf10 corpus H6a",
+      "file": "std/ui/session.ergo",
+      "from": "\ts.report(c)\n",
+      "to": "\tlet _ = s.report\n",
+      "rule": "A crash is reported.",
+      "killers": [
+        "std/ui:law:CrashShowsTheCrashView"
+      ]
+    },
+    {
+      "name": "ui-crash-reported-again",
+      "origin": "wf10 corpus H6a",
+      "file": "std/ui/session.ergo",
+      "from": "\t\tif x.Run != s.run || crashing(s) {",
+      "to": "\t\tif x.Run != s.run {",
+      "rule": "An Ended of the crash already shown changes nothing: a crash is reported once.",
+      "killers": [
+        "std/ui:SessionCrashFollowsTheEnd"
+      ]
+    },
+    {
+      "name": "ui-crash-signal-dropped",
+      "origin": "wf10 FK13-g1",
+      "file": "std/ui/session.ergo",
+      "from": "\t\tlet on option.Option[E] = if sent { option.Some{Value: e} } else { option.None }",
+      "to": "\t\tlet on option.Option[E] = option.None",
+      "rule": "A crash on the session's signal carries that signal (FK13-g1).",
+      "killers": [
+        "std/ui:law:CrashShowsTheCrashView"
+      ]
+    },
+    {
+      "name": "ui-crash-view-not-shown",
+      "origin": "wf10 corpus H6a",
+      "file": "std/ui/session.ergo",
+      "from": "\tcase option.Some[Crash[S, E, F]] as c:\n\t\ts.shown.Set(s.actor.Version())\n\t\tRender(&s.frame, s.crashView, c.Value)",
+      "to": "\tcase option.Some[Crash[S, E, F]] as c:\n\t\ts.shown.Set(s.actor.Version())\n\t\tlet _ = c\n\t\tRender(&s.frame, s.view, s.actor.State())",
+      "rule": "Once the actor crashed, a pass renders the crash view, not a view of the dead state.",
+      "killers": [
+        "std/ui:law:CrashShowsTheCrashView"
+      ]
+    },
+    {
       "name": "ui-unescape-upper-only",
       "origin": "wf10 corpus UC url",
       "file": "std/ui/location.ergo",
