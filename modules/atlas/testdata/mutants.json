@@ -1701,10 +1701,10 @@
     {
       "name": "atlas-provider-direct-conflates-opencode-go-and-console-paths",
       "origin": "ATLAS-PROVIDER-DIRECT",
-      "file": "modules/atlas/providers/proxied/proxied.ergo",
+      "file": "modules/atlas/adapter/wire_path.ergo",
       "decl": "WirePath",
-      "from": "\tcase adapter.OpenCodeGoDirect:\n\t\toption.Some{\"/inference/go/openai/v1/chat/completions\"}",
-      "to": "\tcase adapter.OpenCodeGoDirect:\n\t\toption.Some{\"/inference/openai/v1/chat/completions\"}",
+      "from": "\tcase OpenCodeGoDirect:\n\t\toption.Some{\"/inference/go/openai/v1/chat/completions\"}",
+      "to": "\tcase OpenCodeGoDirect:\n\t\toption.Some{\"/inference/openai/v1/chat/completions\"}",
       "rule": "OpenCode Go and OpenCode Console must retain distinct official subscription API paths.",
       "killers": [
         "modules/atlas/providers/direct:law:OpenCodeConsoleAndGoStayEndpointIsolated",
