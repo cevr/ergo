@@ -16,6 +16,6 @@
 # A (NAME, tier) pair has at most one row across oracle-wrong.txt and
 # known-found.txt. Any other failure of a listed program counts, and a tier a
 # row names that does not fail (agrees, is refused, or the program is gone)
-# makes the row stale: both fail the run (scripts/agreejudge judges them).
+# makes the row stale: both fail the run (the judge judges them).
 idx8000 native disagree exit 2 fatal error: runtime: out of memory -- the plain native tier (no counts) copies the slice on every index write through a field and frees nothing, by its design (emit/seq.ergo emitSetIndex, pre-RC value semantics); bytes mmapped above the counted tier's, measured with strace at this head: N=2000 82.6 MB, N=4000 625.6 MB, N=8000 1,773.5 MB, past the 1 GiB address bound the run sets; the counted tier writes in place (T-OPUS-NATIVE-APPEND-COST); owner: the plain native tier's lane (native emit)
 mapput8000 native disagree exit 2 fatal error: runtime: out of memory -- the plain native tier (no counts) copies the Map on every Put through a field and frees nothing, by its design (pre-RC value semantics, as idx8000); bytes mmapped above the counted tier's, measured with strace at this head: N=2000 263.5 MB, N=4000 827.9 MB, N=8000 2,815.9 MB, past the 1 GiB address bound; the counted tier puts in place (T-OPUS-NATIVE-APPEND-COST r2); owner: the plain native tier's lane (native emit)

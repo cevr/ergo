@@ -13,5 +13,5 @@
 #   REASON  why, and who fixes it.
 # A (NAME, tier) pair has one row at most. Any other failure of a listed law
 # counts, and a tier a row names that no longer fails, of a law whose package
-# the run covered, makes the row stale: both fail the run (scripts/agreejudge
-# -laws judges them, as it judges nb2agree.sh's known-found.txt).
+# the run covered, makes the row stale: both fail the run (the judge
+# judges them, as it judges nb2agree.sh's known-found.txt).
