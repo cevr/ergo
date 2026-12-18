@@ -22654,7 +22654,7 @@ func ergo__CloneAlt(v code__Alt) code__Alt {
 	return c
 }
 
-func ergo__CloneSlice_12(v []code__Alt) []code__Alt {
+func ergo__CloneSlice_13(v []code__Alt) []code__Alt {
 	if v == nil {
 		return nil
 	}
@@ -22670,11 +22670,11 @@ func ergo__CloneArm(v code__Arm) code__Arm {
 	c.States = slices.Clone(v.States)
 	c.Signals = slices.Clone(v.Signals)
 	c.Edges = slices.Clone(v.Edges)
-	c.Alts = ergo__CloneSlice_12(v.Alts)
+	c.Alts = ergo__CloneSlice_13(v.Alts)
 	return c
 }
 
-func ergo__CloneSlice_13(v []code__Arm) []code__Arm {
+func ergo__CloneSlice_14(v []code__Arm) []code__Arm {
 	if v == nil {
 		return nil
 	}
@@ -22689,7 +22689,7 @@ func ergo__CloneMachineGraph(v code__MachineGraph) code__MachineGraph {
 	c := v
 	c.States = slices.Clone(v.States)
 	c.Signals = slices.Clone(v.Signals)
-	c.Arms = ergo__CloneSlice_13(v.Arms)
+	c.Arms = ergo__CloneSlice_14(v.Arms)
 	c.Timers = slices.Clone(v.Timers)
 	c.Work = slices.Clone(v.Work)
 	c.Exit = slices.Clone(v.Exit)
@@ -22704,7 +22704,7 @@ func ergo__ClonePair(v code__Pair) code__Pair {
 	return c
 }
 
-func ergo__CloneSlice_23(v []code__Pair) []code__Pair {
+func ergo__CloneSlice_24(v []code__Pair) []code__Pair {
 	if v == nil {
 		return nil
 	}
@@ -22718,7 +22718,7 @@ func ergo__CloneSlice_23(v []code__Pair) []code__Pair {
 func ergo__CloneMachineView(v code__MachineView) code__MachineView {
 	c := v
 	c.Graph = ergo__CloneMachineGraph(v.Graph)
-	c.Reachable = ergo__CloneSlice_23(v.Reachable)
+	c.Reachable = ergo__CloneSlice_24(v.Reachable)
 	return c
 }
 
@@ -24350,7 +24350,7 @@ func ergo__Cloneframe(v config__frame) config__frame {
 	return c
 }
 
-func ergo__CloneSlice_30(v []config__frame) []config__frame {
+func ergo__CloneSlice_31(v []config__frame) []config__frame {
 	if v == nil {
 		return nil
 	}
@@ -24375,7 +24375,7 @@ func (r config__reader) End(env *ergo__Env) {
 			}
 		}(env, p)
 		return r_1
-	}, func(v_2 []config__frame) []config__frame { return ergo__CloneSlice_30(v_2) }, false, true)
+	}, func(v_2 []config__frame) []config__frame { return ergo__CloneSlice_31(v_2) }, false, true)
 	return
 }
 
@@ -28621,7 +28621,7 @@ func (r config__reader) push(env *ergo__Env, members []config__member, list bool
 			return v_1, nil
 		}(env, p)
 		return r_1
-	}, func(v_2 []config__frame) []config__frame { return ergo__CloneSlice_30(v_2) }, true, true)
+	}, func(v_2 []config__frame) []config__frame { return ergo__CloneSlice_31(v_2) }, true, true)
 	return
 }
 
@@ -29209,7 +29209,7 @@ func ergo__ClonePlanned(v code__Planned) code__Planned {
 	return c
 }
 
-func ergo__CloneSlice_24(v []code__Planned) []code__Planned {
+func ergo__CloneSlice_25(v []code__Planned) []code__Planned {
 	if v == nil {
 		return nil
 	}
@@ -29252,7 +29252,7 @@ func (s code__Store) keep(env *ergo__Env, p code__Planned) {
 			}
 		}(env, p_1)
 		return r
-	}, func(v_8 []code__Planned) []code__Planned { return ergo__CloneSlice_24(v_8) }, false, true)
+	}, func(v_8 []code__Planned) []code__Planned { return ergo__CloneSlice_25(v_8) }, false, true)
 	return
 }
 
@@ -30883,7 +30883,7 @@ func (q code__ReachQuery) subjectOf(env *ergo__Env, t code__Tables) (string, err
 	return v.Handle, nil
 }
 
-func ergo__CloneSlice_14(v []code__Call) []code__Call {
+func ergo__CloneSlice_15(v []code__Call) []code__Call {
 	if v == nil {
 		return nil
 	}
@@ -30907,7 +30907,7 @@ func (t code__Tables) reachPage(q code__ReachQuery, x string, kind string, funct
 		t_1 := reached
 		t_2 := f
 		v_3 := code__chainOf(out, f)
-		v_4 := ergo__Append[code__Reached](t_1, code__Reached{Function: t_2, Chain: ergo__CloneSlice_14(v_3)})
+		v_4 := ergo__Append[code__Reached](t_1, code__Reached{Function: t_2, Chain: ergo__CloneSlice_15(v_3)})
 		reached = v_4
 	}
 	t_3 := t.Revision
@@ -31586,7 +31586,7 @@ func (old code__Tables) sdiffContracts(env *ergo__Env, new_1 code__Tables) []cod
 				t_10 := witnesses
 				t_11 := cap_1
 				v_61 := (new_1).sdiffChainFor(h_6, cap_1)
-				v_62 := ergo__Append[code__Witness](t_10, code__Witness{Capability: t_11, Failure: false, Chain: ergo__CloneSlice_14(v_61)})
+				v_62 := ergo__Append[code__Witness](t_10, code__Witness{Capability: t_11, Failure: false, Chain: ergo__CloneSlice_15(v_61)})
 				witnesses = v_62
 				env.task.Check()
 			}
@@ -31596,7 +31596,7 @@ func (old code__Tables) sdiffContracts(env *ergo__Env, new_1 code__Tables) []cod
 				t_12 := witnesses
 				t_13 := cap_2
 				v_64 := (new_1).sdiffChainFor(h_6, cap_2)
-				v_65 := ergo__Append[code__Witness](t_12, code__Witness{Capability: t_13, Failure: true, Chain: ergo__CloneSlice_14(v_64)})
+				v_65 := ergo__Append[code__Witness](t_12, code__Witness{Capability: t_13, Failure: true, Chain: ergo__CloneSlice_15(v_64)})
 				witnesses = v_65
 				env.task.Check()
 			}
@@ -31917,7 +31917,7 @@ func (r config__reader) setTop(env *ergo__Env, f config__frame) {
 			t[(v - int(1))] = ergo__Cloneframe(f)
 			return struct{}{}, nil
 		}(env, p_1)
-	}, func(v_1 []config__frame) []config__frame { return ergo__CloneSlice_30(v_1) }, true, true)
+	}, func(v_1 []config__frame) []config__frame { return ergo__CloneSlice_31(v_1) }, true, true)
 	return
 }
 
@@ -33321,7 +33321,7 @@ func code__chainOf(out map[string][]code__Call, f string) []code__Call {
 				}
 			inl_1:
 				_ = 0
-				v_9 := ergo__Append[code__Call](slices.Clip(ergo__CloneSlice_14(v_6)), c)
+				v_9 := ergo__Append[code__Call](slices.Clip(ergo__CloneSlice_15(v_6)), c)
 				var v_10 []code__Call
 				{
 					var k string = c.To
@@ -33361,7 +33361,7 @@ func code__chainOf(out map[string][]code__Call, f string) []code__Call {
 				_ = 0
 				if !v_14 {
 					seen[c.To] = true
-					paths[c.To] = ergo__CloneSlice_14(v_9)
+					paths[c.To] = ergo__CloneSlice_15(v_9)
 					next = ergo__Append[string](next, c.To)
 					fresh = true
 				}
@@ -33388,8 +33388,8 @@ func code__chainOf(out map[string][]code__Call, f string) []code__Call {
 				}
 			inl_4:
 				_ = 0
-				v_22 := ergo__Append[code__Call](slices.Clip(ergo__CloneSlice_14(v_19)), v_2[int(0)])
-				back = ergo__CloneSlice_14(v_22)
+				v_22 := ergo__Append[code__Call](slices.Clip(ergo__CloneSlice_15(v_19)), v_2[int(0)])
+				back = ergo__CloneSlice_15(v_22)
 				found = true
 			}
 		}
@@ -39097,8 +39097,8 @@ func (t code__Tables) sdiffChainFor(f string, x string) []code__Call {
 			}
 		inl_1:
 			_ = 0
-			v_8 := ergo__Append[code__Call](slices.Clip(ergo__CloneSlice_14(v_5)), c)
-			t_1[t_2] = ergo__CloneSlice_14(v_8)
+			v_8 := ergo__Append[code__Call](slices.Clip(ergo__CloneSlice_15(v_5)), c)
+			t_1[t_2] = ergo__CloneSlice_15(v_8)
 		}
 	}
 	v_9 := code__chainOf(out, f)
