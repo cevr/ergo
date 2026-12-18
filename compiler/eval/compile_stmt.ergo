@@ -639,7 +639,7 @@ func CompileIfStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilde
 func compileForStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node]) {
 	let tr = parsedAt(ctx, fb.File).Tree
 	let fs = syntax.ForStmtOf(tr, id)
-	fb.Loops = fb.Loops.Append(LoopPatch{Breaks: []uint32{}, Continues: []uint32{}, IterDepth: fb.IterDepth, ScopeLocalLen: fb.SlotCount})
+	fb.Loops = fb.Loops.Append(LoopPatch{Breaks: []uint32{}, Continues: []uint32{}, IterDepth: fb.IterDepth + uint32(1), ScopeLocalLen: fb.SlotCount})
 	let startPC = CurrentPC(*prog)
 	let mut condExit = uint32(0)
 	let mut hasCond = false

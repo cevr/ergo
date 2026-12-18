@@ -1,0 +1,93 @@
+import compiler/check/bind
+import compiler/check/load
+import compiler/check/types
+import compiler/syntax
+import strings
+
+// The smallest repro of EVAL-RANGE-NEXT-NEVER-INDEXES-BELOW-ZERO: a break
+// in an ordinary for loop nested inside a for..in range lowered OpRangePop
+// with the enclosing range's depth treated as the ordinary loop's own
+// iterator, so the range's iterator was popped; the next OpRangeNext read
+// Iters[-1] and panicked the host. The range must keep its iterator across
+// an inner loop's break and run its remaining steps. Mutant:
+// eval-range-break-pops-enclosing-iterator.
+test EvalRangeNextNeverIndexesBelowZero {
+	let mut n = 0
+	for _ in 0..2 {
+		for n < 2 {
+			break
+		}
+		n = n + 1
+	}
+	assert n == 2
+}
+
+// A range step with no active iterator is a reported evaluator defect at the
+// instruction's source position, not a host panic on Iters[-1].
+test RangeStepWithNoIteratorIsADefectAtItsSite {
+	let src = "test Bad {\n\tassert true\n}\n"
+	let unit = load.Unit{
+		Tab:   load.TablesOf("", ""),
+		Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}},
+		Paths: []string{"p.ergo"},
+		Path:  "main",
+		Dir:   ".",
+	}
+	let (prog0, _) = CompileProgram(load.LoadAll([]load.Unit{unit}, []types.Iface{}, 1))
+	let mut prog = prog0
+	let mut fnIdx = uint32(0)
+	for i, fm in prog.Fns {
+		if fm.Name == "Bad" {
+			fnIdx = uint32(i)
+		}
+	}
+	let fm = prog.Fns[int(fnIdx)]
+	prog.Insns[int(fm.CodeStart)] = Insn{Op: OpRangeNext, Aux: uint8(0), A: fm.CodeStart + fm.CodeLen, B: uint32(0), C: uint32(0), Node: fm.Node, File: fm.File}
+	let cfg = DefaultLawRunConfig(DefaultBudget(), uint64(1))
+	let lv = RunPropertyTarget(&prog, prog.Witnesses, prog.RefSpecs, fnIdx, cfg)
+	assert lv.Status == StatusDefect
+	assert strings.Contains(lv.Reason, "range step with no active iterator")
+	assert lv.Site.File == "p.ergo" && lv.Site.Line == uint32(1) && lv.Site.Col == uint32(1)
+}
+
+// Every range form (integer, slice, map, string) keeps its iterator when an
+// ordinary loop nested in its body breaks. Mutant:
+// eval-range-break-pops-enclosing-iterator.
+law RangeNextSurvivesInnerBreak(seed uint64) {
+	let mut n = 0
+	for _ in 0..int(seed%uint64(3))+2 {
+		for n >= 0 {
+			break
+		}
+		n = n + 1
+	}
+	assert n == int(seed%uint64(3))+2
+	let mut m = 0
+	for v in []int{2, 3, 4} {
+		for m >= 0 {
+			break
+		}
+		m = m + v
+	}
+	assert m == 9
+	let mut c = 0
+	for ch in "abc" {
+		for c >= 0 {
+			break
+		}
+		let _ = ch
+		c = c + 1
+	}
+	assert c == 3
+	let mut mp = 0
+	let dict = Map[string, int]{"a": 1, "b": 2}
+	for key, val in dict {
+		for mp >= 0 {
+			break
+		}
+		let _ = key
+		mp = mp + val
+	}
+	assert mp == 3
+	true
+}
