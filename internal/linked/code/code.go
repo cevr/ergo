@@ -5,7 +5,6 @@ package code
 import (
 	go__bytes "bytes"
 	go__context "context"
-	go__crypto_ssha256 "crypto/sha256"
 	rt "github.com/cevr/ergo/runtime/rt"
 	ergo "github.com/cevr/ergo/runtime/v1"
 	ergodigest "github.com/cevr/ergo/runtime/v1/digest"
@@ -13,7 +12,6 @@ import (
 	go__io "io"
 	go__math "math"
 	go__math_sbits "math/bits"
-	go__path_sfilepath "path/filepath"
 	go__runtime "runtime"
 	slices "slices"
 	strconv "strconv"
@@ -24176,7 +24174,17 @@ func (r codec__Replay) End(env *ergo__Env) {
 func (r codec__Replay) Path(env *ergo__Env) string {
 	env.task.Check()
 	v := (r.at).Get()
-	v_1 := strconv__Itoa(v)
+	var v_1 string
+	{
+		var n int = v
+
+		{
+			v_3 := strconv__magnitude(int64(n))
+			v_1 = strconv__formatDecimal(v_3, (n < int(0)))
+
+		}
+
+	}
 	return ("event " + v_1)
 }
 
@@ -24501,7 +24509,17 @@ func (r http__queryReader) Path(env *ergo__Env) string {
 		v_2 := (r.at).Get()
 		t_2 := (t_1[v_2].name + "[")
 		v_3 := (r.item).Get()
-		v_4 := strconv__Itoa(v_3)
+		var v_4 string
+		{
+			var n int = v_3
+
+			{
+				v_6 := strconv__magnitude(int64(n))
+				v_4 = strconv__formatDecimal(v_6, (n < int(0)))
+
+			}
+
+		}
 		return ((t_2 + v_4) + "]")
 	}
 	return ""
@@ -26295,87 +26313,87 @@ func code__Rewritten(what string, before []code__Source, after []code__Source) (
 			var text_1 string = s.Text
 			var v_6 string
 			{
-				r := go__crypto_ssha256.Sum256(ergo.BytesView(text_1))
-				var d [32]uint8 = r
-				v_6 = ergo__strings__FromBytesOwned(d[:])
+				v_7 := strings__Bytes_1(text_1)
+				v_8 := sha256__sum256(v_7)
+				v_6 = ergo__strings__FromBytesOwned(v_8[:])
 
 			}
-			v_8 := ergodigest.HexEncode(v_6)
-			v_5 = strings__Slice_2(v_8, int(0), int(16))
+			v_10 := ergodigest.HexEncode(v_6)
+			v_5 = strings__Slice_2(v_10, int(0), int(16))
 
 		}
-		v_10 := ergo__Append[code__FileRead](t_2, code__FileRead{File: t_3, Revision: v_5})
-		reads = v_10
+		v_12 := ergo__Append[code__FileRead](t_2, code__FileRead{File: t_3, Revision: v_5})
+		reads = v_12
 		t_4 := (((key + "\n") + s.File) + " ")
-		var v_11 string
+		var v_13 string
 		{
 			var text_2 string = s.Text
-			var v_12 string
+			var v_14 string
 			{
-				r_1 := go__crypto_ssha256.Sum256(ergo.BytesView(text_2))
-				var d_1 [32]uint8 = r_1
-				v_12 = ergo__strings__FromBytesOwned(d_1[:])
+				v_15 := strings__Bytes_1(text_2)
+				v_16 := sha256__sum256(v_15)
+				v_14 = ergo__strings__FromBytesOwned(v_16[:])
 
 			}
-			v_14 := ergodigest.HexEncode(v_12)
-			v_11 = strings__Slice_2(v_14, int(0), int(16))
+			v_18 := ergodigest.HexEncode(v_14)
+			v_13 = strings__Slice_2(v_18, int(0), int(16))
 
 		}
-		key = (t_4 + v_11)
+		key = (t_4 + v_13)
 		var t_5 string = after[i].Text
 		if t_5 != s.Text {
 			t_6 := files
 			t_7 := s.File
-			var v_16 string
+			var v_20 string
 			{
 				var text_3 string = s.Text
-				var v_17 string
+				var v_21 string
 				{
-					r_2 := go__crypto_ssha256.Sum256(ergo.BytesView(text_3))
-					var d_2 [32]uint8 = r_2
-					v_17 = ergo__strings__FromBytesOwned(d_2[:])
+					v_22 := strings__Bytes_1(text_3)
+					v_23 := sha256__sum256(v_22)
+					v_21 = ergo__strings__FromBytesOwned(v_23[:])
 
 				}
-				v_19 := ergodigest.HexEncode(v_17)
-				v_16 = strings__Slice_2(v_19, int(0), int(16))
+				v_25 := ergodigest.HexEncode(v_21)
+				v_20 = strings__Slice_2(v_25, int(0), int(16))
 
 			}
-			t_8 := v_16
-			var v_21 string
+			t_8 := v_20
+			var v_27 string
 			{
-				var v_22 string
+				var v_28 string
 				{
-					r_3 := go__crypto_ssha256.Sum256(ergo.BytesView(t_5))
-					var d_3 [32]uint8 = r_3
-					v_22 = ergo__strings__FromBytesOwned(d_3[:])
+					v_29 := strings__Bytes_1(t_5)
+					v_30 := sha256__sum256(v_29)
+					v_28 = ergo__strings__FromBytesOwned(v_30[:])
 
 				}
-				v_24 := ergodigest.HexEncode(v_22)
-				v_21 = strings__Slice_2(v_24, int(0), int(16))
+				v_32 := ergodigest.HexEncode(v_28)
+				v_27 = strings__Slice_2(v_32, int(0), int(16))
 
 			}
-			v_26 := ergo__Append[code__FileChange](t_6, code__FileChange{File: t_7, Old: t_8, New: v_21, Text: t_5})
-			files = v_26
+			v_34 := ergo__Append[code__FileChange](t_6, code__FileChange{File: t_7, Old: t_8, New: v_27, Text: t_5})
+			files = v_34
 			t_9 := patch
-			v_27 := code__diff(s.File, s.Text, t_5)
-			patch = (t_9 + v_27)
+			v_35 := code__diff(s.File, s.Text, t_5)
+			patch = (t_9 + v_35)
 		}
 	}
-	var v_28 string
+	var v_36 string
 	{
 		var text_4 string = key
-		var v_29 string
+		var v_37 string
 		{
-			r_4 := go__crypto_ssha256.Sum256(ergo.BytesView(text_4))
-			var d_4 [32]uint8 = r_4
-			v_29 = ergo__strings__FromBytesOwned(d_4[:])
+			v_38 := strings__Bytes_1(text_4)
+			v_39 := sha256__sum256(v_38)
+			v_37 = ergo__strings__FromBytesOwned(v_39[:])
 
 		}
-		v_31 := ergodigest.HexEncode(v_29)
-		v_28 = strings__Slice_2(v_31, int(0), int(16))
+		v_41 := ergodigest.HexEncode(v_37)
+		v_36 = strings__Slice_2(v_41, int(0), int(16))
 
 	}
-	return code__Planned{ID: v_28, Change: what, Reads: reads, Files: files, Patch: patch, Verdict: (code__Verdict{}).of0(code__Ready{Proof: (code__Proof{tag: 2})}), Impact: []code__ApiChange{}}, nil
+	return code__Planned{ID: v_36, Change: what, Reads: reads, Files: files, Patch: patch, Verdict: (code__Verdict{}).of0(code__Ready{Proof: (code__Proof{tag: 2})}), Impact: []code__ApiChange{}}, nil
 }
 
 func code__HostFilesIn(env *ergo__Env, host fs__Host, root string, state string) code__HostFiles {
@@ -26713,84 +26731,104 @@ func (t code__Tables) IndexOf() code__Index {
 				var a string = n_7.Capability
 				var b string = n_7.Of
 				v_39 := len(a)
-				v_40 := strconv__Itoa(v_39)
+				var v_40 string
+				{
+					var n_8 int = v_39
+
+					{
+						v_42 := strconv__magnitude(int64(n_8))
+						v_40 = strconv__formatDecimal(v_42, (n_8 < int(0)))
+
+					}
+
+				}
 				v_38 = (((v_40 + ":") + a) + b)
 			}
 			t_8[v_38] = true
 		}
-		for _, v_41 := range p_2.Fails {
-			var f code__Failing = v_41
+		for _, v_44 := range p_2.Fails {
+			var f code__Failing = v_44
 			kinds[f.Failure] = "failure"
-			var v_42 string
+			var v_45 string
 			{
 				var a_1 string = f.Failure
 				var b_1 string = f.Of
-				v_43 := len(a_1)
-				v_44 := strconv__Itoa(v_43)
-				v_42 = (((v_44 + ":") + a_1) + b_1)
+				v_46 := len(a_1)
+				var v_47 string
+				{
+					var n_9 int = v_46
+
+					{
+						v_49 := strconv__magnitude(int64(n_9))
+						v_47 = strconv__formatDecimal(v_49, (n_9 < int(0)))
+
+					}
+
+				}
+				v_45 = (((v_47 + ":") + a_1) + b_1)
 			}
-			var v_45 bool
+			var v_51 bool
 			{
 				var m map[string]bool = seenNeed
 				var def bool = false
-				v_46, ok_1 := m[v_42]
+				v_52, ok_1 := m[v_45]
 				if ok_1 {
-					v_47 := option__Some[bool]{Value: v_46}
-					v_45 = v_47.Value
-					goto inl_9
+					v_53 := option__Some[bool]{Value: v_52}
+					v_51 = v_53.Value
+					goto inl_13
 				} else {
-					v_45 = def
-					goto inl_9
+					v_51 = def
+					goto inl_13
 				}
 			}
-		inl_9:
+		inl_13:
 			_ = 0
-			if !v_45 {
-				seenNeed[v_42] = true
+			if !v_51 {
+				seenNeed[v_45] = true
 				needersKeys = ergo__Append[string](needersKeys, f.Failure)
 				needersVals = ergo__Append[string](needersVals, f.Of)
 			}
 		}
 		v_26 = ergo.Reserve(v_26, len(p_2.Calls))
-		for _, v_50 := range p_2.Calls {
-			var c code__Call = v_50
+		for _, v_56 := range p_2.Calls {
+			var c code__Call = v_56
 			v_26 = ergo__Append[string](v_26, c.From)
 			v_28 = ergo__Append[code__Call](v_28, ergo__CloneCall(c))
 			v_30 = ergo__Append[string](v_30, c.To)
 			v_32 = ergo__Append[code__Call](v_32, ergo__CloneCall(c))
 			bringsKeys = ergo.Reserve(bringsKeys, len(c.Brings))
-			for _, v_55 := range c.Brings {
-				var k string = v_55
+			for _, v_61 := range c.Brings {
+				var k string = v_61
 				bringsKeys = ergo__Append[string](bringsKeys, k)
 				bringsFroms = ergo__Append[string](bringsFroms, c.From)
 				bringsCalls = ergo__Append[code__Call](bringsCalls, ergo__CloneCall(c))
 			}
 			bringsKeys = ergo.Reserve(bringsKeys, len(c.Raises))
-			for _, v_59 := range c.Raises {
-				var k_1 string = v_59
+			for _, v_65 := range c.Raises {
+				var k_1 string = v_65
 				kinds[k_1] = "failure"
 				bringsKeys = ergo__Append[string](bringsKeys, k_1)
 				bringsFroms = ergo__Append[string](bringsFroms, c.From)
 				bringsCalls = ergo__Append[code__Call](bringsCalls, ergo__CloneCall(c))
 			}
 			dischargesKeys = ergo.Reserve(dischargesKeys, len(c.Discharged))
-			for _, v_63 := range c.Discharged {
-				var k_2 string = v_63
+			for _, v_69 := range c.Discharged {
+				var k_2 string = v_69
 				dischargesKeys = ergo__Append[string](dischargesKeys, k_2)
 				dischargesVals = ergo__Append[code__Call](dischargesVals, ergo__CloneCall(c))
 			}
 			dischargesKeys = ergo.Reserve(dischargesKeys, len(c.Caught))
-			for _, v_66 := range c.Caught {
-				var k_3 string = v_66
+			for _, v_72 := range c.Caught {
+				var k_3 string = v_72
 				kinds[k_3] = "failure"
 				dischargesKeys = ergo__Append[string](dischargesKeys, k_3)
 				dischargesVals = ergo__Append[code__Call](dischargesVals, ergo__CloneCall(c))
 			}
 			var providers []string = []string{}
-			for _, v_69 := range c.Bound {
-				var b_2 code__Binding = v_69
-				v_70 := code__has(providers, b_2.Provider)
-				if !v_70 {
+			for _, v_75 := range c.Bound {
+				var b_2 code__Binding = v_75
+				v_76 := code__has(providers, b_2.Provider)
+				if !v_76 {
 					providers = ergo__Append[string](providers, b_2.Provider)
 					dischargesKeys = ergo__Append[string](dischargesKeys, b_2.Provider)
 					dischargesVals = ergo__Append[code__Call](dischargesVals, ergo__CloneCall(c))
@@ -26798,66 +26836,76 @@ func (t code__Tables) IndexOf() code__Index {
 			}
 		}
 	}
-	for _, v_74 := range t.Packages {
-		var p_3 code__Package = v_74
-		for _, v_75 := range p_3.Calls {
-			var c_1 code__Call = v_75
-			for _, v_76 := range c_1.Bound {
-				var b_3 code__Binding = v_76
+	for _, v_80 := range t.Packages {
+		var p_3 code__Package = v_80
+		for _, v_81 := range p_3.Calls {
+			var c_1 code__Call = v_81
+			for _, v_82 := range c_1.Bound {
+				var b_3 code__Binding = v_82
 				kinds[b_3.Provider] = "provider"
-				var v_77 string
+				var v_83 string
 				{
 					var a_2 string = b_3.Provider
 					var b_4 string = c_1.From
-					v_78 := len(a_2)
-					v_79 := strconv__Itoa(v_78)
-					v_77 = (((v_79 + ":") + a_2) + b_4)
+					v_84 := len(a_2)
+					var v_85 string
+					{
+						var n_10 int = v_84
+
+						{
+							v_87 := strconv__magnitude(int64(n_10))
+							v_85 = strconv__formatDecimal(v_87, (n_10 < int(0)))
+
+						}
+
+					}
+					v_83 = (((v_85 + ":") + a_2) + b_4)
 				}
-				var v_80 bool
+				var v_89 bool
 				{
 					var m_1 map[string]bool = seenNeed
 					var def_1 bool = false
-					v_81, ok_2 := m_1[v_77]
+					v_90, ok_2 := m_1[v_83]
 					if ok_2 {
-						v_82 := option__Some[bool]{Value: v_81}
-						v_80 = v_82.Value
-						goto inl_11
+						v_91 := option__Some[bool]{Value: v_90}
+						v_89 = v_91.Value
+						goto inl_17
 					} else {
-						v_80 = def_1
-						goto inl_11
+						v_89 = def_1
+						goto inl_17
 					}
 				}
-			inl_11:
+			inl_17:
 				_ = 0
-				if !v_80 {
-					seenNeed[v_77] = true
+				if !v_89 {
+					seenNeed[v_83] = true
 					needersKeys = ergo__Append[string](needersKeys, b_3.Provider)
 					needersVals = ergo__Append[string](needersVals, c_1.From)
 				}
 			}
 		}
 	}
-	v_85 := code__groupPairsMono_i193252078(v_26, v_28)
-	v_86 := code__groupPairsMono_i193252078(v_30, v_32)
-	v_87 := code__groupPairsMono_i398550328(needersKeys, needersVals)
-	v_88 := code__groupNestedCalls(bringsKeys, bringsFroms, bringsCalls)
-	v_89 := code__groupPairsMono_i193252078(dischargesKeys, dischargesVals)
+	v_94 := code__groupPairsMono_i193252078(v_26, v_28)
+	v_95 := code__groupPairsMono_i193252078(v_30, v_32)
+	v_96 := code__groupPairsMono_i398550328(needersKeys, needersVals)
+	v_97 := code__groupNestedCalls(bringsKeys, bringsFroms, bringsCalls)
+	v_98 := code__groupPairsMono_i193252078(dischargesKeys, dischargesVals)
 	t_9 := t
 	t_10 := v_4
 	t_11 := byHandle
 	t_12 := v_25
 	t_13 := at
 	t_14 := v_24
-	v_90 := (t).summaryOf()
-	t_15 := v_90
-	t_16 := v_85
-	t_17 := v_86
-	t_18 := v_87
-	t_19 := v_88
-	t_20 := v_89
+	v_99 := (t).summaryOf()
+	t_15 := v_99
+	t_16 := v_94
+	t_17 := v_95
+	t_18 := v_96
+	t_19 := v_97
+	t_20 := v_98
 	t_21 := kinds
-	v_91 := (t).machinesOf()
-	return code__Index{tables: t_9, decls: t_10, byHandle: t_11, sites: t_12, at: t_13, short: t_14, summary: t_15, callsOut: t_16, callsIn: t_17, needers: t_18, brings: t_19, discharges: t_20, kinds: t_21, machines: v_91}
+	v_100 := (t).machinesOf()
+	return code__Index{tables: t_9, decls: t_10, byHandle: t_11, sites: t_12, at: t_13, short: t_14, summary: t_15, callsOut: t_16, callsIn: t_17, needers: t_18, brings: t_19, discharges: t_20, kinds: t_21, machines: v_100}
 }
 
 type code__Reader_1 interface {
@@ -27258,8 +27306,82 @@ type api__Output struct {
 }
 
 func strconv__Itoa(n int) string {
-	r := strconv.Itoa(n)
-	return r
+	var v string
+	{
+		v_1 := strconv__magnitude(int64(n))
+		v = strconv__formatDecimal(v_1, (n < int(0)))
+
+	}
+	return v
+}
+
+func strconv__formatDecimal(u uint64, neg bool) string {
+	if (!neg) && (u < uint64(100)) {
+		v := strconv__smallText(ergo.Narrow[int, uint64](u, "int", "std/strconv/native.ergo:1071:20"))
+		return v
+	}
+	var a [32]uint8 = [32]uint8{}
+	var i int = int(32)
+	var v_1 uint64 = u
+	for v_1 >= uint64(100000000) {
+		var x3210 uint32 = uint32((v_1 % uint64(100000000)))
+		v_1 = (v_1 / uint64(100000000))
+		var x32 uint32 = (x3210 / uint32(10000))
+		var x10 uint32 = (x3210 % uint32(10000))
+		var x1 int = (int((x10 / uint32(100))) * int(2))
+		var x0 int = (int((x10 % uint32(100))) * int(2))
+		var x3 int = (int((x32 / uint32(100))) * int(2))
+		var x2 int = (int((x32 % uint32(100))) * int(2))
+		a[((i - int(1)) & int(31))] = ergo.Let(strconv__smalls)[(x0 + int(1))]
+		a[((i - int(2)) & int(31))] = ergo.Let(strconv__smalls)[x0]
+		a[((i - int(3)) & int(31))] = ergo.Let(strconv__smalls)[(x1 + int(1))]
+		a[((i - int(4)) & int(31))] = ergo.Let(strconv__smalls)[x1]
+		a[((i - int(5)) & int(31))] = ergo.Let(strconv__smalls)[(x2 + int(1))]
+		a[((i - int(6)) & int(31))] = ergo.Let(strconv__smalls)[x2]
+		a[((i - int(7)) & int(31))] = ergo.Let(strconv__smalls)[(x3 + int(1))]
+		a[((i - int(8)) & int(31))] = ergo.Let(strconv__smalls)[x3]
+		i = (i - int(8))
+	}
+	var x uint32 = ergo.Narrow[uint32, uint64](v_1, "uint32", "std/strconv/native.ergo:1095:14")
+	if x >= uint32(10000) {
+		var x10_1 uint32 = (x % uint32(10000))
+		x = (x / uint32(10000))
+		var x1_1 int = (int((x10_1 / uint32(100))) * int(2))
+		var x0_1 int = (int((x10_1 % uint32(100))) * int(2))
+		a[((i - int(1)) & int(31))] = ergo.Let(strconv__smalls)[(x0_1 + int(1))]
+		a[((i - int(2)) & int(31))] = ergo.Let(strconv__smalls)[x0_1]
+		a[((i - int(3)) & int(31))] = ergo.Let(strconv__smalls)[(x1_1 + int(1))]
+		a[((i - int(4)) & int(31))] = ergo.Let(strconv__smalls)[x1_1]
+		i = (i - int(4))
+	}
+	if x >= uint32(100) {
+		var x0_2 int = (int((x % uint32(100))) * int(2))
+		x = (x / uint32(100))
+		a[((i - int(1)) & int(31))] = ergo.Let(strconv__smalls)[(x0_2 + int(1))]
+		a[((i - int(2)) & int(31))] = ergo.Let(strconv__smalls)[x0_2]
+		i = (i - int(2))
+	}
+	if x >= uint32(10) {
+		a[((i - int(1)) & int(31))] = ergo.Let(strconv__smalls)[((int(x) * int(2)) + int(1))]
+		a[((i - int(2)) & int(31))] = ergo.Let(strconv__smalls)[(int(x) * int(2))]
+		i = (i - int(2))
+	} else {
+		a[((i - int(1)) & int(31))] = ergo.Narrow[uint8, uint32]((uint32(48) + x), "byte", "std/strconv/native.ergo:1119:17")
+		i = (i - int(1))
+	}
+	if neg {
+		i = (i - int(1))
+		a[(i & int(31))] = uint8(45)
+	}
+	v_2 := ergo.UTF8String(a[(i & int(31)):int(32)])
+	return v_2
+}
+
+func strconv__magnitude(n int64) uint64 {
+	if n < int64(0) {
+		return (uint64(0) - uint64(n))
+	}
+	return ergo.Narrow[uint64, int64](n, "uint64", "std/strconv/native.ergo:76:2")
 }
 
 func json__DecodeMono_i3127479063(env *ergo__Env, wT struct {
@@ -27887,7 +28009,17 @@ func (d code__SemanticDiff) DiffText() string {
 		return "no semantic change\n"
 	}
 	t_10 := (b + "work compared: ")
-	v_40 := strconv__Itoa(d.WorkCompared)
+	var v_40 string
+	{
+		var n int = d.WorkCompared
+
+		{
+			v_42 := strconv__magnitude(int64(n))
+			v_40 = strconv__formatDecimal(v_42, (n < int(0)))
+
+		}
+
+	}
 	return ((t_10 + v_40) + "\n")
 }
 
@@ -28664,7 +28796,16 @@ func (r config__reader) takeDropped(env *ergo__Env) {
 func (f config__frame) childPath(i int) string {
 	if f.list {
 		t := (f.path + "[")
-		v := strconv__Itoa(i)
+		var v string
+		{
+
+			{
+				v_2 := strconv__magnitude(int64(i))
+				v = strconv__formatDecimal(v_2, (i < int(0)))
+
+			}
+
+		}
 		return ((t + v) + "]")
 	}
 	var key string = f.members[i].Key
@@ -28845,18 +28986,28 @@ func (s *json__scan) path(env *ergo__Env) string {
 		}
 		if f.list {
 			t_1 := &v
-			v_2 := strconv__Itoa((f.n - int(1)))
+			var v_2 string
+			{
+				var n int = (f.n - int(1))
+
+				{
+					v_4 := strconv__magnitude(int64(n))
+					v_2 = strconv__formatDecimal(v_4, (n < int(0)))
+
+				}
+
+			}
 			(t_1).WriteString((("[" + v_2) + "]"))
 			continue
 		}
-		v_3 := (v).Len()
-		if v_3 > int(0) {
+		v_6 := (v).Len()
+		if v_6 > int(0) {
 			(&v).WriteByte_(uint8(46))
 		}
 		(&v).WriteString(f.key)
 	}
-	v_4 := (v).ergo__strings__StringOwned(env)
-	return v_4
+	v_7 := (v).ergo__strings__StringOwned(env)
+	return v_7
 }
 
 func (r json__Stream) refill(env *ergo__Env) {
@@ -29110,95 +29261,95 @@ func code__planChange(env *ergo__Env, sources []code__Source, c code__Change, ch
 			var text_1 string = s.Text
 			var v_5 string
 			{
-				r := go__crypto_ssha256.Sum256(ergo.BytesView(text_1))
-				var d [32]uint8 = r
-				v_5 = ergo__strings__FromBytesOwned(d[:])
+				v_6 := strings__Bytes_1(text_1)
+				v_7 := sha256__sum256(v_6)
+				v_5 = ergo__strings__FromBytesOwned(v_7[:])
 
 			}
-			v_7 := ergodigest.HexEncode(v_5)
-			v_4 = strings__Slice_2(v_7, int(0), int(16))
+			v_9 := ergodigest.HexEncode(v_5)
+			v_4 = strings__Slice_2(v_9, int(0), int(16))
 
 		}
-		v_9 := ergo__Append[code__FileRead](t, code__FileRead{File: t_1, Revision: v_4})
-		reads = v_9
+		v_11 := ergo__Append[code__FileRead](t, code__FileRead{File: t_1, Revision: v_4})
+		reads = v_11
 		var t_2 string = v_1[i].Text
 		if t_2 != s.Text {
 			t_3 := files
 			t_4 := s.File
-			var v_10 string
+			var v_12 string
 			{
 				var text_2 string = s.Text
-				var v_11 string
+				var v_13 string
 				{
-					r_1 := go__crypto_ssha256.Sum256(ergo.BytesView(text_2))
-					var d_1 [32]uint8 = r_1
-					v_11 = ergo__strings__FromBytesOwned(d_1[:])
+					v_14 := strings__Bytes_1(text_2)
+					v_15 := sha256__sum256(v_14)
+					v_13 = ergo__strings__FromBytesOwned(v_15[:])
 
 				}
-				v_13 := ergodigest.HexEncode(v_11)
-				v_10 = strings__Slice_2(v_13, int(0), int(16))
+				v_17 := ergodigest.HexEncode(v_13)
+				v_12 = strings__Slice_2(v_17, int(0), int(16))
 
 			}
-			t_5 := v_10
-			var v_15 string
+			t_5 := v_12
+			var v_19 string
 			{
-				var v_16 string
+				var v_20 string
 				{
-					r_2 := go__crypto_ssha256.Sum256(ergo.BytesView(t_2))
-					var d_2 [32]uint8 = r_2
-					v_16 = ergo__strings__FromBytesOwned(d_2[:])
+					v_21 := strings__Bytes_1(t_2)
+					v_22 := sha256__sum256(v_21)
+					v_20 = ergo__strings__FromBytesOwned(v_22[:])
 
 				}
-				v_18 := ergodigest.HexEncode(v_16)
-				v_15 = strings__Slice_2(v_18, int(0), int(16))
+				v_24 := ergodigest.HexEncode(v_20)
+				v_19 = strings__Slice_2(v_24, int(0), int(16))
 
 			}
-			v_20 := ergo__Append[code__FileChange](t_3, code__FileChange{File: t_4, Old: t_5, New: v_15, Text: t_2})
-			files = v_20
+			v_26 := ergo__Append[code__FileChange](t_3, code__FileChange{File: t_4, Old: t_5, New: v_19, Text: t_2})
+			files = v_26
 			t_6 := patch
-			v_21 := code__diff(s.File, s.Text, t_2)
-			patch = (t_6 + v_21)
+			v_27 := code__diff(s.File, s.Text, t_2)
+			patch = (t_6 + v_27)
 		}
 		env.task.Check()
 	}
-	v_22 := code__describe(c)
-	var key string = v_22
-	for _, v_23 := range reads {
-		var r_3 code__FileRead = v_23
-		key = ((((key + "\n") + r_3.File) + " ") + r_3.Revision)
+	v_28 := code__describe(c)
+	var key string = v_28
+	for _, v_29 := range reads {
+		var r code__FileRead = v_29
+		key = ((((key + "\n") + r.File) + " ") + r.Revision)
 		env.task.Check()
 	}
-	var v_24 string
+	var v_30 string
 	{
 		var text_3 string = key
-		var v_25 string
+		var v_31 string
 		{
-			r_4 := go__crypto_ssha256.Sum256(ergo.BytesView(text_3))
-			var d_3 [32]uint8 = r_4
-			v_25 = ergo__strings__FromBytesOwned(d_3[:])
+			v_32 := strings__Bytes_1(text_3)
+			v_33 := sha256__sum256(v_32)
+			v_31 = ergo__strings__FromBytesOwned(v_33[:])
 
 		}
-		v_27 := ergodigest.HexEncode(v_25)
-		v_24 = strings__Slice_2(v_27, int(0), int(16))
+		v_35 := ergodigest.HexEncode(v_31)
+		v_30 = strings__Slice_2(v_35, int(0), int(16))
 
 	}
-	t_7 := v_24
-	t_8 := v_22
+	t_7 := v_30
+	t_8 := v_28
 	t_9 := reads
 	t_10 := files
 	t_11 := patch
-	v_29 := (v.Tables).impactOf(env, v_2.Tables, v.Workspace)
-	t_12 := v_29
-	var v_30 code__Verdict
+	v_37 := (v.Tables).impactOf(env, v_2.Tables, v.Workspace)
+	t_12 := v_37
+	var v_38 code__Verdict
 	switch c.(type) {
 	case code__Rename:
-		v_31 := (v).renameVerdict(v_2)
-		v_30 = v_31
+		v_39 := (v).renameVerdict(v_2)
+		v_38 = v_39
 	default:
-		v_32 := (v).verdictOf(v_2)
-		v_30 = v_32
+		v_40 := (v).verdictOf(v_2)
+		v_38 = v_40
 	}
-	return code__Planned{ID: t_7, Change: t_8, Reads: t_9, Files: t_10, Patch: t_11, Impact: t_12, Verdict: v_30}, nil
+	return code__Planned{ID: t_7, Change: t_8, Reads: t_9, Files: t_10, Patch: t_11, Impact: t_12, Verdict: v_38}, nil
 }
 
 func ergo__ClonePlanned(v code__Planned) code__Planned {
@@ -29499,9 +29650,120 @@ func strings__Slice_2(s string, i int, j int) string {
 }
 
 func sha256__Sum(s string) string {
-	r := go__crypto_ssha256.Sum256(ergo.BytesView(s))
-	var d [32]uint8 = r
-	v := ergo__strings__FromBytesOwned(d[:])
+	v := strings__Bytes_1(s)
+	v_1 := sha256__sum256(v)
+	v_2 := ergo__strings__FromBytesOwned(v_1[:])
+	return v_2
+}
+
+func sha256__sum256(b []uint8) [32]uint8 {
+	v := len(b)
+	v_1 := ergo.WithCapacity[uint8]((v + int(72)))
+	v_1 = ergo.Reserve(v_1, len(b))
+	for _, v_2 := range b {
+		var x uint8 = v_2
+		v_1 = ergo__Append[uint8](v_1, x)
+	}
+	v_1 = ergo__Append[uint8](v_1, uint8(128))
+	for {
+		v_5 := len(v_1)
+		if !((v_5 % int(64)) != int(56)) {
+			break
+		}
+		v_1 = ergo__Append[uint8](v_1, uint8(0))
+	}
+	var bitLen uint64 = (ergo.Narrow[uint64, int](v, "uint64", "std/sha256/native.ergo:32:15") * uint64(8))
+	t := (ergo__Range[int]{Start: int(0), End: int(8)})
+	v_1 = ergo.Reserve(v_1, max(int(t.End-t.Start), 0))
+	for i := t.Start; i < t.End; i++ {
+		var i_1 int = i
+		v_1 = ergo__Append[uint8](v_1, uint8(((bitLen >> ergo.Narrow[uint64, int]((int(56)-(int(8)*i_1)), "uint64", "std/sha256/native.ergo:34:32")) & uint64(255))))
+	}
+	var h []uint32 = []uint32{uint32(1779033703), uint32(3144134277), uint32(1013904242), uint32(2773480762), uint32(1359893119), uint32(2600822924), uint32(528734635), uint32(1541459225)}
+	var w [64]uint32 = [64]uint32{uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0)}
+	var at int = int(0)
+	for {
+		t_1 := at
+		v_9 := len(v_1)
+		if !(t_1 < v_9) {
+			break
+		}
+		t_2 := (ergo__Range[int]{Start: int(0), End: int(16)})
+		for i_2 := t_2.Start; i_2 < t_2.End; i_2++ {
+			var t_3 int = i_2
+			var j int = (at + (int(4) * t_3))
+			w[t_3] = ((((uint32(v_1[j]) << uint32(24)) | (uint32(v_1[(j+int(1))]) << uint32(16))) | (uint32(v_1[(j+int(2))]) << uint32(8))) | uint32(v_1[(j+int(3))]))
+		}
+		t_4 := (ergo__Range[int]{Start: int(16), End: int(64)})
+		for i_3 := t_4.Start; i_3 < t_4.End; i_3++ {
+			var t_5 int = i_3
+			v_12 := sha256__rotr(w[(t_5-int(15))], int(7))
+			t_6 := v_12
+			v_13 := sha256__rotr(w[(t_5-int(15))], int(18))
+			var s0 uint32 = ((t_6 ^ v_13) ^ (w[(t_5-int(15))] >> uint32(3)))
+			v_14 := sha256__rotr(w[(t_5-int(2))], int(17))
+			t_7 := v_14
+			v_15 := sha256__rotr(w[(t_5-int(2))], int(19))
+			var s1 uint32 = ((t_7 ^ v_15) ^ (w[(t_5-int(2))] >> uint32(10)))
+			w[t_5] = (((w[(t_5-int(16))] + s0) + w[(t_5-int(7))]) + s1)
+		}
+		var a uint32 = h[int(0)]
+		var bb uint32 = h[int(1)]
+		var c uint32 = h[int(2)]
+		var d uint32 = h[int(3)]
+		var e uint32 = h[int(4)]
+		var f uint32 = h[int(5)]
+		var g uint32 = h[int(6)]
+		var hh uint32 = h[int(7)]
+		t_8 := (ergo__Range[int]{Start: int(0), End: int(64)})
+		for i_4 := t_8.Start; i_4 < t_8.End; i_4++ {
+			var t_9 int = i_4
+			t_10 := hh
+			v_17 := sha256__rotr(e, int(6))
+			t_11 := v_17
+			v_18 := sha256__rotr(e, int(11))
+			t_12 := (t_11 ^ v_18)
+			v_19 := sha256__rotr(e, int(25))
+			var t1 uint32 = ((((t_10 + (t_12 ^ v_19)) + ((e & f) ^ ((^e) & g))) + sha256__roundK[t_9]) + w[t_9])
+			v_20 := sha256__rotr(a, int(2))
+			t_13 := v_20
+			v_21 := sha256__rotr(a, int(13))
+			t_14 := (t_13 ^ v_21)
+			v_22 := sha256__rotr(a, int(22))
+			var t2 uint32 = ((t_14 ^ v_22) + (((a & bb) ^ (a & c)) ^ (bb & c)))
+			hh = g
+			g = f
+			f = e
+			e = (d + t1)
+			d = c
+			c = bb
+			bb = a
+			a = (t1 + t2)
+		}
+		h[int(0)] = (h[int(0)] + a)
+		h[int(1)] = (h[int(1)] + bb)
+		h[int(2)] = (h[int(2)] + c)
+		h[int(3)] = (h[int(3)] + d)
+		h[int(4)] = (h[int(4)] + e)
+		h[int(5)] = (h[int(5)] + f)
+		h[int(6)] = (h[int(6)] + g)
+		h[int(7)] = (h[int(7)] + hh)
+		at = (at + int(64))
+	}
+	var out [32]uint8 = [32]uint8{uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0)}
+	t_15 := (ergo__Range[int]{Start: int(0), End: int(8)})
+	for i_5 := t_15.Start; i_5 < t_15.End; i_5++ {
+		var i_6 int = i_5
+		out[(int(4) * i_6)] = uint8((h[i_6] >> uint32(24)))
+		out[((int(4) * i_6) + int(1))] = uint8(((h[i_6] >> uint32(16)) & uint32(255)))
+		out[((int(4) * i_6) + int(2))] = uint8(((h[i_6] >> uint32(8)) & uint32(255)))
+		out[((int(4) * i_6) + int(3))] = uint8((h[i_6] & uint32(255)))
+	}
+	return out
+}
+
+func strings__Bytes_1(s string) []uint8 {
+	v := ergo.StringsBytes(s)
 	return v
 }
 
@@ -29857,13 +30119,13 @@ func code__applyLocked(env *ergo__Env, files code__Files, p code__Planned) (code
 			{
 				var v_6 string
 				{
-					r_1 := go__crypto_ssha256.Sum256(ergo.BytesView(v_3))
-					var d [32]uint8 = r_1
-					v_6 = ergo__strings__FromBytesOwned(d[:])
+					v_7 := strings__Bytes_1(v_3)
+					v_8 := sha256__sum256(v_7)
+					v_6 = ergo__strings__FromBytesOwned(v_8[:])
 
 				}
-				v_8 := ergodigest.HexEncode(v_6)
-				v_5 = strings__Slice_2(v_8, int(0), int(16))
+				v_10 := ergodigest.HexEncode(v_6)
+				v_5 = strings__Slice_2(v_10, int(0), int(16))
 
 			}
 			if v_5 != r.Revision {
@@ -29873,86 +30135,86 @@ func code__applyLocked(env *ergo__Env, files code__Files, p code__Planned) (code
 	next:
 		env.task.Check()
 	}
-	v_11 := len(stale)
-	if v_11 > int(0) {
+	v_13 := len(stale)
+	if v_13 > int(0) {
 		return *new(code__Receipt), code__Stale{ID: p.ID, Files: stale}
 	}
 	var wrote []code__FileRead = []code__FileRead{}
 	wrote = ergo.Reserve(wrote, len(p.Files))
-	for _, v_12 := range p.Files {
-		var f code__FileChange = v_12
+	for _, v_14 := range p.Files {
+		var f code__FileChange = v_14
 		wrote = ergo__Append[code__FileRead](wrote, code__FileRead{File: f.File, Revision: f.New})
 		env.task.Check()
 	}
-	v_14 := len(p.Files)
-	if v_14 == int(0) {
+	v_16 := len(p.Files)
+	if v_16 == int(0) {
 		return code__Receipt{ID: p.ID, Files: wrote}, nil
 	}
 	t := files
 	t_1 := code__JournalPath
-	v_15 := code__journalText("intent", p)
-	err_2 := (t).Write(env.task, t_1, v_15)
+	v_17 := code__journalText("intent", p)
+	err_2 := (t).Write(env.task, t_1, v_17)
 	if err_2 != nil {
 		return *new(code__Receipt), err_2
 	}
-	for _, v_16 := range p.Files {
-		var f_1 code__FileChange = v_16
+	for _, v_18 := range p.Files {
+		var f_1 code__FileChange = v_18
 		t_2 := files
-		v_17 := code__tempOf(f_1.File)
-		err_3 := (t_2).Write(env.task, v_17, f_1.Text)
+		v_19 := code__tempOf(f_1.File)
+		err_3 := (t_2).Write(env.task, v_19, f_1.Text)
 		if err_3 != nil {
 			return *new(code__Receipt), err_3
 		}
 		env.task.Check()
 	}
-	for _, v_18 := range p.Files {
-		var f_2 code__FileChange = v_18
+	for _, v_20 := range p.Files {
+		var f_2 code__FileChange = v_20
 		t_3 := files
-		v_19 := code__tempOf(f_2.File)
-		err_4 := code__exchanged(env, t_3, v_19, f_2.File)
+		v_21 := code__tempOf(f_2.File)
+		err_4 := code__exchanged(env, t_3, v_21, f_2.File)
 		if err_4 != nil {
 			return *new(code__Receipt), err_4
 		}
 		t_4 := files
-		v_20 := code__tempOf(f_2.File)
-		v_21, err_5 := code__readOr(env, t_4, v_20)
+		v_22 := code__tempOf(f_2.File)
+		v_23, err_5 := code__readOr(env, t_4, v_22)
 		if err_5 != nil {
 			return *new(code__Receipt), err_5
 		}
-		var v_22 string
+		var v_24 string
 		{
-			var v_23 string
+			var v_25 string
 			{
-				r_2 := go__crypto_ssha256.Sum256(ergo.BytesView(v_21))
-				var d_1 [32]uint8 = r_2
-				v_23 = ergo__strings__FromBytesOwned(d_1[:])
+				v_26 := strings__Bytes_1(v_23)
+				v_27 := sha256__sum256(v_26)
+				v_25 = ergo__strings__FromBytesOwned(v_27[:])
 
 			}
-			v_25 := ergodigest.HexEncode(v_23)
-			v_22 = strings__Slice_2(v_25, int(0), int(16))
+			v_29 := ergodigest.HexEncode(v_25)
+			v_24 = strings__Slice_2(v_29, int(0), int(16))
 
 		}
-		if v_22 != f_2.Old {
-			v_27, err_6 := code__restoreLocked(env, files)
+		if v_24 != f_2.Old {
+			v_31, err_6 := code__restoreLocked(env, files)
 			if err_6 != nil {
 				return *new(code__Receipt), err_6
 			}
-			_ = v_27
+			_ = v_31
 			return *new(code__Receipt), code__Stale{ID: p.ID, Files: []string{f_2.File}}
 		}
 	}
 	t_5 := files
 	t_6 := code__JournalPath
-	v_28 := code__journalText("committed", p)
-	err_7 := (t_5).Write(env.task, t_6, v_28)
+	v_32 := code__journalText("committed", p)
+	err_7 := (t_5).Write(env.task, t_6, v_32)
 	if err_7 != nil {
 		return *new(code__Receipt), err_7
 	}
-	for _, v_29 := range p.Files {
-		var f_3 code__FileChange = v_29
+	for _, v_33 := range p.Files {
+		var f_3 code__FileChange = v_33
 		t_7 := files
-		v_30 := code__tempOf(f_3.File)
-		err_8 := (t_7).Remove(env.task, v_30)
+		v_34 := code__tempOf(f_3.File)
+		err_8 := (t_7).Remove(env.task, v_34)
 		if err_8 != nil {
 			return *new(code__Receipt), err_8
 		}
@@ -30051,13 +30313,13 @@ func code__restoreLocked(env *ergo__Env, files code__Files) (code__Recovered, er
 					var text_1 string = v_12
 					var v_14 string
 					{
-						r := go__crypto_ssha256.Sum256(ergo.BytesView(text_1))
-						var d [32]uint8 = r
-						v_14 = ergo__strings__FromBytesOwned(d[:])
+						v_15 := strings__Bytes_1(text_1)
+						v_16 := sha256__sum256(v_15)
+						v_14 = ergo__strings__FromBytesOwned(v_16[:])
 
 					}
-					v_16 := ergodigest.HexEncode(v_14)
-					v_13 = strings__Slice_2(v_16, int(0), int(16))
+					v_18 := ergodigest.HexEncode(v_14)
+					v_13 = strings__Slice_2(v_18, int(0), int(16))
 
 				}
 				if v_13 == e_1.New {
@@ -30067,13 +30329,13 @@ func code__restoreLocked(env *ergo__Env, files code__Files) (code__Recovered, er
 					}
 				} else {
 					if v_13 == e_1.Old {
-						v_18, err_8 := (files).Read(env.task, e_1.File)
-						var v_19 string
+						v_20, err_8 := (files).Read(env.task, e_1.File)
+						var v_21 string
 						if err_8 != nil {
 							switch caught := err_8.(type) {
 							case code__Missing:
 								_ = caught
-								v_19 = ""
+								v_21 = ""
 							case code__IOFailed:
 								x := caught
 								return *new(code__Recovered), x
@@ -30082,22 +30344,22 @@ func code__restoreLocked(env *ergo__Env, files code__Files) (code__Recovered, er
 								panic(err_8)
 							}
 						} else {
-							v_19 = v_18
+							v_21 = v_20
 						}
-						var v_20 string
+						var v_22 string
 						{
-							var v_21 string
+							var v_23 string
 							{
-								r_1 := go__crypto_ssha256.Sum256(ergo.BytesView(v_19))
-								var d_1 [32]uint8 = r_1
-								v_21 = ergo__strings__FromBytesOwned(d_1[:])
+								v_24 := strings__Bytes_1(v_21)
+								v_25 := sha256__sum256(v_24)
+								v_23 = ergo__strings__FromBytesOwned(v_25[:])
 
 							}
-							v_23 := ergodigest.HexEncode(v_21)
-							v_20 = strings__Slice_2(v_23, int(0), int(16))
+							v_27 := ergodigest.HexEncode(v_23)
+							v_22 = strings__Slice_2(v_27, int(0), int(16))
 
 						}
-						if v_20 == e_1.New {
+						if v_22 == e_1.New {
 							err_9 := code__exchanged(env, files, v_10, e_1.File)
 							if err_9 != nil {
 								return *new(code__Recovered), err_9
@@ -31055,6 +31317,17 @@ type code__Reached struct {
 	Function string
 	Chain    []code__Call
 }
+
+func strconv__smallText(k int) string {
+	if k < int(10) {
+		v := ergo.StringsSlice(ergo.Let(strconv__digits), k, (k + int(1)))
+		return v
+	}
+	v_1 := ergo.StringsSlice(ergo.Let(strconv__smalls), (int(2) * k), ((int(2) * k) + int(2)))
+	return v_1
+}
+
+const strconv__smalls string = "00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899"
 
 func ergo__textcode__NoPackage(v code__NoPackage) string {
 	return "{" + "Package:" + v.Package + "}"
@@ -32255,7 +32528,16 @@ func (s *json__scan) readChunk(env *ergo__Env) {
 			var v_5 string
 			{
 				var max_1 int = k.maxBytes
-				v_6 := strconv__Itoa(max_1)
+				var v_6 string
+				{
+
+					{
+						v_8 := strconv__magnitude(int64(max_1))
+						v_6 = strconv__formatDecimal(v_8, (max_1 < int(0)))
+
+					}
+
+				}
 				v_5 = ("the text is longer than MaxBytes " + v_6)
 			}
 			(t_1).fail(t_2, v_5)
@@ -32889,6 +33171,12 @@ func strings__ReplaceAll(s string, old string, repl string) string {
 	r := go__strings.ReplaceAll(s, old, repl)
 	return r
 }
+
+func sha256__rotr(x uint32, n int) uint32 {
+	return ((x >> ergo.Narrow[uint32, int](n, "uint32", "std/sha256/native.ergo:19:43")) | (x << ergo.Narrow[uint32, int]((int(32)-n), "uint32", "std/sha256/native.ergo:19:62")))
+}
+
+var sha256__roundK []uint32 = []uint32{uint32(1116352408), uint32(1899447441), uint32(3049323471), uint32(3921009573), uint32(961987163), uint32(1508970993), uint32(2453635748), uint32(2870763221), uint32(3624381080), uint32(310598401), uint32(607225278), uint32(1426881987), uint32(1925078388), uint32(2162078206), uint32(2614888103), uint32(3248222580), uint32(3835390401), uint32(4022224774), uint32(264347078), uint32(604807628), uint32(770255983), uint32(1249150122), uint32(1555081692), uint32(1996064986), uint32(2554220882), uint32(2821834349), uint32(2952996808), uint32(3210313671), uint32(3336571891), uint32(3584528711), uint32(113926993), uint32(338241895), uint32(666307205), uint32(773529912), uint32(1294757372), uint32(1396182291), uint32(1695183700), uint32(1986661051), uint32(2177026350), uint32(2456956037), uint32(2730485921), uint32(2820302411), uint32(3259730800), uint32(3345764771), uint32(3516065817), uint32(3600352804), uint32(4094571909), uint32(275423344), uint32(430227734), uint32(506948616), uint32(659060556), uint32(883997877), uint32(958139571), uint32(1322822218), uint32(1537002063), uint32(1747873779), uint32(1955562222), uint32(2024104815), uint32(2227730452), uint32(2361852424), uint32(2428436474), uint32(2756734187), uint32(3204031479), uint32(3329325298)}
 
 func (h fs__Host) ReadFile(env *ergo__Env, path string) (string, error) {
 	env.task.Check()
@@ -38373,6 +38661,8 @@ func ergo__ReadNotMachine_4(env *ergo__Env, r json__Stream) (code__NotMachine, e
 	return out, nil
 }
 
+const strconv__digits string = "0123456789abcdefghijklmnopqrstuvwxyz"
+
 type collections__Seq[T any] func(*ergo__Env, func(*ergo__Env, T) (bool, error)) (struct{}, error)
 
 func slices__Collect[T any](env *ergo__Env, s collections__Seq[T]) []T {
@@ -39388,184 +39678,199 @@ inl:
 			t_1 := s
 			v_4 := (s).pos()
 			t_2 := v_4
-			v_5 := strconv__Itoa(s.maxDepth)
+			var v_5 string
+			{
+				var n_1 int = s.maxDepth
+
+				{
+					v_7 := strconv__magnitude(int64(n_1))
+					v_5 = strconv__formatDecimal(v_7, (n_1 < int(0)))
+
+				}
+
+			}
 			(t_1).fail(t_2, ("nesting deeper than MaxDepth " + v_5))
 			return json__badTok
 		}
 		s.i = (s.i + int(1))
 		t_3 := s.nc
-		v_6 := len(s.ctx)
-		if t_3 < v_6 {
+		v_9 := len(s.ctx)
+		if t_3 < v_9 {
 			s.ctx[s.nc] = (c_1 == uint8(91))
 		} else {
 			s.ctx = ergo__Append[bool](s.ctx, (c_1 == uint8(91)))
 		}
 		s.nc = (s.nc + int(1))
 		s.state = json__sFirst
-		var v_8 int
+		var v_11 int
 		if c_1 == uint8(91) {
-			v_8 = json__kList
+			v_11 = json__kList
 		} else {
-			v_8 = json__kObject
+			v_11 = json__kObject
 		}
-		return json__tok{kind: v_8, text: "", raw: false}
+		return json__tok{kind: v_11, text: "", raw: false}
 	}
 	var t_4 json__tok = json__badTok
 	if c_1 == uint8(34) {
 		t_4 = (s).str(env)
 	} else {
 		if c_1 == uint8(116) {
-			var v_10 json__tok
+			var v_13 json__tok
 			{
 				var word string = "true"
 				t_5 := s
-				v_11 := len(word)
-				var v_12 bool
+				v_14 := len(word)
+				var v_15 bool
 				{
-					var n_1 int = v_11
-					v_13 := len(t_5.buf)
-					if (v_13 - t_5.i) >= n_1 {
-						v_12 = true
-						goto inl_2
+					var n_2 int = v_14
+					v_16 := len(t_5.buf)
+					if (v_16 - t_5.i) >= n_2 {
+						v_15 = true
+						goto inl_4
 					}
-					v_12 = (t_5).needMore(n_1)
+					v_15 = (t_5).needMore(n_2)
 
 				}
-			inl_2:
+			inl_4:
 				_ = 0
-				b := (!v_12)
+				b := (!v_15)
 				if !b {
 					t_6 := s.buf
 					t_7 := s.i
 					t_8 := s.i
-					v_15 := len(word)
-					b = (t_6[t_7:(t_8+v_15)] != word)
+					v_18 := len(word)
+					b = (t_6[t_7:(t_8+v_18)] != word)
 				}
 				if b {
 					t_9 := s
-					v_16 := (s).pos()
-					(t_9).fail(v_16, "an invalid literal")
-					v_10 = json__badTok
-					goto inl_1
+					v_19 := (s).pos()
+					(t_9).fail(v_19, "an invalid literal")
+					v_13 = json__badTok
+					goto inl_3
 				}
 				t_10 := s.i
-				v_17 := len(word)
-				s.i = (t_10 + v_17)
-				v_10 = json__tok{kind: json__kBool, text: word, raw: true}
+				v_20 := len(word)
+				s.i = (t_10 + v_20)
+				v_13 = json__tok{kind: json__kBool, text: word, raw: true}
 			}
-		inl_1:
+		inl_3:
 			_ = 0
-			t_4 = v_10
+			t_4 = v_13
 		} else {
 			if c_1 == uint8(102) {
-				var v_18 json__tok
+				var v_21 json__tok
 				{
 					var word_1 string = "false"
 					t_11 := s
-					v_19 := len(word_1)
-					var v_20 bool
+					v_22 := len(word_1)
+					var v_23 bool
 					{
-						var n_2 int = v_19
-						v_21 := len(t_11.buf)
-						if (v_21 - t_11.i) >= n_2 {
-							v_20 = true
-							goto inl_4
+						var n_3 int = v_22
+						v_24 := len(t_11.buf)
+						if (v_24 - t_11.i) >= n_3 {
+							v_23 = true
+							goto inl_6
 						}
-						v_20 = (t_11).needMore(n_2)
+						v_23 = (t_11).needMore(n_3)
 
 					}
-				inl_4:
+				inl_6:
 					_ = 0
-					b_1 := (!v_20)
+					b_1 := (!v_23)
 					if !b_1 {
 						t_12 := s.buf
 						t_13 := s.i
 						t_14 := s.i
-						v_23 := len(word_1)
-						b_1 = (t_12[t_13:(t_14+v_23)] != word_1)
+						v_26 := len(word_1)
+						b_1 = (t_12[t_13:(t_14+v_26)] != word_1)
 					}
 					if b_1 {
 						t_15 := s
-						v_24 := (s).pos()
-						(t_15).fail(v_24, "an invalid literal")
-						v_18 = json__badTok
-						goto inl_3
+						v_27 := (s).pos()
+						(t_15).fail(v_27, "an invalid literal")
+						v_21 = json__badTok
+						goto inl_5
 					}
 					t_16 := s.i
-					v_25 := len(word_1)
-					s.i = (t_16 + v_25)
-					v_18 = json__tok{kind: json__kBool, text: word_1, raw: true}
+					v_28 := len(word_1)
+					s.i = (t_16 + v_28)
+					v_21 = json__tok{kind: json__kBool, text: word_1, raw: true}
 				}
-			inl_3:
+			inl_5:
 				_ = 0
-				t_4 = v_18
+				t_4 = v_21
 			} else {
 				if c_1 == uint8(110) {
-					var v_26 json__tok
+					var v_29 json__tok
 					{
 						var word_2 string = "null"
 						t_17 := s
-						v_27 := len(word_2)
-						var v_28 bool
+						v_30 := len(word_2)
+						var v_31 bool
 						{
-							var n_3 int = v_27
-							v_29 := len(t_17.buf)
-							if (v_29 - t_17.i) >= n_3 {
-								v_28 = true
-								goto inl_6
+							var n_4 int = v_30
+							v_32 := len(t_17.buf)
+							if (v_32 - t_17.i) >= n_4 {
+								v_31 = true
+								goto inl_8
 							}
-							v_28 = (t_17).needMore(n_3)
+							v_31 = (t_17).needMore(n_4)
 
 						}
-					inl_6:
+					inl_8:
 						_ = 0
-						b_2 := (!v_28)
+						b_2 := (!v_31)
 						if !b_2 {
 							t_18 := s.buf
 							t_19 := s.i
 							t_20 := s.i
-							v_31 := len(word_2)
-							b_2 = (t_18[t_19:(t_20+v_31)] != word_2)
+							v_34 := len(word_2)
+							b_2 = (t_18[t_19:(t_20+v_34)] != word_2)
 						}
 						if b_2 {
 							t_21 := s
-							v_32 := (s).pos()
-							(t_21).fail(v_32, "an invalid literal")
-							v_26 = json__badTok
-							goto inl_5
+							v_35 := (s).pos()
+							(t_21).fail(v_35, "an invalid literal")
+							v_29 = json__badTok
+							goto inl_7
 						}
 						t_22 := s.i
-						v_33 := len(word_2)
-						s.i = (t_22 + v_33)
-						v_26 = json__tok{kind: json__kNull, text: word_2, raw: true}
+						v_36 := len(word_2)
+						s.i = (t_22 + v_36)
+						v_29 = json__tok{kind: json__kNull, text: word_2, raw: true}
 					}
-				inl_5:
+				inl_7:
 					_ = 0
-					t_4 = v_26
+					t_4 = v_29
 				} else {
 					if (c_1 == uint8(45)) || ((c_1 >= uint8(48)) && (c_1 <= uint8(57))) {
 						t_4 = (s).num()
 					} else {
-						var v_35 bool
+						var v_38 bool
 						{
-							var n_4 int = int(4)
-							v_36 := len(s.buf)
-							if (v_36 - s.i) >= n_4 {
-								v_35 = true
-								goto inl_7
+							var n_5 int = int(4)
+							v_39 := len(s.buf)
+							if (v_39 - s.i) >= n_5 {
+								v_38 = true
+								goto inl_9
 							}
-							v_35 = (s).needMore(n_4)
+							v_38 = (s).needMore(n_5)
 
 						}
-					inl_7:
+					inl_9:
 						_ = 0
-						_ = v_35
-						v_38 := ergo.UTF8DecodeRuneInString(s.buf[s.i:])
+						_ = v_38
+						v_41 := ergo.UTF8DecodeRuneInString(s.buf[s.i:])
 						t_23 := s
-						v_39 := (s).pos()
-						t_24 := v_39
-						v_40 := strconv__Quote(s.buf[s.i:(s.i + v_38.Size)])
-						(t_23).fail(t_24, (("an unexpected " + v_40) + " where a value belongs"))
+						v_42 := (s).pos()
+						t_24 := v_42
+						var v_43 string
+						{
+							var s_1 string = s.buf[s.i:(s.i + v_41.Size)]
+							v_43 = strconv__quote(s_1)
+
+						}
+						(t_23).fail(t_24, (("an unexpected " + v_43) + " where a value belongs"))
 					}
 				}
 			}
@@ -39574,13 +39879,13 @@ inl:
 	if s.bad {
 		return json__badTok
 	}
-	var v_41 int
+	var v_45 int
 	if s.nc == int(0) {
-		v_41 = json__sRoot
+		v_45 = json__sRoot
 	} else {
-		v_41 = json__sAfter
+		v_45 = json__sAfter
 	}
-	s.state = v_41
+	s.state = v_45
 	return t_4
 }
 
@@ -39992,13 +40297,13 @@ func code__revisionOf(sources []code__Source) string {
 		var text_1 string = all
 		var v_3 string
 		{
-			r := go__crypto_ssha256.Sum256(ergo.BytesView(text_1))
-			var d [32]uint8 = r
-			v_3 = ergo__strings__FromBytesOwned(d[:])
+			v_4 := strings__Bytes_1(text_1)
+			v_5 := sha256__sum256(v_4)
+			v_3 = ergo__strings__FromBytesOwned(v_5[:])
 
 		}
-		v_5 := ergodigest.HexEncode(v_3)
-		v_2 = strings__Slice_2(v_5, int(0), int(16))
+		v_7 := ergodigest.HexEncode(v_3)
+		v_2 = strings__Slice_2(v_7, int(0), int(16))
 
 	}
 	return v_2
@@ -40600,7 +40905,12 @@ func flag__Describe(f flag__Failure) string {
 		if i.Name == "" {
 			return ("bad flag syntax: " + i.Text)
 		} else {
-			v_1 := strconv__Quote(i.Text)
+			var v_1 string
+			{
+				var s string = i.Text
+				v_1 = strconv__quote(s)
+
+			}
 			return ((((("invalid value " + v_1) + " for flag -") + i.Name) + ": ") + i.Reason)
 		}
 	case flag__Missing:
@@ -40611,24 +40921,29 @@ func flag__Describe(f flag__Failure) string {
 		return ("unexpected argument: " + e.Text)
 	case flag__UnknownCommand:
 		c := v
-		var v_2 string
-		v_3 := len(c.Group)
-		if v_3 == int(0) {
-			v_2 = ""
+		var v_3 string
+		v_4 := len(c.Group)
+		if v_4 == int(0) {
+			v_3 = ""
 		} else {
-			v_4 := ergo.StringsJoin(c.Group, " ")
-			v_2 = (" of " + v_4)
+			v_5 := ergo.StringsJoin(c.Group, " ")
+			v_3 = (" of " + v_5)
 		}
-		var at string = v_2
+		var at string = v_3
 		if c.Name == "" {
 			t := (("missing command" + at) + "; commands: ")
-			v_5 := ergo.StringsJoin(c.Known, ", ")
-			return (t + v_5)
+			v_6 := ergo.StringsJoin(c.Known, ", ")
+			return (t + v_6)
 		} else {
-			v_6 := strconv__Quote(c.Name)
-			t_1 := ((("unknown command " + v_6) + at) + "; commands: ")
-			v_7 := ergo.StringsJoin(c.Known, ", ")
-			return (t_1 + v_7)
+			var v_7 string
+			{
+				var s_1 string = c.Name
+				v_7 = strconv__quote(s_1)
+
+			}
+			t_1 := ((("unknown command " + v_7) + at) + "; commands: ")
+			v_9 := ergo.StringsJoin(c.Known, ", ")
+			return (t_1 + v_9)
 		}
 	default:
 		_ = v
@@ -41085,7 +41400,16 @@ func code__sdiffInts(xs []int) string {
 	for _, v := range xs {
 		var x int = v
 		t := b
-		v_1 := strconv__Itoa(x)
+		var v_1 string
+		{
+
+			{
+				v_3 := strconv__magnitude(int64(x))
+				v_1 = strconv__formatDecimal(v_3, (x < int(0)))
+
+			}
+
+		}
 		b = ((t + v_1) + ",")
 	}
 	return b
@@ -41824,8 +42148,49 @@ inl_2:
 }
 
 func strconv__Quote(s string) string {
-	r := strconv.Quote(s)
-	return r
+	v := strconv__quote(s)
+	return v
+}
+
+func strconv__quote(s string) string {
+	v := len(s)
+	v_1 := ergo.WithCapacity[uint8]((v + int(2)))
+	v_2 := ergo__Append[uint8](slices.Clip(v_1), uint8(34))
+	var i int = int(0)
+	for {
+		t := i
+		v_3 := len(s)
+		if !(t < v_3) {
+			break
+		}
+		var c uint8 = s[i]
+		if (((c >= uint8(32)) && (c < uint8(127))) && (c != uint8(34))) && (c != uint8(92)) {
+			v_2 = ergo__Append[uint8](v_2, c)
+			i = (i + int(1))
+		} else {
+			if c < uint8(128) {
+				v_2 = strconv__appendEscapedRune(v_2, int32(c), uint8(34))
+				i = (i + int(1))
+			} else {
+				t_1 := s
+				t_2 := i
+				v_6 := len(s)
+				v_7 := ergo.StringsSlice(t_1, t_2, v_6)
+				v_8 := ergo.UTF8DecodeRuneInString(v_7)
+				if (v_8.Size == int(1)) && (v_8.Rune == int32(65533)) {
+					v_9 := ergo.StringsBuilderAppend(slices.Clip(v_2), "\\x")
+					v_10 := ergo__strconv__appendHexOwned(v_9, uint64(c), int(2))
+					v_2 = v_10
+				} else {
+					v_2 = strconv__appendEscapedRune(v_2, v_8.Rune, uint8(34))
+				}
+				i = (i + v_8.Size)
+			}
+		}
+	}
+	v_12 := ergo__Append[uint8](v_2, uint8(34))
+	v_13 := ergo.StringsBuilderTextOwned(v_12)
+	return v_13
 }
 
 func json__unhex(c_1 uint8) int {
@@ -44107,6 +44472,81 @@ func (s *json__scan) digitRun() int {
 	}
 }
 
+func strconv__appendEscapedRune(out []uint8, r int32, quote_1 uint8) []uint8 {
+	if (r == int32(quote_1)) || (r == int32(92)) {
+		v := ergo__Append[uint8](slices.Clip(out), uint8(92))
+		v_1 := ergo__Append[uint8](v, ergo.Narrow[uint8, int32](r, "byte", "std/strconv/native.ergo:653:34"))
+		return v_1
+	}
+	v_2 := strconv__isPrint(r)
+	if v_2 {
+		v_3 := ergo.UTF8AppendRune(slices.Clip(out), r)
+		return v_3
+	}
+	switch r {
+	case int32(7):
+		v_4 := ergo.StringsBuilderAppend(slices.Clip(out), "\\a")
+		return v_4
+	case int32(8):
+		v_5 := ergo.StringsBuilderAppend(slices.Clip(out), "\\b")
+		return v_5
+	case int32(12):
+		v_6 := ergo.StringsBuilderAppend(slices.Clip(out), "\\f")
+		return v_6
+	case int32(10):
+		v_7 := ergo.StringsBuilderAppend(slices.Clip(out), "\\n")
+		return v_7
+	case int32(13):
+		v_8 := ergo.StringsBuilderAppend(slices.Clip(out), "\\r")
+		return v_8
+	case int32(9):
+		v_9 := ergo.StringsBuilderAppend(slices.Clip(out), "\\t")
+		return v_9
+	case int32(11):
+		v_10 := ergo.StringsBuilderAppend(slices.Clip(out), "\\v")
+		return v_10
+	}
+	if (r < int32(32)) || (r == int32(127)) {
+		v_11 := ergo.StringsBuilderAppend(slices.Clip(out), "\\x")
+		v_12 := ergo__strconv__appendHexOwned(v_11, ergo.Narrow[uint64, int32](r, "uint64", "std/strconv/native.ergo:680:45"), int(2))
+		return v_12
+	}
+	var v_13 int32
+	var v_14 bool
+	{
+		v_14 = utf8__validRune(r)
+
+	}
+	if v_14 {
+		v_13 = r
+	} else {
+		v_13 = int32(65533)
+	}
+	var v_16 int32 = v_13
+	if v_16 < int32(65536) {
+		v_17 := ergo.StringsBuilderAppend(slices.Clip(out), "\\u")
+		v_18 := ergo__strconv__appendHexOwned(v_17, ergo.Narrow[uint64, int32](v_16, "uint64", "std/strconv/native.ergo:684:45"), int(4))
+		return v_18
+	}
+	v_19 := ergo.StringsBuilderAppend(slices.Clip(out), "\\U")
+	v_20 := ergo__strconv__appendHexOwned(v_19, ergo.Narrow[uint64, int32](v_16, "uint64", "std/strconv/native.ergo:686:37"), int(8))
+	return v_20
+}
+
+func ergo__strconv__appendHexOwned(out []uint8, v uint64, n int) []uint8 {
+	var o []uint8 = out
+	var k int = (n - int(1))
+	for k >= int(0) {
+		o = ergo__Append[uint8](o, strconv__lowerhex[int(((v>>ergo.Narrow[uint64, int]((int(4)*k), "uint64", "std/strconv/native.ergo:643:33"))&uint64(15)))])
+		k = (k - int(1))
+	}
+	return o
+}
+
+func strconv__appendHex(out []uint8, v uint64, n int) []uint8 {
+	return ergo__strconv__appendHexOwned(slices.Clone(out), v, n)
+}
+
 func maps__KeysMono_i1571956745(m map[string]int) collections__Seq[string] {
 	return collections__Seq[string](func(env *ergo__Env, yield func(*ergo__Env, string) (bool, error)) (struct{}, error) {
 		env.task.Check()
@@ -44163,46 +44603,56 @@ func fs__mkdirAllVia(env *ergo__Env, path string, perm int, exact bool, o fs__wr
 	}
 	if exact {
 		v_2 := strings__TrimRight(path, "/")
-		v_3 := filepath__Dir(v_2)
+		var v_3 string
+		{
+
+			{
+				t := v_2
+				v_5 := filepath__lastSep(v_2)
+				v_3 = filepath__clean(t[int(0):(v_5 + int(1))])
+
+			}
+
+		}
 		if ((v_2 != "") && (v_3 != v_2)) && (v_3 != ".") {
-			v_4 := fs__mkdirAllVia(env, v_3, perm, exact, o)
-			if v_4 != int(0) {
-				return v_4
+			v_7 := fs__mkdirAllVia(env, v_3, perm, exact, o)
+			if v_7 != int(0) {
+				return v_7
 			}
 		}
 	} else {
-		v_5 := strings__TrimRight(path, "/")
-		v_6 := strings__LastIndex(v_5, "/")
-		if v_6 > int(0) {
-			v_7 := ergo.StringsSlice(path, int(0), v_6)
-			v_8 := fs__mkdirAllVia(env, v_7, perm, exact, o)
-			if v_8 != int(0) {
-				return v_8
+		v_8 := strings__TrimRight(path, "/")
+		v_9 := strings__LastIndex(v_8, "/")
+		if v_9 > int(0) {
+			v_10 := ergo.StringsSlice(path, int(0), v_9)
+			v_11 := fs__mkdirAllVia(env, v_10, perm, exact, o)
+			if v_11 != int(0) {
+				return v_11
 			}
 		}
 	}
-	v_9, err_1 := o.mkdir(env, path, perm)
+	v_12, err_1 := o.mkdir(env, path, perm)
 	_ = err_1
-	if v_9 != int(0) {
+	if v_12 != int(0) {
 		var lmode int
 		var le int
-		v_10, err_2 := o.lstat(env, path)
+		v_13, err_2 := o.lstat(env, path)
 		_ = err_2
-		_, lmode, _, _, le = v_10.F0, v_10.F1, v_10.F2, v_10.F3, v_10.F4
+		_, lmode, _, _, le = v_13.F0, v_13.F1, v_13.F2, v_13.F3, v_13.F4
 		b := (le == int(0))
 		if b {
-			v_11 := fs__isDirMode(lmode)
-			b = v_11
+			v_14 := fs__isDirMode(lmode)
+			b = v_14
 		}
 		if b {
 			return int(0)
 		}
-		return v_9
+		return v_12
 	}
 	if exact {
-		v_12, err_3 := o.chmod(env, path, perm)
+		v_15, err_3 := o.chmod(env, path, perm)
 		_ = err_3
-		return v_12
+		return v_15
 	}
 	return int(0)
 }
@@ -45432,6 +45882,45 @@ func (a *strconv__decimal) digitsBelow(s string) bool {
 
 var strconv__leftCutoff []string = []string{"", "5", "25", "125", "625", "3125", "15625", "78125", "390625", "1953125", "9765625", "48828125", "244140625", "1220703125", "6103515625", "30517578125", "152587890625", "762939453125", "3814697265625", "19073486328125", "95367431640625", "476837158203125", "2384185791015625", "11920928955078125", "59604644775390625", "298023223876953125", "1490116119384765625", "7450580596923828125", "37252902984619140625", "186264514923095703125", "931322574615478515625", "4656612873077392578125", "23283064365386962890625", "116415321826934814453125", "582076609134674072265625", "2910383045673370361328125", "14551915228366851806640625", "72759576141834259033203125", "363797880709171295166015625", "1818989403545856475830078125", "9094947017729282379150390625", "45474735088646411895751953125", "227373675443232059478759765625", "1136868377216160297393798828125", "5684341886080801486968994140625", "28421709430404007434844970703125", "142108547152020037174224853515625", "710542735760100185871124267578125", "3552713678800500929355621337890625", "17763568394002504646778106689453125", "88817841970012523233890533447265625", "444089209850062616169452667236328125", "2220446049250313080847263336181640625", "11102230246251565404236316680908203125", "55511151231257827021181583404541015625", "277555756156289135105907917022705078125", "1387778780781445675529539585113525390625", "6938893903907228377647697925567626953125", "34694469519536141888238489627838134765625", "173472347597680709441192448139190673828125", "867361737988403547205962240695953369140625"}
 
+func strconv__isPrint(r int32) bool {
+	if r <= int32(255) {
+		if (r >= int32(32)) && (r <= int32(126)) {
+			return true
+		}
+		if (r >= int32(161)) && (r <= int32(255)) {
+			return (r != int32(173))
+		}
+		return false
+	}
+	var lo int = int(0)
+	v := len(strconv__printRanges)
+	var hi int = (v / int(2))
+	for lo < hi {
+		var m int = ((lo + hi) / int(2))
+		if r < strconv__printRanges[(int(2)*m)] {
+			hi = m
+		} else {
+			if r > strconv__printRanges[((int(2)*m)+int(1))] {
+				lo = (m + int(1))
+			} else {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func utf8__ValidRune(r int32) bool {
+	v := utf8__validRune(r)
+	return v
+}
+
+func utf8__validRune(r int32) bool {
+	return (((r >= int32(0)) && (r < int32(55296))) || ((r > int32(57343)) && (r <= int32(1114111))))
+}
+
+const strconv__lowerhex string = "0123456789abcdef"
+
 func fs__isDirMode(mode int) bool {
 	return ((mode & int(61440)) == int(16384))
 }
@@ -45442,8 +45931,100 @@ func strings__TrimRight(s string, cutset string) string {
 }
 
 func filepath__Dir(path string) string {
-	r := go__path_sfilepath.Dir(path)
-	return r
+	var v string
+	{
+		t := path
+		v_1 := filepath__lastSep(path)
+		v = filepath__clean(t[int(0):(v_1 + int(1))])
+
+	}
+	return v
+}
+
+func filepath__clean(path string) string {
+	if path == "" {
+		return "."
+	}
+	v := len(path)
+	var rooted bool = (path[int(0)] == uint8(47))
+	v_1 := ergo.WithCapacity[uint8]((v + int(1)))
+	var r int = int(0)
+	var dotdot int = int(0)
+	if rooted {
+		v_1 = ergo__Append[uint8](v_1, uint8(47))
+		r = int(1)
+		dotdot = int(1)
+	}
+	for r < v {
+		if path[r] == uint8(47) {
+			r = (r + int(1))
+		} else {
+			if (path[r] == uint8(46)) && (((r + int(1)) == v) || (path[(r+int(1))] == uint8(47))) {
+				r = (r + int(1))
+			} else {
+				if ((path[r] == uint8(46)) && (path[(r+int(1))] == uint8(46))) && (((r + int(2)) == v) || (path[(r+int(2))] == uint8(47))) {
+					r = (r + int(2))
+					v_3 := len(v_1)
+					if v_3 > dotdot {
+						v_4 := len(v_1)
+						var w int = (v_4 - int(1))
+						for (w > dotdot) && (v_1[w] != uint8(47)) {
+							w = (w - int(1))
+						}
+						v_1 = rt.SliceCut(v_1, int(0), w)
+					} else {
+						if !rooted {
+							v_5 := len(v_1)
+							if v_5 > int(0) {
+								v_1 = ergo__Append[uint8](v_1, uint8(47))
+							}
+							v_7 := ergo__Append[uint8](v_1, uint8(46))
+							v_8 := ergo__Append[uint8](v_7, uint8(46))
+							v_1 = v_8
+							dotdot = len(v_1)
+						}
+					}
+				} else {
+					b_1 := rooted
+					if b_1 {
+						v_10 := len(v_1)
+						b_1 = (v_10 != int(1))
+					}
+					b := b_1
+					if !b {
+						b_2 := (!rooted)
+						if b_2 {
+							v_11 := len(v_1)
+							b_2 = (v_11 != int(0))
+						}
+						b = b_2
+					}
+					if b {
+						v_1 = ergo__Append[uint8](v_1, uint8(47))
+					}
+					for (r < v) && (path[r] != uint8(47)) {
+						v_1 = ergo__Append[uint8](v_1, path[r])
+						r = (r + int(1))
+					}
+				}
+			}
+		}
+	}
+	v_14 := len(v_1)
+	if v_14 == int(0) {
+		return "."
+	}
+	v_15 := ergo.StringsBuilderTextOwned(v_1)
+	return v_15
+}
+
+func filepath__lastSep(path string) int {
+	v := len(path)
+	var i int = (v - int(1))
+	for (i >= int(0)) && (path[i] != uint8(47)) {
+		i = (i - int(1))
+	}
+	return i
 }
 
 type os__Platform struct {
@@ -45953,6 +46534,8 @@ func flag__commandNamesMono_i93032418(commands []flag__Command[codetool_scodeapi
 	return out
 }
 
+var strconv__printRanges []int32 = []int32{int32(32), int32(126), int32(161), int32(172), int32(174), int32(887), int32(890), int32(895), int32(900), int32(906), int32(908), int32(908), int32(910), int32(929), int32(931), int32(1327), int32(1329), int32(1366), int32(1369), int32(1418), int32(1421), int32(1423), int32(1425), int32(1479), int32(1488), int32(1514), int32(1519), int32(1524), int32(1542), int32(1563), int32(1565), int32(1756), int32(1758), int32(1805), int32(1808), int32(1866), int32(1869), int32(1969), int32(1984), int32(2042), int32(2045), int32(2093), int32(2096), int32(2110), int32(2112), int32(2139), int32(2142), int32(2142), int32(2144), int32(2154), int32(2160), int32(2191), int32(2199), int32(2273), int32(2275), int32(2435), int32(2437), int32(2444), int32(2447), int32(2448), int32(2451), int32(2472), int32(2474), int32(2480), int32(2482), int32(2482), int32(2486), int32(2489), int32(2492), int32(2500), int32(2503), int32(2504), int32(2507), int32(2510), int32(2519), int32(2519), int32(2524), int32(2525), int32(2527), int32(2531), int32(2534), int32(2558), int32(2561), int32(2563), int32(2565), int32(2570), int32(2575), int32(2576), int32(2579), int32(2600), int32(2602), int32(2608), int32(2610), int32(2611), int32(2613), int32(2614), int32(2616), int32(2617), int32(2620), int32(2620), int32(2622), int32(2626), int32(2631), int32(2632), int32(2635), int32(2637), int32(2641), int32(2641), int32(2649), int32(2652), int32(2654), int32(2654), int32(2662), int32(2678), int32(2689), int32(2691), int32(2693), int32(2701), int32(2703), int32(2705), int32(2707), int32(2728), int32(2730), int32(2736), int32(2738), int32(2739), int32(2741), int32(2745), int32(2748), int32(2757), int32(2759), int32(2761), int32(2763), int32(2765), int32(2768), int32(2768), int32(2784), int32(2787), int32(2790), int32(2801), int32(2809), int32(2815), int32(2817), int32(2819), int32(2821), int32(2828), int32(2831), int32(2832), int32(2835), int32(2856), int32(2858), int32(2864), int32(2866), int32(2867), int32(2869), int32(2873), int32(2876), int32(2884), int32(2887), int32(2888), int32(2891), int32(2893), int32(2901), int32(2903), int32(2908), int32(2909), int32(2911), int32(2915), int32(2918), int32(2935), int32(2946), int32(2947), int32(2949), int32(2954), int32(2958), int32(2960), int32(2962), int32(2965), int32(2969), int32(2970), int32(2972), int32(2972), int32(2974), int32(2975), int32(2979), int32(2980), int32(2984), int32(2986), int32(2990), int32(3001), int32(3006), int32(3010), int32(3014), int32(3016), int32(3018), int32(3021), int32(3024), int32(3024), int32(3031), int32(3031), int32(3046), int32(3066), int32(3072), int32(3084), int32(3086), int32(3088), int32(3090), int32(3112), int32(3114), int32(3129), int32(3132), int32(3140), int32(3142), int32(3144), int32(3146), int32(3149), int32(3157), int32(3158), int32(3160), int32(3162), int32(3164), int32(3165), int32(3168), int32(3171), int32(3174), int32(3183), int32(3191), int32(3212), int32(3214), int32(3216), int32(3218), int32(3240), int32(3242), int32(3251), int32(3253), int32(3257), int32(3260), int32(3268), int32(3270), int32(3272), int32(3274), int32(3277), int32(3285), int32(3286), int32(3292), int32(3294), int32(3296), int32(3299), int32(3302), int32(3311), int32(3313), int32(3315), int32(3328), int32(3340), int32(3342), int32(3344), int32(3346), int32(3396), int32(3398), int32(3400), int32(3402), int32(3407), int32(3412), int32(3427), int32(3430), int32(3455), int32(3457), int32(3459), int32(3461), int32(3478), int32(3482), int32(3505), int32(3507), int32(3515), int32(3517), int32(3517), int32(3520), int32(3526), int32(3530), int32(3530), int32(3535), int32(3540), int32(3542), int32(3542), int32(3544), int32(3551), int32(3558), int32(3567), int32(3570), int32(3572), int32(3585), int32(3642), int32(3647), int32(3675), int32(3713), int32(3714), int32(3716), int32(3716), int32(3718), int32(3722), int32(3724), int32(3747), int32(3749), int32(3749), int32(3751), int32(3773), int32(3776), int32(3780), int32(3782), int32(3782), int32(3784), int32(3790), int32(3792), int32(3801), int32(3804), int32(3807), int32(3840), int32(3911), int32(3913), int32(3948), int32(3953), int32(3991), int32(3993), int32(4028), int32(4030), int32(4044), int32(4046), int32(4058), int32(4096), int32(4293), int32(4295), int32(4295), int32(4301), int32(4301), int32(4304), int32(4680), int32(4682), int32(4685), int32(4688), int32(4694), int32(4696), int32(4696), int32(4698), int32(4701), int32(4704), int32(4744), int32(4746), int32(4749), int32(4752), int32(4784), int32(4786), int32(4789), int32(4792), int32(4798), int32(4800), int32(4800), int32(4802), int32(4805), int32(4808), int32(4822), int32(4824), int32(4880), int32(4882), int32(4885), int32(4888), int32(4954), int32(4957), int32(4988), int32(4992), int32(5017), int32(5024), int32(5109), int32(5112), int32(5117), int32(5120), int32(5759), int32(5761), int32(5788), int32(5792), int32(5880), int32(5888), int32(5909), int32(5919), int32(5942), int32(5952), int32(5971), int32(5984), int32(5996), int32(5998), int32(6000), int32(6002), int32(6003), int32(6016), int32(6109), int32(6112), int32(6121), int32(6128), int32(6137), int32(6144), int32(6157), int32(6159), int32(6169), int32(6176), int32(6264), int32(6272), int32(6314), int32(6320), int32(6389), int32(6400), int32(6430), int32(6432), int32(6443), int32(6448), int32(6459), int32(6464), int32(6464), int32(6468), int32(6509), int32(6512), int32(6516), int32(6528), int32(6571), int32(6576), int32(6601), int32(6608), int32(6618), int32(6622), int32(6683), int32(6686), int32(6750), int32(6752), int32(6780), int32(6783), int32(6793), int32(6800), int32(6809), int32(6816), int32(6829), int32(6832), int32(6877), int32(6880), int32(6891), int32(6912), int32(6988), int32(6990), int32(7155), int32(7164), int32(7223), int32(7227), int32(7241), int32(7245), int32(7306), int32(7312), int32(7354), int32(7357), int32(7367), int32(7376), int32(7418), int32(7424), int32(7957), int32(7960), int32(7965), int32(7968), int32(8005), int32(8008), int32(8013), int32(8016), int32(8023), int32(8025), int32(8025), int32(8027), int32(8027), int32(8029), int32(8029), int32(8031), int32(8061), int32(8064), int32(8116), int32(8118), int32(8132), int32(8134), int32(8147), int32(8150), int32(8155), int32(8157), int32(8175), int32(8178), int32(8180), int32(8182), int32(8190), int32(8208), int32(8231), int32(8240), int32(8286), int32(8304), int32(8305), int32(8308), int32(8334), int32(8336), int32(8348), int32(8352), int32(8385), int32(8400), int32(8432), int32(8448), int32(8587), int32(8592), int32(9257), int32(9280), int32(9290), int32(9312), int32(11123), int32(11126), int32(11507), int32(11513), int32(11557), int32(11559), int32(11559), int32(11565), int32(11565), int32(11568), int32(11623), int32(11631), int32(11632), int32(11647), int32(11670), int32(11680), int32(11686), int32(11688), int32(11694), int32(11696), int32(11702), int32(11704), int32(11710), int32(11712), int32(11718), int32(11720), int32(11726), int32(11728), int32(11734), int32(11736), int32(11742), int32(11744), int32(11869), int32(11904), int32(11929), int32(11931), int32(12019), int32(12032), int32(12245), int32(12272), int32(12287), int32(12289), int32(12351), int32(12353), int32(12438), int32(12441), int32(12543), int32(12549), int32(12591), int32(12593), int32(12686), int32(12688), int32(12773), int32(12783), int32(12830), int32(12832), int32(42124), int32(42128), int32(42182), int32(42192), int32(42539), int32(42560), int32(42743), int32(42752), int32(42972), int32(42993), int32(43052), int32(43056), int32(43065), int32(43072), int32(43127), int32(43136), int32(43205), int32(43214), int32(43225), int32(43232), int32(43347), int32(43359), int32(43388), int32(43392), int32(43469), int32(43471), int32(43481), int32(43486), int32(43518), int32(43520), int32(43574), int32(43584), int32(43597), int32(43600), int32(43609), int32(43612), int32(43714), int32(43739), int32(43766), int32(43777), int32(43782), int32(43785), int32(43790), int32(43793), int32(43798), int32(43808), int32(43814), int32(43816), int32(43822), int32(43824), int32(43883), int32(43888), int32(44013), int32(44016), int32(44025), int32(44032), int32(55203), int32(55216), int32(55238), int32(55243), int32(55291), int32(63744), int32(64109), int32(64112), int32(64217), int32(64256), int32(64262), int32(64275), int32(64279), int32(64285), int32(64310), int32(64312), int32(64316), int32(64318), int32(64318), int32(64320), int32(64321), int32(64323), int32(64324), int32(64326), int32(64975), int32(65008), int32(65049), int32(65056), int32(65106), int32(65108), int32(65126), int32(65128), int32(65131), int32(65136), int32(65140), int32(65142), int32(65276), int32(65281), int32(65470), int32(65474), int32(65479), int32(65482), int32(65487), int32(65490), int32(65495), int32(65498), int32(65500), int32(65504), int32(65510), int32(65512), int32(65518), int32(65532), int32(65533), int32(65536), int32(65547), int32(65549), int32(65574), int32(65576), int32(65594), int32(65596), int32(65597), int32(65599), int32(65613), int32(65616), int32(65629), int32(65664), int32(65786), int32(65792), int32(65794), int32(65799), int32(65843), int32(65847), int32(65934), int32(65936), int32(65948), int32(65952), int32(65952), int32(66000), int32(66045), int32(66176), int32(66204), int32(66208), int32(66256), int32(66272), int32(66299), int32(66304), int32(66339), int32(66349), int32(66378), int32(66384), int32(66426), int32(66432), int32(66461), int32(66463), int32(66499), int32(66504), int32(66517), int32(66560), int32(66717), int32(66720), int32(66729), int32(66736), int32(66771), int32(66776), int32(66811), int32(66816), int32(66855), int32(66864), int32(66915), int32(66927), int32(66938), int32(66940), int32(66954), int32(66956), int32(66962), int32(66964), int32(66965), int32(66967), int32(66977), int32(66979), int32(66993), int32(66995), int32(67001), int32(67003), int32(67004), int32(67008), int32(67059), int32(67072), int32(67382), int32(67392), int32(67413), int32(67424), int32(67431), int32(67456), int32(67461), int32(67463), int32(67504), int32(67506), int32(67514), int32(67584), int32(67589), int32(67592), int32(67592), int32(67594), int32(67637), int32(67639), int32(67640), int32(67644), int32(67644), int32(67647), int32(67669), int32(67671), int32(67742), int32(67751), int32(67759), int32(67808), int32(67826), int32(67828), int32(67829), int32(67835), int32(67867), int32(67871), int32(67897), int32(67903), int32(67929), int32(67968), int32(68023), int32(68028), int32(68047), int32(68050), int32(68099), int32(68101), int32(68102), int32(68108), int32(68115), int32(68117), int32(68119), int32(68121), int32(68149), int32(68152), int32(68154), int32(68159), int32(68168), int32(68176), int32(68184), int32(68192), int32(68255), int32(68288), int32(68326), int32(68331), int32(68342), int32(68352), int32(68405), int32(68409), int32(68437), int32(68440), int32(68466), int32(68472), int32(68497), int32(68505), int32(68508), int32(68521), int32(68527), int32(68608), int32(68680), int32(68736), int32(68786), int32(68800), int32(68850), int32(68858), int32(68903), int32(68912), int32(68921), int32(68928), int32(68965), int32(68969), int32(68997), int32(69006), int32(69007), int32(69216), int32(69246), int32(69248), int32(69289), int32(69291), int32(69293), int32(69296), int32(69297), int32(69314), int32(69319), int32(69328), int32(69336), int32(69370), int32(69415), int32(69424), int32(69465), int32(69488), int32(69513), int32(69552), int32(69579), int32(69600), int32(69622), int32(69632), int32(69709), int32(69714), int32(69749), int32(69759), int32(69820), int32(69822), int32(69826), int32(69840), int32(69864), int32(69872), int32(69881), int32(69888), int32(69940), int32(69942), int32(69959), int32(69968), int32(70006), int32(70016), int32(70111), int32(70113), int32(70132), int32(70144), int32(70161), int32(70163), int32(70209), int32(70272), int32(70278), int32(70280), int32(70280), int32(70282), int32(70285), int32(70287), int32(70301), int32(70303), int32(70313), int32(70320), int32(70378), int32(70384), int32(70393), int32(70400), int32(70403), int32(70405), int32(70412), int32(70415), int32(70416), int32(70419), int32(70440), int32(70442), int32(70448), int32(70450), int32(70451), int32(70453), int32(70457), int32(70459), int32(70468), int32(70471), int32(70472), int32(70475), int32(70477), int32(70480), int32(70480), int32(70487), int32(70487), int32(70493), int32(70499), int32(70502), int32(70508), int32(70512), int32(70516), int32(70528), int32(70537), int32(70539), int32(70539), int32(70542), int32(70542), int32(70544), int32(70581), int32(70583), int32(70592), int32(70594), int32(70594), int32(70597), int32(70597), int32(70599), int32(70602), int32(70604), int32(70613), int32(70615), int32(70616), int32(70625), int32(70626), int32(70656), int32(70747), int32(70749), int32(70753), int32(70784), int32(70855), int32(70864), int32(70873), int32(71040), int32(71093), int32(71096), int32(71133), int32(71168), int32(71236), int32(71248), int32(71257), int32(71264), int32(71276), int32(71296), int32(71353), int32(71360), int32(71369), int32(71376), int32(71395), int32(71424), int32(71450), int32(71453), int32(71467), int32(71472), int32(71494), int32(71680), int32(71739), int32(71840), int32(71922), int32(71935), int32(71942), int32(71945), int32(71945), int32(71948), int32(71955), int32(71957), int32(71958), int32(71960), int32(71989), int32(71991), int32(71992), int32(71995), int32(72006), int32(72016), int32(72025), int32(72096), int32(72103), int32(72106), int32(72151), int32(72154), int32(72164), int32(72192), int32(72263), int32(72272), int32(72354), int32(72368), int32(72440), int32(72448), int32(72457), int32(72544), int32(72551), int32(72640), int32(72673), int32(72688), int32(72697), int32(72704), int32(72712), int32(72714), int32(72758), int32(72760), int32(72773), int32(72784), int32(72812), int32(72816), int32(72847), int32(72850), int32(72871), int32(72873), int32(72886), int32(72960), int32(72966), int32(72968), int32(72969), int32(72971), int32(73014), int32(73018), int32(73018), int32(73020), int32(73021), int32(73023), int32(73031), int32(73040), int32(73049), int32(73056), int32(73061), int32(73063), int32(73064), int32(73066), int32(73102), int32(73104), int32(73105), int32(73107), int32(73112), int32(73120), int32(73129), int32(73136), int32(73179), int32(73184), int32(73193), int32(73440), int32(73464), int32(73472), int32(73488), int32(73490), int32(73530), int32(73534), int32(73562), int32(73648), int32(73648), int32(73664), int32(73713), int32(73727), int32(74649), int32(74752), int32(74862), int32(74864), int32(74868), int32(74880), int32(75075), int32(77712), int32(77810), int32(77824), int32(78895), int32(78912), int32(78933), int32(78944), int32(82938), int32(82944), int32(83526), int32(90368), int32(90425), int32(92160), int32(92728), int32(92736), int32(92766), int32(92768), int32(92777), int32(92782), int32(92862), int32(92864), int32(92873), int32(92880), int32(92909), int32(92912), int32(92917), int32(92928), int32(92997), int32(93008), int32(93017), int32(93019), int32(93025), int32(93027), int32(93047), int32(93053), int32(93071), int32(93504), int32(93561), int32(93760), int32(93850), int32(93856), int32(93880), int32(93883), int32(93907), int32(93952), int32(94026), int32(94031), int32(94087), int32(94095), int32(94111), int32(94176), int32(94180), int32(94192), int32(94198), int32(94208), int32(101589), int32(101631), int32(101662), int32(101760), int32(101874), int32(110576), int32(110579), int32(110581), int32(110587), int32(110589), int32(110590), int32(110592), int32(110882), int32(110898), int32(110898), int32(110928), int32(110930), int32(110933), int32(110933), int32(110948), int32(110951), int32(110960), int32(111355), int32(113664), int32(113770), int32(113776), int32(113788), int32(113792), int32(113800), int32(113808), int32(113817), int32(113820), int32(113823), int32(117760), int32(118012), int32(118016), int32(118451), int32(118458), int32(118480), int32(118496), int32(118512), int32(118528), int32(118573), int32(118576), int32(118598), int32(118608), int32(118723), int32(118784), int32(119029), int32(119040), int32(119078), int32(119081), int32(119154), int32(119163), int32(119274), int32(119296), int32(119365), int32(119488), int32(119507), int32(119520), int32(119539), int32(119552), int32(119638), int32(119648), int32(119672), int32(119808), int32(119892), int32(119894), int32(119964), int32(119966), int32(119967), int32(119970), int32(119970), int32(119973), int32(119974), int32(119977), int32(119980), int32(119982), int32(119993), int32(119995), int32(119995), int32(119997), int32(120003), int32(120005), int32(120069), int32(120071), int32(120074), int32(120077), int32(120084), int32(120086), int32(120092), int32(120094), int32(120121), int32(120123), int32(120126), int32(120128), int32(120132), int32(120134), int32(120134), int32(120138), int32(120144), int32(120146), int32(120485), int32(120488), int32(120779), int32(120782), int32(121483), int32(121499), int32(121503), int32(121505), int32(121519), int32(122624), int32(122654), int32(122661), int32(122666), int32(122880), int32(122886), int32(122888), int32(122904), int32(122907), int32(122913), int32(122915), int32(122916), int32(122918), int32(122922), int32(122928), int32(122989), int32(123023), int32(123023), int32(123136), int32(123180), int32(123184), int32(123197), int32(123200), int32(123209), int32(123214), int32(123215), int32(123536), int32(123566), int32(123584), int32(123641), int32(123647), int32(123647), int32(124112), int32(124153), int32(124368), int32(124410), int32(124415), int32(124415), int32(124608), int32(124638), int32(124640), int32(124661), int32(124670), int32(124671), int32(124896), int32(124902), int32(124904), int32(124907), int32(124909), int32(124910), int32(124912), int32(124926), int32(124928), int32(125124), int32(125127), int32(125142), int32(125184), int32(125259), int32(125264), int32(125273), int32(125278), int32(125279), int32(126065), int32(126132), int32(126209), int32(126269), int32(126464), int32(126467), int32(126469), int32(126495), int32(126497), int32(126498), int32(126500), int32(126500), int32(126503), int32(126503), int32(126505), int32(126514), int32(126516), int32(126519), int32(126521), int32(126521), int32(126523), int32(126523), int32(126530), int32(126530), int32(126535), int32(126535), int32(126537), int32(126537), int32(126539), int32(126539), int32(126541), int32(126543), int32(126545), int32(126546), int32(126548), int32(126548), int32(126551), int32(126551), int32(126553), int32(126553), int32(126555), int32(126555), int32(126557), int32(126557), int32(126559), int32(126559), int32(126561), int32(126562), int32(126564), int32(126564), int32(126567), int32(126570), int32(126572), int32(126578), int32(126580), int32(126583), int32(126585), int32(126588), int32(126590), int32(126590), int32(126592), int32(126601), int32(126603), int32(126619), int32(126625), int32(126627), int32(126629), int32(126633), int32(126635), int32(126651), int32(126704), int32(126705), int32(126976), int32(127019), int32(127024), int32(127123), int32(127136), int32(127150), int32(127153), int32(127167), int32(127169), int32(127183), int32(127185), int32(127221), int32(127232), int32(127405), int32(127462), int32(127490), int32(127504), int32(127547), int32(127552), int32(127560), int32(127568), int32(127569), int32(127584), int32(127589), int32(127744), int32(128728), int32(128732), int32(128748), int32(128752), int32(128764), int32(128768), int32(128985), int32(128992), int32(129003), int32(129008), int32(129008), int32(129024), int32(129035), int32(129040), int32(129095), int32(129104), int32(129113), int32(129120), int32(129159), int32(129168), int32(129197), int32(129200), int32(129211), int32(129216), int32(129217), int32(129232), int32(129240), int32(129280), int32(129623), int32(129632), int32(129645), int32(129648), int32(129660), int32(129664), int32(129674), int32(129678), int32(129734), int32(129736), int32(129736), int32(129741), int32(129756), int32(129759), int32(129770), int32(129775), int32(129784), int32(129792), int32(129938), int32(129940), int32(130042), int32(131072), int32(173791), int32(173824), int32(178205), int32(178208), int32(183981), int32(183984), int32(191456), int32(191472), int32(192093), int32(194560), int32(195101), int32(196608), int32(201546), int32(201552), int32(210041), int32(917760), int32(917999)}
+
 type flag__scalarFlag struct {
 	tag uint8
 	p0  string
@@ -46129,7 +46712,12 @@ kn:
 			if s_3.def == "" {
 				return ""
 			} else {
-				v_4 := strconv__Quote(s_3.def)
+				var v_4 string
+				{
+					var s_4 string = s_3.def
+					v_4 = strconv__quote(s_4)
+
+				}
 				return ((" (default " + v_4) + ")")
 			}
 		}
@@ -46143,8 +46731,18 @@ kn_1:
 			if n_3.def == int(0) {
 				return ""
 			} else {
-				v_5 := strconv__Itoa(n_3.def)
-				return ((" (default " + v_5) + ")")
+				var v_6 string
+				{
+					var n_4 int = n_3.def
+
+					{
+						v_8 := strconv__magnitude(int64(n_4))
+						v_6 = strconv__formatDecimal(v_8, (n_4 < int(0)))
+
+					}
+
+				}
+				return ((" (default " + v_6) + ")")
 			}
 		}
 	}
@@ -46163,8 +46761,13 @@ kn_3:
 		if c_2.def == "" {
 			return ""
 		} else {
-			v_6 := strconv__Quote(c_2.def)
-			return ((" (default " + v_6) + ")")
+			var v_10 string
+			{
+				var s_5 string = c_2.def
+				v_10 = strconv__quote(s_5)
+
+			}
+			return ((" (default " + v_10) + ")")
 		}
 	}
 kn_4:
@@ -46173,8 +46776,8 @@ kn_4:
 		if d_2.def == time.Duration(0) {
 			return ""
 		} else {
-			v_7 := ergo.TimeDurationText(d_2.def)
-			return ((" (default " + v_7) + ")")
+			v_12 := ergo.TimeDurationText(d_2.def)
+			return ((" (default " + v_12) + ")")
 		}
 	}
 }
@@ -46358,6 +46961,7 @@ var ergoInlines = [...]struct {
 	{Key: "codecli/cli.ergo@91.66", Call: 139, Parent: ""},
 	{Key: "codecli/cli.ergo@91.84", Call: 140, Parent: ""},
 	{Key: "tool.ergo@24.16", Call: 43, Parent: ""},
+	{Key: "tool.ergo@35.30", Call: 51, Parent: ""},
 }
 
 // ergoCall is the Ergo identity of one lowered call (#230).
@@ -47890,15 +48494,27 @@ func ergo__RunBatch_1(env *ergo__Env, queries [][]string, tables string) [][]str
 //line tool.ergo:35:4
 			t_1 := v_1
 //line tool.ergo:35:30
-			v_9 := strconv__Itoa(v_8.Code)
-//line tool.ergo:35:4
+			var v_9 string
+			/*line tool.ergo:35:30*/ {
+				/*line tool.ergo:35:30*/ var n_1 int = v_8.Code
+
+				/*line tool.ergo:35:30*/
+				{
+					/*line tool.ergo:35:30*/ v_11 := strconv__magnitude(int64(n_1))
+					/*line tool.ergo:35:30*/ v_9 = strconv__formatDecimal(v_11, (n_1 < int(0)))
+
+					/*line tool.ergo:35:30*/
+				}
+
+				/*line tool.ergo:35:30*/
+			}
 //line tool.ergo:35:10
-			v_10 := ergo__Append[[]string](t_1, []string{v_9, v_8.Out, v_8.Err})
-//line tool.ergo:35:4
-			v_1 = v_10
-			/*line tool.ergo:35:4*/
+			v_13 := ergo__Append[[]string](t_1, []string{v_9, v_8.Out, v_8.Err})
+//line tool.ergo:35:30
+			v_1 = v_13
+			/*line tool.ergo:35:30*/
 		}
-		/*line tool.ergo:35:4*/
+		/*line tool.ergo:35:30*/
 	}
 //line tool.ergo:38:2
 	return v_1
