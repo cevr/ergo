@@ -1038,8 +1038,12 @@ func compileCompositeLitExpr(prog mut Program, ctx mut CompileUnitCtx, fb mut Fn
 			for i in 0..n {
 				CompileExprNode(prog, ctx, fb, syntax.Item(tr, cl.Elts, i), elemT, false)
 			}
+			let total = if kind == KindArray && int(prog.Types.Aux[int(u)]) > n { int(prog.Types.Aux[int(u)]) } else { n }
+			for _ in n..total {
+				EmitOp(prog, OpZero, uint8(0), elemT, uint32(0), uint32(0), fb.File, id)
+			}
 			let op = if kind == KindSlice { OpMakeSlice } else { OpMakeArray }
-			EmitOp(prog, op, uint8(0), litT, uint32(n), uint32(0), fb.File, id)
+			EmitOp(prog, op, uint8(0), litT, uint32(total), uint32(0), fb.File, id)
 			return
 		}
 		let mut maxIdx = 0
@@ -2344,4 +2348,30 @@ func compileCatchExprNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBui
 	for j in endJmps {
 		PatchJumpTarget(prog, j, endPC)
 	}
+}
+
+// EmptyFixedArrayLiteralHasItsLength: a fixed-array literal [N]T{…} with
+// k <= N elements written has N elements, the written ones first and the
+// rest the element's zero value, as the language and stage 0 give;
+// [N]string{} is N empty strings and [2][3]int{} two arrays of three zeros.
+// Before the fix the evaluator made an array of the k written elements only.
+// Mutants: eval-fixed-array-literal-keeps-only-written-elements.
+law EmptyFixedArrayLiteralHasItsLength(n int, k int) {
+	let size = 1 + ((n%64)+64)%64
+	let written = ((k%(size+1))+size+1)%(size+1)
+	let mut elems = []string{}
+	for i in 0..written {
+		elems = elems.Append(strconv.Itoa(i + 1))
+	}
+	let ns = strconv.Itoa(size)
+	let src = "test FixedArrayLiteral {\n\tlet a = [" + ns + "]int{" + strings.Join(elems, ", ") + "}\n\tassert a.Len() == " + ns + "\n\tfor i in 0.." + ns + " {\n\t\tlet want = if i < " + strconv.Itoa(written) + " { i + 1 } else { 0 }\n\t\tassert a[i] == want\n\t}\n\tlet s = [" + ns + "]string{}\n\tassert s.Len() == " + ns + "\n\tfor i in 0.." + ns + " {\n\t\tassert s[i] == \"\"\n\t}\n\tlet m = [2][3]int{}\n\tassert m.Len() == 2 && m[1].Len() == 3 && m[1][2] == 0\n}\n"
+	let main = load.Unit{
+		Tab:   load.TablesOf("", ""),
+		Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}},
+		Paths: []string{"p.ergo"},
+		Path:  "main",
+		Dir:   ".",
+	}
+	let (rpt, errs) = EvalAndRunLoad(load.LoadAll([]load.Unit{main}, []types.Iface{}, 1), DefaultBudget())
+	errs.Len() == 0 && rpt.Outcomes.Len() == 1 && rpt.Outcomes[0].Status == StatusPassed
 }
