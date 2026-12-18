@@ -798,7 +798,7 @@ func unwindRunDefect(depth uint8, rt [][]byte) (int, string, string) fails NotEm
 	let rcp = rc.Insert(p)
 	let img = try LinkedRC(rcp, rt, true)
 	let name = "uw_leak_\(depth)"
-	try fs.Writes.WriteFileMode(name, img.Text(), testExeMode)
+	try fs.Writes.WriteFileMode(name, img.Text(), fs.Mode{Owner: fs.ReadWriteExecute, Group: fs.ReadExecute, Other: fs.ReadExecute})
 	let dir = try os.Self.HomeDir()
 	let r = try exec.Runner.Run(exec.New(dir+"/"+name, []string{}))
 	(r.Status, r.Stderr, img.Text())
