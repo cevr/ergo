@@ -106,7 +106,7 @@ func nativesRandModelNext(hi uint64, lo uint64) (uint64, uint64, uint64) {
 law RandStreamExternDrawsTheSeededStream(seed uint64, n int) {
 	assert ResolveStdNativeID("github.com/cevr/ergo/std/rand", "newStream") == NatRandNewStream
 	assert ResolveStdNativeID("std/rand", "newStream") == NatRandNewStream
-	let k = 1 + ((n % 1000) + 1000) % 1000
+	let k = 1 + ((n%1000)+1000)%1000
 	let mut prog = NewProgram()
 	let mut na = NewNativeObjArena()
 	let seedV = MakeIntVal(prog.Types, TypeUint64, seed)
@@ -116,7 +116,7 @@ law RandStreamExternDrawsTheSeededStream(seed uint64, n int) {
 	let mut lo = uint64(0x4572676F52616E64)
 	let mut ok = true
 	for step in 0..4 {
-		let h = if step % 2 == 0 { s } else { alias }
+		let h = if step%2 == 0 { s } else { alias }
 		let (got, d) = nativesRandDraw(&prog, &na, h, "Uint64", []Val{})
 		let (want, nhi, nlo) = nativesRandModelNext(hi, lo)
 		hi = nhi
