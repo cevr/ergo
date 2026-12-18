@@ -6,7 +6,7 @@ Tag: `default`. The cases need no compositor: each runs where none listens and c
 
 ## Layout
 
-The program is a module of packages (`ergo.mod`: `module github.com/cevr/ergo/examples/waylandbox`) that requires `modules/wayland` (`go.mod`, with a `replace` to the local folder, as [cells](../cells) requires `modules/cells`):
+The program is a module of packages (`ergo.mod`: `module github.com/cevr/ergo/examples/waylandbox`) that requires `modules/wayland` and `modules/desktop` (`go.mod`, with a `replace` to each local folder, as [cells](../cells) requires `modules/cells`):
 
 - `cmd/wayland-box/main.ergo`: the binary, and the only place that chooses the providers: `screen.OpenDisplay` dials the socket transport (`client.DialDisplay`) and opens the Wayland window over it. The box's geometry, its colours, `Hit` and the scene it presents live here too.
 
@@ -23,7 +23,7 @@ A module of `modules/` is a library and has no `cmd/` (examples/README.md, "Modu
 - `nodisplay`: the case's environment has neither `WAYLAND_DISPLAY` nor `XDG_RUNTIME_DIR`.
 - `nosocket`: `WAYLAND_DISPLAY` names an absolute path where nothing listens.
 
-A case past the refusal needs a compositor on a socket. `modules/wayland/fake`'s `FakeCompositor` is an in-memory server that the window's laws drive through `Open` over a memory transport; the binary chooses the socket transport, and nothing serves the fake over a socket for a case to name, so the clicks and the close are proved by `screen.WindowScreen`'s laws (`ClickReachesInput`, `CloseEndsWindow`) in the module, and by a headless `weston` or `sway` where one is installed.
+A case past the refusal needs a compositor on a socket. `modules/wayland/fake`'s `FakeCompositor` is an in-memory server that the window's laws drive through `Open` over a memory transport; the binary chooses the socket transport, and nothing serves the fake over a socket for a case to name, so the clicks and the close are proved by the Wayland window's laws (`ClickReachesInput`, `CloseEndsWindow`) in the module, and by a headless `weston` or `sway` where one is installed.
 
 ## Run it
 

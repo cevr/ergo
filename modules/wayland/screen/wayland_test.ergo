@@ -1,19 +1,257 @@
+import github.com/cevr/ergo/modules/desktop/driver
 import github.com/cevr/ergo/modules/wayland/client
 import github.com/cevr/ergo/modules/wayland/fake
 import github.com/cevr/ergo/modules/wayland/wire
+import input
 import net
 import option
 import sync
+import ui/raster
+import ui/scene
 
-// onFakeCompositor binds WindowScreen's laws to a WaylandWindow over the
+// onFakeCompositor binds driver.Screen's laws to a WaylandWindow over the
 // in-memory transport, the fake compositor at its far end: a fresh
 // window and compositor per case.
-let onFakeCompositor = context fails NoDisplay | ProtocolError | SurfaceLost { WindowScreen: try waylandTestWindow() }
+let onFakeCompositor = context fails NoDisplay | driver.ScreenLost { driver.Screen: try waylandTestWindow() }
 
 // onSteppedTransport binds Transport's law to the stepped end the window
 // laws run over (types.md, Laws 10: a provider in a test file runs its
 // contract's laws).
 let onSteppedTransport = context { client.Transport: waylandTestFresh() }
+
+// WindowOpensAndPresentsDamage: a whole frame and then a damaged one each
+// commit the pixels ui/raster paints of their scene, R and B swapped, with
+// their damage rectangles.
+law WindowOpensAndPresentsDamage(back uint32, fore uint32, x int, y int, w int, h int) {
+	let win = try waylandTestWindow()
+	let size = win.Size()
+	if size.Width <= 0 || size.Height <= 0 {
+		return false
+	}
+	let first = scene.New(back | 0xFF)
+	try win.Present(first, noAssets(), scene.Damage{Rects: []scene.Rect{}, Whole: true})
+	let one = win.LastCommit() catch {
+	case NotScripted:
+		return true
+	}
+	if !shows(one, first, size, []scene.Rect{whole(size)}) {
+		return false
+	}
+	let r = rectIn(size, x, y, w, h)
+	let mut second = scene.New(back | 0xFF)
+	scene.Fill(&second, float32(r.X0), float32(r.Y0), float32(r.X1-r.X0), float32(r.Y1-r.Y0), 0, fore)
+	try win.Present(second, noAssets(), scene.Damage{Rects: []scene.Rect{r}, Whole: false})
+	let two = try win.LastCommit()
+	shows(two, second, size, []scene.Rect{r})
+}
+
+// ClickReachesInput: the pointer entering, moving to a point, and
+// pressing and releasing the left button is Move, Down and Up at that
+// point, in that order; entering alone is no input.
+law ClickReachesInput(x int, y int) {
+	let win = try waylandTestWindow()
+	let size = win.Size()
+	let px = within(x, size.Width)
+	let py = within(y, size.Height)
+	win.Script([]fake.Scripted{fake.PointerEnter{X: px, Y: py}, fake.PointerMotion{X: px, Y: py}, fake.PointerButton{Button: btnLeft, Pressed: true}, fake.PointerButton{Button: btnLeft, Pressed: false}}) catch {
+	case NotScripted:
+		return true
+	}
+	let mut got = []driver.Input{}
+	let mut open = true
+	for _ in 0..maxDrain {
+		if !open {
+			continue
+		}
+		match try win.Poll() {
+		case option.Some[driver.Input] as i:
+			match i.Value {
+			case driver.Move | driver.Down | driver.Up:
+				got = got.Append(i.Value)
+			case _:
+			}
+		case option.None:
+			open = false
+		}
+	}
+	let fx = float64(px)
+	let fy = float64(py)
+	got == []driver.Input{driver.Move{X: fx, Y: fy}, driver.Down{X: fx, Y: fy}, driver.Up{X: fx, Y: fy}}
+}
+
+// KeyAndModifiersMapToInput: a key pressed under modifier masks is one
+// Key input with those modifiers, typing its letter, upper case under
+// Shift, and no text under Control, Alt or Meta; its release is none.
+law KeyAndModifiersMapToInput(shift bool, ctrl bool, alt bool, meta bool) {
+	let win = try waylandTestWindow()
+	let mods = input.Mods{Shift: shift, Ctrl: ctrl, Alt: alt, Meta: meta}
+	win.Script([]fake.Scripted{fake.KeyModifiers{Depressed: mask(mods), Latched: 0, Locked: 0, Group: 0}, fake.KeyPress{Evdev: keyA, Pressed: true}, fake.KeyPress{Evdev: keyA, Pressed: false}}) catch {
+	case NotScripted:
+		return true
+	}
+	let mut got = []driver.Input{}
+	let mut open = true
+	for _ in 0..maxDrain {
+		if !open {
+			continue
+		}
+		match try win.Poll() {
+		case option.Some[driver.Input] as i:
+			match i.Value {
+			case driver.Key:
+				got = got.Append(i.Value)
+			case _:
+			}
+		case option.None:
+			open = false
+		}
+	}
+	let text = if ctrl || alt || meta { "" } else if shift { "A" } else { "a" }
+	got == []driver.Input{driver.Key{Name: "a", Text: text, Mods: mods}}
+}
+
+// ResizeUpdatesSizeAndReallocatesShm: a configure to a new size is a
+// Resize input of it, Size says it, and the next frame commits a
+// buffer of that size.
+law ResizeUpdatesSizeAndReallocatesShm(w int, h int) {
+	let win = try waylandTestWindow()
+	let nw = ((w%512)+512)%512 + 1
+	let nh = ((h%512)+512)%512 + 1
+	win.Script([]fake.Scripted{fake.Configure{Width: nw, Height: nh}}) catch {
+	case NotScripted:
+		return true
+	}
+	let mut resized = false
+	let mut open = true
+	for _ in 0..maxDrain {
+		if !open {
+			continue
+		}
+		match try win.Poll() {
+		case option.Some[driver.Input] as i:
+			if i.Value == (driver.Resize{Width: nw, Height: nh}) {
+				resized = true
+			}
+		case option.None:
+			open = false
+		}
+	}
+	let size = win.Size()
+	if !resized || size != (driver.Extent{Width: nw, Height: nh}) {
+		return false
+	}
+	let s = scene.New(0xFFFFFFFF)
+	try win.Present(s, noAssets(), scene.Damage{Rects: []scene.Rect{}, Whole: true})
+	match try win.LastCommit() {
+	case option.Some[fake.Committed] as c:
+		c.Value.Width == nw && c.Value.Height == nh && c.Value.Pixels.Len() == nw*nh*4
+	case option.None:
+		false
+	}
+}
+
+// CloseEndsWindow: the compositor's close is a Closed input, and the
+// window then refuses a frame and a wait with ScreenLost.
+law CloseEndsWindow() {
+	let win = try waylandTestWindow()
+	win.Script([]fake.Scripted{fake.CloseRequest}) catch {
+	case NotScripted:
+		return true
+	}
+	let mut closed = false
+	let mut open = true
+	for _ in 0..maxDrain {
+		if !open {
+			continue
+		}
+		match try win.Poll() {
+		case option.Some[driver.Input] as i:
+			if i.Value == driver.Closed {
+				closed = true
+			}
+		case option.None:
+			open = false
+		}
+	}
+	if !closed {
+		return false
+	}
+	win.Present(scene.New(0xFFFFFFFF), noAssets(), scene.Damage{Rects: []scene.Rect{}, Whole: true}) catch {
+	case driver.ScreenLost:
+	}
+	let _ = win.Next() catch {
+	case driver.ScreenLost:
+		return true
+	}
+	false
+}
+
+// btnLeft is evdev's BTN_LEFT.
+let btnLeft = uint32(0x110)
+
+// keyA is evdev's KEY_A.
+let keyA = uint32(30)
+
+// maxDrain bounds a law's reading of waiting inputs.
+let maxDrain = 64
+
+// mask is mods as xkb's default modifier masks.
+func mask(m input.Mods) uint32 {
+	let mut v = uint32(0)
+	if m.Shift {
+		v = v | 1
+	}
+	if m.Ctrl {
+		v = v | 4
+	}
+	if m.Alt {
+		v = v | 8
+	}
+	if m.Meta {
+		v = v | 64
+	}
+	v
+}
+
+// within is v folded into 0 up to n, or 0 when n is not positive.
+func within(v int, n int) int { if n <= 0 { 0 } else { ((v % n) + n) % n } }
+
+// whole is every pixel of size.
+func whole(size driver.Extent) scene.Rect { scene.Rect{X0: 0, Y0: 0, X1: size.Width, Y1: size.Height} }
+
+// rectIn is a rectangle of at least a pixel inside size.
+func rectIn(size driver.Extent, x int, y int, w int, h int) scene.Rect {
+	let x0 = within(x, size.Width)
+	let y0 = within(y, size.Height)
+	scene.Rect{X0: x0, Y0: y0, X1: x0 + 1 + within(w, size.Width-x0), Y1: y0 + 1 + within(h, size.Height-y0)}
+}
+
+// noAssets is no glyph atlas and no image.
+func noAssets() scene.Assets { scene.Assets{Atlas: scene.Mask{W: 0, H: 0, Pix: []byte{}}, Images: []scene.Image{}} }
+
+// shows is whether c is s painted whole at size, R and B swapped, with
+// damage.
+func shows(c option.Option[fake.Committed], s scene.Scene, size driver.Extent, damage []scene.Rect) bool {
+	match c {
+	case option.Some[fake.Committed] as got:
+		let mut f = raster.NewFrame(size.Width, size.Height)
+		raster.Paint(&f, s, noAssets())
+		got.Value.Width == size.Width && got.Value.Height == size.Height && got.Value.Pixels == bgra(f.Pix) && got.Value.Damage == damage
+	case option.None:
+		false
+	}
+}
+
+// bgra is premultiplied RGBA bytes as ARGB8888's little-endian bytes.
+func bgra(rgba []byte) []byte {
+	let mut out = []byte{}
+	let mut i = 0
+	for i+3 < rgba.Len() {
+		out = out.Append(rgba[i+2]).Append(rgba[i+1]).Append(rgba[i]).Append(rgba[i+3])
+		i = i + 4
+	}
+	out
+}
 
 // waylandTestFresh is a stepped end over a fresh pair, nothing scripted.
 func waylandTestFresh() waylandTestStepped {
@@ -88,13 +326,13 @@ func Close(t waylandTestStepped) {
 }
 
 // waylandTestWindow is a window over a fresh fake compositor, scripted by it.
-func waylandTestWindow() WaylandWindow fails NoDisplay | ProtocolError | SurfaceLost {
+func waylandTestWindow() WaylandWindow fails NoDisplay | driver.ScreenLost {
 	let (a, b) = client.NewPair()
 	let scripts = sync.NewRef([]fake.Scripted{})
 	let last = sync.NewRef[option.Option[fake.Committed]](option.None)
 	let scripting = Scripting{
-		Script:     func(events []Scripted) { scripts.Update(func(s []fake.Scripted) []fake.Scripted { s.Concat(waylandTestScripts(events)) }) },
-		LastCommit: func() option.Option[Committed] { waylandTestCommitted(last.Get()) },
+		Script:     func(events []fake.Scripted) { scripts.Update(func(s []fake.Scripted) []fake.Scripted { s.Concat(events) }) },
+		LastCommit: func() option.Option[fake.Committed] { last.Get() },
 	}
 	let t = waylandTestTransport(a, b, scripts, last)
 	let win = try OpenScripted(t, "law", scripting)
@@ -114,42 +352,4 @@ func waylandTestStep(a own client.FakeTransport, b own client.FakeTransport, scr
 	let closed = sync.NewRef(false)
 	let t = waylandTestStepped{end: a, comp: comp, scripts: scripts, last: last, closed: closed}
 	t
-}
-
-// waylandTestScripts is events as the fake compositor scripts them.
-func waylandTestScripts(events []Scripted) []fake.Scripted {
-	let mut out = []fake.Scripted{}
-	for e in events {
-		let f = match e {
-		case PointerEnter as v:
-			fake.PointerEnter{X: v.X, Y: v.Y}
-		case PointerMotion as v:
-			fake.PointerMotion{X: v.X, Y: v.Y}
-		case PointerButton as v:
-			fake.PointerButton{Button: v.Button, Pressed: v.Pressed}
-		case PointerAxis as v:
-			fake.PointerAxis{Axis: v.Axis, Value: v.Value}
-		case KeyModifiers as v:
-			fake.KeyModifiers{Depressed: v.Depressed, Latched: v.Latched, Locked: v.Locked, Group: v.Group}
-		case KeyPress as v:
-			fake.KeyPress{Evdev: v.Evdev, Pressed: v.Pressed}
-		case Configure as v:
-			fake.Configure{Width: v.Width, Height: v.Height}
-		case CloseRequest:
-			fake.CloseRequest
-		}
-		out = out.Append(f)
-	}
-	out
-}
-
-// waylandTestCommitted is the fake's last commit as the window's contract
-// reads it.
-func waylandTestCommitted(c option.Option[fake.Committed]) option.Option[Committed] {
-	match c {
-	case option.Some[fake.Committed] as got:
-		option.Some[Committed]{Value: Committed{Width: got.Value.Width, Height: got.Value.Height, Pixels: got.Value.Pixels, Damage: got.Value.Damage}}
-	case option.None:
-		option.None
-	}
 }
