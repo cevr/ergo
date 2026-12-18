@@ -2350,8 +2350,9 @@
       "from": "func Run[E comparable, S, D, F, R](h Host[E], a actor.Actor[S, E, D, F], view own func(f mut Frame[E], s S) needs R) fails Closed | actor.Stopped needs R | pace.Pacing {",
       "to": "func Run[E comparable, S, D, F](h Host[E], a actor.Actor[S, E, D, F], view own func(f mut Frame[E], s S)) fails Closed | actor.Stopped needs pace.Pacing {",
       "rule": "ui.Run, a host entry, takes a view whose row needs capabilities (needs R).",
+      "anchor": {"tests": ["std/ui/probe:RunTakesANeedingView"]},
       "killers": [
-        "std/ui:RunTakesANeedingView"
+        "std/ui/probe:RunTakesANeedingView"
       ]
     },
     {

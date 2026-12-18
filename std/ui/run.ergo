@@ -260,30 +260,6 @@ func Run[E comparable, S, D, F, R](h Host[E], a actor.Actor[S, E, D, F], view ow
 	}
 }
 
-func runNeedsView(f mut Frame[int], s shelf) needs pace.Pacing {
-	Text(f, "at \(s.next)")
-}
-
-func runNeedsEntry[D, F](h Host[int], a actor.Actor[shelf, int, D, F]) fails Closed | actor.Stopped needs pace.Pacing {
-	try Run(h, a, runNeedsView)
-}
-
-// RunTakesANeedingView: Run propagates its view's capability row R, so a
-// host entry may pass a view that needs a capability the session holds.
-test RunTakesANeedingView {
-	let c = pace.NewCounting()
-	let h = scriptedHost{left: sync.NewRef(0)}
-	with context { time.Scheduler: time.NewManual(0), pace.Pacing: c } {
-		let a = actor.StartMachine(shelfMachine(), 1, func(o int) {})
-		runNeedsEntry(h, a) catch {
-		case Closed:
-		case actor.Stopped:
-			assert false
-		}
-	}
-	assert true
-}
-
 // pointerHeld is whether a pointer is down after ev, when held says whether
 // one was before: a Down grips, an Up lets go, any other event keeps it.
 func pointerHeld[E](held bool, ev Event[E]) bool {
