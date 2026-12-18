@@ -152,6 +152,7 @@ exec	rawWriteStdin	host
 exec	sessionsnativeMemCarrier	provider
 exec	sessionsnativeMemCarrierComplete	provider
 exec	sessionsnativeMemCarrierDetach	host
+exec	sessionsnativeMemCarrierEmit	host
 exec	sessionsnativeMemCarrierIsDetached	host
 exec	sessionsnativeMemCarrierState	provider
 exec	sessionsnativeMemCarrierToken	host

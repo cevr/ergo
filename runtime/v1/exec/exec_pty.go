@@ -1294,6 +1294,82 @@ type execCarrierProc struct {
 	status  int
 	sig     int
 	exitedF bool
+	stream  *execCarrierStream
+}
+
+// execCarrierStream is the output stream of a memory interactive run
+// whose stdout or stderr goes to the caller: what its stdin is written
+// reaches r.chunks (Go's memRunning.forwardInput), and the run's end
+// ends it as memRunning.finishStreams does.
+type execCarrierStream struct {
+	mu    sync.Mutex
+	r     *Running
+	out   bool
+	err   bool
+	ended bool
+}
+
+// execCarrierMarks is the room emit keeps in the stream's buffer for
+// finish's two end markers, so finish never waits to put them.
+const execCarrierMarks = 2
+
+// emit sends text to the stream unless it ended, the run detached or
+// the buffer is full (less the room for the end markers), and says
+// whether it did; it never waits.
+func (s *execCarrierStream) emit(text string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ended || s.r.detached.Load() || len(s.r.chunks) >= cap(s.r.chunks)-execCarrierMarks {
+		return false
+	}
+	select {
+	case <-s.r.drop:
+		return false
+	default:
+	}
+	select {
+	case s.r.chunks <- ExecChunk{Text: text, Stderr: false}:
+		return true
+	default:
+		return false
+	}
+}
+
+// finish ends the stream once, without waiting: a detached run's at once,
+// else after an end marker for each stream that goes to the caller (the
+// room emit kept holds them), as Go's finishStreams does.
+func (s *execCarrierStream) finish() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ended {
+		return
+	}
+	s.ended = true
+	r := s.r
+	if !r.detached.Load() {
+		if s.out {
+			s.mark(false)
+		}
+		if s.err {
+			s.mark(true)
+		}
+	}
+	close(r.chunks)
+	close(r.ended)
+}
+
+// mark puts an end marker on the stream, in the room emit kept for it.
+func (s *execCarrierStream) mark(stderr bool) {
+	select {
+	case s.r.chunks <- ExecChunk{Stderr: stderr}:
+	default:
+	}
+}
+
+func (p *execCarrierProc) finishStream() {
+	if p.stream != nil {
+		p.stream.finish()
+	}
 }
 
 func (p *execCarrierProc) exited() <-chan struct{} { return p.done }
@@ -1308,6 +1384,7 @@ func (p *execCarrierProc) complete(status, sig int) {
 	p.status = status
 	p.sig = sig
 	close(p.done)
+	p.finishStream()
 }
 
 func (p *execCarrierProc) signal(sig syscall.Signal) {
@@ -1326,6 +1403,7 @@ func (p *execCarrierProc) reap() int {
 		p.status = 137
 		p.sig = 9
 		close(p.done)
+		p.finishStream()
 	}
 	return p.status
 }
@@ -1345,13 +1423,20 @@ var (
 
 // ExecHostMemCarrier makes an opaque Running carrier for a pure memory
 // session run, giving it the pid, start and name and a token that ties
-// it to the Ergo session state.
+// it to the Ergo session state. A run whose stdout (out) or stderr (err)
+// goes to the caller gets an output stream, which ExecHostMemCarrierEmit
+// feeds and the run's end ends, as Go's MemSessions gave its Running.
 //
 //ergo:wait none
-func ExecHostMemCarrier(memID int, pid int, start int64, name string) (*Running, int) {
+func ExecHostMemCarrier(memID int, pid int, start int64, name string, out bool, err bool) (*Running, int) {
 	cp := &execCarrierProc{done: make(chan struct{})}
 	r := &Running{proc: cp, name: name, pid: pid, start: start, drop: make(chan struct{}), ended: make(chan struct{})}
-	close(r.ended)
+	if out || err {
+		r.chunks = make(chan ExecChunk, execChunkBuffer)
+		cp.stream = &execCarrierStream{r: r, out: out, err: err}
+	} else {
+		close(r.ended)
+	}
 	execCarrierMu.Lock()
 	execCarrierNext++
 	token := execCarrierNext
@@ -1359,6 +1444,23 @@ func ExecHostMemCarrier(memID int, pid int, start int64, name string) (*Running,
 	execCarriers[execCarrierKey{mem: memID, pid: pid, start: start}] = cp
 	execCarrierMu.Unlock()
 	return r, token
+}
+
+// ExecHostMemCarrierEmit puts text on the output stream of the memory
+// carrier at (memID, pid, start), as Go's forwardInput does with a stdin
+// write, and says whether it did: not for a run with no stream, an ended
+// or detached one, or a full buffer.
+//
+//ergo:host
+//ergo:wait none
+func ExecHostMemCarrierEmit(memID int, pid int, start int64, text string) bool {
+	execCarrierMu.Lock()
+	cp := execCarriers[execCarrierKey{mem: memID, pid: pid, start: start}]
+	execCarrierMu.Unlock()
+	if cp == nil || cp.stream == nil {
+		return false
+	}
+	return cp.stream.emit(text)
 }
 
 // ExecHostMemCarrierComplete ends the memory carrier at (memID, pid,
@@ -1402,14 +1504,47 @@ func ExecHostMemCarrierToken(r *Running) int {
 	return execCarrierTokens[r]
 }
 
-// ExecHostMemCarrierDetach marks r detached as a memory Detach does.
+// ExecHostMemCarrierDetach marks r detached as a memory Detach does
+// and gives the stdout r held unread: for a run with an output stream,
+// as Go's detachRunning does, it ends the stream and gives what Lines put
+// back, then what is still queued, which the detached run's buffered
+// stdout starts with; for one without, "".
 //
 //ergo:host
 //ergo:wait none
-func ExecHostMemCarrierDetach(r *Running) {
-	if r != nil {
-		r.detached.Store(true)
+func ExecHostMemCarrierDetach(r *Running) string {
+	if r == nil {
+		return ""
 	}
+	r.detachMu.Lock()
+	defer r.detachMu.Unlock()
+	r.detached.Store(true)
+	cp, _ := r.proc.(*execCarrierProc)
+	if cp == nil || cp.stream == nil {
+		return ""
+	}
+	r.finished = true
+	select {
+	case <-r.drop:
+	default:
+		close(r.drop)
+	}
+	cp.stream.finish()
+	var pre string
+	r.mu.Lock()
+	for _, c := range r.back {
+		if !c.Stderr {
+			pre += c.Text
+		}
+	}
+	r.back = nil
+	r.mu.Unlock()
+	for c := range r.chunks {
+		if !c.Stderr {
+			pre += c.Text
+		}
+	}
+	return pre
 }
 
 // ExecHostMemCarrierIsDetached reports whether r is marked detached.

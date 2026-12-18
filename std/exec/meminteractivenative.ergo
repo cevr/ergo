@@ -95,10 +95,12 @@ func newMeminteractivenativeStore(programs []string) meminteractivenativeStore {
 }
 
 // meminteractivenativeForwardInput routes data written to the run's
-// stdin: buffered for the detached handle before Detach when stdout is
-// ToCaller, or appended to the stdout pipe's buffer after Detach, and
-// dropped when stdout is not ToCaller, as Go's forwardInput does.
-func meminteractivenativeForwardInput(s meminteractivenativeStore, pid int, data string) {
+// stdin: before Detach when stdout is ToCaller, given to emit (the
+// Running's output stream) while nothing is buffered and emit takes it,
+// else buffered for the detached handle; after Detach appended to the
+// stdout pipe's buffer; and dropped when stdout is not ToCaller, as Go's
+// forwardInput does.
+func meminteractivenativeForwardInput(s meminteractivenativeStore, pid int, data string, emit func(string) bool) {
 	let st = s.state.Get()
 	match st.Runs.Get(pid) {
 	case option.None:
@@ -106,6 +108,9 @@ func meminteractivenativeForwardInput(s meminteractivenativeStore, pid int, data
 		let mut r = hit.Value
 		if r.OutPipe >= 0 {
 			if !r.Detached {
+				if r.BufOut == "" && emit(data) {
+					return
+				}
 				r.BufOut = r.BufOut + data
 				let mut runs = st.Runs
 				runs[pid] = r
@@ -203,6 +208,19 @@ func meminteractivenativeStart(s meminteractivenativeStore, c Command, streams S
 // stdin, failing Failed ("process has no writable stdin pipe") when stdin
 // is closed, the run is detached, or it has no stdin pipe.
 func meminteractivenativeWriteStdin(s meminteractivenativeStore, pid int, data string) fails Failed {
+	try meminteractivenativeWriteStdinVia(s, pid, data, meminteractivenativeNoStream)
+}
+
+// meminteractivenativeNoStream is the emit of a run with no Running
+// stream: it takes nothing, so every write is buffered.
+func meminteractivenativeNoStream(_ string) bool {
+	false
+}
+
+// meminteractivenativeWriteStdinVia is meminteractivenativeWriteStdin
+// whose writes go to emit, the Running's output stream, as
+// meminteractivenativeForwardInput says.
+func meminteractivenativeWriteStdinVia(s meminteractivenativeStore, pid int, data string, emit func(string) bool) fails Failed {
 	let st = s.state.Get()
 	match st.Runs.Get(pid) {
 	case option.None:
@@ -212,7 +230,7 @@ func meminteractivenativeWriteStdin(s meminteractivenativeStore, pid int, data s
 		if r.InClosed || r.Detached || r.InPipe < 0 {
 			fail Failed{Name: r.Name, Reason: "process has no writable stdin pipe"}
 		}
-		meminteractivenativeForwardInput(s, pid, data)
+		meminteractivenativeForwardInput(s, pid, data, emit)
 	}
 }
 
@@ -289,6 +307,25 @@ func meminteractivenativeDetach(s meminteractivenativeStore, pid int) meminterac
 		runs[pid] = r
 		s.state.Set(meminteractivenativeState{Programs: st.Programs, NextFD: nextFD, NextPid: st.NextPid, Fds: fds, Pipes: st.Pipes, Runs: runs})
 		meminteractivenativeRunning{Pid: r.Pid, Start: r.Start, Name: r.Name}
+	}
+}
+
+// meminteractivenativePrependStdout puts pre, the stdout the Running held
+// unread at Detach, before pid's buffered stdout, as Go's detachRunning
+// does.
+func meminteractivenativePrependStdout(s meminteractivenativeStore, pid int, pre string) {
+	if pre == "" {
+		return
+	}
+	let st = s.state.Get()
+	match st.Runs.Get(pid) {
+	case option.None:
+	case option.Some[meminteractivenativeRun] as hit:
+		let mut r = hit.Value
+		r.DetachOut = pre + r.DetachOut
+		let mut runs = st.Runs
+		runs[pid] = r
+		s.state.Set(meminteractivenativeState{Programs: st.Programs, NextFD: st.NextFD, NextPid: st.NextPid, Fds: st.Fds, Pipes: st.Pipes, Runs: runs})
 	}
 }
 
@@ -499,7 +536,7 @@ func meminteractivenativePipeWrite(s meminteractivenativeStore, fd int, data str
 			fail Failed{Name: "pipe", Reason: "broken pipe"}
 		}
 		if p.Role == meminteractivenativeRoleIn {
-			meminteractivenativeForwardInput(s, p.RunPid, data)
+			meminteractivenativeForwardInput(s, p.RunPid, data, meminteractivenativeNoStream)
 		} else {
 			let mut pipes = st.Pipes
 			let mut q = pipes[e.Pipe]

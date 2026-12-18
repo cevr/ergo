@@ -13,7 +13,8 @@ computation	47
 # host 156 -> 159, type 126 -> 127 (2026-12-17): exec.ptynativeGo{OpenPTY,StartWithPTY,SpawnWithPTY host, PTY type} (STD-EXEC-START-WITH-PTY-HAS-NATIVE-ROWS) are the Go-route twins of ExecStartWithPTY and ExecSpawnWithPTY kept for StartWithPTYEchoesAsGo; deleted with the Go route (NB-7b).
 # host 159 -> 164, type 127 -> 130 (2026-12-17, the root merge on the tip 9d39300ea4; in its own lane 153 -> 158 and 125 -> 128) (STD-HOST-EXTERNS-TERM-POLL-UNIX-RAW-AND-SHM r1): term.pollHostPoll and term.pollHostWake and fs.shmRawCreate, fs.shmCloseFD and fs.shmCreate are the Go route twins of native c rows, and fs.Shm, fs.ShmFailed and fs.shmRaw are their host types, all deleted with the Go route (NB-7b).
 # host 164 -> 166 (2026-12-16): fs.rawFileOp and fs.rawRootWrite (STD-FS-HOST-AND-ROOT-DURABLE-ROWS) are the Go route twins of ergo_fs.c's ergo_fs_file_op and ergo_root_write c rows under std fs's Host and HostRootDurable bodies, so DurableAgreesWithGo runs on stage 0's route; deleted with the Go route (NB-7b).
-host	166
+# host 166 -> 167 (2026-12-18, the root's ruling on round 2): exec.sessionsnativeMemCarrierEmit (STD-EXEC-MEMORY-INTERACTIVE-RUN-PASSES-STDIN-TO-ITS-OUTPUT): the ordered emit into a live memory Running's output stream, which no Ergo body reaches (the stream is the Go Running's) and no existing extern does (rawUnread prepends for Lines put-back); one more of the ExecHostMemCarrier family, deleted with the Go route (NB-7b).
+host	167
 language	12
 library	76
 # oracle 23 -> 24: http.hostListen (STD-HTTP-LISTEN-HAS-AN-ERGO-ROW-P1) is the Go-route reference ListenAgreesWithGo holds listenBody to: a law's binding no program reaches, the twin of the native row, deleted with the Go route (NB-7b).
