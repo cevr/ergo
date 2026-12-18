@@ -12,7 +12,7 @@ import strings
 // (a lowercase set, as ordered, is named as comparable is), each "-"
 // with its arity and package; the prelude's hashTable, in no scope, which
 // a Map with a provider instantiates ("@prelude"); a union's variants;
-// the kinds of the generic ones; and the go qualifier's types, which
+// the kinds of the generic ones; and the go and c qualifiers' types, which
 // are all a program without the bootstrap packages has.
 func Prelude(p Program) ([]types.Ext, []types.Foreign) {
 	let mut ext = []types.Ext{}
@@ -54,11 +54,11 @@ func Prelude(p Program) ([]types.Ext, []types.Foreign) {
 			break
 		}
 	}
-	// The universe's go qualifier (go.Foreign, go.Error, go.Any,
-	// go.Ref[T]): no import declares it.
-	for name in []string{"Any", "Error", "Foreign", "Ref"} {
-		let arity = if name == "Ref" { 1 } else { 0 }
-		foreign = foreign.Append(types.Foreign{Qual: "go", Name: name, Arity: arity, Path: "go", Print: "go." + name, Key: "go." + name, Variants: []int{}, VarArgs: [][]int{}})
+	// The universe's go and c qualifiers (go.Foreign, go.Error, go.Any,
+	// go.Ref[T]; c.Foreign, c.Status, c.InteriorNul, c.CString, c.Chars):
+	// no import declares them.
+	for f in types.QualifierForeign() {
+		foreign = foreign.Append(f)
 	}
 	ext = ext.Append(types.Ext{Head: "go.Ref", Kinds: []int{bit("type")}})
 	(ext, foreign)
@@ -67,14 +67,14 @@ func Prelude(p Program) ([]types.Ext, []types.Foreign) {
 // PreludeHoldsTablesAndGoQualifier: the foreign tables hold option's
 // Option, collections' Seq and the prelude's own exported types from the
 // loaded bootstrap packages, and the universe's go qualifier (Any, Error,
-// Foreign, Ref) whether or not they are loaded.
+// Foreign, Ref) and c qualifier (Foreign) whether or not they are loaded.
 law PreludeHoldsTablesAndGoQualifier() {
 	let opt = UnitOf(TablesOf("", "@pkg option option 1\n"), []bind.File{parseBindFile("option.ergo", "type Option { V int }\n")}, []string{"std/option/option.ergo"})
 	let col = UnitOf(TablesOf("", "@pkg collections collections 1\n"), []bind.File{parseBindFile("collections.ergo", "type Seq { V int }\n")}, []string{"std/collections/collections.ergo"})
 	let pre = UnitOf(TablesOf("", "@pkg prelude prelude 1\n"), []bind.File{parseBindFile("prelude.ergo", "type Thing { V int }\n")}, []string{"std/prelude/prelude.ergo"})
 	let p = LoadAll([]Unit{opt, col, pre}, []types.Iface{}, 1)
 	let (_, foreign) = Prelude(p)
-	hasForeign(foreign, "-", "Option", "option") && hasForeign(foreign, "-", "Seq", "collections") && hasForeign(foreign, "-", "Thing", "prelude") && hasForeign(foreign, "go", "Foreign", "go") && hasForeign(foreign, "go", "Error", "go") && hasForeign(foreign, "go", "Any", "go") && hasForeign(foreign, "go", "Ref", "go")
+	hasForeign(foreign, "-", "Option", "option") && hasForeign(foreign, "-", "Seq", "collections") && hasForeign(foreign, "-", "Thing", "prelude") && hasForeign(foreign, "go", "Foreign", "go") && hasForeign(foreign, "go", "Error", "go") && hasForeign(foreign, "go", "Any", "go") && hasForeign(foreign, "go", "Ref", "go") && hasForeign(foreign, "c", "Foreign", "c")
 }
 
 func hasForeign(foreign []types.Foreign, qual string, name string, path string) bool {
