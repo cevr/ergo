@@ -1,5 +1,6 @@
 import compiler/check/bind
 import compiler/check/expr
+import compiler/check/load
 import compiler/check/modcheck
 import compiler/check/store
 import compiler/driver
@@ -678,6 +679,9 @@ func captureGuard(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node]) fails Refuse
 	let mut wkeys = []int{}
 	let mut wends = []int{}
 	let mut wstarts = []int{}
+	// Each mut argument's root, beside the call that passes it.
+	let mut ckeys = []int{}
+	let mut ccalls = []dense.ID[syntax.Node]{}
 	let mut declAt = Map[int, int]{}
 	let mut stack = []dense.ID[syntax.Node]{body}
 	for stack.Len() > 0 {
@@ -721,6 +725,10 @@ func captureGuard(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node]) fails Refuse
 			}
 		case syntax.CallExpr as ce:
 			roots = try mutArgRoots(pb, fb, x, ce)
+			for k in roots {
+				ckeys = ckeys.Append(k)
+				ccalls = ccalls.Append(x)
+			}
 			if dense.SideOf((try sidesFb(pb, fb)).callAt, try pnode(pb, fb, x)) > 0 {
 				match dense.Unpack(ce.Trailing) {
 				case option.Some as b:
@@ -771,6 +779,7 @@ func captureGuard(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node]) fails Refuse
 					if at != -2 && (at < ls || at >= le) {
 						for j, wk in wkeys {
 							if wk == k && (wends[j] > ls || try loopAround(pb, fb, loops, ls, wstarts[j], at)) {
+								try closuresNotLentToItsCall(pb, fb, ckeys, ccalls, l, x, k)
 								try shareSlot(pb, fb, g, l, x, k, at)
 							}
 						}
@@ -784,6 +793,52 @@ func captureGuard(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node]) fails Refuse
 			}
 		}
 	}
+}
+
+// StayingBlockSharesTheMutParameterItsCallWrites: a mut parameter a
+// staying literal or trailing block captures and writes is shared
+// through its slot (shareParam): viaBlock, viaLit and nested run to what
+// Go's capture by variable gives (closuresStayWant). A trailing block
+// fills the parameter before a hidden final CallSite (types.md, Call
+// sites 4), so it stays there too, and the call is what nb2 refuses
+// next (site). A literal that escapes (stored in a let another let
+// reads) is still refused by the name it captures. A capture whose root
+// the call around the literal also passes mutably (plain(&c, func() {
+// … }), the shape of ui.Column(f) { count(f, n) }) is refused by name:
+// nb2 copies a mut argument in and out. 2026-12-18: litStays read the
+// callee's last parameter, the CallSite, so such a block was "a frame
+// nb2 cannot prove non-escaping"; the two lent shapes panicked on the
+// interpreter ("index out of range").
+law StayingBlockSharesTheMutParameterItsCallWrites(n int) {
+	let m = (n%50+50)%50
+	let prelude = "type CallSite { File string, Line int, Column int, Pkg int, Id int }\n"
+	assert closureLoopRun("type Box { v int, log string }\n\nfunc twice(body func()) {\n\tbody()\n\tbody()\n}\n\nfunc each(body func()) { body() }\n\nfunc plain(b mut Box, body func()) {\n\tb.v = b.v + 1\n\tbody()\n\tb.v = b.v * 2\n}\n\nfunc viaBlock(b mut Box) {\n\ttwice() {\n\t\tb.log = b.log + \"\\(b.v),\"\n\t\tb.v = b.v*2 + 1\n\t}\n\tb.v = b.v + 100\n}\n\nfunc viaLit(b mut Box) {\n\teach(func() {\n\t\tb.v = b.v + 7\n\t})\n\tb.log = b.log + \"\\(b.v);\"\n}\n\nfunc nested(b mut Box) {\n\ttwice() {\n\t\ttwice() {\n\t\t\tb.v = b.v + 1\n\t\t}\n\t\tb.log = b.log + \"\\(b.v).\"\n\t}\n}\n\nfunc Main(argc int) string {\n\tlet _ = argc\n\tlet mut x = Box{v: \(m), log: \"\"}\n\tviaBlock(&x)\n\tviaLit(&x)\n\tnested(&x)\n\t\"\\(x.v) \\(x.log)\"\n}\n") == closuresStayWant(m)
+	assert closureLoopRun("type Box { v int, log string }\n\nfunc twice(body func()) {\n\tbody()\n\tbody()\n}\n\nfunc each(body func()) { body() }\n\nfunc plain(b mut Box, body func()) {\n\tb.v = b.v + 1\n\tbody()\n\tb.v = b.v * 2\n}\n\nfunc Main(argc int) string {\n\tlet mut c = Box{v: argc, log: \"\"}\n\tplain(&c, func() { c.v = c.v + 10 })\n\t\"\\(c.v)\"\n}\n") == "refused: closure: c is passed mutably to the call whose literal or block captures it, and nb2 copies a mut argument in and out (types.md, Function values 3)"
+	assert closureLoopRun("type Box { v int, log string }\n\nfunc twice(body func()) {\n\tbody()\n\tbody()\n}\n\nfunc each(body func()) { body() }\n\nfunc plain(b mut Box, body func()) {\n\tb.v = b.v + 1\n\tbody()\n\tb.v = b.v * 2\n}\n\nfunc viaLit(b mut Box) {\n\tplain(b, func() { b.v = b.v + 10 })\n}\n\nfunc Main(argc int) string {\n\tlet mut x = Box{v: argc, log: \"\"}\n\tviaLit(&x)\n\t\"\\(x.v)\"\n}\n") == "refused: closure: b is passed mutably to the call whose literal or block captures it, and nb2 copies a mut argument in and out (types.md, Function values 3)"
+	assert closureLoopRun("type Box { v int, log string }\n\nfunc twice(body func()) {\n\tbody()\n\tbody()\n}\n\nfunc each(body func()) { body() }\n\nfunc plain(b mut Box, body func()) {\n\tb.v = b.v + 1\n\tbody()\n\tb.v = b.v * 2\n}\n\nfunc stored(b mut Box) {\n\tlet g = func() { b.v = b.v + 10 }\n\tlet h = g\n\tplain(b, h)\n}\n\nfunc Main(argc int) string {\n\tlet mut x = Box{v: argc, log: \"\"}\n\tstored(&x)\n\t\"\\(x.v)\"\n}\n") == "refused: closure: a frame nb2 cannot prove non-escaping captures b, written after the capture (types.md, Function values 3)"
+	let site = closuresRunIn("type Box { v int, log string }\n\nfunc twice(body func()) {\n\tbody()\n\tbody()\n}\n\nfunc each(body func()) { body() }\n\nfunc plain(b mut Box, body func()) {\n\tb.v = b.v + 1\n\tbody()\n\tb.v = b.v * 2\n}\n\nfunc site(body func(), at CallSite) {\n\tlet _ = at\n\tbody()\n}\n\nfunc viaSite(b mut Box) {\n\tsite() {\n\t\tb.v = b.v + 1\n\t}\n\tb.v = b.v * 2\n}\n\nfunc Main(argc int) string {\n\tlet mut x = Box{v: argc, log: \"\"}\n\tviaSite(&x)\n\t\"\\(x.v)\"\n}\n", prelude)
+	assert site == "SITE"
+	assert closuresRunIn("type Frame { n int }\n\ntype Style { gap int }\n\nfunc Plain() Style { Style{gap: 0} }\n\nfunc Column(f mut Frame, style Style, body func(), at CallSite) {\n\tlet _ = at\n\tf.n = f.n + style.gap + 1\n\tbody()\n}\n\nfunc count(f mut Frame, n int) { f.n = f.n + n }\n\nfunc countView(f mut Frame, n int) {\n\tColumn(f, Plain()) {\n\t\tcount(f, n)\n\t}\n}\n\nfunc Main(argc int) string {\n\tlet mut f = Frame{n: 0}\n\tcountView(&f, argc)\n\t\"\\(f.n)\"\n}\n", prelude) == "refused: closure: f is passed mutably to the call whose literal or block captures it, and nb2 copies a mut argument in and out (types.md, Function values 3)"
+	true
+}
+
+// closuresStayWant is what the law's first program prints from m: Go's
+// run of viaBlock, viaLit and nested on Box{v: m}.
+func closuresStayWant(m int) string {
+	let mut v = m
+	let mut log = ""
+	for _ in 0..2 {
+		log = log + "\(v),"
+		v = v*2 + 1
+	}
+	v = v + 100
+	v = v + 7
+	log = log + "\(v);"
+	for _ in 0..2 {
+		v = v + 2
+		log = log + "\(v)."
+	}
+	"\(v) \(log)"
 }
 
 // guard is what captureGuard's walk of a body found: its literals and
@@ -825,6 +880,19 @@ func noteLet(pb mut Pb, fb mut Fb, g mut guard, vd syntax.VarDecl) fails Refused
 			g.frames = g.frames.Put(try pnodeIx(pb, fb, lit), try pnodeIx(pb, fb, syntax.Item(tr, vs.Names, 0)))
 		}
 	case option.None:
+	}
+}
+
+// closuresNotLentToItsCall refuses the capture of the binding k (the
+// name x) by the literal l when a call around l also passes k as a mut
+// argument (ckeys, beside their calls ccalls): nb2 copies a mut argument
+// in and out (interp writeBack), so the callee's copy and the literal's
+// slot would part, where Go's callback and callee write one place.
+func closuresNotLentToItsCall(pb mut Pb, fb mut Fb, ckeys []int, ccalls []dense.ID[syntax.Node], l dense.ID[syntax.Node], x dense.ID[syntax.Node], k int) fails Refused {
+	for j, ck in ckeys {
+		if ck == k && (try within(pb, fb, l, ccalls[j])) {
+			fail refuse("closure: \(try text(pb, fb, x)) is passed mutably to the call whose literal or block captures it, and nb2 copies a mut argument in and out (types.md, Function values 3)")
+		}
 	}
 }
 
@@ -873,7 +941,11 @@ func litStays(pb mut Pb, fb mut Fb, g guard, l dense.ID[syntax.Node]) bool fails
 			return false
 		}
 		let ops = store.OperandsOf(s, sg)
-		return ops.Len() >= 4 && store.KindOfType(s, ops[ops.Len()-4]) == store.KSig
+		// The block fills the last parameter, or the one before a hidden
+		// final CallSite (types.md, Call sites 4).
+		let np = ops.Len() - 3
+		let bi = if np >= 2 && closuresIsCallSite((try typedOf(pb, fb)), ops[np-1]) { np - 2 } else { np - 1 }
+		return bi >= 0 && store.KindOfType(s, ops[bi]) == store.KSig
 	case option.None:
 	}
 	match g.frames.Get(try pnodeIx(pb, fb, l)) {
@@ -898,6 +970,16 @@ func litStays(pb mut Pb, fb mut Fb, g guard, l dense.ID[syntax.Node]) bool fails
 	case option.None:
 	}
 	(try useStays(pb, fb, g, l))
+}
+
+// closuresIsCallSite is whether t (in d's pool) is the prelude's CallSite,
+// as the checker reads it (compiler/check/expr, isCallSite).
+func closuresIsCallSite(d load.Typed, t dense.ID[store.TKey]) bool {
+	if store.KindOfType(d.S, t) != store.KForeign {
+		return false
+	}
+	let f = d.K.Foreign[store.ArgOf(d.S, t)]
+	f.Name == "CallSite" && f.Path == "prelude"
 }
 
 // within is whether the node x lies inside the node o.
@@ -1041,11 +1123,30 @@ func closureLoopWant(n int) string {
 
 // closureLoopRun is what Main of src gives on the interpreter, its SSA
 // verified; a refusal or a failed run named instead.
-func closureLoopRun(src string) string {
+func closureLoopRun(src string) string { closuresRunIn(src, "") }
+
+// closuresRunIn is closureLoopRun under a std root holding prelude as
+// its prelude.ergo; prelude "" is no std root.
+func closuresRunIn(src string, prelude string) string {
 	let mem = fstest.NewMemory()
 	mem.MkdirAll("/m") catch {
 	case fs.Denied, fs.Failed:
 		return "fs: mkdir"
+	}
+	let std = if prelude == "" { "" } else { "/std" }
+	if prelude != "" {
+		mem.MkdirAll("/std") catch {
+		case fs.Denied, fs.Failed:
+			return "fs: mkdir std"
+		}
+		mem.WriteFile("/std/builtin.ergo", "") catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return "fs: builtin.ergo"
+		}
+		mem.WriteFile("/std/prelude.ergo", prelude) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return "fs: prelude.ergo"
+		}
 	}
 	mem.WriteFile("/m/ergo.mod", "module m\n") catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
@@ -1060,7 +1161,7 @@ func closureLoopRun(src string) string {
 		case driver.DiscoverError, driver.ParseError, fs.NotFound, fs.Denied, fs.Failed:
 			return "discover"
 		}
-		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch {
+		let (r, p) = modcheck.CheckLoaded(st, "/m", std, false, []string{}, 1) catch {
 		case driver.CycleError, fs.NotFound, fs.Denied, fs.Failed:
 			return "check: loaded"
 		}
