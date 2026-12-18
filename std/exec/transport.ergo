@@ -1,0 +1,80 @@
+// A Runner over a transport that a case can cut, the test provider of
+// Runner.LostTransportIsFailed (docs/specs/atlas/environments.md, section
+// 8): a remote provider (a box's stream, ssh) runs its programs through a
+// transport, and a call whose Result did not come back fails Failed at its
+// program, never NotFound, Denied or a Result nobody saw. The far side is
+// the test's host. Each call is two frames, its request and its answer.
+// The transport carries the first two calls and is cut at the third: a
+// third call whose Key has an even length loses its request, so nothing
+// runs; one of odd length loses its answer, so the program ran and the
+// caller cannot know. Every later call fails at once: a cut transport
+// settles every call, so none hangs. The Runner laws run under
+// transportCutAtThirdCall beside the host (onTestHost, onTestHostWithPath)
+// and the memory provider (for Script): one suite over every provider.
+
+import os
+import sync
+
+// transportRunner is the near side of the transport: far is the Runner
+// it reaches, calls the number of calls sent so far.
+type transportRunner { far Runner, calls sync.Ref[int] } implements Runner
+
+// transportCutAtThirdCall is the context the Runner laws run the cut
+// transport under: a fresh transport to the test's host for each case,
+// the host given a PATH as onTestHostWithPath gives it.
+let transportCutAtThirdCall = context needs os.TestAmbient { Runner: transportRunner{far: NewTestHost().InheritEnv(systemPath()), calls: sync.NewRef[int](0)} }
+
+// transportFate is what happens to the call of c that r sends now: 0 it
+// is carried there and back, 1 its request is lost, 2 its answer is.
+func transportFate(r transportRunner, c Command) int {
+	let n = r.calls.Modify(func(v int) (int, int) { (v, v + 1) })
+	if n < 2 {
+		return 0
+	}
+	if n == 2 && Key(c).Len()%2 == 1 {
+		return 2
+	}
+	1
+}
+
+// transportLost is the failure of a call of c whose answer did not come
+// back: its outcome is unknown, so it is Failed, the operation's "any
+// other failure", and never NotFound or Denied, which state a fact about
+// the program that nobody observed.
+func transportLost(c Command) Failed { Failed{Name: c.Name, Reason: "the transport was lost before the answer came back"} }
+
+// Run is the far side's Run, carried by r.
+func Run(r transportRunner, c Command) Result fails NotFound | Denied | Failed {
+	let fate = r.transportFate(c)
+	if fate == 0 {
+		return try r.far.Run(c)
+	}
+	if fate == 2 {
+		let _ = r.far.Run(c) catch {
+		case NotFound, Denied, Failed:
+			return transportLost(c)
+		}
+	}
+	return transportLost(c)
+}
+
+// Start is the far side's Start, carried by r. A program started whose
+// answer was lost is stopped: no caller holds it.
+func Start(r transportRunner, c Command, s Streams) Running fails NotFound | Denied | Failed {
+	let fate = r.transportFate(c)
+	if fate == 0 {
+		return try r.far.Start(c, s)
+	}
+	if fate == 2 {
+		let p = r.far.Start(c, s) catch {
+		case NotFound, Denied, Failed:
+			return transportLost(c)
+		}
+		let _ = p.Stop()
+	}
+	return transportLost(c)
+}
+
+// Env is the far side's Env: the environment is the far side's, so it is
+// no call of the transport.
+func Env(r transportRunner) Map[string, string] { r.far.Env() }

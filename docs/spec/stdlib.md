@@ -2818,6 +2818,8 @@ A host package has five parts: an operation type, the capability a program names
 
 So `main` reads `func main() needs Console | Ambient { with context { fs.Files: fs.NewHost(), os.Process: os.NewHost() } { run() } }`. The context in `cmd/<name>/main.ergo` is the one place that chooses the host, by convention: a library may wrap the choice when its own row lists `Ambient` (`func RunLive(f func() needs Console | fs.Files) needs Console | Ambient`). A test binds its own provider in the same place (`TestHostAuthority`, `TestHostAuthorityDomain`, lower `TestHostAuthorityRuns`).
 
+**One suite over every provider (atlas environments, Row 1).** The member laws of `fs.Files`, `fs.Writes` and `exec.Runner` run under each provider's named context: the host's in a test folder (`fs.onTestDisk`, `exec.onTestHost`), memory (`fstest.Memory`, `exec.Script`), and a provider over a transport a case cuts (`transportCutAtThirdCall` in `std/fstest` and `std/exec`: the first two calls are carried, the third loses its request or its answer). A remote provider maps a lost transport onto the operation's existing `Failed`, no new row (docs/specs/atlas/environments.md, section 8): `LostTransportIsFailed` holds a call whose answer did not come back fails `fs.Failed` at its path or `exec.Failed` naming its program, never `NotFound`, `Denied` or a success nobody saw; on a provider with no transport it is the operation's plain contract.
+
 ### os
 
 Std `os` is the host process (wave std-1, unit G2).
