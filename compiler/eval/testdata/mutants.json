@@ -438,7 +438,7 @@
     {"name":"eval-binary-passes-type-pool-by-value","origin":"wf10 COMPILER-EVAL-VM-COPIES-NO-TYPE-POOL r1","file":"compiler/eval/vm.ergo","decl":"execOneInsn","from":"\t\tlet (res, err) = EvalBinary(&prog.Types, &prog.Arena, insn.Aux, outT, x, y)\n","to":"\t\tlet mut tp = prog.Types\n\t\tlet (res, err) = EvalBinary(&tp, &prog.Arena, insn.Aux, outT, x, y)\n","rule":"OpBinary lends prog.Types to EvalBinary beside &prog.Arena: a by-value or let copy of the pool beside the arena write makes the value rule deep-copy the whole TypePool at every binary instruction (an instruction passes the type pool by value again). The law evalCopies.VMBinaryReadsThePoolInPlace bounds the allocations this step spends.","killers":["compiler/eval:law:evalCopies.VMBinaryReadsThePoolInPlace"],"anchor":{"tests":["compiler/eval:law:evalCopies.VMBinaryReadsThePoolInPlace"]}},
     {"name":"eval-sort-closure-copies-pool-and-arena","origin":"wf10 COMPILER-EVAL-VM-COPIES-NO-TYPE-POOL r1","file":"compiler/eval/builtins.ergo","decl":"InvokePureNative","from":"\t\tlet sorted = slices.SortFunc(elems, func(a Val, b Val) int {\n\t\t\tlet (c, _) = CompareVals(prog.Types, prog.Arena, a, b)\n","to":"\t\tlet tp = prog.Types\n\t\tlet ar = prog.Arena\n\t\tlet sorted = slices.SortFunc(elems, func(a Val, b Val) int {\n\t\t\tlet (c, _) = CompareVals(tp, ar, a, b)\n","rule":"The slices.Sort builtin's comparator reads prog in place: copying prog.Types and prog.Arena into lets for the closure deep-copies the pool and the whole value arena at every sort call. The law evalCopies.VMSortReadsThePoolAndArenaInPlace bounds the allocations this step spends.","killers":["compiler/eval:law:evalCopies.VMSortReadsThePoolAndArenaInPlace"],"anchor":{"tests":["compiler/eval:law:evalCopies.VMSortReadsThePoolAndArenaInPlace"]}},
     {"name":"law-runner-passes-program-by-value-to-generator","origin":"wf10 COMPILER-EVAL-VM-COPIES-NO-TYPE-POOL r2","file":"compiler/eval/law_runner.ergo","decl":"drawLawCaseArgs","from":"\t\t\tlet (gv, okG) = GenerateVal(prog, refTab, r, paramTypes[i], TestGenDepth)\n","to":"\t\t\tlet mut gp = *prog\n\t\t\tlet (gv, okG) = GenerateVal(&gp, refTab, r, paramTypes[i], TestGenDepth)\n\t\t\tprog.Arena = gp.Arena\n","rule":"drawLawCaseArgs lends the Program to GenerateVal, which reaches the arena through it: generating into a by-value copy of the Program and storing its arena back (the law runner passes the Program by value to the generator again) deep-copies the whole Program at every generated argument. The law evalCopies.LawCasesDrawNoProgramCopy bounds the allocations this step spends.","killers":["compiler/eval:law:evalCopies.LawCasesDrawNoProgramCopy"],"anchor":{"tests":["compiler/eval:law:evalCopies.LawCasesDrawNoProgramCopy"]}},
-    {"name":"generator-copies-type-pool-per-map","origin":"wf10 COMPILER-EVAL-VM-COPIES-NO-TYPE-POOL r2","file":"compiler/eval/cases.ergo","decl":"GenerateVal","from":"\t\t\tcur = MapPutValCOW(&prog.Types, &prog.Arena, cur, kv, vv)\n","to":"\t\t\tlet mut tp = prog.Types\n\t\t\tcur = MapPutValCOW(&tp, &prog.Arena, cur, kv, vv)\n","rule":"GenerateVal's Map branch lends prog.Types to MapPutValCOW: a let mut copy of the pool deep-copies the whole TypePool at every generated Map entry. The law evalCopies.GeneratorBuildsAMapInPlace bounds the allocations this step spends.","killers":["compiler/eval:law:evalCopies.GeneratorBuildsAMapInPlace"],"anchor":{"tests":["compiler/eval:law:evalCopies.GeneratorBuildsAMapInPlace"]}},
+    {"name":"generator-copies-type-pool-per-map","origin":"wf10 COMPILER-EVAL-VM-COPIES-NO-TYPE-POOL r2","file":"compiler/eval/cases.ergo","decl":"generateValIn","from":"\t\t\tcur = MapPutValCOW(&prog.Types, &prog.Arena, cur, kv, vv)\n","to":"\t\t\tlet mut tp = prog.Types\n\t\t\tcur = MapPutValCOW(&tp, &prog.Arena, cur, kv, vv)\n","rule":"GenerateVal's Map branch lends prog.Types to MapPutValCOW: a let mut copy of the pool deep-copies the whole TypePool at every generated Map entry. The law evalCopies.GeneratorBuildsAMapInPlace bounds the allocations this step spends.","killers":["compiler/eval:law:evalCopies.GeneratorBuildsAMapInPlace"],"anchor":{"tests":["compiler/eval:law:evalCopies.GeneratorBuildsAMapInPlace"]}},
     {"name":"eval-foldvalue-array-tag-refused","origin":"wf10 EVAL-FOLDVALUE-FOLDS-FIXED-ARRAY-CONSTANTS r1","file":"compiler/eval/foldvalue.ergo","decl":"ToConstPool","from":"\tif v.Tag == TagSlice || v.Tag == TagArray {\n","to":"\tif v.Tag == TagSlice {\n","rule":"ToConstPool folds both slices and fixed-length arrays through ReadSliceLen/ReadSliceElem; refusing TagArray leaves every folded constant holding an [N]T refused as a non-constant part. The law FoldValueFnMaterializesFixedArraysAndNestedRecords bounds this branch.","killers":["compiler/eval:law:FoldValueFnMaterializesFixedArraysAndNestedRecords"],"anchor":{"tests":["compiler/eval:law:FoldValueFnMaterializesFixedArraysAndNestedRecords"]}},
     {"name":"eval-builtins-cmp-max-nan-dropped","origin":"EVAL-BUILTINS-RESOLVES-STRCONV-CMP-AND-SLICE-EXTERNS r1","file":"compiler/eval/builtins.ergo","decl":"InvokePureNative","from":"\t\t\t\tif math.IsNaN(fc) || math.IsNaN(fb) {\n\t\t\t\t\treturn (MakeFloatVal(prog.Types, best.Type, math.NaN()), UnitVal(), \"\", uint64(1))\n\t\t\t\t}\n\t\t\t\tif fc > fb || (fc == fb && fc == 0.0 && (cur.Data>>uint64(63)) < (best.Data>>uint64(63))) {","to":"\t\t\t\tif fc > fb || (fc == fb && fc == 0.0 && (cur.Data>>uint64(63)) < (best.Data>>uint64(63))) {","rule":"cmp.Max on a NaN operand must return NaN: dropping the NaN check falls through to the comparison and returns the non-NaN operand instead.","killers":["compiler/eval:law:BuiltinExternsStrconvCmpAndMakeSliceAgree"],"anchor":{"tests":["compiler/eval:law:BuiltinExternsStrconvCmpAndMakeSliceAgree"]}},
     {"name":"eval-convertval-rune-slice-truncates-byte","origin":"wf10 EVAL-VALUE-CONVERTVAL-HANDLES-RUNE-SLICES-AND-COMPOSITE-NEWTYPES r1","file":"compiler/eval/value.ergo","decl":"ConvertVal","from":"\t\t\t\tif srcElem == TypeInt32 {\n","to":"\t\t\t\tif srcElem == TypeVoid {\n","rule":"ConvertVal encodes a slice of runes to a string one UTF-8 rune per element; treating the element type as void falls back to truncating each element to its low byte, corrupting every non-ASCII rune.","killers":["compiler/eval:law:ConvertValRoundTripsRuneSlicesAndCompositeNewtypes"],"anchor":{"tests":["compiler/eval:law:ConvertValRoundTripsRuneSlicesAndCompositeNewtypes"]}},
@@ -446,8 +446,12 @@
     {"name":"eval-pure-time-divide-min-overflow-unclamped","origin":"wf10 EVAL-NATIVES-PURE-WIRES-JSON-FLOAT-BASE64-AND-DURATION-DIVIDE r1","file":"compiler/eval/natives_pure.ergo","decl":"InvokeRound2PureNative","from":"\t\tlet minI64 = int64(-9223372036854775807) - int64(1)\n\t\tlet q = if n == int64(-1) && d == minI64 { int64(9223372036854775807) } else { d / n }\n","to":"\t\tlet q = d / n\n","rule":"time.Divide clamps minInt64 / -1 to maxDuration as runtime/v1's TimeDivide; the unclamped quotient wraps to minInt64.","killers":["compiler/eval:law:PureNativesJsonFloatBase64AndDurationDivideAgree"],"anchor":{"tests":["compiler/eval:law:PureNativesJsonFloatBase64AndDurationDivideAgree"]}},
     {"name":"eval-runner-union-ignores-depth","origin":"wf10 EVAL-RUNNER-GENSAMPLEVAL-TERMINATES-ON-RECURSIVE-UNIONS-AND-NONINT-REFINEMENTS r1","file":"compiler/eval/runner.ergo","decl":"genSampleVal","from":"\t\t\tif depth <= 0 {\n","to":"\t\t\tif depth < 0 {\n","rule":"genSampleVal's union branch must apply the depth <= 0 leaf-variant filter at the depth boundary: testing depth < 0 recurses one level past the boundary and returns a recursive variant (Add/Mul/Sub) instead of Lit.","killers":["compiler/eval:law:GenSampleValTerminatesOnRecursiveUnionsAndPreservesRefinedTag"],"anchor":{"tests":["compiler/eval:law:GenSampleValTerminatesOnRecursiveUnionsAndPreservesRefinedTag"]}},
     {"name":"eval-own-gap-admits-every-body-defect","origin":"wf10 EVAL-OWN-GAP-IS-UNDECIDED-NOT-A-FAILED-TEST-P1 r1","file":"compiler/eval/verdict.ergo","decl":"OwnGap","from":"\tlet text = if r.Reason != \"\" { r.Reason } else { r.Message }\n\tr.Status == StatusDefect && !DefectStopsRun(r) && (text == NonFuncCallDefectReason() || strings.HasPrefix(text, NoNativeExternDefectPrefix()) || strings.HasPrefix(text, ownGapContextPrefix))\n","to":"\tisBodyDefect(r)\n","rule":"OwnGap excludes user body defects: a non-init body defect that is not one of the two evaluator gaps must not be classified as the evaluator's own gap.","killers":["compiler/eval:law:OwnGapSeparatesEvaluatorLimitsFromBodyDefects"],"anchor":{"tests":["compiler/eval:law:OwnGapSeparatesEvaluatorLimitsFromBodyDefects"]}},
+    {"name":"eval-generate-val-ignores-new-constructor","origin":"wf10 EVAL-GENERATE-VAL-DRAWS-A-TYPE-THROUGH-ITS-NEW-FUNCTION r1","file":"compiler/eval/cases.ergo","decl":"generateValIn","from":"\t\tif !typeListHas(*ctorStack, typeIdx) {\n","to":"\t\tif false && !typeListHas(*ctorStack, typeIdx) {\n","rule":"GenerateVal draws a named type through its package's New<T> (runtime.md, Tests 6, Constructors), as stage 0 does; drawing its fields instead breaks the invariants New<T> keeps and draws other values from the stream.","killers":["compiler/eval:law:GenerateValCallsPackageNew"],"anchor":{"tests":["compiler/eval:law:GenerateValCallsPackageNew"]}},
     {"name":"eval-argument-instance-fields-unnamed","origin":"wf10 EVAL-FORMAT-ARGUMENT-PRINTS-PRIVATE-FIELDS-AND-QUALIFIERS-AS-STAGE0 r1","file":"compiler/eval/verdict.ergo","decl":"formatArgumentIn","from":"\t\tif fCnt < n {\n","to":"\t\tif fCnt < 0 {\n","rule":"A record value of a generic instance interned before its declaration's fields were set prints its declaration's field names and field types under the instance's type arguments, as stage 0 prints them; without the fallback its fields print with no names.","killers":["compiler/eval:law:ArgumentsPrintFieldNamesAndQualifiersAsStage0"],"anchor":{"tests":["compiler/eval:law:ArgumentsPrintFieldNamesAndQualifiersAsStage0"]}},
     {"name":"eval-compile-context-retained-across-loops","origin":"wf10 EVAL-COMPILE-PROGRAM-RELEASES-EACH-PACKAGE-CONTEXT r1","file":"compiler/eval/compile.ergo","decl":"compileProgramTracked","from":"\tlet mut liveCtxs = 0\n\tlet mut peakLiveCtxs = 0\n\tlet mut allVars = [][]uint32{}\n\tlet mut allFns = [][]uint32{}\n\tlet mut allRefined = [][]uint32{}\n\tfor i in 0..nPkgs {\n\t\tlet d = load.TypeAt(loadProg, i)\n\t\tlet mut ctx = buildUnitCtx(&prog, uint32(i), prog.PkgPaths[i], d, pkgMap)\n\t\tliveCtxs = liveCtxs + 1\n\t\tif liveCtxs > peakLiveCtxs {\n\t\t\tpeakLiveCtxs = liveCtxs\n\t\t}\n\t\tlet (vs, fns, refs) = registerDeclsForPkg(&prog, &ctx)\n\t\tallVars = allVars.Append(vs)\n\t\tallFns = allFns.Append(fns)\n\t\tallRefined = allRefined.Append(refs)\n\t\tliveCtxs = liveCtxs - 1\n\t}\n\tfor i in 0..nPkgs {\n\t\tlet d = load.TypeAt(loadProg, i)\n\t\tlet mut ctx = buildUnitCtx(&prog, uint32(i), prog.PkgPaths[i], d, pkgMap)\n\t\tliveCtxs = liveCtxs + 1\n\t\tif liveCtxs > peakLiveCtxs {\n\t\t\tpeakLiveCtxs = liveCtxs\n\t\t}\n\t\tcompileVarInitBodies(&prog, &ctx, allVars[i])\n\t\tcompileDeclFnBodies(&prog, &ctx, allFns[i])\n\t\tcompileRefinedParseFns(&prog, &ctx, allRefined[i])\n\t\tcompilePendingClosureBodies(&prog, &ctx)\n\t\tliveCtxs = liveCtxs - 1\n\t}\n","to":"\tlet mut ctxs = []CompileUnitCtx{}\n\tlet mut liveCtxs = 0\n\tlet mut peakLiveCtxs = 0\n\tlet mut allVars = [][]uint32{}\n\tlet mut allFns = [][]uint32{}\n\tlet mut allRefined = [][]uint32{}\n\tfor i in 0..nPkgs {\n\t\tlet d = load.TypeAt(loadProg, i)\n\t\tlet mut ctx = buildUnitCtx(&prog, uint32(i), prog.PkgPaths[i], d, pkgMap)\n\t\tliveCtxs = liveCtxs + 1\n\t\tif liveCtxs > peakLiveCtxs {\n\t\t\tpeakLiveCtxs = liveCtxs\n\t\t}\n\t\tlet (vs, fns, refs) = registerDeclsForPkg(&prog, &ctx)\n\t\tctxs = ctxs.Append(ctx)\n\t\tallVars = allVars.Append(vs)\n\t\tallFns = allFns.Append(fns)\n\t\tallRefined = allRefined.Append(refs)\n\t}\n\tfor i in 0..nPkgs {\n\t\tlet mut ctx = ctxs[i]\n\t\tcompileVarInitBodies(&prog, &ctx, allVars[i])\n\t\tcompileDeclFnBodies(&prog, &ctx, allFns[i])\n\t\tcompileRefinedParseFns(&prog, &ctx, allRefined[i])\n\t\tcompilePendingClosureBodies(&prog, &ctx)\n\t\tctxs[i] = ctx\n\t\tliveCtxs = liveCtxs - 1\n\t}\n","rule":"compileProgramTracked releases each package's CompileUnitCtx after declaration registration and rebuilds one context at a time during body compilation; retaining ctxs across both loops keeps all nPkgs contexts live simultaneously.","killers":["compiler/eval:law:CompileProgramLiveUnitContextsDoNotGrowWithPackages"],"anchor":{"tests":["compiler/eval:law:CompileProgramLiveUnitContextsDoNotGrowWithPackages"]}},
+    {"name":"eval-selector-field-through-pointer-is-a-method-value","origin":"wf10 NATIVE-TEST-RUNS-THE-LAWS-OF-COMPILER-CHECK-EXPR r1","file":"compiler/eval/compile_expr.ergo","decl":"compileSelectorExprNode","from":"\tlet fi = FieldIndexByName(prog.Types, borrowedRecord(prog.Types, recvT), selName)\n","to":"\tlet fi = FieldIndexByName(prog.Types, recvT, selName)\n","rule":"A field read through a mut borrow (a mut parameter) reads the field at the pointee record's index; matching the field against the borrow's pointer type finds none and turns the read into a method value of a same-named package function.","killers":["compiler/eval:law:FieldReadThroughAMutParameterIsTheField"],"anchor":{"tests":["compiler/eval:law:FieldReadThroughAMutParameterIsTheField"]}},
+    {"name":"eval-record-pattern-bare-variant-needs-uninstantiated-type","origin":"wf10 NATIVE-TEST-RUNS-THE-LAWS-OF-COMPILER-CHECK-EXPR r1","file":"compiler/eval/vm.ergo","decl":"matchPatternRuntime","from":"\t\t\t\tlet genericUninst = pat.BareName != \"\" && ptBase == pat.BareName && MatchesBareVariant(prog.Types, v.Type, pat.PkgIdx, pat.BareName)\n","to":"\t\t\t\tlet genericUninst = pat.BareName != \"\" && prog.Types.Name[int(pt)] == pat.BareName && MatchesBareVariant(prog.Types, v.Type, pat.PkgIdx, pat.BareName)\n","rule":"A bare variant record pattern matches any instance of its variant: its resolved type may be the union's written variant substituted under its written name (Some[T0]), so the fallback compares the base name, not the full name.","killers":["compiler/eval:law:BareVariantPatternMatchesANestedInstance"],"anchor":{"tests":["compiler/eval:law:BareVariantPatternMatchesANestedInstance"]}},
+    {"name":"eval-native-method-through-pointer-is-unknown","origin":"wf10 NATIVE-TEST-RUNS-THE-LAWS-OF-COMPILER-CHECK-EXPR r1","file":"compiler/eval/vm.ergo","decl":"execDynamicMethodCall","from":"\tif nat == NatNone && recv.Tag == TagRef {\n","to":"\tif false {\n","rule":"A native method called on a mut borrow (b.WriteByte on b mut strings.Builder, xs.Len() on xs mut []T) runs on the value the borrow holds; without the dereference the dynamic call finds no native and faults unknown method.","killers":["compiler/eval:law:NativeMethodThroughAMutParameterIsCalled"],"anchor":{"tests":["compiler/eval:law:NativeMethodThroughAMutParameterIsCalled"]}},
     {
       "name": "eval-wire-field-name-keeps-capitals",
       "origin": "wf10 ERGO-SELF-CONFORM-DECODES-A-RECORDED-TRACE-AS-STAGE0",
@@ -462,6 +466,91 @@
       "anchor": {
         "tests": [
           "compiler/eval:law:EncodeAndDecodeAgreeWithTheEventRule"
+        ]
+      }
+    },
+    {
+      "name": "eval-machine-value-compiles-as-a-type-name",
+      "origin": "wf10 ERGO-SELF-EVAL-BUILDS-THE-VALUE-OF-A-MACHINE-DECLARATION",
+      "file": "compiler/eval/machine.ergo",
+      "decl": "compileMachineValue",
+      "from": "\tif to0 == TypeVoid {\n",
+      "to": "\tif true {\n",
+      "rule": "A machine declaration's value the checker converted (its MachineConvs row) evaluates as the prelude Machine or InputMachine record stage 0's machineValue builds: Initial the initial clause's value, Step the step function, an omitted After, Work or Exit None for every state; never as the declaration's type name.",
+      "killers": [
+        "compiler/eval:law:MachineDeclarationValueEvaluates"
+      ],
+      "anchor": {
+        "tests": [
+          "compiler/eval:law:MachineDeclarationValueEvaluates"
+        ]
+      }
+    },
+    {
+      "name": "eval-machine-refusal-builds-a-zero",
+      "origin": "wf10 ERGO-SELF-EVAL-BUILDS-THE-VALUE-OF-A-MACHINE-DECLARATION r2",
+      "file": "compiler/eval/machine.ergo",
+      "decl": "compileMachineValue",
+      "from": "\tif why != \"\" {\n",
+      "to": "\tif false {\n",
+      "rule": "A machine value the evaluator does not build (an initial of another package that is not a bare variant, a clause that names no function of the machine's package) ends the run as skipped with its named reason, never a value stage 0 does not give.",
+      "killers": [
+        "compiler/eval:law:MachineFormsBuildOrRefuseAsStageZero"
+      ],
+      "anchor": {
+        "tests": [
+          "compiler/eval:law:MachineFormsBuildOrRefuseAsStageZero"
+        ]
+      }
+    },
+    {
+      "name": "eval-machine-work-keeps-the-work-record",
+      "origin": "wf10 ERGO-SELF-EVAL-BUILDS-THE-VALUE-OF-A-MACHINE-DECLARATION r2",
+      "file": "compiler/eval/machine.ergo",
+      "decl": "compileMachineValue",
+      "from": "\t\t\t\t} else if field == \"Work\" {\n",
+      "to": "\t\t\t\t} else if false {\n",
+      "rule": "A machine's Work gives the Start of the std machines.Work its work function returns (None as None), as stage 0's machineOption does, never the Work record.",
+      "killers": [
+        "compiler/eval:law:MachineFormsBuildOrRefuseAsStageZero"
+      ],
+      "anchor": {
+        "tests": [
+          "compiler/eval:law:MachineFormsBuildOrRefuseAsStageZero"
+        ]
+      }
+    },
+    {
+      "name": "eval-machine-start-passes-the-tuple",
+      "origin": "wf10 ERGO-SELF-EVAL-BUILDS-THE-VALUE-OF-A-MACHINE-DECLARATION r2",
+      "file": "compiler/eval/machine.ergo",
+      "decl": "compileMachineValue",
+      "from": "\t\t\t\tif field == \"Start\" && prog.Fns[fnIdx].ParamCount > uint32(1) {\n",
+      "to": "\t\t\t\tif false {\n",
+      "rule": "An InputMachine's Start whose start function takes several inputs calls it with the elements of its tuple, as stage 0's startValue does.",
+      "killers": [
+        "compiler/eval:law:MachineFormsBuildOrRefuseAsStageZero"
+      ],
+      "anchor": {
+        "tests": [
+          "compiler/eval:law:MachineFormsBuildOrRefuseAsStageZero"
+        ]
+      }
+    },
+    {
+      "name": "eval-machine-every-after-passes",
+      "origin": "wf10 ERGO-SELF-EVAL-BUILDS-THE-VALUE-OF-A-MACHINE-DECLARATION r2",
+      "file": "compiler/eval/machine.ergo",
+      "decl": "compileMachineValue",
+      "from": "\t\t\t\t} else if field == \"After\" && afterIsEvery(*prog, uint32(fnIdx)) {\n",
+      "to": "\t\t\t\t} else if false {\n",
+      "rule": "An after clause that gives a machines.Every timer is refused by name when After is called, never passed through as a Timeout stage 0 would build from the clock.",
+      "killers": [
+        "compiler/eval:law:MachineFormsBuildOrRefuseAsStageZero"
+      ],
+      "anchor": {
+        "tests": [
+          "compiler/eval:law:MachineFormsBuildOrRefuseAsStageZero"
         ]
       }
     }

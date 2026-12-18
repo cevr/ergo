@@ -14,7 +14,10 @@ import github.com/cevr/ergo/modules/cells/host
 import io
 import machines
 import os
+import queue
 import strconv
+import strings
+import sync
 import term
 import time
 import ui
@@ -83,16 +86,107 @@ func live[E comparable, S, D, F](h mut host.Host[S, E, D, F]) fails os.Exit need
 	}
 }
 
-// headless plays the scene script on standard input and prints what the
-// dashboard's own scene prints.
+// headless plays the scene script on standard input on the cell host and
+// prints what the dashboard's own scene prints.
 func headless(o opts) fails os.Exit needs os.Ambient {
+	// Cols and Lines are the headless screen: dash-gui's window of 900 by
+	// 1400 DIPs at 8 by 16 DIPs a cell (the twelve panels in a column).
+	let cols = 113
+	let lines = 88
 	let clock = time.NewManual(0)
+	let notes = sync.NewRef[[]feed.Notice]([]feed.Notice{})
 	with context { feed.Sensors: synth.Bank{Seed: o.seed}, time.Scheduler: clock, io.Stdin: io.NewStdin(), io.Stdout: io.NewHost() } {
-		script.Scene(io.Stdin.Lines(), o.frames, clock) catch {
+		let a = actor.StartMachine(machines.Start(screen.App, feed.NewBoard()), 8, func(ns []feed.Notice) {
+			notes.Update(func(old []feed.Notice) []feed.Notice {
+				let mut all = old
+				for n in ns {
+					all = all.Append(n)
+				}
+				all
+			})
+		})
+		let mut h = host.New(a, cols, lines, 64, screen.View) catch {
 		case ui.BadPatch as b:
 			return os.Exit{Code: 1, Message: "dash-tui: \(b.Why)"}
-		case actor.Stopped:
-			return os.Exit{Code: 1, Message: "dash-tui: the app stopped"}
+		}
+		for _ in 0..o.frames {
+			a.Send(screen.Next) catch {
+			case actor.Stopped:
+				return os.Exit{Code: 1, Message: "dash-tui: the app stopped"}
+			}
+			clock.Advance(0s)
+			host.Pump(&h) catch {
+			case actor.Stopped:
+				return os.Exit{Code: 1, Message: "dash-tui: the app stopped"}
+			case ui.BadPatch as b:
+				return os.Exit{Code: 1, Message: "dash-tui: \(b.Why)"}
+			}
+			for x in notes.Get() {
+				io.Stdout.Println(script.Note(x))
+			}
+			notes.Set([]feed.Notice{})
+		}
+		for line in io.Stdin.Lines() {
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			let words = strings.Split(line, " ")
+			match words[0] {
+			case "frames":
+				let n = strconv.Atoi(if words.Len() == 2 { words[1] } else { "" }) catch {
+				case strconv.Malformed, strconv.OutOfRange:
+					io.Stdout.Println("? \"" + line + "\": want frames N")
+					continue
+				}
+				if n < 0 {
+					io.Stdout.Println("? \"" + line + "\": want frames N")
+					continue
+				}
+				for _ in 0..n {
+					a.Send(screen.Next) catch {
+					case actor.Stopped:
+						return os.Exit{Code: 1, Message: "dash-tui: the app stopped"}
+					}
+					clock.Advance(0s)
+					host.Pump(&h) catch {
+					case actor.Stopped:
+						return os.Exit{Code: 1, Message: "dash-tui: the app stopped"}
+					case ui.BadPatch as b:
+						return os.Exit{Code: 1, Message: "dash-tui: \(b.Why)"}
+					}
+					for x in notes.Get() {
+						io.Stdout.Println(script.Note(x))
+					}
+					notes.Set([]feed.Notice{})
+				}
+			case "tap":
+				let label = strings.TrimPrefix(line, "tap ")
+				host.Play(&h, []ui.Act{ui.TapOn{Label: label}}) catch {
+				case ui.NoNode as x:
+					io.Stdout.Println("? no node " + x.Label)
+				case ui.Mismatch as miss:
+					io.Stdout.Println("? want " + miss.Want + ", got " + miss.Got)
+				case ui.Ambiguous as amb:
+					io.Stdout.Println("? " + amb.At + " finds \(amb.Count) nodes")
+				case ui.Closed, actor.Stopped:
+					return os.Exit{Code: 1, Message: "dash-tui: the app stopped"}
+				case ui.BadPatch as b:
+					return os.Exit{Code: 1, Message: "dash-tui: \(b.Why)"}
+				}
+			case "show":
+				for t in script.Texts(host.Screen(&h)) {
+					io.Stdout.Println(t)
+				}
+			case "shot":
+				io.Stdout.Print(host.Screenshot(&h))
+			case _:
+				io.Stdout.Println("? \"" + line + "\": want frames, tap, show or shot")
+			}
+		}
+		// The board's queues are made fresh each frame and never ended, so
+		// the app's step cannot fail with queue.Closed.
+		a.Stop() catch {
+		case queue.Closed:
 		}
 	}
 }

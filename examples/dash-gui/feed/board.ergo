@@ -86,9 +86,9 @@ func Advance(b Board, w Pipes) Step fails queue.Closed needs Sensors {
 
 // AdvanceCountsEveryDrop: the frame with a task for each source counts
 // every sample its full queue dropped, as the reference does, and shows
-// what the reference shows. The Go control's reference (cmd/ergo
-// dashReference) cuts each frame by the policy the script set and counts
-// the cut, which is what the source tasks must report.
+// what the reference shows. The frame model cuts each frame by the policy
+// the script set and counts the cut, which is what the source tasks must
+// report.
 law AdvanceCountsEveryDrop(seed int) {
 	let crew = tasks.NewSet[queue.Closed](tasks.FailFast)
 	with context { Sensors: lawBank{Seed: seed} } {
@@ -122,7 +122,8 @@ law AdvanceCountsEveryDrop(seed int) {
 // offered, in order, to a queue of its own under its policy, as its task
 // would offer them, and the board takes what the queues kept. A view's
 // step runs it, since a step starts no task; the two agree on every frame
-// (cmd/ergo TestDashGuiAgreesWithControl runs both).
+// (both hold to modelFrame: laws AdvanceCountsEveryDrop and
+// NextFrameKeepsThePolicy).
 func NextFrame(b Board) Step fails queue.Closed needs Sensors {
 	let f = b.Frame + 1
 	let mut dropped = slices.Clone(b.Dropped)
@@ -140,7 +141,7 @@ func NextFrame(b Board) Step fails queue.Closed needs Sensors {
 }
 
 // lawBank is a Sensors provider for this file's laws, drawing the families
-// cmd/ergo's agreement test draws: every source one sample at frame 1, a
+// the frame model's laws draw: every source one sample at frame 1, a
 // burst past Capacity at frame 3, and a sample at frame 62 after source
 // 0's silence over the stale bound. A sample is in range and repeats.
 type lawBank { Seed int } implements Sensors
@@ -319,8 +320,8 @@ func Shown(b Board, f int, data [][]int, dropped []int) Step {
 // SamplesComeBeforeTheClock: a panel takes a frame's samples before the
 // frame's tick, so a sample that comes on the stale bound keeps it live:
 // the panel is live, has both samples, and the frame writes no note. The
-// Go control's one-loop reference (cmd/ergo dashReference) takes them in
-// the same order, so a stale note here is a frame the reference has no.
+// one-loop frame model (modelFrame) takes them in the same order, so a
+// stale note here is a frame the reference has no.
 law SamplesComeBeforeTheClock(seen int) {
 	let at = 100 + ((seen%50)+50)%50
 	let b = Board{Frame: 0, Panels: []panel.State{panel.Open(panel.Chart, Alarm)}, Policies: []Policy{DropOldest}, Dropped: []int{0}}

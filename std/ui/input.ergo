@@ -332,9 +332,9 @@ func FocusOn[E](f mut Frame[E], id option.Option[Id[E]]) {
 
 // tabScreen writes the drawn kinds in a Column: 0 a Text, 1 a Pressable,
 // 2 a labelled Input, 3 a Check, 4 a Semantic button (a press sends), 5 a
-// Semantic heading (none does), 6 a Pressable under a disabled Fieldset;
-// the i-th is named "f<i>" when it takes the focus, else "n<i>".
-// (a law's helper)
+// Semantic heading (none does), 6 a Pressable under a disabled Fieldset,
+// 7 a Roving group's labelled Input under a disabled Fieldset; the i-th is
+// named "f<i>" when it takes the focus, else "n<i>". (a law's helper)
 func tabScreen(f mut Frame[int], s int, kinds []int) {
 	Column(f, Plain()) {
 		for i, k in kinds {
@@ -356,10 +356,16 @@ func tabScreen(f mut Frame[int], s int, kinds []int) {
 				Semantic(f, Named(Heading, "n\(i)"), option.None, Plain()) {
 					Text(f, "h\(i)")
 				}
-			} else {
+			} else if k == 6 {
 				Fieldset(f, true, "") {
 					Pressable(f, "n\(i)", s) {
 						Text(f, "q\(i)")
+					}
+				}
+			} else {
+				Fieldset(f, true, "") {
+					Roving(f) {
+						LabelledInput(f, FieldLabel{Text: "n\(i)", Description: "", Invalid: false}, "", "", func(t string) int { s })
 					}
 				}
 			}
@@ -378,8 +384,9 @@ func tabKey[S, D, F](h mut TestHost[S, int, D, F], back bool) bool {
 
 // TabWalksTheFocusables (UC-TAB): over screens of 3 to 8 drawn nodes, some
 // focusable (a Pressable, an Input, a Check, a Semantic a press sends
-// from) and some not (a Text, a Semantic with no signal, a Pressable
-// under a disabled Fieldset), and drawn Tabs, Shift+Tabs and presses: Tab
+// from) and some not (a Text, a Semantic with no signal, a Pressable and
+// a Roving group's Input under a disabled Fieldset), and drawn Tabs,
+// Shift+Tabs and presses: Tab
 // moves the focus to the next focusable node in tree order and Shift+Tab
 // to the one before, round at the ends, from the first (or the last) when
 // nothing is focused; a press puts the focus on what it pressed, and the
@@ -391,7 +398,7 @@ law TabWalksTheFocusables(seed int, steps int) {
 		let mut kinds = []int{}
 		let mut order = []string{}
 		for i in 0..draw(&r, 6)+3 {
-			let k = draw(&r, 7)
+			let k = draw(&r, 8)
 			kinds = kinds.Append(k)
 			if k >= 1 && k <= 4 {
 				order = order.Append("f\(i)")

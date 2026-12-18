@@ -170,11 +170,11 @@
       "rule": "ARGB8888's little-endian bytes are B, G, R, A: a window's shm copy swaps R and B of ui/raster's premultiplied RGBA, so the committed pixels are the scene's.",
       "anchor": {
         "tests": [
-          "modules/wayland/screen:law:WindowScreen.WindowOpensAndPresentsDamage"
+          "modules/wayland/screen:law:WindowOpensAndPresentsDamage"
         ]
       },
       "killers": [
-        "modules/wayland/screen:law:WindowScreen.WindowOpensAndPresentsDamage"
+        "modules/wayland/screen:law:WindowOpensAndPresentsDamage"
       ]
     },
     {
@@ -186,11 +186,11 @@
       "rule": "A window's pointer events reach the program on wl_pointer.frame: a frame's coalesced group (move, buttons, scroll) becomes its inputs, and dropping it loses the click.",
       "anchor": {
         "tests": [
-          "modules/wayland/screen:law:WindowScreen.ClickReachesInput"
+          "modules/wayland/screen:law:ClickReachesInput"
         ]
       },
       "killers": [
-        "modules/wayland/screen:law:WindowScreen.ClickReachesInput"
+        "modules/wayland/screen:law:ClickReachesInput"
       ]
     }
   ]

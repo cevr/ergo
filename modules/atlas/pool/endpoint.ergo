@@ -1,0 +1,144 @@
+import github.com/cevr/ergo/modules/atlas/adapter
+import github.com/cevr/ergo/modules/atlas/credential
+import github.com/cevr/ergo/modules/atlas/providers/proxied
+import github.com/cevr/ergo/modules/atlas/session
+import config
+import http
+import llm
+import option
+import sync
+
+// ModelEndpoint is a host's model endpoint (docs/specs/atlas/environments.md,
+// section 7): what a box's CLI, or a peer that holds no accounts, sends its
+// model requests to through a Proxied route. A home endpoint, whose host
+// has no route upstream, admits each request on its pool, which counts it
+// once; a relay endpoint, whose host reaches the home pool by a Proxied
+// route, forwards it and counts nothing. Its start ids are its own, so a
+// pool is served by one endpoint.
+type ModelEndpoint {
+	placer   LivePlacer,
+	driver   adapter.DriverKind,
+	upstream option.Option[proxied.Proxied],
+	nowMs    func() int64,
+	served   sync.Ref[int],
+}
+
+// NewModelEndpoint is the endpoint of placer's pool for driver's requests:
+// a relay to upstream when it is Some, else the home endpoint; nowMs is
+// the clock a placement reads.
+func NewModelEndpoint(placer LivePlacer, driver adapter.DriverKind, upstream option.Option[proxied.Proxied], nowMs own func() int64) ModelEndpoint {
+	ModelEndpoint{placer: placer, driver: driver, upstream: upstream, nowMs: nowMs, served: sync.NewRef(0)}
+}
+
+// ServeModel answers one forwarded request: a relay forwards it upstream,
+// the home endpoint admits it on its pool.
+func ServeModel(e ModelEndpoint, r http.Request) http.Response {
+	match e.upstream {
+	case option.Some as up:
+		proxied.Answer(up.Value, r)
+	case option.None:
+		let f = proxied.ForwardedOf(r) catch {
+		case llm.InvalidRequest as bad:
+			return proxied.Respond(endpointFailed(bad))
+		}
+		proxied.Respond(e.AdmitModel(f))
+	}
+}
+
+// AdmitModel places f on the endpoint's pool, where it is counted as one
+// start, and answers what the pool's account sent; a pool that holds it
+// answers RateLimited until its retry.
+func AdmitModel(e ModelEndpoint, f proxied.Forwarded) proxied.Reply {
+	let n = sync.Modify(e.served, func(k int) (int, int) { (k + 1, k + 1) })
+	let req = PlaceRequest{Driver: e.driver, Model: adapter.ModelID(f.Model), NowMs: e.nowMs(), EstimatedCostPpm: DefaultCostPpm(), StartID: "endpoint-\(n)"}
+	let out = e.placer.PlaceAndSend(req) catch {
+	case credential.KeysFailed:
+		return endpointFailed(llm.Transport{Reason: "the pool's keys were not read"})
+	}
+	match out {
+	case PlaceRan as ran:
+		match ran.Reply {
+		case ProviderSent as sent:
+			proxied.Answered{Turn: llm.Turn{Text: sent.Text, Calls: []llm.Call{}, Stop: llm.Ended, Usage: llm.Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}}}
+		case ProviderRejected as rejected:
+			endpointFailed(llm.Transport{Reason: "the provider answered \(rejected.Status)"})
+		}
+	case PlaceHeld as held:
+		endpointFailed(llm.RateLimited{After: option.Some{int((held.RetryAtMs - req.NowMs) / int64(1000))}})
+	}
+}
+
+// EndpointNet is a Net to e with no socket: a Proxied route's transport in
+// memory.
+func EndpointNet(e ModelEndpoint) http.Handler {
+	http.InMemory(func(r http.Request) http.Response needs http.Streaming { e.ServeModel(r) })
+}
+
+func endpointFailed(f llm.Failure) proxied.Reply { proxied.Failed{Failure: f} }
+
+// EachRequestCountedByOnePool: over a home pool and a peer pool whose host
+// reaches home by a Proxied route, every drawn request (by the home pool's
+// own route, by a Proxied route to home, or by a Proxied route to the peer
+// that forwards to home) is answered, and the starts the two pools counted
+// are as many as the requests: each was counted by exactly one pool.
+law EachRequestCountedByOnePool(routes []int) {
+	endpointCountsOnce(routes, int64(1764145200000)) catch {
+	case credential.KeysFailed:
+		false
+	}
+}
+
+func endpointCountsOnce(routes []int, nowMs int64) bool fails credential.KeysFailed {
+	let home = try endpointLawPool(nowMs)
+	let peer = try endpointLawPool(nowMs)
+	let homeEnd = NewModelEndpoint(home, adapter.AnthropicDirect, option.None, func() int64 { nowMs })
+	let toHome = proxied.NewProxied(proxied.Route{Endpoint: "http://home.test", Secret: "ATLAS_POOL_KEY"}, "law-model", homeEnd.EndpointNet())
+	let peerEnd = NewModelEndpoint(peer, adapter.AnthropicDirect, option.Some{toHome}, func() int64 { nowMs })
+	let toPeer = proxied.NewProxied(proxied.Route{Endpoint: "http://peer.test", Secret: "ATLAS_POOL_KEY"}, "law-model", peerEnd.EndpointNet())
+	let mut sent = 0
+	let mut answered = 0
+	for i, r in routes {
+		if i >= 8 {
+			break
+		}
+		sent = sent + 1
+		let req = llm.Request{System: "", Messages: []llm.Message{llm.User{Text: "ask \(i)"}}, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 16}
+		let hops = ((r % 3) + 3) % 3
+		let ok = if hops == 0 {
+			endpointAnswered(homeEnd.AdmitModel(proxied.Forward("law-model", req)))
+		} else if hops == 1 {
+			endpointGenerated(toHome, req)
+		} else {
+			endpointGenerated(toPeer, req)
+		}
+		if ok {
+			answered = answered + 1
+		}
+	}
+	answered == sent && endpointCounted(home)+endpointCounted(peer) == sent
+}
+
+func endpointLawPool(nowMs int64) LivePlacer fails credential.KeysFailed {
+	let p = emptyPlacer(credential.NewMemoryKeys(), func(attempt ProviderAttempt) ProviderReply { ProviderSent{"ok"} })
+	try p.ApplyAccountEvent(AccountAdded{Entry: placementLawEntry("anthropic", session.AccountID("slot-a"), 1, int64(0), "a", nowMs), Key: config.NewRedacted("sk-law-a-000111")})
+	p
+}
+
+func endpointCounted(p LivePlacer) int { p.Snapshot().Ledger.Order.Len() }
+
+func endpointAnswered(r proxied.Reply) bool {
+	match r {
+	case proxied.Answered:
+		true
+	case proxied.Failed:
+		false
+	}
+}
+
+func endpointGenerated(m proxied.Proxied, r llm.Request) bool {
+	let _ = m.Generate(r) catch {
+	case _:
+		return false
+	}
+	true
+}

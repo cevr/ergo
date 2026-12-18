@@ -1,0 +1,542 @@
+import compiler/check/bind
+import compiler/check/diag
+import compiler/check/load
+import compiler/check/types
+import compiler/syntax
+import compiler/format
+import dense
+import embed
+import strconv
+import strings
+
+let emitcSqlite3Header = embed.File[string]("testdata/sqlite3.h")
+let emitcSqlite3Contract = embed.File[string]("testdata/sqlite3.bind.json")
+
+func emitcPlatforms() string {
+	"darwin/amd64 darwin/arm64 linux/amd64 linux/arm64"
+}
+
+func emitcLibName(b Binding) string {
+	StrText(b.C.Strings, b.C.GoPkg)
+}
+
+func emitcRawTypeName(b Binding, typeName string) string {
+	let dIdx = kDeclIdx(b.K, typeName)
+	if dIdx == NoID {
+		return "c" + GoCamel(typeName)
+	}
+	"c" + b.GoTypes[int(dIdx)]
+}
+
+func emitcResourceTypeName(b Binding, typeName string) string {
+	let dIdx = kDeclIdx(b.K, typeName)
+	if dIdx == NoID {
+		return GoCamel(typeName)
+	}
+	b.GoTypes[int(dIdx)]
+}
+
+func emitcRawFuncName(bf BoundFunc) string {
+	"c" + bf.GoName
+}
+
+func emitcFuncIdxByName(b Binding, name string) int {
+	let mut idx = 0
+	for bf in b.Funcs {
+		if bf.Name == name {
+			return idx
+		}
+		idx = idx + 1
+	}
+	-1
+}
+
+func emitcScalarCode(b Binding, typeID uint32) (uint8, bool) {
+	let tid = TypeAt(b.M.Types, typeID)
+	let kind = dense.Of(b.M.Types.Kind, tid)
+	if kind == TypeScalar {
+		let s = dense.Of(b.M.Types.Scalar, tid)
+		if GoScalarName(s) != "" {
+			return (s, true)
+		}
+		return (ScalarNone, false)
+	}
+	if kind == TypeNamed {
+		let name = StrText(b.M.Strings, dense.Of(b.M.Types.Name, tid))
+		let dIdx = kDeclIdx(b.K, name)
+		if dIdx != NoID {
+			let did = dense.IDAt(b.M.Decls.Ids, int(dIdx))
+			if dense.Of(b.M.Decls.Kind, did) == DeclScalar {
+				let s = dense.Of(b.M.Decls.Scalar, did)
+				if GoScalarName(s) != "" {
+					return (s, true)
+				}
+			}
+		}
+	}
+	(ScalarNone, false)
+}
+
+func emitcScalarTypeOf(b Binding, typeID uint32, what string) string fails BindingFailure {
+	let (s, ok) = emitcScalarCode(b, typeID)
+	if !ok {
+		return BindingFailure{Msg: "S109: " + what + " has no C scalar type in an extern c binding"}
+	}
+	GoScalarName(s)
+}
+
+func emitcIsStatusType(b Binding, typeID uint32) bool {
+	let tid = TypeAt(b.M.Types, typeID)
+	if dense.Of(b.M.Types.Kind, tid) != TypeNamed {
+		return false
+	}
+	StrText(b.M.Strings, dense.Of(b.M.Types.Name, tid)) == StrText(b.C.Strings, b.C.StatusType)
+}
+
+func emitcResultStatus(b Binding, bf BoundFunc) bool {
+	let pr = funcRange(b.K, bf.FuncIdx)
+	emitcIsStatusType(b, pr.res)
+}
+
+func emitcResultType(b Binding, bf BoundFunc, what string) string fails BindingFailure {
+	let pr = funcRange(b.K, bf.FuncIdx)
+	let tid = TypeAt(b.M.Types, pr.res)
+	let kind = dense.Of(b.M.Types.Kind, tid)
+	if kind == TypeVoid || emitcIsStatusType(b, pr.res) {
+		return ""
+	}
+	emitcScalarTypeOf(b, pr.res, what)
+}
+
+func emitcPointerHandleName(b Binding, typeID uint32) (string, bool) {
+	let tid = TypeAt(b.M.Types, typeID)
+	if dense.Of(b.M.Types.Kind, tid) != TypePointer {
+		return ("", false)
+	}
+	let elem = TypeAt(b.M.Types, dense.Of(b.M.Types.Elem, tid))
+	if dense.Of(b.M.Types.Kind, elem) != TypeNamed {
+		return ("", false)
+	}
+	let hName = StrText(b.M.Strings, dense.Of(b.M.Types.Name, elem))
+	if kHandleIdxForType(b.K, hName) == NoID {
+		return ("", false)
+	}
+	(hName, true)
+}
+
+func emitcCreateHandleName(b Binding, typeID uint32) (string, bool) {
+	let outer = TypeAt(b.M.Types, typeID)
+	if dense.Of(b.M.Types.Kind, outer) != TypePointer {
+		return ("", false)
+	}
+	let inner = TypeAt(b.M.Types, dense.Of(b.M.Types.Elem, outer))
+	if dense.Of(b.M.Types.Kind, inner) != TypePointer {
+		return ("", false)
+	}
+	let hID = TypeAt(b.M.Types, dense.Of(b.M.Types.Elem, inner))
+	if dense.Of(b.M.Types.Kind, hID) != TypeNamed {
+		return ("", false)
+	}
+	let hName = StrText(b.M.Strings, dense.Of(b.M.Types.Name, hID))
+	if kHandleIdxForType(b.K, hName) == NoID {
+		return ("", false)
+	}
+	(hName, true)
+}
+
+func emitcElemTypeID(b Binding, typeID uint32) uint32 {
+	let tid = TypeAt(b.M.Types, typeID)
+	dense.Of(b.M.Types.Elem, tid)
+}
+
+func emitcParamPos(bf BoundFunc, i uint32) int {
+	let mut idx = 0
+	for q in bf.Positions {
+		if !q.IsRes && q.Param == i {
+			return idx
+		}
+		idx = idx + 1
+	}
+	-1
+}
+
+func emitcConsumed(bf BoundFunc, i uint32) bool {
+	for q in bf.Positions {
+		if !q.IsRes && (q.Class == ClassInBuffer || q.Class == ClassOutBuffer) && q.Length == i {
+			return true
+		}
+	}
+	false
+}
+
+func emitcParamType(
+	b Binding,
+	bf BoundFunc,
+	pr paramRange,
+	i uint32,
+	hasPos bool,
+	q Position,
+	isPublic bool,
+) string fails BindingFailure {
+	let pType = prParamType(b.K, pr, i)
+	let what = "function " + bf.Name + " parameter " + prParamName(b.K, pr, i)
+	if !hasPos {
+		return emitcScalarTypeOf(b, pType, what)
+	}
+	if q.Class == ClassHandle {
+		let (hName, ok) = emitcPointerHandleName(b, pType)
+		if !ok {
+			return BindingFailure{Msg: "S109: " + what + " is not a handle pointer"}
+		}
+		if isPublic {
+			return emitcResourceTypeName(b, hName)
+		}
+		return emitcRawTypeName(b, hName)
+	}
+	if q.Class == ClassInBuffer {
+		let elemType = emitcElemTypeID(b, pType)
+		let (sc, ok) = emitcScalarCode(b, elemType)
+		if !ok || (sc != ScalarUint8 && sc != ScalarInt8) {
+			return BindingFailure{Msg: "S109: " + what + " is not a byte in_buffer"}
+		}
+		if q.Bytes {
+			return "string"
+		}
+		return "[]byte"
+	}
+	if q.Class == ClassOutBuffer {
+		let elemType = emitcElemTypeID(b, pType)
+		let (sc, ok) = emitcScalarCode(b, elemType)
+		if !ok || (sc != ScalarUint8 && sc != ScalarInt8) {
+			return BindingFailure{Msg: "S109: " + what + " is not a byte out_buffer"}
+		}
+		return "mut []byte"
+	}
+	if q.Class == ClassOut {
+		if q.By == RuleCreate {
+			if isPublic {
+				return BindingFailure{Msg: "S109: " + what + " is a handle create out parameter"}
+			}
+			let (hName, ok) = emitcCreateHandleName(b, pType)
+			if !ok {
+				return BindingFailure{Msg: "S109: " + what + " is not a handle create out pointer"}
+			}
+			return "mut Option[" + emitcRawTypeName(b, hName) + "]"
+		}
+		let elemType = emitcElemTypeID(b, pType)
+		let s = try emitcScalarTypeOf(b, elemType, what)
+		return "mut " + s
+	}
+	if q.Class == ClassOutCount {
+		let elemType = emitcElemTypeID(b, pType)
+		let s = try emitcScalarTypeOf(b, elemType, what)
+		return "mut " + s
+	}
+	if q.Class == ClassCallback {
+		return BindingFailure{Msg: "function " + bf.Name + ": S109: a callback is a function C calls; an extern c binding does not write its trampoline"}
+	}
+	BindingFailure{Msg: "S109: " + what + " has class " + ClassName(q.Class) + ", which an extern c binding does not pass"}
+}
+
+func emitcWriteRaw(w mut strings.Builder, b Binding, bf BoundFunc) fails BindingFailure {
+	let pr = funcRange(b.K, bf.FuncIdx)
+	let mut sa = NewScopeArena()
+	let sc = NewErgoFuncScope(&sa, NoID)
+	let mut params = []string{}
+	let mut i uint32 = 0
+	for i < pr.pLen {
+		if emitcConsumed(bf, i) {
+			i = i + 1
+			continue
+		}
+		let pIdx = emitcParamPos(bf, i)
+		let hasPos = pIdx >= 0
+		let mut q = Position{Param: NoID, IsRes: false, Class: ClassNone, By: "", Length: NoID, Count: NoID, Bytes: false, Array: 0, Reason: ""}
+		if hasPos {
+			q = bf.Positions[pIdx]
+		}
+		let ptype = try emitcParamType(b, bf, pr, i, hasPos, q, false)
+		let name = ScopeAlloc(&sa, sc, ParamWant(b.K, pr, i), "parameter "+prParamName(b.K, pr, i)+" of "+bf.Name)
+		params = params.Append(name + " " + ptype)
+		i = i + 1
+	}
+	let resultType = try emitcResultType(b, bf, "function "+bf.Name+" result")
+	let isStatus = emitcResultStatus(b, bf)
+	let lib = emitcLibName(b)
+	let mut line = "extern c " + lib + "." + bf.Name + " func " + emitcRawFuncName(bf) + "(" + strings.Join(params, ", ") + ")"
+	if resultType != "" {
+		line = line + " " + resultType
+	}
+	if isStatus {
+		line = line + " fails c.Status"
+	}
+	line = line + " needs c.Foreign"
+	strings.WriteString(&w, line+"\n")
+}
+
+func emitcWriteWrapper(w mut strings.Builder, b Binding, bf BoundFunc) fails BindingFailure {
+	let pr = funcRange(b.K, bf.FuncIdx)
+	let mut sa = NewScopeArena()
+	let sc = NewErgoFuncScope(&sa, NoID)
+	let mut pubParams = []string{}
+	let mut args = []string{}
+	let mut pre = []string{}
+	let mut createCount = 0
+	let mut createName = ""
+	let mut createResource = ""
+	let mut i uint32 = 0
+	for i < pr.pLen {
+		if emitcConsumed(bf, i) {
+			i = i + 1
+			continue
+		}
+		let pIdx = emitcParamPos(bf, i)
+		let hasPos = pIdx >= 0
+		let mut q = Position{Param: NoID, IsRes: false, Class: ClassNone, By: "", Length: NoID, Count: NoID, Bytes: false, Array: 0, Reason: ""}
+		if hasPos {
+			q = bf.Positions[pIdx]
+		}
+		let name = ScopeAlloc(&sa, sc, ParamWant(b.K, pr, i), "parameter "+prParamName(b.K, pr, i)+" of "+bf.Name)
+		if hasPos && q.Class == ClassOut && q.By == RuleCreate {
+			if !emitcResultStatus(b, bf) {
+				return BindingFailure{Msg: "S109: create function " + bf.Name + " does not return the C status type"}
+			}
+			let (hName, ok) = emitcCreateHandleName(b, prParamType(b.K, pr, i))
+			if !ok {
+				return BindingFailure{Msg: "S109: function " + bf.Name + " create parameter " + prParamName(b.K, pr, i) + " is not a handle create out pointer"}
+			}
+			createCount = createCount + 1
+			if createCount > 1 {
+				return BindingFailure{Msg: "S109: function " + bf.Name + " creates more than one handle"}
+			}
+			createName = name
+			createResource = emitcResourceTypeName(b, hName)
+			pre = pre.Append("let mut " + name + " Option[" + emitcRawTypeName(b, hName) + "] = None")
+			args = args.Append("&" + name)
+			i = i + 1
+			continue
+		}
+		let ptype = try emitcParamType(b, bf, pr, i, hasPos, q, true)
+		pubParams = pubParams.Append(name + " " + ptype)
+		if !hasPos {
+			args = args.Append(name)
+		} else if q.Class == ClassHandle {
+			args = args.Append(name + ".raw")
+		} else if q.Class == ClassInBuffer || q.Class == ClassOutBuffer {
+			args = args.Append(name)
+		} else if q.Class == ClassOut || q.Class == ClassOutCount {
+			args = args.Append("&" + name)
+		} else {
+			args = args.Append(name)
+		}
+		i = i + 1
+	}
+	let resultType = try emitcResultType(b, bf, "function "+bf.Name+" result")
+	let isStatus = emitcResultStatus(b, bf)
+	let mut pubResults = []string{}
+	if createCount > 0 {
+		pubResults = pubResults.Append(createResource)
+	}
+	if resultType != "" {
+		pubResults = pubResults.Append(resultType)
+	}
+	let mut sig = "func " + bf.GoName + "(" + strings.Join(pubParams, ", ") + ")"
+	if pubResults.Len() == 1 {
+		sig = sig + " " + pubResults[0]
+	} else if pubResults.Len() > 1 {
+		sig = sig + " (" + strings.Join(pubResults, ", ") + ")"
+	}
+	if isStatus {
+		sig = sig + " fails c.Status"
+	}
+	sig = sig + " needs c.Foreign"
+	strings.WriteString(&w, sig+" {\n")
+	for line in pre {
+		strings.WriteString(&w, "\t"+line+"\n")
+	}
+	let call = emitcRawFuncName(bf) + "(" + strings.Join(args, ", ") + ")"
+	if isStatus {
+		strings.WriteString(&w, "\ttry "+call+"\n")
+	} else {
+		strings.WriteString(&w, "\t"+call+"\n")
+	}
+	if createCount > 0 {
+		strings.WriteString(&w, "\tmatch "+createName+" {\n")
+		strings.WriteString(&w, "\tcase Some as h:\n")
+		strings.WriteString(&w, "\t\t"+createResource+"{h.Value}\n")
+		strings.WriteString(&w, "\tcase None:\n")
+		strings.WriteString(&w, "\t\tfail c.Status{Code: 1}\n")
+		strings.WriteString(&w, "\t}\n")
+	}
+	strings.WriteString(&w, "}\n\n")
+}
+
+func emitcWriteResources(w mut strings.Builder, b Binding) fails BindingFailure {
+	let nHandles = dense.Total(b.C.Handles.Ids)
+	let mut hi = 0
+	for hi < nHandles {
+		let hid = dense.IDAt(b.C.Handles.Ids, hi)
+		let hType = StrText(b.C.Strings, dense.Of(b.C.Handles.Type, hid))
+		let hDestroy = StrText(b.C.Strings, dense.Of(b.C.Handles.Destroy, hid))
+		let rawName = emitcRawTypeName(b, hType)
+		let resName = emitcResourceTypeName(b, hType)
+		if hDestroy == "" {
+			return BindingFailure{Msg: "handle " + hType + " has no destroy function"}
+		}
+		let di = emitcFuncIdxByName(b, hDestroy)
+		if di < 0 {
+			return BindingFailure{Msg: "handle " + hType + " release " + hDestroy + " is not bound"}
+		}
+		let dbf = b.Funcs[di]
+		if dbf.RawOnly != "" {
+			return BindingFailure{Msg: "handle " + hType + " release " + hDestroy + " is not bound: " + dbf.RawOnly}
+		}
+		let dRaw = emitcRawFuncName(dbf)
+		let dStatus = emitcResultStatus(b, dbf)
+		let dResult = try emitcResultType(b, dbf, "release "+hDestroy+" result")
+		strings.WriteString(&w, "type "+resName+" { raw "+rawName+" } implements Closer\n\n")
+		strings.WriteString(&w, "func Close(h own "+resName+") needs c.Foreign {\n")
+		if dStatus {
+			strings.WriteString(&w, "\t"+dRaw+"(h.raw) catch { case c.Status: }\n")
+		} else if dResult != "" {
+			strings.WriteString(&w, "\tlet _ = "+dRaw+"(h.raw)\n")
+		} else {
+			strings.WriteString(&w, "\t"+dRaw+"(h.raw)\n")
+		}
+		strings.WriteString(&w, "}\n\n")
+		hi = hi + 1
+	}
+}
+
+func emitcText(b Binding) string fails BindingFailure {
+	let mut w = strings.NewBuilder()
+	let ip = StrText(b.C.Strings, b.C.GoImportPath)
+	strings.WriteString(&w, "// Code generated by ergo bind c (internal/bindc); DO NOT EDIT.\n")
+	strings.WriteString(&w, "// ergo:bind c "+ip+" "+b.HeaderSHA256+" "+b.ContractSHA256+" "+emitcPlatforms()+"\n\n")
+	let nHandles = dense.Total(b.C.Handles.Ids)
+	let mut hi = 0
+	for hi < nHandles {
+		let hid = dense.IDAt(b.C.Handles.Ids, hi)
+		let hType = StrText(b.C.Strings, dense.Of(b.C.Handles.Type, hid))
+		strings.WriteString(&w, "extern c "+emitcLibName(b)+" type "+emitcRawTypeName(b, hType)+"\n")
+		hi = hi + 1
+	}
+	if nHandles > 0 {
+		strings.WriteByte(&w, '\n')
+	}
+	for bf in b.Funcs {
+		let why = ErgoUnboundReason(bf)
+		if why != "" {
+			strings.WriteString(&w, "// not bound: "+bf.Name+" ("+why+")\n")
+			continue
+		}
+		try emitcWriteRaw(&w, b, bf)
+	}
+	strings.WriteByte(&w, '\n')
+	try emitcWriteResources(&w, b)
+	for bf in b.Funcs {
+		if ErgoUnboundReason(bf) != "" || bf.HasDestroy {
+			continue
+		}
+		try emitcWriteWrapper(&w, b, bf)
+	}
+	let raw = strings.String(w)
+	let out = format.Source(raw, 0) catch {
+	case format.SyntaxFailure as e:
+		return BindingFailure{Msg: "bindc: the generated extern c Ergo does not format: " + e.Message}
+	case format.OutputLimit:
+		return BindingFailure{Msg: "bindc: the generated extern c Ergo exceeded format output limit"}
+	}
+	out
+}
+
+func emitcCheckDiags(src string) []string {
+	let p = syntax.Parse(src)
+	let mut out = []string{}
+	if p.Failed {
+		return out.Append("parse failed")
+	}
+	let optSrc = "type Some[T own] { Value T }\ntype None {}\ntype Option[T own] = Some[T] | None\n"
+	let optFiles = []bind.File{bind.File{Name: "option.ergo", Parsed: syntax.Parse(optSrc)}}
+	let mut optUnit = load.UnitOf(load.TablesOf("", ""), optFiles, []string{"/std/option/option.ergo"})
+	optUnit.Path = "option"
+	optUnit.Tab.PkgName = "option"
+	optUnit.Tab.PkgPath = "option"
+	let optProg = load.LoadAll([]load.Unit{optUnit}, []types.Iface{}, 1)
+	let (preExt, preForeign) = load.Prelude(optProg)
+	let files = []bind.File{bind.File{Name: "binding.ergo", Parsed: p}}
+	let paths = []string{"/p/binding.ergo"}
+	let mut u = load.UnitOf(load.TablesOf("", ""), files, paths)
+	u.Tab.Ext = preExt
+	u.Tab.Foreign = preForeign
+	let t = load.TypeAt(load.LoadAll([]load.Unit{u}, []types.Iface{}, 1), 0)
+	if t.T.Diags.Len() > 0 {
+		out = out.Append("typer " + strconv.Itoa(t.T.Diags.Len()))
+	}
+	for d in t.T.LookupDiags {
+		out = out.Append(d.Code + " " + d.Message)
+	}
+	for d in t.T.ExactDiags {
+		out = out.Append(d.Code + " " + d.Message)
+	}
+	for d in diag.ExternValues(t.K) {
+		out = out.Append(d.Code + " " + d.Message)
+	}
+	for d in diag.ImportedMembers(t.S, t.K) {
+		out = out.Append(d.Code + " " + d.Message)
+	}
+	for d in diag.EntryNeeds(t.S, t.K) {
+		out = out.Append(d.Code + " " + d.Message)
+	}
+	out
+}
+
+// BindCWritesExternCForSqliteOpenExecClose checks Parse -> Bind -> emitcText on testdata/sqlite3.h and its contract: extern c declarations for sqlite3_open, sqlite3_exec and sqlite3_close, in_buffer as string, status as fails c.Status, and a Sqlite3 resource whose Close calls sqlite3_close.
+law BindCWritesExternCForSqliteOpenExecClose() {
+	let hdr = emitcSqlite3Header
+	let contract = emitcSqlite3Contract
+	let m = Parse("sqlite3.h", hdr) catch {
+	case ParseFailure:
+		return false
+	}
+	let b = Bind(m, hdr, contract) catch {
+	case ContractFailure:
+		return false
+	case BindingFailure:
+		return false
+	}
+	let src = emitcText(b) catch {
+	case BindingFailure:
+		return false
+	}
+	let okOpenRaw = strings.Contains(src, "extern c sqlite3.sqlite3_open func cOpen(filename string, ppdb mut Option[cSqlite3]) fails c.Status needs c.Foreign")
+	let okExecRaw = strings.Contains(src, "extern c sqlite3.sqlite3_exec func cExec(db cSqlite3, sql string) fails c.Status needs c.Foreign")
+	let okCloseRaw = strings.Contains(src, "extern c sqlite3.sqlite3_close func cClose(db cSqlite3) fails c.Status needs c.Foreign")
+	let okHandle = strings.Contains(src, "extern c sqlite3 type cSqlite3") && strings.Contains(src, "raw cSqlite3") && strings.Contains(src, "implements Closer")
+	let okClose = strings.Contains(src, "func Close(h own Sqlite3) needs c.Foreign") && strings.Contains(src, "cClose(h.raw)")
+	let okOpen = strings.Contains(src, "func Open(filename string) Sqlite3 fails c.Status needs c.Foreign")
+	let okExec = strings.Contains(src, "func Exec(db Sqlite3, sql string) fails c.Status needs c.Foreign")
+	let okNoGo = !strings.Contains(src, "extern go ")
+	okOpenRaw && okExecRaw && okCloseRaw && okHandle && okClose && okOpen && okExec && okNoGo
+}
+
+// BindCExternCOutputChecks checks with the self-hosted checker in process that the generated sqlite3 extern c binding parses and types with no diagnostic.
+law BindCExternCOutputChecks() {
+	let hdr = emitcSqlite3Header
+	let contract = emitcSqlite3Contract
+	let m = Parse("sqlite3.h", hdr) catch {
+	case ParseFailure:
+		return false
+	}
+	let b = Bind(m, hdr, contract) catch {
+	case ContractFailure:
+		return false
+	case BindingFailure:
+		return false
+	}
+	let src = emitcText(b) catch {
+	case BindingFailure:
+		return false
+	}
+	emitcCheckDiags(src).Len() == 0
+}

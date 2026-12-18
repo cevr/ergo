@@ -629,6 +629,7 @@ func checkAll(s mut store.Store, k Pkg, record bool) Typer {
 		checkMatchTotalityAndControl(s, k, &t)
 		checkDeclCycles(s, k, &t)
 		checkDieRules(s, k, &t)
+		checkExternCRules(s, k, &t)
 	}
 	t
 }

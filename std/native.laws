@@ -560,3 +560,39 @@ github.com/cevr/ergo/runtime/v1.UIArgsHas	ui.GroupArgsNaNAndCrossTypeHold	ergo_s
 github.com/cevr/ergo/runtime/v1.UIArgsAt	ui.GroupArgsNaNAndCrossTypeHold	ergo_slots_at
 github.com/cevr/ergo/runtime/v1.UITraced	ui.CountsAreTheStep	ergo_ui_traced
 github.com/cevr/ergo/runtime/v1.UITraceStep	ui.CountsAreTheStep	ergo_ui_trace_step
+github.com/cevr/ergo/runtime/v1/net.NetConfineUnix	net.ConfineUnixAgreesWithGo
+github.com/cevr/ergo/runtime/v1/profile.ProfileRegionsPath	profile.RegionsPathAndWriteAgreeWithGo
+github.com/cevr/ergo/runtime/v1/profile.ProfileWriteRegions	profile.RegionsPathAndWriteAgreeWithGo
+github.com/cevr/ergo/runtime/v1/profile.ProfileRead	profile.CountsAreMonotonic	ergo_profile_host_read
+github.com/cevr/ergo/runtime/v1/profile.ProfileSample	profile.NoProgramIsAFailure	ergo_profile_sample
+github.com/cevr/ergo/runtime/v1.NewOp	testing.ScriptRecordsEachCall	ergo_script_new_op
+github.com/cevr/ergo/runtime/v1.Op.Answer	testing.ScriptAnswersByTheLastAnswer	ergo_script_answer
+github.com/cevr/ergo/runtime/v1.Op.Calls	testing.ScriptRecordsEachCall	ergo_script_calls
+github.com/cevr/ergo/runtime/v1.Op.Hold	testing.HeldCallWaitsForRelease	ergo_script_hold
+github.com/cevr/ergo/runtime/v1.Op.Release	testing.ReleaseAnswersOldestFirst	ergo_script_release
+github.com/cevr/ergo/runtime/v1.Op.Held	testing.HeldCallWaitsForRelease	ergo_script_held
+github.com/cevr/ergo/runtime/v1.Op.Unread	testing.ScriptNamesTheHeldCall	ergo_script_unread
+github.com/cevr/ergo/runtime/v1.Op.WaitCall	testing.ScriptNamesTheHeldCall	ergo_script_wait_call
+github.com/cevr/ergo/runtime/v1.ScriptUnanswered	testing.ScriptNamesTheHeldCall	ergo_script_unanswered
+github.com/cevr/ergo/runtime/v1/exec.ExecWaitFor	exec.WaitForViaAgreesWithGoUnderVirtualClock	ergo_exec_running_wait
+github.com/cevr/ergo/runtime/v1/exec.ExecOpenPTY	exec.PTYViaAgreesWithGo	ergo_exec_pty_open
+github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYOpen	exec.OpenPTYAndResizePreservesBounds	ergo_exec_pty_open
+github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYReattach	exec.DetachAndReattachPTYPreservesSession	ergo_exec_fd_dup
+github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYSize	exec.OpenPTYAndResizePreservesBounds	ergo_exec_pty_size
+github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYResize	exec.OpenPTYAndResizePreservesBounds	ergo_exec_pty_resize
+github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYRead	exec.PTYEchoAndCloseRefusesFurtherOps	ergo_exec_fd_read
+github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYWrite	exec.PTYEchoAndCloseRefusesFurtherOps	ergo_exec_fd_write
+github.com/cevr/ergo/runtime/v1/exec.ExecHostPipeOpen	exec.PipeViaAgreesWithGo	ergo_exec_pipe_open
+github.com/cevr/ergo/runtime/v1/exec.ExecHostPipeReattach	exec.HostAndMemorySessionsRoundTripPipeAndPTY	ergo_exec_pipe_dup
+github.com/cevr/ergo/runtime/v1/exec.ExecHostPipeRead	exec.PipeCarriesBytesAsGo	ergo_exec_pipe_read
+github.com/cevr/ergo/runtime/v1/exec.ExecHostPipeWrite	exec.PipeCarriesBytesAsGo	ergo_exec_pipe_write
+github.com/cevr/ergo/runtime/v1/exec.ExecHostCloseFD	exec.PipeCarriesBytesAsGo	ergo_exec_fd_close
+github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYSpawn	exec.PTYStartAndSpawnViaAgreeWithGo	ergo_exec_pty_spawn
+github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningDetach	exec.DetachAndReattachPTYPreservesSession	ergo_exec_detached_into_detached
+github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrier	exec.MemoryInteractiveRunEchoesItsStdin	ergo_exec_detached_new
+github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierEmit	exec.MemoryInteractiveRunEchoesItsStdin	ergo_exec_alive
+github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierToken	exec.MemInteractiveDetachAgreesWithGo	ergo_exec_running_pid
+github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierDetach	exec.MemInteractiveDetachAgreesWithGo	ergo_exec_detached_buffered_stdout
+github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierIsDetached	exec.MemInteractiveDetachAgreesWithGo	ergo_exec_detached_take_stdin
+github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierComplete	exec.MemInteractiveDetachAgreesWithGo	ergo_exec_detached_close
+github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierState	exec.MemInteractiveDetachAgreesWithGo	ergo_exec_detached_info

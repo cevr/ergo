@@ -8064,6 +8064,56 @@
       "killers": [
         "modules/atlas/instabox:law:HeldStartsHoldNoBox"
       ]
+    },
+    {
+      "name": "atlas-env-proxied-relay-also-counts",
+      "origin": "ATLAS-ENV-PROXIED-MODEL-ROUTE",
+      "file": "modules/atlas/pool/endpoint.ergo",
+      "from": "\tcase option.Some as up:\n\t\tproxied.Answer(up.Value, r)\n",
+      "to": "\tcase option.Some as up:\n\t\tlet _ = e.placer.PlaceAndSend(PlaceRequest{Driver: e.driver, Model: adapter.ModelID(\"relay\"), NowMs: e.nowMs(), EstimatedCostPpm: DefaultCostPpm(), StartID: \"relay\"}) catch {\n\t\tcase credential.KeysFailed:\n\t\t\tPlaceHeld{RetryAtMs: 0, Reason: HoldHardQuotaLimit}\n\t\t}\n\t\tproxied.Answer(up.Value, r)\n",
+      "rule": "A Proxied hop forwards and counts nothing: every model request, through any route or chain of Proxied hops, is counted by exactly one pool, the one that admits it (docs/specs/atlas/environments.md section 7).",
+      "anchor": {
+        "tests": [
+          "modules/atlas/pool:law:EachRequestCountedByOnePool"
+        ]
+      },
+      "killers": [
+        "modules/atlas/pool:law:EachRequestCountedByOnePool"
+      ]
+    },
+    {
+      "name": "atlas-env-proxied-meta-box-keeps-default-base-url",
+      "origin": "ATLAS-ENV-PROXIED-MODEL-ROUTE",
+      "file": "modules/atlas/providers/proxied/proxied.ergo",
+      "from": "\t\toption.Some{BoxLaunch{Env: Map[string, string]{}.Put(v.Value, route.Endpoint), Secrets: []string{route.Secret}}}\n",
+      "to": "\t\toption.Some{BoxLaunch{Env: Map[string, string]{}.Put(v.Value, \"\"), Secrets: []string{route.Secret}}}\n",
+      "rule": "A Meta adapter's CLI started in a Box is given the home pool's endpoint as its model base URL and the route's Secret by name, so its requests reach the home pool (environments.md section 7).",
+      "anchor": {
+        "tests": [
+          "modules/atlas/providers/proxied:law:MetaInBoxIsGivenTheEndpoint"
+        ]
+      },
+      "killers": [
+        "modules/atlas/providers/proxied:law:MetaInBoxIsGivenTheEndpoint"
+      ]
+    },
+    {
+      "name": "atlas-env-proxied-stream-drops-calls",
+      "origin": "ATLAS-ENV-PROXIED-MODEL-ROUTE",
+      "file": "modules/atlas/providers/proxied/proxied.ergo",
+      "from": "\tfor i, c in t.Calls {\n\t\ttry put(llm.CallStart{Index: i, Id: c.Id, Name: c.Name})\n",
+      "to": "\tfor i, c in []llm.Call{} {\n\t\ttry put(llm.CallStart{Index: i, Id: c.Id, Name: c.Name})\n",
+      "rule": "A Proxied model's Stream gives every call of the forwarded turn as whole deltas: its turn is the fold of what it put (llm.Model's member laws over an in-memory endpoint).",
+      "anchor": {
+        "tests": [
+          "modules/atlas/providers/proxied:law:llm.Model.StreamReturnsItsFold under proxiedOverAnEndpoint",
+          "modules/atlas/providers/proxied:law:llm.Model.CallsAreWhole under proxiedOverAnEndpoint"
+        ]
+      },
+      "killers": [
+        "modules/atlas/providers/proxied:law:llm.Model.StreamReturnsItsFold under proxiedOverAnEndpoint",
+        "modules/atlas/providers/proxied:law:llm.Model.CallsAreWhole under proxiedOverAnEndpoint"
+      ]
     }
   ]
 }

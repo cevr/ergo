@@ -47,6 +47,14 @@ type TestOptions {
 	Reach     bool,
 	Help      bool,
 	HelpAll   bool,
+	// Schedule is --schedule's token: the one selected test runs once
+	// under the schedule it names (explore_cmd.ergo), "" for none.
+	Schedule string,
+	// Explore is --explore's search mode (explore_cmd.ergo: random), ""
+	// for a plain run; Schedules (--schedules) is how many schedules it
+	// runs at most, 0 for the mode's default.
+	Explore   string,
+	Schedules int,
 }
 
 // ParseTestOptions parses flags and positional targets after `ergo test`, rejecting retired backend flags.
@@ -76,6 +84,9 @@ func ParseTestOptions(args []string) TestOptions fails FlagError {
 		Reach:     false,
 		Help:      false,
 		HelpAll:   false,
+		Schedule:  "",
+		Explore:   "",
+		Schedules: 0,
 	}
 	let mut endFlags = false
 	let mut i = 0
@@ -154,7 +165,7 @@ func ParseTestOptions(args []string) TestOptions fails FlagError {
 			}
 			let valNames = []string{
 				"-k", "--filter", "--skip", "--std", "--law", "--skip-law", "--run",
-				"-j", "--jobs", "--seed", "--states", "--receipt",
+				"-j", "--jobs", "--seed", "--states", "--receipt", "--schedule", "--explore", "--schedules",
 			}
 			let valOpt = try consumeFlagValue(args, &i, arg, valNames)
 			match valOpt {
@@ -181,6 +192,13 @@ func ParseTestOptions(args []string) TestOptions fails FlagError {
 					opts.States = try parsePositiveFlagInt("test", name, val)
 				} else if name == "--receipt" {
 					opts.Receipt = val
+				} else if name == "--schedule" {
+					let _ = try exploreCmdParseToken(val)
+					opts.Schedule = val
+				} else if name == "--explore" {
+					opts.Explore = try exploreCmdMode(val)
+				} else if name == "--schedules" {
+					opts.Schedules = try parsePositiveFlagInt("test", name, val)
 				}
 				continue
 			case option.None:
@@ -536,6 +554,13 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 			SkipLaw: sel.ResolvedSkipLaw,
 		}
 		let want = declaredVerdictNames(obStore, targetTbl.PkgIndices[int(tid)], evalSel, pkgPats)
+		if opts.Explore != "" || opts.Schedule != "" {
+			if selectedTargetIDs.Len() != 1 {
+				emitTestError(opts.Json, 2, "ergo test: a schedule search runs one package, not \(selectedTargetIDs.Len())")
+				return 2
+			}
+			return exploreCmdSearch(opts, source, pkgPath, loaded, stdDir, want)
+		}
 		if opts.Emitted {
 			let emittedOutcome = testCmdEmittedPackage(opts, label, tKey, pkgPath, source, imageCacheRoot, loaded, stdDir, want, effSeed, checkRep.Revision, receiptPath) catch {
 			case testCmdEmitError as e:
@@ -567,7 +592,8 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 				outcomes = outcomes.Append(refusedOutcome(label, tKey, u))
 				continue
 			}
-			let ran = backend.Direct.Test(loaded, pkgPath, nativeExterns(stdDir), secondTierFilter(names), laws.NativeRunner) catch {
+			let (nativeProg, nativeRoot) = nativeTestProgram(loaded, pkgPath, driver.PackageDir(pkgStore, targetTbl.PkgIndices[int(tid)]), stdDir)
+			let ran = backend.Direct.Test(nativeProg, nativeRoot, nativeExterns(stdDir), secondTierFilter(names), laws.NativeRunner) catch {
 			case backend.Refused as r:
 				outcomes = outcomes.Append(secondTierRefusedOutcome(label, tKey, u, r.Why))
 				continue

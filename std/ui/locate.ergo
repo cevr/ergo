@@ -834,6 +834,18 @@ func roleText(r Role) string {
 	}
 }
 
+// RoleNamesAreWaiAria (UG2): each role's RoleName is its WAI-ARIA name,
+// as a host's accessibility tree spells it.
+law RoleNamesAreWaiAria() {
+	let roles = []Role{Button, Checkbox, Switch, TextBox, Static, Group, Region, Image, List, Status, Generic, Tab, TabList, TabPanel, Dialog, Menu, MenuItem, Tree, TreeItem, Heading, Alert, Link, Table, TableRow, TableCell, RadioGroup, Radio, ListBox, ListOption, Slider, SpinButton, SearchBox, MenuItemCheckbox, ComboBox, Grid, GridCell, ColumnHeader, RowHeader, Navigation, ListItem, Separator, Tooltip}
+	let names = []string{"button", "checkbox", "switch", "textbox", "static", "group", "region", "image", "list", "status", "generic", "tab", "tablist", "tabpanel", "dialog", "menu", "menuitem", "tree", "treeitem", "heading", "alert", "link", "table", "row", "cell", "radiogroup", "radio", "listbox", "option", "slider", "spinbutton", "searchbox", "menuitemcheckbox", "combobox", "grid", "gridcell", "columnheader", "rowheader", "navigation", "listitem", "separator", "tooltip"}
+	let mut ok = roles.Len() == names.Len()
+	for i, r in roles {
+		ok = ok && RoleName(r) == names[i]
+	}
+	ok
+}
+
 func matcherText(is Matcher) string {
 	match is {
 	case ToExist:
