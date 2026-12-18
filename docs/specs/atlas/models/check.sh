@@ -7,7 +7,7 @@ LOGDIR="${HARNESS_MODEL_LOG_DIR:-/tmp/atlas-model-logs}"
 mkdir -p "$LOGDIR"
 export ERGO_FALLBACK=off
 
-for m in turn session limit request rotation wake boardhost bounds direct pool kernel tui restart cutover; do
+for m in turn session limit request rotation wake boardhost bounds direct pool kernel tui restart cutover environment; do
   log="$LOGDIR/$m.check.log"
   if ! "$ERGO" test "$ROOT/$m" >"$log" 2>&1; then
     echo "FAIL $m (see $log)"

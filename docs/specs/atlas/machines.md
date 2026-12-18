@@ -1,8 +1,8 @@
 # Atlas — Checked State Machines and Laws
 
-Every stateful subsystem in `atlas` is specified as an exhaustive finite-state Ergo machine under [models/](models/) (`M1`–`M14`), checked via [models/check.sh](models/check.sh) with `ERGO_FALLBACK=off` (`ergo test`). Every new model (`M9`–`M14`) had all safety invariants verified RED first before implementing the passing design, alongside explicit `Mutant` machines proving each `Breaks` fault is reachable and caught.
+Every stateful subsystem in `atlas` is specified as an exhaustive finite-state Ergo machine under [models/](models/) (`M1`–`M15`), checked via [models/check.sh](models/check.sh) with `ERGO_FALLBACK=off` (`ergo test`). Every new model (`M9`–`M15`) had all safety invariants verified RED first before implementing the passing design, alongside explicit `Mutant` machines proving each `Breaks` fault is reachable and caught.
 
-**Verified totals across all 14 checked models (`ERGO_FALLBACK=off`, exit 0):** **203** passing laws, witnesses, and mutants (**109** across baseline `M1`–`M8`, **94** across new `M9`–`M14`).
+**Verified totals across all 15 checked models (`ERGO_FALLBACK=off`, exit 0):** **227** passing laws, witnesses, and mutants (**109** across baseline `M1`–`M8`, **118** across new `M9`–`M15`), as `check.sh` measured them on 2026-12-18: `pool` now runs 23 (its `MeasuringSlot` machine in [measure.ergo](models/pool/measure.ergo) included) and `kernel` 22, more than their rows below count.
 
 ## Summary Index
 
@@ -22,6 +22,7 @@ Every stateful subsystem in `atlas` is specified as an exhaustive finite-state E
 | **M12** | [tui](models/tui/tui.ergo) | `1792` / `21504` / `7` | **13** (4 / 5 / 4) | Every focusable element (session/subagent/tool/path/question/link/tab) has click target matching keyboard activation, drag-select suppresses click, disabled ignores both |
 | **M13** | [restart](models/restart/restart.ergo) | `76` / `760` / `11` | **14** (5 / 3 / 6) | **Recursively zero-spin subagent tree** (`Root -> Child -> Grandchild`), child waits for descendants, zero silent drops across server restart, zero duplicate wakes across restart, volatile calls settle honestly once `lost` |
 | **M14** | [cutover](models/cutover/cutover.ergo) | `30` / `300` / `8` | **14** (5 / 4 / 5) | **Single-owner invariant** across FD/lease transfer, zero silent drops, safe rollback before commit fence, no split-brain after commit fence, at most one wake across live server handover |
+| **M15** | [environment](models/environment/environment.ergo) | `4430` / `66450` / `14` | **18** (6 / 5 / 7) | A call answered only by the attached environment, a child without its own acts in its parent's, released exactly once at the last holder's end or detach and never under a call in flight, re-attached after restart from stored data or refused (never silently Local), every call settles once and a detach fails a pending call ([environments.md](environments.md)) |
 
 ---
 
@@ -38,7 +39,7 @@ Every stateful subsystem in `atlas` is specified as an exhaustive finite-state E
 
 ---
 
-## New Round-2 Subsystems (`M9`–`M14`)
+## New Round-2 Subsystems (`M9`–`M15`)
 
 ### M9 — Two Paths (`Meta` vs `Direct`) & Direct Loop ([direct.ergo](models/direct/direct.ergo))
 - **`always` laws:** `NoDirectAgyUnlessSupported`, `NoRetryAfterFirstDelta`, `NoWriteToolWithoutApproval`, `NeverEmulateMissingCapability`, `OneThreadInvariant`.
@@ -71,11 +72,18 @@ Every stateful subsystem in `atlas` is specified as an exhaustive finite-state E
 - **`sometimes` witnesses:** `CleanCutoverCompleted`, `SafeRollbackRestoredOld`, `PostCommitCrashRecoveredNew`, `EventSettledAcrossCutoverOnce`.
 - **Mutants:** `DualOwnerTransfer`, `BadRollbackDrop`, `PostCommitSplitBrain`, `PrematureOldExit`, `DoubleWakeCutover`.
 
+### M15 — Environment Life: Attach, Inherit, Detach, End with the Actor ([environment.ergo](models/environment/environment.ergo))
+- **States:** two actors (parent, child), each `Idle`, `Live`, `Ended` or `Refused`, with its stored environment (`Rec`), its live handle (`Att`), a re-attach owed after a restart, one call in flight and its counts; environments `Box1` (the parent's, which may be lost), `Box2` (a child's own), `Local` (only a broken design reaches it); one daemon restart.
+- **Edges:** `StartParent`, `StartChildInherit`, `StartChildOwn`, `CallP`/`CallC`, `AnswerP`/`AnswerC`, `DetachP`/`DetachC`, `EndP`/`EndC`, `LoseBox1`, `Restart`, `ReattachP`/`ReattachC`.
+- **`always` laws:** `AnsweredOnlyByAttached`, `ChildActsInParents`, `ReleasedExactlyOnce`, `NeverReleasedUnderCall`, `HandleMatchesData`, `CallsSettleOnce`.
+- **`sometimes` witnesses:** `ChildSharedParentsEnvironment`, `ReattachedAfterRestart`, `RefusedWhenBoxGone`, `DetachFailedPendingCall`, `ReleasedOnceAfterBothEnd`.
+- **Mutants:** `LocalFallback`, `ChildStartsLocal`, `ReleaseOnEveryLeave`, `LeakOnEnd`, `ReleaseBeforeSettle`, `SilentLocalOnRestart`, `DetachDropsPending`.
+
 ---
 
 ## Remaining Integration Seams Verified in Code Units
 
-State machines `M1`–`M14` model protocol/concurrency safety exhaustively over finite domains. The following lower-level or wire-level behaviors are verified via dedicated integration/contract tests in their respective implementation units ([units.md](units.md)):
+State machines `M1`–`M15` model protocol/concurrency safety exhaustively over finite domains. The following lower-level or wire-level behaviors are verified via dedicated integration/contract tests in their respective implementation units ([units.md](units.md)):
 1. **`SCM_RIGHTS` FD & PTY transfer across OS sockets** (`P1`, `P2`, `atlas-serve-core`): verified by real OS process-pair handover tests over `UnixNetwork`.
 2. **Tailnet peer forwarding & `T3-Mode-Limit` intersection** (`atlas-multi-host`, D61–D65): non-transitive links, `linkOrigin` fencing, idempotency hashing.
 3. **Shared `codex app-server` thread multiplexing & Codex timeout recycling** (`atlas-meta-codex`, D47): single `initialize`, request deadline retirement.
