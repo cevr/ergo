@@ -1,0 +1,1 @@
+d=$(mktemp -d /tmp/opencode/atlas-layout.XXXXXX) && { timeout 1500s go test -count=1 -timeout 20m -run '^TestRepoLayoutIsClean$' ./scripts/examples > "$d/log" 2>&1; rc=$?; grep -a -E 'modules/atlas|layout error|^(ok|FAIL|---)' "$d/log" | tail -n 12 | cut -c1-240; rm -rf "$d"; [ $rc -eq 0 ]; }
