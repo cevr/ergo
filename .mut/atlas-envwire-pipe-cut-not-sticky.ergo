@@ -1,0 +1,218 @@
+// The stream a Client speaks over. A Wire carries lines: Send writes one
+// request frame, Receive gives the next answer frame. Two providers: a
+// Pipe, in this process, whose far side is a serving function (Serve over
+// a provider, as atlas-env serves its stdio), and a Process, the standard
+// input and output of an atlas-env started through exec.Sessions (Run).
+// A cut stream fails Lost, and stays cut: every later Send and Receive
+// fails Lost, so a Client settles every call it has in flight and none
+// waits.
+import exec
+import option
+import queue
+import sync
+import task
+
+// Lost is the end of a stream: its far side is gone or the stream was cut.
+type Lost { Reason string }
+
+// Wire is one stream of frames to a far side. Receive is called by one
+// caller at a time (a Client reads under its lock); Send may run beside it.
+// Client's law EnvwireCutAtEveryFrameIsFailed holds a Wire's frames over a
+// Pipe, and the member laws of fs.Files, fs.Writes and exec.Runner run over
+// it under the contexts of client.ergo.
+type Wire {
+	Send(line string) fails Lost,
+	Receive() string fails Lost,
+
+	// LostStaysLost: once a Send or a Receive fails Lost, the stream stays
+	// cut: every later Send and Receive fails Lost too, so no frame reaches
+	// a caller from a stream it has seen cut (the Pipes of wireCutAtARequest
+	// and wireCutAtAnAnswer).
+	law LostStaysLost(lines []string) {
+		let mut cut = false
+		for line in lines {
+			let mut sendLost = false
+			Send(line) catch {
+			case Lost:
+				sendLost = true
+			}
+			if cut && !sendLost {
+				return false
+			}
+			cut = cut || sendLost
+			let mut receiveLost = false
+			let _ = Receive() catch {
+			case Lost:
+				receiveLost = true
+				""
+			}
+			if cut && !receiveLost {
+				return false
+			}
+			cut = cut || receiveLost
+		}
+		true
+	},
+}
+
+// Pipe is a stream in this process. Its far side is serve, called on each
+// request when a Receive needs its answer, in the order the requests were
+// sent, as atlas-env answers its input. Frames, each request and each
+// answer, are numbered from 0 as they are carried; from frame cutAt on
+// (never when cutAt is negative) the pipe is cut: that frame and every
+// later one is lost. A request carried before the cut still reaches the far
+// side, which does it; only its answer is lost.
+type Pipe {
+	serve  func(string) string,
+	toFar  sync.Ref[[]string],
+	frames sync.Ref[int],
+	cutAt  int,
+} implements Wire
+
+// NewPipe is a pipe to serve that is never cut.
+func NewPipe(serve own func(string) string) Pipe { CutPipe(serve, -1) }
+
+// CutPipe is a pipe to serve cut at frame cutAt.
+func CutPipe(serve own func(string) string, cutAt int) Pipe {
+	Pipe{serve: serve, toFar: sync.NewRef([]string{}), frames: sync.NewRef(0), cutAt: cutAt}
+}
+
+// wireEcho answers each request with the request itself.
+func wireEcho(line string) string { line }
+
+// wireCutAtARequest runs Wire's laws on a Pipe that loses the second
+// request (frame 2) and every frame after it.
+let wireCutAtARequest = context { Wire: CutPipe(wireEcho, 2) }
+
+// wireCutAtAnAnswer runs them on a Pipe that loses the second answer
+// (frame 3): the far side did the request, and its answer is lost.
+let wireCutAtAnAnswer = context { Wire: CutPipe(wireEcho, 3) }
+
+// Frames is the number of frames p has carried or lost so far.
+func Frames(p Pipe) int { p.frames.Get() }
+
+// wireCarry numbers the next frame and tells whether it is carried.
+func wireCarry(p Pipe) bool {
+	let n = p.frames.Modify(func(v int) (int, int) { (v, v + 1) })
+	p.cutAt < 0 || n != p.cutAt
+}
+
+// Send carries line to the far side, or fails Lost from the cut on.
+func Send(p Pipe, line string) fails Lost {
+	if !p.wireCarry() {
+		return Lost{Reason: "the pipe was cut"}
+	}
+	p.toFar.Update(func(ls []string) []string { ls.Append(line) })
+}
+
+// Receive is the far side's answer to the first request it has not
+// answered: the far side does the request, and its answer is carried, or
+// lost from the cut on. Once the pipe is cut, the requests it carried are
+// still done by the far side, and Receive fails Lost; with no request in
+// flight it fails Lost too, as a stream with nothing to answer ends.
+func Receive(p Pipe) string fails Lost {
+	let next = p.toFar.Modify(func(ls []string) (option.Option[string], []string) {
+		if ls.Len() == 0 {
+			return (option.None, ls)
+		}
+		(option.Some[string]{Value: ls[0]}, ls.Slice(1, ls.Len()))
+	})
+	match next {
+	case option.Some[string] as line:
+		let answer = p.serve(line.Value)
+		if !p.wireCarry() {
+			// The far side did the rest of what it was sent.
+			for rest in p.toFar.Modify(func(ls []string) ([]string, []string) { (ls, []string{}) }) {
+				let _ = p.serve(rest)
+			}
+			return Lost{Reason: "the pipe was cut"}
+		}
+		answer
+	case option.None:
+		Lost{Reason: "no request is in flight"}
+	}
+}
+
+// Process is the home end of an atlas-env process: the lines queued for its
+// standard input (writes) and the lines read from its standard output
+// (lines). Run starts the process and pumps both; the end of its output
+// ends lines, so a Receive after it fails Lost.
+type Process {
+	command exec.Command,
+	writes  queue.Queue[string],
+	lines   queue.Queue[string],
+} implements Wire
+
+// ProcessOf is the stream to the program c, which Run starts.
+func ProcessOf(c exec.Command) Process {
+	Process{command: c, writes: queue.New[string](4096), lines: queue.New[string](4096)}
+}
+
+// Send queues line for the process's standard input.
+func Send(p Process, line string) fails Lost {
+	p.writes.Push(line + "\n") catch {
+	case queue.Closed:
+		return Lost{Reason: "the process's input is closed"}
+	}
+}
+
+// Receive is the next line of the process's standard output.
+func Receive(p Process) string fails Lost {
+	p.lines.Pop() catch {
+	case queue.Closed:
+		return Lost{Reason: "the process's output ended"}
+	}
+}
+
+// Close ends p: its input ends, so atlas-env ends, and every Receive
+// after it fails Lost.
+func Close(p Process) {
+	p.writes.End()
+	p.lines.End()
+}
+
+// Run is the process's life: it starts p's command through sessions with
+// a writable standard input (exec.Sessions.StartInteractive), its standard
+// error left to this process's, pumps the queued lines to its input and its
+// output's lines to p beside each other, so a Receive waiting never stalls
+// a Send, and waits for its end. The end of its output, or a start that
+// failed, ends p: every call in flight settles Lost. A binary runs it in a
+// task of its own beside the Client over p.
+func Run(p Process, sessions exec.Sessions) fails Lost {
+	let run = sessions.StartInteractive(p.command, exec.Streams{Stdout: exec.ToCaller, Stderr: exec.Inherit}) catch {
+	case exec.NotFound as e:
+		p.Close()
+		return Lost{Reason: "not found: " + e.Name}
+	case exec.Denied as e:
+		p.Close()
+		return Lost{Reason: "denied: " + e.Name}
+	case exec.Failed as e:
+		p.Close()
+		return Lost{Reason: e.Reason}
+	}
+	let writer = task.Go() { p.wireWrite(run) }
+	for line in run.Lines() {
+		if !line.Stderr {
+			p.lines.Push(line.Text) catch {
+			case queue.Closed:
+			}
+		}
+	}
+	p.Close()
+	writer.Wait()
+	let _ = run.Wait()
+}
+
+// wireWrite drains p's queued input to run, and closes run's input when
+// p ends.
+func wireWrite(p Process, run exec.Running) {
+	for text in p.writes.Values() {
+		run.WriteStdin(text) catch {
+		case exec.Failed:
+			break
+		}
+	}
+	run.CloseStdin() catch {
+	case exec.Failed:
+	}
+}
