@@ -816,7 +816,7 @@ law RefFieldVerifies(seed int) {
 	let inner = recordOf(&t, "In", []int{TInt, TBool})
 	let pool = []int{TInt, TBool, TString, Int(&t, 1, true), Float(&t, 8), inner, RefOf(&t, TInt), RefOf(&t, inner)}
 	let mut s = lcg(seed)
-	let n = 2 + s % 4
+	let n = 2 + s%4
 	let mut fs = []int{}
 	for _ in 0..n {
 		s = lcg(s)
