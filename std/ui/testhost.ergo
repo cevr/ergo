@@ -2104,3 +2104,44 @@ func testhostSettleLeavesSleepingFetch(m time.Manual) bool needs time.Scheduler 
 	a.Stop()
 	ok
 }
+
+// ClickNowhereClearsTheFocus (UG3): with the keyboard's focus on a
+// Pressable, a click where no node is leaves the focus on no node: the
+// window's background click takes the focus off every node, as its
+// pointer off every node.
+law ClickNowhereClearsTheFocus() {
+	let m = time.NewManual(0)
+	with context { time.Scheduler: m } {
+		let view = func(f mut Frame[int], s int) {
+			Column(f, Plain()) {
+				Text(f, "at \(s)")
+				Pressable(f, "a", 1) {
+					Text(f, "a")
+				}
+			}
+		}
+		let a = actor.StartMachine(machines.Machine[int, int, int]{Initial: 0, Step: semStep, After: semTimer, Work: semWork, Exit: func(s int) option.Option[func()] { option.None }}, 1, func(o int) {})
+		let mut h = NewTestHost(a, view, m, 4) catch {
+		case BadPatch:
+			return false
+		}
+		let id = match Find(&h, "a") {
+		case option.Some[Id[int]] as x:
+			x.Value
+		case option.None:
+			return false
+		}
+		Tap(&h, id) catch {
+		case _:
+			return false
+		}
+		if FocusOf(&h) != (option.Some{Value: id}) {
+			return false
+		}
+		ClickNowhere(&h) catch {
+		case _:
+			return false
+		}
+		FocusOf(&h) == option.None
+	}
+}
