@@ -188,6 +188,18 @@ func QueryEscape(s string) string { escape(s, queryMode) }
 // PathEscape is s escaped for one path segment, as Go's url.PathEscape.
 func PathEscape(s string) string { escape(s, segmentMode) }
 
+// PathEscapeWritesSegmentBytes: PathEscape writes each byte outside the
+// segment's plain set as %XX, a space as %20 (not the query form's '+'),
+// and Unescape reads it back to s.
+law PathEscapeWritesSegmentBytes(s string) {
+	let e = PathEscape(s)
+	let mut plain = true
+	for i in 0..e.Len() {
+		plain = plain && (e[i] == '%' || !shouldEscape(e[i], segmentMode))
+	}
+	PathEscape("a b/c") == "a%20b%2Fc" && QueryEscape("a b") == "a+b" && Unescape(e) == s && plain
+}
+
 // Escape is s with every byte outside RFC 3986's unreserved set (letters,
 // digits, '-', '.', '_', '~') as %XX in upper case, a space as %20: the
 // form JavaScript's encodeURIComponent gives, less its unescaped
@@ -267,6 +279,22 @@ func Parse(s string) URL fails Malformed {
 		return Malformed{URL: s, Reason: b.Reason}
 	}
 	URL{..u, Fragment: f, RawFragment: if escape(f, fragmentMode) == raw { "" } else { raw }}
+}
+
+// ParseKeepsRawPath: a path written in any escaping other than Go's default
+// keeps its text in RawPath, Path is its decoded form, and Text writes the
+// written text back.
+law ParseKeepsRawPath(s string) {
+	let raw = "/a%2fb/" + Escape(s)
+	let u = Parse(raw) catch {
+	case Malformed:
+		return false
+	}
+	let plain = Parse("/a/b") catch {
+	case Malformed:
+		return false
+	}
+	u.Path == "/a/b/"+s && u.RawPath == raw && EscapedPath(u) == raw && Text(u) == raw && plain.RawPath == "" && Text(plain) == "/a/b"
 }
 
 // noURL is the URL with every part empty.
@@ -433,6 +461,38 @@ func parseHost(scheme string, host string) string fails bad {
 		}
 	}
 	try unescape(host, hostMode)
+}
+
+// HostPortAndLiteralRules: a bracketed IPv4 address is refused (brackets
+// hold only an IPv6 literal), an http or https host keeps its first colon
+// as the port's so two colons are refused, and another scheme keeps its
+// last colon as the port's.
+law HostPortAndLiteralRules(s string) {
+	let mut refused = 0
+	let _ = Parse("http://a:1:2/" + PathEscape(s)) catch {
+	case Malformed:
+		refused = refused + 1
+		noURL
+	}
+	let _ = Parse("https://a:1:2/" + PathEscape(s)) catch {
+	case Malformed:
+		refused = refused + 1
+		noURL
+	}
+	let _ = Parse("http://[1.2.3.4]/" + PathEscape(s)) catch {
+	case Malformed:
+		refused = refused + 1
+		noURL
+	}
+	let other = Parse("x://a:1:2/" + PathEscape(s)) catch {
+	case Malformed:
+		return false
+	}
+	let mapped = Parse("http://[::ffff:1.2.3.4]/" + PathEscape(s)) catch {
+	case Malformed:
+		return false
+	}
+	refused == 3 && other.Host == "a:1:2" && Port(other) == "2" && mapped.Host == "[::ffff:1.2.3.4]"
 }
 
 // addrText is the text of Go's netip parse error for addr, behind url's
@@ -1149,6 +1209,42 @@ func Resolve(base URL, ref URL) URL {
 	withPath(URL{..next, Host: base.Host, User: base.User}, resolvePath(EscapedPath(base), EscapedPath(ref)))
 }
 
+// ResolveRemovesDotSegments: a resolved path drops each "." segment and
+// lets ".." climb, with a trailing slash kept when the reference ends in
+// one of them, as RFC 3986 5.2.4 says.
+law ResolveRemovesDotSegments(s string) {
+	let base = Parse("http://h/a/b/c") catch {
+	case Malformed:
+		return false
+	}
+	let dot = Parse("/a/./b/../c") catch {
+	case Malformed:
+		return false
+	}
+	let rel = Parse("./g") catch {
+	case Malformed:
+		return false
+	}
+	let bare = Parse(".") catch {
+	case Malformed:
+		return false
+	}
+	let up = Parse("..") catch {
+	case Malformed:
+		return false
+	}
+	let raw = Parse("/a/./b/x" + PathEscape(s)) catch {
+	case Malformed:
+		return false
+	}
+	let got = Resolve(base, raw)
+		Text(Resolve(base, dot)) == "http://h/a/c" &&
+		Text(Resolve(base, rel)) == "http://h/a/b/g" &&
+		Text(Resolve(base, bare)) == "http://h/a/b/" &&
+		Text(Resolve(base, up)) == "http://h/a/" &&
+		got.Path == "/a/b/x"+s
+}
+
 // Pair is one name and value of a query, both unescaped.
 type Pair { Name string, Value string }
 
@@ -1185,6 +1281,14 @@ func ParseQuery(raw string) []Pair {
 		}
 	}
 	out
+}
+
+// ParseQueryDropsSemicolonPairs: a query pair whose text holds a raw ';'
+// is dropped, as Go drops it, while its neighbours and an escaped ';' stay.
+law ParseQueryDropsSemicolonPairs(s string) {
+		ParseQuery("a=1&k="+QueryEscape(s)+"&b=2") == []Pair{Pair{Name: "a", Value: "1"}, Pair{Name: "k", Value: s}, Pair{Name: "b", Value: "2"}} &&
+		ParseQuery("a=1;b=2&c=3") == []Pair{Pair{Name: "c", Value: "3"}} &&
+		ParseQuery("a=1&b=2;c=3") == []Pair{Pair{Name: "a", Value: "1"}}
 }
 
 // EncodeQuery is pairs as a raw query, in their order: name=value joined
