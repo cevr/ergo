@@ -665,6 +665,94 @@ func callLive[A wire](c ChildRunner, eff Limits, tag string, payload string) A f
 	}
 }
 
+// childCallReq and childCallAns are the wire types Call's laws call with;
+// the worker never answers them, because it is held past the limit.
+type childCallReq { Arg string }
+
+type childCallAns { Out string }
+
+// childCallOutcome is how a Call under a time limit ended: Kind is the
+// failure's tag ("OverTime", "Crashed", ...) or "returned", and Limit is
+// the OverTime failure's limit.
+type childCallOutcome { Kind string, Limit duration }
+
+// childCaller is the contract of a child RPC call provider: childCallTimeout
+// runs Call on a child that stays silent until its time limit.
+type childCaller {
+	childCallTimeout(limit duration) childCallOutcome,
+
+	// CallTimeLimitReturnsOverTime: a Call whose child is silent past the
+	// time limit fails OverTime carrying that limit, never Crashed: the
+	// child was stopped cleanly, not crashed.
+	law CallTimeLimitReturnsOverTime(ms int) {
+		let limit = time.Times(1ms, 1+((ms%20)+20)%20)
+		let out = childCallTimeout(limit)
+		out.Kind == "OverTime" && out.Limit == limit
+	},
+}
+
+extern go github.com/cevr/ergo/runtime/v1.Sleep func childHostSleep(d duration)
+
+extern go github.com/cevr/ergo/runtime/v1.HostAlarms func childHostAlarms() time.AlarmClock
+
+// childHostScheduler is the host's own Scheduler for a law case: time's live
+// scheduler requires Ambient, which a law cannot hold, but Call's time limit
+// runs on the host's real clock as a test's sleep does.
+type childHostScheduler {} implements time.Scheduler
+
+func Sleep(_ childHostScheduler, d duration) { childHostSleep(d) }
+
+func Alarms(_ childHostScheduler) time.AlarmClock { childHostAlarms() }
+
+type childCallerHost { child ChildRunner } implements childCaller
+
+func childCallerTest() childCallerHost needs os.TestAmbient {
+	childCallerHost{child: NewTestChild(childHangSpec())}
+}
+
+let childCallerOnTest = context needs os.TestAmbient {
+	childCaller: childCallerTest(),
+}
+
+func childCallTimeout(p childCallerHost, limit duration) childCallOutcome {
+	let box = queue.New[childCallOutcome](1)
+	let call = task.Go() {
+		with context { time.Scheduler: childHostScheduler } {
+			let out = childCallHang(p.child, limit)
+			box.Push(out) catch {
+			case queue.Closed:
+			}
+		}
+	}
+	let out = box.Pop() catch {
+	case queue.Closed:
+		childCallOutcome{Kind: "closed", Limit: 0s}
+	}
+	call.Wait()
+	out
+}
+
+func childCallHang(c ChildRunner, limit duration) childCallOutcome needs time.Scheduler {
+	let l = Limits{..Unlimited, Time: limit}
+	let _ = Call[childCallReq, childCallAns](c, "hang", childCallReq{Arg: ""}, l) catch {
+	case OverTime as o:
+		return childCallOutcome{Kind: "OverTime", Limit: o.Limit}
+	case Crashed:
+		return childCallOutcome{Kind: "Crashed", Limit: 0s}
+	case rpc.Failed:
+		return childCallOutcome{Kind: "Failed", Limit: 0s}
+	case rpc.Transport:
+		return childCallOutcome{Kind: "Transport", Limit: 0s}
+	case OverSteps:
+		return childCallOutcome{Kind: "OverSteps", Limit: 0s}
+	}
+	childCallOutcome{Kind: "returned", Limit: 0s}
+}
+
+func childHangSpec() Spec {
+	Spec{..NewSpec("sleep"), Args: []string{"30"}, Env: Map[string, string]{"PATH": "/usr/bin:/bin"}}
+}
+
 func runExecCall[A wire](spec Spec, runner exec.Runner, eff Limits, tag string, payload string) A fails rpc.Failed | rpc.Transport | Exit needs wired[A] {
 	let cmd = buildExecCommand(spec, runner, eff, payload+"\n")
 	let run = runner.Start(cmd, exec.Streams{Stdout: exec.ToCaller, Stderr: exec.ToCaller}) catch {
