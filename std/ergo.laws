@@ -320,10 +320,10 @@ law slices.FilterFuses validated by eval with runtime/v1@ce166e07ba4d h1:ozr6bO8
 law slices.FilterThenTransform validated by eval with go1.27.4,runtime/v1@ce166e07ba4d h1:tk8Gh1A1FyxoLKWx4kfe1O81cU6hEoSARCjJeYpjHXU=
 law slices.TransformFuses validated by eval with go1.27.4 h1:l1FjfyRsPWdYwmRybkJrAoqY8QSBeugC+Wf/HKAoYis=
 law slices.TransformThenFilter validated by eval with go1.27.4,runtime/v1@ce166e07ba4d h1:E78Gpq5kB/INz0dyvUR0+xc16+4bfa1LwmwDAb7yrYI=
-law strconv.AtoiInvertsItoa validated by eval with go1.27.4,runtime/v1@8e05d3b676fe h1:Fy95RLjLZxOETy7dyThMlbZv4//yl7aYVQBHwhXjiSI=
-law strconv.ParseBoolInvertsFormat validated by eval with go1.27.4 h1:hac2sh+CbL4vwkcP5Ub29TnA8cxT72KSjAl4LKq8Ntg=
-law strconv.ParseIntInvertsFormat validated by eval with go1.27.4,runtime/v1@188ed78af01c h1:bZwO2ILLhSY+VrbS5DfcdKv4/lEB9H376B62JaA17sc=
-law strconv.UnquoteInvertsQuote validated by eval with go1.27.4,runtime/v1@cd272df57c7d h1:kTU3FC5gCPoLTniAO5qJEOl8KpDvPRdFXTKmGWZ+dds=
+law strconv.AtoiInvertsItoa validated by eval with runtime/v1@c3e38d41dc2d h1:Ut4TJntaVWebcbarWhg0zMTKp8n0X87SedJpcTGb55s=
+law strconv.ParseBoolInvertsFormat validated by eval h1:lANy42YCn6e2zAt08T4JGn6CqHoEFKZkFZoY1dYIO3c=
+law strconv.ParseIntInvertsFormat validated by eval with runtime/v1@14647cb45c0a h1:sAUGGbRHQN+CLRqzJy7vb8TG5U70Olb/25B8/tHvYYA=
+law strconv.UnquoteInvertsQuote validated by eval with go1.27.4,runtime/v1@e35d0ea26e16 h1:KzLWJqQrgV79IDsRMBbb/nkGckmhK099Vh+jokczmis=
 law strings.ToLowerIsIdempotent validated by eval with go1.27.4 h1:SwNS0TqA+rVM04K+mQ6TpySFyuuTrTppM92cQ0RAFwQ=
 law strings.TrimSpaceIsIdempotent validated by eval with go1.27.4 h1:3n3tqIqPhea6/6dpeSVkNsL7lTZhKw/NOOgp6Hiisjs=
 law time.DurationTextRoundTrips validated by eval with runtime/v1@3cc075a8d642 h1:QsPFeDPMXEt4JC7DgcvWcnmgQ/KGtei0jZWk+TcMJ4A=
