@@ -7,9 +7,9 @@
       "file": "examples/cborpack/cbor/cbor.ergo",
       "from": "\tif n < 24 {\n\t\tt.raw(byteText(major*32 + int(n)))",
       "to": "\tif n <= 24 {\n\t\tt.raw(byteText(major*32 + int(n)))",
-      "rule": "HeadsAtTheirEdges: an argument of 24 takes the one-byte form 0x18 24; no case of the program writes one.",
+      "rule": "HeadsAtTheirEdges: an argument of 24 takes the one-byte form 0x18 24; no case of the program writes one, and the law EncodeMajorTypesAndCanonicalHeads draws 24 once in 232 draws of its bucket.",
       "anchor": {"tests": ["examples:cborpack"]},
-      "killers": ["examples:cborpack"]
+      "killers": ["examples/cborpack/cbor:HeadsAtTheirEdges"]
     },
     {
       "name": "npj-negative-off-by-one",
@@ -17,9 +17,9 @@
       "file": "examples/cborpack/cbor/cbor.ergo",
       "from": "\t\tt.head(1, uint64(-1-n))",
       "to": "\t\tt.head(1, uint64(-n))",
-      "rule": "NegativesAndOtherItems: a negative n is major type 1 with argument -1-n; the program's sample has no negative.",
+      "rule": "EncodeMajorTypesAndCanonicalHeads: a negative n is major type 1 with argument -1-n (its head byte for -1-pos is 0x20 + pos when pos < 24); the program's sample has no negative.",
       "anchor": {"tests": ["examples:cborpack"]},
-      "killers": ["examples:cborpack"]
+      "killers": ["examples/cborpack/cbor:law:EncodeMajorTypesAndCanonicalHeads"]
     },
     {
       "name": "cborpack-float-head-drop-raw",

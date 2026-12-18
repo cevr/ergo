@@ -371,7 +371,7 @@ static __attribute__((noreturn, cold)) void slice_bounds(int64_t i, int64_t j, i
     }
     msg[k++] = '\n';
     msg[k] = 0;
-    slice_defect(msg);
+    ergo_exit_defect((const uint8_t *)msg, (int64_t)k);
 }
 
 static void *slice_block(int64_t cap, const ErgoTypeDesc *elem) {

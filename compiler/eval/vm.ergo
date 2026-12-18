@@ -1137,6 +1137,15 @@ func execOneInsn(prog mut Program, vm mut VM, fIdx int, insn Insn) {
 		setVMFault(vm, CtlDefect, text, insn.File, insn.Node)
 		return
 	}
+	if op == OpIntoCell {
+		let v = popVMVal(vm)
+		if v.Tag == TagRef || v.Tag == TagOperation {
+			pushVMVal(vm, v)
+			return
+		}
+		pushVMVal(vm, Val{Tag: TagRef, Type: v.Type, Aux: allocVMCell(vm, v), Data: uint64(0)})
+		return
+	}
 	if op == OpCheckEq {
 		let rhs = popVMVal(vm)
 		let lhs = popVMVal(vm)
@@ -1659,6 +1668,10 @@ func execDynamicMethodCall(prog mut Program, vm mut VM, recv Val, methodName str
 
 func execNativeCall(prog mut Program, vm mut VM, id uint32, targs []uint32, args []Val, file uint32, node uint32) {
 	vm.BuiltinsHit = vm.BuiltinsHit + uint64(1)
+	if id == NatWireEncode || id == NatWireDecode {
+		wireExec(prog, vm, id, targs, args, file, node)
+		return
+	}
 	if (id >= NatCbOptionMap && id <= NatCbStrTrimFunc) || id == NatCbCsvScan {
 		execCallbackNative(prog, vm, id, targs, args, file, node)
 		return

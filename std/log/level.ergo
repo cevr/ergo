@@ -22,6 +22,15 @@ func Rank(l Level) int {
 	}
 }
 
+func levelIndex(n int) int { ((n % 4) + 4) % 4 }
+
+// RankMatchesSlog: Rank is slog's number of each level in order: Debug -4,
+// Info 0, Warn 4, Error 8.
+law RankMatchesSlog(n int) {
+	let idx = levelIndex(n)
+	levelAt(idx).Rank() == -4+4*idx
+}
+
 // Name is the text of l in an entry, slog's: DEBUG, INFO, WARN, ERROR.
 func Name(l Level) string {
 	match l {
@@ -36,6 +45,30 @@ func Name(l Level) string {
 	}
 }
 
+// NameMatchesSlog: Name is slog's text of each level: DEBUG, INFO, WARN,
+// ERROR.
+law NameMatchesSlog(n int) {
+	let idx = levelIndex(n)
+	let want = if idx == 0 {
+		"DEBUG"
+	} else if idx == 1 {
+		"INFO"
+	} else if idx == 2 {
+		"WARN"
+	} else {
+		"ERROR"
+	}
+	levelAt(idx).Name() == want
+}
+
 // Admits reports that a sink made with the least level least writes an
 // entry of level l: l ranks at or above least.
 func Admits(least Level, l Level) bool { l.Rank() >= least.Rank() }
+
+// AdmitsOrdersLevels: Admits is the non-strict order Debug <= Info <=
+// Warn <= Error.
+law AdmitsOrdersLevels(a int, b int) {
+	let i = levelIndex(a)
+	let j = levelIndex(b)
+	levelAt(i).Admits(levelAt(j)) == (i <= j)
+}

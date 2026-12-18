@@ -1192,6 +1192,102 @@
       "killers": [
         "modules/board/serve:law:OverBudgetWriteIsAnsweredOrUnwritten"
       ]
+    },
+    {
+      "name": "board-tailnet-name-first-word",
+      "origin": "TESTS-MODULES-BOARD-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/board/tailnet/tailnet.ergo",
+      "from": "\tlet name = if fields.Len() > 5 { strings.Join(fields[5:], \" \") } else { fields[2] }\n",
+      "to": "\tlet name = if fields.Len() > 5 { fields[5] } else { fields[2] }\n",
+      "rule": "A login list entry's name is every NAME word after ROLE joined by one space, else its handle.",
+      "anchor": {
+        "tests": [
+          "modules/board/tailnet:law:TestParseLoginList"
+        ]
+      },
+      "killers": [
+        "modules/board/tailnet:law:TestParseLoginList"
+      ]
+    },
+    {
+      "name": "board-serve-tree-all-for-one",
+      "origin": "TESTS-MODULES-BOARD-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/board/serve/server.ergo",
+      "from": "\t\tStrategy:  supervise.RestForOne,\n",
+      "to": "\t\tStrategy:  supervise.AllForOne,\n",
+      "rule": "A crashed HTTP worker restarts alone: the writer and the wait hub started before it keep their generation and their parked waits.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:TestServeWaitConformsToTheEventLogModel"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:TestServeWaitConformsToTheEventLogModel"
+      ]
+    },
+    {
+      "name": "board-r2-memory-commit-checks-a-stale-read",
+      "origin": "TESTS-MODULES-BOARD-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/board/memory/store.ergo",
+      "from": "\ttesting.Point(\"memory.Commit\")\n\tlet res = sync.Modify(s.ref, func(b memBook) (commitResult, memBook) {\n",
+      "to": "\tlet checked = s.ref.Get()\n\ttesting.Point(\"memory.Commit\")\n\tlet res = sync.Modify(s.ref, func(_ memBook) (commitResult, memBook) {\n\t\tlet b = checked\n",
+      "rule": "Commit checks the version and writes in one atomic step: a commit that read a version another commit has since moved past is StalePosition, never a write over the other's answered commit.",
+      "anchor": {
+        "tests": [
+          "modules/board/memory:law:CommitLandsNoUpdateOverAnother"
+        ]
+      },
+      "killers": [
+        "modules/board/memory:law:CommitLandsNoUpdateOverAnother"
+      ]
+    },
+    {
+      "name": "board-r2-waitloop-drops-the-rest-of-a-coalesced-wake",
+      "origin": "TESTS-MODULES-BOARD-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/board/serve/waithub.ergo",
+      "from": "\t\t\tfrom = ev.Seq\n\t\t\trecordWaitLine(rec, FormatEventLogNotify(after, 2))\n\t\t}\n\t\tif timedOut.Get() {\n",
+      "to": "\t\t\tfrom = ev.Seq\n\t\t\trecordWaitLine(rec, FormatEventLogNotify(after, 2))\n\t\t\tbreak\n\t\t}\n\t\tif timedOut.Get() {\n",
+      "rule": "A parked wait judges every event its one wake covers: when a post that matches none of it and one that matches land before it wakes (their wakes coalesce), it answers the matching one at once, never parks past it.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:law:TestWaitHubExploreNothingMissedNothingTwice"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:law:TestWaitHubExploreNothingMissedNothingTwice"
+      ]
+    },
+    {
+      "name": "board-r2-writer-stale-told-won",
+      "origin": "TESTS-MODULES-BOARD-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/board/serve/writer.ergo",
+      "from": "\tcase board.StalePosition as sp:\n\t\treturn WriterStale{sp}\n",
+      "to": "\tcase board.StalePosition:\n\t\treturn WriterCommitted{Head: otherwise, Events: []board.Event{}}\n",
+      "rule": "A commit through the writer at a version another commit has moved past is answered stale, so of two claimers that read one version only the first to write is told it won.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:law:TestClaimRaceExploreOneWinner"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:law:TestClaimRaceExploreOneWinner"
+      ]
+    },
+    {
+      "name": "board-r2-waitloop-timeout-at-cursor",
+      "origin": "TESTS-MODULES-BOARD-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/board/serve/waithub.ergo",
+      "from": "\t\t\trecordWaitLine(rec, FormatEventLogTimeout(from))\n\t\t\treturn WaitTimeout{Cursor: from}\n",
+      "to": "\t\t\trecordWaitLine(rec, FormatEventLogTimeout(after))\n\t\t\treturn WaitTimeout{Cursor: after}\n",
+      "rule": "A blocking wait that times out ends at the position its subscription reached past the non-matching events, never back at the client's cursor (models/eventlog.Design, Timeout).",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:law:TestServeAgreesWithModel"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:law:TestServeAgreesWithModel"
+      ]
     }
   ]
 }

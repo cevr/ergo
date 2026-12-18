@@ -344,14 +344,33 @@ func getwdWith(stat func(string) (int, int, int, int, int), getenv func(string) 
 	dir
 }
 
-// GetwdAgreesWithGo: Getwd's body over the host primitives gives what
-// Go's binding gives in this process's working directory. The law calls
-// the primitives itself: a law holds no host provider.
-law GetwdAgreesWithGo() {
-	wdOutcome(func() string fails NoWorkdir {
-		try getwdWith(func(p string) (int, int, int, int, int) { rawStat(p) }, func(k string) string { hostGetenv(k) }, func() (string, int) { rawGetwd() })
-	}) == wdOutcome(func() string fails NoWorkdir { try goGetwd() })
+// osHostGetwd is the host's own Process as GetwdAgreesWithGo sees it: a
+// law holds no Host, so its provider is built under the test's ambient.
+type osHostGetwd {
+	osHost() Host,
+
+	// GetwdAgreesWithGo: Getwd's body over the host primitives, and Getwd
+	// of the host provider, give what Go's binding gives in this process's
+	// working directory. The law calls the primitives itself: a law holds
+	// no host provider.
+	law GetwdAgreesWithGo() {
+		let want = wdOutcome(func() string fails NoWorkdir { try goGetwd() })
+		wdOutcome(func() string fails NoWorkdir {
+			try getwdWith(func(p string) (int, int, int, int, int) { rawStat(p) }, func(k string) string { hostGetenv(k) }, func() (string, int) { rawGetwd() })
+		}) == want && wdOutcome(func() string fails NoWorkdir { try Getwd(osHost()) }) == want
+	},
 }
+
+// osTestHostGetwd is osHostGetwd on the host's own Host (root "").
+type osTestHostGetwd { h Host } implements osHostGetwd
+
+// osTestHostGetwdOf is the host's own Host as an osHostGetwd.
+func osTestHostGetwdOf() osTestHostGetwd needs TestAmbient { osTestHostGetwd{h: Host{root: ""}} }
+
+// onTestHostGetwd runs osHostGetwd's law on the host's own Host.
+let onTestHostGetwd = context needs TestAmbient { osHostGetwd: osTestHostGetwdOf() }
+
+func osHost(p osTestHostGetwd) Host { p.h }
 
 func wdOutcome(f func() string fails NoWorkdir) string {
 	let d = f() catch {

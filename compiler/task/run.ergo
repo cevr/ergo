@@ -127,9 +127,15 @@ func runHasGit(root string) bool needs fs.Files {
 	st.Dir
 }
 
+// RunFailure is why a copy of the tree could not be made or its child
+// could not start: the path or command and the reason.
+type RunFailure {
+	Message string,
+}
+
 // RunScratchDir makes the folder a copy of the tree at root goes in: in
 // root/.git when there is one, else in root, named with ScratchPrefix.
-func RunScratchDir(root string) (string, string) needs fs.Files | fs.Writes {
+func RunScratchDir(root string) string fails RunFailure needs fs.Files | fs.Writes {
 	let parent = if runHasGit(root) {
 		filepath.Join([]string{root, ".git"})
 	} else {
@@ -137,13 +143,13 @@ func RunScratchDir(root string) (string, string) needs fs.Files | fs.Writes {
 	}
 	let dir = fs.MkdirTemp(parent, ScratchPrefix) catch {
 	case fs.NotFound as nf:
-		return ("", nf.Path + ": not found")
+		return RunFailure{Message: nf.Path + ": not found"}
 	case fs.Denied as dn:
-		return ("", dn.Path + ": permission denied")
+		return RunFailure{Message: dn.Path + ": permission denied"}
 	case fs.Failed as ff:
-		return ("", ff.Path + ": " + ff.Reason)
+		return RunFailure{Message: ff.Path + ": " + ff.Reason}
 	}
-	(dir, "")
+	dir
 }
 
 // runAccess maps a Unix permission class's three bits to fs.Access.
@@ -174,14 +180,14 @@ func runMode(perm int) fs.Mode {
 
 // CopyTree copies the tree at src into the empty folder dst, leaving out
 // .git and scratch copies; a file keeps its permission bits.
-func CopyTree(src string, dst string) string needs fs.Files | fs.Writes {
+func CopyTree(src string, dst string) fails RunFailure needs fs.Files | fs.Writes {
 	let walked = fs.Walk(src) catch {
 	case fs.NotFound as nf:
-		return nf.Path + ": not found"
+		return RunFailure{Message: nf.Path + ": not found"}
 	case fs.Denied as dn:
-		return dn.Path + ": permission denied"
+		return RunFailure{Message: dn.Path + ": permission denied"}
 	case fs.Failed as ff:
-		return ff.Path + ": " + ff.Reason
+		return RunFailure{Message: ff.Path + ": " + ff.Reason}
 	}
 	for p in walked {
 		let rel = if p == src {
@@ -206,58 +212,55 @@ func CopyTree(src string, dst string) string needs fs.Files | fs.Writes {
 		let to = filepath.Join([]string{dst, rel})
 		let info = fs.Files.Lstat(p) catch {
 		case fs.NotFound as nf:
-			return nf.Path + ": not found"
+			return RunFailure{Message: nf.Path + ": not found"}
 		case fs.Denied as dn:
-			return dn.Path + ": permission denied"
+			return RunFailure{Message: dn.Path + ": permission denied"}
 		case fs.Failed as ff:
-			return ff.Path + ": " + ff.Reason
+			return RunFailure{Message: ff.Path + ": " + ff.Reason}
 		}
 		if info.Dir {
 			fs.Writes.MkdirAll(to) catch {
 			case fs.Denied as dn:
-				return dn.Path + ": permission denied"
+				return RunFailure{Message: dn.Path + ": permission denied"}
 			case fs.Failed as ff:
-				return ff.Path + ": " + ff.Reason
+				return RunFailure{Message: ff.Path + ": " + ff.Reason}
 			}
 		} else {
 			let text = fs.Files.ReadFile(p) catch {
 			case fs.NotFound as nf:
-				return nf.Path + ": not found"
+				return RunFailure{Message: nf.Path + ": not found"}
 			case fs.Denied as dn:
-				return dn.Path + ": permission denied"
+				return RunFailure{Message: dn.Path + ": permission denied"}
 			case fs.Failed as ff:
-				return ff.Path + ": " + ff.Reason
+				return RunFailure{Message: ff.Path + ": " + ff.Reason}
 			}
 			fs.Writes.WriteFileMode(to, text, runMode(info.Perm)) catch {
 			case fs.NotFound as nf:
-				return nf.Path + ": not found"
+				return RunFailure{Message: nf.Path + ": not found"}
 			case fs.Denied as dn:
-				return dn.Path + ": permission denied"
+				return RunFailure{Message: dn.Path + ": permission denied"}
 			case fs.Failed as ff:
-				return ff.Path + ": " + ff.Reason
+				return RunFailure{Message: ff.Path + ": " + ff.Reason}
 			}
 		}
 	}
-	""
 }
 
 // RunInCopy copies root into a scratch folder, runs argv there through
 // exec.Runner with env, removes the copy and answers whether the child
-// passed and its output.
-func RunInCopy(root string, argv []string, env ChildEnv) (bool, string) needs fs.Files | fs.Writes | exec.Runner {
+// passed and its output. It fails when there is no command, the copy
+// cannot be made or the child cannot start.
+func RunInCopy(root string, argv []string, env ChildEnv) (bool, string) fails RunFailure needs fs.Files | fs.Writes | exec.Runner {
 	if argv.Len() == 0 {
-		return (false, "no command")
+		return RunFailure{Message: "no command"}
 	}
-	let (scratch, scratchErr) = RunScratchDir(root)
-	if scratchErr != "" {
-		return (false, scratchErr)
-	}
-	let copyErr = CopyTree(root, scratch)
-	if copyErr != "" {
+	let scratch = try RunScratchDir(root)
+	CopyTree(root, scratch) catch {
+	case RunFailure as f:
 		fs.RemoveAll(scratch) catch {
 		case fs.Denied | fs.Failed:
 		}
-		return (false, copyErr)
+		return f
 	}
 	let cmd = ChildCommand(scratch, argv, env)
 	let res = exec.Runner.Run(cmd) catch {
@@ -265,17 +268,17 @@ func RunInCopy(root string, argv []string, env ChildEnv) (bool, string) needs fs
 		fs.RemoveAll(scratch) catch {
 		case fs.Denied | fs.Failed:
 		}
-		return (false, "exec: " + nf.Name + ": not found")
+		return RunFailure{Message: "exec: " + nf.Name + ": not found"}
 	case exec.Denied as dn:
 		fs.RemoveAll(scratch) catch {
 		case fs.Denied | fs.Failed:
 		}
-		return (false, "exec: " + dn.Name + ": permission denied")
+		return RunFailure{Message: "exec: " + dn.Name + ": permission denied"}
 	case exec.Failed as ff:
 		fs.RemoveAll(scratch) catch {
 		case fs.Denied | fs.Failed:
 		}
-		return (false, "exec: " + ff.Name + ": " + ff.Reason)
+		return RunFailure{Message: "exec: " + ff.Name + ": " + ff.Reason}
 	}
 	fs.RemoveAll(scratch) catch {
 	case fs.Denied | fs.Failed:
@@ -433,19 +436,26 @@ func CommandParts(argv []string, env ChildEnv) []VerdictKeyPart {
 
 // RunVerdicts runs steps in order, each at most once per run, and keeps
 // a pass under its key: a step whose key holds a passing verdict replays
-// it unless mode is fresh, a failure is never kept, and --affected marks
-// a step whose paths no changed path reaches unaffected.
+// it unless mode is fresh, a failure is never kept, and --affected keeps
+// the steps VerdictAffected selects (steps with a changed read or no
+// reads, and every dependent) while marking the others unaffected.
 func RunVerdicts(root string, cache string, hostEnv []string, jobs int, steps []VerdictStep, mode VerdictMode) VerdictReport needs fs.Files | fs.Writes | exec.Runner {
 	let mut rep = VerdictReport{Steps: []VerdictResult{}}
 	let mut done = Map[string, VerdictResult]{}
 	let mut mem = Map[string, string]{}
-	for s in steps {
+	let mut sels = []VerdictSelection{}
+	if mode.Affected {
+		sels = VerdictAffected(steps, mode.Changed)
+	}
+	for i in 0..steps.Len() {
+		let s = steps[i]
+		let affWhy = if mode.Affected { sels[i].Why } else { "" }
 		let stepID = VerdictStepID(s.Verb, s.Member)
 		let blocked = VerdictBlocked(s.After, rep.Steps, mode.Fresh)
 		if blocked != "" {
 			rep.Steps = rep.Steps.Append(VerdictResult{
 				Task:      s.Task, Step: s.Verb, Member: s.Member, Verdict: "fail", Replay: "",
-				Why:       "", Class: s.Class, Ms: 0, Log: "", Seed: "", Contradicted: false,
+				Why:       "", AffectedWhy: affWhy, Class: s.Class, Ms: 0, Log: "", Seed: "", Contradicted: false,
 				BlockedBy: blocked, First: "",
 			})
 			continue
@@ -455,6 +465,7 @@ func RunVerdicts(root string, cache string, hostEnv []string, jobs int, steps []
 			let mut prev = hit.Value
 			prev.Task = s.Task
 			prev.Ms = 0
+			prev.AffectedWhy = affWhy
 			rep.Steps = rep.Steps.Append(prev)
 			continue
 		case option.None:
@@ -467,11 +478,12 @@ func RunVerdicts(root string, cache string, hostEnv []string, jobs int, steps []
 		let contentKey = VerdictKey(stepID, parts)
 		let mut res = VerdictResult{
 			Task:      s.Task, Step: s.Verb, Member: s.Member, Verdict: "", Replay: "",
-			Why:       "", Class: s.Class, Ms: 0, Log: "", Seed: "", Contradicted: false,
+			Why:       "", AffectedWhy: affWhy, Class: s.Class, Ms: 0, Log: "", Seed: "", Contradicted: false,
 			BlockedBy: "", First: "",
 		}
-		if mode.Affected && !VerdictSelected(s.Paths, mode.Changed) {
+		if mode.Affected && !sels[i].Run {
 			res.Verdict = "unaffected"
+			res.Why = affWhy
 			rep.Steps = rep.Steps.Append(res)
 			continue
 		}
@@ -509,12 +521,18 @@ func RunVerdicts(root string, cache string, hostEnv []string, jobs int, steps []
 			res.Why = VerdictWhy(lastText, lastOk, parts)
 		}
 		res.Replay = "miss"
-		let (pass1, log1) = RunInCopy(root, s.Argv, env)
+		let (pass1, log1) = RunInCopy(root, s.Argv, env) catch {
+		case RunFailure as f:
+			(false, f.Message)
+		}
 		let mut pass = pass1
 		let mut log = log1
 		let mut flaky = false
 		if !pass && s.Retry {
-			let (pass2, log2) = RunInCopy(root, s.Argv, env)
+			let (pass2, log2) = RunInCopy(root, s.Argv, env) catch {
+			case RunFailure as f:
+				(false, f.Message)
+			}
 			log = log1 + "\n--- retry ---\n" + log2
 			pass = pass2
 			if pass {

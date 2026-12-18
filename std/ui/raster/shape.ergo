@@ -59,6 +59,42 @@ func cover(sh shape, px float32, py float32) float32 {
 	clamp01(0.5 - d)
 }
 
+// RoundedEdgeMatchesArea: along the straight edges of a rounded rectangle,
+// away from its corners, cover is the exact area of the pixel inside the
+// shape: the signed-distance ramp is centred on the edge, at 0.5.
+law RoundedEdgeMatchesArea(seed int) {
+	let mut r = rng(seed)
+	let x = float32(r.IntN(16)) / 4
+	let y = float32(r.IntN(16)) / 4
+	let w = float32(8 + r.IntN(24))
+	let h = float32(8 + r.IntN(16))
+	let rad = float32(1 + r.IntN(4))
+	let sh = shape{x: x, y: y, w: w, h: h, r0: rad, r1: rad, r2: rad, r3: rad}
+	let midy = y + h/2
+	for k in -2..3 {
+		let px = float32(floor(x)+k) + 0.5
+		if cover(sh, px, midy) != area(sh, px, midy) {
+			return false
+		}
+		let rx = float32(floor(x+w)+k) + 0.5
+		if cover(sh, rx, midy) != area(sh, rx, midy) {
+			return false
+		}
+	}
+	let midx = x + w/2
+	for k in -2..3 {
+		let py = float32(floor(y)+k) + 0.5
+		if cover(sh, midx, py) != area(sh, midx, py) {
+			return false
+		}
+		let by = float32(floor(y+h)+k) + 0.5
+		if cover(sh, midx, by) != area(sh, midx, by) {
+			return false
+		}
+	}
+	true
+}
+
 // area is the part of the pixel centred at px, py inside the shape's
 // rectangle: exact for lines thinner than a pixel too.
 func area(sh shape, px float32, py float32) float32 {

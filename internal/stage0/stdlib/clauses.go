@@ -93,6 +93,8 @@ var ArgClauses = []ArgClause{
 	{"exec.sessionsnativeMemCarrierToken", "r", "lent", "ExecHostMemCarrierToken reads r's token from the carrier table under its lock on the caller's task and keeps nothing"},
 	{"exec.sessionsnativeMemCarrierDetach", "r", "lent", "ExecHostMemCarrierDetach sets r's detached flag on the caller's task before returning; it keeps nothing"},
 	{"exec.sessionsnativeMemCarrierIsDetached", "r", "lent", "ExecHostMemCarrierIsDetached reads r's detached flag on the caller's task and keeps nothing"},
+	{"exec.ptynativeGoStartWithPTY", "p", "lent", "ExecStartWithPTY checks p's state, acquires p's slave path or handle and releases the parent slave handle on the caller's task before returning; it keeps no pointer to p"},
+	{"exec.ptynativeGoSpawnWithPTY", "p", "lent", "ExecSpawnWithPTY checks p's state, acquires p's slave path or handle and releases the parent slave handle on the caller's task before returning; it keeps no pointer to p"},
 	{"exec.Sessions.StartWithPTY", "p", "lent", "an operation: Host.StartWithPTY delegates to hostStartWithPTY and MemorySessions.StartWithPTY reads p's ID without retaining p past the return"},
 	{"exec.Sessions.SpawnWithPTY", "p", "lent", "an operation: Host.SpawnWithPTY delegates to hostSpawnWithPTY and MemorySessions.SpawnWithPTY reads p's ID without retaining p past the return"},
 	// fs: SameAs reads only the identity m kept when it was mapped.
@@ -123,6 +125,7 @@ var ArgClauses = []ArgClause{
 	{"llm.Model.StreamEach", "put", "non-escaping", "an operation: its std providers (llm/memory's Scripted, Sequence, ScriptedModel and Held, llm/recorded's Record and Replay, the Retry, Fallback and Metered policies, and ObservedModel) are Ergo bodies the checker holds to the clause, each calling put on the caller's task before it returns the turn; a user's provider is checked the same way"},
 	// net: UnixConn's body reads each FD, never keeps it.
 	{"net.UnixConn.SendFDs", "fds", "lent", "UnixConn.SendFDs reads each FD under its lock on the caller's task: the host path sends dups it closes before it returns (osUnixConnSendFDs), the pipe path retains the pipe's handle of each FD, not the FD (pipeConnEnd.sendFDs); it never closes an FD or keeps one, so the caller still owns fds"},
+	{"net.UnixConn.SendMsg", "fds", "lent", "UnixConn.SendMsg reads each FD on the caller's task: the host path duplicates each FD and closes the duplicate before it returns, and the pipe path retains the pipe's handle of each FD, not the FD (pipeConnEnd.sendMsg); it never closes an FD or keeps one, so the caller still owns fds"},
 	// prelude: the Task law's provider binds task.Go's body (liveTaskForLaws).
 	{"prelude.startLawTask", "body", "escaping", "v1.Go, task.Go's body: it starts body on a task of its own that runs after the call returned, until Wait, Stop or Close"},
 	// rpc: rpcCalls starts each Request's handle on a child task of its
@@ -144,6 +147,7 @@ var ArgClauses = []ArgClause{
 	{"task.exitDefect", "t", "takes", "TaskDefect reads the defect TaskExit captured in t (defect, else why) on the caller's goroutine and returns it, keeping nothing; t was consumed by exitOf, so its owner's release drains nothing after it, as for exitReason"},
 	{"tasks.newSetPolicy", "decide", "escaping", "TasksNewSetPolicy keeps it in the Set and calls it on a member's task after a defect, after newSetPolicy returned"},
 	{"supervise.newSupervisedSet", "decide", "escaping", "TasksNewSupervisedSet keeps it in the Set and calls it on a member's task after a defect, after newSupervisedSet returned"},
+	{"supervise.supervisedSetPolicy", "decide", "escaping", "TasksNewSetPolicy keeps it in the Set and calls it on a member's task after a defect, after supervisedSetPolicy returned"},
 	{"tasks.Transform", "f", "escaping", "TasksTransform calls f on child tasks, up to limit of them at once (lang audit B, F1, probes race and race2); it waits for every call before it returns, but the calls run at the same time"},
 	{"tasks.Go", "set", "lent", "TasksGo adds a member to set under its lock and keeps set only in that member's task, which set's own Wait, Stop or Close drains (v1.DrainsLends) before set is released"},
 	{"tasks.Go", "body", "escaping", "TasksGo runs body as a member of set, on a task of its own, after Go returned"},

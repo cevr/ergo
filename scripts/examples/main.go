@@ -858,6 +858,9 @@ func packageAssetSources(p *program, dir, label string, assets map[string]bool) 
 	for _, entry := range entries {
 		name := entry.Name()
 		switch {
+		case entry.IsDir() && name == "testdata":
+			// A package's fixtures and its mutant ledger: no package, as at
+			// the program's root (deps.go skips the folder the same way).
 		case entry.IsDir():
 			problems = append(problems, packageAssetSources(p, filepath.Join(dir, name), label+"/"+name, assets)...)
 		case strings.HasSuffix(name, ".ergo") && entry.Type().IsRegular():

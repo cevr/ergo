@@ -1,0 +1,433 @@
+// M15 environment: the life of an Atlas session actor's environment, the
+// provided layer its capabilities (fs.Files, fs.Writes, exec.Runner) act in
+// (docs/specs/atlas/environments.md). Two actors: a parent P and a child C.
+// P attaches Box1 at its start; C either inherits P's environment or attaches
+// its own, Box2. The environment is data in the actor's durable record (Rec)
+// and a live handle (Att); a daemon restart drops every handle and keeps the
+// data, and the actor is attached again from the data or refused. Box1 may be
+// lost (its transport gone, the box removed): a call to it then fails.
+//
+// Laws: a call is answered only by the actor's attached environment; a child
+// that names none acts in its parent's; an environment is released exactly
+// once, when its last holder ends or detaches, never under a call in flight;
+// a handle always matches the stored data (after a restart: the same
+// environment, or refused; never silently Local); every call settles once,
+// and a detach settles a pending call with a failure.
+
+type Act = StartParent{} | StartChildInherit{} | StartChildOwn{} | CallP{} | CallC{} | AnswerP{} | AnswerC{} | DetachP{} | DetachC{} | EndP{} | EndC{} | LoseBox1{} | Restart{} | ReattachP{} | ReattachC{}
+
+// Actor is one session actor: its life, the environment its durable record
+// names (Rec), the live handle it holds (Att), its one call in flight, and
+// the counts of calls it started, had answered and had fail.
+type Actor {
+	Life     int,
+	Rec      int,
+	Att      int,
+	Need     bool,
+	Pending  bool,
+	CallEnv  int,
+	Started  int,
+	Answered int,
+	Failed   int,
+	Refusal  int,
+}
+
+type World {
+	P          Actor,
+	C          Actor,
+	CInherited bool,
+	CFrom      int,
+	Ever1      bool,
+	Ever2      bool,
+	Released1  int,
+	Released2  int,
+	Gone1      bool,
+	Restarts   int,
+	Foreign    bool,
+	UnderCall  bool,
+}
+
+let LifeIdle = 0
+let LifeLive = 1
+let LifeEnded = 2
+let LifeRefused = 3
+
+let EnvNone = 0
+let EnvBox1 = 1
+let EnvBox2 = 2
+let EnvLocal = 3
+
+let RefusalNone = 0
+let RefusalEnvironmentGone = 1
+
+let MaxCalls = 2
+
+let NoMutant = 0
+let LocalFallbackMutant = 1
+let ChildStartsLocalMutant = 2
+let ReleaseOnEveryLeaveMutant = 3
+let LeakOnEndMutant = 4
+let ReleaseBeforeSettleMutant = 5
+let SilentLocalOnRestartMutant = 6
+let DetachDropsPendingMutant = 7
+
+func idle() Actor {
+	Actor{Life: LifeIdle, Rec: EnvNone, Att: EnvNone, Need: false, Pending: false, CallEnv: EnvNone, Started: 0, Answered: 0, Failed: 0, Refusal: RefusalNone}
+}
+
+func first() World {
+	World{
+		P:          idle(),
+		C:          idle(),
+		CInherited: false,
+		CFrom:      EnvNone,
+		Ever1:      false,
+		Ever2:      false,
+		Released1:  0,
+		Released2:  0,
+		Gone1:      false,
+		Restarts:   0,
+		Foreign:    false,
+		UnderCall:  false,
+	}
+}
+
+func actor(w World, i int) Actor {
+	if i == 0 { w.P } else { w.C }
+}
+
+func put(w World, i int, a Actor) World {
+	if i == 0 { World{..w, P: a} } else { World{..w, C: a} }
+}
+
+func holds(a Actor, e int) bool { a.Life == LifeLive && a.Rec == e }
+
+func holders(w World, e int) int {
+	let mut n = 0
+	if w.P.holds(e) {
+		n = n + 1
+	}
+	if w.C.holds(e) {
+		n = n + 1
+	}
+	n
+}
+
+func released(w World, e int) int {
+	if e == EnvBox1 { w.Released1 } else if e == EnvBox2 { w.Released2 } else { 0 }
+}
+
+func ever(w World, e int) bool {
+	if e == EnvBox1 { w.Ever1 } else if e == EnvBox2 { w.Ever2 } else { false }
+}
+
+func gone(w World, e int) bool { e == EnvBox1 && w.Gone1 }
+
+func callOn(a Actor, e int) bool { a.Pending && a.CallEnv == e }
+
+// release releases environment e once more, and records a release made while
+// a call of any actor was in flight on it.
+func release(w World, e int) World {
+	let under = w.UnderCall || w.P.callOn(e) || w.C.callOn(e)
+	if e == EnvBox1 {
+		return World{..w, Released1: w.Released1 + 1, UnderCall: under}
+	}
+	if e == EnvBox2 {
+		return World{..w, Released2: w.Released2 + 1, UnderCall: under}
+	}
+	w
+}
+
+func attach(w World, e int) World {
+	if e == EnvBox1 {
+		return World{..w, Ever1: true}
+	}
+	if e == EnvBox2 {
+		return World{..w, Ever2: true}
+	}
+	w
+}
+
+// leave ends actor i's hold on its environment (an end, a detach or a
+// refusal): its pending call settles with a failure first, then its handle
+// and its data go, and the environment is released when no live actor holds
+// it any more.
+func leave(w World, i int, life int, refusal int, mutant int) World {
+	let a = w.actor(i)
+	let e = a.Rec
+	let mut x = w
+	if mutant == ReleaseBeforeSettleMutant && e != EnvNone && x.holders(e) == 1 {
+		x = x.release(e)
+	}
+	let mut b = a
+	if b.Pending {
+		if mutant != DetachDropsPendingMutant {
+			b = Actor{..b, Failed: b.Failed + 1}
+		}
+		b = Actor{..b, Pending: false, CallEnv: EnvNone}
+	}
+	b = Actor{..b, Life: life, Rec: EnvNone, Att: EnvNone, Need: false, Refusal: refusal}
+	x = x.put(i, b)
+	if e != EnvNone && mutant != ReleaseBeforeSettleMutant && !(mutant == LeakOnEndMutant && life == LifeEnded) {
+		if mutant == ReleaseOnEveryLeaveMutant || x.holders(e) == 0 {
+			x = x.release(e)
+		}
+	}
+	x
+}
+
+func call(w World, i int) Decision[World, string] {
+	let a = w.actor(i)
+	if a.Life != LifeLive || a.Att == EnvNone || a.Need || a.Pending || a.Started >= MaxCalls {
+		return Ignore
+	}
+	return Enter{w.put(i, Actor{..a, Pending: true, CallEnv: a.Att, Started: a.Started + 1})}
+}
+
+// answer settles actor i's call: the environment it was sent to answers it,
+// or, when that environment is lost, the call fails (the transport's loss is
+// fs.Failed or exec.Failed). An answer from an environment other than the
+// actor's attached one is recorded as foreign.
+func answer(w World, i int, mutant int) Decision[World, string] {
+	let a = w.actor(i)
+	if !a.Pending {
+		return Ignore
+	}
+	let mut x = w
+	let mut by = a.CallEnv
+	if x.gone(a.CallEnv) {
+		if mutant != LocalFallbackMutant {
+			return Enter{x.put(i, Actor{..a, Pending: false, CallEnv: EnvNone, Failed: a.Failed + 1})}
+		}
+		by = EnvLocal
+	}
+	if by != a.Att {
+		x = World{..x, Foreign: true}
+	}
+	return Enter{x.put(i, Actor{..a, Pending: false, CallEnv: EnvNone, Answered: a.Answered + 1})}
+}
+
+func detach(w World, i int, mutant int) Decision[World, string] {
+	let a = w.actor(i)
+	if a.Life != LifeLive || a.Rec == EnvNone {
+		return Ignore
+	}
+	return Enter{w.leave(i, LifeLive, RefusalNone, mutant)}
+}
+
+func end(w World, i int, mutant int) Decision[World, string] {
+	let a = w.actor(i)
+	if a.Life != LifeLive {
+		return Ignore
+	}
+	return Enter{w.leave(i, LifeEnded, RefusalNone, mutant)}
+}
+
+// reattach attaches actor i again after a restart from the environment its
+// record names; an environment that is gone refuses the actor with a named
+// failure.
+func reattach(w World, i int, mutant int) Decision[World, string] {
+	let a = w.actor(i)
+	if a.Life != LifeLive || !a.Need {
+		return Ignore
+	}
+	if w.gone(a.Rec) {
+		if mutant == SilentLocalOnRestartMutant {
+			return Enter{w.put(i, Actor{..a, Att: EnvLocal, Need: false})}
+		}
+		return Enter{w.leave(i, LifeRefused, RefusalEnvironmentGone, mutant)}
+	}
+	return Enter{w.put(i, Actor{..a, Att: a.Rec, Need: false})}
+}
+
+func restartActor(a Actor) Actor {
+	let mut b = a
+	if b.Pending {
+		b = Actor{..b, Pending: false, CallEnv: EnvNone, Failed: b.Failed + 1}
+	}
+	Actor{..b, Att: EnvNone, Need: b.Life == LifeLive && b.Rec != EnvNone}
+}
+
+func step(s World, act Act, mutant int) Decision[World, string] {
+	match act {
+	case StartParent:
+		if s.P.Life != LifeIdle {
+			return Ignore
+		}
+		let p = Actor{..s.P, Life: LifeLive, Rec: EnvBox1, Att: EnvBox1}
+		return Enter{s.put(0, p).attach(EnvBox1)}
+	case StartChildInherit:
+		if s.C.Life != LifeIdle || s.P.Life != LifeLive || s.P.Rec == EnvNone || s.P.Need {
+			return Ignore
+		}
+		let mut e = s.P.Rec
+		if mutant == ChildStartsLocalMutant {
+			e = EnvLocal
+		}
+		let c = Actor{..s.C, Life: LifeLive, Rec: e, Att: e}
+		return Enter{World{..s.put(1, c), CInherited: true, CFrom: s.P.Rec}}
+	case StartChildOwn:
+		if s.C.Life != LifeIdle || s.P.Life != LifeLive {
+			return Ignore
+		}
+		let c = Actor{..s.C, Life: LifeLive, Rec: EnvBox2, Att: EnvBox2}
+		return Enter{s.put(1, c).attach(EnvBox2)}
+	case CallP:
+		return s.call(0)
+	case CallC:
+		return s.call(1)
+	case AnswerP:
+		return s.answer(0, mutant)
+	case AnswerC:
+		return s.answer(1, mutant)
+	case DetachP:
+		return s.detach(0, mutant)
+	case DetachC:
+		return s.detach(1, mutant)
+	case EndP:
+		return s.end(0, mutant)
+	case EndC:
+		return s.end(1, mutant)
+	case LoseBox1:
+		if !s.Ever1 || s.Gone1 {
+			return Ignore
+		}
+		return Enter{World{..s, Gone1: true}}
+	case Restart:
+		if s.Restarts >= 1 {
+			return Ignore
+		}
+		return Enter{World{..s, P: restartActor(s.P), C: restartActor(s.C), Restarts: s.Restarts + 1}}
+	case ReattachP:
+		return s.reattach(0, mutant)
+	case ReattachC:
+		return s.reattach(1, mutant)
+	}
+}
+
+func answeredOnlyByAttached(w World) bool { !w.Foreign }
+
+func childActsInParents(w World) bool {
+	!(w.CInherited && w.C.Life == LifeLive && w.C.Rec != EnvNone && w.C.Rec != w.CFrom)
+}
+
+func releasedExactlyOnceAt(w World, e int) bool {
+	let r = w.released(e)
+	let h = w.holders(e)
+	r <= 1 && !(r > 0 && h > 0) && !(w.ever(e) && h == 0 && r == 0)
+}
+
+func releasedExactlyOnce(w World) bool {
+	w.releasedExactlyOnceAt(EnvBox1) && w.releasedExactlyOnceAt(EnvBox2)
+}
+
+func neverReleasedUnderCall(w World) bool { !w.UnderCall }
+
+func handleMatches(a Actor) bool {
+	(a.Att == EnvNone || a.Att == a.Rec) && !(a.Need && a.Att != EnvNone) && !(a.Life == LifeRefused && a.Refusal == RefusalNone)
+}
+
+func handleMatchesData(w World) bool { w.P.handleMatches() && w.C.handleMatches() }
+
+func settledOnce(a Actor) bool {
+	let open = if a.Pending { 1 } else { 0 }
+	a.Started == a.Answered+a.Failed+open
+}
+
+func callsSettleOnce(w World) bool { w.P.settledOnce() && w.C.settledOnce() }
+
+func brokeForeign(w World) bool    { !answeredOnlyByAttached(w) }
+func brokeInherit(w World) bool    { !childActsInParents(w) }
+func brokeRelease(w World) bool    { !releasedExactlyOnce(w) }
+func brokeUnderCall(w World) bool  { !neverReleasedUnderCall(w) }
+func brokeHandle(w World) bool     { !handleMatchesData(w) }
+func brokeSettleOnce(w World) bool { !callsSettleOnce(w) }
+
+func childSharedParentsEnvironment(w World) bool {
+	w.CInherited && w.P.Att == EnvBox1 && w.C.Att == EnvBox1 && w.C.Answered >= 1
+}
+
+func reattachedAfterRestart(w World) bool {
+	w.Restarts == 1 && w.P.Life == LifeLive && w.P.Att == EnvBox1 && !w.P.Need && w.P.Answered >= 1
+}
+
+func refusedWhenBoxGone(w World) bool {
+	w.Restarts == 1 && w.P.Life == LifeRefused && w.P.Refusal == RefusalEnvironmentGone && w.Released1 == 1
+}
+
+func detachFailedPendingCall(w World) bool {
+	w.Restarts == 0 && !w.Gone1 && w.P.Life == LifeLive && w.P.Rec == EnvNone && w.P.Failed == 1
+}
+
+func releasedOnceAfterBothEnd(w World) bool {
+	w.CInherited && w.P.Life == LifeEnded && w.C.Life == LifeEnded && w.Released1 == 1
+}
+
+func design(s World, a Act) Decision[World, string]           { return step(s, a, NoMutant) }
+func mutLocalFallback(s World, a Act) Decision[World, string] { return step(s, a, LocalFallbackMutant) }
+func mutChildLocal(s World, a Act) Decision[World, string]    { return step(s, a, ChildStartsLocalMutant) }
+func mutEveryLeave(s World, a Act) Decision[World, string]    { return step(s, a, ReleaseOnEveryLeaveMutant) }
+func mutLeak(s World, a Act) Decision[World, string]          { return step(s, a, LeakOnEndMutant) }
+func mutBeforeSettle(s World, a Act) Decision[World, string]  { return step(s, a, ReleaseBeforeSettleMutant) }
+func mutSilentLocal(s World, a Act) Decision[World, string]   { return step(s, a, SilentLocalOnRestartMutant) }
+func mutDropPending(s World, a Act) Decision[World, string]   { return step(s, a, DetachDropsPendingMutant) }
+
+type Design machine[World, Act] {
+	initial: first(),
+	step:    design,
+
+	law AnsweredOnlyByAttached always answeredOnlyByAttached,
+	law ChildActsInParents always childActsInParents,
+	law ReleasedExactlyOnce always releasedExactlyOnce,
+	law NeverReleasedUnderCall always neverReleasedUnderCall,
+	law HandleMatchesData always handleMatchesData,
+	law CallsSettleOnce always callsSettleOnce,
+
+	law ChildSharedParentsEnvironment sometimes childSharedParentsEnvironment,
+	law ReattachedAfterRestart sometimes reattachedAfterRestart,
+	law RefusedWhenBoxGone sometimes refusedWhenBoxGone,
+	law DetachFailedPendingCall sometimes detachFailedPendingCall,
+	law ReleasedOnceAfterBothEnd sometimes releasedOnceAfterBothEnd,
+}
+
+type LocalFallback machine[World, Act] {
+	initial: first(),
+	step:    mutLocalFallback,
+	law Breaks sometimes brokeForeign,
+}
+
+type ChildStartsLocal machine[World, Act] {
+	initial: first(),
+	step:    mutChildLocal,
+	law Breaks sometimes brokeInherit,
+}
+
+type ReleaseOnEveryLeave machine[World, Act] {
+	initial: first(),
+	step:    mutEveryLeave,
+	law Breaks sometimes brokeRelease,
+}
+
+type LeakOnEnd machine[World, Act] {
+	initial: first(),
+	step:    mutLeak,
+	law Breaks sometimes brokeRelease,
+}
+
+type ReleaseBeforeSettle machine[World, Act] {
+	initial: first(),
+	step:    mutBeforeSettle,
+	law Breaks sometimes brokeUnderCall,
+}
+
+type SilentLocalOnRestart machine[World, Act] {
+	initial: first(),
+	step:    mutSilentLocal,
+	law Breaks sometimes brokeHandle,
+}
+
+type DetachDropsPending machine[World, Act] {
+	initial: first(),
+	step:    mutDropPending,
+	law Breaks sometimes brokeSettleOnce,
+}

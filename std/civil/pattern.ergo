@@ -286,6 +286,33 @@ func zoneLetter(text string, t token) Field fails BadPattern {
 	badAt(text, t.at, "write XX, XXX, xx, xxx, Z or ZZZZZ for the offset, z for the abbreviation and VV for the zone's name; localized zone forms are not civil's")
 }
 
+// PatternYearsSayWhichYear: of the year letters, Pattern takes y, yyyy,
+// and YYYY beside a week (w), and refuses the rest: yy has no pivot and
+// YYYY without a week is the ISO week year mistaken for the year.
+law PatternYearsSayWhichYear(k int64) {
+	let n = int(within(k, 1, 6))
+	let week = within(k/6, 0, 1) == 1
+	let mut letters = ""
+	for _ in 0..n {
+		letters = letters + "y"
+	}
+	let mut weekLetters = ""
+	for _ in 0..n {
+		weekLetters = weekLetters + "Y"
+	}
+	let rest = if week { "-'W'ww" } else { "-MM-dd" }
+	patternAccepts(letters+"-MM-dd") == (n == 1 || n == 4) && patternAccepts(weekLetters+rest) == (week && n == 4)
+}
+
+// patternAccepts reports whether Pattern takes text.
+func patternAccepts(text string) bool {
+	let _ = Pattern(text) catch {
+	case BadPattern:
+		return false
+	}
+	true
+}
+
 // badAt is the failure of text at at with hint.
 func badAt(text string, at int, hint string) BadPattern { BadPattern{Text: text, At: at, Hint: hint} }
 

@@ -113,7 +113,13 @@ func File(host fs.Host, path string, size int) Memory fails fs.NotFound | fs.Den
 // before it stopped, and it gives what the host has delivered without
 // waiting to fill a chunk.
 func Read(_ In) option.Option[string] fails ReadFailed {
-	let chunk = try hostRead(DefaultChunk)
+	try sourceReadIn(func(max int) string fails ReadFailed { try hostRead(max) })
+}
+
+// sourceReadIn is Read(_ In) over read: a non-empty chunk (even shorter
+// than DefaultChunk) is Some, and "" is None.
+func sourceReadIn(read func(int) string fails ReadFailed) option.Option[string] fails ReadFailed {
+	let chunk = try read(DefaultChunk)
 	if chunk == "" { option.None } else { option.Some[string]{Value: chunk} }
 }
 

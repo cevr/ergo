@@ -2,6 +2,7 @@ package check
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 
@@ -104,6 +105,38 @@ func builtinDirective(doc *syntax.CommentGroup) string {
 		}
 		switch name := strings.TrimSpace(rest); name {
 		case "hash", "encode", "decode", "embedded":
+			return name
+		}
+	}
+	return ""
+}
+
+// builtinWrappers is the closed list of declarations a builtin directive
+// may stand on, each "PATH.NAME BUILTIN" (compiler/check/expr/pkg.ergo
+// BuiltinWrappers; std is not special).
+var builtinWrappers = []string{"embed.File embedded", "codec.Encode encode", "codec.Decode decode", "maps.Hash hash"}
+
+// builtinWrapperList is builtinWrappers as one line of text.
+func builtinWrapperList() string { return strings.Join(builtinWrappers, ", ") }
+
+// builtinWrapperAllowed reports whether pkgPath.name with directive is on the
+// closed list of builtin wrapper declarations.
+func builtinWrapperAllowed(pkgPath, name, directive string) bool {
+	return directive != "" && slices.Contains(builtinWrappers, pkgPath+"."+name+" "+directive)
+}
+
+// builtinDirectiveWritten returns the non-intbits argument of a
+// `// ergo:builtin <arg>` line in doc, or "".
+func builtinDirectiveWritten(doc *syntax.CommentGroup) string {
+	if doc == nil {
+		return ""
+	}
+	for _, cm := range doc.List {
+		rest, ok := strings.CutPrefix(strings.TrimSpace(cm.Text), "// ergo:builtin")
+		if !ok || (len(rest) > 0 && rest[0] != ' ' && rest[0] != '\t') {
+			continue
+		}
+		if name := strings.TrimSpace(rest); name != "" && name != "intbits" {
 			return name
 		}
 	}

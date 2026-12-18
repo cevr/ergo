@@ -325,15 +325,363 @@ func saySaid(said []evict.Said, asJSON bool) needs io.Stderr {
 // in-process test or a scripted host.
 func NoHostSelf() HostSelf { HostSelf{Exe: "", UnderGoTest: true, Pid: 0, Disk: evict.NewMemoryDisk()} }
 
-// DispatchHost is the entry's routing: dev goes to RunDev, whose host
-// providers need Ambient, which only the entry chain holds (a test or
-// law never holds Ambient, so Dispatch and DispatchExec keep their
-// rows and route everything else); every other command delegates to
-// DispatchExec.
+// CommandRouteMeta holds the shared identity and usage summary of one CLI command route.
+type CommandRouteMeta {
+	Name string,
+	Help string,
+}
+
+// CommandRoute binds a CLI command name to its non-ambient DispatchExec handler.
+type CommandRoute {
+	Meta CommandRouteMeta,
+	Run  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin,
+}
+
+// CommandHostRoute binds a CLI command name to a host-only handler requiring Ambient.
+type CommandHostRoute {
+	Meta CommandRouteMeta,
+	Run  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin | Ambient,
+}
+
+func commandHostRoutes() []CommandHostRoute {
+	[]CommandHostRoute{
+		CommandHostRoute{
+			Meta: CommandRouteMeta{Name: "dev", Help: "dev [DIR] [--idle DURATION]"},
+			Run:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin | Ambient {
+				RunDev(args, workDir, environ, tooling)
+			},
+		},
+	}
+}
+
+func commandRoutes() []CommandRoute {
+	[]CommandRoute{
+		CommandRoute{
+			Meta: CommandRouteMeta{Name: "fmt", Help: "fmt [PATH...] [--check] [--json] | fmt --stdin"},
+			Run:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {
+				RunFmt(args, workDir)
+			},
+		},
+		CommandRoute{
+			Meta: CommandRouteMeta{Name: "fmt-next", Help: "fmt-next [PATH...] [--check] [--laws]"},
+			Run:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {
+				RunFmtNext(args, workDir)
+			},
+		},
+		CommandRoute{
+			Meta: CommandRouteMeta{Name: "check", Help: "check [PATH...] [--strict] [--json] [-j N] [--fresh]"},
+			Run:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {
+				RunCheckWith(args, workDir, environ, tooling)
+			},
+		},
+		CommandRoute{
+			Meta: CommandRouteMeta{Name: "diagnostics", Help: "diagnostics [PATH] [--strict] [--json]"},
+			Run:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {
+				RunDiagnostics(args, workDir, environ, tooling)
+			},
+		},
+		CommandRoute{
+			Meta: CommandRouteMeta{Name: "test", Help: "test [PATH...] [-k PATTERN] [--skip PATTERN] [--fresh] [-j N] [--seed N] [--json]"},
+			Run:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {
+				RunTestExec(args, workDir, environ, tooling.Self.Exe)
+			},
+		},
+		CommandRoute{
+			Meta: CommandRouteMeta{Name: "build", Help: "build [PATH] [-o PATH] [--locked] [--debug] [--release] [--platform OS/ARCH]"},
+			Run:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {
+				RunBuildExec(args, workDir, environ, tooling.Self)
+			},
+		},
+		CommandRoute{
+			Meta: CommandRouteMeta{Name: "run", Help: "run [PATH] [--locked] [--debug] [--json] [--] [ARGS...]"},
+			Run:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {
+				RunRunExec(args, workDir, environ, tooling.Self)
+			},
+		},
+		CommandRoute{
+			Meta: CommandRouteMeta{Name: "lib", Help: "lib [PATH] -o DIR"},
+			Run:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {
+				RunLibExec(args, workDir, environ, tooling.Self)
+			},
+		},
+		CommandRoute{
+			Meta: CommandRouteMeta{Name: "lint", Help: "lint [PATH...] [--strict] [--json] [--fresh]"},
+			Run:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {
+				RunLintExec(args, workDir, environ, tooling)
+			},
+		},
+		CommandRoute{
+			Meta: CommandRouteMeta{Name: "fix", Help: "fix [--check] [--json] [PATH...]"},
+			Run:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {
+				RunFix(args, workDir, environ, tooling.Self.Exe)
+			},
+		},
+		CommandRoute{
+			Meta: CommandRouteMeta{Name: "mutants", Help: "mutants [PATH...] [--list] [--derived] [--strict] [--json] [-k PATTERN] [--skip PATTERN] [-j N]"},
+			Run:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {
+				RunMutantsExec(args, workDir, environ, tooling.Self.Exe)
+			},
+		},
+		CommandRoute{
+			Meta: CommandRouteMeta{Name: "verify", Help: "verify mutants|explore|hygiene|conform|cases ..."},
+			Run:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {
+				RunVerifyExec(args, workDir, environ, tooling.Self.Exe)
+			},
+		},
+		CommandRoute{
+			Meta: CommandRouteMeta{Name: "gen", Help: "gen rpc|cli [--check] DIR.OPTYPE"},
+			Run:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {
+				RunGen(args, workDir, environ, tooling.Self.Exe)
+			},
+		},
+		CommandRoute{
+			Meta: CommandRouteMeta{Name: "version", Help: "version [--json]"},
+			Run:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {
+				runVersion(args)
+			},
+		},
+		CommandRoute{
+			Meta: CommandRouteMeta{Name: "bind", Help: "bind [-o DIR] PACKAGE..."},
+			Run:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {
+				RunBind(args, workDir)
+			},
+		},
+		CommandRoute{
+			Meta: CommandRouteMeta{Name: "work", Help: "work COMMAND [ARGS...]"},
+			Run:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {
+				RunWork(args, workDir, tooling.Self.Exe)
+			},
+		},
+		CommandRoute{
+			Meta: CommandRouteMeta{Name: "graph", Help: "graph [--in DIR|DIR/...] export|cycles|waves [--json]"},
+			Run:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {
+				RunGraph(args, workDir, environ, tooling)
+			},
+		},
+		CommandRoute{
+			Meta: CommandRouteMeta{Name: "inspect", Help: "inspect [api|machine|deps|facts|copies|forms|rewrites|graph] ..."},
+			Run:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {
+				RunInspect(args, workDir, environ, tooling)
+			},
+		},
+		CommandRoute{
+			Meta: CommandRouteMeta{Name: "code", Help: "code [--in DIR] [--json] COMMAND [ARGS...]"},
+			Run:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {
+				RunCode(args, workDir, environ, tooling)
+			},
+		},
+		CommandRoute{
+			Meta: CommandRouteMeta{Name: "task", Help: "task --list [--json] [DIR] | task gen [--check] [--fresh] [NAME...]"},
+			Run:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {
+				RunTask(args, workDir, environ, tooling)
+			},
+		},
+		CommandRoute{
+			Meta: CommandRouteMeta{Name: "get", Help: "get MODULE[@VERSION]..."},
+			Run:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {
+				RunGet(args, workDir, environ)
+			},
+		},
+		CommandRoute{
+			Meta: CommandRouteMeta{Name: "budget", Help: "budget -- COMMAND [ARGS...]"},
+			Run:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {
+				RunBudget(args, workDir, environ)
+			},
+		},
+		CommandRoute{
+			Meta: CommandRouteMeta{Name: "tsmap", Help: "tsmap [--emit-js FILE.ergo]"},
+			Run:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {
+				RunTsmap(args, workDir, environ, tooling)
+			},
+		},
+		CommandRoute{
+			Meta: CommandRouteMeta{Name: "conform", Help: "conform [DIR] --machine M --trace FILE"},
+			Run:  func(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {
+				RunConform(args, workDir, environ, tooling)
+			},
+		},
+	}
+}
+
+func dispatchRunCase(mem fstest.Memory, args []string) (int, string) {
+	let rec = io.NewRecorder()
+	let code = with context {
+		fs.Files:  mem,
+		fs.Writes: mem,
+		io.Stdout: rec,
+		io.Stderr: rec,
+		io.Stdin:  io.NewInput(""),
+	} {
+		Dispatch(args, "/ws", []string{})
+	}
+	(code, rec.Text())
+}
+
+// DispatchRouteTableCoversEveryActiveCommand asserts that commandRoutes() and
+// commandHostRoutes() partition every active command in AllCommands() with
+// unique names (dev alone in commandHostRoutes because RunDev needs os.Ambient,
+// which laws and DispatchExec do not hold), zero removed/dark entries, and
+// DispatchExec exit-code parity without falling through to runStubHook.
+law DispatchRouteTableCoversEveryActiveCommand() {
+	let execRoutes = commandRoutes()
+	let hostRoutes = commandHostRoutes()
+	if execRoutes.Len() == 0 || hostRoutes.Len() == 0 {
+		return false
+	}
+	let mut seen = Map[string, bool]{}
+	let mut execSet = Map[string, bool]{}
+	let mut hostSet = Map[string, bool]{}
+	for r in execRoutes {
+		if r.Meta.Name == "" || r.Meta.Help == "" {
+			return false
+		}
+		if seen.Get(r.Meta.Name) == (option.Some[bool]{Value: true}) {
+			return false
+		}
+		seen = seen.Put(r.Meta.Name, true)
+		execSet = execSet.Put(r.Meta.Name, true)
+	}
+	for r in hostRoutes {
+		if r.Meta.Name == "" || r.Meta.Help == "" {
+			return false
+		}
+		if seen.Get(r.Meta.Name) == (option.Some[bool]{Value: true}) {
+			return false
+		}
+		seen = seen.Put(r.Meta.Name, true)
+		hostSet = hostSet.Put(r.Meta.Name, true)
+	}
+	if hostRoutes.Len() != 1 || hostSet.Get("dev") != (option.Some[bool]{Value: true}) {
+		return false
+	}
+	if execSet.Get("dev") == (option.Some[bool]{Value: true}) {
+		return false
+	}
+	if execSet.Get("task") != (option.Some[bool]{Value: true}) {
+		return false
+	}
+	let mut activeCount = 0
+	for c in AllCommands() {
+		match c.Fate {
+		case FateAvailable:
+			activeCount = activeCount + 1
+			if seen.Get(c.Name) != (option.Some[bool]{Value: true}) {
+				return false
+			}
+		case FateRemoved | FateDark:
+			if seen.Get(c.Name) == (option.Some[bool]{Value: true}) {
+				return false
+			}
+		}
+	}
+	if seen.Len() != activeCount {
+		return false
+	}
+
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/a.ergo", "func F() int { 1 }\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+
+	let (cEmpty, _) = dispatchRunCase(mem, []string{})
+	if cEmpty != 2 {
+		return false
+	}
+	for h in [][]string{[]string{"--help"}, []string{"-h"}, []string{"help"}, []string{"--help-all"}} {
+		let (ch, _) = dispatchRunCase(mem, h)
+		if ch != 0 {
+			return false
+		}
+	}
+	for rem in [][]string{[]string{"edition"}, []string{"lint", "receipt"}, []string{"query"}, []string{"type"}, []string{"explain"}} {
+		let (cr, outR) = dispatchRunCase(mem, rem)
+		if cr != 2 || !strings.Contains(outR, "removed in v1") {
+			return false
+		}
+	}
+	for dark in [][]string{[]string{"lsp"}, []string{"mcp"}} {
+		let (cd, outD) = dispatchRunCase(mem, dark)
+		if cd != 2 || !strings.Contains(outD, "unavailable until ported") {
+			return false
+		}
+	}
+	let (cUnk, outUnk) = dispatchRunCase(mem, []string{"unknown-cmd-xyz"})
+	if cUnk != 2 || !strings.Contains(outUnk, "unknown command unknown-cmd-xyz") {
+		return false
+	}
+
+	let parityCases = [][]string{
+		[]string{"fmt", "--help"},
+		[]string{"fmt-next", "--help"},
+		[]string{"check", "--help"},
+		[]string{"diagnostics", "--help"},
+		[]string{"test", "--help"},
+		[]string{"build", "--help"},
+		[]string{"run", "--help"},
+		[]string{"lib", "--help"},
+		[]string{"lint", "--help"},
+		[]string{"fix", "--help"},
+		[]string{"mutants", "--help"},
+		[]string{"verify", "--help"},
+		[]string{"gen", "--help"},
+		[]string{"version", "--help"},
+		[]string{"bind", "--help"},
+		[]string{"graph", "--help"},
+		[]string{"inspect", "--help"},
+		[]string{"get", "--help"},
+		[]string{"budget", "--help"},
+		[]string{"tsmap", "--help"},
+		[]string{"conform", "--help"},
+		[]string{"task", "--list", "--json"},
+	}
+	for args in parityCases {
+		let (code, out) = dispatchRunCase(mem, args)
+		if code != 0 || strings.Contains(out, "pending backend cutover") {
+			return false
+		}
+	}
+	let (cWork, outWork) = dispatchRunCase(mem, []string{"work", "--help"})
+	if cWork != 1 || !strings.Contains(outWork, "work is not on PATH") || strings.Contains(outWork, "pending backend cutover") {
+		return false
+	}
+	let (cCode, outCode) = dispatchRunCase(mem, []string{"code", "--bad-flag"})
+	if cCode != 2 || !strings.Contains(outCode, "ergo code: unknown option") || strings.Contains(outCode, "pending backend cutover") {
+		return false
+	}
+	let (cTaskBad, outTaskBad) = dispatchRunCase(mem, []string{"task", "--bad-flag"})
+	if cTaskBad != 2 || !strings.Contains(outTaskBad, "unknown option") || strings.Contains(outTaskBad, "pending backend cutover") {
+		return false
+	}
+	for badCmd in []string{"check", "version", "conform", "budget", "graph", "inspect"} {
+		let (cBad, outBad) = dispatchRunCase(mem, []string{badCmd, "--no-such-flag"})
+		if cBad != 2 || strings.Contains(outBad, "pending backend cutover") {
+			return false
+		}
+	}
+	true
+}
+
+// DispatchHost is the entry's routing: host-only commands (dev, whose host
+// providers need Ambient, which only the entry chain holds) route through
+// commandHostRoutes(); every other command delegates to DispatchExec so
+// Dispatch and DispatchExec keep non-Ambient effect rows for laws and tests.
 func DispatchHost(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin | Ambient {
-	let first = if args.Len() > 0 { args[0] } else { "" }
-	if first == "dev" {
-		return RunDev(args[1:args.Len()], workDir, environ, tooling)
+	if args.Len() > 0 {
+		let first = args[0]
+		for route in commandHostRoutes() {
+			if route.Meta.Name == first {
+				return route.Run(args[1:args.Len()], workDir, environ, tooling)
+			}
+		}
 	}
 	DispatchExec(args, workDir, environ, tooling)
 }
@@ -360,73 +708,24 @@ func DispatchExec(args []string, workDir string, environ []string, tooling Tooli
 		io.Stdout.Print(GeneralHelpAll())
 		return 0
 	}
-	if first == "fmt" {
-		return RunFmt(args[1:args.Len()], workDir)
+	let looked = LookupCommand(args)
+	match looked {
+	case option.Some[CommandDesc] as found:
+		let cmd = found.Value
+		match cmd.Fate {
+		case FateRemoved:
+			io.Stderr.Eprintln("ergo " + cmd.Name + ": removed in v1; " + cmd.Reason)
+			return 2
+		case FateDark | FateAvailable:
+		}
+	case option.None:
 	}
-	if first == "fmt-next" {
-		return RunFmtNext(args[1:args.Len()], workDir)
+	for route in commandRoutes() {
+		if route.Meta.Name == first {
+			return route.Run(args[1:args.Len()], workDir, environ, tooling)
+		}
 	}
-	if first == "check" {
-		return RunCheckWith(args[1:args.Len()], workDir, environ, tooling)
-	}
-	if first == "diagnostics" {
-		return RunDiagnostics(args[1:args.Len()], workDir, environ, tooling)
-	}
-	if first == "test" {
-		return RunTestExec(args[1:args.Len()], workDir, environ, tooling.Self.Exe)
-	}
-	if first == "build" {
-		return RunBuildExec(args[1:args.Len()], workDir, environ, tooling.Self)
-	}
-	if first == "run" {
-		return RunRunExec(args[1:args.Len()], workDir, environ, tooling.Self)
-	}
-	if first == "lib" {
-		return RunLibExec(args[1:args.Len()], workDir, environ, tooling.Self)
-	}
-	if first == "lint" && !(args.Len() >= 2 && args[1] == "receipt") {
-		return RunLintExec(args[1:args.Len()], workDir, environ, tooling)
-	}
-	if first == "fix" {
-		return RunFix(args[1:args.Len()], workDir, environ, tooling.Self.Exe)
-	}
-	if first == "mutants" {
-		return RunMutantsExec(args[1:args.Len()], workDir, environ, tooling.Self.Exe)
-	}
-	if first == "verify" {
-		return RunVerifyExec(args[1:args.Len()], workDir, environ, tooling.Self.Exe)
-	}
-	if first == "gen" {
-		return RunGen(args[1:args.Len()], workDir, environ, tooling.Self.Exe)
-	}
-	if first == "version" {
-		return runVersion(args[1:args.Len()])
-	}
-	if first == "bind" {
-		return RunBind(args[1:args.Len()], workDir)
-	}
-	if first == "work" {
-		return RunWork(args[1:args.Len()], workDir, tooling.Self.Exe)
-	}
-	if first == "graph" {
-		return RunGraph(args[1:args.Len()], workDir, environ, tooling)
-	}
-	if first == "inspect" {
-		return RunInspect(args[1:args.Len()], workDir, environ, tooling)
-	}
-	if first == "code" {
-		return RunCode(args[1:args.Len()], workDir, environ, tooling)
-	}
-	if first == "task" {
-		return RunTask(args[1:args.Len()], workDir, environ, tooling)
-	}
-	if first == "get" {
-		return RunGet(args[1:args.Len()], workDir, environ)
-	}
-	if first == "budget" {
-		return RunBudget(args[1:args.Len()], workDir, environ)
-	}
-	match LookupCommand(args) {
+	match looked {
 	case option.Some[CommandDesc] as found:
 		let cmd = found.Value
 		match cmd.Fate {
@@ -848,6 +1147,51 @@ test DispatchRoutesFmtCheckHelpAndStubs {
 	}
 	assert codeRun == 0
 	assert strings.Contains(recRun.Text(), "ergo run")
+}
+
+// DispatchRoutesConformAndVerifyConform: ergo conform and ergo verify conform
+// reach RunConform, not the backend cutover stub ("pending backend cutover",
+// exit 2) or verify's old "host verification harness" refusal. The machine
+// and the trace are in memory. RunConform reads the trace and parses the
+// package before it judges, so a machine the package lacks and a trace that
+// is missing each stop there with RunConform's own words; the judge itself
+// is conformCmdJudge's law, which costs a check against std per case.
+test DispatchRoutesConformAndVerifyConform {
+	let files = Map[string, string]{
+		"/ws/ergo.mod":       "module sample\n",
+		"/ws/lamp/lamp.ergo": conformCmdLamp,
+		"/ws/trace.jsonl":    "{\"signal\": \"Flip\"}\n{\"signal\": \"Jam\"}\n",
+	}
+	let mem = fstest.MemoryWith(files) catch {
+	case fstest.BadFixture:
+		assert false
+		return
+	}
+	let recConform = io.NewRecorder()
+	let codeConform = with context {
+		fs.Files:  mem,
+		fs.Writes: mem,
+		io.Stdout: recConform,
+		io.Stderr: recConform,
+		io.Stdin:  io.NewInput(""),
+	} {
+		Dispatch([]string{"conform", "./lamp", "--machine", "Bulb", "--trace", "trace.jsonl"}, "/ws", []string{})
+	}
+	assert codeConform == 2
+	assert recConform.Text() == "conform: the package has no type Bulb\n"
+
+	let recVerify = io.NewRecorder()
+	let codeVerify = with context {
+		fs.Files:  mem,
+		fs.Writes: mem,
+		io.Stdout: recVerify,
+		io.Stderr: recVerify,
+		io.Stdin:  io.NewInput(""),
+	} {
+		Dispatch([]string{"verify", "conform", "./lamp", "--machine", "Lamp", "--trace", "missing.jsonl"}, "/ws", []string{})
+	}
+	assert codeVerify == 1
+	assert recVerify.Text() == "open missing.jsonl: no such file or directory\n"
 }
 
 // VersionPrintsTheBuildsVersion checks that ergo version names the build's

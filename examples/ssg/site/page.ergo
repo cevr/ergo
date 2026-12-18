@@ -92,3 +92,53 @@ func allItems(block []string) bool {
 	}
 	true
 }
+
+// FrontMatterIsRead: a value is the text after the first colon of its
+// line, trimmed, so a title may hold a colon; the body is every line after
+// the closing ---; and a page with no front matter is all body, titled by
+// its path.
+law FrontMatterIsRead(s string) {
+	let v = "v" + pageOneLine(s) + ": w"
+	let body = "# " + s + "\n"
+	let p = ParsePage("a.md", "---\ntitle: "+v+"\nlayout: post\n---\n"+body) catch {
+	case BadFrontMatter:
+		return false
+	}
+	let plain = ParsePage("b.md", "x"+s) catch {
+	case BadFrontMatter:
+		return false
+	}
+	TitleOf(p) == v && p.Meta.Get("layout") == (option.Some[string]{Value: "post"}) && p.Body == body && TitleOf(plain) == "b.md" && plain.Body == "x"+s
+}
+
+// BadFrontMatterNamesTheLine: a line of front matter that is not
+// "key: value" fails with its line, and front matter with no closing ---
+// fails at its last line, however many good lines come before.
+law BadFrontMatterNamesTheLine(items []string) {
+	let k = items.Len()
+	let mut good = ""
+	for i in 0..k {
+		good = good + "\nk\(i): v"
+	}
+	pageBad("---"+good+"\n---\nbody") == "ok" && pageBad("---"+good+"\noops\n---\n") == "\(k + 2) oops" && pageBad("---"+good) == "\(k + 1) no closing ---"
+}
+
+// MarkupEscapesAndBlocks: each block of a body is a heading, a list or a
+// paragraph, and its text is escaped in every one of them.
+law MarkupEscapesAndBlocks(s string) {
+	let t = "x" + pageOneLine(spice(s)) + "x"
+	let e = html.Escape(t)
+	Markup("# "+t) == "<h1>"+e+"</h1>" && Markup("## "+t) == "<h2>"+e+"</h2>" && Markup(t+"\n"+t+"\n\n- "+t+"\n- "+t) == "<p>"+e+" "+e+"</p>\n<ul><li>"+e+"</li><li>"+e+"</li></ul>"
+}
+
+// pageOneLine is s with no line breaks.
+func pageOneLine(s string) string { strings.ReplaceAll(strings.ReplaceAll(s, "\n", ""), "\r", "") }
+
+// pageBad is the line and text that ParsePage refuses in text, or "ok".
+func pageBad(text string) string {
+	let _ = ParsePage("x.md", text) catch {
+	case BadFrontMatter as b:
+		return "\(b.Line) \(b.Text)"
+	}
+	"ok"
+}

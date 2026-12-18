@@ -10,9 +10,11 @@ import compiler/nativert
 import compiler/nb2/emit
 import compiler/nb2/fromcheck
 import compiler/nb2/mir
+import compiler/objfmt
 import compiler/syntax
 import compiler/testplan
 import option
+import os
 import strings
 
 // Backend is what ergo-nb2 needs of the direct backend (compiler/nb2): the
@@ -53,10 +55,18 @@ type Direct {} implements Backend
 
 // Build lowers prog from root's main (or Main) through fromcheck with
 // externs (std/native.externs text) and emits + links the counted native
-// ELF64 executable (emit.Native) with compiler/nativert's
-// prebuilt freestanding runtime: BuildFor linux/amd64.
+// image (emit.NativeFor) for the host platform os.Current names when
+// emit.TargetOf knows it, linux/amd64 otherwise, with compiler/nativert's
+// prebuilt freestanding runtime.
 func Build(d Direct, prog load.Program, root string, externs string) string fails Refused {
-	buildDirect(emit.LinuxAmd64, prog, root, externs)
+	let plat = os.Current()
+	let t = match emit.TargetOf(plat.OS + "/" + plat.Arch) {
+	case option.Some as named:
+		named.Value
+	case option.None:
+		emit.LinuxAmd64
+	}
+	buildDirect(t, prog, root, externs)
 }
 
 // BuildFor is Build for target t: emit.NativeFor t, linked with t's
@@ -372,4 +382,93 @@ func layoutRefusal(mp mir.Program, fn string) option.Option[string] {
 		return option.Some{strings.Join(lines, "\n")}
 	}
 	option.None
+}
+
+// machoMapBase is where a Mach-O __TEXT segment with fileoff 0 maps.
+let machoImageMapBase = uint64(0x100000000)
+
+// machoEntryOffIn is the LC_MAIN entryoff of Mach-O image b, its file
+// offset in __TEXT, or -1 when b has no LC_MAIN or is truncated.
+func machoEntryOffIn(b []byte) int fails objfmt.Short {
+	let ncmds = try objfmt.ReadU32At(b, 16)
+	let mut at = 32
+	for _ in 0..int(ncmds) {
+		let cmd = try objfmt.ReadU32At(b, at)
+		let size = int(try objfmt.ReadU32At(b, at+4))
+		if cmd == uint32(0x80000028) {
+			return int(try objfmt.ReadU64At(b, at+8))
+		}
+		if size < 8 {
+			return -1
+		}
+		at = at + size
+	}
+	-1
+}
+
+// BuildForDarwinArm64WritesSignedMachO: one checked program built by
+// BuildFor for each target gives that platform's executable: ELF64
+// x86-64 and AArch64 images for linux/amd64 and linux/arm64, and for
+// darwin/arm64 a Mach-O64 MH_EXECUTE (magic 0xfeedfacf, CPU_TYPE_ARM64)
+// objfmt.MachOImageIsWellFormed accepts at its LC_MAIN entry.
+law BuildForDarwinArm64WritesSignedMachO(seed uint8) {
+	if seed != uint8(0) {
+		return true
+	}
+	let rt = prebuiltFor(emit.DarwinArm64) catch {
+	case Refused:
+		return false
+	}
+	if rt.Len() == 0 || rt[0].Len() < 4 {
+		return false
+	}
+	let rtMagic = objfmt.ReadU32At(rt[0], 0) catch {
+	case objfmt.Short:
+		return false
+	}
+	if rtMagic != objfmt.MachoMagic64 {
+		return false
+	}
+	let src = "func Main(argc int) int { argc + \(int(seed)) }\n"
+	let u = load.UnitOf(load.TablesOf("", "@pkg p p 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, []string{"p/p.ergo"})
+	let prog = load.LoadAll([]load.Unit{u}, []types.Iface{}, 1)
+	let mut ok = true
+	for t in []emit.Target{emit.LinuxAmd64, emit.LinuxArm64, emit.DarwinArm64} {
+		let img = BuildFor(t, prog, "p", "") catch {
+		case Refused:
+			return false
+		}
+		let b = img.Bytes()
+		if b.Len() < 64 {
+			return false
+		}
+		match t {
+		case emit.LinuxAmd64:
+			ok = ok && b[0] == byte(127) && b[1] == byte(69) && b[2] == byte(76) && b[3] == byte(70) && b[4] == byte(2) && b[5] == byte(1) && b[16] == byte(2) && b[17] == byte(0) && b[18] == byte(62) && b[19] == byte(0)
+		case emit.LinuxArm64:
+			ok = ok && b[0] == byte(127) && b[1] == byte(69) && b[2] == byte(76) && b[3] == byte(70) && b[4] == byte(2) && b[5] == byte(1) && b[16] == byte(2) && b[17] == byte(0) && b[18] == byte(183) && b[19] == byte(0)
+		case emit.DarwinArm64:
+			let magic = objfmt.ReadU32At(b, 0) catch {
+			case objfmt.Short:
+				return false
+			}
+			let cpu = objfmt.ReadU32At(b, 4) catch {
+			case objfmt.Short:
+				return false
+			}
+			let kind = objfmt.ReadU32At(b, 12) catch {
+			case objfmt.Short:
+				return false
+			}
+			let off = machoEntryOffIn(b) catch {
+			case objfmt.Short:
+				return false
+			}
+			if magic != objfmt.MachoMagic64 || cpu != objfmt.MachoCpuTypeArm64 || kind != uint32(2) || off < 0 {
+				return false
+			}
+			ok = ok && objfmt.MachOImageIsWellFormed(b, machoImageMapBase+uint64(off))
+		}
+	}
+	ok
 }

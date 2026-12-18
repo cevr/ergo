@@ -24,6 +24,7 @@
 import cmp
 import collections
 import core
+import math
 import option
 import testing/allocs
 
@@ -210,6 +211,39 @@ law SortByIsAPermutation(xs []int) {
 // SortByOfNaturalIsSort: SortBy by Natural is Sort.
 law SortByOfNaturalIsSort(xs []int) { Equal(SortBy(xs, cmp.Natural[int]), Sort(xs)) }
 
+// slicesOffgoChaos is an order that breaks cmp.Order's laws when lawful is
+// false, and is the natural order when it is true: the provider the
+// member laws see is the lawful one, and the SortBy law below builds the
+// unlawful one.
+type slicesOffgoChaos { k int, lawful bool } implements cmp.Order[int]
+
+// Compare is slicesOffgoChaos's order: natural when lawful, otherwise a
+// function of a's residue that is no order.
+func Compare(o slicesOffgoChaos, a int, b int) int {
+	if o.lawful {
+		return cmp.Compare(a, b)
+	}
+	((a*7+b*3+o.k)%3+3)%3 - 1
+}
+
+// newSlicesOffgoChaos builds the lawful slicesOffgoChaos a provider law
+// draws.
+func newSlicesOffgoChaos() slicesOffgoChaos { slicesOffgoChaos{k: 0, lawful: true} }
+
+// SortByEndsUnderAnUnlawfulOrder: an order that breaks cmp.Order's laws
+// makes SortBy give some order of the same elements, never reading outside
+// xs and always ending.
+law SortByEndsUnderAnUnlawfulOrder(xs []int, k int) {
+	let order = slicesOffgoChaos{k: (k%3 + 3) % 3, lawful: false}
+	let out = SortBy(xs, order)
+	let mut same = out.Len() == xs.Len()
+	for x in xs {
+		same = same && count(out, x) == count(xs, x)
+	}
+	let equal = Repeat([]int{0}, 21)
+	Equal(SortBy(equal, slicesOffgoChaos{k: 0, lawful: false}), equal) && same
+}
+
 // SortStableKeepsTies: of two elements whose keys are equal,
 // SortStableFunc keeps first the one that is first in xs. The key is
 // x % 3, so ties are common.
@@ -260,6 +294,14 @@ func Contains[T comparable](xs []T, x T) bool {
 law ContainsIffIndex(xs []int, x int) {
 	let i = Index(xs, x)
 	Contains(xs, x) == (i >= 0) && (i < 0 || xs[i] == x)
+}
+
+// ContainsNaNIsNotFound: Contains compares by ==, so a NaN is found by no
+// slice, its own value included, as Go's slices.Contains.
+law ContainsNaNIsNotFound(xs []int) {
+	let nan = math.NaN()
+	let fs = Transform(xs, func(x int) float64 { float64(x) })
+	!Contains(fs, nan) && !Contains(fs.Append(nan), nan)
 }
 
 // IsStrictlySorted reports whether each element of xs is below the next:
@@ -434,6 +476,39 @@ func Min[T cmp.Ordered](xs []T) option.Option[T] {
 	} else {
 		option.Some[T]{Value: smallest(xs)}
 	}
+}
+
+// MaxMinFollowGoNaN: Max and Min agree with Go's max and min on floats: a
+// NaN in xs gives NaN, Max(-0, +0) is +0 and Min(+0, -0) is -0.
+law MaxMinFollowGoNaN(xs []int) {
+	let nan = math.NaN()
+	let posZero = 0.0
+	let negZero = math.Float64frombits(0x8000000000000000)
+	let tail = Transform(xs, func(x int) float64 { float64(x) }).Append(1.0).Append(nan)
+	let nanBoth = match Max(tail) {
+	case option.Some[float64] as v:
+		math.IsNaN(v.Value)
+	case option.None:
+		false
+	} && match Min(tail) {
+	case option.Some[float64] as v:
+		math.IsNaN(v.Value)
+	case option.None:
+		false
+	}
+	let maxZero = match Max([]float64{negZero, posZero}) {
+	case option.Some[float64] as v:
+		math.Float64bits(v.Value) == math.Float64bits(posZero)
+	case option.None:
+		false
+	}
+	let minZero = match Min([]float64{posZero, negZero}) {
+	case option.Some[float64] as v:
+		math.Float64bits(v.Value) == math.Float64bits(negZero)
+	case option.None:
+		false
+	}
+	nanBoth && maxZero && minZero
 }
 
 // Last is the final element of xs, or None when xs is empty. A derived
@@ -667,6 +742,30 @@ law BinarySearchFindsTheFirst(xs []int, x int) {
 	case option.None:
 		!Contains(s, x)
 	}
+}
+
+// BinarySearchFindsNaN: BinarySearch searches in cmp.Less's order, in which
+// a NaN is before every other value, and finds a NaN as one NaN matches
+// another, as Go's slices.BinarySearch.
+law BinarySearchFindsNaN(xs []int) {
+	let nan = math.NaN()
+	let fixed = Ascend([]float64{nan, -2.5, 1.5})
+	let a = Ascend(Transform(xs, func(x int) float64 { float64(x) }).Append(nan).Append(1.5).Append(-2.5))
+	let s = Items(a)
+	let fixedFound = BinarySearch(fixed, nan) == option.Some[int]{Value: 0} && BinarySearch(fixed, -2.5) == option.Some[int]{Value: 1}
+	let nanFound = match BinarySearch(a, nan) {
+	case option.Some[int] as i:
+		i.Value == 0 && math.IsNaN(s[0])
+	case option.None:
+		false
+	}
+	let valueFound = match BinarySearch(a, 1.5) {
+	case option.Some[int] as i:
+		s[i.Value] == 1.5
+	case option.None:
+		false
+	}
+	fixedFound && nanFound && valueFound
 }
 
 // Equal reports whether a and b have the same length and equal elements in

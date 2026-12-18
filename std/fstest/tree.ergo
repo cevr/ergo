@@ -268,3 +268,53 @@ func walk(t Tree, path string, follow bool) Node fails fs.NotFound | fs.Failed |
 		}
 	}
 }
+
+// TreeAbsoluteLinkEscapes: following a symbolic link whose target starts
+// with "/" fails fs.Escapes even when the target matches a node in the
+// tree, while Lstat without a trailing "/" describes the link itself.
+law TreeAbsoluteLinkEscapes(name string, sub string) {
+	let leaf = if name == "" || name == "." || name == ".." || name == "abs" || strings.Contains(name, "/") { "f" } else { name }
+	let dir = if sub == "" || sub == "." || sub == ".." || sub == "abs" || sub == leaf || strings.Contains(sub, "/") { "d" } else { sub }
+	let t = NewTree([]Node{
+		File{Path: leaf, Text: "ok"},
+		Link{Path: "abs", Target: "/" + leaf},
+		Link{Path: dir + "/abs", Target: "/" + leaf},
+	})
+	let mut escapedRead = false
+	let _ = t.ReadFile("abs") catch {
+	case fs.Escapes:
+		escapedRead = true
+		""
+	case fs.NotFound, fs.Denied, fs.Failed:
+		""
+	}
+	let mut escapedStat = false
+	let _ = t.Stat(dir + "/abs") catch {
+	case fs.Escapes:
+		escapedStat = true
+		fs.Info{Name: "", Size: 0, Dir: false, Perm: 0}
+	case fs.NotFound, fs.Denied, fs.Failed:
+		fs.Info{Name: "", Size: 0, Dir: false, Perm: 0}
+	}
+	let mut escapedDir = false
+	let _ = t.ReadDir("abs") catch {
+	case fs.Escapes:
+		escapedDir = true
+		[]string{}
+	case fs.NotFound, fs.Denied, fs.Failed:
+		[]string{}
+	}
+	let mut escapedLstatSlash = false
+	let _ = t.Lstat("abs/") catch {
+	case fs.Escapes:
+		escapedLstatSlash = true
+		fs.Info{Name: "", Size: 0, Dir: false, Perm: 0}
+	case fs.NotFound, fs.Denied, fs.Failed:
+		fs.Info{Name: "", Size: 0, Dir: false, Perm: 0}
+	}
+	let info = t.Lstat("abs") catch {
+	case fs.NotFound, fs.Denied, fs.Failed, fs.Escapes:
+		return false
+	}
+	escapedRead && escapedStat && escapedDir && escapedLstatSlash && !info.Dir && info.Size == ("/"+leaf).Len()
+}

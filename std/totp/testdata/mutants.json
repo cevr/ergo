@@ -12,6 +12,90 @@
       "killers": [
         "std/totp:law:HotpAgreesWithGo"
       ]
+    },
+    {
+      "name": "au3-window-of-ten",
+      "origin": "wf10 MCP-AUTH-AGENT AU3",
+      "file": "std/totp/totp.ergo",
+      "decl": "NewParams",
+      "from": "if window < 0 || window > 2 {",
+      "to": "if window < 0 || window > 10 {",
+      "rule": "stdlib.md totp 2: the window is 0, 1 or 2 periods.",
+      "killers": [
+        "std/totp:law:NewParamsBoundsTheWindow"
+      ]
+    },
+    {
+      "name": "au3-window-ignored",
+      "origin": "wf10 MCP-AUTH-AGENT AU3",
+      "file": "std/totp/totp.ergo",
+      "decl": "VerifyWork",
+      "from": "for d in -p.window..p.window+1 {",
+      "to": "for d in -10..11 {",
+      "rule": "stdlib.md totp 2: Verify accepts only the steps of the window.",
+      "killers": [
+        "std/totp:law:OutsideWindowFails"
+      ]
+    },
+    {
+      "name": "au3-steps-before-1970-round-up",
+      "origin": "wf10 MCP-AUTH-AGENT AU3",
+      "file": "std/totp/totp.ergo",
+      "decl": "StepOf",
+      "from": "return sec/per - 1",
+      "to": "return sec / per",
+      "rule": "stdlib.md totp 1: the step is the whole periods since 1970, rounded down.",
+      "killers": [
+        "std/totp:law:StepsAreWholePeriods"
+      ]
+    },
+    {
+      "name": "hk-verify-short-code",
+      "origin": "wf10 HMAC-KEYED",
+      "file": "std/totp/totp.ergo",
+      "decl": "VerifyWork",
+      "from": "\tif code.Len() != p.digits {",
+      "to": "\tif code.Len() > p.digits {",
+      "rule": "A code shorter than p's digits verifies nothing, though its number may match.",
+      "killers": [
+        "std/totp:law:ShortCodeFails"
+      ]
+    },
+    {
+      "name": "hk-verify-number-mod",
+      "origin": "wf10 HMAC-KEYED",
+      "file": "std/totp/totp.ergo",
+      "decl": "numberAt",
+      "from": "hotpNumber(k.inner, k.outer, step) % mod }",
+      "to": "hotpNumber(k.inner, k.outer, step) }",
+      "rule": "A step's number is the truncation to p's digits.",
+      "killers": [
+        "std/totp:law:VerifyOfCode"
+      ]
+    },
+    {
+      "name": "tf-verifykey-one-step",
+      "origin": "wf10 TOTP-FLOOR",
+      "file": "std/totp/totp.ergo",
+      "decl": "VerifyWork",
+      "from": "\t\tif numberAt(k, step, mod) == want && found == option.None {",
+      "to": "\t\tif numberAt(k, at, mod) == want && found == option.None {",
+      "rule": "VerifyKey compares the code with each step of the window.",
+      "killers": [
+        "std/totp:law:VerifyOfCode"
+      ]
+    },
+    {
+      "name": "tf-verify-early-exit",
+      "origin": "wf10 TOTP-FLOOR",
+      "file": "std/totp/totp.ergo",
+      "decl": "VerifyWork",
+      "from": "\t\t\tfound = option.Some[int64]{Value: step}\n\t\t}\n\t}\n\t(found, hashed)",
+      "to": "\t\t\tfound = option.Some[int64]{Value: step}\n\t\t\treturn (found, hashed)\n\t\t}\n\t}\n\t(found, hashed)",
+      "rule": "stdlib.md totp 2: Verify hashes every step of the window whether or not one matched, so its work, and so its time, says nothing of which step matched.",
+      "killers": [
+        "std/totp:law:SameWorkForEveryCode"
+      ]
     }
   ]
 }

@@ -1,12 +1,15 @@
 /* ergo_task_fiber_test.c: the laws of a task on its own fiber
-   (ergo_task_fiber.c), freestanding: run by prebuilt_test.ergo's
+   (ergo_task_fiber.c) and of the defect boundaries of its run and of a
+   Set member's (ergo_task.c), freestanding: run by prebuilt_test.ergo's
    FreestandingCTests, linked with every Freestanding() object and
    free_start.c, no libc. Exit status 0 when every law holds; a broken law
    writes its name to standard error. */
 #include "ergo_rt.h"
+#include "ergo_unwind.h"
 #include "fiber.h"
 
 void ergo_std_sleep(int64_t d);
+void *ergo_tasks_set_policy(const ErgoTypeDesc *fail, int64_t kind, int64_t limit, void *decide, int64_t poff);
 
 static int failures;
 
@@ -117,6 +120,105 @@ static void transform_into(TransformOut *out, int64_t a, int64_t b) {
     ergo_tasks_transform(out, &ergo_desc_int64, &ergo_desc_int64, &xs, 2, f, 8u, 32u, 8u, 0u, -1);
     ergo_closure_drop(f);
     ergo_rc_drop(xs.ptr, NULL);
+}
+
+/* Transform's calls on fibers (ergo_tasks_transform_spawn), started
+   outside a scheduler, so on one of its own: each call counts itself
+   running and yields twice, so the others go on, and gives its element
+   doubled. */
+static int64_t tr_running;
+static int64_t tr_most;
+
+static int64_t overlapping_call(void *clo, const void *arg, void *out) {
+    (void)clo;
+    tr_running++;
+    if (tr_running > tr_most) {
+        tr_most = tr_running;
+    }
+    ergo_yield();
+    ergo_yield();
+    tr_running--;
+    *(int64_t *)out = *(const int64_t *)arg * 2;
+    return 0;
+}
+
+/* Every call fails with a counted string: the first failure stops the
+   other call, which ends with its own failure all the same (it has no
+   point to see the stop at), and Transform drops that one by E's
+   descriptor. */
+static int64_t string_fails(void *clo, const void *arg, void *out) {
+    (void)clo;
+    uint8_t *p = (uint8_t *)ergo_rc_alloc(1u, 0u, 0u);
+    p[0] = (uint8_t)('0' + *(const int64_t *)arg);
+    ErgoStr s;
+    s.ptr = p;
+    s.len = 1;
+    *(ErgoStr *)out = s;
+    return 1;
+}
+
+typedef struct TransformStrOut {
+    int64_t st;
+    ErgoSlice s;
+    ErgoStr e;
+} TransformStrOut;
+
+static void transform_spawn_laws(void) {
+    int64_t four[4] = {1, 2, 3, 4};
+    ErgoSlice xs = ergo_slice_append((ErgoSlice){NULL, 0, 0}, &ergo_desc_int64, four, 4);
+    Clo *f = clo_new(overlapping_call, 0, NULL, NULL);
+    TransformOut out;
+    __builtin_memset(&out, 0xAA, sizeof out);
+    tr_running = 0;
+    tr_most = 0;
+    ergo_tasks_transform_spawn(&out, &ergo_desc_int64, &ergo_desc_int64, &xs, 2, f, 8u, 32u, 8u, 0u, -1, &ergo_desc_int64);
+    LAW("TransformRunsItsLimitAtOnce", tr_most == 2 && tr_running == 0);
+    LAW("TransformKeepsTheOrderOfXs", out.st == 0 && out.e == 0 && out.s.len == 4 && ((int64_t *)out.s.ptr)[0] == 2 && ((int64_t *)out.s.ptr)[3] == 8);
+    ergo_rc_drop(out.s.ptr, NULL);
+    ergo_closure_drop(f);
+
+    uint64_t live = ergo_alloc_stats().live_blocks;
+    Clo *g = clo_new(string_fails, 0, NULL, NULL);
+    TransformStrOut so;
+    __builtin_memset(&so, 0xAA, sizeof so);
+    ergo_tasks_transform_spawn(&so, &ergo_desc_int64, &ergo_desc_int64, &xs, 2, g, 8u, 32u, sizeof(ErgoStr), 0u, -1, &ergo_desc_string);
+    LAW("TransformGivesItsFirstFailure", so.st == 1 && so.e.len == 1 && so.s.ptr == NULL && so.s.len == 0);
+    ergo_desc_drop(&ergo_desc_string, &so.e);
+    ergo_closure_drop(g);
+    LAW("TransformDropsALaterFailure", ergo_alloc_stats().live_blocks == live);
+    ergo_rc_drop(xs.ptr, NULL);
+}
+
+/* A testing.VirtualClock's sleeper stopped while it waits, after the
+   clock's settle moved it once: the last waiter gone, the settle (an idle
+   timer, ergo_timer_arm_idle) is taken back with its reference to the
+   clock, so the clock's last drop frees it while the run still goes on,
+   as a counted program's leak check at Main's end needs. */
+static void *vclock;
+static ErgoFiber *vsleeper;
+
+static void vclock_sleeper(void *arg) {
+    (void)arg;
+    ergo_timeline_wait(vclock, 3600LL * 1000000000LL);
+}
+
+static void vclock_stopper(void *arg) {
+    (void)arg;
+    ergo_timeline_wait(vclock, 1000000000LL);
+    ergo_fiber_stop(vsleeper);
+}
+
+static void vclock_main(void *arg) {
+    (void)arg;
+    uint64_t live = ergo_alloc_stats().live_blocks;
+    vclock = ergo_vtimeline_new(0, 0);
+    vsleeper = ergo_spawn(vclock_sleeper, NULL);
+    ErgoFiber *s = ergo_spawn(vclock_stopper, NULL);
+    ergo_join(vsleeper);
+    ergo_join(s);
+    LAW("StoppedSleeperLeavesTheClock", ergo_timeline_sleepers(vclock) == 0);
+    ergo_handle_drop(vclock);
+    LAW("StoppedLastSleeperFreesTheClock", ergo_alloc_stats().live_blocks == live);
 }
 
 static int64_t run_log[4 * TASKS];
@@ -387,6 +489,245 @@ static void sleep_real_main(void *arg) {
     sleep_hour_stop_check(false);
 }
 
+/* Contained defects (ergo_task.c's boundaries). A task body defects
+   after deferring three actions, the middle one defecting too: the task
+   ends Defected (ExitOf's status 2) and its joiner goes on, every action
+   ran (a defect inside one never cuts the others), and the first defect
+   is kept with the second counted in it. */
+static int64_t dlog[16];
+static int64_t dlen;
+
+static int64_t log_action(void *clo, const void *arg, void *out) {
+    (void)arg;
+    (void)out;
+    Clo *c = (Clo *)clo;
+    c->log[(*c->len)++] = c->index;
+    return 0;
+}
+
+static int64_t defect_action(void *clo, const void *arg, void *out) {
+    (void)arg;
+    (void)out;
+    Clo *c = (Clo *)clo;
+    c->log[(*c->len)++] = c->index;
+    static const uint8_t text[] = "panic: second\n";
+    ergo_exit_defect(text, (int64_t)(sizeof(text) - 1u));
+}
+
+static void defer_action(BoxedFn fn, int64_t index) {
+    Clo *a = clo_new(fn, index, dlog, &dlen);
+    ergo_on_exit(a);
+    ergo_closure_drop(a);
+}
+
+static int64_t defecting_body(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    (void)out;
+    ergo_exit_enter();
+    defer_action(log_action, 1);
+    defer_action(defect_action, 2);
+    defer_action(log_action, 3);
+    ergo_yield();
+    static const uint8_t text[] = "panic: first\n";
+    ergo_exit_defect(text, (int64_t)(sizeof(text) - 1u));
+}
+
+static bool defect_msg_is(void *d, const char *want) {
+    const ErgoDefectCell *c = (const ErgoDefectCell *)d;
+    int64_t n = 0;
+    while (want[n] != '\0') {
+        n++;
+    }
+    if (c == NULL || c->msg_len != n) {
+        return false;
+    }
+    for (int64_t i = 0; i < n; i++) {
+        if (c->msg[i] != (uint8_t)want[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* A handle an exit action drops: a body a defect cuts leaves it to the
+   unwinding. */
+static void *held_handle;
+
+static int64_t drop_held_action(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    (void)out;
+    ergo_handle_drop(held_handle);
+    held_handle = NULL;
+    return 0;
+}
+
+static void defer_drop_held(void *h) {
+    held_handle = h;
+    Clo *a = clo_new(drop_held_action, 0, NULL, NULL);
+    ergo_on_exit(a);
+    ergo_closure_drop(a);
+}
+
+/* Wait (ergo_task_exit) on a defected task raises its defect in the
+   joiner, here a task of its own, which ends Defected with it. */
+static int64_t waiting_body(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    ergo_exit_enter();
+    Clo *b = clo_new(defecting_body, 0, NULL, NULL);
+    void *inner = ergo_task_spawn(b, &ergo_desc_int64, &ergo_desc_int64, 0u, -1);
+    ergo_closure_drop(b);
+    defer_drop_held(inner);
+    ergo_task_join(inner);
+    ExitOut ex = {7, 7};
+    ergo_task_exit(&ex, inner, 8u);
+    ergo_exit_leave();
+    *(int64_t *)out = 0;
+    return 0;
+}
+
+/* die payload: DefectHas and DefectAs read the cell's nominal payload. */
+static int64_t die_body(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    (void)out;
+    int64_t code = 42;
+    static const uint8_t text[] = "panic: main.Code\n";
+    ergo_die_raise(text, (int64_t)(sizeof(text) - 1u), &ergo_desc_int64, &code, (const uint8_t *)"main.Code", 9);
+}
+
+static void defect_main(void *arg) {
+    (void)arg;
+    dlen = 0;
+    Clo *b = clo_new(defecting_body, 0, NULL, NULL);
+    void *k = ergo_task_spawn(b, &ergo_desc_int64, &ergo_desc_int64, 0u, -1);
+    ergo_closure_drop(b);
+    ergo_task_join(k);
+    ExitOut ex = {7, 7};
+    ergo_task_exit_contained(&ex, k, 8u);
+    LAW("ContainedDefectEndsTheTaskDefected", ex.st == 2 && ex.e == 0);
+    LAW("SecondaryDefectRunsTheRemainingActions", dlen == 3 && dlog[0] == 3 && dlog[1] == 2 && dlog[2] == 1);
+    void *d = ergo_task_defect(k);
+    LAW("FirstDefectIsKeptAndTheSecondCounts", defect_msg_is(d, "panic: first\n") && ergo_defect_count(d) == 2);
+    ergo_defect_drop(d);
+    ergo_handle_drop(k);
+
+    dlen = 0;
+    Clo *w = clo_new(waiting_body, 0, NULL, NULL);
+    void *wk = ergo_task_spawn(w, &ergo_desc_int64, &ergo_desc_int64, 0u, -1);
+    ergo_closure_drop(w);
+    ergo_task_join(wk);
+    ergo_task_exit_contained(&ex, wk, 8u);
+    void *wd = ergo_task_defect(wk);
+    LAW("WaitRaisesTheChildsDefect", ex.st == 2 && defect_msg_is(wd, "panic: first\n") && held_handle == NULL);
+    ergo_defect_drop(wd);
+    ergo_handle_drop(wk);
+
+    Clo *db = clo_new(die_body, 0, NULL, NULL);
+    void *dk = ergo_task_spawn(db, &ergo_desc_int64, &ergo_desc_int64, 0u, -1);
+    ergo_closure_drop(db);
+    ergo_task_join(dk);
+    void *dd = ergo_task_defect(dk);
+    int64_t got = -1;
+    int64_t has = ergo_defect_has(dd, &ergo_desc_int64, (const uint8_t *)"main.Code", 9);
+    int64_t other = ergo_defect_has(dd, &ergo_desc_int64, (const uint8_t *)"main.Other", 10);
+    int64_t as = ergo_defect_as(&got, dd, &ergo_desc_int64, (const uint8_t *)"main.Code", 9);
+    LAW("DefectAsReadsTheDiePayload", has == 1 && other == 0 && as == 1 && got == 42);
+    ergo_defect_drop(dd);
+    ergo_handle_drop(dk);
+}
+
+/* A Set under Restart: member A defects on every run; its decide closure
+   restarts it once (wait 0) and then gives up (-1), which ends the Set:
+   the sibling B, asleep for an hour, is stopped (its sleep wakes at once
+   on the scheduler's clock, it sees the stop, and its stop unwinds it to
+   its member boundary, running its exit action), and the Set's Wait
+   raises A's defect in the owner, a task of its own. */
+static int64_t restart_runs;
+static int64_t decide_calls;
+static int64_t sibling_saw_stopping;
+static int64_t sibling_went_on;
+static uint64_t sibling_slept;
+
+static int64_t restarting_member(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    (void)out;
+    restart_runs++;
+    static const uint8_t text[] = "panic: member\n";
+    ergo_exit_defect(text, (int64_t)(sizeof(text) - 1u));
+}
+
+static int64_t decide_once(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    decide_calls++;
+    *(int64_t *)out = decide_calls == 1 ? 0 : -1;
+    return 0;
+}
+
+static int64_t sleeping_member(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    (void)out;
+    ergo_exit_enter();
+    defer_action(log_action, 9);
+    uint64_t t0 = ergo_now();
+    ergo_std_sleep(3600LL * 1000000000LL);
+    sibling_slept = ergo_now() - t0;
+    sibling_saw_stopping = ergo_fiber_stopping() ? 1 : 0;
+    ergo_unwind_stop();
+    sibling_went_on = 1;
+    ergo_exit_leave();
+    return 0;
+}
+
+static int64_t set_owner_body(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    ergo_exit_enter();
+    Clo *decide = clo_new(decide_once, 0, NULL, NULL);
+    void *s = ergo_tasks_set_policy(&ergo_desc_int64, 2, 1, decide, -1);
+    ergo_closure_drop(decide);
+    defer_drop_held(s);
+    Clo *sb = clo_new(sleeping_member, 0, NULL, NULL);
+    Clo *ab = clo_new(restarting_member, 0, NULL, NULL);
+    LAW("RestartSetAdmits", ergo_set_spawn(s, sb, 0u) == 0 && ergo_set_spawn(s, ab, 0u) == 0);
+    ergo_closure_drop(sb);
+    ergo_closure_drop(ab);
+    ergo_set_join(s);
+    ExitOut ex = {7, 7};
+    ergo_set_wait(&ex, s, 8u);
+    ergo_exit_leave();
+    *(int64_t *)out = 0;
+    return 0;
+}
+
+static void set_restart_main(void *arg) {
+    (void)arg;
+    restart_runs = 0;
+    decide_calls = 0;
+    sibling_saw_stopping = 0;
+    sibling_went_on = 0;
+    sibling_slept = 0;
+    dlen = 0;
+    Clo *o = clo_new(set_owner_body, 0, NULL, NULL);
+    void *k = ergo_task_spawn(o, &ergo_desc_int64, &ergo_desc_int64, 0u, -1);
+    ergo_closure_drop(o);
+    ergo_task_join(k);
+    ExitOut ex = {7, 7};
+    ergo_task_exit_contained(&ex, k, 8u);
+    void *d = ergo_task_defect(k);
+    LAW("RestartRunsAgainUntilDecideGivesUp", restart_runs == 2 && decide_calls == 2);
+    LAW("SetWaitRaisesItsMembersDefect", ex.st == 2 && defect_msg_is(d, "panic: member\n") && held_handle == NULL);
+    LAW("GiveUpStopsTheSiblings", sibling_saw_stopping == 1 && sibling_slept < 3600ull * 1000000000ull);
+    LAW("StoppedMemberUnwindsToItsBoundary", sibling_went_on == 0 && dlen == 1 && dlog[0] == 9);
+    ergo_defect_drop(d);
+    ergo_handle_drop(k);
+}
+
 int main(int argc, char **argv, char **envp) {
     (void)argc;
     (void)argv;
@@ -410,6 +751,7 @@ int main(int argc, char **argv, char **envp) {
     transform_into(&tr, 0, 2);
     LAW("TransformValueGivesNoFailure", tr.st == 0 && tr.s.len == 2 && tr.e == 0);
     ergo_rc_drop(tr.s.ptr, NULL);
+    transform_spawn_laws();
 
     uint64_t live = ergo_alloc_stats().live_blocks;
     for (uint64_t seed = 1; seed <= 8; seed++) {
@@ -466,6 +808,15 @@ int main(int argc, char **argv, char **envp) {
         __builtin_memset(&c, 0, sizeof c);
         c.workers = 1u;
         LAW("SleepRealSchedRuns", ergo_sched_run(&c, sleep_real_main, NULL, NULL) == 0);
+        LAW("VirtualClockSchedRuns", ergo_sched_run(&c, vclock_main, NULL, NULL) == 0);
+    }
+    for (uint64_t seed = 1; seed <= 8; seed++) {
+        ErgoSchedConfig c;
+        __builtin_memset(&c, 0, sizeof c);
+        c.deterministic = true;
+        c.seed = seed;
+        LAW("DefectSchedRuns", ergo_sched_run(&c, defect_main, NULL, NULL) == 0);
+        LAW("SetRestartSchedRuns", ergo_sched_run(&c, set_restart_main, NULL, NULL) == 0);
     }
     /* The fiber's end dropped the body, its run record and its reference
        to the cell; the joins and handle drops the rest. */

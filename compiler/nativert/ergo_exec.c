@@ -46,7 +46,7 @@ enum {
     X_IOCTL = 16, X_CLONE = 56, X_EXECVE = 59, X_WAIT4 = 61, X_KILL = 62, X_FCNTL = 72,
     X_SETPGID = 109, X_RT_SIGTIMEDWAIT = 128, X_CLOCK_GETTIME = 228,
     X_EXIT_GROUP = 231, X_OPENAT = 257, X_FACCESSAT = 269, X_PPOLL = 271,
-    X_DUP3 = 292, X_PIPE2 = 293, X_PIDFD_OPEN = 434,
+    X_DUP3 = 292, X_PIPE2 = 293, X_PRLIMIT64 = 302, X_PIDFD_OPEN = 434,
     X_GETCWD = 79, X_GETUID = 102, X_GETGID = 104, X_SETSID = 112, X_CAPSET = 126,
     X_PRCTL = 157, X_MOUNT = 165, X_MOUNT_SETATTR = 442
 };
@@ -56,7 +56,7 @@ enum {
     X_IOCTL = 29, X_CLONE = 220, X_EXECVE = 221, X_WAIT4 = 260, X_KILL = 129, X_FCNTL = 25,
     X_SETPGID = 154, X_RT_SIGTIMEDWAIT = 137, X_CLOCK_GETTIME = 113,
     X_EXIT_GROUP = 94, X_OPENAT = 56, X_FACCESSAT = 48, X_PPOLL = 73,
-    X_DUP3 = 24, X_PIPE2 = 59, X_PIDFD_OPEN = 434,
+    X_DUP3 = 24, X_PIPE2 = 59, X_PRLIMIT64 = 261, X_PIDFD_OPEN = 434,
     X_GETCWD = 17, X_GETUID = 174, X_GETGID = 176, X_SETSID = 157, X_CAPSET = 91,
     X_PRCTL = 167, X_MOUNT = 40, X_MOUNT_SETATTR = 442
 };
@@ -70,6 +70,7 @@ enum {
     XE_SIGCHLD = 17, XE_SIGKILL = 9, XE_SIGPIPE = 13,
     XE_O_CLOEXEC = 02000000, XE_O_PATH = 010000000, XE_O_RDONLY = 0, XE_O_RDWR = 2, XE_O_NOCTTY = 0400, XE_O_NONBLOCK = 04000,
     XE_F_GETFL = 3, XE_F_SETFL = 4, XE_F_DUPFD_CLOEXEC = 1030, XE_AT_FDCWD = -100, XE_X_OK = 1,
+    XE_RLIMIT_DATA = 2,
     XE_TIOCGWINSZ = 0x5413, XE_TIOCSWINSZ = 0x5414,
     XE_POLLIN = 1, XE_POLLOUT = 4, XE_POLLERR = 8, XE_POLLHUP = 16,
     XE_SIG_BLOCK = 0, XE_SIG_SETMASK = 2,
@@ -287,6 +288,11 @@ typedef struct {
     uint8_t *block;
     char **argv, **envp;
     bool nul;
+    bool wrapper_limit;
+    int64_t data_limit;
+    int32_t wrap_exit;
+    char wrap_msg[512];
+    int64_t wrap_msg_len;
 } XCmd;
 
 static _Noreturn void report(int32_t fd, int64_t e, int32_t step, int32_t arg) {
@@ -334,6 +340,185 @@ static int64_t write_file(const char *path, const char *text, int64_t n, bool *a
     xclose((int32_t)fd);
     *at_write = w < 0;
     return w < 0 ? w : 0;
+}
+
+static int64_t xstrlen(const char *s) {
+    int64_t n = 0;
+    while (s[n] != 0) {
+        n++;
+    }
+    return n;
+}
+
+/* env_get reads key's value from an environment entry "key=value". */
+static bool env_get(const char *entry, const char *key, const char **val, int64_t *vlen) {
+    int64_t k = xstrlen(key);
+    for (int64_t i = 0; i < k; i++) {
+        if (entry[i] != key[i]) {
+            return false;
+        }
+    }
+    if (entry[k] != '=') {
+        return false;
+    }
+    const char *v = entry + k + 1;
+    *val = v;
+    *vlen = xstrlen(v);
+    return true;
+}
+
+static bool env_key_in(const char *entry, const char *key) {
+    int64_t k = xstrlen(key);
+    for (int64_t i = 0; i < k; i++) {
+        if (entry[i] != key[i]) {
+            return false;
+        }
+    }
+    return entry[k] == '=';
+}
+
+/* parse_positive parses a decimal limit > 0, the range the process
+   wrapper accepts (Go strconv.ParseInt then limitBytes <= 0 rejected). */
+static bool parse_positive(const char *s, int64_t n, int64_t *out) {
+    int64_t i = 0;
+    if (i < n && s[i] == '+') {
+        i++;
+    }
+    if (i >= n) {
+        return false;
+    }
+    uint64_t v = 0;
+    const uint64_t max = 0x7fffffffffffffffULL;
+    for (; i < n; i++) {
+        if (s[i] < '0' || s[i] > '9') {
+            return false;
+        }
+        uint64_t d = (uint64_t)(s[i] - '0');
+        if (v > (max - d) / 10) {
+            return false;
+        }
+        v = v * 10 + d;
+    }
+    if (v == 0) {
+        return false;
+    }
+    *out = (int64_t)v;
+    return true;
+}
+
+static void wrap_set_fail(XCmd *c, int32_t code, const char *msg) {
+    int64_t n = xstrlen(msg);
+    if (n > (int64_t)sizeof(c->wrap_msg) - 1) {
+        n = (int64_t)sizeof(c->wrap_msg) - 1;
+    }
+    __builtin_memcpy(c->wrap_msg, msg, (size_t)n);
+    c->wrap_msg[n] = 0;
+    c->wrap_msg_len = n;
+    c->wrap_exit = code;
+}
+
+/* wrap_set_invalid_limit writes Go's processWrapperExit line for a bad
+   __ERGO_PROCESS_BYTES value, quoting the raw text as strconv.Quote does
+   for the control characters a limit string can hold. */
+static void wrap_set_invalid_limit(XCmd *c, const char *raw, int64_t rn) {
+    char buf[512];
+    int64_t n = 0;
+    const char *prefix = "ergo process wrapper: invalid memory limit \"";
+    for (int64_t i = 0; prefix[i] != 0 && n < (int64_t)sizeof(buf) - 8; i++) {
+        buf[n++] = prefix[i];
+    }
+    const char *hex = "0123456789abcdef";
+    for (int64_t i = 0; i < rn && n < (int64_t)sizeof(buf) - 8; i++) {
+        unsigned char ch = (unsigned char)raw[i];
+        if (ch == '"' || ch == '\\') {
+            buf[n++] = '\\';
+            buf[n++] = (char)ch;
+        } else if (ch == '\t') {
+            buf[n++] = '\\';
+            buf[n++] = 't';
+        } else if (ch == '\n') {
+            buf[n++] = '\\';
+            buf[n++] = 'n';
+        } else if (ch == '\r') {
+            buf[n++] = '\\';
+            buf[n++] = 'r';
+        } else if (ch < 0x20 || ch == 0x7f) {
+            buf[n++] = '\\';
+            buf[n++] = 'x';
+            buf[n++] = hex[(ch >> 4) & 15];
+            buf[n++] = hex[ch & 15];
+        } else {
+            buf[n++] = (char)ch;
+        }
+    }
+    if (n < (int64_t)sizeof(buf) - 4) {
+        buf[n++] = '\\';
+        buf[n++] = '"';
+    }
+    if (n < (int64_t)sizeof(buf) - 1) {
+        buf[n++] = '\n';
+    }
+    buf[n] = 0;
+    wrap_set_fail(c, 126, buf);
+}
+
+/* exit_with_line is Go's processWrapperExit: one line on standard error,
+   then the exit code. */
+static _Noreturn void exit_with_line(int32_t code, const char *msg, int64_t n) {
+    int64_t at = 0;
+    while (at < n) {
+        int64_t w = sys(X_WRITE, 2, (int64_t)(uintptr_t)(msg + at), n - at, 0, 0);
+        if (w == -XE_EINTR) {
+            continue;
+        }
+        if (w <= 0) {
+            break;
+        }
+        at += w;
+    }
+    for (;;) {
+        (void)sys(X_EXIT_GROUP, code, 0, 0, 0, 0);
+    }
+}
+
+/* apply_data_limit is Go's applyProcessBytesLimit: RLIMIT_DATA capped by
+   its hard maximum, then oom_score_adj 1000 best-effort. */
+static int64_t apply_data_limit(int64_t bytes) {
+    uint64_t old[2] = {0, 0};
+    int64_t e = sys(X_PRLIMIT64, 0, XE_RLIMIT_DATA, 0, (int64_t)(uintptr_t)old, 0);
+    if (e < 0) {
+        return e;
+    }
+    uint64_t want = (uint64_t)bytes;
+    if (old[1] != ~(uint64_t)0 && want > old[1]) {
+        want = old[1];
+    }
+    uint64_t nw[2] = {want, want};
+    e = sys(X_PRLIMIT64, 0, XE_RLIMIT_DATA, (int64_t)(uintptr_t)nw, 0, 0);
+    if (e < 0) {
+        return e;
+    }
+    bool at_write = false;
+    (void)write_file("/proc/self/oom_score_adj", "1000", 4, &at_write);
+    return 0;
+}
+
+/* child_wrapper_hook is the process wrapper's init in the child before
+   execve: a wrapper failure prints its line and exits 127/126; a memory
+   bound sets RLIMIT_DATA (and oom_score_adj), in the wrapper or for the
+   bytes-only program itself. */
+static void child_wrapper_hook(const XCmd *c) {
+    if (c->wrap_exit != 0) {
+        exit_with_line(c->wrap_exit, c->wrap_msg, c->wrap_msg_len);
+    }
+    if (c->data_limit > 0) {
+        int64_t le = apply_data_limit(c->data_limit);
+        if (le < 0) {
+            const char *msg = c->wrapper_limit ? "ergo process wrapper: setrlimit(RLIMIT_DATA) failed\n"
+                                               : "ergo process limit: setrlimit(RLIMIT_DATA) failed\n";
+            exit_with_line(126, msg, xstrlen(msg));
+        }
+    }
 }
 
 /* struct mount_attr (linux/mount.h). */
@@ -428,6 +613,7 @@ static _Noreturn void child_of(int32_t in, int32_t out, int32_t err, int32_t rep
         e = sys(X_CHDIR, (int64_t)(uintptr_t)c->dir, 0, 0, 0, 0);
     }
     if (e == 0) {
+        child_wrapper_hook(c);
         e = sys(X_EXECVE, (int64_t)(uintptr_t)c->prog, (int64_t)(uintptr_t)c->argv, (int64_t)(uintptr_t)c->envp, 0, 0);
     }
     report(rep, e, 0, 0);
@@ -485,6 +671,11 @@ static int64_t decode(const uint8_t *p, int64_t n, int64_t at, XCmd *c, int64_t 
     *e = 0;
     c->block = NULL;
     c->nul = false;
+    c->wrapper_limit = false;
+    c->data_limit = 0;
+    c->wrap_exit = 0;
+    c->wrap_msg_len = 0;
+    c->wrap_msg[0] = 0;
     if (!field(p, n, &at, &c->name, &c->nn) || !field(p, n, &at, &dir, &dn) || !field(p, n, &at, &c->input, &c->inn) ||
         !field(p, n, &at, &path, &pn) || !field(p, n, &at, &countf, &cn)) {
         *e = XE_EINVAL;
@@ -566,8 +757,104 @@ static int64_t decode(const uint8_t *p, int64_t n, int64_t at, XCmd *c, int64_t 
             envp[i - argc] = cstr(&texts, f, fn);
         }
     }
+    /* The process wrapper's markers (runtime/v1/process/process_linux.go):
+       WRAP=1 turns this program into a wrapper that strips all three
+       markers, bounds RLIMIT_DATA, makes target argv[0] and execs it;
+       BYTES alone bounds the program and is removed, as the wrapper init
+       does before main. */
+    const char *wrap_val = NULL, *target_val = NULL, *bytes_val = NULL;
+    int64_t wrap_vn = 0, target_vn = 0, bytes_vn = 0;
+    bool wrap_found = false, target_found = false, bytes_found = false;
+    for (int64_t i = 0; i < envc; i++) {
+        const char *v;
+        int64_t vn;
+        if (!wrap_found && env_get(envp[i], "__ERGO_PROCESS_WRAP", &v, &vn)) {
+            wrap_found = true;
+            wrap_val = v;
+            wrap_vn = vn;
+        }
+        if (!target_found && env_get(envp[i], "__ERGO_PROCESS_TARGET", &v, &vn)) {
+            target_found = true;
+            target_val = v;
+            target_vn = vn;
+        }
+        if (!bytes_found && env_get(envp[i], "__ERGO_PROCESS_BYTES", &v, &vn)) {
+            bytes_found = true;
+            bytes_val = v;
+            bytes_vn = vn;
+        }
+    }
+    bool is_wrap = wrap_found && wrap_vn == 1 && wrap_val[0] == '1';
+    int64_t keep = 0;
+    if (is_wrap) {
+        c->wrapper_limit = true;
+        if (!target_found || target_vn == 0) {
+            wrap_set_fail(c, 127, "ergo process wrapper: missing target binary\n");
+        } else {
+            int64_t lim = 0;
+            bool bad = false;
+            if (bytes_found && bytes_vn > 0 && !parse_positive(bytes_val, bytes_vn, &lim)) {
+                bad = true;
+            }
+            if (bad) {
+                wrap_set_invalid_limit(c, bytes_val, bytes_vn);
+            } else {
+                c->data_limit = lim;
+                bool slash = false;
+                for (int64_t i = 0; i < target_vn; i++) {
+                    slash = slash || target_val[i] == '/';
+                }
+                if (slash) {
+                    if (target_vn >= XE_PATH_MAX) {
+                        wrap_set_fail(c, 127, "ergo process wrapper: exec target path too long\n");
+                    } else {
+                        __builtin_memcpy(c->prog, target_val, (size_t)target_vn);
+                        c->prog[target_vn] = 0;
+                    }
+                } else {
+                    const uint8_t *pv = (const uint8_t *)"";
+                    int64_t pvn = 0;
+                    for (int64_t i = 0; i < envc; i++) {
+                        const char *v;
+                        int64_t vn;
+                        if (env_get(envp[i], "PATH", &v, &vn)) {
+                            pv = (const uint8_t *)v;
+                            pvn = vn;
+                            break;
+                        }
+                    }
+                    if (look_path((const uint8_t *)target_val, target_vn, pv, pvn, c->prog) != 0) {
+                        wrap_set_fail(c, 127, "ergo process wrapper: target not found on PATH\n");
+                    }
+                }
+                if (c->wrap_exit == 0) {
+                    argv[0] = (char *)target_val;
+                }
+            }
+        }
+        for (int64_t i = 0; i < envc; i++) {
+            if (env_key_in(envp[i], "__ERGO_PROCESS_WRAP") || env_key_in(envp[i], "__ERGO_PROCESS_TARGET") ||
+                env_key_in(envp[i], "__ERGO_PROCESS_BYTES")) {
+                continue;
+            }
+            envp[keep++] = envp[i];
+        }
+    } else if (bytes_found && bytes_vn > 0) {
+        int64_t lim = 0;
+        if (parse_positive(bytes_val, bytes_vn, &lim)) {
+            c->data_limit = lim;
+        }
+        for (int64_t i = 0; i < envc; i++) {
+            if (env_key_in(envp[i], "__ERGO_PROCESS_BYTES")) {
+                continue;
+            }
+            envp[keep++] = envp[i];
+        }
+    } else {
+        keep = envc;
+    }
     argv[argc + 1] = NULL;
-    envp[envc] = NULL;
+    envp[keep] = NULL;
     c->block = block;
     c->argv = argv;
     c->envp = envp;
@@ -1324,6 +1611,9 @@ ErgoExecReplace ergo_exec_replace(const uint8_t *p, int64_t n) {
         }
     }
     ergo_stdout_flush();
+    if (!c.nul) {
+        child_wrapper_hook(&c);
+    }
     e = c.nul ? -XE_EINVAL : sys(X_EXECVE, (int64_t)(uintptr_t)c.prog, (int64_t)(uintptr_t)c.argv, (int64_t)(uintptr_t)c.envp, 0, 0);
     if (c.dir[0] != 0) {
         (void)sys(X_CHDIR, (int64_t)(uintptr_t)back, 0, 0, 0, 0);
@@ -1820,6 +2110,137 @@ ErgoExecStart ergo_exec_start(const uint8_t *root, int64_t rn, bool interactive,
         if (opened[i]) {
             xclose(fds[i]); /* the program holds its own copy */
         }
+    }
+    if (c.block != NULL) {
+        ergo_rc_drop(c.block, NULL);
+    }
+    return res;
+}
+
+/* The child's half of a start on a terminal (ergo_exec_spawn_pty), as
+   Go's forkExec runs SysProcAttr{Setsid, Setctty, Ctty: 0}: a session of
+   its own, the slave on descriptors 0, 1 and 2, the slave (descriptor 0)
+   made its controlling terminal, the directory, then the execve. Any
+   failure goes to the parent on report. */
+static _Noreturn void pty_child_of(int32_t slave, int32_t rep, const XCmd *c) {
+    uint64_t none = 0;
+    int64_t e = sys(X_RT_SIGPROCMASK, XE_SIG_SETMASK, (int64_t)(uintptr_t)&none, 0, 8, 0);
+    if (e == 0) {
+        e = sys(X_SETSID, 0, 0, 0, 0, 0);
+        e = e < 0 ? e : 0;
+    }
+    if (e == 0) {
+        e = onto(slave, 0);
+        e = e < 0 ? e : onto(slave, 1);
+        e = e < 0 ? e : onto(slave, 2);
+    }
+    if (e == 0) {
+        e = sys(X_IOCTL, 0, 0x540E /* TIOCSCTTY */, 0, 0, 0);
+        e = e < 0 ? e : 0;
+    }
+    if (e == 0 && c->dir[0] != 0) {
+        e = sys(X_CHDIR, (int64_t)(uintptr_t)c->dir, 0, 0, 0, 0);
+    }
+    if (e == 0) {
+        child_wrapper_hook(c);
+        e = sys(X_EXECVE, (int64_t)(uintptr_t)c->prog, (int64_t)(uintptr_t)c->argv, (int64_t)(uintptr_t)c->envp, 0, 0);
+    }
+    report(rep, e, 0, 0);
+}
+
+/* What ergo_exec_spawn_pty gives: the Running, and the failure's kind and
+   errno (0 and 0 when it started). */
+typedef struct {
+    void *h;
+    int64_t kind, errnum;
+} ErgoExecPtyStart;
+ErgoExecPtyStart ergo_exec_spawn_pty(int64_t pty_fd, const uint8_t *path, int64_t pn, int64_t grace, ErgoStr req);
+
+/* std exec's start on a terminal (runtime/v1/exec ExecHostPTYStart, its
+   Go twin): the command of the request req (hostRequest's fields, no
+   sinks) started as a session leader whose standard streams are the slave
+   at path (opened O_RDWR | O_NOCTTY in the parent, as Go's
+   acquireSlaveForSpawn opens it) and whose controlling terminal it is.
+   The checks run in Go's order: the request (kind 1, 2, 3 or 4 as
+   ergo_exec_start's), a closed master (pty_fd < 0: kind 4, EBADF), the
+   slave's open (kind 4, its errno), the start (kind 4, its errno). The
+   Running has no ToCaller stream (the program writes to the terminal),
+   ends its group by grace as ergo_exec_start's does, and on a failure is
+   a closed replay, as Go's ExecReplay(nil, 0, false). req is a string by
+   value: with the result's pointer, the five words before it take the
+   argument registers it would need, so System V passes it whole on the
+   stack, as nb2's emitter does. */
+ErgoExecPtyStart ergo_exec_spawn_pty(int64_t pty_fd, const uint8_t *path, int64_t pn, int64_t grace, ErgoStr req) {
+    ErgoExecPtyStart res = {NULL, 0, 0};
+    XRun *r = run_new();
+    r->done = true; /* a closed cell until the program starts */
+    r->exited = true;
+    r->replay = true;
+    res.h = r;
+    XCmd c;
+    int64_t e = 0;
+    int64_t k = decode(req.ptr, req.len, 0, &c, &e);
+    if (k != 0) {
+        res.kind = k;
+        res.errnum = e;
+        return res;
+    }
+    int64_t slave = -XE_EBADF;
+    if (pty_fd < 0) {
+        res.kind = 4;
+        res.errnum = XE_EBADF;
+    } else if (c.nul || c.inn > 0) {
+        res.kind = 4;
+        res.errnum = XE_EINVAL;
+    } else {
+        slave = pn > 0 ? open_text(path, pn, XE_O_RDWR | XE_O_NOCTTY, 0) : -XE_ENOENT;
+        if (slave < 0) {
+            res.kind = 4;
+            res.errnum = -slave;
+        }
+    }
+    int32_t rep[2] = {-1, -1};
+    if (res.kind == 0) {
+        e = sys(X_PIPE2, (int64_t)(uintptr_t)rep, XE_O_CLOEXEC, 0, 0, 0);
+        if (e < 0) {
+            res.kind = 4;
+            res.errnum = -e;
+        }
+    }
+    if (res.kind == 0) {
+        ergo_stdout_flush(); /* the program starts after what was printed */
+        int64_t pid = sys(X_CLONE, XE_SIGCHLD, 0, 0, 0, 0);
+        if (pid == 0) {
+            xclose(rep[0]);
+            pty_child_of((int32_t)slave, rep[1], &c);
+        }
+        xclose(rep[1]);
+        rep[1] = -1;
+        if (pid < 0) {
+            res.kind = 4;
+            res.errnum = -pid;
+        } else {
+            XReport rp = {0, 0, 0};
+            if (read_report(rep[0], &rp) == (int64_t)sizeof rp) {
+                (void)reap(pid);
+                res.kind = 4;
+                res.errnum = rp.code;
+            } else {
+                r->pid = pid;
+                r->start = start_time(pid);
+                r->pidfd = (int32_t)sys(X_PIDFD_OPEN, pid, 0, 0, 0, 0);
+                r->grace = grace;
+                r->caller = false;
+                r->exited = r->done = r->replay = false;
+                str_drop(r->name);
+                r->name = ergo_host_text(c.name, c.nn);
+            }
+        }
+    }
+    xclose(rep[0]);
+    xclose(rep[1]);
+    if (slave >= 0) {
+        xclose((int32_t)slave); /* the program holds its own copies */
     }
     if (c.block != NULL) {
         ergo_rc_drop(c.block, NULL);

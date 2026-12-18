@@ -1,0 +1,85 @@
+import fs
+import http
+import os
+import option
+import sync
+
+// tapNet is a live gateway's Net that also keeps each exchange in dir, for the owner to read: the request's method, path and body (never a header, so never the key the Net's credential adds) and the reply's status and body as it arrived (a stream, as its parts).
+type tapNet { inner http.Net, dir string, seq sync.Ref[int] } implements http.Net
+
+// tapDirOf is the folder ATLAS_TAP names for a live gateway's exchanges, or "" for none.
+func tapDirOf(process os.Host) string needs os.Ambient {
+	match process.Getenv("ATLAS_TAP") {
+	case option.Some[string] as d:
+		d.Value
+	case option.None:
+		""
+	}
+}
+
+// tapped is net, its exchanges kept in dir, or net itself for no dir (or one that cannot be made).
+func tapped(net http.Net, dir string) http.Net needs os.Ambient {
+	if dir == "" {
+		return net
+	}
+	fs.NewHost().MkdirAll(dir) catch {
+	case fs.Denied, fs.Failed:
+		return net
+	}
+	tapNet{inner: net, dir: dir, seq: sync.NewRef[int](0)}
+}
+
+func tapBody(b http.Body) string {
+	match b {
+	case http.Buffered as t:
+		t.Text
+	case http.BodyTooLarge as l:
+		"(a body over \(l.Limit) bytes)"
+	case http.BodyReadFailed as f:
+		"(a body not read: \(f.Reason))"
+	}
+}
+
+func tapKeep(t tapNet, n int, name string, text string) needs os.Ambient {
+	fs.NewHost().WriteFile("\(t.dir)/\(n)-\(name)", text) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+	}
+}
+
+func tapNext(t tapNet, r http.Request) int needs os.Ambient {
+	let n = sync.Modify(t.seq, func(v int) (int, int) { (v + 1, v + 1) })
+	tapKeep(t, n, "request.txt", "\(r.Method) \(r.Path)\n\(tapBody(r.Body))\n")
+	n
+}
+
+func Send(t tapNet, r http.Request) http.Response fails http.RequestFailed needs os.Ambient {
+	let n = tapNext(t, r)
+	let res = t.inner.Send(r) catch {
+	case http.RequestFailed as e:
+		tapKeep(t, n, "reply.txt", "failed before a reply\n")
+		return e
+	}
+	tapKeep(t, n, "reply.txt", "status \(res.Status)\n\(res.Body)\n")
+	res
+}
+
+func SendInto(t tapNet, r http.Request, accept http.Accept, put func(part string) fails http.SinkFailed) http.Response fails http.RequestFailed | http.StatusRefused | http.SinkFailed needs os.Ambient {
+	let n = tapNext(t, r)
+	let got = sync.NewRef[string]("")
+	let res = t.inner.SendInto(r, accept, func(part string) fails http.SinkFailed {
+		got.Update(func(s string) string { s + part })
+		try put(part)
+	}) catch {
+	case http.StatusRefused as e:
+		tapKeep(t, n, "reply.txt", "status \(e.Status) (refused)\n\(e.Prefix)\n")
+		return e
+	case http.RequestFailed as e:
+		tapKeep(t, n, "reply.txt", "failed: \(got.Get())\n")
+		return e
+	case http.SinkFailed as e:
+		tapKeep(t, n, "reply.txt", "the sink failed: \(e.Reason)\n\(got.Get())\n")
+		return e
+	}
+	tapKeep(t, n, "reply.txt", "status \(res.Status)\n\(got.Get())\n")
+	res
+}

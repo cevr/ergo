@@ -429,9 +429,8 @@
       "from": "\tlet mut up = if strings.HasPrefix(src, \"std:\") { \".\" } else { filepath.Clean(src) }",
       "to": "\tlet mut up = filepath.Clean(src)",
       "rule": "A source named by import path (ergo test std:fs) is no folder: NewTestStd climbs from the work directory, so it finds std instead of falling to the case's empty folder (e987e6e849 climbed from \"std:fs\" and found none). (law TestStdConfinesToStdAndRefusesEscape as ergo test std:fs runs it)",
-      "killers": [
-        "internal/stage0/stdlib/pkgs:TestStdFSScanLawsRun"
-      ]
+      "killers": [],
+      "gap": "go-tree: internal/stage0/stdlib/pkgs:TestStdFSScanLawsRun; goes with the Go"
     },
     {
       "name": "fs2-walk-follows",
@@ -491,6 +490,186 @@
       "rule": "A plant makes a symbolic link at path whose target is target (Symlink), never a regular file: a new entry asked for through path lands where target names. (law linker.PlantMakesALink.)",
       "killers": [
         "std/fs:law:linker.PlantMakesALink"
+      ]
+    },
+    {
+      "name": "fs-shm-write-bgra-skips-rb-swap",
+      "origin": "STD-HOST-EXTERNS-TERM-POLL-UNIX-RAW-AND-SHM r1",
+      "file": "runtime/v1/mapped.go",
+      "decl": "FSHostShm.WriteBGRA",
+      "from": "\t\t\trow[c*4+0] = rgba[at+2]\n\t\t\trow[c*4+1] = rgba[at+1]\n\t\t\trow[c*4+2] = rgba[at]\n",
+      "to": "\t\t\trow[c*4+0] = rgba[at]\n\t\t\trow[c*4+1] = rgba[at+1]\n\t\t\trow[c*4+2] = rgba[at+2]\n",
+      "rule": "WriteBGRA swaps R and B into little-endian ARGB8888 [B,G,R,A] (ShmPassOverUnixSocketSharesWritesAndSwizzlesBGRA).",
+      "killers": [
+        "std/net:law:unixCase.ShmPassOverUnixSocketSharesWritesAndSwizzlesBGRA"
+      ]
+    },
+    {
+      "name": "fs-host-writedurable-uses-plain-how",
+      "origin": "wf10 STD-FS-HOST-AND-ROOT-DURABLE-ROWS r1",
+      "file": "std/fs/hostdurable.ergo",
+      "decl": "hostdurableWriteDurableAt",
+      "from": "\ttry errnoFails(path, o.write(p, text, 0, 3))",
+      "to": "\ttry errnoFails(path, o.write(p, text, 0, 0))",
+      "rule": "WriteDurable writes the whole file and syncs its parent directory with rawWriteFile how 3, never the plain write how 0: a parent directory that allows writing but not reading (mode 0300) refuses the sync as Denied, where a plain write would return ok. (law hostdurableAgreement.DurableAgreesWithGo.)",
+      "killers": [
+        "std/fs:law:hostdurableAgreement.DurableAgreesWithGo"
+      ]
+    },
+    {
+      "name": "fs-host-syncdata-uses-full-sync",
+      "origin": "wf10 STD-FS-HOST-AND-ROOT-DURABLE-ROWS r1",
+      "file": "std/fs/hostdurable.ergo",
+      "decl": "hostdurableFileSync",
+      "from": "\tlet how = if dataOnly { 5 } else { 4 }",
+      "to": "\tlet how = if dataOnly { 4 } else { 4 }",
+      "rule": "SyncData asks rawFileOp how 5 (fdatasync) and Sync asks how 4 (fsync); the agreement law's checking wrapper refuses any other how. (law hostdurableAgreement.DurableAgreesWithGo.)",
+      "killers": [
+        "std/fs:law:hostdurableAgreement.DurableAgreesWithGo"
+      ]
+    },
+    {
+      "name": "fs-root-durable-syncdir-dot-opens-parent",
+      "origin": "wf10 STD-FS-HOST-AND-ROOT-DURABLE-ROWS r1",
+      "file": "std/fs/hostdurable.ergo",
+      "decl": "hostdurableRootSyncDir",
+      "from": "\tlet (_, e, reason) = o.rootWrite(root, path, \"\", 0, 7)",
+      "to": "\tlet (_, e, reason) = o.rootWrite(root, if path == \".\" { \"..\" } else { path }, \"\", 0, 7)",
+      "rule": "RootDurable SyncDir of \".\" syncs the root's own directory descriptor through rawRootWrite how 7, never by stepping to its parent: opening \"..\" escapes the root. (law hostdurableAgreement.DurableAgreesWithGo.)",
+      "killers": [
+        "std/fs:law:hostdurableAgreement.DurableAgreesWithGo"
+      ]
+    },
+    {
+      "name": "fs-entry-drops-atlast",
+      "origin": "wf10 FS-ENTRY",
+      "file": "std/fs/fs.ergo",
+      "decl": "ReadEntry",
+      "from": "\tlet raw = try hostLstatEntry(try atLast(h, path))",
+      "to": "\tlet raw = try hostLstatEntry(path)",
+      "rule": "fs.Host.ReadEntry confines paths through atLast so escaping paths fail Denied.",
+      "killers": [
+        "std/fs:law:Entries.EntryAgreesWithLstat"
+      ]
+    },
+    {
+      "name": "fs-entry-kind-symlink-as-file",
+      "origin": "wf10 FS-ENTRY",
+      "file": "std/fs/fs.ergo",
+      "decl": "ReadEntry",
+      "from": "\t\tcase 2:\n\t\t\tSymlinkEntry\n\t\tcase _:\n\t\t\tOtherEntry",
+      "to": "\t\tcase 2:\n\t\t\tFileEntry\n\t\tcase _:\n\t\t\tOtherEntry",
+      "rule": "ReadEntry maps host kind 2 to SymlinkEntry rather than FileEntry.",
+      "killers": [
+        "std/fs:law:fsEntryKindCheck.ReadEntryDistinguishesSymlinkFromFile"
+      ]
+    },
+    {
+      "name": "fs-scan-host-drops-at",
+      "origin": "wf10 FS-SCAN",
+      "file": "std/fs/fs.ergo",
+      "decl": "ReadDirEntries",
+      "from": "\tlet raws = try hostScanDir(try at(h, path))",
+      "to": "\tlet raws = try hostScanDir(path)",
+      "rule": "fs.Host.ReadDirEntries confines paths through at(h, path) so escaping paths fail Denied.",
+      "killers": [
+        "std/fs:law:Scans.ScanAgreesWithReadDir"
+      ]
+    },
+    {
+      "name": "fs-scan-denied-dropped",
+      "origin": "wf10 FS-SCAN",
+      "file": "std/fs/scan.ergo",
+      "decl": "pushDirFrame",
+      "from": "\tcase Denied:\n\t\tb.Errors = b.Errors.Append(ScanError{\n\t\t\tPath:   dirPath,\n\t\t\tNode:   parentIdx,\n\t\t\tKind:   ErrDenied,\n\t\t\tReason: \"permission denied\",\n\t\t})\n\t\treturn",
+      "to": "\tcase Denied:\n\t\treturn",
+      "rule": "Non-fatal permission-denied directory reads record ErrDenied in ScanBuffer.Errors while continuing sibling traversal.",
+      "killers": [
+        "std/fs:law:ScanRespectsOptionsHardlinksFiltersAndErrors"
+      ]
+    },
+    {
+      "name": "fs-scan-hardlink-double-counted",
+      "origin": "wf10 FS-SCAN",
+      "file": "std/fs/scan.ergo",
+      "decl": "appendScanNode",
+      "from": "\t\tif e.Nlink > 1 {\n\t\t\tdup = markSeenFileID(b, dev, ino)\n\t\t}",
+      "to": "\t\tif false && e.Nlink > 1 {\n\t\t\tdup = markSeenFileID(b, dev, ino)\n\t\t}",
+      "rule": "Non-directory entries with Nlink > 1 are deduplicated by FileID so TotalSize and TotalAlloc count shared hardlinks once.",
+      "killers": [
+        "std/fs:law:ScanRespectsOptionsHardlinksFiltersAndErrors"
+      ]
+    },
+    {
+      "name": "fs-scan-maxdepth-ignored",
+      "origin": "wf10 FS-SCAN",
+      "file": "std/fs/scan.ergo",
+      "decl": "scanCore",
+      "from": "\t\t\tif isDirKind(child.Entry.Kind) && (opts.MaxDepth < 0 || int(depth) < opts.MaxDepth) {",
+      "to": "\t\t\tif isDirKind(child.Entry.Kind) {",
+      "rule": "Bounded depth stops descending into child directories once depth reaches MaxDepth.",
+      "killers": [
+        "std/fs:law:ScanRespectsOptionsHardlinksFiltersAndErrors"
+      ]
+    },
+    {
+      "name": "fs-scan-maxdepth-zero-descends",
+      "origin": "wf10 FS-SCAN",
+      "file": "std/fs/scan.ergo",
+      "decl": "scanCore",
+      "from": "\t\tif isDirKind(rootEntry.Kind) && (opts.MaxDepth < 0 || opts.MaxDepth > 0) {",
+      "to": "\t\tif isDirKind(rootEntry.Kind) {",
+      "rule": "MaxDepth == 0 scans only the root entry without descending into root's children.",
+      "killers": [
+        "std/fs:law:ScanRespectsOptionsHardlinksFiltersAndErrors"
+      ]
+    },
+    {
+      "name": "fs-scan-onefilesystem-crossed",
+      "origin": "wf10 FS-SCAN",
+      "file": "std/fs/scan.ergo",
+      "decl": "scanCore",
+      "from": "\t\tif opts.OneFileSystem && Dev(child.Entry.ID) != rootDev {\n\t\t\tcontinue\n\t\t}",
+      "to": "\t\tif false && opts.OneFileSystem && Dev(child.Entry.ID) != rootDev {\n\t\t\tcontinue\n\t\t}",
+      "rule": "OneFileSystem skips entries whose FileID.Dev differs from the scan root device instead of crossing mount boundaries.",
+      "killers": [
+        "std/fs:law:ScanRespectsOptionsHardlinksFiltersAndErrors"
+      ]
+    },
+    {
+      "name": "fs-scan-prune-descends",
+      "origin": "wf10 FS-SCAN",
+      "file": "std/fs/scan.ergo",
+      "decl": "scanCore",
+      "from": "\t\tcase Prune:\n\t\t\tlet _ = appendScanNode(b, childPath, child.Name, parentIdx, depth, child.Entry)",
+      "to": "\t\tcase Prune:\n\t\t\tlet childIdx = appendScanNode(b, childPath, child.Name, parentIdx, depth, child.Entry)\n\t\t\tif isDirKind(child.Entry.Kind) {\n\t\t\t\tpushDirFrame(b, childIdx, childPath, depth+uint32(1))\n\t\t\t}",
+      "rule": "VisitAction.Prune keeps the directory entry without descending into its children.",
+      "killers": [
+        "std/fs:law:ScanRespectsOptionsHardlinksFiltersAndErrors"
+      ]
+    },
+    {
+      "name": "fs-scan-reset-keeps-seen",
+      "origin": "wf10 FS-SCAN",
+      "file": "std/fs/scan.ergo",
+      "decl": "Reset",
+      "from": "\tif b.seenDevs.Len() > 0 {\n\t\tfor i in 0..b.seenSlots.Len() {\n\t\t\tb.seenSlots[i] = uint32(0)\n\t\t}\n\t\tb.seenDevs = b.seenDevs[0:0]\n\t\tb.seenInos = b.seenInos[0:0]\n\t}",
+      "to": "\tlet _ = b.seenDevs.Len()",
+      "rule": "Reset clears the open-addressed hardlink deduplication table when reusing ScanBuffer.",
+      "killers": [
+        "std/fs:law:ScanBufferResetClearsState"
+      ]
+    },
+    {
+      "name": "fs-scan-reset-leaks-errors",
+      "origin": "wf10 FS-SCAN",
+      "file": "std/fs/scan.ergo",
+      "decl": "Reset",
+      "from": "\tb.Duplicates = b.Duplicates[0:0]\n\tb.Errors = b.Errors[0:0]",
+      "to": "\tb.Duplicates = b.Duplicates[0:0]",
+      "rule": "Reset clears collected Errors when reusing ScanBuffer across scans.",
+      "killers": [
+        "std/fs:law:ScanBufferResetClearsState"
       ]
     }
   ]

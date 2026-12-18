@@ -141,6 +141,30 @@ func StartOfDay(z Zone, d civil.Date) time.Time {
 	}
 }
 
+// When a forward change skips a date's midnight, that date starts at the
+// change, not a gap's Before.
+test StartOfDaySkipsMidnight {
+	let names = ianaNames()
+	let from = time.Unix(0, 0)
+	let to = time.Unix(1924992000, 0)
+	let mut found = false
+	let mut ok = true
+	for i in 0..int64(names.Len()) {
+		let z = try anyZone(i)
+		for c in Transitions(z, from, to) {
+			let at = time.UnixSeconds(c.At)
+			if c.After.Seconds > c.Before.Seconds && (at+int64(c.Before.Seconds))%86400 == 0 {
+				let d = Civil(z, c.At).Date
+				found = true
+				if StartOfDay(z, d) != c.At || Civil(z, StartOfDay(z, d)).Date != d {
+					ok = false
+				}
+			}
+		}
+	}
+	assert found && ok
+}
+
 // ResolveInvertsCivil: the wall time a zone shows at t resolves to t: a
 // Unique at t, or an Overlap that holds t.
 law ResolveInvertsCivil(i int64, s int64, ns int64) {

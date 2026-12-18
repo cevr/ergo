@@ -155,7 +155,7 @@ func PartsReach(v serveVerdict, k int) bool { v.reached[k] }
 
 // checkServeParts sends each sample through Serve and Send on a loopback
 // server of its own and records whether it reached its handler whole.
-func checkServeParts(h net.Host) serveVerdict fails net.ListenFailed | net.Denied needs os.TestAmbient | time.Scheduler {
+func checkServeParts(h net.Host) serveVerdict fails net.ListenFailed | net.Denied needs os.TestAmbient | time.Clock | time.Scheduler {
 	let mut reached = []bool{}
 	for s in serveSamples {
 		reached = reached.Append(try serves(h, s))
@@ -167,6 +167,7 @@ func checkServeParts(h net.Host) serveVerdict fails net.ListenFailed | net.Denie
 // where the test runner's ambient and the test's clock are held.
 let onServeCheck = context fails net.ListenFailed | net.Denied needs os.TestAmbient | os.TestLoopback {
 	time.Scheduler: time.NewManual(0),
+	time.Clock:     time.NewManual(0),
 	serveCheck:     try checkServeParts(net.NewTestHost()),
 }
 
@@ -174,12 +175,13 @@ let onServeCheck = context fails net.ListenFailed | net.Denied needs os.TestAmbi
 // reaches its handler with raw at the raw path position, path at the path
 // position, the query at the query position and body whole; its handler
 // answers 200.
-func serves(h net.Host, s serveSample) bool fails net.ListenFailed | net.Denied needs os.TestAmbient | time.Scheduler {
+func serves(h net.Host, s serveSample) bool fails net.ListenFailed | net.Denied needs os.TestAmbient | time.Clock | time.Scheduler {
 	let seen = sync.NewRef[string]("")
 	let l = try net.Listen(h, "127.0.0.1:0")
 	let origin = "http://" + l.Addr()
 	let server = task.Go() {
-		Serve(l, loopbackLimits(), func(r Request) Response {
+		Serve(l, loopbackLimits(), func(r Request) Response needs time.Clock {
+			let _ = time.Clock.Now()
 			let got = match r.Body {
 			case Buffered as b:
 				b.Text

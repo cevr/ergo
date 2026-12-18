@@ -3,6 +3,7 @@ import exec
 import explore
 import filepath
 import fs
+import fstest
 import machines
 import option
 import os
@@ -398,6 +399,30 @@ test CrashAtEveryEdgePreservesInvariant {
 	assert !memRival.LockExists(lockPath)
 }
 
+// FSLockOpsDurableCommitSurvivesSimulatedCrash commits over fstest.Memory
+// through FSLockOps, then rolls unsynced state back with Crash(mem, 0):
+// the committed target bytes and directory entry are durable, and the lock
+// file is gone, so SyncFile and SyncDir in FSLockOps are real syncs.
+test FSLockOpsDurableCommitSurvivesSimulatedCrash {
+	let mem = fstest.NewMemory()
+	let ops = NewFSLockOps(mem)
+	let target = "main"
+	let lockPath = LockPathOf(target)
+	with context { LockOps: ops } {
+		let mut lock = try Acquire(target, Durable)
+		try lock.Write("new-oid\n")
+		try lock.Commit()
+	}
+	fstest.Crash(mem, 0)
+	let got = mem.ReadFile(target) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+		""
+	}
+	assert got == "new-oid\n"
+	assert !ops.LockExists(lockPath)
+}
+
 func hermeticGitEnvSlice(selfHost os.Host) []string {
 	let pathVal = match selfHost.Getenv("PATH") {
 	case option.Some[string] as v:
@@ -426,7 +451,7 @@ func runHostGit(runner exec.Host, dir string, args []string, envSlice []string) 
 }
 
 // RivalLockSuite runs real-disk HostLockOps interop against C Git under the
-// native law harness (which supplies go.Foreign to provider implementations).
+// native law harness, through the std fs, os and exec hosts onHostRivalLock binds.
 type RivalLockSuite {
 	RunInterop() bool,
 
@@ -449,7 +474,14 @@ type HostRivalLockSuite {
 	runner   exec.Host,
 } implements RivalLockSuite
 
-let onHostRivalLock = context needs os.TestAmbient | go.Foreign {
+// onHostLocks runs LockOps' and HostLockRoot's laws at HostLockOps on the
+// real disk, each in a fresh root in the case's folder.
+let onHostLocks = context needs os.TestAmbient {
+	LockOps:      NewHostLockOps(),
+	HostLockRoot: NewHostLockOps(),
+}
+
+let onHostRivalLock = context needs os.TestAmbient {
 	RivalLockSuite: HostRivalLockSuite{
 		tmpDir:   filepath.Join([]string{os.TestFolder(), "law-disk-rival"}),
 		files:    fs.NewTestHost(),
@@ -458,7 +490,7 @@ let onHostRivalLock = context needs os.TestAmbient | go.Foreign {
 	},
 }
 
-func RunInterop(h HostRivalLockSuite) bool needs go.Foreign {
+func RunInterop(h HostRivalLockSuite) bool {
 	let tmpDir = h.tmpDir
 	fs.MkdirAll(h.files, tmpDir) catch {
 	case fs.Denied | fs.Failed:
@@ -481,7 +513,7 @@ func RunInterop(h HostRivalLockSuite) bool needs go.Foreign {
 
 	let refPath = filepath.Join([]string{tmpDir, ".git", "refs", "heads", "main"})
 	let refLockPath = LockPathOf(refPath)
-	let host = OpenHostLockOps(tmpDir) catch {
+	let host = OpenHostLockOps(h.files, tmpDir) catch {
 	case PathInvalid:
 		return false
 	}

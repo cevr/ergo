@@ -2224,7 +2224,7 @@
       "file": "modules/atlas/stateimage/images.ergo",
       "decl": "Open",
       "from": "\ttry check(try fs.MapBounded(h.files, path, MaxImage), path)\n",
-      "to": "\ttry check(fs.MapText(try fs.ReadFile(h.files, path)), path)\n",
+      "to": "\ttry check(fs.MapText(try h.files.ReadFile(path)), path)\n",
       "rule": "Open maps the image's file read-only, never a copy of its text.",
       "anchor": {
         "tests": [
@@ -5444,9 +5444,9 @@
       "name": "atlas-kernel-worker-main-keeps-the-heap-floor",
       "origin": "ATLAS-KERNEL-WORKER-MAIN-CHOOSES-NO-HEAP-FLOOR",
       "file": "examples/atlas/cmd/atlas-kernel/main.ergo",
-      "from": "\twith context { io.Stdin: io.NewStdin(), io.Stdout: io.NewHost(), worker.VM: luauvm.New(), pace.Pacing: pace.NewPercent(100) } {\n",
+      "from": "\twith context { io.Stdin: io.NewStdin(), io.Stdout: io.NewHost(), worker.VM: luauvm.New(), pace.Pacing: pace.NewAtEdges(int64(16 << 20)) } {\n",
       "to": "\twith context { io.Stdin: io.NewStdin(), io.Stdout: io.NewHost(), worker.VM: luauvm.New(), pace.Pacing: pace.Default } {\n",
-      "rule": "The worker's main chooses its own percent, so the runtime drops both heap floors: a per-session process collects at Go's own pace.",
+      "rule": "The worker's main chooses its own pacing (AtEdges at 16 MiB), so the runtime drops both heap floors: a per-session process collects at its frames' edges.",
       "anchor": {
         "tests": [
           "internal/experimental/kernelprobe:TestWorkerCollectsBelowTheHeapFloors"
@@ -7220,6 +7220,849 @@
       },
       "killers": [
         "internal/experimental/kernelprobe:TestWorkerAwaitRacesCallAndTimer"
+      ]
+    },
+    {
+      "name": "atlas-adapter-codex-shared-home-ignored",
+      "origin": "TESTS-MODULES-ATLAS-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/atlas/adapter/continuation.ergo",
+      "from": "\t\tcase option.Some[string] as h:\n\t\t\th.Value\n",
+      "to": "\t\tcase option.Some[string]:\n\t\t\tconfigDir\n",
+      "rule": "Codex instances on one shared home share a native continuation key whatever their own config dirs.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/adapter:law:CodexShadowHomesShareContinuation"
+        ]
+      },
+      "killers": [
+        "modules/atlas/adapter:law:CodexShadowHomesShareContinuation"
+      ]
+    },
+    {
+      "name": "atlas-api-host-capacity-used-from-used-bytes",
+      "origin": "TESTS-MODULES-ATLAS-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/atlas/api/host_capacity.ergo",
+      "from": "\t\t\tlet used = v.TotalBytes - v.AvailableBytes\n",
+      "to": "\t\t\tlet used = v.UsedBytes\n",
+      "rule": "A volume's used percentage is its total less its available bytes over its total.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/api:law:HostCapacityStaticAndFailuresWork"
+        ]
+      },
+      "killers": [
+        "modules/atlas/api:law:HostCapacityStaticAndFailuresWork"
+      ]
+    },
+    {
+      "name": "atlas-turn-limit-duplicate-key-armed",
+      "origin": "TESTS-MODULES-ATLAS-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/atlas/turn/limit.ergo",
+      "from": "\tif ctx.AlreadyHandledForKey {\n",
+      "to": "\tif false && ctx.AlreadyHandledForKey {\n",
+      "rule": "A limit recovery already handled for its key is refused as a duplicate.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/turn:law:LimitRecoveryBlocksDuplicateAndBadReset"
+        ]
+      },
+      "killers": [
+        "modules/atlas/turn:law:LimitRecoveryBlocksDuplicateAndBadReset"
+      ]
+    },
+    {
+      "name": "atlas-api-kernel-view-journal-count-wrong-field",
+      "origin": "TESTS-MODULES-ATLAS-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/atlas/api/backend.ergo",
+      "from": "\t\tJournalCount: kv.Journals.Len(),\n",
+      "to": "\t\tJournalCount: kv.Limits.Len(),\n",
+      "rule": "The Api kernel view counts the recorded kernel cut journals.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/api:ServiceHandlesPoolKernelAndBootReconcile"
+        ]
+      },
+      "killers": [
+        "modules/atlas/api:ServiceHandlesPoolKernelAndBootReconcile"
+      ]
+    },
+    {
+      "name": "atlas-guard-work-gc-ignores-creating-reservation",
+      "origin": "TESTS-MODULES-ATLAS-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/atlas/guard/rules_workspace.ergo",
+      "from": "\t\tif rk.Creating.Len() > 0 {\n",
+      "to": "\t\tif false && rk.Creating.Len() > 0 {\n",
+      "rule": "work gc is refused while a workspace is being created, even when bare gc is otherwise allowed.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/guard:GuardEndToEndTests"
+        ]
+      },
+      "killers": [
+        "modules/atlas/guard:GuardEndToEndTests"
+      ]
+    },
+    {
+      "name": "atlas-guard-heredoc-body-parsed-as-commands",
+      "origin": "TESTS-MODULES-ATLAS-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "from": "\t\t\tif b == byte('\\n') && heredocDelims.Len() > 0 {\n",
+      "to": "\t\t\tif false && b == byte('\\n') && heredocDelims.Len() > 0 {\n",
+      "rule": "A heredoc body is data: its lines never become placed commands.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/guard:ShellLineSkipsHeredocAndExpandsNested"
+        ]
+      },
+      "killers": [
+        "modules/atlas/guard:ShellLineSkipsHeredocAndExpandsNested"
+      ]
+    },
+    {
+      "name": "atlas-handle-session-cancel-settles-failed",
+      "origin": "TESTS-MODULES-ATLAS-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/atlas/handle/registry.ergo",
+      "from": "\t\t\t\tlet (next, _) = SettleHandle(cur, id, DispCancelled) catch {\n",
+      "to": "\t\t\t\tlet (next, _) = SettleHandle(cur, id, DispFailed) catch {\n",
+      "rule": "Cancelling a session settles its open handles as cancelled.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/handle:RegistryEnforcesFirstSettleAndCancel"
+        ]
+      },
+      "killers": [
+        "modules/atlas/handle:RegistryEnforcesFirstSettleAndCancel"
+      ]
+    },
+    {
+      "name": "atlas-memory-hold-wake-keeps-waiting",
+      "origin": "TESTS-MODULES-ATLAS-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/atlas/memory/decide.ergo",
+      "from": "\t\t\t\tlet next = PoolHold{..cur, Status: HoldWoken, UpdatedAtMs: env.AtMs}\n",
+      "to": "\t\t\t\tlet next = PoolHold{..cur, Status: HoldWaiting, UpdatedAtMs: env.AtMs}\n",
+      "rule": "A woken pool hold is stored as woken, as the path model PmStep says.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/memory:MemStoreMatchesPathModel"
+        ]
+      },
+      "killers": [
+        "modules/atlas/memory:MemStoreMatchesPathModel"
+      ]
+    },
+    {
+      "name": "atlas-memory-branch-edge-not-applied",
+      "origin": "TESTS-MODULES-ATLAS-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/atlas/memory/apply.ergo",
+      "from": "\t\tState{..s, BranchEdges: upsertEdge(s.BranchEdges, e.Edge)}\n",
+      "to": "\t\tlet _ = e\n\t\ts\n",
+      "rule": "An accepted branch edge is recorded in the thread's view.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/memory:TestMemStoreThreadsEdgesQueueAndRefusals"
+        ]
+      },
+      "killers": [
+        "modules/atlas/memory:TestMemStoreThreadsEdgesQueueAndRefusals"
+      ]
+    },
+    {
+      "name": "atlas-pool-record-limits-skips-carry-over",
+      "origin": "TESTS-MODULES-ATLAS-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/atlas/pool/windows.ergo",
+      "from": "\t\tlet merged = CarryOverAccountReading(cur.Limits, next, nowMs)\n",
+      "to": "\t\tlet merged = next\n",
+      "rule": "Recording a partial reading carries over the windows the reading left unknown.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/pool:AccountRegistryWindowsAndCarryOver"
+        ]
+      },
+      "killers": [
+        "modules/atlas/pool:AccountRegistryWindowsAndCarryOver"
+      ]
+    },
+    {
+      "name": "atlas-direct-bearer-without-scheme",
+      "origin": "TESTS-MODULES-ATLAS-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/atlas/providers/direct/policy.ergo",
+      "from": "config.NewRedacted(\"Bearer \"+raw)",
+      "to": "config.NewRedacted(raw)",
+      "rule": "A bearer credential is sent as an Authorization: Bearer header pinned to the policy origin.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/providers/direct:PolicyCredentialsStayRedactedAndPinned"
+        ]
+      },
+      "killers": [
+        "modules/atlas/providers/direct:PolicyCredentialsStayRedactedAndPinned"
+      ]
+    },
+    {
+      "name": "atlas-direct-anthropic-cache-write-from-read",
+      "origin": "TESTS-MODULES-ATLAS-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/atlas/providers/direct/wire_anthropic.ergo",
+      "from": "\tlet cacheWrite = match JSONIntField(usageVal, \"cache_creation_input_tokens\") {\n",
+      "to": "\tlet cacheWrite = match JSONIntField(usageVal, \"cache_read_input_tokens\") {\n",
+      "rule": "Anthropic cache writes are read from cache_creation_input_tokens.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/providers/direct:AnthropicFramingToolResultsAndCacheUsage"
+        ]
+      },
+      "killers": [
+        "modules/atlas/providers/direct:AnthropicFramingToolResultsAndCacheUsage"
+      ]
+    },
+    {
+      "name": "atlas-direct-codex-request-stored",
+      "origin": "TESTS-MODULES-ATLAS-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/atlas/providers/direct/wire_codex.ergo",
+      "from": "\t\tjson.Member{Key: \"store\", Value: JSONBool(false)},\n",
+      "to": "\t\tjson.Member{Key: \"store\", Value: JSONBool(true)},\n",
+      "rule": "A Codex request asks the provider not to store it.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/providers/direct:CodexFramingEncodesSystemToolsAndErrors"
+        ]
+      },
+      "killers": [
+        "modules/atlas/providers/direct:CodexFramingEncodesSystemToolsAndErrors"
+      ]
+    },
+    {
+      "name": "atlas-direct-openai-always-streams",
+      "origin": "TESTS-MODULES-ATLAS-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/atlas/providers/direct/wire_openai.ergo",
+      "from": "\t\tjson.Member{Key: \"stream\", Value: JSONBool(streaming)},\n",
+      "to": "\t\tjson.Member{Key: \"stream\", Value: JSONBool(true)},\n",
+      "rule": "An OpenAI chat request streams only in the stream wire mode.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/providers/direct:OpenCodeConsoleAndGoToolCallsAndErrors"
+        ]
+      },
+      "killers": [
+        "modules/atlas/providers/direct:OpenCodeConsoleAndGoToolCallsAndErrors"
+      ]
+    },
+    {
+      "name": "atlas-reconcile-unsure-turn-settled-completed",
+      "origin": "TESTS-MODULES-ATLAS-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/atlas/reconcile/reconcile.ergo",
+      "from": "\tturn.StepTurn(cancelledReady, turn.ActionFinishTurn{Outcome: turn.OutcomeLost}) catch {\n",
+      "to": "\tturn.StepTurn(cancelledReady, turn.ActionFinishTurn{Outcome: turn.OutcomeCompleted}) catch {\n",
+      "rule": "A turn open across a restart is settled as lost, never as completed.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/reconcile:ReconcileSettlesActiveTurnAsLostAndKeepsForeignCalls"
+        ]
+      },
+      "killers": [
+        "modules/atlas/reconcile:ReconcileSettlesActiveTurnAsLostAndKeepsForeignCalls"
+      ]
+    },
+    {
+      "name": "atlas-serve-rex-capture-wrong-flag",
+      "origin": "TESTS-MODULES-ATLAS-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/atlas/serve/rex_pane.ergo",
+      "from": "\"pane\", \"capture\", \"--lines\", strconv.Itoa(lines), paneID}",
+      "to": "\"pane\", \"capture\", \"-n\", strconv.Itoa(lines), paneID}",
+      "rule": "The exec rex host captures a pane with rex pane capture --lines N.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/serve:ExecRexPaneHostMapsMissingBinaryAndRunsScriptedPane"
+        ]
+      },
+      "killers": [
+        "modules/atlas/serve:ExecRexPaneHostMapsMissingBinaryAndRunsScriptedPane"
+      ]
+    },
+    {
+      "name": "atlas-serve-hold-scheduler-restarts-itself",
+      "origin": "TESTS-MODULES-ATLAS-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/atlas/serve/supervisor.ergo",
+      "from": "\t\t\tIntensity: supervise.Intensity{Max: 0, Period: 30s},\n",
+      "to": "\t\t\tIntensity: supervise.Intensity{Max: 8, Period: 30s},\n",
+      "rule": "A crashed hold scheduler escalates to the core supervisor, which restarts it and the subsystems after it while the store owner stays.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/serve:RestForOneRestartsDownstreamWithoutDroppingStoreOwner"
+        ]
+      },
+      "killers": [
+        "modules/atlas/serve:RestForOneRestartsDownstreamWithoutDroppingStoreOwner"
+      ]
+    },
+    {
+      "name": "atlas-serve-hold-recovery-waits-past-deadline",
+      "origin": "TESTS-MODULES-ATLAS-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/atlas/serve/supervisor.ergo",
+      "from": "\t\t\t\t\t\t..st,\n\t\t\t\t\t\tPendingDelay: option.Some[duration]{Value: rem},\n",
+      "to": "\t\t\t\t\t\t..st,\n\t\t\t\t\t\tPendingDelay: option.Some[duration]{Value: rem + 1s},\n",
+      "rule": "A hold scheduler recovered from its checkpoint waits exactly the time left to its monotonic deadline, so the hold fires once at its retry time.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/serve:HoldSchedulerPreservesMonotonicDeadlineAcrossCrashAndFiresOnce"
+        ]
+      },
+      "killers": [
+        "modules/atlas/serve:HoldSchedulerPreservesMonotonicDeadlineAcrossCrashAndFiresOnce"
+      ]
+    },
+    {
+      "name": "atlas-thread-dequeue-drops-queued-prompt",
+      "origin": "TESTS-MODULES-ATLAS-EACH-KILL-A-ROW-OR-GO",
+      "file": "modules/atlas/thread/thread.ergo",
+      "from": "\tif t.PromptQueue.Len() == 0 {\n\t\treturn (t, nonePrompt())\n",
+      "to": "\tif true {\n\t\treturn (t, nonePrompt())\n",
+      "rule": "Dequeueing a thread's prompt queue yields its oldest queued prompt.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/thread:ThreadStartsTurnsSwitchesModeEnqueuesAndFences"
+        ]
+      },
+      "killers": [
+        "modules/atlas/thread:ThreadStartsTurnsSwitchesModeEnqueuesAndFences"
+      ]
+    },
+    {
+      "name": "atlas-unit-turn-meter-not-recorded",
+      "origin": "ATLAS-RUNS-ONE-REAL-ERGO-UNIT-IN-A-LANE-WORKSPACE",
+      "file": "modules/atlas/unitrun/run.ergo",
+      "from": "\t\t\ttry RecordTurnMeter(store, run, steps.Len(), kept.Get())\n",
+      "to": "\t\t\tlet _ = kept.Get()\n",
+      "rule": "Every model turn of a unit's threads has its context-meter line in the ledger under the unit's name and its thread's session.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/unitrun:law:AUnitTurnIsMetered"
+        ]
+      },
+      "killers": [
+        "modules/atlas/unitrun:law:AUnitTurnIsMetered"
+      ]
+    },
+    {
+      "name": "atlas-git-workspace-diffed-against-its-own-head",
+      "origin": "ATLAS-RUNS-ONE-REAL-ERGO-UNIT-IN-A-LANE-WORKSPACE",
+      "file": "modules/atlas/unitrun/run.ergo",
+      "from": "\tlet base = if CommitOf(made) != \"\" { CommitOf(made) } else { strings.TrimSpace(at.Stdout) }\n",
+      "to": "\tlet base = strings.TrimSpace(at.Stdout)\n",
+      "rule": "A git workspace's change is told to the verifier against the commit the run took the tree at, so a committed change is in it.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/unitrun:law:AGitWorkspaceIsTheTreeItself"
+        ]
+      },
+      "killers": [
+        "modules/atlas/unitrun:law:AGitWorkspaceIsTheTreeItself"
+      ]
+    },
+    {
+      "name": "atlas-unit-thread-max-tokens-constant",
+      "origin": "ATLAS-RUNS-ONE-REAL-ERGO-UNIT-IN-A-LANE-WORKSPACE",
+      "file": "modules/atlas/unitrun/run.ergo",
+      "from": "{ (m.Value.MaxOutput, m.Value.Context * 2) }",
+      "to": "{ (base.MaxOutputTokens, m.Value.Context * 2) }",
+      "rule": "A unit thread's output limit is its OpenCode Go model's row, never the loop's constant.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/unitrun:law:AUnitThreadIsToldItsBrief"
+        ]
+      },
+      "killers": [
+        "modules/atlas/unitrun:law:AUnitThreadIsToldItsBrief"
+      ]
+    },
+    {
+      "name": "atlas-unit-thread-prompt-drops-the-rules",
+      "origin": "ATLAS-RUNS-ONE-REAL-ERGO-UNIT-IN-A-LANE-WORKSPACE",
+      "file": "modules/atlas/unitrun/run.ergo",
+      "from": "{ \"\\n\\nThe rules of this unit:\\n\\(ask.Rules)\" }",
+      "to": "{ \"\" }",
+      "rule": "A unit thread's system prompt carries its brief's rules for its role word for word.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/unitrun:law:AUnitThreadIsToldItsBrief"
+        ]
+      },
+      "killers": [
+        "modules/atlas/unitrun:law:AUnitThreadIsToldItsBrief"
+      ]
+    },
+    {
+      "name": "atlas-gateway-input-cache-subtracted-twice",
+      "origin": "ATLAS-RUNS-ONE-REAL-ERGO-UNIT-IN-A-LANE-WORKSPACE",
+      "file": "modules/atlas/providers/direct/meter.ergo",
+      "from": "\tlet uncached = if driver == adapter.AnthropicDirect || seen.InputApart {\n",
+      "to": "\tlet uncached = if driver == adapter.AnthropicDirect {\n",
+      "rule": "An OpenCode gateway's plain input (usage.opencode.tokens.input) is metered as billed; its cache reads are not taken from it a second time.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/providers/direct:law:AGatewayTurnKeepsItsInputApart"
+        ]
+      },
+      "killers": [
+        "modules/atlas/providers/direct:law:AGatewayTurnKeepsItsInputApart"
+      ]
+    },
+    {
+      "name": "atlas-direct-retry-without-waiting",
+      "origin": "ATLAS-RUNS-ONE-REAL-ERGO-UNIT-IN-A-LANE-WORKSPACE",
+      "file": "modules/atlas/direct/loop.ergo",
+      "from": "\t\t\t\tpause(RetryWaitMs(f, retriesUsed))\n",
+      "to": "\t\t\t\tlet _ = RetryWaitMs(f, retriesUsed)\n",
+      "rule": "A turn refused before its first delta by a rate limit waits the wait the limit names before it retries.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/direct:law:DirectRetryAndNoRetryAfterDeltaLaw"
+        ]
+      },
+      "killers": [
+        "modules/atlas/direct:law:DirectRetryAndNoRetryAfterDeltaLaw"
+      ]
+    },
+    {
+      "name": "atlas-ruling-admits-after-ready",
+      "origin": "ATLAS-RUNS-ONE-REAL-ERGO-UNIT-IN-A-LANE-WORKSPACE",
+      "file": "modules/atlas/memory/unitrun.ergo",
+      "from": "\tcase UnitReady | UnitCheckFailed | SpendBoundReached:\n\t\tfalse\n\t}\n}\n\n// RulingQuestionOf",
+      "to": "\tcase UnitReady | UnitCheckFailed | SpendBoundReached:\n\t\ttrue\n\t}\n}\n\n// RulingQuestionOf",
+      "rule": "The ledger admits no step after a ready hand-back, whatever a ruling says.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/memory:law:ARulingOpensOneVerifierRound"
+        ]
+      },
+      "killers": [
+        "modules/atlas/memory:law:ARulingOpensOneVerifierRound"
+      ]
+    },
+    {
+      "name": "atlas-ruling-admits-without-an-answer",
+      "origin": "ATLAS-RUNS-ONE-REAL-ERGO-UNIT-IN-A-LANE-WORKSPACE",
+      "file": "modules/atlas/memory/unitrun.ergo",
+      "from": "\tcase option.None:\n\t\tfalse\n\t}\n\tif !ruled {\n",
+      "to": "\tcase option.None:\n\t\ttrue\n\t}\n\tif !ruled {\n",
+      "rule": "The ledger admits a step after a blocked hand-back only once its ruling question is answered.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/memory:law:ARulingOpensOneVerifierRound"
+        ]
+      },
+      "killers": [
+        "modules/atlas/memory:law:ARulingOpensOneVerifierRound"
+      ]
+    },
+    {
+      "name": "atlas-ruling-admits-a-second-round-on-one-answer",
+      "origin": "ATLAS-RUNS-ONE-REAL-ERGO-UNIT-IN-A-LANE-WORKSPACE",
+      "file": "modules/atlas/memory/unitrun.ergo",
+      "from": "\t\tafter == 0 && t.Role == \"verifier\" && t.Round == round+1\n",
+      "to": "\t\tafter <= 1 && t.Role == \"verifier\" && t.Round == round+1\n",
+      "rule": "One answered ruling opens one verifier turn and its hand-back, never a second turn.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/memory:law:ARulingOpensOneVerifierRound"
+        ]
+      },
+      "killers": [
+        "modules/atlas/memory:law:ARulingOpensOneVerifierRound"
+      ]
+    },
+    {
+      "name": "atlas-ruling-never-asked",
+      "origin": "ATLAS-RUNS-ONE-REAL-ERGO-UNIT-IN-A-LANE-WORKSPACE",
+      "file": "modules/atlas/unitrun/questions.ergo",
+      "from": "{ slices.Concat(AskedOf(steps), RulingsOf(b, run, steps)) }",
+      "to": "{ AskedOf(steps) }",
+      "rule": "A run its verifier blocked asks its orchestrator for a ruling.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/unitrun:law:ARulingGivesTheVerifierOneMoreRound"
+        ]
+      },
+      "killers": [
+        "modules/atlas/unitrun:law:ARulingGivesTheVerifierOneMoreRound"
+      ]
+    },
+    {
+      "name": "atlas-ruling-asked-past-the-rounds",
+      "origin": "ATLAS-RUNS-ONE-REAL-ERGO-UNIT-IN-A-LANE-WORKSPACE",
+      "file": "modules/atlas/unitrun/questions.ergo",
+      "from": "\t\tif t.Round >= RoundsOf(b) {\n",
+      "to": "\t\tif t.Round > RoundsOf(b) {\n",
+      "rule": "No ruling is asked once the verifier used the brief's rounds.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/unitrun:law:ARulingGivesTheVerifierOneMoreRound"
+        ]
+      },
+      "killers": [
+        "modules/atlas/unitrun:law:ARulingGivesTheVerifierOneMoreRound"
+      ]
+    },
+    {
+      "name": "atlas-ruling-never-taken-up",
+      "origin": "ATLAS-RUNS-ONE-REAL-ERGO-UNIT-IN-A-LANE-WORKSPACE",
+      "file": "modules/atlas/unitrun/questions.ergo",
+      "from": "\t\t\tcase Finished | DoWait:\n\t\t\tcase DoAsk | DoMakeWorkspace | DoTurn | DoCheck | DoHandBack:\n",
+      "to": "\t\t\tcase Finished | DoWait | DoAsk | DoMakeWorkspace | DoTurn | DoCheck:\n\t\t\tcase DoHandBack:\n",
+      "rule": "A process takes up a run whose ruling opened a verifier round, though the ledger lists it as ended.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/unitrun:law:ARulingGivesTheVerifierOneMoreRound"
+        ]
+      },
+      "killers": [
+        "modules/atlas/unitrun:law:ARulingGivesTheVerifierOneMoreRound"
+      ]
+    },
+    {
+      "name": "atlas-sqlite-unit-scope-without-its-ruling",
+      "origin": "ATLAS-RUNS-ONE-REAL-ERGO-UNIT-IN-A-LANE-WORKSPACE",
+      "file": "modules/atlas/sqlite/sqlite_queries.ergo",
+      "from": "\t\ttry loadQuestionCmdScopeTx(s2, id.Value)\n",
+      "to": "\t\tlet _ = id\n\t\ts2\n",
+      "rule": "The SQLite store decides a step after a blocked hand-back with its ruling question loaded, as the memory store does.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/sqlite:law:PersistenceChecks.SqliteAgreesWithMemory"
+        ]
+      },
+      "killers": [
+        "modules/atlas/sqlite:law:PersistenceChecks.SqliteAgreesWithMemory"
+      ]
+    },
+    {
+      "name": "atlas-serve-kernel-worker-restarts-blind",
+      "origin": "ATLAS-SERVE-SUPERVISES-KERNEL-WORKER-UNDER-HANDLE-SUP",
+      "file": "modules/atlas/serve/kernel_worker.ergo",
+      "from": "\tlet spec = actor.TemporaryTask(name, start)\n",
+      "to": "\tlet spec = actor.PermanentChild(name, func() actor.Target needs time.Scheduler { actor.FromTask(start) })\n",
+      "rule": "A kernel worker task runs as a Temporary child of handle-kernel-sup: a crashed worker drops for host.Engine to restart on the next cell, and shutting down the daemon stops a still-running worker.",
+      "killers": [
+        "modules/atlas/serve:law:KernelWorkerTaskStopsOnHandleSupShutdownAndDropsOnCrash"
+      ]
+    },
+    {
+      "name": "atlas-env-silent-local-on-restart",
+      "origin": "ATLAS-ENV-DATA-IN-THE-THREAD-RECORD",
+      "file": "modules/atlas/reconcile/reconcile.ergo",
+      "from": "\t\tcase EnvironmentGone as gone:\n\t\t\tplans = plans.Append(PlanRefuseEnvironment{Thread: entry.Thread, Refusal: gone})\n",
+      "to": "\t\tcase EnvironmentGone as gone:\n\t\t\tlet _ = gone\n\t\t\tplans = plans.Append(PlanAttachEnvironment{Thread: entry.Thread, Data: thread.Local{Root: \"\"}})\n",
+      "rule": "A stored environment that is gone on restart is refused EnvironmentGone, never silently attached as Local (M15 HandleMatchesData, mutant SilentLocalOnRestart).",
+      "anchor": {
+        "tests": [
+          "modules/atlas/memory:law:EnvironmentIsReattachedOrRefused"
+        ]
+      },
+      "killers": [
+        "modules/atlas/memory:law:EnvironmentIsReattachedOrRefused"
+      ]
+    },
+    {
+      "name": "atlas-env-old-thread-not-local",
+      "origin": "ATLAS-ENV-DATA-IN-THE-THREAD-RECORD",
+      "file": "modules/atlas/thread/environment_data.ergo",
+      "from": "\t\tLocal{Root: environmentDataWorkingDirectory(t)}\n",
+      "to": "\t\tMemory{Seed: \"\"}\n",
+      "rule": "A thread record written before the Environment field reads as Local at its recorded working directory, the only place Local is a default.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/thread:law:OldThreadReadsAsLocal"
+        ]
+      },
+      "killers": [
+        "modules/atlas/thread:law:OldThreadReadsAsLocal"
+      ]
+    },
+    {
+      "name": "atlas-env-child-starts-local",
+      "origin": "ATLAS-ENV-DATA-IN-THE-THREAD-RECORD",
+      "file": "modules/atlas/memory/decide.ergo",
+      "from": "\t\treturn thread.EnvironmentOf(p.Value)\n",
+      "to": "\t\treturn thread.Local{Root: string(p.Value.ID)}\n",
+      "rule": "A child whose start names no environment copies its parent's stored environment data rather than starting Local (M15 ChildActsInParents, mutant ChildStartsLocal).",
+      "anchor": {
+        "tests": [
+          "modules/atlas/memory:law:ChildCopiesItsParentsEnvironment"
+        ]
+      },
+      "killers": [
+        "modules/atlas/memory:law:ChildCopiesItsParentsEnvironment"
+      ]
+    },
+    {
+      "name": "atlas-env-workspace-escape-treated-as-missing",
+      "origin": "ATLAS-ENV-WORKSPACE-PROVIDER-ROOTED-AT-A-LANE",
+      "file": "modules/atlas/workspace/workspace.ergo",
+      "from": "\t\tw.root.Stat(path) catch {\n\t\tcase fs.Escapes as e:\n\t\t\treturn fs.Denied{Path: e.Path}\n\t\tcase fs.NotFound:\n\t\t\treturn\n",
+      "to": "\t\tw.root.Stat(path) catch {\n\t\tcase fs.Escapes:\n\t\t\treturn\n\t\tcase fs.NotFound:\n\t\t\treturn\n",
+      "rule": "A host write path that leaves the lane through the root check is refused Denied before any host call, not treated as absent and written outside (docs/specs/atlas/environments.md, section 3; law testsConfineCheck.WorkspaceRefusesAPathOutsideTheLane).",
+      "anchor": {
+        "tests": [
+          "modules/atlas/workspace:law:testsConfineCheck.WorkspaceRefusesAPathOutsideTheLane"
+        ]
+      },
+      "killers": [
+        "modules/atlas/workspace:law:testsConfineCheck.WorkspaceRefusesAPathOutsideTheLane"
+      ]
+    },
+    {
+      "name": "atlas-envbox-batch-awaits-each",
+      "origin": "ATLAS-ENV-BOX-PROVIDER-AND-ITS-IN-BOX-BINARY",
+      "file": "modules/atlas/envwire/client.ergo",
+      "from": "\tlet mut ids = []int{}\n\tfor r in rs {\n\t\tids = ids.Append(c.clientSend(r))\n\t}\n\tlet mut out = []Answer{}\n\tfor id in ids {\n\t\tout = out.Append(c.clientAwait(id))\n\t}\n",
+      "to": "\tlet mut out = []Answer{}\n\tfor r in rs {\n\t\tout = out.Append(c.clientCall(r))\n\t}\n",
+      "rule": "A Batch puts every request on the one stream before it reads an answer (pipelined, no round trip per call); its answers past a cut are Lost by the frame numbering of a burst (environments.md section 9).",
+      "anchor": {
+        "tests": [
+          "modules/atlas/envwire:law:EnvwireCutAtEveryFrameIsFailed"
+        ]
+      },
+      "killers": [
+        "modules/atlas/envwire:law:EnvwireCutAtEveryFrameIsFailed"
+      ]
+    },
+    {
+      "name": "atlas-envbox-lost-rename-names-to",
+      "origin": "ATLAS-ENV-BOX-PROVIDER-AND-ITS-IN-BOX-BINARY",
+      "file": "modules/atlas/envwire/client.ergo",
+      "from": "\ttry clientFs(a, from)\n",
+      "to": "\ttry clientFs(a, to)\n",
+      "rule": "A Rename whose answer did not come back fails fs.Failed at the path it moves (its from), as every lost call fails at its own path (LostTransportIsFailed, environments.md section 8).",
+      "anchor": {
+        "tests": [
+          "modules/atlas/envwire:law:EnvwireCutAtEveryFrameIsFailed"
+        ]
+      },
+      "killers": [
+        "modules/atlas/envwire:law:EnvwireCutAtEveryFrameIsFailed"
+      ]
+    },
+    {
+      "name": "atlas-envbox-stat-drops-dir",
+      "origin": "ATLAS-ENV-BOX-PROVIDER-AND-ITS-IN-BOX-BINARY",
+      "file": "modules/atlas/envwire/serve.ergo",
+      "from": "\tAnswer{..done, Text: info.Name, Size: info.Size, IsDir: info.Dir, Perm: info.Perm}\n",
+      "to": "\tAnswer{..done, Text: info.Name, Size: info.Size, IsDir: false, Perm: info.Perm}\n",
+      "rule": "A Stat or Lstat over the wire gives the far side's fs.Info whole, a directory as a directory: the client over the pipe agrees with the provider called directly (the cut law's last cut, past every frame).",
+      "anchor": {
+        "tests": [
+          "modules/atlas/envwire:law:EnvwireCutAtEveryFrameIsFailed"
+        ]
+      },
+      "killers": [
+        "modules/atlas/envwire:law:EnvwireCutAtEveryFrameIsFailed"
+      ]
+    },
+    {
+      "name": "atlas-envbox-root-not-confined",
+      "origin": "ATLAS-ENV-BOX-PROVIDER-AND-ITS-IN-BOX-BINARY",
+      "file": "modules/atlas/envwire/frames.ergo",
+      "from": "\t(p, strings.HasPrefix(p, r+\"/\"))\n",
+      "to": "\t(p, true)\n",
+      "rule": "atlas-env refuses Denied, at the path as written, a path that leaves its root, and writes nothing outside it (environments.md section 9).",
+      "anchor": {
+        "tests": [
+          "modules/atlas/envwire:law:EnvwireOutsideRootIsDenied"
+        ]
+      },
+      "killers": [
+        "modules/atlas/envwire:law:EnvwireOutsideRootIsDenied"
+      ]
+    },
+    {
+      "name": "atlas-envbox-version-unchecked",
+      "origin": "ATLAS-ENV-BOX-PROVIDER-AND-ITS-IN-BOX-BINARY",
+      "file": "modules/atlas/envwire/client.ergo",
+      "from": "\tif hello.Text != Version {\n",
+      "to": "\tif false && hello.Text != Version {\n",
+      "rule": "A Client is Refused by an atlas-env that answers hello with another version, never run against frames it does not read (environments.md section 9).",
+      "anchor": {
+        "tests": [
+          "modules/atlas/envwire:law:EnvwireOtherVersionIsRefused"
+        ]
+      },
+      "killers": [
+        "modules/atlas/envwire:law:EnvwireOtherVersionIsRefused"
+      ]
+    },
+    {
+      "name": "atlas-envbox-root-unquoted",
+      "origin": "ATLAS-ENV-BOX-PROVIDER-AND-ITS-IN-BOX-BINARY",
+      "file": "modules/atlas/envwire/remote.ergo",
+      "from": "func RemoteLine(root string) string { \"atlas-env serve \" + remoteQuote(root) }\n",
+      "to": "func RemoteLine(root string) string { \"atlas-env serve \" + root }\n",
+      "rule": "The command line home hands the box's shell reads as atlas-env, serve and the root as one word, whatever bytes the root holds.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/envwire:law:RemoteLineIsServeAtRoot"
+        ]
+      },
+      "killers": [
+        "modules/atlas/envwire:law:RemoteLineIsServeAtRoot"
+      ]
+    },
+    {
+      "name": "atlas-envbox-answers-run-together",
+      "origin": "ATLAS-ENV-BOX-PROVIDER-AND-ITS-IN-BOX-BINARY",
+      "file": "modules/atlas/cmd/atlas-env/serve.ergo",
+      "from": "\t\tio.Stdout.Println(envwire.Serve(root, line))\n",
+      "to": "\t\tio.Stdout.Print(envwire.Serve(root, line))\n",
+      "rule": "atlas-env writes each answer frame on a line of its own, one per request, in order.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/cmd/atlas-env:law:EveryLineIsAnsweredOnItsOwnLine"
+        ]
+      },
+      "killers": [
+        "modules/atlas/cmd/atlas-env:law:EveryLineIsAnsweredOnItsOwnLine"
+      ]
+    },
+    {
+      "name": "atlas-envbox-ssh-host-as-option",
+      "origin": "ATLAS-ENV-BOX-PROVIDER-AND-ITS-IN-BOX-BINARY",
+      "file": "modules/atlas/ssh/ssh.ergo",
+      "from": "\texec.New(\"ssh\", []string{\"-o\", \"BatchMode=yes\", \"--\", b.Host, envwire.RemoteLine(b.Root)})\n",
+      "to": "\texec.New(\"ssh\", []string{\"-o\", \"BatchMode=yes\", b.Host, envwire.RemoteLine(b.Root)})\n",
+      "rule": "A MacBox's Host from data is ssh's destination after \"--\", never an option such as -oProxyCommand that would run a program at home.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/ssh:law:HostIsNeverAnOption"
+        ]
+      },
+      "killers": [
+        "modules/atlas/ssh:law:HostIsNeverAnOption"
+      ]
+    },
+    {
+      "name": "atlas-envbox-record-after-create",
+      "origin": "ATLAS-ENV-BOX-PROVIDER-AND-ITS-IN-BOX-BINARY",
+      "file": "modules/atlas/instabox/boxes.ergo",
+      "from": "\ttry record(name)\n\ttry Service.Create(name, p.Snapshot, given)\n",
+      "to": "\ttry Service.Create(name, p.Snapshot, given)\n\ttry record(name)\n",
+      "rule": "A box's durable record is written before the service creates it, so a restart between the two still finds the box by its name (mods BoxPerSubagent recordAfterCreate).",
+      "anchor": {
+        "tests": [
+          "modules/atlas/instabox:law:RecordBeforeCreate"
+        ]
+      },
+      "killers": [
+        "modules/atlas/instabox:law:RecordBeforeCreate"
+      ]
+    },
+    {
+      "name": "atlas-envbox-no-cap",
+      "origin": "ATLAS-ENV-BOX-PROVIDER-AND-ITS-IN-BOX-BINARY",
+      "file": "modules/atlas/instabox/boxes.ergo",
+      "from": "\tif listed.Len() >= p.Cap {\n",
+      "to": "\tif false && listed.Len() >= p.Cap {\n",
+      "rule": "However many starters ask, the org's list never holds more boxes than the cap, counted from the service's list (mods BoxTree OrgCapHolds, BoxPerSubagent CapHolds).",
+      "anchor": {
+        "tests": [
+          "modules/atlas/instabox:law:OrgCapHolds"
+        ]
+      },
+      "killers": [
+        "modules/atlas/instabox:law:OrgCapHolds"
+      ]
+    },
+    {
+      "name": "atlas-envbox-no-depth-cap",
+      "origin": "ATLAS-ENV-BOX-PROVIDER-AND-ITS-IN-BOX-BINARY",
+      "file": "modules/atlas/instabox/boxes.ergo",
+      "from": "\tif depth > p.Depth {\n",
+      "to": "\tif false && depth > p.Depth {\n",
+      "rule": "No box stands deeper below home than the policy's depth (mods BoxTree DepthHolds, mutant noDepthCap).",
+      "anchor": {
+        "tests": [
+          "modules/atlas/instabox:law:DepthHolds"
+        ]
+      },
+      "killers": [
+        "modules/atlas/instabox:law:DepthHolds"
+      ]
+    },
+    {
+      "name": "atlas-envbox-key-on-every-box",
+      "origin": "ATLAS-ENV-BOX-PROVIDER-AND-ITS-IN-BOX-BINARY",
+      "file": "modules/atlas/instabox/boxes.ergo",
+      "from": "\tcase Orchestrator:\n\t\tgiven = given.Append(p.CreateSecret)\n\tcase Worker:\n\t}\n",
+      "to": "\tcase Orchestrator, Worker:\n\t\tgiven = given.Append(p.CreateSecret)\n\t}\n",
+      "rule": "Only an Orchestrator box is given the instabox create Secret; a Worker box holds none and starts nothing (mods BoxTree LeafStartsNothing, mutant keyOnEveryBox).",
+      "anchor": {
+        "tests": [
+          "modules/atlas/instabox:law:LeafStartsNothing"
+        ]
+      },
+      "killers": [
+        "modules/atlas/instabox:law:LeafStartsNothing"
+      ]
+    },
+    {
+      "name": "atlas-envbox-remove-unchecked",
+      "origin": "ATLAS-ENV-BOX-PROVIDER-AND-ITS-IN-BOX-BINARY",
+      "file": "modules/atlas/instabox/boxes.ergo",
+      "from": "\tif !check() {\n\t\treturn NotChecked{Name: name}\n\t}\n\ttry Service.Remove(name)\n",
+      "to": "\ttry Service.Remove(name)\n\tif !check() {\n\t\treturn NotChecked{Name: name}\n\t}\n",
+      "rule": "A box is removed only after its pushed branch and request file are checked; a failed check leaves it listed (mods BoxPerSubagent RemovedMeansRemoved, mutant removeUnchecked).",
+      "anchor": {
+        "tests": [
+          "modules/atlas/instabox:law:RemovedMeansRemoved"
+        ]
+      },
+      "killers": [
+        "modules/atlas/instabox:law:RemovedMeansRemoved"
+      ]
+    },
+    {
+      "name": "atlas-envbox-name-loses-root",
+      "origin": "ATLAS-ENV-BOX-PROVIDER-AND-ITS-IN-BOX-BINARY",
+      "file": "modules/atlas/instabox/boxes.ergo",
+      "from": "\toption.Some[Lineage]{Value: Lineage{Root: parts[1], Parent: parts[2], Session: parts[3]}}\n",
+      "to": "\toption.Some[Lineage]{Value: Lineage{Root: parts[2], Parent: parts[2], Session: parts[3]}}\n",
+      "rule": "A box's name writes its whole lineage, root, parent and session, and LineageOf reads each back, so the service's list alone rebuilds the tree (mods BoxTree LineageNames).",
+      "anchor": {
+        "tests": [
+          "modules/atlas/instabox:law:LineageNames"
+        ]
+      },
+      "killers": [
+        "modules/atlas/instabox:law:LineageNames"
+      ]
+    },
+    {
+      "name": "atlas-envbox-reap-own-children-only",
+      "origin": "ATLAS-ENV-BOX-PROVIDER-AND-ITS-IN-BOX-BINARY",
+      "file": "modules/atlas/instabox/boxes.ergo",
+      "from": "\t\t\t\tif slices.Contains(below, l.Value.Parent) && !slices.Contains(below, l.Value.Session) && l.Value.Session != l.Value.Parent {\n",
+      "to": "\t\t\t\tif l.Value.Parent == session && !slices.Contains(below, l.Value.Session) && l.Value.Session != l.Value.Parent {\n",
+      "rule": "Removing a starter's subtree removes its children's children too, to any depth, and no other box (mods BoxTree SubtreeRemoved, mutant reapOwnChildrenOnly).",
+      "anchor": {
+        "tests": [
+          "modules/atlas/instabox:law:SubtreeRemoved"
+        ]
+      },
+      "killers": [
+        "modules/atlas/instabox:law:SubtreeRemoved"
+      ]
+    },
+    {
+      "name": "atlas-envbox-record-before-cap-check",
+      "origin": "ATLAS-ENV-BOX-PROVIDER-AND-ITS-IN-BOX-BINARY",
+      "file": "modules/atlas/instabox/boxes.ergo",
+      "from": "\tlet listed = try Service.List()\n\tif listed.Len() >= p.Cap {\n\t\treturn Refused{Reason: \"the org holds \" + boxesItoa(listed.Len()) + \" boxes, the cap\"}\n\t}\n\tlet mut given = []string{}\n\tfor s in secrets {\n\t\tif s != p.CreateSecret {\n\t\t\tgiven = given.Append(s)\n\t\t}\n\t}\n\tmatch role {\n\tcase Orchestrator:\n\t\tgiven = given.Append(p.CreateSecret)\n\tcase Worker:\n\t}\n\ttry record(name)\n",
+      "to": "\ttry record(name)\n\tlet listed = try Service.List()\n\tif listed.Len() >= p.Cap {\n\t\treturn Refused{Reason: \"the org holds \" + boxesItoa(listed.Len()) + \" boxes, the cap\"}\n\t}\n\tlet mut given = []string{}\n\tfor s in secrets {\n\t\tif s != p.CreateSecret {\n\t\t\tgiven = given.Append(s)\n\t\t}\n\t}\n\tmatch role {\n\tcase Orchestrator:\n\t\tgiven = given.Append(p.CreateSecret)\n\tcase Worker:\n\t}\n",
+      "rule": "A start the provider refuses at the cap writes no durable record: records and the service's boxes stay the same set, so a restart never looks for a box that was never made (mods BoxPerSubagent HeldStartsHoldNoBox, the provider's half).",
+      "anchor": {
+        "tests": [
+          "modules/atlas/instabox:law:HeldStartsHoldNoBox"
+        ]
+      },
+      "killers": [
+        "modules/atlas/instabox:law:HeldStartsHoldNoBox"
       ]
     }
   ]

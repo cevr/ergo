@@ -22,6 +22,17 @@ func IsProviderPlan(x Expr) bool {
 	return ok && id.Name == "Provider"
 }
 
+// IsCallsPlan reports a derive expression that is a direct call of the
+// plan constructor Calls (patterns.md, Call derives 1).
+func IsCallsPlan(x Expr) bool {
+	c, ok := x.(*CallExpr)
+	if !ok {
+		return false
+	}
+	id, ok := c.Fun.(*Ident)
+	return ok && id.Name == "Calls"
+}
+
 // ProviderPlanOf is the field type F and the type of no arguments N of the
 // direct plan `Provider(Of[S](), Of[F](), Of[N]())` of d, as written, or why
 // the plan is misshapen (patterns.md, Provider plans 1): not three Of plans,

@@ -39,6 +39,18 @@
         "std/ui/raster:law:OpaqueRectIsExact"
       ],
       "gap": "not-run-crunch"
+    },
+    {
+      "name": "raster-oracle-coverage-shifted",
+      "origin": "wf10 UI-RASTER-MYGO-ORACLE-AND-FONT-ASSET",
+      "file": "std/ui/raster/shape.ergo",
+      "decl": "cover",
+      "from": "\tclamp01(0.5 - d)\n",
+      "to": "\tclamp01(0.75 - d)\n",
+      "rule": "RoundedEdgeMatchesArea: rounded-rect SDF coverage centres the 1px AA ramp at 0.5, so along a straight edge cover is the exact area of the pixel inside the shape.",
+      "killers": [
+        "std/ui/raster:law:RoundedEdgeMatchesArea"
+      ]
     }
   ]
 }

@@ -1,12 +1,14 @@
 import filepath
 import fs
+import fstest
+import gen
 import kvstore/kv
 import option
 import slices
 import strings
 import maps
-import fstest
 import kvstore/memory
+import testing
 
 // Log is a kv.Store in the file Name in the directory Dir. It holds the
 // file system it reads and writes as values, given by Open's caller: a
@@ -74,6 +76,106 @@ func failure(key string, value string) string needs kv.Store {
 		return b.Reason
 	}
 	"put"
+}
+
+// TheLogIsTheFile: a second Log over the same disk reads what the first
+// wrote: the store is the file, not the value.
+law TheLogIsTheFile(key string, value string) {
+	let disk = fstest.NewMemory()
+	with context { kv.Store: try Open("db", disk, disk) } {
+		try kv.Store.Put(key, value)
+	}
+	with context { kv.Store: try Open("db", disk, disk) } {
+		try kv.Store.Get(key) == value
+	}
+}
+
+// Calls is the call derive over kv.Store: Calls[kv.Store] is a drawn call,
+// Returns[kv.Store] its answer, DrawCall draws one and ApplyCall plays one.
+type Calls[S] derive Calls(Of[S]())
+
+// logCallText names a drawn kv.Store operation for a failure report.
+func logCallText(c Calls[kv.Store]) string {
+	match c {
+	case Calls__kv_Store__Get:
+		"Get"
+	case Calls__kv_Store__Put:
+		"Put"
+	case Calls__kv_Store__Delete:
+		"Delete"
+	case Calls__kv_Store__Keys:
+		"Keys"
+	case Calls__kv_Store__Compact:
+		"Compact"
+	}
+}
+
+// logSameKeys compares two Keys answers, whose values are slices.
+func logSameKeys(a option.Option[[]string], b option.Option[[]string]) bool {
+	match (a, b) {
+	case (option.Some[[]string] as x, option.Some[[]string] as y):
+		slices.Equal(x.Value, y.Value)
+	case (option.None, option.None):
+		true
+	case (_, _):
+		false
+	}
+}
+
+// logSameFail compares two failures of kind Missing or Broken.
+func logSameFail(a option.Option[kv.Missing | kv.Broken], b option.Option[kv.Missing | kv.Broken]) bool {
+	match (a, b) {
+	case (option.Some[kv.Missing | kv.Broken] as x, option.Some[kv.Missing | kv.Broken] as y):
+		match (x.Value, y.Value) {
+		case (kv.Missing as m1, kv.Missing as m2):
+			m1 == m2
+		case (kv.Broken as e1, kv.Broken as e2):
+			e1 == e2
+		case (_, _):
+			false
+		}
+	case (option.None, option.None):
+		true
+	case (_, _):
+		false
+	}
+}
+
+// logSameReturn compares two Returns of kv.Store, including the Keys slice.
+func logSameReturn(a Returns[kv.Store], b Returns[kv.Store]) bool {
+	match (a, b) {
+	case (Returns__kv_Store__Get as x, Returns__kv_Store__Get as y):
+		x.Value == y.Value && logSameFail(x.Failed, y.Failed)
+	case (Returns__kv_Store__Put as x, Returns__kv_Store__Put as y):
+		x.Failed == y.Failed
+	case (Returns__kv_Store__Delete as x, Returns__kv_Store__Delete as y):
+		logSameFail(x.Failed, y.Failed)
+	case (Returns__kv_Store__Keys as x, Returns__kv_Store__Keys as y):
+		logSameKeys(x.Value, y.Value) && x.Failed == y.Failed
+	case (Returns__kv_Store__Compact as x, Returns__kv_Store__Compact as y):
+		x.Failed == y.Failed
+	case (_, _):
+		false
+	}
+}
+
+// LogAgreesWithTable: over drawn kv.Store calls, a Log over a fresh memory
+// file system answers every call as a memory.Table does.
+law LogAgreesWithTable() {
+	let agreement = testing.Agreement[kv.Store, Calls[kv.Store], Returns[kv.Store]]{
+		Model: func() kv.Store { memory.NewTable() },
+		Real:  func() kv.Store {
+			let disk = fstest.NewMemory()
+			NewLog(disk, disk)
+		},
+		Draw:  func() Calls[kv.Store] needs gen.Draws { DrawCall[kv.Store]() },
+		Apply: func(p kv.Store, c Calls[kv.Store]) Returns[kv.Store] { ApplyCall(p, c) },
+		Same:  logSameReturn,
+		Show:  logCallText,
+	}
+	let cfg = gen.Config{Seed: uint64(1), Cases: 40, Shrinks: 500, MaxDraws: 4096, MaxRejected: 40}
+	assert testing.AgreesWith(agreement, 12, cfg) == option.None
+	true
 }
 
 // NewLog is the Log in the working directory, which is always there, so

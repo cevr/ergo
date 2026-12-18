@@ -1,0 +1,195 @@
+import github.com/cevr/ergo/modules/atlas/adapter
+import github.com/cevr/ergo/modules/atlas/handle
+import github.com/cevr/ergo/modules/atlas/reconcile
+import github.com/cevr/ergo/modules/atlas/thread
+import option
+import slices
+
+type environmentRecordProvider {
+	Gone []string,
+} implements reconcile.Environments
+
+func Attach(p environmentRecordProvider, data thread.Environment) thread.Environment fails reconcile.EnvironmentGone {
+	let name = thread.EnvironmentName(data)
+	if slices.Contains(p.Gone, name) {
+		return reconcile.EnvironmentGone{Kind: thread.EnvironmentKind(data), Name: name, Reason: "gone"}
+	}
+	data
+}
+
+func environmentRecordThreadSpec(id string, parent option.Option[handle.ThreadID]) thread.ThreadSpec {
+	thread.ThreadSpec{
+		ID:                 handle.ThreadID(id),
+		ParentThreadID:     parent,
+		Driver:             adapter.ClaudeMeta,
+		AgyDirectSupported: false,
+		RequestedMode:      adapter.ModeAsk,
+		Instance:           adapter.InstanceID("inst-env"),
+		ConfigDir:          "/work/" + id,
+		SharedHome:         option.None,
+		Model:              adapter.ModelID("claude-sonnet"),
+		LinkOrigin:         thread.OriginLocal,
+	}
+}
+
+func environmentRecordExec(s MemStore, env Envelope) bool {
+	let _ = Execute(s, env) catch {
+	case StoreFailed:
+		return false
+	case NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | LeaseFenced | ThreadDomainErr | SubagentDomainErr | HandleDomainErr | LimitDomainErr | RequestDomainErr | CutoverDomainErr:
+		return false
+	}
+	true
+}
+
+func environmentRecordHasAttach(plans []reconcile.EnvironmentPlan, tid handle.ThreadID, data thread.Environment) bool {
+	for _, plan in plans {
+		match plan {
+		case reconcile.PlanAttachEnvironment as attached:
+			if attached.Thread == tid && attached.Data == data {
+				return true
+			}
+		case reconcile.PlanRefuseEnvironment:
+		}
+	}
+	false
+}
+
+func environmentRecordHasRefusal(plans []reconcile.EnvironmentPlan, tid handle.ThreadID, refusal reconcile.EnvironmentGone) bool {
+	for _, plan in plans {
+		match plan {
+		case reconcile.PlanRefuseEnvironment as refused:
+			if refused.Thread == tid && refused.Refusal == refusal {
+				return true
+			}
+		case reconcile.PlanAttachEnvironment:
+		}
+	}
+	false
+}
+
+func environmentRecordAnyAttach(plans []reconcile.EnvironmentPlan) bool {
+	for _, plan in plans {
+		match plan {
+		case reconcile.PlanAttachEnvironment:
+			return true
+		case reconcile.PlanRefuseEnvironment:
+		}
+	}
+	false
+}
+
+func environmentRecordThreadEnvironment(s MemStore, id handle.ThreadID) option.Option[thread.Environment] {
+	let view = GetThreadView(s, id) catch {
+	case StoreFailed:
+		return option.None
+	}
+	match view {
+	case option.None:
+		option.None
+	case option.Some[ThreadView] as v:
+		option.Some[thread.Environment]{Value: thread.EnvironmentOf(v.Value.Thread)}
+	}
+}
+
+// EnvironmentIsReattachedOrRefused: over the memory store a thread started in
+// Memory{Seed} is stored in its start event, and after a restart boot reconcile
+// attaches that same data; when the environment is gone it is refused
+// EnvironmentGone and never silently Local. Stands for M15 HandleMatchesData
+// (witnesses ReattachedAfterRestart and RefusedWhenBoxGone; mutant
+// SilentLocalOnRestart).
+law EnvironmentIsReattachedOrRefused() {
+	let s = New()
+	let tid = handle.ThreadID("th-env-memory")
+	let spec = environmentRecordThreadSpec(string(tid), option.None)
+	let stored = thread.Memory{Seed: "remembered"}
+	if !environmentRecordExec(s, Envelope{
+		ID:         CommandID("env-start"),
+		Actor:      "test",
+		AtMs:       int64(100),
+		LeaseFence: option.None,
+		Command:    CmdCreateThreadWithEnvironment{Spec: spec, Environment: option.Some[thread.Environment]{Value: stored}, EdgeLabel: "root"},
+	}) {
+		return false
+	}
+	let events = Events(s, 0) catch {
+	case StoreFailed:
+		return false
+	}
+	let restarted = Fold(events)
+	let query = BootQuery{
+		RootID:                     option.None,
+		BootingOwner:               handle.OwnerID{ServerID: "srv", Location: "local", Epoch: 1},
+		LiveForeignOwners:          []handle.OwnerID{},
+		PendingRequestsSurviveBoot: true,
+		LeaseID:                    "",
+	}
+	let snap = BuildBootSnapshot(restarted, query)
+	let storedInSnapshot = snap.LiveEnvironments.Len() == 1 && snap.LiveEnvironments[0].Thread == tid && snap.LiveEnvironments[0].Data == stored
+	let okPlan = reconcile.BootReconcileWithEnvironments(snap, environmentRecordProvider{Gone: []string{}})
+	let gonePlan = reconcile.BootReconcileWithEnvironments(snap, environmentRecordProvider{Gone: []string{"remembered"}})
+	let refused = reconcile.EnvironmentGone{Kind: "Memory", Name: "remembered", Reason: "gone"}
+	storedInSnapshot && okPlan.EnvironmentPlans.Len() == 1 && environmentRecordHasAttach(okPlan.EnvironmentPlans, tid, stored) && !environmentRecordAnyAttach(gonePlan.EnvironmentPlans) && gonePlan.EnvironmentPlans.Len() == 1 && environmentRecordHasRefusal(gonePlan.EnvironmentPlans, tid, refused)
+}
+
+// ChildCopiesItsParentsEnvironment: a child whose start names no environment
+// gets a copy of its parent's stored environment data, while a child that names
+// its own keeps that one. Stands for M15 ChildActsInParents (mutant
+// ChildStartsLocal).
+law ChildCopiesItsParentsEnvironment() {
+	let s = New()
+	let parentID = handle.ThreadID("th-env-parent")
+	let childID = handle.ThreadID("th-env-child")
+	let ownChildID = handle.ThreadID("th-env-own")
+	let parentEnv = thread.Box{Snapshot: "snap-1", Name: "box-parent", Root: "/repo", Secrets: []string{"instabox-create-key"}}
+	let ownEnv = thread.Memory{Seed: "child-own"}
+	let parentSpec = environmentRecordThreadSpec(string(parentID), option.None)
+	if !environmentRecordExec(s, Envelope{
+		ID:         CommandID("env-parent-start"),
+		Actor:      "test",
+		AtMs:       int64(100),
+		LeaseFence: option.None,
+		Command:    CmdCreateThreadWithEnvironment{Spec: parentSpec, Environment: option.Some[thread.Environment]{Value: parentEnv}, EdgeLabel: "root"},
+	}) {
+		return false
+	}
+	let childSpec = environmentRecordThreadSpec(string(childID), option.Some[handle.ThreadID]{Value: parentID})
+	if !environmentRecordExec(s, Envelope{
+		ID:         CommandID("env-child-start"),
+		Actor:      "test",
+		AtMs:       int64(110),
+		LeaseFence: option.None,
+		Command:    CmdCreateThreadWithEnvironment{Spec: childSpec, Environment: option.None, EdgeLabel: "child"},
+	}) {
+		return false
+	}
+	let ownSpec = environmentRecordThreadSpec(string(ownChildID), option.Some[handle.ThreadID]{Value: parentID})
+	if !environmentRecordExec(s, Envelope{
+		ID:         CommandID("env-own-start"),
+		Actor:      "test",
+		AtMs:       int64(120),
+		LeaseFence: option.None,
+		Command:    CmdCreateThreadWithEnvironment{Spec: ownSpec, Environment: option.Some[thread.Environment]{Value: ownEnv}, EdgeLabel: "own"},
+	}) {
+		return false
+	}
+	let parentSeen = match environmentRecordThreadEnvironment(s, parentID) {
+	case option.Some[thread.Environment] as e:
+		e.Value == parentEnv
+	case option.None:
+		false
+	}
+	let childSeen = match environmentRecordThreadEnvironment(s, childID) {
+	case option.Some[thread.Environment] as e:
+		e.Value == parentEnv
+	case option.None:
+		false
+	}
+	let ownSeen = match environmentRecordThreadEnvironment(s, ownChildID) {
+	case option.Some[thread.Environment] as e:
+		e.Value == ownEnv
+	case option.None:
+		false
+	}
+	parentSeen && childSeen && ownSeen
+}

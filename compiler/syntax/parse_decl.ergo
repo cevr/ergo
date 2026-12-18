@@ -221,6 +221,16 @@ func parseDerive(p mut parser, m int, doc uint32, typ int, name uint32, tparams 
 		if why != "" {
 			errorAt(p, tpos(p, at), 6, why)
 		}
+	} else if isCallsPlan(p, drv) {
+		// A call derive (patterns.md, Call derives 1): T's body is a
+		// record with no fields of its own; the checker makes T[X].
+		let open = someTok(at)
+		let fm = mark(p.t)
+		let fields = mkFieldList(&p.t, fm, open, open)
+		spec = some(row(&p.t, KStructType, uint32(0), fields, none))
+		if !callsPlanShaped(p, drv, tparams) {
+			errorAt(p, tpos(p, at), 6, callsPlanShape)
+		}
 	} else if tparams != none {
 		errorAt(p, tpos(p, at), 6, "a derived type has no type parameters: the plan fixes its shape (a Provider plan excepted)")
 	}
@@ -235,6 +245,57 @@ func parseDerive(p mut parser, m int, doc uint32, typ int, name uint32, tparams 
 
 // isProviderPlan reports a direct call of the plan constructor Provider.
 func isProviderPlan(p mut parser, x uint32) bool { kindAt(p, x) == KCallExpr && identIs(p, fixed(p.t, x, 5, 0), "Provider") }
+
+// isCallsPlan reports a direct call of the plan constructor Calls.
+func isCallsPlan(p mut parser, x uint32) bool { kindAt(p, x) == KCallExpr && identIs(p, fixed(p.t, x, 5, 0), "Calls") }
+
+// callsPlanShape is the S001 text of a misshapen Calls plan (patterns.md,
+// Call derives 1).
+let callsPlanShape = "a Calls plan is Calls(Of[S]()) over the derived type's one parameter"
+
+// callsPlanShaped is whether the plan c is Calls(Of[S]()) with S the
+// declaration's one type parameter.
+func callsPlanShaped(p mut parser, c uint32, tparams uint32) bool {
+	if items(p.t, c, 5) != 1 || tparams == none {
+		return false
+	}
+	let a = item(p.t, c, 0)
+	if kindAt(p, a) != KCallExpr || items(p.t, a, 5) != 0 {
+		return false
+	}
+	let ix = fixed(p.t, a, 5, 0)
+	if kindAt(p, ix) != KIndexExpr || items(p.t, ix, 2) != 1 || !identIs(p, fixed(p.t, ix, 2, 0), "Of") {
+		return false
+	}
+	let capT = item(p.t, ix, 0)
+	let l = tparams - uint32(1)
+	let mut params = 0
+	let mut firstParam = noNode
+	for f in 0..items(p.t, l, 2) {
+		let fl = item(p.t, l, f)
+		for k in 0..items(p.t, fl, 11) {
+			if params == 0 {
+				firstParam = item(p.t, fl, k)
+			}
+			params = params + 1
+		}
+	}
+	params == 1 && kindAt(p, capT) == KIdent && identText(p, capT) == identText(p, firstParam)
+}
+
+// CallsPlanShapeIsRefusedAtDerive: a Calls plan over a name other than
+// the derived type's one parameter, or with no parameter, is S001 at
+// derive with the shape's text; the plan over the parameter parses.
+test CallsPlanShapeIsRefusedAtDerive {
+	let good = Parse("type C[S] derive Calls(Of[S]())\n")
+	assert !good.Failed
+	let srcs = []string{"type C[S] derive Calls(Of[X]())\n", "type C derive Calls(Of[S]())\n", "type C[S, R] derive Calls(Of[S]())\n"}
+	let cols = []int{11, 8, 14}
+	for i, src in srcs {
+		let bad = Parse(src)
+		assert bad.Failed && bad.Code == "S001" && bad.Message == callsPlanShape && bad.Line == 1 && bad.Column == cols[i]
+	}
+}
 
 // providerPlanWhy is why the plan `Provider(Of[S](), Of[F](), Of[N]())` of
 // a type is misshapen, or "" (derive.go's ProviderPlanOf).
@@ -1171,9 +1232,15 @@ func isRuntimeTarget(path string) bool {
 
 // parseExternDecl parses `extern go path.F func Name [TypeParams] Sig`,
 // and the binding forms `extern go path.T type T Spec`, `extern go path.C
-// let C Type` and `extern go path.T.M func (r R) M Sig`.
+// let C Type` and `extern go path.T.M func (r R) M Sig`; `extern c`
+// declares a C function or an opaque C type (parseExternC).
 func parseExternDecl(p mut parser, doc uint32) uint32 {
 	let ext = want(p, Extern)
+	if isWord(p, "c") {
+		let cTok = p.i
+		next(p)
+		return parseDeclExternC(p, doc, ext, cTok)
+	}
 	let goTok = want(p, Go)
 	if p.tk != Path {
 		expected(p, "expected the Go target path.Func, found ")
@@ -1247,6 +1314,85 @@ func parseExternDecl(p mut parser, doc uint32) uint32 {
 	mkFuncDecl(&p.t, mark(p.t), doc, some(spec), fn, recv, fname, tparams, ty, none, impl.Pos, impl.Type)
 }
 
+// parseDeclExternCIdent reports whether s is a C identifier: a letter or `_`,
+// then letters, digits or `_`.
+func parseDeclExternCIdent(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i in 0..s.Len() {
+		let c = s[i]
+		let ok = c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (i > 0 && c >= '0' && c <= '9')
+		if !ok {
+			return false
+		}
+	}
+	true
+}
+
+// parseExternC parses `extern c LIB.SYMBOL func Name Sig` and the opaque
+// type `extern c LIB type Name`; the method form, let, generic parameters
+// and a bare target name are S001.
+func parseDeclExternC(p mut parser, doc uint32, ext int, cTok int) uint32 {
+	if p.tk != Path {
+		expected(p, "expected the C target library.symbol, found ")
+		return noNode
+	}
+	let target = p.i
+	let text = lit(p, target)
+	let at = tpos(p, target)
+	let length = tend(p, target) - at
+	let tgt = row(&p.t, KBasicLit, uint32(target), none, none)
+	next(p)
+	let spec = mkExternSpec(&p.t, uint32(ext), uint32(cTok), true, tgt)
+	if p.tk == Type {
+		if !isIdentifier(text) {
+			errorAt(p, at, length, "an extern c type names a link library, not a symbol: extern c libc type Name")
+			return noNode
+		}
+		let typ = want(p, Type)
+		let name = parseIdent(p)
+		if p.tk == LBrack {
+			errorf(p, "an extern c type takes no type parameters: C has no generics")
+			return noNode
+		}
+		if p.tk != Semicolon && p.tk != EOF {
+			errorf(p, "an extern c type is opaque and has no body: extern c libc type Name")
+			return noNode
+		}
+		let m = mark(p.t)
+		let d = mkTypeDecl(&p.t, m, doc, none, typ, name, none, none, none, none, none, none, none)
+		setFixed(&p.t, d, 10, 1, some(spec))
+		return d
+	}
+	let lib = targetPath(text)
+	let sym = targetName(text)
+	if lib == "" || sym == "" || !isIdentifier(lib) || !parseDeclExternCIdent(sym) {
+		errorAt(p, at, length, "an extern c target is a link name, a dot and a C symbol: extern c libc.abs func …")
+		return noNode
+	}
+	if p.tk == Let {
+		errorf(p, "an extern c binds a func or a type, not a let: extern c libc.abs func …")
+		return noNode
+	}
+	let fn = want(p, Func)
+	if p.tk == LParen {
+		errorf(p, "an extern c function takes no receiver: extern c libc.abs func Name(…)")
+		return noNode
+	}
+	let fname = parseIdent(p)
+	if p.tk == LBrack {
+		errorf(p, "an extern c function takes no type parameters: C has no generics")
+		return noNode
+	}
+	if p.tk != LParen {
+		expected(p, "expected \"(\", found ")
+	}
+	let ty = parseSignature(p, none, ctxDecl, false)
+	let impl = parseFunctionClaim(p)
+	mkFuncDecl(&p.t, mark(p.t), doc, some(spec), fn, none, fname, none, ty, none, impl.Pos, impl.Type)
+}
+
 // ExternMethodTargetMayBeAGoFunction: an extern method's target may be
 // path.Func, a Go function that takes the receiver first (S2-FILE-B), as
 // well as path.Type.Method, and the parse keeps the target as written: so
@@ -1275,6 +1421,86 @@ test ExternTargetNamesItsBuiltin {
 	let b = Parse("extern go len func Len(xs []int64) int64\n")
 	assert !b.Failed
 	assert lexOutcome("extern go grow func Grow() int64\n", true) == "S001 10 an extern target is an import path, a dot and a function name, or a Go builtin (append, len, cap, copy, clear, delete, min, max), found \"grow\""
+}
+
+// ExternCParsesAndFormatsBack: a seeded `extern c LIB.SYMBOL func` and
+// `extern c LIB type` declaration, with LIB, SYMBOL and a signature drawn
+// from the scalar types of the interop spec, parses with ExternIsC and its
+// target, and parsing a re-spaced spelling gives the same tree (Shape). The
+// formatter's own round trip is compiler/format's law of the same name,
+// which this package cannot call (format imports syntax).
+law ExternCParsesAndFormatsBack(seed int) {
+	let libs = []string{"libc", "libm", "libsqlite3", "z", "libssl_1"}
+	let syms = []string{"abs", "sin", "sqlite3_open", "strlen", "_crc32"}
+	let scalars = []string{"int8", "int16", "int32", "int64", "int", "uint8", "uint16", "uint32", "uint64", "bool", "float32", "float64"}
+	let mut ok = true
+	for step in 0..4 {
+		let a = ((seed+step*37)%100000 + 100000) % 100000
+		let lib = libs[a%libs.Len()]
+		let sym = syms[(a/7)%syms.Len()]
+		let p1 = scalars[(a/11)%scalars.Len()]
+		let p2 = scalars[(a/13)%scalars.Len()]
+		let res = scalars[(a/17)%scalars.Len()]
+		let nparams = a % 3
+		let params = if nparams == 0 { "" } else if nparams == 1 { "x0 " + p1 } else { "x0 " + p1 + ", x1 " + p2 }
+		let fname = "cFn" + itoa(step)
+		let src = "extern c " + lib + "." + sym + " func " + fname + "(" + params + ") " + res + " needs c.Foreign\n"
+		let spaced = "extern  c\t" + lib + "." + sym + "  func  " + fname + "(" + params + ")   " + res + "  needs c.Foreign \n"
+		let p = Parse(src)
+		if p.Failed || Shape(p) != Shape(Parse(spaced)) {
+			return false
+		}
+		let mut specs = 0
+		for i in 0..p.Tree.n {
+			if KindOf(p.Tree, NodeAt(p.Tree, i)) == KExternSpec {
+				specs = specs + 1
+				let id = NodeAt(p.Tree, i)
+				let x = ExternSpecOf(p.Tree, id)
+				ok = ok && x.C && ExternIsC(p.Tree, id) && NodeText(p, x.Target) == lib+"."+sym
+			}
+		}
+		ok = ok && specs == 1
+		let tsrc = "extern c " + lib + " type Conn" + itoa(step) + "\n"
+		let t = Parse(tsrc)
+		let mut types = 0
+		for i in 0..t.Tree.n {
+			if KindOf(t.Tree, NodeAt(t.Tree, i)) == KTypeDecl {
+				let d = TypeDeclOf(t.Tree, NodeAt(t.Tree, i))
+				match dense.Unpack(d.Extern) {
+				case option.Some{spec}:
+					types = types + 1
+					ok = ok && ExternIsC(t.Tree, spec) && !option.IsSome(dense.Unpack(d.Spec))
+				case option.None:
+					ok = false
+				}
+			}
+		}
+		ok = ok && !t.Failed && types == 1
+	}
+	ok
+}
+
+// ExternCRefusesTheGoOnlyForms: an extern c target that names a bare
+// symbol, and the Go-only method, let, generic and type-body forms, are
+// each S001 with the message that states the C form; an extern go
+// declaration still parses.
+test ExternCRefusesTheGoOnlyForms {
+	let tgt = "an extern c target is a link name, a dot and a C symbol: extern c libc.abs func …"
+	assert lexOutcome("extern c abs func cAbs(x int32) int32\n", true) == "S001 9 "+tgt
+	assert lexOutcome("extern c libc.foo.bar func F() int32\n", true) == "S001 9 "+tgt
+	let methodPre = "extern c libc.abs func "
+	assert lexOutcome(methodPre+"(r R) Abs() int32\n", true) == "S001 "+itoa(methodPre.Len())+" an extern c function takes no receiver: extern c libc.abs func Name(…)"
+	let letPre = "extern c libc.abs "
+	assert lexOutcome(letPre+"let X int32\n", true) == "S001 "+itoa(letPre.Len())+" an extern c binds a func or a type, not a let: extern c libc.abs func …"
+	let genPre = "extern c libc.abs func Abs"
+	assert lexOutcome(genPre+"[T](x T) T\n", true) == "S001 "+itoa(genPre.Len())+" an extern c function takes no type parameters: C has no generics"
+	let genTypePre = "extern c libc type Conn"
+	assert lexOutcome(genTypePre+"[T]\n", true) == "S001 "+itoa(genTypePre.Len())+" an extern c type takes no type parameters: C has no generics"
+	let bodyPre = "extern c libc type Conn "
+	assert lexOutcome(bodyPre+"{}\n", true) == "S001 "+itoa(bodyPre.Len())+" an extern c type is opaque and has no body: extern c libc type Name"
+	let typeTgt = "an extern c type names a link library, not a symbol: extern c libc type Name"
+	assert lexOutcome("extern c libc.abs type Conn\n", true) == "S001 9 "+typeTgt
+	assert lexOutcome("extern go strings.ToUpper func Upper(s string) string\n", true) == "parsed"
 }
 
 // parseTestDecl parses `test Name { … }` or `test Name(x T) { … }`.

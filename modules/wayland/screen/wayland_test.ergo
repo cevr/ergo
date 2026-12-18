@@ -1,0 +1,155 @@
+import github.com/cevr/ergo/modules/wayland/client
+import github.com/cevr/ergo/modules/wayland/fake
+import github.com/cevr/ergo/modules/wayland/wire
+import net
+import option
+import sync
+
+// onFakeCompositor binds WindowScreen's laws to a WaylandWindow over the
+// in-memory transport, the fake compositor at its far end: a fresh
+// window and compositor per case.
+let onFakeCompositor = context fails NoDisplay | ProtocolError | SurfaceLost { WindowScreen: try waylandTestWindow() }
+
+// onSteppedTransport binds Transport's law to the stepped end the window
+// laws run over (types.md, Laws 10: a provider in a test file runs its
+// contract's laws).
+let onSteppedTransport = context { client.Transport: waylandTestFresh() }
+
+// waylandTestFresh is a stepped end over a fresh pair, nothing scripted.
+func waylandTestFresh() waylandTestStepped {
+	let (a, b) = client.NewPair()
+	let scripts = sync.NewRef([]fake.Scripted{})
+	let last = sync.NewRef[option.Option[fake.Committed]](option.None)
+	let t = waylandTestStep(a, b, scripts, last)
+	t
+}
+
+// waylandTestStepped is the window's end of an in-memory connection whose
+// compositor answers each send before the send returns, so every read
+// the window makes after it finds the answer waiting. Events scripted
+// since the last send go to the window first, and the compositor's last
+// commit is kept after each send that commits a surface.
+type waylandTestStepped {
+	end     client.FakeTransport,
+	comp    fake.FakeCompositor,
+	scripts sync.Ref[[]fake.Scripted],
+	last    sync.Ref[option.Option[fake.Committed]],
+	closed  sync.Ref[bool],
+} implements client.Transport
+
+// Send implements client.Transport.Send.
+func Send(t waylandTestStepped, bytes []byte, fds []net.FD) fails client.TransportClosed | client.TransportFailed {
+	if t.closed.Get() {
+		return client.TransportClosed
+	}
+	let pending = sync.Modify(t.scripts, func(s []fake.Scripted) ([]fake.Scripted, []fake.Scripted) { (s, []fake.Scripted{}) })
+	if pending.Len() > 0 {
+		t.comp.Script(pending)
+	}
+	try t.end.Send(bytes, fds)
+	t.comp.Step()
+	if waylandTestCommits(bytes) {
+		t.last.Set(t.comp.LastCommit())
+	}
+}
+
+// waylandTestCommits reports whether bytes hold a wl_surface.commit: the
+// one request of opcode 6 with no arguments the window sends.
+func waylandTestCommits(bytes []byte) bool {
+	let stream = wire.WireCodec.Split(bytes) catch {
+	case wire.BadSize:
+		return false
+	}
+	for m in stream.Messages {
+		if m.Opcode == uint16(6) && m.Payload.Len() == 0 {
+			return true
+		}
+	}
+	false
+}
+
+// Recv implements client.Transport.Recv.
+func Recv(t waylandTestStepped, maxBytes int, maxFDs int) client.Packet fails client.TransportClosed | client.TransportFailed {
+	if t.closed.Get() {
+		return client.TransportClosed
+	}
+	try t.end.Recv(maxBytes, maxFDs)
+}
+
+// CreateShm implements client.Transport.CreateShm.
+func CreateShm(t waylandTestStepped, size int) client.ShmBuffer fails client.ShmFailed {
+	try t.end.CreateShm(size)
+}
+
+// Close implements client.Transport's core.Closer: later sends and reads
+// are TransportClosed; the pair's end, a field, is released with it.
+func Close(t waylandTestStepped) {
+	t.closed.Set(true)
+}
+
+// waylandTestWindow is a window over a fresh fake compositor, scripted by it.
+func waylandTestWindow() WaylandWindow fails NoDisplay | ProtocolError | SurfaceLost {
+	let (a, b) = client.NewPair()
+	let scripts = sync.NewRef([]fake.Scripted{})
+	let last = sync.NewRef[option.Option[fake.Committed]](option.None)
+	let scripting = Scripting{
+		Script:     func(events []Scripted) { scripts.Update(func(s []fake.Scripted) []fake.Scripted { s.Concat(waylandTestScripts(events)) }) },
+		LastCommit: func() option.Option[Committed] { waylandTestCommitted(last.Get()) },
+	}
+	let t = waylandTestTransport(a, b, scripts, last)
+	let win = try OpenScripted(t, "law", scripting)
+	win
+}
+
+// waylandTestTransport is the stepped end over the pair a and b, as the
+// window's transport.
+func waylandTestTransport(a own client.FakeTransport, b own client.FakeTransport, scripts sync.Ref[[]fake.Scripted], last sync.Ref[option.Option[fake.Committed]]) client.Transport {
+	let t = waylandTestStep(a, b, scripts, last)
+	t
+}
+
+// waylandTestStep is the stepped end over the pair a and b.
+func waylandTestStep(a own client.FakeTransport, b own client.FakeTransport, scripts sync.Ref[[]fake.Scripted], last sync.Ref[option.Option[fake.Committed]]) waylandTestStepped {
+	let comp = fake.NewFakeCompositor(b)
+	let closed = sync.NewRef(false)
+	let t = waylandTestStepped{end: a, comp: comp, scripts: scripts, last: last, closed: closed}
+	t
+}
+
+// waylandTestScripts is events as the fake compositor scripts them.
+func waylandTestScripts(events []Scripted) []fake.Scripted {
+	let mut out = []fake.Scripted{}
+	for e in events {
+		let f = match e {
+		case PointerEnter as v:
+			fake.PointerEnter{X: v.X, Y: v.Y}
+		case PointerMotion as v:
+			fake.PointerMotion{X: v.X, Y: v.Y}
+		case PointerButton as v:
+			fake.PointerButton{Button: v.Button, Pressed: v.Pressed}
+		case PointerAxis as v:
+			fake.PointerAxis{Axis: v.Axis, Value: v.Value}
+		case KeyModifiers as v:
+			fake.KeyModifiers{Depressed: v.Depressed, Latched: v.Latched, Locked: v.Locked, Group: v.Group}
+		case KeyPress as v:
+			fake.KeyPress{Evdev: v.Evdev, Pressed: v.Pressed}
+		case Configure as v:
+			fake.Configure{Width: v.Width, Height: v.Height}
+		case CloseRequest:
+			fake.CloseRequest
+		}
+		out = out.Append(f)
+	}
+	out
+}
+
+// waylandTestCommitted is the fake's last commit as the window's contract
+// reads it.
+func waylandTestCommitted(c option.Option[fake.Committed]) option.Option[Committed] {
+	match c {
+	case option.Some[fake.Committed] as got:
+		option.Some[Committed]{Value: Committed{Width: got.Value.Width, Height: got.Value.Height, Pixels: got.Value.Pixels, Damage: got.Value.Damage}}
+	case option.None:
+		option.None
+	}
+}

@@ -10,7 +10,7 @@ The program is a module of packages (`ergo.mod`: `module crontab`; `cron` is the
 
 | folder | what it holds |
 | --- | --- |
-| `schedule/` | The domain over std `cron` (the expression, `Parse` with five typed failures, `Format`, `Next` in a zone; it was this folder's `expr.ergo`, `next.ergo`, `civil.ergo` and `laws.ergo` until std-spike D4 promoted them). `text.ergo` (`Text` of an instant in a zone, `MinuteIn`, which reads a wall minute with `tz.Compatible`), `table.ergo` (`ParseTable`), `run.ergo` (`Job`, `Firing`, `Upcoming`, `Run`, which needs `time.Clock` and `Scheduler`) and `tests.ergo`. |
+| `schedule/` | The domain over std `cron` (the expression, `Parse` with five typed failures, `Format`, `Next` in a zone; it was this folder's `expr.ergo`, `next.ergo`, `civil.ergo` and `laws.ergo` until std-spike D4 promoted them). `text.ergo` (`Text` of an instant in a zone, `MinuteIn`, which reads a wall minute with `tz.Compatible`), `table.ergo` (`ParseTable`, and its law `ABadLineNamesItsNumber`), `run.ergo` (`Job`, `Firing`, `Upcoming`, `Run`, which needs `time.Clock` and `Scheduler`, and its law) and `gen_temporal_laws.ergo` (a seeded property of `Run` against `Upcoming`). |
 | `cmd/cron/` | The binary. `main.ergo` reads the two commands with `flag.ParseCommand` into the program's own `Cmd` union, binds the host's clock, `Scheduler`, file system, standard output and std's IANA copy (`tz.Zones: iana.New()`), and chooses std `testing.NewVirtualClock` for a run that is not `-live`: the clock jumps to each firing, which is what the run simulates. |
 | `testdata/jobs` | A table of six jobs. |
 
@@ -20,9 +20,9 @@ Five fields: minute (0-59), hour (0-23), day of the month (1-31), month (1-12 or
 
 ## What it shows
 
-- **A std package grown from this example.** Its laws moved with it: std `cron`'s `NextIsFirstFiring` and `NextWallIsFirstMatch` hold `Next`, which skips whole months, days and hours, to a walk of every minute, in UTC, a fixed offset, New York and Lord Howe, near their clock changes half the time; `GapFiresOnce` and `OverlapFiresOnce` pin a job at 02:30 on the day New York skips it (it fires at 03:30) and at 01:30 on the day it repeats (once). The test `NextFiringsAcrossClockChanges` and the case `dst` show the same from the command line.
+- **A std package grown from this example.** Its laws moved with it: std `cron`'s `NextIsFirstFiring` and `NextWallIsFirstMatch` hold `Next`, which skips whole months, days and hours, to a walk of every minute, in UTC, a fixed offset, New York and Lord Howe, near their clock changes half the time; `GapFiresOnce` and `OverlapFiresOnce` pin a job at 02:30 on the day New York skips it (it fires at 03:30) and at 01:30 on the day it repeats (once). The case `dst` show the same from the command line.
 - **Typed failures.** `Parse` fails `FieldCount | BadValue | OutOfRange | BadStep | BadRange`, each with its field; `ParseTable` fails `BadLine` with the line number and the reason, and `run` names each by `case`, with no `case _`.
-- **One `Run`, two clocks.** `Run[R](jobs, until, fire func(f Firing) needs R) needs time.Clock | Scheduler | R` sleeps on whatever `Scheduler` its context binds. The binary binds the host's clock and `NewLiveScheduler()` for `-live`, and `testing.VirtualClock` otherwise; the tests bind `testing.VirtualClock`. The callback's row `R` passes through, so `fire` may print.
+- **One `Run`, two clocks.** `Run[R](jobs, until, fire func(f Firing) needs R) needs time.Clock | Scheduler | R` sleeps on whatever `Scheduler` its context binds. The binary binds the host's clock and `NewLiveScheduler()` for `-live`, and `testing.VirtualClock` otherwise; the laws bind `testing.VirtualClock`. The callback's row `R` passes through, so `fire` may print.
 - **A command line as a union.** `Cmd = NextCmd | RunCmd`, built by `flag.ParseCommand`, and matched exhaustively in `run`.
 
 ## Run it
@@ -37,7 +37,7 @@ go run ./scripts/examples cron
 
 ## Cases
 
-`next` (six firings of a working-hours expression), `dst` (a job at 02:30 in New York across the day the clocks skip it), `never` (`0 0 30 2 *`), `badexpr` (hour 24: status 1), `run` (three days of the jobs table across a month's end) and `badtable` (a line with a backward range: status 1, the file and line on standard error).
+`next` (six firings of a working-hours expression), `dst` (a job at 02:30 in New York across the day the clocks skip it), `never` (`0 0 30 2 *`), `badexpr` (hour 24: status 1), `run` (three days of the jobs table across a month's end), `day` (the jobs table with no `-until`: a day after `-from`), `badtable` (a line with a backward range: status 1, the file and line on standard error), `fields` (three fields: status 1), `nofile` (a table that is not there: status 1), `badzone` (an unknown zone: status 2) and `badminute` (a `-from` that is not a minute: status 2).
 
 ## Limits found
 

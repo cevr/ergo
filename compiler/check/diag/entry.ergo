@@ -82,7 +82,7 @@ func Entry(k []syntax.Parsed) []Diag {
 
 // EntryNeeds is S109 at main's name for each capability its needs row
 // lists that the host does not provide: the host provides the prelude's
-// Console and Ambient, and the build go.Foreign (the Go checker's
+// Console and Ambient, and the build go.Foreign and c.Foreign (the Go checker's
 // checkEntry; rows.md, Capability rows 4).
 func EntryNeeds(s store.Store, k expr.Pkg) []Diag {
 	let mut out = []Diag{}
@@ -130,7 +130,7 @@ func EntryNeeds(s store.Store, k expr.Pkg) []Diag {
 }
 
 // hostProvides is whether the entry's host provides the capability t: the
-// prelude's Console or Ambient, or go.Foreign. A type that did not resolve
+// prelude's Console or Ambient, or go.Foreign or c.Foreign. A type that did not resolve
 // is reported where it is written.
 func hostProvides(s store.Store, k expr.Pkg, t dense.ID[store.TKey]) bool {
 	let kind = store.KindOfType(s, t)
@@ -145,7 +145,7 @@ func hostProvides(s store.Store, k expr.Pkg, t dense.ID[store.TKey]) bool {
 		return false
 	}
 	let fr = k.Foreign[fi]
-	(fr.Qual == "go" && fr.Name == "Foreign") || ((fr.Path == "prelude" || fr.Path == "-") && (fr.Name == "Console" || fr.Name == "Ambient"))
+	types.ForeignAuthority(fr) || ((fr.Path == "prelude" || fr.Path == "-") && (fr.Name == "Console" || fr.Name == "Ambient"))
 }
 
 func entryAt(f int, p syntax.Parsed, x dense.ID[syntax.Node], message string) Diag {

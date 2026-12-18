@@ -585,9 +585,6 @@
     },
     {
       "origin": "wf10 selfhost S2f, kept in S1e",
-      "killers": [
-        "internal/stage0/syntax:TestDecodeAgreesWithView"
-      ],
       "name": "parse-next-past-eof",
       "file": "compiler/syntax/parse.ergo",
       "from": "\tif p.tk > EOF {\n",
@@ -773,6 +770,54 @@
       "rule": "scanAll pre-sizes token columns from source length to keep syntax below its alloc and bytes/B floor.",
       "killers": [
         "compiler/syntax:law:scanAllocs.ScanPresizesTokenColumns"
+      ]
+    },
+    {
+      "name": "syntax-lexical-error-at-its-offset-loses",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "compiler/syntax/parse.ergo",
+      "decl": "errorCode",
+      "from": "if p.scanFailed && at >= p.scanOffset {",
+      "to": "if p.scanFailed && at > p.scanOffset {",
+      "rule": "A parse error at the lexical error's own token (a lookahead that stopped there) reports the scanner's error, not one of its own (#226). Law LookaheadStopsAtTheLexicalError holds it.",
+      "killers": [
+        "compiler/syntax:law:LookaheadStopsAtTheLexicalError"
+      ]
+    },
+    {
+      "name": "syntax-tilde-term-drops-its-unary",
+      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
+      "file": "compiler/syntax/parse_decl.ergo",
+      "decl": "parseTypeTerms",
+      "from": "if p.tk == Tilde {",
+      "to": "if p.tk == Tilde && false {",
+      "rule": "A `~T` term of a type set is a UnaryExpr of op `~` over T (grammar.md, Declarations 4). Law TypeSetOrFieldGroupIsTheGrammar holds it.",
+      "killers": [
+        "compiler/syntax:law:TypeSetOrFieldGroupIsTheGrammar"
+      ]
+    },
+    {
+      "name": "syntax-calls-plan-admits-two-parameters",
+      "origin": "wf10/OPERATION-TYPE-DERIVES-ITS-ACTS-P2",
+      "file": "compiler/syntax/parse_decl.ergo",
+      "decl": "callsPlanShaped",
+      "from": "params == 1 && kindAt(p, capT) == KIdent",
+      "to": "params >= 1 && kindAt(p, capT) == KIdent",
+      "rule": "A Calls plan is Calls(Of[S]()) over the derived type's one parameter; any other shape is S001 at derive with that text (patterns.md, Call derives 1).",
+      "killers": [
+        "compiler/syntax:CallsPlanShapeIsRefusedAtDerive"
+      ]
+    },
+    {
+      "name": "externc-bare-target-accepted",
+      "origin": "wf10 EXTERNC-SYNTAX-PARSES-THE-DECLARATION",
+      "file": "compiler/syntax/parse_decl.ergo",
+      "decl": "parseDeclExternC",
+      "from": "\tif lib == \"\" || sym == \"\" || !isIdentifier(lib) || !parseDeclExternCIdent(sym) {\n",
+      "to": "\tif false && lib == \"\" && sym == \"\" && !isIdentifier(lib) && !parseDeclExternCIdent(sym) {\n",
+      "rule": "An extern c func target is a link name, a dot and a C symbol: a bare name is S001 (docs/spec/interop.md, C interop: extern c).",
+      "killers": [
+        "compiler/syntax:ExternCRefusesTheGoOnlyForms"
       ]
     }
   ]

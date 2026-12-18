@@ -62,7 +62,7 @@ var (
 	familyPartSuffixRE  = regexp.MustCompile(`^(Test.+)Part[0-9]+$`)
 )
 
-func runEditedKillers(cfg Config, base string, dryRun bool, selectRE, ergoFlag string, noNativeErgo bool, scopeArgs []string, stdout, stderr io.Writer) int {
+func runEditedKillers(cfg Config, base string, dryRun bool, selectRE string, scopeArgs []string, stdout, stderr io.Writer) int {
 	if base == "" {
 		fmt.Fprintln(stderr, "mutants: -check-edited-killers requires -base REV")
 		return 2
@@ -132,43 +132,15 @@ func runEditedKillers(cfg Config, base string, dryRun bool, selectRE, ergoFlag s
 	start := time.Now()
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	defer cancel()
-
-	ergoBin, err := resolveErgoBinary(ctx, cfg.Root, cfg.Work, ergoFlag, noNativeErgo, stderr)
-	if err != nil {
-		fmt.Fprintf(stderr, "mutants: %v\n", err)
+	if cfg.Cover, cfg.Tools, cfg.Suites, err = suitesFor(cfg.Root, jobs); err != nil {
+		fmt.Fprintf(stderr, "mutants: -check-edited-killers: %v\n", err)
 		return 2
 	}
-	var delJobs []Job
-	goJudge := jobs
-	if ergoBin != "" {
-		delJobs, goJudge = partitionDelegatedJobs(cfg.Root, cfg, jobs)
+	results, _, runErr := Run(ctx, cfg, jobs)
+	if results == nil {
+		fmt.Fprintf(stderr, "mutants: -check-edited-killers: %v\n", runErr)
+		return 2
 	}
-	var delResults []Result
-	if len(delJobs) > 0 {
-		var fallback []Job
-		delResults, fallback, err = runDelegatedErgoJobs(ctx, ergoBin, cfg.Root, true, delJobs, stderr, cfg.CoverDeadline)
-		if err != nil {
-			fmt.Fprintf(stderr, "mutants: -check-edited-killers: %v\n", err)
-			return 2
-		}
-		if len(fallback) > 0 {
-			goJudge = append(goJudge, fallback...)
-		}
-	}
-	var goResults []Result
-	var runErr error
-	if len(goJudge) > 0 {
-		if cfg.Cover, cfg.Tools, cfg.Suites, err = suitesFor(cfg.Root, goJudge); err != nil {
-			fmt.Fprintf(stderr, "mutants: -check-edited-killers: %v\n", err)
-			return 2
-		}
-		goResults, _, runErr = Run(ctx, cfg, goJudge)
-		if goResults == nil {
-			fmt.Fprintf(stderr, "mutants: -check-edited-killers: %v\n", runErr)
-			return 2
-		}
-	}
-	results := inLedgerOrder(jobs, append(delResults, goResults...))
 	code := reportEditedKillers(stdout, affected, skipped, results)
 	fmt.Fprintf(stdout, "time: %s\n", time.Since(start).Round(time.Second))
 	if runErr != nil {
@@ -572,12 +544,16 @@ func findAffectedMutants(root string, ledgers []string, edited []editedTestFile,
 		if err != nil {
 			return nil, nil, err
 		}
+		rows, _, err := goRows(lp, l, nil)
+		if err != nil {
+			return nil, nil, err
+		}
 		relLedger, err := filepath.Rel(absRoot, lp)
 		if err != nil {
 			relLedger = lp
 		}
 		relLedger = filepath.ToSlash(relLedger)
-		for _, m := range l.Mutants {
+		for _, m := range rows {
 			if sel != nil && !sel.MatchString(m.Name) {
 				continue
 			}

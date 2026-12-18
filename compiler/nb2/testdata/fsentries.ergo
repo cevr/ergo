@@ -101,13 +101,13 @@ func run(h fs.Host, r string) string fails fs.NotFound | fs.Denied | fs.Failed |
 		let a = outcome(func() string fails fs.NotFound | fs.Denied | fs.Failed { try fs.Readlink(h, p) })
 		let b = outcome(func() string fails fs.NotFound | fs.Denied | fs.Failed { try fs.Resolve(h, p) })
 		let c = outcome(func() string fails fs.NotFound | fs.Denied | fs.Failed { "\(try fs.IsLink(h, p))" })
-		let e = outcome(func() string fails fs.NotFound | fs.Denied | fs.Failed { entry(try fs.ReadEntry(h, p)) })
+		let e = outcome(func() string fails fs.NotFound | fs.Denied | fs.Failed { entry(try h.ReadEntry(p)) })
 		out.WriteString(p + ": " + a + " | " + b + " | " + c + " | " + e + "\n")
 	}
 	for p in []string{r, r + "/d", r + "/f", r + "/nope", r + "/la"} {
 		let all = outcome(func() string fails fs.NotFound | fs.Denied | fs.Failed {
 			let mut s = ""
-			for c in try fs.ReadDirEntries(h, p) {
+			for c in try h.ReadDirEntries(p) {
 				s = s + c.Name + "=" + entry(c.Entry) + " "
 			}
 			s

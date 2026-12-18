@@ -48,6 +48,18 @@ type Codec_cScopedSpec = cScopedSpec
 
 type Codec_callbackDiagKey = callbackDiagKey
 
+type Codec_callsExpansion = callsExpansion
+
+type Codec_callsInst = callsInst
+
+type Codec_callsOp = callsOp
+
+type Codec_callsParam = callsParam
+
+type Codec_callsSite = callsSite
+
+type Codec_callsUndo = callsUndo
+
 type Codec_capBinding = capBinding
 
 type Codec_capCall = capCall
@@ -873,6 +885,68 @@ type CodecFields_callbackDiagKey struct {
 
 func CodecFieldsOf_callbackDiagKey(v *callbackDiagKey) CodecFields_callbackDiagKey {
 	return CodecFields_callbackDiagKey{F_line: &v.line, F_root: &v.root}
+}
+
+type CodecFields_callsExpansion struct {
+	F_undo *[]callsUndo
+}
+
+func CodecFieldsOf_callsExpansion(v *callsExpansion) CodecFields_callsExpansion {
+	return CodecFields_callsExpansion{F_undo: &v.undo}
+}
+
+type CodecFields_callsInst struct {
+	F_x        *string
+	F_ops      *[]callsOp
+	F_want     *string
+	F_drawable *bool
+}
+
+func CodecFieldsOf_callsInst(v *callsInst) CodecFields_callsInst {
+	return CodecFields_callsInst{F_x: &v.x, F_ops: &v.ops, F_want: &v.want, F_drawable: &v.drawable}
+}
+
+type CodecFields_callsOp struct {
+	F_name   *string
+	F_params *[]callsParam
+	F_result *string
+	F_errs   *[]string
+}
+
+func CodecFieldsOf_callsOp(v *callsOp) CodecFields_callsOp {
+	return CodecFields_callsOp{F_name: &v.name, F_params: &v.params, F_result: &v.result, F_errs: &v.errs}
+}
+
+type CodecFields_callsParam struct {
+	F_name *string
+	F_text *string
+	F_draw *string
+}
+
+func CodecFieldsOf_callsParam(v *callsParam) CodecFields_callsParam {
+	return CodecFields_callsParam{F_name: &v.name, F_text: &v.text, F_draw: &v.draw}
+}
+
+type CodecFields_callsSite struct {
+	F_file *int
+	F_node *syntax.Node
+	F_role *string
+	F_x    *string
+	F_t    *Type
+}
+
+func CodecFieldsOf_callsSite(v *callsSite) CodecFields_callsSite {
+	return CodecFields_callsSite{F_file: &v.file, F_node: &v.node, F_role: &v.role, F_x: &v.x, F_t: &v.t}
+}
+
+type CodecFields_callsUndo struct {
+	F_ident **syntax.Ident
+	F_orig  *syntax.Expr
+	F_name  *string
+}
+
+func CodecFieldsOf_callsUndo(v *callsUndo) CodecFields_callsUndo {
+	return CodecFields_callsUndo{F_ident: &v.ident, F_orig: &v.orig, F_name: &v.name}
 }
 
 type CodecFields_capBinding struct {

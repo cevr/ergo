@@ -1185,6 +1185,18 @@
         "compiler/hygiene:law:DocsListNamesEveryDocOnce"
       ]
     },
+    {
+      "name": "hygiene-issue-refs-conformance-check-not-exempt",
+      "origin": "wf10 HYGIENE-TEXT-SCAN-RULES-HAVE-ERGO-TWINS r2",
+      "file": "compiler/hygiene/issue_refs.ergo",
+      "decl": "issueDocExempt",
+      "from": "\tstrings.HasPrefix(name, \"conformance/upstream/\") || strings.HasPrefix(name, \"conformance/check/\") || strings.Contains(\"/\"+name, \"/testdata/\")",
+      "to": "\tstrings.HasPrefix(name, \"conformance/upstream/\") || strings.Contains(\"/\"+name, \"/testdata/\")",
+      "rule": "The shared checker corpus under conformance/check/ is tag-exempt like testdata: dropping its exemption reports item tags in conformance/check/ fixtures.",
+      "killers": [
+        "compiler/hygiene:law:NoIssueRefsLaw"
+      ]
+    },
     {"name":"hygiene-cmd-text-scans-call-dropped","origin":"wf10 RESIDUE-TWINNED-RULES-LEAVE-THE-GO-RUNNER","file":"compiler/cmd/ergo/hygiene_cmd.ergo","decl":"CheckRepoHygiene","from":"\thygieneTextScans(root, tracked, whole, fix, &findings)\n","to":"","rule":"The rules that read every tracked text file (RowResidue, NoIssueRefs) are called by the hygiene run: their Go judges are gone, so an uncalled scan lets a comma row or an issue link land.","killers":["compiler/cmd/ergo:law:VerifyHygieneMatchesRulesAndPassesRepo"]},
     {"name":"spec1a-glossary-status-label","origin":"wf10 batch-17 fix-gen M4","file":"GLOSSARY.md","from":"in a machine, the step graph","to":"in a machine (designed), the step graph","rule":"A GLOSSARY entry carries no status label; the status is in docs/spec/status.json.","killers":["command:hygiene"],"anchor":{"tests":["command:residue"]}},
     {"name":"gs3-fast-lists-unnamed","origin":"wf10 GS3","file":"scripts/examples/fast-tier.txt","from":"adventure\nbookmarks\ncatalog\n","to":"adventure\nbackups\nbookmarks\ncatalog\n","rule":"A fast-tier example program is named by a mutant ledger row as a killer; one no row names runs in the full tier only.","killers":["command:hygiene"],"anchor":{"tests":["command:residue"]}},

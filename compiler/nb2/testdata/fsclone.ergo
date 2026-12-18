@@ -14,7 +14,7 @@ import strings
 // outcome is CloneFile(dir/from, dir/to)'s outcome as text, its paths
 // without dir.
 func outcome(h fs.Host, dir string, from string, to string) string {
-	fs.CloneFile(h, dir+"/"+from, dir+"/"+to) catch {
+	h.CloneFile(dir+"/"+from, dir+"/"+to) catch {
 	case fs.NotFound as n:
 		return "NotFound " + strings.TrimPrefix(n.Path, dir+"/")
 	case fs.Denied as d:
@@ -28,19 +28,19 @@ func outcome(h fs.Host, dir string, from string, to string) string {
 	case fs.Unsupported as u:
 		return "Unsupported " + strings.TrimPrefix(u.Path, dir+"/") + " " + u.Reason
 	}
-	let a = fs.ReadFile(h, dir+"/"+from) catch {
+	let a = h.ReadFile(dir + "/" + from) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return "cloned, from unreadable"
 	}
-	let b = fs.ReadFile(h, dir+"/"+to) catch {
+	let b = h.ReadFile(dir + "/" + to) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return "cloned, to unreadable"
 	}
-	let am = fs.Stat(h, dir+"/"+from) catch {
+	let am = h.Stat(dir + "/" + from) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return "cloned, from gone"
 	}
-	let bm = fs.Stat(h, dir+"/"+to) catch {
+	let bm = h.Stat(dir + "/" + to) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return "cloned, to gone"
 	}
@@ -49,7 +49,7 @@ func outcome(h fs.Host, dir string, from string, to string) string {
 
 // left is whether anything is at dir/name.
 func left(h fs.Host, dir string, name string) string {
-	let _ = fs.Lstat(h, dir+"/"+name) catch {
+	let _ = h.Lstat(dir + "/" + name) catch {
 	case fs.NotFound:
 		return "nothing at " + name
 	case fs.Denied, fs.Failed:
@@ -61,7 +61,7 @@ func left(h fs.Host, dir string, name string) string {
 func clean(h fs.Host, dir string) {
 	for n in []string{"b", "a", "d", ""} {
 		let p = if n == "" { dir } else { dir + "/" + n }
-		fs.Remove(h, p) catch {
+		h.Remove(p) catch {
 		case fs.NotFound, fs.Denied, fs.Failed:
 		}
 	}
@@ -71,15 +71,15 @@ func clean(h fs.Host, dir string) {
 func run(h fs.Host, dir string) []string {
 	clean(h, dir)
 	let mut out = []string{}
-	fs.Mkdir(h, dir, fs.PrivateDir()) catch {
+	h.Mkdir(dir, fs.PrivateDir()) catch {
 	case fs.NotFound, fs.Denied, fs.Failed, fs.Exists:
 		return []string{"no folder"}
 	}
-	fs.WriteFileMode(h, dir+"/a", "clone me", fs.Mode{Owner: fs.ReadWrite, Group: fs.ReadOnly, Other: fs.NoAccess}) catch {
+	h.WriteFileMode(dir+"/a", "clone me", fs.Mode{Owner: fs.ReadWrite, Group: fs.ReadOnly, Other: fs.NoAccess}) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return []string{"no source"}
 	}
-	fs.Mkdir(h, dir+"/d", fs.PrivateDir()) catch {
+	h.Mkdir(dir+"/d", fs.PrivateDir()) catch {
 	case fs.NotFound, fs.Denied, fs.Failed, fs.Exists:
 	}
 	let first = outcome(h, dir, "a", "b")

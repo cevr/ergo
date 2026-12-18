@@ -505,3 +505,173 @@ func parkedCount[E](f mut Frame[E], r arena.Ref[node[E]]) int {
 // stoppedUnder is whether a group directly under spec p (-1 the root) stopped in
 // this pass.
 func stoppedUnder[E](f mut Frame[E], p int) bool { has(f.stopped, p) }
+
+// BoundaryCutDropsGroups: a fresh pure group a stopped boundary body wrote
+// is taken back with the body: its argument slot is freed and no kept entry
+// is left.
+law BoundaryCutDropsGroups(seed int) {
+	let mut f = NewFrame[int]()
+	let _ = Render(&f, boundaryCutFailView, boundaryCutArgs{fail: true, arg: (seed%5 + 5) % 5, arm: 0})
+	GroupsKept(&f) == 0 && f.nheld == 0 && GroupRuns(&f) == 1
+}
+
+// BoundaryCutPendingCounts: a kept group written again with deferred top
+// counts, then a cut, gives those counts back and keeps no pending group.
+law BoundaryCutPendingCounts(seed int) {
+	let a = (seed%4+4)%4 + 1
+	let b = a + 1
+	let mut g = NewFrame[int]()
+	let _ = Render(&g, boundaryCutPendingView, boundaryCutArgs{fail: false, arg: a, arm: b})
+	let col = Kids(&g, Root(&g))[0]
+	if GroupsKept(&g) != 1 {
+		return false
+	}
+	let _ = Render(&g, boundaryCutPendingView, boundaryCutArgs{fail: true, arg: a, arm: b})
+	let arm = Kids(&g, col)[0]
+	match NodeOf(&g, arm) {
+	case option.Some[Node[int]] as n:
+		match n.Value {
+		case TextNode as t:
+			if t.Value != "g\(b)" {
+				return false
+			}
+		case _:
+			return false
+		}
+	case option.None:
+		return false
+	}
+	g.npending == 0
+}
+
+// BoundaryCutKeepsGroupCounts: a group a cut body wrote at a helper site
+// and a group written after it under the reused parent slot take distinct
+// identities: the cut gives back no group identity count, so the site's
+// count is two.
+law BoundaryCutKeepsGroupCounts(seed int) {
+	let a = (seed%4+4)%4 + 1
+	let b = a + 1
+	let mut h = NewFrame[int]()
+	let _ = Render(&h, boundaryCutSameSiteView, boundaryCutArgs{fail: false, arg: a, arm: b})
+	let _ = Render(&h, boundaryCutSameSiteView, boundaryCutArgs{fail: true, arg: a, arm: b})
+	let mut site = slotOf{parent: 1, b: base{site: boundaryCutSite, each: nowhere, key: NoKey}}
+	match h.groupSeen.Get(slotKey(&site)) {
+	case option.Some[tally] as t:
+		t.Value.pass == h.pass && t.Value.n == 2
+	case option.None:
+		false
+	}
+}
+
+// boundaryCutArgs is the state of boundary.ergo's cut-group views: whether
+// the boundary body stops, the body group's argument and the arm's.
+type boundaryCutArgs { fail bool, arg int, arm int }
+
+func boundaryCutFail(b bool) fails Pending {
+	if b {
+		return Pending
+	}
+}
+
+// boundaryCutText writes a text from a helper's one call site, so a group
+// top and an arm text can share the site.
+func boundaryCutText(f mut Frame[int], v int) {
+	Text(f, "g\(v)")
+}
+
+// boundaryCutSite is the packed call site boundaryCutGroup writes its group
+// at.
+let boundaryCutSite = core.CallSite{File: "boundary.ergo", Line: 1, Column: 1, Pkg: 1, Id: 7}
+
+// boundaryCutGroup writes a pure group at a helper's one call site.
+func boundaryCutGroup(f mut Frame[int], v int) {
+	writeGroup(f, v, func() { Text(f, "h\(v)") }, boundaryCutSite)
+}
+
+// boundaryCutFailView writes a fresh pure group in a boundary body that
+// may stop.
+func boundaryCutFailView(f mut Frame[int], s boundaryCutArgs) {
+	Column(f, Plain()) {
+		Boundary(f) {
+			writeGroup(f, s.arg, func() { Text(f, "g\(s.arg)") })
+			try boundaryCutFail(s.fail)
+		} catch {
+		case Pending:
+			Text(f, "arm")
+		}
+		Text(f, "tail")
+	}
+}
+
+// boundaryCutPendingView writes a pure group at a helper site in a
+// boundary body, another text that takes the kept group's deferred counts,
+// and then may stop; its arm writes the helper's text at the same site.
+func boundaryCutPendingView(f mut Frame[int], s boundaryCutArgs) {
+	Column(f, Plain()) {
+		Boundary(f) {
+			writeGroup(f, s.arg, func() { boundaryCutText(f, s.arg) })
+			Text(f, "after")
+			try boundaryCutFail(s.fail)
+		} catch {
+		case Pending:
+			boundaryCutText(f, s.arm)
+		}
+		Text(f, "tail")
+	}
+}
+
+// boundaryCutSameSiteView writes a group at a helper site in a Row, and
+// when the Row stops writes a second Row whose group is at that same
+// helper site under the reused parent slot.
+func boundaryCutSameSiteView(f mut Frame[int], s boundaryCutArgs) {
+	Column(f, Plain()) {
+		Row(f, Plain()) {
+			boundaryCutGroup(f, s.arg)
+			try boundaryCutFail(s.fail)
+		} catch {
+		case Pending:
+			Row(f, Plain()) {
+				boundaryCutGroup(f, s.arm)
+			}
+		}
+		Text(f, "tail")
+	}
+}
+
+// BoundaryCutRestoresCursor: a cut restores the parent's last child and
+// child count: after a stopped boundary body wrote a child, the parent
+// has none.
+law BoundaryCutRestoresCursor(seed int) {
+	let mut f = NewFrame[int]()
+	let _ = Render(&f, boundaryCutEmptyView, boundaryCutArgs{fail: true, arg: (seed%5 + 5) % 5, arm: 0})
+	let col = boundaryCutColumn(&f)
+	if col < 0 {
+		return false
+	}
+	f.specs[col].last == -1 && f.specs[col].nkids == 0
+}
+
+// boundaryCutColumn is the first Column spec of f, or -1.
+func boundaryCutColumn(f mut Frame[int]) int {
+	for i in 0..f.nspecs {
+		match f.specs[i].node {
+		case ColumnNode:
+			return i
+		case _:
+		}
+	}
+	-1
+}
+
+// boundaryCutEmptyView writes a Column whose boundary body writes a text
+// and stops; its catch writes nothing.
+func boundaryCutEmptyView(f mut Frame[int], s boundaryCutArgs) {
+	Column(f, Plain()) {
+		Boundary(f) {
+			Text(f, "drop\(s.arg)")
+			try boundaryCutFail(s.fail)
+		} catch {
+		case Pending:
+		}
+	}
+}

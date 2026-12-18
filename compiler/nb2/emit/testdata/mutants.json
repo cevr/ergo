@@ -2071,18 +2071,6 @@
       ]
     },
     {
-      "name": "fromcheck-drops-the-declaration-position",
-      "origin": "wf10 NB2-EMIT-WRITES-THE-OBS-TABLE r1",
-      "file": "compiler/nb2/fromcheck/fromcheck.ergo",
-      "decl": "Func",
-      "from": "\tfb.pos = try declPos(pb, pkg, f.File, f.Decl, pb.paths[pkg]+\".\"+syntax.NameText(p, f.Name))\n",
-      "to": "\tfb.pos = mir.Pos{Def: \"\", File: \"\", Line: 0, Col: 0}\n",
-      "rule": "The fill is what names the declaration: dropped, every row of the function carries line 0 and the reader cannot place a hotspot.",
-      "killers": [
-        "compiler/nb2/emit:law:ObsTableNamesEveryFunction"
-      ]
-    },
-    {
       "name": "emit-reg-callee-not-restored-on-fail",
       "origin": "wf10 W-NB2-EMIT-REG-HOMES-ACROSS-CALLS r1",
       "file": "compiler/nb2/emit/func.ergo",
@@ -2311,18 +2299,6 @@
       ]
     },
     {
-      "name": "nb2-unique-setindex-wrong-local",
-      "origin": "wf10 NB2-RC-UNIQUE-SETINDEX-ELIDES-RUNTIME-IS-UNIQUE r1",
-      "file": "compiler/nb2/rc/unique.ergo",
-      "decl": "markUniqueSetIndex",
-      "from": "\t\t\tlet r = receiverOf(ins)\n",
-      "to": "\t\t\tlet r = ins.D\n",
-      "rule": "Static uniqueness on OSetIndex must read the receiver local (receiverOf(ins), ins.C when C >= 0 else ins.D), not ins.D unconditionally.",
-      "killers": [
-        "compiler/nb2/emit:law:UniqueSetIndexEmitsNoIsUnique"
-      ]
-    },
-    {
       "name": "nb2-unique-setindex-wrong-field",
       "origin": "wf10 NB2-RC-UNIQUE-SETINDEX-ELIDES-RUNTIME-IS-UNIQUE r1",
       "file": "compiler/nb2/emit/seq.ergo",
@@ -2393,6 +2369,19 @@
       "killers": ["compiler/nb2/emit:law:NativeForDarwinArm64IsASignedWellFormedImage"]
     },
     {
+      "name": "emit-darwin-prologue-uses-linux-tpidr-el0",
+      "origin": "bite-1 NATIVEABI-DARWIN-PROLOGUE-READS-THREAD-BLOCK r1",
+      "file": "compiler/nb2/emit/frame.ergo",
+      "decl": "limitInto",
+      "from": "\t\te.LoadThreadTSD(dst, int(nativeabi.ThreadBlockSchedOff+nativeabi.SchedTLSStackLimitOff), rtSym(c, nativeabi.DarwinThreadBlockSymbol))\n",
+      "to": "\t\te.LoadThread(dst, int(nativeabi.ThreadBlockSchedOff+nativeabi.SchedTLSStackLimitOff))\n",
+      "rule": "On darwin/arm64 the stack guard reads the limit through the pthread TSD slot (TPIDRRO_EL0), never through TPIDR_EL0, which is 0 on macOS and traps in __PAGEZERO at the first prologue.",
+      "killers": [
+        "compiler/nb2/emit:DarwinArm64PrologueReadsTPIDRROInBytes",
+        "compiler/nb2/emit:DarwinArm64PrologueReadsThreadBlockAndRuns"
+      ]
+    },
+    {
       "name": "emit-slots-at-omits-out-addr",
       "origin": "wf10 UI-GROUP-ARGS-NB2-EMIT-SLOTS r1",
       "file": "compiler/nb2/emit/extern.ergo",
@@ -2402,6 +2391,18 @@
       "rule": "ergo_slots_at's out parameter is ins.D's address (void *out): it goes as ArgAddr{V: ins.D} in the first argument register, never as ins.D's value.",
       "killers": [
         "compiler/nb2/emit:law:EmitSlotsAndFloat32DescEncodeCleanly"
+      ]
+    },
+    {
+      "name": "emit-target-of-drops-darwin-arm64",
+      "origin": "wf10 W1215M NB2-EMIT-TARGET-OF-NAMES-DARWIN-ARM64 r1",
+      "file": "compiler/nb2/emit/target.ergo",
+      "decl": "TargetOf",
+      "from": "\t\treturn option.Some[Target]{Value: DarwinArm64}\n",
+      "to": "\t\treturn option.None\n",
+      "rule": "TargetOf names darwin/arm64 as DarwinArm64: ergo build on an Apple arm64 Mac takes the Mach-O route, never a refusal.",
+      "killers": [
+        "compiler/nb2/emit:law:TargetOfNamesTheThreePlatforms"
       ]
     }
   ]

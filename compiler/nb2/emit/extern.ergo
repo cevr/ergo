@@ -867,7 +867,8 @@ func queueCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitt
 // slice by its local's address; a status comes back in a register, and
 // Wait's and exit's pair (int, E), Transform's triple (int, []B, E) and a
 // Task's value are written at their local's address, with the offsets of
-// the fields and E's size.
+// the fields and E's size. Transform's sixth operand is E's descriptor
+// (ergo_tasks_transform_spawn drops a failure after the first with it).
 func taskCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
 	let x = ins.Xs
 	let s = ins.S
@@ -877,7 +878,7 @@ func taskCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitte
 		try taskCtxCall(c, e, ins)
 		return
 	}
-	let want = if s == "ergo_set_new" || s == "ergo_set_go" || s == "ergo_set_spawn" { 2 } else if s == "ergo_set_wait" || s == "ergo_set_stop" || s == "ergo_set_len" || s == "ergo_task_exit" || s == "ergo_task_value" || s == "ergo_task_join" || s == "ergo_set_join" { 1 } else if s == "ergo_task_go" || s == "ergo_task_spawn" { 3 } else if s == "ergo_tasks_transform" { 5 } else { -1 }
+	let want = if s == "ergo_set_new" || s == "ergo_set_go" || s == "ergo_set_spawn" { 2 } else if s == "ergo_set_wait" || s == "ergo_set_stop" || s == "ergo_set_len" || s == "ergo_task_exit" || s == "ergo_task_value" || s == "ergo_task_join" || s == "ergo_set_join" { 1 } else if s == "ergo_task_go" || s == "ergo_task_spawn" { 3 } else if s == "ergo_tasks_transform" { 6 } else { -1 }
 	if want < 0 || x.Len() != want {
 		return refuse(*c, "ext", "\(s) with \(x.Len()) arguments")
 	}
@@ -920,7 +921,10 @@ func taskCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitte
 		}
 		let es = c.P.Types.Types[dt.Fields[2].T].Size
 		let (tags, poff) = try taskTags(*c, tyOf(x[4]).Variants, dt.Fields[2].T)
-		try callC(c, e, sym, []CArg{ArgAddr{V: ins.D}, w(x[0]), w(x[1]), ArgAddr{V: x[2]}, iw(x[3]), w(x[4]), ArgK{K: dt.Fields[1].Off}, ArgK{K: dt.Fields[2].Off}, ArgK{K: es}, ArgK{K: tags}, ArgK{K: poff}}, NoResult)
+		// The runtime's form that runs the calls on fibers up to the
+		// limit (ergo_task_fiber.c); E's descriptor, the last operand,
+		// drops a failure after the first.
+		try callC(c, e, rtSym(c, "ergo_tasks_transform_spawn"), []CArg{ArgAddr{V: ins.D}, w(x[0]), w(x[1]), ArgAddr{V: x[2]}, iw(x[3]), w(x[4]), ArgK{K: dt.Fields[1].Off}, ArgK{K: dt.Fields[2].Off}, ArgK{K: es}, ArgK{K: tags}, ArgK{K: poff}, w(x[5])}, NoResult)
 	}
 }
 

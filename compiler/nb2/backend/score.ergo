@@ -1,14 +1,18 @@
 import compiler/check/bind
 import compiler/check/expr
 import compiler/check/load
+import compiler/check/modcheck
 import compiler/check/store
 import compiler/check/types
+import compiler/driver
 import compiler/nativert
 import compiler/nb2/emit
 import compiler/nb2/fromcheck
 import compiler/nb2/mir
 import compiler/syntax
 import dense
+import fs
+import fstest
 import maps
 import option
 import slices
@@ -106,10 +110,9 @@ type declMeta {
 }
 
 type memberOpSpec {
-	name  string,
-	pkg   int,
-	fn    int,
-	targs []int,
+	name string,
+	pkg  int,
+	fn   int,
 }
 
 type memberProvider {
@@ -270,7 +273,8 @@ func emptyClosure() ClosureFilter {
 }
 
 func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter, hasCl bool) (Scoreboard, Scoreboard) {
-	let mut pb = fromcheck.NewPb(scoreUnownGenericRoleLaws(p), true)
+	let mut pb = fromcheck.NewPb(p, true)
+	scoreUnownGenericRoleLaws(&pb, p)
 	let mut pkgErrs = []string{}
 	if externsText != "" {
 		let rows = fromcheck.Rows(externsText) catch {
@@ -390,9 +394,11 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 						insts = insts.Append(instOutcome{DeclKey: m.DeclKey, InstKey: instKey, Display: disp, InBuild: false, Lowered: false, Emitted: false, HasRef: true, Ref: item, Func: emptyMirFunc()})
 						continue
 					}
-					let mut opsMap = Map[string, fromcheck.OpImpl]{}
-					for sp in prov.ops {
-						opsMap = opsMap.Put(sp.name, fromcheck.OpImpl{Pkg: sp.pkg, Fn: sp.fn, Targs: sp.targs})
+					let opsMap = memberOpsMap(&pb, prov.ops) catch {
+					case fromcheck.Refused as rf:
+						let item = Refusal{Func: disp, Stage: "lower", Node: NodeOfLower(rf.Why), Lane: LaneOfLower(rf.Why), Why: rf.Why}
+						insts = insts.Append(instOutcome{DeclKey: m.DeclKey, InstKey: instKey, Display: disp, InBuild: false, Lowered: false, Emitted: false, HasRef: true, Ref: item, Func: emptyMirFunc()})
+						continue
 					}
 					// A law of a parameterized role (Functor[T]) is lowered at
 					// int for each of the role's type parameters, as Go's
@@ -1718,38 +1724,53 @@ func scoreMemberLawOwner(d expr.Dep, f expr.Fn) (int, string, bool) {
 	}
 }
 
-// scoreUnownGenericRoleLaws is p with the owner role cleared from each
+// scoreUnownGenericRoleLaws clears, in pb's typing, the owner role of each
 // member law of a parameterized operation type (Functor[T]). Such a law's
 // SelfRole is a local instance, which lowering cannot bind as a capability
-// ("capability: a type of kind 10"); the law's checked Self types stay, so
-// its Self operation calls still lower against the provider bound by
-// LawAtProvider. A package with no such law is p's own.
-func scoreUnownGenericRoleLaws(p load.Program) load.Program {
-	let mut out = p
+// ("capability: a type of kind 10"). It clears after the package is typed
+// (fromcheck.ClearSelfRole): the checker types the law's Self operation
+// calls (x.Put(k, v)) through that role, so clearing it in p before
+// typing left them untyped (checker ask 10 in GAP 572); the typed Self
+// calls lower against the provider bound by LawAtProvider.
+func scoreUnownGenericRoleLaws(pb mut fromcheck.Pb, p load.Program) {
 	for at, d in p.Loaded {
 		if d.Path == "prelude" {
 			continue
 		}
-		let mut changed = false
-		let mut fns = []expr.Fn{}
-		for f0 in d.K.Fns {
-			let (idx, _, ok) = scoreMemberLawOwner(d, f0)
+		for i, f in d.K.Fns {
+			let (idx, _, ok) = scoreMemberLawOwner(d, f)
 			if ok && d.K.Roles[idx].Params.Len() > 0 {
-				let mut f = f0
-				f.SelfRole = dense.NoID[store.TKey]()
-				fns = fns.Append(f)
-				changed = true
-			} else {
-				fns = fns.Append(f0)
+				let _ = fromcheck.ClearSelfRole(pb, at, i)
 			}
 		}
-		if changed {
-			let mut k = d.K
-			k.Fns = fns
-			out.Loaded[at] = expr.Dep{..d, K: k}
-		}
 	}
-	out
+}
+
+// GenericRoleLawLowersItsChainedSelfCalls: a member law of a
+// parameterized operation type whose Self operation's result receives
+// another (x.Grow(n).Size(), as core's ReserveKeepsLength) lowers at its
+// provider: its role is cleared after typing, so the checker typed
+// x.Grow(n) through it (GAP 572's "untyped" member laws of core).
+law GenericRoleLawLowersItsChainedSelfCalls() {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	let src = "type Grower[E own] {\n\tSize() int,\n\town Grow(k int) Self,\n\n\tlaw GrowKeepsSize(x Self, k int) { x.Grow(k).Size() == x.Size() },\n}\n\nfunc Size[T own](xs []T) int implements Grower[T] {\n\tlet mut c = 0\n\tfor _ in xs {\n\t\tc = c + 1\n\t}\n\tc\n}\n\nfunc Grow[T own](xs own []T, k int) []T implements Grower[T] { xs }\n"
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		let (r, prog) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		if !r.Checked {
+			return false
+		}
+		let g = Gap(prog)
+		for rf in g.Refusals {
+			if strings.Contains(rf.Func, "GrowKeepsSize") {
+				return false
+			}
+		}
+		g.InstLowered >= 1
+	}
 }
 
 func scoreHasSelfParam(s store.Store, sig dense.ID[store.TKey]) bool {
@@ -1960,12 +1981,7 @@ func scoreTypeClaimOps(d expr.Dep, pkgIdx int, typeName string, ownerRole types.
 		if fi < 0 {
 			return ([]memberOpSpec{}, "law: provider \(typeName) has no operation \(m.Name)")
 		}
-		let fn = d.K.Fns[fi]
-		if slices.Contains(fn.Rows, true) {
-			return ([]memberOpSpec{}, "law: provider operation \(m.Name) has row parameters")
-		}
-		let targs = slices.Repeat([]int{mir.TInt}, fn.Params.Len())
-		specs = specs.Append(memberOpSpec{name: m.Name, pkg: pkgIdx, fn: fi, targs: targs})
+		specs = specs.Append(memberOpSpec{name: m.Name, pkg: pkgIdx, fn: fi})
 	}
 	(specs, "")
 }
@@ -1993,11 +2009,7 @@ func scoreFunctionClaimOps(p load.Program, byPath Map[string, int], ownerRole ty
 		if j == 0 {
 			firstParams = fn.Params
 		}
-		if slices.Contains(fn.Rows, true) {
-			return ([]memberOpSpec{}, []string{}, "law: provider operation \(m.Name) has row parameters")
-		}
-		let targs = slices.Repeat([]int{mir.TInt}, fn.Params.Len())
-		specs = specs.Append(memberOpSpec{name: m.Name, pkg: opPkgIdx, fn: fi, targs: targs})
+		specs = specs.Append(memberOpSpec{name: m.Name, pkg: opPkgIdx, fn: fi})
 	}
 	(specs, firstParams, "")
 }
@@ -2128,6 +2140,16 @@ func scoreFormatStoreType(s store.Store, t dense.ID[store.TKey], params []string
 	"_"
 }
 
+// memberOpsMap binds each provider operation of ops to its function at
+// the member law's type arguments (fromcheck.OpTargs).
+func memberOpsMap(pb mut fromcheck.Pb, ops []memberOpSpec) Map[string, fromcheck.OpImpl] fails fromcheck.Refused {
+	let mut out = Map[string, fromcheck.OpImpl]{}
+	for sp in ops {
+		out = out.Put(sp.name, fromcheck.OpImpl{Pkg: sp.pkg, Fn: sp.fn, Targs: try fromcheck.OpTargs(pb, sp.pkg, sp.fn)})
+	}
+	out
+}
+
 func resolveProviderSelf(pb mut fromcheck.Pb, cache mut Map[string, int], errCache mut Map[string, string], provKey string, ops []memberOpSpec) (int, string) {
 	match (*cache).Get(provKey) {
 	case option.Some as ty:
@@ -2141,7 +2163,14 @@ func resolveProviderSelf(pb mut fromcheck.Pb, cache mut Map[string, int], errCac
 	}
 	let mut firstErr = ""
 	for sp in ops {
-		let f0 = fromcheck.Func(pb, sp.pkg, sp.fn, sp.targs) catch {
+		let targs = fromcheck.OpTargs(pb, sp.pkg, sp.fn) catch {
+		case fromcheck.Refused as rf:
+			if firstErr == "" {
+				firstErr = rf.Why
+			}
+			continue
+		}
+		let f0 = fromcheck.Func(pb, sp.pkg, sp.fn, targs) catch {
 		case fromcheck.Refused as rf:
 			if firstErr == "" {
 				firstErr = rf.Why

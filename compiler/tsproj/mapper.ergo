@@ -5,8 +5,9 @@
 // here.
 
 import compiler/report
-import go path/filepath
+import filepath
 import option
+import os
 import strconv
 import strings
 
@@ -22,8 +23,10 @@ type TransformSource {
 	Diagnostics []report.Diagnostic,
 }
 
-// TransformFailure is Transform's refusal: a path it cannot make absolute,
-// or a file that is not one of the checked package's sources.
+// TransformFailure is Transform's refusal: a relative path it cannot make
+// absolute because the working directory cannot be read (the host's
+// reason, as Go's filepath.Abs returns os.Getwd's error), or a file that
+// is not one of the checked package's sources.
 type TransformFailure { Message string }
 
 // Transform projects checked, requested file fileName, whose text is the
@@ -32,12 +35,20 @@ type TransformFailure { Message string }
 // dependency has no span here, so it is placed at the start and its message
 // names its source. With no diagnostics, the root package's checked facts
 // project through Project, and Project's refusal is a code 1002 diagnostic.
-func Transform(fileName string, content string, src TransformSource, options Options) Output fails TransformFailure needs go.Foreign {
-	let abs = filepath.Abs(fileName) catch {
-	case go.Error as e:
-		return TransformFailure{Message: e.Text}
+// fileName is made absolute as Go's filepath.Abs does: an absolute name is
+// cleaned, without reading the working directory; a relative one is joined
+// to it. The separator is '/' on every target (std filepath), so the
+// absolute name is already slash-separated.
+func Transform(fileName string, content string, src TransformSource, options Options) Output fails TransformFailure needs os.Process {
+	let slash = if filepath.IsAbs(fileName) {
+		filepath.Clean(fileName)
+	} else {
+		let wd = os.Process.Getwd() catch {
+		case os.NoWorkdir as e:
+			return TransformFailure{Message: e.Message}
+		}
+		filepath.AbsFrom(wd, fileName)
 	}
-	let slash = filepath.ToSlash(abs)
 	if src.Diagnostics.Len() > 0 {
 		return Output{
 			Text:        "export {};\n",
@@ -251,4 +262,52 @@ func frameFailure(text string) string {
 		return f.Message
 	}
 	""
+}
+
+// TransformOfAnAbsoluteNameReadsNoWorkdir: an absolute file name is
+// resolved without the working directory, so Transform answers the same
+// under a process whose Getwd fails as under one whose Getwd succeeds;
+// a relative name reads it, and Getwd's failure is Transform's, with the
+// host's reason.
+law TransformOfAnAbsoluteNameReadsNoWorkdir(name string, content string, files []string, diagnosed bool) {
+	let diags = if diagnosed { []report.Diagnostic{report.Diagnostic{Code: "E1", File: name, Message: "m", Span: report.NoSpan()}} } else { []report.Diagnostic{} }
+	let src = TransformSource{Files: files, Package: Package{Types: []Type{}, Path: ""}, Diagnostics: diags}
+	let abs = "/" + name
+	let gone = with context { os.Process: workdir{dir: "", removed: true} } { transformOutcome(abs, content, src) }
+	let here = with context { os.Process: workdir{dir: "w", removed: false} } { transformOutcome(abs, content, src) }
+	let relGone = with context { os.Process: workdir{dir: "", removed: true} } { transformOutcome(name, content, src) }
+	let relHere = with context { os.Process: workdir{dir: "w", removed: false} } { transformOutcome(name, content, src) }
+	gone == here && (filepath.IsAbs(name) || (relGone == "fail: removed" && relHere != relGone))
+}
+
+// transformOutcome is Transform's answer as text: its failure's message, or
+// the output's text and each diagnostic's code, place and message.
+func transformOutcome(fileName string, content string, src TransformSource) string needs os.Process {
+	let out = Transform(fileName, content, src, Options{JavaScript: false, Encoding: ""}) catch {
+	case TransformFailure as f:
+		return "fail: " + f.Message
+	}
+	let mut b = strings.NewBuilder()
+	b.WriteString(out.Text)
+	for d in out.Diagnostics {
+		b.WriteString(strconv.Itoa(d.Code) + ":" + strconv.Itoa(d.Start) + ":" + strconv.Itoa(d.Length) + ":" + d.Message + "\n")
+	}
+	b.String()
+}
+
+// workdir is the Process of Transform's law: no arguments or environment,
+// and the working directory "/" + dir, or none when removed.
+type workdir { dir string, removed bool } implements os.Process
+
+func Args(_ workdir) []string { []string{} }
+
+func Getenv(_ workdir, _ string) option.Option[string] { option.None }
+
+func Environ(_ workdir) Map[string, string] { Map[string, string]{} }
+
+func Getwd(w workdir) string fails os.NoWorkdir {
+	if w.removed {
+		return os.NoWorkdir{Message: "removed"}
+	}
+	"/" + w.dir
 }

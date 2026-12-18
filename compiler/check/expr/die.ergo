@@ -264,7 +264,7 @@ func dieFaultOf(s mut store.Store, k Pkg, ty0 dense.ID[store.TKey], seen mut []d
 			if f.Qual == "go" && f.Name == "Any" {
 				return dieFault{found: true, path: "", ty: ty, why: "is go.Any"}
 			}
-			if f.Qual == "go" && f.Name == "Foreign" || (f.Path == "prelude" || f.Path == "-") && isPreludeCapName(f.Name) {
+			if types.ForeignAuthority(f) || (f.Path == "prelude" || f.Path == "-") && isPreludeCapName(f.Name) {
 				return dieFault{found: true, path: "", ty: ty, why: "is a capability"}
 			}
 		}

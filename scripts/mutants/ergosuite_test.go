@@ -10,14 +10,15 @@ import (
 
 // TestErgoTestKillerIsRunByErgoTests: a killer DIR:Name whose DIR is an
 // Ergo package with no Go test (compiler/syntax) is the Ergo test Name,
-// run at check time by scripts/ergotests (ST-0). Before, the runner took
-// DIR for a Go package and refused the killer, so a row an Ergo test alone
-// kills needed a Go bridge test. A name no test of DIR declares is still
-// refused, and a directory with Go tests stays a Go suite.
+// run by the ergo CLI's test command on the mutated tree. Before, the
+// runner took DIR for a Go package and refused the killer, so a row an
+// Ergo test alone kills needed a Go bridge test. A name no test of DIR
+// declares is still refused, and a directory with Go tests stays a Go
+// suite.
 //
 // Mutants (testdata/mutants.json): st0-ergo-dir-is-go,
-// st0-ergo-test-unchecked, lawkiller-law-undeclared,
-// lawkiller-ergo-tool-dropped, lawkiller-provider-law-unresolved.
+// lawkiller-law-undeclared, lawkiller-ergo-tool-dropped,
+// lawkiller-provider-law-unresolved.
 func TestErgoTestKillerIsRunByErgoTests(t *testing.T) {
 	root := t.TempDir()
 	for f, text := range map[string]string{
@@ -58,20 +59,18 @@ func TestErgoTestKillerIsRunByErgoTests(t *testing.T) {
 	}
 	s := suites[i]
 	// A law is a killer too, named law:L (LAW-KILLER).
-	if s.Package != "" || !slices.Equal(s.Command, []string{"{bin:ergotests}", "-ergo", "{bin:ergo}", "-killer", "{test}", "{root}/compiler/syntax"}) || !slices.Equal(s.Named, []string{"ScanOne", "law:ScanIsOne"}) {
-		t.Errorf("the Ergo package's suite is %+v; want ergotests running ScanOne and law:ScanIsOne", s)
+	if s.Package != "" || !s.ErgoTest || len(s.Command) != 0 || !slices.Equal(s.Commands["ScanOne"], stdWords("compiler/syntax", "ScanOne")) || !slices.Equal(s.Commands["law:ScanIsOne"], stdWords("compiler/syntax", "law:ScanIsOne")) || !slices.Equal(s.Named, []string{"ScanOne", "law:ScanIsOne"}) {
+		t.Errorf("the Ergo package's suite is %+v; want ErgoTest running ScanOne and law:ScanIsOne through ergo test", s)
 	}
-	for _, want := range []Tool{{Name: "ergotests", Package: "./scripts/ergotests"}, {Name: "ergo", Package: "./cmd/ergo"}} {
-		if !slices.ContainsFunc(tools, func(u Tool) bool { return u.Name == want.Name && u.Package == want.Package }) {
-			t.Errorf("tools %+v: %s is not built", tools, want.Name)
-		}
+	if len(tools) != 1 || tools[0].Name != "ergo" || tools[0].Package != "./cmd/ergo" {
+		t.Errorf("tools %+v: want only the ergo CLI", tools)
 	}
 	_, _, hosted, err := suitesFor(root, ledger("hosts/m/d:law:Fits"))
 	if err != nil {
 		t.Fatalf("a host module's law killer: %v", err)
 	}
-	if j := slices.IndexFunc(hosted, func(s Suite) bool { return s.Name == "hosts/m/d" }); j < 0 || hosted[j].Module != "" || !slices.Contains(hosted[j].Command, "{root}/hosts/m/d") || !slices.Equal(hosted[j].Named, []string{"law:Fits"}) {
-		t.Errorf("a host module's law killer: suites %+v; want ergotests running law:Fits in {root}/hosts/m/d", hosted)
+	if j := slices.IndexFunc(hosted, func(s Suite) bool { return s.Name == "hosts/m/d" }); j < 0 || hosted[j].Module != "" || !hosted[j].ErgoTest || !slices.Contains(hosted[j].Commands["law:Fits"], "{root}/hosts/m/d") || !slices.Equal(hosted[j].Named, []string{"law:Fits"}) {
+		t.Errorf("a host module's law killer: suites %+v; want ergo test running law:Fits in {root}/hosts/m/d", hosted)
 	}
 	if j := slices.IndexFunc(suites, func(s Suite) bool { return s.Name == "mixed" }); j < 0 || suites[j].Package != "./mixed" {
 		t.Errorf("a directory with Go tests is not a Go suite: %+v", suites)

@@ -1,0 +1,6 @@
+{
+  "about": "pure-eval's application mutants in limit; each is killed by limit's package laws.",
+  "mutants": [
+    {"name": "pure-eval-bucket-step-debits-on-delayed", "origin": "wf10 EXAMPLES-PURE-EVAL-BUCKET-MACHINE-AND-DEBIT-LAW", "file": "examples/pure-eval/limit/bucket.ergo", "decl": "Step", "from": "\t\tcase Delayed:\n\t\t\tmachines.Tell[Bucket, Verdict]{Next: b, Output: v}", "to": "\t\tcase Delayed:\n\t\t\tmachines.Tell[Bucket, Verdict]{Next: Bucket{..b, Tokens: 0}, Output: v}", "rule": "A delayed request takes no tokens: the limiter's step leaves the bucket as it was.", "killers": ["examples/pure-eval/limit:law:MachineDebitsOnlyAllowedAndCapsRefills"]}
+  ]
+}

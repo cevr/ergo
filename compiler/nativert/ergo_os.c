@@ -1212,9 +1212,10 @@ uint64_t ergo_rand_u64(void) {
    makeslice panic on a negative count. */
 ErgoStr ergo_rand_bytes(int64_t n) {
     if (n < 0) {
+        /* A defect, as Go's makeslice panic: it unwinds the running
+           fiber to its boundary, Main's top ending the run. */
         static const char msg[] = "panic: runtime error: makeslice: len out of range\n";
-        (void)ergo_write(2, (const uint8_t *)msg, (int64_t)(sizeof(msg) - 1u));
-        ergo_sys_exit(2);
+        ergo_exit_defect((const uint8_t *)msg, (int64_t)(sizeof(msg) - 1u));
     }
     if (n == 0) {
         return ergo_host_text((const uint8_t *)"", 0);

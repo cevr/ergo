@@ -40397,7 +40397,7 @@ func (h fs__Host) atLast(env *ergo__Env, path string) (string, error) {
 
 func (_p fs__Host) hostStat(env *ergo__Env, path string) (ergo.Info, error) {
 	env.task.Check()
-	var size int
+	var size_1 int
 	var mode int
 	var e int
 	v := func() struct {
@@ -40416,8 +40416,8 @@ func (_p fs__Host) hostStat(env *ergo__Env, path string) (ergo.Info, error) {
 			F4 int
 		}{part, part_1, part_2, part_3, part_4}
 	}()
-	size, mode, _, _, e = v.F0, v.F1, v.F2, v.F3, v.F4
-	v_1, err := fs__statOf(path, size, mode, e)
+	size_1, mode, _, _, e = v.F0, v.F1, v.F2, v.F3, v.F4
+	v_1, err := fs__statOf(path, size_1, mode, e)
 	if err != nil {
 		return *new(ergo.Info), err
 	}
@@ -42667,13 +42667,13 @@ func (h fs__Host) confineLast(env *ergo__Env, path string) (string, error) {
 	return v_1, nil
 }
 
-func fs__statOf(path string, size int, mode int, e int) (ergo.Info, error) {
+func fs__statOf(path string, size_1 int, mode int, e int) (ergo.Info, error) {
 	err := fs__errnoFails(path, e)
 	if err != nil {
 		return *new(ergo.Info), err
 	}
 	v := fs__statName(path)
-	return ergo.Info{Name: v, Size: size, Dir: ((mode & int(61440)) == int(16384)), Perm: (mode & int(511))}, nil
+	return ergo.Info{Name: v, Size: size_1, Dir: ((mode & int(61440)) == int(16384)), Perm: (mode & int(511))}, nil
 }
 
 type flag__Command[C any] struct {

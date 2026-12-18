@@ -1,0 +1,198 @@
+// Poller waits for the next key of a terminal without blocking the task
+// forever: it returns None when timeout expires or a Wake arrives, and a
+// stop of the waiting task ends it through the runtime's interruption.
+
+import io
+import option
+import queue
+import task
+
+// Poller is a terminal's key poll: PollKey waits up to timeout for a
+// whole key, a Resized signal, or an async Wake, returning None on
+// timeout or Wake; a trailing lone ESC waits 25ms for continuation
+// bytes before resolving to Escape. Wake marks the next or waiting poll
+// woken.
+//
+// law-exempt: WakeUnblocksPollAndStopInterrupts holds PollKey/Wake on Script and a blocking pollGate provider; Host's waiting poll is the host runtime's, and a law holds no Ambient to build Host.
+type Poller {
+	PollKey(timeout duration) option.Option[Key] fails io.ReadFailed,
+	Wake(),
+}
+
+// pollHostPoll is the native primitive PollKey waits on, runtime/v1/signal's
+// TermHostPoll and compiler/nativert's ergo_term_poll: standard input's
+// buffer holds more than have bytes or ended (ready), the window changed
+// (resized), an async wake came (woke), or the caller's task stopped
+// (stopped).
+extern go github.com/cevr/ergo/runtime/v1/signal.TermHostPoll func pollHostPoll(have int, timeout int64) (bool, bool, bool, bool)
+
+// pollHostWake is the primitive that marks the next or waiting poll woken,
+// runtime/v1/signal's TermHostWake and compiler/nativert's ergo_term_wake.
+extern go github.com/cevr/ergo/runtime/v1/signal.TermHostWake func pollHostWake()
+
+// PollKey is the host terminal's poll on standard input.
+func PollKey(h Host, timeout duration) option.Option[Key] fails io.ReadFailed {
+	let mut have = 0
+	for {
+		let (ready, resized, woke, stopped) = pollHostPoll(have, int64(timeout))
+		if stopped {
+			return option.None
+		}
+		if resized {
+			match sizeNow(h) {
+			case option.Some[Window] as w:
+				return option.Some[Key]{Value: Resized{Window: w.Value}}
+			case option.None:
+			}
+		}
+		if ready {
+			let p = try hostPeek(have)
+			if p.Resized {
+				match sizeNow(h) {
+				case option.Some[Window] as w:
+					return option.Some[Key]{Value: Resized{Window: w.Value}}
+				case option.None:
+				}
+			}
+			if p.Bytes.Len() == 1 && p.Bytes[0] == 0x1b && !p.End {
+				let (more, rsized, wk, st) = pollHostPoll(1, int64(25ms))
+				if st {
+					return option.None
+				}
+				if wk {
+					return option.None
+				}
+				if rsized {
+					match sizeNow(h) {
+					case option.Some[Window] as w:
+						return option.Some[Key]{Value: Resized{Window: w.Value}}
+					case option.None:
+					}
+				}
+				if more {
+					have = 1
+					continue
+				}
+				hostDrop(1)
+				return option.Some[Key]{Value: Escape}
+			}
+			let n = Cut(p.Bytes, p.End)
+			if n >= 0 {
+				hostDrop(n)
+				return option.Some[Key]{Value: Decode(p.Bytes[0:n])}
+			}
+			have = p.Bytes.Len()
+			continue
+		}
+		if woke {
+			return option.None
+		}
+		return option.None
+	}
+}
+
+// Wake marks the next or waiting host poll woken.
+func Wake(_ Host) { pollHostWake() }
+
+// PollKey plays the script's keys in order, one call per key, as ReadKey
+// does, wrapped in Some; a Script never waits.
+func PollKey(s Script, _ duration) option.Option[Key] fails io.ReadFailed {
+	option.Some[Key]{Value: try s.ReadKey()}
+}
+
+// Wake does nothing on a Script: it has no waiting poll.
+func Wake(_ Script) {}
+
+// pollIsChar reports whether k is Char with text.
+func pollIsChar(k Key, text string) bool {
+	match k {
+	case Char as c:
+		c.Text == text
+	case _:
+		false
+	}
+}
+
+// pollIsResize reports whether k is Resized with cols and rows.
+func pollIsResize(k Key, cols int, rows int) bool {
+	match k {
+	case Resized as r:
+		r.Window.Cols == cols && r.Window.Rows == rows
+	case _:
+		false
+	}
+}
+
+// pollGate is a blocking Poller whose PollKey waits on a queue that Wake
+// closes, as the host poll waits for input or a wake.
+type pollGate { gate queue.Queue[int] } implements Poller
+
+// PollKey waits until Wake ends gate, then gives None.
+func PollKey(p pollGate, _ duration) option.Option[Key] fails io.ReadFailed {
+	let _ = p.gate.Pop() catch {
+	case queue.Closed:
+		0
+	}
+	option.None
+}
+
+// Wake ends gate, unblocking PollKey.
+func Wake(p pollGate) { p.gate.End() }
+
+// WakeUnblocksPollAndStopInterrupts: a Script's PollKey gives its keys and
+// a Script Wake is safe, a blocking Poller's PollKey returns None when
+// Wake ends its gate, and a task blocked in PollKey ends when its owner
+// stops it.
+law WakeUnblocksPollAndStopInterrupts() {
+	let s = NewScript([]Key{Char{Text: "x"}, Resized{Window: Window{Cols: 3, Rows: 4}}}, Window{Cols: 80, Rows: 24})
+	let first = match s.PollKey(10s) catch {
+	case io.ReadFailed:
+		option.None
+	} {
+	case option.Some[Key] as k:
+		pollIsChar(k.Value, "x")
+	case option.None:
+		false
+	}
+	s.Wake()
+	let second = match s.PollKey(10s) catch {
+	case io.ReadFailed:
+		option.None
+	} {
+	case option.Some[Key] as k:
+		pollIsResize(k.Value, 3, 4)
+	case option.None:
+		false
+	}
+	let p = pollGate{gate: queue.New[int](1)}
+	let ready = queue.NewOpen[bool](1)
+	let finished = queue.NewOpen[bool](1)
+	let t = task.Go() {
+		ready.Push(true)
+		let k = p.PollKey(10s) catch {
+		case io.ReadFailed:
+			option.Some[Key]{Value: Escape}
+		}
+		finished.Push(k == option.None)
+		0
+	}
+	let started = ready.Pop()
+	p.Wake()
+	let woke = finished.Pop()
+	let p2 = pollGate{gate: queue.New[int](1)}
+	let ready2 = queue.NewOpen[bool](1)
+	let returned2 = queue.NewOpen[bool](1)
+	let t2 = task.Go() {
+		ready2.Push(true)
+		let _ = p2.PollKey(10s) catch {
+		case io.ReadFailed:
+			option.None
+		}
+		returned2.Push(true)
+		0
+	}
+	let started2 = ready2.Pop()
+	t2.Stop()
+	let stopped = returned2.Poll() == option.None
+	first && second && started && woke && started2 && stopped
+}

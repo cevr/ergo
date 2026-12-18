@@ -1,0 +1,167 @@
+// Package envwire is the wire of a Box environment (docs/specs/atlas/
+// environments.md, section 9): the frames an envwire Client at home and the
+// atlas-env binary in the box exchange over one stream, its standard input
+// and output. A frame is one JSON line. A Request carries a call id and one
+// operation of fs.Files, fs.Writes or exec.Runner; an Answer carries the id
+// of the request it answers and the operation's value, or its declared
+// failure as data. Ids let a batch of calls travel as one burst (Batch): no
+// connection, and no round trip, per call. The far side (Serve) answers
+// in the order the requests arrive, one at a time, so a write and a later
+// read of one batch meet on the far side as they would at home.
+import exec
+import filepath
+import fs
+import json
+import strings
+
+// Version names the frames this package writes: the binary answers Hello
+// with it, and a Client whose binary answers another version is refused
+// (Attach), never run against frames it does not read.
+let Version = "atlas-env/1"
+
+// Request is one call's frame. Op names the operation (the name of the
+// method it calls: "ReadFile", "Rename", "Run", "Hello" and the rest); the
+// other fields are its arguments, those it does not use left empty. Perm
+// is a fs.Mode's bits (fs.Perm); Env are a Command's "KEY=VALUE" pairs and
+// Grace its grace in nanoseconds.
+type Request {
+	Id    int,
+	Op    string,
+	Path  string,
+	To    string,
+	Text  string,
+	Perm  int,
+	Name  string,
+	Args  []string,
+	Env   []string,
+	Dir   string,
+	Stdin string,
+	Grace int64,
+}
+
+// Answer is the frame that answers the request Id. Kind is "ok", or the
+// failure: "NotFound", "Denied", "Failed", "CrossDevice", "Exists", or
+// "Malformed" for a line that was no Request (its Id is -1). Path is a
+// failure's path as the request wrote it, Name an exec failure's program,
+// Reason a Failed's reason. The value is in the fields of its operation:
+// Text (a read, Stat's name, Hello's version), Names (ReadDir), Size,
+// IsDir and Perm (Stat, Lstat), Status, Stdout and Stderr (Run), Env
+// (Hello: the far side's Runner.Env as "KEY=VALUE" pairs).
+type Answer {
+	Id     int,
+	Kind   string,
+	Path   string,
+	Name   string,
+	Reason string,
+	Text   string,
+	Names  []string,
+	Size   int,
+	IsDir  bool,
+	Perm   int,
+	Status int,
+	Stdout string,
+	Stderr string,
+	Env    []string,
+}
+
+// NewRequest is the request of op with every argument empty, for id.
+func NewRequest(id int, op string) Request {
+	Request{Id: id, Op: op, Path: "", To: "", Text: "", Perm: 0, Name: "", Args: []string{}, Env: []string{}, Dir: "", Stdin: "", Grace: int64(0)}
+}
+
+// NewAnswer is the answer of kind to the request id, with no value.
+func NewAnswer(id int, kind string) Answer {
+	Answer{Id: id, Kind: kind, Path: "", Name: "", Reason: "", Text: "", Names: []string{}, Size: 0, IsDir: false, Perm: 0, Status: 0, Stdout: "", Stderr: "", Env: []string{}}
+}
+
+// RequestLine is r's frame, one line without its line feed.
+func RequestLine(r Request) string { json.Encode(json.Codec[Request]{MaxBytes: 0, MaxDepth: 0}, r) }
+
+// AnswerLine is a's frame, one line without its line feed.
+func AnswerLine(a Answer) string { json.Encode(json.Codec[Answer]{MaxBytes: 0, MaxDepth: 0}, a) }
+
+// ReadAnswer is the answer a line writes; a line that is none is an
+// answer of kind "Malformed" to no request (Id -1).
+func ReadAnswer(line string) Answer {
+	json.Decode(json.Codec[Answer]{MaxBytes: 0, MaxDepth: 0}, line) catch {
+	case _:
+		return Answer{..NewAnswer(-1, "Malformed"), Reason: "not an answer frame"}
+	}
+}
+
+// CommandRequest is the request that runs c, for id.
+func CommandRequest(id int, c exec.Command) Request {
+	let mut env = []string{}
+	for k, v in c.Env {
+		env = env.Append(k + "=" + v)
+	}
+	Request{..NewRequest(id, "Run"), Name: c.Name, Args: c.Args, Env: env, Dir: c.Dir, Stdin: c.Stdin, Grace: int64(c.Grace)}
+}
+
+// Pairs is env as "KEY=VALUE" pairs, the form a frame carries.
+func Pairs(env Map[string, string]) []string {
+	let mut out = []string{}
+	for k, v in env {
+		out = out.Append(k + "=" + v)
+	}
+	out
+}
+
+// EnvOf is the environment of "KEY=VALUE" pairs: a key ends at its first
+// "=", so a value may hold one.
+func EnvOf(pairs []string) Map[string, string] {
+	let mut env = Map[string, string]{}
+	for p in pairs {
+		let at = strings.Index(p, "=")
+		if at > 0 {
+			env[p.Slice(0, at)] = p.Slice(at+1, p.Len())
+		}
+	}
+	env
+}
+
+// ModeOf is the fs.Mode whose bits are perm (fs.Perm reads it back): a
+// class's bits that no fs.Access names (write without read) give the
+// nearest below it, as fs.Perm never writes them.
+func ModeOf(perm int) fs.Mode { fs.Mode{Owner: framesAccess(perm / 64 % 8), Group: framesAccess(perm / 8 % 8), Other: framesAccess(perm % 8)} }
+
+func framesAccess(bits int) fs.Access {
+	if bits == 7 {
+		return fs.ReadWriteExecute
+	}
+	if bits == 6 {
+		return fs.ReadWrite
+	}
+	if bits == 5 {
+		return fs.ReadExecute
+	}
+	if bits == 4 {
+		return fs.ReadOnly
+	}
+	if bits == 1 || bits == 3 {
+		return fs.Execute
+	}
+	fs.NoAccess
+}
+
+// Rooted is path as the far side reads it, rooted at root: a relative path
+// is joined to root, an absolute one is kept; either is cleaned, and one
+// that is not root or below it (by "..", or an absolute path elsewhere) is
+// none (ok false), which the far side refuses Denied before it reads or
+// writes anything. A root of "." is the far side's working directory.
+// The check is of the path's text: a symbolic link inside root that points
+// out is followed, as the box is the confinement (section 3), not root.
+func Rooted(root string, path string) (string, bool) {
+	let r = filepath.Clean(root)
+	let p = if filepath.IsAbs(path) { filepath.Clean(path) } else { filepath.Clean(filepath.Join([]string{r, path})) }
+	if p == r {
+		return (p, true)
+	}
+	if r == "." {
+		return (p, !filepath.IsAbs(p) && p != ".." && !strings.HasPrefix(p, "../"))
+	}
+	if r == "/" {
+		return (p, filepath.IsAbs(p))
+	}
+	(p, strings.HasPrefix(p, r+"/"))
+}

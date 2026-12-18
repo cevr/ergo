@@ -156,6 +156,66 @@
       "killers": [
         "std/net:law:confineUnixCase.ConfineUnixAgreesWithGo"
       ]
+    },
+    {
+      "name": "net-unix-sendmsg-prepends-frame-header",
+      "origin": "STD-HOST-EXTERNS-TERM-POLL-UNIX-RAW-AND-SHM r1",
+      "file": "std/net/native.ergo",
+      "decl": "sendMsgVia",
+      "from": "\tlet msg = data\n",
+      "to": "\tlet msg = \"\\x00\\x00\\x00\\x00\" + data\n",
+      "rule": "SendMsg writes the exact unframed bytes with no 4-byte length prefix (UnixSendAndRecvMsgUnframedWithFDs).",
+      "killers": [
+        "std/net:law:unixCase.UnixSendAndRecvMsgUnframedWithFDs"
+      ]
+    },
+    {
+      "name": "net-unix-listen-unconfined",
+      "origin": "STD-NET-UNIX",
+      "file": "std/net/unix.ergo",
+      "decl": "ListenUnix",
+      "from": "\tlet p = if h.root == \"\" {",
+      "to": "\tlet p = if true || h.root == \"\" {",
+      "rule": "NewTestUnixHost ListenUnix confines socket paths to the test folder rather than passing unconfined paths directly.",
+      "killers": [
+        "std/net:law:unixConfinedNetwork.UnixOutsideIsDenied"
+      ]
+    },
+    {
+      "name": "net-unix-dial-unconfined",
+      "origin": "STD-NET-UNIX",
+      "file": "std/net/unix.ergo",
+      "decl": "DialUnix",
+      "from": "\tlet p = if h.root == \"\" {",
+      "to": "\tlet p = if true || h.root == \"\" {",
+      "rule": "NewTestUnixHost DialUnix confines socket paths to the test folder rather than passing unconfined paths directly.",
+      "killers": [
+        "std/net:law:unixConfinedNetwork.UnixOutsideIsDenied"
+      ]
+    },
+    {
+      "name": "net-unix-unixhost-allows-tcp-listen",
+      "origin": "STD-NET-UNIX",
+      "file": "std/net/net.ergo",
+      "decl": "Listen",
+      "from": "\tif !h.tcp { return Denied{Addr: addr} }",
+      "to": "\tif false { return Denied{Addr: addr} }",
+      "rule": "NewTestUnixHost grants only Unix domain sockets inside its folder and denies TCP Listen with Denied.",
+      "killers": [
+        "std/net:law:unixConfinedNetwork.UnixOutsideIsDenied"
+      ]
+    },
+    {
+      "name": "net-unix-unixhost-allows-tcp-dial",
+      "origin": "STD-NET-UNIX",
+      "file": "std/net/net.ergo",
+      "decl": "Dial",
+      "from": "\tif !h.tcp { return Denied{Addr: addr} }",
+      "to": "\tif false { return Denied{Addr: addr} }",
+      "rule": "NewTestUnixHost grants only Unix domain sockets inside its folder and denies TCP Dial with Denied.",
+      "killers": [
+        "std/net:law:unixConfinedNetwork.UnixOutsideIsDenied"
+      ]
     }
   ]
 }

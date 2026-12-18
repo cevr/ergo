@@ -13,6 +13,7 @@
 // choices are two functions: Take and Wait. Go: golang.org/x/time/rate
 // (AllowN(now, n) and WaitN, a burst and an interval per token).
 
+import task
 import time
 
 // Grant is a take the limiter allowed: Remaining whole tokens are left
@@ -73,6 +74,25 @@ func Check(rule Rule) Rule fails BadRule {
 		return BadRule{Reason: "the time is not above zero"}
 	}
 	rule
+}
+
+// CheckRefusesZeroTime: Check refuses a rule of each algorithm whose time
+// is zero: its time must be above zero.
+law CheckRefusesZeroTime() {
+	let rules = []Rule{
+		TokenBucket{Capacity: 1, Every: 0ns},
+		FixedWindow{Limit: 1, Window: 0ns},
+		SlidingWindow{Limit: 1, Window: 0ns},
+	}
+	let mut ok = true
+	for rule in rules {
+		let _ = Check(rule) catch {
+		case BadRule:
+			continue
+		}
+		ok = false
+	}
+	ok
 }
 
 // CheckRefusesBadRules: Check keeps a rule of each algorithm exactly when
@@ -191,5 +211,42 @@ func Wait(l Limiter, key string, cost int) Grant fails BadCost needs time.Clock 
 			return b
 		}
 		return g
+	}
+}
+
+// ratelimitWaitProbe is a Limiter of one token ready at a time: a take
+// before it fails Limited with the wait to it, and a take at or after it
+// grants five tokens.
+type ratelimitWaitProbe { ready time.Time } implements Limiter
+
+func TakeAt(p ratelimitWaitProbe, key string, cost int, now time.Time) Grant fails Limited | BadCost {
+	if cost < 1 || cost > 1 {
+		return BadCost{Cost: cost, Limit: 1}
+	}
+	let wait = p.ready.Sub(now)
+	if wait > 0ns && wait <= 1s {
+		return Limited{RetryAfter: wait}
+	}
+	Grant{Remaining: 5}
+}
+
+// WaitSleepsThenTakesAgain: Wait on a limiter that refuses a take until a
+// time d sleeps the RetryAfter it is told and takes again, returning the
+// grant of the take after the sleep.
+law WaitSleepsThenTakesAgain(n int) {
+	let d = time.Times(1ns, 2+((n%1000)+1000)%1000)
+	let m = time.NewManual(0)
+	with context { time.Clock: m, time.Scheduler: m } {
+		let p = ratelimitWaitProbe{ready: time.Clock.Now().Add(d)}
+		let t = task.Go() {
+			Wait(p, "k", 1) catch {
+			case BadCost:
+				Grant{Remaining: -1}
+			}
+		}
+		m.Advance(d - 1ns)
+		let asleep = m.Sleepers() == 1
+		m.Advance(1ns)
+		asleep && t.Wait().Remaining == 5
 	}
 }

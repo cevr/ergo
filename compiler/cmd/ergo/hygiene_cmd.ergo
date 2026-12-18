@@ -1209,14 +1209,22 @@ func hygieneFixture(ok mut bool) fstest.Memory {
 	// spec rules read.
 	hygienePut(mem, "/repo/GLOSSARY.md", "# Glossary\n\n**Base** the folder a checkout keeps.\n", ok)
 	hygienePut(mem, "/repo/docs/spec/one.md", "# One\n\nA record states one fact and nothing else.\n", ok)
+	hygienePut(mem, "/repo/docs/spec/status.json", "{\"paragraphs\":[],\"constructs\":[]}\n", ok)
 	hygienePut(mem, "/repo/docs/decisions.md", "# Decisions\n\nSee [one](spec/one.md) for the record.\n", ok)
 	hygienePut(mem, "/repo/compiler/hygiene/testdata/spec-history-allow.txt", "# files whose rule paragraphs still carry history\n", ok)
 	hygienePut(mem, "/repo/compiler/hygiene/testdata/spec-names-allow.txt", "# files that still use a retired name\n", ok)
 	hygienePut(mem, "/repo/compiler/hygiene/testdata/rift-allow.txt", "# files that measure Rift against work\n", ok)
+	hygienePut(mem, "/repo/compiler/hygiene/testdata/spec-citations-allow.txt", "# dangling citations allowlist\n", ok)
+	hygienePut(mem, "/repo/compiler/hygiene/testdata/spec-uncited.txt", "# uncited spec items\n", ok)
+	hygienePut(mem, "/repo/compiler/hygiene/testdata/spec-status-allow.txt", "# spec files with hand-written section status\n", ok)
 	hygienePut(mem, "/repo/internal/residue/testdata/docs.txt", "GLOSSARY.md\t-\tglossary\nREADME.md\t-\treadme\ndocs/decisions.md\t-\tdecisions\ndocs/spec/one.md\t-\tspec\n", ok)
+	hygienePut(mem, "/repo/compiler/hygiene/testdata/issue-links-allow.txt", "# files admitted with an issue link\n", ok)
+	hygienePut(mem, "/repo/compiler/hygiene/testdata/issue-tags-allow.txt", "# files with item tags\n", ok)
+	hygienePut(mem, "/repo/compiler/hygiene/testdata/row-residue.txt", "# files with non-pipe row residue\n!docs/decisions.md\n", ok)
 	hygienePut(mem, "/repo/README.md", "# Repo\n\nCGO_ENABLED=0 go build ./cmd/ergo\n", ok)
 	hygienePut(mem, "/repo/compiler/hygiene/testdata/go-left.txt", "# every tracked .go file named by one row\n", ok)
 	hygienePut(mem, "/repo/compiler/hygiene/testdata/go-frozen.txt", "# the files of the frozen folders\n", ok)
+	hygienePut(mem, "/repo/downstream/moved", "# Paths that moved to their own repository at F.\n", ok)
 	hygienePut(mem, "/repo/scripts/clean.sh", "#!/bin/sh\necho ok\n", ok)
 	// The merge-driver table: work's classes, its settings, and the header
 	// .gitattributes carries.
@@ -1445,7 +1453,22 @@ law VerifyHygieneMatchesRulesAndPassesRepo() {
 	assert ptrMapOK
 	let (ptrMapCode, ptrMapOut) = hygieneRunWithTracked(ptrMapMem, "GLOSSARY.md\nREADME.md\ndocs/decisions.md\ndocs/spec/one.md\ncompiler/nb2/emit/emit.ergo\n", []string{"--root", "/repo"}, "/repo")
 	assert ptrMapCode == 1
-	assert strings.Contains(ptrMapOut, "Map keyed by Rec (a record)")
+	assert strings.Contains(ptrMapOut, "compiler/nb2/emit/emit.ergo:2:21: Map keyed by Rec (a record)")
+	// An int64 field in a compiler record breaks the DoD static floor.
+	let mut dodOK = true
+	let dodMem = hygieneFixture(&dodOK)
+	hygienePut(dodMem, "/repo/compiler/ergo.mod", "module compiler\n", &dodOK)
+	hygienePut(dodMem, "/repo/compiler/nb2/emit/emit.ergo", "type Row { n int64 }\n", &dodOK)
+	assert dodOK
+	let (dodCode, dodOut) = hygieneRunWithTracked(dodMem, "GLOSSARY.md\nREADME.md\ndocs/decisions.md\ndocs/spec/one.md\ncompiler/nb2/emit/emit.ergo\n", []string{"--root", "/repo"}, "/repo")
+	assert dodCode == 1
+	assert strings.Contains(dodOut, "dense-uint32-ids: Row.n uses int64: use dense uint32 (or uint8) IDs/offsets instead of int32/int64")
+	// A moved-path entry while movedAt is unset fails MovedPathFindings.
+	let (movedMem, movedOK) = hygienePlanted("/repo/downstream/moved", "modules/work deadbeef cevr/work\n")
+	assert movedOK
+	let (movedCode, movedOut) = hygieneRun(movedMem, []string{"--root", "/repo"}, "/repo")
+	assert movedCode == 1
+	assert strings.Contains(movedOut, "downstream/moved holds paths, but hygieneMovedAt")
 	// std's bootstrap layers hold: core imports option, never collections.
 	let mut stdOK = true
 	let coreMem = hygieneFixture(&stdOK)
@@ -1487,5 +1510,44 @@ law VerifyHygieneMatchesRulesAndPassesRepo() {
 	let (rowCode, rowOut) = hygieneRunWithTracked(rowMem, "GLOSSARY.md\nREADME.md\ndocs/decisions.md\ndocs/spec/one.md\nnotes.txt\n", []string{"--root", "/repo"}, "/repo")
 	assert rowCode == 1
 	assert strings.Contains(rowOut, "is not covered by a row of compiler/hygiene/testdata/row-residue.txt")
-	cleanCode == 0 && cleanOut == "" && histCode == 1 && statusCode == 1 && wireCode == 1 && nb2Code == 1 && linkCode == 1 && docListCode == 1 && docWireCode == 1 && docBuildCode == 1 && noBuildCode == 1 && coreCode == 1 && runDirCode == 1 && stdCopyCode == 1 && ratchetCode == 1 && ptrMapCode == 1
+	// An unallowed issue link fails the issue-reference rule.
+	let (issueMem, issueOK) = hygienePlanted("/repo/README.md", "# Repo\n\nCGO_ENABLED=0 go build ./cmd/ergo\n\nSee "+"cevr/"+"ergo#1 for it.\n")
+	assert issueOK
+	let (issueCode, issueOut) = hygieneRun(issueMem, []string{"--root", "/repo"}, "/repo")
+	assert issueCode == 1
+	assert strings.Contains(issueOut, "README.md:5 links an issue; name what it stood for in words")
+	// An uncovered comma capability row fails the row-residue rule.
+	let (rowCommaMem, rowCommaOK) = hygienePlanted("/repo/README.md", "# Repo\n\nCGO_ENABLED=0 go build ./cmd/ergo\n\nIt "+"needs"+" A, B here.\n")
+	assert rowCommaOK
+	let (rowCommaCode, rowCommaOut) = hygieneRun(rowCommaMem, []string{"--root", "/repo"}, "/repo")
+	assert rowCommaCode == 1
+	assert strings.Contains(rowCommaOut, "is not covered by a row of compiler/hygiene/testdata/row-residue.txt")
+	// A dangling spec citation in tracked Ergo source fails.
+	let (citeMem, citeOK) = hygienePlanted("/repo/pkg/cite.ergo", "// (one.md, Missing 1)\n")
+	assert citeOK
+	let (citeCode, citeOut) = hygieneRunWithTracked(citeMem, "GLOSSARY.md\nREADME.md\ndocs/decisions.md\ndocs/spec/one.md\npkg/cite.ergo\n", []string{"--root", "/repo"}, "/repo")
+	assert citeCode == 1
+	assert strings.Contains(citeOut, "pkg/cite.ergo: \"one.md, Missing 1\" names no item of docs/spec: cite the item that states the rule")
+	// A numbered spec item cited by no source fails.
+	let (uncitedMem, uncitedOK) = hygienePlanted("/repo/docs/spec/one.md", "# One\n\n## Rules\n\n1. An item nothing cites.\n")
+	assert uncitedOK
+	let (uncitedCode, uncitedOut) = hygieneRun(uncitedMem, []string{"--root", "/repo"}, "/repo")
+	assert uncitedCode == 1
+	assert strings.Contains(uncitedOut, "docs/spec/one.md: item 1 under \"one / rules\" is cited by no source")
+	// A status entry whose *_test.go witness exists passes; a missing witness fails.
+	let mut stPresentOK = true
+	let stPresentMem = hygieneFixture(&stPresentOK)
+	hygienePut(stPresentMem, "/repo/docs/spec/status.json", "{\"paragraphs\":[],\"constructs\":[{\"construct\":\"C\",\"status\":\"implemented\",\"cell\":\"Implemented\",\"section\":\"One\",\"witnesses\":[\"pkg:TestPresent\"]}]}\n", &stPresentOK)
+	hygienePut(stPresentMem, "/repo/pkg/a_test.go", "package pkg\nfunc TestPresent(t *testing.T) {}\n", &stPresentOK)
+	hygienePut(stPresentMem, "/repo/compiler/hygiene/testdata/go-left.txt", "pkg/ go-test U1 -- a reason\n", &stPresentOK)
+	assert stPresentOK
+	let (stPresentCode, stPresentOut) = hygieneRunWithTracked(stPresentMem, "GLOSSARY.md\nREADME.md\ndocs/decisions.md\ndocs/spec/one.md\npkg/a_test.go\n", []string{"--root", "/repo"}, "/repo")
+	assert stPresentOut == ""
+	assert stPresentCode == 0
+	let (stMissingMem, stMissingOK) = hygienePlanted("/repo/docs/spec/status.json", "{\"paragraphs\":[],\"constructs\":[{\"construct\":\"C\",\"status\":\"implemented\",\"cell\":\"Implemented\",\"section\":\"One\",\"witnesses\":[\"pkg:TestMissing\"]}]}\n")
+	assert stMissingOK
+	let (stMissingCode, stMissingOut) = hygieneRun(stMissingMem, []string{"--root", "/repo"}, "/repo")
+	assert stMissingCode == 1
+	assert strings.Contains(stMissingOut, "status.json construct \"C\": witness \"pkg:TestMissing\" is no test (want dir:TestName)")
+	cleanCode == 0 && cleanOut == "" && histCode == 1 && statusCode == 1 && wireCode == 1 && nb2Code == 1 && linkCode == 1 && docListCode == 1 && docWireCode == 1 && docBuildCode == 1 && noBuildCode == 1 && coreCode == 1 && runDirCode == 1 && stdCopyCode == 1 && ratchetCode == 1 && ptrMapCode == 1 && dodCode == 1 && movedCode == 1 && issueCode == 1 && rowCommaCode == 1 && citeCode == 1 && uncitedCode == 1 && stPresentCode == 0 && stMissingCode == 1
 }

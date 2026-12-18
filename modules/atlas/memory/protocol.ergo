@@ -22,6 +22,13 @@ type CmdCreateThread {
 	EdgeLabel string,
 }
 
+// CmdCreateThreadWithEnvironment initializes a new Thread with explicit environment data (None copies the parent's data) and its start event.
+type CmdCreateThreadWithEnvironment {
+	Spec        thread.ThreadSpec,
+	Environment option.Option[thread.Environment],
+	EdgeLabel   string,
+}
+
 // CmdAddBranchEdge records an explicit directed BranchEdge between two existing threads.
 type CmdAddBranchEdge {
 	Branch BranchEdge,
@@ -296,7 +303,7 @@ type CmdSupersedeFact {
 }
 
 // Command is the closed union of store commands validated by Decide and executed atomically.
-type Command = CmdCreateThread | CmdAddBranchEdge | CmdSwitchDriver | CmdEnqueuePrompt | CmdDequeuePrompt | CmdStartTurn | CmdStepTurn | CmdArchiveThread | CmdInitSubagentTree | CmdSpawnSubagent | CmdSubagentControlHandle | CmdSubagentSettleHandle | CmdSubagentHandBack | CmdOpenHandle | CmdMarkHandleHanded | CmdSettleHandle | CmdRetireOwnerCalls | CmdRecordWake | CmdMarkWakeDelivered | CmdOpenPoolHold | CmdTransitionHold | CmdAskUserAsync | CmdAnswerAsyncQuestion | CmdWithdrawAsyncQuestion | CmdUpsertPoolAccount | CmdAdjustPoolInflight | CmdClaimResetDispatch | CmdSetOwnerPush | CmdStepLimitRecovery | CmdSaveKernelSnapshot | CmdRecordKernelCut | CmdAcquireLease | CmdStepLeaseCutover | CmdApplyBootReconcile | CmdRecordRefusal | CmdRecordMeter | CmdEndRun | CmdRemoveRun | CmdRunRemoved | CmdHoldDown | CmdReleaseHold | CmdRecordUnitStep | CmdRecordPlanStep | CmdTakeLandLease | CmdReleaseLandLease | CmdRecordExperiment | CmdTakeMeasureSlot | CmdGiveMeasureSlot | CmdCommitTurn | CmdHandOffSession | CmdAddressThread | CmdRecordFact | CmdSupersedeFact
+type Command = CmdCreateThread | CmdCreateThreadWithEnvironment | CmdAddBranchEdge | CmdSwitchDriver | CmdEnqueuePrompt | CmdDequeuePrompt | CmdStartTurn | CmdStepTurn | CmdArchiveThread | CmdInitSubagentTree | CmdSpawnSubagent | CmdSubagentControlHandle | CmdSubagentSettleHandle | CmdSubagentHandBack | CmdOpenHandle | CmdMarkHandleHanded | CmdSettleHandle | CmdRetireOwnerCalls | CmdRecordWake | CmdMarkWakeDelivered | CmdOpenPoolHold | CmdTransitionHold | CmdAskUserAsync | CmdAnswerAsyncQuestion | CmdWithdrawAsyncQuestion | CmdUpsertPoolAccount | CmdAdjustPoolInflight | CmdClaimResetDispatch | CmdSetOwnerPush | CmdStepLimitRecovery | CmdSaveKernelSnapshot | CmdRecordKernelCut | CmdAcquireLease | CmdStepLeaseCutover | CmdApplyBootReconcile | CmdRecordRefusal | CmdRecordMeter | CmdEndRun | CmdRemoveRun | CmdRunRemoved | CmdHoldDown | CmdReleaseHold | CmdRecordUnitStep | CmdRecordPlanStep | CmdTakeLandLease | CmdReleaseLandLease | CmdRecordExperiment | CmdTakeMeasureSlot | CmdGiveMeasureSlot | CmdCommitTurn | CmdHandOffSession | CmdAddressThread | CmdRecordFact | CmdSupersedeFact
 
 // Envelope wraps one Command with its idempotent CommandID, actor, timestamp, and optional lease fence.
 type Envelope {

@@ -625,6 +625,30 @@
       "killers": [
         "examples/landqueue/cmd/landqueue:law:IntakeCommandTakesHeadsAndRunsNoBatchOrLanding"
       ]
+    },
+    {
+      "name": "lq-merge-regenerated-left-pass",
+      "origin": "LANDQUEUE-INTAKE-REGENERATES-DERIVED-FILES-IN-THE-MERGE",
+      "file": "examples/landqueue/memory/memory.ergo",
+      "decl": "MergeCandidate",
+      "from": "\tif left.Len() > 0 {",
+      "to": "\tif left.Len() > 1 {",
+      "rule": "A tracked file left unstaged after the generator commands refuses the head naming the file (MergeStagesWhatTheGeneratorsRewriteOrRefusesTheHeadByName).",
+      "killers": [
+        "examples/landqueue/memory:law:MergeStagesWhatTheGeneratorsRewriteOrRefusesTheHeadByName"
+      ]
+    },
+    {
+      "name": "lq-git-regen-left-pass",
+      "origin": "LANDQUEUE-INTAKE-REGENERATES-DERIVED-FILES-IN-THE-MERGE",
+      "file": "examples/landqueue/git/git.ergo",
+      "decl": "regenerate",
+      "from": "\tif left.Len() > 0 {",
+      "to": "\tif left.Len() > 1 {",
+      "rule": "A tracked file left unstaged after the generator commands refuses the candidate naming the file (MergeCandidateRegeneratesDerivedOrRefusesUnstagedByName).",
+      "killers": [
+        "examples/landqueue/git:MergeCandidateRegeneratesDerivedOrRefusesUnstagedByName"
+      ]
     }
   ]
 }

@@ -1070,7 +1070,6 @@ types	types / interface assignability	4
 types	types / interface assignability	5
 types	types / interface assignability	7
 types	types / interface assignability	9
-types	types / laws	3
 types	types / laws	4
 types	types / laws	5
 types	types / laws	6

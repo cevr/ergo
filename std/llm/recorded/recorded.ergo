@@ -326,6 +326,27 @@ law ReplayIsTheRecording(replies []memory.Reply, drawn []int, recordBy []bool, r
 	true
 }
 
+// RecordedStreamsKeepDeltas: Record keeps every delta the inner model
+// streamed even when asked by Generate, and Replay streams those deltas
+// back.
+law RecordedStreamsKeepDeltas(texts []string, byGenerate bool) {
+	let mut ds = []llm.Delta{}
+	for t in texts {
+		ds = ds.Append(llm.Text{Text: t})
+	}
+	let reply = memory.Says{Deltas: ds, Stop: llm.Ended, Usage: llm.Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}}
+	let rec = NewRecord(memory.NewSequence([]memory.Reply{reply}))
+	let alone = memory.NewSequence([]memory.Reply{reply})
+	let r = request(0)
+	let want = asked(alone, r, true)
+	let recorded = asked(rec, r, !byGenerate)
+	let replay = NewReplay(Exchanges(rec))
+	let replayed = asked(replay, r, true)
+	sometimes ds.Len() > 0 && byGenerate
+	sometimes ds.Len() > 0 && !byGenerate
+	recorded == shown(want, !byGenerate) && replayed == want
+}
+
 // flag is fs[i], or false past its end.
 func flag(fs []bool, i int) bool { i < fs.Len() && fs[i] }
 

@@ -12,6 +12,102 @@
       "killers": [
         "std/llm/recorded:law:ReplayIsTheRecording"
       ]
+    },
+    {
+      "name": "llm-replay-drops-deltas",
+      "origin": "wf10 LLM L3",
+      "file": "std/llm/recorded/recorded.ergo",
+      "decl": "replayStream",
+      "from": "\tcase option.Some[Exchange] as x:\n\t\tfor d in x.Value.Deltas {\n\t\t\ttry put(d)\n\t\t}",
+      "to": "\tcase option.Some[Exchange] as x:\n\t\tfor d in x.Value.Deltas {\n\t\t\tif len(x.Value.Deltas) < 0 {\n\t\t\t\ttry put(d)\n\t\t\t}\n\t\t}",
+      "rule": "A replayed Stream gives put the deltas the recorded ask streamed.",
+      "killers": [
+        "std/llm/recorded:law:RecordedStreamsKeepDeltas"
+      ]
+    },
+    {
+      "name": "llm-replay-by-position",
+      "origin": "wf10 LLM L3",
+      "file": "std/llm/recorded/recorded.ergo",
+      "decl": "next",
+      "from": "\t\tif x.Digest == digest {\n\t\t\tif seen == k {",
+      "to": "\t\tif x.Digest == x.Digest {\n\t\t\tif seen == k {",
+      "rule": "Replay matches an ask to its exchange by the request's digest, not by the ask's position.",
+      "killers": [
+        "std/llm/recorded:law:ReplayIsTheRecording"
+      ]
+    },
+    {
+      "name": "llm-record-generate-no-deltas",
+      "origin": "wf10 LLM L3",
+      "file": "std/llm/recorded/recorded.ergo",
+      "decl": "recordStream",
+      "from": "\tlet t = ask(func(d llm.Delta) fails E {\n\t\tds = ds.Append(d)",
+      "to": "\tlet t = ask(func(d llm.Delta) fails E {\n\t\tif len(ds) < 0 {\n\t\t\tds = ds.Append(d)\n\t\t}",
+      "rule": "Record keeps the deltas of an ask by Generate, so its replay by Stream streams.",
+      "killers": [
+        "std/llm/recorded:law:RecordedStreamsKeepDeltas"
+      ]
+    },
+    {
+      "name": "llm-record-drops-failures",
+      "origin": "wf10 LLM L3",
+      "file": "std/llm/recorded/recorded.ergo",
+      "decl": "recordStream",
+      "from": "\t\tkeep(m, Exchange{Digest: Digest(r), Deltas: ds, End: Failed{Failure: failure}})\n",
+      "to": "",
+      "rule": "Record keeps an ask that failed, with its failure.",
+      "killers": [
+        "std/llm/recorded:law:ReplayIsTheRecording"
+      ]
+    },
+    {
+      "name": "llm-replay-unknown-answers",
+      "origin": "wf10 LLM L3",
+      "file": "std/llm/recorded/recorded.ergo",
+      "decl": "next",
+      "from": "\t\t\tseen = seen + 1\n\t\t}\n\t}\n\toption.None\n",
+      "to": "\t\t\tseen = seen + 1\n\t\t}\n\t}\n\tif len(p.Exchanges) > 0 {\n\t\treturn Some[Exchange]{Value: p.Exchanges[0]}\n\t}\n\toption.None\n",
+      "rule": "An ask with no exchange left for its digest diverges; it is never answered from another exchange.",
+      "killers": [
+        "std/llm/recorded:law:UnknownRequestDiverges"
+      ]
+    },
+    {
+      "name": "llm-recording-holds-request",
+      "origin": "wf10 LLM L3",
+      "file": "std/llm/recorded/recorded.ergo",
+      "decl": "Digest",
+      "from": "func Digest(r llm.Request) string { hex.Encode(sha256.Sum(strings.Join(form(r), \"\"))) }",
+      "to": "func Digest(r llm.Request) string { strings.Join(form(r), \"\") + hex.Encode(sha256.Sum(\"\")) }",
+      "rule": "A recording names a request by its digest, never by its text.",
+      "killers": [
+        "std/llm/recorded:law:RecordingHoldsNoKey"
+      ]
+    },
+    {
+      "name": "llm-digest-drops-system",
+      "origin": "wf10 LLM L3",
+      "file": "std/llm/recorded/recorded.ergo",
+      "decl": "form",
+      "from": "\tlet mut out = []string{\"r\", piece(r.System), ",
+      "to": "\tlet mut out = []string{\"r\", ",
+      "rule": "The digest covers the whole request: two requests that differ only in System differ.",
+      "killers": [
+        "std/llm/recorded:law:DigestIsTheRequest"
+      ]
+    },
+    {
+      "name": "llm-read-skips-a-line",
+      "origin": "wf10 LLM L3",
+      "file": "std/llm/recorded/recorded.ergo",
+      "decl": "Read",
+      "from": "\t\tif line == \"\" {\n\t\t\tcontinue\n\t\t}\n\t\tlet x = json.Decode",
+      "to": "\t\tif line == \"\" || i > 0 {\n\t\t\tcontinue\n\t\t}\n\t\tlet x = json.Decode",
+      "rule": "Read gives back every line Write wrote.",
+      "killers": [
+        "std/llm/recorded:law:FileIsTheRecording"
+      ]
     }
   ]
 }

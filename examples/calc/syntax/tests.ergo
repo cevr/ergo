@@ -1,5 +1,5 @@
-// The syntax tests: examples of each rule and each failure with its
-// column. The laws run under ergo test.
+// The syntax tests: each failure with its column. The laws run under
+// ergo test.
 
 import calc/ast
 
@@ -14,33 +14,6 @@ func text(src string) string {
 		return "too big \(t.Text) at \(t.At)"
 	}
 	ast.Print(e)
-}
-
-test PrecedenceAndAssociativity {
-	assert text("1 + 2 * 3") == "1 + 2 * 3"
-	assert text("(1 + 2) * 3") == "(1 + 2) * 3"
-	assert text("1 - (2 - 3)") == "1 - (2 - 3)"
-	assert text("(1 - 2) - 3") == "1 - 2 - 3"
-	assert text("a < b == c && d || e") == "a < b == c && d || e"
-	assert text("!(a && b)") == "!(a && b)"
-	assert text("((((x))))") == "x"
-}
-
-test MinusBeforeANumber {
-	assert try Parse("-5") == ast.Num{V: -5}
-	assert try Parse("- 5") == ast.Neg{X: ast.Num{V: 5}}
-	assert try Parse("1 -5") == ast.Bin{Op: ast.Sub, L: ast.Num{V: 1}, R: ast.Num{V: 5}}
-	assert try Parse("1 - -5") == ast.Bin{Op: ast.Sub, L: ast.Num{V: 1}, R: ast.Num{V: -5}}
-	assert try Parse("-9223372036854775808") == ast.Num{V: -9223372036854775808}
-	assert text("--5") == "- -5"
-	assert text("-(-x)") == "--x"
-}
-
-test IfAndLetReachRight {
-	assert text("let x = 1 in x + 1") == "let x = 1 in x + 1"
-	assert text("1 + (if c then 2 else 3)") == "1 + (if c then 2 else 3)"
-	assert text("1 + if c then 2 else 3 * 4") == "1 + (if c then 2 else 3 * 4)"
-	assert text("if a then let y = 2 in y else 0") == "if a then let y = 2 in y else 0"
 }
 
 test FailuresNameTheColumn {

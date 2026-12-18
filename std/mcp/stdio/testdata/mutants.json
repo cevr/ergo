@@ -1,0 +1,17 @@
+{
+  "about": "Mutants of std mcp/stdio, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "mcp-stdio-messages-ignore-stop",
+      "origin": "wf10 MCP0 (LAW-UNFED: stdio's StopsWhenAsked fed in std)",
+      "file": "std/mcp/stdio/stdio.ergo",
+      "decl": "Messages",
+      "from": "func Messages(t Transport) core.Seq[string] { t.input.Lines() }\n",
+      "to": "func Messages(t Transport) core.Seq[string] {\n\tlet lines = t.input.Lines()\n\tcore.Seq[string](func(yield func(v string) bool) {\n\t\tfor m in lines {\n\t\t\tlet _ = yield(m)\n\t\t}\n\t})\n}\n",
+      "rule": "stdio's Messages stops when its consumer breaks: mcp.Transport.MessagesStops, under stdio's overText.",
+      "killers": [
+        "std/mcp/stdio:law:mcp.Transport.MessagesStops"
+      ]
+    }
+  ]
+}

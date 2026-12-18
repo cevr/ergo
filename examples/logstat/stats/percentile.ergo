@@ -34,6 +34,26 @@ law PercentileIsMonotone(xs []int, p int, q int) {
 	qs.Len() == 0 || qs[0].Value <= qs[1].Value
 }
 
+// PercentilesKeepTheirOrder: Percentiles answers each asked p in the
+// order asked, under the p as asked, with the value Percentile gives it
+// alone; an empty sample answers none.
+law PercentilesKeepTheirOrder(xs []int, ps []int) {
+	let sample = slices.Ascend(xs)
+	let qs = Percentiles(sample, ps)
+	if xs.Len() == 0 {
+		return qs.Len() == 0
+	}
+	if qs.Len() != ps.Len() {
+		return false
+	}
+	for i, p in ps {
+		if qs[i].P != p || Percentile(sample, p) != (option.Some{Value: qs[i].Value}) {
+			return false
+		}
+	}
+	true
+}
+
 // rank is the index of the nearest-rank percentile p of n sorted values:
 // ceil(p * n / 100) - 1, and 0 for p = 0.
 func rank(p int, n int) int {

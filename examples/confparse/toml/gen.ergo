@@ -62,3 +62,7 @@ func Sample(seed int) Doc {
 		Gen()
 	}
 }
+
+// SamplesArePrintable: Sample builds only documents Print writes and
+// Parse reads back, so PrintParses checks the round trip on every sample.
+law SamplesArePrintable(seed int) { Printable(Sample(seed)) }

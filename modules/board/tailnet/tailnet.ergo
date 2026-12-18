@@ -249,22 +249,32 @@ test TestAdmitsOnlyLoopback {
 	}
 }
 
-test TestParseLoginList {
-	let text = "# owner only\n\nowner@example.com google:owner owner owner@example.com admin The Owner\n"
-	let logins = Parse(text) catch {
+// TestParseLoginList: a line "LOGIN PRINCIPAL HANDLE EMAIL ROLE [NAME...]"
+// with ROLE admin or member, among comments and blank lines, reads as one
+// active person of that role, named by its NAME words joined by one space,
+// or by its handle when it has none; a list with no entry, a line short of
+// a field, or a role other than admin or member is Malformed.
+law TestParseLoginList(admin bool, name []string, short int) {
+	let role = if admin { "admin" } else { "member" }
+	let words = strings.Join(strings.Fields(strings.Join(name, " ")), " ")
+	let logins = Parse("# owner only\n\nowner@example.com google:owner owner owner@example.com \(role) \(words)\n") catch {
 	case Malformed:
-		assert false
-		[]Login{}
+		return false
 	}
-	assert logins.Len() == 1
-	assert logins[0].Principal.Role == board.Admin && logins[0].Principal.Name == "The Owner"
-	let mut bad = 0
-	for t in []string{"", "# none\n", "owner@example.com google:owner owner\n", "a b c d root\n"} {
+	let wantRole = if admin { board.Admin } else { board.Member }
+	let wantName = if words == "" { "owner" } else { words }
+	let p = board.Principal{ID: "google:owner", Kind: board.Person, Handle: "owner", Email: "owner@example.com", Name: wantName, Role: wantRole, State: board.Active}
+	if logins != []Login{Login{Login: "owner@example.com", Principal: p}} {
+		return false
+	}
+	let fields = []string{"owner@example.com", "google:owner", "owner", "owner@example.com", role}
+	let k = ((short % 5) + 5) % 5
+	for t in []string{"", "# none\n", strings.Join(fields[:k], " ") + "\n", "a b c d \(role)x\n"} {
 		let _ = Parse(t) catch {
 		case Malformed:
-			bad = bad + 1
-			[]Login{}
+			continue
 		}
+		return false
 	}
-	assert bad == 4
+	true
 }

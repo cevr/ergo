@@ -7,6 +7,7 @@ import compiler/check/types
 import compiler/cmd/ergo/stdroot
 import compiler/driver
 import compiler/mutants
+import compiler/proclimit
 import compiler/report
 import compiler/syntax
 import compiler/testexec
@@ -40,6 +41,130 @@ type MutantsOptions {
 	StdDir       string,
 	Help         bool,
 	HelpAll      bool,
+	Bound        MutantBound,
+}
+
+// MutantBound is the bound every killer run carries, as scripts/mutants'
+// -memory bounds each child: Memory is the run's RLIMIT_DATA in bytes (0
+// for none), which the kernel enforces on ergo test and every program it
+// starts, and DeadlineSecs the seconds timeout(1) gives the run before it
+// stops it (SIGTERM, then SIGKILL ten seconds later). A run that ends by a
+// signal, at the memory bound or at the deadline judges nothing.
+type MutantBound {
+	Memory       uint64,
+	DeadlineSecs int,
+}
+
+// DefaultMutantBound is the bound of a run that sets neither --memory nor
+// --deadline: 8 GiB, scripts/mutants' -memory default, and 30 minutes.
+func DefaultMutantBound() MutantBound {
+	MutantBound{Memory: uint64(8) * uint64(1073741824), DeadlineSecs: 1800}
+}
+
+// Wrap is c run under b: /bin/sh sets RLIMIT_DATA (ulimit -d, in KiB) and
+// execs timeout(1) with b's deadline over c's program and arguments, in
+// c's folder and environment.
+func Wrap(b MutantBound, c exec.Command) exec.Command {
+	let data = if b.Memory == uint64(0) { "unlimited" } else { strconv.Itoa(int((b.Memory + uint64(1023)) / uint64(1024))) }
+	let script = "ulimit -d " + data + " && exec timeout -k 10 " + strconv.Itoa(b.DeadlineSecs) + " \"$0\" \"$@\""
+	exec.Command{..c, Name: "/bin/sh", Args: []string{"-c", script, c.Name}.Concat(c.Args)}
+}
+
+// wrapMutantCommand wraps c in bound when bound sets a memory limit or a
+// deadline, and leaves c as it is for the unbounded zero bound.
+func wrapMutantCommand(bound MutantBound, c exec.Command) exec.Command {
+	if bound.Memory == uint64(0) && bound.DeadlineSecs == 0 {
+		c
+	} else {
+		Wrap(bound, c)
+	}
+}
+
+// mutantUnjudgedWhy is why a killer run that ended with status judges
+// nothing, or "" when it judged: 0 (it passed) and 1 (a test or law
+// failed) are ergo test's verdicts; 2 is its refusal (a usage error, a
+// failed check, the Go runtime out of memory under the bound), 124 the
+// deadline, and any other status a signal.
+func mutantUnjudgedWhy(b MutantBound, status int, stderr string) string {
+	if status == 124 {
+		return "stopped at its deadline of " + strconv.Itoa(b.DeadlineSecs) + "s"
+	}
+	if status == 2 {
+		return "refused: " + mutantRefusalReason(stderr)
+	}
+	"ended with status " + strconv.Itoa(status) + " (a signal, the memory bound of " + proclimit.Format(b.Memory) + " or the deadline's kill): " + mutantRefusalReason(stderr)
+}
+
+// mutantSplitBoundFlags takes --memory SIZE and --deadline DURATION
+// (either also as --flag=VALUE) out of args, over the default bound.
+func mutantSplitBoundFlags(args []string) ([]string, MutantBound) fails FlagError {
+	let mut rest = []string{}
+	let mut bound = DefaultMutantBound()
+	let mut i = 0
+	for i < args.Len() {
+		let a = args[i]
+		let mut name = ""
+		let mut val = ""
+		let mut has = false
+		for f in []string{"--memory", "--deadline"} {
+			if a == f {
+				if i+1 >= args.Len() {
+					return FlagError{Code: 2, Message: "ergo mutants: " + f + " needs a value"}
+				}
+				name = f
+				val = args[i+1]
+				has = true
+				i = i + 1
+			} else if strings.HasPrefix(a, f+"=") {
+				name = f
+				val = strings.TrimPrefix(a, f+"=")
+				has = true
+			}
+		}
+		i = i + 1
+		if !has {
+			rest = rest.Append(a)
+			continue
+		}
+		if name == "--memory" {
+			let m = proclimit.ParseSize(val) catch {
+			case proclimit.SizeError as se:
+				return FlagError{Code: 2, Message: "ergo mutants: --memory " + strconv.Quote(val) + ": " + se.Message}
+			}
+			bound = MutantBound{..bound, Memory: m}
+		} else {
+			let secs = mutantDeadlineSecs(val)
+			if secs <= 0 {
+				return FlagError{Code: 2, Message: "ergo mutants: --deadline " + strconv.Quote(val) + ": not a duration: use a positive count of s, m or h"}
+			}
+			bound = MutantBound{..bound, DeadlineSecs: secs}
+		}
+	}
+	(rest, bound)
+}
+
+// mutantDeadlineSecs is the seconds of a duration such as 90s, 30m or 1h
+// (a bare count is seconds), or -1 when text is not one.
+func mutantDeadlineSecs(text string) int {
+	let mut num = text
+	let mut unit = 1
+	if strings.HasSuffix(text, "h") {
+		num = strings.TrimSuffix(text, "h")
+		unit = 3600
+	} else if strings.HasSuffix(text, "m") {
+		num = strings.TrimSuffix(text, "m")
+		unit = 60
+	} else if strings.HasSuffix(text, "s") {
+		num = strings.TrimSuffix(text, "s")
+	}
+	let n = strconv.Atoi(num) catch {
+	case strconv.Malformed | strconv.OutOfRange:
+		return -1
+	}
+	if n <= 0 || n > 1000000 {
+		return -1
+	}
+	n * unit
 }
 
 type mutantsFail {
@@ -69,7 +194,8 @@ type loadedMutantPackage {
 
 // ParseMutantsOptions parses flags and validates filter regexes for ergo mutants.
 func ParseMutantsOptions(args []string) MutantsOptions fails FlagError {
-	let u = try ParseUnifiedOptions("mutants", args)
+	let (rest, bound) = try mutantSplitBoundFlags(args)
+	let u = try ParseUnifiedOptions("mutants", rest)
 	if u.Filter != "" {
 		let _ = testplan.CompileRegex("-k", u.Filter) catch {
 		case testplan.PatternError as pe:
@@ -99,6 +225,7 @@ func ParseMutantsOptions(args []string) MutantsOptions fails FlagError {
 		StdDir:       u.StdDir,
 		Help:         u.Help,
 		HelpAll:      u.HelpAll,
+		Bound:        bound,
 	}
 }
 
@@ -128,6 +255,180 @@ func MutantScratchModuleDir(workDir string, moduleDirRel string) string {
 func MutantExecCommand(exe string, scratchModuleDir string, pkgArg string, filterPat string) exec.Command {
 	let program = if exe == "" { "ergo" } else { exe }
 	exec.New(program, []string{"test", "--fresh", "-k", filterPat, pkgArg}).WithDir(scratchModuleDir)
+}
+
+let mutantKillerErgoTest = uint8(1)
+let mutantKillerErgoLaw = uint8(2)
+let mutantKillerExamplesProgram = uint8(3)
+let mutantKillerExamplesCase = uint8(4)
+let mutantKillerOther = uint8(5)
+
+type mutantKillerParse {
+	Raw     string,
+	Form    uint8,
+	Pkg     string,
+	Name    string,
+	Program string,
+	Case    string,
+}
+
+func mutantKillerComponentOK(s string) bool {
+	if s == "" {
+		return false
+	}
+	strings.IndexByte(s, '/') < 0 && strings.IndexByte(s, '\\') < 0 && strings.IndexByte(s, ':') < 0
+}
+
+func mutantKillerPackageIsErgo(workDir string, pkg string) bool needs fs.Files {
+	let mut rel = pkg
+	if rel == "." {
+		rel = ""
+	}
+	if strings.HasPrefix(rel, "./") {
+		rel = rel[2:rel.Len()]
+	}
+	if strings.HasPrefix(rel, "/") || rel == ".." || strings.HasPrefix(rel, "../") || strings.Contains(rel, "/../") {
+		return false
+	}
+	let dir = if rel == "" { workDir } else { filepath.Join([]string{workDir, rel}) }
+	let names = fs.Files.ReadDir(dir) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	for name in names {
+		if strings.HasSuffix(name, ".ergo") {
+			return true
+		}
+	}
+	false
+}
+
+// mutantParseKiller classifies a ledger killer: an Ergo test or law of an
+// Ergo package, an examples program or one of its recorded cases, or
+// another runner's killer (a Go test, make target, module leg, ...), which
+// this Ergo runner leaves unjudged instead of passing it silently. The
+// killer names its package by repository path; workDir is the root of the
+// module moduleDirRel (below the repository root) the killer runs from, so
+// the package is looked for where that run finds it, whether the tool was
+// started in the module or at the repository root. A killer outside the
+// module keeps its test or law form; the runner refuses it as outside.
+func mutantParseKiller(workDir string, moduleDirRel string, killer string) mutantKillerParse needs fs.Files {
+	let other = mutantKillerParse{Raw: killer, Form: mutantKillerOther, Pkg: "", Name: "", Program: "", Case: ""}
+	if strings.HasPrefix(killer, "examples/") {
+		let rest = killer[9:killer.Len()]
+		match strings.Cut(rest, ":case:") {
+		case option.Some[strings.Halves] as cut:
+			if mutantKillerComponentOK(cut.Value.Before) && mutantKillerComponentOK(cut.Value.After) {
+				return mutantKillerParse{Raw: killer, Form: mutantKillerExamplesCase, Pkg: "", Name: "", Program: cut.Value.Before, Case: cut.Value.After}
+			}
+		case option.None:
+		}
+	}
+	if strings.HasPrefix(killer, "examples:") {
+		let rest = killer[9:killer.Len()]
+		match strings.Cut(rest, ":case:") {
+		case option.Some[strings.Halves] as cut:
+			if mutantKillerComponentOK(cut.Value.Before) && mutantKillerComponentOK(cut.Value.After) {
+				return mutantKillerParse{Raw: killer, Form: mutantKillerExamplesCase, Pkg: "", Name: "", Program: cut.Value.Before, Case: cut.Value.After}
+			}
+		case option.None:
+			if mutantKillerComponentOK(rest) {
+				return mutantKillerParse{Raw: killer, Form: mutantKillerExamplesProgram, Pkg: "", Name: "", Program: rest, Case: ""}
+			}
+		}
+	}
+	let named = mutants.ParseKillerSpec(killer) catch {
+	case mutants.KillerFormatError:
+		return other
+	}
+	if named.Kind == mutants.OblKindMake {
+		return other
+	}
+	let form = if named.Kind == mutants.OblKindLaw { mutantKillerErgoLaw } else { mutantKillerErgoTest }
+	let ergoForm = mutantKillerParse{Raw: killer, Form: form, Pkg: named.Pkg, Name: named.Name, Program: "", Case: ""}
+	let (pkgArg, _, inModule) = mutants.ResolveKillerInModule(moduleDirRel, killer)
+	if !inModule {
+		return ergoForm
+	}
+	let parsed = mutants.NamedKillerTarget{Raw: killer, Pkg: pkgArg, Kind: named.Kind, Name: named.Name}
+	if !mutantKillerPackageIsErgo(workDir, parsed.Pkg) {
+		return other
+	}
+	ergoForm
+}
+
+// MutantKillerPackageIsFoundFromTheModuleRoot: a killer naming its package
+// by repository path (std/tasks:law:X) is an Ergo law killer when parsed
+// from inside its module (workDir ws/std, module std) and from the
+// repository root (workDir ws, the root module); a package directory with
+// no .ergo file and a killer of another runner stay another runner's.
+law MutantKillerPackageIsFoundFromTheModuleRoot(fromModule bool, pick uint8) {
+	let mem = fstest.NewMemory()
+	for d in []string{"/ws/std/tasks", "/ws/std/gotest"} {
+		mem.MkdirAll(d) catch {
+		case fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	for f in []string{"/ws/std/ergo.mod", "/ws/std/tasks/x.ergo", "/ws/std/gotest/x_test.go"} {
+		mem.WriteFile(f, "x") catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	let workDir = if fromModule { "/ws/std" } else { "/ws" }
+	let moduleDirRel = if fromModule { "std" } else { "" }
+	let p = pick % 3
+	let killer = if p == 0 { "std/tasks:law:RaceLaw" } else if p == 1 { "std/gotest:TestFoo" } else { "make:std/tasks:check" }
+	let got = with context { fs.Files: mem } {
+		mutantParseKiller(workDir, moduleDirRel, killer)
+	}
+	if p == 0 {
+		got.Form == mutantKillerErgoLaw && got.Pkg == "std/tasks" && got.Name == "RaceLaw"
+	} else {
+		got.Form == mutantKillerOther
+	}
+}
+
+func mutantFileExists(path string) bool needs fs.Files {
+	let st = fs.Files.Stat(path) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	!st.Dir && st.Name != ""
+}
+
+func mutantRunExamplesKiller(
+	workDir string,
+	scratchModuleDir string,
+	moduleDirRel string,
+	program string,
+	onlyCase string,
+	environ []string,
+	exe string,
+	bound MutantBound,
+) (int, string) needs exec.Runner | fs.Files | fs.Writes {
+	let programRel = "examples/" + program
+	let mut inside = programRel
+	if moduleDirRel == "" || moduleDirRel == "." {
+		inside = programRel
+	} else if moduleDirRel == programRel {
+		inside = ""
+	} else if strings.HasPrefix(programRel, moduleDirRel+"/") {
+		inside = programRel[moduleDirRel.Len()+1 : programRel.Len()]
+	}
+	let programDir = if inside == "" { scratchModuleDir } else { filepath.Join([]string{scratchModuleDir, inside}) }
+	let cmdMain = filepath.Join([]string{programDir, "cmd", program, "main.ergo"})
+	let target = if mutantFileExists(cmdMain) { "./cmd/" + program } else { "./main.ergo" }
+	let casesDir = filepath.Join([]string{workDir, "examples", program, "cases"})
+	let said = io.NewRecorder()
+	let code = with context {
+		io.Stdout: io.NewRecorder(),
+		io.Stderr: said,
+	} {
+		runVerifyCases([]string{"--cases", casesDir, target}, programDir, environ, exe, onlyCase, bound)
+	}
+	(code, said.Text())
 }
 
 // mutantsCheckTouchedChanges lists the production files changed from base
@@ -180,7 +481,7 @@ func RunMutantsExec(args []string, workDir string, environ []string, exe string)
 		return fe.Code
 	}
 	if opts.Help || opts.HelpAll {
-		io.Stdout.Print(WorkspaceSubHelp("mutants", "mutants [PATH...] [--list] [--derived] [--strict] [--json] [-k PATTERN] [--skip PATTERN] [--check-touched REV]", "Verify mutant ledgers and derived mutations against tests and laws."))
+		io.Stdout.Print(WorkspaceSubHelp("mutants", "mutants [PATH...] [--list] [--derived] [--strict] [--json] [-k PATTERN] [--skip PATTERN] [--check-touched REV] [--memory SIZE] [--deadline DURATION]", "Verify mutant ledgers and derived mutations against tests and laws."))
 		return 0
 	}
 	let effTargets = if opts.Paths.Len() == 0 {
@@ -312,7 +613,7 @@ func RunMutantsExec(args []string, workDir string, environ []string, exe string)
 		return 1
 	}
 
-	let evals = executeMutantPlan(plan, loadedPkgs, store.Root, workDir, environ, exe, namedOnly) catch {
+	let evals = executeMutantPlan(plan, loadedPkgs, store.Root, workDir, environ, exe, namedOnly, opts.Bound) catch {
 	case mutantsFail as mf:
 		emitMutantsError(opts.Json, mf.Message)
 		return mf.Code
@@ -322,6 +623,18 @@ func RunMutantsExec(args []string, workDir string, environ []string, exe string)
 		io.Stdout.Println(mutants.FormatReportJSON(summary))
 	} else {
 		io.Stdout.Print(mutants.FormatReportText(summary))
+	}
+	let mut unjudged = 0
+	for ev in evals {
+		for a in ev.Attempts {
+			if a.Why != "" {
+				io.Stderr.Eprintln("unjudged " + ev.Name + ": " + a.Killer + ": " + a.Why)
+				unjudged = unjudged + 1
+			}
+		}
+	}
+	if unjudged > 0 {
+		return 2
 	}
 	if summary.OK {
 		return 0
@@ -530,6 +843,122 @@ func mergeSharedOrFail(ledgerPath string, ledger mutants.LedgerData, shared []mu
 	}
 }
 
+// mutantRowIsErgo reports whether row names a .ergo file: the Ergo runner
+// judges it. Every other row (C, C++, shell, TypeScript) is the Go runner's
+// (go run ./scripts/mutants).
+func mutantRowIsErgo(row mutants.MutantRow) bool {
+	strings.HasSuffix(row.File, ".ergo")
+}
+
+// splitMutantRows keeps the ledger rows this runner judges (.ergo files)
+// and the rows left to the Go runner, in ledger order.
+func splitMutantRows(rows []mutants.MutantRow) ([]mutants.MutantRow, []mutants.MutantRow) {
+	let mut own = []mutants.MutantRow{}
+	let mut left = []mutants.MutantRow{}
+	for r in rows {
+		if mutantRowIsErgo(r) {
+			own = own.Append(r)
+		} else {
+			left = left.Append(r)
+		}
+	}
+	(own, left)
+}
+
+// skippedGoMutantEval is the skipped verdict of a ledger row whose file is
+// not .ergo: the Go runner judges it, so this runner counts it skipped with
+// a reason naming that runner, never invalid.
+func skippedGoMutantEval(row mutants.MutantRow) mutants.MutantEvaluation {
+	mutants.MutantEvaluation{
+		Name:          row.Name,
+		Origin:        "hand",
+		File:          row.File,
+		Decl:          row.Decl,
+		Op:            "hand",
+		Rule:          row.Rule,
+		Gap:           "",
+		NamedKillers:  row.Killers,
+		Cached:        false,
+		InvalidReason: "",
+		SkippedReason: "judged by the Go runner: go run ./scripts/mutants",
+		Attempts:      []mutants.AttemptOutcome{},
+	}
+}
+
+// MutantsNonErgoRowsAreSkippedForTheGoRunner: a ledger row whose file is
+// not .ergo (C, C++, shell, TypeScript) is the Go runner's: --list omits
+// it, --check-apply and --check-touched leave it out, and a run counts it
+// skipped with a reason naming the Go runner (a ledger of only such rows
+// exits 0 with that count). Mutant: mutants-cmd-non-ergo-row-counted-as-invalid.
+law MutantsNonErgoRowsAreSkippedForTheGoRunner(seed int) {
+	let exts = []string{".c", ".h", ".cpp", ".sh", ".ts"}
+	let ext = exts[((seed%5)+5)%5]
+	let goFile = "pkg/calc" + ext
+	let ergoRow = mutantsCheckTouchedRow("ergo-row", "pkg/calc.ergo", "Positive", "n > 0", "n >= 0", []string{"pkg:CheckPositive"})
+	let goRow = mutantsCheckTouchedRow("go-row", goFile, "F", "return 0", "return 1", []string{})
+	let mixedText = mutants.EncodeLedger(mutants.LedgerData{About: "mixed", Env: []string{}, Commands: []mutants.NamedCommand{}, Rows: []mutants.MutantRow{ergoRow, goRow}})
+	let goOnlyText = mutants.EncodeLedger(mutants.LedgerData{About: "go only", Env: []string{}, Commands: []mutants.NamedCommand{}, Rows: []mutants.MutantRow{goRow}})
+	let mem = sharedCmdFixture("", mixedText)
+	let recList = io.NewRecorder()
+	let codeList = with context {
+		exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
+		fs.Files:    mem,
+		fs.Writes:   mem,
+		io.Stdout:   recList,
+		io.Stderr:   recList,
+	} {
+		RunMutantsExec([]string{"--list", "--json", "./pkg"}, "/ws", []string{}, "")
+	}
+	let listText = recList.Text()
+	let listOk = codeList == 0 && strings.Contains(listText, "\"totalMutants\":1") && strings.Contains(listText, "\"id\":\"ergo-row\"") && !strings.Contains(listText, "\"id\":\"go-row\"")
+	mem.WriteFile("/ws/pkg/testdata/mutants.json", goOnlyText) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+	}
+	let recRun = io.NewRecorder()
+	let codeRun = with context {
+		exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
+		fs.Files:    mem,
+		fs.Writes:   mem,
+		io.Stdout:   recRun,
+		io.Stderr:   recRun,
+	} {
+		RunMutantsExec([]string{"--json", "./pkg"}, "/ws", []string{}, "")
+	}
+	let runText = recRun.Text()
+	let runOk = codeRun == 0 && strings.Contains(runText, "\"skipped\":1") && strings.Contains(runText, "\"invalid\":0") && strings.Contains(runText, "\"status\":\"skipped\"") && strings.Contains(runText, "judged by the Go runner")
+	mem.WriteFile("/ws/pkg/testdata/mutants.json", mixedText) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+	}
+	let recApply = io.NewRecorder()
+	let codeApply = with context {
+		exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
+		fs.Files:    mem,
+		fs.Writes:   mem,
+		io.Stdout:   recApply,
+		io.Stderr:   recApply,
+	} {
+		RunMutantsExec([]string{"--check-apply", "./pkg"}, "/ws", []string{}, "")
+	}
+	let applyText = recApply.Text()
+	let applyOk = codeApply == 0 && strings.Contains(applyText, "check-apply: 0 rows do not apply") && !strings.Contains(applyText, "go-row")
+	let gitCmd = exec.New("git", []string{"--no-optional-locks", "diff", "--name-only", "BASE", "HEAD"}).WithDir("/ws")
+	let mut gitResults = Map[string, exec.Result]{}
+	gitResults = gitResults.Put(exec.Key(gitCmd), exec.Result{Status: 0, Stdout: goFile + "\n", Stderr: ""})
+	let recTouched = io.NewRecorder()
+	let codeTouched = with context {
+		exec.Runner: exec.Script{Results: gitResults},
+		fs.Files:    mem,
+		fs.Writes:   mem,
+		io.Stdout:   recTouched,
+		io.Stderr:   recTouched,
+	} {
+		RunMutantsExec([]string{"--check-touched", "BASE", "--json", "./pkg"}, "/ws", []string{}, "")
+	}
+	let touchedText = recTouched.Text()
+	let touchedOk = codeTouched == 0 && strings.Contains(touchedText, "no row touched since BASE") && !strings.Contains(touchedText, "go-row")
+	listOk && runOk && applyOk && touchedOk
+}
+
 func prepareMutantInputs(
 	store driver.PkgStore,
 	obStore testexec.ObligationStore,
@@ -620,13 +1049,15 @@ func prepareMutantInputs(
 		} else {
 			[]mutants.DerivedMutant{}
 		}
+		let (ergoRows, _) = splitMutantRows(ledger.Rows)
+		let scheduledLedger = mutants.LedgerData{About: ledger.About, Env: ledger.Env, Commands: ledger.Commands, Rows: ergoRows}
 		let treeHash = report.Revision(strings.Join(revParts, "\n"))
 		pkgInputs = pkgInputs.Append(mutants.PackageInput{
 			Pkg:            pkgRel,
 			SourceTreeHash: treeHash,
 			RunnerDigest:   "ergo-selfhost",
 			HasLedger:      hasLedger,
-			Ledger:         ledger,
+			Ledger:         scheduledLedger,
 			Derived:        derived,
 		})
 		loadedPkgs = loadedPkgs.Append(loadedMutantPackage{
@@ -757,6 +1188,9 @@ func mutantCheckApply(root string, workDir string, pkgs []loadedMutantPackage, f
 	for lp in pkgs {
 		let ledgerRel = mutantsFileRel(root, workDir, filepath.Join([]string{lp.PkgDir, "testdata", "mutants.json"}))
 		for r in lp.Ledger.Rows {
+			if !mutantRowIsErgo(r) {
+				continue
+			}
 			let hay = lp.PkgRel + ":" + r.Name + " " + r.File + " " + r.Decl + " " + r.Rule
 			if useFilter && !testplan.MatchRegex(filterProg, hay) {
 				continue
@@ -860,8 +1294,8 @@ func executeMutantPlan(
 	environ []string,
 	exe string,
 	namedOnly bool,
+	bound MutantBound,
 ) []mutants.MutantEvaluation fails mutantsFail needs exec.Runner | fs.Files | fs.Writes {
-	let _ = environ
 	let mut pkgByRel = Map[string, int]{}
 	for i, lp in loadedPkgs {
 		pkgByRel = pkgByRel.Put(lp.PkgRel, i)
@@ -926,8 +1360,11 @@ func executeMutantPlan(
 						lp,
 						scratchModuleDir,
 						moduleDirRel,
+						workDir,
+						environ,
 						exe,
 						namedOnly,
+						bound,
 					) catch {
 					case mutantsFail as mf:
 						for sd in stagedDirs {
@@ -953,8 +1390,11 @@ func executeMutantPlan(
 						lp,
 						scratchModuleDir,
 						moduleDirRel,
+						workDir,
+						environ,
 						exe,
 						namedOnly,
+						bound,
 					) catch {
 					case mutantsFail as mf:
 						for sd in stagedDirs {
@@ -976,6 +1416,15 @@ func executeMutantPlan(
 	for sd in stagedDirs {
 		cleanupMutantScratch(sd)
 	}
+	if !namedOnly {
+		for lp in loadedPkgs {
+			for r in lp.Ledger.Rows {
+				if !mutantRowIsErgo(r) {
+					evals = evals.Append(skippedGoMutantEval(r))
+				}
+			}
+		}
+	}
 	evals
 }
 
@@ -991,8 +1440,11 @@ func evaluateOneMutation(
 	lp loadedMutantPackage,
 	scratchModuleDir string,
 	moduleDirRel string,
+	workDir string,
+	environ []string,
 	exe string,
 	namedOnly bool,
+	bound MutantBound,
 ) mutants.MutantEvaluation fails mutantsFail needs exec.Runner | fs.Files | fs.Writes {
 	let killersToRun = if namedOnly {
 		item.Killers
@@ -1097,6 +1549,48 @@ func evaluateOneMutation(
 
 	let mut attempts = []mutants.AttemptOutcome{}
 	for killer in killersToRun {
+		let killerSpec = mutantParseKiller(scratchModuleDir, moduleDirRel, killer)
+		if killerSpec.Form == mutantKillerOther {
+			restoreMutantScratchFile(scratchFile, origSrc)
+			return mutants.MutantEvaluation{
+				Name:          item.ID,
+				Origin:        origin,
+				File:          relFile,
+				Decl:          decl,
+				Op:            item.Op,
+				Rule:          item.Rule,
+				Gap:           gap,
+				NamedKillers:  item.Killers,
+				Cached:        false,
+				InvalidReason: "",
+				SkippedReason: "unjudged: not an Ergo killer: " + killer,
+				Attempts:      attempts,
+			}
+		}
+		if killerSpec.Form == mutantKillerExamplesProgram || killerSpec.Form == mutantKillerExamplesCase {
+			let onlyCase = if killerSpec.Form == mutantKillerExamplesCase { killerSpec.Case } else { "" }
+			let (runCode, said) = mutantRunExamplesKiller(workDir, scratchModuleDir, moduleDirRel, killerSpec.Program, onlyCase, environ, exe, bound)
+			if runCode != 0 && runCode != 1 {
+				attempts = attempts.Append(mutants.AttemptOutcome{
+					Killer:     killer,
+					Failed:     false,
+					TimedOut:   true,
+					Skipped:    false,
+					DurationMs: int64(0),
+					Why:        mutantUnjudgedWhy(bound, runCode, said),
+				})
+				continue
+			}
+			attempts = attempts.Append(mutants.AttemptOutcome{
+				Killer:     killer,
+				Failed:     runCode == 1,
+				TimedOut:   false,
+				Skipped:    false,
+				DurationMs: int64(0),
+				Why:        "",
+			})
+			continue
+		}
 		let (pkgArg, filterPat, inModule) = mutants.ResolveKillerInModule(moduleDirRel, killer)
 		if !inModule {
 			restoreMutantScratchFile(scratchFile, origSrc)
@@ -1115,7 +1609,7 @@ func evaluateOneMutation(
 				Attempts:      attempts,
 			}
 		}
-		let cmd = MutantExecCommand(exe, scratchModuleDir, pkgArg, filterPat)
+		let cmd = bound.Wrap(MutantExecCommand(exe, scratchModuleDir, pkgArg, filterPat))
 		let runRes = exec.Runner.Run(cmd) catch {
 		case exec.NotFound:
 			restoreMutantScratchFile(scratchFile, origSrc)
@@ -1127,13 +1621,17 @@ func evaluateOneMutation(
 			restoreMutantScratchFile(scratchFile, origSrc)
 			return mutantsFail{Code: 2, Message: ff.Name + ": " + ff.Reason}
 		}
-		let killed = if runRes.Status == 0 {
-			false
-		} else if runRes.Status == 1 {
-			true
-		} else {
-			restoreMutantScratchFile(scratchFile, origSrc)
-			return mutantsFail{Code: 2, Message: "killer run did not judge " + killer + ": " + mutantRefusalReason(runRes.Stderr)}
+		let killed = runRes.Status == 1
+		if !killed && runRes.Status != 0 {
+			attempts = attempts.Append(mutants.AttemptOutcome{
+				Killer:     killer,
+				Failed:     false,
+				TimedOut:   true,
+				Skipped:    false,
+				DurationMs: int64(0),
+				Why:        bound.mutantUnjudgedWhy(runRes.Status, runRes.Stderr),
+			})
+			continue
 		}
 		attempts = attempts.Append(mutants.AttemptOutcome{
 			Killer:     killer,
@@ -1141,6 +1639,7 @@ func evaluateOneMutation(
 			TimedOut:   false,
 			Skipped:    false,
 			DurationMs: int64(0),
+			Why:        "",
 		})
 	}
 	restoreMutantScratchFile(scratchFile, origSrc)
@@ -1464,7 +1963,7 @@ test MutantsCmdListAndScriptedKillAndSurvive {
 	assert strings.Contains(recList.Text(), `"id":"flip-gt"`)
 
 	let scratch = MutantScratchModuleDir("/ws", "")
-	let cmd = MutantExecCommand("", scratch, "./pkg", "^CheckPositive$")
+	let cmd = DefaultMutantBound().Wrap(MutantExecCommand("", scratch, "./pkg", "^CheckPositive$"))
 	let mut killMap = Map[string, exec.Result]{}
 	killMap = killMap.Put(exec.Key(cmd), exec.Result{Status: 1, Stdout: "FAIL CheckPositive\n", Stderr: ""})
 	let recKill = io.NewRecorder()
@@ -1530,7 +2029,7 @@ test MutantsRunTheRunningExecutable {
 	let scratch = MutantScratchModuleDir("/ws", "")
 	let filter = "^CheckPositive$"
 
-	let exeKey = exec.Key(exec.New("/opt/x/bin/ergo", []string{"test", "--fresh", "-k", filter, "./pkg"}).WithDir(scratch))
+	let exeKey = exec.Key(DefaultMutantBound().Wrap(exec.New("/opt/x/bin/ergo", []string{"test", "--fresh", "-k", filter, "./pkg"}).WithDir(scratch)))
 	let mut byExe = Map[string, exec.Result]{}
 	byExe = byExe.Put(exeKey, exec.Result{Status: 1, Stdout: "FAIL CheckPositive\n", Stderr: ""})
 	let recExe = io.NewRecorder()
@@ -1546,7 +2045,7 @@ test MutantsRunTheRunningExecutable {
 	assert codeExe == 0
 	assert strings.Contains(recExe.Text(), `"killed":1`)
 
-	let pathKey = exec.Key(exec.New("ergo", []string{"test", "--fresh", "-k", filter, "./pkg"}).WithDir(scratch))
+	let pathKey = exec.Key(DefaultMutantBound().Wrap(exec.New("ergo", []string{"test", "--fresh", "-k", filter, "./pkg"}).WithDir(scratch)))
 	let mut byPath = Map[string, exec.Result]{}
 	byPath = byPath.Put(pathKey, exec.Result{Status: 1, Stdout: "FAIL CheckPositive\n", Stderr: ""})
 	let recPath = io.NewRecorder()
@@ -1566,13 +2065,13 @@ test MutantsRunTheRunningExecutable {
 // ARefusedKillerRunIsNotAKill: the killer run judges a mutant only when it
 // ends 1 (a kill) or 0 (a survivor); any other status -- a usage error, a
 // refusal such as a -k the compiled runner has not, or a failed check --
-// ends the mutants run with exit 2 naming the killer and its first stderr
-// line, never as a kill.
+// leaves its row unjudged and ends the mutants run with exit 2 naming the
+// row, the killer and its first stderr line, never as a kill.
 law ARefusedKillerRunIsNotAKill(status uint8) {
 	let s = int(status) % 4
 	let ledgerText = `{"about":"calc","mutants":[{"name":"flip-gt","file":"pkg/calc.ergo","decl":"Positive","from":"n > 0","to":"n >= 0","rule":"must stay strict","killers":["pkg:CheckPositive"]}]}`
 	let mem = sharedCmdFixture("", ledgerText)
-	let cmd = MutantExecCommand("", MutantScratchModuleDir("/ws", ""), "./pkg", "^CheckPositive$")
+	let cmd = DefaultMutantBound().Wrap(MutantExecCommand("", MutantScratchModuleDir("/ws", ""), "./pkg", "^CheckPositive$"))
 	let mut results = Map[string, exec.Result]{}
 	results = results.Put(exec.Key(cmd), exec.Result{Status: s, Stdout: "PASS CheckPositive\n", Stderr: "ergo test: --filter needs the compiled test runner\n"})
 	let rec = io.NewRecorder()
@@ -1590,7 +2089,226 @@ law ARefusedKillerRunIsNotAKill(status uint8) {
 	} else if s == 0 {
 		code == 1 && strings.Contains(rec.Text(), `"survived":1`)
 	} else {
-		code == 2 && strings.Contains(rec.Text(), "killer run did not judge pkg:CheckPositive")
+		code == 2 && strings.Contains(rec.Text(), "unjudged flip-gt: pkg:CheckPositive: ") && strings.Contains(rec.Text(), "--filter needs the compiled test runner")
+	}
+}
+
+// MutantKillerRunIsBoundedAndAKilledRunIsUnjudged: every killer run
+// carries the run's bound -- /bin/sh sets RLIMIT_DATA to --memory and
+// execs timeout(1) with --deadline over ergo test -- and only a run that
+// ends 1 kills: one that ends 0 leaves its row alive, and one refused (2),
+// stopped at its deadline (124) or killed by a signal (137: the memory
+// bound's or the deadline's SIGKILL) leaves its row unjudged, prints
+// `unjudged ROW: KILLER: WHY` and ends the run with exit 2.
+law MutantKillerRunIsBoundedAndAKilledRunIsUnjudged(pick uint8, mib uint16, secs uint16) {
+	let statuses = []int{0, 1, 2, 124, 137}
+	let status = statuses[int(pick)%5]
+	let mibs = int(mib) + 1
+	let deadline = int(secs) + 1
+	let ledgerText = `{"about":"calc","mutants":[{"name":"flip-gt","file":"pkg/calc.ergo","decl":"Positive","from":"n > 0","to":"n >= 0","rule":"must stay strict","killers":["pkg:CheckPositive"]}]}`
+	let mem = sharedCmdFixture("", ledgerText)
+	let bound = MutantBound{Memory: uint64(mibs) * uint64(1048576), DeadlineSecs: deadline}
+	let cmd = bound.Wrap(MutantExecCommand("", MutantScratchModuleDir("/ws", ""), "./pkg", "^CheckPositive$"))
+	let mut results = Map[string, exec.Result]{}
+	results = results.Put(exec.Key(cmd), exec.Result{Status: status, Stdout: "", Stderr: "boom\n"})
+	let runner = mutantRecordingRunner{Mem: mem, Results: results, ProbePath: "/ws/no-probe", LogPath: "/ws/runner-log.txt"}
+	let rec = io.NewRecorder()
+	let code = with context {
+		exec.Runner: runner,
+		fs.Files:    mem,
+		fs.Writes:   mem,
+		io.Stdout:   rec,
+		io.Stderr:   rec,
+	} {
+		RunMutantsExec([]string{"--memory", strconv.Itoa(mibs) + "MiB", "--deadline=" + strconv.Itoa(deadline) + "s", "--json", "./pkg"}, "/ws", []string{}, "")
+	}
+	let logText = mem.ReadFile("/ws/runner-log.txt") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		""
+	}
+	let want = "ulimit -d " + strconv.Itoa(mibs*1024) + " && exec timeout -k 10 " + strconv.Itoa(deadline) + " "
+	let mut bounded = logText != ""
+	for line in strings.Split(logText, "\n") {
+		if line != "" && !strings.Contains(line, want) {
+			bounded = false
+		}
+	}
+	let text = rec.Text()
+	if status == 1 {
+		bounded && code == 0 && strings.Contains(text, `"killed":1`)
+	} else if status == 0 {
+		bounded && code == 1 && strings.Contains(text, `"survived":1`)
+	} else {
+		bounded && code == 2 && strings.Contains(text, "unjudged flip-gt: pkg:CheckPositive: ") && !strings.Contains(text, `"killed":1`)
+	}
+}
+
+// mutantExamplesKillerFixture is a module at /ws holding one example
+// program examples/demo with a mutable source and two recorded cases, and a
+// ledger whose one row names killer.
+func mutantExamplesKillerFixture(killer string) fstest.Memory {
+	let mem = fstest.NewMemory()
+	for d in []string{"/ws/examples/demo/testdata", "/ws/examples/demo/cases/good", "/ws/examples/demo/cases/bad"} {
+		mem.MkdirAll(d) catch {
+		case fs.Denied | fs.Failed:
+		}
+	}
+	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+	}
+	mem.WriteFile("/ws/examples/demo/main.ergo", "func Positive(n int) bool {\n\tn > 0\n}\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+	}
+	mem.WriteFile("/ws/examples/demo/cases/good/args", "good\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+	}
+	mem.WriteFile("/ws/examples/demo/cases/good/expected.out", "ok\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+	}
+	mem.WriteFile("/ws/examples/demo/cases/bad/args", "bad\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+	}
+	mem.WriteFile("/ws/examples/demo/cases/bad/expected.out", "ok\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+	}
+	let ledger = "{\"about\":\"demo\",\"mutants\":[{\"name\":\"flip\",\"file\":\"examples/demo/main.ergo\",\"decl\":\"Positive\",\"from\":\"n > 0\",\"to\":\"n >= 0\",\"rule\":\"must stay strict\",\"killers\":[\"" + killer + "\"]}]}"
+	mem.WriteFile("/ws/examples/demo/testdata/mutants.json", ledger) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+	}
+	mem
+}
+
+// MutantExamplesKillerRunsTheRecordedCases: an examples:PROGRAM or
+// examples/PROGRAM:case:CASE killer runs the recorded cases of the mutated
+// program in the scratch module, selecting CASE alone when named; the row is
+// killed exactly when its build fails or a selected case's stdout, stderr or
+// status differs from its record; an Ergo test or law keeps the test -k
+// path; a Go-test or make killer leaves the row unjudged and the run exits 1.
+law MutantExamplesKillerRunsTheRecordedCases(seed int) {
+	let variant = ((seed % 13) + 13) % 13
+	let scratchRoot = MutantScratchModuleDir("/ws", "")
+	let programDir = filepath.Join([]string{scratchRoot, "examples", "demo"})
+	let scratchBin = filepath.Join([]string{programDir, ".ergo-cases-bin"})
+	let buildKey = exec.Key(DefaultMutantBound().Wrap(exec.New("ergo", []string{"build", "-o", scratchBin, "./main.ergo"})))
+	let goodKey = exec.Key(DefaultMutantBound().Wrap(exec.New(scratchBin, []string{"good"})))
+	let badKey = exec.Key(DefaultMutantBound().Wrap(exec.New(scratchBin, []string{"bad"})))
+	let passGood = exec.Result{Status: 0, Stdout: "ok\n", Stderr: ""}
+	let passBad = exec.Result{Status: 0, Stdout: "ok\n", Stderr: ""}
+	let passBuild = exec.Result{Status: 0, Stdout: "", Stderr: ""}
+	let mut killer = "examples:demo"
+	let mut wantKind = "killed"
+	let mut results = Map[string, exec.Result]{}
+	if variant == 0 {
+		killer = "examples:demo"
+		wantKind = "killed"
+		results = results.Put(buildKey, exec.Result{Status: 1, Stdout: "build failed\n", Stderr: ""})
+		results = results.Put(goodKey, passGood)
+		results = results.Put(badKey, passBad)
+	} else if variant == 1 {
+		killer = "examples:demo"
+		wantKind = "survived"
+		results = results.Put(buildKey, passBuild)
+		results = results.Put(goodKey, passGood)
+		results = results.Put(badKey, passBad)
+	} else if variant == 2 {
+		killer = "examples:demo"
+		results = results.Put(buildKey, passBuild)
+		results = results.Put(goodKey, exec.Result{Status: 0, Stdout: "bad\n", Stderr: ""})
+		results = results.Put(badKey, passBad)
+	} else if variant == 3 {
+		killer = "examples:demo"
+		results = results.Put(buildKey, passBuild)
+		results = results.Put(goodKey, passGood)
+		results = results.Put(badKey, exec.Result{Status: 0, Stdout: "ok\n", Stderr: "oops\n"})
+	} else if variant == 4 {
+		killer = "examples:demo"
+		results = results.Put(buildKey, passBuild)
+		results = results.Put(goodKey, passGood)
+		results = results.Put(badKey, exec.Result{Status: 2, Stdout: "ok\n", Stderr: ""})
+	} else if variant == 5 {
+		killer = "examples:demo:case:good"
+		wantKind = "survived"
+		results = results.Put(buildKey, passBuild)
+		results = results.Put(goodKey, passGood)
+		results = results.Put(badKey, exec.Result{Status: 0, Stdout: "wrong\n", Stderr: ""})
+	} else if variant == 6 {
+		killer = "examples:demo:case:bad"
+		results = results.Put(buildKey, passBuild)
+		results = results.Put(goodKey, passGood)
+		results = results.Put(badKey, exec.Result{Status: 0, Stdout: "wrong\n", Stderr: ""})
+	} else if variant == 7 {
+		killer = "examples/demo:case:good"
+		wantKind = "survived"
+		results = results.Put(buildKey, passBuild)
+		results = results.Put(goodKey, passGood)
+		results = results.Put(badKey, exec.Result{Status: 0, Stdout: "wrong\n", Stderr: ""})
+	} else if variant == 8 {
+		killer = "examples/demo:case:bad"
+		results = results.Put(buildKey, passBuild)
+		results = results.Put(goodKey, passGood)
+		results = results.Put(badKey, exec.Result{Status: 0, Stdout: "wrong\n", Stderr: ""})
+	} else if variant == 9 {
+		killer = "examples/demo:CheckDemo"
+		results = results.Put(exec.Key(DefaultMutantBound().Wrap(MutantExecCommand("", scratchRoot, "./examples/demo", "^CheckDemo$"))), exec.Result{Status: 1, Stdout: "FAIL\n", Stderr: ""})
+	} else if variant == 10 {
+		killer = "examples/demo:law:PositiveLaw"
+		results = results.Put(exec.Key(DefaultMutantBound().Wrap(MutantExecCommand("", scratchRoot, "./examples/demo", "^PositiveLaw$"))), exec.Result{Status: 1, Stdout: "FAIL\n", Stderr: ""})
+	} else if variant == 11 {
+		killer = "scripts/examples:TestFoo"
+		wantKind = "unjudged"
+		results = results.Put(exec.Key(MutantExecCommand("", scratchRoot, "./scripts/examples", "^TestFoo$")), exec.Result{Status: 1, Stdout: "FAIL\n", Stderr: ""})
+	} else {
+		killer = "make:compiler/nativert:test-host"
+		wantKind = "unjudged"
+	}
+	let mem = mutantExamplesKillerFixture(killer)
+	if variant == 11 {
+		let rec = io.NewRecorder()
+		let code = with context {
+			exec.Runner: exec.Script{Results: results},
+			fs.Files:    mem,
+			fs.Writes:   mem,
+			io.Stdout:   rec,
+			io.Stderr:   rec,
+		} {
+			RunMutantsExec([]string{"--json", "./examples/demo"}, "/ws", []string{}, "")
+		}
+		let text = rec.Text()
+		code == 1 && strings.Contains(text, "\"unjudged\":1") && strings.Contains(text, "\"ok\":false") && strings.Contains(text, "\"note\":\"unjudged: not an Ergo killer: "+killer+"\"")
+	} else {
+		let scratchDir = MutantScratchModuleDir("/ws", "")
+		let origSrc = "func Positive(n int) bool {\n\tn > 0\n}\n"
+		with context { fs.Files: mem, fs.Writes: mem } {
+			stageMutantModuleScratch(scratchDir, "/ws") catch {
+			case mutantsFail:
+				return false
+			}
+		}
+		let lp = loadedMutantPackage{
+			PkgRel:         "examples/demo",
+			PkgDir:         "/ws/examples/demo",
+			HasLedger:      true,
+			Ledger:         mutants.LedgerData{About: "", Env: []string{}, Commands: []mutants.NamedCommand{}, Rows: []mutants.MutantRow{}},
+			Derived:        []mutants.DerivedMutant{},
+			FilePaths:      []string{"/ws/examples/demo/main.ergo"},
+			FileRels:       []string{"examples/demo/main.ergo"},
+			FileSrcs:       []string{origSrc},
+			SourceTreeHash: "",
+		}
+		let item = mutants.WorkItem{
+			ID:   "flip", Origin: mutants.OriginHand, Pkg: "examples/demo",
+			File: "examples/demo/main.ergo", Decl: "Positive", Rule: "must stay strict",
+			Line: 0, Op: "", CacheKey: "", Killers: []string{killer},
+		}
+		let runner = mutantRecordingRunner{Mem: mem, Results: results, ProbePath: "/ws/.probe", LogPath: "/ws/.log"}
+		let (ev, ok) = mutantKillerRun(mem, runner, item, lp, scratchDir, "")
+		if wantKind == "killed" {
+			ok && ev.SkippedReason == "" && ev.Attempts.Len() == 1 && ev.Attempts[0].Failed
+		} else if wantKind == "survived" {
+			ok && ev.SkippedReason == "" && ev.Attempts.Len() == 1 && !ev.Attempts[0].Failed
+		} else {
+			ok && ev.SkippedReason == "unjudged: not an Ergo killer: "+killer && ev.Attempts.Len() == 0 && mutants.JudgeEvaluation(ev).Status == mutants.StatusUnjudged && !mutants.AggregateReport([]mutants.MutantEvaluation{ev}, false).OK
+		}
 	}
 }
 
@@ -1638,7 +2356,7 @@ func mutantKillerRun(mem fstest.Memory, runner mutantRecordingRunner, item mutan
 		fs.Files:    mem,
 		fs.Writes:   mem,
 	} {
-		let ev = evaluateOneMutation(item, "hand", item.File, item.Decl, "n > 0", "n >= 0", "", false, lp, scratchDir, moduleDirRel, "", false) catch {
+		let ev = evaluateOneMutation(item, "hand", item.File, item.Decl, "n > 0", "n >= 0", "", false, lp, scratchDir, moduleDirRel, "/ws", []string{}, "", false, DefaultMutantBound()) catch {
 		case mutantsFail:
 			return (mutants.MutantEvaluation{Name: "", Origin: "", File: "", Decl: "", Op: "", Rule: "", Gap: "", NamedKillers: []string{}, Cached: false, InvalidReason: "", SkippedReason: "", Attempts: []mutants.AttemptOutcome{}}, false)
 		}
@@ -1714,7 +2432,7 @@ law MutantKillerRunsInTheKillersPackage(seed int) {
 		CacheKey: "",
 		Killers:  []string{killer},
 	}
-	let cmd = MutantExecCommand("", scratchDir, wantArg, wantFilter)
+	let cmd = DefaultMutantBound().Wrap(MutantExecCommand("", scratchDir, wantArg, wantFilter))
 	let mut results = Map[string, exec.Result]{}
 	results = results.Put(exec.Key(cmd), exec.Result{Status: 1, Stdout: "FAIL\n", Stderr: ""})
 	let runner = mutantRecordingRunner{Mem: mem, Results: results, ProbePath: probePath, LogPath: logPath}
@@ -1730,8 +2448,9 @@ law MutantKillerRunsInTheKillersPackage(seed int) {
 	if pick == 2 {
 		ok && ev.SkippedReason == "refused: killer outside module: "+killer && ev.Attempts.Len() == 0 && seenLog == "" && restored == origSrc
 	} else {
-		let wantLog = scratchDir + "\x00" + strings.Join([]string{"test", "--fresh", "-k", wantFilter, wantArg}, "\x00") + "\x00seen=" + mutatedSrc + "\n"
-		ok && ev.SkippedReason == "" && ev.Attempts.Len() == 1 && ev.Attempts[0].Failed && seenLog == wantLog && restored == origSrc
+		let wantLog = scratchDir + "\x00" + strings.Join(cmd.Args, "\x00") + "\x00seen=" + mutatedSrc + "\n"
+		let wantTail = strings.Join([]string{"ergo", "test", "--fresh", "-k", wantFilter, wantArg}, "\x00") + "\x00seen="
+		ok && ev.SkippedReason == "" && ev.Attempts.Len() == 1 && ev.Attempts[0].Failed && seenLog == wantLog && strings.Contains(seenLog, wantTail) && restored == origSrc
 	}
 }
 
@@ -2064,9 +2783,9 @@ law MutantsCheckTouchedJudgesOnlyRowsOfChangedFiles(seed int) {
 	}
 	let scratch = MutantScratchModuleDir("/ws", "")
 	let gitCmd = exec.New("git", []string{"--no-optional-locks", "diff", "--name-only", base, "HEAD"}).WithDir("/ws")
-	let cmdA = MutantExecCommand("", scratch, "./pkg", "^CheckA$")
-	let cmdB = MutantExecCommand("", scratch, "./pkg", "^CheckB$")
-	let cmdStar = MutantExecCommand("", scratch, "./pkg", "^*$")
+	let cmdA = DefaultMutantBound().Wrap(MutantExecCommand("", scratch, "./pkg", "^CheckA$"))
+	let cmdB = DefaultMutantBound().Wrap(MutantExecCommand("", scratch, "./pkg", "^CheckB$"))
+	let cmdStar = DefaultMutantBound().Wrap(MutantExecCommand("", scratch, "./pkg", "^*$"))
 	let mut results = Map[string, exec.Result]{}
 	results = results.Put(exec.Key(gitCmd), exec.Result{Status: 0, Stdout: changed, Stderr: ""})
 	results = results.Put(exec.Key(cmdA), exec.Result{Status: if m == 2 { 0 } else { 1 }, Stdout: "PASS CheckA\n", Stderr: ""})

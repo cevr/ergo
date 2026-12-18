@@ -266,7 +266,33 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 		opts.Paths
 	}
 
-	let pkgStore = driver.Discover(workDir, effTargets) catch {
+	let targetPlan = testexec.PlanTreeTargets(workDir, effTargets) catch {
+	case driver.DiscoverError as de:
+		emitTestError(opts.Json, 2, de.Path+": "+de.Reason)
+		return 2
+	case driver.ParseError as pe:
+		emitTestError(opts.Json, 1, driver.FormatParseError(pe))
+		return 1
+	case fs.NotFound as nf:
+		emitTestError(opts.Json, 2, nf.Path+": not found")
+		return 2
+	case fs.Denied as dn:
+		emitTestError(opts.Json, 2, dn.Path+": permission denied")
+		return 2
+	case fs.Failed as ff:
+		emitTestError(opts.Json, 2, ff.Path+": "+ff.Reason)
+		return 2
+	}
+	if targetPlan.EmptyPatterns.Len() > 0 {
+		let mut named = targetPlan.EmptyPatterns[0]
+		for i in 1..targetPlan.EmptyPatterns.Len() {
+			named = named + ", " + targetPlan.EmptyPatterns[i]
+		}
+		emitTestError(opts.Json, 2, named+": pattern selected no package")
+		return 2
+	}
+
+	let pkgStore = driver.Discover(workDir, targetPlan.Targets) catch {
 	case driver.DiscoverError as de:
 		emitTestError(opts.Json, 2, de.Path+": "+de.Reason)
 		return 2
@@ -319,8 +345,8 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 		selectedTargetIDs = selectedTargetIDs.Append(uint32(i))
 	}
 
-	let (checkRep, loaded) = executeCheckLoaded(CheckOptions{
-		Paths:     effTargets,
+	let (checkRep, checkedProg) = executeCheckLoaded(CheckOptions{
+		Paths:     targetPlan.Targets,
 		Strict:    false,
 		Json:      opts.Json,
 		Fresh:     opts.Fresh,
@@ -359,14 +385,17 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 			emitTestError(opts.Json, 2, workDir+": refused: the check failed with "+stdroot.Missing(exe))
 			return 2
 		}
-		if opts.Json {
-			emitCheckReport(checkRep, true)
-		} else {
-			for d in checkRep.Diagnostics {
-				io.Stderr.Eprintln(d.File + ":" + strconv.Itoa(d.Line) + ":" + strconv.Itoa(d.Column) + ": " + d.Code + ": " + d.Message)
-			}
-		}
-		return 1
+	}
+	let checkTree = testCmdCheckTree(workDir, pkgStore, targetTbl, checkRep) catch {
+	case fs.NotFound as nf:
+		emitTestError(opts.Json, 2, nf.Path+": not found")
+		return 2
+	case fs.Denied as dn:
+		emitTestError(opts.Json, 2, dn.Path+": permission denied")
+		return 2
+	case fs.Failed as ff:
+		emitTestError(opts.Json, 2, ff.Path+": "+ff.Reason)
+		return 2
 	}
 
 	let selSpec = testexec.SelectionSpec{
@@ -419,6 +448,52 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 	}
 
 	let effSeed = uint64(if opts.Seed <= 0 { 1 } else { opts.Seed })
+	let mut loaded = checkedProg
+	if checkTree.TreeFailed {
+		let mut healthyPaths = []string{}
+		for tid in selectedTargetIDs {
+			if !checkTree.FailByTarget[int(tid)] {
+				healthyPaths = healthyPaths.Append(targetTbl.Dirs[int(tid)])
+			}
+		}
+		if healthyPaths.Len() > 0 {
+			let (_, healthyProg) = executeCheckLoaded(CheckOptions{
+				Paths:     healthyPaths,
+				Strict:    false,
+				Json:      opts.Json,
+				Fresh:     opts.Fresh,
+				Jobs:      opts.Jobs,
+				JobsSet:   true,
+				Seed:      opts.Seed,
+				StdDir:    stdDir,
+				SelfExe:   exe,
+				EvalSteps: 0,
+				EvalBytes: 0,
+				Help:      false,
+				HelpAll:   false,
+			}, workDir, environ) catch {
+			case driver.DiscoverError as de:
+				emitTestError(opts.Json, 2, de.Path+": "+de.Reason)
+				return 2
+			case driver.ParseError as pe:
+				emitTestError(opts.Json, 1, driver.FormatParseError(pe))
+				return 1
+			case driver.CycleError as ce:
+				emitTestError(opts.Json, 1, driver.FormatCycle(ce))
+				return 1
+			case fs.NotFound as nf:
+				emitTestError(opts.Json, 2, nf.Path+": not found")
+				return 2
+			case fs.Denied as dn:
+				emitTestError(opts.Json, 2, dn.Path+": permission denied")
+				return 2
+			case fs.Failed as ff:
+				emitTestError(opts.Json, 2, ff.Path+": "+ff.Reason)
+				return 2
+			}
+			loaded = healthyProg
+		}
+	}
 	let (evalProg0, compileErrs) = eval.CompileProgram(loaded)
 	let mut evalProg = evalProg0
 	let evalSel = testexec.EvalSelection{Law: opts.Law, Run: opts.Run}
@@ -431,6 +506,10 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 		let tKey = targetTbl.TimingKeys[int(tid)]
 		let pkgPath = driver.PackagePath(pkgStore, targetTbl.PkgIndices[int(tid)])
 		let receiptPath = receiptPathOf(opts.Receipt, selectedTargetIDs.Len(), pkgPath)
+		if checkTree.FailByTarget[int(tid)] {
+			outcomes = outcomes.Append(checkFailedOutcome(label, tKey, checkTree.DiagsByTarget[int(tid)]))
+			continue
+		}
 		if sel.Empty || sel.HasError {
 			let emptyOut = testexec.ExecuteEmptyTestTarget(label, tKey, checkRep.Revision, sel, effSeed, receiptPath, testReceiptTarget) catch {
 			case fs.NotFound as nf:
@@ -527,6 +606,13 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 		outcomes = outcomes.Append(testexec.ParseChildTestOutput(label, tKey, a.Stdout, a.Stderr, a.Exit, int64(0)))
 	}
 
+	if checkTree.TreeFailed {
+		let mut quiet = []testexec.PackageOutcome{}
+		for o in outcomes {
+			quiet = quiet.Append(testexec.PackageOutcome{..o, Stdout: testCmdWithoutPassSummary(o.Stdout)})
+		}
+		outcomes = quiet
+	}
 	let summary = testexec.RollupVerdicts(outcomes)
 	if opts.Json {
 		io.Stdout.Println(testexec.FormatVerdictJSON(summary))
@@ -1170,6 +1256,150 @@ func refusedOutcome(label string, timingKey string, u testexec.Undecided) testex
 		Stdout:     u.Decided,
 		Stderr:     "ergo test: " + label + ": refused: " + what + u.Reason + "; bin/ergo answers it with its compiled test binary, which is not self-hosted yet\n" + more,
 	}
+}
+
+type testCheckTree {
+	TreeFailed    bool,
+	FailByTarget  []bool,
+	DiagsByTarget [][]string,
+}
+
+func testCmdCheckDiagOwner(workDir string, pkgStore driver.PkgStore, file string) option.Option[uint32] {
+	let cleanFile = filepath.Clean(file)
+	let rel = if strings.HasPrefix(cleanFile, "/") {
+		filepath.Rel(workDir, cleanFile) catch {
+		case filepath.NotRelative:
+			cleanFile
+		}
+	} else {
+		cleanFile
+	}
+	let mut best option.Option[uint32] = option.None
+	let mut bestLen = -1
+	for u in 0..int(pkgStore.PkgCount) {
+		let dir = driver.PackageDir(pkgStore, uint32(u))
+		let relDir = filepath.Rel(workDir, dir) catch {
+		case filepath.NotRelative:
+			dir
+		}
+		let inDir = if relDir == "." {
+			!strings.Contains(rel, "/") && rel != ".." && !strings.HasPrefix(rel, "../")
+		} else {
+			rel == relDir || strings.HasPrefix(rel, relDir+"/")
+		}
+		if inDir && relDir.Len() > bestLen {
+			best = option.Some[uint32]{Value: uint32(u)}
+			bestLen = relDir.Len()
+		}
+	}
+	match best {
+	case option.Some[uint32]:
+		return best
+	case option.None:
+	}
+	for u in 0..int(pkgStore.PkgCount) {
+		let path = driver.PackagePath(pkgStore, uint32(u))
+		if path == rel || path == file {
+			return option.Some[uint32]{Value: uint32(u)}
+		}
+	}
+	option.None
+}
+
+func testCmdCheckTree(workDir string, pkgStore driver.PkgStore, targetTbl testexec.TargetTable, checkRep CheckReport) testCheckTree fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+	let mut failByTarget = []bool{}
+	let mut diagsByTarget = [][]string{}
+	for _ in 0..int(targetTbl.Count) {
+		failByTarget = failByTarget.Append(false)
+		diagsByTarget = diagsByTarget.Append([]string{})
+	}
+	if checkRep.Checked {
+		return testCheckTree{TreeFailed: false, FailByTarget: failByTarget, DiagsByTarget: diagsByTarget}
+	}
+	let graph = try driver.CollectImportGraph(pkgStore)
+	let n = int(pkgStore.PkgCount)
+	let mut ownBad = []bool{}
+	let mut diagLinesByPkg = [][]string{}
+	for _ in 0..n {
+		ownBad = ownBad.Append(false)
+		diagLinesByPkg = diagLinesByPkg.Append([]string{})
+	}
+	let mut unmatched = []string{}
+	for d in checkRep.Diagnostics {
+		let line = d.File + ":" + strconv.Itoa(d.Line) + ":" + strconv.Itoa(d.Column) + ": " + d.Code + ": " + d.Message
+		match testCmdCheckDiagOwner(workDir, pkgStore, d.File) {
+		case option.Some[uint32] as owner:
+			let ui = int(owner.Value)
+			ownBad[ui] = true
+			diagLinesByPkg[ui] = diagLinesByPkg[ui].Append(line)
+		case option.None:
+			unmatched = unmatched.Append(line)
+		}
+	}
+	if unmatched.Len() > 0 {
+		for u in 0..n {
+			ownBad[u] = true
+		}
+		if n > 0 {
+			diagLinesByPkg[0] = diagLinesByPkg[0].Concat(unmatched)
+		}
+	}
+	let mut pkgs = []testexec.TreeCheckPackage{}
+	for tid in 0..int(targetTbl.Count) {
+		let uid = targetTbl.PkgIndices[tid]
+		let path = driver.PackagePath(pkgStore, uid)
+		let key = if path != "" { path } else { targetTbl.Labels[tid] }
+		let mut imports = []string{}
+		let start = int(graph.Head[int(uid)])
+		let end = int(graph.Head[int(uid)+1])
+		for k in start..end {
+			imports = imports.Append(graph.PkgPaths[int(graph.Edges[k])])
+		}
+		pkgs = pkgs.Append(testexec.TreeCheckPackage{Path: key, Checks: !ownBad[int(uid)], Imports: imports})
+	}
+	let plan = testexec.PlanTreeCheck(pkgs)
+	for tid in 0..int(targetTbl.Count) {
+		let uid = targetTbl.PkgIndices[tid]
+		let path = driver.PackagePath(pkgStore, uid)
+		let key = if path != "" { path } else { targetTbl.Labels[tid] }
+		if slices.Contains(plan.Failed, key) {
+			failByTarget[tid] = true
+			diagsByTarget[tid] = diagLinesByPkg[int(uid)]
+		}
+	}
+	testCheckTree{TreeFailed: !plan.Pass, FailByTarget: failByTarget, DiagsByTarget: diagsByTarget}
+}
+
+func checkFailedOutcome(label string, timingKey string, diagnostics []string) testexec.PackageOutcome {
+	let mut b = strings.NewBuilder()
+	for d in diagnostics {
+		b.WriteString(d + "\n")
+	}
+	let why = if diagnostics.Len() > 0 { "does not check" } else { "imports a package that does not check" }
+	b.WriteString("FAIL " + label + ": " + why + "\n")
+	testexec.PackageOutcome{
+		Label:      label,
+		TimingKey:  timingKey,
+		Passed:     0,
+		Failed:     0,
+		Skipped:    0,
+		ExitCode:   1,
+		DurationMs: int64(0),
+		Replays:    []string{},
+		Stdout:     b.String(),
+		Stderr:     "",
+	}
+}
+
+func testCmdWithoutPassSummary(stdout string) string {
+	let mut lines = []string{}
+	for line in strings.Split(stdout, "\n") {
+		if strings.HasPrefix(line, "PASS (") {
+			continue
+		}
+		lines = lines.Append(line)
+	}
+	strings.Join(lines, "\n")
 }
 
 // removedFlag spells a flag name the self-hosted test command does not

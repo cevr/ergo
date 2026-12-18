@@ -1,4 +1,5 @@
 import filepath
+import option
 import time
 
 // VisitAction controls how ScanWith and WalkWith record and traverse an entry.
@@ -396,6 +397,266 @@ law ScanBufferResetClearsState() {
 	b.TotalAlloc = 512
 	b.UniqueFiles = 1
 	b.Hardlinks = 1
+	b.Errors = b.Errors.Append(ScanError{Path: "denied", Node: NoParent, Kind: ErrDenied, Reason: "permission denied"})
 	Reset(&b)
 	!dup1 && dup2 && b.Len() == 0 && b.TotalSize == 0 && b.TotalAlloc == 0 && b.UniqueFiles == 0 && b.Hardlinks == 0 && b.Errors.Len() == 0 && !markSeenFileID(&b, uint64(1), uint64(42))
+}
+
+type scanModelNode {
+	path     string,
+	name     string,
+	entry    Entry,
+	denied   bool,
+	children []string,
+}
+
+type scanModel { nodes Map[string, scanModelNode] } implements Scans
+
+func scanModelIsDir(k EntryKind) bool {
+	match k {
+	case DirEntry:
+		true
+	case FileEntry, SymlinkEntry, OtherEntry:
+		false
+	}
+}
+
+func scanModelNodeOf(m scanModel, path string) scanModelNode fails NotFound {
+	match m.nodes.Get(path) {
+	case option.Some{Value: n}:
+		n
+	case option.None:
+		return NotFound{Path: path}
+	}
+}
+
+func ReadFile(m scanModel, path string) string fails NotFound | Denied | Failed {
+	let n = try scanModelNodeOf(m, path)
+	if n.denied {
+		return Denied{Path: path}
+	}
+	if scanModelIsDir(n.entry.Kind) {
+		return Failed{Path: path, Reason: "is a directory"}
+	}
+	""
+}
+
+func Stat(m scanModel, path string) Info fails NotFound | Denied | Failed {
+	let n = try scanModelNodeOf(m, path)
+	let dir = scanModelIsDir(n.entry.Kind)
+	Info{Name: n.name, Size: n.entry.Size, Dir: dir, Perm: if dir { 0o755 } else { 0o644 }}
+}
+
+func Lstat(m scanModel, path string) Info fails NotFound | Denied | Failed {
+	try m.Stat(path)
+}
+
+func ReadEntry(m scanModel, path string) Entry fails NotFound | Denied | Failed {
+	(try scanModelNodeOf(m, path)).entry
+}
+
+func ReadDir(m scanModel, path string) []string fails NotFound | Denied | Failed {
+	let n = try scanModelNodeOf(m, path)
+	if n.denied {
+		return Denied{Path: path}
+	}
+	if !scanModelIsDir(n.entry.Kind) {
+		return Failed{Path: path, Reason: "not a directory"}
+	}
+	n.children
+}
+
+func ReadDirEntries(m scanModel, path string) []DirChild fails NotFound | Denied | Failed {
+	let n = try scanModelNodeOf(m, path)
+	if n.denied {
+		return Denied{Path: path}
+	}
+	if !scanModelIsDir(n.entry.Kind) {
+		return Failed{Path: path, Reason: "not a directory"}
+	}
+	let mut out = []DirChild{}
+	for name in n.children {
+		let childPath = filepath.Join([]string{path, name})
+		let cn = try scanModelNodeOf(m, childPath)
+		out = out.Append(DirChild{Name: name, Entry: cn.entry})
+	}
+	out
+}
+
+func scanAddNode(nodes Map[string, scanModelNode], path string, name string, kind EntryKind, size int, alloc int, nlink int, dev uint64, ino uint64, denied bool, children []string) Map[string, scanModelNode] {
+	let ts = time.Unix(0, 0)
+	let e = Entry{Kind: kind, Size: size, AllocatedBytes: alloc, ModTime: ts, AccessTime: ts, Nlink: nlink, ID: NewFileID(dev, ino)}
+	nodes.Put(path, scanModelNode{path: path, name: name, entry: e, denied: denied, children: children})
+}
+
+func scanMakeModel() scanModel {
+	let mut nodes = Map[string, scanModelNode]{}
+	nodes = scanAddNode(nodes, ".", ".", DirEntry, 0, 0, 1, uint64(1), uint64(1), false, []string{"a", "b", "denied", "hl1", "hl2", "mnt", "prune", "skip"})
+	nodes = scanAddNode(nodes, "a", "a", DirEntry, 0, 0, 1, uint64(1), uint64(2), false, []string{"deep", "mid.bin"})
+	nodes = scanAddNode(nodes, "a/deep", "deep", DirEntry, 0, 0, 1, uint64(1), uint64(3), false, []string{"leaf.txt"})
+	nodes = scanAddNode(nodes, "a/deep/leaf.txt", "leaf.txt", FileEntry, 4, 512, 1, uint64(1), uint64(4), false, []string{})
+	nodes = scanAddNode(nodes, "a/mid.bin", "mid.bin", FileEntry, 513, 1024, 1, uint64(1), uint64(5), false, []string{})
+	nodes = scanAddNode(nodes, "b", "b", DirEntry, 0, 0, 1, uint64(1), uint64(6), false, []string{"beta.txt"})
+	nodes = scanAddNode(nodes, "b/beta.txt", "beta.txt", FileEntry, 2, 512, 1, uint64(1), uint64(7), false, []string{})
+	nodes = scanAddNode(nodes, "denied", "denied", DirEntry, 0, 0, 1, uint64(1), uint64(8), true, []string{})
+	nodes = scanAddNode(nodes, "hl1", "hl1", FileEntry, 100, 512, 2, uint64(1), uint64(99), false, []string{})
+	nodes = scanAddNode(nodes, "hl2", "hl2", FileEntry, 100, 512, 2, uint64(1), uint64(99), false, []string{})
+	nodes = scanAddNode(nodes, "mnt", "mnt", DirEntry, 0, 0, 1, uint64(2), uint64(1), false, []string{"ext.txt"})
+	nodes = scanAddNode(nodes, "mnt/ext.txt", "ext.txt", FileEntry, 4, 512, 1, uint64(2), uint64(2), false, []string{})
+	nodes = scanAddNode(nodes, "prune", "prune", DirEntry, 0, 0, 1, uint64(1), uint64(10), false, []string{"hidden.txt"})
+	nodes = scanAddNode(nodes, "prune/hidden.txt", "hidden.txt", FileEntry, 6, 512, 1, uint64(1), uint64(11), false, []string{})
+	nodes = scanAddNode(nodes, "skip", "skip", DirEntry, 0, 0, 1, uint64(1), uint64(12), false, []string{"gone.txt"})
+	nodes = scanAddNode(nodes, "skip/gone.txt", "gone.txt", FileEntry, 4, 512, 1, uint64(1), uint64(13), false, []string{})
+	scanModel{nodes: nodes}
+}
+
+// scanModelFresh is the context the laws of Files, Entries and Scans run
+// scanModel under (types.md, Laws 10): the fixed tree of scanMakeModel.
+let scanModelFresh = context { Files: scanMakeModel(), Entries: scanMakeModel(), Scans: scanMakeModel() }
+
+type scanRefState {
+	paths       []string,
+	parents     []uint32,
+	depths      []uint32,
+	dups        []bool,
+	errors      []string,
+	totalSize   int,
+	totalAlloc  int,
+	uniqueFiles int,
+	hardlinks   int,
+	seen        []FileID,
+}
+
+func scanRefMarkSeen(r mut scanRefState, id FileID) bool {
+	for s in r.seen {
+		if s == id {
+			return true
+		}
+	}
+	r.seen = r.seen.Append(id)
+	false
+}
+
+func scanRefAppend(r mut scanRefState, path string, parent uint32, depth uint32, e Entry) uint32 {
+	let idx = uint32(r.paths.Len())
+	let mut dup = false
+	if scanModelIsDir(e.Kind) {
+		r.totalAlloc = r.totalAlloc + e.AllocatedBytes
+	} else {
+		if e.Nlink > 1 {
+			dup = scanRefMarkSeen(r, e.ID)
+		}
+		if dup {
+			r.hardlinks = r.hardlinks + 1
+		} else {
+			r.uniqueFiles = r.uniqueFiles + 1
+			r.totalSize = r.totalSize + e.Size
+			r.totalAlloc = r.totalAlloc + e.AllocatedBytes
+		}
+	}
+	r.paths = r.paths.Append(path)
+	r.parents = r.parents.Append(parent)
+	r.depths = r.depths.Append(depth)
+	r.dups = r.dups.Append(dup)
+	idx
+}
+
+func scanRefVisitDir(m scanModel, r mut scanRefState, dirPath string, parentIdx uint32, childDepth int, maxDepth int, oneFS bool, rootDev uint64, filterMode bool) {
+	let dirNode = scanModelNodeOf(m, dirPath) catch {
+	case NotFound:
+		return
+	}
+	if dirNode.denied {
+		r.errors = r.errors.Append("denied:\(dirPath):\(parentIdx)")
+		return
+	}
+	for name in dirNode.children {
+		let childPath = filepath.Join([]string{dirPath, name})
+		let cn = scanModelNodeOf(m, childPath) catch {
+		case NotFound:
+			continue
+		}
+		if oneFS && Dev(cn.entry.ID) != rootDev {
+			continue
+		}
+		let act = if filterMode && name == "skip" {
+			Skip
+		} else if filterMode && name == "prune" {
+			Prune
+		} else {
+			Include
+		}
+		match act {
+		case Skip:
+		case Prune:
+			let _ = scanRefAppend(r, childPath, parentIdx, uint32(childDepth), cn.entry)
+		case Include:
+			let childIdx = scanRefAppend(r, childPath, parentIdx, uint32(childDepth), cn.entry)
+			if scanModelIsDir(cn.entry.Kind) && (maxDepth < 0 || childDepth < maxDepth) {
+				scanRefVisitDir(m, r, childPath, childIdx, childDepth+1, maxDepth, oneFS, rootDev, filterMode)
+			}
+		}
+	}
+}
+
+// ScanRespectsOptionsHardlinksFiltersAndErrors: ScanWith agrees with a
+// recursive reference walk across MaxDepth bounds (including 0),
+// OneFileSystem boundaries, VisitAction.Prune/Skip filtering, hardlink
+// deduplication totals, and non-fatal Denied directory error collection.
+law ScanRespectsOptionsHardlinksFiltersAndErrors(depthPick int, oneFS bool, filterMode bool) {
+	let limit = ((depthPick%5)+5)%5 - 1
+	let m = scanMakeModel()
+	let rootNode = scanModelNodeOf(m, ".") catch {
+	case NotFound:
+		return false
+	}
+	let mut ref = scanRefState{
+		paths:       []string{},
+		parents:     []uint32{},
+		depths:      []uint32{},
+		dups:        []bool{},
+		errors:      []string{},
+		totalSize:   0,
+		totalAlloc:  0,
+		uniqueFiles: 0,
+		hardlinks:   0,
+		seen:        []FileID{},
+	}
+	let rootIdx = scanRefAppend(&ref, ".", NoParent, uint32(0), rootNode.entry)
+	if scanModelIsDir(rootNode.entry.Kind) && (limit < 0 || limit > 0) {
+		scanRefVisitDir(m, &ref, ".", rootIdx, 1, limit, oneFS, Dev(rootNode.entry.ID), filterMode)
+	}
+	let mut buf = NewScanBuffer()
+	let opts = ScanOptions{OneFileSystem: oneFS, MaxDepth: limit}
+	with context { Files: m, Entries: m, Scans: m } {
+		ScanWith(".", opts, &buf, func(p string, _ Entry, _ int) VisitAction {
+			if !filterMode {
+				return Include
+			}
+			let base = filepath.Base(p)
+			if base == "skip" {
+				return Skip
+			}
+			if base == "prune" {
+				return Prune
+			}
+			Include
+		}) catch {
+		case NotFound, Denied, Failed:
+			return false
+		}
+	}
+	let mut gotErrs = []string{}
+	for e in buf.Errors {
+		let tag = match e.Kind {
+		case ErrDenied:
+			"denied"
+		case ErrNotFound:
+			"notfound"
+		case ErrFailed:
+			"failed"
+		}
+		gotErrs = gotErrs.Append("\(tag):\(e.Path):\(e.Node)")
+	}
+	buf.Paths == ref.paths && buf.Parents == ref.parents && buf.Depths == ref.depths && buf.Duplicates == ref.dups && buf.TotalSize == ref.totalSize && buf.TotalAlloc == ref.totalAlloc && buf.UniqueFiles == ref.uniqueFiles && buf.Hardlinks == ref.hardlinks && gotErrs == ref.errors
 }

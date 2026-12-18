@@ -77,6 +77,50 @@ func Evolve(s State, e Event) State {
 	}
 }
 
+// PlacingRecordsALineEach: a plan Decide accepts records Planned and one
+// FileAdded per file, and they replay to an open backup on the plan's host
+// whose total is the sum of count times size and whose files are the sum
+// of the counts.
+law PlacingRecordsALineEach(seed int) {
+	for c in Script(seed, 40) {
+		match c {
+		case Plan as p:
+			let events = Decide(Absent, c) catch {
+			case Rejection:
+				continue
+			}
+			let mut total = int64(0)
+			let mut files = 0
+			for f in p.Files {
+				total = total + int64(f.Count)*f.Size
+				files = files + f.Count
+			}
+			let want = Open{S: Summary{Host: p.Host, Total: total, Files: files}}
+			if events.Len() != 1+p.Files.Len() || Replay(events) != want {
+				return false
+			}
+		case Store, Verify, Abort:
+		}
+	}
+	true
+}
+
+// EvolveIsTotal: an event the state cannot follow leaves the state as it
+// is, from every state.
+law EvolveIsTotal(s State, e Event) {
+	decideFollows(s, e) || Evolve(s, e) == s
+}
+
+// decideFollows reports whether s follows e: the six pairs Decide records.
+func decideFollows(s State, e Event) bool {
+	match (s, e) {
+	case (Absent, Planned), (Open, FileAdded), (Open, Stored), (Open, Aborted), (Held, Verified), (Held, Aborted):
+		true
+	case (_, _):
+		false
+	}
+}
+
 // Replay is the state of a backup with the history events, folded from
 // Absent.
 func Replay(events []Event) State {

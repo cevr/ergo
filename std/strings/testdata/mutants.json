@@ -241,6 +241,94 @@
       "killers": [
         "std/strings:law:IndexAnyFinds"
       ]
+    },
+    {
+      "name": "np4f3-padleft-after",
+      "origin": "wf10 NP4f-3",
+      "file": "std/strings/pad.ergo",
+      "from": "\tstrings.Repeat(utf8.RuneText(pad), width-n) + s\n",
+      "to": "\ts + strings.Repeat(utf8.RuneText(pad), width-n)\n",
+      "rule": "strings.PadLeft puts the pad before s.",
+      "killers": [
+        "std/strings:law:PadKeepsText"
+      ]
+    },
+    {
+      "name": "np4f3-padright-space",
+      "origin": "wf10 NP4f-3",
+      "file": "std/strings/pad.ergo",
+      "from": "\ts + strings.Repeat(utf8.RuneText(pad), width-n)\n",
+      "to": "\ts + strings.Repeat(\" \", width-n)\n",
+      "rule": "strings.PadRight pads with the rune it is given.",
+      "killers": [
+        "std/strings:law:PadPadsWithTheRune"
+      ]
+    },
+    {
+      "name": "np4f3-padleft-bytes",
+      "origin": "wf10 NP4f-3",
+      "file": "std/strings/pad.ergo",
+      "from": "\tlet n = utf8.RuneCount(s)\n\tif n >= width {\n\t\treturn s\n\t}\n\tstrings.Repeat",
+      "to": "\tlet n = len(s)\n\tif n >= width {\n\t\treturn s\n\t}\n\tstrings.Repeat",
+      "rule": "strings.PadLeft counts the runes of s, an invalid byte as one, as fmt's %*s does.",
+      "killers": [
+        "std/strings:law:PadWidth"
+      ]
+    },
+    {
+      "name": "np4f2-split-in-two",
+      "origin": "wf10 NP4f-2",
+      "file": "std/strings/strings.ergo",
+      "from": "{ strings.Split(s, sep) }",
+      "to": "{ strings.SplitN(s, sep, 2) }",
+      "rule": "strings.Split cuts at every separator, as the old body did.",
+      "killers": [
+        "std/strings:law:CountMatchesSplit"
+      ]
+    },
+    {
+      "name": "np4f2-lastindex-first",
+      "origin": "wf10 NP4f-2",
+      "file": "std/strings/strings.ergo",
+      "from": "{ strings.LastIndex(s, sub) }",
+      "to": "{ strings.Index(s, sub) }",
+      "rule": "strings.LastIndex finds the last occurrence.",
+      "killers": [
+        "std/strings:law:IndexFinds"
+      ]
+    },
+    {
+      "name": "np4f2-fold-is-equal",
+      "origin": "wf10 NP4f-2",
+      "file": "std/strings/strings.ergo",
+      "from": "{ strings.EqualFold(s, t) }",
+      "to": "{ s == t }",
+      "rule": "strings.EqualFold compares under simple Unicode case folding.",
+      "killers": [
+        "std/strings:law:EqualFoldFoldsCase"
+      ]
+    },
+    {
+      "name": "sq5-trimfunc-left",
+      "origin": "wf10 SQ5 (NS lane)",
+      "file": "std/strings/strings.ergo",
+      "from": "\ts.Slice(start, end)\n",
+      "to": "\ts.Slice(start, end+s.Len()-end)\n",
+      "rule": "stdlib.md strings 6: TrimFunc trims both ends, as Go's. The from moved to the pure-Ergo body this unit gave TrimFunc (it was a Go call).",
+      "killers": [
+        "std/strings:law:FieldsFuncAndTrimFuncAgree"
+      ]
+    },
+    {
+      "name": "sq5-fieldsfunc-is-fields",
+      "origin": "wf10 SQ5 (NS lane)",
+      "file": "std/strings/strings.ergo",
+      "from": "\t\tif sep(r) {\n",
+      "to": "\t\tif r == ' ' {\n",
+      "rule": "stdlib.md strings 6: FieldsFunc splits at the runes sep accepts. The from moved to the pure-Ergo body this unit gave FieldsFunc (it was a Go call).",
+      "killers": [
+        "std/strings:law:FieldsFuncAndTrimFuncAgree"
+      ]
     }
   ]
 }

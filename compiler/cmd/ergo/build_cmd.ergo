@@ -702,7 +702,16 @@ func runBuildCore(opts BuildOptions, workDir string, environ []string, cmdName s
 			}
 			return 0
 		}
-		writeEmittedFiles(outDir, plan.Files) catch {
+		let lib = backend.Direct.Lib(loaded, pkgPath, nativeExterns(stdDir)) catch {
+		case backend.Refused as r:
+			emitBuildError(cmdName, opts.Json, 1, refusalText(NotBuilt{Why: r.Why}))
+			return 1
+		}
+		let files = []testexec.EmittedFile{
+			testexec.EmittedFile{Path: "lib" + plan.TargetName + ".a", Content: lib.Archive.Text()},
+			testexec.EmittedFile{Path: "include/" + plan.TargetName + ".h", Content: lib.Header},
+		}
+		writeEmittedFiles(outDir, files) catch {
 		case fs.NotFound as nf:
 			emitBuildError(cmdName, opts.Json, 1, nf.Path+": write failed")
 			return 1
@@ -1007,12 +1016,18 @@ test BuildLibAndRunCmd {
 	}
 	assert codeLib == 0
 	assert strings.Contains(recLib.Text(), "/ws/outlib")
-	let libMod = mem.ReadFile("/ws/outlib/go.mod") catch {
+	let libArchive = mem.ReadFile("/ws/outlib/libcalc.a") catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 		return
 	}
-	assert strings.Contains(libMod, "module calc")
+	assert strings.Contains(libArchive, "!<arch>")
+	let libHeader = mem.ReadFile("/ws/outlib/include/calc.h") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+		return
+	}
+	assert strings.Contains(libHeader, "int64_t Add(")
 
 	let recEmit = io.NewRecorder()
 	let codeEmit = with context {
@@ -1025,6 +1040,82 @@ test BuildLibAndRunCmd {
 	}
 	assert codeEmit == 1
 	assert strings.Contains(recEmit.Text(), "native route refused: link platform")
+}
+
+// BuildLibWritesANativeArchiveAndHeader: ergo build --lib writes the
+// native archive lib<name>.a and its C header include/<name>.h for a
+// package of one exported int function, or of four (wide; the parameter
+// is listable, so both run), declaring each function, and writes neither
+// go.mod nor <name>.go.
+law BuildLibWritesANativeArchiveAndHeader(wide bool) {
+	let count = if wide { 4 } else { 1 }
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/app") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let mut src = ""
+	for i in 0..count {
+		src = src + "func F" + strconv.Itoa(i) + "(a int) int {\n\ta + " + strconv.Itoa(i) + "\n}\n\n"
+	}
+	mem.WriteFile("/ws/app/app.ergo", src) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let rec = io.NewRecorder()
+	let code = with context {
+		exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
+		fs.Files:    mem,
+		fs.Writes:   mem,
+		io.Stdout:   rec,
+		io.Stderr:   rec,
+	} {
+		RunBuildExec([]string{"--lib", "-o", "/out", "."}, "/ws/app", []string{}, NoHostSelf())
+	}
+	if code != 0 {
+		return false
+	}
+	let archive = mem.ReadFile("/out/libapp.a") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let (members, _) = objfmt.ReadArchive(archive.Bytes()) catch {
+	case objfmt.CorruptArchive:
+		return false
+	}
+	if members.Len() == 0 {
+		return false
+	}
+	let header = mem.ReadFile("/out/include/app.h") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	for i in 0..count {
+		if !strings.Contains(header, "int64_t F"+strconv.Itoa(i)+"(") {
+			return false
+		}
+	}
+	let mut wroteMod = true
+	let _ = mem.ReadFile("/out/go.mod") catch {
+	case fs.NotFound:
+		wroteMod = false
+		""
+	case fs.Denied | fs.Failed:
+		""
+	}
+	let mut wroteGo = true
+	let _ = mem.ReadFile("/out/app.go") catch {
+	case fs.NotFound:
+		wroteGo = false
+		""
+	case fs.Denied | fs.Failed:
+		""
+	}
+	!wroteMod && !wroteGo
 }
 
 // TheTsBindingNamesEachExportedSymbol: ergo build --lib --shared --ts
@@ -1140,7 +1231,9 @@ func nativeLawProgram(k uint32) string {
 }
 
 // nativeVerdictOf is what a build of target ends in, from the direct
-// backend itself (compiler/nb2/backend) on the program the check loaded:
+// backend itself (compiler/nb2/backend) on the program the check loaded,
+// for the platform an empty --platform resolves to on this host (the
+// plan's host default: darwin/arm64 on a Mac, linux/amd64 elsewhere):
 // the executable image it makes and true, or the refusal's text as build
 // and run print it and false; ("", false) when the target does not load or
 // check.
@@ -1159,7 +1252,17 @@ func nativeVerdictOf(workDir string, target string, self HostSelf) (string, bool
 		return ("", false)
 	}
 	let externs = nativeExterns(stdDir)
-	let image = backend.Direct.Build(loaded, driver.PackagePath(store, uint32(0)), externs) catch {
+	let platform = testexec.ValidatePlatform("") catch {
+	case testexec.PlanError:
+		return ("", false)
+	}
+	let tgt = match emit.TargetOf(platform) {
+	case option.Some{Value: t}:
+		t
+	case option.None:
+		return ("", false)
+	}
+	let image = backend.BuildFor(tgt, loaded, driver.PackagePath(store, uint32(0)), externs) catch {
 	case backend.Refused as r:
 		return (refusalText(NotBuilt{Why: r.Why}), false)
 	}
@@ -1222,10 +1325,44 @@ func elfMachineOf(image string) int {
 	int(b[18]) | int(b[19])<<8
 }
 
+func u32leAt(b []byte, at int) uint32 {
+	uint32(b[at]) | uint32(b[at+1])<<8 | uint32(b[at+2])<<16 | uint32(b[at+3])<<24
+}
+
+// machoIsMacOS is true of a Mach-O 64-bit image (magic feedfacf, little
+// endian) carrying an LC_BUILD_VERSION (0x32) naming platform 1 (macOS).
+func machoIsMacOS(image string) bool {
+	if image.Len() < 32 {
+		return false
+	}
+	let b = image.Bytes()
+	if !(int(b[0]) == 0xcf && int(b[1]) == 0xfa && int(b[2]) == 0xed && int(b[3]) == 0xfe) {
+		return false
+	}
+	let ncmds = int(u32leAt(b, 16))
+	let mut at = 32
+	let mut macOS = false
+	for _ in 0..ncmds {
+		if at+8 > b.Len() {
+			return false
+		}
+		let size = int(u32leAt(b, at+4))
+		if size < 8 {
+			return false
+		}
+		if u32leAt(b, at) == uint32(0x32) && size >= 12 && u32leAt(b, at+8) == uint32(1) {
+			macOS = true
+		}
+		at = at + size
+	}
+	macOS
+}
+
 // BuildPlatformPicksItsRuntimeAndMachine: ergo build, through Dispatch,
 // writes an AArch64 ELF executable exactly when --platform linux/arm64 is
-// given and an x86-64 one for linux/amd64; a platform the native route
-// does not link (windows/amd64) exits 1 with a refusal naming the
+// given and an x86-64 one for linux/amd64, and a Mach-O executable whose
+// LC_BUILD_VERSION names macOS for darwin/arm64; a platform the native
+// route does not link (windows/amd64) exits 1 with a refusal naming the
 // platforms it does link, and writes nothing.
 law BuildPlatformPicksItsRuntimeAndMachine(arm bool) {
 	let mem = fstest.NewMemory()
@@ -1251,6 +1388,11 @@ law BuildPlatformPicksItsRuntimeAndMachine(arm bool) {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return false
 	}
+	let (dcode, _) = dispatch([]string{"build", "--platform", "darwin/arm64", "-o", "/ws/out/dapp", "./app"})
+	let dimage = mem.ReadFile("/ws/out/dapp") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
 	let (refusedCode, refusal) = dispatch([]string{"build", "--platform", "windows/amd64", "-o", "/ws/out/win", "./app"})
 	let mut wroteRefused = true
 	let _ = mem.ReadFile("/ws/out/win") catch {
@@ -1260,7 +1402,7 @@ law BuildPlatformPicksItsRuntimeAndMachine(arm bool) {
 	case fs.Denied | fs.Failed:
 		""
 	}
-	code == 0 && elfMachineOf(image) == if arm { 183 } else { 62 } && refusedCode == 1 && !wroteRefused && strings.Contains(refusal, strings.Join(nativePlatforms, ", ")+" only, not windows/amd64")
+	code == 0 && elfMachineOf(image) == if arm { 183 } else { 62 } && dcode == 0 && machoIsMacOS(dimage) && refusedCode == 1 && !wroteRefused && strings.Contains(refusal, strings.Join(nativePlatforms, ", ")+" only, not windows/amd64")
 }
 
 let onArm64RunHost = context needs os.TestAmbient {

@@ -363,6 +363,61 @@
       "killers": [
         "modules/cells/canvas:law:QuadrantBlocksMatch2x2Subpixels"
       ]
+    },
+    {
+      "name": "cells-host-live-speaks-initial-pass",
+      "origin": "wf10 CELLS-HOST-LAYOUT-SCROLL-FIELD-AND-MOUSE",
+      "file": "modules/cells/host/host.ergo",
+      "from": "\tlet initial = h.patches == 0\n",
+      "to": "\tlet initial = h.patches < 0\n",
+      "rule": "LiveRegionSpeaksOnce: the first pass that shows a view says nothing for its live regions; only post-initial Insert or Set of a non-empty LiveNode speaks OSC 9.",
+      "killers": [
+        "modules/cells/host:law:LiveRegionSpeaksOnce"
+      ]
+    },
+    {
+      "name": "cells-host-resize-keeps-old-layout-width",
+      "origin": "wf10 CELLS-HOST-LAYOUT-SCROLL-FIELD-AND-MOUSE",
+      "file": "modules/cells/host/host.ergo",
+      "from": "\th.cols = cols\n",
+      "to": "\th.cols = h.cols\n",
+      "rule": "ResizedReflowsTheTree: a Resized key takes the new window's width for the kept tree and grid, so text that wrapped at the old width lays out again on one line instead of keeping the old width.",
+      "killers": [
+        "modules/cells/host:law:ResizedReflowsTheTree"
+      ]
+    },
+    {
+      "name": "cells-host-edit-caret-clamped-wrong",
+      "origin": "wf10 CELLS-HOST-LAYOUT-SCROLL-FIELD-AND-MOUSE",
+      "file": "modules/cells/host/input.ergo",
+      "from": "\tif width <= col {\n\t\treturn s.Len()\n\t}\n",
+      "to": "\tif width <= col {\n\t\treturn s.Len() - 1\n\t}\n",
+      "rule": "InputCaretEditsAtCaret: a click past the end of a field clamps the caret to the text's end, not one rune short, so the next typed rune goes at the end.",
+      "killers": [
+        "modules/cells/host:law:InputCaretEditsAtCaret"
+      ]
+    },
+    {
+      "name": "cells-host-reallocates-back-grid",
+      "origin": "wf10 CELLS-HOST-STEADY-FRAME-ALLOCATES-ONLY-ITS-OUTPUT",
+      "file": "modules/cells/host/host.ergo",
+      "from": "\tif h.back.Cols != h.cols || h.back.Rows != h.rows {\n\t\th.back = grid.New(h.cols, h.rows)\n\t}\n",
+      "to": "\th.back = grid.New(h.cols, h.rows)\n",
+      "rule": "SteadyFrameAllocatesOnlyItsOutput: draw reuses the kept back grid when the size is unchanged instead of reallocating grid.New on every frame.",
+      "killers": [
+        "modules/cells/host:law:hostAllocs.SteadyFrameAllocatesOnlyItsOutput"
+      ]
+    },
+    {
+      "name": "cells-host-scroll-draws-twice",
+      "origin": "wf10 CELLS-HOST-STEADY-FRAME-ALLOCATES-ONLY-ITS-OUTPUT",
+      "file": "modules/cells/host/play.ergo",
+      "from": "\t\t\tlet before = h.patches\n\t\t\ttry report(h)\n\t\t\tif h.patches == before {\n\t\t\t\tredraw(h)\n\t\t\t}\n",
+      "to": "\t\t\tredraw(h)\n\t\t\ttry report(h)\n",
+      "rule": "SteadyFrameAllocatesOnlyItsOutput: ScrollOn reports the new viewport first and redraws only when report emitted no patch, avoiding two draws per scroll.",
+      "killers": [
+        "modules/cells/host:law:hostAllocs.SteadyFrameAllocatesOnlyItsOutput"
+      ]
     }
   ]
 }

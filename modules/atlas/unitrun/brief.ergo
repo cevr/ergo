@@ -24,7 +24,13 @@ type CheckBrief {
 	Argv []string,
 }
 
-// Brief is one unit to run: its name, the repository its workspace copies (relative to the brief's folder unless absolute) and how (temp, or lanework from Base), its implementor's prompt and thread, its checks, at most one verifier (a model of another maker), how many implementor rounds it gets before a failing check ends it (0: three), and its spend bound.
+// RoleRules are the standing rules a brief gives each role, which its thread's system prompt carries word for word.
+type RoleRules {
+	Implementor string,
+	Verifier    string,
+}
+
+// Brief is one unit to run: its name, the repository (relative to the brief's folder unless absolute) and how its workspace is made from it (temp: a copy; lanework: a lane made from Base; git: none, the repository is an existing git work tree the unit works in, in place), its implementor's prompt and thread, its checks, at most one verifier (a model of another maker), how many implementor rounds it gets before a failing check ends it (0: three), its spend bound, and the rules each role's system prompt carries (none when absent).
 type Brief {
 	Unit        string,
 	Repo        string,
@@ -36,6 +42,17 @@ type Brief {
 	Verifier    []ThreadBrief,
 	MaxRounds   int,
 	Spend       SpendBound,
+	Rules       json.Optional[RoleRules],
+}
+
+// RulesOf is the rules b gives role, "" when it gives none.
+func RulesOf(b Brief, role string) string {
+	match b.Rules {
+	case json.Present[RoleRules] as r:
+		if role == "verifier" { r.Value.Verifier } else { r.Value.Implementor }
+	case json.Absent:
+		""
+	}
 }
 
 // BadBrief is a brief that cannot be read or decoded, and why.
@@ -154,7 +171,7 @@ func BriefRefusal(b Brief) string {
 // ABriefRunsOnTwoMakers: a brief runs with a check, at most one verifier whose model another maker makes (on two families, or on two models of one gateway), and live threads only under a spend bound on both input and output; changing any of these makes it a refusal.
 law ABriefRunsOnTwoMakers(unit string) {
 	let name = laneName(unit)
-	let ok = Brief{Unit: name, Repo: "repo", Workspace: "temp", Base: "", Prompt: "p", Implementor: ThreadBrief{Family: "anthropic", Model: "", Script: "i.json"}, Checks: []CheckBrief{CheckBrief{Name: "c", Argv: []string{"true"}}}, Verifier: []ThreadBrief{ThreadBrief{Family: "codex", Model: "", Script: "v.json"}}, MaxRounds: 0, Spend: SpendBound{Input: 0, Output: 0}}
+	let ok = Brief{Unit: name, Repo: "repo", Workspace: "temp", Base: "", Prompt: "p", Implementor: ThreadBrief{Family: "anthropic", Model: "", Script: "i.json"}, Checks: []CheckBrief{CheckBrief{Name: "c", Argv: []string{"true"}}}, Verifier: []ThreadBrief{ThreadBrief{Family: "codex", Model: "", Script: "v.json"}}, MaxRounds: 0, Spend: SpendBound{Input: 0, Output: 0}, Rules: json.Absent}
 	let bound = SpendBound{Input: 2000000, Output: 200000}
 	let live = Brief{..ok, Implementor: ThreadBrief{Family: "opencode-go", Model: "kimi-k3.1-pro", Script: ""}, Verifier: []ThreadBrief{ThreadBrief{Family: "opencode-go", Model: "qwen4-max", Script: ""}}, Spend: bound}
 	let sameFamily = Brief{..ok, Verifier: []ThreadBrief{ThreadBrief{Family: "anthropic", Model: "", Script: "v.json"}}}
