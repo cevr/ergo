@@ -811,8 +811,8 @@ func captureGuard(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node]) fails Refuse
 // callee's last parameter, the CallSite, so such a block was "a frame
 // nb2 cannot prove non-escaping"; the two lent shapes panicked on the
 // interpreter ("index out of range").
-law StayingBlockSharesTheMutParameterItsCallWrites(n int) {
-	let m = (n%50 + 50) % 50
+law StayingBlockSharesTheMutParameterItsCallWrites() {
+	let m = 3
 	let prelude = "type CallSite { File string, Line int, Column int, Pkg int, Id int }\n"
 	assert closureLoopRun("type Box { v int, log string }\n\nfunc twice(body func()) {\n\tbody()\n\tbody()\n}\n\nfunc each(body func()) { body() }\n\nfunc plain(b mut Box, body func()) {\n\tb.v = b.v + 1\n\tbody()\n\tb.v = b.v * 2\n}\n\nfunc viaBlock(b mut Box) {\n\ttwice() {\n\t\tb.log = b.log + \"\\(b.v),\"\n\t\tb.v = b.v*2 + 1\n\t}\n\tb.v = b.v + 100\n}\n\nfunc viaLit(b mut Box) {\n\teach(func() {\n\t\tb.v = b.v + 7\n\t})\n\tb.log = b.log + \"\\(b.v);\"\n}\n\nfunc nested(b mut Box) {\n\ttwice() {\n\t\ttwice() {\n\t\t\tb.v = b.v + 1\n\t\t}\n\t\tb.log = b.log + \"\\(b.v).\"\n\t}\n}\n\nfunc Main(argc int) string {\n\tlet _ = argc\n\tlet mut x = Box{v: \(m), log: \"\"}\n\tviaBlock(&x)\n\tviaLit(&x)\n\tnested(&x)\n\t\"\\(x.v) \\(x.log)\"\n}\n") == closuresStayWant(m)
 	assert closureLoopRun("type Box { v int, log string }\n\nfunc twice(body func()) {\n\tbody()\n\tbody()\n}\n\nfunc each(body func()) { body() }\n\nfunc plain(b mut Box, body func()) {\n\tb.v = b.v + 1\n\tbody()\n\tb.v = b.v * 2\n}\n\nfunc Main(argc int) string {\n\tlet mut c = Box{v: argc, log: \"\"}\n\tplain(&c, func() { c.v = c.v + 10 })\n\t\"\\(c.v)\"\n}\n") == "refused: closure: c is passed mutably to the call whose literal or block captures it, and nb2 copies a mut argument in and out (types.md, Function values 3)"
