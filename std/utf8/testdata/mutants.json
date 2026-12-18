@@ -24,6 +24,66 @@
       "killers": [
         "std/utf8:law:IsPunctAndIsSymbolAreGos"
       ]
+    },
+    {
+      "name": "np4f1-runecount-bytes",
+      "origin": "wf10 NP4f-1",
+      "file": "std/utf8/utf8.ergo",
+      "decl": "RuneCount",
+      "from": "{ utf8.RuneCountInString(s) }",
+      "to": "{ len(s) }",
+      "rule": "utf8.RuneCount counts runes, an invalid byte as one.",
+      "killers": [
+        "std/utf8:law:RuneCountAddsRune"
+      ]
+    },
+    {
+      "name": "np4f3-runelen-text",
+      "origin": "wf10 NP4f-3",
+      "file": "std/utf8/utf8.ergo",
+      "decl": "RuneLen",
+      "from": "func RuneLen(r rune) int { utf8.RuneLen(r) }",
+      "to": "func RuneLen(r rune) int { len(RuneText(r)) }",
+      "rule": "utf8.RuneLen is -1 for a rune that is not valid, as Go's utf8.RuneLen.",
+      "killers": [
+        "std/utf8:law:RuneLenIsTextLenOrMinusOne"
+      ]
+    },
+    {
+      "name": "sq5-isdigit-is-number",
+      "origin": "wf10 SQ5 (NS lane)",
+      "file": "std/utf8/utf8.ergo",
+      "decl": "IsDigit",
+      "from": "{ unicode.IsDigit(r) }",
+      "to": "{ unicode.IsNumber(r) }",
+      "rule": "stdlib.md strings 8: IsDigit is class Nd, not every number.",
+      "killers": [
+        "std/utf8:law:IsDigitLetterUpperSpaceAreGos"
+      ]
+    },
+    {
+      "name": "sq5-isletter-is-upper",
+      "origin": "wf10 SQ5 (NS lane)",
+      "file": "std/utf8/utf8.ergo",
+      "decl": "IsLetter",
+      "from": "{ unicode.IsLetter(r) }",
+      "to": "{ unicode.IsUpper(r) }",
+      "rule": "stdlib.md strings 8: IsLetter is category L.",
+      "killers": [
+        "std/utf8:law:IsDigitLetterUpperSpaceAreGos"
+      ]
+    },
+    {
+      "name": "sq5-isspace-ascii",
+      "origin": "wf10 SQ5 (NS lane)",
+      "file": "std/utf8/utf8.ergo",
+      "decl": "IsSpace",
+      "from": "{ unicode.IsSpace(r) }",
+      "to": "{ r == ' ' || r == '\\t' || r == '\\n' || r == '\\v' || r == '\\f' || r == '\\r' }",
+      "rule": "stdlib.md strings 8: IsSpace is Go's unicode.IsSpace, U+0085, U+00A0 and class Z included.",
+      "killers": [
+        "std/utf8:law:IsDigitLetterUpperSpaceAreGos"
+      ]
     }
   ]
 }
