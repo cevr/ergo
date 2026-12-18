@@ -209,7 +209,18 @@ law RelationsNameHeldNodes(seed int) {
 						return false
 					}
 					for j, rel in rels[i] {
-						let k = relKey(rel)
+						let mut k Key = NoKey
+						match rel {
+						case Controls as x:
+							k = x.To
+						case LabelledBy as x:
+							k = x.To
+						case DescribedBy as x:
+							k = x.To
+						case ActiveDescendant as x:
+							k = x.To
+						case OpensPopup:
+						}
 						let mut want = "none"
 						match k {
 						case IntKey as x:

@@ -156,6 +156,276 @@
       "killers": [
         "std/ui:law:GroupArgs.GroupArgsAgreeWithGo"
       ]
+    },
+    {
+      "name": "ui-canvas-paint-dropped",
+      "origin": "wf10 corpus H5c",
+      "file": "std/ui/paint.ergo",
+      "from": "Height: height, Paint: ops}",
+      "to": "Height: height, Paint: ops[0:0]}",
+      "rule": "A canvas node holds what its draw function painted.",
+      "killers": ["std/ui:law:PaintMatchesList"]
+    },
+    {
+      "name": "ui-clip-no-pop",
+      "origin": "wf10 corpus H5c",
+      "file": "std/ui/paint.ergo",
+      "from": "\tadd(p, PushClip{X: x, Y: y, W: w, H: h})\n\tbody()\n\tadd(p, PopPaint)",
+      "to": "\tadd(p, PushClip{X: x, Y: y, W: w, H: h})\n\tbody()",
+      "rule": "Clipped ends its clip after its body: a canvas's list is balanced.",
+      "killers": ["std/ui:law:PaintMatchesList"]
+    },
+    {
+      "name": "ui-image-screenshot-unsaid",
+      "origin": "wf10 G9 UI-IMAGE",
+      "file": "std/ui/paint.ergo",
+      "from": "\t\tcase ImageOp as x:\n\t\t\tout = out.Append(at + \"image \\(x.Src)\\(partText(x.Part)) at \\(x.X) \\(x.Y) \\(x.W) \\(x.H)\")\n",
+      "to": "\t\tcase ImageOp:\n",
+      "rule": "PaintMatchesList: a screenshot has a line for each paint op, an image's too.",
+      "killers": ["std/ui:law:PaintMatchesList"]
+    },
+    {
+      "name": "ui-image-sprite-whole",
+      "origin": "wf10 G9 UI-IMAGE",
+      "file": "std/ui/paint.ergo",
+      "from": "\tadd(p, ImageOp{Src: src, Part: part, X: x, Y: y, W: w, H: h})",
+      "to": "\tadd(p, ImageOp{Src: src, Part: WholeImage, X: x, Y: y, W: w, H: h})",
+      "rule": "PaintMatchesList: a sprite draws its region of the atlas, not the whole image.",
+      "killers": ["std/ui:law:PaintMatchesList"]
+    },
+    {
+      "name": "ui-rect-path-open",
+      "origin": "wf10 corpus H5c",
+      "file": "std/ui/paint.ergo",
+      "from": "LineTo{X: x, Y: y + h}, ClosePath}}",
+      "to": "LineTo{X: x, Y: y + h}}}",
+      "rule": "RectPath is closed.",
+      "killers": ["std/ui:law:PaintMatchesList"]
+    },
+    {
+      "name": "ui-stroke-as-fill",
+      "origin": "wf10 corpus H5c",
+      "file": "std/ui/paint.ergo",
+      "from": "\tadd(p, StrokeOp{Path: Path{Segs: []Seg{}}, Color: c, Width: width})",
+      "to": "\tlet _ = width\n\tadd(p, FillOp{Path: Path{Segs: []Seg{}}, Color: c})",
+      "rule": "Stroke strokes; it does not fill.",
+      "killers": ["std/ui:law:PaintMatchesList"]
+    },
+    {
+      "name": "ui-stroke-width-dropped",
+      "origin": "wf10 corpus H5c",
+      "file": "std/ui/paint.ergo",
+      "from": "StrokeOp{Path: Path{Segs: []Seg{}}, Color: c, Width: width}",
+      "to": "StrokeOp{Path: Path{Segs: []Seg{}}, Color: c, Width: 1.0}",
+      "rule": "A stroke keeps its width.",
+      "killers": ["std/ui:law:PaintMatchesList"]
+    },
+    {
+      "name": "ui-transform-pushed-after-body",
+      "origin": "wf10 corpus H5c",
+      "file": "std/ui/paint.ergo",
+      "from": "\tadd(p, PushTransform{M: m})\n\tbody()",
+      "to": "\tbody()\n\tadd(p, PushTransform{M: m})",
+      "rule": "Transformed's body paints under its transform.",
+      "killers": ["std/ui:law:PaintMatchesList"]
+    },
+    {
+      "name": "ui-presence-enter-never-settles",
+      "origin": "wf10 corpus H5e",
+      "file": "std/ui/presence.ergo",
+      "from": "\tif n.motion == 0 && p >= 1.0 {\n\t\tn = presenceItem{..n, motion: 1, from: 1.0}\n\t}\n",
+      "to": "",
+      "rule": "An entry that reaches T 1 is Present.",
+      "killers": ["std/ui:law:TransitionEndsAtLayout"]
+    },
+    {
+      "name": "ui-presence-exit-dropped",
+      "origin": "wf10 corpus H5e",
+      "file": "std/ui/presence.ergo",
+      "from": "\t\t\tafter[last] = xs.Append(e)\n",
+      "to": "\t\t\tlet _ = e\n\t\t\tafter[last] = xs\n",
+      "rule": "A row the list loses stays on the screen while it exits.",
+      "killers": ["std/ui:law:ExitTakesItsDuration"]
+    },
+    {
+      "name": "ui-presence-exit-first",
+      "origin": "wf10 corpus H5e",
+      "file": "std/ui/presence.ergo",
+      "from": "\t\t\tmatch after.Get(last) {\n",
+      "to": "\t\t\tlast = -1\n\t\t\tmatch after.Get(last) {\n",
+      "rule": "An exiting row stays after the row that was before it.",
+      "killers": ["std/ui:law:ExitTakesItsDuration"]
+    },
+    {
+      "name": "ui-presence-exit-never-ends",
+      "origin": "wf10 corpus H5e",
+      "file": "std/ui/presence.ergo",
+      "from": "\tif n.motion == 2 && p <= 0.0 {\n\t\treturn option.None\n\t}\n",
+      "to": "",
+      "rule": "An exit that reaches T 0 removes its row.",
+      "killers": ["std/ui:law:TransitionEndsAtLayout"]
+    },
+    {
+      "name": "ui-presence-exit-restarts",
+      "origin": "wf10 corpus H5e",
+      "file": "std/ui/presence.ergo",
+      "from": "start: now, from: progressOf(it, now, dur), ran: it.ran}",
+      "to": "start: now, from: 1.0, ran: it.ran}",
+      "rule": "An exit starts from the T the row had.",
+      "killers": ["std/ui:law:ExitTakesItsDuration"]
+    },
+    {
+      "name": "ui-presence-moves-off-frame",
+      "origin": "wf10 corpus H5e",
+      "file": "std/ui/presence.ergo",
+      "from": "\tcase option.None:\n\t}\n\tlet p = progressOf(n, time, dur)",
+      "to": "\tcase option.None:\n\t\ttime = now + 10ms\n\t}\n\tlet p = progressOf(n, time, dur)",
+      "rule": "Progress moves only on frames.",
+      "killers": ["std/ui:law:PresenceKeepsTheList"]
+    },
+    {
+      "name": "ui-presence-new-present",
+      "origin": "wf10 corpus H5e",
+      "file": "std/ui/presence.ergo",
+      "from": "\t\t\tif !fresh {\n\t\t\t\tit = presenceItem{key: k, motion: 0,",
+      "to": "\t\t\tif !fresh && false {\n\t\t\t\tit = presenceItem{key: k, motion: 0,",
+      "rule": "A row that comes after the first pass enters from T 0.",
+      "killers": ["std/ui:law:PresenceKeepsTheList"]
+    },
+    {
+      "name": "ui-presence-no-frames",
+      "origin": "wf10 corpus H5e",
+      "file": "std/ui/presence.ergo",
+      "from": "\tif moving {\n\t\tf.moving = true\n\t}\n",
+      "to": "\tlet _ = moving\n",
+      "rule": "The view asks for frames while a row moves.",
+      "killers": ["std/ui:law:PresenceKeepsTheList"]
+    },
+    {
+      "name": "ink-readout-unstyled",
+      "origin": "wf10 UC-GAP1",
+      "file": "std/ui/readout.ergo",
+      "from": "ReadoutNode{Readout: r.id, Reserve: reserve, Style: style}",
+      "to": "ReadoutNode{Readout: r.id, Reserve: reserve, Style: Plain()}",
+      "rule": "ReadoutStyled keeps the Style it is given",
+      "killers": ["std/ui:law:InkShowsInTheScreenshot"]
+    },
+    {
+      "name": "live-burst-posts-each",
+      "origin": "wf10 LIVE",
+      "file": "std/ui/readout.ergo",
+      "from": "\t\tif !sync.Modify(w.pending, func(b bool) (bool, bool) { (b, true) }) {",
+      "to": "\t\tif true {",
+      "rule": "Publishes before the host takes the first post one Published.",
+      "killers": ["std/ui:law:LiveCostsNoPass"]
+    },
+    {
+      "name": "live-equal-text-wakes",
+      "origin": "wf10 LIVE",
+      "file": "std/ui/readout.ergo",
+      "from": "\tif !changed {\n\t\treturn\n\t}\n",
+      "to": "\tlet _ = changed\n",
+      "rule": "A Publish of the text a readout reads already wakes no host.",
+      "killers": ["std/ui:law:LiveCostsNoPass"]
+    },
+    {
+      "name": "live-never-watched",
+      "origin": "wf10 LIVE",
+      "file": "std/ui/readout.ergo",
+      "from": "\t\tif has(s.readouts, r.id) {",
+      "to": "\t\tif true || has(s.readouts, r.id) {",
+      "rule": "A session watches each readout a pass placed.",
+      "killers": ["std/ui:law:LiveCostsNoPass"]
+    },
+    {
+      "name": "live-shown-reserve",
+      "origin": "wf10 LIVE",
+      "file": "std/ui/readout.ergo",
+      "from": "\t\t\tTextNode{Value: t.Value, Style: style}",
+      "to": "\t\t\tlet _ = t\n\t\t\tTextNode{Value: x.Reserve, Style: style}",
+      "rule": "A readout shows what it reads now, not its reserve.",
+      "killers": ["std/ui:law:LiveCostsNoPass"]
+    },
+    {
+      "name": "live-taken-keeps-pending",
+      "origin": "wf10 LIVE",
+      "file": "std/ui/readout.ergo",
+      "from": "\t\tw.Value.pending.Set(false)",
+      "to": "\t\tw.Value.pending.Set(true)",
+      "rule": "Once the host takes a Published, the next new text posts again.",
+      "killers": ["std/ui:law:LiveCostsNoPass"]
+    },
+    {
+      "name": "ug2-key-declared-inverted",
+      "origin": "wf10 UG2",
+      "file": "std/ui/relate.ergo",
+      "from": "\t\ts.Access.Key == k\n",
+      "to": "\t\ts.Access.Key != k\n",
+      "rule": "RelationsNameHeldNodes: a relation resolves to the node that declares its key.",
+      "killers": ["std/ui:law:RelationsNameHeldNodes"]
+    },
+    {
+      "name": "ug2-key-not-under",
+      "origin": "wf10 UG2",
+      "file": "std/ui/relate.ergo",
+      "from": "\t\t\tmatch keyFrom[E](m, e.first, k) {",
+      "to": "\t\t\tmatch keyFrom[E](m, None, k) {",
+      "rule": "RelationsNameHeldNodes: a relation resolves to a keyed node anywhere in the tree, not only at the top.",
+      "killers": ["std/ui:law:RelationsNameHeldNodes"]
+    },
+    {
+      "name": "ug2-labelledby-unresolved",
+      "origin": "wf10 UG2",
+      "file": "std/ui/relate.ergo",
+      "from": "\tcase LabelledBy as x:\n\t\tx.To\n",
+      "to": "\tcase LabelledBy:\n\t\tNoKey\n",
+      "rule": "RelationsNameHeldNodes: a LabelledBy resolves to the node that declares its key.",
+      "killers": ["std/ui:law:RelationsNameHeldNodes"]
+    },
+    {
+      "name": "ui-keep-every-pass",
+      "origin": "wf10 corpus UC scroll-to-row",
+      "file": "std/ui/rows.ergo",
+      "from": "\tif keep != follow {\n",
+      "to": "\tif keep != follow || true {\n",
+      "rule": "RowsKeeping moves the offset only when keep changed: a host's scroll after it stays.",
+      "killers": ["std/ui:law:RowsKeepTheCursor"]
+    },
+    {
+      "name": "ui-keep-never-moves",
+      "origin": "wf10 corpus UC scroll-to-row",
+      "file": "std/ui/rows.ergo",
+      "from": "\t\t\tv.Offset = Keep(keep, rowHeight, v)\n",
+      "to": "\t\t\tlet _ = Keep(keep, rowHeight, v)\n",
+      "rule": "RowsKeeping brings a changed keep row into view.",
+      "killers": ["std/ui:law:RowsKeepTheCursor"]
+    },
+    {
+      "name": "ui-keep-past-end",
+      "origin": "wf10 corpus UC scroll-to-row",
+      "file": "std/ui/rows.ergo",
+      "from": "\t\tif keep >= 0 && keep < count {\n",
+      "to": "\t\tif keep >= 0 {\n",
+      "rule": "A keep past the list's end moves nothing.",
+      "killers": ["std/ui:law:RowsKeepTheCursor"]
+    },
+    {
+      "name": "ui-keep-top-only",
+      "origin": "wf10 corpus UC scroll-to-row",
+      "file": "std/ui/rows.ergo",
+      "from": "\tif bottom > v.Offset+v.Height {\n\t\treturn bottom - v.Height\n\t}",
+      "to": "\tif bottom > v.Offset+v.Height {\n\t\treturn top\n\t}",
+      "rule": "A row below the viewport comes into view at the viewport's bottom, the least move.",
+      "killers": ["std/ui:law:RowsKeepTheCursor"]
+    },
+    {
+      "name": "ui-rows-bottom-not-rounded-up",
+      "origin": "wf10 corpus H5b",
+      "file": "std/ui/rows.ergo",
+      "from": "\t\tbottom = bottom + 1\n",
+      "to": "\t\tbottom = bottom + 0\n",
+      "rule": "Rows writes a row the viewport shows in part.",
+      "killers": ["std/ui:law:RowsAreTheCutEach"]
     }
   ]
 }
