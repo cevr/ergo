@@ -232,6 +232,16 @@
       "to": "let mut r = eval.NewGenStream(uint64(1), c.Name, uint64(0))",
       "rule": "A machine law's generated runs draw from the run's seed and the law's name, as stage 0's do, so --seed N draws what stage 0 draws at N.",
       "killers": ["compiler/testexec:law:MachineLawsPastTheBudgetRunTraces"]
+    },
+    {
+      "name": "testexec-machine-trace-union-rank-flat",
+      "origin": "wf10 EVAL-GENERATE-VAL-DRAWS-A-TYPE-THROUGH-ITS-NEW-FUNCTION r2",
+      "file": "compiler/eval/cases.ergo",
+      "decl": "openRankOf",
+      "from": "func openRankOf(tp TypePool, tid uint32, cur Map[uint32, int], open Map[uint32, bool]) int {\n\tlet idx = int(tid)\n\tlet kd = tp.Kind[idx]\n\tif kd == KindDefined {\n\t\treturn rankOf(tp, tp.Elem[idx], cur, open)\n\t}\n\tif kd == KindUnion {\n\t\tlet start = int(tp.Aux[idx])\n\t\tlet cnt = int(tp.Count[idx])\n\t\tlet mut least = judgeRankInfinite\n\t\tfor i in 0..cnt {\n\t\t\tlet k = rankOf(tp, tp.FieldType[start+i], cur, open)\n\t\t\tif k < least {\n\t\t\t\tleast = k\n\t\t\t}\n\t\t}\n\t\tif least >= judgeRankInfinite {\n\t\t\treturn judgeRankInfinite\n\t\t}\n\t\treturn least + 1\n\t}\n",
+      "to": "func openRankOf(tp TypePool, tid uint32, cur Map[uint32, int], open Map[uint32, bool]) int {\n\tlet idx = int(tid)\n\tlet kd = tp.Kind[idx]\n\tif kd == KindDefined {\n\t\treturn rankOf(tp, tp.Elem[idx], cur, open)\n\t}\n\tif kd == KindUnion {\n\t\treturn 1\n\t}\n",
+      "rule": "A union variant's value rank is one past its least variant, nested unions included, as stage 0's check.ValueRanks.Rank; a flat rank of 1 for a union ties Usable and Unusable at depth 0 so machine-law traces draw a different variant stream than stage 0's $ExploreRuns.",
+      "killers": ["compiler/testexec:law:MachineTracesPickStage0SmallVariants"]
     }
   ]
 }

@@ -1705,73 +1705,185 @@ func IdenticalVals(arena ValArena, a Val, b Val) bool {
 	a.Data == b.Data
 }
 
-func typeContainsNamedCycle(prog Program, tid uint32, target uint32, depth int) bool {
-	if depth <= 0 || int(tid) >= prog.Types.Kind.Len() {
-		return false
+// judgeRankInfinite is the rank of a type with no finite value while it is
+// solved, as check.ValueRanks's infinite.
+let judgeRankInfinite = 1000000000
+
+// rankReach collects the named types (records, unions and defined types)
+// tid reaches into open, once each: the set ValueRanks solves.
+func rankReach(tp TypePool, tid uint32, open mut Map[uint32, bool], order mut []uint32) {
+	let idx = int(tid)
+	if idx < 0 || idx >= tp.Kind.Len() {
+		return
 	}
-	let kd = prog.Types.Kind[int(tid)]
-	if kd == KindRecord || kd == KindTuple {
-		let start = int(prog.Types.Aux[int(tid)])
-		let cnt = int(prog.Types.Count[int(tid)])
-		for i in 0..cnt {
-			let ft = prog.Types.FieldType[start+i]
-			if ft == target || typeContainsNamedCycle(prog, ft, target, depth-1) {
-				return true
+	let kd = tp.Kind[idx]
+	if kd == KindRecord || kd == KindUnion || kd == KindDefined {
+		if (*open).Get(tid) != option.None {
+			return
+		}
+		(*open)[tid] = true
+		*order = (*order).Append(tid)
+		if kd == KindDefined {
+			rankReach(tp, tp.Elem[idx], open, order)
+		} else {
+			let start = int(tp.Aux[idx])
+			let cnt = int(tp.Count[idx])
+			for i in 0..cnt {
+				rankReach(tp, tp.FieldType[start+i], open, order)
 			}
 		}
-	}
-	if kd == KindSlice {
-		let et = prog.Types.Elem[int(tid)]
-		return et == target || typeContainsNamedCycle(prog, et, target, depth-1)
-	}
-	false
-}
-
-func variantRank(prog Program, tid uint32, depth int) int {
-	if int(tid) >= prog.Types.Kind.Len() || depth <= 0 {
-		return 100
-	}
-	let kd = prog.Types.Kind[int(tid)]
-	if kd == KindBool || kd == KindInt || kd == KindFloat || kd == KindString || kd == KindDuration || kd == KindSlice || kd == KindMap {
-		return 0
+		return
 	}
 	if kd == KindTuple {
-		let start = int(prog.Types.Aux[int(tid)])
-		let cnt = int(prog.Types.Count[int(tid)])
-		let mut best = 0
+		let start = int(tp.Aux[idx])
+		let cnt = int(tp.Count[idx])
 		for i in 0..cnt {
-			let r = variantRank(prog, prog.Types.FieldType[start+i], depth-1) + 1
-			if r > best {
-				best = r
-			}
+			rankReach(tp, tp.FieldType[start+i], open, order)
 		}
-		return best
+		return
 	}
-	if kd == KindRecord {
-		let start = int(prog.Types.Aux[int(tid)])
-		let cnt = int(prog.Types.Count[int(tid)])
-		let mut best = 0
-		for i in 0..cnt {
-			let ft = prog.Types.FieldType[start+i]
-			if ft == tid || typeContainsNamedCycle(prog, ft, tid, 4) {
-				return 100
-			}
-			let r = variantRank(prog, ft, depth-1) + 1
-			if r > best {
-				best = r
-			}
-		}
-		return best
+	if kd == KindSlice || kd == KindArray {
+		rankReach(tp, tp.Elem[idx], open, order)
+		return
 	}
-	1
+	if kd == KindMap {
+		rankReach(tp, tp.Elem[idx], open, order)
+		rankReach(tp, tp.Aux[idx], open, order)
+	}
 }
 
-// SmallVariantTypes selects the smallest-ranked union variants for depth <= 0 fallback.
+// rankMaxOf is the largest rank of a record's or tuple's fields: -1 for
+// no field, judgeRankInfinite - 1 when one has no finite value.
+func rankMaxOf(tp TypePool, start int, cnt int, cur Map[uint32, int], open Map[uint32, bool]) int {
+	let mut most = -1
+	for i in 0..cnt {
+		let k = rankOf(tp, tp.FieldType[start+i], cur, open)
+		if k >= judgeRankInfinite {
+			return judgeRankInfinite - 1
+		}
+		if k > most {
+			most = k
+		}
+	}
+	most
+}
+
+// rankOf is ValueRanks's rank of tid: an open named type's current rank,
+// else its underlying shape's rank (a struct or union adds one, a basic
+// type, slice or Map is 0).
+func rankOf(tp TypePool, tid uint32, cur Map[uint32, int], open Map[uint32, bool]) int {
+	let idx = int(tid)
+	if idx < 0 || idx >= tp.Kind.Len() {
+		return 0
+	}
+	if open.Get(tid) != option.None {
+		match cur.Get(tid) {
+		case option.Some{Value: k}:
+			return k
+		case option.None:
+			return judgeRankInfinite
+		}
+	}
+	let kd = tp.Kind[idx]
+	if kd == KindTuple || kd == KindRecord {
+		return 1 + rankMaxOf(tp, int(tp.Aux[idx]), int(tp.Count[idx]), cur, open)
+	}
+	if kd == KindUnion {
+		let start = int(tp.Aux[idx])
+		let cnt = int(tp.Count[idx])
+		let mut least = judgeRankInfinite
+		for i in 0..cnt {
+			let k = rankOf(tp, tp.FieldType[start+i], cur, open)
+			if k < least {
+				least = k
+			}
+		}
+		if least >= judgeRankInfinite {
+			return judgeRankInfinite
+		}
+		return least + 1
+	}
+	if kd == KindDefined {
+		return rankOf(tp, tp.Elem[idx], cur, open)
+	}
+	if kd == KindOp {
+		return judgeRankInfinite
+	}
+	0
+}
+
+// openRankOf is the rank of one open named type from the ranks cur of the
+// open set: a defined type its underlying's, a union one past its least
+// variant (none when all have no finite value), a record one past its
+// largest field.
+func openRankOf(tp TypePool, tid uint32, cur Map[uint32, int], open Map[uint32, bool]) int {
+	let idx = int(tid)
+	let kd = tp.Kind[idx]
+	if kd == KindDefined {
+		return rankOf(tp, tp.Elem[idx], cur, open)
+	}
+	if kd == KindUnion {
+		let start = int(tp.Aux[idx])
+		let cnt = int(tp.Count[idx])
+		let mut least = judgeRankInfinite
+		for i in 0..cnt {
+			let k = rankOf(tp, tp.FieldType[start+i], cur, open)
+			if k < least {
+				least = k
+			}
+		}
+		if least >= judgeRankInfinite {
+			return judgeRankInfinite
+		}
+		return least + 1
+	}
+	1 + rankMaxOf(tp, int(tp.Aux[idx]), int(tp.Count[idx]), cur, open)
+}
+
+// variantRank is tid's least finite-value rank (check.ValueRanks.Rank): -1
+// when tid has no finite value. A union variant's rank counts its fields,
+// nested unions included, so SmallVariantTypes picks the same smallest
+// variants as stage 0's testplan.SmallVariants.
+func variantRank(prog Program, tid uint32) int {
+	let tp = prog.Types
+	let mut open = Map[uint32, bool]{}
+	let mut order = []uint32{}
+	rankReach(tp, tid, &open, &order)
+	let mut cur = Map[uint32, int]{}
+	for id in order {
+		cur[id] = judgeRankInfinite
+	}
+	let mut changed = true
+	for changed {
+		changed = false
+		for id in order {
+			let k = openRankOf(tp, id, cur, open)
+			let old = match cur.Get(id) {
+			case option.Some{Value: v}:
+				v
+			case option.None:
+				judgeRankInfinite
+			}
+			if k < old {
+				cur[id] = k
+				changed = true
+			}
+		}
+	}
+	let r = rankOf(tp, tid, cur, open)
+	if r >= judgeRankInfinite { -1 } else { r }
+}
+
+// SmallVariantTypes selects the smallest-ranked finite union variants for
+// depth <= 0 fallback, as stage 0's testplan.SmallVariants does.
 func SmallVariantTypes(prog Program, variants []uint32) []uint32 {
 	let mut least = -1
 	let mut small = []uint32{}
 	for v in variants {
-		let r = variantRank(prog, v, 4)
+		let r = variantRank(prog, v)
+		if r < 0 {
+			continue
+		}
 		if least < 0 || r < least {
 			least = r
 			small = []uint32{v}
