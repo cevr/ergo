@@ -3,6 +3,7 @@ import compiler/nb2
 import compiler/nb2/interp
 import compiler/nb2/mir
 import compiler/nb2/rc
+import compiler/objfmt
 import exec
 import fs
 import os
@@ -679,4 +680,256 @@ test FallibleClosureAdaptsInfallibleAndMultiSite {
 		let (zs, zo, ze) = try runNativeRt("fcinf", infallibleAtFallible(41), rt)
 		assert nativeObs(zs, zo, ze, false) == "int:42"
 	}
+}
+
+// RefFieldNativeAgrees: the plan's shapes a, b and c of
+// NB2-MUT-ARGUMENT-BY-PLACE-HAS-A-MEASURED-PLAN (a callee writes through a
+// ref to one int field of a record of n, 2 to 4, int fields around a
+// closure that writes the same field through the root's ref), built by
+// hand as interp's RefFieldWritesThePlace builds them, and a fourth, d,
+// that takes two field refs in Main's own frame and writes through both:
+// for drawn starting values and a drawn field k (not 0 for every even
+// k0), the interpreter gives Go's arithmetic (refFieldModel of interp's
+// law) on every shape; every shape, plain and in SSA form, counted, emits
+// its object for linux/amd64 and for linux/arm64 with the leak check (no
+// ORefField refused); and d, its Main emitted for amd64 and run in process on
+// amd64model, returns the interpreter's value, so each ref addresses its
+// own field. arm64 code is checked as NativeForLinuxArm64IsAWellFormedImage
+// checks it (it emits); the execution half on both arches is
+// RefFieldNativeRunsLikeTheInterpreter. Mutant
+// emit-reffield-drops-the-field-offset.
+law RefFieldNativeAgrees(n0 uint8, k0 uint8, s0 int, s1 int, s2 int, s3 int) {
+	let n = 2 + int(n0)%3
+	let k = if k0%2 == 0 { 1 + int(k0/2)%(n-1) } else { int(k0/2) % n }
+	let j = (k + 1) % n
+	let drawn = []int{s0, s1, s2, s3}
+	let start = rfnSmall(drawn[0:n])
+	let mut ok = true
+	for shape in []int{0, 1, 2, 3} {
+		let p = rfnProgram(shape, start, k, j)
+		let want = rfnCode(rfnModel(shape, start, k, j))
+		let mut m = interp.New(p, 1000000)
+		let got = interp.Call(&m, p.Entry, []interp.V{interp.IntV(1)})
+		ok = ok && got.Kind == interp.RValue && got.V.N == want
+		for form in []mir.Program{p, mir.ProgramToSSA(p)} {
+			let counted = rc.Insert(form)
+			let a = objectWithUnique(LinuxAmd64, counted, objfmt.NewAmd64Asm, true, true, true, false) catch {
+			case NotEmitted:
+				[]byte{}
+			}
+			let r = objectWithUnique(LinuxArm64, counted, objfmt.NewArm64Asm, true, true, true, false) catch {
+			case NotEmitted:
+				[]byte{}
+			}
+			ok = ok && a.Len() > 64 && r.Len() > 64
+		}
+		if shape == 3 {
+			ok = ok && rhRun(p, true, []uint64{uint64(1)}) == "ret \(want)"
+		}
+	}
+	ok
+}
+
+// RefFieldNativeRunsLikeTheInterpreter is RefFieldNativeAgrees's
+// execution half: the shapes a, b, c and d on seeded records, counted,
+// plain and in SSA form, linked with the leak check, print the
+// interpreter's value and leave no live block, on linux/amd64 and, where
+// the host runs AArch64 executables (natively or by qemu-aarch64's
+// binfmt handler), on linux/arm64. It builds and runs executables: a
+// ref crosses a call and a closure's call, which amd64model (one
+// function, calls answered by a hook) cannot run.
+test RefFieldNativeRunsLikeTheInterpreter {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	with onEmitHost {
+		let probe = try exec.Runner.Run(exec.New("/bin/sh", []string{"-c", "test -e /proc/sys/fs/binfmt_misc/qemu-aarch64"}))
+		let dir = try os.Self.HomeDir()
+		for seed in []int{0, 1, 2, 5} {
+			let n = 2 + seed%3
+			let k = 1 + seed%(n-1)
+			let j = (k + 1) % n
+			let drawn = []int{7 + seed, 3, 11 * seed, 40}
+			let start = rfnSmall(drawn[0:n])
+			for shape in []int{0, 1, 2, 3} {
+				let p = rfnProgram(shape, start, k, j)
+				let want = "\(rfnCode(rfnModel(shape, start, k, j)))\n"
+				for fi, form in []mir.Program{p, mir.ProgramToSSA(p)} {
+					let counted = rc.Insert(form)
+					let (st, out, err) = try runNativeRC("reffield-\(seed)-\(shape)-\(fi)", counted, nativert.PrebuiltLinuxAmd64(), true)
+					if !(st == 0 && out == want && err == "") {
+						assert "\(seed) \(shape) \(fi) st=\(st) want=\(want) out=\(out) err=\(err)" == "ok"
+					}
+					if probe.Status == 0 {
+						let name = "reffield-arm64-\(seed)-\(shape)-\(fi)"
+						let img = try LinkedRCFor(LinuxArm64, counted, nativert.PrebuiltLinuxArm64(), true)
+						try fs.Writes.WriteFileMode(name, img.Text(), testExeMode)
+						let r = try exec.Runner.Run(exec.New(dir+"/"+name, []string{}))
+						assert r.Status == 0 && r.Stdout == want && r.Stderr == ""
+					}
+				}
+			}
+		}
+	}
+}
+
+// rfnSmall is each value of xs in [0, 50).
+func rfnSmall(xs []int) []int {
+	let mut out = []int{}
+	for x in xs {
+		out = out.Append(if x < 0 { 0 - (x % 50) } else { x % 50 })
+	}
+	out
+}
+
+// rfnModel is the record Go leaves after shape runs on start: one record
+// value, every write on it.
+func rfnModel(shape int, start []int, k int, j int) []int {
+	let mut c = start
+	if shape < 2 {
+		c[k] = c[k] + 1
+		c[k] = c[k] + 10
+		c[k] = c[k] * 2
+		return c
+	}
+	if shape == 3 {
+		c[k] = c[k] + 1
+		c[j] = c[j] + 100
+		c[j] = c[j] * 2
+		c[k] = c[k] + 10
+		return c
+	}
+	c[k] = c[k] + 1
+	c[k] = c[k] + 10
+	c[j] = c[j] + 100
+	c[j] = c[j] * 2
+	c[k] = c[k] + c[j]
+	c
+}
+
+// rfnCode is the record's fields as one int, 1000 per field (every field
+// stays below 1000).
+func rfnCode(c []int) int {
+	let mut code = 0
+	let mut w = 1
+	for x in c {
+		code = code + x*w
+		w = w * 1000
+	}
+	code
+}
+
+func rfnIns(op uint8, d int, a int, b int, k int, xs []int) mir.Ins {
+	mir.Ins{Op: op, D: d, A: a, B: b, C: if op == mir.OBin { k } else { -1 }, K: if op == mir.OBin { 0 } else { k }, F: 0.0, Xs: xs, S: ""}
+}
+
+// rfnBump reads the int ref local ref names, applies by (an mir.B op)
+// with the constant k and writes it back, in the locals from at on (three
+// ints).
+func rfnBump(ref int, at int, by int, k int) []mir.Ins {
+	[]mir.Ins{
+		rfnIns(mir.ORefLoad, at, ref, -1, 0, []int{}),
+		rfnIns(mir.OConst, at+1, -1, -1, k, []int{}),
+		rfnIns(mir.OBin, at+2, at, at+1, by, []int{}),
+		rfnIns(mir.ORefStore, -1, ref, at+2, 0, []int{}),
+	}
+}
+
+// rfnProgram is shape (0 a, 1 b, 2 c, 3 d) built by hand on a record of
+// start's length holding start, its field k (and j for c and d) written;
+// Main(argc) returns rfnCode of the record.
+func rfnProgram(shape int, start []int, k int, j int) mir.Program {
+	let i = mir.TInt
+	let u = mir.TUnit
+	let mut tab = mir.NewTable()
+	let mut fs = []mir.Field{}
+	for x, _ in start {
+		fs = fs.Append(mir.Field{Name: "f\(x)", T: i, Off: 0})
+	}
+	let rec = mir.Intern(&tab, mir.Type{Kind: mir.KRecord, Name: "Rec", Size: 0, Align: 1, Width: 0, Fields: fs, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "rec:law.Rec\(start.Len())"})
+	let rr = mir.RefOf(&tab, rec)
+	let ri = mir.RefOf(&tab, i)
+	let fn = mir.FuncOf(&tab, []int{}, u, false)
+	// 0 body(r *Rec): a, b: r.k += 10; c: r.k += 10; r.j += 100
+	let mut body = []mir.Ins{rfnIns(mir.ORefField, 1, 0, k, 0, []int{})}.Concat(rfnBump(1, 2, mir.BAdd, 10))
+	let mut bodyLs = []int{rr, ri, i, i, i}
+	if shape == 2 {
+		body = body.Append(rfnIns(mir.ORefField, 5, 0, j, 0, []int{})).Concat(rfnBump(5, 6, mir.BAdd, 100))
+		bodyLs = bodyLs.Concat([]int{ri, i, i, i})
+	}
+	let fBody = mir.NewFunc("body", 1, bodyLs, u, []int{}, body.Append(rfnIns(mir.ORet, -1, -1, -1, 0, []int{})), 0)
+	// 1 plain(b *Rec, f func()): b.k += 1; f(); b.k *= 2
+	let plainCode = []mir.Ins{rfnIns(mir.ORefField, 2, 0, k, 0, []int{})}.Concat(rfnBump(2, 3, mir.BAdd, 1)).Append(rfnIns(mir.OCallClo, 6, 1, -1, 0, []int{})).Concat(rfnBump(2, 7, mir.BMul, 2)).Concat([]mir.Ins{rfnIns(mir.ODrop, -1, 1, -1, 0, []int{}), rfnIns(mir.ORet, -1, -1, -1, 0, []int{})})
+	let fPlain = mir.NewFunc("plain", 2, []int{rr, fn, ri, i, i, i, u, i, i, i}, u, []int{}, plainCode, 0)
+	// 2 viaLit(b *Rec): plain(b, func() { body(b) })
+	let fVia = mir.NewFunc("viaLit", 1, []int{rr, fn, u}, u, []int{}, []mir.Ins{
+		rfnIns(mir.OClosure, 1, 0, -1, 0, []int{0}),
+		rfnIns(mir.OCall, 2, 1, -1, 0, []int{0, 1}),
+		rfnIns(mir.ORet, -1, -1, -1, 0, []int{}),
+	}, 0)
+	// 3 two(x *int, y *int, f func()): x += 1; f(); y *= 2; x += y
+	let twoCode = rfnBump(0, 3, mir.BAdd, 1).Append(rfnIns(mir.OCallClo, 6, 2, -1, 0, []int{})).Concat(rfnBump(1, 7, mir.BMul, 2)).Concat([]mir.Ins{
+		rfnIns(mir.ORefLoad, 10, 0, -1, 0, []int{}),
+		rfnIns(mir.ORefLoad, 11, 1, -1, 0, []int{}),
+		rfnIns(mir.OBin, 12, 10, 11, mir.BAdd, []int{}),
+		rfnIns(mir.ORefStore, -1, 0, 12, 0, []int{}),
+		rfnIns(mir.ODrop, -1, 2, -1, 0, []int{}),
+		rfnIns(mir.ORet, -1, -1, -1, 0, []int{}),
+	})
+	let fTwo = mir.NewFunc("two", 3, []int{ri, ri, fn, i, i, i, u, i, i, i, i, i, i}, u, []int{}, twoCode, 0)
+	// 4 Main(argc): c := start; the shape's call (d: its writes in place); the record's code
+	let mut ls = []int{i, rec, rr}
+	let mut code = []mir.Ins{rfnIns(mir.OLocalRef, 2, 1, -1, 0, []int{})}
+	let mut parts = []int{}
+	for v in start {
+		code = code.Append(rfnIns(mir.OConst, ls.Len(), -1, -1, v, []int{}))
+		parts = parts.Append(ls.Len())
+		ls = ls.Append(i)
+	}
+	let built = ls.Len()
+	code = code.Concat([]mir.Ins{rfnIns(mir.ORec, built, -1, -1, 0, parts), rfnIns(mir.ORefStore, -1, 2, built, 0, []int{})})
+	if shape == 3 {
+		ls = ls.Concat([]int{rec, ri, ri})
+		let at = ls.Len()
+		ls = ls.Concat([]int{i, i, i, i, i, i, i, i, i, i, i, i})
+		code = code.Append(rfnIns(mir.ORefField, built+1, 2, k, 0, []int{})).Concat(rfnBump(built+1, at, mir.BAdd, 1))
+		code = code.Append(rfnIns(mir.ORefField, built+2, 2, j, 0, []int{})).Concat(rfnBump(built+2, at+3, mir.BAdd, 100)).Concat(rfnBump(built+2, at+6, mir.BMul, 2))
+		code = code.Concat(rfnBump(built+1, at+9, mir.BAdd, 10))
+	} else {
+		ls = ls.Concat([]int{rec, fn, u, ri, ri})
+		code = code.Append(rfnIns(mir.OClosure, built+1, 0, -1, 0, []int{2}))
+		if shape == 0 {
+			code = code.Append(rfnIns(mir.OCall, built+2, 1, -1, 0, []int{2, built + 1}))
+		} else if shape == 1 {
+			code = code.Concat([]mir.Ins{rfnIns(mir.OCall, built+2, 2, -1, 0, []int{2}), rfnIns(mir.ODrop, -1, built+1, -1, 0, []int{})})
+		} else {
+			code = code.Concat([]mir.Ins{rfnIns(mir.ORefField, built+3, 2, k, 0, []int{}), rfnIns(mir.ORefField, built+4, 2, j, 0, []int{}), rfnIns(mir.OCall, built+2, 3, -1, 0, []int{built + 3, built + 4, built + 1})})
+		}
+	}
+	let got = ls.Len()
+	ls = ls.Append(rec)
+	code = code.Append(rfnIns(mir.ORefLoad, got, 2, -1, 0, []int{}))
+	let mut acc = ls.Len()
+	ls = ls.Append(i)
+	code = code.Append(rfnIns(mir.OConst, acc, -1, -1, 0, []int{}))
+	let mut w = 1
+	for x, _ in start {
+		let at = ls.Len()
+		ls = ls.Concat([]int{i, i, i, i})
+		code = code.Concat([]mir.Ins{
+			rfnIns(mir.OField, at, got, x, 0, []int{}),
+			rfnIns(mir.OConst, at+1, -1, -1, w, []int{}),
+			rfnIns(mir.OBin, at+2, at, at+1, mir.BMul, []int{}),
+			rfnIns(mir.OBin, at+3, acc, at+2, mir.BAdd, []int{}),
+		})
+		acc = at + 3
+		w = w * 1000
+	}
+	code = code.Append(rfnIns(mir.ORet, -1, acc, -1, 0, []int{}))
+	let fMain = mir.NewFunc("Main", 1, ls, i, []int{}, code, 0)
+	if shape == 3 {
+		return mir.Program{Types: tab, Funcs: []mir.Func{fMain}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	}
+	mir.Program{Types: tab, Funcs: []mir.Func{fBody, fPlain, fVia, fTwo, fMain}, Strs: []string{}, Entry: 4, Globals: []int{}, Inits: []int{}}
 }
