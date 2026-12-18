@@ -481,7 +481,8 @@ func Package(pb mut Pb, at int) Counts fails Refused {
 // layout share an instance), queued to lower when new.
 func funcRef(pb mut Pb, pkg int, fn int, targs []int) int fails Refused {
 	let rows = try sigRows(pb, pkg, fn, targs.Len())
-	let key = instanceKey(pb.tab, pb.paths[pkg], fn, targs, rows)
+	let sig = try callsInstanceSigKey(pb, pkg, fn, targs)
+	let key = instanceKey(pb.tab, pb.paths[pkg], fn, targs, rows, sig)
 	match pb.byKey.Get(key) {
 	case option.Some as i:
 		return i.Value
