@@ -113,58 +113,84 @@ func crashThreadSpec(id handle.ThreadID, parent option.Option[handle.ThreadID]) 
 	}
 }
 
-let agreeCachedStore = sync.NewRef[option.Option[Store]](option.None)
+func agreeEnvThreadSpec(id handle.ThreadID) thread.ThreadSpec {
+	thread.ThreadSpec{
+		ID:                 id,
+		ParentThreadID:     option.None,
+		Driver:             adapter.ClaudeMeta,
+		AgyDirectSupported: false,
+		RequestedMode:      adapter.ModeAutoEdit,
+		Instance:           adapter.InstanceID("inst-env"),
+		ConfigDir:          "/work/" + string(id),
+		SharedHome:         option.None,
+		Model:              adapter.ModelID("gpt-5"),
+		LinkOrigin:         thread.OriginLocal,
+	}
+}
 
 func runAgreesWithMemory(steps []int) bool fails memory.StoreFailed needs go.Foreign {
 	let dir = try freshWALDir()
 	let name = "agree.db"
 	let path = dir + "/" + name
 	let mem = memory.New()
-	let cached = sync.Modify(agreeCachedStore, func(cur option.Option[Store]) (option.Option[Store], option.Option[Store]) {
-		(cur, option.None)
-	})
-	let sqlStore = match cached {
-	case option.Some[Store] as existing:
-		resetStoreData(existing.Value) catch {
-		case e:
-			closeSafe(existing.Value)
-			cleanupVerifyDB(dir, name)
-			return e
-		}
-	case option.None:
-		let opened = try Open(path)
-		resetStoreData(opened) catch {
-		case e:
-			closeSafe(opened)
-			cleanupVerifyDB(dir, name)
-			return e
-		}
-	}
+	let sqlStore = try Open(path)
 	let limit = if steps.Len() > 16 { 16 } else { steps.Len() }
 	let prefix = "ag-\(steps.Len())"
+	let draw = if steps.Len() > 0 { steps[0] } else { 0 }
+	let envThread = handle.ThreadID("\(prefix)-env")
+	let envStart = memory.Envelope{
+		ID:         memory.CommandID("\(prefix)-env-start"),
+		Actor:      "harness",
+		AtMs:       int64(9000),
+		LeaseFence: option.None,
+		Command:    memory.CmdCreateThreadWithEnvironment{Spec: agreeEnvThreadSpec(envThread), Environment: option.Some[thread.Environment]{Value: thread.Memory{Seed: "seed-\(draw)"}}, EdgeLabel: "env"},
+	}
+	let memStart = execOutcomeTag(mem, envStart) catch {
+	case e:
+		closeSafe(sqlStore)
+		cleanupVerifyDB(dir, name)
+		return e
+	}
+	let sqlStart = execOutcomeTag(sqlStore, envStart) catch {
+	case e:
+		closeSafe(sqlStore)
+		cleanupVerifyDB(dir, name)
+		return e
+	}
+	if memStart != sqlStart {
+		closeSafe(sqlStore)
+		cleanupVerifyDB(dir, name)
+		return false
+	}
+	closeSafe(sqlStore)
+	let restarted = Open(path) catch {
+	case e:
+		cleanupVerifyDB(dir, name)
+		return e
+	}
 	let mut idx = 0
 	for idx < limit {
 		let env = memory.ScriptedEnvelope(idx, steps[idx], prefix)
 		let memOut = execOutcomeTag(mem, env) catch {
 		case e:
-			closeSafe(sqlStore)
+			closeSafe(restarted)
 			cleanupVerifyDB(dir, name)
 			return e
 		}
-		let sqlOut = execOutcomeTag(sqlStore, env) catch {
+		let sqlOut = execOutcomeTag(restarted, env) catch {
 		case e:
-			closeSafe(sqlStore)
+			closeSafe(restarted)
 			cleanupVerifyDB(dir, name)
 			return e
 		}
 		if memOut != sqlOut {
-			closeSafe(sqlStore)
+			closeSafe(restarted)
 			cleanupVerifyDB(dir, name)
 			return false
 		}
 		idx = idx + 1
 	}
-	closeSafe(sqlStore)
+	closeSafe(restarted)
 	let reopened = Open(path) catch {
 	case e:
 		cleanupVerifyDB(dir, name)
@@ -176,21 +202,8 @@ func runAgreesWithMemory(steps []int) bool fails memory.StoreFailed needs go.For
 		cleanupVerifyDB(dir, name)
 		return e
 	}
-	if equal {
-		let kept = sync.Modify(agreeCachedStore, func(cur option.Option[Store]) (bool, option.Option[Store]) {
-			match cur {
-			case option.None:
-				(true, option.Some[Store]{Value: reopened})
-			case option.Some[Store]:
-				(false, cur)
-			}
-		})
-		if !kept {
-			closeSafe(reopened)
-		}
-	} else {
-		closeSafe(reopened)
-	}
+	closeSafe(reopened)
+	cleanupVerifyDB(dir, name)
 	equal
 }
 

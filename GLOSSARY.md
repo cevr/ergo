@@ -520,6 +520,10 @@ The building blocks of domain-driven design, as Ergo writes them. [docs/domain.m
 
 **Cron expression**: When a job fires, as five fields of wall time (minute, hour, day of the month, month, day of the week), `cron.Expr`, read by `cron.Parse`. It fires at wall minutes; in a zone, `cron.Next` gives each the instant `tz.Compatible` chooses, so a minute in a gap fires once, a gap late, and a minute in an overlap fires once, at its first showing. See [stdlib](docs/spec/stdlib.md#cron).
 
+**environment** (Atlas): the provided layer where a session actor's fs.Files, fs.Writes and exec.Runner act: Local, Workspace, Box, MacBox or Memory, stored as data in its thread record. The actor itself (journal, pool, approvals, kernel) stays home. Not a peer.
+
+**model route** (Atlas): the provider of a session actor's llm.Model: Direct(account), Pool(this host) or Proxied(endpoint). Every request is counted by exactly one pool.
+
 ## Earlier `.ef` language
 
 These terms describe the retired `.ef` language, with its `effect fn`, `run`, `raises` and `service` forms. The .ef migration removed its compiler ([retirement record](docs/receipts/retire-ef.md)); its runtime, `runtime/ergo`, was removed in batch 14. The terms stay as design reference. The Go-shaped language replaces it; where a term has a counterpart above, the entry says so.
