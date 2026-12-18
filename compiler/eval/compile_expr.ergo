@@ -405,7 +405,7 @@ func ResolveExprType(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder,
 	if kd == syntax.KSelectorExpr {
 		let se = syntax.SelectorExprOf(tr, id)
 		let selName = textOfNameNode(p, se.Sel)
-		let xt = ResolveExprType(prog, ctx, fb, se.X, TypeVoid)
+		let xt = borrowedRecord(prog.Types, ResolveExprType(prog, ctx, fb, se.X, TypeVoid))
 		if xt != TypeVoid {
 			let fi = FieldIndexByName(prog.Types, xt, selName)
 			if fi >= 0 {
@@ -1383,7 +1383,7 @@ func compileSelectorExprNode(prog mut Program, ctx mut CompileUnitCtx, fb mut Fn
 	}
 	let recvT = ResolveExprType(prog, ctx, fb, se.X, TypeVoid)
 	CompileExprNode(prog, ctx, fb, se.X, recvT, false)
-	let fi = FieldIndexByName(prog.Types, recvT, selName)
+	let fi = FieldIndexByName(prog.Types, borrowedRecord(prog.Types, recvT), selName)
 	if fi >= 0 {
 		EmitOp(prog, OpGetField, uint8(0), uint32(fi), uint32(0), uint32(0), fb.File, id)
 		return
@@ -1401,6 +1401,44 @@ func compileSelectorExprNode(prog mut Program, ctx mut CompileUnitCtx, fb mut Fn
 		return
 	}
 	EmitOp(prog, OpGetField, uint8(1), uint32(0), sIdx, uint32(0), fb.File, id)
+}
+
+// borrowedRecord is the type a field of a value of type t is read from:
+// the pointee of a mut borrow (a mut parameter's type), else t itself. The
+// VM reads a field through the borrow's cell (derefForRead), so the field
+// index of the pointee is the index to read.
+func borrowedRecord(tp TypePool, t uint32) uint32 {
+	let u = UnwrapType(tp, t)
+	if int(u) < tp.Kind.Len() && tp.Kind[int(u)] == KindPointer { tp.Elem[int(u)] } else { t }
+}
+
+// FieldReadThroughAMutParameterIsTheField: a record of one to three
+// fields, generic or not, read field by field through a mut parameter
+// gives the value it was built with (what stage 0's lowering gives), even
+// when the package declares a function named as the field. Before the fix
+// the receiver's type was the parameter's pointer, so no field matched and
+// the read became a method value of the same-named function (wf10
+// NATIVE-TEST-RUNS-THE-LAWS-OF-COMPILER-CHECK-EXPR: syntax's s.toks beside
+// its func toks, then dense.Next's int(c.n) faulted on ()).
+// Mutant: eval-selector-field-through-pointer-is-a-method-value.
+law FieldReadThroughAMutParameterIsTheField(fields uint8, generic bool, pick uint8, v int) {
+	let n = 1 + int(fields)%3
+	let i = int(pick) % n
+	let k = if v < 0 { 0 - (v % 1000) } else { v % 1000 }
+	let tparams = if generic { "[T]" } else { "" }
+	let targs = if generic { "[int]" } else { "" }
+	let mut decl = ""
+	let mut lit = ""
+	let mut funcs = ""
+	for j in 0..n {
+		let sep = if j == 0 { "" } else { ", " }
+		let ft = if generic && j == 0 { "T" } else { "int" }
+		decl = decl + sep + "F\(j) " + ft
+		lit = lit + sep + "F\(j): \(k + j)"
+		funcs = funcs + "func F\(j)(o Other) int { \(100 + j) }\n\n"
+	}
+	let src = "type Other {}\n\ntype R" + tparams + " { " + decl + " }\n\n" + funcs + "func get(r mut R" + targs + ") int { r.F\(i) }\n\ntest Reads {\n\tlet mut r = R" + targs + "{" + lit + "}\n\tassert get(&r) == \(k + i)\n}\n"
+	verdictLinesOf(src) == []string{"ok Reads"}
 }
 
 func compileImportedSymbolValue(prog mut Program, pkgNum uint32, pkgPath string, symName string, file uint32, id dense.ID[syntax.Node], wantType uint32) bool {
