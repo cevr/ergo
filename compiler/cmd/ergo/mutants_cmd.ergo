@@ -437,6 +437,119 @@ func mutantFileExists(path string) bool needs fs.Files {
 	!st.Dir && st.Name != ""
 }
 
+// mutantExamplesProgramDir is examples/PROGRAM's folder in the scratch
+// module staged at scratchModuleDir for the module moduleDirRel.
+func mutantExamplesProgramDir(scratchModuleDir string, moduleDirRel string, program string) string {
+	let programRel = "examples/" + program
+	let mut inside = programRel
+	if moduleDirRel == "" || moduleDirRel == "." {
+		inside = programRel
+	} else if moduleDirRel == programRel {
+		inside = ""
+	} else if strings.HasPrefix(programRel, moduleDirRel+"/") {
+		inside = programRel[moduleDirRel.Len()+1 : programRel.Len()]
+	}
+	if inside == "" { scratchModuleDir } else { filepath.Join([]string{scratchModuleDir, inside}) }
+}
+
+// mutantExploredOutcome is one explored search's run for a killer: Killed
+// when the search failed with a replay line, Why when the run judged
+// nothing (a refused explored file or search, a deadline, a signal).
+type mutantExploredOutcome {
+	Killed bool,
+	Why    string,
+}
+
+// mutantRunExplored runs the searches of examples/PROGRAM's explored file
+// (compiler/mutants, explored.ergo) a killer plans -- every line when name
+// is "", else the line of name in package pkg -- each as ergo verify
+// explore in the program's folder of the scratch module, where the mutated
+// file is in place. A search that ends 1 with a replay line kills, one that
+// ends 0 does not, and any other end judges nothing. A program with no
+// explored file, or no line for name, plans no search.
+func mutantRunExplored(
+	workDir string,
+	scratchModuleDir string,
+	moduleDirRel string,
+	program string,
+	pkg string,
+	name string,
+	exe string,
+	bound MutantBound,
+) []mutantExploredOutcome fails mutantsFail needs exec.Runner | fs.Files {
+	let path = filepath.Join([]string{workDir, "examples", program, mutants.ExploredFile})
+	let text = fs.Files.ReadFile(path) catch {
+	case fs.NotFound:
+		return []mutantExploredOutcome{}
+	case fs.Denied | fs.Failed:
+		return []mutantExploredOutcome{mutantExploredOutcome{Killed: false, Why: "refused: " + path + ": cannot read"}}
+	}
+	let (lines, problems) = mutants.ParseExplored(text)
+	let programDir = mutantExamplesProgramDir(scratchModuleDir, moduleDirRel, program)
+	let mut refused = problems
+	for l in lines {
+		if l.Pkg != "." && !mutantDirExists(filepath.Join([]string{programDir, l.Pkg})) {
+			refused = refused.Append(mutants.ExploredFile + ":" + strconv.Itoa(l.Line) + ": no package " + l.Pkg)
+		}
+	}
+	let planned = mutants.PlanExplored(lines, pkg, name)
+	if planned.Len() == 0 {
+		return []mutantExploredOutcome{}
+	}
+	if refused.Len() > 0 {
+		return []mutantExploredOutcome{mutantExploredOutcome{Killed: false, Why: "refused: examples/" + program + "/" + refused[0]}}
+	}
+	let ergo = if exe == "" { "ergo" } else { exe }
+	let mut out = []mutantExploredOutcome{}
+	for l in planned {
+		let cmd = bound.Wrap(exec.New(ergo, l.ExploredArgs()).WithDir(programDir))
+		let res = exec.Runner.Run(cmd) catch {
+		case exec.NotFound:
+			return mutantsFail{Code: 2, Message: "ergo runner not found on PATH"}
+		case exec.Denied as dn:
+			return mutantsFail{Code: 2, Message: dn.Name + ": execution denied"}
+		case exec.Failed as ff:
+			return mutantsFail{Code: 2, Message: ff.Name + ": " + ff.Reason}
+		}
+		let replays = strings.Contains(res.Stdout, "replay:") || strings.Contains(res.Stderr, "replay:")
+		if res.Status == 1 && replays {
+			out = out.Append(mutantExploredOutcome{Killed: true, Why: ""})
+		} else if res.Status == 0 {
+			out = out.Append(mutantExploredOutcome{Killed: false, Why: ""})
+		} else if res.Status == 1 {
+			out = out.Append(mutantExploredOutcome{Killed: false, Why: "explore " + l.Pkg + " " + l.Name + " failed with no replay line: " + mutantRefusalReason(res.Stdout + res.Stderr)})
+		} else {
+			out = out.Append(mutantExploredOutcome{Killed: false, Why: "explore " + l.Pkg + " " + l.Name + ": " + bound.mutantUnjudgedWhy(res.Status, res.Stderr)})
+		}
+	}
+	out
+}
+
+// mutantDirExists reports whether path is a folder.
+func mutantDirExists(path string) bool needs fs.Files {
+	let st = fs.Files.Stat(path) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	st.Dir
+}
+
+// mutantExploredAttempts are a killer's attempts for its explored searches.
+func mutantExploredAttempts(killer string, outcomes []mutantExploredOutcome) []mutants.AttemptOutcome {
+	let mut out = []mutants.AttemptOutcome{}
+	for o in outcomes {
+		out = out.Append(mutants.AttemptOutcome{
+			Killer:     killer,
+			Failed:     o.Killed,
+			TimedOut:   o.Why != "",
+			Skipped:    false,
+			DurationMs: int64(0),
+			Why:        o.Why,
+		})
+	}
+	out
+}
+
 func mutantRunExamplesKiller(
 	workDir string,
 	scratchModuleDir string,
@@ -447,16 +560,7 @@ func mutantRunExamplesKiller(
 	exe string,
 	bound MutantBound,
 ) (int, string) needs exec.Runner | fs.Files | fs.Writes {
-	let programRel = "examples/" + program
-	let mut inside = programRel
-	if moduleDirRel == "" || moduleDirRel == "." {
-		inside = programRel
-	} else if moduleDirRel == programRel {
-		inside = ""
-	} else if strings.HasPrefix(programRel, moduleDirRel+"/") {
-		inside = programRel[moduleDirRel.Len()+1 : programRel.Len()]
-	}
-	let programDir = if inside == "" { scratchModuleDir } else { filepath.Join([]string{scratchModuleDir, inside}) }
+	let programDir = mutantExamplesProgramDir(scratchModuleDir, moduleDirRel, program)
 	let cmdMain = filepath.Join([]string{programDir, "cmd", program, "main.ergo"})
 	let target = if mutantFileExists(cmdMain) { "./cmd/" + program } else { "./main.ergo" }
 	let casesDir = filepath.Join([]string{workDir, "examples", program, "cases"})
@@ -1717,17 +1821,40 @@ func evaluateOneMutation(
 					DurationMs: int64(0),
 					Why:        mutantUnjudgedWhy(bound, runCode, said),
 				})
+			} else {
+				attempts = attempts.Append(mutants.AttemptOutcome{
+					Killer:     killer,
+					Failed:     runCode == 1,
+					TimedOut:   false,
+					Skipped:    false,
+					DurationMs: int64(0),
+					Why:        "",
+				})
+			}
+			if killerSpec.Form == mutantKillerExamplesProgram && runCode != 1 {
+				let outcomes = mutantRunExplored(workDir, scratchModuleDir, moduleDirRel, killerSpec.Program, "", "", exe, bound) catch {
+				case mutantsFail as mf:
+					restoreMutantScratchFile(scratchFile, origSrc)
+					return mf
+				}
+				attempts = attempts.Concat(mutantExploredAttempts(killer, outcomes))
+			}
+			continue
+		}
+		if strings.HasPrefix(killerSpec.Pkg, "examples/") {
+			let rest = killerSpec.Pkg[9:killerSpec.Pkg.Len()]
+			let slash = strings.IndexByte(rest, '/')
+			let program = if slash < 0 { rest } else { rest[0:slash] }
+			let sub = if slash < 0 { "." } else { rest[slash+1 : rest.Len()] }
+			let outcomes = mutantRunExplored(workDir, scratchModuleDir, moduleDirRel, program, sub, killerSpec.Name, exe, bound) catch {
+			case mutantsFail as mf:
+				restoreMutantScratchFile(scratchFile, origSrc)
+				return mf
+			}
+			if outcomes.Len() > 0 {
+				attempts = attempts.Concat(mutantExploredAttempts(killer, outcomes))
 				continue
 			}
-			attempts = attempts.Append(mutants.AttemptOutcome{
-				Killer:     killer,
-				Failed:     runCode == 1,
-				TimedOut:   false,
-				Skipped:    false,
-				DurationMs: int64(0),
-				Why:        "",
-			})
-			continue
 		}
 		let (pkgArg, filterPat, inModule) = mutants.ResolveKillerInModule(moduleDirRel, killer)
 		if !inModule {

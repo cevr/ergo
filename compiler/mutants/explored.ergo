@@ -1,0 +1,117 @@
+import slices
+import strconv
+import strings
+
+// ExploredFile names, in an example program's folder, the tests and laws
+// whose schedules a search explores (scripts/examples, explored.go): one
+// line each, `PACKAGE NAME --explore dfs|pct|random [FLAG...]`, PACKAGE
+// the package folder relative to the program ("." for a program of one
+// folder), NAME the test or law and FLAG the search's bounds (--preempt
+// for dfs, --seed and the rest as ergo test takes them); a line starting
+// "#" says why. A mutant killer that names the program
+// (examples:PROGRAM) runs every line's search after its recorded cases,
+// and a killer naming one explored test runs that test under its line,
+// so a fault only an interleaving shows is judged by the search that
+// shows it.
+let ExploredFile = "explored"
+
+// ExploredLine is one search line of an explored file: Line its line
+// number, Pkg and Name as written, Mode the search after --explore and
+// Flags the words after the mode.
+type ExploredLine {
+	Line  int,
+	Pkg   string,
+	Name  string,
+	Mode  string,
+	Flags []string,
+}
+
+let exploredModes = []string{"dfs", "pct", "random"}
+
+// ParseExplored reads an explored file's text as scripts/examples reads
+// it: its search lines in file order, and one problem for each malformed
+// line, in the text scripts/examples refuses it with.
+func ParseExplored(text string) ([]ExploredLine, []string) {
+	let mut out = []ExploredLine{}
+	let mut problems = []string{}
+	let raw = strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+	for i in 0..raw.Len() {
+		let line = strings.TrimSpace(raw[i])
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		let words = strings.Fields(line)
+		if words.Len() < 4 || words[2] != "--explore" || !slices.Contains(exploredModes, words[3]) {
+			problems = problems.Append(ExploredFile + ":" + strconv.Itoa(i+1) + ": want PACKAGE NAME --explore dfs|pct|random [FLAG...], got " + strconv.Quote(line))
+			continue
+		}
+		out = out.Append(ExploredLine{Line: i + 1, Pkg: words[0], Name: words[1], Mode: words[3], Flags: words[4:words.Len()]})
+	}
+	(out, problems)
+}
+
+// ExploredArgs is the ergo argument list that runs l's search from the
+// program's folder: `verify explore MODE PKG -k ^NAME$ FLAG... --fresh`.
+func ExploredArgs(l ExploredLine) []string {
+	let pkg = if l.Pkg == "." || strings.HasPrefix(l.Pkg, "./") { l.Pkg } else { "./" + l.Pkg }
+	let mut args = []string{"verify", "explore", l.Mode, pkg, "-k", "^" + l.Name + "$"}
+	for f in l.Flags {
+		args = args.Append(f)
+	}
+	args.Append("--fresh")
+}
+
+// PlanExplored lists the search lines a killer runs: every line in file
+// order when name is "" (an examples:PROGRAM killer), else the lines
+// naming the test or law name in package pkg (relative to the program).
+func PlanExplored(lines []ExploredLine, pkg string, name string) []ExploredLine {
+	let want = strings.TrimPrefix(pkg, "./")
+	let mut out = []ExploredLine{}
+	for l in lines {
+		if name == "" || l.Name == name && strings.TrimPrefix(l.Pkg, "./") == want {
+			out = out.Append(l)
+		}
+	}
+	out
+}
+
+// ExploredKillerRunsUnderItsSearch: for an explored text of drawn search
+// lines among comments and blank lines, an examples:PROGRAM killer plans
+// exactly those lines in file order, each as verify explore with its
+// mode, ./PKG, -k ^NAME$, its flags and --fresh; a killer naming one
+// explored test plans only its line, and one naming no line plans none;
+// a malformed line is refused with scripts/examples' text.
+law ExploredKillerRunsUnderItsSearch(mode uint8, preempt uint8) {
+	let n = 1 + int(preempt) % 3
+	let bound = strconv.Itoa(int(preempt))
+	let mut text = "# why the search runs\n\n"
+	let mut want = [][]string{}
+	for i in 0..n {
+		let m = exploredModes[(int(mode) + i) % 3]
+		let flag = if m == "dfs" { "--preempt" } else { "--seed" }
+		let name = "Race" + strconv.Itoa(i)
+		let pkg = if i == 1 { "cmd/app" } else { "pool" }
+		text = text + pkg + " " + name + " --explore " + m + " " + flag + " " + bound + "\n# a note\n"
+		want = want.Append([]string{"verify", "explore", m, "./" + pkg, "-k", "^" + name + "$", flag, bound, "--fresh"})
+	}
+	let (lines, problems) = ParseExplored(text)
+	if problems.Len() != 0 || lines.Len() != n {
+		return false
+	}
+	let all = PlanExplored(lines, "", "")
+	if all.Len() != n {
+		return false
+	}
+	for i in 0..n {
+		if !stringListsEqual(all[i].ExploredArgs(), want[i]) {
+			return false
+		}
+	}
+	let lastPkg = if n == 2 { "cmd/app" } else { "pool" }
+	let last = "Race" + strconv.Itoa(n - 1)
+	let one = PlanExplored(lines, lastPkg, last)
+	let none = PlanExplored(lines, if lastPkg == "pool" { "cmd/app" } else { "pool" }, last)
+	let bad = "pool Race0 --explore bfs --preempt " + bound
+	let (kept, refused) = ParseExplored(text + bad + "\n")
+	one.Len() == 1 && stringListsEqual(one[0].ExploredArgs(), want[n - 1]) && none.Len() == 0 && kept.Len() == n && refused.Len() == 1 && refused[0] == "explored:" + strconv.Itoa(2 * n + 3) + ": want PACKAGE NAME --explore dfs|pct|random [FLAG...], got \"" + bad + "\""
+}
