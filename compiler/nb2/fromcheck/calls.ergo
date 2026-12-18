@@ -479,6 +479,14 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 			return try capCall(pb, fb, n, ce, t.Value, name)
 		case option.None:
 		}
+		if name == "CString" && nargs == 1 && (try externCCallName(pb, fb, n)) == "CString" {
+			let to = try typeOf(pb, fb, n)
+			let x = try lowerExpr(pb, fb, syntax.Item(tr, ce.Args, 0), to)
+			if fb.locals[x] != to {
+				return try coerce(pb, fb, x, to)
+			}
+			return x
+		}
 		let rt = try optType(pb, fb, se.X)
 		if rt >= 0 && rt == defectView(pb) {
 			// A Defect's operation: no Defect value exists here (noDefect).

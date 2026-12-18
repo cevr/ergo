@@ -8,7 +8,7 @@ let opNames = Map[uint8, string]{
 	OJump:    "jump", OBranch: "branch", OLabel: "label", ORet: "ret", OFail: "fail", ODefect: "defect",
 	ORec:     "rec", OField: "field", OSetField: "setfield", OVariant: "variant", OTag: "tag", OPayload: "payload", OIsFail: "isfail",
 	OStr:     "str", OSlice: "slice", OIndex: "index", OSetIndex: "setindex", OLen: "len", OAppend: "append", OSub: "sub", OCap: "cap",
-	OCall:    "call", OExt: "ext", OFuncRef: "funcref", OCallValue: "callvalue", OTypeDesc: "typedesc",
+	OCall:    "call", OExt: "ext", OFuncRef: "funcref", OCallValue: "callvalue", OTypeDesc: "typedesc", OCCall: "ccall",
 	OGlobal:  "global", OSetGlobal: "setglobal",
 	OClosure: "closure", OCallClo: "callclo",
 	// touched for MIR (POLY, captured frame slots).
