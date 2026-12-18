@@ -74,9 +74,9 @@
 #                     first creates: 3), LAND_BOX_MAKES (boxes one slot may make: 3),
 #                     LAND_BOX_BIG (nb2fixpoint's box size: --vcpus 16 --mem-mib 32768,
 #                     dropped when the snapshot is size-locked), LAND_BOX_CREATE
-#                     (more create flags: --secrets GH_TOKEN), LAND_BOX_HEL (the
-#                     pattern of a line that stays here: one naming a host path or the
-#                     C toolchain)
+#                     (more create flags: --secrets GH_TOKEN), LAND_BOX_HEL (a host
+#                     path: a line naming one that exists here stays here) and
+#                     LAND_BOX_CC (the C toolchain: a line naming it stays here)
 #   LAND_LEASE_SECONDS the ledger lease (empty: the longest landing the timeouts allow)
 #   LAND_PREBUILT     run: the landing makes compiler/nativert's prebuilt runtime again
 #                     when its inputs changed; check: this host cannot, and such a
@@ -185,7 +185,8 @@ setup() {
   BOX_MAKES=${LAND_BOX_MAKES:-3}
   BOX_BIG=${LAND_BOX_BIG---vcpus 16 --mem-mib 32768}
   BOX_CREATE=${LAND_BOX_CREATE---secrets GH_TOKEN}
-  BOX_HEL=${LAND_BOX_HEL-'/home/|/workspaces/|/tmp/opencode|nativert-prebuilt|prebuilt\.sh|prebuilt-check|(^|[^A-Za-z0-9_./-])(cc|gcc|clang|clang-[0-9]+|aarch64-linux-gnu-[a-z+]+)([^A-Za-z0-9_-]|$)'}
+  BOX_HEL=${LAND_BOX_HEL-'(/home/|/workspaces/|/tmp/opencode/)[A-Za-z0-9_./@+-]*'}
+  BOX_CC=${LAND_BOX_CC-'nativert-prebuilt|prebuilt\.sh|prebuilt-check|(^|[^A-Za-z0-9_./-])(cc|gcc|clang|clang-[0-9]+|aarch64-linux-gnu-[a-z+]+)([^A-Za-z0-9_-]|$)'}
   PREBUILT=${LAND_PREBUILT:-run}
   LANES=${LAND_LANES:-$(dirname "$LANE")}
   SF=$STATE_DIR/landing.state
@@ -1177,8 +1178,8 @@ light_verify() {
 # the Unreachable ratchet stays (a comparison of two counts made here, no tool);
 # residue, the format law, fmt --check, the std checks, the sealing check, the
 # heads' lines, nb2agree and nb2fixpoint go to boxes (they only read the tree),
-# except a line whose text names a host path or the C toolchain (LAND_BOX_HEL):
-# a box has neither as this host has them.
+# except a line whose text names a host path that exists here or the C
+# toolchain (lbx_stays): a box has neither as this host has them.
 lbx_verify() {
   LBX=$(mktemp -d "${TMPDIR:-/tmp}/land-box-g$G.XXXXXX") || LBX=
   if [ -z "$LBX" ] || ! mkdir "$LBX/items" "$LBX/rc" "$LBX/log" "$LBX/where" "$LBX/tries" "$LBX/claim" "$LBX/kit"; then
@@ -1242,9 +1243,17 @@ lbx_collect() {
   echo "$LBX_N" >>"$LBX/list"
 }
 
-# lbx_stays holds when the line $1 names what a box lacks (LAND_BOX_HEL).
+# lbx_stays holds when the line $1 names what a box lacks: the C toolchain
+# (LAND_BOX_CC: a box's cc is not this host's), or a path under a host root
+# (LAND_BOX_HEL) that exists here, a file or folder the line reads. A host path
+# that does not exist yet is an output the box writes in its own /tmp/opencode.
 lbx_stays() {
-  [ -n "$BOX_HEL" ] && cat "$1.name" "$1.argv" | grep -a -q -E -e "$BOX_HEL"
+  [ -z "$BOX_CC" ] || ! cat "$1.name" "$1.argv" | grep -a -q -E -e "$BOX_CC" || return 0
+  [ -n "$BOX_HEL" ] || return 1
+  for lsp in $(cat "$1.name" "$1.argv" | grep -a -o -E -e "$BOX_HEL"); do
+    [ ! -e "$lsp" ] || return 0
+  done
+  return 1
 }
 
 # lbx_pool pushes the tree, picks the snapshot, starts the slots, runs the
