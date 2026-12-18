@@ -2220,6 +2220,17 @@
       "killers": [
         "std/ui:law:TreeAgreesWithLocate"
       ]
+    },
+    {
+      "name": "seal-ui-measure-open",
+      "origin": "wf10 fu-uc-red",
+      "file": "std/ui/text.ergo",
+      "from": "\t},\n}\n\n// Monospace measures",
+      "to": "\t},\n\truntimeOnly(),\n}\n\nfunc runtimeOnly(_ Monospace) {}\n\n// Monospace measures",
+      "rule": "ui.Measure takes a program provider: the host's text measurement, which cmd/<name>/main.ergo binds, so std declares no private operation on it.",
+      "killers": [
+        "std/ui/probe:MeasureIsOpenForAProgramProvider"
+      ]
     }
   ]
 }
