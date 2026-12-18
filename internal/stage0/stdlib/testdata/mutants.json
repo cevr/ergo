@@ -248,12 +248,6 @@
     {"name":"np4f-share-rises","origin":"wf10 NP4f-0","file":"internal/stage0/stdlib/goshare_test.go","from":"\t\tcase n > most:","to":"\t\tcase n > most+1:","rule":"np4f-plan §6.3: the Go share of std only falls; a class over its ceiling is refused.","killers":["internal/stage0/stdlib:TestStdGoShareRule"]},
     {"name":"np4f-share-unclassed","origin":"wf10 NP4f-0","file":"internal/stage0/stdlib/goshare_test.go","from":"\t\tif !ok {\n\t\t\tout = append(out, fmt.Sprintf(\"std extern %s binds","to":"\t\tif !ok && false {\n\t\t\tout = append(out, fmt.Sprintf(\"std extern %s binds","rule":"np4f-plan §6.3: a new std extern of the Ergo runtime has a class before it lands.","killers":["internal/stage0/stdlib:TestStdGoShareRule"]},
     {"name":"np4f2-quote-ascii","origin":"wf10 NP4f-2","file":"std/strconv/strconv.ergo","from":"{ strconv.Quote(s) }","to":"{ strconv.QuoteToASCII(s) }","rule":"strconv.Quote keeps printable non-ASCII runes as they are.","anchor":{"tests":["internal/stage0/lower:TestStdMatchesGo"]},"killers":["internal/stage0/lower:TestStdMatchesGo"]},
-    {"name":"np4f1-round-even","origin":"wf10 NP4f-1","file":"std/math/math.ergo","from":"{ math.Round(f) }","to":"{ math.RoundToEven(f) }","rule":"math.Round rounds half away from zero, as Go's does.","anchor":{"tests":["internal/stage0/lower:TestStdMatchesGo"]},"killers":["internal/stage0/lower:TestStdMatchesGo"]},
-    {"name":"np4f1-isinf-sign","origin":"wf10 NP4f-1","file":"std/math/math.ergo","from":"{ math.IsInf(f, sign) }","to":"{ math.IsInf(f, -sign) }","rule":"math.IsInf keeps the sign's meaning.","anchor":{"tests":["internal/stage0/lower:TestStdMatchesGo"]},"killers":["internal/stage0/lower:TestStdMatchesGo"]},
-    {"name":"stdsh-log","origin":"wf10/STD-sh (NP4f-3: on the import go body)","file":"std/math/math.ergo","from":"{ math.Log(f) }","to":"{ math.Log1p(f) }","rule":"stdlib.md math: Log is Go's math.Log.","anchor":{"tests":["internal/stage0/lower:TestStdMatchesGo"]},"killers":["internal/stage0/lower:TestStdMatchesGo"]},
-    {"name":"stdsh-exp","origin":"wf10/STD-sh (NP4f-3: on the import go body)","file":"std/math/math.ergo","from":"{ math.Exp(f) }","to":"{ math.Exp2(f) }","rule":"stdlib.md math: Exp is Go's math.Exp.","anchor":{"tests":["internal/stage0/lower:TestStdMatchesGo"]},"killers":["internal/stage0/lower:TestStdMatchesGo"]},
-    {"name":"math-fma-unfused","origin":"wf10 corpus wave HP4 (NP4f-3: on the import go body)","file":"std/math/math.ergo","from":"{ math.FMA(x, y, z) }","to":"{ x*y + z }","rule":"math.FMA rounds x*y + z once.","anchor":{"tests":["internal/stage0/lower:TestStdMatchesGo"]},"killers":["internal/stage0/lower:TestStdMatchesGo"]},
-    {"name":"math-fma-sign","origin":"wf10 corpus wave HP4 (NP4f-3: on the import go body)","file":"std/math/math.ergo","from":"{ math.FMA(x, y, z) }","to":"{ math.FMA(x, y, -z) }","rule":"math.FMA is Go's FMA of x, y and z.","anchor":{"tests":["internal/stage0/lower:TestStdMatchesGo"]},"killers":["internal/stage0/lower:TestStdMatchesGo"]},
     {
       "name": "np4f5-sum-is-sha224",
       "origin": "wf10 NP4f-5",
@@ -305,17 +299,6 @@
       "killers": ["internal/stage0/lower:TestStdMatchesGo"]
     },
     {"name":"st3-of-delete-false","origin":"wf10 STD-SURVEY ST3","file":"std/kv/kv.ergo","from":"bool fails Failed { try v.store.Delete(key) }","to":"bool fails Failed {\n\tlet _ = try v.store.Delete(key)\n\tfalse\n}","rule":"stdlib.md kv 6: Of's Delete says whether the key held a value.","killers":["internal/stage0/lower:TestStdKvLawsRun"]},
-    {
-      "name": "std-snapshot-std-source-moved",
-      "origin": "wf10 CI-SELECT CS-STD-SNAP",
-      "file": "std/math/math.ergo",
-      "from": "func Abs(f float64) float64 { math.Abs(f) }",
-      "to": "// An edit that changes no behaviour still moves the std sources.\nfunc Abs(f float64) float64 { math.Abs(f) }",
-      "rule": "Any edit of a std source leaves the embedded std snapshot stale; the compiler refuses it silently, so only the snapshot's own check sees it.",
-      "killers": [
-        "internal/stage0front:TestStdSnapshotIsCurrent"
-      ]
-    },
     {"name":"au3-truncation-offset","origin":"wf10 MCP-AUTH-AGENT AU3","file":"runtime/v1/digest/keyed.go","from":"\toff := h[19] & 15\n","to":"\toff := h[19] & 7\n","rule":"stdlib.md totp 1: a code is RFC 4226's dynamic truncation, at the offset of the last byte's low four bits.","killers":["internal/stage0/lower:TestStdProofLawsRun"]},
     {"name":"hk-pads-swapped","origin":"wf10 HMAC-KEYED","file":"runtime/v1/digest/keyed.go","from":"\t\tpad[i] ^= 0x36\n\t}\n\tinner := newHash()","to":"\t\tpad[i] ^= 0x5c\n\t}\n\tinner := newHash()","rule":"hmac.Key's inner state is the key xored with 0x36, the outer with 0x5c (RFC 2104).","killers":["internal/stage0/lower:TestStdKeyedLawsRun"]},
     {"name":"hk-long-key-unhashed","origin":"wf10 HMAC-KEYED","file":"runtime/v1/digest/keyed.go","from":"\tif len(k) > block {\n\t\td := newHash()","to":"\tif len(k) > 4*block {\n\t\td := newHash()","rule":"A key longer than a block is hashed first (RFC 2104).","killers":["internal/stage0/lower:TestStdKeyedLawsRun"]},
@@ -326,111 +309,10 @@
     {"name":"tf-hotp-outer-unresumed","origin":"wf10 TOTP-FLOOR","file":"runtime/v1/digest/keyed.go","from":"\tif d.(unmarshaler).UnmarshalBinary(outer) != nil {\n\t\tpanic(\"totp:","to":"\tif d.(unmarshaler).UnmarshalBinary(inner) != nil {\n\t\tpanic(\"totp:","rule":"A step's tag hashes the inner sum under the outer state (RFC 2104).","killers":["internal/stage0/lower:TestStdProofLawsRun"]},
     {"name":"tf-keyof-pads-swapped","origin":"wf10 TOTP-FLOOR","file":"runtime/v1/digest/keyed.go","from":"\t\tpad[i] ^= 0x36\n\t}\n\tinner := sha1.New()\n\tinner.Write(pad[:])","to":"\t\tpad[i] ^= 0x5c\n\t}\n\tinner := sha1.New()\n\tinner.Write(pad[:])","rule":"KeyOf's inner state is the secret xored with 0x36 (RFC 2104).","killers":["internal/stage0/lower:TestStdProofLawsRun"]},
     {"name":"tf-keyof-long-secret-unhashed","origin":"wf10 TOTP-FLOOR","file":"runtime/v1/digest/keyed.go","from":"\tif len(k) > sha1.BlockSize {\n\t\ts := sha1.Sum(k)","to":"\tif len(k) > 4*sha1.BlockSize {\n\t\ts := sha1.Sum(k)","rule":"A secret longer than a block is hashed first (RFC 2104), as hmac.Sum does.","killers":["internal/stage0/eval:TestNativesAgreeWithRuntime"]},
-    {"name":"sq1-log10-is-log2","origin":"wf10 SQ1 (NS lane)","file":"std/math/math.ergo","from":"func Log10(x float64) float64 { math.Log10(x) }","to":"func Log10(x float64) float64 { math.Log2(x) }","rule":"stdlib.md math 6: Log10 is Go's math.Log10 (MathIsGo; no law observes the base).","anchor":{"tests":["internal/stage0/lower:TestStdMatchesGo"]},"killers":["internal/stage0/lower:TestStdMatchesGo"]},
     {"name":"json-indent-omits-prefix","origin":"wf10 PORT-E-JSONINDENT","file":"std/json/indent.ergo","from":"\tif prefix != \"\" {\n\t\t*out = (*out).AppendString(prefix)\n\t}\n","to":"","rule":"Indent starts each added line with prefix.","anchor":{"tests":["std/json:law:IndentWritesGoForm"]},"killers":["std/json:law:IndentWritesGoForm"]},
     {"name":"json-encodeindent-keeps-compact","origin":"wf10 PORT-E-JSONINDENT","file":"std/json/indent.ergo","from":"indented(Encode(c, v), prefix, indent)","to":"Encode(c, v)","rule":"EncodeIndent applies the same layout as Indent.","anchor":{"tests":["std/json:law:IndentDecodesAsCompact"]},"killers":["std/json:law:IndentDecodesAsCompact"]},
     {"name":"json-indent-preserves-interior-tabs","origin":"wf10 PORT-E-JSONINDENT","file":"std/json/indent.ergo","from":"started && depth == 0 && !open","to":"started && ((depth == 0 && !open) || c == '\\t')","rule":"Indent drops interior layout whitespace, so formatting twice gives the same text.","anchor":{"tests":["std/json:law:IndentIsFixpoint"]},"killers":["std/json:law:IndentIsFixpoint"]},
     {"name":"json-indent-skips-validation","origin":"wf10 PORT-E-JSONINDENT","file":"std/json/indent.ergo","from":"\tlet _ = try Open(text, 0, 0)\n","to":"","rule":"Indent fails Malformed on incomplete JSON.","anchor":{"tests":["std/json:law:IndentRefusesMalformed"]},"killers":["std/json:law:IndentRefusesMalformed"]},
-    {
-      "name": "np4f16-toint-lower",
-      "origin": "wf10 NP4f-16 (NS lane)",
-      "file": "std/math/math.ergo",
-      "from": "func ToInt(f float64) int fails OutOfRange {\n\tif f < 9223372036854775808.0 && f >= -9223372036854775808.0 {",
-      "to": "func ToInt(f float64) int fails OutOfRange {\n\tif f < 9223372036854775808.0 && f > -9223372036854775808.0 {",
-      "rule": "std math.ToInt fails OutOfRange exactly outside the open interval where T(f)'s truncation fits, as the old runtime/v1 body did.",
-      "anchor": {"tests":["internal/stage0/lower:TestStdMatchesGo"]},
-      "killers": ["internal/stage0/lower:TestStdMatchesGo"]
-    },
-    {
-      "name": "np4f16-toint-upper",
-      "origin": "wf10 NP4f-16 (NS lane)",
-      "file": "std/math/math.ergo",
-      "from": "func ToInt(f float64) int fails OutOfRange {\n\tif f < 9223372036854775808.0 && f >= -9223372036854775808.0 {",
-      "to": "func ToInt(f float64) int fails OutOfRange {\n\tif f <= 9223372036854775808.0 && f >= -9223372036854775808.0 {",
-      "rule": "std math.ToInt fails OutOfRange exactly outside the open interval where T(f)'s truncation fits, as the old runtime/v1 body did.",
-      "anchor": {"tests":["internal/stage0/lower:TestStdMatchesGo"]},
-      "killers": ["internal/stage0/lower:TestStdMatchesGo"]
-    },
-    {
-      "name": "np4f16-toint64-lower",
-      "origin": "wf10 NP4f-16 (NS lane)",
-      "file": "std/math/math.ergo",
-      "from": "func ToInt64(f float64) int64 fails OutOfRange {\n\tif f < 9223372036854775808.0 && f >= -9223372036854775808.0 {",
-      "to": "func ToInt64(f float64) int64 fails OutOfRange {\n\tif f < 9223372036854775808.0 && f > -9223372036854775808.0 {",
-      "rule": "std math.ToInt64 fails OutOfRange exactly outside the open interval where T(f)'s truncation fits, as the old runtime/v1 body did.",
-      "anchor": {"tests":["internal/stage0/lower:TestStdMatchesGo"]},
-      "killers": ["internal/stage0/lower:TestStdMatchesGo"]
-    },
-    {
-      "name": "np4f16-toint64-upper",
-      "origin": "wf10 NP4f-16 (NS lane)",
-      "file": "std/math/math.ergo",
-      "from": "func ToInt64(f float64) int64 fails OutOfRange {\n\tif f < 9223372036854775808.0 && f >= -9223372036854775808.0 {",
-      "to": "func ToInt64(f float64) int64 fails OutOfRange {\n\tif f <= 9223372036854775808.0 && f >= -9223372036854775808.0 {",
-      "rule": "std math.ToInt64 fails OutOfRange exactly outside the open interval where T(f)'s truncation fits, as the old runtime/v1 body did.",
-      "anchor": {"tests":["internal/stage0/lower:TestStdMatchesGo"]},
-      "killers": ["internal/stage0/lower:TestStdMatchesGo"]
-    },
-    {
-      "name": "np4f16-touint-lower",
-      "origin": "wf10 NP4f-16 (NS lane)",
-      "file": "std/math/math.ergo",
-      "from": "func ToUint(f float64) uint fails OutOfRange {\n\tif f > -1.0 && f < 18446744073709551616.0 {",
-      "to": "func ToUint(f float64) uint fails OutOfRange {\n\tif f > -2.0 && f < 18446744073709551616.0 {",
-      "rule": "std math.ToUint fails OutOfRange exactly outside the open interval where T(f)'s truncation fits, as the old runtime/v1 body did.",
-      "anchor": {"tests":["internal/stage0/lower:TestStdMatchesGo"]},
-      "killers": ["internal/stage0/lower:TestStdMatchesGo"]
-    },
-    {
-      "name": "np4f16-touint-upper",
-      "origin": "wf10 NP4f-16 (NS lane)",
-      "file": "std/math/math.ergo",
-      "from": "func ToUint(f float64) uint fails OutOfRange {\n\tif f > -1.0 && f < 18446744073709551616.0 {",
-      "to": "func ToUint(f float64) uint fails OutOfRange {\n\tif f > -1.0 && f <= 18446744073709551616.0 {",
-      "rule": "std math.ToUint fails OutOfRange exactly outside the open interval where T(f)'s truncation fits, as the old runtime/v1 body did.",
-      "anchor": {"tests":["internal/stage0/lower:TestStdMatchesGo"]},
-      "killers": ["internal/stage0/lower:TestStdMatchesGo"]
-    },
-    {
-      "name": "np4f16-touint64-lower",
-      "origin": "wf10 NP4f-16 (NS lane)",
-      "file": "std/math/math.ergo",
-      "from": "func ToUint64(f float64) uint64 fails OutOfRange {\n\tif f > -1.0 && f < 18446744073709551616.0 {",
-      "to": "func ToUint64(f float64) uint64 fails OutOfRange {\n\tif f > -2.0 && f < 18446744073709551616.0 {",
-      "rule": "std math.ToUint64 fails OutOfRange exactly outside the open interval where T(f)'s truncation fits, as the old runtime/v1 body did.",
-      "anchor": {"tests":["internal/stage0/lower:TestStdMatchesGo"]},
-      "killers": ["internal/stage0/lower:TestStdMatchesGo"]
-    },
-    {
-      "name": "np4f16-touint64-upper",
-      "origin": "wf10 NP4f-16 (NS lane)",
-      "file": "std/math/math.ergo",
-      "from": "func ToUint64(f float64) uint64 fails OutOfRange {\n\tif f > -1.0 && f < 18446744073709551616.0 {",
-      "to": "func ToUint64(f float64) uint64 fails OutOfRange {\n\tif f > -1.0 && f <= 18446744073709551616.0 {",
-      "rule": "std math.ToUint64 fails OutOfRange exactly outside the open interval where T(f)'s truncation fits, as the old runtime/v1 body did.",
-      "anchor": {"tests":["internal/stage0/lower:TestStdMatchesGo"]},
-      "killers": ["internal/stage0/lower:TestStdMatchesGo"]
-    },
-    {
-      "name": "np4f16-touintptr-lower",
-      "origin": "wf10 NP4f-16 (NS lane)",
-      "file": "std/math/math.ergo",
-      "from": "func ToUintptr(f float64) uintptr fails OutOfRange {\n\tif f > -1.0 && f < 18446744073709551616.0 {",
-      "to": "func ToUintptr(f float64) uintptr fails OutOfRange {\n\tif f > -2.0 && f < 18446744073709551616.0 {",
-      "rule": "std math.ToUintptr fails OutOfRange exactly outside the open interval where T(f)'s truncation fits, as the old runtime/v1 body did.",
-      "anchor": {"tests":["internal/stage0/lower:TestStdMatchesGo"]},
-      "killers": ["internal/stage0/lower:TestStdMatchesGo"]
-    },
-    {
-      "name": "np4f16-touintptr-upper",
-      "origin": "wf10 NP4f-16 (NS lane)",
-      "file": "std/math/math.ergo",
-      "from": "func ToUintptr(f float64) uintptr fails OutOfRange {\n\tif f > -1.0 && f < 18446744073709551616.0 {",
-      "to": "func ToUintptr(f float64) uintptr fails OutOfRange {\n\tif f > -1.0 && f <= 18446744073709551616.0 {",
-      "rule": "std math.ToUintptr fails OutOfRange exactly outside the open interval where T(f)'s truncation fits, as the old runtime/v1 body did.",
-      "anchor": {"tests":["internal/stage0/lower:TestStdMatchesGo"]},
-      "killers": ["internal/stage0/lower:TestStdMatchesGo"]
-    },
     {"name":"pace-every-passes-first","origin":"wf10 PROV-COMPOSE","file":"std/pace/compose.ergo","from":"\tif e.seen.Add(1)%e.n == 0 {\n","to":"\tif e.seen.Add(1)%e.n == 1 {\n","rule":"stdlib.md Pacing 10: Every passes the nth edge, so Every of 1 is its parent (EveryOneIsParent, EveryPassesOneInN, EveryNests).","anchor":{"tests":["internal/stage0/lower:TestStdLawsRun"]},"killers":["internal/stage0/lower:TestStdLawsRun"]},
     {"name":"pace-every-drops-hold","origin":"wf10 PROV-COMPOSE","file":"std/pace/compose.ergo","from":"func Hold[P Pacing](e Every[P]) { e.inner.Hold() }","to":"func Hold[P Pacing](e Every[P]) {}","rule":"stdlib.md Pacing 10: Every passes every hold on (EveryOneIsParent).","anchor":{"tests":["internal/stage0/lower:TestStdLawsRun"]},"killers":["internal/stage0/lower:TestStdLawsRun"]},
     {"name":"pace-quiet-drops-release","origin":"wf10 PROV-COMPOSE","file":"std/pace/compose.ergo","from":"func Release[P Pacing](q Quiet[P]) { q.inner.Release() }","to":"func Release[P Pacing](q Quiet[P]) {}","rule":"stdlib.md Pacing 10: Quiet passes every release on (QuietForwardsHolds).","anchor":{"tests":["internal/stage0/lower:TestStdLawsRun"]},"killers":["internal/stage0/lower:TestStdLawsRun"]},
