@@ -210,6 +210,12 @@ let OpDie = uint8(84)
 // OpCheckEq pops two values and pushes their runtime equality boolean.
 let OpCheckEq = uint8(85)
 
+// OpIntoCell pops a provider value moved into a cell (operation) type and
+// pushes a borrow of a new cell that holds it, so every copy of the
+// operation value is that one cell (types.md, Interface assignability 6);
+// a borrow or an operation value it pushes back as it is.
+let OpIntoCell = uint8(86)
+
 // FnKindFunc marks an ordinary function or method.
 let FnKindFunc = uint8(1)
 
@@ -399,6 +405,10 @@ type Program {
 	DeclStart          Map[uint32, Site],
 	ResultSite         Map[uint32, Site],
 	RootPkg            uint32,
+	// WireFns is the codec walk's functions by the type they are about
+	// (wire.ergo wireIndex); WireKeys each field's explicit wire key.
+	WireFns  Map[string, uint32],
+	WireKeys Map[string, string],
 }
 
 // NewProgram constructs an empty compiled bytecode program container.
@@ -447,6 +457,8 @@ func NewProgram() Program {
 		DeclStart:          Map[uint32, Site]{},
 		ResultSite:         Map[uint32, Site]{},
 		RootPkg:            uint32(0),
+		WireFns:            Map[string, uint32]{},
+		WireKeys:           Map[string, string]{},
 	}
 }
 
@@ -715,6 +727,14 @@ func ImportStoreType(prog mut Program, ctx mut TypeImportCtx, t dense.ID[store.T
 			let baseIdx = LookupTypeByKey(prog.Types, baseKey)
 			if baseIdx != TypeVoid && args.Len() == 0 {
 				return baseIdx
+			}
+			if baseIdx == TypeVoid && args.Len() == 0 {
+				// A type of a package not registered yet: a placeholder
+				// under its name, never under its declaration's key, which
+				// the package's own registration fills (registerDepTypes
+				// skips a key it finds taken, and a placeholder there hid
+				// json.Value's union behind a record of no fields).
+				return AllocNamedType(&prog.Types, KindRecord, targetPkg, targetName, uint32(0))
 			}
 			let instantiated = instantiateNamedType(prog, targetPkg, targetName, args, baseIdx)
 			prog.Types.DeclToType[key] = instantiated
