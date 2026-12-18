@@ -137,7 +137,7 @@ law RefFieldWritesThePlace(n0 uint8, k0 uint8, s0 int, s1 int, s2 int, s3 int) {
 	let k = int(k0) % n
 	let j = (k + 1) % n
 	let drawn = []int{s0, s1, s2, s3}
-	let start = refFieldSmall(drawn[0 : n])
+	let start = refFieldSmall(drawn[0:n])
 	let mut ok = true
 	for shape in []int{0, 1, 2} {
 		let p = mir.ProgramToSSA(refFieldProgram(shape, start, k, j))
