@@ -152,6 +152,11 @@ func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, wan
 	if tparams != targs.Len() {
 		return refuse("generic: \(tparams) type parameters, \(targs.Len()) inferred arguments")
 	}
+	if dense.Unpack(cf.Body) == option.None && targs.Len() == 1 && argNodes.Len() == 1 && isDefectTypeCall(externTarget(cd, cf)) {
+		// std/task's DefectHas[T] and DefectAs[T]: at the call's own T.
+		let dv = try lowerExpr(pb, fb, argNodes[0], -1)
+		return defectTypeCall(pb, fb, externTarget(cd, cf), targs[0], dv, try typeIn(pb, fb.pkg, ops[np], targs))
+	}
 	// The callee's signature in the caller's pool names its type
 	// parameters as Param(i): they stand for the inferred arguments.
 	let mut sub = fb.subst
@@ -489,12 +494,11 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 		}
 		let rt = try optType(pb, fb, se.X)
 		if rt >= 0 && rt == defectView(pb) {
-			// A Defect's operation: no Defect value exists here (noDefect).
-			emit(fb, ins(mir.ODefect, -1, strIndex(pb, noDefectText), -1, -1))
-			label(fb, newLabel(fb))
-			let z = newLocal(fb, try typeOf(pb, fb, n))
-			emit(fb, ins(mir.OZero, z, -1, -1, -1))
-			return z
+			// A Defect's operation: the runtime's reading of its cell.
+			if nargs != 0 {
+				return refuse("handle: task.Defect.\(name) of \(nargs) arguments")
+			}
+			return try defectMethod(pb, fb, try lowerExpr(pb, fb, se.X, -1), name, try typeOf(pb, fb, n))
 		}
 		if rt >= 0 && pb.tab.Types[rt].Kind == mir.KHandle {
 			return try handleMethod(pb, fb, n, ce, se, rt, name)
