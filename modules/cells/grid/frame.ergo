@@ -1061,7 +1061,7 @@ law DamagedFrameIsTheWholeFrame(seed int) {
 	let (bcRef, bnRef) = FrameBytes(&bRef, oldBig, nextBig, depth)
 	let mut bGot = []byte{}
 	let (bcGot, bnGot) = FrameDamagedBytes(&bGot, oldBig, nextBig, depth, &dBig)
-	scGot == scRef && snGot == snRef && sGot[0:snGot].Text() == sRef[0:snRef].Text() &&
+		scGot == scRef && snGot == snRef && sGot[0:snGot].Text() == sRef[0:snRef].Text() &&
 		bcGot == bcRef && bnGot == bnRef && bGot[0:bnGot].Text() == bRef[0:bnRef].Text() &&
 		dSmall.Work() == dBig.Work() && dSmall.Work() <= scaleArea && dSmall.Work() < 40*12
 }
