@@ -3,10 +3,14 @@
 // laws (RunLoadedInterp) on mir-interp, with a scratch in-memory folder as
 // each test's ambient folder.
 
+import compiler/check/bind
 import compiler/check/load
+import compiler/check/types
 import compiler/nativert
 import compiler/nb2/backend
 import compiler/nb2/fromcheck
+import compiler/syntax
+import compiler/testplan
 import exec
 import fs
 import fstest
@@ -16,8 +20,20 @@ import strings
 // bind as the direct backend's runner.
 type NativeRunner {} implements backend.TestRunner
 
-// Judge is every test, then every law, of root in prog.
-func Judge(n NativeRunner, prog load.Program, root string, externs string) []backend.TestCase fails backend.Refused {
+// Judge is every test, then every law, of root in prog matching filter ("" for all).
+func Judge(n NativeRunner, prog load.Program, root string, externs string, filter string) []backend.TestCase fails backend.Refused {
+	let (cases, _) = try runnerJudgeCounted(prog, root, externs, filter)
+	cases
+}
+
+// runnerJudgeCounted runs NativeRunner's test and law tiers with filter and
+// returns the judged cases along with the total obligations lowered and judged
+// (asserts.Judged + laws.Judged).
+func runnerJudgeCounted(prog load.Program, root string, externs string, filter string) ([]backend.TestCase, int) fails backend.Refused {
+	let _ = testplan.CompileRegex("-k", filter) catch {
+	case testplan.PatternError as e:
+		return backend.Refused{"bad -k pattern \(e.Pattern): \(e.Reason)"}
+	}
 	let rows = if externs != "" {
 		fromcheck.Rows(externs) catch {
 		case fromcheck.Refused as r:
@@ -27,7 +43,7 @@ func Judge(n NativeRunner, prog load.Program, root string, externs string) []bac
 		[]nativert.Row{}
 	}
 	let loaded = Loaded{Program: prog, Targets: []string{root}, Rows: rows, StdDir: ""}
-	let opts = Options{..DefaultOptions(""), RunNative: false}
+	let opts = Options{..DefaultOptions(""), RunNative: false, Filter: filter}
 	let scratch = fstest.NewMemory()
 	let asserts = with context { fs.Files: scratch, fs.Writes: scratch } {
 		RunAsserts(loaded, opts)
@@ -46,10 +62,11 @@ func Judge(n NativeRunner, prog load.Program, root string, externs string) []bac
 		}
 		out = out.Append(backend.TestCase{Name: r.Name, Label: r.Name, Outcome: outcome})
 	}
-	for r in RunLoadedInterp(loaded, opts).Results {
+	let lawSum = RunLoadedInterp(loaded, opts)
+	for r in lawSum.Results {
 		out = out.Append(backend.TestCase{Name: r.Name, Label: r.Label, Outcome: runnerLawOutcome(r)})
 	}
-	out
+	(out, asserts.Judged + lawSum.Judged)
 }
 
 // runnerLawOutcome is a law's interp verdict as the report prints it: the
@@ -84,7 +101,11 @@ type NativeImageRunner {
 // RunAssertsNative and laws through RunLoaded (the path nb2 laws runs, its
 // native and counted tiers). A verdict the native path refuses keeps the
 // interpreter's verdict, as RunAssertsNative documents.
-func JudgeNative(n NativeImageRunner, prog load.Program, root string, externs string) []backend.TestCase fails backend.Refused needs fs.Files | fs.Writes | exec.Runner {
+func JudgeNative(n NativeImageRunner, prog load.Program, root string, externs string, filter string) []backend.TestCase fails backend.Refused needs fs.Files | fs.Writes | exec.Runner {
+	let _ = testplan.CompileRegex("-k", filter) catch {
+	case testplan.PatternError as e:
+		return backend.Refused{"bad -k pattern \(e.Pattern): \(e.Reason)"}
+	}
 	let rows = if externs != "" {
 		fromcheck.Rows(externs) catch {
 		case fromcheck.Refused as r:
@@ -95,7 +116,7 @@ func JudgeNative(n NativeImageRunner, prog load.Program, root string, externs st
 	}
 	let loaded = Loaded{Program: prog, Targets: []string{root}, Rows: rows, StdDir: ""}
 	let seed = if n.Seed == 0 { uint64(1) } else { n.Seed }
-	let opts = Options{..DefaultOptions(n.NativeDir), Seed: seed, RuntimeObjs: n.RuntimeObjs}
+	let opts = Options{..DefaultOptions(n.NativeDir), Seed: seed, RuntimeObjs: n.RuntimeObjs, Filter: filter}
 	let mut out = []backend.TestCase{}
 	for r in RunAssertsNative(loaded, opts).Results {
 		let outcome = match r.Status {
@@ -137,4 +158,46 @@ func runnerLawNativeOutcome(r LawResult) backend.CaseOutcome {
 		return backend.CaseFail{Why: r.RCWhy, At: r.RCInput}
 	}
 	runnerLawOutcome(r)
+}
+
+// runnerFilteredProgram builds a checked package p with n top-level tests
+// (T0..T{n-1}) and n top-level laws (L0..L{n-1}), all passing.
+func runnerFilteredProgram(n int) load.Program {
+	let mut b = strings.NewBuilder()
+	for i in 0..n {
+		b.WriteString("test T\(i) {\n\tassert true\n}\n\n")
+	}
+	for i in 0..n {
+		b.WriteString("law L\(i)() { true }\n\n")
+	}
+	let u = load.UnitOf(load.TablesOf("", "@pkg p p 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(b.String())}}, []string{"p/p.ergo"})
+	load.LoadAll([]load.Unit{u}, []types.Iface{}, 1)
+}
+
+// FilteredJudgeRunsOnlyTheSelectedObligations: for a small program of n tests
+// and n laws (2*n obligations), judging with a filter lowers and judges only
+// the obligations the filter selects (AssertSummary.Judged + Summary.Judged),
+// never all 2*n.
+law FilteredJudgeRunsOnlyTheSelectedObligations(n int where 2 <= n && n <= 4) {
+	let prog = runnerFilteredProgram(n)
+	if n == 2 {
+		let (cases, judged) = runnerJudgeCounted(prog, "p", "", "^T0$") catch {
+		case backend.Refused:
+			return false
+		}
+		return cases.Len() == 1 && cases[0].Name == "T0" && judged == 1
+	}
+	if n == 3 {
+		let (cases, judged) = runnerJudgeCounted(prog, "p", "", "^L0$") catch {
+		case backend.Refused:
+			return false
+		}
+		return cases.Len() == 1 && cases[0].Name == "L0" && judged == 1
+	}
+	let loaded = Loaded{Program: prog, Targets: []string{"p"}, Rows: []nativert.Row{}, StdDir: ""}
+	let scratch = fstest.NewMemory()
+	let sum = with context { fs.Writes: scratch, exec.Runner: exec.Script{Results: Map[string, exec.Result]{}} } {
+		RunLoaded(loaded, Options{..DefaultOptions(""), RunNative: false, Filter: "^L0$"})
+	}
+	sum.Results.Len() == 1 && sum.Results[0].Name == "L0" && sum.Judged == 1
 }
