@@ -632,3 +632,436 @@ law QuantizedFrameReplaysCleanly(seed int) {
 	let atNone = Replay(New(2, 1), FrameForDepth(New(2, 1), q, term.Uncolored).Text) == e0
 	replayed && at256 && atNone
 }
+
+// Rect is a box of cells on a grid: columns C to C+W and rows R to R+H,
+// the ends excluded.
+type Rect { C int, R int, W int, H int }
+
+// frameSpanRect is a clipped, non-empty rectangle in inclusive-start,
+// exclusive-end row and column coordinates.
+type frameSpanRect { r0 int, r1 int, c0 int, c1 int }
+
+// Damage holds a frame's dirty rectangles, reusable scratch buffers so
+// steady frames allocate nothing once warmed, and how many cells the last
+// FrameDamagedBytes compared (Work).
+type Damage {
+	rects   []Rect,
+	n       int,
+	clipped []frameSpanRect,
+	active  []frameSpanRect,
+	spanC0  []int,
+	spanC1  []int,
+	work    int,
+}
+
+// NoDamage is an empty Damage.
+func NoDamage() Damage {
+	Damage{
+		rects:   []Rect{},
+		n:       0,
+		clipped: []frameSpanRect{},
+		active:  []frameSpanRect{},
+		spanC0:  []int{},
+		spanC1:  []int{},
+		work:    0,
+	}
+}
+
+// Clear empties d's rectangles while keeping its backing slices.
+func Clear(d mut Damage) { d.n = 0 }
+
+// Add appends rect to d; empty, overlapping, unsorted and out-of-range
+// rectangles are legal input.
+func Add(d mut Damage, rect Rect) {
+	if d.n < d.rects.Len() {
+		d.rects[d.n] = rect
+	} else {
+		d.rects = d.rects.Append(rect)
+	}
+	d.n = d.n + 1
+}
+
+// Work is how many cells the last FrameDamagedBytes on d compared.
+func Work(d Damage) int { d.work }
+
+func frameSortRects(rs mut []frameSpanRect, n int) {
+	for i in 1..n {
+		let key = (*rs)[i]
+		let mut j = i - 1
+		for j >= 0 && ((*rs)[j].r0 > key.r0 || ((*rs)[j].r0 == key.r0 && (*rs)[j].c0 > key.c0)) {
+			(*rs)[j+1] = (*rs)[j]
+			j = j - 1
+		}
+		(*rs)[j+1] = key
+	}
+}
+
+// FrameDamagedBytes writes FrameForDepth(old, next, depth) into out from
+// index 0 by visiting only the cells inside d in row order, returning
+// (cellsWritten, bytesWritten) and recording the compared-cell count in d.
+func FrameDamagedBytes(out mut []byte, old Grid, next Grid, depth term.Depth, d mut Damage) (int, int) {
+	let mut pos = 0
+	pos = writeStrAt(out, pos, Begin)
+	pos = writeStrAt(out, pos, term.Reset)
+	let resized = old.Cols != next.Cols || old.Rows != next.Rows
+	if resized {
+		pos = writeStrAt(out, pos, term.ClearScreen)
+	}
+	let cols = next.Cols
+	let rows = next.Rows
+	let mut m = 0
+	for i in 0..d.n {
+		let rect = d.rects[i]
+		if rect.W <= 0 || rect.H <= 0 {
+			continue
+		}
+		let c0 = if rect.C < 0 { 0 } else { rect.C }
+		let r0 = if rect.R < 0 { 0 } else { rect.R }
+		let c1 = if rect.C+rect.W > cols { cols } else { rect.C + rect.W }
+		let r1 = if rect.R+rect.H > rows { rows } else { rect.R + rect.H }
+		if c0 >= c1 || r0 >= r1 {
+			continue
+		}
+		let sr = frameSpanRect{r0: r0, r1: r1, c0: c0, c1: c1}
+		if m < d.clipped.Len() {
+			d.clipped[m] = sr
+		} else {
+			d.clipped = d.clipped.Append(sr)
+		}
+		m = m + 1
+	}
+	if m == 0 {
+		d.work = 0
+		pos = writeStrAt(out, pos, term.Reset)
+		pos = writeStrAt(out, pos, End)
+		return (0, pos)
+	}
+	if m > 1 {
+		frameSortRects(&d.clipped, m)
+	}
+	let form = depthForm(depth)
+	let mut pen Pen = Normal
+	let mut lastPen Pen = Normal
+	let mut cells = 0
+	let mut compared = 0
+	let blank = Blank()
+	let nextCells = next.Cells
+	let oldCells = old.Cells
+	let mut activeLen = 0
+	let mut nextIdx = 0
+	let mut curRow = d.clipped[0].r0
+	for activeLen > 0 || nextIdx < m {
+		if activeLen == 0 {
+			curRow = d.clipped[nextIdx].r0
+		}
+		for nextIdx < m && d.clipped[nextIdx].r0 == curRow {
+			let sr = d.clipped[nextIdx]
+			nextIdx = nextIdx + 1
+			if activeLen >= d.active.Len() {
+				d.active = d.active.Append(sr)
+			}
+			let mut k = activeLen - 1
+			for k >= 0 && d.active[k].c0 > sr.c0 {
+				d.active[k+1] = d.active[k]
+				k = k - 1
+			}
+			d.active[k+1] = sr
+			activeLen = activeLen + 1
+		}
+		let mut nextEventRow = d.active[0].r1
+		for k in 1..activeLen {
+			if d.active[k].r1 < nextEventRow {
+				nextEventRow = d.active[k].r1
+			}
+		}
+		if nextIdx < m && d.clipped[nextIdx].r0 > curRow && d.clipped[nextIdx].r0 < nextEventRow {
+			nextEventRow = d.clipped[nextIdx].r0
+		}
+		let mut nspans = 0
+		let mut runC0 = d.active[0].c0
+		let mut runC1 = d.active[0].c1
+		for k in 1..activeLen {
+			let ac0 = d.active[k].c0
+			let ac1 = d.active[k].c1
+			if ac0 <= runC1 {
+				if ac1 > runC1 {
+					runC1 = ac1
+				}
+			} else {
+				if nspans < d.spanC0.Len() {
+					d.spanC0[nspans] = runC0
+					d.spanC1[nspans] = runC1
+				} else {
+					d.spanC0 = d.spanC0.Append(runC0)
+					d.spanC1 = d.spanC1.Append(runC1)
+				}
+				nspans = nspans + 1
+				runC0 = ac0
+				runC1 = ac1
+			}
+		}
+		if nspans < d.spanC0.Len() {
+			d.spanC0[nspans] = runC0
+			d.spanC1[nspans] = runC1
+		} else {
+			d.spanC0 = d.spanC0.Append(runC0)
+			d.spanC1 = d.spanC1.Append(runC1)
+		}
+		nspans = nspans + 1
+		for row in curRow..nextEventRow {
+			let mut cursor = -1
+			let rowOff = row * cols
+			for s in 0..nspans {
+				let sc0 = d.spanC0[s]
+				let sc1 = d.spanC1[s]
+				compared = compared + (sc1 - sc0)
+				for col in sc0..sc1 {
+					let idx = rowOff + col
+					if !resized {
+						let a = nextCells[idx].Text
+						let b = oldCells[idx].Text
+						let n = a.Len()
+						let mut same = n == b.Len()
+						if same {
+							if n == 1 {
+								same = a[0] == b[0]
+							} else {
+								same = a == b
+							}
+						}
+						if same {
+							match nextCells[idx].Pen.Style.Fg {
+							case term.DefaultColor:
+								match oldCells[idx].Pen.Style.Fg {
+								case term.DefaultColor:
+								case _:
+									same = false
+								}
+							case _:
+								if nextCells[idx].Pen.Style.Fg != oldCells[idx].Pen.Style.Fg {
+									same = false
+								}
+							}
+						}
+						if same {
+							match nextCells[idx].Pen.Style.Bg {
+							case term.DefaultColor:
+								match oldCells[idx].Pen.Style.Bg {
+								case term.DefaultColor:
+								case _:
+									same = false
+								}
+							case _:
+								if nextCells[idx].Pen.Style.Bg != oldCells[idx].Pen.Style.Bg {
+									same = false
+								}
+							}
+						}
+						if same && nextCells[idx].Pen.Style.Bold == oldCells[idx].Pen.Style.Bold && nextCells[idx].Pen.Style.Dim == oldCells[idx].Pen.Style.Dim && nextCells[idx].Pen.Style.Italic == oldCells[idx].Pen.Style.Italic && nextCells[idx].Pen.Style.Underline == oldCells[idx].Pen.Style.Underline && nextCells[idx].Pen.Style.Reverse == oldCells[idx].Pen.Style.Reverse && nextCells[idx].Pen.Style.Strike == oldCells[idx].Pen.Style.Strike {
+							continue
+						}
+					}
+					let cell = nextCells[idx]
+					if cell.Text == "" || (resized && cell == blank) {
+						continue
+					}
+					let w = if cell.Text.Len() == 1 && cell.Text[0] >= 32 && cell.Text[0] < 127 { 1 } else { text.Cells(cell.Text) }
+					if cursor != col {
+						pos = writeMoveAt(out, pos, col, row)
+					}
+					if cell.Pen != lastPen {
+						lastPen = cell.Pen
+						let qpen = quantizedPen(cell.Pen, depth, form)
+						if qpen != pen {
+							pos = writeSGRAt(out, pos, qpen)
+							pen = qpen
+						}
+					}
+					pos = writeStrAt(out, pos, cell.Text)
+					cells = cells + w
+					cursor = col + w
+				}
+			}
+		}
+		curRow = nextEventRow
+		let mut keep = 0
+		for k in 0..activeLen {
+			if d.active[k].r1 > curRow {
+				d.active[keep] = d.active[k]
+				keep = keep + 1
+			}
+		}
+		activeLen = keep
+	}
+	d.work = compared
+	pos = writeStrAt(out, pos, term.Reset)
+	pos = writeStrAt(out, pos, End)
+	(cells, pos)
+}
+
+func frameClipArea(rect Rect, cols int, rows int) int {
+	if rect.W <= 0 || rect.H <= 0 {
+		return 0
+	}
+	let c0 = if rect.C < 0 { 0 } else { rect.C }
+	let r0 = if rect.R < 0 { 0 } else { rect.R }
+	let c1 = if rect.C+rect.W > cols { cols } else { rect.C + rect.W }
+	let r1 = if rect.R+rect.H > rows { rows } else { rect.R + rect.H }
+	if c0 >= c1 || r0 >= r1 {
+		return 0
+	}
+	(c1 - c0) * (r1 - r0)
+}
+
+func frameDrawDepth(k int) term.Depth {
+	if k == 0 {
+		term.TrueColor
+	} else if k == 1 {
+		term.Palette256
+	} else if k == 2 {
+		term.Xterm16()
+	} else {
+		term.Uncolored
+	}
+}
+
+func frameDifferentCell(c Cell) Cell {
+	let t = if c.Text == "a" { "b" } else { "a" }
+	let p = if c.Pen == Normal { Strong } else { Normal }
+	Cell{Text: t, Pen: p}
+}
+
+// DamagedFrameIsTheWholeFrame: for drawn grids old and next of one size
+// and a drawn damage that covers every cell where they differ (with extra,
+// overlapping, empty and clipped rectangles), FrameDamagedBytes writes the
+// same bytes and returns the same two counts as FrameBytes(old, next), and
+// the count of cells it compared (Work) is no more than the damage's area
+// and is the same on a 40x12 and on a 160x48 grid for the same damage.
+law DamagedFrameIsTheWholeFrame(seed int) {
+	let mut r = rand.SplitMix(bits.Unsigned64(int64(seed)))
+	let cols = r.IntN(16) + 3
+	let rows = r.IntN(8) + 3
+	let old = drawn(&r, New(cols, rows), 3)
+	let mut next = old
+	let edits = r.IntN(cols*rows/3+2) + 2
+	let extraTexts = []string{" ", "a", "z", "é", "\u65e5", "\U0001F600", "["}
+	for _ in 0..edits {
+		let c = r.IntN(cols)
+		let row = r.IntN(rows)
+		let t = extraTexts[r.IntN(extraTexts.Len())]
+		Put(&next, c, row, Cell{Text: t, Pen: drawnPen(&r)})
+	}
+	// Guarantee differing cells on at least two distinct rows (0 and rows-1).
+	let cTop = r.IntN(cols)
+	let cBot = r.IntN(cols)
+	Put(&next, cTop, 0, frameDifferentCell(At(old, cTop, 0)))
+	Put(&next, cBot, rows-1, frameDifferentCell(At(old, cBot, rows-1)))
+
+	let depth = frameDrawDepth(r.IntN(4))
+	let mut d = NoDamage()
+	let mut area = 0
+
+	// Add tight rectangles covering every differing cell in reverse row order
+	// (bottom row before top row) so out-of-row-order traversal and skipped
+	// last columns are always exercised.
+	for ri in 0..rows {
+		let row = rows - 1 - ri
+		for col in 0..cols {
+			let idx = row*cols + col
+			if old.Cells[idx] != next.Cells[idx] {
+				let left = if col > 0 && r.IntN(2) == 0 { col - 1 } else { col }
+				let rect = Rect{C: left, R: row, W: col - left + 1, H: 1}
+				d.Add(rect)
+				area = area + frameClipArea(rect, cols, rows)
+			}
+		}
+	}
+
+	// Overlapping, extra, empty, and clipped/out-of-range rectangles.
+	let ov1 = Rect{C: r.IntN(cols), R: r.IntN(rows), W: r.IntN(4) + 1, H: r.IntN(3) + 1}
+	let ov2 = Rect{C: ov1.C, R: ov1.R, W: r.IntN(4) + 1, H: r.IntN(3) + 1}
+	let extras = []Rect{
+		ov1,
+		ov2,
+		Rect{C: 0, R: 0, W: 0, H: 2},
+		Rect{C: 1, R: 1, W: 2, H: 0},
+		Rect{C: 2, R: 1, W: -2, H: 2},
+		Rect{C: -2, R: 0, W: 4, H: 2},
+		Rect{C: cols - 1, R: -1, W: 4, H: 3},
+		Rect{C: 0, R: rows - 1, W: 3, H: 4},
+		Rect{C: cols + 3, R: rows + 2, W: 3, H: 3},
+		Rect{C: -6, R: -3, W: 2, H: 2},
+	}
+	for rect in extras {
+		d.Add(rect)
+		area = area + frameClipArea(rect, cols, rows)
+	}
+
+	let mut refBuf = []byte{}
+	let (refCells, refN) = FrameBytes(&refBuf, old, next, depth)
+	let mut gotBuf = []byte{}
+	let (gotCells, gotN) = FrameDamagedBytes(&gotBuf, old, next, depth, &d)
+	if gotCells != refCells || gotN != refN || gotBuf[0:gotN].Text() != refBuf[0:refN].Text() {
+		return false
+	}
+	if d.Work() > area {
+		return false
+	}
+
+	// Reuse d with empty damage on identical grids.
+	d.Clear()
+	d.Add(Rect{C: 0, R: 0, W: 0, H: 1})
+	let mut zRef = []byte{}
+	let (zcRef, znRef) = FrameBytes(&zRef, old, old, depth)
+	let mut zGot = []byte{}
+	let (zcGot, znGot) = FrameDamagedBytes(&zGot, old, old, depth, &d)
+	if zcGot != zcRef || znGot != znRef || zGot[0:znGot].Text() != zRef[0:znRef].Text() || d.Work() != 0 {
+		return false
+	}
+
+	// Scale check: identical damage on 40x12 and 160x48 grids compares the
+	// exact same number of cells, no more than the damage's area.
+	let rA = r.IntN(6) + 1
+	let cA = r.IntN(20) + 2
+	let rB = rA + 2
+	let cB = cA + 3
+	let scaleRects = []Rect{
+		Rect{C: cB, R: rB, W: 5, H: 2},
+		Rect{C: cA, R: rA, W: 6, H: 3},
+		Rect{C: cA + 2, R: rA + 1, W: 4, H: 2},
+		Rect{C: -1, R: rA, W: 3, H: 2},
+		Rect{C: 10, R: 3, W: 0, H: 2},
+	}
+	let oldSmall = New(40, 12)
+	let mut nextSmall = oldSmall
+	let oldBig = New(160, 48)
+	let mut nextBig = oldBig
+	let p1 = drawnPen(&r)
+	let p2 = drawnPen(&r)
+	Put(&nextSmall, cA, rA, Cell{Text: "x", Pen: p1})
+	Put(&nextBig, cA, rA, Cell{Text: "x", Pen: p1})
+	Put(&nextSmall, cB+4, rB+1, Cell{Text: "y", Pen: p2})
+	Put(&nextBig, cB+4, rB+1, Cell{Text: "y", Pen: p2})
+	Put(&nextSmall, 0, rA, Cell{Text: "z", Pen: Strong})
+	Put(&nextBig, 0, rA, Cell{Text: "z", Pen: Strong})
+
+	let mut dSmall = NoDamage()
+	let mut dBig = NoDamage()
+	let mut scaleArea = 0
+	for rect in scaleRects {
+		dSmall.Add(rect)
+		dBig.Add(rect)
+		scaleArea = scaleArea + frameClipArea(rect, 40, 12)
+	}
+	let mut sRef = []byte{}
+	let (scRef, snRef) = FrameBytes(&sRef, oldSmall, nextSmall, depth)
+	let mut sGot = []byte{}
+	let (scGot, snGot) = FrameDamagedBytes(&sGot, oldSmall, nextSmall, depth, &dSmall)
+	let mut bRef = []byte{}
+	let (bcRef, bnRef) = FrameBytes(&bRef, oldBig, nextBig, depth)
+	let mut bGot = []byte{}
+	let (bcGot, bnGot) = FrameDamagedBytes(&bGot, oldBig, nextBig, depth, &dBig)
+		scGot == scRef && snGot == snRef && sGot[0:snGot].Text() == sRef[0:snRef].Text() &&
+		bcGot == bcRef && bnGot == bnRef && bGot[0:bnGot].Text() == bRef[0:bnRef].Text() &&
+		dSmall.Work() == dBig.Work() && dSmall.Work() <= scaleArea && dSmall.Work() < 40*12
+}
