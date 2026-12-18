@@ -1216,6 +1216,10 @@ lbx_q() {
 # lbx_collect NAME CMD... records one line of the Light verify (vline's
 # arguments) and prints its marker: its name, owner, command, the body a box
 # runs (the command without "bounded": the box is the bound) and its deadline.
+# A box runs Go as its snapshot pins it (go env GOTOOLCHAIN, go.mod's
+# toolchain), not GOTOOLCHAIN=local: a box's own go is another release
+# (measured 2026-12-18: go1.27.5 in the box, go1.27.4 here); setup.sh checks
+# that the pinned one is this host's.
 lbx_collect() {
   LBX_N=$((LBX_N + 1))
   lc=$LBX/items/$LBX_N
@@ -1234,8 +1238,8 @@ lbx_collect() {
   fi
   shift
   {
-    echo 'export GOTOOLCHAIN=local ERGO_FALLBACK=off'
-    echo 'unset GOMEMLIMIT GOMAXPROCS'
+    echo 'export ERGO_FALLBACK=off'
+    echo 'unset GOMEMLIMIT GOMAXPROCS GOTOOLCHAIN'
     for la in "$@"; do printf '%s ' "$(lbx_q "$la")"; done
     echo
   } >"$lc.body"
@@ -1357,7 +1361,7 @@ lbx_snapshot() {
 lbx_kit() {
   cp "$HERE/box/setup.sh" "$HERE/box/item.sh" "$HERE/box/systemd-run.shim" "$LBX/kit/" || return 1
   printf 'REF=%s\nC=%s\nGOVER=%s\n' "$LBX_REF" "$LBX_C" "$(go version 2>/dev/null | awk '{ print $3 }')" >"$LBX/kit/box.env"
-  printf 'export GOTOOLCHAIN=local ERGO_FALLBACK=off\nunset GOMEMLIMIT\n%s\n' "$BOX_BUILD" >"$LBX/kit/build.sh"
+  printf 'export ERGO_FALLBACK=off\nunset GOMEMLIMIT GOTOOLCHAIN\n%s\n' "$BOX_BUILD" >"$LBX/kit/build.sh"
   tar -C "$LBX/kit" -cf "$LBX/kit.tar" .
 }
 

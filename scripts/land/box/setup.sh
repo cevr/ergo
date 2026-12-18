@@ -9,7 +9,8 @@
 m=$HOME/landbox
 . "$m/box.env"
 mkdir -p /tmp/opencode "$m/bin" || exit 2
-gv=$(GOTOOLCHAIN=local go version 2>/dev/null | awk '{ print $3 }')
+unset GOTOOLCHAIN
+gv=$(go version 2>/dev/null | awk '{ print $3 }')
 [ -z "$GOVER" ] || [ "$gv" = "$GOVER" ] || { echo "SETUP go is $gv, not the lander's $GOVER"; exit 9; }
 cd "$HOME/ergo" || { echo "SETUP no ~/ergo"; exit 3; }
 git fetch -q origin "+refs/heads/$REF:refs/land-box/tree" || { echo "SETUP the fetch of $REF failed"; exit 4; }
