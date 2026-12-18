@@ -483,20 +483,12 @@ func clientReference(rs []Request) []string {
 	out
 }
 
-// EnvwireAgreesWithLocal: every drawn batch of calls, made through a
-// Client over a pipe to atlas-env's Serve on a provider, has the outcomes
-// the same calls have made directly on that provider: values, failures and
-// the paths they name.
-law EnvwireAgreesWithLocal(seed int) {
-	let rs = clientDraw(seed)
-	let c = clientOnMemory(-1)
-	clientDoAll(c, rs) == clientReference(rs)
-}
-
-// EnvwireCutAtEveryFrameIsFailed: with the pipe cut after each frame in
-// turn, every call whose answer came back has the outcome it has directly
-// on the provider, and every other call fails Failed at its path or naming
-// its program, and none waits for ever. One after another, call i's
+// EnvwireCutAtEveryFrameIsFailed: a seeded property against the reference
+// model, the provider atlas-env serves called directly (clientReference).
+// With the pipe cut after each frame in turn (the last cut past every
+// frame, so the whole batch is answered), every call whose answer came back
+// has the outcome it has directly on the provider, and every other call
+// fails Failed at its path or naming its program, and none waits for ever. One after another, call i's
 // request is frame 2+2i and its answer 2+2i+1 (0 and 1 are the hello); in
 // a Batch the requests go first, so answer i is frame 2+n+i, and a lost
 // answer is of kind "Lost".

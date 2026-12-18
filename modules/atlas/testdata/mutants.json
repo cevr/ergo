@@ -7831,14 +7831,14 @@
       "file": "modules/atlas/envwire/serve.ergo",
       "from": "\tAnswer{..done, Text: info.Name, Size: info.Size, IsDir: info.Dir, Perm: info.Perm}\n",
       "to": "\tAnswer{..done, Text: info.Name, Size: info.Size, IsDir: false, Perm: info.Perm}\n",
-      "rule": "A Stat or Lstat over the wire gives the far side's fs.Info whole, a directory as a directory: the client over the pipe agrees with the provider called directly.",
+      "rule": "A Stat or Lstat over the wire gives the far side's fs.Info whole, a directory as a directory: the client over the pipe agrees with the provider called directly (the cut law's last cut, past every frame).",
       "anchor": {
         "tests": [
-          "modules/atlas/envwire:law:EnvwireAgreesWithLocal"
+          "modules/atlas/envwire:law:EnvwireCutAtEveryFrameIsFailed"
         ]
       },
       "killers": [
-        "modules/atlas/envwire:law:EnvwireAgreesWithLocal"
+        "modules/atlas/envwire:law:EnvwireCutAtEveryFrameIsFailed"
       ]
     },
     {
@@ -8021,8 +8021,8 @@
       "name": "atlas-envbox-reap-own-children-only",
       "origin": "ATLAS-ENV-BOX-PROVIDER-AND-ITS-IN-BOX-BINARY",
       "file": "modules/atlas/instabox/boxes.ergo",
-      "from": "\t\t\t\t\tgrew = true\n",
-      "to": "\t\t\t\t\tgrew = false\n",
+      "from": "\t\t\t\tif slices.Contains(below, l.Value.Parent) && !slices.Contains(below, l.Value.Session) && l.Value.Session != l.Value.Parent {\n",
+      "to": "\t\t\t\tif l.Value.Parent == session && !slices.Contains(below, l.Value.Session) && l.Value.Session != l.Value.Parent {\n",
       "rule": "Removing a starter's subtree removes its children's children too, to any depth, and no other box (mods BoxTree SubtreeRemoved, mutant reapOwnChildrenOnly).",
       "anchor": {
         "tests": [

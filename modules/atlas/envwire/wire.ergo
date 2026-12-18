@@ -18,7 +18,7 @@ type Lost { Reason string }
 // Wire is one stream of frames to a far side. Receive is called by one
 // caller at a time (a Client reads under its lock); Send may run beside it.
 // law-exempt: a Wire alone has no far side to observe; the laws of Client
-// (EnvwireAgreesWithLocal, EnvwireCutAtEveryFrameIsFailed) hold it over a
+// (EnvwireCutAtEveryFrameIsFailed) holds it over a
 // Pipe, and the member laws of fs.Files, fs.Writes and exec.Runner run over
 // it under the contexts of client.ergo.
 type Wire {
