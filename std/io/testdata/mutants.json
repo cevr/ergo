@@ -120,6 +120,7 @@
           "std/io:law:HostReadsFollowTheirRaw"
         ]
       }
-    }
+    },
+    {"name":"auth-io-host-unsealed","origin":"wf10/std/STD-AUTHORITY","file":"std/io/io.ergo","decl":"NewHost","from":"func NewHost() Host needs os.Ambient { Host{live: hostOnly} }","to":"func NewHost() Host needs os.Ambient { Host{live: hostOnly} }\n\n// HostAnywhere is a Host with no row.\nfunc HostAnywhere() Host { Host{live: hostOnly} }","rule":"A host provider (io.Host) is built only by code whose row holds Ambient: no exported io function makes one without it.","killers":["command:hygiene"]}
   ]
 }
