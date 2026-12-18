@@ -646,10 +646,10 @@ func unwindDefectProg(depth uint8) mir.Program {
 		Key:        "t.Busy",
 	})
 	let taskCloT = mir.FuncFails(&t, []int{}, mir.TInt, []int{busy})
-	let taskH = mir.Handle(&t, "task.Task", mir.TInt)
+	let taskH = mir.Handle(&t, "uw.Task", mir.TInt)
 	let exitPairT = mir.TupleOf(&t, []int{mir.TInt, busy})
 	let setCloT = mir.FuncFails(&t, []int{}, mir.TUnit, []int{busy})
-	let setH = mir.Handle(&t, "tasks.Set", busy)
+	let setH = mir.Handle(&t, "uw.Set", busy)
 	let waitPairT = mir.TupleOf(&t, []int{mir.TInt, busy})
 
 	// Func 0: cloFn(capStr string) int
@@ -855,7 +855,7 @@ func UnwindCheckDefect(h unwindHostDefectSuite, depth uint8) string {
 		case exec.NotFound | exec.Denied | exec.Failed:
 			return "exec error"
 		case os.NoDir:
-			return "os.NoDir"
+			return "no home folder"
 		}
 		if st != 0 || !strings.Contains(stderr, "panic:") || strings.Contains(stderr, "live blocks at exit") {
 			return "status=\(st) stderr=\(stderr)"
