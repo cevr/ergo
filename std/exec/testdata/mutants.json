@@ -512,6 +512,17 @@
       "killers": [
         "std/exec:law:Runner.LostTransportIsFailed"
       ]
+    },
+    {
+      "name": "cu4b-stop-loses-takes",
+      "origin": "wf10 CU4b",
+      "file": "std/exec/exec.ergo",
+      "from": "\town Stop() int,",
+      "to": "\tStop() int,",
+      "rule": "Stop consumes the Running; no later Wait may use it.",
+      "killers": [
+        "fixture:conformance/check/reject/std/exec-stop-takes.ergo"
+      ]
     }
   ]
 }

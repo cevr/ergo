@@ -1796,6 +1796,16 @@
       "to": "\t\tif false && hasMod && d == mod {\n\t\t\tbreak\n\t\t}\n",
       "rule": "The enclosing-ledger walk stops at the module root: a package with no ledger in its module reads no testdata/mutants.json above the module, as cmd/ergo findEnclosingLedger's moduleRoot stop does.",
       "killers": ["compiler/cmd/ergo:law:MutantsPackageLedgerFindsEnclosingModuleLedger"]
+    },
+    {
+      "name": "cmd-ergo-mutants-fixture-survivor-counts-killed",
+      "origin": "MUTANTS-ERGO-JUDGES-A-STD-ROW-BY-A-REJECT-FIXTURE r1",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "evaluateOneMutation",
+      "from": "\t\t\t\tFailed:     v.Kind == mutantFixtureKilled,\n",
+      "to": "\t\t\t\tFailed:     v.Kind != mutantFixtureInvalid,\n",
+      "rule": "A reject-fixture killer kills a mutant only when the fixture's // want markers no longer hold on the mutated tree; a mutant the fixture cannot see survives.",
+      "killers": ["compiler/cmd/ergo:law:MutantsJudgeARowByARejectFixture"]
     }
   ]
 }
