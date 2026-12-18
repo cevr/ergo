@@ -3872,6 +3872,338 @@
       "killers": [
         "std/ui/probe:MeasureIsOpenForAProgramProvider"
       ]
+    },
+    {
+      "name": "ui-tab-semantic-always",
+      "origin": "wf10 corpus UC-TAB",
+      "file": "std/ui/host.ergo",
+      "decl": "Lower",
+      "from": "b.Sem.Focus = !x.Access.Disabled && sends(x.On)",
+      "to": "b.Sem.Focus = !x.Access.Disabled",
+      "rule": "A Semantic takes the focus only when a press sends from it.",
+      "killers": [
+        "std/ui:law:TabWalksTheFocusables"
+      ]
+    },
+    {
+      "name": "ui-zone-locator-any",
+      "origin": "wf10 corpus H5g",
+      "file": "std/ui/host.ergo",
+      "decl": "HostFinds",
+      "from": "\t\tcase HostBox[E] as b:\n\t\t\tb.Zone == (option.Some{Value: x.Key})",
+      "to": "\t\tcase HostBox[E] as b:\n\t\t\tlet _ = b\n\t\t\tx.Key != NoKey",
+      "rule": "WithZone finds the zone with its key only.",
+      "killers": [
+        "std/ui:law:ZoneHitNamesItsPath"
+      ]
+    },
+    {
+      "name": "H3g-tab-reversed",
+      "origin": "H3g",
+      "file": "std/ui/input.ergo",
+      "from": "\tif back { order[(at+n-1)%n] } else { order[(at+1)%n] }\n",
+      "to": "\tif back { order[(at+1)%n] } else { order[(at+n-1)%n] }\n",
+      "rule": "Tab moves the focus forward in tree order, Shift+Tab back (std since UC-TAB; the desktop's Tab goes through it)",
+      "killers": [
+        "std/ui:law:TabWalksTheFocusables"
+      ]
+    },
+    {
+      "name": "ui-animating-always",
+      "origin": "wf10 corpus H5a",
+      "file": "std/ui/input.ergo",
+      "from": "func Animating[E](f mut Frame[E]) bool { f.nanims > 0 || f.moving }",
+      "to": "func Animating[E](f mut Frame[E]) bool { f.nanims >= 0 || f.moving }",
+      "rule": "A view asks for frames only while its last pass made an Animate.",
+      "killers": [
+        "std/ui:law:TrackCostsNoPass"
+      ]
+    },
+    {
+      "name": "ui-drag-after-up",
+      "origin": "wf10 corpus FK12-g1",
+      "file": "std/ui/input.ergo",
+      "from": "\tcase Up:\n\t\tf.down = arena.Null[node[E]]()\n",
+      "to": "\tcase Up:\n\t\tlet _ = 0\n",
+      "rule": "An Up ends the drag: a move after it is a Moved.",
+      "killers": [
+        "std/ui:law:CaptureKeepsThePointer"
+      ]
+    },
+    {
+      "name": "ui-drag-any-node",
+      "origin": "wf10 corpus FK12-g1",
+      "file": "std/ui/input.ergo",
+      "from": "\t\tif f.down == id.ref { Drag } else { Moved }\n",
+      "to": "\t\tif f.down != arena.Null[node[E]]() { Drag } else { Moved }\n",
+      "rule": "A move is a Drag only on the node the Down went to.",
+      "killers": [
+        "std/ui:law:CaptureKeepsThePointer"
+      ]
+    },
+    {
+      "name": "ui-drag-as-sent",
+      "origin": "wf10 corpus FK12-g1",
+      "file": "std/ui/input.ergo",
+      "from": "\t\tif f.down == id.ref { Drag } else { Moved }\n",
+      "to": "\t\tph\n",
+      "rule": "A move reaches the program as a Drag exactly when it goes to the node the last Down went to, whatever phase the host sent.",
+      "killers": [
+        "std/ui:law:CaptureKeepsThePointer"
+      ]
+    },
+    {
+      "name": "ui-drag-never",
+      "origin": "wf10 corpus FK12-g1",
+      "file": "std/ui/input.ergo",
+      "from": "\tcase Down:\n\t\tf.down = id.ref\n",
+      "to": "\tcase Down:\n\t\tlet _ = id\n",
+      "rule": "A Down makes its node the one a move drags.",
+      "killers": [
+        "std/ui:law:CaptureKeepsThePointer"
+      ]
+    },
+    {
+      "name": "ui-focus-ignored",
+      "origin": "wf10 corpus UC-FOCUS",
+      "file": "std/ui/input.ergo",
+      "from": "\tlet mut hit = focusHit[E]{found: r == f.focus, signal: option.None}\n",
+      "to": "\tlet mut hit = focusHit[E]{found: true, signal: option.None}\n",
+      "rule": "Only the focused node's path takes a scoped key.",
+      "killers": [
+        "std/ui:law:ChoicesTakeKeysWhenFocused"
+      ]
+    },
+    {
+      "name": "ui-focus-key-no-bubble",
+      "origin": "wf10 corpus UC-FOCUS",
+      "file": "std/ui/input.ergo",
+      "from": "\tif !hit.found {\n\t\treturn hit\n\t}\n\tmatch hit.signal {\n\tcase option.Some[E]:\n\t\treturn hit\n\tcase option.None:\n\t}\n",
+      "to": "\tif !hit.found {\n\t\treturn hit\n\t}\n\tmatch hit.signal {\n\tcase option.Some[E]:\n\t\treturn hit\n\tcase option.None:\n\t}\n\tif r != f.focus {\n\t\treturn hit\n\t}\n",
+      "rule": "A key goes from the focused node up through the containers above it.",
+      "killers": [
+        "std/ui:law:ChoicesTakeKeysWhenFocused"
+      ]
+    },
+    {
+      "name": "ui-key-last-wins",
+      "origin": "wf10 corpus H5a",
+      "file": "std/ui/input.ergo",
+      "from": "\tfor i in 0..f.nkeys {\n\t\tmatch f.keys[i](k) {\n\t\tcase option.Some[E] as e:\n\t\t\treturn option.Some{Value: e.Value}\n\t\tcase option.None:\n\t\t}\n\t}\n\toption.None",
+      "to": "\tlet mut last Option[E] = option.None\n\tfor i in 0..f.nkeys {\n\t\tmatch f.keys[i](k) {\n\t\tcase option.Some[E] as e:\n\t\t\tlast = option.Some{Value: e.Value}\n\t\tcase option.None:\n\t\t}\n\t}\n\tlast",
+      "rule": "A key goes to the first OnKey of the pass that gives a signal.",
+      "killers": [
+        "std/ui:law:InputGivesSignal"
+      ]
+    },
+    {
+      "name": "ui-point-dropped",
+      "origin": "wf10 corpus H5a",
+      "file": "std/ui/input.ergo",
+      "from": "\t\ton.Value(p)\n",
+      "to": "\t\tlet _ = on\n\t\tNone\n",
+      "rule": "A pointer event on an Area sends the signal its function gives.",
+      "killers": [
+        "std/ui:law:CaptureKeepsThePointer"
+      ]
+    },
+    {
+      "name": "ui-tab-from-start",
+      "origin": "wf10 corpus UC-TAB",
+      "file": "std/ui/input.ergo",
+      "from": "\t\tif r == f.focus {\n\t\t\tat = i\n",
+      "to": "\t\tif r == f.focus && i < 0 {\n\t\t\tat = i\n",
+      "rule": "Tab goes on from the focused node.",
+      "killers": [
+        "std/ui:law:TabWalksTheFocusables"
+      ]
+    },
+    {
+      "name": "ui-tab-no-wrap",
+      "origin": "wf10 corpus UC-TAB",
+      "file": "std/ui/input.ergo",
+      "from": "\tif back { order[(at+n-1)%n] } else { order[(at+1)%n] }\n",
+      "to": "\tif back { order[if at > 0 { at - 1 } else { 0 }] } else { order[if at+1 < n { at + 1 } else { n - 1 }] }\n",
+      "rule": "Tab goes round from the last focusable node to the first.",
+      "killers": [
+        "std/ui:law:TabWalksTheFocusables"
+      ]
+    },
+    {
+      "name": "ui-tab-takes-disabled",
+      "origin": "wf10 corpus UC-TAB",
+      "file": "std/ui/input.ergo",
+      "from": "\tif !n.off && Focusable(n.node) {\n",
+      "to": "\tif Focusable(n.node) {\n",
+      "rule": "A node under a disabled Fieldset takes no focus from Tab.",
+      "killers": [
+        "std/ui:law:TabWalksTheFocusables"
+      ]
+    },
+    {
+      "name": "ug4-escape-to-page",
+      "origin": "wf10 UG4",
+      "file": "std/ui/layer.ergo",
+      "from": "\t\t\tif top != arena.Null[node[E]]() {\n\t\t\t\treturn option.Some{Value: Handled[E]{Signal: dismissOf(f, top), Changed: false, Ops: []Op[E]{}}}",
+      "to": "\t\t\tif false {\n\t\t\t\treturn option.Some{Value: Handled[E]{Signal: dismissOf(f, top), Changed: false, Ops: []Op[E]{}}}",
+      "rule": "LayersDismissFromTheTop: Escape is the top dismissable layer's dismiss signal, before the page's key functions.",
+      "killers": [
+        "std/ui:law:LayersDismissFromTheTop"
+      ]
+    },
+    {
+      "name": "ug4-gap-ignored",
+      "origin": "wf10 UG4",
+      "file": "std/ui/layer.ergo",
+      "from": "shift(if first { at - p.Gap - size } else { at + span + p.Gap }, size, lo, hi)",
+      "to": "shift(if first { at - size } else { at + span }, size, lo, hi)",
+      "rule": "LayerStaysInViewAndTouches: a layer is its Gap away from its anchor.",
+      "killers": [
+        "std/ui:law:LayerStaysInViewAndTouches"
+      ]
+    },
+    {
+      "name": "ug4-no-flip",
+      "origin": "wf10 UG4",
+      "file": "std/ui/layer.ergo",
+      "from": "\tif !fits && fitsOther {\n\t\tfirst = !before",
+      "to": "\tif false {\n\t\tfirst = !before",
+      "rule": "LayerStaysInViewAndTouches: a layer whose side has no room flips to the other side when that has room.",
+      "killers": [
+        "std/ui:law:LayerStaysInViewAndTouches"
+      ]
+    },
+    {
+      "name": "ug4-no-shift",
+      "origin": "wf10 UG4",
+      "file": "std/ui/layer.ergo",
+      "from": "\tif x+size > hi {",
+      "to": "\tif false {",
+      "rule": "LayerStaysInViewAndTouches: a layer shifts to stay in the view.",
+      "killers": [
+        "std/ui:law:LayerStaysInViewAndTouches"
+      ]
+    },
+    {
+      "name": "ug4-outside-press-ignored",
+      "origin": "wf10 UG4",
+      "file": "std/ui/layer.ergo",
+      "from": "\t\t\t\t\tf.crossed = f.crossed.Append(e.Value)\n",
+      "to": "\t\t\t\t\tlet _ = e.Value\n",
+      "rule": "LayersDismissFromTheTop: a press outside the top dismissable layer sends its dismiss signal.",
+      "killers": [
+        "std/ui:law:LayersDismissFromTheTop"
+      ]
+    },
+    {
+      "name": "ug4-scrim-lets-keys-through",
+      "origin": "wf10 UG4",
+      "file": "std/ui/layer.ergo",
+      "from": "\tcase Press[E] as p:\n\t\tp.Id.ref\n",
+      "to": "\tcase Press[E]:\n\t\treturn None\n",
+      "rule": "LayersDismissFromTheTop: a key's press of a node a scrim covers does nothing.",
+      "killers": [
+        "std/ui:law:LayersDismissFromTheTop"
+      ]
+    },
+    {
+      "name": "ug4-tooltip-at-bottom",
+      "origin": "wf10 UG4",
+      "file": "std/ui/layer.ergo",
+      "from": "\tcase TooltipZ:\n\t\t3\n",
+      "to": "\tcase TooltipZ:\n\t\t0\n",
+      "rule": "LayersDismissFromTheTop: layers stack by kind, a tooltip's above every other.",
+      "killers": [
+        "std/ui:law:LayersDismissFromTheTop"
+      ]
+    },
+    {
+      "name": "UG2-rolename-slider-group",
+      "origin": "wf10 UG2",
+      "file": "std/ui/locate.ergo",
+      "from": "\tcase Slider:\n\t\t\"slider\"\n",
+      "to": "\tcase Slider:\n\t\t\"group\"\n",
+      "rule": "ui.RoleName is a role's WAI-ARIA name, which the window's tree reads",
+      "killers": [
+        "std/ui:law:RoleNamesAreWaiAria"
+      ]
+    },
+    {
+      "name": "ui-access-of-ignores-path",
+      "origin": "wf10 corpus H4r",
+      "file": "std/ui/locate.ergo",
+      "from": "\tfor i in 0..path.Len() {\n\t\tlet (o, d) = HostScope(path[path.Len()-1-i], off, desc)",
+      "to": "\tfor i in 0..1 {\n\t\tlet (o, d) = HostScope(path[path.Len()-1-i], off, desc)",
+      "rule": "AccessOf reads every Fieldset above the node, not only the outermost.",
+      "killers": [
+        "std/ui:law:AccessIsWhatWasDeclared"
+      ]
+    },
+    {
+      "name": "ui-expect-count-ignored",
+      "origin": "wf10 corpus H4r",
+      "file": "std/ui/locate.ergo",
+      "from": "\t\tif ids.Len() != c.Count {",
+      "to": "\t\tif ids.Len() < c.Count {",
+      "rule": "ToHaveCount holds only for the exact number of matches.",
+      "killers": [
+        "std/ui:law:LocatorAgreesWithAccessTree"
+      ]
+    },
+    {
+      "name": "ui-expect-text-exact",
+      "origin": "wf10 corpus H4r",
+      "file": "std/ui/locate.ergo",
+      "from": "\t\tok = strings.Contains(text, t.Text)",
+      "to": "\t\tok = strings.Contains(text, t.Text) && text == t.Text",
+      "rule": "ToContainText holds for any part of the text content.",
+      "killers": [
+        "std/ui:law:LocatorAgreesWithAccessTree"
+      ]
+    },
+    {
+      "name": "ui-expect-unchecked-is-not-checked",
+      "origin": "wf10 corpus H4r",
+      "file": "std/ui/locate.ergo",
+      "from": "\t\tok = a.Checked == (option.Some{Value: false})",
+      "to": "\t\tok = a.Checked != (option.Some{Value: true})",
+      "rule": "ToBeUnchecked holds only for an unchecked Checkbox or an off Switch, not for a node with no checked state.",
+      "killers": [
+        "std/ui:law:LocatorAgreesWithAccessTree"
+      ]
+    },
+    {
+      "name": "ui-field-named-by-placeholder",
+      "origin": "wf10 corpus Access (FK3-g5, FK5-g3, FK2-g1, FK10-g2)",
+      "file": "std/ui/locate.ergo",
+      "from": "\tif x.Label != \"\" {\n\t\treturn x.Label\n\t}\n\tx.Placeholder\n",
+      "to": "\tx.Placeholder\n",
+      "rule": "A labelled Input is named by its label.",
+      "killers": [
+        "std/ui:law:TypeIntoNamesTheField"
+      ]
+    },
+    {
+      "name": "ui-first-finds-all",
+      "origin": "wf10 nsh NS7",
+      "file": "std/ui/locate.ergo",
+      "from": "\t\treturn []Id[E]{all[0]}\n",
+      "to": "\t\treturn all\n",
+      "rule": "First finds only the first node.",
+      "killers": [
+        "std/ui:law:AmbiguousActFails"
+      ]
+    },
+    {
+      "name": "ui-locate-finds-hidden-root",
+      "origin": "wf10 corpus H4r",
+      "file": "std/ui/locate.ergo",
+      "from": "\tcase option.Some[mirrored[E]] as r:\n\t\tlocateFrom(m, r.Value.first, loc, false, \"\", []Id[E]{})\n",
+      "to": "\tcase option.Some[mirrored[E]]:\n\t\tlocateFrom(m, option.Some{Value: m.root}, loc, false, \"\", []Id[E]{})\n",
+      "rule": "A locator never finds the root: it is the host's, not a node the view wrote.",
+      "killers": [
+        "std/ui:law:LocatorAgreesWithAccessTree"
+      ]
     }
   ]
 }
