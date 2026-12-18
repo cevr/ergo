@@ -1,0 +1,67 @@
+// The line a home side asks a box's shell to run: instabox ssh and ssh
+// both hand their command to the far machine's shell as one text.
+import strings
+
+// RemoteLine is the shell command line that starts atlas-env serving
+// root: root is quoted for a POSIX shell, so a root with a space, a quote
+// or a "$" reaches atlas-env as one argument, as written, and runs
+// nothing else.
+func RemoteLine(root string) string { "atlas-env serve " + remoteQuote(root) }
+
+// remoteQuote is s in single quotes, each single quote of s written as
+// '\'' (close, an escaped quote, open).
+func remoteQuote(s string) string { "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" }
+
+// remoteWords is the words a POSIX shell reads in line, for the quoting
+// RemoteLine writes: blanks split words; single quotes keep what they
+// hold; a backslash outside quotes keeps the next byte; double quotes are
+// not written by remoteQuote and are read as plain bytes here.
+func remoteWords(line string) []string {
+	let mut words = []string{}
+	let mut word = ""
+	let mut inWord = false
+	let mut quoted = false
+	let mut k = 0
+	for k < line.Len() {
+		let c = line.Slice(k, k+1)
+		if quoted {
+			if c == "'" {
+				quoted = false
+			} else {
+				word = word + c
+			}
+		} else if c == "'" {
+			quoted = true
+			inWord = true
+		} else if c == "\\" && k+1 < line.Len() {
+			word = word + line.Slice(k+1, k+2)
+			inWord = true
+			k = k + 1
+		} else if c == " " || c == "\t" || c == "\n" {
+			if inWord {
+				words = words.Append(word)
+			}
+			word = ""
+			inWord = false
+		} else {
+			word = word + c
+			inWord = true
+		}
+		k = k + 1
+	}
+	if inWord {
+		words = words.Append(word)
+	}
+	words
+}
+
+// RemoteLineIsServeAtRoot: the shell reads RemoteLine(root) as exactly the
+// three words atlas-env, serve and root, whatever bytes root holds but
+// NUL, which no shell line carries.
+law RemoteLineIsServeAtRoot(root string) {
+	if strings.Contains(root, "\x00") {
+		return true
+	}
+	let words = remoteWords(RemoteLine(root))
+	words.Len() == 3 && words[0] == "atlas-env" && words[1] == "serve" && words[2] == root
+}
