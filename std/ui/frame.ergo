@@ -2437,6 +2437,350 @@ func writeGroup[E comparable, A comparable](f mut Frame[E], args A, body func(),
 	runGroup(f, id, outer, start, slot, entry, body)
 }
 
+// GroupSkipsCellsAndSames (P-ui): a group whose body reads a cell, or
+// skips a Same, is not kept: it runs every pass, as the direct body does,
+// so a cell written between passes is shown. The direct body is the
+// reference and the group the subject.
+law GroupSkipsCellsAndSames(seed int) {
+	let a = (seed%3 + 3) % 3
+	let mut f = NewFrame[int]()
+	let mut g = NewFrame[int]()
+	let fv = func(x mut Frame[int], s int) { frameCellGrouped(x, s) }
+	let gv = func(x mut Frame[int], s int) { frameCellBody(x, s) }
+	let o1 = Render(&f, fv, a)
+	let o2 = Render(&g, gv, a)
+	if !opsEqual(o1, o2) || !SameShapes(TreeShape(&f), TreeShape(&g)) || !SameShapes(FrameShape(&f), FrameShape(&g)) || GroupRuns(&f) != 1 {
+		return false
+	}
+	if !framePressToggle(&f) || !framePressToggle(&g) {
+		return false
+	}
+	let o3 = Render(&f, fv, a)
+	let o4 = Render(&g, gv, a)
+	if !opsEqual(o3, o4) || !SameShapes(TreeShape(&f), TreeShape(&g)) || !SameShapes(FrameShape(&f), FrameShape(&g)) || GroupRuns(&f) != 1 {
+		return false
+	}
+	let mut sf = NewFrame[int]()
+	let mut sg = NewFrame[int]()
+	let sfv = func(x mut Frame[int], s int) { frameSameGrouped(x, s) }
+	let sgv = func(x mut Frame[int], s int) { frameSameBody(x, s) }
+	let _ = Render(&sf, sfv, a)
+	let _ = Render(&sg, sgv, a)
+	if !SameShapes(TreeShape(&sf), TreeShape(&sg)) || !SameShapes(FrameShape(&sf), FrameShape(&sg)) || GroupRuns(&sf) != 1 {
+		return false
+	}
+	let _ = Render(&sf, sfv, a+1)
+	let _ = Render(&sg, sgv, a+1)
+	if !SameShapes(TreeShape(&sf), TreeShape(&sg)) || !SameShapes(FrameShape(&sf), FrameShape(&sg)) || GroupRuns(&sf) != 1 {
+		return false
+	}
+	if !framePressToggle(&sf) || !framePressToggle(&sg) {
+		return false
+	}
+	let _ = Render(&sf, sfv, a+1)
+	let _ = Render(&sg, sgv, a+1)
+	SameShapes(TreeShape(&sf), TreeShape(&sg)) && SameShapes(FrameShape(&sf), FrameShape(&sg)) && GroupRuns(&sf) == 1
+}
+
+// frameCellBody reads a cell and writes a Toggle and a Text. (a law's helper)
+func frameCellBody(f mut Frame[int], a int) {
+	let fl = NewFlag(f, false)
+	Toggle(f, fl, "t\(a)")
+	Text(f, "v\(a)")
+}
+
+// frameCellGrouped writes frameCellBody as a group. (a law's helper)
+func frameCellGrouped(f mut Frame[int], a int) {
+	writeGroup(f, a, func() { frameCellBody(f, a) })
+}
+
+// frameSameBody writes a Same holding a cell and a head text. (a law's helper)
+func frameSameBody(f mut Frame[int], a int) {
+	Text(f, "head \(a)")
+	Same(f, ByInt(0), func() {
+		let fl = NewFlag(f, false)
+		Toggle(f, fl, "same")
+	})
+}
+
+// frameSameGrouped writes frameSameBody as a group. (a law's helper)
+func frameSameGrouped(f mut Frame[int], a int) {
+	writeGroup(f, a, func() { frameSameBody(f, a) })
+}
+
+// frameFindToggle is the first Toggle in f under id. (a law's helper)
+func frameFindToggle(f mut Frame[int], id Id[int]) option.Option[Id[int]] {
+	match NodeOf(f, id) {
+	case option.Some[Node[int]] as n:
+		match n.Value {
+		case ToggleNode:
+			return option.Some{Value: id}
+		case _:
+		}
+	case option.None:
+	}
+	for k in Kids(f, id) {
+		match frameFindToggle(f, k) {
+		case option.Some[Id[int]] as found:
+			return option.Some{Value: found.Value}
+		case option.None:
+		}
+	}
+	option.None
+}
+
+// framePressToggle presses the first Toggle in f, and is whether the
+// press changed a cell. (a law's helper)
+func framePressToggle(f mut Frame[int]) bool {
+	match frameFindToggle(f, Root(f)) {
+	case option.Some[Id[int]] as id:
+		Handle(f, Press[int]{Id: id.Value}).Changed
+	case option.None:
+		false
+	}
+}
+
+// frameFindPressable is the first Pressable in f under id. (a law's helper)
+func frameFindPressable(f mut Frame[int], id Id[int]) option.Option[Id[int]] {
+	match NodeOf(f, id) {
+	case option.Some[Node[int]] as n:
+		match n.Value {
+		case PressableNode[int]:
+			return option.Some{Value: id}
+		case _:
+		}
+	case option.None:
+	}
+	for k in Kids(f, id) {
+		match frameFindPressable(f, k) {
+		case option.Some[Id[int]] as found:
+			return option.Some{Value: found.Value}
+		case option.None:
+		}
+	}
+	option.None
+}
+
+// framePressPressable presses the first Pressable in f and gives its
+// signal. (a law's helper)
+func framePressPressable(f mut Frame[int]) option.Option[int] {
+	match frameFindPressable(f, Root(f)) {
+	case option.Some[Id[int]] as id:
+		Handle(f, Press[int]{Id: id.Value}).Signal
+	case option.None:
+		option.Some{Value: -1}
+	}
+}
+
+// framePressBody writes a Pressable with a Text child. (a law's helper)
+func framePressBody(f mut Frame[int], a int) {
+	Pressable(f, "p", a) {
+		Text(f, "x")
+	}
+}
+
+// framePressGrouped writes framePressBody as a group. (a law's helper)
+func framePressGrouped(f mut Frame[int], a int) {
+	writeGroup(f, a, func() { framePressBody(f, a) })
+}
+
+// frameBoxBody writes a Box with a Text child. (a law's helper)
+func frameBoxBody(f mut Frame[int], a int) {
+	Box(f, Plain()) {
+		Text(f, "in \(a)")
+	}
+}
+
+// frameBoxGrouped writes frameBoxBody as a group. (a law's helper)
+func frameBoxGrouped(f mut Frame[int], a int) {
+	writeGroup(f, a, func() { frameBoxBody(f, a) })
+}
+
+// GroupSkipsHonoursDisabledAndTops (P-ui): a kept group whose disabled
+// state changed runs, so a press under a disabled Fieldset sends nothing,
+// and a kept group's tops keep their children: Commit does not walk below
+// a top written again. The direct body is the reference.
+law GroupSkipsHonoursDisabledAndTops(seed int) {
+	let a = (seed%3 + 3) % 3
+	let mut f = NewFrame[int]()
+	let mut g = NewFrame[int]()
+	let fv = func(x mut Frame[int], s int) {
+		Fieldset(x, s == 1, "") { framePressGrouped(x, a) }
+	}
+	let gv = func(x mut Frame[int], s int) {
+		Fieldset(x, s == 1, "") { framePressBody(x, a) }
+	}
+	let _ = Render(&f, fv, 0)
+	let _ = Render(&g, gv, 0)
+	if !SameShapes(TreeShape(&f), TreeShape(&g)) || framePressPressable(&f) != framePressPressable(&g) {
+		return false
+	}
+	let _ = Render(&f, fv, 1)
+	let _ = Render(&g, gv, 1)
+	if !SameShapes(TreeShape(&f), TreeShape(&g)) || framePressPressable(&f) != framePressPressable(&g) || GroupRuns(&f) != 1 {
+		return false
+	}
+	let mut bf = NewFrame[int]()
+	let mut bg = NewFrame[int]()
+	let bfv = func(x mut Frame[int], s int) { frameBoxGrouped(x, a) }
+	let bgv = func(x mut Frame[int], s int) { frameBoxBody(x, a) }
+	let _ = Render(&bf, bfv, 0)
+	let _ = Render(&bg, bgv, 0)
+	let _ = Render(&bf, bfv, 0)
+	let _ = Render(&bg, bgv, 0)
+	SameShapes(TreeShape(&bf), TreeShape(&bg)) && SameShapes(FrameShape(&bf), FrameShape(&bg)) && GroupRuns(&bf) == 0
+}
+
+// frameQText writes a Text at its one call site. (a law's helper)
+func frameQText(f mut Frame[int], a int) {
+	Text(f, "q\(a)")
+}
+
+// frameSingleBody writes frameQText as a one-node body. (a law's helper)
+func frameSingleBody(f mut Frame[int], a int) {
+	frameQText(f, a)
+}
+
+// frameSingleA is a component call at its own site. (a law's helper)
+func frameSingleA(f mut Frame[int], a int) {
+	writeGroup(f, a, func() { frameSingleBody(f, a) })
+}
+
+// frameSingleB is a second component call to frameSingleBody. (a law's helper)
+func frameSingleB(f mut Frame[int], a int) {
+	writeGroup(f, a, func() { frameSingleBody(f, a) })
+}
+
+// framePairBody writes two top nodes, the second by frameQText. (a law's helper)
+func framePairBody(f mut Frame[int], a int) {
+	Text(f, "p\(a)")
+	frameQText(f, a)
+}
+
+// framePairGrouped writes framePairBody as a group. (a law's helper)
+func framePairGrouped(f mut Frame[int], a int) {
+	writeGroup(f, a, func() { framePairBody(f, a) })
+}
+
+// GroupSkipsCountsItsRuns (P-ui): a kept group is written again only when
+// each top takes its own identity count, and a refusal partway gives back
+// every count it took. A sibling at a top's call site that came runs the
+// group; a sibling that stays lets it skip again.
+law GroupSkipsCountsItsRuns(seed int) {
+	let a = (seed%3 + 3) % 3
+	let mut f = NewFrame[int]()
+	let mut g = NewFrame[int]()
+	let v1 = func(x mut Frame[int], s int) { frameSingleB(x, a) }
+	let v2 = func(x mut Frame[int], s int) {
+		frameSingleA(x, a)
+		frameSingleB(x, a)
+	}
+	let d1 = func(x mut Frame[int], s int) { frameSingleBody(x, a) }
+	let d2 = func(x mut Frame[int], s int) {
+		frameSingleBody(x, a)
+		frameSingleBody(x, a)
+	}
+	let _ = Render(&f, v1, 0)
+	let _ = Render(&g, d1, 0)
+	if !SameShapes(TreeShape(&f), TreeShape(&g)) || GroupRuns(&f) != 1 {
+		return false
+	}
+	let _ = Render(&f, v2, 0)
+	let _ = Render(&g, d2, 0)
+	if !SameShapes(TreeShape(&f), TreeShape(&g)) || GroupRuns(&f) != 2 {
+		return false
+	}
+	let mut pf = NewFrame[int]()
+	let mut pg = NewFrame[int]()
+	let pv1 = func(x mut Frame[int], s int) { framePairGrouped(x, a) }
+	let pv2 = func(x mut Frame[int], s int) {
+		frameQText(x, a)
+		framePairGrouped(x, a)
+	}
+	let pd1 = func(x mut Frame[int], s int) { framePairBody(x, a) }
+	let pd2 = func(x mut Frame[int], s int) {
+		frameQText(x, a)
+		framePairBody(x, a)
+	}
+	let _ = Render(&pf, pv1, 0)
+	let _ = Render(&pg, pd1, 0)
+	if !SameShapes(TreeShape(&pf), TreeShape(&pg)) || GroupRuns(&pf) != 1 {
+		return false
+	}
+	let _ = Render(&pf, pv2, 0)
+	let _ = Render(&pg, pd2, 0)
+	if !SameShapes(TreeShape(&pf), TreeShape(&pg)) || GroupRuns(&pf) != 1 {
+		return false
+	}
+	let _ = Render(&pf, pv2, 0)
+	let _ = Render(&pg, pd2, 0)
+	SameShapes(TreeShape(&pf), TreeShape(&pg)) && SameShapes(FrameShape(&pf), FrameShape(&pg)) && GroupRuns(&pf) == 0
+}
+
+// frameKeyedGroupRow is a component row of constant arguments. (a law's helper)
+func frameKeyedGroupRow(f mut Frame[int], a int) {
+	Text(f, "row \(a)")
+}
+
+// frameKeyedGroupCall writes the row as a group. (a law's helper)
+func frameKeyedGroupCall(f mut Frame[int], a int) {
+	writeGroup(f, a, func() { frameKeyedGroupRow(f, a) })
+}
+
+// frameKeyedGroupView writes keyed rows, each a component call. (a law's helper)
+func frameKeyedGroupView(f mut Frame[int], xs []int) {
+	Column(f, Plain()) {
+		Each(f, xs, func(x int) Key { ByInt(x) }) func(x int) {
+			frameKeyedGroupCall(f, 7)
+		}
+	}
+}
+
+// frameRowIds is each row key's node Id in a Column of Each rows. (a law's helper)
+func frameRowIds(f mut Frame[int], xs []int) Map[int, Id[int]] {
+	let mut out = Map[int, Id[int]]{}
+	let top = Kids(f, Root(f))
+	if top.Len() != 1 {
+		return out
+	}
+	let rows = Kids(f, top[0])
+	if rows.Len() != xs.Len() {
+		return out
+	}
+	for i, x in xs {
+		out[x] = rows[i]
+	}
+	out
+}
+
+// GroupKeyedRowsKeepIdentity (UC-REORDER): keyed rows, each a component
+// call of equal arguments, keep each row's node Id through reorderings: the
+// group's identity is keyed by the Each row's key, not its position.
+law GroupKeyedRowsKeepIdentity(seed int, count int) {
+	let mut r = seeded(seed)
+	let mut xs = []int{}
+	for i in 0..(count%6+6)%6+2 {
+		xs = xs.Append(i * 7)
+	}
+	let mut f = NewFrame[int]()
+	let _ = Render(&f, frameKeyedGroupView, xs)
+	let before = frameRowIds(&f, xs)
+	for _ in 0..2 {
+		let ys = shuffled(xs, &r)
+		let _ = Render(&f, frameKeyedGroupView, ys)
+		let after = frameRowIds(&f, ys)
+		if before.Len() != xs.Len() || after.Len() != ys.Len() {
+			return false
+		}
+		for x, id in before {
+			if after.Get(x) != (option.Some{Value: id}) {
+				return false
+			}
+		}
+	}
+	true
+}
+
 // grArgs are a group's arguments for GroupSkipsEqualArguments: every
 // value its body reads.
 type grArgs { n int, on bool }
