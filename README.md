@@ -173,3 +173,4 @@ CGO_ENABLED=0 go build -trimpath -buildvcs=false -o bin/ergo ./cmd/ergo
 ## Learn more
 
 [Why Ergo](docs/why.md) · [Specification](docs/spec/README.md) · [Tooling](docs/tooling.md) · [Examples](examples/README.md) · [North star](NORTH_STAR.md) · [Prior art](PRIOR_ART.md) · [Glossary](GLOSSARY.md)
+// probe
