@@ -1230,7 +1230,7 @@ func secondTierUnreported(names []string, out string) []string {
 		for line in lines {
 			for prefix in []string{"ok ", "FAIL ", "DISAGREE ", "REFUSED ", "skip "} {
 				if strings.HasPrefix(line, prefix+n) {
-					let rest = line[prefix.Len()+n.Len():line.Len()]
+					let rest = line[prefix.Len()+n.Len() : line.Len()]
 					if rest == "" || strings.HasPrefix(rest, " ") || strings.HasPrefix(rest, ":") {
 						found = true
 					}
