@@ -158,6 +158,336 @@
       ]
     },
     {
+      "name": "ui-boundary-no-cut",
+      "origin": "wf10 corpus H8a",
+      "file": "std/ui/boundary.ergo",
+      "from": "\tf.each = at\n\tbody() catch {\n\tcase err:\n\t\tcut(f, m)\n",
+      "to": "\tf.each = at\n\tbody() catch {\n\tcase err:\n\t\tlet _ = m\n",
+      "rule": "A failure that leaves a boundary's body cuts the pass back to the boundary's mark: nothing the body wrote stays.",
+      "killers": [
+        "std/ui:law:BoundaryFollowsModel"
+      ]
+    },
+    {
+      "name": "ui-boundary-no-namespace",
+      "origin": "wf10 corpus H8a",
+      "file": "std/ui/boundary.ergo",
+      "from": "\tf.each = at\n\tbody() catch {",
+      "to": "\tbody() catch {",
+      "rule": "What a boundary's body writes directly under the parent is identified under the boundary's call site, so an arm or sibling at the same sites keeps its own identity.",
+      "killers": [
+        "std/ui:law:BoundaryFollowsModel"
+      ]
+    },
+    {
+      "name": "ui-cut-first-kept",
+      "origin": "wf10 corpus H8a",
+      "file": "std/ui/boundary.ergo",
+      "from": "\t\t\tf.specs[m.parent].first = -1\n",
+      "to": "",
+      "rule": "A cut of a group that was the parent's first content leaves the parent with no first child.",
+      "killers": [
+        "std/ui:law:BoundaryFollowsModel"
+      ]
+    },
+    {
+      "name": "ui-cut-gives-back-group-counts",
+      "origin": "wf10 LY IRG-MAIN (NS2-PORT's seed-8 root cause)",
+      "file": "std/ui/boundary.ergo",
+      "from": "\t// The groups written since go with their specs (group.ergo), and a\n\t// slot one of them took new is freed.\n\tfor i in m.ngroups..f.ngroups {",
+      "to": "\tfor k in 0..f.ngroups-m.ngroups {\n\t\tlet g = f.groups[f.ngroups-1-k]\n\t\tlet mut s = slotOf{parent: g.parent, b: base{site: g.id.site, each: g.id.each, key: g.id.key}}\n\t\tf.groupSeen[slotKey(&s)] = tally{pass: f.pass, n: g.id.n}\n\t}\n\t// The groups written since go with their specs (group.ergo), and a\n\t// slot one of them took new is freed.\n\tfor i in m.ngroups..f.ngroups {",
+      "rule": "A cut gives back no group identity count: a group written after it at the same slot takes a fresh identity, never the one the cut took back with its kept entry (NS2-PORT seed 8: 33 Sets against the reference's 52).",
+      "killers": [
+        "std/ui:law:BoundaryCutKeepsGroupCounts"
+      ]
+    },
+    {
+      "name": "ui-cut-last-kept",
+      "origin": "wf10 corpus H8a",
+      "file": "std/ui/boundary.ergo",
+      "from": "\t\tf.specs[m.parent].last = m.last\n",
+      "to": "",
+      "rule": "A cut sets the parent's last child back to the mark's.",
+      "killers": [
+        "std/ui:law:BoundaryCutRestoresCursor"
+      ]
+    },
+    {
+      "name": "ui-cut-load-dropped",
+      "origin": "wf10 corpus H8a",
+      "file": "std/ui/boundary.ergo",
+      "from": "\t\tif !stays && !heldBy(f, f.specs[l.parent].prev, l.id, l.key) {",
+      "to": "\t\tif false {",
+      "rule": "A load a stopped body wrote that no old node holds is fetched under the group's parent, so a body that loads and then reads does not wait for ever.",
+      "killers": [
+        "std/ui:law:BoundaryFollowsModel"
+      ]
+    },
+    {
+      "name": "ui-cut-next-kept",
+      "origin": "wf10 corpus H8a",
+      "file": "std/ui/boundary.ergo",
+      "from": "\t\tf.specs[m.last].next = -1\n",
+      "to": "",
+      "rule": "A cut ends the parent's child list where it ended at the mark: the last child before the group links to nothing.",
+      "killers": [
+        "std/ui:law:CountsSumToPatch"
+      ]
+    },
+    {
+      "name": "ui-cut-nkids-kept",
+      "origin": "wf10 corpus NS2c fix 1",
+      "file": "std/ui/boundary.ergo",
+      "from": "\t\tf.specs[m.parent].nkids = m.nkids\n",
+      "to": "",
+      "rule": "A cut gives back the places of the children it takes back, so the arm that writes after it finds the old children at their places.",
+      "killers": [
+        "std/ui:law:BoundaryCutRestoresCursor"
+      ]
+    },
+    {
+      "name": "ui-cut-not-stopped",
+      "origin": "wf10 corpus H8a",
+      "file": "std/ui/boundary.ergo",
+      "from": "\tf.stopped[m.parent] = true\n",
+      "to": "",
+      "rule": "A cut marks the group's parent stopped, so what the parent held and the pass did not write is parked, not dropped.",
+      "killers": [
+        "std/ui:law:BoundaryFollowsModel"
+      ]
+    },
+    {
+      "name": "ui-cut-row-not-restored",
+      "origin": "wf10 corpus H8a",
+      "file": "std/ui/boundary.ergo",
+      "from": "\tf.each = m.each\n\tf.key = m.key\n",
+      "to": "",
+      "rule": "A cut restores the Each row (site and key) the group started in.",
+      "killers": [
+        "std/ui:law:BoundaryFollowsModel"
+      ]
+    },
+    {
+      "name": "ui-cut-seen-kept",
+      "origin": "wf10 corpus H8a",
+      "file": "std/ui/boundary.ergo",
+      "from": "\t\tcount(f, &counted, -1)\n",
+      "to": "\t\tcount(f, &counted, 0)\n",
+      "rule": "A cut gives back the identity counts its body took, so an arm that writes, at the body's spec index, a helper the body wrote keeps its identity however far the body got.",
+      "killers": [
+        "std/ui:law:BoundaryFollowsModel"
+      ]
+    },
+    {
+      "name": "ui-group-cut-kept",
+      "origin": "wf10 corpus P-ui merge",
+      "file": "std/ui/boundary.ergo",
+      "from": "\tf.ngroups = m.ngroups\n",
+      "to": "\n",
+      "rule": "A cut takes back the groups written since its mark with their nodes: none is kept for the next pass.",
+      "killers": [
+        "std/ui:law:BoundaryCutDropsGroups"
+      ]
+    },
+    {
+      "name": "ui-group-cut-slot-leak",
+      "origin": "wf10 corpus P-ui NS1",
+      "file": "std/ui/boundary.ergo",
+      "from": "\t\tif f.groups[i].fresh {",
+      "to": "\t\tif false && f.groups[i].fresh {",
+      "rule": "A cut frees the new slot of each group it takes back.",
+      "killers": [
+        "std/ui:law:BoundaryCutDropsGroups"
+      ]
+    },
+    {
+      "name": "ui-load-new-key-kept",
+      "origin": "wf10 corpus H2b",
+      "file": "std/ui/boundary.ergo",
+      "from": "\t\tif s.Value.key == key {\n\t\t\treturn option.Some{Value: s.Value}",
+      "to": "\t\tif true {\n\t\t\treturn option.Some{Value: s.Value}",
+      "rule": "A load whose key changed is a new Fetch with a new epoch.",
+      "killers": [
+        "std/ui:law:BoundaryFollowsModel"
+      ]
+    },
+    {
+      "name": "ui-pending-cut-kept",
+      "origin": "wf10 corpus NS2c fix 4",
+      "file": "std/ui/boundary.ergo",
+      "from": "\tgiveBack(f, m.nspecs)\n",
+      "to": "",
+      "rule": "A cut drops the deferred groups it takes back, so a later write under the parent does not take their counts.",
+      "killers": [
+        "std/ui:law:BoundaryCutPendingCounts"
+      ]
+    },
+    {
+      "name": "ui-stats-stop-uncounted",
+      "origin": "wf10 corpus H6b",
+      "file": "std/ui/boundary.ergo",
+      "from": "\t\tf.nstops = f.nstops + 1\n",
+      "to": "\t\tlet _ = 0\n",
+      "rule": "Stopped counts the groups that stopped.",
+      "killers": [
+        "std/ui:law:StatsCountEveryPhase"
+      ]
+    },
+    {
+      "name": "ui-choice-back-skips",
+      "origin": "wf10 corpus Access (FK3-g5, FK5-g3, FK2-g1, FK10-g2)",
+      "file": "std/ui/choice.ergo",
+      "from": "\t\treturn option.Some{Value: options[at-1]}\n",
+      "to": "\t\treturn option.Some{Value: options[0]}\n",
+      "rule": "An arrow back moves one option.",
+      "killers": [
+        "std/ui:law:ChoiceIsAnnouncedAndReachable"
+      ]
+    },
+    {
+      "name": "ui-choice-end-ignored",
+      "origin": "wf10 corpus Access (FK3-g5, FK5-g3, FK2-g1, FK10-g2)",
+      "file": "std/ui/choice.ergo",
+      "from": "\tif key == \"End\" {\n\t\treturn option.Some{Value: options[n-1]}\n\t}\n",
+      "to": "",
+      "rule": "End picks the last option.",
+      "killers": [
+        "std/ui:law:ChoiceIsAnnouncedAndReachable"
+      ]
+    },
+    {
+      "name": "ui-choice-home-ignored",
+      "origin": "wf10 corpus Access (FK3-g5, FK5-g3, FK2-g1, FK10-g2)",
+      "file": "std/ui/choice.ergo",
+      "from": "\tif key == \"Home\" {\n\t\treturn option.Some{Value: options[0]}\n\t}\n",
+      "to": "",
+      "rule": "Home picks the first option.",
+      "killers": [
+        "std/ui:law:ChoiceIsAnnouncedAndReachable"
+      ]
+    },
+    {
+      "name": "ui-choice-keys-ignored",
+      "origin": "wf10 corpus Access (FK3-g5, FK5-g3, FK2-g1, FK10-g2)",
+      "file": "std/ui/choice.ergo",
+      "from": "\t\t\tcase option.Some[string] as v:\n\t\t\t\toption.Some{Value: on(v.Value)}\n",
+      "to": "\t\t\tcase option.Some[string]:\n\t\t\t\tNone\n",
+      "rule": "The keys pick an option.",
+      "killers": [
+        "std/ui:law:ChoiceIsAnnouncedAndReachable"
+      ]
+    },
+    {
+      "name": "ui-choice-keys-unfocused",
+      "origin": "wf10 corpus UC-FOCUS",
+      "file": "std/ui/choice.ergo",
+      "from": "\t\tOnFocusKey(f, func(k KeyPress) option.Option[E] {\n",
+      "to": "\t\tOnKey(f, func(k KeyPress) option.Option[E] {\n",
+      "rule": "A choice takes the keys only while the focus is in it.",
+      "killers": [
+        "std/ui:law:ChoicesTakeKeysWhenFocused"
+      ]
+    },
+    {
+      "name": "ui-choice-next-skips",
+      "origin": "wf10 corpus Access (FK3-g5, FK5-g3, FK2-g1, FK10-g2)",
+      "file": "std/ui/choice.ergo",
+      "from": "\t\t\treturn option.Some{Value: options[at+1]}\n",
+      "to": "\t\t\treturn option.Some{Value: options[n-1]}\n",
+      "rule": "An arrow moves one option.",
+      "killers": [
+        "std/ui:law:ChoiceIsAnnouncedAndReachable"
+      ]
+    },
+    {
+      "name": "ui-choice-option-all-selected",
+      "origin": "wf10 corpus Access (FK3-g5, FK5-g3, FK2-g1, FK10-g2)",
+      "file": "std/ui/choice.ergo",
+      "from": "\t\t\t\ta.Selected = option.Some{Value: o == selected}\n",
+      "to": "\t\t\t\ta.Selected = option.Some{Value: true}\n",
+      "rule": "Only the selected option says Selected.",
+      "killers": [
+        "std/ui:law:ChoiceIsAnnouncedAndReachable"
+      ]
+    },
+    {
+      "name": "ui-choice-option-sends-nothing",
+      "origin": "wf10 corpus Access (FK3-g5, FK5-g3, FK2-g1, FK10-g2)",
+      "file": "std/ui/choice.ergo",
+      "from": "\t\t\tSemantic(f, a, option.Some{Value: on(o)}, Plain()) {\n",
+      "to": "\t\t\tSemantic(f, a, None, Plain()) {\n",
+      "rule": "A press on an option picks it.",
+      "killers": [
+        "std/ui:law:ChoiceIsAnnouncedAndReachable"
+      ]
+    },
+    {
+      "name": "ui-choice-other-key-picks",
+      "origin": "wf10 corpus Access (FK3-g5, FK5-g3, FK2-g1, FK10-g2)",
+      "file": "std/ui/choice.ergo",
+      "from": "\tif !next && !back {\n\t\treturn option.None\n\t}\n",
+      "to": "\tif !next && !back && false {\n\t\treturn option.None\n\t}\n",
+      "rule": "Another key picks nothing.",
+      "killers": [
+        "std/ui:law:ChoiceIsAnnouncedAndReachable"
+      ]
+    },
+    {
+      "name": "ui-choice-radio-selected",
+      "origin": "wf10 corpus Access (FK3-g5, FK5-g3, FK2-g1, FK10-g2)",
+      "file": "std/ui/choice.ergo",
+      "from": "\t\t\t\ta.Checked = option.Some{Value: o == selected}\n",
+      "to": "\t\t\t\ta.Selected = option.Some{Value: o == selected}\n",
+      "rule": "A radio says Checked, not Selected.",
+      "killers": [
+        "std/ui:law:ChoiceIsAnnouncedAndReachable"
+      ]
+    },
+    {
+      "name": "ui-choice-unannounced",
+      "origin": "wf10 corpus Access (FK3-g5, FK5-g3, FK2-g1, FK10-g2)",
+      "file": "std/ui/choice.ergo",
+      "from": "\tg.Value = option.Some{Value: selected}\n",
+      "to": "\tg.Value = None\n",
+      "rule": "A choice announces its selection (its Value).",
+      "killers": [
+        "std/ui:law:ChoiceIsAnnouncedAndReachable"
+      ]
+    },
+    {
+      "name": "ui-listbox-wraps",
+      "origin": "wf10 corpus Access (FK3-g5, FK5-g3, FK2-g1, FK10-g2)",
+      "file": "std/ui/choice.ergo",
+      "from": "\tlet radio = group == RadioGroup\n",
+      "to": "\tlet radio = true\n",
+      "rule": "A list box is a list box: its options say Selected and it stops at its ends.",
+      "killers": [
+        "std/ui:law:ChoiceIsAnnouncedAndReachable"
+      ]
+    },
+    {
+      "name": "ui-radio-left-ignored",
+      "origin": "wf10 corpus Access (FK3-g5, FK5-g3, FK2-g1, FK10-g2)",
+      "file": "std/ui/choice.ergo",
+      "from": "(wrap && key == \"ArrowLeft\")",
+      "to": "false",
+      "rule": "A radio group takes ArrowLeft.",
+      "killers": [
+        "std/ui:law:ChoiceIsAnnouncedAndReachable"
+      ]
+    },
+    {
+      "name": "ui-radio-no-wrap",
+      "origin": "wf10 corpus Access (FK3-g5, FK5-g3, FK2-g1, FK10-g2)",
+      "file": "std/ui/choice.ergo",
+      "from": "\t\tif wrap {\n\t\t\treturn option.Some{Value: options[0]}\n\t\t}\n",
+      "to": "",
+      "rule": "A radio group wraps past its last option.",
+      "killers": [
+        "std/ui:law:ChoiceIsAnnouncedAndReachable"
+      ]
+    },
+    {
       "name": "ui-ended-any-run",
       "origin": "wf10 corpus H6a",
       "file": "std/ui/session.ergo",
