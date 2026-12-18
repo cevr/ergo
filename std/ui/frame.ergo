@@ -1400,7 +1400,7 @@ func captureFollows(seed int, steps int, m time.Manual) bool needs time.Schedule
 	let opening = []Phase{Down, Drag, Up, Moved, Down, Down, Moved, Down, Moved}
 	for i in 0..(steps%24+24)%24+16 {
 		let shownA = state != 99
-		let other = if i < 9 { if i == 5 { 1 } else { 2 } } else { draw(&r, 8) }
+		let other = if i < 9 { if i == 5 { 1 } else { 2 } } else if i == 9 || i == 11 { 2 } else if i == 10 { 3 } else { draw(&r, 8) }
 		if other == 0 {
 			// The key h hides a; a key holds no pointer, so b keeps it.
 			PressKey(&h, KeyPress{Name: "h", Mods: Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}}) catch {
@@ -1425,14 +1425,27 @@ func captureFollows(seed int, steps int, m time.Manual) bool needs time.Schedule
 				state = 98
 			}
 			held = 0
+		} else if other == 3 {
+			let tapId = match Find(&h, "tap") {
+			case option.Some[Id[int]] as found:
+				found.Value
+			case option.None:
+				return false
+			}
+			Activate(&h, tapId) catch {
+			case _:
+				return false
+			}
+			state = 98
+			held = 0
 		} else {
 			let phases = []Phase{Down, Moved, Up, Wheel{DX: 0.0, DY: 1.0}, Drag}
-			let phase = if i < 9 { opening[i] } else { phases[draw(&r, 5)] }
+			let phase = if i == 9 { Down } else if i == 11 { Moved } else if i < 9 { opening[i] } else { phases[draw(&r, 5)] }
 			// The node under the pointer: a (when shown), b or the Text; half
 			// the time the one the last event went to (the Area holding the
 			// pointer, if one did), as a pointer stays over a node for a
 			// press, its drag, its release and the hover after.
-			let mut at = if i < 9 { if i == 7 { 0 } else { 20 } } else if draw(&r, 2) == 0 { last } else { []int{10, 20, 0}[draw(&r, 3)] }
+			let mut at = if i == 9 || i == 11 { 20 } else if i < 9 { if i == 7 { 0 } else { 20 } } else if draw(&r, 2) == 0 { last } else { []int{10, 20, 0}[draw(&r, 3)] }
 			if at == 10 && !shownA {
 				at = 0
 			}
