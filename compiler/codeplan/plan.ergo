@@ -372,6 +372,28 @@ func Load(_ planModel, root string, files fs.Files) code.Report fails code.Check
 	try code.Model.Check(try planWalk(files, root, ""))
 }
 
+// planOnModel binds code.Checker to a SelfChecker over a sample
+// workspace in memory, loaded by planModel: the Checker laws
+// (FormatIsIdempotent, CheckIsDeterministic) run at SelfChecker under it,
+// since a case cannot draw the files and the Loader SelfCheckerOf takes.
+let planOnModel = context { code.Checker: planSampleChecker() }
+
+// planSampleChecker is the SelfChecker of std code's Sample(0) written at
+// /ws in memory, loaded by planModel.
+func planSampleChecker() SelfChecker {
+	let mem = fstest.NewMemory()
+	for s in code.Sample(0) {
+		let path = "/ws/" + s.File
+		mem.MkdirAll(filepath.Dir(path)) catch {
+		case fs.Denied | fs.Failed:
+		}
+		mem.WriteFile(path, s.Text) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+		}
+	}
+	SelfCheckerOf("/ws", mem, planModel{files: mem})
+}
+
 // planWalk is the .ergo files below root/rel read through files, in
 // path order, named relative to root; a folder whose name starts with a
 // dot is skipped.
