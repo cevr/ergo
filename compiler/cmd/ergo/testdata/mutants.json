@@ -1716,6 +1716,26 @@
       "to": "\tlet parsed = mutants.NamedKillerTarget{Raw: killer, Pkg: named.Pkg, Kind: named.Kind, Name: named.Name}\n",
       "rule": "a killer names its package by repository path; whether it is an Ergo package is answered in the module root the killer runs from (std/tasks is tasks below the std module), never by joining the repository path onto the directory the tool started in.",
       "killers": ["compiler/cmd/ergo:law:MutantKillerPackageIsFoundFromTheModuleRoot"]
+    },
+    {
+      "name": "cmd-ergo-explore-random-ignores-token",
+      "origin": "wf10 NATIVE-VERIFY-EXPLORE-RANDOM-AND-REPLAY-P1 r2",
+      "file": "compiler/cmd/ergo/explore_cmd.ergo",
+      "decl": "exploreCmdSearch",
+      "from": "\t\t\t\tc.Run(force, uint64(0))\n",
+      "to": "\t\t\t\tc.Run([]string{}, uint64(0))\n",
+      "rule": "ergo test --schedule TOKEN forces the token's picks: the replay runs the schedule the search printed, not the tasks' start order.",
+      "killers": ["compiler/cmd/ergo:law:exploreCmdLab.ExploreRandomFindsAndReplaysTheLostUpdate"]
+    },
+    {
+      "name": "cmd-ergo-explore-random-token-written-wrong",
+      "origin": "wf10 NATIVE-VERIFY-EXPLORE-RANDOM-AND-REPLAY-P1 r2",
+      "file": "compiler/cmd/ergo/explore_cmd.ergo",
+      "decl": "exploreCmdToken",
+      "from": "\tstrings.Join(parts, \",\")\n",
+      "to": "\tstrings.Join(parts, \";\")\n",
+      "rule": "The printed token is stage 0's form (runtime/explore/sched token.go): spawn paths joined by commas, so the replay command's --schedule parses it.",
+      "killers": ["compiler/cmd/ergo:law:exploreCmdLab.ExploreRandomFindsAndReplaysTheLostUpdate"]
     }
   ]
 }

@@ -47,6 +47,13 @@ type TestOptions {
 	Reach     bool,
 	Help      bool,
 	HelpAll   bool,
+	// Schedule is --schedule's token: the one selected test runs once
+	// under the schedule it names (explore_cmd.ergo), "" for none.
+	Schedule string,
+	// Explore is verify explore's search (explore_cmd.ergo: random), ""
+	// for a plain run; Schedules is how many schedules it runs at most.
+	Explore   string,
+	Schedules int,
 }
 
 // ParseTestOptions parses flags and positional targets after `ergo test`, rejecting retired backend flags.
@@ -76,6 +83,9 @@ func ParseTestOptions(args []string) TestOptions fails FlagError {
 		Reach:     false,
 		Help:      false,
 		HelpAll:   false,
+		Schedule:  "",
+		Explore:   "",
+		Schedules: 0,
 	}
 	let mut endFlags = false
 	let mut i = 0
@@ -154,7 +164,7 @@ func ParseTestOptions(args []string) TestOptions fails FlagError {
 			}
 			let valNames = []string{
 				"-k", "--filter", "--skip", "--std", "--law", "--skip-law", "--run",
-				"-j", "--jobs", "--seed", "--states", "--receipt",
+				"-j", "--jobs", "--seed", "--states", "--receipt", "--schedule",
 			}
 			let valOpt = try consumeFlagValue(args, &i, arg, valNames)
 			match valOpt {
@@ -181,6 +191,9 @@ func ParseTestOptions(args []string) TestOptions fails FlagError {
 					opts.States = try parsePositiveFlagInt("test", name, val)
 				} else if name == "--receipt" {
 					opts.Receipt = val
+				} else if name == "--schedule" {
+					let _ = try exploreCmdParseToken(val)
+					opts.Schedule = val
 				}
 				continue
 			case option.None:
@@ -254,6 +267,12 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 		io.Stdout.Print(TestAllHelp())
 		return 0
 	}
+	testCmdRun(opts, workDir, environ, exe)
+}
+
+// testCmdRun runs the tests opts selects: each package's, or the one
+// package's explored search (opts.Explore, opts.Schedule).
+func testCmdRun(opts TestOptions, workDir string, environ []string, exe string) int needs fs.Files | fs.Writes | exec.Runner | io.Stdout | io.Stderr {
 	// The self-hosted CLI carries no standard library of its own: it reads
 	// ERGO_STD, else the std installed beside it, else the marked std above
 	// the work directory (stdroot.Find); with none, every method of a
@@ -536,6 +555,13 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 			SkipLaw: sel.ResolvedSkipLaw,
 		}
 		let want = declaredVerdictNames(obStore, targetTbl.PkgIndices[int(tid)], evalSel, pkgPats)
+		if opts.Explore != "" || opts.Schedule != "" {
+			if selectedTargetIDs.Len() != 1 {
+				emitTestError(opts.Json, 2, "ergo test: a schedule search runs one package, not \(selectedTargetIDs.Len())")
+				return 2
+			}
+			return exploreCmdSearch(opts, source, pkgPath, loaded, stdDir, want)
+		}
 		if opts.Emitted {
 			let emittedOutcome = testCmdEmittedPackage(opts, label, tKey, pkgPath, source, imageCacheRoot, loaded, stdDir, want, effSeed, checkRep.Revision, receiptPath) catch {
 			case testCmdEmitError as e:
