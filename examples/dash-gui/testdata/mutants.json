@@ -1,5 +1,5 @@
 {
-  "about": "dash-gui's application mutants (wf10 corpus wave GP4a): edits of the example, each with the law or the test that kills it. A killer examples/dash-gui/PKG:law L is `ergo test examples/dash-gui/PKG --law L`; cmd/ergo:TestDashGuiAgreesWithControl is the seeded agreement property against the one-loop reference model and the hand Go control, which kills the mutants no law sees.",
+  "about": "dash-gui's application mutants (wf10 corpus wave GP4a): edits of the example, each with the law or the test that kills it. A killer examples/dash-gui/PKG:law L is `ergo test examples/dash-gui/PKG --law L`; examples:dash-gui is the example's own test run (its laws and cases), which kills the mutants no named law sees.",
   "mutants": [
     {
       "name": "dash-ring-overwrites-one-slot",
