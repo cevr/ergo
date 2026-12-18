@@ -418,6 +418,28 @@
       "killers": [
         "modules/cells/host:law:hostAllocs.SteadyFrameAllocatesOnlyItsOutput"
       ]
+    },
+    {
+      "name": "cells-faketerm-commits-before-2026l",
+      "origin": "wf10 CELLS-FAKETERM-AND-OWNED-SCREEN-SESSION",
+      "file": "modules/cells/faketerm/vt.ergo",
+      "from": "\tif st.inSync {\n\t\tst.stage = v\n\t} else {\n\t\tst.vis = v\n\t}\n",
+      "to": "\tst.stage = v\n\tst.vis = v\n",
+      "rule": "SyncFrameUpdatesAtomically: while between CSI ? 2026 h and CSI ? 2026 l, a frame's writes stay in the staged screen and never change the visible cells or cursor before the end mark.",
+      "killers": [
+        "modules/cells/faketerm:law:TerminalPeer.SyncFrameUpdatesAtomically"
+      ]
+    },
+    {
+      "name": "cells-session-close-skips-kitty-pop",
+      "origin": "wf10 CELLS-FAKETERM-AND-OWNED-SCREEN-SESSION",
+      "file": "modules/cells/session/session.ergo",
+      "from": "\t\tcase KittyKeys:\n\t\t\tstrings.WriteString(&out, \"\\x1b[<u\")\n",
+      "to": "\t\tcase KittyKeys:\n\t\t\tstrings.WriteString(&out, \"\")\n",
+      "rule": "CloseRestoresModesInReverseOrder: Close writes the pop of each active mode, last-pushed first, Kitty keyboard disambiguation included.",
+      "killers": [
+        "modules/cells/session:law:ScreenSession.CloseRestoresModesInReverseOrder"
+      ]
     }
   ]
 }
