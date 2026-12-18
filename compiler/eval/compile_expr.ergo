@@ -43,8 +43,8 @@ func ParseIntLiteral(raw string) (uint64, bool) {
 		return (uint64(0), false)
 	}
 	if st == uint8(2) {
-		if base == 10 && body == "9223372036854775808" {
-			return (u64SignBit, true)
+		if base == 10 {
+			return ParseUint64Dec(body)
 		}
 		if base == 16 && body.Len() <= 16 {
 			return parseUnsigned64Hex(body)
@@ -641,7 +641,10 @@ func compileBasicLitExpr(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 	if tk == syntax.Int {
 		let (bits, ok) = ParseIntLiteral(raw)
 		if !ok {
-			EmitOp(prog, OpUnit, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+			let msg = "integer literal " + raw + " does not fit uint64"
+			let mIdx = AddConst(prog, AllocStrVal(&prog.Arena, TypeString, msg))
+			EmitOp(prog, OpConst, uint8(0), mIdx, uint32(0), uint32(0), fb.File, id)
+			EmitOp(prog, OpDie, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
 			return
 		}
 		let v = if IsFloatType(prog.Types, targetT) {
@@ -1094,7 +1097,7 @@ func compileCompositeLitExpr(prog mut Program, ctx mut CompileUnitCtx, fb mut Fn
 	match dense.Unpack(cl.Base) {
 	case option.Some{Value: baseExpr}:
 		CompileExprNode(prog, ctx, fb, baseExpr, litT, false)
-		let updStart = uint32(prog.UpdateFields.Len())
+		let mut updIdxs = []uint32{}
 		for i in 0..n {
 			let el = syntax.Item(tr, cl.Elts, i)
 			if syntax.KindOf(tr, el) == syntax.KKeyValueExpr {
@@ -1103,8 +1106,12 @@ func compileCompositeLitExpr(prog mut Program, ctx mut CompileUnitCtx, fb mut Fn
 				let fi = FieldIndexByName(prog.Types, litT, fnm)
 				let ft = if fi >= 0 { prog.Types.FieldType[fStart+fi] } else { TypeVoid }
 				CompileExprNode(prog, ctx, fb, kv.Value, ft, false)
-				prog.UpdateFields = prog.UpdateFields.Append(if fi >= 0 { uint32(fi) } else { uint32(0) })
+				updIdxs = updIdxs.Append(if fi >= 0 { uint32(fi) } else { uint32(0) })
 			}
+		}
+		let updStart = uint32(prog.UpdateFields.Len())
+		for fi in updIdxs {
+			prog.UpdateFields = prog.UpdateFields.Append(fi)
 		}
 		EmitOp(prog, OpSpreadRecord, uint8(0), litT, uint32(n), updStart, fb.File, id)
 		return
@@ -1439,6 +1446,72 @@ law FieldReadThroughAMutParameterIsTheField(fields uint8, generic bool, pick uin
 	}
 	let src = "type Other {}\n\ntype R" + tparams + " { " + decl + " }\n\n" + funcs + "func get(r mut R" + targs + ") int { r.F\(i) }\n\ntest Reads {\n\tlet mut r = R" + targs + "{" + lit + "}\n\tassert get(&r) == \(k + i)\n}\n"
 	verdictLinesOf(src) == []string{"ok Reads"}
+}
+
+// EvalBigUintLiteralKeepsItsBits: a decimal integer literal at or above
+// 2^63 that fits uint64 compiles to its bits, as stage 0's literal does,
+// and a literal past uint64 is a defect naming it, never a silent unit.
+// The FNV-1a offset folded with one byte is the case mir.ergo uses.
+// Mutant: eval-big-uint-literal-emits-unit.
+law EvalBigUintLiteralKeepsItsBits(x uint64) {
+	let v = x | u64SignBit
+	let lit = strconv.FormatUint(v, 10)
+	let hex = "0x" + strconv.FormatUint(v, 16)
+	let src = "func got() uint64 {\n\t" + lit + "\n}\n\ntest Keeps {\n\tassert got() == " + hex + "\n}\n"
+	assert strings.Join(verdictLinesOf(src), "|") == "ok Keeps"
+	let offset uint64 = 14695981039346656037
+	let folded = (offset ^ uint64(97)) * uint64(1099511628211)
+	let foldSrc = "func fold1(b byte) uint64 {\n\tlet mut h uint64 = 14695981039346656037\n\th = (h ^ uint64(b)) * uint64(1099511628211)\n\th\n}\n\ntest Fold {\n\tassert fold1(97) == 0x" + strconv.FormatUint(folded, 16) + "\n}\n"
+	assert strings.Join(verdictLinesOf(foldSrc), "|") == "ok Fold"
+	let overSrc = "func over() uint64 {\n\t18446744073709551616\n}\n\ntest Over {\n\tlet _ = over()\n}\n"
+	let overLines = verdictLinesOf(overSrc)
+	assert overLines.Len() == 1 && strings.Contains(overLines[0], "integer literal 18446744073709551616 does not fit uint64")
+	true
+}
+
+// EvalNestedSpreadKeepsEachFieldList: a record spread whose value is itself
+// a spread literal updates its own field list, as stage 0's spread does;
+// before the fix the outer OpSpreadRecord read the inner literal's field
+// indices and wrote the inner value into the wrong outer field.
+// Mutant: eval-spread-updstart-read-before-values.
+law EvalNestedSpreadKeepsEachFieldList(niSeed uint8, noSeed uint8, oiSeed uint8, v int) {
+	let ni = 2 + int(niSeed)%3
+	let no = 2 + int(noSeed)%3
+	let oi = int(oiSeed) % no
+	let gi = (oi + 1) % ni
+	let val = if v < 0 { 0 - (v % 1000) } else { v % 1000 }
+	let vs = strconv.Itoa(val)
+	let mut innerDecl = ""
+	let mut innerA = ""
+	let mut innerB = ""
+	let mut innerChecks = ""
+	for j in 0..ni {
+		let sep = if j == 0 { "" } else { ", " }
+		let aval = 300 + j
+		let bval = 100 + j
+		innerDecl = innerDecl + sep + "G\(j) int"
+		innerA = innerA + sep + "G\(j): \(aval)"
+		innerB = innerB + sep + "G\(j): \(bval)"
+		innerChecks = innerChecks + "\tassert r.F\(oi).G\(j) == " + (if j == gi { vs } else { "\(bval)" }) + "\n"
+	}
+	let mut outerDecl = ""
+	let mut outerA = ""
+	let mut outerChecks = ""
+	for j in 0..no {
+		let sep = if j == 0 { "" } else { ", " }
+		if j == oi {
+			outerDecl = outerDecl + sep + "F\(j) Inner"
+			outerA = outerA + sep + "F\(j): Inner{" + innerA + "}"
+		} else {
+			let aval = 200 + j
+			outerDecl = outerDecl + sep + "F\(j) int"
+			outerA = outerA + sep + "F\(j): \(aval)"
+			outerChecks = outerChecks + "\tassert r.F\(j) == \(aval)\n"
+		}
+	}
+	let src = "type Inner { " + innerDecl + " }\n\ntype Outer { " + outerDecl + " }\n\ntest Nested {\n\tlet a = Outer{" + outerA + "}\n\tlet b = Inner{" + innerB + "}\n\tlet r = Outer{..a, F\(oi): Inner{..b, G\(gi): " + vs + "}}\n" + innerChecks + outerChecks + "}\n"
+	assert strings.Join(verdictLinesOf(src), "|") == "ok Nested"
+	true
 }
 
 func compileImportedSymbolValue(prog mut Program, pkgNum uint32, pkgPath string, symName string, file uint32, id dense.ID[syntax.Node], wantType uint32) bool {
