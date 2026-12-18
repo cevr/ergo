@@ -24,6 +24,33 @@
       "killers": [
         "std/crc32:law:UpdateAgreesWithGoOverParts"
       ]
+    },
+    {
+      "name": "np4f5-checksum-no-final-xor",
+      "origin": "wf10 NP4f-5",
+      "file": "std/crc32/crc32.ergo",
+      "decl": "Checksum",
+      "from": "func Checksum(s string) uint32 { crc32.ChecksumIEEE(strings.Bytes(s)) }",
+      "to": "func Checksum(s string) uint32 { crc32.ChecksumIEEE(strings.Bytes(s)) ^ 0xffffffff }",
+      "rule": "crc32.Checksum is Go's ChecksumIEEE of the string's bytes, with its final inversion.",
+      "killers": [
+        "std/crc32:law:UpdateFromZero",
+        "std/crc32:law:BytesAgree",
+        "std/crc32:law:UpdateChains"
+      ]
+    },
+    {
+      "name": "np4f9-update-drops-crc",
+      "origin": "wf10 NP4f-9",
+      "file": "std/crc32/crc32.ergo",
+      "decl": "Update",
+      "from": "{ updateIEEE(crc, strings.Bytes(s)) }",
+      "to": "{ updateIEEE(0, strings.Bytes(s)) }",
+      "rule": "crc32.Update carries the checksum crc over s.",
+      "killers": [
+        "std/crc32:law:UpdateChains",
+        "std/crc32:law:BytesAgree"
+      ]
     }
   ]
 }

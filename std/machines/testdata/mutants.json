@@ -24,6 +24,66 @@
       "killers": [
         "std/machines:law:NotPositiveAgreesWithGo"
       ]
+    },
+    {
+      "name": "fkg1-runtimed-fires-plain",
+      "origin": "wf10 FKG1",
+      "file": "std/machines/machines.ergo",
+      "decl": "AfterFiring",
+      "from": "func AfterFiring[S, E, O, F, R, W](m Machine[S, E, O, F, R, W], at S) option.Option[Timeout[E]] {\n\tfiringOn()",
+      "to": "func AfterFiring[S, E, O, F, R, W](m Machine[S, E, O, F, R, W], at S) option.Option[Timeout[E]] {\n\tfiringOff()",
+      "rule": "runtime.md, Machines and actors 9 (FKG1): RunTimed makes a timer's signal under the firing mark, so an Every timer reads the clock.",
+      "killers": [
+        "std/machines:law:FiringMarksOnlyAfterFiring"
+      ]
+    },
+    {
+      "name": "g1-start-drops-exit",
+      "origin": "wf10 FK9-g1b",
+      "file": "std/machines/machines.ergo",
+      "decl": "Start",
+      "from": "Work: m.Work, Exit: m.Exit}\n}",
+      "to": "Work: m.Work, Exit: func(s S) Option[func() needs W] { None }}\n}",
+      "rule": "machines.Start keeps the machine's exit actions (ExitSeesLastState starts its machine from an input).",
+      "killers": [
+        "std/machines:law:StartKeepsTheMachine"
+      ]
+    },
+    {
+      "name": "mq-tell-rearms",
+      "origin": "wf10/domain MQ-tell",
+      "file": "std/machines/machines.ergo",
+      "decl": "RunTimed",
+      "from": "\t\tcase Tell[S, O] as tl:\n\t\t\tout = out.Append(tl.Output)\n\t\t\tat = tl.Next\n\t\tcase Ignore:\n\t\t}\n\t}\n\tlet _ = until(start, end)",
+      "to": "\t\tcase Tell[S, O] as tl:\n\t\t\tout = out.Append(tl.Output)\n\t\t\tat = tl.Next\n\t\t\tpending = arm(m, at, now)\n\t\tcase Ignore:\n\t\t}\n\t}\n\tlet _ = until(start, end)",
+      "rule": "A Tell keeps the entry and its timer (runtime.md 9.2): machines.StayAndTellKeepTheTimer, TestMachineRunAgreesWithFold.",
+      "killers": [
+        "std/machines:law:StayAndTellKeepTheTimer"
+      ]
+    },
+    {
+      "name": "mq-tell-silent",
+      "origin": "wf10/domain MQ-tell",
+      "file": "std/machines/machines.ergo",
+      "decl": "RunTimed",
+      "from": "\t\tcase Tell[S, O] as tl:\n\t\t\tout = out.Append(tl.Output)\n\t\t\tat = tl.Next\n\t\tcase Ignore:\n\t\t}\n\t}\n\tlet _ = until(start, end)",
+      "to": "\t\tcase Tell[S, O] as tl:\n\t\t\tat = tl.Next\n\t\tcase Ignore:\n\t\t}\n\t}\n\tlet _ = until(start, end)",
+      "rule": "A Tell gives its output, as an Emit does: machines.StayAndTellKeepTheTimer, TestMachineRunAgreesWithFold.",
+      "killers": [
+        "std/machines:law:StayAndTellKeepTheTimer"
+      ]
+    },
+    {
+      "name": "mq-emit-keeps-timer",
+      "origin": "wf10/domain MQ-tell",
+      "file": "std/machines/machines.ergo",
+      "decl": "RunTimed",
+      "from": "\t\tcase Emit[S, O] as em:\n\t\t\tout = out.Append(em.Output)\n\t\t\tat = em.Next\n\t\t\tpending = arm(m, at, now)\n",
+      "to": "\t\tcase Emit[S, O] as em:\n\t\t\tout = out.Append(em.Output)\n\t\t\tat = em.Next\n",
+      "rule": "An Emit opens an entry and restarts its timer (runtime.md 9.1, 9.3): machines.EnterAndEmitRestartTheTimer, TestMachineRunAgreesWithFold.",
+      "killers": [
+        "std/machines:law:EnterAndEmitRestartTheTimer"
+      ]
     }
   ]
 }

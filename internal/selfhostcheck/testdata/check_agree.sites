@@ -2527,4 +2527,3 @@ case unused std/workflow/memory/memory.ergo
 case unused std/workflow/store.ergo
 case unused std/yaml/scalar.ergo
 case unused std/zlib/adler32.ergo
-site S108 extra in program modules/atlas/...: modules/atlas/kernel/host/engine.ergo 911:7+31: S108 task.Failed[kernel.KernelError] is not a variant of task.Exit[kernel.EvalResult, kernel.EngineFailure | kernel.HandleBridgeFailure | kernel.KernelBoundExceeded | kernel.QuestionPolicyError | kernel.RootWaitForbidden | kernel.SlotWaitExpired | kernel.SnapshotTooLarge | kernel.StoreFailure | kernel.UnfinishedCellError] (rows.md, Totality 1)
