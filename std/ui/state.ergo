@@ -1018,6 +1018,53 @@ func Handle[E](f mut Frame[E], event Event[E]) Handled[E] {
 	out
 }
 
+// ScrollSyncsKeptNodeOffset: a scroll on Rows whose visible range stays the
+// same updates the kept RowsNode's stored offset along with the Set op it
+// returns, so the next Commit writes no duplicate Set for that offset.
+law ScrollSyncsKeptNodeOffset(seed int) {
+	let mut r = seeded(seed)
+	let n = 40
+	let rh = 20.0
+	let height = 60.0
+	let off1 = 41.0 + float64(draw(&r, 5))
+	let off2 = off1 + float64(draw(&r, 5)+1)
+	let view = func(f mut Frame[int], _ int) {
+		Rows(f, "list", n, Length(rh), func(i int) Key { ByInt(i) }) func(i int) {
+			Text(f, "row \(i)")
+		}
+	}
+	let mut f = NewFrame[int]()
+	let ops1 = Render(&f, view, 0)
+	let mut listId = Id[int]{ref: arena.Null[node[int]]()}
+	let mut found = false
+	for op in ops1 {
+		match op {
+		case Insert[int] as x:
+			match x.Node {
+			case RowsNode:
+				listId = x.Id
+				found = true
+			case _:
+			}
+		case _:
+		}
+	}
+	if !found {
+		return false
+	}
+	let h1 = Handle(&f, Scrolled[int]{Id: listId, Offset: Length(off1), Height: Length(height)})
+	if !h1.Changed {
+		return false
+	}
+	let _ = Render(&f, view, 0)
+	let h2 = Handle(&f, Scrolled[int]{Id: listId, Offset: Length(off2), Height: Length(height)})
+	if h2.Changed || h2.Ops.Len() != 1 {
+		return false
+	}
+	let ops3 = Render(&f, view, 0)
+	ops3.Len() == 0
+}
+
 // write sets the cell b names, when its owner still holds it; it is
 // whether the cell changed.
 // edited is Handle's Type and Edit (OpenTUI gap 2): the field id takes
