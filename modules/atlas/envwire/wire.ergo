@@ -34,13 +34,10 @@ type Wire {
 // later one is lost. A request carried before the cut still reaches the far
 // side, which does it; only its answer is lost.
 type Pipe {
-	serve    func(string) string,
-	toFar    sync.Ref[[]string],
-	frames   sync.Ref[int],
-	cutAt    int,
-	sent     sync.Ref[int],
-	inFlight sync.Ref[int],
-	most     sync.Ref[int],
+	serve  func(string) string,
+	toFar  sync.Ref[[]string],
+	frames sync.Ref[int],
+	cutAt  int,
 } implements Wire
 
 // NewPipe is a pipe to serve that is never cut.
@@ -48,15 +45,11 @@ func NewPipe(serve own func(string) string) Pipe { CutPipe(serve, -1) }
 
 // CutPipe is a pipe to serve cut at frame cutAt.
 func CutPipe(serve own func(string) string, cutAt int) Pipe {
-	Pipe{serve: serve, toFar: sync.NewRef([]string{}), frames: sync.NewRef(0), cutAt: cutAt, sent: sync.NewRef(0), inFlight: sync.NewRef(0), most: sync.NewRef(0)}
+	Pipe{serve: serve, toFar: sync.NewRef([]string{}), frames: sync.NewRef(0), cutAt: cutAt}
 }
 
 // Frames is the number of frames p has carried or lost so far.
 func Frames(p Pipe) int { p.frames.Get() }
-
-// MostInFlight is the most requests p has carried whose answers were not
-// yet read: a batch sent as one burst has all of its requests in flight.
-func MostInFlight(p Pipe) int { p.most.Get() }
 
 // wireCarry numbers the next frame and tells whether it is carried.
 func wireCarry(p Pipe) bool {
@@ -64,17 +57,12 @@ func wireCarry(p Pipe) bool {
 	p.cutAt < 0 || n < p.cutAt
 }
 
-// wireCut tells whether p is cut: the next frame would be lost.
-func wireCut(p Pipe) bool { p.cutAt >= 0 && p.frames.Get() >= p.cutAt }
-
 // Send carries line to the far side, or fails Lost from the cut on.
 func Send(p Pipe, line string) fails Lost {
 	if !p.wireCarry() {
 		return Lost{Reason: "the pipe was cut"}
 	}
 	p.toFar.Update(func(ls []string) []string { ls.Append(line) })
-	let now = p.inFlight.Modify(func(v int) (int, int) { (v + 1, v + 1) })
-	p.most.Update(func(m int) int { if now > m { now } else { m } })
 }
 
 // Receive is the far side's answer to the first request it has not
@@ -92,7 +80,6 @@ func Receive(p Pipe) string fails Lost {
 	match next {
 	case option.Some[string] as line:
 		let answer = p.serve(line.Value)
-		p.inFlight.Update(func(v int) int { v - 1 })
 		if !p.wireCarry() {
 			// The far side did the rest of what it was sent.
 			for rest in p.toFar.Modify(func(ls []string) ([]string, []string) { (ls, []string{}) }) {

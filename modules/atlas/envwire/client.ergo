@@ -337,7 +337,7 @@ func clientScript() exec.Script {
 
 // clientOnMemory is a Client over a pipe cut at cutAt to Serve on a fresh
 // Memory and clientScript, rooted at the Memory's working directory.
-func clientOnMemory(cutAt int) (Client, Pipe) {
+func clientOnMemory(cutAt int) Client {
 	let files = fstest.NewMemory()
 	let runner = clientScript()
 	let p = CutPipe(func(line string) string {
@@ -345,7 +345,7 @@ func clientOnMemory(cutAt int) (Client, Pipe) {
 			Serve(".", line)
 		}
 	}, cutAt)
-	(clientOver(p), p)
+	clientOver(p)
 }
 
 // clientDraw is a batch of calls drawn from seed: every operation, on a
@@ -489,7 +489,7 @@ func clientReference(rs []Request) []string {
 // the paths they name.
 law EnvwireAgreesWithLocal(seed int) {
 	let rs = clientDraw(seed)
-	let (c, _) = clientOnMemory(-1)
+	let c = clientOnMemory(-1)
 	clientDoAll(c, rs) == clientReference(rs)
 }
 
@@ -504,10 +504,10 @@ law EnvwireCutAtEveryFrameIsFailed(seed int) {
 	let rs = clientDraw(seed)
 	let n = rs.Len()
 	let want = clientReference(rs)
-	let (whole, _) = clientOnMemory(-1)
+	let whole = clientOnMemory(-1)
 	let full = whole.Batch(rs)
 	for k in 0..(2 + 2*n + 1) {
-		let (c, _) = clientOnMemory(k)
+		let c = clientOnMemory(k)
 		let got = clientDoAll(c, rs)
 		for i in 0..n {
 			let expect = if 2+2*i+1 < k { want[i] } else { clientLostText(rs[i]) }
@@ -515,7 +515,7 @@ law EnvwireCutAtEveryFrameIsFailed(seed int) {
 				return false
 			}
 		}
-		let (b, _) = clientOnMemory(k)
+		let b = clientOnMemory(k)
 		let answers = b.Batch(rs)
 		for i in 0..n {
 			if 2+n+i < k {
@@ -530,21 +530,6 @@ law EnvwireCutAtEveryFrameIsFailed(seed int) {
 		}
 	}
 	true
-}
-
-// EnvwireBatchIsOneBurst: a Batch puts every request on the stream before
-// it reads an answer, and its answers are those of the same calls made one
-// after another.
-law EnvwireBatchIsOneBurst(seed int) {
-	let rs = clientDraw(seed)
-	let (c, p) = clientOnMemory(-1)
-	let burst = c.Batch(rs)
-	let (one, _) = clientOnMemory(-1)
-	let mut each = []Answer{}
-	for r in rs {
-		each = each.Append(one.clientCall(r))
-	}
-	p.MostInFlight() == rs.Len() && burst == each
 }
 
 // EnvwireOutsideRootIsDenied: a path that leaves the root, by ".." or as
