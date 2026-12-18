@@ -192,6 +192,12 @@ let OCallValue = uint8(163)
 // runtime operation of a generic handle (sync.NewRef[T]) is given so it can
 // copy and drop a T it does not know. Reads no local.
 let OTypeDesc = uint8(164)
+
+// OCCall D Xs C: a direct C call of C.Sym with the argument locals Xs in
+// C.Args' classes, its result (C.Res) in D. A string or slice travels as
+// two words, its data pointer and length (an empty one a static zero byte);
+// a c.CString argument is a NUL-terminated copy; an out slot its address.
+let OCCall = uint8(165)
 // ops: CORE in Call (175..181, append only)
 // ops: POLY (Call family, 182..193, append only)
 
@@ -301,11 +307,109 @@ let UNeg = 1
 let UNot = 2
 let UCompl = 3
 
+// CArgClass is one argument's or result's C ABI class (docs/spec/
+// interop.md, C interop: extern c, Types): an integer word of Width bytes
+// extended by sign when Signed; a float of Width bytes; a (ptr, len) pair
+// of integer words (string, []byte, mut []byte; an empty one points at a
+// static zero byte); an out slot's size-byte address; a NUL-terminated
+// copy of a string; or no result.
+type CArgClass = CWord{Width int, Signed bool} | CFloat{Width int} | CPtrLen{} | COut{} | CCString{} | CNone{}
+
+// CCall is a direct C call's payload: the C symbol, each argument's class
+// in argument order and the result's class.
+type CCall { Sym string, Args []CArgClass, Res CArgClass }
+
 // Ins is one instruction: D its destination local (-1 none), A, B and C
 // its operands (locals, labels, a function, a field or an operator by
 // Op), K an integer constant, F a float constant, Xs a list of locals
 // (call arguments, a literal's parts) and S a text (an extern's name).
+// An OCCall carries its CCall in Xs (argument local, class code pairs),
+// K (result class code) and S (symbol), read by CCallOf.
 type Ins { Op uint8, D int, A int, B int, C int, K int, F float64, Xs []int, S string }
+
+// ccallCode and ccallDecode encode a CArgClass as an int in an OCCall's
+// operand list: 1 (PTR,LEN), 2 out, 3 CString, 4 none, 10+w signed
+// word w bytes, 20+w unsigned word w bytes, 30+w float w bytes.
+func ccallCode(c CArgClass) int {
+	match c {
+	case CWord as w:
+		if w.Signed {
+			return 10 + w.Width
+		}
+		return 20 + w.Width
+	case CFloat as f:
+		return 30 + f.Width
+	case CPtrLen:
+		1
+	case COut:
+		2
+	case CCString:
+		3
+	case CNone:
+		4
+	}
+}
+
+func ccallDecode(code int) CArgClass {
+	if code == 1 {
+		return CPtrLen
+	}
+	if code == 2 {
+		return COut
+	}
+	if code == 3 {
+		return CCString
+	}
+	if code == 4 {
+		return CNone
+	}
+	if code >= 10 && code < 20 {
+		return CWord{Width: code - 10, Signed: true}
+	}
+	if code >= 20 && code < 30 {
+		return CWord{Width: code - 20, Signed: false}
+	}
+	if code >= 30 && code < 40 {
+		return CFloat{Width: code - 30}
+	}
+	CNone
+}
+
+// CCallIns is the OCCall instruction for a C call of sym with the
+// arguments argLocals in args' classes, its result in d (C.Res res).
+func CCallIns(d int, sym string, args []CArgClass, argLocals []int, res CArgClass) Ins {
+	let mut xs = []int{}
+	for i, c in args {
+		xs = xs.Append(argLocals[i])
+		xs = xs.Append(ccallCode(c))
+	}
+	Ins{Op: OCCall, D: d, A: -1, B: -1, C: -1, K: ccallCode(res), F: 0.0, Xs: xs, S: sym}
+}
+
+// CCallOf is the C call an OCCall instruction carries.
+func CCallOf(i Ins) CCall {
+	let mut args = []CArgClass{}
+	let mut k = 0
+	for k < i.Xs.Len() {
+		if k+1 < i.Xs.Len() {
+			args = args.Append(ccallDecode(i.Xs[k+1]))
+		}
+		k = k + 2
+	}
+	CCall{Sym: i.S, Args: args, Res: ccallDecode(i.K)}
+}
+
+// CCallArgLocals are the argument locals of an OCCall instruction, in
+// argument order.
+func CCallArgLocals(i Ins) []int {
+	let mut out = []int{}
+	let mut k = 0
+	for k < i.Xs.Len() {
+		out = out.Append(i.Xs[k])
+		k = k + 2
+	}
+	out
+}
 
 // Pos is the declaration a function was lowered from: its Ergo
 // definition id, its file, and its 1-based line and byte column. A zero

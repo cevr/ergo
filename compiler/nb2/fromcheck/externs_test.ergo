@@ -2,8 +2,10 @@ import compiler/check/modcheck
 import compiler/driver
 import compiler/nativert
 import compiler/nb2/interp
+import compiler/nb2/mir
 import fs
 import fstest
+import strconv
 
 let appendStrSrc = "extern go append func appendElem[T](xs []T, x T) []T\n\nextern go len func sliceLen[T](xs []T) int\n\nfunc Main(argc int) int {\n\tlet xs = appendElem(appendElem([]string{}, \"a\"), \"bb\")\n\tif xs[1] == \"bb\" { sliceLen(xs) * 10 } else { sliceLen(xs) }\n}\n"
 
@@ -67,4 +69,143 @@ func arenaTakeTakesItsCell() bool {
 // value back) reads a non-empty cell and answers 41.
 law ArenaTakeEmptiesItsSlot() {
 	arenaTakeTakesItsCell()
+}
+
+// externcResultClass is the model's C result class of the spec's result
+// type name.
+func externcResultClass(name string) mir.CArgClass {
+	match name {
+	case "int8":
+		mir.CWord{Width: 1, Signed: true}
+	case "int16":
+		mir.CWord{Width: 2, Signed: true}
+	case "int32":
+		mir.CWord{Width: 4, Signed: true}
+	case "int64", "int":
+		mir.CWord{Width: 8, Signed: true}
+	case "uint8":
+		mir.CWord{Width: 1, Signed: false}
+	case "uint16":
+		mir.CWord{Width: 2, Signed: false}
+	case "uint32":
+		mir.CWord{Width: 4, Signed: false}
+	case "uint64":
+		mir.CWord{Width: 8, Signed: false}
+	case "bool":
+		mir.CWord{Width: 1, Signed: false}
+	case "float32":
+		mir.CFloat{Width: 4}
+	case "float64":
+		mir.CFloat{Width: 8}
+	case "H", "Option[H]", "c.Chars":
+		mir.CWord{Width: 8, Signed: false}
+	case _:
+		mir.CNone
+	}
+}
+
+// ExternCLowersToACCallByClass: an extern c declaration lowers to a CCall
+// carrying its symbol, each argument's ABI class from the spec's Types
+// table (word width and sign, float, (ptr,len), out slot, CString copy)
+// and the result's, with the c.InteriorNul failure edge of a c.CString
+// parameter and the compare-with-zero and c.Status failure edge of a
+// declaration that fails c.Status.
+law ExternCLowersToACCallByClass() {
+	let results = []string{"int8", "int16", "int32", "int64", "int", "uint8", "uint16", "uint32", "uint64", "bool", "float32", "float64", "H", "Option[H]", "c.Chars"}
+	let params = "p0 int8, p1 int16, p2 int32, p3 int64, p4 int, p5 uint8, p6 uint16, p7 uint32, p8 uint64, p9 bool, p10 float32, p11 float64, p12 string, p13 []byte, p14 mut []byte, p15 c.CString, p16 H, p17 Option[H], p18 mut int32"
+	let mut src = "extern c libc type H\n\n"
+	for i, res in results {
+		src = src + "extern c libc.f" + strconv.Itoa(i) + " func f" + strconv.Itoa(i) + "(" + params + ") " + res + " fails c.InteriorNul needs c.Foreign\n\n"
+	}
+	src = src + "extern c libc.g func g(p0 int32) fails c.Status needs c.Foreign\n\n" +
+		"extern c libc.h func h(p0 int32) needs c.Foreign\n"
+	let opt = "type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n"
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return false }
+	mem.MkdirAll("/std") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/prelude.ergo", opt) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		if !r.Checked {
+			return false
+		}
+		let mut pb = NewPb(p, false)
+		let mut at = -1
+		for i, d in p.Loaded {
+			if d.Path == "m" {
+				at = i
+			}
+		}
+		if at < 0 {
+			return false
+		}
+		let wantArgs = []mir.CArgClass{
+			mir.CWord{Width: 1, Signed: true}, mir.CWord{Width: 2, Signed: true}, mir.CWord{Width: 4, Signed: true}, mir.CWord{Width: 8, Signed: true}, mir.CWord{Width: 8, Signed: true},
+			mir.CWord{Width: 1, Signed: false}, mir.CWord{Width: 2, Signed: false}, mir.CWord{Width: 4, Signed: false}, mir.CWord{Width: 8, Signed: false}, mir.CWord{Width: 1, Signed: false},
+			mir.CFloat{Width: 4}, mir.CFloat{Width: 8}, mir.CPtrLen, mir.CPtrLen, mir.CPtrLen, mir.CCString, mir.CWord{Width: 8, Signed: false}, mir.CWord{Width: 8, Signed: false}, mir.COut,
+		}
+		for i, res in results {
+			let f = Func(&pb, at, i, []int{}) catch { case Refused: return false }
+			let mut cf = mir.CCall{Sym: "", Args: []mir.CArgClass{}, Res: mir.CNone}
+			let mut have = false
+			let mut haveIndex = false
+			let mut haveFail = false
+			for ins in f.Code {
+				if ins.Op == mir.OCCall {
+					have = true
+					cf = mir.CCallOf(ins)
+				}
+				if ins.Op == mir.OIndex {
+					haveIndex = true
+				}
+				if ins.Op == mir.OFail {
+					haveFail = true
+				}
+			}
+			let wantSym = "f" + strconv.Itoa(i)
+			if !have || cf.Sym != wantSym || cf.Args.Len() != wantArgs.Len() || cf.Res != externcResultClass(res) || !haveIndex || !haveFail {
+				return false
+			}
+			for j, a in wantArgs {
+				if cf.Args[j] != a {
+					return false
+				}
+			}
+		}
+		let g = Func(&pb, at, results.Len(), []int{}) catch { case Refused: return false }
+		let mut cg = mir.CCall{Sym: "", Args: []mir.CArgClass{}, Res: mir.CNone}
+		let mut haveG = false
+		let mut cmp0 = false
+		let mut failG = false
+		for ins in g.Code {
+			if ins.Op == mir.OCCall {
+				haveG = true
+				cg = mir.CCallOf(ins)
+			}
+			if ins.Op == mir.OBin && ins.C == mir.BNe {
+				cmp0 = true
+			}
+			if ins.Op == mir.OFail {
+				failG = true
+			}
+		}
+		let statusClass = mir.CWord{Width: 4, Signed: true}
+		if !haveG || cg.Sym != "g" || cg.Args.Len() != 1 || cg.Args[0] != statusClass || cg.Res != statusClass || !cmp0 || !failG {
+			return false
+		}
+		let h = Func(&pb, at, results.Len()+1, []int{}) catch { case Refused: return false }
+		let mut ch = mir.CCall{Sym: "", Args: []mir.CArgClass{}, Res: mir.CNone}
+		let mut haveH = false
+		for ins in h.Code {
+			if ins.Op == mir.OCCall {
+				haveH = true
+				ch = mir.CCallOf(ins)
+			}
+		}
+		haveH && ch.Sym == "h" && ch.Args.Len() == 1 && ch.Res == mir.CNone
+	}
 }

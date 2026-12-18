@@ -2052,6 +2052,9 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, 
 			ls[ins.D] = rvInt(ins.K)
 			continue
 		}
+		if op == mir.OCCall {
+			return rcDefect("interp: a C call is native only")
+		}
 		if op == mir.OExt {
 			let mut vs = []rv{}
 			let mut tys = []int{}
