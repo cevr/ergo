@@ -1523,12 +1523,12 @@ func valueCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 		return callMember(s, k, t, x, c, fun, written, xt, infer.ReceiverBase(*s, xt), m)
 	case option.None:
 	}
-	if written.Len() != 0 {
-		args(s, k, t, c, []dense.ID[store.TKey]{})
-		return option.None
-	}
 	match fieldType(s, k, xt, name, -1) {
 	case option.Some[dense.ID[store.TKey]] as ft:
+		if written.Len() != 0 {
+			args(s, k, t, c, []dense.ID[store.TKey]{})
+			return option.None
+		}
 		note(k, t, fun, ft.Value)
 		let f = infer.Unmarked(*s, ft.Value)
 		if store.KindOfType(*s, f) == store.KSig {
@@ -1545,14 +1545,14 @@ func valueCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 	}
 	match methodOf(s, k, t, xt, name) {
 	case option.Some[Fn] as mf:
-		callMethodFn(s, k, t, x, c, fun, xt, mf.Value)
+		callMethodFn(s, k, t, x, c, fun, written, xt, mf.Value)
 	case option.None:
 		match claimLookup(s, k, *t, xt, name) {
 		case ClaimFound as cf:
 			if cf.UsedImport != "" {
 				t.UsedImports = t.UsedImports.Append(UsedImport{File: t.file, Name: cf.UsedImport})
 			}
-			callMethodFn(s, k, t, x, c, fun, xt, cf.Fn)
+			callMethodFn(s, k, t, x, c, fun, written, xt, cf.Fn)
 		case ClaimAmbiguous as ca:
 			for u in ca.UsedImports {
 				t.UsedImports = t.UsedImports.Append(UsedImport{File: t.file, Name: u})
@@ -1574,8 +1574,27 @@ func valueCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 	}
 }
 
-func callMethodFn(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c syntax.CallExpr, fun dense.ID[syntax.Node], xt dense.ID[store.TKey], f Fn) option.Option[dense.ID[store.TKey]] {
+// MethodCallTakesWrittenTypeArguments: x.f[T]() is typed as f[T](x): the
+// call has f's result at the written T, as the function call has, where
+// no argument fixes T (std/config's spec.Load[settings](); GAP 572 left it
+// untyped, "a node of kind 31").
+law MethodCallTakesWrittenTypeArguments(n int) {
+	let ty = []string{"int", "string", "bool"}[(n%3+3)%3]
+	let decls = "type R { N int }\n\nfunc Empty[T](r R) []T { []T{} }\n\n"
+	let method = decls + "func f(r R) []\(ty) { r.Empty[\(ty)]() }\n"
+	let plain = decls + "func f(r R) []\(ty) { Empty[\(ty)](r) }\n"
+	exprTypes(method, syntax.KCallExpr) == "[]\(ty)" && exprTypes(method, syntax.KCallExpr) == exprTypes(plain, syntax.KCallExpr) && typerDiags(method) == ""
+}
+
+// callMethodFn types x.f(…) as f(x, …), with the type arguments written
+// on the selector (spec.Load[settings]() is Load[settings](spec)); a
+// function with no type parameters takes none.
+func callMethodFn(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c syntax.CallExpr, fun dense.ID[syntax.Node], written []dense.ID[syntax.Node], xt dense.ID[store.TKey], f Fn) option.Option[dense.ID[store.TKey]] {
 	let n = syntax.Len(c.Args)
+	if written.Len() != 0 && f.Params.Len() == 0 {
+		args(s, k, t, c, []dense.ID[store.TKey]{})
+		return option.None
+	}
 	t.Calls = t.Calls.Append(CallTo{Call: pnode(k, t.file, x), Callee: f, Recv: true})
 	if f.Params.Len() > 0 {
 		let mut recvT = xt
@@ -1584,7 +1603,7 @@ func callMethodFn(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]
 		if store.KindOfType(*s, rb) == store.KArray && ops.Len() > 3 && store.KindOfType(*s, infer.ReceiverBase(*s, ops[0])) == store.KSlice {
 			recvT = store.TSlice(s, store.OperandsOf(*s, rb)[1])
 		}
-		return generic(s, k, t, x, c, fun, []dense.ID[syntax.Node]{}, f, some(recvT), Free)
+		return generic(s, k, t, x, c, fun, written, f, some(recvT), Free)
 	}
 	if !dropsSite(*s, k, f.Sig, n+1) {
 		note(k, t, fun, withoutFirst(s, ownShown(s, f, f.Sig)))

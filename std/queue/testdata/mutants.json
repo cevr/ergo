@@ -1,0 +1,15 @@
+{
+  "about": "Mutants of std queue, each killed by a law beside the code it changes, or recorded as a go-tree gap.",
+  "mutants": [
+    {
+      "name": "std1a-seal-queue",
+      "origin": "STD1a",
+      "file": "std/queue/queue.ergo",
+      "from": "type Queue[T own] {\n\truntimeOnly(),",
+      "to": "type Queue[T own] {",
+      "rule": "A runtime Queue declares its seal.",
+      "killers": [],
+      "gap": "go-tree: internal/stage0/check:TestSealingIsTheVisibilityRule; goes with the Go (removing runtimeOnly() leaves Queue sealed by Keeping's unexported drain: no Ergo program is accepted, refused or run differently, and only the forged-runtimeOnly refusal wording the Go test asserts changes)"
+    }
+  ]
+}

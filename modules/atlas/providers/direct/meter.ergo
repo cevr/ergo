@@ -11,15 +11,16 @@ import fs
 import option
 import strings
 
-// UsageSeen is which usage fields a provider's reply carried: llm.Usage holds a zero for a field it did not, so the meter asks this instead.
+// UsageSeen is which usage fields a provider's reply carried: llm.Usage holds a zero for a field it did not, so the meter asks this instead; InputApart says the input count the reply gave leaves cache reads and writes out (Anthropic's input_tokens, an OpenCode gateway's usage.opencode.tokens.input), so no cached count is taken from it again.
 type UsageSeen {
 	Input      bool,
 	Output     bool,
 	CacheRead  bool,
 	CacheWrite bool,
+	InputApart bool,
 }
 
-func noUsageSeen() UsageSeen { UsageSeen{Input: false, Output: false, CacheRead: false, CacheWrite: false} }
+func noUsageSeen() UsageSeen { UsageSeen{Input: false, Output: false, CacheRead: false, CacheWrite: false, InputApart: false} }
 
 func hasInt(v json.Value, key string) bool {
 	match JSONIntField(v, key) {
@@ -45,22 +46,39 @@ func seenAnthropicUsage(u json.Value, prev UsageSeen) UsageSeen {
 		Output:     prev.Output || hasInt(u, "output_tokens"),
 		CacheRead:  prev.CacheRead || hasInt(u, "cache_read_input_tokens"),
 		CacheWrite: prev.CacheWrite || hasInt(u, "cache_creation_input_tokens"),
+		InputApart: true,
 	}
 }
 
 func seenOpenAIChatUsage(u json.Value, prev UsageSeen) UsageSeen {
+	match JSONField(u, "opencode") {
+	case option.Some[json.Value] as oc:
+		match JSONField(oc.Value, "tokens") {
+		case option.Some[json.Value] as t:
+			return UsageSeen{
+				Input:      prev.Input || hasInt(t.Value, "input"),
+				Output:     prev.Output || hasInt(t.Value, "output"),
+				CacheRead:  prev.CacheRead || hasInt(t.Value, "cache_read"),
+				CacheWrite: prev.CacheWrite || hasInt(t.Value, "cache_write_5m") || hasInt(t.Value, "cache_write_1h"),
+				InputApart: true,
+			}
+		case option.None:
+		}
+	case option.None:
+	}
 	UsageSeen{
 		Input:      prev.Input || hasInt(u, "prompt_tokens"),
 		Output:     prev.Output || hasInt(u, "completion_tokens"),
 		CacheRead:  prev.CacheRead || hasNestedInt(u, "prompt_tokens_details", "cached_tokens"),
 		CacheWrite: prev.CacheWrite,
+		InputApart: prev.InputApart,
 	}
 }
 
 func seenCodexUsage(respVal json.Value) UsageSeen {
 	match JSONField(respVal, "usage") {
 	case option.Some[json.Value] as u:
-		UsageSeen{Input: hasInt(u.Value, "input_tokens"), Output: hasInt(u.Value, "output_tokens"), CacheRead: hasNestedInt(u.Value, "input_tokens_details", "cached_tokens"), CacheWrite: false}
+		UsageSeen{Input: hasInt(u.Value, "input_tokens"), Output: hasInt(u.Value, "output_tokens"), CacheRead: hasNestedInt(u.Value, "input_tokens_details", "cached_tokens"), CacheWrite: false, InputApart: false}
 	case option.None:
 		noUsageSeen()
 	}
@@ -248,12 +266,12 @@ func RemoveRunSpills(spec DirectLoopRunSpec) fails fs.NotFound | fs.Denied | fs.
 	try direct.RemoveSpills(SpillDirOf(spec))
 }
 
-// UsageOf is one turn's usage as driver's provider reported it: Anthropic counts cached input as cache reads, cache-written input as cache creations and plain input as input_tokens; OpenAI's prompt tokens include its cached ones. A field the reply did not carry is unreported, never zero. Reasoning is what a provider bills outside its output count, which both drivers include in that count, so it is zero here until one reports it apart.
+// UsageOf is one turn's usage as driver's provider reported it: Anthropic counts cached input as cache reads, cache-written input as cache creations and plain input as input_tokens, and so does an OpenCode gateway's usage.opencode.tokens (seen.InputApart); OpenAI's prompt tokens include its cached ones. A field the reply did not carry is unreported, never zero. Reasoning is what a provider bills outside its output count, which both drivers include in that count, so it is zero here until one reports it apart.
 func UsageOf(driver adapter.DriverKind, u llm.Usage, seen UsageSeen, body string) meter.ProviderUsage {
 	let provider = DriverPoolProviderName(driver)
 	let cached = reading(seen.CacheRead, u.CacheRead, "cached input count")
 	let cacheWrite = reading(seen.CacheWrite, u.CacheWrite, "cache creation input count")
-	let uncached = if driver == adapter.AnthropicDirect {
+	let uncached = if driver == adapter.AnthropicDirect || seen.InputApart {
 		reading(seen.Input, u.Input, "input count")
 	} else {
 		if seen.Input && seen.CacheRead { memory.MeterReported{N: u.Input - u.CacheRead} } else { memory.MeterUnreported{Why: "the reply's input count includes cached tokens it did not count"} }
@@ -290,16 +308,19 @@ type RunMeter {
 // MeterOfRun is res's meter lines, the run of spec on c whose first turn is c's usage report number from (UsageReports(c).Len() before the run): a turn the client has no report for is unreported, never zero.
 func MeterOfRun(c DirectClient, spec DirectLoopRunSpec, from int, res direct.DirectLoopResult) RunMeter {
 	let reports = UsageReports(c)
-	let unit = string(spec.ThreadID)
-	let session = string(spec.SessionID)
+	MeterOfUsages(string(spec.ThreadID), string(spec.SessionID), string(c.model), c.policy.Driver, reports.Slice(if from < reports.Len() { from } else { reports.Len() }, reports.Len()), from, res)
+}
+
+// MeterOfUsages is res's meter lines, a direct loop run of unit in session on driver's model whose provider reported reports for its turns in order, named after from (the reports its client held before the run): a turn with no report is unreported, never zero.
+func MeterOfUsages(unit string, session string, model string, driver adapter.DriverKind, reports []meter.ProviderUsage, from int, res direct.DirectLoopResult) RunMeter {
 	let mut turns = []meter.TurnSample{}
 	for i, at in res.TurnAtMs {
-		let usage = if from+i < reports.Len() {
-			reports[from+i]
+		let usage = if i < reports.Len() {
+			reports[i]
 		} else {
-			UnreportedUsage(c.policy.Driver, "the client holds no report of this turn")
+			UnreportedUsage(driver, "the client holds no report of this turn")
 		}
-		turns = turns.Append(meter.TurnSample{Unit: unit, Session: session, AtMs: at, Model: string(c.model), Usage: usage})
+		turns = turns.Append(meter.TurnSample{Unit: unit, Session: session, AtMs: at, Model: model, Usage: usage})
 	}
 	let mut results = []meter.ToolSample{}
 	let mut toolTurns = []int{}
@@ -517,6 +538,22 @@ law AMissingCountIsUnreported(mask int) {
 	let oaWindow = if bit(m, 7) { reported(o.CacheWindowMs, 86400000) } else { unreported(o.CacheWindowMs) }
 	let oaOk = (if bit(m, 6) { reported(o.Cached, 4) } else { unreported(o.Cached) }) && (if bit(m, 4) && bit(m, 6) { reported(o.Uncached, 5) } else { unreported(o.Uncached) }) && unreported(o.CacheWrite) && (if bit(m, 5) { reported(o.Output, 2) } else { unreported(o.Output) }) && reported(o.Reasoning, 0) && oaWindow && unreported(o.CacheReadPermille) && unreported(o.CacheWritePermille)
 	anthOk && oaOk
+}
+
+// AGatewayTurnKeepsItsInputApart: an OpenCode gateway's turn (usage.opencode.tokens: input without cache reads and writes, beside prompt_tokens that hold them) is metered with its plain input as the gateway billed it, its cache reads and writes as given, and the three add up to what the turn spends; the cached count is not taken from the plain input a second time.
+law AGatewayTurnKeepsItsInputApart(seed int) {
+	let x = ((seed % 100000) + 100000) % 100000
+	let plain = 1 + x%997
+	let cached = 1024 * (1 + x%5)
+	let written = x % 3
+	let body = "{\"prompt_tokens\":\(plain + cached + written),\"completion_tokens\":7,\"prompt_tokens_details\":{\"cached_tokens\":\(cached)},\"opencode\":{\"tokens\":{\"input\":\(plain),\"output\":7,\"reasoning\":0,\"cache_read\":\(cached),\"cache_write_5m\":\(written),\"cache_write_1h\":0}}}"
+	let u = DecodeJSONObject(body) catch {
+	case llm.InvalidResponse:
+		return false
+	}
+	let usage = parseOpenAIChatUsage(u, llm.Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0})
+	let m = UsageOf(adapter.OpenCodeGoDirect, usage, seenOpenAIChatUsage(u, noUsageSeen()), "{}")
+	reported(m.Uncached, plain) && reported(m.Cached, cached) && reported(m.CacheWrite, written) && reported(m.Output, 7) && SpendOf(usage).Input == plain+cached+written
 }
 
 // seededErgo is a file of k declarations of seeded sizes, each a header, body lines and a closing brace with a blank line after it, and the first and last line of each.

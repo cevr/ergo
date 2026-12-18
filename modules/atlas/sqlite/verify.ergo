@@ -7,6 +7,7 @@ import github.com/cevr/ergo/modules/atlas/subagent
 import github.com/cevr/ergo/modules/atlas/thread
 import github.com/cevr/ergo/modules/atlas/turn
 import github.com/cevr/ergo/modules/sqlite/sqlite
+import json
 import option
 import sql
 import strconv
@@ -113,58 +114,128 @@ func crashThreadSpec(id handle.ThreadID, parent option.Option[handle.ThreadID]) 
 	}
 }
 
-let agreeCachedStore = sync.NewRef[option.Option[Store]](option.None)
+func agreeEnvThreadSpec(id handle.ThreadID) thread.ThreadSpec {
+	thread.ThreadSpec{
+		ID:                 id,
+		ParentThreadID:     option.None,
+		Driver:             adapter.ClaudeMeta,
+		AgyDirectSupported: false,
+		RequestedMode:      adapter.ModeAutoEdit,
+		Instance:           adapter.InstanceID("inst-env"),
+		ConfigDir:          "/work/" + string(id),
+		SharedHome:         option.None,
+		Model:              adapter.ModelID("gpt-5"),
+		LinkOrigin:         thread.OriginLocal,
+	}
+}
+
+// agreeRuling is command j of the agreement law's ruling script for run: its ask, workspace, verifier round 1 and blocked hand-back, the ruling question of round 1 asked and answered (with the ruling that the hand-back stands, or with another when other), then the steps after it: the verifier's round 2, a ready hand-back, and an implementor round past it.
+func agreeRuling(run string, j int, other bool) memory.Command {
+	let turnOf = func(role string, round int) memory.UnitStep {
+		memory.UnitTurnDone{Role: role, Family: "f", Model: "m", Round: round, Head: "h", Text: "blocked: no", Input: 1, Output: 1, Bounded: false, Asked: json.Absent, Delivered: json.Absent}
+	}
+	let id = turn.RequestID(memory.RulingQuestionId(run, 1))
+	match j {
+	case 0:
+		memory.CmdRecordUnitStep{Run: run, Index: 0, Step: memory.UnitAsked{Unit: "u", BriefPath: "/b.json"}}
+	case 1:
+		memory.CmdRecordUnitStep{Run: run, Index: 1, Step: memory.UnitWorkspaceMade{Path: "/w", Head: "h"}}
+	case 2:
+		memory.CmdRecordUnitStep{Run: run, Index: 2, Step: turnOf("verifier", 1)}
+	case 3:
+		memory.CmdRecordUnitStep{Run: run, Index: 3, Step: memory.UnitHandedBack{Outcome: memory.UnitBlocked{Refusal: "no"}}}
+	case 4:
+		memory.CmdAskUserAsync{ID: id, ThreadID: handle.ThreadID(run), HandleID: handle.HandleID("h-\(run)"), Owner: handle.OwnerID{ServerID: "atlas", Location: "unitrun", Epoch: 1}, Session: handle.SessionID("s"), Header: "ruling", Prompt: "rule", Assumption: memory.RulingStands(), Options: []string{}, TargetRole: subagent.RoleVerifier}
+	case 5:
+		memory.CmdAnswerAsyncQuestion{ID: id, Answer: if other { "verify it again" } else { memory.RulingStands() }, By: turn.ResponderPrimary}
+	case 6:
+		memory.CmdRecordUnitStep{Run: run, Index: 4, Step: turnOf("verifier", 2)}
+	case 7:
+		memory.CmdRecordUnitStep{Run: run, Index: 5, Step: memory.UnitHandedBack{Outcome: memory.UnitReady{Head: "h", Checks: []string{}}}}
+	case _:
+		memory.CmdRecordUnitStep{Run: run, Index: 6, Step: turnOf("implementor", 1)}
+	}
+}
+
+// agreeEnvelope is the agreement law's command idx of draws: the memory package's scripted command, or (when the first draw is even, for each draw not a multiple of three) the next command of the ruling script, so the drawn sequences hold a blocked hand-back, its ruling question, an answer of either kind and the steps after it.
+func agreeEnvelope(draws []int, idx int, prefix string) memory.Envelope {
+	let scripted = memory.ScriptedEnvelope(idx, draws[idx], prefix)
+	let ruling = func(code int) bool { ((draws[0]%2)+2)%2 == 0 && ((code%3)+3)%3 != 0 }
+	if !ruling(draws[idx]) {
+		return scripted
+	}
+	let mut j = 0
+	for i in 0..idx {
+		if ruling(draws[i]) {
+			j = j + 1
+		}
+	}
+	memory.Envelope{..scripted, Command: agreeRuling("unit-\(prefix)", j, ((draws[0]/2)%2+2)%2 == 1)}
+}
 
 func runAgreesWithMemory(steps []int) bool fails memory.StoreFailed needs go.Foreign {
 	let dir = try freshWALDir()
 	let name = "agree.db"
 	let path = dir + "/" + name
 	let mem = memory.New()
-	let cached = sync.Modify(agreeCachedStore, func(cur option.Option[Store]) (option.Option[Store], option.Option[Store]) {
-		(cur, option.None)
-	})
-	let sqlStore = match cached {
-	case option.Some[Store] as existing:
-		resetStoreData(existing.Value) catch {
-		case e:
-			closeSafe(existing.Value)
-			cleanupVerifyDB(dir, name)
-			return e
-		}
-	case option.None:
-		let opened = try Open(path)
-		resetStoreData(opened) catch {
-		case e:
-			closeSafe(opened)
-			cleanupVerifyDB(dir, name)
-			return e
-		}
-	}
+	let sqlStore = try Open(path)
 	let limit = if steps.Len() > 16 { 16 } else { steps.Len() }
 	let prefix = "ag-\(steps.Len())"
+	let draw = if steps.Len() > 0 { steps[0] } else { 0 }
+	let envThread = handle.ThreadID("\(prefix)-env")
+	let envStart = memory.Envelope{
+		ID:         memory.CommandID("\(prefix)-env-start"),
+		Actor:      "harness",
+		AtMs:       int64(9000),
+		LeaseFence: option.None,
+		Command:    memory.CmdCreateThreadWithEnvironment{Spec: agreeEnvThreadSpec(envThread), Environment: option.Some[thread.Environment]{Value: thread.Memory{Seed: "seed-\(draw)"}}, EdgeLabel: "env"},
+	}
+	let memStart = execOutcomeTag(mem, envStart) catch {
+	case e:
+		closeSafe(sqlStore)
+		cleanupVerifyDB(dir, name)
+		return e
+	}
+	let sqlStart = execOutcomeTag(sqlStore, envStart) catch {
+	case e:
+		closeSafe(sqlStore)
+		cleanupVerifyDB(dir, name)
+		return e
+	}
+	if memStart != sqlStart {
+		closeSafe(sqlStore)
+		cleanupVerifyDB(dir, name)
+		return false
+	}
+	closeSafe(sqlStore)
+	let restarted = Open(path) catch {
+	case e:
+		cleanupVerifyDB(dir, name)
+		return e
+	}
 	let mut idx = 0
 	for idx < limit {
-		let env = memory.ScriptedEnvelope(idx, steps[idx], prefix)
+		let env = agreeEnvelope(steps, idx, prefix)
 		let memOut = execOutcomeTag(mem, env) catch {
 		case e:
-			closeSafe(sqlStore)
+			closeSafe(restarted)
 			cleanupVerifyDB(dir, name)
 			return e
 		}
-		let sqlOut = execOutcomeTag(sqlStore, env) catch {
+		let sqlOut = execOutcomeTag(restarted, env) catch {
 		case e:
-			closeSafe(sqlStore)
+			closeSafe(restarted)
 			cleanupVerifyDB(dir, name)
 			return e
 		}
 		if memOut != sqlOut {
-			closeSafe(sqlStore)
+			closeSafe(restarted)
 			cleanupVerifyDB(dir, name)
 			return false
 		}
 		idx = idx + 1
 	}
-	closeSafe(sqlStore)
+	closeSafe(restarted)
 	let reopened = Open(path) catch {
 	case e:
 		cleanupVerifyDB(dir, name)
@@ -176,21 +247,8 @@ func runAgreesWithMemory(steps []int) bool fails memory.StoreFailed needs go.For
 		cleanupVerifyDB(dir, name)
 		return e
 	}
-	if equal {
-		let kept = sync.Modify(agreeCachedStore, func(cur option.Option[Store]) (bool, option.Option[Store]) {
-			match cur {
-			case option.None:
-				(true, option.Some[Store]{Value: reopened})
-			case option.Some[Store]:
-				(false, cur)
-			}
-		})
-		if !kept {
-			closeSafe(reopened)
-		}
-	} else {
-		closeSafe(reopened)
-	}
+	closeSafe(reopened)
+	cleanupVerifyDB(dir, name)
 	equal
 }
 

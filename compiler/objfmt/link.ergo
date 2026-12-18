@@ -48,7 +48,7 @@ let LinkBase uint64 = uint64(0x400000)
 
 let linkPage uint64 = uint64(4096)
 let linkPhdrs = 3
-let linkHdrSize uint64 = uint64(64 + 3*56)
+let linkHdrSize uint64 = uint64(64 + linkPhdrs*56)
 let linkUnplaced uint64 = 18446744073709551615
 
 let lkSkip uint8 = uint8(0)
@@ -611,7 +611,7 @@ func linkCopyClass(w mut Buf, ins []linkIn, lay linkLayout, c uint8, st mut Link
 	}
 }
 
-func linkWriteHeader(w mut Buf, elfMachine uint32, entry uint64, shoff uint64, shnum uint32) {
+func linkWriteHeader(w mut Buf, elfMachine uint32, entry uint64, shoff uint64, shnum uint32, phnum uint32) {
 	w.Put32(0, uint32(0x464c457f))
 	w.b[4] = byte(2)
 	w.b[5] = byte(1)
@@ -624,7 +624,7 @@ func linkWriteHeader(w mut Buf, elfMachine uint32, entry uint64, shoff uint64, s
 	w.Put64(40, shoff)
 	w.Put16(52, uint32(64))
 	w.Put16(54, uint32(56))
-	w.Put16(56, uint32(linkPhdrs))
+	w.Put16(56, phnum)
 	w.Put16(58, uint32(64))
 	w.Put16(60, shnum)
 	w.Put16(62, shnum-uint32(1))
@@ -641,15 +641,29 @@ func linkPhdr(w mut Buf, at int, kind uint32, flags uint32, off uint64, addr uin
 	w.Put64(at+48, align)
 }
 
-func linkWritePhdrs(w mut Buf, lay linkLayout, page uint64) {
+func linkRWMem(lay linkLayout) uint64 {
 	let d = int(lkData)
 	let b = int(lkBss)
+	lay.addr[b] + lay.size[b] - lay.addr[d]
+}
+
+func linkPhdrCount(lay linkLayout) uint32 {
+	if linkRWMem(lay) > uint64(0) {
+		return uint32(3)
+	}
+	uint32(2)
+}
+
+func linkWritePhdrs(w mut Buf, lay linkLayout, page uint64) {
+	let d = int(lkData)
 	linkPhdr(w, 64, uint32(1), uint32(5), uint64(0), LinkBase, lay.rxEnd, lay.rxEnd, page)
-	let rwMem = lay.addr[b] + lay.size[b] - lay.addr[d]
+	let rwMem = linkRWMem(lay)
+	let mut stackAt = 64 + 56
 	if rwMem > uint64(0) {
 		linkPhdr(w, 64+56, uint32(1), uint32(6), lay.fileOff[d], lay.addr[d], lay.size[d], rwMem, page)
+		stackAt = 64 + 112
 	}
-	linkPhdr(w, 64+112, uint32(0x6474e551), uint32(6), uint64(0), uint64(0), uint64(0), uint64(0), uint64(16))
+	linkPhdr(w, stackAt, uint32(0x6474e551), uint32(6), uint64(0), uint64(0), uint64(0), uint64(0), uint64(16))
 }
 
 func linkOutSection(c uint8) uint32 {
@@ -879,13 +893,193 @@ func linkELF64(objs [][]byte, entry string) Linked fails NotLinked {
 	linkSecHdr(&w, nameOffs[lkClasses], ShtSymtab, uint64(0), uint64(0), symOff, symSize, shnum-uint32(2), uint32(1+nLocal), uint64(8), uint64(24))
 	linkSecHdr(&w, nameOffs[lkClasses+1], ShtStrtab, uint64(0), uint64(0), strOff, uint64(names.Data.Len()), uint32(0), uint32(0), uint64(1), uint64(0))
 	linkSecHdr(&w, nameOffs[lkClasses+2], ShtStrtab, uint64(0), uint64(0), shstrOff, uint64(shstr.Data.Len()), uint32(0), uint32(0), uint64(1), uint64(0))
-	linkWriteHeader(&w, elfMachine, entryAt, shoff, shnum)
+	linkWriteHeader(&w, elfMachine, entryAt, shoff, shnum, linkPhdrCount(lay))
 	linkWritePhdrs(&w, lay, page)
 	let id = linkDigest(w.b)
 	for k in 0..20 {
 		w.b[int(lay.noteOff)+16+k] = id[k]
 	}
 	Linked{Image: w.b, Entry: entryAt, Syms: syms, Stats: st, BuildId: id}
+}
+
+// ELFImageIsWellFormed is whether img, a static ELF64 executable, is
+// well formed: ELF64 little-endian ET_EXEC with a 56-byte program header
+// table at offset 64 whose e_phnum headers all lie in the image, no
+// PT_INTERP, no segment both writable and executable, exactly one
+// PT_GNU_STACK with R and W, and no PT_NULL header (e_phnum counts the
+// headers written).
+func ELFImageIsWellFormed(img []byte) bool {
+	if img.Len() < 64 {
+		return false
+	}
+	let magic = ReadU32At(img, 0) catch {
+	case Short:
+		return false
+	}
+	if magic != uint32(0x464c457f) || img[4] != byte(2) || img[5] != byte(1) {
+		return false
+	}
+	let etype = ReadU16At(img, 16) catch {
+	case Short:
+		return false
+	}
+	let phoff = ReadU64At(img, 32) catch {
+	case Short:
+		return false
+	}
+	let phentsize = ReadU16At(img, 54) catch {
+	case Short:
+		return false
+	}
+	let phnum = ReadU16At(img, 56) catch {
+	case Short:
+		return false
+	}
+	if etype != uint16(2) || phoff != uint64(64) || phentsize != uint16(56) || phnum == uint16(0) {
+		return false
+	}
+	if uint64(img.Len()) < phoff+uint64(phnum)*uint64(phentsize) {
+		return false
+	}
+	let mut stacks = 0
+	let mut stackFlags = uint32(0)
+	for k in 0..int(phnum) {
+		let at = int(phoff) + k*int(phentsize)
+		let ptype = ReadU32At(img, at) catch {
+		case Short:
+			return false
+		}
+		let flags = ReadU32At(img, at+4) catch {
+		case Short:
+			return false
+		}
+		if ptype == uint32(0) || ptype == uint32(3) {
+			return false
+		}
+		if (flags & uint32(3)) == uint32(3) {
+			return false
+		}
+		if ptype == uint32(0x6474e551) {
+			stacks = stacks + 1
+			stackFlags = flags
+		}
+	}
+	stacks == 1 && (stackFlags&uint32(6)) == uint32(6)
+}
+
+func linkExecPutU16(bs mut []byte, at int, v uint16) {
+	(*bs)[at] = byte(v & uint16(0xff))
+	(*bs)[at+1] = byte((v >> uint16(8)) & uint16(0xff))
+}
+
+func linkExecPutU32(bs mut []byte, at int, v uint32) {
+	for i in 0..4 {
+		(*bs)[at+i] = byte((v >> uint32(8*i)) & uint32(0xff))
+	}
+}
+
+func linkExecFlippedPhdr(img []byte, k int, ptype uint32, flags uint32) []byte {
+	let mut out = img.Clone()
+	let at = 64 + k*56
+	linkExecPutU32(&out, at, ptype)
+	linkExecPutU32(&out, at+4, flags)
+	out
+}
+
+func linkExecFlippedPhnum(img []byte, n uint16) []byte {
+	let mut out = img.Clone()
+	linkExecPutU16(&out, 56, n)
+	out
+}
+
+func linkWellFormedImageObject(arm64 bool, rw bool, seed uint64) []byte fails UndefinedLabel | ObjError | Unencodable {
+	let mut data = []byte{}
+	if rw {
+		for k in 0..8 {
+			data = data.Append(byte((seed >> uint64(8*k)) & uint64(0xff)))
+		}
+	}
+	if arm64 {
+		let mut o = NewObject(ArchARM64)
+		let mut a = NewArm64Asm()
+		if rw {
+			let dOff = o.AppendDataBytes(data, uint32(8))
+			let dSym = o.AddSym(SymSpec{Name: "linkwell_data", Bind: BindGlobal, Kind: SymObject, Sec: SecData, Value: uint64(dOff), Size: uint64(8)})
+			let bOff = o.AllocBss(uint64(8), uint32(8))
+			let bSym = o.AddSym(SymSpec{Name: "linkwell_bss", Bind: BindGlobal, Kind: SymObject, Sec: SecBss, Value: bOff, Size: uint64(8)})
+			a.AddrSym(A64X2, dSym, uint64(0))
+			a.AddrSym(A64X3, bSym, uint64(0))
+		}
+		a.MoveImm(A64X0, seed&uint64(7))
+		a.Return()
+		let _ = try EmitFunc(&o, "main", BindGlobal, &a)
+		try WriteELF64(o)
+	} else {
+		let mut o = NewObject(ArchX86_64)
+		if rw {
+			let _ = o.AppendDataBytes(data, uint32(8))
+			let _ = o.AllocBss(uint64(8), uint32(8))
+		}
+		let mut a = NewAmd64Asm()
+		a.Prologue(uint32(0))
+		a.MovImm64(X64Rax, seed&uint64(7))
+		a.Epilogue(uint32(0))
+		let _ = try EmitAmd64Func(&o, "main", BindGlobal, &a)
+		try WriteELF64(o)
+	}
+}
+
+// ELFExecutableIsWellFormed: a seeded static link of an amd64 and an
+// arm64 object, each with data and bss and with neither, gives an image
+// ELFImageIsWellFormed accepts, with e_phnum counting the 2 headers of a
+// no-writable-memory image or the 3 of one with an RW segment, and
+// refuses a flipped image whose header is writable and executable, whose
+// header is a PT_INTERP, or whose e_phnum is raised by one.
+law ELFExecutableIsWellFormed(seed uint64) {
+	for arch in 0..2 {
+		for rw in 0..2 {
+			let raw = linkWellFormedImageObject(arch == 1, rw == 1, seed) catch {
+			case UndefinedLabel:
+				return false
+			case ObjError:
+				return false
+			case Unencodable:
+				return false
+			}
+			let l = LinkExecutable(LinkELF64, [][]byte{raw}, "main") catch {
+			case NotLinked:
+				return false
+			}
+			if !ELFImageIsWellFormed(l.Image) {
+				return false
+			}
+			let rawPhnum = ReadU16At(l.Image, 56) catch {
+			case Short:
+				return false
+			}
+			let nph = int(rawPhnum)
+			if nph != 2+rw {
+				return false
+			}
+			let wx = linkExecFlippedPhdr(l.Image, 0, uint32(1), uint32(7))
+			if ELFImageIsWellFormed(wx) {
+				return false
+			}
+			let interp = if nph < 3 {
+				linkExecFlippedPhnum(linkExecFlippedPhdr(l.Image, nph, uint32(3), uint32(4)), uint16(nph+1))
+			} else {
+				linkExecFlippedPhdr(l.Image, 1, uint32(3), uint32(4))
+			}
+			if ELFImageIsWellFormed(interp) {
+				return false
+			}
+			let raised = linkExecFlippedPhnum(l.Image, uint16(nph+1))
+			if ELFImageIsWellFormed(raised) {
+				return false
+			}
+		}
+	}
+	true
 }
 
 // LinkBuildId is the GNU build id of an image whose 20-byte id field

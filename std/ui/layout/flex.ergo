@@ -3,6 +3,7 @@
 // operations, so the two give the same boxes. The names of the steps
 // follow MyGo's, and CSS Flexbox's sections where MyGo cites them.
 
+import arena
 import math
 import option
 
@@ -498,6 +499,84 @@ func flexLayout(t mut Tree, i int, cw float32, ch float32, commit bool) (float32
 	(usedCross, usedMain)
 }
 
+law RowChildrenSitInPadding(top int, side int) {
+	let pt = float32((top%20+20)%20 + 4)
+	let pl = float32((side%20+20)%20 + 4)
+	let mut t = New()
+	let mut rootStyle = Default()
+	rootStyle.Direction = Row
+	rootStyle.Items = Start
+	rootStyle.Padding = [4]float32{pt, float32(0), float32(0), pl}
+	let root = Add(&t, rootStyle)
+	let mut childStyle = Default()
+	childStyle.Width = Px{Value: 12}
+	childStyle.Height = Px{Value: 8}
+	let child = Add(&t, childStyle)
+	with context { Measure: lawMeasure } {
+		Append(&t, root, child) catch {
+		case arena.Stale:
+			return false
+		}
+		Layout(&t, root, 200, 100) catch {
+		case arena.Stale:
+			return false
+		}
+	}
+	let b = BoxOf(&t, child) catch {
+	case arena.Stale:
+		return false
+	}
+	near(b.X, pl) && near(b.Y, pt)
+}
+
+law GapSitsBetweenChildren(gap int, a int, b int) {
+	let g = float32((gap%20+20)%20 + 1)
+	let ha = float32((a%20+20)%20 + 2)
+	let hb = float32((b%20+20)%20 + 2)
+	let mut t = New()
+	let mut rootStyle = Default()
+	rootStyle.Direction = Row
+	rootStyle.Items = Start
+	let root = Add(&t, rootStyle)
+	let mut columnStyle = Default()
+	columnStyle.Direction = Column
+	columnStyle.Width = Px{Value: 80}
+	columnStyle.Items = Start
+	columnStyle.Gap = g
+	let column = Add(&t, columnStyle)
+	let mut firstStyle = Default()
+	firstStyle.Width = Px{Value: 10}
+	firstStyle.Height = Px{Value: ha}
+	let first = Add(&t, firstStyle)
+	let mut secondStyle = Default()
+	secondStyle.Width = Px{Value: 10}
+	secondStyle.Height = Px{Value: hb}
+	let second = Add(&t, secondStyle)
+	with context { Measure: lawMeasure } {
+		Append(&t, root, column) catch {
+		case arena.Stale:
+			return false
+		}
+		Append(&t, column, first) catch {
+		case arena.Stale:
+			return false
+		}
+		Append(&t, column, second) catch {
+		case arena.Stale:
+			return false
+		}
+		Layout(&t, root, 200, 300) catch {
+		case arena.Stale:
+			return false
+		}
+	}
+	let c = BoxOf(&t, column) catch {
+	case arena.Stale:
+		return false
+	}
+	near(c.H, ha+hb+g)
+}
+
 // resolveFlexible grows or shrinks the items first..end of t.items to
 // fill space (CSS Flexbox 9.7): growing by their grow factors, shrinking
 // by their shrink factors times their inner base sizes, freezing those
@@ -556,6 +635,52 @@ func resolveFlexible(t mut Tree, first int, end int, space float32, growing bool
 			}
 		}
 	}
+}
+
+law GrowWeightsShareFreeSpace(growA int, growB int, width int) {
+	let ga = float32((growA%4+4)%4 + 1)
+	let gb = ga + float32((growB%4+4)%4+1)
+	let bw = float32((width%40+40)%40 + 10)
+	let ex = float32((width%60+60)%60 + 20)
+	let mut t = New()
+	let mut rootStyle = Default()
+	rootStyle.Direction = Row
+	rootStyle.Items = Start
+	let root = Add(&t, rootStyle)
+	let mut aStyle = Default()
+	aStyle.Width = Px{Value: bw}
+	aStyle.Height = Px{Value: 10}
+	aStyle.Grow = ga
+	let a = Add(&t, aStyle)
+	let mut bStyle = Default()
+	bStyle.Width = Px{Value: bw}
+	bStyle.Height = Px{Value: 10}
+	bStyle.Grow = gb
+	let b = Add(&t, bStyle)
+	with context { Measure: lawMeasure } {
+		Append(&t, root, a) catch {
+		case arena.Stale:
+			return false
+		}
+		Append(&t, root, b) catch {
+		case arena.Stale:
+			return false
+		}
+		Layout(&t, root, bw*2+ex, 100) catch {
+		case arena.Stale:
+			return false
+		}
+	}
+	let ab = BoxOf(&t, a) catch {
+	case arena.Stale:
+		return false
+	}
+	let bb = BoxOf(&t, b) catch {
+	case arena.Stale:
+		return false
+	}
+	let sum = ga + gb
+	near(ab.W, bw+ex*ga/sum) && near(bb.W, bw+ex*gb/sum)
 }
 
 // inner is an item's flex base size less its padding, which scales how

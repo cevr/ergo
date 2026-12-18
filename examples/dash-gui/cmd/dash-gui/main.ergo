@@ -120,7 +120,7 @@ law PaceOfNamesTheProvider(name string) {
 
 // pacing is the provider paceOf names: pace.NewAtEdges with PaceLimit, or
 // Go's own pace.
-func pacing(p paceChoice) pace.Pacing needs go.Foreign {
+func pacing(p paceChoice) pace.Pacing needs os.Ambient {
 	match p {
 	case AtEdges:
 		pace.NewAtEdges(PaceLimit)
@@ -132,7 +132,7 @@ let framesFlag = flag.Int("frames", 0, "frames the scene moves before its script
 let sceneSet = flag.Set{Name: "dash-gui scene", Usage: "", Flags: []flag.Flag{seedFlag, framesFlag}, Args: []flag.ArgSpec{}}
 
 // run is dash-gui on args.
-func run(args []string) fails os.Exit | queue.Closed | tasks.Closed needs io.Stdout | io.Stdin | go.Foreign {
+func run(args []string) fails os.Exit | queue.Closed | tasks.Closed needs io.Stdout | io.Stdin | os.Ambient {
 	if args.Len() == 0 {
 		return os.Exit{Code: 2, Message: Usage}
 	}
@@ -185,7 +185,7 @@ func run(args []string) fails os.Exit | queue.Closed | tasks.Closed needs io.Std
 	}
 }
 
-func main() fails os.Exit | queue.Closed | tasks.Closed needs os.Ambient | go.Foreign {
+func main() fails os.Exit | queue.Closed | tasks.Closed needs os.Ambient {
 	with context { io.Stdout: io.NewHost(), io.Stdin: io.NewStdin() } {
 		try run(os.NewHost().Args())
 	}

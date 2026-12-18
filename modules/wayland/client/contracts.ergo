@@ -95,7 +95,10 @@ type Transport {
 		case TransportFailed:
 			return false
 		}
-		net.CloseAll(p.FDs)
+		match p {
+		case Packet{FDs: fds}:
+			net.CloseAll(fds)
+		}
 		false
 	},
 }

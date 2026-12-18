@@ -21,25 +21,21 @@ type hostdurableOps {
 	rootWrite func(HostRoot, string, string, int, int) (int, int, string),
 }
 
+// hostdurableOnce builds the host primitives record once at package init so
+// path-level durable calls and DurableRoot allocate zero closures per call.
+let hostdurableOnce = hostdurableOps{
+	fileOp:    func(slot int, text string, perm int, how int) (int, int) { rawFileOp(slot, text, perm, how) },
+	write:     func(path string, text string, perm int, how int) int { rawWriteFile(path, text, perm, how) },
+	rootWrite: func(r HostRoot, path string, arg string, perm int, how int) (int, int, string) { rawRootWrite(r, path, arg, perm, how) },
+}
+
 // hostdurableRawOps is the host's primitives, made by a holder of the
 // Host (opsOf's shape in hostwrites.ergo).
-func hostdurableRawOps(_ Host) hostdurableOps {
-	hostdurableOps{
-		fileOp:    func(slot int, text string, perm int, how int) (int, int) { rawFileOp(slot, text, perm, how) },
-		write:     func(path string, text string, perm int, how int) int { rawWriteFile(path, text, perm, how) },
-		rootWrite: func(r HostRoot, path string, arg string, perm int, how int) (int, int, string) { rawRootWrite(r, path, arg, perm, how) },
-	}
-}
+func hostdurableRawOps(_ Host) hostdurableOps { hostdurableOnce }
 
 // hostdurableRootOps is the same primitives, made by a holder of the
 // HostRoot a HostRootDurable wraps.
-func hostdurableRootOps(_ HostRoot) hostdurableOps {
-	hostdurableOps{
-		fileOp:    func(slot int, text string, perm int, how int) (int, int) { rawFileOp(slot, text, perm, how) },
-		write:     func(path string, text string, perm int, how int) int { rawWriteFile(path, text, perm, how) },
-		rootWrite: func(r HostRoot, path string, arg string, perm int, how int) (int, int, string) { rawRootWrite(r, path, arg, perm, how) },
-	}
-}
+func hostdurableRootOps(_ HostRoot) hostdurableOps { hostdurableOnce }
 
 // hostdurableFileFails is File's answer to errno e: Denied for EPERM and
 // EACCES, Failed with the host's text for any other errno. A File has no

@@ -181,13 +181,13 @@ func emit(s mut scanner, kind uint8, start int, end int) {
 	push(s, kind, start, end)
 	s.semi = semiAt(int(kind))
 	if s.ctx || kind == Import || kind == Extern {
-		moveContext(s, kind)
+		moveContext(s, kind, start, end)
 	}
 }
 
 // moveContext moves the word contexts of import and extern on past a token
-// of kind.
-func moveContext(s mut scanner, kind uint8) {
+// of kind; the word `c` after extern opens the C target's path word.
+func moveContext(s mut scanner, kind uint8, start int, end int) {
 	if kind == Import {
 		s.paths = 2
 		s.pathGo = true
@@ -202,6 +202,10 @@ func moveContext(s mut scanner, kind uint8) {
 		s.ctx = true
 	} else if s.ctx {
 		if kind == Go && s.externs {
+			s.paths = 1
+			s.pathGo = false
+			s.externs = false
+		} else if kind == Ident && s.externs && end-start == 1 && s.src[start] == 'c' {
 			s.paths = 1
 			s.pathGo = false
 			s.externs = false

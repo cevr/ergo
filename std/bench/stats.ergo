@@ -666,6 +666,26 @@ func threshold(pairs []Pair, log bool, c Claim) float64 {
 	f * if b >= h { b } else { h }
 }
 
+// ThresholdScalesWithTheUnit: on the difference scale, doubling every
+// side doubles the bound or margin, so a claim does not depend on the
+// unit whatever the pairs hold.
+law ThresholdScalesWithTheUnit() {
+	assert gen.Report(gen.Check(gen.Defaults(), func() bool fails gen.Rejected needs gen.Draws {
+		let n = gen.Named("n", func(v int) string { "\(v)" }, func() int needs gen.Draws { gen.IntIn(0, lawPairs()) })
+		let pairs = gen.Named("pairs", showPairs, func() []Pair needs gen.Draws { drawnSeries(n, Counted) })
+		let f = gen.Named("bound", func(v float64) string { "\(v)" }, func() float64 needs gen.Draws {
+			gen.OneOf([]float64{0.02, 0.5, 1.0})
+		})
+		let claim = gen.OneOf([]Claim{Change{Bound: f}, NoWorseThan{Margin: f}})
+		let mut doubled = []Pair{}
+		for p in pairs {
+			doubled = doubled.Append(Pair{Base: 2.0 * p.Base, Head: 2.0 * p.Head})
+		}
+		threshold(doubled, false, claim) == 2.0*threshold(pairs, false, claim)
+	})) == ""
+	true
+}
+
 // differences are the per-pair differences: ln(head) - ln(base) on the
 // log scale (a subtraction, so swapping the sides negates each exactly),
 // else head - base.
@@ -1028,6 +1048,22 @@ law HodgesLehmannMatchesReference() {
 		})
 		let want = hodgesLehmann(d, level, refNull(ranksTo(d.Len())))
 		HodgesLehmann(d, level) == want && hodgesLehmann(d, level, untiedNull(d.Len())) == want
+	})) == ""
+	true
+}
+
+// HodgesLehmannCenterIsMedian: the estimate's center is the median of
+// the Walsh averages (d[i] + d[j]) / 2 for i <= j.
+law HodgesLehmannCenterIsMedian() {
+	assert gen.Report(gen.Check(gen.Defaults(), func() bool fails gen.Rejected needs gen.Draws {
+		let d = gen.Named("d", showFloats, func() []float64 needs gen.Draws { drawnDifferences(12, gen.Bool()) })
+		let mut walsh = []float64{}
+		for i in 0..d.Len() {
+			for j in i..d.Len() {
+				walsh = walsh.Append((d[i] + d[j]) / 2.0)
+			}
+		}
+		HodgesLehmann(d, 0.95).Center == Median(walsh)
 	})) == ""
 	true
 }

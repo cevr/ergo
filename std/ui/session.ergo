@@ -212,6 +212,76 @@ func endsQuiet(session mut Session[int, int, machines.Decision[int, int], Boom],
 	}
 }
 
+// EndedOfAnOldRunIsIgnored: the Ended of the actor a reload replaced
+// changes nothing, even while the fresh actor has itself ended by its work
+// and no Ended of its run was stepped yet: the fresh actor's crash is taken
+// from its own run's end, never from the old actor's.
+law EndedOfAnOldRunIsIgnored() {
+	let m = time.NewManual(0)
+	with context { time.Scheduler: m } {
+		let gate = queue.New[int](1)
+		let posted = queue.New[Event[int]](64)
+		let reports = sync.NewRef(0)
+		let mach = actor.LiveMachine[int, int, int, Boom]{Initial: 0, Step: workCrashStep, After: replyTimer, Work: workCrashWork(gate), Exit: replyExit}
+		let crashes = Crashes[int, int, Boom]{View: keyCrashView, Report: func(c Crash[int, int, Boom]) {
+			reports.Update(func(k int) int { k + 1 })
+		}}
+		let (s, _) = StartLiveApp(mach, 1, keyView, crashes, func(ev Event[int]) {
+			posted.Push(ev) catch {
+			case queue.Closed:
+			}
+		})
+		let mut session = s
+		// Crash the first actor by a signal, then reload to a fresh one.
+		let a = Step(&session, key("1")) catch {
+		case actor.Stopped:
+			return false
+		}
+		if !writesText(a, "crashed") || reports.Get() != 1 {
+			return false
+		}
+		let b = Step(&session, key("r")) catch {
+		case actor.Stopped:
+			return false
+		}
+		if !writesText(b, "at 0") {
+			return false
+		}
+		// The fresh actor commits -1; its work defects, so it has ended
+		// with no Ended of its run stepped yet.
+		let c = Step(&session, key("5")) catch {
+		case actor.Stopped:
+			return false
+		}
+		if !writesText(c, "at -1") {
+			return false
+		}
+		gate.Push(0) catch {
+		case queue.Closed:
+			return false
+		}
+		let live = session.actor
+		let _ = actor.WaitFor(live, func(st int) bool { false }) catch {
+		case actor.Stopped:
+			0
+		}
+		// The replaced actor's Ended changes nothing.
+		let old = Step(&session, Ended{Run: 0}) catch {
+		case actor.Stopped:
+			return false
+		}
+		if old.Len() != 0 || reports.Get() != 1 || crashing(&session) {
+			return false
+		}
+		// The fresh actor's own Ended shows its crash view.
+		let own = Step(&session, Ended{Run: 1}) catch {
+		case actor.Stopped:
+			return false
+		}
+		writesText(own, "crashed") && reports.Get() == 2
+	}
+}
+
 // Start renders the first pass of view over a's state and starts its
 // fetches; post gets each fetch's result as an Arrived event, on the
 // fetch's task, and a Committed when the actor commits a state by its own

@@ -1776,7 +1776,7 @@ extern go github.com/cevr/ergo/runtime/v1.FSReadFile func hostRead(path string) 
 type Disk { H fs.Host }
 
 func Read(d Disk) string {
-	let t = fs.ReadFile(d.H, "/nonexistent/loop-probe-x") catch {
+	let t = d.H.ReadFile("/nonexistent/loop-probe-x") catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return "fail"
 	}

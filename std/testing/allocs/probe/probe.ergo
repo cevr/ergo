@@ -1,0 +1,10 @@
+import github.com/cevr/ergo/std/testing/allocs
+
+type Mine {} implements allocs.Allocs
+
+func PerRun(_ Mine, _ int, _ func()) int { 0 }
+
+test AllocsIsOpenForAProgramProvider {
+	let a allocs.Allocs = Mine
+	assert a.PerRun(1, func() {}) == 0
+}

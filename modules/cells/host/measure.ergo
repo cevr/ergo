@@ -29,9 +29,59 @@ func paragraphs(text string) [][]string {
 
 func fmax(a float32, b float32) float32 { if a > b { a } else { b } }
 
+// measureSingleLine is (cells, true) when s is a single non-empty line of
+// printable ASCII with single spaces between words (no leading, trailing
+// or double spaces, and no line breaks or tabs).
+func measureSingleLine(s string) (int, bool) {
+	if s.Len() == 0 {
+		return (0, false)
+	}
+	let mut prevSpace = true
+	for i in 0..s.Len() {
+		let b = s[i]
+		if b < 0x20 || b >= 0x7f {
+			return (0, false)
+		}
+		if b == 0x20 {
+			if prevSpace {
+				return (0, false)
+			}
+			prevSpace = true
+		} else {
+			prevSpace = false
+		}
+	}
+	if prevSpace {
+		return (0, false)
+	}
+	(s.Len(), true)
+}
+
 // Widths is the widest paragraph's runs one space apart, and the widest
 // run, in points.
 func Widths(_ Cells, text string, size float32) layout.Intrinsic {
+	if text.Len() == 0 {
+		return layout.Intrinsic{Max: 0, Min: 0}
+	}
+	let (cells, single) = measureSingleLine(text)
+	if single {
+		let mut least = 0
+		let mut cur = 0
+		for i in 0..text.Len() {
+			if text[i] == 0x20 {
+				if cur > least {
+					least = cur
+				}
+				cur = 0
+			} else {
+				cur = cur + 1
+			}
+		}
+		if cur > least {
+			least = cur
+		}
+		return layout.Intrinsic{Max: float32(cells) * CellW, Min: float32(least) * CellW}
+	}
 	let mut most = float32(0)
 	let mut least = float32(0)
 	for words in paragraphs(text) {
@@ -51,6 +101,13 @@ func measureTextOf(s string) int { text.Cells(s) }
 
 // Height is the rows of text broken into lines no wider than width.
 func Height(_ Cells, text string, size float32, width float32) float32 {
+	if text.Len() == 0 {
+		return 0
+	}
+	let (cells, single) = measureSingleLine(text)
+	if single && float32(cells)*CellW <= width {
+		return CellH
+	}
 	let n = Lines(text, width).Len()
 	float32(n) * CellH
 }

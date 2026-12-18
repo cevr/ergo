@@ -1,3 +1,4 @@
+import exec
 import fs
 import fstest
 import hex
@@ -286,4 +287,88 @@ func Head(w TempWorkspaces, path string) string fails WorkspaceFailed {
 	with context { fs.Files: w.host } {
 		try TreeHead(path)
 	}
+}
+
+// GitWorkTree is the workspace of a brief whose "workspace" is "git": its repository, an existing git work tree (a lane the root made), in which the unit works and commits in place; nothing is copied, git keeps what changed, and a head is git's commit (with a digest of what is not committed yet).
+type GitWorkTree {
+	run  exec.Runner,
+	path string,
+} implements Workspace
+
+// GitWorkTreeAt is the existing git work tree at path, worked in by run's programs.
+func GitWorkTreeAt(run exec.Runner, path string) GitWorkTree { GitWorkTree{run: run, path: strings.TrimSuffix(path, "/")} }
+
+// NotAWorkTree is the refusal of a "git" workspace whose path is not the top of a git work tree.
+func NotAWorkTree(path string, why string) WorkspaceFailed { WorkspaceFailed{Reason: "\(path) is not a git work tree: \(why)"} }
+
+func gitOut(run exec.Runner, dir string, args []string) (int, string) {
+	let r = run.Run(exec.New("git", slices.Concat([]string{"-C", dir}, args))) catch {
+	case exec.NotFound | exec.Denied | exec.Failed:
+		return (127, "git cannot run in \(dir)")
+	}
+	(r.Status, if r.Status == 0 { r.Stdout } else { r.Stderr })
+}
+
+func Origin(w GitWorkTree) string { w.path }
+
+// Make is the work tree itself, once git says it is the top of one; it keeps the run's .atlas folder (spilled results, a failed check's output) out of git's view in the tree's own info/exclude, so a unit's files are only what it changed.
+func Make(w GitWorkTree, unit string) string fails WorkspaceFailed {
+	if !ValidUnit(unit) {
+		return WorkspaceFailed{Reason: "unit \(unit) is not a workspace name"}
+	}
+	let (status, top) = gitOut(w.run, w.path, []string{"rev-parse", "--show-toplevel"})
+	if status != 0 {
+		return NotAWorkTree(w.path, strings.TrimSpace(top))
+	}
+	if strings.TrimSpace(top) != w.path {
+		return NotAWorkTree(w.path, "its top is \(strings.TrimSpace(top))")
+	}
+	let keep = w.run.Run(exec.New("sh", []string{"-c", KeepAtlasOutOfGit(), "keep", w.path})) catch {
+	case exec.NotFound | exec.Denied | exec.Failed:
+		return WorkspaceFailed{Reason: "cannot keep .atlas out of git in \(w.path)"}
+	}
+	if keep.Status != 0 {
+		return WorkspaceFailed{Reason: "cannot keep .atlas out of git in \(w.path): \(strings.TrimSpace(keep.Stderr))"}
+	}
+	w.path
+}
+
+func Find(w GitWorkTree, unit string) option.Option[string] {
+	let (status, _) = gitOut(w.run, w.path, []string{"rev-parse", "--show-toplevel"})
+	if ValidUnit(unit) && status == 0 { option.Some[string]{Value: w.path} } else { option.None }
+}
+
+// Head is the work tree's commit, and when anything is not committed (an edit, a file git does not track yet) a "+" and the digest of git's status and diff.
+func Head(w GitWorkTree, path string) string fails WorkspaceFailed {
+	let (s1, at) = gitOut(w.run, path, []string{"rev-parse", "HEAD"})
+	if s1 != 0 {
+		return NotAWorkTree(path, strings.TrimSpace(at))
+	}
+	let (s2, status) = gitOut(w.run, path, []string{"status", "--porcelain"})
+	let (s3, diff) = gitOut(w.run, path, []string{"diff", "HEAD"})
+	if s2 != 0 || s3 != 0 {
+		return WorkspaceFailed{Reason: "git status cannot read \(path)"}
+	}
+	let commit = strings.TrimSpace(at)
+	if strings.TrimSpace(status) == "" { commit } else { commit + "+" + Digest(status+diff) }
+}
+
+// KeepAtlasOutOfGit is the shell program that adds /.atlas/ to the info/exclude of the git work tree its first argument names, once.
+func KeepAtlasOutOfGit() string {
+	"cd \"$1\" && f=$(git rev-parse --git-path info/exclude) && mkdir -p \"$(dirname \"$f\")\" && { grep -qx '/.atlas/' \"$f\" 2>/dev/null || printf '/.atlas/\\n' >> \"$f\"; }"
+}
+
+// CommitOf is the git commit a head names (a GitWorkTree's head, before its "+"), or "" for a head that names none (a copy's tree digest).
+func CommitOf(head string) string {
+	let c = if strings.Contains(head, "+") { head.Slice(0, strings.Index(head, "+")) } else { head }
+	if c.Len() != 40 {
+		return ""
+	}
+	for i in 0..c.Len() {
+		let ch = c.Slice(i, i+1)
+		if !((ch >= "0" && ch <= "9") || (ch >= "a" && ch <= "f")) {
+			return ""
+		}
+	}
+	c
 }

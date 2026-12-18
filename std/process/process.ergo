@@ -98,28 +98,31 @@ let counted = context needs os.TestAmbient {
 // negative limit sets no deadline either (Limits.Time).
 test UntimedRunOwnsNoAlarm {
 	with counted {
-		let m = time.NewManual(0)
-		let zero = testing.Allocs.PerRun(100, func() {
-			with context { time.Scheduler: m } {
-				let _ = Run(Limits{..Unlimited, Time: 0ns}, func() int { 3 }) catch {
-				case OverTime, OverSteps, Crashed:
-					0
+		let t = task.Go() {
+			let m = time.NewManual(0)
+			let zero = testing.Allocs.PerRun(100, func() {
+				with context { time.Scheduler: m } {
+					let _ = Run(Limits{..Unlimited, Time: 0ns}, func() int { 3 }) catch {
+					case OverTime, OverSteps, Crashed:
+						0
+					}
 				}
-			}
-		})
-		let negative = testing.Allocs.PerRun(100, func() {
-			with context { time.Scheduler: m } {
-				let _ = Run(Limits{..Unlimited, Time: -1ns}, func() int { 3 }) catch {
-				case OverTime, OverSteps, Crashed:
-					0
+			})
+			let negative = testing.Allocs.PerRun(100, func() {
+				with context { time.Scheduler: m } {
+					let _ = Run(Limits{..Unlimited, Time: -1ns}, func() int { 3 }) catch {
+					case OverTime, OverSteps, Crashed:
+						0
+					}
 				}
-			}
-		})
-		let child = testing.Allocs.PerRun(100, func() {
-			let c = task.Go() { 3 }
-			let _ = task.ExitOf(c)
-		})
-		assert zero <= child && negative <= child
+			})
+			let child = testing.Allocs.PerRun(100, func() {
+				let c = task.Go() { 3 }
+				let _ = task.ExitOf(c)
+			})
+			zero <= child && negative <= child
+		}
+		assert t.Wait()
 	}
 }
 

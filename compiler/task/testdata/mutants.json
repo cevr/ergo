@@ -48,6 +48,42 @@
       "killers": [
         "compiler/task:law:AffectedPropagatesAlongWriteToReadEdges"
       ]
+    },
+    {
+      "name": "verdict-affected-prefix-without-boundary",
+      "origin": "wf10 GATE-TASK-SKIPS-WHAT-A-DIFF-CANNOT-REACH",
+      "file": "compiler/task/verdict.ergo",
+      "decl": "verdictUnder",
+      "from": "\tc == dir || strings.HasPrefix(c, dir+\"/\")\n",
+      "to": "\tc == dir || strings.HasPrefix(c, dir)\n",
+      "rule": "A folder read holds only the paths below it: matching by string prefix without the '/' boundary lets read 'a' select a step for a change to 'ab/x'.",
+      "killers": [
+        "compiler/task:law:TaskAffectedRunsExactlyTheStepsADiffReaches"
+      ]
+    },
+    {
+      "name": "verdict-affected-skips-no-reads",
+      "origin": "wf10 GATE-TASK-SKIPS-WHAT-A-DIFF-CANNOT-REACH",
+      "file": "compiler/task/verdict.ergo",
+      "decl": "VerdictAffected",
+      "from": "\t\tif s.Paths.Len() == 0 {\n",
+      "to": "\t\tif false && s.Paths.Len() == 0 {\n",
+      "rule": "A step with no declared reads always runs under --affected: nothing says a diff cannot reach it, so skipping it passes a step that never ran.",
+      "killers": [
+        "compiler/task:law:TaskAffectedRunsExactlyTheStepsADiffReaches"
+      ]
+    },
+    {
+      "name": "verdict-affected-drops-dependents",
+      "origin": "wf10 GATE-TASK-SKIPS-WHAT-A-DIFF-CANNOT-REACH",
+      "file": "compiler/task/verdict.ergo",
+      "decl": "VerdictAffected",
+      "from": "\t\t\t\t\tif dep >= 0 && dep < n && out[dep].Run {\n",
+      "to": "\t\t\t\t\tif false && dep >= 0 && dep < n && out[dep].Run {\n",
+      "rule": "A step that runs after a selected step runs too: dropping the dependents' closure skips a step whose prerequisite's output moved.",
+      "killers": [
+        "compiler/task:law:TaskAffectedRunsExactlyTheStepsADiffReaches"
+      ]
     }
   ]
 }

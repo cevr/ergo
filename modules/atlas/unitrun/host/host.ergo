@@ -26,11 +26,14 @@ func NowOf(h Host) int64 {
 	}
 }
 
-// WorkspacesFor is the Workspace a brief asks for: lanes of its repository made by lanework (from its base), or copies in a work folder beside the brief.
+// WorkspacesFor is the Workspace a brief asks for: lanes of its repository made by lanework (from its base), its repository itself when it is an existing git work tree the unit works in (git), or copies in a work folder beside the brief.
 func WorkspacesFor(o OnHost, b unitrun.Brief, briefPath string) unitrun.Workspace {
 	let origin = unitrun.Beside(briefPath, b.Repo)
 	if b.Workspace == "lanework" {
 		return lanework.OverIn(o.Run, o.Files, o.Lanework, origin, b.Base, o.Lanes)
+	}
+	if b.Workspace == "git" {
+		return unitrun.GitWorkTreeAt(o.Run, origin)
 	}
 	unitrun.TempWorkspacesIn(o.Files, origin, unitrun.Beside(briefPath, "work"))
 }

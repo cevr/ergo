@@ -86,6 +86,16 @@ func Wire(t OptionType) string {
 	}
 }
 
+// ParseOptionTypeReadsWire: ParseOptionType reads back the name Wire
+// writes, matching the pair's derived OptionTypeRoundTrips law.
+law ParseOptionTypeReadsWire(t OptionType) {
+	let back = ParseOptionType(t.Wire()) catch {
+	case UnknownKind:
+		return false
+	}
+	back == t
+}
+
 // OptionSpec declares one rule option. Enum restricts a string or a
 // string list. A required option has no default.
 type OptionSpec { Name string, Type OptionType, Description string, Required bool, Enum []string, Default option.Option[json.Value] }

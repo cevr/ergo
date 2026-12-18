@@ -1559,6 +1559,9 @@ func compileCallExprBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 	let tr = p.Tree
 	let ce = syntax.CallExprOf(tr, id)
 	let mut fun = unparenNode(tr, ce.Fun)
+	if wireCompileCall(prog, ctx, fb, id, fun) {
+		return
+	}
 	let mut targs = LookupInstTypeArgs(*ctx, fb.File, id)
 	if syntax.KindOf(tr, fun) == syntax.KIndexExpr {
 		let ie = syntax.IndexExprOf(tr, fun)
@@ -1574,6 +1577,14 @@ func compileCallExprBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 			}
 			fun = xNode
 		}
+	}
+	if targs.Len() == 0 {
+		// The checker records a call's inferred type arguments at the
+		// callee's name (its selector's name for an import's function),
+		// as a written instantiation is: encode inside json.Encode(c, v)
+		// takes its type from T, which only the Codec[T] argument names.
+		let named = if syntax.KindOf(tr, fun) == syntax.KSelectorExpr { syntax.SelectorExprOf(tr, fun).Sel } else { fun }
+		targs = LookupInstTypeArgs(*ctx, fb.File, named)
 	}
 	let targRun = AddTypeArgRun(prog, targs)
 	let argN = syntax.Len(ce.Args)

@@ -1,0 +1,201 @@
+{
+  "about": "Mutants of std pace, each killed by a law beside the code it changes, or recorded as a go-tree gap.",
+  "mutants": [
+    {
+      "name": "pace-every-drops-hold",
+      "origin": "wf10 PROV-COMPOSE",
+      "file": "std/pace/compose.ergo",
+      "from": "func Hold[P Pacing](e Every[P]) { e.inner.Hold() }",
+      "to": "func Hold[P Pacing](e Every[P]) {}",
+      "rule": "stdlib.md Pacing 10: Every passes every hold on (EveryOneIsParent).",
+      "killers": [
+        "std/pace:law:EveryOneIsParent"
+      ]
+    },
+    {
+      "name": "pace-every-passes-first",
+      "origin": "wf10 PROV-COMPOSE",
+      "file": "std/pace/compose.ergo",
+      "from": "\tif e.seen.Add(1)%e.n == 0 {\n",
+      "to": "\tif e.seen.Add(1)%e.n == 1 {\n",
+      "rule": "stdlib.md Pacing 10: Every passes the nth edge, so Every of 1 is its parent (EveryOneIsParent, EveryPassesOneInN, EveryNests).",
+      "killers": [
+        "std/pace:law:EveryOneIsParent"
+      ]
+    },
+    {
+      "name": "pace-quiet-drops-release",
+      "origin": "wf10 PROV-COMPOSE",
+      "file": "std/pace/compose.ergo",
+      "from": "func Release[P Pacing](q Quiet[P]) { q.inner.Release() }",
+      "to": "func Release[P Pacing](q Quiet[P]) {}",
+      "rule": "stdlib.md Pacing 10: Quiet passes every release on (QuietForwardsHolds).",
+      "killers": [
+        "std/pace:law:QuietForwardsHolds"
+      ]
+    },
+    {
+      "name": "pace-quiet-passes-edges",
+      "origin": "wf10 PROV-COMPOSE",
+      "file": "std/pace/compose.ergo",
+      "from": "func Edge[P Pacing](_ Quiet[P]) {}",
+      "to": "func Edge[P Pacing](q Quiet[P]) { q.inner.Edge() }",
+      "rule": "stdlib.md Pacing 10: Quiet passes no edge (QuietForwardsHolds).",
+      "killers": [
+        "std/pace:law:QuietForwardsHolds"
+      ]
+    },
+    {
+      "name": "pace-atedges-edge-ignores-holds",
+      "origin": "wf10 RT-SPIKE PACE2",
+      "file": "std/pace/pace.ergo",
+      "from": "\t\tif p.holds.Owe() {",
+      "to": "\t\tif false {",
+      "rule": "stdlib.md Pacing 5: under AtEdges no edge inside a hold collects.",
+      "killers": [
+        "std/pace:law:AtEdgesDefersToTheLastRelease"
+      ]
+    },
+    {
+      "name": "pace-atedges-hold-opens-nothing",
+      "origin": "wf10 RT-SPIKE PACE2",
+      "file": "std/pace/pace.ergo",
+      "from": "func Hold(p AtEdges) { p.holds.Open() }",
+      "to": "func Hold(p AtEdges) {}",
+      "rule": "stdlib.md Pacing 5: AtEdges's Hold opens a hold.",
+      "killers": [
+        "std/pace:law:AtEdgesDefersToTheLastRelease"
+      ]
+    },
+    {
+      "name": "pace-atedges-leaves-the-percent-on",
+      "origin": "wf10 RT-SPIKE PACE1",
+      "file": "runtime/v1/allocs.go",
+      "from": "\tdebug.SetGCPercent(-1)\n",
+      "to": "",
+      "rule": "stdlib.md Pacing 2: under AtEdges Go's pacer starts no cycle; only edges and the memory limit do.",
+      "killers": [],
+      "gap": "go-tree: cmd/ergo:TestDashGuiAgreesWithControl; goes with the Go. The mutant (runtime/v1/allocs.go PaceAtEdgesStart, line 72) removes debug.SetGCPercent(-1); only the Go route calls this setup (the native row atedgesSetupNothing is a no-op), so no Ergo program on the native route can observe Go's collector percent, and the row was killed only by the Go test cmd/ergo:TestDashGuiAgreesWithControl."
+    },
+    {
+      "name": "pace-atedges-never-collects",
+      "origin": "wf10 RT-SPIKE PACE1",
+      "file": "std/pace/pace.ergo",
+      "from": "\tp.heap.GiveBack()\n",
+      "to": "",
+      "rule": "stdlib.md Pacing on the native runtime 3, 8: AtEdges gives back at an edge once the reading has grown by a quarter of the limit (AtEdgesGivesBackWhenDue).",
+      "killers": [
+        "std/pace:law:AtEdgesGivesBackWhenDue"
+      ]
+    },
+    {
+      "name": "pace-atedges-release-drops-the-debt",
+      "origin": "wf10 RT-SPIKE PACE2",
+      "file": "std/pace/pace.ergo",
+      "from": "\tif p.holds.Close() {",
+      "to": "\tif p.holds.Close() && false {",
+      "rule": "stdlib.md Pacing 5: under AtEdges the last release runs the owed collection.",
+      "killers": [
+        "std/pace:law:AtEdgesDefersToTheLastRelease"
+      ]
+    },
+    {
+      "name": "pace-atedges-sets-no-limit",
+      "origin": "wf10 RT-SPIKE GC-EDGE",
+      "file": "runtime/v1/allocs.go",
+      "from": "\tdebug.SetMemoryLimit(limit)\n",
+      "to": "",
+      "rule": "stdlib.md Pacing 9: under AtEdges the memory bound holds inside a unit of work and a held stretch: Go's memory limit collects before the heap passes it.",
+      "killers": [],
+      "gap": "go-tree: cmd/ergo:TestDashGuiAgreesWithControl; goes with the Go. The mutant (runtime/v1/allocs.go PaceAtEdgesStart, line 73) removes debug.SetMemoryLimit(limit); only the Go route calls this setup (the native row atedgesSetupNothing is a no-op), so no Ergo program on the native route can observe Go's memory limit, the law AtEdgesGivesBackWhenDue runs over a model Heap that cannot see Go's collector, and the covering test cmd/ergo:TestDashGuiAgreesWithControl survives it (judged fresh at 592ed77724)."
+    },
+    {
+      "name": "pace-counting-counts-nothing",
+      "origin": "wf10 RT-SPIKE PACE1",
+      "file": "std/pace/pace.ergo",
+      "from": "\tlet _ = c.edges.Add(1)\n",
+      "to": "",
+      "rule": "stdlib.md Pacing 2: Counting counts each edge (CountingCountsEachEdge).",
+      "killers": [
+        "std/pace:law:CountingCountsEachEdge"
+      ]
+    },
+    {
+      "name": "pace-counting-hold-opens-nothing",
+      "origin": "wf10 RT-SPIKE PACE2",
+      "file": "std/pace/pace.ergo",
+      "from": "func Hold(c Counting) { c.holds.Open() }",
+      "to": "func Hold(c Counting) {}",
+      "rule": "stdlib.md Pacing 5: Counting counts held edges and deferred collections (HeldDefersToTheLastRelease).",
+      "killers": [
+        "std/pace:law:HeldDefersToTheLastRelease"
+      ]
+    },
+    {
+      "name": "pace-held-never-releases",
+      "origin": "wf10 RT-SPIKE PACE2",
+      "file": "std/pace/pace.ergo",
+      "from": "\tscope.OnExit() { Pacing.Release() }\n",
+      "to": "\tscope.OnExit() {}\n",
+      "rule": "stdlib.md Pacing 5: Held releases however its block ends (HeldDefersToTheLastRelease).",
+      "killers": [
+        "std/pace:law:HeldDefersToTheLastRelease"
+      ]
+    },
+    {
+      "name": "pace-held-releases-at-once",
+      "origin": "wf10 RT-SPIKE PACE2",
+      "file": "std/pace/pace.ergo",
+      "from": "\tscope.OnExit() { Pacing.Release() }\n",
+      "to": "\tPacing.Release()\n\tscope.OnExit() {}\n",
+      "rule": "stdlib.md Pacing 5: Held holds for the whole block (HeldDefersToTheLastRelease).",
+      "killers": [
+        "std/pace:law:HeldDefersToTheLastRelease"
+      ]
+    },
+    {
+      "name": "pace-holds-close-every-level",
+      "origin": "wf10 RT-SPIKE PACE2",
+      "file": "std/pace/pace.ergo",
+      "from": "if h.depth.Add(-1) > 0 {",
+      "to": "if h.depth.Add(-1) > 99 {",
+      "rule": "stdlib.md Pacing 5: only the release that closes the last open hold runs the owed collection (HoldsOweTheLastClose).",
+      "killers": [
+        "std/pace:law:HoldsOweTheLastClose"
+      ]
+    },
+    {
+      "name": "pace-holds-close-forgets-the-debt",
+      "origin": "wf10 RT-SPIKE PACE2",
+      "file": "std/pace/pace.ergo",
+      "from": "\th.owed.Swap(false)\n}",
+      "to": "\tlet _ = h.owed.Swap(false)\n\tfalse\n}",
+      "rule": "stdlib.md Pacing 5: the last release runs the collection an edge inside owed (HoldsOweTheLastClose).",
+      "killers": [
+        "std/pace:law:HoldsOweTheLastClose"
+      ]
+    },
+    {
+      "name": "pace-nextread-uses-all-the-room",
+      "origin": "wf10 RT-SPIKE PACE1",
+      "file": "std/pace/pace.ergo",
+      "from": "spanOf(room / rateOf(grown, edges) / 2)",
+      "to": "spanOf(room / rateOf(grown, edges))",
+      "rule": "stdlib.md Pacing 3: the next heap read comes before half the room left fills at the rate seen (NextReadLeavesRoom).",
+      "killers": [
+        "std/pace:law:NextReadLeavesRoom"
+      ]
+    },
+    {
+      "name": "pace-owe-never-owes",
+      "origin": "wf10 RT-SPIKE PACE2",
+      "file": "std/pace/pace.ergo",
+      "from": "\tif h.depth.Load() <= 0 {\n\t\treturn false",
+      "to": "\tif true {\n\t\treturn false",
+      "rule": "stdlib.md Pacing 5: inside a hold no edge collects (HoldsOweTheLastClose).",
+      "killers": [
+        "std/pace:law:HoldsOweTheLastClose"
+      ]
+    }
+  ]
+}

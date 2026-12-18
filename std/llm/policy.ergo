@@ -281,3 +281,70 @@ func StreamEach(m Metered, r Request, put func(d Delta)) Turn fails RateLimited 
 func add(a Usage, b Usage) Usage {
 	Usage{Input: a.Input + b.Input, Output: a.Output + b.Output, CacheRead: a.CacheRead + b.CacheRead, CacheWrite: a.CacheWrite + b.CacheWrite}
 }
+
+type policyMeterStub {
+	usage    sync.Ref[Usage],
+	failCall bool,
+} implements Model
+
+func Generate(s policyMeterStub, _ Request) Turn fails RateLimited | Overloaded | Unauthorized | Refused | Truncated | Transport | InvalidRequest | InvalidResponse | UnsupportedSchema {
+	if s.failCall {
+		return Overloaded
+	}
+	Turn{Text: "ok", Calls: []Call{}, Stop: Ended, Usage: s.usage.Get()}
+}
+
+func Stream(s policyMeterStub, r Request, put func(d Delta) fails SinkFailed) Turn fails RateLimited | Overloaded | Unauthorized | Refused | Truncated | Transport | InvalidRequest | InvalidResponse | UnsupportedSchema | SinkFailed {
+	let t = try s.Generate(r)
+	try put(Text{Text: t.Text})
+	t
+}
+
+func StreamEach(s policyMeterStub, r Request, put func(d Delta)) Turn fails RateLimited | Overloaded | Unauthorized | Refused | Truncated | Transport | InvalidRequest | InvalidResponse | UnsupportedSchema {
+	let t = try s.Generate(r)
+	put(Text{Text: t.Text})
+	t
+}
+
+// MeteredCountsStreamUsage: Metered sums the usage of every turn Stream,
+// StreamEach, and Generate give, and adds nothing on failure.
+law MeteredCountsStreamUsage(us []Usage, failLast bool) {
+	let zero = Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}
+	let cur = sync.NewRef(zero)
+	let m = NewMetered(policyMeterStub{usage: cur, failCall: false})
+	let r = Request{System: "", Messages: []Message{User{Text: "q"}}, Tools: []ToolSpec{}, Choice: Auto, Format: Prose, MaxTokens: 0}
+	let mut want = zero
+	for i, u in us {
+		cur.Set(u)
+		let t = match i % 3 {
+		case 0:
+			m.Stream(r, func(_ Delta) fails SinkFailed {}) catch {
+			case _:
+				return false
+			}
+		case 1:
+			m.StreamEach(r, func(_ Delta) {}) catch {
+			case _:
+				return false
+			}
+		case _:
+			m.Generate(r) catch {
+			case _:
+				return false
+			}
+		}
+		want = add(want, u)
+		if t.Usage != u || m.Used() != want {
+			return false
+		}
+	}
+	let lastRef = sync.NewRef(Usage{Input: 7, Output: 11, CacheRead: 13, CacheWrite: 17})
+	let lastModel = NewMetered(policyMeterStub{usage: lastRef, failCall: failLast})
+	let _ = lastModel.Stream(r, func(_ Delta) fails SinkFailed {}) catch {
+	case Overloaded:
+		return failLast && lastModel.Used() == zero
+	case _:
+		return false
+	}
+	!failLast && lastModel.Used() == Usage{Input: 7, Output: 11, CacheRead: 13, CacheWrite: 17}
+}

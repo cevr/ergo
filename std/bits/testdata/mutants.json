@@ -52,6 +52,31 @@
         "std/bits:law:BigEndianWidthsAgree"
       ],
       "gap": "not-run-crunch"
+    },
+    {
+      "name": "np4f1-rotate-sign",
+      "origin": "wf10 NP4f-1",
+      "file": "std/bits/bits.ergo",
+      "decl": "RotateLeft32",
+      "from": "bits.RotateLeft32(x, k)",
+      "to": "bits.RotateLeft32(x, -k)",
+      "rule": "bits.RotateLeft32 rotates left by k, right for a negative k, as Go's does.",
+      "killers": [
+        "std/bits:law:CountsAgreeWithGo"
+      ]
+    },
+    {
+      "name": "np4f1-len-is-zeros",
+      "origin": "wf10 NP4f-1",
+      "file": "std/bits/bits.ergo",
+      "decl": "Len64",
+      "from": "{ bits.Len64(x) }",
+      "to": "{ 64 - bits.LeadingZeros64(x) - bits.TrailingZeros64(x) }",
+      "rule": "bits.Len64 is the bit length of x.",
+      "killers": [
+        "std/bits:law:LenAndLeadingZeros",
+        "std/bits:law:CountsAgreeWithGo"
+      ]
     }
   ]
 }

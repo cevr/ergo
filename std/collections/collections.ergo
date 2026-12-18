@@ -86,6 +86,13 @@ law SliceThenAssociates(xs []int) {
 // SliceFoldOfMap: folding over a mapped slice equals one fold with f composed into g.
 law SliceFoldOfMap[T, U, A comparable](xs []T, f func(v T) U, init A, g func(acc A, v U) A) { xs.Map(f).Fold(init, g) } == { xs.Fold(init, func(acc A, v T) A { g(acc, f(v)) }) }
 
+// SliceThenIsFold: Then over a slice is the fold from the empty slice that appends f(x) for each x in order,
+// so every element's slice is kept and the accumulator runs from init through each step.
+law SliceThenIsFold(xs []int) {
+	let f = func(v int) []int { []int{v, v + 1} }
+	xs.Then(f) == xs.Fold([]int{}, func(acc []int, v int) []int { appendSlice(acc, f(v)) })
+}
+
 // Seq is an iterator: it calls yield with each value in turn and stops
 // when yield returns false.
 type Seq[T own] func(yield func(v T) bool) implements Foldable[T]
