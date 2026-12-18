@@ -1736,6 +1736,16 @@
       "to": "\tstrings.Join(parts, \";\")\n",
       "rule": "The printed token is stage 0's form (runtime/explore/sched token.go): spawn paths joined by commas, so the replay command's --schedule parses it.",
       "killers": ["compiler/cmd/ergo:law:exploreCmdLab.ExploreRandomFindsAndReplaysTheLostUpdate"]
+    },
+    {
+      "name": "cmd-ergo-explore-dfs-no-sleep-set",
+      "origin": "wf10 NATIVE-VERIFY-EXPLORE-DFS-P2 r1",
+      "file": "compiler/cmd/ergo/explore_dfs.ergo",
+      "decl": "exploreDfsWalk",
+      "from": "\t\tif i > 0 && d.preempt < 0 {\n",
+      "to": "\t\tif false {\n",
+      "rule": "With no preemption bound the dfs search keeps stage 0's sleep sets: a task tried at a point stays asleep past independent steps, so each Mazurkiewicz class is visited once.",
+      "killers": ["compiler/cmd/ergo:law:ExploreDfsVisitsEachInterleavingOnce"]
     }
   ]
 }
