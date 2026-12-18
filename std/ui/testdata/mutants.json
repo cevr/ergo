@@ -4868,6 +4868,336 @@
       "killers": [
         "std/ui:law:GroupKeyedRowsKeepIdentity"
       ]
+    },
+    {
+      "name": "ui-slotkey-text-packs",
+      "origin": "wf10 LY MI-4 (MAP-INT rule 7)",
+      "file": "std/ui/frame.ergo",
+      "from": "\tcase TextKey:\n\t\t-1",
+      "to": "\tcase TextKey:\n\t\t0",
+      "rule": "a TextKey row cannot pack into the int key, so it counts in the wide map by its whole slotOf (slotKey): StateKeeps reorders text-keyed rows (rowKey) and their cells follow.",
+      "killers": [
+        "std/ui:law:StateKeeps"
+      ]
+    },
+    {
+      "name": "ui-slow-kept-across-passes",
+      "origin": "wf10 corpus H6b",
+      "file": "std/ui/frame.ergo",
+      "from": "\tf.nstops = 0\n\tf.slow = option.None\n",
+      "to": "\tf.nstops = 0\n",
+      "rule": "An OnSlow holds for its pass only.",
+      "killers": [
+        "std/ui:law:SlowAboveTheBudget"
+      ]
+    },
+    {
+      "name": "ui-specs-outlive-pass",
+      "origin": "wf10 corpus UC-3",
+      "file": "std/ui/frame.ergo",
+      "from": "\tf.nspecs = 0\n",
+      "to": "",
+      "rule": "A pass's specs are only the nodes it wrote: the reused storage past them is not read.",
+      "killers": [
+        "std/ui:law:IncrementalEqualsFresh"
+      ]
+    },
+    {
+      "name": "ui-stats-stops-kept",
+      "origin": "wf10 corpus H6b",
+      "file": "std/ui/frame.ergo",
+      "from": "\tf.nstops = 0\n\tf.slow = option.None\n",
+      "to": "\tf.slow = option.None\n",
+      "rule": "Stopped counts one pass: a pass starts it at 0.",
+      "killers": [
+        "std/ui:law:StatsCountEveryPhase"
+      ]
+    },
+    {
+      "name": "ui-stats-written-kept",
+      "origin": "wf10 corpus H6b",
+      "file": "std/ui/frame.ergo",
+      "from": "\tf.written = 0\n",
+      "to": "",
+      "rule": "Written counts one pass: a pass starts it at 0.",
+      "killers": [
+        "std/ui:law:StatsCountEveryPhase"
+      ]
+    },
+    {
+      "name": "ui-stats-written-uncounted",
+      "origin": "wf10 corpus H6b",
+      "file": "std/ui/frame.ergo",
+      "from": "\tf.written = f.written + w\n",
+      "to": "\tlet _ = 0\n",
+      "rule": "Written counts every node the view wrote.",
+      "killers": [
+        "std/ui:law:StatsCountEveryPhase"
+      ]
+    },
+    {
+      "name": "ui-stopped-outlives-pass",
+      "origin": "wf10 corpus H8a",
+      "file": "std/ui/frame.ergo",
+      "from": "\tif f.stopped.Len() > 0 {\n",
+      "to": "\tif false {\n",
+      "rule": "The stopped parents are those of the current pass only: a pass in which no group stops releases what was parked.",
+      "killers": [
+        "std/ui:law:BoundaryFollowsModel"
+      ]
+    },
+    {
+      "name": "ui-unpark-keeps-kids",
+      "origin": "wf10 corpus H8a",
+      "file": "std/ui/frame.ergo",
+      "from": "\t\tn.kids = []arena.Ref[node[E]]{}\n\t})",
+      "to": "\t})",
+      "rule": "A revived node's old children are parked under it (the host's copy holds none of them), each coming back when the pass writes it.",
+      "killers": [
+        "std/ui:law:BoundaryFollowsModel"
+      ]
+    },
+    {
+      "name": "ui-unwritten-dropped-not-parked",
+      "origin": "wf10 corpus H8a",
+      "file": "std/ui/frame.ergo",
+      "from": "\t\t\temit(f, Remove{Id: Id[E]{ref: r}})\n\t\t\tif park {",
+      "to": "\t\t\temit(f, Remove{Id: Id[E]{ref: r}})\n\t\t\tif false {",
+      "rule": "An old child that a parent with a stopped group does not write is parked (removed for the host, kept with its Id, cells and loads).",
+      "killers": [
+        "std/ui:law:BoundaryFollowsModel"
+      ]
+    },
+    {
+      "name": "ui-block-kept-first",
+      "origin": "wf10 corpus NS2c fix 5",
+      "file": "std/ui/group.ergo",
+      "from": "\t\t\t\t\tfor k in 0..nodesOf(f, f.specs[j]) {\n",
+      "to": "\t\t\t\t\tfor k in 0..1 {\n",
+      "rule": "A group that ran and holds a block written again keeps each of the block's tops.",
+      "killers": [
+        "std/ui:law:GroupsKeptThroughOuterAndSweepNone"
+      ]
+    },
+    {
+      "name": "ui-group-fresh-impure-leak",
+      "origin": "wf10 corpus P-ui NS1",
+      "file": "std/ui/group.ergo",
+      "from": "\t\t} else if g.fresh {\n\t\t\targsFree(f.args, g.slot)",
+      "to": "\t\t} else if false {\n\t\t\targsFree(f.args, g.slot)",
+      "rule": "A group not kept frees the slot it took new in the pass.",
+      "killers": [
+        "std/ui:law:GroupArgs.GroupArgsAgreeWithGo"
+      ]
+    },
+    {
+      "name": "ui-group-inner-unlisted",
+      "origin": "wf10 corpus P-ui NS1",
+      "file": "std/ui/group.ergo",
+      "from": "\t\t\t\tinner[up] = inner[up].Append(at)\n",
+      "to": "",
+      "rule": "A pure group that ran is listed inside each group around it, so that group written again keeps it.",
+      "killers": [
+        "std/ui:law:GroupsKeptThroughOuterAndSweepNone"
+      ]
+    },
+    {
+      "name": "ui-group-inner-unstamped",
+      "origin": "wf10 corpus P-ui NS1",
+      "file": "std/ui/group.ergo",
+      "from": "\t\t\t\tf.keptList[x].withinGen = stamp\n",
+      "to": "\t\t\t\tf.keptList[x].withinGen = stamp - 1\n",
+      "rule": "A group written again keeps the groups inside it for the next pass.",
+      "killers": [
+        "std/ui:law:GroupsKeptThroughOuterAndSweepNone"
+      ]
+    },
+    {
+      "name": "ui-group-slots-leak",
+      "origin": "wf10 corpus P-ui NS1",
+      "file": "std/ui/group.ergo",
+      "from": "\t\t\targsFree(f.args, f.keptList[i].slot)\n",
+      "to": "",
+      "rule": "The arguments' memo holds a slot only for a group kept for the next pass: an entry no pass keeps frees its slot.",
+      "killers": [
+        "std/ui:law:GroupArgs.GroupArgsAgreeWithGo"
+      ]
+    },
+    {
+      "name": "ui-keep-inner-uncounted",
+      "origin": "wf10 corpus NS2c fix 5",
+      "file": "std/ui/group.ergo",
+      "from": "\t\t\tstamped = stamped + restamp(f, g.again, stamp) + f.keptList[g.again].inner.Len()\n",
+      "to": "\t\t\tstamped = stamped + restamp(f, g.again, stamp)\n",
+      "rule": "A pass counts the groups it keeps through a group written again, so it walks no entry when it keeps every held group.",
+      "killers": [
+        "std/ui:law:GroupsKeptThroughOuterAndSweepNone"
+      ]
+    },
+    {
+      "name": "ui-keep-nheld-drift",
+      "origin": "wf10 corpus NS2c fix 2",
+      "file": "std/ui/group.ergo",
+      "from": "\t\t\tf.nheld = f.nheld - 1\n",
+      "to": "",
+      "rule": "The count of held entries drops with each entry freed, so a later pass that keeps every held group walks none.",
+      "killers": [
+        "std/ui:law:GroupsKeptThroughOuterAndSweepNone"
+      ]
+    },
+    {
+      "name": "ui-keep-sweep-always",
+      "origin": "wf10 corpus NS2c fix 2",
+      "file": "std/ui/group.ergo",
+      "from": "\tif stamped == f.nheld {\n\t\treturn\n\t}\n",
+      "to": "",
+      "rule": "A pass that keeps every held group walks no kept entry (Swept 0).",
+      "killers": [
+        "std/ui:law:GroupsKeptThroughOuterAndSweepNone"
+      ]
+    },
+    {
+      "name": "ui-keep-sweep-never",
+      "origin": "wf10 corpus NS2c fix 2",
+      "file": "std/ui/group.ergo",
+      "from": "\tif stamped == f.nheld {\n",
+      "to": "\tif true {\n",
+      "rule": "A pass that does not keep a held group frees it and its slot.",
+      "killers": [
+        "std/ui:law:GroupsKeptThroughOuterAndSweepNone"
+      ]
+    },
+    {
+      "name": "ui-keep-through-never",
+      "origin": "wf10 corpus NS2c fix 5",
+      "file": "std/ui/group.ergo",
+      "from": "\tf.keptList[w].stamp == stamp || keptThrough[E](f, w, stamp)\n",
+      "to": "\tfalse\n",
+      "rule": "A group inside a group the pass wrote again stays kept.",
+      "killers": [
+        "std/ui:law:GroupsKeptThroughOuterAndSweepNone"
+      ]
+    },
+    {
+      "name": "ui-keep-through-stale",
+      "origin": "wf10 corpus NS2c fix 5",
+      "file": "std/ui/group.ergo",
+      "from": "\tif w < 0 || !f.keptList[w].held || f.keptList[w].gen != f.keptList[i].withinGen {\n",
+      "to": "\tif w < 0 || !f.keptList[w].held {\n",
+      "rule": "A group its outer group no longer holds (the outer ran without it) is freed.",
+      "killers": [
+        "std/ui:law:GroupsKeptThroughOuterAndSweepNone"
+      ]
+    },
+    {
+      "name": "ui-pending-cut-counts-kept",
+      "origin": "wf10 corpus NS2c fix 4",
+      "file": "std/ui/group.ergo",
+      "from": "\t\tif g.done {\n",
+      "to": "\t\tif false {\n",
+      "rule": "A cut gives back the counts a deferred group it takes back had taken.",
+      "killers": [
+        "std/ui:law:GroupPendingCountsAndCutBack"
+      ]
+    },
+    {
+      "name": "ui-pending-not-alone",
+      "origin": "wf10 corpus NS2c fix 4",
+      "file": "std/ui/group.ergo",
+      "from": "\t\t\t\t\tif c.id.n != 0 || c.id.each != each {\n",
+      "to": "\t\t\t\t\tif c.id.each != each {\n",
+      "rule": "Only a group whose every top took the first count of its identity may defer the counts: the deferred check is that none came before.",
+      "killers": [
+        "std/ui:law:GroupPendingCountsAndCutBack"
+      ]
+    },
+    {
+      "name": "hv-area-pointer-dropped",
+      "origin": "wf10 HOST-VOCAB HV1",
+      "file": "std/ui/host.ergo",
+      "from": "b.Sem.Pointer = true",
+      "to": "b.Sem.Pointer = false",
+      "rule": "Lower keeps every field of an app node and TestHost's answers (HostKeepsAnswers, LowerIsInjective).",
+      "killers": [
+        "std/ui:law:HostKeepsAnswers"
+      ]
+    },
+    {
+      "name": "hv-box-as-column",
+      "origin": "wf10 HOST-VOCAB HV1",
+      "file": "std/ui/host.ergo",
+      "from": "case BoxNode as x:\n\t\tbox[E](x.Style, DirBox)",
+      "to": "case BoxNode as x:\n\t\tbox[E](x.Style, DirColumn)",
+      "rule": "Lower keeps every field of an app node and TestHost's answers (HostKeepsAnswers, LowerIsInjective).",
+      "killers": [
+        "std/ui:law:HostKeepsAnswers"
+      ]
+    },
+    {
+      "name": "hv-canvas-paint-dropped",
+      "origin": "wf10 HOST-VOCAB HV1",
+      "file": "std/ui/host.ergo",
+      "from": "Height: x.Height, Paint: x.Paint}",
+      "to": "Height: x.Height, Paint: []PaintOp{}}",
+      "rule": "Lower keeps every field of an app node and TestHost's answers (HostKeepsAnswers, LowerIsInjective).",
+      "killers": [
+        "std/ui:law:HostKeepsAnswers"
+      ]
+    },
+    {
+      "name": "hv-check-state-fixed",
+      "origin": "wf10 HOST-VOCAB HV1",
+      "file": "std/ui/host.ergo",
+      "from": "b.Sem.Access.Checked = option.Some{Value: x.Checked}",
+      "to": "b.Sem.Access.Checked = option.Some{Value: true}",
+      "rule": "Lower keeps every field of an app node and TestHost's answers (HostKeepsAnswers, LowerIsInjective).",
+      "killers": [
+        "std/ui:law:HostKeepsAnswers"
+      ]
+    },
+    {
+      "name": "hv-column-as-box",
+      "origin": "wf10 HOST-VOCAB HV1",
+      "file": "std/ui/host.ergo",
+      "from": "box[E](x.Style, DirColumn)",
+      "to": "box[E](x.Style, DirBox)",
+      "rule": "Lower keeps every field of an app node and TestHost's answers (HostKeepsAnswers, LowerIsInjective).",
+      "killers": [
+        "std/ui:law:HostKeepsAnswers"
+      ]
+    },
+    {
+      "name": "hv-editor-hints-dropped",
+      "origin": "wf10 HOST-VOCAB HV1",
+      "file": "std/ui/host.ergo",
+      "from": "Hints: x.Hints,",
+      "to": "Hints: PlainHints,",
+      "rule": "Lower keeps every field of an app node and TestHost's answers (HostKeepsAnswers, LowerIsInjective).",
+      "killers": [
+        "std/ui:law:HostKeepsAnswers"
+      ]
+    },
+    {
+      "name": "hv-fence-never-disables",
+      "origin": "wf10 HOST-VOCAB HV1",
+      "file": "std/ui/host.ergo",
+      "from": "Fence{Disabled: x.Disabled, Description: x.Description}",
+      "to": "Fence{Disabled: false, Description: x.Description}",
+      "rule": "Lower keeps every field of an app node and TestHost's answers (HostKeepsAnswers, LowerIsInjective).",
+      "killers": [
+        "std/ui:law:HostKeepsAnswers"
+      ]
+    },
+    {
+      "name": "hv-layer-scrim-dropped",
+      "origin": "wf10 HOST-VOCAB HV1",
+      "file": "std/ui/host.ergo",
+      "from": "Scrim: x.Scrim, Dismiss: x.Dismiss}}",
+      "to": "Scrim: false, Dismiss: x.Dismiss}}",
+      "rule": "Lower keeps every field of an app node and TestHost's answers (HostKeepsAnswers, LowerIsInjective).",
+      "killers": [
+        "std/ui:law:HostKeepsAnswers"
+      ]
     }
   ]
 }
