@@ -367,7 +367,7 @@ func planRenameRoundTrip(seed int, pick int) bool {
 	}
 	let at = ((pick % report.Extents.Len()) + report.Extents.Len()) % report.Extents.Len()
 	let h = report.Extents[at].Handle
-	let name = h[strings.LastIndex(h, ".")+1:h.Len()]
+	let name = h[strings.LastIndex(h, ".")+1 : h.Len()]
 	let change = json.Codec[code.Change]{MaxBytes: 1 << 40, MaxDepth: 64}
 	let loader = planModel{files: mem}
 	with context { fs.Files: mem, fs.Writes: mem } {
