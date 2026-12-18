@@ -314,6 +314,28 @@ func paintList(p mut Paint, from int, segsFrom int) []PaintOp {
 	out
 }
 
+// PaintListIsTheCanvasOwn (H5c): a canvas's list holds only what its draw
+// painted after an enclosing canvas's scratch, each path its own segments
+// from the canvas's first, and the scratch is cut back to what was there
+// before.
+law PaintListIsTheCanvasOwn() {
+	let first = MoveTo{X: 1.0, Y: 2.0}
+	let prior = FillOp{Path: Path{Segs: []Seg{first}}, Color: Rgb(0x010203)}
+	let mut p = Paint{ops: []PaintOp{prior}, segs: []Seg{first}, ends: []int{1}}
+	let from = p.ops.Len()
+	let segsFrom = p.segs.Len()
+	let a = MoveTo{X: 3.0, Y: 4.0}
+	Fill(&p, Path{Segs: []Seg{a}}, Rgb(0x040506))
+	let b = LineTo{X: 5.0, Y: 6.0}
+	let c = LineTo{X: 7.0, Y: 8.0}
+	Fill(&p, Path{Segs: []Seg{b, c}}, Rgb(0x070809))
+	let got = paintList(&p, from, segsFrom)
+	let w1 = FillOp{Path: Path{Segs: []Seg{a}}, Color: Rgb(0x040506)}
+	let w2 = FillOp{Path: Path{Segs: []Seg{b, c}}, Color: Rgb(0x070809)}
+	let kept = p.ops.Len() == from && p.segs.Len() == segsFrom && p.ends.Len() == from
+	got.Len() == 2 && got[0] == w1 && got[1] == w2 && kept
+}
+
 // PaintOf is the paint list of a canvas node, empty for any other node.
 func PaintOf[E](n Node[E]) []PaintOp {
 	match n {
