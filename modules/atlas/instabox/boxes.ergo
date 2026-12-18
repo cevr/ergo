@@ -1,0 +1,376 @@
+// Package instabox is the Box environment's home provider (docs/specs/
+// atlas/environments.md, sections 3, 9 and 10): it creates and removes the
+// instabox sandboxes a Box environment runs in, by the box laws of mods'
+// BoxPerSubagent and BoxTree that model M15 leaves to it, and starts
+// atlas-env in a box over instabox ssh (Connect, cli.ergo), whose stream an
+// envwire.Client speaks: that Client is the Box's fs.Files, fs.Writes and
+// exec.Runner. The instabox service is an operation type, Service: the CLI
+// (CLI, cli.ergo) at home, Memory in the laws.
+import option
+import slices
+import strings
+
+// Lineage is where a box stands in the tree of starters (BoxTree
+// LineageNames): Root, the home host the tree grows from; Parent, the
+// session that started it (Root itself for a box home started); Session,
+// its own. Each is a token of 1 to 16 lowercase letters and digits.
+type Lineage { Root string, Parent string, Session string }
+
+// BadName is a lineage no box name can carry, and why.
+type BadName { Reason string }
+
+// Name is the box name l writes, "atlas-ROOT-PARENT-SESSION": a name
+// instabox accepts (1 to 63 lowercase letters, digits or "-"), from which
+// LineageOf reads l back, so a restarted daemon and a reaper rebuild the
+// tree from the service's list alone.
+func Name(l Lineage) string fails BadName {
+	for t in []string{l.Root, l.Parent, l.Session} {
+		if !boxesToken(t) {
+			return BadName{Reason: "not 1 to 16 lowercase letters and digits: " + t}
+		}
+	}
+	"atlas-" + l.Root + "-" + l.Parent + "-" + l.Session
+}
+
+// LineageOf is the lineage the box name writes; none for a name that is
+// not an atlas box's.
+func LineageOf(name string) option.Option[Lineage] {
+	let parts = strings.Split(name, "-")
+	if parts.Len() != 4 || parts[0] != "atlas" || !boxesToken(parts[1]) || !boxesToken(parts[2]) || !boxesToken(parts[3]) {
+		return option.None
+	}
+	option.Some[Lineage]{Value: Lineage{Root: parts[1], Parent: parts[2], Session: parts[3]}}
+}
+
+// boxesToken tells whether t is 1 to 16 lowercase letters and digits.
+func boxesToken(t string) bool {
+	if t.Len() == 0 || t.Len() > 16 {
+		return false
+	}
+	for k in 0..t.Len() {
+		let b = t[k]
+		if !((b >= 'a' && b <= 'z') || (b >= '0' && b <= '9')) {
+			return false
+		}
+	}
+	true
+}
+
+// ServiceFailed is a call of the instabox service that failed, and why.
+type ServiceFailed { Reason string }
+
+// Service is the instabox service as the provider uses it: the names of the
+// boxes that exist (being created, ready or being removed), one create,
+// one removal. Its list is the org's, not one starter's memory (BoxTree
+// OrgCapHolds counts it).
+// law-exempt: what a law over Service alone could observe is the instabox
+// service's own behavior; the provider's laws (below) hold the box laws
+// over Memory, and one run against a real instabox is the land's.
+type Service {
+	List() []string fails ServiceFailed,
+	Create(name string, snapshot string, secrets []string) fails ServiceFailed,
+	Remove(name string) fails ServiceFailed,
+}
+
+// Role is what a box may start: an Orchestrator box runs its own server
+// and starts boxes below it; a Worker box starts nothing.
+type Role = Orchestrator{} | Worker{}
+
+// Starter is who asks for a box: Home, the root host, at depth 0, or a box
+// at Depth with its Lineage and Role.
+type Starter = Home{Root string} | InBox{Lineage Lineage, Role Role, Depth int}
+
+// Policy is the provider's configuration: Cap, the most boxes the org's
+// list may hold; Depth, the deepest a box may stand below home; Snapshot,
+// the snapshot a box is created from; CreateSecret, the name of the
+// instabox API key Secret, which only an Orchestrator box is given.
+type Policy { Cap int, Depth int, Snapshot string, CreateSecret string }
+
+// Box is a box the provider created: its name, lineage, role and depth.
+type Box { Name string, Lineage Lineage, Role Role, Depth int }
+
+// Refused is a create the provider does not make, and why: the cap is
+// reached, the depth would pass the policy's, or the starter is a Worker
+// box, which starts nothing.
+type Refused { Reason string }
+
+// RecordFailed is a durable record that was not written: no box is
+// created without one.
+type RecordFailed { Reason string }
+
+// CreateBox creates the box of session for starter with role and secrets, by
+// the box laws: a Worker box starts nothing (LeafStartsNothing); a box
+// stands at most p.Depth below home (DepthHolds); the org's list holds
+// fewer than p.Cap boxes before it (OrgCapHolds), counted from the service,
+// not from what this starter made; its name carries its lineage
+// (LineageNames); record writes the durable record of its name BEFORE the
+// service creates it, so a restart between the two still finds the box by
+// its name (recordAfterCreate); the create Secret is given to an
+// Orchestrator box only, and never passed through to a Worker's.
+func CreateBox[R](p Policy, starter Starter, session string, role Role, secrets []string, record func(name string) fails RecordFailed needs R) Box fails Refused | BadName | RecordFailed | ServiceFailed needs Service | R {
+	let (lineage, depth) = match starter {
+	case Home as h:
+		(Lineage{Root: h.Root, Parent: h.Root, Session: session}, 1)
+	case InBox as b:
+		match b.Role {
+		case Worker:
+			return Refused{Reason: "a worker box starts nothing"}
+		case Orchestrator:
+		}
+		(Lineage{Root: b.Lineage.Root, Parent: b.Lineage.Session, Session: session}, b.Depth + 1)
+	}
+	if depth > p.Depth {
+		return Refused{Reason: "depth " + boxesItoa(depth) + " passes " + boxesItoa(p.Depth)}
+	}
+	let name = try Name(lineage)
+	let listed = try Service.List()
+	if listed.Len() >= p.Cap {
+		return Refused{Reason: "the org holds " + boxesItoa(listed.Len()) + " boxes, the cap"}
+	}
+	let mut given = []string{}
+	for s in secrets {
+		if s != p.CreateSecret {
+			given = given.Append(s)
+		}
+	}
+	match role {
+	case Orchestrator:
+		given = given.Append(p.CreateSecret)
+	case Worker:
+	}
+	try record(name)
+	try Service.Create(name, p.Snapshot, given)
+	Box{Name: name, Lineage: lineage, Role: role, Depth: depth}
+}
+
+// boxesItoa is n in decimal.
+func boxesItoa(n int) string {
+	if n < 0 {
+		return "-" + boxesItoa(0-n)
+	}
+	if n < 10 {
+		return "0123456789".Slice(n, n+1)
+	}
+	boxesItoa(n/10) + boxesItoa(n%10)
+}
+
+// NotChecked is a removal held back: the box's pushed branch and request
+// file were not checked, so it stays, listed and visible, until a retry.
+type NotChecked { Name string }
+
+// RemoveBox removes the box name once check holds: check pushes and checks
+// what the box made (its branch, its request file) before anything is
+// removed (RemovedMeansRemoved). A check that fails removes nothing.
+func RemoveBox[R](name string, check func() bool needs R) fails NotChecked | ServiceFailed needs Service | R {
+	if !check() {
+		return NotChecked{Name: name}
+	}
+	try Service.Remove(name)
+}
+
+// RemoveSubtree removes every box below the box of session, its children
+// and theirs to any depth, as the tree the service's list writes in its
+// names (SubtreeRemoved): when a starter is cancelled or lost, nothing it
+// started, or its children started, is left running. It gives the names
+// it removed.
+func RemoveSubtree(session string) []string fails ServiceFailed needs Service {
+	let listed = try Service.List()
+	let mut below = []string{session}
+	let mut removed = []string{}
+	let mut grew = true
+	for grew {
+		grew = false
+		for name in listed {
+			match LineageOf(name) {
+			case option.Some[Lineage] as l:
+				if slices.Contains(below, l.Value.Parent) && !slices.Contains(below, l.Value.Session) && l.Value.Session != l.Value.Parent {
+					below = below.Append(l.Value.Session)
+					removed = removed.Append(name)
+					grew = true
+				}
+			case option.None:
+			}
+		}
+	}
+	for name in removed {
+		try Service.Remove(name)
+	}
+	removed
+}
+
+// boxesPolicy is the laws' policy: a cap of cap boxes, depth depth.
+func boxesPolicy(cap int, depth int) Policy { Policy{Cap: cap, Depth: depth, Snapshot: "snap", CreateSecret: "INSTABOX_API_KEY"} }
+
+// boxesStart creates the box of session for starter on m, its record
+// written to m; none when it is refused or fails.
+func boxesStart(m Memory, p Policy, starter Starter, session string, role Role, secrets []string) option.Option[Box] {
+	with context { Service: m } {
+		let b = p.CreateBox(starter, session, role, secrets, func(name string) fails RecordFailed { try m.Record(name) }) catch {
+		case Refused, BadName, RecordFailed, ServiceFailed:
+			return option.None
+		}
+		option.Some[Box]{Value: b}
+	}
+}
+
+// boxesIn is the starter a created box is.
+func boxesIn(b Box) Starter { InBox{Lineage: b.Lineage, Role: b.Role, Depth: b.Depth} }
+
+// RecordBeforeCreate: every box the provider creates had its durable
+// record written before the service created it (mods BoxPerSubagent,
+// mutant recordAfterCreate: a record written from the create's answer
+// loses the box to a restart between the two).
+law RecordBeforeCreate(k int) {
+	let m = NewMemory()
+	let n = 1 + (if k < 0 { 0 - k } else { k })%4
+	for i in 0..n {
+		let _ = boxesStart(m, boxesPolicy(8, 3), Home{Root: "h"}, "s"+boxesItoa(i), Worker, []string{})
+	}
+	m.Unrecorded() == 0 && m.Recorded() == n
+}
+
+// OrgCapHolds: however many starters ask, the org's list never holds more
+// than the cap: each create counts the service's list, not the boxes its
+// starter made (mods BoxTree, mutant perStarterCap).
+law OrgCapHolds(k int) {
+	let m = NewMemory()
+	let p = boxesPolicy(3, 3)
+	let mut starters = []Starter{Home{Root: "h"}}
+	for i in 0..(6 + (if k < 0 { 0 - k } else { k })%4) {
+		let starter = starters[i%starters.Len()]
+		match boxesStart(m, p, starter, "s"+boxesItoa(i), Orchestrator, []string{}) {
+		case option.Some[Box] as b:
+			starters = starters.Append(boxesIn(b.Value))
+		case option.None:
+		}
+		if m.Names().Len() > p.Cap {
+			return false
+		}
+	}
+	m.Names().Len() == p.Cap
+}
+
+// DepthHolds: a chain of orchestrators each starting the next stops at the
+// policy's depth: no box stands deeper (mods BoxTree, mutant noDepthCap).
+law DepthHolds(k int) {
+	let depth = 1 + (if k < 0 { 0 - k } else { k })%3
+	let m = NewMemory()
+	let mut starter Starter = Home{Root: "h"}
+	let mut made = 0
+	for i in 0..6 {
+		match boxesStart(m, boxesPolicy(16, depth), starter, "s"+boxesItoa(i), Orchestrator, []string{}) {
+		case option.Some[Box] as b:
+			if b.Value.Depth > depth {
+				return false
+			}
+			starter = boxesIn(b.Value)
+			made = made + 1
+		case option.None:
+		}
+	}
+	made == depth
+}
+
+// LeafStartsNothing: a worker box holds no create Secret, even when its
+// start asked for it, and starts nothing; an orchestrator box holds it
+// (mods BoxTree, mutant keyOnEveryBox).
+law LeafStartsNothing(secret string) {
+	let m = NewMemory()
+	let p = boxesPolicy(8, 3)
+	let asked = []string{p.CreateSecret, secret}
+	let w = boxesStart(m, p, Home{Root: "h"}, "w", Worker, asked)
+	let o = boxesStart(m, p, Home{Root: "h"}, "o", Orchestrator, []string{})
+	match w {
+	case option.Some[Box] as wb:
+		if slices.Contains(m.SecretsOf(wb.Value.Name), p.CreateSecret) {
+			return false
+		}
+		match boxesStart(m, p, boxesIn(wb.Value), "c", Worker, []string{}) {
+		case option.Some[Box]:
+			return false
+		case option.None:
+		}
+	case option.None:
+		return false
+	}
+	match o {
+	case option.Some[Box] as ob:
+		slices.Contains(m.SecretsOf(ob.Value.Name), p.CreateSecret) && m.Names().Len() == 2
+	case option.None:
+		false
+	}
+}
+
+// RemovedMeansRemoved: a box is removed only after its branch and request
+// file are checked; a check that fails leaves it listed (mods
+// BoxPerSubagent, mutant removeUnchecked).
+law RemovedMeansRemoved(checked bool) {
+	let m = NewMemory()
+	match boxesStart(m, boxesPolicy(8, 3), Home{Root: "h"}, "s", Worker, []string{}) {
+	case option.Some[Box] as b:
+		with context { Service: m } {
+			RemoveBox(b.Value.Name, func() bool { checked }) catch {
+			case NotChecked:
+				return !checked && slices.Contains(m.Names(), b.Value.Name)
+			case ServiceFailed:
+				return false
+			}
+		}
+		checked && !slices.Contains(m.Names(), b.Value.Name)
+	case option.None:
+		false
+	}
+}
+
+// LineageNames: a box's name writes its lineage, root, parent and session,
+// and LineageOf reads it back, so the service's list alone rebuilds the
+// tree (mods BoxTree, mutant nameFromSessionOnly).
+law LineageNames(r int, p int, s int) {
+	let abs = func(v int) int { if v < 0 { 0 - v%100000 } else { v % 100000 } }
+	let l = Lineage{Root: "r" + boxesItoa(abs(r)), Parent: "p" + boxesItoa(abs(p)), Session: "s" + boxesItoa(abs(s))}
+	let name = Name(l) catch {
+	case BadName:
+		return false
+	}
+	match LineageOf(name) {
+	case option.Some[Lineage] as got:
+		got.Value == l
+	case option.None:
+		false
+	}
+}
+
+// SubtreeRemoved: removing the subtree of a starter removes every box
+// below it, its children's children included, and no other (mods BoxTree,
+// mutant reapOwnChildrenOnly).
+law SubtreeRemoved(k int) {
+	let m = NewMemory()
+	let p = boxesPolicy(16, 4)
+	let home = Home{Root: "h"}
+	let made = func(o option.Option[Box]) Box {
+		match o {
+		case option.Some[Box] as b:
+			b.Value
+		case option.None:
+			Box{Name: "", Lineage: Lineage{Root: "", Parent: "", Session: ""}, Role: Worker, Depth: 0}
+		}
+	}
+	let o1 = made(boxesStart(m, p, home, "o1", Orchestrator, []string{}))
+	let o4 = made(boxesStart(m, p, home, "o4", Orchestrator, []string{}))
+	let o2 = made(boxesStart(m, p, boxesIn(o1), "o2", Orchestrator, []string{}))
+	let _ = boxesStart(m, p, boxesIn(o4), "w5", Worker, []string{})
+	let _ = boxesStart(m, p, boxesIn(o2), "w3", Worker, []string{})
+	let _ = boxesStart(m, p, boxesIn(o1), "w6", Worker, []string{})
+	let gone = if k%2 == 0 { "o1" } else { "o4" }
+	with context { Service: m } {
+		let _ = RemoveSubtree(gone) catch {
+		case ServiceFailed:
+			return false
+		}
+	}
+	let left = m.Names()
+	if gone == "o1" {
+		return left.Len() == 3 && slices.Contains(left, o1.Name) && slices.Contains(left, o4.Name)
+	}
+	left.Len() == 5 && slices.Contains(left, o1.Name) && slices.Contains(left, o4.Name)
+}

@@ -1,0 +1,175 @@
+// The far side: Serve answers one request frame on the environment its
+// context binds, as the atlas-env binary does for each line of its input.
+import exec
+import fs
+import json
+
+// Serve is the answer frame to the request frame line, done on the
+// context's fs.Files, fs.Writes and exec.Runner rooted at root (Rooted): a
+// path, or a program's directory, outside root is Denied before anything
+// is read, written or run. A failure names the path as the request wrote
+// it. A line that is no request is answered "Malformed" with Id -1; an
+// unknown operation "Malformed" with its Id.
+func Serve(root string, line string) string needs fs.Files | fs.Writes | exec.Runner {
+	let r = json.Decode(json.Codec[Request]{MaxBytes: 0, MaxDepth: 0}, line) catch {
+	case _:
+		return AnswerLine(Answer{..NewAnswer(-1, "Malformed"), Reason: "not a request frame"})
+	}
+	AnswerLine(serveDo(root, r))
+}
+
+func serveDo(root string, r Request) Answer needs fs.Files | fs.Writes | exec.Runner {
+	if r.Op == "Hello" {
+		return Answer{..NewAnswer(r.Id, "ok"), Text: Version, Env: Pairs(exec.Runner.Env())}
+	}
+	if r.Op == "Run" {
+		return serveRun(root, r)
+	}
+	let (p, ok) = Rooted(root, r.Path)
+	if !ok {
+		return Answer{..NewAnswer(r.Id, "Denied"), Path: r.Path}
+	}
+	let done = NewAnswer(r.Id, "ok")
+	if r.Op == "ReadFile" {
+		return serveFs(root, r, func() Answer fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files | fs.Writes { Answer{..done, Text: try fs.Files.ReadFile(p)} })
+	}
+	if r.Op == "ReadDir" {
+		return serveFs(root, r, func() Answer fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files | fs.Writes { Answer{..done, Names: try fs.Files.ReadDir(p)} })
+	}
+	if r.Op == "Stat" {
+		return serveFs(root, r, func() Answer fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files | fs.Writes { serveInfo(done, try fs.Files.Stat(p)) })
+	}
+	if r.Op == "Lstat" {
+		return serveFs(root, r, func() Answer fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files | fs.Writes { serveInfo(done, try fs.Files.Lstat(p)) })
+	}
+	if r.Op == "WriteFile" {
+		return serveFs(root, r, func() Answer fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files | fs.Writes {
+			try fs.Writes.WriteFile(p, r.Text)
+			done
+		})
+	}
+	if r.Op == "WriteFileMode" {
+		return serveFs(root, r, func() Answer fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files | fs.Writes {
+			try fs.Writes.WriteFileMode(p, r.Text, ModeOf(r.Perm))
+			done
+		})
+	}
+	if r.Op == "MkdirAll" {
+		return serveFs(root, r, func() Answer fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files | fs.Writes {
+			try fs.Writes.MkdirAll(p)
+			done
+		})
+	}
+	if r.Op == "MkdirAllMode" {
+		return serveFs(root, r, func() Answer fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files | fs.Writes {
+			try fs.Writes.MkdirAllMode(p, ModeOf(r.Perm))
+			done
+		})
+	}
+	if r.Op == "AppendFile" {
+		return serveFs(root, r, func() Answer fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files | fs.Writes {
+			try fs.Writes.AppendFile(p, r.Text)
+			done
+		})
+	}
+	if r.Op == "Chmod" {
+		return serveFs(root, r, func() Answer fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files | fs.Writes {
+			try fs.Writes.Chmod(p, ModeOf(r.Perm))
+			done
+		})
+	}
+	if r.Op == "Remove" {
+		return serveFs(root, r, func() Answer fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files | fs.Writes {
+			try fs.Writes.Remove(p)
+			done
+		})
+	}
+	if r.Op == "Mkdir" {
+		return serveFs(root, r, func() Answer fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files | fs.Writes {
+			fs.Writes.Mkdir(p, ModeOf(r.Perm)) catch {
+			case fs.Exists:
+				return Answer{..NewAnswer(r.Id, "Exists"), Path: r.Path}
+			case fs.NotFound as e:
+				return fs.NotFound{Path: e.Path}
+			case fs.Denied as e:
+				return fs.Denied{Path: e.Path}
+			case fs.Failed as e:
+				return fs.Failed{Path: e.Path, Reason: e.Reason}
+			}
+			done
+		})
+	}
+	if r.Op == "Rename" {
+		let (to, okTo) = Rooted(root, r.To)
+		if !okTo {
+			return Answer{..NewAnswer(r.Id, "Denied"), Path: r.To}
+		}
+		return serveFs(root, r, func() Answer fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files | fs.Writes {
+			fs.Writes.Rename(p, to) catch {
+			case fs.CrossDevice:
+				return Answer{..NewAnswer(r.Id, "CrossDevice"), Path: r.Path, Name: r.To}
+			case fs.NotFound as e:
+				return fs.NotFound{Path: e.Path}
+			case fs.Denied as e:
+				return fs.Denied{Path: e.Path}
+			case fs.Failed as e:
+				return fs.Failed{Path: e.Path, Reason: e.Reason}
+			}
+			done
+		})
+	}
+	Answer{..NewAnswer(r.Id, "Malformed"), Reason: "no operation " + r.Op}
+}
+
+// serveInfo is done carrying info.
+func serveInfo(done Answer, info fs.Info) Answer {
+	Answer{..done, Text: info.Name, Size: info.Size, IsDir: info.Dir, Perm: info.Perm}
+}
+
+// serveFs is the answer of call, or its failure as data, at the path the
+// request wrote (serveWritten).
+func serveFs[R](root string, r Request, call func() Answer fails fs.NotFound | fs.Denied | fs.Failed needs R) Answer needs R {
+	call() catch {
+	case fs.NotFound as e:
+		return Answer{..NewAnswer(r.Id, "NotFound"), Path: serveWritten(root, r, e.Path)}
+	case fs.Denied as e:
+		return Answer{..NewAnswer(r.Id, "Denied"), Path: serveWritten(root, r, e.Path)}
+	case fs.Failed as e:
+		return Answer{..NewAnswer(r.Id, "Failed"), Path: serveWritten(root, r, e.Path), Reason: e.Reason}
+	}
+}
+
+// serveWritten is the path got, which the provider named, as the request
+// wrote it: the rooted Path or To is the request's own text.
+func serveWritten(root string, r Request, got string) string {
+	let (p, _) = Rooted(root, r.Path)
+	if got == p {
+		return r.Path
+	}
+	if r.Op == "Rename" {
+		let (to, _) = Rooted(root, r.To)
+		if got == to {
+			return r.To
+		}
+	}
+	got
+}
+
+// serveRun runs the request's command in its directory rooted at root
+// (the empty directory is root).
+func serveRun(root string, r Request) Answer needs exec.Runner {
+	let (dir, ok) = Rooted(root, r.Dir)
+	if !ok {
+		return Answer{..NewAnswer(r.Id, "Denied"), Name: r.Name}
+	}
+	let c = exec.Command{Name: r.Name, Args: r.Args, Env: EnvOf(r.Env), Dir: dir, Stdin: r.Stdin, Grace: duration(r.Grace)}
+	let res = exec.Runner.Run(c) catch {
+	case exec.NotFound as e:
+		return Answer{..NewAnswer(r.Id, "NotFound"), Name: e.Name}
+	case exec.Denied as e:
+		return Answer{..NewAnswer(r.Id, "Denied"), Name: e.Name}
+	case exec.Failed as e:
+		return Answer{..NewAnswer(r.Id, "Failed"), Name: e.Name, Reason: e.Reason}
+	}
+	Answer{..NewAnswer(r.Id, "ok"), Status: res.Status, Stdout: res.Stdout, Stderr: res.Stderr}
+}
