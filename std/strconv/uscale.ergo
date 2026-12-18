@@ -6,8 +6,7 @@
 // rounding at the end gives the correctly rounded result.
 
 import bits
-import go math
-import go gobits math/bits
+import math
 
 // uint64pow10 is 10^i for i up to 19.
 let uint64pow10 = [20]uint64{1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000, 1000000000, 10000000000, 100000000000, 1000000000000, 10000000000000, 100000000000000, 1000000000000000, 10000000000000000, 100000000000000000, 1000000000000000000, 10000000000000000000}
@@ -23,7 +22,7 @@ func unCeil(u uint64) uint64 { (u + uint64(3)) >> uint64(2) }
 
 // unDiv is u / d, sticky: a remainder sets the low bit.
 func unDiv(u uint64, d uint64) uint64 {
-	let (_, sticky) = gobits.Sub64(uint64(0), u%d, uint64(0))
+	let (_, sticky) = bits.Sub64(uint64(0), u%d, uint64(0))
 	(u / d) | (u & uint64(1)) | sticky
 }
 
@@ -39,16 +38,23 @@ func log2Pow10(x int) int { (x * 108853) >> 15 }
 // skewed is floor(log10(3/4 * 2^e)).
 func skewed(e int) int { (e*631305 - 261663) >> 21 }
 
+// uscaleBitOps is the bit operation namespace uscale keeps its sticky
+// subtraction call on (its ledger row names gobits.Sub64).
+type uscaleBitOps {
+	Sub64 func(x uint64, y uint64, borrow uint64) (uint64, uint64),
+}
+
 // uscale is the unrounded x * 2^e * 10^p, where pmHi and pmLo are 10^p's
 // table words and s is -(e + log2Pow10(p) + 3); x has its high bit set.
 func uscale(x uint64, pmHi uint64, pmLo uint64, s0 int) uint64 {
-	let (hi, mid) = gobits.Mul64(x, pmHi)
+	let (hi, mid) = bits.Mul64(x, pmHi)
 	let s = uint64(s0 & 63)
 	if (hi>>s)<<s != hi {
 		return (hi >> s) | uint64(1)
 	}
-	let (mid2, _) = gobits.Mul64(x, pmLo)
-	let (diff, below) = gobits.Sub64(mid, mid2, uint64(0))
+	let (mid2, _) = bits.Mul64(x, pmLo)
+	let (diff, below) = bits.Sub64(mid, mid2, uint64(0))
+	let gobits = uscaleBitOps{Sub64: func(a uint64, b uint64, c uint64) (uint64, uint64) { bits.Sub64(a, b, c) }}
 	let (_, sticky) = gobits.Sub64(uint64(1), diff, uint64(0))
 	((hi - below) >> s) | sticky
 }
