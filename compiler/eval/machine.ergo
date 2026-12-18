@@ -1,0 +1,265 @@
+import compiler/check/bind
+import compiler/check/load
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+import strings
+
+// machineDecl is the machine declaration a value names: its file in its
+// package and the machine type of its type declaration.
+type machineDecl { File int, Spec dense.ID[syntax.Node] }
+
+// machineConvAt is the Machine or InputMachine the checker converted the
+// machine declaration value at id to (its MachineConvs row, which
+// buildUnitCtx copies to MachineTo), TypeVoid when it converted none.
+func machineConvAt(ctx CompileUnitCtx, file uint32, id dense.ID[syntax.Node]) uint32 {
+	let pn = bind.PNodeOf(ctx.K.Ps, int(file), id)
+	match ctx.MachineTo.Get(dense.Index(pn)) {
+	case option.Some{Value: t}:
+		t
+	case option.None:
+		TypeVoid
+	}
+}
+
+// machineDeclOf is the machine declaration name of package pkg, None when
+// pkg declares no machine of that name.
+func machineDeclOf(prog Program, pkg uint32, name string) option.Option[machineDecl] {
+	if int(pkg) >= prog.FileParsed.Len() {
+		return option.None
+	}
+	for file, p in prog.FileParsed[int(pkg)] {
+		if p.Failed {
+			continue
+		}
+		for node in syntax.TopDecls(p) {
+			if syntax.KindOf(p.Tree, node) != syntax.KTypeDecl {
+				continue
+			}
+			let td = syntax.TypeDeclOf(p.Tree, node)
+			if syntax.NameText(p, td.Name) != name {
+				continue
+			}
+			match dense.Unpack(td.Spec) {
+			case option.Some as s:
+				if syntax.KindOf(p.Tree, s.Value) == syntax.KMachineType {
+					return option.Some{Value: machineDecl{File: file, Spec: s.Value}}
+				}
+			case option.None:
+			}
+			return option.None
+		}
+	}
+	option.None
+}
+
+// machineClause is the value of the clause named clause of a machine
+// type's members, None when the declaration omits it.
+func machineClause(p syntax.Parsed, members syntax.List, clause string) option.Option[dense.ID[syntax.Node]] {
+	for j in 0..syntax.Len(members) {
+		let it = syntax.Item(p.Tree, members, j)
+		if syntax.KindOf(p.Tree, it) == syntax.KMachineEntry {
+			let me = syntax.MachineEntryOf(p.Tree, it)
+			if syntax.TokText(p, me.Name) == clause {
+				return option.Some{Value: me.Value}
+			}
+		}
+	}
+	option.None
+}
+
+// compileMachineValue compiles the value id of the machine declaration
+// name of package pkg as the record the checker converted it to: the
+// conversion Go's checker records as ConvMachine, stage 0 builds in
+// machineValue (internal/stage0/eval/machinevalue.go) and nb2 lowers in
+// machineDeclValue. Initial is the initial clause's value, Start, Step,
+// After, Work and Exit the functions their clauses name, and an omitted
+// After, Work or Exit a function that gives every state None. False when
+// the checker converted id to no Machine, so id compiles as before.
+func compileMachineValue(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], pkg uint32, name string) bool {
+	let to0 = machineConvAt(*ctx, fb.File, id)
+	if to0 == TypeVoid {
+		return false
+	}
+	let md = match machineDeclOf(*prog, pkg, name) {
+	case option.Some{Value: m}:
+		m
+	case option.None:
+		return false
+	}
+	let to = substTypeArgsInBuilder(prog, to0, fb.TypeParamID)
+	let u = UnwrapType(prog.Types, to)
+	if int(u) >= prog.Types.Kind.Len() || prog.Types.Kind[int(u)] != KindRecord {
+		return false
+	}
+	let p = prog.FileParsed[int(pkg)][md.File]
+	let members = syntax.MachineTypeOf(p.Tree, md.Spec).Members
+	let start = int(prog.Types.Aux[int(u)])
+	let cnt = int(prog.Types.Count[int(u)])
+	for i in 0..cnt {
+		let field = prog.Types.FieldName[start+i]
+		let ft = prog.Types.FieldType[start+i]
+		let clause = if field == "Start" { "initial" } else { strings.ToLower(field) }
+		match machineClause(p, members, clause) {
+		case option.Some{Value: v}:
+			if field == "Initial" {
+				compileMachineInitial(prog, ctx, fb, pkg, uint32(md.File), p, v, ft)
+			} else {
+				compileMachineFunc(prog, pkg, p, v, ft, fb.File, id)
+			}
+		case option.None:
+			compileMachineNone(prog, ctx, fb, ft, id)
+		}
+	}
+	EmitOp(prog, OpMakeRecord, uint8(0), to, uint32(cnt), uint32(0), fb.File, id)
+	true
+}
+
+// compileMachineInitial compiles the initial clause v (in file of package
+// pkg) as a value of the state type want. The checker types no node of a
+// machine declaration, so a clause of the package compiles in its own
+// file against want, and one of another package, a bare variant of no
+// fields (initial: Pending), is that variant's record.
+func compileMachineInitial(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, pkg uint32, file uint32, p syntax.Parsed, v dense.ID[syntax.Node], want uint32) {
+	if pkg == ctx.PkgIdx {
+		let prev = fb.File
+		fb.File = file
+		CompileExprNode(prog, ctx, fb, v, want, false)
+		fb.File = prev
+		return
+	}
+	if syntax.KindOf(p.Tree, v) == syntax.KIdent {
+		let nm = textOfNameNode(p, v)
+		let t = LookupTypeByKey(prog.Types, LookupDeclKey(pkg, nm, []uint32{}))
+		if t != TypeVoid && UnderlyingKind(prog.Types, t) == KindRecord {
+			EmitOp(prog, OpMakeRecord, uint8(0), instantiateWithWant(prog, pkg, nm, t, want), uint32(0), uint32(0), fb.File, v)
+			return
+		}
+	}
+	EmitOp(prog, OpZero, uint8(0), want, uint32(0), uint32(0), fb.File, v)
+}
+
+// compileMachineFunc compiles the function a machine clause v of package
+// pkg names as a closure: the field's value of type ft.
+func compileMachineFunc(prog mut Program, pkg uint32, p syntax.Parsed, v dense.ID[syntax.Node], ft uint32, file uint32, at dense.ID[syntax.Node]) {
+	if syntax.KindOf(p.Tree, v) == syntax.KIdent {
+		match prog.FnByKey.Get("\(pkg):\(textOfNameNode(p, v))") {
+		case option.Some{Value: fnIdx}:
+			let tplIdx = allocEmptyClosureTpl(prog)
+			EmitOp(prog, OpMakeClosure, uint8(0), fnIdx, tplIdx, uint32(0), file, at)
+			return
+		case option.None:
+		}
+	}
+	EmitOp(prog, OpZero, uint8(0), ft, uint32(0), uint32(0), file, at)
+}
+
+// compileMachineNone compiles the function of type ft, func(S) Option[…],
+// that gives every state None: an omitted after, work or exit clause's
+// field. Its body is the None compilePendingClosureBodies emits.
+func compileMachineNone(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, ft uint32, id dense.ID[syntax.Node]) {
+	let u = UnwrapType(prog.Types, ft)
+	let resT = prog.Types.Elem[int(u)]
+	let pStart = uint32(prog.ParamTypes.Len())
+	let pCount = int(prog.Types.Count[int(u)])
+	let aux = int(prog.Types.Aux[int(u)])
+	for i in 0..pCount {
+		prog.ParamTypes = prog.ParamTypes.Append(prog.Types.FieldType[aux+i])
+		prog.ParamMut = prog.ParamMut.Append(false)
+		prog.ParamNames = prog.ParamNames.Append("_")
+	}
+	let fnIdx = uint32(prog.Fns.Len())
+	let (fname, ln, cl) = resolveDeclSite(*prog, ctx.PkgIdx, fb.File, parsedAt(ctx, fb.File), id)
+	prog.Fns = prog.Fns.Append(FnMeta{
+		Name:       "machineNone@\(ln):\(cl)",
+		Pkg:        ctx.PkgIdx,
+		Kind:       FnKindClosure,
+		TypeIdx:    ft,
+		ParamCount: uint32(pCount),
+		ParamStart: pStart,
+		CapCount:   uint32(0),
+		SlotCount:  uint32(pCount),
+		CodeStart:  uint32(0),
+		CodeLen:    uint32(0),
+		FailsType:  TypeVoid,
+		ReturnType: resT,
+		File:       fb.File,
+		Node:       uint32(dense.Index(id)),
+		Line:       ln,
+		Col:        cl,
+		FileName:   fname,
+		IsNative:   false,
+		NativeID:   NatNone,
+		IsMethod:   false,
+		RecvName:   "",
+		IsEqLaw:    false,
+		GuardNode:  uint32(0),
+		HasGuard:   false,
+		HasParams:  false,
+	})
+	ctx.PendingClosures = ctx.PendingClosures.Append(PendingClosure{
+		FnIdx:       fnIdx,
+		File:        fb.File,
+		NodeIdx:     uint32(dense.Index(id)),
+		CapDefs:     []dense.ID[store.PNode]{},
+		CapTypes:    []uint32{},
+		CapIsRef:    []bool{},
+		TypeParams:  fb.TypeParams,
+		TypeParamID: fb.TypeParamID,
+		NoneT:       findOptionNoneType(prog, resT),
+	})
+	EmitOp(prog, OpMakeClosure, uint8(0), fnIdx, allocEmptyClosureTpl(prog), uint32(0), fb.File, id)
+}
+
+// MachineDeclarationValueEvaluates: a machine declaration used as a value
+// that a generic function reads as the prelude Machine evaluates as the
+// record stage 0's machineValue builds: Initial is the declared initial
+// state, Step returns what the declaration's step says for a drawn state
+// and run of events, and the omitted After, Work and Exit give None.
+// Mutants: eval-machine-value-compiles-as-a-type-name.
+law MachineDeclarationValueEvaluates(n int) {
+	let k = if n < 0 { 0 - (n % 100000) } else { n % 100000 }
+	let v = k % 4
+	let mut evs = []string{}
+	let mut want = v
+	let mut bits = k / 4
+	for _ in 0..5 {
+		if bits%2 == 1 {
+			evs = evs.Append("X")
+			want = (want + 1) % 4
+		} else {
+			evs = evs.Append("Y")
+		}
+		bits = bits / 2
+	}
+	let prelude = load.Unit{
+		Tab:   load.TablesOf("", "@pkg prelude prelude 1\n"),
+		Files: []bind.File{bind.File{Name: "prelude.ergo", Parsed: syntax.Parse(machineLawPrelude)}},
+		Paths: []string{"prelude.ergo"},
+		Path:  "prelude",
+		Dir:   "prelude",
+	}
+	let (ext, foreign) = load.Prelude(load.LoadAll([]load.Unit{prelude}, []types.Iface{}, 1))
+	let body = "\ntype M machine[St, Ev] {\n\tinitial: " + []string{"A", "B", "C", "D"}[v] + ",\n\tstep:    step,\n}\n\ntest T {\n\tassert idx(initialOf(M)) == \(v)\n\tassert idx(run(M, []Ev{" + strings.Join(evs, ", ") + "})) == \(want)\n\tassert nones(M) == 3\n}\n"
+	let main = load.Unit{
+		Tab:   load.Tables{Ext: ext, Foreign: foreign, PkgName: "main", PkgPath: "main"},
+		Files: []bind.File{bind.File{Name: "m.ergo", Parsed: syntax.Parse(machineLawProgram + body)}},
+		Paths: []string{"m.ergo"},
+		Path:  "main",
+		Dir:   ".",
+	}
+	let (rpt, errs) = EvalAndRunLoad(load.LoadAll([]load.Unit{prelude, main}, []types.Iface{}, 1), DefaultBudget())
+	errs.Len() == 0 && rpt.Outcomes.Len() == 1 && rpt.Outcomes[0].Status == StatusPassed
+}
+
+// machineLawPrelude is the prelude's declarations a machine value reads,
+// as std declares them.
+let machineLawPrelude = "type Closer {\n\town Close(),\n}\n\ntype Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n\ntype Enter[S] { Next S }\n\ntype Stay[S] { Next S }\n\ntype Emit[S, O] { Next S, Output O }\n\ntype Ignore {}\n\ntype Reject {}\n\ntype Done[O] { Output O }\n\ntype Tell[S, O] { Next S, Output O }\n\ntype Decision[S, O] = Enter[S] | Stay[S] | Emit[S, O] | Ignore | Reject | Done[O] | Tell[S, O]\n\ntype Timeout[E] { In duration, Signal E }\n\ntype Machine[S, E, O, F, R, W] {\n\tInitial S,\n\tStep    func(s S, e E) Decision[S, O] fails F needs R,\n\tAfter   func(s S) Option[Timeout[E]],\n\tWork    func(s S) Option[func(send func(e E)) needs W],\n\tExit    func(s S) Option[func() needs W],\n}\n\ntype InputMachine[I, S, E, O, F, R, W] {\n\tStart func(input I) S,\n\tStep  func(s S, e E) Decision[S, O] fails F needs R,\n\tAfter func(s S) Option[Timeout[E]],\n\tWork  func(s S) Option[func(send func(e E)) needs W],\n\tExit  func(s S) Option[func() needs W],\n}\n"
+
+// machineLawProgram is four states a signal X moves round and a signal Y
+// keeps, and generic functions that read a machine value as the prelude
+// Machine: its Initial, a run of its Step, and how many of its After,
+// Work and Exit give the initial state None.
+let machineLawProgram = "type A {}\n\ntype B {}\n\ntype C {}\n\ntype D {}\n\ntype St = A | B | C | D\n\ntype X {}\n\ntype Y {}\n\ntype Ev = X | Y\n\nfunc idx(s St) int {\n\tmatch s {\n\tcase A:\n\t\t0\n\tcase B:\n\t\t1\n\tcase C:\n\t\t2\n\tcase D:\n\t\t3\n\t}\n}\n\nfunc step(s St, e Ev) Decision[St, int] {\n\tmatch e {\n\tcase X:\n\t\tmatch s {\n\t\tcase A:\n\t\t\tEnter[St]{Next: B}\n\t\tcase B:\n\t\t\tEnter[St]{Next: C}\n\t\tcase C:\n\t\t\tEnter[St]{Next: D}\n\t\tcase D:\n\t\t\tEnter[St]{Next: A}\n\t\t}\n\tcase Y:\n\t\tStay[St]{Next: s}\n\t}\n}\n\nfunc initialOf[S, E, O, F, R, W](m Machine[S, E, O, F, R, W]) S { m.Initial }\n\nfunc run[S, E, O, F, R, W](m Machine[S, E, O, F, R, W], es []E) S fails F needs R {\n\tlet mut s = m.Initial\n\tfor e in es {\n\t\tmatch try m.Step(s, e) {\n\t\tcase Enter[S] as x:\n\t\t\ts = x.Next\n\t\tcase Stay[S] as x:\n\t\t\ts = x.Next\n\t\tcase _:\n\t\t}\n\t}\n\ts\n}\n\nfunc nones[S, E, O, F, R, W](m Machine[S, E, O, F, R, W]) int {\n\tlet a = match m.After(m.Initial) {\n\tcase None:\n\t\t1\n\tcase _:\n\t\t0\n\t}\n\tlet w = match m.Work(m.Initial) {\n\tcase None:\n\t\t1\n\tcase _:\n\t\t0\n\t}\n\tlet x = match m.Exit(m.Initial) {\n\tcase None:\n\t\t1\n\tcase _:\n\t\t0\n\t}\n\ta + w + x\n}\n"

@@ -463,6 +463,23 @@
           "compiler/eval:law:EncodeAndDecodeAgreeWithTheEventRule"
         ]
       }
+    },
+    {
+      "name": "eval-machine-value-compiles-as-a-type-name",
+      "origin": "wf10 ERGO-SELF-EVAL-BUILDS-THE-VALUE-OF-A-MACHINE-DECLARATION",
+      "file": "compiler/eval/machine.ergo",
+      "decl": "compileMachineValue",
+      "from": "\tif to0 == TypeVoid {\n",
+      "to": "\tif true {\n",
+      "rule": "A machine declaration's value the checker converted (its MachineConvs row) evaluates as the prelude Machine or InputMachine record stage 0's machineValue builds: Initial the initial clause's value, Step the step function, an omitted After, Work or Exit None for every state; never as the declaration's type name.",
+      "killers": [
+        "compiler/eval:law:MachineDeclarationValueEvaluates"
+      ],
+      "anchor": {
+        "tests": [
+          "compiler/eval:law:MachineDeclarationValueEvaluates"
+        ]
+      }
     }
   ]
 }

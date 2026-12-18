@@ -55,6 +55,9 @@ type PendingClosure {
 	CapIsRef    []bool,
 	TypeParams  []string,
 	TypeParamID []uint32,
+	// NoneT is, when not TypeVoid, the None record the function returns
+	// for every argument (compileMachineNone): it has no literal.
+	NoneT uint32,
 }
 
 // CompileUnitCtx holds pre-indexed compiler metadata for one package being compiled.
@@ -77,6 +80,10 @@ type CompileUnitCtx {
 	// functions, each the unchecked conversion its body means (types.md,
 	// Conversions 6).
 	Bits Map[int, bool],
+	// MachineTo is the package nodes (by index) of the machine declaration
+	// values the checker converted, each the Machine or InputMachine type
+	// it converted to (its MachineConvs; compileMachineValue).
+	MachineTo Map[int, uint32],
 	// Shared is K's files and type tables, the one entry 0: the compile walk
 	// reads them through sharedOf and never writes them.
 	Shared Map[int, unitShared],
@@ -337,6 +344,10 @@ func buildUnitCtx(prog mut Program, pkgIdx uint32, pkgPath string, d load.Typed,
 			bitsAt = bitsAt.Put(dense.Index(nw.At), true)
 		}
 	}
+	let mut machineTo = Map[int, uint32]{}
+	for c in d.T.MachineConvs {
+		machineTo = machineTo.Put(dense.Index(c.At), ImportStoreType(prog, &tctx, c.To, []uint32{}))
+	}
 	CompileUnitCtx{
 		PkgIdx:          pkgIdx,
 		PkgPath:         pkgPath,
@@ -351,6 +362,7 @@ func buildUnitCtx(prog mut Program, pkgIdx uint32, pkgPath string, d load.Typed,
 		PendingClosures: []PendingClosure{},
 		Checked:         checked,
 		Bits:            bitsAt,
+		MachineTo:       machineTo,
 		Shared:          Map[int, unitShared]{}.Put(0, unitShared{Parsed: kSlim.Parsed, Kinds: kSlim.Kinds, Ext: kSlim.Ext, Foreign: kSlim.Foreign, Ifaces: kSlim.Ifaces}),
 	}
 }
@@ -1279,6 +1291,14 @@ func compilePendingClosureBodies(prog mut Program, ctx mut CompileUnitCtx) {
 		let pc = ctx.PendingClosures[idx]
 		idx = idx + 1
 		let fnMeta = prog.Fns[int(pc.FnIdx)]
+		if pc.NoneT != TypeVoid {
+			prog.Fns[int(pc.FnIdx)].CodeStart = CurrentPC(*prog)
+			let at = syntax.NodeAt(ctx.K.Parsed[int(pc.File)].Tree, int(pc.NodeIdx))
+			EmitOp(prog, OpMakeRecord, uint8(0), pc.NoneT, uint32(0), uint32(0), pc.File, at)
+			EmitOp(prog, OpReturnVal, uint8(0), uint32(0), uint32(0), uint32(0), pc.File, at)
+			prog.Fns[int(pc.FnIdx)].CodeLen = CurrentPC(*prog) - prog.Fns[int(pc.FnIdx)].CodeStart
+			continue
+		}
 		let f = int(pc.File)
 		let p = ctx.K.Parsed[f]
 		let flNode = syntax.NodeAt(p.Tree, int(pc.NodeIdx))
