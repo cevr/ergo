@@ -1,0 +1,8 @@
+# Slow statements one hour after pair-1217c (to fold in at the next delivery)
+
+pair-1217c on hel, read 22:2xZ Dec 17 (window 21:14Z-22:21Z, 67 min; server up since 20:52Z): server CPU 78m50s over 88m26s = 89% of a core (1217b: 66%), RSS 2.2 GB. Stalls: 2 (69.4 s at 21:41Z, 9.2 s) against about 5 an hour to 28-43 s on 1217b. Slow statements (new log): 44 lines, 45.1 s summed: (1) select session_message by session_id: 1x 16.9 s; (2) select session_part where message_id in (...): 26x, 9.4 s, max 1.6 s; (3) update session_part data: 1x 9.4 s; COMMIT 4x 2.6 s; kv upsert 1x 2.5 s; session row select 3x 1.8 s. The 69 s stall's profile is DIFFUSE (Effect run loop, Schema decode, JSON stringify, sqlite 4-5%; no frame over 2% self): it is not one reader; with host load 110-150 the server thread is likely starved, and statement times include that. Next fork units by this ranking: session-message-read-is-bounded (whole-session select), session-part-batch-read (the IN list per step). exe: still on 1217b (first start built an index, missed the 120 s health wait; one retry under way).
+
+Lesson: a migration that builds an index on a large store must not count against the start health wait (exe rolled back for it).
+
+## exe box, one hour after pair-1217c (22:26Z-23:27Z Dec 17)
+Server CPU 35m42s over 61m29s = 58% of a core (1217b: 71%); host load 13. Stalls: 3, longest 8.4 s (1217b: to 25 s). Slow statements: 34 lines, 40.3 s: (1) select session_message by session_id (whole session): 4x, 24.5 s, max 13.8 s; (2) session_part in (...): 12x, 4.6 s; (3) per-session message/compaction count: 5x, 2.2 s; kv range select 2x 2.1 s; kv inbox delete 1x 1.9 s. Same top statement as hel: the whole-session message read is the first bounded-reader unit on both hosts.
