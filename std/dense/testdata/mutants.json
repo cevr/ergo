@@ -17,6 +17,148 @@
           "std/dense:CountedUseNBelowZeroFaults"
         ]
       }
+    },
+    {
+      "name": "mc-set-grow-loses",
+      "origin": "wf10/mc/E1",
+      "file": "std/dense/keys.ergo",
+      "decl": "growKeys",
+      "from": "\tfor i in 0..s.lo.Len() {\n\t\tif s.hi[i] != uint64(0) || s.lo[i] != uint64(0) {",
+      "to": "\tfor i in 1..s.lo.Len() {\n\t\tif s.hi[i] != uint64(0) || s.lo[i] != uint64(0) {",
+      "rule": "Growing the key set keeps every key it held.",
+      "killers": [
+        "std/dense:law:KeysAgreeWithAList"
+      ],
+      "anchor": {
+        "tests": [
+          "std/dense:law:KeysAgreeWithAList"
+        ]
+      }
+    },
+    {
+      "name": "dense-strings-tail-first",
+      "origin": "wf10 DN2",
+      "file": "std/dense/intern.ergo",
+      "decl": "Text",
+      "from": "\ts.tail[i-settled]\n",
+      "to": "\ts.tail[0]\n",
+      "rule": "Text of a waiting text reads its own place in the short list.",
+      "killers": [
+        "std/dense:law:DistinctValuesDistinctIDs",
+        "std/dense:law:InternTwiceSameID",
+        "std/dense:law:ValueOfIntern"
+      ],
+      "anchor": {
+        "tests": [
+          "std/dense:law:DistinctValuesDistinctIDs",
+          "std/dense:law:InternTwiceSameID",
+          "std/dense:law:ValueOfIntern"
+        ]
+      }
+    },
+    {
+      "name": "dense-texts-counts-offsets",
+      "origin": "wf10 DN2",
+      "file": "std/dense/intern.ergo",
+      "decl": "Texts",
+      "from": "{ s.spans.Len()/2 + s.tail.Len() }",
+      "to": "{ s.spans.Len() + s.tail.Len() }",
+      "rule": "Texts is the count of distinct texts: two offsets per settled text.",
+      "killers": [
+        "std/dense:law:InternTwiceSameID",
+        "std/dense:law:ValueOfIntern"
+      ],
+      "anchor": {
+        "tests": [
+          "std/dense:law:InternTwiceSameID",
+          "std/dense:law:ValueOfIntern"
+        ]
+      }
+    },
+    {
+      "name": "dense-sparse-contains-trusts-index",
+      "origin": "wf10 DN2",
+      "file": "std/dense/sparse.ergo",
+      "decl": "Contains",
+      "from": "\tk < s.members.Len() && s.members[k] == id\n",
+      "to": "\tk < s.members.Len()\n",
+      "rule": "Contains checks that the member at its index is the id: a stale index does not make a member.",
+      "killers": [
+        "std/dense:law:SparseAgreesWithSet"
+      ],
+      "anchor": {
+        "tests": [
+          "std/dense:law:SparseAgreesWithSet"
+        ]
+      }
+    },
+    {
+      "name": "dense-sparse-remove-loses-last",
+      "origin": "wf10 DN2",
+      "file": "std/dense/sparse.ergo",
+      "decl": "Remove",
+      "from": "\ts.at[int(last.n)] = uint32(k)\n",
+      "to": "\ts.at[int(last.n)] = s.at[int(last.n)]\n",
+      "rule": "Remove moves the last member and its index into the removed one's place.",
+      "killers": [
+        "std/dense:law:SparseAgreesWithSet"
+      ],
+      "anchor": {
+        "tests": [
+          "std/dense:law:SparseAgreesWithSet"
+        ]
+      }
+    },
+    {
+      "name": "dense-sparse-insert-twice",
+      "origin": "wf10 DN2",
+      "file": "std/dense/sparse.ergo",
+      "decl": "Insert",
+      "from": "\tif Contains(*s, id) {\n\t\treturn\n\t}\n\tlet i",
+      "to": "\tlet i",
+      "rule": "Insert of a member leaves the set as it is: Members holds each member once.",
+      "killers": [
+        "std/dense:law:SparseAgreesWithSet"
+      ],
+      "anchor": {
+        "tests": [
+          "std/dense:law:SparseAgreesWithSet"
+        ]
+      }
+    },
+    {
+      "name": "dense-sparse-clear-keeps",
+      "origin": "wf10 DN2",
+      "file": "std/dense/sparse.ergo",
+      "decl": "Clear",
+      "from": "{ s.members = s.members[0:0] }",
+      "to": "{ s.members = s.members }",
+      "rule": "Clear removes every member.",
+      "killers": [
+        "std/dense:law:SparseAgreesWithSet"
+      ],
+      "anchor": {
+        "tests": [
+          "std/dense:law:SparseAgreesWithSet"
+        ]
+      }
+    },
+    {
+      "name": "dense-sparse-size-off-by-one",
+      "origin": "wf10 DN2",
+      "file": "std/dense/sparse.ergo",
+      "decl": "Size",
+      "from": "func Size[K](s Sparse[K]) int { s.members.Len() }",
+      "to": "func Size[K](s Sparse[K]) int { s.members.Len() + 1 }",
+      "rule": "Size is the count of members.",
+      "killers": [
+        "std/dense:law:SparseAgreesWithSet"
+      ],
+      "anchor": {
+        "tests": [
+          "std/dense:law:SparseAgreesWithSet"
+        ]
+      }
     }
   ]
 }
