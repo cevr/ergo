@@ -2,7 +2,7 @@
 
 Every stateful subsystem in `atlas` is specified as an exhaustive finite-state Ergo machine under [models/](models/) (`M1`–`M15`), checked via [models/check.sh](models/check.sh) with `ERGO_FALLBACK=off` (`ergo test`). Every new model (`M9`–`M15`) had all safety invariants verified RED first before implementing the passing design, alongside explicit `Mutant` machines proving each `Breaks` fault is reachable and caught.
 
-**Verified totals across all 15 checked models (`ERGO_FALLBACK=off`, exit 0):** **221** passing laws, witnesses, and mutants (**109** across baseline `M1`–`M8`, **112** across new `M9`–`M15`).
+**Verified totals across all 15 checked models (`ERGO_FALLBACK=off`, exit 0):** **227** passing laws, witnesses, and mutants (**109** across baseline `M1`–`M8`, **118** across new `M9`–`M15`), as `check.sh` measured them on 2026-12-18: `pool` now runs 23 (its `MeasuringSlot` machine in [measure.ergo](models/pool/measure.ergo) included) and `kernel` 22, more than their rows below count.
 
 ## Summary Index
 
