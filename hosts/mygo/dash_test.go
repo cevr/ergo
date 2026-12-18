@@ -64,8 +64,8 @@ var buildDash = sync.OnceValues(func() ([3]string, error) {
 // driver, through a headless MyGo window whose display gives the frames,
 // its kept layout held to the rebuilt one) prints what the example's own
 // `dash-gui scene` prints (the same view on ui.TestHost, its clock moved a
-// frame at a time, which cmd/ergo's TestDashGuiAgreesWithControl holds to
-// its reference), and so does the MyGo-direct control (controls/dash-gui
+// frame at a time, whose text the example's scene case and script laws
+// hold), and so does the MyGo-direct control (controls/dash-gui
 // -headless: the hand-Go model, its window on MyGo's widgets and chart
 // package laid out and painted by ui.Tester at each frame). The window
 // binary's steps are the display's frames and

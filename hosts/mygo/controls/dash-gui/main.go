@@ -1,7 +1,6 @@
 // Dash-gui is the MyGo-direct control of examples/dash-gui (corpus wave
-// GP4c): the dashboard's model as cmd/ergo/testdata/dash-gui/control
-// writes it in hand Go (a goroutine per sensor source, buffered channels,
-// rings over fixed arrays), copied here, and the dashboard's window on
+// GP4c): the dashboard's model in hand Go (a goroutine per sensor source,
+// buffered channels, rings over fixed arrays), with the dashboard's window on
 // MyGo's own widgets, each panel's plot a box its Draw paints with MyGo's
 // Painter and its chart package (chart.MinMax, chart.LineInto). It is
 // what the Ergo window binary (cmd/dash-gui) is measured against.

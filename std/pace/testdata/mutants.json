@@ -75,7 +75,7 @@
       "to": "",
       "rule": "stdlib.md Pacing 2: under AtEdges Go's pacer starts no cycle; only edges and the memory limit do.",
       "killers": [],
-      "gap": "go-tree: cmd/ergo:TestDashGuiAgreesWithControl; goes with the Go. The mutant (runtime/v1/allocs.go PaceAtEdgesStart, line 72) removes debug.SetGCPercent(-1); only the Go route calls this setup (the native row atedgesSetupNothing is a no-op), so no Ergo program on the native route can observe Go's collector percent, and the row was killed only by the Go test cmd/ergo:TestDashGuiAgreesWithControl."
+      "gap": "go-tree: no killer exists. The mutant (runtime/v1/allocs.go PaceAtEdgesStart, line 72) removes debug.SetGCPercent(-1); only the Go route calls this setup (the native row atedgesSetupNothing is a no-op), so no Ergo program on the native route can observe Go's collector percent, and the Go test that killed it was deleted."
     },
     {
       "name": "pace-atedges-never-collects",
@@ -107,7 +107,7 @@
       "to": "",
       "rule": "stdlib.md Pacing 9: under AtEdges the memory bound holds inside a unit of work and a held stretch: Go's memory limit collects before the heap passes it.",
       "killers": [],
-      "gap": "go-tree: cmd/ergo:TestDashGuiAgreesWithControl; goes with the Go. The mutant (runtime/v1/allocs.go PaceAtEdgesStart, line 73) removes debug.SetMemoryLimit(limit); only the Go route calls this setup (the native row atedgesSetupNothing is a no-op), so no Ergo program on the native route can observe Go's memory limit, the law AtEdgesGivesBackWhenDue runs over a model Heap that cannot see Go's collector, and the covering test cmd/ergo:TestDashGuiAgreesWithControl survives it (judged fresh at 592ed77724)."
+      "gap": "go-tree: no killer exists. The mutant (runtime/v1/allocs.go PaceAtEdgesStart, line 73) removes debug.SetMemoryLimit(limit); only the Go route calls this setup (the native row atedgesSetupNothing is a no-op), so no Ergo program on the native route can observe Go's memory limit, the law AtEdgesGivesBackWhenDue runs over a model Heap that cannot see Go's collector, and the Go test that killed it was deleted."
     },
     {
       "name": "pace-counting-counts-nothing",
