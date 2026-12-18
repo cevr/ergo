@@ -710,7 +710,7 @@ func checkallCLinkFindings(store driver.PkgStore, uid uint32, files []modcheck.S
 
 // ergo check reports S108 at an extern c whose library has no link c line
 // of the root ergo.mod, a line only in a dependency module's ergo.mod does
-// not count, libc needs none, and adding the root line clears the finding
+// not count, libc links without one, and adding the root line clears the finding
 // on the next run over the same store. A concrete test, not a law: each
 // case is a whole check run.
 test ExternCWithNoRootLinkLineIsS108ThroughCheck {
