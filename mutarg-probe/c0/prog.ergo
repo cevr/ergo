@@ -1,0 +1,15 @@
+type Box { v int }
+
+type Pair { l Box, r Box }
+
+func two(x mut Box, y mut Box) {
+	x.v = x.v + 1
+	y.v = y.v * 2
+	x.v = x.v + y.v
+}
+
+func Main(argc int) string {
+	let mut p = Pair{l: Box{v: argc}, r: Box{v: argc}}
+	two(&p.l, &p.r)
+	"\(p.l.v) \(p.r.v)"
+}

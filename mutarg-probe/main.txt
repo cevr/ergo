@@ -1,0 +1,8 @@
+import io
+import os
+
+func main() fails os.Exit needs os.Ambient {
+	with context { io.Stdout: io.NewHost() } {
+		io.Stdout.Print(Main(1))
+	}
+}

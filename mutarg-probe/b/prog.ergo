@@ -1,0 +1,17 @@
+type Box { v int }
+
+func plain(b mut Box, body func()) {
+	b.v = b.v + 1
+	body()
+	b.v = b.v * 2
+}
+
+func viaLit(b mut Box) {
+	plain(b, func() { b.v = b.v + 10 })
+}
+
+func Main(argc int) string {
+	let mut x = Box{v: argc}
+	viaLit(&x)
+	"\(x.v)"
+}

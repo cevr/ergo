@@ -1,0 +1,13 @@
+type Box { v int }
+
+func plain(b mut Box, body func()) {
+	b.v = b.v + 1
+	body()
+	b.v = b.v * 2
+}
+
+func Main(argc int) string {
+	let mut c = Box{v: argc}
+	plain(&c, func() { c.v = c.v + 10 })
+	"\(c.v)"
+}
