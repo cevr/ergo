@@ -8132,6 +8132,22 @@
         "modules/atlas/envwire:law:Wire.LostStaysLost under wireCutAtARequest",
         "modules/atlas/envwire:law:Wire.LostStaysLost under wireCutAtAnAnswer"
       ]
+    },
+    {
+      "name": "atlas-instabox-memory-second-create-kept",
+      "origin": "ATLAS-ENV-ROWS-HOLD-THE-REPOSITORY-LAYOUT",
+      "file": "modules/atlas/instabox/memory.ergo",
+      "from": "\tif slices.Contains(m.boxes.Get(), name) {\n",
+      "to": "\tif slices.Contains([]string{}, name) {\n",
+      "rule": "The instabox service holds one box to a name: a second create of a name held fails, as instabox refuses it (Service's member law).",
+      "anchor": {
+        "tests": [
+          "modules/atlas/instabox:law:Service.OneBoxToAName for Memory"
+        ]
+      },
+      "killers": [
+        "modules/atlas/instabox:law:Service.OneBoxToAName for Memory"
+      ]
     }
   ]
 }
