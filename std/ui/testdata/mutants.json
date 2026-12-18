@@ -2232,6 +2232,325 @@
       "killers": [
         "std/ui:law:ZoneHitNamesItsPath"
       ]
+    },
+    {
+      "name": "ui-len-counts-parked",
+      "origin": "wf10 corpus H8a",
+      "file": "std/ui/frame.ergo",
+      "from": "func Len[E](f mut Frame[E]) int { treeSize(f, f.root) }",
+      "to": "func Len[E](f mut Frame[E]) int { arena.Len(f.nodes) }",
+      "rule": "Len counts the tree's nodes only; Retained counts the parked ones too.",
+      "killers": [
+        "std/ui:law:IncrementalEqualsFresh"
+      ]
+    },
+    {
+      "name": "ui-lis-not-strict",
+      "origin": "wf10 corpus H2a",
+      "file": "std/ui/frame.ergo",
+      "from": "\t\t\t\tif src[tails[mid]] < v {",
+      "to": "\t\t\t\tif src[tails[mid]] <= v+1 {",
+      "rule": "The kept run is strictly increasing in old positions.",
+      "killers": [
+        "std/ui:law:KeyedMovesFewest"
+      ]
+    },
+    {
+      "name": "ui-load-drop-no-cancel",
+      "origin": "wf10 corpus H2b",
+      "file": "std/ui/frame.ergo",
+      "from": "\tfor _, l in n.loads {\n\t\tf.jobs = f.jobs.Append(Cancel{Epoch: l.epoch})\n\t}\n",
+      "to": "",
+      "rule": "A load under a removed node is one Cancel of its epoch.",
+      "killers": [
+        "std/ui:law:LoadFollowsModel"
+      ]
+    },
+    {
+      "name": "ui-loads-outlive-pass",
+      "origin": "wf10 corpus UC-3",
+      "file": "std/ui/frame.ergo",
+      "from": "\tf.nloads = 0\n",
+      "to": "",
+      "rule": "A pass's loads are only the loads it wrote: the reused storage past them is not read.",
+      "killers": [
+        "std/ui:law:LoadFollowsModel"
+      ]
+    },
+    {
+      "name": "ui-move-as-remove-insert",
+      "origin": "wf10 corpus H2a",
+      "file": "std/ui/frame.ergo",
+      "from": "\t\t\tif !used[o.Value] {",
+      "to": "\t\t\tif !used[o.Value] && o.Value == len(src) {",
+      "rule": "A reused child that moved is one Move, never a Remove and an Insert (identity lost).",
+      "killers": [
+        "std/ui:law:KeyedIdentity"
+      ]
+    },
+    {
+      "name": "ui-moves-all-kept",
+      "origin": "wf10 corpus H2a",
+      "file": "std/ui/frame.ergo",
+      "from": "\t\t\tif !keep[j] {",
+      "to": "\t\t\tif !keep[j] && false {",
+      "rule": "A reused child outside the kept increasing run is moved.",
+      "killers": [
+        "std/ui:law:KeyedIdentity"
+      ]
+    },
+    {
+      "name": "ui-moves-none-kept",
+      "origin": "wf10 corpus H2a",
+      "file": "std/ui/frame.ergo",
+      "from": "\t\t\tkeep[j] = true\n",
+      "to": "",
+      "rule": "The longest increasing run of reused children stays: an unchanged pass is an empty patch.",
+      "killers": [
+        "std/ui:law:IdempotentCommit"
+      ]
+    },
+    {
+      "name": "ui-off-not-inherited",
+      "origin": "wf10 corpus H4r",
+      "file": "std/ui/frame.ergo",
+      "from": "off: (p >= 0 && f.specs[p].off) || disables(n),",
+      "to": "off: disables(n),",
+      "rule": "A node under a disabled Fieldset at any depth is disabled for Handle.",
+      "killers": [
+        "std/ui:law:PressGivesSignal"
+      ]
+    },
+    {
+      "name": "ui-off-not-updated",
+      "origin": "wf10 corpus H4r",
+      "file": "std/ui/frame.ergo",
+      "from": "\t\tn.off = sp.off\n\t\tn.focusAs = sp.focusAs\n\t})\n}",
+      "to": "\t\tn.focusAs = sp.focusAs\n\t})\n}",
+      "rule": "A kept node's disabled state follows the pass that wrote it.",
+      "killers": [
+        "std/ui:law:PressGivesSignal"
+      ]
+    },
+    {
+      "name": "ui-oninput-not-updated",
+      "origin": "wf10 corpus H2a",
+      "file": "std/ui/frame.ergo",
+      "from": "\n\t\tn.onText = sp.onText\n",
+      "to": "\n",
+      "rule": "A reused Input sends the signal function of the last pass.",
+      "killers": [
+        "std/ui:law:PressGivesSignal"
+      ]
+    },
+    {
+      "name": "ui-open-no-cut",
+      "origin": "wf10 corpus H8a",
+      "file": "std/ui/frame.ergo",
+      "from": "\tf.parent = put(f, n, option.None, option.None, at)\n\tbody() catch {\n\tcase err:\n\t\tcut(f, m)\n",
+      "to": "\tf.parent = put(f, n, option.None, option.None, at)\n\tbody() catch {\n\tcase err:\n\t\tlet _ = m\n",
+      "rule": "A failure that leaves a container's body cuts the container and what its body wrote, so a catch right after a container is a boundary.",
+      "killers": [
+        "std/ui:law:BoundaryFollowsModel"
+      ]
+    },
+    {
+      "name": "ui-open-parent-not-restored",
+      "origin": "wf10 corpus H2a",
+      "file": "std/ui/frame.ergo",
+      "from": "\t\treturn err\n\t}\n\tf.parent = m.parent\n}\n\n// Fieldset",
+      "to": "\t\treturn err\n\t}\n}\n\n// Fieldset",
+      "rule": "A container's children are written under it, and its later siblings under its parent.",
+      "killers": [
+        "std/ui:law:BoundaryFollowsModel"
+      ]
+    },
+    {
+      "name": "ui-parked-never-released",
+      "origin": "wf10 corpus H8a",
+      "file": "std/ui/frame.ergo",
+      "from": "\t\tif !back[i] {\n\t\t\tif park {",
+      "to": "\t\tif !back[i] {\n\t\t\tif true {",
+      "rule": "A parked child the pass does not write again is released at a pass in which no group under its parent stops.",
+      "killers": [
+        "std/ui:law:BoundaryFollowsModel"
+      ]
+    },
+    {
+      "name": "ui-parked-not-revived",
+      "origin": "wf10 corpus H8a",
+      "file": "std/ui/frame.ergo",
+      "from": "\t\t} else if revive[j] {",
+      "to": "\t\t} else if false {",
+      "rule": "A parked child that a pass writes again comes back with its Id, cells and loads.",
+      "killers": [
+        "std/ui:law:BoundaryFollowsModel"
+      ]
+    },
+    {
+      "name": "ui-patch-skips-changed-node",
+      "origin": "wf10 corpus H2a",
+      "file": "std/ui/frame.ergo",
+      "from": "\tif !shows(f, r, sp.node) {",
+      "to": "\tif false {",
+      "rule": "A node whose content changed is one Set in the patch.",
+      "killers": [
+        "std/ui:law:IncrementalEqualsFresh"
+      ]
+    },
+    {
+      "name": "ui-pending-each-unchecked",
+      "origin": "wf10 corpus NS2c fix 4",
+      "file": "std/ui/frame.ergo",
+      "from": "\t\tif f.specs[s].id.each == each {\n",
+      "to": "\t\tif false {\n",
+      "rule": "A kept group defers its tops' counts only when no node before it under the parent shares their row site.",
+      "killers": [
+        "std/ui:law:GroupSkipsCountsItsRuns"
+      ]
+    },
+    {
+      "name": "ui-pending-untaken",
+      "origin": "wf10 corpus NS2c fix 4",
+      "file": "std/ui/frame.ergo",
+      "from": "\tif pendingUnder(f, s.parent) {\n\t\ttakePending(f, s.parent)\n\t}\n",
+      "to": "",
+      "rule": "A write under a parent first takes the deferred counts of the kept groups written again under it, so it takes the count after theirs.",
+      "killers": [
+        "std/ui:law:FramePendingCountsBeforeLaterWrites"
+      ]
+    },
+    {
+      "name": "ui-prior-place-unchecked",
+      "origin": "wf10 corpus NS2c fix 1",
+      "file": "std/ui/frame.ergo",
+      "from": "\t\tif idOf(f, r) == id {\n",
+      "to": "\t\tif true {\n",
+      "rule": "prior takes the old child at the node's place only when it has the node's identity.",
+      "killers": [
+        "std/ui:law:FramePriorKeepsIdentityAndCounts"
+      ]
+    },
+    {
+      "name": "ui-prior-place-uncounted",
+      "origin": "wf10 corpus NS2c fix 1",
+      "file": "std/ui/frame.ergo",
+      "from": "\t\tf.specs[p].nkids = f.specs[p].nkids + w\n",
+      "to": "",
+      "rule": "A pass whose children come back in order indexes no parent's children: each child's place is counted as it is written.",
+      "killers": [
+        "std/ui:law:FramePriorKeepsIdentityAndCounts"
+      ]
+    },
+    {
+      "name": "ui-render-view-no-needs",
+      "origin": "wf10 corpus H8b",
+      "file": "std/ui/frame.ergo",
+      "from": "func Render[E comparable, S, R](f mut Frame[E], view func(f mut Frame[E], s S) needs R, s S) []Op[E] needs R {",
+      "to": "func Render[E comparable, S](f mut Frame[E], view func(f mut Frame[E], s S), s S) []Op[E] {",
+      "rule": "ui.Render takes a view whose row needs capabilities (needs R).",
+      "killers": [
+        "std/ui:RenderTakesAViewWithNeeds"
+      ]
+    },
+    {
+      "name": "ui-revived-content-stale",
+      "origin": "wf10 corpus H8a",
+      "file": "std/ui/frame.ergo",
+      "from": "\t\t\t\t\tn.node = sp.node\n",
+      "to": "",
+      "rule": "A revived node shows what the pass wrote for it, not what it showed when it was parked.",
+      "killers": [
+        "std/ui:law:IncrementalEqualsFresh"
+      ]
+    },
+    {
+      "name": "ui-root-link-lost",
+      "origin": "wf10 corpus UC-3",
+      "file": "std/ui/frame.ergo",
+      "from": "\t\t\tf.specs[f.last].next = i\n",
+      "to": "",
+      "rule": "The children of the root are linked in the order the pass wrote them.",
+      "killers": [
+        "std/ui:law:IncrementalEqualsFresh"
+      ]
+    },
+    {
+      "name": "ui-same-live-ignores-parent",
+      "origin": "wf10 corpus UC-4",
+      "file": "std/ui/frame.ergo",
+      "from": "live: (p < 0 || f.specs[p].live) && arena.Has",
+      "to": "live: arena.Has",
+      "rule": "A Same under a node that comes back from being parked runs its body.",
+      "killers": [
+        "std/ui:law:SameEqualsRecompute"
+      ]
+    },
+    {
+      "name": "ui-seen-outlives-pass",
+      "origin": "wf10 corpus UC-3",
+      "file": "std/ui/frame.ergo",
+      "from": "\tf.pass = f.pass + 1\n",
+      "to": "",
+      "rule": "The identity counts start empty each pass, though the map's storage is reused: a count is stale once its pass is over.",
+      "killers": [
+        "std/ui:law:IdempotentCommit"
+      ]
+    },
+    {
+      "name": "ui-shrink-keeps-stale-child",
+      "origin": "wf10 corpus H2a",
+      "file": "std/ui/frame.ergo",
+      "from": "\t\t\temit(f, Remove{Id: Id[E]{ref: r}})\n\t\t\tif park {\n\t\t\t\tparked = parked.Append(r)\n\t\t\t} else {\n\t\t\t\tdrop(f, r)\n\t\t\t}",
+      "to": "\t\t\temit(f, Remove{Id: Id[E]{ref: r}})\n\t\t\tif park {\n\t\t\t\tparked = parked.Append(r)\n\t\t\t}",
+      "rule": "A removed child is freed from the arena with every node below it.",
+      "killers": [
+        "std/ui:law:IncrementalEqualsFresh"
+      ]
+    },
+    {
+      "name": "ui-shrink-no-remove-op",
+      "origin": "wf10 corpus H2a",
+      "file": "std/ui/frame.ergo",
+      "from": "\t\t\temit(f, Remove{Id: Id[E]{ref: r}})\n",
+      "to": "",
+      "rule": "A child the pass no longer writes is one Remove in the patch.",
+      "killers": [
+        "std/ui:law:IncrementalEqualsFresh"
+      ]
+    },
+    {
+      "name": "ui-sibling-link-lost",
+      "origin": "wf10 corpus UC-3",
+      "file": "std/ui/frame.ergo",
+      "from": "\t\t\tf.specs[f.specs[p].last].next = i\n",
+      "to": "",
+      "rule": "The children of a spec are linked in the order the pass wrote them.",
+      "killers": [
+        "std/ui:law:IncrementalEqualsFresh"
+      ]
+    },
+    {
+      "name": "ui-skip-reconciles",
+      "origin": "wf10 corpus UC-4",
+      "file": "std/ui/frame.ergo",
+      "from": "\t\t\tif !f.specs[s].skip {\n\t\t\t\tupdate(f, s, r)\n\t\t\t\treconcile[E](f, s, r)\n\t\t\t}",
+      "to": "\t\t\tupdate(f, s, r)\n\t\t\treconcile[E](f, s, r)",
+      "rule": "A skipped Same's subtree is kept as it is, not reconciled with an empty body.",
+      "killers": [
+        "std/ui:law:SameEqualsRecompute"
+      ]
+    },
+    {
+      "name": "ui-slotkey-drops-key",
+      "origin": "wf10 LY MI-4 (MAP-INT rule 7)",
+      "file": "std/ui/frame.ergo",
+      "from": " | (ri << 12) | key",
+      "to": " | (ri << 12) | (0 * key)",
+      "rule": "ui counts a node's identity by its whole slot: rows of one Each with distinct int keys count apart, on the packed key as on the struct (slotKey).",
+      "killers": [
+        "std/ui:law:KeyedIdentity"
+      ]
     }
   ]
 }

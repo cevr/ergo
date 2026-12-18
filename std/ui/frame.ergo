@@ -3150,6 +3150,95 @@ law SlotKeyKeepsSiteIdentity(seed int) {
 	slotKey(&badParent) < 0 && slotKey(&badKey) < 0
 }
 
+// FramePriorKeepsIdentityAndCounts: a child at a place is reused only when
+// its identity is the one that was there, so a changed key is a Remove
+// and an Insert, never a Set of the old node; and children that come back
+// in order are found at their places, not in the pass's index.
+law FramePriorKeepsIdentityAndCounts() {
+	let mut f = NewFrame[int]()
+	let rows = func(g mut Frame[int], ks []int) {
+		Column(g, Plain()) {
+			Each(g, ks, func(k int) Key { ByInt(k) }) func(k int) {
+				Text(g, "r\(k)")
+			}
+		}
+	}
+	let one = func(g mut Frame[int], s int) { rows(g, []int{1}) }
+	let _ = Render(&f, one, 0)
+	let old = Kids(&f, Kids(&f, Root(&f))[0])[0]
+	let two = func(g mut Frame[int], s int) { rows(g, []int{2}) }
+	let ops = Render(&f, two, 0)
+	let mut removed = false
+	let mut inserted = false
+	for op in ops {
+		match op {
+		case Remove[int] as x:
+			if x.Id == old {
+				removed = true
+			}
+		case Insert[int]:
+			inserted = true
+		case _:
+		}
+	}
+	if !removed || !inserted || Kids(&f, Kids(&f, Root(&f))[0]).Len() != 1 {
+		return false
+	}
+	let mut q = NewFrame[int]()
+	let back = func(g mut Frame[int], s int) {
+		Column(g, Plain()) {
+			Text(g, "a")
+			Text(g, "b")
+		}
+	}
+	let _ = Render(&q, back, 0)
+	let _ = Render(&q, back, 0)
+	Unplaced(&q) == 0
+}
+
+// FramePendingCountsBeforeLaterWrites: a kept group that defers its tops'
+// counts under a parent takes them before a later call at the same site
+// there, so that call is the next identity and keeps its node when the
+// group later runs.
+law FramePendingCountsBeforeLaterWrites() {
+	let mut p = NewFrame[int]()
+	let one = func(g mut Frame[int], s int) { frameSingleB(g, 0) }
+	let two = func(g mut Frame[int], s int) {
+		frameSingleB(g, 0)
+		frameQText(g, 5)
+	}
+	let three = func(g mut Frame[int], s int) {
+		frameSingleB(g, 1)
+		frameQText(g, 5)
+	}
+	let _ = Render(&p, one, 0)
+	let _ = Render(&p, two, 0)
+	let before = Kids(&p, Root(&p))
+	if before.Len() != 2 {
+		return false
+	}
+	let _ = Render(&p, three, 0)
+	let after = Kids(&p, Root(&p))
+	after.Len() == 2 && after[1] == before[1]
+}
+
+// frameViewNeedsCap is a view that needs capA for
+// RenderTakesAViewWithNeeds. (a test's helper)
+func frameViewNeedsCap(f mut Frame[int], s int) needs capA {
+	Text(f, "v\(capA.tagA())")
+}
+
+// RenderTakesAViewWithNeeds: Render's view parameter keeps the view's
+// capability row, so a view that needs a capability can be given to it
+// inside the with that provides the capability.
+test RenderTakesAViewWithNeeds {
+	let mut f = NewFrame[int]()
+	with context { capA: aIs{v: 1} } {
+		let ops = Render(&f, frameViewNeedsCap, 0)
+		assert ops.Len() > 0
+	}
+}
+
 // owner is the node of the last pass that the current parent spec was:
 // the root for the top, Null when the parent is new in this pass.
 func owner[E](f mut Frame[E], parent int) arena.Ref[node[E]] {
