@@ -43,6 +43,18 @@ law PadKeepsText(s string, w int, r rune) {
 	HasSuffix(PadLeft(s, width, r), s) && HasPrefix(PadRight(s, width, r), s)
 }
 
+// PadPadsWithTheRune: PadLeft puts copies of the pad rune before s and
+// PadRight after it, enough to make width runes.
+law PadPadsWithTheRune(s string, w int, r rune) {
+	let width = w % 64
+	let n = utf8.RuneCount(s)
+	if width <= n {
+		return PadLeft(s, width, r) == s && PadRight(s, width, r) == s
+	}
+	let pad = utf8.RuneText(r)
+	PadLeft(s, width, r) == strings.Repeat(pad, width-n)+s && PadRight(s, width, r) == s+strings.Repeat(pad, width-n)
+}
+
 // CompareIsAntisymmetric: Compare(a, b) is -Compare(b, a), and 0 only for
 // equal texts.
 law CompareIsAntisymmetric(a string, b string) { Compare(a, b) == -Compare(b, a) && (Compare(a, b) == 0) == (a == b) }
