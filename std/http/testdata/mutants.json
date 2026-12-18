@@ -878,6 +878,278 @@
       "killers": [
         "std/http:law:ParseQuerySortsKeysAndKeepsValues"
       ]
+    },
+    {
+      "name": "sq-group",
+      "origin": "S-query",
+      "file": "std/http/query.ergo",
+      "from": "if g.name == f.Name {",
+      "to": "if false {",
+      "rule": "The values of one key are one group: a repeated scalar key is not last-wins and a list keeps every value.",
+      "killers": [
+        "std/http:law:QueryDecodesByTheRule"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:law:QueryDecodesByTheRule"
+        ]
+      }
+    },
+    {
+      "name": "sq-int",
+      "origin": "S-query",
+      "file": "std/http/query.ergo",
+      "from": "strconv.ParseInt(v, 10, 64)",
+      "to": "strconv.ParseInt(v, 8, 64)",
+      "rule": "An integer field reads a decimal value.",
+      "killers": [
+        "std/http:law:QueryDecodesByTheRule"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:law:QueryDecodesByTheRule"
+        ]
+      }
+    },
+    {
+      "name": "sq-list-order",
+      "origin": "S-query",
+      "file": "std/http/query.ergo",
+      "from": "return r.groups[r.at.Get()].values[i]",
+      "to": "return r.groups[r.at.Get()].values[len(r.groups[r.at.Get()].values)-1-i]",
+      "rule": "A list field takes its key's values in query order.",
+      "killers": [
+        "std/http:law:QueryListTakesQueryOrder"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:law:QueryListTakesQueryOrder"
+        ]
+      }
+    },
+    {
+      "name": "sq-path",
+      "origin": "S-query",
+      "file": "std/http/query.ergo",
+      "from": "return r.groups[r.at.Get()].name\n",
+      "to": "return \"\"\n",
+      "rule": "A value that does not parse fails WireWrongKind with its key as Path.",
+      "killers": [
+        "std/http:law:QueryDecodesByTheRule"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:law:QueryDecodesByTheRule"
+        ]
+      }
+    },
+    {
+      "name": "sq-repeat-first-wins",
+      "origin": "S-query",
+      "file": "std/http/query.ergo",
+      "from": "if g.values.Len() != 1 {",
+      "to": "if g.values.Len() == 0 {",
+      "rule": "A scalar field refuses a key given twice; it never takes the first value.",
+      "killers": [
+        "std/http:law:QueryDecodesByTheRule"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:law:QueryDecodesByTheRule"
+        ]
+      }
+    },
+    {
+      "name": "sq-repeat-untyped",
+      "origin": "S-query",
+      "file": "std/http/query.ergo",
+      "from": "case option.Some as key:\n\t\t\treturn QueryRepeated{Key: key.Value}",
+      "to": "case option.Some:\n\t\t\treturn w",
+      "rule": "A repeated scalar key is the typed QueryRepeated naming the key, not a WireWrongKind.",
+      "killers": [
+        "std/http:law:QueryDecodesByTheRule"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:law:QueryDecodesByTheRule"
+        ]
+      }
+    },
+    {
+      "name": "sq-uint",
+      "origin": "S-query",
+      "file": "std/http/query.ergo",
+      "from": "n = n*10 + d",
+      "to": "n = n*10 + d + 1",
+      "rule": "An unsigned field reads a decimal value.",
+      "killers": [
+        "std/http:law:QueryDecodesByTheRule"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:law:QueryDecodesByTheRule"
+        ]
+      }
+    },
+    {
+      "name": "e3-success-empty",
+      "origin": "E3",
+      "file": "std/http/router.ergo",
+      "from": "if route.Status == 204 || route.Status == 205",
+      "to": "if route.Status == 204",
+      "rule": "A 205 success is empty, like a 204.",
+      "killers": [
+        "std/http:law:SuccessUsesRoute"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:law:SuccessUsesRoute"
+        ]
+      }
+    },
+    {
+      "name": "e3-success-status",
+      "origin": "E3",
+      "file": "std/http/router.ergo",
+      "from": "\tJSON(route.Status, body)",
+      "to": "\tJSON(200, body)",
+      "rule": "Success takes the matched route's explicit status.",
+      "killers": [
+        "std/http:law:SuccessUsesRoute"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:law:SuccessUsesRoute"
+        ]
+      }
+    },
+    {
+      "name": "gx8-segments-name-literal",
+      "origin": "wf10 GX8",
+      "file": "std/http/router.ergo",
+      "from": "\t\tif strings.HasPrefix(w, \":\") && w.Len() > 1 {",
+      "to": "\t\tif strings.HasPrefix(w, \":\") && w.Len() > 2 {",
+      "rule": "stdlib.md std http Match (GX8): the segment check before the split takes a :name segment as a capture, as the split does.",
+      "killers": [
+        "std/http:law:OneCharParamIsACapture"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:law:OneCharParamIsACapture"
+        ]
+      }
+    },
+    {
+      "name": "gx8-segments-skip",
+      "origin": "wf10 GX8",
+      "file": "std/http/router.ergo",
+      "from": "\t\twant = strings.Slice(want, wi+1, want.Len())",
+      "to": "\t\twant = strings.Slice(want, if wi+2 < want.Len() { wi + 2 } else { want.Len() }, want.Len())",
+      "rule": "stdlib.md std http Match (GX8): the segment check walks each segment of the route's path once.",
+      "killers": [
+        "std/http:law:OneCharParamIsACapture"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:law:OneCharParamIsACapture"
+        ]
+      }
+    },
+    {
+      "name": "gx9-json-204-body",
+      "origin": "wf10 GX9",
+      "file": "std/http/router.ergo",
+      "from": "\tif route.Status == 205 || route.Status == 204 { return Success(route, \"\") }\n\ttry json.EncodeWith(",
+      "to": "\ttry json.EncodeWith(",
+      "rule": "stdlib.md, std http 10 (GX9): SuccessJSON of a 204 or a 205 has no body, as Success has none.",
+      "killers": [
+        "std/http:law:SuccessJSONIsSuccess"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:law:SuccessJSONIsSuccess"
+        ]
+      }
+    },
+    {
+      "name": "gx9-json-type-dropped",
+      "origin": "wf10 GX9",
+      "file": "std/http/router.ergo",
+      "from": "\t\ttry SendBytes(route.Status, []Field{Field{Name: \"Content-Type\", Value: \"application/json\"}}, text)",
+      "to": "\t\ttry SendBytes(route.Status, []Field{}, text)",
+      "rule": "stdlib.md, std http 10 (GX9): SuccessJSON's body is application/json, as Success's is.",
+      "killers": [
+        "std/http:law:SuccessJSONIsSuccess"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:law:SuccessJSONIsSuccess"
+        ]
+      }
+    },
+    {
+      "name": "http-allow-head",
+      "origin": "wf10 H2",
+      "file": "std/http/router.ergo",
+      "from": "if m == \"GET\" { withHead = withHead.Append(\"HEAD\") }",
+      "to": "if m == \"NEVER\" { withHead = withHead.Append(\"HEAD\") }",
+      "rule": "A 405's Allow names HEAD when a GET route serves it.",
+      "killers": [
+        "std/http:law:AllowIsWhatMatches"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:law:AllowIsWhatMatches"
+        ]
+      }
+    },
+    {
+      "name": "http-allow-once",
+      "origin": "wf10 H2",
+      "file": "std/http/router.ergo",
+      "from": "if !slices.Contains(allow, route.Method) { allow = allow.Append(route.Method) }",
+      "to": "allow = allow.Append(route.Method)",
+      "rule": "A 405's Allow names each method once.",
+      "killers": [
+        "std/http:law:AllowIsWhatMatches"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:law:AllowIsWhatMatches"
+        ]
+      }
+    },
+    {
+      "name": "http-head-fallback",
+      "origin": "wf10 G1",
+      "file": "std/http/router.ergo",
+      "from": "if method == \"HEAD\"",
+      "to": "if method == \"NEVER\"",
+      "rule": "HEAD uses a GET route only when no explicit HEAD route matches.",
+      "killers": [
+        "std/http:law:AllowIsWhatMatches"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:law:AllowIsWhatMatches"
+        ]
+      }
+    },
+    {
+      "name": "http-route-parameters",
+      "origin": "wf10 G1",
+      "file": "std/http/router.ergo",
+      "from": "params[strings.TrimPrefix(part, \":\")] = got[i]",
+      "to": "params[strings.TrimPrefix(part, \":\")] = \"wrong\"",
+      "rule": "A path built from a route and parameter values recovers those values.",
+      "killers": [
+        "std/http:law:BuiltPathMatches"
+      ],
+      "anchor": {
+        "tests": [
+          "std/http:law:BuiltPathMatches"
+        ]
+      }
     }
 ]
 }

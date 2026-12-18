@@ -142,6 +142,20 @@ law MatchIsSplitMatch(pattern []int, path []int) {
 	found == split
 }
 
+// OneCharParamIsACapture: a one-letter parameter segment (":x") captures a
+// non-empty path segment just as a longer name (":name") does.
+law OneCharParamIsACapture(n int) {
+	let names = []string{"a", "b", "7", "xyz"}
+	let seg = names[((n%names.Len())+names.Len())%names.Len()]
+	let route = Route{Value: "one", Method: "GET", Path: "/:x", Status: 200}
+	match Match([]Route[string]{route}, "GET", "/"+seg) {
+	case Found as f:
+		f.Params.Get("x") == option.Some{seg}
+	case NotFound, MethodNotAllowed:
+		false
+	}
+}
+
 func Match[T](routes []Route[T], method string, path string) MatchResult[T] {
 	let mut allow = []string{}
 	for route in routes {

@@ -110,15 +110,6 @@
     {"name":"cu4b-stop-loses-takes", "origin":"wf10 CU4b", "file":"std/exec/exec.ergo", "from":"\town Stop() int,", "to":"\tStop() int,", "rule":"Stop consumes the Running; no later Wait may use it.", "killers":["internal/stage0/check:TestExecStopTakes"], "anchor":{"tests":["internal/stage0/check:TestExecStopTakes"]}},
     {"name":"b16d-flat-release-skips-variant", "origin":"batch-16d OPT4b merge (B1 release glue meets OPT2's flat Option)", "file":"internal/stage0/lower/release.go", "from":"b.WriteString(\"case \" + strconv.Itoa(k) + \": \" + g.release(v, fu.flatNarrow(tc, x, k)))", "to":"b.WriteString(\"case \" + strconv.Itoa(k) + \": \" + g.release(v, fu.flatNarrow(tc, x, k))[:0])", "rule":"An owned flat union's release releases its active variant's resources, as the interface form does.", "killers":["internal/stage0/lower:TestFlatUnionsAgree"]},
     {"name":"b16d-map-take-option-none", "origin":"batch-16d OPT4b merge (Map.Take meets OPT2's flat Option)", "file":"internal/stage0/lower/decls.go", "from":"\" = \" + fc.optionSome(tuple.Types[0], v, fc.site) + \" }\\n\"", "to":"\" = \" + fc.optionNone(tuple.Types[0], fc.site) + \" }\\n\"", "rule":"Map.Take's Option is Some of the taken value when the key was present, in either Go form of Option.", "killers":["internal/stage0/lower:TestTaskOwnershipRunModel"]},
-    { "name": "sq-uint", "origin": "S-query", "file": "std/http/query.ergo", "from": "n = n*10 + d", "to": "n = n*10 + d + 1", "rule": "An unsigned field reads a decimal value.", "killers": ["internal/stage0/lower:TestStdHTTPLawsRun"], "anchor": {"tests": ["internal/stage0/lower:TestStdHTTPLawsRun"]} },
-    { "name": "sq-int", "origin": "S-query", "file": "std/http/query.ergo", "from": "strconv.ParseInt(v, 10, 64)", "to": "strconv.ParseInt(v, 8, 64)", "rule": "An integer field reads a decimal value.", "killers": ["internal/stage0/lower:TestStdHTTPLawsRun"], "anchor": {"tests": ["internal/stage0/lower:TestStdHTTPLawsRun"]} },
-    { "name": "sq-path", "origin": "S-query", "file": "std/http/query.ergo", "from": "return r.groups[r.at.Get()].name\n", "to": "return \"\"\n", "rule": "A value that does not parse fails WireWrongKind with its key as Path.", "killers": ["internal/stage0/lower:TestStdHTTPLawsRun"], "anchor": {"tests": ["internal/stage0/lower:TestStdHTTPLawsRun"]} },
-    { "name": "sq-list-order", "origin": "S-query", "file": "std/http/query.ergo", "from": "return r.groups[r.at.Get()].values[i]", "to": "return r.groups[r.at.Get()].values[len(r.groups[r.at.Get()].values)-1-i]", "rule": "A list field takes its key's values in query order.", "killers": ["internal/stage0/lower:TestStdHTTPLawsRun"], "anchor": {"tests": ["internal/stage0/lower:TestStdHTTPLawsRun"]} },
-    { "name": "sq-group", "origin": "S-query", "file": "std/http/query.ergo", "from": "if g.name == f.Name {", "to": "if false {", "rule": "The values of one key are one group: a repeated scalar key is not last-wins and a list keeps every value.", "killers": ["internal/stage0/lower:TestStdHTTPLawsRun"], "anchor": {"tests": ["internal/stage0/lower:TestStdHTTPLawsRun"]} },
-    { "name": "sq-repeat-untyped", "origin": "S-query", "file": "std/http/query.ergo", "from": "case option.Some as key:\n\t\t\treturn QueryRepeated{Key: key.Value}", "to": "case option.Some:\n\t\t\treturn w", "rule": "A repeated scalar key is the typed QueryRepeated naming the key, not a WireWrongKind.", "killers": ["internal/stage0/lower:TestStdHTTPLawsRun"], "anchor": {"tests": ["internal/stage0/lower:TestStdHTTPLawsRun"]} },
-    { "name": "sq-repeat-first-wins", "origin": "S-query", "file": "std/http/query.ergo", "from": "if g.values.Len() != 1 {", "to": "if g.values.Len() == 0 {", "rule": "A scalar field refuses a key given twice; it never takes the first value.", "killers": ["internal/stage0/lower:TestStdHTTPLawsRun"], "anchor": {"tests": ["internal/stage0/lower:TestStdHTTPLawsRun"]} },
-    { "name": "e3-success-status", "origin": "E3", "file": "std/http/router.ergo", "from": "\tJSON(route.Status, body)", "to": "\tJSON(200, body)", "rule": "Success takes the matched route's explicit status.", "killers": ["internal/stage0/lower:TestStdHTTPLawsRun"], "anchor": {"tests": ["internal/stage0/lower:TestStdHTTPLawsRun"]} },
-    { "name": "e3-success-empty", "origin": "E3", "file": "std/http/router.ergo", "from": "if route.Status == 204 || route.Status == 205", "to": "if route.Status == 204", "rule": "A 205 success is empty, like a 204.", "killers": ["internal/stage0/lower:TestStdHTTPLawsRun"], "anchor": {"tests": ["internal/stage0/lower:TestStdHTTPLawsRun"]} },
     {"name":"http-imports-fstest","origin":"wf10 G1f r2","file":"std/http/client.ergo","from":"import time\n","to":"import time\nimport fstest\n\nfunc unexpectedTestDependency() fstest.Tree {\n\treturn fstest.NewTree([]fstest.Node{})\n}\n","rule":"A production http import does not depend on fstest, even through law helpers.","killers":["internal/stage0/lower:TestHTTPHasNoTestProviderDependency"],"anchor":{"tests":["internal/stage0/lower:TestHTTPHasNoTestProviderDependency"]}},
     {
       "name": "root-host-joins",
@@ -138,24 +129,6 @@
       "rule": "A step out of the root is fs.Escapes, never Failed.",
       "killers": ["internal/stage0/lower:TestFSRootTreeAgreesWithHost"],
       "anchor": {"tests": ["internal/stage0/lower:TestFSRootTreeAgreesWithHost"]}
-    },
-    {
-      "name": "http-route-parameters",
-      "origin": "wf10 G1",
-      "file": "std/http/router.ergo",
-      "from": "params[strings.TrimPrefix(part, \":\")] = got[i]",
-      "to": "params[strings.TrimPrefix(part, \":\")] = \"wrong\"",
-      "rule": "A path built from a route and parameter values recovers those values.",
-      "killers": ["internal/stage0/lower:TestStdHTTPLawsRun"], "anchor": {"tests": ["internal/stage0/lower:TestStdHTTPLawsRun"]}
-    },
-    {
-      "name": "http-head-fallback",
-      "origin": "wf10 G1",
-      "file": "std/http/router.ergo",
-      "from": "if method == \"HEAD\"",
-      "to": "if method == \"NEVER\"",
-      "rule": "HEAD uses a GET route only when no explicit HEAD route matches.",
-      "killers": ["internal/stage0/lower:TestStdHTTPLawsRun"], "anchor": {"tests": ["internal/stage0/lower:TestStdHTTPLawsRun"]}
     },
     {
       "name": "go-share-result",
@@ -210,24 +183,6 @@
       "to": "\t\treturn false\n",
       "rule": "interop.md Lowering 3 (H5): a Go struct's field read through a go.Ref that only Go calls take is Go's map, so r.Header.Set reaches Go.",
       "killers": ["internal/stage0/lower:TestImportGoHeaderWriteReachesGo"]
-    },
-    {
-      "name": "http-allow-head",
-      "origin": "wf10 H2",
-      "file": "std/http/router.ergo",
-      "from": "if m == \"GET\" { withHead = withHead.Append(\"HEAD\") }",
-      "to": "if m == \"NEVER\" { withHead = withHead.Append(\"HEAD\") }",
-      "rule": "A 405's Allow names HEAD when a GET route serves it.",
-      "killers": ["internal/stage0/lower:TestStdHTTPLawsRun"], "anchor": {"tests": ["internal/stage0/lower:TestStdHTTPLawsRun"]}
-    },
-    {
-      "name": "http-allow-once",
-      "origin": "wf10 H2",
-      "file": "std/http/router.ergo",
-      "from": "if !slices.Contains(allow, route.Method) { allow = allow.Append(route.Method) }",
-      "to": "allow = allow.Append(route.Method)",
-      "rule": "A 405's Allow names each method once.",
-      "killers": ["internal/stage0/lower:TestStdHTTPLawsRun"], "anchor": {"tests": ["internal/stage0/lower:TestStdHTTPLawsRun"]}
     },
     {
       "name": "g3-omit",
@@ -5013,28 +4968,6 @@
       ]
     },
     {
-      "name": "gx8-segments-name-literal",
-      "origin": "wf10 GX8",
-      "file": "std/http/router.ergo",
-      "from": "\t\tif strings.HasPrefix(w, \":\") && w.Len() > 1 {",
-      "to": "\t\tif strings.HasPrefix(w, \":\") && w.Len() > 2 {",
-      "rule": "stdlib.md std http Match (GX8): the segment check before the split takes a :name segment as a capture, as the split does.",
-      "killers": [
-        "internal/stage0/lower:TestStdHTTPLawsRun"
-      ]
-    },
-    {
-      "name": "gx8-segments-skip",
-      "origin": "wf10 GX8",
-      "file": "std/http/router.ergo",
-      "from": "\t\twant = strings.Slice(want, wi+1, want.Len())",
-      "to": "\t\twant = strings.Slice(want, if wi+2 < want.Len() { wi + 2 } else { want.Len() }, want.Len())",
-      "rule": "stdlib.md std http Match (GX8): the segment check walks each segment of the route's path once.",
-      "killers": [
-        "internal/stage0/lower:TestStdHTTPLawsRun"
-      ]
-    },
-    {
       "name": "inline-label-no-statement",
       "origin": "wf10 fu-catch-arm",
       "file": "internal/stage0/lower/inline.go",
@@ -5465,8 +5398,6 @@
     {"name":"gx12-decode-pair-offset","origin":"wf10 GX12","file":"internal/stage0/lower/wire.go","from":"\"StringBytes\", buf+\"[:0]\")","to":"\"StringBytes\", buf+\"[:1]\")","rule":"types.md Codecs 1 (GX12): an append pair's decode gives ParseX the string's bytes alone, read into an empty lent buffer.","killers":["internal/stage0/lower:TestStdJSONLawsRun"]},
     {"name":"gx12-json-host-no-ctor","origin":"wf10 GX12","file":"internal/stage0/lower/std_json_test.go","from":"func NewHost(s string) Host {","to":"func MakeHost(s string) Host {","rule":"types.md Codecs 7 (GX11, GX12): a pair whose X has its own generator runs its derived law; the probe's Host has NewHost, so HostRoundTrips runs, not skips.","killers":["internal/stage0/lower:TestStdJSONLawsRun"]},
     {"name":"gx12-codec-host-no-ctor","origin":"wf10 GX12","file":"internal/stage0/lower/std_codec_test.go","from":"func NewHost(s string) Host {","to":"func MakeHost(s string) Host {","rule":"types.md Codecs 7 (GX11, GX12): a pair whose X has its own generator runs its derived law; the probe's Host has NewHost, so HostRoundTrips runs, not skips.","killers":["internal/stage0/lower:TestStdCodecLawsRun"]},
-    {"name":"gx9-json-204-body","origin":"wf10 GX9","file":"std/http/router.ergo","from":"\tif route.Status == 205 || route.Status == 204 { return Success(route, \"\") }\n\ttry json.EncodeWith(","to":"\ttry json.EncodeWith(","rule":"stdlib.md, std http 10 (GX9): SuccessJSON of a 204 or a 205 has no body, as Success has none.","killers":["internal/stage0/lower:TestStdHTTPLawsRun"]},
-    {"name":"gx9-json-type-dropped","origin":"wf10 GX9","file":"std/http/router.ergo","from":"\t\ttry SendBytes(route.Status, []Field{Field{Name: \"Content-Type\", Value: \"application/json\"}}, text)","to":"\t\ttry SendBytes(route.Status, []Field{}, text)","rule":"stdlib.md, std http 10 (GX9): SuccessJSON's body is application/json, as Success's is.","killers":["internal/stage0/lower:TestStdHTTPLawsRun"]},
     {"name":"gx10-pair-append-refused","origin":"wf10 GX10","file":"internal/stage0/check/wirecall.go","from":"base, appends := ws.Results[0], len(ws.Params) == 2","to":"base, appends := ws.Results[0], false","rule":"types.md, Codecs 1 (GX10): Wire(x X, into []byte) []byte with ParseX(s string) X is a by-name pair, the append form, whose base is string.","killers":["internal/stage0/lower:TestStdJSONLawsRun"]},
     {"name":"gx10-pair-append-offset","origin":"wf10 GX10","file":"internal/stage0/lower/wire.go","from":"p.Wire, env, tc.site, v, buf+\"[:0]\")","to":"p.Wire, env, tc.site, v, buf+\"[:1]\")","rule":"types.md, Codecs 1 (GX10): an append-form pair's wire form is the text Wire adds to an empty buffer.","killers":["internal/stage0/lower:TestStdJSONLawsRun"]},
     {"name":"gx10-append-operands-shared","origin":"wf10 GX10","file":"internal/stage0/lower/values.go","from":"ok && !w.l.holdsValue(s.Elem) {","to":"ok && (!w.l.holdsValue(s.Elem) || true) {","rule":"types.md, Bindings (value rule; GX10): an Append operand is copied unless fresh when the slice's element holds a Map or slice; only an element type that holds none keeps it uncopied.","killers":["internal/stage0/lower:TestHandoverAgrees"]},
