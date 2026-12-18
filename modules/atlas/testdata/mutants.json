@@ -7792,6 +7792,22 @@
       "killers": [
         "modules/atlas/memory:law:ChildCopiesItsParentsEnvironment"
       ]
+    },
+    {
+      "name": "atlas-env-workspace-escape-treated-as-missing",
+      "origin": "ATLAS-ENV-WORKSPACE-PROVIDER-ROOTED-AT-A-LANE",
+      "file": "modules/atlas/workspace/workspace.ergo",
+      "from": "\t\tw.root.Stat(path) catch {\n\t\tcase fs.Escapes as e:\n\t\t\treturn fs.Denied{Path: e.Path}\n\t\tcase fs.NotFound:\n\t\t\treturn\n",
+      "to": "\t\tw.root.Stat(path) catch {\n\t\tcase fs.Escapes:\n\t\t\treturn\n\t\tcase fs.NotFound:\n\t\t\treturn\n",
+      "rule": "A host write path that leaves the lane through the root check is refused Denied before any host call, not treated as absent and written outside (docs/specs/atlas/environments.md, section 3; law testsConfineCheck.WorkspaceRefusesAPathOutsideTheLane).",
+      "anchor": {
+        "tests": [
+          "modules/atlas/workspace:law:testsConfineCheck.WorkspaceRefusesAPathOutsideTheLane"
+        ]
+      },
+      "killers": [
+        "modules/atlas/workspace:law:testsConfineCheck.WorkspaceRefusesAPathOutsideTheLane"
+      ]
     }
   ]
 }
