@@ -646,32 +646,45 @@ int ergo_exit_unwinding(void);
    ergo_exit_defect raises its text (a joined task's or Set's defect
    raised again in its joiner). ergo_die_raise is `die payload`: the text,
    and a deep-shared copy of payload (of descriptor desc, nominal type
-   key type_key: "pkg.Name") the cell keeps for DefectHas and DefectAs.
+   key type_key: "pkg.Name") the cell keeps for DefectHas and DefectAs,
+   and the die site at ("file:line:col", at_len bytes) its Position reads.
    ergo_unwind_stop unwinds the running fiber for its unmasked stop (I1)
    to its innermost boundary, which ends Stopped; it returns when no stop
    is pending or no boundary is open. */
 _Noreturn void ergo_raise_recorded_defect(void *cell);
-_Noreturn void ergo_die_raise(const uint8_t *text, int64_t n, const ErgoTypeDesc *desc, const void *payload, const uint8_t *type_key, int64_t type_key_len);
+_Noreturn void ergo_die_raise(const uint8_t *text, int64_t n, const ErgoTypeDesc *desc, const void *payload, const uint8_t *type_key, int64_t type_key_len, const uint8_t *at, int64_t at_len);
 void ergo_unwind_stop(void);
 /* std/task's contained defect (ergo_task.c). exit_contained is ExitOf's
    and OutcomeOf's read of a joined task: ergo_task_exit's pair, with a
    defect given as status 2 (Defected) and not raised; ergo_task_exit
    (Wait) raises it in the joiner. A defect no join observed is raised
    when the task's last reference drops (an unconsumed task's release).
-   ergo_task_defect answers the task's defect cell (a reference of the
-   caller's, the Defect handle of OutcomeOf's Crashed and TaskDefect) or
-   NULL; ergo_defect_drop drops one. ergo_defect_has is DefectHas[P]: 1
+   ergo_task_defect answers the Defect handle of OutcomeOf's Crashed and
+   TaskDefect (a shared handle cell under ergo_handle_drop holding a
+   reference to the task's defect cell, the caller's) or NULL;
+   ergo_defect_drop drops one. ergo_defect_has is DefectHas[P]: 1
    when the cell's die payload is of nominal type key (or, with no key,
    of descriptor desc); ergo_defect_as is DefectAs[P]: that payload
    copied at out (its counted words dup'd, the caller's) and 1, else out
    zeroed and 0. ergo_defect_count is the cell's DefectCount (the first
-   defect and every one joined to it). */
+   defect and every one joined to it). Defect's other reads, as
+   runtime/v1's Defect gives them: ergo_defect_text is Text, the first
+   defect's report without "panic: " and its last newline (a fresh string,
+   the caller's, made as ergo_testdir_name makes one); ergo_defect_position
+   is Position, the die site ergo_die_raise recorded, "" for a foreign
+   defect; ergo_defect_occurrence is Occurrence, the first defect's id from
+   the runtime's one monotonic counter; ergo_defect_cause_count is
+   CauseCount, every reason joined into the first. */
 void ergo_task_exit_contained(void *out, void *h, uint64_t e_off);
 void *ergo_task_defect(void *h);
 void ergo_defect_drop(void *cell);
 int64_t ergo_defect_has(void *cell, const ErgoTypeDesc *desc, const uint8_t *key, int64_t key_len);
 int64_t ergo_defect_as(void *out, void *cell, const ErgoTypeDesc *desc, const uint8_t *key, int64_t key_len);
 int64_t ergo_defect_count(void *cell);
+ErgoStr ergo_defect_text(void *d);
+ErgoStr ergo_defect_position(void *d);
+int64_t ergo_defect_occurrence(void *d);
+int64_t ergo_defect_cause_count(void *d);
 /* A failed assert (compiler/nb2/fromcheck assertStmt): the run ends as the
    Go route's panic of its assertion does, "panic: " and the report text
    (msg, n bytes: "assert failed at FILE:LINE:COL: SOURCE", with
