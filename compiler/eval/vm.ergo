@@ -1,6 +1,7 @@
 import compiler/syntax
 import option
 import slices
+import strconv
 import strings
 import utf8
 
@@ -112,6 +113,8 @@ type VM {
 	LastCmpNode  uint32,
 	LastCmpLeft  Val,
 	LastCmpRight Val,
+	Prof         []uint64,
+	ProfNat      []uint64,
 }
 
 // NewVM initializes a clean VM configured with budget and global slots matching prog.
@@ -157,6 +160,8 @@ func NewVM(prog Program, budget Budget) VM {
 		LastCmpNode:    uint32(0),
 		LastCmpLeft:    UnitVal(),
 		LastCmpRight:   UnitVal(),
+		Prof:           profZeros(prog.Fns.Len()),
+		ProfNat:        profZeros(4096),
 	}
 }
 
@@ -352,8 +357,10 @@ func runVMLoop(prog mut Program, vm mut VM, stopFrames int) {
 		let insn = prog.Insns[int(fr.PC)]
 		vm.Frames[fIdx].PC = fr.PC + uint32(1)
 		if !chargeSteps(vm, uint64(1), insn.File, insn.Node) {
+			vm.Reason = vm.Reason + profTop(*prog, *vm)
 			return
 		}
+		vm.Prof[int(fr.FnIdx)] = vm.Prof[int(fr.FnIdx)] + uint64(1)
 		execOneInsn(prog, vm, fIdx, insn)
 	}
 }
@@ -1896,8 +1903,10 @@ func execNativeCall(prog mut Program, vm mut VM, id uint32, targs []uint32, args
 	for a in args { ReleaseVal(&prog.Arena, a) }
 	if extraWork > uint64(1) {
 		if !chargeSteps(vm, extraWork-uint64(1), file, node) {
+			vm.Reason = vm.Reason + " [native#" + strconv.FormatUint(uint64(id), 10) + " wanted " + strconv.FormatUint(extraWork, 10) + "]" + profTop(*prog, *vm)
 			return
 		}
+		if int(id) < vm.ProfNat.Len() { vm.ProfNat[int(id)] = vm.ProfNat[int(id)] + extraWork - uint64(1) }
 	}
 	if defect != "" {
 		setVMFault(vm, CtlDefect, defect, file, node)

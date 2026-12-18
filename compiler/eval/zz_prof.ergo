@@ -1,0 +1,46 @@
+// scratch profile, not committed
+import option
+import strconv
+
+func profZeros(n int) []uint64 {
+	let mut z = []uint64{}
+	for _ in 0..n {
+		z = z.Append(uint64(0))
+	}
+	z
+}
+
+func profTop(prog Program, vm VM) string {
+	let mut out = " PROF used=" + strconv.FormatUint(vm.StepsUsed, 10)
+	let mut taken = Map[int, bool]{}
+	let mut takenN = Map[int, bool]{}
+	for _ in 0..6 {
+		let mut best = -1
+		let mut bestV = uint64(0)
+		for i, v in vm.Prof {
+			if v > bestV && taken.Get(i) == option.None {
+				best = i
+				bestV = v
+			}
+		}
+		if best >= 0 {
+			taken[best] = true
+			out = out + " | " + prog.Fns[best].FileName + ":" + prog.Fns[best].Name + "=" + strconv.FormatUint(bestV, 10)
+		}
+	}
+	for _ in 0..4 {
+		let mut best = -1
+		let mut bestV = uint64(0)
+		for i, v in vm.ProfNat {
+			if v > bestV && takenN.Get(i) == option.None {
+				best = i
+				bestV = v
+			}
+		}
+		if best >= 0 {
+			takenN[best] = true
+			out = out + " | native#" + strconv.Itoa(best) + "=" + strconv.FormatUint(bestV, 10)
+		}
+	}
+	out
+}

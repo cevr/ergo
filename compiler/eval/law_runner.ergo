@@ -131,7 +131,7 @@ func runSingleLawCase(prog mut Program, fm FnMeta, fnIdx uint32, budget Budget, 
 		return (vm, false, true, false, reason, reason, declSite, false)
 	}
 	if vm.Ctl == CtlDefect {
-		return (vm, false, false, false, vm.Reason, "defect: " + vm.Reason + " at " + NativeSiteText(faultSite), faultSite, false)
+		return (vm, false, false, false, vm.Reason + profTop(*prog, vm), "defect: " + vm.Reason + profTop(*prog, vm) + " at " + NativeSiteText(faultSite), faultSite, false)
 	}
 	(vm, false, false, false, vm.Reason, vm.Reason, faultSite, false)
 }
@@ -337,6 +337,7 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 	}
 	let mut r = NewGenStream(cfg.Seed, qualName, cfg.Budget.Steps)
 	let mut totalSteps = uint64(0)
+	let mut lastProf = ""
 	let mut smState = NewSometimesState()
 	if hasLawMeta && int(lidx) < wt.LawSometimesCount.Len() {
 		let sStart = int(wt.LawSometimesStart[int(lidx)])
@@ -424,6 +425,7 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 		}
 		let (vm, passed, escaped, bodyFalse, reason, msg, faultSite, initFault) = runSingleLawCase(prog, fm, fnIdx, cfg.Budget, vals, isLaw, false)
 		totalSteps = totalSteps + vm.StepsUsed
+		if passed { lastProf = " lastcase steps=" + strconv.FormatUint(vm.StepsUsed, 10) + profTop(*prog, vm) }
 		for sNode in vm.SometimesNodes {
 			RecordSometimesHit(&smState, sNode)
 		}
@@ -557,6 +559,7 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 	}
 	out.CaseIdx = uint32(0)
 	out.Steps = totalSteps
+	if out.Status == StatusPassed { out.Reason = lastProf }
 	let (line, _) = FormatVerdictLine(out, cfg.Source)
 	out.VerdictLine = line
 	out

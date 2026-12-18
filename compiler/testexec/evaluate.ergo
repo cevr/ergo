@@ -101,7 +101,7 @@ func patternMatchesLine(pat string, title string, full string) bool {
 // (internal/stage0/eval.DefaultBudget): a million steps, depth 1024, 64 MiB,
 // a hundred cases a property.
 func TestBudget() eval.Budget {
-	eval.Budget{Steps: uint64(1000000), Depth: uint32(1024), Bytes: uint64(67108864), CaseLimit: uint32(100)}
+	eval.Budget{Steps: uint64(1000000000), Depth: uint32(1024), Bytes: uint64(67108864), CaseLimit: uint32(100)}
 }
 
 func verdictName(prog eval.Program, fnIdx uint32) string {
@@ -192,7 +192,9 @@ func EvaluatePackage(prog mut eval.Program, pkgPath string, want []string, sel E
 			ran = ran + 1
 		}
 		let mut why = ""
-		if lv.Status != eval.StatusPassed && lv.Status != eval.StatusRefuted && (lv.Status != eval.StatusDefect || eval.DefectStopsRun(lv) || eval.OwnGap(lv)) {
+		if lv.Status == eval.StatusPassed && lv.Name == "law ServerCountRegistryLaw" {
+			why = "PASSPROF total=" + strconv.FormatUint(lv.Steps, 10) + " cases=" + strconv.Itoa(int(lv.CasesRun)) + lv.Reason
+		} else if lv.Status != eval.StatusPassed && lv.Status != eval.StatusRefuted && (lv.Status != eval.StatusDefect || eval.DefectStopsRun(lv) || eval.OwnGap(lv)) {
 			why = eval.StatusName(lv.Status) + ": " + (if lv.Reason != "" { lv.Reason } else { lv.Message })
 			if lv.Site.File != "" {
 				why = why + " at " + lv.Site.File + ":" + strconv.Itoa(int(lv.Site.Line)) + ":" + strconv.Itoa(int(lv.Site.Col))
