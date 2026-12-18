@@ -167,19 +167,22 @@ func FrameForDepth(old Grid, next Grid, depth term.Depth) Written {
 	let form = depthForm(depth)
 	let mut pen Pen = Normal
 	let mut cells = 0
+	let nextCells = next.Cells
+	let wasCells = was.Cells
 	for r in 0..next.Rows {
 		// at is the column the cursor is at in this row, -1 before the
 		// row's first run.
 		let mut at = -1
+		let rowOff = r * next.Cols
 		for c in 0..next.Cols {
-			if continuation(next, c, r) {
+			let cell = nextCells[rowOff+c]
+			if cell.Text == "" {
 				continue
 			}
-			let cell = At(next, c, r)
-			if cell == At(was, c, r) {
+			if cell == wasCells[rowOff+c] {
 				continue
 			}
-			let width = text.Cells(cell.Text)
+			let width = if cell.Text.Len() == 1 && cell.Text[0] >= 32 && cell.Text[0] < 127 { 1 } else { text.Cells(cell.Text) }
 			if at != c {
 				strings.WriteString(&out, moveTo(c, r))
 			}
@@ -206,6 +209,63 @@ func FrameInto(out mut strings.Builder, old Grid, next Grid, depth term.Depth) i
 	f.Cells
 }
 
+// frameNextDiff returns the first column in from..nextRow.Len() where
+// nextRow and oldRow differ, or nextRow.Len() when the rest of the row is
+// unchanged. It takes no Depth so the inner cell scan needs no task-check
+// loop overhead, and compares Text and Pen fields inline without copying
+// cells or calling memequal for single-byte runes.
+func frameNextDiff(nextRow []Cell, oldRow []Cell, from int) int {
+	let cols = nextRow.Len()
+	if oldRow.Len() < cols {
+		return from
+	}
+	let mut col = from
+	for col < cols {
+		let a = nextRow[col].Text
+		let b = oldRow[col].Text
+		let n = a.Len()
+		if n != b.Len() {
+			return col
+		}
+		if n == 1 {
+			if a[0] != b[0] {
+				return col
+			}
+		} else if a != b {
+			return col
+		}
+		match nextRow[col].Pen.Style.Fg {
+		case term.DefaultColor:
+			match oldRow[col].Pen.Style.Fg {
+			case term.DefaultColor:
+			case _:
+				return col
+			}
+		case _:
+			if nextRow[col].Pen.Style.Fg != oldRow[col].Pen.Style.Fg {
+				return col
+			}
+		}
+		match nextRow[col].Pen.Style.Bg {
+		case term.DefaultColor:
+			match oldRow[col].Pen.Style.Bg {
+			case term.DefaultColor:
+			case _:
+				return col
+			}
+		case _:
+			if nextRow[col].Pen.Style.Bg != oldRow[col].Pen.Style.Bg {
+				return col
+			}
+		}
+		if nextRow[col].Pen.Style.Bold != oldRow[col].Pen.Style.Bold || nextRow[col].Pen.Style.Dim != oldRow[col].Pen.Style.Dim || nextRow[col].Pen.Style.Italic != oldRow[col].Pen.Style.Italic || nextRow[col].Pen.Style.Underline != oldRow[col].Pen.Style.Underline || nextRow[col].Pen.Style.Reverse != oldRow[col].Pen.Style.Reverse || nextRow[col].Pen.Style.Strike != oldRow[col].Pen.Style.Strike {
+			return col
+		}
+		col = col + 1
+	}
+	cols
+}
+
 // FrameBytes writes FrameForDepth(old, next, depth) into out from index 0,
 // overwriting in place and appending only past out.Len(), and returns
 // (cellsWritten, bytesWritten), so a host keeps one byte buffer across frames.
@@ -219,31 +279,71 @@ func FrameBytes(out mut []byte, old Grid, next Grid, depth term.Depth) (int, int
 	}
 	let form = depthForm(depth)
 	let mut pen Pen = Normal
+	let mut lastPen Pen = Normal
 	let mut cells = 0
 	let blank = Blank()
-	for row in 0..next.Rows {
-		let mut cursor = -1
-		for col in 0..next.Cols {
-			if continuation(next, col, row) {
-				continue
+	let cols = next.Cols
+	let rows = next.Rows
+	let nextCells = next.Cells
+	let oldCells = old.Cells
+	let total = rows * cols
+	if !resized && total > 0 && nextCells.Len() >= total && oldCells.Len() >= total {
+		let mut rowOff = 0
+		for row in 0..rows {
+			let mut cursor = -1
+			let nextRow = nextCells[rowOff : rowOff+cols]
+			let oldRow = oldCells[rowOff : rowOff+cols]
+			let mut col = frameNextDiff(nextRow, oldRow, 0)
+			for col < cols {
+				let cell = nextRow[col]
+				if cell.Text != "" {
+					let w = if cell.Text.Len() == 1 && cell.Text[0] >= 32 && cell.Text[0] < 127 { 1 } else { text.Cells(cell.Text) }
+					if cursor != col {
+						pos = writeMoveAt(out, pos, col, row)
+					}
+					if cell.Pen != lastPen {
+						lastPen = cell.Pen
+						let qpen = quantizedPen(cell.Pen, depth, form)
+						if qpen != pen {
+							pos = writeSGRAt(out, pos, qpen)
+							pen = qpen
+						}
+					}
+					pos = writeStrAt(out, pos, cell.Text)
+					cells = cells + w
+					cursor = col + w
+				}
+				col = frameNextDiff(nextRow, oldRow, col+1)
 			}
-			let cell = At(next, col, row)
-			let prev = if resized { blank } else { At(old, col, row) }
-			if cell == prev {
-				continue
+			rowOff = rowOff + cols
+		}
+	} else if total > 0 && nextCells.Len() >= total {
+		let mut rowOff = 0
+		for row in 0..rows {
+			let mut cursor = -1
+			let nextRow = nextCells[rowOff : rowOff+cols]
+			for col in 0..cols {
+				let cell = nextRow[col]
+				if cell.Text == "" || cell == blank {
+					continue
+				}
+				let w = if cell.Text.Len() == 1 && cell.Text[0] >= 32 && cell.Text[0] < 127 { 1 } else { text.Cells(cell.Text) }
+				if cursor != col {
+					pos = writeMoveAt(out, pos, col, row)
+				}
+				if cell.Pen != lastPen {
+					lastPen = cell.Pen
+					let qpen = quantizedPen(cell.Pen, depth, form)
+					if qpen != pen {
+						pos = writeSGRAt(out, pos, qpen)
+						pen = qpen
+					}
+				}
+				pos = writeStrAt(out, pos, cell.Text)
+				cells = cells + w
+				cursor = col + w
 			}
-			let w = if cell.Text.Len() == 1 && cell.Text[0] >= 32 && cell.Text[0] < 127 { 1 } else { text.Cells(cell.Text) }
-			if cursor != col {
-				pos = writeMoveAt(out, pos, col, row)
-			}
-			let qpen = quantizedPen(cell.Pen, depth, form)
-			if qpen != pen {
-				pos = writeSGRAt(out, pos, qpen)
-				pen = qpen
-			}
-			pos = writeStrAt(out, pos, cell.Text)
-			cells = cells + w
-			cursor = col + w
+			rowOff = rowOff + cols
 		}
 	}
 	pos = writeStrAt(out, pos, term.Reset)
