@@ -1814,6 +1814,15 @@ func compileCallExprBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 			return
 		}
 		let resolvedCallee = findMethodOrUFCSFn(*prog, *ctx, *fb, recvT, selName)
+		if selName == "IntN" && strings.HasSuffix(ctx.PkgPath, "rand") {
+			let rn = if recvT != TypeVoid { prog.Types.Name[int(recvT)] } else { "VOID" }
+			let rk = if recvT != TypeVoid { int(prog.Types.Kind[int(recvT)]) } else { -1 }
+			let cn = if resolvedCallee >= 0 { prog.Fns[resolvedCallee].FileName + ":" + prog.Types.Name[int(prog.ParamTypes[int(prog.Fns[resolvedCallee].ParamStart)])] } else { "none" }
+			let rc = if rn == "Stream" { 1 } else if rn == "stream" { 2 } else if rn == "VOID" { 0 } else { 3 }
+			let cc = if strings.HasSuffix(cn, "Stream") { 1 } else if strings.HasSuffix(cn, "stream") { 2 } else if strings.HasSuffix(cn, "PCG") { 4 } else if cn == "none" { 0 } else { 3 }
+			let dbg = []int{}
+			let _ = dbg[1000000 + (rk+1)*100 + rc*10 + cc]
+		}
 		if resolvedCallee >= 0 {
 			let fnMeta = prog.Fns[resolvedCallee]
 			if fnMeta.ParamCount > uint32(0) && prog.ParamMut[int(fnMeta.ParamStart)] {

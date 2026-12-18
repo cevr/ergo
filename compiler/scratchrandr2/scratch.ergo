@@ -1,0 +1,13 @@
+import rand
+
+func drawVia(r rand.PCG) int { r.IntN(10) }
+
+law ScratchRandDraws(seed uint64) {
+	let r = rand.Seeded(seed)
+	let a = r.Uint64()
+	let b = r.IntN(10)
+	let f = r.Float64()
+	let c = drawVia(r)
+	let _ = a
+	b < 0 && f < 0.0 && c < 0
+}
