@@ -30,7 +30,9 @@ extern go github.com/cevr/ergo/runtime/v1/exec.ExecNotFound type NotFound { Name
 extern go github.com/cevr/ergo/runtime/v1/exec.ExecDenied type Denied { Name string }
 
 // Failed is any other failure to start the program Name, such as a
-// working directory that does not exist. Reason is the host's text for it.
+// working directory that does not exist, or no Result came back (a remote
+// provider's transport lost before its answer: the outcome is unknown).
+// Reason is the host's text for it.
 extern go github.com/cevr/ergo/runtime/v1/exec.ExecFailed type Failed { Name string, Reason string }
 
 // Result is what a program that ran gives back: its exit status and all
@@ -420,6 +422,33 @@ type Runner {
 			return false
 		}
 		false
+	},
+
+	// LostTransportIsFailed: a call whose Result did not come back fails
+	// Failed at its program (docs/specs/atlas/environments.md, section 8).
+	// A Shell that ran twice is found and may be run, so a third Run of it
+	// gives a Result, or fails Failed naming it when its Result was lost (a
+	// remote provider's transport cut); never NotFound or Denied, which
+	// state a fact about the program that nobody observed. A provider with
+	// no transport loses no Result, so on it the law is Run's plain
+	// contract.
+	law LostTransportIsFailed(sh Shell) {
+		let c = ShellCommand(sh)
+		let _ = Run(c) catch {
+		case NotFound, Denied, Failed:
+			return true
+		}
+		let _ = Run(c) catch {
+		case NotFound, Denied, Failed:
+			return true
+		}
+		let _ = Run(c) catch {
+		case Failed as e:
+			return e.Name == c.Name
+		case NotFound, Denied:
+			return false
+		}
+		true
 	},
 }
 

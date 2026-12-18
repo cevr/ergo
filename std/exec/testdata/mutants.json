@@ -500,6 +500,18 @@
       "killers": [
         "std/exec:law:execHostStarts.HostStartGivesTheGrace"
       ]
+    },
+    {
+      "name": "exec-lost-transport-answers-notfound",
+      "origin": "wf10 ATLAS-ENV-LAWS-RUN-ON-A-SECOND-PROVIDER r1",
+      "file": "std/exec/transport.ergo",
+      "decl": "Run",
+      "from": "\treturn transportLost(c)\n}",
+      "to": "\treturn NotFound{Name: c.Name}\n}",
+      "rule": "A Run over a cut transport whose Result did not come back fails Failed naming its program, never NotFound, which states a fact about the program nobody observed (docs/specs/atlas/environments.md section 8; law Runner.LostTransportIsFailed under transportCutAtThirdCall).",
+      "killers": [
+        "std/exec:law:Runner.LostTransportIsFailed"
+      ]
     }
   ]
 }
