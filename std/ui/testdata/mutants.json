@@ -156,6 +156,337 @@
       "killers": [
         "std/ui:law:GroupArgs.GroupArgsAgreeWithGo"
       ]
+    },
+    {
+      "name": "ui-cells-outlive-pass",
+      "origin": "wf10 corpus UC-3",
+      "file": "std/ui/frame.ergo",
+      "from": "\tf.ncells = 0\n",
+      "to": "",
+      "rule": "A pass's cells are only the cells it read: the reused storage past them is not read.",
+      "killers": [
+        "std/ui:law:FreshMountInits"
+      ]
+    },
+    {
+      "name": "ui-counts-visits-uncounted",
+      "origin": "wf10 nsh NS3",
+      "file": "std/ui/frame.ergo",
+      "from": "\tf.visits = f.visits + 1\n",
+      "to": "",
+      "rule": "Commit counts each node it visits.",
+      "killers": [
+        "std/ui:law:CountsSumToPatch"
+      ]
+    },
+    {
+      "name": "ui-drop-skips-parked",
+      "origin": "wf10 corpus H8a",
+      "file": "std/ui/frame.ergo",
+      "from": "\tfor k in n.parked {\n\t\tdrop[E](f, k)",
+      "to": "\tfor k in []arena.Ref[node[E]]{} {\n\t\tdrop[E](f, k)",
+      "rule": "Dropping a node drops its parked children: their loads are cancelled and their nodes freed.",
+      "killers": [
+        "std/ui:law:BoundaryFollowsModel"
+      ]
+    },
+    {
+      "name": "ui-each-key-leaks",
+      "origin": "wf10 corpus H2a",
+      "file": "std/ui/frame.ergo",
+      "from": "\tf.key = outerKey\n",
+      "to": "\tlet _ = outerKey\n",
+      "rule": "Each restores the outer row key, so a node after an Each keeps its identity.",
+      "killers": [
+        "std/ui:law:KeyedIdentity"
+      ]
+    },
+    {
+      "name": "ui-each-no-cut",
+      "origin": "wf10 corpus H8a",
+      "file": "std/ui/frame.ergo",
+      "from": "\t\trow(x) catch {\n\t\tcase err:\n\t\t\tcut(f, m)\n",
+      "to": "\t\trow(x) catch {\n\t\tcase err:\n\t\t\tlet _ = m\n",
+      "rule": "A failure that leaves an Each row cuts every row written so far.",
+      "killers": [
+        "std/ui:law:IncrementalEqualsFresh"
+      ]
+    },
+    {
+      "name": "ui-focus-key-dropped",
+      "origin": "wf10 corpus UC-FOCUS",
+      "file": "std/ui/frame.ergo",
+      "from": "\t\tn.onKey = sp.onKey\n\t\tn.off = sp.off\n",
+      "to": "\t\tn.off = sp.off\n",
+      "rule": "A kept node takes the pass's OnFocusKey.",
+      "killers": [
+        "std/ui:law:ChoiceIsAnnouncedAndReachable"
+      ]
+    },
+    {
+      "name": "ui-frame-drops-each-row-key",
+      "origin": "wf10 corpus H2a",
+      "file": "std/ui/frame.ergo",
+      "from": "\t\tf.key = key(x)\n",
+      "to": "\t\tf.key = NoKey\n",
+      "rule": "The nodes an Each row writes take the row's key.",
+      "killers": [
+        "std/ui:law:KeyedIdentity"
+      ]
+    },
+    {
+      "name": "ui-group-again-compared",
+      "origin": "wf10 corpus P-ui merge",
+      "file": "std/ui/frame.ergo",
+      "from": "skip: true, again: true, live: true, first: -1, last: -1, next: -1, before: l",
+      "to": "skip: false, again: true, live: true, first: -1, last: -1, next: -1, before: l",
+      "rule": "A kept group's top nodes written again are skipped: Commit neither compares them nor walks below them (one changed card of n compares three nodes).",
+      "killers": [
+        "std/ui:law:GroupSkipsHonoursDisabledAndTops"
+      ]
+    },
+    {
+      "name": "ui-group-args-ignored",
+      "origin": "wf10 corpus P-ui",
+      "file": "std/ui/frame.ergo",
+      "from": "\t\tif argsSame(f.args, slot, args) && writeAgain(f, entry) {",
+      "to": "\t\tif writeAgain(f, entry) {",
+      "rule": "A component call is written again from the last pass only when its arguments are equal to that pass's.",
+      "killers": [
+        "std/ui:law:GroupSkipsEqualArguments"
+      ]
+    },
+    {
+      "name": "ui-group-count-unchecked",
+      "origin": "wf10 corpus P-ui",
+      "file": "std/ui/frame.ergo",
+      "from": "\t\tif see(f, &counted) != id.n {",
+      "to": "\t\tif see(f, &counted) != id.n && false {",
+      "rule": "A kept group is written again only when each node it writes takes the identity count it had: a sibling at the same site that came or went runs it.",
+      "killers": [
+        "std/ui:law:GroupSkipsCountsItsRuns"
+      ]
+    },
+    {
+      "name": "ui-group-impure-kept",
+      "origin": "wf10 corpus P-ui",
+      "file": "std/ui/frame.ergo",
+      "from": "\tf.groups[r].pure = f.ncells == cells",
+      "to": "\tf.groups[r].pure = true || f.ncells == cells",
+      "rule": "A component call that read a cell, a load, a key, an address or a frame callback is never kept: what it writes depends on more than its arguments.",
+      "killers": [
+        "std/ui:law:GroupSkipsCellsAndSames"
+      ]
+    },
+    {
+      "name": "ui-group-off-unchecked",
+      "origin": "wf10 corpus P-ui merge",
+      "file": "std/ui/frame.ergo",
+      "from": "\tif (up && !f.keptList[i].allOff) || (!up && !f.keptList[i].offSelf) {\n",
+      "to": "\tif ((up && !f.keptList[i].allOff) || (!up && !f.keptList[i].offSelf)) && false {\n",
+      "rule": "A kept group whose disabled state changed (a Fieldset around it) runs: its nodes take the new state.",
+      "killers": [
+        "std/ui:law:GroupSkipsHonoursDisabledAndTops"
+      ]
+    },
+    {
+      "name": "ui-group-same-skip-pure",
+      "origin": "wf10 corpus P-ui merge",
+      "file": "std/ui/frame.ergo",
+      "from": " && f.sameSkips == sames\n",
+      "to": " && (f.sameSkips == sames || true)\n",
+      "rule": "A component call that skipped a Same is not kept: the Same's subtree may hold a cell whose write must run it.",
+      "killers": [
+        "std/ui:law:GroupSkipsCellsAndSames"
+      ]
+    },
+    {
+      "name": "ui-group-seen-unpassed",
+      "origin": "wf10 corpus NS2c fix 2",
+      "file": "std/ui/frame.ergo",
+      "from": "\t\tif x.Value.pass == pass {\n\t\t\treturn x.Value.n\n",
+      "to": "\t\tif true {\n\t\t\treturn x.Value.n\n",
+      "rule": "An identity count, a group's or a node's, starts at none each pass: a count of the last pass is stale by its number (thisPass).",
+      "killers": [
+        "std/ui:law:GroupSkipsEqualArguments"
+      ]
+    },
+    {
+      "name": "ui-group-unsee-short",
+      "origin": "wf10 corpus NS2c fix 1",
+      "file": "std/ui/frame.ergo",
+      "from": "\t\t\tunsee(f, k+1)\n",
+      "to": "\t\t\tunsee(f, k)\n",
+      "rule": "A kept group refused partway gives back every identity count its tops took, the refused one's too, so the call that runs takes the counts its nodes had.",
+      "killers": [
+        "std/ui:law:GroupSkipsCountsItsRuns"
+      ]
+    },
+    {
+      "name": "ui-groupby-deep-always",
+      "origin": "wf10 corpus P-ui-flow",
+      "file": "std/ui/frame.ergo",
+      "from": "\t\t\tdeep = cheap(k.args, args)\n",
+      "to": "\t\t\tdeep = true\n",
+      "rule": "A groupBy group keeps its own copy of its arguments only after a pass whose cheap values stayed: after one where they changed it runs on its next pass.",
+      "killers": [
+        "std/ui:law:GroupByKeepsAfterCheapEqual"
+      ]
+    },
+    {
+      "name": "ui-groupby-first-shallow",
+      "origin": "wf10 corpus P-ui-flow",
+      "file": "std/ui/frame.ergo",
+      "from": "\t\tslot = argsPutBy(f.args, heldOf(args, true, keep))\n",
+      "to": "\t\tslot = argsPutBy(f.args, heldOf(args, false, keep))\n",
+      "rule": "A groupBy group keeps its own copy on its first pass, so a view that never changes skips it from the second.",
+      "killers": [
+        "std/ui:law:GroupByKeepsAfterCheapEqual"
+      ]
+    },
+    {
+      "name": "ui-groupby-never-deep",
+      "origin": "wf10 corpus P-ui-flow",
+      "file": "std/ui/frame.ergo",
+      "from": "\tif deep {\n\t\treturn heldArgs[A]{args: keep(args), deep: true}\n",
+      "to": "\tif deep && false {\n\t\treturn heldArgs[A]{args: keep(args), deep: true}\n",
+      "rule": "A groupBy group whose arguments stay is skipped once its memo is its own copy.",
+      "killers": [
+        "std/ui:law:GroupByKeepsAfterCheapEqual"
+      ]
+    },
+    {
+      "name": "ui-groupby-shallow-trusted",
+      "origin": "wf10 corpus P-ui-flow",
+      "file": "std/ui/frame.ergo",
+      "from": "\t\t\tif k.deep && same(k.args, args) && writeAgain(f, entry) {\n",
+      "to": "\t\t\tif same(k.args, args) && writeAgain(f, entry) {\n",
+      "rule": "A groupBy memo held shallow is never compared whole: the group runs.",
+      "killers": [
+        "std/ui:law:GroupByKeepsAfterCheapEqual"
+      ]
+    },
+    {
+      "name": "ui-in-place-ignores-count",
+      "origin": "wf10 corpus UC-3",
+      "file": "std/ui/frame.ergo",
+      "from": "\t\ts = f.specs[s].next\n\t}\n\ti == n\n",
+      "to": "\t\ts = f.specs[s].next\n\t}\n\ttrue\n",
+      "rule": "The in-place path is taken only when the pass writes exactly the old children: a child the pass leaves out is removed.",
+      "killers": [
+        "std/ui:law:IncrementalEqualsFresh"
+      ]
+    },
+    {
+      "name": "ui-in-place-ignores-prev",
+      "origin": "wf10 corpus UC-3",
+      "file": "std/ui/frame.ergo",
+      "from": "\t\tif i >= n || f.specs[s].prev != kidAt(f, pr, i) {",
+      "to": "\t\tif i >= n {",
+      "rule": "The in-place path is taken only when each child is the old child at its own place.",
+      "killers": [
+        "std/ui:law:KeyedIdentity"
+      ]
+    },
+    {
+      "name": "ui-in-place-no-update",
+      "origin": "wf10 corpus UC-3",
+      "file": "std/ui/frame.ergo",
+      "from": "\t\t\t\tupdate(f, s, r)\n\t\t\t\treconcile[E](f, s, r)\n",
+      "to": "\t\t\t\treconcile[E](f, s, r)\n",
+      "rule": "A child kept in place shows what this pass wrote: a changed node is a Set on the in-place path too.",
+      "killers": [
+        "std/ui:law:IncrementalEqualsFresh"
+      ]
+    },
+    {
+      "name": "ui-index-ignores-parent",
+      "origin": "wf10 corpus UC-1",
+      "file": "std/ui/frame.ergo",
+      "from": "\tmatch f.index.Get(kid[E]{owner: o, id: id}) {",
+      "to": "\tmatch f.index.Get(kid[E]{owner: f.root, id: id}) {",
+      "rule": "A node's prior is looked up under its own parent: the flat index is keyed by the parent and the identity.",
+      "killers": [
+        "std/ui:law:KeyedIdentity"
+      ]
+    },
+    {
+      "name": "ui-index-outlives-pass",
+      "origin": "wf10 corpus UC-1",
+      "file": "std/ui/frame.ergo",
+      "from": "\tif f.indexed.Len() > 0 {\n",
+      "to": "\tif false {\n",
+      "rule": "The index of the last pass's children is rebuilt each pass: a pass never matches against a parent's children of an older pass.",
+      "killers": [
+        "std/ui:law:KeyedIdentity"
+      ]
+    },
+    {
+      "name": "ui-index-skips-parked",
+      "origin": "wf10 corpus H8a",
+      "file": "std/ui/frame.ergo",
+      "from": "\t\tfor r in parkedOf(f, o) {",
+      "to": "\t\tfor r in []arena.Ref[node[E]]{} {",
+      "rule": "A node's prior is looked up among its parent's children and parked children.",
+      "killers": [
+        "std/ui:law:BoundaryFollowsModel"
+      ]
+    },
+    {
+      "name": "ui-inplace-ignores-parked",
+      "origin": "wf10 corpus H8a",
+      "file": "std/ui/frame.ergo",
+      "from": "\tif parkedCount(f, pr) > 0 {\n\t\treturn false\n\t}\n",
+      "to": "",
+      "rule": "A parent that holds parked children is reconciled on the general path, so they are released or revived.",
+      "killers": [
+        "std/ui:law:BoundaryFollowsModel"
+      ]
+    },
+    {
+      "name": "ui-keyed-match-by-position",
+      "origin": "wf10 corpus H2a",
+      "file": "std/ui/frame.ergo",
+      "from": "\tlet mut s = slotOf{parent: f.parent, b: base{site: at, each: f.each, key: f.key}}\n\tlet n = groupCount(f, &s, 1)\n\tident{site: at, each: f.each, key: f.key, n: n}",
+      "to": "\tlet mut s = slotOf{parent: f.parent, b: base{site: at, each: f.each, key: NoKey}}\n\tlet n = groupCount(f, &s, 1)\n\tident{site: at, each: f.each, key: NoKey, n: n}",
+      "rule": "A row of an Each is matched by its key, not its position: a reordered row keeps its Id.",
+      "killers": [
+        "std/ui:law:GroupKeyedRowsKeepIdentity"
+      ]
+    },
+    {
+      "name": "ui-keys-outlive-pass",
+      "origin": "wf10 corpus H5a",
+      "file": "std/ui/frame.ergo",
+      "from": "\tf.nkeys = 0\n",
+      "to": "",
+      "rule": "An OnKey lasts one pass: a key goes only to the OnKey calls of the last pass.",
+      "killers": [
+        "std/ui:law:InputGivesSignal"
+      ]
+    },
+    {
+      "name": "ui-kid-at-first",
+      "origin": "wf10 corpus UC-2",
+      "file": "std/ui/frame.ergo",
+      "from": "{ k = n.kids[i] }",
+      "to": "{ k = n.kids[0] }",
+      "rule": "A child is read at its own position: the index of the last pass holds every child of a parent.",
+      "killers": [
+        "std/ui:law:KeyedIdentity"
+      ]
+    },
+    {
+      "name": "ui-kind-change-kept",
+      "origin": "wf10 corpus H2a",
+      "file": "std/ui/frame.ergo",
+      "from": "\tif arena.Has(f.nodes, prev) && kindAt(f, prev) != kindOf(n) {",
+      "to": "\tif false {",
+      "rule": "A node keeps its Id only while its kind stays; a forwarded call site that changes kind is a Remove and an Insert.",
+      "killers": [
+        "std/ui:law:IncrementalEqualsFresh"
+      ]
     }
+
   ]
 }
