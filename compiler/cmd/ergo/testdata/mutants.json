@@ -1718,6 +1718,26 @@
       "killers": ["compiler/cmd/ergo:law:MutantKillerPackageIsFoundFromTheModuleRoot"]
     },
     {
+      "name": "externc-check-link-c-findings-dropped",
+      "origin": "wf10 EXTERNC-CHECK-REPORTS-A-LIB-WITH-NO-ROOT-LINK-LINE r1",
+      "file": "compiler/cmd/ergo/checkall.ergo",
+      "decl": "typeCheck",
+      "from": "\t\t\tlet found = d.Findings[k].Concat(checkallCLinkFindings(store, sched.Order[oi], pkgs[k].Files, workDir))\n",
+      "to": "\t\t\tlet found = d.Findings[k]\n",
+      "rule": "ergo check reports S108 at an extern c whose library has no link c line of the root ergo.mod.",
+      "killers": ["compiler/cmd/ergo:ExternCWithNoRootLinkLineIsS108ThroughCheck"]
+    },
+    {
+      "name": "externc-check-key-misses-root-link-lines",
+      "origin": "wf10 EXTERNC-CHECK-REPORTS-A-LIB-WITH-NO-ROOT-LINK-LINE r1",
+      "file": "compiler/cmd/ergo/checkall.ergo",
+      "decl": "typeCheck",
+      "from": "\t\tlet mut depKeys = []string{\"std:\" + std, \"workdir:\" + workDir, checkallCLinkKey(store, uid)}\n",
+      "to": "\t\tlet mut depKeys = []string{\"std:\" + std, \"workdir:\" + workDir}\n",
+      "rule": "a link c line added to the root ergo.mod checks the package again: the stored findings are keyed by the root lines.",
+      "killers": ["compiler/cmd/ergo:ExternCWithNoRootLinkLineIsS108ThroughCheck"]
+    },
+    {
       "name": "cmd-ergo-explore-random-ignores-token",
       "origin": "wf10 NATIVE-VERIFY-EXPLORE-RANDOM-AND-REPLAY-P1 r2",
       "file": "compiler/cmd/ergo/explore_cmd.ergo",
