@@ -762,6 +762,9 @@ func ResolveStdNativeID(pkgPath string, name string) uint32 {
 		if name == "MakeSlice" { return NatMakeSlice }
 		return NatNone
 	}
+	if normPkg == "rand" && name == "newStream" {
+		return NatRandNewStream
+	}
 	if normPkg == "sync" {
 		if name == "NewRef" { return NatSyncNewRef }
 		if name == "Modify" { return NatSyncModify }
@@ -1069,6 +1072,9 @@ func makeBytesSliceVal(prog mut Program, bs []byte) Val {
 
 // InvokePureNativeWithEnv executes builtin/std native id using VM native object storage and fold state.
 func InvokePureNativeWithEnv(prog mut Program, na mut NativeObjArena, inFold bool, id uint32, targs []uint32, args []Val) (Val, Val, string, uint64) {
+	if id == NatRandNewStream {
+		return nativesRandNewStream(prog, na, args)
+	}
 	if id >= uint32(240) {
 		return InvokeRound2PureNative(prog, na, inFold, id, args)
 	}
