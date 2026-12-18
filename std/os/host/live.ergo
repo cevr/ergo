@@ -46,14 +46,14 @@ func liveReadsOf(h Host, f fs.Host, cores int, ps int64, oh hostos.Host) Host {
 		pageSize: ps,
 		readFile: func(path string) string fails fs.NotFound | fs.Denied | fs.Failed { try f.ReadFile(path) },
 		readDir:  func(path string) []string fails fs.NotFound | fs.Denied | fs.Failed { try f.ReadDir(path) },
-		statfs:   func(path string) statfsInfo fails Unavailable { try statfsBody(path) },
+		statfs:   func(path string) statfsInfo fails Unavailable { try statfsBody(oh, path) },
 		getwd:    func() string fails Unavailable {
 			hostos.Getwd(oh) catch {
 			case hostos.NoWorkdir as err:
 				return Unavailable{Target: "getwd", Reason: err.Message}
 			}
 		},
-		getfsstat: func() []mountStat fails Unavailable { try getfsstatBody() },
+		getfsstat: func() []mountStat fails Unavailable { try getfsstatBody(oh) },
 	}}
 }
 

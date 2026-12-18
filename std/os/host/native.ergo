@@ -39,8 +39,10 @@ extern go github.com/cevr/ergo/runtime/v1.OSHostStatfs func rawStatfs(path strin
 
 // statfsBody is hostfs.Statfs: the capacity in bytes of the volume that
 // holds path. It fails Unavailable with the host's text of the errno, the
-// text of Go's error.
-func statfsBody(path string) statfsInfo fails Unavailable {
+// text of Go's error. It takes std os's Host, a provider NewHost made
+// under Ambient, as the authority to call the host (std/fs's host bodies
+// take their Host the same way); the call reads nothing from it.
+func statfsBody(_ os.Host, path string) statfsInfo fails Unavailable {
 	let (blocks, bfree, bavail, unit, e) = rawStatfs(path)
 	try statfsOf(path, blocks, bfree, bavail, unit, e)
 }
@@ -85,8 +87,9 @@ extern go github.com/cevr/ergo/runtime/v1.OSHostGetfsstat func rawGetfsstat() ([
 // getfsstatBody is hostfs.Getfsstat: the mounted filesystems the
 // getfsstat call reports, shaped from its kernel words, or the errno's
 // text as the failure (ENOSYS off Darwin, as Go's body there; Linux
-// reads /proc/self/mountinfo instead).
-func getfsstatBody() []mountStat fails Unavailable {
+// reads /proc/self/mountinfo instead). Its std os Host is the authority
+// to call the host, as statfsBody's is.
+func getfsstatBody(_ os.Host) []mountStat fails Unavailable {
 	let (texts, counts, e) = rawGetfsstat()
 	try mountStatsOf(texts, counts, e)
 }
