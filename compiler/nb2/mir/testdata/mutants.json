@@ -265,6 +265,18 @@
       "killers": [
         "compiler/nb2/mir:law:LayoutKeysSeparateSignAndBool"
       ]
+    },
+    {
+      "name": "mir-reffield-verify-drops-the-result-type",
+      "origin": "wf10 NB2-MIR-REF-FIELD r1 (NB2-MUT-ARGUMENT-BY-PLACE-HAS-A-MEASURED-PLAN)",
+      "file": "compiler/nb2/mir/verify.ergo",
+      "decl": "refFieldTyped",
+      "from": "\td >= 0 && tys[d].Kind == KRef && tys[d].Elem == want\n",
+      "to": "\twant >= 0\n",
+      "rule": "Verify admits ORefField only into a ref of the addressed field's type, so a ref of the whole record (or the field's value) is refused.",
+      "killers": [
+        "compiler/nb2/mir:law:RefFieldVerifies"
+      ]
     }
   ]
 }

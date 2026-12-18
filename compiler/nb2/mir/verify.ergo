@@ -750,6 +750,9 @@ func typeErrs(p Program, f Func, x Ins, i int) []string {
 	if (op == ORefLoad || op == ORefStore) && !(tyOf(f, x.A) >= 0 && tys[tyOf(f, x.A)].Kind == KRef && tys[tyOf(f, x.A)].Elem == tyOf(f, if op == ORefLoad { x.D } else { x.B })) {
 		errs = errs.Append("\(f.Name): \(opName(op)) through local \(x.A) at \(i) (want a ref of the value's type)")
 	}
+	if op == ORefField && !refFieldTyped(tys, tyOf(f, x.A), x.B, tyOf(f, x.D)) {
+		errs = errs.Append("\(f.Name): reffield of field \(x.B) through local \(x.A) into local \(x.D) at \(i) (want a ref of a record, into a ref of its field's type)")
+	}
 	// A handle is opaque: only runtime operations (OExt) see into it.
 	if (op == OField || op == OSetField || op == OIndex || op == OSetIndex || op == OLen || op == OSub) && tyOf(f, x.A) >= 0 && tys[tyOf(f, x.A)].Kind == KHandle {
 		errs = errs.Append("\(f.Name): op \(opName(op)) into the handle \(x.A) at \(i)")
@@ -792,6 +795,50 @@ func typeErrs(p Program, f Func, x Ins, i int) []string {
 
 // SameLayout is whether types a and b have one layout: one LayoutKey, the
 // relation fromcheck's instanceKey shares a generic body by.
+// refFieldTyped is whether ORefField's types hold: a, A's type, is a ref
+// of a record; b is a field index of that record; and d, D's type, is a
+// ref of that field's type.
+func refFieldTyped(tys []Type, a int, b int, d int) bool {
+	if a < 0 || tys[a].Kind != KRef || tys[tys[a].Elem].Kind != KRecord || b < 0 || b >= tys[tys[a].Elem].Fields.Len() {
+		return false
+	}
+	let want = tys[tys[a].Elem].Fields[b].T
+	d >= 0 && tys[d].Kind == KRef && tys[d].Elem == want
+}
+
+// RefFieldVerifies: for a drawn record (two to five fields of scalar,
+// record and ref types) and a drawn field index B, Verify admits ORefField
+// whose D is RefOf(Fields[B].T) through a ref of the record, and refuses
+// D = RefOf(the record), D = Fields[B].T itself, an A of the record type
+// (not a ref) and B = the field count.
+law RefFieldVerifies(seed int) {
+	let mut t = NewTable()
+	let inner = recordOf(&t, "In", []int{TInt, TBool})
+	let pool = []int{TInt, TBool, TString, Int(&t, 1, true), Float(&t, 8), inner, RefOf(&t, TInt), RefOf(&t, inner)}
+	let mut s = lcg(seed)
+	let n = 2 + s%4
+	let mut fs = []int{}
+	for _ in 0..n {
+		s = lcg(s)
+		fs = fs.Append(pool[s%pool.Len()])
+	}
+	s = lcg(s)
+	let b = s % n
+	let rec = recordOf(&t, "R", fs)
+	let ref = RefOf(&t, rec)
+	let good = RefOf(&t, fs[b])
+	let whole = RefOf(&t, rec)
+	refFieldErrs(t, ref, good, b).Len() == 0 && names(refFieldErrs(t, ref, whole, b), "reffield") && names(refFieldErrs(t, ref, fs[b], b), "reffield") && names(refFieldErrs(t, rec, good, b), "reffield") && names(refFieldErrs(t, ref, good, n), "reffield")
+}
+
+// refFieldErrs is what Verify says of g(r a) { d = reffield r b }, d of
+// type dt, in SSA.
+func refFieldErrs(t Table, a int, dt int, b int) []string {
+	let g = NewFunc("g", 1, []int{a, dt}, TUnit, []int{}, []Ins{Ins{..plain(ORefField, 1, 0), B: b}, plain(ORet, -1, -1)}, 0)
+	let p = Program{Types: t, Funcs: []Func{g}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	Verify(ProgramToSSA(p), 0)
+}
+
 func SameLayout(t Table, a int, b int) bool {
 	a >= 0 && b >= 0 && a < t.Types.Len() && b < t.Types.Len() && LayoutKey(t, a) == LayoutKey(t, b)
 }
