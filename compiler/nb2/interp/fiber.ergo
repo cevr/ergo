@@ -920,8 +920,26 @@ let fiberExploreAt = -2
 
 // Explored is the end of an explored run: Run's result, the spawn path of
 // the task picked at each scheduling point, in order, and why a forced
-// pick left the run ("" when none did: then the run's end is that defect).
-type Explored { R Result, Picks []string, Diverged string }
+// pick left the run ("" when none did: then the run's end is that defect),
+// and each pick's point (touched for NATIVE-VERIFY-EXPLORE-DFS-P2: the
+// dfs search reads it).
+type Explored { R Result, Picks []string, Diverged string, Points []ExplorePoint }
+
+// ExploreStep is a task that can move at an explored point and the
+// operation its turn does when picked, in stage 0's words
+// (runtime/explore/sched, Step): its spawn path; "read" or "write" of a
+// Ref, "start" for a task's first turn, "resume" for any other turn; and
+// the handle it touches (a Ref's handle, a task's own negative fiber
+// number for a start). A word other than resume promises that the turn
+// does nothing else shared before its next point (fiberExplorePure); a
+// resume is dependent with every step.
+type ExploreStep { Task string, Kind string, Handle int }
+
+// ExplorePoint is one pick's scheduling point: the tasks that can move
+// there, in the picker's order (the queue's), with their steps; the task
+// that reached the point and goes on unless another is picked ("" for
+// none); and whether the picked turn ended its task.
+type ExplorePoint { Enabled []ExploreStep, Current string, Ended bool }
 
 // fiberExplorer is an explored run's picker and what it has named: the
 // paths to force, the random state (random false: the head), the picks so
@@ -939,6 +957,11 @@ type fiberExplorer {
 	diverged string,
 	plain    mir.Program,
 	current  int,
+	points   []ExplorePoint,
+	pending  ExplorePoint,
+	ran      Map[int, bool],
+	pure     Map[string, bool],
+	shared   bool,
 }
 
 // RunExplored runs the program as Run does, its entry on args, with a
@@ -954,7 +977,7 @@ func RunExplored(m mut Machine, args []V, force []string, seed uint64) Explored 
 	for fi in m.P.Inits {
 		let r = call(m, fi, []V{})
 		if r.Kind != RValue {
-			return Explored{R: flatResult(r), Picks: []string{}, Diverged: ""}
+			return Explored{R: flatResult(r), Picks: []string{}, Diverged: "", Points: []ExplorePoint{}}
 		}
 	}
 	let plain = m.P
@@ -972,10 +995,15 @@ func RunExplored(m mut Machine, args []V, force []string, seed uint64) Explored 
 		diverged: "",
 		plain:    plain,
 		current:  -1,
+		points:   []ExplorePoint{},
+		pending:  ExplorePoint{Enabled: []ExploreStep{}, Current: "", Ended: false},
+		ran:      Map[int, bool]{},
+		pure:     Map[string, bool]{},
+		shared:   fiberExploreSetsGlobals(plain),
 	}
 	fiberExploreSchedule(m, &x)
 	m.P = plain
-	Explored{R: flatResult(m.end), Picks: x.picks, Diverged: x.diverged}
+	Explored{R: flatResult(m.end), Picks: x.picks, Diverged: x.diverged, Points: x.points}
 }
 
 // fiberExploreMarked is p with every Ref Get and Set an explored point.
@@ -1015,6 +1043,7 @@ func fiberExploreSchedule(m mut Machine, x mut fiberExplorer) {
 			m.queue = []fiber{}
 			return
 		}
+		x.pending = fiberExploreChoice(x, m, enabled)
 		let at = fiberExplorePick(x, m, enabled)
 		if at < 0 {
 			m.end = defect("explore: " + x.diverged)
@@ -1038,6 +1067,8 @@ func fiberExploreSchedule(m mut Machine, x mut fiberExplorer) {
 			continue
 		}
 		x.picks = x.picks.Append(fiberExplorePath(*x, fb.id))
+		x.points = x.points.Append(ExplorePoint{..x.pending, Ended: ended})
+		x.ran = x.ran.Put(fb.id, true)
 		x.aside = Map[int, bool]{}
 		x.current = -1
 		if !ended {
@@ -1163,6 +1194,230 @@ func fiberExploreName(x mut fiberExplorer, m mut Machine, parent int) {
 	x.known = m.fibers
 }
 
+// fiberExploreChoice is the point x's next pick is made at (touched for
+// NATIVE-VERIFY-EXPLORE-DFS-P2): each fiber of enabled that can move
+// (fiberExploreStill), in queue order, with its step, and the fiber that
+// parked at a Ref point on its last turn when it is among them.
+func fiberExploreChoice(x mut fiberExplorer, m mut Machine, enabled []int) ExplorePoint {
+	let mut steps = []ExploreStep{}
+	let mut current = ""
+	for i in enabled {
+		let fb = m.queue[i]
+		if !fiberExploreStill(m, fb) {
+			let path = fiberExplorePath(*x, fb.id)
+			steps = steps.Append(fiberExploreStep(x, m, fb, path))
+			if fb.id == x.current {
+				current = path
+			}
+		}
+	}
+	ExplorePoint{Enabled: steps, Current: current, Ended: false}
+}
+
+// fiberExploreStill is whether fiber fb, parked at a wait, would wait
+// again on its next turn (a turn that does nothing is no pick), as waitOn
+// decides it: a join of a running task or set, a Pop of an empty queue
+// with no waiting Push, a Push or a Sleep whose ticket still waits.
+// Other waits count as able to move.
+func fiberExploreStill(m mut Machine, fb fiber) bool {
+	if fb.st.top == 0 {
+		return false
+	}
+	let top = fb.st.at[fb.st.top-1]
+	if top.k.k != kRetry || top.k.c == fiberExploreAt {
+		return false
+	}
+	let ins = m.P.Funcs[top.fi].Code[top.pc]
+	if ins.Op != mir.OExt {
+		return false
+	}
+	let t = top.k.c
+	if (ins.S == "ergo_queue_push" || ins.S == "ergo_timeline_wait") && t >= 0 {
+		return t < m.sent.Len() && m.sent[t] == sentWaiting
+	}
+	if ins.Xs.Len() == 0 {
+		return false
+	}
+	let c = top.ls[ins.Xs[0]].N - 1
+	if c < 0 || c >= m.cells.Len() {
+		return false
+	}
+	if ins.S == "ergo_task_join" {
+		return m.cells[c].N == taskRunning
+	}
+	if ins.S == "ergo_set_join" {
+		return c < m.running.Len() && m.running[c] > 0
+	}
+	if ins.S == "ergo_queue_pop" {
+		let q = m.cells[c]
+		return q.F == 0.0 && xsOf(q).Len() == 0 && sendersOf(m, c).Len() == 0
+	}
+	false
+}
+
+// fiberExploreStep is fiber fb's step at a point: a read or write of the
+// Ref it parked at, or its first turn's start, when the turn is pure from
+// there to its next point (fiberExplorePure); else a resume.
+func fiberExploreStep(x mut fiberExplorer, m mut Machine, fb fiber, path string) ExploreStep {
+	let resume = ExploreStep{Task: path, Kind: "resume", Handle: 0}
+	if fb.st.top == 0 || fb.exits.Len() > 0 {
+		return resume
+	}
+	let top = fb.st.at[fb.st.top-1]
+	let atRef = top.k.k == kRetry && top.k.c == fiberExploreAt
+	let fresh = fb.st.top == 1 && top.k.k == kFresh && x.ran.Get(fb.id) == option.None
+	if !atRef && !fresh {
+		return resume
+	}
+	if !fiberExplorePure(x, m, fb, if atRef { top.pc + 1 } else { top.pc }) {
+		return resume
+	}
+	if !atRef {
+		return ExploreStep{Task: path, Kind: "start", Handle: -fb.id}
+	}
+	let ins = m.P.Funcs[top.fi].Code[top.pc]
+	ExploreStep{Task: path, Kind: if ins.S == fiberExploreGet { "read" } else { "write" }, Handle: top.ls[ins.Xs[0]].N}
+}
+
+// fiberExploreAfter is where function fi goes on after the call at pc
+// returns: the next instruction, or its failure's or its SSA value's
+// label.
+func fiberExploreAfter(m mut Machine, fi int, pc int) []int {
+	let f = m.P.Funcs[fi]
+	let ins = f.Code[pc]
+	let mut out = []int{pc + 1}
+	if ins.Op == mir.OCall && ins.B >= 0 {
+		out = out.Append(m.labels[fi][ins.B])
+		if f.SSA {
+			out = out.Append(m.labels[fi][ins.K])
+		}
+	}
+	out
+}
+
+// fiberExploreCont is a place a return goes on at: a function and the
+// instructions it may go on at.
+type fiberExploreCont { fi int, pcs []int }
+
+// fiberExploreWalk is one place of fiberExplorePure's walk: an instruction
+// and the returns above it, innermost last.
+type fiberExploreWalk { fi int, pc int, rets []fiberExploreCont }
+
+// fiberExploreDepth and fiberExploreWidth bound fiberExplorePure's walk:
+// past them a turn counts as not pure.
+let fiberExploreDepth = 24
+let fiberExploreWidth = 4096
+
+// fiberExplorePure is whether fiber fb's turn, going on at pc of its top
+// frame, touches nothing another task can see before it reaches its next
+// Ref point, on every path of its code: no extern but a Ref point, no
+// call through a value, closure or interface, no global set (nor read,
+// when the program sets one past its inits), no local reference, no
+// defect and no end of the task. Calls are walked into, returns go on in
+// the frames below. Each frame below must wait on a call (kIns). Cached
+// by the frames' places.
+func fiberExplorePure(x mut fiberExplorer, m mut Machine, fb fiber, pc int) bool {
+	let top = fb.st.at[fb.st.top-1]
+	let mut rets = []fiberExploreCont{}
+	let mut key = ""
+	for j in 0..fb.st.top-1 {
+		let f = fb.st.at[j]
+		if f.k.k != kIns || f.pc < 1 {
+			return false
+		}
+		rets = rets.Append(fiberExploreCont{fi: f.fi, pcs: fiberExploreAfter(m, f.fi, f.pc-1)})
+		key = key + strconv.Itoa(f.fi) + ":" + strconv.Itoa(f.pc) + ";"
+	}
+	key = key + strconv.Itoa(top.fi) + ":" + strconv.Itoa(pc)
+	match x.pure.Get(key) {
+	case option.Some[bool] as known:
+		return known.Value
+	case option.None:
+	}
+	let ok = fiberExploreWalkPure(x, m, fiberExploreWalk{fi: top.fi, pc: pc, rets: rets})
+	x.pure = x.pure.Put(key, ok)
+	ok
+}
+
+// fiberExploreWalkPure walks every path from start (fiberExplorePure).
+func fiberExploreWalkPure(x mut fiberExplorer, m mut Machine, start fiberExploreWalk) bool {
+	let mut work = []fiberExploreWalk{start}
+	let mut seen = Map[string, bool]{}
+	let mut n = 0
+	for work.Len() > 0 {
+		let w = work[work.Len()-1]
+		work = work[0 : work.Len()-1]
+		let mut sig = strconv.Itoa(w.fi) + ":" + strconv.Itoa(w.pc)
+		for r in w.rets {
+			sig = sig + "<" + strconv.Itoa(r.fi) + "@" + strconv.Itoa(r.pcs[0])
+		}
+		if seen.Get(sig) != option.None {
+			continue
+		}
+		seen = seen.Put(sig, true)
+		n = n + 1
+		if n > fiberExploreWidth {
+			return false
+		}
+		let f = m.P.Funcs[w.fi]
+		if w.pc < 0 || w.pc >= f.Code.Len() {
+			return false
+		}
+		let ins = f.Code[w.pc]
+		let op = ins.Op
+		let next = fiberExploreWalk{..w, pc: w.pc + 1}
+		if op == mir.OExt {
+			if ins.S != fiberExploreGet && ins.S != fiberExploreSet {
+				return false
+			}
+		} else if op == mir.OCall {
+			if w.rets.Len() >= fiberExploreDepth {
+				return false
+			}
+			work = work.Append(fiberExploreWalk{fi: ins.A, pc: 0, rets: w.rets.Append(fiberExploreCont{fi: w.fi, pcs: fiberExploreAfter(m, w.fi, w.pc)})})
+		} else if op == mir.OJump {
+			work = work.Append(fiberExploreWalk{..w, pc: m.labels[w.fi][ins.A]})
+		} else if op == mir.OBranch {
+			work = work.Append(fiberExploreWalk{..w, pc: m.labels[w.fi][ins.B]})
+			work = work.Append(fiberExploreWalk{..w, pc: m.labels[w.fi][ins.C]})
+		} else if op == mir.ORet || op == mir.OFail {
+			if w.rets.Len() == 0 {
+				return false
+			}
+			let r = w.rets[w.rets.Len()-1]
+			for p in r.pcs {
+				work = work.Append(fiberExploreWalk{fi: r.fi, pc: p, rets: w.rets[0 : w.rets.Len()-1]})
+			}
+		} else if op == mir.OCallValue || op == mir.OCallClo || op == mir.OIfaceCall || op == mir.ODefect || op == mir.OSetGlobal || op == mir.OLocalRef || op == mir.ORefLoad || op == mir.ORefStore {
+			return false
+		} else if op == mir.OGlobal && x.shared {
+			return false
+		} else {
+			work = work.Append(next)
+		}
+	}
+	true
+}
+
+// fiberExploreSetsGlobals is whether a function of p other than its inits
+// sets a global: then a global's read is shared too.
+func fiberExploreSetsGlobals(p mir.Program) bool {
+	for fi, f in p.Funcs {
+		let mut init = false
+		for i in p.Inits {
+			init = init || i == fi
+		}
+		if !init {
+			for ins in f.Code {
+				if ins.Op == mir.OSetGlobal {
+					return true
+				}
+			}
+		}
+	}
+	false
+}
+
 // fiberExploreLostUpdate builds Main: two tasks each add one to a Ref by a
 // Get then a Set (inc); Main joins both and gives the Ref's value.
 func fiberExploreLostUpdate() mir.Program {
@@ -1217,4 +1472,35 @@ law RunExploredFindsTheLostUpdate() {
 	let mut m = New(fiberExploreLostUpdate(), 100000)
 	let plain = Run(&m, []V{})
 	head == 2 && found && again == 1 && plain.Kind == RValue && plain.V.N == 2
+}
+
+// RunExploredNamesEachPoint (touched for NATIVE-VERIFY-EXPLORE-DFS-P2): in
+// every explored run of the lost update, each pick has its point, the
+// picked task among the point's enabled ones; and some seeded run has a
+// point where both tasks wait at a Get of the same Ref, each step a read
+// of its handle (the race the dfs search reverses).
+law RunExploredNamesEachPoint() {
+	let mut race = false
+	for s in 0..65 {
+		let mut m = New(fiberExploreLostUpdate(), 100000)
+		let x = RunExplored(&m, []V{}, []string{}, uint64(s))
+		if x.Points.Len() != x.Picks.Len() {
+			return false
+		}
+		for i, p in x.Points {
+			let mut picked = false
+			let mut reads = []int{}
+			for e in p.Enabled {
+				picked = picked || e.Task == x.Picks[i]
+				if e.Kind == "read" && e.Handle > 0 {
+					reads = reads.Append(e.Handle)
+				}
+			}
+			if !picked {
+				return false
+			}
+			race = race || reads.Len() == 2 && reads[0] == reads[1]
+		}
+	}
+	race
 }

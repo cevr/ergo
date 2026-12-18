@@ -1738,6 +1738,16 @@
       "killers": ["compiler/cmd/ergo:law:exploreCmdLab.ExploreRandomFindsAndReplaysTheLostUpdate"]
     },
     {
+      "name": "cmd-ergo-explore-dfs-no-sleep-set",
+      "origin": "wf10 NATIVE-VERIFY-EXPLORE-DFS-P2 r1",
+      "file": "compiler/cmd/ergo/explore_dfs.ergo",
+      "decl": "exploreDfsWalk",
+      "from": "\t\tif i > 0 && d.preempt < 0 {\n",
+      "to": "\t\tif false {\n",
+      "rule": "With no preemption bound the dfs search keeps stage 0's sleep sets: a task tried at a point stays asleep past independent steps, so each Mazurkiewicz class is visited once.",
+      "killers": ["compiler/cmd/ergo:law:ExploreDfsVisitsEachInterleavingOnce"]
+    },
+    {
       "name": "cmd-ergo-native-test-program-keeps-the-checks-name-for-std",
       "origin": "wf10 MUTANTS-ERGO-JUDGES-A-LAW-THE-NB2-RUNNER-MUST-LOAD r1",
       "file": "compiler/cmd/ergo/native.ergo",

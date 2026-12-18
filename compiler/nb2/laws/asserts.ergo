@@ -651,8 +651,9 @@ type ExploreRefused { Why string }
 
 // ExploredRun is one explored run of a test: its verdict, as RunAsserts
 // gives it, the spawn path picked at each scheduling point, and why a
-// forced pick left the run ("" when none did).
-type ExploredRun { Status AssertStatus, Msg string, Picks []string, Diverged string }
+// forced pick left the run ("" when none did), and each pick's point
+// (interp.ExplorePoint; touched for NATIVE-VERIFY-EXPLORE-DFS-P2).
+type ExploredRun { Status AssertStatus, Msg string, Picks []string, Diverged string, Points []interp.ExplorePoint }
 
 // ExploreTests is the name of every zero-argument top-level test of the
 // package pkg of prog, in declaration order.
@@ -695,8 +696,8 @@ func Run(c ExploreCase, force []string, seed uint64) ExploredRun {
 	let mut m = interp.New(c.prog, c.steps)
 	let x = interp.RunExplored(&m, c.args, force, seed)
 	if x.Diverged != "" {
-		return ExploredRun{Status: AssertFail, Msg: "the test is not deterministic under the scheduler: " + x.Diverged, Picks: x.Picks, Diverged: x.Diverged}
+		return ExploredRun{Status: AssertFail, Msg: "the test is not deterministic under the scheduler: " + x.Diverged, Picks: x.Picks, Diverged: x.Diverged, Points: x.Points}
 	}
 	let v = assertsVerdict(assertCandidate{pkg: c.Pkg, name: c.Name}, c.prog, x.R, "")
-	ExploredRun{Status: v.Status, Msg: v.Msg, Picks: x.Picks, Diverged: ""}
+	ExploredRun{Status: v.Status, Msg: v.Msg, Picks: x.Picks, Diverged: "", Points: x.Points}
 }

@@ -532,6 +532,7 @@
       "to": "\tif wd[0] != 0 || wd[3] != 0 || wd[4] != 2 || wd[5] != 2 || wd[6] != 0 {\n\t\treturn false\n\t}\n",
       "rule": "checkSyscallAuditLine must require WriteDurable to emit 2 fsyncs (1 file + 1 directory), never dropping the fsync/dir_fsync check.",
       "killers": ["compiler/nb2/laws:NativeDurableAllocAndSyscallFloor"]
-    }
+    },
+    {"name":"nb2-laws-explored-run-drops-points","origin":"wf10 NATIVE-VERIFY-EXPLORE-DFS-P2 r1","file":"compiler/nb2/laws/asserts.ergo","decl":"Run","from":"\tExploredRun{Status: v.Status, Msg: v.Msg, Picks: x.Picks, Diverged: \"\", Points: x.Points}\n","to":"\tExploredRun{Status: v.Status, Msg: v.Msg, Picks: x.Picks, Diverged: \"\", Points: []interp.ExplorePoint{}}\n","rule":"An explored run hands on each pick's point, so verify explore dfs follows the run instead of reporting it as one that left its path.","killers":["compiler/cmd/ergo:law:exploreCmdLab.ExploreDfsFindsAndReplaysTheLostUpdate"]}
   ]
 }
