@@ -2427,6 +2427,18 @@
       "killers": [
         "compiler/nb2/emit:law:taskalarmSuite.TaskAlarmStopsAParkedTaskAtAdvanceNatively"
       ]
+    },
+    {
+      "name": "emit-taskcall-refuses-exit-contained",
+      "origin": "wf10 NATIVERT-DEFECT-CELL-ACCESSORS-AND-EMIT-TASK-CALL-ROWS r1",
+      "file": "compiler/nb2/emit/extern.ergo",
+      "decl": "taskCall",
+      "from": "s == \"ergo_task_exit\" || s == \"ergo_task_exit_contained\" || s == \"ergo_task_defect\"",
+      "to": "s == \"ergo_task_exit\" || s == \"ergo_task_defect\"",
+      "rule": "taskCall's table takes ergo_task_exit_contained, ExitOf's and OutcomeOf's read of a joined task with one operand: dropping its row refuses std/task's contained exit natively.",
+      "killers": [
+        "compiler/nb2/emit:law:TaskCallTakesTheContainedExitAndDefectRows"
+      ]
     }
   ]
 }
