@@ -726,8 +726,7 @@ test ExternCWithNoRootLinkLineIsS108ThroughCheck {
 	}
 	let store = MemoryCheckStore()
 	let missing = linkOf(runMemory(memoryOf(files("module app\n", ext)), store, 1, false))
-	assert missing.Len() == 1
-	assert missing[0].Code == "S108" && missing[0].Message == msg && missing[0].File == "app/app.ergo" && missing[0].Line == 1
+	assert missing.Len() == 1 && missing[0].Code == "S108" && missing[0].Message == msg && missing[0].File == "app/app.ergo" && missing[0].Line == 1
 	assert linkOf(runMemory(memoryOf(files("module app\n"+line, ext)), store, 1, false)).Len() == 0
 	assert linkOf(runMemory(memoryOf(files("module app\n", libc)), MemoryCheckStore(), 1, false)).Len() == 0
 }
