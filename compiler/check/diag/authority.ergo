@@ -306,7 +306,7 @@ func authSpecialContextKeyKind(p syntax.Parsed, x dense.ID[syntax.Node], imps Ma
 		if syntax.KindOf(tr, se.X) == syntax.KIdent {
 			let pkg = syntax.NodeText(p, se.X)
 			let sel = syntax.NodeText(p, se.Sel)
-			if (pkg == "go" || pkg == "c" && !option.IsSome(imps.Get("c"))) && sel == "Foreign" {
+			if types.IsPredeclaredQualifier(pkg) && (pkg == "go" || !option.IsSome(imps.Get(pkg))) && sel == "Foreign" {
 				return pkg + ".Foreign"
 			}
 			let path = option.GetOr(imps.Get(pkg), "")
@@ -392,7 +392,7 @@ func authWalkTypeNode(cx authCx, env mut authEnv, f int, p syntax.Parsed, x dens
 	case syntax.SelectorExpr as se:
 		if syntax.KindOf(tr, se.X) == syntax.KIdent {
 			let pkg = syntax.NodeText(p, se.X)
-			if !authIsKnownInScope(cx, *env, f, se.X, pkg) {
+			if !types.IsPredeclaredQualifier(pkg) && !authIsKnownInScope(cx, *env, f, se.X, pkg) {
 				let at = syntax.NodePos(p, se.X)
 				authAddDiag(out, seen, f, at, syntax.NodeEnd(p, se.X)-at, "S104", "unknown package \(pkg)")
 			}

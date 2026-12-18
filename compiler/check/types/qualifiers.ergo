@@ -24,10 +24,16 @@ func QualifierForeign() []Foreign {
 // first).
 func IsPredeclaredQualifier(q string) bool { q == "go" || q == "c" }
 
+// IsPredeclaredForeign is whether the foreign entry f is a predeclared
+// qualifier's type (QualifierForeign), not an import's of the same name.
+func IsPredeclaredForeign(f Foreign) bool {
+	IsPredeclaredQualifier(f.Qual) && (f.Qual == "go" || f.Path == f.Qual)
+}
+
 // ForeignAuthority is whether f is go.Foreign or c.Foreign, the authority
 // to run code no one reviewed, which the entry alone provides and no
 // context binds (rows.md, Capability rows 4; interop.md, C interop:
 // extern c, Rows).
 func ForeignAuthority(f Foreign) bool {
-	f.Name == "Foreign" && (f.Qual == "go" || f.Qual == "c" && f.Path == "c")
+	f.Name == "Foreign" && IsPredeclaredForeign(f)
 }

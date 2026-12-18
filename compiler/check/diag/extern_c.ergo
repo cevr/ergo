@@ -375,3 +375,30 @@ law ExternCRefusesUnmappableTypes(n int) {
 	let offset = (pre + ok).Len() + 1 + strings.LastIndex(shape[0], shape[1])
 	got.Len() == 1 && got[0].Code == "S108" && got[0].Offset == offset && got[0].Length == shape[1].Len()
 }
+
+// ExternCProgramIsClean: a program in the shape of cabs.ergo (extern c
+// declarations of a c.CString parameter, a c.Chars result and fails
+// c.Status; their callers, which hold c.Foreign, pass c.CString(s), read
+// c.InteriorNul's Param and c.Status's Code, and copy a c.Chars with
+// c.Text; a main that lists c.Foreign) types with no diagnostic from the
+// typer or from the passes of this package that read a qualifier (the
+// scope and authority walk, the entry's needs, the extern checks). Seed n
+// picks the C symbol and the caller's name. A pass that knows go but not c
+// speaks here; the charge to a caller that does not hold c.Foreign is the
+// rows law's (ExternCCallerMustHoldCForeign).
+law ExternCProgramIsClean(n int) {
+	let a = ((n % 1000) + 1000) % 1000
+	let lens = []string{"strlen", "strnlen_s", "wcslen"}
+	let caller = []string{"length", "size", "count"}[(a/3)%3]
+	let src = "extern c libc.\(lens[a%3]) func cLen(s c.CString) int64 fails c.InteriorNul needs c.Foreign\n\n" +
+		"extern c libc.getenv func cEnv(name c.CString) c.Chars fails c.InteriorNul needs c.Foreign\n\n" +
+		"extern c libc.close func cClose(fd int32) fails c.Status needs c.Foreign\n\n" +
+		"func \(caller)(s string) int64 needs c.Foreign {\n\tcLen(c.CString(s)) catch {\n\tcase c.InteriorNul as e:\n\t\tint64(e.Param.Len())\n\t}\n}\n\n" +
+		"func env(name string) string needs c.Foreign {\n\tlet p = cEnv(c.CString(name)) catch {\n\tcase c.InteriorNul:\n\t\treturn \"\"\n\t}\n\tc.Text(p)\n}\n\n" +
+		"func closeIt(fd int32) int64 needs c.Foreign {\n\tcClose(fd) catch {\n\tcase c.Status as e:\n\t\treturn e.Code\n\t}\n\t0\n}\n\n" +
+		"func main() needs c.Foreign {\n\tlet n = \(caller)(env(\"HOME\")) + closeIt(int32(3))\n\tlet _ = n\n}\n"
+	let p = syntax.Parse(src)
+	let t = diag9Typed([]bind.File{bind.File{Name: "prog.ergo", Parsed: p}})
+	let got = t.T.LookupDiags.Len() + t.T.ExactDiags.Len() + t.T.Diags.Len() + ImportedMembers(t.S, t.K).Len() + EntryNeeds(t.S, t.K).Len() + ExternValues(t.K).Len()
+	!p.Failed && got == 0
+}
