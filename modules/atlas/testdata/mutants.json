@@ -8148,6 +8148,22 @@
       "killers": [
         "modules/atlas/instabox:law:Service.OneBoxToAName for Memory"
       ]
+    },
+    {
+      "name": "atlas-reconcile-stored-attaches-as-local",
+      "origin": "ATLAS-ENV-ROWS-HOLD-THE-REPOSITORY-LAYOUT",
+      "file": "modules/atlas/reconcile/reconcile.ergo",
+      "from": "\tdata\n",
+      "to": "\tthread.Local{Root: \"\"}\n",
+      "rule": "A stored environment attaches as the same data or is refused EnvironmentGone; never as another environment, a silent Local included (Environments' member law).",
+      "anchor": {
+        "tests": [
+          "modules/atlas/reconcile:law:Environments.AttachesTheSameOrRefuses for StoredEnvironments"
+        ]
+      },
+      "killers": [
+        "modules/atlas/reconcile:law:Environments.AttachesTheSameOrRefuses for StoredEnvironments"
+      ]
     }
   ]
 }

@@ -33,6 +33,17 @@ type BootEnvironment {
 // environment's providers from its durable data, or refuse with EnvironmentGone.
 type Environments {
 	Attach(data thread.Environment) thread.Environment fails EnvironmentGone,
+
+	// AttachesTheSameOrRefuses: a stored environment attaches as the same
+	// data, or is refused EnvironmentGone naming its kind and name; it is
+	// never attached as another environment, a silent Local included.
+	law AttachesTheSameOrRefuses(data thread.Environment) {
+		let got = Attach(data) catch {
+		case EnvironmentGone as gone:
+			return gone.Kind == thread.EnvironmentKind(data) && gone.Name == thread.EnvironmentName(data)
+		}
+		got == data
+	},
 }
 
 // StoredEnvironments attaches stored environment data as itself when no live
