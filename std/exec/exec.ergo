@@ -674,6 +674,19 @@ func Kill(p Processes, d Detached, _ duration) {
 	}
 }
 
+// ProcessesSpawnedIsAliveUntilKilled: a program the memory Spawner
+// spawned is Alive, and once Kill ended it, it is not.
+law ProcessesSpawnedIsAliveUntilKilled(name string) {
+	let p = NewProcesses([]string{name})
+	let d = p.Spawn(New(name, []string{}), Streams{Stdout: Discard, Stderr: Discard}) catch {
+	case NotFound, Denied, Failed:
+		return false
+	}
+	let alive = p.Alive(d)
+	p.Kill(d, 0s)
+	alive && !p.Alive(d)
+}
+
 // Script is a Runner for tests. It runs nothing: Run gives the Result that
 // Results holds at the command's Key, and fails NotFound when it holds
 // none. The environment, the directory and the standard input are not in
@@ -741,6 +754,33 @@ func whole(cs []Chunk, text string, stderr bool) []Chunk {
 		out = out.Append(Chunk{Text: text, Stderr: stderr})
 	}
 	out.Append(Chunk{Text: "", Stderr: stderr})
+}
+
+// EndedReplaysTheResult: the Running of an ended program gives r's
+// Stdout and Stderr lines, each marked by its stream, when both go to the
+// caller; and one stream of the two's bytes, none marked Stderr, when
+// Stderr goes to Stdout. Wait gives r's Status either way.
+law EndedReplaysTheResult(out string, errs string, status int) {
+	let r = Result{Status: status, Stdout: out, Stderr: errs}
+	let p = Ended(r, Streams{Stdout: ToCaller, Stderr: ToCaller})
+	let mut o = []string{}
+	let mut e = []string{}
+	for l in p.Lines() {
+		if l.Stderr {
+			e = e.Append(l.Text)
+		} else {
+			o = o.Append(l.Text)
+		}
+	}
+	let apart = slices.Equal(o, Split(out)) && slices.Equal(e, Split(errs)) && p.Wait() == status
+	let q = Ended(r, Streams{Stdout: ToCaller, Stderr: ToStdout})
+	let mut got = ""
+	let mut marked = false
+	for k in q.Chunks() {
+		marked = marked || k.Stderr
+		got = got + k.Text
+	}
+	apart && !marked && Interleaves(got, out, errs) && q.Wait() == status
 }
 
 func toCaller(s Sink) bool {
@@ -896,6 +936,74 @@ func sinkAppends(s Sink) bool {
 	case Inherit, Discard, ToCaller, ToStdout:
 		false
 	}
+}
+
+// execHostStarts is the contract of a host Runner that runs programs in
+// a folder of its own: execHost gives it, and its laws hold Start's
+// sinks and Grace there. A law holds no Host, so its provider is the
+// test's Host (execTestStartsOf), made under the test's ambient.
+type execHostStarts {
+	execHost() Host,
+
+	// HostStartWritesEachSink: a ToFile sink is emptied first and then
+	// written, or written after what it holds with Append, and a Discard
+	// sink is the null device.
+	law HostStartWritesEachSink(text string) {
+		let h = execHost()
+		let t = strings.ReplaceAll(text, "\x00", "") + "x"
+		let wrote = execSinkWrite(h, "out", t, false) == 0 && execSinkWrite(h, "out", t, false) == 0 && execSinkWrite(h, "out", t, true) == 0
+		let read = h.Run(New("/bin/cat", []string{"out"})) catch {
+		case NotFound, Denied, Failed:
+			return false
+		}
+		let mut seen = []string{}
+		let p = h.Start(New("/bin/sh", []string{"-c", "if [ /dev/stdout -ef /dev/null ]; then echo null >&2; else echo other >&2; fi"}), Streams{Stdout: Discard, Stderr: ToCaller}) catch {
+		case NotFound, Denied, Failed:
+			return false
+		}
+		for l in p.Lines() {
+			seen = seen.Append(l.Text)
+		}
+		let _ = p.Wait()
+		wrote && read.Stdout == t+t && slices.Equal(seen, []string{"null"})
+	},
+
+	// HostStartGivesTheGrace: the release of a started program sends
+	// SIGTERM and waits its Command's Grace before SIGKILL, so Stop gives
+	// the status of the program's TERM trap (37), not a signal's. The
+	// program waits in `wait`, where its shell runs a pending trap at once.
+	law HostStartGivesTheGrace() {
+		let p = execHost().Start(New("/bin/sh", []string{"-c", "trap 'exit 37' TERM; echo ready; /bin/sleep 1000 & wait $!"}).WithGrace(15s), Streams{Stdout: ToCaller, Stderr: Discard}) catch {
+		case NotFound, Denied, Failed:
+			return false
+		}
+		for l in p.Lines() {
+			if l.Text == "ready" {
+				break
+			}
+		}
+		p.Stop() == 37
+	},
+}
+
+// execTestStarts is execHostStarts on the test's Host.
+type execTestStarts { h Host } implements execHostStarts
+
+// execTestStartsOf is the test's Host as an execHostStarts.
+func execTestStartsOf() execTestStarts needs os.TestAmbient { execTestStarts{h: NewTestHost()} }
+
+let execOnTestStarts = context needs os.TestAmbient { execHostStarts: execTestStartsOf() }
+
+func execHost(p execTestStarts) Host { p.h }
+
+// execSinkWrite has h's sh write text to the file at path, emptied first
+// unless appends: the program's status, or -1 when it did not start.
+func execSinkWrite(h Host, path string, text string, appends bool) int {
+	let p = h.Start(New("/bin/sh", []string{"-c", "printf '%s' \"$1\"", "sh", text}), Streams{Stdout: ToFile{Path: path, Append: appends}, Stderr: Discard}) catch {
+	case NotFound, Denied, Failed:
+		return -1
+	}
+	p.Wait()
 }
 
 // Spawn starts c on the host in a new session and process group, so it
