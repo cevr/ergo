@@ -1,0 +1,1299 @@
+import compiler/check/bind
+import compiler/check/load
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+import strconv
+import strings
+
+// The predeclared encode(v, w) and decode[T](r) (types.md, Codecs), walked
+// from the runtime type as stage 0's evaluator walks it
+// (internal/stage0/eval/codecwalk.go): the events of rule 2 on the
+// Writer's and the Reader's operations, called on the operation value the
+// call holds; the declared forms of rule 8 (WireForm's result); a by-name
+// pair (Wire and ParseX); a refinement's parse; a type's own WireWrite
+// (rule 10) and WireRead (rule 11).
+//
+//   - a record: BeginObject(n), Key and the field for each field in
+//     declaration order (an omittable field's empty state has no key and
+//     is not counted), EndObject; decode reads members in any order,
+//     skips unknown keys, a later member of one key wins, then fails
+//     WireMissingField for the first field (in declaration order) it did
+//     not read;
+//   - a union: its variant's record with Tag(name) first; decode reads the
+//     tag after BeginObject and fails WireUnknownTag for another name;
+//   - a slice: BeginList(n), the elements, EndList; a tuple too, whose
+//     decode fails WireWrongKind "a list of N" on a short or long list;
+//   - a Map: an object, its keys in ascending order;
+//   - a narrow integer out of its range fails WireWrongKind with the
+//     type's name.
+
+// NatWireEncode is the predeclared encode(v, w): its type argument is v's.
+let NatWireEncode = uint32(340)
+
+// NatWireDecode is the predeclared decode[T](r).
+let NatWireDecode = uint32(341)
+
+// wireCompileCall compiles a call of the predeclared encode or decode (a
+// name no declaration shadows) as the native walk, its type the call's
+// written or inferred T, a type parameter of the frame read at run time.
+// Any other call is not one: false.
+func wireCompileCall(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], fun dense.ID[syntax.Node]) bool {
+	let p = parsedAt(ctx, fb.File)
+	let tr = p.Tree
+	let ce = syntax.CallExprOf(tr, id)
+	let argN = syntax.Len(ce.Args)
+	let mut name = fun
+	let mut indexed = false
+	if syntax.KindOf(tr, fun) == syntax.KIndexExpr {
+		name = unparenNode(tr, syntax.IndexExprOf(tr, fun).X)
+		indexed = true
+	}
+	if syntax.KindOf(tr, name) != syntax.KIdent {
+		return false
+	}
+	let nm = textOfNameNode(p, name)
+	if nm != "encode" && nm != "decode" {
+		return false
+	}
+	let outside = match bind.ResolutionOf(ctx.K.U, ctx.K.Ps, bind.PNodeOf(ctx.K.Ps, int(fb.File), name)) {
+	case bind.Outside:
+		true
+	case bind.NotUse, bind.Declared, bind.Imported:
+		false
+	}
+	if !outside {
+		return false
+	}
+	if nm == "decode" {
+		if !indexed || argN != 1 {
+			return false
+		}
+		let ix = syntax.IndexExprOf(tr, fun)
+		if syntax.Len(ix.Indices) != 1 {
+			return false
+		}
+		let t = ResolveSyntaxTypeNode(prog, ctx, fb, fb.File, syntax.Item(tr, ix.Indices, 0))
+		CompileExprNode(prog, ctx, fb, syntax.Item(tr, ce.Args, 0), TypeVoid, false)
+		EmitOp(prog, OpCallNative, uint8(0), NatWireDecode, uint32(1), AddTypeArgRun(prog, []uint32{t}), fb.File, id)
+		return true
+	}
+	if indexed || argN != 2 {
+		return false
+	}
+	let a0 = syntax.Item(tr, ce.Args, 0)
+	let t = ResolveExprType(prog, ctx, fb, a0, TypeVoid)
+	CompileExprNode(prog, ctx, fb, a0, t, false)
+	CompileExprNode(prog, ctx, fb, syntax.Item(tr, ce.Args, 1), TypeVoid, false)
+	EmitOp(prog, OpCallNative, uint8(0), NatWireEncode, uint32(2), AddTypeArgRun(prog, []uint32{t}), fb.File, id)
+	true
+}
+
+// wireIndex records, once the program is compiled, every function by the
+// named type of its first parameter (keyed by the type's package and name
+// with no type arguments, then the function's name): the walk finds
+// WireForm, Wire, WireRead and WireWrite by it, and a provider's operation
+// among the functions of one name a package declares for several types
+// (std json's Peek of its Reader and of its stream). It records every
+// field's explicit wire key too.
+func wireIndex(prog mut Program) {
+	for i in 0..prog.Fns.Len() {
+		let fm = prog.Fns[i]
+		if fm.ParamCount == uint32(0) {
+			continue
+		}
+		let mut pt = prog.ParamTypes[int(fm.ParamStart)]
+		if int(pt) < prog.Types.Kind.Len() && prog.Types.Kind[int(pt)] == KindPointer {
+			pt = prog.Types.Elem[int(pt)]
+		}
+		if pt == TypeVoid || int(pt) >= prog.Types.Kind.Len() || wireBase(prog.Types, pt) == "" {
+			continue
+		}
+		let pk = prog.Types.Kind[int(pt)]
+		if pk != KindRecord && pk != KindUnion && pk != KindDefined {
+			continue
+		}
+		prog.WireFns[wireTypeKey(prog.Types, pt)+"."+fm.Name] = uint32(i)
+	}
+	for pkg in 0..prog.FileParsed.Len() {
+		for p in prog.FileParsed[pkg] {
+			if p.Failed {
+				continue
+			}
+			let root = syntax.Root(p.Tree)
+			if syntax.KindOf(p.Tree, root) != syntax.KFile {
+				continue
+			}
+			let decls = syntax.FileOf(p.Tree, root).Decls
+			for i in 0..syntax.Len(decls) {
+				let dc = syntax.Item(p.Tree, decls, i)
+				if syntax.KindOf(p.Tree, dc) != syntax.KTypeDecl {
+					continue
+				}
+				let td = syntax.TypeDeclOf(p.Tree, dc)
+				match dense.Unpack(td.Spec) {
+				case option.Some{Value: sp}:
+					let sk = syntax.KindOf(p.Tree, sp)
+					if sk == syntax.KStructType {
+						wireKeysOf(prog, uint32(pkg), p, textOfNameNode(p, td.Name), sp)
+					} else if sk == syntax.KInterfaceType {
+						let it = syntax.InterfaceTypeOf(p.Tree, sp)
+						for j in 0..syntax.Len(it.Members) {
+							let m = syntax.Item(p.Tree, it.Members, j)
+							if syntax.KindOf(p.Tree, m) == syntax.KVariantSpec {
+								let vs = syntax.VariantSpecOf(p.Tree, m)
+								wireKeysOf(prog, uint32(pkg), p, textOfNameNode(p, vs.Name), vs.Fields)
+							}
+						}
+					}
+				case option.None:
+				}
+			}
+		}
+	}
+}
+
+// wireKeysOf records the explicit keys of the fields under n, the record
+// named name of package pkg.
+func wireKeysOf(prog mut Program, pkg uint32, p syntax.Parsed, name string, n dense.ID[syntax.Node]) {
+	let k = syntax.KindOf(p.Tree, n)
+	if k == syntax.KStructType {
+		wireKeysOf(prog, pkg, p, name, syntax.StructTypeOf(p.Tree, n).Fields)
+		return
+	}
+	if k == syntax.KFieldList {
+		let fl = syntax.FieldListOf(p.Tree, n).List
+		for i in 0..syntax.Len(fl) {
+			wireKeysOf(prog, pkg, p, name, syntax.Item(p.Tree, fl, i))
+		}
+		return
+	}
+	if k != syntax.KField {
+		return
+	}
+	let f = syntax.FieldOf(p.Tree, n)
+	match dense.Unpack(f.Key) {
+	case option.Some{Value: key}:
+		let lit = syntax.NodeText(p, key)
+		let text = if lit.Len() >= 2 { lit[1 : lit.Len()-1] } else { lit }
+		for j in 0..syntax.Len(f.Names) {
+			prog.WireKeys["\(pkg):\(name)."+textOfNameNode(p, syntax.Item(p.Tree, f.Names, j))] = text
+		}
+	case option.None:
+	}
+}
+
+// wireBase is t's name without its type arguments.
+func wireBase(tp TypePool, t uint32) string {
+	let base, _ = strings.CutOrAll(tp.Name[int(t)], "[")
+	base
+}
+
+// wireTypeKey is the key of a named type: its package and base name.
+func wireTypeKey(tp TypePool, t uint32) string {
+	"\(tp.Pkg[int(t)]):" + wireBase(tp, t)
+}
+
+// wireFn is the index of t's function name (wireIndex), if it has one.
+func wireFn(prog Program, t uint32, name string) option.Option[uint32] {
+	if t == TypeVoid || int(t) >= prog.Types.Kind.Len() || wireBase(prog.Types, t) == "" {
+		return option.None
+	}
+	prog.WireFns.Get(wireTypeKey(prog.Types, t) + "." + name)
+}
+
+// wireFormOf is the name of t's declared form (WireOmittable, WireNullable,
+// WireBare, WireNumberText, WireMembers), "" for the default form.
+func wireFormOf(prog Program, t uint32) string {
+	match wireFn(prog, t, "WireForm") {
+	case option.Some{Value: f}:
+		let rt = prog.Fns[int(f)].ReturnType
+		if int(rt) >= prog.Types.Name.Len() {
+			return ""
+		}
+		let n = wireBase(prog.Types, rt)
+		if n == "WireOmittable" || n == "WireNullable" || n == "WireBare" || n == "WireNumberText" || n == "WireMembers" {
+			return n
+		}
+		""
+	case option.None:
+		""
+	}
+}
+
+// wirePair is t's by-name pair: its Wire and its ParseX, both declared.
+func wirePair(prog Program, t uint32) option.Option[(uint32, uint32)] {
+	match wireFn(prog, t, "Wire") {
+	case option.Some{Value: w}:
+		match prog.FnByKey.Get("\(prog.Types.Pkg[int(t)]):" + types.ParseName(wireBase(prog.Types, t))) {
+		case option.Some{Value: parse}:
+			option.Some[(uint32, uint32)]{Value: (w, parse)}
+		case option.None:
+			option.None
+		}
+	case option.None:
+		option.None
+	}
+}
+
+// wireRefinedParse is the parse function of t, a refined type, if it is one.
+func wireRefinedParse(prog Program, t uint32) option.Option[uint32] {
+	for i, rt in prog.RefinedTypes {
+		if rt == t {
+			return option.Some[uint32]{Value: prog.RefinedParses[i]}
+		}
+	}
+	option.None
+}
+
+// wireFieldName is the key of field i of the record r (types.md, Codecs
+// 2): its explicit key, otherwise its name with its leading run of
+// capitals lowered; a run that a lower-case letter follows keeps its last
+// capital (HTTPStatus as httpStatus).
+func wireFieldName(prog Program, r uint32, i int) string {
+	let u = UnwrapType(prog.Types, r)
+	let name = prog.Types.FieldName[int(prog.Types.Aux[int(u)])+i]
+	match prog.WireKeys.Get(wireTypeKey(prog.Types, r) + "." + name) {
+	case option.Some{Value: key}:
+		return key
+	case option.None:
+	}
+	let mut n = 0
+	for n < name.Len() && name[n] >= byte('A') && name[n] <= byte('Z') {
+		n = n + 1
+	}
+	if n > 1 && n < name.Len() && name[n] >= byte('a') && name[n] <= byte('z') {
+		n = n - 1
+	}
+	strings.ToLower(name[0:n]) + name[n:name.Len()]
+}
+
+// wireFields is the field types of the record under r.
+func wireFields(tp TypePool, r uint32) []uint32 {
+	let u = UnwrapType(tp, r)
+	if int(u) >= tp.Kind.Len() || tp.Kind[int(u)] != KindRecord {
+		return []uint32{}
+	}
+	let start = int(tp.Aux[int(u)])
+	tp.FieldType[start : start+int(tp.Count[int(u)])]
+}
+
+// wireVariants is the variant types of the union under r.
+func wireVariants(tp TypePool, r uint32) []uint32 {
+	let u = UnwrapType(tp, r)
+	if int(u) >= tp.Kind.Len() || tp.Kind[int(u)] != KindUnion {
+		return []uint32{}
+	}
+	let start = int(tp.Aux[int(u)])
+	tp.FieldType[start : start+int(tp.Count[int(u)])]
+}
+
+// wireWrapper is the empty variant, the one-payload variant and the
+// payload's type of an omittable or nullable union r.
+func wireWrapper(tp TypePool, r uint32) (uint32, uint32, uint32) {
+	let mut empty = TypeVoid
+	let mut present = TypeVoid
+	let mut payload = TypeVoid
+	for v in wireVariants(tp, r) {
+		let fs = wireFields(tp, v)
+		if fs.Len() == 0 {
+			empty = v
+		} else {
+			present = v
+			payload = fs[0]
+		}
+	}
+	(empty, present, payload)
+}
+
+// wireIsVariant reports whether v is a value of the variant t.
+func wireIsVariant(tp TypePool, v Val, t uint32) bool {
+	// A value is of one of the union's variants (the checker typed it so):
+	// its type, or a type of the same name a package that names the
+	// variant holds for it.
+	v.Tag == TagRecord && int(v.Type) < tp.Name.Len() && (MatchesType(tp, v.Type, t) || wireBase(tp, v.Type) == wireBase(tp, t))
+}
+
+// wireVariantKind is the Peek kind that selects the variant t of a bare
+// union, "" when none does (check.WireVariantKind).
+func wireVariantKind(prog Program, t uint32) string {
+	let form = wireFormOf(prog, t)
+	if wireFn(prog, t, "Wire") != option.None && form == "" {
+		return ""
+	}
+	if form == "WireNumberText" {
+		return "WireNumber"
+	}
+	if form == "WireMembers" {
+		return "WireObject"
+	}
+	if UnderlyingKind(prog.Types, t) != KindRecord {
+		return ""
+	}
+	let fs = wireFields(prog.Types, t)
+	if fs.Len() == 0 {
+		return "WireNull"
+	}
+	if fs.Len() != 1 {
+		return ""
+	}
+	wireEventKind(prog, fs[0])
+}
+
+// wireEventKind is the kind of the first event of a value of t, "" when
+// its form gives none (check.wireEventKind).
+func wireEventKind(prog Program, t uint32) string {
+	let form = wireFormOf(prog, t)
+	if wireFn(prog, t, "Wire") != option.None && form == "" {
+		return ""
+	}
+	if form == "WireNumberText" {
+		return "WireNumber"
+	}
+	if form == "WireMembers" {
+		return "WireObject"
+	}
+	if form == "WireNullable" || form == "WireBare" {
+		return ""
+	}
+	let k = UnderlyingKind(prog.Types, t)
+	if k == KindBool {
+		return "WireBool"
+	}
+	if k == KindString {
+		return "WireString"
+	}
+	if k == KindInt || k == KindFloat || k == KindDuration {
+		return "WireNumber"
+	}
+	if k == KindSlice || k == KindTuple {
+		return "WireList"
+	}
+	if k == KindRecord || k == KindMap || k == KindUnion {
+		return "WireObject"
+	}
+	""
+}
+
+// wireExec runs a NatWireEncode or NatWireDecode call.
+func wireExec(prog mut Program, vm mut VM, id uint32, targs []uint32, args []Val, file uint32, node uint32) {
+	let mut t = if targs.Len() > 0 { targs[0] } else { TypeVoid }
+	let fr = vm.Frames[vm.Frames.Len()-1]
+	if fr.TypeArgCount > uint32(0) && t != TypeVoid {
+		let frameArgs = vm.FrameTypeArgs[int(fr.TypeArgStart):int(fr.TypeArgStart+fr.TypeArgCount)]
+		let mut visited = Map[uint32, bool]{}
+		if mentionsSubstParam(prog.Types, t, frameArgs.Len(), &visited) {
+			t = substGenericRuntimeType(&prog.Types, t, frameArgs)
+		}
+	}
+	if id == NatWireEncode {
+		if t == TypeVoid || prog.Types.Kind[int(t)] == KindParam {
+			// A type argument the call did not carry: the value's own
+			// type, as the checker inferred it for the call.
+			t = args[0].Type
+		}
+		if wireEncode(prog, vm, t, args[1], args[0], file, node) {
+			pushVMVal(vm, UnitVal())
+		}
+		return
+	}
+	let (v, ok) = wireDecode(prog, vm, t, args[0], file, node)
+	if ok {
+		pushVMVal(vm, v)
+	}
+}
+
+// wireEvent calls the operation name of a Writer or Reader on, to its end.
+func wireEvent(prog mut Program, vm mut VM, on Val, name string, args []Val, file uint32, node uint32) (Val, bool) {
+	let target = wireDeref(*vm, on)
+	if target.Tag == TagRecord {
+		match wireFn(*prog, target.Type, name) {
+		case option.Some{Value: f}:
+			// The provider's own function of that name, given the borrow
+			// the call holds, so the next event sees what this one wrote.
+			let mut all = []Val{if on.Tag == TagRef { Val{Tag: TagRef, Type: target.Type, Aux: on.Aux, Data: on.Data} } else { target }}
+			for a in args {
+				all = all.Append(a)
+			}
+			return wireCall(prog, vm, f, all, file, node)
+		case option.None:
+		}
+	}
+	let depth = vm.Frames.Len()
+	let height = vm.Stack.Len()
+	RetainVal(&prog.Arena, on)
+	for a in args {
+		RetainVal(&prog.Arena, a)
+	}
+	execDynamicMethodCall(prog, vm, on, name, args, uint32(0), file, node)
+	wireSettle(prog, vm, depth, height, file, node)
+}
+
+// wireDeref is the value a reference holds, else v.
+func wireDeref(vm VM, v Val) Val {
+	if v.Tag == TagRef && int(v.Aux) < vm.Cells.Len() {
+		return vm.Cells[int(v.Aux)]
+	}
+	v
+}
+
+// wireCall calls the function fnIdx with args, to its end.
+func wireCall(prog mut Program, vm mut VM, fnIdx uint32, args []Val, file uint32, node uint32) (Val, bool) {
+	let depth = vm.Frames.Len()
+	let height = vm.Stack.Len()
+	for a in args {
+		RetainVal(&prog.Arena, a)
+	}
+	let fm = prog.Fns[int(fnIdx)]
+	if fm.IsNative {
+		execNativeCall(prog, vm, fm.NativeID, []uint32{}, args, file, node)
+	} else if !pushFnFrame(*prog, vm, fnIdx, args, []uint32{}, uint32(0), false, file, node) {
+		return (UnitVal(), false)
+	}
+	wireSettle(prog, vm, depth, height, file, node)
+}
+
+// wireSettle runs a call just begun at frame depth and stack height to its
+// end and gives its result; false when it failed or stopped.
+func wireSettle(prog mut Program, vm mut VM, depth int, height int, file uint32, node uint32) (Val, bool) {
+	if vm.Ctl != CtlNone {
+		return (UnitVal(), false)
+	}
+	if vm.Frames.Len() > depth {
+		runVMLoop(prog, vm, depth)
+		if vm.Ctl != CtlNone {
+			return (UnitVal(), false)
+		}
+		return (vm.RetVal, true)
+	}
+	if vm.Stack.Len() > height {
+		return (popVMVal(vm), true)
+	}
+	(UnitVal(), true)
+}
+
+// wireFail fails the call with the prelude's shape failure name{a, b}.
+func wireFail(prog mut Program, vm mut VM, name string, a string, b string, file uint32, node uint32) bool {
+	let mut t = TypeVoid
+	for i, path in prog.PkgPaths {
+		if path == "prelude" {
+			t = LookupTypeByKey(prog.Types, LookupDeclKey(uint32(i), name, []uint32{}))
+		}
+	}
+	if t == TypeVoid {
+		setVMFault(vm, CtlDefect, "runtime error: the evaluator has no prelude \(name) for a decode's failure", file, node)
+		return false
+	}
+	vm.ErrVal = MakeRecordVal(&prog.Arena, t, []Val{AllocStrVal(&prog.Arena, TypeString, a), AllocStrVal(&prog.Arena, TypeString, b)})
+	vm.Ctl = CtlFail
+	false
+}
+
+// wireWrongKind fails WireWrongKind at rd's place.
+func wireWrongKind(prog mut Program, vm mut VM, rd Val, want string, file uint32, node uint32) bool {
+	let (path, ok) = wireEvent(prog, vm, rd, "Path", []Val{}, file, node)
+	if !ok {
+		return false
+	}
+	wireFail(prog, vm, "WireWrongKind", ReadStr(prog.Arena, path), want, file, node)
+}
+
+// wireDefect stops the run: a value the walk has no form for.
+func wireDefect(prog mut Program, vm mut VM, what string, t uint32, file uint32, node uint32) bool {
+	let tn = if int(t) < prog.Types.Name.Len() { prog.Types.Name[int(t)] } else { "" }
+	setVMFault(vm, CtlDefect, "runtime error: \(what) of \(tn)", file, node)
+	false
+}
+
+// wireProvider is the provider under the operation value op whose type
+// has key want, through operation values that hold another: the cell
+// index of the operation that holds it and the value.
+func wireProvider(prog Program, vm VM, op Val, want string) option.Option[(uint32, Val)] {
+	let mut cur = op
+	for cur.Tag == TagOperation {
+		let (pv, _, _, ok) = ReadOperationCell(vm.OpCells, cur.Aux)
+		if !ok {
+			return option.None
+		}
+		if pv.Tag != TagOperation && int(pv.Type) < prog.Types.Name.Len() && wireTypeKey(prog.Types, pv.Type) == want {
+			return option.Some[(uint32, Val)]{Value: (cur.Aux, pv)}
+		}
+		cur = pv
+	}
+	option.None
+}
+
+// wireParamKey is the type key of parameter i of fnIdx, a pointer's
+// element for a pointer.
+func wireParamKey(prog Program, fnIdx uint32, i int) string {
+	let fm = prog.Fns[int(fnIdx)]
+	let mut pt = prog.ParamTypes[int(fm.ParamStart)+i]
+	if int(pt) < prog.Types.Kind.Len() && prog.Types.Kind[int(pt)] == KindPointer {
+		pt = prog.Types.Elem[int(pt)]
+	}
+	wireTypeKey(prog.Types, pt)
+}
+
+// wireOwnWrite writes v by t's own WireWrite (Codecs 10) when the writer
+// wr is an operation value whose provider is the write's provider P: the
+// provider's cell is borrowed, so the events after it see what it wrote.
+// On any other writer, done is false.
+func wireOwnWrite(prog mut Program, vm mut VM, t uint32, wr Val, v Val, file uint32, node uint32) (bool, bool) {
+	match wireFn(*prog, t, "WireWrite") {
+	case option.Some{Value: hook}:
+		if prog.Fns[int(hook)].ParamCount != uint32(2) {
+			return (false, true)
+		}
+		let want = wireParamKey(*prog, hook, 1)
+		let direct = wireDeref(*vm, wr)
+		if wr.Tag == TagRef && direct.Tag == TagRecord && wireTypeKey(prog.Types, direct.Type) == want {
+			let (_, ok) = wireCall(prog, vm, hook, []Val{v, wr}, file, node)
+			return (true, ok)
+		}
+		match wireProvider(*prog, *vm, wr, want) {
+		case option.Some{Value: held}:
+			let (opIdx, pv) = held
+			let cell = allocVMCell(vm, pv)
+			let (_, ok) = wireCall(prog, vm, hook, []Val{v, Val{Tag: TagRef, Type: pv.Type, Aux: cell, Data: uint64(0)}}, file, node)
+			if ok {
+				UpdateOperationCell(&vm.OpCells, opIdx, vm.Cells[int(cell)])
+			}
+			(true, ok)
+		case option.None:
+			(false, true)
+		}
+	case option.None:
+		(false, true)
+	}
+}
+
+// wireOwnRead reads a value of t by its own WireRead (Codecs 11) when the
+// reader rd is the read's reader R, or an operation value that holds one:
+// WireRead(&x, r) into a zero x. On any other reader, done is false.
+func wireOwnRead(prog mut Program, vm mut VM, t uint32, rd Val, file uint32, node uint32) (Val, bool, bool) {
+	match wireFn(*prog, t, "WireRead") {
+	case option.Some{Value: hook}:
+		if prog.Fns[int(hook)].ParamCount != uint32(2) {
+			return (UnitVal(), false, true)
+		}
+		let want = wireParamKey(*prog, hook, 1)
+		let mut reader = wireDeref(*vm, rd)
+		if rd.Tag == TagOperation {
+			match wireProvider(*prog, *vm, rd, want) {
+			case option.Some{Value: held}:
+				let (_, pv) = held
+				reader = pv
+			case option.None:
+				return (UnitVal(), false, true)
+			}
+		} else if int(reader.Type) >= prog.Types.Name.Len() || wireTypeKey(prog.Types, reader.Type) != want {
+			return (UnitVal(), false, true)
+		}
+		let cell = allocVMCell(vm, ZeroVal(&prog.Types, &prog.Arena, t))
+		let (_, ok) = wireCall(prog, vm, hook, []Val{Val{Tag: TagRef, Type: t, Aux: cell, Data: uint64(0)}, reader}, file, node)
+		(vm.Cells[int(cell)], true, ok)
+	case option.None:
+		(UnitVal(), false, true)
+	}
+}
+
+// wireCanon is the declared type t names: a package that imports a type
+// may hold a placeholder of it (a record of no fields under its name), so
+// a named type with no type arguments is read as its package declares it.
+func wireCanon(tp TypePool, t uint32) uint32 {
+	if int(t) >= tp.Kind.Len() || tp.Name[int(t)] == "" || strings.Contains(tp.Name[int(t)], "[") {
+		return t
+	}
+	let k = tp.Kind[int(t)]
+	if k != KindRecord && k != KindUnion && k != KindDefined {
+		return t
+	}
+	let d = LookupTypeByKey(tp, LookupDeclKey(tp.Pkg[int(t)], tp.Name[int(t)], []uint32{}))
+	if d == TypeVoid { t } else { d }
+}
+
+// wireEncode writes the events of v, a value of t, on wr.
+func wireEncode(prog mut Program, vm mut VM, t0 uint32, wr Val, v Val, file uint32, node uint32) bool {
+	if !chargeSteps(vm, uint64(1), file, node) {
+		return false
+	}
+	let t = wireCanon(prog.Types, t0)
+	let (done, wrote) = wireOwnWrite(prog, vm, t, wr, v, file, node)
+	if done {
+		return wrote
+	}
+	let form = wireFormOf(*prog, t)
+	if form == "WireNullable" {
+		let (empty, _, payload) = wireWrapper(prog.Types, t)
+		if wireIsVariant(prog.Types, v, empty) {
+			let (_, ok) = wireEvent(prog, vm, wr, "Null", []Val{}, file, node)
+			return ok
+		}
+		return wireEncode(prog, vm, payload, wr, ReadPackElem(prog.Arena, v, uint32(0)), file, node)
+	}
+	if form == "WireBare" {
+		for vt in wireVariants(prog.Types, t) {
+			if !wireIsVariant(prog.Types, v, vt) {
+				continue
+			}
+			if wireVariantKind(*prog, vt) == "WireNull" {
+				let (_, ok) = wireEvent(prog, vm, wr, "Null", []Val{}, file, node)
+				return ok
+			}
+			let fs = wireFields(prog.Types, vt)
+			if wireFormOf(*prog, vt) == "" && fs.Len() == 1 {
+				return wireEncode(prog, vm, fs[0], wr, ReadPackElem(prog.Arena, v, uint32(0)), file, node)
+			}
+			return wireEncode(prog, vm, vt, wr, v, file, node)
+		}
+		return wireDefect(prog, vm, "encode of a bare union value of no variant", t, file, node)
+	}
+	if form == "WireNumberText" {
+		match wirePair(*prog, t) {
+		case option.Some{Value: pair}:
+			let (w, _) = pair
+			let (s, ok) = wireCall(prog, vm, w, []Val{v}, file, node)
+			if !ok {
+				return false
+			}
+			let (_, ok2) = wireEvent(prog, vm, wr, "Number", []Val{s}, file, node)
+			return ok2
+		case option.None:
+			return wireDefect(prog, vm, "encode with no by-name pair", t, file, node)
+		}
+	}
+	if form == "WireMembers" {
+		let list = ReadPackElem(prog.Arena, v, uint32(0))
+		let entry = prog.Types.Elem[int(UnwrapType(prog.Types, wireFields(prog.Types, t)[0]))]
+		let valT = wireFields(prog.Types, entry)[1]
+		let n = ReadSliceLen(prog.Arena, list)
+		let (_, ok) = wireEvent(prog, vm, wr, "BeginObject", []Val{MakeIntVal(prog.Types, TypeInt, uint64(n))}, file, node)
+		if !ok {
+			return false
+		}
+		for i in 0..int(n) {
+			let m = ReadSliceElem(prog.Arena, list, uint32(i))
+			let (_, okK) = wireEvent(prog, vm, wr, "Key", []Val{ReadPackElem(prog.Arena, m, uint32(0))}, file, node)
+			if !okK || !wireEncode(prog, vm, valT, wr, ReadPackElem(prog.Arena, m, uint32(1)), file, node) {
+				return false
+			}
+		}
+		let (_, okE) = wireEvent(prog, vm, wr, "EndObject", []Val{}, file, node)
+		return okE
+	}
+	match wirePair(*prog, t) {
+	case option.Some{Value: pair}:
+		let (w, _) = pair
+		if prog.Fns[int(w)].ParamCount == uint32(2) {
+			// The append form: its text is written by the Writer's
+			// StringBytes, never as a String.
+			let (out, ok) = wireCall(prog, vm, w, []Val{v, MakeSliceVal(&prog.Arena, TypeBytes, []Val{}, uint32(0))}, file, node)
+			if !ok {
+				return false
+			}
+			let (_, ok2) = wireEvent(prog, vm, wr, "StringBytes", []Val{out}, file, node)
+			return ok2
+		}
+		let (b, ok) = wireCall(prog, vm, w, []Val{v}, file, node)
+		if !ok {
+			return false
+		}
+		return wireEncode(prog, vm, prog.Fns[int(w)].ReturnType, wr, b, file, node)
+	case option.None:
+	}
+	let u = UnwrapType(prog.Types, t)
+	let k = UnderlyingKind(prog.Types, t)
+	if k == KindBool {
+		let (_, ok) = wireEvent(prog, vm, wr, "Bool", []Val{BoolVal(TypeBool, v.Data != uint64(0))}, file, node)
+		return ok
+	}
+	if k == KindString {
+		let (_, ok) = wireEvent(prog, vm, wr, "String", []Val{Val{Tag: v.Tag, Type: TypeString, Aux: v.Aux, Data: v.Data}}, file, node)
+		return ok
+	}
+	if k == KindFloat {
+		let (_, ok) = wireEvent(prog, vm, wr, "Float", []Val{MakeFloatVal(prog.Types, TypeFloat64, Float64FromBits(v.Data))}, file, node)
+		return ok
+	}
+	if k == KindInt || k == KindDuration {
+		if k == KindInt && !prog.Types.Signed[int(u)] {
+			let (_, ok) = wireEvent(prog, vm, wr, "Uint", []Val{MakeIntVal(prog.Types, TypeUint64, v.Data)}, file, node)
+			return ok
+		}
+		let (_, ok) = wireEvent(prog, vm, wr, "Int", []Val{MakeIntVal(prog.Types, TypeInt64, v.Data)}, file, node)
+		return ok
+	}
+	if k == KindSlice || k == KindArray || k == KindTuple {
+		let n = if k == KindTuple { int(prog.Types.Count[int(u)]) } else { int(ReadSliceLen(prog.Arena, v)) }
+		let (_, ok) = wireEvent(prog, vm, wr, "BeginList", []Val{MakeIntVal(prog.Types, TypeInt, uint64(n))}, file, node)
+		if !ok {
+			return false
+		}
+		for i in 0..n {
+			let et = if k == KindTuple { prog.Types.FieldType[int(prog.Types.Aux[int(u)])+i] } else { prog.Types.Elem[int(u)] }
+			let e = if k == KindTuple { ReadPackElem(prog.Arena, v, uint32(i)) } else { ReadSliceElem(prog.Arena, v, uint32(i)) }
+			if !wireEncode(prog, vm, et, wr, e, file, node) {
+				return false
+			}
+		}
+		let (_, okE) = wireEvent(prog, vm, wr, "EndList", []Val{}, file, node)
+		return okE
+	}
+	if k == KindMap {
+		let b = prog.Arena.MapBacks[int(prog.Arena.MapHeads[int(v.Aux)].Back)]
+		let valT = prog.Types.Aux[int(u)]
+		let (_, ok) = wireEvent(prog, vm, wr, "BeginObject", []Val{MakeIntVal(prog.Types, TypeInt, uint64(b.Len))}, file, node)
+		if !ok {
+			return false
+		}
+		for i in 0..int(b.Len) {
+			let key = prog.Arena.MapKeys[int(b.Start)+i]
+			let val = prog.Arena.MapVals[int(b.Start)+i]
+			let (_, okK) = wireEvent(prog, vm, wr, "Key", []Val{Val{Tag: key.Tag, Type: TypeString, Aux: key.Aux, Data: key.Data}}, file, node)
+			if !okK || !wireEncode(prog, vm, valT, wr, val, file, node) {
+				return false
+			}
+		}
+		let (_, okE) = wireEvent(prog, vm, wr, "EndObject", []Val{}, file, node)
+		return okE
+	}
+	if k == KindRecord {
+		return wireEncodeRecord(prog, vm, t, wr, v, "", file, node)
+	}
+	if k == KindUnion {
+		for vt in wireVariants(prog.Types, t) {
+			if wireIsVariant(prog.Types, v, vt) {
+				return wireEncodeRecord(prog, vm, vt, wr, v, wireBase(prog.Types, vt), file, node)
+			}
+		}
+		return wireDefect(prog, vm, "encode of a union value of no variant", t, file, node)
+	}
+	wireDefect(prog, vm, "encode", t, file, node)
+}
+
+// wireEncodeRecord writes the record rec of type r: tag is the variant's
+// name of a union value, "" for a record.
+func wireEncodeRecord(prog mut Program, vm mut VM, r0 uint32, wr Val, rec Val, tag string, file uint32, node uint32) bool {
+	let r = wireCanon(prog.Types, r0)
+	let fs = wireFields(prog.Types, r)
+	let mut count = 0
+	for i, ft in fs {
+		if wireFormOf(*prog, ft) == "WireOmittable" {
+			let (empty, _, _) = wireWrapper(prog.Types, ft)
+			if wireIsVariant(prog.Types, ReadPackElem(prog.Arena, rec, uint32(i)), empty) {
+				continue
+			}
+		}
+		count = count + 1
+	}
+	let (_, ok) = wireEvent(prog, vm, wr, "BeginObject", []Val{MakeIntVal(prog.Types, TypeInt, uint64(count))}, file, node)
+	if !ok {
+		return false
+	}
+	if tag != "" {
+		let (_, okT) = wireEvent(prog, vm, wr, "Tag", []Val{AllocStrVal(&prog.Arena, TypeString, tag)}, file, node)
+		if !okT {
+			return false
+		}
+	}
+	for i, ft0 in fs {
+		let mut ft = ft0
+		let mut fv = ReadPackElem(prog.Arena, rec, uint32(i))
+		if wireFormOf(*prog, ft) == "WireOmittable" {
+			let (empty, _, payload) = wireWrapper(prog.Types, ft)
+			if wireIsVariant(prog.Types, fv, empty) {
+				continue
+			}
+			ft = payload
+			fv = ReadPackElem(prog.Arena, fv, uint32(0))
+		}
+		let (_, okK) = wireEvent(prog, vm, wr, "Key", []Val{AllocStrVal(&prog.Arena, TypeString, wireFieldName(*prog, r, i))}, file, node)
+		if !okK || !wireEncode(prog, vm, ft, wr, fv, file, node) {
+			return false
+		}
+	}
+	let (_, okE) = wireEvent(prog, vm, wr, "EndObject", []Val{}, file, node)
+	okE
+}
+
+// wireMore is the Reader's More.
+func wireMore(prog mut Program, vm mut VM, rd Val, file uint32, node uint32) (bool, bool) {
+	let (v, ok) = wireEvent(prog, vm, rd, "More", []Val{}, file, node)
+	(ok && v.Data != uint64(0), ok)
+}
+
+// wireDecode reads a value of t from rd.
+func wireDecode(prog mut Program, vm mut VM, t0 uint32, rd Val, file uint32, node uint32) (Val, bool) {
+	let t = wireCanon(prog.Types, t0)
+	let no = UnitVal()
+	if !chargeSteps(vm, uint64(1), file, node) {
+		return (no, false)
+	}
+	let (own, done, read) = wireOwnRead(prog, vm, t, rd, file, node)
+	if done {
+		return (own, read)
+	}
+	let form = wireFormOf(*prog, t)
+	if form == "WireNullable" {
+		let (empty, present, payload) = wireWrapper(prog.Types, t)
+		let (null, ok) = wireEvent(prog, vm, rd, "TakeNull", []Val{}, file, node)
+		if !ok {
+			return (no, false)
+		}
+		if null.Data != uint64(0) {
+			return (MakeRecordVal(&prog.Arena, empty, []Val{}), true)
+		}
+		let (x, okX) = wireDecode(prog, vm, payload, rd, file, node)
+		if !okX {
+			return (no, false)
+		}
+		return (MakeRecordVal(&prog.Arena, present, []Val{x}), true)
+	}
+	if form == "WireBare" {
+		let (kind, ok) = wireEvent(prog, vm, rd, "Peek", []Val{}, file, node)
+		if !ok {
+			return (no, false)
+		}
+		let next = if int(kind.Type) < prog.Types.Name.Len() { wireBase(prog.Types, kind.Type) } else { "" }
+		for vt in wireVariants(prog.Types, t) {
+			if wireVariantKind(*prog, vt) != next {
+				continue
+			}
+			if next == "WireNull" {
+				let (_, okN) = wireEvent(prog, vm, rd, "TakeNull", []Val{}, file, node)
+				if !okN {
+					return (no, false)
+				}
+				return (MakeRecordVal(&prog.Arena, vt, []Val{}), true)
+			}
+			let fs = wireFields(prog.Types, vt)
+			if wireFormOf(*prog, vt) == "" && fs.Len() == 1 {
+				let (x, okX) = wireDecode(prog, vm, fs[0], rd, file, node)
+				if !okX {
+					return (no, false)
+				}
+				return (MakeRecordVal(&prog.Arena, vt, []Val{x}), true)
+			}
+			return wireDecode(prog, vm, vt, rd, file, node)
+		}
+		let _ = wireWrongKind(prog, vm, rd, "a value of the bare union", file, node)
+		return (no, false)
+	}
+	if form == "WireNumberText" {
+		match wirePair(*prog, t) {
+		case option.Some{Value: pair}:
+			let (_, parse) = pair
+			let (s, ok) = wireEvent(prog, vm, rd, "Number", []Val{}, file, node)
+			if !ok {
+				return (no, false)
+			}
+			return wireCall(prog, vm, parse, []Val{s}, file, node)
+		case option.None:
+			let _ = wireDefect(prog, vm, "decode with no by-name pair", t, file, node)
+			return (no, false)
+		}
+	}
+	if form == "WireMembers" {
+		let listT = wireFields(prog.Types, t)[0]
+		let entry = prog.Types.Elem[int(UnwrapType(prog.Types, listT))]
+		let valT = wireFields(prog.Types, entry)[1]
+		let (_, ok) = wireEvent(prog, vm, rd, "BeginObject", []Val{}, file, node)
+		if !ok {
+			return (no, false)
+		}
+		let mut out = []Val{}
+		for {
+			let (more, okM) = wireMore(prog, vm, rd, file, node)
+			if !okM {
+				return (no, false)
+			}
+			if !more {
+				break
+			}
+			let (key, okK) = wireEvent(prog, vm, rd, "Key", []Val{}, file, node)
+			if !okK {
+				return (no, false)
+			}
+			let (x, okX) = wireDecode(prog, vm, valT, rd, file, node)
+			if !okX {
+				return (no, false)
+			}
+			out = out.Append(MakeRecordVal(&prog.Arena, entry, []Val{key, x}))
+		}
+		let (_, okE) = wireEvent(prog, vm, rd, "End", []Val{}, file, node)
+		if !okE {
+			return (no, false)
+		}
+		return (MakeRecordVal(&prog.Arena, t, []Val{MakeSliceVal(&prog.Arena, listT, out, uint32(0))}), true)
+	}
+	match wirePair(*prog, t) {
+	case option.Some{Value: pair}:
+		let (_, parse) = pair
+		let pm = prog.Fns[int(parse)]
+		let baseT = prog.ParamTypes[int(pm.ParamStart)]
+		match wireFn(*prog, t, "Wire") {
+		case option.Some{Value: w}:
+			if prog.Fns[int(w)].ParamCount == uint32(2) {
+				// The append form: its ParseX reads the bytes the
+				// Reader's StringBytes adds to a buffer.
+				let (raw, ok) = wireEvent(prog, vm, rd, "StringBytes", []Val{MakeSliceVal(&prog.Arena, TypeBytes, []Val{}, uint32(0))}, file, node)
+				if !ok {
+					return (no, false)
+				}
+				return wireCall(prog, vm, parse, []Val{raw}, file, node)
+			}
+		case option.None:
+		}
+		let (raw, ok) = wireDecode(prog, vm, baseT, rd, file, node)
+		if !ok {
+			return (no, false)
+		}
+		return wireCall(prog, vm, parse, []Val{raw}, file, node)
+	case option.None:
+	}
+	match wireRefinedParse(*prog, t) {
+	case option.Some{Value: parse}:
+		let (raw, ok) = wireDecode(prog, vm, prog.ParamTypes[int(prog.Fns[int(parse)].ParamStart)], rd, file, node)
+		if !ok {
+			return (no, false)
+		}
+		return wireCall(prog, vm, parse, []Val{raw}, file, node)
+	case option.None:
+	}
+	let u = UnwrapType(prog.Types, t)
+	let k = UnderlyingKind(prog.Types, t)
+	if k == KindBool {
+		let (b, ok) = wireEvent(prog, vm, rd, "Bool", []Val{}, file, node)
+		return (BoolVal(t, b.Data != uint64(0)), ok)
+	}
+	if k == KindString {
+		let (s, ok) = wireEvent(prog, vm, rd, "String", []Val{}, file, node)
+		return (Val{Tag: s.Tag, Type: t, Aux: s.Aux, Data: s.Data}, ok)
+	}
+	if k == KindFloat {
+		let (f, ok) = wireEvent(prog, vm, rd, "Float", []Val{}, file, node)
+		return (MakeFloatVal(prog.Types, t, Float64FromBits(f.Data)), ok)
+	}
+	if k == KindInt || k == KindDuration {
+		let width = prog.Types.Width[int(u)]
+		let tn = prog.Types.Name[int(u)]
+		if k == KindInt && !prog.Types.Signed[int(u)] {
+			let (n, ok) = wireEvent(prog, vm, rd, "Uint", []Val{}, file, node)
+			if !ok {
+				return (no, false)
+			}
+			if width < uint8(64) && n.Data > (uint64(1)<<uint64(width))-uint64(1) {
+				let _ = wireWrongKind(prog, vm, rd, tn, file, node)
+				return (no, false)
+			}
+			return (MakeIntVal(prog.Types, t, n.Data), true)
+		}
+		let (n, ok) = wireEvent(prog, vm, rd, "Int", []Val{}, file, node)
+		if !ok {
+			return (no, false)
+		}
+		if k == KindInt && width < uint8(64) {
+			let i = Int64FromBits(n.Data)
+			let hi = (int64(1) << int64(width-uint8(1))) - int64(1)
+			if i > hi || i < -hi-int64(1) {
+				let _ = wireWrongKind(prog, vm, rd, tn, file, node)
+				return (no, false)
+			}
+		}
+		return (MakeIntVal(prog.Types, t, n.Data), true)
+	}
+	if k == KindSlice {
+		let elem = prog.Types.Elem[int(u)]
+		let (_, ok) = wireEvent(prog, vm, rd, "BeginList", []Val{}, file, node)
+		if !ok {
+			return (no, false)
+		}
+		let mut out = []Val{}
+		for {
+			let (more, okM) = wireMore(prog, vm, rd, file, node)
+			if !okM {
+				return (no, false)
+			}
+			if !more {
+				break
+			}
+			let (x, okX) = wireDecode(prog, vm, elem, rd, file, node)
+			if !okX {
+				return (no, false)
+			}
+			out = out.Append(x)
+		}
+		let (_, okE) = wireEvent(prog, vm, rd, "End", []Val{}, file, node)
+		if !okE {
+			return (no, false)
+		}
+		return (MakeSliceVal(&prog.Arena, t, out, uint32(0)), true)
+	}
+	if k == KindMap {
+		let keyT = prog.Types.Elem[int(u)]
+		let valT = prog.Types.Aux[int(u)]
+		let (_, ok) = wireEvent(prog, vm, rd, "BeginObject", []Val{}, file, node)
+		if !ok {
+			return (no, false)
+		}
+		let mut out = MakeEmptyMap(&prog.Arena, t)
+		for {
+			let (more, okM) = wireMore(prog, vm, rd, file, node)
+			if !okM {
+				return (no, false)
+			}
+			if !more {
+				break
+			}
+			let (key, okK) = wireEvent(prog, vm, rd, "Key", []Val{}, file, node)
+			if !okK {
+				return (no, false)
+			}
+			let (x, okX) = wireDecode(prog, vm, valT, rd, file, node)
+			if !okX {
+				return (no, false)
+			}
+			out = MapPutValCOW(&prog.Types, &prog.Arena, out, Val{Tag: key.Tag, Type: keyT, Aux: key.Aux, Data: key.Data}, x)
+		}
+		let (_, okE) = wireEvent(prog, vm, rd, "End", []Val{}, file, node)
+		if !okE {
+			return (no, false)
+		}
+		return (out, true)
+	}
+	if k == KindTuple {
+		let n = int(prog.Types.Count[int(u)])
+		let want = "a list of \(n)"
+		let (_, ok) = wireEvent(prog, vm, rd, "BeginList", []Val{}, file, node)
+		if !ok {
+			return (no, false)
+		}
+		let mut out = []Val{}
+		for i in 0..n {
+			let (more, okM) = wireMore(prog, vm, rd, file, node)
+			if !okM {
+				return (no, false)
+			}
+			if !more {
+				let _ = wireWrongKind(prog, vm, rd, want, file, node)
+				return (no, false)
+			}
+			let (x, okX) = wireDecode(prog, vm, prog.Types.FieldType[int(prog.Types.Aux[int(u)])+i], rd, file, node)
+			if !okX {
+				return (no, false)
+			}
+			out = out.Append(x)
+		}
+		let (more, okM) = wireMore(prog, vm, rd, file, node)
+		if !okM {
+			return (no, false)
+		}
+		if more {
+			let _ = wireWrongKind(prog, vm, rd, want, file, node)
+			return (no, false)
+		}
+		let (_, okE) = wireEvent(prog, vm, rd, "End", []Val{}, file, node)
+		if !okE {
+			return (no, false)
+		}
+		return (MakeTupleVal(&prog.Arena, t, out), true)
+	}
+	if k == KindRecord {
+		let (_, ok) = wireEvent(prog, vm, rd, "BeginObject", []Val{}, file, node)
+		if !ok {
+			return (no, false)
+		}
+		return wireDecodeRecord(prog, vm, t, rd, file, node)
+	}
+	if k == KindUnion {
+		let (_, ok) = wireEvent(prog, vm, rd, "BeginObject", []Val{}, file, node)
+		if !ok {
+			return (no, false)
+		}
+		let (tag, okT) = wireEvent(prog, vm, rd, "Tag", []Val{}, file, node)
+		if !okT {
+			return (no, false)
+		}
+		let name = ReadStr(prog.Arena, tag)
+		for vt in wireVariants(prog.Types, t) {
+			if wireBase(prog.Types, vt) == name {
+				return wireDecodeRecord(prog, vm, vt, rd, file, node)
+			}
+		}
+		let (path, okP) = wireEvent(prog, vm, rd, "Path", []Val{}, file, node)
+		if !okP {
+			return (no, false)
+		}
+		let _ = wireFail(prog, vm, "WireUnknownTag", ReadStr(prog.Arena, path), name, file, node)
+		return (no, false)
+	}
+	let _ = wireDefect(prog, vm, "decode", t, file, node)
+	(no, false)
+}
+
+// wireRowNamesWired reports whether the error row's item n is wired[T],
+// the failures of decode[T] (types.md, Codecs 2).
+func wireRowNamesWired(p syntax.Parsed, n dense.ID[syntax.Node]) bool {
+	let s = strings.TrimSpace(syntax.NodeText(p, n))
+	s == "wired" || strings.HasPrefix(s, "wired[")
+}
+
+// wireFailTypes is the prelude's shape failures, the types a wired[T] row
+// names: a return of one of them from a function that fails wired[T] is
+// its failure.
+func wireFailTypes(prog Program) []uint32 {
+	let mut out = []uint32{}
+	for i, path in prog.PkgPaths {
+		if path != "prelude" {
+			continue
+		}
+		for name in []string{"WireWrongKind", "WireMissingField", "WireUnknownTag"} {
+			let t = LookupTypeByKey(prog.Types, LookupDeclKey(uint32(i), name, []uint32{}))
+			if t != TypeVoid {
+				out = out.Append(t)
+			}
+		}
+	}
+	out
+}
+
+// wireDecodeRecord reads the members of the object just begun into a
+// record of type r.
+func wireDecodeRecord(prog mut Program, vm mut VM, r0 uint32, rd Val, file uint32, node uint32) (Val, bool) {
+	let r = wireCanon(prog.Types, r0)
+	let no = UnitVal()
+	let fs = wireFields(prog.Types, r)
+	let mut vals = []Val{}
+	let mut seen = []bool{}
+	let mut names = []string{}
+	for i in 0..fs.Len() {
+		vals = vals.Append(UnitVal())
+		seen = seen.Append(false)
+		names = names.Append(wireFieldName(*prog, r, i))
+	}
+	for {
+		let (more, okM) = wireMore(prog, vm, rd, file, node)
+		if !okM {
+			return (no, false)
+		}
+		if !more {
+			break
+		}
+		let (key, okK) = wireEvent(prog, vm, rd, "Key", []Val{}, file, node)
+		if !okK {
+			return (no, false)
+		}
+		let name = ReadStr(prog.Arena, key)
+		let mut at = -1
+		for i, n in names {
+			if n == name {
+				at = i
+				break
+			}
+		}
+		if at < 0 {
+			let (_, okS) = wireEvent(prog, vm, rd, "Skip", []Val{}, file, node)
+			if !okS {
+				return (no, false)
+			}
+			continue
+		}
+		if wireFormOf(*prog, fs[at]) == "WireOmittable" {
+			let (_, present, payload) = wireWrapper(prog.Types, fs[at])
+			let (x, okX) = wireDecode(prog, vm, payload, rd, file, node)
+			if !okX {
+				return (no, false)
+			}
+			vals[at] = MakeRecordVal(&prog.Arena, present, []Val{x})
+		} else {
+			let (x, okX) = wireDecode(prog, vm, fs[at], rd, file, node)
+			if !okX {
+				return (no, false)
+			}
+			vals[at] = x
+		}
+		seen[at] = true
+	}
+	let (_, okE) = wireEvent(prog, vm, rd, "End", []Val{}, file, node)
+	if !okE {
+		return (no, false)
+	}
+	for i in 0..fs.Len() {
+		if seen[i] {
+			continue
+		}
+		if wireFormOf(*prog, fs[i]) == "WireOmittable" {
+			let (empty, _, _) = wireWrapper(prog.Types, fs[i])
+			vals[i] = MakeRecordVal(&prog.Arena, empty, []Val{})
+			continue
+		}
+		let (path, okP) = wireEvent(prog, vm, rd, "Path", []Val{}, file, node)
+		if !okP {
+			return (no, false)
+		}
+		let _ = wireFail(prog, vm, "WireMissingField", ReadStr(prog.Arena, path), names[i], file, node)
+		return (no, false)
+	}
+	(MakeRecordVal(&prog.Arena, r, vals), true)
+}
+
+// wireLawPrelude is the prelude's part the codec names: the Writer and
+// Reader operations and the shape failures (std/prelude.ergo).
+let wireLawPrelude = "type Writer {\n\tmut Null(),\n\tmut Number(text string),\n\tmut Bool(b bool),\n\tmut Int(n int64),\n\tmut Uint(n uint64),\n\tmut Float(f float64),\n\tmut String(s string),\n\tmut StringBytes(b []byte),\n\tmut BeginList(n int),\n\tmut EndList(),\n\tmut BeginObject(n int),\n\tmut Tag(name string),\n\tmut Key(k string),\n\tmut EndObject(),\n}\n\ntype Reader {\n\tmut TakeNull() bool,\n\tmut Peek() WireKind,\n\tmut Number() string fails WireWrongKind,\n\tmut Path() string,\n\tmut Bool() bool fails WireWrongKind,\n\tmut Int() int64 fails WireWrongKind,\n\tmut Uint() uint64 fails WireWrongKind,\n\tmut Float() float64 fails WireWrongKind,\n\tmut String() string fails WireWrongKind,\n\tmut StringBytes(into []byte) []byte fails WireWrongKind,\n\tmut BeginList() fails WireWrongKind,\n\tmut BeginObject() fails WireWrongKind,\n\tmut Tag() string fails WireMissingField,\n\tmut More() bool,\n\tmut Key() string,\n\tmut Skip(),\n\tmut End(),\n}\n\ntype WireWrongKind { Path string, Want string }\n\ntype WireNull {}\ntype WireBool {}\ntype WireNumber {}\ntype WireString {}\ntype WireList {}\ntype WireObject {}\ntype WireEnd {}\ntype WireKind = WireNull | WireBool | WireNumber | WireString | WireList | WireObject | WireEnd\ntype WireMissingField { Path string, Field string }\ntype WireUnknownTag { Path string, Tag string }\n\ntype WireOmittable {}\ntype WireNullable {}\ntype WireBare {}\ntype WireNumberText {}\ntype WireMembers {}\n\nfunc wireWrongKind(e WireWrongKind) fails WireWrongKind { e }\nfunc wireMissingField(e WireMissingField) fails WireMissingField { e }\nfunc wireUnknownTag(e WireUnknownTag) fails WireUnknownTag { e }\n"
+
+// wireLawProgram is a Writer that spells each event and a Reader that
+// plays a list of them back, over a record, a union, an omittable form,
+// a narrow integer and an explicit key.
+let wireLawProgram = "type tape { out string } implements log\n\ntype log {\n\t..Writer,\n\tmut text() string,\n}\n\nfunc Null(t mut tape)                  { t.out = t.out + \"n;\" }\nfunc Number(t mut tape, text string)   { t.out = t.out + \"N\" + text + \";\" }\nfunc Bool(t mut tape, b bool)          { t.out = t.out + (if b { \"B1;\" } else { \"B0;\" }) }\nfunc Int(t mut tape, n int64)          { t.out = t.out + \"I\\(n);\" }\nfunc Uint(t mut tape, n uint64)        { t.out = t.out + \"U\\(n);\" }\nfunc Float(t mut tape, f float64)      { t.out = t.out + \"F;\" }\nfunc String(t mut tape, s string)      { t.out = t.out + \"S\" + s + \";\" }\nfunc StringBytes(t mut tape, b []byte) { t.out = t.out + \"S;\" }\nfunc BeginList(t mut tape, n int)      { t.out = t.out + \"[\\(n);\" }\nfunc EndList(t mut tape)               { t.out = t.out + \"];\" }\nfunc BeginObject(t mut tape, n int)    { t.out = t.out + \"{\\(n);\" }\nfunc Tag(t mut tape, name string)      { t.out = t.out + \"T\" + name + \";\" }\nfunc Key(t mut tape, k string)         { t.out = t.out + \"K\" + k + \";\" }\nfunc EndObject(t mut tape)             { t.out = t.out + \"};\" }\nfunc text(t mut tape) string           { t.out }\n\ntype play { toks []string, at int } implements src\n\ntype src {\n\t..Reader,\n\tmut pos() int,\n}\n\nfunc pos(r mut play) int { r.at }\n\nfunc cur(r play) string {\n\tif r.at < r.toks.Len() {\n\t\treturn r.toks[r.at]\n\t}\n\t\"}\"\n}\n\nfunc head(s string) string {\n\tif s.Len() == 0 {\n\t\treturn \"\"\n\t}\n\ts[0:1]\n}\n\nfunc rest(s string) string {\n\tif s.Len() == 0 {\n\t\treturn \"\"\n\t}\n\ts[1:s.Len()]\n}\n\nfunc num(s string) int64 {\n\tlet mut i = 0\n\tlet mut neg = false\n\tif head(s) == \"-\" {\n\t\tneg = true\n\t\ti = 1\n\t}\n\tlet mut v = int64(0)\n\tfor i < s.Len() {\n\t\tv = v*int64(10) + int64(s[i]) - int64(48)\n\t\ti = i + 1\n\t}\n\tif neg { -v } else { v }\n}\n\nfunc Path(r mut play) string { \"event \\(r.at)\" }\n\nfunc TakeNull(r mut play) bool {\n\tif r.cur() == \"n\" {\n\t\tr.at = r.at + 1\n\t\treturn true\n\t}\n\tfalse\n}\n\nfunc Peek(r mut play) WireKind {\n\tlet h = head(r.cur())\n\tif h == \"n\" {\n\t\treturn WireNull\n\t}\n\tif h == \"B\" {\n\t\treturn WireBool\n\t}\n\tif h == \"I\" || h == \"U\" || h == \"N\" {\n\t\treturn WireNumber\n\t}\n\tif h == \"S\" {\n\t\treturn WireString\n\t}\n\tif h == \"[\" {\n\t\treturn WireList\n\t}\n\tif h == \"{\" {\n\t\treturn WireObject\n\t}\n\tWireEnd\n}\n\nfunc take(r mut play, kinds string, want string) string fails WireWrongKind {\n\tlet c = r.cur()\n\tlet h = head(c)\n\tfor i in 0..kinds.Len() {\n\t\tif h == kinds[i:i+1] {\n\t\t\tr.at = r.at + 1\n\t\t\treturn rest(c)\n\t\t}\n\t}\n\tWireWrongKind{Path: \"event \\(r.at)\", Want: want}\n}\n\nfunc Number(r mut play) string fails WireWrongKind { try r.take(\"INU\", \"a number\") }\nfunc Bool(r mut play) bool fails WireWrongKind     { (try r.take(\"B\", \"a boolean\")) == \"1\" }\nfunc Int(r mut play) int64 fails WireWrongKind     { num(try r.take(\"I\", \"an integer\")) }\nfunc Uint(r mut play) uint64 fails WireWrongKind   { uint64(num(try r.take(\"IU\", \"an unsigned integer\"))) }\nfunc Float(r mut play) float64 fails WireWrongKind {\n\tlet _ = try r.take(\"F\", \"a number\")\n\t0.0\n}\nfunc String(r mut play) string fails WireWrongKind { try r.take(\"S\", \"a string\") }\nfunc StringBytes(r mut play, into []byte) []byte fails WireWrongKind {\n\tlet _ = try r.take(\"S\", \"a string\")\n\tinto\n}\nfunc BeginList(r mut play) fails WireWrongKind {\n\tlet _ = try r.take(\"[\", \"a list\")\n}\nfunc BeginObject(r mut play) fails WireWrongKind {\n\tlet _ = try r.take(\"{\", \"an object\")\n}\nfunc Tag(r mut play) string fails WireMissingField {\n\tlet c = r.cur()\n\tif head(c) != \"T\" {\n\t\treturn WireMissingField{Path: \"event \\(r.at)\", Field: \"_tag\"}\n\t}\n\tr.at = r.at + 1\n\trest(c)\n}\nfunc More(r mut play) bool { r.at < r.toks.Len() && r.cur() != \"]\" && r.cur() != \"}\" }\nfunc Key(r mut play) string {\n\tlet c = r.cur()\n\tr.at = r.at + 1\n\trest(c)\n}\nfunc Skip(r mut play) {\n\tlet mut depth = 0\n\tfor r.at < r.toks.Len() {\n\t\tlet c = r.cur()\n\t\tr.at = r.at + 1\n\t\tlet h = head(c)\n\t\tif h == \"[\" || h == \"{\" {\n\t\t\tdepth = depth + 1\n\t\t} else if c == \"]\" || c == \"}\" {\n\t\t\tdepth = depth - 1\n\t\t}\n\t\tif depth <= 0 {\n\t\t\tbreak\n\t\t}\n\t}\n}\nfunc End(r mut play) { r.at = r.at + 1 }\n\ntype Opt = Has{V int} | Not{}\n\nfunc WireForm(x Opt) WireOmittable { WireOmittable }\n\ntype Pt { X int, Name string, Ok bool, Small int8, Tags []string, Big uint16 }\n\ntype Shape = Pair{A Pt, B Pt} | Empty{}\n\ntype Box { Kind Shape, Count int, HTTPCode int, Keyed int \"the-key\", Maybe Opt }\n\nfunc spell[T wire](v T) string needs wired[T] {\n\tlet w log = tape{out: \"\"}\n\tencode(v, w)\n\tw.text()\n}\n\nfunc dec[T wire](toks []string) T fails wired[T] needs wired[T] {\n\tlet r src = play{toks: toks, at: 0}\n\tlet v = decode[T](r) catch {\n\tcase err:\n\t\treturn err\n\t}\n\tv\n}\n\nfunc back(toks []string) string {\n\tlet b = dec[Box](toks) catch {\n\tcase WireMissingField as m:\n\t\treturn \"missing \" + m.Field\n\tcase WireWrongKind as k:\n\t\treturn \"kind \" + k.Want\n\tcase WireUnknownTag as u:\n\t\treturn \"tag \" + u.Tag\n\t}\n\tspell(b)\n}\n\nfunc val(k int) Box {\n\tlet p = Pt{X: k - 500, Name: \"n\\(k)\", Ok: k%2 == 0, Small: int8(k%100 - 50), Tags: []string{\"a\", \"b\\(k)\"}, Big: uint16(k * 60)}\n\tlet s Shape = if k%3 == 0 { Empty } else { Pair{A: p, B: p} }\n\tlet o Opt = if k%2 == 0 { Has{V: k} } else { Not }\n\tBox{Kind: s, Count: k, HTTPCode: k + 1, Keyed: k + 2, Maybe: o}\n}\n"
+
+// wireLawSpelling is the events of val(k) by the codec rule (types.md,
+// Codecs 2 and 8): a record's fields in order under their wire names
+// (HTTPCode is httpCode, Keyed its key), a union's tag first, an
+// omittable field's empty state left out.
+func wireLawSpelling(k int) string {
+	let pt = "{6;Kx;I\(k - 500);Kname;Sn\(k);Kok;B" + (if k%2 == 0 { "1" } else { "0" }) + ";Ksmall;I\(k%100 - 50);Ktags;[2;Sa;Sb\(k);];Kbig;U\(k * 60);};"
+	let kind = if k%3 == 0 { "{0;TEmpty;};" } else { "{2;TPair;Ka;" + pt + "Kb;" + pt + "};" }
+	let maybe = if k%2 == 0 { "Kmaybe;I\(k);" } else { "" }
+	"{" + (if k%2 == 0 { "5" } else { "4" }) + ";Kkind;" + kind + "Kcount;I\(k);KhttpCode;I\(k + 1);Kthe-key;I\(k + 2);" + maybe + "};"
+}
+
+// wireLawTokens is the spelling as the list a play reads.
+func wireLawTokens(s string) string {
+	let parts = strings.Split(s, ";")
+	let mut out = []string{}
+	for i in 0..parts.Len()-1 {
+		out = out.Append(strconv.Quote(parts[i]))
+	}
+	"[]string{" + strings.Join(out, ", ") + "}"
+}
+
+// EncodeAndDecodeAgreeWithTheEventRule: the evaluator's encode spells a
+// drawn value as the codec rule does, as stage 0's walk spells it
+// (internal/stage0/eval/codecwalk.go); decode reads the spelling back to
+// the same value, and fails WireMissingField, WireUnknownTag and a narrow
+// integer's WireWrongKind where the rule fails them, a failure a function
+// that fails wired[T] returns staying a failure.
+// Mutants: eval-wire-field-name-keeps-capitals.
+law EncodeAndDecodeAgreeWithTheEventRule(n int) {
+	let k = if n < 0 { 0 - (n % 1000) } else { n % 1000 }
+	let want = wireLawSpelling(k)
+	let prelude = load.Unit{
+		Tab:   load.TablesOf("", "@pkg prelude prelude 1\n"),
+		Files: []bind.File{bind.File{Name: "prelude.ergo", Parsed: syntax.Parse(wireLawPrelude)}},
+		Paths: []string{"prelude.ergo"},
+		Path:  "prelude",
+		Dir:   "prelude",
+	}
+	let (ext, foreign) = load.Prelude(load.LoadAll([]load.Unit{prelude}, []types.Iface{}, 1))
+	let body = "\ntest Spells {\n\tassert spell(val(\(k))) == " + strconv.Quote(want) + "\n\tassert back(" + wireLawTokens(want) + ") == " + strconv.Quote(want) + "\n\tassert back([]string{\"{1\", \"Kkind\", \"{0\", \"TEmpty\", \"}\", \"}\"}) == \"missing count\"\n\tassert back([]string{\"{1\", \"Kkind\", \"{0\", \"TNope\", \"}\", \"}\"}) == \"tag Nope\"\n\tassert back([]string{\"{1\", \"Kkind\", \"{1\", \"TPair\", \"Ka\", \"{1\", \"Ksmall\", \"I300\", \"}\", \"}\", \"}\"}) == \"kind int8\"\n}\n"
+	let main = load.Unit{
+		Tab:   load.Tables{Ext: ext, Foreign: foreign, PkgName: "main", PkgPath: "main"},
+		Files: []bind.File{bind.File{Name: "w.ergo", Parsed: syntax.Parse(wireLawProgram + body)}},
+		Paths: []string{"w.ergo"},
+		Path:  "main",
+		Dir:   ".",
+	}
+	let (rpt, errs) = EvalAndRunLoad(load.LoadAll([]load.Unit{prelude, main}, []types.Iface{}, 1), DefaultBudget())
+	errs.Len() == 0 && rpt.Outcomes.Len() == 1 && rpt.Outcomes[0].Status == StatusPassed
+}

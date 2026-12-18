@@ -1,0 +1,185 @@
+// A Files and Writes over a transport that a case can cut, the test
+// provider of fs.Writes.LostTransportIsFailed (docs/specs/atlas/
+// environments.md, section 8): a remote provider (a box's stream, ssh)
+// reaches its files through a transport, and a call whose answer did not
+// come back fails fs.Failed at its path, never NotFound, Denied or a
+// success nobody saw. The far side is a Memory. Each call is two frames,
+// its request and its answer. The transport carries the first two calls
+// and is cut at the third: a third call whose path has an even length
+// loses its request, so nothing is done; one of odd length loses its
+// answer, so the far side did it and the caller cannot know. Every later
+// call fails at once: a cut transport settles every call, so none hangs.
+// The laws of fs.Files and fs.Writes run under transportCutAtThirdCall
+// beside Memory (inMemoryDurable) and the host's test folder
+// (fs.onTestDisk): one suite over every provider.
+
+import fs
+import sync
+
+// transportLink is the near side of the transport: far is the Memory it
+// reaches, calls the number of calls sent so far.
+type transportLink { far Memory, calls sync.Ref[int] } implements fs.Files, fs.Writes
+
+// transportCutAtThirdCall is the context the laws of fs.Files and fs.Writes
+// run the cut transport under: a fresh far side and transport for each case.
+let transportCutAtThirdCall = context { fs.Files, fs.Writes: transportNew() }
+
+// transportNew is a transport to an empty Memory, not yet cut.
+func transportNew() transportLink { transportLink{far: NewMemory(), calls: sync.NewRef[int](0)} }
+
+// transportFate is what happens to the call at path that t sends now: 0
+// it is carried there and back, 1 its request is lost, 2 its answer is.
+func transportFate(t transportLink, path string) int {
+	let n = t.calls.Modify(func(v int) (int, int) { (v, v + 1) })
+	if n < 2 {
+		return 0
+	}
+	if n == 2 && path.Len()%2 == 1 {
+		return 2
+	}
+	1
+}
+
+// transportCall sends the call at path over t: call runs on the far side
+// when the request arrives, and its answer is the caller's when the answer
+// arrives. A call whose answer did not arrive fails Failed at path.
+func transportCall[T](t transportLink, path string, call func() T fails fs.NotFound | fs.Denied | fs.Failed) T fails fs.NotFound | fs.Denied | fs.Failed {
+	let fate = t.transportFate(path)
+	if fate == 0 {
+		return try call()
+	}
+	if fate == 2 {
+		let _ = call() catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return transportLost(path)
+		}
+	}
+	return transportLost(path)
+}
+
+// transportLost is the failure of a call at path whose answer did not
+// come back: its outcome is unknown, so it is Failed, the operation's
+// "any other failure", and never NotFound or Denied, which state a fact
+// about path that nobody observed.
+func transportLost(path string) fs.Failed { fs.Failed{Path: path, Reason: "the transport was lost before the answer came back"} }
+
+// ReadFile is the far side's ReadFile, carried by t.
+func ReadFile(t transportLink, path string) string fails fs.NotFound | fs.Denied | fs.Failed {
+	try t.transportCall(path, func() string fails fs.NotFound | fs.Denied | fs.Failed { try t.far.ReadFile(path) })
+}
+
+// ReadDir is the far side's ReadDir, carried by t.
+func ReadDir(t transportLink, path string) []string fails fs.NotFound | fs.Denied | fs.Failed {
+	try t.transportCall(path, func() []string fails fs.NotFound | fs.Denied | fs.Failed { try t.far.ReadDir(path) })
+}
+
+// Stat is the far side's Stat, carried by t.
+func Stat(t transportLink, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
+	try t.transportCall(path, func() fs.Info fails fs.NotFound | fs.Denied | fs.Failed { try t.far.Stat(path) })
+}
+
+// Lstat is the far side's Lstat, carried by t.
+func Lstat(t transportLink, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
+	try t.transportCall(path, func() fs.Info fails fs.NotFound | fs.Denied | fs.Failed { try t.far.Lstat(path) })
+}
+
+// WriteFile is the far side's WriteFile, carried by t.
+func WriteFile(t transportLink, path string, text string) fails fs.NotFound | fs.Denied | fs.Failed {
+	let _ = try t.transportCall(path, func() bool fails fs.NotFound | fs.Denied | fs.Failed {
+		try t.far.WriteFile(path, text)
+		true
+	})
+}
+
+// WriteFileMode is the far side's WriteFileMode, carried by t.
+func WriteFileMode(t transportLink, path string, text string, mode fs.Mode) fails fs.NotFound | fs.Denied | fs.Failed {
+	let _ = try t.transportCall(path, func() bool fails fs.NotFound | fs.Denied | fs.Failed {
+		try t.far.WriteFileMode(path, text, mode)
+		true
+	})
+}
+
+// AppendFile is the far side's AppendFile, carried by t.
+func AppendFile(t transportLink, path string, text string) fails fs.NotFound | fs.Denied | fs.Failed {
+	let _ = try t.transportCall(path, func() bool fails fs.NotFound | fs.Denied | fs.Failed {
+		try t.far.AppendFile(path, text)
+		true
+	})
+}
+
+// MkdirAll is the far side's MkdirAll, carried by t.
+func MkdirAll(t transportLink, path string) fails fs.Denied | fs.Failed {
+	t.transportCall(path, func() bool fails fs.NotFound | fs.Denied | fs.Failed {
+		try t.far.MkdirAll(path)
+		true
+	}) catch {
+	case fs.NotFound as e:
+		return fs.Failed{Path: e.Path, Reason: "not found"}
+	case fs.Denied as e:
+		return e
+	case fs.Failed as e:
+		return e
+	}
+}
+
+// MkdirAllMode is the far side's MkdirAllMode, carried by t.
+func MkdirAllMode(t transportLink, path string, mode fs.Mode) fails fs.Denied | fs.Failed {
+	t.transportCall(path, func() bool fails fs.NotFound | fs.Denied | fs.Failed {
+		try t.far.MkdirAllMode(path, mode)
+		true
+	}) catch {
+	case fs.NotFound as e:
+		return fs.Failed{Path: e.Path, Reason: "not found"}
+	case fs.Denied as e:
+		return e
+	case fs.Failed as e:
+		return e
+	}
+}
+
+// Chmod is the far side's Chmod, carried by t.
+func Chmod(t transportLink, path string, mode fs.Mode) fails fs.NotFound | fs.Denied | fs.Failed {
+	let _ = try t.transportCall(path, func() bool fails fs.NotFound | fs.Denied | fs.Failed {
+		try t.far.Chmod(path, mode)
+		true
+	})
+}
+
+// Remove is the far side's Remove, carried by t.
+func Remove(t transportLink, path string) fails fs.NotFound | fs.Denied | fs.Failed {
+	let _ = try t.transportCall(path, func() bool fails fs.NotFound | fs.Denied | fs.Failed {
+		try t.far.Remove(path)
+		true
+	})
+}
+
+// Rename is the far side's Rename, carried by t. A lost call is Failed at
+// from.
+func Rename(t transportLink, from string, to string) fails fs.NotFound | fs.Denied | fs.Failed | fs.CrossDevice {
+	let fate = t.transportFate(from)
+	if fate == 0 {
+		try t.far.Rename(from, to)
+		return
+	}
+	if fate == 2 {
+		t.far.Rename(from, to) catch {
+		case fs.NotFound, fs.Denied, fs.Failed, fs.CrossDevice:
+		}
+	}
+	return transportLost(from)
+}
+
+// Mkdir is the far side's Mkdir, carried by t.
+func Mkdir(t transportLink, path string, mode fs.Mode) fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists {
+	let fate = t.transportFate(path)
+	if fate == 0 {
+		try t.far.Mkdir(path, mode)
+		return
+	}
+	if fate == 2 {
+		t.far.Mkdir(path, mode) catch {
+		case fs.NotFound, fs.Denied, fs.Failed, fs.Exists:
+		}
+	}
+	return transportLost(path)
+}

@@ -490,6 +490,10 @@ type proofTestStore { state sync.Ref[State] } implements Store
 // proofTestStoreNew is an empty proofTestStore.
 func proofTestStoreNew() proofTestStore { proofTestStore{state: sync.NewRef(Empty())} }
 
+// proofTestFresh is the context Store's laws run proofTestStore under
+// (types.md, Laws 10): each case starts from an empty store.
+let proofTestFresh = context { Store: proofTestStoreNew() }
+
 // Issue keeps a proof under id.
 func Issue(s proofTestStore, id string, d Digest, expires time.Time, attempts int) fails Conflict | Failed {
 	match sync.Modify(s.state, func(st State) (Outcome, State) {

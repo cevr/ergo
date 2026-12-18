@@ -68,3 +68,63 @@ test SecondInstanceOfOneLayoutVerifies {
 		assert prog.Funcs.Len() >= 3
 	}
 }
+
+// layoutshareRefSrc is the smallest program whose generic sync.NewRef body
+// is shared by layout across two element types that differ in key: []int
+// and []duration have one layout ([]i8), but their Ref handles name the
+// element's key, so the shared body's result must not outlive the instance
+// that gave it.
+let layoutshareRefSrc = "import sync\n\nfunc Work() int {\n\tlet a = sync.NewRef[[]int]([]int{})\n\tlet b = sync.NewRef[[]duration]([]duration{})\n\ta.Get().Len() + b.Get().Len()\n}\n\nfunc Main() int {\n\tWork()\n}\n"
+
+let layoutshareRefCore = "type Lengthed {\n\tLen() int,\n}\n\nextern go len func Len[T own](xs []T) int implements Lengthed\n\nextern go len func Len[K comparable, V own](m Map[K, V]) int implements Lengthed\n\nextern go len func Len(s string) int implements Lengthed\n"
+
+let layoutshareRefSync = "extern go github.com/cevr/ergo/runtime/v1.Ref type Ref[T] {\n\truntimeOnly(),\n\tGet() T,\n\tSet(v T),\n\tUpdate(f func(v T) T),\n}\n\nextern go github.com/cevr/ergo/runtime/v1.NewRef func NewRef[T](v T) Ref[T]\n"
+
+let layoutshareRefRows = "github.com/cevr/ergo/runtime/v1.Ref\tt\tcell\ngithub.com/cevr/ergo/runtime/v1.NewRef\tc\tergo_ref_new\tdesc,T\th\ngithub.com/cevr/ergo/runtime/v1.Ref.Get\tc\tergo_ref_get\th\tT\n"
+
+// layoutshareRefProg lowers layoutshareRefSrc from Main and verifies its
+// SSA: empty when every function verifies, else why not.
+func layoutshareRefProg() string {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return "mkdir" }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return "mod" }
+	mem.WriteFile("/m/p.ergo", layoutshareRefSrc) catch { case fs.NotFound | fs.Denied | fs.Failed: return "src" }
+	mem.MkdirAll("/std/core") catch { case fs.Denied | fs.Failed: return "mkdir core" }
+	mem.MkdirAll("/std/sync") catch { case fs.Denied | fs.Failed: return "mkdir sync" }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return "write builtin" }
+	mem.WriteFile("/std/prelude.ergo", "type Closer {\n\town Close(),\n}\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return "write prelude" }
+	mem.WriteFile("/std/core/core.ergo", layoutshareRefCore) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write core" }
+	mem.WriteFile("/std/sync/sync.ergo", layoutshareRefSync) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write sync" }
+	let rows = Rows(layoutshareRefRows) catch {
+	case Refused as rf:
+		return "rows: " + rf.Why
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return "discover" }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return "check" }
+		if !r.Checked {
+			return "diag: " + r.Diagnostics[0].Message
+		}
+		let prog = Program(p, "m", "Main", rows) catch {
+		case Refused as rf:
+			return "refused: " + rf.Why
+		}
+		let ssa = mir.ProgramToSSA(prog)
+		for fi in 0..ssa.Funcs.Len() {
+			let errs = mir.Verify(ssa, fi)
+			if errs.Len() > 0 {
+				return "verify: " + errs[0]
+			}
+		}
+		""
+	}
+}
+
+// SharedBodyKeepsSyncNewRefResultLayout: two instances of a generic
+// extern whose type arguments share a layout but whose handle results do
+// not (sync.NewRef[[]int] and sync.NewRef[[]duration]) get separate MIR
+// bodies, so each caller's result local has its own callee's result type
+// and the shared body verifies in SSA.
+law SharedBodyKeepsSyncNewRefResultLayout() {
+	layoutshareRefProg() == ""
+}

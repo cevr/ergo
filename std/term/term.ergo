@@ -165,17 +165,25 @@ func SetMode(_ Host, m Mode) fails NotTerminal {
 // Restore sets back the state before the latest SetMode.
 func Restore(_ Host) { hostLeave() }
 
-// ReadKey is the next key of standard input: it waits until the bytes
-// standard input holds start with a whole key (Cut), takes that key's
-// bytes alone and names them (Decode). The bytes after it stay in io's
-// buffer for the next read. A change of the window's size while it waits
-// is Resized, with the size then.
-func ReadKey(h Host) Key fails io.ReadFailed {
+// termKeySource is what ReadKey reads the host's standard input through:
+// peek sees the buffer without taking it, drop takes n bytes, and size
+// asks the window's size when the peek reports a resize. (a helper)
+type termKeySource {
+	peek func(Host, int) peeked fails io.ReadFailed,
+	drop func(Host, int),
+	size func(Host) option.Option[Window],
+}
+
+// termReadKeyVia is Host.ReadKey over src: it waits until the bytes src
+// peeks start with a whole key (Cut), drops that key's bytes and names
+// them (Decode). The bytes after it stay for the next read. A resize
+// returns Resized, with the size then. (a helper)
+func termReadKeyVia(h Host, src termKeySource) Key fails io.ReadFailed {
 	let mut have = 0
 	for {
-		let p = try hostPeek(have)
+		let p = try src.peek(h, have)
 		if p.Resized {
-			match sizeNow(h) {
+			match src.size(h) {
 			case option.Some[Window] as w:
 				return Resized{Window: w.Value}
 			case option.None:
@@ -183,12 +191,72 @@ func ReadKey(h Host) Key fails io.ReadFailed {
 		}
 		let n = Cut(p.Bytes, p.End)
 		if n >= 0 {
-			hostDrop(n)
+			src.drop(h, n)
 			return Decode(p.Bytes[0:n])
 		}
 		have = p.Bytes.Len()
 	}
 }
+
+// ReadKey is the next key of standard input: it waits until the bytes
+// standard input holds start with a whole key (Cut), takes that key's
+// bytes alone and names them (Decode). The bytes after it stay in io's
+// buffer for the next read. A change of the window's size while it waits
+// is Resized, with the size then.
+func ReadKey(h Host) Key fails io.ReadFailed {
+	let src = termKeySource{
+		peek: func(_ Host, have int) peeked fails io.ReadFailed { try hostPeek(have) },
+		drop: func(_ Host, n int) { hostDrop(n) },
+		size: func(w Host) option.Option[Window] { sizeNow(w) },
+	}
+	try h.termReadKeyVia(src)
+}
+
+// termHostKey is the contract of the host a law over ReadKey runs on:
+// termHost gives the Host its ReadKey reads through. A law holds no Host,
+// so its provider is the test's Host (termTestHostOf), made under the
+// test's ambient.
+type termHostKey {
+	termHost() Host,
+
+	// HostReadKeyNamesByDecode: the host's ReadKey names the bytes of a
+	// recorded key by Decode, so a peek of each recorded key gives its key.
+	law HostReadKeyNamesByDecode() {
+		let host = termHost()
+		let mut ok = true
+		for e in keyTable {
+			let token = e.bytes
+			let src = termKeySource{
+				peek: func(_ Host, have int) peeked fails io.ReadFailed {
+					let _ = have
+					peeked{Bytes: token, End: true, Resized: false}
+				},
+				drop: func(_ Host, n int) { let _ = n },
+				size: func(_ Host) option.Option[Window] { option.None },
+			}
+			let k = host.termReadKeyVia(src) catch {
+			case io.ReadFailed:
+				return false
+			}
+			ok = ok && k == e.key
+		}
+		ok
+	},
+}
+
+// termTestHost is termHostKey on the test's Host.
+type termTestHost { h Host } implements termHostKey
+
+// termTestHostOf is the test's Host as a termHostKey.
+func termTestHostOf() termTestHost needs os.TestAmbient { termTestHost{h: testHost()} }
+
+let termOnTestHost = context needs os.TestAmbient { termHostKey: termTestHostOf() }
+
+func termHost(p termTestHost) Host { p.h }
+
+// testHost is the test's Host: a host provider built under the test
+// runner's authority.
+func testHost() Host needs os.TestAmbient { Host{live: hostOnly} }
 
 // Size is the window's size.
 func Size(_ Host) Window fails NotTerminal { try hostSize() }

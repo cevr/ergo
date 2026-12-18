@@ -1,14 +1,18 @@
 import compiler/check/bind
 import compiler/check/expr
 import compiler/check/load
+import compiler/check/modcheck
 import compiler/check/store
 import compiler/check/types
+import compiler/driver
 import compiler/nativert
 import compiler/nb2/emit
 import compiler/nb2/fromcheck
 import compiler/nb2/mir
 import compiler/syntax
 import dense
+import fs
+import fstest
 import maps
 import option
 import slices
@@ -269,7 +273,8 @@ func emptyClosure() ClosureFilter {
 }
 
 func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter, hasCl bool) (Scoreboard, Scoreboard) {
-	let mut pb = fromcheck.NewPb(scoreUnownGenericRoleLaws(p), true)
+	let mut pb = fromcheck.NewPb(p, true)
+	scoreUnownGenericRoleLaws(&pb, p)
 	let mut pkgErrs = []string{}
 	if externsText != "" {
 		let rows = fromcheck.Rows(externsText) catch {
@@ -1719,38 +1724,53 @@ func scoreMemberLawOwner(d expr.Dep, f expr.Fn) (int, string, bool) {
 	}
 }
 
-// scoreUnownGenericRoleLaws is p with the owner role cleared from each
+// scoreUnownGenericRoleLaws clears, in pb's typing, the owner role of each
 // member law of a parameterized operation type (Functor[T]). Such a law's
 // SelfRole is a local instance, which lowering cannot bind as a capability
-// ("capability: a type of kind 10"); the law's checked Self types stay, so
-// its Self operation calls still lower against the provider bound by
-// LawAtProvider. A package with no such law is p's own.
-func scoreUnownGenericRoleLaws(p load.Program) load.Program {
-	let mut out = p
+// ("capability: a type of kind 10"). It clears after the package is typed
+// (fromcheck.ClearSelfRole): the checker types the law's Self operation
+// calls (x.Put(k, v)) through that role, so clearing it in p before
+// typing left them untyped (checker ask 10 in GAP 572); the typed Self
+// calls lower against the provider bound by LawAtProvider.
+func scoreUnownGenericRoleLaws(pb mut fromcheck.Pb, p load.Program) {
 	for at, d in p.Loaded {
 		if d.Path == "prelude" {
 			continue
 		}
-		let mut changed = false
-		let mut fns = []expr.Fn{}
-		for f0 in d.K.Fns {
-			let (idx, _, ok) = scoreMemberLawOwner(d, f0)
+		for i, f in d.K.Fns {
+			let (idx, _, ok) = scoreMemberLawOwner(d, f)
 			if ok && d.K.Roles[idx].Params.Len() > 0 {
-				let mut f = f0
-				f.SelfRole = dense.NoID[store.TKey]()
-				fns = fns.Append(f)
-				changed = true
-			} else {
-				fns = fns.Append(f0)
+				let _ = fromcheck.ClearSelfRole(pb, at, i)
 			}
 		}
-		if changed {
-			let mut k = d.K
-			k.Fns = fns
-			out.Loaded[at] = expr.Dep{..d, K: k}
-		}
 	}
-	out
+}
+
+// GenericRoleLawLowersItsChainedSelfCalls: a member law of a
+// parameterized operation type whose Self operation's result receives
+// another (x.Grow(n).Size(), as core's ReserveKeepsLength) lowers at its
+// provider: its role is cleared after typing, so the checker typed
+// x.Grow(n) through it (GAP 572's "untyped" member laws of core).
+law GenericRoleLawLowersItsChainedSelfCalls() {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	let src = "type Grower[E own] {\n\tSize() int,\n\town Grow(k int) Self,\n\n\tlaw GrowKeepsSize(x Self, k int) { x.Grow(k).Size() == x.Size() },\n}\n\nfunc Size[T own](xs []T) int implements Grower[T] {\n\tlet mut c = 0\n\tfor _ in xs {\n\t\tc = c + 1\n\t}\n\tc\n}\n\nfunc Grow[T own](xs own []T, k int) []T implements Grower[T] { xs }\n"
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		let (r, prog) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		if !r.Checked {
+			return false
+		}
+		let g = Gap(prog)
+		for rf in g.Refusals {
+			if strings.Contains(rf.Func, "GrowKeepsSize") {
+				return false
+			}
+		}
+		g.InstLowered >= 1
+	}
 }
 
 func scoreHasSelfParam(s store.Store, sig dense.ID[store.TKey]) bool {

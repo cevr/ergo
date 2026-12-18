@@ -7527,6 +7527,214 @@
       ]
     },
     {
+      "name": "atlas-unit-turn-meter-not-recorded",
+      "origin": "ATLAS-RUNS-ONE-REAL-ERGO-UNIT-IN-A-LANE-WORKSPACE",
+      "file": "modules/atlas/unitrun/run.ergo",
+      "from": "\t\t\ttry RecordTurnMeter(store, run, steps.Len(), kept.Get())\n",
+      "to": "\t\t\tlet _ = kept.Get()\n",
+      "rule": "Every model turn of a unit's threads has its context-meter line in the ledger under the unit's name and its thread's session.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/unitrun:law:AUnitTurnIsMetered"
+        ]
+      },
+      "killers": [
+        "modules/atlas/unitrun:law:AUnitTurnIsMetered"
+      ]
+    },
+    {
+      "name": "atlas-git-workspace-diffed-against-its-own-head",
+      "origin": "ATLAS-RUNS-ONE-REAL-ERGO-UNIT-IN-A-LANE-WORKSPACE",
+      "file": "modules/atlas/unitrun/run.ergo",
+      "from": "\tlet base = if CommitOf(made) != \"\" { CommitOf(made) } else { strings.TrimSpace(at.Stdout) }\n",
+      "to": "\tlet base = strings.TrimSpace(at.Stdout)\n",
+      "rule": "A git workspace's change is told to the verifier against the commit the run took the tree at, so a committed change is in it.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/unitrun:law:AGitWorkspaceIsTheTreeItself"
+        ]
+      },
+      "killers": [
+        "modules/atlas/unitrun:law:AGitWorkspaceIsTheTreeItself"
+      ]
+    },
+    {
+      "name": "atlas-unit-thread-max-tokens-constant",
+      "origin": "ATLAS-RUNS-ONE-REAL-ERGO-UNIT-IN-A-LANE-WORKSPACE",
+      "file": "modules/atlas/unitrun/run.ergo",
+      "from": "{ (m.Value.MaxOutput, m.Value.Context * 2) }",
+      "to": "{ (base.MaxOutputTokens, m.Value.Context * 2) }",
+      "rule": "A unit thread's output limit is its OpenCode Go model's row, never the loop's constant.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/unitrun:law:AUnitThreadIsToldItsBrief"
+        ]
+      },
+      "killers": [
+        "modules/atlas/unitrun:law:AUnitThreadIsToldItsBrief"
+      ]
+    },
+    {
+      "name": "atlas-unit-thread-prompt-drops-the-rules",
+      "origin": "ATLAS-RUNS-ONE-REAL-ERGO-UNIT-IN-A-LANE-WORKSPACE",
+      "file": "modules/atlas/unitrun/run.ergo",
+      "from": "{ \"\\n\\nThe rules of this unit:\\n\\(ask.Rules)\" }",
+      "to": "{ \"\" }",
+      "rule": "A unit thread's system prompt carries its brief's rules for its role word for word.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/unitrun:law:AUnitThreadIsToldItsBrief"
+        ]
+      },
+      "killers": [
+        "modules/atlas/unitrun:law:AUnitThreadIsToldItsBrief"
+      ]
+    },
+    {
+      "name": "atlas-gateway-input-cache-subtracted-twice",
+      "origin": "ATLAS-RUNS-ONE-REAL-ERGO-UNIT-IN-A-LANE-WORKSPACE",
+      "file": "modules/atlas/providers/direct/meter.ergo",
+      "from": "\tlet uncached = if driver == adapter.AnthropicDirect || seen.InputApart {\n",
+      "to": "\tlet uncached = if driver == adapter.AnthropicDirect {\n",
+      "rule": "An OpenCode gateway's plain input (usage.opencode.tokens.input) is metered as billed; its cache reads are not taken from it a second time.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/providers/direct:law:AGatewayTurnKeepsItsInputApart"
+        ]
+      },
+      "killers": [
+        "modules/atlas/providers/direct:law:AGatewayTurnKeepsItsInputApart"
+      ]
+    },
+    {
+      "name": "atlas-direct-retry-without-waiting",
+      "origin": "ATLAS-RUNS-ONE-REAL-ERGO-UNIT-IN-A-LANE-WORKSPACE",
+      "file": "modules/atlas/direct/loop.ergo",
+      "from": "\t\t\t\tpause(RetryWaitMs(f, retriesUsed))\n",
+      "to": "\t\t\t\tlet _ = RetryWaitMs(f, retriesUsed)\n",
+      "rule": "A turn refused before its first delta by a rate limit waits the wait the limit names before it retries.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/direct:law:DirectRetryAndNoRetryAfterDeltaLaw"
+        ]
+      },
+      "killers": [
+        "modules/atlas/direct:law:DirectRetryAndNoRetryAfterDeltaLaw"
+      ]
+    },
+    {
+      "name": "atlas-ruling-admits-after-ready",
+      "origin": "ATLAS-RUNS-ONE-REAL-ERGO-UNIT-IN-A-LANE-WORKSPACE",
+      "file": "modules/atlas/memory/unitrun.ergo",
+      "from": "\tcase UnitReady | UnitCheckFailed | SpendBoundReached:\n\t\tfalse\n\t}\n}\n\n// RulingQuestionOf",
+      "to": "\tcase UnitReady | UnitCheckFailed | SpendBoundReached:\n\t\ttrue\n\t}\n}\n\n// RulingQuestionOf",
+      "rule": "The ledger admits no step after a ready hand-back, whatever a ruling says.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/memory:law:ARulingOpensOneVerifierRound"
+        ]
+      },
+      "killers": [
+        "modules/atlas/memory:law:ARulingOpensOneVerifierRound"
+      ]
+    },
+    {
+      "name": "atlas-ruling-admits-without-an-answer",
+      "origin": "ATLAS-RUNS-ONE-REAL-ERGO-UNIT-IN-A-LANE-WORKSPACE",
+      "file": "modules/atlas/memory/unitrun.ergo",
+      "from": "\tcase option.None:\n\t\tfalse\n\t}\n\tif !ruled {\n",
+      "to": "\tcase option.None:\n\t\ttrue\n\t}\n\tif !ruled {\n",
+      "rule": "The ledger admits a step after a blocked hand-back only once its ruling question is answered.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/memory:law:ARulingOpensOneVerifierRound"
+        ]
+      },
+      "killers": [
+        "modules/atlas/memory:law:ARulingOpensOneVerifierRound"
+      ]
+    },
+    {
+      "name": "atlas-ruling-admits-a-second-round-on-one-answer",
+      "origin": "ATLAS-RUNS-ONE-REAL-ERGO-UNIT-IN-A-LANE-WORKSPACE",
+      "file": "modules/atlas/memory/unitrun.ergo",
+      "from": "\t\tafter == 0 && t.Role == \"verifier\" && t.Round == round+1\n",
+      "to": "\t\tafter <= 1 && t.Role == \"verifier\" && t.Round == round+1\n",
+      "rule": "One answered ruling opens one verifier turn and its hand-back, never a second turn.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/memory:law:ARulingOpensOneVerifierRound"
+        ]
+      },
+      "killers": [
+        "modules/atlas/memory:law:ARulingOpensOneVerifierRound"
+      ]
+    },
+    {
+      "name": "atlas-ruling-never-asked",
+      "origin": "ATLAS-RUNS-ONE-REAL-ERGO-UNIT-IN-A-LANE-WORKSPACE",
+      "file": "modules/atlas/unitrun/questions.ergo",
+      "from": "{ slices.Concat(AskedOf(steps), RulingsOf(b, run, steps)) }",
+      "to": "{ AskedOf(steps) }",
+      "rule": "A run its verifier blocked asks its orchestrator for a ruling.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/unitrun:law:ARulingGivesTheVerifierOneMoreRound"
+        ]
+      },
+      "killers": [
+        "modules/atlas/unitrun:law:ARulingGivesTheVerifierOneMoreRound"
+      ]
+    },
+    {
+      "name": "atlas-ruling-asked-past-the-rounds",
+      "origin": "ATLAS-RUNS-ONE-REAL-ERGO-UNIT-IN-A-LANE-WORKSPACE",
+      "file": "modules/atlas/unitrun/questions.ergo",
+      "from": "\t\tif t.Round >= RoundsOf(b) {\n",
+      "to": "\t\tif t.Round > RoundsOf(b) {\n",
+      "rule": "No ruling is asked once the verifier used the brief's rounds.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/unitrun:law:ARulingGivesTheVerifierOneMoreRound"
+        ]
+      },
+      "killers": [
+        "modules/atlas/unitrun:law:ARulingGivesTheVerifierOneMoreRound"
+      ]
+    },
+    {
+      "name": "atlas-ruling-never-taken-up",
+      "origin": "ATLAS-RUNS-ONE-REAL-ERGO-UNIT-IN-A-LANE-WORKSPACE",
+      "file": "modules/atlas/unitrun/questions.ergo",
+      "from": "\t\t\tcase Finished | DoWait:\n\t\t\tcase DoAsk | DoMakeWorkspace | DoTurn | DoCheck | DoHandBack:\n",
+      "to": "\t\t\tcase Finished | DoWait | DoAsk | DoMakeWorkspace | DoTurn | DoCheck:\n\t\t\tcase DoHandBack:\n",
+      "rule": "A process takes up a run whose ruling opened a verifier round, though the ledger lists it as ended.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/unitrun:law:ARulingGivesTheVerifierOneMoreRound"
+        ]
+      },
+      "killers": [
+        "modules/atlas/unitrun:law:ARulingGivesTheVerifierOneMoreRound"
+      ]
+    },
+    {
+      "name": "atlas-sqlite-unit-scope-without-its-ruling",
+      "origin": "ATLAS-RUNS-ONE-REAL-ERGO-UNIT-IN-A-LANE-WORKSPACE",
+      "file": "modules/atlas/sqlite/sqlite_queries.ergo",
+      "from": "\t\ttry loadQuestionCmdScopeTx(s2, id.Value)\n",
+      "to": "\t\tlet _ = id\n\t\ts2\n",
+      "rule": "The SQLite store decides a step after a blocked hand-back with its ruling question loaded, as the memory store does.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/sqlite:law:PersistenceChecks.SqliteAgreesWithMemory"
+        ]
+      },
+      "killers": [
+        "modules/atlas/sqlite:law:PersistenceChecks.SqliteAgreesWithMemory"
+      ]
+    },
+    {
       "name": "atlas-serve-kernel-worker-restarts-blind",
       "origin": "ATLAS-SERVE-SUPERVISES-KERNEL-WORKER-UNDER-HANDLE-SUP",
       "file": "modules/atlas/serve/kernel_worker.ergo",

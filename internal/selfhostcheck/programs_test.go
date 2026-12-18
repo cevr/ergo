@@ -117,10 +117,22 @@ func (d checkDoc) lines(root string, seen map[string]bool) []checkLine {
 // default count follows the host's cores (min(GOMAXPROCS, 8)). Fixing it
 // keeps the 2 GiB budget independent of the host. At b5ff1c511 over
 // compiler/..., 8 jobs peak at 1,947,116 KiB and 4 jobs at 1,198,112 KiB,
-// with byte-equal output.
+// with byte-equal output. At 6ac503e4de over compiler/..., 4 jobs peak at
+// 2,183,152 KiB and 2 jobs at 1,680,900 KiB (over 1.5 GiB, so 2 jobs under
+// the 2 GiB budget leaves less than a quarter spare); a run that includes
+// compiler/... therefore gets 2,183,152 KiB plus a quarter (2,728,940 KiB,
+// rounded up to 2665 MiB) as its kernel-enforced bound.
 func runCheckJSON(t *testing.T, ctx context.Context, ergo string, targets []string) (string, string, error) {
 	t.Helper()
-	limit, err := proclimit.Limit(os.Environ(), proclimit.DefaultLimit)
+	def := proclimit.DefaultLimit
+	for _, tg := range targets {
+		if tg == "compiler" || strings.HasPrefix(tg, "compiler/") {
+			const compilerCheckLimit uint64 = 2665 << 20
+			def = compilerCheckLimit
+			break
+		}
+	}
+	limit, err := proclimit.Limit(os.Environ(), def)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -266,6 +266,18 @@
       "killers": [
         "std/fstest:law:fs.Root.LeavingEscapes"
       ]
+    },
+    {
+      "name": "fstest-lost-transport-answers-notfound",
+      "origin": "wf10 ATLAS-ENV-LAWS-RUN-ON-A-SECOND-PROVIDER r1",
+      "file": "std/fstest/transport.ergo",
+      "decl": "transportCall",
+      "from": "\treturn transportLost(path)\n}",
+      "to": "\treturn fs.NotFound{Path: path}\n}",
+      "rule": "A call over a cut transport whose answer did not come back fails fs.Failed at its path, never NotFound, which states a fact about the path nobody observed (docs/specs/atlas/environments.md section 8; law fs.Writes.LostTransportIsFailed under transportCutAtThirdCall).",
+      "killers": [
+        "std/fstest:law:fs.Writes.LostTransportIsFailed"
+      ]
     }
   ]
 }

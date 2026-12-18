@@ -348,7 +348,15 @@ func loadUnitScopeTx(s memory.State, run string) memory.State fails memory.Store
 	if run == "" {
 		return s1
 	}
-	memory.State{..s1, UnitRuns: s1.UnitRuns.Put(run, try queryUnitStepsTx(run))}
+	let steps = try queryUnitStepsTx(run)
+	let s2 = memory.State{..s1, UnitRuns: s1.UnitRuns.Put(run, steps)}
+	// A step after a blocked hand-back is decided by its ruling question (memory.RulingQuestionOf), so the scope holds it too.
+	match memory.RulingQuestionOf(run, steps) {
+	case option.Some[turn.RequestID] as id:
+		try loadQuestionCmdScopeTx(s2, id.Value)
+	case option.None:
+		s2
+	}
 }
 
 func queryRunLivesTx() []memory.RunLife fails memory.StoreFailed needs sql.Tx {

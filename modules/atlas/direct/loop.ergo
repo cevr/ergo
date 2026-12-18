@@ -95,6 +95,7 @@ type DirectConfig {
 	ResultCap                ResultCap,
 	SpillDir                 string,
 	SpillBudget              int,
+	RetryPause               func(int) needs exec.Runner,
 }
 
 // DirectLoopResult reports final answer, updated transcript, domain state, and telemetry of a direct loop run.
@@ -176,6 +177,29 @@ func DefaultDirectConfig(workspace string, driver adapter.DriverKind, agySupport
 		ResultCap:                Uncapped{Why: "no provider adapter declared a cap"},
 		SpillDir:                 "",
 		SpillBudget:              RunSpillBudget(),
+		RetryPause:               func(ms int) {},
+	}
+}
+
+// RetryWaitMs is how long the loop waits before retry number retry (0 first) of a turn that failed before its first delta with f: the wait a rate limit names, else a second doubled each retry up to a minute; no wait for a failure that names none and is not a rate limit or an overload.
+func RetryWaitMs(f llm.Failure, retry int) int {
+	let mut backoff = 1000
+	for i in 0..retry {
+		let _ = i
+		backoff = if backoff >= 32000 { 60000 } else { backoff * 2 }
+	}
+	match f {
+	case llm.RateLimited as r:
+		match r.After {
+		case option.Some[int] as a:
+			if a.Value > 0 { a.Value } else { backoff }
+		case option.None:
+			backoff
+		}
+	case llm.Overloaded:
+		backoff
+	case llm.Transport | llm.Truncated | llm.InvalidResponse | llm.Unauthorized | llm.Refused | llm.InvalidRequest | llm.UnsupportedSchema:
+		0
 	}
 }
 
@@ -230,7 +254,7 @@ type streamOutcome {
 	DeltaCount int,
 }
 
-func streamWithPreDeltaRetry(req llm.Request, maxRetries int) streamOutcome fails DirectError needs llm.Model {
+func streamWithPreDeltaRetry(req llm.Request, maxRetries int, pause func(int) needs exec.Runner) streamOutcome fails DirectError needs llm.Model | exec.Runner {
 	let mut retriesUsed = 0
 	let mut attempts = 0
 	for true {
@@ -252,6 +276,7 @@ func streamWithPreDeltaRetry(req llm.Request, maxRetries int) streamOutcome fail
 				}
 			}
 			if isRetryableBeforeDelta(f) && retriesUsed < maxRetries {
+				pause(RetryWaitMs(f, retriesUsed))
 				retriesUsed = retriesUsed + 1
 				continue
 			}
@@ -446,7 +471,7 @@ func RunDirectLoop(cfg DirectConfig, prompt string, initTools tools.ToolState, s
 			Format:    llm.Prose,
 			MaxTokens: cfg.MaxOutputTokens,
 		}
-		let so = try streamWithPreDeltaRetry(req, cfg.MaxPreDeltaRetries)
+		let so = try streamWithPreDeltaRetry(req, cfg.MaxPreDeltaRetries, cfg.RetryPause)
 		st = loopExecState{..st, Retries: st.Retries + so.Retries}
 
 		let asstMsg = llm.Assistant{Text: so.Turn.Text, Calls: so.Turn.Calls}
@@ -636,7 +661,8 @@ func checkRetryAndNoRetryAfterDelta() bool {
 		}},
 		memory.ScriptReply{Text: "must-never-retry", Reasoning: "", ToolCalls: []llm.Call{}, Stop: llm.Ended, Usage: u},
 	})
-	let cfg = DefaultDirectConfig("/repo", adapter.CodexDirect, false, adapter.ModeYolo)
+	let waited = sync.NewRef([]int{})
+	let cfg = DirectConfig{..DefaultDirectConfig("/repo", adapter.CodexDirect, false, adapter.ModeYolo), RetryPause: func(ms int) { waited.Update(func(w []int) []int { w.Append(ms) }) }}
 	let initState = tools.NewToolState("th-root", subagent.TreeBounds{MaxDepth: 3, MaxFanOut: 4, MaxBudget: 8}, 1000)
 
 	let mut preOk = false
@@ -645,7 +671,7 @@ func checkRetryAndNoRetryAfterDelta() bool {
 		case DirectError:
 			return false
 		}
-		preOk = res.FinalText == "recovered before delta" && res.PreDeltaRetries == 1 && memory.CallCount(preDeltaModel) == 2
+		preOk = res.FinalText == "recovered before delta" && res.PreDeltaRetries == 1 && memory.CallCount(preDeltaModel) == 2 && waited.Get() == []int{100}
 	}
 	if !preOk {
 		return false

@@ -13,6 +13,8 @@ A Wayland client in pure Ergo (GUI-NATIVE, NATIVE-HOSTS): the wire codec, the xd
 
 The providers come with the units after the spec: the codec and allocator (WAYLAND-WIRE-CODEC-AND-OBJECT-IDS), the protocol machines (WAYLAND-PROTO-MACHINES-XDG-SHM-SEAT), `fake/` with `FakeCompositor` and the memory transport (WAYLAND-FAKE-COMPOSITOR-AND-MEMORY-TRANSPORT), and the socket transport and `WaylandWindow` (WAYLAND-CLIENT-SOCKET-TRANSPORT-AND-SCREEN). Until then no law has a binding, and `ergo check` reports each as skipped.
 
+The binary that opens a window on a live display, the static native slice, is the example [examples/wayland-box](../../examples/wayland-box/README.md): a module is a library and has no `cmd/`, so the example's `cmd/wayland-box/main.ergo` is the only place that chooses the socket transport and the Wayland window.
+
 ## Choices
 
 - The window's laws run over the fake compositor. `Script` and `LastCommit` are its side of `WindowScreen`; a window on a live display refuses them with `NotScripted`, and there the live check (a headless `weston` or `sway` where one is installed) is the proof.

@@ -7,6 +7,7 @@ import github.com/cevr/ergo/modules/atlas/subagent
 import github.com/cevr/ergo/modules/atlas/thread
 import github.com/cevr/ergo/modules/atlas/turn
 import github.com/cevr/ergo/modules/sqlite/sqlite
+import json
 import option
 import sql
 import strconv
@@ -128,6 +129,50 @@ func agreeEnvThreadSpec(id handle.ThreadID) thread.ThreadSpec {
 	}
 }
 
+// agreeRuling is command j of the agreement law's ruling script for run: its ask, workspace, verifier round 1 and blocked hand-back, the ruling question of round 1 asked and answered (with the ruling that the hand-back stands, or with another when other), then the steps after it: the verifier's round 2, a ready hand-back, and an implementor round past it.
+func agreeRuling(run string, j int, other bool) memory.Command {
+	let turnOf = func(role string, round int) memory.UnitStep {
+		memory.UnitTurnDone{Role: role, Family: "f", Model: "m", Round: round, Head: "h", Text: "blocked: no", Input: 1, Output: 1, Bounded: false, Asked: json.Absent, Delivered: json.Absent}
+	}
+	let id = turn.RequestID(memory.RulingQuestionId(run, 1))
+	match j {
+	case 0:
+		memory.CmdRecordUnitStep{Run: run, Index: 0, Step: memory.UnitAsked{Unit: "u", BriefPath: "/b.json"}}
+	case 1:
+		memory.CmdRecordUnitStep{Run: run, Index: 1, Step: memory.UnitWorkspaceMade{Path: "/w", Head: "h"}}
+	case 2:
+		memory.CmdRecordUnitStep{Run: run, Index: 2, Step: turnOf("verifier", 1)}
+	case 3:
+		memory.CmdRecordUnitStep{Run: run, Index: 3, Step: memory.UnitHandedBack{Outcome: memory.UnitBlocked{Refusal: "no"}}}
+	case 4:
+		memory.CmdAskUserAsync{ID: id, ThreadID: handle.ThreadID(run), HandleID: handle.HandleID("h-\(run)"), Owner: handle.OwnerID{ServerID: "atlas", Location: "unitrun", Epoch: 1}, Session: handle.SessionID("s"), Header: "ruling", Prompt: "rule", Assumption: memory.RulingStands(), Options: []string{}, TargetRole: subagent.RoleVerifier}
+	case 5:
+		memory.CmdAnswerAsyncQuestion{ID: id, Answer: if other { "verify it again" } else { memory.RulingStands() }, By: turn.ResponderPrimary}
+	case 6:
+		memory.CmdRecordUnitStep{Run: run, Index: 4, Step: turnOf("verifier", 2)}
+	case 7:
+		memory.CmdRecordUnitStep{Run: run, Index: 5, Step: memory.UnitHandedBack{Outcome: memory.UnitReady{Head: "h", Checks: []string{}}}}
+	case _:
+		memory.CmdRecordUnitStep{Run: run, Index: 6, Step: turnOf("implementor", 1)}
+	}
+}
+
+// agreeEnvelope is the agreement law's command idx of draws: the memory package's scripted command, or (when the first draw is even, for each draw not a multiple of three) the next command of the ruling script, so the drawn sequences hold a blocked hand-back, its ruling question, an answer of either kind and the steps after it.
+func agreeEnvelope(draws []int, idx int, prefix string) memory.Envelope {
+	let scripted = memory.ScriptedEnvelope(idx, draws[idx], prefix)
+	let ruling = func(code int) bool { ((draws[0]%2)+2)%2 == 0 && ((code%3)+3)%3 != 0 }
+	if !ruling(draws[idx]) {
+		return scripted
+	}
+	let mut j = 0
+	for i in 0..idx {
+		if ruling(draws[i]) {
+			j = j + 1
+		}
+	}
+	memory.Envelope{..scripted, Command: agreeRuling("unit-\(prefix)", j, ((draws[0]/2)%2+2)%2 == 1)}
+}
+
 func runAgreesWithMemory(steps []int) bool fails memory.StoreFailed needs go.Foreign {
 	let dir = try freshWALDir()
 	let name = "agree.db"
@@ -170,7 +215,7 @@ func runAgreesWithMemory(steps []int) bool fails memory.StoreFailed needs go.For
 	}
 	let mut idx = 0
 	for idx < limit {
-		let env = memory.ScriptedEnvelope(idx, steps[idx], prefix)
+		let env = agreeEnvelope(steps, idx, prefix)
 		let memOut = execOutcomeTag(mem, env) catch {
 		case e:
 			closeSafe(restarted)

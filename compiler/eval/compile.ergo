@@ -480,6 +480,10 @@ func extractParamTypesAndFlags(prog mut Program, ctx mut CompileUnitCtx, p synta
 						let er = syntax.ErrorRowOf(p.Tree, tn)
 						let mut errs = []uint32{}
 						for j in 0..syntax.Len(er.Types) {
+							if wireRowNamesWired(p, syntax.Item(p.Tree, er.Types, j)) {
+								errs = errs.Concat(wireFailTypes(*prog))
+								continue
+							}
 							let tk = types.Resolve(&ctx.TypeCtx.S, env, syntax.Item(p.Tree, er.Types, j))
 							errs = errs.Append(ImportStoreType(prog, &ctx.TypeCtx, tk, tparamIDs))
 						}
@@ -1371,6 +1375,7 @@ func compileProgramTracked(loadProg load.Program) (Program, []EvalError, int) {
 	if nPkgs > 0 {
 		prog.RootPkg = uint32(nPkgs - 1)
 	}
+	wireIndex(&prog)
 	ExtractWitnessMetadata(prog, loadProg, &prog.Witnesses, &prog.RefSpecs)
 	(prog, errs, peakLiveCtxs)
 }

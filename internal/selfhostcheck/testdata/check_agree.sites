@@ -496,6 +496,10 @@ case examples/cborpack/cbor
 case examples/cborpack/cmd/cborpack
 case examples/cborpack/registry
 case examples/cells/cmd/cells
+case examples/cells/cmd/counter-tui
+case examples/cells/cmd/dash-tui
+case examples/cells/cmd/stars-tui
+case examples/cells/cmd/todo-tui
 case examples/cells/scenes
 case examples/chat/cmd/chat
 case examples/chat/memory
@@ -988,6 +992,7 @@ case examples/vt/vt
 case examples/vt/width
 case examples/wasmhello/cmd/wasmhello
 case examples/wasmhello/numbers
+case examples/wayland-box/cmd/wayland-box
 case examples/weather/cmd/weather
 case examples/weather/memory
 case examples/weather/screen
@@ -2061,6 +2066,7 @@ case program examples/twig/...
 case program examples/uitree/...
 case program examples/vt/...
 case program examples/wasmhello/...
+case program examples/wayland-box/...
 case program examples/weather/...
 case program examples/wire-config/...
 case program examples/work/...
@@ -2286,6 +2292,7 @@ case unused examples/address-routes/files/tree.ergo
 case unused examples/address-routes/people/people.ergo
 case unused examples/address-routes/route/route.ergo
 case unused examples/admit/jobs/jobs.ergo
+case unused examples/atlas/cmd/atlas/tap.ergo
 case unused examples/backups/backup/backup.ergo
 case unused examples/binframe/frame/format.ergo
 case unused examples/binframe/frame/source.ergo
@@ -2327,7 +2334,6 @@ case unused examples/forge/drive/script.ergo
 case unused examples/forge/forge/ore.ergo
 case unused examples/forge/light/light.ergo
 case unused examples/gallery/gallery/paintings.ergo
-case unused examples/idle-timer/display/policy.ergo
 case unused examples/inbox/threads/inbox.ergo
 case unused examples/jobq/limit/bucket.ergo
 case unused examples/jobs-web/jobs/jobs.ergo
@@ -2435,7 +2441,6 @@ case unused std/archive/archive.ergo
 case unused std/bench/stats.ergo
 case unused std/bits/intbits.ergo
 case unused std/cache/cache.ergo
-case unused std/codec/codec.ergo
 case unused std/codegraph/codegraph.ergo
 case unused std/collections/collections.ergo
 case unused std/color/names.ergo
@@ -2468,17 +2473,14 @@ case unused std/kv/memory/memory.ergo
 case unused std/llm/llm.ergo
 case unused std/llm/memory/scripted.ergo
 case unused std/llm/recorded/recorded.ergo
-case unused std/log/level.ergo
 case unused std/lsp/framing.ergo
 case unused std/lsp/lifecycle.ergo
 case unused std/lsp/position.ergo
-case unused std/maps/maps.ergo
 case unused std/markdown/doc.ergo
 case unused std/mcp/mcp.ergo
 case unused std/mcp/memory/memory.ergo
 case unused std/mcp/stdio/stdio.ergo
 case unused std/option/option.ergo
-case unused std/pace/pace.ergo
 case unused std/process/process.ergo
 case unused std/profile/memory/memory.ergo
 case unused std/prompt/machines.ergo
@@ -2527,3 +2529,4 @@ case unused std/workflow/memory/memory.ergo
 case unused std/workflow/store.ergo
 case unused std/yaml/scalar.ergo
 case unused std/zlib/adler32.ergo
+site S108 extra in program modules/sqlmap/...: modules/sqlmap/sqlite/typed.ergo 7:8+19: S108 content mapper MapSQLite cannot call extern Go declaration rawFileOp at check time

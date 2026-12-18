@@ -446,6 +446,19 @@ law QueryDecodesByTheRule(counts []int, numbers []int, texts []string) {
 	want == "ok" && got == record
 }
 
+// QueryListTakesQueryOrder: a list field reads its key's values in the
+// order they came in the query, not in reverse.
+law QueryListTakesQueryOrder(n int) {
+	let first = "first" + strconv.Itoa(((n%100)+100)%100)
+	let second = "second" + first
+	let fields = ParseQuery("tags=" + first + "&name=probe&page=1&tags=" + second)
+	let got = DecodeQuery[queryProbe](fields) catch {
+	case QueryRepeated, codec.WireWrongKind, codec.WireMissingField, codec.WireUnknownTag:
+		return false
+	}
+	got.Tags == []string{first, second}
+}
+
 // queryVerdict is DecodeQuery over queryProbe as a value: "ok" and the
 // record, or the refusal and its key.
 func queryVerdict(fields []Field) (string, queryProbe) {
