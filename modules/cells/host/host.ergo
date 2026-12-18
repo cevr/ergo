@@ -1518,8 +1518,8 @@ func hostRefDrawNode[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, looks 
 	case option.None:
 		return
 	}
-	let b = layout.Box{X: laid.X, Y: laid.Y - float32(dy)*CellH, W: laid.W, H: laid.H}
-	let at = Span(b)
+	let rb = layout.Box{X: laid.X, Y: laid.Y - float32(dy)*CellH, W: laid.W, H: laid.H}
+	let at = Span(rb)
 	let vis = cut(clip, at)
 	let off = hostNodeDisabled(n, fenceOff)
 	let ls = ui.LooksIn(looks, ui.LookIdOf(n))
@@ -1554,8 +1554,8 @@ func hostRefDrawNode[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, looks 
 		}
 	case ui.TextNode as x:
 		let st = styleOf(n, false)
-		let c = Span(layout.Box{X: b.X + st.Padding[3], Y: b.Y + st.Padding[0], W: 0, H: 0})
-		let maxW = b.W - st.Padding[1] - st.Padding[3]
+		let c = Span(layout.Box{X: rb.X + st.Padding[3], Y: rb.Y + st.Padding[0], W: 0, H: 0})
+		let maxW = rb.W - st.Padding[1] - st.Padding[3]
 		let (cells, single) = measureSingleLine(x.Value)
 		if single && float32(cells)*CellW <= maxW {
 			let _ = write(g, x.Value, c.C, c.R, vis, pen)
@@ -2079,6 +2079,16 @@ func write(g mut grid.Grid, text string, c int, r int, vis Rect, pen grid.Pen) i
 	n
 }
 
+// named writes id's name at column c, row r and keeps where it began, when
+// its first cell shows.
+func named(g mut grid.Grid, name string, c int, r int, d drawnAt, pen grid.Pen) drawnAt {
+	let _ = write(g, name, c, r, d.vis, pen)
+	if name != "" && holds(d.vis, c, r) {
+		return drawnAt{..d, nameC: c, nameR: r, name: name}
+	}
+	d
+}
+
 func hostNodeDisabled[E](n ui.Node[E], fenceOff bool) bool {
 	match n {
 	case ui.PressableNode[E], ui.CheckNode[E], ui.ToggleNode, ui.InputNode:
@@ -2395,7 +2405,8 @@ func hostCheckFreshDisjoint[S, E, D, F](h mut Host[S, E, D, F], p ui.Id[E]) {
 
 func hostDrawFull[S, E, D, F](h mut Host[S, E, D, F]) {
 	if h.back.Cols != h.cols || h.back.Rows != h.rows {
-		h.back = grid.New(h.cols, h.rows)
+		let resized = grid.New(h.cols, h.rows)
+		h.back = resized
 	}
 	let mut g = h.back
 	h.back = grid.Grid{Cols: 0, Rows: 0, Cells: []grid.Cell{}}
@@ -2863,8 +2874,10 @@ func hostDrawIncremental[S, E, D, F](h mut Host[S, E, D, F], layoutWork int) {
 	}
 	// Sync back grid from h.screen only across h.prevDamage
 	if h.back.Cols != h.cols || h.back.Rows != h.rows {
-		h.back = grid.New(h.cols, h.rows)
 		h.prevFull = true
+	}
+	if h.back.Cols != h.cols || h.back.Rows != h.rows {
+		h.back = grid.New(h.cols, h.rows)
 	}
 	let mut g = h.back
 	h.back = grid.Grid{Cols: 0, Rows: 0, Cells: []grid.Cell{}}
@@ -3012,8 +3025,8 @@ func hostDrawOverlapNode[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, id
 	case option.None:
 		return
 	}
-	let b = layout.Box{X: laid.X, Y: laid.Y - float32(dy)*CellH, W: laid.W, H: laid.H}
-	let at = Span(b)
+	let ob = layout.Box{X: laid.X, Y: laid.Y - float32(dy)*CellH, W: laid.W, H: laid.H}
+	let at = Span(ob)
 	let vis = cut(clip, at)
 	let hit = hostIsDirty(h, id) || hostHitsDamage(h, vis, dmgCount)
 	if hit {
@@ -3547,16 +3560,12 @@ func hostPaintNode[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, id own u
 				checkKidsDisjoint = full
 			}
 		} else {
-			let (w3, s3, e3, sp3) = hostWriteRow(g, x.Label, at.C+1, mid, vis, pen)
-			if sp3 {
-				h.disjoint = false
-			}
-			h.cellsPut = h.cellsPut + w3
-			if x.Label != "" && holds(vis, at.C+1, mid) {
-				d = drawnAt{..d, nameC: at.C + 1, nameR: mid, name: x.Label}
-			}
-			if w3 > 0 {
-				paint = hostRectUnion(paint, Rect{C: s3, R: mid, W: e3 - s3, H: 1})
+			d = named(g, x.Label, at.C+1, mid, d, pen)
+			let lw = cellsOf(x.Label)
+			if lw > 0 {
+				let labelRect = cut(vis, Rect{C: at.C + 1, R: mid, W: lw + 1, H: 1})
+				h.cellsPut = h.cellsPut + cut(vis, Rect{C: at.C + 1, R: mid, W: lw, H: 1}).W
+				paint = hostRectUnion(paint, labelRect)
 			}
 		}
 	case ui.CheckNode[E] as x:

@@ -440,6 +440,39 @@
       "killers": [
         "modules/cells/session:law:ScreenSession.CloseRestoresModesInReverseOrder"
       ]
+    },
+    {
+      "name": "cells-host-steady-step-redraws-every-node",
+      "origin": "wf10 CELLS-HOST-STEADY-STEP-DRAWS-ONLY-WHAT-CHANGED",
+      "file": "modules/cells/host/host.ergo",
+      "from": "\tif needFull {\n\t\thostDrawFull(h)\n\t} else {\n\t\thostDrawIncremental(h, layoutWork)\n\t}\n",
+      "to": "\tif !needFull || needFull {\n\t\thostDrawFull(h)\n\t} else {\n\t\thostDrawIncremental(h, layoutWork)\n\t}\n",
+      "rule": "SteadyStepDrawsOnlyWhatChanged: a steady step draws only the dirty nodes instead of calling hostDrawFull on every frame.",
+      "killers": [
+        "modules/cells/host:law:SteadyStepDrawsOnlyWhatChanged"
+      ]
+    },
+    {
+      "name": "cells-host-shrunk-box-leaves-old-cells",
+      "origin": "wf10 CELLS-HOST-STEADY-STEP-DRAWS-ONLY-WHAT-CHANGED",
+      "file": "modules/cells/host/host.ergo",
+      "from": "\t\tfor i in 0..h.ndirty {\n\t\t\tlet id = h.dirty[i]\n\t\t\tlet idx = hostSlotIf(h, id)\n\t\t\tif idx >= 0 && h.slots[idx].pass == h.drawPass {\n\t\t\t\thostBlankRect(h, &g, h.slots[idx].paint)\n\t\t\t}\n\t\t}\n",
+      "to": "\t\tfor i in 0..h.ndirty {\n\t\t\tlet id = h.dirty[i]\n\t\t\tlet idx = hostSlotIf(h, id)\n\t\t\tif idx < 0 && h.slots[idx].pass == h.drawPass {\n\t\t\t\thostBlankRect(h, &g, h.slots[idx].paint)\n\t\t\t}\n\t\t}\n",
+      "rule": "SteadyStepDrawsOnlyWhatChanged: when a dirty node shrinks or moves, its previously painted cells are blanked so no stale cells remain.",
+      "killers": [
+        "modules/cells/host:law:SteadyStepDrawsOnlyWhatChanged"
+      ]
+    },
+    {
+      "name": "cells-host-changed-look-not-redrawn",
+      "origin": "wf10 CELLS-HOST-STEADY-STEP-DRAWS-ONLY-WHAT-CHANGED",
+      "file": "modules/cells/host/host.ergo",
+      "from": "\t\t\th.nodes[x.Id] = x.Node\n\t\t\thostMarkDirty(h, x.Id)\n",
+      "to": "\t\t\tlet sameText = match (old.Value, x.Node) {\n\t\t\tcase (ui.TextNode as a, ui.TextNode as b):\n\t\t\t\ta.Value == b.Value\n\t\t\tcase (_, _):\n\t\t\t\tfalse\n\t\t\t}\n\t\t\th.nodes[x.Id] = x.Node\n\t\t\tif !sameText {\n\t\t\t\thostMarkDirty(h, x.Id)\n\t\t\t}\n",
+      "rule": "SteadyStepDrawsOnlyWhatChanged: a ui.Set that changes a node's look while keeping its text unchanged still marks the node dirty and redraws it.",
+      "killers": [
+        "modules/cells/host:law:SteadyStepDrawsOnlyWhatChanged"
+      ]
     }
   ]
 }
