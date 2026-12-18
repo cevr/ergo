@@ -446,3 +446,25 @@ law DFACodegenZeroAllocAndBudgetsHold() {
 
 	directOK && tableOK && tableZeroOK && ambOK && hugeOK
 }
+
+// EmittedCodeAppliesCaptureTagsAndStartAnchor verifies generated Parse bodies apply
+// EOF and table edge capture tags, record repeated captures as events, and generated
+// Find treats ^ (op 4) as matching only at offset 0.
+law EmittedCodeAppliesCaptureTagsAndStartAnchor() {
+	let directOut = mapText("Date", "(?<Year>[0-9]{4})-(?<Month>[0-9]{2})")
+	let tableOut = mapText("LongRec", "(?<Prefix>[a-z]{26})-(?<Code>[0-9]{4})")
+	let manyOut = mapText("Pairs", "(?<Pair>(?<Key>[a-z]+)=(?<Val>[0-9]+);)*")
+	let anchorOut = mapText("Anchor", "^foo|bar$")
+
+	let directParse = extractParseSlice(directOut.Source, "Date")
+	let tableParse = extractParseSlice(tableOut.Source, "LongRec")
+	let manyParse = extractParseSlice(manyOut.Source, "Pairs")
+
+		directOut.Diags.Len() == 0 && tableOut.Diags.Len() == 0 && manyOut.Diags.Len() == 0 && anchorOut.Diags.Len() == 0 &&
+		containsSubstr(directParse, "c2 = n") &&
+		containsSubstr(tableParse, "let off = edgeOff[idx]") &&
+		containsSubstr(tableParse, "if off >= 0 {") &&
+		containsSubstr(manyParse, "evTag = evTag.Append(") &&
+		containsSubstr(manyParse, "_rxProject_Pairs(s, evTag, evPos)") &&
+		containsSubstr(anchorOut.Source, "if op == 4 {\n\t\t\t\t\tif pos == 0 {")
+}
