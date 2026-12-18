@@ -1,0 +1,37 @@
+{
+  "about": "Mutants of std collections, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "d1-flatmap-keeps-last",
+      "origin": "wf10 std-spike D1",
+      "file": "std/collections/collections.ergo",
+      "from": "\tfor x in xs {\n\t\tout = appendSlice(out, try f(x))\n\t}",
+      "to": "\tfor x in xs {\n\t\tout = try f(x)\n\t}",
+      "rule": "stdlib.md Slices, maps and cmp 11: FlatMap/Then joins f's slices in order.",
+      "killers": [
+        "std/collections:law:SliceThenIsFold"
+      ],
+      "anchor": {
+        "tests": [
+          "std/collections:law:SliceThenIsFold"
+        ]
+      }
+    },
+    {
+      "name": "std-role-fold-seed-lost",
+      "origin": "wf10 NO-PRELUDE STD-ROLES",
+      "file": "std/collections/collections.ergo",
+      "from": "\tlet mut acc = init\n\tfor x in xs {\n\t\tacc = try f(acc, x)\n\t}\n\tacc",
+      "to": "\tlet mut acc = init\n\tfor x in xs {\n\t\tacc = try f(init, x)\n\t}\n\tacc",
+      "rule": "collections.Fold threads the accumulator from init across every element in order (STD-ROLES).",
+      "killers": [
+        "std/collections:law:SliceThenIsFold"
+      ],
+      "anchor": {
+        "tests": [
+          "std/collections:law:SliceThenIsFold"
+        ]
+      }
+    }
+  ]
+}
