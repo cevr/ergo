@@ -156,6 +156,337 @@
       "killers": [
         "std/ui:law:GroupArgs.GroupArgsAgreeWithGo"
       ]
+    },
+    {
+      "name": "ui-ended-any-run",
+      "origin": "wf10 corpus H6a",
+      "file": "std/ui/session.ergo",
+      "from": "\t\tif x.Run != s.run || crashing(s) {",
+      "to": "\t\tif x.Run < 0 || crashing(s) {",
+      "rule": "The Ended of an actor a reload replaced changes nothing.",
+      "killers": [
+        "std/ui:law:EndedOfAnOldRunIsIgnored"
+      ]
+    },
+    {
+      "name": "ui-ended-ignored",
+      "origin": "wf10 corpus H6a",
+      "file": "std/ui/session.ergo",
+      "from": "\t\tcase option.Some[CrashCause[F]] as c:\n\t\t\t// No signal of the loop's was being stepped: a timer or a work.\n\t\t\treturn crashed(s, crashFrom(s, c.Value, option.None))",
+      "to": "\t\tcase option.Some[CrashCause[F]] as c:\n\t\t\tlet _ = c\n\t\t\treturn []Op[E]{}",
+      "rule": "A crash the loop did not cause reaches it as Ended and shows the crash view.",
+      "killers": [
+        "std/ui:SessionCrashFollowsTheEnd"
+      ]
+    },
+    {
+      "name": "ui-presence-session-skips-tick",
+      "origin": "wf10 corpus H5e",
+      "file": "std/ui/session.ergo",
+      "from": "\t\tif signals.Len() == 0 && !moving {",
+      "to": "\t\tlet _ = moving\n\t\tif signals.Len() == 0 {",
+      "rule": "A Tick renders while a Presence row moves, with no Animate.",
+      "killers": [
+        "std/ui:law:NoTickWhenRowsSettle"
+      ]
+    },
+    {
+      "name": "ui-reload-keeps-actor",
+      "origin": "wf10 corpus H6a",
+      "file": "std/ui/session.ergo",
+      "from": "\t\t\ts.actor = f.Value()\n",
+      "to": "\t\t\tlet _ = f\n",
+      "rule": "A reload starts a fresh actor.",
+      "killers": [
+        "std/ui:SessionCrashFollowsTheEnd"
+      ]
+    },
+    {
+      "name": "ui-reload-keeps-crash",
+      "origin": "wf10 corpus H6a",
+      "file": "std/ui/session.ergo",
+      "from": "\t\t\ts.crash = option.None\n",
+      "to": "\t\t\tlet _ = 0\n",
+      "rule": "A reload leaves the crash view.",
+      "killers": [
+        "std/ui:SessionCrashFollowsTheEnd"
+      ]
+    },
+    {
+      "name": "ui-reload-old-run",
+      "origin": "wf10 corpus H6a",
+      "file": "std/ui/session.ergo",
+      "from": "\t\t\ts.run = s.run + 1\n",
+      "to": "\t\t\tlet _ = 0\n",
+      "rule": "A reload counts a new run, so the old actor's Ended is told apart.",
+      "killers": [
+        "std/ui:law:EndedOfAnOldRunIsIgnored"
+      ]
+    },
+    {
+      "name": "ui-signal-skips-render",
+      "origin": "wf10 corpus H4",
+      "file": "std/ui/session.ergo",
+      "from": "\t\tlet _ = try signal(s, e.Value)\n\t\treturn judgedPass(s)",
+      "to": "\t\tlet _ = try signal(s, e.Value)\n\t\treturn []Op[E]{}",
+      "rule": "After a signal the view renders the actor's new state.",
+      "killers": [
+        "std/ui:SessionCrashFollowsTheEnd"
+      ]
+    },
+    {
+      "name": "ui-slow-judges-commits",
+      "origin": "wf10 corpus H6b",
+      "file": "std/ui/session.ergo",
+      "from": "\t\tif newer(s) {\n\t\t\treturn runPass(s)\n\t\t}",
+      "to": "\t\tif newer(s) {\n\t\t\treturn judgedPass(s)\n\t\t}",
+      "rule": "A pass of a commit the loop did not cause is not judged.",
+      "killers": [
+        "std/ui:law:SlowAboveTheBudget"
+      ]
+    },
+    {
+      "name": "ui-slow-never",
+      "origin": "wf10 corpus H6b",
+      "file": "std/ui/session.ergo",
+      "from": "\t\t\ts.actor.Send(w.Value.on(x)) catch {",
+      "to": "\t\t\tlet _ = x\n\t\t\ts.actor.Send(w.Value.on(Slow{Counter: SignalsCounter, Count: 0, Bound: 0})) catch {",
+      "rule": "A Slow carries its counter, count and bound.",
+      "killers": [
+        "std/ui:law:SlowAboveTheBudget"
+      ]
+    },
+    {
+      "name": "ui-slow-not-judged",
+      "origin": "wf10 corpus H6b",
+      "file": "std/ui/session.ergo",
+      "from": "\tlet ops = runPass(s)\n\tjudge(s)\n\tops",
+      "to": "\tlet ops = runPass(s)\n\tops",
+      "rule": "A pass an input caused is judged.",
+      "killers": [
+        "std/ui:law:SlowAboveTheBudget"
+      ]
+    },
+    {
+      "name": "ui-slow-pass-waits-for-commit",
+      "origin": "wf10 corpus UC-SIGNALS-FLAKE",
+      "file": "std/ui/session.ergo",
+      "from": "\t\tif s.signals > 0 {\n\t\t\tfirst = runPass(s)\n\t\t}\n",
+      "to": "\t\tif false {\n\t\t\tfirst = runPass(s)\n\t\t}\n",
+      "rule": "The pass of the session's own Slow signals comes before any other event, so a fetch's result posted before their Committed cannot add its signal to that pass.",
+      "killers": [
+        "std/ui:law:PostedOrderKeepsTheCounts"
+      ]
+    },
+    {
+      "name": "ui-slow-signal-uncounted",
+      "origin": "wf10 corpus UC-SIGNALS0",
+      "file": "std/ui/session.ergo",
+      "from": "\t\t\ts.signals = s.signals + 1\n\t\t}\n",
+      "to": "\t\t}\n",
+      "rule": "A Slow signal the session sends counts in the Signals of the pass that shows it.",
+      "killers": [
+        "std/ui:law:SlowAboveTheBudget"
+      ]
+    },
+    {
+      "name": "ui-stats-signals-kept",
+      "origin": "wf10 corpus H6b",
+      "file": "std/ui/session.ergo",
+      "from": "\ts.passSignals = s.signals\n\ts.signals = 0\n",
+      "to": "\ts.passSignals = s.signals\n",
+      "rule": "Signals counts since the pass before.",
+      "killers": [
+        "std/ui:law:StatsCountEveryPhase"
+      ]
+    },
+    {
+      "name": "ui-stats-signals-uncounted",
+      "origin": "wf10 corpus H6b",
+      "file": "std/ui/session.ergo",
+      "from": "\ts.signals = s.signals + 1\n\ttrue\n",
+      "to": "\tlet _ = 0\n\ttrue\n",
+      "rule": "Signals counts the signals the session sent before the pass.",
+      "killers": [
+        "std/ui:law:StatsCountEveryPhase"
+      ]
+    },
+    {
+      "name": "ui-tick-sends-nothing",
+      "origin": "wf10 corpus H5a",
+      "file": "std/ui/session.ergo",
+      "from": "\t\tfor e in signals {\n\t\t\tif !(try signal(s, e)) {",
+      "to": "\t\tfor e in signals {\n\t\t\tlet _ = e\n\t\t\tif false {",
+      "rule": "A Tick sends the signal of each Animate of the last pass.",
+      "killers": [
+        "std/ui:law:NoTickWhenSettled"
+      ]
+    },
+    {
+      "name": "ui-version-guessed-high",
+      "origin": "wf10 RT-HOOK (FK2-g2-g1)",
+      "file": "std/ui/session.ergo",
+      "from": "\t\tif w == v {\n\t\t\treturn (st, v)\n\t\t}",
+      "to": "\t\tif true {\n\t\t\treturn (st, w)\n\t\t}",
+      "rule": "A pass records a Version no later than the state it read: a commit between its reads is drawn again, never recorded as drawn (FK2-g2-g1; the point ui.versioned).",
+      "killers": [
+        "std/ui:law:VersionedNeverRunsAhead"
+      ]
+    },
+    {
+      "name": "ui-version-read-first",
+      "origin": "wf10 FK2-g2",
+      "file": "std/ui/session.ergo",
+      "from": "\t\tif w == v {\n\t\t\treturn (st, v)",
+      "to": "\t\tif true {\n\t\t\treturn (st, v)",
+      "rule": "A pass records the Version of the state it read, so a press's own commit draws once (FK2-g2).",
+      "killers": [
+        "std/ui:law:CountsAreTheStep"
+      ]
+    },
+    {
+      "name": "ui-watcher-keeps-every-state",
+      "origin": "wf10 F-GP4c-1",
+      "file": "std/ui/session.ergo",
+      "from": "\t\tfor _ in a.LatestChanges() {",
+      "to": "\t\tfor _ in actor.Changes(a, 1048576) {",
+      "rule": "The session's watcher reads LatestChanges, so a watcher its host blocks holds one state, not every commit (F-GP4c-1).",
+      "killers": [
+        "std/ui:law:WatcherHoldsOneState"
+      ]
+    },
+    {
+      "name": "ui-watcher-never-posts",
+      "origin": "wf10 corpus UC redraw",
+      "file": "std/ui/session.ergo",
+      "from": "\t\t\t\tpost(Committed)\n",
+      "to": "\t\t\t\tlet _ = post\n",
+      "rule": "The session's watcher posts Committed when the actor commits a state the loop did not cause.",
+      "killers": [
+        "std/ui:law:WorkReplyIsShown"
+      ]
+    },
+    {
+      "name": "caret-move-unshown",
+      "origin": "wf10 OpenTUI gap 2",
+      "file": "std/ui/state.ergo",
+      "from": "\t\t\tout.Changed = true\n\t\t\treturn out\n",
+      "to": "\t\t\treturn out\n",
+      "rule": "a move of the caret alone makes a pass that shows it",
+      "killers": [
+        "std/ui:law:CaretIsTheModels"
+      ]
+    },
+    {
+      "name": "nou-ui-load-plan-drops-fetch",
+      "origin": "wf10 NOU-DATA-REP",
+      "file": "std/ui/state.ergo",
+      "decl": "settle",
+      "from": "\t\t\t\tf.jobs = f.jobs.Append(Fetch{Epoch: next.epoch, Run: st.run})\n\t\t\t\tnext",
+      "to": "\t\t\t\tlet _ = st\n\t\t\t\tnext",
+      "rule": "settle enqueues a Fetch job for a loadStart plan whose node does not already hold the load.",
+      "killers": [
+        "std/ui:law:LoadFollowsModel"
+      ]
+    },
+    {
+      "name": "scroll-new-rows-no-pass",
+      "origin": "wf10 SCROLL-COST",
+      "file": "std/ui/state.ergo",
+      "from": "if Visible(list.Count, list.RowHeight, was) == Visible(list.Count, list.RowHeight, now) {",
+      "to": "if was != now || list.Count >= 0 {",
+      "rule": "a scroll that brings in a row runs the view, which writes it",
+      "killers": [
+        "std/ui:law:ScrollCostsNoViewPass"
+      ]
+    },
+    {
+      "name": "scroll-node-offset-stale",
+      "origin": "wf10 SCROLL-COST",
+      "file": "std/ui/state.ergo",
+      "from": "change(f, x.Id.ref, func(k mut node[E]) { k.node = moved })",
+      "to": "let _ = moved",
+      "rule": "the kept list takes the offset it gave the host, so the next pass writes no stale Set",
+      "killers": [
+        "std/ui:law:ScrollSyncsKeptNodeOffset"
+      ]
+    },
+    {
+      "name": "scroll-same-rows-runs-a-pass",
+      "origin": "wf10 SCROLL-COST",
+      "file": "std/ui/state.ergo",
+      "from": "\t\t\t\t\tout.Ops = []Op[E]{Set{Id: x.Id, Node: moved}}\n",
+      "to": "\t\t\t\t\tout.Ops = []Op[E]{Set{Id: x.Id, Node: moved}}\n\t\t\t\t\tout.Changed = true\n",
+      "rule": "a scroll at which the list shows the same rows runs no pass (stdlib.md UI 11, SCROLL-COST)",
+      "killers": [
+        "std/ui:law:ScrollCostsNoViewPass"
+      ]
+    },
+    {
+      "name": "ug3-down-keeps-visible",
+      "origin": "wf10 UG3",
+      "file": "std/ui/state.ergo",
+      "from": "\t\tcase Down:\n\t\t\tf.visible = false\n",
+      "to": "\t\tcase Down:\n",
+      "rule": "FocusFollowsTheRing: a click hides the focus look a key showed.",
+      "killers": [
+        "std/ui:law:FocusFollowsTheRing"
+      ]
+    },
+    {
+      "name": "ui-arrived-not-checked",
+      "origin": "wf10 corpus H4",
+      "file": "std/ui/state.ergo",
+      "from": "\t\tif Arrive(f, a.Epoch) {",
+      "to": "\t\tif a.Epoch >= 0 {",
+      "rule": "A posted result sends its signal only while its epoch is live.",
+      "killers": [
+        "std/ui:law:LoadFollowsModel"
+      ]
+    },
+    {
+      "name": "ui-await-failed-pending",
+      "origin": "wf10 corpus H8b",
+      "file": "std/ui/state.ergo",
+      "from": "\tcase Failed[F] as x:\n\t\treturn x.Error\n",
+      "to": "\tcase Failed[F]:\n\t\treturn Pending\n",
+      "rule": "Await of Failed fails with the held failure, not Pending.",
+      "killers": [
+        "std/ui:law:AwaitIsTheMatch"
+      ]
+    },
+    {
+      "name": "ui-await-ready-pending",
+      "origin": "wf10 corpus H8b",
+      "file": "std/ui/state.ergo",
+      "from": "\tcase Ready[T] as r:\n\t\treturn r.Value\n\tcase Failed[F] as x:",
+      "to": "\tcase Ready[T]:\n\t\treturn Pending\n\tcase Failed[F] as x:",
+      "rule": "Await of Ready is its value.",
+      "killers": [
+        "std/ui:law:AwaitIsTheMatch"
+      ]
+    },
+    {
+      "name": "ui-cell-keyed-by-position",
+      "origin": "wf10 corpus H2b",
+      "file": "std/ui/state.ergo",
+      "from": "\tlet id = identify(f, at)\n\tlet o = owner(f, f.parent)",
+      "to": "\tlet _ = identify(f, at)\n\tlet id = ident{site: at, each: nowhere, key: NoKey, n: len(f.cells)}\n\tlet o = owner(f, f.parent)",
+      "rule": "A cell is keyed by its call's identity and row key, so a reordered row keeps its own draft and flag.",
+      "killers": [
+        "std/ui:law:StateKeeps"
+      ]
+    },
+    {
+      "name": "ui-cell-memo-unset",
+      "origin": "wf10 corpus UC-4",
+      "file": "std/ui/state.ergo",
+      "from": "\t\t\tchange(f, made(f, c.parent), func(n mut node[E]) { n.memo = memo })\n",
+      "to": "\t\t\tlet _ = memo\n",
+      "rule": "A cell owned by a node below a Same marks that Same when written.",
+      "killers": [
+        "std/ui:law:SameEqualsRecompute"
+      ]
     }
   ]
 }
