@@ -52,6 +52,16 @@
       "to": "\tcase fs.NotFound:\n\t\treturn\n",
       "rule": "A write under a missing parent fails Off named \"write \" + path, as the Go binding does; it is not ignored as a success.",
       "killers": ["std/profile:law:RegionsPathAndWriteAgreeWithGo"]
+    },
+    {
+      "name": "profile-native-sample-drops-chain-words",
+      "origin": "wf10 STD-PROFILE-NATIVE-READ-AND-SAMPLE-BODIES-DECODE-HOST-STRUCTS",
+      "file": "std/profile/native.ergo",
+      "decl": "nativeSamples",
+      "from": "\t\t\tchains = chains.Append(nativeWordAt(words, at))\n",
+      "to": "",
+      "rule": "sampleVia decodes every chain word of ErgoProfileSample's samples into Chains; it never drops them while keeping the chain lengths.",
+      "killers": ["std/profile:law:HostReadAndSampleViaDecodeReadingSamplesAndFailures"]
     }
   ]
 }

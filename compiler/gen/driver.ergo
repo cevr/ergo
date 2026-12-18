@@ -3,12 +3,21 @@ import fs
 import fstest
 import strings
 
-// GenDir runs generation for kind ("api", "rpc", "cli", "mcp", "llm", "schema")
+// Kinds are the generator kinds GenDir and `ergo gen` answer.
+let Kinds = []string{"api", "rpc", "cli", "mcp", "llm", "fleet", "schema"}
+
+func driverCheckKind(kind string) fails GenError {
+	if kind != "api" && kind != "rpc" && kind != "cli" && kind != "mcp" && kind != "llm" && kind != "schema" {
+		return GenError{Reason: "unknown generator kind " + kind}
+	}
+}
+
+// GenDir runs generation for kind (one of Kinds)
 // on package directory dir and typeOrOpName using stdDir for standard library
 // resolution, returning all GeneratedPkgs (hub plus transport where applicable).
 func GenDir(kind string, dir string, typeOrOpName string, stdDir string) ([]GeneratedPkg, MarkerTable) fails GenError needs fs.Files {
-	if kind != "api" && kind != "rpc" && kind != "cli" && kind != "mcp" && kind != "llm" && kind != "schema" {
-		return GenError{Reason: "unknown generator kind " + kind}
+	if kind != "fleet" {
+		try driverCheckKind(kind)
 	}
 	let absDir = filepath.Clean(dir)
 	let mut lp = try LoadDirProgram(absDir, stdDir)
@@ -44,6 +53,8 @@ func GenDir(kind string, dir string, typeOrOpName string, stdDir string) ([]Gene
 		try GenerateCLI(st, ot, ft, tp, sid, apiPath, &sc)
 	} else if kind == "mcp" {
 		try GenerateMCP(st, ot, ft, tp, sid, apiPath, &sc)
+	} else if kind == "fleet" {
+		try GenerateFleet(st, ot, ft, tp, sid, apiPath, &sc)
 	} else {
 		try GenerateLLM(st, ot, ft, tp, sid, apiPath, &sc)
 	}
