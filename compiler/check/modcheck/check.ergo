@@ -241,10 +241,11 @@ func diagnoseWith(pkgs []Pkg, diagnose []bool, workDir string, stdDir string, th
 	// declarations and the site table, is the check.
 	let mut callsAt = []int{}
 	for i in 0..pkgs.Len() {
-		let stub = expr.CallsStub(units[bootstrapCount+i].Files)
-		if stub != "" {
+		match CallsFirst(units[bootstrapCount+i], []string{}) {
+		case option.Some{Value: fu}:
 			callsAt = callsAt.Append(i)
-			units[bootstrapCount+i] = withCallsFile(units[bootstrapCount+i], stub)
+			units[bootstrapCount+i] = fu
+		case option.None:
 		}
 	}
 	let checkedEnd = units.Len()
@@ -273,27 +274,27 @@ func diagnoseWith(pkgs []Pkg, diagnose []bool, workDir string, stdDir string, th
 	}
 	for i in 0..pkgs.Len() {
 		let ui = bootstrapCount + i
-		if !slices.Contains(callsAt, i) && slices.Any(bind.Imports(units[ui].Files), func(imp string) bool { slices.Contains(derives, imp) }) {
-			callsAt = callsAt.Append(i)
-			units[ui] = withCallsFile(units[ui], expr.CallsImporterStub)
+		if !slices.Contains(callsAt, i) {
+			match CallsFirst(units[ui], derives) {
+			case option.Some{Value: fu}:
+				callsAt = callsAt.Append(i)
+				units[ui] = fu
+			case option.None:
+			}
 		}
 	}
 	if callsAt.Len() > 0 {
 		let first = load.LoadAll(units, []types.Iface{}, threads)
 		for i in callsAt {
 			let ui = bootstrapCount + i
-			let n = units[ui].Files.Len() - 1
-			let base = load.Unit{..units[ui], Files: units[ui].Files[0:n], Paths: units[ui].Paths[0:n]}
-			let mut plan = expr.CallsPlan{Source: "", Refusals: []expr.CallsRefusal{}, File: 0, Offset: 0, Length: 0}
+			let mut x = CallsSecond(expanded[i], units[ui], option.None)
 			for li, lu in first.Units {
 				if lu == ui {
-					let typed = load.TypeAt(first, li)
-					let mut s = typed.S
-					plan = expr.CallsPlanOf(&s, typed.K, typed.T, n)
+					x = CallsSecond(expanded[i], units[ui], option.Some[load.Typed]{Value: load.TypeAt(first, li)})
 				}
 			}
-			units[ui] = if plan.Source == "" { base } else { withCallsFile(base, plan.Source) }
-			expanded[i] = withCallsPlan(expanded[i], units[ui], plan)
+			units[ui] = x.Unit
+			expanded[i] = x
 		}
 	}
 	let prog = load.LoadAll(units, []types.Iface{}, threads)
@@ -420,6 +421,41 @@ law ImportedPackagesEmbedIntoTheProgram(top string, sub string) {
 		}
 	}
 	held == 2
+}
+
+// CallsFirst is u for the first pass of a call derive (patterns.md, Call
+// derives 8), its stub file last: the derive's companions (expr.CallsStub)
+// when u declares one, nothing of its own (expr.CallsImporterStub) when u
+// imports a package of derives (the paths of the packages that declare
+// one); None when neither, and u checks once. Every check of a package
+// (Check, and checkdump's corpus) takes this route.
+func CallsFirst(u load.Unit, derives []string) option.Option[load.Unit] {
+	let stub = expr.CallsStub(u.Files)
+	if stub != "" {
+		return option.Some[load.Unit]{Value: withCallsFile(u, stub)}
+	}
+	if slices.Any(bind.Imports(u.Files), func(imp string) bool { slices.Contains(derives, imp) }) {
+		return option.Some[load.Unit]{Value: withCallsFile(u, expr.CallsImporterStub)}
+	}
+	option.None
+}
+
+// CallsSecond is x for the second pass: first is x's unit as CallsFirst
+// gives it and typed is first as the first pass typed it. The result's
+// unit holds the synthesized file (expr.CallsPlanOf) in the stub's place,
+// or no file there when the plan writes none or first was not typed, and
+// the plan's refusals are S108s.
+func CallsSecond(x Expanded, first load.Unit, typed option.Option[load.Typed]) Expanded {
+	let n = first.Files.Len() - 1
+	let base = load.Unit{..first, Files: first.Files[0:n], Paths: first.Paths[0:n]}
+	let plan = match typed {
+	case option.Some{Value: t}:
+		let mut s = t.S
+		expr.CallsPlanOf(&s, t.K, t.T, n)
+	case option.None:
+		expr.CallsPlan{Source: "", Refusals: []expr.CallsRefusal{}, File: 0, Offset: 0, Length: 0}
+	}
+	withCallsPlan(x, if plan.Source == "" { base } else { withCallsFile(base, plan.Source) }, plan)
 }
 
 // withCallsFile is u with a file of the text src after its own: a call
