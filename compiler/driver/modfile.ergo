@@ -22,6 +22,7 @@ type ModFile {
 	Name   string,
 	Ergo   string,
 	Trust  []string,
+	CLinks []CLink,
 	Claims []string,
 	Maps   []MapRule,
 }
@@ -301,6 +302,7 @@ func ParseModFile(text string, file string) ModFile fails ParseError {
 	let mut hasMod = false
 	let mut ergoVer = ""
 	let mut trust = []string{}
+	let mut clinks = []CLink{}
 	let mut claims = []string{}
 	let mut maps = []MapRule{}
 	for idx in 0..lines.Len() {
@@ -333,6 +335,9 @@ func ParseModFile(text string, file string) ModFile fails ParseError {
 				return ParseError{File: file, Line: lineNo, Message: "trust expects: trust go <module>"}
 			}
 			trust = trust.Append(words[2])
+		} else if head == "link" {
+			let l = ParseCLinkLine(words, lineNo) catch { case CLinkError as e: return ParseError{File: file, Line: e.Line, Message: e.Message} }
+			clinks = clinks.Append(l)
 		} else if head == "claimfeed" {
 			if words.Len() < 2 {
 				return ParseError{File: file, Line: lineNo, Message: "claimfeed expects at least one argument"}
@@ -348,7 +353,7 @@ func ParseModFile(text string, file string) ModFile fails ParseError {
 	if !hasMod {
 		return ParseError{File: file, Line: 1, Message: "missing module directive"}
 	}
-	ModFile{Name: modName, Ergo: ergoVer, Trust: trust, Claims: claims, Maps: maps}
+	ModFile{Name: modName, Ergo: ergoVer, Trust: trust, CLinks: clinks, Claims: claims, Maps: maps}
 }
 
 // FormatModFile renders m in canonical ergo.mod form.
@@ -359,6 +364,9 @@ func FormatModFile(m ModFile) string {
 	}
 	for t in m.Trust {
 		out = out + "trust go " + t + "\n"
+	}
+	for l in m.CLinks {
+		out = out + FormatCLink(l) + "\n"
 	}
 	for c in m.Claims {
 		out = out + c + "\n"
@@ -592,7 +600,7 @@ law ModFileRoundtrip(name string) {
 		return true
 	}
 	let rule = MapRule{Pattern: "q/*.sql", MapperPkg: name + "/gen", MapperFunc: "Map", Companions: []string{"schema/*.sql"}, Line: uint32(0), Col: uint32(0)}
-	let m = ModFile{Name: name, Ergo: "1", Trust: []string{"example.com/dep"}, Claims: []string{}, Maps: []MapRule{rule}}
+	let m = ModFile{Name: name, Ergo: "1", Trust: []string{"example.com/dep"}, CLinks: []CLink{}, Claims: []string{}, Maps: []MapRule{rule}}
 	let text = FormatModFile(m)
 	let parsed = ParseModFile(text, "ergo.mod") catch {
 	case ParseError:
@@ -600,6 +608,32 @@ law ModFileRoundtrip(name string) {
 	}
 	let back = if parsed.Maps.Len() == 1 { parsed.Maps[0] } else { return false }
 	parsed.Name == m.Name && parsed.Ergo == m.Ergo && parsed.Trust.Len() == 1 && parsed.Trust[0] == "example.com/dep" && back.Pattern == rule.Pattern && back.MapperPkg == rule.MapperPkg && back.MapperFunc == rule.MapperFunc && back.Companions == rule.Companions
+}
+
+// ModFileLinkCLinesRoundTrip: seeded static and shared link c lines of
+// ergo.mod parse to their CLink fields and print back canonically.
+law ModFileLinkCLinesRoundTrip(seed int) {
+	let a = ((seed % 97) + 97) % 97
+	let libs = []string{"m", "z", "sqlite3", "ssl_1"}
+	let sLib = libs[a%libs.Len()]
+	let dLib = libs[(a+1)%libs.Len()]
+	let staticPath = "vendor/" + sLib + ".a"
+	let soname = "lib" + dLib + ".so." + strconv.Itoa(a%5)
+	let darwin = "/usr/lib/lib" + dLib + ".dylib"
+	let withDarwin = a%2 == 0
+	let dLine = "link c " + dLib + " shared " + soname + (if withDarwin { " darwin " + darwin } else { "" }) + "\n"
+	let src = "module app\nlink c " + sLib + " static " + staticPath + "\n" + dLine
+	let m = ParseModFile(src, "ergo.mod") catch {
+	case ParseError:
+		return false
+	}
+	if m.CLinks.Len() != 2 {
+		return false
+	}
+	let s = m.CLinks[0]
+	let d = m.CLinks[1]
+	let wantDarwin = if withDarwin { darwin } else { "" }
+	s.Name == sLib && s.Kind == "static" && s.Target == staticPath && s.Darwin == "" && d.Name == dLib && d.Kind == "shared" && d.Target == soname && d.Darwin == wantDarwin && FormatModFile(m) == src
 }
 
 test ParseModFileValidates {
@@ -614,19 +648,19 @@ test ParseModFileValidates {
 
 	let missing = ParseModFile("ergo 1\n", "ergo.mod") catch {
 	case ParseError:
-		ModFile{Name: "failed", Ergo: "", Trust: []string{}, Claims: []string{}, Maps: []MapRule{}}
+		ModFile{Name: "failed", Ergo: "", Trust: []string{}, CLinks: []CLink{}, Claims: []string{}, Maps: []MapRule{}}
 	}
 	assert missing.Name == "failed"
 
 	let dup = ParseModFile("module a\nmodule b\n", "ergo.mod") catch {
 	case ParseError:
-		ModFile{Name: "failed", Ergo: "", Trust: []string{}, Claims: []string{}, Maps: []MapRule{}}
+		ModFile{Name: "failed", Ergo: "", Trust: []string{}, CLinks: []CLink{}, Claims: []string{}, Maps: []MapRule{}}
 	}
 	assert dup.Name == "failed"
 
 	let bad = ParseModFile("module a/../b\n", "ergo.mod") catch {
 	case ParseError:
-		ModFile{Name: "failed", Ergo: "", Trust: []string{}, Claims: []string{}, Maps: []MapRule{}}
+		ModFile{Name: "failed", Ergo: "", Trust: []string{}, CLinks: []CLink{}, Claims: []string{}, Maps: []MapRule{}}
 	}
 	assert bad.Name == "failed"
 }
