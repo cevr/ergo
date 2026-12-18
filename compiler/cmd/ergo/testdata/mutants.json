@@ -1706,6 +1706,16 @@
       "to": "\t[]CommandHostRoute{}\n",
       "rule": "commandHostRoutes() holds dev (while commandRoutes() holds task and all non-Ambient active commands) so DispatchRouteTableCoversEveryActiveCommand fails if dev or task is omitted from its route table.",
       "killers": ["compiler/cmd/ergo:law:DispatchRouteTableCoversEveryActiveCommand"]
+    },
+    {
+      "name": "cmd-ergo-mutants-killer-package-looked-up-from-the-run-root",
+      "origin": "wf10 MUTANTS-ERGO-RESOLVES-A-KILLER-PACKAGE-FROM-INSIDE-A-MODULE",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "mutantParseKiller",
+      "from": "\tlet parsed = mutants.NamedKillerTarget{Raw: killer, Pkg: pkgArg, Kind: named.Kind, Name: named.Name}\n",
+      "to": "\tlet parsed = mutants.NamedKillerTarget{Raw: killer, Pkg: named.Pkg, Kind: named.Kind, Name: named.Name}\n",
+      "rule": "a killer names its package by repository path; whether it is an Ergo package is answered in the module root the killer runs from (std/tasks is tasks below the std module), never by joining the repository path onto the directory the tool started in.",
+      "killers": ["compiler/cmd/ergo:law:MutantKillerPackageIsFoundFromTheModuleRoot"]
     }
   ]
 }

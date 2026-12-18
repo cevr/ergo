@@ -306,8 +306,13 @@ func mutantKillerPackageIsErgo(workDir string, pkg string) bool needs fs.Files {
 // mutantParseKiller classifies a ledger killer: an Ergo test or law of an
 // Ergo package, an examples program or one of its recorded cases, or
 // another runner's killer (a Go test, make target, module leg, ...), which
-// this Ergo runner leaves unjudged instead of passing it silently.
-func mutantParseKiller(workDir string, killer string) mutantKillerParse needs fs.Files {
+// this Ergo runner leaves unjudged instead of passing it silently. The
+// killer names its package by repository path; workDir is the root of the
+// module moduleDirRel (below the repository root) the killer runs from, so
+// the package is looked for where that run finds it, whether the tool was
+// started in the module or at the repository root. A killer outside the
+// module keeps its test or law form; the runner refuses it as outside.
+func mutantParseKiller(workDir string, moduleDirRel string, killer string) mutantKillerParse needs fs.Files {
 	let other = mutantKillerParse{Raw: killer, Form: mutantKillerOther, Pkg: "", Name: "", Program: "", Case: ""}
 	if strings.HasPrefix(killer, "examples/") {
 		let rest = killer[9:killer.Len()]
@@ -332,18 +337,57 @@ func mutantParseKiller(workDir string, killer string) mutantKillerParse needs fs
 			}
 		}
 	}
-	let parsed = mutants.ParseKillerSpec(killer) catch {
+	let named = mutants.ParseKillerSpec(killer) catch {
 	case mutants.KillerFormatError:
 		return other
 	}
-	if parsed.Kind == mutants.OblKindMake {
+	if named.Kind == mutants.OblKindMake {
 		return other
 	}
+	let form = if named.Kind == mutants.OblKindLaw { mutantKillerErgoLaw } else { mutantKillerErgoTest }
+	let ergoForm = mutantKillerParse{Raw: killer, Form: form, Pkg: named.Pkg, Name: named.Name, Program: "", Case: ""}
+	let (pkgArg, _, inModule) = mutants.ResolveKillerInModule(moduleDirRel, killer)
+	if !inModule {
+		return ergoForm
+	}
+	let parsed = mutants.NamedKillerTarget{Raw: killer, Pkg: pkgArg, Kind: named.Kind, Name: named.Name}
 	if !mutantKillerPackageIsErgo(workDir, parsed.Pkg) {
 		return other
 	}
-	let form = if parsed.Kind == mutants.OblKindLaw { mutantKillerErgoLaw } else { mutantKillerErgoTest }
-	mutantKillerParse{Raw: killer, Form: form, Pkg: parsed.Pkg, Name: parsed.Name, Program: "", Case: ""}
+	ergoForm
+}
+
+// MutantKillerPackageIsFoundFromTheModuleRoot: a killer naming its package
+// by repository path (std/tasks:law:X) is an Ergo law killer when parsed
+// from inside its module (workDir ws/std, module std) and from the
+// repository root (workDir ws, the root module); a package directory with
+// no .ergo file and a killer of another runner stay another runner's.
+law MutantKillerPackageIsFoundFromTheModuleRoot(fromModule bool, pick uint8) {
+	let mem = fstest.NewMemory()
+	for d in []string{"/ws/std/tasks", "/ws/std/gotest"} {
+		mem.MkdirAll(d) catch {
+		case fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	for f in []string{"/ws/std/ergo.mod", "/ws/std/tasks/x.ergo", "/ws/std/gotest/x_test.go"} {
+		mem.WriteFile(f, "x") catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	let workDir = if fromModule { "/ws/std" } else { "/ws" }
+	let moduleDirRel = if fromModule { "std" } else { "" }
+	let p = pick % 3
+	let killer = if p == 0 { "std/tasks:law:RaceLaw" } else if p == 1 { "std/gotest:TestFoo" } else { "make:std/tasks:check" }
+	let got = with context { fs.Files: mem } {
+		mutantParseKiller(workDir, moduleDirRel, killer)
+	}
+	if p == 0 {
+		got.Form == mutantKillerErgoLaw && got.Pkg == "std/tasks" && got.Name == "RaceLaw"
+	} else {
+		got.Form == mutantKillerOther
+	}
 }
 
 func mutantFileExists(path string) bool needs fs.Files {
@@ -1505,7 +1549,7 @@ func evaluateOneMutation(
 
 	let mut attempts = []mutants.AttemptOutcome{}
 	for killer in killersToRun {
-		let killerSpec = mutantParseKiller(workDir, killer)
+		let killerSpec = mutantParseKiller(scratchModuleDir, moduleDirRel, killer)
 		if killerSpec.Form == mutantKillerOther {
 			restoreMutantScratchFile(scratchFile, origSrc)
 			return mutants.MutantEvaluation{
