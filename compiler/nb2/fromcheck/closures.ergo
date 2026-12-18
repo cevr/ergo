@@ -85,21 +85,10 @@ func ownedSig(s store.Store, t dense.ID[store.TKey]) dense.ID[store.TKey] {
 func rebundled(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], v int, sig dense.ID[store.TKey], sub []int) int fails Refused {
 	let s = (try typedOf(pb, fb)).S
 	let sg = ownedSig(s, sig)
-	if store.KindOfType(s, sg) != store.KSig {
-		return v
+	if store.KindOfType(s, sg) == store.KSlice {
+		return try closuresRebundledSlice(pb, fb, n, v, ownedSig(s, store.OperandsOf(s, sg)[0]), sub)
 	}
-	let ops = store.OperandsOf(s, sg)
-	let prow = ops[ops.Len()-1]
-	if store.KindOfType(s, prow) != store.KRow {
-		return v
-	}
-	let mut bound = false
-	for t in store.OperandsOf(s, prow) {
-		if bundleType(pb, s, t, sub) >= 0 {
-			bound = true
-		}
-	}
-	if !bound {
+	if !closuresRowBound(pb, s, sg, sub) {
 		return v
 	}
 	let vt = match try checkedType(pb, fb, n) {
@@ -108,6 +97,99 @@ func rebundled(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], v int, sig dense.I
 	case option.None:
 		return refuse("untyped: the checker left a function argument untyped")
 	}
+	let fi = try closuresRebundleFunc(pb, fb, n, fb.locals[v], sg, vt, sub)
+	if fi < 0 {
+		return v
+	}
+	let a = newLocal(fb, fb.locals[v])
+	emit(fb, mir.Ins{..ins(mir.OClosure, a, fi, -1, -1), Xs: []int{v}})
+	a
+}
+
+// closuresRowBound is whether sg is a function signature whose needs row
+// has a row variable bound (by sub) to concrete capabilities: the
+// instance calls a value of it with that row's bundle.
+func closuresRowBound(pb mut Pb, s store.Store, sg dense.ID[store.TKey], sub []int) bool {
+	if store.KindOfType(s, sg) != store.KSig {
+		return false
+	}
+	let ops = store.OperandsOf(s, sg)
+	let prow = ops[ops.Len()-1]
+	if store.KindOfType(s, prow) != store.KRow {
+		return false
+	}
+	for t in store.OperandsOf(s, prow) {
+		if bundleType(pb, s, t, sub) >= 0 {
+			return true
+		}
+	}
+	false
+}
+
+// closuresRebundledSlice is the slice v (the argument n) of function
+// values passed for a parameter whose element signature esg has a row
+// variable bound to concrete capabilities: a new slice holding, for each
+// element, rebundled's closure over it, so the instance's call of an
+// element with its bundle reaches a function that takes each capability
+// on its own (a block of tasks.Race's raceBody built by a concrete
+// caller). v itself when esg binds no such row or the elements take the
+// bundle as is. Slices are values, so the copy changes nothing a caller
+// sees.
+func closuresRebundledSlice(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], v int, esg dense.ID[store.TKey], sub []int) int fails Refused {
+	let s = (try typedOf(pb, fb)).S
+	if !closuresRowBound(pb, s, esg, sub) {
+		return v
+	}
+	let vslice = match try checkedType(pb, fb, n) {
+	case option.Some as t:
+		ownedSig(s, t.Value)
+	case option.None:
+		return refuse("untyped: the checker left a function argument untyped")
+	}
+	if store.KindOfType(s, vslice) != store.KSlice {
+		return v
+	}
+	let vt = try sigOf(s, (try typedOf(pb, fb)).K, store.OperandsOf(s, vslice)[0])
+	let st = fb.locals[v]
+	let et = pb.tab.Types[st].Elem
+	let fi = try closuresRebundleFunc(pb, fb, n, et, esg, vt, sub)
+	if fi < 0 {
+		return v
+	}
+	let count = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OLen, count, v, -1, -1))
+	let out = try zeroOf(pb, fb, st)
+	let top = newLabel(fb)
+	let body = newLabel(fb)
+	let end = newLabel(fb)
+	let i = constInt(fb, mir.TInt, 0)
+	let one = constInt(fb, mir.TInt, 1)
+	label(fb, top)
+	emit(fb, ins(mir.OBranch, -1, cmpTo(fb, i, count, mir.BLt), body, end))
+	label(fb, body)
+	let e = newLocal(fb, et)
+	emit(fb, ins(mir.OIndex, e, v, i, -1))
+	let a = newLocal(fb, et)
+	emit(fb, mir.Ins{..ins(mir.OClosure, a, fi, -1, -1), Xs: []int{e}})
+	let d = newLocal(fb, st)
+	emit(fb, ins(mir.OAppend, d, out, a, -1))
+	emit(fb, ins(mir.OMove, out, d, -1, -1))
+	emit(fb, ins(mir.OBin, i, i, one, mir.BAdd))
+	jump(fb, top)
+	label(fb, end)
+	out
+}
+
+// closuresRebundleFunc is the function rebundled's closure calls: it
+// takes a function value of the closure type ct (the caller's signature
+// vt) and the parameters and bundles of sg (its type parameters standing
+// for sub) and calls the value with each capability its own row lists.
+// -1 when the value takes the bundle as is (its row is the row variable
+// alone).
+func closuresRebundleFunc(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], cty int, sg dense.ID[store.TKey], vt dense.ID[store.TKey], sub []int) int fails Refused {
+	let s = (try typedOf(pb, fb)).S
+	let ops = store.OperandsOf(s, sg)
+	let prow = ops[ops.Len()-1]
 	let vops = store.OperandsOf(s, vt)
 	let vrow = vops[vops.Len()-1]
 	let mut vmembers = []dense.ID[store.TKey]{}
@@ -117,7 +199,7 @@ func rebundled(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], v int, sig dense.I
 			// v takes the bundle as is when its row is the row variable
 			// alone; beside other members, v's bundle is repacked below.
 			if bundleType(pb, s, t, fb.subst) >= 0 && vall.Len() == 1 {
-				return v
+				return -1
 			}
 			if !wiredBound(s, t, []dense.ID[store.TKey]{}, fb.subst) {
 				vmembers = vmembers.Append(t)
@@ -140,20 +222,20 @@ func rebundled(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], v int, sig dense.I
 		let vb = bundleType(pb, s, t, fb.subst)
 		vkeys = vkeys.Append((try capOf(pb, fb.pkg, t)).key + (if vb >= 0 { "=" + pb.tab.Types[vb].Key } else { "" }))
 	}
-	let ct = pb.tab.Types[fb.locals[v]]
+	let ct = pb.tab.Types[cty]
 	let mut key = "nb2.rebundle[" + ct.Key + ";"
 	for p in ptys {
 		key = key + pb.tab.Types[p].Key + ","
 	}
 	key = key + ";" + strings.Join(vkeys, ",") + "]"
-	let fi = match pb.byKey.Get(key) {
+	match pb.byKey.Get(key) {
 	case option.Some as i:
 		i.Value
 	case option.None:
 		let np = 1 + ct.Params.Len() + ptys.Len()
 		let mut af = try newFb(pb, fb.pkg, fb.file, []int{}, np)
 		af.pos = fb.pos
-		let f = newLocal(&af, fb.locals[v])
+		let f = newLocal(&af, cty)
 		let mut xs = []int{}
 		for p in ct.Params {
 			xs = xs.Append(newLocal(&af, p))
@@ -219,9 +301,6 @@ func rebundled(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], v int, sig dense.I
 		pb.byKey = pb.byKey.Put(key, i)
 		i
 	}
-	let a = newLocal(fb, fb.locals[v])
-	emit(fb, mir.Ins{..ins(mir.OClosure, a, fi, -1, -1), Xs: []int{v}})
-	a
 }
 
 // unbundledResult is the result d of the call n of a generic instance whose
@@ -395,6 +474,31 @@ law ClosureReturnedOverARowVariableRuns(n int, prefix string) {
 	let (out, err) = mixedRowRun(returnedRowSrc, k, prefix)
 	assert err == ""
 	assert out == prefix+"/\(k * 3)!|"+prefix+"h!|"+prefix+"m/\(k * 3)!"
+	true
+}
+
+// closuresSliceRowSrc passes All, generic over the row variable R, a
+// slice of closures each taking Outer and Second on its own (the concrete
+// caller's literals); All calls each element with R's bundle (as
+// tasks.raceBody calls the blocks of RaceBodyAgreesWithGo). The first
+// element reads Second first: given the bundle in Outer's place it has no
+// Second, so the run ends at once with a defect.
+let closuresSliceRowSrc = "type Outer {\n\tName() string,\n}\n\ntype Second {\n\tNum() int,\n}\n\ntype O { n string } implements Outer\n\nfunc Name(o O) string { o.n }\n\ntype S2 { k int } implements Second\n\nfunc Num(s S2) int { s.k }\n\nfunc All[R](fs []func() string needs R) string needs R {\n\tlet mut out = \"\"\n\tfor f in fs {\n\t\tout = out + f() + \";\"\n\t}\n\tout\n}\n\nfunc Main(n int, p string) string {\n\tlet fs = []func() string needs Outer | Second{\n\t\tfunc() string needs Outer | Second { \"\\(Second.Num())/\" + Outer.Name() },\n\t\tfunc() string needs Outer | Second { Outer.Name() + \"b\" },\n\t}\n\twith context { Outer: O{n: p}, Second: S2{k: n * 3} } {\n\t\tAll(fs)\n\t}\n}\n"
+
+// ClosuresInASliceOverARowVariableRun: the elements of a slice of
+// closures a concrete caller passes for a generic parameter whose element
+// needs a row variable bound to concrete capabilities each run with the
+// capabilities they take: the program lowers and runs to Go's text for
+// any argument.
+//
+// Kills mutant 'fromcheck-slice-of-row-closures-not-adapted' (the slice
+// handed to the instance as the caller made it: each element gets the
+// bundle where it takes Outer and Second on their own).
+law ClosuresInASliceOverARowVariableRun(n int, prefix string) {
+	let k = n % 1000
+	let (out, err) = mixedRowRun(closuresSliceRowSrc, k, prefix)
+	assert err == ""
+	assert out == "\(k * 3)/"+prefix+";"+prefix+"b;"
 	true
 }
 
