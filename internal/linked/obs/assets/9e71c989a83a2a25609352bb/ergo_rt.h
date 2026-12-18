@@ -460,10 +460,15 @@ int64_t ergo_qended(void *h);
 void ergo_testdir_drop_payload(void *h);
 ErgoStr ergo_testdir_name(void *h);
 /* std/task's Alarm (ergo_tokens.c): StopAfter's cell on a token; cancel
-   is 1 iff it was still armed. */
+   is 1 iff it was still armed. settle fires the armed alarms on timeline
+   tl (NULL: the host's timers) due by now, in arming order (how many);
+   next is the earliest fire of those still armed (0: none). */
 void ergo_task_alarm_drop_payload(void *h);
 void *ergo_task_alarm_arm(void *alarms, void *task, int64_t d);
 int64_t ergo_task_alarm_cancel(void *h);
+int64_t ergo_task_alarm_settle(void *tl, int64_t now);
+int ergo_task_alarm_next(void *tl, int64_t *at);
+void ergo_task_alarm_settle_ended(void);
 int64_t ergo_queue_len(void *h);
 void ergo_queue_drain(ErgoSlice *out, void *h);
 void ergo_queue_drop_payload(void *h);
