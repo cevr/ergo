@@ -140,7 +140,8 @@ func assertsVerdict(c assertCandidate, prog mir.Program, preR interp.Result, fol
 		return AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertFail, Msg: msg, Folder: folder}
 	}
 	if preR.Kind == interp.RFail {
-		return AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertFail, Msg: "unhandled failure: " + assertFailValueText(prog, preR), Folder: folder}
+		let preFail = assertFailValueText(prog, preR)
+		return AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertFail, Msg: "unhandled failure: " + preFail, Folder: folder}
 	}
 	AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertFail, Msg: "unexpected failure", Folder: folder}
 }
