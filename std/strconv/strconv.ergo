@@ -121,6 +121,12 @@ extern go github.com/cevr/ergo/runtime/v1.StrconvAppendUint func appendUint64(ou
 // Quote is s as a double-quoted Go string literal, with Go escapes.
 func Quote(s string) string { strconv.Quote(s) }
 
+// QuoteKeepsPrintableUnicode: Quote is Go's strconv.Quote: printable
+// non-ASCII runes stay as they are, not escaped as \u.
+law QuoteKeepsPrintableUnicode(s string) {
+	Quote("a\u00e9\u4e2d\U0001f600z") == "\"a\u00e9\u4e2d\U0001f600z\"" && Quote("\u00e9") == "\"\u00e9\"" && Quote(s) == quote(s)
+}
+
 // QuoteRune is r as a single-quoted Go character literal, with Go escapes:
 // Go's strconv.QuoteRune.
 func QuoteRune(r rune) string { strconv.QuoteRune(r) }
@@ -150,6 +156,28 @@ law UnquoteInvertsQuote(s string) { try Unquote(Quote(s)) } == { s }
 
 // ParseBoolInvertsFormat: reading the text of b gives b.
 law ParseBoolInvertsFormat(b bool) { try ParseBool(FormatBool(b)) } == { b }
+
+// ParseBoolIsGosSpellings: ParseBool reads Go's twelve spellings with
+// their values, and any other text fails Malformed naming that text.
+law ParseBoolIsGosSpellings(s string) {
+	let outcome = func(x string) string {
+		let b = ParseBool(x) catch {
+		case Malformed as m:
+			return "malformed:" + m.Text
+		}
+		if b { "true" } else { "false" }
+	}
+	let spelling =
+			s == "1" || s == "t" || s == "T" || s == "TRUE" || s == "true" || s == "True" ||
+			s == "0" || s == "f" || s == "F" || s == "FALSE" || s == "false" || s == "False"
+	let truthy = s == "1" || s == "t" || s == "T" || s == "TRUE" || s == "true" || s == "True"
+		outcome("1") == "true" && outcome("t") == "true" && outcome("T") == "true" &&
+		outcome("TRUE") == "true" && outcome("true") == "true" && outcome("True") == "true" &&
+		outcome("0") == "false" && outcome("f") == "false" && outcome("F") == "false" &&
+		outcome("FALSE") == "false" && outcome("false") == "false" && outcome("False") == "false" &&
+		outcome("tRUE") == "malformed:tRUE" && outcome("TrUe") == "malformed:TrUe" &&
+		outcome(s) == (if !spelling { "malformed:" + s } else if truthy { "true" } else { "false" })
+}
 
 // FormatFloatRoundTrips: the shortest text of a float that is not NaN
 // reads back as the same float.

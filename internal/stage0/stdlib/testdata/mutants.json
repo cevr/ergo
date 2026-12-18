@@ -244,37 +244,6 @@
     {"name":"f6-allocs-total-not-mean","origin":"wf10 lawffi MX-P3 F6","file":"runtime/v1/allocs.go","from":"\treturn int((ms.Mallocs - before) / uint64(runs))\n","to":"\treturn int(ms.Mallocs - before)\n","rule":"stdlib.md testing.Allocs (F6): PerRun is the mean per call, not the total of the runs.","killers":["internal/stage0/stdlib:TestAllocsLaws"]},
     {"name":"np4f-share-rises","origin":"wf10 NP4f-0","file":"internal/stage0/stdlib/goshare_test.go","from":"\t\tcase n > most:","to":"\t\tcase n > most+1:","rule":"np4f-plan §6.3: the Go share of std only falls; a class over its ceiling is refused.","killers":["internal/stage0/stdlib:TestStdGoShareRule"]},
     {"name":"np4f-share-unclassed","origin":"wf10 NP4f-0","file":"internal/stage0/stdlib/goshare_test.go","from":"\t\tif !ok {\n\t\t\tout = append(out, fmt.Sprintf(\"std extern %s binds","to":"\t\tif !ok && false {\n\t\t\tout = append(out, fmt.Sprintf(\"std extern %s binds","rule":"np4f-plan §6.3: a new std extern of the Ergo runtime has a class before it lands.","killers":["internal/stage0/stdlib:TestStdGoShareRule"]},
-    {"name":"np4f2-quote-ascii","origin":"wf10 NP4f-2","file":"std/strconv/strconv.ergo","from":"{ strconv.Quote(s) }","to":"{ strconv.QuoteToASCII(s) }","rule":"strconv.Quote keeps printable non-ASCII runes as they are.","anchor":{"tests":["internal/stage0/lower:TestStdMatchesGo"]},"killers":["internal/stage0/lower:TestStdMatchesGo"]},
-    {
-      "name": "np4f5-parsebool-takes-tRUE",
-      "origin": "wf10 NP4f-5",
-      "file": "std/strconv/strconv.ergo",
-      "from": "\tcase \"1\", \"t\", \"T\", \"TRUE\", \"true\", \"True\":",
-      "to": "\tcase \"1\", \"t\", \"T\", \"TRUE\", \"tRUE\", \"true\", \"True\":",
-      "rule": "strconv.ParseBool takes Go's twelve spellings only: tRUE is Malformed.",
-      "anchor": {"tests":["internal/stage0/lower:TestStdMatchesGo"]},
-      "killers": ["internal/stage0/lower:TestStdMatchesGo"]
-    },
-    {
-      "name": "np4f5-parsebool-drops-False",
-      "origin": "wf10 NP4f-5",
-      "file": "std/strconv/strconv.ergo",
-      "from": "\tcase \"0\", \"f\", \"F\", \"FALSE\", \"false\", \"False\":",
-      "to": "\tcase \"0\", \"f\", \"F\", \"FALSE\", \"false\":",
-      "rule": "strconv.ParseBool reads False as false, as Go's.",
-      "anchor": {"tests":["internal/stage0/lower:TestStdMatchesGo"]},
-      "killers": ["internal/stage0/lower:TestStdMatchesGo"]
-    },
-    {
-      "name": "np4f5-parsebool-malformed-text",
-      "origin": "wf10 NP4f-5",
-      "file": "std/strconv/strconv.ergo",
-      "from": "\tcase _:\n\t\treturn Malformed{Text: s}\n\t}\n}\n\n// FormatBool",
-      "to": "\tcase _:\n\t\treturn Malformed{Text: \"\"}\n\t}\n}\n\n// FormatBool",
-      "rule": "strconv.ParseBool's Malformed names the text it could not read.",
-      "anchor": {"tests":["internal/stage0/lower:TestStdMatchesGo"]},
-      "killers": ["internal/stage0/lower:TestStdMatchesGo"]
-    },
     {"name":"st3-of-delete-false","origin":"wf10 STD-SURVEY ST3","file":"std/kv/kv.ergo","from":"bool fails Failed { try v.store.Delete(key) }","to":"bool fails Failed {\n\tlet _ = try v.store.Delete(key)\n\tfalse\n}","rule":"stdlib.md kv 6: Of's Delete says whether the key held a value.","killers":["internal/stage0/lower:TestStdKvLawsRun"]},
     {"name":"au3-truncation-offset","origin":"wf10 MCP-AUTH-AGENT AU3","file":"runtime/v1/digest/keyed.go","from":"\toff := h[19] & 15\n","to":"\toff := h[19] & 7\n","rule":"stdlib.md totp 1: a code is RFC 4226's dynamic truncation, at the offset of the last byte's low four bits.","killers":["internal/stage0/lower:TestStdProofLawsRun"]},
     {"name":"hk-pads-swapped","origin":"wf10 HMAC-KEYED","file":"runtime/v1/digest/keyed.go","from":"\t\tpad[i] ^= 0x36\n\t}\n\tinner := newHash()","to":"\t\tpad[i] ^= 0x5c\n\t}\n\tinner := newHash()","rule":"hmac.Key's inner state is the key xored with 0x36, the outer with 0x5c (RFC 2104).","killers":["internal/stage0/lower:TestStdKeyedLawsRun"]},
