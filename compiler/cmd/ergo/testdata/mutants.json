@@ -1723,7 +1723,7 @@
       "file": "compiler/cmd/ergo/explore_cmd.ergo",
       "decl": "exploreCmdSearch",
       "from": "\t\t\t\tc.Run(force, uint64(0))\n",
-      "to": "\t\t\t\tc.Run([]string{}, uint64(0))\n",
+      "to": "\t\t\t\tc.Run(force[0:0], uint64(0))\n",
       "rule": "ergo test --schedule TOKEN forces the token's picks: the replay runs the schedule the search printed, not the tasks' start order.",
       "killers": ["compiler/cmd/ergo:law:exploreCmdLab.ExploreRandomFindsAndReplaysTheLostUpdate"]
     },
