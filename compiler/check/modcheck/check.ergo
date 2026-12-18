@@ -1954,6 +1954,19 @@ law ModcheckParallelAgreesWithSerial(which ParallelFixture) {
 	}
 }
 
+test ScratchChainFindings {
+	let mem = fstest.NewMemory()
+	with context { fs.Files: mem, Expander: NoDerives } {
+		let _ = chainFixture(mem)
+		let mut all = ""
+		for t in []int{1, 2, 4} {
+			let (got, ok) = diagnosticsOf([]string{"./app", "./lib", "./util"}, t)
+			all = all + "threads \(t) ok \(ok)\n" + findingsText(got)
+		}
+		assert all == "x\ny\n"
+	}
+}
+
 // cyclicFixture writes the module whose app, c1 and c2 import in a cycle
 // and asks Check at 1, 2 and 4 threads: each refusal is the cycle's text.
 func cyclicFixture(mem fstest.Memory) bool needs fs.Files | Expander {
