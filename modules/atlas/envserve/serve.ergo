@@ -1,4 +1,7 @@
-// What atlas-env does with its arguments and its input.
+// Package envserve is what atlas-env, the box's side of a Box or MacBox
+// environment (docs/specs/atlas/environments.md, section 9), does with its
+// arguments and its input; examples/atlas's cmd/atlas-env binds its
+// providers.
 import core
 import exec
 import fs

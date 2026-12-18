@@ -7908,17 +7908,17 @@
     {
       "name": "atlas-envbox-answers-run-together",
       "origin": "ATLAS-ENV-BOX-PROVIDER-AND-ITS-IN-BOX-BINARY",
-      "file": "modules/atlas/cmd/atlas-env/serve.ergo",
+      "file": "modules/atlas/envserve/serve.ergo",
       "from": "\t\tio.Stdout.Println(envwire.Serve(root, line))\n",
       "to": "\t\tio.Stdout.Print(envwire.Serve(root, line))\n",
       "rule": "atlas-env writes each answer frame on a line of its own, one per request, in order.",
       "anchor": {
         "tests": [
-          "modules/atlas/cmd/atlas-env:law:EveryLineIsAnsweredOnItsOwnLine"
+          "modules/atlas/envserve:law:EveryLineIsAnsweredOnItsOwnLine"
         ]
       },
       "killers": [
-        "modules/atlas/cmd/atlas-env:law:EveryLineIsAnsweredOnItsOwnLine"
+        "modules/atlas/envserve:law:EveryLineIsAnsweredOnItsOwnLine"
       ]
     },
     {
