@@ -348,6 +348,45 @@ func planOf() Plan needs gen.Draws {
 	Plan{Primary: primary, Secondaries: secondaries, Design: d}
 }
 
+// JudgeMatchesReferenceOnEveryPlan: Judge is the reference model over
+// planOf's whole domain, which MatchesReference's lawPlanOf leaves out:
+// Planned looks at 8 to 40 pairs (a verdict only at a look, the futility
+// stop at the 50% projection), Fixed designs up to 30 and 401 pairs, and
+// up to five secondaries (judged only once the primary has its word, the
+// run going on for them after it).
+test JudgeMatchesReferenceOnEveryPlan {
+	let p = gen.Named("plan", showPlan, planOf)
+	let m = gen.Named("meter", showScript, func() Scripted needs gen.Draws { scriptOf(p) })
+	let got = with context { Meter: m } { Judge(p) }
+	assert got == reference(p, m)
+}
+
+// PlannedFamilyMatchesReference: Judge is the reference model on a
+// Planned plan of three to six series, where Holm's family over the
+// secondaries is at least two.
+test PlannedFamilyMatchesReference {
+	let p = gen.Named("plan", showPlan, refereeFamilyPlanOf)
+	let m = gen.Named("meter", showScript, func() Scripted needs gen.Draws { scriptOf(p) })
+	let got = with context { Meter: m } { Judge(p) }
+	assert got == reference(p, m)
+}
+
+// SecondariesAreOneFamily: oneFamily at one to five secondaries, where
+// LoneSecondaryKeepsItsWord takes one: Holm's step-down at 5% demotes
+// every one of a family of two or more that each say p 1/32.
+test SecondariesAreOneFamily {
+	let m = gen.Named("secondaries", func(v int) string { "\(v)" }, func() int needs gen.Draws { gen.IntIn(1, 5) })
+	assert oneFamily(m)
+}
+
+// refereeFamilyPlanOf is a Planned plan of a primary and two to five
+// secondaries drawn from gen.Draws.
+func refereeFamilyPlanOf() Plan needs gen.Draws {
+	let primary = drawSeries()
+	let secondaries = gen.ListOf(2, 5, drawSeries)
+	Plan{Primary: primary, Secondaries: secondaries, Design: Planned}
+}
+
 // lawPlanOf is planOf's plan with at most one secondary and a Fixed
 // design of 3 to 6 pairs, of 6, or of 401: a referee law's case then
 // costs at most about 5k steps, so its 100 cases decide inside check
