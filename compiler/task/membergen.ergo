@@ -477,7 +477,7 @@ law MemberGenOrdersHubBeforeTransportsAndSkipsNested(seed uint8) {
 	let mut chosen = []string{"api"}
 	let mut bits = int(seed)
 	for k in membergenKinds.Slice(1, membergenKinds.Len()) {
-		if k == "rpc" || k == "cli" || bits % 2 == 1 {
+		if k == "rpc" || k == "cli" || bits%2 == 1 {
 			chosen = chosen.Append(k)
 		}
 		bits = bits / 2
@@ -500,7 +500,7 @@ law MemberGenOrdersHubBeforeTransportsAndSkipsNested(seed uint8) {
 	let mut i = chosen.Len()
 	for i > 0 {
 		i = i - 1
-		files = files.Put("/ws/a/p/p" + chosen[i] + "/ergo.gen", membergenLawMarker(chosen[i], "a/p.Op"))
+		files = files.Put("/ws/a/p/p"+chosen[i]+"/ergo.gen", membergenLawMarker(chosen[i], "a/p.Op"))
 	}
 	for path, text in files {
 		if !membergenLawWrite(mem, path, text) {
