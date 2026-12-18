@@ -1638,6 +1638,10 @@ func isWithContextCall(prog Program, vm VM, file uint32, node uint32) bool {
 }
 
 func execDynamicMethodCall(prog mut Program, vm mut VM, recv Val, methodName string, args []Val, targRunIdx uint32, file uint32, node uint32) {
+	if recv.Tag == TagNativeObj && recv.Data == NativeObjRandStream {
+		nativesRandStreamCall(prog, vm, recv, methodName, args, file, node)
+		return
+	}
 	if recv.Tag == TagNativeObj {
 		let (res, ok) = InvokeNativeObjMethod(prog, &vm.NativeObjs, recv, methodName, args)
 		ReleaseVal(&prog.Arena, recv)
