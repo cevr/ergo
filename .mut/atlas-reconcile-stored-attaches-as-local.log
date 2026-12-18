@@ -1,0 +1,33 @@
+ok ReconcileSettlesActiveTurnAsLostAndKeepsForeignCalls
+FAIL law Environments.AttachesTheSameOrRefuses for StoredEnvironments (case 1 of 100, seed 1, size 0: provider = StoredEnvironments, data = thread.Workspace{Origin: "", Unit: ""}; shrunk from: provider = StoredEnvironments, data = thread.Memory{Seed: ""}): law refuted at reconcile.ergo:45:3: the law is false
+	law declared at reconcile.ergo:40:2
+	replay: ergo test ./reconcile --law Environments.AttachesTheSameOrRefuses --seed 1
+ok law BootReconcileLifecycle.ZeroSpinParkedTree (proved: 416 states, 4160 edges, longest shortest run 11)
+ok law BootReconcileLifecycle.ChildWaitsForDescendants (proved: 416 states, 4160 edges, longest shortest run 11)
+ok law BootReconcileLifecycle.NoSilentDropAcrossRestart (proved: 416 states, 4160 edges, longest shortest run 11)
+ok law BootReconcileLifecycle.NoDuplicateWakeAcrossRestart (proved: 416 states, 4160 edges, longest shortest run 11)
+ok law BootReconcileLifecycle.VolatileSettledOnceAsLost (proved: 416 states, 4160 edges, longest shortest run 11)
+ok law BootReconcileLifecycle.OtherOwnerReloadKeepsLiveCalls (proved: 416 states, 4160 edges, longest shortest run 11)
+ok law BootReconcileLifecycle.PostRestartDurableAndForeignKept (proved by the run from BootWorld{Phase: BootPreCrash, Registry: handle.RegistryState{Handles: Map[handle.HandleID, handle.WakeHandle]{}, Order: []handle.HandleID{}, WakeLetters: Map[handle.HandleID, int]{}}, PendingWakes: []WakeRecord{}, WakeDeliveries: Map[string, int]{}, Tree: subagent.Tree{RootID: handle.ThreadID("root"), Nodes: Map[handle.ThreadID, subagent.SubagentNode]{handle.ThreadID("root"): subagent.SubagentNode{ThreadID: handle.ThreadID("root"), ParentThreadID: option.None, Role: subagent.RoleRoot, Depth: 0, State: subagent.NodeRunning, OpenHandles: []handle.HandleID{}, Children: []handle.ThreadID{}, HandBackCount: 0, HandedBackWithOpenHandles: false, HandedBackWithActiveChild: false}}, Order: []handle.ThreadID{handle.ThreadID("root")}, Bounds: subagent.TreeBounds{MaxDepth: 2, MaxFanOut: 2, MaxBudget: 2}, BudgetUsed: 0, OutOfSubtreeViolation: false}, LostNotice: "", ReconcilePasses: 0, SilentDropObserved: false} with []BootAct{ActBootStartForeignCallB, ActBootSpawnChild, ActBootStartDurableJob, ActBootStartVolatileCallA, ActBootCrash, ActBootReconcile})
+	test BootReconcileLifecyclePostRestartDurableAndForeignKeptWitness {
+		match try machines.From(BootReconcileLifecycle{}, BootWorld{Phase: BootPreCrash, Registry: handle.RegistryState{Handles: Map[handle.HandleID, handle.WakeHandle]{}, Order: []handle.HandleID{}, WakeLetters: Map[handle.HandleID, int]{}}, PendingWakes: []WakeRecord{}, WakeDeliveries: Map[string, int]{}, Tree: subagent.Tree{RootID: handle.ThreadID("root"), Nodes: Map[handle.ThreadID, subagent.SubagentNode]{handle.ThreadID("root"): subagent.SubagentNode{ThreadID: handle.ThreadID("root"), ParentThreadID: option.None, Role: subagent.RoleRoot, Depth: 0, State: subagent.NodeRunning, OpenHandles: []handle.HandleID{}, Children: []handle.ThreadID{}, HandBackCount: 0, HandedBackWithOpenHandles: false, HandedBackWithActiveChild: false}}, Order: []handle.ThreadID{handle.ThreadID("root")}, Bounds: subagent.TreeBounds{MaxDepth: 2, MaxFanOut: 2, MaxBudget: 2}, BudgetUsed: 0, OutOfSubtreeViolation: false}, LostNotice: "", ReconcilePasses: 0, SilentDropObserved: false}, []BootAct{ActBootStartForeignCallB, ActBootSpawnChild, ActBootStartDurableJob, ActBootStartVolatileCallA, ActBootCrash, ActBootReconcile}) {
+		case machines.Running[BootWorld, string] as r:
+			assert bootPostRestartDurableAndForeignKept(r.State)
+		case _:
+			assert false
+		}
+	}
+ok law BootReconcileLifecycle.ChildFinishedAfterPostRestartJob (proved by the run from BootWorld{Phase: BootPreCrash, Registry: handle.RegistryState{Handles: Map[handle.HandleID, handle.WakeHandle]{}, Order: []handle.HandleID{}, WakeLetters: Map[handle.HandleID, int]{}}, PendingWakes: []WakeRecord{}, WakeDeliveries: Map[string, int]{}, Tree: subagent.Tree{RootID: handle.ThreadID("root"), Nodes: Map[handle.ThreadID, subagent.SubagentNode]{handle.ThreadID("root"): subagent.SubagentNode{ThreadID: handle.ThreadID("root"), ParentThreadID: option.None, Role: subagent.RoleRoot, Depth: 0, State: subagent.NodeRunning, OpenHandles: []handle.HandleID{}, Children: []handle.ThreadID{}, HandBackCount: 0, HandedBackWithOpenHandles: false, HandedBackWithActiveChild: false}}, Order: []handle.ThreadID{handle.ThreadID("root")}, Bounds: subagent.TreeBounds{MaxDepth: 2, MaxFanOut: 2, MaxBudget: 2}, BudgetUsed: 0, OutOfSubtreeViolation: false}, LostNotice: "", ReconcilePasses: 0, SilentDropObserved: false} with []BootAct{ActBootSpawnChild, ActBootCrash, ActBootReconcile, ActBootHandBackChild})
+	test BootReconcileLifecycleChildFinishedAfterPostRestartJobWitness {
+		match try machines.From(BootReconcileLifecycle{}, BootWorld{Phase: BootPreCrash, Registry: handle.RegistryState{Handles: Map[handle.HandleID, handle.WakeHandle]{}, Order: []handle.HandleID{}, WakeLetters: Map[handle.HandleID, int]{}}, PendingWakes: []WakeRecord{}, WakeDeliveries: Map[string, int]{}, Tree: subagent.Tree{RootID: handle.ThreadID("root"), Nodes: Map[handle.ThreadID, subagent.SubagentNode]{handle.ThreadID("root"): subagent.SubagentNode{ThreadID: handle.ThreadID("root"), ParentThreadID: option.None, Role: subagent.RoleRoot, Depth: 0, State: subagent.NodeRunning, OpenHandles: []handle.HandleID{}, Children: []handle.ThreadID{}, HandBackCount: 0, HandedBackWithOpenHandles: false, HandedBackWithActiveChild: false}}, Order: []handle.ThreadID{handle.ThreadID("root")}, Bounds: subagent.TreeBounds{MaxDepth: 2, MaxFanOut: 2, MaxBudget: 2}, BudgetUsed: 0, OutOfSubtreeViolation: false}, LostNotice: "", ReconcilePasses: 0, SilentDropObserved: false}, []BootAct{ActBootSpawnChild, ActBootCrash, ActBootReconcile, ActBootHandBackChild}) {
+		case machines.Running[BootWorld, string] as r:
+			assert bootChildFinishedAfterPostRestartJob(r.State)
+		case _:
+			assert false
+		}
+	}
+ok law ABootKeepsAQuestionOpen (proved: all 2 cases)
+ok law ReconcileDeduplicatesWakesByDeliveryID (proved: all 2 cases)
+FAIL (1 of 12 tests)
+ergo test: github.com/cevr/ergo/modules/atlas/reconcile: every obligation runs: its run prints lines no test or law run names (an instance check, a postcondition, an imported law, a skip or a search)
+error: 1 of 12 tests failed

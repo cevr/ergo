@@ -1,0 +1,23 @@
+FAIL law Service.OneBoxToAName for Memory (case 1 of 100, seed 1, size 0: provider = NewMemory(), name = ""): law refuted at boxes.ergo:96:3: the law is false (evaluated)
+	law declared at boxes.ergo:77:2
+	replay: ergo test ./instabox --law Service.OneBoxToAName --seed 1
+ok law RecordBeforeCreate (100 cases) (evaluated)
+ok law OrgCapHolds (100 cases) (evaluated)
+ok law HeldStartsHoldNoBox (100 cases) (evaluated)
+ok law DepthHolds (100 cases) (evaluated)
+ok law LeafStartsNothing (100 cases) (evaluated)
+ok law RemovedMeansRemoved (proved: all 2 cases) (evaluated)
+ok law LineageNames (100 cases) (evaluated)
+ok law SubtreeRemoved (100 cases) (evaluated)
+FAIL (1 of 9 tests)
+ergo test: github.com/cevr/ergo/modules/atlas/instabox: 0 of 9 obligations proved and skipped, 9 run
+ergo test: github.com/cevr/ergo/modules/atlas/instabox: law Service.OneBoxToAName for Memory: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/instabox: law RecordBeforeCreate: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/instabox: law OrgCapHolds: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/instabox: law HeldStartsHoldNoBox: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/instabox: law DepthHolds: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/instabox: law LeafStartsNothing: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/instabox: law RemovedMeansRemoved: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/instabox: law LineageNames: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/instabox: law SubtreeRemoved: runs: --fresh
+error: 1 of 9 tests failed

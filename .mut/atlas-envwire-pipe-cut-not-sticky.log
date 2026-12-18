@@ -1,0 +1,109 @@
+ok law EnvwireCutAtEveryFrameIsFailed (100 cases)
+ok law EnvwireOutsideRootIsDenied (100 cases)
+ok law EnvwireOtherVersionIsRefused (100 cases)
+ok law RemoteLineIsServeAtRoot (100 cases)
+FAIL law Wire.LostStaysLost under wireCutAtARequest (case 14 of 100, seed 1, size 3: lines = []string{"", "", ""}; shrunk from: lines = []string{"éZ\"", "\x7f\U0006e4d5a", "0璫Z9A"}): law refuted at wire.ergo:40:12: the law is false
+	law declared at wire.ergo:31:2
+	replay: ergo test ./envwire --law Wire.LostStaysLost --seed 1
+FAIL law Wire.LostStaysLost under wireCutAtAnAnswer (case 19 of 100, seed 1, size 4: lines = []string{"", "", ""}; shrunk from: lines = []string{"b\"", "\xbdb0", "Z__"}): law refuted at wire.ergo:40:12: the law is false
+	law declared at wire.ergo:31:2
+	replay: ergo test ./envwire --law Wire.LostStaysLost --seed 1
+ok law exec.Runner.StartAgreesWithRun under cutAtThirdAnswer (100 cases)
+ok law exec.Runner.StartAgreesWithRun under cutAtThirdRequest (100 cases)
+ok law exec.Runner.StartAgreesWithRun under overPipe (100 cases)
+ok law exec.Runner.StartMergedInterleavesRun under cutAtThirdAnswer (100 cases)
+ok law exec.Runner.StartMergedInterleavesRun under cutAtThirdRequest (100 cases)
+ok law exec.Runner.StartMergedInterleavesRun under overPipe (100 cases)
+ok law exec.Runner.ShellRunsAsWritten under cutAtThirdAnswer (100 cases)
+ok law exec.Runner.ShellRunsAsWritten under cutAtThirdRequest (100 cases)
+ok law exec.Runner.ShellRunsAsWritten under overPipe (100 cases)
+ok law exec.Runner.NotFoundNamesTheProgram under cutAtThirdAnswer (100 cases)
+ok law exec.Runner.NotFoundNamesTheProgram under cutAtThirdRequest (100 cases)
+ok law exec.Runner.NotFoundNamesTheProgram under overPipe (100 cases)
+ok law exec.Runner.EnvIsExact under cutAtThirdAnswer (100 cases)
+ok law exec.Runner.EnvIsExact under cutAtThirdRequest (100 cases)
+ok law exec.Runner.EnvIsExact under overPipe (100 cases)
+ok law exec.Runner.LookupUsesChildPath under cutAtThirdAnswer (proved: 1 case)
+ok law exec.Runner.LookupUsesChildPath under cutAtThirdRequest (proved: 1 case)
+ok law exec.Runner.LookupUsesChildPath under overPipe (proved: 1 case)
+ok law exec.Runner.LostTransportIsFailed under cutAtThirdAnswer (100 cases)
+ok law exec.Runner.LostTransportIsFailed under cutAtThirdRequest (100 cases)
+ok law exec.Runner.LostTransportIsFailed under overPipe (100 cases)
+ok law fs.Files.LstatDirIsStatDir under cutAtThirdAnswer (100 cases)
+ok law fs.Files.LstatDirIsStatDir under cutAtThirdRequest (100 cases)
+ok law fs.Files.LstatDirIsStatDir under overPipe (100 cases)
+ok law fs.Files.ReadIsRepeatable under cutAtThirdAnswer (100 cases)
+ok law fs.Files.ReadIsRepeatable under cutAtThirdRequest (100 cases)
+ok law fs.Files.ReadIsRepeatable under overPipe (100 cases)
+ok law fs.Writes.MkdirThenExists under cutAtThirdAnswer (100 cases)
+ok law fs.Writes.MkdirThenExists under cutAtThirdRequest (100 cases)
+ok law fs.Writes.MkdirThenExists under overPipe (100 cases)
+ok law fs.Writes.MkdirAllIsIdempotent under cutAtThirdAnswer (100 cases)
+ok law fs.Writes.MkdirAllIsIdempotent under cutAtThirdRequest (100 cases)
+ok law fs.Writes.MkdirAllIsIdempotent under overPipe (100 cases)
+ok law fs.Writes.RemoveThenNotFound under cutAtThirdAnswer (100 cases)
+ok law fs.Writes.RemoveThenNotFound under cutAtThirdRequest (100 cases)
+ok law fs.Writes.RemoveThenNotFound under overPipe (100 cases)
+ok law fs.Writes.RenameMoves under cutAtThirdAnswer (100 cases)
+ok law fs.Writes.RenameMoves under cutAtThirdRequest (100 cases)
+ok law fs.Writes.RenameMoves under overPipe (100 cases)
+ok law fs.Writes.CrossDeviceMovesNothing under cutAtThirdAnswer (100 cases)
+ok law fs.Writes.CrossDeviceMovesNothing under cutAtThirdRequest (100 cases)
+ok law fs.Writes.CrossDeviceMovesNothing under overPipe (100 cases)
+ok law fs.Writes.LostTransportIsFailed under cutAtThirdAnswer (100 cases)
+ok law fs.Writes.LostTransportIsFailed under cutAtThirdRequest (100 cases)
+ok law fs.Writes.LostTransportIsFailed under overPipe (100 cases)
+FAIL (2 of 51 tests)
+ergo test: github.com/cevr/ergo/modules/atlas/envwire: 0 of 51 obligations proved and skipped, 51 run
+ergo test: github.com/cevr/ergo/modules/atlas/envwire: law EnvwireCutAtEveryFrameIsFailed: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/envwire: law EnvwireOutsideRootIsDenied: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/envwire: law EnvwireOtherVersionIsRefused: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/envwire: law RemoteLineIsServeAtRoot: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/envwire: law Wire.LostStaysLost under wireCutAtARequest: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/envwire: law Wire.LostStaysLost under wireCutAtAnAnswer: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/envwire: law exec.Runner.StartAgreesWithRun under cutAtThirdAnswer: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/envwire: law exec.Runner.StartAgreesWithRun under cutAtThirdRequest: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/envwire: law exec.Runner.StartAgreesWithRun under overPipe: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/envwire: law exec.Runner.StartMergedInterleavesRun under cutAtThirdAnswer: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/envwire: law exec.Runner.StartMergedInterleavesRun under cutAtThirdRequest: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/envwire: law exec.Runner.StartMergedInterleavesRun under overPipe: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/envwire: law exec.Runner.ShellRunsAsWritten under cutAtThirdAnswer: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/envwire: law exec.Runner.ShellRunsAsWritten under cutAtThirdRequest: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/envwire: law exec.Runner.ShellRunsAsWritten under overPipe: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/envwire: law exec.Runner.NotFoundNamesTheProgram under cutAtThirdAnswer: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/envwire: law exec.Runner.NotFoundNamesTheProgram under cutAtThirdRequest: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/envwire: law exec.Runner.NotFoundNamesTheProgram under overPipe: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/envwire: law exec.Runner.EnvIsExact under cutAtThirdAnswer: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/envwire: law exec.Runner.EnvIsExact under cutAtThirdRequest: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/envwire: law exec.Runner.EnvIsExact under overPipe: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/envwire: law exec.Runner.LookupUsesChildPath under cutAtThirdAnswer: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/envwire: law exec.Runner.LookupUsesChildPath under cutAtThirdRequest: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/envwire: law exec.Runner.LookupUsesChildPath under overPipe: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/envwire: law exec.Runner.LostTransportIsFailed under cutAtThirdAnswer: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/envwire: law exec.Runner.LostTransportIsFailed under cutAtThirdRequest: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/envwire: law exec.Runner.LostTransportIsFailed under overPipe: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/envwire: law fs.Files.LstatDirIsStatDir under cutAtThirdAnswer: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/envwire: law fs.Files.LstatDirIsStatDir under cutAtThirdRequest: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/envwire: law fs.Files.LstatDirIsStatDir under overPipe: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/envwire: law fs.Files.ReadIsRepeatable under cutAtThirdAnswer: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/envwire: law fs.Files.ReadIsRepeatable under cutAtThirdRequest: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/envwire: law fs.Files.ReadIsRepeatable under overPipe: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/envwire: law fs.Writes.MkdirThenExists under cutAtThirdAnswer: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/envwire: law fs.Writes.MkdirThenExists under cutAtThirdRequest: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/envwire: law fs.Writes.MkdirThenExists under overPipe: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/envwire: law fs.Writes.MkdirAllIsIdempotent under cutAtThirdAnswer: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/envwire: law fs.Writes.MkdirAllIsIdempotent under cutAtThirdRequest: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/envwire: law fs.Writes.MkdirAllIsIdempotent under overPipe: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/envwire: law fs.Writes.RemoveThenNotFound under cutAtThirdAnswer: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/envwire: law fs.Writes.RemoveThenNotFound under cutAtThirdRequest: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/envwire: law fs.Writes.RemoveThenNotFound under overPipe: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/envwire: law fs.Writes.RenameMoves under cutAtThirdAnswer: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/envwire: law fs.Writes.RenameMoves under cutAtThirdRequest: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/envwire: law fs.Writes.RenameMoves under overPipe: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/envwire: law fs.Writes.CrossDeviceMovesNothing under cutAtThirdAnswer: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/envwire: law fs.Writes.CrossDeviceMovesNothing under cutAtThirdRequest: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/envwire: law fs.Writes.CrossDeviceMovesNothing under overPipe: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/envwire: law fs.Writes.LostTransportIsFailed under cutAtThirdAnswer: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/envwire: law fs.Writes.LostTransportIsFailed under cutAtThirdRequest: runs: --fresh
+ergo test: github.com/cevr/ergo/modules/atlas/envwire: law fs.Writes.LostTransportIsFailed under overPipe: runs: --fresh
+error: 2 of 51 tests failed

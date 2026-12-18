@@ -1,0 +1,3 @@
+property github.com/cevr/ergo/modules/atlas/envwire.Wire.LostStaysLost/under/wireCutAtARequest tape h1:1jK0SmttMfyljDLvX4lnZcSRM69UUaYf2N+i+PL51hk= 3
+property github.com/cevr/ergo/modules/atlas/envwire.Wire.LostStaysLost/under/wireCutAtAnAnswer tape h1:1jbYGC6mmoMc4CqKc8l3qUT5ukWXkeKIcr+ZFepBpsg= 3
+property github.com/cevr/ergo/modules/atlas/reconcile.Environments.AttachesTheSameOrRefuses/for/StoredEnvironments tape h1:jaMa7Imzyo3ZgdlVodmN8WqPthuDXC86lxyyM9VGdtg= 1
