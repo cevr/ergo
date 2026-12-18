@@ -580,7 +580,7 @@ func headOf(s store.Store, e Env, x dense.ID[syntax.Node]) head {
 		// the predeclared qualifier, no import. A Go import is the
 		// file's too: its qualifier names Go's types (the foreign
 		// table's), as go/types reads semaphore.Weighted.
-		if !e.p.Failed && q != "go" && !HasImport(e.p, q) {
+		if !e.p.Failed && !IsPredeclaredQualifier(q) && !HasImport(e.p, q) {
 			return HNone
 		}
 		match importDep(s, e.p, e.deps, q) {
@@ -641,8 +641,10 @@ func headOf(s store.Store, e Env, x dense.ID[syntax.Node]) head {
 			}
 		case option.None:
 			// go is the predeclared qualifier of Go's types (go.Ref[T],
-			// go.Error), no import: a keyword, so no declaration hides it.
-			if q != "go" {
+			// go.Error), no import: a keyword, so no declaration hides it;
+			// c is C interop's (c.Foreign), which a package declaration
+			// named c hides.
+			if !IsPredeclaredQualifier(q) {
 				return HNone
 			}
 		}

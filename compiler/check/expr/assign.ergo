@@ -4811,7 +4811,7 @@ func walkTypeAstMode(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pna
 				let sel = types.NameText(p, se.Sel)
 				let q = types.NameText(p, se.X)
 				if !types.IsKnownTypeName(*s, env, x) {
-					if q != "go" && !types.HasImport(p, q) {
+					if !types.IsPredeclaredQualifier(q) && !types.HasImport(p, q) {
 						if inScope(*s, q) || slices.Contains(pnames, q) {
 							t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "\(q) is not a package"})
 						} else {
@@ -5349,7 +5349,7 @@ func isCapabilityType(s mut store.Store, k Pkg, rt dense.ID[store.TKey]) bool {
 		let fi = store.ArgOf(*s, rt)
 		if fi >= 0 && fi < k.Foreign.Len() {
 			let f = k.Foreign[fi]
-			if f.Qual == "go" && f.Name == "Foreign" {
+			if types.ForeignAuthority(f) {
 				return true
 			}
 			if f.Path == "prelude" || f.Path == "-" {
@@ -5368,7 +5368,7 @@ func isCapabilityType(s mut store.Store, k Pkg, rt dense.ID[store.TKey]) bool {
 					return false
 				}
 			}
-			return f.Qual != "go"
+			return !types.IsPredeclaredForeign(f)
 		}
 	}
 	true

@@ -220,6 +220,16 @@ struct ErgoSched {
     /* The fake reactor whose wait refuses to sleep with nothing to wake
        it (ErgoSchedConfig.fake_reactor). */
     ErgoReactorOps idle_rx;
+    /* The fibers of the run that are ready, running, or in an operation's
+       wait (wait_op): 0 is quiescence, when no fiber of the run can go on
+       until a timer moves it. The idle timers (ergo_timer_arm_idle), in
+       the order they were armed, wait for it under idle_mu; nidle counts
+       them. */
+    _Atomic int64_t busy;
+    ErgoLock idle_mu;
+    ErgoIoOp *idle_head;
+    ErgoIoOp *idle_tail;
+    _Atomic uint32_t nidle;
 };
 
 static uint64_t rng_next(uint64_t *s) {
@@ -461,10 +471,17 @@ ErgoFiber *ergo_fiber_create(ErgoFiberFn fn, void *arg) {
     return create_limited(fn, arg, 0u);
 }
 
+/* busy moves by d: a fiber of s became ready (1) or stopped being ready,
+   running or in an operation's wait (-1). */
+static void busy_add(ErgoSched *s, int64_t d) {
+    atomic_fetch_add_explicit(&s->busy, d, memory_order_seq_cst);
+}
+
 void ergo_fiber_start(ErgoFiber *f) {
     ErgoSchedTLS *t = tls_now();
     ErgoWorker *w = t->worker;
     ErgoSched *s = w->s;
+    busy_add(s, 1);
     w->spawns++;
     emit(s, ERGO_EV_SPAWN, f, t->fiber != NULL ? t->fiber->id : 0u, 0u);
     if (s->det) {
@@ -511,6 +528,7 @@ void ergo_wake(ErgoFiber *f) {
     uint32_t parked = ERGO_FIBER_PARKED;
     if (atomic_compare_exchange_strong_explicit(&f->state, &parked, ERGO_FIBER_QUEUED, memory_order_seq_cst, memory_order_relaxed)) {
         atomic_store_explicit(&f->permit, 0u, memory_order_seq_cst);
+        busy_add(f->sched, 1);
         make_ready(f);
     }
 }
@@ -898,6 +916,10 @@ static ErgoIoResult wait_op(ErgoIoOp *op) {
     } else {
         w->rx->submit(w->rxs, op);
     }
+    /* A fiber in an operation's wait keeps the run busy: an idle timer
+       (a virtual clock's settle) waits for the operation, as Go's
+       virtual clock waits for a task on a wait it does not see. */
+    busy_add(f->sched, 1);
     for (;;) {
         uint32_t k = atomic_load_explicit(&op->woken, memory_order_acquire);
         if (k == 2u) {
@@ -909,6 +931,7 @@ static ErgoIoResult wait_op(ErgoIoOp *op) {
             ergo_park();
         }
     }
+    busy_add(f->sched, -1);
     r.res = op->res;
     r.status = ERGO_IO_OK;
     if (op->cancel_sent) {
@@ -1049,6 +1072,87 @@ void ergo_timer_arm(ErgoIoOp *op, uint64_t t, void (*fire)(ErgoIoOp *op, bool fi
     heap_push(w, op);
 }
 
+void ergo_timer_arm_idle(ErgoIoOp *op, void (*fire)(ErgoIoOp *op, bool fired)) {
+    ErgoSched *s = tls_now()->worker->s;
+    if (s->det) {
+        /* The deterministic finder fires a due timer only when no fiber
+           is ready and no operation pending: an ordinary timer is idle. */
+        ergo_timer_arm(op, ergo_now() + 1u, fire);
+        return;
+    }
+    op->kind = ERGO_OP_TIMER_FN;
+    op->off = 0u;
+    op->fire = fire;
+    op->fiber = NULL;
+    op->owner = NULL;
+    op->next = NULL;
+    ergo_lock(&s->idle_mu);
+    if (s->idle_tail != NULL) {
+        s->idle_tail->next = op;
+    } else {
+        s->idle_head = op;
+    }
+    s->idle_tail = op;
+    atomic_fetch_add_explicit(&s->nidle, 1u, memory_order_seq_cst);
+    ergo_unlock(&s->idle_mu);
+}
+
+bool ergo_timer_disarm_idle(ErgoIoOp *op) {
+    ErgoWorker *w = tls_now()->worker;
+    if (w == NULL || w->s->det) {
+        return false;
+    }
+    ErgoSched *s = w->s;
+    bool found = false;
+    ergo_lock(&s->idle_mu);
+    ErgoIoOp *prev = NULL;
+    for (ErgoIoOp *o = s->idle_head; o != NULL; prev = o, o = o->next) {
+        if (o != op) {
+            continue;
+        }
+        if (prev != NULL) {
+            prev->next = o->next;
+        } else {
+            s->idle_head = o->next;
+        }
+        if (s->idle_tail == o) {
+            s->idle_tail = prev;
+        }
+        o->next = NULL;
+        atomic_fetch_sub_explicit(&s->nidle, 1u, memory_order_seq_cst);
+        found = true;
+        break;
+    }
+    ergo_unlock(&s->idle_mu);
+    return found;
+}
+
+/* Fires the idle timers, in the order they were armed, when the run is
+   quiescent (no fiber of it ready, running or in an operation's wait, on
+   any worker); true when it fired one. The worker whose fiber ends the
+   last busy stretch passes here before it sleeps, so a quiescence is
+   seen by some worker however many there are. */
+static bool fire_idle(ErgoWorker *w) {
+    ErgoSched *s = w->s;
+    if (atomic_load_explicit(&s->nidle, memory_order_seq_cst) == 0u || atomic_load_explicit(&s->busy, memory_order_seq_cst) != 0) {
+        return false;
+    }
+    ergo_lock(&s->idle_mu);
+    ErgoIoOp *op = s->idle_head;
+    s->idle_head = NULL;
+    s->idle_tail = NULL;
+    atomic_store_explicit(&s->nidle, 0u, memory_order_seq_cst);
+    ergo_unlock(&s->idle_mu);
+    bool any = op != NULL;
+    while (op != NULL) {
+        ErgoIoOp *next = op->next;
+        op->next = NULL;
+        op->fire(op, true);
+        op = next;
+    }
+    return any;
+}
+
 /* ---- The worker loop ---- */
 
 static void stop_all(ErgoSched *s) {
@@ -1066,9 +1170,15 @@ static void after_switch(ErgoWorker *w, ErgoFiber *f) {
         if (atomic_exchange_explicit(&f->permit, 0u, memory_order_seq_cst) != 0u) {
             uint32_t parked = ERGO_FIBER_PARKED;
             if (atomic_compare_exchange_strong_explicit(&f->state, &parked, ERGO_FIBER_QUEUED, memory_order_seq_cst, memory_order_relaxed)) {
+                /* Running to ready: busy as it was. */
                 enqueue_local(w, f);
+                break;
             }
         }
+        /* Taken off busy only once it is parked, so busy never reads 0
+           while the fiber could still go on; a waker that already made it
+           ready counted it again. */
+        busy_add(s, -1);
         break;
     }
     case AFTER_YIELD:
@@ -1088,6 +1198,7 @@ static void after_switch(ErgoWorker *w, ErgoFiber *f) {
         break;
     case AFTER_EXIT: {
         atomic_store_explicit(&f->state, ERGO_FIBER_ENDED, memory_order_relaxed);
+        busy_add(s, -1);
         emit(s, ERGO_EV_EXIT, f, 0u, f->result.status);
         uintptr_t prev = atomic_exchange_explicit(&f->joiner, (uintptr_t)ERGO_JOIN_ENDED, memory_order_seq_cst);
         if (prev == (uintptr_t)ERGO_JOIN_DETACHED) {
@@ -1231,6 +1342,15 @@ static ErgoFiber *find_work(ErgoWorker *w) {
             }
             return f;
         }
+        /* Nothing to run here or to steal: a quiescent run fires its idle
+           timers, whose wakes are this worker's to run. */
+        if (fire_idle(w)) {
+            if (atomic_fetch_sub_explicit(&s->searching, 1u, memory_order_seq_cst) == 1u) {
+                notify(s, &w->rng);
+            }
+            counted = false;
+            continue;
+        }
         /* Announce, then recheck: the order that keeps a wake from being
            lost (models/sched, fault LostWake). */
         atomic_store_explicit(&w->sleeping, 1u, memory_order_seq_cst);
@@ -1256,7 +1376,7 @@ static ErgoFiber *find_work(ErgoWorker *w) {
            same end needs every worker here at once, which this does not
            decide; it stays a sleep. Go's end is fatal: nothing runs after
            the report, so its return is a defect. */
-        if (s->all_asleep != NULL && s->n == 1u && w->inflight == 0u && atomic_load_explicit(&w->inbox_len, memory_order_seq_cst) == 0u && w->nheap == 0u && atomic_load_explicit(&s->live, memory_order_seq_cst) > 0) {
+        if (s->all_asleep != NULL && s->n == 1u && w->inflight == 0u && atomic_load_explicit(&w->inbox_len, memory_order_seq_cst) == 0u && w->nheap == 0u && atomic_load_explicit(&s->nidle, memory_order_seq_cst) == 0u && atomic_load_explicit(&s->live, memory_order_seq_cst) > 0) {
             s->all_asleep();
             static const char returned[] = "ergo: the all-asleep report returned\n";
             (void)ergo_os_write(2, returned, sizeof returned - 1u);
@@ -1465,7 +1585,12 @@ int ergo_sched_run(const ErgoSchedConfig *cfg, ErgoFiberFn main_fn, void *arg, E
     s->margin = cfg->stack_margin != 0u ? cfg->stack_margin : (size_t)ERGO_STACK_RED_ZONE;
     s->all_asleep = cfg->all_asleep;
     atomic_init(&s->next_id, 1u);
+    atomic_init(&s->busy, 0);
+    atomic_init(&s->nidle, 0u);
+    s->idle_head = NULL;
+    s->idle_tail = NULL;
     ergo_lock_init(&s->inj_mu);
+    ergo_lock_init(&s->idle_mu);
     int rc = ergo_stack_pool_init(&s->pool, cfg->stack_reserve != 0u ? cfg->stack_reserve : (size_t)ERGO_STACK_RESERVE, cfg->stack_commit);
     if (rc != 0) {
         ergo_os_free(s);
@@ -1511,6 +1636,7 @@ int ergo_sched_run(const ErgoSchedConfig *cfg, ErgoFiberFn main_fn, void *arg, E
     }
     ergo_detach(root);
     emit(s, ERGO_EV_SPAWN, root, 0u, 0u);
+    busy_add(s, 1);
     inject_push(s, root);
     for (uint32_t i = 1; i < s->n; i++) {
         if (ergo_thread_start(&s->workers[i].thread, worker_thread, &s->workers[i]) != 0) {
@@ -1553,8 +1679,16 @@ int ergo_sched_run(const ErgoSchedConfig *cfg, ErgoFiberFn main_fn, void *arg, E
     if (out != NULL) {
         *out = st;
     }
+    /* Idle timers that never fired: their owners free them. */
+    for (ErgoIoOp *op = s->idle_head; op != NULL;) {
+        ErgoIoOp *next = op->next;
+        op->next = NULL;
+        op->fire(op, false);
+        op = next;
+    }
     ergo_stack_pool_destroy(&s->pool);
     ergo_lock_destroy(&s->inj_mu);
+    ergo_lock_destroy(&s->idle_mu);
     ergo_os_free(s->ready);
     ergo_os_free(s->workers);
     ergo_os_free(s);

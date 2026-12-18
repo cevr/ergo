@@ -110,7 +110,7 @@ func typeImports(s store.Store, k expr.Pkg, t dense.ID[store.TKey]) []string {
 			return []string{}
 		}
 		let f = k.Foreign[i]
-		if f.Qual == "go" || f.Path == "go" || f.Path == "" || f.Path == "-" || f.Path == "prelude" {
+		if types.IsPredeclaredForeign(f) || f.Path == "go" || f.Path == "" || f.Path == "-" || f.Path == "prelude" {
 			return []string{}
 		}
 		return []string{f.Path}

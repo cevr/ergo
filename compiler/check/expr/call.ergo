@@ -442,6 +442,12 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 		case option.None:
 		}
 	}
+	if c.Trailing == dense.NoID[syntax.Node]() && !indexed {
+		let cname = cinteropCallee(k, *t, fun)
+		if cname != "" {
+			return cinteropCall(s, k, t, x, c, cname)
+		}
+	}
 	if c.Trailing == dense.NoID[syntax.Node]() && isBuiltin(k, *t, fun, "encode") {
 		if indexed || n != 2 {
 			t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "encode takes a value and a Writer: encode(v, w) (types.md, Codecs)"})
@@ -3044,6 +3050,11 @@ func fieldType(s mut store.Store, k Pkg, ty dense.ID[store.TKey], name string, a
 	}
 	let (r, targs) = recordOf(*s, k, ty)
 	if r < 0 {
+		match cinteropField(s, k, ty, name) {
+		case option.Some{Value: ft}:
+			return some(ft)
+		case option.None:
+		}
 		return importedField(s, k, ty, name, at)
 	}
 	if targs.Len() != k.Recs[r].Params.Len() {

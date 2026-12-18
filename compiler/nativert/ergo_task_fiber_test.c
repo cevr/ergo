@@ -122,6 +122,105 @@ static void transform_into(TransformOut *out, int64_t a, int64_t b) {
     ergo_rc_drop(xs.ptr, NULL);
 }
 
+/* Transform's calls on fibers (ergo_tasks_transform_spawn), started
+   outside a scheduler, so on one of its own: each call counts itself
+   running and yields twice, so the others go on, and gives its element
+   doubled. */
+static int64_t tr_running;
+static int64_t tr_most;
+
+static int64_t overlapping_call(void *clo, const void *arg, void *out) {
+    (void)clo;
+    tr_running++;
+    if (tr_running > tr_most) {
+        tr_most = tr_running;
+    }
+    ergo_yield();
+    ergo_yield();
+    tr_running--;
+    *(int64_t *)out = *(const int64_t *)arg * 2;
+    return 0;
+}
+
+/* Every call fails with a counted string: the first failure stops the
+   other call, which ends with its own failure all the same (it has no
+   point to see the stop at), and Transform drops that one by E's
+   descriptor. */
+static int64_t string_fails(void *clo, const void *arg, void *out) {
+    (void)clo;
+    uint8_t *p = (uint8_t *)ergo_rc_alloc(1u, 0u, 0u);
+    p[0] = (uint8_t)('0' + *(const int64_t *)arg);
+    ErgoStr s;
+    s.ptr = p;
+    s.len = 1;
+    *(ErgoStr *)out = s;
+    return 1;
+}
+
+typedef struct TransformStrOut {
+    int64_t st;
+    ErgoSlice s;
+    ErgoStr e;
+} TransformStrOut;
+
+static void transform_spawn_laws(void) {
+    int64_t four[4] = {1, 2, 3, 4};
+    ErgoSlice xs = ergo_slice_append((ErgoSlice){NULL, 0, 0}, &ergo_desc_int64, four, 4);
+    Clo *f = clo_new(overlapping_call, 0, NULL, NULL);
+    TransformOut out;
+    __builtin_memset(&out, 0xAA, sizeof out);
+    tr_running = 0;
+    tr_most = 0;
+    ergo_tasks_transform_spawn(&out, &ergo_desc_int64, &ergo_desc_int64, &xs, 2, f, 8u, 32u, 8u, 0u, -1, &ergo_desc_int64);
+    LAW("TransformRunsItsLimitAtOnce", tr_most == 2 && tr_running == 0);
+    LAW("TransformKeepsTheOrderOfXs", out.st == 0 && out.e == 0 && out.s.len == 4 && ((int64_t *)out.s.ptr)[0] == 2 && ((int64_t *)out.s.ptr)[3] == 8);
+    ergo_rc_drop(out.s.ptr, NULL);
+    ergo_closure_drop(f);
+
+    uint64_t live = ergo_alloc_stats().live_blocks;
+    Clo *g = clo_new(string_fails, 0, NULL, NULL);
+    TransformStrOut so;
+    __builtin_memset(&so, 0xAA, sizeof so);
+    ergo_tasks_transform_spawn(&so, &ergo_desc_int64, &ergo_desc_int64, &xs, 2, g, 8u, 32u, sizeof(ErgoStr), 0u, -1, &ergo_desc_string);
+    LAW("TransformGivesItsFirstFailure", so.st == 1 && so.e.len == 1 && so.s.ptr == NULL && so.s.len == 0);
+    ergo_desc_drop(&ergo_desc_string, &so.e);
+    ergo_closure_drop(g);
+    LAW("TransformDropsALaterFailure", ergo_alloc_stats().live_blocks == live);
+    ergo_rc_drop(xs.ptr, NULL);
+}
+
+/* A testing.VirtualClock's sleeper stopped while it waits, after the
+   clock's settle moved it once: the last waiter gone, the settle (an idle
+   timer, ergo_timer_arm_idle) is taken back with its reference to the
+   clock, so the clock's last drop frees it while the run still goes on,
+   as a counted program's leak check at Main's end needs. */
+static void *vclock;
+static ErgoFiber *vsleeper;
+
+static void vclock_sleeper(void *arg) {
+    (void)arg;
+    ergo_timeline_wait(vclock, 3600LL * 1000000000LL);
+}
+
+static void vclock_stopper(void *arg) {
+    (void)arg;
+    ergo_timeline_wait(vclock, 1000000000LL);
+    ergo_fiber_stop(vsleeper);
+}
+
+static void vclock_main(void *arg) {
+    (void)arg;
+    uint64_t live = ergo_alloc_stats().live_blocks;
+    vclock = ergo_vtimeline_new(0, 0);
+    vsleeper = ergo_spawn(vclock_sleeper, NULL);
+    ErgoFiber *s = ergo_spawn(vclock_stopper, NULL);
+    ergo_join(vsleeper);
+    ergo_join(s);
+    LAW("StoppedSleeperLeavesTheClock", ergo_timeline_sleepers(vclock) == 0);
+    ergo_handle_drop(vclock);
+    LAW("StoppedLastSleeperFreesTheClock", ergo_alloc_stats().live_blocks == live);
+}
+
 static int64_t run_log[4 * TASKS];
 static int64_t run_len;
 
@@ -652,6 +751,7 @@ int main(int argc, char **argv, char **envp) {
     transform_into(&tr, 0, 2);
     LAW("TransformValueGivesNoFailure", tr.st == 0 && tr.s.len == 2 && tr.e == 0);
     ergo_rc_drop(tr.s.ptr, NULL);
+    transform_spawn_laws();
 
     uint64_t live = ergo_alloc_stats().live_blocks;
     for (uint64_t seed = 1; seed <= 8; seed++) {
@@ -708,6 +808,7 @@ int main(int argc, char **argv, char **envp) {
         __builtin_memset(&c, 0, sizeof c);
         c.workers = 1u;
         LAW("SleepRealSchedRuns", ergo_sched_run(&c, sleep_real_main, NULL, NULL) == 0);
+        LAW("VirtualClockSchedRuns", ergo_sched_run(&c, vclock_main, NULL, NULL) == 0);
     }
     for (uint64_t seed = 1; seed <= 8; seed++) {
         ErgoSchedConfig c;

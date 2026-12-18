@@ -549,15 +549,13 @@ void ergo_task_value(void *out, void *h) {
     k->taken = 1u;
 }
 
-/* tasks.Transform: f of each element of xs in order, inline. It writes
-   at out the triple (int, []B, E): the status at byte 0 (0, or f's
-   failure tag), the slice at s_off, the first failure (fail_size bytes) at
-   e_off, after which no call starts and the values made so far are
-   dropped. The part it does not give is zero, as ergo_task_exit's: the
-   counted caller drops the whole triple, so stale words there would be
-   dropped. An element is f's to take over, so it is dup'd from xs. */
-void ergo_tasks_transform(void *out, const ErgoTypeDesc *a, const ErgoTypeDesc *b, const ErgoSlice *xsp, int64_t limit, void *f, uint64_t s_off, uint64_t e_off, uint64_t fail_size, uint64_t tags, int64_t poff) {
-    if (limit < 1) {
+/* tasks.Transform's limit below 1: the Go route's panic, a defect of
+   the caller. */
+void ergo_tasks_transform_limit(int64_t limit) {
+    if (limit >= 1) {
+        return;
+    }
+    {
         uint8_t msg[96];
         int64_t n = 0;
         const char *p1 = "panic: tasks.Transform: limit ";
@@ -584,6 +582,19 @@ void ergo_tasks_transform(void *out, const ErgoTypeDesc *a, const ErgoTypeDesc *
         }
         task_defect(msg, n);
     }
+}
+
+/* tasks.Transform: f of each element of xs in order, inline: the one
+   schedule of a limit of 1, or of one element (ergo_task_fiber.c's
+   ergo_tasks_transform_spawn runs the others on fibers). It writes
+   at out the triple (int, []B, E): the status at byte 0 (0, or f's
+   failure tag), the slice at s_off, the first failure (fail_size bytes) at
+   e_off, after which no call starts and the values made so far are
+   dropped. The part it does not give is zero, as ergo_task_exit's: the
+   counted caller drops the whole triple, so stale words there would be
+   dropped. An element is f's to take over, so it is dup'd from xs. */
+void ergo_tasks_transform(void *out, const ErgoTypeDesc *a, const ErgoTypeDesc *b, const ErgoSlice *xsp, int64_t limit, void *f, uint64_t s_off, uint64_t e_off, uint64_t fail_size, uint64_t tags, int64_t poff) {
+    ergo_tasks_transform_limit(limit);
     ErgoSlice xs = *xsp;
     uint64_t need = b->size > fail_size ? b->size : fail_size;
     uint8_t *buf = task_buf(need);
@@ -615,6 +626,45 @@ void ergo_tasks_transform(void *out, const ErgoTypeDesc *a, const ErgoTypeDesc *
     task_zero((uint8_t *)out + e_off, fail_size);
     *(int64_t *)out = 0;
 }
+
+/* One call of tasks.Transform on its own fiber (ergo_task_fiber.c's
+   ergo_tasks_transform_spawn): f of the element at x (of descriptor a,
+   dup'd, as f takes it over) under a defect boundary on the running
+   fiber's exit stack. It writes f's value or raw failure at buf and
+   answers f's tag; a defect answers 0 with *defect (an owned
+   ErgoDefectCell) set, a stop 0 with *stopped 1. */
+typedef struct TransformCallRun {
+    void *f;
+    uint8_t *arg;
+    uint8_t *buf;
+    int64_t tag;
+} TransformCallRun;
+
+static void transform_call_body(void *p) {
+    TransformCallRun *r = (TransformCallRun *)p;
+    r->tag = ergo_call_closure(r->f, r->arg, r->buf);
+}
+
+int64_t ergo_transform_call(void *f, const ErgoTypeDesc *a, const uint8_t *x, uint8_t *buf, void **defect, int64_t *stopped) {
+    uint8_t *arg = task_buf(a->size);
+    task_copy(arg, x, a->size);
+    ergo_desc_dup(a, arg);
+    TransformCallRun run = {f, arg, buf, 0};
+    ErgoDefectCell *d = exit_contain(exits_now(), transform_call_body, &run, stopped);
+    ergo_free(arg);
+    *defect = d;
+    return d != NULL || *stopped != 0 ? 0 : run.tag;
+}
+
+/* The failure E (size bytes) at dst of the closure failure raw f's boxed
+   entry wrote with tag, as ergo_tasks_transform writes it. */
+void ergo_transform_fail_as(uint8_t *dst, const uint8_t *raw, int64_t tag, uint64_t tags, int64_t poff, uint64_t size) {
+    task_fail_as(dst, raw, tag, tags, poff, size);
+}
+
+/* A zeroed buffer of up to n bytes (task_buf), freed with ergo_free. */
+uint8_t *ergo_task_zeroed(uint64_t n) { return task_buf(n); }
+
 /* scope.OnExit (touched for CALL). The exit stack holds the live frames'
    actions, innermost last; a NULL entry opens a frame's segment. An action
    is a counted closure the stack holds one reference to. Each is taken off
@@ -632,6 +682,7 @@ static ErgoExits exit_main;
    NULL in a program that spawns no task. */
 __attribute__((weak)) void ergo_task_fiber_main(void *arg);
 __attribute__((weak)) void ergo_set_fiber_main(void *arg);
+__attribute__((weak)) void ergo_transform_fiber_main(void *arg);
 #endif
 
 static ErgoExits *exits_now(void) {
@@ -643,6 +694,9 @@ static ErgoExits *exits_now(void) {
     if (f != NULL && ergo_set_fiber_main != NULL && f->fn == ergo_set_fiber_main) {
         return (ErgoExits *)f->arg;
     }
+    if (f != NULL && ergo_transform_fiber_main != NULL && f->fn == ergo_transform_fiber_main) {
+        return (ErgoExits *)f->arg;
+    }
 #endif
     return &exit_main;
 }
@@ -651,7 +705,7 @@ static ErgoExits *exits_now(void) {
    every fiber. */
 static ErgoFiber *exit_fiber_now(void) {
 #if defined(ERGO_FREESTANDING)
-    if (ergo_task_fiber_main == NULL && ergo_set_fiber_main == NULL) {
+    if (ergo_task_fiber_main == NULL && ergo_set_fiber_main == NULL && ergo_transform_fiber_main == NULL) {
         return NULL;
     }
     return ERGO_TB_FIELD(sched).fiber;

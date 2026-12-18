@@ -15,7 +15,8 @@ import strings
 // on a fiber of its own (ergo_task_spawn, ergo_set_spawn) and return to
 // the starter; every read of how a task or a Set ended (Wait, ExitOf,
 // OutcomeOf, a Set's Wait) first waits for it (ergo_task_join,
-// ergo_set_join). Transform runs inline, one legal schedule. A Set and a
+// ergo_set_join). Transform runs its calls on fibers, at most its limit
+// at once (ergo_tasks_transform_spawn, given E's descriptor last). A Set and a
 // Task are handles; their operations are runtime symbols called with
 // OExt, a status word turned into the function's failure by the small
 // functions below, as the queue's operations are (handles.ergo).
@@ -177,9 +178,10 @@ func taskFunc(pb mut Pb, pkg int, file int, decl dense.ID[syntax.Node], name str
 		let ef = if failset.Len() > 1 { try failOf(pb, rowArg(pb, failset)) } else if failset.Len() == 1 { failset[0] } else { -1 }
 		let da = descOf(&fb, pb.tab.Types[ps[0]].Elem)
 		let db = descOf(&fb, pb.tab.Types[result].Elem)
+		let de = descOf(&fb, ef)
 		let tt = mir.TupleOf(&pb.tab, []int{mir.TInt, result, if ef < 0 { mir.TUnit } else { ef }})
 		let r = newLocal(&fb, tt)
-		emit(&fb, mir.Ins{..ins(mir.OExt, r, -1, -1, -1), Xs: []int{da, db, 0, 1, 2}, S: "ergo_tasks_transform"})
+		emit(&fb, mir.Ins{..ins(mir.OExt, r, -1, -1, -1), Xs: []int{da, db, 0, 1, 2, de}, S: "ergo_tasks_transform"})
 		let st = newLocal(&fb, mir.TInt)
 		emit(&fb, ins(mir.OField, st, r, 0, -1))
 		let failed = newLabel(&fb)

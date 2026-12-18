@@ -2529,4 +2529,3 @@ case unused std/workflow/memory/memory.ergo
 case unused std/workflow/store.ergo
 case unused std/yaml/scalar.ergo
 case unused std/zlib/adler32.ergo
-site S108 extra in program modules/sqlmap/...: modules/sqlmap/sqlite/typed.ergo 7:8+19: S108 content mapper MapSQLite cannot call extern Go declaration rawFileOp at check time

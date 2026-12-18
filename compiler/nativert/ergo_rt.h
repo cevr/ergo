@@ -691,6 +691,14 @@ void *ergo_stack_start(void);
 int64_t ergo_main_on_fiber(int64_t (*body)(int64_t), int64_t argc);
 _Noreturn void ergo_stack_overflow(void);
 void ergo_tasks_transform(void *out, const ErgoTypeDesc *a, const ErgoTypeDesc *b, const ErgoSlice *xs, int64_t limit, void *f, uint64_t s_off, uint64_t e_off, uint64_t fail_size, uint64_t tags, int64_t poff);
+/* tasks.Transform as nb2 emits it (ergo_task_fiber.c): its calls on
+   fibers, at most limit at once, on a scheduler started for it outside
+   one; e is E's descriptor, which drops a failure after the first. A
+   limit of 1 or one element is ergo_tasks_transform's inline loop. */
+void ergo_tasks_transform_spawn(void *out, const ErgoTypeDesc *a, const ErgoTypeDesc *b, const ErgoSlice *xs, int64_t limit, void *f, uint64_t s_off, uint64_t e_off, uint64_t fail_size, uint64_t tags, int64_t poff, const ErgoTypeDesc *e);
+/* A Transform call's fiber entry; its argument's first word is its exit
+   stack. */
+void ergo_transform_fiber_main(void *arg);
 
 /* Descriptor-driven formatting into buf (cap bytes), returning the full
    byte length (without NUL). When d->flags carries ERGO_DESC_FLAG_REDACTED,
