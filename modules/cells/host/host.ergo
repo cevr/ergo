@@ -1129,9 +1129,6 @@ func draw[S, E, D, F](h mut Host[S, E, D, F]) {
 			h.fullDraw = true
 		}
 		let grew = roomForLists(h, height)
-		if grew {
-			h.fullDraw = true
-		}
 		if grew || aligned {
 			layout.Layout(&h.tree, h.top, width, height) catch {
 			case arena.Stale:
@@ -1670,6 +1667,12 @@ func roomForLists[S, E, D, F](h mut Host[S, E, D, F], height float32) bool {
 						if was != s {
 							layout.SetStyle(&h.tree, l.Value, s) catch {
 							case arena.Stale:
+							}
+							hostMarkLayoutPath(h, k)
+							match hostParentOf(h, k) {
+							case option.Some[ui.Id[E]] as p:
+								hostMarkLayoutFullKids(h, p.Value)
+							case option.None:
 							}
 							changed = true
 						}
