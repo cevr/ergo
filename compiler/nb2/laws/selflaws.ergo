@@ -19,7 +19,6 @@ type opSpec {
 	name    string,
 	pkgPath string,
 	fnIdx   int,
-	targs   []int,
 }
 
 type providerCtor {
@@ -52,7 +51,14 @@ type memberBinding {
 
 type opTrimmed {
 	name string,
-	impl fromcheck.OpImpl,
+	pkg  int,
+	fn   int,
+}
+
+// opFunc is ot's function lowered in pb at the member law's type
+// arguments (fromcheck.OpTargs).
+func opFunc(pb mut fromcheck.Pb, ot opTrimmed) mir.Func fails fromcheck.Refused {
+	fromcheck.Func(pb, ot.pkg, ot.fn, try fromcheck.OpTargs(pb, ot.pkg, ot.fn))
 }
 
 type roleSlot {
@@ -433,12 +439,7 @@ func typeClaimProviderOps(d load.Typed, pkgPath string, typeName string, ownerRo
 		if fi < 0 {
 			return ([]opSpec{}, "law: provider \(typeName) has no operation \(m.Name)")
 		}
-		let fn = d.K.Fns[fi]
-		if slices.Contains(fn.Rows, true) {
-			return ([]opSpec{}, "law: provider operation \(m.Name) has row parameters")
-		}
-		let targs = slices.Repeat([]int{mir.TInt}, fn.Params.Len())
-		specs = specs.Append(opSpec{name: m.Name, pkgPath: pkgPath, fnIdx: fi, targs: targs})
+		specs = specs.Append(opSpec{name: m.Name, pkgPath: pkgPath, fnIdx: fi})
 	}
 	(specs, "")
 }
@@ -469,11 +470,7 @@ func functionClaimProviderOps(loaded Loaded, byPath Map[string, int], ownerRole 
 		if j == 0 {
 			firstParams = fn.Params
 		}
-		if slices.Contains(fn.Rows, true) {
-			return ([]opSpec{}, []string{}, "law: provider operation \(m.Name) has row parameters")
-		}
-		let targs = slices.Repeat([]int{mir.TInt}, fn.Params.Len())
-		specs = specs.Append(opSpec{name: m.Name, pkgPath: fm.Path, fnIdx: fi, targs: targs})
+		specs = specs.Append(opSpec{name: m.Name, pkgPath: fm.Path, fnIdx: fi})
 	}
 	(specs, firstParams, "")
 }
@@ -935,7 +932,7 @@ func resolveMemberLawTargs(trimmed load.Program, trimByPath Map[string, int], pb
 				let mut ok = false
 				for ot in opList {
 					if ot.name == m.Name {
-						got = fromcheck.Func(pb, ot.impl.Pkg, ot.impl.Fn, ot.impl.Targs) catch {
+						got = opFunc(pb, ot) catch {
 						case fromcheck.Refused:
 							continue
 						}
@@ -1010,9 +1007,7 @@ func lowerMemberProgram(trimmed load.Program, rows []nativert.Row, mb memberBind
 		case option.None:
 			fail fromcheck.Refused{Why: "law: provider package \(sp.pkgPath) not in trimmed program"}
 		}
-		let impl = fromcheck.OpImpl{Pkg: opPkg, Fn: sp.fnIdx, Targs: sp.targs}
-		ops = ops.Put(sp.name, impl)
-		opList = opList.Append(opTrimmed{name: sp.name, impl: impl})
+		opList = opList.Append(opTrimmed{name: sp.name, pkg: opPkg, fn: sp.fnIdx})
 	}
 	if opList.Len() == 0 {
 		fail fromcheck.Refused{Why: "law: provider binds no operations"}
@@ -1031,7 +1026,7 @@ func lowerMemberProgram(trimmed load.Program, rows []nativert.Row, mb memberBind
 			if pass == 1 && !isRef {
 				continue
 			}
-			let pf = fromcheck.Func(&pbProbe, ot.impl.Pkg, ot.impl.Fn, ot.impl.Targs) catch {
+			let pf = opFunc(&pbProbe, ot) catch {
 			case fromcheck.Refused as rf:
 				if firstErr == "" {
 					firstErr = rf.Why
@@ -1055,7 +1050,10 @@ func lowerMemberProgram(trimmed load.Program, rows []nativert.Row, mb memberBind
 	let mut pb = fromcheck.NewPb(trimmed, true)
 	fromcheck.SetRows(&pb, rows)
 	let probeOp = opList[chosen]
-	let f0 = try fromcheck.Func(&pb, probeOp.impl.Pkg, probeOp.impl.Fn, probeOp.impl.Targs)
+	let f0 = try opFunc(&pb, probeOp)
+	for ot in opList {
+		ops = ops.Put(ot.name, fromcheck.OpImpl{Pkg: ot.pkg, Fn: ot.fn, Targs: try fromcheck.OpTargs(&pb, ot.pkg, ot.fn)})
+	}
 	let selfTy = f0.Locals[0]
 	let mut probedOps = Map[string, mir.Func]{}
 	probedOps = probedOps.Put(probeOp.name, f0)
