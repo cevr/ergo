@@ -5,14 +5,18 @@
 // the facts Go's check.Package hands internal/tsproj), projects it through
 // tsproj.Project and prints the JavaScript. A construct whose fact has no
 // carrier in this builder yet is refused with its name (exit 1), never
-// projected differently from stage 0. The stdio server form (tsmap with no
-// arguments, tsproj.Serve in Go) keeps the stub until its own unit.
+// projected differently from stage 0. With no arguments it serves the
+// content mapper's JSON-RPC 2.0 frames on stdio through tsproj.Serve.
 
 import compiler/check/bind
 import compiler/check/expr
+import compiler/check/load
+import compiler/check/modcheck
 import compiler/check/store
 import compiler/check/types
+import compiler/contentmap
 import compiler/driver
+import compiler/report
 import compiler/syntax
 import compiler/tsproj
 import dense
@@ -21,6 +25,8 @@ import fs
 import fstest
 import io
 import option
+import os
+import slices
 import strconv
 import strings
 
@@ -37,20 +43,24 @@ let tsmapHelp = "usage: ergo tsmap [--emit-js FILE.ergo]\n\n" +
 // RunTsmap is `ergo tsmap`: --emit-js FILE prints FILE's projection as
 // JavaScript (exit 0), or its first diagnostic or refusal (exit 1); any
 // other arguments are an invalid invocation (exit 2). With no arguments
-// (the content mapper's stdio server) it keeps stage 0's refusal.
-func RunTsmap(args []string, workDir string, environ []string, tooling Tooling) int needs fs.Files | io.Stdout | io.Stderr {
+// it serves Content-Length JSON-RPC 2.0 frames on standard input and
+// output through tsproj.Serve, exiting 0 at end of input.
+func RunTsmap(args []string, workDir string, environ []string, tooling Tooling) int needs fs.Files | io.Stdout | io.Stderr | io.Stdin {
 	if args.Len() == 1 && (args[0] == "--help" || args[0] == "-h" || args[0] == "--help-all") {
 		io.Stdout.Print(tsmapHelp)
 		return 0
 	}
 	if args.Len() == 0 {
-		match LookupCommand([]string{"tsmap"}) {
-		case option.Some[CommandDesc] as found:
-			return runStubHook(found.Value, args, workDir)
-		case option.None:
-			io.Stderr.Eprintln(tsmapUsage)
-			return 2
+		let code = with context { os.Process: tsmapWorkdir{dir: workDir} } {
+			tsproj.Serve(func(fileName string, content string) tsproj.TransformSource fails tsproj.TransformFailure needs fs.Files {
+				tsmapServeSource(fileName, content, workDir, environ, tooling.Self.Exe)
+			})
+		} catch {
+		case tsproj.ServeFailure as f:
+			io.Stderr.Eprintln(f.Message)
+			return 1
 		}
+		return code
 	}
 	if args.Len() != 2 || args[0] != "--emit-js" {
 		io.Stderr.Eprintln(tsmapUsage)
@@ -143,6 +153,128 @@ func tsmapOutput(file string, workDir string, environ []string, exe string) (tsp
 	}
 	(out, "")
 }
+
+// tsmapServeSource is the loader Serve's transform calls: it checks the
+// folder of file with content as the editor's read-only overlay and gives
+// Transform the root package's checked facts or the check's diagnostics.
+func tsmapServeSource(file string, content string, workDir string, environ []string, exe string) tsproj.TransformSource fails tsproj.TransformFailure needs fs.Files {
+	let abs = filepath.Clean(if filepath.IsAbs(file) { file } else { workDir + "/" + file })
+	let opts = CheckOptions{Paths: []string{}, Strict: false, Json: false, Fresh: false, Jobs: 0, JobsSet: false, Seed: 0, StdDir: "", SelfExe: exe, EvalSteps: 0, EvalBytes: 0, Help: false, HelpAll: false}
+	let (findings, prog, store) = with context { modcheck.Expander: contentmap.Expanding } {
+		tsmapServeChecked(abs, content, workDir, environ, opts)
+	} catch {
+	case driver.DiscoverError as de:
+		return tsproj.TransformFailure{Message: de.Path + ": " + de.Reason}
+	case driver.ParseError as pe:
+		return tsproj.TransformFailure{Message: driver.FormatParseError(pe)}
+	case driver.CycleError as ce:
+		return tsproj.TransformFailure{Message: driver.FormatCycle(ce)}
+	case fs.NotFound as nf:
+		return tsproj.TransformFailure{Message: nf.Path + ": not found"}
+	case fs.Denied as dn:
+		return tsproj.TransformFailure{Message: dn.Path + ": permission denied"}
+	case fs.Failed as ff:
+		return tsproj.TransformFailure{Message: ff.Path + ": " + ff.Reason}
+	}
+	if findings.Len() > 0 {
+		let mut ds = []report.Diagnostic{}
+		let lines = syntax.LinesOf(content)
+		for f in findings {
+			let local = strings.HasSuffix(abs, "/"+f.File)
+			let mut off = 0
+			if local && f.Line >= 1 && f.Line <= syntax.NumLines(lines) && f.Column >= 1 {
+				off = syntax.LineStart(lines, f.Line-1) + f.Column - 1
+			}
+			ds = ds.Append(report.Diagnostic{Code: f.Code, File: f.File, Message: f.Message, Span: report.Span{Offset: off, Length: f.Length, Line: f.Line, Column: f.Column}})
+		}
+		return tsproj.TransformSource{Files: []string{}, Package: tsproj.Package{Types: []tsproj.Type{}, Path: ""}, Diagnostics: ds}
+	}
+	if driver.PackageCount(store) == 0 {
+		return tsproj.TransformFailure{Message: file + " is not a package source file"}
+	}
+	let dep = match inspectDepByPath(prog, driver.PackagePath(store, uint32(0))) {
+	case option.Some[expr.Dep] as d:
+		d.Value
+	case option.None:
+		return tsproj.TransformFailure{Message: file + " is not a package source file"}
+	}
+	let mut at = -1
+	for i in 0..dep.K.Files.Len() {
+		if at < 0 && strings.HasSuffix(abs, "/"+dep.K.Files[i].Name) {
+			at = i
+		}
+	}
+	if at < 0 {
+		return tsproj.TransformFailure{Message: file + " is not a package source file"}
+	}
+	let pkg = tsmapPackage(dep, at) catch {
+	case tsmapRefusal as ref:
+		return tsproj.TransformFailure{Message: file + ": ergo tsmap: " + ref.Message + " has no self-hosted projection yet"}
+	}
+	let mut rels = []string{}
+	for p in driver.PackageFiles(store, uint32(0)) {
+		rels = rels.Append(tsmapRelPath(store.Root, p))
+	}
+	tsproj.TransformSource{Files: rels, Package: pkg, Diagnostics: []report.Diagnostic{}}
+}
+
+// tsmapServeChecked is the check of the folder of abs with content in
+// place of abs, as modcheck.Diagnose reads the package: its findings (the
+// parse findings first, as CheckLoaded reports them), the loaded program
+// and the discovered store.
+func tsmapServeChecked(abs string, content string, workDir string, environ []string, opts CheckOptions) ([]modcheck.Finding, load.Program, driver.PkgStore) fails driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files | modcheck.Expander {
+	let store = try driver.Discover(workDir, []string{filepath.Dir(abs)})
+	let stdDir = stdDirOf(opts, environ, store.Root, workDir)
+	let mut pkgs = []modcheck.Pkg{}
+	for u in 0..int(store.PkgCount) {
+		let uid = uint32(u)
+		let mut files = []modcheck.Source{}
+		for fp in driver.PackageFiles(store, uid) {
+			let src = if filepath.Clean(fp) == abs {
+				content
+			} else {
+				try fs.Files.ReadFile(fp)
+			}
+			files = files.Append(modcheck.Source{Path: fp, Text: src, Parsed: syntax.Parse(src)})
+		}
+		pkgs = pkgs.Append(modcheck.Pkg{Path: driver.PackagePath(store, uid), Dir: driver.PackageDir(store, uid), Files: files})
+	}
+	let failed = modcheck.ParseFindings(pkgs, workDir)
+	if failed.Len() > 0 {
+		return (failed, load.EmptyProgram(), store)
+	}
+	let d = modcheck.Diagnose(pkgs, slices.Repeat([]bool{true}, pkgs.Len()), workDir, stdDir, 1, false)
+	let mut findings = []modcheck.Finding{}
+	for found in d.Findings {
+		findings = findings.Concat(found)
+	}
+	(findings, d.Prog, store)
+}
+
+// tsmapRelPath is path relative to root when it lies below it, else path:
+// the slash-separated name TransformSource.Files holds.
+func tsmapRelPath(root string, path string) string {
+	let rel = filepath.Rel(root, path) catch {
+	case filepath.NotRelative:
+		return path
+	}
+	if rel == ".." || strings.HasPrefix(rel, "../") {
+		return path
+	}
+	rel
+}
+
+// tsmapWorkdir is Serve's Process: the CLI's workDir as the working
+// directory, with no arguments or environment of its own.
+type tsmapWorkdir { dir string } implements os.Process
+
+func Args(_ tsmapWorkdir) []string { []string{} }
+
+func Getenv(_ tsmapWorkdir, _ string) option.Option[string] { option.None }
+
+func Environ(_ tsmapWorkdir) Map[string, string] { Map[string, string]{} }
+
+func Getwd(w tsmapWorkdir) string fails os.NoWorkdir { w.dir }
 
 // tsmapRefusal names a construct of the checked package whose fact this
 // builder does not carry yet (each is a Left row of the unit).

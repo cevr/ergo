@@ -9,7 +9,7 @@
 # tier) to OUT/res/NAME, "NAME TIER KIND DETAIL" (tier go, interp, native or
 # rcnative; kind oracle, agree, refused, disagree, leak or crash; detail the
 # observation, the leak line or "exit N", newlines written as \n), and
-# "nb2 judge" (scripts/agreejudge in Ergo) judges them against compiler/nb2/testdata/oracle-wrong.txt
+# "nb2 judge" judges them against compiler/nb2/testdata/oracle-wrong.txt
 # and known-found.txt. A row of those lists is "NAME TIERS KIND TEXT -- REASON"
 # and excuses only a failure of KIND on one of the comma-separated TIERS whose
 # detail contains TEXT; any other failure of a listed program counts, and a
@@ -182,7 +182,7 @@ observation() {
 # Two lists name programs whose failure a row excuses, one line each, "NAME
 # TIERS KIND TEXT -- REASON": compiler/nb2/testdata/oracle-wrong.txt (the Go
 # route is wrong, not Go) and known-found.txt (a finding its owner lane is
-# fixing). scripts/agreejudge reads them: a row excuses only a failure of
+# fixing). The judge reads them: a row excuses only a failure of
 # KIND on one of the comma-separated TIERS whose detail contains TEXT; any
 # other failure counts, and a row naming a tier that does not fail is stale,
 # so the fixing head deletes its row. A listed oracle-wrong program with a

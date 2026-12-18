@@ -1,5 +1,4 @@
 import core
-import go syscall
 import os
 import strings
 import sync
@@ -678,14 +677,10 @@ law PTYViaAgreesWithGo(rows uint8, cols uint8, ops []uint8) {
 }
 
 // The native bodies of Pipe and of ExecOpenPipe and ExecReattachPipe are
-// ptynativePipeBody over the raw pipe calls: pipe2 with close-on-exec,
+// ptynativePipeBody over the raw pipe calls: open with close-on-exec,
 // reattach and dup with close-on-exec, read, write and close. The raw calls
-// go through Go's syscall binding, which the native route serves from c
-// rows in ergo_exec.c (ergo_exec_pipe_sys_open, ergo_exec_pipe_sys_read,
-// ergo_exec_pipe_sys_write) and the Go route from Go's syscall package.
-// The NUL-led path selects open, reattach, dup or close under one c row:
-// mode 1 pipe open, 2 reattach, 3 dup, 4 close; perm carries the
-// descriptor for modes 2 to 4. A mode never reaches the kernel as a path.
+// are the host pipe externs hostOpenPipe, hostReattachPipe, hostPipeRead,
+// hostPipeWrite and hostCloseFD declared in sessionsnative.ergo.
 
 // The native rows for the trial's host pipe bridge still bind Go's
 // ExecOpenPipe, ExecReattachPipe and Pipe symbols: the Go-route twins of
@@ -713,9 +708,20 @@ extern go github.com/cevr/ergo/runtime/v1/exec.ExecReattachPipe func ptynativeGo
 // closed.
 type ptynativePipeState { fd int, closed bool }
 
+// ptynativePipeOps are the raw pipe primitives a ptynativePipeBody runs
+// over, each answering an errno as its integer (0 for none).
+type ptynativePipeOps {
+	open     func() (int, int, int) needs Ambient,
+	reattach func(int) (int, int) needs Ambient,
+	dup      func(int) (int, int) needs Ambient,
+	read     func(int, int) (string, int) needs Ambient,
+	write    func(int, string) (int, int) needs Ambient,
+	close    func(int) int needs Ambient,
+}
+
 // ptynativePipeBody is one owned pipe descriptor behind one sync.Ref as
 // handles of one Pipe share its state.
-type ptynativePipeBody { state sync.Ref[ptynativePipeState] }
+type ptynativePipeBody { state sync.Ref[ptynativePipeState], ops ptynativePipeOps }
 
 // ptynativeReadText is the bytes in buf[:n] as a string, clamped to buf.
 func ptynativeReadText(buf []uint8, n int) string {
@@ -729,76 +735,37 @@ func ptynativeReadText(buf []uint8, n int) string {
 	buf[0:end].Text()
 }
 
-func ptynativePipeOpen(mode int, fd int) int needs Ambient | go.Foreign {
-	let r = syscall.Open("\x00ergo-exec-pipe", mode, uint32(fd)) catch {
-	case go.Error:
-		return -5
-	}
-	if r < 0 {
-		return r
-	}
-	r
+func ptynativeRawOpen() (int, int, int) needs Ambient {
+	hostOpenPipe()
 }
 
-func ptynativeRawOpen() (int, int, int) needs Ambient | go.Foreign {
-	let r = ptynativePipeOpen(1, 0)
-	if r < 0 {
-		return (-1, -1, -r)
-	}
-	(r / 4294967296, r % 4294967296, 0)
-}
-
-func ptynativeRawReattach(fd int, mode int) (int, int) needs Ambient | go.Foreign {
+func ptynativeRawReattach(fd int) (int, int) needs Ambient {
 	if fd < 0 {
 		return (-1, 9)
 	}
-	let r = ptynativePipeOpen(mode, fd)
-	if r < 0 {
-		return (-1, -r)
-	}
-	(r, 0)
+	hostReattachPipe(fd)
 }
 
-func ptynativeRawClose(fd int) int needs Ambient | go.Foreign {
+func ptynativeRawClose(fd int) int needs Ambient {
 	if fd < 0 {
 		return 9
 	}
-	let r = ptynativePipeOpen(4, fd)
-	if r < 0 {
-		return -r
-	}
-	0
+	hostCloseFD(fd)
 }
 
-func ptynativeRawRead(fd int, max int) (string, int) needs Ambient | go.Foreign {
+func ptynativeRawRead(fd int, max int) (string, int) needs Ambient {
 	if fd < 0 {
 		return ("", 9)
 	}
 	let size = if max < 0 { 0 } else { max }
-	let buf = MakeSlice[byte](size)
-	let n = syscall.Read(fd, buf) catch {
-	case go.Error:
-		return ("", 5)
-	}
-	if n < 0 {
-		return ("", -n)
-	}
-	(ptynativeReadText(buf, n), 0)
+	hostPipeRead(fd, size)
 }
 
-func ptynativeRawWrite(fd int, data string) (int, int) needs Ambient | go.Foreign {
+func ptynativeRawWrite(fd int, data string) (int, int) needs Ambient {
 	if fd < 0 {
 		return (0, 9)
 	}
-	let buf = data.Bytes()
-	let n = syscall.Write(fd, buf) catch {
-	case go.Error:
-		return (0, 5)
-	}
-	if n < 0 {
-		return (0, -n)
-	}
-	(n, 0)
+	hostPipeWrite(fd, data)
 }
 
 // Fd returns the underlying descriptor number, or -1 if closed.
@@ -810,14 +777,37 @@ func Fd(p ptynativePipeBody) int {
 	s.fd
 }
 
+func ptynativeHostPipeOps() ptynativePipeOps needs Ambient {
+	ptynativePipeOps{
+		open: func() (int, int, int) needs Ambient {
+			ptynativeRawOpen()
+		},
+		reattach: func(fd int) (int, int) needs Ambient {
+			ptynativeRawReattach(fd)
+		},
+		dup: func(fd int) (int, int) needs Ambient {
+			hostReattachPipe(fd)
+		},
+		read: func(fd int, max int) (string, int) needs Ambient {
+			ptynativeRawRead(fd, max)
+		},
+		write: func(fd int, data string) (int, int) needs Ambient {
+			ptynativeRawWrite(fd, data)
+		},
+		close: func(fd int) int needs Ambient {
+			ptynativeRawClose(fd)
+		},
+	}
+}
+
 // DupFD duplicates the descriptor with close-on-exec set and returns the
 // raw descriptor number.
-func DupFD(p ptynativePipeBody) int fails Failed | Unsupported needs Ambient | go.Foreign {
+func DupFD(p ptynativePipeBody) int fails Failed | Unsupported needs Ambient {
 	let s = p.state.Get()
 	if s.closed {
 		fail Failed{Name: "pipe", Reason: "pipe is closed"}
 	}
-	let (nfd, e) = ptynativeRawReattach(s.fd, 3)
+	let (nfd, e) = p.ops.dup(s.fd)
 	if e != 0 {
 		fail Failed{Name: "pipe", Reason: os.ErrnoText(e)}
 	}
@@ -825,12 +815,12 @@ func DupFD(p ptynativePipeBody) int fails Failed | Unsupported needs Ambient | g
 }
 
 // Read reads available bytes from the descriptor, returning "" on EOF.
-func Read(p ptynativePipeBody) string fails Failed | Unsupported needs Ambient | go.Foreign {
+func Read(p ptynativePipeBody) string fails Failed | Unsupported needs Ambient {
 	let s = p.state.Get()
 	if s.closed {
 		fail Failed{Name: "pipe", Reason: "pipe is closed"}
 	}
-	let (text, e) = ptynativeRawRead(s.fd, 32768)
+	let (text, e) = p.ops.read(s.fd, 32768)
 	if e != 0 {
 		fail Failed{Name: "pipe", Reason: os.ErrnoText(e)}
 	}
@@ -838,14 +828,14 @@ func Read(p ptynativePipeBody) string fails Failed | Unsupported needs Ambient |
 }
 
 // Write writes data completely to the descriptor.
-func Write(p ptynativePipeBody, data string) fails Failed | Unsupported needs Ambient | go.Foreign {
+func Write(p ptynativePipeBody, data string) fails Failed | Unsupported needs Ambient {
 	let s = p.state.Get()
 	if s.closed {
 		fail Failed{Name: "pipe", Reason: "pipe is closed"}
 	}
 	let mut remaining = data
 	for {
-		let (n, e) = ptynativeRawWrite(s.fd, remaining)
+		let (n, e) = p.ops.write(s.fd, remaining)
 		if e != 0 {
 			fail Failed{Name: "pipe", Reason: os.ErrnoText(e)}
 		}
@@ -860,33 +850,33 @@ func Write(p ptynativePipeBody, data string) fails Failed | Unsupported needs Am
 }
 
 // Close releases p. A second Close does nothing.
-func Close(p ptynativePipeBody) needs Ambient | go.Foreign {
+func Close(p ptynativePipeBody) needs Ambient {
 	let s = p.state.Get()
 	if s.closed {
 		return
 	}
 	p.state.Set(ptynativePipeState{fd: s.fd, closed: true})
-	let _ = ptynativeRawClose(s.fd)
+	let _ = p.ops.close(s.fd)
 }
 
 // ptynativeReattachPipe is ExecReattachPipe's native body: duplicates fd
 // with close-on-exec set after checking it is an open stream, and wraps
 // the copy in a Pipe.
-func ptynativeReattachPipe(fd int) ptynativePipeBody fails Failed | Unsupported needs Ambient | go.Foreign {
+func ptynativeReattachPipe(fd int) ptynativePipeBody fails Failed | Unsupported needs Ambient {
 	if fd < 0 {
 		fail Failed{Name: "pipe", Reason: "invalid file descriptor"}
 	}
-	let (nfd, e) = ptynativeRawReattach(fd, 2)
+	let (nfd, e) = ptynativeRawReattach(fd)
 	if e != 0 {
 		fail Failed{Name: "pipe", Reason: os.ErrnoText(e)}
 	}
-	ptynativePipeBody{state: sync.NewRef[ptynativePipeState](ptynativePipeState{fd: nfd, closed: false})}
+	ptynativePipeBody{state: sync.NewRef[ptynativePipeState](ptynativePipeState{fd: nfd, closed: false}), ops: ptynativeHostPipeOps()}
 }
 
 // ptynativeOpenPipe is ExecOpenPipe's native body: a pipe pair from pipe2
 // with close-on-exec, each end adopted as a ptynativePipeBody and the
 // original descriptors closed.
-func ptynativeOpenPipe() (ptynativePipeBody, ptynativePipeBody) fails Failed | Unsupported needs Ambient | go.Foreign {
+func ptynativeOpenPipe() (ptynativePipeBody, ptynativePipeBody) fails Failed | Unsupported needs Ambient {
 	let (rfd, wfd, e) = ptynativeRawOpen()
 	if e != 0 {
 		fail Failed{Name: "pipe", Reason: os.ErrnoText(e)}
@@ -922,7 +912,7 @@ func ptynativeOpenPipe() (ptynativePipeBody, ptynativePipeBody) fails Failed | U
 // Go-opened pipe carry the same bytes, both answer "" after the writer
 // closes, and both refuse to adopt a closed descriptor. The body's ops are
 // built from Go's host calls because a law holds no Ambient and cannot ask
-// syscall for a raw pipe.
+// the host for a raw pipe.
 law PipeCarriesBytesAsGo(text string) {
 	let data = if text == "" { "x" } else { text }
 	let (gr, gw) = ptynativeGoOpenPipe() catch {

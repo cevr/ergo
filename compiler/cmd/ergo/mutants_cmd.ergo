@@ -302,6 +302,7 @@ let mutantKillerExamplesProgram = uint8(3)
 let mutantKillerExamplesCase = uint8(4)
 let mutantKillerOther = uint8(5)
 let mutantKillerRejectFixture = uint8(6)
+let mutantKillerRefuteFixture = uint8(7)
 
 type mutantKillerParse {
 	Raw     string,
@@ -354,6 +355,9 @@ func mutantKillerPackageIsErgo(workDir string, pkg string) bool needs fs.Files {
 // module keeps its test or law form; the runner refuses it as outside.
 // fixture:PATH names a reject fixture (PATH under conformance/check/reject/,
 // Program holds it) and is admitted for a row of any module.
+// refute:PATH:LAW names a refute fixture (PATH a folder under
+// conformance/laws/refute/, Program holds it; LAW the law that must refute
+// its provider, Name holds it), admitted the same way.
 func mutantParseKiller(workDir string, moduleDirRel string, killer string) mutantKillerParse needs fs.Files {
 	let other = mutantKillerParse{Raw: killer, Form: mutantKillerOther, Pkg: "", Name: "", Program: "", Case: ""}
 	if strings.HasPrefix(killer, "fixture:") {
@@ -362,6 +366,19 @@ func mutantParseKiller(workDir string, moduleDirRel string, killer string) mutan
 			return other
 		}
 		return mutantKillerParse{Raw: killer, Form: mutantKillerRejectFixture, Pkg: "", Name: "", Program: path, Case: ""}
+	}
+	if strings.HasPrefix(killer, "refute:") {
+		let rest = killer[7:killer.Len()]
+		let colon = strings.LastIndex(rest, ":")
+		if colon <= 0 {
+			return other
+		}
+		let path = rest[0:colon]
+		let lawName = rest[colon+1 : rest.Len()]
+		if !mutantRefuteFixturePathOK(path) || !mutantRefuteLawOK(lawName) {
+			return other
+		}
+		return mutantKillerParse{Raw: killer, Form: mutantKillerRefuteFixture, Pkg: "", Name: lawName, Program: path, Case: ""}
 	}
 	if strings.HasPrefix(killer, "examples/") {
 		let rest = killer[9:killer.Len()]
@@ -621,6 +638,142 @@ law MutantsJudgeARowByARejectFixture(pick uint8) {
 		return strings.HasPrefix(ev.InvalidReason, "reject fixture conformance/check/reject/std/seal.ergo does not hold unmutated: ") && ev.Attempts.Len() == 0 && restored == origSrc && ranNothing
 	}
 	ev.InvalidReason == "" && ev.SkippedReason == "" && ev.Attempts.Len() == 1 && ev.Attempts[0].Failed == (p == 0) && !ev.Attempts[0].TimedOut && restored == origSrc && ranNothing
+}
+
+// mutantRefuteFixturePathOK reports whether path, a refute killer's path,
+// is a clean, slash-separated folder under conformance/laws/refute/.
+func mutantRefuteFixturePathOK(path string) bool {
+	strings.HasPrefix(path, "conformance/laws/refute/") && filepath.Clean(path) == path && strings.IndexByte(path, '\\') < 0
+}
+
+// mutantRefuteLawOK reports whether lawName, a refute killer's law, is a
+// law's name as ergo test prints it (pkg.Type.Law): no space, colon or
+// slash.
+func mutantRefuteLawOK(lawName string) bool {
+	lawName != "" && !strings.HasPrefix(lawName, "-") && strings.IndexByte(lawName, ' ') < 0 && strings.IndexByte(lawName, ':') < 0 && strings.IndexByte(lawName, '/') < 0
+}
+
+// mutantRefuteVerdict judges a mutant by a refute fixture from ergo test's
+// two runs of the fixture program, unmutated (baseStatus, baseOut) and
+// mutated (status, out), by the lines of the law lawName (the runs are not
+// filtered: -k and --law select no member law of an imported operation
+// type): invalid when the law does not refute the fixture's provider
+// unmutated (its run ends 1 with a FAIL line of the law); survived when it
+// still refutes it mutated; killed when the mutated run ends 0 or 1 and
+// says ok for the law on every provider (another law may still fail);
+// unjudged otherwise, with otherWhy for a status but 0 and 1.
+func mutantRefuteVerdict(fixture string, lawName string, baseStatus int, baseOut string, status int, out string, otherWhy string) mutantFixtureVerdict {
+	let failLine = "FAIL law " + lawName + " for "
+	if baseStatus != 1 || !strings.Contains(baseOut, failLine) {
+		return mutantFixtureVerdict{Kind: mutantFixtureInvalid, Why: "refute fixture " + fixture + ": law " + lawName + " does not refute it unmutated (status " + strconv.Itoa(baseStatus) + "): " + mutantRefuteLastLine(baseOut)}
+	}
+	let stillRefutes = status == 1 && strings.Contains(out, failLine)
+	if stillRefutes {
+		return mutantFixtureVerdict{Kind: mutantFixtureSurvived, Why: ""}
+	}
+	if status == 0 || status == 1 {
+		if strings.Contains(out, "ok law "+lawName+" for ") {
+			return mutantFixtureVerdict{Kind: mutantFixtureKilled, Why: "law " + lawName + " no longer refutes " + fixture}
+		}
+		return mutantFixtureVerdict{Kind: mutantFixtureUnjudged, Why: "refute fixture " + fixture + " ended " + strconv.Itoa(status) + " with no line of law " + lawName + ": " + mutantRefuteLastLine(out)}
+	}
+	mutantFixtureVerdict{Kind: mutantFixtureUnjudged, Why: "refute fixture " + fixture + ": " + otherWhy}
+}
+
+// mutantRefuteLastLine is the last non-empty line of out, the line a run
+// that ends without a verdict says why in.
+func mutantRefuteLastLine(out string) string {
+	let lines = strings.Split(strings.TrimSpace(out), "\n")
+	lines[lines.Len()-1]
+}
+
+// MutantRefuteVerdictKillsWhenTheLawStopsRefuting: over drawn pairs of
+// runs, a refute fixture kills a mutant exactly when its law refutes the
+// fixture unmutated and passes it mutated, whether or not another law
+// still fails; a mutated run the law still refutes survives, one that
+// refuses or never runs the law judges nothing, and an unmutated run the
+// law does not refute makes the row invalid.
+law MutantRefuteVerdictKillsWhenTheLawStopsRefuting(baseRefutes bool, pick uint8) {
+	let lawName = "cmp.Order.Transitive"
+	let refuted = "FAIL law cmp.Order.Transitive for Cycle (case 3 of 100): law refuted\n"
+	let other = "FAIL law cmp.Order.Reflexive for Twisted (case 1 of 100): law refuted\n"
+	let (baseStatus, baseOut) = if baseRefutes { (1, refuted) } else { (0, "ok law cmp.Order.Transitive for Cycle (100 cases)\n") }
+	let passed = "ok law cmp.Order.Transitive for Cycle (100 cases)\n"
+	let k = pick % uint8(5)
+	let (status, out) = if k == uint8(0) {
+		(1, other + refuted)
+	} else if k == uint8(1) {
+		(0, passed)
+	} else if k == uint8(2) {
+		(2, "")
+	} else if k == uint8(3) {
+		(1, other + passed)
+	} else {
+		(1, other)
+	}
+	let v = mutantRefuteVerdict("conformance/laws/refute/std/cmp-order", lawName, baseStatus, baseOut, status, out, "refused")
+	if !baseRefutes {
+		return v.Kind == mutantFixtureInvalid
+	}
+	let want = if k == uint8(0) { mutantFixtureSurvived } else if k == uint8(1) || k == uint8(3) { mutantFixtureKilled } else { mutantFixtureUnjudged }
+	v.Kind == want
+}
+
+// mutantJudgeRefuteFixture judges a mutant of the module staged at
+// scratchModuleDir by the refute fixture at the repository path fixture (a
+// folder with an ergo.mod, found in the nearest folder above pkgDir that
+// holds it) and its law: the fixture is copied beside the scratch module
+// (removed after the runs) and run as ergo test --fresh, std read from the scratch module when it is std,
+// once with origSrc in scratchFile and once with mutatedSrc, which stays
+// there; mutantRefuteVerdict judges the two runs.
+func mutantJudgeRefuteFixture(pkgDir string, fixture string, lawName string, scratchModuleDir string, scratchFile string, origSrc string, mutatedSrc string, exe string, bound MutantBound) mutantFixtureVerdict needs exec.Runner | fs.Files | fs.Writes {
+	let root = mutantRejectFixtureRoot(pkgDir, fixture+"/ergo.mod")
+	if root == "" {
+		return mutantFixtureVerdict{Kind: mutantFixtureInvalid, Why: "refute fixture not found: " + fixture + " (a folder with an ergo.mod)"}
+	}
+	let programDir = filepath.Join([]string{filepath.Dir(scratchModuleDir), "refute-" + strings.ReplaceAll(fixture, "/", "-")})
+	stageMutantModuleScratch(programDir, filepath.Join([]string{root, fixture})) catch {
+	case mutantsFail as mf:
+		return mutantFixtureVerdict{Kind: mutantFixtureUnjudged, Why: mf.Message}
+	}
+	let program = if exe == "" { "ergo" } else { exe }
+	let stdArgs = if stdroot.IsStd(scratchModuleDir) { []string{"--std", scratchModuleDir} } else { []string{} }
+	let cmd = bound.Wrap(exec.New(program, []string{"test", "--fresh"}.Concat(stdArgs).Concat([]string{"."})).WithDir(programDir))
+	fs.Writes.WriteFile(scratchFile, origSrc) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		cleanupMutantScratch(programDir)
+		return mutantFixtureVerdict{Kind: mutantFixtureUnjudged, Why: scratchFile + ": cannot write the unmutated source"}
+	}
+	let (baseStatus, baseOut, baseWhy) = mutantRefuteRun(cmd, bound)
+	fs.Writes.WriteFile(scratchFile, mutatedSrc) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		cleanupMutantScratch(programDir)
+		return mutantFixtureVerdict{Kind: mutantFixtureUnjudged, Why: scratchFile + ": cannot write mutant source"}
+	}
+	if baseStatus < 0 {
+		cleanupMutantScratch(programDir)
+		return mutantFixtureVerdict{Kind: mutantFixtureUnjudged, Why: baseWhy}
+	}
+	let (status, out, why) = mutantRefuteRun(cmd, bound)
+	cleanupMutantScratch(programDir)
+	if status < 0 {
+		return mutantFixtureVerdict{Kind: mutantFixtureUnjudged, Why: why}
+	}
+	mutantRefuteVerdict(fixture, lawName, baseStatus, baseOut, status, out, why)
+}
+
+// mutantRefuteRun runs cmd: its status, its stdout and stderr together, and
+// the bound's why for a status but 0 and 1; status -1 when it cannot start.
+func mutantRefuteRun(cmd exec.Command, bound MutantBound) (int, string, string) needs exec.Runner {
+	let res = exec.Runner.Run(cmd) catch {
+	case exec.NotFound:
+		return (-1, "", "ergo runner not found")
+	case exec.Denied as dn:
+		return (-1, "", dn.Name + ": execution denied")
+	case exec.Failed as ff:
+		return (-1, "", ff.Name + ": " + ff.Reason)
+	}
+	(res.Status, res.Stdout + res.Stderr, bound.mutantUnjudgedWhy(res.Status, res.Stderr))
 }
 
 // mutantExamplesProgramDir is examples/PROGRAM's folder in the scratch
@@ -2071,8 +2224,12 @@ func evaluateOneMutation(
 				Attempts:      attempts,
 			}
 		}
-		if killerSpec.Form == mutantKillerRejectFixture {
-			let v = mutantJudgeRejectFixture(lp.PkgDir, killerSpec.Program, scratchModuleDir, scratchFile, origSrc, mutatedSrc, environ)
+		if killerSpec.Form == mutantKillerRejectFixture || killerSpec.Form == mutantKillerRefuteFixture {
+			let v = if killerSpec.Form == mutantKillerRejectFixture {
+				mutantJudgeRejectFixture(lp.PkgDir, killerSpec.Program, scratchModuleDir, scratchFile, origSrc, mutatedSrc, environ)
+			} else {
+				mutantJudgeRefuteFixture(lp.PkgDir, killerSpec.Program, killerSpec.Name, scratchModuleDir, scratchFile, origSrc, mutatedSrc, exe, bound)
+			}
 			if v.Kind == mutantFixtureInvalid {
 				restoreMutantScratchFile(scratchFile, origSrc)
 				return invalidMutantEval(item, origin, relFile, decl, gap, v.Why)

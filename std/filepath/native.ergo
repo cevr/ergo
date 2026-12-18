@@ -1,11 +1,10 @@
-// The native bodies of filepath's Go-bound functions
-// (docs/specs/native-backend/std-externs.md): Go's path/filepath on
-// Linux and darwin, over byte reads, with '/' the only separator and no
-// volume names. The Go route keeps Go's filepath; the native route links
-// these through std's native.externs, and AgreesWithGo holds each body
-// equal to its Go binding on the Go route.
+// The Ergo bodies of filepath's lexical functions, written on bytes with
+// '/' the only separator and no volume names, as Go's path/filepath on
+// Linux and darwin (docs/spec/native-backend/std-externs.md). They bind
+// runtime/v1 for Ext, Join and Rel; the laws hold each body to an
+// independent lexical or glob reference and those three to their runtime
+// bodies.
 
-import go path/filepath
 import strings
 import utf8
 
@@ -284,6 +283,9 @@ func matchChunk(chunk0 string, s0 string) (string, bool, bool) {
 				}
 				chunk = c1
 				let mut hi = lo
+				if chunk.Len() == 0 {
+					return ("", false, false)
+				}
 				if chunk[0] == '-' {
 					let (h2, c2, bad2) = getEsc(chunk[1:chunk.Len()])
 					if bad2 {
@@ -341,6 +343,331 @@ func getEsc(chunk0 string) (rune, string, bool) {
 	(d.Rune, rest, (d.Rune == rune(65533) && d.Size == 1) || rest.Len() == 0)
 }
 
+// nativeRefClean is an independent segment-stack lexical cleaner: split
+// on '/', keep a stack of names, drop ".", let ".." pop a name or stay at
+// the root, as Go's filepath.Clean.
+func nativeRefClean(path string) string {
+	let rooted = path.Len() > 0 && path[0] == '/'
+	let mut stack = []string{}
+	let mut i = 0
+	for i < path.Len() {
+		if path[i] == '/' {
+			i = i + 1
+		} else {
+			let start = i
+			for i < path.Len() && path[i] != '/' {
+				i = i + 1
+			}
+			let seg = path[start:i]
+			if seg == ".." {
+				if stack.Len() > 0 && stack[stack.Len()-1] != ".." {
+					stack = stack[0 : stack.Len()-1]
+				} else if !rooted {
+					stack = stack.Append(seg)
+				}
+			} else if seg != "." {
+				stack = stack.Append(seg)
+			}
+		}
+	}
+	if stack.Len() == 0 {
+		if rooted {
+			return "/"
+		}
+		return "."
+	}
+	let mut out = ""
+	if rooted {
+		out = "/"
+	}
+	for k, seg in stack {
+		if k > 0 {
+			out = out + "/"
+		}
+		out = out + seg
+	}
+	out
+}
+
+// nativeRefSplit cuts path after its last separator by scanning for it.
+func nativeRefSplit(path string) (string, string) {
+	let mut cut = 0
+	let mut i = 0
+	for i < path.Len() {
+		if path[i] == '/' {
+			cut = i + 1
+		}
+		i = i + 1
+	}
+	(path[0:cut], path[cut:path.Len()])
+}
+
+// nativeRefBase is the last element of path, trailing separators removed.
+func nativeRefBase(path string) string {
+	if path == "" {
+		return "."
+	}
+	let mut end = path.Len()
+	for end > 0 && path[end-1] == '/' {
+		end = end - 1
+	}
+	let mut start = end
+	for start > 0 && path[start-1] != '/' {
+		start = start - 1
+	}
+	if start == end {
+		return "/"
+	}
+	path[start:end]
+}
+
+// nativeRefDir is path without its last element, cleaned.
+func nativeRefDir(path string) string {
+	let mut i = path.Len() - 1
+	for i >= 0 && path[i] != '/' {
+		i = i - 1
+	}
+	if i < 0 {
+		return "."
+	}
+	nativeRefClean(path[0 : i+1])
+}
+
+// nativeRefIsAbs reports whether path begins with a separator.
+func nativeRefIsAbs(path string) bool { path.Len() > 0 && path[0] == '/' }
+
+// nativeRefRunes is the rune slice of s.
+func nativeRefRunes(s string) []rune {
+	let mut rs = []rune{}
+	for _, r in s {
+		rs = rs.Append(r)
+	}
+	rs
+}
+
+// nativeRefChunkEnd is the end of the chunk starting at start: the next
+// unescaped '*' outside a class, or the end of the pattern.
+func nativeRefChunkEnd(pat []rune, start int) int {
+	let mut i = start
+	let mut inClass = false
+	for i < pat.Len() {
+		let c = pat[i]
+		if c == '\\' {
+			if i+1 < pat.Len() {
+				i = i + 1
+			}
+		} else if c == '[' {
+			inClass = true
+		} else if c == ']' {
+			inClass = false
+		} else if c == '*' && !inClass {
+			return i
+		}
+		i = i + 1
+	}
+	pat.Len()
+}
+
+// nativeRefChunkValid reports whether the chunk has well-formed escapes
+// and character classes, as Go's matchChunk checks while it reads them.
+func nativeRefChunkValid(pat []rune, start int, end int) bool {
+	let mut i = start
+	for i < end {
+		let c = pat[i]
+		if c == '\\' {
+			i = i + 1
+			if i >= end {
+				return false
+			}
+			i = i + 1
+		} else if c == '[' {
+			i = i + 1
+			if i < end && pat[i] == '^' {
+				i = i + 1
+			}
+			let mut nrange = 0
+			let mut closed = false
+			for i < end {
+				if pat[i] == ']' && nrange > 0 {
+					i = i + 1
+					closed = true
+					break
+				}
+				if pat[i] == '-' || pat[i] == ']' {
+					return false
+				}
+				if pat[i] == '\\' {
+					i = i + 1
+					if i >= end {
+						return false
+					}
+				}
+				i = i + 1
+				if i >= end {
+					return false
+				}
+				if pat[i] == '-' {
+					i = i + 1
+					if i >= end {
+						return false
+					}
+					if pat[i] == '-' || pat[i] == ']' {
+						return false
+					}
+					if pat[i] == '\\' {
+						i = i + 1
+						if i >= end {
+							return false
+						}
+					}
+					i = i + 1
+					if i >= end {
+						return false
+					}
+				}
+				nrange = nrange + 1
+			}
+			if !closed {
+				return false
+			}
+		} else {
+			i = i + 1
+		}
+	}
+	true
+}
+
+// nativeRefClassRune is the possibly escaped rune at i and the index after.
+func nativeRefClassRune(pat []rune, i0 int) (rune, int) {
+	let mut i = i0
+	if pat[i] == '\\' {
+		i = i + 1
+	}
+	(pat[i], i + 1)
+}
+
+// nativeRefChunkMatch matches a validated chunk at name[from:], returning
+// the index after it or -1 when it does not match.
+func nativeRefChunkMatch(pat []rune, start int, end int, name []rune, from int) int {
+	let mut i = start
+	let mut ni = from
+	for i < end {
+		let c = pat[i]
+		if c == '\\' {
+			i = i + 1
+			if ni >= name.Len() || name[ni] != pat[i] {
+				return -1
+			}
+			ni = ni + 1
+			i = i + 1
+		} else if c == '?' {
+			if ni >= name.Len() || name[ni] == '/' {
+				return -1
+			}
+			ni = ni + 1
+			i = i + 1
+		} else if c == '[' {
+			if ni >= name.Len() {
+				return -1
+			}
+			let r = name[ni]
+			ni = ni + 1
+			i = i + 1
+			let mut negated = false
+			if i < end && pat[i] == '^' {
+				negated = true
+				i = i + 1
+			}
+			let mut hit = false
+			let mut nrange = 0
+			for i < end {
+				if pat[i] == ']' && nrange > 0 {
+					i = i + 1
+					break
+				}
+				let (lo, i1) = nativeRefClassRune(pat, i)
+				i = i1
+				let mut hi = lo
+				if i < end && pat[i] == '-' {
+					let (h, i2) = nativeRefClassRune(pat, i+1)
+					hi = h
+					i = i2
+				}
+				if lo <= r && r <= hi {
+					hit = true
+				}
+				nrange = nrange + 1
+			}
+			if hit == negated {
+				return -1
+			}
+		} else {
+			if ni >= name.Len() || name[ni] != c {
+				return -1
+			}
+			ni = ni + 1
+			i = i + 1
+		}
+	}
+	ni
+}
+
+// nativeRefMatchRunes is the backtracking rune-slice glob matcher: each
+// chunk is validated before it is matched, a star matches non-separator
+// runes, and '?' matches one rune that is not '/'.
+func nativeRefMatchRunes(pattern0 string, pat []rune, name []rune, pi int, ni int) bool fails BadPattern {
+	if pi >= pat.Len() {
+		return ni >= name.Len()
+	}
+	let mut start = pi
+	let mut star = false
+	for start < pat.Len() && pat[start] == '*' {
+		star = true
+		start = start + 1
+	}
+	if star && start >= pat.Len() {
+		let mut k = ni
+		for k < name.Len() {
+			if name[k] == '/' {
+				return false
+			}
+			k = k + 1
+		}
+		return true
+	}
+	let end = nativeRefChunkEnd(pat, start)
+	if !nativeRefChunkValid(pat, start, end) {
+		return BadPattern{Pattern: pattern0}
+	}
+	let t = nativeRefChunkMatch(pat, start, end, name, ni)
+	if t >= 0 && (t == name.Len() || end < pat.Len()) {
+		if try nativeRefMatchRunes(pattern0, pat, name, end, t) {
+			return true
+		}
+		if !star {
+			return false
+		}
+	}
+	if star {
+		let mut k = ni
+		for k < name.Len() && name[k] != '/' {
+			k = k + 1
+			let t2 = nativeRefChunkMatch(pat, start, end, name, k)
+			if t2 >= 0 && (t2 == name.Len() || end < pat.Len()) {
+				if try nativeRefMatchRunes(pattern0, pat, name, end, t2) {
+					return true
+				}
+			}
+		}
+	}
+	false
+}
+
+// nativeRefMatch is the reference for Match, over rune slices.
+func nativeRefMatch(pattern string, name string) bool fails BadPattern {
+	nativeRefMatchRunes(pattern, nativeRefRunes(pattern), nativeRefRunes(name), 0, 0)
+}
+
 func outcome(pattern string, name string, own bool) string {
 	if own {
 		let m = matchName(pattern, name) catch {
@@ -349,7 +676,7 @@ func outcome(pattern string, name string, own bool) string {
 		}
 		return "\(m)"
 	}
-	let g = Match(pattern, name) catch {
+	let g = nativeRefMatch(pattern, name) catch {
 	case BadPattern:
 		return "bad"
 	}
@@ -375,11 +702,14 @@ func nameOf(ks []int) string {
 }
 
 // MatchAgreesWithGo: on patterns of stars, classes, escapes and their
-// malformed forms, matchName answers what Go's Match answers, BadPattern
+// malformed forms, matchName answers what the rune-slice backtracking
+// reference with the same malformed-form checks answers, BadPattern
 // included.
 law MatchAgreesWithGo(ps []int, ns []int, qs []int) {
 	assert outcome(patternOf(ps), nameOf(ns), true) == outcome(patternOf(ps), nameOf(ns), false)
 	assert outcome(patternOf(ps), patternOf(qs), true) == outcome(patternOf(ps), patternOf(qs), false)
+	assert outcome("?", "/", true) == outcome("?", "/", false)
+	assert outcome("a?b", "a/b", true) == outcome("a?b", "a/b", false)
 	true
 }
 
@@ -402,17 +732,30 @@ func bodies(p string, q string) string {
 }
 
 func goes(p string, q string) string {
-	let (d, f) = filepath.Split(p)
+	let (d, f) = nativeRefSplit(p)
 	let r = Rel(p, q) catch {
 	case NotRelative as e:
 		"!" + e.Base + "|" + e.Target
 	}
-	"\(Clean(p))|\(d)|\(f)|\(Ext(p))|\(Base(p))|\(Dir(p))|\(IsAbs(p))|\(Join([]string{p, q}))|\(Join([]string{"", q, p}))|\(r)"
+	"\(nativeRefClean(p))|\(d)|\(f)|\(Ext(p))|\(nativeRefBase(p))|\(nativeRefDir(p))|\(nativeRefIsAbs(p))|\(Join([]string{p, q}))|\(Join([]string{"", q, p}))|\(r)"
+}
+
+func nativeWrappers(p string) string {
+	let split = Split(p)
+	"\(Clean(p))|\(split.Dir)|\(split.File)|\(Base(p))|\(Dir(p))|\(IsAbs(p))"
+}
+
+func nativeWrapperRefs(p string) string {
+	let (d, f) = nativeRefSplit(p)
+	"\(nativeRefClean(p))|\(d)|\(f)|\(nativeRefBase(p))|\(nativeRefDir(p))|\(nativeRefIsAbs(p))"
 }
 
 // AgreesWithGo: on paths of drawn pieces (separators, dots, names), the
-// bodies compute what Go's filepath computes.
+// bodies compute what the independent lexical reference computes, the
+// public wrappers route to what it computes, and Ext, Join and Rel agree
+// with their runtime/v1 bodies.
 law AgreesWithGo(ps []int, qs []int) {
 	assert bodies(pathOf(ps), pathOf(qs)) == goes(pathOf(ps), pathOf(qs))
+	assert nativeWrappers(pathOf(ps)) == nativeWrapperRefs(pathOf(ps))
 	true
 }

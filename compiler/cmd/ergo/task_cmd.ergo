@@ -259,10 +259,11 @@ func taskPlansOf(wf driver.WorkFile) []taskPlanOut {
 	plans
 }
 
-// taskNodesOf are the nodes of wf's gen lines, only those named when
-// names is not empty; its declaration is vouched (its reads are the
-// reads lines), as stage 0's GoNode is. An unmatched name is its error.
-func taskNodesOf(wf driver.WorkFile, names []string) ([]task.Node, string) {
+// taskNodesOf are the nodes of wf's gen lines, then the members' derived
+// MEMBER:gen nodes, only those named when names is not empty; a gen
+// line's declaration is vouched (its reads are the reads lines), as stage
+// 0's GoNode is. An unmatched name is its error.
+func taskNodesOf(wf driver.WorkFile, members []task.Node, names []string) ([]task.Node, string) {
 	let mut want = Map[string, bool]{}
 	for n in names {
 		want = want.Put(n, true)
@@ -275,12 +276,26 @@ func taskNodesOf(wf driver.WorkFile, names []string) ([]task.Node, string) {
 		want = want.Put(g.Name, false)
 		nodes = nodes.Append(task.Node{Name: g.Name, Argv: g.Command, Reads: g.Reads, Writes: []string{}, Vouched: true})
 	}
+	for m in members {
+		if names.Len() > 0 && want.Get(m.Name) != (option.Some[bool]{Value: true}) {
+			continue
+		}
+		want = want.Put(m.Name, false)
+		nodes = nodes.Append(m)
+	}
 	for n in names {
 		if want.Get(n) == (option.Some[bool]{Value: true}) {
 			return (nodes, "no gen line names " + n)
 		}
 	}
 	(nodes, "")
+}
+
+// taskMembersOf are the derived MEMBER:gen nodes of the workspace at root
+// (task.DiscoverMemberGens), each run by the running ergo.
+func taskMembersOf(root string, wf driver.WorkFile, tooling Tooling) (task.MemberGens, string) needs fs.Files {
+	let exe = if tooling.Self.Exe == "" { "ergo" } else { tooling.Self.Exe }
+	task.DiscoverMemberGens(root, wf.Skips, exe)
 }
 
 // taskClassOf is a node's class as stage 0 prints it.
@@ -636,18 +651,6 @@ func taskGraphText(g task.Graph, plans []taskPlanOut) string {
 		}
 	}
 	b
-}
-
-// taskPending is the backend-cutover refusal for running a task and
-// for task gen, whose runs land in their own units.
-func taskPending(opts taskOpts, dir string, gen bool) int needs io.Stdout | io.Stderr {
-	let cmd = if gen { "task gen" } else { "task" }
-	if opts.Json {
-		io.Stdout.Println("{\"status\":\"pending\",\"command\":" + jsonQuote(cmd) + ",\"target\":" + jsonQuote(dir) + "}")
-	} else {
-		io.Stderr.Eprintln("ergo " + cmd + ": pending backend cutover (target=" + dir + ")")
-	}
-	2
 }
 
 // taskDirOf is rest's folder when it names one (a folder, no ":"), else
@@ -1129,11 +1132,16 @@ func taskGenArm(rest []string, opts taskOpts, workDir string, environ []string, 
 			return 2
 		}
 	}
-	if wf.Gens.Len() == 0 {
+	let (members, membersErr) = taskMembersOf(root, wf, tooling)
+	if membersErr != "" {
+		io.Stderr.Eprintln("ergo task: " + membersErr)
+		return 1
+	}
+	if wf.Gens.Len() == 0 && members.Nodes.Len() == 0 {
 		io.Stderr.Eprintln("ergo task: " + shownDir + " holds no generator: no ergo.work gen line and no package ergo gen wrote")
 		return 1
 	}
-	let (nodes, nodesErr) = taskNodesOf(wf, names)
+	let (nodes, nodesErr) = taskNodesOf(wf, members.Nodes, names)
 	if nodesErr != "" {
 		io.Stderr.Eprintln("ergo task: " + nodesErr)
 		return 1
@@ -1228,7 +1236,12 @@ func RunTask(args []string, workDir string, environ []string, tooling Tooling) i
 			return 2
 		}
 	}
-	let (nodes, nodesErr) = taskNodesOf(wf, names)
+	let (members, membersErr) = taskMembersOf(root, wf, tooling)
+	if membersErr != "" {
+		io.Stderr.Eprintln("ergo task: " + membersErr)
+		return 1
+	}
+	let (nodes, nodesErr) = taskNodesOf(wf, members.Nodes, names)
 	if nodesErr != "" {
 		io.Stderr.Eprintln("ergo task: " + nodesErr)
 		return 1

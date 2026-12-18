@@ -4,8 +4,7 @@
 // scaling, and a mantissa cut past 19 digits that the scaling cannot
 // settle decimal.ergo's exact arithmetic.
 
-import go math
-import go strconv
+import math
 import strings
 
 // ParseFloat is the float64 in s, in Go's syntax (decimal, hexadecimal,
@@ -383,9 +382,346 @@ func atofHex(mant0 uint64, exp0 int, neg bool, trunc bool) parsedBits {
 	bitsOf(0, mant, exp, neg)
 }
 
-// goParseFloat is Go's strconv.ParseFloat(s, 64) with its error as the
-// two failures: the oracle the laws hold ParseFloat to.
-extern go github.com/cevr/ergo/runtime/v1.StrconvParseFloat func goParseFloat(s string) float64 fails Malformed | OutOfRange
+// atofRefValue is a reference rounded float's bits and whether it
+// overflowed.
+type atofRefValue {
+	Bits uint64,
+	Over bool,
+}
+
+// atofRefShiftRound is m / 2^sh rounded to an integer, half to even;
+// sticky is a positive remainder below m's low bit.
+func atofRefShiftRound(m uint64, sh int, sticky bool) uint64 {
+	if sh <= 0 {
+		return m << uint64(-sh)
+	}
+	let mut bl = 0
+	let mut x = m
+	for x > uint64(0) {
+		bl = bl + 1
+		x = x >> uint64(1)
+	}
+	if sh > bl {
+		return uint64(0)
+	}
+	if sh == bl {
+		let half = uint64(1) << uint64(bl-1)
+		if m > half {
+			return uint64(1)
+		}
+		if m < half {
+			return uint64(0)
+		}
+		if sticky {
+			return uint64(1)
+		}
+		return uint64(0)
+	}
+	let top = m >> uint64(sh)
+	let low = m & ((uint64(1) << uint64(sh)) - uint64(1))
+	let half = uint64(1) << uint64(sh-1)
+	if low > half || (low == half && (sticky || (top&uint64(1)) != uint64(0))) {
+		return top + uint64(1)
+	}
+	top
+}
+
+// atofRefRoundBinary is mant * 2^e2 rounded to an IEEE-754 float of
+// mantBits mantissa bits and bias, half to even; sticky is a positive
+// remainder below mant's low bit.
+func atofRefRoundBinary(mant0 uint64, e2 int, sticky bool, neg bool, mantBits int, bias int) atofRefValue {
+	let signBit = uint64(1) << uint64(if mantBits == 52 { 63 } else { 31 })
+	let hidden = uint64(1) << uint64(mantBits)
+	let fracMask = hidden - uint64(1)
+	let maxBiased = uint64(2*bias + 1)
+	if mant0 == uint64(0) {
+		return atofRefValue{Bits: if neg { signBit } else { uint64(0) }, Over: false}
+	}
+	let mut bl = 0
+	let mut x = mant0
+	for x > uint64(0) {
+		bl = bl + 1
+		x = x >> uint64(1)
+	}
+	let minNormal = 1 - bias
+	let eHigh = e2 + bl - 1
+	if eHigh < minNormal {
+		let quantumExp = minNormal - mantBits
+		let sh = quantumExp - e2
+		let mut frac = if sh > 0 {
+			atofRefShiftRound(mant0, sh, sticky)
+		} else {
+			mant0 << uint64(-sh)
+		}
+		if frac >= hidden {
+			if frac > hidden {
+				frac = hidden
+			}
+			let mut bits = uint64(1) << uint64(mantBits)
+			if neg {
+				bits = bits | signBit
+			}
+			return atofRefValue{Bits: bits, Over: false}
+		}
+		let mut bits = frac
+		if neg {
+			bits = bits | signBit
+		}
+		return atofRefValue{Bits: bits, Over: false}
+	}
+	let p = mantBits + 1
+	let shift = bl - p
+	let mut top = if shift > 0 {
+		atofRefShiftRound(mant0, shift, sticky)
+	} else {
+		mant0 << uint64(-shift)
+	}
+	let mut exp2 = e2 + shift
+	if top == (uint64(1) << uint64(p)) {
+		top = top >> uint64(1)
+		exp2 = exp2 + 1
+	}
+	let e = exp2 + mantBits
+	if e > bias {
+		let mut bits = maxBiased << uint64(mantBits)
+		if neg {
+			bits = bits | signBit
+		}
+		return atofRefValue{Bits: bits, Over: true}
+	}
+	let biased = uint64(e + bias)
+	let mut bits = (biased << uint64(mantBits)) | (top & fracMask)
+	if neg {
+		bits = bits | signBit
+	}
+	atofRefValue{Bits: bits, Over: false}
+}
+
+// atofRefRoundDecimal is d's nearest IEEE-754 float (mantBits mantissa
+// bits, bias) and whether it overflowed: d is shifted by a binary
+// exponent into [1/2, 1), shifted to mantBits+1 bits and rounded half to
+// even.
+func atofRefRoundDecimal(d mut decimal, mantBits int, bias int) atofRefValue {
+	let signBit = uint64(1) << uint64(if mantBits == 52 { 63 } else { 31 })
+	let maxBiased = uint64(2*bias + 1)
+	if d.nd == 0 {
+		return atofRefValue{Bits: if d.neg { signBit } else { uint64(0) }, Over: false}
+	}
+	if d.dp > 400 {
+		let mut bits = maxBiased << uint64(mantBits)
+		if d.neg {
+			bits = bits | signBit
+		}
+		return atofRefValue{Bits: bits, Over: true}
+	}
+	if d.dp < -400 {
+		return atofRefValue{Bits: if d.neg { signBit } else { uint64(0) }, Over: false}
+	}
+	let mut exp = 0
+	for d.dp > 0 {
+		let n = if d.dp >= 9 { 27 } else { powtab[d.dp] }
+		shiftDecimal(d, -n)
+		exp = exp + n
+	}
+	for d.dp < 0 || (d.dp == 0 && d.d[0] < '5') {
+		let n = if -d.dp >= 9 { 27 } else { powtab[-d.dp] }
+		shiftDecimal(d, n)
+		exp = exp - n
+	}
+	exp = exp - 1
+	let minNormal = 1 - bias
+	if exp < minNormal {
+		let n = minNormal - exp
+		shiftDecimal(d, -n)
+		exp = minNormal
+	}
+	if exp+bias >= int(maxBiased) {
+		let mut bits = maxBiased << uint64(mantBits)
+		if d.neg {
+			bits = bits | signBit
+		}
+		return atofRefValue{Bits: bits, Over: true}
+	}
+	let top = uint64(1) << uint64(mantBits+1)
+	shiftDecimal(d, mantBits+1)
+	let mut mant = roundedInteger(d)
+	if mant == top {
+		mant = mant >> uint64(1)
+		exp = exp + 1
+		if exp+bias >= int(maxBiased) {
+			let mut bits = maxBiased << uint64(mantBits)
+			if d.neg {
+				bits = bits | signBit
+			}
+			return atofRefValue{Bits: bits, Over: true}
+		}
+	}
+	let hidden = uint64(1) << uint64(mantBits)
+	if mant&hidden == uint64(0) {
+		exp = -bias
+	}
+	let mut bits = (mant & (hidden - uint64(1))) | (uint64(exp+bias) << uint64(mantBits))
+	if d.neg {
+		bits = bits | signBit
+	}
+	atofRefValue{Bits: bits, Over: false}
+}
+
+// atofRefParseHex reads a hexadecimal float in s to float64 bits, of
+// mantBits mantissa bits and bias, rounded half to even.
+func atofRefParseHex(s string, mantBits int, bias int) uint64 fails Malformed | OutOfRange {
+	let mut i = 0
+	let mut neg = false
+	if s[i] == '+' {
+		i = i + 1
+	} else if s[i] == '-' {
+		i = i + 1
+		neg = true
+	}
+	i = i + 2
+	let mut sawdot = false
+	let mut sawdigits = false
+	let mut sigStarted = false
+	let mut sigDigits = 0
+	let mut used = 0
+	let mut fracDigits = 0
+	let mut mant = uint64(0)
+	let mut dropped = false
+	let mut reading = true
+	for reading && i < s.Len() {
+		let c = s[i]
+		if c == '_' {
+			i = i + 1
+		} else if c == '.' {
+			if sawdot {
+				reading = false
+			} else {
+				sawdot = true
+				i = i + 1
+			}
+		} else {
+			let mut v = -1
+			if c >= '0' && c <= '9' {
+				v = int(c - '0')
+			} else {
+				let l = c | byte(0x20)
+				if l >= 'a' && l <= 'f' {
+					v = int(l-'a') + 10
+				}
+			}
+			if v < 0 {
+				reading = false
+			} else {
+				sawdigits = true
+				if sawdot {
+					fracDigits = fracDigits + 1
+				}
+				if !sigStarted && v == 0 {
+				} else {
+					sigStarted = true
+					sigDigits = sigDigits + 1
+					if used < 16 {
+						mant = mant*uint64(16) + uint64(v)
+						used = used + 1
+					} else if v != 0 {
+						dropped = true
+					}
+				}
+				i = i + 1
+			}
+		}
+	}
+	if !sawdigits {
+		return Malformed{Text: s}
+	}
+	if i >= s.Len() || (s[i]|byte(0x20)) != 'p' {
+		return Malformed{Text: s}
+	}
+	i = i + 1
+	if i >= s.Len() {
+		return Malformed{Text: s}
+	}
+	let mut esign = 1
+	if s[i] == '+' {
+		i = i + 1
+	} else if s[i] == '-' {
+		i = i + 1
+		esign = -1
+	}
+	if i >= s.Len() || s[i] < '0' || s[i] > '9' {
+		return Malformed{Text: s}
+	}
+	let mut e = 0
+	for i < s.Len() && ((s[i] >= '0' && s[i] <= '9') || s[i] == '_') {
+		if s[i] != '_' && e < 1000000 {
+			e = e*10 + int(s[i]-'0')
+		}
+		i = i + 1
+	}
+	if i != s.Len() {
+		return Malformed{Text: s}
+	}
+	if mant == uint64(0) {
+		return if neg { uint64(1) << uint64(if mantBits == 52 { 63 } else { 31 }) } else { uint64(0) }
+	}
+	let rem = sigDigits - used
+	let e2 = 4*(rem-fracDigits) + esign*e
+	let r = atofRefRoundBinary(mant, e2, dropped, neg, mantBits, bias)
+	if r.Over {
+		return OutOfRange{Text: s}
+	}
+	r.Bits
+}
+
+// atofRefParseWidth reads the float in s at mantBits mantissa bits and
+// bias as reference bits: the exact decimal rounding of the text.
+func atofRefParseWidth(s string, mantBits int, bias int) uint64 fails Malformed | OutOfRange {
+	let sp = special(s)
+	if sp.N > 0 {
+		if sp.N != s.Len() {
+			return Malformed{Text: s}
+		}
+		if mantBits == 52 {
+			return math.Float64bits(sp.F)
+		}
+		if sp.F != sp.F {
+			return uint64(0x7FC00001)
+		}
+		if sp.F < 0.0 {
+			return uint64(0xFF800000)
+		}
+		return uint64(0x7F800000)
+	}
+	if s.Len() == 0 {
+		return Malformed{Text: s}
+	}
+	if !floatUnderscoresOK(s) {
+		return Malformed{Text: s}
+	}
+	let mut j = 0
+	if s[j] == '+' || s[j] == '-' {
+		j = 1
+	}
+	if j+2 < s.Len() && s[j] == '0' && (s[j+1]|byte(0x20)) == 'x' {
+		return atofRefParseHex(s, mantBits, bias)
+	}
+	let mut d = decimal{d: [800]byte{}, nd: 0, dp: 0, neg: false, trunc: false}
+	if !setDecimal(&d, s) {
+		return Malformed{Text: s}
+	}
+	let r = atofRefRoundDecimal(&d, mantBits, bias)
+	if r.Over {
+		return OutOfRange{Text: s}
+	}
+	r.Bits
+}
+
+// atofRefParse is ParseFloat's exact decimal and hexadecimal reference:
+// the same failures and float64 bits.
+func atofRefParse(s string) float64 fails Malformed | OutOfRange {
+	let bits = try atofRefParseWidth(s, 52, 1023)
+	math.Float64frombits(bits)
+}
 
 // readOutcome is a read's result as text: the float's bits, or the
 // failure and its text, so a law compares two reads with one ==.
@@ -396,7 +732,7 @@ func readOutcome(f func() float64 fails Malformed | OutOfRange) string {
 	case OutOfRange as o:
 		return "OutOfRange " + o.Text
 	}
-	"ok " + strconv.FormatUint(math.Float64bits(x), 16)
+	"ok " + FormatUint(math.Float64bits(x), 16)
 }
 
 // edgeTexts are the texts a draw may miss: the special words and their
@@ -432,7 +768,7 @@ func digitText(s string, k int) string {
 	if n == 0 {
 		o = o.Append('7')
 	}
-	o.Text() + "e" + strconv.Itoa(((k/7)%700)-350)
+	o.Text() + "e" + Itoa(((k/7)%700)-350)
 }
 
 // underscored is t with an underscore after each digit that is followed
@@ -448,9 +784,56 @@ func underscored(t string) string {
 	o.Text()
 }
 
+// atofExactDigits is f's exact decimal text with 1081 fractional digits,
+// built from the binary significand by decimal.ergo's exact shifts.
+func atofExactDigits(f float64) string {
+	let b = math.Float64bits(f)
+	let neg = b>>uint64(63) != uint64(0)
+	let biased = int(b>>uint64(52)) & 0x7FF
+	let frac = b & ((uint64(1) << uint64(52)) - uint64(1))
+	let exp = if biased == 0 { 1 - 1023 - 52 } else { biased - 1023 - 52 }
+	let mant = if biased == 0 { frac } else { frac | (uint64(1) << uint64(52)) }
+	let mut d = decimal{d: [800]byte{}, nd: 0, dp: 0, neg: false, trunc: false}
+	assignDecimal(&d, mant)
+	if mant != uint64(0) {
+		shiftDecimal(&d, exp)
+	}
+	let mut out = MakeSlice[byte](1400)
+	if neg {
+		out = out.Append('-')
+	}
+	if d.dp > 0 {
+		for i in 0..d.dp {
+			out = out.Append(if i < d.nd { d.d[i] } else { '0' })
+		}
+	} else {
+		out = out.Append('0')
+	}
+	out = out.Append('.')
+	let mut written = 0
+	if d.dp < 0 {
+		let zeros = if -d.dp > 1081 { 1081 } else { -d.dp }
+		for _ in 0..zeros {
+			out = out.Append('0')
+			written = written + 1
+		}
+	}
+	let start = if d.dp > 0 { d.dp } else { 0 }
+	let mut idx = start
+	for idx < d.nd && written < 1081 {
+		out = out.Append(d.d[idx])
+		idx = idx + 1
+		written = written + 1
+	}
+	for _ in written..1081 {
+		out = out.Append('0')
+	}
+	out.Text()
+}
+
 // exactText is the exact decimal of f, 1080 digits after the point,
 // which holds every float64 exactly.
-func exactText(f float64) string { strconv.FormatFloat(f, 'f', 1080, 64) + "0" }
+func exactText(f float64) string { atofExactDigits(f) + "0" }
 
 // intLen is the length of the integer part of the exact text t.
 func intLen(t string) int {
@@ -508,7 +891,7 @@ func midpointText(f0 float64) string {
 	let f = math.Abs(f0)
 	let next = math.Float64frombits(math.Float64bits(f) + uint64(1))
 	if f != f || next > 1.7976931348623157e308 {
-		return strconv.FormatFloat(f0, 'g', -1, 64)
+		return FormatFloat(f0, 'g', -1)
 	}
 	let lo = exactText(f)
 	let half = halved(exactText(next - f))
@@ -528,13 +911,13 @@ func floatTextOf(s string, b uint64, k int) string {
 		return s
 	}
 	if kind == 1 {
-		return strconv.FormatFloat(f, 'g', -1, 64)
+		return FormatFloat(f, 'g', -1)
 	}
 	if kind == 2 {
-		return strconv.FormatFloat(f, 'e', 17+p, 64)
+		return FormatFloat(f, 'e', 17+p)
 	}
 	if kind == 3 {
-		return strconv.FormatFloat(f, if p%2 == 0 { 'x' } else { 'X' }, p/2-1, 64)
+		return FormatFloat(f, if p%2 == 0 { 'x' } else { 'X' }, p/2-1)
 	}
 	if kind == 4 {
 		return symbolText(s)
@@ -546,7 +929,7 @@ func floatTextOf(s string, b uint64, k int) string {
 		return midpointText(f) + "1"
 	}
 	if kind == 7 {
-		return underscored(strconv.FormatFloat(f, if p%2 == 0 { 'f' } else { 'e' }, p, 64))
+		return underscored(FormatFloat(f, if p%2 == 0 { 'f' } else { 'e' }, p))
 	}
 	if kind == 8 {
 		return edgeTexts[((k/11)%edgeTexts.Len()+edgeTexts.Len())%edgeTexts.Len()]
@@ -554,22 +937,77 @@ func floatTextOf(s string, b uint64, k int) string {
 	if kind == 9 {
 		return digitText(s, k)
 	}
-	(if p%3 == 0 { "-" } else { "+" }) + strconv.FormatFloat(f, 'e', p, 64)
+	(if p%3 == 0 { "-" } else { "+" }) + FormatFloat(f, 'e', p)
 }
 
-// ParseFloatAgreesWithGo: ParseFloat reads Go's strconv.ParseFloat
+// atofRefCase is a fixed text and the outcome reference ParseFloat gives.
+type atofRefCase {
+	Text    string,
+	Outcome string,
+}
+
+// atofRefVectorsHold: ParseFloat gives each fixed text's outcome.
+func atofRefVectorsHold() bool {
+	let cases = []atofRefCase{
+		atofRefCase{Text: "0", Outcome: "ok 0"},
+		atofRefCase{Text: "-0", Outcome: "ok 8000000000000000"},
+		atofRefCase{Text: "0.1", Outcome: "ok 3fb999999999999a"},
+		atofRefCase{Text: "1.5", Outcome: "ok 3ff8000000000000"},
+		atofRefCase{Text: "100", Outcome: "ok 4059000000000000"},
+		atofRefCase{Text: "1e23", Outcome: "ok 44b52d02c7e14af6"},
+		atofRefCase{Text: "1e-323", Outcome: "ok 2"},
+		atofRefCase{Text: "4.9e-324", Outcome: "ok 1"},
+		atofRefCase{Text: "5e-324", Outcome: "ok 1"},
+		atofRefCase{Text: "2.4703282292062327e-324", Outcome: "ok 0"},
+		atofRefCase{Text: "2.4703282292062328e-324", Outcome: "ok 1"},
+		atofRefCase{Text: "1.7976931348623157e308", Outcome: "ok 7fefffffffffffff"},
+		atofRefCase{Text: "1.7976931348623158e308", Outcome: "ok 7fefffffffffffff"},
+		atofRefCase{Text: "1.7976931348623159e308", Outcome: "OutOfRange 1.7976931348623159e308"},
+		atofRefCase{Text: "1.00000000000000011102230246251565404236316680908203125", Outcome: "ok 3ff0000000000000"},
+		atofRefCase{Text: "1.00000000000000011102230246251565404236316680908203124", Outcome: "ok 3ff0000000000000"},
+		atofRefCase{Text: "1.00000000000000011102230246251565404236316680908203126", Outcome: "ok 3ff0000000000001"},
+		atofRefCase{Text: "9007199254740993", Outcome: "ok 4340000000000000"},
+		atofRefCase{Text: "1e400", Outcome: "OutOfRange 1e400"},
+		atofRefCase{Text: "1e-400", Outcome: "ok 0"},
+		atofRefCase{Text: "0x1.fffffffffffffp1023", Outcome: "ok 7fefffffffffffff"},
+		atofRefCase{Text: "0x1p1024", Outcome: "OutOfRange 0x1p1024"},
+		atofRefCase{Text: "0xa.7e48a4a020774008p0", Outcome: "ok 4024fc91494040ef"},
+		atofRefCase{Text: "123456789012345678901234567890", Outcome: "ok 45f8ee90ff6c373e"},
+		atofRefCase{Text: "1e-10000000000000", Outcome: "ok 0"},
+		atofRefCase{Text: "1e10000000000000", Outcome: "OutOfRange 1e10000000000000"},
+		atofRefCase{Text: "Inf", Outcome: "ok 7ff0000000000000"},
+		atofRefCase{Text: "-Inf", Outcome: "ok fff0000000000000"},
+		atofRefCase{Text: "nan", Outcome: "ok 7ff8000000000001"},
+		atofRefCase{Text: "1.2.3", Outcome: "Malformed 1.2.3"},
+		atofRefCase{Text: "1__0", Outcome: "Malformed 1__0"},
+		atofRefCase{Text: "0x", Outcome: "Malformed 0x"},
+		atofRefCase{Text: "0x1e3", Outcome: "Malformed 0x1e3"},
+		atofRefCase{Text: "-nan", Outcome: "Malformed -nan"},
+	}
+	for c in cases {
+		let got = readOutcome(func() float64 fails Malformed | OutOfRange { try ParseFloat(c.Text) })
+		if got != c.Outcome {
+			return false
+		}
+	}
+	true
+}
+
+// ParseFloatAgreesWithGo: ParseFloat reads the exact decimal reference
 // float, bit for bit, and fails where it fails, Malformed or OutOfRange
 // with the text, on drawn texts of every kind floatTextOf makes.
 law ParseFloatAgreesWithGo(s string, b uint64, k int) {
 	let t = floatTextOf(s, b, k)
-	assert readOutcome(func() float64 fails Malformed | OutOfRange { try ParseFloat(t) }) == readOutcome(func() float64 fails Malformed | OutOfRange { try goParseFloat(t) })
+	assert readOutcome(func() float64 fails Malformed | OutOfRange { try ParseFloat(t) }) == readOutcome(func() float64 fails Malformed | OutOfRange { try atofRefParse(t) })
+	assert atofRefVectorsHold()
 	true
 }
 
 // ParseFloatAgreesAtTheEdges: the same on every edge text.
 law ParseFloatAgreesAtTheEdges(k int) {
 	let t = edgeTexts[((k%edgeTexts.Len())+edgeTexts.Len())%edgeTexts.Len()]
-	assert readOutcome(func() float64 fails Malformed | OutOfRange { try ParseFloat(t) }) == readOutcome(func() float64 fails Malformed | OutOfRange { try goParseFloat(t) })
+	assert readOutcome(func() float64 fails Malformed | OutOfRange { try ParseFloat(t) }) == readOutcome(func() float64 fails Malformed | OutOfRange { try atofRefParse(t) })
+	assert atofRefVectorsHold()
 	true
 }
 

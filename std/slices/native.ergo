@@ -1,12 +1,12 @@
 // The native bodies of slices' Go-bound functions
 // (docs/specs/native-backend/std-externs.md): a stable merge sort, Delete
-// and Go's sort.SearchInts, in Ergo over the prelude's slice operations.
+// and a linear reference for Go's sort.SearchInts, in Ergo over the
+// prelude's slice operations.
 // Each law holds a body equal to its Go binding on the Go route; an
 // unstable sort agrees up to the order of equal elements, which SortFunc
 // leaves open.
 
 import cmp
-import go sort
 
 // mergeSort is a copy of xs sorted by compare, equal elements in their
 // order in xs: a bottom-up merge of runs that double each pass.
@@ -113,6 +113,16 @@ func searchInts(a []int, x int) int {
 	lo
 }
 
+// linearSearchInts is the lower-bound reference for searchInts: a linear
+// scan for the first index whose element is at least x, len(a) when none is.
+func linearSearchInts(a []int, x int) int {
+	let mut i = 0
+	for i < a.Len() && a[i] < x {
+		i = i + 1
+	}
+	i
+}
+
 // keyed is an element whose order is its key alone, so a stable sort is
 // observable through the tags.
 type keyed { key int, tag int }
@@ -152,12 +162,13 @@ func sortsBody(xs []int, ss []string, i int, j int, x int) string {
 func sortsGo(xs []int, ss []string, i int, j int, x int) string {
 	let a = if xs.Len() == 0 { 0 } else { ((i % (xs.Len() + 1)) + xs.Len() + 1) % (xs.Len() + 1) }
 	let b = if xs.Len() == 0 { 0 } else { a + ((j%(xs.Len()-a+1))+xs.Len()-a+1)%(xs.Len()-a+1) }
-	"\(ints(Sort(xs))) \(ints(SortFunc(xs, func(p int, q int) int { q - p }))) \(tags(SortStableFunc(keysOf(xs), keyOrder))) \(Sort(ss).Len()) \(ints(Delete(xs, a, b))) \(sort.SearchInts(Sort(xs), x))"
+	"\(ints(Sort(xs))) \(ints(SortFunc(xs, func(p int, q int) int { q - p }))) \(tags(SortStableFunc(keysOf(xs), keyOrder))) \(Sort(ss).Len()) \(ints(Delete(xs, a, b))) \(linearSearchInts(Sort(xs), x))"
 }
 
-// SortsAgreeWithGo: the sorts, Delete and searchInts equal Go's on drawn
-// ints (a stable sort's order of equal keys included) and the string sort
-// keeps every element.
+// SortsAgreeWithGo: the sorts, Delete and searchInts equal Go's (and, for
+// searchInts, the linear lower-bound reference) on drawn ints (a stable
+// sort's order of equal keys included) and the string sort keeps every
+// element.
 law SortsAgreeWithGo(xs []int, ss []string, i int, j int, x int) {
 	assert sortsBody(smallInts(xs), ss, i, j, x) == sortsGo(smallInts(xs), ss, i, j, x)
 	true

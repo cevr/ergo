@@ -1,0 +1,20 @@
+// sql.Tx is sealed by its private operation bound: no program value is a
+// transaction capability, even one that declares the operation and says it
+// implements the type, so passing one where a sql.Tx is wanted is refused.
+// Ledger row seal-sql-tx names this fixture as its killer.
+
+import sql
+
+type Mine {} implements sql.Tx // want S106 "unexported operation"
+
+func bound(_ Mine) {}
+
+func Exec(_ Mine, stmt string, args []sql.Value) sql.Result fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other { sql.Result{0} }
+
+func Query(_ Mine, stmt string, args []sql.Value) []sql.Row fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other { return []sql.Row{} }
+
+func use(t sql.Tx) { _ = t }
+
+func main() {
+	use(Mine)
+}
