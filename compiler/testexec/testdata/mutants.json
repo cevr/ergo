@@ -272,6 +272,16 @@
       "to": "if strength == \"\" { explore.Strong } else { explore.Unfair }",
       "rule": "A machine's declared fair weak or fair strong signal is passed to Leadsto as weak or strong; a fairness it drops reads every fair signal as unfair, so a liveness law that holds only under fairness is refuted by an unfair stutter lasso.",
       "killers": ["compiler/testexec:law:LivenessVerdictsAgreeWithLeadsto"]
+    },
+    {
+      "name": "testexec-member-laws-bind-only-own-operation-types",
+      "origin": "wf10 TESTEXEC-RUNS-AN-IMPORTED-OPERATION-TYPES-LAWS-OVER-A-LOCAL-PROVIDER r1",
+      "file": "compiler/testexec/discover.ergo",
+      "decl": "discoverOnePackage",
+      "from": "if im.Qual != \"\" && !slices.Contains(depPaths, im.Qual) {",
+      "to": "if im.Qual == \"\" && !slices.Contains(depPaths, im.Qual) {",
+      "rule": "A provider of an operation type another package declares (std's or a dependency's) binds that type's member laws, named law PKG.Type.Law for Provider; discovery that binds only the package's own operation types drops them, and ergo test passes a package whose provider such a law refutes.",
+      "killers": ["compiler/testexec:law:ImportedOperationTypeLawsRunOverALocalProvider"]
     }
   ]
 }
