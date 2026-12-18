@@ -1,6 +1,7 @@
 import option
 import strings
 import maps
+import testing/allocs
 
 // Interner gives each distinct value of T one id, the id of its row: the
 // first Intern of a value puts it, and every later Intern of an equal
@@ -235,4 +236,44 @@ func InternText(s mut Strings, text string) ID[Str] {
 		settle(s)
 	}
 	id
+}
+
+// internAllocs is the allocation counter the test counts with: only a
+// test may with it, and the test runner's ambient makes it.
+let internAllocs = context needs TestAmbient {
+	allocs.Allocs: allocs.New(),
+}
+
+// StringsInternGrowsSlowly: interning n and 2n distinct texts allocates
+// about as many times: a text joins the one string when the waiting texts
+// hold as many bytes as it, so each byte is copied a bounded number of
+// times, and the two offset appends keep amortized room (Dense stores 4).
+// A settle on every text copies the one string once per text, so the
+// allocations grow with the number of texts.
+test StringsInternGrowsSlowly {
+	let mut ok = true
+	with internAllocs {
+		for n in []int{128, 192, 255} {
+			let mut texts = []string{}
+			for i in 0..2*n {
+				texts = texts.Append("w\(i)")
+			}
+			let mut one = 0
+			let mut two = 0
+			one = allocs.Allocs.PerRun(1, func() {
+				let mut s = NewStrings()
+				for i in 0..n {
+					let _ = s.InternText(texts[i])
+				}
+			})
+			two = allocs.Allocs.PerRun(1, func() {
+				let mut s = NewStrings()
+				for i in 0..2*n {
+					let _ = s.InternText(texts[i])
+				}
+			})
+			ok = ok && two <= one+64
+		}
+	}
+	assert ok
 }

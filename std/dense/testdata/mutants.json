@@ -661,6 +661,480 @@
           "std/dense:law:SparseAgreesWithSet"
         ]
       }
+    },
+    {
+      "name": "dense-optof-drops-id",
+      "origin": "wf10 DN1",
+      "file": "std/dense/dense.ergo",
+      "from": "Opt[K]{n: id.n + uint32(1)} }",
+      "to": "Opt[K]{n: uint32(0)} }",
+      "rule": "OptOf holds the id it was made of.",
+      "killers": [
+        "std/dense:law:OptRoundTrips"
+      ],
+      "anchor": {
+        "tests": [
+          "std/dense:law:OptRoundTrips"
+        ]
+      }
+    },
+    {
+      "name": "dense-or-misreads-none",
+      "origin": "wf10 DN1",
+      "file": "std/dense/dense.ergo",
+      "from": "if o.n == uint32(0) { or }",
+      "to": "if o.n == limit { or }",
+      "rule": "Or gives the default only for none, never for the first id.",
+      "killers": [
+        "std/dense:law:OptRoundTrips"
+      ],
+      "anchor": {
+        "tests": [
+          "std/dense:law:OptRoundTrips"
+        ]
+      }
+    },
+    {
+      "name": "dense-push-twice",
+      "origin": "wf10 DN1",
+      "file": "std/dense/dense.ergo",
+      "from": "{ c.xs = c.xs.Append(v) }",
+      "to": "{ c.xs = c.xs.Append(v).Append(v) }",
+      "rule": "Push appends one value: the column stays as long as its Count.",
+      "killers": [
+        "std/dense:law:NextThenOf"
+      ],
+      "anchor": {
+        "tests": [
+          "std/dense:law:NextThenOf"
+        ]
+      }
+    },
+    {
+      "name": "dense-put-copies",
+      "origin": "wf10 DN1",
+      "file": "std/dense/dense.ergo",
+      "from": "\tt.rows = t.rows.Append(v)\n",
+      "to": "\tlet mut c = []T{}\n\tfor r in t.rows {\n\t\tc = c.Append(r)\n\t}\n\tt.rows = c.Append(v)\n",
+      "rule": "Put appends in amortized constant space (Dense stores 4): a Put that copies the table grows quadratically.",
+      "killers": [
+        "std/dense:law:FlatRowsTakeRoomOnce"
+      ],
+      "anchor": {
+        "tests": [
+          "std/dense:law:FlatRowsTakeRoomOnce"
+        ]
+      }
+    },
+    {
+      "name": "dense-put-drops-row",
+      "origin": "wf10 DN1",
+      "file": "std/dense/dense.ergo",
+      "from": "\tt.rows = t.rows.Append(v)\n",
+      "to": "\tt.rows = t.rows\n",
+      "rule": "Put appends the row it names.",
+      "killers": [
+        "std/dense:law:TableEachStops"
+      ],
+      "anchor": {
+        "tests": [
+          "std/dense:law:TableEachStops"
+        ]
+      }
+    },
+    {
+      "name": "dense-putlist-bulk-drops-last",
+      "origin": "wf10 SL2",
+      "file": "std/dense/dense.ergo",
+      "from": "p.items = slices.AppendAll(p.items, xs)",
+      "to": "p.items = slices.AppendAll(p.items, xs[0:len(xs)-1])",
+      "rule": "The bulk append puts every item of the list.",
+      "killers": [
+        "std/dense:law:EmptyRunsKeepTheirPlace"
+      ],
+      "anchor": {
+        "tests": [
+          "std/dense:law:EmptyRunsKeepTheirPlace"
+        ]
+      }
+    },
+    {
+      "name": "dense-putlist-empty-start",
+      "origin": "wf10 SL2",
+      "file": "std/dense/dense.ergo",
+      "from": "\t\treturn Run[E]{start: uint32(start), n: uint32(0)}",
+      "to": "\t\treturn Run[E]{start: uint32(0), n: uint32(0)}",
+      "rule": "An empty list's run starts at the pool's end, as PutSince of an empty part does (PutSinceIsPutList).",
+      "killers": [
+        "std/dense:law:EmptyRunsKeepTheirPlace"
+      ],
+      "anchor": {
+        "tests": [
+          "std/dense:law:EmptyRunsKeepTheirPlace"
+        ]
+      }
+    },
+    {
+      "name": "dense-putlist-short-run",
+      "origin": "wf10 DN1",
+      "file": "std/dense/dense.ergo",
+      "from": "n: uint32(xs.Len())}",
+      "to": "n: uint32(xs.Len() / 2)}",
+      "rule": "A run is as long as its list.",
+      "killers": [
+        "std/dense:law:ListRoundTrips"
+      ],
+      "anchor": {
+        "tests": [
+          "std/dense:law:ListRoundTrips"
+        ]
+      }
+    },
+    {
+      "name": "dense-putlist-starts-at-zero",
+      "origin": "wf10 DN1",
+      "file": "std/dense/dense.ergo",
+      "from": "Run[E]{start: end - uint32(xs.Len()), n: uint32(xs.Len())}",
+      "to": "Run[E]{start: end - end, n: uint32(xs.Len())}",
+      "rule": "A run starts where its list was put: a later list does not overlap an earlier one.",
+      "killers": [
+        "std/dense:law:ListsDoNotOverlap"
+      ],
+      "anchor": {
+        "tests": [
+          "std/dense:law:ListsDoNotOverlap"
+        ]
+      }
+    },
+    {
+      "name": "dense-putsince-from-start",
+      "origin": "wf10 SL2",
+      "file": "std/dense/dense.ergo",
+      "from": "PutList(p, s.items[m:s.top])",
+      "to": "PutList(p, s.items[0:s.top])",
+      "rule": "PutSince puts only the rows pushed after the mark.",
+      "killers": [
+        "std/dense:law:PutSinceIsPutList"
+      ],
+      "anchor": {
+        "tests": [
+          "std/dense:law:PutSinceIsPutList"
+        ]
+      }
+    },
+    {
+      "name": "dense-putsince-no-cut",
+      "origin": "wf10 SL2",
+      "file": "std/dense/dense.ergo",
+      "from": "\tlet r = PutList(p, s.items[m:s.top])\n\ts.top = m\n",
+      "to": "\tlet r = PutList(p, s.items[m:s.top])\n",
+      "rule": "PutSince cuts the stack to its mark, so a child does not leak into the next list.",
+      "killers": [
+        "std/dense:law:PutSinceIsPutList"
+      ],
+      "anchor": {
+        "tests": [
+          "std/dense:law:PutSinceIsPutList"
+        ]
+      }
+    },
+    {
+      "name": "dense-rows-drops-last",
+      "origin": "wf10 DN1",
+      "file": "std/dense/dense.ergo",
+      "from": "func Rows[T](t Table[T]) []T { t.rows }",
+      "to": "func Rows[T](t Table[T]) []T { t.rows[0 : len(t.rows)/2] }",
+      "rule": "Rows is every row in id order.",
+      "killers": [
+        "std/dense:law:IDsAreDense"
+      ],
+      "anchor": {
+        "tests": [
+          "std/dense:law:IDsAreDense"
+        ]
+      }
+    },
+    {
+      "name": "dense-runlen-off-by-one",
+      "origin": "wf10 DN1",
+      "file": "std/dense/dense.ergo",
+      "from": "func RunLen[E](r Run[E]) int { int(r.n) }",
+      "to": "func RunLen[E](r Run[E]) int { int(r.n) + 1 }",
+      "rule": "RunLen is the count of items of its run.",
+      "killers": [
+        "std/dense:law:ListRoundTrips"
+      ],
+      "anchor": {
+        "tests": [
+          "std/dense:law:ListRoundTrips"
+        ]
+      }
+    },
+    {
+      "name": "dense-set-writes-first",
+      "origin": "wf10 DN1",
+      "file": "std/dense/dense.ergo",
+      "from": "{ t.rows[int(id.n)] = v }",
+      "to": "{ t.rows[0] = v }",
+      "rule": "Set writes the row its id names.",
+      "killers": [
+        "std/dense:law:SetThenAt"
+      ],
+      "anchor": {
+        "tests": [
+          "std/dense:law:SetThenAt"
+        ]
+      }
+    },
+    {
+      "name": "dense-setof-writes-first",
+      "origin": "wf10 DN1",
+      "file": "std/dense/dense.ergo",
+      "from": "{ c.xs[int(id.n)] = v }",
+      "to": "{ c.xs[0] = v }",
+      "rule": "SetOf writes the value its id names.",
+      "killers": [
+        "std/dense:law:SetOfThenOf"
+      ],
+      "anchor": {
+        "tests": [
+          "std/dense:law:SetOfThenOf"
+        ]
+      }
+    },
+    {
+      "name": "dense-sideof-hides-last",
+      "origin": "wf10 DN1",
+      "file": "std/dense/dense.ergo",
+      "from": "if int(id.n) < s.xs.Len() { s.xs[int(id.n)] }",
+      "to": "if int(id.n) < s.xs.Len()-1 { s.xs[int(id.n)] }",
+      "rule": "SideOf reads every id set, the last one too.",
+      "killers": [
+        "std/dense:law:SideDefaults"
+      ],
+      "anchor": {
+        "tests": [
+          "std/dense:law:SideDefaults"
+        ]
+      }
+    },
+    {
+      "name": "dense-sideset-fills-value",
+      "origin": "wf10 DN1",
+      "file": "std/dense/dense.ergo",
+      "from": "s.xs = s.xs.Append(s.zero)",
+      "to": "s.xs = s.xs.Append(v)",
+      "rule": "An id never set holds the default, even below one set.",
+      "killers": [
+        "std/dense:law:SideDefaults"
+      ],
+      "anchor": {
+        "tests": [
+          "std/dense:law:SideDefaults"
+        ]
+      }
+    },
+    {
+      "name": "dense-sideset-short",
+      "origin": "wf10 DN1",
+      "file": "std/dense/dense.ergo",
+      "from": "for s.xs.Len() <= i {",
+      "to": "for s.xs.Len() < i {",
+      "rule": "SideSet grows the column to hold its id.",
+      "killers": [
+        "std/dense:law:SideSetHoldsIDs"
+      ],
+      "anchor": {
+        "tests": [
+          "std/dense:law:SideSetHoldsIDs"
+        ]
+      }
+    },
+    {
+      "name": "dense-since-from-start",
+      "origin": "wf10 SL2",
+      "file": "std/dense/dense.ergo",
+      "from": "{ s.items[m:s.top] }",
+      "to": "{ s.items[0:s.top] }",
+      "rule": "Since is the rows pushed after the mark.",
+      "killers": [
+        "std/dense:law:CutRestores"
+      ],
+      "anchor": {
+        "tests": [
+          "std/dense:law:CutRestores"
+        ]
+      }
+    },
+    {
+      "name": "dense-stackwithcap-has-length",
+      "origin": "wf10 SL2",
+      "file": "std/dense/dense.ergo",
+      "from": "Stack[T]{items: slices.WithCapacity[T](n), top: 0}",
+      "to": "Stack[T]{items: slices.WithCapacity[T](n), top: n}",
+      "rule": "A store made with a capacity holds no row (WithCapIsNew).",
+      "killers": [
+        "std/dense:law:WithCapIsNew"
+      ],
+      "anchor": {
+        "tests": [
+          "std/dense:law:WithCapIsNew"
+        ]
+      }
+    },
+    {
+      "name": "dense-total-off-by-one",
+      "origin": "wf10 DN1",
+      "file": "std/dense/dense.ergo",
+      "from": "func Total[K](c Count[K]) int { int(c.n) }",
+      "to": "func Total[K](c Count[K]) int { int(c.n) + 1 }",
+      "rule": "Total is the count of ids Next made.",
+      "killers": [
+        "std/dense:law:NextThenOf"
+      ],
+      "anchor": {
+        "tests": [
+          "std/dense:law:NextThenOf"
+        ]
+      }
+    },
+    {
+      "name": "dense-unpack-misreads-none",
+      "origin": "wf10 DN1",
+      "file": "std/dense/dense.ergo",
+      "from": "if o.n == uint32(0) {\n\t\treturn option.None",
+      "to": "if o.n == limit {\n\t\treturn option.None",
+      "rule": "Unpack is None only for none.",
+      "killers": [
+        "std/dense:law:OptRoundTrips"
+      ],
+      "anchor": {
+        "tests": [
+          "std/dense:law:OptRoundTrips"
+        ]
+      }
+    },
+    {
+      "name": "dense-intern-forgets",
+      "origin": "wf10 DN2",
+      "file": "std/dense/intern.ergo",
+      "from": "\t\ts.ids = s.ids.Put(v, id)\n",
+      "to": "\t\ts.ids = s.ids\n",
+      "rule": "Intern finds a value interned before: interning is a bijection between values seen and ids.",
+      "killers": [
+        "std/dense:law:InternTwiceSameID"
+      ],
+      "anchor": {
+        "tests": [
+          "std/dense:law:InternTwiceSameID"
+        ]
+      }
+    },
+    {
+      "name": "dense-intern-value-first",
+      "origin": "wf10 DN2",
+      "file": "std/dense/intern.ergo",
+      "from": "func Value[T comparable](s Interner[T], id ID[T]) T { s.rows[int(id.n)] }",
+      "to": "func Value[T comparable](s Interner[T], id ID[T]) T { s.rows[0] }",
+      "rule": "Value is the value interned under its id.",
+      "killers": [
+        "std/dense:law:ValueOfIntern"
+      ],
+      "anchor": {
+        "tests": [
+          "std/dense:law:ValueOfIntern"
+        ]
+      }
+    },
+    {
+      "name": "dense-interned-off-by-one",
+      "origin": "wf10 DN2",
+      "file": "std/dense/intern.ergo",
+      "from": "func Interned[T comparable](s Interner[T]) int { s.rows.Len() }",
+      "to": "func Interned[T comparable](s Interner[T]) int { s.rows.Len() + 1 }",
+      "rule": "Interned is the count of distinct values.",
+      "killers": [
+        "std/dense:law:ValueOfIntern"
+      ],
+      "anchor": {
+        "tests": [
+          "std/dense:law:ValueOfIntern"
+        ]
+      }
+    },
+    {
+      "name": "dense-lookup-never-finds",
+      "origin": "wf10 DN2",
+      "file": "std/dense/intern.ergo",
+      "from": "Option[ID[T]] { s.ids.Get(v) }",
+      "to": "Option[ID[T]] { None }",
+      "rule": "Lookup finds an interned value.",
+      "killers": [
+        "std/dense:law:ValueOfIntern"
+      ],
+      "anchor": {
+        "tests": [
+          "std/dense:law:ValueOfIntern"
+        ]
+      }
+    },
+    {
+      "name": "dense-strings-compares-only-hash",
+      "origin": "wf10 DN2",
+      "file": "std/dense/intern.ergo",
+      "from": "\t\tif Text(s, id) == text {",
+      "to": "\t\tif true {",
+      "rule": "FindText compares the text, not only its hash slot: the first id in the probe sequence is not always the text.",
+      "killers": [
+        "std/dense:law:DistinctValuesDistinctIDs"
+      ],
+      "anchor": {
+        "tests": [
+          "std/dense:law:DistinctValuesDistinctIDs"
+        ]
+      }
+    },
+    {
+      "name": "dense-strings-settle-from-zero",
+      "origin": "wf10 DN2",
+      "file": "std/dense/intern.ergo",
+      "from": "\tlet mut start = s.text.Len()\n",
+      "to": "\tlet mut start = 0\n",
+      "rule": "A settled text's offsets start after the texts settled before it.",
+      "killers": [
+        "std/dense:law:ValueOfIntern"
+      ],
+      "anchor": {
+        "tests": [
+          "std/dense:law:ValueOfIntern"
+        ]
+      }
+    },
+    {
+      "name": "dense-strings-settles-every-text",
+      "origin": "wf10 DN2",
+      "file": "std/dense/intern.ergo",
+      "from": "\tif s.pending > 0 && s.pending >= s.text.Len() {\n",
+      "to": "\tif s.pending > 0 {\n",
+      "rule": "Waiting texts are joined onto the one string only when they hold as many bytes as it, so each byte is copied a bounded number of times (Dense stores 4).",
+      "killers": [
+        "std/dense:StringsInternGrowsSlowly"
+      ],
+      "anchor": {
+        "tests": [
+          "std/dense:StringsInternGrowsSlowly"
+        ]
+      }
+    },
+    {
+      "name": "dense-strings-spans-chained",
+      "origin": "wf10 DN2",
+      "file": "std/dense/intern.ergo",
+      "from": "\t\ts.spans = s.spans.Append(uint32(start))\n\t\ts.spans = s.spans.Append(uint32(start + t.Len()))\n",
+      "to": "\t\ts.spans = s.spans.Append(uint32(start)).Append(uint32(start + t.Len()))\n",
+      "rule": "Settling appends its offsets in amortized constant space; a chained Append copies the offsets each time (Dense stores 4).",
+      "killers": [],
+      "gap": "go-tree: internal/stage0/lower:TestDenseStringsCounts; goes with the Go. The mutant (intern.ergo settle, line 207) writes the two offset appends as one chain s.spans = s.spans.Append(a).Append(b) on the same place: the lowering folds the chain into the same two in-place appends as the two statements (checked: TestDenseStringsCounts receipt is unchanged at n=4096/8192, 822824/1592264 bytes and 8516/16735 allocations, and every std/dense law passes with it applied, `ergo test --fresh ./dense` exit 0), so no Ergo program on the native route observes the difference; the row guards only the Go lowering's promised in-place form (Dense stores 4) and goes with the Go."
     }
   ]
 }
