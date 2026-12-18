@@ -387,7 +387,7 @@ func extStepRC(h mut rcHeap, fb mut rcFiber, c rcFrame, got rcResult) rcResult {
 				return rcDefect("nb2 interp: \(name) of no Ref cell")
 			}
 			if h.cells[id].kind == rcKindRefPoisoned {
-				return rcDefect("panic: sync: Ref poisoned by a defect in Update")
+				return rcDefect(refPoisoned)
 			}
 			let vs = capsRC(h, a[1], name)
 			return feedRC(h, fb, rcFrame{..c, k: rcThen{..t, c: id}}, a[1].n, vs.Append(h.cells[id].elems[0]))

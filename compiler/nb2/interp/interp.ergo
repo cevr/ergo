@@ -946,7 +946,7 @@ func external(m mut Machine, name string, args []V) V fails Defect {
 	if strings.HasPrefix(name, "ergo_task_alarm_") {
 		return try tokenExtern(m, name, args)
 	}
-	if strings.HasPrefix(name, "ergo_set_") || strings.HasPrefix(name, "ergo_task_") || name == "ergo_tasks_transform" {
+	if strings.HasPrefix(name, "ergo_set_") || strings.HasPrefix(name, "ergo_task_") || name == "ergo_tasks_transform" || name == "ergo_tasks_set_policy" {
 		return try taskExtern(m, name, args)
 	}
 	if strings.HasPrefix(name, "ergo_defect_") {

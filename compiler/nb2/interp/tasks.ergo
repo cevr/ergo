@@ -55,6 +55,22 @@ let tasksStatusDefect = 2
 let tasksStatusStopped = 3
 let tasksStatusOverSteps = 4
 
+// tasksSetPolicyOf is ergo_tasks_set_policy(descE, kind, limit, decide,
+// poff)'s rule (compiler/nativert/ergo_task.c): a negative limit and a
+// kind past Restart are defects, and the Set keeps the decide closure
+// only under Restart with a limit other than 0, so Restart{Limit: 0} never
+// reruns. The answer is the kind, the limit and whether decide is kept;
+// a kept decide answers each member defect, a wait >= 0 reruns the body.
+func tasksSetPolicyOf(kind int, limit int) (int, int, bool) fails Defect {
+	if limit < 0 {
+		fail Defect{Msg: "panic: tasks.Restart: a negative limit"}
+	}
+	if kind < 0 || kind > 2 {
+		fail Defect{Msg: setPolicyDefect}
+	}
+	(kind, limit, kind == tasksPolicyRestart && limit != 0)
+}
+
 // Set policies: tasks.FailFast, tasks.LogFailures, tasks.Restart.
 let tasksPolicyFailFast = 0
 let tasksPolicyLogFailures = 1
@@ -504,6 +520,10 @@ func taskExtern(m mut Machine, name string, args []V) V fails Defect {
 		let hasDecide = args.Len() > 3
 		return tasksNewSetCellPlain(m, args[0].N, kind, limit, decide, hasDecide)
 	}
+	if name == "ergo_tasks_set_policy" {
+		let (kind, limit, keep) = try tasksSetPolicyOf(args[1].N, args[2].N)
+		return tasksNewSetCellPlain(m, args[0].N, kind, limit, if keep { args[3] } else { unit() }, keep)
+	}
 	let c = try handleRefCell(m, args[0], name)
 	if name == "ergo_task_join" || name == "ergo_set_join" {
 		return unit()
@@ -585,6 +605,10 @@ func taskExternRC(h mut rcHeap, name string, args []rv, resTy int) rv fails Defe
 		let decide = if args.Len() > 3 { args[3] } else { rvZero() }
 		let hasDecide = args.Len() > 3
 		return tasksNewSetCellRC(h, args[0].n, kind, limit, decide, hasDecide)
+	}
+	if name == "ergo_tasks_set_policy" {
+		let (kind, limit, keep) = try tasksSetPolicyOf(args[1].n, args[2].n)
+		return tasksNewSetCellRC(h, args[0].n, kind, limit, if keep { args[3] } else { rvZero() }, keep)
 	}
 	let id = args[0].cell
 	if id <= 0 || id >= h.cells.Len() || !checkCellLive(h, id, name) || h.cells[id].kind != rcKindSet && h.cells[id].kind != rcKindTask {
@@ -1129,6 +1153,174 @@ law InterpAnswersContainedExitDefectAndDieRaise() {
 	assert xs[8].S == "t.ergo:3:2"
 	assert xs[9].N > 0
 	assert CheckRC(p, []V{}, got, m.Out.String()) == ""
+	true
+}
+
+// tasksPolicyLawProgram builds Main: a task running driver, which makes a
+// Set by ergo_tasks_set_policy(kind, limit, decide) whose decide answers d
+// for every member, starts f members that each print m and defect on
+// their first run only (each counts its runs in a Ref of its own), then
+// one member that prints g, and waits on the Set. Main exits the task and
+// returns its status.
+func tasksPolicyLawProgram(kind int, limit int, d int, f int) mir.Program {
+	let mut t = mir.NewTable()
+	let refTy = mir.Handle(&t, "cell:t.Ref", mir.TInt)
+	let decideTy = mir.FuncOf(&t, []int{mir.TInt}, mir.TInt, false)
+	let setTy = mir.Handle(&t, "taskset", mir.TUnit)
+	let pairTy = mir.TupleOf(&t, []int{mir.TInt, mir.TUnit})
+	let memTy = mir.FuncOf(&t, []int{}, mir.TUnit, false)
+	let driverTy = mir.FuncOf(&t, []int{}, mir.TInt, false)
+	let taskTy = mir.Handle(&t, "task", mir.TInt)
+	let strs = []string{"m", "die", "g"}
+	let mem = mir.NewFunc("mem", 1, []int{refTy, mir.TInt, mir.TInt, mir.TInt, mir.TString, mir.TBool, mir.TInt}, mir.TUnit, []int{}, []mir.Ins{
+		tasksExt("ergo_ref_get", 1, []int{0}),
+		tasksIns(mir.OConst, 2, -1, -1, -1, 1, []int{}),
+		tasksIns(mir.OBin, 3, 1, 2, mir.BAdd, 0, []int{}),
+		tasksExt("ergo_ref_set", -1, []int{0, 3}),
+		tasksIns(mir.OStr, 4, 0, -1, -1, 0, []int{}),
+		tasksExt("println", -1, []int{4}),
+		tasksIns(mir.ODrop, -1, 4, -1, -1, 0, []int{}),
+		tasksIns(mir.ODrop, -1, 0, -1, -1, 0, []int{}),
+		tasksIns(mir.OConst, 6, -1, -1, -1, 0, []int{}),
+		tasksIns(mir.OBin, 5, 1, 6, mir.BEq, 0, []int{}),
+		tasksIns(mir.OBranch, -1, 5, 0, 1, 0, []int{}),
+		tasksIns(mir.OLabel, -1, 0, -1, -1, 0, []int{}),
+		tasksIns(mir.ODefect, -1, 1, -1, -1, 0, []int{}),
+		tasksIns(mir.OLabel, -1, 1, -1, -1, 0, []int{}),
+		tasksIns(mir.ORet, -1, -1, -1, -1, 0, []int{}),
+	}, 0)
+	let good = mir.NewFunc("good", 0, []int{mir.TString}, mir.TUnit, []int{}, []mir.Ins{
+		tasksIns(mir.OStr, 0, 2, -1, -1, 0, []int{}),
+		tasksExt("println", -1, []int{0}),
+		tasksIns(mir.ODrop, -1, 0, -1, -1, 0, []int{}),
+		tasksIns(mir.ORet, -1, -1, -1, -1, 0, []int{}),
+	}, 0)
+	let decide = mir.NewFunc("decide", 1, []int{mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		tasksIns(mir.OConst, 1, -1, -1, -1, d, []int{}),
+		tasksIns(mir.ORet, -1, 1, -1, -1, 0, []int{}),
+	}, 0)
+	let mut dcode = []mir.Ins{
+		tasksIns(mir.OTypeDesc, 0, -1, -1, -1, mir.TUnit, []int{}),
+		tasksIns(mir.OConst, 1, -1, -1, -1, kind, []int{}),
+		tasksIns(mir.OConst, 2, -1, -1, -1, limit, []int{}),
+		tasksIns(mir.OClosure, 3, 2, -1, -1, 0, []int{}),
+		tasksIns(mir.OConst, 11, -1, -1, -1, -1, []int{}),
+		tasksExt("ergo_tasks_set_policy", 4, []int{0, 1, 2, 3, 11}),
+		tasksIns(mir.ODrop, -1, 3, -1, -1, 0, []int{}),
+		tasksIns(mir.OTypeDesc, 9, -1, -1, -1, mir.TInt, []int{}),
+		tasksIns(mir.OConst, 7, -1, -1, -1, 0, []int{}),
+	}
+	for _ in 0..f {
+		dcode = dcode.Append(tasksExt("ergo_ref_new", 10, []int{9, 7}))
+		dcode = dcode.Append(tasksIns(mir.OClosure, 8, 0, -1, -1, 0, []int{10}))
+		dcode = dcode.Append(tasksExt("ergo_set_go", 6, []int{4, 8}))
+		dcode = dcode.Append(tasksIns(mir.ODrop, -1, 8, -1, -1, 0, []int{}))
+	}
+	dcode = dcode.Append(tasksIns(mir.OClosure, 8, 1, -1, -1, 0, []int{}))
+	dcode = dcode.Append(tasksExt("ergo_set_go", 6, []int{4, 8}))
+	dcode = dcode.Append(tasksIns(mir.ODrop, -1, 8, -1, -1, 0, []int{}))
+	dcode = dcode.Append(tasksExt("ergo_set_wait", 5, []int{4}))
+	dcode = dcode.Append(tasksIns(mir.ODrop, -1, 4, -1, -1, 0, []int{}))
+	dcode = dcode.Append(tasksIns(mir.ORet, -1, 7, -1, -1, 0, []int{}))
+	let driver = mir.NewFunc("driver", 0, []int{mir.TInt, mir.TInt, mir.TInt, decideTy, setTy, pairTy, mir.TInt, mir.TInt, memTy, mir.TInt, refTy, mir.TInt}, mir.TInt, []int{}, dcode, 0)
+	let main = mir.NewFunc("Main", 0, []int{mir.TInt, mir.TInt, driverTy, taskTy, pairTy, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		tasksIns(mir.OTypeDesc, 0, -1, -1, -1, mir.TInt, []int{}),
+		tasksIns(mir.OTypeDesc, 1, -1, -1, -1, mir.TUnit, []int{}),
+		tasksIns(mir.OClosure, 2, 3, -1, -1, 0, []int{}),
+		tasksExt("ergo_task_go", 3, []int{2, 0, 1}),
+		tasksExt("ergo_task_exit", 4, []int{3}),
+		tasksIns(mir.OField, 5, 4, 0, -1, 0, []int{}),
+		tasksIns(mir.ODrop, -1, 3, -1, -1, 0, []int{}),
+		tasksIns(mir.ODrop, -1, 2, -1, -1, 0, []int{}),
+		tasksIns(mir.ORet, -1, 5, -1, -1, 0, []int{}),
+	}, 0)
+	mir.Program{Types: t, Funcs: []mir.Func{mem, good, decide, driver, main}, Strs: strs, Entry: 4, Globals: []int{}, Inits: []int{}}
+}
+
+// tasksPolicyLawWant is the runtime's rule (compiler/nativert/ergo_task.c:
+// ergo_tasks_set_policy keeps decide only under Restart with a limit other
+// than 0; set_restarts reruns a defected member while decide answers a
+// wait >= 0; set_member_defect_end closes the Set at an unrestarted defect
+// under FailFast and Restart, so later members are refused, and Wait
+// raises it) for tasksPolicyLawProgram: the task's status and the lines
+// printed. LogFailures drops each defect and runs every member.
+func tasksPolicyLawWant(kind int, limit int, d int, f int) (int, string) {
+	if f == 0 {
+		return (tasksStatusValue, "g\n")
+	}
+	if kind == tasksPolicyLogFailures {
+		return (tasksStatusValue, strings.Repeat("m\n", f) + "g\n")
+	}
+	if kind == tasksPolicyRestart && limit != 0 && d >= 0 {
+		return (tasksStatusValue, strings.Repeat("m\nm\n", f) + "g\n")
+	}
+	(tasksStatusDefect, "m\n")
+}
+
+// tasksPoisonLawProgram builds Main: a task whose body Updates a Ref with
+// a function that defects, so the Ref is poisoned; Main exits the task and
+// then reads the Ref.
+func tasksPoisonLawProgram() mir.Program {
+	let mut t = mir.NewTable()
+	let refTy = mir.Handle(&t, "cell:t.Ref", mir.TInt)
+	let fnTy = mir.FuncOf(&t, []int{mir.TInt}, mir.TInt, false)
+	let bodyTy = mir.FuncOf(&t, []int{}, mir.TInt, false)
+	let taskTy = mir.Handle(&t, "task", mir.TInt)
+	let pairTy = mir.TupleOf(&t, []int{mir.TInt, mir.TUnit})
+	let boom = mir.NewFunc("boom", 1, []int{mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		tasksIns(mir.ODefect, -1, 0, -1, -1, 0, []int{}),
+	}, 0)
+	let body = mir.NewFunc("body", 1, []int{refTy, fnTy, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		tasksIns(mir.OClosure, 1, 0, -1, -1, 0, []int{}),
+		tasksExt("ergo_ref_update", -1, []int{0, 1}),
+		tasksIns(mir.ODrop, -1, 1, -1, -1, 0, []int{}),
+		tasksIns(mir.ODrop, -1, 0, -1, -1, 0, []int{}),
+		tasksIns(mir.OConst, 2, -1, -1, -1, 0, []int{}),
+		tasksIns(mir.ORet, -1, 2, -1, -1, 0, []int{}),
+	}, 0)
+	let main = mir.NewFunc("Main", 0, []int{mir.TInt, mir.TInt, refTy, mir.TUnit, bodyTy, taskTy, pairTy, mir.TInt, mir.TUnit, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		tasksIns(mir.OTypeDesc, 0, -1, -1, -1, mir.TInt, []int{}),
+		tasksIns(mir.OTypeDesc, 1, -1, -1, -1, mir.TUnit, []int{}),
+		tasksIns(mir.OConst, 9, -1, -1, -1, 0, []int{}),
+		tasksExt("ergo_ref_new", 2, []int{0, 9}),
+		tasksIns(mir.ODup, -1, 2, -1, -1, 0, []int{}),
+		tasksIns(mir.OClosure, 4, 1, -1, -1, 0, []int{2}),
+		tasksExt("ergo_task_go", 5, []int{4, 0, 1}),
+		tasksExt("ergo_task_exit", 6, []int{5}),
+		tasksIns(mir.ODrop, -1, 5, -1, -1, 0, []int{}),
+		tasksIns(mir.ODrop, -1, 4, -1, -1, 0, []int{}),
+		tasksExt("ergo_ref_get", 7, []int{2}),
+		tasksIns(mir.ODrop, -1, 2, -1, -1, 0, []int{}),
+		tasksIns(mir.ORet, -1, 7, -1, -1, 0, []int{}),
+	}, 0)
+	mir.Program{Types: t, Funcs: []mir.Func{boom, body, main}, Strs: []string{"panic: boom"}, Entry: 2, Globals: []int{}, Inits: []int{}}
+}
+
+// A Set made by ergo_tasks_set_policy follows the runtime's rule on both
+// tiers (tasksPolicyLawWant: FailFast, LogFailures, and Restart whose
+// decide closure answers each member defect, for 0 to 3 failing members),
+// with no leak under reference counting; and a read of a Ref poisoned by
+// a defect in its Update raises the runtime's text (refPoisoned) on both.
+// Mutants interp-set-policy-ignores-the-decision,
+// interp-ref-poison-says-another-text.
+law InterpModelsSetPolicyAndRefPoisonAsTheRuntime(policy uint8, failing uint8, limit uint8, restarts bool) {
+	let kind = int(policy % 3)
+	let f = int(failing % 4)
+	let lim = int(limit % 3)
+	let d = if restarts { 0 } else { -1 }
+	sometimes kind == tasksPolicyRestart && lim != 0 && d < 0 && f > 0
+	let p = tasksPolicyLawProgram(kind, lim, d, f)
+	let (status, out) = tasksPolicyLawWant(kind, lim, d, f)
+	let mut m = New(p, 2000000)
+	let got = Call(&m, p.Entry, []V{})
+	assert got.Kind == RValue && got.V.N == status
+	assert m.Out.String() == out
+	assert CheckRC(p, []V{}, valueOf(IntV(status)), out) == ""
+	let q = tasksPoisonLawProgram()
+	let mut mq = New(q, 2000000)
+	let read = Call(&mq, q.Entry, []V{})
+	assert read.Kind == RDefect && read.Msg == "panic: sync.Ref is poisoned: a defect in an earlier Update or Modify may have left its value half written"
+	assert CheckRC(q, []V{}, read, "") == ""
 	true
 }
 
