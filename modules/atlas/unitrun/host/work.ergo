@@ -10,6 +10,7 @@ import github.com/cevr/ergo/modules/atlas/unitrun
 import github.com/cevr/ergo/modules/atlas/unitrun/lanework
 import option
 import queue
+import slices
 import sync
 import time
 
@@ -235,7 +236,8 @@ func WorkPass(store memory.Store, h Host, stopping sync.Ref[bool], see func(s Sa
 					lines = lines.Append("plan \(p.ID) waits: \(wt.Why)")
 				}
 			}
-			for _, r in open.Runs {
+			// A run its verifier blocked is ended on the ledger, but an answered ruling gives it one more verifier round.
+			for _, r in slices.Concat(open.Runs, try unitrun.RuledRuns(store)) {
 				if stop() {
 					break
 				}
