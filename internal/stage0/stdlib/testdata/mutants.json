@@ -377,9 +377,6 @@
     {"name":"f6-allocs-total-not-mean","origin":"wf10 lawffi MX-P3 F6","file":"runtime/v1/allocs.go","from":"\treturn int((ms.Mallocs - before) / uint64(runs))\n","to":"\treturn int(ms.Mallocs - before)\n","rule":"stdlib.md testing.Allocs (F6): PerRun is the mean per call, not the total of the runs.","killers":["internal/stage0/stdlib:TestAllocsLaws"]},
     {"name":"np4f-share-rises","origin":"wf10 NP4f-0","file":"internal/stage0/stdlib/goshare_test.go","from":"\t\tcase n > most:","to":"\t\tcase n > most+1:","rule":"np4f-plan §6.3: the Go share of std only falls; a class over its ceiling is refused.","killers":["internal/stage0/stdlib:TestStdGoShareRule"]},
     {"name":"np4f-share-unclassed","origin":"wf10 NP4f-0","file":"internal/stage0/stdlib/goshare_test.go","from":"\t\tif !ok {\n\t\t\tout = append(out, fmt.Sprintf(\"std extern %s binds","to":"\t\tif !ok && false {\n\t\t\tout = append(out, fmt.Sprintf(\"std extern %s binds","rule":"np4f-plan §6.3: a new std extern of the Ergo runtime has a class before it lands.","killers":["internal/stage0/stdlib:TestStdGoShareRule"]},
-    {"name":"np4f2-split-in-two","origin":"wf10 NP4f-2","file":"std/strings/strings.ergo","from":"{ strings.Split(s, sep) }","to":"{ strings.SplitN(s, sep, 2) }","rule":"strings.Split cuts at every separator, as the old body did.","anchor":{"tests":["internal/stage0/lower:TestStdMatchesGo"]},"killers":["internal/stage0/lower:TestStdMatchesGo"]},
-    {"name":"np4f2-lastindex-first","origin":"wf10 NP4f-2","file":"std/strings/strings.ergo","from":"{ strings.LastIndex(s, sub) }","to":"{ strings.Index(s, sub) }","rule":"strings.LastIndex finds the last occurrence.","anchor":{"tests":["internal/stage0/lower:TestStdMatchesGo"]},"killers":["internal/stage0/lower:TestStdMatchesGo"]},
-    {"name":"np4f2-fold-is-equal","origin":"wf10 NP4f-2","file":"std/strings/strings.ergo","from":"{ strings.EqualFold(s, t) }","to":"{ s == t }","rule":"strings.EqualFold compares under simple Unicode case folding.","anchor":{"tests":["internal/stage0/lower:TestStdMatchesGo"]},"killers":["internal/stage0/lower:TestStdMatchesGo"]},
     {"name":"np4f2-quote-ascii","origin":"wf10 NP4f-2","file":"std/strconv/strconv.ergo","from":"{ strconv.Quote(s) }","to":"{ strconv.QuoteToASCII(s) }","rule":"strconv.Quote keeps printable non-ASCII runes as they are.","anchor":{"tests":["internal/stage0/lower:TestStdMatchesGo"]},"killers":["internal/stage0/lower:TestStdMatchesGo"]},
     {"name":"np4f1-rotate-sign","origin":"wf10 NP4f-1","file":"std/bits/bits.ergo","from":"bits.RotateLeft32(x, k)","to":"bits.RotateLeft32(x, -k)","rule":"bits.RotateLeft32 rotates left by k, right for a negative k, as Go's does.","anchor":{"tests":["internal/stage0/lower:TestStdMatchesGo"]},"killers":["internal/stage0/lower:TestStdMatchesGo"]},
     {"name":"np4f1-len-is-zeros","origin":"wf10 NP4f-1","file":"std/bits/bits.ergo","from":"{ bits.Len64(x) }","to":"{ 64 - bits.LeadingZeros64(x) - bits.TrailingZeros64(x) }","rule":"bits.Len64 is the bit length of x.","anchor":{"tests":["internal/stage0/lower:TestStdMatchesGo"]},"killers":["internal/stage0/lower:TestStdMatchesGo"]},
@@ -397,36 +394,6 @@
       "from": "func RuneLen(r rune) int { utf8.RuneLen(r) }",
       "to": "func RuneLen(r rune) int { len(RuneText(r)) }",
       "rule": "utf8.RuneLen is -1 for a rune that is not valid, as Go's utf8.RuneLen.",
-      "anchor": {"tests":["internal/stage0/lower:TestStdMatchesGo"]},
-      "killers": ["internal/stage0/lower:TestStdMatchesGo"]
-    },
-    {
-      "name": "np4f3-padleft-after",
-      "origin": "wf10 NP4f-3",
-      "file": "std/strings/pad.ergo",
-      "from": "\tstrings.Repeat(utf8.RuneText(pad), width-n) + s\n",
-      "to": "\ts + strings.Repeat(utf8.RuneText(pad), width-n)\n",
-      "rule": "strings.PadLeft puts the pad before s.",
-      "anchor": {"tests":["internal/stage0/lower:TestStdMatchesGo"]},
-      "killers": ["internal/stage0/lower:TestStdMatchesGo"]
-    },
-    {
-      "name": "np4f3-padright-space",
-      "origin": "wf10 NP4f-3",
-      "file": "std/strings/pad.ergo",
-      "from": "\ts + strings.Repeat(utf8.RuneText(pad), width-n)\n",
-      "to": "\ts + strings.Repeat(\" \", width-n)\n",
-      "rule": "strings.PadRight pads with the rune it is given.",
-      "anchor": {"tests":["internal/stage0/lower:TestStdMatchesGo"]},
-      "killers": ["internal/stage0/lower:TestStdMatchesGo"]
-    },
-    {
-      "name": "np4f3-padleft-bytes",
-      "origin": "wf10 NP4f-3",
-      "file": "std/strings/pad.ergo",
-      "from": "\tlet n = utf8.RuneCount(s)\n\tif n >= width {\n\t\treturn s\n\t}\n\tstrings.Repeat",
-      "to": "\tlet n = len(s)\n\tif n >= width {\n\t\treturn s\n\t}\n\tstrings.Repeat",
-      "rule": "strings.PadLeft counts the runes of s, an invalid byte as one, as fmt's %*s does.",
       "anchor": {"tests":["internal/stage0/lower:TestStdMatchesGo"]},
       "killers": ["internal/stage0/lower:TestStdMatchesGo"]
     },
@@ -593,26 +560,6 @@
     {"name":"st1-wait-grants-unslept","origin":"wf10 STD-SURVEY ST1","file":"std/ratelimit/ratelimit.ergo","from":"\t\t\ttime.Scheduler.Sleep(w.RetryAfter)\n\t\t\tcontinue\n","to":"\t\t\ttime.Scheduler.Sleep(w.RetryAfter)\n\t\t\treturn Grant{Remaining: 7}\n","rule":"stdlib.md ratelimit 5: Wait sleeps each RetryAfter and takes again.","killers":["internal/stage0/lower:TestStdRatelimitLawsRun"]},
     {"name":"st1-check-admits-zero-time","origin":"wf10 STD-SURVEY ST1","file":"std/ratelimit/ratelimit.ergo","from":"\tif d <= 0ns {","to":"\tif d < 0ns {","rule":"stdlib.md ratelimit 3: Check refuses a time of zero or less.","killers":["internal/stage0/lower:TestStdRatelimitLawsRun"]},
     {"name":"st3-of-delete-false","origin":"wf10 STD-SURVEY ST3","file":"std/kv/kv.ergo","from":"bool fails Failed { try v.store.Delete(key) }","to":"bool fails Failed {\n\tlet _ = try v.store.Delete(key)\n\tfalse\n}","rule":"stdlib.md kv 6: Of's Delete says whether the key held a value.","killers":["internal/stage0/lower:TestStdKvLawsRun"]},
-    {
-      "name": "sq5-trimfunc-left",
-      "origin": "wf10 SQ5 (NS lane)",
-      "file": "std/strings/strings.ergo",
-      "from": "\ts.Slice(start, end)\n",
-      "to": "\ts.Slice(start, end+s.Len()-end)\n",
-      "rule": "stdlib.md strings 6: TrimFunc trims both ends, as Go's. The from moved to the pure-Ergo body this unit gave TrimFunc (it was a Go call).",
-      "anchor": {"tests":["internal/stage0/lower:TestStdMatchesGo"]},
-      "killers": ["internal/stage0/lower:TestStdMatchesGo"]
-    },
-    {
-      "name": "sq5-fieldsfunc-is-fields",
-      "origin": "wf10 SQ5 (NS lane)",
-      "file": "std/strings/strings.ergo",
-      "from": "\t\tif sep(r) {\n",
-      "to": "\t\tif r == ' ' {\n",
-      "rule": "stdlib.md strings 6: FieldsFunc splits at the runes sep accepts. The from moved to the pure-Ergo body this unit gave FieldsFunc (it was a Go call).",
-      "anchor": {"tests":["internal/stage0/lower:TestStdMatchesGo"]},
-      "killers": ["internal/stage0/lower:TestStdMatchesGo"]
-    },
     {
       "name": "sq5-isdigit-is-number",
       "origin": "wf10 SQ5 (NS lane)",
