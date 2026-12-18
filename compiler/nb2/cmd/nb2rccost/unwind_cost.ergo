@@ -235,7 +235,7 @@ func unwindCostScalarChainProg(arity uint8) mir.Program {
 			}
 			code = code.Append(unwindCostIns(mir.ORet, -1, sumLoc, -1, -1))
 		}
-		funcs = funcs.Append(mir.Func{..mir.NewFunc("scalar" + strconv.Itoa(d), nArgs, locals, mir.TInt, []int{}, code, 0), MutArgs: muts})
+		funcs = funcs.Append(mir.Func{..mir.NewFunc("scalar"+strconv.Itoa(d), nArgs, locals, mir.TInt, []int{}, code, 0), MutArgs: muts})
 	}
 	let mainIdx = funcs.Len()
 	let mut mainLocals = []int{mir.TInt}
@@ -314,7 +314,7 @@ func unwindCostCountedChainProg(arity uint8) mir.Program {
 		code = code.Append(unwindCostIns(mir.OBin, 5, 5, 8, mir.BAdd))
 		code = code.Append(unwindCostIns(mir.OBin, 5, 5, 9, mir.BAdd))
 		code = code.Append(unwindCostIns(mir.ORet, -1, 5, -1, -1))
-		funcs = funcs.Append(mir.Func{..mir.NewFunc("counted" + strconv.Itoa(d), 1, locals, mir.TInt, []int{}, code, 0), MutArgs: []bool{false}})
+		funcs = funcs.Append(mir.Func{..mir.NewFunc("counted"+strconv.Itoa(d), 1, locals, mir.TInt, []int{}, code, 0), MutArgs: []bool{false}})
 	}
 
 	let mainIdx = funcs.Len()
