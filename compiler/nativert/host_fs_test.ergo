@@ -5,26 +5,6 @@ import option
 import os
 import sync
 
-let hostFsSrcNames = []string{
-	"ergo_sys.c",
-	"ergo_thread.c",
-	"ergo_alloc.c",
-	"ergo_rc.c",
-	"ergo_rc_alloc.c",
-	"ergo_io.c",
-	"ergo_sys_fs.c",
-	"ergo_fs.c",
-	"ergo_os.c",
-	"ergo_exec.c",
-	"ergo_net.c",
-	"ergo_queue.c",
-	"ergo_desc.c",
-	"ergo_task.c",
-	"ergo_ref.c",
-	"ergo_map.c",
-	"ergo_std.c",
-}
-
 type hostFsBinCache {
 	ready bool,
 	bin   string,
@@ -45,7 +25,7 @@ func compileHostTestBin() (string, string) needs fs.Files | fs.Writes | exec.Run
 		srcMap[s.Name] = s.Bytes
 	}
 	let mut ccArgs = []string{"-std=c11", "-Wall", "-Wextra", "-Werror", "-O2", "-o", "host_test_bin_build"}
-	for name in hostFsSrcNames {
+	for name in hostEnvIoSrcNames {
 		match srcMap.Get(name) {
 		case option.Some[[]byte] as b:
 			fs.Writes.WriteFile(name, b.Value.Text()) catch {

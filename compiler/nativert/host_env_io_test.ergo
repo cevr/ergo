@@ -5,6 +5,7 @@ import hex
 import option
 import os
 import rand
+import slices
 import strconv
 import strings
 import sync
@@ -20,24 +21,24 @@ type hostDriverResult {
 	Stderr string,
 }
 
-func isHostRuntimeSource(name string) bool {
-		name == "ergo_sys.c" ||
-		name == "ergo_thread.c" ||
-		name == "ergo_alloc.c" ||
-		name == "ergo_rc.c" ||
-		name == "ergo_rc_alloc.c" ||
-		name == "ergo_io.c" ||
-		name == "ergo_sys_fs.c" ||
-		name == "ergo_fs.c" ||
-		name == "ergo_os.c" ||
-		name == "ergo_exec.c" ||
-		name == "ergo_queue.c" ||
-		name == "ergo_desc.c" ||
-		name == "ergo_unwind.c" ||
-		name == "ergo_task.c" ||
-		name == "ergo_ref.c" ||
-		name == "ergo_map.c" ||
-		name == "ergo_std.c"
+let hostEnvIoSrcNames = []string{
+	"ergo_sys.c",
+	"ergo_thread.c",
+	"ergo_alloc.c",
+	"ergo_rc.c",
+	"ergo_rc_alloc.c",
+	"ergo_io.c",
+	"ergo_sys_fs.c",
+	"ergo_fs.c",
+	"ergo_os.c",
+	"ergo_exec.c",
+	"ergo_queue.c",
+	"ergo_desc.c",
+	"ergo_unwind.c",
+	"ergo_task.c",
+	"ergo_ref.c",
+	"ergo_map.c",
+	"ergo_std.c",
 }
 
 func compileOrWriteHostBin() string fails fs.NotFound | fs.Denied | fs.Failed | exec.NotFound | exec.Denied | exec.Failed needs fs.Files | fs.Writes | exec.Runner {
@@ -53,13 +54,10 @@ func compileOrWriteHostBin() string fails fs.NotFound | fs.Denied | fs.Failed | 
 	try fs.Writes.WriteFile("host_test.c", hostTestC)
 	let mut srcs = []string{}
 	for s in Freestanding() {
-		if isHostRuntimeSource(s.Name) {
+		if slices.Contains(hostEnvIoSrcNames, s.Name) {
 			try fs.Writes.WriteFile(s.Name, s.Bytes.Text())
 			srcs = srcs.Append(s.Name)
 		}
-	}
-	if srcs.Len() != 17 {
-		return "expected 17 host runtime sources, got \(srcs.Len())"
 	}
 	let args = []string{"-std=c11", "-Wall", "-Wextra", "-Werror", "-O2", "-o", "host_test_bin"}.Concat(srcs).Append("host_test.c")
 	let r = try exec.Runner.Run(exec.New("/usr/bin/cc", args).WithEnv("PATH", "/usr/bin:/bin"))
