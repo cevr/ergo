@@ -1,0 +1,398 @@
+import compiler/check/modcheck
+import compiler/nb2
+import compiler/nb2/emit
+import compiler/nb2/fromcheck
+import compiler/nb2/mir
+import compiler/nb2/rc
+import compiler/objfmt
+import fs
+import strconv
+import strings
+
+// UnwindCost is the static native code-size and unwind-table cost of
+// emitting one Ergo program with and without .rodata ErgoUnwindTable data:
+// HotTextBytesWith and HotTextBytesWithout count emitted .text machine bytes
+// across all hot user functions and thunks (excluding the single startup call
+// to ergo_unwind_register in entryMain and cold defect stubs), while
+// RodataUnwindBytes and Sites count the emitted ErgoUnwindTable bytes and
+// return-PC unwind sites.
+type UnwindCost {
+	HotTextBytesWith    int,
+	HotTextBytesWithout int,
+	RodataUnwindBytes   int,
+	Sites               int,
+}
+
+func unwindCostErr() UnwindCost {
+	UnwindCost{HotTextBytesWith: -1, HotTextBytesWithout: -2, RodataUnwindBytes: -1, Sites: -1}
+}
+
+type unwindCostFiles { modText string, progText string } implements fs.Files
+
+func ReadFile(f unwindCostFiles, path string) string fails fs.NotFound | fs.Denied | fs.Failed {
+	if path == "/ws/ergo.mod" {
+		return f.modText
+	}
+	if path == "/ws/prog.ergo" {
+		return f.progText
+	}
+	fail fs.NotFound{Path: path}
+}
+
+func ReadDir(f unwindCostFiles, path string) []string fails fs.NotFound | fs.Denied | fs.Failed {
+	if path == "/ws" || path == "/ws/" {
+		return []string{"ergo.mod", "prog.ergo"}
+	}
+	fail fs.NotFound{Path: path}
+}
+
+func Stat(f unwindCostFiles, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
+	if path == "/ws" || path == "/ws/" {
+		return fs.Info{Name: "ws", Size: 0, Dir: true, Perm: 493}
+	}
+	if path == "/ws/ergo.mod" {
+		return fs.Info{Name: "ergo.mod", Size: f.modText.Len(), Dir: false, Perm: 420}
+	}
+	if path == "/ws/prog.ergo" {
+		return fs.Info{Name: "prog.ergo", Size: f.progText.Len(), Dir: false, Perm: 420}
+	}
+	fail fs.NotFound{Path: path}
+}
+
+func Lstat(f unwindCostFiles, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
+	try f.Stat(path)
+}
+
+func unwindCostCompile(src string) mir.Program fails fromcheck.Refused | nb2.CheckFailed {
+	let mem = unwindCostFiles{modText: "module prog\n", progText: src}
+	let entry = if strings.Contains(src, "func Main(") || !strings.Contains(src, "func main(") {
+		"Main"
+	} else {
+		"main"
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		try nb2.Compile("/ws", "", []string{"."}, "prog", entry)
+	}
+}
+
+func unwindCostStripUnwind(p mir.Program) mir.Program {
+	let mut fs = []mir.Func{}
+	for f in p.Funcs {
+		fs = fs.Append(mir.Func{..f, UnwindSlots: []int{}, UnwindSites: []mir.UnwindSite{}})
+	}
+	mir.Program{..p, Funcs: fs}
+}
+
+func unwindCostFindSec(d objfmt.DecodedELF, name string) int {
+	for i, s in d.SecNames {
+		if s == name {
+			return i
+		}
+	}
+	-1
+}
+
+func unwindCostFindSym(d objfmt.DecodedELF, name string) int {
+	for i, s in d.SymNames {
+		if s == name {
+			return i
+		}
+	}
+	-1
+}
+
+func unwindCostHotTextBytes(d objfmt.DecodedELF) int {
+	let textSec = unwindCostFindSec(d, ".text")
+	if textSec < 0 {
+		return -1
+	}
+	let mut total = 0
+	for i, name in d.SymNames {
+		if int(d.SymShndx[i]) != textSec || d.SymKinds[i] != objfmt.SymFunc {
+			continue
+		}
+		if name == "main" || name == "nb2.main" || name == "nb2.defect" || name == "nb2.defect.flush" {
+			continue
+		}
+		if strings.HasPrefix(name, "nb2.") {
+			total = total + int(d.SymSizes[i])
+		}
+	}
+	total
+}
+
+func unwindCostTableStats(raw []byte, d objfmt.DecodedELF) (int, int) {
+	let mut total = 0
+	for i, name in d.SymNames {
+		if strings.HasPrefix(name, ".L.nb2.unwind.") {
+			total = total + int(d.SymSizes[i])
+		}
+	}
+	let tblSym = unwindCostFindSym(d, ".L.nb2.unwind.table")
+	if tblSym < 0 || d.SymSizes[tblSym] < uint64(48) {
+		return (-1, -1)
+	}
+	let sec = int(d.SymShndx[tblSym])
+	if sec < 0 || sec >= d.SecOffsets.Len() {
+		return (-1, -1)
+	}
+	let tblOff = int(d.SecOffsets[sec]) + int(d.SymValues[tblSym])
+	let sites = objfmt.ReadU32At(raw, tblOff+40) catch {
+	case objfmt.Short:
+		return (-1, -1)
+	}
+	(total, int(sites))
+}
+
+func unwindCostFromObjects(objWith []byte, objWithout []byte) UnwindCost {
+	let dWith = objfmt.DecodeELF64(objWith) catch {
+	case objfmt.DecodeError:
+		return unwindCostErr()
+	}
+	let dWithout = objfmt.DecodeELF64(objWithout) catch {
+	case objfmt.DecodeError:
+		return unwindCostErr()
+	}
+	let hotWith = unwindCostHotTextBytes(dWith)
+	let hotWithout = unwindCostHotTextBytes(dWithout)
+	let (uwBytes, sites) = unwindCostTableStats(objWith, dWith)
+	if hotWith < 0 || hotWithout < 0 || uwBytes < 0 || sites < 0 {
+		return unwindCostErr()
+	}
+	UnwindCost{
+		HotTextBytesWith:    hotWith,
+		HotTextBytesWithout: hotWithout,
+		RodataUnwindBytes:   uwBytes,
+		Sites:               sites,
+	}
+}
+
+func unwindCostMeasurePrograms(pWith mir.Program, pWithout mir.Program) UnwindCost {
+	let objWith = emit.ObjectRC(pWith, true) catch {
+	case emit.NotEmitted:
+		return unwindCostErr()
+	}
+	let objWithout = emit.ObjectRC(pWithout, true) catch {
+	case emit.NotEmitted:
+		return unwindCostErr()
+	}
+	unwindCostFromObjects(objWith, objWithout)
+}
+
+func unwindCostMeasureMir(mirProg mir.Program) UnwindCost {
+	let pWith = rc.Insert(mirProg)
+	let pWithout = unwindCostStripUnwind(pWith)
+	unwindCostMeasurePrograms(pWith, pWithout)
+}
+
+// MeasureUnwindCost compiles src through nb2, inserts Perceus RC and unwind
+// metadata, and emits two ELF64 objects with and without ErgoUnwindTable
+// entries to measure hot-path .text bytes and unwind-table byte density.
+func MeasureUnwindCost(src string) UnwindCost {
+	let mirProg = unwindCostCompile(src) catch {
+	case fromcheck.Refused | nb2.CheckFailed:
+		return unwindCostErr()
+	}
+	unwindCostMeasureMir(mirProg)
+}
+
+func unwindCostIns(op uint8, d int, a int, b int, c int) mir.Ins {
+	mir.Ins{Op: op, D: d, A: a, B: b, C: c, K: 0, F: 0.0, Xs: []int{}, S: ""}
+}
+
+// unwindCostScalarChainProg builds a pure scalar call chain of depth 2..5
+// functions with 1..4 int arguments so emitted functions contain zero
+// counted unwind slots and an empty ErgoUnwindTable.
+func unwindCostScalarChainProg(arity uint8) mir.Program {
+	let depth = 2 + int(arity%uint8(4))
+	let nArgs = 1 + int((arity/uint8(4))%uint8(4))
+	let mut muts = []bool{}
+	let mut paramTys = []int{}
+	for _ in 0..nArgs {
+		muts = muts.Append(false)
+		paramTys = paramTys.Append(mir.TInt)
+	}
+	let mut funcs = []mir.Func{}
+	for d in 0..depth {
+		let mut locals = paramTys.Clone()
+		let sumLoc = locals.Len()
+		locals = locals.Append(mir.TInt)
+		let mut code = []mir.Ins{}
+		if d+1 < depth {
+			let mut xs = []int{}
+			for i in 0..nArgs {
+				xs = xs.Append(i)
+			}
+			let callRes = locals.Len()
+			locals = locals.Append(mir.TInt)
+			code = code.Append(mir.Ins{..unwindCostIns(mir.OCall, callRes, d+1, -1, -1), Xs: xs})
+			code = code.Append(unwindCostIns(mir.OBin, sumLoc, callRes, 0, mir.BAdd))
+			code = code.Append(unwindCostIns(mir.ORet, -1, sumLoc, -1, -1))
+		} else {
+			code = code.Append(unwindCostIns(mir.OMove, sumLoc, 0, -1, -1))
+			for i in 1..nArgs {
+				code = code.Append(unwindCostIns(mir.OBin, sumLoc, sumLoc, i, mir.BAdd))
+			}
+			code = code.Append(unwindCostIns(mir.ORet, -1, sumLoc, -1, -1))
+		}
+		funcs = funcs.Append(mir.Func{..mir.NewFunc("scalar" + strconv.Itoa(d), nArgs, locals, mir.TInt, []int{}, code, 0), MutArgs: muts})
+	}
+	let mainIdx = funcs.Len()
+	let mut mainLocals = []int{mir.TInt}
+	let mut xs = []int{}
+	for i in 0..nArgs {
+		let ai = mainLocals.Len()
+		mainLocals = mainLocals.Append(mir.TInt)
+		xs = xs.Append(ai)
+	}
+	let resLoc = mainLocals.Len()
+	mainLocals = mainLocals.Append(mir.TInt)
+	let mut mainCode = []mir.Ins{}
+	for i in 0..nArgs {
+		mainCode = mainCode.Append(mir.Ins{..unwindCostIns(mir.OConst, 1+i, -1, -1, -1), K: i + 1})
+	}
+	mainCode = mainCode.Append(mir.Ins{..unwindCostIns(mir.OCall, resLoc, 0, -1, -1), Xs: xs})
+	mainCode = mainCode.Append(unwindCostIns(mir.ORet, -1, resLoc, -1, -1))
+	funcs = funcs.Append(mir.Func{..mir.NewFunc("Main", 1, mainLocals, mir.TInt, []int{}, mainCode, 0), MutArgs: []bool{false}})
+	mir.Program{Types: mir.NewTable(), Funcs: funcs, Strs: []string{}, Entry: mainIdx, Globals: []int{}, Inits: []int{}}
+}
+
+// unwindCostCountedChainProg builds a Perceus-counted call chain holding
+// live string, []int slice, and capturing closure locals across multiple
+// non-defecting hot calls (leaf OCall and closure OCallClo).
+func unwindCostCountedChainProg(arity uint8) mir.Program {
+	let depth = 1 + int(arity%uint8(3))
+	let callsPerFrame = 8 + int((arity/uint8(3))%uint8(4))
+	let mut t = mir.NewTable()
+	let slInt = mir.SliceOf(&t, mir.TInt)
+	let cloT = mir.FuncFails(&t, []int{mir.TInt}, mir.TInt, []int{})
+
+	// Func 0: leaf(x int) int
+	let leaf = mir.Func{
+		..mir.NewFunc("leaf", 1, []int{mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			mir.Ins{..unwindCostIns(mir.OConst, 1, -1, -1, -1), K: 1},
+			unwindCostIns(mir.OBin, 2, 0, 1, mir.BAdd),
+			unwindCostIns(mir.ORet, -1, 2, -1, -1),
+		}, 0),
+		MutArgs: []bool{false},
+	}
+
+	// Func 1: cloFn(capStr string, capSlice []int, v int) int
+	let cloFn = mir.Func{
+		..mir.NewFunc("cloFn", 3, []int{mir.TString, slInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			unwindCostIns(mir.OLen, 3, 0, -1, -1),
+			unwindCostIns(mir.OLen, 4, 1, -1, -1),
+			unwindCostIns(mir.OBin, 5, 3, 4, mir.BAdd),
+			unwindCostIns(mir.OBin, 5, 5, 2, mir.BAdd),
+			unwindCostIns(mir.ORet, -1, 5, -1, -1),
+		}, 0),
+		MutArgs: []bool{false, false, false},
+	}
+
+	let mut funcs = []mir.Func{leaf, cloFn}
+	for d in 0..depth {
+		// Locals: 0=x, 1=str, 2=elem0, 3=slice, 4=clo, 5=acc, 6=tmp1, 7=tmp2, 8=lenS, 9=lenX
+		let locals = []int{mir.TInt, mir.TString, mir.TInt, slInt, cloT, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt}
+		let mut code = []mir.Ins{
+			mir.Ins{..unwindCostIns(mir.OStr, 1, 0, -1, -1), K: 0},
+			mir.Ins{..unwindCostIns(mir.OConst, 2, -1, -1, -1), K: d + 1},
+			mir.Ins{..unwindCostIns(mir.OSlice, 3, -1, -1, -1), Xs: []int{2}},
+			mir.Ins{..unwindCostIns(mir.OClosure, 4, 1, -1, -1), Xs: []int{1, 3}},
+			unwindCostIns(mir.OMove, 5, 0, -1, -1),
+		}
+		for _ in 0..callsPerFrame {
+			code = code.Append(mir.Ins{..unwindCostIns(mir.OCall, 6, 0, -1, -1), Xs: []int{5}})
+			code = code.Append(mir.Ins{..unwindCostIns(mir.OCallClo, 7, 4, -1, -1), Xs: []int{6}})
+			code = code.Append(unwindCostIns(mir.OBin, 5, 5, 7, mir.BAdd))
+		}
+		if d+1 < depth {
+			code = code.Append(mir.Ins{..unwindCostIns(mir.OCall, 6, 2+d+1, -1, -1), Xs: []int{5}})
+			code = code.Append(unwindCostIns(mir.OBin, 5, 5, 6, mir.BAdd))
+		}
+		code = code.Append(unwindCostIns(mir.OLen, 8, 1, -1, -1))
+		code = code.Append(unwindCostIns(mir.OLen, 9, 3, -1, -1))
+		code = code.Append(unwindCostIns(mir.OBin, 5, 5, 8, mir.BAdd))
+		code = code.Append(unwindCostIns(mir.OBin, 5, 5, 9, mir.BAdd))
+		code = code.Append(unwindCostIns(mir.ORet, -1, 5, -1, -1))
+		funcs = funcs.Append(mir.Func{..mir.NewFunc("counted" + strconv.Itoa(d), 1, locals, mir.TInt, []int{}, code, 0), MutArgs: []bool{false}})
+	}
+
+	let mainIdx = funcs.Len()
+	let mainF = mir.Func{
+		..mir.NewFunc("Main", 1, []int{mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			mir.Ins{..unwindCostIns(mir.OCall, 1, 2, -1, -1), Xs: []int{0}},
+			unwindCostIns(mir.ORet, -1, 1, -1, -1),
+		}, 0),
+		MutArgs: []bool{false},
+	}
+	funcs = funcs.Append(mainF)
+	mir.Program{Types: t, Funcs: funcs, Strs: []string{"ergo-unwind"}, Entry: mainIdx, Globals: []int{}, Inits: []int{}}
+}
+
+func unwindCostGrowHotFunc(p mir.Program) mir.Program {
+	let mut target = p.Entry
+	for i in 0..p.Funcs.Len() {
+		if i != p.Entry {
+			target = i
+			break
+		}
+	}
+	let mut fs = []mir.Func{}
+	for i, f in p.Funcs {
+		if i != target {
+			fs = fs.Append(f)
+			continue
+		}
+		let k = f.Locals.Len()
+		let mut locals = f.Locals.Clone()
+		locals = locals.Append(mir.TInt)
+		let mut code = []mir.Ins{
+			mir.Ins{Op: mir.OConst, D: k, A: -1, B: -1, C: -1, K: 1, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OBin, D: k, A: k, B: k, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		}
+		for ins in f.Code {
+			code = code.Append(ins)
+		}
+		let mut codePos = []mir.Pos{}
+		if f.CodePos.Len() > 0 {
+			codePos = codePos.Append(f.Pos)
+			codePos = codePos.Append(f.Pos)
+			for pos in f.CodePos {
+				codePos = codePos.Append(pos)
+			}
+		}
+		let mut sites = []mir.UnwindSite{}
+		for s in f.UnwindSites {
+			sites = sites.Append(mir.UnwindSite{..s, Ins: s.Ins + 2})
+		}
+		fs = fs.Append(mir.Func{..f, Locals: locals, Code: code, CodePos: codePos, UnwindSites: sites})
+	}
+	mir.Program{..p, Funcs: fs}
+}
+
+// UnwindZeroHotPathOverhead: for every arity, emitting .rodata ErgoUnwindTable
+// metadata adds 0 bytes of .text machine code to pure scalar and
+// Perceus-counted slice/string/closure call chains (excluding the single
+// startup call to ergo_unwind_register in entryMain), keeps unwind table
+// density within <= 24 * Sites + 64 bytes, and MeasureUnwindCost's measurer
+// detects hot .text byte growth when an extra instruction is emitted.
+//
+// Kills mutant 'nb2rccost-unwind-ignores-hot-text-growth'.
+law UnwindZeroHotPathOverhead(arity uint8) {
+	let scalar = unwindCostMeasureMir(unwindCostScalarChainProg(arity))
+	let counted = unwindCostMeasureMir(unwindCostCountedChainProg(arity))
+	let scalarOk = scalar.HotTextBytesWith > 0 &&
+		scalar.HotTextBytesWith == scalar.HotTextBytesWithout &&
+		scalar.Sites == 0 &&
+		scalar.RodataUnwindBytes <= 24*scalar.Sites+64
+	let countedOk = counted.HotTextBytesWith > 0 &&
+		counted.HotTextBytesWith == counted.HotTextBytesWithout &&
+		counted.Sites > 0 &&
+		counted.RodataUnwindBytes > 48 &&
+		counted.RodataUnwindBytes <= 24*counted.Sites+64
+	let pWith = rc.Insert(unwindCostScalarChainProg(arity))
+	let pWithout = unwindCostStripUnwind(pWith)
+	let pGrown = unwindCostGrowHotFunc(pWith)
+	let grown = unwindCostMeasurePrograms(pGrown, pWithout)
+	scalarOk && countedOk && grown.HotTextBytesWith > grown.HotTextBytesWithout
+}
