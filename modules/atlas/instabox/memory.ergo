@@ -59,6 +59,9 @@ func Record(m Memory, name string) fails RecordFailed {
 	m.records.Update(func(rs []string) []string { rs.Append(name) })
 }
 
+// RecordNames is the names whose durable records were written, in order.
+func RecordNames(m Memory) []string { m.records.Get() }
+
 // Recorded is the number of records written.
 func Recorded(m Memory) int { m.records.Get().Len() }
 

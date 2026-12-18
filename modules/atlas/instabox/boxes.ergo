@@ -250,6 +250,31 @@ law OrgCapHolds(k int) {
 	m.Names().Len() == p.Cap
 }
 
+// HeldStartsHoldNoBox: over a run of starts past the cap, after every
+// step the durable records and the service's names are the same set: a
+// start the provider refuses wrote no record and holds no box, so a
+// restart finds no record of a box that was never made (mods
+// BoxPerSubagent HeldStartsHoldNoBox, its provider half; the order of
+// held starts is modules/atlas/refusal's AdmissionLine).
+law HeldStartsHoldNoBox(k int) {
+	let m = NewMemory()
+	let p = boxesPolicy(2, 3)
+	for i in 0..(3 + (if k < 0 { 0 - k } else { k })%4) {
+		let _ = boxesStart(m, p, Home{Root: "h"}, "s"+boxesItoa(i), Worker, []string{})
+		let names = m.Names()
+		let records = m.RecordNames()
+		if names.Len() != records.Len() {
+			return false
+		}
+		for r in records {
+			if !slices.Contains(names, r) {
+				return false
+			}
+		}
+	}
+	true
+}
+
 // DepthHolds: a chain of orchestrators each starting the next stops at the
 // policy's depth: no box stands deeper (mods BoxTree, mutant noDepthCap).
 law DepthHolds(k int) {

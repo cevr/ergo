@@ -8032,6 +8032,22 @@
       "killers": [
         "modules/atlas/instabox:law:SubtreeRemoved"
       ]
+    },
+    {
+      "name": "atlas-envbox-record-before-cap-check",
+      "origin": "ATLAS-ENV-BOX-PROVIDER-AND-ITS-IN-BOX-BINARY",
+      "file": "modules/atlas/instabox/boxes.ergo",
+      "from": "\tlet listed = try Service.List()\n\tif listed.Len() >= p.Cap {\n\t\treturn Refused{Reason: \"the org holds \" + boxesItoa(listed.Len()) + \" boxes, the cap\"}\n\t}\n\tlet mut given = []string{}\n\tfor s in secrets {\n\t\tif s != p.CreateSecret {\n\t\t\tgiven = given.Append(s)\n\t\t}\n\t}\n\tmatch role {\n\tcase Orchestrator:\n\t\tgiven = given.Append(p.CreateSecret)\n\tcase Worker:\n\t}\n\ttry record(name)\n",
+      "to": "\ttry record(name)\n\tlet listed = try Service.List()\n\tif listed.Len() >= p.Cap {\n\t\treturn Refused{Reason: \"the org holds \" + boxesItoa(listed.Len()) + \" boxes, the cap\"}\n\t}\n\tlet mut given = []string{}\n\tfor s in secrets {\n\t\tif s != p.CreateSecret {\n\t\t\tgiven = given.Append(s)\n\t\t}\n\t}\n\tmatch role {\n\tcase Orchestrator:\n\t\tgiven = given.Append(p.CreateSecret)\n\tcase Worker:\n\t}\n",
+      "rule": "A start the provider refuses at the cap writes no durable record: records and the service's boxes stay the same set, so a restart never looks for a box that was never made (mods BoxPerSubagent HeldStartsHoldNoBox, the provider's half).",
+      "anchor": {
+        "tests": [
+          "modules/atlas/instabox:law:HeldStartsHoldNoBox"
+        ]
+      },
+      "killers": [
+        "modules/atlas/instabox:law:HeldStartsHoldNoBox"
+      ]
     }
   ]
 }
