@@ -214,6 +214,18 @@
       "killers": [
         "std/sql:law:HostRowsAgreeWithGoOnAScriptedEngine"
       ]
+    },
+    {
+      "name": "seal-sql-tx",
+      "origin": "wf10 SEALING-ROWS",
+      "file": "std/sql/sql.ergo",
+      "decl": "Tx",
+      "from": "type Tx {\n\tbound(),",
+      "to": "type Tx {",
+      "rule": "std sql's Tx, which only Transaction binds, declares a private operation, so no program value stands in for it and fakes a transaction boundary.",
+      "killers": [
+        "fixture:conformance/check/reject/std/sql-tx-is-sealed.ergo"
+      ]
     }
   ]
 }
