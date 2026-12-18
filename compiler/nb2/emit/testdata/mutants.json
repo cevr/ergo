@@ -2406,6 +2406,18 @@
       ]
     },
     {
+      "name": "emit-unwind-table-not-registered",
+      "origin": "wf10 W1214D NB2-EMIT-RODATA-UNWIND-TABLE-ZERO-HOT-COST r1",
+      "file": "compiler/nb2/emit/unwind.ergo",
+      "decl": "unwindEmitRegister",
+      "from": "\te.Call(rtSym(c, \"ergo_unwind_register\"))\n",
+      "to": "\t// ergo_unwind_register omitted\n",
+      "rule": "entryMainWith registers the emitted ErgoUnwindTable via ergo_unwind_register before package lets run; omitting registration leaves g_unwind_table NULL and leaks every counted frame slot on fiber defect unwind.",
+      "killers": [
+        "compiler/nb2/emit:law:unwindDefectSuite.EmitLinkedRCContainsDefectWithZeroLeaks"
+      ]
+    },
+    {
       "name": "nativert-task-alarm-settle-skipped-at-advance",
       "origin": "wf10 NATIVERT-TASK-ALARM-SETTLES-EAGERLY r1",
       "file": "compiler/nativert/ergo_timeline.c",

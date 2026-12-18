@@ -1,5 +1,5 @@
 CC ?= gcc
-CFLAGS ?= -std=c11 -Wall -Wextra -Werror -O2
+CFLAGS ?= -std=c11 -Wall -Wextra -Werror -O2 -fno-omit-frame-pointer
 ASAN_FLAGS = -fsanitize=address,undefined -g -DERGO_RC_CHECK
 # Freestanding: no libc headers' wrappers, no stack-protector canary (it reads
 # libc's thread pointer), no libc or crt at link time.
@@ -44,7 +44,7 @@ FREE_SCHED_SRCS = $(FREE_SRCS) fiber.c sched.c io_linux_uring.c io_fake.c
 FREE_TEST = $(CC) $(CFLAGS) $(FREE_FLAGS) -U_FORTIFY_SOURCE $(FREE_LDFLAGS) free_start.c free_test_libc.c
 BOUND ?= sh $(CURDIR)/../../scripts/bound/bound.sh run 2G --
 
-.PHONY: all test test-free test-hosted test-freestanding test-heap-free test-heap-tsan test-heap-check test-free-arm64 test-free-darwin bench-alloc test-sched-free test-io-free test-scope-free test-actor-free test-asan test-stack test-sched test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan test-scope test-scope-asan test-scope-tsan test-actor test-actor-asan test-actor-tsan test-script-free test-exec-pipe-free test-exec-detach-free test-exec-waitfor-free test-exec-ptyproc-free clean
+.PHONY: all test test-free test-hosted test-freestanding test-unwind-freestanding test-heap-free test-heap-tsan test-heap-check test-free-arm64 test-free-darwin bench-alloc test-sched-free test-io-free test-scope-free test-actor-free test-asan test-stack test-sched test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan test-scope test-scope-asan test-scope-tsan test-actor test-actor-asan test-actor-tsan test-script-free test-exec-pipe-free test-exec-detach-free test-exec-waitfor-free test-exec-ptyproc-free clean
 
 all: libergort.a
 
@@ -54,11 +54,11 @@ all: libergort.a
 libergort.a: $(OBJS)
 	$(AR) rcs $@ $(OBJS)
 
-test: test-hosted test-freestanding test-stack test-map-asan test-map-freestanding test-ref-asan test-ref-freestanding test-sched test-sched-free test-io-free test-scope-free test-actor-free test-heap-free test-heap-tsan test-heap-check test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan test-scope test-scope-asan test-scope-tsan test-actor test-actor-asan test-actor-tsan test-exec-running test-script-free test-exec-pipe-free test-exec-detach-free test-exec-waitfor-free test-exec-ptyproc-free
+test: test-hosted test-freestanding test-unwind-freestanding test-stack test-map-asan test-map-freestanding test-ref-asan test-ref-freestanding test-sched test-sched-free test-io-free test-scope-free test-actor-free test-heap-free test-heap-tsan test-heap-check test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan test-scope test-scope-asan test-scope-tsan test-actor test-actor-asan test-actor-tsan test-exec-running test-script-free test-exec-pipe-free test-exec-detach-free test-exec-waitfor-free test-exec-ptyproc-free
 
 # The freestanding-only runtime tests: every target above that links with no
 # libc (plus ergo_slots_test), named as one run.
-test-free: test-freestanding test-map-freestanding test-ref-freestanding test-sched-free test-io-free test-scope-free test-actor-free test-heap-free ergo_slots_test test-script-free test-exec-pipe-free test-exec-detach-free test-exec-waitfor-free test-exec-ptyproc-free
+test-free: test-freestanding test-unwind-freestanding test-map-freestanding test-ref-freestanding test-sched-free test-io-free test-scope-free test-actor-free test-heap-free ergo_slots_test test-script-free test-exec-pipe-free test-exec-detach-free test-exec-waitfor-free test-exec-ptyproc-free
 
 test-hosted: $(SRCS) ergo_rt_test.c ergo_rt.h
 	$(CC) $(CFLAGS) $(SRCS) ergo_rt_test.c -o ergo_rt_test_bin
@@ -118,6 +118,10 @@ test-ref-freestanding: $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_ref
 	$(CC) $(CFLAGS) $(FREE_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) free_start.c ergo_ref_test.c -o ergo_ref_test_free_bin
 	./ergo_ref_test_free_bin
 	rm -f ergo_ref_test_free_bin
+
+test-unwind-freestanding: $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_unwind_test.c ergo_unwind.h ergo_rt.h
+	$(CC) $(CFLAGS) $(FREE_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) free_start.c ergo_unwind_test.c -o ergo_unwind_test_free_bin
+	$(BOUND) ./ergo_unwind_test_free_bin; s=$$?; rm -f ergo_unwind_test_free_bin; exit $$s
 
 test-map: test-map-asan test-map-freestanding
 
