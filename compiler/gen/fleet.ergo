@@ -1,0 +1,408 @@
+import slices
+import strings
+
+let fleetRemotePath = "github.com/cevr/ergo/modules/fleet/remote"
+let fleetOwnerPath = "github.com/cevr/ergo/modules/fleet/owner"
+let fleetWirePath = "github.com/cevr/ergo/modules/fleet/wire"
+
+func fleetWireKey(field string) string {
+	if field == "" {
+		return field
+	}
+	strings.ToLower(field[0:1]) + field[1:field.Len()]
+}
+
+func fleetWireNames(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint32) []string {
+	let mut names = []string{}
+	let mut seen = []string{}
+	let add = func(n string) {
+		if !slices.Contains(seen, n) {
+			seen = seen.Append(n)
+			names = names.Append(Lit(n))
+		}
+	}
+	add("Done")
+	add("Rejected")
+	let opSt = int(st.OpStart[sid])
+	let opEn = opSt + int(st.OpLen[sid])
+	for oi in opSt..opEn {
+		let on = ot.Name[oi]
+		add(RequestName(on))
+		add(ReplyName(on))
+		let fSt = int(ot.FailStart[oi])
+		let fEn = fSt + int(ot.FailLen[oi])
+		for fi in fSt..fEn {
+			add(specFailureVariant(st, tp, sid, ot.FailTypeIDs[fi]))
+		}
+	}
+	add("reply")
+	add("failure")
+	add("value")
+	add("e")
+	for oi in opSt..opEn {
+		let pSt = int(ot.ParamStart[oi])
+		let pEn = pSt + int(ot.ParamLen[oi])
+		for pi in pSt..pEn {
+			add(fleetWireKey(FieldName(ft.Name[pi])))
+		}
+	}
+	names
+}
+
+// GenerateFleet emits <pkg>fleet/fleet.ergo over the hub at apiPath.
+func GenerateFleet(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint32, apiPath string, sc mut GenScratch) GeneratedPkg fails GenError {
+	if apiPath == "" {
+		return GenError{Reason: "the fleet package is written over the hub; run ergo gen api first"}
+	}
+	let opName = st.OpName[sid]
+	let pkgPath = st.PkgPath[sid]
+	let pkgName = LastElem(pkgPath)
+	let api = LastElem(apiPath)
+	let mut impSet = NewImportSet()
+	AddFixedImport(&impSet, "json", "json")
+	AddFixedImport(&impSet, "sync", "sync")
+	AddFixedImport(&impSet, apiPath, api)
+	AddFixedImport(&impSet, fleetRemotePath, "remote")
+	AddFixedImport(&impSet, fleetOwnerPath, "owner")
+	AddFixedImport(&impSet, fleetWirePath, "wire")
+	SetContractImport(&impSet, pkgPath, pkgName)
+	let opSt = int(st.OpStart[sid])
+	let opEn = opSt + int(st.OpLen[sid])
+	for oi in opSt..opEn {
+		let pSt = int(ot.ParamStart[oi])
+		let pEn = pSt + int(ot.ParamLen[oi])
+		for pi in pSt..pEn {
+			collectRPCTypeInto(tp, ft, pkgPath, ft.TypeID[pi], &impSet)
+		}
+		if ot.ResultType[oi] != NoIndex() {
+			collectRPCTypeInto(tp, ft, pkgPath, ot.ResultType[oi], &impSet)
+		}
+		let fSt = int(ot.FailStart[oi])
+		let fEn = fSt + int(ot.FailLen[oi])
+		for fi in fSt..fEn {
+			collectRPCTypeInto(tp, ft, pkgPath, ot.FailTypeIDs[fi], &impSet)
+		}
+	}
+	ResolveImportSet(&impSet)
+	try hubCheckFailures(st, tp, sid, opName)
+	let fixedNames = []string{"Client", "Local", "Remote", "Serve", "Agrees", "WireAgrees", "wireNames", "scripted", "callAt"}
+	let locals = []string{"client", "done", "rejected", "reply", "failure", "script", "given", "err"}
+	let mut checkPaths = slices.Clone(impSet.Paths)
+	let mut checkNames = slices.Clone(impSet.Names)
+	for oi in opSt..opEn {
+		let on = ot.Name[oi]
+		if slices.Contains(fixedNames, on) {
+			return GenError{Reason: opName + "." + on + ": the fleet client declares " + on + " itself; rename the operation"}
+		}
+		let pSt = int(ot.ParamStart[oi])
+		let pEn = pSt + int(ot.ParamLen[oi])
+		for pi in pSt..pEn {
+			let pn = ft.Name[pi]
+			if slices.Contains(locals, pn) {
+				return GenError{Reason: opName + "." + on + ": the parameter name " + pn + " is one the fleet client uses for a local; rename it"}
+			}
+			for impN in impSet.Names {
+				if pn == impN {
+					return GenError{Reason: opName + "." + on + ": the parameter name " + pn + " is the package " + impN + " the fleet client imports; rename it"}
+				}
+			}
+		}
+		let fSt = int(ot.FailStart[oi])
+		let fEn = fSt + int(ot.FailLen[oi])
+		for fi in fSt..fEn {
+			let e = TupleExpr(tp, ft, pkgPath, ot.FailTypeIDs[fi], &checkPaths, &checkNames)
+			if e == "remote.PeerUnreachable" || e == "remote.OutcomeUnknown" {
+				return GenError{Reason: opName + "." + on + ": its row already names " + e + ", which the fleet client adds"}
+			}
+		}
+	}
+
+	let fleetPkg = pkgName + "fleet"
+	let h = api
+	let row = "remote.PeerUnreachable | remote.OutcomeUnknown"
+	let codec = func(t string) string {
+		"json.Codec[" + h + "." + t + "]{MaxBytes: 0, MaxDepth: 0}"
+	}
+	let mut impPaths = []string{}
+	let mut impNames = []string{}
+	let mut body = ""
+	for _ in 0..2 {
+		ResetScratch(sc)
+		impPaths = slices.Clone(impSet.Paths)
+		impNames = slices.Clone(impSet.Names)
+		let b = &sc.Buf
+		let capName = ImportOf(impSet, pkgPath) + "." + opName
+		let names = fleetWireNames(st, ot, ft, tp, sid)
+		(*b).WriteString("// wireNames are the tags and keys of " + capName + "'s requests and outcomes, each\n// one byte of a call's payload (module fleet's package wire).\nlet wireNames = wire.NewNames([]string{" + strings.Join(names, ", ") + "})\n\n")
+
+		(*b).WriteString("// Client calls " + capName + " where it lives: in this process (Local) or at the\n// owner of a cell over a remote.Link (Remote). One call site,\n// client.Op(args), serves both: each operation's row is its own and\n// " + row + ", which a local call never fails.\n")
+		(*b).WriteString("type Client { at string, send func(r " + h + ".Request) " + h + ".Outcome fails " + row + " }\n\n")
+		(*b).WriteString("// Local is the Client of inner, in this process.\nfunc Local(inner " + capName + ") Client {\nClient{at: \"\", send: func(r " + h + ".Request) " + h + ".Outcome fails " + row + " { with context { " + capName + ": inner } { " + h + ".Call(r) } }}\n}\n\n")
+		(*b).WriteString("// Remote is the Client of the actor of cell, at its owner over link. A\n// call is the request's payload, consumed by its send (remote.Send).\nfunc Remote(link remote.Link, cell owner.Cell) Client {\nClient{at: string(cell), send: func(r " + h + ".Request) " + h + ".Outcome fails " + row + " {\n")
+		(*b).WriteString("let text = try remote.Send(remote.Prepare(cell, wire.Encode(wireNames, r)), link)\n")
+		(*b).WriteString("wire.Decode[" + h + ".Outcome](wireNames, text) catch {\ncase wire.Malformed as m:\nreturn remote.OutcomeUnknown{Cell: string(cell), Reason: " + Lit(fleetPkg+": the answer is no outcome of "+capName+": ") + " + m.Reason}\n}\n}}\n}\n\n")
+		(*b).WriteString("// Serve answers the text of a remote call on the bound " + capName + ", through\n// the hub's Call; a text that is no request of it fails remote.Malformed,\n// and nothing runs.\nfunc Serve(text string) string fails remote.Malformed needs " + capName + " {\n")
+		(*b).WriteString("let r = wire.Decode[" + h + ".Request](wireNames, text) catch {\ncase wire.Malformed:\nreturn remote.Malformed{Text: text}\n}\nwire.Encode(wireNames, " + h + ".Call(r))\n}\n")
+
+		for oi in opSt..opEn {
+			let on = ot.Name[oi]
+			let pSt = int(ot.ParamStart[oi])
+			let pEn = pSt + int(ot.ParamLen[oi])
+			let mut params = []string{}
+			let mut fields = []string{}
+			for pi in pSt..pEn {
+				let ex = TupleExpr(tp, ft, pkgPath, ft.TypeID[pi], &impPaths, &impNames)
+				params = params.Append(ft.Name[pi] + " " + ex)
+				fields = fields.Append(ft.FieldName[pi] + ": " + ft.Name[pi])
+			}
+			let mut sig = "func " + on + "(client Client"
+			if params.Len() > 0 {
+				sig = sig + ", " + strings.Join(params, ", ")
+			}
+			sig = sig + ")"
+			if ot.ResultType[oi] != NoIndex() {
+				sig = sig + " " + TupleExpr(tp, ft, pkgPath, ot.ResultType[oi], &impPaths, &impNames)
+			}
+			let fSt = int(ot.FailStart[oi])
+			let fEn = fSt + int(ot.FailLen[oi])
+			let mut fs = []string{}
+			for fi in fSt..fEn {
+				fs = fs.Append(TupleExpr(tp, ft, pkgPath, ot.FailTypeIDs[fi], &impPaths, &impNames))
+			}
+			fs = fs.Append(row)
+			sig = sig + " fails " + strings.Join(fs, " | ")
+			let mut req = h + "." + RequestName(on)
+			if fields.Len() > 0 {
+				req = req + "{" + strings.Join(fields, ", ") + "}"
+			}
+			let unknown = func(what string) string {
+				"return remote.OutcomeUnknown{Cell: client.at, Reason: " + Lit(fleetPkg+": "+on+" was answered with "+what) + "}\n"
+			}
+			(*b).WriteString("\n// " + on + " calls " + capName + "'s " + on + " through client.\n" + sig + " {\n")
+			(*b).WriteString("match try client.send(" + req + ") {\ncase " + h + ".Done as done:\nmatch done.Reply {\n")
+			if ot.ResultType[oi] != NoIndex() {
+				(*b).WriteString("case " + h + "." + ReplyName(on) + " as reply:\nreply.Value\n")
+			} else {
+				(*b).WriteString("case " + h + "." + ReplyName(on) + ":\n")
+			}
+			if opEn-opSt > 1 {
+				(*b).WriteString("case _:\n" + unknown("the value of another operation"))
+			}
+			(*b).WriteString("}\n")
+			if fEn == fSt {
+				(*b).WriteString("case " + h + ".Rejected:\n" + unknown("a failure outside its row") + "}\n}\n")
+				continue
+			}
+			(*b).WriteString("case " + h + ".Rejected as rejected:\nmatch rejected.Failure {\n")
+			for fi in fSt..fEn {
+				(*b).WriteString("case " + h + "." + specFailureVariant(st, tp, sid, ot.FailTypeIDs[fi]) + " as failure:\nreturn failure.E\n")
+			}
+			if !opCoversAllFailures(st, ot, tp, sid, oi) {
+				(*b).WriteString("case _:\n" + unknown("a failure outside its row"))
+			}
+			(*b).WriteString("}\n}\n}\n")
+		}
+
+		(*b).WriteString("\n// scripted is a " + capName + " that counts its runs and answers what given gives:\n// a law's provider, which no law of the contract runs on its own.\ntype scripted { given func() " + h + ".Given, runs sync.Ref[int] } implements " + capName + "\n")
+		for oi in opSt..opEn {
+			let on = ot.Name[oi]
+			let pSt = int(ot.ParamStart[oi])
+			let pEn = pSt + int(ot.ParamLen[oi])
+			let mut sig = "func " + on + "(script scripted"
+			for pi in pSt..pEn {
+				sig = sig + ", " + ft.Name[pi] + " " + TupleExpr(tp, ft, pkgPath, ft.TypeID[pi], &impPaths, &impNames)
+			}
+			sig = sig + ")"
+			if ot.ResultType[oi] != NoIndex() {
+				sig = sig + " " + TupleExpr(tp, ft, pkgPath, ot.ResultType[oi], &impPaths, &impNames)
+			}
+			let fSt = int(ot.FailStart[oi])
+			let fEn = fSt + int(ot.FailLen[oi])
+			if fEn > fSt {
+				let mut fs = []string{}
+				for fi in fSt..fEn {
+					fs = fs.Append(TupleExpr(tp, ft, pkgPath, ot.FailTypeIDs[fi], &impPaths, &impNames))
+				}
+				sig = sig + " fails " + strings.Join(fs, " | ")
+			}
+			(*b).WriteString("\n" + sig + " {\nscript.runs.Update(func(k int) int { k + 1 })\nlet given = script.given()\n")
+			if fEn > fSt {
+				(*b).WriteString("if given.Failing {\nmatch given.Failure {\n")
+				for fi in fSt..fEn {
+					(*b).WriteString("case " + h + "." + specFailureVariant(st, tp, sid, ot.FailTypeIDs[fi]) + " as err:\nreturn err.E\n")
+				}
+				if !opCoversAllFailures(st, ot, tp, sid, oi) {
+					(*b).WriteString("case _:\n")
+				}
+				(*b).WriteString("}\n}\n")
+			}
+			if ot.ResultType[oi] != NoIndex() {
+				(*b).WriteString("given.Values." + on + "\n")
+			}
+			(*b).WriteString("}\n")
+		}
+
+		(*b).WriteString("\n// callAt calls r's operation through client, and is its outcome.\nfunc callAt(client Client, r " + h + ".Request) " + h + ".Outcome fails " + row + " {\nmatch r {\n")
+		for oi in opSt..opEn {
+			let on = ot.Name[oi]
+			let pSt = int(ot.ParamStart[oi])
+			let pEn = pSt + int(ot.ParamLen[oi])
+			if pEn == pSt {
+				(*b).WriteString("case " + h + "." + RequestName(on) + ":\n")
+			} else {
+				(*b).WriteString("case " + h + "." + RequestName(on) + " as x:\n")
+			}
+			let mut args = []string{}
+			for pi in pSt..pEn {
+				args = args.Append("x." + ft.FieldName[pi])
+			}
+			let mut call = "client." + on + "(" + strings.Join(args, ", ") + ")"
+			if ot.ResultType[oi] != NoIndex() {
+				call = "let v = " + call
+			}
+			(*b).WriteString(call + " catch {\n")
+			let fSt = int(ot.FailStart[oi])
+			let fEn = fSt + int(ot.FailLen[oi])
+			for fi in fSt..fEn {
+				let ftid = ot.FailTypeIDs[fi]
+				(*b).WriteString("case " + TupleExpr(tp, ft, pkgPath, ftid, &impPaths, &impNames) + " as e:\nreturn " + h + ".Rejected{Failure: " + h + "." + specFailureVariant(st, tp, sid, ftid) + "{E: e}}\n")
+			}
+			(*b).WriteString("case remote.PeerUnreachable as e:\nreturn e\ncase remote.OutcomeUnknown as e:\nreturn e\n}\n")
+			if ot.ResultType[oi] != NoIndex() {
+				(*b).WriteString(h + ".Done{Reply: " + h + "." + ReplyName(on) + "{Value: v}}\n")
+			} else {
+				(*b).WriteString(h + ".Done{Reply: " + h + "." + ReplyName(on) + "}\n")
+			}
+		}
+		(*b).WriteString("}\n}\n\n")
+
+		(*b).WriteString("// Agrees: a call at a cell's owner, over a remote.Loopback under fault,\n// answers what the same call answers in this process, but for the two\n// failures the wire adds (models/fleet, CallDesign): PeerUnreachable only\n// when the owner's provider never ran it, and OutcomeUnknown only when it\n// ran it once and the answer was lost.\n")
+		(*b).WriteString("law Agrees(r " + h + ".Request, g " + h + ".Given, fault remote.Fault) {\n")
+		(*b).WriteString("let near = sync.NewRef[int](0)\nlet want = callAt(Local(scripted{given: func() " + h + ".Given { g }, runs: near}), r) catch {\ncase remote.PeerUnreachable, remote.OutcomeUnknown:\nreturn false\n}\n")
+		(*b).WriteString("let far = sync.NewRef[int](0)\nlet at = scripted{given: func() " + h + ".Given { g }, runs: far}\nlet link = remote.NewLoopback(fault, func(text string) string {\nwith context { " + capName + ": at } {\nServe(text) catch {\ncase remote.Malformed:\n\"\"\n}\n}\n})\n")
+		(*b).WriteString("let got = callAt(Remote(link, \"c\"), r) catch {\ncase remote.PeerUnreachable:\nreturn fault == remote.Unreachable && far.Get() == 0\ncase remote.OutcomeUnknown:\nreturn fault == remote.LostReply && far.Get() == 1\n}\n")
+		(*b).WriteString("fault == remote.Delivered && want == " + h + ".OutcomeOf(r, g) && got == want && near.Get() == 1 && far.Get() == 1\n}\n")
+
+		(*b).WriteString("\n// WireAgrees: a request and an outcome read back from their payload\n// what they read back from the derived JSON codec's text.\n")
+		(*b).WriteString("law WireAgrees(r " + h + ".Request, o " + h + ".Outcome) {\n")
+		(*b).WriteString("let r2 = wire.Decode[" + h + ".Request](wireNames, wire.Encode(wireNames, r)) catch {\ncase wire.Malformed:\nreturn false\n}\n")
+		(*b).WriteString("let o2 = wire.Decode[" + h + ".Outcome](wireNames, wire.Encode(wireNames, o)) catch {\ncase wire.Malformed:\nreturn false\n}\n")
+		(*b).WriteString("let rj = json.Decode(" + codec("Request") + ", json.Encode(" + codec("Request") + ", r)) catch {\ncase _:\nreturn false\n}\n")
+		(*b).WriteString("let oj = json.Decode(" + codec("Outcome") + ", json.Encode(" + codec("Outcome") + ", o)) catch {\ncase _:\nreturn false\n}\n")
+		(*b).WriteString("r2 == r && o2 == o && r2 == rj && o2 == oj\n}\n")
+
+		body = (*b).String()
+		let (nextSet, retry) = RestrictUsedImportSet(impSet, body, true)
+		if retry {
+			impSet = nextSet
+			continue
+		}
+		break
+	}
+	let src = ImportBlock(impPaths, impNames, body, true, true) + "\n" + body
+	let out = try Source(src)
+	GeneratedPkg{
+		Dir:       pkgName + "fleet",
+		FileNames: []string{"fleet.ergo"},
+		FileTexts: []string{out},
+		Marker:    GenMarker{
+			Kind:      "fleet",
+			Generator: "ergo gen fleet",
+			Subjects:  []string{st.Subject[sid]},
+			Contract:  st.ContractDigest[sid],
+			Digest:    "",
+		},
+	}
+}
+
+func fleetLawTables(method string, param string, fail string) (SpecTable, OpTable, FieldTable, TypePool, uint32) {
+	let mut st = NewSpecTable()
+	let mut ot = NewOpTable()
+	let mut ft = NewFieldTable()
+	let mut tp = NewTypePool()
+	let sid = AddSpec(&st, "example/svc", "svc", "Svc")
+	let tidStr = AllocType(&tp, TypeBasic)
+	tp.BasicOrd[tidStr] = uint8(2)
+	tp.ExprText[tidStr] = "string"
+	tp.PrintText[tidStr] = "string"
+	tp.UnderlyingText[tidStr] = "string"
+	let oid = AddOp(&ot, sid, method, Kebab(method), "")
+	let pSt = ft.Count
+	let _ = AddField(&ft, FieldParam, oid, param, FieldName(param), ParamKey(param), false, tidStr, true, false, false, "")
+	ot.ParamStart[oid] = pSt
+	ot.ParamLen[oid] = uint32(1)
+	ot.ResultType[oid] = tidStr
+	if fail != "" {
+		let tidFail = AllocType(&tp, TypeDefined)
+		let name = if fail == "unknown" { "OutcomeUnknown" } else { "PeerUnreachable" }
+		tp.PkgPath[tidFail] = fleetRemotePath
+		tp.PkgName[tidFail] = "remote"
+		tp.TypeName[tidFail] = name
+		tp.ExprPkgPath[tidFail] = fleetRemotePath
+		tp.ExprPkgName[tidFail] = "remote"
+		tp.ExprText[tidFail] = "remote." + name
+		tp.PrintText[tidFail] = "remote." + name
+		tp.UnderlyingText[tidFail] = "remote." + name
+		let fStart = uint32(ot.FailTypeIDs.Len())
+		ot.FailTypeIDs = ot.FailTypeIDs.Append(tidFail)
+		ot.FailStart[oid] = fStart
+		ot.FailLen[oid] = uint32(1)
+	}
+	st.OpStart[sid] = uint32(0)
+	st.OpLen[sid] = uint32(1)
+	st.ContractDigest[sid] = "sha256:0000"
+	(st, ot, ft, tp, sid)
+}
+
+func fleetGenErr(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint32, apiPath string) string {
+	let mut sc = NewScratch()
+	let _ = GenerateFleet(st, ot, ft, tp, sid, apiPath, &sc) catch {
+	case GenError as e:
+		return e.Reason
+	}
+	""
+}
+
+// FleetGenEmitsClientAndRejectsReservedNames: GenerateFleet emits the fleet
+// client and its laws, Kinds names fleet, and the generator refuses reserved
+// names and failures whose row already names the wire's two failures.
+law FleetGenEmitsClientAndRejectsReservedNames(seed bool) {
+	assert slices.Contains(Kinds, "fleet")
+	let (st, ot, ft, tp, sid) = fleetLawTables("Get", "key", "")
+	let mut sc = NewScratch()
+	let g = GenerateFleet(st, ot, ft, tp, sid, "example/svc/svcapi", &sc) catch {
+	case GenError:
+		return false
+	}
+	assert g.Dir == "svcfleet"
+	assert g.FileNames == []string{"fleet.ergo"}
+	assert g.Marker.Kind == "fleet"
+	assert g.Marker.Generator == "ergo gen fleet"
+	assert g.Marker.Subjects == []string{"example/svc.Svc"}
+	let text = g.FileTexts[0]
+	assert strings.Contains(text, "let wireNames = wire.NewNames([]string{\"Done\", \"Rejected\", \"GetRequest\", \"GetReply\", \"reply\", \"failure\", \"value\", \"e\", \"key\"})")
+	assert strings.Contains(text, "type Client { at string, send func(r svcapi.Request) svcapi.Outcome fails remote.PeerUnreachable | remote.OutcomeUnknown }")
+	assert strings.Contains(text, "func Local(inner svc.Svc) Client")
+	assert strings.Contains(text, "func Remote(link remote.Link, cell owner.Cell) Client")
+	assert strings.Contains(text, "func Serve(text string) string fails remote.Malformed needs svc.Svc")
+	assert strings.Contains(text, "func Get(client Client, key string) string fails remote.PeerUnreachable | remote.OutcomeUnknown")
+	assert strings.Contains(text, "law Agrees(")
+	assert strings.Contains(text, "law WireAgrees(")
+
+	let (sto, oto, fto, tpo, sido) = fleetLawTables("Client", "key", "")
+	let opErr = fleetGenErr(sto, oto, fto, tpo, sido, "example/svc/svcapi")
+	assert strings.Contains(opErr, "the fleet client declares Client itself")
+
+	let (stp, otp, ftp, tpp, sidp) = fleetLawTables("Get", "client", "")
+	let paramErr = fleetGenErr(stp, otp, ftp, tpp, sidp, "example/svc/svcapi")
+	assert strings.Contains(paramErr, "the parameter name client is one the fleet client uses for a local")
+
+	let (stf, otf, ftf, tpf, sidf) = fleetLawTables("Get", "key", "peer")
+	let peerErr = fleetGenErr(stf, otf, ftf, tpf, sidf, "example/svc/svcapi")
+	assert strings.Contains(peerErr, "its row already names remote.PeerUnreachable")
+
+	let (stu, otu, ftu, tpu, sidu) = fleetLawTables("Get", "key", "unknown")
+	let unknownErr = fleetGenErr(stu, otu, ftu, tpu, sidu, "example/svc/svcapi")
+	assert strings.Contains(unknownErr, "its row already names remote.OutcomeUnknown")
+	seed == seed
+}
