@@ -181,7 +181,7 @@ func Diags(d load.Typed, x Expanded, miss []string, deps Map[string, Map[string,
 	for g in diag.TestOnly(d.K.Files, d.K.U, d.K.Ps, d.T.Calls) {
 		ds = ds.Append(g)
 	}
-	for g in diag.Lends(d.S, d.K) {
+	for g in diag.Lends(d.S, d.K, d.T, deps) {
 		ds = ds.Append(g)
 	}
 	for g in diag.ExternValues(d.K) {

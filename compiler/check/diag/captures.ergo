@@ -265,13 +265,8 @@ func capturesFrameOf(w capturesWalk, x dense.ID[syntax.Node]) option.Option[dens
 	}
 }
 
-// escFrom is the outermost escaping frame between use and its local's
-// frame fr, an operand of every call a non-escaping frame.
-func escFrom(cf capFile, use dense.ID[syntax.Node], fr option.Option[dense.ID[syntax.Node]]) option.Option[dense.ID[syntax.Node]] {
-	let w = capturesWalk{cf: cf, own: Map[int, []bool]{}}
-	w.capturesEscFrom(use, fr)
-}
-
+// capturesEscFrom is the outermost escaping frame between use and its
+// local's frame fr.
 func capturesEscFrom(w capturesWalk, use dense.ID[syntax.Node], fr option.Option[dense.ID[syntax.Node]]) option.Option[dense.ID[syntax.Node]] {
 	let stop = match fr {
 	case option.Some{Value: n}:
