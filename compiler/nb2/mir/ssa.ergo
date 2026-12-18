@@ -55,7 +55,9 @@ func Uses(i Ins) []int {
 	if updates(i.Op) {
 		u = u.Append(if i.C >= 0 { i.C } else { i.D })
 	}
-	if readsXs(i.Op) {
+	if i.Op == OCCall {
+		u = u.Concat(CCallArgLocals(i))
+	} else if readsXs(i.Op) {
 		u = u.Concat(i.Xs)
 	}
 	u
@@ -249,7 +251,15 @@ func renameUses(i Ins, cur []int) Ins {
 	if updates(i.Op) {
 		r.C = cur[if i.C >= 0 { i.C } else { i.D }]
 	}
-	if readsXs(i.Op) {
+	if i.Op == OCCall {
+		let mut xs = i.Xs
+		let mut k = 0
+		for k < i.Xs.Len() {
+			xs[k] = cur[i.Xs[k]]
+			k = k + 2
+		}
+		r.Xs = xs
+	} else if readsXs(i.Op) {
 		let mut xs = []int{}
 		for x in i.Xs {
 			xs = xs.Append(cur[x])

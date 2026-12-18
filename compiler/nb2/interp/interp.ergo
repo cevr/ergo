@@ -397,6 +397,8 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 		} else if op == mir.OTypeDesc {
 			// The interpreter's descriptor of a type is its index.
 			ls[ins.D] = IntV(ins.K)
+		} else if op == mir.OCCall {
+			return defect("interp: a C call is native only")
 		} else if op == mir.OExt {
 			let mut vs = []V{}
 			for x in ins.Xs {

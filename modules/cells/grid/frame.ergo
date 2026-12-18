@@ -167,19 +167,22 @@ func FrameForDepth(old Grid, next Grid, depth term.Depth) Written {
 	let form = depthForm(depth)
 	let mut pen Pen = Normal
 	let mut cells = 0
+	let nextCells = next.Cells
+	let wasCells = was.Cells
 	for r in 0..next.Rows {
 		// at is the column the cursor is at in this row, -1 before the
 		// row's first run.
 		let mut at = -1
+		let rowOff = r * next.Cols
 		for c in 0..next.Cols {
-			if continuation(next, c, r) {
+			let cell = nextCells[rowOff+c]
+			if cell.Text == "" {
 				continue
 			}
-			let cell = At(next, c, r)
-			if cell == At(was, c, r) {
+			if cell == wasCells[rowOff+c] {
 				continue
 			}
-			let width = text.Cells(cell.Text)
+			let width = if cell.Text.Len() == 1 && cell.Text[0] >= 32 && cell.Text[0] < 127 { 1 } else { text.Cells(cell.Text) }
 			if at != c {
 				strings.WriteString(&out, moveTo(c, r))
 			}
@@ -219,27 +222,77 @@ func FrameBytes(out mut []byte, old Grid, next Grid, depth term.Depth) (int, int
 	}
 	let form = depthForm(depth)
 	let mut pen Pen = Normal
+	let mut lastPen Pen = Normal
 	let mut cells = 0
 	let blank = Blank()
-	for row in 0..next.Rows {
+	let cols = next.Cols
+	let rows = next.Rows
+	let nextCells = next.Cells
+	let oldCells = old.Cells
+	for row in 0..rows {
 		let mut cursor = -1
-		for col in 0..next.Cols {
-			if continuation(next, col, row) {
-				continue
+		let rowOff = row * cols
+		for col in 0..cols {
+			let idx = rowOff + col
+			if !resized {
+				let a = nextCells[idx].Text
+				let b = oldCells[idx].Text
+				let n = a.Len()
+				let mut same = n == b.Len()
+				if same {
+					if n == 1 {
+						same = a[0] == b[0]
+					} else {
+						same = a == b
+					}
+				}
+				if same {
+					match nextCells[idx].Pen.Style.Fg {
+					case term.DefaultColor:
+						match oldCells[idx].Pen.Style.Fg {
+						case term.DefaultColor:
+						case _:
+							same = false
+						}
+					case _:
+						if nextCells[idx].Pen.Style.Fg != oldCells[idx].Pen.Style.Fg {
+							same = false
+						}
+					}
+				}
+				if same {
+					match nextCells[idx].Pen.Style.Bg {
+					case term.DefaultColor:
+						match oldCells[idx].Pen.Style.Bg {
+						case term.DefaultColor:
+						case _:
+							same = false
+						}
+					case _:
+						if nextCells[idx].Pen.Style.Bg != oldCells[idx].Pen.Style.Bg {
+							same = false
+						}
+					}
+				}
+				if same && nextCells[idx].Pen.Style.Bold == oldCells[idx].Pen.Style.Bold && nextCells[idx].Pen.Style.Dim == oldCells[idx].Pen.Style.Dim && nextCells[idx].Pen.Style.Italic == oldCells[idx].Pen.Style.Italic && nextCells[idx].Pen.Style.Underline == oldCells[idx].Pen.Style.Underline && nextCells[idx].Pen.Style.Reverse == oldCells[idx].Pen.Style.Reverse && nextCells[idx].Pen.Style.Strike == oldCells[idx].Pen.Style.Strike {
+					continue
+				}
 			}
-			let cell = At(next, col, row)
-			let prev = if resized { blank } else { At(old, col, row) }
-			if cell == prev {
+			let cell = nextCells[idx]
+			if cell.Text == "" || (resized && cell == blank) {
 				continue
 			}
 			let w = if cell.Text.Len() == 1 && cell.Text[0] >= 32 && cell.Text[0] < 127 { 1 } else { text.Cells(cell.Text) }
 			if cursor != col {
 				pos = writeMoveAt(out, pos, col, row)
 			}
-			let qpen = quantizedPen(cell.Pen, depth, form)
-			if qpen != pen {
-				pos = writeSGRAt(out, pos, qpen)
-				pen = qpen
+			if cell.Pen != lastPen {
+				lastPen = cell.Pen
+				let qpen = quantizedPen(cell.Pen, depth, form)
+				if qpen != pen {
+					pos = writeSGRAt(out, pos, qpen)
+					pen = qpen
+				}
 			}
 			pos = writeStrAt(out, pos, cell.Text)
 			cells = cells + w

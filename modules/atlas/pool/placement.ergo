@@ -148,17 +148,26 @@ type PoolPlacer {
 	},
 }
 
-// LivePlacer is a PoolPlacer over a key store, a send and a pool. send is a provider's outbound effect, not a contract of its own: every promise about choosing, signing and metering is PoolPlacer's, so a send is a function value.
+// LivePlacer is a PoolPlacer over a key store, a send and a pool. send is a provider's outbound effect, not a contract of its own: every promise about choosing, signing and metering is PoolPlacer's, so a send is a function value; stream is the same provider's streaming send (placement_stream.ergo), and metered the streamed starts it metered.
 type LivePlacer {
-	keys  credential.Keys,
-	send  func(attempt ProviderAttempt) ProviderReply,
-	state sync.Ref[PlacerState],
-	logs  sync.Ref[[]PlacerLog],
+	keys    credential.Keys,
+	send    func(attempt ProviderAttempt) ProviderReply,
+	stream  func(attempt ProviderAttempt, put func(frame ProviderFrame) fails CallerGone) ProviderStreamEnd,
+	state   sync.Ref[PlacerState],
+	logs    sync.Ref[[]PlacerLog],
+	metered sync.Ref[[]StreamMetered],
 } implements PoolPlacer
 
-// NewLivePlacer is a placer over keys, send and the pool state.
+// NewLivePlacer is a placer over keys, send and the pool state; its streaming send is send's whole reply as one frame.
 func NewLivePlacer(keys credential.Keys, send own func(attempt ProviderAttempt) ProviderReply, state PlacerState) LivePlacer {
-	LivePlacer{keys: keys, send: send, state: sync.NewRef(state), logs: sync.NewRef([]PlacerLog{})}
+	LivePlacer{
+		keys:    keys,
+		send:    send,
+		stream:  func(attempt ProviderAttempt, put func(frame ProviderFrame) fails CallerGone) ProviderStreamEnd { placementStreamWhole(send, attempt, put) },
+		state:   sync.NewRef(state),
+		logs:    sync.NewRef([]PlacerLog{}),
+		metered: sync.NewRef([]StreamMetered{}),
+	}
 }
 
 // Snapshot is the placer's pool as it is now.

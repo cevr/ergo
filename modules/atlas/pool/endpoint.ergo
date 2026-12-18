@@ -39,7 +39,7 @@ func NewModelEndpoint(placer LivePlacer, driver adapter.DriverKind, upstream opt
 // proxied.ForwardPath (a relay forwards it upstream, the home endpoint
 // admits it on its pool); at the home endpoint, its driver's provider wire
 // at adapter.WirePath; any other path 404, counted nowhere.
-func ServeModel(e ModelEndpoint, r http.Request) http.Response {
+func ServeModel(e ModelEndpoint, r http.Request) http.Response needs http.Streaming {
 	if r.Path == proxied.ForwardPath() {
 		return e.endpointEnvelope(r)
 	}
@@ -103,9 +103,15 @@ type endpointPlaced { Request PlaceRequest, Outcome PlaceOutcome }
 // endpointPlace places one request for model on the endpoint's pool: the
 // one PlaceAndSend, and so the one counted start, of either surface.
 func endpointPlace(e ModelEndpoint, model string) endpointPlaced fails credential.KeysFailed {
-	let n = sync.Modify(e.served, func(k int) (int, int) { (k + 1, k + 1) })
-	let req = PlaceRequest{Driver: e.driver, Model: adapter.ModelID(model), NowMs: e.nowMs(), EstimatedCostPpm: DefaultCostPpm(), StartID: "endpoint-\(n)"}
+	let req = e.endpointPlaceRequest(model)
 	endpointPlaced{Request: req, Outcome: try e.placer.PlaceAndSend(req)}
+}
+
+// endpointPlaceRequest is the placement of one request for model, its
+// start id the endpoint's next.
+func endpointPlaceRequest(e ModelEndpoint, model string) PlaceRequest {
+	let n = sync.Modify(e.served, func(k int) (int, int) { (k + 1, k + 1) })
+	PlaceRequest{Driver: e.driver, Model: adapter.ModelID(model), NowMs: e.nowMs(), EstimatedCostPpm: DefaultCostPpm(), StartID: "endpoint-\(n)"}
 }
 
 func endpointNotFound() http.Response {
@@ -149,7 +155,8 @@ func endpointCountsOnce(routes []int, nowMs int64) bool fails credential.KeysFai
 		} else if hops == 2 {
 			endpointGenerated(toPeer, req)
 		} else {
-			homeEnd.ServeModel(endpointWireRequest(endpointLawToken(), i)).Status == 200
+			let wired = with context { http.Streaming: http.NewRecorder() } { homeEnd.ServeModel(endpointWireRequest(endpointLawToken(), i)) }
+			wired.Status == 200
 		}
 		if ok {
 			answered = answered + 1
