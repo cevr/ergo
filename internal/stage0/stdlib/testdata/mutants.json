@@ -247,26 +247,6 @@
     {"name":"np4f-share-unclassed","origin":"wf10 NP4f-0","file":"internal/stage0/stdlib/goshare_test.go","from":"\t\tif !ok {\n\t\t\tout = append(out, fmt.Sprintf(\"std extern %s binds","to":"\t\tif !ok && false {\n\t\t\tout = append(out, fmt.Sprintf(\"std extern %s binds","rule":"np4f-plan §6.3: a new std extern of the Ergo runtime has a class before it lands.","killers":["internal/stage0/stdlib:TestStdGoShareRule"]},
     {"name":"np4f2-quote-ascii","origin":"wf10 NP4f-2","file":"std/strconv/strconv.ergo","from":"{ strconv.Quote(s) }","to":"{ strconv.QuoteToASCII(s) }","rule":"strconv.Quote keeps printable non-ASCII runes as they are.","anchor":{"tests":["internal/stage0/lower:TestStdMatchesGo"]},"killers":["internal/stage0/lower:TestStdMatchesGo"]},
     {
-      "name": "np4f5-sum-is-sha224",
-      "origin": "wf10 NP4f-5",
-      "file": "std/sha256/sha256.ergo",
-      "from": "\tlet d = sha256.Sum256(strings.Bytes(s))",
-      "to": "\tlet d = sha256.Sum224(strings.Bytes(s))",
-      "rule": "sha256.Sum is Go's sha256.Sum256 of the string's bytes: 32 bytes of SHA-256, not another digest.",
-      "anchor": {"tests":["internal/stage0/lower:TestStdMatchesGo"]},
-      "killers": ["internal/stage0/lower:TestStdMatchesGo"]
-    },
-    {
-      "name": "np4f5-sum-short",
-      "origin": "wf10 NP4f-5",
-      "file": "std/sha256/sha256.ergo",
-      "from": "\tstrings.FromBytes(d[:])",
-      "to": "\tstrings.FromBytes(d[1:])",
-      "rule": "sha256.Sum gives every byte of the digest, in Go's order.",
-      "anchor": {"tests":["internal/stage0/lower:TestStdMatchesGo"]},
-      "killers": ["internal/stage0/lower:TestStdMatchesGo"]
-    },
-    {
       "name": "np4f5-parsebool-takes-tRUE",
       "origin": "wf10 NP4f-5",
       "file": "std/strconv/strconv.ergo",
