@@ -46,6 +46,7 @@ type Options {
 	RunNative   bool,
 	Store       option.Option[lawcache.Store],
 	Fresh       bool,
+	Filter      string,
 }
 
 // DefaultOptions returns the standard deterministic law oracle options.
@@ -59,6 +60,7 @@ func DefaultOptions(nativeDir string) Options {
 		RunNative:   true,
 		Store:       option.None,
 		Fresh:       false,
+		Filter:      "",
 	}
 }
 
@@ -113,7 +115,9 @@ type Summary {
 	NativeCauses      []CauseCount,
 	// CachedHits counts the laws whose verdict was reused from the store.
 	CachedHits int,
-	Results    []LawResult,
+	// Judged counts the laws lowered and judged (excluding any skipped by Filter).
+	Judged  int,
+	Results []LawResult,
 }
 
 type candidate {
@@ -1391,6 +1395,7 @@ func summarize(results []LawResult) Summary {
 		NativeOnlyCauses:  sortedTally(nOnlyCauses),
 		NativeCauses:      sortedTally(nCauses),
 		CachedHits:        cachedHits,
+		Judged:            0,
 		Results:           results,
 	}
 }
@@ -1672,7 +1677,9 @@ func RunLoaded(loaded Loaded, opts Options) Summary needs fs.Writes | exec.Runne
 	let mut lastTrimPkg = ""
 	let mut trimmed = load.EmptyProgram()
 	let mut results = []LawResult{}
+	let mut judged = 0
 	for i, c in cands {
+		judged = judged + 1
 		let (r1, jpOpt) = judgeCached(&loadedMut, &pbCache, &trimmed, &lastTrimPkg, &refs, c, opts, opts.RunNative)
 		let mut r = r1
 		if opts.RunNative && !r.Cached {
@@ -1689,7 +1696,7 @@ func RunLoaded(loaded Loaded, opts Options) Summary needs fs.Writes | exec.Runne
 	for lo in left {
 		results = results.Append(refusedResult(lo))
 	}
-	summarize(results)
+	Summary{..summarize(results), Judged: judged}
 }
 
 // RunLoadedInterp judges every eligible top-level law on mir-interp only
@@ -1705,14 +1712,16 @@ func RunLoadedInterp(loaded Loaded, opts Options) Summary {
 	let mut lastTrimPkg = ""
 	let mut trimmed = load.EmptyProgram()
 	let mut results = []LawResult{}
+	let mut judged = 0
 	for c in cands {
+		judged = judged + 1
 		let (r, _) = judgeCached(&loadedMut, &pbCache, &trimmed, &lastTrimPkg, &refs, c, opts, false)
 		results = results.Append(r)
 	}
 	for lo in left {
 		results = results.Append(refusedResult(lo))
 	}
-	summarize(results)
+	Summary{..summarize(results), Judged: judged}
 }
 
 // warmLawSrc is the synthetic program of WarmLawVerdictsAgreeWithFresh: a pure

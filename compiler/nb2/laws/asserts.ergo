@@ -44,12 +44,14 @@ type AssertResult {
 }
 
 // AssertSummary aggregates outcomes across all selected top-level tests.
+// Judged counts the tests lowered and judged (excluding any skipped by Filter).
 type AssertSummary {
 	Results  []AssertResult,
 	Passed   int,
 	Failed   int,
 	Refused  int,
 	Disagree int,
+	Judged   int,
 }
 
 type assertCandidate {
@@ -161,6 +163,7 @@ func RunAsserts(loaded Loaded, opts Options) AssertSummary needs fs.Files | fs.W
 	let mut failed = 0
 	let mut refused = 0
 	let mut disagree = 0
+	let mut judged = 0
 	let mut pb = fromcheck.NewPb(loaded.Program, false)
 	fromcheck.SetRows(&pb, loaded.Rows)
 	for i, dep in loaded.Program.Loaded {
@@ -187,6 +190,7 @@ func RunAsserts(loaded Loaded, opts Options) AssertSummary needs fs.Files | fs.W
 				results = results.Append(AssertResult{Pkg: dep.Path, Name: c.name, Status: AssertRefused, Msg: folderFailure, Folder: ""})
 				continue
 			}
+			judged = judged + 1
 			let r = runOneAssert(&pb, c, opts.StepBudget, folder)
 			if opts.NativeDir != "" && folderEnds(r.Status) {
 				fs.RemoveAll(folder) catch {
@@ -213,6 +217,7 @@ func RunAsserts(loaded Loaded, opts Options) AssertSummary needs fs.Files | fs.W
 		Failed:   failed,
 		Refused:  refused,
 		Disagree: disagree,
+		Judged:   judged,
 	}
 }
 
