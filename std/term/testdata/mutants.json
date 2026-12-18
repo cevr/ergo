@@ -355,7 +355,7 @@
       "to": "\t\t\treturn Other{Bytes: p.Bytes[0:n]}",
       "rule": "the host's ReadKey names a key by Decode",
       "killers": [
-        "std/term:law:HostReadKeyNamesByDecode"
+        "std/term:law:termHostKey.HostReadKeyNamesByDecode"
       ]
     },
     {

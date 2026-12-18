@@ -212,29 +212,51 @@ func ReadKey(h Host) Key fails io.ReadFailed {
 	try h.termReadKeyVia(src)
 }
 
-// HostReadKeyNamesByDecode: the host's ReadKey names the bytes of a
-// recorded key by Decode, so a peek of each recorded key gives its key.
-law HostReadKeyNamesByDecode() {
-	let host = Host{live: hostOnly}
-	let mut ok = true
-	for e in keyTable {
-		let token = e.bytes
-		let src = termKeySource{
-			peek: func(_ Host, have int) peeked fails io.ReadFailed {
-				let _ = have
-				peeked{Bytes: token, End: true, Resized: false}
-			},
-			drop: func(_ Host, n int) { let _ = n },
-			size: func(_ Host) option.Option[Window] { option.None },
+// termHostKey is the contract of the host a law over ReadKey runs on:
+// termHost gives the Host its ReadKey reads through. A law holds no Host,
+// so its provider is the test's Host (termTestHostOf), made under the
+// test's ambient.
+type termHostKey {
+	termHost() Host,
+
+	// HostReadKeyNamesByDecode: the host's ReadKey names the bytes of a
+	// recorded key by Decode, so a peek of each recorded key gives its key.
+	law HostReadKeyNamesByDecode() {
+		let host = termHost()
+		let mut ok = true
+		for e in keyTable {
+			let token = e.bytes
+			let src = termKeySource{
+				peek: func(_ Host, have int) peeked fails io.ReadFailed {
+					let _ = have
+					peeked{Bytes: token, End: true, Resized: false}
+				},
+				drop: func(_ Host, n int) { let _ = n },
+				size: func(_ Host) option.Option[Window] { option.None },
+			}
+			let k = host.termReadKeyVia(src) catch {
+			case io.ReadFailed:
+				return false
+			}
+			ok = ok && k == e.key
 		}
-		let k = host.termReadKeyVia(src) catch {
-		case io.ReadFailed:
-			return false
-		}
-		ok = ok && k == e.key
-	}
-	ok
+		ok
+	},
 }
+
+// termTestHost is termHostKey on the test's Host.
+type termTestHost { h Host } implements termHostKey
+
+// termTestHostOf is the test's Host as a termHostKey.
+func termTestHostOf() termTestHost needs os.TestAmbient { termTestHost{h: testHost()} }
+
+let termOnTestHost = context needs os.TestAmbient { termHostKey: termTestHostOf() }
+
+func termHost(p termTestHost) Host { p.h }
+
+// testHost is the test's Host: a host provider built under the test
+// runner's authority.
+func testHost() Host needs os.TestAmbient { Host{live: hostOnly} }
 
 // Size is the window's size.
 func Size(_ Host) Window fails NotTerminal { try hostSize() }
