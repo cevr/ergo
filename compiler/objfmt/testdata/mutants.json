@@ -1227,6 +1227,26 @@
       "killers": [
         "compiler/nb2/emit:DarwinArm64CountStepLoadsThreadBlockFromSlot"
       ]
+    },
+    {
+      "name": "objfmt-elf-executable-phnum-constant",
+      "origin": "OBJFMT-ELF-EXECUTABLE-IS-WELL-FORMED r1",
+      "file": "compiler/objfmt/link.ergo",
+      "decl": "linkWriteHeader",
+      "from": "\tw.Put16(56, phnum)\n",
+      "to": "\tw.Put16(56, uint32(linkPhdrs))\n",
+      "rule": "e_phnum counts the program headers written (2 with no writable memory, 3 with an RW segment), not the constant 3 slots reserved for them.",
+      "killers": ["compiler/objfmt:law:ELFExecutableIsWellFormed"]
+    },
+    {
+      "name": "objfmt-elf-executable-stack-exec",
+      "origin": "OBJFMT-ELF-EXECUTABLE-IS-WELL-FORMED r1",
+      "file": "compiler/objfmt/link.ergo",
+      "decl": "linkWritePhdrs",
+      "from": "\tlinkPhdr(w, stackAt, uint32(0x6474e551), uint32(6), uint64(0), uint64(0), uint64(0), uint64(0), uint64(16))\n",
+      "to": "\tlinkPhdr(w, stackAt, uint32(0x6474e551), uint32(7), uint64(0), uint64(0), uint64(0), uint64(0), uint64(16))\n",
+      "rule": "The PT_GNU_STACK header asks for R and W (6), never X: an executable stack is refused.",
+      "killers": ["compiler/objfmt:law:ELFExecutableIsWellFormed"]
     }
   ]
 }
