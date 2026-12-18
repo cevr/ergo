@@ -29,6 +29,7 @@ type PkgStore {
 	ModDirs          []string,
 	ModNames         []string,
 	ModHasGo         []bool,
+	ModCLinks        []CLinkModule,
 	ModTrustStart    []uint32,
 	ModTrustLen      []uint32,
 	TrustItems       []string,
@@ -62,6 +63,7 @@ func NewPkgStore(root string, workDir string) PkgStore {
 		ModDirs:          []string{},
 		ModNames:         []string{},
 		ModHasGo:         []bool{},
+		ModCLinks:        []CLinkModule{},
 		ModTrustStart:    []uint32{},
 		ModTrustLen:      []uint32{},
 		TrustItems:       []string{},
@@ -672,12 +674,14 @@ func loadModuleAt(store mut PkgStore, modDir string) uint32 fails ParseError | f
 	}
 	let mut name = ""
 	let mut trust = []string{}
+	let mut clinks = []CLink{}
 	let ergoModPath = filepath.Join([]string{cleanMod, "ergo.mod"})
 	if existsRegularFile(ergoModPath) {
 		let txt = try fs.Files.ReadFile(ergoModPath)
 		let parsed = try ParseModFile(txt, ergoModPath)
 		name = parsed.Name
 		trust = parsed.Trust
+		clinks = parsed.CLinks
 	}
 	let mut hasGo = false
 	let mut reps = []LocalReplace{}
@@ -696,6 +700,7 @@ func loadModuleAt(store mut PkgStore, modDir string) uint32 fails ParseError | f
 	(*store).ModDirs = (*store).ModDirs.Append(cleanMod)
 	(*store).ModNames = (*store).ModNames.Append(name)
 	(*store).ModHasGo = (*store).ModHasGo.Append(hasGo)
+	(*store).ModCLinks = (*store).ModCLinks.Append(CLinkModule{Dir: cleanMod, Links: clinks})
 	let tStart = uint32((*store).TrustItems.Len())
 	for t in trust {
 		(*store).TrustItems = (*store).TrustItems.Append(t)

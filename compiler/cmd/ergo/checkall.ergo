@@ -1,5 +1,6 @@
 import compiler/cachekey
 import compiler/check/bind
+import compiler/check/diag
 import compiler/check/modcheck
 import compiler/contentmap
 import compiler/driver
@@ -600,7 +601,7 @@ func typeCheck(run CheckRun, store driver.PkgStore, at Map[string, int], srcs mu
 	let mut miss = []bool{}
 	let mut results = [][]modcheck.Finding{}
 	for oi, uid in sched.Order {
-		let mut depKeys = []string{"std:" + std, "workdir:" + workDir}
+		let mut depKeys = []string{"std:" + std, "workdir:" + workDir, checkallCLinkKey(store, uid)}
 		for d in rawDeps[int(uid)] {
 			depKeys = depKeys.Append(keyOf[int(d)])
 		}
@@ -675,8 +676,9 @@ func typeCheck(run CheckRun, store driver.PkgStore, at Map[string, int], srcs mu
 				continue
 			}
 			(*counts).Diagnosed = (*counts).Diagnosed + 1
-			results[oi] = d.Findings[k]
-			storeKeep(run.Store, keys[oi], encodeFindings(CheckSchema, d.Findings[k]))
+			let found = d.Findings[k].Concat(checkallCLinkFindings(store, sched.Order[oi], pkgs[k].Files, workDir))
+			results[oi] = found
+			storeKeep(run.Store, keys[oi], encodeFindings(CheckSchema, found))
 		}
 	}
 	let mut all = []modcheck.Finding{}
@@ -685,6 +687,49 @@ func typeCheck(run CheckRun, store driver.PkgStore, at Map[string, int], srcs mu
 	}
 	let sorted = sortedFindings(all)
 	CheckReport{Checked: sorted.Len() == 0, PolicyPassed: sorted.Len() == 0, Packages: names, WaveCount: sched.WaveCount, Revision: rev, Diagnostics: slices.Transform(sorted, checkFinding)}
+}
+
+// checkallCLinkKey is the part of package uid's check key its root link c
+// lines make: a line added to or dropped from that ergo.mod checks the
+// package again.
+func checkallCLinkKey(store driver.PkgStore, uid uint32) string {
+	"clinks:" + strings.Join(slices.Transform(driver.PackageRootCLinks(store, uid), driver.FormatCLink), ";")
+}
+
+// checkallCLinkFindings is S108 at each extern c of files, package uid of
+// store, whose LIB is not libc and has no link c line of the package's root
+// ergo.mod (driver.PackageCLinkDiags).
+func checkallCLinkFindings(store driver.PkgStore, uid uint32, files []modcheck.Source, workDir string) []modcheck.Finding {
+	let bound = slices.Transform(files, func(s modcheck.Source) bind.File { bind.File{Name: s.Path, Parsed: s.Parsed} })
+	slices.Transform(driver.PackageCLinkDiags(store, uid, bound), func(d diag.Diag) modcheck.Finding {
+		let s = files[d.File]
+		let pos = syntax.PositionOf(syntax.LinesOf(s.Text), d.Offset)
+		modcheck.Finding{Code: d.Code, File: modcheck.DisplayPath(workDir, s.Path), Line: pos.Line, Column: pos.Column, Length: diag.FirstLine(s.Parsed, d.Offset, d.Length), Message: d.Message}
+	})
+}
+
+// ergo check reports S108 at an extern c whose library has no link c line
+// of the root ergo.mod, a line only in a dependency module's ergo.mod does
+// not count, libc needs none, and adding the root line clears the finding
+// on the next run over the same store. A concrete test, not a law: each
+// case is a whole check run.
+test ExternCWithNoRootLinkLineIsS108ThroughCheck {
+	let ext = "extern c sqlite3.open func open(x int32) int32 needs c.Foreign\n"
+	let libc = "extern c libc.abs func cAbs(x int32) int32 needs c.Foreign\n"
+	let line = "link c sqlite3 shared libsqlite3.so.0\n"
+	let msg = "sqlite3 names no link c line of the root ergo.mod"
+	let linkOf = func(out CheckOutcome) []CheckFinding {
+		slices.Filter(out.Report.Diagnostics, func(f CheckFinding) bool { strings.Contains(f.Message, "link c line") })
+	}
+	let files = func(rootMod string, src string) Map[string, string] {
+		Map[string, string]{"/ws/ergo.mod": rootMod, "/ws/app/app.ergo": src, "/ws/dep/ergo.mod": "module dep\n" + line, "/ws/dep/d/d.ergo": "func D() int { 2 }\n"}
+	}
+	let store = MemoryCheckStore()
+	let missing = linkOf(runMemory(memoryOf(files("module app\n", ext)), store, 1, false))
+	assert missing.Len() == 1
+	assert missing[0].Code == "S108" && missing[0].Message == msg && missing[0].File == "app/app.ergo" && missing[0].Line == 1
+	assert linkOf(runMemory(memoryOf(files("module app\n"+line, ext)), store, 1, false)).Len() == 0
+	assert linkOf(runMemory(memoryOf(files("module app\n", libc)), MemoryCheckStore(), 1, false)).Len() == 0
 }
 
 func checkFinding(f modcheck.Finding) CheckFinding {
