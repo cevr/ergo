@@ -1370,8 +1370,8 @@
       "origin": "wf10 ERGO-TEST-ASKS-NB2-WHAT-THE-EVALUATOR-REFUSES",
       "file": "compiler/cmd/ergo/test_cmd.ergo",
       "decl": "RunTestExec",
-      "from": "\t\t\tlet ran = backend.Direct.Test(loaded, pkgPath, nativeExterns(stdDir), secondTierFilter(names), laws.NativeRunner) catch {\n",
-      "to": "\t\t\tlet ran = backend.Direct.Test(loaded, pkgPath, nativeExterns(stdDir), \"\", laws.NativeRunner) catch {\n",
+      "from": "\t\t\tlet ran = backend.Direct.Test(nativeProg, nativeRoot, nativeExterns(stdDir), secondTierFilter(names), laws.NativeRunner) catch {\n",
+      "to": "\t\t\tlet ran = backend.Direct.Test(nativeProg, nativeRoot, nativeExterns(stdDir), \"\", laws.NativeRunner) catch {\n",
       "rule": "the nb2 runner is asked only for the obligations the evaluator left undecided, so an obligation the evaluator decided is printed once, not again by the runner.",
       "killers": ["compiler/cmd/ergo:law:WhatTheEvaluatorRefusesTheNb2RunnerAnswers"]
     },
@@ -1520,8 +1520,8 @@
       "origin": "wf10 MUTANTS-ERGO-BOUNDS-EACH-KILLER-RUN",
       "file": "compiler/cmd/ergo/mutants_cmd.ergo",
       "decl": "evaluateOneMutation",
-      "from": "\t\tlet cmd = bound.Wrap(MutantExecCommand(exe, scratchModuleDir, pkgArg, filterPat))\n",
-      "to": "\t\tlet cmd = MutantExecCommand(exe, scratchModuleDir, pkgArg, filterPat)\n",
+      "from": "\t\tlet cmd = bound.Wrap(mutantExecCommandFor(exe, scratchModuleDir, pkgArg, filterPat))\n",
+      "to": "\t\tlet cmd = mutantExecCommandFor(exe, scratchModuleDir, pkgArg, filterPat)\n",
       "rule": "every killer run carries the run's bound (RLIMIT_DATA by ulimit -d and the deadline by timeout), never a bare ergo test that can exhaust the host or hang",
       "killers": ["compiler/cmd/ergo:law:MutantKillerRunIsBoundedAndAKilledRunIsUnjudged"]
     },
