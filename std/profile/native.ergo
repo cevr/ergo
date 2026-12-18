@@ -274,7 +274,7 @@ func nativeReadDecodes(instructions uint64, misses uint64, event string, reason 
 	}
 	let off = nativeReadFailure(1, event, reason)
 	let none = nativeReadFailure(2, event, reason)
-	off == "off " + reason && none == "no-counter " + event + " " + reason
+	off == "off "+reason && none == "no-counter "+event+" "+reason
 }
 
 // nativeReadFailure is the failure readVia gives of status, as text.
@@ -348,7 +348,7 @@ func nativeSampleDecodes(instructions uint64, misses uint64, chains [][]uint64, 
 // nativeSampleFails is the failure half of the law: kinds 1, 2 and 3 fail
 // NoCounter, NotOnThisOs and Failed named by path.
 func nativeSampleFails(event string, reason string) bool {
-	nativeSampleFailure(1, event, reason) == "no-counter " + event + " " + reason && nativeSampleFailure(2, event, reason) == "not-on-this-os " + reason && nativeSampleFailure(3, event, reason) == "failed /p " + reason
+	nativeSampleFailure(1, event, reason) == "no-counter "+event+" "+reason && nativeSampleFailure(2, event, reason) == "not-on-this-os "+reason && nativeSampleFailure(3, event, reason) == "failed /p "+reason
 }
 
 // nativeSampleFailure is the failure sampleVia gives of kind, as text.
