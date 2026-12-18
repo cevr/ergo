@@ -84,112 +84,32 @@ func ownedSig(s store.Store, t dense.ID[store.TKey]) dense.ID[store.TKey] {
 // when sig binds no such row or v takes a bundle already.
 func rebundled(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], v int, sig dense.ID[store.TKey], sub []int) int fails Refused {
 	let s = (try typedOf(pb, fb)).S
-	let sg = ownedSig(s, sig)
-	if store.KindOfType(s, sg) == store.KSlice {
-		return try closuresRebundledSlice(pb, fb, n, v, ownedSig(s, store.OperandsOf(s, sg)[0]), sub)
-	}
+	// A slice of such functions (the blocks of tasks.raceBody) is adapted
+	// element by element: a new slice of the adapter over each element
+	// (closuresEachRebundled). Slices are values, so the copy changes
+	// nothing a caller sees.
+	let slice = store.KindOfType(s, ownedSig(s, sig)) == store.KSlice
+	let sg = if slice { ownedSig(s, store.OperandsOf(s, ownedSig(s, sig))[0]) } else { ownedSig(s, sig) }
 	if !closuresRowBound(pb, s, sg, sub) {
 		return v
 	}
+	let ops = store.OperandsOf(s, sg)
+	let prow = ops[ops.Len()-1]
 	let vt = match try checkedType(pb, fb, n) {
 	case option.Some as t:
-		try sigOf(s, (try typedOf(pb, fb)).K, t.Value)
-	case option.None:
-		return refuse("untyped: the checker left a function argument untyped")
-	}
-	let fi = try closuresRebundleFunc(pb, fb, n, fb.locals[v], sg, vt, sub)
-	if fi < 0 {
-		return v
-	}
-	let a = newLocal(fb, fb.locals[v])
-	emit(fb, mir.Ins{..ins(mir.OClosure, a, fi, -1, -1), Xs: []int{v}})
-	a
-}
-
-// closuresRowBound is whether sg is a function signature whose needs row
-// has a row variable bound (by sub) to concrete capabilities: the
-// instance calls a value of it with that row's bundle.
-func closuresRowBound(pb mut Pb, s store.Store, sg dense.ID[store.TKey], sub []int) bool {
-	if store.KindOfType(s, sg) != store.KSig {
-		return false
-	}
-	let ops = store.OperandsOf(s, sg)
-	let prow = ops[ops.Len()-1]
-	if store.KindOfType(s, prow) != store.KRow {
-		return false
-	}
-	for t in store.OperandsOf(s, prow) {
-		if bundleType(pb, s, t, sub) >= 0 {
-			return true
+		if slice {
+			let vs = ownedSig(s, t.Value)
+			if store.KindOfType(s, vs) != store.KSlice {
+				return v
+			}
+			try sigOf(s, (try typedOf(pb, fb)).K, store.OperandsOf(s, vs)[0])
+		} else {
+			try sigOf(s, (try typedOf(pb, fb)).K, t.Value)
 		}
-	}
-	false
-}
-
-// closuresRebundledSlice is the slice v (the argument n) of function
-// values passed for a parameter whose element signature esg has a row
-// variable bound to concrete capabilities: a new slice holding, for each
-// element, rebundled's closure over it, so the instance's call of an
-// element with its bundle reaches a function that takes each capability
-// on its own (a block of tasks.Race's raceBody built by a concrete
-// caller). v itself when esg binds no such row or the elements take the
-// bundle as is. Slices are values, so the copy changes nothing a caller
-// sees.
-func closuresRebundledSlice(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], v int, esg dense.ID[store.TKey], sub []int) int fails Refused {
-	let s = (try typedOf(pb, fb)).S
-	if !closuresRowBound(pb, s, esg, sub) {
-		return v
-	}
-	let vslice = match try checkedType(pb, fb, n) {
-	case option.Some as t:
-		ownedSig(s, t.Value)
 	case option.None:
 		return refuse("untyped: the checker left a function argument untyped")
 	}
-	if store.KindOfType(s, vslice) != store.KSlice {
-		return v
-	}
-	let vt = try sigOf(s, (try typedOf(pb, fb)).K, store.OperandsOf(s, vslice)[0])
-	let st = fb.locals[v]
-	let et = pb.tab.Types[st].Elem
-	let fi = try closuresRebundleFunc(pb, fb, n, et, esg, vt, sub)
-	if fi < 0 {
-		return v
-	}
-	let count = newLocal(fb, mir.TInt)
-	emit(fb, ins(mir.OLen, count, v, -1, -1))
-	let out = try zeroOf(pb, fb, st)
-	let top = newLabel(fb)
-	let body = newLabel(fb)
-	let end = newLabel(fb)
-	let i = constInt(fb, mir.TInt, 0)
-	let one = constInt(fb, mir.TInt, 1)
-	label(fb, top)
-	emit(fb, ins(mir.OBranch, -1, cmpTo(fb, i, count, mir.BLt), body, end))
-	label(fb, body)
-	let e = newLocal(fb, et)
-	emit(fb, ins(mir.OIndex, e, v, i, -1))
-	let a = newLocal(fb, et)
-	emit(fb, mir.Ins{..ins(mir.OClosure, a, fi, -1, -1), Xs: []int{e}})
-	let d = newLocal(fb, st)
-	emit(fb, ins(mir.OAppend, d, out, a, -1))
-	emit(fb, ins(mir.OMove, out, d, -1, -1))
-	emit(fb, ins(mir.OBin, i, i, one, mir.BAdd))
-	jump(fb, top)
-	label(fb, end)
-	out
-}
-
-// closuresRebundleFunc is the function rebundled's closure calls: it
-// takes a function value of the closure type ct (the caller's signature
-// vt) and the parameters and bundles of sg (its type parameters standing
-// for sub) and calls the value with each capability its own row lists.
-// -1 when the value takes the bundle as is (its row is the row variable
-// alone).
-func closuresRebundleFunc(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], cty int, sg dense.ID[store.TKey], vt dense.ID[store.TKey], sub []int) int fails Refused {
-	let s = (try typedOf(pb, fb)).S
-	let ops = store.OperandsOf(s, sg)
-	let prow = ops[ops.Len()-1]
+	let cty = if slice { pb.tab.Types[fb.locals[v]].Elem } else { fb.locals[v] }
 	let vops = store.OperandsOf(s, vt)
 	let vrow = vops[vops.Len()-1]
 	let mut vmembers = []dense.ID[store.TKey]{}
@@ -199,7 +119,7 @@ func closuresRebundleFunc(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], cty int
 			// v takes the bundle as is when its row is the row variable
 			// alone; beside other members, v's bundle is repacked below.
 			if bundleType(pb, s, t, fb.subst) >= 0 && vall.Len() == 1 {
-				return -1
+				return v
 			}
 			if !wiredBound(s, t, []dense.ID[store.TKey]{}, fb.subst) {
 				vmembers = vmembers.Append(t)
@@ -228,7 +148,7 @@ func closuresRebundleFunc(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], cty int
 		key = key + pb.tab.Types[p].Key + ","
 	}
 	key = key + ";" + strings.Join(vkeys, ",") + "]"
-	match pb.byKey.Get(key) {
+	let fi = match pb.byKey.Get(key) {
 	case option.Some as i:
 		i.Value
 	case option.None:
@@ -301,6 +221,61 @@ func closuresRebundleFunc(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], cty int
 		pb.byKey = pb.byKey.Put(key, i)
 		i
 	}
+	if slice {
+		return try closuresEachRebundled(pb, fb, v, fi)
+	}
+	let a = newLocal(fb, fb.locals[v])
+	emit(fb, mir.Ins{..ins(mir.OClosure, a, fi, -1, -1), Xs: []int{v}})
+	a
+}
+
+// closuresRowBound is whether sg is a function signature whose needs row
+// has a row variable bound (by sub) to concrete capabilities: the
+// instance calls a value of it with that row's bundle.
+func closuresRowBound(pb mut Pb, s store.Store, sg dense.ID[store.TKey], sub []int) bool {
+	if store.KindOfType(s, sg) != store.KSig {
+		return false
+	}
+	let ops = store.OperandsOf(s, sg)
+	let prow = ops[ops.Len()-1]
+	if store.KindOfType(s, prow) != store.KRow {
+		return false
+	}
+	for t in store.OperandsOf(s, prow) {
+		if bundleType(pb, s, t, sub) >= 0 {
+			return true
+		}
+	}
+	false
+}
+
+// closuresEachRebundled is a new slice holding, for each element of the
+// slice v, a closure of the adapter fi over it (rebundled's slice case).
+func closuresEachRebundled(pb mut Pb, fb mut Fb, v int, fi int) int fails Refused {
+	let st = fb.locals[v]
+	let et = pb.tab.Types[st].Elem
+	let count = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OLen, count, v, -1, -1))
+	let out = try zeroOf(pb, fb, st)
+	let top = newLabel(fb)
+	let body = newLabel(fb)
+	let end = newLabel(fb)
+	let i = constInt(fb, mir.TInt, 0)
+	let one = constInt(fb, mir.TInt, 1)
+	label(fb, top)
+	emit(fb, ins(mir.OBranch, -1, cmpTo(fb, i, count, mir.BLt), body, end))
+	label(fb, body)
+	let e = newLocal(fb, et)
+	emit(fb, ins(mir.OIndex, e, v, i, -1))
+	let a = newLocal(fb, et)
+	emit(fb, mir.Ins{..ins(mir.OClosure, a, fi, -1, -1), Xs: []int{e}})
+	let d = newLocal(fb, st)
+	emit(fb, ins(mir.OAppend, d, out, a, -1))
+	emit(fb, ins(mir.OMove, out, d, -1, -1))
+	emit(fb, ins(mir.OBin, i, i, one, mir.BAdd))
+	jump(fb, top)
+	label(fb, end)
+	out
 }
 
 // unbundledResult is the result d of the call n of a generic instance whose
