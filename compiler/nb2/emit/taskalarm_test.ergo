@@ -72,7 +72,8 @@ func taskalarmProg(src string) (option.Option[mir.Program], string) {
 
 // taskalarmRun lowers taskalarmSrc(d, adv, order), links it with the
 // runtime compiled from its C sources (rt) and runs it under a 1 GiB
-// address-space bound (runCtxTask): its observation (nativeObs).
+// address-space bound (runCtxTask): its observation (nativeObs, which
+// runCtxTask reads as text).
 func taskalarmRun(d int, adv int, order int, rt [][]byte) string needs fs.Writes | exec.Runner | os.Self {
 	let (mp, why) = taskalarmProg(taskalarmSrc(d, adv, order))
 	let p = match mp {
@@ -81,7 +82,10 @@ func taskalarmRun(d int, adv int, order int, rt [][]byte) string needs fs.Writes
 	case option.None:
 		return why
 	}
-	let image = Linked(p, rt) catch { case NotEmitted: return "not emitted" }
+	let image = Linked(p, rt) catch {
+	case NotEmitted as ne:
+		return "not emitted: \(ne.Func): \(ne.Op): \(ne.Why)"
+	}
 	let got = runCtxTask("taskalarm", image) catch { case fs.NotFound | fs.Denied | fs.Failed | exec.NotFound | exec.Denied | exec.Failed | os.NoDir: "run failed" }
 	got
 }
@@ -116,7 +120,7 @@ type taskalarmSuite {
 		let adv = if past { d } else { d - 1 }
 		let order = if !pushFirst { 0 } else if ended { 2 } else { 1 }
 		let got = Run(d, adv, order)
-		assert got == "int:\(taskalarmWant(d, adv, order))"
+		assert got == "str:\(taskalarmWant(d, adv, order))"
 		true
 	},
 }
