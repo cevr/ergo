@@ -592,7 +592,8 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 				outcomes = outcomes.Append(refusedOutcome(label, tKey, u))
 				continue
 			}
-			let ran = backend.Direct.Test(loaded, pkgPath, nativeExterns(stdDir), secondTierFilter(names), laws.NativeRunner) catch {
+			let (nativeProg, nativeRoot) = nativeTestProgram(loaded, pkgPath, driver.PackageDir(pkgStore, targetTbl.PkgIndices[int(tid)]), stdDir)
+			let ran = backend.Direct.Test(nativeProg, nativeRoot, nativeExterns(stdDir), secondTierFilter(names), laws.NativeRunner) catch {
 			case backend.Refused as r:
 				outcomes = outcomes.Append(secondTierRefusedOutcome(label, tKey, u, r.Why))
 				continue

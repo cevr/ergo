@@ -1370,8 +1370,8 @@
       "origin": "wf10 ERGO-TEST-ASKS-NB2-WHAT-THE-EVALUATOR-REFUSES",
       "file": "compiler/cmd/ergo/test_cmd.ergo",
       "decl": "RunTestExec",
-      "from": "\t\t\tlet ran = backend.Direct.Test(loaded, pkgPath, nativeExterns(stdDir), secondTierFilter(names), laws.NativeRunner) catch {\n",
-      "to": "\t\t\tlet ran = backend.Direct.Test(loaded, pkgPath, nativeExterns(stdDir), \"\", laws.NativeRunner) catch {\n",
+      "from": "\t\t\tlet ran = backend.Direct.Test(nativeProg, nativeRoot, nativeExterns(stdDir), secondTierFilter(names), laws.NativeRunner) catch {\n",
+      "to": "\t\t\tlet ran = backend.Direct.Test(nativeProg, nativeRoot, nativeExterns(stdDir), \"\", laws.NativeRunner) catch {\n",
       "rule": "the nb2 runner is asked only for the obligations the evaluator left undecided, so an obligation the evaluator decided is printed once, not again by the runner.",
       "killers": ["compiler/cmd/ergo:law:WhatTheEvaluatorRefusesTheNb2RunnerAnswers"]
     },
@@ -1520,8 +1520,8 @@
       "origin": "wf10 MUTANTS-ERGO-BOUNDS-EACH-KILLER-RUN",
       "file": "compiler/cmd/ergo/mutants_cmd.ergo",
       "decl": "evaluateOneMutation",
-      "from": "\t\tlet cmd = bound.Wrap(MutantExecCommand(exe, scratchModuleDir, pkgArg, filterPat))\n",
-      "to": "\t\tlet cmd = MutantExecCommand(exe, scratchModuleDir, pkgArg, filterPat)\n",
+      "from": "\t\tlet cmd = bound.Wrap(mutantExecCommandFor(exe, scratchModuleDir, pkgArg, filterPat))\n",
+      "to": "\t\tlet cmd = mutantExecCommandFor(exe, scratchModuleDir, pkgArg, filterPat)\n",
       "rule": "every killer run carries the run's bound (RLIMIT_DATA by ulimit -d and the deadline by timeout), never a bare ergo test that can exhaust the host or hang",
       "killers": ["compiler/cmd/ergo:law:MutantKillerRunIsBoundedAndAKilledRunIsUnjudged"]
     },
@@ -1736,6 +1736,26 @@
       "to": "\tstrings.Join(parts, \";\")\n",
       "rule": "The printed token is stage 0's form (runtime/explore/sched token.go): spawn paths joined by commas, so the replay command's --schedule parses it.",
       "killers": ["compiler/cmd/ergo:law:exploreCmdLab.ExploreRandomFindsAndReplaysTheLostUpdate"]
+    },
+    {
+      "name": "cmd-ergo-native-test-program-keeps-the-checks-name-for-std",
+      "origin": "wf10 MUTANTS-ERGO-JUDGES-A-LAW-THE-NB2-RUNNER-MUST-LOAD r1",
+      "file": "compiler/cmd/ergo/native.ergo",
+      "decl": "nativeTestProgram",
+      "from": "\t(l.Program, laws.TargetOf(l, cleanStd, cleanDir))\n",
+      "to": "\t(checked, pkgPath)\n",
+      "rule": "ergo test hands the nb2 runner a package of std in the program the law tier loads, named by its std-relative path; the check's program names it by its module path and the runner refuses 'package tasks is not loaded'.",
+      "killers": ["compiler/cmd/ergo:law:NativeTestProgramNamesAStdPackageAsLoaded"]
+    },
+    {
+      "name": "cmd-ergo-mutant-exec-command-ignores-a-staged-std",
+      "origin": "wf10 MUTANTS-ERGO-JUDGES-A-LAW-THE-NB2-RUNNER-MUST-LOAD r1",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "mutantExecCommandFor",
+      "from": "\tif !stdroot.IsStd(scratchModuleDir) {\n",
+      "to": "\tif true {\n",
+      "rule": "A killer of a std package runs with --std naming the staged scratch std, so the mutated package is the std every package imports and the nb2 runner finds std's names and native.externs there, not in the unmutated std above the scratch.",
+      "killers": ["compiler/cmd/ergo:law:MutantExecCommandReadsAStagedStdAsStd"]
     }
   ]
 }
