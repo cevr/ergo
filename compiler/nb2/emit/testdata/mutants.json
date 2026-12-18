@@ -2404,6 +2404,17 @@
       "killers": [
         "compiler/nb2/emit:law:TargetOfNamesTheThreePlatforms"
       ]
+    },
+    {
+      "name": "nativert-task-alarm-settle-skipped-at-advance",
+      "origin": "wf10 NATIVERT-TASK-ALARM-SETTLES-EAGERLY r1",
+      "file": "compiler/nativert/ergo_timeline.c",
+      "from": "        if (ergo_task_alarm_next != NULL && ergo_task_alarm_next(l, &alarm_at) && alarm_at <= target && (!have || alarm_at < at)) {\n",
+      "to": "        if (0) {\n",
+      "rule": "Advance fires the StopAfter alarms it passes (ergo_task_alarm_settle), at their own instant after its sleepers: a task parked on a Pop when Advance passes d is stopped, and ExitOf gives Stopped even if a later Push would have woken it.",
+      "killers": [
+        "compiler/nb2/emit:law:taskalarmSuite.TaskAlarmStopsAParkedTaskAtAdvanceNatively"
+      ]
     }
   ]
 }

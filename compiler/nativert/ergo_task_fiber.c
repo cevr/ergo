@@ -51,6 +51,9 @@ static void task_fiber_born(ErgoFiber *f) {
     }
 }
 
+/* ergo_tokens.c's, linked when the program arms a StopAfter alarm. */
+__attribute__((weak)) void ergo_task_alarm_settle_ended(void);
+
 typedef struct TaskRun {
     ErgoExits exits;
     void *cell;
@@ -62,6 +65,11 @@ typedef struct TaskRun {
 void ergo_task_fiber_main(void *arg) {
     TaskRun *r = (TaskRun *)arg;
     ergo_task_run(r->cell, r->body, r->tags, r->poff);
+    /* A task's end sees the host's time pass: StopAfter alarms on the
+       host's timers due by now fire (ergo_task_alarm_settle). */
+    if (ergo_task_alarm_settle_ended != NULL) {
+        ergo_task_alarm_settle_ended();
+    }
     ergo_exit_unwind();
     ergo_closure_drop(r->body);
     ergo_handle_drop(r->cell);

@@ -31,6 +31,9 @@ __attribute__((weak)) void ergo_yield(void);
 __attribute__((weak)) bool ergo_fiber_stopping(void);
 __attribute__((weak)) void ergo_timer_arm_idle(ErgoIoOp *op, void (*fire)(ErgoIoOp *op, bool fired));
 __attribute__((weak)) bool ergo_timer_disarm_idle(ErgoIoOp *op);
+/* ergo_tokens.c's, linked when the program arms a StopAfter alarm. */
+__attribute__((weak)) int64_t ergo_task_alarm_settle(void *tl, int64_t now);
+__attribute__((weak)) int ergo_task_alarm_next(void *tl, int64_t *at);
 
 enum { TIMELINE_WAITING = 0, TIMELINE_DUE = 1, TIMELINE_STOPPED = 2, TIMELINE_ADVANCE = 3 };
 
@@ -215,6 +218,11 @@ static void timeline_heap_remove(ErgoTimeline *l, TimelineWaiter *w) {
 static void timeline_settle_fire(ErgoIoOp *op, bool fired) {
     TimelineTimer *ts = (TimelineTimer *)(void *)op;
     ErgoTimeline *l = ts->tl;
+    if (fired && ergo_task_alarm_settle != NULL) {
+        /* Every fiber waits: the task alarms due at this instant fire,
+           after the sleepers it woke ran to their next wait. */
+        ergo_task_alarm_settle(l, l->now);
+    }
     ergo_lock(&l->lock);
     if (l->settle == ts) {
         l->settle = NULL;
@@ -284,6 +292,9 @@ void ergo_timeline_wait(void *h, int64_t d) {
     if (f == NULL) {
         if (l->virtual != 0u) {
             l->now = (int64_t)((uint64_t)l->now + (uint64_t)d);
+            if (ergo_task_alarm_settle != NULL) {
+                ergo_task_alarm_settle(l, l->now);
+            }
             return;
         }
         TIMELINE_DEFECT("fatal error: all goroutines are asleep - deadlock! (nb2 interp: Wait on a time.Manual would park; interim limit until tasks)\n");
@@ -338,8 +349,12 @@ void ergo_timeline_wait(void *h, int64_t d) {
 /* Advance(d) moves the time by d (wrapping as Go's int64 sum does). It
    wakes each waiter due by then at its own instant, in deadline order,
    yielding so the woken fiber runs at that time before the clock moves
-   further, then leaves the time at the full sum. A negative d is the Go
-   route's panic. */
+   further; then the task alarms due at that instant fire, in arming order
+   (ergo_task_alarm_settle: an instant with only an alarm due is a step
+   too, and a yield first lets every ready task run to its next wait, as
+   AfterSettled's alarm acts after every other event of its instant).
+   It leaves the time at the full sum. A negative d is the Go route's
+   panic. */
 void ergo_timeline_advance(void *h, int64_t d) {
     if (d < 0) {
         TIMELINE_DEFECT("panic: time.Manual: Advance by a negative duration\n");
@@ -351,10 +366,16 @@ void ergo_timeline_advance(void *h, int64_t d) {
     l->settle_count = 0u;
     l->settle_target = 0u;
     for (;;) {
-        if (l->nwaiters == 0u || l->waiters[0]->wake_at > target) {
+        bool have = l->nwaiters > 0u && l->waiters[0]->wake_at <= target;
+        int64_t at = have ? l->waiters[0]->wake_at : target;
+        int64_t alarm_at = 0;
+        if (ergo_task_alarm_next != NULL && ergo_task_alarm_next(l, &alarm_at) && alarm_at <= target && (!have || alarm_at < at)) {
+            at = alarm_at;
+            have = true;
+        }
+        if (!have) {
             break;
         }
-        int64_t at = l->waiters[0]->wake_at;
         if (at > l->now) {
             l->now = at;
         }
@@ -375,6 +396,12 @@ void ergo_timeline_advance(void *h, int64_t d) {
                     break;
                 }
             }
+        }
+        if (ergo_task_alarm_next != NULL && ergo_task_alarm_next(l, &alarm_at) && alarm_at <= l->now) {
+            if (self != NULL && ergo_yield != NULL) {
+                ergo_yield();
+            }
+            ergo_task_alarm_settle(l, l->now);
         }
         ergo_lock(&l->lock);
     }

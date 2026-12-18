@@ -1,0 +1,637 @@
+// ergo verify explore dfs (NATIVE-VERIFY-EXPLORE-DFS-P2; runtime.md,
+// Explored schedules): stage 0's bounded depth-first search over a test's
+// schedules (runtime/explore/sched, dfs.go), as a stateless search. Each
+// schedule is one run with a forced prefix of picks (the frames on the
+// search's path), then the cooperative pick: the task at the point, else
+// the first enabled one. The run gives each point's enabled tasks with
+// the operation each would do; the search replays its path, extends it
+// with new frames, and after the run adds the choices that the run's
+// races need (Flanagan and Godefroid's happens-before rule), with sleep
+// sets when the search has no preemption bound and the bounded rule
+// (Coons et al.) when it has one. An executor runs a schedule
+// (exploreDfsExec): the test on mir-interp (exploreDfsCase), or a model
+// with no program (exploreDfsModel), as stage 0's value executor.
+
+import compiler/nb2/laws
+import slices
+import strings
+
+// exploreDfsStep is an enabled task and the operation it does when it is
+// picked, in stage 0's words: its spawn path, the operation's word and
+// the handle it touches (0 is none).
+type exploreDfsStep { Task string, Kind string, Handle int }
+
+// exploreDfsChoice is one scheduling point: the enabled tasks, and the
+// index among them of the task that reached the point and goes on unless
+// another is picked (-1 for none: a pick is then no preemption).
+type exploreDfsChoice { Enabled []exploreDfsStep, Current int }
+
+// exploreDfsRun is one schedule and what it did: each point, the index
+// picked at each (-1 when the task that moved was not among the enabled),
+// whether each pick ended its task, the picked tasks, whether it failed
+// (refused among the failures), its failure in words, and why a forced
+// pick left it ("" when none did).
+type exploreDfsRun { Choices []exploreDfsChoice, Picks []int, Ended []bool, Schedule []string, Failed bool, Refused bool, Msg string, Diverged string }
+
+// exploreDfsExec runs one schedule.
+type exploreDfsExec {
+	// Run is a run with force's tasks picked first, then at each point
+	// the task at the point, else the first enabled one.
+	Run(force []string) exploreDfsRun,
+}
+
+// exploreDfsFrame is one scheduling point on the search's path: its
+// choice, the pick, whether the pick ended its task, the tasks whose
+// orders from here are explored or still to try, the tasks asleep here
+// with their steps, and the preemptions before it.
+type exploreDfsFrame { choice exploreDfsChoice, pick int, ended bool, tried []string, backtrack []string, sleep []exploreDfsStep, preempts int }
+
+// exploreDfsState is a search's path and the current run's counters: the
+// bound (below zero none), the frames, the preemptions so far, whether
+// the run is past a point with nothing new to try (by a sleep set), and
+// why it left its path.
+type exploreDfsState { preempt int, stack []exploreDfsFrame, preempts int, drained bool, blocked bool, diverged string }
+
+// exploreDfsReport is what a search did: stage 0's counters, whether it
+// ended inside the bound with no failure, its first failing run, and
+// every run it visited (kept when the search goes on past a failure).
+type exploreDfsReport { Schedules int, Points int, Depth int, SleepBlocked int, Proved bool, Found bool, Failure exploreDfsRun, Visited [][]string }
+
+// exploreDfsSearch searches x's schedules depth first with at most
+// preempt preemptions each (below zero: no bound) and at most budget
+// schedules (0: no bound), as stage 0's DFS; all goes on past a failing
+// run and keeps each visited run.
+func exploreDfsSearch(preempt int, budget int, all bool, x exploreDfsExec) exploreDfsReport {
+	let mut d = exploreDfsState{preempt: preempt, stack: []exploreDfsFrame{}, preempts: 0, drained: false, blocked: false, diverged: ""}
+	let none = exploreDfsRun{Choices: []exploreDfsChoice{}, Picks: []int{}, Ended: []bool{}, Schedule: []string{}, Failed: false, Refused: false, Msg: "", Diverged: ""}
+	let mut rep = exploreDfsReport{Schedules: 0, Points: 0, Depth: 0, SleepBlocked: 0, Proved: false, Found: false, Failure: none, Visited: [][]string{}}
+	let mut more = true
+	for more {
+		if budget > 0 && rep.Schedules >= budget {
+			return rep
+		}
+		let mut r = x.Run(d.exploreDfsForce())
+		for !d.exploreDfsWalk(r) {
+			// The run went another way past the path's end than the new
+			// frame picks: run it again with that frame forced.
+			r = x.Run(d.exploreDfsForce())
+		}
+		rep.Schedules = rep.Schedules + 1
+		rep.Points = rep.Points + r.Picks.Len()
+		rep.Depth = if r.Picks.Len() > rep.Depth { r.Picks.Len() } else { rep.Depth }
+		if d.blocked {
+			rep.SleepBlocked = rep.SleepBlocked + 1
+		}
+		if d.diverged == "" {
+			d.exploreDfsRaces()
+		}
+		if all && !d.drained && d.diverged == "" {
+			rep.Visited = rep.Visited.Append(r.Schedule)
+		}
+		if r.Failed || d.diverged != "" {
+			if !rep.Found {
+				rep.Found = true
+				let why = if d.diverged != "" && r.Diverged == "" { "the test is not deterministic under the scheduler: " + d.diverged } else { r.Msg }
+				rep.Failure = exploreDfsRun{..r, Msg: why, Diverged: d.diverged}
+			}
+			if !all || d.diverged != "" {
+				return rep
+			}
+		}
+		more = d.exploreDfsNext()
+	}
+	rep.Proved = !rep.Found
+	rep
+}
+
+// exploreDfsForce is the path's picks, the tasks a run is forced to.
+func exploreDfsForce(d exploreDfsState) []string {
+	let mut out = []string{}
+	for f in d.stack {
+		out = out.Append(f.choice.Enabled[f.pick].Task)
+	}
+	out
+}
+
+// exploreDfsWalk follows run r along d's path and extends the path past
+// its end, as stage 0's Pick does at each point: a frame replays its
+// pick, a new point gets a frame with the task at the point when it may
+// and the first other task when it may not (none: the run is drained).
+// It is false when a new frame picks other than the run did: the run is
+// to be made again with that frame forced.
+func exploreDfsWalk(d mut exploreDfsState, r exploreDfsRun) bool {
+	d.preempts = 0
+	d.drained = false
+	d.blocked = false
+	d.diverged = r.Diverged
+	if r.Diverged != "" {
+		return true
+	}
+	for i, c in r.Choices {
+		let pk = r.Picks[i]
+		if pk < 0 {
+			d.diverged = "at step \(i) task \(r.Schedule[i]) moved, not one of the enabled tasks \(c.exploreDfsWords())"
+			return true
+		}
+		if d.drained {
+			continue
+		}
+		if i < d.stack.Len() {
+			let f = d.stack[i]
+			if !c.exploreDfsSame(f.choice) || pk != f.pick {
+				d.diverged = "at step \(i) the enabled tasks were \(c.exploreDfsWords()), not \(f.choice.exploreDfsWords()) as before"
+				return true
+			}
+			d.stack[i] = exploreDfsFrame{..f, ended: r.Ended[i]}
+			d.preempts = d.preempts + c.exploreDfsCost(pk)
+			continue
+		}
+		let mut f = exploreDfsFrame{choice: c, pick: -1, ended: r.Ended[i], tried: []string{}, backtrack: []string{}, sleep: []exploreDfsStep{}, preempts: d.preempts}
+		if i > 0 && d.preempt < 0 {
+			// A task asleep at the parent, or already tried there, stays
+			// asleep here when its step is independent of the step just
+			// taken: its orders from here were explored from the parent.
+			// A bounded search keeps no sleep sets (Coons et al.).
+			let p = d.stack[i-1]
+			let taken = p.choice.Enabled[p.pick]
+			let mut was = p.sleep
+			for s in p.choice.Enabled {
+				if slices.Contains(p.tried, s.Task) {
+					was = was.Append(s)
+				}
+			}
+			for s in was {
+				if !s.exploreDfsDependent(taken) && c.exploreDfsHas(s) {
+					f.sleep = f.sleep.Append(s)
+				}
+			}
+		}
+		let mut k = -1
+		for j in c.exploreDfsOrder() {
+			if k < 0 && !f.exploreDfsAsleep(c.Enabled[j].Task) && d.exploreDfsAllowed(f, j) {
+				k = j
+			}
+		}
+		if k < 0 {
+			d.drained = true
+			d.blocked = f.sleep.Len() > 0
+			continue
+		}
+		f.pick = k
+		f.backtrack = []string{c.Enabled[k].Task}
+		d.stack = d.stack.Append(f)
+		d.preempts = d.preempts + c.exploreDfsCost(k)
+		if k != pk {
+			return false
+		}
+	}
+	true
+}
+
+// exploreDfsNext moves d's path to the next one: the deepest frame with a
+// task still to try gets it as its pick, and the frames below it go;
+// false when no frame has one.
+func exploreDfsNext(d mut exploreDfsState) bool {
+	for d.stack.Len() > 0 {
+		let last = d.stack.Len() - 1
+		let mut f = d.stack[last]
+		let picked = f.choice.Enabled[f.pick].Task
+		if !slices.Contains(f.tried, picked) {
+			f.tried = f.tried.Append(picked)
+		}
+		let mut k = -1
+		for j in f.choice.exploreDfsOrder() {
+			let t = f.choice.Enabled[j].Task
+			if k < 0 && slices.Contains(f.backtrack, t) && !slices.Contains(f.tried, t) && !f.exploreDfsAsleep(t) && d.exploreDfsAllowed(f, j) {
+				k = j
+			}
+		}
+		if k >= 0 {
+			f.pick = k
+			d.stack[last] = f
+			return true
+		}
+		d.stack = d.stack[0:last]
+	}
+	false
+}
+
+// exploreDfsRaces adds the choices the races of d's path need, as stage
+// 0's races: at each point the step each enabled task would do next (and
+// a resume for each task that waits) is checked against the steps taken
+// before it; the latest earlier step of another task that is dependent
+// with it and does not happen before that task's last step is a race. A
+// clock holds, for each task, how many of its steps happen before a step.
+func exploreDfsRaces(d mut exploreDfsState) {
+	let mut steps = []exploreDfsStep{}
+	let mut names = []string{}
+	for f in d.stack {
+		steps = steps.Append(f.choice.Enabled[f.pick])
+		for q in f.choice.Enabled {
+			if !slices.Contains(names, q.Task) {
+				names = names.Append(q.Task)
+			}
+		}
+	}
+	let mut clocks = [][]int{}
+	let mut last = []int{}
+	for _ in names {
+		last = last.Append(-1)
+	}
+	let mut seen = []string{}
+	let mut ended = []string{}
+	for n, s in steps {
+		let mut on = []string{}
+		for q in d.stack[n].choice.Enabled {
+			on = on.Append(q.Task)
+			if !slices.Contains(seen, q.Task) {
+				seen = seen.Append(q.Task)
+			}
+			d.exploreDfsCheck(steps, clocks, last, names, n, q)
+		}
+		// A task that waits has the resume after its wake next; its
+		// handle is not known, so it is dependent with every step.
+		for t in seen {
+			if !slices.Contains(on, t) && !slices.Contains(ended, t) {
+				d.exploreDfsCheck(steps, clocks, last, names, n, exploreDfsStep{Task: t, Kind: "resume", Handle: 0})
+			}
+		}
+		if s.Kind == "end" || d.stack[n].ended {
+			ended = ended.Append(s.Task)
+		}
+		let me = slices.Index(names, s.Task)
+		let mut c = []int{}
+		for _ in names {
+			c = c.Append(0)
+		}
+		if last[me] >= 0 {
+			c = clocks[last[me]]
+		}
+		for j in 0..n {
+			if steps[j].Task != s.Task && steps[j].exploreDfsDependent(s) {
+				for t, v in clocks[j] {
+					if v > c[t] {
+						c[t] = v
+					}
+				}
+			}
+		}
+		c[me] = n + 1
+		clocks = clocks.Append(c)
+		last[me] = n
+	}
+}
+
+// exploreDfsCheck adds the choice the race of step s at point n needs, if
+// it has one (exploreDfsRaces).
+func exploreDfsCheck(d mut exploreDfsState, steps []exploreDfsStep, clocks [][]int, last []int, names []string, n int, s exploreDfsStep) {
+	let at = last[slices.Index(names, s.Task)]
+	let mut j = n - 1
+	for j >= 0 {
+		let e = steps[j]
+		let before = at >= 0 && clocks[at][slices.Index(names, e.Task)] > j
+		if e.Task != s.Task && e.exploreDfsDependent(s) && !before {
+			if d.exploreDfsAdd(j, s.Task) {
+				return
+			}
+			// s's task was not enabled at j: every task there is a
+			// choice, and the search goes on to an earlier race.
+		}
+		j = j - 1
+	}
+}
+
+// exploreDfsAdd makes task a choice at frame j: the task itself when it
+// is enabled there, else every enabled task; true when it was. With a
+// bound the same choice goes to the frame where the task picked at j
+// began its stretch of picks.
+func exploreDfsAdd(d mut exploreDfsState, j int, task string) bool {
+	let found = d.exploreDfsPut(j, task)
+	if d.preempt < 0 {
+		return found
+	}
+	let owner = d.stack[j].choice.Enabled[d.stack[j].pick].Task
+	let mut k = j
+	for k > 0 && d.stack[k-1].choice.Enabled[d.stack[k-1].pick].Task == owner {
+		k = k - 1
+	}
+	if k != j {
+		let _ = d.exploreDfsPut(k, task)
+	}
+	found
+}
+
+// exploreDfsPut adds task to frame j's choices, or every enabled task
+// when it is not enabled there (false).
+func exploreDfsPut(d mut exploreDfsState, j int, task string) bool {
+	let mut f = d.stack[j]
+	let mut found = false
+	for s in f.choice.Enabled {
+		found = found || s.Task == task
+	}
+	for s in f.choice.Enabled {
+		if (!found || s.Task == task) && !slices.Contains(f.backtrack, s.Task) {
+			f.backtrack = f.backtrack.Append(s.Task)
+		}
+	}
+	d.stack[j] = f
+	found
+}
+
+// exploreDfsAllowed is whether a pick of k at f stays inside the bound.
+func exploreDfsAllowed(d exploreDfsState, f exploreDfsFrame, k int) bool {
+	d.preempt < 0 || f.preempts+f.choice.exploreDfsCost(k) <= d.preempt
+}
+
+// exploreDfsAsleep is whether task is asleep at f.
+func exploreDfsAsleep(f exploreDfsFrame, task string) bool {
+	let mut found = false
+	for s in f.sleep {
+		found = found || s.Task == task
+	}
+	found
+}
+
+// exploreDfsCost is the preemptions a pick of k at c costs.
+func exploreDfsCost(c exploreDfsChoice, k int) int {
+	if c.Current >= 0 && k != c.Current { 1 } else { 0 }
+}
+
+// exploreDfsOrder is the order a frame tries c's tasks in: the task at
+// the point first, then the others as they are listed.
+func exploreDfsOrder(c exploreDfsChoice) []int {
+	let mut out = []int{}
+	if c.Current >= 0 {
+		out = out.Append(c.Current)
+	}
+	for j in 0..c.Enabled.Len() {
+		if j != c.Current {
+			out = out.Append(j)
+		}
+	}
+	out
+}
+
+// exploreDfsHas is whether s, with its step, is enabled at c.
+func exploreDfsHas(c exploreDfsChoice, s exploreDfsStep) bool {
+	let mut found = false
+	for e in c.Enabled {
+		found = found || e.Task == s.Task && e.Kind == s.Kind && e.Handle == s.Handle
+	}
+	found
+}
+
+// exploreDfsSame is whether a and b are the same point.
+func exploreDfsSame(a exploreDfsChoice, b exploreDfsChoice) bool {
+	if a.Current != b.Current || a.Enabled.Len() != b.Enabled.Len() {
+		return false
+	}
+	for i, s in a.Enabled {
+		if !b.exploreDfsHas(s) || b.Enabled[i].Task != s.Task {
+			return false
+		}
+	}
+	true
+}
+
+// exploreDfsWords is c's enabled tasks in words: "[0.1 read #2, 0.2 start]".
+func exploreDfsWords(c exploreDfsChoice) string {
+	let mut parts = []string{}
+	for s in c.Enabled {
+		parts = parts.Append(if s.Handle > 0 { "\(s.Task) \(s.Kind) #\(s.Handle)" } else { "\(s.Task) \(s.Kind)" })
+	}
+	"[" + strings.Join(parts, ", ") + "]"
+}
+
+// exploreDfsBarrier, exploreDfsChange, exploreDfsRead and exploreDfsLocal
+// are how an operation word depends on the others (stage 0's sched.go): a
+// barrier with every step; a change with every step on its handle; a read
+// with every change on its handle; a start with barriers only.
+let exploreDfsBarrier = 1
+let exploreDfsChange = 2
+let exploreDfsRead = 3
+let exploreDfsLocal = 4
+
+// exploreDfsKind is word's class, 0 for a word stage 0 does not know.
+func exploreDfsKind(word string) int {
+	if word == "start" {
+		return exploreDfsLocal
+	}
+	if word == "read" {
+		return exploreDfsRead
+	}
+	if slices.Contains([]string{"push", "pop", "close", "write"}, word) {
+		return exploreDfsChange
+	}
+	if slices.Contains([]string{"resume", "end", "spawn", "join", "stop", "sleep", "await"}, word) {
+		return exploreDfsBarrier
+	}
+	0
+}
+
+// exploreDfsDependent is whether the order of a and b, steps of two
+// tasks, can show, as stage 0's Dependent: a step of an unknown word or
+// with no handle is dependent with every step.
+func exploreDfsDependent(a exploreDfsStep, b exploreDfsStep) bool {
+	if a.Task == b.Task {
+		return true
+	}
+	let ka = exploreDfsKind(a.Kind)
+	let kb = exploreDfsKind(b.Kind)
+	if ka == 0 || kb == 0 || ka == exploreDfsBarrier || kb == exploreDfsBarrier || a.Handle == 0 || b.Handle == 0 {
+		return true
+	}
+	if ka == exploreDfsLocal || kb == exploreDfsLocal || a.Handle != b.Handle {
+		return false
+	}
+	ka == exploreDfsChange || kb == exploreDfsChange
+}
+
+// exploreDfsCase runs a test on mir-interp (laws.ExploreCase): each point
+// of the run is the interpreter's (interp.ExplorePoint).
+type exploreDfsCase { c laws.ExploreCase } implements exploreDfsExec
+
+func Run(x exploreDfsCase, force []string) exploreDfsRun {
+	let r = x.c.Run(force, uint64(0))
+	let mut choices = []exploreDfsChoice{}
+	let mut picks = []int{}
+	let mut ended = []bool{}
+	for i, p in r.Points {
+		let mut steps = []exploreDfsStep{}
+		let mut current = -1
+		let mut k = -1
+		for j, e in p.Enabled {
+			steps = steps.Append(exploreDfsStep{Task: e.Task, Kind: e.Kind, Handle: e.Handle})
+			current = if e.Task == p.Current { j } else { current }
+			k = if k < 0 && e.Task == r.Picks[i] { j } else { k }
+		}
+		choices = choices.Append(exploreDfsChoice{Enabled: steps, Current: current})
+		picks = picks.Append(k)
+		ended = ended.Append(p.Ended)
+	}
+	let (failed, refused) = match r.Status {
+	case laws.AssertPass:
+		(false, false)
+	case laws.AssertRefused:
+		(true, true)
+	case _:
+		(true, false)
+	}
+	exploreDfsRun{Choices: choices, Picks: picks, Ended: ended, Schedule: r.Picks, Failed: failed, Refused: refused, Msg: r.Msg, Diverged: r.Diverged}
+}
+
+// exploreDfsModel is stage 0's value executor in small: task 0.0 writes a
+// private handle a times, task 0.1 another b times, then each writes the
+// shared handle 3 once (the racing pair). A step is a point; the task
+// that moved is the task at the next point while it has steps. The run
+// fails when 0.1's shared write comes first.
+type exploreDfsModel { a int, b int } implements exploreDfsExec
+
+func Run(x exploreDfsModel, force []string) exploreDfsRun {
+	let lens = []int{x.a + 1, x.b + 1}
+	let mut pos = []int{0, 0}
+	let mut last = -1
+	let mut first = -1
+	let mut r = exploreDfsRun{Choices: []exploreDfsChoice{}, Picks: []int{}, Ended: []bool{}, Schedule: []string{}, Failed: false, Refused: false, Msg: "", Diverged: ""}
+	for pos[0] < lens[0] || pos[1] < lens[1] {
+		let mut steps = []exploreDfsStep{}
+		let mut tasks = []int{}
+		let mut current = -1
+		for t in 0..2 {
+			if pos[t] < lens[t] {
+				current = if t == last { steps.Len() } else { current }
+				steps = steps.Append(exploreDfsModelStep(t, pos[t], lens[t]))
+				tasks = tasks.Append(t)
+			}
+		}
+		let i = r.Picks.Len()
+		let mut k = if current >= 0 { current } else { 0 }
+		if i < force.Len() {
+			k = -1
+			for j, s in steps {
+				k = if s.Task == force[i] { j } else { k }
+			}
+			if k < 0 {
+				return exploreDfsRun{..r, Failed: true, Msg: "diverged", Diverged: "step \(i): task \(force[i]) is not enabled"}
+			}
+		}
+		let t = tasks[k]
+		if pos[t] == lens[t]-1 && first < 0 {
+			first = t
+		}
+		pos[t] = pos[t] + 1
+		r = exploreDfsRun{..r, Choices: r.Choices.Append(exploreDfsChoice{Enabled: steps, Current: current}), Picks: r.Picks.Append(k), Ended: r.Ended.Append(pos[t] == lens[t]), Schedule: r.Schedule.Append(steps[k].Task)}
+		last = if pos[t] < lens[t] { t } else { -1 }
+	}
+	exploreDfsRun{..r, Failed: first == 1, Msg: if first == 1 { "task 0.1 wrote the shared handle first" } else { "" }}
+}
+
+// exploreDfsModelStep is task t's step at its position at of n: a write
+// of its own handle (t+1), the last one of the shared handle 3.
+func exploreDfsModelStep(t int, at int, n int) exploreDfsStep {
+	exploreDfsStep{Task: "0.\(t)", Kind: "write", Handle: if at == n-1 { 3 } else { t + 1 }}
+}
+
+// exploreDfsModelKey is the Mazurkiewicz class of a schedule of the model
+// (each pick a task, 0 or 1) with a and b private writes: the order of
+// every pair of writes of one handle by the two tasks, the only steps
+// whose order shows.
+func exploreDfsModelKey(seq []int, a int, b int) string {
+	let lens = []int{a + 1, b + 1}
+	let mut pos = []int{0, 0}
+	let mut handles = []int{}
+	let mut nth = []int{}
+	for t in seq {
+		handles = handles.Append(if pos[t] == lens[t]-1 { 3 } else { t + 1 })
+		nth = nth.Append(pos[t])
+		pos[t] = pos[t] + 1
+	}
+	let mut key = ""
+	for i in 0..seq.Len() {
+		for j in i+1..seq.Len() {
+			if seq[i] != seq[j] && handles[i] == handles[j] {
+				key = key + "\(seq[i]).\(nth[i])<\(seq[j]).\(nth[j]);"
+			}
+		}
+	}
+	key
+}
+
+// exploreDfsModelClasses is the reference: the classes of every
+// interleaving of the model's two tasks with at most bound preemptions
+// (below zero: any), each once, found by enumeration.
+func exploreDfsModelClasses(a int, b int, bound int) []string {
+	let n = a + b + 2
+	let mut out = []string{}
+	for mask in 0..(1 << uint(n)) {
+		let mut seq = []int{}
+		let mut ones = 0
+		for i in 0..n {
+			let t = (mask >> uint(i)) & 1
+			seq = seq.Append(t)
+			ones = ones + t
+		}
+		if ones == b+1 && (bound < 0 || exploreDfsModelPreempts(seq, a, b) <= bound) {
+			let key = exploreDfsModelKey(seq, a, b)
+			if !slices.Contains(out, key) {
+				out = out.Append(key)
+			}
+		}
+	}
+	out
+}
+
+// exploreDfsModelPreempts is how many times seq switches away from a task
+// that has steps left.
+func exploreDfsModelPreempts(seq []int, a int, b int) int {
+	let lens = []int{a + 1, b + 1}
+	let mut pos = []int{0, 0}
+	let mut n = 0
+	for i, t in seq {
+		if i > 0 && t != seq[i-1] && pos[seq[i-1]] < lens[seq[i-1]] {
+			n = n + 1
+		}
+		pos[t] = pos[t] + 1
+	}
+	n
+}
+
+// exploreDfsModelSeq is a schedule of the model as task numbers.
+func exploreDfsModelSeq(schedule []string) []int {
+	let mut out = []int{}
+	for s in schedule {
+		out = out.Append(if s == "0.0" { 0 } else { 1 })
+	}
+	out
+}
+
+// ExploreDfsVisitsEachInterleavingOnce: on the model of two tasks with a
+// and b private writes and one racing pair, the search with no bound
+// visits each Mazurkiewicz class of the reference once and finds the
+// race; with --preempt 0 it visits every class of the schedules with no
+// preemption (each task's run of steps in either order) and finds the
+// race too.
+law ExploreDfsVisitsEachInterleavingOnce(a uint8, b uint8) {
+	let na = int(a % uint8(4))
+	let nb = int(b % uint8(4))
+	let x = exploreDfsModel{a: na, b: nb}
+	let full = exploreDfsSearch(-1, 0, true, x)
+	let mut got = []string{}
+	for s in full.Visited {
+		let key = exploreDfsModelKey(exploreDfsModelSeq(s), na, nb)
+		if slices.Contains(got, key) {
+			return false
+		}
+		got = got.Append(key)
+	}
+	let bounded = exploreDfsSearch(0, 0, true, x)
+	let mut keys = []string{}
+	for s in bounded.Visited {
+		keys = keys.Append(exploreDfsModelKey(exploreDfsModelSeq(s), na, nb))
+	}
+	let mut covered = true
+	for k in exploreDfsModelClasses(na, nb, 0) {
+		covered = covered && slices.Contains(keys, k)
+	}
+	got.Len() == exploreDfsModelClasses(na, nb, -1).Len() && full.Found && covered && bounded.Found
+}

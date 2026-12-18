@@ -10,25 +10,28 @@
 // it runs sees the box's environment, never home's.
 //
 // Built for linux/amd64 (a Box's snapshot) and darwin/arm64 (a MacBox):
-// `ergo build -o atlas-env ./cmd/atlas-env` in modules/atlas.
+// `ergo build -o atlas-env ./cmd/atlas-env` in examples/atlas. What it
+// does with its arguments and its input is package envserve of
+// modules/atlas; this file only binds the providers.
 
 import exec
 import fs
+import github.com/cevr/ergo/modules/atlas/envserve
 import github.com/cevr/ergo/modules/atlas/envwire
 import io
 import os
 
 func main() fails os.Exit needs io.Console | os.Ambient {
 	let process = os.NewHost()
-	match ArgsOf(process.Args()) {
-	case Serving as s:
+	match envserve.ArgsOf(process.Args()) {
+	case envserve.Serving as s:
 		let files = fs.NewHost()
 		with context { io.Stdin: io.NewStdin(), io.Stdout: io.NewHost(), fs.Files: files, fs.Writes: files, exec.Runner: exec.NewHost().InheritEnv(process.Environ()) } {
-			ServeLines(s.Root, io.Stdin.Lines())
+			envserve.ServeLines(s.Root, io.Stdin.Lines())
 		}
-	case Versioning:
+	case envserve.Versioning:
 		io.NewHost().Println(envwire.Version)
-	case Usage as u:
+	case envserve.Usage as u:
 		return os.Exit{Code: 2, Message: u.Message}
 	}
 }

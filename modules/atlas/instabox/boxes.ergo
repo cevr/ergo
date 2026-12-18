@@ -63,13 +63,38 @@ type ServiceFailed { Reason string }
 // boxes that exist (being created, ready or being removed), one create,
 // one removal. Its list is the org's, not one starter's memory (BoxTree
 // OrgCapHolds counts it).
-// law-exempt: what a law over Service alone could observe is the instabox
-// service's own behavior; the provider's laws (below) hold the box laws
-// over Memory, and one run against a real instabox is the land's.
+// The provider's laws (below) hold the box laws over Memory, and one run
+// against a real instabox is the land's.
 type Service {
 	List() []string fails ServiceFailed,
 	Create(name string, snapshot string, secrets []string) fails ServiceFailed,
 	Remove(name string) fails ServiceFailed,
+
+	// OneBoxToAName: a box created is listed until it is removed, and then
+	// is not; a second create of a name held fails, and so does a removal
+	// of a name not held, as instabox refuses both, so a restarted daemon
+	// never holds two boxes of one session's name.
+	law OneBoxToAName(name string) {
+		if slices.Contains(try List(), name) {
+			return true
+		}
+		try Create(name, "snap", []string{})
+		if !slices.Contains(try List(), name) {
+			return false
+		}
+		let mut again = false
+		Create(name, "snap", []string{}) catch {
+		case ServiceFailed:
+			again = true
+		}
+		try Remove(name)
+		let mut gone = false
+		Remove(name) catch {
+		case ServiceFailed:
+			gone = true
+		}
+		again && gone && !slices.Contains(try List(), name)
+	},
 }
 
 // Role is what a box may start: an Orchestrator box runs its own server

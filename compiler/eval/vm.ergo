@@ -98,6 +98,8 @@ type VM {
 	SometimesHit   bool,
 	MapDesc        bool,
 	MapIterated    bool,
+	SyncRefs       []Val,
+	SyncRefPoison  []bool,
 	NativeObjs     NativeObjArena,
 	OpCells        OpArena,
 	InFold         bool,
@@ -144,6 +146,8 @@ func NewVM(prog Program, budget Budget) VM {
 		SometimesHit:   false,
 		MapDesc:        false,
 		MapIterated:    false,
+		SyncRefs:       []Val{},
+		SyncRefPoison:  []bool{},
 		NativeObjs:     NewNativeObjArena(),
 		OpCells:        NewOpArena(),
 		InFold:         false,
@@ -1645,6 +1649,10 @@ func execDynamicMethodCall(prog mut Program, vm mut VM, recv Val, methodName str
 		setVMFault(vm, CtlDefect, "runtime error: unknown native method \(methodName)", file, node)
 		return
 	}
+	if recv.Tag == TagSyncRef {
+		execSyncRefMethod(prog, vm, recv, methodName, args, file, node)
+		return
+	}
 	if recv.Tag == TagOperation {
 		let (provVal, provType, claimIdx, okCell) = ReadOperationCell(vm.OpCells, recv.Aux)
 		if okCell {
@@ -1744,8 +1752,134 @@ law NativeMethodThroughAMutParameterIsCalled(size uint8, text bool) {
 	verdictLinesOf(src) == []string{"ok Counts"}
 }
 
+func releaseSyncRefArgs(prog mut Program, recv Val, args []Val) {
+	ReleaseVal(&prog.Arena, recv)
+	for a in args { ReleaseVal(&prog.Arena, a) }
+}
+
+func syncRefCellIdx(vm VM, recv Val) int {
+	if recv.Tag != TagSyncRef || int(recv.Aux) >= vm.SyncRefs.Len() {
+		return -1
+	}
+	int(recv.Aux)
+}
+
+// execSyncRefMethod runs Get, Set and Update on a sync.Ref handle: the
+// handle's cell is shared by every copy of the Ref. Update calls its
+// function once with the held value and stores its result; a defect in
+// the function poisons the Ref, so every later operation is a defect.
+func execSyncRefMethod(prog mut Program, vm mut VM, recv Val, methodName string, args []Val, file uint32, node uint32) {
+	let idx = syncRefCellIdx(*vm, recv)
+	if idx < 0 {
+		releaseSyncRefArgs(prog, recv, args)
+		setVMFault(vm, CtlDefect, "sync.Ref: invalid receiver", file, node)
+		return
+	}
+	if vm.SyncRefPoison[idx] {
+		releaseSyncRefArgs(prog, recv, args)
+		setVMFault(vm, CtlDefect, "sync.Ref is poisoned", file, node)
+		return
+	}
+	if methodName == "Get" {
+		let v = vm.SyncRefs[idx]
+		RetainVal(&prog.Arena, v)
+		releaseSyncRefArgs(prog, recv, args)
+		pushVMVal(vm, v)
+		return
+	}
+	if methodName == "Set" {
+		let old = vm.SyncRefs[idx]
+		let nv = if args.Len() > 0 { args[0] } else { UnitVal() }
+		ReleaseVal(&prog.Arena, old)
+		vm.SyncRefs[idx] = nv
+		ReleaseVal(&prog.Arena, recv)
+		for i in 1..args.Len() {
+			ReleaseVal(&prog.Arena, args[i])
+		}
+		pushVMVal(vm, UnitVal())
+		return
+	}
+	if methodName == "Update" {
+		let old = vm.SyncRefs[idx]
+		RetainVal(&prog.Arena, old)
+		let fnVal = if args.Len() > 0 { args[0] } else { UnitVal() }
+		let (res, ok) = invokeCallbackSync(prog, vm, fnVal, []Val{old}, file, node)
+		ReleaseVal(&prog.Arena, old)
+		if !ok {
+			vm.SyncRefPoison[idx] = true
+			releaseSyncRefArgs(prog, recv, args)
+			return
+		}
+		RetainVal(&prog.Arena, res)
+		ReleaseVal(&prog.Arena, vm.SyncRefs[idx])
+		vm.SyncRefs[idx] = res
+		releaseSyncRefArgs(prog, recv, args)
+		pushVMVal(vm, UnitVal())
+		return
+	}
+	releaseSyncRefArgs(prog, recv, args)
+	setVMFault(vm, CtlDefect, "runtime error: unknown method \(methodName)", file, node)
+}
+
+// execSyncNative runs sync.NewRef and sync.Modify: NewRef makes a cell
+// holding v, and Modify calls f once on the held value, returns the first
+// element of its result and stores the second.
+func execSyncNative(prog mut Program, vm mut VM, id uint32, targs []uint32, args []Val, file uint32, node uint32) {
+	if id == NatSyncNewRef {
+		let elemT = if targs.Len() > 0 { targs[0] } else if args.Len() > 0 { args[0].Type } else { TypeVoid }
+		let refT = findPkgTypeByName(prog, "sync", "Ref", []uint32{elemT})
+		let initV = if args.Len() > 0 { args[0] } else { UnitVal() }
+		let idx = uint32(vm.SyncRefs.Len())
+		vm.SyncRefs = vm.SyncRefs.Append(initV)
+		vm.SyncRefPoison = vm.SyncRefPoison.Append(false)
+		for i in 1..args.Len() {
+			ReleaseVal(&prog.Arena, args[i])
+		}
+		pushVMVal(vm, Val{Tag: TagSyncRef, Type: refT, Aux: idx, Data: uint64(0)})
+		return
+	}
+	let rv = if args.Len() > 0 { args[0] } else { UnitVal() }
+	let fnVal = if args.Len() > 1 { args[1] } else { UnitVal() }
+	let idx = syncRefCellIdx(*vm, rv)
+	if idx < 0 {
+		for a in args { ReleaseVal(&prog.Arena, a) }
+		setVMFault(vm, CtlDefect, "sync.Ref: invalid receiver", file, node)
+		return
+	}
+	if vm.SyncRefPoison[idx] {
+		for a in args { ReleaseVal(&prog.Arena, a) }
+		setVMFault(vm, CtlDefect, "sync.Ref is poisoned", file, node)
+		return
+	}
+	let old = vm.SyncRefs[idx]
+	RetainVal(&prog.Arena, old)
+	let (res, ok) = invokeCallbackSync(prog, vm, fnVal, []Val{old}, file, node)
+	ReleaseVal(&prog.Arena, old)
+	if !ok {
+		vm.SyncRefPoison[idx] = true
+		for a in args { ReleaseVal(&prog.Arena, a) }
+		return
+	}
+	let mut answer = UnitVal()
+	let mut stored = UnitVal()
+	if res.Tag == TagTuple && int(PackLen(prog.Arena, res)) >= 2 {
+		answer = ReadPackElem(prog.Arena, res, uint32(0))
+		stored = ReadPackElem(prog.Arena, res, uint32(1))
+	}
+	RetainVal(&prog.Arena, answer)
+	RetainVal(&prog.Arena, stored)
+	ReleaseVal(&prog.Arena, vm.SyncRefs[idx])
+	vm.SyncRefs[idx] = stored
+	for a in args { ReleaseVal(&prog.Arena, a) }
+	pushVMVal(vm, answer)
+}
+
 func execNativeCall(prog mut Program, vm mut VM, id uint32, targs []uint32, args []Val, file uint32, node uint32) {
 	vm.BuiltinsHit = vm.BuiltinsHit + uint64(1)
+	if id == NatSyncNewRef || id == NatSyncModify {
+		execSyncNative(prog, vm, id, targs, args, file, node)
+		return
+	}
 	if id == NatWireEncode || id == NatWireDecode {
 		wireExec(prog, vm, id, targs, args, file, node)
 		return

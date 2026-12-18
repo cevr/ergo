@@ -17,13 +17,42 @@ type Lost { Reason string }
 
 // Wire is one stream of frames to a far side. Receive is called by one
 // caller at a time (a Client reads under its lock); Send may run beside it.
-// law-exempt: a Wire alone has no far side to observe; the laws of Client
-// (EnvwireCutAtEveryFrameIsFailed) holds it over a
+// Client's law EnvwireCutAtEveryFrameIsFailed holds a Wire's frames over a
 // Pipe, and the member laws of fs.Files, fs.Writes and exec.Runner run over
 // it under the contexts of client.ergo.
 type Wire {
 	Send(line string) fails Lost,
 	Receive() string fails Lost,
+
+	// LostStaysLost: once a Send or a Receive fails Lost, the stream stays
+	// cut: every later Send and Receive fails Lost too, so no frame reaches
+	// a caller from a stream it has seen cut (the Pipes of wireCutAtARequest
+	// and wireCutAtAnAnswer).
+	law LostStaysLost(lines []string) {
+		let mut cut = false
+		for line in lines {
+			let mut sendLost = false
+			Send(line) catch {
+			case Lost:
+				sendLost = true
+			}
+			if cut && !sendLost {
+				return false
+			}
+			cut = cut || sendLost
+			let mut receiveLost = false
+			let _ = Receive() catch {
+			case Lost:
+				receiveLost = true
+				""
+			}
+			if cut && !receiveLost {
+				return false
+			}
+			cut = cut || receiveLost
+		}
+		true
+	},
 }
 
 // Pipe is a stream in this process. Its far side is serve, called on each
@@ -47,6 +76,17 @@ func NewPipe(serve own func(string) string) Pipe { CutPipe(serve, -1) }
 func CutPipe(serve own func(string) string, cutAt int) Pipe {
 	Pipe{serve: serve, toFar: sync.NewRef([]string{}), frames: sync.NewRef(0), cutAt: cutAt}
 }
+
+// wireEcho answers each request with the request itself.
+func wireEcho(line string) string { line }
+
+// wireCutAtARequest runs Wire's laws on a Pipe that loses the second
+// request (frame 2) and every frame after it.
+let wireCutAtARequest = context { Wire: CutPipe(wireEcho, 2) }
+
+// wireCutAtAnAnswer runs them on a Pipe that loses the second answer
+// (frame 3): the far side did the request, and its answer is lost.
+let wireCutAtAnAnswer = context { Wire: CutPipe(wireEcho, 3) }
 
 // Frames is the number of frames p has carried or lost so far.
 func Frames(p Pipe) int { p.frames.Get() }

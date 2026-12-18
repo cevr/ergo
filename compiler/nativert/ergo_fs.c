@@ -1912,7 +1912,27 @@ static void entry_fields(const HostKStat *st, int64_t *f) {
     f[9] = (int64_t)st->ino;
 }
 
-static ErgoStr no_text(void) { return ergo_host_text((const uint8_t *)"", 0); }
+/* Static empty string cell with an ERGO_RC_FLAG_STATIC header, matching
+   compiler-emitted empty string literals: dup, share and drop are no-ops
+   and returning an empty reason on success allocates nothing. */
+typedef struct HostStaticEmptyStr {
+    _Alignas(max_align_t) ErgoRCHeader hdr;
+    uint8_t nul;
+} HostStaticEmptyStr;
+
+_Static_assert(offsetof(HostStaticEmptyStr, nul) == sizeof(ErgoRCHeader), "HostStaticEmptyStr layout");
+
+static const HostStaticEmptyStr host_empty_str = {
+    ERGO_RC_STATIC_HEADER(1u, HOST_BYTES),
+    0u
+};
+
+static ErgoStr no_text(void) {
+    ErgoStr s;
+    s.ptr = &host_empty_str.nul;
+    s.len = 0;
+    return s;
+}
 
 static ErgoSlice int_block(int64_t cap) {
     ErgoSlice s;
@@ -2569,6 +2589,9 @@ static int64_t root_err(int64_t w) { return w < 0 ? -1 : w; }
    errno. */
 static ErgoStr root_reason(int64_t w) {
     const char *t = w == ROOT_EMPTY ? "empty path" : w == ROOT_CLOSED ? "file already closed" : w == ROOT_ESCAPES ? "path escapes from parent" : w == ROOT_NOT_DIR ? "not a directory" : "";
+    if (t[0] == 0) {
+        return no_text();
+    }
     int64_t n = 0;
     while (t[n] != 0) {
         n++;
@@ -2577,7 +2600,11 @@ static ErgoStr root_reason(int64_t w) {
 }
 
 
-/* A path's components (Go's []string parts): spans into a pool. */
+/* A path's components (Go's []string parts): spans into a pool. Typical
+   paths stay inside the inline stack buffers (zero heap allocations);
+   paths past those limits spill transparently to the HBufs. */
+enum { ROOT_PARTS_INLINE_POOL = 512, ROOT_PARTS_INLINE_SPANS = 32 };
+
 typedef struct RootPart {
     int64_t off;
     int64_t len;
@@ -2586,27 +2613,83 @@ typedef struct RootPart {
 typedef struct RootParts {
     HBuf pool;
     HBuf spans;
+    uint8_t inline_pool[ROOT_PARTS_INLINE_POOL];
+    RootPart inline_spans[ROOT_PARTS_INLINE_SPANS];
 } RootParts;
+
+static void parts_init(RootParts *ps) {
+    ps->pool.p = NULL;
+    ps->pool.n = 0;
+    ps->pool.cap = 0;
+    ps->spans.p = NULL;
+    ps->spans.n = 0;
+    ps->spans.cap = 0;
+}
+
+static const uint8_t *parts_pool_ptr(const RootParts *ps) {
+    return ps->pool.p != NULL ? ps->pool.p : ps->inline_pool;
+}
 
 static int64_t parts_len(const RootParts *ps) { return ps->spans.n / (int64_t)sizeof(RootPart); }
 
 static RootPart part_at(const RootParts *ps, int64_t i) {
+    if (ps->spans.p == NULL) {
+        return ps->inline_spans[i];
+    }
     RootPart sp;
     __builtin_memcpy(&sp, ps->spans.p + i * (int64_t)sizeof(RootPart), sizeof sp);
     return sp;
 }
 
-static const uint8_t *part_bytes(const RootParts *ps, int64_t i) { return ps->pool.p + part_at(ps, i).off; }
+static const uint8_t *part_bytes(const RootParts *ps, int64_t i) { return parts_pool_ptr(ps) + part_at(ps, i).off; }
 
 static bool part_is(const RootParts *ps, int64_t i, const char *lit, int64_t n) {
     RootPart sp = part_at(ps, i);
-    return sp.len == n && __builtin_memcmp(ps->pool.p + sp.off, lit, (size_t)n) == 0;
+    return sp.len == n && __builtin_memcmp(parts_pool_ptr(ps) + sp.off, lit, (size_t)n) == 0;
 }
 
 static void parts_add(RootParts *ps, const uint8_t *s, int64_t n) {
     RootPart sp = {ps->pool.n, n};
-    hb_put(&ps->pool, s, n);
-    hb_put(&ps->spans, (const uint8_t *)&sp, (int64_t)sizeof sp);
+    if (ps->pool.p == NULL) {
+        if (n <= ROOT_PARTS_INLINE_POOL - ps->pool.n) {
+            if (n > 0) {
+                __builtin_memcpy(ps->inline_pool + ps->pool.n, s, (size_t)n);
+            }
+            ps->pool.n += n;
+        } else {
+            int64_t old_n = ps->pool.n;
+            ps->pool.n = 0;
+            hb_reserve(&ps->pool, old_n + n);
+            if (old_n > 0) {
+                __builtin_memcpy(ps->pool.p, ps->inline_pool, (size_t)old_n);
+            }
+            if (n > 0) {
+                __builtin_memcpy(ps->pool.p + old_n, s, (size_t)n);
+            }
+            ps->pool.n = old_n + n;
+        }
+    } else {
+        hb_put(&ps->pool, s, n);
+    }
+    int64_t sp_sz = (int64_t)sizeof sp;
+    if (ps->spans.p == NULL) {
+        int64_t cnt = parts_len(ps);
+        if (cnt < ROOT_PARTS_INLINE_SPANS) {
+            ps->inline_spans[cnt] = sp;
+            ps->spans.n += sp_sz;
+        } else {
+            int64_t old_n = ps->spans.n;
+            ps->spans.n = 0;
+            hb_reserve(&ps->spans, old_n + sp_sz);
+            if (old_n > 0) {
+                __builtin_memcpy(ps->spans.p, ps->inline_spans, (size_t)old_n);
+            }
+            __builtin_memcpy(ps->spans.p + old_n, &sp, (size_t)sp_sz);
+            ps->spans.n = old_n + sp_sz;
+        }
+    } else {
+        hb_put(&ps->spans, (const uint8_t *)&sp, sp_sz);
+    }
 }
 
 static void parts_pop(RootParts *ps) { ps->spans.n -= (int64_t)sizeof(RootPart); }
@@ -2614,6 +2697,19 @@ static void parts_pop(RootParts *ps) { ps->spans.n -= (int64_t)sizeof(RootPart);
 static void parts_free(RootParts *ps) {
     hb_free(&ps->pool);
     hb_free(&ps->spans);
+}
+
+static void parts_move(RootParts *dst, RootParts *src) {
+    parts_free(dst);
+    dst->pool = src->pool;
+    if (src->pool.p == NULL && src->pool.n > 0) {
+        __builtin_memcpy(dst->inline_pool, src->inline_pool, (size_t)src->pool.n);
+    }
+    dst->spans = src->spans;
+    if (src->spans.p == NULL && src->spans.n > 0) {
+        __builtin_memcpy(dst->inline_spans, src->inline_spans, (size_t)src->spans.n);
+    }
+    parts_init(src);
 }
 
 /* Go's splitPathInRoot: s's components after prefix's first k, then
@@ -2628,7 +2724,7 @@ static int64_t split_in_root(const uint8_t *s, int64_t sn, const RootParts *from
     }
     for (int64_t x = 0; x < k; x++) {
         RootPart sp = part_at(from, x);
-        parts_add(out, from->pool.p + sp.off, sp.len);
+        parts_add(out, part_bytes(from, x), sp.len);
     }
     int64_t i = 0;
     int64_t j = 1;
@@ -2660,7 +2756,7 @@ static int64_t split_in_root(const uint8_t *s, int64_t sn, const RootParts *from
     }
     for (int64_t x = j0; from != NULL && x < parts_len(from); x++) {
         RootPart sp = part_at(from, x);
-        parts_add(out, from->pool.p + sp.off, sp.len);
+        parts_add(out, part_bytes(from, x), sp.len);
     }
     return 0;
 }
@@ -2671,7 +2767,7 @@ static int64_t split_in_root(const uint8_t *s, int64_t sn, const RootParts *from
    path (ENAMETOOLONG). */
 static int64_t part_cstr(const RootParts *ps, int64_t i, char *c) {
     RootPart sp = part_at(ps, i);
-    const uint8_t *b = ps->pool.p + sp.off;
+    const uint8_t *b = part_bytes(ps, i);
     for (int64_t k = 0; k < sp.len; k++) {
         if (b[k] == 0) {
             return H_EINVAL;
@@ -2934,7 +3030,8 @@ static int64_t root_walk(ErgoRoot *r, const uint8_t *p, int64_t n, int op, RootL
     if (r->closed) {
         return ROOT_CLOSED;
     }
-    RootParts parts = {{NULL, 0, 0}, {NULL, 0, 0}};
+    RootParts parts;
+    parts_init(&parts);
     bool endsInSlash = false;
     int64_t err = split_in_root(p, n, NULL, 0, 0, &parts, &endsInSlash);
     if (err != 0) {
@@ -2964,7 +3061,8 @@ static int64_t root_walk(ErgoRoot *r, const uint8_t *p, int64_t n, int op, RootL
                 err = ROOT_ESCAPES;
                 break;
             }
-            RootParts next = {{NULL, 0, 0}, {NULL, 0, 0}};
+            RootParts next;
+            parts_init(&next);
             for (int64_t x = 0; x < np; x++) {
                 if (x < i - count || x >= end) {
                     parts_add(&next, part_bytes(&parts, x), part_at(&parts, x).len);
@@ -2973,8 +3071,7 @@ static int64_t root_walk(ErgoRoot *r, const uint8_t *p, int64_t n, int op, RootL
             if (parts_len(&next) == 0) {
                 parts_add(&next, (const uint8_t *)".", 1);
             }
-            parts_free(&parts);
-            parts = next;
+            parts_move(&parts, &next);
             i = 0;
             if (dirfd != rootfd) {
                 (void)ergo_sys_close((int32_t)dirfd);
@@ -3065,7 +3162,8 @@ static int64_t root_walk(ErgoRoot *r, const uint8_t *p, int64_t n, int op, RootL
         }
         bool lastPart = i == np - 1;
         bool newEnds = false;
-        RootParts next = {{NULL, 0, 0}, {NULL, 0, 0}};
+        RootParts next;
+        parts_init(&next);
         err = split_in_root(link.p, link.n, &parts, i, i + 1, &next, &newEnds);
         if (err != 0) {
             parts_free(&next);
@@ -3078,7 +3176,7 @@ static int64_t root_walk(ErgoRoot *r, const uint8_t *p, int64_t n, int op, RootL
         for (int64_t x = 0; same && x < i; x++) {
             RootPart a = part_at(&parts, x);
             RootPart b = part_at(&next, x);
-            same = a.len == b.len && __builtin_memcmp(parts.pool.p + a.off, next.pool.p + b.off, (size_t)a.len) == 0;
+            same = a.len == b.len && __builtin_memcmp(part_bytes(&parts, x), part_bytes(&next, x), (size_t)a.len) == 0;
         }
         if (!same) {
             i = 0;
@@ -3087,8 +3185,7 @@ static int64_t root_walk(ErgoRoot *r, const uint8_t *p, int64_t n, int op, RootL
             }
             dirfd = rootfd;
         }
-        parts_free(&parts);
-        parts = next;
+        parts_move(&parts, &next);
     }
     if (out->parent < 0 && dirfd != rootfd) {
         (void)ergo_sys_close((int32_t)dirfd);
