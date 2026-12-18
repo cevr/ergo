@@ -343,7 +343,7 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 		return 2
 	}
 
-	let obStore = testexec.DiscoverFromDisk(pkgStore) catch {
+	let obStore = testexec.DiscoverFromDiskStd(pkgStore, stdDir) catch {
 	case testexec.ParseFailure as pf:
 		emitTestError(opts.Json, 1, pf.File+":"+strconv.Itoa(pf.Line)+":"+strconv.Itoa(pf.Column)+": "+pf.Code+": "+pf.Message)
 		return 1
