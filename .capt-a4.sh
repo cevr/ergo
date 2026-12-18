@@ -1,0 +1,1 @@
+systemd-run --user --scope -q -p MemoryMax=8G -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 timeout 1800s sh -c 'bin/ergo check --want conformance/check/reject/std/tasks-transform-callback-is-own.ergo conformance/check/reject/std/timeout-after-callback-is-own.ergo'
