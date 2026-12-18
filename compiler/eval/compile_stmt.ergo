@@ -639,6 +639,10 @@ func CompileIfStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilde
 func compileForStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node]) {
 	let tr = parsedAt(ctx, fb.File).Tree
 	let fs = syntax.ForStmtOf(tr, id)
+	// An ordinary loop owns no iterator: its IterDepth sits one above the
+	// enclosing depth so a break in its body pops only the ranges opened inside
+	// it (compileBranchStmtNode adds one for the loop's own iterator), never the
+	// enclosing range's.
 	fb.Loops = fb.Loops.Append(LoopPatch{Breaks: []uint32{}, Continues: []uint32{}, IterDepth: fb.IterDepth + uint32(1), ScopeLocalLen: fb.SlotCount})
 	let startPC = CurrentPC(*prog)
 	let mut condExit = uint32(0)

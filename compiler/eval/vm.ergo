@@ -749,24 +749,15 @@ func execOneInsn(prog mut Program, vm mut VM, fIdx int, insn Insn) {
 		let top = popVMVal(vm)
 		let rec = derefForRead(prog, *vm, top)
 		let mut res = UnitVal()
-		let packN = PackLen(prog.Arena, rec)
 		if insn.Aux == uint8(0) {
 			if rec.Tag == TagTuple || rec.Tag == TagRecord {
-				if insn.A < packN {
-					res = ReadPackElem(prog.Arena, rec, insn.A)
-				} else {
-					setVMFault(vm, CtlDefect, "runtime error: field index \(insn.A) out of range with length \(packN)", insn.File, insn.Node)
-				}
+				res = ReadPackElem(prog.Arena, rec, insn.A)
 			}
 		} else {
 			let fname = prog.Arena.Strs[int(insn.B)]
 			let fi = FieldIndexByName(prog.Types, rec.Type, fname)
 			if fi >= 0 {
-				if uint32(fi) < packN {
-					res = ReadPackElem(prog.Arena, rec, uint32(fi))
-				} else {
-					setVMFault(vm, CtlDefect, "runtime error: field index \(fi) out of range with length \(packN)", insn.File, insn.Node)
-				}
+				res = ReadPackElem(prog.Arena, rec, uint32(fi))
 			}
 		}
 		RetainVal(&prog.Arena, res)
