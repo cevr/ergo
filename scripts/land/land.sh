@@ -66,6 +66,17 @@
 #                     the lander
 #   LAND_VERIFY_STOP  1: the Light verify stops at its first failed line (empty: every
 #                     line runs and the end names each failed one)
+#   LAND_VERIFY_BOXES n: the Light verify's lines that only read the tree run in a
+#                     pool of at most n instabox boxes (lbx_verify); unset or 0: on
+#                     this host, one after another, as before. Its seams:
+#                     LAND_BOX_BUILD (the build a new box runs once: sh
+#                     scripts/build-ergo.sh), LAND_BOX_STAGGER (seconds between the
+#                     first creates: 3), LAND_BOX_MAKES (boxes one slot may make: 3),
+#                     LAND_BOX_BIG (nb2fixpoint's box size: --vcpus 16 --mem-mib 32768,
+#                     dropped when the snapshot is size-locked), LAND_BOX_CREATE
+#                     (more create flags: --secrets GH_TOKEN), LAND_BOX_HEL (a host
+#                     path: a line naming one that exists here stays here) and
+#                     LAND_BOX_CC (the C toolchain: a line naming it stays here)
 #   LAND_LEASE_SECONDS the ledger lease (empty: the longest landing the timeouts allow)
 #   LAND_PREBUILT     run: the landing makes compiler/nativert's prebuilt runtime again
 #                     when its inputs changed; check: this host cannot, and such a
@@ -167,6 +178,15 @@ setup() {
   TOOLS=${LAND_TOOLS:-run}
   KILL_AT=${LAND_KILL_AT:-}
   VERIFY_STOP=${LAND_VERIFY_STOP:-}
+  BOXES=${LAND_VERIFY_BOXES:-0}
+  case $BOXES in '' | *[!0-9]*) fail "LAND_VERIFY_BOXES is a count of boxes, not $BOXES" ;; esac
+  BOX_BUILD=${LAND_BOX_BUILD:-sh scripts/build-ergo.sh}
+  BOX_STAGGER=${LAND_BOX_STAGGER:-3}
+  BOX_MAKES=${LAND_BOX_MAKES:-3}
+  BOX_BIG=${LAND_BOX_BIG---vcpus 16 --mem-mib 32768}
+  BOX_CREATE=${LAND_BOX_CREATE---secrets GH_TOKEN}
+  BOX_HEL=${LAND_BOX_HEL-'(/home/|/workspaces/|/tmp/opencode/)[A-Za-z0-9_./@+-]*'}
+  BOX_CC=${LAND_BOX_CC-'nativert-prebuilt|prebuilt\.sh|prebuilt-check|(^|[^A-Za-z0-9_./-])(cc|gcc|clang|clang-[0-9]+|aarch64-linux-gnu-[a-z+]+)([^A-Za-z0-9_-]|$)'}
   PREBUILT=${LAND_PREBUILT:-run}
   LANES=${LAND_LANES:-$(dirname "$LANE")}
   SF=$STATE_DIR/landing.state
@@ -936,11 +956,20 @@ unreachable_line() { echo "Unreachable ratchet: $1 calls, at most $2"; }
 # counted and named at the end, and the lines after it still run; it
 # returns 1 only to stop there (LAND_VERIFY_STOP=1).
 vline() {
+  if [ -n "${LBX_COLLECT:-}" ]; then
+    lbx_collect "$@"
+    return 0
+  fi
   name=$1
   shift
   echo "-- $name"
   "$@" </dev/null
-  r=$?
+  vline_end "$?"
+}
+
+# vline_end R counts the line $name, ended with exit R, as vline does.
+vline_end() {
+  r=$1
   NRUN=$((NRUN + 1))
   [ "$r" != 0 ] || return 0
   echo "LINE FAILED: exit $r"
@@ -1103,6 +1132,12 @@ lander_fixpoint() {
   vline "$a" bounded env GOMAXPROCS=4 timeout "$FIXPOINT_TIMEOUT" sh compiler/nb2/nb2fixpoint.sh "${TMPDIR:-/tmp}/nb2fixpoint-g$G"
 }
 
+# verify_lines runs the Light verify's lines in their order; light_verify
+# runs them here, lbx_verify collects them for the boxes.
+verify_lines() {
+  lander_cheap && caller_lines && lander_agree && lander_fixpoint
+}
+
 # light_verify runs the lander's cheap checks, the heads' Light verify
 # commands, nb2agree and nb2fixpoint, in both modes, and names every failed line at the
 # end. A failed build of bin/ergo before it stops the landing at the build.
@@ -1115,7 +1150,11 @@ light_verify() {
   NFAIL=0
   FAILS=
   CURRENT_OWNER=
-  lander_cheap && caller_lines && lander_agree && lander_fixpoint
+  if [ "$BOXES" -gt 0 ]; then
+    lbx_verify
+  else
+    verify_lines
+  fi
   if [ "$NFAIL" = 0 ]; then
     echo "VERIFY OK"
     return 0
@@ -1123,6 +1162,417 @@ light_verify() {
   echo "VERIFY FAILED: $NFAIL of $NRUN lines:"
   printf '%s' "$FAILS"
   return 1
+}
+
+# lbx_verify runs the Light verify's lines in boxes (LAND_VERIFY_BOXES=n), in
+# three passes. Collect: the four line functions run as in the sequential
+# verify, but vline records each line (lbx_collect) instead of running it; the
+# rest of their output (the residue -fix pass, which writes the tree and so runs
+# here, and the skipped lines) is kept in order, a marker where each line
+# stands. Run: the tree as the collect left it is one commit, pushed as the one
+# scratch ref refs/heads/hel/land-gG; the lines that only read the tree go to a
+# pool of at most n boxes (lbx_slot), nb2fixpoint to slot 1's box, the largest;
+# the lines that stay (lbx_stays) run here meanwhile. Replay: the kept output is
+# printed in order, each line's output and exit in its place, counted by
+# vline_end as the sequential run counts it, so NRUN, NFAIL and FAILS read each
+# line's exit from its box. A box's failure is never a line's verdict: the line
+# goes back to the pool, after two failed boxes it runs here, and each failure
+# prints BOX-RETRY. Every box made and the scratch ref are removed on every
+# path (lbx_cleanup, also the EXIT trap; --delete-after is the backstop).
+#
+# Where each line runs: residue -fix stays (it writes the tree the boxes get);
+# the Unreachable ratchet stays (a comparison of two counts made here, no tool);
+# residue, the format law, fmt --check, the std checks, the sealing check, the
+# heads' lines, nb2agree and nb2fixpoint go to boxes (they only read the tree),
+# except a line whose text names a host path that exists here or the C
+# toolchain (lbx_stays): a box has neither as this host has them.
+lbx_verify() {
+  LBX=$(mktemp -d "${TMPDIR:-/tmp}/land-box-g$G.XXXXXX") || LBX=
+  if [ -z "$LBX" ] || ! mkdir "$LBX/items" "$LBX/rc" "$LBX/log" "$LBX/where" "$LBX/tries" "$LBX/claim" "$LBX/kit"; then
+    echo "BOX: no scratch folder: every line runs here"
+    verify_lines
+    return
+  fi
+  : >"$LBX/list"
+  : >"$LBX/here.list"
+  : >"$LBX/boxes.made"
+  : >"$LBX/boxes.removed"
+  : >"$LBX/pids"
+  LBX_N=0
+  LBX_MARK='@@land-box-line@@ '
+  LBX_REF=hel/land-g$G
+  LBX_URL=
+  trap 'lbx_cleanup' EXIT
+  trap 'exit 129' HUP
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  LBX_COLLECT=1
+  verify_lines >"$LBX/collected" 2>&1
+  LBX_COLLECT=
+  [ ! -s "$LBX/list" ] || lbx_pool
+  lbx_replay
+  lbx_cleanup
+}
+
+# lbx_q quotes $1 for sh.
+lbx_q() {
+  printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
+}
+
+# lbx_collect NAME CMD... records one line of the Light verify (vline's
+# arguments) and prints its marker: its name, owner, command, the body a box
+# runs (the command without "bounded": the box is the bound) and its deadline.
+# A box runs Go as its snapshot pins it (go env GOTOOLCHAIN, go.mod's
+# toolchain), not GOTOOLCHAIN=local: a box's own go is another release
+# (measured 2026-12-18: go1.27.5 in the box, go1.27.4 here); setup.sh checks
+# that the pinned one is this host's.
+lbx_collect() {
+  LBX_N=$((LBX_N + 1))
+  lc=$LBX/items/$LBX_N
+  printf '%s\n' "$1" >"$lc.name"
+  printf '%s\n' "${CURRENT_OWNER:-}" >"$lc.owner"
+  shift
+  : >"$lc.argv"
+  for la in "$@"; do printf '%s ' "$(lbx_q "$la")" >>"$lc.argv"; done
+  echo "$LBX_MARK$LBX_N"
+  [ "$1" = bounded ] || return 0
+  printf '%s\n' "$*" | grep -a -o -E 'timeout [0-9]+' | awk '$2 > m { m = $2 } END { print (m > 0 ? m : 600) + 600 }' >"$lc.tl"
+  case $(cat "$lc.name" "$lc.argv") in *nb2fixpoint.sh*) : >"$lc.big" ;; esac
+  if lbx_stays "$lc"; then
+    [ "$VERIFY_STOP" = 1 ] || echo "$LBX_N" >>"$LBX/here.list"
+    return 0
+  fi
+  shift
+  {
+    echo 'export ERGO_FALLBACK=off'
+    echo 'unset GOMEMLIMIT GOMAXPROCS GOTOOLCHAIN'
+    for la in "$@"; do printf '%s ' "$(lbx_q "$la")"; done
+    echo
+  } >"$lc.body"
+  : >"$lc.boxed"
+  echo "$LBX_N" >>"$LBX/list"
+}
+
+# lbx_stays holds when the line $1 names what a box lacks: the C toolchain
+# (LAND_BOX_CC: a box's cc is not this host's), or a path under a host root
+# (LAND_BOX_HEL) that exists here, a file or folder the line reads. A host path
+# that does not exist yet is an output the box writes in its own /tmp/opencode.
+lbx_stays() {
+  [ -z "$BOX_CC" ] || ! cat "$1.name" "$1.argv" | grep -a -q -E -e "$BOX_CC" || return 0
+  [ -n "$BOX_HEL" ] || return 1
+  for lsp in $(cat "$1.name" "$1.argv" | grep -a -o -E -e "$BOX_HEL"); do
+    [ ! -e "$lsp" ] || return 0
+  done
+  return 1
+}
+
+# lbx_pool pushes the tree, picks the snapshot, starts the slots, runs the
+# lines that stay here meanwhile and waits for the slots.
+lbx_pool() {
+  command -v instabox >/dev/null 2>&1 || PATH=$HOME/.local/bin:$PATH
+  export PATH
+  : >"$LBX/order"
+  while read -r li; do printf '%s %s\n' "$(cat "$LBX/items/$li.tl")" "$li"; done <"$LBX/list" |
+    sort -s -k1,1nr | cut -d' ' -f2 >"$LBX/order.tl"
+  # nb2fixpoint first: slot 1 takes it into the largest box.
+  while read -r li; do [ ! -f "$LBX/items/$li.big" ] || { echo "$li" >>"$LBX/order"; : >"$LBX/big"; }; done <"$LBX/order.tl"
+  while read -r li; do [ -f "$LBX/items/$li.big" ] || echo "$li" >>"$LBX/order"; done <"$LBX/order.tl"
+  if ! lbx_push; then
+    lbx_none "the candidate tree was not pushed as $LBX_REF"
+  elif ! lbx_snapshot; then
+    lbx_none "no ergo-main snapshot to make a box from"
+  elif ! lbx_kit; then
+    lbx_none "the box kit was not made"
+  else
+    lb_n=$(grep -c . "$LBX/list")
+    lb_ls=$BOXES
+    [ "$lb_ls" -le "$lb_n" ] || lb_ls=$lb_n
+    echo "BOX: $lb_n line(s) to at most $lb_ls box(es) from $LBX_SNAP at $LBX_C ($LBX_REF)"
+    lb_k=1
+    while [ "$lb_k" -le "$lb_ls" ]; do
+      lbx_slot "$lb_k" "$lb_ls" </dev/null >>"$LBX/slot.$lb_k.log" 2>&1 &
+      echo "$!" >>"$LBX/pids"
+      lb_k=$((lb_k + 1))
+    done
+  fi
+  lbx_here
+  for lb_p in $(cat "$LBX/pids"); do wait "$lb_p"; done
+  : >"$LBX/waited"
+  echo "BOX: $(grep -c . "$LBX/boxes.made") box(es) made, $(grep -c . "$LBX/boxes.removed") removed"
+}
+
+# lbx_none REASON gives every boxed line a failed box: each runs here.
+lbx_none() {
+  echo "BOX: $1: every line runs here"
+  while read -r li; do echo "$1" >>"$LBX/tries/$li"; done <"$LBX/list"
+}
+
+# lbx_push writes the tree as it stands (merges, regenerated files and the
+# residue -fix pass; the candidate branch is not moved) as one commit and
+# pushes it as the scratch ref.
+lbx_push() {
+  LBX_URL=$(git -C "$HUB" remote get-url "$ORIGIN") || return 1
+  lb_idx=$LBX/index
+  cp "$(git rev-parse --git-path index)" "$lb_idx" 2>/dev/null || GIT_INDEX_FILE=$lb_idx git read-tree HEAD || return 1
+  GIT_INDEX_FILE=$lb_idx git add -A || return 1
+  lb_t=$(GIT_INDEX_FILE=$lb_idx git write-tree) || return 1
+  LBX_C=$(git commit-tree "$lb_t" -p HEAD -m "land g$G: the Light verify's tree") || return 1
+  : >"$LBX/ref.pushed"
+  git push -q "$LBX_URL" "+$LBX_C:refs/heads/$LBX_REF"
+}
+
+# lbx_snapshot picks the newest ergo-main-<hash> snapshot whose commit is an
+# ancestor of the landing's base (the fewest commits from it to P); when none
+# is, the newest by date. A size-locked snapshot makes boxes of its own size
+# only: then nb2fixpoint's box is that size.
+lbx_snapshot() {
+  instabox snapshot ls --json >"$LBX/snaps.json" 2>"$LBX/snaps.err" || return 1
+  jq -r '(if type == "array" then . else .items end)[] | select(.name | test("^ergo-main-[0-9a-f]{7,40}$"))
+    | select((.status // "ready") == "ready")
+    | [.createdAt, .name, (.sizeLocked // false), (.defaultSpec.vcpus // 0), (.defaultSpec.memMiB // 0)] | @tsv' \
+    "$LBX/snaps.json" 2>/dev/null | sort -r >"$LBX/snaps.tsv"
+  LBX_SNAP=
+  LBX_BIG=$BOX_BIG
+  lb_best=
+  lb_lock=
+  while IFS="$TAB" read -r lb_at lb_name lb_locked lb_cpu lb_mem; do
+    lb_h=$(git rev-parse --verify -q "${lb_name#ergo-main-}^{commit}") || continue
+    git merge-base --is-ancestor "$lb_h" "$P" || continue
+    lb_d=$(git rev-list --count "$lb_h..$P")
+    if [ -z "$lb_best" ] || [ "$lb_d" -lt "$lb_best" ]; then
+      lb_best=$lb_d
+      LBX_SNAP=$lb_name
+      lb_lock="$lb_locked $lb_cpu $lb_mem"
+    fi
+  done <"$LBX/snaps.tsv"
+  if [ -z "$LBX_SNAP" ]; then
+    lb_l=$(head -n 1 "$LBX/snaps.tsv")
+    [ -n "$lb_l" ] || return 1
+    LBX_SNAP=$(printf '%s\n' "$lb_l" | cut -f2)
+    lb_lock=$(printf '%s\n' "$lb_l" | cut -f3-5 | tr '\t' ' ')
+    echo "BOX: no snapshot is an ancestor of $P: $LBX_SNAP, the newest"
+  fi
+  case $lb_lock in
+    true\ *)
+      [ ! -f "$LBX/big" ] || [ -z "$LBX_BIG" ] ||
+        echo "BOX: $LBX_SNAP is size-locked (${lb_lock#true }: vCPU, MiB): nb2fixpoint's box is that size"
+      LBX_BIG=
+      ;;
+  esac
+  return 0
+}
+
+# lbx_kit writes the files a new box gets: setup.sh, item.sh, the systemd-run
+# shim (scripts/land/box), the build and the ref, commit and Go it checks.
+lbx_kit() {
+  cp "$HERE/box/setup.sh" "$HERE/box/item.sh" "$HERE/box/systemd-run.shim" "$LBX/kit/" || return 1
+  printf 'REF=%s\nC=%s\nGOVER=%s\n' "$LBX_REF" "$LBX_C" "$(go version 2>/dev/null | awk '{ print $3 }')" >"$LBX/kit/box.env"
+  printf 'export ERGO_FALLBACK=off\nunset GOMEMLIMIT GOTOOLCHAIN\n%s\n' "$BOX_BUILD" >"$LBX/kit/build.sh"
+  tar -C "$LBX/kit" -cf "$LBX/kit.tar" .
+}
+
+lbx_jobid() {
+  sed -n 's/.*"jobId" *: *"\([^"]*\)".*/\1/p' | head -n 1
+}
+
+# lbx_pick K claims the next line for slot K (under a lock: two mkdir of one
+# path both succeeded on this host's btrfs). Only slot 1 takes nb2fixpoint.
+lbx_pick() {
+  (
+    flock 9
+    while IFS= read -r lp_i; do
+      { [ -f "$LBX/rc/$lp_i" ] || [ -f "$LBX/items/$lp_i.here" ] || [ -d "$LBX/claim/$lp_i" ]; } && continue
+      [ ! -f "$LBX/items/$lp_i.big" ] || [ "$1" = 1 ] || continue
+      mkdir "$LBX/claim/$lp_i" && { echo "$lp_i"; exit 0; }
+    done <"$LBX/order"
+    exit 1
+  ) 9>"$LBX/claim.lock"
+}
+
+lbx_giveback() {
+  rmdir "$LBX/claim/$1" 2>/dev/null || true
+}
+
+# lbx_rm B removes the box B; one whose removal failed is tried again by
+# lbx_cleanup.
+lbx_rm() {
+  instabox rm "$1" --yes >/dev/null 2>&1 && echo "$1" >>"$LBX/boxes.removed"
+}
+
+# lbx_boxfail I WHY: the box failed line I, never its verdict. The box goes,
+# the line goes back to the pool; after two failed boxes it runs here.
+lbx_boxfail() {
+  echo "$2" >>"$LBX/tries/$1"
+  echo "$(date -u +%H:%M:%SZ) line $1: $2"
+  [ -z "$lb_box" ] || lbx_rm "$lb_box"
+  lb_box=
+  [ "$(grep -c . "$LBX/tries/$1")" -lt 2 ] || : >"$LBX/items/$1.here"
+  lbx_giveback "$1"
+}
+
+# lbx_slot K N: slot K of N takes line after line into its box, made on its
+# first line (at most LAND_BOX_MAKES boxes, named land-gG-<k>).
+lbx_slot() {
+  trap - EXIT HUP INT TERM
+  lb_k=$1
+  lb_made=0
+  lb_box=
+  while lb_i=$(lbx_pick "$lb_k"); do
+    if [ -z "$lb_box" ]; then
+      if [ "$lb_made" -ge "$BOX_MAKES" ]; then
+        lbx_giveback "$lb_i"
+        break
+      fi
+      lb_made=$((lb_made + 1))
+      lbx_mk "land-g$G-$((lb_k + (lb_made - 1) * $2))" || { lbx_boxfail "$lb_i" "$lbx_why"; continue; }
+    fi
+    lbx_run "$lb_i"
+  done
+  [ -z "$lb_box" ] || lbx_rm "$lb_box"
+}
+
+# lbx_mk B makes the box B from the snapshot, uploads the kit and runs
+# setup.sh once: the scratch ref fetched and checked out, bin/ergo built.
+lbx_mk() {
+  echo "$1" >>"$LBX/boxes.made"
+  [ "$lb_made" != 1 ] || [ "$BOX_STAGGER" = 0 ] || sleep $(((lb_k - 1) * BOX_STAGGER))
+  lb_size=
+  [ "$lb_k" != 1 ] || [ ! -f "$LBX/big" ] || lb_size=$LBX_BIG
+  echo "$(date -u +%H:%M:%SZ) create $1 $lb_size"
+  # shellcheck disable=SC2086
+  if ! instabox create --name "$1" --snapshot "$LBX_SNAP" --delete-after 4h $BOX_CREATE $lb_size; then
+    lbx_why="the create of $1 failed"
+    lbx_rm "$1"
+    return 1
+  fi
+  if ! instabox exec --stdin --timeout 120 "$1" -- 'mkdir -p ~/landbox && tar -C ~/landbox -xf -' <"$LBX/kit.tar"; then
+    lbx_why="the kit upload to $1 failed"
+    lbx_rm "$1"
+    return 1
+  fi
+  lb_j=$(instabox exec --background --json "$1" -- 'sh ~/landbox/setup.sh' | lbx_jobid)
+  if [ -z "$lb_j" ]; then
+    lbx_why="the setup of $1 did not start"
+    lbx_rm "$1"
+    return 1
+  fi
+  instabox jobs wait "$1" "$lb_j" --timeout 40m >/dev/null 2>&1
+  lb_r=$?
+  instabox jobs logs "$1" "$lb_j" >"$LBX/setup.$1.log" 2>&1
+  if [ "$lb_r" != 0 ]; then
+    lbx_why="the setup of $1 exit $lb_r: $(grep -a '^SETUP' "$LBX/setup.$1.log" | tail -n 1)"
+    lbx_rm "$1"
+    return 1
+  fi
+  echo "$(date -u +%H:%M:%SZ) ready $1: $(grep -a '^SETUP' "$LBX/setup.$1.log" | tail -n 1)"
+  lb_box=$1
+}
+
+# lbx_run I runs line I in the slot's box and reads its exit, seconds and
+# output back; any fault of the box is lbx_boxfail.
+lbx_run() {
+  lb_b=$lb_box
+  echo "$(date -u +%H:%M:%SZ) line $1 to $lb_b"
+  instabox exec --stdin --timeout 120 "$lb_b" -- "cat > ~/landbox/$1.body" <"$LBX/items/$1.body" ||
+    { lbx_boxfail "$1" "the upload to $lb_b failed"; return; }
+  lb_j=$(instabox exec --background --json "$lb_b" -- "sh ~/landbox/item.sh $1" | lbx_jobid)
+  [ -n "$lb_j" ] || { lbx_boxfail "$1" "the line did not start in $lb_b"; return; }
+  lb_tl=$(cat "$LBX/items/$1.tl")
+  lb_w=$(instabox jobs wait "$lb_b" "$lb_j" --timeout "${lb_tl}s" --json 2>&1)
+  lb_wr=$?
+  if [ "$lb_wr" = 124 ]; then
+    instabox jobs kill "$lb_b" "$lb_j" >/dev/null 2>&1
+    lbx_boxfail "$1" "no end in $lb_b within $lb_tl s"
+    return
+  fi
+  case $lb_w in *'"oomKilled":true'* | *'"oomKilled": true'*)
+    lbx_boxfail "$1" "killed by memory in $lb_b (oomKilled)"
+    return
+    ;;
+  esac
+  lb_res=$(instabox exec --timeout 120 "$lb_b" -- "cat ~/landbox/$1.rc 2>/dev/null || :") ||
+    { lbx_boxfail "$1" "the result in $lb_b was not read (wait $lb_wr)"; return; }
+  lb_r=$(printf '%s\n' "$lb_res" | sed -n 's/^RC \([0-9]*\) SECONDS [0-9]*$/\1/p')
+  lb_s=$(printf '%s\n' "$lb_res" | sed -n 's/^RC [0-9]* SECONDS \([0-9]*\)$/\1/p')
+  [ -n "$lb_r" ] || { lbx_boxfail "$1" "the job in $lb_b ended with no exit (wait $lb_wr)"; return; }
+  [ "$lb_r" != 137 ] || { lbx_boxfail "$1" "killed by memory in $lb_b (exit 137)"; return; }
+  instabox exec --timeout 300 "$lb_b" -- "gzip -c ~/landbox/$1.log | base64" >"$LBX/log/$1.b64" &&
+    base64 -d <"$LBX/log/$1.b64" | gunzip >"$LBX/log/$1" || { lbx_boxfail "$1" "the output in $lb_b was not read"; return; }
+  echo "box $lb_b, $lb_s s" >"$LBX/where/$1"
+  echo "$lb_r" >"$LBX/rc/$1.t" && mv "$LBX/rc/$1.t" "$LBX/rc/$1"
+  echo "$(date -u +%H:%M:%SZ) line $1 exit $lb_r in $lb_s s"
+}
+
+# lbx_here runs the lines that stay here, one after another, while the slots
+# work (none under LAND_VERIFY_STOP=1: the replay runs them in order).
+lbx_here() {
+  while read -r lh_i; do
+    eval "set -- $(cat "$LBX/items/$lh_i.argv")"
+    lh_s=$(date +%s)
+    "$@" >"$LBX/log/$lh_i" 2>&1 </dev/null
+    lh_r=$?
+    echo "here, $(($(date +%s) - lh_s)) s" >"$LBX/where/$lh_i"
+    echo "$lh_r" >"$LBX/rc/$lh_i"
+  done <"$LBX/here.list"
+}
+
+# lbx_replay prints the collected output in order, each line in its place.
+lbx_replay() {
+  while IFS= read -r lr_l || [ -n "$lr_l" ]; do
+    case $lr_l in
+      *"$LBX_MARK"*)
+        lr_pre=${lr_l%%"$LBX_MARK"*}
+        [ -z "$lr_pre" ] || printf '%s\n' "$lr_pre"
+        lbx_line "${lr_l#*"$LBX_MARK"}" || return 1
+        ;;
+      *) printf '%s\n' "$lr_l" ;;
+    esac
+  done <"$LBX/collected"
+}
+
+# lbx_line I prints line I and counts it: its BOX-RETRY lines, then, from
+# the box or from here, its name, output and exit; a line no box ran to an
+# exit runs here now.
+lbx_line() {
+  ll=$LBX/items/$1
+  CURRENT_OWNER=$(cat "$ll.owner")
+  if [ -f "$LBX/tries/$1" ]; then
+    while IFS= read -r ll_w; do echo "BOX-RETRY $(cat "$ll.name"): $ll_w"; done <"$LBX/tries/$1"
+  elif [ -f "$ll.boxed" ] && [ ! -f "$LBX/rc/$1" ]; then
+    echo "BOX-RETRY $(cat "$ll.name"): no box took it"
+  fi
+  if [ -f "$LBX/rc/$1" ]; then
+    name=$(cat "$ll.name")
+    echo "-- $name"
+    cat "$LBX/log/$1"
+    [ -z "$(tail -c 1 "$LBX/log/$1")" ] || echo
+    echo "($(cat "$LBX/where/$1"))"
+    vline_end "$(cat "$LBX/rc/$1")"
+  else
+    eval "set -- $(cat "$ll.argv")"
+    vline "$(cat "$ll.name")" "$@"
+  fi
+  ll_r=$?
+  CURRENT_OWNER=
+  return "$ll_r"
+}
+
+# lbx_cleanup removes every box the pool made and the scratch ref, once.
+lbx_cleanup() {
+  [ -n "${LBX:-}" ] && [ -d "$LBX" ] && [ ! -f "$LBX/cleaned" ] || return 0
+  : >"$LBX/cleaned"
+  if [ ! -f "$LBX/waited" ]; then
+    for lb_p in $(cat "$LBX/pids"); do kill "$lb_p" 2>/dev/null; done
+  fi
+  for lb_b in $(cat "$LBX/boxes.made"); do
+    grep -q -x -F -e "$lb_b" "$LBX/boxes.removed" || lbx_rm "$lb_b" || echo "BOX: $lb_b not removed (its --delete-after 4h removes it)"
+  done
+  if [ -f "$LBX/ref.pushed" ]; then
+    git push -q "$LBX_URL" ":refs/heads/$LBX_REF" || echo "BOX: the scratch ref $LBX_REF was not deleted"
+  fi
+  trap - EXIT HUP INT TERM
+  case $LBX in */land-box-g*) rm -r -f "$LBX" ;; esac
+  LBX=
 }
 
 # pf_red records a failed step or Done of a pre-flight and keeps going:
