@@ -1,4 +1,5 @@
 import bits
+import compiler/syntax
 import hex
 import math
 import option
@@ -487,6 +488,12 @@ let NatCbStrTrimFunc = uint32(231)
 // NatRoom implements dense.room: Go's cap on a slice.
 let NatRoom = uint32(232)
 
+// NatSyncNewRef implements sync.NewRef.
+let NatSyncNewRef = uint32(342)
+
+// NatSyncModify implements sync.Modify.
+let NatSyncModify = uint32(343)
+
 // ResolveBuiltinName maps a predeclared or core function name to its NativeID.
 func ResolveBuiltinName(name string) uint32 {
 	if name == "len" || name == "Len" { return NatLen }
@@ -545,7 +552,14 @@ law NativePackageNamesOnlyVMBackedStdlib() {
 
 // ResolveStdNativeID maps a standard library package path and symbol name to its NativeID.
 func ResolveStdNativeID(pkgPath string, name string) uint32 {
-	let basePkg = if strings.HasPrefix(pkgPath, "std/") { pkgPath[4:pkgPath.Len()] } else { pkgPath }
+	let base0 = if strings.HasPrefix(pkgPath, "github.com/cevr/ergo/std/") {
+		pkgPath[25:pkgPath.Len()]
+	} else if pkgPath == "github.com/cevr/ergo/std" {
+		""
+	} else {
+		pkgPath
+	}
+	let basePkg = if strings.HasPrefix(base0, "std/") { base0[4:base0.Len()] } else { base0 }
 	let normPkg = if basePkg == "unicode/utf8" {
 		"utf8"
 	} else if basePkg == "math/bits" {
@@ -746,6 +760,11 @@ func ResolveStdNativeID(pkgPath string, name string) uint32 {
 	}
 	if normPkg == "builtin" {
 		if name == "MakeSlice" { return NatMakeSlice }
+		return NatNone
+	}
+	if normPkg == "sync" {
+		if name == "NewRef" { return NatSyncNewRef }
+		if name == "Modify" { return NatSyncModify }
 		return NatNone
 	}
 	let r2 = ResolveRound2PureNativeID(basePkg + "." + name)
@@ -1961,4 +1980,100 @@ law BuiltinExternsStrconvCmpAndMakeSliceAgree(a int, b int) {
 	let (ln, _, _, _) = InvokePureNative(&prog, NatLen, []uint32{TypeInt}, []Val{xs})
 	assert Int64FromBits(ln.Data) == int64(1)
 	true
+}
+
+// SyncRefExternsRunTheStdRefLaws: the evaluator has natives for sync's
+// extern NewRef, Ref.Get, Ref.Set, Ref.Update and Modify, with the semantics
+// std/sync's Ref laws state: a Ref holds NewRef's value, Set stores the new
+// value, Get gives the last stored value, every copy of a Ref is the same
+// cell, Update composes two updates, and Modify returns the first element of
+// its function's result and stores the second.
+law SyncRefExternsRunTheStdRefLaws() {
+	assert ResolveStdNativeID("sync", "NewRef") == NatSyncNewRef
+	assert ResolveStdNativeID("std/sync", "Modify") == NatSyncModify
+	assert ResolveStdNativeID("github.com/cevr/ergo/std/sync", "NewRef") == NatSyncNewRef
+	let mut prog = NewProgram()
+	prog.PkgPaths = prog.PkgPaths.Append("sync")
+	let c1 = AddConst(&prog, MakeIntVal(prog.Types, TypeInt, uint64(1)))
+	let c2 = AddConst(&prog, MakeIntVal(prog.Types, TypeInt, uint64(2)))
+	let incStart = uint32(prog.Insns.Len())
+	prog.Insns = prog.Insns.Append(Insn{Op: OpLoadLocal, Aux: uint8(0), A: uint32(0), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpConst, Aux: uint8(0), A: c1, B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpBinary, Aux: syntax.Add, A: TypeInt, B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpReturnVal, Aux: uint8(0), A: uint32(0), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	let incParam = uint32(prog.ParamTypes.Len())
+	prog.ParamTypes = prog.ParamTypes.Append(TypeInt)
+	prog.ParamMut = prog.ParamMut.Append(false)
+	prog.ParamNames = prog.ParamNames.Append("v")
+	let incFn = uint32(prog.Fns.Len())
+	prog.Fns = prog.Fns.Append(FnMeta{
+		Name:       "inc", Pkg: uint32(0), Kind: FnKindFunc, TypeIdx: TypeVoid,
+		ParamCount: uint32(1), ParamStart: incParam, CapCount: uint32(0), SlotCount: uint32(1),
+		CodeStart:  incStart, CodeLen: uint32(4), FailsType: TypeVoid, ReturnType: TypeInt,
+		File:       uint32(0), Node: uint32(0), Line: uint32(1), Col: uint32(1), FileName: "t.ergo",
+		IsNative:   false, NativeID: NatNone, IsMethod: false, RecvName: "", IsEqLaw: false,
+		GuardNode:  uint32(0), HasGuard: false, HasParams: true,
+	})
+	prog.FnByKey["0:inc"] = incFn
+	let tupleT = InternTuple(&prog.Types, []uint32{TypeInt, TypeInt})
+	let modStart = uint32(prog.Insns.Len())
+	prog.Insns = prog.Insns.Append(Insn{Op: OpLoadLocal, Aux: uint8(0), A: uint32(0), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpLoadLocal, Aux: uint8(0), A: uint32(0), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpConst, Aux: uint8(0), A: c2, B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpBinary, Aux: syntax.Add, A: TypeInt, B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpMakeTuple, Aux: uint8(0), A: tupleT, B: uint32(2), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	prog.Insns = prog.Insns.Append(Insn{Op: OpReturnVal, Aux: uint8(0), A: uint32(0), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	let modParam = uint32(prog.ParamTypes.Len())
+	prog.ParamTypes = prog.ParamTypes.Append(TypeInt)
+	prog.ParamMut = prog.ParamMut.Append(false)
+	prog.ParamNames = prog.ParamNames.Append("v")
+	let modFn = uint32(prog.Fns.Len())
+	prog.Fns = prog.Fns.Append(FnMeta{
+		Name:       "mod", Pkg: uint32(0), Kind: FnKindFunc, TypeIdx: TypeVoid,
+		ParamCount: uint32(1), ParamStart: modParam, CapCount: uint32(0), SlotCount: uint32(1),
+		CodeStart:  modStart, CodeLen: uint32(6), FailsType: TypeVoid, ReturnType: tupleT,
+		File:       uint32(0), Node: uint32(0), Line: uint32(1), Col: uint32(1), FileName: "t.ergo",
+		IsNative:   false, NativeID: NatNone, IsMethod: false, RecvName: "", IsEqLaw: false,
+		GuardNode:  uint32(0), HasGuard: false, HasParams: true,
+	})
+	prog.FnByKey["0:mod"] = modFn
+	let incCl = uint32(prog.Arena.Closures.Len())
+	prog.Arena.Closures = prog.Arena.Closures.Append(ClosureObj{
+		FnIdx:        incFn, CapStart: uint32(0), CapCount: uint32(0), TypeArgStart: uint32(0),
+		TypeArgCount: uint32(0), BoundRecv: uint32(0), HasRecv: false, NativeName: "",
+		IsNative:     false, IsMethodVal: false,
+	})
+	let modCl = uint32(prog.Arena.Closures.Len())
+	prog.Arena.Closures = prog.Arena.Closures.Append(ClosureObj{
+		FnIdx:        modFn, CapStart: uint32(0), CapCount: uint32(0), TypeArgStart: uint32(0),
+		TypeArgCount: uint32(0), BoundRecv: uint32(0), HasRecv: false, NativeName: "",
+		IsNative:     false, IsMethodVal: false,
+	})
+	let incVal = Val{Tag: TagFunc, Type: TypeVoid, Aux: incCl, Data: uint64(0)}
+	let modVal = Val{Tag: TagFunc, Type: TypeVoid, Aux: modCl, Data: uint64(0)}
+	let mut vm = NewVM(prog, DefaultBudget())
+	execSyncNative(&prog, &vm, NatSyncNewRef, []uint32{TypeInt}, []Val{MakeIntVal(prog.Types, TypeInt, uint64(4))}, uint32(0), uint32(0))
+	let r = popVMVal(&vm)
+	execSyncRefMethod(&prog, &vm, r, "Get", []Val{}, uint32(0), uint32(0))
+	let got4 = popVMVal(&vm)
+	execSyncRefMethod(&prog, &vm, r, "Set", []Val{MakeIntVal(prog.Types, TypeInt, uint64(9))}, uint32(0), uint32(0))
+	let setUnit = popVMVal(&vm)
+	execSyncRefMethod(&prog, &vm, r, "Get", []Val{}, uint32(0), uint32(0))
+	let got9 = popVMVal(&vm)
+	execSyncRefMethod(&prog, &vm, r, "Update", []Val{incVal}, uint32(0), uint32(0))
+	let _ = popVMVal(&vm)
+	execSyncRefMethod(&prog, &vm, r, "Update", []Val{incVal}, uint32(0), uint32(0))
+	let _ = popVMVal(&vm)
+	execSyncRefMethod(&prog, &vm, r, "Get", []Val{}, uint32(0), uint32(0))
+	let got11 = popVMVal(&vm)
+	let alias = r
+	execSyncRefMethod(&prog, &vm, alias, "Set", []Val{MakeIntVal(prog.Types, TypeInt, uint64(20))}, uint32(0), uint32(0))
+	let _ = popVMVal(&vm)
+	execSyncRefMethod(&prog, &vm, r, "Get", []Val{}, uint32(0), uint32(0))
+	let got20 = popVMVal(&vm)
+	execSyncNative(&prog, &vm, NatSyncModify, []uint32{TypeInt, TypeInt}, []Val{r, modVal}, uint32(0), uint32(0))
+	let old20 = popVMVal(&vm)
+	execSyncRefMethod(&prog, &vm, r, "Get", []Val{}, uint32(0), uint32(0))
+	let got22 = popVMVal(&vm)
+	Int64FromBits(got4.Data) == int64(4) && Int64FromBits(got9.Data) == int64(9) && Int64FromBits(got11.Data) == int64(11) && Int64FromBits(got20.Data) == int64(20) && Int64FromBits(old20.Data) == int64(20) && Int64FromBits(got22.Data) == int64(22) && setUnit.Tag == TagUnit
 }
