@@ -158,6 +158,336 @@
       ]
     },
     {
+      "name": "ui-capture-ignored",
+      "origin": "wf10 corpus H5g",
+      "file": "std/ui/testhost.ergo",
+      "from": "\tcase option.Some[Id[E]] as c:\n\t\tto = c.Value\n",
+      "to": "\tcase option.Some[Id[E]] as c:\n\t\tto = id\n\t\tlet _ = c\n",
+      "rule": "While an Area holds the pointer, its events go to it.",
+      "killers": [
+        "std/ui:law:CaptureKeepsThePointer"
+      ]
+    },
+    {
+      "name": "ui-capture-kept-by-tap",
+      "origin": "wf10 corpus FK12-g1",
+      "file": "std/ui/testhost.ergo",
+      "from": "BadPatch {\n\th.captured = option.None\n\tif Shielded(&h.session.frame, id) {\n\t\ttry scrimClick(h)\n\t\treturn\n\t}\n\ttry point(h, id, option.None, PointerEvent{Pointer: p, Phase: Down",
+      "to": "BadPatch {\n\tif Shielded(&h.session.frame, id) {\n\t\ttry scrimClick(h)\n\t\treturn\n\t}\n\ttry point(h, id, option.None, PointerEvent{Pointer: p, Phase: Down",
+      "rule": "A tap is a press and a release on what it taps: it ends the test host's capture, and its Down and Up do not go to the Area that held the pointer (CaptureKeepsThePointer's tap on the Text).",
+      "killers": [
+        "std/ui:law:CaptureKeepsThePointer"
+      ]
+    },
+    {
+      "name": "ui-capture-kept-on-up",
+      "origin": "wf10 corpus H5g",
+      "file": "std/ui/testhost.ergo",
+      "from": "\tcase Up:\n\t\th.captured = option.None\n\tcase _:\n\t}\n\th.heldY = p.Y\n\ttry apply(h, Point[E]",
+      "to": "\tcase _:\n\t}\n\th.heldY = p.Y\n\ttry apply(h, Point[E]",
+      "rule": "An Up lets go of the pointer.",
+      "killers": [
+        "std/ui:law:CaptureKeepsThePointer"
+      ]
+    },
+    {
+      "name": "ui-capture-none",
+      "origin": "wf10 corpus H5g",
+      "file": "std/ui/testhost.ergo",
+      "from": "\tcase Down:\n\t\t// Captured holds only an Area, so a Down elsewhere holds nothing.\n\t\th.captured = option.Some{Value: to}\n",
+      "to": "\tcase Down:\n",
+      "rule": "A Down on an Area makes it hold the pointer.",
+      "killers": [
+        "std/ui:law:CaptureKeepsThePointer"
+      ]
+    },
+    {
+      "name": "ui-capture-outlives-node",
+      "origin": "wf10 corpus H5g",
+      "file": "std/ui/testhost.ergo",
+      "from": "\t\tif isArea(&h.session.frame, c.Value) {\n\t\t\treturn option.Some{Value: c.Value}\n\t\t}\n\t\toption.None",
+      "to": "\t\toption.Some{Value: c.Value}",
+      "rule": "An Area the tree no longer holds does not hold the pointer.",
+      "killers": [
+        "std/ui:law:CaptureKeepsThePointer"
+      ]
+    },
+    {
+      "name": "ui-clickon-ignores-locator",
+      "origin": "wf10 corpus H4r",
+      "file": "std/ui/testhost.ergo",
+      "from": "\t\ttry Tap(h, try only(h, x.At))",
+      "to": "\t\tlet _ = x.At\n\t\ttry Tap(h, try found(h, \"add\"))",
+      "rule": "ClickOn presses the first node its locator finds.",
+      "killers": [
+        "std/ui:law:ScriptShowsTheView"
+      ]
+    },
+    {
+      "name": "ui-clock-moves-on-tap",
+      "origin": "wf10 corpus H4",
+      "file": "std/ui/testhost.ergo",
+      "from": "\ttry point(h, id, option.None, PointerEvent{Pointer: p, Phase: Up, X: 0, Y: 0, Zone: option.None})\n\ttry apply(h, Press[E]{Id: id})",
+      "to": "\ttry point(h, id, option.None, PointerEvent{Pointer: p, Phase: Up, X: 0, Y: 0, Zone: option.None})\n\th.clock.Advance(1ns)\n\ttry apply(h, Press[E]{Id: id})",
+      "rule": "The test host's clock moves only by Advance.",
+      "killers": [
+        "std/ui:law:ScriptShowsTheView"
+      ]
+    },
+    {
+      "name": "ui-counts-no-pass-counted",
+      "origin": "wf10 nsh NS3",
+      "file": "std/ui/testhost.ergo",
+      "from": "\tif h.session.frame.passes != passes {\n",
+      "to": "\tif h.session.frame.passes >= passes {\n",
+      "rule": "An event that runs no pass adds nothing to the step.",
+      "killers": [
+        "std/ui:law:CountsAreTheStep"
+      ]
+    },
+    {
+      "name": "ui-counts-settle-uncounted",
+      "origin": "wf10 nsh NS3",
+      "file": "std/ui/testhost.ergo",
+      "from": "\ttry show(h, runPass(&h.session))\n\th.step = AddCounts(h.step, PassCounts(&h.session.frame))\n",
+      "to": "\ttry show(h, runPass(&h.session))\n",
+      "rule": "Settle's pass adds to the step's counts.",
+      "killers": [
+        "std/ui:law:CountsAreTheStep"
+      ]
+    },
+    {
+      "name": "ui-counts-step-not-reset",
+      "origin": "wf10 nsh NS3",
+      "file": "std/ui/testhost.ergo",
+      "from": "\t\th.step = NoCounts()\n",
+      "to": "",
+      "rule": "An input starts a new step's counts.",
+      "killers": [
+        "std/ui:law:CountsAreTheStep"
+      ]
+    },
+    {
+      "name": "ui-edge-no-frames",
+      "origin": "wf10 EDGE-SCROLL-MODEL",
+      "file": "std/ui/testhost.ergo",
+      "from": "(Animating(&h.session.frame) || edgeMoves(h) || tracksMoving(h)) && left",
+      "to": "(Animating(&h.session.frame) || tracksMoving(h)) && left",
+      "rule": "Advance runs frames while a held pointer edge-scrolls a list (H5g)",
+      "killers": [
+        "std/ui:law:EdgeScrollRunsEachFrame"
+      ]
+    },
+    {
+      "name": "ui-edge-stale-y",
+      "origin": "wf10 EDGE-SCROLL-MODEL",
+      "file": "std/ui/testhost.ergo",
+      "from": "\th.heldY = p.Y\n",
+      "to": "\n",
+      "rule": "the edge scroll reads the held pointer's last y",
+      "killers": [
+        "std/ui:law:EdgeScrollRunsEachFrame"
+      ]
+    },
+    {
+      "name": "ui-every-navigation-replaces",
+      "origin": "wf10 corpus FK9b + FK10-g1",
+      "file": "std/ui/testhost.ergo",
+      "from": "\t\tReplace(h.history, u)\n\t\th.opened = true\n\t}\n",
+      "to": "\t\tReplace(h.history, u)\n\t}\n",
+      "rule": "After the first navigation, a navigation pushes.",
+      "killers": [
+        "std/ui:law:NavigationFollowsModel"
+      ]
+    },
+    {
+      "name": "ui-expecton-skipped",
+      "origin": "wf10 corpus H4r",
+      "file": "std/ui/testhost.ergo",
+      "from": "\t\ttry Expect(h, x.At, x.Is)",
+      "to": "\t\tlet _ = x.Is",
+      "rule": "ExpectOn fails Mismatch when its matcher does not hold.",
+      "killers": [
+        "std/ui:law:ScriptShowsTheView"
+      ]
+    },
+    {
+      "name": "ui-find-skips-self",
+      "origin": "wf10 corpus H4",
+      "file": "std/ui/testhost.ergo",
+      "from": "\t\t\t\tif labelOf(c.Value.node) == (option.Some{Value: label}) {\n\t\t\t\t\treturn option.Some{Value: k}",
+      "to": "\t\t\t\tif labelOf(c.Value.node) == (option.Some{Value: label}) && n.Value.first == n.Value.last {\n\t\t\t\t\treturn option.Some{Value: k}",
+      "rule": "Find gives the first node on the screen, in tree order, with the label.",
+      "killers": [
+        "std/ui:law:AmbiguousActFails"
+      ]
+    },
+    {
+      "name": "ui-first-navigation-pushes",
+      "origin": "wf10 corpus FK9b + FK10-g1",
+      "file": "std/ui/testhost.ergo",
+      "from": "\tif h.opened {\n\t\tPush(h.history, u)\n\t} else {\n\t\tReplace(h.history, u)\n\t\th.opened = true\n\t}\n",
+      "to": "\tPush(h.history, u)\n\th.opened = true\n",
+      "rule": "The first navigation of a fresh session replaces the host's \"/\" (Back depth 0).",
+      "killers": [
+        "std/ui:law:NavigationFollowsModel"
+      ]
+    },
+    {
+      "name": "ui-goback-stale-url",
+      "origin": "wf10 corpus H7",
+      "file": "std/ui/testhost.ergo",
+      "from": "\tif !Back(h.history) {\n\t\treturn false\n\t}\n\ttry apply(h, URLChanged{URL: Current(h.history)})",
+      "to": "\tlet was = Current(h.history)\n\tif !Back(h.history) {\n\t\treturn false\n\t}\n\ttry apply(h, URLChanged{URL: was})",
+      "rule": "The user's back sends URLChanged with the place the history moved to.",
+      "killers": [
+        "std/ui:law:NavigationFollowsModel"
+      ]
+    },
+    {
+      "name": "ui-host-mirror-stale",
+      "origin": "wf10 corpus H4",
+      "file": "std/ui/testhost.ergo",
+      "from": "\tlet ops = try Step(&h.session, ev)\n\ttry show(h, ops)",
+      "to": "\tlet ops = try Step(&h.session, ev)\n\tif len(ops) > 1 {\n\t\ttry show(h, ops)\n\t}",
+      "rule": "The test host shows every patch of every step.",
+      "killers": [
+        "std/ui:law:WorkReplyIsShown"
+      ]
+    },
+    {
+      "name": "ui-label-act-takes-first",
+      "origin": "wf10 nsh NS7",
+      "file": "std/ui/testhost.ergo",
+      "from": "\tif ids.Len() > 1 {\n\t\treturn Ambiguous{At: \"label \\\"\\(label)\\\"\", Count: ids.Len()}\n\t}\n",
+      "to": "",
+      "rule": "An act on a label that names more than one node fails Ambiguous.",
+      "killers": [
+        "std/ui:law:AmbiguousActFails"
+      ]
+    },
+    {
+      "name": "ui-label-match-nested-counted",
+      "origin": "wf10 nsh NS7",
+      "file": "std/ui/testhost.ergo",
+      "from": "\t\t\t\t\tout = out.Append(k)\n\t\t\t\t\tcontinue\n",
+      "to": "\t\t\t\t\tout = out.Append(k)\n",
+      "rule": "A label match inside a match is the same target.",
+      "killers": [
+        "std/ui:law:ReloadIsInitial"
+      ]
+    },
+    {
+      "name": "ui-navigate-no-push",
+      "origin": "wf10 corpus H7",
+      "file": "std/ui/testhost.ergo",
+      "from": "\tif h.opened {\n\t\tPush(h.history, u)\n",
+      "to": "\tif h.opened {\n",
+      "rule": "The user's navigation pushes an entry on the test host's history.",
+      "killers": [
+        "std/ui:law:NavigationFollowsModel"
+      ]
+    },
+    {
+      "name": "ui-owed-dropped",
+      "origin": "wf10 corpus H5a",
+      "file": "std/ui/testhost.ergo",
+      "from": "\t\th.owed = h.owed + left",
+      "to": "\t\th.owed = duration(int64(0))",
+      "rule": "Time short of a frame period is owed to the next Advance while the view animates.",
+      "killers": [
+        "std/ui:law:NoTickWhenSettled"
+      ]
+    },
+    {
+      "name": "ui-replace-leaves-fresh",
+      "origin": "wf10 corpus FK9b + FK10-g1",
+      "file": "std/ui/testhost.ergo",
+      "from": "\tReplace(h.history, u)\n\th.opened = true\n\ttry apply(h, URLChanged{URL: u})\n",
+      "to": "\tReplace(h.history, u)\n\ttry apply(h, URLChanged{URL: u})\n",
+      "rule": "After a replacement the session is opened: the next navigation pushes.",
+      "killers": [
+        "std/ui:law:NavigationFollowsModel"
+      ]
+    },
+    {
+      "name": "ui-replace-unreported",
+      "origin": "wf10 corpus FK9b + FK10-g1",
+      "file": "std/ui/testhost.ergo",
+      "from": "\tReplace(h.history, u)\n\th.opened = true\n\ttry apply(h, URLChanged{URL: u})\n",
+      "to": "\tReplace(h.history, u)\n\th.opened = true\n",
+      "rule": "ReplaceOn reports the change (URLChanged), as a push is reported.",
+      "killers": [
+        "std/ui:law:NavigationFollowsModel"
+      ]
+    },
+    {
+      "name": "ui-replaceon-pushes",
+      "origin": "wf10 corpus FK9b + FK10-g1",
+      "file": "std/ui/testhost.ergo",
+      "from": "\tReplace(h.history, u)\n\th.opened = true\n\ttry apply(h, URLChanged{URL: u})\n",
+      "to": "\tPush(h.history, u)\n\th.opened = true\n\ttry apply(h, URLChanged{URL: u})\n",
+      "rule": "ReplaceOn changes the address in place.",
+      "killers": [
+        "std/ui:law:NavigationFollowsModel"
+      ]
+    },
+    {
+      "name": "ui-settle-any-sleeper",
+      "origin": "wf10 FK4-g2-g1",
+      "file": "std/ui/testhost.ergo",
+      "from": "\t\tif fetchesAsleep(h) {\n",
+      "to": "\t\tif time.Sleepers(h.clock) > 0 {\n",
+      "rule": "Settle gives up on the fetches left only when each is asleep on the clock, not when any task sleeps there (FK4-g2-g1).",
+      "killers": [
+        "std/ui:law:OffClockAnswerIsWaitedFor"
+      ]
+    },
+    {
+      "name": "ui-settle-pass-unsaid",
+      "origin": "wf10 FK11-g5",
+      "file": "std/ui/testhost.ergo",
+      "from": "\ttry show(h, runPass(&h.session))",
+      "to": "\ttry Apply(&h.mirror, runPass(&h.session))",
+      "rule": "Redraw's pass says what its live regions say (FK11-g5).",
+      "killers": [
+        "std/ui:law:AnnounceSaysEachNewText"
+      ]
+    },
+    {
+      "name": "ui-settle-returns-at-once",
+      "origin": "wf10 corpus H4",
+      "file": "std/ui/testhost.ergo",
+      "from": "\t\th.clock.Advance(duration(int64(0)))\n\t\ttry Pump(h)\n",
+      "to": "\t\tif true {\n\t\t\treturn\n\t\t}\n",
+      "rule": "Settle waits until no fetch is in flight and takes every posted result.",
+      "killers": [
+        "std/ui:law:WorkReplyIsShown"
+      ]
+    },
+    {
+      "name": "ui-settle-returns-in-flight",
+      "origin": "wf10 FK4-g2-g1",
+      "file": "std/ui/testhost.ergo",
+      "from": "\t\tlet ev = h.posted.Pop() catch {\n\t\tcase queue.Closed:\n\t\t\treturn\n\t\t}\n\t\ttry apply(h, ev)\n\t}\n}",
+      "to": "\t\treturn\n\t}\n}",
+      "rule": "Settle waits for a fetch whose answer comes from outside the clock (FK4-g2-g1).",
+      "killers": [
+        "std/ui:law:OffClockAnswerIsWaitedFor"
+      ]
+    },
+    {
+      "name": "ui-settle-skips-work",
+      "origin": "wf10 corpus FK1-g6",
+      "file": "std/ui/testhost.ergo",
+      "from": "\t\th.clock.Advance(duration(int64(0)))\n",
+      "to": "",
+      "rule": "Settle waits for the work a signal started, at this instant.",
+      "killers": [
+        "std/ui:law:SettleRunsTheWork"
+      ]
+    },
+    {
       "name": "hv-live-dropped",
       "origin": "wf10 HOST-VOCAB HV1",
       "file": "std/ui/host.ergo",
