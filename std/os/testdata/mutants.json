@@ -100,6 +100,38 @@
       "killers": [
         "std/fs:law:testStdCheck.TestStdConfinesToStdAndRefusesEscape"
       ]
+    },
+    {
+      "name": "os-test-environ-disagrees",
+      "origin": "wf10 STD-EXEC-ENV",
+      "file": "std/os/confined.ergo",
+      "from": "\t\t\tenv[key] = v.Value\n",
+      "to": "\t\t\tenv[key] = v.Value + \"x\"\n",
+      "rule": "Environ gives each variable with the value Getenv reads (law Process.EnvironAgreesWithGetenv under onTestHost).",
+      "killers": [
+        "std/os:law:Process.EnvironAgreesWithGetenv under onTestHost"
+      ],
+      "anchor": {
+        "tests": [
+          "std/os:law:Process.EnvironAgreesWithGetenv under onTestHost"
+        ]
+      }
+    },
+    {
+      "name": "gapos-host-getwd-fixed",
+      "origin": "wf10 gap-os",
+      "file": "std/os/os.ergo",
+      "from": "\ttry hostGetwd(h)\n}",
+      "to": "\t\"/\"\n}",
+      "rule": "os.Host's Getwd is the directory the process runs in (law GetwdAgreesWithGo).",
+      "killers": [
+        "std/os:law:GetwdAgreesWithGo"
+      ],
+      "anchor": {
+        "tests": [
+          "std/os:law:GetwdAgreesWithGo"
+        ]
+      }
     }
   ]
 }

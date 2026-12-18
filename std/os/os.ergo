@@ -344,13 +344,15 @@ func getwdWith(stat func(string) (int, int, int, int, int), getenv func(string) 
 	dir
 }
 
-// GetwdAgreesWithGo: Getwd's body over the host primitives gives what
-// Go's binding gives in this process's working directory. The law calls
-// the primitives itself: a law holds no host provider.
+// GetwdAgreesWithGo: Getwd's body over the host primitives, and Getwd
+// of the host provider, give what Go's binding gives in this process's
+// working directory. The law calls the primitives itself: a law holds no
+// host provider.
 law GetwdAgreesWithGo() {
+	let want = wdOutcome(func() string fails NoWorkdir { try goGetwd() })
 	wdOutcome(func() string fails NoWorkdir {
 		try getwdWith(func(p string) (int, int, int, int, int) { rawStat(p) }, func(k string) string { hostGetenv(k) }, func() (string, int) { rawGetwd() })
-	}) == wdOutcome(func() string fails NoWorkdir { try goGetwd() })
+	}) == want && wdOutcome(func() string fails NoWorkdir { try Getwd(Host{root: ""}) }) == want
 }
 
 func wdOutcome(f func() string fails NoWorkdir) string {
