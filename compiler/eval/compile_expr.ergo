@@ -1807,6 +1807,9 @@ func compileCallExprBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 		let natMethod = resolveMethodCompileTime(*prog, *ctx, *fb, recvT, selName)
 		if natMethod != NatNone {
 			CompileExprNode(prog, ctx, fb, se.X, recvT, false)
+			if nativesRandReceiverNamed(*prog, recvT) != recvT {
+				EmitOp(prog, OpDeref, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+			}
 			for i in 0..argN {
 				CompileExprNode(prog, ctx, fb, syntax.Item(tr, ce.Args, i), TypeVoid, false)
 			}
@@ -2112,7 +2115,7 @@ func compileNativeArgsAndCall(prog mut Program, ctx mut CompileUnitCtx, fb mut F
 func resolveMethodCompileTime(prog Program, ctx CompileUnitCtx, fb FnBuilder, recvT uint32, methodName string) uint32 {
 	if recvT != TypeVoid && int(recvT) < prog.Types.Kind.Len() {
 		let k = UnderlyingKind(prog.Types, recvT)
-		let tag = if k == KindSlice { TagSlice } else if k == KindArray { TagArray } else if k == KindMap { TagMap } else if k == KindString { TagStr } else if k == KindInt { TagInt } else if prog.Types.Name[int(recvT)] == "Builder" { TagBuilder } else { TagUnit }
+		let tag = if k == KindSlice { TagSlice } else if k == KindArray { TagArray } else if k == KindMap { TagMap } else if k == KindString { TagStr } else if k == KindInt { TagInt } else if prog.Types.Name[int(nativesRandReceiverNamed(prog, recvT))] == "Builder" { TagBuilder } else { TagUnit }
 		if tag != TagUnit {
 			let nat = ResolveMethodNativeID(tag, methodName)
 			if nat != NatNone { return nat }
