@@ -135,3 +135,39 @@ law RandStreamExternDrawsTheSeededStream(seed uint64, n int) {
 	let (_, zero) = nativesRandDraw(&prog, &na, t, "IntN", []Val{MakeIntVal(prog.Types, TypeInt, uint64(0))})
 	ok && zero == "invalid argument to IntN"
 }
+
+// nativesRandReceiverKey is the FnByKey key of fnName as a method of t,
+// "PKG:T.fnName", when t is a record, defined, union or operation type
+// of package pkg ("" otherwise): rand's Uint64, IntN and Float64 are
+// declared once for each of PCG, Host, SplitMix64 and its stream, and a
+// call r.IntN(n) binds by r's type.
+func nativesRandReceiverKey(prog Program, pkg uint32, t uint32, fnName string) string {
+	if t == TypeVoid || int(t) >= prog.Types.Name.Len() || prog.Types.Pkg[int(t)] != pkg {
+		return ""
+	}
+	let k = prog.Types.Kind[int(t)]
+	if k != KindRecord && k != KindDefined && k != KindUnion && k != KindOp {
+		return ""
+	}
+	let base, _ = strings.CutOrAll(prog.Types.Name[int(t)], "[")
+	if base == "" {
+		return ""
+	}
+	"\(pkg):\(base).\(fnName)"
+}
+
+// ReceiverCallPicksTheFunctionOfItsType: of two functions of one name
+// whose first parameters are different types, x.Draw() calls the one of
+// x's type, whichever is declared last, directly and through a function
+// that takes x as a parameter. The smallest repro of rand.Seeded(seed).IntN
+// in the evaluator (wf10 EVAL-HAS-A-NATIVE-FOR-RAND-NEWSTREAM r2): the call
+// bound by name alone to std/rand's IntN(st mut stream), the PCG stood
+// where the stream's record was expected, and the draw was a defect
+// ("unsupported binary operator 15 on Stream and uint64 at stream.ergo:29:16").
+law ReceiverCallPicksTheFunctionOfItsType(flip bool) {
+	let drawA = "func Draw(a A) int { a.n }\n\n"
+	let drawB = "func Draw(b B) int { b.n + 100 }\n\n"
+	let decls = if flip { drawA + drawB } else { drawB + drawA }
+	let src = "type A { n int }\n\ntype B { n int }\n\n" + decls + "func viaA(a A) int { a.Draw() }\n\nfunc viaB(b B) int { b.Draw() }\n\ntest Draws {\n\tlet a = A{n: 1}\n\tlet b = B{n: 1}\n\tassert a.Draw() == 1 && b.Draw() == 101 && viaA(a) == 1 && viaB(b) == 101\n}\n"
+	verdictLinesOf(src) == []string{"ok Draws"}
+}
