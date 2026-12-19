@@ -32,7 +32,6 @@ github.com/cevr/ergo/runtime/v1.StrconvUnquote	strconv.QuoteAgreesWithGo
 strconv.Quote	strconv.QuoteAgreesWithGo
 strconv.QuoteRune	strconv.QuoteAgreesWithGo
 strconv.FormatFloat	strconv.FormatFloat32AgreesWithGo
-github.com/cevr/ergo/runtime/v1.StrconvParseFloat	strconv.ParseFloatAgreesWithGo
 github.com/cevr/ergo/runtime/v1.UTF8DecodeRuneInString	utf8.DecodeAgreesWithGo
 unicode/utf8.DecodeRuneInString	utf8.DecodePairAgreesWithGo
 unicode/utf8.RuneCountInString	utf8.DecodeAgreesWithGo
@@ -596,3 +595,6 @@ github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierDetach	exec.MemInteractiv
 github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierIsDetached	exec.MemInteractiveDetachAgreesWithGo	ergo_exec_detached_take_stdin
 github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierComplete	exec.MemInteractiveDetachAgreesWithGo	ergo_exec_detached_close
 github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierState	exec.MemInteractiveDetachAgreesWithGo	ergo_exec_detached_info
+github.com/cevr/ergo/runtime/v1.TaskAlarm.Cancel	task.CancelBeforeFireNeverStops	ergo_task_alarm_cancel
+github.com/cevr/ergo/runtime/v1.TaskAlarm.Close	task.CancelBeforeFireNeverStops
+github.com/cevr/ergo/runtime/v1.TaskStopAfter	task.CancelBeforeFireNeverStops
