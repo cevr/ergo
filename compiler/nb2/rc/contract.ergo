@@ -45,7 +45,7 @@ let opClasses = Map[uint8, string]{
 	mir.OSetField:    "overwrite", mir.OSetIndex: "overwrite", mir.OSetGlobal: "overwrite", mir.OMapPut: "overwrite",
 	// touched for MIR (POLY, captured frame slots): a ref load reads
 	// through its ref as OGlobal does, a store replaces as OSetGlobal does.
-	mir.OLocalRef: "borrow", mir.ORefLoad: "borrow", mir.ORefStore: "overwrite",
+	mir.OLocalRef: "borrow", mir.ORefField: "borrow", mir.ORefLoad: "borrow", mir.ORefStore: "overwrite",
 	mir.OCall:     "call", mir.OCallValue: "call", mir.OCallClo: "call", mir.OIfaceCall: "call", mir.OExt: "call",
 	mir.ORet:      "exit", mir.OFail: "exit",
 	mir.ODup:      "rc", mir.ODrop: "rc", mir.OShare: "rc", mir.OIsUnique: "rc",
