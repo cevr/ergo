@@ -1,0 +1,440 @@
+// This file is the Ergo twin of scripts/surface/main.go: it measures the
+// language's surface from compiler/syntax, docs/spec/grammar.md,
+// docs/spec/diagnostics.md and docs/spec/*.md, and counts each form's
+// tokens in Ergo code (GO-DELETE-SCRIPTS-REST). The parser reads
+// contextual words by spelling through isWord calls; a word the syntax
+// tree keeps as a name is counted under Names, not as a use.
+
+import compiler/syntax
+import maps
+import rand
+import slices
+import strconv
+import strings
+
+// surfaceMeasurePredeclared is Go's predeclared universe, which the
+// parser's isWord calls inspect as names, not forms.
+let surfaceMeasurePredeclared = Map[string, bool]{
+	"any":     true, "append": true, "bool": true, "byte": true,
+	"cap":     true, "clear": true, "close": true, "comparable": true,
+	"complex": true, "complex64": true, "complex128": true, "copy": true,
+	"delete":  true, "error": true, "false": true, "float32": true,
+	"float64": true, "imag": true, "int": true, "int8": true,
+	"int16":   true, "int32": true, "int64": true, "iota": true,
+	"len":     true, "make": true, "max": true, "min": true,
+	"new":     true, "nil": true, "panic": true, "print": true,
+	"println": true, "real": true, "recover": true, "rune": true,
+	"string":  true, "true": true, "uint": true, "uint8": true,
+	"uint16":  true, "uint32": true, "uint64": true, "uintptr": true,
+}
+
+func surfaceMeasureIsWord(s string) bool {
+	if s.Len() == 0 {
+		return false
+	}
+	for i in 0..s.Len() {
+		let c = s[i]
+		if c < 'a' || c > 'z' {
+			return false
+		}
+	}
+	true
+}
+
+// surfaceMeasureIsKeywordWord reports whether w is one of the language's
+// keywords or reserved words, as syntax.IsKeyword says.
+func surfaceMeasureIsKeywordWord(w string) bool {
+	let sc = syntax.Scan(w)
+	if syntax.NumToks(sc.Toks) == 0 {
+		return false
+	}
+	let k = syntax.Kind(sc.Toks, syntax.TokAt(sc.Toks, 0))
+	k >= syntax.Break && k <= syntax.Var
+}
+
+func surfaceMeasureSortedUnique(xs []string) []string {
+	let sorted = slices.Sort(slices.Clone(xs))
+	let mut out = []string{}
+	for x in sorted {
+		if out.Len() == 0 || out[out.Len()-1] != x {
+			out = out.Append(x)
+		}
+	}
+	out
+}
+
+// ParserWords returns the words the parser reads by their spelling: the
+// string literal each isWord call of these non-test syntax files names,
+// less the keywords and reserved words and Go's predeclared names, sorted
+// and unique. A file that does not parse, or no word found, fails
+// SurfaceBlockError.
+func ParserWords(syntaxFiles [](string, string)) []string fails SurfaceBlockError {
+	let mut words = []string{}
+	for i in 0..syntaxFiles.Len() {
+		let (name, src) = syntaxFiles[i]
+		let p = syntax.Parse(src)
+		if p.Failed {
+			return SurfaceBlockError{Message: name + ":" + strconv.Itoa(p.Line) + ":" + strconv.Itoa(p.Column) + ": " + p.Message}
+		}
+		for n in 0..syntax.NumNodes(p.Tree) {
+			let id = syntax.NodeAt(p.Tree, n)
+			if syntax.KindOf(p.Tree, id) != syntax.KCallExpr {
+				continue
+			}
+			let call = syntax.CallExprOf(p.Tree, id)
+			if syntax.KindOf(p.Tree, call.Fun) != syntax.KIdent || syntax.NodeText(p, call.Fun) != "isWord" || syntax.Len(call.Args) != 2 {
+				continue
+			}
+			let arg = syntax.Item(p.Tree, call.Args, 1)
+			if syntax.KindOf(p.Tree, arg) != syntax.KBasicLit {
+				continue
+			}
+			let lit = syntax.BasicLitOf(p.Tree, arg)
+			if syntax.TokKind(p, lit.Tok) != syntax.String {
+				continue
+			}
+			let raw = syntax.TokText(p, lit.Tok)
+			let w = strconv.Unquote(raw) catch {
+			case strconv.Malformed:
+				""
+			}
+			if surfaceMeasureIsWord(w) && !surfaceMeasureIsKeywordWord(w) && !maps.GetOr(surfaceMeasurePredeclared, w, false) {
+				words = words.Append(w)
+			}
+		}
+	}
+	if words.Len() == 0 {
+		return SurfaceBlockError{Message: "no isWord call names a word; the parser reads its contextual words elsewhere now"}
+	}
+	surfaceMeasureSortedUnique(words)
+}
+
+func surfaceMeasureNameByte(c byte) bool {
+	(c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_'
+}
+
+func surfaceMeasureRegexSpace(c byte) bool {
+	c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f'
+}
+
+// surfaceMeasureProduction matches Go's ^([A-Za-z_]+)\s*=\s at the start
+// of line and returns the production name and the rest after the match.
+func surfaceMeasureProduction(line string) (string, string, bool) {
+	let n = line.Len()
+	let mut i = 0
+	for i < n && surfaceMeasureNameByte(line[i]) {
+		i = i + 1
+	}
+	if i == 0 {
+		return ("", "", false)
+	}
+	let name = line[0:i]
+	let mut j = i
+	for j < n && surfaceMeasureRegexSpace(line[j]) {
+		j = j + 1
+	}
+	if j >= n || line[j] != '=' {
+		return ("", "", false)
+	}
+	j = j + 1
+	if j >= n || !surfaceMeasureRegexSpace(line[j]) {
+		return ("", "", false)
+	}
+	j = j + 1
+	(name, line[j:], true)
+}
+
+// surfaceMeasureTerminals finds every "([a-z]+)" of s in order.
+func surfaceMeasureTerminals(s string) []string {
+	let mut out = []string{}
+	let n = s.Len()
+	let mut i = 0
+	for i < n {
+		if s[i] != '"' {
+			i = i + 1
+			continue
+		}
+		let mut j = i + 1
+		for j < n && s[j] >= 'a' && s[j] <= 'z' {
+			j = j + 1
+		}
+		if j > i+1 && j < n && s[j] == '"' {
+			out = out.Append(s[i+1 : j])
+			i = j + 1
+		} else {
+			i = i + 1
+		}
+	}
+	out
+}
+
+// GrammarFacts reads the ebnf fences of grammar.md: the productions, the
+// quoted words of its uppercase syntactic productions of length over one
+// (a lowercase lexical production spells a literal, not a form), and the
+// word that starts a *Clause production other than a case's.
+func GrammarFacts(grammarMd string) (int, []string, []string) {
+	let mut prods = 0
+	let mut terminals = []string{}
+	let mut clauses = []string{}
+	let mut inside = false
+	for line in strings.Split(grammarMd, "\n") {
+		if strings.HasPrefix(line, "```ebnf") {
+			inside = true
+			continue
+		}
+		if strings.HasPrefix(line, "```") {
+			inside = false
+			continue
+		}
+		if !inside {
+			continue
+		}
+		let (name, rhs, ok) = surfaceMeasureProduction(line)
+		if !ok {
+			continue
+		}
+		prods = prods + 1
+		let found = surfaceMeasureTerminals(rhs)
+		let upper = name.Len() > 0 && name[0] >= 'A' && name[0] <= 'Z'
+		for t in found {
+			if upper && t.Len() > 1 {
+				terminals = terminals.Append(t)
+			}
+		}
+		if strings.HasSuffix(name, "Clause") && name != "CaseClause" && found.Len() > 0 {
+			clauses = clauses.Append(found[0])
+		}
+	}
+	(prods, surfaceMeasureSortedUnique(terminals), clauses)
+}
+
+func surfaceMeasureBullet(line string) bool {
+	let n = line.Len()
+	let mut i = 0
+	for i < n && surfaceMeasureRegexSpace(line[i]) {
+		i = i + 1
+	}
+	if i >= n {
+		return false
+	}
+	let c = line[i]
+	if c == '-' || c == '*' {
+		return i+1 < n && line[i+1] == ' '
+	}
+	if c < '0' || c > '9' {
+		return false
+	}
+	for i < n && line[i] >= '0' && line[i] <= '9' {
+		i = i + 1
+	}
+	if i >= n || line[i] != '.' {
+		return false
+	}
+	i = i + 1
+	i < n && line[i] == ' '
+}
+
+// DiagnosticRuleBullets counts the bullets under diagnostics.md's
+// "Rules by code" heading.
+func DiagnosticRuleBullets(diagMd string) int {
+	let marker = "\n## Rules by code"
+	let at = strings.Index(diagMd, marker)
+	if at < 0 {
+		return 0
+	}
+	let rules = diagMd[at+marker.Len():]
+	let mut n = 0
+	for line in strings.Split(rules, "\n") {
+		if surfaceMeasureBullet(line) {
+			n = n + 1
+		}
+	}
+	n
+}
+
+// CountSpecWords is the total number of white-space separated fields of
+// the spec texts.
+func CountSpecWords(specTexts []string) int {
+	let mut n = 0
+	for text in specTexts {
+		n = n + strings.Fields(text).Len()
+	}
+	n
+}
+
+// CountFormUses counts each keyword's tokens and each word's tokens less
+// the occurrences the syntax tree keeps as a KIdent name in ergoFiles: a
+// comment or string is no token, and a contextual word the tree keeps as
+// a name counts under names, not as a use. It also returns the number of
+// files that parsed and those skipped because they did not.
+func CountFormUses(ergoFiles [](string, string), keywords []string, words []string) (Map[string, int], Map[string, int], int, int) {
+	let mut uses = Map[string, int]{}
+	let mut names = Map[string, int]{}
+	let mut keywordsSet = Map[string, bool]{}
+	for k in keywords {
+		keywordsSet[k] = true
+	}
+	let mut wordsSet = Map[string, bool]{}
+	for w in words {
+		wordsSet[w] = true
+	}
+	let mut files = 0
+	let mut skipped = 0
+	for i in 0..ergoFiles.Len() {
+		let (_, src) = ergoFiles[i]
+		let p = syntax.Parse(src)
+		if p.Failed {
+			skipped = skipped + 1
+			continue
+		}
+		files = files + 1
+		let mut ids = Map[string, int]{}
+		let sc = syntax.Scan(src)
+		let nt = syntax.NumToks(sc.Toks)
+		for j in 0..nt {
+			let tok = syntax.TokAt(sc.Toks, j)
+			let kind = syntax.Kind(sc.Toks, tok)
+			if kind == syntax.EOF || kind == syntax.Illegal {
+				break
+			}
+			let start = syntax.Start(sc.Toks, tok)
+			let end = syntax.TokEndOf(sc.Toks, tok)
+			let mut lit = ""
+			if start >= 0 && end >= start && end <= src.Len() {
+				lit = src[start:end]
+			}
+			if kind >= syntax.Break && kind <= syntax.Var && maps.GetOr(keywordsSet, lit, false) {
+				uses[lit] = maps.GetOr(uses, lit, 0) + 1
+			}
+			if kind == syntax.Ident && maps.GetOr(wordsSet, lit, false) {
+				ids[lit] = maps.GetOr(ids, lit, 0) + 1
+			}
+		}
+		for n in 0..syntax.NumNodes(p.Tree) {
+			let id = syntax.NodeAt(p.Tree, n)
+			if syntax.KindOf(p.Tree, id) != syntax.KIdent {
+				continue
+			}
+			let name = syntax.NodeText(p, id)
+			let old = maps.GetOr(ids, name, 0)
+			if old > 0 {
+				ids[name] = old - 1
+				names[name] = maps.GetOr(names, name, 0) + 1
+			}
+		}
+		for name, left in ids {
+			uses[name] = maps.GetOr(uses, name, 0) + left
+		}
+	}
+	(uses, names, files, skipped)
+}
+
+// SurfaceMeasureLaw: ParserWords reads only lowercase non-keyword
+// non-predeclared isWord literals, sorted once; GrammarFacts counts
+// every upper-case production and its quoted terminals of length over one
+// in ebnf fences, ignoring a lexical production's terminal, and reads a
+// clause word from its first terminal less a case's; DiagnosticRuleBullets
+// counts the bullets under "Rules by code"; CountSpecWords sums fields;
+// and CountFormUses counts keywords and contextual-word forms while a
+// contextual word the tree keeps as a KIdent name counts under Names, not
+// as a use, ignoring comments and strings and skipping unparseable files.
+// The drawn blocks and snippets hold the same facts at every seed.
+// Mutants: hygiene-surface-measure-lexical-terminal-counted (a lexical
+// production's terminal is added) and
+// hygiene-surface-measure-ident-counted-as-use (a KIdent name is left as
+// a use).
+law SurfaceMeasureLaw(seed uint64) {
+	let parserSrc = "func f(x int, y int) bool {\n" +
+		"\treturn isWord(x, \"own\") && isWord(x, \"when\") && isWord(x, \"own\") && isWord(x, \"error\") && isWord(x, \"let\") && isWord(x, \"Map\")\n" +
+		"}\n"
+	let pw = ParserWords([](string, string){("syntax/parse.ergo", parserSrc)}) catch {
+	case SurfaceBlockError as e:
+		[]string{"error:" + e.Message}
+	}
+	let pwOK = slices.Equal(pw, []string{"own", "when"})
+	let pwFail = ParserWords([](string, string){("syntax/empty.ergo", "func f() {\n}\n")}) catch {
+	case SurfaceBlockError as e:
+		[]string{"failed:" + e.Message}
+	}
+	let pwFailOK = slices.Equal(pwFail, []string{"failed:no isWord call names a word; the parser reads its contextual words elsewhere now"})
+	let pwBad = ParserWords([](string, string){("syntax/bad.ergo", "func f( {")}) catch {
+	case SurfaceBlockError as e:
+		[]string{"failed:" + e.Message}
+	}
+	let pwBadOK = pwBad.Len() == 1 && strings.HasPrefix(pwBad[0], "failed:syntax/bad.ergo:")
+
+	let grammarText = "```text\nFake = \"ignored\" .\n```\n" +
+		"```ebnf\nProgram = \"let\" Name | \"a\" \"ab\" .\nletter = \"bc\" .\nNeedsClause = \"needs\" CapName .\nCaseClause = \"case\" Pattern .\n```\n"
+	let (gProds, gTerms, gClauses) = GrammarFacts(grammarText)
+	let grammarOK = gProds == 4 && slices.Equal(gTerms, []string{"ab", "case", "let", "needs"}) && slices.Equal(gClauses, []string{"needs"})
+
+	let diagText = "# x\n- before\n## Rules by code\n\n- one\n  * two\n1. three\n  - four\nnot bullet\n-nospace\n10. ten\n"
+	let bulletsOK = DiagnosticRuleBullets(diagText) == 5 && DiagnosticRuleBullets("- away\n") == 0
+	let specOK = CountSpecWords([]string{"a b\n c", "d\te", ""}) == 5
+
+	let src = "func f(x int) {\n" +
+		"\tlet own = 1\n" +
+		"\tlet _ = own\n" +
+		"\t// own skip let\n" +
+		"\tlet _ = \"own skip let\"\n" +
+		"\tlet skip = 2\n" +
+		"\tskip \"reason\"\n" +
+		"\tlet _ = skip\n" +
+		"}\n"
+	let files = [](string, string){("a.ergo", src), ("bad.ergo", "func f( {")}
+	let (uses, names, cFiles, cSkipped) = CountFormUses(files, []string{"let"}, []string{"own", "skip", "with"})
+	let usesOK = cFiles == 1 && cSkipped == 1 &&
+		maps.GetOr(uses, "let", -1) == 5 &&
+		maps.GetOr(uses, "own", -1) == 0 &&
+		maps.GetOr(uses, "skip", -1) == 1 &&
+		maps.GetOr(uses, "with", -1) == -1 &&
+		maps.GetOr(names, "own", -1) == 2 &&
+		maps.GetOr(names, "skip", -1) == 2 &&
+		maps.GetOr(names, "let", -1) == -1
+
+	let r = rand.Seeded(seed)
+	let a = r.IntN(3)
+	let b = r.IntN(3)
+	let c = r.IntN(2)
+	let d = r.IntN(2)
+	let e = r.IntN(3)
+	let extraNames = []string{"lexa", "lexb", "lexc"}
+	let mut block = "```ebnf\nProgram = \"let\" Name .\nlex = \"ab\" .\nNeedsClause = \"needs\" CapName .\nStepClause = \"step\" Expression .\nCaseClause = \"case\" Pattern .\n"
+	for i in 0..e {
+		block = block + extraNames[i] + " = \"bc\" .\n"
+	}
+	block = block + "```\n"
+	let (sProds, sTerms, sClauses) = GrammarFacts(block)
+	let sGrammarOK = sProds == 5+e && slices.Equal(sTerms, []string{"case", "let", "needs", "step"}) && slices.Equal(sClauses, []string{"needs", "step"})
+
+	let mut sSrc = "func f(x int) {\n" +
+		"let own = 1\n" +
+		"let _ = own\n" +
+		"// own skip let\n" +
+		"let _ = \"own skip let\"\n" +
+		"let skip = 2\n" +
+		"skip \"reason\"\n" +
+		"let _ = skip\n"
+	for _ in 0..a {
+		sSrc = sSrc + "let _ = own\n"
+	}
+	for _ in 0..b {
+		sSrc = sSrc + "skip \"s\"\n"
+	}
+	for _ in 0..c {
+		sSrc = sSrc + "// own skip let\n"
+	}
+	for _ in 0..d {
+		sSrc = sSrc + "let _ = \"own skip let\"\n"
+	}
+	sSrc = sSrc + "}\n"
+	let (sUses, sNames, sFiles, sSkipped) = CountFormUses([](string, string){("s.ergo", sSrc)}, []string{"let"}, []string{"own", "skip"})
+	let sUsesOK = sFiles == 1 && sSkipped == 0 &&
+		maps.GetOr(sUses, "let", -1) == 5+a+d &&
+		maps.GetOr(sUses, "own", -1) == 0 &&
+		maps.GetOr(sUses, "skip", -1) == 1+b &&
+		maps.GetOr(sNames, "own", -1) == 2+a &&
+		maps.GetOr(sNames, "skip", -1) == 2
+
+	pwOK && pwFailOK && pwBadOK && grammarOK && bulletsOK && specOK && usesOK && sGrammarOK && sUsesOK
+}
