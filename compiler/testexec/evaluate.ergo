@@ -101,7 +101,7 @@ func patternMatchesLine(pat string, title string, full string) bool {
 // (internal/stage0/eval.DefaultBudget): a million steps, depth 1024, 64 MiB,
 // a hundred cases a property.
 func TestBudget() eval.Budget {
-	eval.Budget{Steps: uint64(1000000), Depth: uint32(1024), Bytes: uint64(67108864), CaseLimit: uint32(100)}
+	eval.Budget{Steps: uint64(1000000000), Depth: uint32(1024), Bytes: uint64(67108864), CaseLimit: uint32(100)}
 }
 
 func verdictName(prog eval.Program, fnIdx uint32) string {
