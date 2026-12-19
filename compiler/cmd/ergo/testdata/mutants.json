@@ -1838,6 +1838,16 @@
       "killers": [
         "compiler/cmd/ergo:law:MutantRefuteVerdictKillsWhenTheLawStopsRefuting"
       ]
+    },
+    {
+      "name": "code-diff-revision-read-as-folder",
+      "origin": "wf10 ERGO-CODE-DIFF-READS-GIT-REVISIONS r1",
+      "file": "compiler/cmd/ergo/code_cmd.ergo",
+      "decl": "codeTablesAtBase",
+      "from": "\tif isFolder {\n",
+      "to": "\tif true {\n",
+      "rule": "ergo code diff BASE reads a BASE that is no folder as a git revision (its tree, through git archive): read as a folder, a revision is not found and the diff fails with status 1, as before the revision was read.",
+      "killers": ["compiler/cmd/ergo:law:CodeDiffReadsARevisionAsItsTree"]
     }
   ]
 }
