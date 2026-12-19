@@ -59,30 +59,16 @@ func parse(args []string) opts fails os.Exit {
 	o
 }
 
-// live runs h on the terminal in raw mode until Ctrl+C or the end of the
-// input. The owned Guard restores the mode on every exit.
-func live[E comparable, S, D, F](h mut host.Host[S, E, D, F]) fails os.Exit needs io.Stdout | term.Terminal {
-	let guard = term.Enter(term.RawMode) catch {
+// live runs h on the terminal (host.RunLive: raw mode and the screen
+// modes of host.LiveScreen) until Ctrl+C or the end of the input; the
+// session restores the terminal on every exit.
+func live[E comparable, S, D, F](h mut host.Host[S, E, D, F]) fails os.Exit needs io.Stdout | term.Terminal | term.Poller {
+	host.RunLive(h, host.LiveScreen) catch {
 	case term.NotTerminal:
 		return os.Exit{Code: 1, Message: "dash-tui: standard input is not a terminal (try -headless)"}
-	}
-	io.Stdout.Print(term.AltScreen)
-	io.Stdout.Print(term.HideCursor)
-	io.Stdout.Print("\x1b[?2004h\x1b[?1000h\x1b[?1002h\x1b[?1006h\x1b[>1u")
-	let mut failed = false
-	let mut why = ""
-	host.Run(h) catch {
 	case actor.Stopped:
 	case ui.BadPatch as b:
-		failed = true
-		why = b.Why
-	}
-	io.Stdout.Print("\x1b[<u\x1b[?1006l\x1b[?1002l\x1b[?1000l\x1b[?2004l")
-	io.Stdout.Print(term.ShowCursor)
-	io.Stdout.Print(term.MainScreen)
-	guard.Close()
-	if failed {
-		return os.Exit{Code: 1, Message: "dash-tui: " + why}
+		return os.Exit{Code: 1, Message: "dash-tui: " + b.Why}
 	}
 }
 
@@ -198,7 +184,7 @@ func main() fails os.Exit needs os.Ambient {
 		try headless(o)
 		return
 	}
-	with context { os.Process: os.NewHost(), io.Stdout: io.NewHost(), term.Terminal: term.NewHost(), time.Scheduler: time.NewLiveScheduler(), feed.Sensors: synth.Bank{Seed: o.seed} } {
+	with context { os.Process: os.NewHost(), io.Stdout: io.NewHost(), term.Terminal: term.NewHost(), term.Poller: term.NewHost(), time.Scheduler: time.NewLiveScheduler(), feed.Sensors: synth.Bank{Seed: o.seed} } {
 		let size = term.Terminal.Size() catch {
 		case term.NotTerminal:
 			return os.Exit{Code: 1, Message: "dash-tui: standard input is not a terminal (try -headless)"}
