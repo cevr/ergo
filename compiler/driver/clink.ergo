@@ -3,6 +3,8 @@ import compiler/check/diag
 import compiler/syntax
 import dense
 import filepath
+import fs
+import fstest
 import option
 import strings
 
@@ -89,6 +91,25 @@ func RootCLinks(mods []CLinkModule, rootDir string) []CLink {
 		}
 	}
 	[]CLink{}
+}
+
+// PackageRootCLinks is the link c lines of the ergo.mod of the module
+// package uid of store belongs to, the root of its check and its link: a
+// line of another module, a dependency's, does not count, and a package
+// outside every module has none.
+func PackageRootCLinks(store PkgStore, uid uint32) []CLink {
+	let modID = store.PkgModID[int(uid)]
+	if modID == NoIndex() {
+		return []CLink{}
+	}
+	RootCLinks(store.ModCLinks, store.ModDirs[int(modID)])
+}
+
+// PackageCLinkDiags is ExternCLinkDiags over files, the files of package
+// uid of store, under the package's root lines (PackageRootCLinks): the
+// call ergo check makes for each package it diagnoses.
+func PackageCLinkDiags(store PkgStore, uid uint32, files []bind.File) []diag.Diag {
+	ExternCLinkDiags(files, PackageRootCLinks(store, uid))
 }
 
 // CLinkIsKnown reports whether lib may link under rootLinks: libc always
@@ -200,4 +221,56 @@ law ExternCLibNeedsARootLinkLine(seed int) {
 	let allowed = ExternCLinkDiags(files, withRoot).Len() == 0
 	let cOnly = ExternCLinkDiags([]bind.File{bind.File{Name: "c.ergo", Parsed: syntax.Parse("extern c libc.abs func cAbs(x int32) int32 needs c.Foreign\n")}}, rootLinks).Len() == 0
 	missing && allowed && cOnly
+}
+
+// PackageRootCLinksAreTheOwnModules: discovered beside a dependency module
+// whose ergo.mod names a seeded library, the root package has no line of it
+// and the dependency's package has its own, while a root line is the root
+// package's.
+law PackageRootCLinksAreTheOwnModules(seed int) {
+	let a = ((seed % 97) + 97) % 97
+	let libs = []string{"sqlite3", "m", "z", "ssl_1"}
+	let lib = libs[a%libs.Len()]
+	let line = "link c " + lib + " shared lib" + lib + ".so.0\n"
+	let depOnly = clinkStoreOf("module app\n", "module dep\n"+line)
+	let rooted = clinkStoreOf("module app\n"+line, "module dep\n")
+	let appOf = func(s PkgStore) []CLink {
+		match s.PkgDirIndex.Get("/ws/app") {
+		case option.Some{Value: u}:
+			PackageRootCLinks(s, u)
+		case option.None:
+			[]CLink{CLink{Name: "absent", Kind: "", Target: "", Darwin: "", Line: 0}}
+		}
+	}
+	let depOf = func(s PkgStore) []CLink {
+		match s.PkgDirIndex.Get("/ws/dep") {
+		case option.Some{Value: u}:
+			PackageRootCLinks(s, u)
+		case option.None:
+			[]CLink{}
+		}
+	}
+	let fromDep = appOf(depOnly)
+	let own = depOf(depOnly)
+	let fromRoot = appOf(rooted)
+	fromDep.Len() == 0 && own.Len() == 1 && own[0].Name == lib && fromRoot.Len() == 1 && fromRoot[0].Name == lib && depOf(rooted).Len() == 0
+}
+
+// clinkStoreOf is the store Discover makes at /ws/app over ./... and
+// ../dep/... with the root module /ws/app and the dependency /ws/dep
+// written with the ergo.mod texts rootMod and depMod.
+func clinkStoreOf(rootMod string, depMod string) PkgStore {
+	let mem = fstest.NewMemory()
+	let files = []string{"/ws/app/ergo.mod", rootMod, "/ws/app/main.ergo", "func Main() int { 1 }\n", "/ws/dep/ergo.mod", depMod, "/ws/dep/d.ergo", "func D() int { 2 }\n"}
+	mem.MkdirAll("/ws/app") catch { case fs.Denied | fs.Failed: }
+	mem.MkdirAll("/ws/dep") catch { case fs.Denied | fs.Failed: }
+	for i in 0..files.Len()/2 {
+		mem.WriteFile(files[2*i], files[2*i+1]) catch { case fs.NotFound | fs.Denied | fs.Failed: }
+	}
+	with context { fs.Files: mem } {
+		Discover("/ws/app", []string{"./...", "../dep/..."}) catch {
+		case DiscoverError | ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			NewPkgStore("/ws", "/ws")
+		}
+	}
 }

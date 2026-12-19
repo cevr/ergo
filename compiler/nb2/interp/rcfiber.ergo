@@ -136,7 +136,7 @@ func pushCallRC(h mut rcHeap, fb mut rcFiber, caller rcFrame, fn int, args []rv)
 
 // rcfiberSpillNeeds reports whether op can end its frame by a defect.
 func rcfiberSpillNeeds(op uint8) bool {
-	op == mir.ODefect || op == mir.ORefLoad || op == mir.ORefStore || op == mir.OBin || op == mir.OConv || op == mir.OCall || op == mir.OCallValue || op == mir.OCallClo || op == mir.OIfaceCall || op == mir.OExt || op == mir.OIndex || op == mir.OSetIndex || op == mir.OSub || op == mir.OMapKeyAt || op == mir.OMapValAt || op == mir.OSliceRepeat || op == mir.OSliceMake || op == mir.OSliceTakeAt || op == mir.OBytesAppendFrom || op == mir.OSliceGrow
+	op == mir.ODefect || op == mir.ORefField || op == mir.ORefLoad || op == mir.ORefStore || op == mir.OBin || op == mir.OConv || op == mir.OCall || op == mir.OCallValue || op == mir.OCallClo || op == mir.OIfaceCall || op == mir.OExt || op == mir.OIndex || op == mir.OSetIndex || op == mir.OSub || op == mir.OMapKeyAt || op == mir.OMapValAt || op == mir.OSliceRepeat || op == mir.OSliceMake || op == mir.OSliceTakeAt || op == mir.OBytesAppendFrom || op == mir.OSliceGrow
 }
 
 // rcfiberSnapIns is the spill point before a defecting instruction: it
@@ -387,7 +387,7 @@ func extStepRC(h mut rcHeap, fb mut rcFiber, c rcFrame, got rcResult) rcResult {
 				return rcDefect("nb2 interp: \(name) of no Ref cell")
 			}
 			if h.cells[id].kind == rcKindRefPoisoned {
-				return rcDefect("panic: sync: Ref poisoned by a defect in Update")
+				return rcDefect(refPoisoned)
 			}
 			let vs = capsRC(h, a[1], name)
 			return feedRC(h, fb, rcFrame{..c, k: rcThen{..t, c: id}}, a[1].n, vs.Append(h.cells[id].elems[0]))
@@ -482,7 +482,7 @@ func extStepRC(h mut rcHeap, fb mut rcFiber, c rcFrame, got rcResult) rcResult {
 			}
 			if policy == tasksPolicyRestart && h.cells[id].keyTy == 0 {
 				let dec = h.cells[id].elems[1]
-				if dec.cell != 0 {
+				if h.cells[id].capTys[1] != mir.TUnit {
 					let t1 = rcThen{..t, setPhase: 1, pendingReason: rec.reason, pendingSite: rec.site, pendingTaskSite: rec.taskSite, pendingInAction: rec.inExitAction, pendingDefects: rec.defectCount, pendingCauses: rec.causeCount, pendingOcc: rec.occurrence}
 					let vs = capsRC(h, dec, "set:decide").Append(rvInt(t.setMember))
 					return feedRC(h, fb, rcFrame{..c, k: t1}, dec.n, vs)

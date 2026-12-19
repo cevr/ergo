@@ -2427,6 +2427,19 @@
       "killers": [
         "compiler/nb2/emit:law:taskalarmSuite.TaskAlarmStopsAParkedTaskAtAdvanceNatively"
       ]
+    },
+    {"name":"emit-reffield-drops-the-field-offset","origin":"wf10 NB2-EMIT-REF-FIELD r1","file":"compiler/nb2/emit/call.ergo","decl":"refField","from":"\te.AddrOf(p, p, f.Off)\n","to":"\te.AddrOf(p, p, 0)\n","rule":"ORefField's ref is the record ref plus the field's offset (Fields[B].Off, the layout OField and OSetField read), Go's &p.l: a ref to a field past the first addresses that field, never the record's first one, so writes through it land on the field the program names.","killers":["compiler/nb2/emit:law:RefFieldNativeAgrees"]},
+    {
+      "name": "emit-taskcall-refuses-exit-contained",
+      "origin": "wf10 NATIVERT-DEFECT-CELL-ACCESSORS-AND-EMIT-TASK-CALL-ROWS r1",
+      "file": "compiler/nb2/emit/extern.ergo",
+      "decl": "taskCall",
+      "from": "s == \"ergo_task_exit\" || s == \"ergo_task_exit_contained\" || s == \"ergo_task_defect\"",
+      "to": "s == \"ergo_task_exit\" || s == \"ergo_task_defect\"",
+      "rule": "taskCall's table takes ergo_task_exit_contained, ExitOf's and OutcomeOf's read of a joined task with one operand: dropping its row refuses std/task's contained exit natively.",
+      "killers": [
+        "compiler/nb2/emit:law:TaskCallTakesTheContainedExitAndDefectRows"
+      ]
     }
   ]
 }

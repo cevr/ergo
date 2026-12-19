@@ -1,17 +1,15 @@
 // Package strconv converts between text and numbers (docs/spec/stdlib.md,
-// strings and strconv). The formatters call Go's strconv through import go,
-// as a user binds it (NP4f); ParseBool is an Ergo match, and the other
-// readers and the appenders bind runtime/v1 bodies (runtime/v1/text.go)
-// until import go reads Go's ErrRange (GBX3), a catch of go.Error stops
-// boxing Go's error (Unquote) and the appender fact lands (FK2). Go's one error,
-// a *NumError with ErrSyntax or ErrRange, is two failures here, so a
-// caller tells "not a number" from "too big" with a match. Float text
-// (FormatFloat, AppendFloat, ParseFloat) is Ergo: a port of Go's
-// internal/strconv (ftoa.ergo, atof.ergo, uscale.ergo, decimal.ergo), byte
-// for byte Go's text.
+// strings and strconv). The formatters, ParseBool and the quoters are Ergo
+// (native.ergo); the readers and the appenders bind runtime/v1 bodies
+// (runtime/v1/text.go) until import go reads Go's ErrRange (GBX3), a catch
+// of go.Error stops boxing Go's error (Unquote) and the appender fact lands
+// (FK2). Go's one error, a *NumError with ErrSyntax or ErrRange, is two
+// failures here, so a caller tells "not a number" from "too big" with a
+// match. Float text (FormatFloat, AppendFloat, ParseFloat) is Ergo: a port
+// of Go's internal/strconv (ftoa.ergo, atof.ergo, uscale.ergo, decimal.ergo),
+// byte for byte Go's text.
 
 import strings
-import go strconv
 
 // Malformed is the failure of a text that is not in the form the function
 // reads (Go's ErrSyntax).
@@ -22,7 +20,7 @@ extern go github.com/cevr/ergo/runtime/v1.Malformed type Malformed { Text string
 extern go github.com/cevr/ergo/runtime/v1.OutOfRange type OutOfRange { Text string }
 
 // Itoa is n in decimal.
-func Itoa(n int) string { strconv.Itoa(n) }
+func Itoa(n int) string { itoa(n) }
 
 // FormatScaled is n counted in units of 10^-places, in decimal with
 // exactly places digits after the point: FormatScaled(105, 2) is "1.05",
@@ -61,11 +59,11 @@ type Base int where it >= 2 && it <= 36
 
 // FormatInt is n in base, with the digits 0-9 and then a-z, and a "-" for
 // a negative n: Go's strconv.FormatInt.
-func FormatInt(n int64, base Base) string { strconv.FormatInt(n, int(base)) }
+func FormatInt(n int64, base Base) string { formatInt(n, base) }
 
 // FormatUint is n in base, with the digits 0-9 and then a-z, and no sign:
 // Go's strconv.FormatUint.
-func FormatUint(n uint64, base Base) string { strconv.FormatUint(n, int(base)) }
+func FormatUint(n uint64, base Base) string { formatUint(n, base) }
 
 // Atoi is the decimal int in s, with an optional sign. Text that is not
 // one fails Malformed; a number out of int's range fails OutOfRange.
@@ -93,7 +91,7 @@ func ParseBool(s string) bool fails Malformed {
 }
 
 // FormatBool is "true" or "false".
-func FormatBool(b bool) string { strconv.FormatBool(b) }
+func FormatBool(b bool) string { formatBool(b) }
 
 // AppendInt is out with FormatInt(n, base) appended: Go's
 // strconv.AppendInt. It appends in place when out has room, so a writer
@@ -119,17 +117,17 @@ func AppendUint(out0 []byte, n uint64, base Base) []byte {
 extern go github.com/cevr/ergo/runtime/v1.StrconvAppendUint func appendUint64(out []byte, n uint64, base int) []byte
 
 // Quote is s as a double-quoted Go string literal, with Go escapes.
-func Quote(s string) string { strconv.Quote(s) }
+func Quote(s string) string { quote(s) }
 
 // QuoteKeepsPrintableUnicode: Quote is Go's strconv.Quote: printable
 // non-ASCII runes stay as they are, not escaped as \u.
 law QuoteKeepsPrintableUnicode(s string) {
-	Quote("a\u00e9\u4e2d\U0001f600z") == "\"a\u00e9\u4e2d\U0001f600z\"" && Quote("\u00e9") == "\"\u00e9\"" && Quote(s) == quote(s)
+	Quote("a\u00e9\u4e2d\U0001f600z") == "\"a\u00e9\u4e2d\U0001f600z\"" && Quote("\u00e9") == "\"\u00e9\"" && Quote(s) == refQuote(s)
 }
 
 // QuoteRune is r as a single-quoted Go character literal, with Go escapes:
 // Go's strconv.QuoteRune.
-func QuoteRune(r rune) string { strconv.QuoteRune(r) }
+func QuoteRune(r rune) string { quoteRune(r) }
 
 // Unquote is the value of the Go string, rune or raw string literal s.
 // Text that is not one fails Malformed.
@@ -207,10 +205,11 @@ law AppendsFormat(n int64, u uint64, f float64, b int) {
 	strings.FromBytes(out) == FormatInt(n, base)+FormatInt(int64(u>>1), base)+FormatFloat(f, 'g', -1)+FormatInt(n, base)
 }
 
-// FormatUintAndQuoteRuneAreGos: FormatUint and QuoteRune are Go's
-// strconv.FormatUint and strconv.QuoteRune, equal to the native bodies
-// formatUint and quoteRune, and FormatUint agrees with AppendUint.
+// FormatUintAndQuoteRuneAreGos: FormatUint and QuoteRune agree with the
+// Ergo reference models refFormatUint and refQuoteRune over every base 2
+// to 36, with the fixed unsigned base-16 vectors and Go's single-quoted
+// escapes, and FormatUint agrees with AppendUint.
 law FormatUintAndQuoteRuneAreGos(n uint64, k int, r rune) {
 	let base = try ParseBase(2 + ((k%35)+35)%35)
-	FormatUint(n, base) == formatUint(n, base) && FormatUint(n, 10) == strings.FromBytes(AppendUint([]byte{}, n, 10)) && FormatUint(255, 16) == "ff" && FormatUint(18446744073709551615, 10) == "18446744073709551615" && FormatUint(0, 2) == "0" && QuoteRune(r) == quoteRune(r) && QuoteRune('a') == "'a'" && QuoteRune('\n') == "'\\n'" && QuoteRune('\'') == "'\\''"
+	FormatUint(n, base) == refFormatUint(n, int(base)) && FormatUint(n, base) == strings.FromBytes(AppendUint([]byte{}, n, base)) && FormatUint(255, 16) == "ff" && FormatUint(18446744073709551615, 16) == "ffffffffffffffff" && FormatUint(0, 2) == "0" && QuoteRune(r) == refQuoteRune(r) && QuoteRune('a') == "'a'" && QuoteRune('\n') == "'\\n'" && QuoteRune('\'') == "'\\''"
 }

@@ -1,9 +1,9 @@
-import go crypto/sha256
+import hex
 import strings
 
 // The native body of crypto/sha256's Sum256 (std's native.externs):
 // FIPS 180-4 SHA-256 over 64-byte blocks, as Go's sha256 computes it.
-// SumAgreesWithGo holds it equal to Go's on the Go route.
+// SumAgreesWithGo holds it to FIPS 180-4's vectors and New's digest.
 
 let roundK = []uint32{
 	uint32(0x428A2F98), uint32(0x71374491), uint32(0xB5C0FBCF), uint32(0xE9B5DBA5), uint32(0x3956C25B), uint32(0x59F111F1), uint32(0x923F82A4), uint32(0xAB1C5ED5),
@@ -86,14 +86,35 @@ func sum256(b []byte) [32]byte {
 	out
 }
 
-// SumAgreesWithGo: sum256 is Go's Sum256, on texts of every length
-// across the padding's block boundaries (55, 56, 63, 64 bytes).
+// nativeVector is one FIPS 180-4 SHA-256 test vector: the message text
+// and its digest in lower-case hex.
+type nativeVector { Text string, Digest string }
+
+// SumAgreesWithGo: sum256 gives FIPS 180-4's SHA-256 on the vectors
+// across the padding's 55/56/64-byte boundaries, and its digest is New's
+// over every drawn length.
 law SumAgreesWithGo(s string, k int) {
 	let pad = strings.Repeat("x", ((k%130)+130)%130)
 	let b = strings.Bytes(s + pad)
-	let ours = sum256(b)
-	let gos = sha256.Sum256(b)
-	strings.FromBytes(ours[:]) == strings.FromBytes(gos[:])
+	let h = New()
+	h.Write(s + pad)
+	let d = h.Digest()
+	h.Close()
+	let cases = []nativeVector{
+		nativeVector{Text: "", Digest: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+		nativeVector{Text: "abc", Digest: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"},
+		nativeVector{Text: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Digest: "9f4390f8d30c2dd92ec9f095b65e2b9ae9b0a925a5258e241c9f1e910f734318"},
+		nativeVector{Text: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Digest: "b35439a4ac6f0948b6d6f9e3c6af0f5f590ce20f1bde7090ef7970686ec6738a"},
+		nativeVector{Text: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Digest: "ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb"},
+		nativeVector{Text: "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq", Digest: "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"},
+	}
+	for c in cases {
+		let got = sum256(strings.Bytes(c.Text))
+		if hex.Encode(strings.FromBytes(got[:])) != c.Digest {
+			return false
+		}
+	}
+	strings.FromBytes(sum256(b)[:]) == d
 }
 
 // hasher is the pure-Ergo state of sha256.Hasher on the native route:

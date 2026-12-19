@@ -368,6 +368,7 @@
       "killers": [
         "std/term:law:ScriptResizes"
       ]
-    }
+    },
+    {"name":"auth-term-size-unheld","origin":"wf10/std/STD-AUTHORITY","file":"std/term/term.ergo","decl":"sizeNow","from":"func sizeNow(_ Host) option.Option[Window] {","to":"func sizeAnywhere() option.Option[Window] {\n\tlet w = hostSize() catch {\n\tcase NotTerminal:\n\t\treturn None\n\t}\n\tSome{Value: w}\n}\n\nfunc sizeNow(_ Host) option.Option[Window] {","rule":"A std function that reaches a host extern holds Ambient or a parameter of a held type (term.sizeNow takes the Host).","killers":["command:hygiene"]}
   ]
 }

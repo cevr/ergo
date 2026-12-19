@@ -326,9 +326,13 @@ type rawLawItem {
 	Col        int,
 }
 
+// rawImplClaim is a provider's implements clause: Iface the operation
+// type's name, Qual the import path of the package that declares it ("" for
+// the package's own type).
 type rawImplClaim {
 	Provider string,
 	Iface    string,
+	Qual     string,
 }
 
 type rawContextClaim {
@@ -504,7 +508,7 @@ func sortSourceFiles(files []SourceFile) []SourceFile {
 	})
 }
 
-func discoverOnePackage(st mut ObligationStore, pkg SourcePackage) fails ParseFailure {
+func discoverOnePackage(st mut ObligationStore, pkg SourcePackage, deps Map[string, []rawLawItem]) fails ParseFailure {
 	let pkgID = (*st).PkgCount
 	(*st).PkgCount = pkgID + uint32(1)
 	(*st).PkgLabels = (*st).PkgLabels.Append(pkg.Label)
@@ -538,9 +542,12 @@ func discoverOnePackage(st mut ObligationStore, pkg SourcePackage) fails ParseFa
 		case _:
 			continue
 		}
+		let mut imports = Map[string, string]{}
 		for i in 0..syntax.Len(decls) {
 			let dNode = syntax.Item(parsed.Tree, decls, i)
 			match syntax.ViewOf(parsed.Tree, dNode) {
+			case syntax.ImportDecl as idecl:
+				imports = addImport(parsed, idecl, imports)
 			case syntax.TestDecl as td:
 				let name = nodeTextName(parsed, td.Name)
 				let pos = syntax.PositionOf(lines, syntax.TokPos(parsed, td.Test))
@@ -581,9 +588,10 @@ func discoverOnePackage(st mut ObligationStore, pkg SourcePackage) fails ParseFa
 					})
 				}
 				for k in 0..syntax.Len(td.Implements) {
-					let capName = strings.AfterLast(nodeTextName(parsed, syntax.Item(parsed.Tree, td.Implements, k)), ".")
+					let full = nodeTextName(parsed, syntax.Item(parsed.Tree, td.Implements, k))
+					let capName = strings.AfterLast(full, ".")
 					if capName != "" {
-						impls = impls.Append(rawImplClaim{Provider: tName, Iface: capName})
+						impls = impls.Append(rawImplClaim{Provider: tName, Iface: capName, Qual: claimQualifier(imports, full)})
 					}
 				}
 				match dense.Unpack(td.Spec) {
@@ -684,7 +692,7 @@ func discoverOnePackage(st mut ObligationStore, pkg SourcePackage) fails ParseFa
 		if l.Kind == uint8(2) {
 			let mut matched = false
 			for im in impls {
-				if im.Iface == l.Subject {
+				if im.Qual == "" && im.Iface == l.Subject {
 					matched = true
 					let lbl = "law " + l.Title + " for " + im.Provider
 					appendObligation(st, pkgID, KindMemberLaw, l.Flags, l.Name, l.Title, lbl, "law "+l.Title, l.Subject, im.Provider, "", l.File, l.Line, l.Col)
@@ -714,7 +722,7 @@ func discoverOnePackage(st mut ObligationStore, pkg SourcePackage) fails ParseFa
 			let pName = l.ParamNames[capIdx]
 			let mut bound = false
 			for im in impls {
-				if im.Iface == capType {
+				if im.Qual == "" && im.Iface == capType {
 					bound = true
 					let lbl = "law " + l.Title + " with " + pName + " = " + im.Provider
 					appendObligation(st, pkgID, KindMemberLaw, l.Flags, l.Name, l.Title, lbl, "law "+l.Title, capType, im.Provider, "", l.File, l.Line, l.Col)
@@ -735,16 +743,207 @@ func discoverOnePackage(st mut ObligationStore, pkg SourcePackage) fails ParseFa
 		appendObligation(st, pkgID, KindLaw, l.Flags, l.Name, l.Title, "law "+l.Title, "law "+l.Title, "", "", "", l.File, l.Line, l.Col)
 	}
 
+	// The member laws of an operation type another package declares run
+	// over each provider this package declares for it, after the package's
+	// own laws, the declaring packages in path order, as stage 0 orders its
+	// law runs: "law PKG.Type.Law for Provider".
+	let mut depPaths = []string{}
+	for im in impls {
+		if im.Qual != "" && !slices.Contains(depPaths, im.Qual) {
+			depPaths = depPaths.Append(im.Qual)
+		}
+	}
+	for dp in slices.Sort(depPaths) {
+		let dl = match deps.Get(dp) {
+		case option.Some[[]rawLawItem] as hit:
+			hit.Value
+		case option.None:
+			continue
+		}
+		let pkgName = strings.AfterLast(dp, "/")
+		for l in dl {
+			let title = pkgName + "." + l.Title
+			for im in impls {
+				if im.Qual == dp && im.Iface == l.Subject {
+					appendObligation(st, pkgID, KindMemberLaw, l.Flags, l.Name, title, "law "+title+" for "+im.Provider, "law "+title, pkgName+"."+l.Subject, im.Provider, "", l.File, l.Line, l.Col)
+				}
+			}
+		}
+	}
+
 	(*st).PkgObLen = (*st).PkgObLen.Append((*st).Count - start)
 }
 
 // DiscoverObligations scans in-memory SourcePackages into a canonical SoA ObligationStore.
 func DiscoverObligations(pkgs []SourcePackage) ObligationStore fails ParseFailure {
+	try DiscoverObligationsWith(pkgs, []SourcePackage{})
+}
+
+// DiscoverObligationsWith is DiscoverObligations, where a provider of an
+// operation type another package declares binds that type's member laws:
+// the declaring package is found by its import path among pkgs, then deps
+// (packages read only for their operation types, std's or a dependency's).
+func DiscoverObligationsWith(pkgs []SourcePackage, deps []SourcePackage) ObligationStore fails ParseFailure {
+	let mut needed = []string{}
+	for pkg in pkgs {
+		for p in try claimImports(pkg) {
+			if !slices.Contains(needed, p) {
+				needed = needed.Append(p)
+			}
+		}
+	}
+	let mut depLaws = Map[string, []rawLawItem]{}
+	for group in [][]SourcePackage{pkgs, deps} {
+		for pkg in group {
+			if slices.Contains(needed, pkg.Path) && depLaws.Get(pkg.Path) == option.None {
+				depLaws = depLaws.Put(pkg.Path, try opMemberLaws(pkg))
+			}
+		}
+	}
 	let mut st = NewObligationStore()
 	for pkg in pkgs {
-		try discoverOnePackage(&st, pkg)
+		try discoverOnePackage(&st, pkg, depLaws)
 	}
 	st
+}
+
+// addImport adds the import idecl declares to imports, by the name the file
+// spells it with (its alias, else its path's last element) to its path.
+func addImport(parsed syntax.Parsed, idecl syntax.ImportDecl, imports Map[string, string]) Map[string, string] {
+	match syntax.ViewOf(parsed.Tree, idecl.Spec) {
+	case syntax.ImportSpec as spec:
+		let path = machinelawsUnquote(syntax.NodeText(parsed, spec.Path))
+		let name = match dense.Unpack(spec.Name) {
+		case option.Some[dense.ID[syntax.Node]] as nm:
+			syntax.NameText(parsed, nm.Value)
+		case option.None:
+			strings.AfterLast(path, "/")
+		}
+		imports.Put(name, path)
+	case _:
+		imports
+	}
+}
+
+// claimQualifier is the import path of the package the qualified operation
+// type name full ("fs.Entries") is declared in: "" for an unqualified name,
+// the qualifier itself when no import of the file spells it.
+func claimQualifier(imports Map[string, string], full string) string {
+	let dot = strings.LastIndex(full, ".")
+	if dot < 0 {
+		return ""
+	}
+	let q = full[0:dot]
+	match imports.Get(q) {
+	case option.Some[string] as hit:
+		hit.Value
+	case option.None:
+		q
+	}
+}
+
+// claimImports is the import paths of the operation types pkg's providers
+// implement from another package.
+func claimImports(pkg SourcePackage) []string fails ParseFailure {
+	let mut out = []string{}
+	for f in pkg.Files {
+		if !strings.Contains(f.Content, "implements") {
+			continue
+		}
+		let parsed = try parseSource(f)
+		let decls = match syntax.ViewOf(parsed.Tree, syntax.Root(parsed.Tree)) {
+		case syntax.File as pf:
+			pf.Decls
+		case _:
+			continue
+		}
+		let mut imports = Map[string, string]{}
+		for i in 0..syntax.Len(decls) {
+			match syntax.ViewOf(parsed.Tree, syntax.Item(parsed.Tree, decls, i)) {
+			case syntax.ImportDecl as idecl:
+				imports = addImport(parsed, idecl, imports)
+			case syntax.TypeDecl as td:
+				for k in 0..syntax.Len(td.Implements) {
+					let q = claimQualifier(imports, nodeTextName(parsed, syntax.Item(parsed.Tree, td.Implements, k)))
+					if q != "" && !slices.Contains(out, q) {
+						out = out.Append(q)
+					}
+				}
+			case _:
+			}
+		}
+	}
+	out
+}
+
+// opMemberLaws is the member laws of the operation types pkg declares, as an
+// importer sees them (its test files left out), in discovery order.
+func opMemberLaws(pkg SourcePackage) []rawLawItem fails ParseFailure {
+	let mut laws = []rawLawItem{}
+	for f in sortSourceFiles(pkg.Files) {
+		if strings.HasSuffix(f.Path, "_test.ergo") || !strings.Contains(f.Content, "law") {
+			continue
+		}
+		let parsed = try parseSource(f)
+		let lines = syntax.LinesOf(f.Content)
+		let decls = match syntax.ViewOf(parsed.Tree, syntax.Root(parsed.Tree)) {
+		case syntax.File as pf:
+			pf.Decls
+		case _:
+			continue
+		}
+		for i in 0..syntax.Len(decls) {
+			match syntax.ViewOf(parsed.Tree, syntax.Item(parsed.Tree, decls, i)) {
+			case syntax.TypeDecl as td:
+				let tName = nodeTextName(parsed, td.Name)
+				match dense.Unpack(td.Spec) {
+				case option.Some[dense.ID[syntax.Node]] as sp:
+					match syntax.ViewOf(parsed.Tree, sp.Value) {
+					case syntax.InterfaceType as iface:
+						for m in 0..syntax.Len(iface.Members) {
+							match syntax.ViewOf(parsed.Tree, syntax.Item(parsed.Tree, iface.Members, m)) {
+							case syntax.LawDecl as ml:
+								let mName = nodeTextName(parsed, ml.Name)
+								let mPos = syntax.PositionOf(lines, syntax.TokPos(parsed, ml.Law))
+								let (flags, pCaps, pNames) = lawFlagsFromDecl(parsed, ml)
+								laws = laws.Append(rawLawItem{
+									Kind:       uint8(2),
+									Flags:      flags,
+									Name:       mName,
+									Title:      tName + "." + mName,
+									Subject:    tName,
+									ParamCaps:  pCaps,
+									ParamNames: pNames,
+									File:       f.Path,
+									Line:       mPos.Line,
+									Col:        mPos.Column,
+								})
+							case _:
+							}
+						}
+					case _:
+					}
+				case option.None:
+				}
+			case _:
+			}
+		}
+	}
+	slices.SortFunc(laws, compareLawItems)
+}
+
+func parseSource(f SourceFile) syntax.Parsed fails ParseFailure {
+	let parsed = syntax.Parse(f.Content)
+	if parsed.Failed {
+		return ParseFailure{
+			File:    f.Path,
+			Code:    parsed.Code,
+			Line:    parsed.Line,
+			Column:  parsed.Column,
+			Message: parsed.Message,
+		}
+	}
+	parsed
 }
 
 // DiscoverFromDisk reads all package source files from driver.PkgStore via fs.Files and extracts obligations.
@@ -768,6 +967,71 @@ func DiscoverFromDisk(pkgs driver.PkgStore) ObligationStore fails ParseFailure |
 		})
 	}
 	try DiscoverObligations(list)
+}
+
+// DiscoverFromDiskStd is DiscoverFromDisk, where a provider of an operation
+// type another package declares binds its member laws: that package is read
+// from its module's folder (a module of pkgs) or from the std tree stdDir.
+func DiscoverFromDiskStd(pkgs driver.PkgStore, stdDir string) ObligationStore fails ParseFailure | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+	let n = int(driver.PackageCount(pkgs))
+	let mut list = []SourcePackage{}
+	for i in 0..n {
+		let uid = uint32(i)
+		let mut sFiles = []SourceFile{}
+		for fp in driver.PackageFiles(pkgs, uid) {
+			sFiles = sFiles.Append(SourceFile{Path: fp, Content: try fs.Files.ReadFile(fp)})
+		}
+		let path = driver.PackagePath(pkgs, uid)
+		list = list.Append(SourcePackage{Label: path, Path: path, Dir: driver.PackageDir(pkgs, uid), Files: sFiles})
+	}
+	let mut have = []string{}
+	for p in list {
+		have = have.Append(p.Path)
+	}
+	let mut deps = []SourcePackage{}
+	for pkg in list {
+		for imp in try claimImports(pkg) {
+			if slices.Contains(have, imp) {
+				continue
+			}
+			have = have.Append(imp)
+			let dir = importDir(pkgs, stdDir, imp)
+			if dir == "" {
+				continue
+			}
+			let names = fs.Files.ReadDir(dir) catch {
+			case fs.NotFound, fs.Denied, fs.Failed:
+				continue
+			}
+			let mut dFiles = []SourceFile{}
+			for nm in names {
+				if strings.HasSuffix(nm, ".ergo") && !strings.HasSuffix(nm, "_test.ergo") {
+					let fp = dir + "/" + nm
+					dFiles = dFiles.Append(SourceFile{Path: fp, Content: try fs.Files.ReadFile(fp)})
+				}
+			}
+			deps = deps.Append(SourcePackage{Label: imp, Path: imp, Dir: dir, Files: dFiles})
+		}
+	}
+	try DiscoverObligationsWith(list, deps)
+}
+
+// importDir is the folder of the package imp: under the folder of the module
+// of pkgs whose name prefixes it, else under stdDir ("" when neither holds).
+func importDir(pkgs driver.PkgStore, stdDir string, imp string) string {
+	for m in 0..pkgs.ModNames.Len() {
+		let name = pkgs.ModNames[m]
+		if name != "" && imp == name {
+			return pkgs.ModDirs[m]
+		}
+		if name != "" && strings.HasPrefix(imp, name+"/") {
+			return pkgs.ModDirs[m] + "/" + imp[name.Len()+1:imp.Len()]
+		}
+	}
+	if stdDir == "" {
+		return ""
+	}
+	stdDir + "/" + imp
 }
 
 // DiscoveryOrderDeterministic: permuting input files within a package yields identical SoA obligation labels and titles.
@@ -833,6 +1097,32 @@ law MemberAndContextObligationsExtracted() {
 		}
 	}
 	sawTest && sawMember && sawCtx && sawMach
+}
+
+// ImportedOperationTypeLawsRunOverALocalProvider: a provider of an operation
+// type another package declares binds that type's member laws, by the names
+// the Go-built runner prints, and --law and -k select them by those names.
+// Mutant:
+// testexec-member-laws-bind-only-own-operation-types.
+law ImportedOperationTypeLawsRunOverALocalProvider() {
+	let dep = "type Store {\n\tHas(k string) bool,\n\tlaw Holds(k string) { Has(k) },\n}\n"
+	let app = "import app/dep\n\ntype Bad {} implements dep.Store\n\nfunc Has(_ Bad, _ string) bool { false }\n\ntype Good {} implements dep.Store\n\nfunc Has(_ Good, _ string) bool { true }\n"
+	let st = DiscoverObligations([]SourcePackage{
+		SourcePackage{Label: "app/dep", Path: "app/dep", Dir: "/dep", Files: []SourceFile{SourceFile{Path: "dep/store.ergo", Content: dep}}},
+		SourcePackage{Label: "app/main", Path: "app/main", Dir: "/main", Files: []SourceFile{SourceFile{Path: "main/main.ergo", Content: app}}},
+	}) catch {
+	case ParseFailure:
+		return false
+	}
+	let mut labels = []string{}
+	for id in PackageObligationIDs(st, uint32(1)) {
+		labels = labels.Append(LabelAt(st, id))
+	}
+	let want = []string{"law dep.Store.Holds for Bad", "law dep.Store.Holds for Good"}
+	let byLaw = EvalSelection{Law: "dep.Store.Holds", Run: ""}
+	let byK = EvalPatterns{Filter: "^dep[.]Store[.]Holds$", Skip: "", SkipLaw: ""}
+	let all = EvalSelection{Law: "", Run: ""}
+	slices.Equal(labels, want) && SelectsLine(byLaw, NoEvalPatterns(), want[0]) && SelectsLine(byLaw, NoEvalPatterns(), want[1]) && SelectsLine(all, byK, want[0]) && SelectsLine(all, byK, want[1])
 }
 
 test DiscoverExtractsTestsLawsMembersHarnessesAndMachines {

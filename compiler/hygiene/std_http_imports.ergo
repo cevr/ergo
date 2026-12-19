@@ -1,0 +1,65 @@
+// One file per rule (see prose.ergo): this file is the Ergo twin of
+// internal/stage0/lower's TestHTTPHasNoTestProviderDependency: a
+// production std/http does not depend on fstest, even through law helpers.
+// The rule reads the std import graph std_imports reads, and
+// CheckRepoHygiene runs it over the checkout's std, so `ergo verify
+// hygiene` catches a std/http file that imports fstest.
+
+import fs
+import option
+import slices
+
+// StdHTTPImportFindings judges the std import graph for HTTP's
+// test-provider dependency: when pkgs holds http, the packages http
+// reaches through its imports (law helpers included) do not include
+// fstest. It gives one finding on a reachable fstest, none otherwise.
+func StdHTTPImportFindings(pkgs []string, edges []StdImportEdge) []string {
+	if !slices.Contains(pkgs, "http") {
+		return []string{}
+	}
+	if stdHTTPImportsReaches(pkgs, edges, "http", "fstest") {
+		return []string{"std/http depends on fstest: a production std/http import does not depend on fstest"}
+	}
+	[]string{}
+}
+
+// StdHTTPImportHygieneFindings reads the std sources under root and judges
+// HTTP's test-provider dependency over their import graph.
+func StdHTTPImportHygieneFindings(root string) []string needs fs.Files {
+	let (pkgs, edges) = stdImportGraph(root)
+	StdHTTPImportFindings(pkgs, edges)
+}
+
+// stdHTTPImportsReaches reports whether package from reaches package to
+// over the std import graph, following only imports of packages pkgs
+// holds.
+func stdHTTPImportsReaches(pkgs []string, edges []StdImportEdge, from string, to string) bool {
+	if from == to {
+		return true
+	}
+	let mut queue = []string{from}
+	let mut seen = Map[string, bool]{}
+	seen[from] = true
+	let mut i = 0
+	for i < queue.Len() {
+		let at = queue[i]
+		i = i + 1
+		for next in stdImportsOf(pkgs, edges, at) {
+			if next == to {
+				return true
+			}
+			let mut known = false
+			match seen.Get(next) {
+			case option.Some[bool]:
+				known = true
+			case option.None:
+			}
+			if known {
+				continue
+			}
+			seen[next] = true
+			queue = queue.Append(next)
+		}
+	}
+	false
+}

@@ -16,15 +16,24 @@ import strings
 //     or t.Wait() (R28, R32);
 //   - such a keeper of a resource parameter (not own) returned from the
 //     function, or its body's value (R27, R31);
-//   - a resource parameter (not own) captured by an escaping function
-//     literal (R31, R33).
+//   - a resource parameter (not own) or a resource local captured by an
+//     escaping frame (R31, R33).
 //
 // A resource is a type of the package that implements Closer (OwnMarks'
-// reading). A keeper bound any other way, and the other hand-offs, are not
-// read here.
-func Lends(s store.Store, k expr.Pkg) []Diag {
+// reading) or, for the third way, a type that holds one as Held reads it
+// (the typer's type of the binding, an imported type's read in deps,
+// diag.Resources of each package by its path). An escaping frame is the
+// capture rule's (capturesEscFrom): a function literal that may outlive
+// its call, or a literal or trailing block passed to a parameter marked
+// own (t.Calls give each callee's signature in s). A frame a call named Go
+// runs (task.Go, a tasks.Set's Go) moves or lends what it captures under
+// R12 and R27 and is not read here, nor a keeper bound any other way or
+// the other hand-offs.
+func Lends(s store.Store, k expr.Pkg, t expr.Typer, deps Map[string, Map[string, bool]]) []Diag {
 	let (infos, names) = typeInfos(k)
 	let res = resources(s, k, infos, names)
+	let held = Held(s, k, t, deps)
+	let own = capturesOwnOperands(s, t.Calls)
 	let mut out = []Diag{}
 	for f, file in k.Files {
 		let p = file.Parsed
@@ -33,40 +42,119 @@ func Lends(s store.Store, k expr.Pkg) []Diag {
 		}
 		let c = overlapCtx{p: p, f: f, u: k.U, ps: k.Ps, files: k.Files}
 		let cf = capFile{c: c, uses: usesMap(c)}
+		let w = capturesWalk{cf: cf, own: own}
 		for i in 0..syntax.NumNodes(p.Tree) {
 			let x = syntax.NodeAt(p.Tree, i)
 			match syntax.ViewOf(p.Tree, x) {
 			case syntax.FuncDecl as fd:
 				let body = match dense.Unpack(fd.Body) {
-				case option.Some{Value: b}:
+				case option.Some{b}:
 					b
 				case option.None:
 					continue
 				}
-				let params = resourceParams(p, syntax.FuncTypeOf(p.Tree, fd.Type).Params, res)
-				for n in params {
-					let fr = frameOf(c, n)
-					let mut lits = []dense.ID[syntax.Node]{}
-					for use in usesOf(cf, n) {
-						match escFrom(cf, use, fr) {
-						case option.Some{Value: lit}:
-							if indexIn(lits, lit) >= 0 {
-								continue
-							}
-							lits = lits.Append(lit)
-							let name = syntax.NodeText(p, use)
-							let at = syntax.NodePos(p, use)
-							out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, use) - at, Code: CodeType, Message: "\(name) is captured by an escaping closure with no keeper released before its borrow ends (resources R31, R33); keep it in a later local owner or pass a non-escaping callback"})
-						case option.None:
-						}
+				let ft = syntax.FuncTypeOf(p.Tree, fd.Type).Params
+				for n in resourceParams(p, ft, res) {
+					out = lendsEscaping(w, n, out)
+				}
+				for n in heldParams(c, ft, res, held) {
+					out = lendsEscaping(w, n, out)
+				}
+				out = out.Concat(keepersReturned(cf, body, resourceParams(p, ft, res)))
+			case syntax.VarDecl as vd:
+				let sp = syntax.VarSpecOf(p.Tree, vd.Spec)
+				if has(sp.Pattern) {
+					continue
+				}
+				for j in 0..syntax.Len(sp.Names) {
+					let n = syntax.Item(p.Tree, sp.Names, j)
+					if held(bind.PNodeOf(c.ps, f, n)) {
+						out = lendsEscaping(w, n, out)
 					}
 				}
-				out = out.Concat(keepersReturned(cf, body, params))
 			case syntax.BlockStmt as b:
 				out = out.Concat(closedWhileLent(cf, b, res))
 			case _:
 			}
 		}
+	}
+	out
+}
+
+// lendsEscaping adds to out an S108 at the first use of the resource
+// binding n in each escaping frame that captures it (capturesEscFrom),
+// but for a frame a call named Go runs (lendsMoving).
+func lendsEscaping(w capturesWalk, n dense.ID[syntax.Node], out0 []Diag) []Diag {
+	let p = w.cf.c.p
+	let mut out = out0
+	let fr = w.capturesFrameOf(n)
+	let mut lits = []dense.ID[syntax.Node]{}
+	for use in usesOf(w.cf, n) {
+		match w.capturesEscFrom(use, fr) {
+		case option.Some{lit}:
+			if indexIn(lits, lit) >= 0 || lendsMoving(w.cf.c, lit) {
+				continue
+			}
+			lits = lits.Append(lit)
+			let name = syntax.NodeText(p, use)
+			let at = syntax.NodePos(p, use)
+			out = out.Append(Diag{File: w.cf.c.f, Offset: at, Length: syntax.NodeEnd(p, use) - at, Code: CodeType, Message: "\(name) is captured by an escaping closure with no keeper released before its borrow ends (resources R31, R33); keep it in a later local owner or pass a non-escaping callback"})
+		case option.None:
+		}
+	}
+	out
+}
+
+// lendsMoving is whether the frame lit is an operand or the trailing
+// block of a call named Go (a moving body, R12 and R27).
+func lendsMoving(c overlapCtx, lit dense.ID[syntax.Node]) bool {
+	let (par, _) = upSkip(c, lit)
+	match par {
+	case option.Some{up}:
+		match syntax.ViewOf(c.p.Tree, up) {
+		case syntax.CallExpr as call:
+			match syntax.ViewOf(c.p.Tree, call.Fun) {
+			case syntax.SelectorExpr as se:
+				syntax.NodeText(c.p, se.Sel) == "Go"
+			case _:
+				syntax.KindOf(c.p.Tree, call.Fun) == syntax.KIdent && syntax.NodeText(c.p, call.Fun) == "Go"
+			}
+		case _:
+			false
+		}
+	case option.None:
+		false
+	}
+}
+
+// heldParams is the names of the parameters of l (not own, not mut)
+// whose type holds a resource by held and is not one of res's names
+// (resourceParams reads those).
+func heldParams(c overlapCtx, l dense.ID[syntax.Node], res Map[string, bool], held func(dense.ID[store.PNode]) bool) []dense.ID[syntax.Node] {
+	let p = c.p
+	let mut out = []dense.ID[syntax.Node]{}
+	match syntax.ViewOf(p.Tree, l) {
+	case syntax.FieldList as fl:
+		for i in 0..syntax.Len(fl.List) {
+			match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, i)) {
+			case syntax.Field as fd:
+				match dense.Unpack(fd.Type) {
+				case option.Some{t}:
+					if fd.Own >= 0 || fd.Mut >= 0 || syntax.KindOf(p.Tree, t) == syntax.KIdent && isSome(res.Get(syntax.NodeText(p, t))) {
+						continue
+					}
+					for j in 0..syntax.Len(fd.Names) {
+						let n = syntax.Item(p.Tree, fd.Names, j)
+						if held(bind.PNodeOf(c.ps, c.f, n)) {
+							out = out.Append(n)
+						}
+					}
+				case option.None:
+				}
+			case _:
+			}
+		}
+	case _:
 	}
 	out
 }
@@ -78,7 +166,57 @@ func lendsDiagsOf(src string) []Diag {
 	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
 	let mut s = bound
 	let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
-	Lends(s, k)
+	let t = expr.Check(&s, k)
+	Lends(s, k, t, Map[string, Map[string, bool]]{})
+}
+
+// lendsDiagsDep is the Lends lines of the package main (mainSrc), which
+// imports the package lib (libSrc), its resources read as deps.
+func lendsDiagsDep(libSrc string, mainSrc string) []Diag {
+	let libParsed = syntax.Parse(libSrc)
+	let libFiles = []bind.File{bind.File{Name: "lib.ergo", Parsed: libParsed}}
+	let libPs = bind.BuildParents(libFiles)
+	let (libBound, libU) = bind.Bind(bind.Collect("lib", libFiles), []store.Frozen{}, libPs, libFiles, 1)
+	let mut sLib = libBound
+	let kLib = expr.Load(&sLib, libFiles, libU, libPs, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let ifcLib = types.Interface(sLib, []syntax.Parsed{libParsed}, kLib.Kinds, kLib.Ext, kLib.Foreign, []types.Iface{})
+	let deps = Map[string, Map[string, bool]]{"lib": Resources(sLib, kLib, Map[string, Map[string, bool]]{})}
+	let mainFiles = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(mainSrc)}}
+	let mainPs = bind.BuildParents(mainFiles)
+	let (mainBound, mainU) = bind.Bind(bind.Collect("main", mainFiles), []store.Frozen{store.Freeze(sLib)}, mainPs, mainFiles, 1)
+	let mut sMain = mainBound
+	let k0 = expr.Load(&sMain, mainFiles, mainU, mainPs, types.ExtOf(sMain, []types.Iface{ifcLib}), []types.Foreign{}, []types.Iface{ifcLib}, false)
+	let kMain = expr.WithDeps(k0, []expr.Dep{expr.Dep{Path: "lib", S: sLib, K: kLib}})
+	let t = expr.Check(&sMain, kMain)
+	Lends(sMain, kMain, t, deps)
+}
+
+// EscapingFrameMayNotHoldAResource: over the drawn forms (the resource a
+// parameter or a local; its type declared here or in an import; the frame
+// a literal or a trailing block; passed to a parameter marked own or not),
+// Lends reports S108 at the use exactly when the frame escapes, that is
+// when the callee's parameter is marked own (R31, R33). Seed n picks the
+// form.
+law EscapingFrameMayNotHoldAResource(n int) {
+	let m = (n%16 + 16) % 16
+	let local = m%2 == 1
+	let dep = (m/2)%2 == 1
+	let block = (m/4)%2 == 1
+	let escapes = (m/8)%2 == 1
+	let lib = "type R { N int } implements Closer\n\nfunc Close(r R) {}\n\nfunc Use(r R) int { r.N }\n\nfunc Open() R { R{N: 1} }\n"
+	let q = if dep { "lib." } else { "" }
+	let mark = if escapes { "own " } else { "" }
+	let head = "func call(n int, f \(mark)func() int) int { n }\n\n"
+	let sig = if local { "func probe() int {\n\tlet p = \(q)Open()\n" } else { "func probe(p \(q)R) int {\n" }
+	let frame = if block { "call(1) { \(q)Use(p) }" } else { "call(1, func() int { \(q)Use(p) })" }
+	let body = sig + "\tlet v = " + frame + "\n\tv\n}\n"
+	let src = if dep { "import lib\n\n" + head + body } else { lib + "\n" + head + body }
+	let ds = if dep { lendsDiagsDep(lib, src) } else { lendsDiagsOf(src) }
+	let at = strings.Index(src, "Use(p)") + strings.Index("Use(p)", "p")
+	if !escapes {
+		return ds.Len() == 0
+	}
+	ds.Len() == 1 && ds[0].Code == CodeType && ds[0].Offset == at && ds[0].Length == 1 && strings.Contains(ds[0].Message, "p is captured by an escaping closure")
 }
 
 func lendsHas(ds []Diag, sub string) bool {
@@ -105,7 +243,7 @@ func resourceParams(p syntax.Parsed, l dense.ID[syntax.Node], res Map[string, bo
 			match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, i)) {
 			case syntax.Field as fd:
 				match dense.Unpack(fd.Type) {
-				case option.Some{Value: t}:
+				case option.Some{t}:
 					if fd.Own < 0 && fd.Mut < 0 && syntax.KindOf(p.Tree, t) == syntax.KIdent && isSome(res.Get(syntax.NodeText(p, t))) {
 						for j in 0..syntax.Len(fd.Names) {
 							out = out.Append(syntax.Item(p.Tree, fd.Names, j))
@@ -139,7 +277,7 @@ func mentions(c overlapCtx, x dense.ID[syntax.Node], n dense.ID[syntax.Node]) bo
 	let d = bind.PNodeOf(c.ps, c.f, n)
 	if syntax.KindOf(c.p.Tree, x) == syntax.KIdent && x != n {
 		match ovDeclOf(c, x) {
-		case option.Some{Value: dd}:
+		case option.Some{dd}:
 			return dd == d
 		case option.None:
 			return false
@@ -166,8 +304,8 @@ func keeperOf(c overlapCtx, st dense.ID[syntax.Node]) option.Option[(dense.ID[sy
 			return option.None
 		}
 		match dense.Unpack(sp.Value) {
-		case option.Some{Value: v}:
-			if isTaskGo(c.p, v) { option.Some{Value: (syntax.Item(c.p.Tree, sp.Names, 0), v)} } else { option.None }
+		case option.Some{v}:
+			if isTaskGo(c.p, v) { option.Some{(syntax.Item(c.p.Tree, sp.Names, 0), v)} } else { option.None }
 		case option.None:
 			option.None
 		}
@@ -189,7 +327,7 @@ func keepersReturned(cf capFile, body dense.ID[syntax.Node], params []dense.ID[s
 	let l = syntax.BlockStmtOf(c.p.Tree, body).List
 	for i in 0..syntax.Len(l) {
 		match keeperOf(c, syntax.Item(c.p.Tree, l, i)) {
-		case option.Some{Value: (t, v)}:
+		case option.Some{(t, v)}:
 			for n in params {
 				if !mentions(c, v, n) {
 					continue
@@ -211,7 +349,7 @@ func keepersReturned(cf capFile, body dense.ID[syntax.Node], params []dense.ID[s
 
 func returned(c overlapCtx, use dense.ID[syntax.Node], body dense.ID[syntax.Node]) bool {
 	match upNode(c, use) {
-	case option.Some{Value: up}:
+	case option.Some{up}:
 		match syntax.ViewOf(c.p.Tree, up) {
 		case syntax.ReturnStmt:
 			true
@@ -254,7 +392,7 @@ func closedWhileLent(cf capFile, b syntax.BlockStmt, res Map[string, bool]) []Di
 	let n = syntax.Len(b.List)
 	for i in 0..n {
 		let (t, v) = match keeperOf(c, syntax.Item(c.p.Tree, b.List, i)) {
-		case option.Some{Value: kv}:
+		case option.Some{kv}:
 			kv
 		case option.None:
 			continue
@@ -263,7 +401,7 @@ func closedWhileLent(cf capFile, b syntax.BlockStmt, res Map[string, bool]) []Di
 		for j in i+1..n {
 			let st = syntax.Item(c.p.Tree, b.List, j)
 			match dotCallOn(c.p, st) {
-			case option.Some{Value: (recv, method, _)}:
+			case option.Some{(recv, method, _)}:
 				let rname = syntax.NodeText(c.p, recv)
 				if rname == tname && (method == "Stop" || method == "Wait") {
 					break
@@ -287,7 +425,7 @@ func dotCallOn(p syntax.Parsed, st dense.ID[syntax.Node]) option.Option[(dense.I
 		case syntax.CallExpr as call:
 			match syntax.ViewOf(p.Tree, call.Fun) {
 			case syntax.SelectorExpr as se:
-				if syntax.KindOf(p.Tree, se.X) == syntax.KIdent { option.Some{Value: (se.X, syntax.NodeText(p, se.Sel), es.X)} } else { option.None }
+				if syntax.KindOf(p.Tree, se.X) == syntax.KIdent { option.Some{(se.X, syntax.NodeText(p, se.Sel), es.X)} } else { option.None }
 			case _:
 				option.None
 			}
@@ -301,7 +439,7 @@ func dotCallOn(p syntax.Parsed, st dense.ID[syntax.Node]) option.Option[(dense.I
 
 func mentionsName(c overlapCtx, v dense.ID[syntax.Node], recv dense.ID[syntax.Node]) bool {
 	match ovDeclOf(c, recv) {
-	case option.Some{Value: d}:
+	case option.Some{d}:
 		let (_, row) = bind.RowOf(c.ps, d)
 		mentions(c, v, syntax.NodeAt(c.p.Tree, row))
 	case option.None:
@@ -311,18 +449,18 @@ func mentionsName(c overlapCtx, v dense.ID[syntax.Node], recv dense.ID[syntax.No
 
 func resourceLocal(c overlapCtx, recv dense.ID[syntax.Node], res Map[string, bool]) bool {
 	match ovDeclOf(c, recv) {
-	case option.Some{Value: d}:
+	case option.Some{d}:
 		match parentNode(c, d) {
-		case option.Some{Value: up}:
+		case option.Some{up}:
 			let (q, ux) = nodeOf(c, up)
 			match syntax.ViewOf(q.Tree, ux) {
 			case syntax.VarSpec as sp:
 				match dense.Unpack(sp.Value) {
-				case option.Some{Value: v}:
+				case option.Some{v}:
 					match syntax.ViewOf(q.Tree, v) {
 					case syntax.CompositeLit as cl:
 						match dense.Unpack(cl.Type) {
-						case option.Some{Value: t}:
+						case option.Some{t}:
 							syntax.KindOf(q.Tree, t) == syntax.KIdent && isSome(res.Get(syntax.NodeText(q, t)))
 						case option.None:
 							false

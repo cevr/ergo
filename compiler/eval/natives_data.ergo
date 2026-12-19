@@ -1,6 +1,7 @@
 import bits
 import math
 import option
+import rand
 import slices
 import strconv
 import strings
@@ -34,6 +35,8 @@ type NativeObjArena {
 	JsonFrameKey       []string,
 	JsonFrameHas       []bool,
 	JsonFrameParent    []uint32,
+	// RandStreams holds the rand.Stream handles (natives_rand.ergo).
+	RandStreams []rand.PCG,
 }
 
 // NewNativeObjArena constructs an initialized flat arena for native operation objects.
@@ -59,6 +62,7 @@ func NewNativeObjArena() NativeObjArena {
 		JsonFrameKey:       []string{},
 		JsonFrameHas:       []bool{},
 		JsonFrameParent:    []uint32{},
+		RandStreams:        []rand.PCG{},
 	}
 }
 

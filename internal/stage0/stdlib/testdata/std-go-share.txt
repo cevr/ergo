@@ -481,7 +481,6 @@ sql	pool	type
 strconv	appendInt64	library	FK2 appender fact: a []byte argument to import go's appender is cloned in and its result cloned out (strconv.AppendInt(slices.Clone(out), …), probe NP4f-5); the body appends in place
 strconv	appendUint64	library	FK2 appender fact: a []byte argument to import go's appender is cloned in and its result cloned out (strconv.AppendInt(slices.Clone(out), …), probe NP4f-5); the body appends in place
 strconv	Atoi	computation	NP4f-7
-strconv	goParseFloat	library	STD-FLOAT-TEXT law oracle: Go's own float text, which the agreement laws hold the Ergo body to; called only from law bodies
 strconv	Malformed	type
 strconv	OutOfRange	type
 strconv	ParseInt	library	GOERR-BOX: GBX3 landed, so strconv.ParseInt with ErrRange binds, but a failure crosses as Go's error in a go.Error box per failure, as Unquote's did at 1.18 to 1.32x (NP4f-5; not counted here, inferred from that shape)
