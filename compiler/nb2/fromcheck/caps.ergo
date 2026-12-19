@@ -574,6 +574,34 @@ law LiteralArgumentInAnInstanceReadsItsOwnRow(n int, prefix string) {
 	true
 }
 
+// blockRowSrc passes, inside generic callers over a member function f
+// (its row variable R first or second), the same body as a trailing block
+// and as a literal argument to callees whose row variable is their first,
+// second or third type parameter (hold3: sync.With's shape, a parameter
+// before the block):
+// a trailing block's call records no instance, so its row is the one the
+// block's calls need, the caller's R among them.
+let blockRowSrc = "type Outer {\n\tName() string,\n}\n\ntype Second {\n\tNum() int,\n}\n\ntype O { n string } implements Outer\n\nfunc Name(o O) string { o.n }\n\ntype S2 { k int } implements Second\n\nfunc Num(s S2) int { s.k }\n\nfunc use1[R, T](f func() T needs R) T needs R { f() }\n\nfunc use2[T, R](f func() T needs R) T needs R { f() }\n\nfunc hold3[A, T, R](a A, block func() T needs R) T needs R { block() }\n\nfunc each1[R, T](block func() T needs R) T needs R { block() }\n\nfunc each2[T, R](block func() T needs R) T needs R { block() }\n\nfunc viaBlock1[R](f func() string needs R) string needs R | Second {\n\tlet a = hold3(1) {\n\t\tlet x = use2(f)\n\t\tx + \"/\\(Second.Num())\"\n\t}\n\tlet b = each1() { use1(f) + \",\" }\n\tlet c = each2() { use2(f) + \".\" }\n\ta + \"|\" + b + \"<|\" + c + \">\"\n}\n\nfunc viaBlock2[S, R](s S, f func() string needs R) string needs R | Second {\n\tlet a = hold3(s) {\n\t\tlet x = use2(f)\n\t\tx + \"/\\(Second.Num())\"\n\t}\n\tlet b = each1() { use1(f) + \",\" }\n\tlet c = each2() { use2(f) + \".\" }\n\ta + \"|\" + b + \"<|\" + c + \">\"\n}\n\nfunc viaLit[S, R](s S, f func() string needs R) string needs R | Second {\n\tlet a = hold3(s, func() string needs R | Second {\n\t\tlet x = use2(f)\n\t\tx + \"/\\(Second.Num())\"\n\t})\n\tlet b = each1(func() string needs R { use1(f) + \",\" })\n\tlet c = each2(func() string needs R { use2(f) + \".\" })\n\ta + \"|\" + b + \"<|\" + c + \">\"\n}\n\nfunc Main(n int, p string) string {\n\twith context { Outer: O{n: p}, Second: S2{k: n * 3} } {\n\t\tlet g = func() string needs Outer { Outer.Name() }\n\t\tviaBlock1(g) + \"#\" + viaBlock2(n, g) + \"#\" + viaLit(true, g)\n\t}\n}\n"
+
+// GenericCallOverMemberFunctionsBindsItsRowVariable: a trailing block
+// passed to a generic callee, whose calls need the caller's row variable
+// (a generic call over its member function), binds that row variable as
+// a literal argument does: both forms, the row variable first or second
+// and the callee's first, second or third, run to Go's text for any
+// argument.
+//
+// Kills mutant 'fromcheck-generic-call-row-variable-dropped' (blockNeeds
+// drops a callee's row variable again: the trailing block's row is bound
+// to none and its call refuses "row:P… is not in scope").
+law GenericCallOverMemberFunctionsBindsItsRowVariable(n int, prefix string) {
+	let k = n % 1000
+	let (out, err) = mixedRowRun(blockRowSrc, k, prefix)
+	assert err == ""
+	let part = prefix + "/\(k * 3)|" + prefix + ",<|" + prefix + ".>"
+	assert out == part+"#"+part+"#"+part
+	true
+}
+
 // capMembers is the members of the row, a nested row's (an alias of a
 // row) in place, each once.
 func capMembers(s store.Store, row dense.ID[store.TKey]) []dense.ID[store.TKey] {
