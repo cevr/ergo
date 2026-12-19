@@ -630,3 +630,7 @@ github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierDetach	c	ergo_exec_detach
 github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierIsDetached	c	ergo_exec_detached_take_stdin	h	bool
 github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierComplete	c	ergo_exec_detached_close	int,int,int64,int,int	
 github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierState	c	ergo_exec_detached_info	int,int,int64	bool,int,int
+github.com/cevr/ergo/runtime/v1.TaskAlarm	t	taskalarm
+github.com/cevr/ergo/runtime/v1.TaskAlarm.Cancel	c	ergo_task_alarm_cancel	h	bool
+github.com/cevr/ergo/runtime/v1.TaskAlarm.Close	task	closeAlarm
+github.com/cevr/ergo/runtime/v1.TaskStopAfter	task	stopAfterBody
