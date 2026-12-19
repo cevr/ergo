@@ -29697,7 +29697,7 @@ func sha256__sum256(b []uint8) [32]uint8 {
 		v_1 = ergo__Append[uint8](v_1, uint8(((bitLen >> ergo.Narrow[uint64, int]((int(56)-(int(8)*i_1)), "uint64", "std/sha256/native.ergo:34:32")) & uint64(255))))
 	}
 	var h []uint32 = []uint32{uint32(1779033703), uint32(3144134277), uint32(1013904242), uint32(2773480762), uint32(1359893119), uint32(2600822924), uint32(528734635), uint32(1541459225)}
-	var w [64]uint32 = [64]uint32{uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0)}
+	var w [64]uint32 = [64]uint32{}
 	var at int = int(0)
 	for {
 		t_1 := at
@@ -29767,7 +29767,7 @@ func sha256__sum256(b []uint8) [32]uint8 {
 		h[int(7)] = (h[int(7)] + hh)
 		at = (at + int(64))
 	}
-	var out [32]uint8 = [32]uint8{uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0)}
+	var out [32]uint8 = [32]uint8{}
 	t_15 := (ergo__Range[int]{Start: int(0), End: int(8)})
 	for i_5 := t_15.Start; i_5 < t_15.End; i_5++ {
 		var i_6 int = i_5

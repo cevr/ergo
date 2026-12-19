@@ -12,7 +12,7 @@ let opNames = Map[uint8, string]{
 	OGlobal:  "global", OSetGlobal: "setglobal",
 	OClosure: "closure", OCallClo: "callclo",
 	// touched for MIR (POLY, captured frame slots).
-	OLocalRef:    "localref", ORefLoad: "refload", ORefStore: "refstore",
+	OLocalRef:    "localref", ORefLoad: "refload", ORefStore: "refstore", ORefField: "reffield",
 	ODup:         "dup", ODrop: "drop", OShare: "share", OIsUnique: "isunique",
 	OIfaceMake:   "ifacemake", OIfaceIs: "ifaceis", OIfaceData: "ifacedata", OIfaceCall: "ifacecall",
 	OMapLit:      "maplit", OMapHas: "maphas", OMapGet: "mapget", OMapPut: "mapput", OMapDelete: "mapdelete", OMapNext: "mapnext", OMapKeyAt: "mapkeyat", OMapValAt: "mapvalat",

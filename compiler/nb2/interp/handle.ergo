@@ -26,6 +26,12 @@ func newCell(m mut Machine, ty int, v V) V {
 	IntV(m.cells.Len())
 }
 
+// refPoisoned is the defect every operation of a Ref poisoned by a defect
+// in its Update or Modify raises: the runtime's text
+// (compiler/nativert/ergo_ref.c's ref_poisoned_text, runtime/v1's
+// refPoisoned with the Go route's "panic: " head).
+let refPoisoned = "panic: sync.Ref is poisoned: a defect in an earlier Update or Modify may have left its value half written"
+
 // handleRefCell is the index of Ref cell h for operation op, or its defect;
 // it borrows the Machine, so an operation never copies the interpreter.
 func handleRefCell(m mut Machine, h V, op string) int fails Defect {
@@ -34,7 +40,7 @@ func handleRefCell(m mut Machine, h V, op string) int fails Defect {
 		return Defect{Msg: "nb2 interp: \(op) of no Ref cell \(c)"}
 	}
 	if m.poisoned[c] {
-		return Defect{Msg: "panic: sync: Ref poisoned by a defect in Update"}
+		return Defect{Msg: refPoisoned}
 	}
 	c
 }
@@ -81,7 +87,7 @@ func refExternRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) 
 	}
 	let c = h.cells[id]
 	if c.kind == rcKindRefPoisoned {
-		return Defect{Msg: "panic: sync: Ref poisoned by a defect in Update"}
+		return Defect{Msg: refPoisoned}
 	}
 	if name == "ergo_ref_get" {
 		return dupVal(h, c.elemTy, c.elems[0], "ref:get")
