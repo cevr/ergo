@@ -1,0 +1,485 @@
+// Corpus loading and the command line are the Ergo twin of
+// scripts/corpuscells/cells.go's Load, walkErgo, agreePaths,
+// embeddedSources and main.go's run: production is every .ergo file under
+// compiler, std, modules and examples (testdata folders skipped); oracle
+// is compiler/nb2/testdata/agree-programs.txt, each -extra directory
+// (testdata included) and the Ergo sources written as Go string literals
+// in internal/selfhostcheck/*_agree_test.go. Run parses -root and -extra,
+// prints one CELL line per row and the summary line, and returns the exit
+// code main reports.
+
+import compiler/syntax
+import filepath
+import fs
+import fstest
+import io
+import slices
+import strconv
+import strings
+
+// loadProdDirs are the directories whose .ergo files are production: the
+// compiler, the standard library, the modules and the example programs.
+// Any testdata directory below them is a fixture, not production.
+let loadProdDirs = []string{"compiler", "std", "modules", "examples"}
+
+// CorpusLoadError is a corpus load failure: Message is the error text.
+type CorpusLoadError { Message string }
+
+// Corpus is the parsed production and oracle programs, and the file names
+// each corpus was read from ("<embedded>" for a Go test's embedded
+// program).
+type Corpus {
+	Prod        []syntax.Parsed,
+	Oracle      []syntax.Parsed,
+	ProdFiles   []string,
+	OracleFiles []string,
+}
+
+// loadReadFile reads path as a file, naming the operation and path in a
+// read failure as the Go program does.
+func loadReadFile(path string) string fails CorpusLoadError needs fs.Files {
+	let text = fs.Files.ReadFile(path) catch {
+	case fs.NotFound:
+		return CorpusLoadError{Message: "open " + path + ": no such file or directory"}
+	case fs.Denied:
+		return CorpusLoadError{Message: "open " + path + ": permission denied"}
+	case fs.Failed as e:
+		return CorpusLoadError{Message: "open " + path + ": " + e.Reason}
+	}
+	text
+}
+
+// loadReadDir lists dir's children sorted.
+func loadReadDir(dir string) []string fails CorpusLoadError needs fs.Files {
+	let entries = fs.Files.ReadDir(dir) catch {
+	case fs.NotFound:
+		return CorpusLoadError{Message: "open " + dir + ": no such file or directory"}
+	case fs.Denied:
+		return CorpusLoadError{Message: "open " + dir + ": permission denied"}
+	case fs.Failed as e:
+		return CorpusLoadError{Message: "open " + dir + ": " + e.Reason}
+	}
+	return slices.Sort(entries)
+}
+
+// loadLstat describes path without following a symbolic link.
+func loadLstat(path string) fs.Info fails CorpusLoadError needs fs.Files {
+	let info = fs.Files.Lstat(path) catch {
+	case fs.NotFound:
+		return CorpusLoadError{Message: "lstat " + path + ": no such file or directory"}
+	case fs.Denied:
+		return CorpusLoadError{Message: "lstat " + path + ": permission denied"}
+	case fs.Failed as e:
+		return CorpusLoadError{Message: "lstat " + path + ": " + e.Reason}
+	}
+	info
+}
+
+// loadWalkErgo lists the .ergo files under dir in lexical order. With
+// skipTestdata, a directory named testdata is not entered: a fixture is
+// not production.
+func loadWalkErgo(dir string, skipTestdata bool) []string fails CorpusLoadError needs fs.Files {
+	let root = filepath.Clean(dir)
+	let info = try loadLstat(root)
+	if !info.Dir {
+		if strings.HasSuffix(root, ".ergo") {
+			return []string{root}
+		}
+		return []string{}
+	}
+	let entries = try loadReadDir(root)
+	let mut out = []string{}
+	try loadWalkEntries(root, root, entries, skipTestdata, &out)
+	return slices.Sort(out)
+}
+
+// loadWalkEntries walks the entries of dir, appending each .ergo file to
+// out. It skips .git and node_modules anywhere, and a testdata directory
+// below root when skipTestdata is set.
+func loadWalkEntries(root string, dir string, entries []string, skipTestdata bool, out mut []string) fails CorpusLoadError needs fs.Files {
+	for name in entries {
+		let child = filepath.Join([]string{dir, name})
+		let info = try loadLstat(child)
+		if info.Dir {
+			let skipName = name == ".git" || name == "node_modules"
+			let skipFixture = skipTestdata && name == "testdata"
+			if child != root && (skipName || skipFixture) {
+				continue
+			}
+			let sub = try loadReadDir(child)
+			try loadWalkEntries(root, child, sub, skipTestdata, out)
+		} else if strings.HasSuffix(child, ".ergo") {
+			*out = (*out).Append(child)
+		}
+	}
+}
+
+// loadParsePaths parses the sources at paths and returns the files, or the
+// first file's parse error.
+func loadParsePaths(paths []string) []syntax.Parsed fails CorpusLoadError needs fs.Files {
+	let mut srcs = []string{}
+	for path in paths {
+		srcs = srcs.Append(try loadReadFile(path))
+	}
+	let mut files = []syntax.Parsed{}
+	for i in 0..paths.Len() {
+		let p = syntax.Parse(srcs[i])
+		if p.Failed {
+			return CorpusLoadError{Message: paths[i] + ": " + strconv.Itoa(p.Line) + ":" + strconv.Itoa(p.Column) + ": " + p.Message}
+		}
+		files = files.Append(p)
+	}
+	files
+}
+
+// loadAgreePaths reads compiler/nb2/testdata/agree-programs.txt: one
+// NAME=PATH per line, the path from the repository root, comments and
+// blank lines skipped.
+func loadAgreePaths(root string) []string fails CorpusLoadError needs fs.Files {
+	let name = filepath.Join([]string{root, "compiler", "nb2", "testdata", "agree-programs.txt"})
+	let data = try loadReadFile(name)
+	let lines = strings.Split(data, "\n")
+	let mut out = []string{}
+	for i in 0..lines.Len() {
+		let line = strings.TrimSpace(lines[i])
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		let eq = strings.Index(line, "=")
+		if eq < 0 {
+			return CorpusLoadError{Message: name + ":" + strconv.Itoa(i+1) + ": want NAME=PATH, got " + strconv.Quote(line)}
+		}
+		let path = strings.Slice(line, eq+1, line.Len())
+		if path == "" {
+			return CorpusLoadError{Message: name + ":" + strconv.Itoa(i+1) + ": want NAME=PATH, got " + strconv.Quote(line)}
+		}
+		out = out.Append(filepath.Join([]string{root, path}))
+	}
+	if out.Len() == 0 {
+		return CorpusLoadError{Message: name + ": no programs"}
+	}
+	out
+}
+
+// loadGoStringLits lists the Go string literals of a Go source: raw
+// backquoted strings and interpreted double-quoted strings, outside
+// comments and rune literals. A literal keeps its quotes for
+// strconv.Unquote; the scanner reads source text, not a Go AST.
+func loadGoStringLits(src string) []string {
+	let mut out = []string{}
+	let n = src.Len()
+	let mut i = 0
+	for i < n {
+		let c = src[i]
+		if c == byte(47) && i+1 < n && src[i+1] == byte(47) {
+			i = i + 2
+			for i < n && src[i] != byte(10) {
+				i = i + 1
+			}
+			continue
+		}
+		if c == byte(47) && i+1 < n && src[i+1] == byte(42) {
+			i = i + 2
+			for i+1 < n && !(src[i] == byte(42) && src[i+1] == byte(47)) {
+				i = i + 1
+			}
+			i = if i+1 < n { i + 2 } else { n }
+			continue
+		}
+		if c == byte(96) {
+			let start = i
+			i = i + 1
+			for i < n && src[i] != byte(96) {
+				i = i + 1
+			}
+			if i < n {
+				i = i + 1
+				out = out.Append(strings.Slice(src, start, i))
+			}
+			continue
+		}
+		if c == byte(34) {
+			let start = i
+			i = i + 1
+			for i < n {
+				if src[i] == byte(92) && i+1 < n {
+					i = i + 2
+					continue
+				}
+				if src[i] == byte(34) {
+					i = i + 1
+					break
+				}
+				if src[i] == byte(10) {
+					break
+				}
+				i = i + 1
+			}
+			out = out.Append(strings.Slice(src, start, i))
+			continue
+		}
+		if c == byte(39) {
+			i = i + 1
+			for i < n {
+				if src[i] == byte(92) && i+1 < n {
+					i = i + 2
+					continue
+				}
+				if src[i] == byte(39) {
+					i = i + 1
+					break
+				}
+				if src[i] == byte(10) {
+					break
+				}
+				i = i + 1
+			}
+			continue
+		}
+		i = i + 1
+	}
+	out
+}
+
+// loadEmbeddedSources reads the Ergo programs written as string literals
+// in the oracle tests under internal/selfhostcheck. Only multi-line
+// strings are candidates; LoadCorpus parses each and counts the ones that
+// are a program. A missing or unreadable directory has no candidates, as
+// filepath.Glob has no matches.
+func loadEmbeddedSources(root string) []string fails CorpusLoadError needs fs.Files {
+	let dir = filepath.Join([]string{root, "internal", "selfhostcheck"})
+	let entries = fs.Files.ReadDir(dir) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return []string{}
+	}
+	let mut names = []string{}
+	for name in slices.Sort(entries) {
+		if strings.HasSuffix(name, "_agree_test.go") {
+			names = names.Append(name)
+		}
+	}
+	let mut out = []string{}
+	for name in names {
+		let path = filepath.Join([]string{dir, name})
+		let src = try loadReadFile(path)
+		for lit in loadGoStringLits(src) {
+			let value = strconv.Unquote(lit) catch {
+			case strconv.Malformed:
+				""
+			}
+			if strings.Contains(value, "\n") {
+				out = out.Append(value)
+			}
+		}
+	}
+	out
+}
+
+// LoadCorpus parses the production corpus from the repository at root and
+// the oracle corpus from the agree-programs list, every *_agree_test.go
+// string under internal/selfhostcheck, and each of extras (generated
+// programs such as srcgen's, the shape counter's missing half).
+func LoadCorpus(root string, extras []string) Corpus fails CorpusLoadError needs fs.Files {
+	let mut prod = []string{}
+	for dir in loadProdDirs {
+		let files = try loadWalkErgo(filepath.Join([]string{root, dir}), true)
+		prod = prod.Concat(files)
+	}
+	let prodFiles = prod
+	let prodParsed = try loadParsePaths(prodFiles)
+
+	let mut oracle = []string{}
+	let agreed = try loadAgreePaths(root)
+	oracle = oracle.Concat(agreed)
+	for dir in extras {
+		let target = if filepath.IsAbs(dir) { dir } else { filepath.Join([]string{root, dir}) }
+		let more = try loadWalkErgo(target, false)
+		oracle = oracle.Concat(more)
+	}
+	let oracleFiles0 = oracle
+	let oracleParsed0 = try loadParsePaths(oracleFiles0)
+
+	let embedded = try loadEmbeddedSources(root)
+	let mut oracleParsed = oracleParsed0
+	let mut oracleFiles = oracleFiles0
+	for src in embedded {
+		let p = syntax.Parse(src)
+		if p.Failed {
+			continue
+		}
+		if syntax.TopDecls(p).Len() == 0 {
+			continue
+		}
+		oracleParsed = oracleParsed.Append(p)
+		oracleFiles = oracleFiles.Append("<embedded>")
+	}
+	Corpus{Prod: prodParsed, Oracle: oracleParsed, ProdFiles: prodFiles, OracleFiles: oracleFiles}
+}
+
+// loadUsage is the flag summary the Go program prints for a bad flag or
+// help.
+func loadUsage() string {
+		"Usage of corpuscells:\n" +
+		"  -extra value\n" +
+		"\ta directory of generated programs to count as oracle (repeatable)\n" +
+		"  -root string\n" +
+		"\trepository root (default \".\")\n"
+}
+
+// Run parses corpuscells command-line arguments (-root DIR, repeatable
+// -extra DIR), loads the corpora, prints one CELL line per row and the
+// summary line, and returns 0 on success or 1 on a load failure, as the
+// Go main does. Help prints the usage and returns 0; a bad flag prints it
+// and returns 2.
+func Run(args []string) int needs fs.Files | io.Stdout | io.Stderr {
+	let mut root = "."
+	let mut extras = []string{}
+	let mut parseErr = ""
+	let mut stopped = false
+	let mut i = 0
+	for i < args.Len() && parseErr == "" && !stopped {
+		let arg = args[i]
+		i = i + 1
+		if arg == "--" {
+			stopped = true
+			continue
+		}
+		if !strings.HasPrefix(arg, "-") || arg == "-" {
+			stopped = true
+			continue
+		}
+		if arg == "-h" || arg == "-help" || arg == "--help" {
+			parseErr = "help"
+			continue
+		}
+		let mut body = arg
+		if strings.HasPrefix(body, "--") {
+			body = strings.Slice(body, 2, body.Len())
+		} else {
+			body = strings.Slice(body, 1, body.Len())
+		}
+		let mut name = body
+		let mut value = ""
+		let mut hasValue = false
+		let eq = strings.Index(body, "=")
+		if eq >= 0 {
+			name = strings.Slice(body, 0, eq)
+			value = strings.Slice(body, eq+1, body.Len())
+			hasValue = true
+		}
+		if name != "root" && name != "extra" {
+			parseErr = "flag provided but not defined: -" + name
+			continue
+		}
+		if !hasValue {
+			if i < args.Len() {
+				value = args[i]
+				i = i + 1
+				hasValue = true
+			} else {
+				parseErr = "flag needs an argument: -" + name
+			}
+		}
+		if parseErr != "" {
+			continue
+		}
+		if name == "root" {
+			root = value
+		} else {
+			extras = extras.Append(value)
+		}
+	}
+	if parseErr == "help" {
+		io.Stderr.Eprint(loadUsage())
+		return 0
+	}
+	if parseErr != "" {
+		io.Stderr.Eprintln(parseErr)
+		io.Stderr.Eprint(loadUsage())
+		return 2
+	}
+	let corpus = LoadCorpus(root, extras) catch {
+	case CorpusLoadError as e:
+		io.Stderr.Eprintln("corpuscells: " + e.Message)
+		return 1
+	}
+	let rows = BuildRows(corpus.Prod, corpus.Oracle)
+	let mut uncovered = 0
+	for r in rows {
+		if r.Uncovered() {
+			uncovered = uncovered + 1
+		}
+		io.Stdout.Println("CELL " + r.Key() + " prod=" + strconv.Itoa(r.Prod) + " oracle=" + strconv.Itoa(r.Oracle) + " status=" + r.Status())
+	}
+	io.Stdout.Println("summary cells=" + strconv.Itoa(rows.Len()) + " covered=" + strconv.Itoa(rows.Len()-uncovered) + " uncovered=" + strconv.Itoa(uncovered) + " prod_programs=" + strconv.Itoa(corpus.Prod.Len()) + " oracle_programs=" + strconv.Itoa(corpus.Oracle.Len()))
+	0
+}
+
+// loadPut writes one fixture file into mem, making its folder first.
+func loadPut(mem fstest.Memory, path string, text string) bool {
+	mem.MkdirAll(filepath.Dir(path)) catch {
+	case fs.Denied, fs.Failed:
+		return false
+	}
+	mem.WriteFile(path, text) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	true
+}
+
+// CorpusCellsLoadAndSummaryLaw: Run over an in-memory checkout loads the
+// four production trees (skipping a testdata fixture, so its Deref cell
+// stays out), the agree-programs list, an -extra directory (whose Field
+// cell joins the oracle), and an embedded Go test program, and prints the
+// CELL table and summary counts that name them.
+law CorpusCellsLoadAndSummaryLaw(seed uint64) {
+	let tag = strconv.Itoa(int(seed % uint64(1000000)))
+	let mem = fstest.NewMemory()
+	let agreePath = "/ws/compiler/nb2/testdata/agree-programs.txt"
+	let goTest = "package selfhostcheck\n\nvar src = `\nfunc emb() {\n\tlet mut q = 0\n\tq = " + tag + "\n}\n`\n"
+	let puts = []bool{
+		loadPut(mem, "/ws/compiler/prod/comp.ergo", "func c1() {\n\tlet mut x = 0\n\tx = 1\n}\n"),
+		loadPut(mem, "/ws/std/prod/std.ergo", "func s1() {\n\tlet mut y = 0\n\ty = 2\n}\n"),
+		loadPut(mem, "/ws/modules/m/prod/mod.ergo", "func m1() {\n\tlet mut z = 0\n\tz = 3\n}\n"),
+		loadPut(mem, "/ws/examples/ex/prod/ex.ergo", "func e1() {\n\tlet mut w = 0\n\tw = 4\n}\n"),
+		loadPut(mem, "/ws/compiler/prod/testdata/fixture.ergo", "func tt(p mut int) {\n\t*p = 5\n}\n"),
+		loadPut(mem, agreePath, "# fixture\n\nagree=oracle/agree.ergo\n"),
+		loadPut(mem, "/ws/oracle/agree.ergo", "func o1() {\n\tlet mut a = 0\n\ta = 6\n}\n"),
+		loadPut(mem, "/ws/gen/extra.ergo", "func g1(r Rec) {\n\tr.a = 1\n}\n"),
+		loadPut(mem, "/ws/internal/selfhostcheck/emb_agree_test.go", goTest),
+	}
+	for ok in puts {
+		if !ok {
+			return false
+		}
+	}
+	let rec = io.NewRecorder()
+	let code = with context {
+		fs.Files:  mem,
+		io.Stdout: rec,
+		io.Stderr: rec,
+	} {
+		Run([]string{"-root", "/ws", "-extra", "/ws/gen"})
+	}
+	if code != 0 {
+		return false
+	}
+	let out = rec.Text()
+	if strings.Contains(out, "AssignTarget/Func/Deref") {
+		return false
+	}
+	if !strings.Contains(out, "CELL AssignTarget/Func/Field prod=0 oracle=1 status=COVERED\n") {
+		return false
+	}
+	if !strings.Contains(out, "summary cells=2 covered=2 uncovered=0 prod_programs=4 oracle_programs=3\n") {
+		return false
+	}
+	let corpus = with context { fs.Files: mem } {
+		LoadCorpus("/ws", []string{"/ws/gen"}) catch {
+		case CorpusLoadError:
+			return false
+		}
+	}
+	corpus.Prod.Len() == 4 && corpus.Oracle.Len() == 3 && corpus.ProdFiles.Len() == 4 && corpus.OracleFiles.Len() == 3
+}
