@@ -1,38 +1,101 @@
-// The host on a terminal: Run reads a key, feeds it, and writes the
-// frames it drew, one write a frame, until the input ends.
+// The host on a terminal: RunLive opens the screen session, polls keys
+// with the host's next deadline, feeds them, and writes the frames it
+// drew, one write a frame, until the input ends; Close restores the
+// terminal on every exit.
 
 import bits
 import actor
+import github.com/cevr/ergo/modules/cells/faketerm
 import github.com/cevr/ergo/modules/cells/grid
+import github.com/cevr/ergo/modules/cells/session
 import io
+import option
 import rand
+import scope
 import strings
+import sync
 import term
 import time
 import ui
 
-// Run writes the host's first frame, then reads each key, feeds it, takes
-// the results the view's fetches posted, and writes each frame drawn
-// since: one Print a frame, so the terminal reads a pass whole. It ends at
-// the end of the input or on Ctrl-C, and fails when the actor stopped.
-func Run[E comparable, S, D, F](h mut Host[S, E, D, F]) fails actor.Stopped | ui.BadPatch needs term.Terminal | io.Stdout {
+// LiveScreen is the screen a terminal program asks of RunLive: the
+// alternate screen, the hidden cursor, mouse presses and drags, bracketed
+// paste and Kitty keyboard disambiguation.
+let LiveScreen = session.ScreenOptions{AltScreen: true, HideCursor: true, Mouse: session.MouseDrag, Focus: false, Paste: true, KittyKeys: true}
+
+// liveFrame is the frame period while the view animates.
+let liveFrame = 16ms
+
+// RunLive is the one entry of a terminal program: it opens the screen
+// session opts asks for (raw termios and its modes), runs the live loop
+// (loop) to the end of the input, Ctrl-C, a stopped actor or a bad
+// patch, and closes the session on every exit, a defect included, so
+// the terminal is restored.
+func RunLive[E comparable, S, D, F](h mut Host[S, E, D, F], opts session.ScreenOptions) fails term.NotTerminal | actor.Stopped | ui.BadPatch needs term.Terminal | term.Poller | io.Stdout {
+	// s closes when RunLive returns, on every exit, a defect included
+	// (resources R5): its Close pops the modes and restores raw termios.
+	let s = try session.Open(opts)
+	try loop(h)
+}
+
+// loop writes the host's first frame, then polls a key with the host's
+// next deadline (liveDeadline), steps it (liveStep), and writes each
+// frame drawn since: one Print a frame, so the terminal reads a pass
+// whole. A fetch's result wakes the poll. It ends at the end of the
+// input or on Ctrl-C.
+func loop[E comparable, S, D, F](h mut Host[S, E, D, F]) fails actor.Stopped | ui.BadPatch needs term.Poller | io.Stdout {
+	let pollCtx = scope.InForce[term.Poller]()
+	let waker = h.waker
+	waker.Set(func() {
+		with pollCtx {
+			term.Poller.Wake()
+		}
+	})
+	scope.OnExit() {
+		waker.Set(func() {})
+	}
 	flush(h)
 	for {
-		let k = term.Terminal.ReadKey() catch {
+		let next = term.Poller.PollKey(liveDeadline(h)) catch {
 		case io.ReadFailed:
 			return
 		}
-		Feed(h, k) catch {
-		case ui.Closed:
+		if !(try liveStep(h, next)) {
 			return
+		}
+		flush(h)
+	}
+}
+
+// liveDeadline is how long the poll waits: a frame while the view
+// animates, else no deadline (0s: wait for a key, a resize or a wake).
+func liveDeadline[S, E, D, F](h mut Host[S, E, D, F]) duration {
+	if ui.SessionAnimates(&h.session) { liveFrame } else { 0s }
+}
+
+// liveStep is one step of the live loop: a key is fed, an expired
+// deadline is a frame's Tick while the view animates, and then the
+// results the view's fetches posted are taken. It is false when the
+// input ended (Ctrl-C or the end of the input).
+func liveStep[E comparable, S, D, F](h mut Host[S, E, D, F], next option.Option[term.Key]) bool fails actor.Stopped | ui.BadPatch {
+	match next {
+	case option.Some[term.Key] as k:
+		Feed(h, k.Value) catch {
+		case ui.Closed:
+			return false
 		case actor.Stopped as e:
 			return e
 		case ui.BadPatch as e:
 			return e
 		}
-		try Pump(h)
-		flush(h)
+	case option.None:
+		if ui.SessionAnimates(&h.session) {
+			h.at = h.at + liveFrame
+			try step(h, ui.Tick{At: h.at})
+		}
 	}
+	try Pump(h)
+	true
 }
 
 // PatchIsOneFrame: on a term.Script, a run of drawn keys over a
@@ -61,8 +124,8 @@ func oneFramePerPatch(seed int) bool needs time.Scheduler {
 	case ui.BadPatch:
 		return false
 	}
-	with context { term.Terminal: script, io.Stdout: script } {
-		Run(&h) catch {
+	with context { term.Poller: script, io.Stdout: script } {
+		loop(&h) catch {
 		case ui.BadPatch | actor.Stopped:
 			return false
 		}
@@ -77,6 +140,217 @@ func oneFramePerPatch(seed int) bool needs time.Scheduler {
 		writes = writes + 1
 	}
 	writes <= Patches(&h)+Redraws(&h) && screen == Grid(&h)
+}
+
+// RunLiveAgreesWithSteppedHost: over a drawn script of keys, resizes and
+// expired deadlines, polled from a term.Script into a faketerm screen,
+// RunLive asks each poll for the deadline the stepped host has there,
+// and leaves the screen it showed, the host's grid and its state as
+// folding liveStep over the same events does; and on the end of the
+// input, on actor.Stopped and on ui.BadPatch the faketerm reads the
+// terminal as restored: the main screen, the cursor shown, no mode set
+// and no raw termios.
+law RunLiveAgreesWithSteppedHost(seed int) {
+	let m = time.NewManual(0)
+	with context { time.Scheduler: m } {
+		liveAgrees(seed) && liveStopRestores(seed) && liveBadPatchRestores(seed)
+	}
+}
+
+// livePlan is one event of the law's script: a key, an expired deadline,
+// or the actor stopped before the key.
+type livePlan = LiveKey{Key term.Key} | LiveExpire{} | LiveHalt{Key term.Key}
+
+// livePoll is the law's Poller: it plays plan, keys through a
+// term.Script, records each timeout asked and the screen at the last
+// poll, and resizes the faketerm with each Resized it plays.
+type livePoll {
+	ft    faketerm.FakeTerminal,
+	keys  term.Script,
+	plan  []livePlan,
+	at    sync.Ref[int],
+	asked sync.Ref[[]duration],
+	last  sync.Ref[[]string],
+	halt  func(),
+} implements term.Poller
+
+// PollKey plays the next event of the plan; past its end, the input ends.
+func PollKey(p livePoll, timeout duration) option.Option[term.Key] fails io.ReadFailed {
+	p.asked.Update(func(xs []duration) []duration { xs.Append(timeout) })
+	let i = sync.Modify(p.at, func(i int) (int, int) { (i, i + 1) })
+	if i >= p.plan.Len() {
+		p.last.Set(p.ft.Snapshot().Lines)
+		return io.ReadFailed{Reason: "end of the script"}
+	}
+	match p.plan[i] {
+	case LiveExpire:
+		option.None
+	case LiveHalt:
+		p.halt()
+		option.Some[term.Key]{Value: try p.keys.ReadKey()}
+	case LiveKey as k:
+		let key = try p.keys.ReadKey()
+		match k.Key {
+		case term.Resized as r:
+			p.ft.Resize(r.Window)
+			let _ = p.ft.TakeWinch()
+		case _:
+		}
+		option.Some[term.Key]{Value: key}
+	}
+}
+
+// Wake does nothing: the law's poll never waits.
+func Wake(_ livePoll) {}
+
+// liveView is SampleView that animates while its rows are odd; a frame's
+// Tick adds a row, so an expired deadline ends the animation.
+func liveView(f mut ui.Frame[int], s Sample) {
+	SampleView(f, s)
+	if s.Rows%2 == 1 {
+		ui.Animate(f, func(at duration) int { 1 })
+	}
+}
+
+// liveKeysOf is the keys of plan, in order, for its term.Script.
+func liveKeysOf(plan []livePlan) []term.Key {
+	let mut keys = []term.Key{}
+	for e in plan {
+		match e {
+		case LiveKey as k:
+			keys = keys.Append(k.Key)
+		case LiveHalt as k:
+			keys = keys.Append(k.Key)
+		case LiveExpire:
+		}
+	}
+	keys
+}
+
+// liveRestored reports whether ft shows the main screen, the cursor, no
+// mode and no raw termios.
+func liveRestored(ft faketerm.FakeTerminal) bool {
+	let s = ft.Snapshot()
+	!s.AltScreen && s.CursorVisible && s.Mouse == session.MouseOff && !s.Focus && !s.Paste && s.KittyDepth == 0 && s.RawDepth == 0
+}
+
+// liveLines is g's text as a terminal shows it, a line a row.
+func liveLines(g grid.Grid) []string {
+	let parts = strings.Split(grid.Text(g), "\n")
+	if parts.Len() > 0 && parts[parts.Len()-1] == "" {
+		return parts[0 : parts.Len()-1]
+	}
+	parts
+}
+
+func livePollOf(ft faketerm.FakeTerminal, plan []livePlan, halt own func()) livePoll {
+	livePoll{
+		ft:    ft,
+		keys:  term.NewScript(liveKeysOf(plan), term.Window{Cols: 80, Rows: 24}),
+		plan:  plan,
+		at:    sync.NewRef[int](0),
+		asked: sync.NewRef[[]duration]([]duration{}),
+		last:  sync.NewRef[[]string]([]string{}),
+		halt:  halt,
+	}
+}
+
+func liveAgrees(seed int) bool needs time.Scheduler {
+	let mut r = rand.SplitMix(bits.Unsigned64(int64(seed)))
+	let choices = []livePlan{LiveKey{Key: term.Tab}, LiveKey{Key: term.Return}, LiveKey{Key: term.Char{Text: " "}}, LiveKey{Key: term.Backspace}, LiveKey{Key: term.Up}, LiveExpire, LiveExpire}
+	// Tab, Return press "more": the view animates
+	let mut plan = []livePlan{LiveKey{Key: term.Tab}, LiveKey{Key: term.Return}}
+	for _ in 0..r.IntN(14) {
+		if r.IntN(8) == 0 {
+			plan = plan.Append(LiveKey{Key: term.Resized{Window: term.Window{Cols: 60 + r.IntN(40), Rows: 16 + r.IntN(12)}}})
+		} else {
+			plan = plan.Append(choices[r.IntN(choices.Len())])
+		}
+	}
+	let ft = faketerm.New(80, 24)
+	let p = livePollOf(ft, plan, func() {})
+	let a = actor.StartMachine(SampleMachine(seed), 4, func(o int) {})
+	let mut h = New(a, 80, 24, 4, liveView) catch {
+	case ui.BadPatch:
+		return false
+	}
+	with context { term.Terminal: ft, term.Poller: p, io.Stdout: ft } {
+		RunLive(&h, LiveScreen) catch {
+		case term.NotTerminal | ui.BadPatch | actor.Stopped:
+			return false
+		}
+	}
+	// the model: liveStep folded over the same events
+	let b = actor.StartMachine(SampleMachine(seed), 4, func(o int) {})
+	let mut model = New(b, 80, 24, 4, liveView) catch {
+	case ui.BadPatch:
+		return false
+	}
+	let mut asked = []duration{}
+	for e in plan {
+		asked = asked.Append(liveDeadline(&model))
+		let next option.Option[term.Key] = match e {
+		case LiveKey as k:
+			option.Some[term.Key]{Value: k.Key}
+		case LiveHalt as k:
+			option.Some[term.Key]{Value: k.Key}
+		case LiveExpire:
+			option.None
+		}
+		let more = liveStep(&model, next) catch {
+		case ui.BadPatch | actor.Stopped:
+			return false
+		}
+		if !more {
+			break
+		}
+	}
+	asked = asked.Append(liveDeadline(&model))
+	p.asked.Get() == asked && p.last.Get() == liveLines(Grid(&model)) && Grid(&h) == Grid(&model) && StateOf(&h) == StateOf(&model) && liveRestored(ft)
+}
+
+// liveStopRestores: the actor stopped before Return presses "more", so
+// RunLive fails actor.Stopped, and the terminal is restored.
+func liveStopRestores(seed int) bool needs time.Scheduler {
+	let a = actor.StartMachine(SampleMachine(seed), 4, func(o int) {})
+	let ft = faketerm.New(80, 24)
+	let p = livePollOf(ft, []livePlan{LiveKey{Key: term.Tab}, LiveHalt{Key: term.Return}}, func() { a.Stop() })
+	let mut h = New(a, 80, 24, 4, liveView) catch {
+	case ui.BadPatch:
+		return false
+	}
+	with context { term.Terminal: ft, term.Poller: p, io.Stdout: ft } {
+		RunLive(&h, LiveScreen) catch {
+		case actor.Stopped:
+			return liveRestored(ft)
+		case term.NotTerminal | ui.BadPatch:
+			return false
+		}
+	}
+	false
+}
+
+// liveBadPatchRestores: a host whose mirror lost the tree fails
+// ui.BadPatch on the patch of Return on "more", and RunLive leaves the
+// terminal restored.
+func liveBadPatchRestores(seed int) bool needs time.Scheduler {
+	let a = actor.StartMachine(SampleMachine(seed), 4, func(o int) {})
+	let ft = faketerm.New(80, 24)
+	let p = livePollOf(ft, []livePlan{LiveKey{Key: term.Tab}, LiveKey{Key: term.Return}}, func() {})
+	let mut h = New(a, 80, 24, 4, liveView) catch {
+	case ui.BadPatch:
+		return false
+	}
+	h.mirror = ui.NewMirror[int](h.root)
+	with context { term.Terminal: ft, term.Poller: p, io.Stdout: ft } {
+		RunLive(&h, LiveScreen) catch {
+		case ui.BadPatch:
+			return liveRestored(ft)
+		case term.NotTerminal | actor.Stopped:
+			return false
+		}
+	}
+	false
 }
 
 // flush writes the frames drawn since the last flush, then the live
