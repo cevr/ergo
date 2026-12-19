@@ -24,6 +24,7 @@ import os
 import queue
 import rand
 import strings
+import sync
 import term
 import testing
 import time
@@ -113,6 +114,10 @@ type Host[S, E, D, F] {
 	removedDamage     []Rect,
 	nremovedDamage    int,
 	frameDamage       grid.Damage,
+	// waker wakes the live loop's poll when a fetch posts (RunLive sets
+	// it); at is the frame time the live loop's Ticks carry.
+	waker sync.Ref[func()],
+	at    duration,
 }
 
 type hostDrawnEntry {
@@ -166,10 +171,12 @@ func New[E comparable, S, D, F, R](a actor.Actor[S, E, D, F], cols int, rows int
 // colours depth quantizes them to.
 func NewAtDepth[E comparable, S, D, F, R](a actor.Actor[S, E, D, F], cols int, rows int, room int, depth term.Depth, view own func(f mut ui.Frame[E], s S) needs R) Host[S, E, D, F] fails ui.BadPatch needs R {
 	let posted = queue.New[ui.Event[E]](room)
+	let waker = sync.NewRef[func()](func() {})
 	let (s, first) = ui.Start(a, view, func(ev ui.Event[E]) {
 		posted.Push(ev) catch {
 		case queue.Closed:
 		}
+		waker.Get()()
 	})
 	let mut session = s
 	let root = ui.SessionRoot(&session)
@@ -259,6 +266,8 @@ func NewAtDepth[E comparable, S, D, F, R](a actor.Actor[S, E, D, F], cols int, r
 		removedDamage:     []Rect{},
 		nremovedDamage:    0,
 		frameDamage:       grid.NoDamage(),
+		waker:             waker,
+		at:                0s,
 	}
 	h.nodes[root] = ui.BoxNode{Style: ui.Plain()}
 	h.kids[root] = []ui.Id[E]{}

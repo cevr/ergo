@@ -1,0 +1,16 @@
+{
+  "about": "modules/cells/host: the mutants of package host. Each row names the law of the package that kills it.",
+  "mutants": [
+    {
+      "name": "cells-host-runlive-deadline-ignored",
+      "origin": "wf10 CELLS-HOST-RUNLIVE-OVER-SESSION-AND-POLLER",
+      "file": "modules/cells/host/run.ergo",
+      "from": "\t\tlet next = term.Poller.PollKey(liveDeadline(h)) catch {\n",
+      "to": "\t\tlet next = term.Poller.PollKey(0s) catch {\n",
+      "rule": "RunLive polls with the host's next deadline: a frame while the view animates, so an animation's Tick does not wait for a key.",
+      "killers": [
+        "modules/cells/host:law:RunLiveAgreesWithSteppedHost"
+      ]
+    }
+  ]
+}
