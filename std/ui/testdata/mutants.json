@@ -4899,7 +4899,7 @@
       "to": "",
       "rule": "A pass's specs are only the nodes it wrote: the reused storage past them is not read.",
       "killers": [
-        "std/ui:law:IncrementalEqualsFresh"
+        "std/ui:law:BoundaryCutKeepsGroupCounts"
       ]
     },
     {
