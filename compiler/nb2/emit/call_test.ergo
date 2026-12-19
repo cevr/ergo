@@ -758,7 +758,7 @@ test RefFieldNativeRunsLikeTheInterpreter {
 				let p = rfnProgram(shape, start, k, j)
 				let want = "\(rfnCode(rfnModel(shape, start, k, j)))\n"
 				for fi, form in []mir.Program{p, mir.ProgramToSSA(p)} {
-							let (st, out, err) = try runNativeRC("reffield-\(seed)-\(shape)-\(fi)", form, nativert.PrebuiltLinuxAmd64(), true)
+					let (st, out, err) = try runNativeRC("reffield-\(seed)-\(shape)-\(fi)", form, nativert.PrebuiltLinuxAmd64(), true)
 					if !(st == 0 && out == want && err == "") {
 						assert "\(seed) \(shape) \(fi) st=\(st) want=\(want) out=\(out) err=\(err)" == "ok"
 					}
