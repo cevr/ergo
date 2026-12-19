@@ -232,16 +232,18 @@ func typeParamCount(d load.Typed, f expr.Fn) int {
 
 // instanceKey is the key of function fn of the package at path
 // instantiated at targs: by its type arguments' layouts (mir.LayoutKey),
-// so two newtypes of one layout share one instance, except for
-// fails/needs row parameters, whose type identity governs
-// failure tags and capability names. sig keys the instance's instantiated
+// so two newtypes of one layout share one instance, except for the
+// parameters exact marks (sigExact): fails/needs row parameters, whose
+// type identity governs failure tags and capability names, and
+// parameters whose constraint has methods, whose type identity chooses
+// the method a body calls on them. sig keys the instance's instantiated
 // signature up to layout too, so a shared body's parameters and result
 // share a layout with every caller's own types (a handle result names its
 // element's key, not its layout).
-func instanceKey(tab mir.Table, path string, fn int, targs []int, rows []bool, sig string) string {
+func instanceKey(tab mir.Table, path string, fn int, targs []int, exact []bool, sig string) string {
 	let mut ks = []string{}
 	for i, t in targs {
-		if i < rows.Len() && rows[i] {
+		if i < exact.Len() && exact[i] {
 			ks = ks.Append(tab.Types[t].Key)
 			continue
 		}
@@ -355,6 +357,48 @@ law RowArgInstancesKeepTypeIdentity() {
 			}
 		}
 		runs == 2
+	}
+}
+
+// LayoutEqualTypeArgumentsKeepTheirOwnConstraintMethods: two records of
+// one layout, each with its own Tag, called through tagOf[E Tagger] give
+// each its own Tag whichever is called (and lowered) first, from two
+// instances of tagOf (emit.archOf over Amd64Asm and Arm64Asm stamped one
+// assembler's arch on the other's object); sizeOf[T], whose constraint
+// has no method, keeps one instance for both.
+law LayoutEqualTypeArgumentsKeepTheirOwnConstraintMethods() {
+	ownMethodsRun("let a = tagOf(A{n: argc})\n\tlet b = tagOf(B{n: argc})") && ownMethodsRun("let b = tagOf(B{n: argc})\n\tlet a = tagOf(A{n: argc})")
+}
+
+// ownMethodsRun is whether the program whose Main begins with calls (a
+// and b, tagOf at A and at B in some order) gives A's Tag and B's, from
+// two instances of tagOf and one of sizeOf.
+func ownMethodsRun(calls string) bool {
+	let src = "type Tagger {\n\tTag() int,\n}\n\ntype A {\n\tn int,\n} implements Tagger\n\ntype B {\n\tn int,\n} implements Tagger\n\nfunc Tag(_ A) int { 1 }\n\nfunc Tag(_ B) int { 2 }\n\nfunc tagOf[E Tagger](e E) int { e.Tag() }\n\nfunc sizeOf[T](_ T) int { 7 }\n\nfunc Main(argc int) int {\n\t" + calls + "\n\ta*10 + b + sizeOf(A{n: argc}) + sizeOf(B{n: argc})\n}\n"
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		if !r.Checked {
+			return false
+		}
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch { case Refused: return false }
+		let mut tags = 0
+		let mut sizes = 0
+		for f in prog.Funcs {
+			if f.Name == "m.tagOf" {
+				tags = tags + 1
+			}
+			if f.Name == "m.sizeOf" {
+				sizes = sizes + 1
+			}
+		}
+		let mut m = interp.New(prog, 1000000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(1)})
+		res.Kind == interp.RValue && res.V.N == 26 && tags == 2 && sizes == 1
 	}
 }
 
