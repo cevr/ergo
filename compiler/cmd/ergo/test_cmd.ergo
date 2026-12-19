@@ -343,7 +343,7 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 		return 2
 	}
 
-	let obStore = testexec.DiscoverFromDisk(pkgStore) catch {
+	let obStore = testexec.DiscoverFromDiskStd(pkgStore, stdDir) catch {
 	case testexec.ParseFailure as pf:
 		emitTestError(opts.Json, 1, pf.File+":"+strconv.Itoa(pf.Line)+":"+strconv.Itoa(pf.Column)+": "+pf.Code+": "+pf.Message)
 		return 1
@@ -596,6 +596,11 @@ func RunTestExec(args []string, workDir string, environ []string, exe string) in
 			let ran = backend.Direct.Test(nativeProg, nativeRoot, nativeExterns(stdDir), secondTierFilter(names), laws.NativeRunner) catch {
 			case backend.Refused as r:
 				outcomes = outcomes.Append(secondTierRefusedOutcome(label, tKey, u, r.Why))
+				continue
+			}
+			let unreported = secondTierUnreported(names, ran.Output)
+			if unreported.Len() > 0 {
+				outcomes = outcomes.Append(secondTierRefusedOutcome(label, tKey, u, "it reports no verdict for "+strings.Join(unreported, ", ")))
 				continue
 			}
 			let body = secondTierMerge(u.Decided, ran.Output)
@@ -1211,6 +1216,32 @@ func secondTierMerge(decided string, runnerOut string) string {
 		out = out + lines[i] + "\n"
 	}
 	out
+}
+
+// secondTierUnreported is each of names the nb2 runner's output out has no
+// verdict line for: an obligation it was given and did not run is refused by
+// name, never dropped from the count (a provider of std's cmp.Order whose
+// law the runner does not reach is not a pass).
+func secondTierUnreported(names []string, out string) []string {
+	let lines = strings.Split(out, "\n")
+	let mut missing = []string{}
+	for n in names {
+		let mut found = false
+		for line in lines {
+			for prefix in []string{"ok ", "FAIL ", "DISAGREE ", "REFUSED ", "skip "} {
+				if strings.HasPrefix(line, prefix+n) {
+					let rest = line[prefix.Len()+n.Len() : line.Len()]
+					if rest == "" || strings.HasPrefix(rest, " ") || strings.HasPrefix(rest, ":") {
+						found = true
+					}
+				}
+			}
+		}
+		if !found {
+			missing = missing.Append(n)
+		}
+	}
+	missing
 }
 
 // secondTierCounts counts the passed, failed (including refused or
