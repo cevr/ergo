@@ -2199,7 +2199,7 @@ func hostBlankRect[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, rect gri
 			}
 		}
 	}
-	if any {
+	if any && false {
 		hostPushDamage(h, grid.Rect{C: c0, R: r0, W: c1 - c0, H: r1 - r0})
 	}
 }
