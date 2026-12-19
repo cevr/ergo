@@ -932,7 +932,7 @@ type lawDigestStd {
 		if !strings.HasPrefix(Read("ergo.mod"), "module github.com/cevr/ergo/std\n") {
 			return true
 		}
-		let report = lawDigestReport(Read("ergo.laws"), func(path string) []LawSource { Sources(path) })
+		let report = zzReport(func(path string) []LawSource { Sources(path) })
 		assert report == ""
 		true
 	},

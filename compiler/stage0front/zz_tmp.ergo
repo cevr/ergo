@@ -1,0 +1,64 @@
+import strings
+
+let zzRows = [][]string{
+	[]string{"bits.RotateKeepsOnes", "", "h1:OZoNsTnyYGVXfqFj0BEI2/OonPozJxCAdz0s4Udg6Ek="},
+	[]string{"collections.SliceMapFuses", "", "h1:C86upkTyK/LHrZdGlD27LZnKOkEszaiCsrOQgBOydYU="},
+	[]string{"collections.SliceFoldOfMap", "", "h1:oWhq5pFH1nFx63XeQWPmHuNWlBYVJkVPjO+GNbLJfMw="},
+	[]string{"collections.Mappable.MapFuses", "collections.[]T", "h1:mIaRXMWRsABgDvChf52z0+pep056/7L0LQbJxD0Gl2U="},
+	[]string{"collections.MapFold.FoldOfMap", "collections.[]T", "h1:XFX+fyhfKaNCg4lVsx28U/Y1rquQNFnqLpSzpaYiuGI="},
+	[]string{"hex.DecodeInvertsEncode", "", "h1:lk2Kl5aEYWMcBr+Z3UpTE7Nmkd2ZCm3YzsjfZwT1VXc="},
+	[]string{"hex.EncodeDoublesLength", "", "h1:/XmPl3IUhYsvuKlIcCuBsO1VmkcsP7EIYYIuffVFTrI="},
+	[]string{"hex.EncodeAgreesWithGo", "", "h1:vzXOraVrj4dSayCyYoMcLjlfI2teIcZX237d5o2k7Ag="},
+	[]string{"collections.Mappable.MapFuses", "option.Option", "h1:h+ckVE7N8w6Tz9Aoa498KdXSHTPhU7k5gkUm9Pe+ehM="},
+	[]string{"collections.MapFold.FoldOfMap", "option.Option", "h1:pWVDvge3rpPmh2J/exA933/9HIpvYe+KyHbrtv4dMgc="},
+	[]string{"slices.TransformFuses", "", "h1:M9B/Vi5xlXo1m/BzvV/3ECXfm4tGiiZug9Jumv6lMaQ="},
+	[]string{"slices.TransformThenFilter", "", "h1:YH6k/JNwSZjhW0CVuT4HqRvVTqfUjpi4JCDfxqEAs1Q="},
+	[]string{"slices.FilterFuses", "", "h1:qark020VUduJm3xBRC5C/1jeykXqV+pcGhb9OeT6xc8="},
+	[]string{"slices.FilterThenTransform", "", "h1:v15OwTwcRW+t5pAp+beNk2NmO4fY2lzW4midU3Rfj2M="},
+	[]string{"strconv.AtoiInvertsItoa", "", "h1:wWDITyVN9e/HuFtH3UaodX/e/5zoRPc52T1BJjv5fDI="},
+	[]string{"strconv.UnquoteInvertsQuote", "", "h1:y+dZoPjyFlkg/eKQCsSyvGJfX/lN3lJBgzFUsmFkAoA="},
+	[]string{"strconv.ParseBoolInvertsFormat", "", "h1:lANy42YCn6e2zAt08T4JGn6CqHoEFKZkFZoY1dYIO3c="},
+	[]string{"strconv.ParseIntInvertsFormat", "", "h1:lKnZJltjS8C8xzRD4GnqbXzmvfc6zAKdEBmEHRYBOvg="},
+	[]string{"strings.TrimSpaceIsIdempotent", "", "h1:VbWvnMd1wsp3AWXYMwXO5c8iMP8WFGkumP0J8SulV38="},
+	[]string{"strings.ToLowerIsIdempotent", "", "h1:coDRVFDCQcQVP4AwnWrPDVGV9o1EIyblkFux7PM29jc="},
+	[]string{"time.DurationTextRoundTrips", "", "h1:CbnttixIS8P6jx22dIhO6DpY9/QL6qIhTZ4MslYMR54="},
+}
+
+func zzReport(sources func(path string) []LawSource) string {
+	let mut out = []string{}
+	let mut srcs = Map[string, []LawSource]{}
+	for path in preludePaths {
+		srcs = srcs.Put(path, sources(path))
+	}
+	for r in zzRows {
+		let mut got = ""
+		for _ in 0..64 {
+			match LawDeclDigest(srcs, r[0], r[1], "") {
+			case LawDigested as d:
+				got = d.Digest
+				for k in d.Decls {
+					let (h, _) = splitLast2(k)
+					out = out.Append("KEY " + r[0] + "|" + r[1] + "|" + h)
+				}
+				break
+			case LawNeedsPackages as n:
+				for path in n.Paths {
+					srcs = srcs.Put(path, sources(path))
+				}
+			case LawUndigestable as u:
+				got = "undigestable: " + u.Why
+				break
+			}
+		}
+		out = out.Append((if got == r[2] { "MATCH " } else { "DIFF " }) + r[0] + " " + r[1] + " " + got)
+	}
+	strings.Join(out, "\n")
+}
+
+func splitLast2(k string) (string, string) {
+	let i = strings.Index(k, "\n")
+	if i < 0 {
+		return (k, "")
+	}
+	(k[0:i], k[i+1:k.Len()])
+}
