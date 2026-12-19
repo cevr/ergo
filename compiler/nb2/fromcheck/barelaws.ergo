@@ -72,8 +72,25 @@ func bareArgMirType(pb mut Pb, fb mut Fb, an dense.ID[syntax.Node]) int fails Re
 	}
 }
 
+// resolveTypeArg resolves the explicit type argument node an in the
+// checked package's store and returns its type there. The store must grow
+// to intern a type it does not hold yet, so this is the one copy of the
+// package's typing (a Map entry has no borrow, S108), kept only when it
+// grew.
+func resolveTypeArg(pb mut Pb, fb mut Fb, an dense.ID[syntax.Node]) int fails Refused {
+	let d = try typedOf(pb, fb)
+	let mut s = d.S
+	let p = try parsedOf(pb, fb)
+	let env = types.NewEnv(s, d.K.Parsed, p, []string{}, d.K.Kinds, d.K.Ext, d.K.Foreign, d.K.Ifaces)
+	let tk = types.Resolve(&s, env, an)
+	if store.TypeCount(s) != store.TypeCount(d.S) {
+		pb.typed[fb.pkg] = load.Typed{..d, S: s}
+	}
+	try typeIn(pb, fb.pkg, tk, fb.subst)
+}
+
 func bareOpCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr) option.Option[int] fails Refused {
-	if pb.self < 0 || !fb.open || fb.selfLoc < 0 {
+	if pb.self < 0 || fb.selfLoc < 0 {
 		return option.None
 	}
 	let tr = (try parsedOf(pb, fb)).Tree
@@ -131,15 +148,7 @@ func bareOpCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExp
 				return refuse("law: \(typeArgNodes.Len()) type arguments for \(name)'s \(ownN) type parameters")
 			}
 			for i in 0..typeArgNodes.Len() {
-				let d = try typedOf(pb, fb)
-				let mut s = d.S
-				let p = try parsedOf(pb, fb)
-				let env = types.NewEnv(s, d.K.Parsed, p, []string{}, d.K.Kinds, d.K.Ext, d.K.Foreign, d.K.Ifaces)
-				let tk = types.Resolve(&s, env, typeArgNodes[i])
-				if store.TypeCount(s) != store.TypeCount(d.S) {
-					pb.typed[fb.pkg] = load.Typed{..d, S: s}
-				}
-				fullTargs = fullTargs.Append(try typeIn(pb, fb.pkg, tk, fb.subst))
+				fullTargs = fullTargs.Append(try resolveTypeArg(pb, fb, typeArgNodes[i]))
 			}
 		} else {
 			let mut binds = []dense.ID[store.TKey]{}

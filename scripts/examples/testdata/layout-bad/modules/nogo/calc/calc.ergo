@@ -1,0 +1,4 @@
+// Package calc doubles a number in Ergo, with no Go body.
+
+// Double is n doubled.
+func Double(n int) int { n + n }

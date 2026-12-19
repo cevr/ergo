@@ -10,6 +10,7 @@
 
 import queue
 import task
+import time
 
 // Latch is closed until its first Open. Its fields are unexported, so only
 // NewLatch makes one.
@@ -75,4 +76,25 @@ law OpenReleasesWaiters(n int) {
 	}
 	let opened = if n%2 == 0 { Open(l) } else { Open(copy) }
 	opened && a.Wait() && b.Wait()
+}
+
+// AwaitBlocksUntilOpen: a closed latch's Await does not return before an
+// Open, so a waiter started on a closed latch is still waiting once the
+// scheduler settles, and returns when the latch opens.
+law AwaitBlocksUntilOpen() {
+	let m = time.NewManual(0)
+	with context { time.Scheduler: m } {
+		let l = NewLatch()
+		let returned = NewRef[bool](false)
+		let w = task.Go() {
+			Await(l)
+			returned.Set(true)
+			IsOpen(l)
+		}
+		m.Advance(0s)
+		let waited = !returned.Get()
+		let _ = Open(l)
+		let seen = w.Wait()
+		waited && returned.Get() && seen
+	}
 }

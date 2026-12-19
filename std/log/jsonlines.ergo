@@ -64,3 +64,31 @@ func Write(j JSONLines, e Entry) {
 	t.EndObject()
 	j.out.Eprintln(t.Written())
 }
+
+func jsonlinesMod(n int64, m int64) int64 { ((n % m) + m) % m }
+
+// WriteFormatsSlogEntry: Write writes one JSON line with slog's members
+// (time in RFC 3339 with nanoseconds, level, msg, and attrs in order).
+law WriteFormatsSlogEntry(sec int64, step int64, lv int, message string, key string, val string) {
+	let s = jsonlinesMod(sec, int64(4000000000))
+	let ns = jsonlinesMod(step, int64(1000000000))
+	let m = time.NewManual(s)
+	m.Advance(duration(ns))
+	let snap = m.Now()
+	let out = io.NewRecorder()
+	let j = NewJSONLines(out, m, LevelDebug)
+	let l = levelAt(lv)
+	j.Write(Entry{Level: l, Message: message, Attrs: []Attr{Attr{Key: key, Text: val}}})
+	let want = json.NewText()
+	want.BeginObject(4)
+	want.Key("time")
+	want.String(snap.Format(time.RFC3339Nano))
+	want.Key("level")
+	want.String(l.Name())
+	want.Key("msg")
+	want.String(message)
+	want.Key(key)
+	want.String(val)
+	want.EndObject()
+	out.Text() == want.Written()+"\n"
+}

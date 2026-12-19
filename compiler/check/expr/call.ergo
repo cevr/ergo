@@ -336,6 +336,43 @@ test MemberLawBareOperations {
 	assert probeEntry(direct, "Next() == Next", false) == "func() int" && probeEntry(direct, "Next() == Next", true) == "int" && typerDiags(direct) == "" && probeEntry(inherited, "Get() == Get", false) == "func() int" && typerDiags(inherited) == "" && probeEntry(twoLevel, "Get() == Get", false) == "func() int" && probeEntry(twoLevel, "Get() == Get", true) == "int" && typerDiags(twoLevel) == ""
 }
 
+// MemberLawSeesAnImportedEmbeddedOperation: a member law's bare call sees
+// an operation its type embeds from an operation type the prelude holds
+// (core.Closer re-exports the prelude's Closer by its alias directive),
+// ahead of a package function of that name (types.md, Laws 3). The
+// prelude's role is in the typing deps, not the file's import interfaces;
+// the source is conformance/check/accept/member-law-embedded-operation.ergo.
+test MemberLawSeesAnImportedEmbeddedOperation {
+	let fixture = "// A member law's bare call sees an operation its type embeds from an\n// imported operation type, ahead of a package function of that name\n// (types.md, Laws 3).\nimport core\n\ntype View {\n\t..core.Closer,\n\tReads() int,\n\n\tlaw StaysOpenBeforeClose() {\n\t\tlet before = Reads()\n\t\tClose()\n\t\tReads() == before\n\t},\n}\n\ntype a {} implements core.Closer\n\nfunc Close(_ a) {}\n\ntype w {} implements View\n\nfunc Close(_ w) {}\n\nfunc Reads(_ w) int { 0 }\n"
+	let preSrc = "type Closer {\n\town Close(),\n}\n"
+	let preFiles = []bind.File{bind.File{Name: "prelude.ergo", Parsed: syntax.Parse(preSrc)}}
+	let prePs = bind.BuildParents(preFiles)
+	let (preBound, preU) = bind.Bind(bind.Collect("prelude", preFiles), []store.Frozen{}, prePs, preFiles, 1)
+	let mut preS = preBound
+	let preK = Load(&preS, preFiles, preU, prePs, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let foreign = []types.Foreign{types.Foreign{Qual: "-", Name: "Closer", Arity: 0, Path: "prelude", Print: "Closer", Key: "prelude.Closer", Variants: []int{}, VarArgs: [][]int{}}}
+	let coreParsed = syntax.Parse("// ergo:alias Closer\ntype Closer {}\n")
+	let coreFiles = []bind.File{bind.File{Name: "types.ergo", Parsed: coreParsed}}
+	let coreS = bind.Collect("core", coreFiles)
+	let coreParsedList = []syntax.Parsed{coreParsed}
+	let coreIface = types.Interface(coreS, coreParsedList, types.SolveKinds(coreS, coreParsedList, []types.Ext{}), []types.Ext{}, foreign, []types.Iface{})
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(fixture)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k0 = Load(&s, files, u, ps, []types.Ext{}, foreign, []types.Iface{coreIface}, false)
+	let k = WithDeps(k0, []Dep{Dep{Path: "prelude", S: preS, K: preK}})
+	let t = Check(&s, k)
+	let mut out = []string{}
+	for d in t.LookupDiags {
+		out = out.Append("\(syntax.NodePos(files[0].Parsed, d.At)) \(d.Code) \(d.Message)")
+	}
+	for d in t.ExactDiags {
+		out = out.Append("\(d.Offset) \(d.Code) \(d.Message)")
+	}
+	assert out.Len() == 0
+}
+
 // PlainCallNamesThePlainFunction: of two functions sharing a name, a
 // plain call names the plain one, not the one on a local type.
 law PlainCallNamesThePlainFunction(n int) {
@@ -403,6 +440,12 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 				}
 			}
 		case option.None:
+		}
+	}
+	if c.Trailing == dense.NoID[syntax.Node]() && !indexed {
+		let cname = cinteropCallee(k, *t, fun)
+		if cname != "" {
+			return cinteropCall(s, k, t, x, c, cname)
 		}
 	}
 	if c.Trailing == dense.NoID[syntax.Node]() && isBuiltin(k, *t, fun, "encode") {
@@ -1486,12 +1529,12 @@ func valueCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 		return callMember(s, k, t, x, c, fun, written, xt, infer.ReceiverBase(*s, xt), m)
 	case option.None:
 	}
-	if written.Len() != 0 {
-		args(s, k, t, c, []dense.ID[store.TKey]{})
-		return option.None
-	}
 	match fieldType(s, k, xt, name, -1) {
 	case option.Some[dense.ID[store.TKey]] as ft:
+		if written.Len() != 0 {
+			args(s, k, t, c, []dense.ID[store.TKey]{})
+			return option.None
+		}
 		note(k, t, fun, ft.Value)
 		let f = infer.Unmarked(*s, ft.Value)
 		if store.KindOfType(*s, f) == store.KSig {
@@ -1508,14 +1551,14 @@ func valueCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 	}
 	match methodOf(s, k, t, xt, name) {
 	case option.Some[Fn] as mf:
-		callMethodFn(s, k, t, x, c, fun, xt, mf.Value)
+		callMethodFn(s, k, t, x, c, fun, written, xt, mf.Value)
 	case option.None:
 		match claimLookup(s, k, *t, xt, name) {
 		case ClaimFound as cf:
 			if cf.UsedImport != "" {
 				t.UsedImports = t.UsedImports.Append(UsedImport{File: t.file, Name: cf.UsedImport})
 			}
-			callMethodFn(s, k, t, x, c, fun, xt, cf.Fn)
+			callMethodFn(s, k, t, x, c, fun, written, xt, cf.Fn)
 		case ClaimAmbiguous as ca:
 			for u in ca.UsedImports {
 				t.UsedImports = t.UsedImports.Append(UsedImport{File: t.file, Name: u})
@@ -1537,8 +1580,27 @@ func valueCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 	}
 }
 
-func callMethodFn(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c syntax.CallExpr, fun dense.ID[syntax.Node], xt dense.ID[store.TKey], f Fn) option.Option[dense.ID[store.TKey]] {
+// MethodCallTakesWrittenTypeArguments: x.f[T]() is typed as f[T](x): the
+// call has f's result at the written T, as the function call has, where
+// no argument fixes T (std/config's spec.Load[settings](); GAP 572 left it
+// untyped, "a node of kind 31").
+law MethodCallTakesWrittenTypeArguments(n int) {
+	let ty = []string{"int", "string", "bool"}[(n%3+3)%3]
+	let decls = "type R { N int }\n\nfunc Empty[T](r R) []T { []T{} }\n\n"
+	let method = decls + "func f(r R) []\(ty) { r.Empty[\(ty)]() }\n"
+	let plain = decls + "func f(r R) []\(ty) { Empty[\(ty)](r) }\n"
+	exprTypes(method, syntax.KCallExpr) == "[]\(ty)" && exprTypes(method, syntax.KCallExpr) == exprTypes(plain, syntax.KCallExpr) && typerDiags(method) == ""
+}
+
+// callMethodFn types x.f(…) as f(x, …), with the type arguments written
+// on the selector (spec.Load[settings]() is Load[settings](spec)); a
+// function with no type parameters takes none.
+func callMethodFn(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c syntax.CallExpr, fun dense.ID[syntax.Node], written []dense.ID[syntax.Node], xt dense.ID[store.TKey], f Fn) option.Option[dense.ID[store.TKey]] {
 	let n = syntax.Len(c.Args)
+	if written.Len() != 0 && f.Params.Len() == 0 {
+		args(s, k, t, c, []dense.ID[store.TKey]{})
+		return option.None
+	}
 	t.Calls = t.Calls.Append(CallTo{Call: pnode(k, t.file, x), Callee: f, Recv: true})
 	if f.Params.Len() > 0 {
 		let mut recvT = xt
@@ -1547,7 +1609,7 @@ func callMethodFn(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]
 		if store.KindOfType(*s, rb) == store.KArray && ops.Len() > 3 && store.KindOfType(*s, infer.ReceiverBase(*s, ops[0])) == store.KSlice {
 			recvT = store.TSlice(s, store.OperandsOf(*s, rb)[1])
 		}
-		return generic(s, k, t, x, c, fun, []dense.ID[syntax.Node]{}, f, some(recvT), Free)
+		return generic(s, k, t, x, c, fun, written, f, some(recvT), Free)
 	}
 	if !dropsSite(*s, k, f.Sig, n+1) {
 		note(k, t, fun, withoutFirst(s, ownShown(s, f, f.Sig)))
@@ -1635,14 +1697,142 @@ type RoleSelection { Member types.RoleMember, NeedsReceiver bool }
 // roleMember resolves both dot calls and member-law calls through the
 // same flattened nominal role. Only the bare spelling can lack a receiver.
 func roleMember(s mut store.Store, k Pkg, op dense.ID[store.TKey], name string, bare bool) option.Option[RoleSelection] {
-	match types.ReadRole(s, k.Ifaces, k.Foreign, k.Roles, op) {
+	match callRoleOf(s, k, op) {
 	case option.Some{Value: role}:
-		for m in role.Members {
-			if m.Name == name {
-				return option.Some{Value: RoleSelection{Member: m, NeedsReceiver: bare && types.ConstraintOnlyRole(role)}}
-			}
+		match callRoleSearch(s, k, role, name, 64) {
+		case option.Some{Value: m}:
+			return option.Some{Value: RoleSelection{Member: m, NeedsReceiver: bare && types.ConstraintOnlyRole(role)}}
+		case option.None:
 		}
 	case option.None:
+	}
+	option.None
+}
+
+// MemberLawOperations is the name of each bare call in a member law that
+// the typer reads as an operation of the law's operation type, its own or
+// one it embeds from this package or another (call's member-law branch:
+// roleMember at the call, unless a local shadows the name). bind's scope
+// lacks an imported embed's operations, so a pass that reads bind
+// (diag.Overloaded) asks this for the typer's answer.
+func MemberLawOperations(s mut store.Store, k Pkg, t Typer) []dense.ID[store.PNode] {
+	let mut out = []dense.ID[store.PNode]{}
+	for f in k.Fns {
+		let op = match dense.Unpack(f.SelfRole) {
+		case option.Some{Value: o}:
+			o
+		case option.None:
+			continue
+		}
+		let body = match dense.Unpack(f.Body) {
+		case option.Some{Value: b}:
+			b
+		case option.None:
+			continue
+		}
+		let p = k.Parsed[f.File]
+		let tr = tree(k, f.File)
+		let lo = syntax.NodePos(p, body)
+		let hi = syntax.NodeEnd(p, body)
+		let ft = Typer{..t, file: f.File}
+		for i in 0..syntax.NumNodes(tr) {
+			let x = syntax.NodeAt(tr, i)
+			if syntax.KindOf(tr, x) != syntax.KCallExpr {
+				continue
+			}
+			let c = syntax.CallExprOf(tr, x)
+			let fun = c.Fun
+			if syntax.KindOf(tr, fun) != syntax.KIdent || c.Trailing != dense.NoID[syntax.Node]() {
+				continue
+			}
+			let at = syntax.NodePos(p, fun)
+			if at < lo || at >= hi || shadowsMember(k, ft, fun) {
+				continue
+			}
+			match roleMember(s, k, op, nameAt(k, ft, fun), true) {
+			case option.Some{Value: _}:
+				out = out.Append(pnode(k, f.File, fun))
+			case option.None:
+			}
+		}
+	}
+	out
+}
+
+// callRoleOf reads t's role: types.ReadRole first (the package's roles
+// and its import interfaces), then the role of a foreign type whose
+// declaring dependency (the prelude, a reached package) its typing deps
+// hold but its import interfaces do not.
+func callRoleOf(s mut store.Store, k Pkg, t dense.ID[store.TKey]) option.Option[types.Role] {
+	match types.ReadRole(s, k.Ifaces, k.Foreign, k.Roles, t) {
+	case option.Some{Value: role}:
+		return option.Some{Value: role}
+	case option.None:
+	}
+	let kind = store.KindOfType(*s, t)
+	let mut f = -1
+	if kind == store.KForeign {
+		f = store.ArgOf(*s, t)
+	} else if kind == store.KInstance {
+		let o = store.OriginOfType(*s, t)
+		if int(o.Import) == store.ForeignBit {
+			f = int(o.Decl)
+		}
+	}
+	if f >= 0 && f < k.Foreign.Len() {
+		return callDepRole(s, k, t, f)
+	}
+	option.None
+}
+
+// callDepRole reads the foreign-table row f's role from the dependency
+// its path names in k.Deps, porting its members into s's pool.
+func callDepRole(s mut store.Store, k Pkg, t dense.ID[store.TKey], f int) option.Option[types.Role] {
+	let fe = k.Foreign[f]
+	let di = depOf(k, fe.Path)
+	if di < 0 {
+		return option.None
+	}
+	let d = k.Deps[di]
+	let lookup = func(ref store.XRef) option.Option[types.DeclIdentity] { types.DepIdentity(d.K.Ifaces, ref) }
+	types.RoleInDep(s, k.Ifaces, k.Foreign, d.S, d.Path, lookup, d.K.Foreign, d.K.Roles, t, f)
+}
+
+// callRoleSearch is the member named name of role, or of an operation
+// type role includes whose role the loaded role left unread, projected
+// into role's parameters as flattenRole projects a read include.
+func callRoleSearch(s mut store.Store, k Pkg, role types.Role, name string, depth int) option.Option[types.RoleMember] {
+	for m in role.Members {
+		if m.Name == name {
+			return option.Some{Value: m}
+		}
+	}
+	if depth <= 0 {
+		return option.None
+	}
+	for inc in role.Includes {
+		match callRoleOf(s, k, inc) {
+		case option.Some{Value: sub}:
+			match callRoleSearch(s, k, sub, name, depth-1) {
+			case option.Some{Value: m}:
+				let args = store.OperandsOf(*s, inc)
+				let mut bindings = args
+				for j in 0..m.Own.Len() {
+					bindings = bindings.Append(store.TParam(s, role.Params.Len()+j))
+				}
+				let mut projected = []int{}
+				for pos in m.Positions {
+					let mut slot = -1
+					if pos >= 0 && pos < args.Len() {
+						slot = types.DeclSlot(*s, args[pos])
+					}
+					projected = projected.Append(slot)
+				}
+				return option.Some{Value: types.RoleMember{..m, Sig: store.TSubst(s, m.Sig, bindings), Positions: projected}}
+			case option.None:
+			}
+		case option.None:
+		}
 	}
 	option.None
 }
@@ -2860,6 +3050,11 @@ func fieldType(s mut store.Store, k Pkg, ty dense.ID[store.TKey], name string, a
 	}
 	let (r, targs) = recordOf(*s, k, ty)
 	if r < 0 {
+		match cinteropField(s, k, ty, name) {
+		case option.Some{Value: ft}:
+			return some(ft)
+		case option.None:
+		}
 		return importedField(s, k, ty, name, at)
 	}
 	if targs.Len() != k.Recs[r].Params.Len() {

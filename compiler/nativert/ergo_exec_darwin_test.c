@@ -150,6 +150,71 @@ static void laws_run(void) {
     drop_run(r);
 }
 
+/* The process wrapper markers (runtime/v1/process's wrapper init): a
+   marker failure exits with its line and Linux's code, a valid wrapper
+   strips the three markers, makes the target argv[0] and execs it, and a
+   memory bound bounds a child's allocation. */
+static void laws_wrapper(void) {
+    Req q = {{0}, 0};
+    cmd(&q, "sh", "", "", 0, NULL);
+    add(&q, "__ERGO_PROCESS_WRAP=1");
+    ErgoExecRun r = ergo_exec_run((const uint8_t *)q.p, q.n);
+    LAW("wrapper-missing-target-is-127",
+        r.kind == 0 && r.status == 127 && text_is(r.err, "ergo process wrapper: missing target binary\n"));
+    drop_run(r);
+
+    q.n = 0;
+    cmd(&q, "sh", "", "", 0, NULL);
+    add(&q, "__ERGO_PROCESS_WRAP=1");
+    add(&q, "__ERGO_PROCESS_TARGET=sh");
+    add(&q, "__ERGO_PROCESS_BYTES=1\t2");
+    r = ergo_exec_run((const uint8_t *)q.p, q.n);
+    LAW("wrapper-invalid-limit-is-126",
+        r.kind == 0 && r.status == 126 &&
+            text_is(r.err, "ergo process wrapper: invalid memory limit \"1\\t2\"\n"));
+    drop_run(r);
+
+    q.n = 0;
+    cmd(&q, "sh", "", "", 0, NULL);
+    add(&q, "__ERGO_PROCESS_WRAP=1");
+    add(&q, "__ERGO_PROCESS_TARGET=ergo-exec-darwin-no-such-target");
+    r = ergo_exec_run((const uint8_t *)q.p, q.n);
+    LAW("wrapper-target-not-on-path-is-127",
+        r.kind == 0 && r.status == 127 && text_is(r.err, "ergo process wrapper: target not found on PATH\n"));
+    drop_run(r);
+
+    q.n = 0;
+    const char *a1[] = {"-c", "printf '%s|%s|%s|%s' \"$0\" \"${__ERGO_PROCESS_WRAP-unset}\" \"${__ERGO_PROCESS_TARGET-unset}\" \"${__ERGO_PROCESS_BYTES-unset}\""};
+    cmd(&q, "/bin/sh", "", "", 2, a1);
+    add(&q, "__ERGO_PROCESS_WRAP=1");
+    add(&q, "__ERGO_PROCESS_TARGET=sh");
+    r = ergo_exec_run((const uint8_t *)q.p, q.n);
+    LAW("wrapper-execs-target-with-markers-stripped",
+        r.kind == 0 && r.status == 0 && text_is(r.out, "sh|unset|unset|unset") && text_is(r.err, ""));
+    drop_run(r);
+
+    q.n = 0;
+    const char *a2[] = {"-c", "printf '%s' \"${__ERGO_PROCESS_BYTES-unset}\""};
+    cmd(&q, "sh", "", "", 2, a2);
+    add(&q, "__ERGO_PROCESS_BYTES=134217728");
+    r = ergo_exec_run((const uint8_t *)q.p, q.n);
+    LAW("limit-marker-alone-is-stripped", r.kind == 0 && r.status == 0 && text_is(r.out, "unset") && text_is(r.err, ""));
+    drop_run(r);
+
+    q.n = 0;
+    const char *a3[] = {"-c", "try:\n    bytearray(256*1024*1024)\nexcept MemoryError:\n    raise SystemExit(7)"};
+    cmd(&q, "sh", "", "", 2, a3);
+    add(&q, "__ERGO_PROCESS_WRAP=1");
+    add(&q, "__ERGO_PROCESS_TARGET=python3");
+    add(&q, "__ERGO_PROCESS_BYTES=134217728");
+    alarm(20);
+    r = ergo_exec_run((const uint8_t *)q.p, q.n);
+    alarm(0);
+    LAW("wrapper-memory-bound-ends-allocation-with-7",
+        r.kind == 0 && r.status == 7 && text_is(r.out, "") && text_is(r.err, ""));
+    drop_run(r);
+}
+
 static void laws_spawn(void) {
     Req q = {{0}, 0};
     sinks(&q, "1", "", "1");
@@ -322,6 +387,7 @@ static void laws_pty(void) {
 
 int main(void) {
     laws_run();
+    laws_wrapper();
     laws_spawn();
     laws_start();
     laws_pty();

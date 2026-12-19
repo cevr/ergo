@@ -6,11 +6,18 @@
 
 static uint64_t desc_hash_str(const void *v, uint64_t seed);
 static bool desc_equal_str(const void *a, const void *b);
+static uint64_t desc_hash_f64(const void *v, uint64_t seed);
+static bool desc_equal_f64(const void *a, const void *b);
+static uint64_t desc_hash_f32(const void *v, uint64_t seed);
+static bool desc_equal_f32(const void *a, const void *b);
 
+/* IEEE 754 floats: -0.0 equals +0.0 and hashes as +0.0; NaN equals no
+   value, itself included. */
 const ErgoTypeDesc ergo_desc_int64 = {1u, 8u, 8u, 0u, 0u, NULL, NULL, NULL, NULL};
 const ErgoTypeDesc ergo_desc_uint8 = {2u, 1u, 1u, 0u, 0u, NULL, NULL, NULL, NULL};
 const ErgoTypeDesc ergo_desc_bool = {3u, 1u, 1u, 0u, 0u, NULL, NULL, NULL, NULL};
-const ErgoTypeDesc ergo_desc_float64 = {4u, 8u, 8u, 0u, 0u, NULL, NULL, NULL, NULL};
+const ErgoTypeDesc ergo_desc_float64 = {4u, 8u, 8u, 0u, 0u, NULL, desc_hash_f64, desc_equal_f64, NULL};
+const ErgoTypeDesc ergo_desc_float32 = {6u, 4u, 4u, 0u, 0u, NULL, desc_hash_f32, desc_equal_f32, NULL};
 static const ErgoTypeRef desc_str_refs[1] = {{0u, ERGO_REF_CELL, NULL}};
 const ErgoTypeDesc ergo_desc_string = {5u, 16u, 8u, 1u, 0u, desc_str_refs, desc_hash_str, desc_equal_str, NULL};
 
@@ -216,6 +223,38 @@ static bool desc_equal_str(const void *a, const void *b) {
     return x->len == 0 || x->ptr == y->ptr || __builtin_memcmp(x->ptr, y->ptr, (size_t)x->len) == 0;
 }
 
+static uint64_t desc_hash_f64(const void *v, uint64_t seed) {
+    uint64_t bits = 0u;
+    __builtin_memcpy(&bits, v, 8u);
+    if (bits == 0x8000000000000000ull) {
+        bits = 0u;
+    }
+    return desc_hash_bytes((const uint8_t *)&bits, 8u, seed);
+}
+
+static bool desc_equal_f64(const void *a, const void *b) {
+    double x = 0.0, y = 0.0;
+    __builtin_memcpy(&x, a, 8u);
+    __builtin_memcpy(&y, b, 8u);
+    return x == y;
+}
+
+static uint64_t desc_hash_f32(const void *v, uint64_t seed) {
+    uint32_t bits = 0u;
+    __builtin_memcpy(&bits, v, 4u);
+    if (bits == 0x80000000u) {
+        bits = 0u;
+    }
+    return desc_hash_bytes((const uint8_t *)&bits, 4u, seed);
+}
+
+static bool desc_equal_f32(const void *a, const void *b) {
+    float x = 0.0f, y = 0.0f;
+    __builtin_memcpy(&x, a, 4u);
+    __builtin_memcpy(&y, b, 4u);
+    return x == y;
+}
+
 uint64_t ergo_desc_hash(const ErgoTypeDesc *d, const void *v, uint64_t seed) {
     if (d->hash != NULL) {
         return d->hash(v, seed);
@@ -332,7 +371,7 @@ static __attribute__((noreturn, cold)) void slice_bounds(int64_t i, int64_t j, i
     }
     msg[k++] = '\n';
     msg[k] = 0;
-    slice_defect(msg);
+    ergo_exit_defect((const uint8_t *)msg, (int64_t)k);
 }
 
 static void *slice_block(int64_t cap, const ErgoTypeDesc *elem) {

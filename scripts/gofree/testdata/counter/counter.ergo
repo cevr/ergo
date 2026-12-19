@@ -1,0 +1,8 @@
+// Next advances a ten-position counter and wraps at ten.
+func Next(n int) int {
+	if n == 9 {
+		0
+	} else {
+		n + 1
+	}
+}

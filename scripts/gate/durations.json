@@ -2638,13 +2638,6 @@
     "TestReferenceOnlyCasesCannotBeCalledCoveredWithoutEvidence": 0.19,
     "TestUntrackedEvidenceFails": 0.03
   },
-  "github.com/cevr/ergo/scripts/downstream": {
-    "TestAMissingPinFails": 0.01,
-    "TestFetchTakesTheCommit": 1.17,
-    "TestLegsRunTheCheckoutErgo": 0.06,
-    "TestPinsAreCommits": 0,
-    "TestZeroPinsPassOnlyBeforeAMove": 0.02
-  },
   "github.com/cevr/ergo/scripts/ergotests": {
     "TestErgoTestsJudgeEachObligation": 0.12,
     "TestStdLawsRunInPackage": 1.45
@@ -2887,10 +2880,6 @@
     "TestCheckoutKeepsStdALeaf": 0.49,
     "TestMoveAppliesToTheOldLayout": 0.4
   },
-  "github.com/cevr/ergo/scripts/lanework": {
-    "TestCreateLeavesOnlyOriginGuarded": 0.22,
-    "TestPushReachesTheMainCheckoutOfAGuardedLane": 0.27
-  },
   "github.com/cevr/ergo/scripts/langmigrate": {
     "TestTryParensIsIdempotent": 9.42
   },
@@ -2906,14 +2895,7 @@
     "TestEnclosing": 0,
     "TestLocate": 0
   },
-  "github.com/cevr/ergo/scripts/opcount": {
-    "TestIRBodiesPerPackage": 0,
-    "TestModuleBuildReadsEachPackagesIR": 0.01
-  },
   "github.com/cevr/ergo/scripts/specrefs": {
     "TestWrappedReferencesMove": 0
-  },
-  "github.com/cevr/ergo/scripts/tzdata": {
-    "TestZonesBinIsEncoded": 0
   }
 }

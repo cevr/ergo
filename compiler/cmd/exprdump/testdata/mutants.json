@@ -27,10 +27,12 @@
       "to": "\t\tif false && modcheck.HasInlineDerive(u.Files) {\n\t\t\tskips = skips.Append(deriveSpansOf(u))\n\t\t\tlet srcs = slices.Transform(u.Files, func(f bind.File) string { syntax.SourceOf(f.Parsed) })\n\t\t\tout = out.Append(modcheck.ExpandUnit(u, srcs, std, []load.Unit{}).Unit)\n\t\t} else {",
       "rule": "exprdump expands inline derives before typechecking so derived types and functions exist in pattern_test.ergo.",
       "killers": [
+        "compiler/cmd/exprdump:ExprdumpExpandsInlineDerivesAndLoadsOutsideUnits",
         "compiler/cmd/exprdump:law:CorpusExpandsInlineDerivesAndTypesOutsideStructs"
       ],
       "anchor": {
         "tests": [
+          "compiler/cmd/exprdump:ExprdumpExpandsInlineDerivesAndLoadsOutsideUnits",
           "compiler/cmd/exprdump:law:CorpusExpandsInlineDerivesAndTypesOutsideStructs"
         ]
       }
@@ -44,10 +46,12 @@
       "to": "\tlet outUnits = []load.Unit{}",
       "rule": "exprdump prepares Arts for outside module dependencies (modules/*) after std/ is loaded so pattern binders against imported structs get typed.",
       "killers": [
+        "compiler/cmd/exprdump:ExprdumpExpandsInlineDerivesAndLoadsOutsideUnits",
         "compiler/cmd/exprdump:law:CorpusExpandsInlineDerivesAndTypesOutsideStructs"
       ],
       "anchor": {
         "tests": [
+          "compiler/cmd/exprdump:ExprdumpExpandsInlineDerivesAndLoadsOutsideUnits",
           "compiler/cmd/exprdump:law:CorpusExpandsInlineDerivesAndTypesOutsideStructs"
         ]
       }

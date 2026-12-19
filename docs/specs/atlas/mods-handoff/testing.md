@@ -58,3 +58,15 @@ Atlas documents: `docs/specs/atlas/machines.md` (14 Ergo machines, 203 laws, wit
   4. *Verifier probes are artifacts*: failure injection at every statement of a storage path, plus large-store soaks, kept beside the findings so the next unit can rerun them.
   5. *The domain fence as lint*: pure domain files may import only their own concept and contracts, checked by a rule that was broken once on purpose to prove it fails.
 - **Do not copy:** `OPENCODE_DEV` fork linking, the per-file process groups and leak checks for real OpenCode servers, and the Effect debt ratchet. These exist for a TypeScript plugin repository over a forked host.
+
+## 7. Added Dec 16
+
+### 7.1 The merge check missed what a change could break
+- **What happened** (measured; unit `merge-gate-runs-what-a-change-can-break`, mods `da1b99ed`): main stayed red for about 11 hours behind three green lands. The merge check ran a test marked `@reads all` only when that test's own package changed. Its package rule followed one workspace link, where the broken test was two away. And `bun test --changed` never sees a plugin loaded by path. A replay of one of those lands' own check picked 789 tests, and the red test (`cmd/prime/prime-dock-held.sim.test.tsx`) was not among them.
+- **The fix only widens:** the old rule is kept whole. Every `@reads all` test runs on every change, plus every test whose load reach (imports, exports, files named in code, plugin folders loaded by path) holds a changed path. The new set contains the old one by construction. `gate --deep` after a land saves its failed files, and `--merge` names the base's red tests in its set.
+- **The cost** (estimated from the selector over three Dec 16 lands): 806 → 979, 475 → 838 and 550 → 855 tests, up to about 1.8 times per check. The 315 `@reads all` tests drive most of it; narrowing them is proposed, not built.
+- **What followed the same day** (measured): the wider runs, under load, surfaced three test races, each in a different land, and each was fixed at its cause in the test:
+  1. A test waited a fixed 5 ms of real time for the pool's reading consumer to take a published reading (`1e3f4473`). Now it waits until the pool asks for the next reading.
+  2. A test's reads raced a real 300 ms timer against a spawned command (`31de6f61`). Now the reads run on a test clock, and only the hanging command times out.
+  3. A test started a file write without waiting for it, so the code under test could read a home with no login file (`4977ff59`).
+- **Rule:** a wait in a test waits on the event, never on a time. A merge check's selection only ever widens, and a red at main after a green check is a selection bug to fix before anything else lands. (measured)

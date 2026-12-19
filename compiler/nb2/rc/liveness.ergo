@@ -138,6 +138,10 @@ func insUses(ins mir.Ins) []int {
 		}
 		return out
 	}
+	// An OCCall's Xs pairs each argument local with its class code.
+	if op == mir.OCCall {
+		return mir.CCallArgLocals(ins)
+	}
 	[]int{}
 }
 

@@ -294,7 +294,11 @@ func endOf(t Tree, k tokens, x uint32) int {
 		if where != uint32(0) {
 			return endOf(t, k, where-uint32(1))
 		}
-		return endOf(t, k, fixed(t, x, 10, 4)-uint32(1))
+		let spec = fixed(t, x, 10, 4)
+		if spec != uint32(0) {
+			return endOf(t, k, spec-uint32(1))
+		}
+		return endOf(t, k, fixed(t, x, 10, 2))
 	}
 	if kd == KFuncDecl {
 		let body = fixed(t, x, 9, 6)

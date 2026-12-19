@@ -1,11 +1,19 @@
 // The native body of http's Listen: runtime/v1/http.HTTPListen (Go's
 // net.Listen of a TCP address) in Ergo, held to the Go binding by
-// ListenAgreesWithGo.
+// ListenAgreesWithGo; and the row body of IntoFile, nativeIntoFile, with
+// SendIntoDeliversTheBodyInOrderAsGo, which holds sendIntoVia streaming
+// into intoFileBody equal to Go's HTTPDoInto streaming into HTTPIntoFile.
 
+import fs
 import net
+import nettest
+import option
 import os
 import strconv
 import strings
+import sync
+import task
+import time
 
 // listenBody is Listen's body over std net: a TCP listener on addr, the
 // address the host bound. A net failure is the binding's, the address
@@ -139,4 +147,430 @@ func loopbackPort(addr string) bool {
 		j = j + 1
 	}
 	true
+}
+
+// nativeIntoFile is IntoFile's row body: intoFileBody with the host's
+// fs.Writes, which stages the new file and renames it, bound here, since
+// fs.HostRoot has no write or rename operation and IntoFile's callers
+// hold no fs.Writes.
+func nativeIntoFile[F, R](root fs.HostRoot, path string, fetch func(file bodyFileBody) Response fails F needs R) Response fails F | fs.NotFound | fs.Denied | fs.Failed | fs.Escapes needs R | os.Ambient {
+	with context { fs.Writes: fs.NewHost() } {
+		try intoFileBody(root, path, fetch)
+	}
+}
+
+// nativeDeliverPlan is the scripted loopback answer of one case: the
+// parts that are not empty as chunks, then "end", so every answer has a
+// chunk; 404 when refuse, else 200.
+func nativeDeliverPlan(parts []string, refuse bool) sendPlan {
+	let mut chunks = []string{}
+	for part in parts {
+		if part != "" {
+			chunks = chunks.Append(part)
+		}
+	}
+	chunks = chunks.Append("end")
+	let status = if refuse { 404 } else { 200 }
+	sendPlan{method: "GET", status: status, chunked: true, hasBody: true, declaredLength: -1, chunks: chunks, body: joinParts(chunks), failSink: false}
+}
+
+// nativeDeliverGo is Go's route: HTTPIntoFile around HTTPDoInto from
+// origin, its answer as text.
+func nativeDeliverGo(root fs.HostRoot, origin string, failSink bool) string {
+	let accepts = func(status int) bool { Accepts(AnySuccess, status) }
+	let res = IntoFile(root, "out.txt", func(file BodyFile) Response fails SendFailed | StatusRefused | SinkFailed {
+		sendInto(origin, loopbackLimits(), "GET", "/", "", []Field{}, []Field{}, "", accepts, func(part string) fails SinkFailed {
+			try file.Put(part)
+			if failSink {
+				return SinkFailed{Reason: "sink-full"}
+			}
+		})
+	}) catch {
+	case SendFailed as e:
+		return "sendfailed:" + strconv.Itoa(e.Kind) + ":" + strconv.Itoa(e.Limit)
+	case StatusRefused as e:
+		return "refused:" + strconv.Itoa(e.Status) + ":" + e.Prefix
+	case SinkFailed as e:
+		return "sink:" + e.Reason
+	case fs.NotFound, fs.Denied, fs.Failed, fs.Escapes:
+		return "fs"
+	}
+	"ok:" + strconv.Itoa(res.Status)
+}
+
+// nativeDeliverErgo is the native route: intoFileBody around
+// sendIntoVia on h from origin, its answer as text.
+func nativeDeliverErgo(h net.Host, root fs.HostRoot, origin string, failSink bool) string needs fs.Writes {
+	let accepts = func(status int) bool { Accepts(AnySuccess, status) }
+	let res = intoFileBody(root, "out.txt", func(file bodyFileBody) Response fails SendFailed | StatusRefused | SinkFailed {
+		sendIntoVia(h, origin, loopbackLimits(), "GET", "/", "", []Field{}, []Field{}, "", accepts, func(part string) fails SinkFailed {
+			try file.Put(part)
+			if failSink {
+				return SinkFailed{Reason: "sink-full"}
+			}
+		})
+	}) catch {
+	case SendFailed as e:
+		return "sendfailed:" + strconv.Itoa(e.Kind) + ":" + strconv.Itoa(e.Limit)
+	case StatusRefused as e:
+		return "refused:" + strconv.Itoa(e.Status) + ":" + e.Prefix
+	case SinkFailed as e:
+		return "sink:" + e.Reason
+	case fs.NotFound, fs.Denied, fs.Failed, fs.Escapes:
+		return "fs"
+	}
+	"ok:" + strconv.Itoa(res.Status)
+}
+
+// nativeDeliver is one route's answer to plan, served once on loopback,
+// and the tree it leaves under root, which starts empty.
+func nativeDeliver(h net.Host, host fs.Host, root fs.HostRoot, plan sendPlan, goRoute bool, failSink bool) string {
+	bodyFileClear(root)
+	let l = net.Listen(h, "127.0.0.1:0") catch {
+	case net.ListenFailed, net.Denied:
+		return "nolisten"
+	}
+	let origin = "http://" + l.Addr()
+	let server = task.Go() {
+		rawServe(l, plan)
+	}
+	let out = if goRoute {
+		nativeDeliverGo(root, origin, failSink)
+	} else {
+		with context { fs.Writes: host } { nativeDeliverErgo(h, root, origin, failSink) }
+	}
+	server.Stop()
+	l.Close()
+	out + "|" + bodyFileTree(root)
+}
+
+// nativeDeliverCheck is what SendIntoDeliversTheBodyInOrderAsGo reads.
+type nativeDeliverCheck {
+	// nativeDelivers is whether both routes stream the drawn answer into
+	// a file under a root alike, as the law below states.
+	nativeDelivers(parts []string, refuse bool) bool,
+
+	// SendIntoDeliversTheBodyInOrderAsGo: against a loopback answer sent
+	// in the drawn chunks, the file the parts were put into holds the
+	// body in order on both routes; a refused status puts nothing, fails
+	// StatusRefused with the same prefix and leaves no file on both; a
+	// put that fails SinkFailed after its first part leaves no file under
+	// the root on both.
+	law SendIntoDeliversTheBodyInOrderAsGo(parts []string, refuse bool) {
+		nativeDeliverCheck.nativeDelivers(parts, refuse)
+	},
+}
+
+// nativeDeliverVerdict is the host of a case, behind nativeDeliverCheck.
+type nativeDeliverVerdict { agreesOf func([]string, bool) bool } implements nativeDeliverCheck
+
+func nativeDelivers(v nativeDeliverVerdict, parts []string, refuse bool) bool { v.agreesOf(parts, refuse) }
+
+// nativeDeliverAgrees is one case on the test's hosts and two roots.
+func nativeDeliverAgrees(h net.Host, host fs.Host, goRoot fs.HostRoot, ergoRoot fs.HostRoot, parts []string, refuse bool) bool {
+	let plan = nativeDeliverPlan(parts, refuse)
+	let goSide = nativeDeliver(h, host, goRoot, plan, true, false)
+	let ergoSide = nativeDeliver(h, host, ergoRoot, plan, false, false)
+	let want = if refuse { "refused:404:" + plan.body + "|" } else { "ok:200|out.txt=" + plan.body + ";" }
+	let goSink = nativeDeliver(h, host, goRoot, plan, true, true)
+	let ergoSink = nativeDeliver(h, host, ergoRoot, plan, false, true)
+	let wantSink = if refuse { want } else { "sink:sink-full|" }
+	goSide == ergoSide && ergoSide == want && goSink == ergoSink && ergoSink == wantSink
+}
+
+// nativeDeliverNewVerdict is the checks on the test's hosts, which a
+// law's body cannot make: two roots of their own under the test folder.
+func nativeDeliverNewVerdict() nativeDeliverVerdict needs os.TestAmbient | os.TestLoopback {
+	let failed = nativeDeliverVerdict{agreesOf: func(_ []string, _ bool) bool { false }}
+	let h = net.NewTestHost()
+	let host = fs.NewTestHost()
+	let folder = fs.TestRootFolder()
+	fs.MkdirAll(host, "deliver-go") catch {
+	case fs.Denied, fs.Failed:
+		return failed
+	}
+	fs.MkdirAll(host, "deliver-ergo") catch {
+	case fs.Denied, fs.Failed:
+		return failed
+	}
+	let goRoot = fs.OpenTestRoot(folder, "deliver-go") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return failed
+	}
+	let ergoRoot = fs.OpenTestRoot(folder, "deliver-ergo") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return failed
+	}
+	nativeDeliverVerdict{agreesOf: func(parts []string, refuse bool) bool { nativeDeliverAgrees(h, host, goRoot, ergoRoot, parts, refuse) }}
+}
+
+// nativeDeliverOnCheck is the law's host and verdict.
+let nativeDeliverOnCheck = context needs os.TestAmbient | os.TestLoopback {
+	nativeDeliverCheck: nativeDeliverNewVerdict(),
+}
+
+// nativeServeStatus is the drawn HTTP status a case answers with: a
+// standard status whose text Go and wire_head both write and whose
+// response carries a body, so 1xx, 204 and 304 stay out.
+func nativeServeStatus(pick uint16) int {
+	let statuses = []int{200, 201, 202, 400, 401, 403, 404, 409, 410, 500, 501, 502, 503, 504}
+	statuses[int(pick)%statuses.Len()]
+}
+
+// nativeServeParts bounds the drawn body parts so a whole answer fits
+// nettest's 64 KiB pipe buffer before the client reads it: at most 64
+// parts and 2048 bytes of body.
+func nativeServeParts(parts []string) []string {
+	let mut out = []string{}
+	let mut left = 2048
+	for p in parts {
+		if out.Len() >= 64 || left <= 0 {
+			break
+		}
+		let part = if p.Len() > left { p[0:left] } else { p }
+		out = out.Append(part)
+		left = left - part.Len()
+	}
+	out
+}
+
+// nativeServeText is parts joined as one body.
+func nativeServeText(parts []string) string {
+	let mut text = ""
+	for p in parts {
+		text = text + p
+	}
+	text
+}
+
+// nativeServeAnswer is the handler both routes run: a buffered SendBytes
+// or a Stream of parts for the drawn status and header, then a second
+// answer that must fail Started and records that in probe.
+func nativeServeAnswer(_ Request, status int, parts []string, stream bool, probe sync.Ref[string]) Response fails Started needs Streaming {
+	let header = []Field{
+		Field{Name: "Content-Type", Value: "text/plain; charset=utf-8"},
+		Field{Name: "X-Mark", Value: strconv.Itoa(status)},
+		Field{Name: "X-Parts", Value: strconv.Itoa(parts.Len())},
+		Field{Name: "X-List", Value: "one"},
+		Field{Name: "X-List", Value: "two"},
+	}
+	if stream {
+		let first = try Stream(status, header, func(w BodyWriter) fails WriteFailed {
+			for p in parts {
+				try w.Write(p)
+			}
+		})
+		let _ = Stream(status+1, []Field{}, func(_ BodyWriter) fails WriteFailed {}) catch {
+		case Started:
+			probe.Set("started")
+			Response{Status: 0, Header: []Field{}, Body: ""}
+		}
+		if probe.Get() == "" {
+			probe.Set("answered")
+		}
+		first
+	} else {
+		let first = try SendBytes(status, header, nativeServeText(parts).Bytes())
+		let _ = SendBytes(status+1, []Field{}, "second".Bytes()) catch {
+		case Started:
+			probe.Set("started")
+			Response{Status: 0, Header: []Field{}, Body: ""}
+		}
+		if probe.Get() == "" {
+			probe.Set("answered")
+		}
+		first
+	}
+}
+
+// nativeServeVisible is fields without Go's Date, sorted by name as
+// responseFields sorts them.
+func nativeServeVisible(fields []Field) []Field {
+	let mut out = []Field{}
+	for f in fields {
+		if !strings.EqualFold(f.Name, "Date") {
+			out = out.Append(f)
+		}
+	}
+	sortHeadFields(out)
+}
+
+// nativeServeSummary is a response as status, visible header set and
+// body bytes: what the law compares between the two routes.
+func nativeServeSummary(status int, fields []Field, body string) string {
+	strconv.Itoa(status) + "\n" + fieldsText(nativeServeVisible(fields)) + "\n" + body
+}
+
+// nativeServeRequest is the raw GET request both routes receive.
+func nativeServeRequest(addr string) string {
+	let mut text = ""
+	writeRequestHead(func(part string) { text = text + part }, Head{Method: "GET", Target: "/", Status: 0, Fields: []Field{Field{Name: "Host", Value: addr}}})
+	text
+}
+
+// nativeServeSend writes request to c and reports whether all of it went.
+func nativeServeSend(c net.Conn, request string) bool {
+	c.Write(request) catch {
+	case net.Failed:
+		return false
+	}
+	true
+}
+
+// nativeServeGoSummary runs the Go binding over c and summarises its
+// response, or the SendFailed that ended it.
+func nativeServeGoSummary(c own net.Conn, limits Limits) string {
+	let answer = readResponse(c, limits, "GET") catch {
+	case SendFailed as f:
+		return "failed:" + f.Reason
+	}
+	nativeServeSummary(answer.Status, answer.Header, answer.Body)
+}
+
+// nativeServeChunked is whether head frames a chunked body.
+func nativeServeChunked(head Head) bool {
+	match Header(head.Fields, "Transfer-Encoding") {
+	case option.Some as te:
+		return strings.Contains(strings.ToLower(te.Value), "chunked")
+	case option.None:
+	}
+	false
+}
+
+// nativeServeRawSummary parses one raw response text as readResponse
+// parses a connection and summarises it; a body whose framing is cut
+// short is named "bad-body:" so a missing last chunk never equals Go's.
+func nativeServeRawSummary(raw string, limits Limits) string {
+	match strings.Cut(raw, "\r\n\r\n") {
+	case option.None:
+		return "short-head"
+	case option.Some as parts:
+		let head = responseHeadOf(parts.Value.Before+"\r\n\r\n", limits.MaxHeaderBytes) catch {
+		case HeadTooLarge, Malformed:
+			return "bad-head"
+		}
+		let mut rest = parts.Value.After
+		let read = func() string {
+			let part = rest
+			rest = ""
+			part
+		}
+		let chunked = nativeServeChunked(head)
+		let mut length = -1
+		if !chunked {
+			match Header(head.Fields, "Content-Length") {
+			case option.Some as cl:
+				length = strconv.Atoi(cl.Value) catch {
+				case strconv.Malformed, strconv.OutOfRange:
+					return "bad-length"
+				}
+			case option.None:
+			}
+		}
+		let body = if chunked {
+			readBody(read, 0, true, limits.MaxBodyBytes)
+		} else if length >= 0 {
+			readBody(read, length, false, limits.MaxBodyBytes)
+		} else {
+			Buffered{Text: parts.Value.After}
+		}
+		match body {
+		case Buffered as b:
+			return nativeServeSummary(head.Status, responseFields(head.Fields), b.Text)
+		case BodyTooLarge as t:
+			return "large:" + strconv.Itoa(t.Limit)
+		case BodyReadFailed as f:
+			return "bad-body:" + f.Reason
+		}
+	}
+}
+
+// nativeServeErgoServe serves the law's handler with serveBodyAsServe
+// on a fresh nettest listener, publishing its address and opening ready.
+func nativeServeErgoServe(pipe nettest.Pipe, limits Limits, code int, parts []string, stream bool, probe sync.Ref[string], finished sync.Latch, addr sync.Ref[string], ready sync.Latch) needs time.Scheduler {
+	let l = nettest.Listen(pipe, "127.0.0.1:0") catch {
+	case net.ListenFailed:
+		ready.Open()
+		return
+	}
+	addr.Set(l.Addr())
+	ready.Open()
+	serveBodyAsServe(l, limits, func(r Request) Response fails Started needs Streaming {
+		let answer = try nativeServeAnswer(r, code, parts, stream, probe)
+		finished.Open()
+		answer
+	}) catch {
+	case InvalidLimits:
+	}
+}
+
+// ServeAnswersAsGoOverThePipeNetwork: over nettest's memory network, a
+// raw client's request answered by the Go binding through Serve and by
+// serveBodyAsServe (serveBody and exchangeBody) receives the same
+// status, header set and body bytes, for a buffered SendBytes or a
+// Stream in the drawn parts, and a second answer fails Started on both.
+law ServeAnswersAsGoOverThePipeNetwork(status uint16, parts []string, stream bool) {
+	let code = nativeServeStatus(status)
+	let bounded = nativeServeParts(parts)
+	with context { time.Scheduler: time.NewManual(0) } {
+		let limits = loopbackLimits()
+		let goPipe = nettest.NewPipe()
+		let goListener = nettest.Listen(goPipe, "127.0.0.1:0") catch {
+		case net.ListenFailed:
+			return false
+		}
+		let goProbe = sync.NewRef[string]("")
+		let goServer = task.Go() {
+			Serve(goListener, limits, func(r Request) Response fails Started needs Streaming {
+				try nativeServeAnswer(r, code, bounded, stream, goProbe)
+			}) catch {
+			case InvalidLimits:
+			}
+		}
+		let goAddr = goListener.Addr()
+		let goConn = nettest.Dial(goPipe, goAddr) catch {
+		case net.DialFailed:
+			goServer.Stop()
+			return false
+		}
+		if !nativeServeSend(goConn, nativeServeRequest(goAddr)) {
+			goServer.Stop()
+			return false
+		}
+		let goSummary = nativeServeGoSummary(goConn, limits)
+		goServer.Stop()
+
+		let ergoPipe = nettest.NewPipe()
+		let ergoAddr = sync.NewRef[string]("")
+		let ergoReady = sync.NewLatch()
+		let ergoProbe = sync.NewRef[string]("")
+		let finished = sync.NewLatch()
+		let ergoServer = task.Go() {
+			nativeServeErgoServe(ergoPipe, limits, code, bounded, stream, ergoProbe, finished, ergoAddr, ergoReady)
+		}
+		sync.Await(ergoReady)
+		if ergoAddr.Get() == "" {
+			ergoServer.Stop()
+			return false
+		}
+		let ergoConn = nettest.Dial(ergoPipe, ergoAddr.Get()) catch {
+		case net.DialFailed:
+			ergoServer.Stop()
+			return false
+		}
+		if !nativeServeSend(ergoConn, nativeServeRequest(ergoAddr.Get())) {
+			ergoConn.Close()
+			ergoServer.Stop()
+			return false
+		}
+		sync.Await(finished)
+		let raw = ergoConn.Read() catch {
+		case net.Failed:
+			"read-failed"
+		}
+		ergoConn.Close()
+		ergoServer.Stop()
+		let ergoSummary = nativeServeRawSummary(raw, limits)
+		goSummary == ergoSummary && goProbe.Get() == "started" && ergoProbe.Get() == "started"
+	}
 }

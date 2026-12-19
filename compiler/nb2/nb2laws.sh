@@ -2,7 +2,7 @@
 # nb2laws.sh OUT [PKG...]: runs the repository's own top-level laws as a
 # Go-free oracle for compiler/nb2. Builds compiler/nb2/cmd/nb2 with the
 # tree's bin/ergo, then runs "nb2 laws" on the named packages and has
-# scripts/agreejudge -laws judge its failures against
+# "nb2 judge -laws" judges its failures against
 # compiler/nb2/testdata/known-found-laws.txt (rows "PKG.LAW TIERS KIND TEXT
 # -- REASON", the format of known-found.txt: a row excuses only the tier,
 # kind and text it names). Prints refusals by cause, a FOUND line per
@@ -43,7 +43,8 @@ if ! grep -q '^laws holds ' "$log"; then
 	if [ "$rc" -ne 0 ]; then exit "$rc"; fi
 	exit 1
 fi
-# The judge: one line per failing (law, tier) in scripts/agreejudge's form,
+# The judge (nb2 judge, the agreement judge's command in Ergo): one line per
+# failing (law, tier) in the agreement judge's form,
 # "PKG.LAW TIER KIND DETAIL" (rc-native's "rc native leak:" lines are kind
 # leak, its other lines kind crash), the targets as "@scope" lines and each
 # tier's "@count TIER HOLDS REFUSED TOTAL".
@@ -63,5 +64,4 @@ outcomes="$out/outcomes.txt"
 		/^rc native laws holds / { print "@count rcnative", $5, $11, $13 }' "$log"
 } >"$outcomes"
 grep -v -e '^FOUND ' -e '^laws holds ' -e '^native laws holds ' -e '^rc native laws holds ' "$log" || true
-go build -o "$out/agreejudge" ./scripts/agreejudge
-exec "$out/agreejudge" -laws -outcomes "$outcomes" -known "$kf_file"
+exec "$out/nb2" judge -laws -outcomes "$outcomes" -known "$kf_file"

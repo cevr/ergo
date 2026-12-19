@@ -1,0 +1,15 @@
+#!/bin/sh
+# systemd-run shim for a box with no user systemd (land.sh's box kit): the box
+# is the bound. It drops systemd-run's options up to "--", keeps the
+# environment they set (-E/--setenv VAR=VALUE) and runs the rest.
+while [ $# -gt 0 ] && [ "$1" != -- ]; do
+  case $1 in
+    -E | --setenv) export "$2"; shift 2 ;;
+    -E?*) export "${1#-E}"; shift ;;
+    --setenv=*) export "${1#--setenv=}"; shift ;;
+    -p | --property | -u | --unit | --slice | -M | --machine | -H | --host) shift 2 ;;
+    *) shift ;;
+  esac
+done
+[ $# -gt 0 ] && shift
+exec "$@"

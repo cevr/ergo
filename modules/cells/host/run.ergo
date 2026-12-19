@@ -79,9 +79,13 @@ func oneFramePerPatch(seed int) bool needs time.Scheduler {
 	writes <= Patches(&h)+Redraws(&h) && screen == Grid(&h)
 }
 
-// flush writes the frames drawn since the last flush.
+// flush writes the frames drawn since the last flush, then the live
+// regions' OSC 9 notifications said with them.
 func flush[S, E, D, F](h mut Host[S, E, D, F]) needs io.Stdout {
 	for f in Take(h) {
 		io.Stdout.Print(f)
+	}
+	for n in TakeNotices(h) {
+		io.Stdout.Print(n)
 	}
 }

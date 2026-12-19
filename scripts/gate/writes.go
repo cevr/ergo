@@ -18,15 +18,16 @@ import (
 // fresh clone: git's index under the go command's VCS stamp (batch-9 try3),
 // then bin/ergo, which "build bin/ergo" links in a clone that has none
 // (try4: the sweeps of internal/bindc, internal/stage0front and
-// scripts/gate/replay failed with "bin/ergo changed during"). The rule, for
-// every tier: a step that writes inside the checkout says so (Step.Writes);
-// no sweep starts before every such step has ended (sweepsAfterWriters);
-// and each sweep fails on any change of the checkout during its run, so a
-// writer that does not say so is found on the first run it overlaps a
-// sweep, not only when the swept package reads what it wrote
-// (sweepCheckout). Ordering costs the sweeps the time from the end of "go
-// test build", which they need, to the end of "build bin/ergo", which needs
-// it too: about a second (try4 log: 0.8 s).
+// scripts/gate/replay failed with "bin/ergo changed during"). "build
+// bin/ergo-self" (scripts/build-ergo.sh) also writes bin/, both binaries.
+// The rule, for every tier: a step that writes inside the checkout says so
+// (Step.Writes); no sweep starts before every such step has ended
+// (sweepsAfterWriters); and each sweep fails on any change of the checkout
+// during its run, so a writer that does not say so is found on the first
+// run it overlaps a sweep, not only when the swept package reads what it
+// wrote (sweepCheckout). Ordering costs the sweeps the time from the end of
+// "go test build", which they need, to the end of the build steps, which
+// need it too: about a second (try4 log: 0.8 s).
 
 // sweepsAfterWriters gives, for each step, the steps it starts after
 // without needing their pass: for a sweep step, every step that writes the

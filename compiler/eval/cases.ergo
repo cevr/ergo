@@ -4,6 +4,7 @@ import compiler/check/facts
 import compiler/check/load
 import compiler/check/types
 import compiler/syntax
+import dense
 import strconv
 import option
 import slices
@@ -1704,73 +1705,185 @@ func IdenticalVals(arena ValArena, a Val, b Val) bool {
 	a.Data == b.Data
 }
 
-func typeContainsNamedCycle(prog Program, tid uint32, target uint32, depth int) bool {
-	if depth <= 0 || int(tid) >= prog.Types.Kind.Len() {
-		return false
+// judgeRankInfinite is the rank of a type with no finite value while it is
+// solved, as check.ValueRanks's infinite.
+let judgeRankInfinite = 1000000000
+
+// rankReach collects the named types (records, unions and defined types)
+// tid reaches into open, once each: the set ValueRanks solves.
+func rankReach(tp TypePool, tid uint32, open mut Map[uint32, bool], order mut []uint32) {
+	let idx = int(tid)
+	if idx < 0 || idx >= tp.Kind.Len() {
+		return
 	}
-	let kd = prog.Types.Kind[int(tid)]
-	if kd == KindRecord || kd == KindTuple {
-		let start = int(prog.Types.Aux[int(tid)])
-		let cnt = int(prog.Types.Count[int(tid)])
-		for i in 0..cnt {
-			let ft = prog.Types.FieldType[start+i]
-			if ft == target || typeContainsNamedCycle(prog, ft, target, depth-1) {
-				return true
+	let kd = tp.Kind[idx]
+	if kd == KindRecord || kd == KindUnion || kd == KindDefined {
+		if (*open).Get(tid) != option.None {
+			return
+		}
+		(*open)[tid] = true
+		*order = (*order).Append(tid)
+		if kd == KindDefined {
+			rankReach(tp, tp.Elem[idx], open, order)
+		} else {
+			let start = int(tp.Aux[idx])
+			let cnt = int(tp.Count[idx])
+			for i in 0..cnt {
+				rankReach(tp, tp.FieldType[start+i], open, order)
 			}
 		}
-	}
-	if kd == KindSlice {
-		let et = prog.Types.Elem[int(tid)]
-		return et == target || typeContainsNamedCycle(prog, et, target, depth-1)
-	}
-	false
-}
-
-func variantRank(prog Program, tid uint32, depth int) int {
-	if int(tid) >= prog.Types.Kind.Len() || depth <= 0 {
-		return 100
-	}
-	let kd = prog.Types.Kind[int(tid)]
-	if kd == KindBool || kd == KindInt || kd == KindFloat || kd == KindString || kd == KindDuration || kd == KindSlice || kd == KindMap {
-		return 0
+		return
 	}
 	if kd == KindTuple {
-		let start = int(prog.Types.Aux[int(tid)])
-		let cnt = int(prog.Types.Count[int(tid)])
-		let mut best = 0
+		let start = int(tp.Aux[idx])
+		let cnt = int(tp.Count[idx])
 		for i in 0..cnt {
-			let r = variantRank(prog, prog.Types.FieldType[start+i], depth-1) + 1
-			if r > best {
-				best = r
-			}
+			rankReach(tp, tp.FieldType[start+i], open, order)
 		}
-		return best
+		return
 	}
-	if kd == KindRecord {
-		let start = int(prog.Types.Aux[int(tid)])
-		let cnt = int(prog.Types.Count[int(tid)])
-		let mut best = 0
-		for i in 0..cnt {
-			let ft = prog.Types.FieldType[start+i]
-			if ft == tid || typeContainsNamedCycle(prog, ft, tid, 4) {
-				return 100
-			}
-			let r = variantRank(prog, ft, depth-1) + 1
-			if r > best {
-				best = r
-			}
-		}
-		return best
+	if kd == KindSlice || kd == KindArray {
+		rankReach(tp, tp.Elem[idx], open, order)
+		return
 	}
-	1
+	if kd == KindMap {
+		rankReach(tp, tp.Elem[idx], open, order)
+		rankReach(tp, tp.Aux[idx], open, order)
+	}
 }
 
-// SmallVariantTypes selects the smallest-ranked union variants for depth <= 0 fallback.
+// rankMaxOf is the largest rank of a record's or tuple's fields: -1 for
+// no field, judgeRankInfinite - 1 when one has no finite value.
+func rankMaxOf(tp TypePool, start int, cnt int, cur Map[uint32, int], open Map[uint32, bool]) int {
+	let mut most = -1
+	for i in 0..cnt {
+		let k = rankOf(tp, tp.FieldType[start+i], cur, open)
+		if k >= judgeRankInfinite {
+			return judgeRankInfinite - 1
+		}
+		if k > most {
+			most = k
+		}
+	}
+	most
+}
+
+// rankOf is ValueRanks's rank of tid: an open named type's current rank,
+// else its underlying shape's rank (a struct or union adds one, a basic
+// type, slice or Map is 0).
+func rankOf(tp TypePool, tid uint32, cur Map[uint32, int], open Map[uint32, bool]) int {
+	let idx = int(tid)
+	if idx < 0 || idx >= tp.Kind.Len() {
+		return 0
+	}
+	if open.Get(tid) != option.None {
+		match cur.Get(tid) {
+		case option.Some{Value: k}:
+			return k
+		case option.None:
+			return judgeRankInfinite
+		}
+	}
+	let kd = tp.Kind[idx]
+	if kd == KindTuple || kd == KindRecord {
+		return 1 + rankMaxOf(tp, int(tp.Aux[idx]), int(tp.Count[idx]), cur, open)
+	}
+	if kd == KindUnion {
+		let start = int(tp.Aux[idx])
+		let cnt = int(tp.Count[idx])
+		let mut least = judgeRankInfinite
+		for i in 0..cnt {
+			let k = rankOf(tp, tp.FieldType[start+i], cur, open)
+			if k < least {
+				least = k
+			}
+		}
+		if least >= judgeRankInfinite {
+			return judgeRankInfinite
+		}
+		return least + 1
+	}
+	if kd == KindDefined {
+		return rankOf(tp, tp.Elem[idx], cur, open)
+	}
+	if kd == KindOp {
+		return judgeRankInfinite
+	}
+	0
+}
+
+// openRankOf is the rank of one open named type from the ranks cur of the
+// open set: a defined type its underlying's, a union one past its least
+// variant (none when all have no finite value), a record one past its
+// largest field.
+func openRankOf(tp TypePool, tid uint32, cur Map[uint32, int], open Map[uint32, bool]) int {
+	let idx = int(tid)
+	let kd = tp.Kind[idx]
+	if kd == KindDefined {
+		return rankOf(tp, tp.Elem[idx], cur, open)
+	}
+	if kd == KindUnion {
+		let start = int(tp.Aux[idx])
+		let cnt = int(tp.Count[idx])
+		let mut least = judgeRankInfinite
+		for i in 0..cnt {
+			let k = rankOf(tp, tp.FieldType[start+i], cur, open)
+			if k < least {
+				least = k
+			}
+		}
+		if least >= judgeRankInfinite {
+			return judgeRankInfinite
+		}
+		return least + 1
+	}
+	1 + rankMaxOf(tp, int(tp.Aux[idx]), int(tp.Count[idx]), cur, open)
+}
+
+// variantRank is tid's least finite-value rank (check.ValueRanks.Rank): -1
+// when tid has no finite value. A union variant's rank counts its fields,
+// nested unions included, so SmallVariantTypes picks the same smallest
+// variants as stage 0's testplan.SmallVariants.
+func variantRank(prog Program, tid uint32) int {
+	let tp = prog.Types
+	let mut open = Map[uint32, bool]{}
+	let mut order = []uint32{}
+	rankReach(tp, tid, &open, &order)
+	let mut cur = Map[uint32, int]{}
+	for id in order {
+		cur[id] = judgeRankInfinite
+	}
+	let mut changed = true
+	for changed {
+		changed = false
+		for id in order {
+			let k = openRankOf(tp, id, cur, open)
+			let old = match cur.Get(id) {
+			case option.Some{Value: v}:
+				v
+			case option.None:
+				judgeRankInfinite
+			}
+			if k < old {
+				cur[id] = k
+				changed = true
+			}
+		}
+	}
+	let r = rankOf(tp, tid, cur, open)
+	if r >= judgeRankInfinite { -1 } else { r }
+}
+
+// SmallVariantTypes selects the smallest-ranked finite union variants for
+// depth <= 0 fallback, as stage 0's testplan.SmallVariants does.
 func SmallVariantTypes(prog Program, variants []uint32) []uint32 {
 	let mut least = -1
 	let mut small = []uint32{}
 	for v in variants {
-		let r = variantRank(prog, v, 4)
+		let r = variantRank(prog, v)
+		if r < 0 {
+			continue
+		}
 		if least < 0 || r < least {
 			least = r
 			small = []uint32{v}
@@ -1873,17 +1986,271 @@ func generateRefinedVal(prog mut Program, tab RefinementTable, refIdx uint32, r 
 	(AllocStrVal(&prog.Arena, typeIdx, txt), true)
 }
 
+func typeListHas(xs []uint32, x uint32) bool {
+	for y in xs {
+		if y == x {
+			return true
+		}
+	}
+	false
+}
+
+func ctorFnName(typeName string) string {
+	if typeName.Len() == 0 {
+		return "New"
+	}
+	let dec = utf8.DecodeRuneInString(typeName)
+	let head = typeName[0:dec.Size]
+	if utf8.IsUpper(dec.Rune) {
+		return "New" + typeName
+	}
+	"new" + strings.ToUpper(head) + typeName[dec.Size:typeName.Len()]
+}
+
+func exportedName(name string) bool {
+	if name.Len() == 0 {
+		return false
+	}
+	let dec = utf8.DecodeRuneInString(name)
+	utf8.IsUpper(dec.Rune)
+}
+
+func ctorFnSignatureOk(prog Program, fn FnMeta) bool {
+	let pi = int(fn.Pkg)
+	let fi = int(fn.File)
+	if pi >= prog.FileParsed.Len() || fi >= prog.FileParsed[pi].Len() {
+		return false
+	}
+	let p = prog.FileParsed[pi][fi]
+	let dc = syntax.NodeAt(p.Tree, int(fn.Node))
+	if syntax.KindOf(p.Tree, dc) != syntax.KFuncDecl {
+		return false
+	}
+	let fd = syntax.FuncDeclOf(p.Tree, dc)
+	match dense.Unpack(fd.TypeParams) {
+	case option.Some{Value: tpn}:
+		if syntax.KindOf(p.Tree, tpn) == syntax.KFieldList && syntax.Len(syntax.FieldListOf(p.Tree, tpn).List) > 0 {
+			return false
+		}
+	case option.None:
+	}
+	if syntax.KindOf(p.Tree, fd.Type) != syntax.KFuncType {
+		return false
+	}
+	let ft = syntax.FuncTypeOf(p.Tree, fd.Type)
+	match dense.Unpack(ft.Needs) {
+	case option.Some{Value: nc}:
+		if syntax.KindOf(p.Tree, nc) == syntax.KNeedsClause && syntax.Len(syntax.NeedsClauseOf(p.Tree, nc).Names) > 0 {
+			return false
+		}
+	case option.None:
+	}
+	true
+}
+
+func ctorCandidateFn(prog Program, tid uint32) (uint32, bool) {
+	if int(tid) >= prog.Types.Kind.Len() {
+		return (uint32(0), false)
+	}
+	let kd = prog.Types.Kind[int(tid)]
+	if kd != KindRecord && kd != KindUnion && kd != KindDefined {
+		return (uint32(0), false)
+	}
+	let name = prog.Types.Name[int(tid)]
+	if name == "" || strings.Contains(name, "[") {
+		return (uint32(0), false)
+	}
+	let pkg = prog.Types.Pkg[int(tid)]
+	let key = "\(pkg):\(ctorFnName(name))"
+	match prog.FnByKey.Get(key) {
+	case option.Some{Value: fnIdx}:
+		let fm = prog.Fns[int(fnIdx)]
+		if fm.Kind != FnKindFunc || fm.IsMethod || fm.IsNative || fm.ReturnType != tid || fm.FailsType != TypeVoid {
+			return (uint32(0), false)
+		}
+		if !ctorFnSignatureOk(prog, fm) {
+			return (uint32(0), false)
+		}
+		return (fnIdx, true)
+	case option.None:
+	}
+	(uint32(0), false)
+}
+
+func recordPrivateField(prog Program, tid uint32) bool {
+	let start = int(prog.Types.Aux[int(tid)])
+	let cnt = int(prog.Types.Count[int(tid)])
+	for i in 0..cnt {
+		if !exportedName(prog.Types.FieldName[start+i]) {
+			return true
+		}
+	}
+	false
+}
+
+func ctorGeneratable(prog Program, tid uint32, fromPkg uint32, stack mut []uint32, seen mut []uint32) bool {
+	if int(tid) >= prog.Types.Kind.Len() {
+		return false
+	}
+	let kd = prog.Types.Kind[int(tid)]
+	if kd == KindBool || kd == KindInt || kd == KindFloat || kd == KindString || kd == KindDuration || kd == KindVoid {
+		return true
+	}
+	if kd == KindSlice {
+		return ctorGeneratable(prog, prog.Types.Elem[int(tid)], fromPkg, stack, seen)
+	}
+	if kd == KindMap {
+		if !ctorGeneratable(prog, prog.Types.Elem[int(tid)], fromPkg, stack, seen) {
+			return false
+		}
+		return ctorGeneratable(prog, prog.Types.Aux[int(tid)], fromPkg, stack, seen)
+	}
+	if kd == KindTuple {
+		let start = int(prog.Types.Aux[int(tid)])
+		let cnt = int(prog.Types.Count[int(tid)])
+		for i in 0..cnt {
+			if !ctorGeneratable(prog, prog.Types.FieldType[start+i], fromPkg, stack, seen) {
+				return false
+			}
+		}
+		return true
+	}
+	if kd == KindFunc {
+		return prog.Types.Count[int(tid)] == uint32(0) && prog.Types.Elem[int(tid)] == TypeVoid && prog.Types.Fails[int(tid)] == TypeVoid
+	}
+	if kd == KindPointer || kd == KindParam || kd == KindArray || kd == KindOp {
+		return false
+	}
+	let named = (kd == KindRecord || kd == KindUnion || kd == KindDefined) && prog.Types.Name[int(tid)] != ""
+	if named {
+		if typeListHas(*seen, tid) {
+			return true
+		}
+		(*seen) = (*seen).Append(tid)
+		if typeListHas(*stack, tid) {
+			return false
+		}
+		let (cfn, hasCtor) = ctorCandidateFn(prog, tid)
+		if hasCtor {
+			(*stack) = (*stack).Append(tid)
+			let ok = ctorParamsGeneratable(prog, cfn, prog.Types.Pkg[int(tid)], stack)
+			(*stack) = (*stack)[0 : (*stack).Len()-1]
+			if ok {
+				return true
+			}
+		}
+	}
+	if kd == KindRecord {
+		if named && prog.Types.Pkg[int(tid)] != fromPkg && recordPrivateField(prog, tid) {
+			return false
+		}
+		let start = int(prog.Types.Aux[int(tid)])
+		let cnt = int(prog.Types.Count[int(tid)])
+		for i in 0..cnt {
+			if !ctorGeneratable(prog, prog.Types.FieldType[start+i], fromPkg, stack, seen) {
+				return false
+			}
+		}
+		return true
+	}
+	if kd == KindUnion {
+		let start = int(prog.Types.Aux[int(tid)])
+		let cnt = int(prog.Types.Count[int(tid)])
+		if cnt == 0 {
+			return false
+		}
+		for i in 0..cnt {
+			let vt = prog.Types.FieldType[start+i]
+			if prog.Types.Kind[int(vt)] == KindParam {
+				return false
+			}
+			if !ctorGeneratable(prog, vt, fromPkg, stack, seen) {
+				return false
+			}
+		}
+		return true
+	}
+	if kd == KindDefined {
+		let under = prog.Types.Elem[int(tid)]
+		if under == TypeVoid {
+			return true
+		}
+		return ctorGeneratable(prog, under, fromPkg, stack, seen)
+	}
+	false
+}
+
+func ctorParamsGeneratable(prog Program, fnIdx uint32, fromPkg uint32, stack mut []uint32) bool {
+	let fm = prog.Fns[int(fnIdx)]
+	for i in 0..int(fm.ParamCount) {
+		let pt = prog.ParamTypes[int(fm.ParamStart)+i]
+		let mut seen = []uint32{}
+		if !ctorGeneratable(prog, pt, fromPkg, stack, &seen) {
+			return false
+		}
+	}
+	true
+}
+
+func findCtorFn(prog Program, tid uint32) (uint32, bool) {
+	let (fnIdx, has) = ctorCandidateFn(prog, tid)
+	if !has {
+		return (uint32(0), false)
+	}
+	let mut stack = []uint32{tid}
+	if !ctorParamsGeneratable(prog, fnIdx, prog.Types.Pkg[int(tid)], &stack) {
+		return (uint32(0), false)
+	}
+	(fnIdx, true)
+}
+
 // GenerateVal generates a deterministic value of typeIdx using GenStream r at structural depth.
 func GenerateVal(prog mut Program, tab RefinementTable, r mut GenStream, typeIdx uint32, depth int) (Val, bool) {
+	let mut ctorStack = []uint32{}
+	generateValIn(prog, tab, r, typeIdx, depth, &ctorStack)
+}
+
+// generateValIn draws a value of typeIdx, using its package's New<T> constructor when it has one.
+func generateValIn(prog mut Program, tab RefinementTable, r mut GenStream, typeIdx uint32, depth int, ctorStack mut []uint32) (Val, bool) {
 	streamCharge(r, uint64(1))
 	if r.Exhausted || int(typeIdx) >= prog.Types.Kind.Len() {
 		return (UnitVal(), false)
+	}
+	let kd = prog.Types.Kind[int(typeIdx)]
+	if kd == KindRecord || kd == KindUnion || kd == KindDefined {
+		if !typeListHas(*ctorStack, typeIdx) {
+			let (ctorFn, hasCtor) = findCtorFn(*prog, typeIdx)
+			if hasCtor {
+				let fm = prog.Fns[int(ctorFn)]
+				let mut args = slices.WithCapacity[Val](int(fm.ParamCount))
+				(*ctorStack) = (*ctorStack).Append(typeIdx)
+				let mut argsOk = true
+				for i in 0..int(fm.ParamCount) {
+					let pt = prog.ParamTypes[int(fm.ParamStart)+i]
+					let (av, ok) = generateValIn(prog, tab, r, pt, depth-1, ctorStack)
+					if !ok {
+						argsOk = false
+						break
+					}
+					args = args.Append(av)
+				}
+				(*ctorStack) = (*ctorStack)[0 : (*ctorStack).Len()-1]
+				if !argsOk {
+					return (UnitVal(), false)
+				}
+				let mut vm = NewVM(*prog, DefaultBudget())
+				let ret = ExecuteFunction(prog, &vm, ctorFn, args)
+				if vm.Ctl != CtlNone {
+					return (UnitVal(), false)
+				}
+				return (ret, true)
+			}
+		}
 	}
 	let (refIdx, hasRef) = findRefinementByType(tab, typeIdx)
 	if hasRef {
 		return generateRefinedVal(prog, tab, refIdx, r, typeIdx, depth)
 	}
-	let kd = prog.Types.Kind[int(typeIdx)]
 	if kd == KindBool {
 		return (BoolVal(typeIdx, StreamBool(r)), true)
 	}
@@ -1911,7 +2278,7 @@ func GenerateVal(prog mut Program, tab RefinementTable, r mut GenStream, typeIdx
 		let mut elems = slices.WithCapacity[Val](n)
 		for i in 0..n {
 			let _ = i
-			let (ev, ok) = GenerateVal(prog, tab, r, elemT, depth-1)
+			let (ev, ok) = generateValIn(prog, tab, r, elemT, depth-1, ctorStack)
 			if !ok {
 				return (UnitVal(), false)
 			}
@@ -1930,8 +2297,8 @@ func GenerateVal(prog mut Program, tab RefinementTable, r mut GenStream, typeIdx
 		let mut cur = m
 		for i in 0..n {
 			let _ = i
-			let (kv, ok1) = GenerateVal(prog, tab, r, keyT, depth-1)
-			let (vv, ok2) = GenerateVal(prog, tab, r, valT, depth-1)
+			let (kv, ok1) = generateValIn(prog, tab, r, keyT, depth-1, ctorStack)
+			let (vv, ok2) = generateValIn(prog, tab, r, valT, depth-1, ctorStack)
 			if !ok1 || !ok2 {
 				return (UnitVal(), false)
 			}
@@ -1945,7 +2312,7 @@ func GenerateVal(prog mut Program, tab RefinementTable, r mut GenStream, typeIdx
 		let mut elems = slices.WithCapacity[Val](cnt)
 		for i in 0..cnt {
 			let ft = prog.Types.FieldType[start+i]
-			let (fv, ok) = GenerateVal(prog, tab, r, ft, depth-1)
+			let (fv, ok) = generateValIn(prog, tab, r, ft, depth-1, ctorStack)
 			if !ok {
 				return (UnitVal(), false)
 			}
@@ -1967,7 +2334,7 @@ func GenerateVal(prog mut Program, tab RefinementTable, r mut GenStream, typeIdx
 			return (UnitVal(), false)
 		}
 		let k = if vs.Len() > 1 { StreamIntn(r, vs.Len()) } else { 0 }
-		let (inner, ok) = GenerateVal(prog, tab, r, vs[k], depth-1)
+		let (inner, ok) = generateValIn(prog, tab, r, vs[k], depth-1, ctorStack)
 		if !ok {
 			return (UnitVal(), false)
 		}
@@ -1979,7 +2346,7 @@ func GenerateVal(prog mut Program, tab RefinementTable, r mut GenStream, typeIdx
 		let mut fields = slices.WithCapacity[Val](cnt)
 		for i in 0..cnt {
 			let ft = prog.Types.FieldType[start+i]
-			let (fv, ok) = GenerateVal(prog, tab, r, ft, depth-1)
+			let (fv, ok) = generateValIn(prog, tab, r, ft, depth-1, ctorStack)
 			if !ok {
 				return (UnitVal(), false)
 			}
@@ -1990,7 +2357,7 @@ func GenerateVal(prog mut Program, tab RefinementTable, r mut GenStream, typeIdx
 	if kd == KindDefined {
 		let under = prog.Types.Elem[int(typeIdx)]
 		if under != TypeVoid {
-			let (inner, ok) = GenerateVal(prog, tab, r, under, depth)
+			let (inner, ok) = generateValIn(prog, tab, r, under, depth, ctorStack)
 			if !ok {
 				return (UnitVal(), false)
 			}
@@ -1998,6 +2365,36 @@ func GenerateVal(prog mut Program, tab RefinementTable, r mut GenStream, typeIdx
 		}
 	}
 	(UnitVal(), false)
+}
+
+// GenerateValCallsPackageNew: a type whose package declares New<T> is
+// drawn by calling it on drawn arguments (runtime.md, Tests 6,
+// Constructors), as stage 0 draws it: every drawn Probe keeps the
+// invariant NewProbe makes, Sum == 2*X + 1, which drawing the two fields
+// apart would break.
+law GenerateValCallsPackageNew(seed uint64) {
+	let src = "type Probe { X int, Sum int }\n\nfunc NewProbe(x int) Probe { Probe{X: x, Sum: 2*x + 1} }\n"
+	let unit = load.Unit{
+		Tab:   load.TablesOf("", ""),
+		Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}},
+		Paths: []string{"p.ergo"},
+		Path:  "main",
+		Dir:   ".",
+	}
+	let (prog0, _) = CompileProgram(load.LoadAll([]load.Unit{unit}, []types.Iface{}, 1))
+	let mut prog = prog0
+	let probe = LookupTypeByKey(prog.Types, LookupDeclKey(prog.RootPkg, "Probe", []uint32{}))
+	assert probe != TypeVoid
+	let mut r = NewGenStream(seed, "probe", uint64(0))
+	for k in 1..9 {
+		StreamStart(&r, uint32(k))
+		let (v, ok) = GenerateVal(&prog, prog.RefSpecs, &r, probe, TestGenDepth)
+		assert ok && v.Tag == TagRecord && PackLen(prog.Arena, v) == uint32(2)
+		let x = Int64FromBits(ReadPackElem(prog.Arena, v, uint32(0)).Data)
+		let sum = Int64FromBits(ReadPackElem(prog.Arena, v, uint32(1)).Data)
+		assert sum == int64(2)*x+int64(1)
+	}
+	true
 }
 
 law SplitMixStreamReproducible(seed uint64, name string, caseIdx uint16) {

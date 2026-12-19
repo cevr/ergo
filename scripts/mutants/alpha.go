@@ -418,6 +418,9 @@ func alphaJobs(root string, jobs []Job, targetDirs []string, notes io.Writer) ([
 		}
 		var picked []string
 		for _, m := range l.Mutants {
+			if ergoRow(m) {
+				continue
+			}
 			if slices.ContainsFunc(killerIDs(m), func(id string) bool {
 				suite, _ := splitID(id)
 				suite, _, _ = strings.Cut(suite, "[")

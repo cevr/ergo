@@ -596,7 +596,7 @@ func fieldsOf(s mut store.Store, env types.Env, p syntax.Parsed, l dense.ID[synt
 			case syntax.Field as fd:
 				match dense.Unpack(fd.Type) {
 				case option.Some{Value: t}:
-					let ty = types.Resolve(s, env, t)
+					let ty = types.Resolve(s, types.WithOwnParams(env), t)
 					if fd.Dots >= 0 {
 						// An included record (..R): its fields, at this
 						// position, once the package's records are known
@@ -1022,14 +1022,14 @@ test MemberLawOfEmbeddingTypeIsKept {
 
 // Exported is k with only the tables an importer reads: file names
 // without duplicate syntax trees, signatures, records, parses,
-// interface identities, foreign types and node index.
+// interface identities, foreign types, roles and node index.
 func Exported(k Pkg) Pkg {
 	let mut files = []bind.File{}
 	let empty = syntax.EmptyParsed()
 	for f in k.Files {
 		files = files.Append(bind.File{Name: f.Name, Parsed: empty})
 	}
-	Pkg{..k, Files: files, U: bind.NoUses(), Ps: bind.PNodeIndex(k.Ps), Kinds: types.NoKinds(), Ext: []types.Ext{}, Ifaces: types.IdentityIfaces(k.Ifaces), Claims: []Claim{}, FunctionClaimIssues: []types.ClaimIssue{}, Roles: []types.Role{}, Deps: []Dep{}, Unions: infer.NoUnions()}
+	Pkg{..k, Files: files, U: bind.NoUses(), Ps: bind.PNodeIndex(k.Ps), Kinds: types.NoKinds(), Ext: []types.Ext{}, Ifaces: types.IdentityIfaces(k.Ifaces), Claims: []Claim{}, FunctionClaimIssues: []types.ClaimIssue{}, Roles: k.Roles, Deps: []Dep{}, Unions: infer.NoUnions()}
 }
 
 // Reached is k as a package below an importer's imports reads it

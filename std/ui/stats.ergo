@@ -612,6 +612,27 @@ law CountsLineText() {
 // the nodes run and the nodes kept are the tree's nodes below the root;
 // Commit visits each node it did not keep, the root included; and over
 // the run some pass keeps a node, so the kept count is reached.
+func statsCountsPass(f mut Frame[int], ps []prog, s []int) []Op[int] fails escapedBoundary {
+	let mut escaped = false
+	let ops = Render(f, func(g mut Frame[int], st []int) {
+		Column(g, Plain()) {
+			writeGroup(g, st[0], func() {
+				Text(g, "g\(st[0])")
+			})
+			for p in ps {
+				render(g, p, st, 0) catch {
+				case Missing, Pending:
+					escaped = true
+				}
+			}
+		}
+	}, s)
+	if escaped {
+		return escapedBoundary
+	}
+	ops
+}
+
 law CountsSumToPatch(seed int, steps int) {
 	let mut r = seeded(seed)
 	let ps = genRoot(&r).Append(pBox{slot: 1, kids: []prog{pSame{kids: []prog{pText{slot: 2}, pText{slot: 3}}, memo: true}}})
@@ -625,7 +646,7 @@ law CountsSumToPatch(seed int, steps int) {
 			s[2] = 7
 			s[3] = 9
 		}
-		let ops = try renderPass(&f, ps, s)
+		let ops = try statsCountsPass(&f, ps, s)
 		let c = PassCounts(&f)
 		let mut ins = 0
 		let mut mov = 0

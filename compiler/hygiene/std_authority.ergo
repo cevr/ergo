@@ -1,0 +1,1677 @@
+// One file per rule (see prose.ergo): the standard library's host authority
+// rules, Ergo twins of internal/stage0/stdlib's
+// TestStdHostProvidersHaveAuthority and TestStdExternCallersHoldAuthority.
+// The rules read the std tree's sources: a host provider type is built only
+// under Ambient and no exported std declaration hands it out without one,
+// and every std function whose body reaches a host extern holds Ambient or
+// a parameter of a held type. CheckRepoHygiene calls both over the
+// checkout, and the verify law plants one case per rule.
+
+import compiler/syntax
+import dense
+import filepath
+import fs
+import maps
+import option
+import slices
+import strings
+
+// StdAuthoritySource is one std source file the rules judge: Pkg is the
+// package path under std ("prelude" for std's root files), File is the
+// checkout-relative path used in findings, and Text is the source.
+type StdAuthoritySource {
+	Pkg  string,
+	File string,
+	Text string,
+}
+
+// stdAuthRawRef is a type name as a source writes it, resolved through the
+// file's imports when qualified and through the declaring package when not.
+type stdAuthRawRef {
+	target    string,
+	from      string,
+	name      string,
+	qualified bool,
+}
+
+// stdAuthType is one top-level type declaration of std.
+type stdAuthType {
+	pkg        string,
+	pkgName    string,
+	name       string,
+	full       string,
+	file       string,
+	line       int,
+	kind       string,
+	isExtern   bool,
+	unexported bool,
+	sealed     bool,
+	fields     []stdAuthRawRef,
+}
+
+// stdAuthFunc is one top-level function or extern of std, with the facts
+// the two rules need: its signature's type mentions and parameters, its
+// written capability row, whether it is a host extern, and the names its
+// body references.
+type stdAuthFunc {
+	pkg          string,
+	pkgName      string,
+	file         string,
+	line         int,
+	name         string,
+	exported     bool,
+	isExtern     bool,
+	hostExtern   bool,
+	hasBody      bool,
+	needsAmbient bool,
+	params       []string,
+	firstParam   string,
+	resultCount  int,
+	results      []string,
+	refs         Map[string, bool],
+	mentions     Map[string, bool],
+}
+
+// stdAuthFrame is one function or closure around a mint: its written needs
+// row and the top-level types of its parameters.
+type stdAuthFrame {
+	needsAmbient bool,
+	params       []string,
+}
+
+// stdAuthMint is one place std code builds a value of a declared type.
+type stdAuthMint {
+	pkg      string,
+	pkgName  string,
+	file     string,
+	line     int,
+	col      int,
+	declName string,
+	place    string,
+	typeFull string,
+	form     string,
+	frames   []stdAuthFrame,
+}
+
+// stdAuthParsed is one parsed source with its package and imports.
+type stdAuthParsed {
+	pkg     string,
+	pkgName string,
+	file    string,
+	src     string,
+	p       syntax.Parsed,
+	imports Map[string, string],
+}
+
+// stdAuthModel is the std declarations the rules walk.
+type stdAuthModel {
+	files     []stdAuthParsed,
+	types     Map[string, stdAuthType],
+	typeOrder []string,
+	funcs     []stdAuthFunc,
+}
+
+// stdAuthFieldsInfo is a field list's parameter/result names, resolved
+// top-level named types, and first resolved type.
+type stdAuthFieldsInfo {
+	names []string,
+	fulls []string,
+	first string,
+	count int,
+}
+
+// stdAuthMentionItem is an exported declaration the mentions rule judges.
+type stdAuthMentionItem {
+	pkgName      string,
+	pkg          string,
+	file         string,
+	line         int,
+	label        string,
+	exporter     string,
+	isExtern     bool,
+	needsAmbient bool,
+	params       []string,
+	mentions     Map[string, bool],
+}
+
+// stdAuthExported reports whether name is exported.
+func stdAuthExported(name string) bool {
+	name.Len() > 0 && name[0] >= 65 && name[0] <= 90
+}
+
+// stdAuthTextOf is a node's source text from its start to its end.
+func stdAuthTextOf(p syntax.Parsed, id dense.ID[syntax.Node]) string {
+	let src = syntax.SourceOf(p)
+	src[syntax.NodePos(p, id):syntax.NodeEnd(p, id)]
+}
+
+// stdAuthHas is m[k]'s bool, false when absent.
+func stdAuthHas(m Map[string, bool], k string) bool {
+	match m.Get(k) {
+	case option.Some{Value: v}:
+		v
+	case option.None:
+		false
+	}
+}
+
+// stdAuthSortCompact returns items sorted with adjacent duplicates dropped.
+func stdAuthSortCompact(items []string) []string {
+	let sorted = slices.Sort(items)
+	let mut out = []string{}
+	let mut first = true
+	let mut prev = ""
+	for s in sorted {
+		if first || s != prev {
+			out = out.Append(s)
+			prev = s
+			first = false
+		}
+	}
+	out
+}
+
+// stdAuthSet adds k to m when it is not already set.
+func stdAuthSet(m mut Map[string, bool], k string) {
+	if k != "" && !stdAuthHas(*m, k) {
+		(*m)[k] = true
+	}
+}
+
+// stdAuthLastSegment is text after its last dot.
+func stdAuthLastSegment(text string) string {
+	let at = strings.LastIndex(text, ".")
+	if at < 0 { text } else { text[at+1 : text.Len()] }
+}
+
+// stdAuthBaseName is the package name of a std path: its last segment,
+// "prelude" for the root.
+func stdAuthBaseName(path string) string {
+	if path == "prelude" || path == "" {
+		return "prelude"
+	}
+	stdAuthLastSegment(path)
+}
+
+// stdAuthClearPath strips quotes or backticks an import path carries.
+func stdAuthClearPath(text string) string {
+	let mut s = text
+	if s.Len() >= 2 && (s[0] == '"' || s[0] == '`') && s[s.Len()-1] == s[0] {
+		s = s[1 : s.Len()-1]
+	}
+	s
+}
+
+// stdAuthImports reads a file's Ergo imports (`import [alias] path`),
+// ignoring Go imports (`import go [alias] path`).
+func stdAuthImports(src string) Map[string, string] {
+	let mut out = Map[string, string]{}
+	for line in strings.Split(src, "\n") {
+		let at = strings.Index(line, "//")
+		let code = if at >= 0 { line[0:at] } else { line }
+		let words = strings.Fields(code)
+		if words.Len() < 2 || words[0] != "import" || words[1] == "go" {
+			continue
+		}
+		let path = stdAuthClearPath(if words.Len() == 2 { words[1] } else { words[2] })
+		let alias = if words.Len() == 2 {
+			stdAuthLastSegment(path)
+		} else {
+			words[1]
+		}
+		if alias != "_" && alias != "." {
+			out[alias] = path
+		}
+	}
+	out
+}
+
+// stdAuthSortedEntries is dir's entries sorted, none when unreadable.
+func stdAuthSortedEntries(dir string) []string needs fs.Files {
+	let got = fs.Files.ReadDir(dir) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		[]string{}
+	}
+	let sorted = slices.Sort(got)
+	sorted
+}
+
+// stdAuthReadDir is one directory of the std walk: its .ergo files and its
+// package subdirectories, each as its own package.
+func stdAuthReadDir(root string, dir string, rel string, out mut []StdAuthoritySource) needs fs.Files {
+	for name in stdAuthSortedEntries(dir) {
+		if strings.HasPrefix(name, ".") || name == "testdata" || name == "node_modules" || name == "cmd" || (rel == "" && name == "gostd") {
+			continue
+		}
+		let full = filepath.Join([]string{dir, name})
+		let st = fs.Files.Stat(full) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			continue
+		}
+		if st.Dir {
+			let child = if rel == "" { name } else { rel + "/" + name }
+			stdAuthReadDir(root, full, child, out)
+			continue
+		}
+		if !strings.HasSuffix(name, ".ergo") {
+			continue
+		}
+		let text = fs.Files.ReadFile(full) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			""
+		}
+		let pkg = if rel == "" { "prelude" } else { rel }
+		let file = if rel == "" { "std/" + name } else { "std/" + rel + "/" + name }
+		*out = (*out).Append(StdAuthoritySource{Pkg: pkg, File: file, Text: text})
+	}
+}
+
+// stdAuthReadSources reads every std source under root.
+func stdAuthReadSources(root string) []StdAuthoritySource needs fs.Files {
+	let mut out = []StdAuthoritySource{}
+	let dir = filepath.Join([]string{root, "std"})
+	stdAuthReadDir(root, dir, "", &out)
+	out
+}
+
+// stdAuthHostBodies reads runtime/v1's body table: a body marked Host, or
+// one BodyOf refuses (refusal), reaches host state; every other body is
+// pure as far as the host rule is concerned. A body absent from the table
+// is refused by BodyIn and so counts as host at the lookup.
+func stdAuthHostBodies(root string) Map[string, bool] needs fs.Files {
+	let mut out = Map[string, bool]{}
+	let text = fs.Files.ReadFile(filepath.Join([]string{root, "runtime/v1/files_gen.go"})) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		""
+	}
+	for line in strings.Split(text, "\n") {
+		let open = strings.Index(line, "{\"")
+		if open < 0 {
+			continue
+		}
+		let rest = line[open+2 : line.Len()]
+		let close = strings.Index(rest, "\"")
+		if close < 0 {
+			continue
+		}
+		let name = rest[0:close]
+		let host = strings.Contains(line, "Host: true") || strings.Contains(line, "refusal:")
+		out[name] = host
+	}
+	out
+}
+
+// stdAuthPureGoPackages is runtime/v1's PureImports allowlist: a Go
+// package outside it reaches the host.
+let stdAuthPureGoPackages = []string{"strings", "strconv", "unicode", "unicode/utf8", "unicode/utf16", "slices", "sort", "math", "math/bits", "path/filepath", "encoding/hex", "encoding/base64", "crypto/sha256", "hash/crc32", "crypto/sha512", "crypto/sha1", "crypto/hmac", "net/url", "net/netip", "simd/archsimd"}
+
+// stdAuthSplitTarget splits an extern target at its last package-segment
+// dot: "path" and "name", with "" path for a Go builtin.
+func stdAuthSplitTarget(target string) (string, string) {
+	let slash = strings.LastIndex(target, "/")
+	let mut i = target.Len() - 1
+	for {
+		if i <= slash {
+			break
+		}
+		if target[i] == '.' {
+			return (target[0:i], target[i+1 : target.Len()])
+		}
+		i = i - 1
+	}
+	("", target)
+}
+
+// stdAuthHostExtern reports whether an extern target is a host extern.
+func stdAuthHostExtern(target string, hostBodies Map[string, bool]) bool {
+	let (path, name) = stdAuthSplitTarget(target)
+	if path == "github.com/cevr/ergo/runtime/v1" || strings.HasPrefix(path, "github.com/cevr/ergo/runtime/v1/") {
+		match hostBodies.Get(name) {
+		case option.Some{Value: host}:
+			return host
+		case option.None:
+			return true
+		}
+	}
+	if path == "" {
+		return false
+	}
+	!slices.Contains(stdAuthPureGoPackages, path)
+}
+
+// stdAuthResolveRef resolves a source type reference to its declared full
+// name ("pkg.Name"); an unknown name resolves to its textual package name.
+func stdAuthResolveRef(types Map[string, stdAuthType], r stdAuthRawRef) string {
+	if r.name == "" {
+		return ""
+	}
+	if r.qualified {
+		return r.target + "." + r.name
+	}
+	let here = r.from + "." + r.name
+	if types.Get(here) != option.None {
+		return here
+	}
+	if types.Get("prelude."+r.name) != option.None {
+		return "prelude." + r.name
+	}
+	here
+}
+
+// stdAuthNodeRef is a type node's top-level named type reference, when it
+// is a name, a qualified name, a borrow of one, or an instance of one.
+func stdAuthNodeRef(p syntax.Parsed, f stdAuthParsed, id dense.ID[syntax.Node]) option.Option[stdAuthRawRef] {
+	let k = syntax.KindOf(p.Tree, id)
+	if k == syntax.KIdent {
+		return option.Some[stdAuthRawRef]{Value: stdAuthRawRef{target: "", from: f.pkg, name: syntax.NodeText(p, id), qualified: false}}
+	}
+	if k == syntax.KStarExpr {
+		let x = syntax.StarExprOf(p.Tree, id)
+		return stdAuthNodeRef(p, f, x.X)
+	}
+	if k == syntax.KIndexExpr {
+		let x = syntax.IndexExprOf(p.Tree, id)
+		return stdAuthNodeRef(p, f, x.X)
+	}
+	if k == syntax.KSelectorExpr {
+		let s = syntax.SelectorExprOf(p.Tree, id)
+		if syntax.KindOf(p.Tree, s.X) == syntax.KIdent {
+			let q = syntax.NodeText(p, s.X)
+			let mut target = q
+			match f.imports.Get(q) {
+			case option.Some{Value: path}:
+				target = path
+			case option.None:
+			}
+			return option.Some[stdAuthRawRef]{Value: stdAuthRawRef{target: target, from: f.pkg, name: syntax.NodeText(p, s.Sel), qualified: true}}
+		}
+	}
+	option.None
+}
+
+// stdAuthIsIdentStart reports a letter or underscore.
+func stdAuthIsIdentStart(c byte) bool {
+	(c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == '_'
+}
+
+// stdAuthIsIdentByte reports an identifier byte.
+func stdAuthIsIdentByte(c byte) bool {
+	stdAuthIsIdentStart(c) || (c >= 48 && c <= 57)
+}
+
+// stdAuthScanRefs adds the declared std types a source text text names:
+// every qualified name through imports and every uppercase unqualified name
+// through the declaring package or the prelude. Strings, comments and rune
+// literals are skipped.
+func stdAuthScanRefs(text string, f stdAuthParsed, types Map[string, stdAuthType], out mut Map[string, bool]) {
+	let mut i = 0
+	let n = text.Len()
+	for {
+		if i >= n {
+			break
+		}
+		let c = text[i]
+		if c == '"' {
+			i = i + 1
+			for {
+				if i >= n {
+					break
+				}
+				if text[i] == '\\' {
+					i = i + 2
+				} else if text[i] == '"' {
+					i = i + 1
+					break
+				} else {
+					i = i + 1
+				}
+			}
+			continue
+		}
+		if c == '`' {
+			i = i + 1
+			for {
+				if i >= n || text[i] == '`' {
+					break
+				}
+				i = i + 1
+			}
+			i = i + 1
+			continue
+		}
+		if c == '\'' {
+			i = i + 1
+			for {
+				if i >= n {
+					break
+				}
+				if text[i] == '\\' {
+					i = i + 2
+				} else if text[i] == '\'' {
+					i = i + 1
+					break
+				} else {
+					i = i + 1
+				}
+			}
+			continue
+		}
+		if c == '/' && i+1 < n && text[i+1] == '/' {
+			for {
+				if i >= n || text[i] == '\n' {
+					break
+				}
+				i = i + 1
+			}
+			continue
+		}
+		if stdAuthIsIdentStart(c) {
+			let start = i
+			i = i + 1
+			for {
+				if i >= n || !stdAuthIsIdentByte(text[i]) {
+					break
+				}
+				i = i + 1
+			}
+			let word = text[start:i]
+			if i+1 < n && text[i] == '.' && stdAuthIsIdentStart(text[i+1]) {
+				let ds = i + 1
+				let mut j = ds + 1
+				for {
+					if j >= n || !stdAuthIsIdentByte(text[j]) {
+						break
+					}
+					j = j + 1
+				}
+				let sel = text[ds:j]
+				let mut target = word
+				match f.imports.Get(word) {
+				case option.Some{Value: path}:
+					target = path
+				case option.None:
+				}
+				let full = target + "." + sel
+				if types.Get(full) != option.None {
+					stdAuthSet(out, full)
+				}
+				i = j
+				continue
+			}
+			if word.Len() > 0 && word[0] >= 65 && word[0] <= 90 {
+				let full = stdAuthResolveRef(types, stdAuthRawRef{target: "", from: f.pkg, name: word, qualified: false})
+				if types.Get(full) != option.None {
+					stdAuthSet(out, full)
+				}
+			}
+			continue
+		}
+		i = i + 1
+	}
+}
+// stdAuthNeedsAmbient reports whether a function type's written needs row
+// names Ambient, TestAmbient or TestLoopback.
+func stdAuthNeedsAmbient(p syntax.Parsed, ft syntax.FuncType) bool {
+	match dense.Unpack(ft.Needs) {
+	case option.Some{Value: ncNode}:
+		if syntax.KindOf(p.Tree, ncNode) != syntax.KNeedsClause {
+			return false
+		}
+		let nc = syntax.NeedsClauseOf(p.Tree, ncNode)
+		for i in 0..syntax.Len(nc.Names) {
+			let id = syntax.Item(p.Tree, nc.Names, i)
+			let last = stdAuthLastSegment(stdAuthTextOf(p, id))
+			if last == "Ambient" || last == "TestAmbient" || last == "TestLoopback" {
+				return true
+			}
+		}
+		false
+	case option.None:
+		false
+	}
+}
+
+// stdAuthFieldsInfo reads a field list's bound names and top-level type
+// references.
+func stdAuthReadFields(p syntax.Parsed, f stdAuthParsed, types Map[string, stdAuthType], flID dense.ID[syntax.Node]) stdAuthFieldsInfo {
+	let mut names = []string{}
+	let mut fulls = []string{}
+	let mut first = ""
+	let mut count = 0
+	if syntax.KindOf(p.Tree, flID) != syntax.KFieldList {
+		return stdAuthFieldsInfo{names: names, fulls: fulls, first: first, count: count}
+	}
+	let fl = syntax.FieldListOf(p.Tree, flID)
+	for i in 0..syntax.Len(fl.List) {
+		let fid = syntax.Item(p.Tree, fl.List, i)
+		if syntax.KindOf(p.Tree, fid) != syntax.KField {
+			continue
+		}
+		let fld = syntax.FieldOf(p.Tree, fid)
+		let mut named = 0
+		for j in 0..syntax.Len(fld.Names) {
+			let nn = syntax.Item(p.Tree, fld.Names, j)
+			if syntax.KindOf(p.Tree, nn) == syntax.KIdent {
+				let nm = syntax.NodeText(p, nn)
+				names = names.Append(nm)
+				named = named + 1
+			}
+		}
+		count = count + (if named > 0 { named } else { 1 })
+		match dense.Unpack(fld.Type) {
+		case option.Some{Value: ty}:
+			match stdAuthNodeRef(p, f, ty) {
+			case option.Some{Value: r}:
+				let full = stdAuthResolveRef(types, r)
+				if first == "" {
+					first = full
+				}
+				if full != "" {
+					fulls = fulls.Append(full)
+				}
+			case option.None:
+			}
+		case option.None:
+		}
+	}
+	stdAuthFieldsInfo{names: names, fulls: fulls, first: first, count: count}
+}
+
+// stdAuthResultsInfo reads a function type's value results, skipping the
+// failure row field.
+func stdAuthResultsInfo(p syntax.Parsed, f stdAuthParsed, types Map[string, stdAuthType], flID dense.ID[syntax.Node]) ([]string, int) {
+	let mut fulls = []string{}
+	let mut count = 0
+	if syntax.KindOf(p.Tree, flID) != syntax.KFieldList {
+		return (fulls, count)
+	}
+	let fl = syntax.FieldListOf(p.Tree, flID)
+	for i in 0..syntax.Len(fl.List) {
+		let fid = syntax.Item(p.Tree, fl.List, i)
+		if syntax.KindOf(p.Tree, fid) != syntax.KField {
+			continue
+		}
+		let fld = syntax.FieldOf(p.Tree, fid)
+		let mut isErr = false
+		match dense.Unpack(fld.Type) {
+		case option.Some{Value: ty}:
+			if syntax.KindOf(p.Tree, ty) == syntax.KErrorRow {
+				isErr = true
+			} else {
+				match stdAuthNodeRef(p, f, ty) {
+				case option.Some{Value: r}:
+					let full = stdAuthResolveRef(types, r)
+					if full != "" {
+						fulls = fulls.Append(full)
+					}
+				case option.None:
+				}
+			}
+		case option.None:
+		}
+		if isErr {
+			continue
+		}
+		let mut named = 0
+		for j in 0..syntax.Len(fld.Names) {
+			let nn = syntax.Item(p.Tree, fld.Names, j)
+			if syntax.KindOf(p.Tree, nn) == syntax.KIdent {
+				named = named + 1
+			}
+		}
+		count = count + (if named > 0 { named } else { 1 })
+	}
+	(fulls, count)
+}
+
+// stdAuthTakesHeld reports whether one of fulls is in held.
+func stdAuthTakesHeld(fulls []string, held Map[string, bool]) bool {
+	for full in fulls {
+		if stdAuthHas(held, full) {
+			return true
+		}
+	}
+	false
+}
+
+// stdAuthCollectLocals adds the names a body binds locally: field names,
+// var specs and catch bindings.
+func stdAuthCollectLocals(p syntax.Parsed, id dense.ID[syntax.Node], out mut Map[string, bool], kids mut []uint32) {
+	let k = syntax.KindOf(p.Tree, id)
+	if k == syntax.KField {
+		let fld = syntax.FieldOf(p.Tree, id)
+		for j in 0..syntax.Len(fld.Names) {
+			let nn = syntax.Item(p.Tree, fld.Names, j)
+			if syntax.KindOf(p.Tree, nn) == syntax.KIdent {
+				stdAuthSet(out, syntax.NodeText(p, nn))
+			}
+		}
+	} else if k == syntax.KVarSpec {
+		let vs = syntax.VarSpecOf(p.Tree, id)
+		for j in 0..syntax.Len(vs.Names) {
+			let nn = syntax.Item(p.Tree, vs.Names, j)
+			if syntax.KindOf(p.Tree, nn) == syntax.KIdent {
+				stdAuthSet(out, syntax.NodeText(p, nn))
+			}
+		}
+	} else if k == syntax.KAsPattern {
+		let ap = syntax.AsPatternOf(p.Tree, id)
+		if syntax.KindOf(p.Tree, ap.Name) == syntax.KIdent {
+			stdAuthSet(out, syntax.NodeText(p, ap.Name))
+		}
+	} else if k == syntax.KRangeStmt {
+		let rs = syntax.RangeStmtOf(p.Tree, id)
+		match dense.Unpack(rs.Key) {
+		case option.Some{Value: kn}:
+			if syntax.KindOf(p.Tree, kn) == syntax.KIdent {
+				stdAuthSet(out, syntax.NodeText(p, kn))
+			}
+		case option.None:
+		}
+		if syntax.KindOf(p.Tree, rs.Value) == syntax.KIdent {
+			stdAuthSet(out, syntax.NodeText(p, rs.Value))
+		}
+	}
+	let start = (*kids).Len()
+	*kids = syntax.Children(p.Tree, id, *kids)
+	let end = (*kids).Len()
+	for ci in start..end {
+		let child = syntax.NodeAt(p.Tree, int((*kids)[ci]))
+		stdAuthCollectLocals(p, child, out, kids)
+	}
+	*kids = (*kids)[:start]
+}
+
+// stdAuthClosureAuthorized reports whether a function literal holds its
+// authority: its written row lists Ambient or a parameter is held.
+func stdAuthClosureAuthorized(p syntax.Parsed, f stdAuthParsed, types Map[string, stdAuthType], held Map[string, bool], ft syntax.FuncType) bool {
+	if stdAuthNeedsAmbient(p, ft) {
+		return true
+	}
+	let info = stdAuthReadFields(p, f, types, ft.Params)
+	stdAuthTakesHeld(info.fulls, held)
+}
+
+// stdAuthCollectRefs adds the identifier names a body references outside
+// selector fields, key labels, local bindings and (when skipAuthorized
+// closures is set) the body of a closure that holds its own authority.
+func stdAuthCollectRefs(p syntax.Parsed, f stdAuthParsed, types Map[string, stdAuthType], id dense.ID[syntax.Node], skipAuthorized bool, held Map[string, bool], local Map[string, bool], out mut Map[string, bool], kids mut []uint32) {
+	let k = syntax.KindOf(p.Tree, id)
+	if k == syntax.KIdent {
+		let name = syntax.NodeText(p, id)
+		if local.Get(name) == option.None {
+			stdAuthSet(out, name)
+		}
+		return
+	}
+	if k == syntax.KSelectorExpr {
+		let se = syntax.SelectorExprOf(p.Tree, id)
+		stdAuthCollectRefs(p, f, types, se.X, skipAuthorized, held, local, out, kids)
+		return
+	}
+	if k == syntax.KKeyValueExpr {
+		let kv = syntax.KeyValueExprOf(p.Tree, id)
+		if syntax.KindOf(p.Tree, kv.Key) != syntax.KIdent {
+			stdAuthCollectRefs(p, f, types, kv.Key, skipAuthorized, held, local, out, kids)
+		}
+		stdAuthCollectRefs(p, f, types, kv.Value, skipAuthorized, held, local, out, kids)
+		return
+	}
+	if k == syntax.KField {
+		let fld = syntax.FieldOf(p.Tree, id)
+		match dense.Unpack(fld.Type) {
+		case option.Some{Value: ty}:
+			stdAuthCollectRefs(p, f, types, ty, skipAuthorized, held, local, out, kids)
+		case option.None:
+		}
+		return
+	}
+	if k == syntax.KVarSpec {
+		let vs = syntax.VarSpecOf(p.Tree, id)
+		match dense.Unpack(vs.Value) {
+		case option.Some{Value: v}:
+			stdAuthCollectRefs(p, f, types, v, skipAuthorized, held, local, out, kids)
+		case option.None:
+		}
+		return
+	}
+	if k == syntax.KRangeStmt {
+		let rs = syntax.RangeStmtOf(p.Tree, id)
+		stdAuthCollectRefs(p, f, types, rs.X, skipAuthorized, held, local, out, kids)
+		stdAuthCollectRefs(p, f, types, rs.Body, skipAuthorized, held, local, out, kids)
+		return
+	}
+	if k == syntax.KFuncLit {
+		if skipAuthorized {
+			let fl = syntax.FuncLitOf(p.Tree, id)
+			if syntax.KindOf(p.Tree, fl.Type) == syntax.KFuncType {
+				let ft = syntax.FuncTypeOf(p.Tree, fl.Type)
+				if stdAuthClosureAuthorized(p, f, types, held, ft) {
+					return
+				}
+			}
+		}
+	} else if k == syntax.KFieldList {
+		let fl = syntax.FieldListOf(p.Tree, id)
+		for i in 0..syntax.Len(fl.List) {
+			let child = syntax.Item(p.Tree, fl.List, i)
+			stdAuthCollectRefs(p, f, types, child, skipAuthorized, held, local, out, kids)
+		}
+		return
+	}
+	let start = (*kids).Len()
+	*kids = syntax.Children(p.Tree, id, *kids)
+	let end = (*kids).Len()
+	for ci in start..end {
+		let child = syntax.NodeAt(p.Tree, int((*kids)[ci]))
+		stdAuthCollectRefs(p, f, types, child, skipAuthorized, held, local, out, kids)
+	}
+	*kids = (*kids)[:start]
+}
+
+// stdAuthTypeOf reads one top-level type declaration.
+func stdAuthTypeOf(f stdAuthParsed, d dense.ID[syntax.Node], types Map[string, stdAuthType]) stdAuthType {
+	let p = f.p
+	let td = syntax.TypeDeclOf(p.Tree, d)
+	let name = syntax.NodeText(p, td.Name)
+	let full = f.pkg + "." + name
+	let at = syntax.PositionOf(syntax.LinesOf(f.src), syntax.NodePos(p, d))
+	let isExt = option.IsSome(dense.Unpack(td.Extern))
+	let mut kind = "basic"
+	let mut unexported = false
+	let mut sealed = false
+	let mut fields = []stdAuthRawRef{}
+	if !isExt {
+		match dense.Unpack(td.Spec) {
+		case option.Some{Value: spec}:
+			let sk = syntax.KindOf(p.Tree, spec)
+			if sk == syntax.KStructType {
+				kind = "record"
+				let st = syntax.StructTypeOf(p.Tree, spec)
+				let fl = syntax.FieldListOf(p.Tree, st.Fields)
+				for i in 0..syntax.Len(fl.List) {
+					let fid = syntax.Item(p.Tree, fl.List, i)
+					if syntax.KindOf(p.Tree, fid) != syntax.KField {
+						continue
+					}
+					let fld = syntax.FieldOf(p.Tree, fid)
+					if syntax.Len(fld.Names) == 0 {
+						unexported = true
+					}
+					for j in 0..syntax.Len(fld.Names) {
+						let nn = syntax.Item(p.Tree, fld.Names, j)
+						if syntax.KindOf(p.Tree, nn) == syntax.KIdent && !stdAuthExported(syntax.NodeText(p, nn)) {
+							unexported = true
+						}
+					}
+					match dense.Unpack(fld.Type) {
+					case option.Some{Value: ty}:
+						match stdAuthNodeRef(p, f, ty) {
+						case option.Some{Value: r}:
+							fields = fields.Append(r)
+						case option.None:
+						}
+					case option.None:
+					}
+				}
+			} else if sk == syntax.KInterfaceType {
+				let it = syntax.InterfaceTypeOf(p.Tree, spec)
+				let n = syntax.Len(it.Members)
+				if n > 0 && syntax.KindOf(p.Tree, syntax.Item(p.Tree, it.Members, 0)) == syntax.KField {
+					kind = "op"
+					for i in 0..n {
+						let mem = syntax.Item(p.Tree, it.Members, i)
+						if syntax.KindOf(p.Tree, mem) != syntax.KField {
+							continue
+						}
+						let fld = syntax.FieldOf(p.Tree, mem)
+						if syntax.Len(fld.Names) > 0 {
+							let nn = syntax.Item(p.Tree, fld.Names, 0)
+							if syntax.KindOf(p.Tree, nn) == syntax.KIdent && !stdAuthExported(syntax.NodeText(p, nn)) {
+								sealed = true
+							}
+						}
+					}
+				} else {
+					kind = "union"
+				}
+			}
+		case option.None:
+		}
+	}
+	stdAuthType{
+		pkg:        f.pkg,
+		pkgName:    f.pkgName,
+		name:       name,
+		full:       full,
+		file:       f.file,
+		line:       at.Line,
+		kind:       kind,
+		isExtern:   isExt,
+		unexported: unexported,
+		sealed:     sealed,
+		fields:     fields,
+	}
+}
+
+// stdAuthBuildModel parses the sources and collects their types and
+// functions.
+func stdAuthBuildModel(sources []StdAuthoritySource, hostBodies Map[string, bool]) stdAuthModel {
+	let mut files = []stdAuthParsed{}
+	for s in sources {
+		let p = syntax.Parse(s.Text)
+		files = files.Append(stdAuthParsed{
+			pkg:     s.Pkg,
+			pkgName: stdAuthBaseName(s.Pkg),
+			file:    s.File,
+			src:     s.Text,
+			p:       p,
+			imports: stdAuthImports(s.Text),
+		})
+	}
+	let mut types = Map[string, stdAuthType]{}
+	let mut typeOrder = []string{}
+	for f in files {
+		if f.p.Failed {
+			continue
+		}
+		for d in syntax.TopDecls(f.p) {
+			if syntax.KindOf(f.p.Tree, d) == syntax.KTypeDecl {
+				let t = stdAuthTypeOf(f, d, types)
+				if t.full != "" && types.Get(t.full) == option.None {
+					types[t.full] = t
+					typeOrder = typeOrder.Append(t.full)
+				}
+			}
+		}
+	}
+	let mut funcs = []stdAuthFunc{}
+	for f in files {
+		if f.p.Failed {
+			continue
+		}
+		let p = f.p
+		for d in syntax.TopDecls(p) {
+			if syntax.KindOf(p.Tree, d) != syntax.KFuncDecl {
+				continue
+			}
+			let fd = syntax.FuncDeclOf(p.Tree, d)
+			let name = syntax.NodeText(p, fd.Name)
+			let at = syntax.PositionOf(syntax.LinesOf(f.src), syntax.NodePos(p, d))
+			let ft = syntax.FuncTypeOf(p.Tree, fd.Type)
+			let params = stdAuthReadFields(p, f, types, ft.Params)
+			let mut resultCount = 0
+			let mut results = []string{}
+			match dense.Unpack(ft.Results) {
+			case option.Some{Value: rn}:
+				let (rf, rc) = stdAuthResultsInfo(p, f, types, rn)
+				results = rf
+				resultCount = rc
+			case option.None:
+			}
+			let mut isExt = false
+			let mut hostExtern = false
+			match dense.Unpack(fd.Extern) {
+			case option.Some{Value: ex}:
+				isExt = true
+				if syntax.KindOf(p.Tree, ex) == syntax.KExternSpec {
+					let es = syntax.ExternSpecOf(p.Tree, ex)
+					hostExtern = stdAuthHostExtern(syntax.NodeText(p, es.Target), hostBodies)
+				}
+			case option.None:
+			}
+			let needsAmbient = stdAuthNeedsAmbient(p, ft)
+			let mut mentions = Map[string, bool]{}
+			stdAuthScanRefs(stdAuthTextOf(p, fd.Type), f, types, &mentions)
+			let mut refs = Map[string, bool]{}
+			let hasBody = option.IsSome(dense.Unpack(fd.Body))
+			if hasBody {
+				let mut local = Map[string, bool]{}
+				for nm in params.names {
+					stdAuthSet(&local, nm)
+				}
+				match dense.Unpack(fd.Body) {
+				case option.Some{Value: body}:
+					let mut kids = []uint32{}
+					stdAuthCollectLocals(p, body, &local, &kids)
+					stdAuthCollectRefs(p, f, types, body, false, Map[string, bool]{}, local, &refs, &kids)
+				case option.None:
+				}
+			}
+			funcs = funcs.Append(stdAuthFunc{
+				pkg:          f.pkg,
+				pkgName:      f.pkgName,
+				file:         f.file,
+				line:         at.Line,
+				name:         name,
+				exported:     stdAuthExported(name),
+				isExtern:     isExt,
+				hostExtern:   hostExtern,
+				hasBody:      hasBody,
+				needsAmbient: needsAmbient,
+				params:       params.fulls,
+				firstParam:   params.first,
+				resultCount:  resultCount,
+				results:      results,
+				refs:         refs,
+				mentions:     mentions,
+			})
+		}
+	}
+	stdAuthModel{files: files, types: types, typeOrder: typeOrder, funcs: funcs}
+}
+
+// stdAuthBuildable reports whether another package builds a value of the
+// declared type name with no authority.
+func stdAuthBuildableSeen(types Map[string, stdAuthType], name string, seen mut Map[string, bool]) bool {
+	if (*seen).Get(name) != option.None {
+		return true
+	}
+	let found = types.Get(name)
+	match found {
+	case option.None:
+		return true
+	case option.Some{Value: t}:
+		if t.isExtern {
+			return false
+		}
+		(*seen)[name] = true
+		if t.kind == "record" {
+			if t.unexported {
+				return false
+			}
+			let mut ok = true
+			for r in t.fields {
+				let full = stdAuthResolveRef(types, r)
+				if full != "" && !stdAuthBuildableSeen(types, full, &seen) {
+					ok = false
+				}
+			}
+			return ok
+		}
+		if t.kind == "op" {
+			return !t.sealed
+		}
+		if t.kind == "union" {
+			return true
+		}
+		true
+	}
+}
+
+// stdAuthBuildable reports whether another package builds name with no
+// authority.
+func stdAuthBuildable(types Map[string, stdAuthType], name string) bool {
+	let mut seen = Map[string, bool]{}
+	stdAuthBuildableSeen(types, name, &seen)
+}
+
+// stdAuthAddHeld adds the provider type full and the records another
+// package needs to build it (check.Authorities) to out.
+func stdAuthAddHeld(types Map[string, stdAuthType], full string, out mut Map[string, bool], seen mut Map[string, bool]) {
+	if full == "" || (*seen).Get(full) != option.None {
+		return
+	}
+	(*seen)[full] = true
+	let found = types.Get(full)
+	match found {
+	case option.Some{Value: t}:
+		if t.kind == "record" {
+			if t.unexported {
+				stdAuthSet(out, full)
+				return
+			}
+			for r in t.fields {
+				let rf = stdAuthResolveRef(types, r)
+				if rf != "" && types.Get(rf) != option.None {
+					stdAuthAddHeld(types, rf, out, seen)
+				}
+			}
+		}
+	case option.None:
+	}
+}
+
+// stdAuthHeldFor is the held set of one host provider type: the provider
+// and the records it needs.
+func stdAuthHeldFor(types Map[string, stdAuthType], full string) Map[string, bool] {
+	let mut out = Map[string, bool]{}
+	stdAuthSet(&out, full)
+	let mut seen = Map[string, bool]{}
+	stdAuthAddHeld(types, full, &out, &seen)
+	out
+}
+
+// stdAuthHostProviders are the std types whose package has a function
+// whose first parameter is the type and whose body reaches a host extern,
+// in declaration order.
+func stdAuthHostProviders(m stdAuthModel) []string {
+	let mut idx = Map[string, int]{}
+	for i, f in m.funcs {
+		idx[f.pkg+"\t"+f.name] = i
+	}
+	let mut reach = []bool{}
+	for _ in 0..m.funcs.Len() {
+		reach = reach.Append(false)
+	}
+	for i, f in m.funcs {
+		if f.isExtern && f.hostExtern {
+			reach[i] = true
+		}
+	}
+	for {
+		let mut changed = false
+		for i, f in m.funcs {
+			if reach[i] || f.isExtern || !f.hasBody {
+				continue
+			}
+			for ref in maps.Keys(f.refs) {
+				match idx.Get(f.pkg + "\t" + ref) {
+				case option.Some{Value: j}:
+					if reach[j] {
+						reach[i] = true
+						changed = true
+					}
+				case option.None:
+				}
+			}
+		}
+		if !changed {
+			break
+		}
+	}
+	let mut out = []string{}
+	for full in m.typeOrder {
+		let mut tpkg = ""
+		match m.types.Get(full) {
+		case option.Some{Value: t}:
+			tpkg = t.pkg
+		case option.None:
+		}
+		for i, f in m.funcs {
+			if f.pkg == tpkg && reach[i] && f.firstParam == full {
+				out = out.Append(full)
+				break
+			}
+		}
+	}
+	out
+}
+
+// stdAuthHostHandle reports the three std types that are host handles
+// rather than host providers under the rule: only the host makes one, so
+// the function that returns it holds the authority.
+func stdAuthHostHandle(full string) bool {
+	full == "exec.Running" || full == "exec.reader" || full == "net.FD"
+}
+
+// stdAuthUnionMap is a fresh map holding a and every key of b.
+func stdAuthUnionMap(a Map[string, bool], b Map[string, bool]) Map[string, bool] {
+	let mut out = Map[string, bool]{}
+	for k in maps.Keys(a) {
+		stdAuthSet(&out, k)
+	}
+	for k in maps.Keys(b) {
+		stdAuthSet(&out, k)
+	}
+	out
+}
+
+// stdAuthScanNodeRefs scans a node's source text for declared std type
+// references.
+func stdAuthScanNodeRefs(p syntax.Parsed, f stdAuthParsed, types Map[string, stdAuthType], id dense.ID[syntax.Node], out mut Map[string, bool]) {
+	stdAuthScanRefs(stdAuthTextOf(p, id), f, types, out)
+}
+
+// stdAuthMentionItems collects the exported declarations the mentions
+// rule judges: functions and externs from the model, and exported lets and
+// contexts from the parsed files.
+func stdAuthMentionItems(m stdAuthModel) []stdAuthMentionItem {
+	let mut out = []stdAuthMentionItem{}
+	for f in m.funcs {
+		if !f.exported {
+			continue
+		}
+		let mut fell = f.mentions
+		if fell.Len() == 0 {
+			fell = Map[string, bool]{}
+		}
+		out = out.Append(stdAuthMentionItem{
+			pkgName:      f.pkgName,
+			pkg:          f.pkg,
+			file:         f.file,
+			line:         f.line,
+			label:        f.pkgName + "." + f.name,
+			exporter:     "func",
+			isExtern:     f.isExtern,
+			needsAmbient: f.needsAmbient,
+			params:       f.params,
+			mentions:     fell,
+		})
+	}
+	for f in m.files {
+		if f.p.Failed {
+			continue
+		}
+		let p = f.p
+		for d in syntax.TopDecls(p) {
+			let at = syntax.PositionOf(syntax.LinesOf(f.src), syntax.NodePos(p, d))
+			let kind = syntax.KindOf(p.Tree, d)
+			if kind == syntax.KVarDecl {
+				let vd = syntax.VarDeclOf(p.Tree, d)
+				if syntax.KindOf(p.Tree, vd.Spec) != syntax.KVarSpec {
+					continue
+				}
+				let vs = syntax.VarSpecOf(p.Tree, vd.Spec)
+				let mut ment = Map[string, bool]{}
+				match dense.Unpack(vs.Type) {
+				case option.Some{Value: ty}:
+					stdAuthScanNodeRefs(p, f, m.types, ty, &ment)
+				case option.None:
+				}
+				match dense.Unpack(vs.Value) {
+				case option.Some{Value: v}:
+					stdAuthScanNodeRefs(p, f, m.types, v, &ment)
+				case option.None:
+				}
+				if ment.Len() == 0 {
+					continue
+				}
+				for j in 0..syntax.Len(vs.Names) {
+					let nn = syntax.Item(p.Tree, vs.Names, j)
+					if syntax.KindOf(p.Tree, nn) != syntax.KIdent {
+						continue
+					}
+					let name = syntax.NodeText(p, nn)
+					if stdAuthExported(name) {
+						out = out.Append(stdAuthMentionItem{
+							pkgName:      f.pkgName,
+							pkg:          f.pkg,
+							file:         f.file,
+							line:         at.Line,
+							label:        f.pkgName + "." + name,
+							exporter:     "let",
+							isExtern:     false,
+							needsAmbient: false,
+							params:       []string{},
+							mentions:     ment,
+						})
+					}
+				}
+			} else if kind == syntax.KContextDecl {
+				let cd = syntax.ContextDeclOf(p.Tree, d)
+				let name = syntax.NodeText(p, cd.Name)
+				if !stdAuthExported(name) {
+					continue
+				}
+				let mut ment = Map[string, bool]{}
+				stdAuthScanNodeRefs(p, f, m.types, cd.Body, &ment)
+				if ment.Len() == 0 {
+					continue
+				}
+				out = out.Append(stdAuthMentionItem{
+					pkgName:      f.pkgName,
+					pkg:          f.pkg,
+					file:         f.file,
+					line:         at.Line,
+					label:        f.pkgName + "." + name,
+					exporter:     "context",
+					isExtern:     false,
+					needsAmbient: false,
+					params:       []string{},
+					mentions:     ment,
+				})
+			}
+		}
+	}
+	out
+}
+
+// stdAuthMentionHeld is the first held type a mention item names, or "".
+func stdAuthMentionHeld(item stdAuthMentionItem, held Map[string, bool]) string {
+	for h in maps.Keys(held) {
+		if item.mentions.Get(h) != option.None {
+			return h
+		}
+	}
+	""
+}
+
+// stdAuthMintWalker collects the places a declaration builds values of
+// declared types.
+func stdAuthMintWalker(p syntax.Parsed, f stdAuthParsed, types Map[string, stdAuthType], id dense.ID[syntax.Node], declName string, place string, frames []stdAuthFrame, out mut []stdAuthMint, kids mut []uint32) {
+	let k = syntax.KindOf(p.Tree, id)
+	if k == syntax.KField || k == syntax.KFieldList {
+		return
+	}
+	if k == syntax.KFuncLit {
+		let fl = syntax.FuncLitOf(p.Tree, id)
+		let mut next = frames
+		if syntax.KindOf(p.Tree, fl.Type) == syntax.KFuncType {
+			let ft = syntax.FuncTypeOf(p.Tree, fl.Type)
+			let info = stdAuthReadFields(p, f, types, ft.Params)
+			next = next.Append(stdAuthFrame{needsAmbient: stdAuthNeedsAmbient(p, ft), params: info.fulls})
+		}
+		stdAuthMintWalker(p, f, types, fl.Body, declName, place, next, out, kids)
+		return
+	}
+	if k == syntax.KCompositeLit {
+		let lit = syntax.CompositeLitOf(p.Tree, id)
+		match dense.Unpack(lit.Type) {
+		case option.Some{Value: ty}:
+			match stdAuthNodeRef(p, f, ty) {
+			case option.Some{Value: r}:
+				let full = stdAuthResolveRef(types, r)
+				if full != "" && types.Get(full) != option.None {
+					let at = syntax.PositionOf(syntax.LinesOf(f.src), syntax.NodePos(p, id))
+					*out = (*out).Append(stdAuthMint{
+						pkg:   f.pkg, pkgName: f.pkgName, file: f.file,
+						line:  at.Line, col: at.Column, declName: declName,
+						place: place, typeFull: full, form: "a literal", frames: frames,
+					})
+				}
+			case option.None:
+			}
+		case option.None:
+		}
+	} else if k == syntax.KVarSpec {
+		let vs = syntax.VarSpecOf(p.Tree, id)
+		if !option.IsSome(dense.Unpack(vs.Value)) {
+			match dense.Unpack(vs.Type) {
+			case option.Some{Value: ty}:
+				match stdAuthNodeRef(p, f, ty) {
+				case option.Some{Value: r}:
+					let full = stdAuthResolveRef(types, r)
+					if full != "" && types.Get(full) != option.None {
+						let at = syntax.PositionOf(syntax.LinesOf(f.src), syntax.NodePos(p, id))
+						*out = (*out).Append(stdAuthMint{
+							pkg:   f.pkg, pkgName: f.pkgName, file: f.file,
+							line:  at.Line, col: at.Column, declName: declName,
+							place: place, typeFull: full, form: "a let's zero value", frames: frames,
+						})
+					}
+				case option.None:
+				}
+			case option.None:
+			}
+		}
+		match dense.Unpack(vs.Value) {
+		case option.Some{Value: v}:
+			stdAuthMintWalker(p, f, types, v, declName, place, frames, out, kids)
+		case option.None:
+		}
+		return
+	} else if k == syntax.KCallExpr {
+		let ce = syntax.CallExprOf(p.Tree, id)
+		let fun = syntax.Unparen(p, ce.Fun)
+		match stdAuthNodeRef(p, f, fun) {
+		case option.Some{Value: r}:
+			let full = stdAuthResolveRef(types, r)
+			if full != "" && types.Get(full) != option.None {
+				let at = syntax.PositionOf(syntax.LinesOf(f.src), syntax.NodePos(p, id))
+				*out = (*out).Append(stdAuthMint{
+					pkg:   f.pkg, pkgName: f.pkgName, file: f.file,
+					line:  at.Line, col: at.Column, declName: declName,
+					place: place, typeFull: full, form: "a conversion", frames: frames,
+				})
+			}
+		case option.None:
+		}
+		for i in 0..syntax.Len(ce.Args) {
+			let arg = syntax.Item(p.Tree, ce.Args, i)
+			stdAuthMintWalker(p, f, types, arg, declName, place, frames, out, kids)
+		}
+		return
+	} else if k == syntax.KSelectorExpr {
+		let se = syntax.SelectorExprOf(p.Tree, id)
+		stdAuthMintWalker(p, f, types, se.X, declName, place, frames, out, kids)
+		return
+	}
+	let start = (*kids).Len()
+	*kids = syntax.Children(p.Tree, id, *kids)
+	let end = (*kids).Len()
+	for ci in start..end {
+		let child = syntax.NodeAt(p.Tree, int((*kids)[ci]))
+		stdAuthMintWalker(p, f, types, child, declName, place, frames, out, kids)
+	}
+	*kids = (*kids)[:start]
+}
+
+// stdAuthCollectMints walks every top-level declaration of the model for
+// mints.
+func stdAuthCollectMints(m stdAuthModel) []stdAuthMint {
+	let mut out = []stdAuthMint{}
+	for f in m.files {
+		if f.p.Failed {
+			continue
+		}
+		let p = f.p
+		for d in syntax.TopDecls(p) {
+			let k = syntax.KindOf(p.Tree, d)
+			if k == syntax.KFuncDecl {
+				let fd = syntax.FuncDeclOf(p.Tree, d)
+				let name = syntax.NodeText(p, fd.Name)
+				match dense.Unpack(fd.Body) {
+				case option.Some{Value: body}:
+					let ft = syntax.FuncTypeOf(p.Tree, fd.Type)
+					let info = stdAuthReadFields(p, f, m.types, ft.Params)
+					let frame = stdAuthFrame{needsAmbient: stdAuthNeedsAmbient(p, ft), params: info.fulls}
+					let mut kids = []uint32{}
+					stdAuthMintWalker(p, f, m.types, body, name, "func", []stdAuthFrame{frame}, &out, &kids)
+				case option.None:
+				}
+			} else if k == syntax.KVarDecl {
+				let vd = syntax.VarDeclOf(p.Tree, d)
+				let name = if syntax.KindOf(p.Tree, vd.Spec) == syntax.KVarSpec {
+					let vs = syntax.VarSpecOf(p.Tree, vd.Spec)
+					let mut nm = ""
+					if syntax.Len(vs.Names) > 0 {
+						let nn = syntax.Item(p.Tree, vs.Names, 0)
+						if syntax.KindOf(p.Tree, nn) == syntax.KIdent {
+							nm = syntax.NodeText(p, nn)
+						}
+					}
+					nm
+				} else {
+					""
+				}
+				let mut kids = []uint32{}
+				stdAuthMintWalker(p, f, m.types, vd.Spec, name, "let", []stdAuthFrame{}, &out, &kids)
+			} else if k == syntax.KTypeDecl {
+				let td = syntax.TypeDeclOf(p.Tree, d)
+				let name = syntax.NodeText(p, td.Name)
+				match dense.Unpack(td.Spec) {
+				case option.Some{Value: spec}:
+					let mut kids = []uint32{}
+					stdAuthMintWalker(p, f, m.types, spec, name, "type", []stdAuthFrame{}, &out, &kids)
+				case option.None:
+				}
+			} else if k == syntax.KContextDecl {
+				let cd = syntax.ContextDeclOf(p.Tree, d)
+				let name = syntax.NodeText(p, cd.Name)
+				let mut kids = []uint32{}
+				stdAuthMintWalker(p, f, m.types, cd.Body, name, "context", []stdAuthFrame{}, &out, &kids)
+			} else if k == syntax.KTestDecl {
+				let td = syntax.TestDeclOf(p.Tree, d)
+				let name = syntax.NodeText(p, td.Name)
+				match dense.Unpack(td.Body) {
+				case option.Some{Value: body}:
+					let mut kids = []uint32{}
+					stdAuthMintWalker(p, f, m.types, body, name, "test", []stdAuthFrame{}, &out, &kids)
+				case option.None:
+				}
+			} else if k == syntax.KLawDecl {
+				let ld = syntax.LawDeclOf(p.Tree, d)
+				let name = syntax.NodeText(p, ld.Name)
+				match dense.Unpack(ld.Body) {
+				case option.Some{Value: body}:
+					let mut kids = []uint32{}
+					stdAuthMintWalker(p, f, m.types, body, name, "law", []stdAuthFrame{}, &out, &kids)
+				case option.None:
+				}
+			}
+		}
+	}
+	out
+}
+
+// stdAuthFrameAuthorized reports whether one of mint's frames holds the
+// authority in held.
+func stdAuthFrameAuthorized(mint stdAuthMint, held Map[string, bool]) bool {
+	for frame in mint.frames {
+		if frame.needsAmbient || stdAuthTakesHeld(frame.params, held) {
+			return true
+		}
+	}
+	false
+}
+
+// stdAuthSourceFindings returns parse and model findings shared by both
+// rules.
+func stdAuthParseFindings(m stdAuthModel) []string {
+	let mut out = []string{}
+	for f in m.files {
+		if f.p.Failed {
+			out = out.Append("\(f.file):1:1: cannot parse: \(f.p.Message)")
+		}
+	}
+	out
+}
+
+// StdHostAuthoritySourceFindings is StdHostProvidersHaveAuthority's Ergo
+// rule over parsed std sources: every host provider type has construction
+// authority (another package cannot build it), every exported function,
+// let, context and extern that mentions a held type lists Ambient or takes
+// a parameter of a held type, every mint of a held type is in a function
+// that holds authority, and no type or context makes Ambient a second
+// source.
+func StdHostAuthoritySourceFindings(sources []StdAuthoritySource, hostBodies Map[string, bool]) []string {
+	let m = stdAuthBuildModel(sources, hostBodies)
+	let mut out = stdAuthParseFindings(m)
+	let providers = stdAuthHostProviders(m)
+	let mut allProviderSet = Map[string, bool]{}
+	for full in providers {
+		stdAuthSet(&allProviderSet, full)
+	}
+	let mut reported = []string{}
+	for full in providers {
+		if !stdAuthHostHandle(full) {
+			reported = reported.Append(full)
+		}
+	}
+	let items = stdAuthMentionItems(m)
+	let mints = stdAuthCollectMints(m)
+	for full in reported {
+		let held = stdAuthHeldFor(m.types, full)
+		let mut target = ""
+		match m.types.Get(full) {
+		case option.Some{Value: ty}:
+			target = ty.pkgName + "." + ty.name
+			if stdAuthBuildable(m.types, full) {
+				let why = if ty.kind == "record" {
+					"another package builds it: it needs an unexported field"
+				} else if ty.kind == "op" {
+					"another package makes a value of it: an operation type needs an unexported operation, and each type of its package that implements it needs authority"
+				} else if ty.kind == "union" {
+					"another package builds it: it has a buildable variant"
+				} else {
+					"another package builds it from a literal or its zero value: a defined type over a basic type, slice or Map holds no authority; it needs a record with an unexported field, or a union of such records"
+				}
+				out = out.Append("\(ty.file):\(ty.line): \(ty.pkgName).\(ty.name) is a host provider another package can build: \(why)")
+			}
+		case option.None:
+		}
+		let exempt = stdAuthUnionMap(allProviderSet, held)
+		for item in items {
+			if item.needsAmbient || stdAuthTakesHeld(item.params, exempt) {
+				continue
+			}
+			let hit = stdAuthMentionHeld(item, held)
+			if hit == "" {
+				continue
+			}
+			let who = if item.isExtern {
+				item.label + " is an extern that mentions "
+			} else {
+				item.label + " mentions "
+			}
+			let msg = if item.exporter == "let" {
+				item.label + " is an exported let that mentions " + hit + " (" + target + " or a record it needs), and a let has no row"
+			} else if item.exporter == "context" {
+				item.label + " is an exported context that mentions " + hit + " (" + target + " or a record it needs), and a named context has no row"
+			} else {
+				who + hit + " (" + target + " or a record it needs) and neither lists Ambient in its written row nor takes a parameter of one"
+			}
+			out = out.Append("\(item.file):\(item.line): \(msg)")
+		}
+		for mint in mints {
+			if held.Get(mint.typeFull) == option.None {
+				continue
+			}
+			if stdAuthFrameAuthorized(mint, held) {
+				continue
+			}
+			match m.types.Get(mint.typeFull) {
+			case option.Some{Value: bt}:
+				let what = bt.pkgName + "." + bt.name + " (" + mint.form + ")"
+				let label = mint.pkgName + "." + mint.declName
+				let msg = if mint.place == "func" {
+					label + " builds " + what + " and neither lists Ambient in its written row nor takes a parameter of a held type"
+				} else {
+					label + " builds " + what + " in a " + mint.place + ", which has no row"
+				}
+				out = out.Append("\(mint.file):\(mint.line):\(mint.col): \(msg)")
+			case option.None:
+			}
+		}
+	}
+	// Ambient has one source, the program entry: no std context binds it.
+	// A context binding Ambient is a finding (the checker refuses it too).
+	for f in m.files {
+		if f.p.Failed {
+			continue
+		}
+		let p = f.p
+		for d in syntax.TopDecls(p) {
+			if syntax.KindOf(p.Tree, d) != syntax.KContextDecl {
+				continue
+			}
+			let cd = syntax.ContextDeclOf(p.Tree, d)
+			let name = syntax.NodeText(p, cd.Name)
+			let text = stdAuthTextOf(p, cd.Body)
+			if strings.Contains(text, "Ambient:") || strings.Contains(text, "Ambient :") || strings.Contains(text, "Ambient\t:") {
+				let at = syntax.PositionOf(syntax.LinesOf(f.src), syntax.NodePos(p, d))
+				out = out.Append("\(f.file):\(at.Line): \(f.pkgName).\(name) is a context that binds Ambient: its one provider is the program entry")
+			}
+		}
+	}
+	stdAuthSortCompact(out)
+}
+
+// StdHostAuthorityFindings reads root's std sources and runtime/v1's body
+// table and runs the host provider authority rule over them.
+func StdHostAuthorityFindings(root string) []string needs fs.Files {
+	StdHostAuthoritySourceFindings(stdAuthReadSources(root), stdAuthHostBodies(root))
+}
+
+// StdExternCallersAuthoritySourceFindings is
+// TestStdExternCallersHoldAuthority's Ergo rule over parsed std sources:
+// every std function whose body reaches a host extern lists Ambient in its
+// written row or takes a parameter of a held type, and every exported
+// reaching host extern does too.
+func StdExternCallersAuthoritySourceFindings(sources []StdAuthoritySource, hostBodies Map[string, bool]) []string {
+	let m = stdAuthBuildModel(sources, hostBodies)
+	let mut out = stdAuthParseFindings(m)
+	let providers = stdAuthHostProviders(m)
+	let mut held = Map[string, bool]{}
+	for full in providers {
+		let h = stdAuthHeldFor(m.types, full)
+		for k in maps.Keys(h) {
+			stdAuthSet(&held, k)
+		}
+	}
+	for f in m.funcs {
+		if f.isExtern && f.needsAmbient && f.resultCount == 1 && f.results.Len() == 1 {
+			let full = f.results[0]
+			if m.types.Get(full) != option.None && !stdAuthBuildable(m.types, full) {
+				stdAuthSet(&held, full)
+			}
+		}
+	}
+	let mut idx = Map[string, int]{}
+	for i, f in m.funcs {
+		idx[f.pkg+"\t"+f.name] = i
+	}
+	let mut authorized = []bool{}
+	let mut reach = []bool{}
+	for _, f in m.funcs {
+		let auth = f.needsAmbient || stdAuthTakesHeld(f.params, held)
+		authorized = authorized.Append(auth)
+		reach = reach.Append(auth == false && f.isExtern && f.hostExtern)
+	}
+	for {
+		let mut changed = false
+		for i, f in m.funcs {
+			if reach[i] || authorized[i] || f.isExtern || !f.hasBody {
+				continue
+			}
+			for ref in maps.Keys(f.refs) {
+				match idx.Get(f.pkg + "\t" + ref) {
+				case option.Some{Value: j}:
+					if reach[j] {
+						reach[i] = true
+						changed = true
+					}
+				case option.None:
+				}
+			}
+		}
+		if !changed {
+			break
+		}
+	}
+	for i, f in m.funcs {
+		if !reach[i] {
+			continue
+		}
+		if f.hasBody {
+			out = out.Append("\(f.file):\(f.line): \(f.pkgName).\(f.name) reaches a host extern and neither lists Ambient in its written row nor takes a parameter of a held type")
+		} else if f.exported {
+			out = out.Append("\(f.file):\(f.line): \(f.pkgName).\(f.name) is an exported host extern and neither lists Ambient in its written row nor takes a parameter of a held type")
+		}
+	}
+	stdAuthSortCompact(out)
+}
+
+// StdExternCallersAuthorityFindings reads root's std sources and
+// runtime/v1's body table and runs the extern caller authority rule.
+func StdExternCallersAuthorityFindings(root string) []string needs fs.Files {
+	StdExternCallersAuthoritySourceFindings(stdAuthReadSources(root), stdAuthHostBodies(root))
+}
+
+// StdHostAuthorityLaw: a planted provider package gives one finding for an
+// exported function that returns the provider with no Ambient row, none
+// when it lists Ambient or takes the provider, the host handle exemption
+// holds, and a provider type another package can build is reported.
+law StdHostAuthorityLaw(seed uint64) {
+	let mut hostBodies = Map[string, bool]{}
+	hostBodies["IOProbe"] = true
+	let src = "type Host { live hostOnly }\n\ntype hostOnly {}\n\ntype Open { N int }\n\nextern go github.com/cevr/ergo/runtime/v1.IOProbe func hostPrint(text string)\n\nfunc Print(_ Host, text string) { hostPrint(text) }\n\nfunc NewHost() Host needs os.Ambient { Host{live: hostOnly} }\n\nfunc Safe(h Host) Host { h }\n\nfunc Leaky() Host { Host{live: hostOnly} }\n"
+	let got = StdHostAuthoritySourceFindings([]StdAuthoritySource{StdAuthoritySource{Pkg: "io", File: "std/io/io.ergo", Text: src}}, hostBodies)
+	let mut leak = false
+	let mut safe = false
+	let mut buildOpen = false
+	for f in got {
+		if strings.Contains(f, "io.Leaky mentions io.Host") || strings.Contains(f, "io.Leaky builds io.Host") {
+			leak = true
+		}
+		if strings.Contains(f, "io.Safe") || strings.Contains(f, "io.Print") || strings.Contains(f, "io.NewHost") {
+			safe = true
+		}
+		if strings.Contains(f, "io.Open") {
+			buildOpen = true
+		}
+	}
+	got.Len() > 0 && leak && !safe && !buildOpen && (seed >= uint64(0))
+}
+
+// StdExternCallersAuthorityLaw: a planted function that calls a host
+// extern with no Ambient and no held parameter is reported, while the
+// same call under Ambient or taking the provider is not.
+law StdExternCallersAuthorityLaw(seed uint64) {
+	let mut hostBodies = Map[string, bool]{}
+	hostBodies["TermGetSize"] = true
+	let src = "type Host { live hostOnly }\n\ntype hostOnly {}\n\nextern go github.com/cevr/ergo/runtime/v1.TermGetSize func hostSize() int\n\nfunc sizeNow(_ Host) int { hostSize() }\n\nfunc sizeAnywhere() int { hostSize() }\n\nfunc sizeHeld() int needs os.Ambient { hostSize() }\n"
+	let got = StdExternCallersAuthoritySourceFindings([]StdAuthoritySource{StdAuthoritySource{Pkg: "term", File: "std/term/term.ergo", Text: src}}, hostBodies)
+	let mut leak = false
+	let mut safe = false
+	for f in got {
+		if strings.Contains(f, "term.sizeAnywhere reaches a host extern") {
+			leak = true
+		}
+		if strings.Contains(f, "term.sizeNow") || strings.Contains(f, "term.sizeHeld") {
+			safe = true
+		}
+	}
+	got.Len() > 0 && leak && !safe && (seed >= uint64(0))
+}

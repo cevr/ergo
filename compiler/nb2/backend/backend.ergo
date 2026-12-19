@@ -10,9 +10,11 @@ import compiler/nativert
 import compiler/nb2/emit
 import compiler/nb2/fromcheck
 import compiler/nb2/mir
+import compiler/objfmt
 import compiler/syntax
 import compiler/testplan
 import option
+import os
 import strings
 
 // Backend is what ergo-nb2 needs of the direct backend (compiler/nb2): the
@@ -53,13 +55,40 @@ type Direct {} implements Backend
 
 // Build lowers prog from root's main (or Main) through fromcheck with
 // externs (std/native.externs text) and emits + links the counted native
-// ELF64 executable (emit.Native) with compiler/nativert's
+// image (emit.NativeFor) for the host platform os.Current names when
+// emit.TargetOf knows it, linux/amd64 otherwise, with compiler/nativert's
 // prebuilt freestanding runtime.
 func Build(d Direct, prog load.Program, root string, externs string) string fails Refused {
-	buildDirect(prog, root, externs)
+	let plat = os.Current()
+	let t = match emit.TargetOf(plat.OS + "/" + plat.Arch) {
+	case option.Some as named:
+		named.Value
+	case option.None:
+		emit.LinuxAmd64
+	}
+	buildDirect(t, prog, root, externs)
 }
 
-func buildDirect(prog load.Program, root string, externs string) string fails Refused {
+// BuildFor is Build for target t: emit.NativeFor t, linked with t's
+// prebuilt runtime.
+func BuildFor(t emit.Target, prog load.Program, root string, externs string) string fails Refused {
+	buildDirect(t, prog, root, externs)
+}
+
+// prebuiltFor is compiler/nativert's prebuilt runtime for t, refused by
+// name for a target that has none yet.
+func prebuiltFor(t emit.Target) [][]byte fails Refused {
+	match t {
+	case emit.LinuxAmd64:
+		nativert.PrebuiltLinuxAmd64()
+	case emit.LinuxArm64:
+		nativert.PrebuiltLinuxArm64()
+	case emit.DarwinArm64:
+		nativert.PrebuiltDarwinArm64()
+	}
+}
+
+func buildDirect(t emit.Target, prog load.Program, root string, externs string) string fails Refused {
 	let at = loadedIndex(prog, root)
 	if at < 0 {
 		return Refused{FormatRefusal(Refusal{Func: root, Stage: "lower", Node: "package", Lane: "CORE", Why: "package \(root) is not loaded"})}
@@ -91,7 +120,7 @@ func buildDirect(prog load.Program, root string, externs string) string fails Re
 		fail Refused{why.Value}
 	case option.None:
 	}
-	let image = emit.NativeFor(emit.LinuxAmd64, mp, nativert.PrebuiltLinuxAmd64()) catch {
+	let image = emit.NativeFor(t, mp, try prebuiltFor(t)) catch {
 	case emit.NotEmitted as n:
 		let refs = collectEmitRefusals(mp, n)
 		let mut lines = []string{}
@@ -121,7 +150,7 @@ func testDirect(prog load.Program, root string, externs string, filter string, r
 	case testplan.PatternError as e:
 		return Refused{"bad -k pattern \(e.Pattern): \(e.Reason)"}
 	}
-	let cases = try runner.Judge(prog, root, externs)
+	let cases = try runner.Judge(prog, root, externs, filter)
 	let mut lines = []string{}
 	let mut total = 0
 	let mut passed = 0
@@ -161,14 +190,15 @@ func testDirect(prog load.Program, root string, externs string, filter string, r
 // with compiler/nb2/laws (mir-interp), which imports this package.
 type TestRunner {
 	// Judge is every test and law of the package root of prog, lowered with
-	// externs (std's native.externs text, or ""), in declaration order.
-	Judge(prog load.Program, root string, externs string) []TestCase fails Refused,
+	// externs (std's native.externs text, or ""), matching filter ("" for all),
+	// in declaration order.
+	Judge(prog load.Program, root string, externs string, filter string) []TestCase fails Refused,
 
 	// ReportsEachCaseOnceWithItsOutcome: a runner names each test and law
 	// of the package once, a passing test as passed and a refuted law as
 	// failed.
 	law ReportsEachCaseOnceWithItsOutcome() {
-		let cases = Judge(runnerProgram(), "p", "") catch {
+		let cases = Judge(runnerProgram(), "p", "", "") catch {
 		case Refused:
 			return false
 		}
@@ -188,6 +218,39 @@ type TestRunner {
 			false
 		}
 		cases[0].Label == "Passes" && cases[1].Label == "law FailsAlways" && testPassed && lawFailed
+	},
+
+	// JudgeReturnsOnlyTheCasesTheFilterSelects: for a program of several
+	// tests and laws, Judge with a filter returns exactly the cases whose
+	// names or labels the filter matches, in declaration order, and with ""
+	// returns all of them.
+	law JudgeReturnsOnlyTheCasesTheFilterSelects() {
+		let prog = backendFilterProgram()
+		let all = Judge(prog, "p", "", "") catch {
+		case Refused:
+			return false
+		}
+		let oneTest = Judge(prog, "p", "", "^Beta$") catch {
+		case Refused:
+			return false
+		}
+		let oneLaw = Judge(prog, "p", "", "^Gamma$") catch {
+		case Refused:
+			return false
+		}
+		let both = Judge(prog, "p", "", "^(Alpha|Delta)$") catch {
+		case Refused:
+			return false
+		}
+		let byLabel = Judge(prog, "p", "", "^law Delta$") catch {
+		case Refused:
+			return false
+		}
+		let none = Judge(prog, "p", "", "^NoSuchCase$") catch {
+		case Refused:
+			return false
+		}
+		backendCaseNamesEqual(all, []string{"Alpha", "Beta", "Gamma", "Delta"}) && backendCaseLabelsEqual(all, []string{"Alpha", "Beta", "law Gamma", "law Delta"}) && backendCaseNamesEqual(oneTest, []string{"Beta"}) && backendCaseNamesEqual(oneLaw, []string{"Gamma"}) && backendCaseLabelsEqual(oneLaw, []string{"law Gamma"}) && backendCaseNamesEqual(both, []string{"Alpha", "Delta"}) && backendCaseNamesEqual(byLabel, []string{"Delta"}) && none.Len() == 0
 	},
 }
 
@@ -220,13 +283,51 @@ func runnerProgram() load.Program {
 	load.LoadAll([]load.Unit{u}, []types.Iface{}, 1)
 }
 
+// backendFilterProgram is the checked package p of
+// JudgeReturnsOnlyTheCasesTheFilterSelects: two passing tests followed by two
+// holding laws.
+func backendFilterProgram() load.Program {
+	let src = "test Alpha {\n\tassert 1 == 1\n}\n\ntest Beta {\n\tassert 1 == 1\n}\n\nlaw Gamma(b bool) { b || !b }\n\nlaw Delta(b bool) { b || !b }\n"
+	let u = load.UnitOf(load.TablesOf("", "@pkg p p 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, []string{"p/p.ergo"})
+	load.LoadAll([]load.Unit{u}, []types.Iface{}, 1)
+}
+
+func backendCaseNamesEqual(cases []TestCase, want []string) bool {
+	if cases.Len() != want.Len() {
+		return false
+	}
+	for i, c in cases {
+		if c.Name != want[i] {
+			return false
+		}
+	}
+	true
+}
+
+func backendCaseLabelsEqual(cases []TestCase, want []string) bool {
+	if cases.Len() != want.Len() {
+		return false
+	}
+	for i, c in cases {
+		if c.Label != want[i] {
+			return false
+		}
+	}
+	true
+}
+
 // nameRunner is the TestRunner of DirectBackendTestRunsPassingAndFailingPackages:
 // it runs nothing and reads each outcome from the name, so a test or law
 // named Fails... failed and one named Refused... was refused.
 type nameRunner {} implements TestRunner
 
-// Judge is every test and law of root, judged by its name.
-func Judge(n nameRunner, prog load.Program, root string, externs string) []TestCase fails Refused {
+// Judge is every test and law of root matching filter ("" for all),
+// judged by its name.
+func Judge(n nameRunner, prog load.Program, root string, externs string, filter string) []TestCase fails Refused {
+	let keep = testplan.CompileRegex("-k", filter) catch {
+	case testplan.PatternError as e:
+		return Refused{"bad -k pattern \(e.Pattern): \(e.Reason)"}
+	}
 	let at = loadedIndex(prog, root)
 	if at < 0 {
 		return Refused{"package \(root) is not loaded"}
@@ -241,6 +342,9 @@ func Judge(n nameRunner, prog load.Program, root string, externs string) []TestC
 		}
 		let name = syntax.NameText(p, f.Name)
 		let label = if kind == syntax.KLawDecl { "law " + name } else { name }
+		if filter != "" && !testplan.MatchRegex(keep, name) && !testplan.MatchRegex(keep, label) {
+			continue
+		}
 		let outcome = if strings.HasPrefix(name, "Fails") {
 			CaseFail{Why: "\(name) is false", At: ""}
 		} else if strings.HasPrefix(name, "Refused") {
@@ -353,4 +457,93 @@ func layoutRefusal(mp mir.Program, fn string) option.Option[string] {
 		return option.Some{strings.Join(lines, "\n")}
 	}
 	option.None
+}
+
+// machoMapBase is where a Mach-O __TEXT segment with fileoff 0 maps.
+let machoImageMapBase = uint64(0x100000000)
+
+// machoEntryOffIn is the LC_MAIN entryoff of Mach-O image b, its file
+// offset in __TEXT, or -1 when b has no LC_MAIN or is truncated.
+func machoEntryOffIn(b []byte) int fails objfmt.Short {
+	let ncmds = try objfmt.ReadU32At(b, 16)
+	let mut at = 32
+	for _ in 0..int(ncmds) {
+		let cmd = try objfmt.ReadU32At(b, at)
+		let size = int(try objfmt.ReadU32At(b, at+4))
+		if cmd == uint32(0x80000028) {
+			return int(try objfmt.ReadU64At(b, at+8))
+		}
+		if size < 8 {
+			return -1
+		}
+		at = at + size
+	}
+	-1
+}
+
+// BuildForDarwinArm64WritesSignedMachO: one checked program built by
+// BuildFor for each target gives that platform's executable: ELF64
+// x86-64 and AArch64 images for linux/amd64 and linux/arm64, and for
+// darwin/arm64 a Mach-O64 MH_EXECUTE (magic 0xfeedfacf, CPU_TYPE_ARM64)
+// objfmt.MachOImageIsWellFormed accepts at its LC_MAIN entry.
+law BuildForDarwinArm64WritesSignedMachO(seed uint8) {
+	if seed != uint8(0) {
+		return true
+	}
+	let rt = prebuiltFor(emit.DarwinArm64) catch {
+	case Refused:
+		return false
+	}
+	if rt.Len() == 0 || rt[0].Len() < 4 {
+		return false
+	}
+	let rtMagic = objfmt.ReadU32At(rt[0], 0) catch {
+	case objfmt.Short:
+		return false
+	}
+	if rtMagic != objfmt.MachoMagic64 {
+		return false
+	}
+	let src = "func Main(argc int) int { argc + \(int(seed)) }\n"
+	let u = load.UnitOf(load.TablesOf("", "@pkg p p 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, []string{"p/p.ergo"})
+	let prog = load.LoadAll([]load.Unit{u}, []types.Iface{}, 1)
+	let mut ok = true
+	for t in []emit.Target{emit.LinuxAmd64, emit.LinuxArm64, emit.DarwinArm64} {
+		let img = BuildFor(t, prog, "p", "") catch {
+		case Refused:
+			return false
+		}
+		let b = img.Bytes()
+		if b.Len() < 64 {
+			return false
+		}
+		match t {
+		case emit.LinuxAmd64:
+			ok = ok && b[0] == byte(127) && b[1] == byte(69) && b[2] == byte(76) && b[3] == byte(70) && b[4] == byte(2) && b[5] == byte(1) && b[16] == byte(2) && b[17] == byte(0) && b[18] == byte(62) && b[19] == byte(0)
+		case emit.LinuxArm64:
+			ok = ok && b[0] == byte(127) && b[1] == byte(69) && b[2] == byte(76) && b[3] == byte(70) && b[4] == byte(2) && b[5] == byte(1) && b[16] == byte(2) && b[17] == byte(0) && b[18] == byte(183) && b[19] == byte(0)
+		case emit.DarwinArm64:
+			let magic = objfmt.ReadU32At(b, 0) catch {
+			case objfmt.Short:
+				return false
+			}
+			let cpu = objfmt.ReadU32At(b, 4) catch {
+			case objfmt.Short:
+				return false
+			}
+			let kind = objfmt.ReadU32At(b, 12) catch {
+			case objfmt.Short:
+				return false
+			}
+			let off = machoEntryOffIn(b) catch {
+			case objfmt.Short:
+				return false
+			}
+			if magic != objfmt.MachoMagic64 || cpu != objfmt.MachoCpuTypeArm64 || kind != uint32(2) || off < 0 {
+				return false
+			}
+			ok = ok && objfmt.MachOImageIsWellFormed(b, machoImageMapBase+uint64(off))
+		}
+	}
+	ok
 }

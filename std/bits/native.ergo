@@ -2,8 +2,10 @@
 // (docs/specs/native-backend/std-externs.md). onesCount64,
 // leadingZeros64, trailingZeros64, mul64 and div64 are the reference
 // bodies of runtime primitives (one instruction each on amd64 and arm64:
-// POPCNT, LZCNT, TZCNT, MUL, DIV); the others are Ergo over them. Each
-// law holds a body equal to Go's math/bits on the Go route.
+// POPCNT, LZCNT, TZCNT, MUL, DIV); the others are Ergo over them.
+// CountsAgreeWithGo holds the counts and rotations equal to a bit-by-bit
+// reference model, and the wide laws hold add64, sub64 and mul64 equal to
+// Go's on the Go route.
 
 let m0 uint64 = 0x5555555555555555
 let m1 uint64 = 0x3333333333333333
@@ -157,16 +159,45 @@ func spread(x uint64, k int) uint64 {
 }
 
 func countsBody(x uint64, k int) string {
-	"\(onesCount64(x)) \(trailingZeros64(x)) \(leadingZeros64(x)) \(len64(x)) \(onesCount(uint(x))) \(trailingZeros(uint(x))) \(leadingZeros(uint(x))) \(lenUint(uint(x))) \(rotateLeft64(x, k)) \(rotateLeft32(uint32(x&0xffffffff), k))"
-}
-
-func countsGo(x uint64, k int) string {
 	"\(OnesCount64(x)) \(TrailingZeros64(x)) \(LeadingZeros64(x)) \(Len64(x)) \(OnesCount(uint(x))) \(TrailingZeros(uint(x))) \(LeadingZeros(uint(x))) \(Len(uint(x))) \(RotateLeft64(x, k)) \(RotateLeft32(uint32(x&0xffffffff), k))"
 }
 
-// CountsAgreeWithGo: the bit counts, lengths and rotations equal Go's,
-// at 0, all ones, each single bit and drawn words, negative rotations
-// included.
+func countsGo(x uint64, k int) string {
+	let mut ones = 0
+	let mut trailing = 64
+	let mut highest = -1
+	for i in 0..64 {
+		if (x & (uint64(1) << uint64(i))) != uint64(0) {
+			ones = ones + 1
+			if trailing == 64 {
+				trailing = i
+			}
+			highest = i
+		}
+	}
+	let leading = if highest < 0 { 64 } else { 63 - highest }
+	let length = highest + 1
+	let mut rot64 = uint64(0)
+	let s64 = k & 63
+	for i in 0..64 {
+		if (x & (uint64(1) << uint64(i))) != uint64(0) {
+			rot64 = rot64 | (uint64(1) << uint64((i+s64)&63))
+		}
+	}
+	let y = uint32(x & uint64(0xffffffff))
+	let mut rot32 = uint32(0)
+	let s32 = k & 31
+	for i in 0..32 {
+		if (y & (uint32(1) << uint32(i))) != uint32(0) {
+			rot32 = rot32 | (uint32(1) << uint32((i+s32)&31))
+		}
+	}
+	"\(ones) \(trailing) \(leading) \(length) \(ones) \(trailing) \(leading) \(length) \(rot64) \(rot32)"
+}
+
+// CountsAgreeWithGo: the bit counts, lengths and rotations equal the
+// bit-by-bit reference model, at 0, all ones, each single bit and drawn
+// words, negative rotations included.
 law CountsAgreeWithGo(x uint64, k int) {
 	assert countsBody(spread(x, k), k) == countsGo(spread(x, k), k)
 	true

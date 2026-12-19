@@ -1,0 +1,160 @@
+// Package session is the terminal host's owned screen session (NATIVE-HOSTS;
+// stdlib.md, UI cell host 7): raw termios and the screen modes a program
+// asked for, pushed in one order after raw termios and popped last-pushed
+// first, then raw termios restored, once, on every exit.
+
+import core
+import io
+import scope
+import strings
+import sync
+import term
+
+// sessionState is what Close keeps: whether it ran, the pushes still
+// active, and every control sequence written, enters and teardown.
+type sessionState { closed bool, active []ScreenMode, control string }
+
+// Session is an open screen session.
+type Session {
+	opts  ScreenOptions,
+	guard term.Guard,
+	state sync.Ref[sessionState],
+	emit  func(string),
+} implements ScreenSession, core.Closer
+
+func sessionEnterOne(m ScreenMode) string {
+	match m {
+	case KittyKeys:
+		"\x1b[>1u"
+	case BracketedPaste:
+		"\x1b[?2004h"
+	case SgrMouse as s:
+		match s.Level {
+		case MouseOff:
+			""
+		case MousePress:
+			"\x1b[?1000h\x1b[?1006h"
+		case MouseDrag:
+			"\x1b[?1000h\x1b[?1002h\x1b[?1006h"
+		case MouseMotion:
+			"\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h"
+		}
+	case FocusReports:
+		"\x1b[?1004h"
+	case HiddenCursor:
+		"\x1b[?25l"
+	case AltScreen:
+		"\x1b[?1049h"
+	}
+}
+
+func sessionEnterText(modes []ScreenMode) string {
+	let mut out = strings.NewBuilder()
+	for m in modes {
+		strings.WriteString(&out, sessionEnterOne(m))
+	}
+	strings.String(out)
+}
+
+func sessionTeardown(modes []ScreenMode) string {
+	let mut out = strings.NewBuilder()
+	let mut i = modes.Len()
+	for i > 0 {
+		i = i - 1
+		let m = modes[i]
+		match m {
+		case KittyKeys:
+			strings.WriteString(&out, "\x1b[<u")
+		case _:
+			strings.WriteString(&out, pop(m))
+		}
+	}
+	strings.String(out)
+}
+
+func sessionModesOf(opts ScreenOptions) []ScreenMode {
+	let mut modes = []ScreenMode{}
+	if opts.KittyKeys {
+		modes = modes.Append(KittyKeys)
+	}
+	if opts.Paste {
+		modes = modes.Append(BracketedPaste)
+	}
+	match opts.Mouse {
+	case MouseOff:
+	case MousePress:
+		modes = modes.Append(SgrMouse{Level: MousePress})
+	case MouseDrag:
+		modes = modes.Append(SgrMouse{Level: MouseDrag})
+	case MouseMotion:
+		modes = modes.Append(SgrMouse{Level: MouseMotion})
+	}
+	if opts.Focus {
+		modes = modes.Append(FocusReports)
+	}
+	if opts.HideCursor {
+		modes = modes.Append(HiddenCursor)
+	}
+	if opts.AltScreen {
+		modes = modes.Append(AltScreen)
+	}
+	modes
+}
+
+// Open enters raw termios and pushes the screen modes opts asks for,
+// after raw termios, in the contract's one order: Kitty keyboard
+// disambiguation, bracketed paste, SGR mouse, focus reports, the hidden
+// cursor, the alternate screen.
+func Open(opts ScreenOptions) Session fails term.NotTerminal needs term.Terminal | io.Stdout {
+	let guard = try term.Enter(term.RawMode)
+	let modes = sessionModesOf(opts)
+	let enter = sessionEnterText(modes)
+	let outCtx = scope.InForce[io.Stdout]()
+	let emit = func(text string) {
+		with outCtx {
+			io.Stdout.Print(text)
+		}
+	}
+	emit(enter)
+	Session{
+		opts:  opts,
+		guard: guard,
+		state: sync.NewRef[sessionState](sessionState{closed: false, active: modes, control: enter}),
+		emit:  emit,
+	}
+}
+
+// Options is what the session was opened with.
+func Options(s Session) ScreenOptions { s.opts }
+
+// Active is the modes pushed and not yet popped, in push order.
+func Active(s Session) []ScreenMode { s.state.Get().active }
+
+// RawDepth is the raw termios entries the session made and has not
+// restored: 1 while open, 0 after Close.
+func RawDepth(s Session) int {
+	if s.state.Get().closed { 0 } else { 1 }
+}
+
+// Control is every control sequence the session wrote to the terminal,
+// in order: its enter sequences and its teardown, never a frame.
+func Control(s Session) string { s.state.Get().control }
+
+// Close pops the active modes last-pushed first, then restores termios,
+// once; a second Close writes nothing and changes nothing.
+func Close(s own Session) {
+	let written = sync.Modify(s.state, func(st sessionState) (string, sessionState) {
+		if st.closed {
+			return ("", st)
+		}
+		let text = sessionTeardown(st.active)
+		let mut next = st
+		next.closed = true
+		next.active = []ScreenMode{}
+		next.control = st.control + text
+		(text, next)
+	})
+	if written != "" {
+		s.emit(written)
+	}
+}

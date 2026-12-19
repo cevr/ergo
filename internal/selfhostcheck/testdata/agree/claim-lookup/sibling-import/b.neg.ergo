@@ -1,3 +1,0 @@
-func FromB(xs []int) int {
-	xs.Sum()
-}

@@ -1,5 +1,5 @@
 {
-  "about": "dash-gui's application mutants (wf10 corpus wave GP4a): edits of the example, each with the law or the test that kills it. A killer examples/dash-gui/PKG:law L is `ergo test examples/dash-gui/PKG --law L`; cmd/ergo:TestDashGuiAgreesWithControl is the seeded agreement property against the one-loop reference model and the hand Go control, which kills the mutants no law sees.",
+  "about": "dash-gui's application mutants (wf10 corpus wave GP4a): edits of the example, each with the law or the test that kills it. A killer examples/dash-gui/PKG:law L is `ergo test examples/dash-gui/PKG --law L`; examples:dash-gui is the example's own test run (its laws and cases), which kills the mutants no named law sees.",
   "mutants": [
     {
       "name": "dash-ring-overwrites-one-slot",
@@ -373,6 +373,17 @@
       "rule": "play's -hold N holds each run of at most N frames: one forced collection after a held run.",
       "killers": [
         "examples/dash-gui/cmd/dash-gui:law:PlayKeepsItsFlags"
+      ]
+    },
+    {
+      "name": "dash-synth-count-answers-the-unreduced-hash",
+      "origin": "wf10 W1215S",
+      "file": "examples/dash-gui/synth/synth.ergo",
+      "from": "int(h % 3)",
+      "to": "int(h)",
+      "rule": "A frame sends zero, one or two samples, or a burst (law CountIsZeroOneTwoOrABurst).",
+      "killers": [
+        "examples/dash-gui/synth:law:CountIsZeroOneTwoOrABurst"
       ]
     }
   ]

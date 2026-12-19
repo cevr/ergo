@@ -1,6 +1,6 @@
 // park holds PARK1's probes of a task's wait on one value, each with a
 // hand Go twin in ../../testdata/control; a workload per kind in
-// ../../KIND (go run ./scripts/opcount -control -rounds 5
+// ../../KIND (ergo record of the native-route binary on
 // benchmarks/park/KIND).
 //
 //	park bench KIND N

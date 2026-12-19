@@ -1,0 +1,111 @@
+// wayland-box opens a window on the compositor WAYLAND_DISPLAY names and
+// shows a box in it; a click inside the box turns it the other colour,
+// and the window's close ends the program:
+//
+//	wayland-box
+//
+// It is the static native slice of modules/wayland: the wire, the
+// protocol and the window in Ergo, the bytes over net.UnixConn.SendMsg
+// and RecvMsg, the pixels through fs.Shm, no libc. This binary is the
+// only place that chooses the providers: the socket transport and the
+// Wayland window.
+
+import github.com/cevr/ergo/modules/desktop/driver
+import github.com/cevr/ergo/modules/wayland/screen
+import io
+import option
+import os
+import strings
+import ui/scene
+
+// boxX, boxY, boxW and boxH place the box.
+let boxX = 100
+let boxY = 100
+let boxW = 200
+let boxH = 150
+
+// back is the window's colour; off and on are the box's (RGBA).
+let back = uint32(0x202020FF)
+let off = uint32(0x3070D0FF)
+let on = uint32(0xD07030FF)
+
+// Hit reports whether the point x, y is inside the box.
+func Hit(x float64, y float64) bool {
+	x >= float64(boxX) && x < float64(boxX+boxW) && y >= float64(boxY) && y < float64(boxY+boxH)
+}
+
+// sceneOf is the window's scene with the box lit or not.
+func sceneOf(lit bool) scene.Scene {
+	let mut s = scene.New(back)
+	scene.Fill(&s, float32(boxX), float32(boxY), float32(boxW), float32(boxH), 8, if lit { on } else { off })
+	s
+}
+
+// noAssets is no glyph atlas and no image.
+func noAssets() scene.Assets { scene.Assets{Atlas: scene.Mask{W: 0, H: 0, Pix: []byte{}}, Images: []scene.Image{}} }
+
+// boxDamage is the box's pixels.
+func boxDamage() scene.Damage {
+	scene.Damage{Rects: []scene.Rect{scene.Rect{X0: boxX, Y0: boxY, X1: boxX + boxW, Y1: boxY + boxH}}, Whole: false}
+}
+
+// lostExit is the exit a lost screen takes after opening: a close ends
+// the program, a protocol or shared-memory cause ends it with status 1.
+func lostExit(e driver.ScreenLost) option.Option[os.Exit] {
+	if strings.HasPrefix(e.Reason, "protocol error") || strings.HasPrefix(e.Reason, "shared memory") {
+		return option.Some[os.Exit]{Value: os.Exit{Code: 1, Message: "wayland-box: " + e.Reason}}
+	}
+	option.None
+}
+
+func main() fails os.Exit needs io.Console | os.Ambient {
+	let w = screen.OpenDisplay("wayland-box") catch {
+	case screen.NoDisplay as e:
+		return os.Exit{Code: 1, Message: "wayland-box: no display: \(e.Reason)"}
+	case driver.ScreenLost as e:
+		return os.Exit{Code: 1, Message: "wayland-box: \(e.Reason)"}
+	}
+	let mut lit = false
+	let mut running = true
+	let mut damage = scene.Damage{Rects: []scene.Rect{}, Whole: true}
+	for running {
+		w.Present(sceneOf(lit), noAssets(), damage) catch {
+		case driver.ScreenLost as e:
+			match lostExit(e) {
+			case option.Some[os.Exit] as x:
+				return x.Value
+			case option.None:
+				return
+			}
+		}
+		damage = scene.Damage{Rects: []scene.Rect{}, Whole: false}
+		let mut waiting = true
+		for waiting {
+			let i = w.Next() catch {
+			case driver.ScreenLost as e:
+				match lostExit(e) {
+				case option.Some[os.Exit] as x:
+					return x.Value
+				case option.None:
+					return
+				}
+			}
+			match i {
+			case driver.Down as d:
+				if Hit(d.X, d.Y) {
+					lit = !lit
+					damage = boxDamage()
+					waiting = false
+				}
+			case driver.Resize:
+				damage = scene.Damage{Rects: []scene.Rect{}, Whole: true}
+				waiting = false
+			case driver.Closed:
+				running = false
+				waiting = false
+			case driver.Move, driver.Up, driver.Scroll, driver.Key, driver.FrameDue, driver.Woken:
+			}
+		}
+	}
+	w.Close()
+}

@@ -1,0 +1,213 @@
+// dash-tui is examples/dash-gui in a terminal: the dashboard app, view
+// and scene script. It is the only place that chooses: the seeded
+// synthetic sensors, the terminal and its size, and the clock.
+//
+//	dash-tui [-seed S]                       run in the terminal (Ctrl+C quits)
+//	dash-tui -headless [-seed S] [-frames N] play the script
+
+import actor
+import github.com/cevr/ergo/examples/dashgui/feed
+import github.com/cevr/ergo/examples/dashgui/screen
+import github.com/cevr/ergo/examples/dashgui/script
+import github.com/cevr/ergo/examples/dashgui/synth
+import github.com/cevr/ergo/modules/cells/host
+import io
+import machines
+import os
+import queue
+import strconv
+import strings
+import sync
+import term
+import time
+import ui
+
+let Usage = "usage: dash-tui [-headless] [-frames N] [-seed S]"
+
+// opts is what the arguments chose.
+type opts { headless bool, seed int, frames int }
+
+// parse reads the flags of args.
+func parse(args []string) opts fails os.Exit {
+	let mut o = opts{headless: false, seed: 1, frames: 0}
+	let mut i = 0
+	for i < args.Len() {
+		let a = args[i]
+		if a == "-headless" {
+			o.headless = true
+		} else if (a == "-seed" || a == "-frames") && i+1 < args.Len() {
+			i = i + 1
+			let n = strconv.Atoi(args[i]) catch {
+			case strconv.Malformed, strconv.OutOfRange:
+				return os.Exit{Code: 2, Message: Usage}
+			}
+			if a == "-seed" {
+				o.seed = n
+			} else if n < 0 {
+				return os.Exit{Code: 2, Message: Usage}
+			} else {
+				o.frames = n
+			}
+		} else {
+			return os.Exit{Code: 2, Message: Usage}
+		}
+		i = i + 1
+	}
+	if o.frames > 0 && !o.headless {
+		return os.Exit{Code: 2, Message: Usage}
+	}
+	o
+}
+
+// live runs h on the terminal in raw mode until Ctrl+C or the end of the
+// input. The owned Guard restores the mode on every exit.
+func live[E comparable, S, D, F](h mut host.Host[S, E, D, F]) fails os.Exit needs io.Stdout | term.Terminal {
+	let guard = term.Enter(term.RawMode) catch {
+	case term.NotTerminal:
+		return os.Exit{Code: 1, Message: "dash-tui: standard input is not a terminal (try -headless)"}
+	}
+	io.Stdout.Print(term.AltScreen)
+	io.Stdout.Print(term.HideCursor)
+	io.Stdout.Print("\x1b[?2004h\x1b[?1000h\x1b[?1002h\x1b[?1006h\x1b[>1u")
+	let mut failed = false
+	let mut why = ""
+	host.Run(h) catch {
+	case actor.Stopped:
+	case ui.BadPatch as b:
+		failed = true
+		why = b.Why
+	}
+	io.Stdout.Print("\x1b[<u\x1b[?1006l\x1b[?1002l\x1b[?1000l\x1b[?2004l")
+	io.Stdout.Print(term.ShowCursor)
+	io.Stdout.Print(term.MainScreen)
+	guard.Close()
+	if failed {
+		return os.Exit{Code: 1, Message: "dash-tui: " + why}
+	}
+}
+
+// headless plays the scene script on standard input on the cell host and
+// prints what the dashboard's own scene prints.
+func headless(o opts) fails os.Exit needs os.Ambient {
+	// Cols and Lines are the headless screen: dash-gui's window of 900 by
+	// 1400 DIPs at 8 by 16 DIPs a cell (the twelve panels in a column).
+	let cols = 113
+	let lines = 88
+	let clock = time.NewManual(0)
+	let notes = sync.NewRef[[]feed.Notice]([]feed.Notice{})
+	with context { feed.Sensors: synth.Bank{Seed: o.seed}, time.Scheduler: clock, io.Stdin: io.NewStdin(), io.Stdout: io.NewHost() } {
+		let a = actor.StartMachine(machines.Start(screen.App, feed.NewBoard()), 8, func(ns []feed.Notice) {
+			notes.Update(func(old []feed.Notice) []feed.Notice {
+				let mut all = old
+				for n in ns {
+					all = all.Append(n)
+				}
+				all
+			})
+		})
+		let mut h = host.New(a, cols, lines, 64, screen.View) catch {
+		case ui.BadPatch as b:
+			return os.Exit{Code: 1, Message: "dash-tui: \(b.Why)"}
+		}
+		for _ in 0..o.frames {
+			a.Send(screen.Next) catch {
+			case actor.Stopped:
+				return os.Exit{Code: 1, Message: "dash-tui: the app stopped"}
+			}
+			clock.Advance(0s)
+			host.Pump(&h) catch {
+			case actor.Stopped:
+				return os.Exit{Code: 1, Message: "dash-tui: the app stopped"}
+			case ui.BadPatch as b:
+				return os.Exit{Code: 1, Message: "dash-tui: \(b.Why)"}
+			}
+			for x in notes.Get() {
+				io.Stdout.Println(script.Note(x))
+			}
+			notes.Set([]feed.Notice{})
+		}
+		for line in io.Stdin.Lines() {
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			let words = strings.Split(line, " ")
+			match words[0] {
+			case "frames":
+				let n = strconv.Atoi(if words.Len() == 2 { words[1] } else { "" }) catch {
+				case strconv.Malformed, strconv.OutOfRange:
+					io.Stdout.Println("? \"" + line + "\": want frames N")
+					continue
+				}
+				if n < 0 {
+					io.Stdout.Println("? \"" + line + "\": want frames N")
+					continue
+				}
+				for _ in 0..n {
+					a.Send(screen.Next) catch {
+					case actor.Stopped:
+						return os.Exit{Code: 1, Message: "dash-tui: the app stopped"}
+					}
+					clock.Advance(0s)
+					host.Pump(&h) catch {
+					case actor.Stopped:
+						return os.Exit{Code: 1, Message: "dash-tui: the app stopped"}
+					case ui.BadPatch as b:
+						return os.Exit{Code: 1, Message: "dash-tui: \(b.Why)"}
+					}
+					for x in notes.Get() {
+						io.Stdout.Println(script.Note(x))
+					}
+					notes.Set([]feed.Notice{})
+				}
+			case "tap":
+				let label = strings.TrimPrefix(line, "tap ")
+				host.Play(&h, []ui.Act{ui.TapOn{Label: label}}) catch {
+				case ui.NoNode as x:
+					io.Stdout.Println("? no node " + x.Label)
+				case ui.Mismatch as miss:
+					io.Stdout.Println("? want " + miss.Want + ", got " + miss.Got)
+				case ui.Ambiguous as amb:
+					io.Stdout.Println("? " + amb.At + " finds \(amb.Count) nodes")
+				case ui.Closed, actor.Stopped:
+					return os.Exit{Code: 1, Message: "dash-tui: the app stopped"}
+				case ui.BadPatch as b:
+					return os.Exit{Code: 1, Message: "dash-tui: \(b.Why)"}
+				}
+			case "show":
+				for t in script.Texts(host.Screen(&h)) {
+					io.Stdout.Println(t)
+				}
+			case "shot":
+				io.Stdout.Print(host.Screenshot(&h))
+			case _:
+				io.Stdout.Println("? \"" + line + "\": want frames, tap, show or shot")
+			}
+		}
+		// The board's queues are made fresh each frame and never ended, so
+		// the app's step cannot fail with queue.Closed.
+		a.Stop() catch {
+		case queue.Closed:
+		}
+	}
+}
+
+func main() fails os.Exit needs os.Ambient {
+	let args = with context { os.Process: os.NewHost() } { os.Process.Args() }
+	let o = try parse(args)
+	if o.headless {
+		try headless(o)
+		return
+	}
+	with context { os.Process: os.NewHost(), io.Stdout: io.NewHost(), term.Terminal: term.NewHost(), time.Scheduler: time.NewLiveScheduler(), feed.Sensors: synth.Bank{Seed: o.seed} } {
+		let size = term.Terminal.Size() catch {
+		case term.NotTerminal:
+			return os.Exit{Code: 1, Message: "dash-tui: standard input is not a terminal (try -headless)"}
+		}
+		let a = actor.StartMachine(machines.Start(screen.App, feed.NewBoard()), 8, func(ns []feed.Notice) {})
+		let mut h = host.New(a, size.Cols, size.Rows, 8, screen.View) catch {
+		case ui.BadPatch as b:
+			return os.Exit{Code: 1, Message: "dash-tui: \(b.Why)"}
+		}
+		try live(&h)
+	}
+}

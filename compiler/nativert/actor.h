@@ -209,6 +209,12 @@ void ergo_actor_unlink(ErgoActorLink *l);
 /* Bytes from the running actor's heap, freed whole at its exit; NULL past
    its limit_bytes or outside an actor. */
 void *ergo_actor_take_bytes(size_t size);
+/* The running drainer's per-turn scratch arena, reset as soon as each
+   completed step returns and destroyed when its drainer exits; NULL (or 0
+   chunks) outside an active actor step. */
+ErgoArena *ergo_actor_turn_arena(void);
+void *ergo_actor_turn_alloc(size_t size, size_t align);
+size_t ergo_actor_turn_arena_chunks(void);
 ErgoActorStats ergo_actor_stats(void);
 
 /* ---- Supervisors (std actor's DynamicSupervisor, supervise.ergo) ----

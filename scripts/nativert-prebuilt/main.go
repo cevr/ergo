@@ -92,27 +92,49 @@ func macBuildHost() bool {
 // not hold, each with the reason it has no darwin arm; beside the list,
 // never derived from what happened to compile.
 var darwinAbsent = map[string]string{
-	"ergo_mem.c":    "by design: libSystem's memory routines serve on darwin (the Makefile's DARWIN_FREE_SRCS drops it the same way)",
-	"ergo_sys_fs.c": "no darwin arm yet: direct system calls are Linux only (its #error says so)",
-	"ergo_fs.c":     "no darwin arm yet: ergo_sys_fs's Linux syscall numbers (ERGO_NR_*) are undefined on darwin",
-	"ergo_os.c":     "no darwin arm yet: ERGO_NR_* syscall numbers undefined on darwin",
-	"ergo_exec.c":   "no darwin arm yet: direct system calls are Linux only (its #error says so)",
-	"ergo_net.c":    "no darwin arm yet: direct system calls are Linux only (its #error says so)",
+	"ergo_mem.c":          "by design: libSystem's memory routines serve on darwin (the Makefile's DARWIN_FREE_SRCS drops it the same way)",
+	"ergo_exec_pipe.c":    "no darwin arm yet: its body is direct Linux system calls (brought by NB2-DERIVED-SCRIPT-PROVIDER-AND-OP-HANDLE-LOWER-P4)",
+	"ergo_exec_detach.c":  "no darwin arm yet: its body is direct Linux system calls (brought by NB2-DERIVED-SCRIPT-PROVIDER-AND-OP-HANDLE-LOWER-P4)",
+	"ergo_exec_waitfor.c": "no darwin arm yet: its body is direct Linux system calls (brought by NB2-DERIVED-SCRIPT-PROVIDER-AND-OP-HANDLE-LOWER-P4)",
+	"ergo_exec_ptyproc.c": "no darwin arm yet: its body is direct Linux system calls (brought by NB2-DERIVED-SCRIPT-PROVIDER-AND-OP-HANDLE-LOWER-P4)",
+}
+
+// darwinArms maps each Freestanding() unit whose Linux body is direct
+// system calls to its darwin arm over libSystem, which takes its place in
+// the darwin/arm64 table: io_darwin_kqueue.c is the reactor sched.c links
+// on darwin (the uring unit is an empty object there, so no empty object
+// is stored), and the host units' Linux files hold no darwin body.
+// ergo_fs.c stays itself: it compiles under __APPLE__ over
+// ergo_sys_fs_darwin.c.
+var darwinArms = []struct{ linux, darwin string }{
+	{"io_linux_uring.c", "io_darwin_kqueue.c"},
+	{"ergo_sys_fs.c", "ergo_sys_fs_darwin.c"},
+	{"ergo_os.c", "ergo_os_darwin.c"},
+	{"ergo_exec.c", "ergo_exec_darwin.c"},
+	{"ergo_net.c", "ergo_net_darwin.c"},
+}
+
+// darwinArmOf is the darwin arm that takes unit name's place, if any.
+func darwinArmOf(name string) (string, bool) {
+	for _, a := range darwinArms {
+		if a.linux == name {
+			return a.darwin, true
+		}
+	}
+	return "", false
 }
 
 // darwinUnitList is the darwin/arm64 table's declared unit list:
-// Freestanding() with io_darwin_kqueue.c in place of io_linux_uring.c (the
-// reactor sched.c links on darwin; the uring unit is an empty object there,
-// so no empty object is stored), minus the units with no darwin arm
-// (darwinAbsent).
+// Freestanding() with each unit of darwinArms in its arm's place, minus the
+// units with no darwin arm (darwinAbsent).
 func darwinUnitList(freestanding []string) []string {
 	out := make([]string, 0, len(freestanding))
 	for _, name := range freestanding {
 		if _, absent := darwinAbsent[name]; absent {
 			continue
 		}
-		if name == "io_linux_uring.c" {
-			out = append(out, "io_darwin_kqueue.c")
+		if arm, ok := darwinArmOf(name); ok {
+			out = append(out, arm)
 			continue
 		}
 		out = append(out, name)

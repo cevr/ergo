@@ -244,7 +244,7 @@ func writeFlow(b mut strings.Builder, u load.Unit, d load.Typed, prefix string) 
 	for f in u.Files {
 		srcs = srcs.Append(syntax.SourceOf(f.Parsed))
 	}
-	for g in diag.Flow(d.S, d.K, d.T, srcs) {
+	for g in diag.Flow(d.S, d.K, d.T, srcs, Map[string, Map[string, bool]]{}) {
 		b.WriteString("\(prefix)\(u.Files[g.File].Name) \(g.Offset) \(g.Length) \(g.Code) \(g.Message)\n")
 	}
 }

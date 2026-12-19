@@ -26,6 +26,7 @@
 
 import compiler/check/bind
 import compiler/check/diag
+import compiler/check/expr
 import compiler/check/load
 import compiler/check/modcheck
 import compiler/check/task
@@ -483,6 +484,8 @@ func checkCorpus(specs []spec, paths []string, std string, threads int, derived 
 	let mut cached = []option.Option[expandedSpec]{}
 	let mut mappedKnown = Map[string, bool]{}
 	let mut mappedPaths = []string{}
+	// The manifest's packages that declare a call derive.
+	let mut declared = []string{}
 	for sp in specs {
 		let mut files = []bind.File{}
 		let mut srcs = []string{}
@@ -520,6 +523,12 @@ func checkCorpus(specs []spec, paths []string, std string, threads int, derived 
 		} else {
 			cached = cached.Append(option.None)
 		}
+		// A call derive's first pass reads its stub's imports too.
+		let stub = expr.CallsStub(files)
+		if stub != "" {
+			declared = declared.Append(sp.path)
+			extraReads = extraReads.Concat(bind.Imports([]bind.File{bind.File{Name: "", Parsed: syntax.Parse(stub)}}))
+		}
 		imports = imports.Append(ims)
 		planImports = planImports.Append(ims.Concat(extraReads))
 		// The prelude and the bases are read as every package is typed,
@@ -537,6 +546,7 @@ func checkCorpus(specs []spec, paths []string, std string, threads int, derived 
 			}
 		}
 	}
+	let derives = declared.Concat(slices.Transform(slices.Filter(outUnits, func(u load.Unit) bool { expr.CallsDeclared(u.Files) }), func(u load.Unit) string { u.Path }))
 	let mut known = Map[string, bool]{}
 	for p in paths {
 		known[p] = true
@@ -578,8 +588,44 @@ func checkCorpus(specs []spec, paths []string, std string, threads int, derived 
 		for mu in allMapped {
 			units = units.Append(mu)
 		}
+		// A package with a call derive, or that imports one, checks twice
+		// as modcheck.Check checks it: the stubs join before the outside
+		// packages are read (a stub imports gen and option).
+		let mut callsAt = []int{}
+		for i in 0..n {
+			match modcheck.CallsFirst(units[i], []string{}) {
+			case option.Some{Value: fu}:
+				callsAt = callsAt.Append(i)
+				units[i] = fu
+			case option.None:
+			}
+		}
 		for u in load.OutsideUnits(units, std) {
 			units = units.Append(u)
+		}
+		let wholeDerives = slices.Transform(slices.Filter(units, func(u load.Unit) bool { expr.CallsDeclared(u.Files) }), func(u load.Unit) string { u.Path })
+		for i in 0..n {
+			if !slices.Contains(callsAt, i) {
+				match modcheck.CallsFirst(units[i], wholeDerives) {
+				case option.Some{Value: fu}:
+					callsAt = callsAt.Append(i)
+					units[i] = fu
+				case option.None:
+				}
+			}
+		}
+		if callsAt.Len() > 0 {
+			let first = load.LoadAll(units, []types.Iface{}, threads)
+			for i in callsAt {
+				let mut x = modcheck.CallsSecond(xs[i], units[i], option.None)
+				for li, lu in first.Units {
+					if lu == i {
+						x = modcheck.CallsSecond(xs[i], units[i], option.Some[load.Typed]{Value: load.TypeAt(first, li)})
+					}
+				}
+				units[i] = x.Unit
+				xs[i] = x
+			}
 		}
 		let p = load.LoadAll(units, []types.Iface{}, threads)
 		let mut deps = Map[string, Map[string, bool]]{}
@@ -626,10 +672,9 @@ func checkCorpus(specs []spec, paths []string, std string, threads int, derived 
 			case option.None:
 				try specUnit(specs[i], std, wd, threads, &boot, &mods)
 			}
-			let x = es.expanded
-			let u = x.Unit
+			let mut x = es.expanded
 			let keep = plan.Last[i] >= 0
-			let path = u.Path
+			let path = x.Unit.Path
 			let mut stepArts = arts
 			let mut stepDeps = resDeps
 			for mu in es.mapped {
@@ -637,6 +682,14 @@ func checkCorpus(specs []spec, paths []string, std string, threads int, derived 
 				stepArts[mu.Path] = mst.A
 				stepDeps[mu.Path] = diag.Resources(mst.T.S, mst.T.K, stepDeps)
 			}
+			// A call derive's package checks twice (modcheck.CallsFirst).
+			match modcheck.CallsFirst(x.Unit, derives) {
+			case option.Some{Value: fu}:
+				let fst = load.Step(fu, stepArts, []types.Iface{}, threads, false)
+				x = modcheck.CallsSecond(x, fu, option.Some[load.Typed]{Value: fst.T})
+			case option.None:
+			}
+			let u = x.Unit
 			let st = load.Step(u, stepArts, []types.Iface{}, threads, keep)
 			blocks[i] = dumpOne(i, x, missingOf(imports[i], known), st.T, stepDeps)
 			match st.A {
@@ -838,6 +891,42 @@ law CorpusHoldsOutsideResources(n int) {
 		}
 	}
 	out == "@pkg 0\n"
+}
+
+// CorpusChecksCallDerivePackage: a package of the manifest that declares
+// a call derive checks in modcheck's two passes (modcheck.CallsFirst), so
+// the synthesized names its own code reads (a variant matched, DrawCall)
+// resolve and it checks clean (the bug: checkdump -corpus checked it once,
+// with no synthesized file, and reported S104, S108 and S110 that ergo
+// check does not: examples/kvstore/file).
+test CorpusChecksCallDerivePackage {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/gen", "/std/option", "/ws/app"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: assert false }
+	}
+	let paths = []string{"/ws/ergo.mod", "/ws/ext", "/ws/foreign", "/std/builtin.ergo", "/std/prelude.ergo", "/std/gen/gen.ergo", "/std/option/option.ergo", "/ws/app/a.ergo"}
+	let texts = []string{
+		"module sample\n",
+		"",
+		"",
+		"",
+		"",
+		"type Draws { mut Draw(n uint64) uint64 }\n\nfunc Below(n uint64) uint64 needs Draws { Draws.Draw(n) }\n",
+		"type Some[T] { Value T }\n\ntype None {}\n\ntype Option[T] = Some[T] | None\n",
+		"import gen\n\ntype Lost {}\n\ntype Ping { Ping() int fails Lost }\n\ntype Calls[S] derive Calls(Of[S]())\n\nfunc Name(c Calls[Ping]) string {\n\tmatch c {\n\tcase Calls__Ping__Ping:\n\t\t\"Ping\"\n\t}\n}\n\nfunc Draw() Calls[Ping] needs gen.Draws { DrawCall[Ping]() }\n",
+	}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+	}
+	let sp = spec{path: "sample/app", ext: "/ws/ext", foreign: "/ws/foreign", files: []string{"/ws/app/a.ergo"}}
+	let out = with context { fs.Files: mem, modcheck.Expander: assetDeriver } {
+		checkCorpus([]spec{sp}, []string{sp.path}, "/std", 1, false, "") catch {
+		case os.Exit:
+			assert false
+			""
+		}
+	}
+	assert out == "@pkg 0\n"
 }
 
 func main() fails os.Exit needs os.Ambient {

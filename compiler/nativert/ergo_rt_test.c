@@ -1,5 +1,12 @@
 #include "ergo_rt.h"
 
+#ifdef ERGO_RT_TEST_FULL
+#include "sched.h"
+#endif
+
+/* Declared locally until ergo_rt.h carries it (NB2-DERIVED ... -P4). */
+void ergo_task_limit_steps(int64_t n);
+
 static int g_failures = 0;
 
 #define OUT_LIT(fd, s) ((void)ergo_write((fd), (const uint8_t *)(s), (int64_t)(sizeof(s) - 1u)))
@@ -931,6 +938,20 @@ int64_t ergo_fs_chmod(const uint8_t *p, int64_t n, int64_t perm);
 int64_t ergo_fs_remove(const uint8_t *p, int64_t n);
 int64_t ergo_fs_write_file(const uint8_t *p, int64_t n, const uint8_t *t, int64_t tn, int64_t perm, int64_t how);
 
+typedef struct TestHostFileRes {
+    int64_t slot;
+    int64_t err;
+} TestHostFileRes;
+
+typedef struct TestRootWriteRes {
+    int64_t slot;
+    int64_t err;
+    ErgoStr reason;
+} TestRootWriteRes;
+
+TestHostFileRes ergo_fs_file_op(int64_t slot, const uint8_t *p, int64_t n, int64_t perm, int64_t how);
+TestRootWriteRes ergo_root_write(void *h, const uint8_t *p, int64_t n, const uint8_t *q, int64_t m, int64_t perm, int64_t how);
+
 typedef struct TestHostEntry {
     ErgoSlice f;
     int64_t err;
@@ -1332,6 +1353,30 @@ static size_t test_make_path(char *dst, const char *dir, const char *name) {
     return dn + 1u + nn;
 }
 
+
+static bool test_root_text(void *h, const char *name, const char *want) {
+    TestRootText t = ergo_root_read_file(h, (const uint8_t *)name, (int64_t)test_cstr_len(name));
+    bool ok = t.err == 0 && test_str_eq(t.v, want);
+    test_drop_str(t.v);
+    test_drop_str(t.reason);
+    return ok;
+}
+
+static bool test_root_perm(void *h, const char *name, int64_t want) {
+    TestRootStat st = ergo_root_stat(h, (const uint8_t *)name, (int64_t)test_cstr_len(name), false);
+    bool ok = st.err == 0 && (st.mode & 0777) == want;
+    test_drop_str(st.reason);
+    return ok;
+}
+
+static bool test_root_write_escapes(void *h, const char *path, int64_t how) {
+    uint8_t arg[4] = {'x', 'a', 'r', 'g'};
+    TestRootWriteRes r = ergo_root_write(h, (const uint8_t *)path, (int64_t)test_cstr_len(path), arg, 4, 0600, how);
+    bool ok = r.slot == -1 && r.err == -1 && test_str_eq(r.reason, "path escapes from parent");
+    test_drop_str(r.reason);
+    return ok;
+}
+
 static void child_unlock_check(void *arg, int32_t aux_fd) {
     (void)aux_fd;
     const char *lk = (const char *)arg;
@@ -1514,6 +1559,269 @@ static void test_fs_and_root(void) {
     } while (wr == -TEST_EINTR);
     CHECK(wr == cpid);
 
+    /* 7. Durable writes, exclusive create, file slots and root writes */
+    char wd[96], wdm[96], wn[96], ex[96], none[96], app[96], dang[96];
+    size_t wdn = test_make_path(wd, dir, "wd");
+    size_t wdmn = test_make_path(wdm, dir, "wdm");
+    size_t wnn = test_make_path(wn, dir, "wn");
+    size_t exn = test_make_path(ex, dir, "ex");
+    size_t nonen = test_make_path(none, dir, "none");
+    size_t appn = test_make_path(app, dir, "app");
+    size_t dangn = test_make_path(dang, dir, "dang");
+
+    CHECK(ergo_fs_write_file((const uint8_t *)wd, (int64_t)wdn, (const uint8_t *)"old", 3, 0600, 1) == 0);
+    CHECK(ergo_fs_write_file((const uint8_t *)wd, (int64_t)wdn, (const uint8_t *)"new", 3, 0, 3) == 0);
+    CHECK(ergo_fs_write_file((const uint8_t *)wdm, (int64_t)wdmn, (const uint8_t *)"secret", 6, 0400, 4) == 0);
+    CHECK(ergo_fs_write_file((const uint8_t *)wn, (int64_t)wnn, (const uint8_t *)"fresh", 5, 0600, 5) == 0);
+    CHECK(ergo_fs_write_file((const uint8_t *)wn, (int64_t)wnn, (const uint8_t *)"second", 6, 0644, 5) == 17);
+    CHECK(ergo_fs_write_file((const uint8_t *)wdm, (int64_t)wdmn, (const uint8_t *)"", 0, 0, 6) == 0);
+    CHECK(ergo_fs_write_file((const uint8_t *)sub, (int64_t)subn, (const uint8_t *)"", 0, 0, 6) == 21);
+    CHECK(ergo_fs_write_file((const uint8_t *)lnk, (int64_t)lnkn, (const uint8_t *)"", 0, 0, 6) == 0);
+    CHECK(ergo_fs_write_file((const uint8_t *)sub, (int64_t)subn, (const uint8_t *)"", 0, 0, 7) == 0);
+    CHECK(ergo_fs_write_file((const uint8_t *)f, (int64_t)fn, (const uint8_t *)"", 0, 0, 7) == 20);
+    TestHostDone ds = ergo_fs_symlink((const uint8_t *)"missing", 7, (const uint8_t *)dang, (int64_t)dangn);
+    CHECK(ds.err == 0);
+    test_drop_str(ds.reason);
+    CHECK(ergo_fs_write_file((const uint8_t *)dang, (int64_t)dangn, (const uint8_t *)"x", 1, 0600, 5) == 17);
+
+    TestRootOpen rw = ergo_root_open((const uint8_t *)dir, (int64_t)dn);
+    CHECK(rw.err == 0);
+    test_drop_str(rw.reason);
+    CHECK(test_root_text(rw.h, "wd", "new"));
+    CHECK(test_root_perm(rw.h, "wd", 0600));
+    CHECK(test_root_text(rw.h, "wdm", "secret"));
+    CHECK(test_root_perm(rw.h, "wdm", 0400));
+    CHECK(test_root_text(rw.h, "wn", "fresh"));
+    CHECK(test_root_perm(rw.h, "wn", 0600));
+
+    TestHostFileRes cr = ergo_fs_file_op(-1, (const uint8_t *)ex, (int64_t)exn, 0600, 0);
+    CHECK(cr.err == 0 && cr.slot > 0);
+    TestHostFileRes cr2 = ergo_fs_file_op(-1, (const uint8_t *)ex, (int64_t)exn, 0644, 0);
+    CHECK(cr2.err == 17 && cr2.slot == -1);
+    CHECK(ergo_fs_file_op(cr.slot, (const uint8_t *)"ab", 2, 0, 3).err == 0);
+    CHECK(ergo_fs_file_op(cr.slot, (const uint8_t *)"ab", 2, 0, 4).err == 0);
+    CHECK(ergo_fs_file_op(cr.slot, (const uint8_t *)"ab", 2, 0, 5).err == 0);
+    CHECK(ergo_fs_file_op(cr.slot, (const uint8_t *)"", 0, 0, 6).err == 0);
+    CHECK(ergo_fs_file_op(cr.slot, (const uint8_t *)"", 0, 0, 6).err == 0);
+    CHECK(ergo_fs_file_op(cr.slot, (const uint8_t *)"z", 1, 0, 3).err == 9);
+    CHECK(ergo_fs_file_op(cr.slot, (const uint8_t *)"", 0, 0, 4).err == 9);
+    CHECK(ergo_fs_file_op(cr.slot, (const uint8_t *)"", 0, 0, 5).err == 9);
+    CHECK(test_root_text(rw.h, "ex", "ab"));
+    CHECK(test_root_perm(rw.h, "ex", 0600));
+    TestHostFileRes dc = ergo_fs_file_op(-1, (const uint8_t *)dang, (int64_t)dangn, 0600, 0);
+    CHECK(dc.err == 17 && dc.slot == -1);
+
+    TestHostFileRes om = ergo_fs_file_op(-1, (const uint8_t *)none, (int64_t)nonen, 0, 1);
+    CHECK(om.err == 2 && om.slot == -1);
+    TestRootStat ns = ergo_root_stat(rw.h, (const uint8_t *)"none", 4, false);
+    CHECK(ns.err == 2);
+    test_drop_str(ns.reason);
+    TestHostFileRes oe = ergo_fs_file_op(-1, (const uint8_t *)ex, (int64_t)exn, 0, 1);
+    CHECK(oe.err == 0 && oe.slot > 0);
+    CHECK(ergo_fs_file_op(oe.slot, (const uint8_t *)"xy", 2, 0, 3).err == 0);
+    CHECK(ergo_fs_file_op(oe.slot, (const uint8_t *)"", 0, 0, 6).err == 0);
+    CHECK(test_root_text(rw.h, "ex", "xy"));
+    CHECK(test_root_perm(rw.h, "ex", 0600));
+    TestHostFileRes ol = ergo_fs_file_op(-1, (const uint8_t *)lnk, (int64_t)lnkn, 0, 1);
+    CHECK(ol.err == 40 && ol.slot == -1);
+    CHECK(test_root_text(rw.h, "f", "hi"));
+    TestHostFileRes od = ergo_fs_file_op(-1, (const uint8_t *)sub, (int64_t)subn, 0, 1);
+    CHECK(od.err == 21 && od.slot == -1);
+
+    TestHostFileRes ap1 = ergo_fs_file_op(-1, (const uint8_t *)app, (int64_t)appn, 0600, 2);
+    CHECK(ap1.err == 0 && ap1.slot > 0);
+    CHECK(ergo_fs_file_op(ap1.slot, (const uint8_t *)"a", 1, 0, 3).err == 0);
+    CHECK(ergo_fs_file_op(ap1.slot, (const uint8_t *)"a", 1, 0, 5).err == 0);
+    CHECK(ergo_fs_file_op(ap1.slot, (const uint8_t *)"", 0, 0, 6).err == 0);
+    CHECK(ergo_fs_file_op(ap1.slot, (const uint8_t *)"", 0, 0, 6).err == 0);
+    CHECK(test_root_text(rw.h, "app", "a"));
+    CHECK(test_root_perm(rw.h, "app", 0600));
+    TestHostFileRes ap2 = ergo_fs_file_op(-1, (const uint8_t *)app, (int64_t)appn, 0644, 2);
+    CHECK(ap2.err == 0 && ap2.slot > 0);
+    CHECK(ergo_fs_file_op(ap2.slot, (const uint8_t *)"b", 1, 0, 3).err == 0);
+    CHECK(ergo_fs_file_op(ap2.slot, (const uint8_t *)"b", 1, 0, 4).err == 0);
+    CHECK(ergo_fs_file_op(ap2.slot, (const uint8_t *)"b", 1, 0, 3).err == 0);
+    CHECK(ergo_fs_file_op(ap2.slot, (const uint8_t *)"", 0, 0, 6).err == 0);
+    CHECK(test_root_text(rw.h, "app", "abb"));
+    CHECK(test_root_perm(rw.h, "app", 0600));
+
+    const char *links[][2] = {
+        {"rlink", "rc"},
+        {"dangroot", "missingroot"},
+        {"resc", "../outside"},
+        {"rapp", "rap"},
+        {"rsub", "sub"},
+    };
+    for (size_t i = 0; i < sizeof links / sizeof links[0]; i++) {
+        char lp[96];
+        size_t lpn = test_make_path(lp, dir, links[i][0]);
+        TestHostDone ls = ergo_fs_symlink((const uint8_t *)links[i][1], (int64_t)test_cstr_len(links[i][1]), (const uint8_t *)lp, (int64_t)lpn);
+        CHECK(ls.err == 0);
+        test_drop_str(ls.reason);
+    }
+
+    for (int64_t how = 0; how <= 8; how++) {
+        CHECK(test_root_write_escapes(rw.h, "../f", how));
+        CHECK(test_root_write_escapes(rw.h, "/f", how));
+    }
+    CHECK(test_root_write_escapes(rw.h, "resc", 2));
+    CHECK(test_root_write_escapes(rw.h, "resc", 3));
+    CHECK(test_root_write_escapes(rw.h, "resc", 4));
+    CHECK(test_root_write_escapes(rw.h, "resc", 6));
+    CHECK(test_root_write_escapes(rw.h, "resc", 7));
+
+    TestRootWriteRes rcn = ergo_root_write(rw.h, (const uint8_t *)"rc", 2, (const uint8_t *)"", 0, 0600, 0);
+    CHECK(rcn.err == 0 && rcn.slot > 0);
+    test_drop_str(rcn.reason);
+    TestRootWriteRes rcn2 = ergo_root_write(rw.h, (const uint8_t *)"rc", 2, (const uint8_t *)"", 0, 0644, 0);
+    CHECK(rcn2.slot == -1 && rcn2.err == 17);
+    test_drop_str(rcn2.reason);
+    TestRootWriteRes rdc = ergo_root_write(rw.h, (const uint8_t *)"dangroot", 8, (const uint8_t *)"", 0, 0600, 0);
+    CHECK(rdc.slot == -1 && rdc.err == 17);
+    test_drop_str(rdc.reason);
+    CHECK(ergo_fs_file_op(rcn.slot, (const uint8_t *)"root", 4, 0, 3).err == 0);
+    CHECK(ergo_fs_file_op(rcn.slot, (const uint8_t *)"root", 4, 0, 4).err == 0);
+    CHECK(ergo_fs_file_op(rcn.slot, (const uint8_t *)"root", 4, 0, 5).err == 0);
+    CHECK(ergo_fs_file_op(rcn.slot, (const uint8_t *)"", 0, 0, 6).err == 0);
+    CHECK(test_root_text(rw.h, "rc", "root"));
+    CHECK(test_root_perm(rw.h, "rc", 0600));
+
+    TestRootWriteRes roe = ergo_root_write(rw.h, (const uint8_t *)"rc", 2, (const uint8_t *)"", 0, 0, 1);
+    CHECK(roe.err == 0 && roe.slot > 0);
+    test_drop_str(roe.reason);
+    CHECK(ergo_fs_file_op(roe.slot, (const uint8_t *)"new", 3, 0, 3).err == 0);
+    CHECK(ergo_fs_file_op(roe.slot, (const uint8_t *)"", 0, 0, 6).err == 0);
+    CHECK(test_root_text(rw.h, "rc", "new"));
+    CHECK(test_root_perm(rw.h, "rc", 0600));
+    TestRootWriteRes rnone = ergo_root_write(rw.h, (const uint8_t *)"none", 4, (const uint8_t *)"", 0, 0, 1);
+    CHECK(rnone.slot == -1 && rnone.err == 2);
+    test_drop_str(rnone.reason);
+    TestRootWriteRes rlink = ergo_root_write(rw.h, (const uint8_t *)"rlink", 5, (const uint8_t *)"", 0, 0, 1);
+    CHECK(rlink.slot == -1 && rlink.err == 40);
+    test_drop_str(rlink.reason);
+    TestRootWriteRes rdir = ergo_root_write(rw.h, (const uint8_t *)"sub", 3, (const uint8_t *)"", 0, 0, 1);
+    CHECK(rdir.slot == -1 && rdir.err == 21);
+    test_drop_str(rdir.reason);
+
+    TestRootWriteRes rap = ergo_root_write(rw.h, (const uint8_t *)"rap", 3, (const uint8_t *)"", 0, 0600, 2);
+    CHECK(rap.err == 0 && rap.slot > 0);
+    test_drop_str(rap.reason);
+    CHECK(ergo_fs_file_op(rap.slot, (const uint8_t *)"a", 1, 0, 3).err == 0);
+    CHECK(ergo_fs_file_op(rap.slot, (const uint8_t *)"a", 1, 0, 5).err == 0);
+    CHECK(ergo_fs_file_op(rap.slot, (const uint8_t *)"", 0, 0, 6).err == 0);
+    TestRootWriteRes rap2 = ergo_root_write(rw.h, (const uint8_t *)"rap", 3, (const uint8_t *)"", 0, 0644, 2);
+    CHECK(rap2.err == 0 && rap2.slot > 0);
+    test_drop_str(rap2.reason);
+    CHECK(ergo_fs_file_op(rap2.slot, (const uint8_t *)"b", 1, 0, 3).err == 0);
+    CHECK(ergo_fs_file_op(rap2.slot, (const uint8_t *)"", 0, 0, 6).err == 0);
+    TestRootWriteRes rap3 = ergo_root_write(rw.h, (const uint8_t *)"rapp", 4, (const uint8_t *)"", 0, 0644, 2);
+    CHECK(rap3.err == 0 && rap3.slot > 0);
+    test_drop_str(rap3.reason);
+    CHECK(ergo_fs_file_op(rap3.slot, (const uint8_t *)"c", 1, 0, 3).err == 0);
+    CHECK(ergo_fs_file_op(rap3.slot, (const uint8_t *)"", 0, 0, 6).err == 0);
+    CHECK(test_root_text(rw.h, "rap", "abc"));
+    CHECK(test_root_perm(rw.h, "rap", 0600));
+
+    TestRootWriteRes rwn = ergo_root_write(rw.h, (const uint8_t *)"rn", 2, (const uint8_t *)"newf", 4, 0600, 5);
+    CHECK(rwn.slot == -1 && rwn.err == 0);
+    test_drop_str(rwn.reason);
+    CHECK(test_root_text(rw.h, "rn", "newf"));
+    CHECK(test_root_perm(rw.h, "rn", 0600));
+    TestRootWriteRes rwn2 = ergo_root_write(rw.h, (const uint8_t *)"rn", 2, (const uint8_t *)"x", 1, 0644, 5);
+    CHECK(rwn2.slot == -1 && rwn2.err == 17);
+    test_drop_str(rwn2.reason);
+    TestRootWriteRes rwdn = ergo_root_write(rw.h, (const uint8_t *)"dangroot", 8, (const uint8_t *)"x", 1, 0600, 5);
+    CHECK(rwdn.slot == -1 && rwdn.err == 17);
+    test_drop_str(rwdn.reason);
+    TestRootWriteRes rro = ergo_root_write(rw.h, (const uint8_t *)"rro", 3, (const uint8_t *)"ro", 2, 0400, 5);
+    CHECK(rro.slot == -1 && rro.err == 0);
+    test_drop_str(rro.reason);
+    CHECK(test_root_text(rw.h, "rro", "ro"));
+    CHECK(test_root_perm(rw.h, "rro", 0400));
+
+    TestRootWriteRes rw4 = ergo_root_write(rw.h, (const uint8_t *)"rwd", 3, (const uint8_t *)"one", 3, 0600, 4);
+    CHECK(rw4.slot == -1 && rw4.err == 0);
+    test_drop_str(rw4.reason);
+    CHECK(test_root_text(rw.h, "rwd", "one"));
+    CHECK(test_root_perm(rw.h, "rwd", 0600));
+    TestRootWriteRes rw3 = ergo_root_write(rw.h, (const uint8_t *)"rwd", 3, (const uint8_t *)"two", 3, 0, 3);
+    CHECK(rw3.slot == -1 && rw3.err == 0);
+    test_drop_str(rw3.reason);
+    CHECK(test_root_text(rw.h, "rwd", "two"));
+    CHECK(test_root_perm(rw.h, "rwd", 0600));
+
+    TestRootWriteRes rsf = ergo_root_write(rw.h, (const uint8_t *)"rro", 3, (const uint8_t *)"", 0, 0, 6);
+    CHECK(rsf.slot == -1 && rsf.err == 0);
+    test_drop_str(rsf.reason);
+    TestRootWriteRes rsfd = ergo_root_write(rw.h, (const uint8_t *)"sub", 3, (const uint8_t *)"", 0, 0, 6);
+    CHECK(rsfd.slot == -1 && rsfd.err == 21);
+    test_drop_str(rsfd.reason);
+    TestRootWriteRes rsfm = ergo_root_write(rw.h, (const uint8_t *)"none", 4, (const uint8_t *)"", 0, 0, 6);
+    CHECK(rsfm.slot == -1 && rsfm.err == 2);
+    test_drop_str(rsfm.reason);
+    TestRootWriteRes rsfl = ergo_root_write(rw.h, (const uint8_t *)"rapp", 4, (const uint8_t *)"", 0, 0, 6);
+    CHECK(rsfl.slot == -1 && rsfl.err == 0);
+    test_drop_str(rsfl.reason);
+
+    TestRootWriteRes rsd0 = ergo_root_write(rw.h, (const uint8_t *)".", 1, (const uint8_t *)"", 0, 0, 7);
+    CHECK(rsd0.slot == -1 && rsd0.err == 0);
+    test_drop_str(rsd0.reason);
+    TestRootWriteRes rsd = ergo_root_write(rw.h, (const uint8_t *)"sub", 3, (const uint8_t *)"", 0, 0, 7);
+    CHECK(rsd.slot == -1 && rsd.err == 0);
+    test_drop_str(rsd.reason);
+    TestRootWriteRes rsdl = ergo_root_write(rw.h, (const uint8_t *)"rsub", 4, (const uint8_t *)"", 0, 0, 7);
+    CHECK(rsdl.slot == -1 && rsdl.err == 0);
+    test_drop_str(rsdl.reason);
+    TestRootWriteRes rsdf = ergo_root_write(rw.h, (const uint8_t *)"rn", 2, (const uint8_t *)"", 0, 0, 7);
+    CHECK(rsdf.slot == -1 && rsdf.err == 20);
+    test_drop_str(rsdf.reason);
+    TestRootWriteRes rsdm = ergo_root_write(rw.h, (const uint8_t *)"none", 4, (const uint8_t *)"", 0, 0, 7);
+    CHECK(rsdm.slot == -1 && rsdm.err == 2);
+    test_drop_str(rsdm.reason);
+
+    TestRootWriteRes rrn = ergo_root_write(rw.h, (const uint8_t *)"rren", 4, (const uint8_t *)"mov", 3, 0600, 5);
+    CHECK(rrn.slot == -1 && rrn.err == 0);
+    test_drop_str(rrn.reason);
+    TestRootWriteRes rnm = ergo_root_write(rw.h, (const uint8_t *)"rren", 4, (const uint8_t *)"rren2", 5, 0, 8);
+    CHECK(rnm.slot == -1 && rnm.err == 0);
+    test_drop_str(rnm.reason);
+    TestRootStat g1 = ergo_root_stat(rw.h, (const uint8_t *)"rren", 4, false);
+    CHECK(g1.err == 2);
+    test_drop_str(g1.reason);
+    CHECK(test_root_text(rw.h, "rren2", "mov"));
+    CHECK(test_root_perm(rw.h, "rren2", 0600));
+    TestRootWriteRes rto = ergo_root_write(rw.h, (const uint8_t *)"rto", 3, (const uint8_t *)"old", 3, 0600, 5);
+    CHECK(rto.slot == -1 && rto.err == 0);
+    test_drop_str(rto.reason);
+    TestRootWriteRes rrp = ergo_root_write(rw.h, (const uint8_t *)"rren2", 5, (const uint8_t *)"rto", 3, 0, 8);
+    CHECK(rrp.slot == -1 && rrp.err == 0);
+    test_drop_str(rrp.reason);
+    CHECK(test_root_text(rw.h, "rto", "mov"));
+    TestRootWriteRes rrm = ergo_root_write(rw.h, (const uint8_t *)"rren2", 5, (const uint8_t *)"rto", 3, 0, 8);
+    CHECK(rrm.slot == -1 && rrm.err == 2);
+    test_drop_str(rrm.reason);
+    TestRootWriteRes rre = ergo_root_write(rw.h, (const uint8_t *)"rto", 3, (const uint8_t *)"../f", 4, 0, 8);
+    CHECK(rre.slot == -1 && rre.err == -1 && test_str_eq(rre.reason, "path escapes from parent"));
+    test_drop_str(rre.reason);
+    CHECK(test_root_text(rw.h, "rto", "mov"));
+
+    ergo_root_close(rw.h);
+    TestRootWriteRes rclosed = ergo_root_write(rw.h, (const uint8_t *)".", 1, (const uint8_t *)"", 0, 0, 7);
+    CHECK(rclosed.slot == -1 && rclosed.err == -1 && test_str_eq(rclosed.reason, "file already closed"));
+    test_drop_str(rclosed.reason);
+    ergo_rc_drop(rw.h, ergo_root_drop_payload);
+
+    const char *made[] = {
+        "rlink", "dangroot", "resc", "rapp", "rsub", "dang",
+        "rto", "rn", "rc", "rwd", "rro", "rren2", "rren",
+        "app", "ex", "wn", "wdm", "wd", "none", "rap",
+    };
+    for (size_t i = 0; i < sizeof made / sizeof made[0]; i++) {
+        char mp[96];
+        size_t mpn = test_make_path(mp, dir, made[i]);
+        (void)ergo_fs_remove((const uint8_t *)mp, (int64_t)mpn);
+    }
+
     (void)ergo_fs_remove((const uint8_t *)gate, (int64_t)gaten);
     (void)ergo_fs_remove((const uint8_t *)lk, (int64_t)lkn);
     (void)ergo_fs_remove((const uint8_t *)lnk, (int64_t)lnkn);
@@ -1522,6 +1830,70 @@ static void test_fs_and_root(void) {
     (void)ergo_fs_remove((const uint8_t *)dir, (int64_t)dn);
 
     CHECK(ergo_alloc_stats().live_blocks == before.live_blocks);
+}
+
+typedef struct LimitStepsCase {
+    int64_t first;
+    uint64_t pre;
+    int64_t second;
+    int64_t third;
+    bool has_second;
+    bool has_third;
+    uint64_t ticks;
+    uint32_t status;
+    uint64_t limit;
+} LimitStepsCase;
+
+/* Runs on its own fiber: sets a step budget, takes pre steps, then
+   optionally second and third budgets, and counts steps up to a bound
+   (the bound only ends a broken no-budget run; a real budget ends the
+   fiber with OverSteps before it). */
+static void limit_steps_case_run(void *arg) {
+    LimitStepsCase *c = (LimitStepsCase *)arg;
+    ergo_task_limit_steps(c->first);
+    for (uint64_t i = 0; i < c->pre; i++) {
+        ergo_step();
+        c->ticks++;
+    }
+    if (c->has_second) {
+        ergo_task_limit_steps(c->second);
+    }
+    if (c->has_third) {
+        ergo_task_limit_steps(c->third);
+    }
+    while (c->ticks < 1000u) {
+        ergo_step();
+        c->ticks++;
+    }
+}
+
+static void limit_steps_cases_main(void *arg) {
+    LimitStepsCase *cases = (LimitStepsCase *)arg;
+    for (int i = 0; i < 3; i++) {
+        ErgoFiber *f = ergo_spawn(limit_steps_case_run, &cases[i]);
+        ErgoFiberResult res = ergo_join(f);
+        cases[i].status = res.status;
+        cases[i].limit = res.limit;
+    }
+}
+
+static void test_task_limit_steps(void) {
+    /* 1: a fresh budget of 10 lets 10 steps run and trips on the next.
+       2: 100, 3 steps, then a tighter 5 leaves 5 more (total 8), and a
+          looser 100 after it must not loosen the cap.
+       3: nonpositive budgets (0, -7) leave the 5-step budget alone. */
+    LimitStepsCase cases[3] = {
+        { 10, 0u, 0, 0, false, false, 0u, 0u, 0u },
+        { 100, 3u, 5, 100, true, true, 0u, 0u, 0u },
+        { 5, 2u, 0, -7, true, true, 0u, 0u, 0u },
+    };
+    ErgoSchedConfig cfg;
+    __builtin_memset(&cfg, 0, sizeof cfg);
+    cfg.workers = 1u;
+    CHECK(ergo_sched_run(&cfg, limit_steps_cases_main, cases, NULL) == 0);
+    CHECK(cases[0].status == ERGO_FIBER_OVER_STEPS && cases[0].ticks == 10u && cases[0].limit == 10u);
+    CHECK(cases[1].status == ERGO_FIBER_OVER_STEPS && cases[1].ticks == 8u && cases[1].limit == 8u);
+    CHECK(cases[2].status == ERGO_FIBER_OVER_STEPS && cases[2].ticks == 5u && cases[2].limit == 5u);
 }
 #endif /* ERGO_RT_TEST_FULL */
 
@@ -1550,6 +1922,7 @@ int main(int argc, char **argv) {
     test_profile();
 #ifdef ERGO_RT_TEST_FULL
     test_task_and_exit();
+    test_task_limit_steps();
     test_fs_and_root();
 #endif
 #ifndef ERGO_FREESTANDING

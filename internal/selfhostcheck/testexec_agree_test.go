@@ -144,11 +144,12 @@ func takeKinds(stderr string, into map[string]int) string {
 }
 
 // selfCLIBuildLimit is the memory limit of the Go-built CLI's build of
-// compiler/cmd/ergo: that build peaks at 2.36 GB (measured 2026-12-01,
-// /usr/bin/time -f %M on "bin/ergo build -o X ./cmd/ergo" in compiler/),
-// above proclimit.DefaultLimit, so it gets 4 GiB; the programs the tests
-// then run keep the default.
-const selfCLIBuildLimit uint64 = 4 << 30
+// compiler/cmd/ergo: that build peaks at 4,125,144 KiB (3.93 GiB) RSS
+// (measured 2026-12-16, /usr/bin/time -v on "bin/ergo build -o X
+// ./cmd/ergo" in compiler/ with ERGO_PROGRAM_MEMORY=0; main 552
+// 9707feb8b3 peaked at 3,790,764 KiB), above proclimit.DefaultLimit, so it
+// gets 5 GiB; the programs the tests then run keep the default.
+const selfCLIBuildLimit uint64 = 5 << 30
 
 // selfHostedCLI is ERGO_TEST_SELF_CLI, else the self-hosted CLI goCLI
 // builds from compiler/cmd/ergo.

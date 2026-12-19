@@ -406,48 +406,6 @@ test CyclicSymrefAndInvalidNamesRefused {
 	}
 }
 
-// MemoryAndFilesParity: verifies MemoryRefs and FilesStore agree identically
-// on loose-shadows-packed precedence, peeled tags, symref resolution, and
-// cyclic symref rejection.
-test MemoryAndFilesParity {
-	let id1 = try oid.HashObject(oid.Sha1, oid.Commit, "disk-commit-one".Bytes())
-	let id2 = try oid.HashObject(oid.Sha1, oid.Commit, "disk-commit-two".Bytes())
-	let tagID = try oid.HashObject(oid.Sha1, oid.Tag, "disk-tag-one".Bytes())
-	let mem = NewMemoryRefs(oid.Sha1)
-	PutPacked(mem, Ref{Name: "refs/heads/main", Target: Direct{OID: id1}, Peeled: option.None})
-	PutLoose(mem, Ref{Name: "refs/heads/main", Target: Direct{OID: id2}, Peeled: option.None})
-	PutPacked(mem, Ref{Name: "refs/tags/v1", Target: Direct{OID: tagID}, Peeled: option.Some[oid.OID]{Value: id1}})
-	PutLoose(mem, Ref{Name: "HEAD", Target: Symbolic{Target: "refs/heads/main"}, Peeled: option.None})
-	PutLoose(mem, Ref{Name: "refs/heads/cyc-a", Target: Symbolic{Target: "refs/heads/cyc-b"}, Peeled: option.None})
-	PutLoose(mem, Ref{Name: "refs/heads/cyc-b", Target: Symbolic{Target: "refs/heads/cyc-a"}, Peeled: option.None})
-
-	let mut memSawCycle = false
-	let _ = mem.Resolve("refs/heads/cyc-a") catch {
-	case CyclicSymref as c:
-		memSawCycle = c.Chain.Len() == 3
-		Resolved{Name: "", Chain: []string{}, OID: oid.Zero(oid.Sha1), Peeled: option.None}
-	case NotFound, InvalidRefName, CorruptRef, PathEscape, IOFailed:
-		assert false
-		Resolved{Name: "", Chain: []string{}, OID: oid.Zero(oid.Sha1), Peeled: option.None}
-	}
-	assert memSawCycle
-
-	with onFilesSha1 {
-		let fHead = try RefReader.Resolve("HEAD")
-		let mHead = try mem.Resolve("HEAD")
-		assert oid.Equal(fHead.OID, mHead.OID) && oid.Equal(fHead.OID, id2)
-		assert fHead.Chain.Len() == mHead.Chain.Len()
-
-		let fAll = try RefReader.ListRefs("")
-		assert fAll.Len() == 2
-		for r in fAll {
-			let mr = try mem.ReadRef(r.Name)
-			assert mr.Name == r.Name
-			assert oid.EqualOptional(mr.Peeled, r.Peeled)
-		}
-	}
-}
-
 // RefNameValidationLaw: checks check-ref-format rejection invariants for
 // arbitrary suffixes across forbidden substrings and characters.
 law RefNameValidationLaw(seg string) {

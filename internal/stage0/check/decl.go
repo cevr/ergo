@@ -480,10 +480,15 @@ func (c *checker) collect() {
 				}
 			case *syntax.FuncDecl:
 				if name := builtinDirective(d.Doc); name != "" {
-					if !c.contextNamed(d.Name) {
-						c.declare(d.Name, &Builtin{Name: name})
+					if builtinWrapperAllowed(c.pkg.Path, d.Name.Name, name) {
+						if !c.contextNamed(d.Name) {
+							c.declare(d.Name, &Builtin{Name: name})
+						}
+						continue
 					}
-					continue
+					c.errorf(d.Name, CodeType, "ergo:builtin %s on %s.%s: a builtin directive stands only on the declarations it lists (%s)", name, c.pkg.Path, d.Name.Name, builtinWrapperList())
+				} else if written := builtinDirectiveWritten(d.Doc); written != "" {
+					c.errorf(d.Name, CodeType, "ergo:builtin %s on %s.%s: a builtin directive stands only on the declarations it lists (%s)", written, c.pkg.Path, d.Name.Name, builtinWrapperList())
 				}
 				if target := aliasDirective(d.Doc); target != "" && c.pkg.Scope.parent != nil {
 					if obj, _ := c.pkg.Scope.parent.lookup(target); obj != nil {

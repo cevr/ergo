@@ -237,6 +237,21 @@ func QueryOpenOwners(s State) []handle.OwnerID {
 	handle.OpenOwners(s.Registry)
 }
 
+// LiveThreadEnvironments returns every non-archived thread's stored environment data in creation order.
+func LiveThreadEnvironments(s State) []reconcile.BootEnvironment {
+	let mut out = []reconcile.BootEnvironment{}
+	for _, tid in s.ThreadOrder {
+		match s.Threads.Get(tid) {
+		case option.Some[thread.Thread] as t:
+			if !t.Value.Archived {
+				out = out.Append(reconcile.BootEnvironment{Thread: tid, Data: thread.EnvironmentOf(t.Value)})
+			}
+		case option.None:
+		}
+	}
+	out
+}
+
 // BuildBootSnapshot constructs a deterministic reconcile.BootSnapshot from State.
 func BuildBootSnapshot(s State, query BootQuery) reconcile.BootSnapshot {
 	let mut pendingWakes = []reconcile.WakeRecord{}
@@ -291,6 +306,7 @@ func BuildBootSnapshot(s State, query BootQuery) reconcile.BootSnapshot {
 		OpenRequests:               openReqs,
 		PendingRequestsSurviveBoot: query.PendingRequestsSurviveBoot,
 		AgentTree:                  tree,
+		LiveEnvironments:           LiveThreadEnvironments(s),
 	}
 }
 

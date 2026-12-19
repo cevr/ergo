@@ -143,6 +143,19 @@ func appendOffset(into []byte, s int, colon bool, z bool) []byte {
 	out
 }
 
+// OffsetTextReadsAsSeconds: the sign, hours, minutes and seconds
+// appendOffset writes read back, digit by digit, as the offset: + east of
+// UTC, - west.
+law OffsetTextReadsAsSeconds(k int64) {
+	let s = int(within(k, -86399, 86399))
+	let text = appendOffset([]byte{}, s, true, false)
+	let hours = int(text[1]-'0')*10 + int(text[2]-'0')
+	let minutes = int(text[4]-'0')*10 + int(text[5]-'0')
+	let seconds = if text.Len() > 6 { int(text[7]-'0')*10 + int(text[8]-'0') } else { 0 }
+	let size = hours*3600 + minutes*60 + seconds
+	text[0] == '+' && size == s || text[0] == '-' && -size == s
+}
+
 // readOffset reads an offset at s[i] as appendOffset writes it, and is its
 // seconds and the index after it.
 func readOffset(s string, i int, colon bool, z bool) (int, int) fails ParseError {

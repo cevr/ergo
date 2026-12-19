@@ -33,6 +33,9 @@ func shapeOf(p Parsed, x uint32, b mut strings.Builder, kids mut []uint32) {
 	if k == KArrayType {
 		b.WriteString(if t.b[i] != uint32(0) { " len" } else { " -" })
 	}
+	if k == KExternSpec {
+		b.WriteString(if t.flags[i] != uint8(0) { " c" } else { " go" })
+	}
 	let f = recordWords(k)
 	if f > 0 {
 		b.WriteByte(' ')

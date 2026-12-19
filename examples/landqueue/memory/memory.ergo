@@ -81,8 +81,9 @@ func Results(s Store) []string { s.results.Get() }
 // Commit is a commit of the DAG: its parents and its files.
 type Commit { Parents []string, Files Map[string, string] }
 
-// Lane is a workspace: its HEAD and whether its tree is clean.
-type Lane { Head string, Clean bool }
+// Lane is a workspace: its HEAD, whether its tree is clean, and a
+// candidate merge staged in it (a commit hash, "" none).
+type Lane { Head string, Clean bool, Pending string }
 
 // world's lanes are keyed by a workspace's Dir, as git reads them.
 // Every repository has the commits the world was seeded with; copies are
@@ -90,9 +91,14 @@ type Lane { Head string, Clean bool }
 // a fetch from another repository.
 type world { commits Map[string, Commit], refs Map[string, string], lanes Map[string, Lane], seed Map[string, bool], copies Map[string, Map[string, bool]] }
 
+// mergeScript scripts a merge's conflicts and a generator's writes for a
+// law: Conflicts are the paths the merge leaves conflicted, and Writes maps
+// each generator command to the files it writes.
+type mergeScript { Conflicts []string, Writes Map[string, Map[string, string]] }
+
 // Git is queue.Git over a DAG of commits; ancestry of a commit the DAG
 // does not have is MemberUnknown, as git's exit 128 is.
-type Git { w sync.Ref[world] } implements queue.Git
+type Git { w sync.Ref[world], script option.Option[mergeScript] } implements queue.Git
 
 // Lanes is queue.Lanes over the same DAG's workspaces.
 type Lanes { w sync.Ref[world] } implements queue.Lanes
@@ -103,7 +109,13 @@ func NewGit(commits Map[string, Commit], refs Map[string, string]) Git {
 	for c, _ in commits {
 		seed[c] = true
 	}
-	Git{w: sync.NewRef(world{commits: commits, refs: refs, lanes: Map[string, Lane]{}, seed: seed, copies: Map[string, Map[string, bool]]{}})}
+	Git{w: sync.NewRef(world{commits: commits, refs: refs, lanes: Map[string, Lane]{}, seed: seed, copies: Map[string, Map[string, bool]]{}}), script: option.None}
+}
+
+// scriptedGit is the memory Git of a scripted merge outcome.
+func scriptedGit(commits Map[string, Commit], refs Map[string, string], script mergeScript) Git {
+	let g = NewGit(commits, refs)
+	Git{w: g.w, script: option.Some{Value: script}}
 }
 
 // overChain is the workspaces of a chain of commits, for queue.Lanes's laws.
@@ -129,7 +141,7 @@ func Edit(l Lanes, name string) {
 	match w.lanes.Get(dir) {
 	case option.Some[Lane] as ln:
 		let mut lanes = w.lanes
-		lanes[dir] = Lane{Head: ln.Value.Head, Clean: false}
+		lanes[dir] = Lane{Head: ln.Value.Head, Clean: false, Pending: ""}
 		l.w.Set(world{commits: w.commits, refs: w.refs, lanes: lanes, seed: w.seed, copies: w.copies})
 	case option.None:
 	}
@@ -277,7 +289,10 @@ func laneOf(w world, lane string) Lane fails queue.GitFailed {
 	}
 }
 
-func IsClean(g Git, lane string) bool fails queue.GitFailed { try laneOf(g.w.Get(), lane).Clean }
+func IsClean(g Git, lane string) bool fails queue.GitFailed {
+	let l = try laneOf(g.w.Get(), lane)
+	l.Clean && l.Pending == ""
+}
 
 func Head(g Git, lane string) string fails queue.GitFailed { try laneOf(g.w.Get(), lane).Head }
 
@@ -290,6 +305,9 @@ func MergeHead(g Git, lane string, commit string) string fails queue.GitFailed |
 	if !l.Clean {
 		return queue.DirtyWorkspace{Lane: lane}
 	}
+	if l.Pending != "" {
+		return queue.DirtyWorkspace{Lane: lane}
+	}
 	let mut files = try filesOf(g, l.Head)
 	for p, t in try filesOf(g, commit) {
 		files[p] = t
@@ -298,14 +316,116 @@ func MergeHead(g Git, lane string, commit string) string fails queue.GitFailed |
 	let mut commits = w.commits
 	commits[m] = Commit{Parents: []string{l.Head, commit}, Files: files}
 	let mut lanes = w.lanes
-	lanes[lane] = Lane{Head: m, Clean: true}
+	lanes[lane] = Lane{Head: m, Clean: true, Pending: ""}
 	g.w.Set(keep(world{commits: commits, refs: w.refs, lanes: lanes, seed: w.seed, copies: w.copies}, lane, m))
 	m
 }
 
-// UpdateRef moves ref from old to new, and fails when ref is not at old.
+// MergeCandidate stages the merge of commit into a clean workspace as the
+// candidate commit without moving its HEAD: its parents are the HEAD and
+// commit, its files the HEAD's with commit's over them. Like git's
+// MergeCandidate it takes the derived paths and generator commands: a
+// conflict only in derived paths is resolved by the commands' scripted
+// writes, staged when derived, and fails naming every tracked file left
+// unstaged; a conflict in any other path fails as source.
+func MergeCandidate(g Git, lane string, commit string, derived []string, commands []string) string fails queue.GitFailed | queue.DirtyWorkspace | queue.WrongBase {
+	let w = g.w.Get()
+	let l = try laneOf(w, lane)
+	if !l.Clean || l.Pending != "" {
+		return queue.DirtyWorkspace{Lane: lane}
+	}
+	let headFiles = try filesOf(g, l.Head)
+	let commitFiles = try filesOf(g, commit)
+	let mut files = headFiles
+	for p, t in commitFiles {
+		files[p] = t
+	}
+	let mut conflicts = []string{}
+	let mut scriptWrites = Map[string, Map[string, string]]{}
+	match g.script {
+	case option.Some[mergeScript] as s:
+		conflicts = s.Value.Conflicts
+		scriptWrites = s.Value.Writes
+	case option.None:
+	}
+	let mut sources = []string{}
+	for p in conflicts {
+		if !queue.MatchesDerived(derived, p) {
+			sources = sources.Append(p)
+		}
+	}
+	if sources.Len() > 0 {
+		return queue.GitFailed{Reason: "source conflict merging \(commit): \(strings.Join(sources, " "))"}
+	}
+	let mut resolved = Map[string, bool]{}
+	let mut written = Map[string, bool]{}
+	for cmd in commands {
+		match scriptWrites.Get(cmd) {
+		case option.Some[Map[string, string]] as writes:
+			for p, t in writes.Value {
+				written[p] = true
+				if queue.MatchesDerived(derived, p) {
+					files[p] = t
+					resolved[p] = true
+				}
+			}
+		case option.None:
+		}
+	}
+	let mut left = []string{}
+	for p in conflicts {
+		if resolved.Get(p) == option.None {
+			left = left.Append(p)
+		}
+	}
+	for p, _ in written {
+		if !queue.MatchesDerived(derived, p) && (headFiles.Get(p) != option.None || commitFiles.Get(p) != option.None) && !slices.Contains(left, p) {
+			left = left.Append(p)
+		}
+	}
+	if left.Len() > 0 {
+		let _ = slices.Sort(left)
+		return queue.GitFailed{Reason: "tracked file left unstaged after the generators: " + strings.Join(left, " ")}
+	}
+	let m = "merge(" + l.Head + "," + commit + ")"
+	let mut commits = w.commits
+	commits[m] = Commit{Parents: []string{l.Head, commit}, Files: files}
+	let mut lanes = w.lanes
+	lanes[lane] = Lane{Head: l.Head, Clean: true, Pending: m}
+	g.w.Set(keep(world{commits: commits, refs: w.refs, lanes: lanes, seed: w.seed, copies: w.copies}, lane, m))
+	m
+}
+
+// DropCandidate discards a staged candidate and leaves the workspace
+// clean at its HEAD.
+func DropCandidate(g Git, lane string) fails queue.GitFailed {
+	let w = g.w.Get()
+	let l = try laneOf(w, lane)
+	let mut lanes = w.lanes
+	lanes[lane] = Lane{Head: l.Head, Clean: true, Pending: ""}
+	g.w.Set(world{commits: w.commits, refs: w.refs, lanes: lanes, seed: w.seed, copies: w.copies})
+}
+
+// UpdateRef moves ref from old to new, and fails when ref is not at old:
+// HEAD of a workspace moves the workspace's HEAD.
 func UpdateRef(g Git, repo string, ref string, old string, new string) fails queue.GitFailed {
 	let w = g.w.Get()
+	if ref == "HEAD" {
+		match w.lanes.Get(repo) {
+		case option.Some[Lane] as l:
+			if l.Value.Head != old {
+				return queue.GitFailed{Reason: "cannot lock ref " + ref + ": is at " + l.Value.Head + " but expected " + old}
+			}
+			if !hasCommit(w, repo, new) {
+				return queue.GitFailed{Reason: "fatal: bad revision " + new}
+			}
+			let mut lanes = w.lanes
+			lanes[repo] = Lane{Head: new, Clean: true, Pending: ""}
+			g.w.Set(world{commits: w.commits, refs: w.refs, lanes: lanes, seed: w.seed, copies: w.copies})
+			return
+		case option.None:
+		}
+	}
 	if Ref(g, ref) != old {
 		return queue.GitFailed{Reason: "cannot lock ref " + ref + ": is at " + Ref(g, ref) + " but expected " + old}
 	}
@@ -332,7 +452,7 @@ func Create(l Lanes, name string, base string) queue.Workspace fails queue.GitFa
 		return queue.GitFailed{Reason: "workspace " + name + " exists"}
 	}
 	let mut lanes = w.lanes
-	lanes[dir] = Lane{Head: base, Clean: true}
+	lanes[dir] = Lane{Head: base, Clean: true, Pending: ""}
 	l.w.Set(world{commits: w.commits, refs: w.refs, lanes: lanes, seed: w.seed, copies: w.copies})
 	queue.Workspace{Name: name, Dir: dir}
 }
@@ -342,7 +462,7 @@ func RemoveIfClean(l Lanes, name string) bool fails queue.GitFailed {
 	let w = l.w.Get()
 	let dir = dirOf(name)
 	let ln = try laneOf(w, dir)
-	if !ln.Clean {
+	if !ln.Clean || ln.Pending != "" {
 		return false
 	}
 	l.w.Set(world{commits: w.commits, refs: w.refs, lanes: w.lanes.Delete(dir), seed: w.seed, copies: w.copies})
@@ -556,4 +676,100 @@ func runMissing(r Runner, argv []string, bounds queue.Bounds) bool {
 		return true
 	}
 	false
+}
+
+// MergeStagesWhatTheGeneratorsRewriteOrRefusesTheHeadByName: over
+// scripted merge outcomes (clean, a conflict only in derived paths, a
+// source conflict) and scripted generator outputs (rewriting a derived
+// file, rewriting a tracked source file, writing nothing), a candidate
+// merge stages what the generators rewrite for derived paths and refuses
+// GitFailed naming the tracked file left unstaged: a source conflict names
+// its source file, a generator that writes a tracked non-derived file
+// names that file, and a derived conflict no generator rewrote names the
+// conflicted derived file; every refusal leaves the workspace clean at its
+// HEAD.
+law MergeStagesWhatTheGeneratorsRewriteOrRefusesTheHeadByName(derivedConflict bool, sourceConflict bool, writesDerived bool, writesSource bool) {
+	let mut conflicts = []string{}
+	if derivedConflict {
+		conflicts = conflicts.Append("gen/out.txt")
+	}
+	if sourceConflict {
+		conflicts = conflicts.Append("src.txt")
+	}
+	let mut writes = Map[string, string]{}
+	if writesDerived {
+		writes["gen/out.txt"] = "made"
+	}
+	if writesSource {
+		writes["src.txt"] = "clobbered"
+	}
+	let g = scriptedGit(Map[string, Commit]{
+		"b": Commit{Parents: []string{}, Files: Map[string, string]{"src.txt": "base", "gen/out.txt": "base"}},
+		"h": Commit{Parents: []string{"b"}, Files: Map[string, string]{"src.txt": "head", "gen/out.txt": "head"}},
+	}, Map[string, string]{}, mergeScript{Conflicts: conflicts, Writes: Map[string, Map[string, string]]{"gen": writes}})
+	let lanes = LanesOf(g)
+	let ws = lanes.Create("t", "b") catch {
+	case queue.GitFailed:
+		return false
+	}
+	let before = g.Head(ws.Dir) catch {
+	case queue.GitFailed:
+		return false
+	}
+	let wantFail = sourceConflict || writesSource || (derivedConflict && !writesDerived)
+	let got = g.MergeCandidate(ws.Dir, "h", []string{"gen/**"}, []string{"gen"}) catch {
+	case queue.GitFailed as f:
+		"!" + f.Reason
+	case queue.DirtyWorkspace | queue.WrongBase:
+		"!refused"
+	}
+	if strings.HasPrefix(got, "!") {
+		if !wantFail {
+			return false
+		}
+		let reason = strings.TrimPrefix(got, "!")
+		let clean = g.IsClean(ws.Dir) catch {
+		case queue.GitFailed:
+			return false
+		}
+		let head = g.Head(ws.Dir) catch {
+		case queue.GitFailed:
+			return false
+		}
+		let named = if sourceConflict {
+			strings.HasPrefix(reason, "source conflict merging h:") && strings.Contains(reason, "src.txt")
+		} else if writesSource {
+			strings.Contains(reason, "src.txt")
+		} else if derivedConflict && !writesDerived {
+			strings.Contains(reason, "gen/out.txt")
+		} else {
+			false
+		}
+		return named && clean && head == before
+	}
+	if wantFail {
+		return false
+	}
+	let want = if writesDerived { "made" } else { "head" }
+	let gotGen = g.ShowFile("t", got, "gen/out.txt") catch {
+	case queue.GitFailed:
+		""
+	}
+	let gotSrc = g.ShowFile("t", got, "src.txt") catch {
+	case queue.GitFailed:
+		""
+	}
+	let headKept = (g.Head(ws.Dir) catch {
+	case queue.GitFailed:
+		return false
+	}) == before
+	g.DropCandidate(ws.Dir) catch {
+	case queue.GitFailed:
+		return false
+	}
+	let clean = g.IsClean(ws.Dir) catch {
+	case queue.GitFailed:
+		return false
+	}
+	gotGen == want && gotSrc == "head" && headKept && clean
 }

@@ -1,0 +1,136 @@
+// Package serve's kernel-worker supervision: a kernel worker task runs as a
+// Temporary child of HandleSup (handle-kernel-sup), never restarted blind by
+// its supervisor: a crashed worker drops so host.Engine can restart it from
+// its log on the next cell, and daemon shutdown or a core RestForOne reset
+// stops any still-running worker task.
+import actor
+import github.com/cevr/ergo/modules/atlas/memory
+import option
+import queue
+import scope
+import supervise
+import sync
+import task
+import time
+
+// kernelWorkerCrash is the typed failure a law's worker task ends with when
+// its exitEarly case crashes the worker.
+type kernelWorkerCrash {}
+
+// StartSupervisedKernelWorker attaches the kernel worker task start starts as
+// a Temporary child of sup's handle-kernel-sup DynamicSupervisor. It refuses
+// with SupervisionFailed when handle-kernel-sup is unavailable (down or its
+// reference cleared), stopped, or gave up.
+func StartSupervisedKernelWorker[T, E](
+	sup DaemonSupervisor,
+	name string,
+	start own func() task.Task[T, E] needs time.Scheduler,
+) fails ServeError needs time.Scheduler {
+	let hsup = try kernelWorkerHandleSup(sup)
+	let spec = actor.TemporaryTask(name, start)
+	let _ = actor.AddChild(hsup, spec) catch {
+	case actor.Stopped:
+		return SupervisionFailed{Reason: "handle-kernel-sup stopped"}
+	case supervise.GaveUp as g:
+		return SupervisionFailed{Reason: "handle-kernel-sup gave up: \(g.Reason)"}
+	}
+}
+
+// kernelWorkerHandleSup reads the current handle-kernel-sup supervisor from
+// sup, refusing when the daemon has none (down or quiesced).
+func kernelWorkerHandleSup(sup DaemonSupervisor) actor.DynamicSupervisor fails ServeError {
+	match sup.Handles.HandleSupRef.Get() {
+	case option.Some[actor.DynamicSupervisor] as d:
+		d.Value
+	case option.None:
+		SupervisionFailed{Reason: "handle-kernel-sup unavailable"}
+	}
+}
+
+// kernelWorkerRefused reports whether StartSupervisedKernelWorker refuses sup
+// with SupervisionFailed rather than attaching a worker.
+func kernelWorkerRefused(sup DaemonSupervisor) bool needs time.Scheduler {
+	StartSupervisedKernelWorker[int, kernelWorkerCrash](sup, "late-kernel-worker", func() task.Task[int, kernelWorkerCrash] needs time.Scheduler {
+		task.Go() { 0 }
+	}) catch {
+	case ServeError:
+		return true
+	}
+	false
+}
+
+// KernelWorkerTaskStopsOnHandleSupShutdownAndDropsOnCrash: a kernel worker
+// task runs as a Temporary child of handle-kernel-sup; when exitEarly is
+// true it crashes and HandleSup drops it without restarting it (host.Engine
+// owns restart with replay), and when exitEarly is false it stays attached
+// and shutting down DaemonSupervisor stops it. A daemon whose handle-kernel-sup
+// is stopped or gone refuses to start another worker.
+law KernelWorkerTaskStopsOnHandleSupShutdownAndDropsOnCrash(exitEarly bool) {
+	let clk = time.NewManual(1700000000)
+	let store = memory.New()
+	let cfg = DefaultDaemonConfig("srv-kw", 1)
+	let nowMs = int64(1700000000000)
+	with context { time.Scheduler: clk, time.Clock: clk } {
+		let boot = BootReconcileDaemon(store, cfg, nowMs, "kw-boot") catch {
+		case ServeError:
+			return false
+		}
+		let sup = StartDaemonSupervisor(store, cfg, boot, func(_ HoldSweepEmitted) {}) catch {
+		case ServeError:
+			return false
+		}
+		let hsup = match sup.Handles.HandleSupRef.Get() {
+		case option.Some[actor.DynamicSupervisor] as d:
+			d.Value
+		case option.None:
+			return false
+		}
+		let log = sync.NewRef[[]string]([]string{})
+		let gate = queue.New[int](1)
+		let starts = sync.NewRef(0)
+		StartSupervisedKernelWorker[int, kernelWorkerCrash](sup, "kernel-worker", func() task.Task[int, kernelWorkerCrash] needs time.Scheduler {
+			starts.Update(func(n int) int { n + 1 })
+			log.Update(func(xs []string) []string { xs.Append("start") })
+			task.Go() { kernelWorkerBody(log, gate, exitEarly) }
+		}) catch {
+		case ServeError:
+			return false
+		}
+		clk.Advance(0s)
+		let mut ok = false
+		if exitEarly {
+			ok = actor.Count(hsup) == 0 && starts.Get() == 1 && log.Get() == []string{"start", "stop"}
+		} else {
+			ok = actor.Count(hsup) == 1 && starts.Get() == 1 && log.Get() == []string{"start"}
+		}
+		ShutdownDaemonSupervisor(sup) catch {
+		case ServeError:
+			return false
+		}
+		clk.Advance(0s)
+		let stoppedByShutdown = log.Get() == []string{"start", "stop"} && starts.Get() == 1
+		gate.End()
+		clk.Advance(0s)
+		let stopped = stoppedByShutdown && log.Get() == []string{"start", "stop"}
+		let refusedStopped = kernelWorkerRefused(sup)
+		sup.Handles.HandleSupRef.Set(option.None)
+		let refusedMissing = kernelWorkerRefused(sup)
+		ok && stopped && refusedStopped && refusedMissing
+	}
+}
+
+// kernelWorkerBody logs its stop when the task ends, fails kernelWorkerCrash
+// when crash is set, else waits for gate and returns its value.
+func kernelWorkerBody(log sync.Ref[[]string], gate queue.Queue[int], crash bool) int fails kernelWorkerCrash {
+	scope.OnExit() {
+		log.Update(func(xs []string) []string { xs.Append("stop") })
+	}
+	if crash {
+		return kernelWorkerCrash
+	}
+	let n = gate.Pop() catch {
+	case queue.Closed:
+		return 0
+	}
+	n
+}

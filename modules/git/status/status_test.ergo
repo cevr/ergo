@@ -65,7 +65,7 @@ func makeLawRepoStatus(dir string, host fs.Host, runner exec.Host, pathEnv Map[s
 }
 
 func verifyFormatStatus(cwd string, oFmt oracle.OidFormat, fmt oid.Format, pathEnv Map[string, string], host fs.Host) fails oracle.Mismatch | BareRepository | StatusError | index.BadMagic | index.UnsupportedVersion | index.Truncated | index.ChecksumMismatch | index.CorruptEntry | index.BadPathCompression | index.UnsupportedMandatoryExtension | index.DuplicateStage | index.UnsortedEntries | index.IOFailed | oid.BadHex | oid.WrongLength | root.NotARepository | root.BadGitDirFile | root.BadCommonDir | root.UnsupportedVersion | root.UnsupportedExtension | root.UntrustedPath | root.PathEscape | root.AlternateCycle | root.AlternateDepthExceeded | root.ConfigSyntax | root.ConfigBadValue | root.IncludeCycle | root.IncludeDepthExceeded | root.IncludeRefused | oracle.Missing | oracle.Corrupt | oracle.Ambiguous | oracle.InvalidRef | oracle.Conflict | oracle.CommandFailed | exec.NotFound | exec.Denied | exec.Failed | fs.NotFound | fs.Denied | fs.Failed needs exec.Runner | fs.Files | fs.Writes | oracle.Symlinks {
-	let label = oracle.FormatName(oFmt)
+	let label = oFmt.FormatName()
 	let repoDir = try oracle.InitRepo(filepath.Join([]string{cwd, "status-" + label}), oracle.RepoSpec{Format: oFmt, Layout: oracle.Normal, DefaultBranch: "main"}, pathEnv, oracle.BaseEpoch)
 	let layout = try root.Discover(repoDir, root.DiscoverOptions{CeilingDirs: []string{cwd}, Trust: root.ConfinedTrust(cwd)})
 
@@ -171,7 +171,7 @@ type hostProvider {
 	// HostNotEmpty: a host provider can read its current directory without error.
 	law HostNotEmpty() {
 		let h = Get()
-		let _ = fs.ReadDir(h, ".") catch {
+		let _ = h.ReadDir(".") catch {
 		case fs.NotFound, fs.Denied, fs.Failed:
 			return false
 		}

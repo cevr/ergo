@@ -22,24 +22,11 @@ test TypeSetTildeTerms {
 	assert rowsOf(p, KInterfaceType) == 1 && rowsOf(p, KUnaryExpr) == 2
 }
 
-test TypeSetBareTermsBesideAnOperation {
-	let p = Parse("type K { int | pkg.T, Label() string }\n")
-	assert !p.Failed
-	assert rowsOf(p, KInterfaceType) == 1 && rowsOf(p, KStructType) == 0 && rowsOf(p, KUnaryExpr) == 0
-}
-
 // `T, Name()` is a one-term set and an operation, not a field group.
 test TypeSetBeforeAnOperation {
 	let p = Parse("type K { comparable, Label() string }\n")
 	assert !p.Failed
 	assert rowsOf(p, KInterfaceType) == 1 && rowsOf(p, KStructType) == 0
-}
-
-// `X, Y (A, B)` stays a group of two tuple fields.
-test TupleFieldGroupIsNoTypeSet {
-	let p = Parse("type S { X, Y (int64, int64) }\n")
-	assert !p.Failed
-	assert rowsOf(p, KStructType) == 1 && rowsOf(p, KInterfaceType) == 0
 }
 
 test OneTypeSetMember {

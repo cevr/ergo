@@ -11,6 +11,9 @@ let mapTestC = embed.File[string]("ergo_map_test.c")
 let refTestC = embed.File[string]("ergo_ref_test.c")
 let taskFiberTestC = embed.File[string]("ergo_task_fiber_test.c")
 let signalTestC = embed.File[string]("ergo_signal_test.c")
+let unwindH = embed.File[string]("ergo_unwind.h")
+let unwindC = embed.File[string]("ergo_unwind.c")
+let unwindTestC = embed.File[string]("ergo_unwind_test.c")
 
 let onFreestandingHost = context needs os.TestAmbient {
 	fs.Files:    fs.NewTestHost(),
@@ -58,6 +61,7 @@ func runFreestandingCSuite() string needs fs.Writes | exec.Runner | os.Self {
 	for h in Headers() {
 		fs.Writes.WriteFile(h.Name, h.Bytes.Text()) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write \(h.Name)" }
 	}
+	fs.Writes.WriteFile("ergo_unwind.h", unwindH) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write ergo_unwind.h" }
 	let mut objs = []string{}
 	for s in Freestanding() {
 		let err = compileFreestandingUnit(s.Name, s.Bytes.Text(), dir, []string{})
@@ -91,7 +95,11 @@ func runFreestandingCSuite() string needs fs.Writes | exec.Runner | os.Self {
 	if r4 != "" {
 		return r4
 	}
-	runFreestandingDriver("ergo_task_fiber_test.c", taskFiberTestC, dir, objs, []string{}, "--as=268435456", []string{})
+	let r5 = runFreestandingDriver("ergo_task_fiber_test.c", taskFiberTestC, dir, objs, []string{}, "--as=268435456", []string{})
+	if r5 != "" {
+		return r5
+	}
+	runFreestandingDriver("ergo_unwind_test.c", unwindTestC, dir, objs, []string{}, "--as=268435456", []string{})
 }
 
 test PrebuiltLinuxAmd64MatchesFreestandingUnits {
@@ -152,7 +160,7 @@ test PrebuiltLinuxArm64ObjectsAreAarch64Relocatables {
 // compiler/objfmt, whose tests import this package back — S108 cycle.)
 test PrebuiltDarwinArm64ObjectsAreMachOArm64 {
 	let names = prebuiltDarwinArm64Names()
-	let want = []string{"ergo_sys.c", "ergo_sys_darwin.c", "ergo_thread.c", "ergo_os_alloc.c", "ergo_alloc.c", "ergo_rc.c", "ergo_rc_alloc.c", "ergo_arena.c", "ergo_io.c", "ergo_frames.c", "ergo_std.c", "ergo_desc.c", "ergo_map.c", "ergo_ref.c", "ergo_atomic.c", "ergo_queue.c", "ergo_timeline.c", "ergo_mapped.c", "ergo_tokens.c", "ergo_task.c", "ergo_stack.c", "ergo_profile.c", "fiber.c", "sched.c", "io_darwin_kqueue.c", "io_fake.c", "ergo_task_fiber.c"}
+	let want = DarwinUnits()
 	assert names.Len() == want.Len()
 	for i, n in want {
 		assert names[i] == n

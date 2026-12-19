@@ -94,6 +94,15 @@ func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, wan
 		match syntax.ViewOf(tr, ce.Fun) {
 		case syntax.SelectorExpr as se:
 			argNodes = argNodes.Append(se.X)
+		case syntax.IndexExpr as fx:
+			// x.f[T](…): the type arguments the checker recorded at the
+			// call's instance, the receiver the selector's.
+			match syntax.ViewOf(tr, fx.X) {
+			case syntax.SelectorExpr as se:
+				argNodes = argNodes.Append(se.X)
+			case _:
+				return refuse("call: a method call of no selector")
+			}
 		case _:
 			return refuse("call: a method call of no selector")
 		}
@@ -142,6 +151,11 @@ func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, wan
 	}
 	if tparams != targs.Len() {
 		return refuse("generic: \(tparams) type parameters, \(targs.Len()) inferred arguments")
+	}
+	if dense.Unpack(cf.Body) == option.None && targs.Len() == 1 && argNodes.Len() == 1 && isDefectTypeCall(externTarget(cd, cf)) {
+		// std/task's DefectHas[T] and DefectAs[T]: at the call's own T.
+		let dv = try lowerExpr(pb, fb, argNodes[0], -1)
+		return defectTypeCall(pb, fb, externTarget(cd, cf), targs[0], dv, try typeIn(pb, fb.pkg, ops[np], targs))
 	}
 	// The callee's signature in the caller's pool names its type
 	// parameters as Param(i): they stand for the inferred arguments.
@@ -218,19 +232,57 @@ func typeParamCount(d load.Typed, f expr.Fn) int {
 
 // instanceKey is the key of function fn of the package at path
 // instantiated at targs: by its type arguments' layouts (mir.LayoutKey),
-// so two newtypes of one layout share one instance, except for
-// fails/needs row parameters, whose type identity governs
-// failure tags and capability names.
-func instanceKey(tab mir.Table, path string, fn int, targs []int, rows []bool) string {
+// so two newtypes of one layout share one instance, except for the
+// parameters exact marks (sigExact): fails/needs row parameters, whose
+// type identity governs failure tags and capability names, and
+// parameters whose constraint has methods, whose type identity chooses
+// the method a body calls on them. sig keys the instance's instantiated
+// signature up to layout too, so a shared body's parameters and result
+// share a layout with every caller's own types (a handle result names its
+// element's key, not its layout).
+func instanceKey(tab mir.Table, path string, fn int, targs []int, exact []bool, sig string) string {
 	let mut ks = []string{}
 	for i, t in targs {
-		if i < rows.Len() && rows[i] {
+		if i < exact.Len() && exact[i] {
 			ks = ks.Append(tab.Types[t].Key)
 			continue
 		}
 		ks = ks.Append(mir.LayoutKey(tab, t))
 	}
-	path + "#\(fn)" + (if ks.Len() > 0 { "[" + strings.Join(ks, ",") + "]" } else { "" })
+	path + "#\(fn)" + (if ks.Len() > 0 { "[" + strings.Join(ks, ",") + "]" } else { "" }) + (if sig != "" { "|" + sig } else { "" })
+}
+
+// callsInstanceSigKey is the layout key of the signature of function fn of
+// package pkg instantiated at targs: each parameter's and the result's
+// mir.LayoutKey, and each failure's type key. Two instances of one layout
+// share a body only when their signatures are layout-equal too, so a
+// parameter, result or failure always binds by layout (or exact type, for
+// failures) in SSA.
+func callsInstanceSigKey(pb mut Pb, pkg int, fn int, targs []int) string fails Refused {
+	if targs.Len() == 0 || pkg < 0 || pkg >= pb.prog.Loaded.Len() {
+		return ""
+	}
+	let d = try typedAt(pb, pkg)
+	let f = d.K.Fns[fn]
+	let s = d.S
+	if store.KindOfType(s, f.Sig) != store.KSig {
+		return ""
+	}
+	let ops = store.OperandsOf(s, f.Sig)
+	if ops.Len() < 3 {
+		return ""
+	}
+	let n = ops.Len() - 3
+	let mut ks = []string{}
+	for i in 0..n {
+		ks = ks.Append(mir.LayoutKey(pb.tab, try typeIn(pb, pkg, ops[i], targs)))
+	}
+	let res = try typeIn(pb, pkg, ops[n], targs)
+	ks = ks.Append("->" + mir.LayoutKey(pb.tab, res))
+	for ft in try failsOf(pb, pkg, ops[n+1], targs) {
+		ks = ks.Append("!" + pb.tab.Types[ft].Key)
+	}
+	strings.Join(ks, ",")
 }
 
 // builtinRef is funcRef for a builtin wrapper (embed.File, codec.Encode):
@@ -305,6 +357,48 @@ law RowArgInstancesKeepTypeIdentity() {
 			}
 		}
 		runs == 2
+	}
+}
+
+// LayoutEqualTypeArgumentsKeepTheirOwnConstraintMethods: two records of
+// one layout, each with its own Tag, called through tagOf[E Tagger] give
+// each its own Tag whichever is called (and lowered) first, from two
+// instances of tagOf (emit.archOf over Amd64Asm and Arm64Asm stamped one
+// assembler's arch on the other's object); sizeOf[T], whose constraint
+// has no method, keeps one instance for both.
+law LayoutEqualTypeArgumentsKeepTheirOwnConstraintMethods() {
+	ownMethodsRun("let a = tagOf(A{n: argc})\n\tlet b = tagOf(B{n: argc})") && ownMethodsRun("let b = tagOf(B{n: argc})\n\tlet a = tagOf(A{n: argc})")
+}
+
+// ownMethodsRun is whether the program whose Main begins with calls (a
+// and b, tagOf at A and at B in some order) gives A's Tag and B's, from
+// two instances of tagOf and one of sizeOf.
+func ownMethodsRun(calls string) bool {
+	let src = "type Tagger {\n\tTag() int,\n}\n\ntype A {\n\tn int,\n} implements Tagger\n\ntype B {\n\tn int,\n} implements Tagger\n\nfunc Tag(_ A) int { 1 }\n\nfunc Tag(_ B) int { 2 }\n\nfunc tagOf[E Tagger](e E) int { e.Tag() }\n\nfunc sizeOf[T](_ T) int { 7 }\n\nfunc Main(argc int) int {\n\t" + calls + "\n\ta*10 + b + sizeOf(A{n: argc}) + sizeOf(B{n: argc})\n}\n"
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		if !r.Checked {
+			return false
+		}
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch { case Refused: return false }
+		let mut tags = 0
+		let mut sizes = 0
+		for f in prog.Funcs {
+			if f.Name == "m.tagOf" {
+				tags = tags + 1
+			}
+			if f.Name == "m.sizeOf" {
+				sizes = sizes + 1
+			}
+		}
+		let mut m = interp.New(prog, 1000000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(1)})
+		res.Kind == interp.RValue && res.V.N == 26 && tags == 2 && sizes == 1
 	}
 }
 
@@ -434,14 +528,21 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 			return try capCall(pb, fb, n, ce, t.Value, name)
 		case option.None:
 		}
+		if name == "CString" && nargs == 1 && (try externCCallName(pb, fb, n)) == "CString" {
+			let to = try typeOf(pb, fb, n)
+			let x = try lowerExpr(pb, fb, syntax.Item(tr, ce.Args, 0), to)
+			if fb.locals[x] != to {
+				return try coerce(pb, fb, x, to)
+			}
+			return x
+		}
 		let rt = try optType(pb, fb, se.X)
 		if rt >= 0 && rt == defectView(pb) {
-			// A Defect's operation: no Defect value exists here (noDefect).
-			emit(fb, ins(mir.ODefect, -1, strIndex(pb, noDefectText), -1, -1))
-			label(fb, newLabel(fb))
-			let z = newLocal(fb, try typeOf(pb, fb, n))
-			emit(fb, ins(mir.OZero, z, -1, -1, -1))
-			return z
+			// A Defect's operation: the runtime's reading of its cell.
+			if nargs != 0 {
+				return refuse("handle: task.Defect.\(name) of \(nargs) arguments")
+			}
+			return try defectMethod(pb, fb, try lowerExpr(pb, fb, se.X, -1), name, try typeOf(pb, fb, n))
 		}
 		if rt >= 0 && pb.tab.Types[rt].Kind == mir.KHandle {
 			return try handleMethod(pb, fb, n, ce, se, rt, name)

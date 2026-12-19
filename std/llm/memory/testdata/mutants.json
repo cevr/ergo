@@ -1,0 +1,104 @@
+{
+  "about": "Mutants of std llm/memory, each killed by a law beside the code it changes or an llm.Model contract law.",
+  "mutants": [
+    {
+      "name": "llm-stream-drops-last-delta",
+      "origin": "wf10 LLM L1",
+      "file": "std/llm/memory/scripted.ergo",
+      "from": "\tcase Says as y:\n\t\tfor d in y.Deltas {\n\t\t\ttry put(d)\n\t\t}",
+      "to": "\tcase Says as y:\n\t\tfor i, d in y.Deltas {\n\t\t\tif i+1 < len(y.Deltas) {\n\t\t\t\ttry put(d)\n\t\t\t}\n\t\t}",
+      "rule": "Stream gives put every delta of the reply: its turn is the Fold of what it streamed.",
+      "killers": [
+        "std/llm/memory:law:llm.Model.StreamReturnsItsFold"
+      ]
+    },
+    {
+      "name": "llm-cut-is-a-turn",
+      "origin": "wf10 LLM L1",
+      "file": "std/llm/memory/scripted.ergo",
+      "from": "\tcase Cuts as y:\n\t\tllm.Truncated{Text: llm.Fold(y.Deltas).Text}",
+      "to": "\tcase Cuts as y:\n\t\ttry turn(Says{Deltas: y.Deltas, Stop: llm.Ended, Usage: llm.Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}})",
+      "rule": "A reply cut before its terminal event is never a turn: it fails Truncated.",
+      "killers": [
+        "std/llm/memory:law:CutIsTruncated"
+      ]
+    },
+    {
+      "name": "llm-held-no-gate",
+      "origin": "wf10 LLM-HELD",
+      "file": "std/llm/memory/held.ergo",
+      "from": "\t\tpass(h, i)\n\t\ttry put(d)",
+      "to": "\t\ttry put(d)",
+      "rule": "A Held gives no delta before the test released it.",
+      "killers": [
+        "std/llm/memory:law:ReleasedArriveInOrder"
+      ]
+    },
+    {
+      "name": "llm-truncated-text-not-streamed",
+      "origin": "wf10 LLM L1",
+      "file": "std/llm/memory/scripted.ergo",
+      "from": "\t\t\tif t.Text != \"\" {\n\t\t\t\ttry put(llm.Text{Text: t.Text})\n\t\t\t}",
+      "to": "\t\t\tif t.Text == \"\\u0000\" {\n\t\t\t\ttry put(llm.Text{Text: t.Text})\n\t\t\t}",
+      "rule": "A stream that fails Truncated gave put the text the failure holds.",
+      "killers": [
+        "std/llm/memory:law:llm.Model.TruncatedIsNotATurn"
+      ]
+    },
+    {
+      "name": "llm-duplicate-call-ids-accepted",
+      "origin": "wf10 LLM L1",
+      "file": "std/llm/memory/scripted.ergo",
+      "from": "\t\t\tif a.Id == b.Id {\n\t\t\t\treturn llm.InvalidResponse",
+      "to": "\t\t\tif a.Id == b.Id && a.Id == \"\\u0000\" {\n\t\t\t\treturn llm.InvalidResponse",
+      "rule": "The calls of a turn have distinct ids: a reply with two calls of one id is InvalidResponse.",
+      "killers": [
+        "std/llm/memory:law:llm.Model.CallsAreWhole"
+      ]
+    },
+    {
+      "name": "llm-open-call-is-a-turn",
+      "origin": "wf10 LLM L1",
+      "file": "std/llm/memory/scripted.ergo",
+      "from": "\tlet d = llm.Fold(x.Deltas)\n\tif d.Open.Len() > 0 {",
+      "to": "\tlet d = llm.Fold(x.Deltas)\n\tif d.Open.Len() > 1000000 {",
+      "rule": "A reply that ends with a call open is never a turn.",
+      "killers": [
+        "std/llm/memory:law:llm.Model.TruncatedIsNotATurn"
+      ]
+    },
+    {
+      "name": "llm-sequence-one-count",
+      "origin": "wf10 LLM L2",
+      "file": "std/llm/memory/sequence.ergo",
+      "from": "k = if stream { a.Streamed } else { a.Generated }",
+      "to": "k = a.Generated + a.Streamed",
+      "rule": "Sequence counts the asks of each operation apart, so one Stream and one Generate of a request agree.",
+      "killers": [
+        "std/llm/memory:law:llm.Model.StreamFoldsToGenerate"
+      ]
+    },
+    {
+      "name": "llm-stream-cut-hides-deltas",
+      "origin": "wf10 LLM L2",
+      "file": "std/llm/memory/scripted.ergo",
+      "from": "\tcase Cuts as y:\n\t\tfor d in y.Deltas {\n\t\t\ttry put(d)\n\t\t}",
+      "to": "\tcase Cuts as y:\n\t\tfor d in y.Deltas {\n\t\t\tif len(y.Deltas) < 0 {\n\t\t\t\ttry put(d)\n\t\t\t}\n\t\t}",
+      "rule": "A cut stream gives put the deltas that came before it fails Truncated with their text.",
+      "killers": [
+        "std/llm/memory:law:llm.Model.TruncatedIsNotATurn"
+      ]
+    },
+    {
+      "name": "llm-breaks-truncated-keeps-text",
+      "origin": "wf10 LLM L2",
+      "file": "std/llm/memory/scripted.ergo",
+      "from": "\tcase llm.Truncated:\n\t\tllm.Truncated{Text: llm.Fold(x.Deltas).Text}",
+      "to": "\tcase llm.Truncated:\n\t\tx.Failure",
+      "rule": "A reply that breaks Truncated after deltas holds the deltas' text, not the text the script named.",
+      "killers": [
+        "std/llm/memory:law:llm.Model.TruncatedIsNotATurn"
+      ]
+    }
+  ]
+}

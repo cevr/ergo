@@ -237,6 +237,13 @@ func issueCodeTag(line string) bool {
 	false
 }
 
+// issueDocExempt reports whether name is outside the non-testdata set
+// whose item tags are counted: the vendored corpus, the shared
+// checker corpus and any testdata folder (Go's docExempt).
+func issueDocExempt(name string) bool {
+	strings.HasPrefix(name, "conformance/upstream/") || strings.HasPrefix(name, "conformance/check/") || strings.Contains("/"+name, "/testdata/")
+}
+
 // issueRefFactsOf reads one file's text, as Go's issueFactsOf does:
 // links on any line, then nothing more of a testdata file, code tags
 // of non-test Go only, and the tag count of the whole text.
@@ -249,7 +256,7 @@ func issueRefFactsOf(name string, text string) issueRefFacts {
 			}
 		}
 	}
-	if strings.Contains("/"+name, "/testdata/") {
+	if issueDocExempt(name) {
 		return issueRefFacts{Links: links, Code: []string{}, Tags: 0}
 	}
 	let mut code = []string{}
@@ -312,7 +319,7 @@ func IssueRefFindings(files [](string, string), linksAllowText string, tagsAllow
 				}
 			}
 		}
-		if strings.Contains("/"+name, "/testdata/") {
+		if issueDocExempt(name) {
 			continue
 		}
 		if !issueIsMirrored(mirrored, name) {
@@ -391,7 +398,7 @@ law NoIssueRefsLaw(seed uint64) {
 	let fCodeWant = "f.go:3: a message names an item tag of the v1 goal; say the rule in words: var m = \"(" + tagC + ")\""
 	let linksStaleWant = "testdata/issue-links-allow.txt: row gone.md admits no issue link; remove it"
 	let tagsStaleWant = "testdata/issue-tags-allow.txt: row gone.md names no tracked file; remove it"
-	let mut fixedFiles = [](string, string){("a.md", aText), ("old/b.md", bText), ("c.go", cText), ("c_test.go", cTestText), ("d.md", dText), ("x/testdata/e.go", eText), ("f.go", fText)}
+	let mut fixedFiles = [](string, string){("a.md", aText), ("old/b.md", bText), ("c.go", cText), ("c_test.go", cTestText), ("d.md", dText), ("x/testdata/e.go", eText), ("conformance/check/a.ergo", "// " + tagU + "\n"), ("f.go", fText)}
 	let fixedLinksText = "old/\tDEL\ngone.md\tDEL\n"
 	let fixedTagsText = "c.go\t2\tU\nc_test.go\t1\tU\nd.md\t1\tU\ngone.md\t1\tU\nf.go\t1\tU\n"
 	let fixedWant = []string{aLinkWant, cCodeWant, linksStaleWant, "testdata/issue-tags-allow.txt: d.md has 2 item tags, its row says 1; set the row to 2 (0: remove it)", tagsStaleWant, eLinkWant}

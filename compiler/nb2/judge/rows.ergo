@@ -1,10 +1,8 @@
-// Package judge is the pure text half of scripts/agreejudge: it parses the
-// excuse-row lists the nb2 oracle runs judge against (compiler/nb2/testdata/
-// known-found.txt and oracle-wrong.txt) and the interpreter-bound list
-// (compiler/nb2/testdata/interp-bound.txt), accepting and refusing exactly
-// what Go's parseRows and parseBound accept and refuse, with Go's error
-// texts, which are printed to the person who runs the oracle. The Go judge
-// keeps judging until the last JUDGE unit switches the two scripts.
+// Package judge parses the excuse-row lists the nb2 oracle runs judge
+// against (compiler/nb2/testdata/known-found.txt and oracle-wrong.txt)
+// and the interpreter-bound list (compiler/nb2/testdata/interp-bound.txt),
+// accepting and refusing them with the judge's error texts, which are
+// printed to the person who runs the oracle.
 //
 // A row is "NAME TIERS KIND TEXT -- REASON": TIERS is a comma-separated set
 // of interp, native and rcnative; KIND is disagree, leak or crash (leak and

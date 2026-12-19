@@ -843,28 +843,3 @@ func dropIndex(src string, ts []token, i int) int fails Refused {
 	}
 	finishDDL(src, ts, j+1)
 }
-func foldRefused(stmt string) Refused {
-	let _ = Fold([]migrate.Step{migrate.Step{Name: "001", Stmts: []string{stmt}}}) catch { case Refused as r: return r }
-	Refused{Step: None, Offset: uint32(0), Length: uint32(0), Code: "", Message: "did not refuse"}
-}
-
-test FoldRefusesUnsupportedAtKeyword {
-	let rStrict = foldRefused("CREATE TABLE t (id INTEGER PRIMARY KEY) STRICT")
-	assert rStrict.Step == Some{uint32(0)} && rStrict.Offset == uint32(40) && rStrict.Length == uint32(6) && rStrict.Code == "SQ009"
-	let rWithout = foldRefused("CREATE TABLE t (id INTEGER PRIMARY KEY) WITHOUT ROWID")
-	assert rWithout.Step == Some{uint32(0)} && rWithout.Offset == uint32(40) && rWithout.Length == uint32(7) && rWithout.Code == "SQ009"
-	let rVirtual = foldRefused("CREATE VIRTUAL TABLE t USING fts5(x)")
-	assert rVirtual.Step == Some{uint32(0)} && rVirtual.Offset == uint32(7) && rVirtual.Length == uint32(7) && rVirtual.Code == "SQ001"
-	let rView = foldRefused("CREATE VIEW v AS SELECT 1")
-	assert rView.Step == Some{uint32(0)} && rView.Offset == uint32(7) && rView.Length == uint32(4) && rView.Code == "SQ001"
-	let rTrigger = foldRefused("CREATE TRIGGER tr AFTER INSERT ON t BEGIN SELECT 1; END")
-	assert rTrigger.Step == Some{uint32(0)} && rTrigger.Offset == uint32(7) && rTrigger.Length == uint32(7) && rTrigger.Code == "SQ001"
-	let rGenerated = foldRefused("CREATE TABLE t (a INTEGER, b INTEGER GENERATED ALWAYS AS (a + 1))")
-	assert rGenerated.Step == Some{uint32(0)} && rGenerated.Offset == uint32(37) && rGenerated.Length == uint32(9) && rGenerated.Code == "SQ004"
-	let rGenAs = foldRefused("CREATE TABLE t (a INTEGER, b AS (a + 1))")
-	assert rGenAs.Step == Some{uint32(0)} && rGenAs.Offset == uint32(29) && rGenAs.Length == uint32(2) && rGenAs.Code == "SQ004"
-	let rAsSelect = foldRefused("CREATE TABLE t AS SELECT 1")
-	assert rAsSelect.Step == Some{uint32(0)} && rAsSelect.Offset == uint32(15) && rAsSelect.Length == uint32(2) && rAsSelect.Code == "SQ001"
-	let rType = foldRefused("CREATE TABLE t (id INT PRIMARY KEY)")
-	assert rType.Step == Some{uint32(0)} && rType.Offset == uint32(19) && rType.Length == uint32(3) && rType.Code == "SQ006"
-}

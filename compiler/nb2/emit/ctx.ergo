@@ -52,6 +52,7 @@ type Ctx {
 	steps       bool,   // q12: back-edges and non-leaf prologues count reductions (the program spawns)
 	placed      []bool, // the function's labels placed so far: a jump to one is a back-edge
 	arch        objfmt.Arch,
+	target      Target, // the build target: darwin/arm64 reads the thread block through its TSD slot, never TPIDR_EL0
 }
 
 func newCtx(p mir.Program) Ctx {
@@ -69,7 +70,7 @@ func newCtx(p mir.Program) Ctx {
 	case NotEmitted:
 		[]uint32{}
 	}
-	Ctx{P: p, Obj: obj, GlobalSyms: gs, fnSyms: []uint32{}, strSyms: strs, rtSyms: Map[string, uint32]{}, tdSyms: Map[string, int]{}, probing: false, rcMode: false, checkUnique: false, defectAt: uint32(0), fn: 0, homes: []Home{}, shape: objfmt.FrameShape{Bytes: uint32(0), Calls: true}, labels: []uint32{}, regs: archRegs(objfmt.ArchX86_64), pinned: []int{}, guard: false, steps: false, placed: []bool{}, arch: objfmt.ArchX86_64}
+	Ctx{P: p, Obj: obj, GlobalSyms: gs, fnSyms: []uint32{}, strSyms: strs, rtSyms: Map[string, uint32]{}, tdSyms: Map[string, int]{}, probing: false, rcMode: false, checkUnique: false, defectAt: uint32(0), fn: 0, homes: []Home{}, shape: objfmt.FrameShape{Bytes: uint32(0), Calls: true}, labels: []uint32{}, regs: archRegs(objfmt.ArchX86_64), pinned: []int{}, guard: false, steps: false, placed: []bool{}, arch: objfmt.ArchX86_64, target: LinuxAmd64}
 }
 
 func tdLookup(c Ctx, name string) int {

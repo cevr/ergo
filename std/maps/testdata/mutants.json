@@ -1,0 +1,29 @@
+{
+  "about": "Mutants of std maps, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "d1-merge-left-wins",
+      "origin": "wf10 std-spike D1",
+      "file": "std/maps/combine.ergo",
+      "decl": "Merge",
+      "from": "\tlet mut out = Clone(a)\n\tfor k, v in b {",
+      "to": "\tlet mut out = Clone(b)\n\tfor k, v in a {",
+      "rule": "stdlib.md Slices, maps and cmp 12: Merge keeps b's value where both have a key.",
+      "killers": [
+        "std/maps:law:MergeRightWins"
+      ]
+    },
+    {
+      "name": "d1-entries-unsorted",
+      "origin": "wf10 std-spike D1",
+      "file": "std/maps/combine.ergo",
+      "decl": "Entries",
+      "from": "slices.Sorted(Keys(m))",
+      "to": "slices.Collect(Keys(m))",
+      "rule": "stdlib.md Slices, maps and cmp 12: Entries is in ascending key order.",
+      "killers": [
+        "std/maps:law:EntriesAreSorted"
+      ]
+    }
+  ]
+}

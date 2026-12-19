@@ -629,6 +629,7 @@ func checkAll(s mut store.Store, k Pkg, record bool) Typer {
 		checkMatchTotalityAndControl(s, k, &t)
 		checkDeclCycles(s, k, &t)
 		checkDieRules(s, k, &t)
+		checkExternCRules(s, k, &t)
 	}
 	t
 }
@@ -4345,6 +4346,9 @@ law BuiltinWrapperCallsAreRecorded(n int) {
 test BuiltinDirectiveOutsideTheListIsADiagnostic {
 	assert directiveDiag("p", "hash") == "S108 ergo:builtin hash on p.Hash: a builtin directive stands only on the declarations it lists (embed.File embedded, codec.Encode encode, codec.Decode decode, maps.Hash hash)"
 	assert directiveDiag("maps", "embedded") == "S108 ergo:builtin embedded on maps.Hash: a builtin directive stands only on the declarations it lists (embed.File embedded, codec.Encode encode, codec.Decode decode, maps.Hash hash)"
+	// A user module's package named maps is not std's maps: the list names
+	// std's import path, never a last path element.
+	assert directiveDiag("example.com/maps", "hash") == "S108 ergo:builtin hash on example.com/maps.Hash: a builtin directive stands only on the declarations it lists (embed.File embedded, codec.Encode encode, codec.Decode decode, maps.Hash hash)"
 }
 
 // directiveDiag is the one diagnostic of a package path whose Hash writes

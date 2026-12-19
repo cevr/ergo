@@ -377,6 +377,10 @@ type rcHeap {
 	copied int,
 	// moves onto the fiber record when tasks run on the run queue (NB2-INTERP-RUNS-TASKS-ON-ITS-RUN-QUEUE)
 	ctx rv,
+	// firing is std/machines' firing mark (firingExternRC).
+	firing bool,
+	// dies is the dies no Task cell has taken yet (tasksDieRC).
+	dies []tasksDieRC,
 }
 
 type rcResult {
@@ -412,7 +416,7 @@ func newRCHeap(p mir.Program, steps int) rcHeap {
 		labels = labels.Append(at)
 	}
 	let sentinel = rcCell{kind: rcKindNone, str: "", elems: []rv{}, capTys: []int{}, entries: []rcMapEntry{}, elemTy: -1, keyTy: -1, valTy: -1, rc: 0, shared: false, freed: false}
-	rcHeap{p: p, labels: labels, cells: []rcCell{sentinel}, out: strings.NewBuilder(), err: strings.NewBuilder(), steps: steps, live: 0, peak: 0, allocs: 0, dups: 0, drops: 0, inPlace: 0, boxes: 0, errors: []string{}, globals: []rv{}, tape: []HostOp{}, tapeAt: 0, slots: []rv{}, slotTys: []int{}, slotGens: []int{}, gen: 0, exits: []rv{}, exitTys: []int{}, exitFrames: []int{}, stackSlots: 0, slotBound: StackSlotBound, hostDepth: 0, counts: countsOf(p), copied: 0, ctx: rvZero()}
+	rcHeap{p: p, labels: labels, cells: []rcCell{sentinel}, out: strings.NewBuilder(), err: strings.NewBuilder(), steps: steps, live: 0, peak: 0, allocs: 0, dups: 0, drops: 0, inPlace: 0, boxes: 0, errors: []string{}, globals: []rv{}, tape: []HostOp{}, tapeAt: 0, slots: []rv{}, slotTys: []int{}, slotGens: []int{}, gen: 0, exits: []rv{}, exitTys: []int{}, exitFrames: []int{}, stackSlots: 0, slotBound: StackSlotBound, hostDepth: 0, counts: countsOf(p), copied: 0, ctx: rvZero(), firing: false, dies: []tasksDieRC{}}
 }
 
 func allocCell(h mut rcHeap, c rcCell) int {
@@ -522,6 +526,33 @@ func dupCell(h mut rcHeap, id int, ctx string) {
 	h.dups = h.dups + 1
 }
 
+// rcPartAt is the part of v (of type ty) the field path names from hop
+// at on, borrowed: a record held as its zero (no parts yet) gives its
+// field's zero.
+func rcPartAt(t mir.Table, ty int, v rv, path []rv, at int) rv {
+	if at == path.Len() {
+		return v
+	}
+	let w = if v.xs.Len() == 0 { zeroRV(t, ty) } else { v }
+	rcPartAt(t, t.Types[ty].Fields[path[at].n].T, w.xs[path[at].n], path, at+1)
+}
+
+// rcPartPut is v (of type ty) with the part the field path names from hop
+// at on replaced by x (moved in): the old part is dropped as OSetField
+// drops a plain part (setPart). A record is held inline in its slot, no
+// cell, so the write is in place in the slot; ORefField refuses a boxed
+// hop, so no box cell is on the path.
+func rcPartPut(h mut rcHeap, ty int, v rv, path []rv, at int, x rv, ctx string) rv {
+	if at == path.Len() {
+		return setPart(h, false, ty, v, x, ctx)
+	}
+	let w = if v.xs.Len() == 0 { zeroRV(h.p.Types, ty) } else { v }
+	let i = path[at].n
+	let mut fxs = slices.Clone(w.xs)
+	fxs[i] = rcPartPut(h, h.p.Types.Types[ty].Fields[i].T, w.xs[i], path, at+1, x, ctx)
+	rv{..w, xs: fxs}
+}
+
 func dupVal(h mut rcHeap, ty int, v rv, ctx string) rv {
 	if ty < 0 || ty >= h.p.Types.Types.Len() {
 		return v
@@ -591,7 +622,7 @@ func dropCell(h mut rcHeap, id int, ctx string) {
 				dropVal(h, c.valTy, e.v, ctx)
 			}
 		}
-	} else if c.kind == rcKindClosure || c.kind == rcKindIface || c.kind == rcKindSet || c.kind == rcKindTask {
+	} else if c.kind == rcKindClosure || c.kind == rcKindIface || c.kind == rcKindSet || c.kind == rcKindTask || c.kind == rcKindSlots {
 		for i, e in c.elems {
 			dropVal(h, c.capTys[i], e, ctx)
 		}
@@ -676,7 +707,7 @@ func shareCell(h mut rcHeap, id int, ctx string) {
 				shareVal(h, c.valTy, e.v, ctx)
 			}
 		}
-	} else if c.kind == rcKindClosure || c.kind == rcKindIface || c.kind == rcKindSet || c.kind == rcKindTask {
+	} else if c.kind == rcKindClosure || c.kind == rcKindIface || c.kind == rcKindSet || c.kind == rcKindTask || c.kind == rcKindSlots {
 		for i, e in c.elems {
 			shareVal(h, c.capTys[i], e, ctx)
 		}
@@ -1233,6 +1264,18 @@ func convertRC(h mut rcHeap, from int, to int, v rv) rv {
 	v
 }
 
+// firingExternRC is firingExtern under reference counting.
+func firingExternRC(h mut rcHeap, name string) rv fails Defect {
+	if name == "ergo_machine_firing_on" || name == "ergo_machine_firing_off" {
+		h.firing = name == "ergo_machine_firing_on"
+		return rvZero()
+	}
+	if name == "ergo_machine_firing_now" {
+		return rvInt(if h.firing { 1 } else { 0 })
+	}
+	Defect{Msg: "nb2 interp: no firing operation " + name}
+}
+
 func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) rv fails Defect {
 	if strings.HasPrefix(name, "ergo_ref_") {
 		return try refExternRC(h, name, args, argTys, resTy)
@@ -1240,7 +1283,7 @@ func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) r
 	if strings.HasPrefix(name, "ergo_atomic_") {
 		return try atomicExternRC(h, name, args, argTys, resTy)
 	}
-	if strings.HasPrefix(name, "ergo_queue_") {
+	if strings.HasPrefix(name, "ergo_queue_") || name == "ergo_qended" {
 		return try queueExternRC(h, name, args)
 	}
 	if strings.HasPrefix(name, "ergo_redacted_") {
@@ -1250,17 +1293,32 @@ func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) r
 	if strings.HasPrefix(name, "ergo_task_alarm_") {
 		return try tokenExternRC(h, name, args)
 	}
-	if strings.HasPrefix(name, "ergo_set_") || strings.HasPrefix(name, "ergo_task_") || name == "ergo_tasks_transform" {
+	if strings.HasPrefix(name, "ergo_set_") || strings.HasPrefix(name, "ergo_task_") || name == "ergo_tasks_transform" || name == "ergo_tasks_set_policy" {
 		return try taskExternRC(h, name, args, resTy)
+	}
+	if strings.HasPrefix(name, "ergo_defect_") {
+		return try tasksDefectExternRC(h, name, args)
 	}
 	if strings.HasPrefix(name, "ergo_exit_") || name == "ergo_on_exit" {
 		return try exitExternRC(h, name, args, argTys) // touched for MIR (CALL)
 	}
-	if strings.HasPrefix(name, "ergo_timeline_") {
+	if strings.HasPrefix(name, "ergo_timeline_") || name == "ergo_vtimeline_new" {
 		return try timelineExternRC(h, name, args)
+	}
+	if strings.HasPrefix(name, "ergo_deadline_") {
+		return try deadlineExternRC(h, name, args)
+	}
+	if strings.HasPrefix(name, "ergo_machine_firing_") {
+		return try firingExternRC(h, name)
 	}
 	if strings.HasPrefix(name, "ergo_mapped_") {
 		return try mappedExternRC(h, name, args)
+	}
+	if strings.HasPrefix(name, "ergo_slots_") || strings.HasPrefix(name, "ergo_ui_") {
+		return try slotsExternRC(h, name, args)
+	}
+	if strings.HasPrefix(name, "ergo_root_") {
+		return try rootExternRC(h, name, args)
 	}
 	if strings.HasPrefix(name, "ergo_alarms_") || strings.HasPrefix(name, "ergo_testdir_") {
 		return try tokenExternRC(h, name, args)
@@ -1308,6 +1366,11 @@ func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) r
 	}
 	if name == "ergo_assert_failed" {
 		return Defect{Msg: "panic: " + strOfRC(h, args[0], "ext:ergo_assert_failed")}
+	}
+	if name == "ergo_die_raise" {
+		// A typed die (fromcheck dieStmt): ergo_assert_failed's defect,
+		// its payload kept for the Task cell that contains it.
+		return try tasksDieRaiseRC(h, args)
 	}
 	if name == "ergo_law_sometimes" {
 		// Witness counter for sometimes e in a law body (routed.md; touched for MIR).
@@ -1873,6 +1936,17 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, 
 			ls[ins.D] = rv{..rvInt(slot), slen: h.slotGens[slot]}
 			continue
 		}
+		// A ref is its slot (n), the slot's generation (slen) and its field
+		// path (xs, one rvInt per hop): ORefField names A's slot one hop
+		// deeper, never a copy of the field (refStep's rule).
+		if op == mir.ORefField {
+			if mir.Boxed(h.p.Types, h.p.Types.Types[f.Locals[ins.A]].Elem, ins.B) {
+				return rcDefect(refIntoBoxed)
+			}
+			let r = ls[ins.A]
+			ls[ins.D] = rv{..rvInt(r.n), slen: r.slen, xs: r.xs.Append(rvInt(ins.B))}
+			continue
+		}
 		if op == mir.ORefLoad || op == mir.ORefStore {
 			let r = ls[ins.A]
 			if r.n < 0 || r.n >= h.slots.Len() || h.slotGens[r.n] != r.slen {
@@ -1882,7 +1956,7 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, 
 				if counted[ins.D] && lrefs[ins.D] > 0 {
 					rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
 				}
-				ls[ins.D] = dupVal(h, f.Locals[ins.D], h.slots[r.n], ctx)
+				ls[ins.D] = dupVal(h, f.Locals[ins.D], rcPartAt(h.p.Types, h.slotTys[r.n], h.slots[r.n], r.xs, 0), ctx)
 				if counted[ins.D] {
 					lrefs[ins.D] = 1
 				}
@@ -1899,8 +1973,9 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, 
 					}
 				}
 			}
-			dropVal(h, h.slotTys[r.n], h.slots[r.n], ctx)
-			h.slots[r.n] = ls[ins.B]
+			let ty = h.slotTys[r.n]
+			let held = h.slots[r.n]
+			h.slots[r.n] = rcPartPut(h, ty, held, r.xs, 0, ls[ins.B], ctx)
 			continue
 		}
 		if op == mir.OGlobal {
@@ -2025,6 +2100,9 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, 
 		if op == mir.OTypeDesc {
 			ls[ins.D] = rvInt(ins.K)
 			continue
+		}
+		if op == mir.OCCall {
+			return rcDefect("interp: a C call is native only")
 		}
 		if op == mir.OExt {
 			let mut vs = []rv{}
@@ -3106,18 +3184,18 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, 
 
 // hostArgsTextRC encodes the arguments of host operation name in counted rv form.
 func hostArgsTextRC(h mut rcHeap, name string, args []rv) string {
-	match name {
-	case "ergo_fs_read_file" | "ergo_fs_read_dir" | "ergo_io_eprint" | "ergo_os_has_env" | "ergo_os_getenv":
-		hostArgsFromStrings([]string{strOfRC(h, args[0], "ext:"+name)})
-	case "ergo_rand_bytes":
-		hostArgsFromStrings([]string{"\(args[0].n)"})
-	case "ergo_exec_run":
-		hostArgsFromStrings([]string{strOfRC(h, args[0], "ext:"+name)})
-	case "ergo_exec_run_in":
-		hostArgsFromStrings([]string{strOfRC(h, args[0], "ext:"+name), strOfRC(h, args[1], "ext:"+name)})
-	case _:
-		""
+	let shape = hostArgShape(name)
+	let mut xs = []string{}
+	for i in 0..shape.Len() {
+		if shape[i] == byte('n') {
+			xs = xs.Append("\(args[i].n)")
+		} else if shape[i] == byte('r') {
+			xs = xs.Append(rootKeyRC(h, args[i]))
+		} else {
+			xs = xs.Append(strOfRC(h, args[i], "ext:"+name))
+		}
 	}
+	hostArgsFromStrings(xs)
 }
 
 // hostTakeRC replays and verifies the next tape entry of h.tape for (name, args).
@@ -3167,7 +3245,7 @@ func hostValueRC(h mut rcHeap, op HostOp) rv {
 	case "ergo_time_host_now":
 		rv{..rvZero(), xs: []rv{rvInt(op.Ints[0]), rvInt(op.Ints[1]), rvInt(op.Ints[2])}}
 	case _:
-		rvZero()
+		hostExtraValueRC(h, op)
 	}
 }
 
@@ -3240,6 +3318,7 @@ func callCheckedWithin(p mir.Program, fi int, args []V, steps int, tape []HostOp
 			dropVal(&h, t, h.globals[k], "exit:global")
 		}
 	}
+	tasksDropDiesRC(&h)
 	let stats = RCStats{
 		LiveCells:   h.live,
 		PeakCells:   h.peak,

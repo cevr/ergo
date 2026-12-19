@@ -9,6 +9,7 @@
 
 import option
 import task
+import time
 
 // Deferred is empty until its first Complete. Its fields are unexported,
 // so only NewDeferred makes one.
@@ -69,4 +70,30 @@ law WaitSeesTheValue(a int) {
 	let w = task.Go() { Wait(d) }
 	let p = task.Go() { Complete(d, a) }
 	p.Wait() && w.Wait() == a
+}
+
+// WaitBlocksUntilComplete: an empty Deferred's Wait does not return before
+// a Complete, so a waiter started on an empty Deferred is still waiting
+// once the scheduler settles, and returns the value another task completes
+// it with.
+law WaitBlocksUntilComplete(a int) {
+	let m = time.NewManual(0)
+	with context { time.Scheduler: m } {
+		let d = NewDeferred[int]()
+		let returned = NewRef[bool](false)
+		let w = task.Go() {
+			let value = Wait(d)
+			returned.Set(true)
+			value
+		}
+		m.Advance(0s)
+		let waited = !returned.Get()
+		let _ = Complete(d, a)
+		match task.ExitOf(w) {
+		case task.Done[int] as done:
+			waited && returned.Get() && done.Value == a
+		case _:
+			false
+		}
+	}
 }

@@ -1,0 +1,79 @@
+// Memory is the instabox service in memory, the double the box laws run
+// on: it lists the boxes it holds, and keeps the durable records the
+// provider wrote (Record) and whether each create found its record.
+import option
+import slices
+import sync
+
+// Memory holds the boxes' names, the Secrets each was created with, the
+// records written, and how many creates found no record of their name.
+type Memory {
+	boxes      sync.Ref[[]string],
+	secrets    sync.Ref[Map[string, []string]],
+	records    sync.Ref[[]string],
+	unrecorded sync.Ref[int],
+} implements Service
+
+// NewMemory holds no box and no record.
+func NewMemory() Memory {
+	Memory{boxes: sync.NewRef([]string{}), secrets: sync.NewRef(Map[string, []string]{}), records: sync.NewRef([]string{}), unrecorded: sync.NewRef(0)}
+}
+
+// List is the names of the boxes m holds, in the order they were created.
+func List(m Memory) []string fails ServiceFailed { m.boxes.Get() }
+
+// Create holds the box name, created with secrets; a name held already
+// fails, as instabox refuses a second box of one name.
+func Create(m Memory, name string, snapshot string, secrets []string) fails ServiceFailed {
+	if slices.Contains(m.boxes.Get(), name) {
+		return ServiceFailed{Reason: "a box is named " + name + " already"}
+	}
+	if !slices.Contains(m.records.Get(), name) {
+		m.unrecorded.Update(func(v int) int { v + 1 })
+	}
+	m.boxes.Update(func(bs []string) []string { bs.Append(name) })
+	m.secrets.Update(func(s Map[string, []string]) Map[string, []string] { s.Put(name, secrets) })
+}
+
+// Remove lets the box name go; a name m does not hold fails.
+func Remove(m Memory, name string) fails ServiceFailed {
+	if !slices.Contains(m.boxes.Get(), name) {
+		return ServiceFailed{Reason: "no box is named " + name}
+	}
+	m.boxes.Update(func(bs []string) []string {
+		let mut out = []string{}
+		for b in bs {
+			if b != name {
+				out = out.Append(b)
+			}
+		}
+		out
+	})
+}
+
+// Names is the names of the boxes m holds, as List gives them.
+func Names(m Memory) []string { m.boxes.Get() }
+
+// Record writes the durable record of the box name.
+func Record(m Memory, name string) fails RecordFailed {
+	m.records.Update(func(rs []string) []string { rs.Append(name) })
+}
+
+// RecordNames is the names whose durable records were written, in order.
+func RecordNames(m Memory) []string { m.records.Get() }
+
+// Recorded is the number of records written.
+func Recorded(m Memory) int { m.records.Get().Len() }
+
+// Unrecorded is the number of creates that found no record of their box.
+func Unrecorded(m Memory) int { m.unrecorded.Get() }
+
+// SecretsOf is the Secrets the box name was created with.
+func SecretsOf(m Memory, name string) []string {
+	match m.secrets.Get().Get(name) {
+	case option.Some[[]string] as s:
+		s.Value
+	case option.None:
+		[]string{}
+	}
+}

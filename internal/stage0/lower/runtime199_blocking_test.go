@@ -77,10 +77,26 @@ func TestRuntime199NoWaitBindings(t *testing.T) {
 				return
 			}
 			seen[obj] = true
-			ast.Inspect(fn.Body, func(n ast.Node) bool {
+			var inspect func(n ast.Node) bool
+			inspect = func(n ast.Node) bool {
 				switch n := n.(type) {
 				case *ast.SelectStmt:
-					waits[name] = append(waits[name], path+" selects")
+					attempt := false
+					for _, c := range n.Body.List {
+						attempt = attempt || c.(*ast.CommClause).Comm == nil
+					}
+					if !attempt {
+						waits[name] = append(waits[name], path+" selects")
+						break
+					}
+					// A select with a default clause never waits, nor do the
+					// sends and receives it tries; its clauses' bodies may.
+					for _, c := range n.Body.List {
+						for _, s := range c.(*ast.CommClause).Body {
+							ast.Inspect(s, inspect)
+						}
+					}
+					return false
 				case *ast.SendStmt:
 					waits[name] = append(waits[name], path+" sends on a channel")
 				case *ast.UnaryExpr:
@@ -101,7 +117,8 @@ func TestRuntime199NoWaitBindings(t *testing.T) {
 					}
 				}
 				return true
-			})
+			}
+			ast.Inspect(fn.Body, inspect)
 		}
 		visit(lookup(src, name), name)
 		checked++
@@ -134,20 +151,18 @@ func TestRuntime199NoWaitBindings(t *testing.T) {
 // parked. No wait kind says that (callerWait would park the task and
 // change the lowering), and the runtime is deleted at NB-7, so the set is
 // the record: the native route ends such waits on a stop (nativert
-// io_test.c test_I1StopCancelsBlockedSocketRead, test_long_waits_stop). An
-// ninth fails here, as one that stops waiting does.
+// io_test.c test_I1StopCancelsBlockedSocketRead, test_long_waits_stop). A
+// further one fails here, as one that stops waiting does.
 var goRouteHostWaits = map[string]string{
-	"FSLockFile":                   "runtime/v1/host.go:980 -> takeTurn host.go:895: a wall-clock timer up to wait",
-	"ChildProc.ReadLineWithin":     "runtime/v1/process/process.go:390: a line or a wall-clock timer up to d",
-	"ChildProc.Close":              "runtime/v1/process/process.go:462 -> stopAndReap process.go:468: the child's reap and its streams' drain",
-	"Running.Detach":               "runtime/v1/exec/exec_pty.go:582 -> detachRunning: the session's hand-over",
-	"Running.WriteStdin":           "runtime/v1/exec/exec_start.go:405 -> forwardInput: the stdin pump's turn",
-	"MemSessions.StartInteractive": "runtime/v1/exec/exec_pty_mem.go:867 -> forwardInput: the stdin pump's turn",
+	"FSLockFile":               "runtime/v1/host.go:980 -> takeTurn host.go:895: a wall-clock timer up to wait",
+	"ChildProc.ReadLineWithin": "runtime/v1/process/process.go:390: a line or a wall-clock timer up to d",
+	"ChildProc.Close":          "runtime/v1/process/process.go:462 -> stopAndReap process.go:468: the child's reap and its streams' drain",
+	"Running.Detach":           "runtime/v1/exec/exec_pty.go:582 -> detachRunning: the session's hand-over",
 	// An ended command's exit record, closed by its reap goroutine at
 	// the kernel reap (exec_pty_unix.go:495), with no task to stop.
-	"ExecPollDetached":          "runtime/v1/exec/exec_pty.go:870 -> execPollDetachedOS exec_pty_unix.go:495: receives the exit record of a child that already ended",
-	"ExecHostPollDetached":      "runtime/v1/exec/exec_pty.go:888 -> execPollDetachedOS exec_pty_unix.go:495: receives the exit record of a child that already ended",
-	"ExecHostRunningWriteStdin": "runtime/v1/exec/exec_start.go:947 -> WriteStdin -> writeStdin -> forwardInput: the stdin pump's turn, as Running.WriteStdin",
+	"ExecPollDetached":      "runtime/v1/exec/exec_pty.go:870 -> execPollDetachedOS exec_pty_unix.go:495: receives the exit record of a child that already ended",
+	"ExecHostPollDetached":  "runtime/v1/exec/exec_pty.go:888 -> execPollDetachedOS exec_pty_unix.go:495: receives the exit record of a child that already ended",
+	"ExecHostRunningDetach": "runtime/v1/exec/exec_pty.go:1240 -> Detach -> detachRunning: the session's hand-over, as Running.Detach",
 }
 
 // originOf is the generic declaration of an instantiated function or method.

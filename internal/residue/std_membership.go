@@ -77,7 +77,11 @@ import (
 // property (TestStdCopyAgrees in std) is the proof; this
 // rule is the early warning.
 func CompilerReadsNoStdMembership(t TB) {
-	repo := specRoot(t)
+	top, err := exec.Command("git", "--no-optional-locks", "rev-parse", "--show-toplevel").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := strings.TrimSpace(string(top))
 	scan, err := stdPrivilegeScan(repo, stdScanDirs)
 	if err != nil {
 		t.Fatal(err)

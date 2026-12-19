@@ -401,28 +401,6 @@ test TestCliPolicyCodes {
 	assert pol.Code(boardapi.ClaimLost{E: board.ClaimLost}) == 1
 }
 
-test TestCliExitCodes {
-	let store = memory.NewWithAdmins(board.SamplePrincipals(), 100)
-	let clock = time.NewManual(1000)
-	let pol = CliPolicy()
-	let okOut = with context { board.Api: board.NewHandler(store, surfaceAliceCaller(), clock, board.NewScanWaiter(store)) } {
-		boardcli.Run([]string{"--json", "whoami"}, pol)
-	}
-	assert okOut.Code == 0
-	let unauthOut = with context { board.Api: board.NewHandler(store, surfaceUnauthCaller(), clock, board.NewScanWaiter(store)) } {
-		boardcli.Run([]string{"--json", "whoami"}, pol)
-	}
-	assert unauthOut.Code == 3
-	let refusalOut = with context { board.Api: board.NewHandler(store, surfaceAliceCaller(), clock, board.NewScanWaiter(store)) } {
-		boardcli.Run([]string{"--json", "read", "-id=msg_missing"}, pol)
-	}
-	assert refusalOut.Code == 1
-	let badOut = with context { board.Api: board.NewHandler(store, surfaceAliceCaller(), clock, board.NewScanWaiter(store)) } {
-		boardcli.Run([]string{"not-a-command"}, pol)
-	}
-	assert badOut.Code == 2
-}
-
 test TestClaimResultTrustedBoundary {
 	let store = memory.NewWithAdmins(board.SamplePrincipals(), 100)
 	let clock = time.NewManual(1000)

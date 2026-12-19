@@ -1,4 +1,5 @@
 import machines
+import strings
 
 // Gen is which of the two route tables serves: a reload builds the other
 // one, and the server swaps to it when it is loaded.
@@ -127,6 +128,25 @@ func InFlight(s Server) int {
 	case Stopped:
 		0
 	}
+}
+
+// InFlightIsTheOpenCountOfEveryLiveStateAndZeroWhenStopped: a serving,
+// reloading or draining server has the open requests it holds, and prints
+// them; a stopped one has none.
+law InFlightIsTheOpenCountOfEveryLiveStateAndZeroWhenStopped(n uint8) {
+	let open = int(n)
+	for s in []Server{Serving{Gen: Blue, InFlight: open}, Reloading{Gen: Green, InFlight: open}, Draining{InFlight: open}} {
+		if !s.holdsOpen(open) {
+			return false
+		}
+	}
+	let stopped = []Server{Stopped}
+	stopped[0].InFlight() == 0 && stopped[0].Text() == "stopped"
+}
+
+// holdsOpen is whether s has n open requests and its text ends with them.
+func holdsOpen(s Server, n int) bool {
+	s.InFlight() == n && strings.HasSuffix(s.Text(), "\(n) open")
 }
 
 // Text is the state as the program prints it.

@@ -1,3 +1,4 @@
+import option
 import slices
 
 // Castle is the adventure the binary plays: find the lamp, take the key
@@ -31,4 +32,12 @@ func Castle() World {
 		Start: "gate",
 		Goal:  "roof",
 	}
+}
+
+// CastleRoomsAreReachable: the castle is a closed map: each exit leaves
+// and enters a room of it, and the start and the goal are rooms of it.
+law CastleRoomsAreReachable(n int) {
+	let w = Castle()
+	let e = w.Exits[((n%w.Exits.Len())+w.Exits.Len())%w.Exits.Len()]
+	RoomOf(w, e.From) != option.None && RoomOf(w, e.To) != option.None && RoomOf(w, w.Start) != option.None && RoomOf(w, w.Goal) != option.None
 }

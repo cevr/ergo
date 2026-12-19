@@ -78,7 +78,7 @@
 #      hashes unmoved and the group not burnt; with --mode left out it lands as
 #      a bump; a docs-only head lands ordinary with --mode left out, and a bump
 #      when stated, the log saying so
-#  21  land.sh's pre-check runs scripts/land/reach on the trial diff: a head
+#  21  land.sh's pre-check runs bin/landreach on the trial diff: a head
 #      under compiler/nb2/emit emits and runs the emit guard row and the emit
 #      package's importer check (logged under LAND_TOOLS=skip), while a
 #      docs-only head reaches no guard
@@ -161,6 +161,14 @@
 #      pre-check (also under LAND_REACH=true) and in the pre-flight (also
 #      under LAND_STD_CHECKS=after); a red check refuses the landing and
 #      moves nothing; a docs-only head skips it
+#  43  light-verify-runs-in-boxes: for seeded draws of caller lines (green; red
+#      with an exit) the landing with LAND_VERIFY_BOXES=3, against a stand-in
+#      instabox (testdata/instabox.sh) that fails creates, fetches and jobs as
+#      drawn, prints the verdict and DONE lines of the same landing without it
+#      (the sequential run, the reference model, which calls no instabox);
+#      every line ran to an exit once; each box failure is one BOX-RETRY line,
+#      never a verdict; nb2fixpoint's box is made large; no box and no scratch
+#      ref are left (DRY_BOX_SEEDS picks the seeds: 1 to 6)
 #
 # By default the derived-file tools and Go checks are logged, not run
 # (LAND_TOOLS=skip); --tools runs them for real in cases 1, 2 and 13 (the
@@ -176,7 +184,7 @@ if [ "${1:-}" = --tools ]; then
   tools=run
   shift
 fi
-cases=${*:-1 2 3 4 5 6 7 8 9 10 11 12 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42}
+cases=${*:-1 2 3 4 5 6 7 8 9 10 11 12 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43}
 [ "$tools" = skip ] || [ "$#" -gt 0 ] || cases="1 2 13"
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/land-dry.XXXXXX") || exit 2
@@ -467,14 +475,14 @@ case7() {
   out=$(sh "$LAND" run --group d7 --head "dry-7-head=$x" 2>&1)
   [ $? = 0 ] || { report 7 fail "land exit nonzero: $out"; return; }
   got=$(landed_once "$m") || { report 7 fail "$got"; return; }
-  grep -qx '== go run ./scripts/nativert-prebuilt' "$T/logs/gd7.log" &&
-    grep -qx '== go run ./scripts/nativert-prebuilt -check' "$T/logs/gd7.log" ||
+  grep -qx '== sh compiler/nativert/prebuilt.sh' "$T/logs/gd7.log" &&
+    grep -qx '== sh compiler/nativert/prebuilt.sh --check' "$T/logs/gd7.log" ||
     { report 7 fail 'the landing did not make the prebuilt runtime again'; return; }
   y=$(mkhead dry-7-same "$got") || { report 7 fail 'mkhead same'; return; }
   out=$(sh "$LAND" run --group d7s --mode ordinary --head "dry-7-same=$y" 2>&1)
   [ $? = 0 ] || { report 7 fail "land exit nonzero with no input changed: $out"; return; }
   got=$(landed_once "$got") || { report 7 fail "$got"; return; }
-  ! grep -q 'nativert-prebuilt' "$T/logs/gd7s.log" || { report 7 fail 'made the prebuilt runtime with no input changed'; return; }
+  ! grep -q 'compiler/nativert/prebuilt.sh' "$T/logs/gd7s.log" || { report 7 fail 'made the prebuilt runtime with no input changed'; return; }
   b=$(three)
   z=$(mkhead dry-7-check "$got" "$in" dry-7-input-2) || { report 7 fail 'mkhead check'; return; }
   out=$(LAND_PREBUILT=check sh "$LAND" run --group d7c --head "dry-7-check=$z" 2>&1)
@@ -535,9 +543,10 @@ case9() {
   log=$T/logs/gd9.log
   caller=$(grep -n -F -x -- '-- echo dry-9 caller line' "$log" | head -n 1 | cut -d: -f1)
   [ -n "$caller" ] || { report 9 fail "the caller's line is not in the log"; return; }
-  for c in '-- Unreachable ratchet' 'WrittenFormsRoundTrip' '-- the std checks' \
-    'TestStdCoverageIsTotal' 'TestExternArgumentClauses' '-- the sealing check' \
-    'TestSealingIsTheVisibilityRule' 'go run ./scripts/residue'; do
+  for c in '-- Unreachable ratchet' 'WrittenFormsRoundTrip' 'bin/ergo-self fmt --check' \
+    '-- the std checks' 'TestStdCoverageIsTotal' 'TestExternArgumentClauses' \
+    'bin/ergo-self check ./std/...' '-- the sealing check' \
+    'TestSealingIsTheVisibilityRule' 'bin/ergo-self verify hygiene' 'go run ./scripts/residue'; do
     n=$(grep -n -F -- "$c" "$log" | head -n 1 | cut -d: -f1)
     [ -n "$n" ] && [ "$n" -lt "$caller" ] || { report 9 fail "'$c' is not before the caller's lines"; return; }
   done
@@ -545,7 +554,7 @@ case9() {
   [ -n "$n" ] && [ "$n" -gt "$caller" ] || { report 9 fail "nb2agree is not after the caller's lines"; return; }
   f=$(grep -n -F -- 'nb2fixpoint' "$log" | head -n 1 | cut -d: -f1)
   [ -n "$f" ] && [ "$f" -gt "$n" ] || { report 9 fail "nb2fixpoint is not after nb2agree"; return; }
-  report 9 ok "ratchet, format fixpoint, the std line naming the surface enumerations, the sealing check and residue before the caller's lines; nb2agree after them, nb2fixpoint last"
+  report 9 ok "ratchet, format fixpoint, the std line naming the surface enumerations, the sealing check, the hygiene rules and residue before the caller's lines; nb2agree after them, nb2fixpoint last"
 }
 
 case10() {
@@ -666,11 +675,11 @@ int ergo_dry13_probe(void) { return 13; }") || { report 13 fail 'mkhead fn'; ret
   out=$(LAND_RATCHET=true sh "$LAND" run --group d13 --head "dry-13-fn=$fn" 2>&1)
   [ $? = 0 ] || { report 13 fail "land exit nonzero: $out"; return; }
   got=$(landed_once "$before") || { report 13 fail "$got"; return; }
-  grep -qx '== bounded go run ./scripts/nativert-prebuilt' "$T/logs/gd13.log" || { report 13 fail 'the generator did not run'; return; }
+  grep -qx '== bounded sh compiler/nativert/prebuilt.sh' "$T/logs/gd13.log" || { report 13 fail 'the generator did not run'; return; }
   [ "$(unit_obj "$got")" != "$(unit_obj "$before")" ] || { report 13 fail "the unit's object did not change with a new function"; return; }
   git -C "$T/hub" show --name-only --format= "$got" | grep -qx "$pb" || { report 13 fail 'the prebuilt file is not in the regenerate commit'; return; }
-  (cd "$T/lane" && git checkout -q --detach "$got" && go run ./scripts/nativert-prebuilt -check) ||
-    { report 13 fail "-check fails at the landed $got"; return; }
+  (cd "$T/lane" && git checkout -q --detach "$got" && sh compiler/nativert/prebuilt.sh --check) ||
+    { report 13 fail "--check fails at the landed $got"; return; }
   before=$got
   text=$(git -C "$T/hub" show "$before:$in")
   cm=$(mkhead dry-13-comment "$before" "$in" "$text
@@ -679,8 +688,8 @@ int ergo_dry13_probe(void) { return 13; }") || { report 13 fail 'mkhead fn'; ret
   [ $? = 0 ] || { report 13 fail "land exit nonzero (comment): $out"; return; }
   got=$(landed_once "$before") || { report 13 fail "$got"; return; }
   [ "$(unit_obj "$got")" = "$(unit_obj "$before")" ] || { report 13 fail "a comment changed the unit's object"; return; }
-  (cd "$T/lane" && git checkout -q --detach "$got" && go run ./scripts/nativert-prebuilt -check) ||
-    { report 13 fail "-check fails at the landed $got"; return; }
+  (cd "$T/lane" && git checkout -q --detach "$got" && sh compiler/nativert/prebuilt.sh --check) ||
+    { report 13 fail "--check fails at the landed $got"; return; }
   rest=$(git -C "$T/hub" diff -U0 "$before" "$got" -- "$pb" | grep -c '^[-+][^-+]')
   report 13 ok "the generator ran in the candidate: a new function changed the unit's object and the commit holds the file; a comment left the object equal ($rest changed lines of the file: the sources hash); LAND_PREBUILT=check landed nothing"
 }
@@ -1041,7 +1050,7 @@ case20() {
 case21() {
   before=$(main_of)
   h=$(mkhead dry-21 "$before" compiler/nb2/emit/dry21.ergo 'func dry21() {}') || { report 21 fail 'mkhead'; return; }
-  out=$(LAND_REACH='go run ./scripts/land/reach' LAND_ERGO=/bin/true sh "$LAND" precheck --head "dry-21=$h" 2>&1)
+  out=$(LAND_REACH="$ROOT/bin/landreach" LAND_ERGO=/bin/true sh "$LAND" precheck --head "dry-21=$h" 2>&1)
   [ $? = 0 ] || { report 21 fail "the pre-check failed: $out"; return; }
   printf '%s\n' "$out" | grep -qF -- "== reach $before.." ||
     { report 21 fail "the pre-check does not show the reach range: $out"; return; }
@@ -1066,7 +1075,7 @@ case21() {
   [ "$n" -ge 2 ] ||
     { report 21 fail "the check line names $n compiler package(s), not the reached importers as one batch: $clines"; return; }
   d=$(mkhead dry-21-docs "$before" docs/dry-21.md 'dry 21') || { report 21 fail 'mkhead docs'; return; }
-  out=$(LAND_REACH='go run ./scripts/land/reach' sh "$LAND" precheck --head "dry-21-docs=$d" 2>&1)
+  out=$(LAND_REACH="$ROOT/bin/landreach" sh "$LAND" precheck --head "dry-21-docs=$d" 2>&1)
   [ $? = 0 ] || { report 21 fail "the docs pre-check failed: $out"; return; }
   printf '%s\n' "$out" | grep -qF -- '-- reach: no check' ||
     { report 21 fail "a docs-only head reached no-check is not said: $out"; return; }
@@ -1169,7 +1178,7 @@ case25() {
     'test -f dry-25-head-only.txt || exit 1' \
     'printf "%s\n" "$PWD" >"$LAND_DRY_ROOT/reach-25"' >"$T/reach-25.ergo" ||
     { report 25 fail 'writing the trial checker'; return; }
-  out=$(LAND_TOOLS=run LAND_DERIVED_REGEN=true LAND_REACH='go run ./scripts/land/reach' LAND_ERGO= \
+  out=$(LAND_TOOLS=run LAND_DERIVED_REGEN=true LAND_REACH="$ROOT/bin/landreach" LAND_ERGO= \
     LAND_ERGO_BUILD='mkdir -p bin && cp "$LAND_DRY_ROOT/reach-25.ergo" bin/ergo && chmod +x bin/ergo' \
     sh "$LAND" precheck --head "dry-25=$h" 2>&1)
   [ $? = 0 ] || { report 25 fail "the pre-check refused the trial's checker: $out"; return; }
@@ -1187,7 +1196,7 @@ case25() {
 case26() {
   before=$(main_of)
   h=$(mkhead_rm dry-26 "$before" compiler/ergoversion/version.ergo) || { report 26 fail 'mkhead_rm'; return; }
-  out=$(LAND_REACH='go run ./scripts/land/reach' LAND_ERGO=/bin/true sh "$LAND" precheck --head "dry-26=$h" 2>&1)
+  out=$(LAND_REACH="$ROOT/bin/landreach" LAND_ERGO=/bin/true sh "$LAND" precheck --head "dry-26=$h" 2>&1)
   [ $? = 0 ] || { report 26 fail "the pre-check refused a deleted package: $out"; return; }
   importer=$(printf '%s\n' "$out" | grep -F -- 'CI=1 /bin/true check ' | grep -F -- 'compiler/cmd/testinputsdump')
   [ -n "$importer" ] ||
@@ -1215,7 +1224,7 @@ case27() {
   } >"$T/reach-27.ergo" || { report 27 fail 'writing the red checker'; return; }
   # The same failure in both arms: $a fails in the trial and at the base.
   h=$(mkhead_edit dry-27 "$before" "$a/main.ergo" "$p/main.ergo") || { report 27 fail 'mkhead'; return; }
-  out=$(LAND_TOOLS=run LAND_DERIVED_REGEN=true LAND_REACH='go run ./scripts/land/reach' LAND_ERGO= \
+  out=$(LAND_TOOLS=run LAND_DERIVED_REGEN=true LAND_REACH="$ROOT/bin/landreach" LAND_ERGO= \
     LAND_ERGO_BUILD='mkdir -p bin && cp "$LAND_DRY_ROOT/reach-27.ergo" bin/ergo && chmod +x bin/ergo' \
     sh "$LAND" precheck --head "dry-27=$h" 2>&1)
   [ $? = 0 ] || { report 27 fail "a red at the base held the landing: $out"; return; }
@@ -1231,7 +1240,7 @@ case27() {
     { report 27 fail "a red at the base is still refused: $out"; return; }
   # A new failure under the same exit status: $p fails in the trial alone.
   h=$(mkhead_edit dry-27-new "$before" "$a/main.ergo" "$p/main.ergo") || { report 27 fail 'mkhead new'; return; }
-  out=$(LAND_TOOLS=run LAND_DERIVED_REGEN=true LAND_REACH='go run ./scripts/land/reach' LAND_ERGO= \
+  out=$(LAND_TOOLS=run LAND_DERIVED_REGEN=true LAND_REACH="$ROOT/bin/landreach" LAND_ERGO= \
     LAND_ERGO_BUILD='mkdir -p bin && cp "$LAND_DRY_ROOT/reach-27.ergo" bin/ergo && chmod +x bin/ergo' \
     sh "$LAND" precheck --head "dry-27-new=$h" 2>&1)
   [ $? != 0 ] || { report 27 fail "a package failed in the trial alone passed as known: $out"; return; }
@@ -1684,7 +1693,7 @@ case40() {
   # The checker is killed in both arms, as the kernel's memory kill ends a
   # check: exit 137 there too proves nothing.
   printf '%s\n' '#!/bin/sh' 'exit 137' >"$T/reach-40.ergo" || { report 40 fail 'writing the killed checker'; return; }
-  out=$(LAND_TOOLS=run LAND_DERIVED_REGEN=true LAND_REACH='go run ./scripts/land/reach' LAND_ERGO= \
+  out=$(LAND_TOOLS=run LAND_DERIVED_REGEN=true LAND_REACH="$ROOT/bin/landreach" LAND_ERGO= \
     LAND_ERGO_BUILD='mkdir -p bin && cp "$LAND_DRY_ROOT/reach-40.ergo" bin/ergo && chmod +x bin/ergo' \
     sh "$LAND" precheck --head "dry-40=$h" 2>&1)
   [ $? != 0 ] || { report 40 fail "a killed reach line passed the pre-check: $out"; return; }
@@ -1750,7 +1759,7 @@ case42() {
     { report 42 fail "the pre-check did not run the std law ledger check once: $out"; return; }
 
   # The reach rows name the same command when reach runs.
-  out=$(LAND_REACH='go run ./scripts/land/reach' LAND_ERGO=/bin/true \
+  out=$(LAND_REACH="$ROOT/bin/landreach" LAND_ERGO=/bin/true \
     sh "$LAND" precheck --head "dry-42=$h" 2>&1)
   [ $? = 0 ] || { report 42 fail "the reach pre-check failed: $out"; return; }
   printf '%s
@@ -1807,9 +1816,99 @@ case42() {
   report 42 ok "std-law-ledger-gates-a-runners-only-merge: a head that edits only internal/lawledger/testdata/runners.txt runs the std law ledger check in the pre-check (also under LAND_REACH=true) and in the pre-flight (also under LAND_STD_CHECKS=after); a red one refuses the landing and moves nothing; a docs-only head skips it"
 }
 
+# c43_verdict LOG prints a landing log's verdict lines: VERIFY OK, or VERIFY
+# FAILED with each failed line, and DONE.
+c43_verdict() {
+  grep -a -E '^(VERIFY OK|VERIFY FAILED: |  exit [0-9]+: |DONE )' "$1"
+}
+
+# c43_seed S runs seed S of case 43; on a failure it prints the draw and both
+# outputs, sets c43_why and returns 1.
+c43_seed() {
+  s=$1
+  d=$T/c43.$s
+  fb=$d/boxes
+  mkdir -p "$fb" || { c43_why='mkdir'; return 1; }
+  awk -v s="$s" 'BEGIN {
+    srand(s); k = 1 + int(rand() * 5)
+    for (i = 1; i <= k; i++) {
+      e = 0; if (s == 1 || rand() < 0.4) e = 1 + int(rand() * 3)
+      fx = (i == 2 && s % 2 == 1) ? ": nb2fixpoint.sh; " : ""
+      printf "%secho s%d.L%d >>\"$LAND_DRY_ROOT/ran-43\"; exit %d\n", fx, s, i, e
+    } }' >"$d/lines"
+  sed -n 's/.*echo \(s[0-9]*\.L[0-9]*\) .*/\1/p' "$d/lines" | sort >"$d/want.ran"
+  [ $((s % 3)) != 0 ] || echo fail >"$fb/create.faults"
+  [ $((s % 2)) != 0 ] || echo fetchfail >"$fb/setup.faults"
+  case $((s % 4)) in
+    0) echo lose ;;
+    1) echo oom ;;
+    2) echo kill ;;
+    3) printf 'lose\noom\n' ;;
+  esac >"$fb/job.faults"
+  : >"$fb/calls"
+  : >"$fb/consumed"
+  set --
+  while IFS= read -r l; do set -- "$@" --verify "$l"; done <"$d/lines"
+  : >"$T/ran-43"
+  hs=$(mkhead "dry-43-$s-seq" "$(main_of)") || { c43_why='mkhead'; return 1; }
+  PATH="$T/fake43:$PATH" FAKE_BOXES=$fb FAKE_ORIGIN=$T/origin.git \
+    sh "$LAND" run --group "d43s$s" --mode ordinary --head "dry-43-$s-seq=$hs" "$@" >"$d/seq.out" 2>&1
+  rs=$?
+  sort "$T/ran-43" >"$d/seq.ran"
+  seqcalls=$(grep -c . "$fb/calls")
+  : >"$T/ran-43"
+  hb=$(mkhead "dry-43-$s-box" "$(main_of)") || { c43_why='mkhead'; return 1; }
+  LAND_VERIFY_BOXES=3 LAND_BOX_STAGGER=0 LAND_BOX_BUILD=true \
+    PATH="$T/fake43:$PATH" FAKE_BOXES=$fb FAKE_ORIGIN=$T/origin.git \
+    sh "$LAND" run --group "d43b$s" --mode ordinary --head "dry-43-$s-box=$hb" "$@" >"$d/box.out" 2>&1
+  rb=$?
+  sort "$T/ran-43" >"$d/box.ran"
+  c43_verdict "$T/logs/gd43s$s.log" >"$d/seq.verdict"
+  c43_verdict "$T/logs/gd43b$s.log" >"$d/box.verdict"
+  c43_why=
+  if [ "$seqcalls" != 0 ]; then
+    c43_why='the landing without LAND_VERIFY_BOXES called instabox'
+  elif [ ! -s "$d/seq.verdict" ] || ! cmp -s "$d/seq.verdict" "$d/box.verdict" || [ "$rs" != "$rb" ]; then
+    c43_why="the verdict differs (exit $rs without boxes, $rb with)"
+  elif ! cmp -s "$d/want.ran" "$d/seq.ran" || ! cmp -s "$d/want.ran" "$d/box.ran"; then
+    c43_why='a line did not run to an exit exactly once'
+  elif [ ! -s "$fb/consumed" ] || [ "$(grep -c '^BOX-RETRY ' "$T/logs/gd43b$s.log")" != "$(grep -c . "$fb/consumed")" ]; then
+    c43_why="$(grep -c . "$fb/consumed") box failure(s) drawn, $(grep -c '^BOX-RETRY ' "$T/logs/gd43b$s.log") BOX-RETRY line(s)"
+  elif ! grep -q '^create ' "$fb/calls"; then
+    c43_why='LAND_VERIFY_BOXES=3 made no box'
+  elif grep -q nb2fixpoint.sh "$d/lines" && ! grep -q -- '^create .*--vcpus 16' "$fb/calls"; then
+    c43_why="nb2fixpoint's box was not made large"
+  elif [ -n "$(ls "$fb/boxes")" ]; then
+    c43_why="boxes are left: $(ls "$fb/boxes" | tr '\n' ' ')"
+  elif [ -n "$(git -C "$T/origin.git" for-each-ref refs/heads/hel)" ]; then
+    c43_why="the scratch ref is left: $(git -C "$T/origin.git" for-each-ref --format='%(refname)' refs/heads/hel)"
+  fi
+  [ -n "$c43_why" ] || return 0
+  echo "case 43 seed $s: $c43_why"
+  echo "draw (one --verify a line; consumed faults: $(tr '\n' ' ' <"$fb/consumed")):"
+  sed 's/^/  /' "$d/lines"
+  echo "without LAND_VERIFY_BOXES (exit $rs; ran $(tr '\n' ' ' <"$d/seq.ran")):"
+  sed 's/^/  /' "$d/seq.verdict"
+  echo "with LAND_VERIFY_BOXES=3 (exit $rb; ran $(tr '\n' ' ' <"$d/box.ran")):"
+  sed 's/^/  /' "$d/box.verdict"
+  echo "the box landing's log, from its LIGHT VERIFY:"
+  sed -n '/^== LIGHT VERIFY/,$p' "$T/logs/gd43b$s.log" | tail -n 40 | sed 's/^/  /'
+  echo "replay: DRY_BOX_SEEDS=$s sh scripts/land/dry.sh 43"
+  return 1
+}
+
+case43() {
+  mkdir -p "$T/fake43" && cp "$ROOT/scripts/land/testdata/instabox.sh" "$T/fake43/instabox" &&
+    chmod +x "$T/fake43/instabox" || { report 43 fail 'the stand-in instabox'; return; }
+  for s in ${DRY_BOX_SEEDS:-1 2 3 4 5 6}; do
+    c43_seed "$s" || { report 43 fail "LAND_VERIFY_BOXES seed $s: $c43_why"; return; }
+  done
+  report 43 ok "light-verify-runs-in-boxes: with LAND_VERIFY_BOXES=3, seeds ${DRY_BOX_SEEDS:-1 2 3 4 5 6} of green and red caller lines against stand-in boxes that fail creates, fetches and jobs (lost, killed, killed by memory) print the verdict and DONE lines of the sequential landing, each line ran to an exit once, each box failure is one BOX-RETRY line, nb2fixpoint's box is large, and no box or scratch ref is left"
+}
+
 for c in $cases; do
   case $c in
-    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36 | 37 | 38 | 39 | 40 | 41 | 42) "case$c" ;;
+    1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36 | 37 | 38 | 39 | 40 | 41 | 42 | 43) "case$c" ;;
     *) echo "dry: no case $c" >&2; exit 2 ;;
   esac
 done

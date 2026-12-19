@@ -1,0 +1,58 @@
+import github.com/cevr/ergo/std/ui
+import actor
+import machines
+import option
+import pace
+import time
+
+func runNeedsView(f mut ui.Frame[int], s int) needs pace.Pacing {
+	pace.Pacing.Edge()
+	ui.Text(f, "at \(s)")
+}
+
+func runNeedsEntry[D, F](h ui.Host[int], a actor.Actor[int, int, D, F]) fails ui.Closed | actor.Stopped needs pace.Pacing {
+	try ui.Run(h, a, runNeedsView)
+}
+
+type runNeedsHost {} implements ui.Host[int]
+
+func Show(_ runNeedsHost, ops []ui.Op[int]) {}
+
+func Next(_ runNeedsHost) ui.Event[int] fails ui.Closed {
+	return ui.Closed
+}
+
+func Post(_ runNeedsHost, ev ui.Event[int]) {}
+
+func Frames(_ runNeedsHost, on bool) {}
+
+func runNeedsStep(s int, e int) machines.Decision[int, int] {
+	machines.Enter[int]{Next: e}
+}
+
+func runNeedsTimer(_ int) option.Option[machines.Timeout[int]] { option.None }
+
+func runNeedsWork(_ int) option.Option[func(send func(e int))] { option.None }
+
+func runNeedsExit(_ int) option.Option[func()] { option.None }
+
+func runNeedsMachine() machines.Machine[int, int, int] {
+	machines.Machine[int, int, int]{Initial: 0, Step: runNeedsStep, After: runNeedsTimer, Work: runNeedsWork, Exit: runNeedsExit}
+}
+
+// RunTakesANeedingView: Run propagates its view's capability row R, so a
+// host entry outside std/ui may pass a view that needs a capability the
+// session holds.
+test RunTakesANeedingView {
+	let c = pace.NewCounting()
+	let h = runNeedsHost
+	with context { time.Scheduler: time.NewManual(0), pace.Pacing: c } {
+		let a = actor.StartMachine(runNeedsMachine(), 1, func(o int) {})
+		runNeedsEntry(h, a) catch {
+		case ui.Closed:
+		case actor.Stopped:
+			assert false
+		}
+	}
+	assert true
+}

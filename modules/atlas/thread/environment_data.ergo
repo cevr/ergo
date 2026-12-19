@@ -1,0 +1,113 @@
+import github.com/cevr/ergo/modules/atlas/adapter
+import github.com/cevr/ergo/modules/atlas/handle
+import json
+import option
+
+// Environment is the provided capability layer of a session actor: the kind,
+// its parameters and Secret names only, never a live handle or a secret value.
+type Environment =
+	| Local{Root string}
+	| Workspace{Origin string, Unit string}
+	| Box{Snapshot string, Name string, Root string, Secrets []string}
+	| MacBox{Host string, Root string, Secrets []string}
+	| Memory{Seed string}
+
+// EnvironmentKind returns the canonical kind name of e for a named refusal.
+func EnvironmentKind(e Environment) string {
+	match e {
+	case Local:
+		"Local"
+	case Workspace:
+		"Workspace"
+	case Box:
+		"Box"
+	case MacBox:
+		"MacBox"
+	case Memory:
+		"Memory"
+	}
+}
+
+// EnvironmentName returns the kind-specific name of e (root, unit, box name,
+// host or memory seed) that a refusal names.
+func EnvironmentName(e Environment) string {
+	match e {
+	case Local as l:
+		l.Root
+	case Workspace as w:
+		w.Unit
+	case Box as b:
+		b.Name
+	case MacBox as m:
+		m.Host
+	case Memory as m:
+		m.Seed
+	}
+}
+
+// WithEnvironment returns t with env as its stored environment data.
+func WithEnvironment(t Thread, env Environment) Thread {
+	Thread{..t, Environment: json.Present[Environment]{Value: env}}
+}
+
+func environmentDataWorkingDirectory(t Thread) string {
+	match t.WorkingDirectory {
+	case json.Present[string] as w:
+		w.Value
+	case json.Absent:
+		""
+	}
+}
+
+// EnvironmentOf returns t's stored environment; a record written before
+// environments became a field reads as Local at its recorded working directory
+// (the only place Local is a default).
+func EnvironmentOf(t Thread) Environment {
+	match t.Environment {
+	case json.Present[Environment] as e:
+		e.Value
+	case json.Absent:
+		Local{Root: environmentDataWorkingDirectory(t)}
+	}
+}
+
+// OldThreadReadsAsLocal: a thread record with no environment field reads as
+// Local at its recorded working directory, and one with none recorded reads as
+// Local at the empty root.
+law OldThreadReadsAsLocal() {
+	let spec = ThreadSpec{
+		ID:                 handle.ThreadID("th-old-env"),
+		ParentThreadID:     option.None,
+		Driver:             adapter.ClaudeMeta,
+		AgyDirectSupported: false,
+		RequestedMode:      adapter.ModeAsk,
+		Instance:           adapter.InstanceID("inst-old"),
+		ConfigDir:          "/work/legacy",
+		SharedHome:         option.None,
+		Model:              adapter.ModelID("claude-sonnet"),
+		LinkOrigin:         OriginLocal,
+	}
+	let t = NewThread(spec) catch {
+	case ThreadArchivedRefusal | TurnAlreadyActiveOnThread | ThreadNoActiveTurn | ThreadAccessDenied | ThreadAdapterRefusal | ThreadTurnRefusal | ThreadSessionRefusal:
+		return false
+	}
+	let codec = json.Codec[Thread]{MaxBytes: 0, MaxDepth: 0}
+	let oldRecord = Thread{..t, Environment: json.Absent}
+	let oldText = json.Encode(codec, oldRecord)
+	let oldBack = json.Decode(codec, oldText) catch {
+	case json.Malformed | WireMissingField | WireUnknownTag | WireWrongKind:
+		return false
+	}
+	let bareRecord = Thread{..t, Environment: json.Absent, WorkingDirectory: json.Absent}
+	let bareText = json.Encode(codec, bareRecord)
+	let bareBack = json.Decode(codec, bareText) catch {
+	case json.Malformed | WireMissingField | WireUnknownTag | WireWrongKind:
+		return false
+	}
+	let stored = WithEnvironment(t, Memory{Seed: "remembered"})
+	let storedBack = json.Decode(codec, json.Encode(codec, stored)) catch {
+	case json.Malformed | WireMissingField | WireUnknownTag | WireWrongKind:
+		return false
+	}
+	EnvironmentOf(oldBack) == Local{Root: "/work/legacy"} && EnvironmentOf(bareBack) == Local{Root: ""} && EnvironmentOf(storedBack) == Memory{Seed: "remembered"} && oldRecord.Environment == json.Absent && stored.Environment == json.Present[Environment]{Value: Memory{Seed: "remembered"}}
+}

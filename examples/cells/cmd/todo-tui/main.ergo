@@ -1,0 +1,113 @@
+// todo-tui is examples/todo-gui in a terminal: the example's model,
+// view and scene script on the terminal cell host (modules/cells/host). It
+// is the only place that chooses: the terminal and its size, the live
+// clock, or, with -headless, a script from standard input.
+//
+//	todo-tui                 run in the terminal (Ctrl+C quits)
+//	todo-tui -headless < s   play the script s on the cell host
+
+import actor
+import github.com/cevr/ergo/modules/cells/host
+import github.com/cevr/ergo/examples/todogui/script
+import github.com/cevr/ergo/examples/todogui/todo
+import github.com/cevr/ergo/examples/todogui/view
+import io
+import os
+import term
+import time
+import ui
+
+// Cols and Rows are the default headless window: todo-gui's 8 by 16 DIPs
+// cells in 424 by 528 DIPs.
+let Cols = 53
+
+let Rows = 33
+
+// live runs h on the terminal in raw mode until Ctrl+C or the end of the
+// input. The owned Guard restores the mode on every exit.
+func live[E comparable, S, D, F](h mut host.Host[S, E, D, F]) fails os.Exit needs io.Stdout | term.Terminal {
+	let guard = term.Enter(term.RawMode) catch {
+	case term.NotTerminal:
+		return os.Exit{Code: 1, Message: "todo-tui: standard input is not a terminal (try -headless)"}
+	}
+	io.Stdout.Print(term.AltScreen)
+	io.Stdout.Print(term.HideCursor)
+	io.Stdout.Print("\x1b[?2004h\x1b[?1000h\x1b[?1002h\x1b[?1006h\x1b[>1u")
+	let mut failed = false
+	let mut why = ""
+	host.Run(h) catch {
+	case actor.Stopped:
+	case ui.BadPatch as b:
+		failed = true
+		why = b.Why
+	}
+	io.Stdout.Print("\x1b[<u\x1b[?1006l\x1b[?1002l\x1b[?1000l\x1b[?2004l")
+	io.Stdout.Print(term.ShowCursor)
+	io.Stdout.Print(term.MainScreen)
+	guard.Close()
+	if failed {
+		return os.Exit{Code: 1, Message: "todo-tui: " + why}
+	}
+}
+
+// headless plays the script on standard input on the cell host and
+// prints the list after each step.
+func headless() fails os.Exit needs os.Ambient {
+	let text = io.NewStdin().ReadAll() catch {
+	case io.ReadFailed:
+		return os.Exit{Code: 1, Message: "todo-tui: cannot read the script"}
+	}
+	let steps = script.Parse(text) catch {
+	case script.BadLine as b:
+		return os.Exit{Code: 2, Message: "todo-tui: line \(b.Line) is no step: \(b.Text)"}
+	}
+	let out = io.NewHost()
+	with context { time.Scheduler: time.NewManual(0) } {
+		let a = actor.StartMachine(todo.Todo, 8, func(l todo.List) {})
+		let mut h = host.New(a, Cols, Rows, 64, view.View) catch {
+		case ui.BadPatch as b:
+			return os.Exit{Code: 1, Message: "todo-tui: \(b.Why)"}
+		}
+		for i, act in steps {
+			host.Play(&h, []ui.Act{act}) catch {
+			case ui.NoNode as n:
+				out.Println("\(i + 1): no node \(n.Label)")
+				continue
+			case ui.Ambiguous as amb:
+				out.Println("\(i + 1): \(amb.Count) nodes at \(amb.At)")
+				continue
+			case ui.Mismatch as m:
+				out.Println("\(i + 1): want \(m.Want), got \(m.Got)")
+				continue
+			case ui.Closed, actor.Stopped:
+				return os.Exit{Code: 1, Message: "todo-tui: the screen closed"}
+			case ui.BadPatch as b:
+				return os.Exit{Code: 1, Message: "todo-tui: \(b.Why)"}
+			}
+			out.Println("\(i + 1): \(todo.Summary(host.StateOf(&h)))")
+		}
+	}
+}
+
+func main() fails os.Exit needs os.Ambient {
+	let args = with context { os.Process: os.NewHost() } { os.Process.Args() }
+	if args.Len() > 0 && args[0] == "-headless" {
+		try headless()
+		return
+	}
+	if args.Len() > 0 {
+		return os.Exit{Code: 2, Message: "todo-tui: usage: todo-tui [-headless]"}
+	}
+	with context { os.Process: os.NewHost(), io.Stdout: io.NewHost(), term.Terminal: term.NewHost(), time.Scheduler: time.NewLiveScheduler() } {
+		let size = term.Terminal.Size() catch {
+		case term.NotTerminal:
+			return os.Exit{Code: 1, Message: "todo-tui: standard input is not a terminal (try -headless)"}
+		}
+		let a = actor.StartMachine(todo.Todo, 8, func(l todo.List) {})
+		let mut h = host.New(a, size.Cols, size.Rows, 64, view.View) catch {
+		case ui.BadPatch as b:
+			return os.Exit{Code: 1, Message: "todo-tui: \(b.Why)"}
+		}
+		try live(&h)
+	}
+}

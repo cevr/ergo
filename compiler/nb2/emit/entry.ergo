@@ -336,6 +336,7 @@ func initEmitCtx(p mir.Program, withRt bool, rcMode bool) (Ctx, []int) fails Not
 // object, the registers and the helpers are those of their architecture.
 func initEmitCtxWith[E objfmt.Emitter](t Target, p mir.Program, fresh func() E, withRt bool, rcMode bool) (Ctx, []int) fails NotEmitted {
 	let mut c = newCtx(p)
+	c.target = t
 	c.arch = archOf(fresh())
 	c.regs = regsOf(fresh())
 	c.Obj.Arch = c.arch
@@ -382,10 +383,18 @@ func objectWithUnique[E objfmt.Emitter](t Target, p mir.Program, fresh func() E,
 	let (c0, caps) = try initEmitCtxWith(t, p, fresh, withRt, rcMode)
 	let mut c = c0
 	c.checkUnique = checkUnique
+	let mut uwFuncs = []unwindFuncRec{}
 	for fi in 0..p.Funcs.Len() {
 		let mut a = fresh()
 		try emitFunc(&c, &a, fi)
 		try place(&c, &a, c.fnSyms[fi])
+		if c.rcMode && !c.probing && p.Funcs[fi].UnwindSlots.Len() > 0 && p.Funcs[fi].UnwindSites.Len() > 0 {
+			match try unwindFinishFunc(&c, fi, c.fnSyms[fi]) {
+			case option.Some as rec:
+				uwFuncs = uwFuncs.Append(rec.Value)
+			case option.None:
+			}
+		}
 	}
 	for fi, n in caps {
 		if n >= 0 {
@@ -407,6 +416,10 @@ func objectWithUnique[E objfmt.Emitter](t Target, p mir.Program, fresh func() E,
 		let mut a = fresh()
 		hostConsolePrintln(&c, &a)
 		try place(&c, &a, th)
+	}
+	if withRt {
+		let tableSym = try unwindEmitTable(&c, if rcMode { uwFuncs } else { []unwindFuncRec{} })
+		tdRemember(&c, ".uw.table", tableSym)
 	}
 	let mut a = fresh()
 	try entryMainWith(&c, &a, withRt, checkLeak)
@@ -698,6 +711,7 @@ func entryMainWith[E objfmt.Emitter](c mut Ctx, e mut E, flush bool, checkLeak b
 	linePos(e, f.Pos)
 	stackGuard(c, e, 16+int(frame)+bufBytes(s)+helperArea)
 	e.Enter(frame)
+	try unwindEmitRegister(c, e, flush)
 	try callInits(c, e)
 	if bufBytes(s) > 0 {
 		e.ArithImm(objfmt.ArithSub, stackOf(*e), bufBytes(s))

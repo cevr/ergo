@@ -79,9 +79,9 @@ func dsLines(text string) []string {
 
 // BuildLegs are the commands that check the tree at dir: check, test,
 // then the build of each binary (into bin) and its cases test where
-// cmd/NAME/cases is a directory (main.go's legs). The error text is ""
-// when the legs stand.
-func BuildLegs(dir string, bin string) ([]Leg, string) needs fs.Files {
+// cmd/NAME/cases is a directory (main.go's legs). It fails with the
+// path and reason when cmd cannot be read.
+func BuildLegs(dir string, bin string) []Leg fails PinError needs fs.Files {
 	let mut out = []Leg{
 		Leg{Name: "check", Argv: []string{"check", "./..."}, Skips: false},
 		Leg{Name: "test", Argv: []string{"test", "./..."}, Skips: true},
@@ -90,9 +90,9 @@ func BuildLegs(dir string, bin string) ([]Leg, string) needs fs.Files {
 	case fs.NotFound:
 		[]string{}
 	case fs.Denied as e:
-		return (out, e.Path + ": permission denied")
+		return PinError{Message: e.Path + ": permission denied"}
 	case fs.Failed as e:
-		return (out, e.Path + ": " + e.Reason)
+		return PinError{Message: e.Path + ": " + e.Reason}
 	}
 	for name in names {
 		if !dsIsDir(filepath.Join([]string{dir, "cmd", name})) {
@@ -104,7 +104,7 @@ func BuildLegs(dir string, bin string) ([]Leg, string) needs fs.Files {
 			out = out.Append(Leg{Name: "cases " + pkg, Argv: []string{"test", pkg, "--cases", "cmd/" + name + "/cases"}, Skips: false})
 		}
 	}
-	(out, "")
+	out
 }
 
 // SkipProblems compares the `skip ` lines of a test run's stdout with
@@ -357,9 +357,9 @@ func dsCheckPin(ergoBin string, cache string, tempDir string, p Pin) bool needs 
 		dsClean(scratch)
 		return false
 	}
-	let (legs, legsErr) = BuildLegs(dir, filepath.Join([]string{scratch, "bin"}))
-	if legsErr != "" {
-		io.Stdout.Println("FAIL " + p.Name + " " + short + ": " + legsErr)
+	let legs = BuildLegs(dir, filepath.Join([]string{scratch, "bin"})) catch {
+	case PinError as e:
+		io.Stdout.Println("FAIL " + p.Name + " " + short + ": " + e.Message)
 		dsClean(scratch)
 		return false
 	}

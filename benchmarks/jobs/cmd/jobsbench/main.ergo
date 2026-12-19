@@ -1,7 +1,7 @@
 // jobsbench is ST2's receipt program: N jobs through a std jobs/memory
 // queue, each enqueued, reserved and acked, with up to 64 waiting at a
 // time. Its hand Go twin and the Go floor are in ../../testdata; the
-// workload is ../../memory (go run ./scripts/opcount -control -rounds 5
+// workload is ../../memory (ergo record of the native-route binary on
 // benchmarks/jobs/memory).
 //
 //	jobsbench bench memory N

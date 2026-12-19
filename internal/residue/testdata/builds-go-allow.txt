@@ -88,7 +88,6 @@ lint/run_test.go	fixturePack	found when the rule read the whole repository (V-RE
 runtime/embed_test.go	TestEmittedTreeBuildsAlone	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
 scripts/bootstrap/main_test.go	baseEnviron	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
 scripts/bootstrap/main_test.go	localGoVersion	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
-scripts/downstream/main_test.go	buildErgo	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
 scripts/gate/budget_scope_linux_test.go	TestBudgetRecordDurationsScope	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
 scripts/gate/examples_inputs_test.go	TestExamplesStepKeysTheRunnersClosure	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
 scripts/gate/sandbox_test.go	sandboxHome	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line

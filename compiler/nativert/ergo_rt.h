@@ -93,6 +93,10 @@ int64_t ergo_sys_close(int32_t fd);
 /* Maps len bytes of anonymous, private, read-write memory; NULL on failure. */
 void *ergo_sys_mmap(size_t len);
 int64_t ergo_sys_munmap(void *p, size_t len);
+/* Gives the pages of [p, p+len) back to the system and keeps the mapping
+   (madvise: MADV_DONTNEED on Linux, MADV_FREE on macOS); p and len are
+   page-aligned. 0 or a negated errno. */
+int64_t ergo_sys_give_pages(void *p, size_t len);
 /* Reserves len bytes as ergo_sys_mmap does, with no commit charge
    (MAP_NORESERVE): pages commit as they are touched; NULL on failure. */
 void *ergo_sys_mmap_reserve(size_t len);
@@ -140,6 +144,17 @@ void ergo_free(void *p);
 /* The bytes the block at p can hold: its size class, or its mapping. */
 size_t ergo_alloc_usable(const void *p);
 ErgoAllocStats ergo_alloc_stats(void);
+/* Std pace's reading (runtime/v1 PaceReading): the free bytes the calling
+   thread's heap holds, its spare chunks whose pages it has not given back
+   and the blocks other threads freed into its chunks and it has not yet
+   taken back (docs/spec/stdlib.md, Pacing on the native runtime 3). */
+int64_t ergo_alloc_reading(void);
+/* Std pace's give-back (runtime/v1 PaceGiveBack): the calling thread takes
+   back what other threads freed into its chunks, then gives the pages of
+   every spare chunk back to the system; the chunks stay on its spare list,
+   so a later allocation reuses them with no new mapping. The reading is 0
+   after it while no other thread frees into this one's chunks. */
+void ergo_alloc_give_back(void);
 
 /* Perceus reference-counting header and unique-reuse */
 
@@ -304,6 +319,7 @@ extern const ErgoTypeDesc ergo_desc_int64;
 extern const ErgoTypeDesc ergo_desc_uint8;
 extern const ErgoTypeDesc ergo_desc_bool;
 extern const ErgoTypeDesc ergo_desc_float64;
+extern const ErgoTypeDesc ergo_desc_float32;
 extern const ErgoTypeDesc ergo_desc_string;
 
 /* Drops, dups and shares the counted words of the value at v of type d
@@ -314,6 +330,29 @@ void ergo_desc_dup(const ErgoTypeDesc *d, void *v);
 uint32_t ergo_desc_share(const ErgoTypeDesc *d, void *v);
 uint64_t ergo_desc_hash(const ErgoTypeDesc *d, const void *v, uint64_t seed);
 bool ergo_desc_equal(const ErgoTypeDesc *d, const void *a, const void *b);
+
+/* ui.GroupArgs (ergo_slots.c): the columnar typed-slot handle. Slots
+   are sequential 0-based ids with LIFO reuse; Put borrows its value (the
+   handle dups what it keeps) and returns the slot id, Same compares in
+   place, Set overwrites in place or across types, Has tests the slot's
+   type, At gives a dup'd copy or zeroes out on mismatch, Free releases
+   a slot, Held counts the live slots and DropPayload is the handle
+   cell's drop. A handle is single-task. */
+void *ergo_slots_new(void);
+int64_t ergo_slots_put(void *h, const ErgoTypeDesc *desc, const void *v);
+bool ergo_slots_same(void *h, const ErgoTypeDesc *desc, int64_t slot, const void *v);
+void ergo_slots_set(void *h, const ErgoTypeDesc *desc, int64_t slot, const void *v);
+bool ergo_slots_has(void *h, const ErgoTypeDesc *desc, int64_t slot);
+void ergo_slots_at(void *out, void *h, const ErgoTypeDesc *desc, int64_t slot);
+void ergo_slots_free(void *h, int64_t slot);
+int64_t ergo_slots_held(void *h);
+void ergo_slots_drop_payload(void *h);
+
+/* ui's step trace (ergo_slots.c): ergo_ui_traced reports whether
+   ERGO_TRACE is set (read once); ergo_ui_trace_step writes one JSONL
+   step line to it when traced. */
+bool ergo_ui_traced(void);
+void ergo_ui_trace_step(ErgoStr line);
 
 /* sync.Ref[T] (ergo_ref.c): a shared cell of one T, known by its
    descriptor. T crosses by address: init and v are borrowed (the cell
@@ -384,6 +423,23 @@ ErgoStr ergo_mapped_clone(const uint8_t *p, int64_t n);
 void ergo_mapped_drop_payload(void *h);
 void *ergo_mapped_of(const uint8_t *p, int64_t n, int64_t dev, int64_t ino, const uint8_t *pp, int64_t pn);
 
+/* ergo_mapped.c: anonymous shared memory (memfd_create, ftruncate,
+   MAP_SHARED, read-write). The handle owns the descriptor and mapping;
+   Close unmaps and closes it once, and the cell's drop closes one Close
+   did not. Resize, Write and Read give 0 on success and a negated errno on
+   failure; Fd a close-on-exec descriptor; Create the handle or NULL.
+   WriteBGRA copies a cols x rows RGBA rectangle from src (rows src_stride
+   bytes apart) into the shared mapping at pixel (x, y) with rows
+   dst_stride bytes apart, swapping each pixel [R,G,B,A] to [B,G,R,A] in
+   place. */
+void *ergo_shm_create(int64_t size);
+int64_t ergo_shm_resize(void *h, int64_t size);
+int64_t ergo_shm_fd(void *h);
+int64_t ergo_shm_write(void *h, int64_t off, const uint8_t *p, int64_t n);
+int64_t ergo_shm_write_bgra(void *h, int64_t x, int64_t y, int64_t cols, int64_t rows, const uint8_t *src, int64_t src_stride, int64_t dst_stride);
+int64_t ergo_shm_read(void *h, int64_t off, uint8_t *p, int64_t n);
+void ergo_shm_close(void *h);
+
 /* ergo_tokens.c: the prelude's AlarmClock and TestDirectory (touched for
    CORE: handles from rows). */
 void ergo_alarms_drop_payload(void *h);
@@ -404,10 +460,15 @@ int64_t ergo_qended(void *h);
 void ergo_testdir_drop_payload(void *h);
 ErgoStr ergo_testdir_name(void *h);
 /* std/task's Alarm (ergo_tokens.c): StopAfter's cell on a token; cancel
-   is 1 iff it was still armed. */
+   is 1 iff it was still armed. settle fires the armed alarms on timeline
+   tl (NULL: the host's timers) due by now, in arming order (how many);
+   next is the earliest fire of those still armed (0: none). */
 void ergo_task_alarm_drop_payload(void *h);
 void *ergo_task_alarm_arm(void *alarms, void *task, int64_t d);
 int64_t ergo_task_alarm_cancel(void *h);
+int64_t ergo_task_alarm_settle(void *tl, int64_t now);
+int ergo_task_alarm_next(void *tl, int64_t *at);
+void ergo_task_alarm_settle_ended(void);
 int64_t ergo_queue_len(void *h);
 void ergo_queue_drain(ErgoSlice *out, void *h);
 void ergo_queue_drop_payload(void *h);
@@ -442,10 +503,12 @@ int64_t ergo_call_closure(void *clo, const void *arg, void *out);
 void ergo_call_closure1(void *clo, const void *arg, void *out);
 
 /* std/tasks on the single-task runtime (ergo_task.c): a member runs
-   inline where Go starts it. A Set (FailFast; kind 0) keeps its first
-   member failure (of descriptor fail): go is 0 run, 1 Closed; wait writes
-   the pair (int, E) at out: 0 and E's words zero, or 1 and the failure
-   at e_off. transform
+   inline where Go starts it. A Set's policy is kind: FailFast 0,
+   LogFailures 1, Restart 2 (no decide here: a defect ends it as
+   FailFast's). It keeps its first member failure (of descriptor fail): go
+   is 0 run, 1 Closed; wait writes the pair (int, E) at out: 0 and E's
+   words zero, or 1 and the failure at e_off, and raises a member's
+   defect the Set kept. transform
    writes (int, []B, E) at out: 0 and the slice at s_off, or f's failure
    tag and the failure (fail_size bytes) at e_off. A failure is kept as
    E: when E is a union (poff, its payload offset, >= 0) its tag is byte
@@ -464,6 +527,9 @@ void ergo_set_member_end(void *h, uint8_t *buf, int64_t tag, uint64_t tags);
 int32_t ergo_set_closed(void *h);
 int64_t *ergo_set_running_word(void *h);
 void **ergo_set_waiters_word(void *h);
+/* The head word of the Set's member fibers still running (ergo_task_fiber.c's
+   SetRun list), which a member whose end closed the Set stops. */
+void **ergo_set_members_word(void *h);
 /* A Set's member on its own fiber (ergo_task_fiber.c): spawn is Go's twin
    (1 Closed, 0 started), inline when no scheduler runs; join parks until
    no member runs, after which ergo_set_wait reads the Set as Go's. */
@@ -483,13 +549,25 @@ void ergo_set_stop(void *h);
 int64_t ergo_set_len(void *h);
 void ergo_set_drop_payload(void *h);
 /* std/task's Task (ergo_task.c): Go runs body inline and keeps its end;
-   exit writes (int, E) at out: 0 done (E's words zero), or 1 and the
-   failure at e_off;
+   exit writes (int, E) at out: 0 done (E's words zero), 1 and the
+   failure at e_off, or a status a fiber ended with (3 Stopped, 4
+   OverSteps, set by ergo_task_set_status) with E's words zero; a task
+   that defected raises its defect in the caller (Wait's re-raise);
    value moves the value (of descriptor t) out. */
 void *ergo_task_go(void *body, const ErgoTypeDesc *t, const ErgoTypeDesc *e, uint64_t tags, int64_t poff);
 void ergo_task_exit(void *out, void *h, uint64_t e_off);
 void ergo_task_value(void *out, void *h);
 void ergo_task_drop_payload(void *h);
+/* std/task's LimitSteps on the running task: a step budget of n more
+   unmasked reductions from this call (a nonpositive n, or one outside a
+   fiber and an active actor context, does nothing). */
+void ergo_task_limit_steps(int64_t n);
+/* Marks a task whose fiber ended with that status instead of its body's
+   tag: exitOf reports status and drops nothing uninitialized. */
+void ergo_task_set_status(void *h, int64_t status);
+/* Ends the task Defected with cell (owned; an exit action's defect while
+   a joiner unwound the task's fiber), over any status it had. */
+void ergo_task_set_defect(void *h, void *cell);
 /* The parts of Go (ergo_task.c): the cell of a task of value t and
    failure e, the body run into it (its tag and value or failure), and the
    cell's fiber word, which a task on a fiber holds until it is joined. */
@@ -509,12 +587,19 @@ void ergo_task_fiber_main(void *arg);
 /* A frame-exit stack (ergo_task.c): Main's, or a task fiber's own. It
    is the running task's record, so it also holds the task's context
    chain head (ergo_task_ctx_get). */
+struct ErgoExitBoundary;
 typedef struct ErgoExits {
     void **stack;
     uint64_t len;
     uint64_t cap;
     int64_t in_action;
     void *ctx_head;
+    /* The innermost open defect boundary of this fiber (ergo_task.c's
+       ErgoExitBoundary: a task's run, a Set member's run, or one exit
+       action), NULL outside every one (Main's top). */
+    struct ErgoExitBoundary *boundary;
+    /* Why this fiber unwinds: 0 it does not, 1 a defect, 2 a stop. */
+    int64_t unwinding;
 } ErgoExits;
 /* The context-value chain's head of the running task (ergo_task.c): a
    word per task, never one per process, so tasks running at once each
@@ -534,20 +619,72 @@ void ergo_task_ctx_set(void *head);
    action on the innermost segment (holding a reference of its own), and
    leave runs the segment's actions, last registered first, and closes it.
    unwind runs every open segment's actions, innermost first.
-   ergo_exit_defect is every panic's end: the pending actions run, held
-   standard output is written, then the report of the FIRST defect (a
-   defect inside an action while they run is not reported, as Go reports
-   the panic that began the unwinding first; one an exit action raised
-   ends " (in an exit action)", as the Go route's), and exit status 2.
-   ergo_exit_unwinding is whether a defect is unwinding.
-   The message outlives the dying frame: text is static or task-owned,
-   never a buffer an exit action can free (it is read after they run). */
+   Each action runs masked (I2) under a defect boundary of its own, so a
+   defect inside one ends only that action: it joins the fiber's first
+   defect (DefectCount and CauseCount grow) and the remaining actions run.
+   ergo_exit_defect is every panic's end: the text (n bytes, copied at
+   once into a heap ErgoDefectCell, so a stack buffer serves) is raised
+   on the running fiber: the actions pending inside its innermost
+   boundary run, innermost first, and the fiber resumes at that boundary
+   (a task's or Set member's run, which then ends Defected). Outside every
+   boundary (Main's top), held standard output is written, then the
+   report of the FIRST defect (one an exit action raised ends
+   " (in an exit action)", as the Go route's), and exit status 2.
+   ergo_exit_unwinding is whether the running fiber unwinds. */
 void ergo_exit_enter(void);
 void ergo_on_exit(void *body);
 void ergo_exit_leave(void);
 void ergo_exit_unwind(void);
+/* Unwinds x's actions, innermost first, on the running fiber: a task
+   fiber's stack whose fiber ended without running its own unwind
+   (ergo_task_join on OverSteps). It answers the first defect an action
+   raised (an owned ErgoDefectCell), or NULL. */
+void *ergo_exit_unwind_of(ErgoExits *x);
 _Noreturn void ergo_exit_defect(const uint8_t *text, int64_t n);
 int ergo_exit_unwinding(void);
+/* ergo_raise_recorded_defect raises an owned ErgoDefectCell as
+   ergo_exit_defect raises its text (a joined task's or Set's defect
+   raised again in its joiner). ergo_die_raise is `die payload`: the text,
+   and a deep-shared copy of payload (of descriptor desc, nominal type
+   key type_key: "pkg.Name") the cell keeps for DefectHas and DefectAs,
+   and the die site at ("file:line:col", at_len bytes) its Position reads.
+   ergo_unwind_stop unwinds the running fiber for its unmasked stop (I1)
+   to its innermost boundary, which ends Stopped; it returns when no stop
+   is pending or no boundary is open. */
+_Noreturn void ergo_raise_recorded_defect(void *cell);
+_Noreturn void ergo_die_raise(const uint8_t *text, int64_t n, const ErgoTypeDesc *desc, const void *payload, const uint8_t *type_key, int64_t type_key_len, const uint8_t *at, int64_t at_len);
+void ergo_unwind_stop(void);
+/* std/task's contained defect (ergo_task.c). exit_contained is ExitOf's
+   and OutcomeOf's read of a joined task: ergo_task_exit's pair, with a
+   defect given as status 2 (Defected) and not raised; ergo_task_exit
+   (Wait) raises it in the joiner. A defect no join observed is raised
+   when the task's last reference drops (an unconsumed task's release).
+   ergo_task_defect answers the Defect handle of OutcomeOf's Crashed and
+   TaskDefect (a shared handle cell under ergo_handle_drop holding a
+   reference to the task's defect cell, the caller's) or NULL;
+   ergo_defect_drop drops one. ergo_defect_has is DefectHas[P]: 1
+   when the cell's die payload is of nominal type key (or, with no key,
+   of descriptor desc); ergo_defect_as is DefectAs[P]: that payload
+   copied at out (its counted words dup'd, the caller's) and 1, else out
+   zeroed and 0. ergo_defect_count is the cell's DefectCount (the first
+   defect and every one joined to it). Defect's other reads, as
+   runtime/v1's Defect gives them: ergo_defect_text is Text, the first
+   defect's report without "panic: " and its last newline (a fresh string,
+   the caller's, made as ergo_testdir_name makes one); ergo_defect_position
+   is Position, the die site ergo_die_raise recorded, "" for a foreign
+   defect; ergo_defect_occurrence is Occurrence, the first defect's id from
+   the runtime's one monotonic counter; ergo_defect_cause_count is
+   CauseCount, every reason joined into the first. */
+void ergo_task_exit_contained(void *out, void *h, uint64_t e_off);
+void *ergo_task_defect(void *h);
+void ergo_defect_drop(void *cell);
+int64_t ergo_defect_has(void *cell, const ErgoTypeDesc *desc, const uint8_t *key, int64_t key_len);
+int64_t ergo_defect_as(void *out, void *cell, const ErgoTypeDesc *desc, const uint8_t *key, int64_t key_len);
+int64_t ergo_defect_count(void *cell);
+ErgoStr ergo_defect_text(void *d);
+ErgoStr ergo_defect_position(void *d);
+int64_t ergo_defect_occurrence(void *d);
+int64_t ergo_defect_cause_count(void *d);
 /* A failed assert (compiler/nb2/fromcheck assertStmt): the run ends as the
    Go route's panic of its assertion does, "panic: " and the report text
    (msg, n bytes: "assert failed at FILE:LINE:COL: SOURCE", with
@@ -572,6 +709,14 @@ void *ergo_stack_start(void);
 int64_t ergo_main_on_fiber(int64_t (*body)(int64_t), int64_t argc);
 _Noreturn void ergo_stack_overflow(void);
 void ergo_tasks_transform(void *out, const ErgoTypeDesc *a, const ErgoTypeDesc *b, const ErgoSlice *xs, int64_t limit, void *f, uint64_t s_off, uint64_t e_off, uint64_t fail_size, uint64_t tags, int64_t poff);
+/* tasks.Transform as nb2 emits it (ergo_task_fiber.c): its calls on
+   fibers, at most limit at once, on a scheduler started for it outside
+   one; e is E's descriptor, which drops a failure after the first. A
+   limit of 1 or one element is ergo_tasks_transform's inline loop. */
+void ergo_tasks_transform_spawn(void *out, const ErgoTypeDesc *a, const ErgoTypeDesc *b, const ErgoSlice *xs, int64_t limit, void *f, uint64_t s_off, uint64_t e_off, uint64_t fail_size, uint64_t tags, int64_t poff, const ErgoTypeDesc *e);
+/* A Transform call's fiber entry; its argument's first word is its exit
+   stack. */
+void ergo_transform_fiber_main(void *arg);
 
 /* Descriptor-driven formatting into buf (cap bytes), returning the full
    byte length (without NUL). When d->flags carries ERGO_DESC_FLAG_REDACTED,
@@ -790,6 +935,13 @@ void ergo_profile_end(int32_t span);
 size_t ergo_profile_text(uint8_t *buf, size_t cap);
 /* Forgets every span and the tree (a test's reset). */
 void ergo_profile_reset(void);
+/* std profile's host counter read and child sample (ergo_profile.c); both
+   return tagged structs whose full definitions sit in ergo_profile.c and
+   ergo_profile_test.c. */
+struct ErgoProfileHostRead;
+struct ErgoProfileSample;
+struct ErgoProfileHostRead ergo_profile_host_read(void);
+struct ErgoProfileSample ergo_profile_sample(const uint8_t *req, int64_t req_len);
 
 /* std io's Print (runtime/v1 IOPrint): text p of n bytes on standard output, errors ignored as Go's writeStdout ignores them; held in a buffer unless standard output is a terminal (ergo_io.c). An extern of compiler/nativert's table (Externs). */
 void ergo_io_print(const uint8_t *p, int64_t n);
@@ -899,6 +1051,59 @@ ErgoExecStdin ergo_exec_running_write_stdin(void *h, const uint8_t *p, int64_t n
 ErgoExecStdin ergo_exec_running_close_stdin(void *h);
 void ergo_exec_running_drop_payload(void *h);
 
+/* std exec's Pipe primitives (ergo_exec_pipe.c, direct Linux system calls;
+   runtime/v1/exec's ExecOpenPipe, ExecReattachPipe and Pipe). Each returns
+   0 and sets its out parameters on success, or the errno; read and write
+   return the bytes moved or -errno. */
+int64_t ergo_exec_pipe_open(int64_t *out_r, int64_t *out_w);
+int64_t ergo_exec_pipe_reattach(int64_t fd);
+int64_t ergo_exec_pipe_dup(int64_t fd, int64_t *out_fd);
+int64_t ergo_exec_pipe_read(int64_t fd, uint8_t *buf, int64_t n);
+int64_t ergo_exec_pipe_write(int64_t fd, const uint8_t *buf, int64_t n);
+int64_t ergo_exec_pipe_close(int64_t fd);
+
+/* std exec's WaitFor (ergo_exec_waitfor.c, direct Linux system calls): waits
+   for a child up to timeout_ns, 0 reaped into *out_status, 1 expired while
+   the child stays alive and unsignaled, or a negative wait4/ppoll errno. */
+int64_t ergo_exec_wait_pid_within(int64_t pid, int64_t timeout_ns, int64_t *out_status);
+
+/* std exec's PTY child primitives (ergo_exec_ptyproc.c, direct Linux
+   system calls; runtime/v1/exec's exec_pty.go): allocate a PTY pair, spawn
+   a session leader with the slave as controlling terminal, and reap it.
+   Each returns 0 and sets its out parameters, or an errno. */
+int64_t ergo_exec_pty_alloc(uint8_t *slave_path, int64_t slave_cap, int64_t *slave_len, int64_t *out_master, int64_t *out_err);
+int64_t ergo_exec_pty_spawn(const uint8_t *slave_path, int64_t slave_len, const uint8_t *prog, int64_t prog_len, const char *const *argv, const char *const *envp, const uint8_t *dir, int64_t dir_len, int64_t *out_pid, int64_t *out_start, int64_t *out_err);
+int64_t ergo_exec_pty_reap(int64_t pid, int64_t *out_status, int64_t *out_sig, int64_t *out_err);
+
+/* std exec's DetachedRun (ergo_exec_detach.c; runtime/v1/exec's
+   exec_pty.go): the pid/start identity, the stdout and stderr buffered
+   before Detach, and the live descriptors taken at most once. (The
+   ErgoExecDetachedInfo-returning ergo_exec_detached_info and
+   ergo_exec_detached_into_detached are declared beside their anonymous
+   struct in ergo_exec_detach.c.) */
+typedef struct ErgoDetachedRun ErgoDetachedRun;
+ErgoDetachedRun *ergo_exec_detached_new(int64_t pid, int64_t start, ErgoStr name, ErgoStr buffered_stdout, ErgoStr buffered_stderr, int32_t stdin_fd, int32_t stdout_fd, int32_t stderr_fd);
+ErgoStr ergo_exec_detached_buffered_stdout(const ErgoDetachedRun *d);
+ErgoStr ergo_exec_detached_buffered_stderr(const ErgoDetachedRun *d);
+int32_t ergo_exec_detached_take_stdin(ErgoDetachedRun *d);
+int32_t ergo_exec_detached_take_stdout(ErgoDetachedRun *d);
+int32_t ergo_exec_detached_take_stderr(ErgoDetachedRun *d);
+void ergo_exec_detached_close(ErgoDetachedRun *d);
+
+/* std testing's Script operations (ergo_script.c; runtime/v1/script.go):
+   testing.Op[A, F] as a counted handle and ScriptUnanswered. Call's
+   (bool, F) result is declared beside its struct in ergo_script.c and
+   ergo_script_test.c (ScriptCallRes) because both define it by value. */
+void *ergo_script_new_op(const ErgoTypeDesc *desc, ErgoStr script, ErgoStr op);
+void ergo_script_answer(void *h, void *f);
+void ergo_script_hold(void *h);
+void ergo_script_release(void *h, void *f);
+ErgoSlice ergo_script_calls(void *h);
+ErgoSlice ergo_script_unread(void *h);
+ErgoSlice ergo_script_held(void *h);
+void ergo_script_wait_call(void *h);
+ErgoStr ergo_script_unanswered(void);
+
 /* std term's host primitives (ergo_os.c; runtime/v1 term.go and
    runtime/v1/signal term.go have their Go twins). */
 int64_t ergo_term_enter(int64_t mode);
@@ -915,6 +1120,11 @@ typedef struct {
     int64_t err;
 } ErgoTermPeek;
 ErgoTermPeek ergo_term_peek(int64_t have);
+typedef struct {
+    bool ready, resized, woke, stopped;
+} ErgoTermPoll;
+ErgoTermPoll ergo_term_poll(int64_t have, int64_t timeout_ns);
+void ergo_term_wake(void);
 
 /* The size at which held standard output reaches the host: runtime/v1's stdoutChunk. */
 #define ERGO_STDOUT_CHUNK 4096

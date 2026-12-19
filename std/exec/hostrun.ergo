@@ -726,7 +726,10 @@ law StartBodiesAgreeWithGo(k int) {
 }
 
 // startText is f's answer as text: its failure, or the started program's
-// chunks to their end and its status.
+// chunks to their end and its status. The status is Wait's, the program's
+// own: a Stop right after the last chunk races the program's exit (a pipe's
+// end comes when the program closes it, before the host sees the exit, so
+// Stop's SIGKILL may still land and give 137), on either side of the law.
 func startText(f func() Running fails NotFound | Denied | Failed) string {
 	let p = f() catch {
 	case NotFound as n:
@@ -745,7 +748,7 @@ func startText(f func() Running fails NotFound | Denied | Failed) string {
 			ends = ends + 1
 		}
 	}
-	"started \(p.Pid() > 0) \(texts[0].Len()):\(texts[0]) \(texts[1].Len()):\(texts[1]) ends \(ends) status \(p.Stop())"
+	"started \(p.Pid() > 0) \(texts[0].Len()):\(texts[0]) \(texts[1].Len()):\(texts[1]) ends \(ends) status \(p.Wait()) stop \(p.Stop())"
 }
 
 // RunningBodiesAgreeWithGo: writeStdinBody, closeStdinBody, linesBody and
@@ -769,7 +772,8 @@ law RunningBodiesAgreeWithGo(k int) {
 
 // runningText is an interactive cat's transcript: text written and the
 // input closed, the first n+1 lines, then the rest's chunks joined, the
-// failures of a second write and close, and the status; through the
+// failures of a second write and close, and Wait's status (Stop's after
+// it; startText says why not Stop's alone); through the
 // bodies when body, through Running's own methods otherwise. start starts
 // the cat (the law holds the host's authority, as startText's caller does).
 func runningText(text string, n int, start func() Running fails NotFound | Denied | Failed, body bool) string {
@@ -831,7 +835,7 @@ func runningText(text string, n int, start func() Running fails NotFound | Denie
 			out = out + " c2:\(f.Name):" + f.Reason
 		}
 	}
-	out + " status \(p.Stop())"
+	out + " status \(p.Wait()) stop \(p.Stop())"
 }
 
 // ReplayBodyAgreesWithGo: replayBody gives a Running as Go's ExecReplay

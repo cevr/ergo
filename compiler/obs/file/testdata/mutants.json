@@ -6,8 +6,8 @@
       "origin": "wf10 S-H-LEDGER-OBS-FILE",
       "file": "compiler/obs/file/file.ergo",
       "decl": "Create",
-      "from": "\tlet id = obs.IdOf(k, header)\n",
-      "to": "\tlet id = obs.IdOf(obs.Recording, header)\n",
+      "from": "\tlet id = k.IdOf(header)\n",
+      "to": "\tlet kind obs.Kind = obs.Recording\n\tlet id = kind.IdOf(header)\n",
       "rule": "Create computes the object id from the requested kind rather than forcing Recording.",
       "killers": [
         "compiler/obs/file:law:obs.Store.StoreIdsAreUniquePrefixes"
@@ -30,7 +30,7 @@
       "origin": "wf10 S-H-LEDGER-OBS-FILE",
       "file": "compiler/obs/file/file.ergo",
       "decl": "create",
-      "from": "\tfs.MkdirAllMode(s.files, at, fs.PrivateDir()) catch {\n\tcase fs.Denied as d:\n\t\treturn obs.StoreFailed{Path: d.Path, Reason: \"denied\"}\n\tcase fs.Failed as f:\n\t\treturn obs.StoreFailed{Path: f.Path, Reason: f.Reason}\n\t}\n",
+      "from": "\ts.files.MkdirAllMode(at, fs.PrivateDir()) catch {\n\tcase fs.Denied as d:\n\t\treturn obs.StoreFailed{Path: d.Path, Reason: \"denied\"}\n\tcase fs.Failed as f:\n\t\treturn obs.StoreFailed{Path: f.Path, Reason: f.Reason}\n\t}\n",
       "to": "",
       "rule": "create makes the object directory before writing segments and header files.",
       "killers": [
@@ -42,7 +42,7 @@
       "origin": "wf10 S-H-LEDGER-OBS-FILE",
       "file": "compiler/obs/file/file.ergo",
       "decl": "create",
-      "from": "\ttry write(s, at+\"/segments\", \"\")\n",
+      "from": "\ttry s.write(at+\"/segments\", \"\")\n",
       "to": "",
       "rule": "create creates an empty segments file so Segments succeeds before any Append.",
       "killers": [
@@ -54,7 +54,7 @@
       "origin": "wf10 S-H-LEDGER-OBS-FILE",
       "file": "compiler/obs/file/file.ergo",
       "decl": "create",
-      "from": "\ttry write(s, at+\"/header\", header)\n",
+      "from": "\ttry s.write(at+\"/header\", header)\n",
       "to": "",
       "rule": "create writes the header file so subsequent Append and Export calls see the object.",
       "killers": [
@@ -66,8 +66,8 @@
       "origin": "wf10 S-H-LEDGER-OBS-FILE",
       "file": "compiler/obs/file/file.ergo",
       "decl": "write",
-      "from": "\tfs.WriteFileMode(s.files, path, text, fs.Private()) catch {\n\tcase fs.NotFound as n:\n\t\treturn obs.StoreFailed{Path: n.Path, Reason: \"not found\"}\n\tcase fs.Denied as d:\n\t\treturn obs.StoreFailed{Path: d.Path, Reason: \"denied\"}\n\tcase fs.Failed as f:\n\t\treturn obs.StoreFailed{Path: f.Path, Reason: f.Reason}\n\t}\n",
-      "to": "\tif false {\n\t\tfs.WriteFileMode(s.files, path, text, fs.Private()) catch {\n\t\tcase fs.NotFound as n:\n\t\t\treturn obs.StoreFailed{Path: n.Path, Reason: \"not found\"}\n\t\tcase fs.Denied as d:\n\t\t\treturn obs.StoreFailed{Path: d.Path, Reason: \"denied\"}\n\t\tcase fs.Failed as f:\n\t\t\treturn obs.StoreFailed{Path: f.Path, Reason: f.Reason}\n\t\t}\n\t}\n",
+      "from": "\ts.files.WriteFileMode(path, text, fs.Private()) catch {\n\tcase fs.NotFound as n:\n\t\treturn obs.StoreFailed{Path: n.Path, Reason: \"not found\"}\n\tcase fs.Denied as d:\n\t\treturn obs.StoreFailed{Path: d.Path, Reason: \"denied\"}\n\tcase fs.Failed as f:\n\t\treturn obs.StoreFailed{Path: f.Path, Reason: f.Reason}\n\t}\n",
+      "to": "\tif false {\n\t\ts.files.WriteFileMode(path, text, fs.Private()) catch {\n\t\tcase fs.NotFound as n:\n\t\t\treturn obs.StoreFailed{Path: n.Path, Reason: \"not found\"}\n\t\tcase fs.Denied as d:\n\t\t\treturn obs.StoreFailed{Path: d.Path, Reason: \"denied\"}\n\t\tcase fs.Failed as f:\n\t\t\treturn obs.StoreFailed{Path: f.Path, Reason: f.Reason}\n\t\t}\n\t}\n",
       "rule": "write persists the file to disk rather than silently succeeding without writing.",
       "killers": [
         "compiler/obs/file:law:obs.Store.SegmentsReadBack"
@@ -78,8 +78,8 @@
       "origin": "wf10 S-H-LEDGER-OBS-FILE",
       "file": "compiler/obs/file/file.ergo",
       "decl": "Append",
-      "from": "\tfs.AppendFile(s.files, s.dir+\"/\"+string(id)+\"/segments\", obs.Encode(seg)) catch {\n",
-      "to": "\tfs.AppendFile(s.files, s.dir+\"/\"+string(id)+\"/segments\", \"\") catch {\n",
+      "from": "\ts.files.AppendFile(s.dir+\"/\"+string(id)+\"/segments\", seg.Encode()) catch {\n",
+      "to": "\ts.files.AppendFile(s.dir+\"/\"+string(id)+\"/segments\", \"\") catch {\n",
       "rule": "Append writes the encoded segment rather than empty bytes.",
       "killers": [
         "compiler/obs/file:law:obs.Store.SegmentsReadBack"
@@ -90,8 +90,8 @@
       "origin": "wf10 S-H-LEDGER-OBS-FILE",
       "file": "compiler/obs/file/file.ergo",
       "decl": "Header",
-      "from": "\tfs.ReadFile(s.files, s.dir+\"/\"+string(id)+\"/header\") catch {\n",
-      "to": "\tfs.ReadFile(s.files, s.dir+\"/\"+string(id)+\"/missing\") catch {\n",
+      "from": "\ts.files.ReadFile(s.dir + \"/\" + string(id) + \"/header\") catch {\n",
+      "to": "\ts.files.ReadFile(s.dir + \"/\" + string(id) + \"/missing\") catch {\n",
       "rule": "Header reads the object's header file so callers confirm the object exists.",
       "killers": [
         "compiler/obs/file:law:obs.Store.SegmentsReadBack"
@@ -102,8 +102,8 @@
       "origin": "wf10 S-H-LEDGER-OBS-FILE",
       "file": "compiler/obs/file/file.ergo",
       "decl": "Segments",
-      "from": "\tlet m = fs.MapFile(s.files, s.dir+\"/\"+string(id)+\"/segments\") catch {\n",
-      "to": "\tlet m = fs.MapFile(s.files, s.dir+\"/\"+string(id)+\"/header\") catch {\n",
+      "from": "\tlet m = s.files.MapFile(s.dir + \"/\" + string(id) + \"/segments\") catch {\n",
+      "to": "\tlet m = s.files.MapFile(s.dir + \"/\" + string(id) + \"/header\") catch {\n",
       "rule": "Segments maps the segments file rather than the header file.",
       "killers": [
         "compiler/obs/file:law:obs.Store.SegmentsReadBack"
@@ -186,8 +186,8 @@
       "origin": "wf10 OBS-FILE-KILLERS",
       "file": "compiler/obs/file/file.ergo",
       "decl": "create",
-      "from": "\ttry write(s, at+\"/header\", header)\n",
-      "to": "\ttry write(s, at+\"/header\", \"\")\n",
+      "from": "\ttry s.write(at+\"/header\", header)\n",
+      "to": "\ttry s.write(at+\"/header\", \"\")\n",
       "rule": "create writes the requested header so Header returns the header the object was created with.",
       "killers": [
         "compiler/obs/file:law:storeDisk.HeaderReturnsCreated"
@@ -198,7 +198,7 @@
       "origin": "wf10 OBS-FILE-KILLERS",
       "file": "compiler/obs/file/file.ergo",
       "decl": "Append",
-      "from": "\tlet _ = try Header(s, id)\n",
+      "from": "\tlet _ = try s.Header(id)\n",
       "to": "",
       "rule": "Append checks that the object's header exists and fails with NoObject when the object was never created.",
       "killers": [
@@ -222,7 +222,7 @@
       "origin": "wf10 OBS-FILE-KILLERS",
       "file": "compiler/obs/file/file.ergo",
       "decl": "Export",
-      "from": "\ttry write(s, path, strings.FromBytes(data))\n",
+      "from": "\ttry s.write(path, strings.FromBytes(data))\n",
       "to": "\tlet _ = data\n",
       "rule": "Export writes the exported bytes to the returned path.",
       "killers": [
@@ -270,7 +270,7 @@
       "origin": "wf10 OBS-FILE-KILLERS",
       "file": "compiler/obs/file/file.ergo",
       "decl": "Env",
-      "from": "func Env(m Machine, key string) Option[string] { os.Getenv(m.process, key) }",
+      "from": "func Env(m Machine, key string) Option[string] { m.process.Getenv(key) }",
       "to": "func Env(m Machine, key string) Option[string] { None }",
       "rule": "Env returns the process environment value for a set key and None for an unset key.",
       "killers": [

@@ -18,12 +18,13 @@
 // key.go (Go), and Textual's _xterm_parser (Python) read the same tables;
 // each keeps the parser in the library, not the host, as this does.
 
+import input
 import option
 import strings
 import utf8
 
 // Mods is the modifiers held with a Chord's key, as ui.Mods names them.
-type Mods { Shift bool, Ctrl bool, Alt bool, Meta bool }
+type Mods = input.Mods
 
 // keyMods is the modifiers of an xterm or kitty modifier parameter m:
 // m - 1 is a bit set of Shift (1), Alt (2), Ctrl (4) and Meta (8); m under
@@ -180,6 +181,19 @@ law DecodeNamesControls(token string) {
 		c.Text == token && token >= " " && token != "\x7f"
 	case _:
 		token < " " || token == "\x7f" || token == ""
+	}
+}
+
+// DecodeNamesBytes: every single-byte value names the same key Decode
+// gives its rune text: space is a printable Char, a control byte is
+// never one, and delete is Backspace.
+law DecodeNamesBytes(n byteValue) {
+	let token = utf8.RuneText(rune(int(n)))
+	match Decode(token) {
+	case Char as c:
+		c.Text == token && int(n) >= 0x20 && int(n) != 0x7f
+	case _:
+		int(n) < 0x20 || int(n) == 0x7f
 	}
 }
 

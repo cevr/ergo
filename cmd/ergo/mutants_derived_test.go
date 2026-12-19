@@ -11,7 +11,6 @@ import (
 	"strings"
 	"syscall"
 	"testing"
-	"time"
 
 	"github.com/cevr/ergo/internal/testwait"
 )
@@ -353,7 +352,14 @@ func TestMutantsTimeoutKillsProcessGroup(t *testing.T) {
 	pidFile := filepath.Join(t.TempDir(), "grandchild.pid")
 	// The bound ends once the grandchild runs (its pid is written), the
 	// event a timeout stands for, so no fixed time decides the verdict.
-	cmd := exec.Command("sh", "-c", "sleep 60 & echo $! > "+pidFile+".tmp; mv "+pidFile+".tmp "+pidFile+"; wait")
+	// The grandchild sleeps longer than any test deadline so it can only
+	// exit when the process group is killed.
+	cmd := exec.Command("sh", "-c", "sleep 86400 >/dev/null 2>&1 & echo $! > "+pidFile+".tmp; mv "+pidFile+".tmp "+pidFile+"; wait")
+	t.Cleanup(func() {
+		if cmd.Process != nil && cmd.Process.Pid > 1 {
+			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		}
+	})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go func() {
@@ -372,11 +378,18 @@ func TestMutantsTimeoutKillsProcessGroup(t *testing.T) {
 	if perr != nil || gpid <= 1 {
 		t.Fatalf("bad grandchild pid %q: %v", string(raw), perr)
 	}
-	// The SIGKILLed grandchild ends when the kernel has torn it down.
-	testwait.Until(t, func() bool { return !processAlive(gpid) })
-	if processAlive(gpid) {
+	pgid := cmd.Process.Pid
+	// The SIGKILLed process group ends when kill(-pgid, 0) says ESRCH or,
+	// under a subreaper that holds killed children as zombies until the
+	// test binary exits, no non-zombie process of the group lives.
+	testwait.Until(t, func() bool {
+		return !processAlive(gpid) && !processGroupAlive(pgid)
+	})
+	if processGroupAlive(pgid) || processAlive(gpid) {
+		kerr := syscall.Kill(-pgid, 0)
+		_ = syscall.Kill(-pgid, syscall.SIGKILL)
 		_ = syscall.Kill(gpid, syscall.SIGKILL)
-		t.Fatalf("grandchild pid %d survived timeout (process group was not killed)", gpid)
+		t.Fatalf("hung waiting for process group %d (grandchild %d) to exit after timeout: kill(-pgid, 0)=%v", pgid, gpid, kerr)
 	}
 
 	// 2. End-to-end infinite-loop derived mutant test: dropping `n = n - 1`
@@ -403,14 +416,13 @@ test TestCountDown {
 	assert CountDown(3) == 3
 }
 `)
-	loopStart := time.Now()
-	rep, _ := runMutantsInProc(t, "--fresh", "--derived", "--run", "drop-stmt", dir)
-	if time.Since(loopStart) > 20*time.Second {
-		t.Fatalf("infinite-loop derived mutant took too long: %v", time.Since(loopStart))
+	rep, code := runMutantsInProc(t, "--fresh", "--derived", "--run", "drop-stmt", dir)
+	if code != 0 {
+		t.Fatalf("expected exit 0, got %d (%+v)", code, rep)
 	}
 	foundTimeout := false
 	for _, v := range rep.Results {
-		if v.Derived && v.Status == mutantUnjudged && strings.Contains(v.Detail, "timed out") {
+		if v.Derived && v.Decl == "CountDown" && v.Operator == "drop-stmt" && v.Status == mutantUnjudged && strings.Contains(v.Detail, "timed out") {
 			foundTimeout = true
 		}
 	}
@@ -436,6 +448,45 @@ func processAlive(pid int) bool {
 		}
 	}
 	return true
+}
+
+func processGroupAlive(pgid int) bool {
+	if pgid <= 1 {
+		return false
+	}
+	if err := syscall.Kill(-pgid, 0); err != nil {
+		return false
+	}
+	if runtime.GOOS != "linux" {
+		return true
+	}
+	// Under a Linux subreaper (such as scripts/mutants), exited members of
+	// the group stay zombies until the subreaper reaps them after this test
+	// exits, so kill(-pgid, 0) returns nil until we filter out Z/X states.
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		return true
+	}
+	want := strconv.Itoa(pgid)
+	for _, e := range entries {
+		pid, err := strconv.Atoi(e.Name())
+		if err != nil || pid <= 1 {
+			continue
+		}
+		data, err := os.ReadFile("/proc/" + e.Name() + "/stat")
+		if err != nil {
+			continue
+		}
+		idx := strings.LastIndexByte(string(data), ')')
+		if idx < 0 {
+			continue
+		}
+		fields := strings.Fields(string(data[idx+1:]))
+		if len(fields) >= 3 && fields[2] == want && fields[0] != "Z" && fields[0] != "X" {
+			return true
+		}
+	}
+	return false
 }
 
 func TestMutantsDerivedIndexesOnlyTheReverseClosure(t *testing.T) {

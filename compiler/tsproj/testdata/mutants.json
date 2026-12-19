@@ -24,6 +24,30 @@
       "killers": [
         "compiler/tsproj:law:MapperFrameRoundTrips"
       ]
+    },
+    {
+      "name": "tsproj-transform-reads-workdir-for-absolute",
+      "origin": "COMPILER-TSPROJ-MAPPER-USES-STD-FILEPATH",
+      "file": "compiler/tsproj/mapper.ergo",
+      "decl": "Transform",
+      "from": "\tlet slash = if filepath.IsAbs(fileName) {\n",
+      "to": "\tlet slash = if false {\n",
+      "rule": "Transform resolves an absolute file name without the working directory, as Go's filepath.Abs: always joining it to Getwd makes an absolute name fail where the working directory is gone, so TransformOfAnAbsoluteNameReadsNoWorkdir fails.",
+      "killers": [
+        "compiler/tsproj:law:TransformOfAnAbsoluteNameReadsNoWorkdir"
+      ]
+    },
+    {
+      "name": "tsproj-serve-accepts-transform-before-open-project",
+      "origin": "ERGO-TSMAP-STDIO-SERVES-CONTENT-MAPPER-FRAMES r1",
+      "file": "compiler/tsproj/serve.ergo",
+      "decl": "Serve",
+      "from": "\t\t\tif encoding == \"\" || !serveIsOpen(projects, handle) {\n",
+      "to": "\t\t\tif false {\n",
+      "rule": "Serve refuses transform before initialize and for a project handle that was never opened or was closed, as Go's Serve fails the process; serving it instead makes ServeNegotiatesEncodingAndTransformsOverlayFrame's refused cases return a result.",
+      "killers": [
+        "compiler/tsproj:law:ServeNegotiatesEncodingAndTransformsOverlayFrame"
+      ]
     }
   ]
 }

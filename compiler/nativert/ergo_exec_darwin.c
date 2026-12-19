@@ -382,7 +382,209 @@ typedef struct {
     uint8_t *block;
     char **argv, **envp;
     bool nul;
+    bool wrapper_limit;
+    int64_t data_limit;
+    int32_t wrap_exit;
+    char wrap_msg[512];
+    int64_t wrap_msg_len;
 } XCmd;
+
+static int64_t xstrlen(const char *s) {
+    int64_t n = 0;
+    while (s[n] != 0) {
+        n++;
+    }
+    return n;
+}
+
+/* env_get reads key's value from an environment entry "key=value". */
+static bool env_get(const char *entry, const char *key, const char **val, int64_t *vlen) {
+    int64_t k = xstrlen(key);
+    for (int64_t i = 0; i < k; i++) {
+        if (entry[i] != key[i]) {
+            return false;
+        }
+    }
+    if (entry[k] != '=') {
+        return false;
+    }
+    const char *v = entry + k + 1;
+    *val = v;
+    *vlen = xstrlen(v);
+    return true;
+}
+
+static bool env_key_in(const char *entry, const char *key) {
+    int64_t k = xstrlen(key);
+    for (int64_t i = 0; i < k; i++) {
+        if (entry[i] != key[i]) {
+            return false;
+        }
+    }
+    return entry[k] == '=';
+}
+
+/* parse_positive parses a decimal limit > 0, the range the process
+   wrapper accepts (Go strconv.ParseInt then limitBytes <= 0 rejected). */
+static bool parse_positive(const char *s, int64_t n, int64_t *out) {
+    int64_t i = 0;
+    if (i < n && s[i] == '+') {
+        i++;
+    }
+    if (i >= n) {
+        return false;
+    }
+    uint64_t v = 0;
+    const uint64_t max = 0x7fffffffffffffffULL;
+    for (; i < n; i++) {
+        if (s[i] < '0' || s[i] > '9') {
+            return false;
+        }
+        uint64_t d = (uint64_t)(s[i] - '0');
+        if (v > (max - d) / 10) {
+            return false;
+        }
+        v = v * 10 + d;
+    }
+    if (v == 0) {
+        return false;
+    }
+    *out = (int64_t)v;
+    return true;
+}
+
+static void wrap_set_fail(XCmd *c, int32_t code, const char *msg) {
+    int64_t n = xstrlen(msg);
+    if (n > (int64_t)sizeof(c->wrap_msg) - 1) {
+        n = (int64_t)sizeof(c->wrap_msg) - 1;
+    }
+    __builtin_memcpy(c->wrap_msg, msg, (size_t)n);
+    c->wrap_msg[n] = 0;
+    c->wrap_msg_len = n;
+    c->wrap_exit = code;
+}
+
+/* wrap_set_invalid_limit writes Go's processWrapperExit line for a bad
+   __ERGO_PROCESS_BYTES value, quoting the raw text as strconv.Quote does
+   for the control characters a limit string can hold. */
+static void wrap_set_invalid_limit(XCmd *c, const char *raw, int64_t rn) {
+    char buf[512];
+    int64_t n = 0;
+    const char *prefix = "ergo process wrapper: invalid memory limit \"";
+    for (int64_t i = 0; prefix[i] != 0 && n < (int64_t)sizeof(buf) - 8; i++) {
+        buf[n++] = prefix[i];
+    }
+    const char *hex = "0123456789abcdef";
+    for (int64_t i = 0; i < rn && n < (int64_t)sizeof(buf) - 8; i++) {
+        unsigned char ch = (unsigned char)raw[i];
+        if (ch == '"' || ch == '\\') {
+            buf[n++] = '\\';
+            buf[n++] = (char)ch;
+        } else if (ch == '\a') {
+            buf[n++] = '\\';
+            buf[n++] = 'a';
+        } else if (ch == '\b') {
+            buf[n++] = '\\';
+            buf[n++] = 'b';
+        } else if (ch == '\f') {
+            buf[n++] = '\\';
+            buf[n++] = 'f';
+        } else if (ch == '\n') {
+            buf[n++] = '\\';
+            buf[n++] = 'n';
+        } else if (ch == '\r') {
+            buf[n++] = '\\';
+            buf[n++] = 'r';
+        } else if (ch == '\t') {
+            buf[n++] = '\\';
+            buf[n++] = 't';
+        } else if (ch == '\v') {
+            buf[n++] = '\\';
+            buf[n++] = 'v';
+        } else if (ch < 0x20 || ch == 0x7f) {
+            buf[n++] = '\\';
+            buf[n++] = 'x';
+            buf[n++] = hex[(ch >> 4) & 15];
+            buf[n++] = hex[ch & 15];
+        } else {
+            buf[n++] = (char)ch;
+        }
+    }
+    if (n < (int64_t)sizeof(buf) - 4) {
+        buf[n++] = '"';
+    }
+    if (n < (int64_t)sizeof(buf) - 1) {
+        buf[n++] = '\n';
+    }
+    buf[n] = 0;
+    wrap_set_fail(c, 126, buf);
+}
+
+/* exit_with_line is Go's processWrapperExit: one line on standard error,
+   then the exit code. */
+static _Noreturn void exit_with_line(int32_t code, const char *msg, int64_t n) {
+    int64_t at = 0;
+    while (at < n) {
+        int64_t w = neg(write(2, msg + at, (size_t)(n - at)));
+        if (w == -EINTR) {
+            continue;
+        }
+        if (w <= 0) {
+            break;
+        }
+        at += w;
+    }
+    _exit(code);
+}
+
+/* apply_bytes_limit is Go's applyProcessBytesLimit on Darwin: RLIMIT_DATA
+   is not enforced by XNU for malloc, and RLIMIT_AS cannot go below the
+   process's current virtual reservation (the shared cache's ~466 GiB), so
+   the bound is that current virtual size plus bytes. */
+static int64_t apply_bytes_limit(int64_t bytes) {
+    struct proc_taskinfo ti;
+    int n = proc_pidinfo(getpid(), PROC_PIDTASKINFO, 0, &ti, sizeof ti);
+    if (n != (int)sizeof ti) {
+        return n < 0 ? -(int64_t)errno : -(int64_t)EIO;
+    }
+    struct rlimit old;
+    if (getrlimit(RLIMIT_AS, &old) != 0) {
+        return -(int64_t)errno;
+    }
+    uint64_t base = ti.pti_virtual_size;
+    uint64_t want = (uint64_t)bytes;
+    const uint64_t inf = (uint64_t)RLIM_INFINITY;
+    if (base > inf - want) {
+        want = inf;
+    } else {
+        want += base;
+    }
+    if (old.rlim_max != (rlim_t)RLIM_INFINITY && (rlim_t)want > old.rlim_max) {
+        want = (uint64_t)old.rlim_max;
+    }
+    struct rlimit nw = {(rlim_t)want, (rlim_t)want};
+    if (setrlimit(RLIMIT_AS, &nw) != 0) {
+        return -(int64_t)errno;
+    }
+    return 0;
+}
+
+/* child_wrapper_hook is the process wrapper's init in the child before
+   execve: a wrapper failure prints its line and exits 127/126; a memory
+   bound sets RLIMIT_AS, in the wrapper or for the bytes-only program. */
+static void child_wrapper_hook(const XCmd *c) {
+    if (c->wrap_exit != 0) {
+        exit_with_line(c->wrap_exit, c->wrap_msg, c->wrap_msg_len);
+    }
+    if (c->data_limit > 0) {
+        int64_t le = apply_bytes_limit(c->data_limit);
+        if (le < 0) {
+            const char *msg = c->wrapper_limit ? "ergo process wrapper: setrlimit(RLIMIT_AS) failed\n"
+                                               : "ergo process limit: setrlimit(RLIMIT_AS) failed\n";
+            exit_with_line(126, msg, xstrlen(msg));
+        }
+    }
+}
 
 static _Noreturn void report(int32_t fd, int64_t e) {
     XReport r = {(int32_t)-e, 0, 0};
@@ -418,6 +620,7 @@ static _Noreturn void child_of(int32_t in, int32_t out, int32_t err, int32_t rep
         e = neg(chdir(c->dir));
     }
     if (e == 0) {
+        child_wrapper_hook(c);
         e = neg(execve(c->prog, c->argv, c->envp));
     }
     report(rep, e);
@@ -470,6 +673,11 @@ static int64_t decode(const uint8_t *p, int64_t n, int64_t at, XCmd *c, int64_t 
     *e = 0;
     c->block = NULL;
     c->nul = false;
+    c->wrapper_limit = false;
+    c->data_limit = 0;
+    c->wrap_exit = 0;
+    c->wrap_msg[0] = 0;
+    c->wrap_msg_len = 0;
     if (!field(p, n, &at, &c->name, &c->nn) || !field(p, n, &at, &dir, &dn) || !field(p, n, &at, &c->input, &c->inn) ||
         !field(p, n, &at, &path, &pn) || !field(p, n, &at, &countf, &cn)) {
         *e = EINVAL;
@@ -552,8 +760,103 @@ static int64_t decode(const uint8_t *p, int64_t n, int64_t at, XCmd *c, int64_t 
             envp[i - argc] = cstr(&texts, f, fn);
         }
     }
+    /* The process wrapper's markers (runtime/v1/process/process_linux.go
+       and process_other.go): WRAP=1 turns this program into a wrapper that
+       strips all three markers, bounds memory, makes target argv[0] and
+       execs it; BYTES alone bounds the program and is removed. */
+    const char *wrap_val = NULL, *target_val = NULL, *bytes_val = NULL;
+    int64_t wrap_vn = 0, target_vn = 0, bytes_vn = 0;
+    bool wrap_found = false, target_found = false, bytes_found = false;
+    for (int64_t i = 0; i < envc; i++) {
+        const char *v;
+        int64_t vn;
+        if (!wrap_found && env_get(envp[i], "__ERGO_PROCESS_WRAP", &v, &vn)) {
+            wrap_found = true;
+            wrap_val = v;
+            wrap_vn = vn;
+        }
+        if (!target_found && env_get(envp[i], "__ERGO_PROCESS_TARGET", &v, &vn)) {
+            target_found = true;
+            target_val = v;
+            target_vn = vn;
+        }
+        if (!bytes_found && env_get(envp[i], "__ERGO_PROCESS_BYTES", &v, &vn)) {
+            bytes_found = true;
+            bytes_val = v;
+            bytes_vn = vn;
+        }
+    }
+    bool is_wrap = wrap_found && wrap_vn == 1 && wrap_val[0] == '1';
+    int64_t keep = 0;
+    if (is_wrap) {
+        c->wrapper_limit = true;
+        if (!target_found || target_vn == 0) {
+            wrap_set_fail(c, 127, "ergo process wrapper: missing target binary\n");
+        } else {
+            int64_t lim = 0;
+            bool bad = false;
+            if (bytes_found && bytes_vn > 0 && !parse_positive(bytes_val, bytes_vn, &lim)) {
+                bad = true;
+            }
+            if (bad) {
+                wrap_set_invalid_limit(c, bytes_val, bytes_vn);
+            } else {
+                c->data_limit = lim;
+                bool slash = false;
+                for (int64_t i = 0; i < target_vn; i++) {
+                    slash = slash || target_val[i] == '/';
+                }
+                if (slash) {
+                    if (target_vn >= XE_PATH_MAX) {
+                        wrap_set_fail(c, 127, "ergo process wrapper: exec target path too long\n");
+                    } else {
+                        __builtin_memcpy(c->prog, target_val, (size_t)target_vn);
+                        c->prog[target_vn] = 0;
+                    }
+                } else {
+                    const uint8_t *pv = (const uint8_t *)"";
+                    int64_t pvn = 0;
+                    for (int64_t i = 0; i < envc; i++) {
+                        const char *v;
+                        int64_t vn;
+                        if (env_get(envp[i], "PATH", &v, &vn)) {
+                            pv = (const uint8_t *)v;
+                            pvn = vn;
+                            break;
+                        }
+                    }
+                    if (look_path((const uint8_t *)target_val, target_vn, pv, pvn, c->prog) != 0) {
+                        wrap_set_fail(c, 127, "ergo process wrapper: target not found on PATH\n");
+                    }
+                }
+                if (c->wrap_exit == 0) {
+                    argv[0] = (char *)target_val;
+                }
+            }
+        }
+        for (int64_t i = 0; i < envc; i++) {
+            if (env_key_in(envp[i], "__ERGO_PROCESS_WRAP") || env_key_in(envp[i], "__ERGO_PROCESS_TARGET") ||
+                env_key_in(envp[i], "__ERGO_PROCESS_BYTES")) {
+                continue;
+            }
+            envp[keep++] = envp[i];
+        }
+    } else if (bytes_found && bytes_vn > 0) {
+        int64_t lim = 0;
+        if (parse_positive(bytes_val, bytes_vn, &lim)) {
+            c->data_limit = lim;
+        }
+        for (int64_t i = 0; i < envc; i++) {
+            if (env_key_in(envp[i], "__ERGO_PROCESS_BYTES")) {
+                continue;
+            }
+            envp[keep++] = envp[i];
+        }
+    } else {
+        keep = envc;
+    }
     argv[argc + 1] = NULL;
-    envp[envc] = NULL;
+    envp[keep] = NULL;
     c->block = block;
     c->argv = argv;
     c->envp = envp;
@@ -1217,6 +1520,9 @@ ErgoExecReplace ergo_exec_replace(const uint8_t *p, int64_t n) {
         }
     }
     ergo_stdout_flush();
+    if (!c.nul) {
+        child_wrapper_hook(&c);
+    }
     e = c.nul ? -EINVAL : neg(execve(c.prog, c.argv, c.envp));
     if (c.dir[0] != 0) {
         (void)chdir(back);

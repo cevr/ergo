@@ -1343,6 +1343,32 @@ law ArgumentsOutsideTheSchemaAreRefused(key string, keys []string) {
 	}
 }
 
+// FailingToolIsAnErrorResult: a tool that runs and fails ToolError is
+// answered with a result whose content is the failure's message and whose
+// isError is true, not with a JSON-RPC error.
+law FailingToolIsAnErrorResult(message string) {
+	let s = Server{Name: "laws", Version: "1", Tools: []Tool{Tool{Name: "fails", Description: "fails", Input: json.Object{Members: []json.Member{}}, Call: func(arguments json.Value) json.Value fails ToolError { return ToolError{Message: message} }}}}
+	let request = "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"fails\",\"arguments\":{}}}"
+	match Handle(s, request) {
+	case Answered as a:
+		let got = json.Decode(json.Codec[Called]{MaxBytes: 0, MaxDepth: 0}, a.Result) catch {
+		case _:
+			return false
+		}
+		a.ID == json.IntNumber(7) && got == Called{Content: []Content{Content{Type: "text", Text: message}}, IsError: true}
+	case Refused, Silent:
+		false
+	}
+}
+
+// NotificationIsSilent: a JSON-RPC message without an id is a notification:
+// the server gives Silent for it, whatever method it names.
+law NotificationIsSilent(method string) {
+	let s = serverOf([]string{})
+	let message = "{\"jsonrpc\":\"2.0\",\"method\":" + quoted(method) + "}"
+	Handle(s, message) == Silent
+}
+
 // ResourcesCapabilityMatchesServer: initialize omits resources capability when
 // none is set and advertises subscribe/listChanged flags accurately when set.
 law ResourcesCapabilityMatchesServer(hasResources bool, subscribe bool, listChanged bool) {

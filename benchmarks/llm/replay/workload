@@ -1,4 +1,4 @@
-# scripts/opcount: `llmbench bench replay N` reads one recorded exchange
+# ergo record of the native-route binary: `llmbench bench replay N` reads one recorded exchange
 # (eight text deltas) from its JSON line N times with recorded.Read and
 # asks its request of a recorded.Replay by Generate (wf10 L3); the cost of
 # one exchange is the slope between the two sizes. The control is hand

@@ -255,6 +255,17 @@ ErgoIoResult ergo_sleep(uint64_t ns);
    the caller's memory, untouched by the scheduler after fire is called. */
 struct ErgoIoOp;
 void ergo_timer_arm(struct ErgoIoOp *op, uint64_t t, void (*fire)(struct ErgoIoOp *op, bool fired));
+/* An idle timer (a testing.VirtualClock's settle): as ergo_timer_arm's,
+   but it fires at quiescence, once no fiber of the run is ready, running
+   or in an operation's wait on any worker, never while one could go on;
+   the worker that sees it runs fire(op, true), outside any fiber. In the
+   deterministic mode it is a timer due one tick on, which that finder
+   fires only with no fiber ready and no operation pending. */
+void ergo_timer_arm_idle(struct ErgoIoOp *op, void (*fire)(struct ErgoIoOp *op, bool fired));
+/* Takes an idle timer that has not fired off the run, from a fiber: true
+   when it did (fire is then never called), false when it is not armed
+   there (it fires, or fired; and always in the deterministic mode). */
+bool ergo_timer_disarm_idle(struct ErgoIoOp *op);
 
 /* I1: marks f stopped and cancels the wait it is in, if any (its wait
    returns ERGO_IO_CANCELED); f unwinds and ends with ERGO_FIBER_STOPPED. */

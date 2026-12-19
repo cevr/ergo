@@ -130,6 +130,70 @@
       "rule": "TrapsAreTyped: Call{To: 0} calls itself until its fuel runs out, where Checked traps on TooDeep at the 10001st call.",
       "anchor": {"tests": ["examples:stackvm"]},
       "killers": ["examples:stackvm"]
+    },
+    {
+      "name": "svm-asm-duplicate-label-accepted",
+      "origin": "wf10/TESTS-EXAMPLES-STACKVM-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/stackvm/asm/asm.ergo",
+      "from": "\t\t\tcase option.Some[int] as first:\n\t\t\t\treturn Bad{Line: n + 1, Text: raw, Why: Duplicate{Label: label, First: first.Value}}\n",
+      "to": "\t\t\tcase option.Some[int]:\n",
+      "rule": "A label defined twice is refused, naming the line of the first (BadLinesAreExplained: \"a:\\na: halt\" explains line 2); accepted, the second silently moves the label.",
+      "killers": ["examples/stackvm/asm:BadLinesAreExplained"]
+    },
+    {
+      "name": "svm-parse-dis-takes-any-arguments",
+      "origin": "wf10/TESTS-EXAMPLES-STACKVM-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/stackvm/cmd/stackvm/main.ergo",
+      "from": "\tcase (\"dis\", 1):\n",
+      "to": "\tcase (\"dis\", _):\n",
+      "rule": "A command word with another count of arguments than its own exits 2 (law ParseReadsEachCommand: dis 7 7 is refused).",
+      "killers": ["examples/stackvm/cmd/stackvm:law:ParseReadsEachCommand"]
+    },
+    {
+      "name": "svm-execute-stack-joined-by-comma",
+      "origin": "wf10/TESTS-EXAMPLES-STACKVM-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/stackvm/cmd/stackvm/main.ergo",
+      "from": "strings.Join(slices.Transform(r.Stack, func(n int) string { \"\\(n)\" }), \" \")",
+      "to": "strings.Join(slices.Transform(r.Stack, func(n int) string { \"\\(n)\" }), \",\")",
+      "rule": "run prints the values left on the stack, bottom first, separated by spaces (case left: stack [5 6]).",
+      "anchor": {"tests": ["examples:stackvm"]},
+      "killers": ["examples:stackvm"]
+    },
+    {
+      "name": "svm-expr-generator-drops-square",
+      "origin": "wf10/TESTS-EXAMPLES-STACKVM-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/stackvm/expr/expr.ergo",
+      "from": "\tcase 4:\n\t\tSquare{X: gen(d, depth-1)}\n",
+      "to": "\tcase 8:\n\t\tSquare{X: gen(d, depth-1)}\n",
+      "rule": "The generator reaches every kind of expression, so CompiledAgrees is not vacuous (GeneratorCoversTheLanguage); with Square never drawn CompiledAgrees still passes.",
+      "killers": ["examples/stackvm/expr:GeneratorCoversTheLanguage"]
+    },
+    {
+      "name": "svm-decode-unknown-at-start",
+      "origin": "wf10/TESTS-EXAMPLES-STACKVM-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/stackvm/vm/code.ergo",
+      "from": "return BadCode{At: at, Code: op, Reason: \"no instruction has this opcode\"}",
+      "to": "return BadCode{At: 0, Code: op, Reason: \"no instruction has this opcode\"}",
+      "rule": "Decode refuses a word that is no opcode at that word (law DecodeRefusesBadCode).",
+      "killers": ["examples/stackvm/vm:law:DecodeRefusesBadCode"]
+    },
+    {
+      "name": "svm-run-ret-without-call-underflows",
+      "origin": "wf10/TESTS-EXAMPLES-STACKVM-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/stackvm/vm/run.ergo",
+      "from": "\t\t\t\treturn Trap{PC: at, Why: NoFrame}",
+      "to": "\t\t\t\treturn Trap{PC: at, Why: Underflow}",
+      "rule": "A Ret with no call open traps with its own cause, NoFrame, not as an underflow (TrapsAreTyped).",
+      "killers": ["examples/stackvm/vm:TrapsAreTyped"]
+    },
+    {
+      "name": "svm-bad-target-trap-names-target",
+      "origin": "wf10/TESTS-EXAMPLES-STACKVM-EACH-KILL-A-ROW-OR-GO",
+      "file": "examples/stackvm/vm/run.ergo",
+      "from": "\t\treturn Trap{PC: at, Why: BadTarget{To: to}}",
+      "to": "\t\treturn Trap{PC: to, Why: BadTarget{To: to}}",
+      "rule": "A jump outside the program traps at the jumping instruction, and its text names it and the target (DescribeNamesTheCause: trap at 1: jump to -2).",
+      "killers": ["examples/stackvm/vm:DescribeNamesTheCause"]
     }
   ]
 }

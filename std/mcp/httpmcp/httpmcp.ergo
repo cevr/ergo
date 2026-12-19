@@ -1015,3 +1015,56 @@ law TransportsParityForResourcesAndEvents(kinds []int, uriKey string, textBody s
 	sometimes kinds.Len() == 0 && ok
 	ok
 }
+
+// DeleteEndsOpenStreams: DELETE of an active session closes its open GET /mcp
+// SSE stream, so the reader ends cleanly with no notifications, and a later
+// notification sent to the old notifier reaches no open stream.
+law DeleteEndsOpenStreams() {
+	let store = NewSessions(rand.NewSeededSecure(19))
+	let opts = Options{
+		AllowedOrigins: []string{},
+		MaxBodyBytes:   1048576,
+		Sessions:       Stateful{Store: store},
+	}
+	let srv = mcp.Server{Name: "del-stream", Version: "1", Tools: []mcp.Tool{}}
+	let ep = New(srv, opts)
+	let net = http.InMemory(func(r http.Request) http.Response fails http.Started needs http.Streaming { try Handle(ep, r) })
+	let c = NewClient(net, "/mcp")
+	let _ = c.Initialize("c", "1") catch {
+	case _:
+		return false
+	}
+	let sid = c.SessionID()
+	let notifier = match sessionEntryOf(store, sid) {
+	case option.Some[sessionEntry] as entry:
+		entry.Value.notifier
+	case option.None:
+		return false
+	}
+	let stream = task.Go() {
+		let mut got = []mcp.Notification{}
+		let mut readOK = true
+		c.ReadEvents(func(ev NotificationEvent) fails http.SinkFailed {
+			got = got.Append(ev.Notification)
+		}) catch {
+		case _:
+			readOK = false
+		}
+		readOK && got.Len() == 0
+	}
+	if !WaitStream(store, sid) {
+		CloseStreams(store, sid)
+		return false
+	}
+	c.Terminate() catch {
+	case _:
+		CloseStreams(store, sid)
+		return false
+	}
+	let _ = mcp.Notify(notifier, mcp.ToolsListChanged())
+	mcp.CloseStreams(notifier)
+	let ok = stream.Wait()
+	always ok
+	sometimes ok
+	ok
+}
